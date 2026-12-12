@@ -1,0 +1,203 @@
+import { Plugin } from '@nocobase/server';
+import { z } from 'zod';
+import { isBusinessDomain, shellOrganization } from '../shared/catalog';
+import { menuLinks, pathWithin, shellPath, type ShellBootstrap, type ShellPendingSummary, type ShellPreferences, type WorkbenchDomain,
+  type WorkbenchRegistration } from '../shared/registration';
+import { serverWorkbenchRegistry } from '../shared/server-registry';
+import { adapterPending, adapterResults, pendingTables, searchTables, type SearchDatabase } from './data';
+import { activeRoleScope, recoverStaleRoleHeader, resolveGrantedRoles, type RoleGrant, type RoleRequest } from './roles';
+
+export { serverWorkbenchRegistry };
+
+const RESOURCE = 'workbenchShell';
+const PREFS = 'wb_user_shell_prefs';
+const PREF_FIELDS = z.object({
+  favorites: z.array(shellPath).max(32),
+  defaultHome: shellPath.nullable(),
+  theme: z.enum(['system', 'light', 'dark']),
+});
+const PREF_UPDATE = PREF_FIELDS.partial().strict().refine((value) => Object.keys(value).length > 0);
+interface Context extends RoleRequest {
+  action?: { resourceName?: string; params?: { values?: unknown } };
+  query?: Record<string, unknown>;
+  request: { method: string };
+  body: unknown;
+  withoutDataWrapping?: boolean;
+  set(name: string, value: string): void;
+  throw(status: number, message: string): never;
+}
+type Handler = (ctx: Context, next: () => Promise<unknown>) => Promise<unknown>;
+type PreferencesRow = Partial<ShellPreferences> & { user_id: string };
+interface PreferencesCollection {
+  model: {
+    findByPk(id: string, options: { raw: true }): Promise<PreferencesRow | null>;
+    upsert(values: PreferencesRow): Promise<unknown>;
+    sync(options: { force: false; alter: false }): Promise<unknown>;
+  };
+}
+
+export interface HostDatabase extends SearchDatabase {
+  getRepository(name: string): { find(options: object): Promise<RoleGrant[]> } | undefined;
+  collection(definition: object): PreferencesCollection;
+  getCollection(name: string): PreferencesCollection;
+}
+
+export interface HostApp {
+  resourceManager: {
+    use(handler: Handler, options: { tag: string; before: 'setCurrentRole'; after: 'auth' }): void;
+    define(definition: { name: string; actions: Record<string, Handler>; only: string[] }): void;
+  };
+  acl: { allow(resource: string, actions: string[], role: 'loggedIn'): void };
+}
+
+export function visibleDomains(registrations: readonly WorkbenchRegistration[], roles: string[]) {
+  const catalog = shellOrganization.shell.domains;
+  const order = new Map(Object.keys(catalog).map((id, index) => [id, index]));
+  const granted = (entry: { requiredRoles?: string[] }) =>
+    !entry.requiredRoles?.length || entry.requiredRoles.some(role => roles.includes(role));
+  const audit = roles.some(role => ['root', 'ontology_reader', 'ontology_reviewer', 'ontology_steward'].includes(role));
+  return registrations.filter(isBusinessDomain).filter(granted).map(domain => {
+    const visible = (item: { path: string }) =>
+      domain.id !== 'platform' || audit || !pathWithin(item.path, '/platform/audit');
+    return {
+      ...domain, shortName: catalog[domain.id] ?? domain.shortName,
+      menus: domain.menus.filter(visible).map(item => item.children
+        ? { ...item, children: item.children.filter(visible) } : item),
+      settings: domain.settings?.filter(granted).filter(visible),
+    };
+  })
+    .sort((a, b) => (order.get(a.id) ?? Number.MAX_SAFE_INTEGER) - (order.get(b.id) ?? Number.MAX_SAFE_INTEGER));
+}
+
+export function resolvePreferences(
+  row: Partial<Record<keyof ShellPreferences, unknown>> | null, domains: readonly WorkbenchDomain[],
+): ShellPreferences {
+  const favorites = PREF_FIELDS.shape.favorites.safeParse(row?.favorites).data ?? [];
+  const defaultHome = PREF_FIELDS.shape.defaultHome.safeParse(row?.defaultHome).data;
+  const theme = PREF_FIELDS.shape.theme.safeParse(row?.theme).data ?? 'system';
+  const paths = new Set(domains.flatMap((domain) => menuLinks(domain.menus).map(({ path }) => path)));
+  const homes = new Set(domains.filter(isBusinessDomain).map(({ basePath }) => basePath));
+  return {
+    favorites: [...new Set(favorites.filter((path) => paths.has(path)))],
+    defaultHome: defaultHome && homes.has(defaultHome) ? defaultHome : null,
+    theme,
+  };
+}
+
+export function landingPath(domains: readonly WorkbenchDomain[], roles: string[], preferences: ShellPreferences) {
+  domains = domains.filter(isBusinessDomain);
+  const pinned = domains.find(({ basePath }) => basePath === preferences.defaultHome);
+  if (pinned) return pinned.basePath;
+  const roleLanding = Object.entries(shellOrganization.shell.landingByRole)
+    .filter(([role]) => roles.includes(role))
+    .map(([, id]) => domains.find((domain) => domain.id === id)?.basePath)
+    .find(Boolean);
+  return roleLanding ?? domains.find(({ id }) => id === 'hub')?.basePath ??
+    domains[0]?.basePath ?? '/';
+}
+
+function authenticatedUserId(ctx: Context): string | number {
+  const id = ctx.state?.currentUser?.id;
+  if ((typeof id !== 'string' && typeof id !== 'number') || !String(id).trim()) ctx.throw(401, 'Sign in to continue');
+  return id;
+}
+
+export class WorkbenchShellPlugin extends Plugin {
+  async install() {
+    await this.db.getCollection(PREFS).model.sync({ force: false, alter: false });
+  }
+
+  async load() {
+    const registry = serverWorkbenchRegistry(this.app);
+    const preferences = this.db.collection({
+      name: PREFS, tableName: PREFS, autoGenId: false, timestamps: false,
+      createdAt: false, updatedAt: false,
+      fields: [
+        { name: 'user_id', type: 'string', primaryKey: true, allowNull: false },
+        { name: 'favorites', type: 'json', allowNull: true },
+        { name: 'defaultHome', type: 'string', length: 512, allowNull: true },
+        { name: 'theme', type: 'string', allowNull: true },
+      ],
+    }).model;
+    const readGrants = async (userId: string | number) => await this.db.getRepository('rolesUsers')?.find({
+      filter: { userId }, fields: ['roleName', 'default'], raw: true,
+    }) ?? [];
+    const action = (method: 'GET' | 'POST', run: (
+      ctx: Context, userId: string, roles: string[], domains: WorkbenchRegistration[],
+    ) => Promise<unknown>): Handler => async (ctx, next) => {
+      const id = authenticatedUserId(ctx);
+      if (ctx.request.method !== method) ctx.throw(405, 'Method not allowed');
+      ctx.set('Cache-Control', 'no-store');
+      const grants = await readGrants(id);
+      const { activeRole, activeRoles, isApiKey } = activeRoleScope(ctx.state);
+      const roles = resolveGrantedRoles(activeRole, activeRoles, grants.map(({ roleName }) => roleName), isApiKey);
+      if (!roles.length) ctx.throw(403, 'A verified role is required');
+      ctx.withoutDataWrapping = true;
+      ctx.body = { data: await run(ctx, String(id), roles, visibleDomains(registry.getSnapshot(), roles)) };
+      return next();
+    };
+    const actions = {
+      bootstrap: action('GET', async (_ctx, id, roles, domains): Promise<ShellBootstrap> => {
+        const [row, tableItems, adapterSummaries] = await Promise.all([
+          preferences.findByPk(id, { raw: true }),
+          pendingTables(this.db, domains, roles),
+          adapterPending(domains),
+        ]);
+        const prefs = resolvePreferences(row, domains);
+        const pending: ShellPendingSummary = {
+          count: [...tableItems, ...adapterSummaries].reduce((sum, entry) => sum + entry.count, 0),
+          items: [...tableItems, ...adapterSummaries.flatMap(({ items }) => items)],
+        };
+        return {
+          viewerKey: id, roles,
+          domains: domains.map(({ searchAdapter: _search, pendingCountAdapter: _pending, prefetch: _prefetch, ...domain }) => domain),
+          defaultLandingPath: landingPath(domains, roles, prefs),
+          roleLandingPath: landingPath(domains, roles, { ...prefs, defaultHome: null }),
+          preferences: prefs, pending,
+        };
+      }),
+      search: action('GET', async (ctx, _id, roles, domains) => {
+        const input = z.string().trim().max(100).safeParse(ctx.query?.q ?? '');
+        if (!input.success) ctx.throw(400, 'Invalid search query');
+        if (!input.data) return [];
+        // Start adapters first so their short, independent budgets receive pool slots
+        // before any table scans begin. Both helpers isolate per-source failures.
+        const adaptersPromise = adapterResults(domains, input.data);
+        const tablesPromise = searchTables(this.db, domains, roles, input.data);
+        const [adapterOutcome, tableOutcome] = await Promise.allSettled([adaptersPromise, tablesPromise]);
+        const adapters = adapterOutcome.status === 'fulfilled' ? adapterOutcome.value : [];
+        const tables = tableOutcome.status === 'fulfilled' ? tableOutcome.value : [];
+        return [...tables, ...adapters].slice(0, 32);
+      }),
+      preferences: action('POST', async (ctx, id, _roles, domains) => {
+        const input = PREF_UPDATE.safeParse(ctx.action?.params?.values);
+        if (!input.success) return ctx.throw(400, 'Invalid shell preferences');
+        const { favorites, defaultHome, theme } = input.data;
+        const scoped = resolvePreferences(input.data, domains);
+        if ((favorites && favorites.some((path) => !scoped.favorites.includes(path))) ||
+          (defaultHome && !scoped.defaultHome)) ctx.throw(403, 'Workbench is unavailable');
+        // Update only the supplied fields so concurrent requests for different settings preserve each other.
+        await preferences.upsert({
+          user_id: id,
+          ...(favorites !== undefined ? { favorites: scoped.favorites } : {}),
+          ...(defaultHome !== undefined ? { defaultHome } : {}),
+          ...(theme !== undefined ? { theme } : {}),
+        });
+        return resolvePreferences(await preferences.findByPk(id, { raw: true }), domains);
+      }),
+    };
+    this.app.resourceManager.use(async (ctx, next) => {
+      if (ctx.action?.resourceName?.split('.').includes(PREFS)) ctx.throw(403, 'Use the scoped shell preferences action');
+      if (ctx.action?.resourceName === RESOURCE) {
+        authenticatedUserId(ctx);
+        await recoverStaleRoleHeader(ctx, readGrants);
+      }
+      return next();
+    }, { tag: 'workbench-shell-access', before: 'setCurrentRole', after: 'auth' });
+    const only = Object.keys(actions);
+    this.app.resourceManager.define({ name: RESOURCE, actions, only });
+    this.app.acl.allow(RESOURCE, only, 'loggedIn');
+  }
+}
+
+export default WorkbenchShellPlugin;

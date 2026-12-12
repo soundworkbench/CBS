@@ -1,0 +1,112 @@
+import { Plugin } from '@nocobase/server';
+import { activeRoleScope, recoverStaleRoleHeader, type RoleRequest } from '../../../workbench-shell/src/server/roles';
+import { serverWorkbenchRegistry } from '../../../workbench-shell/src/shared/server-registry';
+import { ontologyWorkbenchRegistration } from '../shell-registration';
+import { ActionError, READ_ROLES, requireRole, resolveActor, ROLE, type Actor } from './authorization';
+import { ONTOLOGY_COLLECTIONS } from './collections';
+import { readConfig } from './config';
+import { RdReadonlyBridge } from './rd-readonly-bridge';
+import { previewReconciliation } from './reconciliation';
+import { OntologyService } from './service';
+import { isNativeOntologyResource, NativeStore } from './store';
+import { mutations, type Mutation } from './validation';
+
+export const RESOURCE = 'ontologyWorkbench';
+interface Context extends RoleRequest {
+  action?: { resourceName?: string; actionName?: string; params?: { values?: unknown } };
+  request: { method: string };
+  body: unknown;
+  withoutDataWrapping?: boolean;
+  set(name: string, value: string): void;
+  throw(status: number, message: string): never;
+}
+type Handler = (ctx: Context, next: () => Promise<unknown>) => Promise<unknown>;
+export interface HostApp {
+  resourceManager: {
+    use(handler: Handler, options: { tag: string; before?: 'setCurrentRole'; after?: 'auth' }): void;
+    define(definition: { name: string; actions: Record<string, Handler> }): void;
+  };
+  acl: { allow(resource: string, actions: string[], role: 'loggedIn'): void };
+}
+
+export async function blockNativeOntologyActions(ctx: Context, next: () => Promise<unknown>) {
+  if (isNativeOntologyResource(ctx.action?.resourceName)) {
+    ctx.throw(403, 'Use the scoped ontology workbench actions');
+  }
+  return next();
+}
+
+export class PluginOntologyCoreServer extends Plugin {
+  private onDisableWorkbench?: () => void;
+
+  async afterDisable() {
+    this.onDisableWorkbench?.();
+  }
+
+  private async readGrants(userId: string | number) {
+    return await this.db.getRepository('rolesUsers')?.find({
+      filter: { userId }, fields: ['roleName', 'default'], raw: true,
+    }) ?? [];
+  }
+
+  private async actor(ctx: Context): Promise<Actor> {
+    const userId = ctx.state?.currentUser?.id;
+    if ((typeof userId !== 'number' && typeof userId !== 'string') || !String(userId).trim()) return { id: '', roles: [] };
+    const grants = await this.readGrants(userId);
+    const { activeRole, activeRoles, isApiKey } = activeRoleScope(ctx.state);
+    return resolveActor(userId, activeRole, activeRoles, grants.map((row) => row.roleName), isApiKey);
+  }
+
+  async load() {
+    this.onDisableWorkbench = serverWorkbenchRegistry(this.app).register(ontologyWorkbenchRegistration);
+    const config = readConfig();
+    const store = new NativeStore(this.db);
+    for (const definition of ONTOLOGY_COLLECTIONS) {
+      const collection = this.db.collection(definition);
+      store.protect(definition.name, collection.model);
+    }
+    const service = new OntologyService(store, config.ONTOLOGY_ACTION_REQUIRE_CONFIRMATION);
+    const bridge = new RdReadonlyBridge(this.db.sequelize, config.ONTOLOGY_READONLY_RD_SCHEMA);
+    const action = (fn: (actor: Actor, values: unknown) => unknown): Handler => async (ctx, next) => {
+      if (ctx.request.method !== 'POST') ctx.throw(405, 'Use POST for workbench actions');
+      ctx.set('Cache-Control', 'no-store');
+      try {
+        ctx.withoutDataWrapping = true;
+        ctx.body = { data: await fn(await this.actor(ctx), ctx.action?.params?.values ?? {}) };
+      } catch (error) {
+        if (error instanceof ActionError) ctx.throw(error.status, error.message);
+        throw error;
+      }
+      return next();
+    };
+    const actions = {
+      session: action((actor) => {
+        requireRole(actor, ...READ_ROLES);
+        return { actor, confirmationRequired: config.ONTOLOGY_ACTION_REQUIRE_CONFIRMATION };
+      }),
+      listConflicts: action((actor, input) => service.listConflicts(actor, input)),
+      listCrosswalk: action((actor, input) => service.listCrosswalk(actor, input)),
+      listAudit: action((actor, input) => service.listAudit(actor, input)),
+      issueConfirmation: action((actor, input) => service.issue(actor, input)),
+      getRdEvidence: action((actor, input) => {
+        requireRole(actor, ...READ_ROLES);
+        return bridge.lookup(input);
+      }),
+      previewReconciliation: action((actor, input) => {
+        requireRole(actor, ROLE.admin, ROLE.steward, ROLE.integration);
+        return previewReconciliation(config, input);
+      }),
+      ...Object.fromEntries((Object.keys(mutations) as Mutation[]).map((name) =>
+        [name, action((actor, input) => service.execute(name, actor, input))])),
+    };
+    this.app.resourceManager.use(blockNativeOntologyActions, { tag: 'ontology-native-protection' });
+    this.app.resourceManager.use(async (ctx, next) => {
+      if (ctx.action?.resourceName === RESOURCE) await recoverStaleRoleHeader(ctx, (id) => this.readGrants(id));
+      return next();
+    }, { tag: 'ontology-role-recovery', before: 'setCurrentRole', after: 'auth' });
+    this.app.resourceManager.define({ name: RESOURCE, actions });
+    this.app.acl.allow(RESOURCE, Object.keys(actions), 'loggedIn');
+  }
+}
+
+export default PluginOntologyCoreServer;

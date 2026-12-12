@@ -1,0 +1,46 @@
+name: Workbench CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: workbench-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  VITEST_MAX_WORKERS: 2
+  CI_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+  TMPDIR: /var/tmp
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Install without lifecycle scripts
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Verify plugin path selection
+        run: node --test scripts/plugin-scope.test.mjs
+      - name: Static guardrails
+        run: npm run check:guardrails
+      - name: Typecheck, unit tests and build
+        run: npm run check:all
+      - name: Rebuild twice and compare committed archives
+        run: npm run check:reproducible
+      - name: Secret, PII and neutrality hygiene
+        run: |
+          node --test scripts/scan-hygiene.test.mjs
+          npm run check:hygiene

@@ -1,0 +1,388 @@
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore, useState } from 'react';
+import { useInRouterContext, useLocation } from 'react-router-dom';
+import type { AxiosInstance, AxiosRequestTransformer } from 'axios';
+import { WorkbenchError, WorkbenchForbidden, WorkbenchLoading } from '@soundworkbench/workbench-kit';
+import styles from '@workbench-shell/style';
+import { maintainTitle } from './document-title';
+import { recoverBootstrap, type BootstrapResult, type BootstrapState } from './recovery';
+import { roleMatches, sharedMatches, useHostViewer } from './viewer';
+import { identityPost, restoreCurrentLogin } from './identity-request';
+import { sessionStore } from './session';
+import { Plugin, useCurrentUserContext } from '@nocobase/client';
+import { inChinese, normalizeEntry, shellOrganization, isBusinessDomain, shellDestination, shellLandingEntry } from '../shared/catalog';
+import { pathWithin, shellPath, type ShellBootstrap } from '../shared/registration';
+import { createDisplayIdentity, installDisplayIdentity } from './display-identity';
+import { workbenchRegistry } from '../shared/browser-registry';
+import { WorkbenchHome, WorkbenchShell, type ShellApi } from './WorkbenchShell';
+
+export { WorkbenchShell, workbenchRegistry };
+export { createViewerCache, createViewerDraftStore } from '@soundworkbench/workbench-kit';
+export * from '@soundworkbench/workbench-kit/patterns';
+export type { WorkbenchIdentityV1, WorkbenchViewer, WorkbenchViewerV1 } from '../shared/browser-registry';
+
+// A domain may have initialized the registry before the shell was loaded.
+// Only the shell client owns the confirmation lifecycle.
+const displayIdentity = typeof window === 'undefined'
+  ? createDisplayIdentity() : installDisplayIdentity(workbenchRegistry);
+export { workbenchRegistrationSchema } from '../shared/registration';
+export type { WorkbenchRegistration, ShellSearchResult, ShellPendingSummary } from '../shared/registration';
+
+interface ApiClient {
+  axios?: AxiosInstance;
+  storagePrefix?: string;
+  baseStoragePrefix?: string;
+  shareToken?: boolean;
+  storage?: { storagePrefix?: string; baseStoragePrefix?: string; shareToken?: boolean };
+  auth: {
+    authenticator?: string | null;
+    setRole?(role: string | null): void;
+    setAuthenticator?(source: string | null): void;
+    setToken?(value: string | null): void;
+    syncCookies?(): Promise<unknown>;
+    getToken(): string | null;
+    getRole(): string | null;
+  };
+  request(options: { url: string; method: 'get' | 'post'; data?: object; params?: object;
+    signal?: AbortSignal; skipNotify?: boolean; skipAuth?: boolean;
+    headers?: Record<string, string>; validateStatus?(status: number): boolean;
+    transformRequest?: AxiosRequestTransformer | AxiosRequestTransformer[] }):
+    Promise<{ data: { data: unknown }; status?: number }>;
+}
+
+interface Location { pathname: string; search: string; hash: string }
+interface Router {
+  navigate(path: string, options: { replace: boolean }): Promise<void>;
+  basename?: string;
+  state: { location: Location & { key?: string }; navigation?: { location?: { pathname: string } } };
+  subscribe(listener: () => void): () => void;
+}
+
+export interface ClientHost {
+  eventBus?: EventTarget;
+  flowEngine?: { context: { user?: { id?: string | number } | null } };
+  apiClient: ApiClient;
+  router: {
+    router?: Router;
+    basename?: string;
+    add(key: string, definition: { path: string; Component: React.ComponentType }): void;
+  };
+  addProvider(Component: React.ComponentType<React.PropsWithChildren>): void;
+  addComponents(components: Record<string, React.ComponentType>): void;
+}
+
+// The standard sign-in form immediately refreshes the host profile after
+// Auth.signIn. Drop the last account's selection only on a successful exchange,
+// before the SDK publishes the new login. The server selects the new role.
+const isSignIn = (location: string) => /^\/signin(?:[/?#]|$)/.test(location);
+
+// A browser POP can change the address before the destination loader settles.
+// Conversely, a pending PUSH can leave the old address visible until commit.
+export function loginLocationsMatch(router: Router | undefined, pathname: string, base = '/') {
+  const prefix = (router?.basename ?? base).replace(/\/+$/, '');
+  const browserLogin = (path: string) => path.startsWith(prefix + '/') && isSignIn(path.slice(prefix.length));
+  const routeLogin = (path: string) => isSignIn(path) || browserLogin(path);
+  const target = router?.state.navigation?.location;
+  return browserLogin(pathname) && (!router || routeLogin(router.state.location.pathname)) &&
+    (!target || routeLogin(target.pathname));
+}
+
+export function isolateFormLogin(client: ApiClient, onForm = () => typeof window === 'undefined' || isSignIn(window.location.pathname)) {
+  const responses = client.axios?.interceptors.response;
+  if (!responses || !client.auth.setRole) return;
+  let active = true;
+  const live = () => {
+    if (active && !onForm()) active = false;
+    return active;
+  };
+  const id = responses.use(response => {
+    if (!live()) return response;
+    const { method, url } = response.config ?? {};
+    if (method === 'post' && (url === 'auth:signIn' || url === '/auth:signIn') &&
+        response.status >= 200 && response.status < 300 &&
+        typeof response.data?.data?.token === 'string' && response.data.data.token.trim() && live()) {
+      client.auth.setRole?.(null);
+    }
+    return response;
+  });
+  return () => {
+    active = false;
+    responses.eject(id);
+  };
+}
+
+function shellRequests(client: ApiClient, current: () => boolean): Omit<ShellApi, 'signOut'> & {
+  bootstrap(signal: AbortSignal): Promise<unknown>;
+} {
+  function verify() {
+    if (!current()) throw Object.assign(new Error('Expired workbench request'), { code: 'ERR_CANCELED', __CANCEL__: true });
+  }
+  async function request(options: Parameters<ApiClient['request']>[0]) {
+    verify();
+    // Preserve Axios' serialization. Check again after async SDK middleware.
+    const transforms = client.axios?.defaults.transformRequest;
+    if (transforms) options.transformRequest = [
+      ...(Array.isArray(transforms) ? transforms : [transforms]),
+      body => { verify(); return body; },
+    ];
+    const response = await client.request({ ...options, skipNotify: true });
+    verify();
+    return response;
+  }
+  async function read<T>(name: string, params?: object, signal?: AbortSignal): Promise<T> {
+    const response = await request({ url: 'workbenchShell:' + name, method: 'get', params, signal });
+    return response.data.data as T;
+  }
+  return {
+    bootstrap: (signal) => read('bootstrap', undefined, signal),
+    search: (q, signal) => read('search', { q }, signal),
+    async save(data, signal) {
+      const response = await request({ url: 'workbenchShell:preferences', method: 'post', data, signal });
+      return response.data.data as Awaited<ReturnType<ShellApi['save']>>;
+    },
+    current,
+  };
+}
+
+export function shellApi(client: ApiClient, snapshot = sessionStore({ apiClient: client }).snapshot,
+  signedOut = () => window.location.replace('/signin')) {
+  let leaving: { generation: number; task: Promise<void> } | undefined;
+  async function exit(generation: number) {
+    const { auth } = client;
+    if (!auth.setToken) throw new Error('Missing host sign-out support');
+    try {
+      const { status } = await client.request(identityPost(client, 'auth:signOut', () => snapshot() === generation));
+      if (typeof status !== 'number' || !Number.isInteger(status) || status < 200 || status >= 300) {
+        throw new Error('Sign-out failed');
+      }
+    } catch {
+      if (snapshot() !== generation) return;
+      throw new Error('Sign-out failed');
+    }
+    if (snapshot() !== generation) {
+      // A late server response may have expired browser state for the next login.
+      await restoreCurrentLogin(client, snapshot);
+      return;
+    }
+    auth.setToken(null);
+    if (!auth.getToken()) auth.setRole?.(null);
+    if (!auth.getToken()) auth.setAuthenticator?.(null);
+    if (!auth.getToken()) signedOut();
+  }
+
+  const initial = snapshot();
+  const api = {
+    ...shellRequests(client, () => snapshot() === initial),
+    signOut(expected?: number) {
+      const generation = snapshot();
+      if (!generation || (expected !== undefined && generation !== expected)) return Promise.resolve();
+      if (leaving?.generation === generation) return leaving.task;
+      const task = exit(generation).finally(() => {
+        if (leaving?.generation === generation) leaving = undefined;
+      });
+      leaving = { generation, task };
+      return task;
+    },
+  };
+  return api;
+}
+
+const notices = {
+  unauthorized: inChinese ? '登录已失效，请重新登录。' : 'Your session has expired. Please sign in again.',
+  forbidden: inChinese ? '你没有访问工作台的权限。' : 'You do not have permission to access this workbench.',
+  unavailable: inChinese ? '工作台暂时无法连接，请检查网络后重试。' : 'Workbench unavailable. Check your connection and try again.',
+  failed: inChinese ? '工作台加载失败，请重试。' : 'Failed to load the workbench. Please try again.',
+};
+
+function BootstrapNotice({ status, retry }: { status: keyof typeof notices; retry(): void }) {
+  const message = notices[status];
+  useEffect(() => {
+    if (typeof document !== 'undefined') return maintainTitle(message + ' - ' + shellOrganization.brandName);
+  }, [message]);
+  return <div className="sw-bootstrap">
+    <style>{styles}</style>
+    {status === 'unauthorized' ? <div className="sw-state" role="alert">
+      <p>{message}</p><a href="/signin">{inChinese ? '重新登录' : 'Sign in again'}</a>
+    </div> : status === 'forbidden' ? <WorkbenchForbidden message={message} /> :
+      <WorkbenchError message={message} onRetry={retry} retryLabel={inChinese ? '重试' : 'Retry'} />}
+  </div>;
+}
+
+function BootstrapLoading() {
+  return <div className="sw-bootstrap"><style>{styles}</style>
+    <WorkbenchLoading message={inChinese ? '正在加载工作台…' : 'Loading workbench…'} />
+  </div>;
+}
+
+function ConfirmedShell({ root, host, session, fresh, refresh, children }: React.PropsWithChildren<{
+  root: object; host: ClientHost; session: ShellBootstrap; fresh(): boolean; refresh(): void;
+}>) {
+  const profile = useCurrentUserContext();
+  const owner = useMemo(() => ({}), [session]);
+  useLayoutEffect(() => () => displayIdentity.withdraw(root, owner), [root, owner]);
+  useLayoutEffect(() => {
+    displayIdentity.publish(root, owner, () => {
+      const expected = session.viewerKey;
+      const user = profile?.data?.data;
+      return fresh() && !!expected && !!profile && !profile.loading && !profile.error &&
+        user?.id != null && String(user.id) === expected && roleMatches(host, user) && sharedMatches(host, expected);
+    }, refresh, session);
+  });
+  return <>{children}</>;
+}
+
+// The external router snapshot can advance before React commits its route.
+// Never mount the native index (which redirects to /admin) inside a workbench.
+function RoutedContent({ children }: React.PropsWithChildren) {
+  return useLocation().pathname === '/' ? null : <>{children}</>;
+}
+
+function mountProvider(host: ClientHost) {
+  const store = sessionStore(host);
+  const api = shellApi(host.apiClient, store.check);
+  function navigate(path: string, replace = false) {
+    const router = host.router.router;
+    if (router) void router.navigate(path, { replace });
+    else {
+      window.history[replace ? 'replaceState' : 'pushState'](window.history.state, '', path);
+      window.dispatchEvent(new PopStateEvent('popstate', { state: window.history.state }));
+    }
+  }
+  function snapshot() {
+    const { pathname, search, hash } = host.router.router?.state.location ?? window.location;
+    return pathname + search + hash;
+  }
+  function subscribe(listener: () => void) {
+    const router = host.router.router;
+    if (router) return router.subscribe(listener);
+    window.addEventListener('popstate', listener);
+    return () => window.removeEventListener('popstate', listener);
+  }
+  return function ShellProvider({ children }: React.PropsWithChildren) {
+    const [retired, retire] = useState(false);
+    return retired ? null : <OwnedProvider retire={retire}>{children}</OwnedProvider>;
+  };
+  function OwnedProvider({ retire, children }: React.PropsWithChildren<{ retire(value: boolean): void }>) {
+    const routed = useInRouterContext();
+    const location = normalizeEntry(useSyncExternalStore(subscribe, snapshot, () => '/'));
+    const identity = useSyncExternalStore(store.subscribe, store.snapshot, () => 0);
+    const root = useMemo(() => ({}), []);
+    useLayoutEffect(() => {
+      displayIdentity.claim(root, () => retire(true));
+      return () => displayIdentity.dispose(root);
+    }, [root, retire]);
+    useLayoutEffect(() => {
+      if (typeof window === 'undefined' || !host.apiClient.axios) return;
+      let detach: (() => void) | undefined;
+      let key: string | undefined;
+      const onForm = () => displayIdentity.owns(root) &&
+        loginLocationsMatch(host.router.router, window.location.pathname, host.router.basename);
+      const reconcile = () => {
+        const next = host.router.router?.state.location.key;
+        if (detach && (!onForm() || key !== next)) {
+          detach();
+          detach = undefined;
+        }
+        if (!detach && onForm()) {
+          key = next;
+          detach = isolateFormLogin(host.apiClient, () => {
+            if (onForm() && next === host.router.router?.state.location.key) return true;
+            detach?.();
+            detach = undefined;
+            return false;
+          });
+        }
+      };
+      // Observe transitions even if React batches a departure and a return.
+      const stop = subscribe(reconcile);
+      reconcile();
+      return () => { detach?.(); stop(); };
+    }, [root]);
+    const scopedApi = useMemo(() => ({
+      ...shellRequests(host.apiClient, () => !!identity && store.check() === identity),
+      fresh: () => store.snapshot() === identity,
+      canInvoke: () => displayIdentity.owns(root) && store.check() === identity && displayIdentity.api.capture() !== null,
+      signOut: () => api.signOut(identity),
+    }), [identity, root]);
+    const registrations = useSyncExternalStore(workbenchRegistry.subscribe, workbenchRegistry.getSnapshot,
+      workbenchRegistry.getSnapshot);
+    const entry = shellLandingEntry(location);
+    const registered = registrations.find(domain => [domain.basePath, ...domain.legacyPaths ?? []]
+      .some(base => pathWithin(location, base)));
+    const scope = entry ? 'landing' : registered?.id ??
+      /^\/(my|hub|rd|platform|planning|insights)(?:[/?#]|$)/.exec(location)?.[1];
+    const managed = !!scope;
+    useLayoutEffect(() => {
+      if (managed) return () => displayIdentity.clear(root);
+    }, [managed, root]);
+    const [result, setResult] = useState<{ identity: number; scope: string; value: BootstrapResult }>();
+    const state: BootstrapState = result?.identity === identity && scope &&
+      (result.value.status === 'ready' || result.scope === scope) ? result.value : { status: 'loading' };
+    const pending = state.status === 'ready' ? state.session : undefined;
+    const guard = useMemo(() => ({
+      ownsRoot: () => displayIdentity.owns(root),
+      repairRole: (selected: string) => store.clearStaleRole(identity, selected),
+    }), [root, identity]);
+    const viewer = useHostViewer(host, store.check, identity, pending, guard);
+    const session = viewer === 'ready' ? pending : undefined;
+    const retry = () => setResult(undefined);
+
+    useEffect(() => {
+      if (!identity || !scope) { setResult(undefined); return; }
+      if (state.status !== 'loading') return;
+      const controller = new AbortController();
+      recoverBootstrap(scopedApi.bootstrap, controller.signal, value => {
+        if (identity === store.check()) setResult({ identity, scope, value });
+      });
+      return () => controller.abort();
+    }, [identity, scope, state.status, scopedApi]);
+
+    const destination = session ? shellDestination(location, session) : location;
+    const redirecting = destination !== location && shellPath.safeParse(destination).success &&
+      session?.domains.some(domain => isBusinessDomain(domain) && pathWithin(destination, domain.basePath));
+    useEffect(() => {
+      if (redirecting && identity === store.check()) navigate(destination, true);
+    }, [destination, redirecting, identity]);
+
+    const activeSession = useRef<ShellBootstrap>();
+    useEffect(() => {
+      if (!redirecting && identity === store.check()) activeSession.current = session;
+    }, [session, redirecting, identity]);
+    // A concurrent render may finish after the last profile read. Authorize
+    // the first mount from layout, then re-read storage on the render that
+    // actually includes the shell. Never notify React during render.
+    const [confirmed, confirm] = useState<ShellBootstrap>();
+    useLayoutEffect(() => {
+      const next = store.check() === identity ? session : undefined;
+      if (confirmed !== next) confirm(next);
+    });
+    if (scope && (store.snapshot() !== identity || (session && confirmed !== session))) {
+      return <BootstrapLoading />;
+    }
+    if (!scope || (!identity && !store.hadSession())) return <>{children}</>;
+    if (!identity) return <BootstrapNotice status="unauthorized" retry={retry} />;
+    if (pending && viewer === 'failed') return <BootstrapNotice status="failed" retry={retry} />;
+    // On first entry hold the native host index. Subsequent alias redirects
+    // retain the live frame and withhold only the obsolete route element.
+    if (state.status === 'loading' || (pending && !session) || (redirecting && session !== activeSession.current)) return <BootstrapLoading />;
+    if (state.status !== 'ready') return <BootstrapNotice status={state.status} retry={retry} />;
+    const canonical = redirecting ? destination : location;
+    if (!session || !session.domains.some(domain => isBusinessDomain(domain) && pathWithin(canonical, domain.basePath))) {
+      return <BootstrapNotice status="forbidden" retry={retry} />;
+    }
+    if (!scopedApi.fresh()) return <div role="status" aria-busy="true" />;
+    return <ConfirmedShell key={identity} root={root} host={host} session={session} fresh={scopedApi.fresh}
+      refresh={() => { if (store.check() === identity) retry(); }}>
+      <WorkbenchShell session={session} api={scopedApi} location={canonical}
+        navigate={navigate}>{!redirecting && (routed ? <RoutedContent>{children}</RoutedContent> : children)}</WorkbenchShell>
+    </ConfirmedShell>;
+  }
+}
+
+export default class WorkbenchShellClient extends Plugin {
+  async load() {
+    this.app.addComponents({ WorkbenchShellHome: WorkbenchHome });
+    this.app.router.add('workbench-shell:home', { path: '/my', Component: WorkbenchHome });
+    this.app.router.add('workbench-shell:entry', { path: '/workbench', Component: WorkbenchHome });
+    this.app.addProvider(mountProvider(this.app));
+  }
+}

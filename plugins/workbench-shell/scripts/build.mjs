@@ -1,0 +1,60 @@
+import path from 'node:path';
+import { readFile } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+import { build } from 'esbuild';
+import { buildWorkbenchPlugin } from '../../../scripts/build-workbench-plugin.mjs';
+
+const metadata = await buildWorkbenchPlugin(import.meta.url, {
+  scope: '.sw-shell-root',
+  useRouter: true,
+  cssModule: '@workbench-shell/style',
+  variables: {
+    accent: '--sw-accent', accentSoft: '--sw-accent-soft', surface: '--sw-surface',
+    mutedSurface: '--sw-muted-surface', text: '--sw-text', mutedText: '--sw-muted-text', border: '--sw-border',
+  },
+});
+
+const directory = fileURLToPath(new URL('..', import.meta.url));
+const entries = ['registration', 'server-registry', 'browser-registry'].map((name) => 'src/shared/' + name + '.ts');
+const shared = await build({
+  absWorkingDir: directory, metafile: true, entryPoints: entries, outdir: 'dist/shared', bundle: true,
+  platform: 'neutral', mainFields: ['module', 'main'], format: 'cjs', target: 'es2020',
+});
+const require = createRequire(import.meta.url);
+execFileSync(process.execPath, [
+  require.resolve('typescript/bin/tsc'), '--declaration', '--emitDeclarationOnly', '--strict',
+  '--target', 'ES2022', '--moduleResolution', 'Bundler', '--module', 'ESNext',
+  '--skipLibCheck', '--outDir', 'dist/shared', ...entries,
+], { cwd: directory, stdio: 'inherit' });
+
+const notices = await readFile(new URL('../../../packages/workbench-kit/THIRD_PARTY_NOTICES.md', import.meta.url), 'utf8');
+if (!(await readFile(new URL('../LICENSE', import.meta.url), 'utf8')).endsWith(notices)) {
+  throw new Error('Refresh the bundled kit notices in the shell LICENSE');
+}
+
+// Check every dependency contributing bytes to any distributed JS entry,
+// including shared exports and the JSX runtime bundled alongside host React.
+const runtime = notices.split('## Test and development additions')[0];
+const packages = new Set();
+for (const metafile of [...metadata, shared.metafile]) {
+  for (const output of Object.values(metafile.outputs)) {
+    for (const [input, { bytesInOutput }] of Object.entries(output.inputs)) {
+      const match = /^(.*node_modules\/(?:@[^/]+\/)?[^/]+)\//.exec(input);
+      if (match && bytesInOutput) packages.add(path.resolve(directory, match[1]));
+    }
+  }
+}
+for (const folder of packages) {
+  const { name, version } = JSON.parse(await readFile(path.join(folder, 'package.json'), 'utf8'));
+  if (!runtime.includes('| ' + name + ' | ' + version + ' |')) {
+    throw new Error('Missing runtime notice for ' + name + '@' + version);
+  }
+  if (name === 'react' || name === 'zod') {
+    const license = await readFile(path.join(folder, 'LICENSE'), 'utf8');
+    if (!notices.includes(license.trim())) throw new Error('Missing bundled license for ' + name);
+  }
+}
+if (!packages.size) throw new Error('Missing bundled dependency metadata');
+console.log('Verified runtime notices for ' + packages.size + ' bundled dependencies');

@@ -1,0 +1,60 @@
+{
+  "schemaVersion": "1.0.0",
+  "organizationId": "default",
+  "brandName": "SoundWorkbench",
+  "shortName": "Workbench",
+  "locale": "en",
+  "theme": {
+    "preset": "neutral",
+    "designPackages": [],
+    "tokens": {
+      "accent": "#6941c6",
+      "surface": "#ffffff",
+      "mutedSurface": "#f5f7fa",
+      "text": "#182534",
+      "mutedText": "#45576a",
+      "border": "#d6dfe9"
+    }
+  },
+  "envRefs": [
+    "SAP_LIVE_WRITE_ENABLED",
+    "ONTOLOGY_SPLINK_WORKER_URL",
+    "ONTOLOGY_SPLINK_TIMEOUT_MS",
+    "ONTOLOGY_ACTION_REQUIRE_CONFIRMATION",
+    "ONTOLOGY_READONLY_RD_SCHEMA",
+    "ONTOLOGY_AUDIT_ANCHOR_KEY",
+    "NOCOBASE_OIDC_ALLOWLIST_TABLE",
+    "NOCOBASE_OIDC_ALLOWED_ORIGINS"
+  ],
+  "oidc": {
+    "displayName": "OpenID Connect",
+    "signInLabel": "Sign in with OpenID Connect",
+    "authType": "workbench-oidc",
+    "resourceName": "workbenchOidc",
+    "cookiePrefix": "workbench_nb_oidc",
+    "signingNamespace": "workbench",
+    "authBaseUrl": "",
+    "appBaseUrl": "",
+    "allowedOrigins": [],
+    "defaultRole": "member",
+    "allowlistTable": "wb_access_allowlist",
+    "defaultReturnTo": "/workbench"
+  },
+  "shell": {
+    "pilotHost": "",
+    "groups": {
+      "personal": "Personal",
+      "strategy": "Strategy",
+      "core-process": "Core processes",
+      "enabling": "Shared services"
+    },
+    "domains": {},
+    "landingByRole": {
+      "root": "platform",
+      "ontology_steward": "platform",
+      "ontology_reviewer": "platform",
+      "ontology_reader": "platform",
+      "ontology_integration": "platform"
+    }
+  }
+}

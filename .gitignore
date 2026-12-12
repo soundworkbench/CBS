@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.env
+.env.*
+*.local
+.DS_Store
+
+# Local runner scratch files
+/.autoloop-*/node-compile-cache/
+/.autoloop-*/codex-bwrap-synthetic-mount-targets-*/

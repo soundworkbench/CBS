@@ -1,0 +1,8 @@
+# Workbench Platform engineering rules
+
+- **Production architecture.** Build native NocoBase 2.2.57 plugins. Reuse host collections, access control, authentication and page composition. Reserve custom data actions for domain behavior and keep upstream integrations read-only by default.
+- **Open source first.** Prefer native tables, forms, filters, exports and workflow blocks. Use MIT AG Grid Community or AG Charts Community when the host cannot cover complex tables or charts. Custom panels use React 18 and scoped Tailwind with organization theme tokens. Ant Design 5 belongs to the host shell.
+- **Repository boundary.** Keep this repository and its archives organization-neutral. Inject organization configuration and theme assets through the private assembler. Use synthetic fixtures and keep credentials, personal identifiers and private deployment configuration outside this repository.
+- **Access and integrity.** Use strict input validation, host membership checks, separation of duties and optimistic locking for writes. Scope write access to named actions. Store audit entries and business changes in one transaction.
+- **Release.** Bump the package version, rebuild the CJS server and named AMD/UMD client, and commit the aligned tarball. Run npm run check:guardrails and npm run check:all before review. On deployment, rotate the host plugin asset hash and verify the expected cache headers.
+- **Review.** Review changes independently on the release commit. Verify UI behavior in a real browser against an isolated integration instance. Keep specialized feature decisions in the ADRs.

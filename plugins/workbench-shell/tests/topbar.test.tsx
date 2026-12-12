@@ -1,0 +1,99 @@
+// @vitest-environment jsdom
+import React from 'react';
+import { render, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { expect, it, vi } from 'vitest';
+import { el } from './dom';
+import { WorkbenchShell } from '../src/client/WorkbenchShell';
+import { personalWorkbench } from './legacy';
+import type { ShellBootstrap, ShellPreferences } from '../src/shared/registration';
+
+const session: ShellBootstrap = {
+  domains: [{ ...personalWorkbench, layoutMode: 'topbar' },
+    { id: 'hub', shortName: 'Operations', group: 'strategy', basePath: '/hub', menus: [], settings: [
+      { key: 'system', scope: 'system', label: 'System logs', path: '/hub/logs' },
+      { key: 'local', label: 'Local', path: '/hub/local' },
+    ] },
+    { id: 'rd', shortName: 'Engineering', group: 'core-process', basePath: '/rd', settings: [{ key: 'rules', label: 'Rules', path: '/rd/rules' }], menus: [
+      { key: 'overview', label: 'Overview', path: '/rd' },
+      { key: 'active', label: 'Active projects', path: '/rd/projects?status=active' },
+    ] },
+  ],
+  defaultLandingPath: '/hub',
+  preferences: { defaultHome: null, favorites: [], theme: 'system' },
+  pending: { count: 0, items: [] },
+};
+
+function renderShell(location: string, favorites: string[] = []) {
+  const preferences = { ...session.preferences, favorites };
+  const api = {
+    search: vi.fn(), signOut: vi.fn(),
+    save: vi.fn(async (changes: Partial<ShellPreferences>) => ({ ...preferences, ...changes })),
+  };
+  const element = (path: string) => <WorkbenchShell session={{ ...session, preferences }} api={api} location={path}>
+    <article>Workbench content</article>
+  </WorkbenchShell>;
+  const { rerender } = render(element(location));
+  return { api, user: userEvent.setup(), go: (path: string) => rerender(element(path)) };
+}
+
+it('renders one shared header without the former brand, breadcrumbs or star', () => {
+  renderShell('/rd');
+  expect(document.querySelectorAll('.sw-inset-header')).toHaveLength(1);
+  expect(document.querySelector('.sw-breadcrumb, .sw-brand, .sw-favorite-button, .sw-theme-toggle')).toBeNull();
+  expect(Array.from(document.querySelectorAll('.sw-inset-header button'), button => button.getAttribute('aria-label')))
+    .toEqual(['Collapse sidebar', 'Global search', 'Pending inbox', 'Settings', 'Profile']);
+  expect(el('[data-slot="sidebar-inset"] .sw-content').textContent).toBe('Workbench content');
+});
+
+it('marks the exact active link and ignores incidental query and hash on a plain route', () => {
+  const { go } = renderShell('/rd?panel=activity#today');
+  expect(el('.sw-sidebar-nav [aria-current]').textContent).toBe('Overview');
+  go('/rd/projects?status=active#today');
+  expect(el('.sw-sidebar-nav [aria-current]').textContent).toBe('Active projects');
+  go('/rd/projects?status=archived');
+  expect(document.querySelector('.sw-sidebar-nav [aria-current]')).toBeNull();
+});
+
+it('keeps preferences and authorized settings in the gear alone', async () => {
+  const { user, api } = renderShell('/rd');
+  await user.click(el('.sw-settings-trigger'));
+  expect(Array.from(document.querySelectorAll('.sw-settings a'), node => node.textContent)).toEqual(['System logs', 'Rules']);
+  expect(document.querySelector('.sw-settings select, .sw-sidebar-nav a[href="/rd/rules"]')).toBeNull();
+  await user.click(el('.sw-settings [role="combobox"]'));
+  expect(document.querySelector('.sw-settings [role="option"][data-value="/my"]')).toBeNull();
+  await user.click(el('.sw-settings [role="option"][data-value="/rd"]'));
+  expect(api.save).toHaveBeenCalledWith({ defaultHome: '/rd' }, expect.any(AbortSignal));
+  await user.keyboard('{Escape}');
+  await user.click(el('.sw-avatar'));
+  expect(document.querySelector('.sw-profile select, .sw-profile [role="combobox"], .sw-profile [role="tablist"]')).toBeNull();
+  el('.sw-profile .sw-signout');
+});
+
+it('lists only granted business groups and restores focus on Escape', async () => {
+  const { api, user } = renderShell('/rd', ['/rd', '/unavailable']);
+  const trigger = el('.sw-team-switcher');
+  await user.click(trigger);
+  expect(document.querySelector('.sw-favorites, .sw-recent, a[href="/my"]')).toBeNull();
+  expect(Array.from(document.querySelectorAll('.sw-groups h2'), node => node.textContent))
+    .toEqual(['Strategy', 'Core processes']);
+  expect(el('.sw-groups [aria-current]').getAttribute('href')).toBe('/rd');
+  expect(api.save).not.toHaveBeenCalled();
+  expect(localStorage.getItem('sw.shell.recent.session')).toBeNull();
+  await user.keyboard('{Escape}');
+  await waitFor(() => expect(document.activeElement).toBe(trigger));
+  expect(trigger.getAttribute('aria-expanded')).toBe('false');
+  expect(document.querySelector('#sw-workbench-switcher')).toBeNull();
+});
+
+it('orders the strategy workbenches and omits the empty enabling group', async () => {
+  const extra: ShellBootstrap['domains'] = ['planning', 'insights'].map(id => ({
+    id, basePath: '/' + id, shortName: id, group: 'strategy', menus: [],
+  }));
+  render(<WorkbenchShell session={{ ...session, domains: [...extra, ...session.domains] }}
+    api={{ search: vi.fn(), signOut: vi.fn(), save: vi.fn() }} location="/hub" />);
+  await userEvent.setup().click(el('.sw-team-switcher'));
+  expect(Array.from(document.querySelectorAll('.sw-groups a'), link => link.getAttribute('href')))
+    .toEqual(['/hub', '/insights', '/planning', '/rd']);
+  expect(document.querySelectorAll('.sw-groups section')).toHaveLength(2);
+});

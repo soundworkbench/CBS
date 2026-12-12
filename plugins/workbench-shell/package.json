@@ -1,0 +1,78 @@
+{
+  "name": "@soundworkbench/plugin-workbench-shell",
+  "version": "2.7.0",
+  "displayName": "Workbench Shell",
+  "description": "Company workspace navigation and search for NocoBase 2.2.57",
+  "main": "./dist/server/index.js",
+  "license": "Apache-2.0",
+  "files": [
+    "server.js",
+    "client.js",
+    "dist",
+    "LICENSE",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run --maxWorkers=2",
+    "pack:tgz": "mkdir -p dist-tar && npm pack --ignore-scripts --pack-destination dist-tar"
+  },
+  "peerDependencies": {
+    "@nocobase/client": "2.x",
+    "@nocobase/database": "2.x",
+    "@nocobase/server": "2.x",
+    "react": "^18.2.0",
+    "react-dom": "^18.2.0",
+    "react-router-dom": "6.x"
+  },
+  "peerDependenciesMeta": {
+    "@nocobase/client": {
+      "optional": true
+    },
+    "@nocobase/database": {
+      "optional": true
+    },
+    "@nocobase/server": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@soundworkbench/workbench-kit": "file:../../packages/workbench-kit",
+    "@tailwindcss/node": "4.1.13",
+    "@testing-library/dom": "10.4.1",
+    "@testing-library/react": "16.3.0",
+    "@testing-library/user-event": "14.6.1",
+    "@types/node": "22.15.0",
+    "@types/react": "18.3.24",
+    "@types/react-dom": "18.3.7",
+    "@types/react-test-renderer": "18.0.7",
+    "axios": "1.20.0",
+    "esbuild": "0.28.2",
+    "jsdom": "26.1.0",
+    "react": "18.2.0",
+    "react-dom": "18.2.0",
+    "react-router-dom": "6.30.1",
+    "react-test-renderer": "18.2.0",
+    "tailwindcss": "4.1.13",
+    "typescript": "5.9.3",
+    "vitest": "3.2.7",
+    "zod": "3.25.76"
+  },
+  "exports": {
+    ".": "./dist/server/index.js",
+    "./*": "./*",
+    "./registration": {
+      "types": "./dist/shared/registration.d.ts",
+      "default": "./dist/shared/registration.js"
+    },
+    "./server-registry": {
+      "types": "./dist/shared/server-registry.d.ts",
+      "default": "./dist/shared/server-registry.js"
+    },
+    "./browser-registry": {
+      "types": "./dist/shared/browser-registry.d.ts",
+      "default": "./dist/shared/browser-registry.js"
+    }
+  }
+}

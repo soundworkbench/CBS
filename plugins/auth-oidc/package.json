@@ -1,0 +1,54 @@
+{
+  "name": "@soundworkbench/plugin-auth-oidc",
+  "displayName": "OpenID Connect",
+  "description": "NocoBase OpenID Connect SSO with PKCE, JWKS verification and a fail-closed allowlist.",
+  "version": "2.2.79",
+  "license": "Apache-2.0",
+  "main": "./dist/server/index.js",
+  "files": [
+    "dist",
+    "server.js",
+    "client.js",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run --maxWorkers=2",
+    "pack:tgz": "mkdir -p dist-tar && npm pack --ignore-scripts --pack-destination dist-tar"
+  },
+  "peerDependencies": {
+    "@nocobase/auth": "2.x",
+    "@nocobase/client": "2.x",
+    "@nocobase/database": "2.x",
+    "@nocobase/server": "2.x",
+    "antd": "5.x",
+    "react": "^18.2.0",
+    "react-dom": "^18.2.0"
+  },
+  "devDependencies": {
+    "@types/node": "22.15.0",
+    "@types/react": "18.3.24",
+    "esbuild": "0.28.2",
+    "typescript": "5.9.3",
+    "vitest": "3.2.7"
+  },
+  "peerDependenciesMeta": {
+    "@nocobase/auth": {
+      "optional": true
+    },
+    "@nocobase/client": {
+      "optional": true
+    },
+    "@nocobase/database": {
+      "optional": true
+    },
+    "@nocobase/server": {
+      "optional": true
+    },
+    "antd": {
+      "optional": true
+    }
+  }
+}

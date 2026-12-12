@@ -1,0 +1,41 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = fileURLToPath(new URL('..', import.meta.url));
+const read = file => JSON.parse(readFileSync(path.join(root, file), 'utf8'));
+assert.deepEqual(read('package.json').workspaces, ['packages/*', 'plugins/*']);
+assert.deepEqual(read('package-lock.json').packages[''].workspaces, read('package.json').workspaces);
+export const allPlugins = readdirSync(path.join(root, 'plugins'), { withFileTypes: true })
+  .filter(entry => entry.isDirectory() && entry.name !== 'node_modules')
+  .map(entry => 'plugins/' + entry.name).sort();
+for (const required of ['workbench-shell', 'ontology-core', 'auth-oidc']) {
+  assert(allPlugins.includes('plugins/' + required), 'Missing required plugin: ' + required);
+}
+for (const plugin of allPlugins) {
+  assert(/^plugins\/[a-z][a-z0-9-]*$/.test(plugin));
+  assert(existsSync(path.join(root, plugin, 'package.json')), 'Missing manifest: ' + plugin);
+  assert.equal(read(plugin + '/package.json').name, '@soundworkbench/plugin-' + path.basename(plugin));
+}
+
+export function selectPlugins(files, plugins = allPlugins) {
+  if (!files.length || files.some(file => !plugins.some(dir => file.startsWith(dir + '/')))) return plugins;
+  return plugins.filter(dir => files.some(file => file.startsWith(dir + '/')));
+}
+
+export function buildScope(base = process.env.CI_BASE_SHA) {
+  let files = [];
+  if (/^[0-9a-f]{40}$/.test(base) && !/^0+$/.test(base)) {
+    try {
+      files = execFileSync('git', ['diff', '--no-renames', '--name-only', '-z', base, 'HEAD', '--'],
+        { cwd: root, encoding: 'utf8' }).split('\0').filter(Boolean);
+    } catch {
+      console.warn('Base unavailable. Checking all plugins.');
+    }
+  }
+  const selected = selectPlugins(files);
+  console.log('Build scope:', selected.join(', '));
+  return selected;
+}

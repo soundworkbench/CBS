@@ -1,0 +1,62 @@
+@import "../../../../packages/workbench-kit/src/patterns.css";
+@reference "tailwindcss";
+
+.cry-ont-root {
+  --sw-text: var(--ont-ink); --sw-muted-text: var(--ont-muted); --sw-border: var(--ont-border);
+  --sw-surface: var(--ont-surface); --sw-accent: var(--ont-accent); --sw-danger: hsl(355 74% 46%);
+  --sw-hover: color-mix(in srgb, var(--sw-text) 6%, var(--sw-surface));
+  background: var(--sw-surface); color: var(--sw-text);
+  font: 400 14px/1.5 system-ui, sans-serif;
+  container: ontology / inline-size;
+}
+html.dark .cry-ont-root, [data-theme="dark"] .cry-ont-root {
+  --ont-ink: hsl(220 28% 96%); --ont-muted: hsl(220 20% 72%); --ont-surface: hsl(222 20% 12%);
+  --ont-border: hsl(220 15% 25%); --sw-accent: hsl(255 94% 83%); --sw-danger: hsl(352 96% 74%); color-scheme: dark;
+}
+.cry-ont-root :where(h2, h3, p, dl, dd) { margin: 0; color: inherit; }
+.cry-ont-root h2 { font-size: 18px; line-height: 24px; font-weight: 600; letter-spacing: -.025em; }
+.cry-ont-root .ont-detail-header { @apply flex items-center justify-between; gap: 8px; }
+.cry-ont-root .ont-detail-header button { width: 36px; padding: 0; }
+.cry-ont-root .ont-section h3 { font-size: 14px; font-weight: 600; margin-bottom: 12px; }
+.sw-shell-inset .cry-ont-root .ont-standalone-tabs { display: none; }
+.cry-ont-root .ont-workspace, .cry-ont-root .ont-results, .cry-ont-root .ont-detail {
+  @apply grid;
+  grid-template-columns: minmax(0, 1fr); align-items: start; align-content: start; gap: 16px;
+}
+@container ontology (min-width: 960px) {
+  .cry-ont-root .ont-workspace:has(.ont-detail) { grid-template-columns: minmax(0, 3fr) minmax(360px, 2fr); gap: 24px; }
+}
+.cry-ont-root .ont-facets, .cry-ont-root .ont-actions { @apply flex; flex-wrap: wrap; gap: 8px; }
+.cry-ont-root .ont-row-button {
+  @apply grid;
+  padding: 4px; border: none; border-radius: 4px; background: transparent; color: inherit; font: inherit;
+  text-align: start; max-width: 100%; cursor: pointer; overflow-wrap: anywhere;
+}
+.cry-ont-root .ont-row-button strong { font-weight: 500; }
+.cry-ont-root .ont-row-button:hover strong { text-decoration: underline; }
+.cry-ont-root .ont-row-button:focus-visible { outline: 2px solid var(--sw-accent); }
+.cry-ont-root .ont-row-button span, .cry-ont-root .ont-muted { font-size: 12px; color: var(--sw-muted-text); }
+.cry-ont-root .ont-candidate { color: var(--sw-muted-text); font: 12px/1.6 ui-monospace, monospace; }
+.cry-ont-root .ont-section { padding-top: 16px; border-top: 1px solid var(--sw-border); }
+.cry-ont-root .ont-properties { @apply grid; gap: 12px; }
+.cry-ont-root .ont-properties dt { font-size: 12px; color: var(--sw-muted-text); }
+.cry-ont-root .ont-dissent { color: var(--sw-danger); font-weight: 600; }
+.cry-ont-root .ont-subheading { @apply flex justify-between; gap: 8px; color: var(--sw-muted-text); }
+.cry-ont-root .ont-subheading h3 { color: var(--sw-text); }
+.cry-ont-root .ont-weights { list-style: none; margin: 0; padding: 0; }
+.cry-ont-root .ont-weights li { @apply grid items-center; grid-template-columns: minmax(65px, 1fr) 1fr 48px; gap: 8px; margin: 8px 0; font-size: 12px; }
+.cry-ont-root .ont-weights output { text-align: right; font-variant-numeric: tabular-nums; }
+.cry-ont-root .ont-weight-scale { height: 10px; background: var(--sw-hover); position: relative; border-radius: 2px; }
+.cry-ont-root .ont-weight-scale::after { position: absolute; left: 50%; content: ""; height: 100%; border-left: 1px solid var(--sw-muted-text); }
+.cry-ont-root .ont-weight-scale i { position: absolute; height: 8px; top: 1px; border-radius: 2px; }
+.cry-ont-root .ont-weight-positive { left: 50%; background: var(--sw-accent); }
+.cry-ont-root .ont-weight-negative { right: 50%; background: var(--sw-danger); }
+.cry-ont-root .ont-notice { padding: 12px; background: var(--sw-hover); border-radius: 6px; color: var(--sw-muted-text); }
+.cry-ont-root summary { cursor: pointer; }
+.cry-ont-root details[open] summary { margin-bottom: 12px; }
+.cry-ont-root pre { margin: 8px 0; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--sw-muted-text); font-size: 12px; }
+.cry-ont-root .ont-path { color: var(--sw-muted-text); font-size: 13px; }
+.cry-ont-root .ont-path button {
+  background: none; border: 0; padding: 0; color: var(--sw-accent); font: inherit; cursor: pointer;
+}
+.cry-ont-root .ont-path button:hover { text-decoration: underline; }

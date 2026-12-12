@@ -1,0 +1,19 @@
+{
+  "name": "workbench",
+  "version": "2.2.62",
+  "private": true,
+  "workspaces": [
+    "packages/*",
+    "plugins/*"
+  ],
+  "scripts": {
+    "check:guardrails": "node scripts/verify-all.mjs --guardrails-only",
+    "check:all": "node scripts/verify-all.mjs",
+    "check:reproducible": "node scripts/verify-reproducible-pack.mjs",
+    "check:hygiene": "node scripts/scan-hygiene.mjs"
+  },
+  "engines": {
+    "node": ">=22",
+    "npm": ">=10"
+  }
+}

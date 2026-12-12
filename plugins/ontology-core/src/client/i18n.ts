@@ -1,0 +1,118 @@
+import type { ConflictState, Transition } from '../contracts';
+
+export function formatRawLabel(value: string): string {
+  return value.replace(/_/g, ' ');
+}
+
+export function ontologyWords(inChinese: boolean) {
+  return inChinese ? {
+    title: '数智底座', subtitle: '审阅身份匹配及其来源证据。', refresh: '刷新', views: '底座视图', conflicts: '冲突审批队列', crosswalk: '实体映射台账', audit: '防篡改审计',
+    close: '关闭详情', pageCount: '当前页', findCandidate: '在当前页查找候选项', auditEvent: '审计事件', occurredAt: '发生时间',
+    auditDescription: '查看操作记录及变更前后的数据。', crosswalkDescription: '按逻辑 URN 查询来源与实体的对应关系。',
+    reviewState: '审核状态', allStates: '全部状态', conflictKind: '冲突类型', allKinds: '全部类型', fixed: '固定', timeVarying: '时变',
+    candidates: '候选项', probability: '匹配概率', state: '状态', logicalUrn: '逻辑 URN', source: '来源', identity: '身份', primary: '主记录', alias: '别名',
+    search: '查询', pager: '分页导航', loading: '加载中…', noConflicts: '没有符合筛选条件的冲突。', noIdentities: '未找到身份映射。', details: '记录详情', identityDetails: '身份详情', conflictDetails: '冲突详情',
+    selectUrn: '选择 URN 查看身份。', selectConflict: '选择冲突查看证据。', evidence: '证据', auditLog: '审计日志', provenance: '来源溯源', noProvenance: '未提供字段级来源信息。', sourcePayload: '来源载荷', matchWeights: '匹配权重', noWeights: '未提供匹配权重。',
+    agrees: '一致', differs: '不一致', sequence: '序号', entryHash: '条目哈希', previous: '上一页', next: '下一页', logicalUrnPlaceholder: 'urn:source:object',
+    entity: '实体', nativeId: '原生 ID', new: '新建', acknowledged: '已确认', assigned: '已分派', decided: '已决策',
+    acknowledge: '确认', assign: '分派', resolve: '决议', reject: '驳回', undo: '撤销决议', reviewerRole: '审核角色', ontologyReviewer: '本体审核员', ontologySteward: '本体管理员', reason: '决策理由', confirm: '确认提交', cancel: '取消', saving: '保存中…', resolved: '已解决', rejected: '已驳回',
+    reviewDetails: '冲突详情视图', noAudit: '此视图暂无审计条目。', couldNotVerify: '无法验证结果，请刷新后重试。', saved: '决策已保存', requestFailed: '请求未完成，请稍后重试。',
+    auditFallback: '审计记录', auditUnknown: '其他审计操作',
+  } : {
+    title: 'Ontology Workbench', subtitle: 'Review identity matches and their source evidence.', refresh: 'Refresh', views: 'Workbench views', conflicts: 'Conflict queue', crosswalk: 'URN crosswalk', audit: 'Audit log',
+    close: 'Close details', pageCount: 'On this page', findCandidate: 'Find candidates on this page', auditEvent: 'Event', occurredAt: 'Time',
+    auditDescription: 'Inspect recorded actions and the changes they made.', crosswalkDescription: 'Look up source identities by logical URN.',
+    reviewState: 'Review state', allStates: 'All states', conflictKind: 'Conflict kind', allKinds: 'All kinds', fixed: 'Fixed', timeVarying: 'Time varying',
+    candidates: 'Candidates', probability: 'Probability', state: 'State', logicalUrn: 'Logical URN', source: 'Source', identity: 'Identity', primary: 'Primary', alias: 'Alias',
+    search: 'Search', pager: 'Results pages', loading: 'Loading…', noConflicts: 'No conflicts match these filters.', noIdentities: 'No identities found.', details: 'Record details', identityDetails: 'Identity details', conflictDetails: 'Conflict details',
+    selectUrn: 'Select a URN to inspect the identity.', selectConflict: 'Select a conflict to inspect its evidence.', evidence: 'Evidence', auditLog: 'Audit log', provenance: 'Provenance', noProvenance: 'No field-level provenance was supplied.', sourcePayload: 'Source payload', matchWeights: 'Match weights', noWeights: 'No match weights were supplied.',
+    agrees: 'Agrees', differs: 'Differs', sequence: 'Sequence', entryHash: 'Entry hash', previous: 'Previous', next: 'Next', logicalUrnPlaceholder: 'urn:source:object',
+    entity: 'Entity', nativeId: 'Native ID', new: 'New', acknowledged: 'Acknowledged', assigned: 'Assigned', decided: 'Decided',
+    acknowledge: 'Acknowledge', assign: 'Assign', resolve: 'Resolve', reject: 'Reject', undo: 'Undo decision', reviewerRole: 'Reviewer role', ontologyReviewer: 'Ontology reviewer', ontologySteward: 'Ontology steward', reason: 'Decision reason', confirm: 'Confirm', cancel: 'Cancel', saving: 'Saving…', resolved: 'Resolved', rejected: 'Rejected',
+    reviewDetails: 'Conflict details view', noAudit: 'No audit entries in this view.', couldNotVerify: 'Could not verify the result. Refresh before retrying.', saved: 'Decision saved', requestFailed: 'The request could not be completed',
+    auditFallback: 'Audit event', auditUnknown: 'Other audit action',
+  };
+}
+
+export function stateLabels(inChinese: boolean): Record<ConflictState, string> {
+  const words = ontologyWords(inChinese);
+  return { new: words.new, ack: words.acknowledged, assigned: words.assigned, resolved: words.decided };
+}
+
+export function actionLabels(inChinese: boolean): Record<Transition, string> {
+  const words = ontologyWords(inChinese);
+  return { ack: words.acknowledge, assign: words.assign, resolve: words.resolve, reject: words.reject, undo: words.undo };
+}
+
+export function formatConflictKind(kind: string, inChinese: boolean): string {
+  const words = ontologyWords(inChinese);
+  if (kind === 'fixed') return words.fixed;
+  if (kind === 'time_varying') return words.timeVarying;
+  return formatRawLabel(kind);
+}
+
+const ENTITY_TYPE_LABELS: Record<string, [string, string]> = {
+  product_model: ['产品型号', 'Product model'],
+  sku_link: ['物料关联', 'SKU link'],
+  entity_crosswalk: ['实体映射', 'Entity crosswalk'],
+};
+
+export function formatEntityType(entityType: string, inChinese: boolean): string {
+  const entry = ENTITY_TYPE_LABELS[entityType];
+  if (entry) return inChinese ? entry[0] : entry[1];
+  return formatRawLabel(entityType);
+}
+
+const AUDIT_ACTION_LABELS: Record<string, [string, string]> = {
+  issueConfirmation: ['签发操作确认凭证', 'Issue confirmation token'],
+  issue_confirmation: ['签发操作确认凭证', 'Issue confirmation token'],
+  submitConflict: ['提交冲突', 'Submit conflict'],
+  submit_conflict: ['提交冲突', 'Submit conflict'],
+  applyConflictAction: ['冲突处置', 'Conflict decision'],
+  apply_conflict_action: ['冲突处置', 'Conflict decision'],
+  registerModel: ['登记产品型号', 'Register model'],
+  register_model: ['登记产品型号', 'Register model'],
+  reviseModel: ['修订产品型号', 'Revise model'],
+  revise_model: ['修订产品型号', 'Revise model'],
+  registerCrosswalk: ['登记实体映射', 'Register crosswalk'],
+  register_crosswalk: ['登记实体映射', 'Register crosswalk'],
+  registerSkuLink: ['登记物料关联', 'Register SKU link'],
+  register_sku_link: ['登记物料关联', 'Register SKU link'],
+};
+
+function humanizeEnglishIdentifier(value: string): string {
+  const spaced = value
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .replace(/[_-]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!spaced) return 'Audit event';
+  return spaced.charAt(0).toUpperCase() + spaced.slice(1).toLowerCase();
+}
+
+export function formatAuditSummary(transition: unknown, actionName: unknown, inChinese: boolean): string {
+  const words = ontologyWords(inChinese);
+  const actions = actionLabels(inChinese);
+  const rawTransition = typeof transition === 'string' ? transition.trim() : '';
+  const rawAction = typeof actionName === 'string' ? actionName.trim() : '';
+
+  if (rawTransition && Object.hasOwn(actions, rawTransition)) {
+    return actions[rawTransition as Transition];
+  }
+  if (rawTransition && Object.hasOwn(AUDIT_ACTION_LABELS, rawTransition)) {
+    const mapped = AUDIT_ACTION_LABELS[rawTransition]!;
+    return inChinese ? mapped[0] : mapped[1];
+  }
+  if (rawAction && Object.hasOwn(actions, rawAction)) {
+    return actions[rawAction as Transition];
+  }
+  if (rawAction && Object.hasOwn(AUDIT_ACTION_LABELS, rawAction)) {
+    const mapped = AUDIT_ACTION_LABELS[rawAction]!;
+    return inChinese ? mapped[0] : mapped[1];
+  }
+
+  const candidate = rawTransition || rawAction;
+  if (!candidate) return words.auditFallback;
+  if (inChinese) return words.auditUnknown;
+  return humanizeEnglishIdentifier(candidate);
+}
