@@ -1,3 +1,4 @@
+import { signInColors } from "./theme.tokens";
 import React, { useEffect, useState } from 'react';
 import { Alert, Button } from 'antd';
 import { useAPIClient, type AuthenticatorRecord } from '@nocobase/client';
@@ -108,9 +109,9 @@ export const WorkbenchOidcSignInButton: React.FC<WorkbenchOidcSignInButtonProps>
         onMouseEnter={() => setHovered(true)}
         onMouseLeave={() => setHovered(false)}
         style={{
-          backgroundColor: hovered ? '#24007a' : '#170057',
-          borderColor: hovered ? '#24007a' : '#170057',
-          color: '#ffffff',
+          backgroundColor: hovered ? signInColors.hover : signInColors.base,
+          borderColor: hovered ? signInColors.hover : signInColors.base,
+          color: signInColors.text,
           fontWeight: 600,
           height: 44,
           borderRadius: 8,

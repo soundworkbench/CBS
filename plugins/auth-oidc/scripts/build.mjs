@@ -1,3 +1,4 @@
+import { auditBundle } from '../../../packages/workbench-kit/runtime.mjs';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -74,7 +75,7 @@ async function buildClient() {
   const result = await esbuild.build({
     entryPoints: [resolve(pluginRoot, 'src/client/index.ts')],
     bundle: true,
-    write: false,
+    write: false, metafile: true,
     platform: 'browser',
     target: 'es2020',
     format: 'cjs',
@@ -139,6 +140,10 @@ ${cjsCode}
 });
 `;
 
+  const bytes = Buffer.byteLength(umdBundle);
+  const issues = auditBundle('auth-oidc', result.metafile, bytes);
+  if (issues.length) throw new Error(issues.join(', '));
+  writeFileSync(resolve(pluginRoot, '.client-meta.json'), JSON.stringify({ inputs: result.metafile.inputs, bytes }));
   writeFileSync(outfile, umdBundle, 'utf8');
 }
 

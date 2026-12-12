@@ -1,3 +1,4 @@
+import { budget } from '../packages/workbench-kit/runtime.mjs';
 import { allPlugins, buildScope } from './plugin-scope.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -58,7 +59,10 @@ function verifyArchive({ name, plugin, manifest }) {
       assert.equal(packed.name, manifest.name);
       assert.equal(packed.version, manifest.version);
     }
-    if (name === 'package/dist/client/index.js') assert(data.includes('define(' + JSON.stringify(manifest.name) + ','));
+    if (name === 'package/dist/client/index.js') {
+      assert(Buffer.byteLength(data) <= (budget[path.basename(plugin)] ?? budget.default), 'Client budget exceeded');
+      assert(data.includes('define(' + JSON.stringify(manifest.name) + ','));
+    }
     const local = path.join(plugin, name.slice('package/'.length));
     if (existsSync(local)) assert.equal(data, readFileSync(local, 'utf8'), 'Archive is stale: ' + name);
   }

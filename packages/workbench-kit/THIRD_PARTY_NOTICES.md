@@ -8,35 +8,51 @@ Runtime components adapted from [satnaing/shadcn-admin 2.2.1](https://github.com
 | @floating-ui/dom | 1.8.0 | MIT | github.com/floating-ui/floating-ui |
 | @floating-ui/react-dom | 2.1.9 | MIT | github.com/floating-ui/floating-ui |
 | @floating-ui/utils | 0.2.12 | MIT | github.com/floating-ui/floating-ui |
-| @radix-ui/primitive | 1.1.3 | MIT | github.com/radix-ui/primitives |
-| @radix-ui/react-arrow | 1.1.7 | MIT | github.com/radix-ui/primitives |
-| @radix-ui/react-collection | 1.1.7 | MIT | github.com/radix-ui/primitives |
-| @radix-ui/react-compose-refs | 1.1.2 | MIT | github.com/radix-ui/primitives |
-| @radix-ui/react-context | 1.1.2 | MIT | github.com/radix-ui/primitives |
-| @radix-ui/react-dialog | 1.1.15 | MIT | github.com/radix-ui/primitives |
-| @radix-ui/react-direction | 1.1.1 | MIT | github.com/radix-ui/primitives |
-| @radix-ui/react-dismissable-layer | 1.1.11 | MIT | github.com/radix-ui/primitives |
-| @radix-ui/react-dropdown-menu | 2.1.16 | MIT | github.com/radix-ui/primitives |
-| @radix-ui/react-focus-guards | 1.1.3 | MIT | github.com/radix-ui/primitives |
-| @radix-ui/react-focus-scope | 1.1.7 | MIT | github.com/radix-ui/primitives |
-| @radix-ui/react-id | 1.1.1 | MIT | github.com/radix-ui/primitives |
-| @radix-ui/react-menu | 2.1.16 | MIT | github.com/radix-ui/primitives |
-| @radix-ui/react-popper | 1.2.8 | MIT | github.com/radix-ui/primitives |
-| @radix-ui/react-portal | 1.1.9 | MIT | github.com/radix-ui/primitives |
-| @radix-ui/react-presence | 1.1.5 | MIT | github.com/radix-ui/primitives |
-| @radix-ui/react-primitive | 2.1.3 | MIT | github.com/radix-ui/primitives |
-| @radix-ui/react-roving-focus | 1.1.11 | MIT | github.com/radix-ui/primitives |
-| @radix-ui/react-slot | 1.2.3 | MIT | github.com/radix-ui/primitives |
-| @radix-ui/react-tooltip | 1.2.8 | MIT | github.com/radix-ui/primitives |
-| @radix-ui/react-use-callback-ref | 1.1.1 | MIT | github.com/radix-ui/primitives |
-| @radix-ui/react-use-controllable-state | 1.2.2 | MIT | github.com/radix-ui/primitives |
-| @radix-ui/react-use-effect-event | 0.0.2 | MIT | github.com/radix-ui/primitives |
-| @radix-ui/react-use-escape-keydown | 1.1.1 | MIT | github.com/radix-ui/primitives |
-| @radix-ui/react-use-layout-effect | 1.1.1 | MIT | github.com/radix-ui/primitives |
-| @radix-ui/react-use-rect | 1.1.1 | MIT | github.com/radix-ui/primitives |
-| @radix-ui/react-use-size | 1.1.1 | MIT | github.com/radix-ui/primitives |
-| @radix-ui/react-visually-hidden | 1.2.3 | MIT | github.com/radix-ui/primitives |
-| @radix-ui/rect | 1.1.1 | MIT | github.com/radix-ui/primitives |
+| @radix-ui/react-alert-dialog | 1.2.4 | MIT | github.com/radix-ui/primitives |
+| @radix-ui/react-arrow | 1.1.20 | MIT | github.com/radix-ui/primitives |
+| @radix-ui/react-checkbox | 1.4.4 | MIT | github.com/radix-ui/primitives |
+| @radix-ui/react-collapsible | 1.2.4 | MIT | github.com/radix-ui/primitives |
+| @radix-ui/react-collection | 1.2.3 | MIT | github.com/radix-ui/primitives |
+| @radix-ui/react-compose-refs | 1.1.7 | MIT | github.com/radix-ui/primitives |
+| @radix-ui/react-context | 1.3.2 | MIT | github.com/radix-ui/primitives |
+| @radix-ui/react-dialog | 1.3.4 | MIT | github.com/radix-ui/primitives |
+| @radix-ui/react-direction | 1.2.2 | MIT | github.com/radix-ui/primitives |
+| @radix-ui/react-dismissable-layer | 1.2.4 | MIT | github.com/radix-ui/primitives |
+| @radix-ui/react-dropdown-menu | 2.2.4 | MIT | github.com/radix-ui/primitives |
+| @radix-ui/react-focus-guards | 1.2.2 | MIT | github.com/radix-ui/primitives |
+| @radix-ui/react-focus-scope | 1.3.4 | MIT | github.com/radix-ui/primitives |
+| @radix-ui/react-id | 1.1.6 | MIT | github.com/radix-ui/primitives |
+| @radix-ui/react-menu | 2.2.4 | MIT | github.com/radix-ui/primitives |
+| @radix-ui/react-popover | 1.3.4 | MIT | github.com/radix-ui/primitives |
+| @radix-ui/react-popper | 1.4.3 | MIT | github.com/radix-ui/primitives |
+| @radix-ui/react-portal | 1.2.3 | MIT | github.com/radix-ui/primitives |
+| @radix-ui/react-presence | 1.1.13 | MIT | github.com/radix-ui/primitives |
+| @radix-ui/react-primitive | 2.2.3 | MIT | github.com/radix-ui/primitives |
+| @radix-ui/react-roving-focus | 1.2.4 | MIT | github.com/radix-ui/primitives |
+| @radix-ui/react-scroll-area | 1.4.3 | MIT | github.com/radix-ui/primitives |
+| @radix-ui/react-select | 2.4.4 | MIT | github.com/radix-ui/primitives |
+| @radix-ui/react-separator | 1.2.3 | MIT | github.com/radix-ui/primitives |
+| @radix-ui/react-slot | 1.5.3 | MIT | github.com/radix-ui/primitives |
+| @radix-ui/react-switch | 1.4.4 | MIT | github.com/radix-ui/primitives |
+| @radix-ui/react-tabs | 1.2.4 | MIT | github.com/radix-ui/primitives |
+| @radix-ui/react-tooltip | 1.4.4 | MIT | github.com/radix-ui/primitives |
+| @radix-ui/react-use-callback-ref | 1.1.7 | MIT | github.com/radix-ui/primitives |
+| @radix-ui/react-use-controllable-state | 1.3.3 | MIT | github.com/radix-ui/primitives |
+| @radix-ui/react-use-effect-event | 0.0.7 | MIT | github.com/radix-ui/primitives |
+| @radix-ui/react-use-is-hydrated | 0.1.5 | MIT | github.com/radix-ui/primitives |
+| @radix-ui/react-use-layout-effect | 1.1.6 | MIT | github.com/radix-ui/primitives |
+| @radix-ui/react-use-size | 1.1.7 | MIT | github.com/radix-ui/primitives |
+| @radix-ui/react-visually-hidden | 1.2.16 | MIT | github.com/radix-ui/primitives |
+| @radix-ui/utils | 0.0.5 | MIT | github.com/radix-ui/primitives |
+| @tanstack/react-table | 8.21.3 | MIT | github.com/TanStack/table |
+| @tanstack/table-core | 8.21.3 | MIT | github.com/TanStack/table |
+| ag-charts-community | 13.3.1 | MIT | github.com/ag-grid/ag-charts |
+| ag-charts-core | 13.3.1 | MIT | github.com/ag-grid/ag-charts |
+| ag-charts-locale | 13.3.1 | MIT | github.com/ag-grid/ag-charts |
+| ag-charts-types | 13.3.1 | MIT | github.com/ag-grid/ag-charts |
+| ag-grid-community | 35.3.1 | MIT | github.com/ag-grid/ag-grid |
+| ag-grid-react | 35.3.1 | MIT | github.com/ag-grid/ag-grid |
+| sonner | 2.0.7 | MIT | github.com/emilkowalski/sonner |
 | aria-hidden | 1.2.6 | MIT | github.com/theKashey/aria-hidden |
 | class-variance-authority | 0.7.1 | Apache-2.0 | github.com/joe-bell/cva |
 | clsx | 2.1.1 | MIT | github.com/lukeed/clsx |
@@ -460,7 +476,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-### @radix-ui/primitive, @radix-ui/react-arrow, @radix-ui/react-collection, @radix-ui/react-compose-refs, @radix-ui/react-context, @radix-ui/react-dialog, @radix-ui/react-direction, @radix-ui/react-dismissable-layer, @radix-ui/react-dropdown-menu, @radix-ui/react-focus-guards, @radix-ui/react-focus-scope, @radix-ui/react-id, @radix-ui/react-menu, @radix-ui/react-popper, @radix-ui/react-portal, @radix-ui/react-presence, @radix-ui/react-primitive, @radix-ui/react-roving-focus, @radix-ui/react-slot, @radix-ui/react-tooltip, @radix-ui/react-use-callback-ref, @radix-ui/react-use-controllable-state, @radix-ui/react-use-effect-event, @radix-ui/react-use-escape-keydown, @radix-ui/react-use-layout-effect, @radix-ui/react-use-rect, @radix-ui/react-use-size, @radix-ui/react-visually-hidden, @radix-ui/rect
+### Radix UI primitives (all listed packages)
 
 MIT License
 
@@ -647,6 +663,78 @@ SOFTWARE.
 MIT License
 
 Copyright (c) 2025 Colin McDonnell
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+### @tanstack/react-table
+
+MIT License
+
+Copyright (c) 2016 Tanner Linsley
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+### ag-charts-community
+
+The MIT License
+
+Copyright (c) 2015-2026 AG GRID LTD
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+### sonner
+
+MIT License
+
+Copyright (c) 2023 Emil Kowalski
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

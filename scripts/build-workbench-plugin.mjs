@@ -1,3 +1,4 @@
+import { host, ui, shared, auditBundle } from '../packages/workbench-kit/runtime.mjs';
 import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -9,7 +10,9 @@ export async function buildWorkbenchPlugin(location, { scope, variables, cssModu
   const plugin = fileURLToPath(new URL('..', location));
   const repository = path.resolve(plugin, '../..');
   const manifest = JSON.parse(await readFile(path.join(plugin, 'package.json'), 'utf8'));
-  const hostModules = ['react', 'react-dom', ...(useAntd ? ['antd'] : []), '@nocobase/client', ...(useRouter ? ['react-router-dom'] : [])];
+  const slug = path.basename(plugin);
+  const shell = slug === 'workbench-shell';
+  const hostModules = [host[0], host[1], ...(useAntd ? ['antd'] : []), host[2], ...(useRouter ? ['react-router-dom'] : [])];
   const peers = [...new Set([...hostModules, 'antd', '@nocobase/server', '@nocobase/database', ...serverExternals])];
   const dist = path.join(plugin, 'dist');
   const stylesFile = path.join(plugin, 'src/client/styles.css');
@@ -46,13 +49,17 @@ export async function buildWorkbenchPlugin(location, { scope, variables, cssModu
     const cjs = hostModules.map((name) => 'require(' + JSON.stringify(name) + ')').join(',');
     const globalNames = { react: 'root.React', 'react-dom': 'root.ReactDOM', antd: 'root.antd', '@nocobase/client': 'root.NocoBaseClient',
       'react-router-dom': 'root.ReactRouterDOM' };
-    const globals = hostModules.map((name) => globalNames[name]);
+    const globals = hostModules.map((name) => globalNames[name] ?? 'root[' + JSON.stringify(name) + ']');
     const key = JSON.stringify(manifest.name);
+    const aliases = shell ? JSON.stringify(ui) : '[]';
     return [
       '(function(root,factory){',
-      'if(typeof define==="function"&&define.amd){define(' + key + ',' + JSON.stringify(hostModules) + ',factory);}',
+      'var aliases=' + aliases + ';',
+      'if(typeof define==="function"&&define.amd){define(' + key + ',' + JSON.stringify(hostModules) + ',factory);',
+      'aliases.forEach(function(id){define(id,[' + key + '],function(shell){return shell.sharedRuntime[id];});});}',
       'else if(typeof module==="object"&&module.exports){module.exports=factory(' + cjs + ');}',
-      'else{root[' + key + ']=factory(' + globals.join(',') + ');}',
+      'else{var plugin=root[' + key + ']=factory(' + globals.join(',') + ');',
+      'aliases.forEach(function(id){root[id]=plugin.sharedRuntime[id];});}',
       '})(typeof self!=="undefined"?self:this,function(' + names.join(',') + '){',
       'var host={' + dependencies.join(',') + '};',
       'function require(id){if(Object.prototype.hasOwnProperty.call(host,id))return host[id];throw new Error("Missing host dependency: "+id);}',
@@ -88,7 +95,7 @@ export async function buildWorkbenchPlugin(location, { scope, variables, cssModu
     entryPoints: ['src/client/index.tsx'],
     platform: 'browser', target: 'es2020', format: 'cjs', bundle: true,
     jsx: 'transform', minify: true, write: false, metafile: true,
-    external: peers,
+    external: shell ? peers : [...peers, ...shared],
     define: { 'process.env.NODE_ENV': '"production"' },
     plugins: [orgConfig, {
       name: 'scoped-workbench-styles',
@@ -104,6 +111,10 @@ export async function buildWorkbenchPlugin(location, { scope, variables, cssModu
     }],
   });
   const imports = Object.values(client.metafile.outputs).flatMap((output) => output.imports);
+  if (!shell) {
+    const used = new Set(imports.filter(i => i.external).map(i => i.path));
+    hostModules.push(...shared.filter(id => used.has(id)));
+  }
   for (const { path: name, external } of imports) {
     if (external && !hostModules.includes(name)) throw new Error('Unexpected browser external: ' + name);
   }
@@ -111,7 +122,12 @@ export async function buildWorkbenchPlugin(location, { scope, variables, cssModu
     react: '18.2.0', 'react-dom': '18.2.0', '@nocobase/client': '2.2.57', ...(useAntd ? { antd: '5.24.2' } : {}),
     ...(useRouter ? { 'react-router-dom': '6.30.1' } : {}),
   };
-  await writeFile(path.join(dist, 'client/index.js'), wrapClient(client.outputFiles[0].text));
+  const wrapped = wrapClient(client.outputFiles[0].text);
+  const bytes = Buffer.byteLength(wrapped);
+  const problems = auditBundle(slug, client.metafile, bytes, shell ? 'shell' : '');
+  if (problems.length) throw new Error(slug + ': ' + problems.join(', '));
+  await writeFile(path.join(plugin, '.client-meta.json'), JSON.stringify({ inputs: client.metafile.inputs, bytes }));
+  await writeFile(path.join(dist, 'client/index.js'), wrapped);
   await writeFile(path.join(dist, 'externalVersion.js'), 'module.exports = ' + JSON.stringify(externalVersions) + ';\n');
   await cp(organization.file, path.join(dist, 'organization.json'));
   return [server.metafile, client.metafile];

@@ -1,6 +1,9 @@
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import React from 'react';
+import * as patterns from '@soundworkbench/workbench-kit/patterns';
+import * as viewer from '@soundworkbench/workbench-kit/viewer';
+import * as icons from 'lucide-react';
 import * as ReactDOM from 'react-dom';
 import * as ReactRouterDOM from 'react-router-dom';
 import { expect, it, vi } from 'vitest';
@@ -114,8 +117,12 @@ it('loads the built client as named AMD and UMD and registers the route and page
   class ClientPlugin {
     app = { router: { add }, addComponents, apiClient: {} };
   }
-  const dependencies = ['react', 'react-dom', 'antd', '@nocobase/client', 'react-router-dom'];
+  const dependencies = ['react', 'react-dom', 'antd', '@nocobase/client', 'react-router-dom',
+    '@soundworkbench/workbench-kit/patterns', '@soundworkbench/workbench-kit/viewer', 'lucide-react'];
+  const shared = { '@soundworkbench/workbench-kit/patterns': patterns,
+    '@soundworkbench/workbench-kit/viewer': viewer, 'lucide-react': icons };
   const host: Record<string, unknown> = {
+    ...shared,
     react: React, 'react-dom': ReactDOM, antd: {}, '@nocobase/client': { Plugin: ClientPlugin }, 'react-router-dom': ReactRouterDOM,
   };
   expect(manifest.peerDependencies['react-router-dom']).toBe('6.x');
@@ -140,7 +147,7 @@ it('loads the built client as named AMD and UMD and registers the route and page
   vm.runInNewContext(js, cjs);
   expect(cjs.require.mock.calls.flat()).toEqual(dependencies);
   expect(cjs.module.exports).toHaveProperty('default');
-  const browser = { React, ReactDOM, antd: host.antd, NocoBaseClient: host['@nocobase/client'], ReactRouterDOM };
+  const browser = { ...shared, React, ReactDOM, antd: host.antd, NocoBaseClient: host['@nocobase/client'], ReactRouterDOM };
   vm.runInNewContext(js, browser);
   expect(browser).toHaveProperty([manifest.name, 'default']);
 });
