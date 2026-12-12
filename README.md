@@ -4,7 +4,7 @@ Shared NocoBase 2.2.57 foundation for domain workbenches. Phase 1 provides a sha
 
 ## Build and install
 
-Run `npm ci`, `npm run check:guardrails` and `npm run check:all` with Node 22. Each plugin's `dist-tar/` contains its installable CJS and named AMD/UMD release. Enable the plugins in the NocoBase plugin manager. Open `/workbench` for the shared entry point or `/platform` for the ontology workbench. Existing ontology links and embedded `OntologyWorkbenchBlock` components remain supported. See the [shell](plugins/workbench-shell/README.md) and [OIDC](plugins/auth-oidc/README.md) configuration guides.
+With pnpm 10.28.2 and Node 22 run `pnpm install --frozen-lockfile --ignore-scripts`, `npm run check:guardrails` and `npm run check:all` with Node 22. Each plugin's `dist-tar/` contains its installable CJS and named AMD/UMD release. Enable the plugins in the NocoBase plugin manager. Open `/workbench` for the shared entry point or `/platform` for the ontology workbench. Existing ontology links and embedded `OntologyWorkbenchBlock` components remain supported. See the [shell](plugins/workbench-shell/README.md) and [OIDC](plugins/auth-oidc/README.md) configuration guides.
 
 GitHub Actions runs guardrails, typechecks, unit tests, builds, `npm run check:reproducible` and `npm run check:hygiene` on pull requests and pushes to `main`. Reproducibility installs and rebuilds the selected plugins in two independent temporary checkouts and compares their SHA-256 digests and bytes with the Git-index archives. Hygiene scans source and archive contents for credentials, personal identifiers and private deployment references, and verifies the neutral organization contract. Use `TMPDIR=/var/tmp` and `VITEST_MAX_WORKERS=2` for the same local checks.
 
@@ -36,3 +36,42 @@ The neutral defaults and overlay config contract live in `org/default/organizati
 Each directory under `plugins/` contains one workspace named `@soundworkbench/plugin-<directory>` with typecheck, build, test and pack:tgz scripts. Shared code belongs in `packages/workbench-kit/`. Each plugin ships its own archive.
 
 CI compares the checked-out tree with the pull request base or the previous push tip. Changes confined to plugin directories select those plugins. Root, shared, workflow and unknown paths, including deleted plugin directories, select every plugin. Initial pushes and missing comparisons also run the full suite. Static archive and hygiene checks always cover the entire tree. Run locally without `CI_BASE_SHA` to check all plugins.
+
+### Fast local checks
+
+Keep the pnpm store on the same filesystem as each checkout for hard links.
+After warming it, use `pnpm install --offline --frozen-lockfile --ignore-scripts`.
+The hoisted layout lets existing NocoBase scripts resolve dependencies. Keep
+`package-lock.json` synchronized for the independent npm CI builds and overlay
+assembler. Both checkouts use npm pack with lifecycle scripts disabled.
+After a dependency update regenerate the npm lock and run `pnpm import`.
+Never edit installed dependencies in place.
+
+Run `npm run check:guard` before a build and again after it to verify client
+metadata. Source color literals belong in theme or token files. A same-line
+`// guard-allow-color: reason` records a specific exception. Use
+`npm run test:affected` for changed workspaces including untracked files.
+Tests that load bundles build their selected packages first. Shared paths
+and an empty or uncertain change set run the complete suite. Add browser
+specs under `e2e/` to activate the four Playwright shards.
+
+### Client module contract
+
+Load the shell before registering consumers. The host supplies React,
+React DOM and the NocoBase client. Opt in to antd and the router per plugin.
+The shell exposes one named AMD alias per entry in
+`packages/workbench-kit/runtime.mjs`. Each alias resolves to the same shell
+export. The Lucide surface is curated in `src/shared-icons.ts` in the kit.
+Import the kit through its package exports. The dependency-free title helper
+also runs on the sign-in page before the shell starts.
+
+For analytics, build only the required providers with
+`node scripts/build-optional-runtime.mjs grid` or
+`node scripts/build-optional-runtime.mjs charts`. Serve the resulting
+`dist/runtime/<group>.js` once and map its AMD names using the loader's
+bundle map before loading consumers. Optional providers are separate release
+assets. Consumers must never bundle the libraries. Only the shell defines UI
+aliases. The CJS test host must provide the equivalent named dependencies.
+Builders reject unknown externals, duplicate libraries and oversized clients.
+The uncompressed client limits are 384 KiB per consumer and 768 KiB for the
+shell. Grid and charts have separate 2400 and 2200 KiB limits.

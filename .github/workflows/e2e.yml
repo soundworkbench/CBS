@@ -1,0 +1,52 @@
+name: Workbench E2E
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: workbench-e2e-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  discover:
+    runs-on: ubuntu-24.04
+    outputs:
+      specs: ${{ steps.detect.outputs.specs }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - id: detect
+        run: |
+          if git ls-files -- 'e2e/**' | grep -E '\.(test|spec)\.[cm]?[jt]sx?$' > /dev/null; then
+            echo 'specs=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'specs=false' >> "$GITHUB_OUTPUT"
+          fi
+  playwright:
+    needs: discover
+    if: needs.discover.outputs.specs == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    container:
+      image: mcr.microsoft.com/playwright:v1.56.1-noble
+      options: --ipc=host
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    env:
+      PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - uses: pnpm/action-setup@v4
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - run: |
+          npm install --prefix "$RUNNER_TEMP/pw" --no-audit --ignore-scripts --no-fund @playwright/test@1.56.1
+          NODE_PATH="$RUNNER_TEMP/pw/node_modules" "$RUNNER_TEMP/pw/node_modules/.bin/playwright" test e2e --shard=${{ matrix.shard }}/4

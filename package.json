@@ -10,10 +10,19 @@
     "check:guardrails": "node scripts/verify-all.mjs --guardrails-only",
     "check:all": "node scripts/verify-all.mjs",
     "check:reproducible": "node scripts/verify-reproducible-pack.mjs",
-    "check:hygiene": "node scripts/scan-hygiene.mjs"
+    "check:hygiene": "node scripts/scan-hygiene.mjs",
+    "check:guard": "node scripts/guard-fast.mjs",
+    "test:affected": "node scripts/run-scope.mjs affected"
   },
   "engines": {
     "node": ">=22",
     "npm": ">=10"
+  },
+  "packageManager": "pnpm@10.28.2",
+  "devDependencies": {
+    "react": "18.2.0",
+    "react-dom": "18.2.0",
+    "esbuild": "0.28.2",
+    "@tailwindcss/node": "4.1.13"
   }
 }

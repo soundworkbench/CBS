@@ -1,26 +1,26 @@
 name: Workbench CI
-
 on:
   pull_request:
   push:
     branches: [main]
-
 permissions:
   contents: read
-
 concurrency:
   group: workbench-ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
-
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 env:
-  VITEST_MAX_WORKERS: 2
   CI_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+  VITEST_MAX_WORKERS: 2
   TMPDIR: /var/tmp
-
 jobs:
-  verify:
+  checks:
+    name: ${{ matrix.task }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        task: [typecheck, unit-test, build-pack, privacy-hygiene]
     steps:
       - uses: actions/checkout@v6
         with:
@@ -29,18 +29,37 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: '22'
-          cache: npm
-      - name: Install without lifecycle scripts
-        run: npm ci --ignore-scripts --no-audit --no-fund
-      - name: Verify plugin path selection
-        run: node --test scripts/plugin-scope.test.mjs
-      - name: Static guardrails
-        run: npm run check:guardrails
-      - name: Typecheck, unit tests and build
-        run: npm run check:all
-      - name: Rebuild twice and compare committed archives
-        run: npm run check:reproducible
-      - name: Secret, PII and neutrality hygiene
+      - uses: pnpm/action-setup@v4
+        if: matrix.task != 'build-pack'
+        with:
+          run_install: false
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.npm/_cacache
+            ~/.local/share/pnpm/store
+          key: deps-${{ runner.os }}-${{ runner.arch }}-${{ matrix.task == 'build-pack' && 'npm' || 'pnpm' }}-${{ hashFiles('pnpm-lock.yaml', 'package-lock.json') }}
+      - uses: actions/cache@v4
+        if: matrix.task == 'typecheck'
+        with:
+          path: plugins/*/.typecheck.tsbuildinfo
+          key: types-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'plugins/*/tsconfig.json') }}-${{ github.sha }}
+          restore-keys: |
+            types-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'plugins/*/tsconfig.json') }}-
+      - if: matrix.task != 'build-pack'
+        run: pnpm install --frozen-lockfile --ignore-scripts --store-dir ~/.local/share/pnpm/store
+      - if: matrix.task == 'typecheck'
+        run: node scripts/run-scope.mjs typecheck
+      - if: matrix.task == 'unit-test'
         run: |
+          node --test scripts/plugin-scope.test.mjs scripts/guard-fast.test.mjs
+          node scripts/run-scope.mjs unit-test
+          npm run check:guard
+      - if: matrix.task == 'build-pack'
+        run: npm run check:reproducible
+      - if: matrix.task == 'privacy-hygiene'
+        run: |
+          npm run check:guard
+          npm run check:guardrails
           node --test scripts/scan-hygiene.test.mjs
           npm run check:hygiene

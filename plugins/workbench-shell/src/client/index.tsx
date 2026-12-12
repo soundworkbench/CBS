@@ -386,3 +386,5 @@ export default class WorkbenchShellClient extends Plugin {
     this.app.addProvider(mountProvider(this.app));
   }
 }
+
+export { sharedRuntime } from '@soundworkbench/workbench-kit/runtime';
