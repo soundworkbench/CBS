@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState, type MouseEvent } from 'react';
 import { WorkbenchPageHeader } from '../ui/page';
-import { Button } from '@soundworkbench/workbench-kit';
+import { Alert, EmptyState, Button, Popover, PopoverClose, PopoverTrigger, PopoverContent, WorkbenchPagination } from '@soundworkbench/workbench-kit';
 import { displaySectionNumber, planningProvider } from '../../shared/legacy/planning-copy';
 import type { Chapter, Unit } from '../../shared/panels';
 import { annualLink, planningPath } from '../../shared/workbench';
@@ -17,12 +17,11 @@ const auditLabels: Record<string, string> = {
   template_update: '模板修订', confirm_section: '确认本章',
 };
 
-function Pages({ page, next, select }: { page: number; next: boolean; select(page: number): void }) {
-  return <nav aria-label="分页" className="plan-controls">
-    <Button variant="outline" disabled={page === 1} onClick={() => select(page - 1)}>上一页</Button>
-    <span>第 {page} 页</span>
-    <Button variant="outline" disabled={!next} onClick={() => select(page + 1)}>下一页</Button>
-  </nav>;
+function TransferMenu({ label, children }: React.PropsWithChildren<{ label: string }>) {
+  return <Popover>
+    <PopoverTrigger asChild><Button variant="outline">{label}</Button></PopoverTrigger>
+    <PopoverContent align="end" aria-label={label} className="plan-download-menu">{children}</PopoverContent>
+  </Popover>;
 }
 
 function Drafts({ line, container, close }: { line: string; container: HTMLElement; close(): void }) {
@@ -34,8 +33,10 @@ function Drafts({ line, container, close }: { line: string; container: HTMLEleme
       {items.length ? <ul className="plan-annual-log">{items.map((item) => <li key={item.id}>
         <strong>{time(item.at)}</strong><span>{item.submitter} · {item.status}</span>
         <span>{item.sections.length ? '涉及章节 ' + item.sections.map(displaySectionNumber).join('、') : '暂无已识别的章节变更'}</span>
-      </li>)}</ul> : <p className="plan-message" role="status" data-state="empty">暂无已提交草稿。</p>}
-      <Pages page={page} next={page * pageSize < total} select={select} />
+      </li>)}</ul> : <EmptyState title="暂无已提交草稿。" />}
+      <WorkbenchPagination label="分页" previous="上一页" next="下一页" pageSize={pageSize}
+        offset={(page - 1) * pageSize} nextOffset={page * pageSize < total ? page * pageSize : null}
+        onChange={offset => select(1 + offset / pageSize)} />
     </>}</DataState>
   </Dialog>;
 }
@@ -44,7 +45,7 @@ function History({ line, chapter, container, close }: { line: string; chapter: C
   const [page, select] = useState(1);
   const load = useData('annualHistory', { line, section: chapter.number, page });
   return <Dialog container={container} title={'记录 · ' + chapter.title} onClose={close}>
-    <DataState load={load}>{({ items, more }) => <>
+    <DataState load={load}>{({ items, more, pageSize }) => <>
       {items.length ? <ul className="plan-annual-log">{items.map((item) => <li key={item.id}>
         <strong>{auditLabels[item.operation] ?? item.operation}{item.table !== null && ' · ' + (chapter.tables.find(({ index }) => index === item.table)?.name ?? '表 ' + (item.table + 1))}</strong>
         <span>{time(item.at)}{item.actor && ' · ' + item.actor}{item.revision && ' · 修订 ' + item.revision}</span>
@@ -52,8 +53,10 @@ function History({ line, chapter, container, close }: { line: string; chapter: C
           <div className="plan-change-values"><div><b>变更前</b><pre>{JSON.stringify(item.before, null, 2)}</pre></div>
             <div><b>变更后</b><pre>{JSON.stringify(item.after, null, 2)}</pre></div></div>
         </details>
-      </li>)}</ul> : <p className="plan-message" role="status" data-state="empty">本章暂无变更记录。</p>}
-      <Pages page={page} next={more} select={select} />
+      </li>)}</ul> : <EmptyState title="本章暂无变更记录。" />}
+      <WorkbenchPagination label="分页" previous="上一页" next="下一页" pageSize={pageSize}
+        offset={(page - 1) * pageSize} nextOffset={more ? page * pageSize : null}
+        onChange={offset => select(1 + offset / pageSize)} />
     </>}</DataState>
   </Dialog>;
 }
@@ -95,30 +98,23 @@ function ChapterBody({ unit, section, container, refresh }: {
           {chapter.deadline && <p className="plan-muted">截止 {chapter.deadline}</p>}
         </div>
         <div className="plan-controls plan-chapter-actions" role="group" aria-label="章节操作">
-          <details className="plan-download-menu"><summary>下载本章</summary>
-            <div>
+          <TransferMenu label="下载本章">
               <AnnualDownload input={{ ...input, mode: 'markdown' }}>Markdown</AnnualDownload>
               <AnnualDownload input={{ ...input, mode: 'chapter' }}>Excel</AnnualDownload>
-            </div>
-          </details>
+          </TransferMenu>
           <AnnualDownload input={{ line: unit.id, mode: 'unit' }}>下载 Excel（本单元）</AnnualDownload>
           {unit.scope === 'product_line' && <AnnualDownload input={{ ...input, mode: 'lines' }}>下载三线</AnnualDownload>}
           {chapter.tables.length > 0 && (editableTables.length > 1
-            ? <details className="plan-download-menu"><summary>上传</summary><div>{editableTables.map((table) =>
-              <Button key={table.index} variant="outline" onClick={(event) => {
-                const menu = event.currentTarget.closest('details');
-                if (menu) {
-                  menu.open = false;
-                  menu.querySelector('summary')?.focus();
-                }
-                setUpload(table.index);
-              }}>{table.name}</Button>)}</div></details>
+            ? <TransferMenu label="上传">{editableTables.map(table =>
+              <PopoverClose asChild key={table.index}>
+                <Button variant="outline" onClick={() => setUpload(table.index)}>{table.name}</Button>
+              </PopoverClose>)}</TransferMenu>
             : <Button variant="outline" disabled={!editableTables.length} onClick={() => setUpload(editableTables[0]?.index)}>上传</Button>)}
           <Button variant="outline" onClick={() => showHistory(true)}>记录</Button>
           {chapter.canConfirm && <Button variant="default" disabled={confirming} onClick={() => void confirm()}>确认本章</Button>}
         </div>
       </header>
-      {error && <p role="alert" className="plan-error">{error}</p>}
+      {error && <Alert variant="destructive">{error}</Alert>}
       {chapter.guidance && <details className="plan-guidance"><summary>填写指引</summary><p>{chapter.guidance}</p></details>}
       {chapter.tables.map((table) => <EditableTable key={table.index + ':' + chapter.status} table={table} unit={unit} chapter={chapter} container={container} details
         onSaved={(saved) => { revise((current) => ({ ...current, [saved.index]: saved.revision })); load.reload(); refresh(); }}
@@ -131,7 +127,7 @@ function ChapterBody({ unit, section, container, refresh }: {
         <li key={id}><strong>{title} · {result}</strong><p>{summary}</p>
           {items.length > 0 && <ul>{items.map(({ name, detail }, index) => <li key={index}>{name} · {detail}</li>)}</ul>}
         </li>)}</ul>}
-      {!chapter.tables.length && !chapter.guidance && !chapter.checks?.length && <p className="plan-message" role="status" data-state="empty">暂无章节正文。</p>}
+      {!chapter.tables.length && !chapter.guidance && !chapter.checks?.length && <EmptyState title="暂无章节正文。" />}
       {history && <History line={unit.id} chapter={chapter} container={container} close={() => showHistory(false)} />}
     </article>;
   }}</DataState>;
@@ -194,7 +190,7 @@ export function AnnualWorkspace({ line, requested, container, navigate }: {
           </section>)}
         </nav>
         {active ? <ChapterBody key={active.number + ':' + revision} unit={unit} section={active.number} container={container} refresh={load.reload} /> :
-          <p className="plan-message" role="status" data-state="empty">暂无可用章节。</p>}
+          <EmptyState title="暂无可用章节。" />}
       </div>
       {drafts && <Drafts line={unit.id} container={container} close={() => showDrafts(false)} />}
     </div>;

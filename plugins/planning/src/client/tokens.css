@@ -1,18 +1,18 @@
 .wb-plan-root {
-  --background: var(--sw-surface, #fff);
-  --foreground: var(--sw-text, #182534);
-  --primary: var(--sw-accent, #6941c6);
-  --primary-foreground: #fff;
-  --border: var(--sw-border, #d6dfe9);
-  --muted: var(--sw-muted-surface, #f5f7fa);
-  --muted-foreground: var(--sw-muted-text, #45576a);
+  --background: var(--sw-surface, Canvas);
+  --foreground: var(--sw-text, CanvasText);
+  --primary: var(--sw-accent, Highlight);
+  --primary-foreground: var(--sw-primary-fg, HighlightText);
+  --border: var(--sw-border, ButtonBorder);
+  --muted: var(--sw-muted-surface, ButtonFace);
+  --muted-foreground: var(--sw-muted-text, GrayText);
   --card: var(--background);
   --card-foreground: var(--foreground);
   --input: var(--border);
   --font-sans: system-ui, sans-serif;
   --cs-font: var(--font-sans);
   --cs-radius-md: 6px;
-  --cs-shadow: 0 6px 24px rgb(0 0 0 / 12%);
+  --cs-shadow: var(--sw-shadow-sm, none);
   --cs-surface: var(--background);
   --cs-text: var(--foreground);
   --cs-text-heading: var(--foreground);
@@ -28,22 +28,11 @@
   --cs-brand-500: var(--primary);
   --cs-brand-600: var(--primary);
   --cs-brand-700: var(--primary);
-  --cs-danger-fg: #c43226;
-  --cs-success-fg: #067647;
-  --cs-warning: #dc6803;
-  --cs-warning-fg: #93370d;
+  --cs-danger-fg: var(--sw-danger, MarkText);
+  --cs-success-fg: var(--sw-success, var(--primary));
+  --cs-warning: var(--sw-warning, Mark);
+  --cs-warning-fg: color-mix(in srgb, var(--cs-warning) 65%, var(--foreground));
   --cs-danger-bg: color-mix(in srgb, var(--cs-danger-fg) 10%, var(--background));
   --cs-success-bg: color-mix(in srgb, var(--cs-success-fg) 10%, var(--background));
   --cs-warning-bg: color-mix(in srgb, var(--cs-warning-fg) 10%, var(--background));
-}
-.wb-plan-root[data-theme=dark] {
-  --background: var(--sw-surface, #161b26);
-  --foreground: var(--sw-text, #eee);
-  --primary: var(--sw-accent, #b5a7ff);
-  --border: var(--sw-border, #344054);
-  --muted: var(--sw-muted-surface, #242d40);
-  --muted-foreground: var(--sw-muted-text, #a4b2ca);
-  --cs-warning-fg: #ffce92;
-  --cs-danger-fg: #ffaaa1;
-  --cs-success-fg: #74daa3;
 }

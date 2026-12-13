@@ -1,25 +1,19 @@
-import React, { useContext, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { ViewTabs } from '../ui/page';
 import { Card } from '../ui/cards';
-import { CategoryAxisModule, LegendModule, LineSeriesModule, ModuleRegistry, NumberAxisModule, type AgCartesianChartOptions } from 'ag-charts-community';
+import type { AgCartesianChartOptions } from 'ag-charts-community';
 import { AgCharts } from '../ui/chart';
 import type { TargetTier } from '../../shared/legacy/target-tiers';
 import type { Targets as Data, Unit } from '../../shared/panels';
 import { DataState, useData } from '../api';
 import { amount, ChapterGrid } from '../ui/grid';
-import { PlanningTheme } from '../shell-layout';
+import { Label, EmptyState, Input } from '@soundworkbench/workbench-kit';
 
-ModuleRegistry.registerModules([CategoryAxisModule, LegendModule, LineSeriesModule, NumberAxisModule]);
 const scenarios = ['compare', '达标', '挑战', 'simulation'] as const;
 type Scenario = typeof scenarios[number];
 
 function Trend({ data, scenario, pace }: { data: Data; scenario: Scenario; pace: number }) {
-  const dark = useContext(PlanningTheme) === 'dark';
-  const [container, setContainer] = useState<HTMLDivElement | null>(null);
   const options = useMemo(() => {
-    const styles = container && getComputedStyle(container);
-    const [standardColor, stretchColor, actualColor] = ['--primary', '--cs-muted', '--cs-text-heading']
-      .map((token) => styles?.getPropertyValue(token).trim() || undefined);
     const datum = [...(data.actual?.revenue == null ? [] : [{ year: String(data.actual.year), actual: data.actual.revenue }]),
       ...data.years.map((year) => {
         const standard = data.tiers.find((item) => item.year === year && item.tier === '达标')?.amount;
@@ -43,23 +37,20 @@ function Trend({ data, scenario, pace }: { data: Data; scenario: Scenario; pace:
     const padding = high === low ? Math.max(Math.abs(high) * 0.05, 1) : (high - low) * 0.1;
     const min = low >= 0 ? Math.max(0, low - padding) : low - padding;
     return {
-      data: datum, theme: dark ? 'ag-default-dark' : 'ag-default', skipCss: true, background: { visible: false },
+      data: datum,
       series: [
         ...(data.actual?.revenue != null ? [{ type: 'line', xKey: 'year', yKey: 'actual', yName: '基准年实际',
-          stroke: actualColor, marker: { fill: actualColor, stroke: actualColor, size: 8 } } as const] : []),
-        ...(visible('达标') ? [{ type: 'line', xKey: 'year', yKey: 'standard', yName: name('达标'), stroke: standardColor,
-          marker: { fill: standardColor, stroke: standardColor, size: 5 } } as const] : []),
-        ...(scenario === 'simulation' ? [{ type: 'line', xKey: 'year', yKey: 'simulated', yName: name('情景测算'), stroke: standardColor,
-          marker: { fill: standardColor, stroke: standardColor, size: 5 } } as const] : []),
-        ...(visible('挑战') ? [{ type: 'line', xKey: 'year', yKey: 'stretch', yName: name('挑战'), stroke: stretchColor,
-          marker: { fill: stretchColor, stroke: stretchColor, size: 5 }, lineDash: [6, 4] as number[] } as const] : []),
+          marker: { size: 8 } } as const] : []),
+        ...(visible('达标') ? [{ type: 'line', xKey: 'year', yKey: 'standard', yName: name('达标'), marker: { size: 5 } } as const] : []),
+        ...(scenario === 'simulation' ? [{ type: 'line', xKey: 'year', yKey: 'simulated', yName: name('情景测算'), marker: { size: 5 } } as const] : []),
+        ...(visible('挑战') ? [{ type: 'line', xKey: 'year', yKey: 'stretch', yName: name('挑战'), marker: { size: 5 }, lineDash: [6, 4] as number[] } as const] : []),
       ],
       axes: { x: { type: 'category' }, y: { type: 'number', title: { text: '万元' }, nice: false,
         ...(revenue.length && { min, max: high + padding }) } },
       legend: { position: 'bottom' }, animation: { enabled: false },
-    } satisfies AgCartesianChartOptions & { skipCss: boolean };
-  }, [container, dark, data, scenario, pace]);
-  return <div ref={setContainer} className="plan-trend" role="region" aria-label="三年收入目标图">{container && <AgCharts options={options} />}</div>;
+    } satisfies AgCartesianChartOptions;
+  }, [data, scenario, pace]);
+  return <AgCharts options={options} />;
 }
 
 function TargetContent({ data }: { data: Data }) {
@@ -74,14 +65,14 @@ function TargetContent({ data }: { data: Data }) {
         value, label: value === 'compare' ? '两档对比' : value === 'simulation' ? '情景调速' : value,
         disabled: value === 'simulation' && !canSimulate,
       }))}>
-        {scenario === 'simulation' && <label className="plan-block-label">挑战强度 {pace}%
-          <input aria-label="挑战强度" type="range" min="0" max="100" step="5" value={pace} onChange={(event) => setPace(Number(event.target.value))} />
-        </label>}
+        {scenario === 'simulation' && <Label className="plan-block-label">挑战强度 {pace}%
+          <Input aria-label="挑战强度" type="range" min="0" max="100" step="5" value={pace} onChange={(event) => setPace(Number(event.target.value))} />
+        </Label>}
         {data.tiers.some(({ tier, prefill }) => prefill && (scenario === 'compare' || scenario === 'simulation' || scenario === tier)) &&
           <p className="plan-muted">含预填 · 目标待负责人确认</p>}
         {data.tiers.some(({ tier, proposed }) => proposed && (scenario === 'compare' || scenario === 'simulation' || scenario === tier)) &&
           <p className="plan-muted">含拟议 · 公司规划正本待批准</p>}
-        {hasData ? <Trend data={data} scenario={scenario} pace={pace} /> : <p className="plan-message" role="status" data-state="empty">当前情景尚无收入目标。</p>}
+        {hasData ? <Trend data={data} scenario={scenario} pace={pace} /> : <EmptyState title="当前情景尚无收入目标。" />}
         {data.actual && <p className="plan-muted">{data.actual.year} 年 1–{data.actual.month} 月累计出货额 {amount(data.actual.revenue)} 万元，毛利 {amount(data.actual.gross)} 万元</p>}
       </ViewTabs>
     </Card>

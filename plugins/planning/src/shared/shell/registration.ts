@@ -104,6 +104,7 @@ function validRoutes(domain: z.infer<typeof baseRegistration>) {
 
 export const workbenchDomainSchema = baseRegistration.refine(validRoutes, 'Menus and aliases must use unique routes in their workbench');
 export const workbenchRegistrationSchema = baseRegistration.extend({
+  prefetch: z.function().args(shellPath).returns(z.promise(z.void())).optional(),
   searchAdapter: z.function().args(z.string()).returns(z.promise(z.array(shellSearchResultSchema).max(30))).optional(),
   pendingCountAdapter: z.function().args().returns(z.promise(shellPendingSummarySchema)).optional(),
 }).refine(validRoutes, 'Menus and aliases must use unique routes in their workbench');

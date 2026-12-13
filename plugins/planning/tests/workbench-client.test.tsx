@@ -12,7 +12,7 @@ import { GrowthPanel, reconciliationTotals } from '../src/client/panels/Growth';
 import { BudgetPanel } from '../src/client/panels/Budget';
 
 vi.mock('../src/client/ui/chart', () => ({
-  AgCharts: ({ options }: { options: { series: { yName: string }[] } }) => <output>{options.series.map(({ yName }) => yName).join(' / ')}</output>,
+  AgCharts: ({ options }: { options: { series: { yName: string }[] } }) => <output role="region" aria-label="三年收入目标图">{options.series.map(({ yName }) => yName).join(' / ')}</output>,
 }));
 vi.mock('ag-grid-react', () => ({
   AgGridReact: ({ rowData, quickFilterText, columnDefs }: {
@@ -106,6 +106,8 @@ it('switches architecture versions, filters nodes and links a catalog model to i
   fireEvent.click(screen.getByRole('button', { name: /负责人型号/ }));
   const changedDrawer = await screen.findByRole('dialog', { name: '负责人型号' });
   expect(within(changedDrawer).getByText('测试型号')).toBeTruthy();
+  fireEvent.click(within(changedDrawer).getByRole('button', { name: '关闭型号详情' }));
+  expect(screen.queryByRole('dialog')).toBeNull();
   productBoundary.remove();
   expect(request).toHaveBeenCalledWith(expect.objectContaining({ url: 'planningWorkbench:catalog', params: { productLine: 'L2' } }));
   expect(screen.getByRole('link', { name: 'CBB 货架' }).getAttribute('href')).toBe('/planning/products/catalog/cbb');
@@ -116,7 +118,7 @@ it('filters growth reconciliation and summarizes same-year values without treati
   const line2 = { line: 'P2', name: '乙线', year: 2027, forecast: null, target: 60, difference: null };
   mount(<GrowthPanel unit={unit} />, { growth: { reconciliation: [electric, line2], sections: [] } });
   const region = await screen.findByRole('region', { name: '客户预测与产品线对账' });
-  expect(region.textContent).toContain('乙线');
+  await waitFor(() => expect(region.textContent).toContain('乙线'));
   fireEvent.change(screen.getByLabelText('筛选对账'), { target: { value: '甲线' } });
   expect(region.textContent).not.toContain('乙线');
   expect(reconciliationTotals([electric, line2])).toMatchObject([{ forecast: null, target: 160, difference: null }]);

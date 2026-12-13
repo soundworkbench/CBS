@@ -4,7 +4,9 @@ import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import postcss from 'postcss';
 import selectorParser from 'postcss-selector-parser';
-import { host, shared, budget, auditBundle } from '../../../packages/workbench-kit/runtime.mjs';
+import { host, shared, budget, auditBundle, createPluginChunkLoader } from '../../../packages/workbench-kit/runtime.mjs';
+
+import { chunkDir, declaredArchive, limits, sha256 } from '../../../scripts/plugin-archive.mjs';
 
 const plugin = fileURLToPath(new URL('..', import.meta.url));
 
@@ -15,14 +17,14 @@ const scope = '.wb-plan-root';
 const forbidden = /(?:^|\/)node_modules\/(?:react|react-dom|antd|@nocobase\/client|@heroui\/[^/]+|echarts|recharts|@reactodia\/[^/]+|ag-grid-enterprise|ag-charts-enterprise)(?:\/|$)/;
 export const maxClientBytes = budget.default;
 
-export function verifyClient(meta) {
+export function verifyClient(meta, chunk = false) {
   for (const [name, input] of Object.entries(meta.inputs)) {
     if (forbidden.test(name) || (/\.json$/i.test(name) && input.bytes > 100_000)) {
       throw new Error(`Unexpected client bundle input: ${name}`);
     }
   }
   for (const item of Object.values(meta.outputs).flatMap((output) => output.imports)) {
-    if (item.external && !hostModules.includes(item.path)) throw new Error(`Unknown browser external: ${item.path}`);
+    if (item.external && !hostModules.includes(item.path) && !(chunk && item.path === manifest.name)) throw new Error(`Unknown browser external: ${item.path}`);
   }
 }
 
@@ -78,22 +80,30 @@ export async function planningStyles() {
       throw error;
     }
   }));
-  const scoped = scopeCss(sheets.join('\n'));
+  // Discrete zoom levels work without inline CSS or typed attr() support.
+  const zoom = Array.from({ length: 81 }, (_, offset) => offset + 65)
+    .map(level => '.plan-waist[data-zoom="' + level + '"] { zoom: ' + level + '%; }');
+  const scoped = scopeCss([...sheets, ...zoom].join('\n'));
   verifyStyles(scoped);
   return scoped;
 }
 
-function wrapClient(code, hostModules) {
+function wrapClient(code, hostModules, moduleId, fingerprints) {
   const args = hostModules.map((_, index) => `host${index}`);
   const modules = hostModules.map((name, index) => `${JSON.stringify(name)}:${args[index]}`);
   const cjs = hostModules.map((name) => `require(${JSON.stringify(name)})`);
   const globals = ['root.React', 'root.ReactDOM', 'root.NocoBaseClient', ...hostModules.slice(host.length).map(id => 'root[' + JSON.stringify(id) + ']')];
-  const name = JSON.stringify(manifest.name);
+  const name = JSON.stringify(moduleId);
+  const amdFactory = fingerprints
+    ? 'function(...modules){return factory(...modules,(' + createPluginChunkLoader.toString() +
+      ')(root,entryUrl,' + name + ',' + JSON.stringify(fingerprints) + ',root.requirejs ?? root.require));}'
+    : 'factory';
   return `(function(root,factory){
-if(typeof define==="function"&&define.amd){define(${name},${JSON.stringify(hostModules)},factory);}
+var entryUrl=root.document?.currentScript?.src;
+if(typeof define==="function"&&define.amd){define(${name},${JSON.stringify(hostModules)},${amdFactory});}
 else if(typeof module==="object"&&module.exports){module.exports=factory(${cjs});}
 else{root[${name}]=factory(${globals});}
-})(typeof self!=="undefined"?self:this,function(${args}){
+})(typeof self!=="undefined"?self:this,function(${args},__loadChunk){
 var hosts={${modules}};function require(id){if(Object.hasOwn(hosts,id))return hosts[id];throw new Error("Missing host dependency: "+id);}
 var module={exports:{}};var exports=module.exports;
 ${code}
@@ -117,37 +127,68 @@ export async function buildPlanning(dist = path.join(plugin, 'dist')) {
     platform: 'node', minify: true, target: 'node22', format: 'cjs', bundle: true,
     external: ['@nocobase/*', ...hostModules], legalComments: 'eof',
   });
-  const client = await build({
-    absWorkingDir: plugin, entryPoints: ['src/client/index.tsx'], bundle: true, write: false, metafile: true,
-    platform: 'browser', target: 'es2022', format: 'cjs', jsx: 'transform', minify: true, external: hostModules,
-    define: { 'process.env.NODE_ENV': '"production"' }, legalComments: 'eof',
-    plugins: [{
-      name: 'planning-build-inputs',
-      setup(builder) {
-        const inputs = {
-          '@planning/scoped-css': `export default ${JSON.stringify(css)}`,
-          'react/jsx-runtime': 'import React from "react"; export const Fragment=React.Fragment; export const jsx=(type, props, key)=>React.createElement(type,key===undefined?props:{...props,key}); export const jsxs=jsx;',
-        };
-        builder.onResolve({ filter: /^(?:@planning\/scoped-css|react\/jsx-runtime)$/ }, ({ path: name }) => ({ path: name, namespace: 'planning-build' }));
-        builder.onLoad({ filter: /.*/, namespace: 'planning-build' }, ({ path: name }) => ({ contents: inputs[name] }));
-      },
-    }],
-  });
-  verifyClient(client.metafile);
-  const used = new Set(Object.values(client.metafile.outputs).flatMap(out => out.imports.map(entry => entry.path)));
-  const wrapped = wrapClient(client.outputFiles[0].text, [...host, ...shared.filter(id => used.has(id))]);
-  const bytes = Buffer.byteLength(wrapped);
-  const issues = auditBundle('planning', client.metafile, bytes);
-  if (issues.length) throw new Error(issues.join(', ') + ' (' + bytes + ' bytes)');
+  async function compile(entry, id, fingerprints) {
+    const client = await build({
+      absWorkingDir: plugin, entryPoints: [entry], bundle: true, write: false, metafile: true,
+      platform: 'browser', target: 'es2022', format: 'cjs', jsx: 'transform', minify: true, external: hostModules,
+      define: { 'process.env.NODE_ENV': '"production"' }, legalComments: 'eof',
+      plugins: [{
+        name: 'planning-build-inputs',
+        setup(builder) {
+          if (id) {
+            // One API context for the entry and every delayed panel.
+            builder.onResolve({ filter: /^\.\.\/api$/ }, () => ({ path: manifest.name, external: true }));
+          } else {
+            builder.onResolve({ filter: /^@soundworkbench\/workbench-kit\/chunk-loader$/ }, () =>
+              ({ path: 'loader', namespace: 'planning-build' }));
+          }
+          const inputs = {
+            loader: 'export const loadPluginChunk = __loadChunk;',
+            '@planning/scoped-css': `export default ${JSON.stringify(css)}`,
+            'react/jsx-runtime': 'import React from "react"; export const Fragment=React.Fragment; export const jsx=(type, props, key)=>React.createElement(type,key===undefined?props:{...props,key}); export const jsxs=jsx;',
+          };
+          builder.onResolve({ filter: /^(?:@planning\/scoped-css|react\/jsx-runtime)$/ }, ({ path: name }) => ({ path: name, namespace: 'planning-build' }));
+          builder.onLoad({ filter: /.*/, namespace: 'planning-build' }, ({ path: name }) => ({ contents: inputs[name] }));
+        },
+      }],
+    });
+    verifyClient(client.metafile, Boolean(id));
+    const used = new Set(Object.values(client.metafile.outputs).flatMap(out => out.imports.map(entry => entry.path)));
+    const modules = [...host, ...shared.filter(name => used.has(name))];
+    if (used.has(manifest.name)) modules.push(manifest.name);
+    // The trend and its wide tables can start fetching their shared providers together.
+    if (id === 'targets') modules.push('ag-grid-react', 'ag-charts-community');
+    const moduleId = id ? manifest.name + '/' + chunkDir + id : manifest.name;
+    const wrapped = wrapClient(client.outputFiles[0].text, modules, moduleId, fingerprints);
+    const bytes = Buffer.byteLength(wrapped);
+    const issues = auditBundle(id ? 'chunk' : 'planning', client.metafile, bytes);
+    if (issues.length) throw new Error(issues.join(', ') + ' (' + bytes + ' bytes)');
+    return { wrapped, metafile: client.metafile, metadata: { inputs: client.metafile.inputs, bytes, sha256: sha256(wrapped) } };
+  }
+
+  const { entries } = declaredArchive(manifest);
+  const chunks = {};
+  const fingerprints = {};
+  let chunkBytes = 0;
+  await mkdir(path.join(dist, 'client/chunks'), { recursive: true });
+  for (const [id, entry] of entries) {
+    const { wrapped, metadata } = await compile(entry, id);
+    chunkBytes += metadata.bytes;
+    if (chunkBytes > limits.chunkBytes) throw new Error('Client chunk total budget exceeded');
+    chunks[id] = metadata;
+    fingerprints[id] = metadata.sha256;
+    await writeFile(path.join(dist, 'client/chunks', id + '.js'), wrapped);
+  }
+  const { wrapped, metafile, metadata } = await compile('src/client/index.tsx', null, fingerprints);
   if (dist === path.join(plugin, 'dist')) {
-    await writeFile(path.join(plugin, '.client-meta.json'), JSON.stringify({ inputs: client.metafile.inputs, bytes }));
+    await writeFile(path.join(plugin, '.client-meta.json'), JSON.stringify({ ...metadata, chunks }));
   }
   await writeFile(path.join(dist, 'organization.json'), await readFile(path.join(plugin, 'src/shared/default-organization.json')));
   const clientAsset = path.join(dist, 'client/index.js');
   await writeFile(clientAsset, wrapped);
   await chmod(clientAsset, 0o644);
   await writeFile(path.join(dist, 'externalVersion.js'), `module.exports = ${JSON.stringify(hostVersions, null, 2)};\n`);
-  return { css, metafile: client.metafile, bytes: Buffer.byteLength(wrapped) };
+  return { css, metafile, bytes: metadata.bytes, chunks };
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

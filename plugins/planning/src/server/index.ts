@@ -10,7 +10,7 @@ import { serverWorkbenchRegistry } from '../shared/shell/server-registry';
 import { planningRegistration, registerPlanning } from '../shared/workbench';
 import { pendingPlanning, searchPlanning } from './workbench/adapters';
 import { prepareWorkbenchRoles, type RoleReader } from './workbench/roles';
-import { credentialBindings } from './workbench/credentials';
+import { credentialBindings, filterPlanningSettings } from './workbench/credentials';
 import { createWorkbenchActions, resource } from './workbench/routes';
 
 const planningResourceNames = new Set(planningCollections.map(({ name }) => name as string));
@@ -64,6 +64,13 @@ export class PluginPlanningWorkbenchServer extends Plugin {
       tag: 'planning-workbench-roles', after: 'auth', before: 'setCurrentRole',
     });
     const bindings = credentialBindings(process.env.PLANNING_MCP_IDENTITY_BINDINGS);
+    this.app.resourceManager.use(async (ctx, next) => {
+      const result = await next();
+      if (ctx.action?.resourceName === 'workbenchShell') {
+        filterPlanningSettings(ctx.state, ctx.body, id => bindings.get(id));
+      }
+      return result;
+    }, { tag: 'planning-settings-visibility', after: 'auth', before: 'setCurrentRole' });
     const actions = createWorkbenchActions(db, this.references, readRoles,
       (values, transaction) => audit.create({ values, transaction }), (id) => bindings.get(id));
     this.app.resourceManager.define({ name: resource, actions });

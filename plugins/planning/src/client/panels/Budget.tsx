@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Select, ViewTabs } from '../ui/page';
-import { Button } from '@soundworkbench/workbench-kit';
+import { Alert, EmptyState, Button } from '@soundworkbench/workbench-kit';
 import { Card, StatusBadge } from '../ui/cards';
 import { budgetPhases, type Budget, type BudgetPhase, type Chapter, type Unit } from '../../shared/panels';
 import { annualLink } from '../../shared/workbench';
@@ -59,8 +59,8 @@ function Versions({ unit, data, reload }: { unit: Unit; data: Budget; reload(): 
         options={[{ value: '', label: '选择版本' }, ...versions.map(item => ({ value: item.id, label: date(item.at) + ' · ' + item.actor }))]} /></div>}
         {data.canSaveVersion && <Button variant="outline" onClick={() => void save()} disabled={working}>将当前费用包存为{budgetPhases[phase]}</Button>}
       </div>
-      {feedback && <p className="plan-error" role="alert">{feedback}</p>}
-      {!versions.length && <p className="plan-message" role="status" data-state="empty">该阶段暂无保存的版本。</p>}
+      {feedback && <Alert variant="destructive">{feedback}</Alert>}
+      {!versions.length && <EmptyState title="该阶段暂无保存的版本。" />}
       <DataState load={load}>{(snapshot) => <>
         <p className="plan-muted">{budgetPhases[snapshot.phase]} · {date(snapshot.at)} · {snapshot.actor}</p>
         {snapshot.chapters.flatMap((chapter) => chapter.tables.map((table) => <ChapterGrid key={chapter.number + ':' + table.index}
@@ -91,7 +91,7 @@ function AiDownload({ unit, container, close }: { unit: Unit; container: HTMLEle
   };
   return <Dialog container={container} title="AI 编制资料包" description={unit.name + '的填报指引、表格和规划自查项。'} onClose={close}>
     <p>下载 JSON 后可提供给有访问权限的助手生成草案，再回到填报表格确认和保存。</p>
-    {failure && <p className="plan-error" role="alert">{failure}</p>}
+    {failure && <Alert variant="destructive">{failure}</Alert>}
     <div className="plan-controls">
       <DialogClose>关闭</DialogClose>
       <Button variant="default" disabled={working} onClick={() => void download()}>{working ? '正在生成…' : '下载资料包'}</Button>
@@ -125,12 +125,12 @@ export function BudgetPanel({ unit, params, path, container }: {
         </ViewTabs>
         {chapter && <p className="plan-muted">{chapter.group} · {chapter.status}{chapter.deadline && ' · 截止 ' + chapter.deadline}
           {' · '}<a href={annualLink(unit.id, chapter.number)}>在年度计划中打开</a></p>}
-        {!chapter && <p className="plan-message" role="status" data-state="empty">当前类别暂无填报板块。</p>}
+        {!chapter && <EmptyState title="当前类别暂无填报板块。" />}
       </Card>
       {ai && <AiDownload unit={unit} container={container} close={() => setAi(false)} />}
       {params.get('status') === 'review' && <Card title="待审核草稿">
         {data.draftReviews.length ? <ul className="plan-checks">{data.draftReviews.map((draft) =>
-          <li key={draft.id}>草稿 {draft.id} · {date(draft.at)} · {draft.status}</li>)}</ul> : <p className="plan-message" role="status" data-state="empty">该规划单元暂无待审核草稿。</p>}
+          <li key={draft.id}>草稿 {draft.id} · {date(draft.at)} · {draft.status}</li>)}</ul> : <EmptyState title="该规划单元暂无待审核草稿。" />}
       </Card>}
       {chapter && <ChapterDetail key={chapter.number} unit={unit} chapter={{ ...chapter, guidance: '', tables: [] }} container={container} />}
       {(category === 'budget' || category === 'all') && <Versions unit={unit} data={data} reload={load.reload} />}

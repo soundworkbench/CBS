@@ -1,9 +1,8 @@
-import { createContext, useEffect, useLayoutEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useState } from 'react';
 
 const useBrowserLayoutEffect = typeof document === 'undefined' ? useEffect : useLayoutEffect;
 
 export type PlanningColorScheme = 'light' | 'dark';
-export const PlanningTheme = createContext<PlanningColorScheme>('light');
 
 export function usePlanningShell(boundary: HTMLElement | null) {
   const shell = boundary?.closest('.sw-shell-root');

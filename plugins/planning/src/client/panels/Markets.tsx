@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { DataTableToolbar, Metrics, WorkbenchPageHeader, ViewTabs } from '../ui/page';
-import { Button } from '@soundworkbench/workbench-kit';
+import { Table, EmptyState, Button } from '@soundworkbench/workbench-kit';
 import type { MarketCell, MarketCompetitor, MarketGrid } from '../../shared/panels';
 import { DataState, useData } from '../api';
 import { Dialog, DialogClose } from '../ui/dialog';
@@ -125,9 +125,9 @@ function MarketMatrix({ primary, secondary, container }: { primary: MarketGrid; 
     if (item.group || !(isApp ? childApps : childIndustries).some(({ group }) => group === item.id)) return null;
     const update = isApp ? setOpenApps : setOpenIndustries;
     const open = (isApp ? openApps : openIndustries).includes(item.id);
-    return <button className="plan-market-expand" type="button" aria-expanded={open}
+    return <Button variant="ghost" className="plan-market-expand" type="button" aria-expanded={open}
       aria-label={(open ? '收起' : '展开') + item.name} onClick={() =>
-        update((current) => open ? current.filter((id) => id !== item.id) : [...current, item.id])}>{open ? '−' : '+'}</button>;
+        update((current) => open ? current.filter((id) => id !== item.id) : [...current, item.id])}>{open ? '−' : '+'}</Button>;
   }
 
   function cellButton(app: AxisItem, industry: AxisItem) {
@@ -137,10 +137,10 @@ function MarketMatrix({ primary, secondary, container }: { primary: MarketGrid; 
     const range = highest > 0 ? (value ?? 0) / highest : 0;
     const heat = value == null ? 0 : range >= 0.65 ? 4 : range >= 0.35 ? 3 : range >= 0.17 ? 2 : 1;
     const name = app.name + ' × ' + industry.name;
-    return <button type="button" className="plan-market-cell" id={'plan-market-cell-' + cell.cell_key} data-heat={heat}
+    return <Button variant="ghost" type="button" className="plan-market-cell" id={'plan-market-cell-' + cell.cell_key} data-heat={heat}
       data-planned={!cell.our_solutions_on_sale && cell.our_solutions_planned > 0} aria-pressed={active?.cell_key === cell.cell_key}
       aria-label={name + ' · ' + format(value) + (value == null ? '' : ' 亿元') + (cell.coverage_gap ? ' · 缺口' : '')}
-      onClick={() => select(cell)}>{format(value)}{cell.coverage_gap && <span className="plan-market-gap" aria-hidden="true">△</span>}</button>;
+      onClick={() => select(cell)}>{format(value)}{cell.coverage_gap && <span className="plan-market-gap" aria-hidden="true">△</span>}</Button>;
   }
 
   return <>
@@ -160,8 +160,8 @@ function MarketMatrix({ primary, secondary, container }: { primary: MarketGrid; 
               onClick={() => { setOpenApps([]); setOpenIndustries([]); }}>全部收起</Button>
             <span className="plan-muted">{apps.length} 个应用 · {industries.length} 个行业 · 单位：亿元</span>
           </DataTableToolbar>
-          {!visibleRows.length ? <p className="plan-message" role="status" data-state="empty">没有符合条件的市场格。</p> : <div className="plan-market-scroll" tabIndex={0}>
-            <table className="plan-market-table">
+          {!visibleRows.length ? <EmptyState title="没有符合条件的市场格。" /> : <div className="plan-market-scroll" tabIndex={0}>
+            <Table className="plan-market-table">
               <thead><tr><th scope="col">应用 / 行业</th>{renderedIndustries.map((industry) =>
                 <th scope="col" key={key(industry.id, industry.group)} data-child={!!industry.group}>{industry.name}{toggle(industry, 'industry')}</th>)}
                 <th scope="col">合计</th></tr></thead>
@@ -173,7 +173,7 @@ function MarketMatrix({ primary, secondary, container }: { primary: MarketGrid; 
               <tfoot><tr><th scope="row">合计</th>{renderedIndustries.map(({ id, group }) =>
                 <td key={key(id, group)}>{group ? '—' : format(sum(visibleRows.filter((row) => row.industry_id === id), measure))}</td>)}
                 <td>{format(total)}</td></tr></tfoot>
-            </table>
+            </Table>
           </div>}
           <p className="plan-market-legend"><span className="plan-market-gap">△</span> 缺口 <span className="plan-market-stripe" /> 只有规划方案</p>
         </section>
@@ -181,10 +181,10 @@ function MarketMatrix({ primary, secondary, container }: { primary: MarketGrid; 
           <h2>缺口 {visibleGaps.length} 格</h2>
           <p className="plan-muted">竞品在位不少于 3 家、我方还没有在售方案，按竞品家数排行。</p>
           <ol>{visibleGaps.map((cell) => <li key={cell.cell_key}>
-            <button type="button" onClick={() => moveTo(cell)}>
+            <Button variant="ghost" type="button" onClick={() => moveTo(cell)}>
               <strong>{cell.application_name} × {cell.industry_name}</strong>
               <small>竞品 {cell.competitor_count} 家，我方规划 {cell.our_solutions_planned} 个</small>
-            </button>
+            </Button>
           </li>)}</ol>
         </aside>
       </div>
@@ -203,6 +203,6 @@ export function MarketsPanel({ container }: { container: HTMLElement }) {
     <DataState load={primary}>{(data) => data?.rows.length ? <>
       <MarketMatrix container={container} primary={data} secondary={secondary.data ?? emptyGrid} />
       {secondary.error && <DataState load={secondary}>{() => null}</DataState>}
-    </> : <p className="plan-message" role="status" data-state="empty">尚未导入市场总览数据。</p>}</DataState>
+    </> : <EmptyState title="尚未导入市场总览数据。" />}</DataState>
   </>;
 }

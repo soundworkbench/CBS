@@ -24,7 +24,7 @@ import { buildPlanning, hostVersions, maxClientBytes, verifyClient, verifyStyles
 it('loads named AMD against React 18 and scopes every selector including vendor CSS', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'planning-build-'));
   try {
-    const { css, metafile, bytes } = await buildPlanning(directory);
+    const { css, metafile, bytes, chunks } = await buildPlanning(directory);
     expect(bytes).toBeLessThan(maxClientBytes);
     verifyClient(metafile);
     for (const dependency of ['react', 'react-dom', '@heroui/react', 'echarts', 'recharts', '@reactodia/react', 'ag-grid-enterprise']) {
@@ -55,13 +55,31 @@ it('loads named AMD against React 18 and scopes every selector including vendor 
     }
     const code = await readFile(join(directory, 'client/index.js'), 'utf8');
     expect(code).not.toContain('sw-inset-sidebar-slot');
+    const manifest = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
+    expect(Object.keys(chunks).sort()).toEqual(Object.keys(manifest.clientChunks).sort());
+    for (const id of Object.keys(chunks)) {
+      const source = await readFile(join(directory, 'client/chunks', id + '.js'), 'utf8');
+      expect(Buffer.byteLength(source)).toBeLessThanOrEqual(maxClientBytes);
+      expect(code).toContain(chunks[id].sha256);
+      const define = Object.assign((name: string, dependencies: string[]) => {
+        expect(name).toBe(manifest.name + '/dist/client/chunks/' + id);
+        expect([...dependencies].slice(0, 3)).toEqual(Object.keys(hostVersions));
+        if (id !== 'markdown') expect(dependencies).toContain(manifest.name);
+        if (id === 'targets') {
+          expect(dependencies).toEqual(expect.arrayContaining(['@soundworkbench/workbench-kit', 'ag-grid-react', 'ag-charts-community']));
+        }
+      }, { amd: true });
+      runInNewContext(source, { define });
+    }
     const define = Object.assign(async (name: string, dependencies: string[], factory: (...args: unknown[]) => {
       default: new () => HostPlugin & { load(): Promise<void> }; WorkbenchRegistration: unknown;
       PlanningWorkbenchView: typeof PlanningWorkbenchView;
     }) => {
       expect(name).toBe('@soundworkbench/plugin-planning');
       expect([...dependencies].slice(0, 3)).toEqual(Object.keys(hostVersions));
-      expect(dependencies).toEqual(expect.arrayContaining(['@soundworkbench/workbench-kit', 'ag-grid-react', 'ag-charts-community']));
+      expect(dependencies).toContain('@soundworkbench/workbench-kit');
+      expect(dependencies).not.toContain('ag-grid-react');
+      expect(dependencies).not.toContain('ag-charts-community');
       const provided: Record<string, unknown> = { react: React, 'react-dom': ReactDOM, '@nocobase/client': { Plugin: HostPlugin },
         '@soundworkbench/workbench-kit': kit, '@soundworkbench/workbench-kit/patterns': patterns };
       const load = createRequire(import.meta.url);
