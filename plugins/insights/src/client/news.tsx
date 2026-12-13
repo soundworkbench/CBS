@@ -65,8 +65,8 @@ function NewsCard({ row, open, changed }: { row: NewsRow; open(sourceId: string)
       </a>}
       <div className="cry-ins-story-actions cry-ins-light-actions" aria-label="情报操作">
         <ExternalLink value={payload.url}><ActionIcon kind="open" />原文</ExternalLink>
-        <Button variant="outline" aria-pressed={triage.value === 'watchlist'} onClick={bookmark}><ActionIcon kind="save" />收藏</Button>
-        {target && <Button variant="outline" aria-pressed={follow.value} title={target.label} onClick={toggleFollow}>
+        <Button size="sm" variant="outline" aria-pressed={triage.value === 'watchlist'} onClick={bookmark}><ActionIcon kind="save" />收藏</Button>
+        {target && <Button size="sm" variant="outline" aria-pressed={follow.value} title={target.label} onClick={toggleFollow}>
           <ActionIcon kind="follow" />{target.target_type === 'company' ? '关注公司' : '关注来源'}
         </Button>}
         <ShareButton row={row} compact />
@@ -101,16 +101,16 @@ function ReaderFilters({ filter, change }: {
   filter: { channel: Channel | ''; category: string; q: string };
   change: (values: Partial<typeof filter>) => void;
 }) {
-  return <details className="sw-card sw-form-card cry-ins-reader-panel cry-ins-reader-filters" open={typeof window === 'undefined' || window.innerWidth >= 1200}>
+  return <details className="sw-card sw-form-card cry-ins-reader-panel cry-ins-reader-filters">
     <summary><h2>多维筛选</h2></summary>
     <div className="sw-form-grid cry-ins-filter-content">
       <fieldset><legend>来源渠道</legend><div className="cry-ins-chips">
-        {(Object.entries(channels) as [Channel, string][]).map(([key, label]) => <Button variant="outline"
+        {(Object.entries(channels) as [Channel, string][]).map(([key, label]) => <Button size="sm" variant="outline"
           aria-pressed={filter.channel === key} key={key} onClick={() => change({ channel: filter.channel === key ? '' : key })}>{label}</Button>)}
       </div></fieldset>
       {categoryGroups.map(({ label, items }) => <fieldset key={label}>
         <legend>{label}</legend><div className="cry-ins-chips">
-          {Object.entries(items).map(([key, name]) => <Button variant="outline" aria-pressed={categoryKey(filter.category) === key} key={key}
+          {Object.entries(items).map(([key, name]) => <Button size="sm" variant="outline" aria-pressed={categoryKey(filter.category) === key} key={key}
             onClick={() => change({ category: categoryKey(filter.category) === key ? '' : key })}>{name}</Button>)}
         </div>
       </fieldset>)}
@@ -141,8 +141,8 @@ function ReadingPane({ row, timeline, open, review }: {
     {row.payload.summary && <p>{stringValue(row.payload.summary)}</p>}
     {newsInsight(row.payload) && <p className="cry-ins-story-insight"><strong>洞察</strong> {newsInsight(row.payload)}</p>}
     <div className="cry-ins-record-actions">
-      <ExternalLink value={row.payload.url}>原文 ↗</ExternalLink>
-      <Button variant="outline" onClick={review}>研判详情</Button>
+      <ExternalLink value={row.payload.url}>原文 <ActionIcon kind="open" /></ExternalLink>
+      <Button size="sm" variant="outline" onClick={review}>研判详情</Button>
       <ShareButton row={row} />
     </div>
     <EventTimeline entries={timeline} open={open} />
@@ -221,11 +221,11 @@ export function News({ params }: { params: URLSearchParams }) {
         <Label className="cry-ins-checkbox"><Switch checked={cluster}
           onCheckedChange={(checked) => { setCluster(checked); setPage(1); }} />按事件聚合</Label>
       </>} actions={<>
-        {(filters.channel || filters.category || keyword || filters.q) && <Button variant="outline" onClick={() => {
+        {(filters.channel || filters.category || keyword || filters.q) && <Button size="sm" variant="outline" onClick={() => {
           setKeyword('');
           changeFilters({ channel: '', category: '', q: '' });
         }}>清除筛选</Button>}
-        <Button variant="outline" onClick={changed} disabled={result.loading}>刷新</Button>
+        <Button size="sm" variant="outline" onClick={changed} disabled={result.loading}>刷新</Button>
       </>} {...pageControls(result.value, setPage)} />
     </form>
     <div className="cry-ins-reader">

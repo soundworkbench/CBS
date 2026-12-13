@@ -8,7 +8,7 @@ import { beijingTime, compactDate, display, InsightsRuntime, request, useOptimis
 import { CatalogToolbar, FacetChips, Initial, Segments, ViewTabs } from './catalog-ui';
 import { ActionIcon, BrandMark, Detail, detailLink, formatBudget, pageControls, Pager, ResultState, rowTitle, ShareButton, TenderBudget } from './components';
 
-import { companyRevenue, countryLabel } from '../shared/localized-values';
+import { companyRevenue, countryLabel, tenderSource } from '../shared/localized-values';
 
 function Revenue({ row, details = false }: { row: InsightsRow; details?: boolean }) {
   const { label, source, rate, code } = companyRevenue(row.payload.revenue);
@@ -28,7 +28,7 @@ interface TenderPage extends Page<InsightsRow> {
 const options = (labels: Record<string, string>) => Object.entries(labels).map(([code, label]) => ({ code, label, count: 0 }));
 const regionOptions = options(regionLabels);
 const relationOptions = options(relationLabels).filter(({ code }) => code !== 'rival');
-const statusOptions = options({ active: '招标中', closed: '已截止', awarded: '已开标', canceled: '已取消', priority: '七天内截止' });
+const statusOptions = { ...tenderLabels, priority: '七天内截止', canceled: '已取消' };
 
 function CompanyMetrics({ row, details = false }: { row: InsightsRow; details?: boolean }) {
   return <dl className="cry-ins-company-metrics">
@@ -86,7 +86,7 @@ export function Companies({ params, exhibitions }: { params: URLSearchParams; ex
   const [sort, setSort] = React.useState('recent');
   const [filters, setFilters] = React.useState({ relation: '', region: '', market: '', line: '' });
   const [sourceId, setSource] = React.useState(params.get('sourceId') ?? '');
-  const [facets, setFacets] = React.useState<CompanyPage['companyFacets']>();
+  const [previousFacets, setFacets] = React.useState<CompanyPage['companyFacets']>();
   const deepLink = Boolean(sourceId && sourceId === params.get('sourceId'));
   const result = useRead<CompanyPage>('list', exhibitions || deepLink ? null : {
     collection: 'ins_companies', catalog: '1', page, pageSize: table ? 25 : 10, sort, ...(query && { q: query }),
@@ -96,11 +96,12 @@ export function Companies({ params, exhibitions }: { params: URLSearchParams; ex
   const direct = useRead<CompanyPage>('list', sourceId && !exhibitions && !selected
     ? { collection: 'ins_companies', catalog: '1', sourceId } : null);
   const detail = selected ?? direct.value?.items[0];
+  const facets = result.value?.companyFacets ?? previousFacets;
   React.useEffect(() => { if (result.value) setFacets(result.value.companyFacets); }, [result.value]);
   const filter = (name: keyof typeof filters) => (value: string) => { setFilters((current) => ({ ...current, [name]: value })); setPage(1); };
 
   if (exhibitions) return <Exhibitions sourceId={params.get('sourceId')} />;
-  return <div className="sw-data-table cry-ins-catalog">
+  return <div className="cry-ins-catalog">
     <CatalogToolbar placeholder="搜索企业名称" initialQuery={query} onSearch={(value) => { setQuery(value); setPage(1); }}
       filters={<Label className="cry-ins-inline-label">排序<Select label="排序" value={sort} onValueChange={(value) => { setSort(value); setPage(1); }}
         options={[{ value: 'recent', label: '最近动态' }, { value: 'models', label: '机型数' }, { value: 'name', label: '名称' }]} /></Label>}
@@ -164,7 +165,7 @@ function TenderCard({ row, open, update }: { row: InsightsRow; open(conversion?:
         <div className="cry-ins-record-badges">
           <Badge className="cry-ins-badge" data-tone={stage === 'active' ? 'green' : undefined}>{status}</Badge>
           {row.payload.region && <Badge className="cry-ins-badge">{regionLabels[display(row.payload.region)] ?? display(row.payload.region)}</Badge>}
-          {row.payload.sourceName && <span className="cry-ins-record-meta">{display(row.payload.sourceName)}</span>}
+          {row.payload.sourceName && <span className="cry-ins-record-meta">{tenderSource(display(row.payload.sourceName))}</span>}
         </div>
       </header>
       {publication && <time className="cry-ins-record-meta" dateTime={publication} title="北京时间">{compactDate(publication)}</time>}
@@ -175,9 +176,9 @@ function TenderCard({ row, open, update }: { row: InsightsRow; open(conversion?:
         {budget !== '—' && <>预算 <TenderBudget row={row} /></>}
       </p>
       <div className="cry-ins-record-actions cry-ins-light-actions">
-        <Button variant="outline" onClick={() => open()}><ActionIcon kind="details" />详情</Button>
-        <Button variant="outline" aria-pressed={saved.value} onClick={bookmark}><ActionIcon kind="save" />收藏</Button>
-        <Button variant="outline" onClick={() => open(true)}><ActionIcon kind="convert" />转商机</Button>
+        <Button size="sm" variant="outline" onClick={() => open()}><ActionIcon kind="details" />详情</Button>
+        <Button size="sm" variant="outline" aria-pressed={saved.value} onClick={bookmark}><ActionIcon kind="save" />收藏</Button>
+        <Button size="sm" variant="outline" onClick={() => open(true)}><ActionIcon kind="convert" />转商机</Button>
         <ShareButton row={row} compact />
       </div>
       <ResultState error={saved.error} />
@@ -187,30 +188,31 @@ function TenderCard({ row, open, update }: { row: InsightsRow; open(conversion?:
 
 export function Tenders({ params }: { params: URLSearchParams }) {
   const initialStatus = params.get('status');
-  const [status, setStatus] = React.useState(initialStatus && ['priority', 'active', 'closed', 'awarded', 'all'].includes(initialStatus) ? initialStatus : 'active');
+  const [status, setStatus] = React.useState(initialStatus && Object.hasOwn(statusOptions, initialStatus) ? initialStatus : 'active');
   const [query, setQuery] = React.useState('');
   const [page, setPage] = React.useState(1);
   const [refresh, setRefresh] = React.useState(0);
   const [filters, setFilters] = React.useState({ region: '', industry: '', application: '', companyId: '' });
   const [relevant, setRelevant] = React.useState(params.get('relevant') !== '0');
-  const [facets, setFacets] = React.useState<TenderPage['tenderFacets']>();
+  const [previousFacets, setFacets] = React.useState<TenderPage['tenderFacets']>();
   const [open, setOpen] = React.useState({ sourceId: params.get('sourceId') ?? '', conversion: false });
   const result = useRead<TenderPage>('list', {
     collection: 'ins_tenders', catalog: '1', page, pageSize: 15, status, ...(query && { q: query }),
     ...Object.fromEntries(Object.entries(filters).filter(([, value]) => value)), ...(relevant && { relevant: '1' }),
   }, refresh, true);
+  const facets = result.value?.tenderFacets ?? previousFacets;
   React.useEffect(() => { if (result.value) setFacets(result.value.tenderFacets); }, [result.value]);
   const detail = useRead<TenderPage>('list', open.sourceId ? { collection: 'ins_tenders', catalog: '1', sourceId: open.sourceId } : null, refresh, true);
   const detailRow = detail.value?.items[0];
   const filter = (name: keyof typeof filters) => (value: string) => { setFilters((current) => ({ ...current, [name]: value })); setPage(1); };
   const changeStatus = (value: string) => { setStatus(value || 'all'); setPage(1); };
 
-  return <div className="sw-data-table cry-ins-catalog">
+  return <div className="cry-ins-catalog">
     <CatalogToolbar placeholder="搜索标题或采购机构" onSearch={(value) => { setQuery(value); setPage(1); }}
       {...pageControls(result.value, setPage)} filters={<>
         <Segments label="招投标状态分栏" value={status} onChange={changeStatus}
-          options={Object.entries(tenderLabels).map(([code, label]) => ({
-            code, label: <>{label}{facets && <small>{facets.stages[code as keyof typeof tenderLabels]}</small>}</>,
+          options={Object.entries(statusOptions).map(([code, label]) => ({
+            code, label: <>{label}{facets && Object.hasOwn(facets.stages, code) && <small>{facets.stages[code as keyof typeof tenderLabels]}</small>}</>,
           }))} />
         <Label className="cry-ins-checkbox cry-ins-relevance">
           <Switch checked={relevant} onCheckedChange={(checked) => { setRelevant(checked); setPage(1); }} />
@@ -228,7 +230,6 @@ export function Tenders({ params }: { params: URLSearchParams }) {
       <aside className="sw-card sw-form-card sw-form-grid cry-ins-panel cry-ins-catalog-filter" aria-label="筛选招投标线索">
         <h2>筛选</h2>
         <FacetChips label="地区" options={regionOptions} value={filters.region} onChange={filter('region')} />
-        <FacetChips label="状态" options={statusOptions} value={status} onChange={changeStatus} />
         <FacetChips label="行业" options={facets?.industries ?? []} value={filters.industry} onChange={filter('industry')} />
         <FacetChips label="应用" options={facets?.applications ?? []} value={filters.application} onChange={filter('application')} />
         <FacetChips label="关联公司" options={facets?.companies ?? []} value={filters.companyId} onChange={filter('companyId')} />

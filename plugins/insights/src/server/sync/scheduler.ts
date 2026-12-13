@@ -12,12 +12,14 @@ const marketCatalogSections = new Set<SyncSection>([...companyCatalogSections, '
 export class InsightsSyncScheduler {
   private round?: AbortController;
   private timer?: ReturnType<typeof setInterval>;
+  private completedRounds = 0;
   private companyRevision = 0;
   private marketRevision = 0;
   private readonly failures = new Set<SyncSection>();
 
   constructor(private readonly engine: () => Engine) {}
 
+  get overviewRevision() { return this.completedRounds; }
   get busy() { return Boolean(this.round); }
   get companyCatalogRevision() { return this.companyRevision; }
   get marketCatalogRevision() { return this.marketRevision; }
@@ -51,6 +53,7 @@ export class InsightsSyncScheduler {
       }
       return results;
     } finally {
+      this.completedRounds++;
       this.round = undefined;
     }
   }

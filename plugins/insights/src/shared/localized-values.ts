@@ -85,3 +85,18 @@ export function companyRevenue(value: Json | undefined) {
     source: [original.format(amount), sourceUnit, code].filter(Boolean).join(' '), rate, code,
   };
 }
+
+const tenderSources = new Map([
+  ['find-a-tender', '英国政府招标平台'],
+  ['contracts-finder', '英国政府合同查询平台'],
+  ['ted', '欧盟电子招标平台'],
+  ['ted-europa', '欧盟电子招标平台'],
+  ['sam-gov', '美国联邦采购平台'],
+  ['canadabuys', '加拿大政府采购平台'],
+  ['austender', '澳大利亚政府招标平台'],
+  ['ccgp', '中国政府采购网'],
+]);
+
+export function tenderSource(value: string) {
+  return tenderSources.get(value.trim().toLowerCase().replace(/[_.\s]+/g, '-')) ?? value;
+}

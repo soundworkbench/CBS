@@ -1,6 +1,7 @@
 import { tenderDaysLeft, tenderStage } from '../src/shared/catalog';
 import type { DigestIssue } from '../src/shared/digests';
 import { buildSync } from 'esbuild';
+import { performance as elapsed } from 'node:perf_hooks';
 import { createRequire } from 'node:module';
 import { runInThisContext } from 'node:vm';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -496,6 +497,102 @@ describe('registered business actions', () => {
     await expect(call('syncNow', { sections: 'news' }, employee)).resolves.toMatchObject({ status: 403 });
     await expect(call('syncNow', { sections: ['people'] }, root)).resolves.toMatchObject({ status: 400 });
     await expect(call('syncNow', { sections: 'news' }, { ...employee, currentRole: 'admin' })).resolves.toMatchObject({ status: 200 });
+  });
+
+  it('bounds overview payload reads at mirror scale and coalesces simultaneous reads by owner', async () => {
+    const { data, scheduler, seed, db } = fixture();
+    const extra = '示例'.repeat(4096);
+    for (let index = 0; index < 7965; index++) {
+      const date = new Date(now - index * 60_000);
+      seed('ins_news_items', {
+        section: 'news', source_id: 'n-' + index, deleted: false, published_at: date,
+        payload_json: { ...NEWS, publishedAt: date.toISOString(), extra },
+      });
+    }
+    for (let index = 0; index < 524; index++) {
+      const date = new Date(now + index * 60_000);
+      seed('ins_tenders', {
+        section: 'tenders', source_id: 't-' + index, deleted: false, digest_deadline: date,
+        payload_json: { ...TENDER, deadline: date.toISOString(), status: index % 2 ? 'closed' : 'open', extra },
+      });
+    }
+    const news = vi.spyOn(db.getCollection('ins_news_items')!.model, 'findAll');
+    const tenders = vi.spyOn(db.getCollection('ins_tenders')!.model, 'findAll');
+    const start = elapsed.now();
+    const [first, concurrent] = await Promise.all([data.overview('42', scheduler, now), data.overview('42', scheduler, now)]);
+    const cold = elapsed.now() - start;
+    const hit = elapsed.now();
+    const cached = await data.overview('42', scheduler, now + 1);
+    console.info('Synthetic overview (FakeDatabase, 7965 news, 524 tenders) cold %s ms, warm %s ms',
+      cold.toFixed(2), (elapsed.now() - hit).toFixed(2));
+    expect(concurrent.counts).toBe(first.counts);
+    expect(cached.counts).toBe(first.counts);
+    expect(first.counts).toMatchObject({ news: 7965, news7d: 7965, tenders: 262, pendingTriage: 8227 });
+    expect(first.news.map(item => item.sourceId)).toEqual(['n-0', 'n-1', 'n-2', 'n-3', 'n-4', 'n-5']);
+    expect(first.tenders.map(item => item.sourceId)).toEqual(['t-0', 't-2', 't-4', 't-6', 't-8', 't-10']);
+    expect(news).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ limit: 6, order: data.publicationOrder() }));
+    expect(tenders).toHaveBeenCalledTimes(2);
+    expect(tenders.mock.calls[0][0].attributes).not.toContain('payload_json');
+    expect(tenders.mock.calls[1][0]).toMatchObject({ limit: 6, where: { id: { [Symbol.for('in')]: [1, 3, 5, 7, 9, 11] } } });
+  });
+
+  it('expires each owner at 60 seconds and invalidates on follow, review, watermark and sync completion', async () => {
+    const { data, scheduler, call, seed, mirror } = fixture();
+    mirror('ins_news_items', 'news', NEWS);
+    mirror('ins_tenders', 'tenders', TENDER);
+    seed(TRIAGE_TABLE, { user_id: '42', source_urn: 'urn:default:ins:news:missing', status: 'useful' });
+    const overview = async (user = '42', offset = 0) => (await data.overview(user, scheduler, now + offset)).counts;
+    const first = await overview();
+    expect(first).toMatchObject({ follows: 0, pendingTriage: 2 });
+    expect(await overview('42', 59999)).toBe(first);
+    expect(await overview('42', 60000)).not.toBe(first);
+    const other = await overview('11');
+    const follow = { target_type: 'keyword', target_key: '声学', label: '声学' };
+    await expect(call('toggleFollow', follow)).resolves.toMatchObject({ status: 200 });
+    expect(await overview()).toMatchObject({ follows: 1 });
+    await expect(call('triage', { section: 'tenders', sourceId: TENDER.id, status: 'watchlist' })).resolves.toMatchObject({ status: 200 });
+    expect(await overview()).toMatchObject({ pendingTriage: 1 });
+    expect(await overview('11')).toBe(other);
+    expect(other).toMatchObject({ pendingTriage: 2, follows: 0 });
+    await expect(call('batchFollow', { remove: [{ target_type: 'keyword', target_key: '声学' }] })).resolves.toMatchObject({ status: 200 });
+    expect(await overview()).toMatchObject({ follows: 0 });
+    mirror('ins_news_items', 'news', { ...NEWS, id: 'n-2' });
+    seed('ins_sync_watermarks', { section: 'news', revision: 2 });
+    expect(await overview()).toMatchObject({ news: 2, pendingTriage: 2 });
+    mirror('ins_news_items', 'news', { ...NEWS, id: 'n-3' });
+    await scheduler.run(['news']);
+    expect(await overview()).toMatchObject({ news: 3, pendingTriage: 3 });
+  });
+
+  it('projects product ranking fields and restricts full evidence reads to the returned page', async () => {
+    const { call, db, mirror } = fixture();
+    for (let index = 1; index <= 5; index++) mirror('ins_products', 'products', {
+      ...PRODUCT, id: 'p-' + index, model: '型号' + index, statusEvidence: [{ quote: '证据' + index }],
+    });
+    const reads = vi.spyOn(db.getCollection('ins_products')!.model, 'findAll');
+    await expect(call('list', { collection: 'ins_products', catalog: '1', sort: 'name', page: 2, pageSize: 2 }))
+      .resolves.toMatchObject({ body: { data: { total: 5, items: [
+        { sourceId: 'p-3', payload: { statusEvidence: [{ quote: '证据3' }] } }, { sourceId: 'p-4' },
+      ] } } });
+    expect(reads.mock.calls[0][0].attributes).not.toContain('payload_json');
+    expect(JSON.stringify(reads.mock.calls[0][0].attributes)).not.toContain('statusEvidence');
+    expect(reads.mock.calls[1][0]).toMatchObject({ where: { id: { [Symbol.for('in')]: [3, 4] } }, limit: 2 });
+  });
+
+  it('anchors digest reads to the newest usable publication and projects only digest fields', async () => {
+    const { call, db, mirror } = fixture();
+    for (const days of [180, 300, 301]) mirror('ins_news_items', 'news', {
+      ...NEWS, id: 'n-' + days, publishedAt: new Date(now - days * 86_400_000).toISOString(),
+    });
+    const reads = vi.spyOn(db.getCollection('ins_news_items')!.model, 'findAll');
+    const issues = digestIssues(await call('listDigests'));
+    expect(issues).toHaveLength(2);
+    expect(reads.mock.calls[0][0]).toMatchObject({ attributes: ['published_at'], limit: 1 });
+    expect(reads.mock.calls[1][0].where?.published_at).toEqual({
+      [Symbol.for('gte')]: expect.any(Date), [Symbol.for('lte')]: expect.any(Date),
+    });
+    expect(reads.mock.calls[1][0].attributes).not.toContain('payload_json');
+    expect(await reads.mock.results[1].value).toHaveLength(2);
   });
 
   it('calculates the current viewer’s overview from live rows and returns collection filters and compare order', async () => {

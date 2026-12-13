@@ -13,7 +13,7 @@ import type { JsonObject } from './sync/contracts';
 import { mediaFields } from './product-image-path';
 import { buildInsightsUrn } from './sync/ontology-bridge';
 import { redactPersonalText, safeProjectedId as id, sanitizeTenderContacts } from './sync/pii-sanitizer';
-import { highPriorityTender, mirrorItem, mirrorPayload, rowHasImage, text, type InsightsData, type listInput } from './workbench-data';
+import { highPriorityTender, mirrorItem, mirrorPayload, rowHasImage, storedMirrorPayload, text, type InsightsData, type listInput } from './workbench-data';
 
 type Input = z.infer<typeof listInput>;
 type Row = Awaited<ReturnType<InsightsData['findEntity']>>;
@@ -46,7 +46,8 @@ async function taxonomy(data: InsightsData) {
   const families = new Map<string, { label: string; parent: string; mergedInto: string }>();
   const industries = new Map<string, string>();
   const applications = new Map<string, string>();
-  for await (const row of data.liveRows(tables.taxonomy)) {
+  const attributes = data.mirrorAttributes(['name', 'order', 'productLineId', 'mergedInto'], ['id', 'node_type', 'source_id']);
+  for await (const row of data.liveRows(tables.taxonomy, {}, attributes)) {
     const code = id(row.source_id);
     const payload = mirrorPayload(row);
     const name = text(payload.name).trim();
@@ -109,8 +110,10 @@ async function products(data: InsightsData, input: Input, tax: Taxonomy) {
   for (const [code, family] of tax.families) {
     if (!family.mergedInto) familiesFor(family.parent).set(code, { code, label: family.label, count: 0 });
   }
-  for await (const row of data.liveRows(tables.products, select(input.sourceId))) {
-    const payload = payloadOf(row);
+  const attributes = data.productRankAttributes(['familyId', 'familyName', 'productLine', 'companyId', 'companyName',
+    'model', 'name', 'imageUrl', 'statusVerifiedAt', ...(query ? ['aliases'] : [])]);
+  for await (const row of data.liveRows(tables.products, select(input.sourceId), attributes)) {
+    const payload = storedMirrorPayload(row);
     const group = productGroup(payload, tax);
     const company = id(payload.companyId) || id(payload.companyName);
     const vendorLabel = safeLabel(payload.companyName) || company;
@@ -120,7 +123,6 @@ async function products(data: InsightsData, input: Input, tax: Taxonomy) {
     const verified = verifiedSpecCount(payload.specs);
     const status = total && verified === total || !total && payload.statusVerifiedAt ? 'verified' : verified ? 'partial' : 'pending';
     if (input.verification && status !== input.verification) continue;
-    const specs = numericSpecs(payload);
     count(productLines, group.line, group.lineLabel);
     count(familiesFor(group.line), group.family, group.familyLabel);
     if (input.line && group.line !== input.line) continue;
@@ -128,6 +130,7 @@ async function products(data: InsightsData, input: Input, tax: Taxonomy) {
     count(vendors, company, vendorLabel);
     if (input.companyId && company !== input.companyId) continue;
     count(verification, status, verificationLabels[status]);
+    const specs = numericSpecs(payload);
     const seen = new Set<string>();
     for (const { code, min, max, label } of specs) {
       if (code.length > 180 || !label) continue;
@@ -154,7 +157,9 @@ async function products(data: InsightsData, input: Input, tax: Taxonomy) {
     const byRecency = timestamp(b.row.changed_at) - timestamp(a.row.changed_at);
     return input.sort === 'recent' ? byRecency || byModel : byImage || byEvidence || byRecency || byModel;
   });
-  const companyIds = [...new Set(slice(items, input).map(({ companyId }) => companyId).filter(Boolean))];
+  const visible = slice(items, input);
+  const full = await data.productPage(visible.map(({ row }) => row));
+  const companyIds = [...new Set(visible.map(({ companyId }) => companyId).filter(Boolean))];
   const logos = new Set<string>();
   if (companyIds.length) {
     const brands = await data.readLiveRows(tables.companies, { source_id: { [Symbol.for('in')]: companyIds } },
@@ -163,10 +168,14 @@ async function products(data: InsightsData, input: Input, tax: Taxonomy) {
   }
   const familyFacets = Object.fromEntries([...familiesByLine].map(([line, entries]) => [line, sortFacets(entries)]));
   return {
-    ...resultPage(items, input, ({ row, group, companyId }) => ({
-      ...mirrorItem(row), productLineLabel: group.lineLabel, familyLabel: group.familyLabel,
-      ...(logos.has(companyId) && { logoCompanyId: companyId }),
-    })),
+    total: items.length, page: input.page, pageSize: input.pageSize,
+    items: visible.flatMap(({ row, group, companyId }) => {
+      const product = full.get(row.id);
+      return product ? [{
+        ...mirrorItem(product), productLineLabel: group.lineLabel, familyLabel: group.familyLabel,
+        ...(logos.has(companyId) && { logoCompanyId: companyId }),
+      }] : [];
+    }),
     productFacets: {
       lines: [...productLines.values()].sort((a, b) => (tax.lines.get(a.code)?.order ?? Infinity) - (tax.lines.get(b.code)?.order ?? Infinity)),
       families: input.line ? familyFacets[input.line] ?? [] : Object.values(familyFacets).flat(), familiesByLine: familyFacets, vendors: sortFacets(vendors), verification: sortFacets(verification),

@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 import React from 'react';
+import { execFileSync } from 'node:child_process';
+import { createRequire } from 'node:module';
 import { createRoot } from 'react-dom/client';
 import { act } from 'react-dom/test-utils';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -49,14 +51,11 @@ it('updates AG Charts for both shell theme signals and keeps styles inside the c
   });
   const load = vi.fn((_ids: string[], ready: (provider: typeof charts) => void) => ready(charts));
   vi.stubGlobal('requirejs', load);
-  // jsdom does not inherit custom properties through a shadow host. Supply the
-  // shell's test palette at the provider boundary using the mirrored theme.
-  // jsdom caches the first computed color for a reused shadow-DOM probe.
-  // Resolve its actual inline CSS on a fresh node for each palette token.
+  // Resolve each palette token on a fresh node to avoid jsdom's computed color cache.
   const computedStyle = window.getComputedStyle.bind(window);
   vi.stubGlobal('getComputedStyle', (element: Element, pseudo?: string | null) => {
     const probe = element instanceof HTMLSpanElement && element.style.color &&
-      element.parentElement?.matches('[data-slot="chart"] > div') && element.getRootNode() instanceof ShadowRoot;
+      element.parentElement?.matches('[data-slot="chart"] > div');
     return computedStyle(probe ? element.cloneNode(false) as Element : element, pseudo);
   });
   const palette = document.head.appendChild(document.createElement('style'));
@@ -66,6 +65,22 @@ it('updates AG Charts for both shell theme signals and keeps styles inside the c
       --sw-surface: #1c1c1c; --sw-muted-text: #a3a3a3; --sw-border: #454545;
     }
   `;
+  // jsdom 26 cannot parse the nested rules that Community inserts in light DOM.
+  // Compile only that provider stylesheet, preserving its selectors and declarations.
+  const compiler = createRequire(import.meta.url).resolve('esbuild/bin/esbuild');
+  const stylesheets = new Map<string, string>();
+  const setHTML = Object.getOwnPropertyDescriptor(Element.prototype, 'innerHTML')!.set!;
+  vi.spyOn(Element.prototype, 'innerHTML', 'set').mockImplementation(function (this: Element, value: string) {
+    if (this.matches('style[data-ag-charts]')) {
+      if (!stylesheets.has(value)) {
+        stylesheets.set(value, execFileSync(compiler, ['--loader=css', '--supported:nesting=false', '--minify'], {
+          input: value, encoding: 'utf8',
+        }));
+      }
+      value = stylesheets.get(value)!;
+    }
+    setHTML.call(this, value);
+  });
   const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
   const create = vi.spyOn(AgCharts, 'create');
   const trends: Trends = {
@@ -83,7 +98,7 @@ it('updates AG Charts for both shell theme signals and keeps styles inside the c
   const root = createRoot(element);
   const headStyles = () => [...document.head.querySelectorAll('style')];
   const before = headStyles();
-  let shadows: ShadowRoot[] = [];
+  let hosts: Element[] = [];
 
   try {
     const start = performance.now();
@@ -94,11 +109,11 @@ it('updates AG Charts for both shell theme signals and keeps styles inside the c
     expect(element.querySelector('h1')?.textContent).toBe('行业');
     const distribution = element.querySelector<HTMLDetailsElement>('.cry-ins-market-distribution')!;
     expect(distribution.open).toBe(false);
-    const hosts = [...element.querySelectorAll('.cry-ins-root .cry-ins-chart')];
+    hosts = [...element.querySelectorAll('.cry-ins-root .cry-ins-chart')];
     expect(hosts).toHaveLength(2);
     expect(load).toHaveBeenCalledExactlyOnceWith(['ag-charts-community'], expect.any(Function), expect.any(Function));
-    shadows = hosts.map((host) => host.shadowRoot!);
-    expect(shadows.every((shadow) => shadow.querySelector('canvas') && shadow.querySelector('style[data-ag-charts]'))).toBe(true);
+    expect(hosts.every(host => host.shadowRoot === null)).toBe(true);
+    expect(hosts.every((host) => host.querySelector('canvas') && host.querySelector('style[data-ag-charts]'))).toBe(true);
     expect(headStyles()).toEqual(before);
     expect(element.textContent).toContain('暂无覆盖度分布数据');
     expect(element.querySelector('nav[aria-label="洞察工作区"]')).toBeNull();
@@ -144,7 +159,7 @@ it('updates AG Charts for both shell theme signals and keeps styles inside the c
     element.remove();
   }
   expect(headStyles()).toEqual(before.filter(style => style !== palette));
-  expect(shadows.every((shadow) => shadow.childElementCount === 0)).toBe(true);
+  expect(hosts.every(host => !host.isConnected && !host.querySelector('canvas, style[data-ag-charts]'))).toBe(true);
 });
 
 it('applies reader filter chips immediately and preserves global search parameters', async () => {
@@ -227,5 +242,78 @@ it('offers core parameter filters across product lines and scopes the options af
   } finally {
     await act(async () => root.unmount());
     element.remove();
+  }
+});
+
+it('shows eight multi-series coverage groups without a duplicate market filter', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const items = Array.from({ length: 9 }, (_, index) => ({
+    id: String(index), sourceId: 'm-' + index, section: 'industries', payload: { name: '行业' + index },
+    directions: [], companies: [], activity: [], companyCount: index + 1, productCount: index, activityCount: 1,
+  }));
+  const request = vi.fn<ApiClient['request']>(async () => ({ data: { data: { items } } }));
+  const element = document.createElement('div');
+  const root = createRoot(element);
+  try {
+    await act(async () => root.render(<InsightsRuntime.Provider value={{
+      api: { request }, location: () => '/insights/markets', subscribe: () => () => {}, navigate: () => {},
+    }}><InsightsWorkbenchView /></InsightsRuntime.Provider>));
+    const chart = element.querySelector('[data-slot="trend-chart"]')!;
+    expect(chart.querySelectorAll('[role="graphics-symbol"]')).toHaveLength(8);
+    expect([...chart.querySelectorAll('rect')].slice(0, 3).map(bar => bar.getAttribute('fill')))
+      .toEqual(['var(--chart-1)', 'var(--chart-2)', 'var(--chart-3)']);
+    expect(element.querySelector('aside[aria-label="筛选行业与应用"]')).toBeNull();
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+it('collapses a long vendor list and keeps model comparison on the 50-row table', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const vendors = Array.from({ length: 214 }, (_, index) => ({ code: 'v-' + index, label: '厂商' + index, count: 1 }));
+  const request = vi.fn<ApiClient['request']>(async ({ params }) => ({ data: { data: {
+    items: [{ id: '1', section: 'products', sourceId: 'p-1', hasImage: false, payload: { model: '型号一' } }],
+    page: 1, total: 1, pageSize: (params as { pageSize: number }).pageSize,
+    productFacets: { vendors, lines: [], familiesByLine: {}, specs: [] },
+  } } }));
+  const element = document.createElement('div');
+  const root = createRoot(element);
+  try {
+    await act(async () => root.render(<InsightsRuntime.Provider value={{
+      api: { request }, location: () => '/insights/products', subscribe: () => () => {}, navigate: () => {},
+    }}><InsightsWorkbenchView /></InsightsRuntime.Provider>));
+    const vendorGroup = element.querySelector('[aria-label="厂商"]')!;
+    expect(vendorGroup.querySelectorAll('button')).toHaveLength(1);
+    expect(vendorGroup.querySelector('button')?.getAttribute('aria-expanded')).toBe('false');
+    expect(element.querySelector('.cry-ins-gallery [data-enabled="false"]')).toBeTruthy();
+    const button = (label: string) => [...element.querySelectorAll('button')].find(button => button.textContent === label)!;
+    await act(async () => button('表格').click());
+    expect(request.mock.lastCall?.[0].params).toMatchObject({ pageSize: 50 });
+    expect(element.querySelector('.sw-data-table tbody')?.textContent).toContain('型号一');
+    await act(async () => button('加入对比').click());
+    expect(button('已加入').getAttribute('aria-pressed')).toBe('true');
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+it('keeps a single tender status control and displays the localized source and action icons', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const request = vi.fn<ApiClient['request']>(async () => ({ data: { data: {
+    items: [{ id: '1', section: 'tenders', sourceId: 't-1', payload: { title: '测试采购', sourceName: 'find-a-tender' } }],
+    total: 1, page: 1, pageSize: 15, tenderFacets: { stages: { active: 1, closed: 0, awarded: 0, all: 1 } },
+  } } }));
+  const element = document.createElement('div');
+  const root = createRoot(element);
+  try {
+    await act(async () => root.render(<InsightsRuntime.Provider value={{
+      api: { request }, location: () => '/insights/tenders', subscribe: () => () => {}, navigate: () => {},
+    }}><InsightsWorkbenchView /></InsightsRuntime.Provider>));
+    expect(element.querySelectorAll('[aria-label="招投标状态分栏"]')).toHaveLength(1);
+    expect(element.querySelector('aside [aria-label="状态"]')).toBeNull();
+    expect(element.textContent).toContain('英国政府招标平台');
+    expect(element.querySelectorAll('svg.cry-ins-action-icon')).toHaveLength(4);
+  } finally {
+    await act(async () => root.unmount());
   }
 });

@@ -3,6 +3,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { createContext, runInContext, runInNewContext } from 'node:vm';
+import * as lucide from '../../../packages/workbench-kit/src/shared-icons';
 import * as kit from '@soundworkbench/workbench-kit';
 import React from 'react';
 import ReactDOM from 'react-dom';
@@ -17,6 +18,7 @@ import type { WorkbenchRegistry } from '../src/shared/workbench-registry';
 
 const shared: Record<string, unknown> = {
   '@soundworkbench/workbench-kit': kit,
+  'lucide-react': lucide,
 };
 
 const ROOT = new URL('../', import.meta.url);

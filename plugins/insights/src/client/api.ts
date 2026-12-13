@@ -1,6 +1,6 @@
 import React from 'react';
 import { createViewerCache, isRequestCancellation } from '@soundworkbench/workbench-kit';
-import { currentViewer, viewerStore, landingReads, landingKeys, type InsightsViewer, type ReadAction } from './viewer';
+import { currentViewer, viewerStore, landingReads, landingKeys, readParams, type InsightsViewer, type ReadAction } from './viewer';
 import type { Json, JsonObject, SyncSection } from '../server/sync/contracts';
 import type { CompanyActivity, TenderStage } from '../shared/catalog';
 import { BEIJING_OFFSET, isCalendarDate, parseBeijingTime } from '../shared/beijing-time';
@@ -311,14 +311,14 @@ export async function prefetchInsights(api: ApiClient, path: string) {
   const viewer = currentViewer();
   const reads = landingReads.get(path);
   if (!viewer || !reads || !viewer.permissions.includes(path)) return;
-  await Promise.all(reads.map(([action, values]) => refreshLanding(api, viewer, action, JSON.stringify(values))));
+  await Promise.all(reads.map(([action, values]) => refreshLanding(api, viewer, action, readParams(values))));
 }
 
 export function useRead<T>(action: ReadAction, values: object | null = {}, refresh = 0, retainOnRefresh = false) {
   const api = React.useContext(InsightsRuntime)?.api;
   const session = useReadSession(api);
   const viewer = currentViewer();
-  const params = values === null ? '' : JSON.stringify(values);
+  const params = values === null ? '' : readParams(values);
   const query = JSON.stringify([session, action, params]);
   const key = JSON.stringify([query, refresh]);
   const cached = viewer && landingKeys.has(action + params) ? viewer : undefined;
@@ -338,7 +338,10 @@ export function useRead<T>(action: ReadAction, values: object | null = {}, refre
   }, [api, action, key, params, query, refresh, session, viewer, cached]);
   const current = result?.api === api && (result?.key === key || retainOnRefresh && result?.query === query) ? result : undefined;
   const value = current?.value ?? (api && cached ? readSession(api).cache.get(cached, action + params) as T | undefined : undefined);
-  return { value, error: current?.error, loading: Boolean(api && params && !current && value === undefined) };
+  // A transient revalidation failure leaves the last good landing page visible.
+  // Access denials evict the entry in refreshLanding and remain visible to the reader.
+  const error = cached && value !== undefined ? undefined : current?.error;
+  return { value, error, loading: Boolean(api && params && !current && value === undefined) };
 }
 
 export function display(value: Json | undefined): string {

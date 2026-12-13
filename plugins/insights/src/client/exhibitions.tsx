@@ -8,7 +8,7 @@ import { stringValue } from '../shared/reader';
 import { useRead, type InsightsRow } from './api';
 import { Chart } from './chart';
 import { CatalogToolbar, FacetChips, Segments } from './catalog-ui';
-import { Detail, detailLink, ExternalLink, ResultState, rowTitle, ShareButton } from './components';
+import { ActionIcon, Detail, detailLink, ExternalLink, ResultState, rowTitle, ShareButton } from './components';
 
 type Exhibition = InsightsRow & {
   participants: { id: string; filterKey: string; name: string; followed: boolean }[];
@@ -71,7 +71,7 @@ function Participants({ row, filter }: { row: Exhibition; filter?(company: strin
   return <div className="cry-ins-chips cry-ins-exhibition-participants" aria-label="参展公司">
     <span className="cry-ins-facet-label">参展</span>
     {row.participants.map(({ id, filterKey, name, followed }) => <React.Fragment key={filterKey}>
-      {filter ? <Button variant="outline" data-followed={followed} onClick={() => filter(filterKey)}>{name}</Button>
+      {filter ? <Button size="sm" variant="outline" data-followed={followed} onClick={() => filter(filterKey)}>{name}</Button>
         : id ? <a href={detailLink('companies', id)} data-slot="badge" className="cry-ins-badge" data-tone={followed ? 'green' : undefined}>{name}</a>
         : <Badge className="cry-ins-badge">{name}</Badge>}
     </React.Fragment>)}
@@ -97,8 +97,8 @@ function CalendarActions({ row }: { row: Exhibition }) {
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
   return <div className="cry-ins-record-actions">
-    <ExternalLink value={row.payload.website}>官网 ↗</ExternalLink>
-    <Button variant="outline" onClick={download} disabled={!validStart || !validEnd || validEnd < validStart}>加入日程</Button>
+    <ExternalLink value={row.payload.website}>官网 <ActionIcon kind="open" /></ExternalLink>
+    <Button size="sm" variant="outline" onClick={download} disabled={!validStart || !validEnd || validEnd < validStart}>加入日程</Button>
     <ShareButton row={row} />
   </div>;
 }
@@ -180,7 +180,7 @@ export function Exhibitions({ sourceId }: { sourceId: string | null }) {
   }
   const all = result.value?.items ?? [];
   const shown = [...groups.values()].reduce((count, rows) => count + rows.length, 0);
-  return <div className="sw-data-table cry-ins-calendar">
+  return <div className="cry-ins-calendar">
     <CatalogToolbar placeholder="搜索展会、城市或场馆" onSearch={setQuery}
       summary={result.value && `共 ${shown} 场 · ${groups.size} 个月`}
       filters={<Segments label="展会日期" value={past ? 'past' : 'upcoming'}

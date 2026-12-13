@@ -13,7 +13,7 @@ export function CatalogToolbar({ placeholder, initialQuery = '', onSearch, actio
     <WorkbenchDataTableToolbar {...toolbar} search={{
       'aria-label': placeholder, placeholder, value: term, maxLength: 120,
       onChange: (event) => { setTerm(event.target.value); if (!event.target.value) onSearch(''); },
-    }} actions={<>{actions}<Button variant="outline" type="submit">搜索</Button></>} />
+    }} actions={<>{actions}<Button size="sm" variant="outline" type="submit">搜索</Button></>} />
   </form>;
 }
 
@@ -22,16 +22,17 @@ export function FacetChips({ label, options, value, onChange, limit = 10, counts
 }) {
   const [expanded, setExpanded] = React.useState(false);
   if (!options.length && !value) return null;
-  const visible = expanded ? options : options.filter((item, i) => i < limit || item.code === value);
+  const long = options.length > limit;
+  const visible = !long || expanded ? options : options.filter(item => item.code === value);
   return <div className="cry-ins-facet">
     <span className="cry-ins-facet-label">{label}</span>
     <div className="cry-ins-chips" role="group" aria-label={label}>
-      {visible.map(({ code, label, count }) => <Button variant="outline" key={code} aria-pressed={value === code}
+      {visible.map(({ code, label, count }) => <Button size="sm" variant="outline" key={code} aria-pressed={value === code}
         onClick={() => onChange(value === code ? '' : code)}>{label}{counts && <small>{count}</small>}</Button>)}
-      {options.length > limit && <Button variant="ghost" className="cry-ins-link-button" aria-expanded={expanded}
-        onClick={() => setExpanded(!expanded)}>{expanded ? '收起' : `展开 ${options.length - limit} 项`}</Button>}
+      {long && <Button size="sm" variant="ghost" className="cry-ins-link-button" aria-expanded={expanded}
+        onClick={() => setExpanded(!expanded)}>{expanded ? '收起' : `展开 ${options.length} 项`}</Button>}
       {value && !visible.some(({ code }) => code === value) &&
-        <Button variant="outline" aria-pressed="true" onClick={() => onChange('')}>清除筛选 ×</Button>}
+        <Button size="sm" variant="outline" aria-pressed="true" onClick={() => onChange('')}>清除筛选 ×</Button>}
     </div>
   </div>;
 }

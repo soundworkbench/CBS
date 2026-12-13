@@ -1,7 +1,7 @@
-import { Button, EmptyState, Label, Select, WorkbenchDataTable } from '@soundworkbench/workbench-kit';
+import { Button, EmptyState, Label, Select, WorkbenchDataTable, WorkbenchTrendChart } from '@soundworkbench/workbench-kit';
 import React from 'react';
 import { normalized } from '../shared/reader';
-import { CatalogToolbar, FacetChips, Initial, Segments, ViewTabs } from './catalog-ui';
+import { CatalogToolbar, Initial, Segments, ViewTabs } from './catalog-ui';
 import type { AgCartesianChartOptions } from 'ag-charts-community';
 import { Chart } from './chart';
 import { beijingTime, display, useRead, type Facet, type InsightsRow, type Page, type Trends } from './api';
@@ -45,34 +45,19 @@ const emptyMarkets: MarketRow[] = [];
 const collator = new Intl.Collator('zh-CN', { numeric: true, sensitivity: 'base' });
 
 function Coverage({ items }: { items: MarketRow[] }) {
-  const options = React.useMemo(() => {
-    const data = items.map((row) => ({
+  const coverage = React.useMemo(() => items.map((row) => ({
       id: row.sourceId, label: rowTitle(row), companies: row.companyCount, products: row.productCount, activity: row.activityCount,
     })).filter((row) => row.companies || row.products || row.activity)
-      .sort((a, b) => b.companies - a.companies || b.products - a.products || b.activity - a.activity).slice(0, 8);
-    const labels = new Map(data.map(({ id, label }) => [id, label]));
-    const options: AgCartesianChartOptions<(typeof data)[number]> = {
-      data, animation: { enabled: false }, padding: { top: 4, bottom: 0, left: 0, right: 8 },
-      axes: {
-        x: { type: 'number', min: 0, label: { fontSize: 10 } },
-        y: { type: 'category', maxThicknessRatio: 0.42, label: {
-          fontSize: 11, truncate: true, formatter: ({ value }) => labels.get(String(value)) ?? String(value),
-        } },
-      },
-      series: [
-        { type: 'bar', direction: 'horizontal', xKey: 'id', yKey: 'companies', yName: '公司' },
-        { type: 'bar', direction: 'horizontal', xKey: 'id', yKey: 'products', yName: '机型' },
-        { type: 'bar', direction: 'horizontal', xKey: 'id', yKey: 'activity', yName: '近 3 个月动态' },
-      ],
-      legend: { position: 'bottom', item: { label: { fontSize: 10 } } },
-    };
-    return options;
-  }, [items]);
+      .sort((a, b) => b.companies - a.companies || b.products - a.products || b.activity - a.activity).slice(0, 8), [items]);
   return <section className="sw-card cry-ins-panel cry-ins-market-coverage">
     <h2>对标产品覆盖热度</h2>
-    {options.data?.length ? <>
-      <Chart label="对标产品覆盖热度" options={options} />
-      <ul className="cry-ins-sr-only">{options.data.map(({ id, label, companies, products, activity }) =>
+    {coverage.length ? <>
+      <WorkbenchTrendChart type="bar" label="对标产品覆盖热度" data={coverage} series={[
+        { key: 'companies', label: '公司', colorVar: '--chart-1' },
+        { key: 'products', label: '机型', colorVar: '--chart-2' },
+        { key: 'activity', label: '近 3 个月动态', colorVar: '--chart-3' },
+      ]} />
+      <ul className="cry-ins-sr-only">{coverage.map(({ id, label, companies, products, activity }) =>
         <li key={id}>{label}，公司 {companies} 家，机型 {products} 款，近 3 个月动态 {activity} 条</li>)}</ul>
     </> : <EmptyState title="暂无覆盖度分布数据" />}
   </section>;
@@ -144,7 +129,6 @@ export function Markets({ params }: { params: URLSearchParams }) {
   const [tab, setTab] = React.useState(params.get('tab') === 'applications' || params.get('section') === 'applications'
     ? 'applications' : 'industries');
   const [query, setQuery] = React.useState('');
-  const [filter, setFilter] = React.useState('');
   const [sort, setSort] = React.useState('recent');
   const [table, setTable] = React.useState(false);
   const [page, setPage] = React.useState(1);
@@ -155,17 +139,17 @@ export function Markets({ params }: { params: URLSearchParams }) {
     collection: 'ins_markets', report: 'market_catalog', section: tab, sourceId: open,
   } : null);
   const items = result.value?.items ?? emptyMarkets;
-  const matching = React.useMemo(() => items.filter((row) => (!filter || filter === row.sourceId)
-    && (!query || normalized(rowTitle(row) + ' ' + directionSummary(row)).includes(normalized(query)))).sort((a, b) => {
+  const matching = React.useMemo(() => items.filter((row) =>
+    !query || normalized(rowTitle(row) + ' ' + directionSummary(row)).includes(normalized(query))).sort((a, b) => {
     const rank = sort === 'recent' ? (b.activity[0]?.publishedAt ?? '').localeCompare(a.activity[0]?.publishedAt ?? '')
       : sort === 'companies' ? b.companyCount - a.companyCount : 0;
     return rank || collator.compare(rowTitle(a), rowTitle(b));
-  }), [items, query, filter, sort]);
+  }), [items, query, sort]);
   const selected = detail.value?.items[0];
   const pageSize = table ? 30 : 12;
   const rows = matching.slice((page - 1) * pageSize, page * pageSize);
-  const chooseTab = (value: string) => { setTab(value); setFilter(''); setOpen(''); setPage(1); };
-  return <div className="sw-data-table cry-ins-catalog">
+  const chooseTab = (value: string) => { setTab(value); setOpen(''); setPage(1); };
+  return <div className="cry-ins-catalog">
     <CatalogToolbar placeholder="搜索名称或细分方向" onSearch={(value) => { setQuery(value); setPage(1); }}
       filters={<>
         <Segments label="行业与应用" value={tab} options={[{ code: 'industries', label: '行业库' }, { code: 'applications', label: '应用库' }]}
@@ -184,20 +168,12 @@ export function Markets({ params }: { params: URLSearchParams }) {
         <Distribution title="招投标行业分布" data={trends.value.trends.industries} empty="暂无行业分布数据" />
       </div>}
     </details>
-    <div className="cry-ins-catalog-columns">
-      <section className="cry-ins-records" aria-label={tab === 'industries' ? '行业列表' : '应用列表'}>
-        <ResultState {...result} empty={Boolean(result.value && !rows.length)} />
-        <ResultState {...detail} empty={detail.value?.items.length === 0} />
-        {rows.length > 0 && (table ? <MarketTable rows={rows} open={setOpen} />
-          : rows.map((row) => <MarketCard key={row.id} row={row} open={() => setOpen(row.sourceId)} />))}
-      </section>
-      <aside className="sw-card sw-form-card sw-form-grid cry-ins-panel cry-ins-catalog-filter" aria-label="筛选行业与应用">
-        <h2>筛选</h2>
-        <FacetChips label={tab === 'industries' ? '行业' : '应用'} options={items.map((row) => ({
-          code: row.sourceId, label: rowTitle(row), count: row.companyCount,
-        }))} value={filter} onChange={(value) => { setFilter(value); setPage(1); }} />
-      </aside>
-    </div>
+    <section className="cry-ins-records" aria-label={tab === 'industries' ? '行业列表' : '应用列表'}>
+      <ResultState {...result} empty={Boolean(result.value && !rows.length)} />
+      <ResultState {...detail} empty={detail.value?.items.length === 0} />
+      {rows.length > 0 && (table ? <MarketTable rows={rows} open={setOpen} />
+        : rows.map((row) => <MarketCard key={row.id} row={row} open={() => setOpen(row.sourceId)} />))}
+    </section>
     {selected && <Detail key={selected.id} row={selected} marketSegments={selected.segments} close={() => setOpen('')}>
       <MarketDetails row={selected} />
     </Detail>}
