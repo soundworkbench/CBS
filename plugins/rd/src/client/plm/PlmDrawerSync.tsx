@@ -1,0 +1,523 @@
+import React, { type MutableRefObject } from 'react';
+import type {
+  PlmBomResponse,
+  PlmCadFile,
+  PlmCcbDepartment,
+  PlmCreateEcnInput,
+  PlmEcn,
+  PlmEcnAction,
+  PlmEcr,
+  PlmEcrAction,
+  PlmEcrCreateInput,
+  PlmBomOverviewResponse,
+  PlmPart,
+  PlmReleasePackage,
+  PlmVaultFile,
+} from '../../shared/plm/index.js';
+import { fetchPlmVaultFileBlob } from './plmApi.js';
+import type { ClientPlmBomSelection } from './plmClientTypes.js';
+import { type PlmDrawerPayload } from './PlmDetailContent.js';
+import type { PlmChangeSubTab } from './PlmEcnBoard.js';
+import type { Plm3dViewerFileRef } from './Plm3dViewerModal.js';
+import type { ActiveDrawerKind, PlmTabKey } from './usePlmWorkspaceState.js';
+import { deferPanel } from '../deferPanel';
+
+const PlmBaselineDiffDrawer = deferPanel(() => import('./PlmBaselineDiffDrawer.js').then(m => m.PlmBaselineDiffDrawer));
+const PlmCadImportDrawer = deferPanel(() => import('./PlmCadImportDrawer.js').then(m => m.PlmCadImportDrawer));
+const PlmEcnDetailContent = deferPanel(() => import('./PlmEcnDetailDrawers.js').then(m => m.PlmEcnDetailContent));
+const PlmNewEcnFormContent = deferPanel(() => import('./PlmEcnDetailDrawers.js').then(m => m.PlmNewEcnFormContent));
+const PlmPartDetailContent = deferPanel(() => import('./PlmPartDetailContent.js').then(m => m.PlmPartDetailContent));
+const PlmEcrDetailContent = deferPanel(() => import('./PlmEcrBoard.js').then(m => m.PlmEcrDetailContent));
+const PlmNewEcrFormContent = deferPanel(() => import('./PlmEcrBoard.js').then(m => m.PlmNewEcrFormContent));
+const PlmPartRequestDrawer = deferPanel(() => import('./PlmPartRequestDrawer.js').then(m => m.PlmPartRequestDrawer));
+const PlmReleasePkgCreateDrawer = deferPanel(() => import('./vault/ReleasePackagesPanel.js').then(m => m.PlmReleasePkgCreateDrawer));
+const PlmReleasePkgDetailDrawer = deferPanel(() => import('./vault/ReleasePackagesPanel.js').then(m => m.PlmReleasePkgDetailDrawer));
+const PlmVaultPreviewDrawer = deferPanel(() => import('./PlmVaultPanel.js').then(m => m.PlmVaultPreviewDrawer));
+const PlmVaultUploadDrawer = deferPanel(() => import('./vault/VaultUploadDrawer.js').then(m => m.PlmVaultUploadDrawer));
+
+export interface BuildPlmDrawerArgs {
+  activeDrawer: ActiveDrawerKind;
+  activeDrawerRef: MutableRefObject<ActiveDrawerKind>;
+  parts: PlmPart[];
+  ecns: PlmEcn[];
+  ecrs: PlmEcr[];
+  vaultFiles: PlmVaultFile[];
+  releasePkgs: PlmReleasePackage[];
+  overview: PlmBomOverviewResponse | null;
+  bomResponse: PlmBomResponse | null;
+  bomSelection: ClientPlmBomSelection;
+  busyFileKey: string | null;
+  transitioningEcn: boolean;
+  signingDept: PlmCcbDepartment | null;
+  verifyingClose: boolean;
+  creatingEcn: boolean;
+  transitioningEcr: boolean;
+  creatingEcr: boolean;
+  setTab: (tab: PlmTabKey) => void;
+  setChangeSubTab: (sub: PlmChangeSubTab) => void;
+  setActiveDrawer: (next: ActiveDrawerKind) => void;
+  setActive3dFile: (file: Plm3dViewerFileRef | null) => void;
+  setVaultFiles: React.Dispatch<React.SetStateAction<PlmVaultFile[]>>;
+  setReleasePkgs: React.Dispatch<React.SetStateAction<PlmReleasePackage[]>>;
+  onOpenPartDetail?: (sapCode: string) => void;
+  onPartDataChanged?: (sapCode: string) => void;
+  onOpenDrawer: (content: PlmDrawerPayload | null, immediate?: boolean) => void;
+  onJumpToFlow?: (projectId: string) => void;
+  onJumpToProductTree?: (productName: string) => void;
+  onToast?: (message: string) => void;
+  handleToggleCadLock: (part: PlmPart, file: PlmCadFile) => Promise<void>;
+  handleTransitionEcn: (
+    ecn: PlmEcn,
+    action: PlmEcnAction,
+    comment?: string,
+    overrideReason?: string,
+  ) => Promise<void>;
+  handleSignoffEcn: (
+    ecn: PlmEcn,
+    dept: PlmCcbDepartment,
+    decision: 'approved' | 'rejected',
+    comment?: string,
+  ) => Promise<void>;
+  handleVerifyCloseEcn: (ecn: PlmEcn, batchOrWo: string, note?: string) => Promise<void>;
+  handleCreateEcn: (input: PlmCreateEcnInput) => Promise<void>;
+  handleCreateEcr: (input: PlmEcrCreateInput) => Promise<void>;
+  handleTransitionEcr: (
+    ecr: PlmEcr,
+    action: PlmEcrAction,
+    opts?: { evalNote?: string; switchMode?: string; overrideReason?: string },
+  ) => Promise<void>;
+  handleSelectBom: (sel: ClientPlmBomSelection) => void;
+  loadVaultData: () => Promise<void>;
+}
+
+export function buildPlmDrawerPayload(args: BuildPlmDrawerArgs): PlmDrawerPayload | null {
+  const {
+    activeDrawer,
+    activeDrawerRef,
+    parts,
+    ecns,
+    ecrs,
+    vaultFiles,
+    releasePkgs,
+    overview,
+    bomResponse,
+    bomSelection,
+    busyFileKey,
+    transitioningEcn,
+    signingDept,
+    verifyingClose,
+    creatingEcn,
+    transitioningEcr,
+    creatingEcr,
+    setTab,
+    setChangeSubTab,
+    setActiveDrawer,
+    setActive3dFile,
+    setVaultFiles,
+    setReleasePkgs,
+    onOpenDrawer,
+    onOpenPartDetail,
+    onPartDataChanged,
+    onJumpToFlow,
+    onJumpToProductTree,
+    onToast,
+    handleToggleCadLock,
+    handleTransitionEcn,
+    handleSignoffEcn,
+    handleVerifyCloseEcn,
+    handleCreateEcn,
+    handleCreateEcr,
+    handleTransitionEcr,
+    handleSelectBom,
+    loadVaultData,
+  } = args;
+
+  if (!activeDrawer) return null;
+
+  if (activeDrawer.kind === 'part') {
+    const part = activeDrawer.part ?? parts.find((p) => p.sap === activeDrawer.sap);
+    if (!part) return null;
+    const canExpandAsTopBom = Boolean(part.hasBom || activeDrawer.hasSubBom);
+    const subtitleParts = [
+      part.sap,
+      part.productType ? part.productType : `版本 ${part.rev}`,
+      part.plants && part.plants.length > 0 ? `工厂 ${part.plants.join('/')}` : part.tool,
+    ].filter(Boolean);
+
+    return {
+      swapKey: `plm-part${activeDrawer.engineeringOnly ? '-engineering' : ''}:${part.sap}`,
+      title: activeDrawer.engineeringOnly ? '工程主数据补录' : part.name,
+      subtitle: subtitleParts.join(' · '),
+      headerAction: !activeDrawer.engineeringOnly && onOpenPartDetail && (
+        <button type="button" className="cs-btn cs-btn--secondary plm-btn-xs" onClick={() => onOpenPartDetail(part.sap)}>
+          进入详情页 ↗
+        </button>
+      ),
+      body: (
+        <PlmPartDetailContent
+          part={part}
+          engineeringOnly={activeDrawer.engineeringOnly}
+          onPartDataChanged={onPartDataChanged}
+          whereUsed={activeDrawer.whereUsed ?? undefined}
+          vaultFiles={vaultFiles}
+          busyFileKey={busyFileKey}
+          onToggleCadLock={handleToggleCadLock}
+          onOpen3dViewer={(file) => setActive3dFile(file)}
+          onVault3dUploaded={(file) => {
+            setVaultFiles((prev) => [file, ...prev.filter((x) => x.fileId !== file.fileId)]);
+            void loadVaultData();
+            const curDrawer = activeDrawerRef.current;
+            if (curDrawer?.kind === 'part' && curDrawer.sap === file.sapCode) {
+              onToast?.(`已上传 3D 模型 ${file.fileName}，正在打开三维看图`);
+              setActive3dFile(file);
+            } else {
+              onToast?.(`已上传 3D 模型 ${file.fileName}（归属料号 ${file.sapCode}）`);
+            }
+          }}
+          onSelectEcn={(ecnId) => {
+            setTab('ecn');
+            setChangeSubTab('ecn');
+            setActiveDrawer({ kind: 'ecn', id: ecnId });
+          }}
+          onJumpToProductTree={onJumpToProductTree}
+          onSelectProductBom={(pid, opts) => {
+            handleSelectBom({
+              productId: pid,
+              plant: opts?.plant,
+              bomKey: opts?.bomKey,
+              label: opts?.label,
+            });
+          }}
+          onToast={onToast}
+        />
+      ),
+      footer: !activeDrawer.engineeringOnly && (
+        <div className="plm-detail-actions">
+          {canExpandAsTopBom && (
+            <button
+              type="button"
+              className="cs-btn cs-btn--primary"
+              data-plm-expand-top-bom={part.sap}
+              onClick={() => {
+                handleSelectBom({
+                  productId: part.sap,
+                  plant: part.plants?.[0],
+                  label: part.name,
+                });
+              }}
+            >
+              作为顶层展开 EBOM
+            </button>
+          )}
+          <button
+            type="button"
+            className={canExpandAsTopBom ? 'cs-btn cs-btn--secondary' : 'cs-btn cs-btn--primary'}
+            onClick={() => {
+              setTab('ecn');
+              setActiveDrawer(null);
+              onOpenDrawer(null);
+            }}
+          >
+            查看工程变更 ECN
+          </button>
+          {onJumpToProductTree && part.usedIn[0] && (
+            <button
+              type="button"
+              className="cs-btn cs-btn--secondary"
+              onClick={() => {
+                onOpenDrawer(null);
+                setActiveDrawer(null);
+                onJumpToProductTree(part.usedIn[0]!);
+              }}
+            >
+              产品树查看
+            </button>
+          )}
+        </div>
+      ),
+    };
+  }
+
+  if (activeDrawer.kind === 'ecn') {
+    const ecn = ecns.find((e) => e.id === activeDrawer.id);
+    if (!ecn) return null;
+    return {
+      swapKey: `plm-ecn:${ecn.id}`,
+      title: ecn.id,
+      subtitle: ecn.title,
+      body: (
+        <PlmEcnDetailContent
+          ecn={ecn}
+          transitioning={transitioningEcn}
+          signingDept={signingDept}
+          verifyingClose={verifyingClose}
+          onTransition={handleTransitionEcn}
+          onSignoff={handleSignoffEcn}
+          onVerifyClose={handleVerifyCloseEcn}
+          onSelectPartSap={(sap) => setActiveDrawer({ kind: 'part', sap })}
+        />
+      ),
+      footer: (
+        <div className="plm-detail-actions">
+          {onJumpToFlow && ecn.feishuProjId && (
+            <button
+              type="button"
+              className="cs-btn cs-btn--secondary"
+              data-plm-jump-flow={ecn.feishuProjId}
+              onClick={() => {
+                onOpenDrawer(null);
+                setActiveDrawer(null);
+                onJumpToFlow(ecn.feishuProjId!);
+              }}
+            >
+              前往开发流程
+            </button>
+          )}
+          <button
+            type="button"
+            className="cs-btn cs-btn--secondary"
+            onClick={() => {
+              setTab('sap');
+              setActiveDrawer(null);
+              onOpenDrawer(null);
+            }}
+          >
+            查看 SAP 抛转队列
+          </button>
+        </div>
+      ),
+    };
+  }
+
+  if (activeDrawer.kind === 'new_ecn') {
+    const curBom = overview?.bomSummaries.find(
+      (b) =>
+        b.id === bomSelection.productId ||
+        b.material === bomSelection.productId ||
+        (bomSelection.bomKey && b.bomKey === bomSelection.bomKey),
+    );
+    return {
+      swapKey: 'plm-new-ecn',
+      title: '发起工程变更（ECN）',
+      subtitle: '受影响物料将自动执行 Where-Used 影响分析',
+      body: (
+        <PlmNewEcnFormContent
+          parts={parts}
+          defaultProjectId={curBom?.feishuProjId || ''}
+          defaultProjectName={curBom?.productName || bomResponse?.bom?.productName || ''}
+          submitting={creatingEcn}
+          onSubmit={handleCreateEcn}
+          onCancel={() => {
+            setActiveDrawer(null);
+            onOpenDrawer(null);
+          }}
+        />
+      ),
+      footer: null,
+    };
+  }
+
+  if (activeDrawer.kind === 'ecr') {
+    const ecr = ecrs.find((e) => e.ecrNo === activeDrawer.ecrNo);
+    if (!ecr) return null;
+    return {
+      swapKey: `plm-ecr:${ecr.ecrNo}`,
+      title: ecr.ecrNo,
+      subtitle: ecr.title,
+      body: (
+        <PlmEcrDetailContent
+          ecr={ecr}
+          transitioning={transitioningEcr}
+          onTransition={handleTransitionEcr}
+          onSelectPartSap={(sap) => setActiveDrawer({ kind: 'part', sap })}
+          onJumpToEcn={(ecnId) => {
+            setChangeSubTab('ecn');
+            setActiveDrawer({ kind: 'ecn', id: ecnId });
+          }}
+        />
+      ),
+      footer: null,
+    };
+  }
+
+  if (activeDrawer.kind === 'new_ecr') {
+    return {
+      swapKey: 'plm-new-ecr',
+      title: '发起工程变更申请（ECR）',
+      subtitle: '选择目标物料自动反查 Where-Used 影响与安规提示',
+      body: (
+        <PlmNewEcrFormContent
+          parts={parts}
+          submitting={creatingEcr}
+          onSubmit={handleCreateEcr}
+          onCancel={() => {
+            setActiveDrawer(null);
+            onOpenDrawer(null);
+          }}
+        />
+      ),
+      footer: null,
+    };
+  }
+
+  if (activeDrawer.kind === 'part_request') {
+    return {
+      swapKey: 'plm-part-request',
+      title: '新料查重与预编码申请',
+      subtitle: '实时检索 SAP 主数据防呆查重',
+      body: (
+        <PlmPartRequestDrawer
+          onSelectExistingSap={(sap) => setActiveDrawer({ kind: 'part', sap })}
+          onToast={onToast}
+        />
+      ),
+      footer: null,
+    };
+  }
+
+  if (activeDrawer.kind === 'baseline') {
+    if (!bomResponse) return null;
+    const { bom } = bomResponse;
+    return {
+      swapKey: JSON.stringify(['plm-baseline', bom.id, bom.bomKey, bom.plant, activeDrawer.mode]),
+      title: activeDrawer.mode === 'freeze' ? '冻结 BOM 阶段基线' : 'BOM 基线双版本红线对比',
+      subtitle: `${bom.productName} (${bom.material || bom.id})`,
+      body: (
+        <PlmBaselineDiffDrawer
+          productId={bom.id}
+          productName={bom.productName}
+          bomKey={bom.bomKey}
+          plant={bom.plant}
+          initialMode={activeDrawer.mode}
+          onToast={onToast}
+        />
+      ),
+      footer: null,
+    };
+  }
+
+  if (activeDrawer.kind === 'cad_import') {
+    const productName =
+      bomResponse?.bom?.productName || bomSelection.label || bomSelection.productId;
+    return {
+      swapKey: `plm-cad-import:${bomSelection.productId}`,
+      title: '导入 CAD BOM 自动校对',
+      subtitle: '比对 SolidWorks / UG / Cadence / Altium CSV 与 SAP 主数据',
+      body: (
+        <PlmCadImportDrawer
+          defaultParentMaterial={bomResponse?.bom?.material || bomSelection.productId}
+          defaultParentName={productName}
+          onSelectPartSap={(sap) => setActiveDrawer({ kind: 'part', sap })}
+          onToast={onToast}
+        />
+      ),
+      footer: null,
+    };
+  }
+
+  if (activeDrawer.kind === 'vault_upload') {
+    const reviseTarget = activeDrawer.reviseTarget ?? null;
+    return {
+      swapKey: reviseTarget ? `plm-vault-revise:${reviseTarget.docMasterId}` : 'plm-vault-upload',
+      title: reviseTarget ? `升版上传 · ${reviseTarget.docMasterId}` : '上传受控图档至电子仓',
+      subtitle: reviseTarget
+        ? `当前 ${reviseTarget.version} (${reviseTarget.lifecycle}) · 自动维护不可变版本链与 SHA-256 指纹`
+        : '支持 ≤200MB 大文件分片流式上传、自动计算 SHA-256 指纹与不可变版本链管理',
+      body: (
+        <PlmVaultUploadDrawer
+          defaultSapCode={bomResponse?.bom?.material || bomSelection.productId || parts[0]?.sap || ''}
+          reviseTarget={reviseTarget}
+          onUploaded={(file) => {
+            setVaultFiles((prev) => [file, ...prev.filter((x) => x.fileId !== file.fileId)]);
+            void loadVaultData();
+            setActiveDrawer(null);
+            onOpenDrawer(null);
+          }}
+          onCancel={() => {
+            setActiveDrawer(null);
+            onOpenDrawer(null);
+          }}
+          onToast={onToast}
+        />
+      ),
+      footer: null,
+    };
+  }
+
+  if (activeDrawer.kind === 'vault_preview') {
+    const file = activeDrawer.file;
+    return {
+      swapKey: `plm-vault-preview:${file.fileId}`,
+      title: file.fileName,
+      subtitle: `${file.sapCode} · ${file.version}`,
+      body: (
+        <PlmVaultPreviewDrawer
+          file={file}
+          onDownload={async (f) => {
+            try {
+              const { blob } = await fetchPlmVaultFileBlob(f.fileId, false);
+              const url = URL.createObjectURL(blob);
+              const a = document.createElement('a');
+              a.href = url;
+              a.download = f.fileName;
+              document.body.appendChild(a);
+              a.click();
+              document.body.removeChild(a);
+              window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+            } catch (err) {
+              onToast?.(err instanceof Error ? err.message : '下载失败');
+            }
+          }}
+        />
+      ),
+      footer: null,
+    };
+  }
+
+  if (activeDrawer.kind === 'pkg_create') {
+    return {
+      swapKey: 'plm-pkg-create',
+      title: '创建供应商受控外发包',
+      subtitle: '仅允许勾选「已发布」受控图档，自动附加动态水印',
+      body: (
+        <PlmReleasePkgCreateDrawer
+          vaultFiles={vaultFiles}
+          onCreated={(pkg) => {
+            setReleasePkgs((prev) => [pkg, ...prev]);
+            setActiveDrawer({ kind: 'pkg_detail', pkgNo: pkg.pkgNo });
+          }}
+          onCancel={() => {
+            setActiveDrawer(null);
+            onOpenDrawer(null);
+          }}
+          onToast={onToast}
+        />
+      ),
+      footer: null,
+    };
+  }
+
+  if (activeDrawer.kind === 'pkg_detail') {
+    const pkg = releasePkgs.find((p) => p.pkgNo === activeDrawer.pkgNo);
+    if (!pkg) return null;
+    return {
+      swapKey: `plm-pkg:${pkg.pkgNo}`,
+      title: pkg.pkgNo,
+      subtitle: `${pkg.supplierName} · 下载 ${pkg.downloadCount}/${pkg.maxDownloads}`,
+      body: (
+        <PlmReleasePkgDetailDrawer
+          pkg={pkg}
+          vaultFiles={vaultFiles}
+          onUpdated={(updated) => {
+            setReleasePkgs((prev) => prev.map((x) => (x.pkgNo === updated.pkgNo ? updated : x)));
+          }}
+          onRefreshVault={() => void loadVaultData()}
+          onToast={onToast}
+        />
+      ),
+      footer: null,
+    };
+  }
+
+  return null;
+}

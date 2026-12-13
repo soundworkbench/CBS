@@ -1,0 +1,112 @@
+import { defineCollection } from '@nocobase/database';
+
+export default defineCollection({
+  name: 'rd_plm_bom_baselines',
+  title: 'PLM EBOM 冻结基线',
+  createdAt: true,
+  updatedAt: true,
+  indexes: [
+    { fields: ['baseline_no'], unique: true },
+    { fields: ['material'] },
+    { fields: ['product_id'] },
+    { fields: ['stage_tag'] },
+  ],
+  fields: [
+    {
+      type: 'string',
+      name: 'baseline_no',
+      unique: true,
+      allowNull: false,
+      interface: 'input',
+      uiSchema: { type: 'string', title: '基线编号', 'x-component': 'Input' },
+    },
+    {
+      type: 'string',
+      name: 'product_id',
+      interface: 'input',
+      uiSchema: { type: 'string', title: '关联产品 ID', 'x-component': 'Input' },
+    },
+    {
+      type: 'string',
+      name: 'material',
+      allowNull: false,
+      interface: 'input',
+      uiSchema: { type: 'string', title: '顶层 SAP 料号', 'x-component': 'Input' },
+    },
+    {
+      type: 'string',
+      name: 'name',
+      allowNull: false,
+      interface: 'input',
+      uiSchema: { type: 'string', title: '基线名称', 'x-component': 'Input' },
+    },
+    {
+      type: 'string',
+      name: 'stage_tag',
+      allowNull: false,
+      defaultValue: 'DVT',
+      interface: 'select',
+      uiSchema: {
+        type: 'string',
+        title: '研发阶段标签',
+        'x-component': 'Select',
+        enum: [
+          { value: 'EVT', label: 'EVT 工程样机', color: 'default' },
+          { value: 'DVT', label: 'DVT 设计验证', color: 'blue' },
+          { value: 'PVT', label: 'PVT 试产验证', color: 'warning' },
+          { value: 'MP', label: 'MP 量产受控', color: 'success' },
+        ],
+      },
+    },
+    {
+      type: 'string',
+      name: 'plant',
+      interface: 'input',
+      uiSchema: { type: 'string', title: 'SAP 工厂', 'x-component': 'Input' },
+    },
+    {
+      type: 'string',
+      name: 'bom_key',
+      interface: 'input',
+      uiSchema: { type: 'string', title: 'SAP BOM Key', 'x-component': 'Input' },
+    },
+    {
+      type: 'jsonb',
+      name: 'snapshot_json',
+      defaultValue: [],
+      interface: 'json',
+      uiSchema: { type: 'array', title: '冻结 BOM 快照', 'x-component': 'Input.JSON' },
+    },
+    {
+      type: 'integer',
+      name: 'row_count',
+      defaultValue: 0,
+      interface: 'integer',
+      uiSchema: { type: 'number', title: 'BOM 明细行数', 'x-component': 'InputNumber' },
+    },
+    {
+      type: 'string',
+      name: 'frozen_by',
+      interface: 'input',
+      uiSchema: { type: 'string', title: '冻结责任人', 'x-component': 'Input' },
+    },
+    {
+      type: 'string',
+      name: 'frozen_by_user_id',
+      interface: 'input',
+      uiSchema: { type: 'string', title: '冻结人用户 ID', 'x-component': 'Input' },
+    },
+    {
+      type: 'date',
+      name: 'frozen_at',
+      interface: 'datetime',
+      uiSchema: { type: 'string', title: '冻结时间', 'x-component': 'DatePicker' },
+    },
+    {
+      type: 'text',
+      name: 'note',
+      interface: 'textarea',
+      uiSchema: { type: 'string', title: '基线说明', 'x-component': 'Input.TextArea' },
+    },
+  ],
+});

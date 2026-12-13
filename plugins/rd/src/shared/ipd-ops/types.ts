@@ -1,0 +1,482 @@
+import { z } from 'zod';
+
+// ==================== 1. Unified WBS Tasks (rd_ipd_tasks) ====================
+
+export const IPD_TASK_TYPES = ['dev', 'test_submit', 'review_action', 'milestone_sub'] as const;
+export type IpdTaskType = (typeof IPD_TASK_TYPES)[number];
+
+export const IPD_TASK_PRIORITIES = ['P0', 'P1', 'P2'] as const;
+export type IpdTaskPriority = (typeof IPD_TASK_PRIORITIES)[number];
+
+export const IPD_TASK_STATUSES = ['todo', 'in_progress', 'blocked', 'done', 'cancelled'] as const;
+export type IpdTaskStatus = (typeof IPD_TASK_STATUSES)[number];
+
+export const IPD_TASK_TYPE_LABELS: Record<IpdTaskType, string> = {
+  dev: '研发任务',
+  test_submit: '软件提测',
+  review_action: '评审遗留项',
+  milestone_sub: '阶段标准子任务',
+};
+
+export const IPD_TASK_PRIORITY_LABELS: Record<IpdTaskPriority, string> = {
+  P0: 'P0 紧急',
+  P1: 'P1 高优',
+  P2: 'P2 常规',
+};
+
+export const IPD_TASK_STATUS_LABELS: Record<IpdTaskStatus, string> = {
+  todo: '待开始',
+  in_progress: '进行中',
+  blocked: '已阻塞',
+  done: '已完成',
+  cancelled: '已取消',
+};
+
+export interface IpdTaskRecord {
+  id: number;
+  taskCode: string;
+  parentTaskId: number | null;
+  projectId: string;
+  phase: string;
+  title: string;
+  taskType: IpdTaskType;
+  priority: IpdTaskPriority;
+  status: IpdTaskStatus;
+  ownerRole: string;
+  assigneeName: string;
+  plannedStart: string | null;
+  plannedEnd: string | null;
+  actualEnd: string | null;
+  lockVersion: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface IpdTaskRollupHint {
+  totalChildren: number;
+  doneChildren: number;
+  blockedChildren: number;
+  inProgressChildren: number;
+  suggestedStatus: IpdTaskStatus | null;
+  needsStatusSync: boolean;
+  message: string | null;
+}
+
+export interface IpdTaskTreeNode extends IpdTaskRecord {
+  depth: number;
+  children: IpdTaskTreeNode[];
+  rollupHint: IpdTaskRollupHint | null;
+}
+
+export interface IpdTaskSummary {
+  total: number;
+  todo: number;
+  inProgress: number;
+  blocked: number;
+  done: number;
+  cancelled: number;
+}
+
+export interface IpdTaskListResponse {
+  total: number;
+  summary: IpdTaskSummary;
+  flat: IpdTaskRecord[];
+  tree: IpdTaskTreeNode[];
+}
+
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+export function isValidCalendarDate(value: string): boolean {
+  if (!ISO_DATE_RE.test(value)) return false;
+  const [yStr, mStr, dStr] = value.split('-');
+  const y = Number.parseInt(yStr ?? '', 10);
+  const m = Number.parseInt(mStr ?? '', 10);
+  const d = Number.parseInt(dStr ?? '', 10);
+  if (m < 1 || m > 12 || d < 1 || d > 31) return false;
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return (
+    dt.getUTCFullYear() === y &&
+    dt.getUTCMonth() === m - 1 &&
+    dt.getUTCDate() === d
+  );
+}
+
+const IsoDateStringSchema = z
+  .string()
+  .trim()
+  .refine(isValidCalendarDate, '日期必须为有效的 YYYY-MM-DD 公历日期');
+
+const OptionalDateStringSchema = z
+  .union([IsoDateStringSchema, z.literal(''), z.null()])
+  .optional()
+  .transform((val) => (val === '' || val === undefined ? null : val));
+
+export const IpdTaskCreateSchema = z
+  .object({
+    taskCode: z.string().trim().min(2).max(64).optional(),
+    parentTaskId: z.number().int().positive().nullable().optional(),
+    projectId: z.string().trim().min(1).max(120),
+    phase: z.string().trim().min(1).max(64).default('开发'),
+    title: z.string().trim().min(1).max(240),
+    taskType: z.enum(IPD_TASK_TYPES).default('dev'),
+    priority: z.enum(IPD_TASK_PRIORITIES).default('P1'),
+    status: z.enum(IPD_TASK_STATUSES).default('todo'),
+    ownerRole: z.string().trim().max(80).default('研发工程师'),
+    assigneeName: z.string().trim().max(80).default(''),
+    plannedStart: OptionalDateStringSchema,
+    plannedEnd: OptionalDateStringSchema,
+    actualEnd: OptionalDateStringSchema,
+  })
+  .strict();
+
+export type IpdTaskCreateInput = z.input<typeof IpdTaskCreateSchema>;
+
+export const IpdTaskUpdateSchema = z
+  .object({
+    parentTaskId: z.number().int().positive().nullable().optional(),
+    projectId: z.string().trim().min(1).max(120).optional(),
+    phase: z.string().trim().min(1).max(64).optional(),
+    title: z.string().trim().min(1).max(240).optional(),
+    taskType: z.enum(IPD_TASK_TYPES).optional(),
+    priority: z.enum(IPD_TASK_PRIORITIES).optional(),
+    status: z.enum(IPD_TASK_STATUSES).optional(),
+    ownerRole: z.string().trim().max(80).optional(),
+    assigneeName: z.string().trim().max(80).optional(),
+    plannedStart: OptionalDateStringSchema,
+    plannedEnd: OptionalDateStringSchema,
+    actualEnd: OptionalDateStringSchema,
+    lockVersion: z.number().int().positive(),
+  })
+  .strict();
+
+export type IpdTaskUpdateInput = z.input<typeof IpdTaskUpdateSchema>;
+
+export interface IpdTaskListFilter {
+  projectId?: string;
+  phase?: string;
+  taskType?: IpdTaskType | 'ALL';
+  priority?: IpdTaskPriority | 'ALL';
+  status?: IpdTaskStatus | 'ALL';
+  q?: string;
+}
+
+// ==================== 2. Unified Issues / Defects / Complaints (rd_ipd_issues) ====================
+
+export const IPD_ISSUE_SOURCE_TYPES = [
+  'hardware_dvt',
+  'software_bug',
+  'customer_complaint',
+  'risk',
+] as const;
+export type IpdIssueSourceType = (typeof IPD_ISSUE_SOURCE_TYPES)[number];
+
+export const IPD_ISSUE_SEVERITIES = ['S0', 'S1', 'S2', 'S3'] as const;
+export type IpdIssueSeverity = (typeof IPD_ISSUE_SEVERITIES)[number];
+
+export const IPD_ISSUE_STATUSES = ['open', 'triaged', 'fixing', 'verifying', 'closed'] as const;
+export type IpdIssueStatus = (typeof IPD_ISSUE_STATUSES)[number];
+
+export const IPD_ISSUE_SOURCE_LABELS: Record<IpdIssueSourceType, string> = {
+  hardware_dvt: '硬件/试产',
+  software_bug: '软研缺陷',
+  customer_complaint: '客户投诉',
+  risk: '项目风险',
+};
+
+export const IPD_ISSUE_SEVERITY_LABELS: Record<IpdIssueSeverity, string> = {
+  S0: 'S0 致命',
+  S1: 'S1 严重',
+  S2: 'S2 一般',
+  S3: 'S3 建议',
+};
+
+export const IPD_ISSUE_STATUS_LABELS: Record<IpdIssueStatus, string> = {
+  open: '待分诊',
+  triaged: '已定级',
+  fixing: '整改中',
+  verifying: '验证中',
+  closed: '已闭环',
+};
+
+export const IPD_ISSUE_ALLOWED_TRANSITIONS: Record<IpdIssueStatus, readonly IpdIssueStatus[]> = {
+  open: ['triaged', 'fixing', 'closed'],
+  triaged: ['fixing', 'open', 'closed'],
+  fixing: ['verifying', 'triaged', 'open'],
+  verifying: ['closed', 'fixing'],
+  closed: ['open'],
+};
+
+export interface IpdIssueRecord {
+  id: number;
+  issueCode: string;
+  sourceType: IpdIssueSourceType;
+  severity: IpdIssueSeverity;
+  projectId: string;
+  productCode: string;
+  title: string;
+  reproSteps: string;
+  rootCause: string;
+  status: IpdIssueStatus;
+  ownerName: string;
+  linkedEcrNo: string | null;
+  lockVersion: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface IpdIssueEcrEscalationMetadata {
+  issueId: number;
+  issueCode: string;
+  eligible: boolean;
+  alreadyLinked: boolean;
+  linkedEcrNo: string | null;
+  reason: string | null;
+  suggestedEcrPayload: {
+    title: string;
+    reasonType: '品质整改' | '客户定制';
+    productCode: string;
+    evalNote: string;
+    sourceIssueCode: string;
+  };
+}
+
+export interface IpdIssueListResponse {
+  total: number;
+  openCount: number;
+  criticalOpenCount: number;
+  countsBySource: Record<IpdIssueSourceType, number>;
+  countsBySeverity: Record<IpdIssueSeverity, number>;
+  items: IpdIssueRecord[];
+}
+
+export interface IpdIssueEscalateEcrResponse {
+  ok: true;
+  issue: IpdIssueRecord;
+  escalation: IpdIssueEcrEscalationMetadata;
+  ecrNo: string;
+}
+
+export const IpdIssueCreateSchema = z
+  .object({
+    issueCode: z.string().trim().min(2).max(64).optional(),
+    sourceType: z.enum(IPD_ISSUE_SOURCE_TYPES).default('hardware_dvt'),
+    severity: z.enum(IPD_ISSUE_SEVERITIES).default('S1'),
+    projectId: z.string().trim().min(1).max(120),
+    productCode: z.string().trim().max(80).default(''),
+    title: z.string().trim().min(1).max(240),
+    reproSteps: z.string().trim().max(4000).default(''),
+    rootCause: z.string().trim().max(4000).default(''),
+    ownerName: z.string().trim().max(80).optional(),
+  })
+  .strict();
+
+export type IpdIssueCreateInput = z.input<typeof IpdIssueCreateSchema>;
+
+export const IpdIssueUpdateSchema = z
+  .object({
+    sourceType: z.enum(IPD_ISSUE_SOURCE_TYPES).optional(),
+    severity: z.enum(IPD_ISSUE_SEVERITIES).optional(),
+    projectId: z.string().trim().min(1).max(120).optional(),
+    productCode: z.string().trim().max(80).optional(),
+    title: z.string().trim().min(1).max(240).optional(),
+    reproSteps: z.string().trim().max(4000).optional(),
+    rootCause: z.string().trim().max(4000).optional(),
+    status: z.enum(IPD_ISSUE_STATUSES).optional(),
+    ownerName: z.string().trim().max(80).optional(),
+    lockVersion: z.number().int().positive(),
+  })
+  .strict();
+
+export type IpdIssueUpdateInput = z.input<typeof IpdIssueUpdateSchema>;
+
+export const IpdIssueTransitionSchema = z
+  .object({
+    targetStatus: z.enum(IPD_ISSUE_STATUSES),
+    rootCause: z.string().trim().max(4000).optional(),
+    lockVersion: z.number().int().positive(),
+  })
+  .strict();
+
+export type IpdIssueTransitionInput = z.input<typeof IpdIssueTransitionSchema>;
+
+export const IpdIssueEscalateEcrSchema = z
+  .object({
+    lockVersion: z.number().int().positive(),
+    note: z.string().trim().max(600).optional(),
+    explicitEcrNo: z.string().trim().min(3).max(64).optional(),
+  })
+  .strict();
+
+export type IpdIssueEscalateEcrInput = z.input<typeof IpdIssueEscalateEcrSchema>;
+
+export interface IpdIssueListFilter {
+  sourceType?: IpdIssueSourceType | 'ALL';
+  severity?: IpdIssueSeverity | 'ALL';
+  status?: IpdIssueStatus | 'ALL';
+  projectId?: string;
+  productCode?: string;
+  q?: string;
+}
+
+// ==================== 3. Lightweight Daily Timesheet (rd_ipd_timesheets) ====================
+
+export const IPD_TIMESHEET_WORK_TYPES = [
+  'design',
+  'coding',
+  'testing',
+  'debug',
+  'onsite_support',
+  'review',
+  'other',
+] as const;
+export type IpdTimesheetWorkType = (typeof IPD_TIMESHEET_WORK_TYPES)[number];
+
+export const IPD_TIMESHEET_CATEGORIES = ['normal', 'overtime', 'travel'] as const;
+export type IpdTimesheetCategory = (typeof IPD_TIMESHEET_CATEGORIES)[number];
+
+export const IPD_TIMESHEET_ONSITE_TYPES = ['none', 'domestic', 'overseas'] as const;
+export type IpdTimesheetOnsiteType = (typeof IPD_TIMESHEET_ONSITE_TYPES)[number];
+
+export const IPD_TIMESHEET_WORK_TYPE_LABELS: Record<IpdTimesheetWorkType, string> = {
+  design: '方案/原理设计',
+  coding: '软件/固件开发',
+  testing: '验证测试',
+  debug: '联调排障',
+  onsite_support: '现场驻场支持',
+  review: '技术评审',
+  other: '其他研发事项',
+};
+
+export const IPD_TIMESHEET_CATEGORY_LABELS: Record<IpdTimesheetCategory, string> = {
+  normal: '常规工时',
+  overtime: '加班工时',
+  travel: '出差在途',
+};
+
+export const IPD_TIMESHEET_ONSITE_LABELS: Record<IpdTimesheetOnsiteType, string> = {
+  none: '无驻场',
+  domestic: '国内驻场',
+  overseas: '海外驻场',
+};
+
+export interface IpdTimesheetRecord {
+  id: number;
+  entryDate: string;
+  projectId: string;
+  projectName: string;
+  department: string;
+  workType: IpdTimesheetWorkType;
+  category: IpdTimesheetCategory;
+  hours: number;
+  onsiteType: IpdTimesheetOnsiteType;
+  transitHours: number;
+  onsiteAllowanceEligible: boolean;
+  totalHours: number;
+  summary: string;
+  submittedByUserId: string;
+  lockVersion: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface IpdTimesheetListResponse {
+  total: number;
+  totalHours: number;
+  workHours: number;
+  transitHours: number;
+  onsiteEligibleCount: number;
+  items: IpdTimesheetRecord[];
+}
+
+export interface IpdTimesheetProjectSummary {
+  projectId: string;
+  projectName: string;
+  totalHours: number;
+  workHours: number;
+  transitHours: number;
+  onsiteDays: number;
+  allowanceEligibleDays: number;
+  entryCount: number;
+}
+
+export interface IpdTimesheetDepartmentSummary {
+  department: string;
+  totalHours: number;
+  workHours: number;
+  transitHours: number;
+  onsiteDays: number;
+  allowanceEligibleDays: number;
+  entryCount: number;
+}
+
+export interface IpdTimesheetSummaryResponse {
+  period: 'week' | 'month' | 'custom';
+  startDate: string;
+  endDate: string;
+  totalHours: number;
+  workHours: number;
+  transitHours: number;
+  onsiteEligibleCount: number;
+  onsiteEligibleDays: number;
+  byProject: IpdTimesheetProjectSummary[];
+  byDepartment: IpdTimesheetDepartmentSummary[];
+}
+
+export const IpdTimesheetCreateSchema = z
+  .object({
+    entryDate: IsoDateStringSchema,
+    projectId: z.string().trim().min(1).max(120),
+    projectName: z.string().trim().min(1).max(200),
+    department: z.string().trim().min(1).max(100),
+    workType: z.enum(IPD_TIMESHEET_WORK_TYPES),
+    category: z.enum(IPD_TIMESHEET_CATEGORIES).default('normal'),
+    hours: z.number().finite().min(0.5, '单次工时不能小于 0.5 小时').max(24, '单次工时不能超过 24 小时'),
+    onsiteType: z.enum(IPD_TIMESHEET_ONSITE_TYPES).default('none'),
+    transitHours: z.number().finite().min(0).max(24).default(0),
+    onsiteAllowanceEligible: z.boolean().optional(),
+    summary: z.string().trim().min(1).max(600),
+  })
+  .strict();
+
+export type IpdTimesheetCreateInput = z.input<typeof IpdTimesheetCreateSchema>;
+
+export const IpdTimesheetUpdateSchema = z
+  .object({
+    entryDate: IsoDateStringSchema.optional(),
+    projectId: z.string().trim().min(1).max(120).optional(),
+    projectName: z.string().trim().min(1).max(200).optional(),
+    department: z.string().trim().min(1).max(100).optional(),
+    workType: z.enum(IPD_TIMESHEET_WORK_TYPES).optional(),
+    category: z.enum(IPD_TIMESHEET_CATEGORIES).optional(),
+    hours: z.number().finite().min(0.5).max(24).optional(),
+    onsiteType: z.enum(IPD_TIMESHEET_ONSITE_TYPES).optional(),
+    transitHours: z.number().finite().min(0).max(24).optional(),
+    onsiteAllowanceEligible: z.boolean().optional(),
+    summary: z.string().trim().min(1).max(600).optional(),
+    lockVersion: z.number().int().positive(),
+  })
+  .strict();
+
+export type IpdTimesheetUpdateInput = z.input<typeof IpdTimesheetUpdateSchema>;
+
+export interface IpdTimesheetListFilter {
+  startDate?: string;
+  endDate?: string;
+  projectId?: string;
+  department?: string;
+  workType?: IpdTimesheetWorkType | 'ALL';
+  category?: IpdTimesheetCategory | 'ALL';
+  onsiteType?: IpdTimesheetOnsiteType | 'ALL';
+  submittedByUserId?: string;
+  q?: string;
+}
+
+export interface IpdTimesheetSummaryFilter {
+  period?: 'week' | 'month' | 'custom';
+  anchorDate?: string;
+  startDate?: string;
+  endDate?: string;
+  projectId?: string;
+  department?: string;
+  submittedByUserId?: string;
+}

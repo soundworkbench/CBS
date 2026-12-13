@@ -1,0 +1,111 @@
+import { defineCollection } from '@nocobase/database';
+
+export default defineCollection({
+  name: 'rd_plm_compliance_certs',
+  title: 'PLM 合规认证与安规证书库',
+  createdAt: true,
+  updatedAt: true,
+  indexes: [
+    { fields: ['cert_no'], unique: true },
+    { fields: ['material', 'expires_at'] },
+    { fields: ['cert_type'] },
+  ],
+  fields: [
+    {
+      type: 'string',
+      name: 'cert_no',
+      unique: true,
+      allowNull: false,
+      interface: 'input',
+      uiSchema: { type: 'string', title: '证书编号', 'x-component': 'Input' },
+    },
+    {
+      type: 'string',
+      name: 'cert_type',
+      allowNull: false,
+      defaultValue: 'CE',
+      interface: 'select',
+      uiSchema: {
+        type: 'string',
+        title: '认证类型',
+        'x-component': 'Select',
+        enum: [
+          { value: '防爆Ex', label: '防爆 Ex', color: 'error' },
+          { value: 'CE', label: 'CE', color: 'blue' },
+          { value: 'FCC', label: 'FCC', color: 'geekblue' },
+          { value: '计量型式批准', label: '计量型式批准', color: 'purple' },
+          { value: 'EMC', label: 'EMC', color: 'cyan' },
+          { value: 'RoHS', label: 'RoHS', color: 'green' },
+          { value: 'REACH', label: 'REACH', color: 'default' },
+        ],
+      },
+    },
+    {
+      type: 'string',
+      name: 'material',
+      allowNull: false,
+      interface: 'input',
+      uiSchema: { type: 'string', title: '关联 SAP 料号', 'x-component': 'Input' },
+    },
+    {
+      type: 'string',
+      name: 'product_name',
+      interface: 'input',
+      uiSchema: { type: 'string', title: '适用产品型号', 'x-component': 'Input' },
+    },
+    {
+      type: 'string',
+      name: 'authority',
+      interface: 'input',
+      uiSchema: { type: 'string', title: '发证机构', 'x-component': 'Input' },
+    },
+    {
+      type: 'date',
+      name: 'issued_at',
+      interface: 'datetime',
+      uiSchema: { type: 'string', title: '发证日期', 'x-component': 'DatePicker' },
+    },
+    {
+      type: 'date',
+      name: 'expires_at',
+      interface: 'datetime',
+      uiSchema: { type: 'string', title: '到期日期', 'x-component': 'DatePicker' },
+    },
+    {
+      type: 'boolean',
+      name: 'safety_critical',
+      defaultValue: false,
+      interface: 'checkbox',
+      uiSchema: { type: 'boolean', title: '安规关键件', 'x-component': 'Checkbox' },
+    },
+    {
+      type: 'string',
+      name: 'status',
+      allowNull: false,
+      defaultValue: 'valid',
+      interface: 'select',
+      uiSchema: {
+        type: 'string',
+        title: '有效状态',
+        'x-component': 'Select',
+        enum: [
+          { value: 'valid', label: '有效', color: 'success' },
+          { value: 'expiring_soon', label: '90 天临期预警', color: 'warning' },
+          { value: 'expired', label: '已过期', color: 'error' },
+        ],
+      },
+    },
+    {
+      type: 'string',
+      name: 'file_id',
+      interface: 'input',
+      uiSchema: { type: 'string', title: '关联电子仓证书 ID', 'x-component': 'Input' },
+    },
+    {
+      type: 'text',
+      name: 'note',
+      interface: 'textarea',
+      uiSchema: { type: 'string', title: '认证备注', 'x-component': 'Input.TextArea' },
+    },
+  ],
+});

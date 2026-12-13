@@ -1,0 +1,17 @@
+export const WORKBENCH_WRITE_ALLOWED_ROLES = [
+  'root',
+  'admin',
+  'rd_admin',
+  'rd_builder',
+  'rd_engineer',
+  'rd_manager',
+  'rd_pm',
+  'rd_pmo',
+  'pdt_manager',
+  'plm_admin',
+  'plm_engineer',
+  'doc_control',
+  'qa_lead',
+  'quality_admin',
+  'rd_member',
+] as const;

@@ -1,0 +1,685 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { engineeringNotes } from './fixtures/engineering-notes';
+
+vi.mock('@nocobase/database', () => ({
+  defineCollection: (c: any) => c,
+}));
+
+import {
+  buildCollabOpsDdlStatements,
+  COLLAB_OPS_ACTION_NAMES,
+  COLLAB_OPS_COLLECTIONS,
+  COLLAB_OPS_INDEX_NAMES,
+  CollabOpsError,
+  createCollabOpsActions,
+  createComment,
+  decideFeishuDeliveryMode,
+  deleteComment,
+  dispatchFeishuCardSafely,
+  ensureCollabOpsTables,
+  listComments,
+  listEscalationLogs,
+  registerCollabOpsCollections,
+  resetEscalationScanStateForTests,
+  runEscalationScan,
+} from '../src/server/collab-ops/index';
+import {
+  COMMENT_DELETED_PLACEHOLDER,
+  COMMENT_MAX_BODY_LENGTH,
+  DEFAULT_WORKBENCH_BASE_URL,
+} from '../src/shared/collab-ops/index';
+
+function matchesWhere(row: Record<string, any>, where?: Record<string, any>): boolean {
+  if (!where) return true;
+  for (const [k, v] of Object.entries(where)) {
+    if (String(row[k]) !== String(v)) return false;
+  }
+  return true;
+}
+
+function createInMemoryCollabDb(options: {
+  withRolesUsers?: boolean;
+  simulate23505OnDedupeKeys?: Set<string>;
+} = {}) {
+  const collections = new Map<string, any>();
+  const tables = new Map<string, Array<Record<string, any>>>();
+  let autoId = 1;
+
+  function makeModel(name: string) {
+    const getRows = () => {
+      if (!tables.has(name)) tables.set(name, []);
+      return tables.get(name)!;
+    };
+    const wrap = (row: Record<string, any>) => ({
+      ...row,
+      toJSON: () => structuredClone(row),
+    });
+
+    return {
+      async findAll(opts: Record<string, any> = {}) {
+        return getRows()
+          .filter((r) => matchesWhere(r, opts.where))
+          .map(wrap);
+      },
+      async findOne(opts: Record<string, any> = {}) {
+        const found = getRows().find((r) => matchesWhere(r, opts.where));
+        return found ? wrap(found) : null;
+      },
+      async create(values: Record<string, any>) {
+        if (name === 'rd_escalation_logs') {
+          const dk = String(values.dedupe_key ?? '');
+          if (options.simulate23505OnDedupeKeys?.has(dk)) {
+            const err = new Error('duplicate key value violates unique constraint "uq_rd_escal_dedupe_key"');
+            (err as any).code = '23505';
+            throw err;
+          }
+          if (getRows().some((r) => r.dedupe_key === dk)) {
+            const err = new Error('duplicate key value violates unique constraint "uq_rd_escal_dedupe_key"');
+            (err as any).code = '23505';
+            throw err;
+          }
+        }
+        const now = new Date();
+        const row = {
+          id: autoId++,
+          createdAt: now,
+          updatedAt: now,
+          ...structuredClone(values),
+        };
+        getRows().push(row);
+        return wrap(row);
+      },
+      async update(values: Record<string, any>, opts: Record<string, any> = {}) {
+        let count = 0;
+        const rows = getRows();
+        for (let i = 0; i < rows.length; i++) {
+          if (matchesWhere(rows[i]!, opts.where)) {
+            rows[i] = { ...rows[i]!, ...structuredClone(values), updatedAt: new Date() };
+            count++;
+          }
+        }
+        return [count];
+      },
+    };
+  }
+
+  const db: any = {
+    sequelize: {
+      getDialect: () => 'memory',
+      query: vi.fn(async () => [[], 0]),
+    },
+    collection(def: any) {
+      const col = { name: def.name, def, model: makeModel(def.name) };
+      collections.set(def.name, col);
+      if (!tables.has(def.name)) tables.set(def.name, []);
+      return col;
+    },
+    getCollection(name: string) {
+      return collections.get(name);
+    },
+    _rows(name: string) {
+      if (!tables.has(name)) tables.set(name, []);
+      return tables.get(name)!;
+    },
+  };
+
+  registerCollabOpsCollections(db);
+  for (const extra of [
+    'rd_tasks',
+    'rd_ipd_tasks',
+    'rd_issues',
+    'rd_ipd_issues',
+    'rd_workflow_nodes',
+    'rd_plm_compliance_certs',
+  ]) {
+    db.collection({ name: extra, fields: [] });
+  }
+  if (options.withRolesUsers) {
+    db.collection({ name: 'rolesUsers', fields: [] });
+  }
+  return db;
+}
+
+function makeActionCtx(params: {
+  db: any;
+  user?: Record<string, any> | null;
+  currentRole?: string;
+  headers?: Record<string, string>;
+  query?: Record<string, string>;
+  body?: Record<string, unknown>;
+}) {
+  return {
+    db: params.db,
+    state: {
+      currentUser: params.user ?? undefined,
+      currentRole: params.currentRole,
+    },
+    headers: params.headers ?? {},
+    request: {
+      method: 'POST',
+      headers: params.headers ?? {},
+      query: params.query ?? {},
+      body: params.body ?? {},
+    },
+    action: {
+      params: {
+        ...(params.query ?? {}),
+        values: params.body,
+      },
+    },
+    status: 200,
+    body: undefined as any,
+    withoutDataWrapping: false,
+  };
+}
+
+describe('Schema, DDL & Index Guardrails', () => {
+  it('keeps every collab-ops index name strictly <= 60 bytes and exports idempotent Postgres DDL', async () => {
+    expect(COLLAB_OPS_COLLECTIONS.map((c) => c.name)).toEqual([
+      'rd_comments',
+      'rd_escalation_logs',
+    ]);
+    for (const idxName of COLLAB_OPS_INDEX_NAMES) {
+      expect(Buffer.byteLength(idxName, 'utf8')).toBeLessThanOrEqual(60);
+    }
+    for (const col of COLLAB_OPS_COLLECTIONS) {
+      for (const idx of col.indexes ?? []) {
+        expect(idx.name).toBeTruthy();
+        expect(Buffer.byteLength(idx.name!, 'utf8')).toBeLessThanOrEqual(60);
+      }
+    }
+
+    const statements = buildCollabOpsDdlStatements();
+    expect(statements.length).toBeGreaterThanOrEqual(9);
+    expect(statements.some((s) => s.includes('CREATE TABLE IF NOT EXISTS "rd_comments"'))).toBe(true);
+    expect(statements.some((s) => s.includes('CREATE TABLE IF NOT EXISTS "rd_escalation_logs"'))).toBe(true);
+    expect(statements.some((s) => s.includes('uq_rd_escal_dedupe_key'))).toBe(true);
+
+    // Non-postgres returns 0 safely
+    const memDb = createInMemoryCollabDb();
+    const memRes = await ensureCollabOpsTables(memDb);
+    expect(memRes.executed).toBe(0);
+
+    // Postgres executes all idempotent statements
+    const pgQueries: string[] = [];
+    const pgDb: any = {
+      sequelize: {
+        getDialect: () => 'postgres',
+        query: async (sql: string) => {
+          pgQueries.push(sql);
+        },
+      },
+    };
+    const pgRes = await ensureCollabOpsTables(pgDb);
+    expect(pgRes.executed).toBe(statements.length);
+    expect(pgQueries).toEqual(statements);
+  });
+});
+
+describe('P0 Night-Mode Anti-Disturbance Feishu Dispatch Guard', () => {
+  it('defaults to dry_run when env is unset and NEVER calls external transport', async () => {
+    const db = createInMemoryCollabDb();
+    const transport = vi.fn(async () => ({ messageId: 'om_1', status: 200 }));
+
+    const outcome = await dispatchFeishuCardSafely(
+      db,
+      {
+        dedupeKey: '2026-12-10:task:T-1:L1_soon',
+        entityType: 'task',
+        entityId: 'T-1',
+        escalationLevel: 'L1_soon',
+        recipientName: '硬件工程师',
+        recipientOpenId: 'ou_test_denied_001',
+        deepLink: `${DEFAULT_WORKBENCH_BASE_URL}#tasks?taskId=T-1`,
+        card: {
+          schema: '2.0',
+          config: { wide_screen_mode: true },
+          header: { template: 'blue', title: { tag: 'plain_text', content: '测试卡片' } },
+          body: { elements: [] },
+        },
+      },
+      { env: {}, transport },
+    );
+
+    expect(outcome.deliveryMode).toBe('dry_run');
+    expect(outcome.sent).toBe(false);
+    expect(transport).not.toHaveBeenCalled();
+    expect(db._rows('rd_escalation_logs')).toHaveLength(1);
+    expect(db._rows('rd_escalation_logs')[0].delivery_mode).toBe('dry_run');
+  });
+
+  it('treats empty allowlist under LIVE=true as dry_run and blocks non-allowlist recipients 100%', async () => {
+    const db = createInMemoryCollabDb();
+    const transport = vi.fn(async () => ({ messageId: 'om_2', status: 200 }));
+
+    // LIVE=true with NO allowlist => dry_run
+    const noList = decideFeishuDeliveryMode({
+      recipientOpenId: 'ou_colleague_999001',
+      env: { RD_FEISHU_NOTIFY_LIVE: 'true' },
+    });
+    expect(noList.deliveryMode).toBe('dry_run');
+    expect(noList.shouldTransmit).toBe(false);
+
+    // LIVE=true with explicit allowlist => allowlist hits sent, others 100% blocked
+    const envWithList = {
+      RD_FEISHU_NOTIFY_LIVE: 'true',
+      RD_FEISHU_NOTIFY_ALLOWLIST: 'ou_allowlist_test_001, ou_allowlist_test_002',
+    };
+
+    const blocked = await dispatchFeishuCardSafely(
+      db,
+      {
+        dedupeKey: '2026-12-10:task:T-2:L2_overdue',
+        entityType: 'task',
+        entityId: 'T-2',
+        escalationLevel: 'L2_overdue',
+        recipientName: '结构工程师',
+        recipientOpenId: 'ou_not_in_allowlist_999',
+        deepLink: `${DEFAULT_WORKBENCH_BASE_URL}#tasks?taskId=T-2`,
+        card: {
+          schema: '2.0',
+          config: { wide_screen_mode: true },
+          header: { template: 'orange', title: { tag: 'plain_text', content: '催办' } },
+          body: { elements: [] },
+        },
+      },
+      { env: envWithList, transport },
+    );
+    expect(blocked.deliveryMode).toBe('blocked_non_allowlist');
+    expect(blocked.sent).toBe(false);
+    expect(transport).not.toHaveBeenCalled();
+
+    const allowed = await dispatchFeishuCardSafely(
+      db,
+      {
+        dedupeKey: '2026-12-10:task:T-3:L2_overdue',
+        entityType: 'task',
+        entityId: 'T-3',
+        escalationLevel: 'L2_overdue',
+        recipientName: '硬件工程师',
+        recipientOpenId: 'ou_allowlist_test_001',
+        deepLink: `${DEFAULT_WORKBENCH_BASE_URL}#tasks?taskId=T-3`,
+        card: {
+          schema: '2.0',
+          config: { wide_screen_mode: true },
+          header: { template: 'orange', title: { tag: 'plain_text', content: '催办' } },
+          body: { elements: [] },
+        },
+      },
+      { env: envWithList, transport },
+    );
+    expect(allowed.deliveryMode).toBe('allowlist_sent');
+    expect(allowed.sent).toBe(true);
+    expect(transport).toHaveBeenCalledTimes(1);
+
+    // Explicit dryRun: true overrides even LIVE=true + ALLOW_ALL=true
+    const forcedDryRun = await dispatchFeishuCardSafely(
+      db,
+      {
+        dedupeKey: '2026-12-10:task:T-4:L3_manager',
+        entityType: 'task',
+        entityId: 'T-4',
+        escalationLevel: 'L3_manager',
+        recipientName: 'PDT经理',
+        recipientOpenId: 'ou_allowlist_test_002',
+        deepLink: `${DEFAULT_WORKBENCH_BASE_URL}#tasks?taskId=T-4`,
+        dryRun: true,
+        card: {
+          schema: '2.0',
+          config: { wide_screen_mode: true },
+          header: { template: 'red', title: { tag: 'plain_text', content: '升级催办' } },
+          body: { elements: [] },
+        },
+      },
+      {
+        env: { RD_FEISHU_NOTIFY_LIVE: 'true', RD_FEISHU_ALLOW_ALL: 'true' },
+        transport,
+      },
+    );
+    expect(forcedDryRun.deliveryMode).toBe('dry_run');
+    expect(forcedDryRun.sent).toBe(false);
+    expect(transport).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('Comments Service, XSS/Length, Zero-PII & Retract ACL', () => {
+  it.each(engineeringNotes)('round-trips the exact engineering comment %j', async (body) => {
+    const db = createInMemoryCollabDb();
+    const target = { entityType: 'task', entityId: 'TASK-88' };
+    const input = { ...target, body };
+    const actor = { userId: '101', name: '硬件工程师', roles: ['rd_member'] };
+    const created = await createComment(db, input, actor, { env: {} });
+    const saved = db._rows('rd_comments');
+    const page = await listComments(db, target);
+    expect(input.body).toBe(body);
+    expect(saved).toHaveLength(1);
+    expect(saved[0].body).toBe(body);
+    expect(created.comment.body).toBe(body);
+    expect(page.items).toHaveLength(1);
+    expect(page.items[0]!.body).toBe(body);
+    expect(created.dispatches).toHaveLength(0);
+  });
+
+  it('creates comments with @mention dedupe, Feishu deep-link preview, chronological paging, and retract ACL', async () => {
+    const db = createInMemoryCollabDb();
+    const transport = vi.fn(async () => ({ messageId: 'om_3', status: 200 }));
+    const actorA = { userId: '101', name: '硬件工程师', roles: ['rd_member'] };
+    const actorB = { userId: '202', name: '测试负责人', roles: ['rd_member'] };
+    const builder = { userId: '303', name: 'PDT经理', roles: ['rd_builder'] };
+
+    const created1 = await createComment(
+      db,
+      {
+        entityType: 'task',
+        entityId: 'TASK-88',
+        entityTitle: 'DVT 测量阵列联调',
+        body: '请 @硬件工程师 和 @软件工程师 核查 <b>频响曲线</b> <script>alert(1)</script>',
+        mentions: [
+          { userId: '101', displayName: '硬件工程师', feishuOpenId: 'ou_allowlist_test_001' },
+          { userId: '101', displayName: '硬件工程师', feishuOpenId: 'ou_allowlist_test_001' },
+        ],
+      },
+      actorA,
+      {
+        env: {
+          RD_FEISHU_NOTIFY_LIVE: 'true',
+          RD_FEISHU_NOTIFY_ALLOWLIST: 'ou_allowlist_test_001',
+        },
+        transport,
+        now: new Date('2026-12-10T08:00:00.000Z'),
+      },
+    );
+
+    // Script & HTML stripped, mentions deduplicated (1 structured + 1 parsed text mention)
+    expect(created1.comment.body).not.toContain('<script>');
+    expect(created1.comment.body).not.toContain('<b>');
+    expect(created1.comment.body).toContain('频响曲线');
+    expect(created1.comment.mentions).toHaveLength(2);
+    expect(created1.dispatches).toHaveLength(2);
+    expect(created1.dispatches[0]!.deliveryMode).toBe('allowlist_sent');
+    expect(created1.dispatches[0]!.deepLink).toBe(
+      `${DEFAULT_WORKBENCH_BASE_URL}#tasks?taskId=TASK-88&commentId=${created1.comment.id}`,
+    );
+    expect(created1.dispatches[1]!.deliveryMode).toBe('blocked_non_allowlist');
+    expect(transport).toHaveBeenCalledTimes(1);
+
+    // Ensure mentions_json strictly contains ONLY userId/displayName/feishuOpenId (no email/phone)
+    const rawMentions = db._rows('rd_comments')[0].mentions_json;
+    for (const m of rawMentions) {
+      expect(Object.keys(m).sort()).toEqual(['displayName', 'feishuOpenId', 'userId']);
+    }
+
+    // Second comment chronologically later
+    const created2 = await createComment(
+      db,
+      {
+        entityType: 'task',
+        entityId: 'TASK-88',
+        parentCommentId: created1.comment.id,
+        body: '已收到，今天下午输出测试数据。',
+      },
+      actorB,
+      { env: {}, now: new Date('2026-12-10T09:00:00.000Z') },
+    );
+
+    // Chronological ascending pagination
+    const page1 = await listComments(db, { entityType: 'task', entityId: 'TASK-88', page: 1, pageSize: 1 });
+    expect(page1.total).toBe(2);
+    expect(page1.hasMore).toBe(true);
+    expect(page1.items[0]!.id).toBe(created1.comment.id);
+
+    // Cross-user retract by non-privileged user => 403 FORBIDDEN
+    await expect(deleteComment(db, created1.comment.id, actorB)).rejects.toMatchObject({
+      status: 403,
+      code: 'FORBIDDEN',
+    });
+
+    // Author retract => soft-deleted & masked in list
+    const retracted1 = await deleteComment(db, created1.comment.id, actorA);
+    expect(retracted1.retracted).toBe(true);
+    expect(retracted1.comment.isDeleted).toBe(true);
+    expect(retracted1.comment.body).toBe(COMMENT_DELETED_PLACEHOLDER);
+    expect(retracted1.comment.mentions).toEqual([]);
+
+    // rd_builder can retract another user's comment
+    const retracted2 = await deleteComment(db, created2.comment.id, builder);
+    expect(retracted2.retracted).toBe(true);
+    expect(retracted2.comment.body).toBe(COMMENT_DELETED_PLACEHOLDER);
+
+    const afterList = await listComments(db, { entityType: 'task', entityId: 'TASK-88' });
+    expect(afterList.items.map((c) => c.body)).toEqual([
+      COMMENT_DELETED_PLACEHOLDER,
+      COMMENT_DELETED_PLACEHOLDER,
+    ]);
+  });
+
+  it('rejects PII (email/phone), >4000-char body, and pure XSS script payloads', async () => {
+    const db = createInMemoryCollabDb();
+    const actor = { userId: '101', name: '研发工程师', roles: ['rd_member'] };
+
+    await expect(
+      createComment(db, { entityType: 'issue', entityId: 'ISS-1', body: '请联系 role@example.org 处理' }, actor),
+    ).rejects.toMatchObject({ status: 400, code: 'PII_VIOLATION' });
+
+    await expect(
+      createComment(db, { entityType: 'issue', entityId: 'ISS-1', body: '联系电话 ' + ('1' + '3'.repeat(10)) + '' }, actor),
+    ).rejects.toMatchObject({ status: 400, code: 'PII_VIOLATION' });
+
+    await expect(
+      createComment(
+        db,
+        { entityType: 'issue', entityId: 'ISS-1', body: 'a'.repeat(COMMENT_MAX_BODY_LENGTH + 1) },
+        actor,
+      ),
+    ).rejects.toMatchObject({ status: 400, code: 'COMMENT_BODY_TOO_LONG' });
+
+    await expect(
+      createComment(db, { entityType: 'issue', entityId: 'ISS-1', body: '<script>evil()</script>' }, actor),
+    ).rejects.toMatchObject({ status: 400, code: 'INVALID_COMMENT_INPUT' });
+
+    // Boundary: exact 4000 characters succeeds
+    const exactMax = await createComment(
+      db,
+      { entityType: 'issue', entityId: 'ISS-1', body: '核'.repeat(COMMENT_MAX_BODY_LENGTH) },
+      actor,
+      { env: {} },
+    );
+    expect(exactMax.comment.body.length).toBe(COMMENT_MAX_BODY_LENGTH);
+  });
+});
+
+describe('Overdue Escalation Scanner, Idempotency (23505) & Single-Flight Lock', () => {
+  beforeEach(() => {
+    resetEscalationScanStateForTests();
+  });
+
+  it('scans all 4 domains, classifies L1/L2/L3 accurately, and deduplicates same-day reruns', async () => {
+    const db = createInMemoryCollabDb();
+    const transport = vi.fn(async () => ({ messageId: 'om_escal', status: 200 }));
+
+    // 1. rd_tasks: L1_soon (in 2 days), L2_overdue (2 days late), L3_manager (5 days late), closed (ignored), far future (ignored)
+    db._rows('rd_tasks').push(
+      { id: 1, task_code: 'T-SOON', title: '原理图复审', status: 'in_progress', due_date: '2026-12-12', assignee_name: '硬件工程师', assignee_open_id: 'ou_allowlist_test_001' },
+      { id: 2, task_code: 'T-OVER2', title: 'EMC 预扫整改', status: 'in_progress', due_date: '2026-12-08', assignee_name: '测试负责人', assignee_open_id: 'ou_non_allowlist_777' },
+      { id: 3, task_code: 'T-OVER5', title: '整机跌落验证', status: 'blocked', due_date: '2026-12-05', assignee_name: '结构工程师', manager_name: 'PDT经理', manager_open_id: 'ou_allowlist_test_001' },
+      { id: 4, task_code: 'T-DONE', title: '已关闭任务', status: 'done', due_date: '2026-12-01', assignee_name: '硬件工程师' },
+      { id: 5, task_code: 'T-FUTURE', title: '远期任务', status: 'todo', due_date: '2026-12-25', assignee_name: '硬件工程师' },
+    );
+    // 2. rd_issues: L2_overdue
+    db._rows('rd_issues').push(
+      { id: 11, issue_code: 'ISS-09', title: '低温启动偶发异常', status: 'fixing', due_date: '2026-12-09', owner_name: '软件工程师' },
+    );
+    // 3. rd_workflow_nodes: L3 via delay_days=6
+    db._rows('rd_workflow_nodes').push(
+      { id: 21, project_work_item_id: 'PRJ-1', node_key: 'TR4A', name: 'TR4A 试产准出评审', status: 'doing', delay_days: 6, owner_role: 'PDT经理' },
+    );
+    // 4. rd_plm_compliance_certs: L1_soon (expires today)
+    db._rows('rd_plm_compliance_certs').push(
+      { id: 31, cert_no: 'EX-2026-88', cert_type: '防爆Ex', product_name: 'DEMO5101', expires_at: '2026-12-10' },
+    );
+
+    const env = {
+      RD_FEISHU_NOTIFY_LIVE: 'true',
+      RD_FEISHU_NOTIFY_ALLOWLIST: 'ou_allowlist_test_001',
+    };
+
+    const run1 = await runEscalationScan(
+      db,
+      { dryRun: false, asOfDate: '2026-12-10' },
+      { env, transport },
+    );
+
+    expect(run1.runDate).toBe('2026-12-10');
+    expect(run1.candidatesFound).toBe(6);
+    expect(run1.createdLogs).toBe(6);
+    expect(run1.skippedDuplicateCount).toBe(0);
+    expect(run1.levelBreakdown).toEqual({ L1_soon: 2, L2_overdue: 2, L3_manager: 2 });
+    // Only the 2 items targeting ou_allowlist_test_001 are sent; non-allowlist are blocked
+    expect(run1.deliveryBreakdown.allowlist_sent).toBe(2);
+    expect(run1.deliveryBreakdown.blocked_non_allowlist).toBe(4);
+    expect(transport).toHaveBeenCalledTimes(2);
+
+    // Dedupe key strictly follows YYYY-MM-DD:type:id:level
+    const dedupeKeys = db._rows('rd_escalation_logs').map((r: any) => r.dedupe_key);
+    expect(dedupeKeys).toContain('2026-12-10:task:T-SOON:L1_soon');
+    expect(dedupeKeys).toContain('2026-12-10:task:T-OVER2:L2_overdue');
+    expect(dedupeKeys).toContain('2026-12-10:task:T-OVER5:L3_manager');
+    expect(dedupeKeys).toContain('2026-12-10:issue:ISS-09:L2_overdue');
+    expect(dedupeKeys).toContain('2026-12-10:review_node:PRJ-1:TR4A:L3_manager');
+    expect(dedupeKeys).toContain('2026-12-10:compliance_cert:EX-2026-88:L1_soon');
+
+    // Second run same day => 100% deduplicated, transport NOT called again
+    const run2 = await runEscalationScan(
+      db,
+      { dryRun: false, asOfDate: '2026-12-10' },
+      { env, transport },
+    );
+    expect(run2.createdLogs).toBe(0);
+    expect(run2.skippedDuplicateCount).toBe(6);
+    expect(transport).toHaveBeenCalledTimes(2);
+
+    // Logs query filtering works
+    const l3Logs = await listEscalationLogs(db, { escalationLevel: 'L3_manager' }, { env });
+    expect(l3Logs.total).toBe(2);
+    expect(l3Logs.policySnapshot.allowlistCount).toBe(1);
+  });
+
+  it('handles PG 23505 unique conflict safely without sending duplicate Feishu cards and enforces single-flight lock', async () => {
+    const db = createInMemoryCollabDb({
+      simulate23505OnDedupeKeys: new Set(['2026-12-10:task:T-RACE:L2_overdue']),
+    });
+    const transport = vi.fn(async () => ({ messageId: 'om_race', status: 200 }));
+    db._rows('rd_tasks').push({
+      id: 1,
+      task_code: 'T-RACE',
+      title: '并发去重测试任务',
+      status: 'in_progress',
+      due_date: '2026-12-08',
+      assignee_name: '硬件工程师',
+      assignee_open_id: 'ou_allowlist_test_001',
+    });
+
+    const raceRes = await runEscalationScan(
+      db,
+      { dryRun: false, asOfDate: '2026-12-10' },
+      {
+        env: { RD_FEISHU_NOTIFY_LIVE: 'true', RD_FEISHU_NOTIFY_ALLOWLIST: 'ou_allowlist_test_001' },
+        transport,
+      },
+    );
+    expect(raceRes.createdLogs).toBe(0);
+    expect(raceRes.skippedDuplicateCount).toBe(1);
+    expect(transport).not.toHaveBeenCalled();
+
+    // Single-flight lock rejects overlapping concurrent scan with 409
+    let releaseFirst!: () => void;
+    const blockingDb = createInMemoryCollabDb();
+    const origFindAll = blockingDb.getCollection('rd_tasks').model.findAll;
+    blockingDb.getCollection('rd_tasks').model.findAll = async (opts: any) => {
+      await new Promise<void>((resolve) => {
+        releaseFirst = resolve;
+      });
+      return origFindAll(opts);
+    };
+
+    const p1 = runEscalationScan(blockingDb, { dryRun: true, entityTypes: ['task'], asOfDate: '2026-12-10' });
+    await Promise.resolve();
+    await expect(
+      runEscalationScan(blockingDb, { dryRun: true, entityTypes: ['task'], asOfDate: '2026-12-10' }),
+    ).rejects.toMatchObject({ status: 409, code: 'ESCALATION_SCAN_IN_FLIGHT' });
+
+    releaseFirst();
+    const settled = await p1;
+    expect(settled.candidatesFound).toBe(0);
+  });
+});
+
+describe('Actions Fail-Closed DB Auth & Safe Author Resolution', () => {
+  beforeEach(() => {
+    resetEscalationScanStateForTests();
+  });
+
+  it('rejects unauthenticated and guest callers with 401 across all 5 actions', async () => {
+    const db = createInMemoryCollabDb({ withRolesUsers: true });
+    const actions = createCollabOpsActions({ db } as any, { env: {} });
+
+    expect(Object.keys(actions).sort()).toEqual([...COLLAB_OPS_ACTION_NAMES].sort());
+
+    for (const actionName of COLLAB_OPS_ACTION_NAMES) {
+      const ctx = makeActionCtx({ db, user: null });
+      await actions[actionName](ctx as any, async () => {});
+      expect(ctx.status).toBe(401);
+      expect(ctx.body.code).toBe('UNAUTHORIZED');
+
+      const guestCtx = makeActionCtx({ db, user: { id: 'guest', username: 'guest', isGuest: true } });
+      await actions[actionName](guestCtx as any, async () => {});
+      expect(guestCtx.status).toBe(401);
+    }
+  });
+
+  it('ignores forged X-Role header using DB roles and never falls back to user.email for authorName', async () => {
+    const db = createInMemoryCollabDb({ withRolesUsers: true });
+    db._rows('rolesUsers').push(
+      { userId: 501, roleName: 'rd_viewer' },
+      { userId: 502, roleName: 'rd_member' },
+    );
+    const actions = createCollabOpsActions({ db } as any, { env: {} });
+
+    // Forged X-Role: admin on rd_viewer => 403 on escalationScanRun
+    const forgedCtx = makeActionCtx({
+      db,
+      user: { id: 501, email: 'role@example.org', roles: ['admin'] },
+      currentRole: 'admin',
+      headers: { 'x-role': 'admin' },
+      body: { dryRun: true },
+    });
+    await actions.escalationScanRun(forgedCtx as any, async () => {});
+    expect(forgedCtx.status).toBe(403);
+    expect(forgedCtx.body.code).toBe('FORBIDDEN');
+
+    // Authorized rd_member triggers scan (defaults to dryRun)
+    const allowedScanCtx = makeActionCtx({
+      db,
+      user: { id: 502, nickname: '硬件工程师' },
+      body: {},
+    });
+    await actions.escalationScanRun(allowedScanCtx as any, async () => {});
+    expect(allowedScanCtx.status).toBe(200);
+    expect(allowedScanCtx.body.data.dryRunRequested).toBe(true);
+
+    // Comment created by user whose only identifier is email => authorName NEVER uses email
+    const commentCtx = makeActionCtx({
+      db,
+      user: { id: 501, email: 'role@example.org', username: 'role@example.org' },
+      body: {
+        entityType: 'ecr',
+        entityId: 'ECR-2026-01',
+        body: '请确认变更影响范围。',
+      },
+    });
+    await actions.commentsCreate(commentCtx as any, async () => {});
+    expect(commentCtx.status).toBe(201);
+    expect(commentCtx.body.data.comment.authorName).toBe('用户#501');
+    expect(commentCtx.body.data.comment.authorName).not.toContain('@');
+  });
+});

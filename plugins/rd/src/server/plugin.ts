@@ -1,0 +1,586 @@
+import { catalogActions } from './part-selector/catalog';
+import { Plugin, type ActionHandler } from '@nocobase/server';
+import { ensureAccessControlTables } from './access-control/collections';
+import { ensureInsightActionsTables } from './insight-actions/collections';
+import { ensureGtmTables } from './gtm/ddl';
+import { ensurePartSelectorSchema } from './part-selector/ddl';
+import {
+  getActorFromContext,
+  getQueryString,
+  getRequestBody,
+  isAuthorizedForHubSummary,
+  isAuthorizedForSync,
+  requireWorkbenchWriteAccess,
+  loadUserRolesFromDb,
+  sendError,
+} from './auth-helpers';
+import {
+  RD_WORKBENCH_COLLECTIONS,
+  READONLY_REST_COLLECTION_NAMES,
+  V2272_COLLECTION_NAMES,
+} from './collections';
+import { getCbbShelf } from './cbb-shelf-service';
+import {
+  applyDrawingPkgAdditiveSchemaMigration,
+  registerDrawingPkgCollections,
+} from './drawing-pkg/collections';
+import {
+  createInsightIssue,
+  listInsightsIssues,
+  updateInsightIssue,
+} from './insights-service';
+import { applyIpdAdditiveSchemaMigration, registerIpdCollections } from './ipd/collections';
+import { createIpdOpsActions } from './ipd-ops/actions';
+import { getOrgConfig } from './org-config';
+import { registerPartMasterCollections } from './part-master/schema';
+import { getPlanningBundle } from './planning-service';
+import { createEcr } from './plm/ecr-service';
+import { getPlmHubSummaryCounters } from './plm-service';
+import { handleActionError, sendJson } from './plugin-action-helpers';
+import {
+  createDrawingPkgActions,
+  DRAWING_PKG_ACTION_NAMES,
+} from './plugin-drawing-pkg-actions';
+import {
+  createIpdEngineActions,
+  IPD_CALLBACK_ACTION_NAMES,
+  IPD_LOGGED_IN_ACTION_NAMES,
+} from './plugin-ipd-actions';
+import { createPlmCoreActions } from './plugin-plm-actions';
+import {
+  applyWave2AdditiveSchemaBootstrap,
+  applyWave3AdditiveSchemaBootstrap,
+  ensureMissingNativeTablesExist,
+} from './plugin-schema-bootstrap';
+import { createPlmVaultAndP3Actions } from './plugin-vault-p3-actions';
+import {
+  createWave2Actions,
+  WAVE2_LOGGED_IN_ACTION_NAMES,
+  WAVE2_SCHEDULED_SYNC_ACTION_NAMES,
+} from './plugin-wave2-actions';
+import {
+  createWave3Actions,
+  WAVE3_CALLBACK_ACTION_NAMES,
+  WAVE3_LOGGED_IN_ACTION_NAMES,
+} from './plugin-wave3-actions';
+import {
+  createV2272Actions,
+  createWave4Actions,
+  V2272_LOGGED_IN_ACTION_NAMES,
+  WAVE4_LOGGED_IN_ACTION_NAMES,
+} from './plugin-wave4-actions';
+import {
+  buildSnapshotFromDb,
+  buildZeroPiiHubSummary,
+  claimPendingRefreshJobs,
+  completeRefreshJob,
+  enqueueProjectRefresh,
+  getLatestProjectRefreshStatus,
+  syncMeegleToDb,
+} from './rd-service';
+import { ensurePlmScaleIndexes, isPostgresDb, syncSapPlmBatch } from './sap-plm-service';
+import { seedWorkbenchCollections } from './seed';
+import { registerRdShellDomain } from './shell-registration';
+
+const BASE_COLLECTIONS = RD_WORKBENCH_COLLECTIONS.filter(({ name }) => !V2272_COLLECTION_NAMES.includes(name));
+
+const LOGGED_IN_ACTIONS = [
+  'engineeringCatalog', 'snapshot', 'planningBundle', 'cbbShelf',
+  'insightsList', 'insightsCreate', 'insightsUpdate',
+  'systemOverview', 'requestRefresh', 'refreshStatus',
+  'plmOverview', 'plmParts', 'plmPartDetail', 'plmCreatePart', 'plmUpdatePart', 'plmWhereUsed',
+  'plmBomSearch', 'plmBom', 'plmBomDiff', 'plmEcns', 'plmCreateEcn', 'plmTransitionEcn',
+  'plmCadLock', 'plmSapSync',
+  // P2 + P3 PLM Governance, Electronic Vault, Quality, Compliance & CAD Bridge actions
+  'plmPartSimilar', 'plmPartRequests', 'plmPartRequestCreate', 'plmPartRequestReview',
+  'plmBaselines', 'plmBaselineFreeze', 'plmBaselineDiff',
+  'plmEcrs', 'plmEcrCreate', 'plmEcrTransition', 'plmEcnSignoff', 'plmEcnVerifyClose',
+  'plmVaultFiles', 'plmVaultHistory', 'plmVaultUpload', 'plmVaultUploadInit',
+  'plmVaultUploadChunk', 'plmVaultUploadComplete', 'plmVaultDownload', 'plmVaultRelease',
+  'plmReleasePkgs', 'plmReleasePkgCreate', 'plmReleasePkgDownload',
+  'plmReleasePkgFileDownload', 'plmReleasePkgRevoke',
+  'plmQualityIssues', 'plmQualityCreate', 'plmQualityUpdate', 'plmQualityToEcr',
+  'plmCerts', 'plmCertCreate', 'plmCertUpdate',
+  'plmRequirements', 'plmRequirementCreate', 'plmRequirementUpdate',
+  'plmAvlQualApprove', 'trReadiness', 'plmCadBridgeExport', 'plmCadBomImport', 'plmSyncHealth',
+  // 3D CAD Viewer Markup Annotations
+  'plmFileMarkups', 'plmFileMarkupCreate', 'plmFileMarkupUpdate',
+  'plmFileMarkupToIssue', 'plmFileMarkupDelete',
+  // Native IPD Engine actions
+  ...IPD_LOGGED_IN_ACTION_NAMES,
+  // IPD-Ops (WBS Tasks, Unified Issues, Lightweight Daily Timesheet)
+  'ipdTasksList', 'ipdTasksCreate', 'ipdTasksUpdate', 'ipdTasksDelete',
+  'ipdIssuesList', 'ipdIssuesCreate', 'ipdIssuesUpdate', 'ipdIssuesTransition', 'ipdIssuesEscalateEcr',
+  'ipdTimesheetList', 'ipdTimesheetCreate', 'ipdTimesheetUpdate', 'ipdTimesheetDelete', 'ipdTimesheetSummary',
+  // PLM Structural Drawing Packages (vector red-stamping & sign-before-download)
+  ...DRAWING_PKG_ACTION_NAMES,
+  // Wave 2 (Part Master Enrichment, NPI Draft EBOM, CBB Tagging, Insights Reconciler & Quality Bulk Import)
+  ...WAVE2_LOGGED_IN_ACTION_NAMES,
+  // Wave 3 (Workbox, Power UX, Collab-Ops, Unified Defect Bridge, Feishu Approval, BOM Substitute & Firmware BOM)
+  ...WAVE3_LOGGED_IN_ACTION_NAMES,
+  // Wave 3C + Wave 4 + Wave 4B (12 modules, 102 actions; ZERO public actions)
+  ...WAVE4_LOGGED_IN_ACTION_NAMES,
+  ...V2272_LOGGED_IN_ACTION_NAMES,
+];
+
+const TOKEN_OR_ROLE_ACTIONS = [
+  'syncMeegle',
+  'syncSapPlm',
+  'syncRefreshQueue',
+  'syncRefreshComplete',
+  'hubSummary',
+  // Scheduled sync token or authenticated role guarded three-way reconciler
+  ...WAVE2_SCHEDULED_SYNC_ACTION_NAMES,
+];
+
+// No outbound cards, webhooks or provider approval callbacks on this host.
+function localActions<T extends object>(actions: T) {
+  const allowed = { ...actions };
+  for (const name of [...IPD_CALLBACK_ACTION_NAMES, ...WAVE3_CALLBACK_ACTION_NAMES,
+    'ipdFeishuCardSend', 'feishuApprovalDispatch']) Reflect.deleteProperty(allowed, name);
+  return allowed;
+}
+
+export class PluginRdWorkbenchServer extends Plugin {
+  private bootstrapInFlight: Promise<void> | null = null;
+  private unregisterShell?: () => void;
+  private lifecycleHooksRegistered = false;
+  private disabled = false;
+
+  private registerShell(): void {
+    if (!this.disabled) this.unregisterShell ??= registerRdShellDomain(this.app.resourceManager, this.db);
+  }
+
+  private async runIdempotentBootstrap(): Promise<void> {
+    if (this.bootstrapInFlight) {
+      return this.bootstrapInFlight;
+    }
+    const run = (async () => {
+      await applyWave3AdditiveSchemaBootstrap(this.db, this.app.log);
+      await ensureMissingNativeTablesExist(this.db, BASE_COLLECTIONS, this.app.log);
+      if (isPostgresDb(this.db)) {
+        await ensureAccessControlTables(this.db, this.app.log);
+        await ensureInsightActionsTables(this.db, this.app.log);
+        await ensureGtmTables(this.db, this.app.log);
+        await ensurePartSelectorSchema(this.db);
+      }
+      await applyIpdAdditiveSchemaMigration(this.db);
+      await applyDrawingPkgAdditiveSchemaMigration(this.db);
+      await applyWave2AdditiveSchemaBootstrap(this.db, this.app.log);
+      await ensurePlmScaleIndexes(this.db, this.app.log);
+      await seedWorkbenchCollections(this.db, this.app.log);
+    })();
+    this.bootstrapInFlight = run;
+    try {
+      await run;
+    } finally {
+      if (this.bootstrapInFlight === run) {
+        this.bootstrapInFlight = null;
+      }
+    }
+  }
+
+  async afterAdd(): Promise<void> {}
+
+  async beforeLoad(): Promise<void> {}
+
+  async load(): Promise<void> {
+    this.disabled = false;
+    // 1. Register all 82 native NocoBase collections (visible in native Table/Kanban/Workflow/MCP)
+    for (const collectionDef of RD_WORKBENCH_COLLECTIONS) {
+      this.db.collection(collectionDef);
+    }
+    registerIpdCollections(this.db);
+    registerDrawingPkgCollections(this.db);
+    registerPartMasterCollections(this.db);
+    this.registerShell();
+
+    // 2. Define resourcer resource `rdWorkbench` with all IPD + Planning + PLM + Sync + Hub actions
+    const actions: Record<string, ActionHandler> = {
+        // ---- RD Snapshot ----
+        snapshot: async (ctx, next) => {
+          try {
+            sendJson(ctx, await buildSnapshotFromDb(this.db));
+          } catch (err) {
+            handleActionError(ctx, err);
+          }
+          await next();
+        },
+
+        // ---- Planning Center MCP Bundle ----
+        planningBundle: async (ctx, next) => {
+          try {
+            const refreshParam = getQueryString(ctx, 'refresh');
+            const forceRefresh = refreshParam === '1' || refreshParam === 'true';
+            sendJson(ctx, await getPlanningBundle({ forceRefresh }));
+          } catch (err) {
+            handleActionError(ctx, err);
+          }
+          await next();
+        },
+
+        // ---- Planning -> CBB Shelf (SAP BOM Reuse Penetration + Planning Center CBB) ----
+        cbbShelf: async (ctx, next) => {
+          try {
+            const refreshParam = getQueryString(ctx, 'refresh');
+            const forceRefresh = refreshParam === '1' || refreshParam === 'true';
+            sendJson(ctx, await getCbbShelf(this.db, { forceRefresh }));
+          } catch (err) {
+            handleActionError(ctx, err);
+          }
+          await next();
+        },
+
+        // ---- Insights & Remediation Center (rd_insights_issues + live alerts) ----
+        insightsList: async (ctx, next) => {
+          try {
+            const includeLiveParam = getQueryString(ctx, 'includeLiveAlerts');
+            sendJson(
+              ctx,
+              await listInsightsIssues(this.db, {
+                category: getQueryString(ctx, 'category'),
+                severity: getQueryString(ctx, 'severity'),
+                status: getQueryString(ctx, 'status'),
+                productLine: getQueryString(ctx, 'productLine'),
+                q: getQueryString(ctx, 'q'),
+                includeLiveAlerts: includeLiveParam !== '0' && includeLiveParam !== 'false',
+              }),
+            );
+          } catch (err) {
+            handleActionError(ctx, err);
+          }
+          await next();
+        },
+
+        insightsCreate: async (ctx, next) => {
+          try {
+            const body = getRequestBody(ctx);
+            const actor = getActorFromContext(ctx);
+            const issue = await createInsightIssue(this.db, body, actor);
+            sendJson(ctx, { ok: true, issue }, 201);
+          } catch (err) {
+            handleActionError(ctx, err);
+          }
+          await next();
+        },
+
+        insightsUpdate: async (ctx, next) => {
+          try {
+            const body = getRequestBody(ctx);
+            const actor = getActorFromContext(ctx);
+            const issue = await updateInsightIssue(this.db, body, actor);
+            sendJson(ctx, { ok: true, issue });
+          } catch (err) {
+            handleActionError(ctx, err);
+          }
+          await next();
+        },
+
+        systemOverview: async (ctx, next) => {
+          if (!ctx.state?.currentUser?.id || ctx.state.currentUser.isGuest) {
+            sendError(ctx, 401, 'UNAUTHORIZED', '请先登录');
+          } else {
+            sendJson(ctx, { html: '<main><h1>模块说明</h1><p>IPD · PLM · GTM</p></main>' });
+          }
+          await next();
+        },
+
+        // ---- Single-Project Refresh Queue ----
+        requestRefresh: async (ctx, next) => {
+          try {
+            const body = getRequestBody(ctx);
+            const workItemId = String(
+              body.workItemId ??
+                body.work_item_id ??
+                getQueryString(ctx, 'workItemId') ??
+                ctx.action?.params?.filterByTk ??
+                '',
+            );
+            const actor = getActorFromContext(ctx);
+            const request = await enqueueProjectRefresh(this.db, workItemId, actor.name);
+            sendJson(ctx, { ok: true, request });
+          } catch (err) {
+            handleActionError(ctx, err);
+          }
+          await next();
+        },
+
+        refreshStatus: async (ctx, next) => {
+          try {
+            const workItemId = String(
+              getQueryString(ctx, 'workItemId') ??
+                getQueryString(ctx, 'work_item_id') ??
+                ctx.action?.params?.filterByTk ??
+                '',
+            );
+            const request = await getLatestProjectRefreshStatus(this.db, workItemId);
+            sendJson(ctx, { ok: true, workItemId, request });
+          } catch (err) {
+            handleActionError(ctx, err);
+          }
+          await next();
+        },
+
+        // ---- Meegle Sync & Host Poller (guarded by rd_meegle_sync/root OR RD_SYNC_TOKEN) ----
+        syncMeegle: async (ctx, next) => {
+          try {
+            if (!(await isAuthorizedForSync(ctx))) {
+              sendError(
+                ctx,
+                403,
+                'SYNC_FORBIDDEN',
+                '需要 rd_meegle_sync/root 角色或有效 RD_SYNC_TOKEN',
+              );
+              await next();
+              return;
+            }
+            const body = getRequestBody(ctx);
+            sendJson(ctx, await syncMeegleToDb(this.db, body));
+          } catch (err) {
+            handleActionError(ctx, err);
+          }
+          await next();
+        },
+
+        // ---- SAP S/4HANA Cloud Read-Only Batched PLM Sync (same strict sync auth + zero-PII) ----
+        syncSapPlm: async (ctx, next) => {
+          try {
+            if (!(await isAuthorizedForSync(ctx))) {
+              sendError(
+                ctx,
+                403,
+                'SYNC_FORBIDDEN',
+                '需要 rd_meegle_sync/root 角色或有效 RD_SYNC_TOKEN',
+              );
+              await next();
+              return;
+            }
+            const body = getRequestBody(ctx);
+            sendJson(ctx, await syncSapPlmBatch(this.db, body));
+          } catch (err) {
+            handleActionError(ctx, err);
+          }
+          await next();
+        },
+
+        syncRefreshQueue: async (ctx, next) => {
+          try {
+            if (!(await isAuthorizedForSync(ctx))) {
+              sendError(
+                ctx,
+                403,
+                'SYNC_FORBIDDEN',
+                '需要 rd_meegle_sync/root 角色或有效 RD_SYNC_TOKEN',
+              );
+              await next();
+              return;
+            }
+            const limitRaw = getQueryString(ctx, 'limit');
+            const claimRaw = getQueryString(ctx, 'claim');
+            const limit = limitRaw ? Number.parseInt(limitRaw, 10) || 10 : 10;
+            const claim = claimRaw !== '0' && claimRaw !== 'false';
+            const jobs = await claimPendingRefreshJobs(this.db, limit, claim);
+            sendJson(ctx, { ok: true, count: jobs.length, jobs });
+          } catch (err) {
+            handleActionError(ctx, err);
+          }
+          await next();
+        },
+
+        syncRefreshComplete: async (ctx, next) => {
+          try {
+            if (!(await isAuthorizedForSync(ctx))) {
+              sendError(
+                ctx,
+                403,
+                'SYNC_FORBIDDEN',
+                '需要 rd_meegle_sync/root 角色或有效 RD_SYNC_TOKEN',
+              );
+              await next();
+              return;
+            }
+            const body = getRequestBody(ctx);
+            const requestId = String(
+              body.requestId ??
+                body.id ??
+                getQueryString(ctx, 'requestId') ??
+                ctx.action?.params?.filterByTk ??
+                '',
+            );
+            const { requestId: _r, id: _i, ...rest } = body;
+            const updated = await completeRefreshJob(this.db, requestId, rest);
+            if (!updated) {
+              sendError(ctx, 404, 'REFRESH_REQUEST_NOT_FOUND', `未找到刷新任务：${requestId}`);
+            } else {
+              sendJson(ctx, { ok: true, request: updated });
+            }
+          } catch (err) {
+            handleActionError(ctx, err);
+          }
+          await next();
+        },
+
+        ...catalogActions(this.db),
+        ...createPlmCoreActions(this.db),
+        ...createPlmVaultAndP3Actions(this.db),
+        ...localActions(createIpdEngineActions(this.db)),
+        ...createIpdOpsActions(this.db, {
+          createEcrHook: async ({ issue, metadata, actor, note, transaction }) => {
+            const targetMaterial = (
+              metadata.suggestedEcrPayload.productCode ||
+              issue.projectId ||
+              issue.issueCode
+            ).trim();
+            const evalNote = [metadata.suggestedEcrPayload.evalNote, note?.trim()]
+              .filter(Boolean)
+              .join(' | ')
+              .slice(0, 600);
+            const createdEcr = await createEcr(
+              this.db,
+              {
+                title: metadata.suggestedEcrPayload.title.slice(0, 200),
+                reasonType: metadata.suggestedEcrPayload.reasonType,
+                targetMaterials: [targetMaterial],
+                evalNote,
+                submitImmediately: true,
+              },
+              actor,
+              Date.now(),
+              transaction,
+            );
+            return { ecrNo: createdEcr.ecrNo };
+          },
+        }),
+        ...createDrawingPkgActions(this.db),
+        ...createWave2Actions(this.db),
+        ...localActions(createWave3Actions(this)),
+        ...createWave4Actions(this),
+        ...createV2272Actions(this.db),
+
+        // ---- Strictly Zero-PII Hub Summary ----
+        hubSummary: async (ctx, next) => {
+          try {
+            if (!(await isAuthorizedForHubSummary(ctx))) {
+              sendError(
+                ctx,
+                401,
+                'UNAUTHORIZED',
+                '需要有效的 RD_HUB_SUMMARY_TOKEN 或已登录的研发工作台会话',
+              );
+              await next();
+              return;
+            }
+            const [snapshot, plm] = await Promise.all([
+              buildSnapshotFromDb(this.db),
+              getPlmHubSummaryCounters(this.db),
+            ]);
+            const appBaseUrl = (
+              process.env.RD_APP_BASE_URL ??
+              process.env.APP_PUBLIC_PATH ??
+              `${getOrgConfig().defaultHostUrl}/rd-workbench`
+            ).trim();
+            sendJson(ctx, buildZeroPiiHubSummary(snapshot, appBaseUrl, plm));
+          } catch (err) {
+            handleActionError(ctx, err);
+          }
+          await next();
+        },
+    };
+    const enabled = new Set<string>(LOGGED_IN_ACTIONS);
+    const ipdQueries = new Set(['ipdTemplates', 'ipdProjectDetail', 'ipdTrEvaluate',
+      'ipdTasksList', 'ipdIssuesList', 'ipdTimesheetList', 'ipdTimesheetSummary']);
+    for (const [name, handler] of Object.entries(actions)) {
+      if (!enabled.has(name)) continue;
+      if (name.startsWith('access') && name !== 'accessProfileMe' &&
+          process.env.RD_ACCESS_ADMIN_ENABLED !== 'true') {
+        delete actions[name];
+        continue;
+      }
+      actions[name] = async (ctx, next) => {
+        const user = ctx.state?.currentUser;
+        if (name === 'plmVaultUploadChunk' && user && !user.isGuest && !user.id) {
+          return sendError(ctx, 403, 'UPLOAD_OWNER_MISMATCH', '当前账号与上传任务不匹配');
+        }
+        if (!user?.id || user.isGuest || !String(user.id).trim()) {
+          return sendError(ctx, 401, 'UNAUTHENTICATED', '请先登录');
+        }
+        if (name.startsWith('ipd') && !ipdQueries.has(name)) {
+          const access = await requireWorkbenchWriteAccess(ctx, this.db, name);
+          if (!access.ok) return;
+          const assigned = await loadUserRolesFromDb(ctx, user.id);
+          if (!access.roles.some(role => assigned.includes(role))) {
+            return sendError(ctx, 403, 'FORBIDDEN_WRITE_ROLE', '无法核验当前角色');
+          }
+        }
+        return handler(ctx, next);
+      };
+    }
+    this.app.resourcer.define({ name: 'rdWorkbench', actions });
+    this.app.acl.allow('rdWorkbench', [...enabled].filter(name => Object.hasOwn(actions, name)), 'loggedIn');
+    this.app.acl.allow('rdWorkbench', TOKEN_OR_ROLE_ACTIONS, 'public');
+    // Security redline: expose governed non-sensitive collections strictly read-only
+    // (`list`, `get`) for loggedIn & official MCP; NEVER grant create/update/destroy on REST.
+    // Sensitive/personal/soft-deleted/audit collections (rd_ipd_timesheets, rd_saved_views,
+    // rd_approval_delegations, rd_feishu_approval_cards, rd_comments, rd_workbox_audit_logs,
+    // rd_escalation_logs) are excluded from loggedIn REST.
+    // All writes MUST go through Zod-validated, role/SoD/lock-guarded `rdWorkbench:*` actions.
+    for (const readonlyCol of READONLY_REST_COLLECTION_NAMES) {
+      if (readonlyCol !== 'rd_insights_issues' && process.env.RD_GOVERNED_READS !== 'true') continue;
+      this.app.acl.allow(readonlyCol, ['list', 'get'], 'loggedIn');
+    }
+
+    // 4. Container restart / hot-upgrade hook: ensure scale indexes & idempotent upgrade seeds run on app afterStart
+    if (!this.lifecycleHooksRegistered && typeof this.app.on === 'function') {
+      this.lifecycleHooksRegistered = true;
+      this.app.on('afterLoad', () => this.afterLoad());
+      this.app.on('beforeStart', () => this.beforeStart());
+      this.app.on('afterStart', async () => {
+        try {
+          await this.afterStart();
+        } catch (err) {
+          this.app.log?.warn?.(
+            `[@soundworkbench/plugin-rd] afterStart bootstrap warning: ${err instanceof Error ? err.message : String(err)}`,
+          );
+        }
+      });
+    }
+  }
+
+  async install(): Promise<void> {
+    await this.runIdempotentBootstrap();
+  }
+
+  async afterEnable(): Promise<void> {
+    this.disabled = false;
+    this.registerShell();
+    await this.runIdempotentBootstrap();
+  }
+
+  async upgrade(): Promise<void> {
+    await this.runIdempotentBootstrap();
+  }
+
+  afterLoad(): void {
+    this.registerShell();
+  }
+
+  beforeStart(): void {
+    this.registerShell();
+  }
+
+  async afterStart(): Promise<void> {
+    if (this.disabled) return;
+    this.registerShell();
+    await this.runIdempotentBootstrap();
+  }
+
+  async afterDisable(): Promise<void> {
+    this.disabled = true;
+    this.unregisterShell?.();
+    this.unregisterShell = undefined;
+  }
+
+  async remove(): Promise<void> {}
+}
+
+export default PluginRdWorkbenchServer;

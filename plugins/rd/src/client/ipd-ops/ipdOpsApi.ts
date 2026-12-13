@@ -1,0 +1,318 @@
+import { registerTransport } from '../api/injectAllApiClients';
+import type { APIClientLike } from '@nocobase/client';
+import type {
+  IpdIssueCreateInput,
+  IpdIssueEscalateEcrInput,
+  IpdIssueEscalateEcrResponse,
+  IpdIssueListFilter,
+  IpdIssueListResponse,
+  IpdIssueRecord,
+  IpdIssueTransitionInput,
+  IpdIssueUpdateInput,
+  IpdTaskCreateInput,
+  IpdTaskListFilter,
+  IpdTaskListResponse,
+  IpdTaskRecord,
+  IpdTaskUpdateInput,
+  IpdTimesheetCreateInput,
+  IpdTimesheetListFilter,
+  IpdTimesheetListResponse,
+  IpdTimesheetRecord,
+  IpdTimesheetSummaryFilter,
+  IpdTimesheetSummaryResponse,
+  IpdTimesheetUpdateInput,
+} from '../../shared/ipd-ops/index';
+
+export class IpdOpsApiError extends Error {
+  status: number;
+  code: string;
+
+  constructor(status: number, code: string, message: string) {
+    super(message);
+    this.name = 'IpdOpsApiError';
+    this.status = status;
+    this.code = code;
+  }
+}
+
+let activeIpdOpsClient: APIClientLike | null = null;
+
+export function setIpdOpsApiClient(client: APIClientLike | null): void {
+  activeIpdOpsClient = client;
+}
+
+function getAuthHeaders(): Record<string, string> {
+  const headers: Record<string, string> = {};
+  try {
+    const token = (activeIpdOpsClient as any)?.auth?.getToken?.();
+    if (typeof token === 'string' && token.trim()) {
+      headers.Authorization = `Bearer ${token.trim()}`;
+    }
+  } catch {
+    // ignore
+  }
+  if (typeof window !== 'undefined' && window.localStorage) {
+    if (!headers.Authorization) {
+      const storedToken = window.localStorage.getItem('NOCOBASE_TOKEN');
+      if (storedToken) headers.Authorization = `Bearer ${storedToken}`;
+    }
+    const role = window.localStorage.getItem('NOCOBASE_ROLE');
+    if (role) headers['X-Role'] = role;
+  }
+  return headers;
+}
+
+function unwrapResponseData<T>(payload: unknown): T {
+  if (
+    payload &&
+    typeof payload === 'object' &&
+    'data' in (payload as Record<string, unknown>) &&
+    (payload as Record<string, unknown>).data !== undefined
+  ) {
+    return (payload as Record<string, unknown>).data as T;
+  }
+  return payload as T;
+}
+
+function extractApiError(
+  status: number,
+  payload: unknown,
+  fallbackMessage: string,
+): { code: string; message: string } {
+  const obj = (payload && typeof payload === 'object' ? payload : null) as Record<string, any> | null;
+  const nested = obj?.error && typeof obj.error === 'object' ? obj.error : null;
+  const firstNb = Array.isArray(obj?.errors) ? obj.errors[0] : null;
+  const code =
+    (typeof nested?.code === 'string' && nested.code) ||
+    (typeof obj?.code === 'string' && obj.code) ||
+    (typeof firstNb?.code === 'string' && firstNb.code) ||
+    `IPD_OPS_HTTP_${status}`;
+  const message =
+    (typeof nested?.message === 'string' && nested.message) ||
+    (typeof obj?.message === 'string' && obj.message) ||
+    (typeof firstNb?.message === 'string' && firstNb.message) ||
+    fallbackMessage;
+  return { code, message };
+}
+
+async function requestIpdOps<T>(options: {
+  action: string;
+  method?: 'GET' | 'POST';
+  params?: Record<string, unknown>;
+  data?: unknown;
+}): Promise<T> {
+  const method = options.method ?? 'GET';
+  const actionUrl = `rdWorkbench:${options.action}`;
+
+  if (activeIpdOpsClient && typeof activeIpdOpsClient.request === 'function') {
+    try {
+      const res = await activeIpdOpsClient.request({
+        url: actionUrl,
+        method: method.toLowerCase(),
+        params: options.params,
+        data: options.data,
+      });
+      return unwrapResponseData<T>(res.data);
+    } catch (err: any) {
+      const status = Number(err?.response?.status ?? err?.status ?? 500);
+      const { code, message } = extractApiError(
+        status,
+        err?.response?.data,
+        err?.message || `请求失败 (${status})`,
+      );
+      throw new IpdOpsApiError(status, code, message);
+    }
+  }
+
+  const search = new URLSearchParams();
+  if (options.params) {
+    for (const [k, v] of Object.entries(options.params)) {
+      if (v !== undefined && v !== null && v !== '' && v !== 'ALL') {
+        search.set(k, String(v));
+      }
+    }
+  }
+  const qs = search.toString();
+  const endpoint = `/api/rdWorkbench:${options.action}${qs ? `?${qs}` : ''}`;
+  const headers: Record<string, string> = {
+    Accept: 'application/json',
+    ...getAuthHeaders(),
+  };
+  const init: RequestInit = {
+    method,
+    credentials: 'same-origin',
+    headers,
+  };
+  if (method === 'POST' && options.data !== undefined) {
+    headers['Content-Type'] = 'application/json';
+    init.body = JSON.stringify(options.data);
+  }
+
+  const response = await fetch(endpoint, init);
+  let raw: unknown = null;
+  try {
+    raw = await response.json();
+  } catch {
+    raw = null;
+  }
+  if (!response.ok) {
+    const { code, message } = extractApiError(
+      response.status,
+      raw,
+      `请求失败 (${response.status})`,
+    );
+    throw new IpdOpsApiError(response.status, code, message);
+  }
+  return unwrapResponseData<T>(raw);
+}
+
+// ---- Tasks WBS API ----
+
+export function fetchIpdTasks(filter: IpdTaskListFilter = {}): Promise<IpdTaskListResponse> {
+  return requestIpdOps<IpdTaskListResponse>({
+    action: 'ipdTasksList',
+    method: 'GET',
+    params: filter as Record<string, unknown>,
+  });
+}
+
+export function createIpdTaskApi(input: IpdTaskCreateInput): Promise<IpdTaskRecord> {
+  return requestIpdOps<IpdTaskRecord>({
+    action: 'ipdTasksCreate',
+    method: 'POST',
+    data: input,
+  });
+}
+
+export function updateIpdTaskApi(
+  id: number,
+  input: IpdTaskUpdateInput,
+): Promise<IpdTaskRecord> {
+  return requestIpdOps<IpdTaskRecord>({
+    action: 'ipdTasksUpdate',
+    method: 'POST',
+    params: { id },
+    data: { id, ...input },
+  });
+}
+
+export function deleteIpdTaskApi(
+  id: number,
+  cascade = false,
+): Promise<{ deletedIds: number[] }> {
+  return requestIpdOps<{ deletedIds: number[] }>({
+    action: 'ipdTasksDelete',
+    method: 'POST',
+    params: { id, cascade },
+    data: { id, cascade },
+  });
+}
+
+// ---- Unified Issues API ----
+
+export function fetchIpdIssues(filter: IpdIssueListFilter = {}): Promise<IpdIssueListResponse> {
+  return requestIpdOps<IpdIssueListResponse>({
+    action: 'ipdIssuesList',
+    method: 'GET',
+    params: filter as Record<string, unknown>,
+  });
+}
+
+export function createIpdIssueApi(input: IpdIssueCreateInput): Promise<IpdIssueRecord> {
+  return requestIpdOps<IpdIssueRecord>({
+    action: 'ipdIssuesCreate',
+    method: 'POST',
+    data: input,
+  });
+}
+
+export function updateIpdIssueApi(
+  id: number,
+  input: IpdIssueUpdateInput,
+): Promise<IpdIssueRecord> {
+  return requestIpdOps<IpdIssueRecord>({
+    action: 'ipdIssuesUpdate',
+    method: 'POST',
+    params: { id },
+    data: { id, ...input },
+  });
+}
+
+export function transitionIpdIssueApi(
+  id: number,
+  input: IpdIssueTransitionInput,
+): Promise<IpdIssueRecord> {
+  return requestIpdOps<IpdIssueRecord>({
+    action: 'ipdIssuesTransition',
+    method: 'POST',
+    params: { id },
+    data: { id, ...input },
+  });
+}
+
+export function escalateIpdIssueToEcrApi(
+  id: number,
+  input: IpdIssueEscalateEcrInput,
+): Promise<IpdIssueEscalateEcrResponse> {
+  return requestIpdOps<IpdIssueEscalateEcrResponse>({
+    action: 'ipdIssuesEscalateEcr',
+    method: 'POST',
+    params: { id },
+    data: { id, ...input },
+  });
+}
+
+// ---- Lightweight Daily Timesheet API ----
+
+export function fetchIpdTimesheets(
+  filter: IpdTimesheetListFilter = {},
+): Promise<IpdTimesheetListResponse> {
+  return requestIpdOps<IpdTimesheetListResponse>({
+    action: 'ipdTimesheetList',
+    method: 'GET',
+    params: filter as Record<string, unknown>,
+  });
+}
+
+export function createIpdTimesheetApi(
+  input: IpdTimesheetCreateInput,
+): Promise<IpdTimesheetRecord> {
+  return requestIpdOps<IpdTimesheetRecord>({
+    action: 'ipdTimesheetCreate',
+    method: 'POST',
+    data: input,
+  });
+}
+
+export function updateIpdTimesheetApi(
+  id: number,
+  input: IpdTimesheetUpdateInput,
+): Promise<IpdTimesheetRecord> {
+  return requestIpdOps<IpdTimesheetRecord>({
+    action: 'ipdTimesheetUpdate',
+    method: 'POST',
+    params: { id },
+    data: { id, ...input },
+  });
+}
+
+export function deleteIpdTimesheetApi(id: number): Promise<{ deletedId: number }> {
+  return requestIpdOps<{ deletedId: number }>({
+    action: 'ipdTimesheetDelete',
+    method: 'POST',
+    params: { id },
+    data: { id },
+  });
+}
+
+export function fetchIpdTimesheetSummary(
+  filter: IpdTimesheetSummaryFilter = {},
+): Promise<IpdTimesheetSummaryResponse> {
+  return requestIpdOps<IpdTimesheetSummaryResponse>({
+    action: 'ipdTimesheetSummary',
+    method: 'GET',
+    params: filter as Record<string, unknown>,
+  });
+}
+
+registerTransport(setIpdOpsApiClient);

@@ -1,0 +1,133 @@
+# @soundworkbench/plugin-rd
+
+SoundWorkbench 研发工作台（IPD + PLM）原生 NocoBase `2.2.57` 插件。
+
+- **包名**：`@soundworkbench/plugin-rd`
+- **插件版本** 2.2.80
+- **前端路由** /rd、/rd/*、/rd-workbench、/rd-workbench/:tab
+- **嵌入式区块** RdWorkbenchBlock、RdRoadmapBlock、RdFlowBlock、RdPlmBlock、RdPlanningBlock
+- 使用工作区根锁安装依赖。运行 npm run build --workspace=plugins/rd 和 npm test --workspace=plugins/rd。通过全部主仓护栏和独立审核前禁止分发。
+- 规划项目链接可通过组织配置 endpoints.planningBaseUrl 注入 HTTPS 地址。中性配置使用示例域名。
+- 3D 使用宿主提供的可选运行时。三个 STEP 示例是按脚本生成的盒体，可用 node scripts/fixtures.mjs 核验。安装包不含原生加载器和 WASM。
+
+## 1. 18 张原生 NocoBase 数据表（运维人员 ACL 与 MCP 授权清单）
+
+所有 18 张数据表均通过 `defineCollection` 注册，携带完整的 `interface` 与 `uiSchema.title` 元数据，可直接在 NocoBase 原生表格、看板、工作流与官方 MCP Server 中读取和操作：
+
+| 集合名（Collection） | 中文名称 | 唯一键 / 关键索引 | 说明 |
+| --- | --- | --- | --- |
+| `rd_projects` | 研发项目（IPD） | `work_item_id` (unique) | IPD 研发项目与路线图基线（区分 `data_source: seed \| live`） |
+| `rd_workflow_nodes` | IPD 开发流程节点 | `(project_work_item_id, node_key)` (unique) | L2/L3 开发流程节点、评审关口、交付件状态 |
+| `rd_refresh_requests` | 单项目流程刷新队列 | `request_id` (unique) | 60s 防抖单项目刷新请求队列（供宿主机 20s 轮询器消费） |
+| `rd_plm_parts` | PLM 物料主数据 | `sap_code` (unique), `product_type`, `data_source`, `has_bom` | 支持 30,000+ SAP S/4HANA 物料主数据（`FERT/HALB/HAWA/ROH`）、复用等级、生命周期、AVL 与版本历史 |
+| `rd_plm_bom_headers` | PLM SAP BOM 抬头清单 | `bom_key` (unique), `material`, `plant`, `product_type` | SAP S/4HANA 多工厂/多用途 BOM 抬头（生产/工程 BOM） |
+| `rd_plm_bom_rows` | PLM 多级 EBOM 明细行 | `(product_id, seq)`, `sap_code`, `bom_key`, `parent_material`, `child_material` | 预置红线 EBOM 与 SAP 30,000+ 级联 BOM 边（支持递归展开与 Where-Used 反查） |
+| `rd_plm_ecns` | PLM 工程变更单（ECN） | `ecn_no` (unique), `status` | ECN 会签状态机、四部门 CCB 会签、SoD 职责分离、生效批次/工单核验闭环 |
+| `rd_plm_cad_files` | PLM CAD 受控图档库 | `(sap_code, file_name)` (unique) | 原生 CAD/ECAD 图档与 `FOR UPDATE` + `locked_by_user_id` 检出锁 |
+| `rd_plm_sap_jobs` | PLM SAP 同步与预检任务 | `job_no` (unique) | SAP ERP 抛转前 4/5 项校验预检（Dry-Run）、批量同步回执与入队记录 |
+| `rd_plm_bom_baselines` | PLM EBOM 冻结基线 | `baseline_no` (unique), `material` | EVT/DVT/PVT/MP 阶段冻结 BOM 不可变快照与任意双版本红线 Diff |
+| `rd_plm_part_requests` | PLM 新料查重与预编码申请 | `request_no` (unique), `status` | 全库 物料查重、SoundWorkbench `FERT/HALB/HAWA/ROH` 预编码申请与 SoD 审批建档 |
+| `rd_plm_ecrs` | PLM 工程变更申请（ECR） | `ecr_no` (unique), `status` | 变更前影响评估（自动 Where-Used + 安规证书影响标志 + 改模/呆滞预估）与一键转 ECN |
+| `rd_plm_files` | PLM 受控电子图档仓 | `file_id` (unique), `(sap_code, lifecycle)`, `doc_master_id`, `is_latest` | 真实受控文件电子仓：支持文档主对象不可变版本链（新增 `doc_master_id` / `major_rev` / `minor_iter` / `is_latest` / `superseded_by_file_id` / `ecn_no` 六个向后兼容增量字段）、发布物理只读锁（`0444`）、读取期 SHA-256 完整性核验、15MB 直传 + 200MB 分片流式上传 |
+| `rd_plm_release_packages` | PLM 供应商外发受控包 | `pkg_no` (unique), `status` | 严格禁止未发布文件外发（422）、受控水印、有效期/次数限制、下载审计与人工撤销 |
+| `rd_plm_quality_issues` | PLM DVT 质量问题与 CAPA | `issue_no` (unique), `(material, status)` | EVT/DVT/PVT/量产缺陷、8D 根因与 CAPA 整改闭环、一键转 ECR |
+| `rd_plm_compliance_certs` | PLM 合规认证与安规证书库 | `cert_no` (unique), `(material, expires_at)` | 防爆 Ex / CE / FCC / 计量 / EMC / RoHS 证书管理、安规关键件标志与 90 天临期预警 |
+| `rd_plm_requirements` | PLM 需求追踪 RTM 与二供 AVL | `req_no` (unique), `(record_type, material)` | 需求追踪矩阵（RTM）验证通过率与二供 AVL 资格验证（批准后原子写入 `rd_plm_parts.avl_json`） |
+| `rd_plm_file_markups` | PLM 3D 图档评审批注 | `markup_no` (unique), `file_id`, `sap_code` | 浏览器原生 3D 看图三维锚点批注、视角复现、已解决核验及一键转 DVT 质量缺陷 |
+
+> **给运维人员的 ACL 建议（全部 18 张表）**：
+> - `rd_meegle_sync` 角色授予 `rd_projects`、`rd_workflow_nodes`、`rd_refresh_requests` 以及 SAP 只读同步目标表 `rd_plm_parts`、`rd_plm_bom_headers`、`rd_plm_bom_rows`、`rd_plm_sap_jobs` 的读写权限；
+> - `rd_builder` 角色授予全部 18 张 `rd_*` 表的读写权限（但不允许直接调用 `syncMeegle` / `syncSapPlm`）。
+> - 插件在 `install()` / `afterEnable()` 时自动幂等创建 15 条高频索引（含 `idx_rd_plm_file_markups_file`、`idx_rd_plm_file_markups_sap`）并执行幂等初始化种子：仅当对应集合计数为 `0` 时导入示范数据，**绝不覆盖已有实时 Meegle / SAP 或业务数据**。
+
+---
+
+## 2. 服务端接口清单（`/api/rdWorkbench:*`）
+
+| Action 端点 | 方法 | 鉴权策略 | 说明 |
+| --- | --- | --- | --- |
+| `/api/rdWorkbench:snapshot` | GET | `loggedIn` | 从 `rd_projects` + `rd_workflow_nodes` 聚合完整 `RdSnapshotPayload` |
+| `/api/rdWorkbench:planningBundle` | GET | `loggedIn` | 服务端直连规划中心 MCP（10 分钟单飞缓存 + JSON/SSE 解析 + 缺省 fallback），支持 `?refresh=1` |
+| `/api/rdWorkbench:requestRefresh` | POST | `loggedIn` | 提交单项目刷新请求（60s 防抖），写入 `rd_refresh_requests` |
+| `/api/rdWorkbench:refreshStatus` | GET | `loggedIn` | 查询单项目最新刷新任务状态（`?workItemId=...`） |
+| `/api/rdWorkbench:syncMeegle` | POST | 角色 `rd_meegle_sync` / `root` 或 Bearer `RD_SYNC_TOKEN` | 严格零 PII 扫描（拦截邮箱/手机/`ou_`/`user_key`，返回 `422`）+ 至少 1 个项目校验 + 事务原子 Upsert（`data_source: live`） |
+| `/api/rdWorkbench:syncSapPlm` | POST | 同上 | SAP S/4HANA Cloud 只读批量同步（`parts_batch` / `bom_headers_batch` / `bom_items_batch` / `finalize`，每批上限 2,000 条，`scanZeroPiiStrict` 严格零 PII，详见 [docs/sap-plm-sync-contract.md](./docs/sap-plm-sync-contract.md)） |
+| `/api/rdWorkbench:syncRefreshQueue` | GET | 同上 | 宿主机 20s 轮询器领取 `pending` 刷新任务并置为 `running` |
+| `/api/rdWorkbench:syncRefreshComplete` | POST | 同上 | 回传单项目刷新结果（`done`/`failed`），成功时自动更新项目流程节点 |
+| `/api/rdWorkbench:plmOverview` | GET | `loggedIn` | PLM 概览（含实时 SAP 物料/BOM 计数）、BOM 摘要、CAD 覆盖与四系统边界状态 |
+| `/api/rdWorkbench:plmParts` | GET | `loggedIn` | 物料主数据真 SQL 分页检索（`q`/`productType`/`productGroup`/`dataSource`/`tool`/`lifecycle`/`reuse`/`hasBom`/`lockedOnly`/`category`/`page`/`pageSize`）及实时分面统计 |
+| `/api/rdWorkbench:plmPartDetail` | GET | `loggedIn` | 物料详情 + 多级 Where-Used 反查（`?sap=...&maxDepth=5`） |
+| `/api/rdWorkbench:plmCreatePart` | POST | `loggedIn` | 新建物料主数据及关联受控图档 |
+| `/api/rdWorkbench:plmUpdatePart` | POST | `loggedIn` | 更新物料属性并自动追加版本履历 |
+| `/api/rdWorkbench:plmWhereUsed` | GET | `loggedIn` | 多级递归 Where-Used 反向追溯（`?sap=...&maxDepth=5`，返回直属/上级 SAP 父件 `sapParents`、顶层成品 `topLevelProducts`、关联样机 BOM 与 ECN） |
+| `/api/rdWorkbench:plmBomSearch` | GET | `loggedIn` | 跨预置样机 EBOM 与全部 SAP BOM 抬头分页检索（`q`/`plant`/`productType`/`dataSource`/`page`/`pageSize`） |
+| `/api/rdWorkbench:plmBom` | GET | `loggedIn` | 获取预置样机 EBOM 或任意 SAP 料号多级递归展开 EBOM（`?productId=...&plant=...&bomKey=...&maxDepth=6`，循环安全） |
+| `/api/rdWorkbench:plmBomDiff` | GET | `loggedIn` | 获取产品多级 EBOM 与红线差异统计（已禁用 NocoBase `dataWrapping` 破坏性改写） |
+| `/api/rdWorkbench:plmEcns` | GET | `loggedIn` | ECN 工程变更单列表筛选 |
+| `/api/rdWorkbench:plmCreateEcn` | POST | `loggedIn` | 发起 ECN（自动计算 Where-Used 影响范围并联动受影响物料状态） |
+| `/api/rdWorkbench:plmTransitionEcn` | POST | `loggedIn` | ECN 状态流转（`submit` / `approve` / `reject` / `push_sap`） |
+| `/api/rdWorkbench:plmCadLock` | POST | `loggedIn` | CAD 图档检入/检出（`sequelize.transaction` + `FOR UPDATE` 行锁 + `currentUser.id` 强归属校验，同名异人返回 `409`） |
+| `/api/rdWorkbench:plmSapSync` | GET / POST | `loggedIn` | GET 获取抛转队列；POST 执行 `dry_run` 预检或 `queue` 入队（不通过校验返回 `422`） |
+| `/api/rdWorkbench:plmPartSimilar` | GET | `loggedIn` | 全库物料模糊查重相似度检索（`?q=&productType=&limit=`） |
+| `/api/rdWorkbench:plmPartRequests` | GET | `loggedIn` | 新料预编码申请列表 |
+| `/api/rdWorkbench:plmPartRequestCreate` | POST | `loggedIn` | 强制全库查重并生成SoundWorkbench预编码（`FERT/HALB/HAWA/ROH`）进入待审核 |
+| `/api/rdWorkbench:plmPartRequestReview` | POST | `loggedIn` | 审批/驳回新料申请（SoD 职责分离校验，批准后自动建档 WIP 物料） |
+| `/api/rdWorkbench:plmBaselines` | GET | `loggedIn` | 查询已冻结的 BOM 基线清单 |
+| `/api/rdWorkbench:plmBaselineFreeze` | POST | `loggedIn` | 展开当前预置或任意 SAP 多级 BOM 并冻结为不可变 EVT/DVT/PVT/MP 基线 |
+| `/api/rdWorkbench:plmBaselineDiff` | GET | `loggedIn` | 任意双基线（或基线 vs `current`）红线差异对比（新增/删除/用量变更/升版） |
+| `/api/rdWorkbench:plmEcrs` | GET | `loggedIn` | ECR 工程变更申请列表 |
+| `/api/rdWorkbench:plmEcrCreate` | POST | `loggedIn` | 发起 ECR（自动运行多级 Where-Used 与安规关键件证书校验） |
+| `/api/rdWorkbench:plmEcrTransition` | POST | `loggedIn` | ECR 状态流转（`submit`/`approve`/`reject`/`convert_to_ecn` 一键转正式 ECN） |
+| `/api/rdWorkbench:plmEcnSignoff` | POST | `loggedIn` | 记录 ECN 四部门（研发/结构/硬件/品质采购）CCB 会签意见 |
+| `/api/rdWorkbench:plmEcnVerifyClose` | POST | `loggedIn` | 记录已生效 ECN 的切换批次/工单号并正式核验闭环 |
+| `/api/rdWorkbench:plmVaultFiles` | GET | `loggedIn` | 受控电子图档仓文件列表检索（支持 `sapCode`/`fileCategory`/`lifecycle`/`docMasterId`/`latestOnly`/`q`） |
+| `/api/rdWorkbench:plmVaultHistory` | GET | `loggedIn` | 查询文档主对象（`?docMasterId=...`）的有序不可变版本链（`A.1 → A.2 → A.3 → B.1`）与替代履历 |
+| `/api/rdWorkbench:plmVaultUpload` | POST | `loggedIn` | Base64 直传受控文件（上限 15MB、白名单扩展名、防路径穿越、SHA-256；支持 `docMasterId` 自动递增小版或 ECN 核验升大版） |
+| `/api/rdWorkbench:plmVaultUploadInit` | POST | `loggedIn` | 初始化大文件分片流式上传会话（支持最大 200MB CAD 装配体，隔离临时目录 `vaultRoot/.chunks/<uploadId>/`，自动清理超过 24h 的过期分片） |
+| `/api/rdWorkbench:plmVaultUploadChunk` | POST | `loggedIn` | 上传单个分片（严格 UUID 校验防路径穿越、单分片解码上限 4MB、发起人归属 `403` 校验、临时文件原子重命名落盘） |
+| `/api/rdWorkbench:plmVaultUploadComplete` | POST | `loggedIn` | 校验分片完整并顺序流式合并落盘（低内存边流式合并边计算 SHA-256）、事务入库不可变版本链并清理分片目录 |
+| `/api/rdWorkbench:plmVaultDownload` | GET | `loggedIn` | 受控图档鉴权下载/安全沙箱内联预览（`?fileId=&inline=1`，每次读取磁盘强制复算 SHA-256 核验防篡改，强制 `CSP: sandbox` + `nosniff`） |
+| `/api/rdWorkbench:plmVaultRelease` | POST | `loggedIn` | 电子仓图档发布（`WIP → 已发布`，事务 `FOR UPDATE` + SoD + 自动替代同 `doc_master_id` 旧发布版 + 物理 `chmod 0444` 只读锁）或作废 |
+| `/api/rdWorkbench:plmReleasePkgs` | GET | `loggedIn` | 供应商外发受控包列表 |
+| `/api/rdWorkbench:plmReleasePkgCreate` | POST | `loggedIn` | 创建带水印的供应商外发受控包（严禁含未发布文件，违规返回 `422`） |
+| `/api/rdWorkbench:plmReleasePkgDownload` | GET / POST | `loggedIn` | 外发受控包下载授权清单（校验有效期/次数上限/包内文件仍为已发布、原子计数与审计日志） |
+| `/api/rdWorkbench:plmReleasePkgFileDownload` | GET | `loggedIn` | 下载外发受控包内单文件（`?pkgNo=...&fileId=...`）：复核有效期/次数/未作废（作废拦截 `422`）+ 读盘 SHA-256 核验 + 对 PDF 使用 `pdf-lib` 服务端动态加盖全页对角线像素水印（`X-PLM-Watermarked: true`）并原子记录下载审计 |
+| `/api/rdWorkbench:plmReleasePkgRevoke` | POST | `loggedIn` | 人工撤销外发受控包 |
+| `/api/rdWorkbench:plmQualityIssues` | GET | `loggedIn` | DVT/PVT/量产质量问题与 CAPA 列表 |
+| `/api/rdWorkbench:plmQualityCreate` | POST | `loggedIn` | 新建质量问题与 8D 根因/CAPA 记录 |
+| `/api/rdWorkbench:plmQualityUpdate` | POST | `loggedIn` | 更新质量问题进度与闭环信息 |
+| `/api/rdWorkbench:plmQualityToEcr` | POST | `loggedIn` | 质量问题一键转 ECR 并自动回写关联单号 |
+| `/api/rdWorkbench:plmCerts` | GET | `loggedIn` | 合规认证证书列表（自动计算剩余天数与 90 天临期预警） |
+| `/api/rdWorkbench:plmCertCreate` | POST | `loggedIn` | 新增合规认证/安规证书记录 |
+| `/api/rdWorkbench:plmCertUpdate` | POST | `loggedIn` | 更新合规认证证书与续证有效期 |
+| `/api/rdWorkbench:plmRequirements` | GET | `loggedIn` | 需求追踪矩阵（RTM）与二供 AVL 验证列表（含通过率统计） |
+| `/api/rdWorkbench:plmRequirementCreate` | POST | `loggedIn` | 新增 RTM 需求或二供 AVL 验证记录 |
+| `/api/rdWorkbench:plmRequirementUpdate` | POST | `loggedIn` | 更新 RTM 验证结果或二供状态 |
+| `/api/rdWorkbench:plmAvlQualApprove` | POST | `loggedIn` | 批准二供验证并原子写入 `rd_plm_parts.avl_json` |
+| `/api/rdWorkbench:trReadiness` | GET | `loggedIn` | TR/DCP 五项齐套实时核验（BOM 基线/在途 ECN/图档锁/严重缺陷/合规认证） |
+| `/api/rdWorkbench:plmCadBridgeExport` | GET | `loggedIn` | 导出 OrCAD CIS / Altium DbLib CSV（防公式注入）或 SolidWorks 自定义属性 JSON |
+| `/api/rdWorkbench:plmCadBomImport` | POST | `loggedIn` | 导入 CAD BOM（rows 或 CSV）自动对账 SAP 全库料号并计算 EBOM 差异 |
+| `/api/rdWorkbench:plmSyncHealth` | GET | `loggedIn` | Meegle / SAP 物料 / SAP BOM / 规划中心 / 电子仓同步鲜度与健康度 |
+| `/api/rdWorkbench:plmFileMarkups` | GET | `loggedIn` | 查询受控 3D 图档的三维评审批注清单（`?fileId=...&sapCode=...&status=...`） |
+| `/api/rdWorkbench:plmFileMarkupCreate` | POST | `loggedIn` | 创建 3D 批注（Zod 校验，自动生成 `MKP-YYYY-NNN`，记录锚点与相机视角） |
+| `/api/rdWorkbench:plmFileMarkupUpdate` | POST | `loggedIn` | 更新 3D 批注状态（`open` / `resolved`）或修订分类/标题/评审意见 |
+| `/api/rdWorkbench:plmFileMarkupToIssue` | POST | `loggedIn` | 原子事务将 3D 批注一键转为 DVT 质量缺陷（回写 `linked_issue_no`，重复转单返回 `409`） |
+| `/api/rdWorkbench:plmFileMarkupDelete` | POST | `loggedIn` | 删除 3D 批注（仅创建人或 `root`/`admin` 管理员角色可执行，越权返回 `403`） |
+| `/api/rdWorkbench:hubSummary` | GET | Bearer `RD_HUB_SUMMARY_TOKEN` 或 `loggedIn` | 经营工作台严格零 PII 汇总指标（`scanZeroPiiStrict` 强校验） |
+
+---
+
+## 3. 服务端环境变量
+
+| 环境变量 | 必填 | 默认值 | 说明 |
+| --- | --- | --- | --- |
+| `PLANNING_MCP_BASE_URL` | 否 | `https://plan.example.com` | 规划中心地址（服务端请求 `${BASE}/api/data/mcp`） |
+| `PLANNING_MCP_TOKEN` | 推荐 | 无（回退内置快照） | 规划中心 MCP Bearer Token（仅服务端读取，绝不下发前端） |
+| `RD_SYNC_TOKEN` | 推荐 | 无 | 宿主机 Meegle 同步器与刷新队列轮询器 Bearer 凭证（可与 `rd_meegle_sync` 角色二选一） |
+| `RD_HUB_SUMMARY_TOKEN` | 推荐 | 无 | 经营工作台拉取 `/api/rdWorkbench:hubSummary` 的零 PII 聚合凭证 |
+| `RD_APP_BASE_URL` | 否 | `https://workbench.example.com/rd-workbench` | `hubSummary.linkUrl` 返回地址 |
+| `RD_PLM_VAULT_DIR` | 否 | `storage/uploads/swb-plm-vault` | 受控电子图档仓落盘目录（自动创建目录，防路径穿越隔离） |
+| `RD_PILOT_ALLOW_SELF_APPROVE` | 否 | `true`（试点默认允许填写原因特批） | 设为 `false` 时关闭职责分离（SoD）试点自审特批通道 |
+| `RD_ACCESS_MODE` | 否 | `pilot` | 当 `NODE_ENV=production` 且 `RD_ACCESS_MODE=all_company` 时，SoD 职责分离始终严格返回 `403` 无任何绕过 |
+
+---

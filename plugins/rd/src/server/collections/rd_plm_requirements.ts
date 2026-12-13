@@ -1,0 +1,142 @@
+import { defineCollection } from '@nocobase/database';
+
+export default defineCollection({
+  name: 'rd_plm_requirements',
+  title: 'PLM 需求追踪矩阵（RTM）与二供 AVL 验证',
+  createdAt: true,
+  updatedAt: true,
+  indexes: [
+    { fields: ['req_no'], unique: true },
+    { fields: ['record_type', 'material'] },
+    { fields: ['product_id'] },
+  ],
+  fields: [
+    {
+      type: 'string',
+      name: 'req_no',
+      unique: true,
+      allowNull: false,
+      interface: 'input',
+      uiSchema: { type: 'string', title: '编号（RTM / AVL）', 'x-component': 'Input' },
+    },
+    {
+      type: 'string',
+      name: 'record_type',
+      allowNull: false,
+      defaultValue: 'rtm',
+      interface: 'select',
+      uiSchema: {
+        type: 'string',
+        title: '记录类型',
+        'x-component': 'Select',
+        enum: [
+          { value: 'rtm', label: '需求追踪矩阵 RTM', color: 'blue' },
+          { value: 'avl_qual', label: '二供 AVL 验证', color: 'purple' },
+        ],
+      },
+    },
+    {
+      type: 'string',
+      name: 'product_id',
+      interface: 'input',
+      uiSchema: { type: 'string', title: '关联产品型号', 'x-component': 'Input' },
+    },
+    {
+      type: 'string',
+      name: 'material',
+      interface: 'input',
+      uiSchema: { type: 'string', title: '关联 SAP 料号', 'x-component': 'Input' },
+    },
+    {
+      type: 'string',
+      name: 'title',
+      allowNull: false,
+      interface: 'input',
+      uiSchema: { type: 'string', title: '需求/验证主题', 'x-component': 'Input' },
+    },
+    {
+      type: 'string',
+      name: 'category',
+      interface: 'input',
+      uiSchema: { type: 'string', title: '专业分类', 'x-component': 'Input' },
+    },
+    {
+      type: 'text',
+      name: 'spec_target',
+      interface: 'textarea',
+      uiSchema: { type: 'string', title: '目标规格/指标', 'x-component': 'Input.TextArea' },
+    },
+    {
+      type: 'string',
+      name: 'design_ref',
+      interface: 'input',
+      uiSchema: { type: 'string', title: '设计交付件/方案引用', 'x-component': 'Input' },
+    },
+    {
+      type: 'string',
+      name: 'test_case_ref',
+      interface: 'input',
+      uiSchema: { type: 'string', title: '测试用例/报告编号', 'x-component': 'Input' },
+    },
+    {
+      type: 'string',
+      name: 'test_result',
+      allowNull: false,
+      defaultValue: 'pending',
+      interface: 'select',
+      uiSchema: {
+        type: 'string',
+        title: '验证结果',
+        'x-component': 'Select',
+        enum: [
+          { value: 'pending', label: '待验证', color: 'default' },
+          { value: 'pass', label: '通过', color: 'success' },
+          { value: 'fail', label: '未通过', color: 'error' },
+        ],
+      },
+    },
+    {
+      type: 'string',
+      name: 'supplier_name',
+      interface: 'input',
+      uiSchema: { type: 'string', title: '二供供应商名称', 'x-component': 'Input' },
+    },
+    {
+      type: 'string',
+      name: 'mpn',
+      interface: 'input',
+      uiSchema: { type: 'string', title: '制造商料号（MPN）', 'x-component': 'Input' },
+    },
+    {
+      type: 'string',
+      name: 'status',
+      defaultValue: 'in_progress',
+      interface: 'input',
+      uiSchema: { type: 'string', title: '流程状态', 'x-component': 'Input' },
+    },
+    {
+      type: 'string',
+      name: 'owner_name',
+      interface: 'input',
+      uiSchema: { type: 'string', title: '责任工程师', 'x-component': 'Input' },
+    },
+    {
+      type: 'string',
+      name: 'created_by_user_id',
+      interface: 'input',
+      uiSchema: { type: 'string', title: '创建人用户 ID', 'x-component': 'Input' },
+    },
+    {
+      type: 'text',
+      name: 'note',
+      interface: 'textarea',
+      uiSchema: { type: 'string', title: '备注', 'x-component': 'Input.TextArea' },
+    },
+    {
+      type: 'date',
+      name: 'updated_at',
+      interface: 'datetime',
+      uiSchema: { type: 'string', title: '业务更新时间', 'x-component': 'DatePicker' },
+    },
+  ],
+});

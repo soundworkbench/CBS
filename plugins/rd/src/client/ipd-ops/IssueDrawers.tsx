@@ -1,0 +1,453 @@
+import { RdSelect } from '../ui/RdSelect';
+import { dismissOverlayFromButton } from '../ui/overlayStack';
+import React from 'react';
+import { ArrowUpRight } from 'lucide-react';
+import {
+  IPD_ISSUE_ALLOWED_TRANSITIONS,
+  IPD_ISSUE_SEVERITIES,
+  IPD_ISSUE_SEVERITY_LABELS,
+  IPD_ISSUE_SOURCE_LABELS,
+  IPD_ISSUE_SOURCE_TYPES,
+  IPD_ISSUE_STATUS_LABELS,
+  type IpdIssueRecord,
+  type IpdIssueSeverity,
+  type IpdIssueSourceType,
+  type IpdIssueStatus,
+} from '../../shared/ipd-ops/index';
+import { EntityCommentThread } from '../collab-ops/index';
+import {
+  INPUT_STYLE,
+  IPD_OPS_TOKENS,
+  NEUTRAL_BORDER,
+  PRIMARY_BTN_STYLE,
+  RightDrawer,
+  SECONDARY_BTN_STYLE,
+  SemanticPill,
+  TEXTAREA_STYLE,
+  type SemanticTone,
+} from './sharedStyles';
+
+export interface IssueProjectOption {
+  projectId: string;
+  projectName?: string;
+}
+
+const SEVERITY_TONE: Record<IpdIssueSeverity, SemanticTone> = {
+  S0: 'danger',
+  S1: 'warning',
+  S2: 'info',
+  S3: 'neutral',
+};
+
+const ISSUE_STATUS_TONE: Record<IpdIssueStatus, SemanticTone> = {
+  open: 'danger',
+  triaged: 'warning',
+  fixing: 'info',
+  verifying: 'info',
+  closed: 'success',
+};
+
+export interface IssueCreateDrawerProps {
+  open: boolean;
+  fixedProjectId?: string;
+  availableProjects: IssueProjectOption[];
+  projectId: string;
+  title: string;
+  sourceType: IpdIssueSourceType;
+  severity: IpdIssueSeverity;
+  productCode: string;
+  reproSteps: string;
+  ownerName: string;
+  busy: boolean;
+  errorMsg: string | null;
+  onProjectIdChange: (v: string) => void;
+  onTitleChange: (v: string) => void;
+  onSourceTypeChange: (v: IpdIssueSourceType) => void;
+  onSeverityChange: (v: IpdIssueSeverity) => void;
+  onProductCodeChange: (v: string) => void;
+  onReproStepsChange: (v: string) => void;
+  onOwnerNameChange: (v: string) => void;
+  onClose: () => void;
+  onSubmit: (e: React.FormEvent) => void;
+}
+
+export function IssueCreateDrawer({
+  open,
+  fixedProjectId,
+  availableProjects,
+  projectId,
+  title,
+  sourceType,
+  severity,
+  productCode,
+  reproSteps,
+  ownerName,
+  busy,
+  errorMsg,
+  onProjectIdChange,
+  onTitleChange,
+  onSourceTypeChange,
+  onSeverityChange,
+  onProductCodeChange,
+  onReproStepsChange,
+  onOwnerNameChange,
+  onClose,
+  onSubmit,
+}: IssueCreateDrawerProps) {
+  return (
+    <RightDrawer
+      open={open}
+      title="登记研发问题 / 缺陷"
+      subtitle="统一录入硬件试产、软研缺陷、客诉与项目风险"
+      drawerKey="issue-create"
+      onClose={onClose}
+    >
+      <form onSubmit={onSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+        {errorMsg ? (
+          <div
+            role="alert"
+            data-drawer-error="issue-create"
+            style={{
+              padding: '10px 12px',
+              border: NEUTRAL_BORDER,
+              borderRadius: 8,
+              background: 'var(--cs-danger-bg)',
+              color: IPD_OPS_TOKENS.danger,
+              fontSize: 12.5,
+            }}
+          >
+            {errorMsg}
+          </div>
+        ) : null}
+
+        {!fixedProjectId ? (
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+            <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>所属研发项目</span>
+            {availableProjects.length > 0 ? (
+              <RdSelect
+                aria-label="问题所属项目"
+                value={projectId}
+                onValueChange={(nextValue) => onProjectIdChange(nextValue)}
+                style={{ ...INPUT_STYLE, width: '100%' }}
+                required
+                options={[
+                  { value: '', label: '请选择所属项目' },
+                  ...availableProjects.map((p) => ({ value: p.projectId, label: p.projectName && p.projectName !== p.projectId
+                      ? `${p.projectName} (${p.projectId})`
+                      : p.projectId })),
+                ]}
+              />
+            ) : (
+              <input
+                type="text"
+                aria-label="问题所属项目"
+                placeholder="输入所属研发项目 ID…"
+                value={projectId}
+                onChange={(e) => onProjectIdChange(e.target.value)}
+                style={{ ...INPUT_STYLE, width: '100%' }}
+                required
+              />
+            )}
+          </label>
+        ) : null}
+
+        <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+          <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>问题标题</span>
+          <input
+            type="text"
+            aria-label="问题标题"
+            value={title}
+            onChange={(e) => onTitleChange(e.target.value)}
+            style={{ ...INPUT_STYLE, width: '100%' }}
+            required
+          />
+        </label>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+            <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>来源分类</span>
+            <RdSelect
+              aria-label="问题来源"
+              value={sourceType}
+              onValueChange={(nextValue) => onSourceTypeChange(nextValue as IpdIssueSourceType)}
+              style={{ ...INPUT_STYLE, width: '100%' }}
+              options={IPD_ISSUE_SOURCE_TYPES.map((s) => ({ value: s, label: IPD_ISSUE_SOURCE_LABELS[s] }))}
+            />
+          </label>
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+            <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>严重等级</span>
+            <RdSelect
+              aria-label="严重等级"
+              value={severity}
+              onValueChange={(nextValue) => onSeverityChange(nextValue as IpdIssueSeverity)}
+              style={{ ...INPUT_STYLE, width: '100%' }}
+              options={IPD_ISSUE_SEVERITIES.map((sev) => ({ value: sev, label: IPD_ISSUE_SEVERITY_LABELS[sev] }))}
+            />
+          </label>
+        </div>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+            <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>产品编码</span>
+            <input
+              type="text"
+              value={productCode}
+              onChange={(e) => onProductCodeChange(e.target.value)}
+              placeholder="如 7001001369"
+              style={{ ...INPUT_STYLE, width: '100%' }}
+            />
+          </label>
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+            <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>责任角色</span>
+            <input
+              type="text"
+              value={ownerName}
+              onChange={(e) => onOwnerNameChange(e.target.value)}
+              style={{ ...INPUT_STYLE, width: '100%' }}
+            />
+          </label>
+        </div>
+        <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+          <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>复现步骤 / 现象</span>
+          <textarea
+            rows={3}
+            value={reproSteps}
+            onChange={(e) => onReproStepsChange(e.target.value)}
+            style={TEXTAREA_STYLE}
+          />
+        </label>
+        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+          <button type="button" style={SECONDARY_BTN_STYLE} onClick={dismissOverlayFromButton}>
+            取消
+          </button>
+          <button type="submit" disabled={busy} style={PRIMARY_BTN_STYLE}>
+            {busy ? '提交中…' : '确认登记'}
+          </button>
+        </div>
+      </form>
+    </RightDrawer>
+  );
+}
+
+export interface IssueDetailDrawerProps {
+  issue: IpdIssueRecord | null;
+  rootCause: string;
+  reproSteps: string;
+  severity: IpdIssueSeverity;
+  ownerName: string;
+  busy: boolean;
+  errorMsg: string | null;
+  isVersionConflict: boolean;
+  onRootCauseChange: (v: string) => void;
+  onReproStepsChange: (v: string) => void;
+  onSeverityChange: (v: IpdIssueSeverity) => void;
+  onOwnerNameChange: (v: string) => void;
+  onSave: (nextStatus?: IpdIssueStatus) => void;
+  onEscalateEcr: () => void;
+  onReload: () => void;
+  onClose: () => void;
+}
+
+export function IssueDetailDrawer({
+  issue,
+  rootCause,
+  reproSteps,
+  severity,
+  ownerName,
+  busy,
+  errorMsg,
+  isVersionConflict,
+  onRootCauseChange,
+  onReproStepsChange,
+  onSeverityChange,
+  onOwnerNameChange,
+  onSave,
+  onEscalateEcr,
+  onReload,
+  onClose,
+}: IssueDetailDrawerProps) {
+  return (
+    <RightDrawer
+      open={Boolean(issue)}
+      title={issue ? `${issue.issueCode} · ${issue.title}` : '问题详情'}
+      subtitle={
+        issue
+          ? `${IPD_ISSUE_SOURCE_LABELS[issue.sourceType]} · 项目 ${issue.projectId} · v${issue.lockVersion}`
+          : undefined
+      }
+      drawerKey="issue-detail"
+      onClose={onClose}
+    >
+      {issue ? (
+        <>
+          {errorMsg ? (
+            <div
+              role="alert"
+              data-drawer-error="issue-detail"
+              style={{
+                padding: '10px 12px',
+                border: NEUTRAL_BORDER,
+                borderRadius: 8,
+                background: 'var(--cs-danger-bg)',
+                color: IPD_OPS_TOKENS.danger,
+                fontSize: 12.5,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 8,
+              }}
+            >
+              <span>{errorMsg}</span>
+              {isVersionConflict ? (
+                <button
+                  type="button"
+                  data-action="reload-latest-issue"
+                  onClick={onReload}
+                  style={{ ...SECONDARY_BTN_STYLE, height: 28, fontSize: 12, flexShrink: 0 }}
+                >
+                  刷新最新
+                </button>
+              ) : null}
+            </div>
+          ) : null}
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <SemanticPill
+              label={IPD_ISSUE_STATUS_LABELS[issue.status]}
+              tone={ISSUE_STATUS_TONE[issue.status]}
+            />
+            <SemanticPill
+              label={IPD_ISSUE_SEVERITY_LABELS[issue.severity]}
+              tone={SEVERITY_TONE[issue.severity]}
+            />
+            {issue.linkedEcrNo ? (
+              <SemanticPill label={`已关联 ${issue.linkedEcrNo}`} tone="info" />
+            ) : null}
+          </div>
+
+          <div
+            style={{
+              padding: 12,
+              border: NEUTRAL_BORDER,
+              borderRadius: 8,
+              background: IPD_OPS_TOKENS.surfaceMuted,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 10,
+            }}
+          >
+            <div>
+              <div style={{ fontWeight: 500, fontSize: 12.5 }}>PLM 工程变更联动</div>
+              <div style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>
+                {issue.linkedEcrNo
+                  ? `已关联工程变更单 ${issue.linkedEcrNo}`
+                  : '涉及物料/设计更改时，可一键生成 ECR 变更单'}
+              </div>
+            </div>
+            <button
+              type="button"
+              data-action="escalate-ecr"
+              disabled={busy || Boolean(issue.linkedEcrNo) || issue.status === 'closed'}
+              onClick={onEscalateEcr}
+              style={{
+                ...SECONDARY_BTN_STYLE,
+                opacity: busy || Boolean(issue.linkedEcrNo) || issue.status === 'closed' ? 0.5 : 1,
+              }}
+            >
+              <ArrowUpRight size={14} />
+              {issue.linkedEcrNo ? '已转 ECR' : '转 ECR 变更'}
+            </button>
+          </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>严重等级</span>
+              <RdSelect
+                aria-label="详情严重等级"
+                value={severity}
+                onValueChange={(nextValue) => onSeverityChange(nextValue as IpdIssueSeverity)}
+                style={{ ...INPUT_STYLE, width: '100%' }}
+                options={IPD_ISSUE_SEVERITIES.map((sev) => ({ value: sev, label: IPD_ISSUE_SEVERITY_LABELS[sev] }))}
+              />
+            </label>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>整改责任角色</span>
+              <input
+                type="text"
+                aria-label="详情责任角色"
+                value={ownerName}
+                onChange={(e) => onOwnerNameChange(e.target.value)}
+                style={{ ...INPUT_STYLE, width: '100%' }}
+              />
+            </label>
+          </div>
+
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+            <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>复现步骤</span>
+            <textarea
+              aria-label="详情复现步骤"
+              rows={3}
+              value={reproSteps}
+              onChange={(e) => onReproStepsChange(e.target.value)}
+              style={TEXTAREA_STYLE}
+            />
+          </label>
+
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+            <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>
+              根因分析（Root Cause，关闭 S0/S1 问题必填）
+            </span>
+            <textarea
+              aria-label="详情根因分析"
+              rows={4}
+              placeholder="填写 8D 根因分析与定位结论…"
+              value={rootCause}
+              onChange={(e) => onRootCauseChange(e.target.value)}
+              style={TEXTAREA_STYLE}
+            />
+          </label>
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>流转至下一状态</span>
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+              {(IPD_ISSUE_ALLOWED_TRANSITIONS[issue.status] ?? []).map((nextSt) => (
+                <button
+                  key={nextSt}
+                  type="button"
+                  disabled={busy}
+                  data-transition-target={nextSt}
+                  onClick={() => onSave(nextSt)}
+                  style={SECONDARY_BTN_STYLE}
+                >
+                  流转至「{IPD_ISSUE_STATUS_LABELS[nextSt]}」
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 4 }}>
+            <button type="button" style={SECONDARY_BTN_STYLE} onClick={dismissOverlayFromButton}>
+              关闭
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              data-action="save-issue-detail"
+              style={PRIMARY_BTN_STYLE}
+              onClick={() => onSave()}
+            >
+              {busy ? '保存中…' : '保存根因与信息'}
+            </button>
+          </div>
+          <div style={{ marginTop: 10 }} data-drawer-comments="issue">
+            <EntityCommentThread
+              entityType="issue"
+              entityId={String(issue.id)}
+              entityTitle={issue.title}
+              projectId={issue.projectId}
+            />
+          </div>
+        </>
+      ) : null}
+    </RightDrawer>
+  );
+}

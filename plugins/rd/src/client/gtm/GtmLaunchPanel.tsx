@@ -1,0 +1,501 @@
+import { RdSelect } from '../ui/RdSelect';
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  AlertTriangle,
+  Calendar,
+  CheckCircle2,
+  Milestone,
+  Plus,
+  RefreshCw,
+  Rocket,
+} from 'lucide-react';
+import {
+  computeLaunchReadiness,
+  createDefaultReadinessChecklist,
+  GTM_IPD_GATE_ANCHORS,
+  GTM_LAUNCH_PLAN_STATUS_LABELS,
+  GTM_LAUNCH_PLAN_STATUSES,
+  GTM_LAUNCH_TIER_LABELS,
+  GTM_LAUNCH_TIERS,
+  GTM_READINESS_DOMAIN_LABELS,
+  GTM_READINESS_DOMAINS,
+  GTM_READINESS_ITEM_STATUS_LABELS,
+  GTM_READINESS_ITEM_STATUSES,
+  type GtmIpdGateAnchor,
+  type GtmLaunchPlanRecord,
+  type GtmLaunchPlanStatus,
+  type GtmLaunchTier,
+  type GtmReadinessItemStatus,
+} from '../../shared/gtm/index';
+import type { GtmApiClient } from './gtmApi';
+import { gtmStyles as styles, gtmButton, gtmChip, gtmGrid, gtmNotice, type GtmTone } from './gtmStyles';
+
+export interface GtmLaunchPanelProps {
+  api: GtmApiClient;
+  canWrite?: boolean;
+  onDataChanged?: () => void;
+}
+
+const STATUS_BADGE_TONES: Record<GtmLaunchPlanStatus, GtmTone> = {
+  draft: 'neutral',
+  active: 'accent',
+  ready_for_ga: 'success',
+  launched: 'accent',
+  archived: 'neutral',
+};
+
+const ITEM_STATUS_TONES: Record<GtmReadinessItemStatus, GtmTone> = {
+  not_started: 'neutral',
+  in_progress: 'accent',
+  ready: 'success',
+  blocked: 'danger',
+};
+
+export const GtmLaunchPanel: React.FC<GtmLaunchPanelProps> = ({ api, canWrite = true, onDataChanged }) => {
+  const [plans, setPlans] = useState<GtmLaunchPlanRecord[]>([]);
+  const [avgScore, setAvgScore] = useState(0);
+  const [totalBlocking, setTotalBlocking] = useState(0);
+  const [loading, setLoading] = useState(false);
+  const [busyId, setBusyId] = useState<number | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const [gateFilter, setGateFilter] = useState<GtmIpdGateAnchor | ''>('');
+  const [statusFilter, setStatusFilter] = useState<GtmLaunchPlanStatus | ''>('');
+  const [searchQ, setSearchQ] = useState('');
+
+  const [createOpen, setCreateOpen] = useState(false);
+  const [planCode, setPlanCode] = useState('');
+  const [title, setTitle] = useState('');
+  const [productLine, setProductLine] = useState('示例光学设备');
+  const [launchTier, setLaunchTier] = useState<GtmLaunchTier>('tier1_flagship');
+  const [ipdGateAnchor, setIpdGateAnchor] = useState<GtmIpdGateAnchor>('PDCP');
+  const [targetGaDate, setTargetGaDate] = useState('2027-03-31');
+
+  const loadPlans = useCallback(async () => {
+    setLoading(true);
+    setErrorMsg(null);
+    try {
+      const res = await api.listLaunchPlans({
+        ipd_gate_anchor: gateFilter || undefined,
+        status: statusFilter || undefined,
+        q: searchQ.trim() || undefined,
+      });
+      setPlans(res.items);
+      setAvgScore(res.avg_readiness_score);
+      setTotalBlocking(res.total_blocking_count);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : '加载上市计划列表失败');
+    } finally {
+      setLoading(false);
+    }
+  }, [api, gateFilter, statusFilter, searchQ]);
+
+  useEffect(() => {
+    void loadPlans();
+  }, [loadPlans]);
+
+  const handleCreate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!planCode.trim() || !title.trim()) {
+      setErrorMsg('请填写上市计划编码与标题');
+      return;
+    }
+    setBusyId(-1);
+    setErrorMsg(null);
+    try {
+      await api.upsertLaunchPlan({
+        plan_code: planCode.trim(),
+        title: title.trim(),
+        product_line: productLine.trim() || '示例光学设备',
+        launch_tier: launchTier,
+        ipd_gate_anchor: ipdGateAnchor,
+        target_ga_date: targetGaDate.trim() || null,
+        readiness_items_json: createDefaultReadinessChecklist(),
+      });
+      setPlanCode('');
+      setTitle('');
+      setCreateOpen(false);
+      await loadPlans();
+      onDataChanged?.();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : '创建上市计划失败');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleToggleItemStatus = async (
+    plan: GtmLaunchPlanRecord,
+    itemId: string,
+    nextStatus: GtmReadinessItemStatus,
+  ) => {
+    setBusyId(plan.id);
+    setErrorMsg(null);
+    try {
+      const nextItems = plan.readiness_items_json.map((it) =>
+        it.id === itemId ? { ...it, status: nextStatus } : it,
+      );
+      await api.upsertLaunchPlan({
+        id: plan.id,
+        expected_lock_version: plan.lock_version,
+        project_id: plan.project_id,
+        product_tree_node_id: plan.product_tree_node_id,
+        plan_code: plan.plan_code,
+        title: plan.title,
+        product_line: plan.product_line,
+        launch_tier: plan.launch_tier,
+        target_ga_date: plan.target_ga_date,
+        ipd_gate_anchor: plan.ipd_gate_anchor,
+        readiness_items_json: nextItems,
+        status: plan.status,
+      });
+      await loadPlans();
+      onDataChanged?.();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : '更新就绪检查项失败');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleStatusChange = async (plan: GtmLaunchPlanRecord, targetStatus: GtmLaunchPlanStatus) => {
+    setBusyId(plan.id);
+    setErrorMsg(null);
+    try {
+      await api.updateLaunchPlanStatus({
+        id: plan.id,
+        expected_lock_version: plan.lock_version,
+        status: targetStatus,
+      });
+      await loadPlans();
+      onDataChanged?.();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : '变更上市计划状态失败');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  return (
+    <div style={styles.stack} data-gtm-panel="gtm-launch">
+      <div style={styles.card}>
+        <div style={styles.split}>
+          <div>
+            <h2 style={styles.panelTitle}>
+              <Rocket style={styles.panelIcon} />
+              上市计划与 6 域就绪矩阵（营销二级计划）
+            </h2>
+            <p style={styles.caption}>
+              紧贴 IPD 评审里程碑（CDCP / PDCP / TR4A / TR5 / LDCP_GA），实时核验 6 域上市就绪度与阻塞护栏
+            </p>
+          </div>
+          <div style={styles.wrap}>
+            <span style={styles.pill}>
+              平均就绪度 {avgScore}%
+            </span>
+            <span style={gtmChip('warning')}>
+              未闭环阻塞项 {totalBlocking}
+            </span>
+            <button
+              type="button"
+              onClick={() => void loadPlans()}
+              style={gtmButton()}
+            >
+              <RefreshCw style={styles.icon} />
+              刷新
+            </button>
+            {canWrite && <button
+              type="button"
+              data-gtm-launch-new-btn="true"
+              onClick={() => setCreateOpen((v) => !v)}
+              style={gtmButton('primary')}
+            >
+              <Plus style={styles.icon} />
+              新建上市计划
+            </button>}
+          </div>
+        </div>
+
+        <div style={styles.filterRow}>
+          <input
+            type="text"
+            value={searchQ}
+            onChange={(e) => setSearchQ(e.target.value)}
+            placeholder="搜索计划编码、标题或产品线..."
+            style={styles.search}
+          />
+          <RdSelect
+            aria-label="按 IPD 评审里程碑筛选"
+            value={gateFilter}
+            onValueChange={(nextValue) => setGateFilter(nextValue as GtmIpdGateAnchor | '')}
+            style={styles.control}
+            options={[
+              { value: '', label: '全部 IPD 评审里程碑' },
+              ...GTM_IPD_GATE_ANCHORS.map((g) => ({ value: g, label: g })),
+            ]}
+          />
+          <RdSelect
+            aria-label="按计划状态筛选"
+            value={statusFilter}
+            onValueChange={(nextValue) => setStatusFilter(nextValue as GtmLaunchPlanStatus | '')}
+            style={styles.control}
+            options={[
+              { value: '', label: '全部状态' },
+              ...GTM_LAUNCH_PLAN_STATUSES.map((s) => ({ value: s, label: GTM_LAUNCH_PLAN_STATUS_LABELS[s] })),
+            ]}
+          />
+        </div>
+
+        {errorMsg && (
+          <div
+            role="alert"
+            style={{ ...gtmNotice('danger'), marginTop: 12 }}
+          >
+            <AlertTriangle style={styles.alertIcon} />
+            <span>{errorMsg}</span>
+          </div>
+        )}
+
+        {canWrite && createOpen && (
+          <form
+            onSubmit={handleCreate}
+            style={{ ...styles.form, ...gtmGrid(280) }}
+          >
+            <input
+              type="text"
+              value={planCode}
+              onChange={(e) => setPlanCode(e.target.value)}
+              placeholder="计划编码（如 GTM-LP-2027-01）"
+              style={styles.control}
+            />
+            <input
+              type="text"
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              placeholder="上市计划标题（如 GRID14 旗舰上市）"
+              style={styles.control}
+            />
+            <input
+              type="text"
+              value={productLine}
+              onChange={(e) => setProductLine(e.target.value)}
+              placeholder="所属产品线"
+              style={styles.control}
+            />
+            <RdSelect aria-label="上市等级"
+              value={launchTier}
+              onValueChange={(nextValue) => setLaunchTier(nextValue as GtmLaunchTier)}
+              style={styles.control}
+              options={GTM_LAUNCH_TIERS.map((t) => ({ value: t, label: GTM_LAUNCH_TIER_LABELS[t] }))}
+            />
+            <RdSelect aria-label="对齐里程碑"
+              value={ipdGateAnchor}
+              onValueChange={(nextValue) => setIpdGateAnchor(nextValue as GtmIpdGateAnchor)}
+              style={styles.control}
+              options={GTM_IPD_GATE_ANCHORS.map((g) => ({ value: g, label: `对齐里程碑：${g}` }))}
+            />
+            <div style={styles.row}>
+              <input
+                type="date"
+                value={targetGaDate}
+                onChange={(e) => setTargetGaDate(e.target.value)}
+                style={styles.flexibleInput}
+              />
+              <button
+                type="submit"
+                disabled={busyId === -1}
+                style={gtmButton('primary', busyId === -1)}
+              >
+                保存计划
+              </button>
+            </div>
+          </form>
+        )}
+      </div>
+
+      {loading && plans.length === 0 ? (
+        <div style={styles.empty}>
+          正在加载上市计划与就绪数据...
+        </div>
+      ) : plans.length === 0 ? (
+        <div style={styles.empty}>
+          暂无上市计划记录，点击上方「新建上市计划」即可生成 6 域就绪检查矩阵。
+        </div>
+      ) : (
+        <div style={styles.stack}>
+          {plans.map((plan) => {
+            const summary = computeLaunchReadiness(plan.readiness_items_json);
+            const activeGateIndex = GTM_IPD_GATE_ANCHORS.indexOf(plan.ipd_gate_anchor);
+            return (
+              <section
+                key={plan.id}
+                data-gtm-launch-card={plan.plan_code}
+                style={styles.card}
+              >
+                <div style={styles.topSplit}>
+                  <div>
+                    <div style={styles.wrap}>
+                      <span style={styles.code}>
+                        {plan.plan_code}
+                      </span>
+                      <h3 style={styles.itemTitle}>{plan.title}</h3>
+                      <span
+                        style={gtmChip(STATUS_BADGE_TONES[plan.status])}
+                      >
+                        {GTM_LAUNCH_PLAN_STATUS_LABELS[plan.status]}
+                      </span>
+                      <span style={styles.pill}>
+                        {GTM_LAUNCH_TIER_LABELS[plan.launch_tier]}
+                      </span>
+                    </div>
+                    <div style={styles.meta}>
+                      <span>产品线：{plan.product_line}</span>
+                      <span style={styles.inline}>
+                        <Calendar style={styles.icon} />
+                        目标 GA：{plan.target_ga_date ?? '待定'}
+                      </span>
+                      <span>版本锁 v{plan.lock_version}</span>
+                    </div>
+                  </div>
+
+                  <div style={styles.wrap}>
+                    <div style={styles.metric}>
+                      <div style={styles.smallSplit}>
+                        <span>GA 就绪度</span>
+                        <span style={styles.terms}>{plan.readiness_score}%</span>
+                      </div>
+                      <div style={styles.readinessTrack}>
+                        <div
+                          style={{ ...styles.fill, width: `${plan.readiness_score}%` }}
+                        />
+                      </div>
+                    </div>
+
+                    {canWrite && plan.status === 'draft' && (
+                      <button
+                        type="button"
+                        disabled={busyId === plan.id}
+                        onClick={() => void handleStatusChange(plan, 'active')}
+                        style={gtmButton('accent', busyId === plan.id)}
+                      >
+                        启动执行
+                      </button>
+                    )}
+                    {canWrite && plan.status === 'active' && (
+                      <button
+                        type="button"
+                        disabled={busyId === plan.id}
+                        onClick={() => void handleStatusChange(plan, 'ready_for_ga')}
+                        style={gtmButton('success', busyId === plan.id)}
+                      >
+                        提交 GA 就绪评审
+                      </button>
+                    )}
+                    {canWrite && plan.status === 'ready_for_ga' && (
+                      <button
+                        type="button"
+                        disabled={busyId === plan.id}
+                        onClick={() => void handleStatusChange(plan, 'launched')}
+                        style={gtmButton('primary', busyId === plan.id)}
+                      >
+                        确认正式上市
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {/* IPD Gate Milestone Alignment Bar */}
+                <div style={{ ...styles.metric, ...styles.wrap, marginTop: 12 }}>
+                  <span style={styles.inlineMuted}>
+                    <Milestone style={styles.accentIcon} />
+                    IPD 评审对齐：
+                  </span>
+                  {GTM_IPD_GATE_ANCHORS.map((gate, idx) => {
+                    const isCurrent = gate === plan.ipd_gate_anchor;
+                    const isPassed = idx < activeGateIndex;
+                    return (
+                      <span
+                        key={gate}
+                        style={gtmChip(isCurrent ? 'accent' : isPassed ? 'success' : 'neutral')}
+                      >
+                        {gate}
+                      </span>
+                    );
+                  })}
+                  {plan.blocking_count > 0 && (
+                    <span style={gtmChip('danger')}>
+                      <AlertTriangle style={styles.icon} />
+                      {plan.blocking_count} 项阻塞未闭环
+                    </span>
+                  )}
+                </div>
+
+                {/* 6-Domain Readiness Matrix */}
+                <div style={{ ...gtmGrid(240), marginTop: 12 }}>
+                  {GTM_READINESS_DOMAINS.map((domain) => {
+                    const domainItems = plan.readiness_items_json.filter(
+                      (it) => it.domain === domain,
+                    );
+                    const stat = summary.domainStats[domain];
+                    return (
+                      <div
+                        key={domain}
+                        style={styles.metric}
+                      >
+                        <div style={styles.split}>
+                          <span style={styles.fieldLabel}>
+                            {GTM_READINESS_DOMAIN_LABELS[domain]}
+                          </span>
+                          <span style={styles.small}>
+                            {stat.ready}/{stat.total} ({stat.pct}%)
+                          </span>
+                        </div>
+                        <div style={styles.details}>
+                          {domainItems.length === 0 ? (
+                            <p style={styles.small}>暂无该域检查项</p>
+                          ) : (
+                            domainItems.map((it) => (
+                              <div
+                                key={it.id}
+                                style={styles.metric}
+                              >
+                                <div style={styles.flexItem}>
+                                  <div style={styles.fieldLabel}>
+                                    {it.status === 'ready' && (
+                                      <CheckCircle2 style={styles.successIcon} />
+                                    )}
+                                    <span style={styles.truncate}>{it.title}</span>
+                                  </div>
+                                  <div style={styles.hint}>
+                                    责任角色：{it.owner_role}
+                                    {it.is_blocking ? ' · 阻断项' : ''}
+                                  </div>
+                                </div>
+                                <RdSelect
+                                  aria-label={`检查项 ${it.title} 状态`}
+                                  disabled={busyId === plan.id}
+                                  value={it.status}
+                                  onValueChange={(nextValue) => void handleToggleItemStatus(
+                                      plan,
+                                      it.id,
+                                      nextValue as GtmReadinessItemStatus,
+                                    )}
+                                  style={gtmChip(ITEM_STATUS_TONES[it.status])}
+                                  options={GTM_READINESS_ITEM_STATUSES.map((st) => ({ value: st, label: GTM_READINESS_ITEM_STATUS_LABELS[st] }))}
+                                />
+                              </div>
+                            ))
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+};

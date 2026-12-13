@@ -1,0 +1,70 @@
+/* Standalone blocks have no shell ancestor to supply the kit palette. */
+.sw-rd-root:not(.sw-shell-root *) .sw-select {
+  --sw-surface: var(--cs-surface);
+  --sw-text: var(--cs-text);
+  --sw-border: var(--cs-border);
+  --sw-muted-text: var(--cs-muted);
+  --sw-hover: var(--cs-hover);
+  --sw-shadow-sm: var(--cs-shadow-sm);
+  --sw-input: var(--sw-border);
+  --sw-accent: var(--cs-brand);
+}
+.sw-rd-root .sw-select { min-width: 0; }
+.sw-rd-root .sw-select :where([data-slot="select-trigger"]) {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--sw-input);
+  border-radius: 6px;
+  background: var(--sw-surface);
+  color: var(--sw-text);
+  font: inherit;
+  cursor: pointer;
+}
+.sw-rd-root .sw-select [data-slot="select-trigger"]:focus-visible {
+  outline: 2px solid var(--sw-accent);
+  outline-offset: 2px;
+}
+.sw-rd-root .sw-select [data-slot="select-trigger"]:disabled,
+.sw-rd-root .sw-select [role="option"][data-disabled] { opacity: .5; cursor: default; }
+.sw-rd-root .sw-select [data-slot="select-trigger"] span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sw-rd-root .sw-select svg { flex-shrink: 0; color: var(--sw-muted-text); }
+/* The shared dropdown menu and Radix Select publish different popper dimensions. */
+.sw-rd-root .sw-select [data-slot="select-content"] {
+  box-sizing: border-box;
+  z-index: 10;
+  min-width: min(var(--radix-select-trigger-width), var(--radix-select-content-available-width));
+  max-width: var(--radix-select-content-available-width);
+  max-height: min(320px, var(--radix-select-content-available-height));
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 4px;
+  border: 1px solid var(--sw-border);
+  border-radius: 6px;
+  background: var(--sw-surface);
+  color: var(--sw-text);
+  box-shadow: var(--sw-shadow-sm);
+}
+.sw-rd-root .sw-select [role="option"] {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 8px;
+  line-height: 20px;
+  border-radius: 4px;
+  cursor: pointer;
+  outline: none;
+  overflow-wrap: anywhere;
+}
+.sw-rd-root .sw-select [role="option"][data-highlighted] { background: var(--sw-hover); }

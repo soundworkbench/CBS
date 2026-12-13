@@ -1,0 +1,238 @@
+import { RdSelect } from '../ui/RdSelect';
+import { ScrollableTable } from '../ui/WorkbenchDensity';
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  ACCESS_AUDIT_EVENT_LABELS,
+  ACCESS_AUDIT_EVENT_TYPES,
+  type AccessAuditLogRecord,
+} from '../../shared/access-control/index';
+import { fetchAccessAuditLogsApi } from './accessControlApi';
+import {
+  AC_TOKENS,
+  auditEventTone,
+  bannerStyle,
+  cardStyle,
+  inputStyle,
+  pillStyle,
+  secondaryBtnStyle,
+  tdStyle,
+  thStyle,
+} from './accessControlStyles';
+
+export interface AccessAuditLogsViewProps {
+  canManageAccess: boolean;
+  refreshSignal?: number;
+}
+
+function formatDateTime(iso: string): string {
+  const dt = new Date(iso);
+  if (!Number.isFinite(dt.getTime())) return iso;
+  return dt.toISOString().replace('T', ' ').slice(0, 19);
+}
+
+function summarizeSnapshot(snap: Record<string, unknown> | null): string {
+  if (!snap) return '—';
+  const parts: string[] = [];
+  if (Array.isArray(snap.roles)) {
+    parts.push(`角色: [${snap.roles.join(', ') || '无'}]`);
+  }
+  if (typeof snap.defaultRole === 'string') {
+    parts.push(`初始角色: ${snap.defaultRole}`);
+  }
+  if (typeof snap.status === 'string') {
+    parts.push(`状态: ${snap.status === 'active' ? '启用' : '停用'}`);
+  }
+  if (typeof snap.displayLabel === 'string' && snap.displayLabel) {
+    parts.push(`标签: ${snap.displayLabel}`);
+  }
+  if (parts.length > 0) return parts.join(' · ');
+  return JSON.stringify(snap).slice(0, 120);
+}
+
+export const AccessAuditLogsView: React.FC<AccessAuditLogsViewProps> = ({
+  canManageAccess,
+  refreshSignal = 0,
+}) => {
+  const [items, setItems] = useState<AccessAuditLogRecord[]>([]);
+  const [total, setTotal] = useState(0);
+  const [eventType, setEventType] = useState('');
+  const [search, setSearch] = useState('');
+  const [page, setPage] = useState(1);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const pageSize = 20;
+
+  const loadLogs = useCallback(async () => {
+    if (!canManageAccess) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const resp = await fetchAccessAuditLogsApi({
+        eventType: eventType || undefined,
+        search: search.trim() || undefined,
+        page,
+        pageSize,
+      });
+      setItems(resp.items);
+      setTotal(resp.total);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '加载权限审计台账失败');
+    } finally {
+      setLoading(false);
+    }
+  }, [canManageAccess, eventType, search, page, refreshSignal]);
+
+  useEffect(() => {
+    void loadLogs();
+  }, [loadLogs]);
+
+  if (!canManageAccess) {
+    return (
+      <div style={bannerStyle('warning')} data-testid="audit-readonly-notice">
+        权限与敏感操作审计台账仅限系统管理员（rd_builder / admin）查阅。
+      </div>
+    );
+  }
+
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+      <div style={bannerStyle('info')}>
+        不可变审计护栏：全部角色分配、角色回收与白名单变动均在数据库事务内同步留痕，底层 PostgreSQL 触发器严格阻断任何 UPDATE 与 DELETE 篡改行为。
+      </div>
+
+      {error && <div style={bannerStyle('error')}>{error}</div>}
+
+      <div style={{ ...cardStyle, display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'center' }}>
+        <RdSelect
+          aria-label="筛选审计事件类型"
+          value={eventType}
+          onValueChange={(nextValue) => {
+            setEventType(nextValue);
+            setPage(1);
+          }}
+          style={inputStyle}
+          options={[
+            { value: '', label: '全部审计事件' },
+            ...ACCESS_AUDIT_EVENT_TYPES.map((evt) => ({ value: evt, label: ACCESS_AUDIT_EVENT_LABELS[evt] })),
+          ]}
+        />
+
+        <input
+          type="text"
+          aria-label="搜索审计日志"
+          placeholder="搜索目标标识、操作角色或变更原因..."
+          value={search}
+          onChange={(e) => {
+            setSearch(e.target.value);
+            setPage(1);
+          }}
+          style={{ ...inputStyle, minWidth: '240px', flex: '1 1 240px' }}
+        />
+
+        <button type="button" style={secondaryBtnStyle} onClick={() => void loadLogs()}>
+          刷新台账
+        </button>
+      </div>
+
+      <ScrollableTable label="权限审计记录" style={{ ...cardStyle, padding: 0 }}>
+        <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+          <thead>
+            <tr>
+              <th style={thStyle}>留痕时间</th>
+              <th style={thStyle}>事件类型</th>
+              <th style={thStyle}>操作角色</th>
+              <th style={thStyle}>目标标识</th>
+              <th style={thStyle}>变更前</th>
+              <th style={thStyle}>变更后</th>
+              <th style={thStyle}>变更原因</th>
+            </tr>
+          </thead>
+          <tbody>
+            {loading ? (
+              <tr>
+                <td colSpan={7} style={{ ...tdStyle, textAlign: 'center', color: AC_TOKENS.textMuted }}>
+                  正在加载审计留痕...
+                </td>
+              </tr>
+            ) : items.length === 0 ? (
+              <tr>
+                <td colSpan={7} style={{ ...tdStyle, textAlign: 'center', color: AC_TOKENS.textMuted }}>
+                  暂无匹配的权限变更审计记录
+                </td>
+              </tr>
+            ) : (
+              items.map((log) => (
+                <tr key={log.id}>
+                  <td style={{ ...tdStyle, fontFamily: 'monospace', fontSize: '12px', whiteSpace: 'nowrap' }}>
+                    {formatDateTime(log.createdAt)}
+                  </td>
+                  <td style={tdStyle}>
+                    <span style={pillStyle(auditEventTone(log.eventType))}>
+                      {ACCESS_AUDIT_EVENT_LABELS[log.eventType]}
+                    </span>
+                  </td>
+                  <td style={tdStyle}>
+                    <div>{log.actorRoleLabel}</div>
+                    {log.actorUserId && (
+                      <div style={{ fontSize: '11px', color: AC_TOKENS.textMuted }}>
+                        ID #{log.actorUserId}
+                      </div>
+                    )}
+                  </td>
+                  <td style={{ ...tdStyle, fontFamily: 'monospace', fontSize: '12px' }}>
+                    {log.targetIdentifier || (log.targetUserId ? `user:${log.targetUserId}` : '—')}
+                  </td>
+                  <td style={{ ...tdStyle, fontSize: '12px', color: AC_TOKENS.textSecondary }}>
+                    {summarizeSnapshot(log.beforeJson)}
+                  </td>
+                  <td style={{ ...tdStyle, fontSize: '12px', color: AC_TOKENS.textPrimary }}>
+                    {summarizeSnapshot(log.afterJson)}
+                  </td>
+                  <td style={{ ...tdStyle, fontSize: '12px', color: AC_TOKENS.textSecondary }}>
+                    {log.reason || '—'}
+                  </td>
+                </tr>
+              ))
+            )}
+          </tbody>
+        </table>
+
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            padding: '10px 14px',
+            fontSize: '12px',
+            color: AC_TOKENS.textSecondary,
+          }}
+        >
+          <span>
+            共 {total} 条审计记录 · 第 {page} / {totalPages} 页
+          </span>
+          <div style={{ display: 'flex', gap: '8px' }}>
+            <button
+              type="button"
+              style={secondaryBtnStyle}
+              disabled={page <= 1}
+              onClick={() => setPage((p) => Math.max(1, p - 1))}
+            >
+              上一页
+            </button>
+            <button
+              type="button"
+              style={secondaryBtnStyle}
+              disabled={page >= totalPages}
+              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+            >
+              下一页
+            </button>
+          </div>
+        </div>
+      </ScrollableTable>
+    </div>
+  );
+};

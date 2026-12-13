@@ -1,0 +1,362 @@
+{
+  "meta": {
+    "version": "1.0.0",
+    "updatedAt": "2026-12-08",
+    "source": "SoundWorkbench RD Demo Planning"
+  },
+  "industries": [
+    {
+      "id": "IND-INDUSTRIAL",
+      "name": "工业制造",
+      "nodes": [
+        {
+          "id": "IND-INDUSTRIAL-POWER",
+          "name": "电力与能源",
+          "sids": [
+            "I1.1"
+          ]
+        },
+        {
+          "id": "IND-INDUSTRIAL-AUTO",
+          "name": "汽车与电驱",
+          "sids": [
+            "I1.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "IND-LAB",
+      "name": "科研与计量",
+      "nodes": [
+        {
+          "id": "IND-LAB-METROLOGY",
+          "name": "声学计量实验室",
+          "sids": [
+            "I2.1"
+          ]
+        }
+      ]
+    }
+  ],
+  "applications": [
+    {
+      "id": "APP-INSPECT",
+      "name": "工业巡检与诊断",
+      "nodes": [
+        {
+          "id": "APP-INSPECT-LEAK",
+          "name": "气密与泄漏检测"
+        },
+        {
+          "id": "APP-INSPECT-NOISE",
+          "name": "职业噪声监测"
+        }
+      ]
+    },
+    {
+      "id": "APP-TEST",
+      "name": "产线与研发测试",
+      "nodes": [
+        {
+          "id": "APP-TEST-NVH",
+          "name": "NVH 声振分析"
+        }
+      ]
+    }
+  ],
+  "lines": [
+    {
+      "code": "L1",
+      "name": "便携仪器产品线",
+      "short": "便携仪器",
+      "desc": "面向工业现场声学与职业噪声监测的便携式测量仪器（示例产品线）。",
+      "families": [
+        {
+          "code": "FAM.01",
+          "name": "便携声学测量仪",
+          "st": "现售",
+          "note": "覆盖工业现场噪声与声暴露监测场景（示例产品族）。"
+        }
+      ]
+    },
+    {
+      "code": "L2",
+      "name": "阵列成像产品线",
+      "short": "阵列成像",
+      "desc": "面向工业设备异常声源定位的多通道声学相机（示例产品线）。",
+      "families": [
+        {
+          "code": "FAM.02",
+          "name": "多通道声学相机",
+          "st": "现售",
+          "note": "覆盖手持与模块化多通道声学阵列（示例产品族）。"
+        }
+      ]
+    },
+    {
+      "code": "L3",
+      "name": "数采平台产品线",
+      "short": "数采平台",
+      "desc": "面向研发实验与产线测试的便携式多通道 IEPE 数据采集仪（示例产品线）。",
+      "families": [
+        {
+          "code": "FAM.03",
+          "name": "便携式多通道数采仪",
+          "st": "现售",
+          "note": "覆盖 8 通道及以上高速同步采集场景（示例产品族）。"
+        }
+      ]
+    },
+    {
+      "code": "L4",
+      "name": "示例产品线4",
+      "short": "便携仪器",
+      "desc": "面向工业现场声学与职业噪声监测的便携式测量仪器（示例产品线）。",
+      "families": [
+        {
+          "code": "EX.04",
+          "name": "示例系列4",
+          "st": "现售",
+          "note": "覆盖工业现场噪声与声暴露监测场景（示例产品族）。"
+        }
+      ]
+    },
+    {
+      "code": "L5",
+      "name": "示例产品线5",
+      "short": "便携仪器",
+      "desc": "面向工业现场声学与职业噪声监测的便携式测量仪器（示例产品线）。",
+      "families": [
+        {
+          "code": "EX.05",
+          "name": "示例系列5",
+          "st": "现售",
+          "note": "覆盖工业现场噪声与声暴露监测场景（示例产品族）。"
+        }
+      ]
+    }
+  ],
+  "platforms": [
+    {
+      "id": "V-HANDHELD",
+      "name": "便携本安仪表平台",
+      "st": "已发布",
+      "owner": "便携仪器架构组",
+      "scope": "低功耗防爆外壳与精密前端共平台",
+      "note": "示例产品平台",
+      "assets": [
+        "DEMO-X1-001"
+      ]
+    },
+    {
+      "id": "V-ARRAY",
+      "name": "模块化声学阵列平台",
+      "st": "已发布",
+      "owner": "阵列成像架构组",
+      "scope": "208 阵元 MEMS 阵列与轻量化碳纤机身",
+      "note": "示例产品平台",
+      "assets": [
+        "DEMO-A1-001"
+      ]
+    },
+    {
+      "id": "V-DAQ",
+      "name": "便携同步数采平台",
+      "st": "已发布",
+      "owner": "数采平台架构组",
+      "scope": "IEPE 隔离调理与无线同步传输",
+      "note": "示例产品平台",
+      "assets": [
+        "DEMO-DAQ-001"
+      ]
+    }
+  ],
+  "techPlatforms": [
+    {
+      "id": "TP-EMBEDDED",
+      "name": "工业嵌入式计算平台",
+      "scope": "多核 ARM + 低噪声 ADC 共用硬件基础"
+    },
+    {
+      "id": "TP-ACOUSTIC-CBB",
+      "name": "测量传声器与阵列 CBB 平台",
+      "scope": "1/2\" 测量传声器模组与多通道 MEMS 阵列"
+    }
+  ],
+  "techDomains": [
+    {
+      "id": "TD-ACOUSTICS",
+      "name": "声学与传感",
+      "techs": [
+        {
+          "id": "T-MIC-CAL",
+          "name": "自由场传感与校准技术",
+          "sourceIds": [
+            "T-MIC-CAL"
+          ],
+          "status": "已成熟",
+          "hist": [
+            "已成熟"
+          ],
+          "period": "2026-12",
+          "note": "示例核心技术",
+          "subs": []
+        },
+        {
+          "id": "T-BEAMFORM",
+          "name": "波束成形声源定位算法",
+          "sourceIds": [
+            "T-BEAMFORM"
+          ],
+          "status": "已成熟",
+          "hist": [
+            "已成熟"
+          ],
+          "period": "2026-12",
+          "note": "示例核心技术",
+          "subs": []
+        }
+      ]
+    },
+    {
+      "id": "TD-SIGNAL",
+      "name": "精密采集与嵌入式",
+      "techs": [
+        {
+          "id": "T-IEPE-AFE",
+          "name": "低噪声 IEPE 前端调理",
+          "sourceIds": [
+            "T-IEPE-AFE"
+          ],
+          "status": "已成熟",
+          "hist": [
+            "已成熟"
+          ],
+          "period": "2026-12",
+          "note": "示例核心技术",
+          "subs": []
+        }
+      ]
+    }
+  ],
+  "cbbs": [],
+  "series": [
+    {
+      "id": "SER-FAM01-X1",
+      "name": "DemoDevice-X1 系列",
+      "fc": "FAM.01",
+      "ln": "L1",
+      "res": false
+    },
+    {
+      "id": "SER-FAM02-A1",
+      "name": "DemoArray-A1 系列",
+      "fc": "FAM.02",
+      "ln": "L2",
+      "res": false
+    },
+    {
+      "id": "SER-FAM03-DAQ",
+      "name": "DemoDAQ-Go 系列",
+      "fc": "FAM.03",
+      "ln": "L3",
+      "res": false
+    }
+  ],
+  "products": [
+    {
+      "id": "demo:x1",
+      "c": "DEMO-X1-001",
+      "n": "DemoDevice-X1 声暴露计",
+      "fc": "FAM.01",
+      "sr": "SER-FAM01-X1",
+      "st": "试产",
+      "ns": "示例数据",
+      "s": "OpenCoreDemo",
+      "u": ""
+    },
+    {
+      "id": "demo:a1",
+      "c": "DEMO-A1-001",
+      "n": "DemoArray-A1 声学相机",
+      "fc": "FAM.02",
+      "sr": "SER-FAM02-A1",
+      "st": "现售",
+      "ns": "示例数据",
+      "s": "OpenCoreDemo",
+      "u": ""
+    },
+    {
+      "id": "demo:daq",
+      "c": "DEMO-DAQ-001",
+      "n": "DemoDAQ-Go 便携数采仪",
+      "fc": "FAM.03",
+      "sr": "SER-FAM03-DAQ",
+      "st": "研发中",
+      "ns": "示例数据",
+      "s": "OpenCoreDemo",
+      "u": ""
+    }
+  ],
+  "links": {
+    "famInd": {
+      "FAM.01": [
+        "IND-INDUSTRIAL-POWER",
+        "IND-LAB-METROLOGY"
+      ],
+      "FAM.02": [
+        "IND-INDUSTRIAL-POWER",
+        "IND-INDUSTRIAL-AUTO"
+      ],
+      "FAM.03": [
+        "IND-INDUSTRIAL-AUTO",
+        "IND-LAB-METROLOGY"
+      ]
+    },
+    "famApp": {
+      "FAM.01": [
+        "APP-INSPECT-NOISE"
+      ],
+      "FAM.02": [
+        "APP-INSPECT-LEAK"
+      ],
+      "FAM.03": [
+        "APP-TEST-NVH"
+      ]
+    },
+    "famPlat": {
+      "FAM.01": [
+        "V-HANDHELD"
+      ],
+      "FAM.02": [
+        "V-ARRAY"
+      ],
+      "FAM.03": [
+        "V-DAQ"
+      ]
+    },
+    "platTp": {
+      "V-HANDHELD": [
+        "TP-EMBEDDED",
+        "TP-ACOUSTIC-CBB"
+      ],
+      "V-ARRAY": [
+        "TP-EMBEDDED",
+        "TP-ACOUSTIC-CBB"
+      ],
+      "V-DAQ": [
+        "TP-EMBEDDED"
+      ]
+    },
+    "tpTech": {
+      "TP-EMBEDDED": [
+        "T-IEPE-AFE"
+      ],
+      "TP-ACOUSTIC-CBB": [
+        "T-MIC-CAL",
+        "T-BEAMFORM"
+      ]
+    }
+  }
+}

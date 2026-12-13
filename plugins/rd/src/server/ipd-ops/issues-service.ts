@@ -1,0 +1,529 @@
+import type { Database } from '@nocobase/database';
+import {
+  IPD_ISSUE_ALLOWED_TRANSITIONS,
+  IPD_ISSUE_SEVERITIES,
+  IPD_ISSUE_SOURCE_LABELS,
+  IPD_ISSUE_SOURCE_TYPES,
+  IPD_ISSUE_STATUS_LABELS,
+  IpdIssueCreateSchema,
+  IpdIssueEscalateEcrSchema,
+  IpdIssueTransitionSchema,
+  IpdIssueUpdateSchema,
+  type IpdIssueEcrEscalationMetadata,
+  type IpdIssueEscalateEcrResponse,
+  type IpdIssueListFilter,
+  type IpdIssueListResponse,
+  type IpdIssueRecord,
+  type IpdIssueSeverity,
+  type IpdIssueSourceType,
+  type IpdIssueStatus,
+} from '../../shared/ipd-ops/index';
+import type { WorkbenchActor } from '../auth-helpers';
+import {
+  IpdOpsServiceError,
+  isUniqueConstraintError,
+  nextSeqNumber,
+  runInIpdOpsTransaction,
+  toIso,
+  toPlain,
+} from './errors';
+
+const ECR_CLAIM_SENTINEL = 'PENDING';
+
+export type IpdIssueEcrCreateHook = (params: {
+  issue: IpdIssueRecord;
+  metadata: IpdIssueEcrEscalationMetadata;
+  actor: WorkbenchActor;
+  note?: string;
+  transaction?: unknown;
+}) => Promise<{ ecrNo: string }>;
+
+function getIssuesModel(db: Database) {
+  const col = db.getCollection('rd_ipd_issues');
+  if (!col?.model) {
+    throw new IpdOpsServiceError(
+      'IPD_ISSUES_COLLECTION_MISSING',
+      500,
+      'rd_ipd_issues 数据表尚未注册',
+    );
+  }
+  return col.model;
+}
+
+export function mapIssueRow(raw: Record<string, any>): IpdIssueRecord {
+  return {
+    id: Number(raw.id ?? 0),
+    issueCode: String(raw.issue_code ?? ''),
+    sourceType: (raw.source_type || 'hardware_dvt') as IpdIssueSourceType,
+    severity: (raw.severity || 'S1') as IpdIssueSeverity,
+    projectId: String(raw.project_id ?? ''),
+    productCode: String(raw.product_code ?? ''),
+    title: String(raw.title ?? ''),
+    reproSteps: String(raw.repro_steps ?? ''),
+    rootCause: String(raw.root_cause ?? ''),
+    status: (raw.status || 'open') as IpdIssueStatus,
+    ownerName: String(raw.owner_name ?? ''),
+    linkedEcrNo: raw.linked_ecr_no ? String(raw.linked_ecr_no) : null,
+    lockVersion: Number(raw.lock_version ?? 1),
+    createdAt: toIso(raw.createdAt ?? raw.created_at),
+    updatedAt: toIso(raw.updatedAt ?? raw.updated_at),
+  };
+}
+
+export function assertValidIssueTransition(from: IpdIssueStatus, to: IpdIssueStatus): void {
+  if (from === to) return;
+  const allowed = IPD_ISSUE_ALLOWED_TRANSITIONS[from] ?? [];
+  if (!allowed.includes(to)) {
+    throw new IpdOpsServiceError(
+      'INVALID_ISSUE_TRANSITION',
+      400,
+      `问题状态不允许从「${IPD_ISSUE_STATUS_LABELS[from]}」直接流转至「${IPD_ISSUE_STATUS_LABELS[to]}」`,
+      { from, to, allowed },
+    );
+  }
+}
+
+export function buildEcrEscalationMetadata(issue: IpdIssueRecord): IpdIssueEcrEscalationMetadata {
+  const alreadyLinked = Boolean(issue.linkedEcrNo);
+  const eligible = !alreadyLinked && issue.status !== 'closed';
+  const reason = alreadyLinked
+    ? `该问题已关联工程变更单 ${issue.linkedEcrNo}`
+    : issue.status === 'closed'
+      ? '已闭环问题不可直接发起 ECR 变更，如需变更请先重新打开'
+      : null;
+
+  const reasonType = issue.sourceType === 'customer_complaint' ? '客户定制' : '品质整改';
+  const evalParts = [
+    `来源统一问题池：${issue.issueCode}（${IPD_ISSUE_SOURCE_LABELS[issue.sourceType]} · ${issue.severity}）`,
+    issue.productCode ? `关联产品：${issue.productCode}` : null,
+    issue.rootCause ? `根因分析：${issue.rootCause}` : null,
+  ].filter(Boolean);
+
+  return {
+    issueId: issue.id,
+    issueCode: issue.issueCode,
+    eligible,
+    alreadyLinked,
+    linkedEcrNo: issue.linkedEcrNo,
+    reason,
+    suggestedEcrPayload: {
+      title: `${issue.issueCode} 整改变更：${issue.title}`,
+      reasonType,
+      productCode: issue.productCode || issue.projectId,
+      evalNote: evalParts.join(' | '),
+      sourceIssueCode: issue.issueCode,
+    },
+  };
+}
+
+function createZeroSourceCounts(): Record<IpdIssueSourceType, number> {
+  const counts = {} as Record<IpdIssueSourceType, number>;
+  for (const s of IPD_ISSUE_SOURCE_TYPES) counts[s] = 0;
+  return counts;
+}
+
+function createZeroSeverityCounts(): Record<IpdIssueSeverity, number> {
+  const counts = {} as Record<IpdIssueSeverity, number>;
+  for (const sev of IPD_ISSUE_SEVERITIES) counts[sev] = 0;
+  return counts;
+}
+
+export async function listIpdIssues(
+  db: Database,
+  filter: IpdIssueListFilter = {},
+): Promise<IpdIssueListResponse> {
+  const col = db.getCollection('rd_ipd_issues');
+  const rows = col ? await col.model.findAll({ order: [['id', 'DESC']] }) : [];
+  const all = rows.map((r: any) => mapIssueRow(toPlain(r)));
+
+  const sourceType = (filter.sourceType ?? '').trim();
+  const severity = (filter.severity ?? '').trim();
+  const status = (filter.status ?? '').trim();
+  const projectId = (filter.projectId ?? '').trim();
+  const productCode = (filter.productCode ?? '').trim().toLowerCase();
+  const q = (filter.q ?? '').trim().toLowerCase();
+
+  const baseScoped = all.filter((issue) => {
+    if (projectId && issue.projectId !== projectId) return false;
+    if (productCode && issue.productCode.toLowerCase() !== productCode) return false;
+    if (status && status !== 'ALL' && issue.status !== status) return false;
+    if (q) {
+      const hit =
+        issue.issueCode.toLowerCase().includes(q) ||
+        issue.title.toLowerCase().includes(q) ||
+        issue.productCode.toLowerCase().includes(q) ||
+        issue.projectId.toLowerCase().includes(q) ||
+        issue.rootCause.toLowerCase().includes(q) ||
+        issue.reproSteps.toLowerCase().includes(q) ||
+        issue.ownerName.toLowerCase().includes(q);
+      if (!hit) return false;
+    }
+    return true;
+  });
+
+  const countsBySource = createZeroSourceCounts();
+  const countsBySeverity = createZeroSeverityCounts();
+  for (const item of baseScoped) {
+    if (item.sourceType in countsBySource) countsBySource[item.sourceType] += 1;
+    if (item.severity in countsBySeverity) countsBySeverity[item.severity] += 1;
+  }
+
+  const items = baseScoped.filter((issue) => {
+    if (sourceType && sourceType !== 'ALL' && issue.sourceType !== sourceType) return false;
+    if (severity && severity !== 'ALL' && issue.severity !== severity) return false;
+    return true;
+  });
+
+  const openCount = items.filter((i) => i.status !== 'closed').length;
+  const criticalOpenCount = items.filter(
+    (i) => i.status !== 'closed' && (i.severity === 'S0' || i.severity === 'S1'),
+  ).length;
+
+  return {
+    total: items.length,
+    openCount,
+    criticalOpenCount,
+    countsBySource,
+    countsBySeverity,
+    items,
+  };
+}
+
+export async function createIpdIssue(
+  db: Database,
+  input: unknown,
+  actor: WorkbenchActor,
+  nowMs = Date.now(),
+): Promise<IpdIssueRecord> {
+  const parsed = IpdIssueCreateSchema.safeParse(input);
+  if (!parsed.success) {
+    throw new IpdOpsServiceError('INVALID_IPD_ISSUE', 400, '研发问题参数校验失败', {
+      issues: parsed.error.issues.slice(0, 8),
+    });
+  }
+  const data = parsed.data;
+  const model = getIssuesModel(db);
+  const year = new Date(nowMs).toISOString().slice(0, 4);
+
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const existing = (await model.findAll()).map(toPlain);
+    const issueCode =
+      data.issueCode ??
+      `ISS-${year}-${String(
+        nextSeqNumber(
+          existing.map((r: any) => String(r.issue_code ?? '')),
+          /^ISS-\d{4}-(\d+)$/,
+        ),
+      ).padStart(3, '0')}`;
+
+    if (existing.some((r: any) => String(r.issue_code) === issueCode)) {
+      if (data.issueCode || attempt === 2) {
+        throw new IpdOpsServiceError('DUPLICATE_ISSUE_CODE', 409, `问题编号已存在：${issueCode}`, {
+          issueCode,
+        });
+      }
+      continue;
+    }
+
+    try {
+      const created = await model.create({
+        issue_code: issueCode,
+        source_type: data.sourceType,
+        severity: data.severity,
+        project_id: data.projectId,
+        product_code: data.productCode,
+        title: data.title,
+        repro_steps: data.reproSteps,
+        root_cause: data.rootCause,
+        status: 'open',
+        owner_name: data.ownerName?.trim() || actor.name,
+        linked_ecr_no: null,
+        lock_version: 1,
+      });
+      return mapIssueRow(toPlain(created));
+    } catch (err) {
+      if (!data.issueCode && isUniqueConstraintError(err) && attempt < 2) {
+        continue;
+      }
+      if (isUniqueConstraintError(err)) {
+        throw new IpdOpsServiceError('DUPLICATE_ISSUE_CODE', 409, `问题编号已存在：${issueCode}`, {
+          issueCode,
+        });
+      }
+      throw err;
+    }
+  }
+
+  throw new IpdOpsServiceError('DUPLICATE_ISSUE_CODE', 409, '问题编号分配冲突，请重试');
+}
+
+export async function updateIpdIssue(
+  db: Database,
+  id: number,
+  input: unknown,
+  _actor: WorkbenchActor,
+): Promise<IpdIssueRecord> {
+  if (!Number.isInteger(id) || id <= 0) {
+    throw new IpdOpsServiceError('INVALID_ISSUE_ID', 400, '问题 ID 无效');
+  }
+  const parsed = IpdIssueUpdateSchema.safeParse(input);
+  if (!parsed.success) {
+    throw new IpdOpsServiceError('INVALID_IPD_ISSUE_UPDATE', 400, '更新研发问题参数无效', {
+      issues: parsed.error.issues.slice(0, 8),
+    });
+  }
+  const data = parsed.data;
+  const model = getIssuesModel(db);
+
+  const row = await model.findOne({ where: { id } });
+  if (!row) {
+    throw new IpdOpsServiceError('ISSUE_NOT_FOUND', 404, `未找到研发问题 #${id}`);
+  }
+  const existing = mapIssueRow(toPlain(row));
+
+  if (existing.lockVersion !== data.lockVersion) {
+    throw new IpdOpsServiceError(
+      'VERSION_CONFLICT',
+      409,
+      `问题 ${existing.issueCode} 已被其他成员更新（当前版本 v${existing.lockVersion}，提交版本 v${data.lockVersion}）`,
+      {
+        issueId: id,
+        issueCode: existing.issueCode,
+        currentLockVersion: existing.lockVersion,
+        expectedLockVersion: data.lockVersion,
+      },
+    );
+  }
+
+  const nextStatus = data.status ?? existing.status;
+  const nextSeverity = data.severity ?? existing.severity;
+  const nextRootCause = data.rootCause ?? existing.rootCause;
+  assertValidIssueTransition(existing.status, nextStatus);
+
+  if (
+    nextStatus === 'closed' &&
+    existing.status !== 'closed' &&
+    (nextSeverity === 'S0' || nextSeverity === 'S1') &&
+    !nextRootCause.trim()
+  ) {
+    throw new IpdOpsServiceError(
+      'ROOT_CAUSE_REQUIRED',
+      400,
+      `关闭 ${nextSeverity} 高危问题前必须填写根因分析（Root Cause）`,
+      { issueId: id, severity: nextSeverity },
+    );
+  }
+
+  // Note: linked_ecr_no is intentionally excluded here (P1-5) — only escalateIpdIssueToEcr sets it.
+  const updates = {
+    source_type: data.sourceType ?? existing.sourceType,
+    severity: nextSeverity,
+    project_id: data.projectId ?? existing.projectId,
+    product_code: data.productCode ?? existing.productCode,
+    title: data.title ?? existing.title,
+    repro_steps: data.reproSteps ?? existing.reproSteps,
+    root_cause: nextRootCause,
+    status: nextStatus,
+    owner_name: data.ownerName ?? existing.ownerName,
+    lock_version: existing.lockVersion + 1,
+  };
+
+  const updateRes = await model.update(updates, {
+    where: { id, lock_version: data.lockVersion },
+  });
+  const affected = Array.isArray(updateRes) ? Number(updateRes[0]) : Number(updateRes ?? 0);
+  if (affected === 0) {
+    throw new IpdOpsServiceError(
+      'VERSION_CONFLICT',
+      409,
+      `问题 ${existing.issueCode} 发生并发更新冲突，请刷新后重试`,
+      { issueId: id, expectedLockVersion: data.lockVersion },
+    );
+  }
+
+  const refreshed = await model.findOne({ where: { id } });
+  return refreshed ? mapIssueRow(toPlain(refreshed)) : mapIssueRow({ ...toPlain(row), ...updates });
+}
+
+export async function transitionIpdIssue(
+  db: Database,
+  id: number,
+  input: unknown,
+  actor: WorkbenchActor,
+): Promise<IpdIssueRecord> {
+  const parsed = IpdIssueTransitionSchema.safeParse(input);
+  if (!parsed.success) {
+    throw new IpdOpsServiceError('INVALID_ISSUE_TRANSITION_INPUT', 400, '问题状态流转参数无效', {
+      issues: parsed.error.issues.slice(0, 8),
+    });
+  }
+  return updateIpdIssue(
+    db,
+    id,
+    {
+      status: parsed.data.targetStatus,
+      ...(parsed.data.rootCause !== undefined ? { rootCause: parsed.data.rootCause } : {}),
+      lockVersion: parsed.data.lockVersion,
+    },
+    actor,
+  );
+}
+
+export async function escalateIpdIssueToEcr(
+  db: Database,
+  id: number,
+  input: unknown,
+  actor: WorkbenchActor,
+  _nowMs = Date.now(),
+  createEcrHook?: IpdIssueEcrCreateHook,
+): Promise<IpdIssueEscalateEcrResponse> {
+  if (!Number.isInteger(id) || id <= 0) {
+    throw new IpdOpsServiceError('INVALID_ISSUE_ID', 400, '问题 ID 无效');
+  }
+  const parsed = IpdIssueEscalateEcrSchema.safeParse(input);
+  if (!parsed.success) {
+    throw new IpdOpsServiceError('INVALID_ECR_ESCALATION', 400, '转 ECR 参数校验失败（必须提供 lockVersion）', {
+      issues: parsed.error.issues.slice(0, 6),
+    });
+  }
+  const data = parsed.data;
+  const explicitEcrNo = data.explicitEcrNo?.trim() || '';
+
+  // P1-4: Never fabricate fake ECR numbers colliding with plm/ecr-service when hook is absent.
+  if (!explicitEcrNo && !createEcrHook) {
+    throw new IpdOpsServiceError(
+      'ECR_ESCALATION_UNAVAILABLE',
+      501,
+      'PLM ECR 升级服务尚未挂载，无法自动生成 ECR 编号（请注入 createEcrHook 或关联已存在的 ECR 编号）',
+      { issueId: id },
+    );
+  }
+
+  const model = getIssuesModel(db);
+
+  // P2-1: Serialize cross-issue ECR number generation on a shared sequence lock key
+  // so two concurrent issue escalations never collide on `rd_plm_ecrs.ecr_no`.
+  const lockKey = explicitEcrNo ? `rd_ipd_issues:ecr:${id}` : 'rd_plm_ecrs:seq';
+
+  return runInIpdOpsTransaction(db, lockKey, async (transaction) => {
+    const txOpts = transaction ? { transaction } : {};
+
+    if (explicitEcrNo) {
+      const ecrCol = db.getCollection('rd_plm_ecrs');
+      const foundEcr = ecrCol?.model
+        ? await ecrCol.model.findOne({ where: { ecr_no: explicitEcrNo }, ...txOpts })
+        : null;
+      if (!foundEcr) {
+        throw new IpdOpsServiceError(
+          'ECR_NOT_FOUND',
+          404,
+          `指定的工程变更申请 ${explicitEcrNo} 不存在，禁止关联无效 ECR 编号`,
+          { explicitEcrNo },
+        );
+      }
+    }
+
+    const row = await model.findOne({ where: { id }, ...txOpts });
+    if (!row) {
+      throw new IpdOpsServiceError('ISSUE_NOT_FOUND', 404, `未找到研发问题 #${id}`);
+    }
+    const issue = mapIssueRow(toPlain(row));
+
+    if (issue.linkedEcrNo) {
+      throw new IpdOpsServiceError(
+        'ISSUE_ALREADY_LINKED_ECR',
+        409,
+        `问题 ${issue.issueCode} 已关联 ECR ${issue.linkedEcrNo}，禁止重复升级变更单`,
+        { issueId: id, linkedEcrNo: issue.linkedEcrNo },
+      );
+    }
+    if (issue.lockVersion !== data.lockVersion) {
+      throw new IpdOpsServiceError(
+        'VERSION_CONFLICT',
+        409,
+        `问题 ${issue.issueCode} 版本已变更（当前 v${issue.lockVersion}，提交 v${data.lockVersion}），请刷新后再转 ECR`,
+        {
+          issueId: id,
+          currentLockVersion: issue.lockVersion,
+          expectedLockVersion: data.lockVersion,
+        },
+      );
+    }
+
+    const metadata = buildEcrEscalationMetadata(issue);
+    if (!metadata.eligible) {
+      throw new IpdOpsServiceError(
+        'ISSUE_NOT_ELIGIBLE_FOR_ECR',
+        400,
+        metadata.reason ?? `问题 ${issue.issueCode} 当前状态不可发起 ECR 变更`,
+        { issueId: id, status: issue.status },
+      );
+    }
+
+    // P1-4: Claim atomically BEFORE invoking hook so concurrent escalations cannot create orphan ECRs.
+    const claimedVersion = issue.lockVersion + 1;
+    const claimRes = await model.update(
+      { linked_ecr_no: ECR_CLAIM_SENTINEL, lock_version: claimedVersion },
+      { where: { id, lock_version: issue.lockVersion, linked_ecr_no: null }, ...txOpts },
+    );
+    const claimed = Array.isArray(claimRes) ? Number(claimRes[0]) : Number(claimRes ?? 0);
+    if (claimed === 0) {
+      throw new IpdOpsServiceError(
+        'ISSUE_ALREADY_LINKED_ECR',
+        409,
+        `问题 ${issue.issueCode} 正在并发转 ECR 或版本已冲突，请刷新后重试`,
+        { issueId: id },
+      );
+    }
+
+    let ecrNo = explicitEcrNo;
+    try {
+      if (!ecrNo && createEcrHook) {
+        const hooked = await createEcrHook({
+          issue,
+          metadata,
+          actor,
+          note: data.note,
+          transaction,
+        });
+        ecrNo = String(hooked?.ecrNo ?? '').trim();
+        if (!ecrNo) {
+          throw new IpdOpsServiceError(
+            'ECR_ESCALATION_FAILED',
+            502,
+            'ECR 创建钩子未返回有效的 ECR 编号',
+          );
+        }
+      }
+
+      const nextStatus: IpdIssueStatus =
+        issue.status === 'open' || issue.status === 'triaged' ? 'fixing' : issue.status;
+
+      await model.update(
+        { linked_ecr_no: ecrNo, status: nextStatus },
+        { where: { id, linked_ecr_no: ECR_CLAIM_SENTINEL }, ...txOpts },
+      );
+
+      const refreshed = await model.findOne({ where: { id }, ...txOpts });
+      const updatedIssue = refreshed
+        ? mapIssueRow(toPlain(refreshed))
+        : { ...issue, linkedEcrNo: ecrNo, status: nextStatus, lockVersion: claimedVersion };
+
+      return {
+        ok: true,
+        issue: updatedIssue,
+        escalation: buildEcrEscalationMetadata(updatedIssue),
+        ecrNo,
+      };
+    } catch (err) {
+      // If running without real SQL rollback (e.g., mock DB), explicitly release the claim.
+      if (!transaction) {
+        await model.update(
+          { linked_ecr_no: null, lock_version: issue.lockVersion },
+          { where: { id, linked_ecr_no: ECR_CLAIM_SENTINEL } },
+        );
+      }
+      throw err;
+    }
+  });
+}

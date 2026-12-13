@@ -1,0 +1,175 @@
+import type {
+  IpdAutoCheckRule,
+  IpdNodeAuditLog,
+  IpdNodeComment,
+  IpdNodeDeliverable,
+  IpdNodeStatus,
+  IpdPreReviewCriterion,
+  IpdPreReviewStage,
+  IpdPreReviewVerdict,
+  IpdProjectRecord,
+  IpdWorkflowNodeRecord,
+} from '../../shared/ipd/index';
+import { parseJsonArray, parseJsonObject, toIsoString } from './ipd-error';
+
+const VALID_AUTO_RULES = new Set<IpdAutoCheckRule>([
+  'ebom_frozen',
+  'markups_closed',
+  'dvt_critical_zero',
+  'vault_released',
+]);
+
+export function extractNodeAutoRules(node: Record<string, unknown>): IpdAutoCheckRule[] {
+  const raw = parseJsonObject<Record<string, unknown>>(node.raw_json);
+  const fromRaw = Array.isArray(raw?.autoRules) ? raw.autoRules : [];
+  const out = new Set<IpdAutoCheckRule>();
+  for (const item of fromRaw) {
+    if (typeof item === 'string' && VALID_AUTO_RULES.has(item as IpdAutoCheckRule)) {
+      out.add(item as IpdAutoCheckRule);
+    }
+  }
+  return Array.from(out);
+}
+
+export function mapProjectRow(row: Record<string, unknown>): IpdProjectRecord {
+  return {
+    id: row.id as number | string | undefined,
+    workItemId: String(row.work_item_id ?? ''),
+    name: String(row.name ?? ''),
+    lineName: String(row.line_name ?? ''),
+    templateKey: String(row.template_key ?? ''),
+    templateName: String(row.template_name ?? ''),
+    source: row.source === 'native' ? 'native' : 'meegle',
+    grade: row.grade === 'S' || row.grade === 'B' ? row.grade : 'A',
+    planningProductCode:
+      typeof row.planning_product_code === 'string' ? row.planning_product_code : null,
+    lpdtRoleCode: typeof row.lpdt_role_code === 'string' ? row.lpdt_role_code : null,
+    stage: String(row.stage ?? '立项'),
+    status: row.status === 'done' ? 'done' : 'open',
+    plannedReleaseDate:
+      typeof row.planned_release_date === 'string' ? row.planned_release_date : null,
+    lockVersion: Number(row.lock_version ?? 1),
+    createdAt: toIsoString(row.createdAt ?? row.created_at) || undefined,
+    updatedAt: toIsoString(row.updatedAt ?? row.updated_at) || undefined,
+  };
+}
+
+export function normalizeIpdNodeStatus(raw: unknown): IpdNodeStatus {
+  const value = String(raw ?? 'not_started').trim();
+  if (value === 'doing') return 'in_progress';
+  if (value === 'finished') return 'done';
+  if (
+    value === 'not_started' ||
+    value === 'in_progress' ||
+    value === 'pre_review' ||
+    value === 'done' ||
+    value === 'blocked'
+  ) {
+    return value;
+  }
+  return 'not_started';
+}
+
+export function mapWorkflowNodeRow(row: Record<string, unknown>): IpdWorkflowNodeRecord {
+  const rawMeta = parseJsonObject<Record<string, unknown>>(row.raw_json);
+  return {
+    id: row.id as number | string | undefined,
+    projectWorkItemId: String(row.project_work_item_id ?? ''),
+    nodeKey: String(row.node_key ?? ''),
+    code: String(row.code ?? ''),
+    name: String(row.name ?? ''),
+    stageKey: (row.stage_key as IpdWorkflowNodeRecord['stageKey']) ?? 'charter',
+    stageLabel: String(row.stage_label ?? ''),
+    laneKey: (row.lane_key as IpdWorkflowNodeRecord['laneKey']) ?? 'eng',
+    nodeType: row.node_type === 'gate' ? 'gate' : 'activity',
+    status: normalizeIpdNodeStatus(row.status),
+    source: row.source === 'native' ? 'native' : 'meegle',
+    ownerRole: String(row.owner_role ?? ''),
+    isTailoredOut: Boolean(row.is_tailored_out),
+    plannedStart: typeof row.planned_start === 'string' ? row.planned_start : null,
+    plannedEnd: typeof row.planned_end === 'string' ? row.planned_end : null,
+    actualStart: typeof row.actual_start === 'string' ? row.actual_start : null,
+    actualEnd: typeof row.actual_end === 'string' ? row.actual_end : null,
+    progressDone: Number(row.progress_done ?? 0),
+    progressTotal: Number(row.progress_total ?? 0),
+    lockVersion: Number(row.lock_version ?? 1),
+    preReviewStage: (rawMeta?.preReviewStage as IpdPreReviewStage | undefined) ?? null,
+    autoRules: extractNodeAutoRules(row),
+  };
+}
+
+export function mapDeliverableRow(row: Record<string, unknown>): IpdNodeDeliverable {
+  return {
+    id: row.id as number | string | undefined,
+    projectWorkItemId: String(row.project_work_item_id ?? ''),
+    nodeKey: String(row.node_key ?? ''),
+    deliverableName: String(row.deliverable_name ?? ''),
+    artifactKind: row.artifact_kind as IpdNodeDeliverable['artifactKind'],
+    artifactRefId: String(row.artifact_ref_id ?? ''),
+    isRequired: row.is_required !== false,
+    autoCheckRule: (row.auto_check_rule as IpdAutoCheckRule | null) ?? null,
+    lastVerifiedStatus:
+      row.last_verified_status === 'pass' || row.last_verified_status === 'block'
+        ? row.last_verified_status
+        : 'pending',
+    lastVerifiedAt: toIsoString(row.last_verified_at) || null,
+    boundByUserId: typeof row.bound_by_user_id === 'string' ? row.bound_by_user_id : null,
+    boundByRole: String(row.bound_by_role ?? '研发工程师'),
+    note: typeof row.note === 'string' ? row.note : null,
+  };
+}
+
+export function mapCommentRow(row: Record<string, unknown>): IpdNodeComment {
+  return {
+    id: row.id as number | string | undefined,
+    projectWorkItemId: String(row.project_work_item_id ?? ''),
+    nodeKey: String(row.node_key ?? ''),
+    authorUserId: typeof row.author_user_id === 'string' ? row.author_user_id : null,
+    authorRole: String(row.author_role ?? '研发工程师'),
+    mentionRoles: parseJsonArray<string>(row.mention_roles),
+    body: String(row.body ?? ''),
+    sourceChannel: (row.source_channel as IpdNodeComment['sourceChannel']) ?? 'workbench',
+    feishuMessageId: typeof row.feishu_message_id === 'string' ? row.feishu_message_id : null,
+    createdAt: toIsoString(row.createdAt ?? row.created_at, new Date().toISOString()),
+  };
+}
+
+export function mapCriterionRow(row: Record<string, unknown>): IpdPreReviewCriterion {
+  return {
+    id: row.id as number | string | undefined,
+    projectWorkItemId: String(row.project_work_item_id ?? ''),
+    nodeKey: String(row.node_key ?? ''),
+    itemKey: String(row.item_key ?? ''),
+    stage: row.stage as IpdPreReviewStage,
+    sortOrder: Number(row.sort_order ?? 0),
+    title: String(row.title ?? ''),
+    isVeto: Boolean(row.is_veto),
+    checkMode: (row.check_mode as IpdPreReviewCriterion['checkMode']) ?? 'manual',
+    autoRule: (row.auto_rule as IpdAutoCheckRule | null) ?? null,
+    crossStageRef: typeof row.cross_stage_ref === 'string' ? row.cross_stage_ref : null,
+    relatedDocs: parseJsonArray<string>(row.related_docs_json),
+    criteriaPrompt: String(row.criteria_prompt ?? ''),
+    verdict: (row.verdict as IpdPreReviewVerdict) ?? 'pending',
+    isChecked: Boolean(row.is_checked),
+    checkedByRole: typeof row.checked_by_role === 'string' ? row.checked_by_role : null,
+    checkedByUserId: typeof row.checked_by_user_id === 'string' ? row.checked_by_user_id : null,
+    checkedAt: toIsoString(row.checked_at) || null,
+    evidenceNote: typeof row.evidence_note === 'string' ? row.evidence_note : null,
+  };
+}
+
+export function mapAuditRow(row: Record<string, unknown>): IpdNodeAuditLog {
+  return {
+    id: row.id as number | string | undefined,
+    projectWorkItemId: String(row.project_work_item_id ?? ''),
+    nodeKey: String(row.node_key ?? ''),
+    action: row.action as IpdNodeAuditLog['action'],
+    actorUserId: typeof row.actor_user_id === 'string' ? row.actor_user_id : null,
+    actorRole: String(row.actor_role ?? '研发工程师'),
+    sourceChannel: (row.source_channel as IpdNodeAuditLog['sourceChannel']) ?? 'workbench',
+    beforeJson: parseJsonObject<Record<string, unknown>>(row.before_json),
+    afterJson: parseJsonObject<Record<string, unknown>>(row.after_json),
+    idempotencyKey: typeof row.idempotency_key === 'string' ? row.idempotency_key : null,
+    createdAt: toIsoString(row.createdAt ?? row.created_at, new Date().toISOString()),
+  };
+}

@@ -1,0 +1,343 @@
+import type { Database } from '@nocobase/database';
+import { z } from 'zod';
+import {
+  calculateFirstPassYield,
+  PILOT_BATCH_STATUSES,
+  PILOT_PHASE_ORDER,
+  PILOT_PHASES,
+  PRODUCT_SAP_CODE_REGEX,
+  validatePilotQuantities,
+  type PilotBatchListFilter,
+  type PilotBatchListResponse,
+  type PilotBatchRecord,
+  type PilotBatchStatus,
+  type PilotPhase,
+  type PilotYieldPhaseSummary,
+  type PilotYieldTrendPoint,
+  type PilotYieldTrendResponse,
+} from '../../shared/doc-rma-pilot/index';
+import {
+  assertCasAffectedOne,
+  assertDocRmaWriteAuthorized,
+  assertRecordStringsPiiFree,
+  buildLockTxOpts,
+  buildTxOpts,
+  DocRmaPilotError,
+  runInTransaction,
+  sanitizePlainText,
+  toIsoString,
+  toPlain,
+  type DocRmaPilotActor,
+} from './errors';
+
+const PilotBatchUpsertSchema = z.object({
+  id: z.coerce.number().int().positive().optional(),
+  batch_code: z.string().trim().min(3, '请填写试制批次号').max(80),
+  project_id: z.union([z.coerce.number().int().positive(), z.null()]).optional(),
+  product_sap_code: z.string().trim().min(2, '请填写产品 SAP 料号').max(80),
+  phase: z.enum(PILOT_PHASES),
+  planned_qty: z.coerce.number().int(),
+  built_qty: z.coerce.number().int(),
+  passed_qty: z.coerce.number().int(),
+  hw_rev: z.string().trim().max(64).optional().default(''),
+  fw_version: z.string().trim().max(64).optional().default(''),
+  status: z.enum(PILOT_BATCH_STATUSES).optional().default('planned'),
+  summary_notes: z.string().trim().max(4000).optional().default(''),
+  owner_name: z.string().trim().max(120).optional(),
+  expected_lock_version: z.coerce.number().int().positive().optional(),
+});
+
+function getPilotModel(db: Database) {
+  const col = db.getCollection('rd_pilot_batches');
+  if (!col?.model) {
+    throw new DocRmaPilotError('COLLECTION_MISSING', 500, 'rd_pilot_batches 数据表尚未注册');
+  }
+  return col.model;
+}
+
+export function mapPilotBatchRow(raw: Record<string, any>): PilotBatchRecord {
+  const built = Number(raw.built_qty ?? 0);
+  const passed = Number(raw.passed_qty ?? 0);
+  return {
+    id: Number(raw.id ?? 0),
+    batch_code: String(raw.batch_code ?? ''),
+    project_id:
+      raw.project_id !== null && raw.project_id !== undefined ? Number(raw.project_id) : null,
+    product_sap_code: String(raw.product_sap_code ?? ''),
+    phase: (raw.phase || 'EVT') as PilotPhase,
+    planned_qty: Number(raw.planned_qty ?? 0),
+    built_qty: built,
+    passed_qty: passed,
+    first_pass_yield:
+      raw.first_pass_yield !== null && raw.first_pass_yield !== undefined
+        ? Number(raw.first_pass_yield)
+        : calculateFirstPassYield(passed, built),
+    hw_rev: String(raw.hw_rev ?? ''),
+    fw_version: String(raw.fw_version ?? ''),
+    status: (raw.status || 'planned') as PilotBatchStatus,
+    summary_notes: String(raw.summary_notes ?? ''),
+    owner_name: String(raw.owner_name ?? '试产负责人'),
+    lock_version: Number(raw.lock_version ?? 1),
+    created_by_name: String(raw.created_by_name ?? '试产负责人'),
+    created_at: toIsoString(raw.created_at ?? raw.createdAt),
+    updated_at: toIsoString(raw.updated_at ?? raw.updatedAt),
+  };
+}
+
+export async function listPilotBatches(
+  db: Database,
+  filter: PilotBatchListFilter = {},
+): Promise<PilotBatchListResponse> {
+  const model = getPilotModel(db);
+  const all = (await model.findAll({ order: [['id', 'DESC']] })).map((r: any) =>
+    mapPilotBatchRow(toPlain(r)),
+  );
+
+  const q = (filter.q ?? '').trim().toLowerCase();
+  const prodSap = (filter.product_sap_code ?? '').trim().toLowerCase();
+  const phase = (filter.phase ?? '').trim();
+  const status = (filter.status ?? '').trim();
+
+  const rows = all.filter((item) => {
+    if (filter.project_id !== undefined && item.project_id !== filter.project_id) return false;
+    if (prodSap && item.product_sap_code.toLowerCase() !== prodSap) return false;
+    if (phase && phase !== 'ALL' && item.phase !== phase) return false;
+    if (status && status !== 'ALL' && item.status !== status) return false;
+    if (q) {
+      const hit =
+        item.batch_code.toLowerCase().includes(q) ||
+        item.product_sap_code.toLowerCase().includes(q) ||
+        item.hw_rev.toLowerCase().includes(q) ||
+        item.fw_version.toLowerCase().includes(q) ||
+        item.summary_notes.toLowerCase().includes(q);
+      if (!hit) return false;
+    }
+    return true;
+  });
+
+  let totalPlanned = 0;
+  let totalBuilt = 0;
+  let totalPassed = 0;
+  let passedBatchCount = 0;
+  let holdBatchCount = 0;
+
+  for (const r of rows) {
+    totalPlanned += r.planned_qty;
+    totalBuilt += r.built_qty;
+    totalPassed += r.passed_qty;
+    if (r.status === 'passed') passedBatchCount += 1;
+    if (r.status === 'hold') holdBatchCount += 1;
+  }
+
+  return {
+    rows,
+    total: rows.length,
+    summary: {
+      totalPlanned,
+      totalBuilt,
+      totalPassed,
+      avgFirstPassYield: calculateFirstPassYield(totalPassed, totalBuilt),
+      passedBatchCount,
+      holdBatchCount,
+    },
+  };
+}
+
+const PILOT_WRITE_FIELD_LABELS: Record<string, string> = {
+  batch_code: '试制批次号',
+  product_sap_code: '产品 SAP 料号',
+  hw_rev: '硬件版本',
+  fw_version: '固件版本',
+  summary_notes: '试制总结备注',
+  owner_name: '试制责任角色',
+  created_by_name: '创建角色',
+};
+
+export async function upsertPilotBatch(
+  db: Database,
+  input: unknown,
+  actor: DocRmaPilotActor,
+): Promise<PilotBatchRecord> {
+  assertDocRmaWriteAuthorized(actor, '维护样机试制批次');
+
+  const parsed = PilotBatchUpsertSchema.safeParse(input);
+  if (!parsed.success) {
+    throw new DocRmaPilotError('INVALID_PILOT_BATCH', 400, '样机试制批次参数校验失败', {
+      issues: parsed.error.issues.slice(0, 8),
+    });
+  }
+  const data = parsed.data;
+  const qtyError = validatePilotQuantities(data.planned_qty, data.built_qty, data.passed_qty);
+  if (qtyError) {
+    throw new DocRmaPilotError('INVALID_PILOT_QUANTITIES', 400, qtyError, {
+      planned_qty: data.planned_qty,
+      built_qty: data.built_qty,
+      passed_qty: data.passed_qty,
+    });
+  }
+
+  const cleanSapCode = sanitizePlainText(data.product_sap_code);
+  const cleanBatchCode = sanitizePlainText(data.batch_code).toUpperCase();
+  const cleanHwRev = sanitizePlainText(data.hw_rev);
+  const cleanFwVersion = sanitizePlainText(data.fw_version);
+  const cleanNotes = sanitizePlainText(data.summary_notes);
+  const cleanOwner = sanitizePlainText(data.owner_name ?? '') || sanitizePlainText(actor.name);
+  const cleanActorName = sanitizePlainText(actor.name);
+
+  const sharedWritePayload = {
+    project_id: data.project_id ?? null,
+    product_sap_code: cleanSapCode,
+    phase: data.phase,
+    planned_qty: data.planned_qty,
+    built_qty: data.built_qty,
+    passed_qty: data.passed_qty,
+    first_pass_yield: calculateFirstPassYield(data.passed_qty, data.built_qty),
+    hw_rev: cleanHwRev,
+    fw_version: cleanFwVersion,
+    status: data.status,
+    summary_notes: cleanNotes,
+    owner_name: cleanOwner,
+  };
+  assertRecordStringsPiiFree(
+    { ...sharedWritePayload, batch_code: cleanBatchCode, created_by_name: cleanActorName },
+    PILOT_WRITE_FIELD_LABELS,
+  );
+  if (!PRODUCT_SAP_CODE_REGEX.test(cleanSapCode)) {
+    throw new DocRmaPilotError('INVALID_PRODUCT_SAP_CODE', 400, '产品 SAP 料号格式不合法（仅允许字母、数字、点、短横线或下划线）');
+  }
+
+  const model = getPilotModel(db);
+  const nowIso = new Date().toISOString();
+
+  return runInTransaction(db, async (tx) => {
+    if (data.project_id !== null && data.project_id !== undefined) {
+      const projCol = db.getCollection('rd_projects');
+      if (!projCol?.model) {
+        throw new DocRmaPilotError('PROJECTS_COLLECTION_MISSING', 500, 'rd_projects 项目表尚未注册，拒绝绑定试制项目');
+      }
+      const projRow = await projCol.model.findOne({ where: { id: data.project_id }, ...buildTxOpts(tx) });
+      if (!projRow) {
+        throw new DocRmaPilotError('PROJECT_NOT_FOUND', 404, `未找到关联研发项目 #${data.project_id}`);
+      }
+    }
+    if (data.id === undefined) {
+      const dup = await model.findOne({
+        where: { batch_code: cleanBatchCode },
+        ...buildLockTxOpts(tx),
+      });
+      if (dup) {
+        throw new DocRmaPilotError('DUPLICATE_PILOT_BATCH_CODE', 409, `试制批次号已存在：${cleanBatchCode}`);
+      }
+
+      const createPayload = {
+        batch_code: cleanBatchCode,
+        ...sharedWritePayload,
+        lock_version: 1,
+        created_by_name: cleanActorName,
+        created_at: nowIso,
+        updated_at: nowIso,
+      };
+      assertRecordStringsPiiFree(createPayload, PILOT_WRITE_FIELD_LABELS);
+      const created = await model.create(createPayload, buildTxOpts(tx));
+      return mapPilotBatchRow(toPlain(created));
+    }
+
+    const existingRow = await model.findOne({ where: { id: data.id }, ...buildLockTxOpts(tx) });
+    if (!existingRow) {
+      throw new DocRmaPilotError('PILOT_BATCH_NOT_FOUND', 404, `未找到试制批次 #${data.id}`);
+    }
+    const existing = toPlain(existingRow);
+    const currentLock = Number(existing.lock_version ?? 1);
+    if (data.expected_lock_version === undefined || data.expected_lock_version !== currentLock) {
+      throw new DocRmaPilotError(
+        'OPTIMISTIC_LOCK_CONFLICT',
+        409,
+        `试制批次 ${existing.batch_code} 已被并发修改，请刷新后重试`,
+        { id: data.id, currentLockVersion: currentLock, expectedLockVersion: data.expected_lock_version },
+      );
+    }
+
+    const updatePayload = {
+      ...sharedWritePayload,
+      lock_version: currentLock + 1,
+      updated_at: nowIso,
+    };
+    assertRecordStringsPiiFree(updatePayload, PILOT_WRITE_FIELD_LABELS);
+    const updateRes = await model.update(updatePayload, {
+      where: { id: data.id, lock_version: currentLock },
+      ...buildTxOpts(tx),
+    });
+    assertCasAffectedOne(updateRes, `试制批次 ${existing.batch_code}`, currentLock);
+
+    const refreshed = await model.findOne({ where: { id: data.id }, ...buildTxOpts(tx) });
+    return mapPilotBatchRow(toPlain(refreshed));
+  });
+}
+
+export async function getPilotYieldTrend(
+  db: Database,
+  filter: { project_id?: number; product_sap_code?: string } = {},
+): Promise<PilotYieldTrendResponse> {
+  const model = getPilotModel(db);
+  const all = (await model.findAll({ order: [['id', 'ASC']] })).map((r: any) =>
+    mapPilotBatchRow(toPlain(r)),
+  );
+  const prodSap = (filter.product_sap_code ?? '').trim().toLowerCase();
+
+  const matched = all
+    .filter((b) => {
+      if (filter.project_id !== undefined && b.project_id !== filter.project_id) return false;
+      if (prodSap && b.product_sap_code.toLowerCase() !== prodSap) return false;
+      return true;
+    })
+    .sort((a, b) => {
+      const phaseDiff = (PILOT_PHASE_ORDER[a.phase] ?? 99) - (PILOT_PHASE_ORDER[b.phase] ?? 99);
+      if (phaseDiff !== 0) return phaseDiff;
+      const dateDiff = a.created_at.localeCompare(b.created_at);
+      if (dateDiff !== 0) return dateDiff;
+      return a.id - b.id;
+    });
+
+  const points: PilotYieldTrendPoint[] = matched.map((b) => ({
+    batch_id: b.id,
+    batch_code: b.batch_code,
+    phase: b.phase,
+    planned_qty: b.planned_qty,
+    built_qty: b.built_qty,
+    passed_qty: b.passed_qty,
+    first_pass_yield: b.first_pass_yield,
+    hw_rev: b.hw_rev,
+    fw_version: b.fw_version,
+    status: b.status,
+    created_at: b.created_at,
+  }));
+
+  const byPhase: PilotYieldPhaseSummary[] = PILOT_PHASES.map((phase) => {
+    const items = matched.filter((b) => b.phase === phase);
+    const totalBuilt = items.reduce((acc, b) => acc + b.built_qty, 0);
+    const totalPassed = items.reduce((acc, b) => acc + b.passed_qty, 0);
+    return {
+      phase,
+      batchCount: items.length,
+      totalBuilt,
+      totalPassed,
+      weightedYield: calculateFirstPassYield(totalPassed, totalBuilt),
+    };
+  });
+
+  const builtPoints = points.filter((p) => p.built_qty > 0);
+  const latestYield = builtPoints.length > 0 ? builtPoints[builtPoints.length - 1]!.first_pass_yield : null;
+  const deltaFromFirst =
+    builtPoints.length >= 2
+      ? Math.round((latestYield! - builtPoints[0]!.first_pass_yield) * 100) / 100
+      : null;
+
+  return {
+    project_id: filter.project_id ?? null,
+    product_sap_code: filter.product_sap_code?.trim() || null,
+    points,
+    byPhase,
+    latestYield,
+    deltaFromFirst,
+  };
+}
