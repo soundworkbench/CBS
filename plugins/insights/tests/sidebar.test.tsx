@@ -82,6 +82,52 @@ describe('Insights in the shared shell', () => {
     vi.unstubAllGlobals();
   });
 
+  it('prefetches through the registry even when Insights loads first and paints each route before refresh', async () => {
+    const request = vi.fn<ApiClient['request']>(async ({ url }) => ({
+      data: { data: url.endsWith(':overview') ? overview : url.endsWith(':listDigests')
+        ? { issues: [], edition: null }
+        : { items: [], page: 1, pageSize: 15, total: 0, productFacets: { specs: [] } } },
+    }));
+    const state = { location: { pathname: '/insights', search: '' } };
+    const router = { state, subscribe: () => () => {}, navigate: vi.fn() };
+    const components = new Map<string, React.ComponentType>();
+    plugin.app = {
+      apiClient: { request }, addComponents: vi.fn(),
+      router: { router, add: (_, route) => { components.set(route.path, route.Component); } },
+    };
+    await plugin.load();
+    const registry = window.__SW_WORKBENCH_SHELL__!;
+    const prefetch = registry.getSnapshot()[0].prefetch!;
+    expect(prefetch).toBeTypeOf('function');
+    await prefetch('/insights');
+    expect(request).not.toHaveBeenCalled();
+    const permissions = menus.map(menu => menu.path);
+    const viewer = {
+      viewerKey: 'session', permissions, signal: new AbortController().signal, isCurrent: () => true,
+      bootstrap: { viewerKey: 'session', domains: [{ id: 'insights' }] },
+    };
+    Object.assign(registry, { viewerV1: { getSnapshot: () => viewer, subscribe: () => () => {} } });
+    const paths = [...permissions, '/insights/exhibitions'];
+    await Promise.all(paths.flatMap(path => [prefetch(path), prefetch(path)]));
+    // Overview and news share a digest preview, and markets has two reports.
+    expect(request).toHaveBeenCalledTimes(10);
+    expect(request.mock.calls.every(([options]) => options.skipNotify && options.signal === viewer.signal)).toBe(true);
+    request.mockRejectedValue(new Error('transient'));
+    for (const path of paths) {
+      state.location.pathname = path;
+      const Page = components.get(path)!;
+      const frames: boolean[] = [];
+      const record = () => {
+        const content = path === '/insights' ? element.querySelector('.sw-stat-grid') : element.textContent?.includes('暂无匹配记录');
+        frames.push(Boolean(content) && !element.querySelector('[aria-busy="true"], [role=alert]'));
+      };
+      await act(async () => root.render(<React.Profiler key={path} id={path} onRender={record}><Page /></React.Profiler>));
+      expect(frames[0], path).toBe(true);
+      expect(frames.every(Boolean), path).toBe(true);
+    }
+    expect(request).toHaveBeenCalledTimes(21);
+  });
+
   async function openRoute(path: string, search = '', canSync = false) {
     const registered = new Map<string, React.ComponentType>();
     const listeners = new Set<() => void>();

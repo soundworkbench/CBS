@@ -3,7 +3,7 @@ import { Skeleton, Toaster, WorkbenchPageHeader, WorkbenchPageShell } from '@sou
 import { currentViewer } from './viewer';
 import { Plugin } from '@nocobase/client';
 import { createWorkbenchRegistry, type WorkbenchRegistry } from '../shared/workbench-registry';
-import { getRuntime, InsightsRuntime, prefetchInsights, useLocation, useReadSession, type ApiClient } from './api';
+import { disposeReads, getRuntime, InsightsRuntime, prefetchInsights, useLocation, useReadSession, type ApiClient } from './api';
 import { DataAccess } from './data-access';
 import { ActionLink } from './components';
 import { Segments } from './catalog-ui';
@@ -145,13 +145,14 @@ export class PluginInsightsWorkbenchClient extends Plugin {
       const registry = browser.__SW_WORKBENCH_SHELL__ ??= createWorkbenchRegistry();
       if (!registry.getSnapshot().some(({ id }) => id === WorkbenchRegistration.id)) {
         const prefetch = (path: string) => prefetchInsights(app.apiClient, path);
-        const unregister = registry.register(registry.supportsPrefetch
+        const unregister = registry.register(registry.supportsPrefetch && app.apiClient
           ? { ...WorkbenchRegistration, prefetch } : WorkbenchRegistration);
         const pageHide = (event: PageTransitionEvent) => {
           if (!event.persisted) this.clearWorkbenchRegistration();
         };
         this.unregisterWorkbench = () => {
           browser.removeEventListener('pagehide', pageHide);
+          if (app.apiClient) disposeReads(app.apiClient);
           unregister();
         };
         browser.addEventListener('pagehide', pageHide);

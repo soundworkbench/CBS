@@ -1,6 +1,6 @@
 import React from 'react';
 import { createViewerCache, isRequestCancellation } from '@soundworkbench/workbench-kit';
-import { currentViewer, viewerStore, landingReads, landingKeys, readParams, type InsightsViewer, type ReadAction } from './viewer';
+import { canPrefetch, currentViewer, retireViewer, viewerStore, landingReads, landingKeys, readParams, type InsightsViewer, type ReadAction } from './viewer';
 import type { Json, JsonObject, SyncSection } from '../server/sync/contracts';
 import type { CompanyActivity, TenderStage } from '../shared/catalog';
 import { BEIJING_OFFSET, isCalendarDate, parseBeijingTime } from '../shared/beijing-time';
@@ -131,6 +131,9 @@ const cancelled = () => Object.assign(new Error('请求已取消'), { code: 'ERR
 export async function request<T>(api: ApiClient, action: string, method: 'get' | 'post', values?: object, signal?: AbortSignal): Promise<T> {
   const viewer = currentViewer();
   if (viewer === null || signal?.aborted) throw cancelled();
+  const store = readSession(api);
+  const session = store.snapshot();
+  const active = () => viewer === currentViewer() && session === store.snapshot() && !signal?.aborted;
   const options: Parameters<ApiClient['request']>[0] = {
     url: 'insightsWorkbench:' + action, method, signal: signal ?? viewer?.signal, skipNotify: true,
     ...(method === 'get' ? { params: values, timeout: 30_000 } : { data: values }),
@@ -138,11 +141,11 @@ export async function request<T>(api: ApiClient, action: string, method: 'get' |
   const response = await api.request(options).catch((error: { code?: string } | undefined) => {
     if (viewer && isRequestCancellation(error)) throw error;
     // An interrupted response can fail in the browser after the server has sent headers.
-    if (method === 'get' && !options.signal?.aborted && viewer === currentViewer() &&
+    if (method === 'get' && active() &&
         (error?.code === 'ERR_NETWORK' || isRequestCancellation(error))) {
       return api.request(options).catch((failure: unknown) => {
         // A live reader with two interrupted responses still needs actionable feedback.
-        if (!viewer && isRequestCancellation(failure) && !options.signal?.aborted && viewer === currentViewer()) {
+        if (!viewer && isRequestCancellation(failure) && active()) {
           throw Object.assign(new Error('读取已中断，请重试'), { code: 'read_interrupted' });
         }
         throw failure;
@@ -150,8 +153,8 @@ export async function request<T>(api: ApiClient, action: string, method: 'get' |
     }
     throw error;
   });
-  if (viewer !== currentViewer()) throw cancelled();
-  if (method === 'post' && viewer) readSession(api).invalidate();
+  if (!active()) throw cancelled();
+  if (method === 'post' && viewer) store.invalidate();
   const body = response?.data;
   if (body && typeof body === 'object' && 'data' in body) return body.data as T;
   throw Object.assign(new Error('Invalid workbench response'), { code: 'invalid_insights_response' });
@@ -178,60 +181,87 @@ function createReadSession(api: ApiClient) {
   let authenticator = api.auth?.authenticator;
   const listeners = new Set<() => void>();
   let disconnect: (() => void) | undefined;
+  function reset() {
+    invalidate();
+    session = ++nextSession;
+    const reads = pendingReads.get(api);
+    pendingReads.delete(api);
+    for (const read of reads?.values() ?? []) read.controller.abort();
+  }
   function snapshot() {
     const auth = api.auth;
     const nextViewer = currentViewer();
     if (viewer !== nextViewer || token !== auth?.token || role !== auth?.role || authenticator !== auth?.authenticator) {
-      invalidate();
+      reset();
       viewer = nextViewer;
       token = auth?.token;
       role = auth?.role;
       authenticator = auth?.authenticator;
-      session = ++nextSession;
-      const reads = pendingReads.get(api);
-      pendingReads.delete(api);
-      for (const read of reads?.values() ?? []) read.controller.abort();
     }
     return session;
   }
-  const notify = () => { snapshot(); for (const listener of listeners) listener(); };
+  function disconnectIfIdle() {
+    if (listeners.size || viewer) return;
+    disconnect?.();
+    disconnect = undefined;
+  }
+  function notify() {
+    snapshot();
+    for (const listener of listeners) listener();
+    disconnectIfIdle();
+  }
+  function signOut() {
+    retireViewer();
+    reset();
+    notify();
+  }
+  // A shell hover can populate the cache before any React component mounts.
+  // Keep watching the host for the lifetime of that viewer, including menu gaps.
+  function watch() {
+    if (disconnect) return;
+    const auth = api.auth;
+    const restore = (['setToken', 'setRole', 'setAuthenticator'] as const).flatMap((method) => {
+      const original = auth?.[method];
+      if (!auth || !original) return [];
+      const own = Object.getOwnPropertyDescriptor(auth, method);
+      // NocoBase 2.2.57 emits a token event but the role setter is silent.
+      auth[method] = function observeChange(this: HostAuth, value: string | null) {
+        original.call(this, value);
+        notify();
+      };
+      const installed = auth[method];
+      return [() => {
+        if (auth[method] !== installed) return;
+        if (own) Object.defineProperty(auth, method, own);
+        else delete auth[method];
+      }];
+    });
+    const unsubscribe = viewerStore()?.subscribe(notify);
+    const bus = api.app?.eventBus;
+    bus?.addEventListener('auth:tokenChanged', notify);
+    bus?.addEventListener('auth:signOut', signOut);
+    if (typeof window !== 'undefined') window.addEventListener('storage', notify);
+    disconnect = () => {
+      unsubscribe?.();
+      for (const reset of restore) reset();
+      bus?.removeEventListener('auth:tokenChanged', notify);
+      bus?.removeEventListener('auth:signOut', signOut);
+      if (typeof window !== 'undefined') window.removeEventListener('storage', notify);
+    };
+  }
   return {
-    snapshot, invalidate, cache,
+    snapshot, invalidate, cache, watch,
     subscribe(listener: () => void) {
-      if (listeners.size === 0) {
-        const auth = api.auth;
-        const restore = (['setToken', 'setRole', 'setAuthenticator'] as const).flatMap((method) => {
-          const original = auth?.[method];
-          if (!auth || !original) return [];
-          const own = Object.getOwnPropertyDescriptor(auth, method);
-          // NocoBase 2.2.57 emits a token event but the role setter is silent.
-          auth[method] = function observeChange(this: HostAuth, value: string | null) {
-            original.call(this, value);
-            notify();
-          };
-          const installed = auth[method];
-          return [() => {
-            if (auth[method] !== installed) return;
-            if (own) Object.defineProperty(auth, method, own);
-            else delete auth[method];
-          }];
-        });
-        const unsubscribe = viewerStore()?.subscribe(notify);
-        const bus = api.app?.eventBus;
-        bus?.addEventListener('auth:tokenChanged', notify);
-        if (typeof window !== 'undefined') window.addEventListener('storage', notify);
-        disconnect = () => {
-          unsubscribe?.();
-          for (const reset of restore) reset();
-          bus?.removeEventListener('auth:tokenChanged', notify);
-          if (typeof window !== 'undefined') window.removeEventListener('storage', notify);
-        };
-      }
+      watch();
       listeners.add(listener);
       return () => {
         listeners.delete(listener);
-        if (!listeners.size) disconnect?.();
+        disconnectIfIdle();
       };
+    },
+    dispose() {
+      disconnect?.();
+      reset();
     },
   };
 }
@@ -243,6 +273,11 @@ function readSession(api: ApiClient) {
   if (!store) readSessions.set(api, store = createReadSession(api));
   return store;
 }
+export function disposeReads(api: ApiClient) {
+  readSessions.get(api)?.dispose();
+  readSessions.delete(api);
+}
+
 const emptySession = () => 0;
 const subscribeEmptySession = () => () => {};
 
@@ -298,6 +333,7 @@ function subscribeRead(api: ApiClient, action: string, params: string, refresh: 
 function refreshLanding(api: ApiClient, viewer: InsightsViewer, action: ReadAction, params: string) {
   const store = readSession(api);
   const session = store.snapshot();
+  store.watch();
   const cache = store.cache;
   const key = action + params;
   return cache.refresh(viewer, key, async signal => {
@@ -306,7 +342,7 @@ function refreshLanding(api: ApiClient, viewer: InsightsViewer, action: ReadActi
       return await request(api, action, 'get', JSON.parse(params) as object, signal);
     } catch (error) {
       const status = (error as { response?: { status?: number } })?.response?.status;
-      if (status === 401 || status === 403) cache.delete(viewer, key);
+      if ((status === 401 || status === 403) && session === store.snapshot()) cache.delete(viewer, key);
       throw error;
     }
   });
@@ -315,8 +351,8 @@ function refreshLanding(api: ApiClient, viewer: InsightsViewer, action: ReadActi
 export async function prefetchInsights(api: ApiClient, path: string) {
   const viewer = currentViewer();
   const reads = landingReads.get(path);
-  if (!viewer || !reads || !viewer.permissions.includes(path)) return;
-  await Promise.all(reads.map(([action, values]) => refreshLanding(api, viewer, action, readParams(values))));
+  if (!viewer || !reads || !canPrefetch(viewer, path)) return;
+  await Promise.allSettled(reads.map(([action, values]) => refreshLanding(api, viewer, action, readParams(values))));
 }
 
 export function useRead<T>(action: ReadAction, values: object | null = {}, refresh = 0, retainOnRefresh = false) {
