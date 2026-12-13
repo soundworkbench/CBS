@@ -194,11 +194,11 @@ describe('runtime-config client helpers', () => {
     expect(document.documentElement.getAttribute('data-sw-brand')).toBe('Demo Corp');
   });
 
-  it('applies domain overrides, ordering, disabled flag, and landingByRole to bootstrap', () => {
+  it('applies domain overrides (displayTitle > displayName), ordering, disabled flag, and landingByRole to bootstrap', () => {
     const cfg: RuntimeConfig = {
       ...DEFAULT_RUNTIME_CONFIG,
       domains: {
-        rd: { displayName: 'Engineering Center', shortName: 'Eng', order: 0, enabled: true },
+        rd: { displayTitle: '研发工作台', displayName: 'Fallback RD', shortName: '研发', order: 0, enabled: true },
         hub: { displayName: 'Operations', shortName: 'Ops', order: 1, enabled: true },
       },
       landingByRole: {
@@ -207,8 +207,9 @@ describe('runtime-config client helpers', () => {
     };
     const next = applyRuntimeConfigToBootstrap(sampleBootstrap, cfg);
     expect(next.domains.map((d) => d.id)).toEqual(['rd', 'hub']);
-    expect(next.domains[0]?.displayTitle).toBe('Engineering Center');
-    expect(next.domains[0]?.shortName).toBe('Eng');
+    expect(next.domains[0]?.displayTitle).toBe('研发工作台');
+    expect(next.domains[0]?.shortName).toBe('研发');
+    expect(next.domains[1]?.displayTitle).toBe('Operations');
     expect(next.defaultLandingPath).toBe('/rd');
   });
 
@@ -519,5 +520,91 @@ describe('unauthenticated redirect and Cookie/OIDC session support', () => {
 
     await waitFor(() => expect(document.querySelector('[data-sw-view="platform"]')).not.toBeNull());
     await waitFor(() => expect(document.querySelector('[data-sw-view="platform"] .cry-ont-root')).not.toBeNull());
+    expect(document.querySelector('.sw-search-trigger')?.textContent).toContain('全局搜索');
+    expect(document.querySelector('.sw-inbox-trigger')?.textContent).toContain('待办');
+    expect(document.querySelector('[data-sw-view="platform"] h1')?.textContent).toBe('实体映射台账');
+  });
+
+  it('redirects /ontology-workbench and /ontology-workbench/* to /platform* with zh-CN runtime copy', async () => {
+    window.history.replaceState({}, '', '/ontology-workbench/crosswalk');
+    const client = new APIClient();
+    client.auth.setToken('tok-ont-redirect');
+    client.auth.setRole('root');
+
+    const platformBootstrap: ShellBootstrap = {
+      ...sampleBootstrap,
+      roles: ['root', 'ontology_steward'],
+      domains: [
+        ...sampleBootstrap.domains,
+        {
+          id: 'platform',
+          shortName: '数智底座',
+          displayTitle: '数智底座',
+          group: 'enabling',
+          basePath: '/platform',
+          menus: [
+            { key: 'conflicts', label: '冲突审批队列', path: '/platform' },
+            { key: 'crosswalk', label: '实体映射台账', path: '/platform/crosswalk' },
+          ],
+        },
+      ],
+    };
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes('workbenchShell:runtimeConfig')) {
+          return new Response(JSON.stringify({ data: { ...DEFAULT_RUNTIME_CONFIG, locale: 'zh-CN' } }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        if (url.includes('auth:check')) {
+          return new Response(JSON.stringify({ data: { id: 'u-1', nickname: 'Steward' } }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        if (url.includes('workbenchShell:bootstrap')) {
+          return new Response(JSON.stringify({ data: platformBootstrap }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        if (url.includes('ontologyWorkbench:session')) {
+          return new Response(
+            JSON.stringify({ data: { actor: { id: 'u-1', roles: ['root', 'ontology_steward'] }, confirmationRequired: false } }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+        if (url.includes('ontologyWorkbench:')) {
+          return new Response(
+            JSON.stringify({ data: { items: [], nextOffset: null } }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+        return new Response(JSON.stringify({ data: {} }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }),
+    );
+
+    render(
+      <APIClientProvider client={client}>
+        <RuntimeConfigProvider>
+          <CurrentUserProvider>
+            <MemoryRouter initialEntries={['/ontology-workbench/crosswalk']}>
+              <WorkbenchAppShell />
+            </MemoryRouter>
+          </CurrentUserProvider>
+        </RuntimeConfigProvider>
+      </APIClientProvider>,
+    );
+
+    await waitFor(() => expect(document.querySelector('[data-sw-view="platform"] .cry-ont-root')).not.toBeNull());
+    expect(document.querySelector('.sw-shell-root')?.getAttribute('data-sw-domain')).toBe('platform');
+    expect(document.querySelector('[data-sw-view="platform"] h1')?.textContent).toBe('实体映射台账');
   });
 });

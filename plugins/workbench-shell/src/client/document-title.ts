@@ -16,8 +16,8 @@ export function workbenchTitle(domain: WorkbenchDomain, chinese = inChinese, bra
   return normalizeDocumentTitle(`${localized ?? domain.displayTitle ?? domain.shortName} - ${effectiveBrand}`);
 }
 
-export function maintainWorkbenchTitle(domain: WorkbenchDomain, brandName?: string): () => void {
-  return maintainTitle(workbenchTitle(domain, inChinese, brandName), () => pathWithin(window.location.pathname, domain.basePath));
+export function maintainWorkbenchTitle(domain: WorkbenchDomain, brandName?: string, chinese = inChinese): () => void {
+  return maintainTitle(workbenchTitle(domain, chinese, brandName), () => pathWithin(window.location.pathname, domain.basePath));
 }
 
 export function maintainTitle(title: string, active: () => boolean = () => true): () => void {

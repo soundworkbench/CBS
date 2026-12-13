@@ -56,6 +56,13 @@ function LandingRedirect({ session }: { session: ShellBootstrap | null }) {
   return <Navigate to={destination} replace />;
 }
 
+function OntologyLegacyRedirect() {
+  const location = useLocation();
+  const rawSuffix = location.pathname.slice('/ontology-workbench'.length);
+  const suffix = rawSuffix === '/' ? '' : rawSuffix;
+  return <Navigate to={`/platform${suffix}${location.search}${location.hash}`} replace />;
+}
+
 function DomainRouteFallback() {
   return <div className="sw-route-fallback" data-sw-route-pending="true" style={{ minHeight: '240px' }} />;
 }
@@ -279,6 +286,13 @@ export function WorkbenchAppShell() {
     return <LandingRedirect session={effectiveSession} />;
   }
 
+  if (
+    location.pathname === '/ontology-workbench' ||
+    location.pathname.startsWith('/ontology-workbench/')
+  ) {
+    return <OntologyLegacyRedirect />;
+  }
+
   const viewerBoundaryKey = `${effectiveSession.viewerKey ?? 'anon'}:${sessionIdentityKey ?? 'none'}`;
 
   return (
@@ -289,6 +303,7 @@ export function WorkbenchAppShell() {
       location={fullLocation}
       navigate={handleNavigate}
       brandName={runtimeConfig.brandName}
+      locale={runtimeConfig.locale}
       verified
     >
       <Suspense fallback={<DomainRouteFallback />}>
@@ -297,8 +312,9 @@ export function WorkbenchAppShell() {
           <Route path="/planning/*" element={<PlanningView />} />
           <Route path="/insights/*" element={<InsightsView />} />
           <Route path="/rd/*" element={<RdView />} />
-          <Route path="/platform/*" element={<PlatformView />} />
-          <Route path="/ontology-workbench/*" element={<PlatformView />} />
+          <Route path="/platform/*" element={<PlatformView locale={runtimeConfig.locale} />} />
+          <Route path="/ontology-workbench" element={<OntologyLegacyRedirect />} />
+          <Route path="/ontology-workbench/*" element={<OntologyLegacyRedirect />} />
           <Route path="/" element={<LandingRedirect session={effectiveSession} />} />
           <Route path="/my/*" element={<LandingRedirect session={effectiveSession} />} />
           <Route path="/workbench/*" element={<LandingRedirect session={effectiveSession} />} />

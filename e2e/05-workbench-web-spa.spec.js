@@ -101,6 +101,12 @@ test.describe('Phase 4A: Standalone Vite workbench-web SPA', () => {
     expect(runtimeChecks.bodyText).toContain('Synthetic Operations');
     expect(runtimeChecks.mainText).toContain('Operations Center');
     expect(runtimeChecks.mainText).toContain('刷新');
+    expect(await page.locator('.sw-team-switcher').textContent()).toBe('Synthetic Operations');
+    expect(await page.locator('.sw-search-trigger').textContent()).toContain('全局搜索');
+    expect(await page.locator('.sw-inbox-trigger').textContent()).toContain('待办');
+    await page.locator('.sw-team-switcher').click();
+    expect(await page.locator('#sw-workbench-switcher [data-slot="dropdown-menu-label"]').textContent()).toBe('切换工作台');
+    await page.keyboard.press('Escape');
     expect(legacyAssetUrls).toEqual([]);
     expect(immutableHeaders.length).toBeGreaterThan(0);
     for (const item of immutableHeaders) {
@@ -146,13 +152,27 @@ test.describe('Phase 4A: Standalone Vite workbench-web SPA', () => {
     await page.waitForSelector('[data-sw-view="rd"]');
     expect([...loadedChunks].some((f) => f.startsWith('RdView-'))).toBe(true);
 
-    // /platform & /platform/crosswalk
+    // /platform & /platform/crosswalk (full zh-CN runtime copy)
     await page.goto(`${serverHandle.baseUrl}/platform`, { waitUntil: 'networkidle' });
-    await page.waitForSelector('[data-sw-view="platform"]');
+    await page.waitForSelector('[data-sw-view="platform"] .cry-ont-root');
     expect([...loadedChunks].some((f) => f.startsWith('PlatformView-'))).toBe(true);
+    expect(await page.locator('.sw-team-switcher').textContent()).toBe('数智底座');
+    expect(await page.locator('[data-sw-view="platform"] h1').textContent()).toBe('冲突审批队列');
 
     await page.goto(`${serverHandle.baseUrl}/platform/crosswalk`, { waitUntil: 'networkidle' });
-    await page.waitForSelector('[data-sw-view="platform"]');
+    await page.waitForSelector('[data-sw-view="platform"] .cry-ont-root');
+    expect(await page.locator('[data-sw-view="platform"] h1').textContent()).toBe('实体映射台账');
+
+    // /ontology-workbench and /ontology-workbench/* auto-redirect to /platform*
+    await page.goto(`${serverHandle.baseUrl}/ontology-workbench`, { waitUntil: 'networkidle' });
+    await page.waitForSelector('[data-sw-view="platform"] .cry-ont-root');
+    expect(new URL(page.url()).pathname).toBe('/platform');
+    expect(await page.locator('[data-sw-view="platform"] h1').textContent()).toBe('冲突审批队列');
+
+    await page.goto(`${serverHandle.baseUrl}/ontology-workbench/crosswalk`, { waitUntil: 'networkidle' });
+    await page.waitForSelector('[data-sw-view="platform"] .cry-ont-root');
+    expect(new URL(page.url()).pathname).toBe('/platform/crosswalk');
+    expect(await page.locator('[data-sw-view="platform"] h1').textContent()).toBe('实体映射台账');
 
     expect(pageErrors).toEqual([]);
     expect(consoleErrors).toEqual([]);

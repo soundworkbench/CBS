@@ -21,25 +21,34 @@ import { isPriceFreeSearchResult } from '../shared/search-privacy';
 import { menuLinks, invokePrefetch, invokePending, invokeSearch, pathWithin, shellPath, shellSearchResultSchema, type ShellBootstrap, type ShellPendingSummary, type ShellPreferences,
   type ShellSearchResult, type WorkbenchDomain, type WorkbenchRegistration } from '../shared/registration';
 
-const words = inChinese ? {
-  workspace: '切换工作台', settings: '设置', systemSettings: '系统设置', search: '全局搜索', placeholder: '搜索菜单、产品型号、物料或实体编号',
-  start: '快捷操作', noResults: '未找到匹配结果', searchFailed: '部分搜索结果暂不可用', loading: '正在搜索…', result: '搜索结果',
-  pending: '待办', inbox: '待办收件箱', noPending: '暂无待办', all: '全部', filterByWorkbench: '按工作台筛选待办', close: '关闭', profile: '个人信息', defaultHome: '默认首页',
-  description: '管理首页、主题和已授权的设置。', roleDefault: '按岗位自动选择', theme: '主题', system: '跟随系统', light: '浅色', dark: '深色',
-  logout: '退出登录', confirm: '确定退出当前账号？', cancel: '取消', saveFailed: '保存失败，请重试',
-  signOutFailed: '退出失败，请重试', move: '选择', open: '打开', dismiss: '关闭',
-  collapse: '折叠侧栏', expand: '展开侧栏',
-} : {
-  workspace: 'Switch workbench', settings: 'Settings', systemSettings: 'System settings', search: 'Global search',
-  placeholder: 'Search menus, models, parts or entity IDs',
-  start: 'Quick actions', noResults: 'No matching results', searchFailed: 'Some search results are unavailable', loading: 'Searching…',
-  result: 'Search results', pending: 'Inbox', inbox: 'Pending inbox', noPending: 'No pending items', all: 'All', filterByWorkbench: 'Filter pending items by workbench', close: 'Close',
-  profile: 'Profile', defaultHome: 'Default home', roleDefault: 'Choose by role', theme: 'Theme',
-  description: 'Manage your home, theme and available settings.', system: 'System', light: 'Light', dark: 'Dark', logout: 'Sign out', confirm: 'Sign out of this account?',
-  cancel: 'Cancel', saveFailed: 'Could not save preferences', signOutFailed: 'Could not sign out',
-  move: 'Select', open: 'Open', dismiss: 'Close',
-  collapse: 'Collapse sidebar', expand: 'Expand sidebar',
-};
+function isChineseLocale(locale?: string): boolean {
+  return typeof locale === 'string' && locale.trim()
+    ? locale.trim().toLowerCase().startsWith('zh')
+    : inChinese;
+}
+
+export function shellWords(chinese: boolean) {
+  return chinese ? {
+    workspace: '切换工作台', settings: '设置', systemSettings: '系统设置', search: '全局搜索', placeholder: '搜索菜单、产品型号、物料或实体编号',
+    start: '快捷操作', noResults: '未找到匹配结果', searchFailed: '部分搜索结果暂不可用', loading: '正在搜索…', result: '搜索结果',
+    pending: '待办', inbox: '待办收件箱', noPending: '暂无待办', all: '全部', filterByWorkbench: '按工作台筛选待办', close: '关闭', profile: '个人信息', defaultHome: '默认首页',
+    description: '管理首页、主题和已授权的设置。', roleDefault: '按岗位自动选择', theme: '主题', system: '跟随系统', light: '浅色', dark: '深色',
+    logout: '退出登录', confirm: '确定退出当前账号？', cancel: '取消', saveFailed: '保存失败，请重试',
+    signOutFailed: '退出失败，请重试', move: '选择', open: '打开', dismiss: '关闭',
+    collapse: '折叠侧栏', expand: '展开侧栏',
+  } : {
+    workspace: 'Switch workbench', settings: 'Settings', systemSettings: 'System settings', search: 'Global search',
+    placeholder: 'Search menus, models, parts or entity IDs',
+    start: 'Quick actions', noResults: 'No matching results', searchFailed: 'Some search results are unavailable', loading: 'Searching…',
+    result: 'Search results', pending: 'Inbox', inbox: 'Pending inbox', noPending: 'No pending items', all: 'All', filterByWorkbench: 'Filter pending items by workbench', close: 'Close',
+    profile: 'Profile', defaultHome: 'Default home', roleDefault: 'Choose by role', theme: 'Theme',
+    description: 'Manage your home, theme and available settings.', system: 'System', light: 'Light', dark: 'Dark', logout: 'Sign out', confirm: 'Sign out of this account?',
+    cancel: 'Cancel', saveFailed: 'Could not save preferences', signOutFailed: 'Could not sign out',
+    move: 'Select', open: 'Open', dismiss: 'Close',
+    collapse: 'Collapse sidebar', expand: 'Expand sidebar',
+  };
+}
+type ShellWords = ReturnType<typeof shellWords>;
 
 const iconPaths = {
   search: 'm21 21-4.3-4.3M19 11a8 8 0 1 1-16 0 8 8 0 0 1 16 0Z',
@@ -124,8 +133,8 @@ function isPlatformDomain(domain: WorkbenchDomain) {
   return domain.group === 'enabling' || domain.id === 'platform';
 }
 
-function TeamSwitcherMenu({ domains, current, prefetch }: {
-  domains: WorkbenchDomain[]; current?: WorkbenchDomain; prefetch: Prefetch;
+function TeamSwitcherMenu({ domains, current, prefetch, words }: {
+  domains: WorkbenchDomain[]; current?: WorkbenchDomain; prefetch: Prefetch; words: ShellWords;
 }) {
   const order = ['hub', 'insights', 'planning', 'rd', 'isc', 'm2c', 'itr', 'ifs', 'hrm', 'capability', 'platform'];
   const rank = (domain: WorkbenchDomain) => {
@@ -157,7 +166,7 @@ function TeamSwitcherMenu({ domains, current, prefetch }: {
           >
             <DomainIcon size={14} strokeWidth={1.75} aria-hidden />
           </span>
-          <span className="flex-1 truncate">{domain.shortName}</span>
+          <span className="flex-1 truncate">{domain.shortName || domain.displayTitle}</span>
           {isCurrent && <Check size={14} strokeWidth={2} className="ml-auto shrink-0 text-primary" aria-hidden />}
         </a>
       </DropdownMenuItem>
@@ -174,9 +183,9 @@ function TeamSwitcherMenu({ domains, current, prefetch }: {
   );
 }
 
-function SearchDialog({ domains, registrations, api, close, change, shortcut, go }: {
+function SearchDialog({ domains, registrations, api, close, change, shortcut, go, words }: {
   domains: WorkbenchDomain[]; registrations: readonly WorkbenchRegistration[]; api: ShellApi;
-  close: () => void; change: (panel: Overlay) => void; shortcut: string; go(path: string): void;
+  close: () => void; change: (panel: Overlay) => void; shortcut: string; go(path: string): void; words: ShellWords;
 }) {
   const [input, setInput] = useState('');
   const [remote, setRemote] = useState<{ query: string; results: DisplayResult[]; failed: boolean }>();
@@ -266,8 +275,8 @@ function SearchDialog({ domains, registrations, api, close, change, shortcut, go
   </CommandDialog>;
 }
 
-function Inbox({ pending, domains, close }: {
-  pending: ShellPendingSummary; domains: WorkbenchDomain[]; close: () => void;
+function Inbox({ pending, domains, close, words }: {
+  pending: ShellPendingSummary; domains: WorkbenchDomain[]; close: () => void; words: ShellWords;
 }) {
   const list = useRef<HTMLUListElement>(null);
   const [selectedDomain, setSelectedDomain] = useState<string>('all');
@@ -336,9 +345,9 @@ function Inbox({ pending, domains, close }: {
   </Sheet>;
 }
 
-function Settings({ domains, current, preferences, api, busy, save, close }: {
+function Settings({ domains, current, preferences, api, busy, save, close, words }: {
   domains: WorkbenchDomain[]; current?: WorkbenchDomain; preferences: ShellPreferences; api: ShellApi; busy: boolean;
-  save: (changes: Partial<ShellPreferences>) => void; close(): void;
+  save: (changes: Partial<ShellPreferences>) => void; close(): void; words: ShellWords;
 }) {
   const homeId = React.useId();
   if (!useLiveFrame(api)) return null;
@@ -377,7 +386,7 @@ function Settings({ domains, current, preferences, api, busy, save, close }: {
   </Sheet>;
 }
 
-function Profile({ api, viewerKey }: { api: ShellApi; viewerKey?: string }) {
+function Profile({ api, viewerKey, words }: { api: ShellApi; viewerKey?: string; words: ShellWords }) {
   const [confirm, setConfirm] = useState(false);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState(false);
@@ -411,16 +420,19 @@ function InsetSidebarNav({ location, domain, prefetch }: { location: string; dom
 // The provider replaces both legacy entry routes before mounting business content.
 export function WorkbenchHome() { return null; }
 
-type ShellProps = React.PropsWithChildren<{
-  session: ShellBootstrap; api: ShellApi; location: string; navigate?(path: string): void; verified?: boolean; brandName?: string;
+export type WorkbenchShellProps = React.PropsWithChildren<{
+  session: ShellBootstrap; api: ShellApi; location: string; navigate?(path: string): void; verified?: boolean; brandName?: string; locale?: string;
 }>;
+type ShellProps = WorkbenchShellProps;
 
 export function WorkbenchShell(props: ShellProps) {
   const [open, setOpen] = useState(() => readStorage('sw.shell.sidebar.collapsed') !== 'true');
   return <SidebarProvider open={open} onOpenChange={setOpen}><ShellFrame {...props} /></SidebarProvider>;
 }
 
-function ShellFrame({ session, api, location, navigate, verified = true, brandName, children }: ShellProps) {
+function ShellFrame({ session, api, location, navigate, verified = true, brandName, locale, children }: ShellProps) {
+  const chinese = isChineseLocale(locale);
+  const words = useMemo(() => shellWords(chinese), [chinese]);
   const { open, isMobile, openMobile, setOpenMobile } = useSidebar();
   const collapsed = !open;
   const searchButton = useRef<HTMLButtonElement>(null);
@@ -439,8 +451,8 @@ function ShellFrame({ session, api, location, navigate, verified = true, brandNa
   const prefetch = usePrefetch(domains, registrations, api);
   const current = domains.find((domain) => pathWithin(location, domain.basePath));
   useBrowserEffect(() => {
-    if (api.current?.() !== false && current && typeof document !== 'undefined' && window.location) return maintainWorkbenchTitle(current, brandName);
-  }, [current, brandName, location, api]);
+    if (api.current?.() !== false && current && typeof document !== 'undefined' && window.location) return maintainWorkbenchTitle(current, brandName, chinese);
+  }, [current, brandName, chinese, location, api]);
   const shortcut = typeof navigator !== 'undefined' && /Mac|iPad|iPhone/i.test(navigator.platform) ? '⌘ K' : 'Ctrl K';
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
@@ -555,7 +567,7 @@ function ShellFrame({ session, api, location, navigate, verified = true, brandNa
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" sideOffset={4} id="sw-workbench-switcher"
         aria-label={words.workspace} className="sw-switcher w-64 min-w-56">
-        <TeamSwitcherMenu domains={domains} current={current} prefetch={prefetch} />
+        <TeamSwitcherMenu domains={domains} current={current} prefetch={prefetch} words={words} />
       </DropdownMenuContent>
     </DropdownMenu>
   </div>;
@@ -589,7 +601,7 @@ function ShellFrame({ session, api, location, navigate, verified = true, brandNa
                 <button type="button" className="sw-avatar" aria-label={words.profile}><Icon name="user" size={16} /></button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" aria-label={words.profile}>
-                <Profile api={api} viewerKey={verified ? session.viewerKey : undefined} />
+                <Profile api={api} viewerKey={verified ? session.viewerKey : undefined} words={words} />
               </DropdownMenuContent>
             </DropdownMenu>
           </div>
@@ -603,10 +615,10 @@ function ShellFrame({ session, api, location, navigate, verified = true, brandNa
     </SidebarInset>
     {error && <div className="sw-toast" role="alert">{words.saveFailed}</div>}
     {panel === 'search' && <SearchDialog domains={domains} registrations={registrations} api={api}
-      close={close} change={setPanel} shortcut={shortcut} go={go} />}
+      close={close} change={setPanel} shortcut={shortcut} go={go} words={words} />}
     {panel === 'settings' && <Settings domains={domains} current={current} api={api} busy={busy || !verified}
-      preferences={{ ...preferences, theme }} save={save} close={close} />}
-    {panel === 'inbox' && <Inbox pending={pending} domains={domains} close={close} />}
+      preferences={{ ...preferences, theme }} save={save} close={close} words={words} />}
+    {panel === 'inbox' && <Inbox pending={pending} domains={domains} close={close} words={words} />}
   </div>;
 }
 

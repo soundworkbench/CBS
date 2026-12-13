@@ -6,6 +6,7 @@ export const RUNTIME_CONFIG_CACHE_KEY = 'sw.runtime.config.swr.v1';
 
 export interface RuntimeDomainOverride {
   displayName?: string;
+  displayTitle?: string;
   shortName?: string;
   order?: number;
   icon?: string;
@@ -152,10 +153,11 @@ export function applyRuntimeConfigToBootstrap(session: ShellBootstrap, config: R
   session.domains.forEach((domain, index) => {
     const override = domainOverrides[domain.id];
     if (override?.enabled === false) return;
+    const resolvedDisplayTitle = override?.displayTitle ?? override?.displayName;
     const nextDomain: WorkbenchDomain = {
       ...domain,
       ...(override?.shortName ? { shortName: override.shortName } : {}),
-      ...(override?.displayName ? { displayTitle: override.displayName } : {}),
+      ...(resolvedDisplayTitle ? { displayTitle: resolvedDisplayTitle } : {}),
     };
     mapped.push({
       domain: nextDomain,

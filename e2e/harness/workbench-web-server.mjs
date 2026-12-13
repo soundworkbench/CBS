@@ -115,10 +115,11 @@ export const RUNTIME_CONFIG_FIXTURE = {
     },
   },
   domains: {
-    hub: { displayName: 'Synthetic Operations', shortName: 'Ops', order: 0, enabled: true },
-    planning: { displayName: 'Synthetic Planning', shortName: 'Plan', order: 1, enabled: true },
-    insights: { displayName: 'Synthetic Insights', shortName: 'Ins', order: 2, enabled: true },
-    rd: { displayName: 'Synthetic Engineering', shortName: 'Eng', order: 3, enabled: true },
+    hub: { displayTitle: 'Synthetic Operations', shortName: 'Ops', order: 0, enabled: true },
+    planning: { displayTitle: 'Synthetic Planning', shortName: 'Plan', order: 1, enabled: true },
+    insights: { displayTitle: 'Synthetic Insights', shortName: 'Ins', order: 2, enabled: true },
+    rd: { displayTitle: 'Synthetic Engineering', shortName: 'Eng', order: 3, enabled: true },
+    platform: { displayTitle: '数智底座', shortName: '数智底座', order: 4, enabled: true },
   },
   landingByRole: {
     rd_lead: 'rd',
