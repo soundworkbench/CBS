@@ -1,0 +1,167 @@
+// @vitest-environment jsdom
+import * as React from 'react'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { toast as sonner } from 'sonner'
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
+  AlertDialogTitle, AlertDialogTrigger, Checkbox, Combobox, Dialog, DialogContent, DialogDescription,
+  DialogTitle, DialogTrigger, ScrollArea, Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
+  Separator, Sheet, SheetContent, Switch, Tabs, TabsContent, TabsList, TabsTrigger, Textarea,
+  WorkbenchDataTable, toast,
+} from '../src'
+
+beforeEach(() => {
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
+  HTMLElement.prototype.scrollIntoView = vi.fn()
+  HTMLElement.prototype.hasPointerCapture = () => false
+})
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+})
+
+it('round trips an empty filter and keeps the original form value without a native select', async () => {
+  const user = userEvent.setup()
+  function Filter() {
+    const [value, setValue] = React.useState(':')
+    return <form aria-label="筛选">
+      <Select label="范围" name="scope" value={value} onValueChange={setValue}
+        options={[{ value: '', label: '全部' }, { value: ':', label: '部分' }, { value: 'x', label: '不可用', disabled: true }]} />
+    </form>
+  }
+  render(<Filter />)
+  const trigger = screen.getByRole('combobox', { name: '范围' })
+  await user.click(trigger)
+  expect(screen.getByRole('option', { name: '不可用' }).getAttribute('aria-disabled')).toBe('true')
+  await user.click(screen.getByRole('option', { name: '全部' }))
+  expect(trigger.textContent).toBe('全部')
+  expect(new FormData(document.forms[0]).get('scope')).toBe('')
+  expect(document.querySelector('select')).toBeNull()
+})
+
+it('exposes compound selection, tabs and accessible form controls', async () => {
+  const user = userEvent.setup()
+  const check = vi.fn()
+  render(<>
+    <Select defaultValue="b">
+      <SelectTrigger aria-label="项目"><SelectValue /></SelectTrigger>
+      <SelectContent><SelectItem value="b">乙</SelectItem></SelectContent>
+    </Select>
+    <Tabs defaultValue="a">
+      <TabsList aria-label="分类"><TabsTrigger value="a">甲</TabsTrigger></TabsList>
+      <TabsContent value="a">明细</TabsContent>
+    </Tabs>
+    <Checkbox aria-label="选择" checked="indeterminate" onCheckedChange={check} />
+    <Switch aria-label="开启" /><Textarea aria-label="详情" />
+    <Separator decorative={false} /><ScrollArea>说明</ScrollArea>
+  </>)
+  expect(screen.getByRole('combobox').textContent).toBe('乙')
+  expect(screen.getByRole('tab').getAttribute('aria-controls')).toBe(screen.getByRole('tabpanel').id)
+  const checkbox = screen.getByRole('checkbox')
+  expect(checkbox.getAttribute('aria-checked')).toBe('mixed')
+  await user.click(checkbox)
+  expect(check).toHaveBeenCalledWith(true)
+  await user.click(screen.getByRole('switch'))
+  expect(screen.getByRole('switch').getAttribute('aria-checked')).toBe('true')
+  expect(screen.getByRole('textbox', { name: '详情' }).tagName).toBe('TEXTAREA')
+  expect(screen.getByRole('separator')).toBeTruthy()
+  expect(screen.getByText('说明').closest('[data-slot="scroll-area"]')).toBeTruthy()
+})
+
+it('filters command options by label and commits with Enter', async () => {
+  const user = userEvent.setup()
+  const choose = vi.fn()
+  render(<Combobox label="选择项目" onValueChange={choose}
+    options={[{ value: 'a', label: 'Alpha' }, { value: 'b', label: 'Bravo' }]} />)
+  await user.click(screen.getByRole('combobox'))
+  const input = document.querySelector<HTMLInputElement>('[cmdk-input]')!
+  await user.type(input, 'Bravo')
+  expect(screen.queryByText('Alpha')).toBeNull()
+  await user.keyboard('{Enter}')
+  expect(choose).toHaveBeenCalledWith('b')
+  expect(screen.queryByRole('listbox')).toBeNull()
+})
+
+it('names modal surfaces, restores focus and focuses the safe action in confirmations', async () => {
+  const user = userEvent.setup()
+  const commit = vi.fn()
+  const view = render(<>
+    <Dialog><DialogTrigger>打开</DialogTrigger><DialogContent>
+      <DialogTitle>编辑</DialogTitle><DialogDescription>编辑详情</DialogDescription>
+    </DialogContent></Dialog>
+    <AlertDialog><AlertDialogTrigger>确认</AlertDialogTrigger><AlertDialogContent>
+      <AlertDialogTitle>继续操作</AlertDialogTitle><AlertDialogDescription>确认保存</AlertDialogDescription>
+      <AlertDialogCancel>取消</AlertDialogCancel><AlertDialogAction onClick={commit}>保存</AlertDialogAction>
+    </AlertDialogContent></AlertDialog>
+  </>)
+  const opener = screen.getByText('打开')
+  await user.click(opener)
+  expect(screen.getByRole('dialog', { name: '编辑' })).toBeTruthy()
+  await user.keyboard('{Escape}')
+  await waitFor(() => expect(document.activeElement).toBe(opener))
+  await user.click(screen.getByText('确认'))
+  expect(screen.getByRole('alertdialog', { name: '继续操作' })).toBeTruthy()
+  expect(document.activeElement).toBe(screen.getByText('取消'))
+  await user.keyboard('{Enter}')
+  expect(commit).not.toHaveBeenCalled()
+  view.rerender(<Sheet defaultOpen><SheetContent title="详情">内容</SheetContent></Sheet>)
+  expect(screen.getByRole('dialog', { name: '详情' })).toBeTruthy()
+})
+
+it('drops routine cancellations while preserving failed responses and explicit feedback', () => {
+  const report = vi.spyOn(sonner, 'error').mockReturnValue('notice')
+  toast.error(new DOMException('aborted', 'AbortError'))
+  toast.error('canceled')
+  toast.error({ code: 'ERR_CANCELED' })
+  expect(report).not.toHaveBeenCalled()
+  toast.error({ message: 'canceled', response: { status: 500 } })
+  toast.error('canceled', { showCanceled: true })
+  expect(report).toHaveBeenCalledTimes(2)
+  expect(report.mock.calls[0]?.[0]).toBe('操作失败，请稍后重试')
+})
+
+const data = [{ title: 'Beta', state: '关闭' }, { title: 'Alpha', state: '开启' }, { title: 'Gamma', state: '开启' }]
+const columns = [{ accessorKey: 'title', header: '标题' }, { accessorKey: 'state', header: '状态' }]
+
+it('searches, sorts, pages, facets and hides columns in the same table', async () => {
+  const user = userEvent.setup()
+  render(<WorkbenchDataTable label="列表" data={data} columns={columns} pageSize={1} facets={[{ key: 'state', label: '筛选状态' }]} />)
+  const table = within(screen.getByRole('table', { name: '列表' }))
+  expect(table.getByText('Beta')).toBeTruthy()
+  await user.click(screen.getByRole('button', { name: '下一页' }))
+  expect(table.getByText('Alpha')).toBeTruthy()
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'gamma' } })
+  await waitFor(() => expect(table.getByText('Gamma')).toBeTruthy())
+  await user.clear(screen.getByRole('searchbox'))
+  await user.click(table.getByRole('button', { name: '标题' }))
+  expect(table.getByText('Alpha')).toBeTruthy()
+  expect(table.getByRole('columnheader', { name: '标题' }).getAttribute('aria-sort')).toBe('ascending')
+  await user.click(screen.getByRole('button', { name: '筛选状态' }))
+  await user.click(screen.getByRole('checkbox', { name: /关闭/ }))
+  expect(table.getByText('Beta')).toBeTruthy()
+  await user.keyboard('{Escape}')
+  await user.click(screen.getByRole('button', { name: '显示列' }))
+  await user.click(screen.getByRole('checkbox', { name: '状态' }))
+  expect(table.getAllByRole('columnheader')).toHaveLength(1)
+})
+
+it('keeps server pages intact and replaces stale rows during loading, errors and empty results', () => {
+  const retry = vi.fn()
+  const props = { label: '列表', rows: data, rowKey: (row: typeof data[number]) => row.title,
+    columns: [{ key: 'title', header: '标题', cell: (row: typeof data[number]) => row.title }],
+    pagination: <span>外部分页</span>, pageSize: 1 }
+  const view = render(<WorkbenchDataTable {...props} />)
+  expect(screen.getAllByRole('cell')).toHaveLength(3)
+  expect(screen.queryByRole('searchbox')).toBeNull()
+  view.rerender(<WorkbenchDataTable {...props} loading />)
+  expect(screen.getByRole('table').getAttribute('aria-busy')).toBe('true')
+  expect(screen.queryByText('Alpha')).toBeNull()
+  view.rerender(<WorkbenchDataTable {...props} error="读取失败" onRetry={retry} />)
+  fireEvent.click(within(screen.getByRole('alert')).getByText('重试'))
+  expect(retry).toHaveBeenCalledOnce()
+  view.rerender(<WorkbenchDataTable {...props} rows={[]} />)
+  expect(screen.getByRole('status').textContent).toBe('暂无数据')
+})

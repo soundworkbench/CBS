@@ -15,6 +15,12 @@
     "README.md",
     "LICENSE"
   ],
+  "serverMigrations": [
+    "202612110001-create-planning",
+    "202612110002-track-imported-rows",
+    "202612110003-annual-review",
+    "202612110004-annual-views"
+  ],
   "scripts": {
     "build": "node scripts/build.mjs",
     "typecheck": "tsc --noEmit",

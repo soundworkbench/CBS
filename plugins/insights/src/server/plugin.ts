@@ -1,0 +1,134 @@
+import { Plugin } from '@nocobase/server';
+import { EMPLOYEE_TABLES, INSIGHTS_COLLECTIONS, READONLY_COLLECTION_NAMES } from './collections';
+import { NativeSyncStorage, type NativeDatabase } from './sync/native-storage';
+import { InsightsSyncEngine } from './sync/sync-engine';
+import { protectMirrorModel } from './sync/write-boundary';
+import { createWorkbenchActions, ownerId, WORKBENCH_RESOURCE, type ActionContext, type WorkbenchHandler } from './actions';
+import { InsightsData } from './workbench-data';
+import { InsightsSyncScheduler } from './sync/scheduler';
+import { registerInsightsWorkbench } from './workbench-registration';
+
+interface NativeActionContext {
+  state?: ActionContext['state'];
+  action?: {
+    resourceName?: string;
+    associatedName?: string;
+    actionName?: string;
+    mergeParams?(values: { filter: { user_id: string } }): void;
+  };
+  throw(status: number, message: string): never;
+}
+
+export interface ServerHost {
+  resourceManager: {
+    define(resource: { name: string; only: string[]; actions: Record<string, WorkbenchHandler> }): void;
+    use(middleware: typeof enforceNativeWriteBoundary, options: { tag: string }): void;
+  };
+  acl: { allow(resource: string, actions: string[], strategy: 'loggedIn'): void };
+}
+type TableName = string | { tableName: string; schema: string };
+type HostCollection = {
+  name: string;
+  model: Parameters<typeof protectMirrorModel>[0] & {
+    getTableName(): TableName;
+    queryInterface: {
+      describeTable(table: TableName): Promise<Record<string, { type: string }>>;
+      changeColumn(table: TableName, name: string, definition: { type: 'TEXT'; allowNull: false }): Promise<unknown>;
+    };
+  };
+  sync(options: { force: false; alter: { drop: false } }): Promise<void>;
+};
+
+export interface PluginDatabase extends NativeDatabase {
+  collection(definition: (typeof INSIGHTS_COLLECTIONS)[number]): HostCollection;
+  getCollection(name: string): HostCollection;
+  on(event: 'afterDefineCollection', listener: (collection: HostCollection) => void): void;
+}
+
+export async function enforceNativeWriteBoundary(ctx: NativeActionContext, next: () => Promise<unknown>) {
+  const action = ctx.action;
+  if (action) {
+    const resources = [action.resourceName, action.associatedName].flatMap((name) => name?.split('.') ?? []);
+    const owned = resources.some((name) => EMPLOYEE_TABLES.has(name));
+    const read = action.actionName === 'get' || action.actionName === 'list';
+    if (!read && resources.some((name) => owned || READONLY_COLLECTION_NAMES.has(name))) {
+      ctx.throw(403, 'Use a governed workbench action to update this collection');
+    }
+    if (owned && read) {
+      const owner = ownerId(ctx.state);
+      if (!owner) ctx.throw(401, 'authentication_required');
+      if (resources.length > 1 && !resources.every((name) => name === action.resourceName)) {
+        ctx.throw(403, 'Use the standalone Insights collection');
+      }
+      if (!action.mergeParams) ctx.throw(403, 'owner_scope_unavailable');
+      action.mergeParams({ filter: { user_id: owner } });
+    }
+  }
+  return next();
+}
+
+export class PluginInsightsWorkbenchServer extends Plugin {
+  private unregisterWorkbench?: () => void;
+  private readonly syncScheduler = new InsightsSyncScheduler(() => this.createSyncEngine());
+
+  async load() {
+    this.db.on('afterDefineCollection', (collection) => {
+      if (READONLY_COLLECTION_NAMES.has(collection.name)) protectMirrorModel(collection.model);
+    });
+    for (const definition of INSIGHTS_COLLECTIONS) this.db.collection(definition);
+    this.app.resourceManager.use(enforceNativeWriteBoundary, { tag: 'insights-native-write-boundary' });
+    const actions = createWorkbenchActions(new InsightsData(this.db), this.syncScheduler, this.app.resourceManager, process.env);
+    const only = Object.keys(actions);
+    this.app.resourceManager.define({ name: WORKBENCH_RESOURCE, only, actions });
+    this.app.acl.allow(WORKBENCH_RESOURCE, only, 'loggedIn');
+    this.registerWorkbench();
+    this.syncScheduler.start(process.env);
+  }
+
+  private registerWorkbench() {
+    this.unregisterWorkbench ??= registerInsightsWorkbench(this.app.resourceManager, new InsightsData(this.db));
+  }
+
+  async afterDisable() {
+    this.syncScheduler.stop();
+    const unregister = this.unregisterWorkbench;
+    this.unregisterWorkbench = undefined;
+    unregister?.();
+  }
+
+  private async syncCollectionSchemas() {
+    for (const { name, fields } of INSIGHTS_COLLECTIONS) {
+      const collection = this.db.getCollection(name);
+      await collection.sync({ force: false, alter: { drop: false } });
+      if (fields.some((field) => field.name === 'source_id')) {
+        const { model } = collection;
+        const table = model.getTableName();
+        const columns = await model.queryInterface.describeTable(table);
+        // Earlier installs used varchar for these IDs; preserve the rows and indexes while widening.
+        if (/^(?:varchar|character varying)\b/i.test(columns.source_id?.type ?? '')) {
+          await model.queryInterface.changeColumn(table, 'source_id', { type: 'TEXT', allowNull: false });
+        }
+      }
+    }
+    await new NativeSyncStorage(this.db).backfillCompanyCatalog();
+  }
+
+  async install() {
+    await this.syncCollectionSchemas();
+  }
+
+  async afterEnable() {
+    await this.syncCollectionSchemas();
+    this.registerWorkbench();
+    this.syncScheduler.start(process.env);
+  }
+
+  async upgrade() {
+    await this.syncCollectionSchemas();
+  }
+
+  createSyncEngine(env: Readonly<Record<string, string | undefined>> = process.env) {
+    return new InsightsSyncEngine({ env, storage: new NativeSyncStorage(this.db) });
+  }
+}
+export default PluginInsightsWorkbenchServer;

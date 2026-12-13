@@ -18,7 +18,14 @@ test('plugin changes select each matching workspace once, including new plugins'
   assert.deepEqual(selectPlugins(plugins.slice(0, 2).map(dir => dir + '/a')), plugins.slice(0, 2));
 });
 
-test('planned business plugin directories fan out independently', () => {
-  const plans = ['rd', 'planning', 'hub', 'insights'].map(name => 'plugins/' + name);
-  for (const dir of plans) assert.deepEqual(selectPlugins([dir + '/src/page.tsx'], [...new Set([...allPlugins, ...plans])]), [dir]);
-});
+const plans = ['rd', 'planning', 'hub', 'insights'].map(name => 'plugins/' + name);
+const platform = allPlugins.filter(dir => !plans.includes(dir));
+for (const [state, discovered] of [
+  ['none exists yet', platform],
+  ['an existing directory is already discovered', [...platform, plans[0]]],
+]) {
+  test('planned business plugin directories fan out independently when ' + state, () => {
+    const plugins = [...new Set([...discovered, ...plans])];
+    for (const dir of plans) assert.deepEqual(selectPlugins([dir + '/src/page.tsx'], plugins), [dir]);
+  });
+}

@@ -1,0 +1,14 @@
+.sw-hub .hub-panel { padding: 24px; color: var(--hub-ink); background: var(--hub-soft); }
+.sw-hub .hub-actions, .sw-hub .hub-panel label, .sw-hub .hub-panel button { display: flex; align-items: center; gap: 8px; }
+.sw-hub .hub-actions { flex-wrap: wrap; justify-content: space-between; }
+.sw-hub .hub-actions nav { display: flex; gap: 4px; }
+.sw-hub .hub-panel button, .sw-hub .hub-panel label { border-radius: 8px; border: 1px solid var(--hub-border); background: var(--hub-surface); color: inherit; padding: 8px 12px; }
+.sw-hub .hub-panel button { cursor: pointer; }
+.sw-hub .hub-actions button[aria-pressed=true] { color: var(--hub-accent); border-color: currentColor; }
+.sw-hub .hub-panel label { margin: 20px 0; color: var(--hub-muted); }
+.sw-hub .hub-panel input { flex: 1; min-width: 0; border: none; background: transparent; color: var(--hub-ink); }
+.sw-hub .hub-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 16px; }
+.sw-hub .hub-card { padding: 18px; border: 1px solid var(--hub-border); border-radius: 12px; background: var(--hub-surface); }
+.sw-hub .hub-card.is-selected { border-color: var(--hub-accent); }
+.sw-hub .hub-card small { color: var(--hub-muted); }
+.sw-hub .hub-card span { color: var(--hub-accent); }

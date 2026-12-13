@@ -36,14 +36,14 @@
 .sw-table-toolbar [data-slot="input"] { max-width: 256px; }
 .sw-table-actions { margin-inline-start: auto; }
 .sw-table-frame { overflow-x: auto; border-radius: 6px; border: 1px solid var(--sw-border); }
-.sw-data-table table {
+.sw-table-frame table {
   width: 100%; text-align: start; border-collapse: collapse; font-size: 14px; line-height: 20px;
   color: var(--sw-text); background: var(--sw-surface); font-variant-numeric: tabular-nums;
 }
-.sw-data-table :is(th, td) { padding: 8px; text-align: start; vertical-align: middle; overflow-wrap: anywhere; }
-.sw-data-table th { height: 40px; font-weight: 500; white-space: nowrap; color: var(--sw-muted-text); }
-.sw-data-table tbody tr { border-top: 1px solid var(--sw-border); }
-.sw-data-table tbody tr:is(:hover, [data-selected="true"]) { background: var(--sw-hover); }
+.sw-table-frame :is(th, td) { padding: 8px; text-align: start; vertical-align: middle; overflow-wrap: anywhere; }
+.sw-table-frame th { height: 40px; font-weight: 500; white-space: nowrap; color: var(--sw-muted-text); }
+.sw-table-frame tbody tr { border-top: 1px solid var(--sw-border); }
+.sw-table-frame tbody tr:is(:hover, [data-selected="true"]) { background: var(--sw-hover); }
 .sw-data-table .sw-table-empty { height: 96px; text-align: center; color: var(--sw-muted-text); }
 .sw-pagination { font-size: 14px; font-variant-numeric: tabular-nums; }
 .sw-pagination span { min-width: 24px; text-align: center; }
