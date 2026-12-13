@@ -193,10 +193,15 @@ it('leaves navigation to the shared shell and renders one header, four metrics a
   expect(screen.queryByText(/MCP/)).toBeNull();
   expect(screen.getAllByRole('button', { name: '⌘K' })).toHaveLength(1);
   expect(await screen.findByText('三线合计差额 15 万元')).toBeTruthy();
-  expect(container.querySelectorAll('.plan-metrics > .cs-card')).toHaveLength(4);
+  expect(container.querySelectorAll('.plan-metrics > .sw-card.border-border')).toHaveLength(4);
   expect(container.querySelector('.plan-metrics .cs-dot')).toBeNull();
   expect(screen.getAllByText('待销售 1')).toHaveLength(4);
   expect(screen.getByRole('link', { name: '甲类产品' }).getAttribute('href')).toBe('/planning/annual/P1');
+  fireEvent.change(screen.getByRole('searchbox', { name: '筛选规划单元' }), { target: { value: '乙类' } });
+  expect(screen.getByText('显示 1 / 4 个规划单元')).toBeTruthy();
+  expect(screen.getByText('25%')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '重置' }));
+  expect(screen.getByText('三线合计差额 15 万元')).toBeTruthy();
   fireEvent.click(await screen.findByRole('button', { name: '发布历史' }));
   expect(await screen.findByText('暂无发布版本。')).toBeTruthy();
 });
@@ -401,6 +406,10 @@ it('shows historical technology statuses together with live SAP counts', async (
     cbb: { available: true, items: [{ id: 'C', sap: '9000', name: '测试 CBB', finished: 4, boms: 2 }] },
   });
   expect(await screen.findByText('需迭代')).toBeTruthy();
+  fireEvent.change(screen.getByRole('searchbox', { name: '筛选技术' }), { target: { value: '没有结果' } });
+  expect(screen.getByText('没有符合条件的技术。')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '重置' }));
+  expect(screen.getByText('1 个领域 · 1 项技术')).toBeTruthy();
   expect(await screen.findByText('关联成品 4 · BOM 2')).toBeTruthy();
   expect(screen.getByRole('link', { name: '测试 CBB' }).getAttribute('href')).toBe('/planning/products/catalog/cbb?q=9000');
 });

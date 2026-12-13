@@ -1,6 +1,7 @@
 import React, { useId, useState } from 'react';
 import { Select } from '../ui/page';
-import { Alert, EmptyState, Textarea, WorkbenchDataTable, Button } from '@soundworkbench/workbench-kit';
+import { Alert, EmptyState, Textarea, Button } from '@soundworkbench/workbench-kit';
+import { PlanningList } from '../ui/list';
 import { Card, StatusBadge } from '../ui/cards';
 import type { AnnualOperation, AnnualView, ReviewSummary } from '../../shared/annual-review';
 import { DataState, errorMessage, useData, usePlanningApi } from '../api';
@@ -30,10 +31,10 @@ function ReviewDetails({ summary }: { summary: ReviewSummary }) {
     </details>}
     {summary.differences.length > 0 && <details open>
       <summary>跨线目标对账（万元）</summary>
-      <WorkbenchDataTable label="跨线目标对账" rows={summary.differences} pagination={null}
+      <PlanningList label="跨线目标对账" rows={summary.differences} numeric
         rowKey={row => row.line + ':' + row.year} columns={[
           { key: 'name', header: '单元', cell: row => row.name },
-          { key: 'year', header: '年度', cell: row => row.year },
+          { key: 'year', header: '年度', filterable: true, cell: row => row.year },
           { key: 'target', header: '达标目标', cell: row => money(row.target) },
           { key: 'total', header: '合计', cell: row => money(row.total) },
           { key: 'difference', header: '差额', cell: row => money(row.difference) },

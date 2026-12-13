@@ -1,5 +1,5 @@
-import React from 'react';
-import { Metrics, Select } from '../ui/page';
+import React, { useState } from 'react';
+import { DataTableToolbar, Metrics, Select } from '../ui/page';
 import { EmptyState, Badge } from '@soundworkbench/workbench-kit';
 import type { AnnualStatus } from '../../shared/annual-review';
 import type { OverviewUnit, WorkbenchApi } from '../../shared/panels';
@@ -56,6 +56,11 @@ export function OverviewControls({ load, container, navigate }: {
 }
 
 export function OverviewPanel({ load }: { load: OverviewLoad }) {
+  const [query, setQuery] = useState('');
+  const [status, setStatus] = useState('');
+  const needle = query.trim().toLocaleLowerCase();
+  const matches = (unit: OverviewUnit) => (!status || unit.status === status) &&
+    [unit.id, unit.name, unit.owner].some(value => value?.toLocaleLowerCase().includes(needle));
   return <DataState load={load}>{({ company, lines, support = [], years }) => {
     const year = years[0];
     const companyAmount = company ? target(company, year, '达标') : null;
@@ -65,6 +70,9 @@ export function OverviewPanel({ load }: { load: OverviewLoad }) {
     if (!company && !lines.length && !support.length) return <EmptyState title="暂无可用的年度规划。" />;
     const units = [...(company ? [company] : []), ...lines, ...support];
     const sections = units.flatMap((unit) => unit.sections);
+    const visible = units.filter(matches);
+    const visibleLines = lines.filter(matches);
+    const visibleSupport = support.filter(matches);
     return <div className="plan-overview space-y-6">
       <Metrics items={[
         { label: '规划单元', value: units.length },
@@ -72,16 +80,23 @@ export function OverviewPanel({ load }: { load: OverviewLoad }) {
         { label: '已确认章节', value: sections.filter(({ status }) => status === '已确认').length },
         { label: '评审中单元', value: units.filter(({ status }) => status === 'in_review').length },
       ]} />
-      {company && <article className="plan-overview-card plan-company">
+      <DataTableToolbar label="筛选规划单元" value={query} onChange={setQuery} placeholder="单元名称、编号或负责人"
+        filters={<Select label="年度评审状态" value={status} onValueChange={setStatus} options={[
+          { value: '', label: '全部评审状态' }, ...Object.entries(annualStatusLabels).map(([value, label]) => ({ value, label })),
+        ]} />}
+        onReset={status ? () => setStatus('') : undefined}
+        summary={`显示 ${visible.length} / ${units.length} 个规划单元`} />
+      {!visible.length && <EmptyState title="没有符合条件的规划单元。" />}
+      {company && matches(company) && <article className="plan-overview-card plan-company">
         <Heading unit={company}>公司规划</Heading>
         <dl className="plan-company-targets">{years.map((item) => <Target key={item} unit={company} year={item} />)}</dl>
         {difference !== null && Math.abs(difference) > 0.000001 &&
           <p className="plan-target-difference" role="status">三线合计差额 {money(difference)}</p>}
         <Progress unit={company} />
       </article>}
-      {lines.length > 0 && <div className="plan-overview-branches">
-        {lines.map((line, index) => {
-          const value = lineAmounts[index];
+      {visibleLines.length > 0 && <div className="plan-overview-branches">
+        {visibleLines.map(line => {
+          const value = target(line, year, '达标');
           const share = value === null || companyAmount === null || companyAmount <= 0 ? null : value / companyAmount * 100;
           return <article className="plan-overview-card plan-overview-branch" key={line.id}>
             <Heading unit={line}>{line.name}</Heading>
@@ -95,8 +110,8 @@ export function OverviewPanel({ load }: { load: OverviewLoad }) {
           </article>;
         })}
       </div>}
-      {support.length > 0 && <div className="plan-overview-branches">
-        {support.map((unit) => <article className="plan-overview-card plan-overview-branch" key={unit.id}>
+      {visibleSupport.length > 0 && <div className="plan-overview-branches">
+        {visibleSupport.map((unit) => <article className="plan-overview-card plan-overview-branch" key={unit.id}>
           <Heading unit={unit}>{unit.name}</Heading>
           {unit.owner && <p className="plan-muted">负责人 · {unit.owner}</p>}
           <Progress unit={unit} />

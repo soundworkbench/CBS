@@ -153,12 +153,12 @@ function MarketMatrix({ primary, secondary, container }: { primary: MarketGrid; 
       <div className="plan-market-layout">
         <section className="plan-market-main" aria-label="细分市场矩阵">
           <DataTableToolbar label="找应用或行业" value={query} onChange={(value) => { setQuery(value); select(undefined); }}
-            placeholder="查找应用或行业">
+            placeholder="查找应用或行业"
+            summary={`${baseApps.length} 个应用 · ${baseIndustries.length} 个行业 · ${visibleRows.length} 个市场格（亿元）`}>
             <Button variant="outline" disabled={!childApps.length && !childIndustries.length}
               onClick={() => { setOpenApps(apps.map(({ id }) => id)); setOpenIndustries(industries.map(({ id }) => id)); }}>全部展开</Button>
             <Button variant="outline" disabled={!openApps.length && !openIndustries.length}
               onClick={() => { setOpenApps([]); setOpenIndustries([]); }}>全部收起</Button>
-            <span className="plan-muted">{apps.length} 个应用 · {industries.length} 个行业 · 单位：亿元</span>
           </DataTableToolbar>
           {!visibleRows.length ? <EmptyState title="没有符合条件的市场格。" /> : <div className="plan-market-scroll" tabIndex={0}>
             <Table className="plan-market-table">

@@ -2,12 +2,12 @@ import { EmptyState, Button } from '@soundworkbench/workbench-kit';
 import React, { useState } from 'react';
 import { DataTableToolbar, WorkbenchPageHeader, RouteTabs } from '../ui/page';
 import { Card, StatusBadge } from '../ui/cards';
-import type { ColDef } from 'ag-grid-community';
+import { PlanningList } from '../ui/list';
 import { CATALOG_LINES, type ResolvedProduct } from '../../shared/legacy/catalog-version';
 import type { Catalog, CbbItem } from '../../shared/panels';
 import { DataState, useData } from '../api';
 import { Dialog, DialogClose } from '../ui/dialog';
-import { amount, Grid } from '../ui/grid';
+import { amount } from '../ui/grid';
 import { planningPath } from '../../shared/workbench';
 
 import { Chevron, VersionSwitcher, changeLabels, type ProductVersion } from './ProductVersions';
@@ -88,7 +88,12 @@ function CatalogTree({ data, initial, label, container }: {
 
   return <VersionSwitcher version={version} counts={data.counts} comparison="对照"
       onChange={setVersion}>
-    <DataTableToolbar label="筛选型号" value={query} onChange={setQuery} placeholder="筛选型号名称或编号" />
+    <DataTableToolbar label="筛选型号" value={query} onChange={setQuery} placeholder="筛选型号名称或编号"
+      summary={`${families.length} 个产品类 · ${products.length} 个型号`}>
+      <Button variant="outline" disabled={!!needle || !collapsed.length} onClick={() => setCollapsed([])}>全部展开</Button>
+      <Button variant="outline" disabled={!!needle || !families.length}
+        onClick={() => setCollapsed(families.map(family => 'family:' + family.code))}>全部收起</Button>
+    </DataTableToolbar>
     <section className="plan-catalog" aria-label="产品树">
       <div className="plan-catalog-headers" aria-hidden="true">
         <span>产品线 <Chevron open={false} /></span><span>产品类 <Chevron open={false} /></span>
@@ -139,26 +144,20 @@ function CatalogTree({ data, initial, label, container }: {
   </VersionSwitcher>;
 }
 
-const count = ({ value }: { value?: number | null }) => amount(value);
-const cbbColumns: ColDef<CbbItem>[] = [
-  { field: 'sap', headerName: 'SAP 料号', getQuickFilterText: ({ value, data }) => [value, data?.id].filter(Boolean).join(' ') },
-  { field: 'name', headerName: '部件', minWidth: 250 },
-  { field: 'category', headerName: '类别' },
-  { field: 'grade', headerName: '复用等级' },
-  { field: 'finished', headerName: '关联成品', filter: 'agNumberColumnFilter', valueFormatter: count },
-  { field: 'boms', headerName: '关联 BOM', filter: 'agNumberColumnFilter', valueFormatter: count },
-];
-
 function CbbPanel({ initial }: { initial: string }) {
   const load = useData('cbb', undefined);
-  const [filter, setFilter] = useState(initial);
-  return <DataState load={load}>{(data) => <Card title="核心 CBB 货架" actions={
-    <StatusBadge status={data.available ? 'online' : 'warning'}>{data.available ? 'SAP BOM' : '规划基线'}</StatusBadge>
-  }>
+  return <DataState load={load}>{(data) => <Card title="核心 CBB 货架">
     {!data.available && <p className="plan-muted">未能读取研发 SAP BOM。当前显示规划基线中的 CBB。</p>}
-    <DataTableToolbar label="筛选料号、CBB 编号或部件" value={filter} onChange={setFilter} />
-    <Grid columns={cbbColumns} rows={data.items} rowId={(row) => row.id + ':' + row.name} label="核心 CBB" filter={filter}
-      height={data.items.length > 25 ? 510 : undefined} />
+    <PlanningList<CbbItem> label="核心 CBB" rows={data.items} rowKey={row => row.id + ':' + row.name}
+      actions={<StatusBadge status={data.available ? 'online' : 'warning'}>{data.available ? 'SAP BOM' : '规划基线'}</StatusBadge>}
+      initial={initial} searchLabel="筛选料号、CBB 编号或部件" columns={[
+        { key: 'sap', header: 'SAP 料号', accessor: row => row.sap || row.id, cell: row => row.sap || '—' },
+        { key: 'name', header: '部件', accessor: row => row.name + ' ' + row.id, cell: row => row.name },
+        { key: 'category', header: '类别', filterable: true, cell: row => row.category },
+        { key: 'grade', header: '复用等级', filterable: true, cell: row => row.grade },
+        { key: 'finished', header: '关联成品', cell: row => amount(row.finished) },
+        { key: 'boms', header: '关联 BOM', cell: row => amount(row.boms) },
+      ]} />
   </Card>}</DataState>;
 }
 
