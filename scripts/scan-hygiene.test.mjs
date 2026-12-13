@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import { crc32, deflateSync } from 'node:zlib';
 import { inspect, scanTracked } from './scan-hygiene.mjs';
 
 test('rejects credential and PII classes without printing matched values', () => {
@@ -108,15 +109,18 @@ test('allows valid PNG visual baselines strictly under e2e/snapshots and scans P
   const root = mkdtempSync(path.join(tmpdir(), 'hygiene-png-test-'));
   const git = (...args) => execFileSync('git', args, { cwd: root, stdio: 'pipe' });
   const makeChunk = (type, payload) => {
+    const typeBuf = Buffer.from(type, 'ascii');
     const len = Buffer.alloc(4);
     len.writeUInt32BE(payload.length, 0);
     const crc = Buffer.alloc(4);
-    return Buffer.concat([len, Buffer.from(type, 'ascii'), payload, crc]);
+    crc.writeUInt32BE(crc32(Buffer.concat([typeBuf, payload])) >>> 0, 0);
+    return Buffer.concat([len, typeBuf, payload, crc]);
   };
   const sig = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
   const ihdr = makeChunk('IHDR', Buffer.alloc(13));
+  const idat = makeChunk('IDAT', deflateSync(Buffer.from([0])));
   const iend = makeChunk('IEND', Buffer.alloc(0));
-  const validPng = Buffer.concat([sig, ihdr, iend]);
+  const validPng = Buffer.concat([sig, ihdr, idat, iend]);
 
   try {
     git('init', '--quiet');
@@ -127,10 +131,38 @@ test('allows valid PNG visual baselines strictly under e2e/snapshots and scans P
     assert.deepEqual(ok.findings, []);
 
     // PNG with sensitive tEXt metadata must be flagged
-    const dirtyPng = Buffer.concat([sig, ihdr, makeChunk('tEXt', Buffer.from('comment\0ghp_' + 'a'.repeat(36))), iend]);
+    const dirtyPng = Buffer.concat([sig, ihdr, idat, makeChunk('tEXt', Buffer.from('comment\0ghp_' + 'a'.repeat(36))), iend]);
     writeFileSync(path.join(root, 'e2e/snapshots/shell-hub-light.png'), dirtyPng);
     const dirty = await scanTracked(root, { neutral: true });
     assert(dirty.findings.some((f) => f.rule === 'api-token'));
+
+    // PNG with compressed iTXt metadata containing a secret must be inflated and flagged
+    const compressedItxt = Buffer.concat([
+      Buffer.from('Description\0'),
+      Buffer.from([1, 0]),
+      Buffer.from('en\0\0'),
+      deflateSync(Buffer.from('ghp_' + 'b'.repeat(36))),
+    ]);
+    const dirtyItxtPng = Buffer.concat([sig, ihdr, idat, makeChunk('iTXt', compressedItxt), iend]);
+    writeFileSync(path.join(root, 'e2e/snapshots/shell-hub-light.png'), dirtyItxtPng);
+    const dirtyItxt = await scanTracked(root, { neutral: true });
+    assert(dirtyItxt.findings.some((f) => f.rule === 'api-token'));
+
+    // Non-empty IEND chunk must be rejected
+    const badIend = Buffer.concat([sig, ihdr, idat, makeChunk('IEND', Buffer.from('trailing'))]);
+    writeFileSync(path.join(root, 'e2e/snapshots/shell-hub-light.png'), badIend);
+    await assert.rejects(scanTracked(root, { neutral: true }), /Non-empty IEND/);
+
+    // Unknown/private chunk must be rejected
+    const unknownChunk = Buffer.concat([sig, ihdr, idat, makeChunk('eXIf', Buffer.from('exif-data')), iend]);
+    writeFileSync(path.join(root, 'e2e/snapshots/shell-hub-light.png'), unknownChunk);
+    await assert.rejects(scanTracked(root, { neutral: true }), /Disallowed PNG chunk/);
+
+    // Corrupted CRC must be rejected
+    const badCrc = Buffer.from(validPng);
+    badCrc[badCrc.length - 1] ^= 0xff;
+    writeFileSync(path.join(root, 'e2e/snapshots/shell-hub-light.png'), badCrc);
+    await assert.rejects(scanTracked(root, { neutral: true }), /Invalid PNG CRC/);
 
     // Non-PNG binary under e2e/snapshots must be rejected
     writeFileSync(path.join(root, 'e2e/snapshots/shell-hub-light.png'), Buffer.from('not-a-png\0binary'));

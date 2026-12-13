@@ -41,7 +41,7 @@ async function buildAssets() {
     tokenDecls,
   });
 
-  const baseReset = 'html,body,#root{margin:0;padding:0;width:100%;min-height:100%;overflow-x:hidden;}\n';
+  const baseReset = 'html,body,#root{margin:0;padding:0;width:100%;min-height:100%;}\n';
   const cssBuffer = Buffer.from(baseReset + compiledShellCss + '\n' + kitControlsCss + '\n' + kitContentCss, 'utf8');
   const cssHash = crypto.createHash('sha256').update(cssBuffer).digest('hex').slice(0, 10);
 
@@ -199,7 +199,8 @@ const server = http.createServer((req, res) => {
     let body = '';
     req.on('data', (chunk) => { body += chunk; });
     req.on('end', () => {
-      const parsed = JSON.parse(body || '{}');
+      let parsed = {};
+      try { parsed = JSON.parse(body || '{}'); } catch {}
       const profile = parsed.account === 'member' ? SYNTHETIC_PROFILES.member : SYNTHETIC_PROFILES.admin;
       res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
       res.end(JSON.stringify({ data: { token: profile.token, user: profile } }));

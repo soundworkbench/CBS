@@ -143,10 +143,16 @@ async function probeWorkbenchLayout(page, minWidthRatio = 0.8) {
     const teamMark = document.querySelector('.sw-team-mark');
     const teamMarkColor = teamMark ? getComputedStyle(teamMark).color : '';
 
+    const maxScrollWidth = Math.max(
+      document.documentElement.scrollWidth,
+      document.body?.scrollWidth || 0,
+      document.getElementById('root')?.scrollWidth || 0,
+    );
+
     return {
       url: location.href,
       textLen: (document.body?.innerText || '').trim().length,
-      horizontalOverflowPx: Math.max(0, Math.round(document.documentElement.scrollWidth - window.innerWidth)),
+      horizontalOverflowPx: Math.max(0, Math.round(maxScrollWidth - window.innerWidth)),
       slotCount: slotNodes.length,
       nonEmptySlots,
       rdNavCount,

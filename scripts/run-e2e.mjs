@@ -35,8 +35,12 @@ const env = {
   NODE_PATH: found.nodePath + (process.env.NODE_PATH ? path.delimiter + process.env.NODE_PATH : ''),
 };
 
-execFileSync(found.bin, ['test', 'e2e', ...extraArgs], {
-  cwd: root,
-  env,
-  stdio: 'inherit',
-});
+try {
+  execFileSync(found.bin, ['test', ...extraArgs], {
+    cwd: root,
+    env,
+    stdio: 'inherit',
+  });
+} catch (error) {
+  process.exit(error.status ?? 1);
+}

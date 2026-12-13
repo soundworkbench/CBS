@@ -123,6 +123,7 @@ test.describe('Layer 1.3: Cold Reload, Switch Latency, Cache Hit, and Bundle Bud
 
     const warmSamples = await page.evaluate(() => window.__COLD_SAMPLES__);
     expect(warmSamples.blockingLoaderSeen).toBe(0);
+    expect(navTiming.shellVisibleMs, 'Expected non-zero shellVisibleMs').toBeGreaterThan(0);
     expect(navTiming.shellVisibleMs, `Warm reload shellVisibleMs=${navTiming.shellVisibleMs}`).toBeLessThan(1500);
     expect(warmWallMs, `Warm reload wall-clock=${warmWallMs}`).toBeLessThan(4000);
 
@@ -216,10 +217,12 @@ test.describe('Layer 1.3: Cold Reload, Switch Latency, Cache Hit, and Bundle Bud
       const watch = await page.evaluate(() => {
         const w = window.__SWITCH_WATCH__;
         if (w) w.active = false;
-        const inPageMs = w && w.clickAt && w.switchedAt ? Math.max(0, Math.round(w.switchedAt - w.clickAt)) : 0;
-        return { ...w, inPageMs };
+        const measured = Boolean(w && w.clickAt > 0 && w.switchedAt >= w.clickAt);
+        const inPageMs = measured ? Math.round(w.switchedAt - w.clickAt) : -1;
+        return { ...w, measured, inPageMs };
       });
 
+      expect(watch.measured, `Expected measured in-page switch timing for ${step.target}`).toBe(true);
       expect(watch.blankFrames, `Zero blank frames switching to ${step.target}`).toBe(0);
       expect(watch.loadingFrames, `Zero loading overlay frames switching to ${step.target}`).toBe(0);
       expect(watch.inPageMs, `In-page switch to ${step.target} exceeded 300ms budget`).toBeLessThan(300);
