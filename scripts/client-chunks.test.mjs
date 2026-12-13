@@ -179,11 +179,28 @@ test('a legacy plugin rejects an unexpected chunk even without build metadata', 
 
 test('public guard rejects native distribution assets even without build metadata', t => {
   const { plugin, write } = createFixture(t);
-  for (const file of ['dist/client/assets/occt-import-js.js', 'dist/server/data/geometry.wasm']) {
+  for (const file of ['dist/client/assets/occt-import-js.js', 'dist/server/data/geometry.wasm',
+    'dist/server/assets/diagram.html', 'dist/server/assets/media/image.webp', 'dist/client/assets/other.txt']) {
     write(file, 'unexpected');
     assert(checkBuiltClient(plugin, 'fixture').includes('native client assets are forbidden in public plugins'));
     rmSync(path.join(plugin, file));
   }
+});
+
+test('public guard compares the exact server data files for partial and complete builds', async t => {
+  const { plugin, write, build } = createFixture(t);
+  const stale = 'dist/server/data/nested/undeclared.json';
+  write(stale, '{}');
+  assert.deepEqual(checkBuiltClient(plugin, 'fixture'), [
+    'unexpected or missing server data files', 'incomplete build or unexpected client chunks',
+  ]);
+  await build();
+  assert.deepEqual(checkBuiltClient(plugin, 'fixture'), []);
+  write(stale, '{}');
+  assert.deepEqual(checkBuiltClient(plugin, 'fixture'), ['unexpected or missing server data files']);
+  rmSync(path.join(plugin, stale));
+  rmSync(path.join(plugin, 'dist/server/data/sample.step'));
+  assert(checkBuiltClient(plugin, 'fixture').includes('unexpected or missing server data files'));
 });
 
 test('loader rejects another origin and paths outside the plugin static entry', async () => {

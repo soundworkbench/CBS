@@ -94,6 +94,8 @@ test('verifies 131 members, 115 AMD chunks, 2,099,655 client bytes and 2,545,361
     ['oversized chunk', list => [makeEntry('package/' + chunkDir + chunkNames[0] + '.js', 'a'.repeat(limits.chunk + 1)), ...list], /size limit/],
     ['oversized server', list => [makeEntry('package/dist/server/index.js', 'a'.repeat(limits.server + 1)), ...list], /size limit/],
     ['duplicate', list => [list[0], ...list], /Duplicate tar/],
+    ['case-folded duplicate', list => [makeEntry('package/dist/server/data/sample-a.step', 'first'),
+      makeEntry('package/dist/server/data/Sample-a.step', 'duplicate'), ...list], /Case-insensitive tar member/],
     ['symlink', list => [makeEntry('package/LICENSE', '', '2'), ...list], /regular tar/],
     ['hardlink', list => [makeEntry('package/LICENSE', '', '1'), ...list], /regular tar/],
     ['device', list => [makeEntry('package/LICENSE', '', '3'), ...list], /regular tar/],
@@ -110,6 +112,8 @@ test('verifies 131 members, 115 AMD chunks, 2,099,655 client bytes and 2,545,361
     ['unlisted data', list => [makeEntry('package/dist/server/data/extra.json', '{}'), ...list], /Undeclared tar/],
     ['native client script', list => [makeEntry('package/dist/client/assets/occt-import-js.js', ''), ...list], /Undeclared tar/],
     ['native client binary', list => [makeEntry('package/dist/client/assets/occt-import-js.wasm', ''), ...list], /Undeclared tar/],
+    ['public HTML', list => [makeEntry('package/dist/server/assets/diagram.html', ''), ...list], /Undeclared tar/],
+    ['public WebP', list => [makeEntry('package/dist/server/assets/media/image.webp', ''), ...list], /Undeclared tar/],
   ]) await t.test(name, async () => {
     write(change(clean));
     await assert.rejects(verifyPluginArchive(archive, { manifest, inspect: inspectMember }), match);
@@ -162,6 +166,9 @@ test('keeps archive declarations restricted and base plugins fixed', () => {
   assert.equal(declaredArchive({ name: '@soundworkbench/plugin-ontology-core' }).names.size, 9);
   assert.equal(declaredArchive({ name: '@soundworkbench/plugin-workbench-shell' }).names.size, 16);
   assert.throws(() => declaredArchive({ ...manifest, wasmRuntimes: ['occt-import-js@0.0.23'] }), /cannot declare native/);
+  assert.throws(() => declaredArchive({ ...manifest, archiveFiles: [
+    'dist/server/data/Detail/Example.json', 'dist/server/data/detail/example.json',
+  ] }), /Case-insensitive archive member/);
   for (const name of ['THIRD_PARTY_NOTICES.md', 'dist/server/data/run.js', 'dist/server/data/.secret.txt',
     'dist/server/data/sample.js.txt', 'dist/server/data/case.test.json', 'dist/server/data/src/sample.json',
     'dist/server/data/../x.txt', 'dist/server/data/file.bin', 'dist/server/data/folder\\file.txt']) {

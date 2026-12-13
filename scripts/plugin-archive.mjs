@@ -53,6 +53,8 @@ export function declaredArchive(manifest) {
     names.add(file);
   }
   assert(names.size <= limits.members, 'Archive member count exceeded');
+  assert(new Set([...names].map(name => name.toLowerCase())).size === names.size,
+    'Case-insensitive archive member collision');
   assert([...names].every(name => Buffer.byteLength('package/' + name) <= 100), 'Archive path exceeds ustar contract');
   return { entries, extra, names, isShell };
 }
@@ -193,6 +195,7 @@ export async function verifyPluginArchive(archive, { manifest, packageName = man
     assert(info.isFile() && info.nlink === 1 && info.size <= limits.compressed, 'Invalid or oversized compressed archive');
     const archiveHash = createHash('sha256');
     const members = new Map();
+    const foldedNames = new Set();
     let compressed = 0;
     let expanded = 0;
     let chunkBytes = 0;
@@ -263,8 +266,10 @@ export async function verifyPluginArchive(archive, { manifest, packageName = man
             }
             assert(!zeroBlocks, 'Invalid tar end marker');
             const { name, size } = tarHeader(header);
-            assert(declared ? declared.names.has(name) : expectEligible(name, isShell), 'Undeclared tar member');
             assert(!members.has(name), 'Duplicate tar member');
+            const foldedName = name.toLowerCase();
+            assert(!foldedNames.has(foldedName), 'Case-insensitive tar member collision');
+            assert(declared ? declared.names.has(name) : expectEligible(name, isShell), 'Undeclared tar member');
             assert(members.size < limits.members, 'Archive member count exceeded');
             assert(size <= budgetFor(name, isShell), 'Archive member size limit exceeded: ' + name);
             if (name.startsWith(chunkDir)) {
@@ -272,6 +277,7 @@ export async function verifyPluginArchive(archive, { manifest, packageName = man
               chunkCount++;
               assert(chunkBytes <= limits.chunkBytes && chunkCount <= limits.chunks, 'Client chunk limits exceeded');
             }
+            foldedNames.add(foldedName);
             current = { name, size, offset: 0, data: Buffer.alloc(size), hash: createHash('sha256') };
             if (!size) finishMember();
           }
