@@ -75,6 +75,8 @@ test.describe('Layer 1.4: Role Permissions and Zero-Frame Account Switch Isolati
       .locator('#sw-workbench-switcher a.sw-domain-link')
       .evaluateAll((els) => els.map((e) => e.getAttribute('href')));
     expect(hrefs).toEqual(['/hub', '/rd']);
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#sw-workbench-switcher')).toHaveCount(0);
 
     // Verify switching back to admin proves createViewerDraftStore evicted the draft on AbortSignal
     await page.evaluate(() => window.__E2E_SWITCH_ACCOUNT__('admin'));
@@ -83,8 +85,8 @@ test.describe('Layer 1.4: Role Permissions and Zero-Frame Account Switch Isolati
 
     // Verify real UI sign-out through profile menu immediately clears screen & token
     await page.locator('button.sw-avatar').click();
-    await page.getByRole('button', { name: 'Sign out' }).click();
-    await page.getByRole('button', { name: 'Sign out' }).click();
+    await page.locator('button.sw-signout').click();
+    await page.locator('.sw-confirm button', { hasText: 'Sign out' }).click();
     await expect(page.getByTestId('signed-out-screen')).toBeVisible();
     const tokenAfterSignOut = await page.evaluate(() => window.localStorage.getItem('NOCOBASE_TOKEN'));
     expect(tokenAfterSignOut).toBeNull();
