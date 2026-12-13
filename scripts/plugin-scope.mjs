@@ -18,10 +18,13 @@ for (const required of ['workbench-shell', 'ontology-core', 'auth-oidc']) {
 export function pluginName(dir) {
   return '@soundworkbench/plugin-' + (dir === 'plugins/hub' ? 'hub-workbench' : path.basename(dir));
 }
+const privateOverlay = existsSync(path.join(root, 'org/active/organization.json'));
 for (const plugin of allPlugins) {
   assert(/^plugins\/[a-z][a-z0-9-]*$/.test(plugin));
   assert(existsSync(path.join(root, plugin, 'package.json')), 'Missing manifest: ' + plugin);
-  assert.equal(read(plugin + '/package.json').name, pluginName(plugin));
+  const name = read(plugin + '/package.json').name;
+  if (privateOverlay) assert.match(name, /^@[a-z0-9][a-z0-9-]*\/plugin-[a-z0-9-]+$/);
+  else assert.equal(name, pluginName(plugin));
 }
 
 export function selectPlugins(files, plugins = allPlugins) {
