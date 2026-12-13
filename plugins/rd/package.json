@@ -4,7 +4,7 @@
   "displayName.zh-CN": "SoundWorkbench 研发工作台（IPD + PLM）",
   "description": "SoundWorkbench R&D Workbench (IPD Projects, Flow, Waist Architecture, Product/Tech Tree & PLM) for NocoBase 2.2.57",
   "description.zh-CN": "SoundWorkbench 研发工作台原生插件（研发项目、开发流程、细腰架构、产品树、技术树、PLM 物料/EBOM/ECN/CAD/SAP）",
-  "version": "2.2.81",
+  "version": "2.2.80",
   "main": "./dist/server/index.js",
   "license": "MIT",
   "files": [

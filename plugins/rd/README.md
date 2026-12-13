@@ -3,7 +3,7 @@
 SoundWorkbench 研发工作台（IPD + PLM）原生 NocoBase `2.2.57` 插件。
 
 - **包名**：`@soundworkbench/plugin-rd`
-- **插件版本** 2.2.81
+- **插件版本** 2.2.80
 - **前端路由** /rd、/rd/*、/rd-workbench、/rd-workbench/:tab
 - **嵌入式区块** RdWorkbenchBlock、RdRoadmapBlock、RdFlowBlock、RdPlmBlock、RdPlanningBlock
 - 使用工作区根锁安装依赖。运行 npm run build --workspace=plugins/rd 和 npm test --workspace=plugins/rd。通过全部主仓护栏和独立审核前禁止分发。

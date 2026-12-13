@@ -296,7 +296,7 @@ describe('@soundworkbench/plugin-rd Client UMD + Named AMD Bundle', () => {
 
   it('excludes native assets while checking pinned test dependencies, all 3 generated STEP samples, package version, and zero external CDN URLs', () => {
     const pkgJson = JSON.parse(readFileSync(PACKAGE_JSON_PATH, 'utf8'));
-    expect(pkgJson.version).toBe('2.2.81');
+    expect(pkgJson.version).toBe('2.2.80');
 
     expect(existsSync(OCCT_JS_ASSET_PATH)).toBe(false);
     expect(existsSync(OCCT_WASM_ASSET_PATH)).toBe(false);
