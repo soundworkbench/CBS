@@ -60,3 +60,18 @@ html.dark .cry-ont-root, [data-theme="dark"] .cry-ont-root {
   background: none; border: 0; padding: 0; color: var(--sw-accent); font: inherit; cursor: pointer;
 }
 .cry-ont-root .ont-path button:hover { text-decoration: underline; }
+.cry-ont-root .ont-panorama { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
+@container ontology (min-width: 900px) {
+  .cry-ont-root .ont-panorama { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.cry-ont-root .border-border { border-color: var(--border, var(--sw-border)); box-shadow: var(--shadow-card, var(--sw-shadow-sm)); }
+.cry-ont-root .ont-directory tbody tr:has([data-entity]) { cursor: pointer; }
+.cry-ont-root .ont-directory .ont-facets input { width: 12em; }
+.cry-ont-root .ont-panorama .sw-card { padding: 16px; gap: 10px; max-height: 26rem; overflow: auto; }
+.cry-ont-root .ont-panorama .ont-properties { gap: 6px; }
+.cry-ont-root .ont-panorama h3 { font-size: 14px; }
+.cry-ont-root .ont-panorama .ont-row-button { color: var(--sw-accent); }
+.cry-ont-root .ont-subheading { align-items: center; }
+.cry-ont-root .ont-decision, .cry-ont-root .ont-decision label { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.cry-ont-root .ont-decision .ont-facets input { flex: 1 1 9rem; min-width: 0; }
+.cry-ont-root .ont-decision button { white-space: normal; height: auto; overflow-wrap: anywhere; }

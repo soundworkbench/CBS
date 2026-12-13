@@ -6,6 +6,7 @@ type Values = Record<string, unknown>;
 type Transaction = object;
 interface ModelRow { get(options: { plain: true }): Values }
 interface Model {
+  count?(options: Values): Promise<number>;
   findOne(options: Values): Promise<ModelRow | null>;
   findAll(options: Values): Promise<ModelRow[]>;
   create(values: Values, options: Values): Promise<ModelRow>;
@@ -24,6 +25,9 @@ export interface HostDatabase {
     transaction<T>(options: Values, fn: (transaction: Transaction) => Promise<T>): Promise<T>;
     query(sql: string, options?: Values): Promise<unknown>;
     getDialect(): string;
+    col?(field: string): object;
+    fn?(name: string, ...args: unknown[]): object;
+    where?(expression: object, comparison: object): object;
   };
 }
 
@@ -38,6 +42,8 @@ export interface Writer extends Reader {
 }
 
 export interface Store extends Reader {
+  count(table: TableName, where: Values): Promise<number>;
+  entitySearch(keyword: string): Values;
   write<T>(callback: (transaction: Writer) => Promise<T>): Promise<T>;
 }
 
@@ -98,6 +104,24 @@ export class NativeStore implements Store {
 
   list<T>(table: TableName, where: Values, order: string[][], limit: number, offset: number) {
     return this.read.list<T>(table, where, order, limit, offset);
+  }
+
+  count(table: TableName, where: Values) {
+    const model = this.model(table);
+    if (!model.count) throw new Error('Model counting unavailable');
+    return model.count({ where });
+  }
+
+  entitySearch(keyword: string) {
+    // Use Sequelize expressions so %, _ and backslashes remain literal search text.
+    const sql = this.db.sequelize;
+    const position = sql.getDialect() === 'postgres' ? 'strpos' : 'instr';
+    const contains = (field: string) => {
+      if (!sql.fn || !sql.col || !sql.where) throw new Error('Entity search unavailable');
+      return sql.where(sql.fn(position, sql.fn('lower', sql.col(field)), sql.fn('lower', keyword)),
+        { [Symbol.for('gt')]: 0 });
+    };
+    return { [Symbol.for('or')]: [contains('canonical_code'), contains('display_name')] };
   }
 
   async write<T>(callback: (transaction: Writer) => Promise<T>): Promise<T> {

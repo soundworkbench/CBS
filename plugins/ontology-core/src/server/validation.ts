@@ -199,11 +199,13 @@ const operations = [
 export const issueInput = z.object({ operation: z.enum(operations), payload: z.unknown() }).strict();
 export const executeInput = z.object({ payload: z.unknown(), confirmation: z.string().regex(/^[A-Za-z0-9_-]{43}$/).optional() }).strict();
 const page = { offset: z.coerce.number().int().min(0).max(100_000).default(0), limit: z.coerce.number().int().min(1).max(100).default(30) };
-export const conflictsQuery = z.object({ ...page, state: z.enum(CONFLICT_STATES).optional(), conflict_kind: conflictKind.optional(), entity_type: key.optional() }).strict();
-export const crosswalkQuery = z.object({ ...page, urn: urn.optional(), entity_id: id.optional(), entity_type: entityType.optional(), source_system: key.optional() }).strict();
+const countedPage = { ...page, include_total: z.boolean().optional() };
+export const conflictsQuery = z.object({ ...countedPage, state: z.enum(CONFLICT_STATES).optional(), conflict_kind: conflictKind.optional(), entity_type: key.optional() }).strict();
+export const crosswalkQuery = z.object({ ...countedPage, urn: urn.optional(), entity_id: id.optional(), entity_type: entityType.optional(), source_system: key.optional() }).strict();
 export const auditQuery = z.object({ ...page, target_entity_id: id.optional(), target_entity_type: key.optional() }).strict();
 export const entitiesQuery = z.object({
-  ...page,
+  ...countedPage,
+  keyword: displayName.optional(),
   entity_type: entityType.optional(),
   canonical_code: key.optional(),
   status: key.optional(),

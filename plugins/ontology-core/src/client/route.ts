@@ -1,21 +1,33 @@
-export type OntologyTab = 'conflicts' | 'crosswalk' | 'audit';
+export type OntologyTab = 'entities' | 'conflicts' | 'crosswalk' | 'audit';
 
-export function ontologyTabForPathname(pathname: string): OntologyTab {
+export type OntologyRootTab = 'entities' | 'conflicts';
+
+export function entityIdForPathname(pathname: string) {
+  return /^\/(?:platform|ontology-workbench)\/entities\/([\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})\/?$/i.exec(pathname)?.[1];
+}
+
+export function ontologyTabForPathname(pathname: string, defaultTab: OntologyRootTab = 'entities'): OntologyTab {
   const normalized = pathname.replace(/\/+$/, '');
   if (normalized.endsWith('/crosswalk')) return 'crosswalk';
   if (normalized.endsWith('/audit')) return 'audit';
-  return 'conflicts';
+  if (normalized.endsWith('/entities') || entityIdForPathname(pathname)) return 'entities';
+  if (normalized === '/ontology-workbench' || normalized.endsWith('/conflicts')) return 'conflicts';
+  return defaultTab;
 }
 
-export function ontologyPathnameForTab(currentPathname: string, tab: OntologyTab): string | null {
-  const normalized = currentPathname.replace(/\/+$/, '');
-  const base = normalized === '/platform' || normalized.startsWith('/platform/')
-    ? '/platform'
-    : normalized === '/ontology-workbench' || normalized.startsWith('/ontology-workbench/')
-      ? '/ontology-workbench'
-      : null;
+export function ontologyPathnameForTab(
+  currentPathname: string,
+  tab: OntologyTab,
+  defaultTab: OntologyRootTab = 'entities',
+): string | null {
+  const base = /^\/(platform|ontology-workbench)(?:\/|$)/.exec(currentPathname)?.[1];
   if (!base) return null;
-  if (tab === 'crosswalk') return base + '/crosswalk';
-  if (tab === 'audit') return base + '/audit';
-  return base;
+  if (tab === defaultTab) return '/platform';
+  if (tab === 'entities') return '/platform/entities';
+  if (tab === 'conflicts') return '/platform/conflicts';
+  return '/' + base + '/' + tab;
+}
+
+export function entityPath(id: string) {
+  return '/platform/entities/' + encodeURIComponent(id);
 }

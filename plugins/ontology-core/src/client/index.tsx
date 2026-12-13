@@ -3,7 +3,7 @@ import React from 'react';
 import { OntologyRoute } from './OntologyRoute';
 import { Plugin } from '@nocobase/client';
 import { workbenchRegistry } from '../../../workbench-shell/src/shared/browser-registry';
-import { ontologyWorkbenchRegistration } from '../shell-registration';
+import { registerPlatform } from './adapters';
 import { OntologyWorkbenchApp } from './OntologyWorkbenchApp';
 import { usingHost } from './host-api';
 import organization from '../../../../org/default/organization.json';
@@ -12,29 +12,33 @@ export class PluginOntologyCoreClient extends Plugin {
   async load() {
     const viewer = () => workbenchRegistry.viewerV1?.getSnapshot() ?? null;
     const api = usingHost(this.app.apiClient, viewer);
-    if (!workbenchRegistry.getSnapshot().some(({ id }) => id === ontologyWorkbenchRegistration.id)) {
-      const prefetch = async (path: string) => {
-        if (!viewer()?.permissions.includes(path)) return;
-        if (path === '/platform') await api.call('listConflicts', { offset: 0 });
-        if (path === '/platform/crosswalk') await api.call('listCrosswalk', { offset: 0 });
-      };
-      workbenchRegistry.register(workbenchRegistry.supportsPrefetch
-        ? { ...ontologyWorkbenchRegistration, prefetch } : ontologyWorkbenchRegistration);
-    }
-    const OntologyWorkbenchBlock = () => <OntologyWorkbenchApp api={api} />;
+    const language = this.app.i18n;
+    const locale = () => language?.language || organization.locale;
+    const subscribe = (listener: () => void) => {
+      language?.on('languageChanged', listener);
+      return () => language?.off('languageChanged', listener);
+    };
+    const useLocale = () => React.useSyncExternalStore(subscribe, locale, locale);
+    let unregister = registerPlatform(api, locale());
+    if (unregister) subscribe(() => {
+      unregister?.();
+      unregister = registerPlatform(api, locale());
+    });
+    const OntologyWorkbenchBlock = () => <OntologyWorkbenchApp api={api} locale={useLocale()} />;
     function OntologyWorkbenchPage() {
+      const currentLocale = useLocale();
       React.useLayoutEffect(() => {
         // The shell owns managed titles. Only a standalone page needs a fallback.
         if (document.querySelector('.sw-shell-root[data-sw-domain="platform"]')) return;
-        const title = normalizeDocumentTitle(organization.locale === 'zh-CN' ? '数智底座' : 'Ontology Workbench');
+        const title = normalizeDocumentTitle(currentLocale.toLowerCase().startsWith('zh') ? '数智底座' : 'Ontology Workbench');
         const previousTitle = document.title;
         if (previousTitle === title) return;
         document.title = title;
         return () => {
           if (document.title === title) document.title = previousTitle;
         };
-      }, []);
-      return <OntologyRoute api={api} />;
+      }, [currentLocale]);
+      return <OntologyRoute api={api} locale={currentLocale} />;
     }
     this.app.router.add('ontology-workbench', { path: '/ontology-workbench', Component: OntologyWorkbenchPage });
     this.app.router.add('ontology-workbench:legacy', { path: '/ontology-workbench/*', Component: OntologyWorkbenchPage });

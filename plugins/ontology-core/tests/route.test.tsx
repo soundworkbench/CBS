@@ -31,13 +31,13 @@ it.each(['/platform', '/ontology-workbench'])('keeps heading and breadcrumb in s
   };
   check(base + '/crosswalk/', 'URN crosswalk');
   fireEvent.click(screen.getByRole('tab', { name: 'Conflict queue' }));
-  check(base, 'Conflict queue');
+  check('/platform/conflicts', 'Conflict queue');
   fireEvent.click(screen.getByRole('button', { name: 'Back' }));
   check(base + '/crosswalk/', 'URN crosswalk');
   fireEvent.click(screen.getByRole('button', { name: 'Forward' }));
-  check(base, 'Conflict queue');
+  check('/platform/conflicts', 'Conflict queue');
   fireEvent.click(screen.getByRole('tab', { name: 'URN crosswalk' }));
-  check(base + '/crosswalk', 'URN crosswalk');
+  check('/platform/crosswalk', 'URN crosswalk');
 });
 
 it('renders the prefetched page on mount and refreshes it without reusing it for another login', async () => {
@@ -73,9 +73,58 @@ it('renders Chinese ontology workbench copy when runtime locale is zh-CN', async
     },
   };
   render(<MemoryRouter initialEntries={['/platform']}><OntologyRoute api={api} locale="zh-CN" /></MemoryRouter>);
+  expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('主实体目录');
+  expect(screen.getByPlaceholderText('搜索标准码或名称')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '查看原冲突审批队列' }));
   expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('冲突审批队列');
   expect(screen.getByRole('tab', { name: '冲突审批队列' })).toBeTruthy();
   expect(screen.getByRole('tab', { name: '实体映射台账' })).toBeTruthy();
   expect(screen.getByPlaceholderText('在当前页查找候选项')).toBeTruthy();
   expect(await screen.findByText('没有符合筛选条件的冲突。')).toBeTruthy();
+});
+
+it('keeps /platform on the conflict queue when host bootstrap maps /platform to conflicts and tolerates fallback array payloads', async () => {
+  const controller = new AbortController();
+  const legacyViewer = {
+    viewerKey: 'spa-u-admin',
+    signal: controller.signal,
+    isCurrent: () => !controller.signal.aborted,
+    bootstrap: {
+      domains: [{
+        id: 'platform',
+        menus: [
+          { key: 'conflicts', label: 'Conflicts', path: '/platform' },
+          { key: 'crosswalk', label: 'Crosswalk', path: '/platform/crosswalk' },
+        ],
+      }],
+      pending: { count: 0, items: [] },
+    },
+  };
+  const api: WorkbenchApi = {
+    viewer: () => legacyViewer as never,
+    call: async <T,>(action: string) => {
+      if (action === 'session') return { actor: { id: 'spa-u-admin', roles: ['root', 'ontology_steward'] }, confirmationRequired: false } as T;
+      if (action === 'listConflicts' || action === 'listCrosswalk') return { items: [], nextOffset: null } as T;
+      return [] as unknown as T;
+    },
+  };
+  function Page() {
+    const location = useLocation();
+    return <>
+      <span data-testid="path">{location.pathname}</span>
+      <OntologyRoute api={api} locale="zh-CN" />
+    </>;
+  }
+  const view = render(<MemoryRouter initialEntries={['/platform']}><Page /></MemoryRouter>);
+  expect(view.container.querySelector('.cry-ont-root')).not.toBeNull();
+  expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('冲突审批队列');
+  expect(await screen.findByText('没有符合筛选条件的冲突。')).toBeTruthy();
+  fireEvent.click(screen.getByRole('tab', { name: '主实体目录' }));
+  expect(screen.getByTestId('path').textContent).toBe('/platform/entities');
+  expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('主实体目录');
+  await act(async () => { await Promise.resolve(); });
+  expect(view.container.querySelector('.cry-ont-root')).not.toBeNull();
+  fireEvent.click(screen.getByRole('tab', { name: '冲突审批队列' }));
+  expect(screen.getByTestId('path').textContent).toBe('/platform');
+  expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('冲突审批队列');
 });

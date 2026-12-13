@@ -17,6 +17,7 @@ import {
   type Mutation, type MutationPayload, type ResolutionPayload,
 } from './validation';
 
+const AUDIT_ROLES: string[] = [ROLE.admin, ROLE.steward, ROLE.reviewer, ROLE.reader];
 const DESC = [['seq_id', 'DESC']];
 type Product = MutationPayload<'registerModel'>['product'];
 type ModelRevision = Product & {
@@ -71,11 +72,21 @@ async function appendAudit(tx: Writer, action: string, actor: Actor, result: Wri
 }
 
 async function page<T>(
-  store: Reader, table: typeof TABLE[keyof typeof TABLE], query: { offset: number; limit: number },
+  store: Store, table: typeof TABLE[keyof typeof TABLE], query: { offset: number; limit: number; include_total?: boolean },
   where: Record<string, unknown>, order: string[][],
 ): Promise<Page<T>> {
-  const items = await store.list<T>(table, where, order, query.limit + 1, query.offset);
-  return { items: items.slice(0, query.limit), nextOffset: items.length > query.limit ? query.offset + query.limit : null };
+  const [items, total] = await Promise.all([
+    store.list<T>(table, where, order, query.limit + 1, query.offset),
+    query.include_total ? store.count(table, where) : undefined,
+  ]);
+  return { ...(total !== undefined && { total }), items: items.slice(0, query.limit), nextOffset: items.length > query.limit ? query.offset + query.limit : null };
+}
+
+export function listEntitiesPage(store: Store, input: unknown) {
+  const { limit, offset, include_total, include_expired, keyword, ...filters } = parse(entitiesQuery, input);
+  const where: Record<string, unknown> = { ...filters, ...(keyword && store.entitySearch(keyword)) };
+  if (!include_expired) where.expired_at = null;
+  return page<OntologyEntity>(store, TABLE.entities, { offset, limit, include_total }, where, [['canonical_code', 'ASC'], ['entity_id', 'ASC']]);
 }
 
 async function activeModel(tx: Reader, entity_id: string) {
@@ -355,22 +366,19 @@ export class OntologyService {
 
   listConflicts(actor: Actor, input: unknown) {
     requireRole(actor, ...READ_ROLES);
-    const { limit, offset, ...where } = parse(conflictsQuery, input);
-    return page<Conflict>(this.store, TABLE.conflicts, { offset, limit }, where, [['id', 'ASC']]);
+    const { limit, offset, include_total, ...where } = parse(conflictsQuery, input);
+    return page<Conflict>(this.store, TABLE.conflicts, { offset, limit, include_total }, where, [['id', 'ASC']]);
   }
 
   listCrosswalk(actor: Actor, input: unknown) {
     requireRole(actor, ...READ_ROLES);
-    const { limit, offset, ...where } = parse(crosswalkQuery, input);
-    return page<Crosswalk>(this.store, TABLE.crosswalk, { offset, limit }, where, [['urn', 'ASC']]);
+    const { limit, offset, include_total, ...where } = parse(crosswalkQuery, input);
+    return page<Crosswalk>(this.store, TABLE.crosswalk, { offset, limit, include_total }, where, [['urn', 'ASC']]);
   }
 
   listEntities(actor: Actor, input: unknown) {
     requireRole(actor, ...READ_ROLES);
-    const { limit, offset, include_expired, ...filters } = parse(entitiesQuery, input);
-    const where: Record<string, unknown> = { ...filters };
-    if (!include_expired) where.expired_at = null;
-    return page<OntologyEntity>(this.store, TABLE.entities, { offset, limit }, where, [['canonical_code', 'ASC'], ['entity_id', 'ASC']]);
+    return listEntitiesPage(this.store, input);
   }
 
   listRelations(actor: Actor, input: unknown) {
@@ -410,9 +418,9 @@ export class OntologyService {
       : [];
     const open_conflicts = candidates.filter((row) =>
       row.state !== 'resolved' && (urnSet.has(row.candidate_a_urn) || urnSet.has(row.candidate_b_urn)));
-    const auditRows = await this.store.list<AuditEntry>(
-      TABLE.audit, { target_entity_id: entity.entity_id }, DESC, 20, 0,
-    );
+    const auditRows = actor.roles.some(role => AUDIT_ROLES.includes(role))
+      ? await this.store.list<AuditEntry>(TABLE.audit, { target_entity_id: entity.entity_id }, DESC, 20, 0)
+      : [];
     const recent_audit = auditRows.map((entry) => ({ ...entry, seq_id: String(entry.seq_id) }));
     return { entity, crosswalks, outgoing_relations, incoming_relations, open_conflicts, recent_audit };
   }

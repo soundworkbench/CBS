@@ -1,13 +1,16 @@
 import { Plugin } from '@nocobase/server';
 import { activeRoleScope, recoverStaleRoleHeader, type RoleRequest } from '../../../workbench-shell/src/server/roles';
 import { serverWorkbenchRegistry } from '../../../workbench-shell/src/shared/server-registry';
-import { ontologyWorkbenchRegistration } from '../shell-registration';
+import { loadRuntimeConfig } from '../../../workbench-shell/src/server/runtime-config';
+import { platformRegistration } from '../shell-registration';
+import { searchEntities } from '../search';
+import organization from '../../../../org/default/organization.json';
 import { ActionError, READ_ROLES, requireRole, resolveActor, ROLE, type Actor } from './authorization';
 import { ONTOLOGY_COLLECTIONS } from './collections';
 import { readConfig } from './config';
 import { RdReadonlyBridge } from './rd-readonly-bridge';
 import { previewReconciliation } from './reconciliation';
-import { OntologyService } from './service';
+import { listEntitiesPage, OntologyService } from './service';
 import { isNativeOntologyResource, NativeStore } from './store';
 import { mutations, type Mutation } from './validation';
 
@@ -58,9 +61,15 @@ export class PluginOntologyCoreServer extends Plugin {
   }
 
   async load() {
-    this.onDisableWorkbench = serverWorkbenchRegistry(this.app).register(ontologyWorkbenchRegistration);
     const config = readConfig();
     const store = new NativeStore(this.db);
+    const locale = process.env.WORKBENCH_ORG_CONFIG_DIR ? loadRuntimeConfig().locale : organization.locale;
+    // The shell invokes only registrations visible to this member. Supply search
+    // before the standalone web app has lazy-loaded the platform route.
+    this.onDisableWorkbench = serverWorkbenchRegistry(this.app).register({
+      ...platformRegistration(locale),
+      searchAdapter: query => searchEntities(query, locale.toLowerCase().startsWith('zh'), input => listEntitiesPage(store, input)),
+    });
     for (const definition of ONTOLOGY_COLLECTIONS) {
       const collection = this.db.collection(definition);
       store.protect(definition.name, collection.model);

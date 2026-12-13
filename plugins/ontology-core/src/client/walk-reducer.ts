@@ -16,7 +16,7 @@ type WalkEvent =
   | { type: 'review'; row: Conflict; transition: Transition }
   | { type: 'send'; row: Conflict; transition: Transition }
   | { type: 'saved'; row: Conflict; message?: string }
-  | { type: 'refused'; status: number; message: string }
+  | { type: 'refused'; direct?: boolean; status: number; message: string }
   | { type: 'reset' };
 
 export const initialWalk: WalkState = { status: 'idle', pending: null, review: null, undo: [], message: '' };
@@ -46,7 +46,7 @@ export function walkReducer(state: WalkState, event: WalkEvent): WalkState {
       if (!state.pending) return state;
       return {
         ...state, pending: null, message: event.message,
-        review: event.status === 409 ? null : state.review,
+        review: event.direct || event.status === 409 ? null : state.review,
         status: event.status === 409 ? 'decided_elsewhere' : 'refused',
         undo: event.status === 409 ? state.undo.filter((entry) => entry.conflictId !== state.pending?.conflictId) : state.undo,
       };
