@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { cancellableRead, waitForPool } from './search-postgres';
+import { urnPrefix } from './organization';
 import { productCompanyWhere } from './company-mirror';
 import { tenderDeadline, tenderStage } from '../shared/catalog';
 import { parseBeijingTime } from '../shared/beijing-time';
@@ -228,7 +229,7 @@ function matches(query: string, fields: unknown[]) {
 const productCollator = new Intl.Collator('zh-CN', { numeric: true, sensitivity: 'base' });
 
 function listRank(row: DatabaseRow) {
-  const payload = (row.payload_json as JsonObject | null) ?? {};
+  const payload = storedMirrorPayload(row);
   if (row.section !== 'products') return { row, priority: publicationTime(payload), company: '', product: '' };
   return {
     row, priority: 2 * Number(verifiedSpecCount(payload.specs) > 0) + Number(rowHasImage(row)),
@@ -303,6 +304,31 @@ export class InsightsData {
       return [...columns, [sequelize.literal(page), 'payload_json']];
     }
     return [...columns, [sequelize.literal(projection), 'payload_json']];
+  }
+
+  productRankAttributes(fields: string[]) {
+    const columns = [...mirrorAttributes, 'image_proxy_url'];
+    const { sequelize } = this.db;
+    if (sequelize.getDialect() !== 'postgres') return this.mirrorAttributes([...fields, 'specs'], columns);
+    // Evidence URLs and lifecycle histories are needed only for the visible page.
+    if (fields.some(field => !/^[a-z][a-zA-Z0-9]*$/.test(field))) throw new Error('Invalid product field');
+    const projection = `(SELECT row_to_json(ranked) FROM (
+      SELECT ${fields.map(key => `product."${key}"`).join(', ')},
+        (SELECT json_agg(json_build_object('key', spec->'key', 'label', spec->'label',
+          'normalized', spec->'normalized', 'value', spec->'value', 'unit', spec->'unit',
+          'verification', spec->'verification'))
+         FROM json_array_elements(CASE WHEN json_typeof(product.specs) = 'array' THEN product.specs END) AS spec) AS specs
+      FROM json_to_record(CASE WHEN json_typeof("payload_json"::json) = 'object' THEN "payload_json"::json END)
+        AS product(${fields.map(key => `"${key}" json`).join(', ')}, "specs" json)
+    ) ranked)`;
+    return [...columns, [sequelize.literal(projection), 'payload_json']];
+  }
+
+  async productPage(rows: DatabaseRow[]) {
+    if (!rows.length) return new Map<DatabaseRow['id'], DatabaseRow>();
+    const page = await this.readLiveRows(MIRROR_TABLE_BY_SECTION.products,
+      { id: { [oneOf]: rows.map(row => row.id) } }, { limit: rows.length });
+    return new Map(page.map(row => [row.id, row]));
   }
 
   readRows(name: string, where: Values, options: ReadOptions) {
@@ -493,7 +519,12 @@ export class InsightsData {
 
     const ranked: ReturnType<typeof listRank>[] = [];
     let total = 0;
-    for await (const row of this.rows(collection, where)) {
+    const projectProducts = sorted && collection === MIRROR_TABLE_BY_SECTION.products;
+    const attributes = projectProducts ? this.productRankAttributes([
+      'model', 'name', 'companyName', 'imageUrl', 'companyId', 'productLine', 'status', 'region', 'category',
+      'title', 'summary', 'nameZh', 'nameEn', 'shortName', 'registeredName', 'buyer', 'label', 'note', 'sourceName', 'section',
+    ]) : undefined;
+    for await (const row of this.rows(collection, where, attributes)) {
       if (filter) {
         const payload = mirror ? mirrorPayload(row) : publicRow(collection, row);
         const matchedStatus = row.section === 'tenders' && status === 'active' ? activeTender(payload)
@@ -513,7 +544,10 @@ export class InsightsData {
     if (sorted) {
       ranked.sort((a, b) => b.priority - a.priority || productCollator.compare(a.company, b.company)
         || productCollator.compare(a.product, b.product));
-      return { items: ranked.slice(offset, offset + pageSize).map(({ row }) => mirrorItem(row)), total, page, pageSize };
+      const window = ranked.slice(offset, offset + pageSize).map(({ row }) => row);
+      const full = projectProducts ? await this.productPage(window) : undefined;
+      const visible = full ? window.map(row => full.get(row.id)).filter((row): row is DatabaseRow => !!row) : window;
+      return { items: visible.map(mirrorItem), total, page, pageSize };
     }
     if (compare) items.sort((a, b) => compare.indexOf(String(a.sourceId)) - compare.indexOf(String(b.sourceId)));
     return { items, total, page, pageSize };
@@ -565,56 +599,87 @@ export class InsightsData {
     };
   }
 
-  async overview(owner: string, sync: InsightsSyncScheduler, now = Date.now()) {
-    const newsTable = MIRROR_TABLE_BY_SECTION.news;
-    const tenderTable = MIRROR_TABLE_BY_SECTION.tenders;
-    const count = (name: string, where = live(name)) => this.table(name).count({ where });
-    const reviewed = new Set<string>();
-    for await (const row of this.rows(TRIAGE_TABLE, { user_id: owner })) {
-      if (row.status !== 'unreviewed') reviewed.add(text(row.source_urn));
+  private readonly overviews = new Map<string, {
+    watermark: string; expires: number; value: ReturnType<InsightsData['overviewData']>;
+  }>();
+
+  invalidateOverview(owner: string) {
+    this.overviews.delete(owner);
+  }
+
+  private async reviewedSources(owner: string) {
+    const reviewed = { news: new Set<string>(), tenders: new Set<string>() };
+    for await (const row of this.rows(TRIAGE_TABLE, { user_id: owner }, ['id', 'status', 'source_urn'])) {
+      if (row.status === 'unreviewed') continue;
+      const urn = text(row.source_urn);
+      for (const section of ['news', 'tenders'] as const) {
+        const prefix = urnPrefix + section + ':';
+        if (!urn.startsWith(prefix)) continue;
+        try {
+          const source = decodeURIComponent(urn.slice(prefix.length));
+          if (buildInsightsUrn(section, source, 4096) === urn) reviewed[section].add(source);
+        } catch { /* Ignore malformed legacy references. */ }
+      }
     }
-    const pending = (row: DatabaseRow) => {
-      try { return !reviewed.has(buildInsightsUrn(row.section, row.source_id, 4096)); } catch { return false; }
-    };
-    const news = async () => {
-      let all = 0, recent = 0, awaiting = 0;
-      const top: ReturnType<typeof mirrorItem>[] = [];
-      for await (const row of this.liveRows(newsTable)) {
-        const item = mirrorItem(row);
-        const published = publicationTime(item.payload);
-        all++;
-        if (published >= now - 7 * dayMs && published <= now) recent++;
-        if (pending(row)) awaiting++;
-        top.push(item);
-        top.sort((a, b) => publicationTime(b.payload) - publicationTime(a.payload));
-        if (top.length > 6) top.pop();
-      }
-      return { all, recent, awaiting, top };
-    };
-    const tenders = async () => {
-      let active = 0, awaiting = 0;
-      const top: ReturnType<typeof mirrorItem>[] = [];
-      for await (const row of this.liveRows(tenderTable)) {
-        const item = mirrorItem(row);
-        if (!activeTender(item.payload, now)) continue;
-        active++;
-        if (pending(row)) awaiting++;
-        top.push(item);
-        top.sort((a, b) => {
-          const first = tenderDeadline(a.payload);
-          const second = tenderDeadline(b.payload);
-          return (Number.isFinite(first) ? first : Infinity) - (Number.isFinite(second) ? second : Infinity)
-            || publicationTime(b.payload) - publicationTime(a.payload);
-        });
-        if (top.length > 6) top.pop();
-      }
-      return { active, awaiting, top };
-    };
-    const [newsStats, tenderStats, companies, products, markets, follows, watermarks] = await Promise.all([
-      news(), tenders(), count(MIRROR_TABLE_BY_SECTION.companies), count(MIRROR_TABLE_BY_SECTION.products),
-      count(MIRROR_TABLE_BY_SECTION.industries), count(FOLLOW_TABLE, { user_id: owner }),
-      this.table(WATERMARK_TABLE).findAll({ raw: true, where: { section: { [oneOf]: INSIGHTS_SYNC_SECTIONS } } }),
+    return reviewed;
+  }
+
+  private async overviewData(owner: string, now: number) {
+    const { news, tenders, companies, products, industries } = MIRROR_TABLE_BY_SECTION;
+    const reviewed = this.reviewedSources(owner);
+    const reviewedNews = reviewed.then(({ news: ids }) => ids.size
+      ? this.countLiveRows(news, { source_id: { [oneOf]: [...ids] } }) : 0);
+    const postgres = this.db.sequelize.getDialect() === 'postgres';
+    // Digest eligibility also requires a published title. Untitled active tenders
+    // still count here, so test the original status on a narrow projection.
+    const openTenders = this.readLiveRows(tenders, {
+      [or]: [{ digest_deadline: null }, { digest_deadline: { [Symbol.for('gte')]: new Date(now) } }],
+    }, {
+      attributes: this.mirrorAttributes(['status'], ['id', 'source_id', 'digest_deadline']),
+      order: [['digest_deadline', postgres ? 'ASC NULLS LAST' : 'ASC'], ...this.publicationOrder()],
+    }).then(async rows => {
+      const active = rows.filter(row => activeTender(storedMirrorPayload(row), now));
+      const ordered = postgres ? active : [...active.filter(row => row.digest_deadline != null),
+        ...active.filter(row => row.digest_deadline == null)];
+      const ids = ordered.slice(0, 6).map(row => row.id);
+      const top = ids.length ? await this.readLiveRows(tenders, { id: { [oneOf]: ids } }, { limit: 6 }) : [];
+      const seen = (await reviewed).tenders;
+      return {
+        active: active.length,
+        awaiting: active.filter(row => !seen.has(text(row.source_id))).length,
+        top: top.sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id)).map(mirrorItem),
+      };
+    });
+    const [total, recent, seen, latest, bids, companyCount, productCount, markets, follows] = await Promise.all([
+      this.countLiveRows(news, {}),
+      this.countLiveRows(news, { published_at: { [Symbol.for('gte')]: new Date(now - 7 * dayMs), [Symbol.for('lte')]: new Date(now) } }),
+      reviewedNews,
+      this.readLiveRows(news, {}, { order: this.publicationOrder(), limit: 6 }),
+      openTenders, this.countLiveRows(companies, {}), this.countLiveRows(products, {}), this.countLiveRows(industries, {}),
+      this.table(FOLLOW_TABLE).count({ where: { user_id: owner } }),
     ]);
+    return {
+      counts: { news: total, news7d: recent, tenders: bids.active, companies: companyCount, products: productCount, markets,
+        follows, pendingTriage: Math.max(0, total - seen) + bids.awaiting },
+      news: latest.map(mirrorItem), tenders: bids.top,
+    };
+  }
+
+  async overview(owner: string, sync: InsightsSyncScheduler, now = Date.now()) {
+    const watermarks = await this.readRows(WATERMARK_TABLE, { section: { [oneOf]: INSIGHTS_SYNC_SECTIONS } }, {
+      attributes: employeeFields[WATERMARK_TABLE], order: [['section', 'ASC']],
+    });
+    const watermark = JSON.stringify([sync.overviewRevision, watermarks]);
+    let entry = this.overviews.get(owner);
+    if (!entry || entry.watermark !== watermark || entry.expires <= now) {
+      if (this.overviews.size >= 128) this.overviews.delete(this.overviews.keys().next().value!);
+      entry = { watermark, expires: now + 60_000, value: this.overviewData(owner, now) };
+      this.overviews.set(owner, entry);
+    }
+    const result = await entry.value.catch(error => {
+      if (this.overviews.get(owner) === entry) this.invalidateOverview(owner);
+      throw error;
+    });
     const health = INSIGHTS_SYNC_SECTIONS.map((section) => {
       const row = watermarks.find((item) => item.section === section);
       const last = row?.last_successful_at;
@@ -624,10 +689,6 @@ export class InsightsData {
         : now - parseBeijingTime(lastSuccessfulAt) <= dayMs ? 'healthy' : 'stale';
       return { section, asOf, lastSuccessfulAt, status };
     });
-    return {
-      counts: { news: newsStats.all, news7d: newsStats.recent, tenders: tenderStats.active, companies, products, markets,
-        follows, pendingTriage: newsStats.awaiting + tenderStats.awaiting },
-      news: newsStats.top, tenders: tenderStats.top, health, syncBusy: sync.busy,
-    };
+    return { ...result, health, syncBusy: sync.busy };
   }
 }

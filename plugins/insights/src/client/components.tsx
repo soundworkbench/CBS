@@ -6,15 +6,14 @@ import {
   WorkbenchDataTable, WorkbenchPagination,
 } from '@soundworkbench/workbench-kit';
 import React from 'react';
-import { createPortal } from 'react-dom';
+import { ArrowRight, Star, ChevronRight, ExternalLink as OpenIcon, Play, Plus, Send } from 'lucide-react';
 import { beijingTime, compactDate, display, errorMessage, forbiddenMessage, InsightsRuntime, request, useOptimisticAction, useRead, type InsightsRow, type Page } from './api';
 import type { Json, JsonObject } from '../server/sync/contracts';
-import styles from '@insights/style';
 import { isPrivateField, redactPersonalText } from '../shared/personal-text';
 import { formatCompanyMetric, records, relationLabels, specNumber, tenderLabels, verificationLabels } from '../shared/catalog';
 import { categoryName, externalLink, newsFollowTarget, newsInsight, type FollowTarget } from '../shared/reader';
 
-import { countryLabel, tenderBudget } from '../shared/localized-values';
+import { countryLabel, tenderBudget, tenderSource } from '../shared/localized-values';
 import type { MediaKind } from '../server/product-image-path';
 
 const labels: Record<string, string> = {
@@ -24,7 +23,7 @@ const labels: Record<string, string> = {
 const fields: Record<string, [string, string][]> = {
   news: [['publishedAt', '发布日期'], ['sourceName', '来源'], ['category', '类别'], ['summary', '摘要']],
   tenders: [['publishedAt', '发布日期'], ['buyer', '采购机构'], ['region', '地区'], ['status', '状态'], ['deadline', '截止日期'],
-    ['budget', '预算'], ['currency', '币种'], ['projectNo', '项目编号'], ['requirement', '采购需求']],
+    ['budget', '预算'], ['currency', '币种'], ['projectNo', '项目编号'], ['sourceName', '来源'], ['requirement', '采购需求']],
   companies: [['registeredName', '登记名称'], ['region', '地区'], ['country', '国家'], ['relation', '业务关系'],
     ['industries', '覆盖行业'], ['markets', '应用市场'], ['productCount', '机型数']],
   exhibitions: [['nameEn', '英文名称'], ['city', '城市'], ['country', '国家'], ['startDate', '开始日期'], ['endDate', '结束日期'], ['venue', '场馆']],
@@ -56,6 +55,7 @@ function rowField(row: InsightsRow, key: string) {
   if (key === 'status' && row.tenderStage) return row.tenderStatus ?? tenderLabels[row.tenderStage];
   if (key === 'launchedAt' && typeof value === 'string') return /^\d{4}/.exec(value)?.[0] ?? value;
   if (key === 'productCount' && row.productCount !== undefined) return display(row.productCount);
+  if (key === 'sourceName' && row.section === 'tenders') return tenderSource(display(value));
   if (key === 'country') return countryLabel(value) || '—';
   if (row.section === 'tenders' && dateFields.has(key)) return compactDate(value);
   if (dateFields.has(key)) return beijingTime(typeof value === 'string' ? value : undefined);
@@ -149,7 +149,7 @@ export function ShareButton({ row, compact = false }: { row: InsightsRow; compac
   }
   if (!Object.hasOwn(shareKeys, row.section) || !row.sourceId) return null;
   return <>
-    <Button variant="outline" aria-pressed={status !== 'idle'} onClick={(event) => void copy(event.currentTarget)}>
+    <Button size={compact ? "sm" : "default"} variant="outline" aria-pressed={status !== 'idle'} onClick={(event) => void copy(event.currentTarget)}>
       {compact && <ActionIcon kind="share" />}{compact ? '分享' : '复制分享'}
     </Button>
     {status === 'copied' && <small role="status" className={compact ? 'cry-ins-sr-only' : undefined}>已复制</small>}
@@ -199,10 +199,10 @@ export function ActionLink({ href, children }: React.PropsWithChildren<{ href: s
 export function RowList({ rows, open }: { rows: InsightsRow[]; open(row: InsightsRow): void }) {
   return <ul className="cry-ins-list">
     {rows.map((row) => <li key={row.id}>
-        <Button variant="outline" onClick={() => open(row)}>
+        <button type="button" className="cry-ins-interactive-row" onClick={() => open(row)}>
           <strong>{rowTitle(row)}</strong>
           <span>{rowMetadata(row) || sectionLabel(row.section)}</span>
-        </Button>
+        </button>
       </li>)}
   </ul>;
 }
@@ -213,8 +213,8 @@ export function ExternalLink({ value, children }: { value: unknown; children: Re
 }
 
 export function ActionIcon({ kind }: { kind: 'open' | 'save' | 'follow' | 'share' | 'details' | 'convert' | 'play' }) {
-  const symbols = { open: '↗', save: '☆', follow: '+', share: '⇧', details: '›', convert: '→', play: '▶' };
-  return <span aria-hidden="true" className="cry-ins-action-icon">{symbols[kind]}</span>;
+  const Icon = { open: OpenIcon, save: Star, follow: Plus, share: Send, details: ChevronRight, convert: ArrowRight, play: Play }[kind];
+  return <Icon aria-hidden="true" className="cry-ins-action-icon" size={16} />;
 }
 
 function ProxiedImage({ id, kind, enabled, className, size, alt, fallback, children }: {
@@ -253,7 +253,7 @@ function ProxiedImage({ id, kind, enabled, className, size, alt, fallback, child
       if (url) URL.revokeObjectURL(url);
     };
   }, [api, enabled, id, kind]);
-  return <span ref={ref} className={className} data-size={size} data-loaded={Boolean(image)}>
+  return <span ref={ref} className={className} data-size={size} data-enabled={Boolean(enabled)} data-loaded={Boolean(image)}>
     {image ? <img src={image} alt={alt} onError={() => setImage('')} /> : fallback}
     {children}
   </span>;
@@ -279,26 +279,6 @@ export function StoryCover({ row, video }: { row: InsightsRow; video: boolean })
     className="cry-ins-story-cover" alt="" fallback={null}>
     {video && <span className="cry-ins-play" aria-label="视频" role="img"><ActionIcon kind="play" /></span>}
   </ProxiedImage>;
-}
-
-export function Visualization({ children }: { children(container: HTMLElement): React.ReactNode }) {
-  const [container, setContainer] = React.useState<HTMLElement>();
-  const attach = React.useCallback((node: HTMLDivElement | null) => {
-    if (!node) return;
-    const root = node.shadowRoot ?? node.attachShadow({ mode: 'open' });
-    const existing = root.firstElementChild;
-    if (existing instanceof HTMLElement) {
-      setContainer(existing);
-    } else {
-      const target = node.ownerDocument.createElement('div');
-      target.className = 'cry-ins-root cry-ins-visual';
-      root.append(target);
-      setContainer(target);
-    }
-  }, []);
-  return <div className="sw-table-frame cry-ins-visual-host" ref={attach}>
-    {container && createPortal(<><style>{styles}</style>{children(container)}</>, container)}
-  </div>;
 }
 
 function followTarget(row: InsightsRow): FollowTarget | undefined {
@@ -407,7 +387,7 @@ export function Detail({ row, close, onChange, children, startAtAction = false, 
           }}>研发对标</Button>}
           {children && row.section === 'products' && children}
         </div>
-        <ExternalLink value={row.section === 'exhibitions' ? null : source}>{row.section === 'products' || row.section === 'companies' ? '访问官网 ↗' : '查看公开原文 ↗'}</ExternalLink>
+        <ExternalLink value={row.section === 'exhibitions' ? null : source}>{row.section === 'products' || row.section === 'companies' ? '访问官网' : '查看公开原文'} <ActionIcon kind="open" /></ExternalLink>
         {row.section === 'products' && <ProductEvidence row={row} />}
         {row.section === 'companies' && <CompanyFacts row={row} />}
         {row.section === 'tenders' && <TenderEvidence row={row} />}
@@ -531,7 +511,7 @@ function ProductEvidence({ row }: { row: InsightsRow }) {
           const sources = [...new Set([spec.sourceUrl, ...(Array.isArray(spec.sourceUrls) ? spec.sourceUrls : [])]
             .flatMap(value => externalLink(value) ?? []))];
           return sources.length ? sources.map((source, i) =>
-            <React.Fragment key={source}><ExternalLink value={source}>来源 {i + 1} ↗</ExternalLink>{' '}</React.Fragment>) : '—';
+            <React.Fragment key={source}><ExternalLink value={source}>来源 {i + 1} <ActionIcon kind="open" /></ExternalLink>{' '}</React.Fragment>) : '—';
         } },
       ]} />
     {(['statusEvidence', 'launchEvidence'] as const).map((field) => {
@@ -539,7 +519,7 @@ function ProductEvidence({ row }: { row: InsightsRow }) {
       if (!entries.length) return null;
       return <div key={field}><h3>{field === 'statusEvidence' ? '上市状态证据' : '推出年份证据'}</h3>
         <ul>{entries.map((entry, index) => <li key={index}>
-          {display(entry.quote ?? entry.observedAt)} <ExternalLink value={entry.sourceUrl}>公开来源 ↗</ExternalLink>
+          {display(entry.quote ?? entry.observedAt)} <ExternalLink value={entry.sourceUrl}>公开来源 <ActionIcon kind="open" /></ExternalLink>
         </li>)}</ul>
       </div>;
     })}
@@ -551,7 +531,7 @@ function CompanyFacts({ row }: { row: InsightsRow }) {
   return <section className="cry-ins-evidence"><h3>已核验企业事实</h3>
     {facts.length ? <ul>{facts.map((fact, index) => <li key={index}>
       <strong>{display(fact.name ?? fact.code)}</strong> · {records([fact.value]).some((value) => 'unit' in value && 'value' in value) ? formatCompanyMetric(fact.value) : display(fact.value)}
-      {fact.period ? ' · ' + display(fact.period) : ''} <ExternalLink value={fact.sourceUrl}>公开来源 ↗</ExternalLink>
+      {fact.period ? ' · ' + display(fact.period) : ''} <ExternalLink value={fact.sourceUrl}>公开来源 <ActionIcon kind="open" /></ExternalLink>
     </li>)}</ul> : <p>暂无已核验事实</p>}
   </section>;
 }
@@ -570,7 +550,7 @@ function TenderEvidence({ row }: { row: InsightsRow }) {
       <strong>{display(lot.title ?? lot.name ?? lot.label ?? lot.id ?? ('标段 ' + (index + 1)))}</strong>
       {['description', 'requirement', 'budget', 'currency', 'winner', 'winners'].map((key) =>
         lot[key] === undefined || lot[key] === null ? null : <span key={key}> · {display(lot[key])}</span>)}
-      {' '}<ExternalLink value={lot.sourceUrl ?? lot.url}>标段来源 ↗</ExternalLink>
+      {' '}<ExternalLink value={lot.sourceUrl ?? lot.url}>标段来源 <ActionIcon kind="open" /></ExternalLink>
     </li>)}</ul>}
     <p>中标方 · {display(winners)}</p>
     {contacts.length > 0 && <><h3>采购机构渠道</h3><dl>{contacts.map(([key, value]) => (

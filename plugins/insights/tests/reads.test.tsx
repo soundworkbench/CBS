@@ -241,3 +241,55 @@ it('localizes network failures and silences navigation cancellation including wr
   await expect(workbenchRequest({ request }, 'triage', 'post', {})).rejects.toThrow('canceled');
   expect(request).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ method: 'post', skipNotify: true }));
 });
+
+it('renders all seven prefetched subpages synchronously, revalidates quietly and forgets them on logout', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const paths = ['news', 'digests', 'tenders', 'products', 'companies', 'exhibitions', 'markets'].map(name => '/insights/' + name);
+  const controller = new AbortController();
+  const viewer = {
+    viewerKey: 'reader', permissions: paths, signal: controller.signal, isCurrent: () => !controller.signal.aborted,
+    bootstrap: { viewerKey: 'reader', domains: [{ id: 'insights' }] },
+  };
+  const listeners = new Set<() => void>();
+  vi.stubGlobal('__SW_WORKBENCH_SHELL__', {
+    ...createWorkbenchRegistry(), viewerV1: {
+      getSnapshot: () => controller.signal.aborted ? null : viewer,
+      subscribe(listener: () => void) { listeners.add(listener); return () => listeners.delete(listener); },
+    },
+  });
+  const request = vi.fn<ApiClient['request']>(async ({ url }) => ({ data: { data: { title: url } } }));
+  const api = { request };
+  await Promise.all(paths.map(path => prefetchInsights(api, path)));
+  const reads = request.mock.calls.map(([{ url, params }]) => ({
+    url, action: url.split(':')[1] as import('../src/client/viewer').ReadAction,
+    params: Object.fromEntries(Object.entries(params!).reverse()),
+  }));
+  expect(reads).toHaveLength(9);
+  expect(reads.map(read => read.params.collection).filter(Boolean).sort()).toEqual([
+    'ins_companies', 'ins_exhibitions', 'ins_markets', 'ins_markets', 'ins_products', 'ins_tenders',
+  ]);
+  request.mockRejectedValue(new Error('transient'));
+  const frames: string[][] = [];
+  function Probe() {
+    const values = reads.map(({ action, params }) => {
+      const result = useRead<{ title: string }>(action, params);
+      return result.error || result.value?.title || '读取中';
+    });
+    frames.push(values);
+    return <>{values.join(',')}</>;
+  }
+  const element = document.createElement('div');
+  const root = createRoot(element);
+  try {
+    await act(async () => root.render(<InsightsRuntime.Provider value={getRuntime(api, undefined)}><Probe /></InsightsRuntime.Provider>));
+    expect(request).toHaveBeenCalledTimes(18);
+    expect(frames[0]).toEqual(reads.map(read => read.url));
+    expect(frames.every(frame => frame.every((value, i) => value === reads[i].url))).toBe(true);
+    frames.length = 0;
+    await act(async () => { controller.abort(); listeners.forEach(listener => listener()); });
+    expect(frames[0]).toEqual(reads.map(() => '读取中'));
+    expect(element.textContent).not.toContain('insightsWorkbench');
+  } finally {
+    await act(async () => root.unmount());
+  }
+});

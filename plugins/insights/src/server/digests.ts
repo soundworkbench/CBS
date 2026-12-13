@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { parseBeijingTime } from '../shared/beijing-time';
 import { digestKinds, digestSections, type DigestEdition, type DigestEntry, type DigestKind, type DigestSection } from '../shared/digests';
-import { categoryName, externalLink, stringValue } from '../shared/reader';
+import { categoryName, externalLink, insightFields, stringValue } from '../shared/reader';
 import { DIGEST_TABLE, MIRROR_TABLE_BY_SECTION as tables } from './collections';
 import { digestPublicationTime } from './digest-index';
 import { newsScore } from './reader';
@@ -92,10 +92,43 @@ function digestCandidate(row: DigestRow, section: DigestEntry['section'], now: n
   };
 }
 
-async function collectCandidates(data: InsightsData, now: number) {
+function digestWhere(section: DigestEntry['section'], now: number, start?: number, end = now) {
+  const currentTime = new Date(now);
+  return {
+    digest_eligible: true,
+    published_at: { [Symbol.for('lte')]: new Date(end), ...(start !== undefined && { [Symbol.for('gte')]: new Date(start) }) },
+    ...(section === 'tenders' && { [Symbol.for('or')]: [
+      { digest_deadline: null }, { digest_deadline: { [Symbol.for('gte')]: currentTime } },
+    ] }),
+  };
+}
+
+function digestAttributes(data: InsightsData, section: DigestEntry['section']) {
+  const fields = section === 'news' ? ['category', 'summary', ...insightFields] : ['buyer', 'requirement', 'status', 'deadline'];
+  return data.mirrorAttributes(['title', 'publishedAt', 'sourceName', 'url', ...fields], ['id', 'source_id', 'section']);
+}
+
+async function collectCandidates(data: InsightsData, now: number, period?: { kind: DigestKind; date: string }) {
+  let start: number;
+  let end = now;
+  if (period) {
+    start = parseBeijingTime(periodStart(period.date, period.kind));
+    end = Math.min(now, start + (period.kind === 'weekly' ? 7 : 1) * dayMs - 1);
+  } else {
+    // The archive window is relative to the latest eligible publication, even after a long sync gap.
+    const latest = await Promise.all(digestSections.map(async section => {
+      const [row] = await data.readLiveRows(tables[section], digestWhere(section, now), {
+        attributes: ['published_at'], order: data.publicationOrder(), limit: 1,
+      });
+      return row ? new Date(row.published_at as string).getTime() : -Infinity;
+    }));
+    const last = Math.max(...latest);
+    if (!Number.isFinite(last)) return [];
+    start = parseBeijingTime(dateKey(last - digestWindowDays * dayMs));
+  }
   const perSection = await Promise.all(digestSections.map(async (section) => {
     const candidates: DigestCandidate[] = [];
-    for await (const row of data.liveRows(tables[section])) {
+    for await (const row of data.liveRows(tables[section], digestWhere(section, now, start, end), digestAttributes(data, section))) {
       const candidate = digestCandidate(row, section, now);
       if (candidate) candidates.push(candidate);
     }
@@ -154,7 +187,10 @@ function generateEditions(candidates: DigestCandidate[], kind: DigestKind, now: 
 async function persistedEditions(data: InsightsData, kind: DigestKind) {
   const editions = [];
   const upstreamKeys = new Set<string>();
-  for await (const row of data.rows(DIGEST_TABLE, { kind })) {
+  for await (const row of data.rows(DIGEST_TABLE, { kind }, [
+    'id', 'status', 'edition_key', 'kind', 'period_label', 'issue_no', 'published_at', 'source_count',
+    'read_minutes', 'origin', 'sections_json',
+  ])) {
     if (row.origin === 'upstream' && typeof row.edition_key === 'string') upstreamKeys.add(row.edition_key);
     if (row.status !== 'published') continue;
     const edition = storedEdition(row);
@@ -188,16 +224,9 @@ async function latestStoredEdition(data: InsightsData, kind: DigestKind) {
 }
 
 async function latestLiveEdition(data: InsightsData, kind: DigestKind, now: number) {
-  const currentTime = new Date(now);
   const perSection = await Promise.all(digestSections.map(async (section) => {
-    const fields = section === 'news' ? ['category', 'summary', 'insight'] : ['buyer', 'requirement', 'status', 'deadline'];
-    const rows = await data.readLiveRows(tables[section], {
-      digest_eligible: true, published_at: { [Symbol.for('lte')]: currentTime },
-      ...(section === 'tenders' && { [Symbol.for('or')]: [
-        { digest_deadline: null }, { digest_deadline: { [Symbol.for('gte')]: currentTime } },
-      ] }),
-    }, {
-      attributes: data.mirrorAttributes(['title', 'publishedAt', 'sourceName', 'url', ...fields]),
+    const rows = await data.readLiveRows(tables[section], digestWhere(section, now), {
+      attributes: digestAttributes(data, section),
       order: [['published_at', 'DESC'], ['id', 'DESC']], limit: 50,
     });
     return rows.flatMap((row) => {
@@ -222,6 +251,23 @@ export async function listDigests(data: InsightsData, input: z.infer<typeof list
   ]));
   const currentEntries = new Map(candidates.flatMap(({ entry }) =>
     entry.sourceId ? [[entry.section + ':' + entry.sourceId, entry] as const] : []));
+  // Old generated issues may still need a redacted field recovered outside the live window.
+  await Promise.all(digestSections.map(async section => {
+    const missing = new Set<string>();
+    for (const edition of persisted.editions) {
+      if (edition.origin !== 'generated') continue;
+      for (const group of edition.sections_json) for (const item of group.items) {
+        if (item.section === section && item.sourceId && !currentEntries.has(section + ':' + item.sourceId) &&
+            [item.title, item.summary, item.source].includes('[已清洗]')) missing.add(item.sourceId);
+      }
+    }
+    if (!missing.size) return;
+    for await (const row of data.liveRows(tables[section], { source_id: { [Symbol.for('in')]: [...missing] } },
+      digestAttributes(data, section))) {
+      const candidate = digestCandidate(row, section, now);
+      if (candidate) currentEntries.set(section + ':' + candidate.entry.sourceId, candidate.entry);
+    }
+  }));
   for (const edition of persisted.editions) {
     if (edition.origin === 'generated') {
       for (const section of edition.sections_json) {
@@ -249,7 +295,8 @@ export async function listDigests(data: InsightsData, input: z.infer<typeof list
 }
 
 export async function generateDigest(data: InsightsData, user: string, input: z.infer<typeof generateDigestInput>, now = Date.now()) {
-  const [edition] = generateEditions(await collectCandidates(data, now), input.kind, now, input.period);
+  const period = input.period ? { kind: input.kind, date: input.period } : undefined;
+  const [edition] = generateEditions(await collectCandidates(data, now, period), input.kind, now, input.period);
   if (!edition) throw new WorkbenchError(404, 'digest_period_empty');
   const editions = model(data.db, DIGEST_TABLE);
   if (!editions) throw new WorkbenchError(503, 'collection_unavailable');

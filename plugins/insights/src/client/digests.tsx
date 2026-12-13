@@ -2,10 +2,11 @@ import { Button, WorkbenchDataTableToolbar } from '@soundworkbench/workbench-kit
 import React from 'react';
 import type { DigestArchive, DigestIssue, DigestKind, DigestEntry } from '../shared/digests';
 import { parseBeijingTime } from '../shared/beijing-time';
+import { tenderSource } from '../shared/localized-values';
 import { normalized } from '../shared/reader';
 import { beijingTime, errorMessage, InsightsRuntime, request, useRead, type InsightsRow, type Page } from './api';
 import { Segments } from './catalog-ui';
-import { Detail, ExternalLink, pageControls, ResultState } from './components';
+import { ActionIcon, Detail, ExternalLink, pageControls, ResultState } from './components';
 
 const titles = { daily: '情报日报', weekly: '情报周报' };
 const weekdays = new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', weekday: 'short' });
@@ -18,8 +19,8 @@ function DigestItem({ item, open }: { item: DigestEntry; open(item: DigestEntry)
     <h3>{item.sourceId ?
       <Button variant="ghost" className="cry-ins-title-button" onClick={() => open(item)}>{item.title}</Button> : item.title}</h3>
     <div className="cry-ins-reading-meta">
-      {[item.source, item.publishedAt && beijingTime(item.publishedAt).split(' ')[0]].filter(Boolean).join(' · ')}
-      <ExternalLink value={item.url}>原文 ↗</ExternalLink>
+      {[item.section === 'tenders' ? tenderSource(item.source) : item.source, item.publishedAt && beijingTime(item.publishedAt).split(' ')[0]].filter(Boolean).join(' · ')}
+      <ExternalLink value={item.url}>原文 <ActionIcon kind="open" /></ExternalLink>
     </div>
     {item.summary && <p>{item.summary}</p>}
   </li>;
@@ -89,7 +90,7 @@ export function Digests({ params }: { params: URLSearchParams }) {
     }} filters={<Segments<DigestKind> label="选择刊种" value={kind}
         options={[{ code: 'daily', label: '日报' }, { code: 'weekly', label: '周报' }]}
         onChange={(key) => { setKind(key); resetArchive(); }} />}
-      actions={<Button variant="outline" onClick={resetArchive}>最新一期</Button>}
+      actions={<Button size="sm" variant="outline" onClick={resetArchive}>最新一期</Button>}
       {...pageControls(archive.value && { total: issues.length, page: currentPage, pageSize }, setPage, '期')} />
     <div className="cry-ins-digest-layout">
       <aside className="sw-card cry-ins-reader-panel cry-ins-digest-archive" aria-label="往期目录">
@@ -99,7 +100,7 @@ export function Digests({ params }: { params: URLSearchParams }) {
           const open = months[month] ?? (Boolean(term) || index === 0 || issues.some((entry) => entry.edition_key === selected));
           const [year, number] = month.split('-');
           return <section className="cry-ins-archive-month" key={month}>
-            <Button variant="outline" className="cry-ins-month-toggle" aria-expanded={open}
+            <Button size="sm" variant="outline" className="cry-ins-month-toggle" aria-expanded={open}
               onClick={() => setMonths((value) => ({ ...value, [month]: !open }))}>
               <span>{year} 年 {Number(number)} 月</span><span>{issues.length}</span>
             </Button>
@@ -107,11 +108,11 @@ export function Digests({ params }: { params: URLSearchParams }) {
               const date = issueDate(entry);
               const time = parseBeijingTime(date);
               return <li key={entry.edition_key}>
-                <Button variant="outline" className="cry-ins-issue-button" aria-pressed={entry.edition_key === (selected || latest?.edition_key)}
+                <button type="button" className="cry-ins-interactive-row cry-ins-issue-button" aria-pressed={entry.edition_key === (selected || latest?.edition_key)}
                   onClick={() => { setSelected(entry.edition_key); setDetail(undefined); setMessage(undefined); }}>
                   <span><strong>{date.slice(8)}</strong><small>{Number.isFinite(time) ? weekdays.format(time) : ''}</small></span>
                   <span className="cry-ins-issue-preview">{entry.highlights_json[0]?.title || entry.period_label}</span>
-                </Button>
+                </button>
               </li>;
             })}</ul>}
           </section>;
@@ -125,7 +126,7 @@ export function Digests({ params }: { params: URLSearchParams }) {
             <div className="cry-ins-edition-stamp">
               <span>{beijingTime(issue.published_at)} 出刊 · 第 {issue.issue_no} 期</span>
               {canSave &&
-                <Button variant="outline" disabled={busy} onClick={() => void generate()}>保存刊期</Button>}
+                <Button size="sm" variant="outline" disabled={busy} onClick={() => void generate()}>保存刊期</Button>}
             </div>
             <p className="cry-ins-edition-counts">{issue.item_count} 条情报 · {issue.source_count} 个来源 · 约 {issue.read_minutes} 分钟</p>
             <h2>{titles[kind]} <span>{issue.period_label}</span></h2>

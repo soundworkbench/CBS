@@ -71,6 +71,7 @@ export function createWorkbenchActions(
       if (!parsed.success) return ctx.throw(400, 'invalid_parameters');
       try {
         const result = await run(parsed.data, user, ctx);
+        if (method === 'POST') data.invalidateOverview(user);
         ctx.withoutDataWrapping = true;
         ctx.body = options.binary ? result : { data: result };
       } catch (error) {
