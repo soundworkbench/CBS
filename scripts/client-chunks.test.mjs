@@ -1,0 +1,219 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { test } from 'node:test';
+import { pathToFileURL } from 'node:url';
+import vm from 'node:vm';
+import { createPluginChunkLoader } from '../packages/workbench-kit/runtime.mjs';
+import { buildWorkbenchPlugin } from './build-workbench-plugin.mjs';
+import { checkBuiltClient } from './guard-fast.mjs';
+import { chunkDir, limits, sha256, verifyPluginArchive } from './plugin-archive.mjs';
+
+const packageName = '@soundworkbench/plugin-fixture';
+const modulePrefix = packageName + '/' + chunkDir;
+const origin = 'https://app.example.com';
+const base = origin + '/application/static/plugins/' + packageName + '/dist/client/';
+const mkdir = file => mkdirSync(file, { recursive: true });
+
+function createFixture(t) {
+  const root = mkdtempSync(path.join(tmpdir(), 'chunk-fixture-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const plugin = path.join(root, 'plugins/fixture');
+  const manifest = {
+    name: packageName,
+    version: '1.0.0',
+    files: ['dist', 'client.js', 'server.js', 'README.md', 'LICENSE'],
+    clientChunks: { detail: 'src/client/detail.ts', vendor: 'src/client/vendor.ts' },
+    archiveFiles: ['dist/THIRD_PARTY_NOTICES.md', 'dist/server/data/sample.step'],
+  };
+  function write(file, data, directory = plugin) {
+    const destination = path.join(directory, file);
+    mkdir(path.dirname(destination));
+    writeFileSync(destination, data);
+  }
+  write('org/default/organization.json', '{"theme":{"tokens":{}}}', root);
+  write('package.json', JSON.stringify(manifest));
+  write('src/client/styles.css', '');
+  write('src/client/index.tsx', 'export {loadPluginChunk} from "@soundworkbench/workbench-kit/chunk-loader";');
+  write('src/client/detail.ts', 'export {createElement} from "react"; export {Tooltip} from "antd"; ' +
+    'export {Page} from "@soundworkbench/workbench-kit"; export {default as workbench} from "fixture-vendor";');
+  write('src/client/vendor.ts', 'export default 42;');
+  write('src/server/index.ts', 'module.exports = {};');
+  write('archive-assets/THIRD_PARTY_NOTICES.md', '# Synthetic notice\n');
+  write('archive-assets/server/data/sample.step', 'ISO-10303-21;\nEND-ISO-10303-21;\n');
+  for (const file of ['client.js', 'server.js', 'README.md', 'LICENSE']) write(file, 'Fixture contents\n');
+  mkdir(path.join(plugin, 'scripts'));
+  const build = (clientChunkAliases = { detail: { 'fixture-vendor': 'vendor' } }) =>
+    buildWorkbenchPlugin(pathToFileURL(path.join(plugin, 'scripts/build.mjs')), {
+    scope: '.fixture', variables: {}, cssModule: '@fixture/style', useAntd: true,
+    clientChunkAliases,
+  });
+  const read = file => readFileSync(path.join(plugin, file));
+  return { root, plugin, write, read, build, manifest };
+}
+
+test('deterministic builds preserve host AMD identities and guard every emitted file', async t => {
+  const { root, plugin, write, read, build, manifest } = createFixture(t);
+  const main = 'dist/client/index.js';
+  const detail = chunkDir + 'detail.js';
+  await build();
+  assert.deepEqual(checkBuiltClient(plugin, 'fixture'), []);
+  const pack = directory => {
+    mkdir(directory);
+    const filename = execFileSync('npm', ['pack', '--ignore-scripts', '--quiet', '--pack-destination', directory],
+      { cwd: plugin, encoding: 'utf8', env: { ...process.env, npm_config_offline: 'true' } }).trim();
+    return path.join(directory, filename);
+  };
+  const first = pack(path.join(root, 'first'));
+  const summary = await verifyPluginArchive(first, { manifest });
+  const before = [read(main), read(detail)];
+  write(chunkDir + 'stale.js', 'outdated');
+  assert(checkBuiltClient(plugin, 'fixture').includes('unexpected or missing client chunks'));
+  await build();
+  assert.deepEqual([read(main), read(detail)], before);
+  assert.deepEqual(checkBuiltClient(plugin, 'fixture'), []);
+  const second = pack(path.join(root, 'second'));
+  assert.deepEqual(readFileSync(first), readFileSync(second));
+  assert.deepEqual(await verifyPluginArchive(second, { manifest }), summary);
+
+  const entries = new Map();
+  const react = { createElement() {} };
+  const antd = { Tooltip() {} };
+  const kit = { Page() {} };
+  const providers = new Map([['react', react], ['react-dom', {}], ['antd', antd], ['@nocobase/client', {}],
+    ['@soundworkbench/workbench-kit', kit]]);
+  const calls = [];
+  const cleaned = [];
+  const paths = new Map();
+  let failure = true;
+  const amd = Object.assign((ids, resolve, reject) => {
+    calls.push(ids[0]);
+    queueMicrotask(() => {
+      if (failure) {
+        failure = false;
+        reject(Object.assign(new Error('script unavailable'), { requireModules: [ids[0], 'react'] }));
+      } else {
+        resolve(resolveModule(ids[0]));
+      }
+    });
+  }, { config(config) {
+    for (const [id, url] of Object.entries(config.paths)) paths.set(id, url);
+  }, undef: id => cleaned.push(id) });
+  function resolveModule(id) {
+    if (id === 'require') return amd;
+    if (providers.has(id)) return providers.get(id);
+    if (!entries.has(id) && paths.has(id)) {
+      const url = new URL(paths.get(id));
+      assert.equal(url.pathname + url.search,
+        base.slice(origin.length) + 'chunks/' + path.basename(id) + '.js?hash=native&wb=' + sha256(read(chunkDir + path.basename(id) + '.js')));
+      vm.runInContext(read(chunkDir + path.basename(id) + '.js').toString(), context);
+    }
+    const { deps, factory } = entries.get(id);
+    const value = factory(...deps.map(resolveModule));
+    providers.set(id, value);
+    return value;
+  }
+  const sandbox = {
+    URL, requirejs: amd, location: { href: origin + '/application/route', origin },
+    document: { currentScript: { src: base + 'index.js?hash=native' } },
+    define: Object.assign((id, deps, factory) => {
+      assert.equal(typeof id, 'string');
+      assert(!entries.has(id));
+      entries.set(id, { deps, factory });
+    }, { amd: true }),
+  };
+  sandbox.self = sandbox;
+  const context = vm.createContext(sandbox);
+  vm.runInContext(read(main).toString(), context);
+  sandbox.document.currentScript = null;
+  assert.deepEqual([...entries.keys()], [packageName]);
+  const { loadPluginChunk } = resolveModule(packageName);
+  assert.deepEqual([...paths.keys()], [modulePrefix + 'detail', modulePrefix + 'vendor']);
+  for (const id of ['../vendor', 'vendor.js', 'Vendor', 'toString', 'undeclared', 'vendor\n', 42]) {
+    await assert.rejects(loadPluginChunk(id), /Undeclared plugin chunk/);
+  }
+  const failed = loadPluginChunk('detail');
+  assert.equal(loadPluginChunk('detail'), failed);
+  await assert.rejects(failed, /script unavailable/);
+  assert.deepEqual(cleaned, [modulePrefix + 'detail']);
+  const pending = loadPluginChunk('detail');
+  assert.equal(loadPluginChunk('detail'), pending);
+  const result = await pending;
+  assert.equal(result.createElement, react.createElement);
+  assert.equal(result.Tooltip, antd.Tooltip);
+  assert.equal(result.Page, kit.Page);
+  assert.equal(result.workbench, 42);
+  assert.deepEqual(calls, [modulePrefix + 'detail', modulePrefix + 'detail']);
+  assert.equal(await loadPluginChunk('detail'), result);
+
+  const meta = JSON.parse(read('.client-meta.json'));
+  meta.chunks.detail.inputs['node_modules/react/index.js'] = {};
+  write('.client-meta.json', JSON.stringify(meta));
+  assert(checkBuiltClient(plugin, 'fixture').some(error => error.includes('embedded-runtime')));
+  write(detail, 'modified');
+  assert(checkBuiltClient(plugin, 'fixture').some(error => error.includes('stale build metadata')));
+});
+
+test('rejects oversize entry and chunk during real bundling', async t => {
+  const { write, build } = createFixture(t);
+  write('src/client/index.tsx', 'export default "' + 'z'.repeat(limits.client) + '";');
+  await assert.rejects(build(), /fixture: bundle-budget/);
+  write('src/client/index.tsx', 'export default {};');
+  write('src/client/vendor.ts', 'export default "' + 'z'.repeat(limits.chunk) + '";');
+  await assert.rejects(build(), /vendor: bundle-budget/);
+});
+
+test('chunk aliases cannot override a host singleton', async t => {
+  const { build } = createFixture(t);
+  await assert.rejects(build({ detail: { react: 'vendor' } }), /Invalid client chunk alias/);
+});
+
+test('a legacy plugin rejects an unexpected chunk even without build metadata', t => {
+  const { plugin, write } = createFixture(t);
+  write('package.json', JSON.stringify({ name: packageName }));
+  write(chunkDir + 'stray.js', 'outdated');
+  assert.deepEqual(checkBuiltClient(plugin, 'fixture'), ['incomplete build or unexpected client chunks']);
+});
+
+test('public guard rejects native distribution assets even without build metadata', t => {
+  const { plugin, write } = createFixture(t);
+  for (const file of ['dist/client/assets/occt-import-js.js', 'dist/server/data/geometry.wasm',
+    'dist/server/assets/diagram.html', 'dist/server/assets/media/image.webp', 'dist/client/assets/other.txt']) {
+    write(file, 'unexpected');
+    assert(checkBuiltClient(plugin, 'fixture').includes('native client assets are forbidden in public plugins'));
+    rmSync(path.join(plugin, file));
+  }
+});
+
+test('public guard compares the exact server data files for partial and complete builds', async t => {
+  const { plugin, write, build } = createFixture(t);
+  const stale = 'dist/server/data/nested/undeclared.json';
+  write(stale, '{}');
+  assert.deepEqual(checkBuiltClient(plugin, 'fixture'), [
+    'unexpected or missing server data files', 'incomplete build or unexpected client chunks',
+  ]);
+  await build();
+  assert.deepEqual(checkBuiltClient(plugin, 'fixture'), []);
+  write(stale, '{}');
+  assert.deepEqual(checkBuiltClient(plugin, 'fixture'), ['unexpected or missing server data files']);
+  rmSync(path.join(plugin, stale));
+  rmSync(path.join(plugin, 'dist/server/data/sample.step'));
+  assert(checkBuiltClient(plugin, 'fixture').includes('unexpected or missing server data files'));
+});
+
+test('loader rejects another origin and paths outside the plugin static entry', async () => {
+  const root = {
+    requirejs: { config: () => assert.fail('Invalid URL registered AMD paths'), undef() {} },
+    location: { href: origin, origin },
+  };
+  for (const source of [
+    'https://' + 'another.example.org' + '/static/plugins/' + packageName + '/dist/client/index.js',
+    origin + '/elsewhere/' + packageName + '/dist/client/index.js',
+  ]) {
+    const load = createPluginChunkLoader(root, source, packageName, { detail: 'a'.repeat(64) },
+      () => assert.fail('Attempted invalid script load'));
+    await assert.rejects(load('detail'), /Invalid plugin client asset URL/);
+  }
+});

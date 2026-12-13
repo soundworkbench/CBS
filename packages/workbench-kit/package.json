@@ -5,6 +5,7 @@
   "license": "Apache-2.0",
   "exports": {
     ".": "./src/index.tsx",
+    "./chunk-loader": { "types": "./src/chunk-loader.d.ts" },
     "./viewer": "./src/viewer.ts",
     "./patterns": "./src/patterns.tsx",
     "./runtime": "./src/runtime.ts"

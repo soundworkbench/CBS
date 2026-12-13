@@ -52,7 +52,7 @@ jobs:
         run: node scripts/run-scope.mjs typecheck
       - if: matrix.task == 'unit-test'
         run: |
-          node --test scripts/plugin-scope.test.mjs scripts/guard-fast.test.mjs
+          node --test scripts/plugin-scope.test.mjs scripts/guard-fast.test.mjs scripts/plugin-archive.test.mjs scripts/client-chunks.test.mjs
           node scripts/run-scope.mjs unit-test
           npm run check:guard
       - if: matrix.task == 'build-pack'
