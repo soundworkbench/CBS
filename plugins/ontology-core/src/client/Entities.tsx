@@ -4,10 +4,11 @@ import {
   WorkbenchPagination, WorkbenchStatCard, WorkbenchStatGrid,
 } from '@soundworkbench/workbench-kit/patterns';
 import { Database, GitBranch, Inbox, RefreshCw } from 'lucide-react';
-import { ENTITY_TYPES, type Entity360, type Entity360Relation, type OntologyEntity, type Page, type SyncRun } from '../contracts';
+import { ENTITY_TYPES, type DirectoryEntity, type Entity360, type Entity360Relation, type OntologyEntity, type Page, type SyncRun } from '../contracts';
 import type { WorkbenchApi } from './host-api';
-import { directoryQuery, pendingCount } from './adapters';
-import { attributeLabel, formatEntityType, formatSource, formatTerm, ontologyWords, stateLabels } from './i18n';
+import { pendingCount, peekPending } from './adapters';
+import { countQuery, directoryQuery, latestSyncQuery } from './queries';
+import { attributeLabel, formatEntityType, formatRelation, formatSource, formatTerm, ontologyWords, stateLabels } from './i18n';
 import { AuditRows, ReadFailure, useResource } from './resources';
 
 type EntityProps = {
@@ -23,13 +24,13 @@ export function EntityDirectory({ api, chinese, refresh, retry, open }: EntityPr
     setFilters(previous => ({ ...previous, [key]: value }));
   }
   const active = Object.entries(filters).flatMap(([key, value]) => value.trim() ? [[key, value.trim()]] : []);
-  const page = useResource<Page<OntologyEntity>>(api, 'listEntities',
+  const page = useResource<Page<DirectoryEntity>>(api, 'listEntities',
     { ...directoryQuery, offset, ...Object.fromEntries(active) }, refresh, chinese);
-  const overall = useResource<Page<OntologyEntity>>(api, 'listEntities',
-    active.length ? { limit: 1, include_total: true } : null, refresh, chinese);
+  const overall = useResource<Page<DirectoryEntity>>(api, 'listEntities',
+    active.length ? countQuery : null, refresh, chinese);
   const pending = useResource(api, 'pendingCount', {}, refresh, chinese, pendingCount);
-  const mappings = useResource<Page<unknown>>(api, 'listCrosswalk', { limit: 1, include_total: true }, refresh, chinese);
-  const sync = useResource<Page<SyncRun>>(api, 'listSyncRuns', { limit: 1 }, refresh, chinese);
+  const mappings = useResource<Page<unknown>>(api, 'listCrosswalk', countQuery, refresh, chinese);
+  const sync = useResource<Page<SyncRun>>(api, 'listSyncRuns', latestSyncQuery, refresh, chinese);
   const syncItems = Array.isArray(sync?.data?.items) ? sync.data.items : null;
   const latest = syncItems?.[0];
   const entityItems = Array.isArray(page?.data?.items) ? page.data.items : null;
@@ -38,7 +39,7 @@ export function EntityDirectory({ api, chinese, refresh, retry, open }: EntityPr
   return <>
     <WorkbenchStatGrid>
       <WorkbenchStatCard icon={Database} value={total ?? '—'} label={words.entityCount} />
-      <WorkbenchStatCard icon={Inbox} value={pending?.data ?? '—'} label={words.pending} />
+      <WorkbenchStatCard icon={Inbox} value={pending?.data ?? peekPending(api) ?? '—'} label={words.pending} />
       <WorkbenchStatCard icon={GitBranch} value={mappings?.data?.total ?? '—'} label={words.mappings} />
       <WorkbenchStatCard icon={RefreshCw} label={words.latestSync}
         value={latest ? formatTerm(latest.status, chinese) : syncItems ? words.noSync : '—'}
@@ -96,7 +97,7 @@ function Relations({ edges, incoming, chinese, open }: Pick<EntityProps, 'open' 
     <h2>{incoming ? words.upstream : words.downstream}</h2>
     {!groups.size && <p className="ont-muted">{words.noRelations}</p>}
     <dl className="ont-properties">{Array.from(groups, ([type, links]) => <div key={type}>
-      <dt>{formatTerm(type, chinese)}</dt>
+      <dt>{formatRelation(type, chinese)}</dt>
       {links.map(edge => {
         const id = incoming ? edge.from_entity_id : edge.to_entity_id;
         const name = incoming ? edge.from_display_name : edge.to_display_name;

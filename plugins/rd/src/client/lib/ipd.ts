@@ -311,7 +311,7 @@ function parseRoadmapDate(value: string): number {
   return Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === value ? time : NaN;
 }
 
-export function createRoadmapTimeline(today: string, dates: readonly string[]) {
+export function createRoadmapTimeline(today: string, dates: readonly string[], quarter = false) {
   const current = new Date(parseRoadmapDate(today));
   const monthStart = (time: number, offset: number) => {
     const date = new Date(time);
@@ -327,16 +327,21 @@ export function createRoadmapTimeline(today: string, dates: readonly string[]) {
     start = Math.min(start, monthStart(time, 0));
     end = Math.max(end, monthStart(time, 1));
   }
-  const toPixels = (time: number) => (time / MS_PER_DAY) * ROADMAP_PX_PER_DAY;
+  if (quarter) {
+    start = monthStart(start, -(new Date(start).getUTCMonth() % 3));
+    end = monthStart(end, (3 - new Date(end).getUTCMonth() % 3) % 3);
+  }
+  const step = quarter ? 3 : 1;
+  const toPixels = (time: number) => (time / MS_PER_DAY) * (quarter ? 2 : ROADMAP_PX_PER_DAY);
   const origin = toPixels(start);
   const months = [];
-  for (let time = start; time < end; time = monthStart(time, 1)) {
+  for (let time = start; time < end; time = monthStart(time, step)) {
     const label = new Date(time).toISOString().slice(0, 7);
     months.push({
-      label: label.replace('-', '/'),
+      label: quarter ? `${label.slice(0, 4)} Q${1 + new Date(time).getUTCMonth() / 3}` : label.replace('-', '/'),
       left: toPixels(time) - origin,
-      width: toPixels(monthStart(time, 1)) - toPixels(time),
-      current: today.startsWith(label),
+      width: toPixels(monthStart(time, step)) - toPixels(time),
+      current: current.getTime() >= time && current.getTime() < monthStart(time, step),
     });
   }
   return {

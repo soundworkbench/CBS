@@ -81,6 +81,7 @@ export type IpdSourceChannel = z.infer<typeof IpdSourceChannelSchema>;
 
 export const IpdAuditActionSchema = z.enum([
   'project_created',
+  'project_scheduled',
   'status_changed',
   'node_updated',
   'deliverable_bound',

@@ -1,5 +1,8 @@
 import { DetailSheet } from './DetailSheet';
 import React from 'react';
+import { Button, Input } from '@soundworkbench/workbench-kit/patterns';
+import { scheduleProject } from '../api/workbenchApi';
+import { errorText } from '../api/feedback';
 import type {
   PlanningBundleResponse,
   PlanningLine,
@@ -54,6 +57,7 @@ export interface WorkbenchSheetProps {
 }
 
 export interface BuildWorkbenchSheetArgs extends PlanningDrawerCallbacks {
+  onScheduled?: () => void;
   sheet: SheetState;
   snapshot: RdSnapshotResponse | null;
   planning: PlanningBundleResponse | null;
@@ -64,6 +68,29 @@ export interface BuildWorkbenchSheetArgs extends PlanningDrawerCallbacks {
   };
   setProjectId: (id: string) => void;
   setRoleFilter: (role: string) => void;
+}
+
+export function ReleaseSchedule({ item, onSaved }: { item: RoadmapItem; onSaved: () => void }) {
+  const [date, setDate] = React.useState('');
+  const [saving, setSaving] = React.useState(false);
+  const [error, setError] = React.useState('');
+  return <form onSubmit={async event => {
+    event.preventDefault();
+    if (!item.lockVersion || saving) return;
+    setSaving(true);
+    try {
+      await scheduleProject(item.id, date, item.lockVersion);
+      onSaved();
+    } catch (err) {
+      setError(errorText(err, '排期保存失败'));
+      setSaving(false);
+    }
+  }}>
+    <label>计划发布日期<Input type="date" required value={date} disabled={saving}
+      onChange={event => setDate(event.target.value)} /></label>
+    <Button type="submit" disabled={saving || !date}>{saving ? '保存中…' : '保存排期'}</Button>
+    {error && <p role="alert">{error}</p>}
+  </form>;
 }
 
 export function buildWorkbenchSheetProps(args: BuildWorkbenchSheetArgs): WorkbenchSheetProps {
@@ -114,7 +141,8 @@ export function buildWorkbenchSheetProps(args: BuildWorkbenchSheetArgs): Workben
       ['PVT 试产', x.pvt],
       ['发布评审（GA）', x.rel],
     ];
-    const hasWf = Boolean(snapshot?.workflows[x.id]);
+    const native = snapshot?.projects.find(project => project.id === x.id)?.source === 'native';
+    const hasWf = Boolean(x.hasWf || snapshot?.workflows[x.id]);
     return {
       open: true,
       swapKey: `rm-${x.id}`,
@@ -124,9 +152,9 @@ export function buildWorkbenchSheetProps(args: BuildWorkbenchSheetArgs): Workben
       body: (
         <>
           {!x.rel ? (
-            <div className="cs-alert">
-              飞书项目「发布评审」节点尚未填写计划完成日期，建议项目经理补齐发布基线。
-            </div>
+            native && args.onScheduled && x.lockVersion
+              ? <ReleaseSchedule key={x.id} item={x} onSaved={args.onScheduled} />
+              : <p>{native ? '尚未排期，请联系项目基线管理员。' : '外部同步项目只读，请在飞书原单编辑发布评审日期。'}</p>
           ) : x.od > 0 ? (
             <div className="cs-alert cs-alert--danger">
               计划发布日为 <strong>{x.rel}</strong>，截至今日已超期 <strong>{x.od} 天</strong>
@@ -189,7 +217,7 @@ export function buildWorkbenchSheetProps(args: BuildWorkbenchSheetArgs): Workben
             >
               查看本项目开发流程
             </button>
-          ) : (
+          ) : !native && (
             <a
               className="cs-btn cs-btn--primary"
               href={feishuProjectUrl(x.id)}
@@ -199,14 +227,14 @@ export function buildWorkbenchSheetProps(args: BuildWorkbenchSheetArgs): Workben
               前往飞书项目查看任务
             </a>
           )}
-          <a
+          {!native && <a
             className="cs-btn cs-btn--secondary"
             href={feishuProjectUrl(x.id)}
             target="_blank"
             rel="noopener noreferrer"
           >
-            在飞书项目打开原单 ↗
-          </a>
+            {x.rel ? '在飞书项目打开原单 ↗' : '在飞书编辑排期 ↗'}
+          </a>}
         </>
       ),
     };

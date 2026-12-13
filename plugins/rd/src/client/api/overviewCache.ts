@@ -8,18 +8,18 @@ import { fetchPlanningBundle, fetchRdSnapshot } from './workbenchApi';
 const snapshots = createViewerCache<RdSnapshotResponse>();
 const plans = createViewerCache<PlanningBundleResponse>();
 
-export type SnapshotView = 'full' | 'projects';
+export type SnapshotView = 'full' | 'roadmap' | 'projects';
 
 export function routeData(nav: NavKey) {
   const planning = nav === 'waist' || nav === 'ptree' || nav === 'ttree';
-  const view: SnapshotView | undefined = nav === 'flow' || nav === 'projects' ? 'full'
+  const view: SnapshotView | undefined = nav === 'flow' ? 'full' : nav === 'projects' ? 'roadmap'
     : ['tasks', 'issues', 'timesheet', 'insights'].includes(nav) ? 'projects' : undefined;
   return { view, planning };
 }
 
 export function cachedOverview(viewer?: RdViewer, view: SnapshotView = 'full') {
   if (!viewer) return;
-  const snapshot = snapshots.get(viewer, view) ?? (view === 'projects' ? snapshots.get(viewer, 'full') : undefined);
+  const snapshot = snapshots.get(viewer, view) ?? (view !== 'full' ? snapshots.get(viewer, 'full') : undefined);
   const planning = plans.get(viewer, 'planning');
   if (snapshot || planning) return { snapshot, planning };
 }

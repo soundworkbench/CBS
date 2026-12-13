@@ -594,6 +594,7 @@ describe('unauthenticated redirect and Cookie/OIDC session support', () => {
 
     await waitFor(() => expect(document.querySelector('[data-sw-view="hub"]')).not.toBeNull());
     await waitFor(() => expect(document.querySelector('[data-sw-view="hub"] .sw-page-header')).not.toBeNull());
+    expect(workbenchRegistry.getSnapshot().find(entry => entry.id === 'hub')?.prefetch).toBeTypeOf('function');
     await waitFor(() => expect(document.title).toContain('Custom Brand'));
 
     const main = document.querySelector('main.sw-content');

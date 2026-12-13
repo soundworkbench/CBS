@@ -1,11 +1,11 @@
 import { hasContactData, shellSearchResultSchema } from '../../workbench-shell/src/shared/registration';
 import { isPriceFreeSearchResult } from '../../workbench-shell/src/shared/search-privacy';
-import type { OntologyEntity, Page } from './contracts';
+import type { DirectoryEntity, Page } from './contracts';
 import { formatEntityType, ontologyWords } from './client/i18n';
 import { entityPath } from './client/route';
 
 export async function searchEntities(query: string, chinese: boolean,
-  list: (input: { keyword: string; limit: number }) => Promise<Page<OntologyEntity>>) {
+  list: (input: { keyword: string; limit: number }) => Promise<Page<DirectoryEntity>>) {
   const words = ontologyWords(chinese);
   const keyword = query.trim();
   if (!keyword || keyword.length > 250) return [];

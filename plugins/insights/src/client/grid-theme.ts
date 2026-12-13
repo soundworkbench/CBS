@@ -1,4 +1,6 @@
-export const productPageSizes = { gallery: 20, grid: 50 } as const;
+import { productPageSizes } from '../shared/landing-reads';
+
+export { productPageSizes };
 export type ProductView = keyof typeof productPageSizes;
 
 export const productViews: { code: ProductView; label: string }[] = [

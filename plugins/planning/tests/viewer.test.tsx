@@ -5,9 +5,11 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { errorMessage, planningApi, type HostApiClient } from '../src/client/api';
 import { PlanningWorkbenchView } from '../src/client/Workbench';
 import { prefetchPlanning } from '../src/client/viewer';
+import { CATALOG_LINES } from '../src/shared/legacy/catalog-version';
 import { filterPlanningSettings } from '../src/server/workbench/credentials';
 import { workbenchRegistry, type PlanningViewer } from '../src/shared/shell/browser-registry';
-import { mcpSettingsPath, planningDomain, planningPath } from '../src/shared/workbench';
+import { createWorkbenchRegistry } from '../src/shared/shell/registry';
+import { mcpSettingsPath, planningDomain, planningPath, planningRegistration, registerPlanning } from '../src/shared/workbench';
 
 Object.defineProperty(window, 'matchMedia', {
   configurable: true, value: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
@@ -146,7 +148,11 @@ it('warms every permitted sidebar destination, including the budget chapter, for
   for (const path of subviews) await prefetchPlanning(client, path);
   expect(request).not.toHaveBeenCalled();
   publishViewer(viewer);
-  for (const path of viewer.permissions) await prefetchPlanning(client, path);
+  const registry = createWorkbenchRegistry();
+  registerPlanning(registry, planningRegistration({ prefetch: path => prefetchPlanning(client, path) }));
+  const [entry] = registry.getSnapshot();
+  expect(entry.prefetch).toBeTypeOf('function');
+  for (const path of viewer.permissions) await entry.prefetch!(path);
   const api = planningApi(client, viewer);
   for (const action of ['overview', 'annualMy', 'annualMaterials', 'targetComparison', 'companyArchitecture',
     'cbb', 'techTree', 'units'] as const) expect(api.cached(action, undefined)).toBeDefined();
@@ -179,4 +185,47 @@ it('shows cached data on return, survives a failed background refresh and evicts
   expect(screen.queryByRole('alert')).toBeNull();
   await api('saveBudgetVersion', { line: 'U', phase: 'budget' });
   expect(api.cached('overview', undefined)).toBeUndefined();
+});
+
+it('runs the seven registered menu prefetches on idle and clears every projection on viewer retirement', async () => {
+  const first = scope('one');
+  const permissions = planningDomain.menus.map(menu => menu.path);
+  const viewer = { ...first.viewer, permissions };
+  const change = publish(viewer);
+  let idle!: IdleRequestCallback;
+  vi.stubGlobal('requestIdleCallback', (callback: IdleRequestCallback) => { idle = callback; return 1; });
+  vi.stubGlobal('cancelIdleCallback', vi.fn());
+  try {
+    const payloads: Record<string, unknown> = {
+      units: [{ id: 'U' }], budget: { sections: [{ number: '5', title: '费用包' }] },
+      techTree: { domains: [], platforms: [] }, cbb: { items: [] },
+    };
+    const request = vi.fn<HostApiClient['request']>(async ({ url }) =>
+      url.endsWith(':overview') ? overview('甲计划') : response(payloads[url.split(':')[1]] ?? []));
+    const client = { request };
+    const view = render(page(client));
+    await screen.findByText('甲计划');
+    expect(request).toHaveBeenCalledTimes(1);
+    act(() => idle({ didTimeout: false, timeRemaining: () => 20 }));
+    const api = planningApi(client, viewer);
+    await waitFor(() => expect(api.cached('chapter', { line: 'U', section: '5' })).toBeDefined());
+    const snapshots = (source: typeof api) => [
+      source.cached('overview', undefined), source.cached('targets', { line: 'U' }),
+      source.cached('companyArchitecture', undefined), source.cached('catalog', { productLine: CATALOG_LINES[0].code }),
+      source.cached('techTree', undefined), source.cached('cbb', undefined),
+      source.cached('marketCells', { level: 1 }), source.cached('marketCells', { level: 2 }),
+      source.cached('budget', { line: 'U' }), source.cached('chapter', { line: 'U', section: '5' }),
+    ];
+    await waitFor(() => expect(snapshots(api).every(value => value !== undefined)).toBe(true));
+    view.rerender(page(client, '/planning/tech-tree'));
+    expect(screen.getByText('暂无技术领域。')).toBeTruthy();
+    expect(screen.queryByLabelText('正在读取规划数据')).toBeNull();
+    await waitFor(() => expect(request.mock.calls.filter(([options]) => options.url.endsWith(':techTree'))).toHaveLength(2));
+    first.end();
+    change(null);
+    expect(screen.queryByText('暂无技术领域。')).toBeNull();
+    expect(snapshots(api).every(value => value === undefined)).toBe(true);
+    const next = scope('two');
+    expect(snapshots(planningApi(client, next.viewer)).every(value => value === undefined)).toBe(true);
+  } finally { cleanup(); vi.unstubAllGlobals(); }
 });

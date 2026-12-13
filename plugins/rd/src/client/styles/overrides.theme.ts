@@ -37,64 +37,6 @@ const baseOverrides = `
   margin-top: auto;
 }
 
-/* ==================== Live QA Fix 2: Roadmap Card Ellipsis & Zero Overlap ==================== */
-.cry-rd-root .rm-item {
-  overflow: hidden;
-}
-.cry-rd-root .rm-item-main {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  flex: 1 1 auto;
-  overflow: hidden;
-}
-.cry-rd-root .rm-item-top {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-.cry-rd-root .rm-item-name {
-  display: block;
-  min-width: 0;
-  flex: 1 1 auto;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.cry-rd-root .rm-item-sub {
-  display: block;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.cry-rd-root .rm-item-date,
-.cry-rd-root .rm-item-tag {
-  flex-shrink: 0;
-  white-space: nowrap;
-}
-.cry-rd-root .rm-m-card {
-  overflow: hidden;
-}
-.cry-rd-root .rm-m-card > div:first-child {
-  min-width: 0;
-  flex: 1 1 auto;
-  overflow: hidden;
-}
-.cry-rd-root .rm-m-name,
-.cry-rd-root .rm-m-sub {
-  display: block;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.cry-rd-root .rm-m-right {
-  flex-shrink: 0;
-  white-space: nowrap;
-}
-
 /* ==================== Auth Redirect / Loading Shell ==================== */
 .cry-rd-root .rd-auth-shell {
   min-height: 100vh;

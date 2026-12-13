@@ -292,6 +292,8 @@ describe('planning workbench NocoBase actions', () => {
   });
 
   it('persists owner edits and their audit with revision checks and locked cells', async () => {
+    const shelf = await invoke('cbb');
+    expect(await invoke('cbb')).toBe(shelf);
     const previous = await invoke('overview');
     expect(await invoke('overview')).toBe(previous);
     await expect(invoke('overview', {}, { id: 5, role: 'member' })).rejects.toMatchObject({ status: 403 });
@@ -302,11 +304,15 @@ describe('planning workbench NocoBase actions', () => {
     await expect(invoke('saveTable', input, { id: 2, method: 'POST' })).resolves.toMatchObject({ revision: 1, rows: [{ cells: ['1','测试科目','','900'] }, expect.any(Object)] });
     await expect(invoke('saveTable', input, { id: 2, method: 'POST' })).rejects.toMatchObject({ status: 409 });
     expect(await invoke('overview')).not.toBe(previous);
+    const updatedShelf = await invoke('cbb');
+    expect(updatedShelf).not.toBe(shelf);
+    expect(await invoke('cbb')).toBe(updatedShelf);
     const audit = await fixture.db.query('SELECT actor_name,operation,after_value FROM planning.plan_table_content_audit');
     expect(audit).toMatchObject([{ actor_name: '合成用户', operation: 'set_cells', after_value: { t0: { cells: { 3: { v: '900' } } } } }]);
     const budget = await invoke('budget', { line: 'P1' }, { id: 2 });
     expect(budget).toMatchObject({ canSaveVersion: true, checks: Array.from({ length: 6 }, () => ({ result: '自查' })) });
     const saved = await invoke('saveBudgetVersion', { line: 'P1', phase: 'estimate' }, { id: 2, method: 'POST' }) as { id: string };
+    expect(await invoke('cbb')).not.toBe(updatedShelf);
     await expect(invoke('budgetVersion', { line: 'P1', id: saved.id })).resolves.toMatchObject({ phase: 'estimate', chapters: [{ number: '5.7' }] });
     const data = await invoke('aiPackage', { line: 'P1' });
     expect(data).toMatchObject({ unit: { id: 'P1' }, sections: expect.arrayContaining([expect.objectContaining({ number: '5.7' })]) });
@@ -321,6 +327,8 @@ describe('planning workbench NocoBase actions', () => {
       UPDATE planning.plan_sections SET status = '已确认' WHERE scope = 'product_line' AND section_number = '3.15';
     `);
     const expectForecast = async (confirmed: boolean) => {
+      // Direct SQL fixture imports bypass the action that normally clears reads.
+      actions = createWorkbenchActions(fixture.db, unavailableReferences, roles);
       const { reconciliation, sections } = await invoke('growth', { line: 'P1' }) as Growth;
       const chapter = sections.find(({ number }) => number === '3.15');
       expect(chapter?.status).toBe(confirmed ? '已确认' : '已预填');
@@ -386,6 +394,8 @@ describe('planning workbench NocoBase actions', () => {
       VALUES ('COMPANY','company','2.1',0,1,'[{"key":"t0","cells":{"2":{"v":"999","src":"owner"}}},
         {"key":"t1","cells":{"2":{"v":"200","src":"owner"}}}]');
     `);
+    // Reload the registration after the out-of-band fixture import.
+    actions = createWorkbenchActions(fixture.db, unavailableReferences, roles);
     const withFilledCells = await invoke('targets', { line: 'COMPANY' }) as Targets;
     expect(withFilledCells.tiers).toEqual([...target.tiers, { tier: '挑战', year: 2027, amount: 200, unit: '万元', source: '三年目标表' }]);
     await expect(invoke('overview')).resolves.toMatchObject({

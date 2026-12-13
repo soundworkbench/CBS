@@ -1,14 +1,14 @@
 import { StandaloneHeading } from './WorkbenchPage';
 import { TabList } from '../ui/TabList';
-import React, { useId, useLayoutEffect, useRef } from 'react';
+import React, { useId, useLayoutEffect, useRef, useState } from 'react';
 import type { RdProject, RoadmapItem } from '../../shared/types.js';
-import { useHorizontalGlide } from '../hooks/useGliding.js';
+import { Badge, Button } from '@soundworkbench/workbench-kit/patterns';
 import { attachDragPan, createRoadmapTimeline, LINES, placeRoadmapCards } from '../lib/ipd.js';
 import { deferPanel } from '../deferPanel';
 
 const ProjectsListPanel = deferPanel(() => import('./ProjectsListPanel.js').then(m => m.ProjectsListPanel));
 
-const CARD_WIDTH = 216;
+const CARD_WIDTH = 196;
 const CARD_GAP = 10;
 const LANE_LABEL_WIDTH = 108;
 
@@ -35,72 +35,80 @@ interface ProjectsViewProps {
   onOpenCreateProject?: () => void;
 }
 
+const stages = ['概念/立项', '计划', '开发', '验证', '发布'] as const;
+const stageColors = ['var(--muted-foreground)', 'var(--chart-1)', 'var(--primary)', 'var(--chart-5)', 'var(--chart-2)'];
+
+function phase(stage: string) {
+  if (/发布|上市|量产|结项|GA/i.test(stage)) return 4;
+  if (/验证|测试|试产|DVT|PVT/i.test(stage)) return 3;
+  if (/开发|设计|研制|EVT/i.test(stage)) return 2;
+  if (/计划|规划/.test(stage)) return 1;
+  return 0;
+}
+
+function switcher<T extends string>(label: string, choices: readonly T[], value: T, change: (choice: T) => void) {
+  return <div role="group" aria-label={label} className="rm-switch bg-muted rounded-full">
+    {choices.map(choice => <Button key={choice} size="sm" variant="ghost"
+      aria-pressed={value === choice} onClick={() => change(choice)}>{choice}</Button>)}
+  </div>;
+}
+
+function status(item: RoadmapItem) {
+  return item.od > 0 ? <Badge variant="destructive">延期 {item.od} 天</Badge> : <Badge>{item.st}</Badge>;
+}
+
+function details(item: RoadmapItem) {
+  return `${item.n} · ${item.start || '开始日未填'} 至 ${item.rel || '待排期'} · ${item.st}阶段 · 负责人 ${item.owner || '待分配'}`;
+}
+
 export function ProjectsView(props: ProjectsViewProps) {
   const {
-    roadmap,
-    projects,
-    projTab,
-    rmLevel,
-    ovLine,
-    ovTpl,
-    ovStatus,
-    ovShowTest,
-    isMobileCompact,
-    selectedRmId,
-    onChangeProjTab,
-    onChangeRmLevel,
-    onSelectRoadmapItem,
-    onChangeOvTpl,
-    onChangeOvStatus,
-    onChangeOvLine,
-    onChangeOvShowTest,
-    onClickProjectRow,
-    onOpenCreateProject,
+    roadmap, projects, projTab, rmLevel, ovLine, ovTpl, ovStatus, ovShowTest, selectedRmId,
+    onChangeProjTab, onChangeRmLevel, onSelectRoadmapItem, onChangeOvTpl, onChangeOvStatus,
+    onChangeOvLine, onChangeOvShowTest, onClickProjectRow, onOpenCreateProject,
   } = props;
-
   const createAction = onOpenCreateProject && (
-    <button
-      type="button"
-      className="cs-btn cs-btn--primary"
-      data-ipd-create-project="true"
-      onClick={onOpenCreateProject}
-    >
-      + 新建原生项目
-    </button>
+    <Button className={projTab === 'list' ? 'cs-btn--primary' : undefined}
+      data-ipd-create-project="true" onClick={onOpenCreateProject}>+ 新建原生项目</Button>
   );
   const tabsId = useId();
-  const rmScrollRef = useRef<HTMLDivElement | null>(null);
-  const rmPill = useHorizontalGlide(`${projTab}:${rmLevel}`, '.cs-tab-pill[data-state="active"]');
-
-  const anchorRef = useRef<number | null>(null);
+  const rmScrollRef = useRef<HTMLDivElement>(null);
+  const anchor = useRef<{ origin: number; zoom: string }>();
+  const [zoom, setZoom] = useState<'月视图' | '季视图'>('月视图');
+  const [choice, setChoice] = useState<'时间轴甘特' | '阶段看板'>();
+  const [expanded, setExpanded] = useState(false);
   const now = new Date();
   const today = props.today || new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate())).toISOString().slice(0, 10);
-  const timeline = createRoadmapTimeline(today, roadmap.flatMap((item) => item.rel ? [item.rel] : []));
-  const todayLabel = `今天 ${today.slice(5).replace('-', '/')}`;
-
+  const items = roadmap.filter(item => rmLevel === 'ALL' || item.lv === '公司级');
+  const timeline = createRoadmapTimeline(today, items.flatMap(item => item.rel ? [item.rel] : []), zoom === '季视图');
+  const scheduled = (item: RoadmapItem): item is RoadmapItem & { rel: string } =>
+    !!item.rel && Number.isFinite(timeline.position(item.rel));
+  const dated = items.filter(scheduled).sort((a, b) => a.rel.localeCompare(b.rel));
+  const undated = items.filter(item => !scheduled(item));
+  const emptySchedule = !dated.length && !!undated.length;
+  const mode = choice ?? (emptySchedule ? '阶段看板' : '时间轴甘特');
+  const lines = [...new Set([...LINES, ...items.map(item => item.ln)])];
+  const lanes = lines.map(line => ({ line, cards: dated.filter(item => item.ln === line) })).filter(lane => lane.cards.length);
   const goToToday = () => {
     const el = rmScrollRef.current;
     if (!el) return;
     el.scrollLeft = Math.max(0, timeline.todayLeft - (el.clientWidth - LANE_LABEL_WIDTH) / 2);
-    anchorRef.current = timeline.origin + el.scrollLeft;
+    anchor.current = { origin: timeline.origin + el.scrollLeft, zoom };
   };
   useLayoutEffect(() => {
     const el = rmScrollRef.current;
     if (!el) return;
-    if (anchorRef.current === null) {
-      el.scrollLeft = Math.max(0, timeline.todayLeft - (el.clientWidth - LANE_LABEL_WIDTH) / 2);
-      anchorRef.current = timeline.origin + el.scrollLeft;
-    } else {
-      el.scrollLeft = anchorRef.current - timeline.origin;
-    }
+    if (anchor.current?.zoom === zoom) el.scrollLeft = anchor.current.origin - timeline.origin;
+    else goToToday();
     return attachDragPan(el);
-  }, [projTab, isMobileCompact, timeline.origin, timeline.todayLeft]);
+  }, [projTab, mode, zoom, timeline.origin, timeline.todayLeft, emptySchedule]);
 
-  const items = roadmap.filter((x) => rmLevel === 'ALL' || x.lv === '公司级');
-  const dated = items
-    .filter((x): x is RoadmapItem & { rel: string } => Boolean(x.rel && Number.isFinite(timeline.position(x.rel))))
-    .sort((a, b) => a.rel.localeCompare(b.rel));
-  const undated = items.filter((x) => !x.rel || !Number.isFinite(timeline.position(x.rel)));
+  const target = (item: RoadmapItem) => ({
+    'data-rm-id': item.id,
+    'aria-pressed': selectedRmId === item.id,
+    title: details(item),
+    onClick: () => onSelectRoadmapItem(item),
+  });
 
   return (
     <>
@@ -124,209 +132,88 @@ export function ProjectsView(props: ProjectsViewProps) {
       </TabList>
 
       <section className="cs-sheet-panel border-border" role="tabpanel" id={`${tabsId}-panel`} aria-labelledby={`${tabsId}-${projTab}`}>
-        {projTab === 'roadmap' && (
+        {projTab === 'roadmap' ? <>
           <div className="rd-project-tools rd-project-toolbar">
-            <div className="cs-tabs-pill" ref={rmPill.containerRef}>
-              {rmPill.rect.ready && (
-                <i
-                  className="cs-tab-pill-thumb"
-                  aria-hidden="true"
-                  style={{
-                    transform: `translate3d(${rmPill.rect.left}px, 0, 0) scaleX(${rmPill.rect.width / 100})`,
-                  }}
-                />
-              )}
-              <button
-                type="button"
-                className="cs-tab-pill"
-                data-rmlv="ALL"
-                data-state={rmLevel === 'ALL' ? 'active' : 'inactive'}
-                onClick={() => onChangeRmLevel('ALL')}
-              >
-                全部 <span aria-label={`${roadmap.length} 款`}>{roadmap.length}</span>
-              </button>
-              <button
-                type="button"
-                className="cs-tab-pill"
-                data-rmlv="公司级"
-                data-state={rmLevel === '公司级' ? 'active' : 'inactive'}
-                onClick={() => onChangeRmLevel('公司级')}
-              >
-                公司级重点
-              </button>
+            <div role="group" aria-label="项目范围" className="rm-switch bg-muted rounded-full">
+              {(['ALL', '公司级'] as const).map(level => <Button size="sm" variant="ghost" key={level}
+                data-rmlv={level} aria-pressed={rmLevel === level}
+                onClick={() => { setChoice(undefined); setExpanded(false); onChangeRmLevel(level); }}>
+                {level === 'ALL' ? `全部 ${roadmap.length}` : '公司级重点'}
+              </Button>)}
             </div>
-            {!isMobileCompact && (
-              <button type="button" className="cs-btn cs-btn--secondary" onClick={goToToday}>回到今天</button>
-            )}
+            {switcher('路线图视图', ['时间轴甘特', '阶段看板'], mode, setChoice)}
+            {mode === '时间轴甘特' && !!dated.length && <>
+              {switcher('时间轴缩放', ['月视图', '季视图'], zoom, setZoom)}
+              <Button size="sm" variant="outline" onClick={goToToday}>回到今天</Button>
+            </>}
             {createAction}
           </div>
-        )}
-        {projTab === 'roadmap' ? (
-          isMobileCompact ? (
-            <div className="rm-m-wrap cs-enter">
-              {(() => {
-                const up = dated.filter((x) => x.od === 0);
-                const od = dated.filter((x) => x.od > 0).sort((a, b) => b.od - a.od);
-                const renderCard = (x: RoadmapItem, kind: 'up' | 'od' | 'un') => (
-                  <button
-                    key={x.id}
-                    type="button"
-                    className={`rm-m-card ${kind === 'od' ? 'is-overdue' : ''}`}
-                    data-rm-id={x.id}
-                    onClick={() => onSelectRoadmapItem(x)}
-                  >
-                    <div>
-                      <span className="rm-m-name" title={x.n}>
-                        {x.lv === '公司级' && <span className="rm-star">★</span>}
-                        {x.sn}
-                      </span>
-                      <span className="rm-m-sub" title={x.n}>
-                        {x.ln} · {x.st}阶段{x.pvt ? ` · PVT ${x.pvt.slice(5)}` : ''}
-                      </span>
-                    </div>
-                    <div className="rm-m-right">
-                      {kind === 'un' ? (
-                        <span className="rm-m-delta">未填发布日</span>
-                      ) : kind === 'od' ? (
-                        <>
-                          <span className="rm-m-date">超 {x.od} 天</span>
-                          <span className="rm-m-delta">原定 {x.rel?.slice(5)}</span>
-                        </>
-                      ) : (
-                        <>
-                          <span className="rm-m-date">{x.rel?.slice(5)}</span>
-                          <span className="rm-m-delta">{x.left ?? 0} 天后拟发</span>
-                        </>
-                      )}
-                    </div>
-                  </button>
-                );
-                return (
-                  <>
-                    <div className="rm-m-gtitle">即将发布（{up.length} 款）</div>
-                    {up.map((x) => renderCard(x, 'up'))}
-                    <div className="rm-m-gtitle is-danger">已超期未发（{od.length} 款）</div>
-                    {od.map((x) => renderCard(x, 'od'))}
-                    {undated.length > 0 && (
-                      <>
-                        <div className="rm-m-gtitle">未排发布日期（{undated.length} 款）</div>
-                        {undated.map((x) => renderCard(x, 'un'))}
-                      </>
-                    )}
-                  </>
-                );
-              })()}
+          {emptySchedule && <p className="rm-note text-muted-foreground" role="status">
+            当前筛选的 {items.length} 款项目均未排期，可在阶段看板查看进度。
+          </p>}
+          {mode === '阶段看板' && items.length > 0 ? (
+            <div className="rm-board" aria-label="阶段看板" role="region">
+              {stages.map((stage, index) => {
+                const cards = items.filter(item => phase(item.st) === index);
+                return <section key={stage} aria-label={stage}>
+                  <h3><i style={{ background: stageColors[index] }} />{stage}<Badge>{cards.length}</Badge></h3>
+                  {cards.map(item => <Button variant="outline" key={item.id} className="rm-card bg-card" {...target(item)}>
+                    <strong>{item.lv === '公司级' && '★ '}{item.n}</strong>
+                    <span><Badge variant="outline">{item.ln}</Badge>{item.od > 0 && status(item)}</span>
+                    <span className="text-muted-foreground">负责人 {item.owner || '待分配'}</span>
+                    <span>{scheduled(item) ? item.rel : '待排期'} · {item.st}</span>
+                  </Button>)}
+                </section>;
+              })}
             </div>
-          ) : (
-            <div className="cs-enter">
-              <div className="rm-scroll" id="rmScroll" ref={rmScrollRef} role="region" tabIndex={0}
-                aria-label="发布路线图横向时间轴" onScroll={(event) => {
-                anchorRef.current = timeline.origin + event.currentTarget.scrollLeft;
+          ) : !emptySchedule && (
+            <div className="rm-scroll" id="rmScroll" ref={rmScrollRef} role="region" tabIndex={0}
+              aria-label="发布路线图横向时间轴" onScroll={event => {
+                anchor.current = { origin: timeline.origin + event.currentTarget.scrollLeft, zoom };
               }}>
-                <div className="rm-canvas" style={{ width: LANE_LABEL_WIDTH + timeline.width + CARD_WIDTH + CARD_GAP, minWidth: '100%' }}>
+              <div className="rm-canvas" style={{ width: dated.length ? LANE_LABEL_WIDTH + timeline.width + CARD_WIDTH : '100%', minWidth: '100%' }}>
+                {!items.length ? <p className="rm-note">当前筛选下暂无项目</p> : <>
                   <div className="rm-axis-row">
                     <div className="rm-axis-corner">产研线</div>
-                    <div className="rm-axis-months" style={{ gridTemplateColumns: timeline.months.map((month) => `${month.width}px`).join(' ') }}>
-                      {timeline.months.map((month) => (
-                        <div key={month.label} className={`rm-month ${month.current ? 'is-now' : ''}`}>
-                          {month.label}
-                        </div>
-                      ))}
+                    <div className="rm-axis-months" style={{ gridTemplateColumns: timeline.months.map(m => `${m.width}px`).join(' ') }}>
+                      {timeline.months.map(m => <div key={m.label} className={`rm-month${m.current ? ' is-now' : ''}`}>{m.label}</div>)}
                     </div>
                   </div>
-
-                  {LINES.map((lineName, lIdx) => {
-                    const lItems = dated.filter((x) => x.ln === lineName);
-                    const { placed, rowCount } = placeRoadmapCards(lItems, (x) => timeline.position(x.rel), CARD_WIDTH, CARD_GAP);
-                    const rows = Math.max(1, rowCount);
-                    const laneH = Math.max(70, 20 + rows * 46 + (lIdx === 0 ? 14 : 0));
-                    const topBase = lIdx === 0 ? 24 : 13;
-
-                    return (
-                      <div className="rm-lane" key={lineName}>
-                        <div className="rm-lane-lbl">
-                          <span className="rm-lane-name">{lineName}</span>
-                        </div>
-                        <div className="rm-track" style={{ height: laneH, background: 'none' }}>
-                          {timeline.months.slice(1).map((month) => (
-                            <span key={month.label} aria-hidden="true" style={{
-                              position: 'absolute', insetBlock: 0, left: month.left - 1, borderLeft: '1px solid var(--border)',
-                            }} />
-                          ))}
-                          <div className="rm-today-line" style={{ left: timeline.todayLeft }} />
-                          {lIdx === 0 && (
-                            <div className="rm-today-tag" style={{ left: timeline.todayLeft }}>
-                              {todayLabel}
-                            </div>
-                          )}
-                          {placed.map(({ item: x, left, row }) => {
-                            const cls = ['rm-item', x.od > 0 ? 'is-overdue' : 'is-upcoming'];
-                            if (selectedRmId === x.id) cls.push('is-selected');
-                            const dateLbl = x.od > 0 ? `超 ${x.od} 天` : x.rel.slice(5);
-                            const subTxt = `${x.st}阶段${x.pvt ? ` · PVT ${x.pvt.slice(5)}` : ''}`;
-                            return (
-                              <button
-                                key={x.id}
-                                type="button"
-                                className={cls.join(' ')}
-                                data-rm-id={x.id}
-                                style={{
-                                  left,
-                                  width: CARD_WIDTH,
-                                  boxSizing: 'border-box',
-                                  top: `${topBase + row * 46}px`,
-                                }}
-                                title={`${x.n} · 计划发布 ${x.rel}`}
-                                onClick={() => onSelectRoadmapItem(x)}
-                              >
-                                <div className="rm-item-main">
-                                  <span className="rm-item-name" title={x.n}>
-                                    {x.lv === '公司级' && <span className="rm-star">★</span>}
-                                    {x.sn}
-                                  </span>
-                                  <span className="rm-item-sub" title={subTxt}>
-                                    {subTxt}
-                                  </span>
-                                </div>
-                                <span className="rm-item-date rm-item-tag">
-                                  <i className="cs-dot" />
-                                  {dateLbl}
-                                </span>
-                              </button>
-                            );
-                          })}
-                        </div>
+                  {lanes.map(({ line, cards }, index) => {
+                    const { placed, rowCount } = placeRoadmapCards(cards, item => timeline.position(item.rel), CARD_WIDTH, CARD_GAP);
+                    const top = index === 0 ? 26 : 10;
+                    return <div className="rm-lane" key={line}>
+                      <div className="rm-lane-lbl"><span className="rm-lane-name">{line}</span>{cards.length} 款</div>
+                      <div className="rm-track" style={{ height: top + rowCount * 52, background: 'none' }}>
+                        {timeline.months.slice(1).map(m => <i key={m.label} className="rm-gridline" style={{ left: m.left }} />)}
+                        <div className="rm-today-line" style={{ left: timeline.todayLeft }} />
+                        {index === 0 && <div className="rm-today-tag" style={{ left: timeline.todayLeft }}>今天 {today.slice(5)}</div>}
+                        {placed.map(({ item, left, row }) => <Button key={item.id} variant="outline" className="rm-event"
+                          {...target(item)} style={{ left, top: top + row * 52, width: CARD_WIDTH,
+                            borderColor: stageColors[phase(item.st)] }}>
+                          <span><strong>{item.n}</strong><small>{item.rel}</small></span>{status(item)}
+                        </Button>)}
                       </div>
-                    );
+                    </div>;
                   })}
-                </div>
+                </>}
               </div>
-
-              {undated.length > 0 && (
-                <div className="rm-unsched">
-                  <span className="rm-unsched-title">未排发布日期（{undated.length} 款）</span>
-                  <div className="rm-unsched-list">
-                    {undated.map((x) => (
-                      <button
-                        key={x.id}
-                        type="button"
-                        className="rm-unsched-btn"
-                        data-rm-id={x.id}
-                        onClick={() => onSelectRoadmapItem(x)}
-                      >
-                        {x.lv === '公司级' && <span className="rm-star">★</span>}
-                        {x.n}
-                        <span>
-                          {x.ln} · {x.st}阶段
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
             </div>
-          )
-        ) : (
+          )}
+          {mode === '时间轴甘特' && !!dated.length && lines.length > lanes.length &&
+            <div className="rm-note text-muted-foreground">{lines.length - lanes.length} 条产研线暂无排期</div>}
+          {!!undated.length && <div className="rm-pending">
+            <Button variant="ghost" aria-expanded={expanded} aria-controls={tabsId + '-pending'} onClick={() => setExpanded(!expanded)}>
+              <span aria-hidden="true">{expanded ? '▾' : '▸'}</span>待排期项目（{undated.length} 款）
+            </Button>
+            <div id={tabsId + '-pending'} hidden={!expanded}>
+              {expanded && undated.map(item => <Button key={item.id} variant="ghost" className="rm-row" {...target(item)}>
+                <strong>{item.n}</strong><span>{item.ln}</span><Badge>{item.st}</Badge>
+                <span>查看排期</span>
+              </Button>)}
+            </div>
+          </div>}
+        </> : (
           <ProjectsListPanel
             createAction={createAction}
             projects={projects}

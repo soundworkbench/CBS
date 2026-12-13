@@ -33,7 +33,7 @@ export interface HostDatabase {
 
 export interface Reader {
   one<T>(table: TableName, where?: Values, order?: string[][]): Promise<T | null>;
-  list<T>(table: TableName, where: Values, order: string[][], limit: number, offset: number): Promise<T[]>;
+  list<T>(table: TableName, where: Values, order: string[][], limit: number, offset: number, attributes?: readonly string[]): Promise<T[]>;
 }
 
 export interface Writer extends Reader {
@@ -84,8 +84,8 @@ export class NativeStore implements Store {
         const row = await this.model(table).findOne({ where, order, transaction });
         return row ? row.get({ plain: true }) as T : null;
       },
-      list: async <T>(table: TableName, where: Values, order: string[][], limit: number, offset: number) => {
-        const rows = await this.model(table).findAll({ where, order, limit, offset, transaction });
+      list: async <T>(table: TableName, where: Values, order: string[][], limit: number, offset: number, attributes?: readonly string[]) => {
+        const rows = await this.model(table).findAll({ where, order, limit, offset, transaction, attributes });
         return rows.map((row) => row.get({ plain: true }) as T);
       },
       insert: async (table, values) => {
@@ -102,8 +102,8 @@ export class NativeStore implements Store {
     return this.read.one<T>(table, where, order);
   }
 
-  list<T>(table: TableName, where: Values, order: string[][], limit: number, offset: number) {
-    return this.read.list<T>(table, where, order, limit, offset);
+  list<T>(table: TableName, where: Values, order: string[][], limit: number, offset: number, attributes?: readonly string[]) {
+    return this.read.list<T>(table, where, order, limit, offset, attributes);
   }
 
   count(table: TableName, where: Values) {

@@ -138,3 +138,43 @@ describe('project roadmap and list', () => {
     expect(props.onClickProjectRow.mock.calls).toEqual([[project], [project]]);
   });
 });
+
+it('switches between packed release nodes and five stages while retaining the original drawer target', () => {
+  const props = viewProps();
+  const release = { ...card, ln: '新产研线', start: '2030-12-09', owner: '示例负责人', od: 3 };
+  const pending = { ...card, id: 'pending', n: '计划项目', st: '计划', rel: null };
+  const { container } = render(<ProjectsView {...props} roadmap={[release, pending]} today="2031-02-17" />);
+  expect(container.querySelectorAll('.rm-lane')).toHaveLength(1);
+  expect(container.querySelector('.rm-event')?.getAttribute('title')).toContain('2030-12-09 至 2031-03-01 · 开发阶段 · 负责人 示例负责人');
+  fireEvent.click(screen.getByRole('button', { name: '季视图' }));
+  expect(container.querySelector('.rm-month.is-now')?.textContent).toBe('2031 Q1');
+  fireEvent.click(screen.getByRole('button', { name: '月视图' }));
+  expect(container.querySelector('.rm-month.is-now')?.textContent).toBe('2031/02');
+  fireEvent.click(container.querySelector('.rm-event')!);
+  expect(props.onSelectRoadmapItem).toHaveBeenCalledWith(release);
+  fireEvent.click(screen.getByRole('button', { name: '阶段看板' }));
+  expect(container.querySelectorAll('.rm-board section')).toHaveLength(5);
+  expect(screen.getByText('延期 3 天')).toBeTruthy();
+  expect(screen.getByText('负责人 示例负责人')).toBeTruthy();
+  expect(container.querySelector('[aria-label="计划"]')?.textContent).toContain(pending.n);
+  fireEvent.click(screen.getByRole('button', { name: '时间轴甘特' }));
+  expect(container.querySelectorAll('.rm-event')).toHaveLength(1);
+});
+
+it('opens the board for an unscheduled filter and collapses the scheduling list without empty lanes', () => {
+  const props = viewProps();
+  const pending = { ...card, rel: null };
+  const { container } = render(<ProjectsView {...props} rmLevel="公司级"
+    roadmap={[pending, { ...card, id: 'other', lv: '产品线级' }]} />);
+  expect(screen.getByRole('status').textContent).toContain('均未排期');
+  expect(container.querySelectorAll('.rm-card')).toHaveLength(1);
+  fireEvent.click(screen.getByRole('button', { name: '时间轴甘特' }));
+  expect(container.querySelector('.rm-lane,.rm-scroll,.rm-row')).toBeNull();
+  const toggle = screen.getByRole('button', { name: /待排期项目（1 款）/ });
+  fireEvent.click(toggle);
+  expect(toggle.getAttribute('aria-expanded')).toBe('true');
+  fireEvent.click(container.querySelector('.rm-row')!);
+  expect(props.onSelectRoadmapItem).toHaveBeenCalledExactlyOnceWith(pending);
+  fireEvent.click(toggle);
+  expect(container.querySelector('.rm-row')).toBeNull();
+});

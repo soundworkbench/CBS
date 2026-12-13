@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { generateDigest, generateDigestInput, listDigests, listDigestsInput } from './digests';
 import { batchFollow, batchFollowInput, followInput, listFollows, listNews, newsInput } from './reader';
 import { listCatalog } from './catalog';
+import { createLandingCache, type LandingAction } from './landing-cache';
 import { FOLLOW_TABLE, TRIAGE_TABLE } from './collections';
 import { conversionInput, convert } from './ontology-conversions';
 import { fetchProductImage } from './product-image';
@@ -57,8 +58,10 @@ type Env = Readonly<Record<string, string | undefined>>;
 export function createWorkbenchActions(
   data: InsightsData, sync: InsightsSyncScheduler, resourceManager: object, env: Env, fetcher?: typeof fetch,
 ) {
-  function action<Input>(method: 'GET' | 'POST', schema: z.ZodType<Input, z.ZodTypeDef, unknown>,
-    run: (input: Input, user: string, ctx: ActionContext) => Promise<unknown>, options: { admin?: boolean; binary?: boolean } = {},
+  const pages = createLandingCache(data, sync);
+  function action<Input extends object>(method: 'GET' | 'POST', schema: z.ZodType<Input, z.ZodTypeDef, unknown>,
+    run: (input: Input, user: string, ctx: ActionContext) => Promise<unknown>,
+    options: { admin?: boolean; binary?: boolean; landing?: LandingAction } = {},
   ): WorkbenchHandler {
     return async (ctx, next) => {
       ctx.set('Cache-Control', 'private, no-store');
@@ -70,8 +73,13 @@ export function createWorkbenchActions(
       const parsed = schema.safeParse(raw);
       if (!parsed.success) return ctx.throw(400, 'invalid_parameters');
       try {
-        const result = await run(parsed.data, user, ctx);
-        if (method === 'POST') data.invalidateOverview(user);
+        const load = () => run(parsed.data, user, ctx);
+        const result = await (method === 'GET' && options.landing
+          ? pages.read(options.landing, parsed.data, user, canSync(ctx.state), load) : load());
+        if (method === 'POST') {
+          pages.clear();
+          data.invalidateOverview(user);
+        }
         ctx.withoutDataWrapping = true;
         ctx.body = options.binary ? result : { data: result };
       } catch (error) {
@@ -106,11 +114,12 @@ export function createWorkbenchActions(
         code: row.sourceId, label: text(row.payload.name) || row.sourceId, count: row.companyCount,
         products: row.productCount, activity: row.activityCount,
       })).sort((a, b) => b.count - a.count || b.products - a.products || b.activity - a.activity).slice(0, 10) } };
-    }),
-    listNews: action('GET', newsInput, (input, user) => listNews(data, user, input)),
+    }, { landing: 'list' }),
+    listNews: action('GET', newsInput, (input, user) => listNews(data, user, input), { landing: 'listNews' }),
     listFollows: action('GET', z.object({}).strict(), (_, user) => listFollows(data, user)),
     batchFollow: action('POST', batchFollowInput, (input, user) => batchFollow(data, user, input)),
-    listDigests: action('GET', listDigestsInput, (input, _, ctx) => listDigests(data, input, canSync(ctx.state))),
+    listDigests: action('GET', listDigestsInput, (input, _, ctx) => listDigests(data, input, canSync(ctx.state)),
+      { landing: 'listDigests' }),
     generateDigest: action('POST', generateDigestInput, (input, user) => generateDigest(data, user, input), { admin: true }),
     syncNow: action('POST', syncInput, async ({ sections, section, forceFullResync }) => {
       const selected = typeof sections === 'string' ? [sections] : sections ?? (section ? [section] : INSIGHTS_SYNC_SECTIONS);

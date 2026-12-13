@@ -53,7 +53,13 @@ it('renders the prefetched page on mount and refreshes it without reusing it for
     return new Promise<ReturnType<typeof page>>(done => { release = done; });
   });
   const api = usingHost({ request }, () => viewer);
-  await api.call('listCrosswalk', { offset: 0 });
+  // Preload an expired page to exercise synchronous stale display and background refresh.
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() - 31_000);
+  try {
+    await api.call('listCrosswalk', { offset: 0 });
+  } finally {
+    clock.mockRestore();
+  }
   const view = render(<MemoryRouter initialEntries={['/platform/crosswalk']}><OntologyRoute api={api} /></MemoryRouter>);
   expect(screen.getByText('urn:test:first')).toBeTruthy();
   await act(async () => { await Promise.resolve(); });

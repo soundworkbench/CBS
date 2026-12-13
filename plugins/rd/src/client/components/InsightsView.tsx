@@ -1,3 +1,5 @@
+import { useViewer } from '../viewer';
+import { pages } from '../api/routeCache';
 import {
   Alert, Badge, Button, WorkbenchDataTable, WorkbenchDataTableToolbar, WorkbenchStatCard, WorkbenchStatGrid,
 } from '@soundworkbench/workbench-kit/patterns';
@@ -88,7 +90,8 @@ export function InsightsView({
   const { capabilities, roles } = useWorkbenchCapabilities();
   const canWrite = capabilities.canWriteWorkbench;
   const [subTab, setSubTab] = useState<InsightsSubTab>(initialSubTab);
-  const [data, setData] = useState<InsightsListResponse | null>(null);
+  const viewer = useViewer();
+  const [data, setData] = useState<InsightsListResponse | null>(() => pages.insights.get(viewer) ?? null);
   const [loading, setLoading] = useState<boolean>(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -106,7 +109,7 @@ export function InsightsView({
     setLoading(true);
     setErrorMsg(null);
     try {
-      const res = await fetchInsightsList();
+      const res = await pages.insights.refresh(viewer, () => fetchInsightsList());
       setData(res);
       onSummaryChange?.(res.summary);
     } catch (err) {
@@ -114,7 +117,7 @@ export function InsightsView({
     } finally {
       setLoading(false);
     }
-  }, [onSummaryChange]);
+  }, [onSummaryChange, viewer]);
 
   useEffect(() => {
     void loadIssues();

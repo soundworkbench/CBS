@@ -5,15 +5,20 @@ import { platformRegistration } from '../shell-registration';
 import type { WorkbenchApi } from './host-api';
 import { ontologyWords } from './i18n';
 import { searchEntities } from '../search';
+import { rootTabForViewer } from './route';
+import { countQuery, directoryQuery, latestSyncQuery, pendingQueries } from './queries';
 
-export const directoryQuery = { offset: 0, include_total: true };
+function sumPending(pages: Page<unknown>[]) {
+  return pages.reduce((sum, page) => sum + (page?.total ?? (Array.isArray(page?.items) ? page.items.length : 0)), 0);
+}
 
 export async function pendingCount(api: WorkbenchApi) {
-  const counts = await Promise.all(['new', 'ack', 'assigned'].map(async state => {
-    const page = await api.call<Page<unknown>>('listConflicts', { state, limit: 1, include_total: true });
-    return page?.total ?? (Array.isArray(page?.items) ? page.items.length : 0);
-  }));
-  return counts.reduce((sum, count) => sum + count, 0);
+  return sumPending(await Promise.all(pendingQueries.map(input => api.call<Page<unknown>>('listConflicts', input))));
+}
+
+export function peekPending(api: WorkbenchApi) {
+  const pages = pendingQueries.map(input => api.peek?.<Page<unknown>>('listConflicts', JSON.stringify(input)));
+  if (pages.every((page): page is Page<unknown> => page !== undefined)) return sumPending(pages);
 }
 
 export function browserRegistration(api: WorkbenchApi, locale: string): WorkbenchRegistration {
@@ -34,10 +39,19 @@ export function browserRegistration(api: WorkbenchApi, locale: string): Workbenc
     },
     ...(workbenchRegistry.supportsPrefetch && {
       async prefetch(path: string) {
-        if (!workbenchRegistry.viewerV1?.getSnapshot()?.permissions.includes(path)) return;
-        if (path === '/platform') await api.call('listEntities', directoryQuery);
-        if (path === '/platform/conflicts') await api.call('listConflicts', { offset: 0 });
-        if (path === '/platform/crosswalk') await api.call('listCrosswalk', { offset: 0 });
+        const viewer = workbenchRegistry.viewerV1?.getSnapshot();
+        if (!viewer?.permissions.includes(path) || viewer.signal.aborted || !viewer.isCurrent() ||
+            (api.viewer && api.viewer() !== viewer)) return;
+        if (path === '/platform/conflicts' || (path === '/platform' && rootTabForViewer(viewer) === 'conflicts')) {
+          await api.call('listConflicts', { offset: 0 });
+        } else if (path === '/platform/crosswalk') {
+          await api.call('listCrosswalk', { offset: 0 });
+        } else if (path === '/platform' || path === '/platform/entities') {
+          await Promise.all([
+            api.call('listEntities', directoryQuery), pendingCount(api),
+            api.call('listCrosswalk', countQuery), api.call('listSyncRuns', latestSyncQuery),
+          ]);
+        }
       },
     }),
   };
@@ -54,6 +68,7 @@ export function registerPlatform(api: WorkbenchApi, locale: string) {
     // Bootstrap-owned counts must be refreshed by the host itself.
     const refresh = (event: Event) => {
       if ((event as CustomEvent).detail?.domain !== 'platform') return;
+      api.invalidate?.();
       unregister();
       unregister = workbenchRegistry.register(registration);
     };

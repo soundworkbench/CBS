@@ -205,6 +205,7 @@ export const crosswalkQuery = z.object({ ...countedPage, urn: urn.optional(), en
 export const auditQuery = z.object({ ...page, target_entity_id: id.optional(), target_entity_type: key.optional() }).strict();
 export const entitiesQuery = z.object({
   ...countedPage,
+  includeAttributes: z.boolean().optional(),
   keyword: displayName.optional(),
   entity_type: entityType.optional(),
   canonical_code: key.optional(),

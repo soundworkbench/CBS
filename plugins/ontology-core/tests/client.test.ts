@@ -4,6 +4,7 @@ import { expect, it } from 'vitest';
 import {
   formatAuditSummary,
   formatConflictKind,
+  formatRelation,
   formatEntityType,
   ontologyWords,
 } from '../src/client/i18n';
@@ -231,3 +232,10 @@ it.each([
   expect(formatAuditSummary(null, key, true)).toBe(zh);
   expect(formatAuditSummary(key, 'applyConflictAction', false)).toBe(en);
 });
+
+it.each(['BELONGS_TO_LINE', 'BELONGS TO LINE', 'belongs_to_line', ' Belongs  To Line '])(
+  'normalizes %s in both locales', type => {
+    expect(formatRelation(type, true)).toBe('归属产线');
+    expect(formatRelation(type, false)).toBe('Product line');
+  },
+);

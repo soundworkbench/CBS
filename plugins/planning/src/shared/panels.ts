@@ -91,8 +91,9 @@ export type MarketDetail = MarketCell & {
 };
 export type TechStatus = '未掌握' | '需迭代' | '已成熟' | '规划方向';
 export type TechTree = {
-  domains: { id: string; name: string; technologies: {
-    id: string; name: string; statuses: TechStatus[]; subtechnologies: { id: string; name: string }[];
+  domains: { id: string; name: string; productCount?: number; technologies: {
+    id: string; name: string; productCount?: number; statuses: TechStatus[];
+    subtechnologies: { id: string; name: string; productCount?: number }[];
   }[] }[];
   platforms: { id: string; name: string; scope?: string; technologies: string[] }[];
 };

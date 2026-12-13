@@ -182,9 +182,13 @@ type MarketCache = { asOf: number; revision: number; markets: ReturnType<typeof 
   trends?: ReturnType<InsightsData['marketTrends']> };
 const cache = new WeakMap<InsightsData, MarketCache>();
 
+export function marketCatalogAsOf(data: InsightsData) {
+  return cache.get(data)?.asOf;
+}
+
 function cachedMarkets(data: InsightsData, revision: number, now: number) {
   let entry = cache.get(data);
-  if (!entry || entry.revision !== revision || now - entry.asOf >= 60_000) {
+  if (!entry || entry.revision !== revision || now - entry.asOf >= 30_000) {
     const fresh = { asOf: now, revision, markets: loadMarkets(data, now) };
     cache.set(data, fresh);
     void fresh.markets.catch(() => { if (cache.get(data) === fresh) cache.delete(data); });

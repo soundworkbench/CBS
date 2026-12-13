@@ -1,3 +1,5 @@
+import { useViewer } from '../viewer';
+import { createViewerCache } from '@soundworkbench/workbench-kit/viewer';
 import React from 'react';
 import { useEffect, useState } from 'react';
 import type { PlmBomSummaryCard, PlmOverviewResponse } from '../../shared/plm/index.js';
@@ -11,26 +13,7 @@ export interface PlmCrossLinkCardProps {
   onNavigateToPlm: (target: { productId: string; tab?: 'bom' | 'ecn' }) => void;
 }
 
-let cachedOverview: { data: PlmOverviewResponse; ts: number } | null = null;
-let inflightOverview: Promise<PlmOverviewResponse> | null = null;
-
-function loadCachedOverview(): Promise<PlmOverviewResponse> {
-  const now = Date.now();
-  if (cachedOverview && now - cachedOverview.ts < 30_000) {
-    return Promise.resolve(cachedOverview.data);
-  }
-  if (!inflightOverview) {
-    inflightOverview = fetchPlmOverview()
-      .then((data) => {
-        cachedOverview = { data, ts: Date.now() };
-        return data;
-      })
-      .finally(() => {
-        inflightOverview = null;
-      });
-  }
-  return inflightOverview;
-}
+const overviews = createViewerCache<PlmOverviewResponse>();
 
 function matchBomSummary(
   list: PlmBomSummaryCard[],
@@ -65,6 +48,7 @@ export function PlmCrossLinkCard({
   bomSummary: providedSummary,
   onNavigateToPlm,
 }: PlmCrossLinkCardProps) {
+  const viewer = useViewer();
   const [summary, setSummary] = useState<PlmBomSummaryCard | null>(
     providedSummary ?? null,
   );
@@ -75,7 +59,7 @@ export function PlmCrossLinkCard({
       return;
     }
     let cancelled = false;
-    loadCachedOverview()
+    (viewer ? overviews.refresh(viewer, 'overview', fetchPlmOverview) : fetchPlmOverview())
       .then((ov) => {
         if (cancelled) return;
         setSummary(
@@ -92,7 +76,7 @@ export function PlmCrossLinkCard({
     return () => {
       cancelled = true;
     };
-  }, [providedSummary, productId, productName, feishuProjId]);
+  }, [providedSummary, productId, productName, feishuProjId, viewer]);
 
   if (!summary) return null;
 

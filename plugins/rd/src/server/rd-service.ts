@@ -378,10 +378,9 @@ function projectRowToRecord(
       od: Number(rawRow.overdue_days ?? raw.roadmap.od ?? 0),
       hasWf: workflow ? 1 : raw.roadmap.hasWf,
     };
-  } else if (projectSource === 'native' && rawRow.planned_release_date) {
-    // P2-3: Synthesize RoadmapItem for native IPD projects with a planned release date so they appear in 「发布路线图」
-    const relDate = String(rawRow.planned_release_date);
-    const relMs = Date.parse(relDate);
+  } else if (projectSource === 'native' && (rawRow.planned_release_date || (project && !project.fin && !project.tst))) {
+    const relDate = project?.rel ?? rawRow.planned_release_date ?? null;
+    const relMs = Date.parse(relDate ?? '');
     const leftDays = Number.isFinite(relMs)
       ? Math.ceil((relMs - Date.now()) / (24 * 60 * 60 * 1000))
       : null;
@@ -408,6 +407,14 @@ function projectRowToRecord(
     };
   }
 
+  if (roadmap) {
+    const lead = nodes.find(node => /PDT经理|项目经理|LPDT/i.test(node.rl) && node.ow.length);
+    const owner = lead?.ow.join('、') || roadmap.owner || rawRow.lpdt_role_code;
+    if (owner) roadmap.owner = String(owner);
+    const start = nodes.map(node => node.es).filter((date): date is string => !!date).sort()[0];
+    if (start) roadmap.start = start;
+    if (projectSource === 'native') roadmap.lockVersion = Number(rawRow.lock_version);
+  }
   return { project, roadmap, workflow };
 }
 
@@ -428,7 +435,7 @@ function mapRefreshRow(rawRow: Record<string, any>): RefreshRequestRecord {
 export async function buildSnapshotFromDb(
   db: Database,
   nowMs = Date.now(),
-  view: 'full' | 'projects' = 'full',
+  view: 'full' | 'roadmap' | 'projects' = 'full',
 ): Promise<RdSnapshotResponse> {
   const projModel = db.getCollection('rd_projects')!.model;
   const [projRowsRaw, nodeRowsRaw] = await Promise.all([
@@ -471,9 +478,16 @@ export async function buildSnapshotFromDb(
       plain,
       nodesByProj.get(pid) ?? [],
     );
-    if (project) projects.push(project);
-    if (view === 'full' && rm) roadmap.push(rm);
-    if (workflow) workflows[pid] = workflow;
+    if (project) {
+      if (view === 'roadmap' && !rm && workflow) {
+        project.activeTasks = workflow.nodes.filter(node => node.s === 'doing').map(node => node.n);
+      }
+      projects.push(project);
+    }
+    if (view !== 'projects' && rm) roadmap.push(rm);
+    // Flow owns the deep dependency graph and deliverables. The roadmap uses
+    // project summaries, milestone dates and active task names only.
+    if (view === 'full' && workflow) workflows[pid] = workflow;
   }
 
   return {

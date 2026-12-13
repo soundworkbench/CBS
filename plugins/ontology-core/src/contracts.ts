@@ -41,6 +41,9 @@ export interface OntologyEntity {
   lock_version: number;
 }
 
+export const directoryFields = ['entity_id', 'canonical_code', 'display_name', 'entity_type', 'owner_line', 'status'] as const;
+export type DirectoryEntity = Pick<OntologyEntity, typeof directoryFields[number]>;
+
 export interface EntityRelation {
   id: string;
   from_entity_id: string;

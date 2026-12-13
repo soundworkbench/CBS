@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Button, Input, Label, Select } from '@soundworkbench/workbench-kit/patterns';
-import { ENTITY_TYPES, type Conflict, type Crosswalk, type EntityType, type OntologyEntity, type Page } from '../contracts';
+import { ENTITY_TYPES, type Conflict, type Crosswalk, type EntityType, type DirectoryEntity, type Page } from '../contracts';
 import type { WorkbenchApi } from './host-api';
 import { ontologyWords } from './i18n';
 import { ReadFailure, useResource } from './resources';
@@ -35,7 +35,7 @@ export function DirectDecision({ api, row, chinese, disabled, submit }: {
   const unlinked = [row.candidate_a_urn, row.candidate_b_urn].filter(urn => !mappings?.data?.some(item => item.urn === urn));
   const urn = unlinked.length === 1 ? unlinked[0]! : source;
   const existing = mappings?.data?.find(item => item.entity_type === type);
-  const targets = useResource<Page<OntologyEntity>>(api, 'listEntities', type && mappings?.data && unlinked.length && !existing
+  const targets = useResource<Page<DirectoryEntity>>(api, 'listEntities', type && mappings?.data && unlinked.length && !existing
     ? { entity_type: type, ...(keyword.trim() && { keyword: keyword.trim() }) } : null, refresh, chinese);
   const target = existing?.entity_id || targets?.data?.items.find(item => item.entity_id === choice)?.entity_id;
   const failure = mappings?.error ? mappings : targets?.error ? targets : undefined;

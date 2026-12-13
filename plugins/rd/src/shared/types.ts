@@ -80,6 +80,9 @@ export interface WorkflowSummary {
 }
 
 export interface RoadmapItem {
+  owner?: string;
+  start?: string;
+  lockVersion?: number;
   id: string;
   n: string;
   sn: string;
@@ -98,6 +101,7 @@ export interface RoadmapItem {
 }
 
 export interface RdProject {
+  activeTasks?: string[];
   id: string;
   n: string;
   tpl: string;
