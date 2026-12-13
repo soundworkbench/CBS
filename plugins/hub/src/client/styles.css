@@ -1,5 +1,7 @@
+@import "../../../../packages/workbench-kit/src/theme.css";
 @import "../../../../packages/workbench-kit/src/patterns.css";
 
+/* Standalone blocks supply the host inputs expected by the shared theme. */
 .sw-hub.sw-bootstrap {
   --sw-surface: var(--hub-surface);
   --sw-text: var(--hub-ink);
@@ -9,10 +11,30 @@
   --sw-hover: var(--hub-soft);
   min-height: 0;
 }
+.sw-hub .sw-page-shell { background: var(--background); color: var(--foreground); }
+.sw-hub .hub-updated { color: var(--muted-foreground); font-size: 13px; }
+.sw-hub .hub-catalog {
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px;
+  border: 1px solid var(--border); border-radius: var(--radius);
+  background: var(--card); color: var(--card-foreground); box-shadow: var(--shadow-card);
+}
+.sw-hub a[data-slot="button"] { color: var(--foreground); text-decoration: none; }
+.sw-hub a[data-slot="button"]:hover { background: var(--accent); color: var(--accent-foreground); }
+.sw-hub [data-slot="alert"][data-variant="destructive"] { color: var(--destructive); }
 .sw-hub .hub-notes { display: grid; align-content: start; gap: 16px; }
 .sw-hub .hub-notes :is(h2, p) { margin: 0; padding-inline-end: 24px; }
-.sw-hub .hub-notes p { color: var(--sw-muted-text); }
+.sw-hub .hub-notes p { color: var(--muted-foreground); }
+
+/* Put the toolbar summary beside TanStack's pager without a second page state. */
+.sw-hub .sw-data-table { display: flex; flex-wrap: wrap; align-items: center; }
+.sw-hub .sw-table-toolbar-group { display: contents; }
+.sw-hub :is(.sw-table-toolbar, .sw-table-frame) { width: 100%; }
 .sw-hub .sw-table-toolbar .sw-select { max-width: min(100%, 16rem); }
+.sw-hub .sw-table-toolbar-footer {
+  order: 1; border: 0; padding: 0; font-variant-numeric: tabular-nums;
+}
+.sw-hub .sw-pagination { order: 2; margin-inline-start: auto; }
 @media (max-width: 640px) {
-  .sw-hub .sw-page-shell { padding: 16px; gap: 16px; }
+  .sw-hub :is(.sw-page-shell, .hub-catalog) { padding: 16px; gap: 16px; }
+  .sw-hub .sw-table-toolbar [data-slot="input"] { max-width: none; }
 }

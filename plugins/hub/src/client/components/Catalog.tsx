@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
   AlertDialogFooter, AlertDialogTitle, AlertDialogTrigger, Badge, Button, Checkbox, Dialog, DialogContent,
-  DialogDescription, DialogTitle, EmptyState, Label, Popover, PopoverContent, PopoverTrigger, Select,
+  DialogDescription, DialogTitle, Label, Popover, PopoverContent, PopoverTrigger, Select,
   Sheet, SheetContent, SheetDescription, SheetTitle, Switch, Textarea, toast,
   WorkbenchDataTable, WorkbenchDataTableToolbar, type WorkbenchColumn,
 } from '@soundworkbench/workbench-kit';
@@ -15,10 +15,12 @@ type Props = {
   entries: DirectoryEntry[];
   stages?: Record<string, string>;
   selected: string | null;
+  listPath: string;
+  label: string;
   navigateHost?: (path: string) => void;
 };
 
-export function Catalog({ viewer, entries, stages, selected, navigateHost }: Props) {
+export function Catalog({ viewer, entries, stages, selected, listPath, label, navigateHost }: Props) {
   const [draft, updateDraft] = useCatalogDraft(viewer);
   const [editing, setEditing] = useState<string>();
   const entry = entries.find(item => item.id === editing);
@@ -37,7 +39,7 @@ export function Catalog({ viewer, entries, stages, selected, navigateHost }: Pro
   function filter(patch: Partial<Pick<HubDraft, 'query' | 'group' | 'onlyDrafts'>>) {
     const reset = selected ? { query: '', group: '', onlyDrafts: false } : {};
     updateDraft(latest => ({ ...latest, ...reset, ...patch }));
-    if (selected) navigateHost?.(stages ? '/hub/build' : '/hub');
+    if (selected) navigateHost?.(listPath);
   }
 
   function updateNote(id: string, text: string) {
@@ -64,17 +66,20 @@ export function Catalog({ viewer, entries, stages, selected, navigateHost }: Pro
     </Button>,
   });
 
-  if (!entries.length) return <EmptyState title="暂无模块" />;
+  const filtered = query || group || onlyDrafts;
   return <>
-    <WorkbenchDataTable label={stages ? '建设进度' : '经营模块'} columns={columns} rows={visible}
-      rowKey={item => item.id} selected={item => item.id === selected} empty="没有匹配的模块"
-      toolbar={<WorkbenchDataTableToolbar search={{
+    <WorkbenchDataTable label={label} columns={columns} rows={visible}
+      rowKey={item => item.id} selected={item => item.id === selected}
+      empty={selected ? '未找到该模块' : entries.length ? '没有匹配的模块' : '暂无模块'}
+      toolbar={<WorkbenchDataTableToolbar
+        summary={<span aria-live="polite">{filtered ? `匹配 ${visible.length} / ${entries.length} 个模块` : `共 ${visible.length} 个模块`}</span>}
+        search={{
         'aria-label': '搜索', placeholder: '搜索模块或分组', value: query, maxLength: 100,
         onChange: event => filter({ query: event.target.value }),
       }} filters={<>
         <Select label="分组" value={group} onValueChange={value => filter({ group: value })}
           options={[{ label: '全部分组', value: '' }, ...groups.map(value => ({ label: value, value }))]} />
-        {(selected || query || group || onlyDrafts) &&
+        {(selected || filtered) &&
           <Button variant="ghost" onClick={() => filter({ query: '', group: '', onlyDrafts: false })}>
             {selected ? '查看全部' : '清除筛选'}
           </Button>}
