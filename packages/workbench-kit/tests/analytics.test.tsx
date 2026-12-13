@@ -3,6 +3,7 @@ import * as React from 'react'
 import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { WorkbenchChart, WorkbenchDataGrid, chartTheme } from '../src'
+import { loadProvider } from '../src/provider'
 import { sharedRuntime } from '../src/runtime'
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
@@ -59,4 +60,17 @@ it('updates an existing chart on theme changes and disconnects it on unmount', a
   expect(create).toHaveBeenCalledOnce()
   view.unmount()
   expect(instance.destroy).toHaveBeenCalledOnce()
+})
+
+it('unwraps NocoBase 2.2.57 requirejs namespace objects in loadProvider', async () => {
+  const provider = { AgCharts: { create: vi.fn() } }
+  const load = vi.fn((_: string[], ready: (api: object) => void) => ready(provider))
+  vi.stubGlobal('requirejs', { requirejs: load, require: load, define: { amd: true } })
+  await expect(loadProvider('ag-charts-community')).resolves.toBe(provider)
+  expect(load).toHaveBeenCalledWith(['ag-charts-community'], expect.any(Function), expect.any(Function))
+
+  const fallbackLoad = vi.fn((_: string[], ready: (api: object) => void) => ready(provider))
+  vi.stubGlobal('requirejs', { require: fallbackLoad })
+  await expect(loadProvider('ag-charts-community')).resolves.toBe(provider)
+  expect(fallbackLoad).toHaveBeenCalledOnce()
 })

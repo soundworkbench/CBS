@@ -37,6 +37,7 @@ export function shellProviders() {
     ...(shellWindow ? { window: shellWindow, document, navigator, HTMLElement, Node, DocumentFragment, HTMLFormElement, getComputedStyle, MutationObserver } : {}),
   });
   return {
+    '@soundworkbench/plugin-workbench-shell': modules['@soundworkbench/plugin-workbench-shell'],
     'lucide-react': modules['lucide-react'],
     '@soundworkbench/workbench-kit/viewer': modules['@soundworkbench/workbench-kit/viewer'],
     '@soundworkbench/workbench-kit': modules['@soundworkbench/workbench-kit'],

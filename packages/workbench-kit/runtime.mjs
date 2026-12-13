@@ -15,7 +15,11 @@ export function createPluginChunkLoader(root, entryUrl, packageName, fingerprint
   const pending = new Map();
   const names = Object.keys(fingerprints);
   const moduleId = id => packageName + '/dist/client/chunks/' + id;
-  const requirejs = root.requirejs ?? root.require;
+  const requirejs =
+    (typeof root.requirejs?.config === 'function' && typeof root.requirejs?.undef === 'function' ? root.requirejs : null) ??
+    root.requirejs?.requirejs ??
+    root.requirejs?.require ??
+    (typeof root.require === 'function' ? root.require : null);
   let configurationError;
   try {
     if (!/^@[a-z0-9][a-z0-9-]*\/plugin-[a-z0-9][a-z0-9-]*(?![\s\S])/.test(packageName) ||
