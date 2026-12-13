@@ -1,15 +1,138 @@
 import { host, ui, shared, auditBundle, createPluginChunkLoader } from '../packages/workbench-kit/runtime.mjs';
-import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
-import { compile } from '@tailwindcss/node';
+import { compile, optimize } from '@tailwindcss/node';
 import { build } from 'esbuild';
 import { chunkDir, declaredArchive, limits, localMember, memberText, notice, sha256 } from './plugin-archive.mjs';
 import { inspect } from './scan-hygiene.mjs';
 
+const FORBIDDEN_TAILWIND_PREFLIGHT = /@import\s+(?:url\(\s*)?["']tailwindcss(?:\/preflight(?:\.css)?)?["']\s*\)?/;
+const TAILWIND_UTILITIES_IMPORT = /@import\s+["']tailwindcss\/utilities(?:\.css)?["']([^;]*);/;
+const SOURCE_FILE_EXT = /\.(?:[cm]?[jt]sx?|css)$/;
+const IGNORED_SOURCE = /(?:^|\/)(?:node_modules|dist|__tests__)(?:\/|$)|\.(?:test|spec|d)\.[cm]?[jt]sx?$/;
+
+export function extractTailwindCandidates(source) {
+  const candidates = new Set();
+  for (const raw of source.split(/[\s"'`<>}{;,]+/)) {
+    if (!raw || raw.length > 120 || raw.startsWith('http://') || raw.startsWith('https://')) continue;
+    const token = raw.replace(/^\(+|\)+$/g, '');
+    if (!token || !/[a-zA-Z]/.test(token)) continue;
+    // Preserve bracketed selectors such as data-[active=true]:bg-accent,
+    // while ignoring plain JS assignments like foo=bar outside brackets.
+    let bracketDepth = 0;
+    let bareEquals = false;
+    for (let i = 0; i < token.length; i++) {
+      const ch = token[i];
+      if (ch === '[') bracketDepth++;
+      else if (ch === ']' && bracketDepth > 0) bracketDepth--;
+      else if (ch === '=' && bracketDepth === 0) { bareEquals = true; break; }
+    }
+    if (!bareEquals) candidates.add(token);
+  }
+  return candidates;
+}
+
+async function collectTailwindCandidates(directories) {
+  const files = [];
+  async function walk(directory) {
+    let entries;
+    try {
+      entries = await readdir(directory, { withFileTypes: true });
+    } catch (error) {
+      if (error.code === 'ENOENT') return;
+      throw error;
+    }
+    entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    for (const entry of entries) {
+      const full = path.join(directory, entry.name);
+      const posix = full.split(path.sep).join('/');
+      if (IGNORED_SOURCE.test(posix)) continue;
+      if (entry.isDirectory()) await walk(full);
+      else if (entry.isFile() && SOURCE_FILE_EXT.test(entry.name)) files.push(full);
+    }
+  }
+  for (const directory of directories) await walk(directory);
+  const candidates = new Set();
+  for (const file of files) {
+    const text = await readFile(file, 'utf8');
+    for (const token of extractTailwindCandidates(text)) candidates.add(token);
+  }
+  return [...candidates].sort();
+}
+
+function wrapTopLevelUtilitiesImport(raw, containerScope) {
+  let depth = 0;
+  let result = '';
+  let index = 0;
+  while (index < raw.length) {
+    const ch = raw[index];
+    if (ch === '/' && raw[index + 1] === '*') {
+      const end = raw.indexOf('*/', index + 2);
+      const next = end === -1 ? raw.length : end + 2;
+      result += raw.slice(index, next);
+      index = next;
+      continue;
+    }
+    if (ch === '{') { depth++; result += ch; index++; continue; }
+    if (ch === '}') { depth = Math.max(0, depth - 1); result += ch; index++; continue; }
+    if (depth === 0 && raw.startsWith('@import', index)) {
+      const semi = raw.indexOf(';', index);
+      if (semi !== -1) {
+        const statement = raw.slice(index, semi + 1);
+        if (TAILWIND_UTILITIES_IMPORT.test(statement)) {
+          result += `${containerScope} {\n  @import "tailwindcss/utilities.css" source(none);\n}`;
+          index = semi + 1;
+          continue;
+        }
+      }
+    }
+    result += ch;
+    index++;
+  }
+  return result;
+}
+
+export async function compileScopedStyles({
+  raw, base, scope, sourceDirs = [], tokenDecls = [],
+}) {
+  if (FORBIDDEN_TAILWIND_PREFLIGHT.test(raw)) {
+    throw new Error('Global Tailwind preflight is forbidden in scoped workbench plugins');
+  }
+  const hasUtilities = TAILWIND_UTILITIES_IMPORT.test(raw);
+  const hasTheme = /@import\s+(?:url\(\s*)?["'](?:tailwindcss\/theme(?:\.css)?|[^"']*\/theme\.css)["']\s*\)?/.test(raw);
+  const containerScope = scope === '.sw-shell-root'
+    ? ':is(.sw-shell-root, .sw-workbench-root)'
+    : scope;
+  const themeScope = scope === '.sw-shell-root'
+    ? ':is(.sw-shell-root,.sw-workbench-root,.sw-bootstrap)'
+    : scope;
+
+  let processed = raw;
+  if (hasUtilities) {
+    processed = wrapTopLevelUtilitiesImport(processed, containerScope);
+    if (!hasTheme) {
+      processed = '@import "tailwindcss/theme.css";\n' + processed;
+    }
+  }
+
+  const candidates = hasUtilities ? await collectTailwindCandidates(sourceDirs) : [];
+  const tailwind = await compile(processed, { base, onDependency() {} });
+  let css = tailwind.build(candidates);
+  if (hasUtilities || hasTheme) {
+    css = optimize(css, { minify: true }).code;
+    // Scope Tailwind theme custom properties and legacy fallback layer strictly to the workbench container.
+    css = css.replace(/:root,:host\{/g, `${themeScope}{`);
+    css = css.replace(/\*,:before,:after,::backdrop\{/g, `${containerScope} *,${containerScope} :before,${containerScope} :after{`);
+  }
+  const tokenRule = tokenDecls.length ? `\n${scope}{${tokenDecls.join(';')}}` : '';
+  return css + tokenRule;
+}
+
 export async function buildWorkbenchPlugin(location, {
   scope, variables, cssModule, useAntd = false, useRouter = false, serverExternals = [], clientChunkAliases = {},
+  tailwindSources,
 }) {
   const plugin = fileURLToPath(new URL('..', location));
   const repository = path.resolve(plugin, '../..');
@@ -45,8 +168,19 @@ export async function buildWorkbenchPlugin(location, {
       return names[key] + ':' + value;
     });
     const raw = await readFile(stylesFile, 'utf8');
-    const tailwind = await compile(raw, { base: path.dirname(stylesFile), onDependency() {} });
-    return tailwind.build([]) + '\n' + scope + '{' + values.join(';') + '}';
+    const sourceDirs = tailwindSources ?? [
+      path.join(plugin, 'src/client'),
+      ...((shell || raw.includes('packages/workbench-kit/src/'))
+        ? [path.join(repository, 'packages/workbench-kit/src')]
+        : []),
+    ];
+    return compileScopedStyles({
+      raw,
+      base: path.dirname(stylesFile),
+      scope,
+      sourceDirs,
+      tokenDecls: values,
+    });
   }
 
   function wrapClient(code, hostModules, moduleId, fingerprints) {

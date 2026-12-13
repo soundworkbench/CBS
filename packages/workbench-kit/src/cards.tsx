@@ -1,6 +1,6 @@
 import * as React from 'react'
 import { ArrowRight, ChevronRight, Inbox } from 'lucide-react'
-import { CommandItem } from './primitives'
+import { CommandItem } from './ui/command'
 
 export function WorkbenchSearchResultCard({ value, label, detail, icon, onSelect }: {
   value: string; label: string; detail?: string; icon: React.ReactNode; onSelect(): void

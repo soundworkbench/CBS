@@ -9,7 +9,7 @@ import {
 } from '@soundworkbench/workbench-kit';
 import { el } from './dom';
 
-it('keeps sibling disclosures independent with text-only children and shared indicators', async () => {
+it('keeps sibling disclosures independent with whole-row triggers, no group titles, text-only children and shared indicators', async () => {
   const user = userEvent.setup();
   const items = ['one', 'two'].map(key => ({
     key, label: key, path: '/' + key, group: 'Projects', icon: 'grid', alert: 'orange' as const,
@@ -17,17 +17,17 @@ it('keeps sibling disclosures independent with text-only children and shared ind
   }));
   const view = (location: string) => <WorkbenchSidebarNav items={items} label="Sections" location={location} />;
   const { rerender } = render(view('/one'));
-  expect(el('.sw-nav-row a svg').getAttribute('stroke-width')).toBe('1.75');
-  expect(el('.sw-nav-row a svg').getAttribute('width')).toBe('16');
-  expect(el('.sw-nav-group h2').textContent).toBe('Projects');
-  await user.click(el('button[aria-label="one"]'));
-  await user.click(el('button[aria-label="two"]'));
+  expect(el('.sw-nav-row svg').getAttribute('stroke-width')).toBe('1.75');
+  expect(el('.sw-nav-row svg').getAttribute('width')).toBe('16');
+  expect(document.querySelector('.sw-sidebar-nav h2')).toBeNull();
+  await user.click(el('button.sw-nav-row[title="one"]'));
+  await user.click(el('button.sw-nav-row[title="two"]'));
   expect(document.querySelectorAll('.sw-nav-children')).toHaveLength(2);
   expect(document.querySelector('.sw-nav-children svg')).toBeNull();
   expect(el('.sw-nav-children .sw-badge').textContent).toBe('3');
   el('[data-alert="red"]');
   el('[data-alert="orange"]');
-  await user.click(el('button[aria-label="one"]'));
+  await user.click(el('button.sw-nav-row[title="one"]'));
   expect(document.querySelectorAll('.sw-nav-children')).toHaveLength(1);
   rerender(view('/one/queue?case=one'));
   expect(el('.sw-nav-children [aria-current]').getAttribute('href')).toBe('/one/queue');

@@ -1,16 +1,114 @@
 import * as React from 'react'
-import * as Collapsible from '@radix-ui/react-collapsible'
 import {
-  BarChart3, Calendar, Check, ChevronDown, CircleDot, ClipboardList, Database, FileText,
-  Folder, House, LayoutDashboard, LayoutGrid, ListChecks, Network, ShieldCheck, Users,
+  Activity, AlertTriangle, BarChart3, Blocks, BookOpen, Box, Boxes, Briefcase, Building2,
+  Calculator, Calendar, Check, ChevronRight, CircleDot, ClipboardCheck, ClipboardList, Clock,
+  Compass, Cpu, Database, FileSpreadsheet, FileText, FlaskConical, Folder, FolderKanban,
+  FolderTree, Gauge, Gavel, GitBranch, Globe, House, Inbox, Layers, LayoutDashboard, LayoutGrid,
+  ListChecks, Megaphone, Milestone, Network, Newspaper, Package, PackageCheck, Radar, Rocket,
+  Settings, Shield, ShieldAlert, ShieldCheck, Sparkles, Swords, Target, TrendingUp, Users, Wrench,
+  type LucideIcon,
 } from 'lucide-react'
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from './ui/collapsible'
+import {
+  SidebarMenu, SidebarMenuButton, SidebarMenuItem, SidebarMenuSub, SidebarMenuSubButton,
+  SidebarMenuSubItem,
+} from './ui/sidebar'
 
-const icons = new Map([
-  ['home', House], ['grid', LayoutGrid], ['dashboard', LayoutDashboard], ['folder', Folder],
-  ['check', Check], ['chart', BarChart3], ['calendar', Calendar], ['list', ClipboardList],
-  ['tasks', ListChecks], ['users', Users], ['database', Database], ['network', Network],
-  ['file', FileText], ['audit', ShieldCheck],
+const iconMap = new Map<string, LucideIcon>([
+  // Core navigation keys
+  ['home', House],
+  ['overview', LayoutDashboard],
+  ['dashboard', LayoutDashboard],
+  ['grid', LayoutGrid],
+  ['build', Layers],
+  ['layers', Layers],
+  ['blocks', Blocks],
+  ['folder', Folder],
+  ['kanban', FolderKanban],
+  ['folder-kanban', FolderKanban],
+  ['tree', FolderTree],
+  ['folder-tree', FolderTree],
+  ['catalog', FolderTree],
+  ['check', Check],
+  ['clipboard-check', ClipboardCheck],
+  ['list', ClipboardList],
+  ['tasks', ListChecks],
+  ['chart', BarChart3],
+  ['bar-chart', BarChart3],
+  ['trending', TrendingUp],
+  ['trending-up', TrendingUp],
+  ['activity', Activity],
+  ['monitor', Activity],
+  ['anomaly', Activity],
+  ['alert', AlertTriangle],
+  ['alerts', ShieldAlert],
+  ['shield-alert', ShieldAlert],
+  ['calendar', Calendar],
+  ['clock', Clock],
+  ['timesheet', Clock],
+  ['users', Users],
+  ['company', Building2],
+  ['companies', Building2],
+  ['building', Building2],
+  ['database', Database],
+  ['network', Network],
+  ['ontology', Network],
+  ['crosswalk', GitBranch],
+  ['git-branch', GitBranch],
+  ['file', FileText],
+  ['spreadsheet', FileSpreadsheet],
+  ['book', BookOpen],
+  ['digests', BookOpen],
+  ['news', Newspaper],
+  ['newspaper', Newspaper],
+  ['tenders', Gavel],
+  ['gavel', Gavel],
+  ['audit', ShieldCheck],
+  ['shield', Shield],
+  ['shield-check', ShieldCheck],
+  ['quality', ShieldCheck],
+  ['radar', Radar],
+  ['insights', Radar],
+  ['compass', Compass],
+  ['planning', Compass],
+  ['target', Target],
+  ['targets', Target],
+  ['milestone', Milestone],
+  ['ipd', FolderKanban],
+  ['gtm', Rocket],
+  ['rocket', Rocket],
+  ['megaphone', Megaphone],
+  ['plm', Cpu],
+  ['cpu', Cpu],
+  ['tech', Cpu],
+  ['lab', FlaskConical],
+  ['flask', FlaskConical],
+  ['products', Package],
+  ['package', Package],
+  ['package-check', PackageCheck],
+  ['box', Box],
+  ['boxes', Boxes],
+  ['markets', Globe],
+  ['globe', Globe],
+  ['budget', Calculator],
+  ['calculator', Calculator],
+  ['gauge', Gauge],
+  ['briefcase', Briefcase],
+  ['architecture', Layers],
+  ['inbox', Inbox],
+  ['settings', Settings],
+  ['wrench', Wrench],
+  ['sparkles', Sparkles],
+  ['swords', Swords],
 ])
+
+export function resolveWorkbenchNavIcon(icon?: string, key?: string): LucideIcon {
+  const byIcon = icon ? iconMap.get(icon.trim().toLowerCase()) : undefined
+  if (byIcon) return byIcon
+  const byKey = key ? iconMap.get(key.trim().toLowerCase()) : undefined
+  if (byKey) return byKey
+  return CircleDot
+}
 
 export interface WorkbenchNavLink {
   key: string
@@ -19,20 +117,33 @@ export interface WorkbenchNavLink {
   badge?: number
   alert?: 'red' | 'orange'
 }
+
 export interface WorkbenchNavItem extends WorkbenchNavLink {
   icon?: string
+  /** Accepted for backward compatibility with domain registrations; ignored in rendering. */
   group?: string
   children?: readonly WorkbenchNavLink[]
 }
 
 function Indicators({ item }: { item: WorkbenchNavLink }) {
-  return <>
-    {item.alert && <span className="sw-nav-dot" data-alert={item.alert} role="img" aria-label={item.alert} />}
-    {!!item.badge && <span className="sw-badge">{item.badge}</span>}
-  </>
+  return (
+    <>
+      {item.alert && (
+        <span className="sw-nav-dot" data-alert={item.alert} role="img" aria-label={item.alert} />
+      )}
+      {!!item.badge && <span className="sw-badge">{item.badge}</span>}
+    </>
+  )
 }
 
-export function WorkbenchSidebarNav({ items, location, label, collapsed = false, onExpand, onPrefetch }: {
+export function WorkbenchSidebarNav({
+  items,
+  location,
+  label,
+  collapsed = false,
+  onExpand,
+  onPrefetch,
+}: {
   items: readonly WorkbenchNavItem[]
   location: string
   label: string
@@ -40,71 +151,131 @@ export function WorkbenchSidebarNav({ items, location, label, collapsed = false,
   onExpand?: () => void
   onPrefetch?: (path: string) => void
 }) {
-  const links = items.flatMap(item => [item, ...item.children ?? []])
+  const links = items.flatMap((item) => [item, ...(item.children ?? [])])
   const pathname = location.split(/[?#]/)[0]?.replace(/\/$/, '')
-  const active = links.find(link => link.path === location)
-    ?? links.find(link => link.path === location.split('#')[0])
-    ?? links.find(link => link.path === pathname)
+  const active =
+    links.find((link) => link.path === location) ??
+    links.find((link) => link.path === location.split('#')[0]) ??
+    links.find((link) => link.path === pathname) ??
     // The RD root opens Projects without redirecting to its registered child URL.
-    ?? (pathname === '/rd' && !location.includes('#') ? links.find(link => link.path === '/rd/ipd/projects') : undefined)
-  const parent = items.find(item => item.children?.some(link => link === active))?.key
+    (pathname === '/rd' && !location.includes('#')
+      ? links.find((link) => link.path === '/rd/ipd/projects')
+      : undefined)
+  const parent = items.find((item) => item.children?.some((link) => link === active))?.key
   const activeKey = active?.key
+
   const [expanded, setExpanded] = React.useState(() => new Set(parent ? [parent] : []))
   const [route, setRoute] = React.useState({ parent, activeKey })
-  // Reconcile before committing the new route. A manual toggle on the same page still wins.
+
+  // Synchronously reconcile during render so the active parent opens on the first
+  // paint without flashing, while keeping manual toggles on the same route intact.
   if (route.parent !== parent || route.activeKey !== activeKey) {
     setRoute({ parent, activeKey })
-    if (parent && !expanded.has(parent)) setExpanded(new Set(expanded).add(parent))
+    if (parent && !expanded.has(parent)) {
+      setExpanded(new Set(expanded).add(parent))
+    }
   }
+
   function setOpen(key: string, open: boolean) {
-    if (collapsed) onExpand?.()
-    setExpanded(previous => {
+    if (collapsed) {
+      onExpand?.()
+      setExpanded((previous) => new Set(previous).add(key))
+      return
+    }
+    setExpanded((previous) => {
       const next = new Set(previous)
       if (open) next.add(key)
       else next.delete(key)
       return next
     })
   }
-  const groups = new Map<string, WorkbenchNavItem[]>()
-  for (const item of items) {
-    const name = item.group ?? ''
-    if (!groups.has(name)) groups.set(name, [])
-    groups.get(name)!.push(item)
-  }
-  return <nav aria-label={label} className="sw-sidebar-nav" data-collapsed={collapsed}>
-    {Array.from(groups, ([name, entries]) => <div className="sw-nav-group" key={name}>
-      {name && <h2>{name}</h2>}
-      {entries.map(item => {
-        const Icon = icons.get(item.icon ?? '') ?? CircleDot
-        const nested = !!item.children?.length
-        const open = !collapsed && expanded.has(item.key)
-        return <Collapsible.Root key={item.key} open={open} onOpenChange={next => setOpen(item.key, next)}>
-          <div className="sw-nav-row" data-active={active === item || (parent === item.key && !open)}>
-            <a href={item.path} title={item.label} onMouseEnter={() => onPrefetch?.(item.path)}
-              onFocus={() => onPrefetch?.(item.path)} aria-current={active === item ? 'page' : undefined}
-              onClick={event => {
-                if (collapsed && nested && onExpand && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey) {
-                  event.preventDefault()
-                  setOpen(item.key, true)
-                }
-              }}>
-              <Icon size={16} strokeWidth={1.75} aria-hidden />
-              <span className="sw-nav-label">{item.label}</span>
-              <Indicators item={item} />
-            </a>
-            {nested && <Collapsible.Trigger aria-label={item.label}>
-              <ChevronDown size={16} strokeWidth={1.75} aria-hidden />
-            </Collapsible.Trigger>}
-          </div>
-          {nested && <Collapsible.Content><div className="sw-nav-children">
-            {item.children!.map(child => <a key={child.key} href={child.path} title={child.label}
-              onMouseEnter={() => onPrefetch?.(child.path)} onFocus={() => onPrefetch?.(child.path)}
-              aria-current={active === child ? 'page' : undefined}>
-              <span className="sw-nav-label">{child.label}</span><Indicators item={child} />
-            </a>)}
-          </div></Collapsible.Content>}
-        </Collapsible.Root>
-      })}
-    </div>)}
-  </nav>
+
+  return (
+    <nav
+      aria-label={label}
+      className="sw-sidebar-nav flex min-h-0 flex-1 flex-col overflow-y-auto py-2 text-sidebar-foreground"
+      data-collapsed={collapsed}
+    >
+      <SidebarMenu>
+        {items.map((item) => {
+          const Icon = resolveWorkbenchNavIcon(item.icon, item.key)
+          const nested = !!item.children?.length
+          const open = !collapsed && expanded.has(item.key)
+
+          if (nested) {
+            const parentActive = active === item || (parent === item.key && !open)
+            return (
+              <Collapsible
+                key={item.key}
+                asChild
+                open={open}
+                onOpenChange={(next) => setOpen(item.key, next)}
+                className="group/collapsible"
+              >
+                <SidebarMenuItem>
+                  <CollapsibleTrigger asChild>
+                    <SidebarMenuButton
+                      isActive={parentActive}
+                      title={item.label}
+                      className="sw-nav-row"
+                      onMouseEnter={() => onPrefetch?.(item.path)}
+                      onFocus={() => onPrefetch?.(item.path)}
+                    >
+                      <Icon size={16} strokeWidth={1.75} className="shrink-0" aria-hidden />
+                      <span className="sw-nav-label flex-1 truncate">{item.label}</span>
+                      <Indicators item={item} />
+                      <ChevronRight
+                        size={16}
+                        strokeWidth={1.75}
+                        className="sw-nav-chevron ml-auto shrink-0 transition-transform duration-200 group-data-[state=open]/collapsible:rotate-90"
+                        aria-hidden
+                      />
+                    </SidebarMenuButton>
+                  </CollapsibleTrigger>
+                  <CollapsibleContent>
+                    <SidebarMenuSub>
+                      {item.children!.map((child) => (
+                        <SidebarMenuSubItem key={child.key}>
+                          <SidebarMenuSubButton asChild isActive={active === child}>
+                            <a
+                              href={child.path}
+                              title={child.label}
+                              onMouseEnter={() => onPrefetch?.(child.path)}
+                              onFocus={() => onPrefetch?.(child.path)}
+                              aria-current={active === child ? 'page' : undefined}
+                            >
+                              <span className="sw-nav-label flex-1 truncate">{child.label}</span>
+                              <Indicators item={child} />
+                            </a>
+                          </SidebarMenuSubButton>
+                        </SidebarMenuSubItem>
+                      ))}
+                    </SidebarMenuSub>
+                  </CollapsibleContent>
+                </SidebarMenuItem>
+              </Collapsible>
+            )
+          }
+
+          return (
+            <SidebarMenuItem key={item.key}>
+              <SidebarMenuButton asChild isActive={active === item} className="sw-nav-row">
+                <a
+                  href={item.path}
+                  title={item.label}
+                  onMouseEnter={() => onPrefetch?.(item.path)}
+                  onFocus={() => onPrefetch?.(item.path)}
+                  aria-current={active === item ? 'page' : undefined}
+                >
+                  <Icon size={16} strokeWidth={1.75} className="shrink-0" aria-hidden />
+                  <span className="sw-nav-label flex-1 truncate">{item.label}</span>
+                  <Indicators item={item} />
+                </a>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+          )
+        })}
+      </SidebarMenu>
+    </nav>
+  )
 }
