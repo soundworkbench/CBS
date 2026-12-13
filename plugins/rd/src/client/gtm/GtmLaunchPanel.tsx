@@ -1,3 +1,5 @@
+import { useViewer } from '../viewer';
+import { pages } from '../api/routeCache';
 import { WorkbenchDataTableToolbar } from '@soundworkbench/workbench-kit/patterns';
 import { errorText } from '../api/feedback';
 import { useDraft } from '../hooks/useDraft';
@@ -55,9 +57,11 @@ const ITEM_STATUS_TONES: Record<GtmReadinessItemStatus, GtmTone> = {
 };
 
 export const GtmLaunchPanel: React.FC<GtmLaunchPanelProps> = ({ api, canWrite = true, onDataChanged }) => {
-  const [plans, setPlans] = useState<GtmLaunchPlanRecord[]>([]);
-  const [avgScore, setAvgScore] = useState(0);
-  const [totalBlocking, setTotalBlocking] = useState(0);
+  const viewer = useViewer();
+  const warm = pages.launch.get(viewer);
+  const [plans, setPlans] = useState<GtmLaunchPlanRecord[]>(warm?.items ?? []);
+  const [avgScore, setAvgScore] = useState(warm?.avg_readiness_score ?? 0);
+  const [totalBlocking, setTotalBlocking] = useState(warm?.total_blocking_count ?? 0);
   const [loading, setLoading] = useState(false);
   const [busyId, setBusyId] = useState<number | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -81,11 +85,12 @@ export const GtmLaunchPanel: React.FC<GtmLaunchPanelProps> = ({ api, canWrite = 
     setLoading(true);
     setErrorMsg(null);
     try {
-      const res = await api.listLaunchPlans({
+      const filters = gateFilter || statusFilter || searchQ.trim();
+      const res = await pages.launch.refresh(filters ? undefined : viewer, () => api.listLaunchPlans({
         ipd_gate_anchor: gateFilter || undefined,
         status: statusFilter || undefined,
         q: searchQ.trim() || undefined,
-      });
+      }));
       setPlans(res.items);
       setAvgScore(res.avg_readiness_score);
       setTotalBlocking(res.total_blocking_count);
@@ -94,7 +99,7 @@ export const GtmLaunchPanel: React.FC<GtmLaunchPanelProps> = ({ api, canWrite = 
     } finally {
       setLoading(false);
     }
-  }, [api, gateFilter, statusFilter, searchQ]);
+  }, [api, gateFilter, statusFilter, searchQ, viewer]);
 
   useEffect(() => {
     void loadPlans();

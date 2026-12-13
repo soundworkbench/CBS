@@ -54,7 +54,9 @@ const panels = {
 
 export function preloadRoute(path: string) {
   const route = readInitialRoute(undefined, { pathname: path, hash: '' });
-  return panels[route.nav].preload();
+  const panel = panels[route.nav].preload();
+  if (route.nav !== 'plm') return panel;
+  return Promise.all([panel, import('../plm/PlmView').then(m => m.preloadPlmTab(route.plmTab))]);
 }
 
 export interface RdWorkbenchAppProps {
@@ -318,7 +320,7 @@ function RdWorkbenchView({
 
   const handleClickProjectRow = useCallback(
     (proj: RdProject) => {
-      if (snapshot?.workflows[proj.id]) {
+      if (proj.hasWf || snapshot?.workflows[proj.id]) {
         setProjectId(proj.id);
         setRoleFilter('ALL');
         setNav('flow');
@@ -353,7 +355,7 @@ function RdWorkbenchView({
     }
     if (project && !roadmapItem) {
       const days = Math.ceil((Date.parse(project.rel ?? '') - Date.parse(snapshot.today)) / 86_400_000);
-      const doing = (snapshot.workflows[projectId]?.nodes ?? []).filter((node) => node.s === 'doing').map((node) => node.n);
+      const doing = project.activeTasks ?? (snapshot.workflows[projectId]?.nodes ?? []).filter((node) => node.s === 'doing').map((node) => node.n);
       setImmediateClose(false);
       setSheet({
         type: 'roadmap',
@@ -447,6 +449,7 @@ function RdWorkbenchView({
         planning,
         currentProject,
         currentFlowPackages,
+        onScheduled: capabilities.canFreezeBaseline ? () => { closeSheet(true); void refreshSnapshotOnly(); } : undefined,
         setProjectId,
         setRoleFilter,
         setNav,
@@ -460,7 +463,7 @@ function RdWorkbenchView({
         closeSheet,
         handleNavigateToPlm,
       }),
-    [sheet, snapshot, planning, currentProject, currentFlowPackages, setNav, closeSheet, handleNavigateToPlm],
+    [sheet, snapshot, planning, currentProject, currentFlowPackages, setNav, closeSheet, handleNavigateToPlm, capabilities.canFreezeBaseline, refreshSnapshotOnly],
   );
 
   const updateBadge = useCallback((summary: { openP0P1: number }) => {

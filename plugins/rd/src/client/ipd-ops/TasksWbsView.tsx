@@ -1,3 +1,5 @@
+import { useViewer } from '../viewer';
+import { pages } from '../api/routeCache';
 import { StandaloneHeading } from '../components/WorkbenchPage';
 import { useListPage } from '../ui/useListPage';
 import { WorkbenchDataTableToolbar } from '@soundworkbench/workbench-kit/patterns';
@@ -110,7 +112,8 @@ export function TasksWbsView({
   onCreateTask = createIpdTaskApi,
   onUpdateTask = updateIpdTaskApi,
 }: TasksWbsViewProps) {
-  const [data, setData] = useState<IpdTaskListResponse | null>(initialData ?? null);
+  const viewer = useViewer();
+  const [data, setData] = useState<IpdTaskListResponse | null>(() => initialData ?? (!projectId && pages.tasks.get(viewer) || null));
   const [loading, setLoading] = useState(!initialData);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [drawerError, setDrawerError] = useState<string | null>(null);
@@ -162,7 +165,7 @@ export function TasksWbsView({
     setLoading(true);
     setErrorMsg(null);
     try {
-      const res = await onFetchTasks({ projectId });
+      const res = await pages.tasks.refresh(projectId ? undefined : viewer, () => onFetchTasks({ projectId }));
       if (reqId !== requestIdRef.current) return;
       setData(res);
     } catch (err: any) {
@@ -171,7 +174,7 @@ export function TasksWbsView({
     } finally {
       if (reqId === requestIdRef.current) setLoading(false);
     }
-  }, [onFetchTasks, projectId]);
+  }, [onFetchTasks, projectId, viewer]);
 
   useEffect(() => {
     if (!initialData) void loadTasks();

@@ -24,6 +24,11 @@ const PlmQualityComplianceView = deferPanel(() => import('./PlmQualityCompliance
 const PlmSapBoundary = deferPanel(() => import('./PlmSapBoundary.js').then(m => m.PlmSapBoundary));
 const Plm3dViewerModal = deferPanel(() => import('./Plm3dViewerModal.js').then(m => m.Plm3dViewerModal));
 
+export async function preloadPlmTab(tab?: PlmTabKey): Promise<void> {
+  if (tab === 'parts' || tab === 'bom') await PlmBomTree.preload();
+  if (tab === 'cad') await PlmCadVault.preload();
+}
+
 export type { PlmTabKey };
 
 export const PLM_PARTS_TAB_LABELS = {

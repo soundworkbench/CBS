@@ -1,3 +1,5 @@
+import { useViewer } from '../viewer';
+import { pages } from '../api/routeCache';
 import { errorText } from '../api/feedback';
 import React, {
   useCallback,
@@ -189,7 +191,8 @@ export function PlmBomTree({
   const [debouncedPartsQuery, setDebouncedPartsQuery] = useState<string>('');
   const [partFilter, setPartFilter] = useState<PlmPartFilterKey>('ALL');
   const [partsPage, setPartsPage] = useState<number>(1);
-  const [partsData, setPartsData] = useState<PlmPartsListResponse | null>(null);
+  const viewer = useViewer();
+  const [partsData, setPartsData] = useState<PlmPartsListResponse | null>(() => pages.parts.get(viewer) ?? null);
   const [partsLoading, setPartsLoading] = useState<boolean>(false);
   const [partsError, setPartsError] = useState<string | null>(null);
   const partsReqSeqRef = useRef(0);
@@ -243,7 +246,8 @@ export function PlmBomTree({
       filter.dataSource = 'seed';
     }
     try {
-      const res = await fetchPlmParts(filter);
+      const first = !debouncedPartsQuery && partFilter === 'ALL' && partsPage === 1;
+      const res = await pages.parts.refresh(first ? viewer : undefined, () => fetchPlmParts(filter));
       if (seq !== partsReqSeqRef.current) return;
       setPartsData(res);
     } catch (err) {
@@ -254,7 +258,7 @@ export function PlmBomTree({
         setPartsLoading(false);
       }
     }
-  }, [debouncedPartsQuery, partFilter, partsPage]);
+  }, [debouncedPartsQuery, partFilter, partsPage, viewer]);
 
   useEffect(() => {
     if (viewMode !== 'parts' || partsSubMode === 'parametric') return;
@@ -559,7 +563,7 @@ export function PlmBomTree({
             actions={<>{exportAction}{partRequest}</>}
             typeLabels={typeLabels}
             partItems={partItems}
-            partsLoading={partsLoading}
+            partsLoading={partsLoading && !partsData}
             partsError={partsError}
             selectedSap={selectedSap}
             totalParts={totalParts}

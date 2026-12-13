@@ -1,3 +1,5 @@
+import { useViewer } from '../viewer';
+import { pages } from '../api/routeCache';
 import { StandaloneHeading } from '../components/WorkbenchPage';
 import { useListPage } from '../ui/useListPage';
 import { WorkbenchDataTableToolbar } from '@soundworkbench/workbench-kit/patterns';
@@ -93,7 +95,8 @@ export function UnifiedIssuesView({
   onEscalateToEcr = escalateIpdIssueToEcrApi,
 }: UnifiedIssuesViewProps) {
   const [subTab, setSubTab] = useState<IssuesHubSubTab>(initialSubTab);
-  const [data, setData] = useState<IpdIssueListResponse | null>(initialData ?? null);
+  const viewer = useViewer();
+  const [data, setData] = useState<IpdIssueListResponse | null>(() => initialData ?? (!projectId && pages.issues.get(viewer) || null));
   const [loading, setLoading] = useState(!initialData);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [drawerError, setDrawerError] = useState<string | null>(null);
@@ -148,7 +151,7 @@ export function UnifiedIssuesView({
     setLoading(true);
     setErrorMsg(null);
     try {
-      const res = await onFetchIssues({ projectId });
+      const res = await pages.issues.refresh(projectId ? undefined : viewer, () => onFetchIssues({ projectId }));
       if (reqId !== requestIdRef.current) return;
       setData(res);
     } catch (err: any) {
@@ -157,7 +160,7 @@ export function UnifiedIssuesView({
     } finally {
       if (reqId === requestIdRef.current) setLoading(false);
     }
-  }, [onFetchIssues, projectId]);
+  }, [onFetchIssues, projectId, viewer]);
 
   useEffect(() => {
     if (!initialData && subTab === 'ipd') void loadIssues();

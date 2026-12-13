@@ -183,6 +183,7 @@
     "shared-release-packages-panel": "src/client/compiled/shared-release-packages-panel.js",
     "shared-revision": "src/client/compiled/shared-revision.js",
     "shared-roles": "src/client/compiled/shared-roles.js",
+    "shared-route-cache": "src/client/compiled/shared-route-cache.js",
     "shared-saved-views-bar": "src/client/compiled/shared-saved-views-bar.js",
     "shared-schedule-baseline-view": "src/client/compiled/shared-schedule-baseline-view.js",
     "shared-shell-domain": "src/client/compiled/shared-shell-domain.js",

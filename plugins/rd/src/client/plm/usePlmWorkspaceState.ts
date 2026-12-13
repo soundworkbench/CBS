@@ -1,3 +1,5 @@
+import { useViewer } from '../viewer';
+import { pages, defaultBom, bomTree, bomIdentity } from '../api/routeCache';
 import { errorText } from '../api/feedback';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type {
@@ -135,9 +137,11 @@ export function usePlmWorkspaceState({
   const [ebomSourceMode, setEbomSourceMode] = useState<PlmEbomSourceMode>(
     () => PLM_EBOM_MODE_OPTIONS.find(({ key }) => key === initialSubTab)?.key ?? 'sap',
   );
-  const [bomSelection, setBomSelection] = useState<ClientPlmBomSelection>({
-    productId: initialProductId?.trim() ?? '',
-  });
+  const viewer = useViewer();
+  const warmVault = pages.vault.get(viewer);
+  const warmBom = pages.bom.get(viewer);
+  const [selected, setBomSelection] = useState<ClientPlmBomSelection>({ productId: initialProductId?.trim() ?? '' });
+  const bomSelection = selected.productId || selected.bomKey ? selected : defaultBom(warmBom) ?? selected;
   const [searchQuery, setSearchQuery] = useState<string>('');
 
   // Domain state
@@ -147,12 +151,14 @@ export function usePlmWorkspaceState({
   const [bomRetry, setBomRetry] = useState(0);
   const loadedBom = useRef<{ key: string; attempt: number } | null>(null);
   const { productId, bomKey, plant } = bomSelection;
-  const selectedBomKey = JSON.stringify([productId, bomKey, plant]);
+  const selectedBomKey = bomIdentity(bomSelection);
+  const warmTree = viewer && bomTree.get(viewer, selectedBomKey);
   const currentBom = bomLoad?.key === selectedBomKey ? bomLoad : null;
-  const bomResponse = currentBom?.status === 'loaded' ? currentBom.response : null;
+  const bomResponse = currentBom?.status === 'loaded' ? currentBom.response
+    : currentBom?.status === 'error' ? null : warmTree ?? null;
   const bomError = currentBom?.status === 'error' ? currentBom.message : null;
   const hasBomTarget = Boolean(productId.trim() || bomKey?.trim());
-  const bomLoading = hasBomTarget && (!currentBom || currentBom.status === 'loading');
+  const bomLoading = !bomResponse && hasBomTarget && (!currentBom || currentBom.status === 'loading');
   const retryBom = useCallback(() => setBomRetry((attempt) => attempt + 1), []);
   const [ecns, setEcns] = useState<PlmEcn[]>([]);
   const [ecrs, setEcrs] = useState<PlmEcr[]>([]);
@@ -220,19 +226,10 @@ export function usePlmWorkspaceState({
   const loadWorkspaceData = useCallback((key: WorkspaceData, refresh: boolean) => {
     switch (key) {
       case 'bom-overview':
-        return load(key, fetchPlmBomOverview, (overviewData) => {
+        return load(key, () => pages.bom.refresh(viewer, fetchPlmBomOverview), (overviewData) => {
           setOverview(overviewData);
           if (userSelectedBomRef.current) return;
-          const sap = overviewData.defaultSapBom;
-          const first = overviewData.bomSummaries?.[0];
-          const selection: ClientPlmBomSelection | undefined = sap ? {
-            mode: 'sap', bomKey: sap.bomKey, productId: sap.material, material: sap.material,
-            plant: sap.plant || undefined, label: sap.materialName,
-          } : first ? {
-            mode: first.dataSource === 'seed' ? 'seed' : 'sap',
-            bomKey: first.bomKey, productId: first.material || first.id,
-            material: first.material, plant: first.plant, label: first.productName,
-          } : undefined;
+          const selection = defaultBom(overviewData);
           if (selection) setBomSelection((prev) => prev.productId || prev.bomKey ? prev : selection);
         }, refresh);
       case 'ecn':
@@ -240,7 +237,7 @@ export function usePlmWorkspaceState({
       case 'ecr':
         return load(key, fetchPlmEcrs, (data) => setEcrs(data.items ?? []), refresh);
       case 'vault-files':
-        return load(key, () => fetchPlmVaultFiles({ page: 1, pageSize: 50 }), (data) => {
+        return load(key, () => pages.vault.refresh(viewer, () => fetchPlmVaultFiles({ page: 1, pageSize: 50 })), (data) => {
           const items = data.items ?? data.files ?? [];
           setVaultFiles(items);
           setVaultTotal(data.totalAll ?? data.total ?? items.length);
@@ -258,7 +255,7 @@ export function usePlmWorkspaceState({
       case 'sync-health':
         return load(key, fetchPlmSyncHealth, setSyncHealth, refresh);
     }
-  }, [load]);
+  }, [load, viewer]);
 
   const pageResources = useMemo<WorkspaceData[]>(() => {
     if (tab === 'bom') return ['bom-overview'];
@@ -279,7 +276,10 @@ export function usePlmWorkspaceState({
     await Promise.all(pageResources.map((key) => loadWorkspaceData(key, true)));
   }, [pageResources, loadWorkspaceData]);
   const loadVaultData = useCallback(() => loadWorkspaceData('vault-files', true), [loadWorkspaceData]);
-  const loading = pageResources.some((key) => !states[key] || states[key]?.status === 'loading');
+  const loading = pageResources.some(key => {
+    if (key === 'vault-files' && warmVault || key === 'bom-overview' && warmBom) return false;
+    return !states[key] || states[key]?.status === 'loading';
+  });
   const error = pageResources.map((key) => states[key]).find((state) => state?.status === 'error');
   const errorMsg = error?.status === 'error' ? error.message : null;
 
@@ -713,15 +713,15 @@ export function usePlmWorkspaceState({
     bomSelection,
     searchQuery,
     setSearchQuery,
-    overview,
+    overview: overview ?? warmBom ?? null,
     parts,
     bomResponse,
     ecns,
     ecrs,
     setEcrs,
-    vaultFiles,
+    vaultFiles: states['vault-files']?.status === 'loaded' ? vaultFiles : warmVault?.items ?? warmVault?.files ?? vaultFiles,
     setVaultFiles,
-    vaultTotal,
+    vaultTotal: states['vault-files']?.status === 'loaded' ? vaultTotal : warmVault?.totalAll ?? warmVault?.total ?? vaultTotal,
     setVaultTotal,
     vaultRefreshVersion,
     releasePkgs,

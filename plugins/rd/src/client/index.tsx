@@ -5,9 +5,7 @@ import React from 'react';
 import { Plugin } from '@nocobase/client';
 import { Button, Tooltip } from 'antd';
 import { Layers } from 'lucide-react';
-import { confirmedViewer } from './viewer';
-import { refreshPlanning, refreshSnapshot, routeData } from './api/overviewCache';
-import { readInitialRoute } from './components/useWorkbenchRouter';
+import { createPrefetch } from './api/prefetch';
 import { RdWorkbenchApp, preloadRoute } from './components/RdWorkbenchApp';
 import { deferPanel } from './deferPanel';
 
@@ -121,17 +119,7 @@ export class PluginRdWorkbenchClient extends Plugin {
       ? undefined
       : (window as Window & { __SW_WORKBENCH_SHELL__?: RdShellRegistry }).__SW_WORKBENCH_SHELL__;
     registerRdNavigation(shell, shell?.viewerV1 ? {
-      async prefetch(path) {
-        const viewer = shell.viewerV1?.getSnapshot();
-        const pathname = path.split(/[?#]/, 1)[0];
-        if (!viewer || !confirmedViewer(viewer) || !viewer.permissions.includes(pathname)) return;
-        const { view, planning } = routeData(readInitialRoute(undefined, { pathname, hash: '' }).nav);
-        await Promise.all([
-          preloadRoute(pathname),
-          hostApiClient && view && refreshSnapshot(viewer, hostApiClient, false, view),
-          hostApiClient && planning && refreshPlanning(viewer, hostApiClient),
-        ]);
-      },
+      prefetch: createPrefetch(shell.viewerV1, hostApiClient, preloadRoute),
     } : {});
 
     // 1. Register dedicated /rd-workbench and /rd-workbench/:tab routes

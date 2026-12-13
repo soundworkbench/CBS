@@ -1,3 +1,5 @@
+import { computeWorkbenchCapabilities } from '../shared/access-control';
+import { SnapshotCache } from './snapshot-cache';
 import { catalogActions } from './part-selector/catalog';
 import { Plugin, type ActionHandler } from '@nocobase/server';
 import { ensureAccessControlTables } from './access-control/collections';
@@ -142,6 +144,7 @@ function localActions<T extends object>(actions: T) {
 }
 
 export class PluginRdWorkbenchServer extends Plugin {
+  private readonly snapshots = new SnapshotCache();
   private bootstrapInFlight: Promise<void> | null = null;
   private unregisterShell?: () => void;
   private lifecycleHooksRegistered = false;
@@ -169,6 +172,7 @@ export class PluginRdWorkbenchServer extends Plugin {
       await applyWave2AdditiveSchemaBootstrap(this.db, this.app.log);
       await ensurePlmScaleIndexes(this.db, this.app.log);
       await seedWorkbenchCollections(this.db, this.app.log);
+      this.snapshots.clear();
     })();
     this.bootstrapInFlight = run;
     try {
@@ -200,8 +204,9 @@ export class PluginRdWorkbenchServer extends Plugin {
         // ---- RD Snapshot ----
         snapshot: async (ctx, next) => {
           try {
-            const view = getQueryString(ctx, 'view') === 'projects' ? 'projects' : 'full';
-            sendJson(ctx, await buildSnapshotFromDb(this.db, Date.now(), view));
+            const requested = getQueryString(ctx, 'view');
+            const view = requested === 'projects' || requested === 'roadmap' ? requested : 'full';
+            sendJson(ctx, await this.snapshots.read(ctx, view, () => buildSnapshotFromDb(this.db, Date.now(), view)));
           } catch (err) {
             handleActionError(ctx, err);
           }
@@ -509,12 +514,20 @@ export class PluginRdWorkbenchServer extends Plugin {
           const access = await requireWorkbenchWriteAccess(ctx, this.db, name);
           if (!access.ok) return;
           const assigned = await loadUserRolesFromDb(ctx, user.id);
-          if (!access.roles.some(role => assigned.includes(role))) {
+          const verified = access.roles.filter(role => assigned.includes(role));
+          if (name === 'ipdProjectSchedule') {
+            ctx.state.scheduleRole = verified.find(role => computeWorkbenchCapabilities([role]).capabilities.canFreezeBaseline);
+            if (!ctx.state.scheduleRole) return sendError(ctx, 403, 'FORBIDDEN_WRITE_ROLE', '需要项目基线管理权限');
+          }
+          if (!verified.length) {
             return sendError(ctx, 403, 'FORBIDDEN_WRITE_ROLE', '无法核验当前角色');
           }
         }
         return handler(ctx, next);
       };
+    }
+    for (const [name, handler] of Object.entries(actions)) {
+      actions[name] = this.snapshots.guard(name, handler);
     }
     this.app.resourcer.define({ name: 'rdWorkbench', actions });
     this.app.acl.allow('rdWorkbench', [...enabled].filter(name => Object.hasOwn(actions, name)), 'loggedIn');
@@ -584,6 +597,7 @@ export class PluginRdWorkbenchServer extends Plugin {
 
   async afterDisable(): Promise<void> {
     this.disabled = true;
+    this.snapshots.clear();
     this.unregisterShell?.();
     this.unregisterShell = undefined;
   }
