@@ -306,6 +306,10 @@ type CompanyCacheEntry = {
 };
 const companyCache = new WeakMap<InsightsData, CompanyCacheEntry>();
 
+export function companyCatalogAsOf(data: InsightsData) {
+  return companyCache.get(data)?.asOf;
+}
+
 function cachedCompanyCatalog(data: InsightsData, now: number, revision: number, sourceId?: string) {
   let entry = companyCache.get(data);
   if (!entry || entry.asOf + companyCacheTtl <= now || entry.revision !== revision) {

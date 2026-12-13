@@ -1,5 +1,6 @@
 import { tenderDaysLeft, tenderStage } from '../src/shared/catalog';
 import type { DigestIssue } from '../src/shared/digests';
+import { landingReads } from '../src/shared/landing-reads';
 import { buildSync } from 'esbuild';
 import { performance as elapsed } from 'node:perf_hooks';
 import { createRequire } from 'node:module';
@@ -67,6 +68,80 @@ function fixture(manager: object = {}) {
   const rows = (name: string) => db.getCollection(name)?.model.rows.map(({ values }) => values);
   return { db, data, engineSync, scheduler, manager, fetcher, actions, seed, mirror, call, rows };
 }
+
+describe('landing list cache', () => {
+  afterEach(() => vi.useRealTimers());
+
+  it('coalesces default list actions, serves warm pages under 20 ms and expires at 30 s', async () => {
+    const { call, mirror } = fixture();
+    mirror('ins_news_items', 'news', { ...NEWS, publishedAt: new Date(now - 1000).toISOString() });
+    mirror('ins_products', 'products', PRODUCT);
+    mirror('ins_tenders', 'tenders', TENDER);
+    mirror('ins_markets', 'industries', { id: 'fixture', name: '行业' });
+    mirror('ins_companies', 'companies', { id: 'vendor', name: '示例厂商' });
+    vi.useFakeTimers({ now });
+    const queries = new Map([...landingReads.values()].flat().filter(([action]) =>
+      action === 'list' || action === 'listNews' || action === 'listDigests').map(query => [JSON.stringify(query), query]));
+    expect(queries.size).toBe(9);
+    const medians: number[] = [];
+    for (const [key, [name, input]] of queries) {
+      const load = async () => {
+        const result = await call(name, { ...input });
+        if (!('body' in result)) throw new Error(key + ' failed: ' + result.error);
+        return (result.body as { data: object }).data;
+      };
+      const [cold, concurrent] = await Promise.all([load(), load()]);
+      expect(concurrent, key).toBe(cold);
+      vi.setSystemTime(Date.now() + 29_999);
+      const samples = [];
+      for (let i = 0; i < 9; i++) {
+        const start = elapsed.now();
+        const warm = await load();
+        samples.push(elapsed.now() - start);
+        expect(warm, key).toBe(cold);
+      }
+      medians.push(samples.sort((a, b) => a - b)[4]);
+      vi.setSystemTime(Date.now() + 1);
+      expect(await load(), key).not.toBe(cold);
+      vi.setSystemTime(Date.now() + 30_000);
+    }
+    console.info('Slowest warm action median (ms)', Math.max(...medians).toFixed(3));
+    expect(Math.max(...medians)).toBeLessThan(20);
+  });
+
+  it('scopes hits by owner and capabilities and evicts after writes and scheduled sync', async () => {
+    const { call, db, mirror, scheduler } = fixture();
+    const reads = vi.spyOn(db.getCollection('ins_news_items')!.model, 'findAll');
+    mirror('ins_news_items', 'news', NEWS);
+    await call('listNews');
+    await call('listNews', { page: '1', tab: 'all' });
+    expect(reads).toHaveBeenCalledTimes(1);
+    await call('listNews', {}, { ...employee, currentUser: { id: 43 } });
+    expect(reads).toHaveBeenCalledTimes(2);
+    await expect(call('triage', { section: 'news', sourceId: NEWS.id, status: 'watchlist' }))
+      .resolves.toMatchObject({ status: 200 });
+    await expect(call('listNews')).resolves.toMatchObject({ body: { data: { items: [{ triage: 'watchlist' }] } } });
+    expect(reads).toHaveBeenCalledTimes(3);
+    await scheduler.run(['news']);
+    await call('listNews');
+    expect(reads).toHaveBeenCalledTimes(4);
+    await expect(call('listDigests', {}, { ...employee, currentRole: 'admin' }))
+      .resolves.toMatchObject({ body: { data: { canGenerate: true } } });
+    await expect(call('listDigests')).resolves.toMatchObject({ body: { data: { canGenerate: false } } });
+  });
+
+  it('does not retain failed reads, searches, or later pages', async () => {
+    const { call, db } = fixture();
+    const reads = vi.spyOn(db.getCollection('ins_news_items')!.model, 'findAll').mockRejectedValueOnce(new Error('fixture'));
+    await expect(call('listNews')).resolves.toMatchObject({ status: 500 });
+    await expect(call('listNews')).resolves.toMatchObject({ status: 200 });
+    for (const input of [{ q: '设备' }, { page: 2 }]) {
+      await call('listNews', input);
+      await call('listNews', input);
+    }
+    expect(reads).toHaveBeenCalledTimes(6);
+  });
+});
 
 describe('registered business actions', () => {
   it('counts products by line, merged family and vendor, filters numeric specs, and preserves the evidence chain', async () => {
@@ -706,7 +781,7 @@ describe('registered business actions', () => {
   });
 
   it('chooses the latest digest period, preferring an archive in the same period', async () => {
-    const { call, mirror, db, seed } = fixture();
+    const { call, mirror, db, seed, scheduler } = fixture();
     const news = vi.spyOn(db.getCollection('ins_news_items')!.model, 'findAll');
     const digests = vi.spyOn(db.getCollection(DIGEST_TABLE)!.model, 'findAll');
     for (const days of [5, 1]) mirror('ins_news_items', 'news', {
@@ -727,11 +802,13 @@ describe('registered business actions', () => {
         origin: 'upstream', status: 'published', sections_json: [{ title: '技术', items: [{ title, section: 'news' }] }] });
     }
     archive(4, '较早归档');
+    await scheduler.run(['news']);
     await expect(call('listDigests', { preview: '1' })).resolves.toMatchObject({ body: { data: {
       edition: null, issues: [{ origin: 'generated', highlights_json: [{ title: '资讯 1' }] }],
     } } });
     archive(1, '同期归档');
     archive(5, '重发旧刊', 0);
+    await scheduler.run(['news']);
     digests.mockClear();
     news.mockClear();
     await expect(call('listDigests', { preview: '1' })).resolves.toMatchObject({ body: { data: {

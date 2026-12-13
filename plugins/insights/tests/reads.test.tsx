@@ -293,3 +293,65 @@ it('renders all seven prefetched subpages synchronously, revalidates quietly and
     await act(async () => root.unmount());
   }
 });
+
+it.each([true, false])('retires the viewer on signOut before shell withdrawal (mounted: %s)', async mounted => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const listeners = new Set<() => void>();
+  const path = '/insights/digests';
+  const scope = () => ({
+    viewerKey: 'same-key', permissions: [path], signal: new AbortController().signal, isCurrent: () => true,
+    bootstrap: { viewerKey: 'same-key', domains: [{ id: 'insights' }] },
+  });
+  let viewer = scope();
+  vi.stubGlobal('__SW_WORKBENCH_SHELL__', {
+    ...createWorkbenchRegistry(), viewerV1: {
+      getSnapshot: () => viewer,
+      subscribe(listener: () => void) { listeners.add(listener); return () => listeners.delete(listener); },
+    },
+  });
+  const eventBus = new EventTarget();
+  let finish!: (response: { data: unknown }) => void;
+  const request = vi.fn<ApiClient['request']>()
+    .mockResolvedValueOnce({ data: { data: 'old' } })
+    .mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }))
+    .mockResolvedValue({ data: { data: 'new' } });
+  const api = { app: { eventBus }, request };
+  const frames: string[] = [];
+  function Probe() {
+    const read = useRead<string>('listDigests', { kind: 'daily' });
+    frames.push(read.value ?? 'empty');
+    return <>{read.value}</>;
+  }
+  const element = document.createElement('div');
+  const root = createRoot(element);
+  const mount = () => act(async () => root.render(<InsightsRuntime.Provider value={getRuntime(api, undefined)}>
+    <Probe />
+  </InsightsRuntime.Provider>));
+  try {
+    await prefetchInsights(api, path);
+    const refresh = prefetchInsights(api, path);
+    await Promise.resolve();
+    if (mounted) {
+      await mount();
+      expect(frames[0]).toBe('old');
+    }
+    expect(request).toHaveBeenCalledTimes(2);
+    frames.length = 0;
+    await act(async () => { eventBus.dispatchEvent(new Event('auth:signOut')); });
+    if (!mounted) await mount();
+    expect(frames[0]).toBe('empty');
+    await prefetchInsights(api, path);
+    expect(request).toHaveBeenCalledTimes(2);
+    await act(async () => {
+      viewer = scope();
+      listeners.forEach(listener => listener());
+    });
+    expect(element.textContent).toBe('new');
+    await act(async () => { finish({ data: { data: 'late' } }); await refresh; });
+    expect(frames.every(value => value === 'empty' || value === 'new')).toBe(true);
+    expect(request).toHaveBeenCalledTimes(3);
+  } finally {
+    await act(async () => root.unmount());
+    eventBus.dispatchEvent(new Event('auth:signOut'));
+  }
+});

@@ -3,7 +3,7 @@ import { pathWithin, workbenchRegistrationSchema, type WorkbenchRegistration } f
 export interface WorkbenchRegistry {
   readonly viewerV1?: import('../client/viewer').ViewerStore;
   readonly supportsPrefetch?: boolean;
-  register(registration: WorkbenchRegistration & { prefetch?(path: string): Promise<void> }): () => void;
+  register(registration: WorkbenchRegistration): () => void;
   getSnapshot(): readonly WorkbenchRegistration[];
   subscribe(listener: () => void): () => void;
 }
@@ -22,6 +22,7 @@ export function createWorkbenchRegistry(): WorkbenchRegistry {
   }
 
   return {
+    supportsPrefetch: true,
     register(registration) {
       const parsed = workbenchRegistrationSchema.parse(registration);
       const paths = routes(parsed);

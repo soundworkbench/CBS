@@ -115,6 +115,7 @@ function validRoutes(domain: Domain): boolean {
 
 export const workbenchDomainSchema = domainSchema.refine(validRoutes);
 export const workbenchRegistrationSchema = domainSchema.extend({
+  prefetch: z.function().args(localPath).returns(z.promise(z.void())).optional(),
   searchAdapter: z.function().args(z.string()).returns(z.promise(z.array(shellSearchResultSchema).max(30))).optional(),
   pendingCountAdapter: z.function().args().returns(z.promise(shellPendingSummarySchema)).optional(),
 }).refine(validRoutes);
