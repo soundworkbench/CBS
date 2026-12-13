@@ -282,9 +282,14 @@ describe('runtimeConfig loader & endpoint', () => {
     expect(aclAllow).toHaveBeenCalledWith('workbenchShell', ['runtimeConfig'], 'public');
     expect(aclAllow).toHaveBeenCalledWith(
       'workbenchShell',
-      expect.arrayContaining(['bootstrap', 'search', 'preferences', 'runtimeConfig']),
+      expect.arrayContaining(['bootstrap', 'search', 'preferences']),
       'loggedIn',
     );
+    const loggedInCalls = aclAllow.mock.calls.filter(([, , role]) => role === 'loggedIn');
+    expect(loggedInCalls.length).toBeGreaterThan(0);
+    for (const [, registeredActions] of loggedInCalls) {
+      expect(registeredActions).not.toContain('runtimeConfig');
+    }
 
     const headers = new Map<string, string>();
     const ctx: any = {

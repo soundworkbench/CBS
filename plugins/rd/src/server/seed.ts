@@ -30,6 +30,18 @@ export function loadBundledJson<T>(fileName: string): T {
   return JSON.parse(readFileSync(fullPath, 'utf8')) as T;
 }
 
+function safeFiniteNumber(value: unknown, fallback = 0): number {
+  return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
+}
+
+function computeMissingDeliverables(ws: unknown): number {
+  if (!ws || typeof ws !== 'object') return 0;
+  const { req_t, req_f } = ws as { req_t?: unknown; req_f?: unknown };
+  if (typeof req_t !== 'number' || !Number.isFinite(req_t)) return 0;
+  if (typeof req_f !== 'number' || !Number.isFinite(req_f)) return 0;
+  return Math.max(0, req_t - req_f);
+}
+
 export function buildFeishuProjectUrl(workItemId: string): string {
   return `${getOrgConfig().defaultHostUrl}/project/detail/${encodeURIComponent(workItemId)}`;
 }
@@ -101,7 +113,8 @@ export async function seedWorkbenchCollections(
       const roadmapById = new Map<string, RoadmapItem>(
         (rdSeed.roadmap ?? []).map((rm) => [rm.id, rm]),
       );
-      const syncedAt = rdSeed.fetchedAt ? new Date(rdSeed.fetchedAt) : new Date();
+      const parsedSyncedAt = rdSeed.fetchedAt ? new Date(rdSeed.fetchedAt) : new Date();
+      const syncedAt = Number.isNaN(parsedSyncedAt.getTime()) ? new Date() : parsedSyncedAt;
 
       await db.sequelize.transaction(async (transaction: unknown) => {
         const txOpts = { transaction };
@@ -111,7 +124,7 @@ export async function seedWorkbenchCollections(
         const projectRows: Array<Record<string, unknown>> = (rdSeed.projects ?? []).map((p) => {
           const rm = roadmapById.get(p.id) ?? null;
           const wf = rdSeed.workflows?.[p.id] ?? null;
-          const missingDeliverables = p.ws ? Math.max(0, p.ws.req_t - p.ws.req_f) : 0;
+          const missingDeliverables = computeMissingDeliverables(p.ws);
           return {
             work_item_id: p.id,
             name: p.n,
@@ -123,7 +136,7 @@ export async function seedWorkbenchCollections(
             is_test: p.tst === 1,
             planned_release_date: p.rel ?? rm?.rel ?? null,
             pvt_date: rm?.pvt ?? null,
-            overdue_days: p.od ?? rm?.od ?? 0,
+            overdue_days: safeFiniteNumber(p.od ?? rm?.od, 0),
             missing_deliverables_count: missingDeliverables,
             feishu_url: buildFeishuProjectUrl(p.id),
             data_source: 'seed',
@@ -155,7 +168,7 @@ export async function seedWorkbenchCollections(
             is_test: false,
             planned_release_date: rm.rel ?? null,
             pvt_date: rm.pvt ?? null,
-            overdue_days: rm.od ?? 0,
+            overdue_days: safeFiniteNumber(rm.od, 0),
             missing_deliverables_count: 0,
             feishu_url: buildFeishuProjectUrl(rm.id),
             data_source: 'seed',
@@ -190,9 +203,9 @@ export async function seedWorkbenchCollections(
               status: node.s,
               owner_role: node.rl,
               owner_name: (node.ow ?? []).join('、'),
-              delay_days: node.dl ?? 0,
-              progress_done: node.rf ?? 0,
-              progress_total: node.rc ?? 0,
+              delay_days: safeFiniteNumber(node.dl, 0),
+              progress_done: safeFiniteNumber(node.rf, 0),
+              progress_total: safeFiniteNumber(node.rc, 0),
               raw_json: node,
             });
           }

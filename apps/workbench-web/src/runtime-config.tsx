@@ -97,21 +97,51 @@ export function writeCachedRuntimeConfig(config: RuntimeConfig): void {
   }
 }
 
+const RUNTIME_THEME_STYLE_ID = 'sw-runtime-theme';
+const RUNTIME_THEME_SCOPE =
+  ':root:root :is(.sw-shell-root, .sw-workbench-root, .sw-bootstrap, .sw-hub, .sw-planning, .cry-ins-root, .cry-ont-root)';
+
 export function applyRuntimeConfigToDocument(config: RuntimeConfig, doc: Document | undefined = typeof document !== 'undefined' ? document : undefined): string[] {
   if (!doc?.documentElement) return [];
   const root = doc.documentElement;
   const applied: string[] = [];
+  const scopedDecls: string[] = [];
   root.setAttribute('data-sw-org', config.organizationId);
   root.setAttribute('data-sw-brand', config.brandName);
   root.setAttribute('data-sw-theme-preset', config.theme.preset);
   root.setAttribute('data-sw-config-fp', config.versionFingerprint);
 
+  let resolvedPrimary: string | undefined;
+  let hasExplicitAccent = false;
+
   for (const [key, value] of Object.entries(config.theme.cssVars)) {
     if (!SAFE_CSS_VAR_KEY.test(key)) continue;
     if (typeof value !== 'string' || value.length === 0 || value.length > 128 || UNSAFE_CSS_VAR_VALUE.test(value)) continue;
     root.style.setProperty(key, value);
+    scopedDecls.push(`${key}: ${value};`);
     applied.push(key);
+    if (key === '--primary') resolvedPrimary = value;
+    if (key === '--sw-accent') hasExplicitAccent = true;
   }
+
+  if (resolvedPrimary && !hasExplicitAccent) {
+    scopedDecls.push(`--sw-accent: ${resolvedPrimary};`);
+  }
+
+  if (doc.head) {
+    let styleEl = doc.getElementById(RUNTIME_THEME_STYLE_ID) as HTMLStyleElement | null;
+    if (scopedDecls.length > 0) {
+      if (!styleEl) {
+        styleEl = doc.createElement('style');
+        styleEl.id = RUNTIME_THEME_STYLE_ID;
+        doc.head.appendChild(styleEl);
+      }
+      styleEl.textContent = `${RUNTIME_THEME_SCOPE} { ${scopedDecls.join(' ')} }`;
+    } else if (styleEl) {
+      styleEl.remove();
+    }
+  }
+
   return applied;
 }
 
@@ -169,19 +199,39 @@ const RuntimeConfigContext = createContext<RuntimeConfig>(DEFAULT_RUNTIME_CONFIG
 export function RuntimeConfigProvider({ children }: React.PropsWithChildren) {
   const apiClient = useAPIClient();
   const [config, setConfig] = useState<RuntimeConfig>(() => readCachedRuntimeConfig() ?? DEFAULT_RUNTIME_CONFIG);
+  const [reloadTick, setReloadTick] = useState(0);
+  const loadedFromServerRef = React.useRef(false);
 
   useEffect(() => {
     applyRuntimeConfigToDocument(config);
   }, [config]);
 
+  // If the initial anonymous fetch failed transiently, retry once authentication state updates.
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onAuthChange = () => {
+      if (!loadedFromServerRef.current) {
+        setReloadTick((n) => n + 1);
+      }
+    };
+    window.addEventListener('sw:workbench-auth-changed', onAuthChange);
+    window.addEventListener('storage', onAuthChange);
+    return () => {
+      window.removeEventListener('sw:workbench-auth-changed', onAuthChange);
+      window.removeEventListener('storage', onAuthChange);
+    };
+  }, []);
+
   useEffect(() => {
     const controller = new AbortController();
     let active = true;
+    const token = apiClient.auth?.getToken?.();
     void apiClient
       .request<{ data?: unknown }>({
         url: 'workbenchShell:runtimeConfig',
         method: 'get',
         skipAuth: true,
+        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
         skipNotify: true,
         signal: controller.signal,
       })
@@ -189,17 +239,18 @@ export function RuntimeConfigProvider({ children }: React.PropsWithChildren) {
         if (!active) return;
         const next = res.data?.data;
         if (!isValidRuntimeConfig(next)) return;
+        loadedFromServerRef.current = true;
         writeCachedRuntimeConfig(next);
         setConfig((prev) => (prev.versionFingerprint === next.versionFingerprint ? prev : next));
       })
       .catch(() => {
-        // Keep cached or neutral default config on transient errors.
+        // Keep cached or neutral default config on transient errors; allow retry on auth change.
       });
     return () => {
       active = false;
       controller.abort();
     };
-  }, [apiClient]);
+  }, [apiClient, reloadTick]);
 
   const value = useMemo(() => config, [config]);
   return <RuntimeConfigContext.Provider value={value}>{children}</RuntimeConfigContext.Provider>;

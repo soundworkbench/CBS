@@ -412,7 +412,7 @@ function InsetSidebarNav({ location, domain, prefetch }: { location: string; dom
 export function WorkbenchHome() { return null; }
 
 type ShellProps = React.PropsWithChildren<{
-  session: ShellBootstrap; api: ShellApi; location: string; navigate?(path: string): void; verified?: boolean;
+  session: ShellBootstrap; api: ShellApi; location: string; navigate?(path: string): void; verified?: boolean; brandName?: string;
 }>;
 
 export function WorkbenchShell(props: ShellProps) {
@@ -420,7 +420,7 @@ export function WorkbenchShell(props: ShellProps) {
   return <SidebarProvider open={open} onOpenChange={setOpen}><ShellFrame {...props} /></SidebarProvider>;
 }
 
-function ShellFrame({ session, api, location, navigate, verified = true, children }: ShellProps) {
+function ShellFrame({ session, api, location, navigate, verified = true, brandName, children }: ShellProps) {
   const { open, isMobile, openMobile, setOpenMobile } = useSidebar();
   const collapsed = !open;
   const searchButton = useRef<HTMLButtonElement>(null);
@@ -439,8 +439,8 @@ function ShellFrame({ session, api, location, navigate, verified = true, childre
   const prefetch = usePrefetch(domains, registrations, api);
   const current = domains.find((domain) => pathWithin(location, domain.basePath));
   useBrowserEffect(() => {
-    if (api.current?.() !== false && current && typeof document !== 'undefined' && window.location) return maintainWorkbenchTitle(current);
-  }, [current, location, api]);
+    if (api.current?.() !== false && current && typeof document !== 'undefined' && window.location) return maintainWorkbenchTitle(current, brandName);
+  }, [current, brandName, location, api]);
   const shortcut = typeof navigator !== 'undefined' && /Mac|iPad|iPhone/i.test(navigator.platform) ? '⌘ K' : 'Ctrl K';
   useEffect(() => {
     const key = (event: KeyboardEvent) => {

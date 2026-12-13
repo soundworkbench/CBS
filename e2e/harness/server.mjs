@@ -79,8 +79,8 @@ async function buildAssets() {
   const jsHash = crypto.createHash('sha256').update(jsBuffer).digest('hex').slice(0, 10);
 
   return {
-    cssPath: `/assets/workbench-shell.${cssHash}.css`,
-    jsPath: `/assets/workbench-e2e.${jsHash}.js`,
+    cssPath: `/wb-assets/workbench-shell.${cssHash}.css`,
+    jsPath: `/wb-assets/workbench-e2e.${jsHash}.js`,
     cssBuffer,
     jsBuffer,
     cssHash,

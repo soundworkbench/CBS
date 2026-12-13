@@ -79,7 +79,7 @@ test.describe('Layer 1.3: Cold Reload, Switch Latency, Cache Hit, and Bundle Bud
       status304: 0,
       network200: 0,
     };
-    const isFingerprintedAsset = (u) => /\/assets\/[^/]+\.[0-9a-f]{8,}\.(?:js|css)(?:\?|$)/i.test(u);
+    const isFingerprintedAsset = (u) => /\/wb-assets\/[^/]+\.[0-9a-f]{8,}\.(?:js|css)(?:\?|$)/i.test(u);
     const onReq = (p) => {
       if (isFingerprintedAsset(p.request?.url || '')) {
         warmReqUrls.set(p.requestId, p.request.url);

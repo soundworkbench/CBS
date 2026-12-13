@@ -33,9 +33,13 @@ test.describe('Phase 4A: Standalone Vite workbench-web SPA', () => {
     page.on('pageerror', (err) => pageErrors.push(err.message));
 
     const immutableHeaders = [];
+    const legacyAssetUrls = [];
     page.on('response', (res) => {
-      if (res.url().includes('/assets/')) {
+      if (res.url().includes('/wb-assets/')) {
         immutableHeaders.push({ url: res.url(), cc: res.headers()['cache-control'] || '' });
+      }
+      if (/\/assets\//.test(new URL(res.url()).pathname)) {
+        legacyAssetUrls.push(res.url());
       }
     });
 
@@ -61,17 +65,24 @@ test.describe('Phase 4A: Standalone Vite workbench-web SPA', () => {
 
     await page.goto(`${serverHandle.baseUrl}/hub`, { waitUntil: 'networkidle' });
     await page.waitForSelector('.sw-shell-root[data-sw-domain="hub"]');
+    await page.waitForSelector('[data-sw-view="hub"] .sw-page-header');
 
     const runtimeChecks = await page.evaluate(() => {
       const root = document.documentElement;
+      const shellRoot = document.querySelector('.sw-shell-root');
+      const mainContent = document.querySelector('main.sw-content');
       const computedPrimary = getComputedStyle(root).getPropertyValue('--primary').trim();
+      const shellComputedPrimary = shellRoot ? getComputedStyle(shellRoot).getPropertyValue('--primary').trim() : '';
       return {
         hasRequireJs: typeof window.requirejs !== 'undefined' || typeof window.require !== 'undefined',
         hasDefineAmd: Boolean(window.define && window.define.amd),
         hasAntSpin: Boolean(document.querySelector('.ant-spin')),
         orgAttr: root.getAttribute('data-sw-org'),
         brandAttr: root.getAttribute('data-sw-brand'),
+        documentTitle: document.title,
         computedPrimary,
+        shellComputedPrimary,
+        mainText: mainContent?.innerText?.trim() || '',
         guard: window.__SPA_GUARD__,
         bodyText: document.body.innerText,
       };
@@ -84,8 +95,13 @@ test.describe('Phase 4A: Standalone Vite workbench-web SPA', () => {
     expect(runtimeChecks.guard.antSpinSeen).toBe(0);
     expect(runtimeChecks.orgAttr).toBe(runtimeFixture.organizationId);
     expect(runtimeChecks.brandAttr).toBe(runtimeFixture.brandName);
+    expect(runtimeChecks.documentTitle).toContain(runtimeFixture.brandName);
     expect(runtimeChecks.computedPrimary).toBe('#0f766e');
+    expect(runtimeChecks.shellComputedPrimary).toBe('#0f766e');
     expect(runtimeChecks.bodyText).toContain('Synthetic Operations');
+    expect(runtimeChecks.mainText).toContain('Operations Center');
+    expect(runtimeChecks.mainText).toContain('刷新');
+    expect(legacyAssetUrls).toEqual([]);
     expect(immutableHeaders.length).toBeGreaterThan(0);
     for (const item of immutableHeaders) {
       expect(item.cc).toContain('immutable');
@@ -103,7 +119,7 @@ test.describe('Phase 4A: Standalone Vite workbench-web SPA', () => {
       if (msg.type() === 'error') consoleErrors.push(msg.text());
     });
     page.on('response', (res) => {
-      const m = res.url().match(/\/assets\/([A-Za-z0-9_-]+-[A-Za-z0-9_-]+\.js)$/);
+      const m = res.url().match(/\/wb-assets\/([A-Za-z0-9_-]+-[A-Za-z0-9_-]+\.js)$/);
       if (m && res.status() === 200) loadedChunks.add(m[1]);
     });
 
@@ -129,6 +145,14 @@ test.describe('Phase 4A: Standalone Vite workbench-web SPA', () => {
     await page.goto(`${serverHandle.baseUrl}/rd`, { waitUntil: 'networkidle' });
     await page.waitForSelector('[data-sw-view="rd"]');
     expect([...loadedChunks].some((f) => f.startsWith('RdView-'))).toBe(true);
+
+    // /platform & /platform/crosswalk
+    await page.goto(`${serverHandle.baseUrl}/platform`, { waitUntil: 'networkidle' });
+    await page.waitForSelector('[data-sw-view="platform"]');
+    expect([...loadedChunks].some((f) => f.startsWith('PlatformView-'))).toBe(true);
+
+    await page.goto(`${serverHandle.baseUrl}/platform/crosswalk`, { waitUntil: 'networkidle' });
+    await page.waitForSelector('[data-sw-view="platform"]');
 
     expect(pageErrors).toEqual([]);
     expect(consoleErrors).toEqual([]);

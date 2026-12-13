@@ -19,6 +19,7 @@ const HubView = lazy(() => import('./views/HubView'));
 const PlanningView = lazy(() => import('./views/PlanningView'));
 const InsightsView = lazy(() => import('./views/InsightsView'));
 const RdView = lazy(() => import('./views/RdView'));
+const PlatformView = lazy(() => import('./views/PlatformView'));
 
 const displayIdentity = installDisplayIdentity(workbenchRegistry);
 
@@ -287,6 +288,7 @@ export function WorkbenchAppShell() {
       api={shellApi}
       location={fullLocation}
       navigate={handleNavigate}
+      brandName={runtimeConfig.brandName}
       verified
     >
       <Suspense fallback={<DomainRouteFallback />}>
@@ -295,6 +297,8 @@ export function WorkbenchAppShell() {
           <Route path="/planning/*" element={<PlanningView />} />
           <Route path="/insights/*" element={<InsightsView />} />
           <Route path="/rd/*" element={<RdView />} />
+          <Route path="/platform/*" element={<PlatformView />} />
+          <Route path="/ontology-workbench/*" element={<PlatformView />} />
           <Route path="/" element={<LandingRedirect session={effectiveSession} />} />
           <Route path="/my/*" element={<LandingRedirect session={effectiveSession} />} />
           <Route path="/workbench/*" element={<LandingRedirect session={effectiveSession} />} />

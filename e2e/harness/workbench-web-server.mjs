@@ -16,7 +16,7 @@ export const SYNTHETIC_SPA_ACCOUNTS = {
     user: { id: 'spa-u-admin', nickname: 'Ada Admin', username: 'ada.admin', roles: ['root'] },
     defaultLandingPath: '/hub',
     roleLandingPath: '/hub',
-    domainIds: ['hub', 'planning', 'insights', 'rd'],
+    domainIds: ['hub', 'planning', 'insights', 'rd', 'platform'],
   },
   member: {
     token: 'spa-token-member-002',
@@ -85,6 +85,19 @@ const ALL_DOMAINS = [
       { key: 'plm', label: 'PLM Center', path: '/rd/plm' },
     ],
   },
+  {
+    id: 'platform',
+    shortName: 'Platform',
+    displayTitle: 'Ontology Platform',
+    layoutMode: 'inset',
+    group: 'enabling',
+    basePath: '/platform',
+    menus: [
+      { key: 'conflicts', label: 'Conflicts', path: '/platform' },
+      { key: 'crosswalk', label: 'Crosswalk', path: '/platform/crosswalk' },
+      { key: 'audit', label: 'Audit Log', path: '/platform/audit' },
+    ],
+  },
 ];
 
 export const RUNTIME_CONFIG_FIXTURE = {
@@ -140,6 +153,23 @@ function contentTypeFor(filePath) {
 }
 
 function buildDomainMockPayload(pathname) {
+  if (pathname.includes('ontologyWorkbench:session')) {
+    return {
+      data: {
+        actor: { id: 'spa-u-admin', roles: ['root', 'ontology_steward'] },
+        confirmationRequired: false,
+      },
+    };
+  }
+  if (pathname.includes('ontologyWorkbench:listConflicts') || pathname.includes('ontologyWorkbench:listCrosswalk') || pathname.includes('ontologyWorkbench:listAudit')) {
+    return {
+      data: {
+        items: [],
+        nextOffset: null,
+        counts: { new: 0, ack: 0, assigned: 0, resolved: 0 },
+      },
+    };
+  }
   if (pathname.includes('hubWorkbench:summary')) {
     return {
       data: {
@@ -329,9 +359,9 @@ export async function startWorkbenchWebServer({ port = 0 } = {}) {
       return;
     }
 
-    if (pathname.startsWith('/assets/')) {
+    if (pathname.startsWith('/wb-assets/')) {
       const safeName = path.basename(pathname);
-      const assetPath = path.join(distDir, 'assets', safeName);
+      const assetPath = path.join(distDir, 'wb-assets', safeName);
       if (!existsSync(assetPath)) {
         res.writeHead(404);
         res.end('Not found');

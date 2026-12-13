@@ -208,7 +208,7 @@ describe('shell resource authorization', () => {
     expect(getCollection).toHaveBeenCalledExactlyOnceWith('wb_user_shell_prefs');
     expect(sync).toHaveBeenCalledExactlyOnceWith({ force: false, alter: false });
     expect(allow).toHaveBeenCalledWith('workbenchShell', ['runtimeConfig'], 'public');
-    expect(allow).toHaveBeenCalledWith('workbenchShell', ['bootstrap', 'search', 'preferences', 'runtimeConfig'], 'loggedIn');
+    expect(allow).toHaveBeenCalledWith('workbenchShell', ['bootstrap', 'search', 'preferences'], 'loggedIn');
     expect(define.mock.calls[0]![0].only).toEqual(['bootstrap', 'search', 'preferences', 'runtimeConfig']);
     const actions = define.mock.calls[0]![0].actions;
     const state = { currentUser: { id: 7 }, currentRole: '__union__', currentRoles: ['ontology_reader', 'rd_viewer'] };

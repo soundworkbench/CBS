@@ -14,7 +14,13 @@ export default defineConfig({
     {
       name: 'mock-virtual-styles',
       resolveId(source) {
-        if (source === '@workbench-shell/style' || source === '@hub/style' || source === '@insights/style' || source === '@planning/scoped-css') {
+        if (
+          source === '@workbench-shell/style' ||
+          source === '@hub/style' ||
+          source === '@insights/style' ||
+          source === '@planning/scoped-css' ||
+          source === '@ontology/style'
+        ) {
           return `\0mock:${source}`;
         }
         return null;
@@ -28,6 +34,8 @@ export default defineConfig({
   resolve: {
     alias: [
       { find: '@nocobase/client', replacement: path.join(__dirname, 'src/nocobase-compat.tsx') },
+      { find: '@soundworkbench/workbench-kit/patterns', replacement: path.join(repoRoot, 'packages/workbench-kit/src/patterns.tsx') },
+      { find: '@soundworkbench/workbench-kit/viewer', replacement: path.join(repoRoot, 'packages/workbench-kit/src/viewer.ts') },
       { find: '@soundworkbench/workbench-kit', replacement: path.join(repoRoot, 'packages/workbench-kit/src/index.tsx') },
     ],
   },

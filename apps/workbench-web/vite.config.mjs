@@ -41,6 +41,14 @@ const VIRTUAL_STYLE_MODULES = {
       path.join(repoRoot, 'packages/workbench-kit/src'),
     ],
   },
+  '@ontology/style': {
+    file: path.join(repoRoot, 'plugins/ontology-core/src/client/styles.css'),
+    scope: '.cry-ont-root',
+    sourceDirs: [
+      path.join(repoRoot, 'plugins/ontology-core/src/client'),
+      path.join(repoRoot, 'packages/workbench-kit/src'),
+    ],
+  },
 };
 
 async function buildOrganizationTokenDecls() {
@@ -154,14 +162,15 @@ export default defineConfig({
   },
   build: {
     outDir: path.join(__dirname, 'dist'),
+    assetsDir: 'wb-assets',
     emptyOutDir: true,
     target: 'es2022',
     sourcemap: false,
     rollupOptions: {
       output: {
-        entryFileNames: 'assets/[name]-[hash].js',
-        chunkFileNames: 'assets/[name]-[hash].js',
-        assetFileNames: 'assets/[name]-[hash][extname]',
+        entryFileNames: 'wb-assets/[name]-[hash].js',
+        chunkFileNames: 'wb-assets/[name]-[hash].js',
+        assetFileNames: 'wb-assets/[name]-[hash][extname]',
       },
     },
   },
