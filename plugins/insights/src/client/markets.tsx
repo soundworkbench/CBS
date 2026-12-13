@@ -49,7 +49,15 @@ function Coverage({ items }: { items: MarketRow[] }) {
       id: row.sourceId, label: rowTitle(row), companies: row.companyCount, products: row.productCount, activity: row.activityCount,
     })).filter((row) => row.companies || row.products || row.activity)
       .sort((a, b) => b.companies - a.companies || b.products - a.products || b.activity - a.activity).slice(0, 8), [items]);
-  return <section className="sw-card cry-ins-panel cry-ins-market-coverage">
+  // The kit uses the same label for ticks, accessible names and tooltips.
+  // Limit only the SVG ticks to 66 units within the narrowest slot (580 / 8).
+  const formatTicks = React.useCallback((panel: HTMLElement | null) => {
+    panel?.querySelectorAll('[data-slot="chart-x-axis"] text').forEach((tick, index) => {
+      const letters = Array.from(coverage[index].label);
+      if (letters.length > 6) tick.textContent = letters.slice(0, 5).join('') + '…';
+    });
+  }, [coverage]);
+  return <section ref={formatTicks} className="sw-card cry-ins-panel cry-ins-market-coverage">
     <h2>对标产品覆盖热度</h2>
     {coverage.length ? <>
       <WorkbenchTrendChart type="bar" label="对标产品覆盖热度" data={coverage} series={[

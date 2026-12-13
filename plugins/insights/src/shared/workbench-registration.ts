@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { INSIGHTS_MENUS } from './insights-menus';
+import { COMPANY_ROUTES, INSIGHTS_MENUS } from './insights-menus';
 
 const groups = ['personal', 'strategy', 'core-process', 'enabling'] as const;
 const identifier = z.string().regex(/^[a-z][a-z0-9-]{0,47}$/);
@@ -97,8 +97,9 @@ const domainSchema = z.object({
 
 type Domain = z.infer<typeof domainSchema>;
 
-export function workbenchRoutes({ menus, settings = [] }: Domain) {
-  return [...menus.flatMap((menu) => [menu, ...(menu.children ?? [])]), ...settings];
+export function workbenchRoutes({ id, menus, settings = [] }: Domain) {
+  const extra = id === 'insights' ? COMPANY_ROUTES : [];
+  return [...menus.flatMap((menu) => [menu, ...(menu.children ?? [])]), ...extra, ...settings];
 }
 
 function validRoutes(domain: Domain): boolean {

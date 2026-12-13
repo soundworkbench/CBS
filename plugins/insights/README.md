@@ -1,6 +1,6 @@
 # @soundworkbench/plugin-insights
 
-洞察工作台 0.8.1 运行于 NocoBase 2.2.57，安装时只创建或更新 12 张插件集合。洞察插件向共享外壳注册七个一级入口。展开「公司」可直达「对标企业」和「展会」。右上角设置提供数据同步、只读数据与 MCP 接入、关注偏好。所有成员可查看同步健康，写入操作依宿主权限显示。复杂视图使用限域的 AG Grid Community 和 AG Charts Community。
+洞察工作台 0.8.1 运行于 NocoBase 2.2.57，安装时只创建或更新 12 张插件集合。洞察插件向共享外壳注册七个一级直达入口。「公司」页默认打开「对标企业」，可在页顶切换到「展会」。旧入口 `/insights/company-directory` 自动跳转到 `/insights/companies`，展会仍可通过 `/insights/exhibitions` 直达。右上角设置提供数据同步、只读数据与 MCP 接入、关注偏好。所有成员可查看同步健康，写入操作依宿主权限显示。复杂视图使用限域的 AG Grid Community 和 AG Charts Community。
 
 ## 统一搜索联测
 

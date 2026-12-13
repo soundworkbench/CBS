@@ -19,35 +19,38 @@ const overview = {
   health: [{ section: 'news', status: 'healthy', lastSuccessfulAt: null }],
 };
 
-it('validates the entire shell navigation namespace, including nested entries and settings', () => {
+it('registers seven direct links and reserves both company routes outside the shell menu', () => {
   expect(menus).toHaveLength(7);
   expect(settings?.map(({ key }) => key)).toEqual(['sync', 'access', 'follows']);
   expect(routes.map(({ path }) => path)).toEqual([
     '/insights', '/insights/news', '/insights/digests', '/insights/tenders',
-    '/insights/products', '/insights/company-directory', '/insights/companies', '/insights/exhibitions', '/insights/markets',
+    '/insights/products', '/insights/companies', '/insights/markets', '/insights/exhibitions', '/insights/company-directory',
     '/insights/settings/sync', '/insights/settings/access', '/insights/settings/follows',
   ]);
-  expect(menus.every((menu) => !('group' in menu))).toBe(true);
+  expect(menus.every((menu) => !('group' in menu) && !('children' in menu) && Object.isFrozen(menu))).toBe(true);
   expect(menus.map(({ label, icon }) => [label, icon])).toEqual([
     ['概览', 'radar'], ['动态', 'newspaper'], ['日报', 'book'], ['招标', 'gavel'],
     ['产品', 'package'], ['公司', 'building'], ['行业', 'trending'],
   ]);
-  const children = menus.find(({ key }) => key === 'company-directory')!.children!;
-  expect(children).toEqual([
-    { key: 'companies', path: '/insights/companies', label: '对标企业' },
-    { key: 'exhibitions', path: '/insights/exhibitions', label: '展会' },
+  expect(menus[5]).toEqual({ key: 'companies', path: '/insights/companies', label: '公司', icon: 'building' });
+  const direct = routes.slice(7, 9);
+  expect(direct).toEqual([
+    { key: 'exhibitions', path: '/insights/exhibitions', label: '公司' },
+    { key: 'company-directory', path: '/insights/company-directory', label: '公司' },
   ]);
-  for (const child of children) {
-    expect('icon' in child).toBe(false);
-    expect(Object.isFrozen(child)).toBe(true);
+  for (const entry of direct) {
+    expect('icon' in entry).toBe(false);
+    expect(Object.isFrozen(entry)).toBe(true);
   }
   const valid = (changes: object) => workbenchDomainSchema.safeParse({ ...WorkbenchRegistration, ...changes }).success;
   const setting = settings![0];
-  for (const entry of [...children, menus[0], settings![1]]) {
+  for (const entry of [...direct, ...menus, settings![1]]) {
     expect(valid({ settings: [setting, { ...settings![2], key: entry.key }, settings![1]] })).toBe(false);
     expect(valid({ settings: [setting, { ...settings![2], path: entry.path }, settings![1]] })).toBe(false);
   }
-  const child = children[0];
+  const child = { key: 'detail', path: '/insights/detail', label: '详情' };
+  expect(valid({ menus: [{ ...menus[0], children: [child] }] })).toBe(true);
+  expect(valid({ menus: [{ ...menus[0], children: [child, child] }] })).toBe(false);
   expect(valid({ menus: [{ ...menus[0], icon: 'unknown-icon' }] })).toBe(false);
   expect(valid({ menus: [{ ...menus[0], children: [{ ...child, icon: 'calendar' }] }] })).toBe(false);
   expect(valid({ menus: [{ ...menus[0], children: [{ ...child, path: '/other' }] }] })).toBe(false);
@@ -82,9 +85,9 @@ describe('Insights in the shared shell', () => {
   async function openRoute(path: string, search = '', canSync = false) {
     const registered = new Map<string, React.ComponentType>();
     const listeners = new Set<() => void>();
-    const state = { location: { pathname: path, search } };
-    const setLocation = (pathname: string, search = '') => {
-      state.location = { pathname, search };
+    const state = { location: { pathname: path, search, hash: '' } };
+    const setLocation = (pathname: string, search = '', hash = '') => {
+      state.location = { pathname, search, hash };
       for (const listener of listeners) listener();
     };
     const request = vi.fn<ApiClient['request']>(async ({ url }) => {
@@ -98,7 +101,10 @@ describe('Insights in the shared shell', () => {
       return { data: { data: responses[url.split(':')[1]] } };
     });
     const router = {
-      state, navigate: (pathname: string) => setLocation(pathname),
+      state, navigate: vi.fn((target: string, _options?: { replace?: boolean }) => {
+        const url = new URL(target, window.location.origin);
+        setLocation(url.pathname, url.search, url.hash);
+      }),
       subscribe(listener: () => void) {
         listeners.add(listener);
         return () => { listeners.delete(listener); };
@@ -111,8 +117,15 @@ describe('Insights in the shared shell', () => {
     plugin.app = host;
     await plugin.load();
     const Component = registered.get(path)!;
-    await act(async () => root.render(<Component />));
-    return { request, setLocation };
+    function Shell() {
+      const location = React.useSyncExternalStore(router.subscribe, () => state.location);
+      return <>
+        <WorkbenchSidebarNav items={menus} location={location.pathname + location.search} label="洞察" />
+        <Component />
+      </>;
+    }
+    await act(async () => root.render(<Shell />));
+    return { request, setLocation, router };
   }
 
   it.each(routes)('renders one page header and leaves shell navigation alone at $path', async ({ path, label }) => {
@@ -139,21 +152,53 @@ describe('Insights in the shared shell', () => {
     }
   });
 
-  it('expands the company directory for either child and reopens it on a route change', async () => {
-    const render = (location: string) => act(async () => {
-      root.render(<WorkbenchSidebarNav items={menus} location={location} label="洞察" />);
-    });
-    await render('/insights/companies?sourceId=demo-1');
-    const toggle = element.querySelector<HTMLButtonElement>('button[title="公司"]')!;
-    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+  it('switches both company tabs with one active sidebar link and follows history', async () => {
+    const { router, setLocation, request } = await openRoute('/insights/companies', '?sourceId=demo-1');
+    const nav = element.querySelector('.sw-sidebar-nav')!;
+    expect([...nav.querySelectorAll('a')].map(link => link.getAttribute('href'))).toEqual(menus.map(menu => menu.path));
+    expect(nav.querySelector('button[aria-expanded], .sw-nav-children')).toBeNull();
     expect(element.querySelector('a[href="/insights/company-directory"]')).toBeNull();
+    expect(nav.querySelector('a[href="/insights/exhibitions"]')).toBeNull();
     expect(element.querySelector('a[aria-current="page"]')?.getAttribute('href')).toBe('/insights/companies');
-    expect([...element.querySelectorAll('.sw-nav-children a')].map(link => link.textContent)).toEqual(['对标企业', '展会']);
-    await act(async () => toggle.click());
-    expect(toggle.getAttribute('aria-expanded')).toBe('false');
-    await render('/insights/exhibitions');
-    expect(toggle.getAttribute('aria-expanded')).toBe('true');
-    expect(element.querySelector('a[aria-current="page"]')?.getAttribute('href')).toBe('/insights/exhibitions');
+    const tabs = element.querySelectorAll('header [role="tablist"][aria-label="公司与展会"]');
+    expect(tabs).toHaveLength(1);
+    const buttons = [...tabs[0].querySelectorAll<HTMLButtonElement>('[role="tab"]')];
+    expect(buttons.map(button => button.textContent)).toEqual(['对标企业', '展会']);
+    expect(buttons[0].getAttribute('aria-selected')).toBe('true');
+    await act(async () => buttons[1].click());
+    expect(router.state.location).toMatchObject({ pathname: '/insights/exhibitions', search: '' });
+    expect(buttons[1].getAttribute('aria-selected')).toBe('true');
+    expect(element.querySelector('[aria-label="展会日历"]')).toBeTruthy();
+    expect(request.mock.lastCall?.[0].params).toMatchObject({ collection: 'ins_exhibitions', report: 'exhibition_calendar' });
+    expect(nav.querySelector('a[data-active="true"][aria-current]')?.getAttribute('href')).toBe('/insights/companies');
+    await act(async () => buttons[0].click());
+    expect(router.state.location.pathname).toBe('/insights/companies');
+    expect(nav.querySelector('a[aria-current="page"]')?.getAttribute('href')).toBe('/insights/companies');
+    expect(element.querySelector('[aria-label="对标企业列表"]')).toBeTruthy();
+    await act(async () => setLocation('/insights/exhibitions'));
+    expect(buttons[1].getAttribute('aria-selected')).toBe('true');
+    await act(async () => setLocation('/insights/news'));
+    expect(nav.querySelectorAll('[data-active="true"]')).toHaveLength(1);
+    expect(nav.querySelector('a[aria-current="page"]')?.getAttribute('href')).toBe('/insights/news');
+  });
+
+  it('replaces the old directory URL and retains the deep link on navigation', async () => {
+    const { router, setLocation, request } = await openRoute('/insights/company-directory');
+    expect(router.navigate).toHaveBeenCalledExactlyOnceWith('/insights/companies', { replace: true });
+    await act(async () => setLocation('/insights/company-directory/', '?sourceId=demo-1', '#detail'));
+    expect(router.navigate).toHaveBeenLastCalledWith('/insights/companies?sourceId=demo-1#detail', { replace: true });
+    expect(request.mock.lastCall?.[0].params).toMatchObject({ collection: 'ins_companies', sourceId: 'demo-1' });
+    expect(element.querySelector('header [aria-selected=true]')?.textContent).toBe('对标企业');
+  });
+
+  it('loads the exhibition calendar directly without redirecting or reading the company list', async () => {
+    const { router, request } = await openRoute('/insights/exhibitions');
+    expect(router.navigate).not.toHaveBeenCalled();
+    expect(element.querySelector('header [aria-selected=true]')?.textContent).toBe('展会');
+    expect(element.querySelector('[aria-label="展会日历"]')).toBeTruthy();
+    expect(request.mock.calls.map(([options]) => options.params)).toEqual([
+      { collection: 'ins_exhibitions', report: 'exhibition_calendar' },
+    ]);
   });
 
   it('keeps native ledger links in the compact outline button group on overview only', async () => {
@@ -174,25 +219,25 @@ describe('Insights in the shared shell', () => {
     element.className = '';
     await act(async () => root.render(<InsightsWorkbenchView />));
     expect([...element.querySelectorAll('.cry-ins-preview a')].map((link) => link.getAttribute('href')))
-      .toEqual(routes.map(({ path }) => path));
+      .toEqual([...menus, ...settings!].map(({ path }) => path));
   });
 
   it('keeps overview metrics and old exhibition links, including history and tab keyboard navigation', async () => {
     const { setLocation } = await openRoute('/insights');
     expect(element.querySelectorAll('.sw-stat-grid .sw-stat-card .sw-stat-value')).toHaveLength(8);
     await act(async () => setLocation('/insights/companies', '?tab=exhibitions'));
-    expect(element.querySelector('h1')?.textContent).toBe('展会');
+    expect(element.querySelector('h1')?.textContent).toBe('公司');
     const tabs = element.querySelector('[role=tablist][data-slot=tabs-list]')!;
     const current = () => tabs.querySelector('[data-slot=tabs-trigger][aria-selected=true]')!;
-    expect(current().textContent).toBe('展会日历');
+    expect(current().textContent).toBe('展会');
     await act(async () => {
       current().dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true }));
       // Radix roving focus moves to the destination on the next task.
       await new Promise(resolve => setTimeout(resolve, 0));
     });
-    expect(current().textContent).toBe('公司库');
+    expect(current().textContent).toBe('对标企业');
     expect(document.activeElement).toBe(current());
-    expect(element.querySelector('h1')?.textContent).toBe('对标企业');
+    expect(element.querySelector('h1')?.textContent).toBe('公司');
     await act(async () => setLocation('/insights/news/', '?tab=following&manage=1'));
     expect(element.querySelector('dialog')).toBeNull();
     expect(element.querySelector('[role=tab][aria-selected=true]')?.textContent).toBe('关注');
