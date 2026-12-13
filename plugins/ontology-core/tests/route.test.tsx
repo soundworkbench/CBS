@@ -31,13 +31,13 @@ it.each(['/platform', '/ontology-workbench'])('keeps heading and breadcrumb in s
   };
   check(base + '/crosswalk/', 'URN crosswalk');
   fireEvent.click(screen.getByRole('tab', { name: 'Conflict queue' }));
-  check(base, 'Conflict queue');
+  check('/platform/conflicts', 'Conflict queue');
   fireEvent.click(screen.getByRole('button', { name: 'Back' }));
   check(base + '/crosswalk/', 'URN crosswalk');
   fireEvent.click(screen.getByRole('button', { name: 'Forward' }));
-  check(base, 'Conflict queue');
+  check('/platform/conflicts', 'Conflict queue');
   fireEvent.click(screen.getByRole('tab', { name: 'URN crosswalk' }));
-  check(base + '/crosswalk', 'URN crosswalk');
+  check('/platform/crosswalk', 'URN crosswalk');
 });
 
 it('renders the prefetched page on mount and refreshes it without reusing it for another login', async () => {
@@ -73,6 +73,9 @@ it('renders Chinese ontology workbench copy when runtime locale is zh-CN', async
     },
   };
   render(<MemoryRouter initialEntries={['/platform']}><OntologyRoute api={api} locale="zh-CN" /></MemoryRouter>);
+  expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('主实体目录');
+  expect(screen.getByPlaceholderText('搜索标准码或名称')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '查看原冲突审批队列' }));
   expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('冲突审批队列');
   expect(screen.getByRole('tab', { name: '冲突审批队列' })).toBeTruthy();
   expect(screen.getByRole('tab', { name: '实体映射台账' })).toBeTruthy();

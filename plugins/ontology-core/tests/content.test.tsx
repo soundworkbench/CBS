@@ -18,7 +18,7 @@ it('counts only the visible page and submits the reviewed version through the co
     }
     return { items: records.slice(), nextOffset: null };
   });
-  const { container } = render(<OntologyWorkbenchApp api={{
+  const { container } = render(<OntologyWorkbenchApp initialTab="conflicts" api={{
     async call<T>(action: string, input?: object) { return await call(action, input) as T; },
   }} />);
   await screen.findByRole('table');

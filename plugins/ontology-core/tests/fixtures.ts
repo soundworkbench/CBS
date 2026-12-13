@@ -20,6 +20,13 @@ export const conflict: Conflict = {
 };
 type Row = Record<string, unknown>;
 
+const term = Symbol('keyword');
+function matching(rows: Row[], where: Row) {
+  const keyword = (where as { [term]?: string })[term];
+  return rows.filter(row => Object.entries(where).every(([key, value]) => row[key] === value) &&
+    (!keyword || [row.display_name, row.canonical_code].some(value => String(value).toLowerCase().includes(keyword))));
+}
+
 export class MemoryStore implements Store {
   tables = new Map<TableName, Row[]>();
   private tail = Promise.resolve();
@@ -27,8 +34,7 @@ export class MemoryStore implements Store {
 
   private access(tables: Map<TableName, Row[]>): Writer {
     const list: Reader['list'] = async <T>(table: TableName, where: Row, order: string[][], limit: number, offset: number) => {
-      const rows = (tables.get(table) ?? []).filter((row) =>
-        Object.entries(where).every(([key, value]) => row[key] === value));
+      const rows = matching(tables.get(table) ?? [], where);
       for (const [key, direction] of [...order].reverse()) {
         rows.sort((left, right) => {
           if (!key) return 0;
@@ -62,6 +68,14 @@ export class MemoryStore implements Store {
 
   list<T>(table: TableName, where: Row, order: string[][], limit: number, offset: number) {
     return this.access(this.tables).list<T>(table, where, order, limit, offset);
+  }
+
+  async count(table: TableName, where: Row) {
+    return matching(this.tables.get(table) ?? [], where).length;
+  }
+
+  entitySearch(keyword: string): Row {
+    return { [term]: keyword.toLowerCase() };
   }
 
   write<T>(callback: (tx: Writer) => Promise<T>) {

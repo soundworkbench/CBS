@@ -126,5 +126,6 @@ export interface AuditEntry {
 
 export interface Page<T> {
   items: T[];
+  total?: number;
   nextOffset: number | null;
 }

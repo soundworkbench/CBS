@@ -15,8 +15,10 @@ import { ontologyWorkbenchRegistration } from '../src/shell-registration';
 import { conflict } from './fixtures';
 
 it('selects and preserves the registered view for direct links, trailing slashes and refreshes', () => {
-  expect(ontologyTabForPathname('/platform')).toBe('conflicts');
-  expect(ontologyTabForPathname('/platform/')).toBe('conflicts');
+  expect(ontologyTabForPathname('/platform')).toBe('entities');
+  expect(ontologyTabForPathname('/platform/')).toBe('entities');
+  expect(ontologyTabForPathname('/platform/conflicts')).toBe('conflicts');
+  expect(ontologyTabForPathname('/ontology-workbench')).toBe('conflicts');
   expect(ontologyTabForPathname('/platform/crosswalk')).toBe('crosswalk');
   expect(ontologyTabForPathname('/platform/crosswalk/')).toBe('crosswalk');
   expect(ontologyTabForPathname('/platform/audit')).toBe('audit');
@@ -25,7 +27,7 @@ it('selects and preserves the registered view for direct links, trailing slashes
   expect(ontologyTabForPathname('/ontology-workbench/audit/')).toBe('audit');
 
   // Tab switch URL sync round-trips cleanly so browser refresh lands on the active view
-  for (const tab of ['conflicts', 'crosswalk', 'audit'] as const) {
+  for (const tab of ['entities', 'conflicts', 'crosswalk', 'audit'] as const) {
     const platformUrl = ontologyPathnameForTab('/platform', tab);
     expect(platformUrl).not.toBeNull();
     expect(ontologyTabForPathname(platformUrl!)).toBe(tab);
@@ -44,6 +46,7 @@ it('registers platform in inset mode without duplicating shell pending counts', 
   expect(ontologyWorkbenchRegistration.pendingCountAdapter).toBeUndefined();
   expect(ontologyWorkbenchRegistration.menus.map((menu) => menu.path)).toEqual([
     '/platform',
+    '/platform/conflicts',
     '/platform/crosswalk',
   ]);
   expect(ontologyWorkbenchRegistration.settings).toEqual([
@@ -155,6 +158,7 @@ it('localizes conflict kinds, entity types and all audit summaries (known, missi
 it('keeps conflict filters inside main results so inset mode does not hide them', () => {
   const html = renderToStaticMarkup(
     React.createElement(OntologyWorkbenchApp, {
+      initialTab: 'conflicts',
       api: { call: async () => ({ items: [], nextOffset: null }) as never },
     }),
   );

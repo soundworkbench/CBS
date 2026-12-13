@@ -6,6 +6,11 @@ interface ApiClient {
 }
 export interface ClientHost {
   apiClient: ApiClient;
+  i18n?: {
+    language: string;
+    on(event: 'languageChanged', listener: () => void): void;
+    off(event: 'languageChanged', listener: () => void): void;
+  };
   router: { add(name: string, route: { path: string; Component: React.ComponentType }): void };
   addComponents(components: Record<string, React.ComponentType>): void;
 }
@@ -18,10 +23,11 @@ export interface WorkbenchApi {
 
 const firstPage = JSON.stringify({ offset: 0 });
 function cacheable(action: string, input: string) {
+  if (action === 'listEntities') return input === JSON.stringify({ offset: 0, include_total: true });
   return (action === 'listConflicts' || action === 'listCrosswalk') && input === firstPage;
 }
 
-// Keep only the two unfiltered landing pages. Never cache permissions,
+// Keep only the unfiltered landing pages. Never cache permissions,
 // confirmation requirements, write responses or audit data.
 export function usingHost(client: ApiClient, viewer: () => ViewerScope | null = () => null): WorkbenchApi {
   const cache = createViewerCache<unknown>();
@@ -56,7 +62,7 @@ export function usingHost(client: ApiClient, viewer: () => ViewerScope | null = 
       try {
         return await read();
       } finally {
-        if (scope && action === 'applyConflictAction') cache.delete(scope, 'listConflicts');
+        if (scope && action === 'applyConflictAction') cache.clear(scope);
       }
     },
   };

@@ -6,6 +6,13 @@ export function formatRawLabel(value: string): string {
 
 export function ontologyWords(inChinese: boolean) {
   return inChinese ? {
+    directory: '主实体目录', panorama: '实体全景', findEntity: '搜索标准码或名称', entityType: '实体类型', owner: '归属产线',
+    code: '标准码', name: '名称', total: '总数', entityCount: '主实体总数', pending: '待裁决冲突', mappings: '映射条数',
+    latestSync: '最近同步', noSync: '暂无同步', noEntities: '没有符合筛选条件的实体。', queueHint: '查看原冲突审批队列',
+    basics: '基础属性与版本', valid: '业务有效期', recorded: '系统记录期', ongoing: '至今', version: '版本',
+    upstream: '上游关系', downstream: '下游关系', noRelations: '暂无关系', recent: '最近防篡改审计', noOwner: '未指定产线',
+    merge: '确认合并到已有实体', create: '确认新建独立主实体', ignore: '忽略误报', target: '合并目标', incoming: '待映射的来源',
+    chooseTarget: '选择已有实体', direct: '直接裁决', mergeSearch: '查找合并目标', undoScope: '撤销只会重新打开冲突，已创建的实体和映射会保留。',
     title: '数智底座', subtitle: '审阅身份匹配及其来源证据。', refresh: '刷新', views: '底座视图', conflicts: '冲突审批队列', crosswalk: '实体映射台账', audit: '防篡改审计',
     close: '关闭详情', pageCount: '当前页', findCandidate: '在当前页查找候选项', auditEvent: '审计事件', occurredAt: '发生时间',
     auditDescription: '查看操作记录及变更前后的数据。', crosswalkDescription: '按逻辑 URN 查询来源与实体的对应关系。',
@@ -19,6 +26,13 @@ export function ontologyWords(inChinese: boolean) {
     reviewDetails: '冲突详情视图', noAudit: '此视图暂无审计条目。', couldNotVerify: '无法验证结果，请刷新后重试。', saved: '决策已保存', requestFailed: '请求未完成，请稍后重试。',
     auditFallback: '审计记录', auditUnknown: '其他审计操作',
   } : {
+    directory: 'Master entity directory', panorama: 'Entity 360', findEntity: 'Search by code or name', entityType: 'Entity type', owner: 'Product line',
+    code: 'Canonical code', name: 'Name', total: 'Total', entityCount: 'Master entities', pending: 'Pending conflicts', mappings: 'Mappings',
+    latestSync: 'Latest sync', noSync: 'No sync yet', noEntities: 'No matching entities.', queueHint: 'Open the conflict queue',
+    basics: 'Properties and version', valid: 'Valid time', recorded: 'Transaction time', ongoing: 'Present', version: 'Version',
+    upstream: 'Incoming relations', downstream: 'Outgoing relations', noRelations: 'No relations', recent: 'Recent audit events', noOwner: 'Unassigned',
+    merge: 'Confirm merge into existing entity', create: 'Confirm new master entity', ignore: 'Ignore false positive', target: 'Merge target', incoming: 'Source to map',
+    chooseTarget: 'Select an existing entity', direct: 'Direct decision', mergeSearch: 'Find a merge target', undoScope: 'Undo reopens the conflict. Created entities and mappings remain in place.',
     title: 'Ontology Workbench', subtitle: 'Review identity matches and their source evidence.', refresh: 'Refresh', views: 'Workbench views', conflicts: 'Conflict queue', crosswalk: 'URN crosswalk', audit: 'Audit log',
     close: 'Close details', pageCount: 'On this page', findCandidate: 'Find candidates on this page', auditEvent: 'Event', occurredAt: 'Time',
     auditDescription: 'Inspect recorded actions and the changes they made.', crosswalkDescription: 'Look up source identities by logical URN.',
@@ -52,6 +66,14 @@ export function formatConflictKind(kind: string, inChinese: boolean): string {
 }
 
 const ENTITY_TYPE_LABELS: Record<string, [string, string]> = {
+  product_line: ['产品线', 'Product line'],
+  cbb_module: ['共用模块', 'Shared module'],
+  core_component: ['核心部件', 'Core component'],
+  industry_scenario: ['行业场景', 'Industry scenario'],
+  organization: ['组织', 'Organization'],
+  customer: ['客户', 'Customer'],
+  channel: ['渠道', 'Channel'],
+  metric_definition: ['指标定义', 'Metric definition'],
   product_model: ['产品型号', 'Product model'],
   sku_link: ['物料关联', 'SKU link'],
   entity_crosswalk: ['实体映射', 'Entity crosswalk'],
@@ -64,6 +86,12 @@ export function formatEntityType(entityType: string, inChinese: boolean): string
 }
 
 const AUDIT_ACTION_LABELS: Record<string, [string, string]> = {
+  'resolveConflict.mergeIntoEntity': ['合并到已有实体', 'Merge into existing entity'],
+  'resolveConflict.createMasterEntity': ['新建主实体', 'Create master entity'],
+  'resolveConflict.linkCrosswalk': ['关联实体映射', 'Link crosswalk'],
+  upsertEntity: ['更新主实体', 'Save entity'],
+  upsertRelation: ['更新实体关系', 'Save relation'],
+  ingestBatch: ['批量采集', 'Batch ingestion'],
   issueConfirmation: ['签发操作确认凭证', 'Issue confirmation token'],
   issue_confirmation: ['签发操作确认凭证', 'Issue confirmation token'],
   submitConflict: ['提交冲突', 'Submit conflict'],
@@ -115,4 +143,15 @@ export function formatAuditSummary(transition: unknown, actionName: unknown, inC
   if (!candidate) return words.auditFallback;
   if (inChinese) return words.auditUnknown;
   return humanizeEnglishIdentifier(candidate);
+}
+
+const terms: Record<string, [string, string]> = {
+  running: ['同步中', 'Running'], completed: ['已完成', 'Completed'], failed: ['失败', 'Failed'],
+  active: ['启用', 'Active'], inactive: ['停用', 'Inactive'], draft: ['草稿', 'Draft'], archived: ['归档', 'Archived'],
+  belongs_to: ['隶属', 'Belongs to'], belongs_to_line: ['所属产线', 'Product line'], competes_with: ['对标竞品', 'Competes with'],
+  uses_module: ['关联模块', 'Uses module'], applies_to: ['适用场景', 'Applies to'], part_of: ['组成部分', 'Part of'],
+};
+
+export function formatTerm(key: string, chinese: boolean) {
+  return Object.hasOwn(terms, key) ? terms[key]![chinese ? 0 : 1] : formatRawLabel(key);
 }
