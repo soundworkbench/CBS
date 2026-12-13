@@ -12,7 +12,8 @@
     "check:reproducible": "node scripts/verify-reproducible-pack.mjs",
     "check:hygiene": "node scripts/scan-hygiene.mjs",
     "check:guard": "node scripts/guard-fast.mjs",
-    "test:affected": "node scripts/run-scope.mjs affected"
+    "test:affected": "node scripts/run-scope.mjs affected",
+    "test:e2e": "node scripts/run-e2e.mjs"
   },
   "engines": {
     "node": ">=22",

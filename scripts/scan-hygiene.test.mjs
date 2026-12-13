@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -101,5 +101,41 @@ test('rejects empty components, traversal and extensions of the Radix diagnostic
   for (const suffix of ['', '..', '../dialog', 'dialog/../private', slug + '/..', 'dialogue',
     'other', 'dialog?target=private', 'dialog#more', 'dialog/%2e%2e']) {
     assert(inspect(prefix + suffix, { neutral: true }).includes('non-public-domain'));
+  }
+});
+
+test('allows valid PNG visual baselines strictly under e2e/snapshots and scans PNG text chunks', async () => {
+  const root = mkdtempSync(path.join(tmpdir(), 'hygiene-png-test-'));
+  const git = (...args) => execFileSync('git', args, { cwd: root, stdio: 'pipe' });
+  const makeChunk = (type, payload) => {
+    const len = Buffer.alloc(4);
+    len.writeUInt32BE(payload.length, 0);
+    const crc = Buffer.alloc(4);
+    return Buffer.concat([len, Buffer.from(type, 'ascii'), payload, crc]);
+  };
+  const sig = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  const ihdr = makeChunk('IHDR', Buffer.alloc(13));
+  const iend = makeChunk('IEND', Buffer.alloc(0));
+  const validPng = Buffer.concat([sig, ihdr, iend]);
+
+  try {
+    git('init', '--quiet');
+    mkdirSync(path.join(root, 'e2e/snapshots'), { recursive: true });
+    writeFileSync(path.join(root, 'e2e/snapshots/shell-hub-light.png'), validPng);
+    git('add', 'e2e/snapshots/shell-hub-light.png');
+    const ok = await scanTracked(root, { neutral: true });
+    assert.deepEqual(ok.findings, []);
+
+    // PNG with sensitive tEXt metadata must be flagged
+    const dirtyPng = Buffer.concat([sig, ihdr, makeChunk('tEXt', Buffer.from('comment\0ghp_' + 'a'.repeat(36))), iend]);
+    writeFileSync(path.join(root, 'e2e/snapshots/shell-hub-light.png'), dirtyPng);
+    const dirty = await scanTracked(root, { neutral: true });
+    assert(dirty.findings.some((f) => f.rule === 'api-token'));
+
+    // Non-PNG binary under e2e/snapshots must be rejected
+    writeFileSync(path.join(root, 'e2e/snapshots/shell-hub-light.png'), Buffer.from('not-a-png\0binary'));
+    await assert.rejects(scanTracked(root, { neutral: true }), /Snapshot PNG|Invalid PNG/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
   }
 });

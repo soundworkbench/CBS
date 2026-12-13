@@ -47,7 +47,9 @@ async function verify() {
   }).split('\0').filter(Boolean);
   for (const file of files) {
     assert(!path.basename(file).startsWith('.env'), 'Environment file must stay outside the repository');
-    if (!file.endsWith('.tgz')) scan(readFileSync(path.join(root, file), 'utf8'), file);
+    if (!file.endsWith('.tgz') && !/^e2e\/snapshots\/[a-z0-9][a-z0-9._-]*\.png$/.test(file)) {
+      scan(readFileSync(path.join(root, file), 'utf8'), file);
+    }
   }
   const report = process.argv.indexOf('--archive-report');
   if (report !== -1) {

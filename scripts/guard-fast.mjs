@@ -135,7 +135,7 @@ export function guard() {
   const files = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'],
     { cwd: root, encoding: 'utf8' }).split('\0').filter(Boolean);
   for (const file of files) {
-    if (scratch.test(file) || file.endsWith('.tgz') || !existsSync(resolve(root, file))) continue;
+    if (scratch.test(file) || file.endsWith('.tgz') || /^e2e\/snapshots\/[a-z0-9][a-z0-9._-]*\.png$/.test(file) || !existsSync(resolve(root, file))) continue;
     for (const rule of checkSource(file, readFileSync(resolve(root, file), 'utf8'))) errors.push(file + ': ' + rule);
   }
   for (const dir of allPlugins) {

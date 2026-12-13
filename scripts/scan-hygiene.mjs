@@ -3,6 +3,7 @@ import { verifyPluginArchive } from './plugin-archive.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { lstatSync, readFileSync } from 'node:fs';
+import { inflateSync } from 'node:zlib';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -39,6 +40,43 @@ export function inspect(text, { neutral = false } = {}) {
     ...(privateDomain ? ['non-public-domain'] : [])];
 }
 
+const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+export const SNAPSHOT_PNG_PATH = /^e2e\/snapshots\/[a-z0-9][a-z0-9._-]*\.png$/;
+const MAX_SNAPSHOT_PNG_BYTES = 1024 * 1024;
+
+export function verifySnapshotPng(data, file, scanText) {
+  assert(data.length >= 33 && data.length <= MAX_SNAPSHOT_PNG_BYTES, 'Snapshot PNG size out of bounds: ' + file);
+  assert(data.subarray(0, 8).equals(PNG_SIGNATURE), 'Invalid PNG signature: ' + file);
+  let offset = 8;
+  let sawIhdr = false;
+  let sawIend = false;
+  while (offset + 12 <= data.length) {
+    const length = data.readUInt32BE(offset);
+    const type = data.toString('ascii', offset + 4, offset + 8);
+    const chunkEnd = offset + 12 + length;
+    assert(chunkEnd <= data.length, 'Truncated PNG chunk in ' + file);
+    const payload = data.subarray(offset + 8, offset + 8 + length);
+    if (type === 'IHDR') sawIhdr = true;
+    if (type === 'IEND') {
+      sawIend = true;
+      offset = chunkEnd;
+      break;
+    }
+    if (type === 'tEXt' || type === 'iTXt') {
+      scanText(payload.toString('utf8').replace(/\0/g, '\n'), file + '!' + type);
+    } else if (type === 'zTXt') {
+      const sep = payload.indexOf(0);
+      if (sep !== -1 && sep + 2 < payload.length) {
+        const keyword = payload.subarray(0, sep).toString('utf8');
+        const text = inflateSync(payload.subarray(sep + 2)).toString('utf8');
+        scanText(keyword + '\n' + text, file + '!zTXt');
+      }
+    }
+    offset = chunkEnd;
+  }
+  assert(sawIhdr && sawIend && offset === data.length, 'Malformed PNG structure: ' + file);
+}
+
 export async function scanTracked(checkout, options = {}) {
   const files = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], {
     cwd: checkout, encoding: 'utf8',
@@ -63,6 +101,9 @@ export async function scanTracked(checkout, options = {}) {
           scan(text, file + '!/' + name);
         },
       });
+    } else if (SNAPSHOT_PNG_PATH.test(file)) {
+      const data = readFileSync(path.join(checkout, file));
+      verifySnapshotPng(data, file, scan);
     } else {
       const data = readFileSync(path.join(checkout, file));
       assert(!data.includes(0), 'Unexpected binary file');
