@@ -1,11 +1,12 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, lstatSync, readFileSync, readdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { auditBundle } from '../packages/workbench-kit/runtime.mjs';
 import { allPlugins } from './plugin-scope.mjs';
 import { inspect } from './scan-hygiene.mjs';
+import { chunkDir, declaredArchive, limits, localMember, memberText, notice, sha256 } from './plugin-archive.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const require = createRequire(import.meta.url);
@@ -50,6 +51,74 @@ export function checkSource(file, text) {
   return [...hits];
 }
 
+export function checkBuiltClient(plugin, slug) {
+  const manifest = JSON.parse(readFileSync(resolve(plugin, 'package.json'), 'utf8'));
+  const { entries, extra, isShell } = declaredArchive(manifest);
+  const problems = [];
+  const meta = resolve(plugin, '.client-meta.json');
+  const main = 'dist/client/index.js';
+  const chunks = resolve(plugin, chunkDir);
+  const present = file => !!lstatSync(file, { throwIfNoEntry: false });
+  const actual = present(chunks) ? (lstatSync(chunks).isDirectory() ? readdirSync(chunks).sort() : ['<invalid-directory>']) : [];
+  const expected = entries.map(([id]) => id + '.js');
+  const dist = resolve(plugin, 'dist');
+  const assets = resolve(dist, 'client/assets');
+  const distStat = lstatSync(dist, { throwIfNoEntry: false });
+  if (distStat && !distStat.isDirectory()) problems.push('invalid distribution directory');
+  if (distStat?.isDirectory()) {
+    for (const entry of readdirSync(dist, { withFileTypes: true, recursive: true })) {
+      if (/\.wasm$/i.test(entry.name) || (/\.[cm]?js$/i.test(entry.name) &&
+          (entry.parentPath === assets || entry.parentPath.startsWith(assets + '/')))) {
+        problems.push('native client assets are forbidden in public plugins');
+        break;
+      }
+    }
+    if (lstatSync(assets, { throwIfNoEntry: false })?.isSymbolicLink()) {
+      problems.push('native client assets directory must not be a symlink');
+    }
+  }
+  if (!present(meta) && !present(resolve(plugin, main)) && !actual.length) return problems;
+  if (!present(meta) || !present(resolve(plugin, main))) return ['incomplete build or unexpected client chunks'];
+  if (JSON.stringify(actual) !== JSON.stringify(expected)) problems.push('unexpected or missing client chunks');
+  const data = JSON.parse(readFileSync(meta, 'utf8'));
+  if (JSON.stringify(Object.keys(data.chunks ?? {}).sort()) !== JSON.stringify(entries.map(([id]) => id))) {
+    problems.push('unexpected or missing client metadata');
+  }
+  function check(file, metadata, limit, provider = '') {
+    try {
+      const bytes = localMember(plugin, file, limit);
+      if (!metadata || metadata.bytes !== bytes.length ||
+          ((entries.length || metadata.sha256 !== undefined) && metadata.sha256 !== sha256(bytes))) {
+        problems.push(file + ': stale build metadata');
+      }
+      if (metadata?.inputs) {
+        for (const issue of auditBundle(provider ? slug : 'chunk', metadata, bytes.length, provider)) {
+          problems.push(file + ': ' + issue);
+        }
+      } else problems.push(file + ': missing build inputs');
+      const text = memberText(file, bytes);
+      for (const issue of inspect(text, { neutral: true })) problems.push(file + ': privacy/' + issue);
+      return bytes.length;
+    } catch (error) {
+      problems.push(file + ': ' + error.message);
+      return 0;
+    }
+  }
+  check(main, data, isShell ? limits.legacyShell : limits.client, isShell ? 'shell' : '');
+  let total = 0;
+  for (const [id] of entries) total += check(chunkDir + id + '.js', data.chunks?.[id], limits.chunk);
+  if (total > limits.chunkBytes) problems.push('client chunk total budget exceeded');
+  for (const file of extra) {
+    try {
+      const bytes = localMember(plugin, file, file === notice ? limits.notice : limits.data);
+      for (const rule of inspect(memberText(file, bytes), { neutral: true })) problems.push(file + ': privacy/' + rule);
+    } catch (error) {
+      problems.push(file + ': invalid archive asset (' + (error.code ?? error.name) + ')');
+    }
+  }
+  return problems;
+}
+
 export function guard() {
   const start = performance.now();
   const errors = [];
@@ -61,13 +130,7 @@ export function guard() {
   }
   for (const dir of allPlugins) {
     const slug = dir.split('/')[1];
-    const meta = resolve(root, dir, '.client-meta.json');
-    const js = resolve(root, dir, 'dist/client/index.js');
-    if (!existsSync(meta) && !existsSync(js)) continue; // Clean checkout. Builds also enforce the contract.
-    if (!existsSync(meta) || !existsSync(js)) { errors.push(dir + ': incomplete build'); continue; }
-    const data = JSON.parse(readFileSync(meta, 'utf8'));
-    const size = Math.max(statSync(js).size, data.bytes);
-    for (const rule of auditBundle(slug, data, size, slug === 'workbench-shell' ? 'shell' : '')) errors.push(dir + ': ' + rule);
+    for (const rule of checkBuiltClient(resolve(root, dir), slug)) errors.push(dir + ': ' + rule);
   }
   console.log('Guard: ' + files.length + ' paths in ' + Math.round(performance.now() - start) + ' ms');
   if (errors.length) throw new Error(errors.join('\n'));

@@ -25,7 +25,8 @@ test('color exceptions and scratch paths are narrow', () => {
 test('consumer input paths cannot hide in pnpm folders or use relative kit sources', () => {
   for (const input of ['../../node_modules/.pnpm/react/node_modules/react/index.js',
     '../../packages/workbench-kit/src/sidebar.tsx', 'node_modules/lucide-react/a.js',
-    'node_modules/@radix-ui/react-menu/dist/index.js', 'node_modules/ag-grid-react/index.js']) {
+    'node_modules/@radix-ui/react-menu/dist/index.js', 'node_modules/ag-grid-react/index.js',
+    'node_modules/occt-import-js/dist/occt-import-js.js']) {
     assert.deepEqual(auditBundle('rd', { inputs: { [input]: {} } }, 42), ['embedded-runtime']);
   }
   assert.deepEqual(auditBundle('workbench-shell', { inputs: { 'node_modules/lucide-react/a.js': {} } }, 42, 'shell'), []);
