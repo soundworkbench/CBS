@@ -48,6 +48,20 @@ it('loads named AMD against React 18 and scopes every selector including vendor 
     }
     expect(css).toContain('.wb-plan-root .plan-grid .ag-root');
     expect(css).toContain('.wb-plan-root .plan-waist');
+    const properties = (suffix: string) => {
+      const declarations: Record<string, string> = {};
+      styles.walkRules(rule => {
+        if (rule.selectors.some(selector => selector.endsWith(suffix))) {
+          rule.walkDecls(decl => { declarations[decl.prop] = decl.value; });
+        }
+      });
+      return declarations;
+    };
+    expect(properties('.plan-market-table thead th')['min-width']).toBe('96px');
+    expect(properties('.plan-market-table .plan-market-cell')).toMatchObject({ 'white-space': 'nowrap', display: 'inline-flex' });
+    expect(properties('.plan-market-cell .plan-market-gap').position).toBeUndefined();
+    expect(properties('.plan-market-table tr > :last-child')).toMatchObject({ position: 'sticky', right: '0' });
+    expect(properties('.plan-market-scroll .sw-table-frame').overflow).toBe('visible');
     const routes: string[] = [];
     const browserRegistry = createWorkbenchRegistry();
     class HostPlugin {

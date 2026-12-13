@@ -6,6 +6,7 @@ import { WorkbenchSidebarNav } from '@soundworkbench/workbench-kit';
 import { planningMenus } from '../src/shared/workbench';
 import type { MarketCell, OverviewUnit, Table, Unit } from '../src/shared/panels';
 import { ApiContext, planningApi } from '../src/client/api';
+import { sizeHeading } from '../src/client/ui/grid';
 import { TargetsPanel } from '../src/client/panels/Targets';
 import { ArchitecturePanel } from '../src/client/panels/Architecture';
 import { ProductsPanel } from '../src/client/panels/Products';
@@ -162,12 +163,12 @@ it('edits an annual table in the scoped dialog and submits the displayed revisio
   }
 });
 
-function workbench(pathname: string, data: Record<string, unknown>, search = '') {
+function workbench(pathname: string, data: Record<string, unknown>, search = '', inset = true) {
   const client = { request: vi.fn(async ({ url, params }: { url: string; params?: { level?: number } }) => {
     const action = url.split(':').at(-1);
     return { data: { data: data[action === 'marketCells' ? 'marketCells' + params?.level : action!] } };
   }) };
-  const view = render(<div className="sw-shell-root"><button>⌘K</button>
+  const view = render(<div className={inset ? 'sw-shell-root' : undefined}><button>⌘K</button>
     <PlanningWorkbenchView client={client} location={{ pathname, search, hash: '' }} />
   </div>);
   return { ...view, client };
@@ -186,6 +187,7 @@ it('leaves navigation to the shared shell and renders one header, four metrics a
     annualReleases: [],
   });
   expect(screen.queryByRole('navigation', { name: '规划工作台菜单' })).toBeNull();
+  expect(screen.queryByRole('navigation', { name: '年度计划视图' })).toBeNull();
   expect(container.querySelector('.plan-sidebar')).toBeNull();
   expect(container.querySelector('.plan-main.p-6.space-y-6')).toBeTruthy();
   expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
@@ -368,7 +370,7 @@ it('opens the annual chapter directory and full row details for a reader', async
 it('ranks market gaps, switches measure, and expands both axes without inflating totals', async () => {
   const primary: MarketCell = {
     cell_key: 'A|I', application_id: 'A', application_name: '示例研发', industry_id: 'I', industry_name: '汽车',
-    global_market_size_yi: 20, serviceable_market_size_yi: 5, our_revenue_2025_yi: 0,
+    global_market_size_yi: 0.025, serviceable_market_size_yi: 5, our_revenue_2025_yi: 0,
     competitor_revenue_allocated_yi: 4, competitor_count: 9, coverage_gap: true, our_solutions_on_sale: 0, our_solutions_planned: 1,
   };
   const { container } = workbench('/planning/markets', {
@@ -383,6 +385,10 @@ it('ranks market gaps, switches measure, and expands both axes without inflating
     ] },
   });
   const panel = await screen.findByRole('complementary', { name: '市场缺口' });
+  const cell = screen.getByRole('button', { name: '示例研发 × 汽车 · 0.025 亿元 · 缺口' });
+  expect(cell.firstElementChild?.textContent).toBe('0.025');
+  expect(cell.lastElementChild?.textContent).toBe('△');
+  expect(container.querySelector('thead th:last-child')?.textContent).toBe('合计');
   expect(within(panel).getAllByRole('button')[0].textContent).toContain('竞品 9 家');
   fireEvent.mouseDown(screen.getByRole('tab', { name: /可服务规模/ }), { button: 0 });
   fireEvent.click(await screen.findByRole('button', { name: '展开示例研发' }));
@@ -406,6 +412,7 @@ it('shows historical technology statuses together with live SAP counts', async (
     cbb: { available: true, items: [{ id: 'C', sap: '9000', name: '测试 CBB', finished: 4, boms: 2 }] },
   });
   expect(await screen.findByText('需迭代')).toBeTruthy();
+  expect(screen.getByText('需迭代').getAttribute('data-slot')).toBe('badge');
   fireEvent.change(screen.getByRole('searchbox', { name: '筛选技术' }), { target: { value: '没有结果' } });
   expect(screen.getByText('没有符合条件的技术。')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '重置' }));
@@ -417,7 +424,7 @@ it('shows historical technology statuses together with live SAP counts', async (
 it('links personal todos and opens migrated support documents under the annual tabs', async () => {
   const mine = workbench('/planning', {
     annualMy: { units: [{ unit, chapters: [chapter] }], collaborations: [] },
-  }, '?tab=my');
+  }, '?tab=my', false);
   const tabs = screen.getByRole('navigation', { name: '年度计划视图' });
   expect(within(tabs).getAllByRole('link').map((link) => link.textContent)).toEqual(['总览', '我的', '目标对照', '支撑资料']);
   const link = await screen.findByRole('link', { name: '5.7 年度预算' });
@@ -435,4 +442,45 @@ it('links personal todos and opens migrated support documents under the annual t
   const drawer = screen.getByRole('dialog', { name: '填报手册' });
   expect(await within(drawer).findByRole('heading', { name: '填报说明' })).toBeTruthy();
   expect(within(drawer).getByRole('cell', { name: '万元' })).toBeTruthy();
+});
+
+it('reserves space for filter and sort controls on narrow planning headings', () => {
+  for (const headerName of ['年份', '年度', '负责人', '<第一年', '2027']) {
+    expect(sizeHeading({ headerName, width: 68 })).toMatchObject({ wrapHeaderText: false, autoHeaderHeight: true });
+    expect(sizeHeading({ headerName, width: 68 }).width).toBeGreaterThanOrEqual(112);
+    expect(sizeHeading({ headerName, filter: false }).minWidth).toBeGreaterThanOrEqual(88);
+  }
+  expect(sizeHeading({ headerName: '年份' }).minWidth).toBeGreaterThan(sizeHeading({ headerName: '年份', filter: false }).minWidth!);
+});
+
+it('renders three planned years and a static financial table without grid controls', async () => {
+  const years = [2027, 2028, 2029];
+  const financial = { ...table, editable: false, rows: Array.from({ length: 4 }, (_, i) =>
+    ({ ...table.rows[0], key: 't' + i, cells: ['指标' + i, String(i * 100)] })) };
+  const { container } = mount(<TargetsPanel unit={unit} />, { targets: {
+    years, actual: { year: 2026, month: 12, revenue: 75, gross: 15 }, positioning: [], financial,
+    tiers: years.flatMap(year => [{ year, tier: '达标', amount: 100 }, { year, tier: '挑战', amount: 120 }]),
+  } });
+  const chart = await screen.findByRole('region', { name: '三年收入目标图' });
+  expect(chart.dataset.chartType).toBe('line');
+  expect(chart.querySelectorAll('[data-slot="chart-point"]')).toHaveLength(6);
+  expect([...chart.querySelectorAll('polyline')].map(line => line.getAttribute('stroke'))).toEqual(['var(--chart-1)', 'var(--chart-2)']);
+  const financialTable = screen.getByRole('table', { name: '财务目标' });
+  expect(financialTable.querySelectorAll('tbody tr')).toHaveLength(4);
+  expect(financialTable.querySelector('button')).toBeNull();
+  expect(screen.queryByRole('searchbox')).toBeNull();
+  expect(container.querySelector('[data-slot="card"] [data-slot="card"]')).toBeNull();
+  fireEvent.mouseDown(screen.getByRole('tab', { name: '情景调速' }), { button: 0 });
+  expect(container.querySelector('polyline')?.getAttribute('stroke')).toBe('var(--chart-3)');
+  expect(container.querySelector('[role="graphics-symbol"]')?.getAttribute('aria-label')).toContain('110');
+});
+
+it('keeps product line links but removes duplicate catalog and shelf links inside the shell', async () => {
+  const catalog = workbench('/planning/products/catalog', { catalog: null });
+  await screen.findByRole('navigation', { name: '目录产品线' });
+  expect(screen.queryByRole('navigation', { name: '产品目录与 CBB' })).toBeNull();
+  catalog.unmount();
+  workbench('/planning/products/catalog/cbb', { cbb: { available: false, items: [] } });
+  await screen.findByRole('table', { name: '核心 CBB' });
+  expect(screen.queryByRole('navigation', { name: '产品目录与 CBB' })).toBeNull();
 });

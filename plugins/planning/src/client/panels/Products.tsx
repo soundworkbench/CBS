@@ -1,13 +1,12 @@
-import { EmptyState, Button } from '@soundworkbench/workbench-kit';
+import { WorkbenchPageHeader, Badge, EmptyState, Button } from '@soundworkbench/workbench-kit';
 import React, { useState } from 'react';
-import { DataTableToolbar, WorkbenchPageHeader, RouteTabs } from '../ui/page';
-import { Card, StatusBadge } from '../ui/cards';
-import { PlanningList } from '../ui/list';
+import { DataTableToolbar, RouteTabs } from '../ui/page';
+import { Card } from '../ui/cards';
+import { CbbTable } from '../ui/list';
 import { CATALOG_LINES, type ResolvedProduct } from '../../shared/legacy/catalog-version';
-import type { Catalog, CbbItem } from '../../shared/panels';
+import type { Catalog } from '../../shared/panels';
 import { DataState, useData } from '../api';
 import { Dialog, DialogClose } from '../ui/dialog';
-import { amount } from '../ui/grid';
 import { planningPath } from '../../shared/workbench';
 
 import { Chevron, VersionSwitcher, changeLabels, type ProductVersion } from './ProductVersions';
@@ -79,7 +78,7 @@ function CatalogTree({ data, initial, label, container }: {
   }
 
   function leaves(items: ResolvedProduct[]) {
-    return <div className="plan-catalog-products">{items.map((item) => <Button variant="ghost" type="button" key={item.id}
+    return <div className="plan-catalog-products">{items.map((item) => <Button size="sm" variant="ghost" type="button" key={item.id}
       className="plan-catalog-node" data-change={changeAttr(item.change)} aria-pressed={selection === item.id}
       aria-haspopup="dialog" onClick={() => select(item.id)}>
       <span>{item.name}{item.code && <small>{item.code}</small>}</span>{mark(item.change)}
@@ -90,8 +89,8 @@ function CatalogTree({ data, initial, label, container }: {
       onChange={setVersion}>
     <DataTableToolbar label="筛选型号" value={query} onChange={setQuery} placeholder="筛选型号名称或编号"
       summary={`${families.length} 个产品类 · ${products.length} 个型号`}>
-      <Button variant="outline" disabled={!!needle || !collapsed.length} onClick={() => setCollapsed([])}>全部展开</Button>
-      <Button variant="outline" disabled={!!needle || !families.length}
+      <Button size="sm" variant="outline" disabled={!!needle || !collapsed.length} onClick={() => setCollapsed([])}>全部展开</Button>
+      <Button size="sm" variant="outline" disabled={!!needle || !families.length}
         onClick={() => setCollapsed(families.map(family => 'family:' + family.code))}>全部收起</Button>
     </DataTableToolbar>
     <section className="plan-catalog" aria-label="产品树">
@@ -115,7 +114,7 @@ function CatalogTree({ data, initial, label, container }: {
             const direct = familyItems.filter((item) => !groups.some(({ id }) => id === item.series));
             if (direct.length) grouped.push({ id: 'direct:' + family.code, name: '未分系列', change: null, items: direct });
             return <div className="plan-catalog-family" key={family.code}>
-              <Button variant="ghost" type="button" className="plan-catalog-node plan-catalog-branch" aria-expanded={open} disabled={!!needle}
+              <Button size="sm" variant="ghost" type="button" className="plan-catalog-node plan-catalog-branch" aria-expanded={open} disabled={!!needle}
                 data-change={changeAttr(family.change)} onClick={() => toggle(familyKey)}>
                 <Chevron open={open} /><span>{family.name}</span>{mark(family.change)}
               </Button>
@@ -123,7 +122,7 @@ function CatalogTree({ data, initial, label, container }: {
                 {grouped.map((group) => {
                   const show = !!needle || !collapsed.includes(group.id);
                   return <div key={group.id} className="plan-catalog-group">
-                    <Button variant="ghost" type="button" className="plan-catalog-node plan-catalog-branch" aria-expanded={show} disabled={!!needle}
+                    <Button size="sm" variant="ghost" type="button" className="plan-catalog-node plan-catalog-branch" aria-expanded={show} disabled={!!needle}
                       data-change={changeAttr(group.change)} onClick={() => toggle(group.id)}>
                       <Chevron open={show} /><span>{group.name}</span>{mark(group.change)}
                     </Button>
@@ -148,16 +147,8 @@ function CbbPanel({ initial }: { initial: string }) {
   const load = useData('cbb', undefined);
   return <DataState load={load}>{(data) => <Card title="核心 CBB 货架">
     {!data.available && <p className="plan-muted">未能读取研发 SAP BOM。当前显示规划基线中的 CBB。</p>}
-    <PlanningList<CbbItem> label="核心 CBB" rows={data.items} rowKey={row => row.id + ':' + row.name}
-      actions={<StatusBadge status={data.available ? 'online' : 'warning'}>{data.available ? 'SAP BOM' : '规划基线'}</StatusBadge>}
-      initial={initial} searchLabel="筛选料号、CBB 编号或部件" columns={[
-        { key: 'sap', header: 'SAP 料号', accessor: row => row.sap || row.id, cell: row => row.sap || '—' },
-        { key: 'name', header: '部件', accessor: row => row.name + ' ' + row.id, cell: row => row.name },
-        { key: 'category', header: '类别', filterable: true, cell: row => row.category },
-        { key: 'grade', header: '复用等级', filterable: true, cell: row => row.grade },
-        { key: 'finished', header: '关联成品', cell: row => amount(row.finished) },
-        { key: 'boms', header: '关联 BOM', cell: row => amount(row.boms) },
-      ]} />
+    <CbbTable rows={data.items} initial={initial}
+      actions={<Badge variant="outline" data-tone={data.available ? 'online' : 'warning'}>{data.available ? 'SAP BOM' : '规划基线'}</Badge>} />
   </Card>}</DataState>;
 }
 
@@ -174,16 +165,16 @@ function CatalogPanel({ params, container }: { params: URLSearchParams; containe
   </>;
 }
 
-export function ProductsPanel({ path, params, container }: { path: string; params: URLSearchParams; container?: HTMLElement }) {
+export function ProductsPanel({ inset = false, path, params, container }: { inset?: boolean; path: string; params: URLSearchParams; container?: HTMLElement }) {
   const shelf = path === catalogPath + '/cbb';
   const cbbQuery = params.get('q') ?? '';
   return <>
     <WorkbenchPageHeader title="产品树与 CBB" description="按产品线查找型号，核对研发引用和部件信息。"
       actions={<a href="/planning/products/architecture">查看细腰架构</a>} />
-    <RouteTabs label="产品目录与 CBB">
+    {!inset && <RouteTabs label="产品目录与 CBB">
       <a href={catalogPath} aria-current={!shelf ? 'page' : undefined}>产品树</a>
       <a href={catalogPath + '/cbb'} aria-current={shelf ? 'page' : undefined}>CBB 货架</a>
-    </RouteTabs>
+    </RouteTabs>}
     {shelf ? <CbbPanel key={cbbQuery} initial={cbbQuery} /> : container && <CatalogPanel params={params} container={container} />}
   </>;
 }

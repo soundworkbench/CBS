@@ -1,6 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { WorkbenchPageHeader, RouteTabs, Select } from './ui/page';
-import { PlanningList } from './ui/list';
+import { RouteTabs } from './ui/page';
 import { Card } from './ui/cards';
 import { annualLink, annualPath, annualSection, mcpSettingsPath, planningDestination, planningMenus, planningPath } from '../shared/workbench';
 import type { Unit } from '../shared/panels';
@@ -10,7 +9,7 @@ import { GrowthPanel } from './panels/Growth';
 import { AnnualViews } from './panels/AnnualViews';
 import { McpCredentials } from './panels/McpCredentials';
 import { TechTreePanel } from './panels/TechTree';
-import { EmptyState, Alert, WorkbenchPageShell } from '@soundworkbench/workbench-kit';
+import { WorkbenchPageHeader, Select, EmptyState, Alert, WorkbenchDataTable, WorkbenchPageShell } from '@soundworkbench/workbench-kit';
 import { ArchitecturePanel, AnnualWorkspace, BudgetPanel, MarketsPanel, ProductsPanel, TargetsPanel } from './chunks';
 import { planningAccess, useViewer } from './viewer';
 import { usePlanningShell } from './shell-layout';
@@ -69,7 +68,7 @@ function UnitPanel({ path, params, container, hash }: {
         <a href={targetLink(true)} aria-current={growth ? 'page' : undefined}>增量路径</a>
       </RouteTabs>}
       {isQueue && <DataState load={queue}>{(items) => <Card title="年度评审队列">
-        {items.length > 0 ? <PlanningList label="年度评审队列" rows={items} rowKey={row => row.line}
+        {items.length > 0 ? <WorkbenchDataTable searchPlaceholder="搜索年度评审队列" label="年度评审队列" rows={items} rowKey={row => row.line}
           columns={[{ key: 'name', header: '规划单元', cell: row => <a href={annualLink(row.line)}>{row.name}</a> }]} /> : <EmptyState title="暂无年度规划待评审。" />}
       </Card>}</DataState>}
       {target && <TargetsPanel key={current.id} unit={current} />}
@@ -122,11 +121,11 @@ export function PlanningWorkbenchView({ client, location, navigate }: {
   const Main = shared ? 'div' : 'main';
   const content = <Main className="plan-main p-6 space-y-6" aria-label={shared ? undefined : menu?.label ?? '规划工作台'}>
     {settings && boundary && <McpCredentials />}
-    {menu?.key === 'overview' && !annual && boundary && <AnnualViews container={boundary} params={params} navigate={navigate} />}
+    {menu?.key === 'overview' && !annual && boundary && <AnnualViews inset={shared} container={boundary} params={params} navigate={navigate} />}
     {annual && boundary && (annualLine ? <AnnualWorkspace key={annualLine} line={annualLine} container={boundary}
       requested={annualSection(path, params, location.hash)} navigate={navigate} /> : <Alert variant="destructive">规划单元不存在</Alert>)}
     {menu?.key === 'architecture' && <ArchitecturePanel path={path} />}
-    {menu?.key === 'catalog' && boundary && <ProductsPanel path={path} params={params} container={boundary} />}
+    {menu?.key === 'catalog' && boundary && <ProductsPanel inset={shared} path={path} params={params} container={boundary} />}
     {menu?.key === 'tech' && <TechTreePanel />}
     {menu?.key === 'markets' && boundary && <MarketsPanel container={boundary} />}
     {boundary && (menu?.key === 'targets' || menu?.key === 'budget') &&

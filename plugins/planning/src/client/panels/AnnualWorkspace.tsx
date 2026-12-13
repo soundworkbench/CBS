@@ -1,6 +1,5 @@
 import React, { useEffect, useRef, useState, type MouseEvent } from 'react';
-import { WorkbenchPageHeader } from '../ui/page';
-import { Alert, EmptyState, Button, Popover, PopoverClose, PopoverTrigger, PopoverContent, WorkbenchDataTableToolbar, WorkbenchPagination } from '@soundworkbench/workbench-kit';
+import { Badge, WorkbenchPageHeader, Alert, EmptyState, Button, Popover, PopoverClose, PopoverTrigger, PopoverContent, WorkbenchDataTableToolbar, WorkbenchPagination } from '@soundworkbench/workbench-kit';
 import { displaySectionNumber, planningProvider } from '../../shared/legacy/planning-copy';
 import type { Chapter, Unit } from '../../shared/panels';
 import { annualLink, planningPath } from '../../shared/workbench';
@@ -19,7 +18,7 @@ const auditLabels: Record<string, string> = {
 
 function TransferMenu({ label, children }: React.PropsWithChildren<{ label: string }>) {
   return <Popover>
-    <PopoverTrigger asChild><Button variant="outline">{label}</Button></PopoverTrigger>
+    <PopoverTrigger asChild><Button size="sm" variant="outline">{label}</Button></PopoverTrigger>
     <PopoverContent align="end" aria-label={label} className="plan-download-menu">{children}</PopoverContent>
   </Popover>;
 }
@@ -93,7 +92,7 @@ function ChapterBody({ unit, section, container, refresh }: {
         <div className="plan-chapter-label">
           <div className="plan-annual-title">
             <h2>{displaySectionNumber(chapter.number)} {chapter.title}</h2>
-            <span className="plan-section-status" data-tone={sectionTone(chapter.status)}>{chapter.status}</span>
+            <Badge variant="secondary" className="plan-section-status" data-tone={sectionTone(chapter.status)}>{chapter.status}</Badge>
           </div>
           {!!chapter.providers?.length && <p className="plan-muted">责任角色 · {chapter.providers.map(planningProvider).join('、')}</p>}
           {chapter.deadline && <p className="plan-muted">截止 {chapter.deadline}</p>}
@@ -108,11 +107,11 @@ function ChapterBody({ unit, section, container, refresh }: {
           {chapter.tables.length > 0 && (editableTables.length > 1
             ? <TransferMenu label="上传">{editableTables.map(table =>
               <PopoverClose asChild key={table.index}>
-                <Button variant="outline" onClick={() => setUpload(table.index)}>{table.name}</Button>
+                <Button size="sm" variant="outline" onClick={() => setUpload(table.index)}>{table.name}</Button>
               </PopoverClose>)}</TransferMenu>
-            : <Button variant="outline" disabled={!editableTables.length} onClick={() => setUpload(editableTables[0]?.index)}>上传</Button>)}
-          <Button variant="outline" onClick={() => showHistory(true)}>记录</Button>
-          {chapter.canConfirm && <Button variant="default" disabled={confirming} onClick={() => void confirm()}>确认本章</Button>}
+            : <Button size="sm" variant="outline" disabled={!editableTables.length} onClick={() => setUpload(editableTables[0]?.index)}>上传</Button>)}
+          <Button size="sm" variant="outline" onClick={() => showHistory(true)}>记录</Button>
+          {chapter.canConfirm && <Button size="sm" variant="default" disabled={confirming} onClick={() => void confirm()}>确认本章</Button>}
         </div>
       </header>
       {error && <Alert variant="destructive">{error}</Alert>}
@@ -172,7 +171,7 @@ export function AnnualWorkspace({ line, requested, container, navigate }: {
         description={<>已确认 {sections.filter(({ status }) => status === '已确认').length} / {sections.length} 章</>}
         actions={<>
           <a className="plan-annual-back" href={planningPath} aria-label="返回年度计划总览">返回年度计划</a>
-          <Button variant="outline" onClick={() => showDrafts(true)}>草稿 {draftCount}</Button>
+          <Button size="sm" variant="outline" onClick={() => showDrafts(true)}>草稿 {draftCount}</Button>
         </>} />
       <section className="plan-unit-summary">
         <AnnualReview line={unit.id} container={container} compact

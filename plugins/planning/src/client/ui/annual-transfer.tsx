@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
-import { Input } from './page';
-import { Label, Alert, Button } from '@soundworkbench/workbench-kit';
+import { Input, Label, Alert, Button } from '@soundworkbench/workbench-kit';
 import { strFromU8, unzipSync } from 'fflate';
 import readXlsx, { type CellValue } from 'read-excel-file';
 import type { GridEdit } from '../../shared/legacy/planning-cell-grid';
@@ -29,7 +28,7 @@ export function AnnualDownload({ input, children }: React.PropsWithChildren<{ in
     } finally { setWorking(false); }
   };
   return <span className="plan-download-action">
-    <Button variant="outline" disabled={working} aria-busy={working} onClick={() => void download()}>{children}</Button>
+    <Button size="sm" variant="outline" disabled={working} aria-busy={working} onClick={() => void download()}>{children}</Button>
     {error && <Alert variant="destructive">{error}</Alert>}
   </span>;
 }
@@ -121,7 +120,7 @@ export function AnnualUpload({ table, line, section, container, save, close }: {
       {error && <Alert variant="destructive">{error}</Alert>}
       <div className="plan-controls">
         <DialogClose disabled={working}>取消</DialogClose>
-        <Button variant="default" type="submit" disabled={!file || working}>{working ? '正在上传…' : '上传并保存'}</Button>
+        <Button size="sm" variant="default" type="submit" disabled={!file || working}>{working ? '正在上传…' : '上传并保存'}</Button>
       </div>
     </form>
   </Dialog>;

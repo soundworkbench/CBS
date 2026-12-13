@@ -1,5 +1,5 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { Button, WorkbenchDataGrid, WorkbenchPagination } from '@soundworkbench/workbench-kit';
+import { Button, WorkbenchDataGrid, WorkbenchDataTable, WorkbenchPagination } from '@soundworkbench/workbench-kit';
 import type { ColDef, RowDoubleClickedEvent, GridApi } from 'ag-grid-community';
 import type { Table } from '../../shared/panels';
 import { DataTableToolbar, type ToolbarProps } from './page';
@@ -22,6 +22,7 @@ export function Grid<T extends object>({
   const [count, setCount] = useState(rows.length);
   const [offset, setOffset] = useState(0);
   const grid = useRef<GridApi<T>>();
+  const sizedColumns = useMemo(() => columns.map(sizeHeading), [columns]);
   // Growth chapter grids follow the reconciliation search above them.
   const toolbar = filter === undefined || search !== undefined;
   const paged = toolbar && rows.length > pageSize;
@@ -38,10 +39,10 @@ export function Grid<T extends object>({
     {container && <WorkbenchDataGrid<T> label={label} height={height ?? 'auto'}
       domLayout={height === undefined ? 'autoHeight' : 'normal'}
       defaultColDef={{
-        sortable: true, resizable: true, filter: 'agTextColumnFilter', flex: 1, minWidth: 100,
+        sortable: true, resizable: true, filter: 'agTextColumnFilter', flex: 1, minWidth: 112,
         cellClass: ({ value, colDef }) => typeof value === 'number' || colDef.filter === 'agNumberColumnFilter' ? 'plan-grid-number' : undefined,
       }}
-      columnDefs={columns}
+      columnDefs={sizedColumns}
       rowData={rows}
       getRowId={({ data }) => rowId(data)}
       quickFilterText={filter ?? query}
@@ -67,10 +68,52 @@ const numericHeading = /^(?:20\d{2}(?:年|[（(].*)?|基准年|本年|增长|年
 const numericValue = /^[+−-]?(?:\d[\d,]*(?:\.\d+)?|\.\d+)\s*(?:%|％|万元|亿元|元|万|亿)?$/;
 const empty = /^[\s—–-]*$/;
 
+// Leave space for padding, sort order and (by default) the filter button.
+export function sizeHeading<T>(column: ColDef<T>): ColDef<T> {
+  const header = column.headerName ?? '';
+  const filter = column.filter !== false;
+  const compact = header.length <= 4 || (shortHeading.test(header) && header.length <= 8);
+  const textWidth = Array.from(header).reduce((width, char) => width + (/^[ -~]$/.test(char) ? 8 : 16), 0);
+  const minWidth = Math.max(column.minWidth ?? 0, filter ? 112 : 88,
+    (compact ? textWidth : Math.min(textWidth, 112)) + (filter ? 80 : 56));
+  return {
+    ...column, minWidth, wrapHeaderText: !compact, autoHeaderHeight: true,
+    ...(column.width != null && { width: Math.max(column.width, minWidth) }),
+    ...(column.maxWidth != null && { maxWidth: Math.max(column.maxWidth, minWidth) }),
+  };
+}
+
+function StaticChapter({ table, name, muteEmpty }: { table: Table; name: string; muteEmpty: boolean }) {
+  return <div className="plan-static-chapter">
+    <WorkbenchDataTable<GridRow> label={name} rows={table.rows} rowKey={row => row.key} pagination={null}
+      columns={table.columns.map((header, index) => ({
+        key: String(index), header, sortable: false,
+        cell: row => {
+          const value = row.cells[index] ?? '';
+          const blank = muteEmpty && empty.test(value);
+          const difference = /差额|缺口/.test(header) && /[1-9]/.test(value);
+          return <span data-total={row.total} data-pending={row.marks[index]?.pending}
+            data-empty={blank} data-difference={difference} data-number={numericValue.test(value.trim())}>
+            {blank ? '—' : value}
+          </span>;
+        },
+      }))} />
+  </div>;
+}
+
 export function ChapterGrid({ table, name, filter, actions, onEdit, onDetail, wrap = false, flow = table.rows.length <= 25, muteEmpty = false }: {
   table: Table; name: string; filter?: string; actions?: React.ReactNode; wrap?: boolean; flow?: boolean; muteEmpty?: boolean;
   onEdit?: (row: GridRow) => void; onDetail?: (row: GridRow) => void;
 }) {
+  const displayOnly = !onEdit && !onDetail && !actions && filter === undefined;
+  if (displayOnly && table.rows.length > 0 && table.rows.length <= 10) {
+    return <StaticChapter table={table} name={name} muteEmpty={muteEmpty} />;
+  }
+  return <InteractiveChapter {...{ table, name, filter, actions, onEdit, onDetail, wrap, flow, muteEmpty }} />;
+}
+
+function InteractiveChapter({ table, name, filter, actions, onEdit, onDetail, wrap, flow, muteEmpty = false }:
+  React.ComponentProps<typeof ChapterGrid>) {
   const columns = useMemo<ColDef<GridRow>[]>(() => {
     const definitions = table.columns.map<ColDef<GridRow>>((header, index) => {
       const short = shortHeading.test(header);
@@ -79,9 +122,8 @@ export function ChapterGrid({ table, name, filter, actions, onEdit, onDetail, wr
       const numeric = numericHeading.test(header) || (!short && !long && values.length > 0 && values.every((value) => numericValue.test(value.trim())));
       return {
         colId: String(index), headerName: header, wrapText: wrap, autoHeight: wrap,
-        wrapHeaderText: true, autoHeaderHeight: true,
-        ...(short ? { width: header.length <= 2 ? 72 : 98, minWidth: 68, flex: 0 }
-          : { minWidth: numeric ? 85 : long ? 136 : 100, flex: numeric ? 1 : long ? 2.35 : 1.3 }),
+        ...(short ? { width: 112, flex: 0 }
+          : { minWidth: long ? 136 : 112, flex: numeric ? 1 : long ? 2.35 : 1.3 }),
         type: numeric ? 'numericColumn' : undefined,
         cellClass: numeric ? 'plan-grid-number' : undefined,
         valueGetter: ({ data }) => data?.cells[index] ?? '',
@@ -96,9 +138,9 @@ export function ChapterGrid({ table, name, filter, actions, onEdit, onDetail, wr
       };
     });
     if (onDetail) definitions.push({
-      colId: 'detail', headerName: '操作', pinned: 'right', width: 64, minWidth: 64, maxWidth: 64,
+      colId: 'detail', headerName: '操作', pinned: 'right', width: 88, minWidth: 88, maxWidth: 88,
       sortable: false, filter: false, resizable: false, flex: 0,
-      cellRenderer: ({ data }: { data?: GridRow }) => data && <Button variant="ghost" type="button" className="plan-grid-detail"
+      cellRenderer: ({ data }: { data?: GridRow }) => data && <Button size="sm" variant="link" type="button"
         onClick={() => onDetail(data)}>详情</Button>,
     });
     return definitions;

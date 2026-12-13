@@ -1,13 +1,12 @@
-import { EmptyState } from '@soundworkbench/workbench-kit';
+import { Select, WorkbenchPageHeader, Badge, EmptyState } from '@soundworkbench/workbench-kit';
 import React, { useState } from 'react';
-import { DataTableToolbar, Select, WorkbenchPageHeader } from '../ui/page';
-import { StatusBadge } from '../ui/cards';
+import { DataTableToolbar } from '../ui/page';
 import type { TechStatus } from '../../shared/panels';
 import { planningPath } from '../../shared/workbench';
 import { DataState, useData } from '../api';
 
 import organization from '../../shared/default-organization.json';
-const tones: Record<TechStatus, string> = { 未掌握: 'red', 需迭代: 'yellow', 已成熟: 'green', 规划方向: 'gray' };
+const tones: Record<TechStatus, string> = { 未掌握: 'danger', 需迭代: 'warning', 已成熟: 'success', 规划方向: 'neutral' };
 const shelf = planningPath + '/products/catalog/cbb';
 
 export function TechTreePanel() {
@@ -43,8 +42,8 @@ export function TechTreePanel() {
                 <strong>{technology.name}</strong>
                 <div className="plan-tech-status">
                   {technology.statuses.length ? technology.statuses.map((status) =>
-                    <span className="plan-pill" key={status} data-tone={tones[status]}>{status}</span>) :
-                    <span className="plan-pill" data-tone="gray">待评价</span>}
+                    <Badge key={status} variant={status === '未掌握' ? 'destructive' : 'outline'} data-tone={tones[status]}>{status}</Badge>) :
+                    <Badge variant="secondary">待评价</Badge>}
                 </div>
                 {technology.subtechnologies.length > 0 && <details>
                   <summary>子技术（{technology.subtechnologies.length}）</summary>
@@ -70,7 +69,7 @@ export function TechTreePanel() {
       <section>
         <DataState load={cbb}>{({ available, items }) => <>
           <header className="plan-overview-heading">
-            <h2>CBB</h2><StatusBadge status={available ? 'online' : 'warning'}>{available ? 'SAP BOM' : '规划基线'}</StatusBadge>
+            <h2>CBB</h2><Badge variant="outline" data-tone={available ? 'online' : 'warning'}>{available ? 'SAP BOM' : '规划基线'}</Badge>
           </header>
           <ul>{items.slice(0, 7).map(({ id, name, sap, grade, finished, boms }) => <li key={id + ':' + name}>
             <a href={shelf + '?q=' + encodeURIComponent(sap ?? id)}><strong>{name}</strong></a>

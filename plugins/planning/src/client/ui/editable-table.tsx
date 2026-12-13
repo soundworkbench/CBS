@@ -1,10 +1,9 @@
 import React, { useCallback, useEffect, useId, useState } from 'react';
-import { Alert, Textarea, Button } from '@soundworkbench/workbench-kit';
+import { Select, Alert, Textarea, Button } from '@soundworkbench/workbench-kit';
 import type { GridEdit, GridRow } from '../../shared/legacy/planning-cell-grid';
 import type { Chapter, Table, Unit } from '../../shared/panels';
 import { errorMessage, usePlanningApi } from '../api';
 import { ChapterGrid } from './grid';
-import { Select } from './page';
 import { Label } from './label';
 import { Dialog, DialogClose } from './dialog';
 
@@ -106,7 +105,7 @@ export function EditableTable({ table, unit, chapter, container, onSaved, detail
       : <p className="plan-muted" role="status">{feedback.message}</p>)}
     <ChapterGrid table={current} name={current.name} wrap={details} flow={details} onDetail={details ? detail : undefined}
       onEdit={details ? detail : current.editable && !working ? start : undefined}
-      actions={<>
+      actions={(tools || current.editable) && <>
         {tools?.(current, update)}
         {current.editable && <>
           {current.free && <Button variant="outline" onClick={() => void add()} disabled={working}>添加行</Button>}

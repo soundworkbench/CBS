@@ -1,6 +1,6 @@
 import React, { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { DataTableToolbar, WorkbenchPageHeader, RouteTabs, Select, type ToolbarProps } from '../ui/page';
-import { Label, EmptyState, Button, Switch } from '@soundworkbench/workbench-kit';
+import { DataTableToolbar, RouteTabs, type ToolbarProps } from '../ui/page';
+import { WorkbenchPageHeader, Select, Label, EmptyState, Button, Switch } from '@soundworkbench/workbench-kit';
 import { Card } from '../ui/cards';
 import { ARCHITECTURE_VIEWS, NODE_KINDS, NODE_KIND_LABELS, PARENT_KIND, type NodeKind, type ResolvedNode } from '../../shared/legacy/architecture-version';
 import type { CompanyArchitecture } from '../../shared/panels';
@@ -159,10 +159,10 @@ function ArchitectureViewport({ controls, details, hasGraph, children }: React.P
     <DataTableToolbar {...controls}>
       {hasGraph && <div className="plan-waist-tools" role="group" aria-label="架构图平移与缩放">
         <Label className="plan-choice"><Switch checked={pan} onCheckedChange={setPan} />平移</Label>
-        <Button variant="ghost" type="button" aria-label="缩小架构图" disabled={zoom <= 65} onClick={() => setZoom(Math.max(65, zoom - 15))}>−</Button>
-        <Button variant="ghost" type="button" aria-label={`重置架构图缩放，当前 ${zoom}%`} title="适合窗口"
+        <Button size="sm" variant="ghost" type="button" aria-label="缩小架构图" disabled={zoom <= 65} onClick={() => setZoom(Math.max(65, zoom - 15))}>−</Button>
+        <Button size="sm" variant="ghost" type="button" aria-label={`重置架构图缩放，当前 ${zoom}%`} title="适合窗口"
           onClick={() => { fitGraph(); setZoom(undefined); }}>{zoom}%</Button>
-        <Button variant="ghost" type="button" aria-label="放大架构图" disabled={zoom >= 145} onClick={() => setZoom(Math.min(145, zoom + 15))}>+</Button>
+        <Button size="sm" variant="ghost" type="button" aria-label="放大架构图" disabled={zoom >= 145} onClick={() => setZoom(Math.min(145, zoom + 15))}>+</Button>
       </div>}
     </DataTableToolbar>
     {details}
@@ -213,7 +213,7 @@ function ArchitectureContent({ data, company }: { data: CompanyArchitecture; com
   }, { added: 0, changed: 0, removed: 0, stale: 0 });
 
   function nodeButton(node: Node, head = false) {
-    return <Button variant="ghost" type="button" className="plan-waist-node" key={node.key} data-head={head} data-change={version === 'changes' ? node.change : undefined}
+    return <Button size="sm" variant="ghost" type="button" className="plan-waist-node" key={node.key} data-head={head} data-change={version === 'changes' ? node.change : undefined}
       aria-pressed={node.key === selection} data-related={related.has(node.key)}
       onClick={() => select(node.key === selection ? '' : node.key)} title={node.note || node.name}>
       {node.name}{version === 'changes' && node.change && <small>{changeLabels[node.change]}</small>}
@@ -225,7 +225,7 @@ function ArchitectureContent({ data, company }: { data: CompanyArchitecture; com
     filters: <>
       <Select label="节点类型" value={kind} onValueChange={next => setKind(next)}
         options={[{ value: '', label: '全部节点类型' }, ...NODE_KINDS.map(item => ({ value: item, label: NODE_KIND_LABELS[item] }))]} />
-      {selected && <Button variant="ghost" onClick={() => select('')}>清除高亮</Button>}
+      {selected && <Button size="sm" variant="ghost" onClick={() => select('')}>清除高亮</Button>}
     </>,
     onReset: kind ? () => setKind('') : undefined,
     summary: `匹配 ${shown.length} / ${nodes.length} 个节点`,
@@ -262,7 +262,7 @@ function ArchitectureContent({ data, company }: { data: CompanyArchitecture; com
               return <div className="plan-waist-group" key={key}>
                 {head ? nodeButton(head, true) : <h3>{label}</h3>}
                 {(open ? visible : [...visible, ...extra]).map((node) => nodeButton(node))}
-                {items.length > previewCount && <Button variant="ghost" className="plan-waist-more" type="button" aria-expanded={open}
+                {items.length > previewCount && <Button size="sm" variant="ghost" className="plan-waist-more" type="button" aria-expanded={open}
                   aria-label={(open ? '收起' : '展开') + label} onClick={() =>
                     setExpanded((current) => open ? current.filter((id) => id !== key) : [...current, key])}>
                   <Chevron open={!open} />

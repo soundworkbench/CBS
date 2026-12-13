@@ -292,12 +292,16 @@ describe('planning workbench NocoBase actions', () => {
   });
 
   it('persists owner edits and their audit with revision checks and locked cells', async () => {
+    const previous = await invoke('overview');
+    expect(await invoke('overview')).toBe(previous);
+    await expect(invoke('overview', {}, { id: 5, role: 'member' })).rejects.toMatchObject({ status: 403 });
     const input = { line: 'P1', section: '5.7', table: 0, revision: 0, edit: { operation: 'set_cells', cells: [{ row: 't0', col: 3, value: '900' }] } };
     await expect(invoke('saveTable', input, { method: 'POST' })).rejects.toMatchObject({ status: 403 });
     await expect(invoke('saveTable', { ...input, edit: { operation: 'set_cells', cells: [{ row: 't1', col: 3, value: '900' }] } },
       { id: 2, method: 'POST' })).rejects.toMatchObject({ status: 400 });
     await expect(invoke('saveTable', input, { id: 2, method: 'POST' })).resolves.toMatchObject({ revision: 1, rows: [{ cells: ['1','测试科目','','900'] }, expect.any(Object)] });
     await expect(invoke('saveTable', input, { id: 2, method: 'POST' })).rejects.toMatchObject({ status: 409 });
+    expect(await invoke('overview')).not.toBe(previous);
     const audit = await fixture.db.query('SELECT actor_name,operation,after_value FROM planning.plan_table_content_audit');
     expect(audit).toMatchObject([{ actor_name: '合成用户', operation: 'set_cells', after_value: { t0: { cells: { 3: { v: '900' } } } } }]);
     const budget = await invoke('budget', { line: 'P1' }, { id: 2 });
