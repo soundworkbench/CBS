@@ -74,7 +74,7 @@ it('preserves owner edits and active version precedence across lines', async () 
   expect(await search('新增改名', 1)).toEqual([
     { id: 'model:L1:A+1', label: '新增改名', path: '/planning/products/catalog?line=L1&model=A%2B1', detail: '产品型号' },
   ]);
-  expect((await search('el-', 2)).map(({ id }) => id)).toEqual(['model:L1:P2', 'model:L1:P3']);
+  expect((await search('p1-', 2)).map(({ id }) => id)).toEqual(['model:L1:P2', 'model:L1:P3']);
   expect(await search('测试组件9')).toEqual([]);
 });
 

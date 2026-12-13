@@ -130,7 +130,8 @@ it('edits an annual table in the scoped dialog and submits the displayed revisio
     fireEvent.click(await screen.findByRole('button', { name: '填写表格' }));
     const dialog = await screen.findByRole('dialog');
     expect(boundary.contains(dialog)).toBe(true);
-    fireEvent.change(within(dialog).getByLabelText('选择行'), { target: { value: 't0' } });
+    fireEvent.keyDown(within(dialog).getByRole('combobox', { name: '选择行' }), { key: 'ArrowDown' });
+    fireEvent.click(await within(dialog).findByRole('option', { name: /第 1 行/ }));
     expect(within(dialog).getByLabelText('金额').closest('.plan-form-grid')).toBeTruthy();
     expect(within(dialog).getByRole('button', { name: '保存修改' }).closest('.plan-form-grid')).toBeNull();
     fireEvent.change(within(dialog).getByLabelText('金额'), { target: { value: '350' } });

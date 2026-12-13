@@ -47,7 +47,7 @@ beforeEach(async () => {
       ('P1','product_line','3.1',0,1,'[{"key":"t0","cells":{"2":{"v":"100","src":"owner"}}},{"key":"t1","cells":{"2":{"v":"110","src":"owner"}}}]'),
       ('P1','product_line','3.15',1,1,'[{"key":"t1","cells":{"5":{"v":"90","src":"owner"}}}]');
     INSERT INTO planning.plan_assets (kind, legacy_key, title, markdown, unit_id)
-      VALUES ('document', 'el-note', '年度指引', '评审时的正文', 'P1');
+      VALUES ('document', 'line-note', '年度指引', '评审时的正文', 'P1');
   `);
 
   // The NocoBase 2.2.57 model sync removes defaults for physical fields without model defaults.
@@ -133,7 +133,7 @@ it('validates current targets, reviews, freezes, reopens and preserves publicati
   await expect(transition(2, 'approve', 1)).rejects.toMatchObject({ status: 409 });
   expect(await count()).toBe(1);
 
-  await db.query("UPDATE planning.plan_assets SET markdown = '评审后的源数据变更' WHERE legacy_key = 'el-note'");
+  await db.query("UPDATE planning.plan_assets SET markdown = '评审后的源数据变更' WHERE legacy_key = 'line-note'");
   const locked = await transition(2, 'approve', 3);
   expect(locked).toMatchObject({ applied: true, state: { status: 'locked', version: 1, revision: 4, canReopen: true } });
   if (!locked.applied || !locked.state.snapshotId) throw new Error('snapshot was not published');
