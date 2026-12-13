@@ -127,7 +127,7 @@ export function PartEngineeringAvlAndTags({
                   borderRadius: 999,
                   border: active ? `1px solid ${TEXT_PRIMARY}` : BORDER_SUBTLE,
                   backgroundColor: active ? TEXT_PRIMARY : SURFACE_BASE,
-                  color: active ? 'var(--cs-on-brand)' : TEXT_SECONDARY,
+                  color: active ? 'var(--primary-foreground)' : TEXT_SECONDARY,
                   fontSize: 11,
                   cursor: readOnly ? 'default' : 'pointer',
                 }}

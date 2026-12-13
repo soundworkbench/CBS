@@ -1,3 +1,4 @@
+import { Button, WorkbenchPageHeader } from '@soundworkbench/workbench-kit/patterns';
 import { TabList } from '../ui/TabList';
 import React, { useCallback, useEffect, useState } from 'react';
 import type { APIClientLike } from '@nocobase/client';
@@ -22,6 +23,7 @@ export interface GtmHubViewProps {
    * Controlled sub-tab for direct Sidebar menu integration (`gtm-launch` | `gtm-value-prop` | `gtm-sales-kit` | `gtm-first-orders`).
    */
   canWrite?: boolean;
+  onToggleMobileNav?: () => void;
   activeSubTab?: GtmSubTab;
   navigationInSidebar?: boolean;
   defaultSubTab?: GtmSubTab;
@@ -59,6 +61,7 @@ const GTM_TAB_META: ReadonlyArray<{
 
 export const GtmHubView: React.FC<GtmHubViewProps> = ({
   canWrite = true,
+  onToggleMobileNav,
   activeSubTab,
   navigationInSidebar = false,
   defaultSubTab = 'gtm-launch',
@@ -113,25 +116,19 @@ export const GtmHubView: React.FC<GtmHubViewProps> = ({
       data-gtm-hub-root="true"
       data-gtm-active-subtab={currentTab}
     >
-      {/* Top KPI Summary Strip */}
+      <WorkbenchPageHeader
+        title={navigationInSidebar ? `GTM · ${GTM_SUB_TAB_LABELS[currentTab]}` : 'GTM 商业化与上市协同中心'}
+        description={navigationInSidebar ? undefined : activeMeta.subtitle}
+        actions={<>
+          {onToggleMobileNav && <button type="button" className="ops-icon-btn ops-mobile-toggle"
+            aria-label="展开导航菜单" onClick={onToggleMobileNav}>☰</button>}
+          {!navigationInSidebar && <Button variant="outline" disabled={summaryLoading}
+            aria-busy={summaryLoading} onClick={() => void loadSummary()}>
+            <RefreshCw style={styles.icon} />刷新总览
+          </Button>}
+        </>}
+      />
       {!navigationInSidebar && <div style={styles.card}>
-        <div style={styles.split}>
-          <div>
-            <h1 style={styles.pageTitle}>GTM 商业化与上市协同中心</h1>
-            <p style={styles.caption}>{activeMeta.subtitle}</p>
-          </div>
-          <button
-            type="button"
-            disabled={summaryLoading}
-            aria-busy={summaryLoading}
-            onClick={() => void loadSummary()}
-            style={gtmButton('neutral', summaryLoading)}
-          >
-            <RefreshCw style={styles.icon} />
-            刷新总览
-          </button>
-        </div>
-
         <div style={{ ...gtmGrid(150), marginTop: 12 }}>
           <div style={styles.metric}>
             <div style={styles.small}>上市计划与 GA 就绪度</div>

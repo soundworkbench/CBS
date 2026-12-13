@@ -1,3 +1,4 @@
+import { Table } from '@soundworkbench/workbench-kit/patterns';
 import { RdSelect } from '../ui/RdSelect';
 import { TabList } from '../ui/TabList';
 import React from 'react';
@@ -144,8 +145,8 @@ export function PlmSapBoundary({
         className="plm-bar plm-bar--subhead"
         style={{
           padding: '8px 14px',
-          background: 'var(--cs-surface)',
-          border: '1px solid var(--cs-border)',
+          background: 'var(--card)',
+          border: '1px solid var(--border)',
           borderRadius: 10,
         }}
       >
@@ -308,68 +309,66 @@ export function PlmSapBoundary({
           </div>
         )}
 
-        <div className="cs-table-wrap">
-          <table className="cs-table" data-plm-table="sap-queue">
-            <thead>
+        <Table className="cs-table" data-plm-table="sap-queue">
+          <thead>
+            <tr>
+              <th>任务单号</th>
+              <th>抛转对象</th>
+              <th>模式</th>
+              <th>合规校验项</th>
+              <th>状态</th>
+              <th>SAP 凭证 / 时间</th>
+            </tr>
+          </thead>
+          <tbody>
+            {jobs.length === 0 ? (
               <tr>
-                <th>任务单号</th>
-                <th>抛转对象</th>
-                <th>模式</th>
-                <th>合规校验项</th>
-                <th>状态</th>
-                <th>SAP 凭证 / 时间</th>
+                <td colSpan={6} className="plm-empty">
+                  暂无 SAP 校验或抛转记录，可在上方选择实时 SAP BOM 或 ECN 运行预检
+                </td>
               </tr>
-            </thead>
-            <tbody>
-              {jobs.length === 0 ? (
-                <tr>
-                  <td colSpan={6} className="plm-empty">
-                    暂无 SAP 校验或抛转记录，可在上方选择实时 SAP BOM 或 ECN 运行预检
+            ) : (
+              jobs.map((job) => (
+                <tr key={job.id} data-plm-sap-job={job.id}>
+                  <td>
+                    <span className="plm-code">{job.id}</span>
+                  </td>
+                  <td>
+                    <strong>{job.targetLabel}</strong>
+                    <small>{job.message}</small>
+                  </td>
+                  <td className="plm-muted">
+                    {job.mode === 'dry_run' ? '预检' : '正式抛转'}
+                  </td>
+                  <td>
+                    <div className="plm-checks-row">
+                      {job.checks.map((c) => (
+                        <span
+                          key={c.code}
+                          className={`plm-check-pill ${
+                            c.passed
+                              ? 'plm-check-pill--pass'
+                              : c.severity === 'warning'
+                                ? 'plm-check-pill--warn'
+                                : 'plm-check-pill--fail'
+                          }`}
+                          title={c.detail}
+                        >
+                          {c.passed ? '✓' : '✕'} {c.label}
+                        </span>
+                      ))}
+                    </div>
+                  </td>
+                  <td>{renderJobStatusBadge(job.status)}</td>
+                  <td>
+                    <span className="plm-code">{job.sapDocNo ?? '待回执'}</span>
+                    <small>{formatTimeShort(job.requestedAt)}</small>
                   </td>
                 </tr>
-              ) : (
-                jobs.map((job) => (
-                  <tr key={job.id} data-plm-sap-job={job.id}>
-                    <td>
-                      <span className="plm-code">{job.id}</span>
-                    </td>
-                    <td>
-                      <strong>{job.targetLabel}</strong>
-                      <small>{job.message}</small>
-                    </td>
-                    <td className="plm-muted">
-                      {job.mode === 'dry_run' ? '预检' : '正式抛转'}
-                    </td>
-                    <td>
-                      <div className="plm-checks-row">
-                        {job.checks.map((c) => (
-                          <span
-                            key={c.code}
-                            className={`plm-check-pill ${
-                              c.passed
-                                ? 'plm-check-pill--pass'
-                                : c.severity === 'warning'
-                                  ? 'plm-check-pill--warn'
-                                  : 'plm-check-pill--fail'
-                            }`}
-                            title={c.detail}
-                          >
-                            {c.passed ? '✓' : '✕'} {c.label}
-                          </span>
-                        ))}
-                      </div>
-                    </td>
-                    <td>{renderJobStatusBadge(job.status)}</td>
-                    <td>
-                      <span className="plm-code">{job.sapDocNo ?? '待回执'}</span>
-                      <small>{formatTimeShort(job.requestedAt)}</small>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
+              ))
+            )}
+          </tbody>
+        </Table>
       </section>
 
       {/* Section 2: Compact 4-System Boundary Architecture Grid */}

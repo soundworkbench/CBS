@@ -257,7 +257,7 @@ export const ParametricSearchPanel: React.FC<ParametricSearchPanelProps> = ({
             data-testid="batch-parse-summary"
             style={{
               ...CARD_STYLE,
-              backgroundColor: 'var(--cs-subtle)',
+              backgroundColor: 'var(--muted)',
               padding: '10px 12px',
               fontSize: 12,
               color: TEXT_SECONDARY,
@@ -283,7 +283,7 @@ export const ParametricSearchPanel: React.FC<ParametricSearchPanelProps> = ({
               fontSize: 12,
               color: 'var(--cs-danger-fg)',
               backgroundColor: 'var(--cs-danger-bg)',
-              border: '1px solid var(--cs-border)',
+              border: '1px solid var(--border)',
               borderRadius: 8,
               padding: '8px 10px',
             }}

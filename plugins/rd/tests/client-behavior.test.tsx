@@ -552,6 +552,8 @@ describe('1. 4-group sidebar routing, CBB Shelf, Insights, 6 PLM sub-menus & ove
     expect(container.querySelector('#topBar, .ops-topbar')).toBeNull();
     expect(container.querySelector('main h1')?.textContent).toBe('研发流程');
     expect(container.querySelector('main #projSwitcher')).not.toBeNull();
+    expect(container.querySelector('main .sw-page-header #projSwitcher')).toBeNull();
+    expect(container.querySelector('main .sw-table-toolbar #roleFilterSel')).toBeTruthy();
     expect(container.querySelector('main #btnRefreshProject')).not.toBeNull();
     expect(container.querySelector('main #roleFilterSel')).not.toBeNull();
     act(() => container.querySelector<HTMLButtonElement>('[data-fmode="l3"]')!.click());
@@ -2097,6 +2099,9 @@ describe('7. v2.2.63 CbbShelfView & InsightsView interactive behavior', () => {
     await act(async () => {
       container.querySelector<HTMLButtonElement>('[data-insights-subtab="issues"]')!.click();
     });
+    expect(container.querySelectorAll('[data-insights-view] .sw-stat-card')).toHaveLength(5);
+    expect(container.querySelector('[data-insights-panel] .sw-table-toolbar')).toBeTruthy();
+    expect(container.querySelector('[data-insights-panel] .sw-data-table table')).toBeTruthy();
     expect(container.querySelectorAll('tr[data-insight-row]')).toHaveLength(1);
     expect(container.querySelectorAll('input[type="search"]')).toHaveLength(1);
     expect(summaries.at(-1)).toBe(1);

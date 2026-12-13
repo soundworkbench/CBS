@@ -1,3 +1,4 @@
+import { Table } from '@soundworkbench/workbench-kit/patterns';
 import { RdSelect } from '../ui/RdSelect';
 import React, { useMemo, useState } from 'react';
 import { AlertTriangle, GitBranch, Plus, Trash2 } from 'lucide-react';
@@ -254,80 +255,78 @@ export const RoadmapDepsSection: React.FC<RoadmapDepsSectionProps> = ({
           </div>
         )}
 
-        <div style={{ overflowX: 'auto' }}>
-          <table style={tableStyle}>
-            <thead>
+        <Table style={tableStyle}>
+          <thead>
+            <tr>
+              <th style={thStyle}>上游项目 / 里程碑</th>
+              <th style={thStyle}>下游项目 / 受影响里程碑</th>
+              <th style={thStyle}>依赖类型</th>
+              <th style={thStyle}>风险等级</th>
+              <th style={thStyle}>延期传导告警</th>
+              <th style={thStyle}>操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            {items.length === 0 ? (
               <tr>
-                <th style={thStyle}>上游项目 / 里程碑</th>
-                <th style={thStyle}>下游项目 / 受影响里程碑</th>
-                <th style={thStyle}>依赖类型</th>
-                <th style={thStyle}>风险等级</th>
-                <th style={thStyle}>延期传导告警</th>
-                <th style={thStyle}>操作</th>
+                <td colSpan={6} style={{ ...tdStyle, textAlign: 'center', color: CL_TOKENS.textSecondary, padding: 20 }}>
+                  暂无跨项目路标依赖，点击右上角「新增跨项目依赖」建立 CBB/认证/里程碑红线。
+                </td>
               </tr>
-            </thead>
-            <tbody>
-              {items.length === 0 ? (
-                <tr>
-                  <td colSpan={6} style={{ ...tdStyle, textAlign: 'center', color: CL_TOKENS.textSecondary, padding: 20 }}>
-                    暂无跨项目路标依赖，点击右上角「新增跨项目依赖」建立 CBB/认证/里程碑红线。
-                  </td>
-                </tr>
-              ) : (
-                items.map((dep) => {
-                  const alert = alertByDepId.get(dep.id);
-                  const risk = RISK_LABELS[dep.risk_level];
-                  const isRed = Boolean(alert?.redline_alert);
-                  return (
-                    <tr
-                      key={dep.id}
-                      style={isRed ? { background: CL_TOKENS.dangerSoft } : undefined}
-                    >
-                      <td style={tdStyle}>
-                        <div style={{ fontWeight: 600 }}>{alert?.upstream_project_name ?? `项目#${dep.upstream_project_id}`}</div>
-                        <div style={{ fontSize: 11.5, color: CL_TOKENS.textSecondary }}>{dep.upstream_milestone}</div>
-                      </td>
-                      <td style={tdStyle}>
-                        <div style={{ fontWeight: 600, color: isRed ? CL_TOKENS.danger : CL_TOKENS.textPrimary }}>
-                          {alert?.downstream_project_name ?? `项目#${dep.downstream_project_id}`}
-                        </div>
-                        <div style={{ fontSize: 11.5, color: isRed ? CL_TOKENS.danger : CL_TOKENS.textSecondary }}>
-                          {dep.downstream_milestone}
-                        </div>
-                      </td>
-                      <td style={tdStyle}>
-                        <span style={badgeStyle('neutral')}>{DEP_TYPE_LABELS[dep.dependency_type]}</span>
-                      </td>
-                      <td style={tdStyle}>
-                        <span style={badgeStyle(risk.tone)}>{risk.label}</span>
-                      </td>
-                      <td style={tdStyle}>
-                        {isRed ? (
-                          <span style={badgeStyle('danger')}>
-                            红线延期 +{alert?.propagated_delay_days} 天
-                          </span>
-                        ) : (
-                          <span style={badgeStyle('success')}>正常按期</span>
-                        )}
-                      </td>
-                      <td style={tdStyle}>
-                        <button
-                          type="button"
-                          style={secondaryBtnStyle(busy)}
-                          disabled={busy}
-                          onClick={() => void onDelete(dep.id)}
-                          aria-label={`移除依赖 ${dep.id}`}
-                        >
-                          <Trash2 size={12} /> 移除
-                        </button>
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
+            ) : (
+              items.map((dep) => {
+                const alert = alertByDepId.get(dep.id);
+                const risk = RISK_LABELS[dep.risk_level];
+                const isRed = Boolean(alert?.redline_alert);
+                return (
+                  <tr
+                    key={dep.id}
+                    style={isRed ? { background: CL_TOKENS.dangerSoft } : undefined}
+                  >
+                    <td style={tdStyle}>
+                      <div style={{ fontWeight: 600 }}>{alert?.upstream_project_name ?? `项目#${dep.upstream_project_id}`}</div>
+                      <div style={{ fontSize: 11.5, color: CL_TOKENS.textSecondary }}>{dep.upstream_milestone}</div>
+                    </td>
+                    <td style={tdStyle}>
+                      <div style={{ fontWeight: 600, color: isRed ? CL_TOKENS.danger : CL_TOKENS.textPrimary }}>
+                        {alert?.downstream_project_name ?? `项目#${dep.downstream_project_id}`}
+                      </div>
+                      <div style={{ fontSize: 11.5, color: isRed ? CL_TOKENS.danger : CL_TOKENS.textSecondary }}>
+                        {dep.downstream_milestone}
+                      </div>
+                    </td>
+                    <td style={tdStyle}>
+                      <span style={badgeStyle('neutral')}>{DEP_TYPE_LABELS[dep.dependency_type]}</span>
+                    </td>
+                    <td style={tdStyle}>
+                      <span style={badgeStyle(risk.tone)}>{risk.label}</span>
+                    </td>
+                    <td style={tdStyle}>
+                      {isRed ? (
+                        <span style={badgeStyle('danger')}>
+                          红线延期 +{alert?.propagated_delay_days} 天
+                        </span>
+                      ) : (
+                        <span style={badgeStyle('success')}>正常按期</span>
+                      )}
+                    </td>
+                    <td style={tdStyle}>
+                      <button
+                        type="button"
+                        style={secondaryBtnStyle(busy)}
+                        disabled={busy}
+                        onClick={() => void onDelete(dep.id)}
+                        aria-label={`移除依赖 ${dep.id}`}
+                      >
+                        <Trash2 size={12} /> 移除
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })
+            )}
+          </tbody>
+        </Table>
       </div>
     </div>
   );

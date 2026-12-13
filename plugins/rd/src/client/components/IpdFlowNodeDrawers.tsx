@@ -223,10 +223,10 @@ export function IpdFlowNodeDrawers({
           <aside style={drawerPanelStyle}>
             <div style={panelHeaderStyle}>
               <div>
-                <div style={{ fontSize: 15, fontWeight: 600, color: 'var(--cs-text-heading)' }}>
+                <div style={{ fontSize: 15, fontWeight: 600, color: 'var(--foreground)' }}>
                   TR 阶段准出核验 · {activeNodeDetail.name}
                 </div>
-                <div style={{ fontSize: 12, color: 'var(--cs-muted)', marginTop: 2 }}>
+                <div style={{ fontSize: 12, color: 'var(--muted-foreground)', marginTop: 2 }}>
                   {project.n} · 同库 PLM 实时核验与评审放行
                 </div>
               </div>

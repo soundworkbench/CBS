@@ -1,3 +1,4 @@
+import { Table } from '@soundworkbench/workbench-kit/patterns';
 import React from 'react';
 import { CheckCircle2, Database as DbIcon, ShieldAlert } from 'lucide-react';
 import type {
@@ -23,12 +24,12 @@ const VETO_BADGE_MAP: Record<
   AiPrereviewVetoItem['verdict'],
   { label: string; bg: string; border: string; color: string }
 > = {
-  pass: { label: '通过', bg: 'var(--cs-success-bg)', border: 'var(--cs-border)', color: 'var(--cs-success-fg)' },
-  fail: { label: '否决阻断', bg: 'var(--cs-danger-bg)', border: 'var(--cs-border)', color: 'var(--cs-danger-fg)' },
-  conditional_pass: { label: '有条件未闭环', bg: 'var(--cs-warning-bg)', border: 'var(--cs-border)', color: 'var(--cs-warning-fg)' },
-  pending: { label: '待核验', bg: 'var(--cs-warning-bg)', border: 'var(--cs-border)', color: 'var(--cs-warning-fg)' },
-  not_seeded: { label: '缺失核验记录', bg: 'var(--cs-danger-bg)', border: 'var(--cs-border)', color: 'var(--cs-danger-fg)' },
-  not_retained: { label: '历史未留存', bg: 'var(--cs-subtle)', border: 'var(--cs-border)', color: 'var(--cs-text)' },
+  pass: { label: '通过', bg: 'var(--cs-success-bg)', border: 'var(--border)', color: 'var(--cs-success-fg)' },
+  fail: { label: '否决阻断', bg: 'var(--cs-danger-bg)', border: 'var(--border)', color: 'var(--cs-danger-fg)' },
+  conditional_pass: { label: '有条件未闭环', bg: 'var(--cs-warning-bg)', border: 'var(--border)', color: 'var(--cs-warning-fg)' },
+  pending: { label: '待核验', bg: 'var(--cs-warning-bg)', border: 'var(--border)', color: 'var(--cs-warning-fg)' },
+  not_seeded: { label: '缺失核验记录', bg: 'var(--cs-danger-bg)', border: 'var(--border)', color: 'var(--cs-danger-fg)' },
+  not_retained: { label: '历史未留存', bg: 'var(--muted)', border: 'var(--border)', color: 'var(--foreground)' },
 };
 
 export interface AiPrereviewDetailsSectionProps {
@@ -58,61 +59,59 @@ export function AiPrereviewDetailsSection({
               PMO 9 条一票否决护栏核验表
             </h3>
           </div>
-          <div style={{ overflowX: 'auto' }}>
-            <table
-              data-testid="ai-prereview-veto-table"
-              style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}
-            >
-              <thead>
-                <tr style={{ borderBottom: BORDER_SUBTLE, textAlign: 'left', color: TEXT_MUTED }}>
-                  <th style={{ padding: '8px 10px' }}>阶段</th>
-                  <th style={{ padding: '8px 10px' }}>一票否决条款</th>
-                  <th style={{ padding: '8px 10px' }}>核验状态</th>
-                  <th style={{ padding: '8px 10px' }}>真实库表溯源</th>
-                </tr>
-              </thead>
-              <tbody>
-                {vetoItems.map((item) => {
-                  const badge = VETO_BADGE_MAP[item.verdict];
-                  return (
-                    <tr key={item.itemKey} style={{ borderBottom: BORDER_SUBTLE }}>
-                      <td style={{ padding: '8px 10px', whiteSpace: 'nowrap', color: TEXT_SECONDARY }}>
-                        {item.stage}
-                      </td>
-                      <td style={{ padding: '8px 10px', color: TEXT_PRIMARY, fontWeight: 500 }}>
-                        {item.title}
-                      </td>
-                      <td style={{ padding: '8px 10px', whiteSpace: 'nowrap' }}>
-                        <span
-                          style={{
-                            display: 'inline-block',
-                            padding: '2px 8px',
-                            borderRadius: 999,
-                            border: `1px solid ${badge.border}`,
-                            backgroundColor: badge.bg,
-                            color: badge.color,
-                            fontSize: 11,
-                            fontWeight: 600,
-                          }}
-                        >
-                          {badge.label}
-                        </span>
-                      </td>
-                      <td style={{ padding: '8px 10px', whiteSpace: 'nowrap' }}>
-                        <ProvenanceTag
-                          sourceTable={item.sourceTable}
-                          sourceId={item.sourceId}
-                          sourceRecordId={item.sourceRecordId}
-                          diagnosticFlag={item.diagnosticFlag}
-                          isEmpty={!item.sourceRecordId}
-                        />
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+          <Table
+            data-testid="ai-prereview-veto-table"
+            style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}
+          >
+            <thead>
+              <tr style={{ borderBottom: BORDER_SUBTLE, textAlign: 'left', color: TEXT_MUTED }}>
+                <th style={{ padding: '8px 10px' }}>阶段</th>
+                <th style={{ padding: '8px 10px' }}>一票否决条款</th>
+                <th style={{ padding: '8px 10px' }}>核验状态</th>
+                <th style={{ padding: '8px 10px' }}>真实库表溯源</th>
+              </tr>
+            </thead>
+            <tbody>
+              {vetoItems.map((item) => {
+                const badge = VETO_BADGE_MAP[item.verdict];
+                return (
+                  <tr key={item.itemKey} style={{ borderBottom: BORDER_SUBTLE }}>
+                    <td style={{ padding: '8px 10px', whiteSpace: 'nowrap', color: TEXT_SECONDARY }}>
+                      {item.stage}
+                    </td>
+                    <td style={{ padding: '8px 10px', color: TEXT_PRIMARY, fontWeight: 500 }}>
+                      {item.title}
+                    </td>
+                    <td style={{ padding: '8px 10px', whiteSpace: 'nowrap' }}>
+                      <span
+                        style={{
+                          display: 'inline-block',
+                          padding: '2px 8px',
+                          borderRadius: 999,
+                          border: `1px solid ${badge.border}`,
+                          backgroundColor: badge.bg,
+                          color: badge.color,
+                          fontSize: 11,
+                          fontWeight: 600,
+                        }}
+                      >
+                        {badge.label}
+                      </span>
+                    </td>
+                    <td style={{ padding: '8px 10px', whiteSpace: 'nowrap' }}>
+                      <ProvenanceTag
+                        sourceTable={item.sourceTable}
+                        sourceId={item.sourceId}
+                        sourceRecordId={item.sourceRecordId}
+                        diagnosticFlag={item.diagnosticFlag}
+                        isEmpty={!item.sourceRecordId}
+                      />
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </Table>
         </section>
       ) : null}
 

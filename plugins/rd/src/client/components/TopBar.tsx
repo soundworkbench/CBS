@@ -1,4 +1,4 @@
-import { Button, Input } from '@soundworkbench/workbench-kit/patterns';
+import { Button, Input, WorkbenchDataTableToolbar } from '@soundworkbench/workbench-kit/patterns';
 import { RdSelect } from '../ui/RdSelect';
 import React from 'react';
 import { WorkbenchPage } from './WorkbenchPage';
@@ -127,9 +127,12 @@ export function DomainPage(props: DomainPageProps) {
       group={group}
       scrolled={scrolled}
       onToggleMobileNav={onToggleMobileNav}
-      controls={controls}
-      actions={<>{actions}<CommandPaletteTrigger onOpen={onOpenCommandPalette} /></>}
+      controls={inset ? undefined : controls}
+      actions={<>{!inset && actions}<CommandPaletteTrigger onOpen={onOpenCommandPalette} /></>}
     >
+      {inset && (controls || actions) && (
+        <WorkbenchDataTableToolbar filters={controls} actions={actions} />
+      )}
       {children}
     </WorkbenchPage>
   );

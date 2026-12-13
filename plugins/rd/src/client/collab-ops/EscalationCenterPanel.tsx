@@ -268,7 +268,7 @@ export function EscalationCenterPanel({
                   border: active ? `1px solid ${COLLAB_TOKENS.brand}` : COLLAB_BORDER,
                   borderRadius: 999,
                   background: active ? COLLAB_TOKENS.brand : COLLAB_TOKENS.surface,
-                  color: active ? 'var(--cs-on-brand)' : COLLAB_TOKENS.textSecondary,
+                  color: active ? 'var(--primary-foreground)' : COLLAB_TOKENS.textSecondary,
                   fontSize: 12,
                   cursor: 'pointer',
                 }}

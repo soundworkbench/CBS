@@ -308,7 +308,7 @@ export const EcnImpactPanel: React.FC<EcnImpactPanelProps> = ({
                   borderRadius: 6,
                   border: active ? `1px solid ${ECN_IMPACT_TOKENS.brand}` : '1px solid transparent',
                   background: active ? ECN_IMPACT_TOKENS.brand : 'transparent',
-                  color: active ? 'var(--cs-on-brand)' : ECN_IMPACT_TOKENS.textPrimary,
+                  color: active ? 'var(--primary-foreground)' : ECN_IMPACT_TOKENS.textPrimary,
                   fontSize: 12,
                   fontWeight: 600,
                   cursor: 'pointer',

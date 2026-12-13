@@ -1,3 +1,4 @@
+import { WorkbenchDataTableToolbar } from '@soundworkbench/workbench-kit/patterns';
 import { errorText } from '../api/feedback';
 import { useDraft } from '../hooks/useDraft';
 import { RdSelect } from '../ui/RdSelect';
@@ -220,35 +221,32 @@ export const GtmLaunchPanel: React.FC<GtmLaunchPanelProps> = ({ api, canWrite = 
           </div>
         </div>
 
-        <div style={styles.filterRow}>
-          <input
-            type="text"
-            value={searchQ}
-            onChange={(e) => setSearchQ(e.target.value)}
-            placeholder="搜索计划编码、标题或产品线..."
-            style={styles.search}
-          />
-          <RdSelect
-            aria-label="按 IPD 评审里程碑筛选"
-            value={gateFilter}
-            onValueChange={(nextValue) => setGateFilter(nextValue as GtmIpdGateAnchor | '')}
-            style={styles.control}
-            options={[
-              { value: '', label: '全部 IPD 评审里程碑' },
-              ...GTM_IPD_GATE_ANCHORS.map((g) => ({ value: g, label: g })),
-            ]}
-          />
-          <RdSelect
-            aria-label="按计划状态筛选"
-            value={statusFilter}
-            onValueChange={(nextValue) => setStatusFilter(nextValue as GtmLaunchPlanStatus | '')}
-            style={styles.control}
-            options={[
-              { value: '', label: '全部状态' },
-              ...GTM_LAUNCH_PLAN_STATUSES.map((s) => ({ value: s, label: GTM_LAUNCH_PLAN_STATUS_LABELS[s] })),
-            ]}
-          />
-        </div>
+        <WorkbenchDataTableToolbar
+          search={{
+            'aria-label': '搜索上市计划', placeholder: '搜索计划编码、标题或产品线…',
+            value: searchQ, onChange: event => setSearchQ(event.target.value),
+          }}
+          filters={<>
+            <RdSelect
+              aria-label="按 IPD 评审里程碑筛选"
+              value={gateFilter}
+              onValueChange={(nextValue) => setGateFilter(nextValue as GtmIpdGateAnchor | '')}
+              options={[
+                { value: '', label: '全部 IPD 评审里程碑' },
+                ...GTM_IPD_GATE_ANCHORS.map((g) => ({ value: g, label: g })),
+              ]}
+            />
+            <RdSelect
+              aria-label="按计划状态筛选"
+              value={statusFilter}
+              onValueChange={(nextValue) => setStatusFilter(nextValue as GtmLaunchPlanStatus | '')}
+              options={[
+                { value: '', label: '全部状态' },
+                ...GTM_LAUNCH_PLAN_STATUSES.map((s) => ({ value: s, label: GTM_LAUNCH_PLAN_STATUS_LABELS[s] })),
+              ]}
+            />
+          </>}
+        />
 
         {errorMsg && (
           <div

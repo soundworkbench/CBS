@@ -16,16 +16,16 @@ import {
 
 const TOKENS = {
   brand: 'var(--cs-brand)',
-  border: 'var(--cs-border-subtle)',
-  surface: 'var(--cs-surface)',
-  surfaceMuted: 'var(--cs-subtle)',
-  textPrimary: 'var(--cs-text-heading)',
-  textSecondary: 'var(--cs-muted)',
+  border: 'var(--border)',
+  surface: 'var(--card)',
+  surfaceMuted: 'var(--muted)',
+  textPrimary: 'var(--foreground)',
+  textSecondary: 'var(--muted-foreground)',
   danger: 'var(--cs-danger-fg)',
   warning: 'var(--cs-warning-fg)',
   success: 'var(--cs-success-fg)',
-  info: 'var(--cs-info-fg)',
-  neutral: 'var(--cs-muted)',
+  info: 'var(--primary)',
+  neutral: 'var(--muted-foreground)',
 } as const;
 
 const BORDER_1PX = `1px solid ${TOKENS.border}`;
@@ -303,7 +303,7 @@ export function InsightsReconcileBar({
               ? TOKENS.textSecondary
               : buttonVariant === 'secondary'
                 ? TOKENS.textPrimary
-                : 'var(--cs-on-brand)',
+                : 'var(--primary-foreground)',
             fontSize: 12.5,
             fontWeight: 500,
             cursor: buttonDisabled ? 'not-allowed' : 'pointer',

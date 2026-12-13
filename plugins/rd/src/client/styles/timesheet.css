@@ -34,21 +34,14 @@
 .sw-rd-root .rd-timesheet .cs-card-body, .sw-rd-root .rd-timesheet form { grid-template-columns: minmax(0, 1fr); }
 .sw-rd-root .rd-timesheet .cs-field, .sw-rd-root .rd-timesheet .cs-input { min-width: 0; max-width: 100%; }
 .sw-rd-root .rd-timesheet [role="alert"], .sw-rd-root .rd-timesheet [data-over-limit="true"] { color: var(--destructive); }
-.sw-rd-root .rd-timesheet .cs-data-table .cs-table-scroll {
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--card);
-}
-.sw-rd-root .rd-timesheet .cs-data-table .cs-table-toolbar { padding: 0 0 16px; }
-.sw-rd-root .rd-timesheet .cs-table { min-width: 56rem; }
-.sw-rd-root .rd-timesheet .cs-table thead th { border-top: 0; }
-.sw-rd-root .rd-timesheet .cs-table td:first-child { white-space: nowrap; }
-.sw-rd-root .rd-timesheet .cs-table td:nth-child(6) { min-width: 10rem; max-width: 24rem; }
+.sw-rd-root .rd-timesheet .sw-table-frame table { min-width: 56rem; }
+.sw-rd-root .rd-timesheet .sw-table-frame td:first-child { white-space: nowrap; }
+.sw-rd-root .rd-timesheet .sw-table-frame td:nth-child(6) { min-width: 10rem; max-width: 24rem; }
 
 .sw-rd-root .rd-timesheet { padding: 1.5rem; }
 .sw-rd-root .rd-timesheet > * + *, .sw-rd-root .rd-timesheet form > * + * { margin-block-start: 1rem; }
 .sw-rd-root .rd-timesheet .cs-card, .sw-rd-root .rd-timesheet table { border: 1px solid var(--border); border-radius: var(--radius); background: var(--card); box-shadow: var(--shadow-card); }
-.sw-rd-root .rd-timesheet .cs-card-header, .sw-rd-root .rd-timesheet .cs-table-toolbar { display: flex; justify-content: space-between; align-items: center; }
+.sw-rd-root .rd-timesheet .cs-card-header { display: flex; justify-content: space-between; align-items: center; }
 .sw-rd-root .rd-timesheet .cs-card-header, .sw-rd-root .rd-timesheet .cs-card-body { padding: 1rem; }
 .sw-rd-root .rd-timesheet label, .sw-rd-root .rd-timesheet .cs-select-trigger { display: block; min-width: 0; }
 .sw-rd-root .rd-timesheet input:not([type=checkbox]), .sw-rd-root .rd-timesheet .cs-select-trigger { width: 100%; padding: 0.45rem; }

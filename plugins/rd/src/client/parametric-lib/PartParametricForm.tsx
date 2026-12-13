@@ -435,8 +435,8 @@ export const PartParametricForm: React.FC<PartParametricFormProps> = ({
             color: TEXT_SECONDARY,
             padding: '6px 10px',
             borderRadius: 8,
-            backgroundColor: 'var(--cs-info-bg)',
-            border: '1px solid var(--cs-border)',
+            backgroundColor: 'var(--accent)',
+            border: '1px solid var(--border)',
           }}
         >
           {detectedMeta.mfr && <span>识别品牌：{detectedMeta.mfr}</span>}
@@ -452,7 +452,7 @@ export const PartParametricForm: React.FC<PartParametricFormProps> = ({
             fontSize: 12,
             color: 'var(--cs-success-fg)',
             backgroundColor: 'var(--cs-success-bg)',
-            border: '1px solid var(--cs-border)',
+            border: '1px solid var(--border)',
             borderRadius: 8,
             padding: '8px 10px',
           }}
@@ -469,7 +469,7 @@ export const PartParametricForm: React.FC<PartParametricFormProps> = ({
             fontSize: 12,
             color: 'var(--cs-danger-fg)',
             backgroundColor: 'var(--cs-danger-bg)',
-            border: '1px solid var(--cs-border)',
+            border: '1px solid var(--border)',
             borderRadius: 8,
             padding: '8px 10px',
           }}

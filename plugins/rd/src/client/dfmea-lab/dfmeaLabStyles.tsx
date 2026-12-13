@@ -1,12 +1,12 @@
 import React from 'react';
 import type { DfmeaStatus, LabOverallResult } from '../../shared/dfmea-lab/index';
 
-export const BORDER_SUBTLE = '1px solid var(--cs-border-subtle)';
-export const SURFACE_BASE = 'var(--cs-surface)';
-export const SURFACE_MUTED = 'var(--cs-subtle)';
-export const TEXT_PRIMARY = 'var(--cs-text-heading)';
-export const TEXT_SECONDARY = 'var(--cs-text)';
-export const TEXT_MUTED = 'var(--cs-muted)';
+export const BORDER_SUBTLE = '1px solid var(--border)';
+export const SURFACE_BASE = 'var(--card)';
+export const SURFACE_MUTED = 'var(--muted)';
+export const TEXT_PRIMARY = 'var(--foreground)';
+export const TEXT_SECONDARY = 'var(--foreground)';
+export const TEXT_MUTED = 'var(--muted-foreground)';
 
 export const CARD_STYLE: React.CSSProperties = {
   border: BORDER_SUBTLE,
@@ -62,7 +62,7 @@ export const BTN_PRIMARY_STYLE: React.CSSProperties = {
   borderRadius: 8,
   border: BORDER_SUBTLE,
   backgroundColor: TEXT_PRIMARY,
-  color: 'var(--cs-on-brand)',
+  color: 'var(--primary-foreground)',
   fontSize: 12,
   fontWeight: 500,
   cursor: 'pointer',
@@ -70,9 +70,9 @@ export const BTN_PRIMARY_STYLE: React.CSSProperties = {
 
 export const DFMEA_STATUS_DOT_COLOR: Record<DfmeaStatus, string> = {
   open: 'var(--cs-danger-fg)',
-  action_assigned: 'var(--cs-info-fg)',
+  action_assigned: 'var(--primary)',
   mitigated: 'var(--cs-success-fg)',
-  accepted: 'var(--cs-muted)',
+  accepted: 'var(--muted-foreground)',
 };
 
 export const LAB_RESULT_DOT_COLOR: Record<LabOverallResult, string> = {
@@ -128,7 +128,7 @@ export function MarginBadge({ margin, passed }: { margin: string; passed: boolea
         fontWeight: 600,
         backgroundColor: passed ? 'var(--cs-success-bg)' : 'var(--cs-danger-bg)',
         color: passed ? 'var(--cs-success-fg)' : 'var(--cs-danger-fg)',
-        border: '1px solid var(--cs-border)',
+        border: '1px solid var(--border)',
       }}
     >
       <StatusDot color={passed ? 'var(--cs-success-fg)' : 'var(--cs-danger-fg)'} />

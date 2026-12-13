@@ -421,7 +421,7 @@ export function FirmwareBomPanel({
               style={{
                 padding: '8px 12px',
                 borderRadius: 8,
-                border: '1px solid var(--cs-border)',
+                border: '1px solid var(--border)',
                 backgroundColor: 'var(--cs-danger-bg)',
                 color: 'var(--cs-danger-fg)',
                 fontSize: 12,

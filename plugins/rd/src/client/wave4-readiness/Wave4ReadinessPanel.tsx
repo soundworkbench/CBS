@@ -271,7 +271,7 @@ export function Wave4ReadinessPanel({
                   height: 32,
                   padding: '0 12px',
                   borderRadius: 6,
-                  border: active ? `1px solid var(--cs-border)` : '1px solid transparent',
+                  border: active ? `1px solid var(--border)` : '1px solid transparent',
                   background: active ? BRAND_BLUE_BG : 'transparent',
                   color: active ? BRAND_BLUE : TEXT_SECONDARY,
                   fontSize: 13,

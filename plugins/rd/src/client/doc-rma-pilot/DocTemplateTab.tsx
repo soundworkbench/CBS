@@ -1,3 +1,4 @@
+import { Table } from '@soundworkbench/workbench-kit/patterns';
 import { Textarea } from '@soundworkbench/workbench-kit/patterns';
 import { RdSelect } from '../ui/RdSelect';
 import React, { useState } from 'react';
@@ -302,102 +303,100 @@ export function DocTemplateTab({
           </form>
         )}
 
-        <div style={{ overflowX: 'auto' }}>
-          <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-            <thead>
-              <tr style={{ backgroundColor: SURFACE_MUTED }}>
-                <th style={TH_STYLE}>模板编号</th>
-                <th style={TH_STYLE}>模板名称与分类</th>
-                <th style={TH_STYLE}>编号前缀</th>
-                <th style={TH_STYLE}>阶段 / 版本</th>
-                <th style={TH_STYLE}>状态</th>
-                <th style={TH_STYLE}>操作</th>
+        <Table style={{ width: '100%', borderCollapse: 'collapse' }}>
+          <thead>
+            <tr style={{ backgroundColor: SURFACE_MUTED }}>
+              <th style={TH_STYLE}>模板编号</th>
+              <th style={TH_STYLE}>模板名称与分类</th>
+              <th style={TH_STYLE}>编号前缀</th>
+              <th style={TH_STYLE}>阶段 / 版本</th>
+              <th style={TH_STYLE}>状态</th>
+              <th style={TH_STYLE}>操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            {loading && templates.length === 0 ? (
+              <tr>
+                <td colSpan={6} style={{ ...TD_STYLE, textAlign: 'center', color: TEXT_MUTED }}>
+                  正在加载受控文档模板...
+                </td>
               </tr>
-            </thead>
-            <tbody>
-              {loading && templates.length === 0 ? (
-                <tr>
-                  <td colSpan={6} style={{ ...TD_STYLE, textAlign: 'center', color: TEXT_MUTED }}>
-                    正在加载受控文档模板...
-                  </td>
-                </tr>
-              ) : templates.length === 0 ? (
-                <tr>
-                  <td colSpan={6} style={{ ...TD_STYLE, textAlign: 'center', color: TEXT_MUTED }}>
-                    暂无受控文档模板，可点击上方「导入 6 份标准测量模板」快速初始化。
-                  </td>
-                </tr>
-              ) : (
-                templates.map((tpl) => {
-                  const expanded = expandedId === tpl.id;
-                  return (
-                    <React.Fragment key={tpl.id}>
+            ) : templates.length === 0 ? (
+              <tr>
+                <td colSpan={6} style={{ ...TD_STYLE, textAlign: 'center', color: TEXT_MUTED }}>
+                  暂无受控文档模板，可点击上方「导入 6 份标准测量模板」快速初始化。
+                </td>
+              </tr>
+            ) : (
+              templates.map((tpl) => {
+                const expanded = expandedId === tpl.id;
+                return (
+                  <React.Fragment key={tpl.id}>
+                    <tr>
+                      <td style={{ ...TD_STYLE, fontFamily: 'ui-monospace, monospace', fontWeight: 600 }}>
+                        {tpl.template_code}
+                      </td>
+                      <td style={TD_STYLE}>
+                        <div style={{ fontWeight: 500, color: TEXT_PRIMARY }}>{tpl.name}</div>
+                        <div style={{ fontSize: 11, color: TEXT_MUTED, marginTop: 2 }}>
+                          {DOC_CATEGORY_LABELS[tpl.doc_category]} · 维护：{tpl.created_by_name}
+                        </div>
+                      </td>
+                      <td style={{ ...TD_STYLE, fontFamily: 'ui-monospace, monospace' }}>{tpl.prefix}</td>
+                      <td style={TD_STYLE}>
+                        {tpl.stage_code} / {tpl.version}
+                      </td>
+                      <td style={TD_STYLE}>
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                          <StatusDot color={DOC_STATUS_DOT_COLOR[tpl.status]} />
+                          {DOC_TEMPLATE_STATUS_LABELS[tpl.status]}
+                        </span>
+                      </td>
+                      <td style={TD_STYLE}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                          <button
+                            type="button"
+                            data-testid={`allocate-btn-${tpl.template_code}`}
+                            style={BTN_PRIMARY_STYLE}
+                            disabled={busy || tpl.status !== 'active'}
+                            onClick={() => void onAllocateForTemplate(tpl, validYear)}
+                          >
+                            <Hash size={12} />
+                            一键领号
+                          </button>
+                          <button
+                            type="button"
+                            style={BTN_SECONDARY_STYLE}
+                            onClick={() => setExpandedId(expanded ? null : tpl.id)}
+                          >
+                            {expanded ? '收起大纲' : '查看大纲'}
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                    {expanded && (
                       <tr>
-                        <td style={{ ...TD_STYLE, fontFamily: 'ui-monospace, monospace', fontWeight: 600 }}>
-                          {tpl.template_code}
-                        </td>
-                        <td style={TD_STYLE}>
-                          <div style={{ fontWeight: 500, color: TEXT_PRIMARY }}>{tpl.name}</div>
-                          <div style={{ fontSize: 11, color: TEXT_MUTED, marginTop: 2 }}>
-                            {DOC_CATEGORY_LABELS[tpl.doc_category]} · 维护：{tpl.created_by_name}
-                          </div>
-                        </td>
-                        <td style={{ ...TD_STYLE, fontFamily: 'ui-monospace, monospace' }}>{tpl.prefix}</td>
-                        <td style={TD_STYLE}>
-                          {tpl.stage_code} / {tpl.version}
-                        </td>
-                        <td style={TD_STYLE}>
-                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                            <StatusDot color={DOC_STATUS_DOT_COLOR[tpl.status]} />
-                            {DOC_TEMPLATE_STATUS_LABELS[tpl.status]}
-                          </span>
-                        </td>
-                        <td style={TD_STYLE}>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                            <button
-                              type="button"
-                              data-testid={`allocate-btn-${tpl.template_code}`}
-                              style={BTN_PRIMARY_STYLE}
-                              disabled={busy || tpl.status !== 'active'}
-                              onClick={() => void onAllocateForTemplate(tpl, validYear)}
-                            >
-                              <Hash size={12} />
-                              一键领号
-                            </button>
-                            <button
-                              type="button"
-                              style={BTN_SECONDARY_STYLE}
-                              onClick={() => setExpandedId(expanded ? null : tpl.id)}
-                            >
-                              {expanded ? '收起大纲' : '查看大纲'}
-                            </button>
-                          </div>
+                        <td colSpan={6} style={{ ...TD_STYLE, backgroundColor: SURFACE_MUTED }}>
+                          <pre
+                            style={{
+                              margin: 0,
+                              whiteSpace: 'pre-wrap',
+                              fontSize: 12,
+                              color: TEXT_SECONDARY,
+                              fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
+                            }}
+                          >
+                            {tpl.template_outline_md || '（该模板尚未编写 Markdown 章节大纲）'}
+                          </pre>
                         </td>
                       </tr>
-                      {expanded && (
-                        <tr>
-                          <td colSpan={6} style={{ ...TD_STYLE, backgroundColor: SURFACE_MUTED }}>
-                            <pre
-                              style={{
-                                margin: 0,
-                                whiteSpace: 'pre-wrap',
-                                fontSize: 12,
-                                color: TEXT_SECONDARY,
-                                fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
-                              }}
-                            >
-                              {tpl.template_outline_md || '（该模板尚未编写 Markdown 章节大纲）'}
-                            </pre>
-                          </td>
-                        </tr>
-                      )}
-                    </React.Fragment>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
+                    )}
+                  </React.Fragment>
+                );
+              })
+            )}
+          </tbody>
+        </Table>
 
         {sequences.length > 0 && (
           <div

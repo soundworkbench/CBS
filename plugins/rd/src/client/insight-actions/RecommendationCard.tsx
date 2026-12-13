@@ -202,7 +202,7 @@ export function RecommendationCard({
                     border: BORDER_SUBTLE,
                     borderRadius: 4,
                     padding: '2px 6px',
-                    backgroundColor: 'var(--cs-surface)',
+                    backgroundColor: 'var(--card)',
                     fontSize: 11.5,
                   }}
                 >
@@ -267,7 +267,7 @@ export function RecommendationCard({
                       alignItems: 'center',
                       gap: 2,
                       marginLeft: 6,
-                      color: 'var(--cs-info-fg)',
+                      color: 'var(--primary)',
                       textDecoration: 'none',
                     }}
                   >
@@ -352,7 +352,7 @@ export function RecommendationCard({
               }
               style={{
                 ...BTN_SECONDARY_STYLE,
-                borderColor: 'var(--cs-border)',
+                borderColor: 'var(--border)',
                 fontWeight: 600,
                 opacity: adoptDisabled ? 0.55 : 1,
               }}

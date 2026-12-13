@@ -441,7 +441,7 @@ export const IPD_STATUS_META: Record<
   IpdNodeStatus,
   { label: string; dotColor: string }
 > = {
-  not_started: { label: '未开始', dotColor: 'var(--cs-muted)' },
+  not_started: { label: '未开始', dotColor: 'var(--muted-foreground)' },
   in_progress: { label: '进行中', dotColor: 'var(--cs-brand)' },
   pre_review: { label: '待预评审', dotColor: 'var(--cs-warning-fg)' },
   done: { label: '已完成', dotColor: 'var(--cs-success-fg)' },

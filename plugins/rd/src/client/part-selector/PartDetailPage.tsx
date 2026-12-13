@@ -1,5 +1,5 @@
 import { errorText } from '../api/feedback';
-import { Checkbox } from '@soundworkbench/workbench-kit/patterns';
+import { Checkbox, WorkbenchPageHeader } from '@soundworkbench/workbench-kit/patterns';
 import { numericCell, ScrollableTable, Skeleton } from '../ui/WorkbenchDensity';
 import { TabList } from '../ui/TabList';
 import React, { useEffect, useId, useRef, useState, type ReactNode } from 'react';
@@ -260,17 +260,15 @@ export function PartDetailPage({
 
   return (
     <div style={s.shell} aria-busy={loading}>
-      <header>
+      <div>
         <div style={s.row} aria-label="返回与料号">
           {onBack ? <button type="button" onClick={onBack} style={buttonStyle()}>{backLabel}</button>
             : <a href="#plm/parts" style={buttonStyle()}>{backLabel}</a>}
           <span style={{ ...s.pill, ...s.mono }}>{sapCode}</span>
         </div>
-        {detail && <h1 className="rd-page-title" style={{ ...s.title, marginTop: 10, overflowWrap: 'anywhere' }}>
-          {detail.part.name || detail.part.mpn || detail.part.sapCode}
-        </h1>}
+        {detail && <WorkbenchPageHeader title={detail.part.name || detail.part.mpn || detail.part.sapCode} />}
         {loading && <div style={{ marginTop: 12 }}><Skeleton width="min(100%, 316px)" height={27} /></div>}
-      </header>
+      </div>
       {loading && <div role="status" aria-label="正在加载物料详情" style={{ display: 'grid', gap: 14 }}>
         <div style={s.heroGrid}>
           {['物料信息', '工程决策'].map((item) => <div key={item} style={{ ...s.panel, padding: 16, display: 'grid', gap: 12 }}>

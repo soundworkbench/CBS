@@ -1,5 +1,5 @@
-import { Checkbox } from '@soundworkbench/workbench-kit/patterns';
-import { ScrollableTable, Skeleton } from '../ui/WorkbenchDensity';
+import { Button, Checkbox, WorkbenchDataTable } from '@soundworkbench/workbench-kit/patterns';
+import type { ColumnDef } from '@tanstack/react-table';
 import React from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import {
@@ -13,10 +13,7 @@ import {
 import {
   IPD_OPS_TOKENS,
   NEUTRAL_BORDER,
-  SECONDARY_BTN_STYLE,
   SemanticPill,
-  TD_STYLE,
-  TH_STYLE,
   type SemanticTone,
 } from './sharedStyles';
 
@@ -47,6 +44,111 @@ export interface TaskWbsTableProps {
   onEditTask: (node: IpdTaskTreeNode) => void;
 }
 
+type TaskRow = Pick<TaskWbsTableProps, 'onToggleExpand' | 'onToggleSelect' | 'onAddSubtask' | 'onEditTask'> & {
+  node: IpdTaskTreeNode;
+  projectName: string;
+  checked: boolean;
+  isCollapsed: boolean;
+};
+
+// Stable cell renderers keep focus on the disclosure button while the tree changes.
+const taskColumns: ColumnDef<TaskRow>[] = [
+  { id: 'title', header: '任务编号 / WBS 层级标题', cell: ({ row }) => {
+    const { node, projectName, isCollapsed, onToggleExpand } = row.original;
+    const hasChildren = node.children.length > 0;
+    return (
+      <div data-task-row={node.taskCode} style={{ display: 'flex', alignItems: 'center', gap: 6, paddingLeft: node.depth * 20 }}>
+        {hasChildren ? (
+          <button
+            type="button"
+            aria-expanded={!isCollapsed}
+            aria-label={`${isCollapsed ? '展开' : '折叠'} ${projectName}：${node.title}（${node.taskCode}）`}
+            data-task-toggle={node.taskCode}
+            onClick={() => onToggleExpand(node.id)}
+            style={{
+              width: 22,
+              height: 22,
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              border: NEUTRAL_BORDER,
+              borderRadius: 5,
+              background: IPD_OPS_TOKENS.surface,
+              color: IPD_OPS_TOKENS.textSecondary,
+              cursor: 'pointer',
+              flexShrink: 0,
+            }}
+          >
+            {isCollapsed ? <ChevronRight size={13} /> : <ChevronDown size={13} />}
+          </button>
+        ) : (
+          <span style={{ width: 22, display: 'inline-block', flexShrink: 0 }} />
+        )}
+        <div style={{ minWidth: 0 }}>
+          <div title={node.title} style={{
+            fontWeight: 500, color: IPD_OPS_TOKENS.textPrimary, overflowWrap: 'anywhere',
+            display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: 2, overflow: 'hidden',
+          }}>
+            {node.title}
+          </div>
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 8,
+              flexWrap: 'wrap',
+              overflowWrap: 'anywhere',
+              fontSize: 11.5,
+              color: IPD_OPS_TOKENS.textSecondary,
+              fontVariantNumeric: 'tabular-nums',
+            }}
+          >
+            <span>{node.taskCode}</span>
+            <span>{projectName}</span>
+            {hasChildren ? <span>{node.children.length} 项子任务</span> : null}
+            {node.rollupHint?.needsStatusSync && node.rollupHint.message ? (
+              <span data-rollup-hint="true" style={{ color: IPD_OPS_TOKENS.warning }}>
+                {node.rollupHint.message}
+              </span>
+            ) : null}
+          </div>
+        </div>
+      </div>
+    );
+  } },
+  { id: 'type', header: '类型 / 阶段', cell: ({ row: { original: { node } } }) => <>
+    <div>{IPD_TASK_TYPE_LABELS[node.taskType]}</div><small>{node.phase}</small>
+  </> },
+  { id: 'priority', header: '优先级', cell: ({ row }) => {
+    const { priority } = row.original.node;
+    return <SemanticPill label={IPD_TASK_PRIORITY_LABELS[priority]} tone={PRIORITY_TONE[priority]} />;
+  } },
+  { id: 'status', header: '状态', cell: ({ row }) => {
+    const { status } = row.original.node;
+    return <SemanticPill label={IPD_TASK_STATUS_LABELS[status]} tone={STATUS_TONE[status]} />;
+  } },
+  { id: 'owner', header: '负责角色', cell: ({ row }) => {
+    const { ownerRole, assigneeName } = row.original.node;
+    return <>{ownerRole}{assigneeName && assigneeName !== ownerRole && <small>{assigneeName}</small>}</>;
+  } },
+  { id: 'dates', header: '计划起止', cell: ({ row }) => {
+    const { plannedStart, plannedEnd } = row.original.node;
+    return <>{plannedStart || '—'} ~ {plannedEnd || '—'}</>;
+  } },
+  { id: 'actions', header: '操作', cell: ({ row }) => {
+    const { node, onAddSubtask, onEditTask } = row.original;
+    return <div className="rd-inline-actions">
+      <Button size="sm" variant="outline" data-add-subtask={node.taskCode} onClick={() => onAddSubtask(node)}>+ 子任务</Button>
+      <Button size="sm" variant="outline" data-edit-task={node.taskCode} onClick={() => onEditTask(node)}>编辑</Button>
+    </div>;
+  } },
+];
+
+function TaskSelection({ node, checked, onToggleSelect }: TaskRow) {
+  return <Checkbox aria-label={`选择任务 ${node.taskCode}`} data-task-select={node.id}
+    checked={checked} onCheckedChange={() => onToggleSelect(node.id)} />;
+}
+
 export function TaskWbsTable({
   loading,
   visibleRows,
@@ -63,170 +165,22 @@ export function TaskWbsTable({
   const allVisibleSelected =
     visibleRows.length > 0 && visibleRows.every((r) => selectedIds.has(r.id));
 
+  const data = visibleRows.map(node => ({
+    node, projectName: projectNames.get(node.projectId) || node.projectId,
+    checked: selectedIds.has(node.id), isCollapsed: collapsedIds.has(node.id),
+    onToggleExpand, onToggleSelect, onAddSubtask, onEditTask,
+  }));
   return (
-    <ScrollableTable label="研发任务表">
-      <table style={{ width: '100%', borderCollapse: 'collapse' }} data-ipd-ops-table="tasks" aria-busy={loading}>
-        <thead>
-          <tr>
-            <th style={{ ...TH_STYLE, width: 34, textAlign: 'center' }}>
-              <Checkbox
-                aria-label="全选研发任务"
-                checked={allVisibleSelected}
-                onCheckedChange={onToggleSelectAll}
-              />
-            </th>
-            <th style={{ ...TH_STYLE, width: '38%' }}>任务编号 / WBS 层级标题</th>
-            <th style={TH_STYLE}>类型 / 阶段</th>
-            <th style={TH_STYLE}>优先级</th>
-            <th style={TH_STYLE}>状态</th>
-            <th style={TH_STYLE}>负责角色</th>
-            <th style={TH_STYLE}>计划起止</th>
-            <th style={TH_STYLE}>操作</th>
-          </tr>
-        </thead>
-        <tbody>
-          {loading && visibleRows.length === 0 ? (
-            [0, 1, 2, 3].map((row) => (
-              <tr key={row} aria-hidden="true">
-                {[14, 210, 62, 42, 46, 66, 88, 44].map((width) => (
-                  <td key={width} style={{ ...TD_STYLE, height: 49 }}><Skeleton width={width} /></td>
-                ))}
-              </tr>
-            ))
-          ) : visibleRows.length === 0 ? (
-            <tr>
-              <td colSpan={8} style={{ ...TD_STYLE, textAlign: 'center', color: IPD_OPS_TOKENS.textSecondary }}>
-                暂无匹配的研发任务记录
-              </td>
-            </tr>
-          ) : (
-            visibleRows.map((node) => {
-              const projectName = projectNames.get(node.projectId) || node.projectId;
-              const hasChildren = node.children.length > 0;
-              const isCollapsed = collapsedIds.has(node.id);
-              const checked = selectedIds.has(node.id);
-              return (
-                <tr key={node.id} data-task-row={node.taskCode}>
-                  <td style={{ ...TD_STYLE, textAlign: 'center' }}>
-                    <Checkbox
-                      aria-label={`选择任务 ${node.taskCode}`}
-                      data-task-select={node.id}
-                      checked={checked}
-                      onCheckedChange={() => onToggleSelect(node.id)}
-                    />
-                  </td>
-                  <td style={TD_STYLE}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, paddingLeft: node.depth * 20 }}>
-                      {hasChildren ? (
-                        <button
-                          type="button"
-                          aria-expanded={!isCollapsed}
-                          aria-label={`${isCollapsed ? '展开' : '折叠'} ${projectName}：${node.title}（${node.taskCode}）`}
-                          data-task-toggle={node.taskCode}
-                          onClick={() => onToggleExpand(node.id)}
-                          style={{
-                            width: 22,
-                            height: 22,
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            border: NEUTRAL_BORDER,
-                            borderRadius: 5,
-                            background: IPD_OPS_TOKENS.surface,
-                            color: IPD_OPS_TOKENS.textSecondary,
-                            cursor: 'pointer',
-                            flexShrink: 0,
-                          }}
-                        >
-                          {isCollapsed ? <ChevronRight size={13} /> : <ChevronDown size={13} />}
-                        </button>
-                      ) : (
-                        <span style={{ width: 22, display: 'inline-block', flexShrink: 0 }} />
-                      )}
-                      <div style={{ minWidth: 0 }}>
-                        <div title={node.title} style={{
-                          fontWeight: 500, color: IPD_OPS_TOKENS.textPrimary, overflowWrap: 'anywhere',
-                          display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: 2, overflow: 'hidden',
-                        }}>
-                          {node.title}
-                        </div>
-                        <div
-                          style={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: 8,
-                            flexWrap: 'wrap',
-                            overflowWrap: 'anywhere',
-                            fontSize: 11.5,
-                            color: IPD_OPS_TOKENS.textSecondary,
-                            fontVariantNumeric: 'tabular-nums',
-                          }}
-                        >
-                          <span>{node.taskCode}</span>
-                          <span>{projectName}</span>
-                          {hasChildren ? <span>{node.children.length} 项子任务</span> : null}
-                          {node.rollupHint?.needsStatusSync && node.rollupHint.message ? (
-                            <span data-rollup-hint="true" style={{ color: IPD_OPS_TOKENS.warning }}>
-                              {node.rollupHint.message}
-                            </span>
-                          ) : null}
-                        </div>
-                      </div>
-                    </div>
-                  </td>
-                  <td style={TD_STYLE}>
-                    <div style={{ fontSize: 12.5 }}>{IPD_TASK_TYPE_LABELS[node.taskType]}</div>
-                    <div style={{ fontSize: 11.5, color: IPD_OPS_TOKENS.textSecondary }}>{node.phase}</div>
-                  </td>
-                  <td style={TD_STYLE}>
-                    <SemanticPill
-                      label={IPD_TASK_PRIORITY_LABELS[node.priority]}
-                      tone={PRIORITY_TONE[node.priority]}
-                    />
-                  </td>
-                  <td style={TD_STYLE}>
-                    <SemanticPill
-                      label={IPD_TASK_STATUS_LABELS[node.status]}
-                      tone={STATUS_TONE[node.status]}
-                    />
-                  </td>
-                  <td style={TD_STYLE}>
-                    <div>{node.ownerRole}</div>
-                    {node.assigneeName && node.assigneeName !== node.ownerRole ? (
-                      <div style={{ fontSize: 11.5, color: IPD_OPS_TOKENS.textSecondary }}>
-                        {node.assigneeName}
-                      </div>
-                    ) : null}
-                  </td>
-                  <td style={{ ...TD_STYLE, fontVariantNumeric: 'tabular-nums', fontSize: 12 }}>
-                    {node.plannedStart || '—'} ~ {node.plannedEnd || '—'}
-                  </td>
-                  <td style={TD_STYLE}>
-                    <div style={{ display: 'flex', gap: 6 }}>
-                      <button
-                        type="button"
-                        data-add-subtask={node.taskCode}
-                        style={{ ...SECONDARY_BTN_STYLE, height: 28, padding: '0 8px', fontSize: 12 }}
-                        onClick={() => onAddSubtask(node)}
-                      >
-                        + 子任务
-                      </button>
-                      <button
-                        type="button"
-                        data-edit-task={node.taskCode}
-                        style={{ ...SECONDARY_BTN_STYLE, height: 28, padding: '0 10px', fontSize: 12 }}
-                        onClick={() => onEditTask(node)}
-                      >
-                        编辑
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              );
-            })
-          )}
-        </tbody>
-      </table>
-    </ScrollableTable>
+    <div data-ipd-ops-table="tasks">
+      <WorkbenchDataTable<TaskRow> label="研发任务表" data={data} rowKey={row => row.node.id}
+        loading={loading && !data.length} selected={row => row.checked}
+        pagination={null} empty="暂无匹配的研发任务记录"
+        columns={[{
+          id: 'select',
+          header: () => <Checkbox aria-label="全选研发任务" checked={allVisibleSelected} onCheckedChange={onToggleSelectAll} />,
+          cell: ({ row }) => <TaskSelection {...row.original} />,
+        }, ...taskColumns]}
+      />
+    </div>
   );
 }

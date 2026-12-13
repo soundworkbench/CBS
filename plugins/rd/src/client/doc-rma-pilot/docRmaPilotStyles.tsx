@@ -6,12 +6,12 @@ import type {
   RmaStatus,
 } from '../../shared/doc-rma-pilot/index';
 
-export const BORDER_SUBTLE = '1px solid var(--cs-border-subtle)';
-export const SURFACE_BASE = 'var(--cs-surface)';
-export const SURFACE_MUTED = 'var(--cs-subtle)';
-export const TEXT_PRIMARY = 'var(--cs-text-heading)';
-export const TEXT_SECONDARY = 'var(--cs-text)';
-export const TEXT_MUTED = 'var(--cs-muted)';
+export const BORDER_SUBTLE = '1px solid var(--border)';
+export const SURFACE_BASE = 'var(--card)';
+export const SURFACE_MUTED = 'var(--muted)';
+export const TEXT_PRIMARY = 'var(--foreground)';
+export const TEXT_SECONDARY = 'var(--foreground)';
+export const TEXT_MUTED = 'var(--muted-foreground)';
 
 export const CARD_STYLE: React.CSSProperties = {
   border: BORDER_SUBTLE,
@@ -67,7 +67,7 @@ export const BTN_PRIMARY_STYLE: React.CSSProperties = {
   borderRadius: 8,
   border: BORDER_SUBTLE,
   backgroundColor: TEXT_PRIMARY,
-  color: 'var(--cs-on-brand)',
+  color: 'var(--primary-foreground)',
   fontSize: 12,
   fontWeight: 500,
   cursor: 'pointer',
@@ -93,11 +93,11 @@ export const TD_STYLE: React.CSSProperties = {
 
 export const DOC_STATUS_DOT_COLOR: Record<DocTemplateStatus, string> = {
   active: 'var(--cs-success-fg)',
-  deprecated: 'var(--cs-muted)',
+  deprecated: 'var(--muted-foreground)',
 };
 
 export const RMA_SEVERITY_DOT_COLOR: Record<RmaSeverity, string> = {
-  minor: 'var(--cs-muted)',
+  minor: 'var(--muted-foreground)',
   major: 'var(--cs-warning-fg)',
   critical: 'var(--cs-danger-fg)',
   safety: 'var(--cs-danger-fg)',
@@ -105,15 +105,15 @@ export const RMA_SEVERITY_DOT_COLOR: Record<RmaSeverity, string> = {
 
 export const RMA_STATUS_DOT_COLOR: Record<RmaStatus, string> = {
   open: 'var(--cs-warning-fg)',
-  analyzing: 'var(--cs-info-fg)',
+  analyzing: 'var(--primary)',
   action_assigned: 'var(--cs-brand)',
   verified: 'var(--cs-success-fg)',
   closed: 'var(--cs-success-fg)',
 };
 
 export const PILOT_STATUS_DOT_COLOR: Record<PilotBatchStatus, string> = {
-  planned: 'var(--cs-muted)',
-  building: 'var(--cs-info-fg)',
+  planned: 'var(--muted-foreground)',
+  building: 'var(--primary)',
   testing: 'var(--cs-warning-fg)',
   passed: 'var(--cs-success-fg)',
   hold: 'var(--cs-danger-fg)',

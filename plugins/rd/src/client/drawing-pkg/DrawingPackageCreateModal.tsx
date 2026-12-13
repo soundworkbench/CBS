@@ -29,8 +29,8 @@ const INPUT_STYLE: React.CSSProperties = {
   border: BORDER_SUBTLE,
   padding: '7px 10px',
   fontSize: 13,
-  backgroundColor: 'var(--cs-surface)',
-  color: 'var(--cs-text-heading)',
+  backgroundColor: 'var(--card)',
+  color: 'var(--foreground)',
   fontFamily: 'inherit',
 };
 
@@ -38,7 +38,7 @@ const LABEL_STYLE: React.CSSProperties = {
   display: 'block',
   fontSize: 12,
   fontWeight: 500,
-  color: 'var(--cs-text)',
+  color: 'var(--foreground)',
   marginBottom: 4,
 };
 
@@ -115,7 +115,7 @@ export function CreateDrawingPackageModal({
         onSubmit={handleSubmit}
         style={{
           width: 'min(500px, 95vw)',
-          backgroundColor: 'var(--cs-surface)',
+          backgroundColor: 'var(--card)',
           border: BORDER_SUBTLE,
           borderRadius: 12,
           padding: 20,
@@ -137,7 +137,7 @@ export function CreateDrawingPackageModal({
               borderRadius: 6,
               padding: 5,
               cursor: 'pointer',
-              color: 'var(--cs-muted)',
+              color: 'var(--muted-foreground)',
             }}
           >
             <X size={15} />
@@ -268,8 +268,8 @@ export function CreateDrawingPackageModal({
               padding: '7px 14px',
               borderRadius: 8,
               border: BORDER_SUBTLE,
-              background: 'var(--cs-surface)',
-              color: 'var(--cs-text)',
+              background: 'var(--card)',
+              color: 'var(--foreground)',
               fontSize: 13,
               cursor: 'pointer',
             }}
@@ -287,8 +287,8 @@ export function CreateDrawingPackageModal({
               padding: '7px 14px',
               borderRadius: 8,
               border: BORDER_SUBTLE,
-              backgroundColor: 'var(--cs-text-heading)',
-              color: 'var(--cs-on-brand)',
+              backgroundColor: 'var(--foreground)',
+              color: 'var(--primary-foreground)',
               fontSize: 13,
               fontWeight: 500,
               cursor: submitting ? 'not-allowed' : 'pointer',
@@ -459,8 +459,8 @@ export function DraftPackageActionsPanel({
                 padding: '6px 12px',
                 borderRadius: 8,
                 border: BORDER_SUBTLE,
-                backgroundColor: 'var(--cs-surface)',
-                color: 'var(--cs-text-heading)',
+                backgroundColor: 'var(--card)',
+                color: 'var(--foreground)',
                 fontSize: 12,
                 cursor: submitting || !selectedFile ? 'not-allowed' : 'pointer',
               }}
@@ -474,7 +474,7 @@ export function DraftPackageActionsPanel({
 
       {onSubmitSignoff && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-          <div style={{ fontSize: 12, color: 'var(--cs-text)' }}>
+          <div style={{ fontSize: 12, color: 'var(--foreground)' }}>
             指定会签评审人后即可锁定图档并发起会签（当前已挂接 {fileCount} 份图档）：
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 8 }}>
@@ -516,8 +516,8 @@ export function DraftPackageActionsPanel({
                 padding: '7px 14px',
                 borderRadius: 8,
                 border: BORDER_SUBTLE,
-                backgroundColor: 'var(--cs-text-heading)',
-                color: 'var(--cs-on-brand)',
+                backgroundColor: 'var(--foreground)',
+                color: 'var(--primary-foreground)',
                 fontSize: 13,
                 cursor: submitting || fileCount === 0 ? 'not-allowed' : 'pointer',
               }}

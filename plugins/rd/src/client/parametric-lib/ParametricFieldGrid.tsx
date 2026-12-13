@@ -55,7 +55,7 @@ export const ParametricFieldGrid: React.FC<ParametricFieldGridProps> = ({
             border: BORDER_SUBTLE,
             borderRadius: 8,
             padding: 10,
-            backgroundColor: 'var(--cs-surface)',
+            backgroundColor: 'var(--card)',
           }}
         >
           <div

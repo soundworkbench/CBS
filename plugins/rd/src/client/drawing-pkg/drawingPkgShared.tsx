@@ -4,14 +4,14 @@ import type {
   SignoffDecision,
 } from '../../shared/drawing-pkg/index.js';
 
-export const BORDER_SUBTLE = '1px solid var(--cs-border-subtle)';
+export const BORDER_SUBTLE = '1px solid var(--border)';
 
 export const STATUS_DOT_COLOR: Record<DrawingPackageStatus, string> = {
-  draft: 'var(--cs-muted)',
+  draft: 'var(--muted-foreground)',
   in_signoff: 'var(--cs-warning-fg)',
-  approved: 'var(--cs-info-fg)',
+  approved: 'var(--primary)',
   released: 'var(--cs-success-fg)',
-  superseded: 'var(--cs-muted)',
+  superseded: 'var(--muted-foreground)',
 };
 
 export const SIGNOFF_DOT_COLOR: Record<SignoffDecision, string> = {

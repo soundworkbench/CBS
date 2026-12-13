@@ -42,7 +42,7 @@ export function TechTreeView({
               <div className="ttree-col-body">
                 {items.length === 0 ? (
                   <span
-                    style={{ color: 'var(--cs-muted)', fontSize: '12px', padding: '4px 2px' }}
+                    style={{ color: 'var(--muted-foreground)', fontSize: '12px', padding: '4px 2px' }}
                   >
                     —
                   </span>

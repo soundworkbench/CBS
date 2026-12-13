@@ -1,3 +1,4 @@
+import { Table } from '@soundworkbench/workbench-kit/patterns';
 import { RdSelect } from '../ui/RdSelect';
 import React, { useState } from 'react';
 import {
@@ -96,7 +97,7 @@ export const LabMetricsSection: React.FC<LabMetricsSectionProps> = ({
               backgroundColor:
                 !filter.test_domain || filter.test_domain === 'ALL' ? TEXT_PRIMARY : SURFACE_BASE,
               color:
-                !filter.test_domain || filter.test_domain === 'ALL' ? 'var(--cs-on-brand)' : TEXT_PRIMARY,
+                !filter.test_domain || filter.test_domain === 'ALL' ? 'var(--primary-foreground)' : TEXT_PRIMARY,
             }}
           >
             全部域
@@ -112,7 +113,7 @@ export const LabMetricsSection: React.FC<LabMetricsSectionProps> = ({
                 style={{
                   ...BTN_SECONDARY_STYLE,
                   backgroundColor: active ? TEXT_PRIMARY : SURFACE_BASE,
-                  color: active ? 'var(--cs-on-brand)' : TEXT_PRIMARY,
+                  color: active ? 'var(--primary-foreground)' : TEXT_PRIMARY,
                 }}
               >
                 <span>{LAB_TEST_DOMAIN_LABELS[d]}</span>
@@ -203,98 +204,96 @@ export const LabMetricsSection: React.FC<LabMetricsSectionProps> = ({
           <div style={{ fontSize: 12, fontWeight: 600, color: TEXT_PRIMARY }}>
             {comparison.product_sap_code} 跨硬件版本指标趋势（{comparison.hw_revs.join(' vs ')}）
           </div>
-          <div style={{ overflowX: 'auto' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
-              <thead>
-                <tr style={{ backgroundColor: SURFACE_MUTED, borderBottom: BORDER_SUBTLE, textAlign: 'left' }}>
-                  <th style={{ padding: '7px 8px' }}>关键指标</th>
-                  <th style={{ padding: '7px 8px' }}>目标规格</th>
-                  {comparison.hw_revs.map((rev) => (
-                    <th key={rev} style={{ padding: '7px 8px' }}>
-                      {rev}
-                    </th>
-                  ))}
-                  <th style={{ padding: '7px 8px' }}>版本变化</th>
-                </tr>
-              </thead>
-              <tbody>
-                {comparison.series.map((s) => (
-                  <tr key={s.group_key} style={{ borderBottom: BORDER_SUBTLE }}>
-                    <td style={{ padding: '7px 8px' }}>
-                      <div style={{ fontWeight: 600 }}>{s.label}</div>
-                      <div style={{ fontSize: 10, color: TEXT_MUTED }}>
-                        {LAB_TEST_DOMAIN_LABELS[s.test_domain]} · {s.test_standard}
-                      </div>
-                    </td>
-                    <td style={{ padding: '7px 8px', color: TEXT_SECONDARY }}>
-                      <div>
-                        {s.targetSpec} {!s.limit_changed ? s.unit : ''}
-                      </div>
-                      {s.limit_changed && (
-                        <span
-                          data-testid={`limit-changed-${s.key}`}
-                          style={{
-                            display: 'inline-block',
-                            marginTop: 2,
-                            padding: '1px 6px',
-                            borderRadius: 999,
-                            fontSize: 10,
-                            fontWeight: 600,
-                            backgroundColor: 'var(--cs-warning-bg)',
-                            color: 'var(--cs-warning-fg)',
-                            border: '1px solid var(--cs-border)',
-                          }}
-                        >
-                          限值已变更
-                        </span>
-                      )}
-                    </td>
-                    {comparison.hw_revs.map((rev) => {
-                      const pt = s.points.find(
-                        (p) => p.hw_rev.trim().toLowerCase() === rev.trim().toLowerCase(),
-                      );
-                      return (
-                        <td key={rev} style={{ padding: '7px 8px' }}>
-                          {pt ? (
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                              <span>
-                                {pt.measuredValue}
-                                {pt.unit && !pt.measuredValue.includes(pt.unit) ? ` ${pt.unit}` : ''}
-                              </span>
-                              {pt.normalizedValue !== null &&
-                                pt.normalizedUnit &&
-                                pt.unit.toLowerCase() !== pt.normalizedUnit.toLowerCase() && (
-                                  <span style={{ fontSize: 10, color: TEXT_MUTED }}>
-                                    (= {pt.normalizedValue} {pt.normalizedUnit})
-                                  </span>
-                                )}
-                              <MarginBadge margin={pt.margin} passed={pt.passed} />
-                            </div>
-                          ) : (
-                            <span style={{ color: TEXT_MUTED }}>—</span>
-                          )}
-                        </td>
-                      );
-                    })}
-                    <td
-                      style={{
-                        padding: '7px 8px',
-                        fontWeight: 600,
-                        color:
-                          s.improved === true
-                            ? 'var(--cs-success-fg)'
-                            : s.improved === false
-                              ? 'var(--cs-danger-fg)'
-                              : TEXT_SECONDARY,
-                      }}
-                    >
-                      {s.deltaSummary}
-                    </td>
-                  </tr>
+          <Table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
+            <thead>
+              <tr style={{ backgroundColor: SURFACE_MUTED, borderBottom: BORDER_SUBTLE, textAlign: 'left' }}>
+                <th style={{ padding: '7px 8px' }}>关键指标</th>
+                <th style={{ padding: '7px 8px' }}>目标规格</th>
+                {comparison.hw_revs.map((rev) => (
+                  <th key={rev} style={{ padding: '7px 8px' }}>
+                    {rev}
+                  </th>
                 ))}
-              </tbody>
-            </table>
-          </div>
+                <th style={{ padding: '7px 8px' }}>版本变化</th>
+              </tr>
+            </thead>
+            <tbody>
+              {comparison.series.map((s) => (
+                <tr key={s.group_key} style={{ borderBottom: BORDER_SUBTLE }}>
+                  <td style={{ padding: '7px 8px' }}>
+                    <div style={{ fontWeight: 600 }}>{s.label}</div>
+                    <div style={{ fontSize: 10, color: TEXT_MUTED }}>
+                      {LAB_TEST_DOMAIN_LABELS[s.test_domain]} · {s.test_standard}
+                    </div>
+                  </td>
+                  <td style={{ padding: '7px 8px', color: TEXT_SECONDARY }}>
+                    <div>
+                      {s.targetSpec} {!s.limit_changed ? s.unit : ''}
+                    </div>
+                    {s.limit_changed && (
+                      <span
+                        data-testid={`limit-changed-${s.key}`}
+                        style={{
+                          display: 'inline-block',
+                          marginTop: 2,
+                          padding: '1px 6px',
+                          borderRadius: 999,
+                          fontSize: 10,
+                          fontWeight: 600,
+                          backgroundColor: 'var(--cs-warning-bg)',
+                          color: 'var(--cs-warning-fg)',
+                          border: '1px solid var(--border)',
+                        }}
+                      >
+                        限值已变更
+                      </span>
+                    )}
+                  </td>
+                  {comparison.hw_revs.map((rev) => {
+                    const pt = s.points.find(
+                      (p) => p.hw_rev.trim().toLowerCase() === rev.trim().toLowerCase(),
+                    );
+                    return (
+                      <td key={rev} style={{ padding: '7px 8px' }}>
+                        {pt ? (
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                            <span>
+                              {pt.measuredValue}
+                              {pt.unit && !pt.measuredValue.includes(pt.unit) ? ` ${pt.unit}` : ''}
+                            </span>
+                            {pt.normalizedValue !== null &&
+                              pt.normalizedUnit &&
+                              pt.unit.toLowerCase() !== pt.normalizedUnit.toLowerCase() && (
+                                <span style={{ fontSize: 10, color: TEXT_MUTED }}>
+                                  (= {pt.normalizedValue} {pt.normalizedUnit})
+                                </span>
+                              )}
+                            <MarginBadge margin={pt.margin} passed={pt.passed} />
+                          </div>
+                        ) : (
+                          <span style={{ color: TEXT_MUTED }}>—</span>
+                        )}
+                      </td>
+                    );
+                  })}
+                  <td
+                    style={{
+                      padding: '7px 8px',
+                      fontWeight: 600,
+                      color:
+                        s.improved === true
+                          ? 'var(--cs-success-fg)'
+                          : s.improved === false
+                            ? 'var(--cs-danger-fg)'
+                            : TEXT_SECONDARY,
+                    }}
+                  >
+                    {s.deltaSummary}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </Table>
         </div>
       )}
 
@@ -356,34 +355,32 @@ export const LabMetricsSection: React.FC<LabMetricsSectionProps> = ({
               </div>
             </div>
 
-            <div style={{ overflowX: 'auto' }}>
-              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
-                <thead>
-                  <tr style={{ backgroundColor: SURFACE_MUTED, borderBottom: BORDER_SUBTLE, textAlign: 'left' }}>
-                    <th style={{ padding: '6px 8px', color: TEXT_SECONDARY }}>检验指标</th>
-                    <th style={{ padding: '6px 8px', color: TEXT_SECONDARY }}>目标规格</th>
-                    <th style={{ padding: '6px 8px', color: TEXT_SECONDARY }}>实测值</th>
-                    <th style={{ padding: '6px 8px', color: TEXT_SECONDARY }}>余量与判定</th>
+            <Table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
+              <thead>
+                <tr style={{ backgroundColor: SURFACE_MUTED, borderBottom: BORDER_SUBTLE, textAlign: 'left' }}>
+                  <th style={{ padding: '6px 8px', color: TEXT_SECONDARY }}>检验指标</th>
+                  <th style={{ padding: '6px 8px', color: TEXT_SECONDARY }}>目标规格</th>
+                  <th style={{ padding: '6px 8px', color: TEXT_SECONDARY }}>实测值</th>
+                  <th style={{ padding: '6px 8px', color: TEXT_SECONDARY }}>余量与判定</th>
+                </tr>
+              </thead>
+              <tbody>
+                {report.metrics_json.map((m) => (
+                  <tr key={m.key} style={{ borderBottom: BORDER_SUBTLE }}>
+                    <td style={{ padding: '6px 8px', fontWeight: 500, color: TEXT_PRIMARY }}>{m.label}</td>
+                    <td style={{ padding: '6px 8px', color: TEXT_SECONDARY }}>
+                      {m.targetSpec} {m.unit}
+                    </td>
+                    <td style={{ padding: '6px 8px', fontWeight: 600, color: TEXT_PRIMARY }}>
+                      {m.measuredValue} {m.unit}
+                    </td>
+                    <td style={{ padding: '6px 8px' }}>
+                      <MarginBadge margin={m.margin} passed={m.passed} />
+                    </td>
                   </tr>
-                </thead>
-                <tbody>
-                  {report.metrics_json.map((m) => (
-                    <tr key={m.key} style={{ borderBottom: BORDER_SUBTLE }}>
-                      <td style={{ padding: '6px 8px', fontWeight: 500, color: TEXT_PRIMARY }}>{m.label}</td>
-                      <td style={{ padding: '6px 8px', color: TEXT_SECONDARY }}>
-                        {m.targetSpec} {m.unit}
-                      </td>
-                      <td style={{ padding: '6px 8px', fontWeight: 600, color: TEXT_PRIMARY }}>
-                        {m.measuredValue} {m.unit}
-                      </td>
-                      <td style={{ padding: '6px 8px' }}>
-                        <MarginBadge margin={m.margin} passed={m.passed} />
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                ))}
+              </tbody>
+            </Table>
           </div>
         ))
       )}

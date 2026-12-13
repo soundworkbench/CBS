@@ -8,20 +8,20 @@ import type React from 'react';
  */
 export const DRAFT_EBOM_TOKENS = {
   brand: 'var(--cs-brand)',
-  border: 'var(--cs-border-subtle)',
-  surface: 'var(--cs-surface)',
-  surfaceMuted: 'var(--cs-subtle)',
-  surfaceActive: 'var(--cs-subtle)',
-  textPrimary: 'var(--cs-text-heading)',
-  textSecondary: 'var(--cs-muted)',
+  border: 'var(--border)',
+  surface: 'var(--card)',
+  surfaceMuted: 'var(--muted)',
+  surfaceActive: 'var(--muted)',
+  textPrimary: 'var(--foreground)',
+  textSecondary: 'var(--muted-foreground)',
   amber: 'var(--cs-warning-fg)',
   amberBg: 'var(--cs-warning-bg)',
   danger: 'var(--cs-danger-fg)',
   dangerBg: 'var(--cs-danger-bg)',
   success: 'var(--cs-success-fg)',
   successBg: 'var(--cs-success-bg)',
-  info: 'var(--cs-info-fg)',
-  neutral: 'var(--cs-muted)',
+  info: 'var(--primary)',
+  neutral: 'var(--muted-foreground)',
 } as const;
 
 export const NEUTRAL_BORDER = `1px solid ${DRAFT_EBOM_TOKENS.border}`;
@@ -68,7 +68,7 @@ export const PRIMARY_BTN_STYLE: React.CSSProperties = {
   border: `1px solid ${DRAFT_EBOM_TOKENS.brand}`,
   borderRadius: 7,
   background: DRAFT_EBOM_TOKENS.brand,
-  color: 'var(--cs-on-brand)',
+  color: 'var(--primary-foreground)',
   fontSize: 13,
   fontWeight: 500,
   cursor: 'pointer',

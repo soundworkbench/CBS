@@ -888,7 +888,15 @@ describe('v2.2.65 E2E Backend Wiring — 30 Collections, Read-Only REST ACLs & A
     expect(bindBad.body.code).toBe('ARTIFACT_NOT_ELIGIBLE');
 
     // P2-2 & P2-3: buildSnapshotFromDb filters out is_tailored_out nodes, synthesizes roadmap, and hubSummary counts native PDP
+    const nodeRead = vi.spyOn(db.getCollection('rd_workflow_nodes')!.model, 'findAll');
+    const compact = await buildSnapshotFromDb(db, Date.now(), 'projects');
+    expect(nodeRead).not.toHaveBeenCalled();
+    nodeRead.mockRestore();
+    expect(compact.workflows).toEqual({});
+    expect(compact.roadmap).toEqual([]);
     const snap = await buildSnapshotFromDb(db);
+    expect(compact.projects.map(({ id, n }) => [id, n])).toEqual(snap.projects.map(({ id, n }) => [id, n]));
+    expect(JSON.stringify(compact).length).toBeLessThan(JSON.stringify(snap).length);
     expect(snap.workflows[projectId]?.nodes.some((n) => n.k === 'verify_3')).toBe(false);
     expect(snap.roadmap.some((r) => r.id === projectId && r.ln === '便携仪器')).toBe(true);
     const hub = buildZeroPiiHubSummary(snap, 'https://example.org');

@@ -166,14 +166,14 @@ export function PackageSignoffDrawer({
         right: 0,
         bottom: 0,
         width: 'min(560px, 94vw)',
-        backgroundColor: 'var(--cs-surface)',
+        backgroundColor: 'var(--card)',
         border: BORDER_SUBTLE,
         boxShadow: '-8px 0 28px rgba(15, 23, 42, 0.08)',
 
         display: 'flex',
         flexDirection: 'column',
-        color: 'var(--cs-text-heading)',
-        fontFamily: 'var(--cs-font-sans, system-ui, -apple-system, sans-serif)',
+        color: 'var(--foreground)',
+        fontFamily: 'var(--font-sans, system-ui, -apple-system, sans-serif)',
       }}
     >
       {/* Header */}
@@ -191,9 +191,9 @@ export function PackageSignoffDrawer({
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
             <span
               style={{
-                fontFamily: 'var(--cs-font-mono, ui-monospace, monospace)',
+                fontFamily: 'var(--font-mono, ui-monospace, monospace)',
                 fontSize: 12,
-                color: 'var(--cs-text)',
+                color: 'var(--foreground)',
               }}
             >
               {pkg ? `${pkg.product_code} · ${pkg.package_code}` : '加载中...'}
@@ -209,7 +209,7 @@ export function PackageSignoffDrawer({
                   borderRadius: 999,
                   border: BORDER_SUBTLE,
                   fontSize: 12,
-                  backgroundColor: 'var(--cs-subtle)',
+                  backgroundColor: 'var(--muted)',
                 }}
               >
                 <StatusDot color={STATUS_DOT_COLOR[pkg.status]} />
@@ -236,7 +236,7 @@ export function PackageSignoffDrawer({
                 gap: 8,
                 flexWrap: 'wrap',
                 fontSize: 12,
-                color: 'var(--cs-text)',
+                color: 'var(--foreground)',
               }}
             >
               <span
@@ -296,7 +296,7 @@ export function PackageSignoffDrawer({
             borderRadius: 6,
             padding: 6,
             cursor: 'pointer',
-            color: 'var(--cs-text)',
+            color: 'var(--foreground)',
           }}
         >
           <X size={16} />
@@ -321,7 +321,7 @@ export function PackageSignoffDrawer({
               padding: '10px 12px',
               borderRadius: 8,
               border: BORDER_SUBTLE,
-              backgroundColor: 'var(--cs-subtle)',
+              backgroundColor: 'var(--muted)',
               display: 'flex',
               alignItems: 'center',
               gap: 8,
@@ -335,7 +335,7 @@ export function PackageSignoffDrawer({
         )}
 
         {loading && !detail ? (
-          <div style={{ padding: 24, textAlign: 'center', fontSize: 13, color: 'var(--cs-muted)' }}>
+          <div style={{ padding: 24, textAlign: 'center', fontSize: 13, color: 'var(--muted-foreground)' }}>
             正在加载图纸包目录与会签记录…
           </div>
         ) : detail && pkg ? (
@@ -360,7 +360,7 @@ export function PackageSignoffDrawer({
                 <span style={{ fontSize: 13, fontWeight: 600 }}>
                   工艺子目录文件树 ({detail.files.length})
                 </span>
-                <span style={{ fontSize: 12, color: 'var(--cs-muted)' }}>
+                <span style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>
                   {detail.craft_tree.length} 个工艺分类
                 </span>
               </div>
@@ -387,12 +387,12 @@ export function PackageSignoffDrawer({
                     cursor: 'pointer',
                     backgroundColor:
                       selectedFolder === 'ALL'
-                        ? 'var(--cs-text-heading)'
-                        : 'var(--cs-surface)',
+                        ? 'var(--foreground)'
+                        : 'var(--card)',
                     color:
                       selectedFolder === 'ALL'
-                        ? 'var(--cs-on-brand)'
-                        : 'var(--cs-text)',
+                        ? 'var(--primary-foreground)'
+                        : 'var(--foreground)',
                   }}
                 >
                   全部 ({detail.files.length})
@@ -415,9 +415,9 @@ export function PackageSignoffDrawer({
                         fontSize: 12,
                         cursor: 'pointer',
                         backgroundColor: active
-                          ? 'var(--cs-text-heading)'
-                          : 'var(--cs-surface)',
-                        color: active ? 'var(--cs-on-brand)' : 'var(--cs-text)',
+                          ? 'var(--foreground)'
+                          : 'var(--card)',
+                        color: active ? 'var(--primary-foreground)' : 'var(--foreground)',
                       }}
                     >
                       <Folder size={12} />
@@ -434,7 +434,7 @@ export function PackageSignoffDrawer({
                     padding: '16px 12px',
                     textAlign: 'center',
                     fontSize: 12,
-                    color: 'var(--cs-muted)',
+                    color: 'var(--muted-foreground)',
                     border: BORDER_SUBTLE,
                     borderRadius: 8,
                   }}
@@ -463,7 +463,7 @@ export function PackageSignoffDrawer({
                       >
                         <div style={{ minWidth: 0, flex: 1 }}>
                           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                            <FileText size={14} style={{ flexShrink: 0, color: 'var(--cs-muted)' }} />
+                            <FileText size={14} style={{ flexShrink: 0, color: 'var(--muted-foreground)' }} />
                             <span
                               style={{
                                 fontSize: 13,
@@ -480,7 +480,7 @@ export function PackageSignoffDrawer({
                             style={{
                               marginTop: 4,
                               fontSize: 11,
-                              color: 'var(--cs-muted)',
+                              color: 'var(--muted-foreground)',
                               display: 'flex',
                               gap: 8,
                               flexWrap: 'wrap',
@@ -512,7 +512,7 @@ export function PackageSignoffDrawer({
                                 padding: '5px 9px',
                                 borderRadius: 6,
                                 border: BORDER_SUBTLE,
-                                backgroundColor: 'var(--cs-surface)',
+                                backgroundColor: 'var(--card)',
                                 fontSize: 12,
                                 cursor: downloadAllowed ? 'pointer' : 'not-allowed',
                                 opacity: downloadAllowed ? 1 : 0.5,
@@ -535,9 +535,9 @@ export function PackageSignoffDrawer({
                               borderRadius: 6,
                               border: BORDER_SUBTLE,
                               backgroundColor: downloadAllowed
-                                ? 'var(--cs-text-heading)'
-                                : 'var(--cs-subtle)',
-                              color: downloadAllowed ? 'var(--cs-on-brand)' : 'var(--cs-muted)',
+                                ? 'var(--foreground)'
+                                : 'var(--muted)',
+                              color: downloadAllowed ? 'var(--primary-foreground)' : 'var(--muted-foreground)',
                               fontSize: 12,
                               cursor: downloadAllowed ? 'pointer' : 'not-allowed',
                             }}
@@ -571,13 +571,13 @@ export function PackageSignoffDrawer({
                 }}
               >
                 <span style={{ fontSize: 13, fontWeight: 600 }}>跨部门会签清单</span>
-                <span style={{ fontSize: 12, color: 'var(--cs-muted)' }}>
+                <span style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>
                   已批准 {approvedCount} / {detail.signoffs.length}
                 </span>
               </div>
 
               {detail.signoffs.length === 0 ? (
-                <div style={{ fontSize: 12, color: 'var(--cs-muted)', padding: '8px 0' }}>
+                <div style={{ fontSize: 12, color: 'var(--muted-foreground)', padding: '8px 0' }}>
                   尚未发起会签，草稿阶段可由负责人提交跨部门会签名单
                 </div>
               ) : (
@@ -605,7 +605,7 @@ export function PackageSignoffDrawer({
                       >
                         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                           <span style={{ fontSize: 13, fontWeight: 500 }}>{item.signer_role}</span>
-                          <span style={{ fontSize: 12, color: 'var(--cs-muted)' }}>{item.signer_name}</span>
+                          <span style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>{item.signer_name}</span>
                         </div>
                         <span
                           style={{
@@ -620,12 +620,12 @@ export function PackageSignoffDrawer({
                         </span>
                       </div>
                       {item.comment && (
-                        <div style={{ fontSize: 12, color: 'var(--cs-text)' }}>
+                        <div style={{ fontSize: 12, color: 'var(--foreground)' }}>
                           意见：{item.comment}
                         </div>
                       )}
                       {item.signed_at && (
-                        <div style={{ fontSize: 11, color: 'var(--cs-muted)' }}>
+                        <div style={{ fontSize: 11, color: 'var(--muted-foreground)' }}>
                           会签时间：{item.signed_at}
                         </div>
                       )}
@@ -695,7 +695,7 @@ export function PackageSignoffDrawer({
                       padding: '7px 14px',
                       borderRadius: 8,
                       border: BORDER_SUBTLE,
-                      backgroundColor: 'var(--cs-surface)',
+                      backgroundColor: 'var(--card)',
                       color: 'var(--cs-danger-fg)',
                       fontSize: 13,
                       cursor: submitting ? 'not-allowed' : 'pointer',
@@ -716,8 +716,8 @@ export function PackageSignoffDrawer({
                       padding: '7px 14px',
                       borderRadius: 8,
                       border: BORDER_SUBTLE,
-                      backgroundColor: 'var(--cs-text-heading)',
-                      color: 'var(--cs-on-brand)',
+                      backgroundColor: 'var(--foreground)',
+                      color: 'var(--primary-foreground)',
                       fontSize: 13,
                       cursor: submitting ? 'not-allowed' : 'pointer',
                     }}
@@ -742,7 +742,7 @@ export function PackageSignoffDrawer({
                   gap: 12,
                 }}
               >
-                <div style={{ fontSize: 12, color: 'var(--cs-text)' }}>
+                <div style={{ fontSize: 12, color: 'var(--foreground)' }}>
                   全部会签已批准，可执行矢量受控红章签发并解锁正式下载。
                 </div>
                 <button
@@ -758,7 +758,7 @@ export function PackageSignoffDrawer({
                     borderRadius: 8,
                     border: BORDER_SUBTLE,
                     backgroundColor: 'var(--cs-danger-fg)',
-                    color: 'var(--cs-on-brand)',
+                    color: 'var(--primary-foreground)',
                     fontSize: 13,
                     fontWeight: 500,
                     cursor: submitting ? 'not-allowed' : 'pointer',

@@ -16,7 +16,7 @@ export interface ClientPlmBomSelection {
 
 // ==================== SAP Material Type UI Badge Helper ====================
 
-export function getSapTypeMeta(productType?: string): {
+export function getSapTypeMeta(productType?: string, configuredLabel?: string): {
   code: string;
   shortLabel: string;
   label: string;
@@ -24,76 +24,13 @@ export function getSapTypeMeta(productType?: string): {
 } | null {
   const code = (productType ?? '').trim().toUpperCase();
   if (!code) return null;
-  if (code === 'FERT') {
-    return {
-      code,
-      shortLabel: '整机成品',
-      label: 'FERT 整机成品',
-      className: 'plm-sap-type plm-sap-type--fert',
-    };
-  }
-  if (code === 'HALB') {
-    return {
-      code,
-      shortLabel: '自制半成品',
-      label: 'HALB 自制半成品',
-      className: 'plm-sap-type plm-sap-type--halb',
-    };
-  }
-  if (code === 'HAWA') {
-    return {
-      code,
-      shortLabel: '外购组件',
-      label: 'HAWA 外购组件',
-      className: 'plm-sap-type plm-sap-type--hawa',
-    };
-  }
-  if (code === 'ROH') {
-    return {
-      code,
-      shortLabel: '原料器件',
-      label: 'ROH 原料器件',
-      className: 'plm-sap-type plm-sap-type--roh',
-    };
-  }
-  if (code === 'FERT') {
-    return {
-      code,
-      shortLabel: '成品',
-      label: '成品 FERT',
-      className: 'plm-sap-type plm-sap-type--fert',
-    };
-  }
-  if (code === 'HALB') {
-    return {
-      code,
-      shortLabel: '半成品',
-      label: '半成品 HALB',
-      className: 'plm-sap-type plm-sap-type--halb',
-    };
-  }
-  if (code === 'ROH') {
-    return {
-      code,
-      shortLabel: '原材料',
-      label: '原材料 ROH',
-      className: 'plm-sap-type plm-sap-type--roh',
-    };
-  }
-  if (code === 'HAWA') {
-    return {
-      code,
-      shortLabel: '贸易件',
-      label: '贸易件 HAWA',
-      className: 'plm-sap-type plm-sap-type--hawa',
-    };
-  }
+  const kind = ['FERT', 'HALB', 'HAWA', 'ROH'].includes(code) ? code.toLowerCase() : 'other';
+  const label = configuredLabel?.trim();
+  const shortLabel = label && label !== code ? label : DEFAULT_PRODUCT_TYPE_LABELS[code]
+    ?? (/^9\d{3}$/.test(code) ? '自定义物料' : code);
   return {
-    code,
-    shortLabel: DEFAULT_PRODUCT_TYPE_LABELS[code] ?? code,
-    label: DEFAULT_PRODUCT_TYPE_LABELS[code]
-      ? `${code} ${DEFAULT_PRODUCT_TYPE_LABELS[code]}`
-      : code,
-    className: 'plm-sap-type plm-sap-type--other',
+    code, shortLabel,
+    label: shortLabel === code ? code : `${code} ${shortLabel}`,
+    className: `plm-sap-type plm-sap-type--${kind}`,
   };
 }

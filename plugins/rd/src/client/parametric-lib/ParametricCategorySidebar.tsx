@@ -70,9 +70,9 @@ export const CategoryTree: React.FC<CategoryTreeProps> = ({
                   textAlign: 'left',
                   padding: '6px 8px',
                   borderRadius: 7,
-                  border: isSelected ? '1px solid var(--cs-text-heading)' : '1px solid transparent',
-                  backgroundColor: isSelected ? 'var(--cs-text-heading)' : 'transparent',
-                  color: isSelected ? 'var(--cs-on-brand)' : TEXT_PRIMARY,
+                  border: isSelected ? '1px solid var(--foreground)' : '1px solid transparent',
+                  backgroundColor: isSelected ? 'var(--foreground)' : 'transparent',
+                  color: isSelected ? 'var(--primary-foreground)' : TEXT_PRIMARY,
                   fontSize: 12,
                   cursor: 'pointer',
                 }}

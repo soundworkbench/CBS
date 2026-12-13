@@ -1,3 +1,7 @@
+import {
+  Alert, Badge, Button, WorkbenchDataTable, WorkbenchDataTableToolbar, WorkbenchStatCard, WorkbenchStatGrid,
+} from '@soundworkbench/workbench-kit/patterns';
+import { AlertTriangle, CheckCircle2, Layers, RefreshCw, ShieldAlert } from 'lucide-react';
 import { errorText } from '../api/feedback';
 import { RdSelect } from '../ui/RdSelect';
 import { WorkbenchPage } from './WorkbenchPage';
@@ -29,8 +33,6 @@ import {
   INSIGHT_STATUS_LABELS,
   InsightCreateDrawer,
   InsightRemediationDrawer,
-  insightSeverityDotClass,
-  insightStatusDotClass,
 } from './InsightDrawers';
 import { CommandPaletteTrigger } from './TopBar';
 import { deferPanel } from '../deferPanel';
@@ -108,7 +110,7 @@ export function InsightsView({
       setData(res);
       onSummaryChange?.(res.summary);
     } catch (err) {
-      setErrorMsg(errorText(err, '问题洞察数据加载失败'));
+      setErrorMsg(errorText(err, '问题洞察数据加载失败') || '请求已取消，请重试');
     } finally {
       setLoading(false);
     }
@@ -212,15 +214,14 @@ export function InsightsView({
         actions={<>
           <CommandPaletteTrigger onOpen={onOpenCommandPalette} />
           {subTab === 'issues' && canWrite && (
-            <button
-              type="button"
+            <Button
               className="cs-btn cs-btn--primary"
               id="btnNewInsight"
               data-insight-new-btn="true"
               onClick={openCreateDrawer}
             >
               + 登记新问题
-            </button>
+            </Button>
           )}
         </>}
       >
@@ -292,116 +293,59 @@ export function InsightsView({
               />
             </div>
 
-            {errorMsg && (
-              <div className="plm-error-bar" role="alert">
-                <span>问题洞察加载失败：{errorMsg}</span>
-                <button
-                  type="button"
-                  className="cs-btn cs-btn--secondary plm-btn-sm"
-                  onClick={() => void loadIssues()}
-                >
-                  重试
-                </button>
-              </div>
-            )}
-
-            <section className="rd-kpi-strip rd-kpi-strip--5" aria-label="整改问题概览">
-              <div className="rd-kpi-card">
-                <span className="rd-kpi-label">待整改总数</span>
-                <strong className="rd-kpi-val">{summary?.openTotal ?? 0}</strong>
-                <span className="rd-kpi-sub">累计登记 {summary?.total ?? 0} 项</span>
-              </div>
-              <div className="rd-kpi-card">
-                <span className="rd-kpi-label">
-                  <i className="rd-dot rd-dot--danger" aria-hidden="true" />
-                  P0 必改
-                </span>
-                <strong className="rd-kpi-val">{summary?.openP0 ?? 0}</strong>
-                <span className="rd-kpi-sub">待复核与待分派 P0</span>
-              </div>
-              <div className="rd-kpi-card">
-                <span className="rd-kpi-label">
-                  <i className="rd-dot rd-dot--warning" aria-hidden="true" />
-                  P1 工程脱节
-                </span>
-                <strong className="rd-kpi-val">{summary?.openP1 ?? 0}</strong>
-                <span className="rd-kpi-sub">在售缺 BOM / 料号断点</span>
-              </div>
-              <div className="rd-kpi-card">
-                <span className="rd-kpi-label">
-                  <i className="rd-dot rd-dot--info" aria-hidden="true" />
-                  整改中 / 待复核
-                </span>
-                <strong className="rd-kpi-val">
-                  {(summary?.inProgress ?? 0) + (summary?.verifying ?? 0)}
-                </strong>
-                <span className="rd-kpi-sub">
-                  整改中 {summary?.inProgress ?? 0} · 待复核 {summary?.verifying ?? 0}
-                </span>
-              </div>
-              <div className="rd-kpi-card">
-                <span className="rd-kpi-label">
-                  <i className="rd-dot rd-dot--success" aria-hidden="true" />
-                  已闭环
-                </span>
-                <strong className="rd-kpi-val">{summary?.closed ?? 0}</strong>
-                <span className="rd-kpi-sub">已忽略 {summary?.ignored ?? 0} 项</span>
-              </div>
+            <section aria-label="整改问题概览">
+              <WorkbenchStatGrid>
+                <WorkbenchStatCard icon={Layers} label="待整改总数" value={summary?.openTotal ?? 0}
+                  description={`累计登记 ${summary?.total ?? 0} 项`} />
+                <WorkbenchStatCard icon={ShieldAlert} label="P0 必改" value={summary?.openP0 ?? 0}
+                  description="待复核与待分派 P0" />
+                <WorkbenchStatCard icon={AlertTriangle} label="P1 工程脱节" value={summary?.openP1 ?? 0}
+                  description="在售缺 BOM / 料号断点" />
+                <WorkbenchStatCard icon={RefreshCw} label="整改中 / 待复核"
+                  value={(summary?.inProgress ?? 0) + (summary?.verifying ?? 0)}
+                  description={`整改中 ${summary?.inProgress ?? 0} · 待复核 ${summary?.verifying ?? 0}`} />
+                <WorkbenchStatCard icon={CheckCircle2} label="已闭环" value={summary?.closed ?? 0}
+                  description={`已忽略 ${summary?.ignored ?? 0} 项`} />
+              </WorkbenchStatGrid>
             </section>
 
             {liveAlerts.length > 0 && (
-              <section className="rd-live-alerts" aria-label="实时运行预警">
-                <div className="rd-live-alerts-head">
-                  <span className="rd-live-alerts-title">
-                    <i className="rd-dot rd-dot--warning" aria-hidden="true" />
-                    实时运行预警（{liveAlerts.length}）
-                  </span>
-                  <span className="plm-muted" style={{ fontSize: 12 }}>
-                    自动聚合 IPD 超期项目与 90 天临期/过期合规证书
-                  </span>
-                </div>
-                <div className="rd-live-alerts-list">
-                  {liveAlerts.slice(0, 6).map((alert) => (
-                    <button
-                      key={alert.id}
-                      type="button"
-                      className="rd-live-alert-chip"
-                      onClick={() => {
-                        if (alert.kind === 'ipd_schedule' && onJumpToFlow) {
-                          onJumpToFlow(alert.refCode);
-                        } else if (alert.kind === 'cert_expiry' && onJumpToQualityCerts) {
-                          onJumpToQualityCerts();
-                        }
-                      }}
-                    >
-                      <i className={insightSeverityDotClass(alert.severity)} aria-hidden="true" />
-                      <span className="rd-live-alert-text">{alert.title}</span>
-                    </button>
-                  ))}
-                </div>
-              </section>
+              <Alert aria-label="实时运行预警">
+                <strong>实时运行预警（{liveAlerts.length}）</strong>
+                <p>IPD 超期项目与 90 天内到期或已过期的合规证书</p>
+                {liveAlerts.slice(0, 6).map(alert => (
+                  <Button key={alert.id} variant="ghost" size="sm" onClick={() => {
+                    if (alert.kind === 'ipd_schedule') onJumpToFlow?.(alert.refCode);
+                    if (alert.kind === 'cert_expiry') onJumpToQualityCerts?.();
+                  }}>
+                    <Badge variant={alert.severity === 'P0' ? 'destructive' : 'secondary'}>{alert.severity}</Badge>
+                    {alert.title}
+                  </Button>
+                ))}
+              </Alert>
             )}
 
-            <section className="cs-sheet-panel cs-enter" data-insights-panel="true">
-              <div className="plm-bar">
-                <div className="plm-bar-left" style={{ flexWrap: 'wrap', gap: 8 }}>
-                  <div className="rd-filter-pills" role="group" aria-label="按整改状态筛选">
-                    {STATUS_FILTER_PILLS.map((opt) => (
-                      <button
-                        key={opt.key}
-                        type="button"
-                        className={`rd-filter-pill ${statusFilter === opt.key ? 'is-active' : ''}`}
-                        data-insight-status-filter={opt.key}
-                        aria-pressed={statusFilter === opt.key}
-                        onClick={() => setStatusFilter(opt.key)}
-                      >
-                        {opt.label}
-                      </button>
+            {errorMsg && <Alert variant="destructive" onRetry={loadIssues}>问题洞察加载失败：{errorMsg}</Alert>}
+            <section className="cs-sheet-panel border-border" data-insights-panel="true"
+              onClick={event => {
+                const code = (event.target as Element).closest('tr')?.dataset.insightRow;
+                const issue = code && filteredIssues.find(item => item.issueCode === code);
+                if (issue) openRemediationDrawer(issue);
+              }}>
+              <WorkbenchDataTableToolbar
+                search={{
+                  id: 'insightsSearch', 'aria-label': '搜索洞察问题', placeholder: '搜索编号、型号、料号或责任人…',
+                  value: query, onChange: event => setQuery(event.target.value),
+                }}
+                filters={<>
+                  <div role="group" aria-label="按整改状态筛选" className="rd-project-tools">
+                    {STATUS_FILTER_PILLS.map(opt => (
+                      <Button key={opt.key} size="sm" variant={statusFilter === opt.key ? 'secondary' : 'outline'}
+                        data-insight-status-filter={opt.key} aria-pressed={statusFilter === opt.key}
+                        onClick={() => setStatusFilter(opt.key)}>{opt.label}</Button>
                     ))}
                   </div>
-
                   <RdSelect
-                    className="cs-select"
                     aria-label="按问题分类筛选"
                     value={categoryFilter}
                     onValueChange={(nextValue) => setCategoryFilter(nextValue as 'ALL' | InsightCategory)}
@@ -412,7 +356,6 @@ export function InsightsView({
                   />
 
                   <RdSelect
-                    className="cs-select"
                     aria-label="按严重等级筛选"
                     value={severityFilter}
                     onValueChange={(nextValue) => setSeverityFilter(nextValue as 'ALL' | InsightSeverity)}
@@ -421,111 +364,38 @@ export function InsightsView({
                       ...(Object.keys(INSIGHT_SEVERITY_LABELS) as InsightSeverity[]).map((k) => ({ value: k, label: INSIGHT_SEVERITY_LABELS[k] })),
                     ]}
                   />
-                </div>
-
-                <div className="plm-bar-right">
-                  <input
-                    id="insightsSearch"
-                    type="search"
-                    className="plm-inline-search"
-                    placeholder="搜索编号、型号、料号或责任人…"
-                    aria-label="搜索洞察问题"
-                    value={query}
-                    onChange={(e) => setQuery(e.target.value)}
-                  />
-                </div>
-              </div>
-
-              <div className="cs-table-wrap">
-                <table className="cs-table" data-insights-table="true">
-                  <thead>
-                    <tr>
-                      <th>编号</th>
-                      <th>严重度</th>
-                      <th>来源分类</th>
-                      <th>产线 / 型号</th>
-                      <th>问题描述</th>
-                      <th>整改责任人</th>
-                      <th>状态</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {loading && !data ? (
-                      <tr>
-                        <td colSpan={7} className="plm-empty">
-                          正在加载问题洞察台账…
-                        </td>
-                      </tr>
-                    ) : filteredIssues.length === 0 ? (
-                      <tr>
-                        <td colSpan={7} className="plm-empty">
-                          {(data?.items.length ?? 0) === 0
-                            ? '暂无登记的洞察问题，点击右上角「+ 登记新问题」新建整改项'
-                            : '当前筛选条件下暂无匹配问题'}
-                        </td>
-                      </tr>
-                    ) : (
-                      filteredIssues.map((issue) => {
-                        const isSelected = selectedCode === issue.issueCode;
-                        return (
-                          <tr
-                            key={issue.issueCode}
-                            className={`is-click ${isSelected ? 'plm-row-selected' : ''}`}
-                            data-insight-row={issue.issueCode}
-                            onClick={() => openRemediationDrawer(issue)}
-                          >
-                            <td>
-                              <span className="plm-code">{issue.issueCode}</span>
-                            </td>
-                            <td>
-                              <span className="rd-status-pill">
-                                <i className={insightSeverityDotClass(issue.severity)} aria-hidden="true" />
-                                {issue.severity}
-                              </span>
-                            </td>
-                            <td>
-                              <div>{INSIGHT_CATEGORY_LABELS[issue.category] ?? issue.category}</div>
-                              <small className="plm-muted">{issue.sourceSystem}</small>
-                            </td>
-                            <td>
-                              <strong>{issue.modelCode || '—'}</strong>
-                              {issue.productLine && (
-                                <small className="plm-muted" style={{ display: 'block' }}>
-                                  {issue.productLine}
-                                </small>
-                              )}
-                            </td>
-                            <td>
-                              <div className="rd-insight-title" title={issue.title}>
-                                {issue.title}
-                              </div>
-                              {issue.resolutionNote && (
-                                <small className="plm-muted" style={{ display: 'block', marginTop: 2 }}>
-                                  进展：{issue.resolutionNote}
-                                </small>
-                              )}
-                            </td>
-                            <td>
-                              <span>{issue.assigneeName || '待分派'}</span>
-                              {issue.dueDate && (
-                                <small className="plm-muted" style={{ display: 'block' }}>
-                                  {issue.dueDate}
-                                </small>
-                              )}
-                            </td>
-                            <td>
-                              <span className="rd-status-pill">
-                                <i className={insightStatusDotClass(issue.status)} aria-hidden="true" />
-                                {INSIGHT_STATUS_LABELS[issue.status]}
-                              </span>
-                            </td>
-                          </tr>
-                        );
-                      })
-                    )}
-                  </tbody>
-                </table>
-              </div>
+                </>}
+              />
+              <WorkbenchDataTable<InsightIssue>
+                label="整改问题台账" rows={filteredIssues} rowKey={issue => issue.issueCode}
+                selected={issue => issue.issueCode === selectedCode} pagination={null}
+                loading={loading && !data}
+                empty={data?.items.length ? '当前筛选条件下暂无匹配问题' : '暂无登记的洞察问题'}
+                columns={[
+                  { key: 'issueCode', header: '编号', cell: issue => (
+                    <button type="button" className="rd-row-link plm-code" ref={button => {
+                      // Keep row activation and drawer outside-click detection on the same element.
+                      const row = button?.closest('tr');
+                      if (row) row.dataset.insightRow = issue.issueCode;
+                    }}>{issue.issueCode}</button>
+                  ) },
+                  { key: 'severity', header: '严重度', cell: issue =>
+                    <Badge variant={issue.severity === 'P0' ? 'destructive' : 'secondary'}>{issue.severity}</Badge> },
+                  { key: 'category', header: '来源分类', cell: issue => <>
+                    {INSIGHT_CATEGORY_LABELS[issue.category] ?? issue.category}<small>{issue.sourceSystem}</small>
+                  </> },
+                  { key: 'modelCode', header: '产线 / 型号', cell: issue => <>
+                    <strong>{issue.modelCode || '—'}</strong><small>{issue.productLine}</small>
+                  </> },
+                  { key: 'title', header: '问题描述', cell: issue => <>
+                    {issue.title}{issue.resolutionNote && <small>进展：{issue.resolutionNote}</small>}
+                  </> },
+                  { key: 'assigneeName', header: '整改责任人', cell: issue => <>
+                    {issue.assigneeName || '待分派'}<small>{issue.dueDate}</small>
+                  </> },
+                  { key: 'status', header: '状态', cell: issue => <Badge>{INSIGHT_STATUS_LABELS[issue.status]}</Badge> },
+                ]}
+              />
             </section>
           </>
         )}

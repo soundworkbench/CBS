@@ -134,7 +134,7 @@ export function IntelScorecardRow({
               width: '100%',
               height: 6,
               borderRadius: 99,
-              backgroundColor: 'var(--cs-border-subtle)',
+              backgroundColor: 'var(--border)',
               overflow: 'hidden',
             }}
           >

@@ -265,8 +265,10 @@ async function requestAction<T>(options: ReadContext & {
 
 // ==================== RD & Planning API ====================
 
-export async function fetchRdSnapshot(context?: ReadContext): Promise<RdSnapshotResponse> {
-  const { data } = await requestAction<RdSnapshotResponse>({ action: 'snapshot', ...context });
+export async function fetchRdSnapshot(context?: ReadContext, view: 'full' | 'projects' = 'full'): Promise<RdSnapshotResponse> {
+  const { data } = await requestAction<RdSnapshotResponse>({
+    action: 'snapshot', ...context, params: view === 'projects' ? { view } : undefined,
+  });
   return data;
 }
 

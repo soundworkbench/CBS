@@ -101,6 +101,9 @@ export const DEFAULT_PRODUCT_TYPE_LABELS: Record<string, string> = {
   'HALB': '自制半成品',
   'HAWA': '外购组件',
   'ROH': '原料器件',
+  // Customer-defined SAP types can be named by the private material dictionary.
+  '9001': '自定义物料',
+  '9002': '产品物料',
   OTHER: '其他',
 };
 

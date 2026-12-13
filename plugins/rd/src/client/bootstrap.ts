@@ -22,10 +22,10 @@ export class PluginRdWorkbenchClient extends Plugin {
 }
 
 export const RdWorkbenchApp = deferPanel(async () => (await application()).RdWorkbenchApp);
-export const RdWorkbenchBlock = deferPanel(async () => (await application()).RdWorkbenchBlock);
-export const RdRoadmapBlock = deferPanel(async () => (await application()).RdRoadmapBlock);
-export const RdFlowBlock = deferPanel(async () => (await application()).RdFlowBlock);
-export const RdPlmBlock = deferPanel(async () => (await application()).RdPlmBlock);
-export const RdPlanningBlock = deferPanel(async () => (await application()).RdPlanningBlock);
+export const RdWorkbenchBlock = deferPanel(async () => (await application()).RdWorkbenchBlock.preload());
+export const RdRoadmapBlock = deferPanel(async () => (await application()).RdRoadmapBlock.preload());
+export const RdFlowBlock = deferPanel(async () => (await application()).RdFlowBlock.preload());
+export const RdPlmBlock = deferPanel(async () => (await application()).RdPlmBlock.preload());
+export const RdPlanningBlock = deferPanel(async () => (await application()).RdPlanningBlock.preload());
 
 export default PluginRdWorkbenchClient;

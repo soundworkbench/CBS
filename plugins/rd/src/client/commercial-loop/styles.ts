@@ -10,21 +10,21 @@ import type {
 
 export const CL_TOKENS = {
   brand: 'var(--cs-brand)',
-  brandSoft: 'var(--cs-selected)',
-  border: 'var(--cs-border-subtle)',
-  surface: 'var(--cs-surface)',
-  surfaceMuted: 'var(--cs-subtle)',
-  textPrimary: 'var(--cs-text-heading)',
-  textSecondary: 'var(--cs-muted)',
+  brandSoft: 'var(--accent)',
+  border: 'var(--border)',
+  surface: 'var(--card)',
+  surfaceMuted: 'var(--muted)',
+  textPrimary: 'var(--foreground)',
+  textSecondary: 'var(--muted-foreground)',
   danger: 'var(--cs-danger-fg)',
   dangerSoft: 'var(--cs-danger-bg)',
   warning: 'var(--cs-warning-fg)',
   warningSoft: 'var(--cs-warning-bg)',
   success: 'var(--cs-success-fg)',
   successSoft: 'var(--cs-success-bg)',
-  info: 'var(--cs-info-fg)',
-  infoSoft: 'var(--cs-info-bg)',
-  neutral: 'var(--cs-muted)',
+  info: 'var(--primary)',
+  infoSoft: 'var(--accent)',
+  neutral: 'var(--muted-foreground)',
 } as const;
 
 export const CL_BORDER = `1px solid ${CL_TOKENS.border}`;
@@ -58,7 +58,7 @@ export const primaryBtnStyle = (disabled = false): React.CSSProperties => ({
   border: disabled ? CL_BORDER : `1px solid ${CL_TOKENS.brand}`,
   borderRadius: 7,
   background: disabled ? CL_TOKENS.surfaceMuted : CL_TOKENS.brand,
-  color: disabled ? CL_TOKENS.textSecondary : 'var(--cs-on-brand)',
+  color: disabled ? CL_TOKENS.textSecondary : 'var(--primary-foreground)',
   fontSize: 12.5,
   fontWeight: 500,
   cursor: disabled ? 'not-allowed' : 'pointer',
@@ -107,10 +107,10 @@ export const textareaStyle: React.CSSProperties = {
 export const badgeStyle = (tone: 'neutral' | 'info' | 'success' | 'warning' | 'danger'): React.CSSProperties => {
   const map = {
     neutral: { bg: CL_TOKENS.surfaceMuted, fg: CL_TOKENS.textSecondary, border: CL_TOKENS.border },
-    info: { bg: CL_TOKENS.infoSoft, fg: CL_TOKENS.info, border: 'var(--cs-border)' },
-    success: { bg: CL_TOKENS.successSoft, fg: CL_TOKENS.success, border: 'var(--cs-border)' },
-    warning: { bg: CL_TOKENS.warningSoft, fg: CL_TOKENS.warning, border: 'var(--cs-border)' },
-    danger: { bg: CL_TOKENS.dangerSoft, fg: CL_TOKENS.danger, border: 'var(--cs-border)' },
+    info: { bg: CL_TOKENS.infoSoft, fg: CL_TOKENS.info, border: 'var(--border)' },
+    success: { bg: CL_TOKENS.successSoft, fg: CL_TOKENS.success, border: 'var(--border)' },
+    warning: { bg: CL_TOKENS.warningSoft, fg: CL_TOKENS.warning, border: 'var(--border)' },
+    danger: { bg: CL_TOKENS.dangerSoft, fg: CL_TOKENS.danger, border: 'var(--border)' },
   }[tone];
   return {
     display: 'inline-flex',

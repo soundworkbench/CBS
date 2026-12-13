@@ -1,4 +1,4 @@
-import { toast } from '@soundworkbench/workbench-kit/patterns';
+import { toast, WorkbenchPageShell, Alert } from '@soundworkbench/workbench-kit/patterns';
 import { canceled, errorText } from '../api/feedback';
 import { confirmedViewer, ViewerContext, useShellViewer } from '../viewer';
 import { OverlayHostContext } from '../ui/Overlay';
@@ -170,24 +170,6 @@ function RdWorkbenchView({
   }, []);
 
   const {
-    snapshot,
-    planning,
-    insightsBadgeCount,
-    setInsightsBadgeCount,
-    loadError,
-    authRequired,
-    redirectingAuth,
-    refreshingProject,
-    loadData,
-    refreshSnapshotOnly,
-    refreshCurrentProject,
-  } = useWorkbenchData({
-    apiClient,
-    onDefaultProjectId: setProjectId,
-    showToast,
-  });
-
-  const {
     nav,
     setNav,
     projTab,
@@ -216,6 +198,28 @@ function RdWorkbenchView({
     handleToggleMobileNav,
     handleNavigateToPlm,
   } = useWorkbenchRouter(initialNav, closeSheet);
+
+  const selectDefaultProject = useCallback((id: string) => {
+    setProjectId(current => current === '7000538562' ? id : current);
+  }, []);
+
+  const {
+    snapshot,
+    planning,
+    insightsBadgeCount,
+    setInsightsBadgeCount,
+    loadError,
+    authRequired,
+    redirectingAuth,
+    refreshingProject,
+    loadData,
+    refreshSnapshotOnly,
+    refreshCurrentProject,
+  } = useWorkbenchData({
+    apiClient, nav, createWizardOpen,
+    onDefaultProjectId: selectDefaultProject,
+    showToast,
+  });
 
   useEffect(() => {
     if (routeQuery.projectId) {
@@ -459,6 +463,10 @@ function RdWorkbenchView({
     [sheet, snapshot, planning, currentProject, currentFlowPackages, setNav, closeSheet, handleNavigateToPlm],
   );
 
+  const updateBadge = useCallback((summary: { openP0P1: number }) => {
+    setInsightsBadgeCount(summary.openP0P1);
+  }, [setInsightsBadgeCount]);
+
   if (redirectingAuth || authRequired) {
     return (
       <div className="sw-workbench-root sw-rd-root cry-rd-root" data-theme={shellTheme}>
@@ -524,58 +532,58 @@ function RdWorkbenchView({
         {rootElement && !shellNavigation && sidebar}
 
         <div className="ops-main">
-          {nav === 'plm' ? (
-            <PlmView
-              inset={inInset}
-              initialTab={plmTarget.tab}
-              initialSubTab={plmTarget.subTab}
-              initialProductId={plmTarget.productId}
-              partSapCode={plmTarget.partSapCode}
-              initialEcrNo={routeQuery.ecrId}
-              initialRequirementNo={routeQuery.reqNo}
-              apiClient={apiClient}
-              partDetailOrigin={plmTarget.partDetailOrigin}
-              partListScroll={partListScroll}
-              onShowParts={handleShowParts}
-              onOpenPartDetail={handleOpenPartDetail}
-              onBackFromPartDetail={handleBackFromPartDetail}
-              scrolled={scrolled}
-              drawerOpen={sheet.type === 'plm'}
-              onToggleMobileNav={inInset ? undefined : handleToggleMobileNav}
-              onTabChange={handlePlmTabSync}
-              onToast={showToast}
-              onOpenDrawer={handlePlmOpenDrawer}
-              onJumpToFlow={handlePlmJumpToFlow}
-              onJumpToProductTree={handlePlmJumpToProductTree}
-              onOpenCommandPalette={openCommandPalette}
-            />
-          ) : nav === 'insights' ? (
-            <InsightsView
-              inset={inInset}
-              scrolled={scrolled}
-              apiClient={apiClient}
-              projects={ipdOpsProjectOptions.map(({ projectId, projectName }) => ({ id: projectId, name: projectName }))}
-              initialSubTab={insightsTab}
-              navigationInSidebar={inInset}
-              onSubTabChange={handleSelectInsightsTab}
-              onToggleMobileNav={inInset ? undefined : handleToggleMobileNav}
-              onOpenDrawer={handlePlmOpenDrawer}
-              onSummaryChange={(s) => setInsightsBadgeCount(s.openP0P1)}
-              onJumpToBom={(sap) => handleNavigateToPlm({ tab: 'bom', productId: sap })}
-              onJumpToFlow={handlePlmJumpToFlow}
-              onJumpToQualityCerts={() => handleNavigateToPlm({ tab: 'quality', subTab: 'certs' })}
-              onToast={showToast}
-              onOpenCommandPalette={openCommandPalette}
-            />
-          ) : nav === 'gtm' || nav === 'access' ? (
-            <>
-              {!inInset && <header className="ops-topbar" id="topBar">
-                <button type="button" className="ops-icon-btn ops-mobile-toggle" aria-label="展开导航菜单" onClick={handleToggleMobileNav}>☰</button>
-                <strong className="ops-topbar-title">{nav === 'gtm' ? 'GTM' : '权限与成员'}</strong>
-              </header>}
+          <WorkbenchPageShell>
+            {nav === 'plm' ? (
+              <PlmView
+                inset={inInset}
+                initialTab={plmTarget.tab}
+                initialSubTab={plmTarget.subTab}
+                initialProductId={plmTarget.productId}
+                partSapCode={plmTarget.partSapCode}
+                initialEcrNo={routeQuery.ecrId}
+                initialRequirementNo={routeQuery.reqNo}
+                apiClient={apiClient}
+                partDetailOrigin={plmTarget.partDetailOrigin}
+                partListScroll={partListScroll}
+                onShowParts={handleShowParts}
+                onOpenPartDetail={handleOpenPartDetail}
+                onBackFromPartDetail={handleBackFromPartDetail}
+                scrolled={scrolled}
+                drawerOpen={sheet.type === 'plm'}
+                onToggleMobileNav={inInset ? undefined : handleToggleMobileNav}
+                onTabChange={handlePlmTabSync}
+                onToast={showToast}
+                onOpenDrawer={handlePlmOpenDrawer}
+                onJumpToFlow={handlePlmJumpToFlow}
+                onJumpToProductTree={handlePlmJumpToProductTree}
+                onOpenCommandPalette={openCommandPalette}
+              />
+            ) : nav === 'insights' ? (
+              <>
+                {loadError && <Alert variant="destructive" onRetry={loadData}>项目列表加载失败：{loadError}</Alert>}
+                <InsightsView
+                  inset={inInset}
+                  scrolled={scrolled}
+                  apiClient={apiClient}
+                  projects={ipdOpsProjectOptions.map(({ projectId, projectName }) => ({ id: projectId, name: projectName }))}
+                  initialSubTab={insightsTab}
+                  navigationInSidebar={inInset}
+                  onSubTabChange={handleSelectInsightsTab}
+                  onToggleMobileNav={inInset ? undefined : handleToggleMobileNav}
+                  onOpenDrawer={handlePlmOpenDrawer}
+                  onSummaryChange={updateBadge}
+                  onJumpToBom={(sap) => handleNavigateToPlm({ tab: 'bom', productId: sap })}
+                  onJumpToFlow={handlePlmJumpToFlow}
+                  onJumpToQualityCerts={() => handleNavigateToPlm({ tab: 'quality', subTab: 'certs' })}
+                  onToast={showToast}
+                  onOpenCommandPalette={openCommandPalette}
+                />
+              </>
+            ) : nav === 'gtm' || nav === 'access' ? (
               <main className="ops-content" id="mainContent">
                 {nav === 'gtm' ? (
                   <GtmHubView
+                    onToggleMobileNav={inInset ? undefined : handleToggleMobileNav}
                     apiClient={apiClient}
                     activeSubTab={gtmSubTab}
                     navigationInSidebar
@@ -583,122 +591,122 @@ function RdWorkbenchView({
                     canWrite={GTM_WRITE_ROLES.some((role) => roles.includes(role))}
                   />
                 ) : capabilities.canManageAccess === true ? (
-                  <AccessControlPanel apiClient={apiClient} />
+                  <AccessControlPanel apiClient={apiClient} onToggleMobileNav={inInset ? undefined : handleToggleMobileNav} />
                 ) : (
                   <p role="status">仅权限管理员可访问。</p>
                 )}
               </main>
-            </>
-          ) : nav === 'cbb' ? (
-            <CbbShelfView
-              inset={inInset}
-              scrolled={scrolled}
-              onToggleMobileNav={inInset ? undefined : handleToggleMobileNav}
-              onOpenDrawer={handlePlmOpenDrawer}
-              onJumpToBom={(sap) => handleNavigateToPlm({ tab: 'bom', productId: sap })}
-              onToast={showToast}
-            />
-          ) : nav === 'overview' ? (
-            <OverviewView onToggleMobileNav={inInset ? undefined : handleToggleMobileNav} />
-          ) : (
-            <DomainPage
-              inset={inInset}
-              nav={nav}
-              scrolled={scrolled}
-              onToggleMobileNav={inInset ? undefined : handleToggleMobileNav}
-              richProjects={richProjects}
-              currentProject={currentProject}
-              currentWorkflow={currentWorkflow}
-              roleFilter={roleFilter}
-              flowMode={flowMode}
-              refreshingProject={refreshingProject}
-              onChangeProject={(id) => {
-                setProjectId(id);
-                setRoleFilter('ALL');
-                closeSheet(true);
-              }}
-              onRefreshProject={() => void refreshCurrentProject(currentProject)}
-              onChangeRoleFilter={setRoleFilter}
-              onChangeFlowMode={setFlowMode}
-              hasWaistSel={Boolean(waistSel)}
-              onClearWaist={() => {
-                setWaistSel(null);
-                closeSheet(true);
-              }}
-              planning={planning}
-              ptLine={ptLine}
-              ptFamily={ptFamily}
-              ptQuery={ptQuery}
-              onChangePtLine={(lineCode) => {
-                setPtLine(lineCode);
-                setPtFamily('ALL');
-                closeSheet(true);
-              }}
-              onChangePtFamily={setPtFamily}
-              onChangePtQuery={setPtQuery}
-              ttStatus={ttStatus}
-              onChangeTtStatus={(st) => {
-                setTtStatus(st);
-                setTtSel(null);
-                closeSheet(true);
-              }}
-              allProjects={snapshot?.projects ?? []}
-              ipdOpsProjectId={ipdOpsProjectId}
-              onChangeIpdOpsProjectId={setIpdOpsProjectId}
-              onOpenCommandPalette={openCommandPalette}
-            >
-              <WorkbenchMainContent
-                initialTaskCode={nav === 'tasks' ? routeQuery.taskCode : undefined}
+            ) : nav === 'cbb' ? (
+              <CbbShelfView
+                inset={inInset}
+                scrolled={scrolled}
+                onToggleMobileNav={inInset ? undefined : handleToggleMobileNav}
+                onOpenDrawer={handlePlmOpenDrawer}
+                onJumpToBom={(sap) => handleNavigateToPlm({ tab: 'bom', productId: sap })}
+                onToast={showToast}
+              />
+            ) : nav === 'overview' ? (
+              <OverviewView onToggleMobileNav={inInset ? undefined : handleToggleMobileNav} />
+            ) : (
+              <DomainPage
+                inset={inInset}
                 nav={nav}
-                apiClient={apiClient}
-                loadError={loadError}
-                snapshot={snapshot}
-                planning={planning}
-                onRetryLoad={() => void loadData()}
-                onWorkboxNavigate={(target) => navigateFromWorkboxTarget(target, wave3NavCallbacks)}
-                projTab={projTab}
-                rmLevel={rmLevel}
-                ovLine={ovLine}
-                ovTpl={ovTpl}
-                ovStatus={ovStatus}
-                ovShowTest={ovShowTest}
-                isMobileCompact={isMobileCompact}
-                selectedRmId={selectedRmId}
-                onChangeProjTab={(tab) => {
-                  setProjTab(tab);
-                  closeSheet(true);
-                }}
-                onChangeRmLevel={setRmLevel}
-                onSelectRoadmapItem={handleSelectRoadmapItem}
-                onChangeOvTpl={setOvTpl}
-                onChangeOvStatus={setOvStatus}
-                onChangeOvLine={setOvLine}
-                onChangeOvShowTest={setOvShowTest}
-                onClickProjectRow={handleClickProjectRow}
-                onOpenCreateProject={capabilities.canWriteWorkbench ? () => setCreateWizardOpen(true) : undefined}
+                scrolled={scrolled}
+                onToggleMobileNav={inInset ? undefined : handleToggleMobileNav}
+                richProjects={richProjects}
                 currentProject={currentProject}
                 currentWorkflow={currentWorkflow}
-                flowMode={flowMode}
                 roleFilter={roleFilter}
-                selectedPkgId={selectedPkgId}
-                onSelectFlowPkg={handleSelectFlowPkg}
-                onToast={showToast}
-                ipdOpsProjectId={ipdOpsProjectId}
-                ipdOpsProjectOptions={ipdOpsProjectOptions}
-                currentUser={currentUser ?? (userId ? { id: userId, isAdmin: false } : null)}
-                waistSel={waistSel}
-                onSelectWaistNode={handleSelectWaistNode}
+                flowMode={flowMode}
+                refreshingProject={refreshingProject}
+                onChangeProject={(id) => {
+                  setProjectId(id);
+                  setRoleFilter('ALL');
+                  closeSheet(true);
+                }}
+                onRefreshProject={() => void refreshCurrentProject(currentProject)}
+                onChangeRoleFilter={setRoleFilter}
+                onChangeFlowMode={setFlowMode}
+                hasWaistSel={Boolean(waistSel)}
+                onClearWaist={() => {
+                  setWaistSel(null);
+                  closeSheet(true);
+                }}
+                planning={planning}
                 ptLine={ptLine}
                 ptFamily={ptFamily}
                 ptQuery={ptQuery}
-                selectedProductId={selectedProductId}
-                onSelectProduct={handleSelectProduct}
+                onChangePtLine={(lineCode) => {
+                  setPtLine(lineCode);
+                  setPtFamily('ALL');
+                  closeSheet(true);
+                }}
+                onChangePtFamily={setPtFamily}
+                onChangePtQuery={setPtQuery}
                 ttStatus={ttStatus}
-                ttSel={ttSel}
-                onSelectTechNode={handleSelectTechNode}
-              />
-            </DomainPage>
-          )}
+                onChangeTtStatus={(st) => {
+                  setTtStatus(st);
+                  setTtSel(null);
+                  closeSheet(true);
+                }}
+                allProjects={snapshot?.projects ?? []}
+                ipdOpsProjectId={ipdOpsProjectId}
+                onChangeIpdOpsProjectId={setIpdOpsProjectId}
+                onOpenCommandPalette={openCommandPalette}
+              >
+                <WorkbenchMainContent
+                  initialTaskCode={nav === 'tasks' ? routeQuery.taskCode : undefined}
+                  nav={nav}
+                  apiClient={apiClient}
+                  loadError={loadError}
+                  snapshot={snapshot}
+                  planning={planning}
+                  onRetryLoad={() => void loadData()}
+                  onWorkboxNavigate={(target) => navigateFromWorkboxTarget(target, wave3NavCallbacks)}
+                  projTab={projTab}
+                  rmLevel={rmLevel}
+                  ovLine={ovLine}
+                  ovTpl={ovTpl}
+                  ovStatus={ovStatus}
+                  ovShowTest={ovShowTest}
+                  isMobileCompact={isMobileCompact}
+                  selectedRmId={selectedRmId}
+                  onChangeProjTab={(tab) => {
+                    setProjTab(tab);
+                    closeSheet(true);
+                  }}
+                  onChangeRmLevel={setRmLevel}
+                  onSelectRoadmapItem={handleSelectRoadmapItem}
+                  onChangeOvTpl={setOvTpl}
+                  onChangeOvStatus={setOvStatus}
+                  onChangeOvLine={setOvLine}
+                  onChangeOvShowTest={setOvShowTest}
+                  onClickProjectRow={handleClickProjectRow}
+                  onOpenCreateProject={capabilities.canWriteWorkbench ? () => setCreateWizardOpen(true) : undefined}
+                  currentProject={currentProject}
+                  currentWorkflow={currentWorkflow}
+                  flowMode={flowMode}
+                  roleFilter={roleFilter}
+                  selectedPkgId={selectedPkgId}
+                  onSelectFlowPkg={handleSelectFlowPkg}
+                  onToast={showToast}
+                  ipdOpsProjectId={ipdOpsProjectId}
+                  ipdOpsProjectOptions={ipdOpsProjectOptions}
+                  currentUser={currentUser ?? (userId ? { id: userId, isAdmin: false } : null)}
+                  waistSel={waistSel}
+                  onSelectWaistNode={handleSelectWaistNode}
+                  ptLine={ptLine}
+                  ptFamily={ptFamily}
+                  ptQuery={ptQuery}
+                  selectedProductId={selectedProductId}
+                  onSelectProduct={handleSelectProduct}
+                  ttStatus={ttStatus}
+                  ttSel={ttSel}
+                  onSelectTechNode={handleSelectTechNode}
+                />
+              </DomainPage>
+            )}
+          </WorkbenchPageShell>
         </div>
 
         <WorkbenchOverlays

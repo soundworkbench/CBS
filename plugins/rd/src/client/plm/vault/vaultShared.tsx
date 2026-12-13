@@ -18,6 +18,16 @@ export const VAULT_CATEGORY_LABELS: Record<PlmVaultFileCategory, string> = {
 
 export const VAULT_CATEGORIES = Object.keys(VAULT_CATEGORY_LABELS) as PlmVaultFileCategory[];
 
+// Imported file types are display aliases only. Keep upload categories constrained.
+export function vaultCategoryLabel(category: string) {
+  if (category === 'cad_3d_native') return '原生三维 CAD';
+  return VAULT_CATEGORY_LABELS[category as PlmVaultFileCategory] ?? category;
+}
+
+export function vaultToolLabel(tool?: string) {
+  return tool?.trim().toLowerCase() === 'creo' ? 'Creo 三维设计' : tool || '通用文档';
+}
+
 export function formatBytes(bytes: number): string {
   if (!bytes || bytes < 1024) return `${bytes || 0} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
@@ -81,7 +91,7 @@ export function renderVaultLifecycleBadge(lc: PlmVaultFileLifecycle) {
   return (
     <span className="cs-badge cs-badge--warning">
       <i className="cs-dot" />
-      WIP
+      设计中
     </span>
   );
 }

@@ -236,7 +236,7 @@ export function PartBulkImportModal({
                   fontWeight: active ? 600 : 400,
                 }}
               >
-                <StatusDot color={done ? 'var(--cs-success-fg)' : active ? 'var(--cs-info-fg)' : 'var(--cs-border)'} />
+                <StatusDot color={done ? 'var(--cs-success-fg)' : active ? 'var(--primary)' : 'var(--border)'} />
                 <span>{s.title}</span>
               </div>
             );
@@ -250,7 +250,7 @@ export function PartBulkImportModal({
             style={{
               padding: '8px 10px',
               borderRadius: 8,
-              border: '1px solid var(--cs-border)',
+              border: '1px solid var(--border)',
               backgroundColor: 'var(--cs-danger-bg)',
               color: 'var(--cs-danger-fg)',
               fontSize: 12,
@@ -360,7 +360,7 @@ export function PartBulkImportModal({
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 8 }}>
               {[
                 { label: '命中待更新', value: dryRunResult.matchedCount, dot: 'var(--cs-success-fg)' },
-                { label: '无变更跳过', value: dryRunResult.unchangedCount, dot: 'var(--cs-muted)' },
+                { label: '无变更跳过', value: dryRunResult.unchangedCount, dot: 'var(--muted-foreground)' },
                 { label: '未命中料号', value: dryRunResult.notFoundCodes.length, dot: 'var(--cs-warning-fg)' },
                 { label: '校验异常行', value: dryRunResult.errorCount, dot: 'var(--cs-danger-fg)' },
               ].map((stat) => (
@@ -406,7 +406,7 @@ export function PartBulkImportModal({
                 style={{
                   padding: '8px 10px',
                   borderRadius: 8,
-                  border: '1px solid var(--cs-border)',
+                  border: '1px solid var(--border)',
                   backgroundColor: 'var(--cs-danger-bg)',
                   fontSize: 12,
                   color: 'var(--cs-danger-fg)',
@@ -450,7 +450,7 @@ export function PartBulkImportModal({
                                     ? 'var(--cs-danger-fg)'
                                     : row.status === 'not_found'
                                       ? 'var(--cs-warning-fg)'
-                                      : 'var(--cs-muted)'
+                                      : 'var(--muted-foreground)'
                               }
                             />
                             {row.status === 'matched'

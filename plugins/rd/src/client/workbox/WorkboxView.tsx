@@ -1,3 +1,4 @@
+import { WorkbenchPageHeader } from '@soundworkbench/workbench-kit/patterns';
 import { errorText } from '../api/feedback';
 import { Skeleton } from '../ui/WorkbenchDensity';
 import { WORKBOX_SOURCE_LABELS, isWorkboxSource, type WorkboxSource } from '../../shared/workbox/index.js';
@@ -218,26 +219,10 @@ export function WorkboxView({
         fontSize: 13,
       }}
     >
-      {/* Header */}
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          flexWrap: 'wrap',
-          gap: 12,
-        }}
-      >
-        <div>
-          <h1 style={{ margin: 0, fontSize: 18, fontWeight: 600, color: WB_TOKENS.textPrimary }}>
-            个人工作台
-          </h1>
-          {updatedAt && Number.isFinite(updatedAt.valueOf()) &&
-            <time dateTime={summary?.generatedAt} style={{ fontSize: 12, color: WB_TOKENS.textSecondary }}>
-              更新于 {updatedAt.toLocaleString('zh-CN', { hour12: false })}
-            </time>}
-
-        </div>
+      <WorkbenchPageHeader title="个人工作台"
+        description={updatedAt && Number.isFinite(updatedAt.valueOf()) &&
+          <time dateTime={summary?.generatedAt}>更新于 {updatedAt.toLocaleString('zh-CN', { hour12: false })}</time>}
+        actions={
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
           <button
             type="button"
@@ -260,7 +245,8 @@ export function WorkboxView({
             <span>配置出差代理</span>
           </button>
         </div>
-      </div>
+        }
+      />
 
       {kpi && <div
         style={{

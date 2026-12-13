@@ -45,13 +45,11 @@ export function DataTable<T>({ data, columns, caption, searchPlaceholder, loadin
   caption: string; columns: DataColumn<T>[]; data: T[]; getRowId: (row:T) => string;
   loading: boolean; pageSize: number; searchMode: string; filterMode: string; searchPlaceholder: string; emptyTitle: string;
 }) {
-  return <div className="cs-table-toolbar">
-    <WorkbenchDataTable<T> label={caption} rows={data} rowKey={getRowId} pageSize={pageSize}
+  return <WorkbenchDataTable<T> label={caption} rows={data} rowKey={getRowId} pageSize={pageSize}
       searchPlaceholder={searchPlaceholder} loading={loading} empty={emptyTitle}
       facets={columns.filter(c => c.filterable).map(c => ({ key: c.id, label: c.header }))}
       columns={columns.map(c => ({
         key: c.id, header: c.header, accessor: c.accessor, sortable: !!c.sortable,
         cell: row => <div data-align={c.align}>{c.cell ? c.cell(row) : c.accessor?.(row)}</div>,
-      }))} />
-  </div>;
+      }))} />;
 }

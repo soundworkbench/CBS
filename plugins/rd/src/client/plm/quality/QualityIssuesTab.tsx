@@ -1,3 +1,4 @@
+import { Table } from '@soundworkbench/workbench-kit/patterns';
 import { RdSelect } from '../../ui/RdSelect';
 import React from 'react';
 import type {
@@ -82,66 +83,64 @@ export function QualityIssuesTab({
         </div>
       </div>
 
-      <div className="cs-table-wrap">
-        <table className="cs-table" data-plm-table="quality">
-          <thead>
+      <Table className="cs-table" data-plm-table="quality">
+        <thead>
+          <tr>
+            <th>缺陷编号 / 现象</th>
+            <th>关联物料</th>
+            <th>阶段</th>
+            <th>等级</th>
+            <th>状态</th>
+            <th>关联变更 / 责任人</th>
+          </tr>
+        </thead>
+        <tbody>
+          {loading && filteredIssues.length === 0 ? (
             <tr>
-              <th>缺陷编号 / 现象</th>
-              <th>关联物料</th>
-              <th>阶段</th>
-              <th>等级</th>
-              <th>状态</th>
-              <th>关联变更 / 责任人</th>
+              <td colSpan={6} className="plm-empty">
+                正在加载质量缺陷列表…
+              </td>
             </tr>
-          </thead>
-          <tbody>
-            {loading && filteredIssues.length === 0 ? (
-              <tr>
-                <td colSpan={6} className="plm-empty">
-                  正在加载质量缺陷列表…
+          ) : filteredIssues.length === 0 ? (
+            <tr>
+              <td colSpan={6} className="plm-empty">
+                {(totalCount ?? filteredIssues.length) === 0
+                  ? '暂无 DVT 质量缺陷记录，点击右上角「+ 登记缺陷」新建 8D 根因追踪'
+                  : '当前筛选条件下暂无匹配的质量缺陷记录'}
+              </td>
+            </tr>
+          ) : (
+            filteredIssues.map((it) => (
+              <tr
+                key={it.issueNo}
+                className="is-click"
+                data-plm-quality-row={it.issueNo}
+                onClick={() => onOpenQualityDetail(it)}
+              >
+                <td>
+                  <strong>{it.title}</strong>
+                  <small className="plm-code">{it.issueNo}</small>
+                </td>
+                <td>
+                  <span className="plm-code">{it.material}</span>
+                </td>
+                <td>
+                  <span className="plm-tool">{it.stage}</span>
+                </td>
+                <td>{renderSeverityBadge(it.severity)}</td>
+                <td>{renderQualityStatusBadge(it.status)}</td>
+                <td>
+                  {it.linkedEcrNo ? (
+                    <span className="plm-code">{it.linkedEcrNo}</span>
+                  ) : (
+                    <span className="plm-muted">{it.ownerName || '—'}</span>
+                  )}
                 </td>
               </tr>
-            ) : filteredIssues.length === 0 ? (
-              <tr>
-                <td colSpan={6} className="plm-empty">
-                  {(totalCount ?? filteredIssues.length) === 0
-                    ? '暂无 DVT 质量缺陷记录，点击右上角「+ 登记缺陷」新建 8D 根因追踪'
-                    : '当前筛选条件下暂无匹配的质量缺陷记录'}
-                </td>
-              </tr>
-            ) : (
-              filteredIssues.map((it) => (
-                <tr
-                  key={it.issueNo}
-                  className="is-click"
-                  data-plm-quality-row={it.issueNo}
-                  onClick={() => onOpenQualityDetail(it)}
-                >
-                  <td>
-                    <strong>{it.title}</strong>
-                    <small className="plm-code">{it.issueNo}</small>
-                  </td>
-                  <td>
-                    <span className="plm-code">{it.material}</span>
-                  </td>
-                  <td>
-                    <span className="plm-tool">{it.stage}</span>
-                  </td>
-                  <td>{renderSeverityBadge(it.severity)}</td>
-                  <td>{renderQualityStatusBadge(it.status)}</td>
-                  <td>
-                    {it.linkedEcrNo ? (
-                      <span className="plm-code">{it.linkedEcrNo}</span>
-                    ) : (
-                      <span className="plm-muted">{it.ownerName || '—'}</span>
-                    )}
-                  </td>
-                </tr>
-              ))
-            )}
-          </tbody>
-        </table>
-      </div>
+            ))
+          )}
+        </tbody>
+      </Table>
     </div>
   );
 }

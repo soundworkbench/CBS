@@ -1,6 +1,7 @@
+import type { NavKey } from './Sidebar';
 import { useViewer } from '../viewer';
 import { canceled, errorText } from '../api/feedback';
-import { cachedOverview, refreshOverview, refreshSnapshot } from '../api/overviewCache';
+import { cachedOverview, refreshPlanning, refreshSnapshot, routeData } from '../api/overviewCache';
 import { isOverlayTop, requestOverlayDismiss } from '../ui/overlayStack';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { APIClientLike } from '@nocobase/client';
@@ -23,76 +24,104 @@ import {
 
 export interface UseWorkbenchDataArgs {
   apiClient: APIClientLike | null;
+  nav: NavKey;
+  createWizardOpen?: boolean;
   onDefaultProjectId: (pid: string) => void;
   showToast: (msg: string) => void;
 }
 
 export function useWorkbenchData({
   apiClient,
+  nav,
+  createWizardOpen,
   onDefaultProjectId,
   showToast,
 }: UseWorkbenchDataArgs) {
   const viewer = useViewer();
-  const [initial] = useState(() => cachedOverview(viewer));
-  const [snapshot, setSnapshot] = useState<RdSnapshotResponse | null>(initial?.snapshot ?? null);
-  const [planning, setPlanning] = useState<PlanningBundleResponse | null>(initial?.planning ?? null);
-  const [insightsBadgeCount, setInsightsBadgeCount] = useState<number>(0);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const { view, planning: needsPlan } = routeData(nav);
+  const wantPlanning = needsPlan || Boolean(createWizardOpen);
+  const [full, setFull] = useState<RdSnapshotResponse | null>(() => cachedOverview(viewer)?.snapshot ?? null);
+  const [projects, setProjects] = useState<RdSnapshotResponse | null>(() => cachedOverview(viewer, 'projects')?.snapshot ?? null);
+  const setSnapshot = useCallback((next: RdSnapshotResponse) => {
+    setFull(next);
+    setProjects(next);
+  }, []);
+  const [planning, setPlanning] = useState<PlanningBundleResponse | null>(() => cachedOverview(viewer)?.planning ?? null);
+  const snapshot = view === 'projects' ? projects ?? full : view ? full : null;
+  const [insightsBadgeCount, setInsightsBadgeCount] = useState(0);
+  const [failure, setFailure] = useState<{ key: string; message: string }>();
+  const [revision, retry] = useState(0);
+  const loadData = useCallback(() => retry(n => n + 1), []);
+  const loadError = failure && (failure.key === view || (wantPlanning && failure.key === 'planning'))
+    ? failure.message : null;
   const [authRequired, setAuthRequired] = useState<boolean>(false);
-  const [redirectingAuth, setRedirectingAuth] = useState<boolean>(() =>
+  const [redirectingAuth] = useState<boolean>(() =>
     !viewer && shouldSilentRedirectToSignin(apiClient),
   );
   const [refreshingProject, setRefreshingProject] = useState<boolean>(false);
   const pollTimerRef = useRef<number | null>(null);
 
-  const loadData = useCallback(async () => {
-    setLoadError(null);
-    setAuthRequired(false);
-    if (!viewer && shouldSilentRedirectToSignin(apiClient)) {
-      setRedirectingAuth(true);
-      if (typeof window !== 'undefined') {
-        window.location.replace(buildSigninRedirectUrl());
-      }
+  const failed = useCallback((key: string, err: unknown) => {
+    if (viewer?.isCurrent() === false) return;
+    if (err instanceof PlmApiError && (err.status === 401 || err.status === 403)) {
+      setAuthRequired(true);
       return;
     }
-    setRedirectingAuth(false);
-    try {
-      injectAllWorkbenchApiClients(apiClient);
-      const [rdSnap, planBundle] = await refreshOverview(viewer, apiClient);
-      if (viewer && !viewer.isCurrent()) return;
-      setSnapshot(rdSnap);
-      setPlanning(planBundle);
-      fetchInsightsList({ includeLiveAlerts: false })
-        .then((ins) => setInsightsBadgeCount(ins.summary.openP0P1))
-        .catch(() => {});
-      const rich = rdSnap.projects.filter((p) => p.hasWf === 1 && rdSnap.workflows[p.id]);
-      if (rich.length > 0 && !rdSnap.workflows['7000538562']) {
-        onDefaultProjectId(rich[0]!.id);
-      }
-    } catch (err) {
-      if (canceled(err) || (viewer && !viewer.isCurrent())) return;
-      if (err instanceof PlmApiError && (err.status === 401 || err.status === 403)) {
-        setAuthRequired(true);
-      } else {
-        if (!cachedOverview(viewer)) setLoadError(errorText(err, '数据加载失败'));
-      }
-    }
-  }, [apiClient, onDefaultProjectId, viewer]);
+    const message = canceled(err) ? '请求已取消，请重试' : errorText(err, '数据加载失败');
+    setFailure({ key, message });
+  }, [viewer]);
 
   useEffect(() => {
-    void loadData();
+    if (redirectingAuth) {
+      if (typeof window !== 'undefined') window.location.replace(buildSigninRedirectUrl());
+      return;
+    }
+    injectAllWorkbenchApiClients(apiClient);
+    if (!view) return;
+    let active = true;
+    setFailure(previous => previous?.key === view ? undefined : previous);
+    void refreshSnapshot(viewer, apiClient, false, view).then(next => {
+      if (!active || viewer?.isCurrent() === false) return;
+      if (view === 'projects') {
+        setProjects(next);
+        return;
+      }
+      setSnapshot(next);
+      const first = next.projects.find(p => p.hasWf === 1 && next.workflows[p.id]);
+      if (first && !next.workflows['7000538562']) onDefaultProjectId(first.id);
+    }).catch(err => { if (active) failed(view, err); });
+    return () => { active = false; };
+  }, [apiClient, viewer, view, revision, redirectingAuth, onDefaultProjectId, failed, setSnapshot]);
+
+  useEffect(() => {
+    if (!wantPlanning || redirectingAuth) return;
+    let active = true;
+    setFailure(previous => previous?.key === 'planning' ? undefined : previous);
+    void refreshPlanning(viewer, apiClient).then(next => {
+      if (active && viewer?.isCurrent() !== false) setPlanning(next);
+    }).catch(err => { if (active) failed('planning', err); });
+    return () => { active = false; };
+  }, [apiClient, viewer, wantPlanning, revision, redirectingAuth, failed]);
+
+  useEffect(() => {
+    if (redirectingAuth) return;
+    let active = true;
+    void fetchInsightsList({ includeLiveAlerts: false }).then(ins => {
+      if (active && viewer?.isCurrent() !== false) setInsightsBadgeCount(ins.summary.openP0P1);
+    }).catch(() => { /* Optional badge, independent of the active panel. */ });
     return () => {
+      active = false;
       if (pollTimerRef.current) window.clearTimeout(pollTimerRef.current);
     };
-  }, [loadData]);
+  }, [viewer, apiClient, redirectingAuth]);
 
   const refreshSnapshotOnly = useCallback(async () => {
     try {
       setSnapshot(await refreshSnapshot(viewer, apiClient, true));
-    } catch {
-      // non-fatal background refresh
+    } catch (err) {
+      failed('full', err);
     }
-  }, [viewer, apiClient]);
+  }, [viewer, apiClient, failed, setSnapshot]);
 
   const refreshCurrentProject = useCallback(
     async (currentProject: RdProject | undefined) => {

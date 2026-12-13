@@ -41,13 +41,13 @@ const EVIDENCE_BADGE_MAP: Record<
   AiPrereviewEvidenceStatus,
   { label: string; border: string; bg: string; color: string }
 > = {
-  verified: { label: '实库已核验', border: '1px solid var(--cs-border)', bg: 'var(--cs-success-bg)', color: 'var(--cs-success-fg)' },
-  partial: { label: '部分已核验', border: '1px solid var(--cs-border)', bg: 'var(--cs-warning-bg)', color: 'var(--cs-warning-fg)' },
-  empty_table: { label: '空表/未建表', border: '1px solid var(--cs-border)', bg: 'var(--cs-warning-bg)', color: 'var(--cs-warning-fg)' },
-  no_match: { label: '目标无匹配', border: '1px solid var(--cs-border)', bg: 'var(--cs-warning-bg)', color: 'var(--cs-warning-fg)' },
-  unlinked_project: { label: '未关联料号', border: '1px solid var(--cs-border)', bg: 'var(--cs-warning-bg)', color: 'var(--cs-warning-fg)' },
-  unavailable: { label: '查询暂不可用', border: '1px solid var(--cs-border)', bg: 'var(--cs-danger-bg)', color: 'var(--cs-danger-fg)' },
-  not_retained: { label: '历史未留存', border: '1px solid var(--cs-border)', bg: 'var(--cs-subtle)', color: 'var(--cs-text)' },
+  verified: { label: '实库已核验', border: '1px solid var(--border)', bg: 'var(--cs-success-bg)', color: 'var(--cs-success-fg)' },
+  partial: { label: '部分已核验', border: '1px solid var(--border)', bg: 'var(--cs-warning-bg)', color: 'var(--cs-warning-fg)' },
+  empty_table: { label: '空表/未建表', border: '1px solid var(--border)', bg: 'var(--cs-warning-bg)', color: 'var(--cs-warning-fg)' },
+  no_match: { label: '目标无匹配', border: '1px solid var(--border)', bg: 'var(--cs-warning-bg)', color: 'var(--cs-warning-fg)' },
+  unlinked_project: { label: '未关联料号', border: '1px solid var(--border)', bg: 'var(--cs-warning-bg)', color: 'var(--cs-warning-fg)' },
+  unavailable: { label: '查询暂不可用', border: '1px solid var(--border)', bg: 'var(--cs-danger-bg)', color: 'var(--cs-danger-fg)' },
+  not_retained: { label: '历史未留存', border: '1px solid var(--border)', bg: 'var(--muted)', color: 'var(--foreground)' },
 };
 
 export interface AiPrereviewPanelProps {
@@ -276,7 +276,7 @@ export function AiPrereviewPanel({
             style={{
               padding: '8px 12px',
               borderRadius: 8,
-              border: '1px solid var(--cs-border)',
+              border: '1px solid var(--border)',
               backgroundColor: 'var(--cs-danger-bg)',
               color: 'var(--cs-danger-fg)',
               fontSize: 12,

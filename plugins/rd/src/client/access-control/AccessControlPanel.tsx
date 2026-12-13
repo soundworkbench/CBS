@@ -1,3 +1,4 @@
+import { WorkbenchPageHeader } from '@soundworkbench/workbench-kit/patterns';
 import { TabList } from '../ui/TabList';
 import React, { useId, useState } from 'react';
 import type { APIClientLike } from '@nocobase/client';
@@ -26,6 +27,7 @@ export type AccessControlTabKey = 'members' | 'allowlist' | 'matrix' | 'audit';
 export interface AccessControlPanelProps {
   apiClient?: APIClientLike | null;
   initialTab?: AccessControlTabKey;
+  onToggleMobileNav?: () => void;
   initialProfile?: AccessProfileMeResponse | null;
 }
 
@@ -39,7 +41,8 @@ export const ACCESS_CONTROL_TABS: ReadonlyArray<{ key: AccessControlTabKey; labe
 const AccessControlPanelInner: React.FC<{
   apiClient?: APIClientLike | null;
   initialTab: AccessControlTabKey;
-}> = ({ apiClient, initialTab }) => {
+  onToggleMobileNav?: () => void;
+}> = ({ apiClient, initialTab, onToggleMobileNav }) => {
   useAccessControlAuth(apiClient);
   const { loading, userId, primaryRoleLabel, isAdmin, capabilities, error } =
     useWorkbenchCapabilities();
@@ -54,33 +57,19 @@ const AccessControlPanelInner: React.FC<{
 
   return (
     <section style={panelRootStyle} data-testid="access-control-panel">
-      <header
-        style={{
-          display: 'flex',
-          flexWrap: 'wrap',
-          justifyContent: 'space-between',
-          alignItems: 'flex-start',
-          gap: '12px',
-        }}
-      >
-        <div>
-          <h1 style={{ margin: 0, fontSize: '18px', fontWeight: 700, color: AC_TOKENS.textPrimary }}>
-            权限与成员治理台
-          </h1>
-          <p style={{ margin: '4px 0 0', fontSize: '13px', color: AC_TOKENS.textSecondary }}>
-            复用 NocoBase 原生账号与角色底座，统一治理标准 6 角色、飞书动态试用白名单与不可变权限审计。
-          </p>
-        </div>
-
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+      <WorkbenchPageHeader title="权限与成员治理台"
+        description="管理成员角色、试用白名单和权限审计记录。"
+        actions={<>
+          {onToggleMobileNav && <button type="button" className="ops-icon-btn ops-mobile-toggle"
+            aria-label="展开导航菜单" onClick={onToggleMobileNav}>☰</button>}
           <span style={pillStyle(isAdmin ? 'primary' : 'neutral')} data-testid="current-role-badge">
             {loading ? '正在核验角色...' : `当前角色：${primaryRoleLabel}`}
           </span>
           {!loading && !capabilities.canManageAccess && (
             <span style={pillStyle('warning')}>只读保护态</span>
           )}
-        </div>
-      </header>
+        </>}
+      />
 
       {error && (
         <div style={bannerStyle('warning')}>
@@ -140,15 +129,15 @@ const AccessControlPanelInner: React.FC<{
 export const AccessControlPanel: React.FC<AccessControlPanelProps> = ({
   apiClient,
   initialTab = 'members',
-  initialProfile,
+  initialProfile, onToggleMobileNav,
 }) => {
   const hasProvider = useHasAccessControlProvider();
   if (hasProvider && !initialProfile) {
-    return <AccessControlPanelInner apiClient={apiClient} initialTab={initialTab} />;
+    return <AccessControlPanelInner apiClient={apiClient} initialTab={initialTab} onToggleMobileNav={onToggleMobileNav} />;
   }
   return (
     <AccessControlProvider apiClient={apiClient} initialProfile={initialProfile ?? null}>
-      <AccessControlPanelInner apiClient={apiClient} initialTab={initialTab} />
+      <AccessControlPanelInner apiClient={apiClient} initialTab={initialTab} onToggleMobileNav={onToggleMobileNav} />
     </AccessControlProvider>
   );
 };

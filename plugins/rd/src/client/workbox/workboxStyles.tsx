@@ -3,17 +3,17 @@ import React from 'react';
 
 export const WB_TOKENS = {
   brand: 'var(--cs-brand)',
-  canvas: 'var(--cs-bg)',
-  surface: 'var(--cs-surface)',
-  surfaceSubtle: 'var(--cs-subtle)',
-  border: 'var(--cs-border)',
-  textPrimary: 'var(--cs-text-heading)',
-  textSecondary: 'var(--cs-muted)',
+  canvas: 'var(--background)',
+  surface: 'var(--card)',
+  surfaceSubtle: 'var(--muted)',
+  border: 'var(--border)',
+  textPrimary: 'var(--foreground)',
+  textSecondary: 'var(--muted-foreground)',
   danger: 'var(--cs-danger-fg)',
   warning: 'var(--cs-warning-fg)',
   success: 'var(--cs-success-fg)',
-  info: 'var(--cs-info-fg)',
-  neutral: 'var(--cs-muted)',
+  info: 'var(--primary)',
+  neutral: 'var(--muted-foreground)',
 } as const;
 
 export const WB_BORDER = `1px solid ${WB_TOKENS.border}`;
@@ -45,7 +45,7 @@ export const WB_PRIMARY_BTN_STYLE: React.CSSProperties = {
   border: `1px solid ${WB_TOKENS.brand}`,
 
   background: WB_TOKENS.brand,
-  color: 'var(--cs-on-brand)',
+  color: 'var(--primary-foreground)',
   fontSize: 13,
   fontWeight: 500,
   cursor: 'pointer',

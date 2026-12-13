@@ -170,12 +170,12 @@ export function PlmVaultUploadDrawer({
           <div>
             <strong>升版文档主对象：</strong>
             <span className="plm-code">{reviseTarget.docMasterId}</span>（当前 {reviseTarget.version} ·{' '}
-            {reviseTarget.lifecycle}）
+            {reviseTarget.lifecycle === 'WIP' ? '设计中' : reviseTarget.lifecycle}）
           </div>
           <div style={{ fontSize: 12, marginTop: 4 }}>
             {isMajorRevision
-              ? '当前最新为「已发布」受控版本：本次上传将校验活动 ECN 后创建新大版 WIP（原发布版本保持生效直至新大版发布）。'
-              : '当前最新为 WIP 版本：本次上传将自动递增小版迭代号并标记旧 WIP 为已替代。'}
+              ? '当前最新为「已发布」受控版本：本次上传将校验活动 ECN 后创建新大版设计稿（原发布版本保持生效直至新大版发布）。'
+              : '当前最新版本处于设计中：本次上传将自动递增小版迭代号并标记旧设计稿 为已替代。'}
           </div>
         </div>
       )}
@@ -209,7 +209,7 @@ export function PlmVaultUploadDrawer({
             style={{
               height: 6,
               borderRadius: 999,
-              background: 'var(--cs-border-subtle)',
+              background: 'var(--border)',
               overflow: 'hidden',
               marginTop: 4,
             }}

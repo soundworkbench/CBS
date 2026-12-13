@@ -1,4 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
+import { RD_SHELL_DOMAIN } from '../src/shared/shell-domain';
+import { GTM_READ_ROLES, GTM_WRITE_ROLES } from '../src/shared/gtm';
 
 vi.mock('@nocobase/database', () => ({
   defineCollection: (c: any) => c,
@@ -175,6 +177,26 @@ function makeCtx(
   };
   return ctx;
 }
+
+it('aligns GTM reads with the RD menu and permits a database-verified root to create and list plans', async () => {
+  expect(new Set(GTM_READ_ROLES)).toEqual(new Set(RD_SHELL_DOMAIN.requiredRoles));
+  expect(new Set(GTM_WRITE_ROLES)).toEqual(new Set(['root', 'admin', 'rd_builder', 'rd_pmo', 'plm_admin']));
+  const db = createMockGtmDb();
+  db.seedRole('u-root', 'root');
+  const actions = getGtmActions(db);
+  const user = { id: 'u-root' };
+  const create = makeCtx(db, { user, body: {
+    plan_code: 'GTM-ROOT-01', title: '示例发布计划', product_line: '示例产品线',
+    launch_tier: 'tier1_flagship', ipd_gate_anchor: 'TR4A', readiness_items_json: sharedDefaultChecklist(),
+  } });
+  await actions.gtmLaunchUpsert(create, async () => {});
+  expect(create.status).toBe(200);
+  expect(create.body.data.created_by_user_id).toBe(user.id);
+  const list = makeCtx(db, { user });
+  await actions.gtmLaunchList(list, async () => {});
+  expect(list.status).toBe(200);
+  expect(list.body.data.items).toContainEqual(expect.objectContaining({ plan_code: 'GTM-ROOT-01' }));
+});
 
 describe('GTM historical response projection', () => {
   it.each(['getCollection', 'getRepository'])('returns 503 when %s throws during role lookup', async (accessor) => {

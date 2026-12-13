@@ -1,3 +1,4 @@
+import { Table } from '@soundworkbench/workbench-kit/patterns';
 import { Textarea } from '@soundworkbench/workbench-kit/patterns';
 import { RdSelect } from '../ui/RdSelect';
 import React, { useState } from 'react';
@@ -290,159 +291,157 @@ export function RmaFeedbackTab({
           </form>
         )}
 
-        <div style={{ overflowX: 'auto' }}>
-          <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-            <thead>
-              <tr style={{ backgroundColor: SURFACE_MUTED }}>
-                <th style={TH_STYLE}>RMA 编号 / 上报时间</th>
-                <th style={TH_STYLE}>整机与批次</th>
-                <th style={TH_STYLE}>故障现象与根因</th>
-                <th style={TH_STYLE}>等级 / 状态</th>
-                <th style={TH_STYLE}>研发闭环关联</th>
-                <th style={TH_STYLE}>操作</th>
+        <Table style={{ width: '100%', borderCollapse: 'collapse' }}>
+          <thead>
+            <tr style={{ backgroundColor: SURFACE_MUTED }}>
+              <th style={TH_STYLE}>RMA 编号 / 上报时间</th>
+              <th style={TH_STYLE}>整机与批次</th>
+              <th style={TH_STYLE}>故障现象与根因</th>
+              <th style={TH_STYLE}>等级 / 状态</th>
+              <th style={TH_STYLE}>研发闭环关联</th>
+              <th style={TH_STYLE}>操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            {loading && rows.length === 0 ? (
+              <tr>
+                <td colSpan={6} style={{ ...TD_STYLE, textAlign: 'center', color: TEXT_MUTED }}>
+                  正在加载客诉 / RMA 回流台账...
+                </td>
               </tr>
-            </thead>
-            <tbody>
-              {loading && rows.length === 0 ? (
-                <tr>
-                  <td colSpan={6} style={{ ...TD_STYLE, textAlign: 'center', color: TEXT_MUTED }}>
-                    正在加载客诉 / RMA 回流台账...
+            ) : rows.length === 0 ? (
+              <tr>
+                <td colSpan={6} style={{ ...TD_STYLE, textAlign: 'center', color: TEXT_MUTED }}>
+                  当前筛选条件下暂无客诉或售后退货回流记录。
+                </td>
+              </tr>
+            ) : (
+              rows.map((row) => (
+                <tr key={row.id}>
+                  <td style={TD_STYLE}>
+                    <div style={{ fontFamily: 'ui-monospace, monospace', fontWeight: 600 }}>
+                      {row.rma_code}
+                    </div>
+                    <div style={{ fontSize: 11, color: TEXT_MUTED, marginTop: 2 }}>
+                      {formatShortDate(row.reported_at)}
+                    </div>
                   </td>
-                </tr>
-              ) : rows.length === 0 ? (
-                <tr>
-                  <td colSpan={6} style={{ ...TD_STYLE, textAlign: 'center', color: TEXT_MUTED }}>
-                    当前筛选条件下暂无客诉或售后退货回流记录。
+                  <td style={TD_STYLE}>
+                    <div style={{ fontWeight: 500 }}>{row.product_model}</div>
+                    <div style={{ fontSize: 11, color: TEXT_MUTED, fontFamily: 'ui-monospace, monospace' }}>
+                      SAP {row.product_sap_code}
+                      {row.batch_code ? ` · ${row.batch_code}` : ''}
+                    </div>
                   </td>
-                </tr>
-              ) : (
-                rows.map((row) => (
-                  <tr key={row.id}>
-                    <td style={TD_STYLE}>
-                      <div style={{ fontFamily: 'ui-monospace, monospace', fontWeight: 600 }}>
-                        {row.rma_code}
-                      </div>
-                      <div style={{ fontSize: 11, color: TEXT_MUTED, marginTop: 2 }}>
-                        {formatShortDate(row.reported_at)}
-                      </div>
-                    </td>
-                    <td style={TD_STYLE}>
-                      <div style={{ fontWeight: 500 }}>{row.product_model}</div>
-                      <div style={{ fontSize: 11, color: TEXT_MUTED, fontFamily: 'ui-monospace, monospace' }}>
-                        SAP {row.product_sap_code}
-                        {row.batch_code ? ` · ${row.batch_code}` : ''}
-                      </div>
-                    </td>
-                    <td style={{ ...TD_STYLE, maxWidth: 280 }}>
-                      <div>{row.failure_symptom}</div>
-                      <div style={{ fontSize: 11, color: TEXT_SECONDARY, marginTop: 2 }}>
-                        根因：{RMA_ROOT_CAUSE_LABELS[row.root_cause_category]} · 责任：{row.owner_name}
-                      </div>
-                    </td>
-                    <td style={TD_STYLE}>
-                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, marginBottom: 4 }}>
-                        <StatusDot color={RMA_SEVERITY_DOT_COLOR[row.severity]} />
-                        <span>{RMA_SEVERITY_LABELS[row.severity]}</span>
-                      </div>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11, color: TEXT_SECONDARY }}>
-                        <StatusDot color={RMA_STATUS_DOT_COLOR[row.status]} />
-                        <span>{RMA_STATUS_LABELS[row.status]}</span>
-                      </div>
-                    </td>
-                    <td style={TD_STYLE}>
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                        {row.linked_issue_id ? (
-                          <span
-                            data-testid={`rma-linked-issue-${row.id}`}
-                            style={{
-                              fontSize: 11,
-                              padding: '2px 7px',
-                              borderRadius: 6,
-                              border: BORDER_SUBTLE,
-                              backgroundColor: 'var(--cs-info-bg)',
-                              color: 'var(--cs-info-fg)',
-                              width: 'fit-content',
-                            }}
-                          >
-                            已转研发问题 #{row.linked_issue_id}
-                          </span>
-                        ) : (
-                          <span style={{ fontSize: 11, color: TEXT_MUTED }}>未转研发问题</span>
-                        )}
-                        {row.linked_ecr_id && (
-                          <span
-                            data-testid={`rma-linked-ecr-${row.id}`}
-                            style={{
-                              fontSize: 11,
-                              padding: '2px 7px',
-                              borderRadius: 6,
-                              border: BORDER_SUBTLE,
-                              backgroundColor: 'var(--cs-selected)',
-                              color: 'var(--cs-brand)',
-                              width: 'fit-content',
-                            }}
-                          >
-                            已关联 ECR #{row.linked_ecr_id}
-                          </span>
-                        )}
-                      </div>
-                    </td>
-                    <td style={TD_STYLE}>
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                        <button
-                          type="button"
-                          data-testid={`rma-convert-btn-${row.id}`}
-                          style={BTN_PRIMARY_STYLE}
-                          disabled={busy || row.linked_issue_id !== null}
-                          onClick={() => void onConvertToIssue(row)}
+                  <td style={{ ...TD_STYLE, maxWidth: 280 }}>
+                    <div>{row.failure_symptom}</div>
+                    <div style={{ fontSize: 11, color: TEXT_SECONDARY, marginTop: 2 }}>
+                      根因：{RMA_ROOT_CAUSE_LABELS[row.root_cause_category]} · 责任：{row.owner_name}
+                    </div>
+                  </td>
+                  <td style={TD_STYLE}>
+                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, marginBottom: 4 }}>
+                      <StatusDot color={RMA_SEVERITY_DOT_COLOR[row.severity]} />
+                      <span>{RMA_SEVERITY_LABELS[row.severity]}</span>
+                    </div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11, color: TEXT_SECONDARY }}>
+                      <StatusDot color={RMA_STATUS_DOT_COLOR[row.status]} />
+                      <span>{RMA_STATUS_LABELS[row.status]}</span>
+                    </div>
+                  </td>
+                  <td style={TD_STYLE}>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                      {row.linked_issue_id ? (
+                        <span
+                          data-testid={`rma-linked-issue-${row.id}`}
+                          style={{
+                            fontSize: 11,
+                            padding: '2px 7px',
+                            borderRadius: 6,
+                            border: BORDER_SUBTLE,
+                            backgroundColor: 'var(--accent)',
+                            color: 'var(--primary)',
+                            width: 'fit-content',
+                          }}
                         >
-                          <ArrowUpRight size={12} />
-                          {row.linked_issue_id !== null ? '已转缺陷单' : '一键转研发问题'}
-                        </button>
-                        {row.linked_ecr_id === null && (
-                          linkingId === row.id ? (
-                            <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
-                              <input
-                                aria-label="关联 ECR ID"
-                                type="number"
-                                min={1}
-                                placeholder="ECR ID"
-                                value={ecrIdInput}
-                                onChange={(e) => setEcrIdInput(e.target.value)}
-                                style={{ ...INPUT_STYLE, width: 76, padding: '4px 6px', fontSize: 12 }}
-                              />
-                              <button
-                                type="button"
-                                style={BTN_SECONDARY_STYLE}
-                                disabled={busy}
-                                onClick={() => void handleConfirmLinkEcr(row)}
-                              >
-                                确认
-                              </button>
-                            </div>
-                          ) : (
+                          已转研发问题 #{row.linked_issue_id}
+                        </span>
+                      ) : (
+                        <span style={{ fontSize: 11, color: TEXT_MUTED }}>未转研发问题</span>
+                      )}
+                      {row.linked_ecr_id && (
+                        <span
+                          data-testid={`rma-linked-ecr-${row.id}`}
+                          style={{
+                            fontSize: 11,
+                            padding: '2px 7px',
+                            borderRadius: 6,
+                            border: BORDER_SUBTLE,
+                            backgroundColor: 'var(--accent)',
+                            color: 'var(--cs-brand)',
+                            width: 'fit-content',
+                          }}
+                        >
+                          已关联 ECR #{row.linked_ecr_id}
+                        </span>
+                      )}
+                    </div>
+                  </td>
+                  <td style={TD_STYLE}>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                      <button
+                        type="button"
+                        data-testid={`rma-convert-btn-${row.id}`}
+                        style={BTN_PRIMARY_STYLE}
+                        disabled={busy || row.linked_issue_id !== null}
+                        onClick={() => void onConvertToIssue(row)}
+                      >
+                        <ArrowUpRight size={12} />
+                        {row.linked_issue_id !== null ? '已转缺陷单' : '一键转研发问题'}
+                      </button>
+                      {row.linked_ecr_id === null && (
+                        linkingId === row.id ? (
+                          <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
+                            <input
+                              aria-label="关联 ECR ID"
+                              type="number"
+                              min={1}
+                              placeholder="ECR ID"
+                              value={ecrIdInput}
+                              onChange={(e) => setEcrIdInput(e.target.value)}
+                              style={{ ...INPUT_STYLE, width: 76, padding: '4px 6px', fontSize: 12 }}
+                            />
                             <button
                               type="button"
                               style={BTN_SECONDARY_STYLE}
                               disabled={busy}
-                              onClick={() => {
-                                setLinkingId(row.id);
-                                setEcrIdInput('');
-                              }}
+                              onClick={() => void handleConfirmLinkEcr(row)}
                             >
-                              <Link2 size={12} />
-                              关联 ECR
+                              确认
                             </button>
-                          )
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            style={BTN_SECONDARY_STYLE}
+                            disabled={busy}
+                            onClick={() => {
+                              setLinkingId(row.id);
+                              setEcrIdInput('');
+                            }}
+                          >
+                            <Link2 size={12} />
+                            关联 ECR
+                          </button>
+                        )
+                      )}
+                    </div>
+                  </td>
+                </tr>
+              ))
+            )}
+          </tbody>
+        </Table>
       </div>
     </div>
   );

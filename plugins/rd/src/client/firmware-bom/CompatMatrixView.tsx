@@ -1,3 +1,4 @@
+import { Table } from '@soundworkbench/workbench-kit/patterns';
 import { RdSelect } from '../ui/RdSelect';
 import React, { useState } from 'react';
 import { AlertTriangle, Check, Copy, Plus, RefreshCw, Search, Trash2 } from 'lucide-react';
@@ -233,7 +234,7 @@ export function CompatMatrixView({
           style={{
             padding: '8px 12px',
             borderRadius: 8,
-            border: '1px solid var(--cs-border)',
+            border: '1px solid var(--border)',
             backgroundColor: 'var(--cs-danger-bg)',
             color: 'var(--cs-danger-fg)',
             fontSize: 12,
@@ -258,7 +259,7 @@ export function CompatMatrixView({
           role="alert"
           data-testid="blocked-compat-alerts"
           style={{
-            border: '1px solid var(--cs-border)',
+            border: '1px solid var(--border)',
             borderRadius: 10,
             backgroundColor: 'var(--cs-danger-bg)',
             padding: 12,
@@ -318,7 +319,7 @@ export function CompatMatrixView({
           {[
             { label: '配套板卡版本数', value: bom.summary.total_boards, color: TEXT_PRIMARY },
             { label: '出厂默认固件', value: bom.summary.default_ship_count, color: 'var(--cs-success-fg)' },
-            { label: '已验证兼容', value: bom.summary.verified_count, color: 'var(--cs-info-fg)' },
+            { label: '已验证兼容', value: bom.summary.verified_count, color: 'var(--primary)' },
             { label: '禁止不兼容拦截', value: bom.summary.blocked_count, color: 'var(--cs-danger-fg)' },
           ].map((stat) => (
             <div
@@ -426,22 +427,20 @@ export function CompatMatrixView({
                   </span>
                 )}
               </div>
-              <div style={{ overflowX: 'auto' }}>
-                <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
-                  <thead>
-                    <tr style={{ fontSize: 11, color: TEXT_MUTED, backgroundColor: SURFACE_BASE }}>
-                      <th style={{ padding: '8px 10px', fontWeight: 500 }}>配套状态</th>
-                      <th style={{ padding: '8px 10px', fontWeight: 500 }}>固件编码与版本</th>
-                      <th style={{ padding: '8px 10px', fontWeight: 500 }}>最低 Bootloader</th>
-                      <th style={{ padding: '8px 10px', fontWeight: 500 }}>验证报告</th>
-                      <th style={{ padding: '8px 10px', fontWeight: 500 }}>SHA-256</th>
-                      <th style={{ padding: '8px 10px', fontWeight: 500 }}>备注</th>
-                      <th style={{ padding: '8px 10px', fontWeight: 500, textAlign: 'right' }}>操作</th>
-                    </tr>
-                  </thead>
-                  <tbody>{orderedRows.map(renderEntryRow)}</tbody>
-                </table>
-              </div>
+              <Table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
+                <thead>
+                  <tr style={{ fontSize: 11, color: TEXT_MUTED, backgroundColor: SURFACE_BASE }}>
+                    <th style={{ padding: '8px 10px', fontWeight: 500 }}>配套状态</th>
+                    <th style={{ padding: '8px 10px', fontWeight: 500 }}>固件编码与版本</th>
+                    <th style={{ padding: '8px 10px', fontWeight: 500 }}>最低 Bootloader</th>
+                    <th style={{ padding: '8px 10px', fontWeight: 500 }}>验证报告</th>
+                    <th style={{ padding: '8px 10px', fontWeight: 500 }}>SHA-256</th>
+                    <th style={{ padding: '8px 10px', fontWeight: 500 }}>备注</th>
+                    <th style={{ padding: '8px 10px', fontWeight: 500, textAlign: 'right' }}>操作</th>
+                  </tr>
+                </thead>
+                <tbody>{orderedRows.map(renderEntryRow)}</tbody>
+              </Table>
             </div>
           );
         })

@@ -1,5 +1,6 @@
 import type { APIClientLike } from '@nocobase/client';
 import { createViewerCache } from '@soundworkbench/workbench-kit/viewer';
+import type { NavKey } from '../components/Sidebar';
 import type { RdViewer } from '../../shared/shell-domain';
 import type { PlanningBundleResponse, RdSnapshotResponse } from '../../shared/types';
 import { fetchPlanningBundle, fetchRdSnapshot } from './workbenchApi';
@@ -7,11 +8,20 @@ import { fetchPlanningBundle, fetchRdSnapshot } from './workbenchApi';
 const snapshots = createViewerCache<RdSnapshotResponse>();
 const plans = createViewerCache<PlanningBundleResponse>();
 
-export function cachedOverview(viewer?: RdViewer) {
+export type SnapshotView = 'full' | 'projects';
+
+export function routeData(nav: NavKey) {
+  const planning = nav === 'waist' || nav === 'ptree' || nav === 'ttree';
+  const view: SnapshotView | undefined = nav === 'flow' || nav === 'projects' ? 'full'
+    : ['tasks', 'issues', 'timesheet', 'insights'].includes(nav) ? 'projects' : undefined;
+  return { view, planning };
+}
+
+export function cachedOverview(viewer?: RdViewer, view: SnapshotView = 'full') {
   if (!viewer) return;
-  const snapshot = snapshots.get(viewer, 'snapshot');
+  const snapshot = snapshots.get(viewer, view) ?? (view === 'projects' ? snapshots.get(viewer, 'full') : undefined);
   const planning = plans.get(viewer, 'planning');
-  if (snapshot && planning) return { snapshot, planning };
+  if (snapshot || planning) return { snapshot, planning };
 }
 
 export function clearOverview(viewer: RdViewer) {
@@ -19,22 +29,28 @@ export function clearOverview(viewer: RdViewer) {
   plans.clear(viewer);
 }
 
-export function refreshSnapshot(viewer?: RdViewer, client?: APIClientLike | null, invalidate = false) {
-  if (!viewer) return fetchRdSnapshot();
-  if (invalidate) snapshots.delete(viewer, 'snapshot');
-  return snapshots.refresh(viewer, 'snapshot', signal => fetchRdSnapshot({ client, signal }));
-}
-
-export async function refreshOverview(viewer?: RdViewer, client?: APIClientLike | null) {
+async function read<T>(viewer: RdViewer | undefined, request: Promise<T>) {
   try {
-    return await Promise.all([
-      refreshSnapshot(viewer, client),
-      viewer ? plans.refresh(viewer, 'planning', signal => fetchPlanningBundle(false, { client, signal }))
-        : fetchPlanningBundle(),
-    ]);
+    return await request;
   } catch (err) {
     const status = (err as { status?: number })?.status;
     if (viewer && (status === 401 || status === 403)) clearOverview(viewer);
     throw err;
   }
+}
+
+export function refreshSnapshot(viewer?: RdViewer, client?: APIClientLike | null, invalidate = false,
+  view: SnapshotView = 'full') {
+  if (!viewer) return fetchRdSnapshot({ client }, view);
+  if (invalidate) snapshots.clear(viewer);
+  return read(viewer, snapshots.refresh(viewer, view, signal => fetchRdSnapshot({ client, signal }, view)));
+}
+
+export function refreshPlanning(viewer?: RdViewer, client?: APIClientLike | null) {
+  if (!viewer) return fetchPlanningBundle(false, { client });
+  return read(viewer, plans.refresh(viewer, 'planning', signal => fetchPlanningBundle(false, { client, signal })));
+}
+
+export function refreshOverview(viewer?: RdViewer, client?: APIClientLike | null) {
+  return Promise.all([refreshSnapshot(viewer, client), refreshPlanning(viewer, client)]);
 }

@@ -309,31 +309,6 @@ const baseOverrides = `
   color: var(--muted-foreground);
 }
 
-/* Clickable Has-BOM Pill */
-.cry-rd-root .plm-bom-jump-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 2px 8px;
-  border-radius: var(--r-pill, 99999px);
-  border: 1px solid color-mix(in srgb, var(--primary) 26%, transparent);
-  background: var(--accent);
-  color: var(--primary);
-  font: inherit;
-  font-size: 11.5px;
-  font-weight: 500;
-  cursor: pointer;
-  white-space: nowrap;
-  transition: background-color 110ms ease-out, border-color 110ms ease-out, transform 90ms ease-out;
-}
-.cry-rd-root .plm-bom-jump-btn:hover {
-  border-color: var(--primary);
-  background: color-mix(in srgb, var(--primary) 13%, transparent);
-}
-.cry-rd-root .plm-bom-jump-btn:active {
-  transform: scale(0.97);
-}
-
 /* Inline Parts Search Input inside Material Master Bar */
 .cry-rd-root .plm-inline-search {
   width: 240px;
@@ -684,9 +659,20 @@ const baseOverrides = `
 .cry-rd-root .plm-row-actions {
   display: inline-flex;
   align-items: center;
-  flex-wrap: wrap;
+  white-space: nowrap;
   gap: 5px;
 }
+.cry-rd-root [data-plm-table]:is([data-plm-table="parts"], [data-plm-table="vault-files"]) :is(th, td) {
+  padding: 7px 10px;
+}
+.cry-rd-root :is([data-plm-table="parts"], [data-plm-table="vault-files"]) td:last-child {
+  width: 1%;
+  white-space: nowrap;
+}
+.cry-rd-root [data-plm-table="parts"] td:nth-child(2) { min-width: 12rem; }
+.cry-rd-root [data-plm-table="parts"] td:nth-child(2) small { display: block; }
+.cry-rd-root [data-plm-table="vault-files"] .plm-file-cell { min-width: 14rem; }
+.cry-rd-root [data-plm-table="vault-files"] .plm-row-actions > button { flex: none; }
 .cry-rd-root .plm-select-compact {
   height: 26px;
   padding: 0 22px 0 8px;

@@ -56,7 +56,7 @@ export function PlmBomMetaRow({
             <div className="plm-meta-line">
               <strong className="plm-code">{bom.material || bom.id}</strong>
               {activeBomType && (
-                <span className={activeBomType.className}>{activeBomType.code}</span>
+                <span className={activeBomType.className}>{activeBomType.label}</span>
               )}
               {bom.plant && (
                 <>

@@ -2,29 +2,13 @@ export const SCOPED_WORKBENCH_CSS = `
 /* Compatibility for older panels that still consume inline style variables. */
 .cry-rd-root {
   --sh-sheet: var(--shadow-card);
-  --cs-bg: var(--background);
-  --cs-border: var(--border);
-  --cs-border-subtle: var(--border);
   --cs-brand: var(--primary);
   --cs-brand-hover: color-mix(in srgb, var(--primary) 90%, var(--foreground));
   --cs-danger-bg: color-mix(in srgb, var(--destructive) 10%, var(--card));
   --cs-danger-fg: var(--destructive);
   --cs-dialog-overlay-bg: color-mix(in srgb, var(--foreground) 35%, transparent);
-  --cs-divider: var(--border);
-  --cs-font-mono: var(--font-mono, monospace);
-  --cs-font-sans: var(--font-sans, system-ui, sans-serif);
-  --cs-info-bg: var(--accent);
-  --cs-info-fg: var(--primary);
-  --cs-muted: var(--muted-foreground);
-  --cs-on-brand: var(--primary-foreground);
-  --cs-selected: var(--accent);
-  --cs-subtle: var(--muted);
   --cs-success-bg: color-mix(in srgb, var(--chart-2) 12%, var(--card));
   --cs-success-fg: color-mix(in srgb, var(--chart-2) 60%, var(--foreground));
-  --cs-surface: var(--card);
-  --cs-table-header: var(--muted);
-  --cs-text: var(--foreground);
-  --cs-text-heading: var(--foreground);
   --cs-warning-bg: color-mix(in srgb, var(--chart-5) 12%, var(--card));
   --cs-warning-fg: color-mix(in srgb, var(--chart-5) 60%, var(--foreground));
 }
@@ -2420,12 +2404,6 @@ export const SCOPED_WORKBENCH_CSS = `
   }
 }
 
-@media (prefers-contrast: more) {
-  .cry-rd-root .cs-app{
-    --cs-border-subtle: var(--border);
-    --cs-divider: var(--border);
-  }
-}
 
 
 
@@ -2792,8 +2770,13 @@ export const SCOPED_WORKBENCH_CSS = `
   word-break: break-all;
 }
 
+.cry-rd-root .plm-file-sub > span:not(.plm-code){
+  white-space: nowrap;
+}
+
 .cry-rd-root .plm-file-sub{
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
   font-size: 11.5px;

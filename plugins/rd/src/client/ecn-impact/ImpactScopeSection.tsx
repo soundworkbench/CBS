@@ -1,3 +1,4 @@
+import { Table } from '@soundworkbench/workbench-kit/patterns';
 import { RdSelect } from '../ui/RdSelect';
 import React from 'react';
 import { AlertTriangle, Layers, Lock, Search, ShieldAlert } from 'lucide-react';
@@ -249,70 +250,68 @@ export const ImpactScopeSection: React.FC<ImpactScopeSectionProps> = ({
                 受影响上级组件与 成品整机清单（穿透深度 {result.reached_depth} 层）
               </span>
             </div>
-            <div style={{ overflowX: 'auto' }}>
-              <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-                <thead>
+            <Table style={{ width: '100%', borderCollapse: 'collapse' }}>
+              <thead>
+                <tr>
+                  <th style={TH_STYLE}>上级料号</th>
+                  <th style={TH_STYLE}>名称</th>
+                  <th style={TH_STYLE}>类型</th>
+                  <th style={TH_STYLE}>路径深度</th>
+                  <th style={TH_STYLE}>单机累计用量</th>
+                  <th style={TH_STYLE}>防爆/安规护栏</th>
+                  <th style={TH_STYLE}>操作</th>
+                </tr>
+              </thead>
+              <tbody>
+                {result.affected_assemblies.length === 0 ? (
                   <tr>
-                    <th style={TH_STYLE}>上级料号</th>
-                    <th style={TH_STYLE}>名称</th>
-                    <th style={TH_STYLE}>类型</th>
-                    <th style={TH_STYLE}>路径深度</th>
-                    <th style={TH_STYLE}>单机累计用量</th>
-                    <th style={TH_STYLE}>防爆/安规护栏</th>
-                    <th style={TH_STYLE}>操作</th>
+                    <td colSpan={7} style={{ ...TD_STYLE, textAlign: 'center', color: ECN_IMPACT_TOKENS.textSecondary }}>
+                      当前料号暂未匹配到任何上级 BOM 引用。
+                    </td>
                   </tr>
-                </thead>
-                <tbody>
-                  {result.affected_assemblies.length === 0 ? (
-                    <tr>
-                      <td colSpan={7} style={{ ...TD_STYLE, textAlign: 'center', color: ECN_IMPACT_TOKENS.textSecondary }}>
-                        当前料号暂未匹配到任何上级 BOM 引用。
+                ) : (
+                  result.affected_assemblies.map((node) => (
+                    <tr key={node.sap_code} data-testid={`impact-assembly-row-${node.sap_code}`}>
+                      <td style={{ ...TD_STYLE, ...MONO_CODE_STYLE }}>{node.sap_code}</td>
+                      <td style={TD_STYLE}>
+                        <div style={{ fontWeight: 500 }}>{node.name}</div>
+                        <div style={{ fontSize: 11, color: ECN_IMPACT_TOKENS.textSecondary }}>
+                          路径：{node.sample_path.join(' → ')}
+                        </div>
+                      </td>
+                      <td style={TD_STYLE}>
+                        <span style={makePillStyle(node.is_finished_product ? 'info' : 'neutral')}>
+                          {node.is_finished_product ? '成品整机' : node.product_type ?? '组件'}
+                        </span>
+                      </td>
+                      <td style={TD_STYLE}>L{node.min_depth}</td>
+                      <td style={TD_STYLE}>
+                        {node.per_unit_qty} {node.unit}
+                      </td>
+                      <td style={TD_STYLE}>
+                        {node.ex_protected ? (
+                          <span style={makePillStyle('danger')}>
+                            <ShieldAlert size={11} />
+                            防爆受控
+                          </span>
+                        ) : (
+                          <span style={makePillStyle('success')}>常规放行</span>
+                        )}
+                      </td>
+                      <td style={TD_STYLE}>
+                        <button
+                          type="button"
+                          style={SMALL_BTN_STYLE}
+                          onClick={() => onPrefillDisposition(result.part_sap_code, node.sap_code)}
+                        >
+                          登记库存处置
+                        </button>
                       </td>
                     </tr>
-                  ) : (
-                    result.affected_assemblies.map((node) => (
-                      <tr key={node.sap_code} data-testid={`impact-assembly-row-${node.sap_code}`}>
-                        <td style={{ ...TD_STYLE, ...MONO_CODE_STYLE }}>{node.sap_code}</td>
-                        <td style={TD_STYLE}>
-                          <div style={{ fontWeight: 500 }}>{node.name}</div>
-                          <div style={{ fontSize: 11, color: ECN_IMPACT_TOKENS.textSecondary }}>
-                            路径：{node.sample_path.join(' → ')}
-                          </div>
-                        </td>
-                        <td style={TD_STYLE}>
-                          <span style={makePillStyle(node.is_finished_product ? 'info' : 'neutral')}>
-                            {node.is_finished_product ? '成品整机' : node.product_type ?? '组件'}
-                          </span>
-                        </td>
-                        <td style={TD_STYLE}>L{node.min_depth}</td>
-                        <td style={TD_STYLE}>
-                          {node.per_unit_qty} {node.unit}
-                        </td>
-                        <td style={TD_STYLE}>
-                          {node.ex_protected ? (
-                            <span style={makePillStyle('danger')}>
-                              <ShieldAlert size={11} />
-                              防爆受控
-                            </span>
-                          ) : (
-                            <span style={makePillStyle('success')}>常规放行</span>
-                          )}
-                        </td>
-                        <td style={TD_STYLE}>
-                          <button
-                            type="button"
-                            style={SMALL_BTN_STYLE}
-                            onClick={() => onPrefillDisposition(result.part_sap_code, node.sap_code)}
-                          >
-                            登记库存处置
-                          </button>
-                        </td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
+                  ))
+                )}
+              </tbody>
+            </Table>
           </div>
 
           {/* Projects & Compliance Certs/Locks 2-column grid */}

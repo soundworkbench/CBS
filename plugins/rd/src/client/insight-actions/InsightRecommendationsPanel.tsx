@@ -264,7 +264,7 @@ export function InsightRecommendationsPanel({
               </>
             ) : (
               <>
-                <WifiOff size={13} color="var(--cs-muted)" />
+                <WifiOff size={13} color="var(--muted-foreground)" />
                 <span>{syncUnavailable ? '同步状态暂不可用' : syncStatus
                   ? '仅本地情报模式（基于本地情报/RMA/认证/TRL 实数生成）' : '正在获取同步状态…'}</span>
               </>
@@ -352,7 +352,7 @@ export function InsightRecommendationsPanel({
         <div style={{ position: 'relative', minWidth: 200 }}>
           <Search
             size={13}
-            color="var(--cs-muted)"
+            color="var(--muted-foreground)"
             style={{ position: 'absolute', left: 9, top: '50%', transform: 'translateY(-50%)' }}
           />
           <input
@@ -373,7 +373,7 @@ export function InsightRecommendationsPanel({
           style={{
             padding: '8px 12px',
             borderRadius: 6,
-            border: '1px solid var(--cs-border)',
+            border: '1px solid var(--border)',
             backgroundColor: 'var(--cs-success-bg)',
             color: 'var(--cs-success-fg)',
             fontSize: 12.5,
@@ -391,7 +391,7 @@ export function InsightRecommendationsPanel({
           style={{
             padding: '8px 12px',
             borderRadius: 6,
-            border: '1px solid var(--cs-border)',
+            border: '1px solid var(--border)',
             backgroundColor: 'var(--cs-danger-bg)',
             color: 'var(--cs-danger-fg)',
             fontSize: 12.5,

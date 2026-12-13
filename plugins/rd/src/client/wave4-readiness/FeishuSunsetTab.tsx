@@ -50,7 +50,7 @@ export function FeishuSunsetTab({
             >
               {report ? `${report.overallScore}%` : '—'}
             </span>
-            <span style={{ fontSize: 14, fontWeight: 600, color: 'var(--cs-info-fg)' }}>
+            <span style={{ fontSize: 14, fontWeight: 600, color: 'var(--primary)' }}>
               {report?.readinessLabel ?? '正在聚合现网库表数据...'}
             </span>
           </div>
@@ -71,7 +71,7 @@ export function FeishuSunsetTab({
           style={{
             padding: '10px 14px',
             borderRadius: 8,
-            border: '1px solid var(--cs-border)',
+            border: '1px solid var(--border)',
             background: 'var(--cs-danger-bg)',
             color: 'var(--cs-danger-fg)',
             fontSize: 13,
@@ -98,7 +98,7 @@ export function FeishuSunsetTab({
 
         <div style={CARD_STYLE}>
           <div style={{ fontSize: 12, color: TEXT_SECONDARY }}>原生 IPD 引擎新项目</div>
-          <div style={{ fontSize: 26, fontWeight: 700, color: 'var(--cs-info-fg)', marginTop: 6 }}>
+          <div style={{ fontSize: 26, fontWeight: 700, color: 'var(--primary)', marginTop: 6 }}>
             {breakdown?.nativeProjectCount ?? 0}
             <span style={{ fontSize: 13, fontWeight: 500, color: TEXT_MUTED, marginLeft: 6 }}>
               个（在研 {breakdown?.nativeOpenCount ?? 0}）
@@ -157,7 +157,7 @@ export function FeishuSunsetTab({
                 </span>
               </div>
 
-              <div style={{ height: 6, borderRadius: 999, background: 'var(--cs-border-subtle)', overflow: 'hidden' }}>
+              <div style={{ height: 6, borderRadius: 999, background: 'var(--border)', overflow: 'hidden' }}>
                 <div
                   style={{
                     height: '100%',
@@ -194,7 +194,7 @@ export function FeishuSunsetTab({
           style={{
             padding: '12px 16px',
             borderRadius: 10,
-            border: '1px solid var(--cs-border)',
+            border: '1px solid var(--border)',
             background: 'var(--cs-warning-bg)',
             color: 'var(--cs-warning-fg)',
             fontSize: 12,
@@ -214,7 +214,7 @@ export function FeishuSunsetTab({
           style={{
             padding: '12px 16px',
             borderRadius: 10,
-            border: '1px solid var(--cs-border)',
+            border: '1px solid var(--border)',
             background: 'var(--cs-success-bg)',
             color: 'var(--cs-success-fg)',
             fontSize: 13,

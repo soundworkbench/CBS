@@ -172,18 +172,18 @@ export function SapWritebackTab({
           gap: 12,
           padding: '12px 16px',
           borderRadius: 10,
-          border: '1px solid var(--cs-border)',
+          border: '1px solid var(--border)',
           background: BRAND_BLUE_BG,
           flexWrap: 'wrap',
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <ShieldCheck size={18} color="var(--cs-info-fg)" />
+          <ShieldCheck size={18} color="var(--primary)" />
           <div>
-            <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--cs-info-fg)' }}>
+            <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--primary)' }}>
               SAP 现网只读保护模式（READ_ONLY_DRYRUN · 严禁直写生产 SAP）
             </div>
-            <div style={{ fontSize: 12, color: 'var(--cs-info-fg)', marginTop: 2 }}>
+            <div style={{ fontSize: 12, color: 'var(--primary)', marginTop: 2 }}>
               {data?.sapReadOnlyGuard.bannerText ??
                 '本工作台仅执行本地字段合规预检、双签评审与只读差异预演，零生产 SAP 写请求外发。'}
             </div>
@@ -193,7 +193,7 @@ export function SapWritebackTab({
           style={{
             padding: '4px 10px',
             borderRadius: 999,
-            border: '1px solid var(--cs-border)',
+            border: '1px solid var(--border)',
             background: 'var(--cs-success-bg)',
             color: 'var(--cs-success-fg)',
             fontSize: 12,
@@ -344,7 +344,7 @@ export function SapWritebackTab({
           style={{
             padding: '10px 14px',
             borderRadius: 8,
-            border: '1px solid var(--cs-border)',
+            border: '1px solid var(--border)',
             background: 'var(--cs-danger-bg)',
             color: 'var(--cs-danger-fg)',
             fontSize: 13,
@@ -384,7 +384,7 @@ export function SapWritebackTab({
                     key={rec.id}
                     style={{
                       borderBottom: `1px solid ${BORDER_SUBTLE}`,
-                      background: isSelected ? 'var(--cs-subtle)' : SURFACE_BASE,
+                      background: isSelected ? 'var(--muted)' : SURFACE_BASE,
                     }}
                   >
                     <td style={{ padding: '10px 12px', fontFamily: 'monospace', fontWeight: 600, color: TEXT_PRIMARY }}>

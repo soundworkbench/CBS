@@ -282,7 +282,7 @@ export const DfmeaLabPanel: React.FC<DfmeaLabPanelProps> = ({
               ...BTN_SECONDARY_STYLE,
               border: 'none',
               backgroundColor: segment === 'dfmea' ? TEXT_PRIMARY : 'transparent',
-              color: segment === 'dfmea' ? 'var(--cs-on-brand)' : TEXT_SECONDARY,
+              color: segment === 'dfmea' ? 'var(--primary-foreground)' : TEXT_SECONDARY,
             }}
           >
             风险库 <span>({dfmeaSummary.total})</span>
@@ -297,7 +297,7 @@ export const DfmeaLabPanel: React.FC<DfmeaLabPanelProps> = ({
               ...BTN_SECONDARY_STYLE,
               border: 'none',
               backgroundColor: segment === 'lab' ? TEXT_PRIMARY : 'transparent',
-              color: segment === 'lab' ? 'var(--cs-on-brand)' : TEXT_SECONDARY,
+              color: segment === 'lab' ? 'var(--primary-foreground)' : TEXT_SECONDARY,
             }}
           >
             试验指标 <span>({labTotal})</span>
@@ -339,7 +339,7 @@ export const DfmeaLabPanel: React.FC<DfmeaLabPanelProps> = ({
         <div
           role="alert"
           style={{
-            border: '1px solid var(--cs-border)',
+            border: '1px solid var(--border)',
             borderRadius: 8,
             backgroundColor: 'var(--cs-danger-bg)',
             color: 'var(--cs-danger-fg)',
@@ -354,7 +354,7 @@ export const DfmeaLabPanel: React.FC<DfmeaLabPanelProps> = ({
         <div
           role="status"
           style={{
-            border: '1px solid var(--cs-border)',
+            border: '1px solid var(--border)',
             borderRadius: 8,
             backgroundColor: 'var(--cs-success-bg)',
             color: 'var(--cs-success-fg)',

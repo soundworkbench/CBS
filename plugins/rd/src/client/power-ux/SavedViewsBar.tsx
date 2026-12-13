@@ -17,11 +17,11 @@ import {
 } from './powerUxApi';
 
 const BRAND = 'var(--cs-brand)';
-const BORDER = '1px solid var(--cs-border-subtle)';
-const SURFACE = 'var(--cs-surface)';
-const SURFACE_MUTED = 'var(--cs-subtle)';
-const TEXT_PRIMARY = 'var(--cs-text-heading)';
-const TEXT_SECONDARY = 'var(--cs-muted)';
+const BORDER = '1px solid var(--border)';
+const SURFACE = 'var(--card)';
+const SURFACE_MUTED = 'var(--muted)';
+const TEXT_PRIMARY = 'var(--foreground)';
+const TEXT_SECONDARY = 'var(--muted-foreground)';
 
 export interface SavedViewsBarProps {
   scope: SavedViewScope;
@@ -226,7 +226,7 @@ export function SavedViewsBar({
             border: activeViewId === null ? `1px solid ${BRAND}` : BORDER,
             borderRadius: 999,
             background: activeViewId === null ? BRAND : SURFACE_MUTED,
-            color: activeViewId === null ? 'var(--cs-on-brand)' : TEXT_PRIMARY,
+            color: activeViewId === null ? 'var(--primary-foreground)' : TEXT_PRIMARY,
             fontSize: 12,
             fontWeight: 500,
             cursor: 'pointer',
@@ -250,7 +250,7 @@ export function SavedViewsBar({
                 padding: '0 6px 0 10px',
                 border: isActive ? `1px solid ${BRAND}` : BORDER,
                 borderRadius: 999,
-                background: isActive ? 'var(--cs-selected)' : SURFACE,
+                background: isActive ? 'var(--accent)' : SURFACE,
               }}
             >
               <button
@@ -442,7 +442,7 @@ export function SavedViewsBar({
               border: `1px solid ${BRAND}`,
               borderRadius: 6,
               background: BRAND,
-              color: 'var(--cs-on-brand)',
+              color: 'var(--primary-foreground)',
               fontSize: 12,
               fontWeight: 500,
               cursor: busy ? 'not-allowed' : 'pointer',

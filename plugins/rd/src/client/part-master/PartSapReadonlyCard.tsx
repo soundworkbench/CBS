@@ -120,7 +120,7 @@ export function PartSapReadonlyCard({ part, complianceTags }: PartSapReadonlyCar
             gap: 8,
             padding: '8px 10px',
             borderRadius: 8,
-            border: '1px solid var(--cs-border)',
+            border: '1px solid var(--border)',
             backgroundColor: 'var(--cs-danger-bg)',
             color: 'var(--cs-danger-fg)',
             fontSize: 12,

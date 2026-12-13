@@ -300,7 +300,7 @@ export function FlowNodeAiPrereviewBox({
                 padding: '10px 12px',
                 borderRadius: 8,
                 background: 'var(--cs-warning-bg)',
-                border: '1px solid var(--cs-border)',
+                border: '1px solid var(--border)',
                 marginBottom: 10,
                 fontSize: 12,
                 color: 'var(--cs-warning-fg)',
@@ -308,7 +308,7 @@ export function FlowNodeAiPrereviewBox({
             >
               <div style={{ marginBottom: 8 }}>{resolution.reason}</div>
               <label
-                style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'var(--cs-text-heading)', fontWeight: 500 }}
+                style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'var(--foreground)', fontWeight: 500 }}
               >
                 <span>目标预审阶段：</span>
                 <RdSelect
@@ -319,8 +319,8 @@ export function FlowNodeAiPrereviewBox({
                   style={{
                     padding: '4px 8px',
                     borderRadius: 6,
-                    border: '1px solid var(--cs-border)',
-                    background: 'var(--cs-surface)',
+                    border: '1px solid var(--border)',
+                    background: 'var(--card)',
                     fontSize: 12,
                   }}
                   options={[

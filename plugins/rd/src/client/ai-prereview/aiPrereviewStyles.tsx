@@ -4,12 +4,12 @@ import type {
   AiPrereviewVerdict,
 } from '../../shared/ai-prereview/index';
 
-export const BORDER_SUBTLE = '1px solid var(--cs-border-subtle)';
-export const SURFACE_BASE = 'var(--cs-surface)';
-export const SURFACE_MUTED = 'var(--cs-subtle)';
-export const TEXT_PRIMARY = 'var(--cs-text-heading)';
-export const TEXT_SECONDARY = 'var(--cs-text)';
-export const TEXT_MUTED = 'var(--cs-muted)';
+export const BORDER_SUBTLE = '1px solid var(--border)';
+export const SURFACE_BASE = 'var(--card)';
+export const SURFACE_MUTED = 'var(--muted)';
+export const TEXT_PRIMARY = 'var(--foreground)';
+export const TEXT_SECONDARY = 'var(--foreground)';
+export const TEXT_MUTED = 'var(--muted-foreground)';
 export const BRAND_DEEP_PURPLE = 'var(--cs-brand)';
 
 export const CARD_STYLE: React.CSSProperties = {
@@ -43,7 +43,7 @@ export const BTN_PRIMARY_PURPLE_STYLE: React.CSSProperties = {
   borderRadius: 8,
   border: '1px solid var(--cs-brand)',
   backgroundColor: BRAND_DEEP_PURPLE,
-  color: 'var(--cs-on-brand)',
+  color: 'var(--primary-foreground)',
   fontSize: 13,
   fontWeight: 600,
   cursor: 'pointer',
@@ -73,21 +73,21 @@ export const VERDICT_THEME: Record<
   ready: {
     dot: 'var(--cs-success-fg)',
     bg: 'var(--cs-success-bg)',
-    border: 'var(--cs-border)',
+    border: 'var(--border)',
     text: 'var(--cs-success-fg)',
     shortLabel: '绿灯 · 准予上会',
   },
   conditional_pass: {
     dot: 'var(--cs-warning-fg)',
     bg: 'var(--cs-warning-bg)',
-    border: 'var(--cs-border)',
+    border: 'var(--border)',
     text: 'var(--cs-warning-fg)',
     shortLabel: '黄灯 · 有条件推进',
   },
   veto_blocked: {
     dot: 'var(--cs-danger-fg)',
     bg: 'var(--cs-danger-bg)',
-    border: 'var(--cs-border)',
+    border: 'var(--border)',
     text: 'var(--cs-danger-fg)',
     shortLabel: '红灯 · 一票否决阻断',
   },
@@ -97,10 +97,10 @@ export const SEVERITY_THEME: Record<
   AiPrereviewFindingSeverity,
   { bg: string; border: string; text: string; label: string }
 > = {
-  veto: { bg: 'var(--cs-danger-bg)', border: 'var(--cs-border)', text: 'var(--cs-danger-fg)', label: '一票否决' },
-  critical: { bg: 'var(--cs-danger-bg)', border: 'var(--cs-border)', text: 'var(--cs-danger-fg)', label: '严重阻断' },
-  warning: { bg: 'var(--cs-warning-bg)', border: 'var(--cs-border)', text: 'var(--cs-warning-fg)', label: '预警关注' },
-  info: { bg: 'var(--cs-subtle)', border: 'var(--cs-border)', text: 'var(--cs-text)', label: '实库提示' },
+  veto: { bg: 'var(--cs-danger-bg)', border: 'var(--border)', text: 'var(--cs-danger-fg)', label: '一票否决' },
+  critical: { bg: 'var(--cs-danger-bg)', border: 'var(--border)', text: 'var(--cs-danger-fg)', label: '严重阻断' },
+  warning: { bg: 'var(--cs-warning-bg)', border: 'var(--border)', text: 'var(--cs-warning-fg)', label: '预警关注' },
+  info: { bg: 'var(--muted)', border: 'var(--border)', text: 'var(--foreground)', label: '实库提示' },
 };
 
 export function TrafficLightDot({ color }: { color: string }) {
@@ -151,7 +151,7 @@ export function ProvenanceTag({
         alignItems: 'center',
         padding: '2px 7px',
         borderRadius: 6,
-        border: isDiagnostic ? '1px solid var(--cs-border)' : BORDER_SUBTLE,
+        border: isDiagnostic ? '1px solid var(--border)' : BORDER_SUBTLE,
         backgroundColor: isDiagnostic ? 'var(--cs-warning-bg)' : SURFACE_MUTED,
         color: isDiagnostic ? 'var(--cs-warning-fg)' : TEXT_SECONDARY,
         fontSize: 11,

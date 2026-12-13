@@ -5,14 +5,14 @@ import type {
   SunsetCheckStatus,
 } from '../../shared/wave4-readiness/index';
 
-export const SURFACE_BASE = 'var(--cs-surface)';
-export const SURFACE_MUTED = 'var(--cs-subtle)';
-export const BORDER_SUBTLE = 'var(--cs-border-subtle)';
-export const TEXT_PRIMARY = 'var(--cs-text-heading)';
-export const TEXT_SECONDARY = 'var(--cs-text)';
-export const TEXT_MUTED = 'var(--cs-muted)';
-export const BRAND_BLUE = 'var(--cs-info-fg)';
-export const BRAND_BLUE_BG = 'var(--cs-info-bg)';
+export const SURFACE_BASE = 'var(--card)';
+export const SURFACE_MUTED = 'var(--muted)';
+export const BORDER_SUBTLE = 'var(--border)';
+export const TEXT_PRIMARY = 'var(--foreground)';
+export const TEXT_SECONDARY = 'var(--foreground)';
+export const TEXT_MUTED = 'var(--muted-foreground)';
+export const BRAND_BLUE = 'var(--primary)';
+export const BRAND_BLUE_BG = 'var(--accent)';
 
 export const CARD_STYLE: React.CSSProperties = {
   background: SURFACE_BASE,
@@ -51,7 +51,7 @@ export const BTN_PRIMARY_STYLE: React.CSSProperties = {
   borderRadius: 6,
   border: '1px solid var(--cs-brand)',
   background: 'var(--cs-brand)',
-  color: 'var(--cs-on-brand)',
+  color: 'var(--primary-foreground)',
   fontSize: 13,
   fontWeight: 500,
   cursor: 'pointer',
@@ -76,9 +76,9 @@ export const BTN_SECONDARY_STYLE: React.CSSProperties = {
 };
 
 export const SAP_STATUS_DOT_COLOR: Record<SapWritebackStatus, string> = {
-  draft: 'var(--cs-muted)',
-  validated: 'var(--cs-info-fg)',
-  approved_for_dryrun: 'var(--cs-info-fg)',
+  draft: 'var(--muted-foreground)',
+  validated: 'var(--primary)',
+  approved_for_dryrun: 'var(--primary)',
   dryrun_passed: 'var(--cs-success-fg)',
   blocked: 'var(--cs-danger-fg)',
 };
@@ -86,13 +86,13 @@ export const SAP_STATUS_DOT_COLOR: Record<SapWritebackStatus, string> = {
 export const SUNSET_STATUS_DOT_COLOR: Record<SunsetCheckStatus, string> = {
   ready: 'var(--cs-success-fg)',
   in_progress: 'var(--cs-warning-fg)',
-  not_started: 'var(--cs-muted)',
+  not_started: 'var(--muted-foreground)',
   unverified: 'var(--cs-danger-fg)',
 };
 
 export const CAD_STATUS_DOT_COLOR: Record<CadPilotStatus, string> = {
-  registered: 'var(--cs-muted)',
-  online: 'var(--cs-info-fg)',
+  registered: 'var(--muted-foreground)',
+  online: 'var(--primary)',
   pilot_verified: 'var(--cs-success-fg)',
   offline: 'var(--cs-warning-fg)',
 };
