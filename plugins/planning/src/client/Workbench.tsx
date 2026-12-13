@@ -17,16 +17,13 @@ import { usePlanningShell } from './shell-layout';
 export interface Location { pathname: string; search: string; hash: string }
 
 type MenuKey = typeof planningMenus[number]['key'];
-const mainViews = planningMenus.map(item => ({
-  key: item.key, label: item.label, path: 'children' in item ? item.children[0].path : item.path,
-}));
 function PlanningLayout({ shared, current, children }: React.PropsWithChildren<{
   shared: boolean; current?: MenuKey;
 }>) {
   if (shared) return <>{children}</>;
   return <>
     <nav aria-label="规划工作台菜单" className="plan-tabs plan-link-tabs">
-      {mainViews.map(item => <a key={item.key} href={item.path}
+      {planningMenus.map(item => <a key={item.key} href={item.path}
         aria-current={item.key === current ? 'page' : undefined}>{item.label}</a>)}
     </nav>
     {children}
@@ -52,21 +49,21 @@ function UnitPanel({ path, params, container, hash }: {
     units.find((unit) => unit.aliases?.some((alias) => alias.toUpperCase() === requestedId)) ?? units[0];
   const targetLink = (showGrowth = false) => {
     const query = new URLSearchParams(params);
-    query.set('line', current.id);
+    if (current && (chosen || requested)) query.set('line', current.id);
     if (showGrowth) query.set('tab', 'growth');
     else query.delete('tab');
-    return planningPath + '/targets?' + query;
+    return planningPath + '/targets' + (query.size ? '?' + query : '');
   };
   return <>
     <WorkbenchPageHeader title={target || growth ? '三年规划' : '预算编制'}
       description={target || growth ? '对比收入情景、财务目标与客户预测。' : '按规划单元填报预算、核对费用并保存阶段版本。'}
       actions={current && <div>规划单元 <Select label="规划单元" value={current.id} onValueChange={(next) => choose(next)}
         options={units.map(unit => ({ value: unit.id, label: unit.name }))} /></div>} />
+    {(target || growth) && <RouteTabs label="三年目标视图">
+      <a href={targetLink()} aria-current={target ? 'page' : undefined}>三年目标</a>
+      <a href={targetLink(true)} aria-current={growth ? 'page' : undefined}>增量路径</a>
+    </RouteTabs>}
     <DataState load={load}>{() => current ? <>
-      {(target || growth) && <RouteTabs label="三年目标视图">
-        <a href={targetLink()} aria-current={target ? 'page' : undefined}>三年目标</a>
-        <a href={targetLink(true)} aria-current={growth ? 'page' : undefined}>增量路径</a>
-      </RouteTabs>}
       {isQueue && <DataState load={queue}>{(items) => <Card title="年度评审队列">
         {items.length > 0 ? <WorkbenchDataTable searchPlaceholder="搜索年度评审队列" label="年度评审队列" rows={items} rowKey={row => row.line}
           columns={[{ key: 'name', header: '规划单元', cell: row => <a href={annualLink(row.line)}>{row.name}</a> }]} /> : <EmptyState title="暂无年度规划待评审。" />}
@@ -97,17 +94,18 @@ export function PlanningWorkbenchView({ client, location, navigate }: {
   const [session, setSession] = useState({ api, revision: 0 });
   if (session.api !== api) setSession({ api, revision: session.revision + 1 });
   React.useEffect(installPlanningStyles, []);
-  const { shared, theme } = usePlanningShell(boundary);
   const destination = planningDestination(location.pathname, location.search, location.hash);
   const path = destination.split(/[?#]/, 1)[0];
   const annual = path.startsWith(annualPath + '/');
   const settings = path === mcpSettingsPath;
+  const menuPath = annual || path === annualPath ? planningPath : path === planningPath + '/growth' ? planningPath + '/targets' : path;
+  const menu = planningMenus.find(({ path: route }) =>
+    menuPath === route || (route !== planningPath && menuPath.startsWith(route + '/')));
+  const { shared, theme } = usePlanningShell(boundary, path,
+    menu?.key === 'targets' || menu?.key === 'catalog' ? menu.path : undefined);
   React.useEffect(() => {
     if (shared) boundary?.closest('.sw-content')?.scrollTo?.(0, 0);
   }, [boundary, path, shared]);
-  const menuPath = annual || path === annualPath ? planningPath : path === planningPath + '/growth' ? planningPath + '/targets' : path;
-  const menu = mainViews.find(({ path: route }) =>
-    menuPath === route || (route !== planningPath && menuPath.startsWith(route + '/')));
   const params = new URLSearchParams(destination.split('#', 1)[0].split('?')[1]);
   const encodedLine = path.split('/')[3];
   let annualLine = encodedLine;
@@ -121,11 +119,11 @@ export function PlanningWorkbenchView({ client, location, navigate }: {
   const Main = shared ? 'div' : 'main';
   const content = <Main className="plan-main p-6 space-y-6" aria-label={shared ? undefined : menu?.label ?? '规划工作台'}>
     {settings && boundary && <McpCredentials />}
-    {menu?.key === 'overview' && !annual && boundary && <AnnualViews inset={shared} container={boundary} params={params} navigate={navigate} />}
+    {menu?.key === 'overview' && !annual && boundary && <AnnualViews container={boundary} params={params} navigate={navigate} />}
     {annual && boundary && (annualLine ? <AnnualWorkspace key={annualLine} line={annualLine} container={boundary}
       requested={annualSection(path, params, location.hash)} navigate={navigate} /> : <Alert variant="destructive">规划单元不存在</Alert>)}
     {menu?.key === 'architecture' && <ArchitecturePanel path={path} />}
-    {menu?.key === 'catalog' && boundary && <ProductsPanel inset={shared} path={path} params={params} container={boundary} />}
+    {menu?.key === 'catalog' && boundary && <ProductsPanel navigate={navigate} path={path} params={params} container={boundary} />}
     {menu?.key === 'tech' && <TechTreePanel />}
     {menu?.key === 'markets' && boundary && <MarketsPanel container={boundary} />}
     {boundary && (menu?.key === 'targets' || menu?.key === 'budget') &&

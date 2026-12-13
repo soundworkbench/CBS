@@ -111,13 +111,13 @@ function Materials({ container }: { container: HTMLElement }) {
   </>}</DataState>;
 }
 
-export function AnnualViews({ inset = false, container, params, navigate }: { inset?: boolean; container: HTMLElement; params: URLSearchParams; navigate?(path: string): void }) {
+export function AnnualViews({ container, params, navigate }: { container: HTMLElement; params: URLSearchParams; navigate?(path: string): void }) {
   const tab = tabs.find(([key]) => params.get('tab') === key)?.[0] ?? 'overview';
   const overview = useData('overview', undefined, tab === 'overview');
   return <>
     <WorkbenchPageHeader title="年度计划" description="查看各单元的收入目标、章节进度和评审状态。"
       actions={tab === 'overview' && <OverviewControls load={overview} container={container} navigate={navigate} />} />
-    {!inset && <RouteTabs label="年度计划视图">
+    <RouteTabs label="年度计划视图">
       {tabs.map(([key, label]) => {
         const href = key === 'overview' ? planningPath : planningPath + '?tab=' + key;
         return <a key={key} href={href} aria-current={key === tab ? 'page' : undefined}
@@ -127,7 +127,7 @@ export function AnnualViews({ inset = false, container, params, navigate }: { in
             navigate(href);
           }}>{label}</a>;
       })}
-    </RouteTabs>}
+    </RouteTabs>
     {tab === 'overview' && <OverviewPanel load={overview} />}
     {tab === 'my' && <MyPlanning />}
     {tab === 'comparison' && <Comparison />}

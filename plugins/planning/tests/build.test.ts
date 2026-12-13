@@ -116,12 +116,11 @@ it('loads named AMD against React 18 and scopes every selector including vendor 
       });
       expect(contract.menus.map(({ label, path }) => [label, planningDestination(path)])).toEqual([
         ['年度计划', '/planning'], ['三年规划', '/planning/targets'], ['细腰架构', '/planning/products/architecture'],
-        ['产品树与 CBB', '/planning/products/catalog'], ['技术树', '/planning/tech-tree'],
+        ['产品树', '/planning/products/catalog'], ['技术树', '/planning/tech-tree'],
         ['市场总览', '/planning/markets'], ['预算编制', '/planning/budget'],
       ]);
-      expect(contract.menus.flatMap(item => item.children ? [item.children[0].path] : [])).toEqual([
-        '/planning', '/planning/targets', '/planning/products/catalog',
-      ]);
+      expect(contract.menus.filter(item => 'children' in item)).toEqual([]);
+      expect(contract.menus.map(item => item.path)).toEqual(planningDomain.menus.map(item => item.path));
       expect(workbenchRegistrationSchema.safeParse({ ...contract, menus: [...contract.menus, ...contract.menus] }).success).toBe(false);
       const plugin = new Plugin();
       await plugin.load();
@@ -148,6 +147,14 @@ it('preserves legacy deep links and switches them to the matching W2 panel', () 
   expect(planningDestination('/planning/annual/IN', '', '#3.1')).toBe('/planning/annual/IN#3.1');
   expect(planningDestination('/legacy-11')).toBe('/planning/tech-tree');
   expect(planningDestination('/planning/markets')).toBe('/planning/markets');
+  for (const path of ['/planning', '/planning/targets', '/planning/products/catalog']) {
+    expect(planningDestination(path + '/')).toBe(path);
+  }
+  for (const [legacy, tab] of [['my', 'my'], ['target-comparison', 'comparison'], ['materials', 'materials']]) {
+    expect(planningDestination('/planning/annual/' + legacy, '?line=P1', '#detail')).toBe('/planning?line=P1&tab=' + tab + '#detail');
+  }
+  expect(planningDestination('/planning/targets', '?tab=growth', '#detail')).toBe('/planning/targets?tab=growth#detail');
+  expect(planningDestination('/planning/products/cbb', '?q=120')).toBe('/planning/products/catalog/cbb?q=120');
   expect(planningDestination('/planning/growth', '?line=P1')).toBe('/planning/growth?line=P1');
   expect(planningDestination('/planning/products/catalog/cbb', '?q=120')).toBe('/planning/products/catalog/cbb?q=120');
 });
