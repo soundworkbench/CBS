@@ -40,6 +40,11 @@ Object.defineProperties(HTMLDialogElement.prototype, {
   showModal: { configurable: true, value(this: HTMLDialogElement) { this.open = true; } },
   close: { configurable: true, value(this: HTMLDialogElement) { this.open = false; } },
 });
+if (!globalThis.ResizeObserver) {
+  globalThis.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
+}
+HTMLElement.prototype.scrollIntoView ??= () => {};
+HTMLElement.prototype.hasPointerCapture ??= () => false;
 afterEach(cleanup);
 
 function mount(element: React.ReactElement, data: Record<string, unknown>) {
@@ -131,7 +136,11 @@ it('edits an annual table in the scoped dialog and submits the displayed revisio
     const dialog = await screen.findByRole('dialog');
     expect(boundary.contains(dialog)).toBe(true);
     fireEvent.keyDown(within(dialog).getByRole('combobox', { name: '选择行' }), { key: 'ArrowDown' });
-    fireEvent.click(await within(dialog).findByRole('option', { name: /第 1 行/ }));
+    const rowOption = await within(dialog).findByRole('option', { name: /第 1 行/ });
+    fireEvent.pointerMove(rowOption);
+    fireEvent.pointerDown(rowOption);
+    fireEvent.pointerUp(rowOption);
+    fireEvent.click(rowOption);
     expect(within(dialog).getByLabelText('金额').closest('.plan-form-grid')).toBeTruthy();
     expect(within(dialog).getByRole('button', { name: '保存修改' }).closest('.plan-form-grid')).toBeNull();
     fireEvent.change(within(dialog).getByLabelText('金额'), { target: { value: '350' } });
