@@ -148,14 +148,22 @@ export function formatAuditSummary(transition: unknown, actionName: unknown, inC
 const terms: Record<string, [string, string]> = {
   running: ['同步中', 'Running'], completed: ['已完成', 'Completed'], failed: ['失败', 'Failed'],
   active: ['启用', 'Active'], inactive: ['停用', 'Inactive'], draft: ['草稿', 'Draft'], archived: ['归档', 'Archived'],
-  belongs_to: ['隶属', 'Belongs to'], belongs_to_line: ['所属产线', 'Product line'], competes_with: ['对标竞品', 'Competes with'],
+  belongs_to: ['隶属', 'Belongs to'], belongs_to_line: ['归属产线', 'Product line'], competes_with: ['对标竞品', 'Competes with'],
   belongs_to_product_line: ['所属产线', 'Product line'], benchmarks: ['对标竞品', 'Benchmarks'],
   benchmarks_against: ['对标竞品', 'Benchmarks against'], uses_cbb: ['使用模块', 'Uses module'],
+  depends_on: ['依赖关系', 'Depends on'], contains: ['包含组成', 'Contains'], succeeds: ['接替', 'Succeeds'],
+  replaces: ['替代', 'Replaces'], related_to: ['关联', 'Related to'], uses: ['使用', 'Uses'],
   uses_module: ['使用模块', 'Uses module'], applies_to: ['适用场景', 'Applies to'], part_of: ['组成部分', 'Part of'],
 };
 
 export function formatTerm(key: string, chinese: boolean) {
-  return Object.hasOwn(terms, key) ? terms[key]![chinese ? 0 : 1] : formatRawLabel(key);
+  const normalized = key.trim().toLowerCase().replace(/[\s-]+/g, '_');
+  return Object.hasOwn(terms, normalized) ? terms[normalized]![chinese ? 0 : 1] : formatRawLabel(key);
+}
+
+export function formatRelation(type: string, chinese: boolean) {
+  const label = formatTerm(type, chinese);
+  return chinese && /[a-z]/i.test(label) ? '其他关系' : label;
 }
 
 const sources: Record<string, string> = {

@@ -5,18 +5,11 @@ import type { WorkbenchApi } from './host-api';
 import organization from '../../../../org/default/organization.json';
 import { workbenchRegistry } from '../../../workbench-shell/src/shared/browser-registry';
 import { registerPlatform } from './adapters';
-import { entityIdForPathname, entityPath, ontologyPathnameForTab, ontologyTabForPathname, type OntologyRootTab } from './route';
+import { entityIdForPathname, entityPath, ontologyPathnameForTab, ontologyTabForPathname, rootTabForViewer } from './route';
 
 const noSubscription = () => () => {};
 const noViewer = () => null;
 const readRegistryViewer = () => workbenchRegistry.viewerV1?.getSnapshot() ?? null;
-
-function rootTabForViewer(viewer: unknown): OntologyRootTab {
-  const domains = (viewer as { bootstrap?: { domains?: readonly { id?: string; menus?: readonly { key?: string; path?: string }[] }[] } } | null)?.bootstrap?.domains;
-  const platform = domains?.find(domain => domain.id === 'platform');
-  const rootMenu = platform?.menus?.find(menu => typeof menu.path === 'string' && menu.path.replace(/\/+$/, '') === '/platform');
-  return rootMenu?.key === 'conflicts' ? 'conflicts' : 'entities';
-}
 
 export function OntologyRoute({ api, locale }: { api: WorkbenchApi; locale?: string }) {
   const navigate = useNavigate();
