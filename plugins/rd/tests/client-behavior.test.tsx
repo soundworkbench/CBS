@@ -2,11 +2,11 @@
 import { chooseOption } from './rd-select';
 import { sample } from './fixtures/engineering-sample';
 import React from 'react';
-import { act, waitFor } from '@testing-library/react';
+import { act, fireEvent, waitFor } from '@testing-library/react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WithWorkbenchRole } from './fixtures/workbench-access';
-import type { WorkflowData, WorkflowNode } from '../src/shared/types.js';
+import type { RdProject, WorkflowData, WorkflowNode } from '../src/shared/types.js';
 import type {
   PlmBomEnrichedRow,
   PlmBomResponse,
@@ -27,6 +27,7 @@ import {
   normalizeWorkbenchPathname,
   readInitialRoute,
 } from '../src/client/components/useWorkbenchRouter.js';
+import { IpdFlowNodeDrawers } from '../src/client/components/IpdFlowNodeDrawers';
 import { FlowView } from '../src/client/components/FlowView.js';
 import { PlmBomTree } from '../src/client/plm/PlmBomTree.js';
 import { PlmCadVault } from '../src/client/plm/PlmCadVault.js';
@@ -1239,6 +1240,62 @@ describe('4. PlmDetailContent 3D-present vs 3D-absent card & stale-part upload g
 });
 
 describe('5. FlowView L2/L3 toggle & >6 cell collapse/expand state', () => {
+  it('filters the Stage-Gate matrix and opens the exact project and gate in the node drawer', async () => {
+    const first: RdProject = {
+      id: 'A', n: '甲项目', ln: '产线甲', st: '计划', hasWf: 1, source: 'meegle', fin: 0, tpl: 'PDP',
+      lv: '', rt: 0, up: '', tst: 0, ws: null, rel: null, od: 0,
+    };
+    const second = { ...first, id: 'B', n: '乙项目', ln: '产线乙', st: '验证' };
+    const stages = ['计划', '验证'];
+    const snapshot = { projects: [first, second], workflows: {
+      A: { stages, hidden_dummy: 0, nodes: [
+        makeWorkflowNode('same', '甲计划', { st: '计划', t: 'PDCP', s: 'doing' }),
+        makeWorkflowNode('next', '甲验证', { t: 'TR4', s: 'not_started' }),
+      ] },
+      B: { stages, hidden_dummy: 0, nodes: [
+        makeWorkflowNode('plan', '乙计划', { st: '计划', t: 'PDCP', bd: 'biz', g: 1 }),
+        makeWorkflowNode('same', '乙验证', { t: 'TR4', s: 'doing', dl: 2, dv: [{ n: '乙测试报告', r: 1, f: [] }] }),
+      ] },
+    } };
+    function Harness() {
+      const [drawer, setDrawer] = React.useState<{ project?: RdProject; node?: WorkflowNode }>({});
+      return <>
+        <FlowView snapshot={snapshot} currentProject={first} roleFilter="ALL" flowMode="l2" selectedPkgId={null}
+          onSelectPkg={(pkg, map, focus, project) => setDrawer({ project,
+            node: map[pkg.id]?.nodes.find(n => !focus || n.k === focus) })} />
+        {drawer.node && <IpdFlowNodeDrawers open project={drawer.project} fallbackNode={drawer.node}
+          selectedNodeKey={drawer.node.k} onClose={() => setDrawer({})} onDataChanged={() => {}} />}
+      </>;
+    }
+    act(() => { root.render(<Harness />); });
+    const matrix = container.querySelector('table[aria-label="阶段门矩阵"]')!;
+    expect(matrix.querySelector('thead')?.textContent).toContain('PDCP');
+    expect(matrix.querySelector('thead')?.textContent).toContain('TR4');
+    expect(Array.from(matrix.querySelectorAll('[data-status]'), b => b.textContent))
+      .toEqual(['评审中', '未开始', '已通过', '延期阻塞']);
+    expect(container.querySelectorAll('[data-stage]')).toHaveLength(6);
+    const stage = container.querySelector<HTMLButtonElement>('[data-stage="验证"]')!;
+    expect(stage.textContent).toContain('验证 1');
+    expect(stage.querySelector('[data-risk="延期"]')).toBeTruthy();
+    fireEvent.click(stage);
+    expect(matrix.textContent).not.toContain('甲项目');
+    expect(matrix.textContent).toContain('乙项目');
+    fireEvent.click(stage);
+    const search = container.querySelector('[aria-label="搜索流程项目"]')!;
+    fireEvent.change(search, { target: { value: '甲项目' } });
+    expect(matrix.textContent).not.toContain('乙项目');
+    fireEvent.change(search, { target: { value: '' } });
+    await chooseOption(container.querySelector<HTMLElement>('[aria-label="按产研线筛选"]')!, '产线乙');
+    expect(matrix.textContent).not.toContain('甲项目');
+    fireEvent.click(matrix.querySelector('tbody td button')!);
+    expect(container.textContent).toContain('乙测试报告');
+    fireEvent.click(matrix.querySelector('[data-pkg="计划|gate|乙计划"]')!);
+    expect(container.textContent).not.toContain('乙测试报告');
+    expect(container.textContent).toContain('只读');
+    fireEvent.click(matrix.querySelector('[data-pkg="验证|gate|乙验证"]')!);
+    expect(container.textContent).toContain('乙测试报告');
+  });
+
   it('collapses >6 review items to 6, expands/collapses on click, and toggles L2 vs L3 task list', () => {
     const workflow: WorkflowData = {
       stages: ['计划', '开发', '验证'],

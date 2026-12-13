@@ -310,6 +310,38 @@ function createMockApi(fixture: {
 }
 
 describe('DraftEbomEditorView UI Behavior (P0-2 CAS + P2-3 Two-Step Cascade Delete + Race Guard)', () => {
+  it('expands and collapses draft branches and temporarily reveals search hits with their ancestors', () => {
+    const fixture = makeFixtureBom();
+    const api = createMockApi(fixture);
+    act(() => {
+      root.render(<DraftEbomEditorView api={api} initialList={fixture.list} initialDetail={fixture.detail} />);
+    });
+    const rows = () => Array.from(container.querySelectorAll<HTMLElement>('[data-draft-row-id]'), r => r.dataset.draftRowId);
+    const search = container.querySelector<HTMLInputElement>('[aria-label="筛选草稿 EBOM 节点"]')!;
+    const click = (label: string) => act(() => {
+      Array.from(container.querySelectorAll('button')).find(b => b.textContent === label || b.ariaLabel === label)!.click();
+    });
+    expect(rows()).toEqual(['10', '11']);
+    click('折叠子项');
+    expect(rows()).toEqual(['10']);
+    click('展开子项');
+    expect(rows()).toEqual(['10', '11']);
+    click('全部收起');
+    expect(rows()).toEqual(['10']);
+    for (const term of ['tmp-mic', '传感器']) {
+      act(() => setNativeValue(search, term));
+      expect(rows()).toEqual(['10', '11']);
+      expect(container.querySelector('[data-plm-bom-match="true"]')?.getAttribute('data-draft-row-id')).toBe('11');
+    }
+    act(() => setNativeValue(search, ''));
+    expect(rows()).toEqual(['10']);
+    click('全部展开');
+    expect(rows()).toEqual(['10', '11']);
+    click('新选型 MEMS 传感器');
+    expect(container.querySelector('[data-draft-row-id="11"]')?.getAttribute('data-selected')).toBe('true');
+    expect(api.updateDraftBomRow).not.toHaveBeenCalled();
+  });
+
   it('passes expectedLockVersion & expectedRowLockVersion on inline edit, requires two-step confirm for cascade delete, and handles CSV + freeze', async () => {
     const fixture = makeFixtureBom('draft');
     const api = createMockApi(fixture);

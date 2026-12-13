@@ -129,17 +129,24 @@ describe('EBOM request ownership', () => {
       expect(fetcher).not.toHaveBeenCalled();
     }
     const keys = () => Array.from(container.querySelectorAll('[data-plm-bom-row]'), (el) => el.getAttribute('data-plm-bom-row'));
-    fireEvent.click(screen.getByRole('button', { name: '折叠子级' }));
+    fireEvent.click(screen.getByRole('button', { name: '全部收起' }));
     expect(keys()).toEqual(['ASM-A', 'ASM-B']);
     const searchInput = screen.getByRole('searchbox', { name: '筛选当前 EBOM 节点' });
     fireEvent.change(searchInput, { target: { value: 'TARGET' } });
     expect(keys()).toEqual(['ASM-A', 'TARGET', 'ASM-B', 'TARGET']);
     expect(container.querySelectorAll('[data-plm-bom-match="true"]')).toHaveLength(2);
-    expect(screen.queryByRole('button', { name: '展开全部' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '全部展开' })).toBeNull();
+    fireEvent.change(searchInput, { target: { value: '' } });
+    expect(keys()).toEqual(['ASM-A', 'ASM-B']);
+    fireEvent.click(screen.getByRole('button', { name: '全部展开' }));
+    expect(keys()).toEqual(['ASM-A', 'TARGET', 'ASM-B', 'TARGET']);
+    fireEvent.change(searchInput, { target: { value: part.name } });
+    expect(keys()).toEqual(['ASM-A', 'TARGET']);
+    expect(container.querySelector('[data-plm-bom-match="true"]')?.textContent).toContain('A.1');
     fireEvent.change(searchInput, { target: { value: '' } });
     fireEvent.click(screen.getByRole('button', { name: 'Cadence' }));
     expect(keys()).toEqual(['ASM-A', 'TARGET']);
-    expect(screen.queryByRole('button', { name: '展开全部' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '全部展开' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /红线/ }));
     expect(keys()).toEqual(['ASM-A', 'TARGET']);
     const quickView = screen.getByRole('button', { name: part.name });

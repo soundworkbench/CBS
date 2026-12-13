@@ -172,6 +172,7 @@ export interface WorkbenchMainContentProps {
     pkg: ActivityPackage,
     pkgById: Record<string, ActivityPackage>,
     focusKey: string | null,
+    project?: RdProject,
   ) => void;
   onToast?: (msg: string) => void;
   // IPD Ops
@@ -298,6 +299,7 @@ function renderPanel(props: WorkbenchMainContentProps) {
     if (!snapshot) return loading;
     return (
       <FlowDomainContainer
+        snapshot={snapshot}
         apiClient={apiClient}
         currentProject={currentProject}
         workflow={currentWorkflow}

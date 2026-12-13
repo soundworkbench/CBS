@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { WorkflowBand, WorkflowNode } from '../src/shared/types';
 import {
+  buildPackages,
+  getCurrentStage,
   FLOW_CELL_COLLAPSE_LIMIT,
   getFlowPackagePriority,
   selectFlowCellPackages,
@@ -224,4 +226,17 @@ describe('Flow Compactness Plan A: Cell Collapsing & Priority Sorting', () => {
     expect(largeWithSelected.visible).toHaveLength(6);
     expect(largeWithSelected.visible.map((p) => p.id)).toContain('ee_2');
   });
+});
+
+
+it('keeps reviews and activities from legacy functional lanes in the same drawer lookup', () => {
+  const node = makePkg('test', '功能验证').nodes[0]!;
+  const legacy = { ...node, bd: 'qa', s: 'wait' } as unknown as WorkflowNode;
+  const review = { ...legacy, k: 'review', pk: '转产评审', t: 'TR', g: 1, pr: [legacy.k] };
+  const workflow = { stages: ['验证', '发布'], nodes: [legacy, review], hidden_dummy: 0 };
+  const { pkgById, pkgList } = buildPackages(workflow);
+  expect(getCurrentStage(workflow)).toBe('验证');
+  expect(pkgList).toHaveLength(2);
+  expect(pkgById['验证|gate|转产评审']).toMatchObject({ isGate: true, pre: ['验证|qa|功能验证'] });
+  expect(pkgById['验证|qa|功能验证']?.nodes[0]).toBe(legacy);
 });

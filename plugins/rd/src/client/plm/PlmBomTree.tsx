@@ -1,3 +1,6 @@
+import { Button } from '@soundworkbench/workbench-kit/patterns';
+import { Download } from 'lucide-react';
+import { EbomTreeTools, selectTreeRows } from '../ui/EbomTree';
 import { useViewer } from '../viewer';
 import { pages } from '../api/routeCache';
 import { errorText } from '../api/feedback';
@@ -84,39 +87,25 @@ export interface PlmBomTreeProps {
   onToast?: (msg: string) => void;
 }
 
+function bomRowKey(row: PlmBomEnrichedRow, index: number) {
+  return `${index}:${row.lvl}:${row.sap}:${row.itemNo ?? ''}`;
+}
+
 export function selectBomRows(
   rows: PlmBomEnrichedRow[],
   { redlineFilter, cadTool, query }: { redlineFilter: PlmRedlineFilter; cadTool: string; query: string },
   collapsedMap: Record<string, boolean>,
 ) {
   const filtering = redlineFilter === 'changed' || cadTool !== 'ALL' || Boolean(query);
-  const keyed = rows.map((row, idx) => ({ row, rowKey: `${idx}:${row.lvl}:${row.sap}:${row.itemNo ?? ''}` }));
-  if (!filtering) {
-    let hiddenLevel = Infinity;
-    return keyed.filter(({ row, rowKey }) => {
-      if (row.lvl > hiddenLevel) return false;
-      hiddenLevel = row.hasChildren && collapsedMap[rowKey] ? row.lvl : Infinity;
-      return true;
-    });
-  }
-
-  const path: number[] = [];
-  const included = new Set<number>();
-  const matches = new Set<number>();
-  keyed.forEach(({ row }, index) => {
-    while (path.length && rows[path.at(-1)!]!.lvl >= row.lvl) path.pop();
-    const text = `${row.sap} ${row.part?.name ?? ''} ${row.part?.spec ?? ''} ${row.diffTxt ?? ''} ${row.plant ?? ''}`;
-    if ((redlineFilter === 'all' || row.diff !== 'same') &&
-        (cadTool === 'ALL' || row.part?.tool === cadTool) && text.toLowerCase().includes(query)) {
-      matches.add(index);
-      included.add(index);
-      path.forEach((ancestor) => included.add(ancestor));
-    }
-    path.push(index);
-  });
-  return keyed.flatMap((entry, index) => included.has(index)
-    ? [{ ...entry, match: matches.has(index) }]
-    : []);
+  const keyed = rows.map((row, idx) => ({ row, rowKey: bomRowKey(row, idx) }));
+  return selectTreeRows(keyed, ({ row }) => row.lvl,
+    ({ row, rowKey }) => row.hasChildren && Boolean(collapsedMap[rowKey]),
+    filtering ? ({ row }) => {
+      const text = `${row.sap} ${row.part?.name ?? ''} ${row.part?.spec ?? ''} ${row.diffTxt ?? ''} ${row.plant ?? ''}`;
+      return (redlineFilter === 'all' || row.diff !== 'same') &&
+        (cadTool === 'ALL' || row.part?.tool === cadTool) && text.toLowerCase().includes(query);
+    } : undefined,
+  ).map(({ entry, match }) => ({ ...entry, match }));
 }
 
 function usePillThumb(depKey: string) {
@@ -197,7 +186,6 @@ export function PlmBomTree({
   const [partsError, setPartsError] = useState<string | null>(null);
   const partsReqSeqRef = useRef(0);
 
-  const redlinePill = usePillThumb(`bom-redline:${redlineFilter}`);
   const cadPill = usePillThumb(`bom-cad:${cadTool}`);
   const partFilterPill = usePillThumb(
     `parts-filter:${partFilter}:${viewMode}:${partsData?.facets?.sapLiveParts ?? 0}`,
@@ -271,42 +259,15 @@ export function PlmBomTree({
   const diffCounts = bomDiff?.counts;
   const changedCount = diffCounts ? diffCounts.added + diffCounts.modified + diffCounts.removed : 0;
 
-  const expandableKeys = useMemo(() => {
-    const keys: string[] = [];
-    for (let idx = 0; idx < rawBomRows.length; idx++) {
-      const r = rawBomRows[idx]!;
-      if (r.hasChildren) {
-        keys.push(`${idx}:${r.lvl}:${r.sap}:${r.itemNo ?? ''}`);
-      }
-    }
-    return keys;
-  }, [rawBomRows]);
-
-  const anyExpanded = useMemo(
-    () => expandableKeys.some((k) => !collapsedMap[k]),
-    [expandableKeys, collapsedMap],
-  );
+  const expandableKeys = useMemo(() => rawBomRows.flatMap((row, index) =>
+    row.hasChildren ? [bomRowKey(row, index)] : []), [rawBomRows]);
+  const levels = useMemo(() => new Set(rawBomRows.map(row => row.lvl)).size, [rawBomRows]);
 
   const visibleBomRows = useMemo(() => selectBomRows(rawBomRows, { redlineFilter, cadTool, query }, collapsedMap),
     [rawBomRows, redlineFilter, cadTool, query, collapsedMap]);
 
   const toggleNode = (rowKey: string) => {
     setCollapsedMap((prev) => ({ ...prev, [rowKey]: !prev[rowKey] }));
-  };
-
-  const handleToggleExpandAll = () => {
-    if (anyExpanded) {
-      const next: Record<string, boolean> = {};
-      for (let idx = 0; idx < rawBomRows.length; idx++) {
-        const r = rawBomRows[idx]!;
-        if (r.hasChildren) {
-          next[`${idx}:${r.lvl}:${r.sap}:${r.itemNo ?? ''}`] = true;
-        }
-      }
-      setCollapsedMap(next);
-    } else {
-      setCollapsedMap({});
-    }
   };
 
   const partItems = partsData?.items ?? [];
@@ -363,29 +324,12 @@ export function PlmBomTree({
   const activeBomTitle = bom?.productName || bomSelection.label || bomSelection.productId;
   const canToggleTreeNodes = redlineFilter === 'all' && !query && cadTool === 'ALL';
 
+  const showTreeActions = canToggleTreeNodes && expandableKeys.length > 0;
   const exportAction = (
-    <button
-      type="button"
-      className="cs-btn cs-btn--secondary"
-      id="btnPlmExportCsv"
-      disabled={viewMode === 'tree' && !canUseBom}
-      onClick={handleExportCsv}
-    >
-      <svg
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.7"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        width="14"
-        height="14"
-      >
-        <path d="M12 3v12m0 0l-4-4m4 4l4-4" />
-        <path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" />
-      </svg>
-      导出 CSV
-    </button>
+    <Button size="sm" variant="outline" id="btnPlmExportCsv"
+      disabled={viewMode === 'tree' && !canUseBom} onClick={handleExportCsv}>
+      <Download size={14} aria-hidden="true" /> 导出 CSV
+    </Button>
   );
   const filters = (
     <PlmBomMetaRow
@@ -441,96 +385,56 @@ export function PlmBomTree({
         </>
       ) : viewMode === 'tree' ? (
           <>
-            <div className="plm-bar">
-              <div className="plm-bar-left">
-                <PlmBomPicker
-                  bomSummaries={bomSummaries}
-                  totalBomHeaders={totalBomHeaders}
-                  bomSelection={bomSelection}
-                  activeBomTitle={activeBomTitle}
-                  activeBomPlant={bom?.plant || bomSelection.plant}
-                  onSelect={(sel) => {
-                    setCollapsedMap({});
-                    onSelectBom(sel);
-                  }}
-                />
-                <input
-                  id="plmBomSearch"
-                  type="search"
-                  className="plm-inline-search"
-                  placeholder="筛选当前 EBOM 节点料号或名称…"
-                  aria-label="筛选当前 EBOM 节点"
-                  value={bomTreeQuery}
-                  onChange={(e) => setBomTreeQuery(e.target.value)}
-                />
-              </div>
-              <div className="plm-bar-right">
+            <div className="rd-ebom-bar">
+              <PlmBomPicker
+                bomSummaries={bomSummaries}
+                totalBomHeaders={totalBomHeaders}
+                bomSelection={bomSelection}
+                activeBomTitle={activeBomTitle}
+                activeBomPlant={bom?.plant || bomSelection.plant}
+                onSelect={(sel) => {
+                  setCollapsedMap({});
+                  onSelectBom(sel);
+                }}
+              />
+              <div className="rd-ebom-actions">
+                <EbomTreeTools query={bomTreeQuery} onChange={setBomTreeQuery} levels={levels}
+                  onExpand={showTreeActions ? () => setCollapsedMap({}) : undefined}
+                  onCollapse={showTreeActions ? () => setCollapsedMap(Object.fromEntries(
+                    expandableKeys.map(key => [key, true]))) : undefined} />
                 {changedCount > 0 && (
-                  <div className="cs-tabs-pill" ref={redlinePill.containerRef} data-plm-redline-filter="true">
-                    {redlinePill.rect.ready && (
-                      <i
-                        className="cs-tab-pill-thumb"
-                        aria-hidden="true"
-                        style={{
-                          transform: `translate3d(${redlinePill.rect.left}px, 0, 0) scaleX(${redlinePill.rect.width / 100})`,
-                        }}
-                      />
-                    )}
-                    <button
-                      type="button"
-                      className="cs-tab-pill"
-                      data-plm-redline="all"
-                      data-state={redlineFilter === 'all' ? 'active' : 'inactive'}
-                      onClick={() => setRedlineFilter('all')}
-                    >
-                      全部
-                    </button>
-                    <button
-                      type="button"
-                      className="cs-tab-pill"
-                      data-plm-redline="changed"
-                      data-state={redlineFilter === 'changed' ? 'active' : 'inactive'}
-                      onClick={() => setRedlineFilter('changed')}
-                    >
+                  <div className="inline-flex" data-plm-redline-filter="true">
+                    <Button size="sm" variant={redlineFilter === 'all' ? 'secondary' : 'ghost'}
+                      data-plm-redline="all" aria-pressed={redlineFilter === 'all'}
+                      onClick={() => setRedlineFilter('all')}>全部</Button>
+                    <Button size="sm" variant={redlineFilter === 'changed' ? 'secondary' : 'ghost'}
+                      data-plm-redline="changed" aria-pressed={redlineFilter === 'changed'}
+                      onClick={() => setRedlineFilter('changed')}>
                       <span>红线</span><span aria-label={`${changedCount} 条变更`}> ({changedCount})</span>
-                    </button>
+                    </Button>
                   </div>
                 )}
 
-                {expandableKeys.length > 0 && canToggleTreeNodes && (
-                  <button
-                    type="button"
-                    className="cs-btn cs-btn--secondary"
-                    onClick={handleToggleExpandAll}
-                  >
-                    {anyExpanded ? '折叠子级' : '展开全部'}
-                  </button>
-                )}
-
                 {onOpenBaselineFreeze && (
-                  <button
-                    type="button"
-                    className="cs-btn cs-btn--secondary"
+                  <Button size="sm" variant="outline"
                     data-plm-drawer-trigger="true"
                     data-plm-open-baseline-freeze="true"
                     disabled={!canUseBom}
                     onClick={onOpenBaselineFreeze}
                   >
                     冻结基线
-                  </button>
+                  </Button>
                 )}
 
                 {onOpenBaselineDiff && (
-                  <button
-                    type="button"
-                    className="cs-btn cs-btn--secondary"
+                  <Button size="sm" variant="outline"
                     data-plm-drawer-trigger="true"
                     data-plm-open-baseline-diff="true"
                     disabled={!canUseBom}
                     onClick={onOpenBaselineDiff}
                   >
                     基线对比
-                  </button>
+                  </Button>
                 )}
 
                 {exportAction}

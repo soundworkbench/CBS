@@ -1,417 +1,211 @@
-import React from 'react';
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import type { WorkflowData } from '../../shared/types.js';
+import React, { useMemo, useState } from 'react';
+import { ChevronRight } from 'lucide-react';
 import {
-  attachDragPan,
-  buildPackages,
-  FLOW_CELL_COLLAPSE_LIMIT,
-  getCurrentStage,
-  PDT_LANES,
-  selectFlowCellPackages,
-  type ActivityPackage,
-} from '../lib/ipd.js';
+  Badge, Button, Input, Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
+} from '@soundworkbench/workbench-kit/patterns';
+import type { RdProject, RdSnapshotPayload, WorkflowData, WorkflowNode } from '../../shared/types';
+import { buildPackages, getCurrentStage, selectFlowCellPackages, type ActivityPackage } from '../lib/ipd';
+import { RdSelect } from '../ui/RdSelect';
 
-interface FlowViewProps {
-  workflow: WorkflowData;
+export interface FlowViewProps {
+  workflow?: WorkflowData;
+  snapshot?: Pick<RdSnapshotPayload, 'projects' | 'workflows'>;
+  currentProject?: RdProject;
   flowMode: 'l2' | 'l3';
   roleFilter: string;
   selectedPkgId: string | null;
-  onSelectPkg: (pkg: ActivityPackage, pkgById: Record<string, ActivityPackage>, focusKey: string | null) => void;
+  onSelectPkg: (
+    pkg: ActivityPackage, pkgById: Record<string, ActivityPackage>, focusKey: string | null, project?: RdProject,
+  ) => void;
 }
 
-export function FlowView({
-  workflow,
-  flowMode,
-  roleFilter,
-  selectedPkgId,
-  onSelectPkg,
-}: FlowViewProps) {
-  const wrapRef = useRef<HTMLDivElement | null>(null);
-  const [expandedCells, setExpandedCells] = useState<Record<string, boolean>>({});
+const phases = ['概念/立项', '计划', '开发', '验证', '发布', '生命周期'];
+function phase(stage: string) {
+  return stage === '立项' || stage === '概念' ? phases[0]! : stage;
+}
 
-  // Auto-reset cell expansion state whenever switching projects / workflows
-  useEffect(() => {
-    setExpandedCells({});
-  }, [workflow]);
+function status(nodes: WorkflowNode[]) {
+  if (nodes.some(n => n.s !== 'finished' && n.dl > 0)) return '延期阻塞';
+  if (nodes.every(n => n.s === 'finished')) return '已通过';
+  return nodes.some(n => n.s === 'doing' || n.s === 'finished') ? '评审中' : '未开始';
+}
 
-  const toggleCellExpanded = useCallback((cellKey: string) => {
-    setExpandedCells((prev) => ({
-      ...prev,
-      [cellKey]: !prev[cellKey],
-    }));
-  }, []);
+function StatusBadge({ nodes }: { nodes: WorkflowNode[] }) {
+  const label = status(nodes);
+  return <Badge data-status={label} variant={label === '延期阻塞' ? 'destructive' : 'secondary'}>{label}</Badge>;
+}
 
-  const stages = workflow.stages;
-  const curStage = useMemo(() => getCurrentStage(workflow), [workflow]);
-  const curIdx = stages.indexOf(curStage);
-  const { pkgList, pkgById } = useMemo(() => buildPackages(workflow), [workflow]);
+function projectRow(workflow: WorkflowData, project?: RdProject) {
+  const { pkgById, pkgList } = buildPackages(workflow);
+  const current = project?.fin ? '生命周期' : phase(project?.st || getCurrentStage(workflow));
+  const active = pkgList.filter(p => phase(p.stage) === current);
+  const target = active.find(p => p.nodes.some(n => n.s === 'doing'))
+    ?? active.find(p => status(p.nodes) !== '已通过') ?? active[0]
+    ?? pkgList.find(p => p.nodes.some(n => n.s === 'doing')) ?? pkgList.at(-1);
+  const blocked = (!project?.fin && (project?.od ?? 0) > 0)
+    || pkgList.some(p => status(p.nodes) === '延期阻塞');
+  const risk = blocked ? '延期' : workflow.nodes.some(n => n.sp || (n.s === 'finished' && n.rf < n.rc))
+    ? '待核验' : '正常';
+  return { project, pkgById, pkgList, current, target, risk };
+}
 
-  const isL3 = flowMode === 'l3';
-  const isPdp = stages.length === 6 && stages[0] === '立项';
-  const activeLanes = useMemo(
-    () => PDT_LANES.filter((tr) => workflow.nodes.some((n) => n.bd === tr.id)),
-    [workflow],
-  );
+type ProjectRow = ReturnType<typeof projectRow>;
 
-  // Bidirectional selection highlight sets when a package is selected
-  const relatedPkgSet = useMemo(() => {
-    if (!selectedPkgId) return null;
-    const target = pkgById[selectedPkgId];
-    if (!target) return null;
-    return new Set([...target.pre, ...target.nxt]);
-  }, [selectedPkgId, pkgById]);
+function reviewCode(pkg: ActivityPackage) {
+  if (!pkg.isGate) return '';
+  const codes = pkg.nodes.map(n => n.t).filter(Boolean);
+  return [...new Set(codes)].join(' · ') || pkg.title.match(/(?:[CPAL]?DCP\d*|TR\d+[A-Z]?)/i)?.[0] || '';
+}
 
-  useEffect(() => {
-    const el = wrapRef.current;
-    if (!el || !isL3) return;
-    return attachDragPan(el);
-  }, [isL3, workflow]);
+// Only split review points that actually exist in the snapshot. Uncoded
+// reviews and activities stay in their phase's first column.
+function matrixColumns(rows: ProjectRow[], stages: string[]) {
+  return stages.flatMap(stage => {
+    const codes = new Set<string>();
+    for (const row of rows) {
+      for (const pkg of row.pkgList) {
+        if (phase(pkg.stage) !== stage) continue;
+        const code = reviewCode(pkg);
+        if (code) codes.add(code);
+      }
+    }
+    return (codes.size ? [...codes] : ['']).map((code, index) => ({ stage, code, first: index === 0 }));
+  });
+}
 
-  const matrixCls = ['ipd-matrix'];
-  if (isL3) {
-    matrixCls.push('is-l3', isPdp ? 'is-pdp' : 'is-dyn');
-  }
-
-  return (
-    <section className="cs-sheet-panel">
-      <div
-        className={`ipd-board-wrap ${isL3 ? 'is-l3' : ''} cs-enter`}
-        id="boardWrap"
-        ref={wrapRef}
-      >
-        <div
-          className={matrixCls.join(' ')}
-          style={{ '--st-cnt': stages.length } as CSSProperties}
-        >
-          {/* Row 1: Blank top-left corner + Denoised single-line L1 stage stepper */}
-          <div className="ipd-m-corner" aria-hidden="true" />
-          {stages.map((st, idx) => {
-            const stState =
-              idx < curIdx ? 'complete' : idx === curIdx ? 'current' : 'pending';
-            const isLastCol = idx === stages.length - 1;
-            return (
-              <div
-                key={`st-${st}`}
-                className={`ipd-m-sthead ${isLastCol ? 'is-last-col' : ''}`}
-                data-state={stState}
-              >
-                <div className="ipd-stage-top">
-                  <span className="ipd-marker">
-                    {stState === 'complete' ? (
-                      <svg
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="2.4"
-                        width="12"
-                        height="12"
-                      >
-                        <path d="M5 12l5 5 9-9" />
-                      </svg>
-                    ) : (
-                      idx + 1
-                    )}
-                  </span>
-                  <span className="ipd-stage-name">{st}</span>
-                  {!isLastCol && <i className="ipd-stage-line" aria-hidden="true" />}
-                </div>
-              </div>
-            );
-          })}
-
-          {/* Row 2: Unified TR / DCP Review Band with Plan A >6 Collapsing */}
-          <div className="ipd-m-lane is-review">
-            <span className="ipd-m-lane-name">阶段评审</span>
+function PackageGroup({ packages, cellKey, roleFilter, selectedPkgId, flowMode, choose }: {
+  packages: ActivityPackage[];
+  cellKey: string;
+  choose: (pkg: ActivityPackage, focus?: string) => void;
+} & Pick<FlowViewProps, 'roleFilter' | 'selectedPkgId' | 'flowMode'>) {
+  const [expanded, setExpanded] = useState(false);
+  const slice = selectFlowCellPackages(packages, { expanded, roleFilter, selectedPkgId });
+  return <div data-ipd-cell={cellKey}>
+    {slice.visible.map(pkg => {
+      const selected = selectedPkgId === pkg.id;
+      const matches = roleFilter === 'ALL' || pkg.nodes.some(n => n.rl === roleFilter);
+      const related = selectedPkgId && (pkg.pre.includes(selectedPkgId) || pkg.nxt.includes(selectedPkgId));
+      const missing = pkg.nodes.filter(n => n.sp || (n.s === 'finished' && n.rf < n.rc)).length;
+      return <div key={pkg.id}>
+        <Button variant={selected ? 'secondary' : 'ghost'} size="sm" aria-pressed={selected}
+          className={pkg.isGate ? 'ipd-gate-btn' : 'ipd-activity'} data-pkg={pkg.id}
+          data-related={Boolean(related)} data-dim={!matches && !selected} onClick={() => choose(pkg)}>
+          <span>{pkg.title || pkg.nodes[0]?.n}</span>
+          <StatusBadge nodes={pkg.nodes} />
+          {missing > 0 && <span>缺交付件 {missing}</span>}
+        </Button>
+        {flowMode === 'l3' && (!pkg.isGate || pkg.nodes.length > 1) && (
+          <div className="ipd-l3-list">
+            {pkg.nodes.map(n => (
+              <Button key={n.k} variant="ghost" size="sm" className="ipd-l3-row"
+                data-pkg={pkg.id} data-node-k={n.k} data-dim={roleFilter !== 'ALL' && n.rl !== roleFilter}
+                onClick={() => choose(pkg, n.k)}>
+                <span>{n.n}</span>
+                <span className="text-muted-foreground">{[n.rl, n.rc ? `${n.rf}/${n.rc} 件` : '',
+                  n.ef?.slice(5), n.sp ? '疑似秒结' : '', n.dl > 0 && n.s !== 'finished' ? `延 ${n.dl} 天` : '',
+                ].filter(Boolean).join(' · ')}</span>
+                <StatusBadge nodes={[n]} />
+              </Button>
+            ))}
           </div>
-          {stages.map((st, idx) => {
-            const isLastCol = idx === stages.length - 1;
-            const cellKey = `gate:${st}`;
-            const isExpanded = Boolean(expandedCells[cellKey]);
-            const gates = pkgList.filter((pk) => pk.stage === st && pk.isGate);
-            const gateSlice = selectFlowCellPackages(gates, {
-              maxVisible: FLOW_CELL_COLLAPSE_LIMIT,
-              expanded: isExpanded,
-              roleFilter,
-              selectedPkgId,
-            });
+        )}
+      </div>;
+    })}
+    {slice.isCollapsible && <Button variant="link" size="sm" className="ipd-cell-toggle-btn"
+      data-ipd-cell-toggle={cellKey} aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+      {expanded ? `收起其余 ${slice.hiddenCount} 项` : `+ 展开其余 ${slice.hiddenCount} 项`}
+    </Button>}
+  </div>;
+}
 
-            return (
-              <div
-                key={`rev-${st}`}
-                className={`ipd-m-cell is-review ${isLastCol ? 'is-last-col' : ''}`}
-                data-ipd-cell={cellKey}
-              >
-                {gateSlice.visible.length === 0 && !gateSlice.isCollapsible ? (
-                  <span style={{ color: 'var(--muted-foreground)', fontSize: 'var(--t-sm)' }}>—</span>
-                ) : (
-                  <>
-                    {gateSlice.visible.map((pk) => {
-                      const g = pk.nodes[0];
-                      if (!g) return null;
-                      const matchRole =
-                        roleFilter === 'ALL' || pk.nodes.some((n) => n.rl === roleFilter);
-                      const gCls = ['ipd-gate-btn'];
-                      let meta = g.t && !pk.title.includes(g.t) ? g.t : '';
-                      if (idx === curIdx && g.dl > 0 && g.s !== 'finished') {
-                        gCls.push('is-danger');
-                        meta = `延 ${g.dl} 天`;
-                      } else if (g.s === 'doing') {
-                        gCls.push('is-doing');
-                        meta = '进行中';
-                      } else if (g.s !== 'finished') {
-                        gCls.push('is-future');
-                        if (g.dl > 0) meta = `超 ${g.dl} 天`;
-                      }
-                      if (selectedPkgId === pk.id) gCls.push('is-selected');
-                      else if (!matchRole) gCls.push('is-dim');
+export function FlowView({ workflow, snapshot, currentProject, flowMode, roleFilter, selectedPkgId, onSelectPkg }: FlowViewProps) {
+  const [query, setQuery] = useState('');
+  const [line, setLine] = useState('');
+  const [stageFilter, setStageFilter] = useState('');
+  const rows = useMemo(() => snapshot ? snapshot.projects.flatMap(project => {
+    const data = snapshot.workflows[project.id];
+    return data?.nodes.length ? [projectRow(data, project)] : [];
+  }) : workflow ? [projectRow(workflow, currentProject)] : [], [snapshot, workflow, currentProject]);
+  const stages = useMemo(() => [...new Set([...phases, ...rows.flatMap(row =>
+    [row.current, ...row.pkgList.map(pkg => phase(pkg.stage))])])], [rows]);
+  const columns = useMemo(() => matrixColumns(rows, stages), [rows, stages]);
+  const lines = [...new Set(rows.map(r => r.project?.ln).filter((x): x is string => Boolean(x)))];
+  const term = query.trim().toLowerCase();
+  const filtered = rows.filter(({ project }) => !project || ((!line || project.ln === line)
+    && `${project.n} ${project.id} ${project.ln}`.toLowerCase().includes(term)));
+  const visible = filtered.filter(row => !stageFilter || row.current === stageFilter)
+    .sort((a, b) => Number(b.project?.id === currentProject?.id) - Number(a.project?.id === currentProject?.id));
 
-                      return (
-                        <button
-                          key={pk.id}
-                          type="button"
-                          className={gCls.join(' ')}
-                          data-pkg={pk.id}
-                          title={`${g.n}${meta ? ` · ${meta}` : ''}`}
-                          onClick={() => onSelectPkg(pk, pkgById, null)}
-                        >
-                          <span className="ipd-gate-name">{pk.title}</span>
-                          {meta && <span className="ipd-gate-meta">{meta}</span>}
-                        </button>
-                      );
-                    })}
-                    {gateSlice.isCollapsible && (
-                      <button
-                        type="button"
-                        className="ipd-cell-toggle-btn"
-                        data-ipd-cell-toggle={cellKey}
-                        aria-expanded={isExpanded}
-                        onClick={() => toggleCellExpanded(cellKey)}
-                      >
-                        {isExpanded
-                          ? `收起其余 ${gateSlice.hiddenCount} 项`
-                          : `+ 展开其余 ${gateSlice.hiddenCount} 项`}
-                      </button>
-                    )}
-                  </>
-                )}
-              </div>
-            );
-          })}
-
-          {/* Rows 3..N: PDT Cross-Functional Activity Swimlanes */}
-          {activeLanes.map((tr, rIdx) => {
-            const isLastRow = rIdx === activeLanes.length - 1;
-            return (
-              <Fragment key={tr.id}>
-                <div className={`ipd-m-lane ${isLastRow ? 'is-last' : ''}`}>
-                  <span className="ipd-m-lane-name">{tr.name}</span>
-                </div>
-                {stages.map((st, cIdx) => {
-                  const isLastCol = cIdx === stages.length - 1;
-                  const isFutureCol = cIdx > curIdx;
-                  const cellKey = `${tr.id}:${st}`;
-                  const isExpanded = Boolean(expandedCells[cellKey]);
-                  const cellPkgs = pkgList.filter((pk) => pk.stage === st && pk.track === tr.id);
-                  const cellSlice = selectFlowCellPackages(cellPkgs, {
-                    maxVisible: FLOW_CELL_COLLAPSE_LIMIT,
-                    expanded: isExpanded,
-                    roleFilter,
-                    selectedPkgId,
-                  });
-
-                  const cellCls = ['ipd-m-cell'];
-                  if (isLastCol) cellCls.push('is-last-col');
-                  if (isLastRow) cellCls.push('is-last-row');
-
-                  return (
-                    <div
-                      key={`${tr.id}-${st}`}
-                      className={cellCls.join(' ')}
-                      data-ipd-cell={cellKey}
-                    >
-                      {cellSlice.visible.map((pk) => {
-                        const ns = pk.nodes;
-                        const done = ns.filter((n) => n.s === 'finished').length;
-                        const doing = ns.filter((n) => n.s === 'doing');
-                        const overdueCount = ns.filter((n) => n.s !== 'finished' && n.dl > 0).length;
-                        const suspect = ns.filter((n) => n.sp === 1).length;
-                        const matchRole =
-                          roleFilter === 'ALL' || ns.some((n) => n.rl === roleFilter);
-
-                        const cls = ['ipd-l2-card'];
-                        if (doing.length > 0) cls.push('is-active');
-                        else if (done === ns.length && ns.length > 0) cls.push('is-done');
-                        else if (isFutureCol || done === 0) cls.push('is-future');
-                        else cls.push('is-active');
-
-                        if (selectedPkgId === pk.id) {
-                          cls.push('is-selected');
-                        } else if (relatedPkgSet) {
-                          if (relatedPkgSet.has(pk.id)) cls.push('is-rel');
-                          else cls.push('is-dim');
-                        } else if (!matchRole) {
-                          cls.push('is-dim');
-                        }
-
-                        const pct = ns.length ? Math.round((done / ns.length) * 100) : 0;
-
-                        let hTagCls = 'ipd-l2-tag';
-                        let hTagContent: React.ReactNode = '未开始';
-                        let tooltipSummary = '未开始';
-                        if (doing.length > 0) {
-                          hTagCls += ' is-live';
-                          hTagContent = (
-                            <>
-                              <i className="cs-dot" />
-                              {done}/{ns.length}
-                            </>
-                          );
-                          tooltipSummary =
-                            doing.length === 1
-                              ? `正在 ${doing[0]?.n ?? ''} (${done}/${ns.length})`
-                              : `${doing.length} 项进行中 (${done}/${ns.length})`;
-                        } else if (done === ns.length && ns.length > 0) {
-                          if (suspect > 0) {
-                            hTagCls += ' is-warn';
-                            hTagContent = `缺件 ${suspect}`;
-                            tooltipSummary = `缺交付件 ${suspect}`;
-                          } else {
-                            hTagCls += ' is-ok';
-                            hTagContent = '已完成';
-                            tooltipSummary = '已完成';
-                          }
-                        } else if (overdueCount > 0) {
-                          hTagCls += ' is-danger';
-                          hTagContent = `延误 ${overdueCount}`;
-                          tooltipSummary = `${overdueCount} 项超期`;
-                        } else if (done > 0) {
-                          hTagContent = `${done}/${ns.length}`;
-                          tooltipSummary = `已推进 ${done}/${ns.length}`;
-                        }
-
-                        return (
-                          <div
-                            key={pk.id}
-                            className={cls.join(' ')}
-                            role="button"
-                            tabIndex={0}
-                            data-pkg={pk.id}
-                            title={`${pk.title} · ${tooltipSummary}`}
-                            onClick={() => onSelectPkg(pk, pkgById, null)}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter' || e.key === ' ') {
-                                e.preventDefault();
-                                onSelectPkg(pk, pkgById, null);
-                              }
-                            }}
-                          >
-                            {/* Compact single-line L2 header (used in both L2 & L3 modes) */}
-                            <div className="ipd-l2-head">
-                              <span className="ipd-l2-name">{pk.title}</span>
-                              <span className={hTagCls}>{hTagContent}</span>
-                            </div>
-
-                            {doing.length > 0 && (
-                              <div className="ipd-l2-bar">
-                                <i style={{ width: `${Math.max(12, pct)}%` }} />
-                              </div>
-                            )}
-
-                            {isL3 && (
-                              <div className="ipd-l3-list">
-                                {ns.map((n) => {
-                                  const rMatch = roleFilter === 'ALL' || n.rl === roleFilter;
-                                  const rCls = ['ipd-l3-row'];
-                                  if (n.s === 'doing') rCls.push('is-doing');
-                                  else if (n.s === 'finished') rCls.push('is-done');
-                                  if (!rMatch) rCls.push('is-dim-row');
-
-                                  let tagCls = 'ipd-l3-tag';
-                                  let tagContent: React.ReactNode = '未开始';
-                                  if (n.s === 'doing') {
-                                    if (n.dl > 0) {
-                                      tagCls += ' is-danger';
-                                      tagContent = `延 ${n.dl} 天`;
-                                    } else {
-                                      tagCls += ' is-doing';
-                                      tagContent = (
-                                        <>
-                                          <i className="cs-dot" />
-                                          进行中
-                                        </>
-                                      );
-                                    }
-                                  } else if (n.s === 'finished') {
-                                    if (n.sp) {
-                                      tagCls += ' is-warn';
-                                      tagContent = '疑似秒结';
-                                    } else {
-                                      tagCls += ' is-ok';
-                                      tagContent = '已完成';
-                                    }
-                                  } else if (cIdx === curIdx && n.dl > 0) {
-                                    tagCls += ' is-danger';
-                                    tagContent = `超 ${n.dl} 天`;
-                                  }
-
-                                  const subParts: string[] = [];
-                                  if (n.rl) subParts.push(n.rl);
-                                  if (n.rc > 0) subParts.push(`${n.rf}/${n.rc} 件`);
-                                  if (n.ef) subParts.push(n.ef.slice(5));
-
-                                  return (
-                                    <div
-                                      key={n.k}
-                                      className={rCls.join(' ')}
-                                      data-pkg={pk.id}
-                                      data-node-k={n.k}
-                                      title={`${n.n}${subParts.length ? ` · ${subParts.join(' · ')}` : ''}`}
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        onSelectPkg(pk, pkgById, n.k);
-                                      }}
-                                    >
-                                      <div className="ipd-l3-top">
-                                        <span className="ipd-l3-name">{n.n}</span>
-                                        <span className={tagCls}>{tagContent}</span>
-                                      </div>
-                                      {subParts.length > 0 && (
-                                        <div className="ipd-l3-sub">
-                                          <span className="ipd-l3-meta">{subParts.join(' · ')}</span>
-                                          {n.sp === 1 && n.s === 'finished' && (
-                                            <span className="ipd-l3-chip is-warn">缺交付件</span>
-                                          )}
-                                        </div>
-                                      )}
-                                    </div>
-                                  );
-                                })}
-                              </div>
-                            )}
-                          </div>
-                        );
-                      })}
-                      {cellSlice.isCollapsible && (
-                        <button
-                          type="button"
-                          className="ipd-cell-toggle-btn"
-                          data-ipd-cell-toggle={cellKey}
-                          aria-expanded={isExpanded}
-                          onClick={() => toggleCellExpanded(cellKey)}
-                        >
-                          {isExpanded
-                            ? `收起其余 ${cellSlice.hiddenCount} 项`
-                            : `+ 展开其余 ${cellSlice.hiddenCount} 项`}
-                        </button>
-                      )}
-                    </div>
-                  );
-                })}
-              </Fragment>
-            );
-          })}
-        </div>
+  return <section className="rd-flow" aria-label="研发流程">
+    <div className="rd-flow-bar">
+      <div className="rd-flow-stages" role="group" aria-label="阶段总览">
+        {stages.map((stage, index) => {
+          const projects = filtered.filter(row => row.current === stage);
+          const risk = !projects.length ? '无项目' : projects.some(r => r.risk === '延期') ? '延期'
+            : projects.some(r => r.risk === '待核验') ? '待核验' : '正常';
+          return <React.Fragment key={stage}>
+            {index > 0 && <ChevronRight size={14} aria-hidden="true" />}
+            <Button size="sm" variant={stageFilter === stage ? 'secondary' : 'ghost'}
+              aria-pressed={stageFilter === stage} data-stage={stage}
+              onClick={() => setStageFilter(stageFilter === stage ? '' : stage)}>
+              <span data-risk={risk} role="img" aria-label={risk} title={risk} />
+              {stage} <strong>{projects.length}</strong>
+            </Button>
+          </React.Fragment>;
+        })}
       </div>
-    </section>
-  );
+      {snapshot && <>
+        <Input type="search" aria-label="搜索流程项目" placeholder="项目名称或编号" value={query}
+          onChange={e => setQuery(e.target.value)} />
+        <RdSelect aria-label="按产研线筛选" value={line} onValueChange={setLine}
+          options={[{ value: '', label: '全部产研线' }, ...lines.map(value => ({ value, label: value }))]} />
+      </>}
+    </div>
+    <Table className={flowMode === 'l3' ? 'ipd-matrix is-l3' : 'ipd-matrix'} aria-label="阶段门矩阵">
+      <TableHeader><TableRow>
+        <TableHead>项目 / 产研线</TableHead>
+        {columns.map(({ stage, code }) => <TableHead key={stage + ':' + code}>
+          {stage}{code && <span className="block text-xs">{code}</span>}
+        </TableHead>)}
+      </TableRow></TableHeader>
+      <TableBody>
+        {visible.map(({ project, pkgList, pkgById, current, target }) => {
+          const active = currentProject?.id === project?.id;
+          const choose = (pkg: ActivityPackage, focus?: string) => onSelectPkg(pkg, pkgById, focus ?? null, project);
+          const group = { choose, roleFilter, flowMode, selectedPkgId: active ? selectedPkgId : null };
+          return <TableRow key={project?.id ?? 'current'} data-selected={active} data-flow-project={project?.id}>
+            <TableCell onClick={() => target && choose(target)}>
+              <Button variant="link" disabled={!target}>
+                {project?.n || '当前项目'}
+              </Button>
+              <div className="text-xs text-muted-foreground">{[project?.ln, current].filter(Boolean).join(' · ')}</div>
+            </TableCell>
+            {columns.map(({ stage, code, first }) => {
+              const cell = pkgList.filter(p => {
+                if (phase(p.stage) !== stage) return false;
+                const review = reviewCode(p);
+                return review ? review === code : first;
+              });
+              const gates = cell.filter(p => p.isGate);
+              const activities = cell.filter(p => !p.isGate);
+              const activityList = <PackageGroup {...group} packages={activities} cellKey={`activity:${stage}`} />;
+              return <TableCell key={stage + ':' + code} data-current={stage === current}
+                data-phase-label={[stage, code].filter(Boolean).join(' · ')} data-empty={!cell.length}
+                onClick={event => {
+                  if (event.target === event.currentTarget && cell[0]) choose(cell[0]);
+                }}>
+                {!cell.length && <span className="text-muted-foreground" aria-label="无流程节点">—</span>}
+                {gates.length > 0 && <PackageGroup {...group} packages={gates} cellKey={`gate:${stage}`} />}
+                {activities.length > 0 && (flowMode === 'l3' || !gates.length || activities.some(p => p.id === group.selectedPkgId)
+                  ? activityList : <details><summary>活动包 {activities.length}</summary>{activityList}</details>)}
+              </TableCell>;
+            })}
+          </TableRow>;
+        })}
+        {!visible.length && <TableRow><TableCell colSpan={columns.length + 1}>
+          {rows.length ? '没有符合筛选条件的项目' : '暂无可查看的流程快照'}
+        </TableCell></TableRow>}
+      </TableBody>
+    </Table>
+  </section>;
 }

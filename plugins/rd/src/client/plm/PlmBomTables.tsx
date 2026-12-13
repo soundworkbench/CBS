@@ -1,4 +1,5 @@
-import { Table } from '@soundworkbench/workbench-kit/patterns';
+import { Badge, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@soundworkbench/workbench-kit/patterns';
+import { EbomLevel } from '../ui/EbomTree';
 import { PlmServerTable } from './PlmServerTable';
 import { Button, WorkbenchDataTableToolbar, type WorkbenchColumn } from '@soundworkbench/workbench-kit/patterns';
 import React, { useState } from 'react';
@@ -11,38 +12,8 @@ import { deferPanel } from '../deferPanel';
 
 const PartBulkImportModal = deferPanel(() => import('../part-master/index.js').then(m => m.PartBulkImportModal));
 
-function renderDiffPill(row: PlmBomEnrichedRow) {
-  if (row.diff === 'add') {
-    return (
-      <>
-        <span className="plm-diff-pill plm-diff-pill--add">+ 新增</span>
-        {row.diffTxt && <span className="plm-diff-note">{row.diffTxt}</span>}
-      </>
-    );
-  }
-  if (row.diff === 'mod') {
-    return (
-      <>
-        <span className="plm-diff-pill plm-diff-pill--mod">~ 升版</span>
-        {row.diffTxt && <span className="plm-diff-note">{row.diffTxt}</span>}
-      </>
-    );
-  }
-  if (row.diff === 'del') {
-    return (
-      <>
-        <span className="plm-diff-pill plm-diff-pill--del">- 移除</span>
-        {row.diffTxt && <span className="plm-diff-note">{row.diffTxt}</span>}
-      </>
-    );
-  }
-  return <span className="plm-muted">{row.part?.sapSyncStatus ?? '已同步 SAP'}</span>;
-}
+const changes = { add: '+ 新增', mod: '~ 升版', del: '- 移除' };
 
-/**
- * Clean EBOM Grid presentation seam — isolates table rendering from PlmBomTree state/filter orchestration
- * so AG Grid Community can be swapped in behind this exact props contract.
- */
 export interface PlmEbomGridTableProps {
   loading: boolean;
   bomLoading: boolean;
@@ -80,7 +51,7 @@ export function PlmEbomGridTable({
     return (
       <div className="cs-alert cs-alert--danger" role="alert">
         无法加载 {bomTitle}：{bomError}
-        <button type="button" className="cs-btn cs-btn--secondary" onClick={onRetryBom}>重试</button>
+        <Button size="sm" variant="outline" onClick={onRetryBom}>重试</Button>
       </div>
     );
   }
@@ -89,26 +60,22 @@ export function PlmEbomGridTable({
   }
 
   return (
-    <Table className="cs-table" data-plm-table="ebom">
-      <thead>
-        <tr>
-          <th>EBOM 层级与物料名称</th>
-          <th>SAP 料号</th>
-          <th>类型 / 版本</th>
-          <th>用量</th>
-          <th>工厂 / 工具</th>
-          <th>红线差异 / SAP 状态</th>
-        </tr>
-      </thead>
-      <tbody>
+    <Table className="rd-ebom" data-plm-table="ebom" aria-label="SAP EBOM 树表">
+      <TableHeader>
+        <TableRow>
+          {['层级', 'SAP 料号', '物料名称', '类别与规格', '单机用量', '单位', '版本', '受控状态', '工厂 / 工具', '红线差异 / SAP 状态']
+            .map(label => <TableHead key={label}>{label}</TableHead>)}
+        </TableRow>
+      </TableHeader>
+      <TableBody>
         {visibleRows.length === 0 ? (
-          <tr>
-            <td colSpan={6} className="plm-empty">
+          <TableRow>
+            <TableCell colSpan={10} className="plm-empty">
               {!hasActiveBom && rawRowCount === 0
                 ? '暂无可展开的 SAP EBOM 数据，请先同步 SAP 主数据或点击上方「导入 CAD BOM」'
                 : '当前筛选条件下无匹配 EBOM 物料'}
-            </td>
-          </tr>
+            </TableCell>
+          </TableRow>
         ) : (
           visibleRows.map(({ row, rowKey, match }) => {
             const part = row.part;
@@ -123,81 +90,44 @@ export function PlmEbomGridTable({
             };
 
             return (
-              <tr
-                key={rowKey}
-                className={`is-click ${isSelected ? 'plm-row-selected' : ''}`}
-                data-plm-bom-row={row.sap}
-                data-plm-diff={row.diff}
-                data-plm-bom-match={match}
-                style={match ? { background: 'var(--accent)' } : undefined}
-                onClick={openPart}
-              >
-                <td>
-                  <div className="plm-tree-cell">
-                    <span
-                      className="plm-indent"
-                      style={{ width: `${Math.min(row.lvl, 7) * 18}px` }}
-                    />
-                    {row.hasChildren && canToggleTreeNodes ? (
-                      <button
-                        type="button"
-                        className={`plm-toggle ${isCollapsed ? 'is-collapsed' : ''}`}
-                        data-plm-tree-toggle={row.sap}
-                        aria-label={isCollapsed ? '展开子级' : '收起子级'}
-                        aria-expanded={!isCollapsed}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onToggleNode(rowKey);
-                        }}
-                      >
-                        <svg
-                          viewBox="0 0 24 24"
-                          fill="none"
-                          stroke="currentColor"
-                          strokeWidth="2"
-                          width="12"
-                          height="12"
-                        >
-                          <path d="M6 9l6 6 6-6" />
-                        </svg>
-                      </button>
-                    ) : (
-                      <span className="plm-leaf-pad" />
-                    )}
-                    <span className="plm-lvl-chip">L{row.lvl}</span>
-                    <button
-                      type="button"
-                      className="plm-part-name"
-                      style={{ background: 'transparent', border: 0, padding: 0, textAlign: 'inherit', cursor: 'pointer' }}
-                      title={part?.name ?? row.sap}
-                      onClick={(event) => { event.stopPropagation(); openPart(); }}
-                    >
-                      {part?.name ?? row.sap}
-                    </button>
-                  </div>
-                </td>
-                <td>
-                  <span className="plm-code">{row.sap}</span>
-                </td>
-                <td>
-                  {sapType ? (
-                    <span className={sapType.className}>{sapType.label}</span>
-                  ) : (
-                    <span className="plm-rev">{part?.rev ?? '—'}</span>
-                  )}
-                </td>
-                <td className="plm-qty">
-                  {row.qty} {row.unit}
-                </td>
-                <td>
-                  <span className="plm-tool">{plantOrTool}</span>
-                </td>
-                <td>{renderDiffPill(row)}</td>
-              </tr>
+              <TableRow key={rowKey} data-selected={isSelected} data-plm-bom-row={row.sap}
+                data-plm-diff={row.diff} data-plm-bom-match={match} onClick={openPart}>
+                <TableCell>
+                  <EbomLevel depth={row.lvl} label={`L${row.lvl}`} sap={row.sap} collapsed={isCollapsed}
+                    onToggle={row.hasChildren && canToggleTreeNodes ? () => onToggleNode(rowKey) : undefined} />
+                </TableCell>
+                <TableCell className="font-mono text-xs">{row.sap}</TableCell>
+                <TableCell>
+                  <Button size="sm" variant="link" className="rd-ebom-name"
+                    onClick={event => { event.stopPropagation(); openPart(); }}>
+                    {part?.name || row.sap}
+                  </Button>
+                </TableCell>
+                <TableCell>
+                  {part?.category || sapType?.label || '—'}
+                  {sapType && part?.category && <span> · {sapType.label}</span>}
+                  <div className="text-xs text-muted-foreground">{part?.spec}</div>
+                </TableCell>
+                <TableCell>{row.qty}</TableCell>
+                <TableCell>{row.unit}</TableCell>
+                <TableCell>{part?.rev || '—'}</TableCell>
+                <TableCell>
+                  <Badge variant={part?.lifecycle === '已停用' ? 'destructive' : 'secondary'}>
+                    {part?.lockLabel || part?.lifecycle || '未知'}
+                  </Badge>
+                </TableCell>
+                <TableCell>{plantOrTool}</TableCell>
+                <TableCell>
+                  {row.diff === 'same' ? part?.sapSyncStatus || '—' : <>
+                    <Badge variant={row.diff === 'del' ? 'destructive' : 'outline'}>{changes[row.diff]}</Badge>
+                    <div className="text-xs text-muted-foreground">{row.diffTxt}</div>
+                  </>}
+                </TableCell>
+              </TableRow>
             );
           })
         )}
-      </tbody>
+      </TableBody>
     </Table>
   );
 }

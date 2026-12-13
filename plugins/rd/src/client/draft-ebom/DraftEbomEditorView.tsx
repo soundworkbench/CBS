@@ -1,5 +1,5 @@
 import { errorText } from '../api/feedback';
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import type {
   DraftBomCreateInput,
@@ -23,23 +23,6 @@ export interface DraftEbomEditorViewProps {
   defaultProjectId?: string;
 }
 
-function flattenVisibleNodes(
-  nodes: DraftBomTreeNode[],
-  collapsedIds: Set<number>,
-): DraftBomTreeNode[] {
-  const out: DraftBomTreeNode[] = [];
-  const walk = (list: DraftBomTreeNode[]) => {
-    for (const node of list) {
-      out.push(node);
-      if (node.children.length > 0 && !collapsedIds.has(node.id)) {
-        walk(node.children);
-      }
-    }
-  };
-  walk(nodes);
-  return out;
-}
-
 export function DraftEbomEditorView({
   api: injectedApi,
   initialList,
@@ -57,7 +40,6 @@ export function DraftEbomEditorView({
   const [loadingList, setLoadingList] = useState(!initialList);
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [collapsedIds, setCollapsedIds] = useState<Set<number>>(() => new Set());
 
   const [showAddRow, setShowAddRow] = useState(false);
   const [addParentRowId, setAddParentRowId] = useState<number | null>(null);
@@ -116,11 +98,6 @@ export function DraftEbomEditorView({
       void loadDetail(selectedId);
     }
   }, [selectedId, detail?.bom.id, loadDetail]);
-
-  const visibleNodes = useMemo(
-    () => (detail ? flattenVisibleNodes(detail.tree, collapsedIds) : []),
-    [detail, collapsedIds],
-  );
 
   const isFrozen = detail ? detail.bom.status !== 'draft' : true;
 
@@ -348,21 +325,15 @@ export function DraftEbomEditorView({
             ) : null}
 
             <DraftEbomTreeTable
-              nodes={visibleNodes}
-              collapsedIds={collapsedIds}
+              key={detail.bom.id}
+              nodes={detail.tree}
+              version={detail.bom.version}
+              status={detail.bom.status}
               isFrozen={isFrozen}
               busy={busy}
               editingRowId={editingRowId}
               editQty={editQty}
               editRefDes={editRefDes}
-              onToggleCollapse={(rowId) =>
-                setCollapsedIds((prev) => {
-                  const next = new Set(prev);
-                  if (next.has(rowId)) next.delete(rowId);
-                  else next.add(rowId);
-                  return next;
-                })
-              }
               onStartEdit={(node) => {
                 if (isFrozen) return;
                 setEditingRowId(node.id);
