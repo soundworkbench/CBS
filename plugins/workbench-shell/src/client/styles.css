@@ -24,7 +24,9 @@
   color: var(--sw-text);
   font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans CJK SC", "Microsoft YaHei", sans-serif;
 }
-.sw-shell-root[data-theme="dark"] {
+.sw-shell-root[data-theme="dark"],
+.sw-workbench-root[data-theme="dark"],
+.dark .sw-workbench-root {
   --sw-surface: hsl(222 20% 12%); --sw-muted-surface: hsl(225 18% 8%);
   --sw-text: hsl(220 28% 96%); --sw-muted-text: hsl(220 20% 72%);
   --sw-border: hsl(220 15% 25%); --sw-accent: hsl(255 94% 83%);

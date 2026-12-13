@@ -6,9 +6,10 @@ import userEvent from '@testing-library/user-event'
 import { toast as sonner } from 'sonner'
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
-  AlertDialogTitle, AlertDialogTrigger, Checkbox, Combobox, Dialog, DialogContent, DialogDescription,
+  AlertDialogTitle, AlertDialogTrigger, Checkbox, Collapsible, CollapsibleContent, CollapsibleTrigger,
+  Combobox, Dialog, DialogContent, DialogDescription,
   DialogTitle, DialogTrigger, ScrollArea, Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
-  Separator, Sheet, SheetContent, Switch, Tabs, TabsContent, TabsList, TabsTrigger, Textarea,
+  Separator, Sheet, SheetContent, SidebarMenuButton, Switch, Tabs, TabsContent, TabsList, TabsTrigger, Textarea,
   WorkbenchDataTable, toast,
 } from '../src'
 
@@ -164,4 +165,43 @@ it('keeps server pages intact and replaces stale rows during loading, errors and
   expect(retry).toHaveBeenCalledOnce()
   view.rerender(<WorkbenchDataTable {...props} rows={[]} />)
   expect(screen.getByRole('status').textContent).toBe('暂无数据')
+})
+
+it('forwards refs on Collapsible and merges refs, styles and event handlers on SidebarMenuButton asChild', () => {
+  const outerRef = React.createRef<HTMLButtonElement>()
+  const innerRef = React.createRef<HTMLAnchorElement>()
+  const collapsibleRef = React.createRef<HTMLDivElement>()
+  const triggerRef = React.createRef<HTMLButtonElement>()
+  const events: string[] = []
+  render(<>
+    <Collapsible ref={collapsibleRef} defaultOpen>
+      <CollapsibleTrigger ref={triggerRef}>展开</CollapsibleTrigger>
+      <CollapsibleContent>内容</CollapsibleContent>
+    </Collapsible>
+    <SidebarMenuButton
+      ref={outerRef}
+      asChild
+      style={{ color: 'red' }}
+      onFocus={() => events.push('outer:focus')}
+      onMouseEnter={() => events.push('outer:enter')}
+    >
+      <a
+        ref={innerRef}
+        href="/demo"
+        style={{ fontWeight: 600 }}
+        onFocus={() => events.push('inner:focus')}
+        onMouseEnter={() => events.push('inner:enter')}
+      >
+        入口
+      </a>
+    </SidebarMenuButton>
+  </>)
+  expect(collapsibleRef.current).toBeInstanceOf(HTMLDivElement)
+  expect(triggerRef.current).toBeInstanceOf(HTMLButtonElement)
+  expect(outerRef.current).toBe(innerRef.current)
+  expect(innerRef.current?.style.color).toBe('red')
+  expect(innerRef.current?.style.fontWeight).toBe('600')
+  fireEvent.focus(innerRef.current!)
+  fireEvent.mouseEnter(innerRef.current!)
+  expect(events).toEqual(['inner:focus', 'outer:focus', 'inner:enter', 'outer:enter'])
 })

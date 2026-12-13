@@ -8,7 +8,7 @@ import { build } from 'esbuild';
 import { chunkDir, declaredArchive, limits, localMember, memberText, notice, sha256 } from './plugin-archive.mjs';
 import { inspect } from './scan-hygiene.mjs';
 
-const FORBIDDEN_TAILWIND_PREFLIGHT = /@import\s+["']tailwindcss(?:\/preflight(?:\.css)?)?["']/;
+const FORBIDDEN_TAILWIND_PREFLIGHT = /@import\s+(?:url\(\s*)?["']tailwindcss(?:\/preflight(?:\.css)?)?["']\s*\)?/;
 const TAILWIND_UTILITIES_IMPORT = /@import\s+["']tailwindcss\/utilities(?:\.css)?["']([^;]*);/;
 const SOURCE_FILE_EXT = /\.(?:[cm]?[jt]sx?|css)$/;
 const IGNORED_SOURCE = /(?:^|\/)(?:node_modules|dist|__tests__)(?:\/|$)|\.(?:test|spec|d)\.[cm]?[jt]sx?$/;
@@ -101,21 +101,18 @@ export async function compileScopedStyles({
     throw new Error('Global Tailwind preflight is forbidden in scoped workbench plugins');
   }
   const hasUtilities = TAILWIND_UTILITIES_IMPORT.test(raw);
+  const hasTheme = /@import\s+(?:url\(\s*)?["'](?:tailwindcss\/theme(?:\.css)?|[^"']*\/theme\.css)["']\s*\)?/.test(raw);
   const containerScope = scope === '.sw-shell-root'
     ? ':is(.sw-shell-root, .sw-workbench-root)'
     : scope;
   const themeScope = scope === '.sw-shell-root'
     ? ':is(.sw-shell-root,.sw-workbench-root,.sw-bootstrap)'
     : scope;
-  const tokenScope = scope === '.sw-shell-root'
-    ? '.sw-shell-root,.sw-workbench-root'
-    : scope;
 
   let processed = raw;
   if (hasUtilities) {
     processed = wrapTopLevelUtilitiesImport(processed, containerScope);
-    if (!/@import\s+["']tailwindcss\/theme(?:\.css)?["']/.test(processed) &&
-        !/@import\s+["'][^"']*\/theme\.css["']/.test(processed)) {
+    if (!hasTheme) {
       processed = '@import "tailwindcss/theme.css";\n' + processed;
     }
   }
@@ -123,13 +120,13 @@ export async function compileScopedStyles({
   const candidates = hasUtilities ? await collectTailwindCandidates(sourceDirs) : [];
   const tailwind = await compile(processed, { base, onDependency() {} });
   let css = tailwind.build(candidates);
-  if (hasUtilities) {
+  if (hasUtilities || hasTheme) {
     css = optimize(css, { minify: true }).code;
     // Scope Tailwind theme custom properties and legacy fallback layer strictly to the workbench container.
     css = css.replace(/:root,:host\{/g, `${themeScope}{`);
     css = css.replace(/\*,:before,:after,::backdrop\{/g, `${containerScope} *,${containerScope} :before,${containerScope} :after{`);
   }
-  const tokenRule = tokenDecls.length ? `\n${tokenScope}{${tokenDecls.join(';')}}` : '';
+  const tokenRule = tokenDecls.length ? `\n${scope}{${tokenDecls.join(';')}}` : '';
   return css + tokenRule;
 }
 

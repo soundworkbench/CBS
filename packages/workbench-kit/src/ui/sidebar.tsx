@@ -7,27 +7,56 @@ import { PanelLeftIcon } from 'lucide-react'
 import { cn } from '../utils'
 import { Sheet, SheetContent } from './sheet'
 
+function composeRefs<T>(...refs: Array<React.Ref<T> | undefined>) {
+  return (node: T | null) => {
+    for (const ref of refs) {
+      if (typeof ref === 'function') ref(node)
+      else if (ref && typeof ref === 'object') {
+        (ref as React.MutableRefObject<T | null>).current = node
+      }
+    }
+  }
+}
+
+function mergeSlotProps(
+  slotProps: Record<string, unknown>,
+  childProps: Record<string, unknown>
+) {
+  const merged: Record<string, unknown> = { ...slotProps, ...childProps }
+  for (const key of Object.keys(slotProps)) {
+    const slotValue = slotProps[key]
+    const childValue = childProps[key]
+    if (key === 'className') {
+      merged.className = cn(
+        typeof slotValue === 'string' ? slotValue : undefined,
+        typeof childValue === 'string' ? childValue : undefined
+      )
+    } else if (key === 'style') {
+      merged.style = {
+        ...(slotValue && typeof slotValue === 'object' ? slotValue : {}),
+        ...(childValue && typeof childValue === 'object' ? childValue : {}),
+      }
+    } else if (/^on[A-Z]/.test(key) && typeof slotValue === 'function' && typeof childValue === 'function') {
+      merged[key] = (...args: unknown[]) => {
+        ;(childValue as (...a: unknown[]) => unknown)(...args)
+        ;(slotValue as (...a: unknown[]) => unknown)(...args)
+      }
+    }
+  }
+  return merged
+}
+
 const Slot = React.forwardRef<
   HTMLElement,
   React.HTMLAttributes<HTMLElement> & { children?: React.ReactNode }
->(function Slot({ children, className, onClick, ...props }, ref) {
+>(function Slot({ children, ...slotProps }, forwardedRef) {
   if (!React.isValidElement<Record<string, unknown>>(children)) return null
-  const childProps = children.props
-  const childClassName = typeof childProps.className === 'string' ? childProps.className : undefined
-  const childOnClick = typeof childProps.onClick === 'function' ? childProps.onClick as React.MouseEventHandler<HTMLElement> : undefined
+  const childRef = (children as React.ReactElement & { ref?: React.Ref<HTMLElement> }).ref
+  const merged = mergeSlotProps(slotProps as Record<string, unknown>, children.props)
+  const ref = forwardedRef && childRef ? composeRefs(forwardedRef, childRef) : (forwardedRef ?? childRef)
   return React.cloneElement(children, {
-    ...props,
-    ...childProps,
+    ...merged,
     ...(ref ? { ref } : {}),
-    className: cn(className, childClassName),
-    ...(onClick || childOnClick
-      ? {
-          onClick: (event: React.MouseEvent<HTMLElement>) => {
-            childOnClick?.(event)
-            if (!event.defaultPrevented) onClick?.(event)
-          },
-        }
-      : {}),
   })
 })
 
@@ -384,43 +413,66 @@ export function SidebarGroup({ className, ...props }: React.ComponentProps<'div'
   )
 }
 
-export function SidebarGroupLabel({
-  className,
-  asChild = false,
-  ...props
-}: React.ComponentProps<'div'> & { asChild?: boolean }) {
-  const Comp = asChild ? Slot : 'div'
+export const SidebarGroupLabel = React.forwardRef<
+  HTMLDivElement,
+  React.ComponentPropsWithoutRef<'div'> & { asChild?: boolean }
+>(function SidebarGroupLabel({ className, asChild = false, ...props }, ref) {
+  const classes = cn(
+    'flex h-8 shrink-0 items-center rounded-md px-2 text-xs font-medium text-sidebar-foreground/70 outline-none',
+    className
+  )
+  if (asChild) {
+    return (
+      <Slot
+        ref={ref as React.Ref<HTMLElement>}
+        data-slot="sidebar-group-label"
+        data-sidebar="group-label"
+        className={classes}
+        {...(props as React.HTMLAttributes<HTMLElement>)}
+      />
+    )
+  }
   return (
-    <Comp
+    <div
+      ref={ref}
       data-slot="sidebar-group-label"
       data-sidebar="group-label"
-      className={cn(
-        'flex h-8 shrink-0 items-center rounded-md px-2 text-xs font-medium text-sidebar-foreground/70 outline-none',
-        className
-      )}
+      className={classes}
       {...props}
     />
   )
-}
+})
 
-export function SidebarGroupAction({
-  className,
-  asChild = false,
-  ...props
-}: React.ComponentProps<'button'> & { asChild?: boolean }) {
-  const Comp = asChild ? Slot : 'button'
+export const SidebarGroupAction = React.forwardRef<
+  HTMLButtonElement,
+  React.ComponentPropsWithoutRef<'button'> & { asChild?: boolean }
+>(function SidebarGroupAction({ className, asChild = false, ...props }, ref) {
+  const classes = cn(
+    'absolute top-3.5 right-3 flex aspect-square w-5 items-center justify-center rounded-md p-0 text-sidebar-foreground outline-none hover:bg-sidebar-accent hover:text-sidebar-accent-foreground',
+    className
+  )
+  if (asChild) {
+    return (
+      <Slot
+        ref={ref as React.Ref<HTMLElement>}
+        data-slot="sidebar-group-action"
+        data-sidebar="group-action"
+        className={classes}
+        {...(props as React.HTMLAttributes<HTMLElement>)}
+      />
+    )
+  }
   return (
-    <Comp
+    <button
+      ref={ref}
+      type="button"
       data-slot="sidebar-group-action"
       data-sidebar="group-action"
-      className={cn(
-        'absolute top-3.5 right-3 flex aspect-square w-5 items-center justify-center rounded-md p-0 text-sidebar-foreground outline-none hover:bg-sidebar-accent hover:text-sidebar-accent-foreground',
-        className
-      )}
+      className={classes}
       {...props}
     />
   )
-}
+})
 
 export function SidebarGroupContent({ className, ...props }: React.ComponentProps<'div'>) {
   return (
@@ -513,24 +565,36 @@ export const SidebarMenuButton = React.forwardRef<
   )
 })
 
-export function SidebarMenuAction({
-  className,
-  asChild = false,
-  ...props
-}: React.ComponentProps<'button'> & { asChild?: boolean }) {
-  const Comp = asChild ? Slot : 'button'
+export const SidebarMenuAction = React.forwardRef<
+  HTMLButtonElement,
+  React.ComponentPropsWithoutRef<'button'> & { asChild?: boolean }
+>(function SidebarMenuAction({ className, asChild = false, ...props }, ref) {
+  const classes = cn(
+    'absolute top-1.5 right-1 flex aspect-square w-5 items-center justify-center rounded-md p-0 text-sidebar-foreground outline-none hover:bg-sidebar-accent hover:text-sidebar-accent-foreground',
+    className
+  )
+  if (asChild) {
+    return (
+      <Slot
+        ref={ref as React.Ref<HTMLElement>}
+        data-slot="sidebar-menu-action"
+        data-sidebar="menu-action"
+        className={classes}
+        {...(props as React.HTMLAttributes<HTMLElement>)}
+      />
+    )
+  }
   return (
-    <Comp
+    <button
+      ref={ref}
+      type="button"
       data-slot="sidebar-menu-action"
       data-sidebar="menu-action"
-      className={cn(
-        'absolute top-1.5 right-1 flex aspect-square w-5 items-center justify-center rounded-md p-0 text-sidebar-foreground outline-none hover:bg-sidebar-accent hover:text-sidebar-accent-foreground',
-        className
-      )}
+      className={classes}
       {...props}
     />
   )
-}
+})
 
 export function SidebarMenuBadge({ className, ...props }: React.ComponentProps<'div'>) {
   return (

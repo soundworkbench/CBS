@@ -332,6 +332,10 @@ test('scoped Tailwind v4 rejects global preflight and isolates utilities and the
     /preflight is forbidden/i,
   );
   await assert.rejects(
+    () => compileScopedStyles({ raw: '@import url("tailwindcss/preflight.css");', base: process.cwd(), scope: '.sw-biz-root' }),
+    /preflight is forbidden/i,
+  );
+  await assert.rejects(
     () => compileScopedStyles({ raw: '@import "tailwindcss/preflight.css";', base: process.cwd(), scope: '.sw-biz-root' }),
     /preflight is forbidden/i,
   );
@@ -339,14 +343,15 @@ test('scoped Tailwind v4 rejects global preflight and isolates utilities and the
   const css = await compileScopedStyles({
     raw: '@import "./packages/workbench-kit/src/theme.css";\n@import "tailwindcss/utilities.css" source(none);',
     base: process.cwd(),
-    scope: '.sw-biz-root',
+    scope: '.sw-shell-root',
     sourceDirs: [root],
-    tokenDecls: ['--sw-accent:#6941c6'],
+    tokenDecls: ['--sw-accent:#6941c6', '--sw-surface:#ffffff'],
   });
-  assert(css.includes('.sw-biz-root .flex{display:flex}'));
-  assert(css.includes('.sw-biz-root .bg-popover{background-color:var(--popover)}'));
-  assert(css.includes('.sw-biz-root .data-\\[active\\=true\\]\\:bg-sidebar-accent[data-active=true]{background-color:var(--sidebar-accent)}'));
-  assert(css.includes('--sw-accent:#6941c6'));
+  assert(css.includes(':is(.sw-shell-root,.sw-workbench-root) .flex{display:flex}'));
+  assert(css.includes(':is(.sw-shell-root,.sw-workbench-root) .bg-popover{background-color:var(--popover)}'));
+  assert(css.includes(':is(.sw-shell-root,.sw-workbench-root) .data-\\[active\\=true\\]\\:bg-sidebar-accent[data-active=true]{background-color:var(--sidebar-accent)}'));
+  assert(css.includes('.sw-shell-root{--sw-accent:#6941c6;--sw-surface:#ffffff}'));
+  assert(!css.includes('.sw-shell-root,.sw-workbench-root{--sw-accent:'), 'Light tokens must not override dark nested .sw-workbench-root');
   assert(!css.includes(':root,:host{'), 'Theme tokens must stay scoped to the container');
   assert(!css.includes('*,:before,:after,::backdrop{'), 'Fallback properties must stay scoped to the container');
 });
