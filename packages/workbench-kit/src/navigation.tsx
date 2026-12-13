@@ -164,15 +164,34 @@ export function WorkbenchSidebarNav({
   const parent = items.find((item) => item.children?.some((link) => link === active))?.key
   const activeKey = active?.key
 
-  const [expanded, setExpanded] = React.useState(() => new Set(parent ? [parent] : []))
+  const groupKeys = items.filter((item) => item.children?.length).map((item) => item.key)
+  const [knownGroups, setKnownGroups] = React.useState(() => new Set(groupKeys))
+  const [expanded, setExpanded] = React.useState(() => new Set(groupKeys))
   const [route, setRoute] = React.useState({ parent, activeKey })
+
+  // A manually closed group stays known while present, even when the host rebuilds items;
+  // groups newly appearing (e.g. switching workbenches or gaining children) open automatically.
+  const groupKeySet = new Set(groupKeys)
+  const added = groupKeys.filter((key) => !knownGroups.has(key))
+  const removed = [...knownGroups].some((key) => !groupKeySet.has(key))
+  if (added.length || removed) {
+    setKnownGroups(groupKeySet)
+    setExpanded((previous) => {
+      const next = new Set<string>()
+      for (const key of previous) {
+        if (groupKeySet.has(key)) next.add(key)
+      }
+      for (const key of added) next.add(key)
+      return next
+    })
+  }
 
   // Synchronously reconcile during render so the active parent opens on the first
   // paint without flashing, while keeping manual toggles on the same route intact.
   if (route.parent !== parent || route.activeKey !== activeKey) {
     setRoute({ parent, activeKey })
     if (parent && !expanded.has(parent)) {
-      setExpanded(new Set(expanded).add(parent))
+      setExpanded((previous) => new Set(previous).add(parent))
     }
   }
 

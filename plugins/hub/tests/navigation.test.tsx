@@ -40,6 +40,9 @@ it('assigns distinct kit icons to the full directory and keeps its children text
   for (const menu of menus.slice(2)) {
     expect(menu).not.toHaveProperty('group');
     const toggle = screen.getByRole('button', { name: menu.label });
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
     fireEvent.click(toggle);
     expect(toggle.getAttribute('aria-expanded')).toBe('true');
     const child = menu.children![0];
