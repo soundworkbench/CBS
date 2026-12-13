@@ -6,8 +6,29 @@ import { menuLinks, pathWithin, shellPath, type ShellBootstrap, type ShellPendin
 import { serverWorkbenchRegistry } from '../shared/server-registry';
 import { adapterPending, adapterResults, pendingTables, searchTables, type SearchDatabase } from './data';
 import { activeRoleScope, recoverStaleRoleHeader, resolveGrantedRoles, type RoleGrant, type RoleRequest } from './roles';
+import {
+  computeRuntimeConfigFingerprint,
+  createDefaultRuntimeConfig,
+  loadRuntimeConfig,
+  runtimeConfigInputSchema,
+  type RuntimeConfig,
+} from './runtime-config';
 
-export { serverWorkbenchRegistry };
+export {
+  serverWorkbenchRegistry,
+  computeRuntimeConfigFingerprint,
+  createDefaultRuntimeConfig,
+  loadRuntimeConfig,
+  runtimeConfigInputSchema,
+  type RuntimeConfig,
+};
+
+export function applyTrustedProxy(app: unknown, env: NodeJS.ProcessEnv = process.env): boolean {
+  if (env.WORKBENCH_TRUST_PROXY !== 'true') return false;
+  if (!app || typeof app !== 'object') return false;
+  (app as { proxy?: boolean }).proxy = true;
+  return true;
+}
 
 const RESOURCE = 'workbenchShell';
 const PREFS = 'wb_user_shell_prefs';
@@ -18,7 +39,7 @@ const PREF_FIELDS = z.object({
 });
 const PREF_UPDATE = PREF_FIELDS.partial().strict().refine((value) => Object.keys(value).length > 0);
 interface Context extends RoleRequest {
-  action?: { resourceName?: string; params?: { values?: unknown } };
+  action?: { resourceName?: string; actionName?: string; params?: { values?: unknown } };
   query?: Record<string, unknown>;
   request: { method: string };
   body: unknown;
@@ -43,11 +64,12 @@ export interface HostDatabase extends SearchDatabase {
 }
 
 export interface HostApp {
+  proxy?: boolean;
   resourceManager: {
     use(handler: Handler, options: { tag: string; before: 'setCurrentRole'; after: 'auth' }): void;
     define(definition: { name: string; actions: Record<string, Handler>; only: string[] }): void;
   };
-  acl: { allow(resource: string, actions: string[], role: 'loggedIn'): void };
+  acl: { allow(resource: string, actions: string[], role: 'loggedIn' | 'public'): void };
 }
 
 export function visibleDomains(registrations: readonly WorkbenchRegistration[], roles: string[]) {
@@ -108,6 +130,7 @@ export class WorkbenchShellPlugin extends Plugin {
   }
 
   async load() {
+    applyTrustedProxy(this.app);
     const registry = serverWorkbenchRegistry(this.app);
     const preferences = this.db.collection({
       name: PREFS, tableName: PREFS, autoGenId: false, timestamps: false,
@@ -185,10 +208,19 @@ export class WorkbenchShellPlugin extends Plugin {
         });
         return resolvePreferences(await preferences.findByPk(id, { raw: true }), domains);
       }),
+      runtimeConfig: (async (ctx: Context, next: () => Promise<unknown>) => {
+        if (ctx.request.method !== 'GET') ctx.throw(405, 'Method not allowed');
+        const config = loadRuntimeConfig();
+        ctx.set('Cache-Control', 'public, max-age=60');
+        ctx.set('ETag', `"${config.versionFingerprint}"`);
+        ctx.withoutDataWrapping = true;
+        ctx.body = { data: config };
+        return next();
+      }) as Handler,
     };
     this.app.resourceManager.use(async (ctx, next) => {
       if (ctx.action?.resourceName?.split('.').includes(PREFS)) ctx.throw(403, 'Use the scoped shell preferences action');
-      if (ctx.action?.resourceName === RESOURCE) {
+      if (ctx.action?.resourceName === RESOURCE && ctx.action?.actionName !== 'runtimeConfig') {
         authenticatedUserId(ctx);
         await recoverStaleRoleHeader(ctx, readGrants);
       }
@@ -196,6 +228,7 @@ export class WorkbenchShellPlugin extends Plugin {
     }, { tag: 'workbench-shell-access', before: 'setCurrentRole', after: 'auth' });
     const only = Object.keys(actions);
     this.app.resourceManager.define({ name: RESOURCE, actions, only });
+    this.app.acl.allow(RESOURCE, ['runtimeConfig'], 'public');
     this.app.acl.allow(RESOURCE, only, 'loggedIn');
   }
 }

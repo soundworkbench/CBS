@@ -1,0 +1,224 @@
+const { test, expect } = require('@playwright/test');
+
+let serverHandle;
+let spaAccounts;
+let runtimeFixture;
+
+test.describe('Phase 4A: Standalone Vite workbench-web SPA', () => {
+  test.beforeAll(async () => {
+    const mod = await import('./harness/workbench-web-server.mjs');
+    spaAccounts = mod.SYNTHETIC_SPA_ACCOUNTS;
+    runtimeFixture = mod.RUNTIME_CONFIG_FIXTURE;
+    serverHandle = await mod.startWorkbenchWebServer({ port: 0 });
+  });
+
+  test.afterAll(async () => {
+    if (serverHandle) {
+      await serverHandle.close();
+    }
+  });
+
+  async function seedAccount(page, account) {
+    await page.addInitScript(
+      ({ token, role }) => {
+        window.localStorage.setItem('NOCOBASE_TOKEN', token);
+        window.localStorage.setItem('NOCOBASE_ROLE', role);
+      },
+      { token: account.token, role: account.role },
+    );
+  }
+
+  test('0 RequireJS, 0 AntD spinner, 0 blocking loader, runtimeConfig CSS/brand/domain injection, and immutable assets', async ({ page }) => {
+    const pageErrors = [];
+    page.on('pageerror', (err) => pageErrors.push(err.message));
+
+    const immutableHeaders = [];
+    page.on('response', (res) => {
+      if (res.url().includes('/assets/')) {
+        immutableHeaders.push({ url: res.url(), cc: res.headers()['cache-control'] || '' });
+      }
+    });
+
+    await seedAccount(page, spaAccounts.admin);
+    await page.addInitScript(() => {
+      window.__SPA_GUARD__ = { blockingLoaderSeen: 0, antSpinSeen: 0 };
+      const scan = () => {
+        const text = document.body?.innerText || '';
+        if (text.includes('正在加载工作台') || text.includes('Loading workbench')) {
+          window.__SPA_GUARD__.blockingLoaderSeen++;
+        }
+        if (document.querySelector('.ant-spin')) {
+          window.__SPA_GUARD__.antSpinSeen++;
+        }
+      };
+      const obs = new MutationObserver(scan);
+      document.addEventListener('DOMContentLoaded', () => {
+        scan();
+        obs.observe(document.documentElement, { childList: true, subtree: true });
+      });
+      requestAnimationFrame(scan);
+    });
+
+    await page.goto(`${serverHandle.baseUrl}/hub`, { waitUntil: 'networkidle' });
+    await page.waitForSelector('.sw-shell-root[data-sw-domain="hub"]');
+
+    const runtimeChecks = await page.evaluate(() => {
+      const root = document.documentElement;
+      const computedPrimary = getComputedStyle(root).getPropertyValue('--primary').trim();
+      return {
+        hasRequireJs: typeof window.requirejs !== 'undefined' || typeof window.require !== 'undefined',
+        hasDefineAmd: Boolean(window.define && window.define.amd),
+        hasAntSpin: Boolean(document.querySelector('.ant-spin')),
+        orgAttr: root.getAttribute('data-sw-org'),
+        brandAttr: root.getAttribute('data-sw-brand'),
+        computedPrimary,
+        guard: window.__SPA_GUARD__,
+        bodyText: document.body.innerText,
+      };
+    });
+
+    expect(runtimeChecks.hasRequireJs).toBe(false);
+    expect(runtimeChecks.hasDefineAmd).toBe(false);
+    expect(runtimeChecks.hasAntSpin).toBe(false);
+    expect(runtimeChecks.guard.blockingLoaderSeen).toBe(0);
+    expect(runtimeChecks.guard.antSpinSeen).toBe(0);
+    expect(runtimeChecks.orgAttr).toBe(runtimeFixture.organizationId);
+    expect(runtimeChecks.brandAttr).toBe(runtimeFixture.brandName);
+    expect(runtimeChecks.computedPrimary).toBe('#0f766e');
+    expect(runtimeChecks.bodyText).toContain('Synthetic Operations');
+    expect(immutableHeaders.length).toBeGreaterThan(0);
+    for (const item of immutableHeaders) {
+      expect(item.cc).toContain('immutable');
+    }
+    expect(pageErrors).toEqual([]);
+  });
+
+  test('lazy-loads all 4 domain chunks (/hub, /planning, /insights, /rd) and resolves /my landing redirect', async ({ page }) => {
+    const pageErrors = [];
+    const consoleErrors = [];
+    const loadedChunks = new Set();
+
+    page.on('pageerror', (err) => pageErrors.push(err.message));
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') consoleErrors.push(msg.text());
+    });
+    page.on('response', (res) => {
+      const m = res.url().match(/\/assets\/([A-Za-z0-9_-]+-[A-Za-z0-9_-]+\.js)$/);
+      if (m && res.status() === 200) loadedChunks.add(m[1]);
+    });
+
+    await seedAccount(page, spaAccounts.admin);
+
+    // /my redirects to default landing (/hub)
+    await page.goto(`${serverHandle.baseUrl}/my`, { waitUntil: 'networkidle' });
+    await page.waitForSelector('.sw-shell-root[data-sw-domain="hub"]');
+    expect(new URL(page.url()).pathname).toBe('/hub');
+    expect([...loadedChunks].some((f) => f.startsWith('HubView-'))).toBe(true);
+
+    // /planning
+    await page.goto(`${serverHandle.baseUrl}/planning`, { waitUntil: 'networkidle' });
+    await page.waitForSelector('[data-sw-view="planning"]');
+    expect([...loadedChunks].some((f) => f.startsWith('PlanningView-'))).toBe(true);
+
+    // /insights
+    await page.goto(`${serverHandle.baseUrl}/insights`, { waitUntil: 'networkidle' });
+    await page.waitForSelector('[data-sw-view="insights"]');
+    expect([...loadedChunks].some((f) => f.startsWith('InsightsView-'))).toBe(true);
+
+    // /rd
+    await page.goto(`${serverHandle.baseUrl}/rd`, { waitUntil: 'networkidle' });
+    await page.waitForSelector('[data-sw-view="rd"]');
+    expect([...loadedChunks].some((f) => f.startsWith('RdView-'))).toBe(true);
+
+    expect(pageErrors).toEqual([]);
+    expect(consoleErrors).toEqual([]);
+  });
+
+  test('three-account switch enforces 0-frame isolation after auth:signOut', async ({ page }) => {
+    // 1. Admin logs into /hub
+    await page.goto(`${serverHandle.baseUrl}/signin`);
+    await page.evaluate(
+      ({ token, role }) => {
+        window.localStorage.setItem('NOCOBASE_TOKEN', token);
+        window.localStorage.setItem('NOCOBASE_ROLE', role);
+      },
+      { token: spaAccounts.admin.token, role: spaAccounts.admin.role },
+    );
+    await page.goto(`${serverHandle.baseUrl}/hub`, { waitUntil: 'networkidle' });
+    await page.waitForSelector('.sw-shell-root[data-sw-domain="hub"]');
+
+    // Sign out via API + clear storage, then switch to Member (account #2)
+    await page.evaluate(async ({ nextToken, nextRole }) => {
+      await fetch('/api/auth:signOut', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${window.localStorage.getItem('NOCOBASE_TOKEN') || ''}` },
+      });
+      window.localStorage.setItem('NOCOBASE_TOKEN', nextToken);
+      window.localStorage.setItem('NOCOBASE_ROLE', nextRole);
+    }, { nextToken: spaAccounts.member.token, nextRole: spaAccounts.member.role });
+
+    // Attach frame watcher before navigating to verify 0 frames leak Admin's name or R&D menu
+    await page.addInitScript(() => {
+      window.__ISOLATION_LEAKS__ = [];
+      const check = () => {
+        const text = document.body?.innerText || '';
+        if (text.includes('Ada Admin')) window.__ISOLATION_LEAKS__.push('Ada Admin');
+      };
+      const obs = new MutationObserver(check);
+      document.addEventListener('DOMContentLoaded', () => {
+        check();
+        obs.observe(document.documentElement, { childList: true, subtree: true });
+      });
+      requestAnimationFrame(check);
+    });
+
+    await page.goto(`${serverHandle.baseUrl}/hub`, { waitUntil: 'networkidle' });
+    await page.waitForSelector('.sw-shell-root[data-sw-domain="hub"]');
+    const leaksAfterMember = await page.evaluate(() => window.__ISOLATION_LEAKS__);
+    expect(leaksAfterMember).toEqual([]);
+
+    // Sign out Member and switch to RD Lead (account #3, whose landing is /rd)
+    await page.evaluate(async ({ nextToken, nextRole }) => {
+      await fetch('/api/auth:signOut', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${window.localStorage.getItem('NOCOBASE_TOKEN') || ''}` },
+      });
+      window.localStorage.setItem('NOCOBASE_TOKEN', nextToken);
+      window.localStorage.setItem('NOCOBASE_ROLE', nextRole);
+    }, { nextToken: spaAccounts.rdLead.token, nextRole: spaAccounts.rdLead.role });
+
+    await page.goto(`${serverHandle.baseUrl}/my`, { waitUntil: 'networkidle' });
+    await page.waitForSelector('.sw-shell-root[data-sw-domain="rd"]');
+    expect(new URL(page.url()).pathname).toBe('/rd');
+
+    const leaksAfterRd = await page.evaluate(() => {
+      const text = document.body?.innerText || '';
+      const leaked = [...(window.__ISOLATION_LEAKS__ || [])];
+      if (text.includes('Ben Member')) leaked.push('Ben Member');
+      return leaked;
+    });
+    expect(leaksAfterRd).toEqual([]);
+    expect(serverHandle.signOutLog.length).toBeGreaterThanOrEqual(2);
+  });
+
+  test('cold load and warm reload performance metrics', async ({ page }) => {
+    await seedAccount(page, spaAccounts.admin);
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Network.setCacheDisabled', { cacheDisabled: true });
+
+    const coldStart = Date.now();
+    await page.goto(`${serverHandle.baseUrl}/hub`, { waitUntil: 'load' });
+    await page.waitForSelector('.sw-shell-root[data-sw-domain="hub"]');
+    const coldMs = Date.now() - coldStart;
+
+    await cdp.send('Network.setCacheDisabled', { cacheDisabled: false });
+    const warmStart = Date.now();
+    await page.reload({ waitUntil: 'load' });
+    await page.waitForSelector('.sw-shell-root[data-sw-domain="hub"]');
+    const warmMs = Date.now() - warmStart;
+
+    console.log(`[workbench-web perf] coldLoadMs=${coldMs}ms warmReloadMs=${warmMs}ms`);
+    expect(coldMs).toBeLessThan(10000);
+    expect(warmMs).toBeLessThan(5000);
+  });
+});

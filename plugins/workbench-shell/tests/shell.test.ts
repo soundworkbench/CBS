@@ -207,15 +207,17 @@ describe('shell resource authorization', () => {
     await shell.install();
     expect(getCollection).toHaveBeenCalledExactlyOnceWith('wb_user_shell_prefs');
     expect(sync).toHaveBeenCalledExactlyOnceWith({ force: false, alter: false });
-    expect(allow).toHaveBeenCalledWith('workbenchShell', ['bootstrap', 'search', 'preferences'], 'loggedIn');
-    expect(define.mock.calls[0]![0].only).toEqual(['bootstrap', 'search', 'preferences']);
+    expect(allow).toHaveBeenCalledWith('workbenchShell', ['runtimeConfig'], 'public');
+    expect(allow).toHaveBeenCalledWith('workbenchShell', ['bootstrap', 'search', 'preferences', 'runtimeConfig'], 'loggedIn');
+    expect(define.mock.calls[0]![0].only).toEqual(['bootstrap', 'search', 'preferences', 'runtimeConfig']);
     const actions = define.mock.calls[0]![0].actions;
     const state = { currentUser: { id: 7 }, currentRole: '__union__', currentRoles: ['ontology_reader', 'rd_viewer'] };
     const request = (method: string, values?: object, q?: string) => ({
       request: { method }, state, action: { params: { values } }, query: { q }, body: undefined as unknown,
       set: vi.fn(), throw(status: number): never { throw new Error(String(status)); },
     });
-    for (const handler of Object.values(actions)) {
+    for (const [name, handler] of Object.entries(actions)) {
+      if (name === 'runtimeConfig') continue;
       await expect(handler({ ...request('GET'), state: undefined }, next)).rejects.toThrow('401');
     }
     const bootstrap = request('GET');

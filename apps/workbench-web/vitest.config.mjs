@@ -1,0 +1,38 @@
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { defineConfig } from 'vitest/config';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const repoRoot = path.resolve(__dirname, '../..');
+
+export default defineConfig({
+  root: __dirname,
+  esbuild: {
+    jsx: 'automatic',
+  },
+  plugins: [
+    {
+      name: 'mock-virtual-styles',
+      resolveId(source) {
+        if (source === '@workbench-shell/style' || source === '@hub/style' || source === '@insights/style' || source === '@planning/scoped-css') {
+          return `\0mock:${source}`;
+        }
+        return null;
+      },
+      load(id) {
+        if (id.startsWith('\0mock:')) return 'export default "";';
+        return null;
+      },
+    },
+  ],
+  resolve: {
+    alias: [
+      { find: '@nocobase/client', replacement: path.join(__dirname, 'src/nocobase-compat.tsx') },
+      { find: '@soundworkbench/workbench-kit', replacement: path.join(repoRoot, 'packages/workbench-kit/src/index.tsx') },
+    ],
+  },
+  test: {
+    environment: 'jsdom',
+    include: ['tests/**/*.test.{ts,tsx}'],
+  },
+});
