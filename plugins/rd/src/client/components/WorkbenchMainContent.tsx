@@ -1,3 +1,4 @@
+import { Alert, Skeleton } from '@soundworkbench/workbench-kit/patterns';
 import React from 'react';
 import type { APIClientLike } from '@nocobase/client';
 import type { CommandSearchItem } from '../../shared/power-ux/index';
@@ -32,6 +33,12 @@ const PlanningDomainContainer = deferPanel(() => import('./PlanningDomainContain
 const ProductTreeView = deferPanel(() => import('./ProductTreeView').then(m => m.ProductTreeView));
 const ProjectsView = deferPanel(() => import('./ProjectsView').then(m => m.ProjectsView));
 const TechTreeView = deferPanel(() => import('./TechTreeView').then(m => m.TechTreeView));
+
+export const mainPanels = {
+  tasks: TasksWbsView, timesheet: TimesheetView, issues: UnifiedIssuesView, workbox: WorkboxView,
+  flow: FlowDomainContainer, waist: PlanningDomainContainer, ptree: ProductTreeView,
+  projects: ProjectsView, ttree: TechTreeView,
+};
 
 export interface Wave3NavCallbacks {
   setNav: (nav: NavKey) => void;
@@ -241,29 +248,13 @@ export function WorkbenchMainContent(props: WorkbenchMainContentProps) {
   }
 
   if (loadError) {
-    return (
-      <section className="cs-sheet-panel" style={{ padding: '24px' }}>
-        <div className="cs-alert cs-alert--danger">
-          数据加载失败：{loadError}
-          <button
-            type="button"
-            className="cs-btn cs-btn--secondary"
-            style={{ marginLeft: '12px' }}
-            onClick={onRetryLoad}
-          >
-            重试
-          </button>
-        </div>
-      </section>
-    );
+    return <Alert variant="destructive" onRetry={onRetryLoad}>数据加载失败：{loadError}</Alert>;
   }
 
   if (!snapshot || !planning) {
-    return (
-      <section className="cs-sheet-panel" style={{ padding: '24px', color: 'var(--cs-muted)' }}>
-        正在同步研发项目与规划中心数据…
-      </section>
-    );
+    return <section className="rd-overview-loading" aria-busy="true" aria-label="正在同步研发项目与规划中心数据">
+      <Skeleton /><Skeleton /><Skeleton />
+    </section>;
   }
 
   if (nav === 'projects') {

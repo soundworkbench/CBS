@@ -2920,7 +2920,7 @@ describe('Vault Server-Side Pagination UI (4,920 synthetic drawings)', () => {
     // Check file on page 1
     const cbPage1 = container.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
     await act(async () => {
-      cbPage1.click();
+      (cbPage1.previousElementSibling as HTMLButtonElement).click();
     });
     expect(container.textContent).toContain('已选 1');
 
@@ -2935,7 +2935,7 @@ describe('Vault Server-Side Pagination UI (4,920 synthetic drawings)', () => {
     expect(container.textContent).toContain('外发第65份图纸.pdf');
     const cbPage2 = container.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
     await act(async () => {
-      cbPage2.click();
+      (cbPage2.previousElementSibling as HTMLButtonElement).click();
     });
     expect(container.textContent).toContain('已选 2');
   });

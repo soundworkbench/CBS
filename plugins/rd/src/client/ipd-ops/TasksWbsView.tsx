@@ -1,3 +1,4 @@
+import { errorText } from '../api/feedback';
 import { RdSelect } from '../ui/RdSelect';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Plus, Search } from 'lucide-react';
@@ -165,7 +166,7 @@ export function TasksWbsView({
       setData(res);
     } catch (err: any) {
       if (reqId !== requestIdRef.current) return;
-      setErrorMsg(err?.message || '加载研发任务失败');
+      setErrorMsg(errorText(err, '加载研发任务失败'));
     } finally {
       if (reqId === requestIdRef.current) setLoading(false);
     }
@@ -313,7 +314,7 @@ export function TasksWbsView({
         await loadTasks();
       }
     } catch (err: any) {
-      setErrorMsg(err?.message || '创建研发任务失败');
+      setErrorMsg(errorText(err, '创建研发任务失败'));
     } finally {
       setSubmitting(false);
     }
@@ -341,7 +342,7 @@ export function TasksWbsView({
         await loadTasks();
       }
     } catch (err: any) {
-      setDrawerError(err?.message || '更新研发任务失败');
+      setDrawerError(errorText(err, '更新研发任务失败'));
       setDrawerConflict(err?.code === 'VERSION_CONFLICT' || err?.status === 409);
     } finally {
       setSubmitting(false);

@@ -1,3 +1,4 @@
+import { Textarea } from '@soundworkbench/workbench-kit/patterns';
 import { RdSelect } from '../ui/RdSelect';
 import React, { useState } from 'react';
 import { Plus, TrendingUp } from 'lucide-react';
@@ -390,7 +391,7 @@ export function PilotBatchTab({
             </div>
             <div style={{ gridColumn: '1 / -1' }}>
               <label style={LABEL_STYLE}>试制总结与良率异常备注</label>
-              <textarea
+              <Textarea
                 aria-label="试制总结备注"
                 rows={2}
                 value={notes}

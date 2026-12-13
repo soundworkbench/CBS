@@ -1,3 +1,4 @@
+import { errorText } from '../api/feedback';
 import { RdSelect } from '../ui/RdSelect';
 import { requestOverlayDismiss } from '../ui/overlayStack';
 /**
@@ -229,7 +230,7 @@ export function FeishuCardDrawer({
       if (isMountedRef.current) {
         setFeedback({
           kind: 'err',
-          text: err instanceof Error ? err.message : '推送飞书交互卡片失败。',
+          text: errorText(err, '推送飞书交互卡片失败。'),
         });
       }
     } finally {

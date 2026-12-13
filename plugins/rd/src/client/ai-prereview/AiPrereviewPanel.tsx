@@ -1,3 +1,4 @@
+import { errorText } from '../api/feedback';
 import { RdSelect } from '../ui/RdSelect';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, Sparkles } from 'lucide-react';
@@ -101,7 +102,7 @@ export function AiPrereviewPanel({
         return (initialProjects?.[0] ?? res.projects[0])?.project_code ?? '';
       });
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : '加载预审历史记录失败');
+      setErrorMsg(errorText(err, '加载预审历史记录失败'));
     } finally {
       setLoadingHistory(false);
     }
@@ -139,7 +140,7 @@ export function AiPrereviewPanel({
       );
       await loadHistory();
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : '执行实时预审失败');
+      setErrorMsg(errorText(err, '执行实时预审失败'));
     } finally {
       setRunning(false);
     }
@@ -157,7 +158,7 @@ export function AiPrereviewPanel({
       setVetoItems(res.vetoItems);
       setRecommendedActions(res.recommendedActions);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : '加载历史预审简报失败');
+      setErrorMsg(errorText(err, '加载历史预审简报失败'));
     }
   };
 

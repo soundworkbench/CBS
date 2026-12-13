@@ -405,8 +405,8 @@ describe('GTM Hub Client — GtmHubView & 4 Sub-Panels (JSDOM)', () => {
     expect(document.activeElement).toBe(body);
     fireEvent.change(body, { target: { value: '核验内容' } });
     const audience = within(ui.getByRole('group', { name: '受众角色' }));
-    for (const checkbox of audience.getAllByRole<HTMLInputElement>('checkbox')) {
-      if (checkbox.checked) fireEvent.click(checkbox);
+    for (const checkbox of audience.getAllByRole('checkbox')) {
+      if (checkbox.getAttribute('aria-checked') === 'true') fireEvent.click(checkbox);
     }
     fireEvent.click(submit);
     expect(document.activeElement).toBe(audience.getAllByRole('checkbox')[0]);

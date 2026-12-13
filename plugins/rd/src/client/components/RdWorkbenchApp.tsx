@@ -1,3 +1,6 @@
+import { toast } from '@soundworkbench/workbench-kit/patterns';
+import { canceled, errorText } from '../api/feedback';
+import { confirmedViewer, ViewerContext, useShellViewer } from '../viewer';
 import { OverlayHostContext } from '../ui/Overlay';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useAPIClient, useCurrentUserContext } from '@nocobase/client';
@@ -23,15 +26,15 @@ import { LegacyNavigation, type NavKey } from './Sidebar';
 import { DomainPage } from './TopBar';
 import { useWorkbenchData, useWorkbenchDismissListeners } from './useWorkbenchData';
 import {
-  buildSigninRedirectUrl,
+  buildSigninRedirectUrl, readInitialRoute,
   useWorkbenchCurrentUser,
   useWorkbenchRouter,
 } from './useWorkbenchRouter';
-import { buildWorkbenchSheetProps, type SheetState } from './WorkbenchDrawers';
+import type { BuildWorkbenchSheetArgs, SheetState } from './WorkbenchDrawers';
 import {
   navigateFromCommandPaletteItem,
   navigateFromWorkboxTarget,
-  WorkbenchMainContent,
+  WorkbenchMainContent, mainPanels,
 } from './WorkbenchMainContent';
 import { WorkbenchOverlays } from './WorkbenchOverlays';
 import { deferPanel } from '../deferPanel';
@@ -42,6 +45,16 @@ const PlmView = deferPanel(() => import('../plm/PlmView').then(m => m.PlmView));
 const OverviewView = deferPanel(() => import('./OverviewView').then(m => m.OverviewView));
 const CbbShelfView = deferPanel(() => import('./CbbShelfView').then(m => m.CbbShelfView));
 const InsightsView = deferPanel(() => import('./InsightsView').then(m => m.InsightsView));
+
+const panels = {
+  ...mainPanels, access: AccessControlPanel, gtm: GtmHubView, plm: PlmView,
+  overview: OverviewView, cbb: CbbShelfView, insights: InsightsView,
+};
+
+export function preloadRoute(path: string) {
+  const route = readInitialRoute(undefined, { pathname: path, hash: '' });
+  return panels[route.nav].preload();
+}
 
 export interface RdWorkbenchAppProps {
   initialNav?: NavKey;
@@ -64,15 +77,21 @@ export function RdWorkbenchApp({ initialNav, embedded = false }: RdWorkbenchAppP
     // 旧宿主无用户上下文时仍由 auth:check 和 accessProfileMe 核验。
   }
 
+  const shellViewer = useShellViewer();
+  const viewer = embedded && !shellViewer && !/^\/rd(?:\/|$)/.test(window.location.pathname)
+    ? undefined : shellViewer;
   // 宿主可在同一个路由组件内切换身份，旧页面的权限、草稿和未完成请求不能沿用。
-  const [session, setSession] = useState({ apiClient, hostId, revision: 0 });
-  if (session.apiClient !== apiClient || session.hostId !== hostId) {
-    setSession({ apiClient, hostId, revision: session.revision + 1 });
+  const [session, setSession] = useState({ apiClient, hostId, viewer, revision: 0 });
+  if (session.apiClient !== apiClient || session.hostId !== hostId || session.viewer !== viewer) {
+    setSession({ apiClient, hostId, viewer, revision: session.revision + 1 });
   }
+  if (viewer !== undefined && !confirmedViewer(viewer, hostId)) return null;
   return (
-    <AccessControlProvider key={session.revision} apiClient={apiClient}>
-      <RdWorkbenchView initialNav={initialNav} embedded={embedded} apiClient={apiClient} />
-    </AccessControlProvider>
+    <ViewerContext.Provider key={session.revision} value={viewer}>
+      <AccessControlProvider apiClient={apiClient}>
+        <RdWorkbenchView initialNav={initialNav} embedded={embedded} apiClient={apiClient} />
+      </AccessControlProvider>
+    </ViewerContext.Provider>
   );
 }
 
@@ -128,20 +147,17 @@ function RdWorkbenchView({
   // Sheet & Toast state
   const [sheet, setSheet] = useState<SheetState>({ type: 'none' });
   const [immediateClose, setImmediateClose] = useState(false);
-  const [toastMsg, setToastMsg] = useState('');
-  const [toastVisible, setToastVisible] = useState(false);
-  const toastTimerRef = useRef<number | null>(null);
-
-  const showToast = useCallback((msg: string) => {
-    setToastMsg(msg);
-    setToastVisible(true);
-    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
-    toastTimerRef.current = window.setTimeout(() => setToastVisible(false), 2600);
+  const toasterId = React.useId();
+  const mounted = useRef(false);
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
   }, []);
-
-  useEffect(() => () => {
-    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
-  }, []);
+  const showToast = useCallback((message: string) => {
+    if (mounted.current && message && !canceled(message)) {
+      toast(errorText(message, message), { toasterId, duration: 2600 });
+    }
+  }, [toasterId]);
 
   const closeSheet = useCallback((immediate = false) => {
     setImmediateClose(immediate);
@@ -417,9 +433,8 @@ function RdWorkbenchView({
     [setNav, closeSheet, handleNavigateToPlm, showToast],
   );
 
-  const sheetProps = useMemo(
-    () =>
-      buildWorkbenchSheetProps({
+  const sheetArgs = useMemo<BuildWorkbenchSheetArgs>(
+    () => ({
         sheet,
         snapshot,
         planning,
@@ -686,8 +701,7 @@ function RdWorkbenchView({
         <WorkbenchOverlays
           nav={nav}
           apiClient={apiClient}
-          sheet={sheet}
-          sheetProps={sheetProps}
+          sheetArgs={sheetArgs}
           immediateClose={immediateClose}
           onRequestCloseSheet={() => {
             if (sheet.type === 'waist') setWaistSel(null);
@@ -714,8 +728,7 @@ function RdWorkbenchView({
           commandPaletteOpen={commandPaletteOpen}
           onCommandPaletteOpenChange={setCommandPaletteOpen}
           onSelectCommandItem={(item) => navigateFromCommandPaletteItem(item, wave3NavCallbacks)}
-          toastVisible={toastVisible}
-          toastMsg={toastMsg}
+          toasterId={toasterId} theme={shellTheme}
         />
         <div ref={setOverlayHost} className="rd-overlay-host" />
       </div>

@@ -1,3 +1,4 @@
+import { errorText } from '../api/feedback';
 import React, {
   useCallback,
   useEffect,
@@ -247,7 +248,7 @@ export function PlmBomTree({
       setPartsData(res);
     } catch (err) {
       if (seq !== partsReqSeqRef.current) return;
-      setPartsError(err instanceof Error ? err.message : '物料主数据加载失败');
+      setPartsError(errorText(err, '物料主数据加载失败'));
     } finally {
       if (seq === partsReqSeqRef.current) {
         setPartsLoading(false);

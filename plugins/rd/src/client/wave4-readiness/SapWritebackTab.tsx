@@ -1,3 +1,5 @@
+import { errorText } from '../api/feedback';
+import { Textarea } from '@soundworkbench/workbench-kit/patterns';
 import { RdSelect } from '../ui/RdSelect';
 import React, { useState } from 'react';
 import {
@@ -140,7 +142,7 @@ export function SapWritebackTab({
       });
       setShowCreateForm(false);
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : '提交准写回预演单失败');
+      setFormError(errorText(err, '提交准写回预演单失败'));
     } finally {
       setSubmitting(false);
     }
@@ -311,7 +313,7 @@ export function SapWritebackTab({
           </div>
           <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: TEXT_SECONDARY }}>
             标准 OData 载荷 JSON
-            <textarea
+            <Textarea
               aria-label="标准 OData 载荷 JSON"
               rows={6}
               value={payloadText}

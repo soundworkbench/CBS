@@ -1,3 +1,4 @@
+import type { ViewerScope } from '@soundworkbench/workbench-kit/viewer';
 import type { WorkbenchCapabilities } from './access-control';
 import { GTM_SUB_TAB_LABELS } from './gtm/types';
 
@@ -21,6 +22,8 @@ export const RD_MENU_LABELS = {
   plm: { parts: '物料', bom: 'EBOM', ecn: '变更', cad: '图档', quality: '质量与合规', sap: 'SAP边界' },
 } as const;
 
+const menuIcons = { insights: 'chart', planning: 'network', ipd: 'tasks', gtm: 'dashboard', plm: 'database' } as const;
+
 function menu<K extends keyof typeof RD_MENU_LABELS>(key: K, label: string) {
   const path = `/rd/${key}`;
   const children = Object.entries(RD_MENU_LABELS[key]).map(([tab, title]) => ({
@@ -28,7 +31,7 @@ function menu<K extends keyof typeof RD_MENU_LABELS>(key: K, label: string) {
     label: title,
     path: `${path}/${tab}`,
   }));
-  return { key, label, path, children };
+  return { key, label, path, icon: menuIcons[key], children };
 }
 
 const rdDomainMetadata = {
@@ -74,7 +77,14 @@ interface ShellPendingSummary {
   items: Array<ShellSearchResult & { count: number }>;
 }
 
+export interface RdViewer extends ViewerScope {
+  readonly roles: readonly string[];
+  readonly permissions: readonly string[];
+  readonly bootstrap: { viewerKey?: string; domains: readonly { id: string }[] };
+}
+
 interface ShellAdapters {
+  prefetch?: (path: string) => Promise<void>;
   searchAdapter?: (query: string) => Promise<ShellSearchResult[]>;
   pendingCountAdapter?: () => Promise<ShellPendingSummary>;
 }
@@ -85,6 +95,10 @@ const legacyDomain = {
 };
 
 export interface RdShellRegistry {
+  readonly viewerV1?: {
+    getSnapshot(): RdViewer | null;
+    subscribe(listener: () => void): () => void;
+  };
   register(registration: (typeof RD_SHELL_DOMAIN | typeof legacyDomain) & ShellAdapters): () => void;
   getSnapshot(): readonly { id: string }[];
 }

@@ -1,3 +1,4 @@
+import { errorText } from '../api/feedback';
 import { RdSelect } from '../ui/RdSelect';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import type { APIClientLike } from '@nocobase/client';
@@ -91,7 +92,7 @@ export function EscalationCenterPanel({
     } catch (err) {
       setFeedback({
         tone: 'danger',
-        text: err instanceof Error ? err.message : '加载催办审计留痕失败',
+        text: errorText(err, '加载催办审计留痕失败'),
       });
     } finally {
       setLoading(false);
@@ -121,7 +122,7 @@ export function EscalationCenterPanel({
       } catch (err) {
         setFeedback({
           tone: 'danger',
-          text: err instanceof Error ? err.message : '执行超期催办扫描失败',
+          text: errorText(err, '执行超期催办扫描失败'),
         });
       } finally {
         setScanning(false);

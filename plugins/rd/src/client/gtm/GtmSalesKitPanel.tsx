@@ -1,3 +1,6 @@
+import { errorText } from '../api/feedback';
+import { Checkbox } from '@soundworkbench/workbench-kit/patterns';
+import { Textarea } from '@soundworkbench/workbench-kit/patterns';
 import { RdSelect } from '../ui/RdSelect';
 import React, { useCallback, useEffect, useId, useState } from 'react';
 import {
@@ -95,7 +98,7 @@ export const GtmSalesKitPanel: React.FC<GtmSalesKitPanelProps> = ({ api, canWrit
       setKits(res.items);
       setInternalFaqLockedCount(res.internal_faq_locked_count);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : '加载六五六销售工具包失败');
+      setErrorMsg(errorText(err, '加载六五六销售工具包失败'));
     } finally {
       setLoading(false);
     }
@@ -127,7 +130,7 @@ export const GtmSalesKitPanel: React.FC<GtmSalesKitPanelProps> = ({ api, canWrit
     setCreateError(null);
     const invalidField = (Object.keys(fieldErrors) as FieldName[]).find((field) => fieldErrors[field]);
     if (invalidField) {
-      form.querySelector<HTMLElement>(`[name="${invalidField}"]`)?.focus();
+      form.querySelector<HTMLElement>(invalidField === 'target_roles' ? '[role="checkbox"]' : `[name="${invalidField}"]`)?.focus();
       return;
     }
     setBusyId(-1);
@@ -157,7 +160,7 @@ export const GtmSalesKitPanel: React.FC<GtmSalesKitPanelProps> = ({ api, canWrit
         setConflictingCode(kitCode.trim());
         form.querySelector<HTMLElement>('[name="kit_code"]')?.focus();
       } else {
-        setCreateError(err instanceof Error ? err.message : '保存销售工具包失败');
+        setCreateError(errorText(err, '保存销售工具包失败'));
       }
     } finally {
       setBusyId(null);
@@ -181,7 +184,7 @@ export const GtmSalesKitPanel: React.FC<GtmSalesKitPanelProps> = ({ api, canWrit
       await loadKits();
       onDataChanged?.();
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : '审批流转失败');
+      setErrorMsg(errorText(err, '审批流转失败'));
     } finally {
       setBusyId(null);
     }
@@ -195,7 +198,7 @@ export const GtmSalesKitPanel: React.FC<GtmSalesKitPanelProps> = ({ api, canWrit
       const res = await api.checkSalesKitExport(kit.id);
       setNoticeMsg(res.watermark_notice);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : '外发合规核验未通过');
+      setErrorMsg(errorText(err, '外发合规核验未通过'));
     } finally {
       setBusyId(null);
     }
@@ -316,7 +319,7 @@ export const GtmSalesKitPanel: React.FC<GtmSalesKitPanelProps> = ({ api, canWrit
 
             <label style={styles.stack}>
               正文
-              <textarea rows={4} value={summaryContent} maxLength={20000} {...fieldAttrs('summary_content')}
+              <Textarea rows={4} value={summaryContent} maxLength={20000} {...fieldAttrs('summary_content')}
                 onChange={(e) => setSummaryContent(e.target.value)}
                 placeholder="输入工具包核心内容摘要（销售一纸禅建议控制在 300–500 字）..." style={styles.textarea} />
               {fieldError('summary_content')}
@@ -337,11 +340,10 @@ export const GtmSalesKitPanel: React.FC<GtmSalesKitPanelProps> = ({ api, canWrit
                   key={role}
                   style={styles.roleChoice}
                 >
-                  <input
-                    type="checkbox"
+                  <Checkbox
                     {...fieldAttrs('target_roles')}
                     checked={targetRoles.includes(role)}
-                    onChange={() => toggleRole(role)}
+                    onCheckedChange={() => toggleRole(role)}
                   />
                   <span>{GTM_TARGET_ROLE_LABELS[role]}</span>
                 </label>
@@ -366,11 +368,10 @@ export const GtmSalesKitPanel: React.FC<GtmSalesKitPanelProps> = ({ api, canWrit
                   options={GTM_AUDIENCE_SCOPES.map((sc) => ({ value: sc, label: `受众：${GTM_AUDIENCE_SCOPE_LABELS[sc]}` }))}
                 />
                 <label style={styles.inline}>
-                  <input
-                    type="checkbox"
+                  <Checkbox
                     disabled={kitType === 'internal_faq' || audienceScope === 'internal_only'}
                     checked={kitType === 'internal_faq' ? false : externalShareAllowed}
-                    onChange={(e) => setExternalShareAllowed(e.target.checked)}
+                    onCheckedChange={(next) => setExternalShareAllowed(next === true)}
                   />
                   <span>允许受控外发</span>
                 </label>

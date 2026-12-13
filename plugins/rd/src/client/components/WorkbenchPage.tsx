@@ -83,11 +83,7 @@ export function WorkbenchPage({
       )}
       <main className="ops-content" id="mainContent" ref={contentRef}>
         {inset && title && (
-          <div className="rd-page-heading">
-            <h1 className="rd-page-title">{title}</h1>
-            {controls}
-            <div className="rd-page-actions">{actions}</div>
-          </div>
+          <WorkbenchPageHeader title={title} actions={<>{controls}{actions}</>} />
         )}
         {children}
       </main>

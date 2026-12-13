@@ -1,3 +1,5 @@
+import { errorText } from '../api/feedback';
+import { Checkbox } from '@soundworkbench/workbench-kit/patterns';
 import { RdSelect } from '../ui/RdSelect';
 import { numericCell, ScrollableTable } from '../ui/WorkbenchDensity';
 import React, { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
@@ -43,7 +45,7 @@ function useSourceSearch(api: PartSelectorApi, keyword: string, options: PartSea
       setResult(data);
       setSettled({ request, error: '' });
     }, (cause: unknown) => {
-      if (active) setSettled({ request, error: cause instanceof Error ? cause.message : '检索暂不可用' });
+      if (active) setSettled({ request, error: errorText(cause, '检索暂不可用') });
     });
     return () => { active = false; };
   }, [request]);
@@ -120,8 +122,8 @@ export function DualSourceSelectorPanel({
     ...(externalSearch.result?.external ?? []).map((part) => part.packageCode)].filter(Boolean))].sort();
 
   function check(part: SelectablePart) {
-    return <input type="checkbox" style={s.checkbox} aria-label={`对比 ${part.mpn || partKey(part)}`}
-      checked={compare.selected(part)} disabled={compare.unavailable(part)} onChange={() => compare.toggle(part)} />;
+    return <Checkbox style={s.checkbox} aria-label={`对比 ${part.mpn || partKey(part)}`}
+      checked={compare.selected(part)} disabled={compare.unavailable(part)} onCheckedChange={() => compare.toggle(part)} />;
   }
 
   function details(part: SelectablePart) {
@@ -183,8 +185,8 @@ export function DualSourceSelectorPanel({
               ...PART_PROVIDERS.map((provider) => ({ value: provider, label: PROVIDER_LABELS[provider] })),
             ]}
           />
-          <label style={s.row}><input type="checkbox" style={s.checkbox} checked={activeOnly}
-            onChange={(event) => { setActiveOnly(event.currentTarget.checked); setPage(1); }} />仅在产 / 已发布</label>
+          <label style={s.row}><Checkbox style={s.checkbox} checked={activeOnly}
+            onCheckedChange={(next) => { setActiveOnly(next === true); setPage(1); }} />仅在产 / 已发布</label>
           {(packageCode || minTemp || source || activeOnly) && <button type="button" style={buttonStyle()}
             onClick={() => { setPackageCode(''); setMinTemp(''); setSource(''); setActiveOnly(false); setPage(1); }}>重置筛选</button>}
         </div>

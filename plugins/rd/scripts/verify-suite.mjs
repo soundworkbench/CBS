@@ -7,6 +7,7 @@ import { packDeterministic } from './pack.mjs';
 // Keep deletion of an integration or regression suite visible in code review.
 const required = [
   'client-deferred.test.tsx',
+  'client-viewer.test.tsx',
   'client-planning-url.test.ts',
   'client-rd-select.test.tsx',
   'client-route-load.test.tsx',

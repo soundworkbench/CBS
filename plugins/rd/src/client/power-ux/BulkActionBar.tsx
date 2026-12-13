@@ -1,3 +1,4 @@
+import { errorText } from '../api/feedback';
 import { RdSelect } from '../ui/RdSelect';
 import { FLOATING_ACTION_LAYER } from '../ui/overlayStack';
 import React, { useMemo, useState } from 'react';
@@ -117,7 +118,7 @@ export function BulkActionBar({
     } catch (err: any) {
       setFeedback({
         tone: 'danger',
-        text: err?.message || '批量修改失败，请重试',
+        text: errorText(err, '批量修改失败，请重试'),
       });
     } finally {
       setSubmitting(false);

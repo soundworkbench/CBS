@@ -1,3 +1,4 @@
+import { Textarea } from '@soundworkbench/workbench-kit/patterns';
 import { RdSelect } from '../ui/RdSelect';
 import { dismissOverlayFromButton } from '../ui/overlayStack';
 import { Overlay } from '../ui/Overlay';
@@ -268,7 +269,7 @@ export function DelegationDrawer({
 
             <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 12 }}>
               <span style={{ fontWeight: 500, color: WB_TOKENS.textPrimary }}>出差/委托事由</span>
-              <textarea
+              <Textarea
                 rows={3}
                 data-testid="delegation-reason"
                 value={reason}

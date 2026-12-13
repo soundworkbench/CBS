@@ -1,3 +1,4 @@
+import { errorText } from '../api/feedback';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type {
   PlmBomResponse,
@@ -324,7 +325,7 @@ export function usePlmWorkspaceState({
         if (active) setBomLoad({
           key: selectedBomKey,
           status: 'error',
-          message: err instanceof Error ? err.message : '读取 EBOM 失败',
+          message: errorText(err, '读取 EBOM 失败'),
         });
       });
     return () => { active = false; };
@@ -389,7 +390,7 @@ export function usePlmWorkspaceState({
         if (err instanceof PlmApiError && err.status === 409) {
           onToast?.(`检出冲突：${err.message}`);
         } else {
-          onToast?.(err instanceof Error ? err.message : '图档锁定操作失败');
+          onToast?.(errorText(err, '图档锁定操作失败'));
         }
       } finally {
         setBusyFileKey(null);
@@ -432,7 +433,7 @@ export function usePlmWorkspaceState({
         if (err instanceof PlmApiError && err.status === 403 && err.code === 'SOD_VIOLATION') {
           throw err;
         }
-        onToast?.(err instanceof Error ? err.message : 'ECN 状态流转失败');
+        onToast?.(errorText(err, 'ECN 状态流转失败'));
       } finally {
         setTransitioningEcn(false);
       }
@@ -457,7 +458,7 @@ export function usePlmWorkspaceState({
             : `${dept} 已驳回会签`,
         );
       } catch (err) {
-        onToast?.(err instanceof Error ? err.message : 'CCB 会签失败');
+        onToast?.(errorText(err, 'CCB 会签失败'));
       } finally {
         setSigningDept(null);
       }
@@ -473,7 +474,7 @@ export function usePlmWorkspaceState({
         setEcns((prev) => prev.map((item) => (item.id === res.ecn.id ? res.ecn : item)));
         onToast?.(`${res.ecn.id} 已完成生效批次核验闭环（${effectiveBatchOrWo}）`);
       } catch (err) {
-        onToast?.(err instanceof Error ? err.message : '批次核验闭环失败');
+        onToast?.(errorText(err, '批次核验闭环失败'));
       } finally {
         setVerifyingClose(false);
       }
@@ -549,7 +550,7 @@ export function usePlmWorkspaceState({
         if (err instanceof PlmApiError && err.status === 403 && err.code === 'SOD_VIOLATION') {
           throw err;
         }
-        onToast?.(err instanceof Error ? err.message : 'ECR 流转失败');
+        onToast?.(errorText(err, 'ECR 流转失败'));
       } finally {
         setTransitioningEcr(false);
       }
@@ -578,7 +579,7 @@ export function usePlmWorkspaceState({
           onToast?.(`校验未通过：${res.job.message}`);
         }
       } catch (err) {
-        onToast?.(err instanceof Error ? err.message : 'SAP 校验失败');
+        onToast?.(errorText(err, 'SAP 校验失败'));
       } finally {
         setRunningSapSync(false);
       }
@@ -610,7 +611,7 @@ export function usePlmWorkspaceState({
       })
       .catch((err) => {
         if (!cancelled) {
-          onToast?.(err instanceof Error ? err.message : `未找到物料 ${activeDrawer.sap}`);
+          onToast?.(errorText(err, `未找到物料 ${activeDrawer.sap}`));
         }
       });
     return () => {

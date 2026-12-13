@@ -1,3 +1,4 @@
+import { errorText } from '../api/feedback';
 /**
  * Same-DB PLM Auto-Verification Panel for IPD Stage Reviews (TR4 / TR5 / TR5A / CDCP / PDCP / GA).
  * Consumes Track A canonical `IpdTrGateVerdict` (`canPass`, `blockers`, `vetoFailures`, `checks[].status: 'pass'|'fail'|'pending'`).
@@ -131,7 +132,7 @@ export function TrGatePanel({
       }
       setFeedback({
         kind: 'err',
-        text: err instanceof Error ? err.message : '加载阶段评审准出核验结果失败。',
+        text: errorText(err, '加载阶段评审准出核验结果失败。'),
       });
     } finally {
       if (isMountedRef.current && seq === reqSeqRef.current) {
@@ -242,7 +243,7 @@ export function TrGatePanel({
         } else {
           setFeedback({
             kind: 'err',
-            text: err instanceof Error ? err.message : '阶段评审签核提交失败。',
+            text: errorText(err, '阶段评审签核提交失败。'),
           });
         }
       } finally {

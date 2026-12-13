@@ -1,3 +1,6 @@
+import { errorText } from '../api/feedback';
+import { Checkbox } from '@soundworkbench/workbench-kit/patterns';
+import { Textarea } from '@soundworkbench/workbench-kit/patterns';
 import { bumpMinorRev } from './revision';
 export { bumpMinorRev };
 import { RdSelect } from '../ui/RdSelect';
@@ -483,7 +486,7 @@ export function PlmNewEcnFormContent({
         submitImmediately,
       });
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : '创建 ECN 失败');
+      setErrorMsg(errorText(err, '创建 ECN 失败'));
     }
   };
 
@@ -561,7 +564,7 @@ export function PlmNewEcnFormContent({
 
       <div className="plm-field">
         <label htmlFor="plmEcnDesc">变更内容明细</label>
-        <textarea
+        <Textarea
           id="plmEcnDesc"
           className="plm-textarea"
           required
@@ -595,10 +598,9 @@ export function PlmNewEcnFormContent({
       </div>
 
       <label className="cs-switch-wrap">
-        <input
-          type="checkbox"
+        <Checkbox
           checked={submitImmediately}
-          onChange={(e) => setSubmitImmediately(e.target.checked)}
+          onCheckedChange={(next) => setSubmitImmediately(next === true)}
         />
         <span>创建后直接提交 CCB 会签</span>
       </label>

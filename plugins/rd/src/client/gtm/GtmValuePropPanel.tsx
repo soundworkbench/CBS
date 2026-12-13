@@ -1,3 +1,5 @@
+import { errorText } from '../api/feedback';
+import { Textarea } from '@soundworkbench/workbench-kit/patterns';
 import { RdSelect } from '../ui/RdSelect';
 import React, { useCallback, useEffect, useState } from 'react';
 import {
@@ -66,7 +68,7 @@ export const GtmValuePropPanel: React.FC<GtmValuePropPanelProps> = ({ api, canWr
       });
       setItems(res.items);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : '加载卖点与竞争工作台数据失败');
+      setErrorMsg(errorText(err, '加载卖点与竞争工作台数据失败'));
     } finally {
       setLoading(false);
     }
@@ -127,7 +129,7 @@ export const GtmValuePropPanel: React.FC<GtmValuePropPanelProps> = ({ api, canWr
       await loadItems();
       onDataChanged?.();
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : '保存卖点与竞争条目失败');
+      setErrorMsg(errorText(err, '保存卖点与竞争条目失败'));
     } finally {
       setBusyId(null);
     }
@@ -145,7 +147,7 @@ export const GtmValuePropPanel: React.FC<GtmValuePropPanelProps> = ({ api, canWr
       await loadItems();
       onDataChanged?.();
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : '变更核验状态失败');
+      setErrorMsg(errorText(err, '变更核验状态失败'));
     } finally {
       setBusyId(null);
     }
@@ -299,14 +301,14 @@ export const GtmValuePropPanel: React.FC<GtmValuePropPanelProps> = ({ api, canWr
                   placeholder="实测或洞察证据编号（逗号分隔）"
                   style={styles.control}
                 />
-                <textarea
+                <Textarea
                   rows={2}
                   value={competitorClaim}
                   onChange={(e) => setCompetitorClaim(e.target.value)}
                   placeholder="竞品常见宣传话术"
                   style={styles.control}
                 />
-                <textarea
+                <Textarea
                   rows={2}
                   value={referenceCounter}
                   onChange={(e) => setReferenceCounter(e.target.value)}

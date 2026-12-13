@@ -1,3 +1,5 @@
+import { errorText } from '../api/feedback';
+import { Checkbox } from '@soundworkbench/workbench-kit/patterns';
 import React, { useEffect, useState } from 'react';
 import { BookmarkPlus, Pin, Star, Trash2, X } from 'lucide-react';
 import type {
@@ -78,7 +80,7 @@ export function SavedViewsBar({
           : (await fetchSavedViews(scope)).items;
         if (!cancelled) setViews(sortViews(list));
       } catch (err: any) {
-        if (!cancelled) setErrorMsg(err?.message || '加载个人视图失败');
+        if (!cancelled) setErrorMsg(errorText(err, '加载个人视图失败'));
       }
     };
     void load();
@@ -108,7 +110,7 @@ export function SavedViewsBar({
       });
       return saved;
     } catch (err: any) {
-      setErrorMsg(err?.message || '保存个人视图失败');
+      setErrorMsg(errorText(err, '保存个人视图失败'));
       return null;
     } finally {
       setBusy(false);
@@ -181,7 +183,7 @@ export function SavedViewsBar({
         onApplyView(null);
       }
     } catch (err: any) {
-      setErrorMsg(err?.message || '删除个人视图失败');
+      setErrorMsg(errorText(err, '删除个人视图失败'));
     } finally {
       setBusy(false);
     }
@@ -415,20 +417,18 @@ export function SavedViewsBar({
             }}
           />
           <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, cursor: 'pointer' }}>
-            <input
-              type="checkbox"
+            <Checkbox
               data-testid="saved-view-pin-checkbox"
               checked={pinOnSave}
-              onChange={(e) => setPinOnSave(e.target.checked)}
+              onCheckedChange={(next) => setPinOnSave(next === true)}
             />
             <span>置顶</span>
           </label>
           <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, cursor: 'pointer' }}>
-            <input
-              type="checkbox"
+            <Checkbox
               data-testid="saved-view-default-checkbox"
               checked={defaultOnSave}
-              onChange={(e) => setDefaultOnSave(e.target.checked)}
+              onCheckedChange={(next) => setDefaultOnSave(next === true)}
             />
             <span>设为默认</span>
           </label>

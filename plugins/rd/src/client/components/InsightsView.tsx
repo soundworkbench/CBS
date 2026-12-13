@@ -1,3 +1,4 @@
+import { errorText } from '../api/feedback';
 import { RdSelect } from '../ui/RdSelect';
 import { WorkbenchPage } from './WorkbenchPage';
 import { TabList } from '../ui/TabList';
@@ -107,7 +108,7 @@ export function InsightsView({
       setData(res);
       onSummaryChange?.(res.summary);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : '问题洞察数据加载失败');
+      setErrorMsg(errorText(err, '问题洞察数据加载失败'));
     } finally {
       setLoading(false);
     }

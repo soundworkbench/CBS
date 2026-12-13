@@ -1,3 +1,4 @@
+import { errorText } from '../../api/feedback';
 import { TabList } from '../../ui/TabList';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -347,7 +348,7 @@ export function PlmQualityComplianceView({
       await loadTab('rtm', true);
       onToast?.(`${rec.reqNo} 验证状态已更新为「${TEST_RESULT_LABELS[nextResult]}」`);
     } catch (err) {
-      onToast?.(err instanceof Error ? err.message : '更新状态失败');
+      onToast?.(errorText(err, '更新状态失败'));
     } finally {
       setBusyKey(null);
     }
@@ -382,7 +383,7 @@ export function PlmQualityComplianceView({
           message: err.message,
         });
       } else {
-        onToast?.(err instanceof Error ? err.message : '批准入库 AVL 失败');
+        onToast?.(errorText(err, '批准入库 AVL 失败'));
       }
     } finally {
       setBusyKey(null);

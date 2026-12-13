@@ -1,3 +1,5 @@
+import { Dialog, DialogTitle, Sheet } from '@soundworkbench/workbench-kit';
+import { Content } from '@radix-ui/react-dialog';
 import React, { createContext, useContext, useRef, type ComponentPropsWithoutRef } from 'react';
 import { createPortal } from 'react-dom';
 import { OVERLAY_LAYER, requestOverlayDismiss, useOverlay } from './overlayStack';
@@ -36,5 +38,19 @@ export function Overlay({
       if (dismissOnBackdrop && event.target === event.currentTarget) requestOverlayDismiss(event.currentTarget);
     },
   });
-  return host && portaled ? createPortal(content, host) : content;
+  // The existing stack owns dirty checks, Escape and focus across nested
+  // legacy sheets. Prevent a second dismissal from the Radix outside event.
+  const Root = drawer ? Sheet : Dialog;
+  const panel = (
+    <Root open modal={false}>
+      <DialogTitle hidden>{props['aria-label'] ?? (drawer ? '详情' : '对话框')}</DialogTitle>
+      <Content asChild aria-describedby={undefined} aria-labelledby={props['aria-labelledby']}
+        onInteractOutside={event => event.preventDefault()}
+        onOpenAutoFocus={event => event.preventDefault()}
+        onCloseAutoFocus={event => event.preventDefault()}>
+        {content}
+      </Content>
+    </Root>
+  );
+  return host && portaled ? createPortal(panel, host) : panel;
 }

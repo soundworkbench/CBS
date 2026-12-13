@@ -1,3 +1,6 @@
+import { errorText } from '../api/feedback';
+import { Checkbox } from '@soundworkbench/workbench-kit/patterns';
+import { Textarea } from '@soundworkbench/workbench-kit/patterns';
 import { RdSelect } from '../ui/RdSelect';
 import { Overlay } from '../ui/Overlay';
 import React, { useEffect, useState } from 'react';
@@ -101,7 +104,7 @@ export const ExGuardLockModal: React.FC<ExGuardLockModalProps> = ({
       });
       onClose();
     } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : '保存防爆禁替锁失败');
+      setErrorMessage(errorText(err, '保存防爆禁替锁失败'));
     } finally {
       setSubmitting(false);
     }
@@ -235,10 +238,9 @@ export const ExGuardLockModal: React.FC<ExGuardLockModalProps> = ({
                 cursor: 'pointer',
               }}
             >
-              <input
-                type="checkbox"
+              <Checkbox
                 checked={allowWithEcr}
-                onChange={(e) => setAllowWithEcr(e.target.checked)}
+                onCheckedChange={(next) => setAllowWithEcr(next === true)}
               />
               <span>允许凭已批 ECR 变更单特批替代</span>
             </label>
@@ -248,7 +250,7 @@ export const ExGuardLockModal: React.FC<ExGuardLockModalProps> = ({
             <label htmlFor="lock-reason" style={LABEL_STYLE}>
               锁定依据 / 安规核验说明
             </label>
-            <textarea
+            <Textarea
               id="lock-reason"
               rows={2}
               value={reason}

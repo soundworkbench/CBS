@@ -1,3 +1,4 @@
+import { errorText } from '../api/feedback';
 import React, { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { Box, Upload } from 'lucide-react';
 import type { PlmPart, PlmVaultFile } from '../../shared/plm/index.js';
@@ -225,7 +226,7 @@ export function PlmPart3dCard({
       }
     } catch (err) {
       if (!isStillCurrent()) return;
-      const msg = err instanceof Error ? err.message : '上传 3D 模型失败';
+      const msg = errorText(err, '上传 3D 模型失败');
       setUpload3dError(msg);
       onToast?.(msg);
     } finally {

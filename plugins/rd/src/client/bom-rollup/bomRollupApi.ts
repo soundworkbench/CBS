@@ -1,3 +1,4 @@
+import { canceled } from '../api/feedback';
 import { registerTransport } from '../api/injectAllApiClients';
 import { useEffect, useMemo } from 'react';
 import type { APIClientLike } from '@nocobase/client';
@@ -155,6 +156,7 @@ async function requestBomRollup<T>(
       });
       return unwrapData<T>(res?.data ?? res);
     } catch (err: any) {
+      if (canceled(err)) throw err;
       const status = Number(err?.response?.status ?? err?.status ?? 500);
       throw extractApiError(
         status,

@@ -1,3 +1,5 @@
+import { errorText } from '../api/feedback';
+import { Textarea } from '@soundworkbench/workbench-kit/patterns';
 import { Overlay } from '../ui/Overlay';
 import React, { useEffect, useMemo, useState } from 'react';
 import { CheckCircle2, Download, FileSpreadsheet, Play, Upload, X } from 'lucide-react';
@@ -132,7 +134,7 @@ export function PartBulkImportModal({
       setDryRunResult(res);
       setStep(2);
     } catch (err) {
-      setLocalError(err instanceof Error ? err.message : '预检请求失败');
+      setLocalError(errorText(err, '预检请求失败'));
     } finally {
       setBusy(false);
     }
@@ -153,7 +155,7 @@ export function PartBulkImportModal({
       setStep(3);
       onImported?.(res);
     } catch (err) {
-      setLocalError(err instanceof Error ? err.message : '批量落库失败');
+      setLocalError(errorText(err, '批量落库失败'));
     } finally {
       setBusy(false);
     }
@@ -312,7 +314,7 @@ export function PartBulkImportModal({
               <label htmlFor="bulk-csv-textarea" style={LABEL_STYLE}>
                 或直接粘贴 CSV / Excel 表格内容（含表头）
               </label>
-              <textarea
+              <Textarea
                 id="bulk-csv-textarea"
                 data-bulk-import-textarea="true"
                 rows={7}

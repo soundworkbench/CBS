@@ -1,3 +1,4 @@
+import { errorText } from '../api/feedback';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   Drawing2dMarkupRecord,
@@ -96,7 +97,7 @@ export const DrawingDiffWorkbench: React.FC<DrawingDiffWorkbenchProps> = ({
           setBaseFileId((prev) => prev || accessible[0]!.id);
         }
       } catch (err: any) {
-        setErrorMsg(err?.message ?? '加载图档候选列表失败');
+        setErrorMsg(errorText(err, '加载图档候选列表失败'));
       }
     },
     [api],
@@ -127,7 +128,7 @@ export const DrawingDiffWorkbench: React.FC<DrawingDiffWorkbenchProps> = ({
         setMarkupNextCursor(res.nextCursor ?? null);
       } catch (err: any) {
         if (pairEpochRef.current !== reqEpoch) return;
-        setErrorMsg(err?.message ?? '加载审图批注失败');
+        setErrorMsg(errorText(err, '加载审图批注失败'));
       } finally {
         if (append && pairEpochRef.current === reqEpoch) setLoadingMoreMarkups(false);
       }
@@ -249,7 +250,7 @@ export const DrawingDiffWorkbench: React.FC<DrawingDiffWorkbenchProps> = ({
       await loadMarkups(reqBase, reqCompare);
     } catch (err: any) {
       if (pairEpochRef.current !== reqEpoch) return;
-      setErrorMsg(err?.message ?? '执行两版叠加比对失败');
+      setErrorMsg(errorText(err, '执行两版叠加比对失败'));
     } finally {
       if (pairEpochRef.current === reqEpoch) setBusy(false);
     }
@@ -289,7 +290,7 @@ export const DrawingDiffWorkbench: React.FC<DrawingDiffWorkbenchProps> = ({
       setActionNotice(`已保存审图批注 #${created.id}`);
     } catch (err: any) {
       if (pairEpochRef.current !== reqEpoch) return;
-      setErrorMsg(err?.message ?? '保存审图批注失败');
+      setErrorMsg(errorText(err, '保存审图批注失败'));
     } finally {
       if (pairEpochRef.current === reqEpoch) setBusy(false);
     }
@@ -315,7 +316,7 @@ export const DrawingDiffWorkbench: React.FC<DrawingDiffWorkbenchProps> = ({
       );
     } catch (err: any) {
       if (pairEpochRef.current !== reqEpoch) return;
-      setErrorMsg(err?.message ?? '更新批注状态失败');
+      setErrorMsg(errorText(err, '更新批注状态失败'));
     } finally {
       if (pairEpochRef.current === reqEpoch) setBusy(false);
     }
@@ -336,7 +337,7 @@ export const DrawingDiffWorkbench: React.FC<DrawingDiffWorkbenchProps> = ({
       setActionNotice(`已一键转入缺陷单 ${res.defect_code}`);
     } catch (err: any) {
       if (pairEpochRef.current !== reqEpoch) return;
-      setErrorMsg(err?.message ?? '批注转缺陷失败');
+      setErrorMsg(errorText(err, '批注转缺陷失败'));
     } finally {
       if (pairEpochRef.current === reqEpoch) setBusy(false);
     }
@@ -359,7 +360,7 @@ export const DrawingDiffWorkbench: React.FC<DrawingDiffWorkbenchProps> = ({
       setActionNotice(`已生成工程变更申请 ${res.ecr_no}${safetyTag}`);
     } catch (err: any) {
       if (pairEpochRef.current !== reqEpoch) return;
-      setErrorMsg(err?.message ?? '批注转 ECR 失败');
+      setErrorMsg(errorText(err, '批注转 ECR 失败'));
     } finally {
       if (pairEpochRef.current === reqEpoch) setBusy(false);
     }

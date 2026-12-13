@@ -1,3 +1,4 @@
+import { Textarea } from '@soundworkbench/workbench-kit/patterns';
 import React, { type FormEvent } from 'react';
 import { CheckCircle2, Trash2 } from 'lucide-react';
 import type {
@@ -143,7 +144,7 @@ export function ModelAnnotations({
             value={draftTitle}
             onChange={(e) => onDraftTitleChange(e.target.value)}
           />
-          <textarea
+          <Textarea
             className="plm-textarea"
             rows={3}
             placeholder="评审意见、核验结论或修改建议（可选）"

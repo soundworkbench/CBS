@@ -17,12 +17,30 @@ export function shellProviders() {
   const define = Object.assign((id: string, deps: string[], factory: (...args: any[]) => any) => {
     modules[id] = factory(...deps.map(dep => modules[dep]));
   }, { amd: true });
+  let shellRegistry: unknown;
+  const shellWindow = typeof window !== 'undefined' ? new Proxy(window, {
+    get(target, prop) {
+      if (prop === '__SW_WORKBENCH_SHELL__') return shellRegistry;
+      const value = Reflect.get(target, prop, target);
+      return typeof value === 'function' ? value.bind(target) : value;
+    },
+    set(target, prop, value) {
+      if (prop === '__SW_WORKBENCH_SHELL__') {
+        shellRegistry = value;
+        return true;
+      }
+      return Reflect.set(target, prop, value);
+    },
+  }) : undefined;
   vm.runInNewContext(source, {
     define, console, setTimeout, clearTimeout, URL, TextEncoder, TextDecoder, AbortController,
-    ...(typeof window !== 'undefined' ? { window, document, navigator, HTMLElement, Node, DocumentFragment, HTMLFormElement, getComputedStyle, MutationObserver } : {}),
+    ...(shellWindow ? { window: shellWindow, document, navigator, HTMLElement, Node, DocumentFragment, HTMLFormElement, getComputedStyle, MutationObserver } : {}),
   });
   return {
     'lucide-react': modules['lucide-react'],
+    '@soundworkbench/workbench-kit/viewer': modules['@soundworkbench/workbench-kit/viewer'],
+    '@soundworkbench/workbench-kit': modules['@soundworkbench/workbench-kit'],
+    '@radix-ui/react-dialog': modules['@radix-ui/react-dialog'],
     '@radix-ui/react-select': modules['@radix-ui/react-select'],
     '@soundworkbench/workbench-kit/patterns': modules['@soundworkbench/workbench-kit/patterns'],
   };

@@ -1,3 +1,4 @@
+import { Badge, Button, Switch } from '@soundworkbench/workbench-kit/patterns';
 import { RdSelect } from '../ui/RdSelect';
 import React, { useMemo, useState } from 'react';
 import type { SavedViewFilters, SavedViewRecord } from '../../shared/power-ux/index.js';
@@ -92,7 +93,7 @@ export function ProjectsListPanel({
 
   return (
     <>
-      <div style={{ padding: '10px 14px 0' }} data-projects-saved-views="true">
+      <div data-projects-saved-views="true">
         <SavedViewsBar
           scope="projects"
           currentFilters={projectSavedFilters}
@@ -101,7 +102,7 @@ export function ProjectsListPanel({
         />
       </div>
       <div className="list-filter-bar cs-enter">
-        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+        <div className="rd-project-tools">
           <div className="cs-tabs-pill" ref={ovTplPill.containerRef}>
             {ovTplPill.rect.ready && (
               <i
@@ -176,11 +177,10 @@ export function ProjectsListPanel({
         </div>
 
         <label className="cs-switch-wrap">
-          <input
-            type="checkbox"
+          <Switch
             id="chkShowTest"
             checked={ovShowTest}
-            onChange={(e) => onChangeOvShowTest(e.target.checked)}
+            onCheckedChange={onChangeOvShowTest}
           />
           <span>显示测试项目</span>
         </label>
@@ -219,48 +219,19 @@ export function ProjectsListPanel({
                       onClick={() => onClickProjectRow(p)}
                     >
                       <td>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                          <button
-                            type="button"
-                            style={{ background: 'transparent', border: 0, color: 'inherit', padding: 0, textAlign: 'start', font: 'inherit', fontWeight: 600, cursor: 'pointer' }}
-                            onClick={(event) => { event.stopPropagation(); onClickProjectRow(p); }}
-                          >
+                        <div className="rd-project-tools">
+                          <Button variant="ghost" className="rd-project-name"
+                            onClick={(event) => { event.stopPropagation(); onClickProjectRow(p); }}>
                             {p.lv === '公司级' && <span className="rm-star" aria-hidden="true">★</span>}
                             {p.n}
-                          </button>
-                          <span
-                            data-project-source={p.source === 'native' ? 'native' : 'external'}
-                            style={{
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: 5,
-                              padding: '1px 7px',
-                              borderRadius: 999,
-                              border: '1px solid var(--cs-border-subtle)',
-                              background: 'var(--cs-surface)',
-                              color: p.source === 'native' ? 'var(--cs-brand)' : 'var(--cs-muted)',
-                              fontSize: 11,
-                              fontWeight: 500,
-                              lineHeight: '16px',
-                              whiteSpace: 'nowrap',
-                            }}
-                          >
-                            <span
-                              aria-hidden="true"
-                              style={{
-                                width: 6,
-                                height: 6,
-                                borderRadius: '50%',
-                                background: p.source === 'native' ? 'var(--cs-brand)' : 'var(--cs-muted)',
-                                flexShrink: 0,
-                              }}
-                            />
+                          </Button>
+                          <Badge variant="outline" data-project-source={p.source === 'native' ? 'native' : 'external'}>
                             {p.source === 'native' ? '原生 IPD' : '外部同步(只读)'}
-                          </span>
+                          </Badge>
                         </div>
                         {ovTpl === 'ALL' && <small>{p.tpl}</small>}
                       </td>
-                      <td style={{ whiteSpace: 'nowrap' }}>{p.st}阶段</td>
+                      <td className="rd-nowrap">{p.st}阶段</td>
                       <td>
                         {isPdpProjectTemplate(p) ? (
                           <span className="cs-mini-steps">
@@ -278,23 +249,23 @@ export function ProjectsListPanel({
                             ))}
                           </span>
                         ) : (
-                          <span style={{ color: 'var(--cs-muted)', fontSize: 'var(--t-sm)' }}>
+                          <span className="cs-muted">
                             {p.tpl}
                           </span>
                         )}
                       </td>
-                      <td style={{ whiteSpace: 'nowrap' }}>
+                      <td className="rd-nowrap">
                         {!p.rel ? (
-                          <span style={{ color: 'var(--cs-muted)' }}>未填</span>
+                          <span className="cs-muted">未填</span>
                         ) : p.od > 0 ? (
                           <span className="cs-badge cs-badge--danger">
                             <i className="cs-dot" />超 {p.od} 天（{p.rel.slice(5)}）
                           </span>
                         ) : (
-                          <span style={{ fontWeight: 500 }}>{p.rel}</span>
+                          <span>{p.rel}</span>
                         )}
                       </td>
-                      <td style={{ whiteSpace: 'nowrap' }}>{p.rt}%</td>
+                      <td className="rd-nowrap">{p.rt}%</td>
                       <td>
                         {p.ws ? (
                           p.ws.delay > 0 ? (
@@ -312,7 +283,7 @@ export function ProjectsListPanel({
                             <i className="cs-dot" />阶段与进度偏差
                           </span>
                         ) : (
-                          <span style={{ color: 'var(--cs-muted)', fontSize: 'var(--t-sm)' }}>
+                          <span className="cs-muted">
                             —
                           </span>
                         )}

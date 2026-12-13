@@ -1,3 +1,4 @@
+import { errorText } from '../api/feedback';
 import { TabList } from '../ui/TabList';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
@@ -13,7 +14,6 @@ import type {
 } from '../../shared/commercial-loop/index';
 import { BusinessCaseSection } from './BusinessCaseSection';
 import {
-  CommercialLoopApiError,
   useCommercialLoopApi,
   type CommercialLoopApiClient,
 } from './commercialLoopApi';
@@ -112,9 +112,7 @@ export const CommercialLoopPanel: React.FC<CommercialLoopPanelProps> = ({
     } catch (err) {
       if (seq !== reqSeqRef.current) return;
       setErrorBanner(
-        err instanceof CommercialLoopApiError || err instanceof Error
-          ? err.message
-          : '加载规划×研发商业闭环数据失败',
+        errorText(err, '加载规划×研发商业闭环数据失败'),
       );
     } finally {
       if (seq === reqSeqRef.current) setLoading(false);
@@ -144,7 +142,7 @@ export const CommercialLoopPanel: React.FC<CommercialLoopPanelProps> = ({
         setSelectedProjectCode(input.project_code);
         await loadAll();
       } catch (err) {
-        setErrorBanner(err instanceof Error ? err.message : '创建商业论证失败');
+        setErrorBanner(errorText(err, '创建商业论证失败'));
       } finally {
         setBusy(false);
       }
@@ -160,7 +158,7 @@ export const CommercialLoopPanel: React.FC<CommercialLoopPanelProps> = ({
         await api.freezeBusinessCase(record.id, { lock_version: record.lock_version });
         await loadAll();
       } catch (err) {
-        setErrorBanner(err instanceof Error ? err.message : '冻结商业论证基线失败');
+        setErrorBanner(errorText(err, '冻结商业论证基线失败'));
       } finally {
         setBusy(false);
       }
@@ -176,7 +174,7 @@ export const CommercialLoopPanel: React.FC<CommercialLoopPanelProps> = ({
         await api.createRoadmapDep(input);
         await loadAll();
       } catch (err) {
-        setErrorBanner(err instanceof Error ? err.message : '新增跨项目依赖失败');
+        setErrorBanner(errorText(err, '新增跨项目依赖失败'));
       } finally {
         setBusy(false);
       }
@@ -192,7 +190,7 @@ export const CommercialLoopPanel: React.FC<CommercialLoopPanelProps> = ({
         await api.deleteRoadmapDep(id);
         await loadAll();
       } catch (err) {
-        setErrorBanner(err instanceof Error ? err.message : '移除跨项目依赖失败');
+        setErrorBanner(errorText(err, '移除跨项目依赖失败'));
       } finally {
         setBusy(false);
       }
@@ -208,7 +206,7 @@ export const CommercialLoopPanel: React.FC<CommercialLoopPanelProps> = ({
         await api.createPostLaunchReview(input);
         await loadAll();
       } catch (err) {
-        setErrorBanner(err instanceof Error ? err.message : '保存上市后复盘失败');
+        setErrorBanner(errorText(err, '保存上市后复盘失败'));
       } finally {
         setBusy(false);
       }

@@ -1,3 +1,6 @@
+import { errorText } from '../api/feedback';
+import { Checkbox } from '@soundworkbench/workbench-kit/patterns';
+import { Textarea } from '@soundworkbench/workbench-kit/patterns';
 import { RdSelect } from '../ui/RdSelect';
 import React from 'react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
@@ -357,7 +360,7 @@ export function PlmEcrDetailContent({
         <div className="cs-node-row">
           <div className="plm-field">
             <label htmlFor="plmEcrEvalNote">评估结论 / 审批说明</label>
-            <textarea
+            <Textarea
               id="plmEcrEvalNote"
               className="plm-textarea"
               rows={2}
@@ -566,7 +569,7 @@ export function PlmNewEcrFormContent({
         submitImmediately,
       });
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : '发起 ECR 失败');
+      setErrorMsg(errorText(err, '发起 ECR 失败'));
     }
   };
 
@@ -700,7 +703,7 @@ export function PlmNewEcrFormContent({
 
       <div className="plm-field">
         <label htmlFor="plmNewEcrNote">变更原因与技术方案简述</label>
-        <textarea
+        <Textarea
           id="plmNewEcrNote"
           className="plm-textarea"
           rows={3}
@@ -711,10 +714,9 @@ export function PlmNewEcrFormContent({
       </div>
 
       <label className="cs-switch-wrap">
-        <input
-          type="checkbox"
+        <Checkbox
           checked={submitImmediately}
-          onChange={(e) => setSubmitImmediately(e.target.checked)}
+          onCheckedChange={(next) => setSubmitImmediately(next === true)}
         />
         <span>创建后立即进入跨部门评估</span>
       </label>

@@ -1,3 +1,4 @@
+import { Button, Input } from '@soundworkbench/workbench-kit/patterns';
 import { RdSelect } from '../ui/RdSelect';
 import React from 'react';
 import { WorkbenchPage } from './WorkbenchPage';
@@ -19,44 +20,17 @@ export function CommandPaletteTrigger({
 }) {
   if (!onOpen) return null;
   return (
-    <button
-      type="button"
+    <Button variant="outline"
       data-cmdk-trigger="true"
       aria-label="打开全局命令面板 (Cmd+K)"
       title="全局快速检索与跳转 (⌘K / Ctrl+K)"
       onClick={onOpen}
-      style={{
-        display: 'inline-flex',
-        alignItems: 'center',
-        gap: 6,
-        height: 30,
-        padding: '0 10px',
-        borderRadius: 999,
-        border: '1px solid var(--cs-border-subtle)',
-        background: 'var(--cs-surface)',
-        color: 'var(--cs-muted)',
-        fontSize: 12,
-        fontWeight: 500,
-        cursor: 'pointer',
-        whiteSpace: 'nowrap',
-      }}
+      className="rd-shortcut"
     >
-      <Search size={13} strokeWidth={1.75} aria-hidden="true" />
+      <Search size={13} aria-hidden="true" />
       <span>搜索</span>
-      <kbd
-        style={{
-          fontSize: 11,
-          fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
-          padding: '1px 5px',
-          borderRadius: 4,
-          border: '1px solid var(--cs-border-subtle)',
-          background: 'var(--cs-subtle)',
-          color: 'var(--cs-text-heading)',
-        }}
-      >
-        ⌘K
-      </kbd>
-    </button>
+      <kbd>⌘K</kbd>
+    </Button>
   );
 }
 
@@ -335,7 +309,7 @@ export function DomainPage(props: DomainPageProps) {
             ...(curLine?.families ?? []).map((f) => ({ value: f.code, label: f.name })),
           ]}
         />
-        <input
+        <Input
           className="cs-search"
           id="ptSearch"
           type="search"

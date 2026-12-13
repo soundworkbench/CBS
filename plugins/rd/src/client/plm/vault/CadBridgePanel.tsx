@@ -1,3 +1,4 @@
+import { errorText } from '../../api/feedback';
 import React, { useState } from 'react';
 import { exportPlmCadBridge } from '../plmApi.js';
 import type { PlmCadBridgeExportFormat } from '../../../shared/plm/index.js';
@@ -52,7 +53,7 @@ export function CadBridgePanel({ onOpenCadImport, onToast }: CadBridgePanelProps
       triggerBlobDownload(blob, res.fileName);
       onToast?.(`已导出 ${res.fileName}（${res.rowCount} 条 SAP 器件）`);
     } catch (err) {
-      onToast?.(err instanceof Error ? err.message : '器件库导出失败');
+      onToast?.(errorText(err, '器件库导出失败'));
     } finally {
       setExportingFormat(null);
     }

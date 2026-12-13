@@ -1,3 +1,4 @@
+import { errorText } from '../api/feedback';
 import { RdSelect } from '../ui/RdSelect';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Filter, Play, RotateCcw, Search, Sparkles } from 'lucide-react';
@@ -100,7 +101,7 @@ export const ParametricSearchPanel: React.FC<ParametricSearchPanelProps> = ({
         setRows(res.rows);
         setTotal(res.total);
       } catch (err: any) {
-        setError(err?.message || '参数化选型检索失败');
+        setError(errorText(err, '参数化选型检索失败'));
       } finally {
         setSearching(false);
       }
@@ -123,7 +124,7 @@ export const ParametricSearchPanel: React.FC<ParametricSearchPanelProps> = ({
         await runSearch(cat, {}, '', '');
       })
       .catch((err: any) => {
-        if (active) setError(err?.message || '加载参数分类树失败');
+        if (active) setError(errorText(err, '加载参数分类树失败'));
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -180,7 +181,7 @@ export const ParametricSearchPanel: React.FC<ParametricSearchPanelProps> = ({
           await runSearch(selectedCategory, filterDrafts, reuseGrade, keyword);
         }
       } catch (err: any) {
-        setError(err?.message || '批量自动解析 SAP 物料失败');
+        setError(errorText(err, '批量自动解析 SAP 物料失败'));
       } finally {
         setBatchRunning(false);
       }

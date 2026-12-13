@@ -1,3 +1,4 @@
+import { errorText } from '../api/feedback';
 import { Overlay } from '../ui/Overlay';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -143,7 +144,7 @@ export function CommandPaletteModal({
         setActiveIndex(0);
       } catch (err: any) {
         if (reqSeqRef.current !== seq) return;
-        setErrorMsg(err?.message || '快捷检索失败，请稍后重试');
+        setErrorMsg(errorText(err, '快捷检索失败，请稍后重试'));
       } finally {
         if (reqSeqRef.current === seq) {
           setLoading(false);

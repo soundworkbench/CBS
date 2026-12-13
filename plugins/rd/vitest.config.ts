@@ -6,6 +6,6 @@ export default defineConfig({
     alias: { '@nocobase/client': fileURLToPath(new URL('./tests/fixtures/nocobase-client.ts', import.meta.url)) },
     environment: 'node',
     include: ['tests/**/*.test.{ts,tsx}'],
-    setupFiles: ['./tests/fixtures/vault-temp-setup.ts'],
+    setupFiles: ['./tests/fixtures/dom.ts', './tests/fixtures/vault-temp-setup.ts'],
   },
 });

@@ -1,3 +1,4 @@
+import { errorText } from '../api/feedback';
 import React, { useCallback, useEffect, useState } from 'react';
 import type { APIClientLike } from '@nocobase/client';
 import { RefreshCw } from 'lucide-react';
@@ -160,7 +161,7 @@ export function InsightsReconcileBar({
         setCooldownSec(Number.isFinite(rem) && rem > 0 ? rem : 60);
         setFeedback({ tone: 'info', text: err.message });
       } else {
-        const msg = err instanceof Error ? err.message : '三源对账执行失败，请稍后重试';
+        const msg = errorText(err, '三源对账执行失败，请稍后重试');
         setFeedback({ tone: 'danger', text: msg });
       }
     } finally {

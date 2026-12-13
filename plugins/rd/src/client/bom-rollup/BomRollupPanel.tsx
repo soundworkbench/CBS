@@ -1,3 +1,4 @@
+import { errorText } from '../api/feedback';
 import { RdSelect } from '../ui/RdSelect';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import type { APIClientLike } from '@nocobase/client';
@@ -92,7 +93,7 @@ export const BomRollupPanel: React.FC<BomRollupPanelProps> = ({
         setRollup(res);
         setProductInput(trimmed);
       } catch (err: any) {
-        setError(err?.message || 'BOM 成本卷算加载失败');
+        setError(errorText(err, 'BOM 成本卷算加载失败'));
       } finally {
         setLoading(false);
       }
@@ -121,7 +122,7 @@ export const BomRollupPanel: React.FC<BomRollupPanelProps> = ({
       setNotice('已保存整机目标成本与 BOM 风险热力快照');
       void loadTargets();
     } catch (err: any) {
-      setError(err?.message || '保存快照失败');
+      setError(errorText(err, '保存快照失败'));
     } finally {
       setSavingSnapshot(false);
     }
@@ -137,7 +138,7 @@ export const BomRollupPanel: React.FC<BomRollupPanelProps> = ({
       await runRollup(input.product_sap_code);
       void loadTargets();
     } catch (err: any) {
-      setModalError(err?.message || '保存整机目标成本失败');
+      setModalError(errorText(err, '保存整机目标成本失败'));
     } finally {
       setModalSubmitting(false);
     }
@@ -154,7 +155,7 @@ export const BomRollupPanel: React.FC<BomRollupPanelProps> = ({
         await runRollup(rollup.summary.product_sap_code);
       }
     } catch (err: any) {
-      setModalError(err?.message || '保存物料工程参考价失败');
+      setModalError(errorText(err, '保存物料工程参考价失败'));
     } finally {
       setModalSubmitting(false);
     }

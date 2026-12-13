@@ -1,6 +1,8 @@
+import { errorText } from '../api/feedback';
+import { Textarea } from '@soundworkbench/workbench-kit/patterns';
 import { Overlay } from '../ui/Overlay';
 import { TabList } from '../ui/TabList';
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useId, useRef, useState } from 'react';
 import type { APIClientLike } from '@nocobase/client';
 import { CheckCircle2, Download, FileSpreadsheet, ShieldAlert, Upload, X } from 'lucide-react';
 import type {
@@ -109,6 +111,7 @@ export function QualityBulkImportModal({
   onImportAvl,
 }: QualityBulkImportModalProps) {
   useWave2OpsAuth(apiClient);
+  const titleId = useId();
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [kind, setKind] = useState<BulkImportKind>(defaultKind);
@@ -174,7 +177,7 @@ export function QualityBulkImportModal({
       setPreview(result);
       setStep('preview');
     } catch (err: unknown) {
-      setErrorMsg(err instanceof Error ? err.message : '预检核验失败，请检查 CSV 格式');
+      setErrorMsg(errorText(err, '预检核验失败，请检查 CSV 格式'));
     } finally {
       setBusy(false);
     }
@@ -190,7 +193,7 @@ export function QualityBulkImportModal({
       setStep('done');
       onImported?.(result);
     } catch (err: unknown) {
-      setErrorMsg(err instanceof Error ? err.message : '确认落库失败，请稍后重试');
+      setErrorMsg(errorText(err, '确认落库失败，请稍后重试'));
     } finally {
       setBusy(false);
     }
@@ -206,7 +209,7 @@ export function QualityBulkImportModal({
   return (
     <Overlay
       onRequestClose={handleClose} canClose={() => !(busy)} protectChanges dismissOnBackdrop
-      aria-label="质量合规与采购 AVL 批量导入"
+      aria-labelledby={titleId}
       data-wave2-bulk-import-modal="true"
       style={OVERLAY_STYLE}
     >
@@ -223,7 +226,7 @@ export function QualityBulkImportModal({
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <FileSpreadsheet size={16} strokeWidth={1.8} color={WAVE2_TOKENS.brand} />
-            <strong style={{ fontSize: 15, fontWeight: 600 }}>
+            <strong id={titleId} style={{ fontSize: 15, fontWeight: 600 }}>
               质量合规与采购 AVL 批量导入
             </strong>
           </div>
@@ -460,7 +463,7 @@ export function QualityBulkImportModal({
                 </span>
               </div>
 
-              <textarea
+              <Textarea
                 data-testid="csv-text-input"
                 aria-label="CSV 数据内容"
                 rows={8}

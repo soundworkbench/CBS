@@ -1,3 +1,4 @@
+import { errorText } from '../api/feedback';
 import { RdSelect } from '../ui/RdSelect';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAPIClient } from '@nocobase/client';
@@ -79,7 +80,7 @@ export function RdRoadmapBlock() {
         if (active) setSnapshot(data);
       })
       .catch((err) => {
-        if (active) setError(err instanceof Error ? err.message : '加载研发项目失败');
+        if (active) setError(errorText(err, '加载研发项目失败'));
       });
     return () => {
       active = false;

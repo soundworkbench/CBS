@@ -1,3 +1,4 @@
+import { errorText } from '../api/feedback';
 import { RdSelect } from '../ui/RdSelect';
 import React, { useCallback, useEffect, useState } from 'react';
 import { Plus, RefreshCw, Search } from 'lucide-react';
@@ -95,7 +96,7 @@ export function IntelIntakePanel({
       setAvgScore(res.avgWeightedScore);
       setCountsByStatus(res.countsByStatus);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : '加载上游洞察情报失败');
+      setErrorMsg(errorText(err, '加载上游洞察情报失败'));
     } finally {
       setLoading(false);
     }
@@ -151,7 +152,7 @@ export function IntelIntakePanel({
         await loadSignals();
       }
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : '同步洞察中心失败');
+      setErrorMsg(errorText(err, '同步洞察中心失败'));
     } finally {
       setSyncing(false);
     }
@@ -166,7 +167,7 @@ export function IntelIntakePanel({
       onToast?.(`已录入情报 ${created.signal_code}`);
       await loadSignals();
     } catch (err) {
-      setModalError(err instanceof Error ? err.message : '录入情报失败');
+      setModalError(errorText(err, '录入情报失败'));
     } finally {
       setSavingModal(false);
     }
@@ -191,7 +192,7 @@ export function IntelIntakePanel({
       onToast?.(`${updated.signal_code} 综合价值分已更新为 ${updated.weighted_score.toFixed(1)}`);
       await loadSignals();
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : '更新价值评分失败');
+      setErrorMsg(errorText(err, '更新价值评分失败'));
     } finally {
       setBusyRowId(null);
     }
@@ -215,7 +216,7 @@ export function IntelIntakePanel({
       onToast?.(msg);
       await loadSignals();
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : '一键转化失败');
+      setErrorMsg(errorText(err, '一键转化失败'));
     } finally {
       setBusyRowId(null);
     }

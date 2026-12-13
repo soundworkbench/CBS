@@ -1,3 +1,5 @@
+import { errorText } from '../api/feedback';
+import { useDraft } from '../hooks/useDraft';
 import { dismissOverlayFromButton, requestOverlayDismiss } from '../ui/overlayStack';
 /**
  * Right-hand Editable Node Drawer for Native IPD Workflow Nodes.
@@ -96,9 +98,13 @@ export function EditableNodeDrawer({
   useNocoBaseIpdAuth(apiClient);
 
   const [localNode, setLocalNode] = useState<IpdWorkflowNodeDetail | null>(node);
-  const [plannedEndDraft, setPlannedEndDraft] = useState(node?.plannedEnd ?? '');
-  const [actualEndDraft, setActualEndDraft] = useState(node?.actualEnd ?? '');
-  const [commentText, setCommentText] = useState('');
+  const entity = JSON.stringify([node?.projectWorkItemId, node?.nodeKey]);
+  const dates = useDraft(`ipd:dates:${entity}:${node?.lockVersion}`, {
+    plannedEndDraft: node?.plannedEnd ?? '', actualEndDraft: node?.actualEnd ?? '',
+  });
+  const comment = useDraft(`ipd:comment:${entity}`, { commentText: '' });
+  const { plannedEndDraft, actualEndDraft } = dates.value;
+  const { commentText } = comment.value;
   const [isWritingNode, setIsWritingNode] = useState(false);
   const [isPostingComment, setIsPostingComment] = useState(false);
   const [conflictState, setConflictState] = useState<{
@@ -125,11 +131,8 @@ export function EditableNodeDrawer({
   useEffect(() => {
     setLocalNode(node);
     latestNodeRef.current = node;
-    setPlannedEndDraft(node?.plannedEnd ?? '');
-    setActualEndDraft(node?.actualEnd ?? '');
     setConflictState(null);
     setErrorBanner(null);
-    setCommentText('');
     writeInFlightRef.current = false;
     postingCommentRef.current = false;
     setIsWritingNode(false);
@@ -161,12 +164,11 @@ export function EditableNodeDrawer({
       latestNodeRef.current = next;
       setLocalNode(next);
       if (syncDateDrafts) {
-        setPlannedEndDraft(next.plannedEnd ?? '');
-        setActualEndDraft(next.actualEnd ?? '');
+        dates.clear({ plannedEndDraft: next.plannedEnd ?? '', actualEndDraft: next.actualEnd ?? '' });
       }
       onNodeUpdated?.(next);
     },
-    [onNodeUpdated],
+    [onNodeUpdated, dates.clear],
   );
 
   const handleMutationError = useCallback(
@@ -204,7 +206,7 @@ export function EditableNodeDrawer({
       if (isMountedRef.current) setConflictState(null);
     } catch (err: unknown) {
       if (isMountedRef.current) {
-        setErrorBanner(err instanceof Error ? err.message : '刷新节点状态失败，请稍后重试。');
+        setErrorBanner(errorText(err, '刷新节点状态失败，请稍后重试。'));
       }
     } finally {
       if (isMountedRef.current) setIsRefreshing(false);
@@ -395,7 +397,7 @@ export function EditableNodeDrawer({
         mentionRoles,
         sourceChannel: 'workbench',
       });
-      if (isMountedRef.current) setCommentText('');
+      comment.clear({ commentText: '' });
       applyForSameNode(sentProjectId, sentNodeKey, (prev) => ({
         ...prev,
         comments: [...prev.comments, res.comment],
@@ -403,13 +405,13 @@ export function EditableNodeDrawer({
       }));
     } catch (err: unknown) {
       if (isMountedRef.current) {
-        setErrorBanner(err instanceof Error ? err.message : '提交评论失败。');
+        setErrorBanner(errorText(err, '提交评论失败。'));
       }
     } finally {
       postingCommentRef.current = false;
       if (isMountedRef.current) setIsPostingComment(false);
     }
-  }, [commentText, api, applyForSameNode]);
+  }, [commentText, comment.clear, api, applyForSameNode]);
 
   const handleApplyConflictSnapshot = useCallback(() => {
     const latest = conflictState?.latestNode;
@@ -527,8 +529,8 @@ export function EditableNodeDrawer({
               void handleFieldPatch({ status: nextStatus })
             }
             onChangeRole={(nextRole) => void handleFieldPatch({ ownerRole: nextRole })}
-            onChangePlannedEndDraft={setPlannedEndDraft}
-            onChangeActualEndDraft={setActualEndDraft}
+            onChangePlannedEndDraft={plannedEndDraft => dates.update({ plannedEndDraft })}
+            onChangeActualEndDraft={actualEndDraft => dates.update({ actualEndDraft })}
             onCommitDate={commitDateDraft}
             onOpenTrGate={onOpenTrGate}
             onOpenFeishuCard={onOpenFeishuCard}
@@ -568,9 +570,9 @@ export function EditableNodeDrawer({
             commentText={commentText}
             isReadonly={isReadonly}
             isPosting={isPostingComment}
-            onChangeComment={setCommentText}
+            onChangeComment={commentText => comment.update({ commentText })}
             onInsertMention={(chipLabel) =>
-              setCommentText((prev) => `${chipLabel} ${prev}`.trimStart())
+              comment.update({ commentText: `${chipLabel} ${commentText}`.trimStart() })
             }
             onPostComment={handlePostComment}
           />

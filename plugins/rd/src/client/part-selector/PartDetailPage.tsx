@@ -1,3 +1,5 @@
+import { errorText } from '../api/feedback';
+import { Checkbox } from '@soundworkbench/workbench-kit/patterns';
 import { numericCell, ScrollableTable, Skeleton } from '../ui/WorkbenchDensity';
 import { TabList } from '../ui/TabList';
 import React, { useEffect, useId, useRef, useState, type ReactNode } from 'react';
@@ -70,7 +72,7 @@ function LoadedPartDetail({
       const rows = await api.similar(part.sapCode, picked);
       if (similarRequest.current === request) setSimilar(rows);
     } catch (error) {
-      if (similarRequest.current === request) setSimilarError(error instanceof Error ? error.message : '无法检索替代料');
+      if (similarRequest.current === request) setSimilarError(errorText(error, '无法检索替代料'));
     } finally {
       if (similarRequest.current === request) setSimilarBusy(false);
     }
@@ -102,8 +104,8 @@ function LoadedPartDetail({
     </div>
     <DetailTable columns={['选择', '参数', '规格值']} empty="暂无结构化规格"
       rows={part.parameters.map(({ key, label, value }) => [
-        <input type="checkbox" style={s.checkbox} aria-label={label} checked={picked.includes(key)}
-          disabled={picked.length === 6 && !picked.includes(key)} onChange={() => toggleParam(key)} />,
+        <Checkbox style={s.checkbox} aria-label={label} checked={picked.includes(key)}
+          disabled={picked.length === 6 && !picked.includes(key)} onCheckedChange={() => toggleParam(key)} />,
         label, value,
       ])} />
     {similarError && <p role="alert" style={s.error}>{similarError}</p>}
@@ -246,7 +248,7 @@ export function PartDetailPage({
         if (active) setState((previous) => ({
           code: sapCode,
           detail: previous?.code === sapCode ? previous.detail : undefined,
-          error: error instanceof Error ? error.message : '物料详情暂不可用',
+          error: errorText(error, '物料详情暂不可用'),
         }));
       });
     return () => { active = false; };

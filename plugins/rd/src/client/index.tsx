@@ -5,7 +5,9 @@ import React from 'react';
 import { Plugin } from '@nocobase/client';
 import { Button, Tooltip } from 'antd';
 import { Layers } from 'lucide-react';
-import { RdWorkbenchApp } from './components/RdWorkbenchApp';
+import { confirmedViewer } from './viewer';
+import { refreshOverview } from './api/overviewCache';
+import { RdWorkbenchApp, preloadRoute } from './components/RdWorkbenchApp';
 import { deferPanel } from './deferPanel';
 
 const CreateProjectWizard = deferPanel(() => import('./ipd').then(m => m.CreateProjectWizard));
@@ -117,7 +119,17 @@ export class PluginRdWorkbenchClient extends Plugin {
     const shell = typeof window === 'undefined'
       ? undefined
       : (window as Window & { __SW_WORKBENCH_SHELL__?: RdShellRegistry }).__SW_WORKBENCH_SHELL__;
-    registerRdNavigation(shell);
+    registerRdNavigation(shell, shell?.viewerV1 ? {
+      async prefetch(path) {
+        const viewer = shell.viewerV1?.getSnapshot();
+        const pathname = path.split(/[?#]/, 1)[0];
+        if (!viewer || !confirmedViewer(viewer) || !viewer.permissions.includes(pathname)) return;
+        await Promise.all([
+          preloadRoute(pathname),
+          hostApiClient && refreshOverview(viewer, hostApiClient),
+        ]);
+      },
+    } : {});
 
     // 1. Register dedicated /rd-workbench and /rd-workbench/:tab routes
     if (this.app?.router && typeof this.app.router.add === 'function') {

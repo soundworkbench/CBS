@@ -1,3 +1,4 @@
+import { errorText } from '../api/feedback';
 import { RdSelect } from '../ui/RdSelect';
 import React, { useState } from 'react';
 import {
@@ -101,7 +102,7 @@ export function CadPilotTab({
       setNotes('');
       setShowRegForm(false);
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : '登记实机工位失败');
+      setFormError(errorText(err, '登记实机工位失败'));
     } finally {
       setSaving(false);
     }

@@ -374,7 +374,7 @@ describe('AccessControlPanel 4-tab workflow & role-aware protection', () => {
     const builderCheckbox = container.querySelector<HTMLInputElement>('input[type="checkbox"]');
     expect(builderCheckbox?.checked).toBe(true);
     await act(async () => {
-      builderCheckbox!.click();
+      (builderCheckbox!.previousElementSibling as HTMLButtonElement).click();
     });
     expect(container.querySelector('[data-testid="last-builder-lockout-hint"]')).not.toBeNull();
 

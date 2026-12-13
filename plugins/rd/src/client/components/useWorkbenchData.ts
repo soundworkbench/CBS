@@ -1,3 +1,6 @@
+import { useViewer } from '../viewer';
+import { canceled, errorText } from '../api/feedback';
+import { cachedOverview, refreshOverview, refreshSnapshot } from '../api/overviewCache';
 import { isOverlayTop, requestOverlayDismiss } from '../ui/overlayStack';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { APIClientLike } from '@nocobase/client';
@@ -9,9 +12,7 @@ import type {
 import { injectAllWorkbenchApiClients } from '../api/injectAllApiClients';
 import {
   fetchInsightsList,
-  fetchPlanningBundle,
   fetchProjectRefreshStatus,
-  fetchRdSnapshot,
   PlmApiError,
   triggerProjectRefresh,
 } from '../api/workbenchApi';
@@ -31,13 +32,15 @@ export function useWorkbenchData({
   onDefaultProjectId,
   showToast,
 }: UseWorkbenchDataArgs) {
-  const [snapshot, setSnapshot] = useState<RdSnapshotResponse | null>(null);
-  const [planning, setPlanning] = useState<PlanningBundleResponse | null>(null);
+  const viewer = useViewer();
+  const [initial] = useState(() => cachedOverview(viewer));
+  const [snapshot, setSnapshot] = useState<RdSnapshotResponse | null>(initial?.snapshot ?? null);
+  const [planning, setPlanning] = useState<PlanningBundleResponse | null>(initial?.planning ?? null);
   const [insightsBadgeCount, setInsightsBadgeCount] = useState<number>(0);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [authRequired, setAuthRequired] = useState<boolean>(false);
   const [redirectingAuth, setRedirectingAuth] = useState<boolean>(() =>
-    shouldSilentRedirectToSignin(apiClient as any),
+    !viewer && shouldSilentRedirectToSignin(apiClient),
   );
   const [refreshingProject, setRefreshingProject] = useState<boolean>(false);
   const pollTimerRef = useRef<number | null>(null);
@@ -45,7 +48,7 @@ export function useWorkbenchData({
   const loadData = useCallback(async () => {
     setLoadError(null);
     setAuthRequired(false);
-    if (shouldSilentRedirectToSignin(apiClient as any)) {
+    if (!viewer && shouldSilentRedirectToSignin(apiClient)) {
       setRedirectingAuth(true);
       if (typeof window !== 'undefined') {
         window.location.replace(buildSigninRedirectUrl());
@@ -55,10 +58,8 @@ export function useWorkbenchData({
     setRedirectingAuth(false);
     try {
       injectAllWorkbenchApiClients(apiClient);
-      const [rdSnap, planBundle] = await Promise.all([
-        fetchRdSnapshot(),
-        fetchPlanningBundle(),
-      ]);
+      const [rdSnap, planBundle] = await refreshOverview(viewer, apiClient);
+      if (viewer && !viewer.isCurrent()) return;
       setSnapshot(rdSnap);
       setPlanning(planBundle);
       fetchInsightsList({ includeLiveAlerts: false })
@@ -69,13 +70,14 @@ export function useWorkbenchData({
         onDefaultProjectId(rich[0]!.id);
       }
     } catch (err) {
+      if (canceled(err) || (viewer && !viewer.isCurrent())) return;
       if (err instanceof PlmApiError && (err.status === 401 || err.status === 403)) {
         setAuthRequired(true);
       } else {
-        setLoadError(err instanceof Error ? err.message : '数据加载失败');
+        if (!cachedOverview(viewer)) setLoadError(errorText(err, '数据加载失败'));
       }
     }
-  }, [apiClient, onDefaultProjectId]);
+  }, [apiClient, onDefaultProjectId, viewer]);
 
   useEffect(() => {
     void loadData();
@@ -86,11 +88,11 @@ export function useWorkbenchData({
 
   const refreshSnapshotOnly = useCallback(async () => {
     try {
-      setSnapshot(await fetchRdSnapshot());
+      setSnapshot(await refreshSnapshot(viewer, apiClient, true));
     } catch {
       // non-fatal background refresh
     }
-  }, []);
+  }, [viewer, apiClient]);
 
   const refreshCurrentProject = useCallback(
     async (currentProject: RdProject | undefined) => {
@@ -99,7 +101,7 @@ export function useWorkbenchData({
       if (currentProject.source === 'native' || targetId.startsWith('NAT-')) {
         setRefreshingProject(true);
         try {
-          setSnapshot(await fetchRdSnapshot());
+          setSnapshot(await refreshSnapshot(viewer, apiClient, true));
           showToast('已刷新原生 IPD 项目最新状态');
         } catch {
           showToast('刷新原生项目状态失败，请稍后重试');
@@ -122,7 +124,7 @@ export function useWorkbenchData({
           try {
             const st = await fetchProjectRefreshStatus(targetId);
             if (st.request?.status === 'done') {
-              setSnapshot(await fetchRdSnapshot());
+              setSnapshot(await refreshSnapshot(viewer, apiClient, true));
               setRefreshingProject(false);
               showToast('当前项目流程已同步最新状态');
               return;
@@ -144,7 +146,7 @@ export function useWorkbenchData({
         showToast('提交刷新请求失败，请稍后重试');
       }
     },
-    [refreshingProject, showToast],
+    [refreshingProject, showToast, viewer, apiClient],
   );
 
   return {

@@ -1,3 +1,4 @@
+import { errorText } from '../api/feedback';
 import { TabList } from '../ui/TabList';
 import React, { useCallback, useEffect, useState } from 'react';
 import type { APIClientLike } from '@nocobase/client';
@@ -116,7 +117,7 @@ export const CbbTrlScorePanel: React.FC<CbbTrlScorePanelProps> = ({
       const res = await fetcher({});
       setSnapshots(res.items);
     } catch (err: any) {
-      setBannerError(err?.message || '加载 BOM 复用率评审快照失败');
+      setBannerError(errorText(err, '加载 BOM 复用率评审快照失败'));
     } finally {
       setSnapshotsLoading(false);
     }
@@ -134,7 +135,7 @@ export const CbbTrlScorePanel: React.FC<CbbTrlScorePanelProps> = ({
       });
       setTrlData(res);
     } catch (err: any) {
-      setBannerError(err?.message || '加载核心技术 TRL 成熟度台账失败');
+      setBannerError(errorText(err, '加载核心技术 TRL 成熟度台账失败'));
     } finally {
       setTrlLoading(false);
     }
@@ -154,7 +155,7 @@ export const CbbTrlScorePanel: React.FC<CbbTrlScorePanelProps> = ({
       });
       setScore(result);
     } catch (err: any) {
-      setBannerError(err?.message || '整机 BOM CBB 复用率打分失败');
+      setBannerError(errorText(err, '整机 BOM CBB 复用率打分失败'));
     } finally {
       setScoring(false);
     }
@@ -178,7 +179,7 @@ export const CbbTrlScorePanel: React.FC<CbbTrlScorePanelProps> = ({
         `已为整机 ${saved.snapshot.productSapCode} 保存 TR2/TR3 通用化评审快照（评级 ${saved.snapshot.reuseGrade}）`,
       );
     } catch (err: any) {
-      setBannerError(err?.message || '保存评审快照失败');
+      setBannerError(errorText(err, '保存评审快照失败'));
     } finally {
       setSavingSnapshot(false);
     }
@@ -194,7 +195,7 @@ export const CbbTrlScorePanel: React.FC<CbbTrlScorePanelProps> = ({
       const res = await checker(code);
       setBottleneckResult(res);
     } catch (err: any) {
-      setBannerError(err?.message || '反查项目核心技术 TRL 短板失败');
+      setBannerError(errorText(err, '反查项目核心技术 TRL 短板失败'));
     } finally {
       setBottleneckLoading(false);
     }
@@ -211,7 +212,7 @@ export const CbbTrlScorePanel: React.FC<CbbTrlScorePanelProps> = ({
         setBannerNotice(`已创建核心技术「${created.techCode}」TRL ${created.currentTrl} 评估`);
         await loadTrlList();
       } catch (err: any) {
-        setModalError(err?.message || '创建核心技术 TRL 评估失败');
+        setModalError(errorText(err, '创建核心技术 TRL 评估失败'));
       } finally {
         setModalSubmitting(false);
       }
@@ -231,7 +232,7 @@ export const CbbTrlScorePanel: React.FC<CbbTrlScorePanelProps> = ({
         setBannerNotice(`已更新核心技术「${updated.techCode}」至 TRL ${updated.currentTrl}`);
         await loadTrlList();
       } catch (err: any) {
-        setModalError(err?.message || '更新核心技术 TRL 评估失败');
+        setModalError(errorText(err, '更新核心技术 TRL 评估失败'));
       } finally {
         setModalSubmitting(false);
       }

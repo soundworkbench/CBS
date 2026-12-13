@@ -1,3 +1,5 @@
+import { errorText } from '../api/feedback';
+import { useDraft } from '../hooks/useDraft';
 import { RdSelect } from '../ui/RdSelect';
 import React from 'react';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
@@ -64,12 +66,15 @@ export function PlmPartRequestDrawer({
   const [subTab, setSubTab] = useState<'create' | 'list'>('create');
 
   // Form state
-  const [productType, setProductType] = useState<PlmPartRequestProductType>('ROH');
-  const [proposedName, setProposedName] = useState('');
-  const [spec, setSpec] = useState('');
-  const [productGroup, setProductGroup] = useState('');
-  const [baseUnit, setBaseUnit] = useState('EA');
-  const [reuseGrade, setReuseGrade] = useState<PlmReuseLevel>('专用件');
+  const draft = useDraft('plm:part-request', {
+    productType: 'ROH' as PlmPartRequestProductType,
+    proposedName: '',
+    spec: '',
+    productGroup: '',
+    baseUnit: 'EA',
+    reuseGrade: '专用件' as PlmReuseLevel,
+  });
+  const { productType, proposedName, spec, productGroup, baseUnit, reuseGrade } = draft.value;
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -95,7 +100,7 @@ export function PlmPartRequestDrawer({
       const res = await fetchPlmPartRequests();
       setRequests(res.items ?? []);
     } catch (err) {
-      onToast?.(err instanceof Error ? err.message : '加载申请列表失败');
+      onToast?.(errorText(err, '加载申请列表失败'));
     } finally {
       setLoadingList(false);
     }
@@ -154,14 +159,12 @@ export function PlmPartRequestDrawer({
         reuseGrade,
       });
       setRequests((prev) => [res.request, ...prev]);
-      setProposedName('');
-      setSpec('');
-      setProductGroup('');
+      draft.clear({ ...draft.value, proposedName: '', spec: '', productGroup: '' });
       setSimilarHits([]);
       setSubTab('list');
       onToast?.(`已提交新料申请 ${res.request.requestNo}（预编 ${res.request.generatedSapCode}）`);
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : '提交申请失败');
+      setFormError(errorText(err, '提交申请失败'));
     } finally {
       setSubmitting(false);
     }
@@ -193,7 +196,7 @@ export function PlmPartRequestDrawer({
       if (err instanceof PlmApiError && err.status === 403 && err.code === 'SOD_VIOLATION') {
         setSodTarget({ requestNo, decision, message: err.message });
       } else {
-        onToast?.(err instanceof Error ? err.message : '审批操作失败');
+        onToast?.(errorText(err, '审批操作失败'));
       }
     } finally {
       setBusyReqNo(null);
@@ -234,7 +237,7 @@ export function PlmPartRequestDrawer({
                 className="cs-select"
                 style={{ width: '100%' }}
                 value={productType}
-                onValueChange={(nextValue) => setProductType(nextValue as PlmPartRequestProductType)}
+                onValueChange={(nextValue) => draft.update({ productType: nextValue as PlmPartRequestProductType })}
                 options={PRODUCT_TYPE_OPTIONS.map((opt) => ({ value: opt.value, label: opt.label }))}
               />
             </div>
@@ -245,7 +248,7 @@ export function PlmPartRequestDrawer({
                 className="cs-select"
                 style={{ width: '100%' }}
                 value={reuseGrade}
-                onValueChange={(nextValue) => setReuseGrade(nextValue as PlmReuseLevel)}
+                onValueChange={(nextValue) => draft.update({ reuseGrade: nextValue as PlmReuseLevel })}
                 options={REUSE_OPTIONS.map((opt) => ({ value: opt, label: opt }))}
               />
             </div>
@@ -260,7 +263,7 @@ export function PlmPartRequestDrawer({
               required
               placeholder="例如：MEMS 数字麦克风模组 / 铝合金防爆外壳"
               value={proposedName}
-              onChange={(e) => setProposedName(e.target.value)}
+              onChange={(e) => draft.update({ proposedName: e.target.value })}
             />
           </div>
 
@@ -273,7 +276,7 @@ export function PlmPartRequestDrawer({
               required
               placeholder="例如：SNR 65dB, -40~85℃, LGA-6 / 6061-T6 阳极氧化"
               value={spec}
-              onChange={(e) => setSpec(e.target.value)}
+              onChange={(e) => draft.update({ spec: e.target.value })}
             />
           </div>
 
@@ -286,7 +289,7 @@ export function PlmPartRequestDrawer({
                 type="text"
                 placeholder="如 ELEC-MIC / MECH"
                 value={productGroup}
-                onChange={(e) => setProductGroup(e.target.value)}
+                onChange={(e) => draft.update({ productGroup: e.target.value })}
               />
             </div>
             <div className="plm-field">
@@ -296,7 +299,7 @@ export function PlmPartRequestDrawer({
                 className="plm-input"
                 type="text"
                 value={baseUnit}
-                onChange={(e) => setBaseUnit(e.target.value)}
+                onChange={(e) => draft.update({ baseUnit: e.target.value })}
               />
             </div>
           </div>

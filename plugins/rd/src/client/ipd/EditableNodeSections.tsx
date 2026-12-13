@@ -1,3 +1,4 @@
+import { Checkbox } from '@soundworkbench/workbench-kit/patterns';
 /**
  * Sub-sections for EditableNodeDrawer:
  * - PLM Controlled Deliverables binding list
@@ -309,12 +310,11 @@ export function NodeChecklistSection({
               data-testid={`drawer-checklist-row-${item.itemKey}`}
               style={{ ...cardSurfaceStyle, padding: '6px 9px', display: 'flex', alignItems: 'flex-start', gap: '8px', fontSize: '12px', cursor: isReadonly || isAuto ? 'default' : 'pointer' }}
             >
-              <input
-                type="checkbox"
+              <Checkbox
                 data-testid={`drawer-checklist-input-${item.itemKey}`}
                 checked={effectiveChecked}
                 disabled={isReadonly || isAuto || isMutatingNode}
-                onChange={() => onToggleItem(item)}
+                onCheckedChange={() => onToggleItem(item)}
                 style={{ marginTop: '2px' }}
               />
               <span style={{ flex: 1, color: effectiveChecked ? IPD_TOKENS.textMuted : IPD_TOKENS.textPrimary }}>

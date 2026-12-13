@@ -1,3 +1,4 @@
+import { errorText } from '../api/feedback';
 import { RdSelect } from '../ui/RdSelect';
 import { ScrollableTable } from '../ui/WorkbenchDensity';
 import React, { useCallback, useEffect, useState } from 'react';
@@ -77,7 +78,7 @@ export const AccessAuditLogsView: React.FC<AccessAuditLogsViewProps> = ({
       setItems(resp.items);
       setTotal(resp.total);
     } catch (err) {
-      setError(err instanceof Error ? err.message : '加载权限审计台账失败');
+      setError(errorText(err, '加载权限审计台账失败'));
     } finally {
       setLoading(false);
     }

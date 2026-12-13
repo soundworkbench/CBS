@@ -1,3 +1,4 @@
+import { errorText } from '../api/feedback';
 import { RdSelect } from '../ui/RdSelect';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Globe, RefreshCw, Save, Sparkles } from 'lucide-react';
@@ -110,7 +111,7 @@ export const PartParametricForm: React.FC<PartParametricFormProps> = ({
         setDrafts(nextDrafts);
       })
       .catch((err: any) => {
-        if (active) setError(err?.message || '加载分类参数模板失败');
+        if (active) setError(errorText(err, '加载分类参数模板失败'));
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -129,7 +130,7 @@ export const PartParametricForm: React.FC<PartParametricFormProps> = ({
         const res = await api.listTemplates(nextCat);
         setTemplates(res.templates);
       } catch (err: any) {
-        setError(err?.message || '切换分类模板失败');
+        setError(errorText(err, '切换分类模板失败'));
       }
     },
     [api],
@@ -190,7 +191,7 @@ export const PartParametricForm: React.FC<PartParametricFormProps> = ({
         `已自动识别分类「${parsed.category_name || targetCat}」共 ${parsed.params.length} 项参数${parsed.mfr ? ` · 品牌：${parsed.mfr}` : ''}${parsed.mpn ? ` · MPN：${parsed.mpn}` : ''}`,
       );
     } catch (err: any) {
-      setError(err?.message || '自动识别参数失败');
+      setError(errorText(err, '自动识别参数失败'));
     } finally {
       setParsing(false);
     }
@@ -233,7 +234,7 @@ export const PartParametricForm: React.FC<PartParametricFormProps> = ({
       }
       setNotice(res.notice);
     } catch (err: any) {
-      setError(err?.message || '外部器件库拉参失败');
+      setError(errorText(err, '外部器件库拉参失败'));
     } finally {
       setLookingUp(false);
     }
@@ -287,7 +288,7 @@ export const PartParametricForm: React.FC<PartParametricFormProps> = ({
       setNotice(`已保存 ${res.saved_count} 项结构化参数（已同步标准化 SI 数值）`);
       onSaved?.(res.params);
     } catch (err: any) {
-      setError(err?.message || '保存结构化参数失败');
+      setError(errorText(err, '保存结构化参数失败'));
     } finally {
       setSaving(false);
     }

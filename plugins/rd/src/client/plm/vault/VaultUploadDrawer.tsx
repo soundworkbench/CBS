@@ -1,3 +1,4 @@
+import { errorText } from '../../api/feedback';
 import { RdSelect } from '../../ui/RdSelect';
 import React, { useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
@@ -154,7 +155,7 @@ export function PlmVaultUploadDrawer({
         `已上传受控文件 ${createdFile.fileName}（版本 ${createdFile.version} · SHA-256 已生成）`,
       );
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : '上传文件失败');
+      setErrorMsg(errorText(err, '上传文件失败'));
     } finally {
       setUploading(false);
     }
@@ -356,7 +357,7 @@ export function PlmVaultPreviewDrawer({ file, onDownload }: PlmVaultPreviewDrawe
         setMimeType(mt);
       })
       .catch((err) => {
-        if (!cancelled) setErrorMsg(err instanceof Error ? err.message : '预览加载失败');
+        if (!cancelled) setErrorMsg(errorText(err, '预览加载失败'));
       })
       .finally(() => {
         if (!cancelled) setLoading(false);

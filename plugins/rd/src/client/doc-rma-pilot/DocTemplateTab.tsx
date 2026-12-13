@@ -1,3 +1,4 @@
+import { Textarea } from '@soundworkbench/workbench-kit/patterns';
 import { RdSelect } from '../ui/RdSelect';
 import React, { useState } from 'react';
 import { Check, Copy, Hash, Plus, Sparkles } from 'lucide-react';
@@ -282,7 +283,7 @@ export function DocTemplateTab({
             </div>
             <div style={{ gridColumn: '1 / -1' }}>
               <label style={LABEL_STYLE}>Markdown 章节大纲</label>
-              <textarea
+              <Textarea
                 aria-label="模板章节大纲"
                 rows={3}
                 value={tplOutline}

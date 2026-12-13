@@ -1,3 +1,4 @@
+import { errorText } from '../api/feedback';
 import { RdSelect } from '../ui/RdSelect';
 import React, { useCallback, useEffect, useState } from 'react';
 import { Eye, RefreshCw, Send, ShieldCheck } from 'lucide-react';
@@ -107,7 +108,7 @@ export function FeishuApprovalLogPanel({
         });
         setData(res);
       } catch (err) {
-        setErrorMsg(err instanceof Error ? err.message : '加载飞书审批卡片账本失败');
+        setErrorMsg(errorText(err, '加载飞书审批卡片账本失败'));
       } finally {
         setLoading(false);
       }
@@ -139,7 +140,7 @@ export function FeishuApprovalLogPanel({
       setShowTestForm(false);
       await loadCards();
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : '发起测试审批卡片失败');
+      setErrorMsg(errorText(err, '发起测试审批卡片失败'));
     } finally {
       setDispatching(false);
     }
