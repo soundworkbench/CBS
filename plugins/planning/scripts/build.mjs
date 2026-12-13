@@ -98,10 +98,7 @@ export async function planningStyles() {
       throw error;
     }
   }));
-  // Discrete zoom levels work without inline CSS or typed attr() support.
-  const zoom = Array.from({ length: 81 }, (_, offset) => offset + 65)
-    .map(level => '.plan-waist[data-zoom="' + level + '"] { zoom: ' + level + '%; }');
-  const scoped = scopeCss([await standaloneTheme(), ...sheets, ...zoom].join('\n'));
+  const scoped = scopeCss([await standaloneTheme(), ...sheets].join('\n'));
   verifyStyles(scoped);
   return scoped;
 }

@@ -37,7 +37,7 @@ export const planningDomain = {
     scope: 'workbench', requiredRoles: planningRoles }],
 } satisfies WorkbenchDomain;
 
-export const planningRegistration = (adapters: Pick<Registration, 'searchAdapter' | 'pendingCountAdapter'>) =>
+export const planningRegistration = (adapters: Pick<Registration, 'searchAdapter' | 'pendingCountAdapter' | 'prefetch'>) =>
   ({ ...planningDomain, ...adapters } satisfies Registration);
 
 export function registerPlanning(registry: WorkbenchRegistry, registration: Registration) {
