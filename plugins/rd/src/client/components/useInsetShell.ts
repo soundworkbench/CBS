@@ -120,27 +120,36 @@ function hasNavigation(payload: unknown, canManageAccess: boolean) {
 export function useShellNavigation(slot: HTMLElement | null, apiClient: APIClientLike | null, userId?: string) {
   const profile = useWorkbenchCapabilities();
   const viewer = useViewer();
-  const [confirmed, setConfirmed] = useState(false);
+  const [confirmed, setConfirmed] = useState<boolean | null>(null);
 
   useLayoutEffect(() => {
-    setConfirmed(false);
+    setConfirmed(null);
     if (viewer || !slot || !apiClient?.request || !profile.userId || profile.userId !== userId) return;
     let active = true;
     async function check(client: APIClientLike) {
       try {
         const response = await client.request({ url: 'workbenchShell:bootstrap', method: 'GET' });
-        if (active && (!response.status || response.status === 200)) {
-          setConfirmed(hasNavigation(response.data?.data, profile.capabilities.canManageAccess));
+        if (active) {
+          setConfirmed((!response.status || response.status === 200)
+            && hasNavigation(response.data?.data, profile.capabilities.canManageAccess));
         }
       } catch {
         // 引导不可用时保留已按研发权限过滤的本地导航。
+        if (active) setConfirmed(false);
       }
     }
     void check(apiClient);
     return () => { active = false; };
   }, [slot, apiClient, profile, userId, viewer]);
 
-  if (viewer) return Boolean(slot && profile.userId === viewer.viewerKey &&
-    hasNavigation(viewer.bootstrap, profile.capabilities.canManageAccess));
-  return Boolean(slot && confirmed);
+  if (!slot) return false;
+  // 插槽一旦有内容，外壳就会隐藏已展开的菜单。权限加载期间保留当前会话的完整菜单。
+  if (viewer) {
+    if (profile.loading) return hasNavigation(viewer.bootstrap, false) || hasNavigation(viewer.bootstrap, true);
+    return profile.userId === viewer.viewerKey && hasNavigation(viewer.bootstrap, profile.capabilities.canManageAccess);
+  }
+  if (confirmed !== null) return confirmed;
+  // 旧外壳可能只提供空插槽，此时仍需立即显示本地导航。
+  const pending = apiClient?.request && (profile.loading || (profile.userId && profile.userId === userId));
+  return Boolean(pending && slot.closest('.sw-inset-sidebar')?.querySelector('.sw-sidebar-nav a[href^="/rd/"]'));
 }
