@@ -3,6 +3,8 @@
 // keyboard navigation, dismissal, focus and modal isolation.
 import * as React from 'react'
 import * as SheetPrimitive from '@radix-ui/react-dialog'
+import * as Confirm from '@radix-ui/react-alert-dialog'
+import { X } from 'lucide-react'
 import * as DropdownMenuPrimitive from '@radix-ui/react-dropdown-menu'
 import { Command as CommandPrimitive } from 'cmdk'
 import { clsx, type ClassValue } from 'clsx'
@@ -30,21 +32,23 @@ export function Sheet(props: React.ComponentProps<typeof SheetPrimitive.Root>) {
 }
 const surface = cva('sw-modal', { variants: { side: {
   right: 'sw-drawer', left: 'sw-mobile-sheet', center: 'sw-command',
+  top: 'sw-sheet-top', bottom: 'sw-sheet-bottom',
 } } })
-export function SheetContent({ children, className, title, side = 'right', ...props }:
-  React.ComponentProps<typeof SheetPrimitive.Content> & { title: string; side?: 'left' | 'right' | 'center' }) {
+export function SheetContent({ children, className, title, side = 'right', showCloseButton = !title, ...props }:
+  React.ComponentProps<typeof SheetPrimitive.Content> & { side?: 'left' | 'right' | 'center' | 'top' | 'bottom'; showCloseButton?: boolean }) {
   const opener = React.useRef(typeof document !== 'undefined' ? document.activeElement : null)
   return <>
     <SheetPrimitive.Overlay data-slot="sheet-overlay" className="sw-overlay" />
     <SheetPrimitive.Content data-slot={side === 'center' ? 'dialog-content' : 'sheet-content'}
-      aria-describedby={undefined} className={cn(surface({ side }), className)}
+      {...(title ? { 'aria-describedby': undefined } : {})} className={cn(surface({ side }), className)}
       onCloseAutoFocus={event => {
         if (opener.current instanceof HTMLElement && opener.current.isConnected) {
           event.preventDefault()
           opener.current.focus()
         }
       }} {...props}>
-      <SheetPrimitive.Title className="sw-sr-only">{title}</SheetPrimitive.Title>
+      {title && <SheetPrimitive.Title className="sw-sr-only">{title}</SheetPrimitive.Title>}
+      {showCloseButton && <ModalClose />}
       {children}
     </SheetPrimitive.Content>
   </>
@@ -62,3 +66,65 @@ export function CommandDialog({ title, children, ...props }:
     <SheetContent side="center" title={title}>{children}</SheetContent>
   </SheetPrimitive.Root>
 }
+
+export const CommandEmpty = CommandPrimitive.Empty
+export const CommandGroup = CommandPrimitive.Group
+export const CommandSeparator = CommandPrimitive.Separator
+export const SheetTrigger = SheetPrimitive.Trigger
+export const SheetClose = SheetPrimitive.Close
+export const SheetPortal = SheetPrimitive.Portal
+export const SheetTitle = SheetPrimitive.Title
+export const SheetDescription = SheetPrimitive.Description
+export const Dialog = SheetPrimitive.Root
+export const DialogTrigger = SheetPrimitive.Trigger
+export const DialogClose = SheetPrimitive.Close
+export const DialogPortal = SheetPrimitive.Portal
+export const DialogTitle = SheetPrimitive.Title
+export const DialogDescription = SheetPrimitive.Description
+
+export function DialogOverlay({ className, ...props }: SheetPrimitive.DialogOverlayProps) {
+  return <SheetPrimitive.Overlay className={cn('sw-overlay', className)} {...props} />
+}
+export const SheetOverlay = DialogOverlay
+function ModalClose() {
+  return <DialogClose className="sw-modal-close" aria-label="关闭"><X size={16} aria-hidden /></DialogClose>
+}
+export const DialogContent = React.forwardRef<HTMLDivElement, SheetPrimitive.DialogContentProps & {
+  showCloseButton?: boolean
+}>(({ className, children, showCloseButton = true, ...props }, ref) => <>
+  <DialogOverlay />
+  <SheetPrimitive.Content data-slot="dialog-content" ref={ref} className={cn('sw-modal sw-dialog', className)} {...props}>
+    {children}{showCloseButton && <ModalClose />}
+  </SheetPrimitive.Content>
+</>)
+
+export function DialogHeader({ className, ...props }: React.ComponentPropsWithoutRef<'div'>) {
+  return <div className={cn('sw-dialog-header', className)} {...props} />
+}
+export function DialogFooter({ className, ...props }: React.ComponentPropsWithoutRef<'div'>) {
+  return <div className={cn('sw-dialog-footer', className)} {...props} />
+}
+export const SheetHeader = DialogHeader
+export const SheetFooter = DialogFooter
+export const AlertDialogHeader = DialogHeader
+export const AlertDialogFooter = DialogFooter
+export const AlertDialog = Confirm.Root
+export const AlertDialogTrigger = Confirm.Trigger
+export const AlertDialogPortal = Confirm.Portal
+export const AlertDialogTitle = Confirm.Title
+export const AlertDialogDescription = Confirm.Description
+export function AlertDialogOverlay({ className, ...props }: Confirm.AlertDialogOverlayProps) {
+  return <Confirm.Overlay className={cn('sw-overlay', className)} {...props} />
+}
+export const AlertDialogContent = React.forwardRef<HTMLDivElement, Confirm.AlertDialogContentProps>(
+  ({ className, ...props }, ref) => <>
+    <AlertDialogOverlay />
+    <Confirm.Content ref={ref} data-slot="alert-dialog-content" className={cn('sw-modal sw-dialog', className)} {...props} />
+  </>
+)
+export const AlertDialogAction = React.forwardRef<HTMLButtonElement, Confirm.AlertDialogActionProps>(
+  (props, ref) => <Confirm.Action ref={ref} data-slot="button" data-variant="default" {...props} />
+)
+export const AlertDialogCancel = React.forwardRef<HTMLButtonElement, Confirm.AlertDialogCancelProps>(
+  (props, ref) => <Confirm.Cancel ref={ref} data-slot="button" data-variant="outline" {...props} />
+)

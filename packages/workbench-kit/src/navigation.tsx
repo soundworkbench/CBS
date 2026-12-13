@@ -1,4 +1,5 @@
 import * as React from 'react'
+import * as Collapsible from '@radix-ui/react-collapsible'
 import {
   BarChart3, Calendar, Check, ChevronDown, CircleDot, ClipboardList, Database, FileText,
   Folder, House, LayoutDashboard, LayoutGrid, ListChecks, Network, ShieldCheck, Users,
@@ -49,12 +50,12 @@ export function WorkbenchSidebarNav({ items, location, label, collapsed = false,
   React.useEffect(() => {
     if (parent) setExpanded(previous => new Set(previous).add(parent))
   }, [parent, active?.key])
-  function toggle(key: string) {
+  function setOpen(key: string, open: boolean) {
     if (collapsed) onExpand?.()
     setExpanded(previous => {
       const next = new Set(previous)
-      if (!collapsed && next.has(key)) next.delete(key)
-      else next.add(key)
+      if (open) next.add(key)
+      else next.delete(key)
       return next
     })
   }
@@ -71,32 +72,32 @@ export function WorkbenchSidebarNav({ items, location, label, collapsed = false,
         const Icon = icons.get(item.icon ?? '') ?? CircleDot
         const nested = !!item.children?.length
         const open = !collapsed && expanded.has(item.key)
-        return <React.Fragment key={item.key}>
+        return <Collapsible.Root key={item.key} open={open} onOpenChange={next => setOpen(item.key, next)}>
           <div className="sw-nav-row" data-active={active === item || (parent === item.key && !open)}>
             <a href={item.path} title={item.label} onMouseEnter={() => onPrefetch?.(item.path)}
               onFocus={() => onPrefetch?.(item.path)} aria-current={active === item ? 'page' : undefined}
               onClick={event => {
                 if (collapsed && nested && onExpand && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey) {
                   event.preventDefault()
-                  toggle(item.key)
+                  setOpen(item.key, true)
                 }
               }}>
               <Icon size={16} strokeWidth={1.75} aria-hidden />
               <span className="sw-nav-label">{item.label}</span>
               <Indicators item={item} />
             </a>
-            {nested && <button type="button" aria-label={item.label} aria-expanded={open} onClick={() => toggle(item.key)}>
+            {nested && <Collapsible.Trigger aria-label={item.label}>
               <ChevronDown size={16} strokeWidth={1.75} aria-hidden />
-            </button>}
+            </Collapsible.Trigger>}
           </div>
-          {open && nested && <div className="sw-nav-children">
+          {nested && <Collapsible.Content><div className="sw-nav-children">
             {item.children!.map(child => <a key={child.key} href={child.path} title={child.label}
               onMouseEnter={() => onPrefetch?.(child.path)} onFocus={() => onPrefetch?.(child.path)}
               aria-current={active === child ? 'page' : undefined}>
               <span className="sw-nav-label">{child.label}</span><Indicators item={child} />
             </a>)}
-          </div>}
-        </React.Fragment>
+          </div></Collapsible.Content>}
+        </Collapsible.Root>
       })}
     </div>)}
   </nav>
