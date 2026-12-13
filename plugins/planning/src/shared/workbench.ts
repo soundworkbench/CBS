@@ -6,22 +6,27 @@ export const planningPath = '/planning';
 export const planningApproverRoles = ['root', 'planning_admin', 'planning_approver'];
 export const planningRoles = ['planning_reader', 'planning_editor', ...planningApproverRoles];
 export const mcpSettingsPath = planningPath + '/settings/mcp-credentials';
+// The registry requires unique paths and the sidebar matches parents first.
+// Directory URLs normalize to their first child's canonical URL in planningDestination.
 export const planningMenus = [
-  { key: 'overview', label: '年度计划', path: planningPath, icon: 'calendar', group: '经营规划', children: [
+  { key: 'overview', label: '年度计划', path: planningPath + '/', icon: 'calendar', children: [
+    { key: 'annual-overview', label: '年度总览', path: planningPath },
     { key: 'annual-my', label: '我的', path: planningPath + '?tab=my' },
     { key: 'annual-comparison', label: '目标对照', path: planningPath + '?tab=comparison' },
     { key: 'annual-materials', label: '支撑资料', path: planningPath + '?tab=materials' },
   ] },
-  { key: 'targets', label: '三年规划', path: planningPath + '/targets', icon: 'chart', group: '经营规划', children: [
+  { key: 'targets', label: '三年规划', path: planningPath + '/targets/', icon: 'milestone', children: [
+    { key: 'targets-overview', label: '三年总览', path: planningPath + '/targets' },
     { key: 'growth', label: '增量路径', path: planningPath + '/growth' },
   ] },
-  { key: 'architecture', label: '细腰架构', path: planningPath + '/products/architecture', icon: 'network', group: '产品与市场' },
-  { key: 'catalog', label: '产品树与 CBB', path: planningPath + '/products/catalog', icon: 'folder', group: '产品与市场', children: [
+  { key: 'architecture', label: '细腰架构', path: planningPath + '/products/architecture', icon: 'network' },
+  { key: 'catalog', label: '产品树与 CBB', path: planningPath + '/products/catalog/', icon: 'folder-tree', children: [
+    { key: 'product-tree', label: '产品树', path: planningPath + '/products/catalog' },
     { key: 'cbb', label: 'CBB 货架', path: planningPath + '/products/catalog/cbb' },
   ] },
-  { key: 'tech', label: '技术树', path: planningPath + '/tech-tree', icon: 'database', group: '产品与市场' },
-  { key: 'markets', label: '市场总览', path: planningPath + '/markets', icon: 'grid', group: '产品与市场' },
-  { key: 'budget', label: '预算编制', path: planningPath + '/budget', icon: 'list', group: '资源配置' },
+  { key: 'tech', label: '技术树', path: planningPath + '/tech-tree', icon: 'flask' },
+  { key: 'markets', label: '市场总览', path: planningPath + '/markets', icon: 'globe' },
+  { key: 'budget', label: '预算编制', path: planningPath + '/budget', icon: 'calculator' },
 ] as const satisfies WorkbenchDomain['menus'];
 
 const redirects: Record<string, string> = organization.redirects;

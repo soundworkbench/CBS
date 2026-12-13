@@ -97,10 +97,13 @@ it('loads named AMD against React 18 and scopes every selector including vendor 
         id: 'planning', shortName: '规划', group: 'strategy', basePath: '/planning',
         layoutMode: 'inset', displayTitle: '规划工作台', legacyPaths,
       });
-      expect(contract.menus.map(({ label, path }) => [label, path])).toEqual([
+      expect(contract.menus.map(({ label, path }) => [label, planningDestination(path)])).toEqual([
         ['年度计划', '/planning'], ['三年规划', '/planning/targets'], ['细腰架构', '/planning/products/architecture'],
         ['产品树与 CBB', '/planning/products/catalog'], ['技术树', '/planning/tech-tree'],
         ['市场总览', '/planning/markets'], ['预算编制', '/planning/budget'],
+      ]);
+      expect(contract.menus.flatMap(item => item.children ? [item.children[0].path] : [])).toEqual([
+        '/planning', '/planning/targets', '/planning/products/catalog',
       ]);
       expect(workbenchRegistrationSchema.safeParse({ ...contract, menus: [...contract.menus, ...contract.menus] }).success).toBe(false);
       const plugin = new Plugin();

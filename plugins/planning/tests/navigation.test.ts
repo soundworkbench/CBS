@@ -4,7 +4,7 @@ import { createWorkbenchRegistry } from '../src/shared/shell/registry';
 import { mcpSettingsPath, planningDestination, planningDomain, planningRoles, registerPlanning } from '../src/shared/workbench';
 
 const child = { key: 'inner', label: '内页', path: '/planning/inner', alert: 'orange' as const, badge: 0 };
-const menu = { ...planningDomain.menus[0], alert: 'red' as const, badge: 3, children: [child] };
+const menu = { ...planningDomain.menus[0], group: '经营规划', alert: 'red' as const, badge: 3, children: [child] };
 const domain = { ...planningDomain, menus: [menu] };
 
 it('registers the complete shared navigation and role-limited gear entry with both adapters', async () => {
@@ -15,12 +15,16 @@ it('registers the complete shared navigation and role-limited gear entry with bo
   expect(registered).toMatchObject(planningDomain);
   expect(registered.settings).toEqual([{ key: 'mcp-credentials', label: 'MCP 凭证管理',
     path: '/planning/settings/mcp-credentials', scope: 'workbench', requiredRoles: planningRoles }]);
-  expect(new Set(registered.menus.map(({ group }) => group))).toEqual(new Set(['经营规划', '产品与市场', '资源配置']));
-  expect(registered.menus.filter(({ children }) => children?.length).length).toBeGreaterThan(1);
+  expect(registered.menus.map(({ label, icon }) => [label, icon])).toEqual([
+    ['年度计划', 'calendar'], ['三年规划', 'milestone'], ['细腰架构', 'network'],
+    ['产品树与 CBB', 'folder-tree'], ['技术树', 'flask'], ['市场总览', 'globe'], ['预算编制', 'calculator'],
+  ]);
+  expect(registered.menus.filter(({ children }) => children?.length)).toHaveLength(3);
   expect(menuLinks(registered.menus).some(({ path }) => path.includes('credentials'))).toBe(false);
-  for (const { icon, children } of registered.menus) {
-    expect(icon).toMatch(/^(home|grid|dashboard|folder|check|chart|calendar|list|tasks|users|database|network|file|audit)$/);
-    for (const link of children ?? []) expect(link).not.toHaveProperty('icon');
+  for (const item of registered.menus) {
+    expect(item).not.toHaveProperty('group');
+    if (item.children) expect(planningDestination(item.path)).toBe(item.children[0].path);
+    for (const link of item.children ?? []) expect(link).not.toHaveProperty('icon');
   }
   await expect(registered.searchAdapter?.('')).resolves.toEqual([]);
   await expect(registered.pendingCountAdapter?.()).resolves.toEqual(pending);
@@ -60,7 +64,7 @@ it('only removes explicitly rejected metadata and leaves roles and the original 
   const [result] = registry.getSnapshot();
   expect(result.requiredRoles).toEqual(planningRoles);
   expect(result.layoutMode).toBe('inset');
-  expect(result.menus).toEqual([{ key: 'overview', label: '年度计划', path: '/planning',
+  expect(result.menus).toEqual([{ key: 'overview', label: '年度计划', path: '/planning/',
     children: [{ key: 'inner', label: '内页', path: '/planning/inner' }] }]);
   expect(domain.menus[0].children[0].alert).toBe('orange');
   const failure = new Error('unsupported role restriction');

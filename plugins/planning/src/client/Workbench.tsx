@@ -17,13 +17,16 @@ import { usePlanningShell } from './shell-layout';
 export interface Location { pathname: string; search: string; hash: string }
 
 type MenuKey = typeof planningMenus[number]['key'];
+const mainViews = planningMenus.map(item => ({
+  key: item.key, label: item.label, path: 'children' in item ? item.children[0].path : item.path,
+}));
 function PlanningLayout({ shared, current, children }: React.PropsWithChildren<{
   shared: boolean; current?: MenuKey;
 }>) {
   if (shared) return <>{children}</>;
   return <>
     <nav aria-label="规划工作台菜单" className="plan-tabs plan-link-tabs">
-      {planningMenus.map(item => <a key={item.key} href={item.path}
+      {mainViews.map(item => <a key={item.key} href={item.path}
         aria-current={item.key === current ? 'page' : undefined}>{item.label}</a>)}
     </nav>
     {children}
@@ -104,7 +107,7 @@ export function PlanningWorkbenchView({ client, location, navigate }: {
     if (shared) boundary?.closest('.sw-content')?.scrollTo?.(0, 0);
   }, [boundary, path, shared]);
   const menuPath = annual || path === annualPath ? planningPath : path === planningPath + '/growth' ? planningPath + '/targets' : path;
-  const menu = planningMenus.find(({ path: route }) =>
+  const menu = mainViews.find(({ path: route }) =>
     menuPath === route || (route !== planningPath && menuPath.startsWith(route + '/')));
   const params = new URLSearchParams(destination.split('#', 1)[0].split('?')[1]);
   const encodedLine = path.split('/')[3];
