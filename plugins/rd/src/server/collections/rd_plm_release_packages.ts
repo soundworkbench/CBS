@@ -1,0 +1,112 @@
+import { defineCollection } from '@nocobase/database';
+
+export default defineCollection({
+  name: 'rd_plm_release_packages',
+  title: 'PLM 供应商外发受控包',
+  createdAt: true,
+  updatedAt: true,
+  indexes: [
+    { fields: ['pkg_no'], unique: true },
+    { fields: ['status'] },
+    { fields: ['supplier_name'] },
+  ],
+  fields: [
+    {
+      type: 'string',
+      name: 'pkg_no',
+      unique: true,
+      allowNull: false,
+      interface: 'input',
+      uiSchema: { type: 'string', title: '受控包编号', 'x-component': 'Input' },
+    },
+    {
+      type: 'string',
+      name: 'supplier_name',
+      allowNull: false,
+      interface: 'input',
+      uiSchema: { type: 'string', title: '接收供应商名称', 'x-component': 'Input' },
+    },
+    {
+      type: 'jsonb',
+      name: 'sap_codes_json',
+      defaultValue: [],
+      interface: 'json',
+      uiSchema: { type: 'array', title: '包含 SAP 料号清单', 'x-component': 'Input.JSON' },
+    },
+    {
+      type: 'jsonb',
+      name: 'file_ids_json',
+      defaultValue: [],
+      interface: 'json',
+      uiSchema: { type: 'array', title: '包含已发布图档 ID', 'x-component': 'Input.JSON' },
+    },
+    {
+      type: 'string',
+      name: 'watermark_text',
+      interface: 'input',
+      uiSchema: { type: 'string', title: '受控水印标识', 'x-component': 'Input' },
+    },
+    {
+      type: 'date',
+      name: 'expires_at',
+      interface: 'datetime',
+      uiSchema: { type: 'string', title: '外发失效时间', 'x-component': 'DatePicker' },
+    },
+    {
+      type: 'integer',
+      name: 'download_count',
+      defaultValue: 0,
+      interface: 'integer',
+      uiSchema: { type: 'number', title: '已下载次数', 'x-component': 'InputNumber' },
+    },
+    {
+      type: 'integer',
+      name: 'max_downloads',
+      defaultValue: 5,
+      interface: 'integer',
+      uiSchema: { type: 'number', title: '最大允许下载次数', 'x-component': 'InputNumber' },
+    },
+    {
+      type: 'string',
+      name: 'status',
+      allowNull: false,
+      defaultValue: 'active',
+      interface: 'select',
+      uiSchema: {
+        type: 'string',
+        title: '受控包状态',
+        'x-component': 'Select',
+        enum: [
+          { value: 'active', label: '生效可下载', color: 'success' },
+          { value: 'expired', label: '已到期失效', color: 'warning' },
+          { value: 'revoked', label: '已人工撤销', color: 'error' },
+        ],
+      },
+    },
+    {
+      type: 'string',
+      name: 'created_by',
+      interface: 'input',
+      uiSchema: { type: 'string', title: '创建发包人', 'x-component': 'Input' },
+    },
+    {
+      type: 'string',
+      name: 'created_by_user_id',
+      interface: 'input',
+      uiSchema: { type: 'string', title: '发包人用户 ID', 'x-component': 'Input' },
+    },
+    {
+      type: 'date',
+      name: 'created_at',
+      interface: 'datetime',
+      uiSchema: { type: 'string', title: '发包时间', 'x-component': 'DatePicker' },
+    },
+    {
+      type: 'jsonb',
+      name: 'audit_log_json',
+      defaultValue: [],
+      interface: 'json',
+      uiSchema: { type: 'array', title: '下载审计日志', 'x-component': 'Input.JSON' },
+    },
+  ],
+});

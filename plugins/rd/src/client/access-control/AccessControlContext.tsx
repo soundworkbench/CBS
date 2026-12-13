@@ -1,0 +1,167 @@
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import type { APIClientLike } from '@nocobase/client';
+import {
+  DEFAULT_READONLY_CAPABILITIES,
+  getStandardRoleLabel,
+  type AccessProfileMeResponse,
+  type PrimaryWorkbenchRole,
+  type StandardWorkbenchRole,
+  type WorkbenchCapabilities,
+} from '../../shared/access-control/index';
+import {
+  fetchAccessProfileMeApi,
+  useAccessControlAuth,
+} from './accessControlApi';
+
+export interface WorkbenchCapabilitiesContextValue {
+  loading: boolean;
+  loaded: boolean;
+  error: string | null;
+  userId: string | null;
+  roles: string[];
+  standardRoles: StandardWorkbenchRole[];
+  primaryRole: PrimaryWorkbenchRole;
+  primaryRoleLabel: string;
+  isAdmin: boolean;
+  capabilities: WorkbenchCapabilities;
+  refresh: () => Promise<void>;
+}
+
+const FAIL_CLOSED_DEFAULT_VALUE: WorkbenchCapabilitiesContextValue = {
+  loading: false,
+  loaded: false,
+  error: null,
+  userId: null,
+  roles: [],
+  standardRoles: [],
+  primaryRole: 'none',
+  primaryRoleLabel: getStandardRoleLabel('none'),
+  isAdmin: false,
+  capabilities: { ...DEFAULT_READONLY_CAPABILITIES },
+  refresh: async () => {},
+};
+
+const AccessControlContext = createContext<WorkbenchCapabilitiesContextValue>(
+  FAIL_CLOSED_DEFAULT_VALUE,
+);
+
+const AccessControlMountedContext = createContext<boolean>(false);
+
+export interface AccessControlProviderProps {
+  apiClient?: APIClientLike | null;
+  initialProfile?: AccessProfileMeResponse | null;
+  skipInitialFetch?: boolean;
+  children: React.ReactNode;
+}
+
+/**
+ * Role-aware capability provider for the entire SoundWorkbench R&D Workbench.
+ * Strictly fail-closed: before `accessProfileMe` resolves or on any auth/network error,
+ * all 9 capability flags remain `false` (read-only mode).
+ */
+export const AccessControlProvider: React.FC<AccessControlProviderProps> = ({
+  apiClient,
+  initialProfile = null,
+  skipInitialFetch = false,
+  children,
+}) => {
+  useAccessControlAuth(apiClient);
+
+  const [profile, setProfile] = useState<AccessProfileMeResponse | null>(initialProfile);
+  const [loading, setLoading] = useState<boolean>(!initialProfile && !skipInitialFetch);
+  const [loaded, setLoaded] = useState<boolean>(Boolean(initialProfile));
+  const [error, setError] = useState<string | null>(null);
+
+  const refresh = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const next = await fetchAccessProfileMeApi();
+      setProfile(next);
+      setLoaded(true);
+    } catch (err) {
+      // Fail-closed: clear profile to read-only capabilities on any error
+      setProfile(null);
+      setLoaded(true);
+      setError(err instanceof Error ? err.message : '无法加载当前用户角色能力');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (initialProfile) {
+      setProfile(initialProfile);
+      setLoaded(true);
+      setLoading(false);
+      return;
+    }
+    if (!skipInitialFetch) {
+      void refresh();
+    }
+  }, [initialProfile, skipInitialFetch, refresh]);
+
+  const value = useMemo<WorkbenchCapabilitiesContextValue>(() => {
+    if (!profile || loading) {
+      return {
+        loading,
+        loaded,
+        error,
+        userId: null,
+        roles: [],
+        standardRoles: [],
+        primaryRole: 'none',
+        primaryRoleLabel: getStandardRoleLabel('none'),
+        isAdmin: false,
+        capabilities: { ...DEFAULT_READONLY_CAPABILITIES },
+        refresh,
+      };
+    }
+
+    return {
+      loading,
+      loaded,
+      error,
+      userId: profile.userId,
+      roles: profile.roles,
+      standardRoles: profile.standardRoles,
+      primaryRole: profile.primaryRole,
+      primaryRoleLabel: profile.primaryRoleLabel || getStandardRoleLabel(profile.primaryRole),
+      isAdmin: Boolean(profile.isAdmin),
+      capabilities: {
+        ...DEFAULT_READONLY_CAPABILITIES,
+        ...profile.capabilities,
+      },
+      refresh,
+    };
+  }, [profile, loading, loaded, error, refresh]);
+
+  return (
+    <AccessControlMountedContext.Provider value={true}>
+      <AccessControlContext.Provider value={value}>
+        {children}
+      </AccessControlContext.Provider>
+    </AccessControlMountedContext.Provider>
+  );
+};
+
+export function useHasAccessControlProvider(): boolean {
+  return useContext(AccessControlMountedContext);
+}
+
+export function useAccessControlContext(): WorkbenchCapabilitiesContextValue {
+  return useContext(AccessControlContext);
+}
+
+/**
+ * Consumed by host workbench panels to hide or disable write/governance actions
+ * based on server-verified DB roles. Always defaults fail-closed (all flags false).
+ */
+export function useWorkbenchCapabilities(): WorkbenchCapabilitiesContextValue {
+  return useContext(AccessControlContext);
+}
+
+export function useWorkbenchRoleAccess(allowedRoles: readonly string[]): boolean {
+  const { roles } = useWorkbenchCapabilities();
+  return roles.some((role) => allowedRoles.includes(role));
+}

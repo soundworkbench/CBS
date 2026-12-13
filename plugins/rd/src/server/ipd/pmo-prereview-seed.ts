@@ -1,0 +1,231 @@
+import { DEFAULT_IPD_TEMPLATE_KEY, IPD_STANDARD_PHASES, IPD_STANDARD_LANES, IPD_STANDARD_PDP_NODES } from '../../shared/ipd/demo';
+import type { Database } from '@nocobase/database';
+import type {
+  IpdProjectGrade,
+  IpdTemplate,
+  IpdTemplateNode,
+} from '../../shared/ipd/index';
+import { isPostgresDb } from '../sap-plm-service';
+import { requireCollection, toPlainRow } from './ipd-error';
+import {
+  PMO_ACTIVE_PREREVIEW_GATES,
+  PMO_DEV_GUARDRAILS,
+  PMO_PREREVIEW_CRITERIA,
+  PMO_PREREVIEW_DELIVERABLES,
+} from './pmo-prereview-data';
+
+export {
+  PMO_ACTIVE_PREREVIEW_GATES,
+  PMO_DEV_GUARDRAILS,
+  PMO_PREREVIEW_CRITERIA,
+  PMO_PREREVIEW_DELIVERABLES,
+};
+
+export { DEFAULT_IPD_TEMPLATE_KEY, IPD_STANDARD_PHASES, IPD_STANDARD_LANES, IPD_STANDARD_PDP_NODES };
+
+export const DEFAULT_IPD_PDP_TEMPLATE: IpdTemplate = {
+  templateKey: DEFAULT_IPD_TEMPLATE_KEY,
+  name: '示例流程',
+  category: 'PDP',
+  version: '2.0',
+  isActive: true,
+  phases: [...IPD_STANDARD_PHASES],
+  lanes: [...IPD_STANDARD_LANES],
+  nodes: [...IPD_STANDARD_PDP_NODES],
+  deliverables: [...PMO_PREREVIEW_DELIVERABLES],
+  criteria: [...PMO_PREREVIEW_CRITERIA],
+  guardrails: [...PMO_DEV_GUARDRAILS],
+};
+
+export interface TailoredTemplateNode extends IpdTemplateNode {
+  isTailoredOut: boolean;
+}
+
+/**
+ * Shared tailoring policy used consistently during both project creation and node updates:
+ * - Mandatory gates (`nodeType === 'gate'` & mandatory for `grade`) can NEVER be tailored out.
+ * - Mandatory S/A activities cannot be tailored out; Grade B activities may be optionally tailored out.
+ * - Non-mandatory nodes for `grade` can always be tailored out.
+ */
+export function canTailorOutNode(
+  nodeType: 'gate' | 'activity',
+  mandatoryGrades: readonly string[],
+  grade: IpdProjectGrade,
+): boolean {
+  const isMandatoryForGrade = mandatoryGrades.includes(grade);
+  if (!isMandatoryForGrade) return true;
+  if (nodeType === 'gate') return false;
+  return grade === 'B';
+}
+
+/**
+ * Pure S/A/B tailoring engine:
+ * - Any node whose mandatoryGrades does not include `grade` is tailored out by default.
+ * - Callers may additionally tailor out optional activity nodes via `customTailoredOutKeys`,
+ *   governed by the exact same `canTailorOutNode` rule enforced on later updates.
+ */
+export function tailorTemplateNodesForGrade(
+  template: IpdTemplate,
+  grade: IpdProjectGrade,
+  customTailoredOutKeys: readonly string[] = [],
+): TailoredTemplateNode[] {
+  const customSet = new Set(customTailoredOutKeys);
+  return template.nodes
+    .slice()
+    .sort((a, b) => a.order - b.order)
+    .map((node) => {
+      const isMandatoryForGrade = node.mandatoryGrades.includes(grade);
+      const defaultTailoredOut = !isMandatoryForGrade;
+      const allowCustomTailor = canTailorOutNode(node.nodeType, node.mandatoryGrades, grade);
+      const isTailoredOut =
+        defaultTailoredOut || (allowCustomTailor && customSet.has(node.nodeKey));
+      return {
+        ...node,
+        isTailoredOut,
+      };
+    });
+}
+
+export interface SeedIpdTemplatesResult {
+  insertedTemplates: number;
+  skippedTemplates: number;
+  templateKeys: string[];
+  stats: {
+    activeGatesCount: number;
+    deliverablesCount: number;
+    requiredDeliverablesCount: number;
+    criteriaCount: number;
+    vetoCriteriaCount: number;
+    crossStageRefCount: number;
+    guardrailsCount: number;
+  };
+}
+
+/**
+ * Idempotent loader for example ruleset and default IPD PDP template.
+ * Uses ON CONFLICT DO NOTHING on PostgreSQL and check-before-insert on ORM/mock DBs.
+ */
+export async function seedIpdTemplatesAndPreReview(
+  db: Database,
+  templates: readonly IpdTemplate[] = [DEFAULT_IPD_PDP_TEMPLATE],
+): Promise<SeedIpdTemplatesResult> {
+  const tplCol = requireCollection(db, 'rd_ipd_templates');
+
+  let insertedTemplates = 0;
+  let skippedTemplates = 0;
+  const templateKeys: string[] = [];
+
+  for (const tpl of templates) {
+    templateKeys.push(tpl.templateKey);
+
+    if (isPostgresDb(db) && db.sequelize && typeof db.sequelize.query === 'function') {
+      const now = new Date();
+      const [rows] = await db.sequelize.query(
+        `INSERT INTO rd_ipd_templates (
+          template_key, name, category, version, is_active,
+          phases_json, lanes_json, nodes_schema_json,
+          deliverables_schema_json, criteria_schema_json, guardrails_json,
+          "createdAt", "updatedAt"
+        ) VALUES ($1,$2,$3,$4,$5,$6::jsonb,$7::jsonb,$8::jsonb,$9::jsonb,$10::jsonb,$11::jsonb,$12,$13)
+        ON CONFLICT (template_key) DO NOTHING
+        RETURNING template_key`,
+        {
+          bind: [
+            tpl.templateKey,
+            tpl.name,
+            tpl.category,
+            tpl.version,
+            tpl.isActive,
+            JSON.stringify(tpl.phases),
+            JSON.stringify(tpl.lanes),
+            JSON.stringify(tpl.nodes),
+            JSON.stringify(tpl.deliverables),
+            JSON.stringify(tpl.criteria),
+            JSON.stringify(tpl.guardrails),
+            now,
+            now,
+          ],
+        },
+      );
+      if (Array.isArray(rows) && rows.length > 0) {
+        insertedTemplates += 1;
+      } else {
+        skippedTemplates += 1;
+      }
+      continue;
+    }
+
+    const existing = await tplCol.model.findOne({
+      where: { template_key: tpl.templateKey },
+    });
+    if (existing) {
+      skippedTemplates += 1;
+      continue;
+    }
+
+    await tplCol.model.create({
+      template_key: tpl.templateKey,
+      name: tpl.name,
+      category: tpl.category,
+      version: tpl.version,
+      is_active: tpl.isActive,
+      phases_json: tpl.phases,
+      lanes_json: tpl.lanes,
+      nodes_schema_json: tpl.nodes,
+      deliverables_schema_json: tpl.deliverables,
+      criteria_schema_json: tpl.criteria,
+      guardrails_json: tpl.guardrails,
+    });
+    insertedTemplates += 1;
+  }
+
+  return {
+    insertedTemplates,
+    skippedTemplates,
+    templateKeys,
+    stats: {
+      activeGatesCount: PMO_ACTIVE_PREREVIEW_GATES.length,
+      deliverablesCount: PMO_PREREVIEW_DELIVERABLES.length,
+      requiredDeliverablesCount: PMO_PREREVIEW_DELIVERABLES.filter((d) => d.isRequired).length,
+      criteriaCount: PMO_PREREVIEW_CRITERIA.length,
+      vetoCriteriaCount: PMO_PREREVIEW_CRITERIA.filter((c) => c.isVeto).length,
+      crossStageRefCount: PMO_PREREVIEW_CRITERIA.filter((c) => Boolean(c.crossStageRef)).length,
+      guardrailsCount: PMO_DEV_GUARDRAILS.length,
+    },
+  };
+}
+
+export const seedPmoPreReviewData = seedIpdTemplatesAndPreReview;
+
+export async function loadIpdTemplate(
+  db: Database,
+  templateKey = DEFAULT_IPD_TEMPLATE_KEY,
+): Promise<IpdTemplate | null> {
+  const tplCol = db.getCollection('rd_ipd_templates');
+  if (tplCol) {
+    const row = await tplCol.model.findOne({ where: { template_key: templateKey } });
+    if (row) {
+      const plain = toPlainRow(row);
+      return {
+        templateKey: String(plain.template_key ?? templateKey),
+        name: String(plain.name ?? DEFAULT_IPD_PDP_TEMPLATE.name),
+        category: plain.category === 'TDP' ? 'TDP' : 'PDP',
+        version: String(plain.version ?? '2.0'),
+        isActive: plain.is_active !== false,
+        phases: (plain.phases_json as IpdTemplate['phases']) ?? [...IPD_STANDARD_PHASES],
+        lanes: (plain.lanes_json as IpdTemplate['lanes']) ?? [...IPD_STANDARD_LANES],
+        nodes: (plain.nodes_schema_json as IpdTemplate['nodes']) ?? [...IPD_STANDARD_PDP_NODES],
+        deliverables:
+          (plain.deliverables_schema_json as IpdTemplate['deliverables']) ??
+          [...PMO_PREREVIEW_DELIVERABLES],
+        criteria:
+          (plain.criteria_schema_json as IpdTemplate['criteria']) ?? [...PMO_PREREVIEW_CRITERIA],
+        guardrails: (plain.guardrails_json as IpdTemplate['guardrails']) ?? [...PMO_DEV_GUARDRAILS],
+      };
+    }
+  }
+  if (templateKey === DEFAULT_IPD_TEMPLATE_KEY) {
+    return DEFAULT_IPD_PDP_TEMPLATE;
+  }
+  return null;
+}

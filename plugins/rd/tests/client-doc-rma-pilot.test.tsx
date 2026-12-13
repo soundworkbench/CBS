@@ -1,0 +1,410 @@
+// @vitest-environment jsdom
+import React from 'react';
+import { act } from 'react-dom/test-utils';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type {
+  AllocateDocNoResult,
+  DocTemplateListResponse,
+  PilotBatchListResponse,
+  PilotYieldTrendResponse,
+  RmaConvertToIssueResult,
+  RmaListResponse,
+} from '../src/shared/doc-rma-pilot/index';
+import {
+  createDocRmaPilotApi,
+  DocRmaPilotApiError,
+  DocRmaPilotPanel,
+  type DocRmaPilotApiClient,
+} from '../src/client/doc-rma-pilot/index';
+
+(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+let container: HTMLDivElement;
+let root: Root;
+
+beforeEach(() => {
+  container = document.createElement('div');
+  document.body.appendChild(container);
+  root = createRoot(container);
+});
+
+afterEach(() => {
+  act(() => {
+    root.unmount();
+  });
+  container.remove();
+  vi.restoreAllMocks();
+});
+
+function setNativeValue(
+  element: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement,
+  value: string,
+) {
+  act(() => {
+    const proto =
+      element instanceof HTMLTextAreaElement
+        ? HTMLTextAreaElement.prototype
+        : element instanceof HTMLSelectElement
+          ? HTMLSelectElement.prototype
+          : HTMLInputElement.prototype;
+    const descriptor = Object.getOwnPropertyDescriptor(proto, 'value');
+    descriptor?.set?.call(element, value);
+    element.dispatchEvent(new Event('input', { bubbles: true }));
+    element.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+}
+
+function assertNoColoredBorderLeft(el: HTMLElement) {
+  const all = el.querySelectorAll<HTMLElement>('*');
+  for (const node of all) {
+    const inlineStyle = node.getAttribute('style') ?? '';
+    expect(inlineStyle, 'DOM inline style must not use colored border-left stripe').not.toMatch(
+      /border-left\s*:/i,
+    );
+  }
+}
+
+function makeFixtures(): {
+  docList: DocTemplateListResponse;
+  allocated: AllocateDocNoResult;
+  rmaList: RmaListResponse;
+  convertedRma: RmaConvertToIssueResult;
+  pilotList: PilotBatchListResponse;
+  pilotTrend: PilotYieldTrendResponse;
+} {
+  const docList: DocTemplateListResponse = {
+    rows: [
+      {
+        id: 1,
+        template_code: 'TPL-LAB-SPEC-01',
+        doc_category: 'spec',
+        name: '测试设备产品需求规格书 (PRD / SPEC)',
+        prefix: 'LAB-SPEC',
+        stage_code: 'PDCP',
+        template_outline_md: '# 1. 产品定位\n# 2. 测量性能指标',
+        version: 'V1.0',
+        status: 'active',
+        lock_version: 1,
+        created_by_name: '研发构建工程师',
+        created_at: '2026-12-10T01:00:00.000Z',
+        updated_at: '2026-12-10T01:00:00.000Z',
+      },
+    ],
+    total: 1,
+    countsByCategory: {
+      spec: 1,
+      design: 0,
+      test_plan: 0,
+      test_report: 0,
+      sop: 0,
+      fmea: 0,
+      manual: 0,
+    },
+    sequences: [
+      {
+        id: 1,
+        prefix: 'LAB-SPEC',
+        year_num: 2026,
+        last_seq: 3,
+        updated_at: '2026-12-10T02:00:00.000Z',
+      },
+    ],
+    defaultTemplates: [],
+  };
+
+  const allocated: AllocateDocNoResult = {
+    doc_no: 'LAB-SPEC-2026-0004',
+    prefix: 'LAB-SPEC',
+    year_num: 2026,
+    seq: 4,
+    template_id: 1,
+    template_code: 'TPL-LAB-SPEC-01',
+    template_name: '测试设备产品需求规格书 (PRD / SPEC)',
+    allocated_by_name: '硬件工程师',
+    allocated_at: '2026-12-10T03:00:00.000Z',
+  };
+
+  const rmaRow = {
+    id: 11,
+    rma_code: 'RMA-2026-0001',
+    product_sap_code: '7019991500',
+    product_model: 'LAB1500-Ex',
+    serial_no: 'SN-1500-0102',
+    batch_code: 'PVT-1500-01',
+    failure_symptom: '低温启动后信号阵列增益漂移 4dB',
+    root_cause_category: 'hardware' as const,
+    severity: 'critical' as const,
+    status: 'open' as const,
+    linked_issue_id: null,
+    linked_ecr_id: null,
+    reported_at: '2026-12-10T02:00:00.000Z',
+    owner_name: '硬件工程师',
+    lock_version: 1,
+    created_by_name: '质量工程师',
+    created_at: '2026-12-10T02:00:00.000Z',
+    updated_at: '2026-12-10T02:00:00.000Z',
+  };
+
+  const rmaList: RmaListResponse = {
+    rows: [rmaRow],
+    total: 1,
+    countsByStatus: { open: 1, analyzing: 0, action_assigned: 0, verified: 0, closed: 0 },
+    countsBySeverity: { minor: 0, major: 0, critical: 1, safety: 0 },
+    countsByRootCause: {
+      design: 0,
+      hardware: 1,
+      firmware: 0,
+      process: 0,
+      supplier: 0,
+      usage: 0,
+    },
+  };
+
+  const convertedRma: RmaConvertToIssueResult = {
+    rma: {
+      ...rmaRow,
+      linked_issue_id: 501,
+      status: 'action_assigned',
+      lock_version: 2,
+    },
+    issue: {
+      id: 501,
+      issue_code: 'ISS-2026-001',
+      source_type: 'customer_complaint',
+      severity: 'S0',
+      status: 'open',
+      title: '[RMA回流] RMA-2026-0001 LAB1500-Ex',
+      project_id: 'RMA-QUALITY-LOOP',
+      product_code: '7019991500',
+    },
+  };
+
+  const pilotList: PilotBatchListResponse = {
+    rows: [
+      {
+        id: 21,
+        batch_code: 'EVT-1500-01',
+        project_id: 101,
+        product_sap_code: '7019991500',
+        phase: 'EVT',
+        planned_qty: 20,
+        built_qty: 20,
+        passed_qty: 17,
+        first_pass_yield: 85,
+        hw_rev: 'V1.0',
+        fw_version: 'v1.0.0',
+        status: 'passed',
+        summary_notes: 'EVT 首轮摸底通过',
+        owner_name: '试产负责人',
+        lock_version: 1,
+        created_by_name: '试产负责人',
+        created_at: '2026-12-01T00:00:00.000Z',
+        updated_at: '2026-12-02T00:00:00.000Z',
+      },
+      {
+        id: 22,
+        batch_code: 'DVT-1500-01',
+        project_id: 101,
+        product_sap_code: '7019991500',
+        phase: 'DVT',
+        planned_qty: 30,
+        built_qty: 30,
+        passed_qty: 29,
+        first_pass_yield: 96.67,
+        hw_rev: 'V1.2',
+        fw_version: 'v1.4.0',
+        status: 'passed',
+        summary_notes: 'DVT 良率爬坡达标',
+        owner_name: '试产负责人',
+        lock_version: 1,
+        created_by_name: '试产负责人',
+        created_at: '2026-12-08T00:00:00.000Z',
+        updated_at: '2026-12-09T00:00:00.000Z',
+      },
+    ],
+    total: 2,
+    summary: {
+      totalPlanned: 50,
+      totalBuilt: 50,
+      totalPassed: 46,
+      avgFirstPassYield: 92,
+      passedBatchCount: 2,
+      holdBatchCount: 0,
+    },
+  };
+
+  const pilotTrend: PilotYieldTrendResponse = {
+    project_id: null,
+    product_sap_code: null,
+    points: pilotList.rows.map((r) => ({
+      batch_id: r.id,
+      batch_code: r.batch_code,
+      phase: r.phase,
+      planned_qty: r.planned_qty,
+      built_qty: r.built_qty,
+      passed_qty: r.passed_qty,
+      first_pass_yield: r.first_pass_yield,
+      hw_rev: r.hw_rev,
+      fw_version: r.fw_version,
+      status: r.status,
+      created_at: r.created_at,
+    })),
+    byPhase: [
+      { phase: 'EVT', batchCount: 1, totalBuilt: 20, totalPassed: 17, weightedYield: 85 },
+      { phase: 'DVT', batchCount: 1, totalBuilt: 30, totalPassed: 29, weightedYield: 96.67 },
+      { phase: 'PVT', batchCount: 0, totalBuilt: 0, totalPassed: 0, weightedYield: 0 },
+      { phase: 'MP_PILOT', batchCount: 0, totalBuilt: 0, totalPassed: 0, weightedYield: 0 },
+    ],
+    latestYield: 96.67,
+    deltaFromFirst: 11.67,
+  };
+
+  return { docList, allocated, rmaList, convertedRma, pilotList, pilotTrend };
+}
+
+function makeMockApi(): { api: DocRmaPilotApiClient; fixtures: ReturnType<typeof makeFixtures> } {
+  const fixtures = makeFixtures();
+  const api: DocRmaPilotApiClient = {
+    listDocTemplates: vi.fn().mockResolvedValue(fixtures.docList),
+    upsertDocTemplate: vi.fn().mockResolvedValue(fixtures.docList.rows[0]),
+    seedDefaultDocTemplates: vi.fn().mockResolvedValue({ inserted: 6, skipped: 0, rows: fixtures.docList.rows }),
+    allocateDocNo: vi.fn().mockResolvedValue(fixtures.allocated),
+    listDocNumberSequences: vi.fn().mockResolvedValue({ rows: fixtures.docList.sequences, total: 1 }),
+    listRmaFeedbacks: vi.fn().mockResolvedValue(fixtures.rmaList),
+    upsertRmaFeedback: vi.fn().mockResolvedValue(fixtures.rmaList.rows[0]),
+    convertRmaToIssue: vi.fn().mockResolvedValue(fixtures.convertedRma),
+    linkRmaToEcr: vi.fn().mockResolvedValue({ ...fixtures.rmaList.rows[0], linked_ecr_id: 88, lock_version: 2 }),
+    listPilotBatches: vi.fn().mockResolvedValue(fixtures.pilotList),
+    upsertPilotBatch: vi.fn().mockResolvedValue(fixtures.pilotList.rows[0]),
+    getPilotYieldTrend: vi.fn().mockResolvedValue(fixtures.pilotTrend),
+  };
+  return { api, fixtures };
+}
+
+describe('Client DocRmaPilotPanel & API Client', () => {
+  it('renders controlled templates tab, allocates doc number on click, and has zero colored border-left stripes', async () => {
+    const { api } = makeMockApi();
+    const onToast = vi.fn();
+
+    await act(async () => {
+      root.render(<DocRmaPilotPanel api={api} onToast={onToast} />);
+    });
+
+    expect(container.textContent).toContain('TPL-LAB-SPEC-01');
+    expect(container.textContent).toContain('LAB-SPEC-2026: #0003');
+    assertNoColoredBorderLeft(container);
+
+    const allocBtn = container.querySelector<HTMLButtonElement>('[data-testid="allocate-btn-TPL-LAB-SPEC-01"]');
+    expect(allocBtn).not.toBeNull();
+    await act(async () => {
+      allocBtn!.click();
+    });
+
+    expect(api.allocateDocNo).toHaveBeenCalledTimes(1);
+    const badge = container.querySelector('[data-testid="allocated-doc-no-value"]');
+    expect(badge?.textContent).toBe('LAB-SPEC-2026-0004');
+    expect(onToast).toHaveBeenCalledWith('已分配受控文档编号：LAB-SPEC-2026-0004');
+  });
+
+  it('switches to RMA feedback tab and executes one-click convert to R&D issue', async () => {
+    const { api } = makeMockApi();
+    const onToast = vi.fn();
+
+    await act(async () => {
+      root.render(<DocRmaPilotPanel api={api} onToast={onToast} />);
+    });
+
+    const rmaTab = container.querySelector<HTMLButtonElement>('[data-testid="tab-rma-feedback"]');
+    await act(async () => {
+      rmaTab!.click();
+    });
+
+    expect(container.textContent).toContain('RMA-2026-0001');
+    expect(container.textContent).toContain('LAB1500-Ex');
+    assertNoColoredBorderLeft(container);
+
+    const convertBtn = container.querySelector<HTMLButtonElement>('[data-testid="rma-convert-btn-11"]');
+    expect(convertBtn).not.toBeNull();
+    await act(async () => {
+      convertBtn!.click();
+    });
+
+    expect(api.convertRmaToIssue).toHaveBeenCalledWith({
+      id: 11,
+      expected_lock_version: 1,
+    });
+    expect(onToast).toHaveBeenCalledWith('已转化为统一研发问题：ISS-2026-001');
+  });
+
+  it('switches to Pilot Batches tab, shows FPY trend, and blocks passed_qty > built_qty client-side', async () => {
+    const { api } = makeMockApi();
+
+    await act(async () => {
+      root.render(<DocRmaPilotPanel api={api} initialTab="pilot_batches" />);
+    });
+
+    expect(container.querySelector('[data-testid="pilot-avg-fpy"]')?.textContent).toBe('92.0%');
+    expect(container.querySelector('[data-testid="pilot-yield-trend-card"]')).not.toBeNull();
+    expect(container.textContent).toContain('EVT-1500-01');
+    expect(container.textContent).toContain('DVT-1500-01');
+    assertNoColoredBorderLeft(container);
+
+    // Open create form and test passed > built rejection
+    const createBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('新建试制批次'),
+    );
+    expect(createBtn).toBeDefined();
+    await act(async () => {
+      createBtn!.click();
+    });
+
+    const batchInput = container.querySelector<HTMLInputElement>('input[aria-label="试制批次号"]')!;
+    const sapInput = container.querySelector<HTMLInputElement>('input[aria-label="试制产品 SAP 料号"]')!;
+    const builtInput = container.querySelector<HTMLInputElement>('input[aria-label="实际试制数"]')!;
+    const passedInput = container.querySelector<HTMLInputElement>('input[aria-label="一次通过数"]')!;
+
+    setNativeValue(batchInput, 'PVT-BAD-01');
+    setNativeValue(sapInput, '7019991500');
+    setNativeValue(builtInput, '10');
+    setNativeValue(passedInput, '12');
+
+    const form = container.querySelector<HTMLFormElement>('[data-testid="pilot-batch-create-form"]')!;
+    await act(async () => {
+      form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    });
+
+    const formErr = container.querySelector('[data-testid="pilot-form-error"]');
+    expect(formErr?.textContent).toContain('不能大于实际试制数量');
+    expect(api.upsertPilotBatch).not.toHaveBeenCalled();
+  });
+
+  it('unwraps API payloads and surfaces DocRmaPilotApiError cleanly via APIClientLike & fetch fallback', async () => {
+    const mockClient = {
+      request: vi
+        .fn()
+        .mockResolvedValueOnce({ data: { data: { doc_no: 'LAB-SPEC-2026-0009', seq: 9 } } })
+        .mockRejectedValueOnce({
+          response: { status: 400, data: { error: { code: 'PII_VIOLATION', message: '禁止包含手机号' } } },
+        }),
+    };
+    const api = createDocRmaPilotApi(mockClient as any);
+    const res = await api.allocateDocNo({ prefix: 'LAB-SPEC', year_num: 2026 });
+    expect(res.doc_no).toBe('LAB-SPEC-2026-0009');
+
+    await expect(
+      api.upsertRmaFeedback({
+        product_sap_code: '7019991500',
+        product_model: 'LAB1500',
+        failure_symptom: '测试',
+        root_cause_category: 'hardware',
+        severity: 'major',
+      }),
+    ).rejects.toMatchObject({
+      name: 'DocRmaPilotApiError',
+      status: 400,
+      code: 'PII_VIOLATION',
+    });
+    expect(new DocRmaPilotApiError(409, 'CONFLICT', 'x').status).toBe(409);
+  });
+});

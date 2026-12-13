@@ -1,0 +1,999 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { describe, expect, it, vi } from 'vitest';
+
+vi.mock('@nocobase/database', () => ({
+  defineCollection: (c: any) => c,
+}));
+
+import {
+  allocateControlledDocNo,
+  createDocRmaPilotActions,
+  DOC_RMA_PILOT_ACTION_NAMES,
+  DOC_RMA_PILOT_COLLECTION_NAMES,
+  DOC_RMA_PILOT_COLLECTIONS,
+  DOC_RMA_PILOT_DDL_STATEMENTS,
+  DOC_RMA_PILOT_INDEX_NAMES,
+  DOC_RMA_PILOT_RESTRICTED_REST_COLLECTION_NAMES,
+  ensureDocRmaPilotTables,
+  getDefaultDocTemplates,
+  registerDocRmaPilotCollections,
+  RESTRICTED_REST_COLLECTION_NAMES,
+} from '../src/server/doc-rma-pilot/index';
+
+function matchesWhere(row: Record<string, any>, where?: Record<string, any>): boolean {
+  if (!where) return true;
+  for (const [k, v] of Object.entries(where)) {
+    if (Array.isArray(v)) {
+      if (!v.includes(row[k])) return false;
+    } else if (v === null) {
+      if (row[k] !== null && row[k] !== undefined) return false;
+    } else if (row[k] !== v) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function createMockDb(options: {
+  dialect?: 'postgres' | 'sqlite';
+  userRoles?: Array<{ userId?: number | string; user_id?: number | string; roleName?: string; role_name?: string }>;
+  usersTable?: Array<{ id: number | string; roles: Array<{ name: string }> }>;
+  rolesViaRepoOnly?: boolean;
+  omitRolesCollection?: boolean;
+  ecrs?: Array<Record<string, any>>;
+  projects?: Array<Record<string, any>>;
+  registerIpdIssues?: boolean;
+  failOnceOnCreate?: Record<string, number>;
+} = {}) {
+  const collections = new Map<string, any>();
+  const tables = new Map<string, Array<Record<string, any>>>();
+  const executedSql: Array<{ sql: string; bind?: unknown[] }> = [];
+  const lockCalls: Array<{ table: string; op: string; lock: unknown }> = [];
+  let autoId = 1;
+  let txCount = 0;
+  let txMutex = Promise.resolve();
+
+  if (options.userRoles) {
+    tables.set(
+      'rolesUsers',
+      options.userRoles.map((r) => ({ ...r })),
+    );
+  }
+  if (options.ecrs) {
+    tables.set(
+      'rd_plm_ecrs',
+      options.ecrs.map((r) => ({ ...r })),
+    );
+  }
+  if (options.projects) {
+    tables.set(
+      'rd_projects',
+      options.projects.map((r) => ({ ...r })),
+    );
+  }
+  const failCreateRemaining = { ...(options.failOnceOnCreate ?? {}) };
+
+  function makeModel(name: string) {
+    const getRows = () => {
+      if (!tables.has(name)) tables.set(name, []);
+      return tables.get(name)!;
+    };
+    const wrap = (row: Record<string, any>) => ({
+      ...row,
+      toJSON: () => structuredClone(row),
+    });
+
+    return {
+      async findAll(opts: Record<string, any> = {}) {
+        if (opts.lock) lockCalls.push({ table: name, op: 'findAll', lock: opts.lock });
+        let rows = getRows().filter((r) => matchesWhere(r, opts.where));
+        if (Array.isArray(opts.order)) {
+          rows = [...rows].sort((a, b) => {
+            for (const [field, dir] of opts.order) {
+              const av = a[field];
+              const bv = b[field];
+              const mult = String(dir).toUpperCase() === 'DESC' ? -1 : 1;
+              if (av === bv) continue;
+              if (av === undefined || av === null) return 1 * mult;
+              if (bv === undefined || bv === null) return -1 * mult;
+              return (av > bv ? 1 : -1) * mult;
+            }
+            return 0;
+          });
+        }
+        return rows.map(wrap);
+      },
+      async findOne(opts: Record<string, any> = {}) {
+        if (opts.lock) lockCalls.push({ table: name, op: 'findOne', lock: opts.lock });
+        const found = getRows().find((r) => matchesWhere(r, opts.where));
+        return found ? wrap(found) : null;
+      },
+      async create(values: Record<string, any>) {
+        if ((failCreateRemaining[name] ?? 0) > 0) {
+          failCreateRemaining[name] -= 1;
+          const err: any = new Error(`duplicate key value violates unique constraint on ${name}`);
+          err.code = '23505';
+          throw err;
+        }
+        const rows = getRows();
+        if (name === 'rd_doc_number_sequences') {
+          const dup = rows.find(
+            (r) => r.prefix === values.prefix && Number(r.year_num) === Number(values.year_num),
+          );
+          if (dup) {
+            const err: any = new Error('duplicate key value violates unique constraint uq_rd_doc_seq_prefix_yr');
+            err.code = '23505';
+            throw err;
+          }
+        }
+        const now = new Date('2026-12-10T05:00:00.000Z');
+        const row = {
+          id: autoId++,
+          createdAt: now,
+          updatedAt: now,
+          ...structuredClone(values),
+        };
+        rows.push(row);
+        return wrap(row);
+      },
+      async update(values: Record<string, any>, opts: Record<string, any> = {}) {
+        let count = 0;
+        const rows = getRows();
+        for (let i = 0; i < rows.length; i++) {
+          if (matchesWhere(rows[i]!, opts.where)) {
+            rows[i] = { ...rows[i]!, ...structuredClone(values), updatedAt: new Date() };
+            count += 1;
+          }
+        }
+        return [count];
+      },
+    };
+  }
+
+  const db: any = {
+    sequelize: {
+      getDialect: () => options.dialect ?? 'postgres',
+      async query(sql: string, opts?: { bind?: unknown[] }) {
+        executedSql.push({ sql, bind: opts?.bind });
+        return [[], {}];
+      },
+      async transaction<T>(fn: (t: any) => Promise<T>): Promise<T> {
+        // Serialize advisory-locked transactions realistically to validate atomic sequencing under Promise.all
+        let release!: () => void;
+        const prev = txMutex;
+        txMutex = new Promise<void>((res) => {
+          release = res;
+        });
+        await prev;
+        try {
+          txCount += 1;
+          const tx = { id: txCount, LOCK: { UPDATE: 'UPDATE' } };
+          return await fn(tx);
+        } finally {
+          release();
+        }
+      },
+    },
+    collection(def: any) {
+      const col = { name: def.name, def, model: makeModel(def.name) };
+      collections.set(def.name, col);
+      return col;
+    },
+    getCollection(name: string) {
+      if (name === 'rolesUsers' && options.rolesViaRepoOnly) return undefined;
+      return collections.get(name);
+    },
+    getRepository(name: string) {
+      if (name === 'rolesUsers' && options.rolesViaRepoOnly && options.userRoles) {
+        return {
+          async find(opts: any = {}) {
+            return options.userRoles!.filter((r) => matchesWhere(r, opts.filter));
+          },
+        };
+      }
+      if (name === 'users' && options.usersTable) {
+        return {
+          async findOne(opts: any = {}) {
+            return (
+              options.usersTable!.find((u) => String(u.id) === String(opts.filterByTk)) ?? null
+            );
+          },
+        };
+      }
+      const col = collections.get(name);
+      if (!col) return undefined;
+      return {
+        async find(opts: any = {}) {
+          return col.model.findAll({ where: opts.filter });
+        },
+      };
+    },
+  };
+
+  registerDocRmaPilotCollections(db);
+  if (!options.omitRolesCollection && !options.rolesViaRepoOnly) {
+    db.collection({ name: 'rolesUsers' });
+  }
+  if (options.registerIpdIssues !== false) {
+    db.collection({ name: 'rd_ipd_issues' });
+  }
+  if (options.ecrs) {
+    db.collection({ name: 'rd_plm_ecrs' });
+  }
+  if (options.projects) {
+    db.collection({ name: 'rd_projects' });
+  }
+
+  return { db, tables, executedSql, lockCalls };
+}
+
+async function runAction(
+  actions: Record<string, any>,
+  actionName: string,
+  opts: {
+    user?: Record<string, any> | null;
+    query?: Record<string, any>;
+    body?: Record<string, any>;
+    headers?: Record<string, string>;
+    currentRole?: string;
+    db?: any;
+  } = {},
+) {
+  const ctx: any = {
+    db: opts.db,
+    state: {
+      currentUser: opts.user ?? null,
+      currentRole: opts.currentRole,
+    },
+    headers: opts.headers ?? {},
+    request: {
+      query: opts.query ?? {},
+      body: opts.body ?? {},
+      headers: opts.headers ?? {},
+    },
+    query: opts.query ?? {},
+    action: { params: { values: opts.body ?? {} } },
+    status: 200,
+    body: undefined,
+  };
+  await actions[actionName](ctx, async () => {});
+  return { status: ctx.status as number, body: ctx.body as any };
+}
+
+describe('Server Schema, RBAC, Doc Numbering, RMA & Pilot Batches', () => {
+  it('registers 4 collections, keeps all index names <= 60 bytes, uses BIGINT FKs, and runs idempotent DDL', async () => {
+    expect(DOC_RMA_PILOT_COLLECTION_NAMES).toEqual([
+      'rd_doc_templates',
+      'rd_doc_number_sequences',
+      'rd_rma_feedbacks',
+      'rd_pilot_batches',
+    ]);
+    expect(DOC_RMA_PILOT_COLLECTIONS).toHaveLength(4);
+    expect(DOC_RMA_PILOT_RESTRICTED_REST_COLLECTION_NAMES).toEqual([
+      'rd_doc_number_sequences',
+      'rd_rma_feedbacks',
+    ]);
+    expect(RESTRICTED_REST_COLLECTION_NAMES).toEqual(DOC_RMA_PILOT_RESTRICTED_REST_COLLECTION_NAMES);
+
+    for (const idx of DOC_RMA_PILOT_INDEX_NAMES) {
+      expect(Buffer.byteLength(idx, 'utf8'), `index ${idx} must be <= 60 bytes`).toBeLessThanOrEqual(60);
+    }
+
+    const ddlJoined = DOC_RMA_PILOT_DDL_STATEMENTS.join('\n');
+    expect(ddlJoined).toContain('"linked_issue_id" BIGINT');
+    expect(ddlJoined).toContain('"linked_ecr_id" BIGINT');
+    expect(ddlJoined).toContain('"project_id" BIGINT');
+    expect(ddlJoined).toContain('chk_rd_pilot_qty_bounds');
+    expect(ddlJoined).toContain('chk_rd_pilot_yield_pct');
+    expect(ddlJoined).toContain('fk_rd_rma_linked_issue');
+    expect(ddlJoined).toContain('fk_rd_rma_linked_ecr');
+    expect(ddlJoined).toContain('fk_rd_pilot_project_id');
+    // P2-1: DDL must NEVER hardcode public schema, must scope pg_constraint by source OID, and protect audit FKs with ON DELETE RESTRICT
+    expect(ddlJoined).not.toContain("'public.");
+    expect(ddlJoined).toContain('current_schema()');
+    expect(ddlJoined).toContain('WHERE conrelid = s AND conname =');
+    expect(ddlJoined).toContain('fk_rd_rma_linked_issue" FOREIGN KEY ("linked_issue_id") REFERENCES %s ("id") ON DELETE RESTRICT');
+    expect(ddlJoined).toContain('fk_rd_rma_linked_ecr" FOREIGN KEY ("linked_ecr_id") REFERENCES %s ("id") ON DELETE RESTRICT');
+    for (const match of ddlJoined.matchAll(/CONSTRAINT "([^"]+)"/g)) {
+      expect(Buffer.byteLength(match[1]!, 'utf8')).toBeLessThanOrEqual(60);
+    }
+
+    for (const match of ddlJoined.matchAll(/INDEX IF NOT EXISTS "([^"]+)"/g)) {
+      expect(Buffer.byteLength(match[1]!, 'utf8')).toBeLessThanOrEqual(60);
+    }
+
+    const pg = createMockDb({ dialect: 'postgres' });
+    const resPg = await ensureDocRmaPilotTables(pg.db);
+    expect(resPg.executed).toBe(DOC_RMA_PILOT_DDL_STATEMENTS.length);
+    expect(pg.executedSql.length).toBe(DOC_RMA_PILOT_DDL_STATEMENTS.length);
+
+    const sq = createMockDb({ dialect: 'sqlite' });
+    const resSq = await ensureDocRmaPilotTables(sq.db);
+    expect(resSq.executed).toBe(0);
+  });
+
+  it('enforces fail-closed 401/403 RBAC, ignores X-Role spoofing, and supports rolesUsers + users fallback', async () => {
+    const { db } = createMockDb({
+      userRoles: [
+        { userId: 10, roleName: 'rd_member' },
+        { user_id: 20, role_name: 'rd_builder' },
+      ],
+    });
+    const actions = createDocRmaPilotActions({ db });
+    expect(DOC_RMA_PILOT_ACTION_NAMES.length).toBeGreaterThanOrEqual(10);
+
+    // 1. Unauthenticated -> 401
+    const unauth = await runAction(actions, 'docTemplateList', { db });
+    expect(unauth.status).toBe(401);
+
+    // 2. Guest session -> 401
+    const guest = await runAction(actions, 'docTemplateList', {
+      db,
+      user: { id: 'guest', username: 'guest', isGuest: true },
+    });
+    expect(guest.status).toBe(401);
+
+    // 3. Forged X-Role & user.roles with NO DB role -> 403
+    const spoofed = await runAction(actions, 'docTemplateList', {
+      db,
+      user: { id: 999, nickname: '访客伪装', roles: ['admin', 'rd_builder'] },
+      headers: { 'x-role': 'admin' },
+      currentRole: 'admin',
+    });
+    expect(spoofed.status).toBe(403);
+
+    // 4. rd_member with forged X-Role=admin still blocked (403) on admin-only template creation
+    const memberCreateTpl = await runAction(actions, 'docTemplateUpsert', {
+      db,
+      user: { id: 10, nickname: '硬件工程师' },
+      headers: { 'x-role': 'admin' },
+      currentRole: 'admin',
+      body: {
+        template_code: 'TPL-TEST-01',
+        doc_category: 'spec',
+        name: '测试规格模板',
+        prefix: 'LAB-SPEC',
+        stage_code: 'PDCP',
+      },
+    });
+    expect(memberCreateTpl.status).toBe(403);
+
+    // 5. rd_builder resolved via snake_case `user_id`/`role_name` succeeds (201)
+    const builderCreateTpl = await runAction(actions, 'docTemplateUpsert', {
+      db,
+      user: { id: 20, nickname: 'reviewer@example.org' },
+      body: {
+        template_code: 'TPL-LAB-EX-01',
+        doc_category: 'spec',
+        name: '防爆测量仪规格书模板',
+        prefix: 'LAB-SPEC',
+        stage_code: 'PDCP',
+      },
+    });
+    expect(builderCreateTpl.status).toBe(201);
+    // Email PII in nickname must be sanitized to role display name
+    expect(builderCreateTpl.body.data.created_by_name).toBe('研发构建工程师');
+
+    // 6. rolesUsers repository fallback
+    const repoFallback = createMockDb({
+      rolesViaRepoOnly: true,
+      userRoles: [{ userId: 30, roleName: 'admin' }],
+    });
+    const repoActions = createDocRmaPilotActions({ db: repoFallback.db });
+    const repoSeed = await runAction(repoActions, 'docTemplateSeedDefaults', {
+      db: repoFallback.db,
+      user: { id: 30, nickname: '系统管理员' },
+    });
+    expect(repoSeed.status).toBe(201);
+    expect(repoSeed.body.data.inserted).toBe(6);
+
+    // 7. users repository `appends: ['roles']` fallback
+    const usersFallback = createMockDb({
+      omitRolesCollection: true,
+      usersTable: [{ id: 40, roles: [{ name: 'rd_member' }] }],
+    });
+    const usersActions = createDocRmaPilotActions({ db: usersFallback.db });
+    const listOk = await runAction(usersActions, 'docTemplateList', {
+      db: usersFallback.db,
+      user: { id: 40, nickname: '测量工程师' },
+    });
+    expect(listOk.status).toBe(200);
+    expect(listOk.body.data.defaultTemplates).toHaveLength(6);
+  });
+
+  it('seeds 6 default templates idempotently and allocates atomic unique doc numbers under concurrency', async () => {
+    expect(getDefaultDocTemplates()).toHaveLength(6);
+    const { db, executedSql, lockCalls } = createMockDb({
+      dialect: 'postgres',
+      userRoles: [
+        { userId: 1, roleName: 'admin' },
+        { userId: 2, roleName: 'rd_member' },
+      ],
+    });
+    const actions = createDocRmaPilotActions({ db });
+
+    // Seed twice -> second call is idempotent
+    const firstSeed = await runAction(actions, 'docTemplateSeedDefaults', {
+      db,
+      user: { id: 1, nickname: '系统管理员' },
+    });
+    expect(firstSeed.status).toBe(201);
+    expect(firstSeed.body.data.inserted).toBe(6);
+    expect(firstSeed.body.data.skipped).toBe(0);
+
+    const secondSeed = await runAction(actions, 'docTemplateSeedDefaults', {
+      db,
+      user: { id: 1, nickname: '系统管理员' },
+    });
+    expect(secondSeed.status).toBe(201);
+    expect(secondSeed.body.data.inserted).toBe(0);
+    expect(secondSeed.body.data.skipped).toBe(6);
+
+    const listRes = await runAction(actions, 'docTemplateList', {
+      db,
+      user: { id: 2, nickname: '硬件工程师' },
+    });
+    const specTpl = listRes.body.data.rows.find((r: any) => r.template_code === 'TPL-LAB-SPEC-01');
+    expect(specTpl).toBeDefined();
+
+    // 12 concurrent allocations for LAB-SPEC in 2026 -> strictly 0001..0012 with zero duplicates
+    const parallelResults = await Promise.all(
+      Array.from({ length: 12 }, () =>
+        allocateControlledDocNo(
+          db,
+          { template_id: specTpl.id, year_num: 2026 },
+          { userId: '2', numericUserId: 2, name: '硬件工程师', roles: ['rd_member'] },
+        ),
+      ),
+    );
+    const allocatedNos = parallelResults.map((r) => r.doc_no).sort();
+    expect(new Set(allocatedNos).size).toBe(12);
+    expect(allocatedNos[0]).toBe('LAB-SPEC-2026-0001');
+    expect(allocatedNos[11]).toBe('LAB-SPEC-2026-0012');
+
+    // Verify pg_advisory_xact_lock and FOR UPDATE were used
+    expect(executedSql.some((q) => q.sql.includes('pg_advisory_xact_lock'))).toBe(true);
+    expect(lockCalls.some((c) => c.table === 'rd_doc_number_sequences' && c.lock === 'UPDATE')).toBe(true);
+
+    // Different year starts cleanly from 0001
+    const nextYearRes = await runAction(actions, 'docNoAllocate', {
+      db,
+      user: { id: 2, nickname: '硬件工程师' },
+      body: { template_id: specTpl.id, year_num: 2027 },
+    });
+    expect(nextYearRes.status).toBe(201);
+    expect(nextYearRes.body.data.doc_no).toBe('LAB-SPEC-2027-0001');
+
+    // Update template to deprecated with CAS lock_version, verify stale CAS fails (409)
+    const staleUpdate = await runAction(actions, 'docTemplateUpsert', {
+      db,
+      user: { id: 1, nickname: '系统管理员' },
+      body: {
+        id: specTpl.id,
+        template_code: specTpl.template_code,
+        doc_category: specTpl.doc_category,
+        name: specTpl.name,
+        prefix: specTpl.prefix,
+        stage_code: specTpl.stage_code,
+        status: 'deprecated',
+        expected_lock_version: 99,
+      },
+    });
+    expect(staleUpdate.status).toBe(409);
+
+    const depRes = await runAction(actions, 'docTemplateUpsert', {
+      db,
+      user: { id: 1, nickname: '系统管理员' },
+      body: {
+        id: specTpl.id,
+        template_code: specTpl.template_code,
+        doc_category: specTpl.doc_category,
+        name: specTpl.name,
+        prefix: specTpl.prefix,
+        stage_code: specTpl.stage_code,
+        status: 'deprecated',
+        expected_lock_version: specTpl.lock_version,
+      },
+    });
+    expect(depRes.status).toBe(200);
+    expect(depRes.body.data.lock_version).toBe(2);
+
+    // Deprecated template cannot allocate numbers (409)
+    const allocDep = await runAction(actions, 'docNoAllocate', {
+      db,
+      user: { id: 2, nickname: '硬件工程师' },
+      body: { template_id: specTpl.id, year_num: 2026 },
+    });
+    expect(allocDep.status).toBe(409);
+    expect(allocDep.body.error.code).toBe('TEMPLATE_DEPRECATED');
+  });
+
+  it('enforces Zero-PII on RMA feedbacks and converts RMA to rd_ipd_issues atomically without duplicates', async () => {
+    const { db, tables, lockCalls } = createMockDb({
+      userRoles: [{ userId: 5, roleName: 'rd_member' }],
+      ecrs: [{ id: 88, ecr_no: 'ECR-2026-088', title: '拾音器阵列密封胶优化' }],
+    });
+    const actions = createDocRmaPilotActions({ db });
+    const member = { id: 5, nickname: '质量工程师' };
+
+    // Reject phone PII in failure_symptom
+    const phonePii = await runAction(actions, 'rmaFeedbackUpsert', {
+      db,
+      user: member,
+      body: {
+        product_sap_code: '7019991500',
+        product_model: 'LAB1500',
+        failure_symptom: '客户反馈低温无法开机，联系电话 ' + '13'.padEnd(11, '0') + '',
+        root_cause_category: 'hardware',
+        severity: 'critical',
+      },
+    });
+    expect(phonePii.status).toBe(400);
+    expect(phonePii.body.error.code).toBe('PII_VIOLATION');
+
+    // Reject email PII in owner_name
+    const emailPii = await runAction(actions, 'rmaFeedbackUpsert', {
+      db,
+      user: member,
+      body: {
+        product_sap_code: '7019991500',
+        product_model: 'LAB1500',
+        failure_symptom: '低温环境下测量仪增益异常漂移',
+        root_cause_category: 'hardware',
+        severity: 'major',
+        owner_name: 'customer@example.com',
+      },
+    });
+    expect(emailPii.status).toBe(400);
+    expect(emailPii.body.error.code).toBe('PII_VIOLATION');
+
+    // Valid PII-free RMA creation
+    const created = await runAction(actions, 'rmaFeedbackUpsert', {
+      db,
+      user: member,
+      body: {
+        product_sap_code: '7019991500',
+        product_model: 'LAB1500-Ex',
+        serial_no: 'SN-1500-0102',
+        batch_code: 'PVT-1500-01',
+        failure_symptom: '防爆腔体高湿环境下局部通道噪声底抬升 6dB',
+        root_cause_category: 'design',
+        severity: 'safety',
+        owner_name: '结构工程师',
+      },
+    });
+    expect(created.status).toBe(201);
+    const rma = created.body.data;
+    expect(rma.rma_code).toMatch(/^RMA-\d{4}-0001$/);
+    expect(rma.lock_version).toBe(1);
+
+    // Stale lock_version on convert -> 409
+    const staleConvert = await runAction(actions, 'rmaConvertToIssue', {
+      db,
+      user: member,
+      body: { id: rma.id, expected_lock_version: 99 },
+    });
+    expect(staleConvert.status).toBe(409);
+
+    // Valid one-click convert to rd_ipd_issues
+    const converted = await runAction(actions, 'rmaConvertToIssue', {
+      db,
+      user: member,
+      body: { id: rma.id, expected_lock_version: 1, project_id: 'PRJ-LAB1500' },
+    });
+    expect(converted.status).toBe(201);
+    expect(converted.body.data.issue.source_type).toBe('customer_complaint');
+    expect(converted.body.data.issue.severity).toBe('S0');
+    expect(converted.body.data.rma.linked_issue_id).toBe(converted.body.data.issue.id);
+    expect(converted.body.data.rma.status).toBe('action_assigned');
+    expect(converted.body.data.rma.lock_version).toBe(2);
+    expect(tables.get('rd_ipd_issues')).toHaveLength(1);
+    expect(lockCalls.some((c) => c.table === 'rd_rma_feedbacks' && c.lock === 'UPDATE')).toBe(true);
+
+    // Duplicate conversion attempt -> 409 RMA_ALREADY_CONVERTED, still only 1 issue in DB
+    const dupConvert = await runAction(actions, 'rmaConvertToIssue', {
+      db,
+      user: member,
+      body: { id: rma.id, expected_lock_version: 2 },
+    });
+    expect(dupConvert.status).toBe(409);
+    expect(dupConvert.body.error.code).toBe('RMA_ALREADY_CONVERTED');
+    expect(tables.get('rd_ipd_issues')).toHaveLength(1);
+
+    // Link existing ECR #88
+    const linked = await runAction(actions, 'rmaLinkEcr', {
+      db,
+      user: member,
+      body: { id: rma.id, ecr_id: 88, expected_lock_version: 2 },
+    });
+    expect(linked.status).toBe(200);
+    expect(linked.body.data.linked_ecr_id).toBe(88);
+    expect(linked.body.data.lock_version).toBe(3);
+
+    // Prevent overwriting with a different ECR -> 409
+    const overwriteEcr = await runAction(actions, 'rmaLinkEcr', {
+      db,
+      user: member,
+      body: { id: rma.id, ecr_id: 99, expected_lock_version: 3 },
+    });
+    expect(overwriteEcr.status).toBe(409);
+    expect(overwriteEcr.body.error.code).toBe('RMA_ECR_ALREADY_LINKED');
+  });
+
+  it('validates pilot batch quantities (passed > built / built > 2x planned), computes FPY, and builds yield trend', async () => {
+    const { db } = createMockDb({
+      userRoles: [{ userId: 7, roleName: 'rd_member' }],
+      projects: [{ id: 101, work_item_id: 'PRJ-LAB1500', name: 'LAB1500 研发项目' }],
+    });
+    const actions = createDocRmaPilotActions({ db });
+    const member = { id: 7, nickname: '试产负责人' };
+
+    // passed_qty > built_qty -> 400
+    const badPassed = await runAction(actions, 'pilotBatchUpsert', {
+      db,
+      user: member,
+      body: {
+        batch_code: 'EVT-BAD-01',
+        project_id: 101,
+        product_sap_code: '7019991500',
+        phase: 'EVT',
+        planned_qty: 20,
+        built_qty: 15,
+        passed_qty: 16,
+      },
+    });
+    expect(badPassed.status).toBe(400);
+    expect(badPassed.body.error.code).toBe('INVALID_PILOT_QUANTITIES');
+
+    // built_qty > planned_qty * 2 -> 400
+    const badBuilt = await runAction(actions, 'pilotBatchUpsert', {
+      db,
+      user: member,
+      body: {
+        batch_code: 'EVT-BAD-02',
+        project_id: 101,
+        product_sap_code: '7019991500',
+        phase: 'EVT',
+        planned_qty: 10,
+        built_qty: 21,
+        passed_qty: 18,
+      },
+    });
+    expect(badBuilt.status).toBe(400);
+    expect(badBuilt.body.error.code).toBe('INVALID_PILOT_QUANTITIES');
+
+    // Create EVT, DVT, PVT batches out of order to verify chronological phase ramp-up sort
+    const pvt = await runAction(actions, 'pilotBatchUpsert', {
+      db,
+      user: member,
+      body: {
+        batch_code: 'PVT-1500-01',
+        project_id: 101,
+        product_sap_code: '7019991500',
+        phase: 'PVT',
+        planned_qty: 50,
+        built_qty: 50,
+        passed_qty: 49,
+        hw_rev: 'V2.0',
+        fw_version: 'v2.1.0',
+        status: 'passed',
+      },
+    });
+    expect(pvt.status).toBe(201);
+    expect(pvt.body.data.first_pass_yield).toBe(98);
+
+    const evt = await runAction(actions, 'pilotBatchUpsert', {
+      db,
+      user: member,
+      body: {
+        batch_code: 'EVT-1500-01',
+        project_id: 101,
+        product_sap_code: '7019991500',
+        phase: 'EVT',
+        planned_qty: 10,
+        built_qty: 10,
+        passed_qty: 8,
+        hw_rev: 'V1.0',
+        fw_version: 'v0.9.0',
+        status: 'passed',
+      },
+    });
+    expect(evt.status).toBe(201);
+    expect(evt.body.data.first_pass_yield).toBe(80);
+
+    // CAS update on EVT batch
+    const stalePilot = await runAction(actions, 'pilotBatchUpsert', {
+      db,
+      user: member,
+      body: {
+        id: evt.body.data.id,
+        batch_code: 'EVT-1500-01',
+        project_id: 101,
+        product_sap_code: '7019991500',
+        phase: 'EVT',
+        planned_qty: 10,
+        built_qty: 10,
+        passed_qty: 9,
+        expected_lock_version: 5,
+      },
+    });
+    expect(stalePilot.status).toBe(409);
+
+    // Historical yield ramp-up trend sorted EVT -> PVT
+    const trend = await runAction(actions, 'pilotYieldTrendGet', {
+      db,
+      user: member,
+      query: { project_id: '101', product_sap_code: '7019991500' },
+    });
+    expect(trend.status).toBe(200);
+    expect(trend.body.data.points.map((p: any) => p.phase)).toEqual(['EVT', 'PVT']);
+    expect(trend.body.data.latestYield).toBe(98);
+    expect(trend.body.data.deltaFromFirst).toBe(18);
+  });
+
+  it('enforces file line budgets (<600 server, <550 client tsx) and zero antd imports', () => {
+    const serverDir = path.resolve(__dirname, '../src/server/doc-rma-pilot');
+    for (const file of fs.readdirSync(serverDir)) {
+      if (!file.endsWith('.ts')) continue;
+      const content = fs.readFileSync(path.join(serverDir, file), 'utf8');
+      const lines = content.split(/\r?\n/).length;
+      expect(lines, `server/${file} must be < 600 lines`).toBeLessThan(600);
+    }
+
+    const clientDir = path.resolve(__dirname, '../src/client/doc-rma-pilot');
+    for (const file of fs.readdirSync(clientDir)) {
+      const content = fs.readFileSync(path.join(clientDir, file), 'utf8');
+      expect(content, `client/${file} must not import antd`).not.toMatch(/from\s+['"]antd['"]/);
+      if (file.endsWith('.tsx')) {
+        const lines = content.split(/\r?\n/).length;
+        expect(lines, `client/${file} must be < 550 lines`).toBeLessThan(550);
+      }
+    }
+  });
+
+  it('closes Codex PR #67 P1/P2 findings: PII on SAP/project_id, strict RBAC matrix, active-template prefix binding, FK fail-closed, bounded title & tx retry', async () => {
+    const { db, lockCalls } = createMockDb({
+      userRoles: [
+        { userId: 1, roleName: 'admin' },
+        { userId: 2, roleName: 'root' },
+        { userId: 3, roleName: 'mcp_readonly' },
+        { userId: 4, roleName: 'rd_viewer' },
+        { userId: 5, roleName: 'rd_member' },
+        { userId: 6, roleName: 'unknown_external_role' },
+      ],
+      projects: [{ id: 101, work_item_id: 'PRJ-101', name: '测量仪项目' }],
+      failOnceOnCreate: { rd_doc_number_sequences: 1, rd_ipd_issues: 1 },
+    });
+    const actions = createDocRmaPilotActions({ db });
+
+    // P1-2: `root` is NOT in DOC_TEMPLATE_ADMIN_ROLES (only rd_builder/admin)
+    const rootSeed = await runAction(actions, 'docTemplateSeedDefaults', {
+      db,
+      user: { id: 2, nickname: '超管' },
+    });
+    expect(rootSeed.status).toBe(403);
+
+    // P1-2: read-only roles can read, MUST be blocked (403) on ALL write actions
+    const viewerList = await runAction(actions, 'docTemplateList', {
+      db,
+      user: { id: 4, nickname: '只读访客' },
+    });
+    expect(viewerList.status).toBe(200);
+
+    const unknownRead = await runAction(actions, 'docTemplateList', {
+      db,
+      user: { id: 6, nickname: '外部角色' },
+    });
+    expect(unknownRead.status).toBe(403);
+
+    const readonlyWriteRma = await runAction(actions, 'rmaFeedbackUpsert', {
+      db,
+      user: { id: 3, nickname: 'MCP只读' },
+      body: {
+        product_sap_code: '7019991500',
+        product_model: 'LAB1500',
+        failure_symptom: '声压校准异常漂移',
+        root_cause_category: 'hardware',
+        severity: 'major',
+      },
+    });
+    expect(readonlyWriteRma.status).toBe(403);
+
+    const viewerAlloc = await runAction(actions, 'docNoAllocate', {
+      db,
+      user: { id: 4, nickname: '只读角色' },
+      body: { prefix: 'LAB-SPEC', year_num: 2026 },
+    });
+    expect(viewerAlloc.status).toBe(403);
+
+    // Seed templates as admin
+    expect(
+      (await runAction(actions, 'docTemplateSeedDefaults', { db, user: { id: 1, nickname: '系统管理员' } }))
+        .status,
+    ).toBe(201);
+
+    // P1-3: direct prefix without any registered template -> 404 DOC_TEMPLATE_NOT_FOUND
+    const unboundPrefix = await runAction(actions, 'docNoAllocate', {
+      db,
+      user: { id: 5, nickname: '硬件工程师' },
+      body: { prefix: 'LAB-ROGUE', year_num: 2026 },
+    });
+    expect(unboundPrefix.status).toBe(404);
+    expect(unboundPrefix.body.error.code).toBe('DOC_TEMPLATE_NOT_FOUND');
+
+    // P1-3 + P2-3: direct prefix with active template locks template row, retries fresh tx after first 23505, and binds template metadata
+    const boundAlloc = await runAction(actions, 'docNoAllocate', {
+      db,
+      user: { id: 5, nickname: '硬件工程师' },
+      body: { prefix: 'LAB-SPEC', year_num: 2026 },
+    });
+    expect(boundAlloc.status).toBe(201);
+    expect(boundAlloc.body.data.doc_no).toBe('LAB-SPEC-2026-0001');
+    expect(boundAlloc.body.data.template_code).toBe('TPL-LAB-SPEC-01');
+    expect(lockCalls.some((c) => c.table === 'rd_doc_templates' && c.lock === 'UPDATE')).toBe(true);
+
+    // Deprecate LAB-SPEC template -> direct prefix allocation MUST now be blocked (409)
+    const specTpl = (
+      await runAction(actions, 'docTemplateList', { db, user: { id: 1, nickname: '系统管理员' } })
+    ).body.data.rows.find((r: any) => r.template_code === 'TPL-LAB-SPEC-01');
+    await runAction(actions, 'docTemplateUpsert', {
+      db,
+      user: { id: 1, nickname: '系统管理员' },
+      body: { ...specTpl, status: 'deprecated', expected_lock_version: specTpl.lock_version },
+    });
+    const deprecatedPrefixAlloc = await runAction(actions, 'docNoAllocate', {
+      db,
+      user: { id: 5, nickname: '硬件工程师' },
+      body: { prefix: 'LAB-SPEC', year_num: 2026 },
+    });
+    expect(deprecatedPrefixAlloc.status).toBe(409);
+    expect(deprecatedPrefixAlloc.body.error.code).toBe('TEMPLATE_DEPRECATED');
+
+    // P1-1: PII & invalid format checks on product_sap_code and convert project_id
+    const sapPhonePii = await runAction(actions, 'rmaFeedbackUpsert', {
+      db,
+      user: { id: 5, nickname: '质量工程师' },
+      body: {
+        product_sap_code: '' + '13'.padEnd(11, '0') + '',
+        product_model: 'LAB1500',
+        failure_symptom: '低温环境下设备偶发重启',
+        root_cause_category: 'hardware',
+        severity: 'major',
+      },
+    });
+    expect(sapPhonePii.status).toBe(400);
+    expect(sapPhonePii.body.error.code).toBe('PII_VIOLATION');
+
+    const sapEmailPii = await runAction(actions, 'rmaFeedbackUpsert', {
+      db,
+      user: { id: 5, nickname: '质量工程师' },
+      body: {
+        product_sap_code: 'user@example.com',
+        product_model: 'LAB1500',
+        failure_symptom: '低温环境下设备偶发重启',
+        root_cause_category: 'hardware',
+        severity: 'major',
+      },
+    });
+    expect(sapEmailPii.status).toBe(400);
+    expect(sapEmailPii.body.error.code).toBe('PII_VIOLATION');
+
+    // Create a large valid RMA (max-length code/model/symptom) to verify P2-2 title <= 240 & P2-3 ISS retry
+    const longRma = await runAction(actions, 'rmaFeedbackUpsert', {
+      db,
+      user: { id: 5, nickname: '质量工程师' },
+      body: {
+        rma_code: `RMA-${'A'.repeat(70)}`,
+        product_sap_code: '7019991500',
+        product_model: `LAB1500-${'M'.repeat(110)}`,
+        failure_symptom: `低温振动环境测试中出现周期性信号定位偏移现象：${'细节说明'.repeat(80)}`,
+        root_cause_category: 'design',
+        severity: 'critical',
+      },
+    });
+    expect(longRma.status).toBe(201);
+
+    // P1-1: project_id with email/phone PII -> 400 PII_VIOLATION
+    const badProjectPii = await runAction(actions, 'rmaConvertToIssue', {
+      db,
+      user: { id: 5, nickname: '质量工程师' },
+      body: { id: longRma.body.data.id, expected_lock_version: 1, project_id: 'owner@example.com' },
+    });
+    expect(badProjectPii.status).toBe(400);
+    expect(badProjectPii.body.error.code).toBe('PII_VIOLATION');
+
+    // P2-2 + P2-3: valid conversion caps issue title <= 240 and succeeds after fresh-tx 23505 retry
+    const convertedLong = await runAction(actions, 'rmaConvertToIssue', {
+      db,
+      user: { id: 5, nickname: '质量工程师' },
+      body: { id: longRma.body.data.id, expected_lock_version: 1, project_id: 'PRJ-LAB1500' },
+    });
+    expect(convertedLong.status).toBe(201);
+    expect(convertedLong.body.data.issue.title.length).toBeLessThanOrEqual(240);
+
+    // P2-1: rmaLinkEcr fails closed when rd_plm_ecrs is NOT registered (500 ECR_COLLECTION_MISSING)
+    const missingEcrCol = await runAction(actions, 'rmaLinkEcr', {
+      db,
+      user: { id: 5, nickname: '质量工程师' },
+      body: { id: longRma.body.data.id, ecr_id: 88, expected_lock_version: 2 },
+    });
+    expect(missingEcrCol.status).toBe(500);
+    expect(missingEcrCol.body.error.code).toBe('ECR_COLLECTION_MISSING');
+
+    // P2-1: pilotBatchUpsert with non-existent project_id -> 404 PROJECT_NOT_FOUND
+    const missingProj = await runAction(actions, 'pilotBatchUpsert', {
+      db,
+      user: { id: 5, nickname: '试产负责人' },
+      body: {
+        batch_code: 'EVT-NOPROJ-01',
+        project_id: 99999,
+        product_sap_code: '7019991500',
+        phase: 'EVT',
+        planned_qty: 10,
+        built_qty: 10,
+        passed_qty: 9,
+      },
+    });
+    expect(missingProj.status).toBe(404);
+    expect(missingProj.body.error.code).toBe('PROJECT_NOT_FOUND');
+
+    // P1-1: HTML-tag-split PII evasion in product_model / serial_no / batch_code MUST be caught AFTER sanitizePlainText
+    const htmlSplitModel = await runAction(actions, 'rmaFeedbackUpsert', {
+      db,
+      user: { id: 5, nickname: '质量工程师' },
+      body: {
+        product_sap_code: '7019991500',
+        product_model: 'LAB1500 138<b>00138000</b>',
+        failure_symptom: '测量仪低温环境启动异常',
+        root_cause_category: 'hardware',
+        severity: 'major',
+      },
+    });
+    expect(htmlSplitModel.status).toBe(400);
+    expect(htmlSplitModel.body.error.code).toBe('PII_VIOLATION');
+
+    const htmlSplitSerial = await runAction(actions, 'rmaFeedbackUpsert', {
+      db,
+      user: { id: 5, nickname: '质量工程师' },
+      body: {
+        product_sap_code: '7019991500',
+        product_model: 'LAB1500',
+        serial_no: 'SN-139<span>12345678</span>',
+        batch_code: 'user<i>@example.com</i>',
+        failure_symptom: '测量仪低温环境启动异常',
+        root_cause_category: 'hardware',
+        severity: 'major',
+      },
+    });
+    expect(htmlSplitSerial.status).toBe(400);
+    expect(htmlSplitSerial.body.error.code).toBe('PII_VIOLATION');
+
+    // P1-1: legacy RMA row with PII in rma_code or owner_name MUST be blocked on rmaConvertToIssue
+    const rmaCol = db.getCollection('rd_rma_feedbacks');
+    const taintedLegacy = await rmaCol.model.create({
+      rma_code: 'RMA-' + '13'.padEnd(11, '0') + '',
+      product_sap_code: '7019991500',
+      product_model: 'LAB1500',
+      serial_no: 'SN-001',
+      batch_code: 'EVT-01',
+      failure_symptom: '低温启动偶发异常',
+      root_cause_category: 'hardware',
+      severity: 'major',
+      status: 'open',
+      linked_issue_id: null,
+      linked_ecr_id: null,
+      reported_at: '2026-12-10T01:00:00.000Z',
+      owner_name: 'legacy@example.com',
+      lock_version: 1,
+      created_by_name: '质量工程师',
+    });
+    const blockedLegacyConvert = await runAction(actions, 'rmaConvertToIssue', {
+      db,
+      user: { id: 5, nickname: '质量工程师' },
+      body: { id: taintedLegacy.id, expected_lock_version: 1 },
+    });
+    expect(blockedLegacyConvert.status).toBe(400);
+    expect(blockedLegacyConvert.body.error.code).toBe('PII_VIOLATION');
+  });
+});

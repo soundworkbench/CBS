@@ -1,0 +1,480 @@
+// @vitest-environment jsdom
+import React from 'react';
+import { act } from 'react-dom/test-utils';
+import { createRoot } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { WithWorkbenchRole } from './fixtures/workbench-access';
+import { Sidebar } from '../src/client/components/Sidebar';
+import { RD_SHELL_DOMAIN, rdSettingsNavigation } from '../src/shared/shell-domain';
+import { computeWorkbenchCapabilities } from '../src/shared/access-control';
+import { setAccessControlApiClient } from '../src/client/access-control';
+import { governanceItems, NAV_GROUPS } from '../src/client/components/workbenchNavigation';
+import { readInitialRoute } from '../src/client/components/useWorkbenchRouter';
+import { SCOPED_PLUGIN_OVERRIDES_CSS } from '../src/client/styles/overrides.theme';
+import { RdWorkbenchApp } from '../src/client/components/RdWorkbenchApp';
+
+const hostContext = vi.hoisted(() => ({
+  client: null as null | { request: ReturnType<typeof vi.fn> },
+  userId: '',
+}));
+vi.mock('@nocobase/client', () => ({
+  useAPIClient: () => hostContext.client,
+  useCurrentUserContext: () => ({ data: { data: { id: hostContext.userId } } }),
+}));
+
+vi.mock('../src/client/components/useWorkbenchData', () => ({
+  useWorkbenchData: () => ({ snapshot: null, planning: null }),
+  useWorkbenchDismissListeners: () => {},
+}));
+
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+
+describe('研发工作台搜索与导航', () => {
+  beforeEach(() => {
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => Response.json({
+      data: String(url).includes('accessProfileMe')
+        ? { roles: ['rd_member'], standardRoles: ['rd_member'], capabilities: { canManageAccess: false } }
+        : { items: [], total: 0, avg_readiness_score: 0, total_blocking_count: 0 },
+    })));
+  });
+  afterEach(() => {
+    hostContext.client = null;
+    hostContext.userId = '';
+    setAccessControlApiClient(null);
+    vi.unstubAllGlobals();
+  });
+
+  it.each([true, false])('gives the shared shell exclusive ownership of the shortcut when mounted=%s', async (mounted) => {
+    const host = document.createElement('div');
+    if (mounted) host.className = 'sw-shell-root';
+    document.body.append(host);
+    const root = createRoot(host);
+    try {
+      await act(async () => root.render(<RdWorkbenchApp initialNav="projects" />));
+      expect(Boolean(host.querySelector('[data-cmdk-trigger]'))).toBe(!mounted);
+      for (const modifier of [{ ctrlKey: true }, { metaKey: true }]) {
+        const shortcut = new KeyboardEvent('keydown', { key: 'k', ...modifier, cancelable: true });
+        await act(async () => { window.dispatchEvent(shortcut); });
+        expect(shortcut.defaultPrevented).toBe(!mounted);
+        expect(Boolean(host.querySelector('[aria-label="全局快捷命令面板"]'))).toBe(!mounted);
+        await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); });
+      }
+    } finally {
+      act(() => root.unmount());
+      host.remove();
+    }
+  });
+
+  it.each([true, false])('renders the appropriate sidebar header when mounted=%s', async (mounted) => {
+    const host = document.createElement('div');
+    if (mounted) host.className = 'sw-shell-root';
+    document.body.append(host);
+    const root = createRoot(host);
+    try {
+      await act(async () => root.render(<RdWorkbenchApp initialNav="projects" />));
+      const head = host.querySelector('.ops-sidebar-head')!;
+      expect(head.textContent?.trim()).toBe(mounted ? '研发' : '研发工作台');
+      expect(host.querySelectorAll('svg.ops-logo-mark')).toHaveLength(mounted ? 0 : 1);
+      if (!mounted) {
+        expect(head.querySelector('#brandHome')?.getAttribute('aria-label')).toBe('研发工作台');
+        expect(head.querySelector('svg.ops-logo-mark')?.getAttribute('viewBox')).toBe('0 0 24 24');
+      }
+      expect(Boolean(head.querySelector('#brandHome'))).toBe(!mounted);
+      const toggle = head.querySelector<HTMLButtonElement>('#btnToggleSide')!;
+      expect(toggle.getAttribute('aria-label')).toBe('收起或展开侧栏');
+      await act(async () => toggle.click());
+      expect(host.querySelector('.cs-app')?.getAttribute('data-collapsed')).toBe('true');
+    } finally {
+      act(() => root.unmount());
+      host.remove();
+    }
+  });
+
+  it('moves navigation into a late inset slot and follows collapse and theme changes', async () => {
+    const rootTheme = document.documentElement.getAttribute('data-theme');
+    const shell = document.createElement('div');
+    shell.className = 'sw-shell-root sw-shell-inset';
+    shell.dataset.theme = 'light';
+    const mount = shell.appendChild(document.createElement('div'));
+    document.body.append(shell);
+    const reactRoot = createRoot(mount);
+    try {
+      await act(async () => reactRoot.render(<RdWorkbenchApp initialNav="projects" />));
+      expect(mount.querySelector('.ops-sidebar')).not.toBeNull();
+      expect(mount.querySelector('header#topBar')).not.toBeNull();
+      await act(async () => mount.querySelector<HTMLButtonElement>('[data-nav-group="planning"]')!.click());
+      const sidebar = document.createElement('aside');
+      sidebar.className = 'sw-inset-sidebar';
+      sidebar.dataset.collapsed = 'false';
+      const switcher = sidebar.appendChild(document.createElement('button'));
+      switcher.className = 'sw-team-switcher';
+      switcher.innerHTML = '<span class="sw-team-mark"></span>研发工作台';
+      const slot = sidebar.appendChild(document.createElement('div'));
+      slot.id = 'sw-inset-sidebar-slot';
+      await act(async () => shell.prepend(sidebar));
+      expect(mount.querySelector('.ops-sidebar, #topBar, .ops-topbar')).toBeNull();
+      expect(switcher.childElementCount).toBe(1);
+      expect(shell.querySelectorAll('.sw-team-mark, .rd-shell-brand, .ops-logo-mark')).toHaveLength(1);
+      expect(slot.querySelectorAll('[data-nav-group][aria-expanded="true"]')).toHaveLength(2);
+      expect(mount.querySelector('main h1')?.textContent).toBe('研发项目');
+      expect(slot.querySelector('#sideNav')?.getAttribute('data-narrow')).toBe('false');
+
+      await act(async () => {
+        sidebar.dataset.collapsed = 'true';
+        document.documentElement.dataset.theme = 'dark';
+      });
+      expect(slot.querySelector('#sideNav')?.getAttribute('data-narrow')).toBe('true');
+      expect(mount.querySelector('.cs-app')?.getAttribute('data-theme')).toBe('dark');
+      expect(slot.querySelector('#sideNav')?.getAttribute('data-theme')).toBe('dark');
+      const plm = slot.querySelector<HTMLButtonElement>('[data-nav-group="plm"]')!;
+      await act(async () => plm.click());
+      const first = slot.querySelector<HTMLButtonElement>('[data-nav-id="plm:parts"]')!;
+      expect(document.activeElement).toBe(first);
+      expect(first.closest('ul')?.hidden).toBe(false);
+      await act(async () => { first.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
+      expect(first.closest('ul')?.hidden).toBe(true);
+      expect(document.activeElement).toBe(plm);
+      await act(async () => {
+        window.dispatchEvent(new CustomEvent('sw:sidebar-collapse', { detail: { collapsed: false } }));
+      });
+      expect(slot.querySelector('#sideNav')?.getAttribute('data-narrow')).toBe('false');
+      expect([...slot.querySelectorAll<HTMLElement>('[data-nav-group][aria-expanded="true"]')]
+        .map((button) => button.dataset.navGroup)).toEqual(['planning', 'ipd']);
+      await act(async () => sidebar.remove());
+      expect(mount.querySelectorAll('[data-nav-group][aria-expanded="true"]')).toHaveLength(2);
+      expect(mount.querySelector('header#topBar .ops-topbar-title')?.textContent).toBe('研发项目');
+    } finally {
+      await act(async () => reactRoot.unmount());
+      if (rootTheme === null) document.documentElement.removeAttribute('data-theme');
+      else document.documentElement.setAttribute('data-theme', rootTheme);
+      shell.remove();
+    }
+  });
+
+  function mountInset() {
+    const shell = document.body.appendChild(document.createElement('div'));
+    shell.className = 'sw-shell-root sw-shell-inset';
+    const sidebar = shell.appendChild(document.createElement('aside'));
+    sidebar.className = 'sw-inset-sidebar';
+    const slot = sidebar.appendChild(document.createElement('div'));
+    slot.id = 'sw-inset-sidebar-slot';
+    const root = createRoot(shell.appendChild(document.createElement('div')));
+    const bootstrap = vi.fn();
+    let roles: string[] = [];
+    const request = vi.fn(async (config: { url: string }) => {
+      const id = hostContext.userId;
+      if (config.url === 'workbenchShell:bootstrap') return bootstrap(config);
+      if (config.url === 'auth:check') return { data: { data: { id, roles } } };
+      return { data: { data: { userId: id, roles, ...computeWorkbenchCapabilities(roles) } } };
+    });
+    hostContext.client = { request };
+    const render = async (id: string, role: string) => {
+      roles = [role];
+      hostContext.userId = id;
+      await act(async () => root.render(<RdWorkbenchApp initialNav="projects" />));
+    };
+    return { slot, bootstrap, render, close() { act(() => root.unmount()); shell.remove(); } };
+  }
+
+  function responseFor(role: string, viewerKey = 'opaque-viewer') {
+    const settings = RD_SHELL_DOMAIN.settings.filter((item) =>
+      !('requiredRoles' in item) || item.requiredRoles.some((required) => required === role));
+    return { data: { data: { viewerKey, domains: [{ id: 'rd', menus: RD_SHELL_DOMAIN.menus, settings }] } } };
+  }
+
+  it.each(['admin', 'rd_builder', 'rd_member'])('yields the entire inset slot only after authorized bootstrap (%s)', async (role) => {
+    const host = mountInset();
+    let finish!: (value: unknown) => void;
+    host.bootstrap.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+    try {
+      await host.render('7', role);
+      expect(host.bootstrap).toHaveBeenCalledWith({ url: 'workbenchShell:bootstrap', method: 'GET' });
+      expect(host.slot.querySelectorAll('[data-nav-group]')).toHaveLength(5);
+      expect(Boolean(host.slot.querySelector('[data-nav-id="access"]'))).toBe(role !== 'rd_member');
+      await act(async () => finish(responseFor(role)));
+      expect(host.slot.childNodes).toHaveLength(0);
+      expect(document.querySelector('#sideNav, .ops-sidebar-foot, .ops-logo-mark')).toBeNull();
+      expect(host.bootstrap).toHaveBeenCalledOnce();
+    } finally {
+      host.close();
+    }
+  });
+
+  it('keeps authorized fallback on missing settings, missing children, rejected or stale bootstrap', async () => {
+    const host = mountInset();
+    let finish!: (value: unknown) => void;
+    host.bootstrap.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }))
+      .mockRejectedValueOnce(new Error('unavailable'))
+      .mockResolvedValueOnce(responseFor('rd_member'))
+      .mockResolvedValueOnce(responseFor('admin', ''))
+      .mockResolvedValueOnce({ data: { data: { viewerKey: 'legacy', domains: [{
+        ...RD_SHELL_DOMAIN, menus: RD_SHELL_DOMAIN.menus.map(({ key, label, path }) => ({ key, label, path })),
+      }] } } })
+      .mockResolvedValueOnce(responseFor('admin'));
+    try {
+      await host.render('7', 'admin');
+      await host.render('8', 'rd_member');
+      await act(async () => finish(responseFor('admin')));
+      expect(host.slot.querySelector('[data-nav-id="access"]')).toBeNull();
+      expect(host.slot.querySelector('[data-nav-id="overview"]')).not.toBeNull();
+      for (const id of ['9', '10', '11']) {
+        await host.render(id, 'rd_builder');
+        expect(host.slot.querySelector('[data-nav-id="access"]')).not.toBeNull();
+      }
+      await host.render('12', 'admin');
+      expect(host.slot.childNodes).toHaveLength(0);
+      const replacement = host.slot.cloneNode(false) as HTMLElement;
+      host.bootstrap.mockResolvedValueOnce(responseFor('rd_member'));
+      await act(async () => host.slot.replaceWith(replacement));
+      expect(replacement.querySelector('[data-nav-id="access"]')).not.toBeNull();
+      expect(host.bootstrap).toHaveBeenCalledTimes(7);
+    } finally {
+      host.close();
+    }
+  });
+
+  it('discards bootstrap that completes after unmount', async () => {
+    const host = mountInset();
+    let finish!: (value: unknown) => void;
+    host.bootstrap.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+    try {
+      await host.render('7', 'admin');
+      expect(host.slot.querySelector('#sideNav')).not.toBeNull();
+    } finally {
+      host.close();
+    }
+    await act(async () => finish(responseFor('admin')));
+    expect(host.slot.childNodes).toHaveLength(0);
+  });
+
+  it('follows document theme without an inset slot', async () => {
+    const html = document.documentElement;
+    const original = html.getAttribute('data-theme');
+    const dark = html.classList.contains('dark');
+    const host = document.body.appendChild(document.createElement('div'));
+    const root = createRoot(host);
+    try {
+      html.removeAttribute('data-theme');
+      html.classList.add('dark');
+      await act(async () => root.render(<RdWorkbenchApp initialNav="flow" />));
+      expect(host.querySelector('.cs-app')?.getAttribute('data-theme')).toBe('dark');
+      await act(async () => { html.dataset.theme = 'light'; });
+      expect(host.querySelector('.cs-app')?.getAttribute('data-theme')).toBe('light');
+      expect(host.querySelector('#topBar #projSwitcher')).not.toBeNull();
+    } finally {
+      act(() => root.unmount());
+      html.classList.toggle('dark', dark);
+      if (original === null) html.removeAttribute('data-theme');
+      else html.setAttribute('data-theme', original);
+      host.remove();
+    }
+  });
+
+  it('keeps sibling groups independent across deep links, route changes and compact mode', () => {
+    const host = document.body.appendChild(document.createElement('div'));
+    const root = createRoot(host);
+    const group = (id: string) => host.querySelector<HTMLButtonElement>(`[data-nav-group="${id}"]`)!;
+    const openGroups = () => [...host.querySelectorAll<HTMLButtonElement>('[data-nav-group][aria-expanded="true"]')]
+      .map((button) => button.dataset.navGroup);
+    function render(pathname: string, collapsed = false) {
+      const route = readInitialRoute(undefined, { pathname, hash: '' });
+      act(() => root.render(<Sidebar activeNav={route.nav} activePlmTab={route.plmTab}
+        activeGtmSubTab={route.gtmSubTab} collapsed={collapsed} onSelectNav={vi.fn()}
+        onToggleSide={vi.fn()} onBrandHome={vi.fn()} />));
+    }
+    try {
+      render('/rd/plm/ecn');
+      expect(openGroups()).toEqual(['plm']);
+      expect(host.querySelector('[aria-current="page"]')?.getAttribute('data-nav-id')).toBe('plm:ecn');
+      act(() => { group('planning').click(); group('ipd').click(); });
+      expect(openGroups()).toEqual(['planning', 'ipd', 'plm']);
+      act(() => group('plm').click());
+      expect(openGroups()).toEqual(['planning', 'ipd']);
+      render('/rd/plm/ecn', true);
+      expect(openGroups()).toEqual([]);
+      render('/rd/plm/ecn');
+      expect(openGroups()).toEqual(['planning', 'ipd']);
+      render('/rd/plm/parts');
+      expect(openGroups()).toEqual(['planning', 'ipd', 'plm']);
+      render('/rd/gtm/gtm-sales-kit');
+      expect(openGroups()).toEqual(['planning', 'ipd', 'gtm', 'plm']);
+      expect(host.querySelectorAll('[aria-current="page"]')).toHaveLength(1);
+      expect(host.querySelector('[aria-current="page"]')?.getAttribute('data-nav-id')).toBe('gtm-sales-kit');
+      act(() => group('planning').click());
+      expect(openGroups()).toEqual(['ipd', 'gtm', 'plm']);
+    } finally {
+      act(() => root.unmount());
+      host.remove();
+    }
+  });
+
+  it('follows host navigation when the same route component is reused', async () => {
+    const previous = window.location.href;
+    const host = document.body.appendChild(document.createElement('div'));
+    const root = createRoot(host);
+    try {
+      for (const [path, nav] of [['/rd/ipd/tasks', 'tasks'], ['/rd/access', 'access'], ['/rd/planning/ptree', 'ptree']]) {
+        window.history.replaceState(null, '', path);
+        await act(async () => root.render(<RdWorkbenchApp />));
+        expect(host.querySelector('.cs-app')?.getAttribute('data-nav-view')).toBe(nav);
+        if (nav === 'access') expect(host.querySelector('[data-testid="access-control-panel"]')).toBeNull();
+      }
+    } finally {
+      act(() => root.unmount());
+      host.remove();
+      window.history.replaceState(null, '', previous);
+    }
+  });
+
+  it('keeps a member out of the management panel even when directly routed to access', async () => {
+    const host = document.body.appendChild(document.createElement('div'));
+    const root = createRoot(host);
+    try {
+      await act(async () => root.render(<RdWorkbenchApp initialNav="access" />));
+      expect(host.querySelector('[data-nav-id="access"], [data-testid="access-control-panel"]')).toBeNull();
+      expect(host.querySelector('main [role="status"]')?.textContent).toBe('仅权限管理员可访问。');
+      expect(host.querySelector('[data-nav-id="overview"]')).not.toBeNull();
+    } finally {
+      act(() => root.unmount());
+      host.remove();
+    }
+  });
+
+  it('registers unique, routable menu children and separate workbench settings', () => {
+    expect(RD_SHELL_DOMAIN.menus.length).toBeLessThanOrEqual(7);
+    for (const menu of RD_SHELL_DOMAIN.menus) {
+      const local = NAV_GROUPS.find((group) => group.key === menu.key)!;
+      expect(menu.children.length).toBeLessThanOrEqual(30);
+      expect(menu.children.map((child) => child.label)).toEqual(local.items.map((item) => item.label));
+      menu.children.forEach((child, index) => {
+        const route = readInitialRoute(undefined, { pathname: child.path, hash: '' });
+        const item = local.items[index]!;
+        expect(route.nav).toBe(item.navKey);
+        if (item.plmTab) expect(route.plmTab).toBe(item.plmTab);
+        if (item.gtmSubTab) expect(route.gtmSubTab).toBe(item.gtmSubTab);
+        if (item.insightsSubTab) expect(route.queryParams?.tab).toBe(item.insightsSubTab);
+      });
+    }
+    for (const canManageAccess of [false, true]) {
+      const { menus, settings } = rdSettingsNavigation({ canManageAccess });
+      expect(menus.map(({ key }) => key)).toEqual(['insights', 'planning', 'ipd', 'gtm', 'plm']);
+      expect(settings.map(({ key }) => key)).toEqual(canManageAccess ? ['access', 'overview'] : ['overview']);
+      const entries = [...menus, ...menus.flatMap((menu) => menu.children), ...settings];
+      for (const { key, path } of entries) {
+        expect(key).toMatch(/^[a-z][a-z0-9-]{0,47}$/);
+        expect(path.startsWith('/rd/')).toBe(true);
+      }
+      expect(new Set(entries.map(({ key }) => key)).size).toBe(entries.length);
+      expect(new Set(entries.map(({ path }) => path)).size).toBe(entries.length);
+      for (const { key, path, scope } of settings) {
+        expect(scope).toBe('workbench');
+        for (const loc of [
+          { pathname: path, hash: '' },
+          { pathname: '/rd-workbench/' + key, hash: '' },
+          { pathname: '/rd-workbench', hash: '#' + key },
+        ]) expect(readInitialRoute(undefined, loc).nav).toBe(key);
+      }
+    }
+  });
+
+  it('filters governance routes by current capability without losing open groups', async () => {
+    const host = document.body.appendChild(document.createElement('div'));
+    const root = createRoot(host);
+    const select = vi.fn();
+    const render = (role: string) => act(async () => root.render(
+      <WithWorkbenchRole role={role}>
+        <Sidebar activeNav="projects" collapsed={false} onSelectNav={select}
+          onToggleSide={vi.fn()} onBrandHome={vi.fn()} />
+      </WithWorkbenchRole>,
+    ));
+    try {
+      await render('admin');
+      const access = host.querySelector<HTMLButtonElement>('[data-nav-id="access"]')!;
+      act(() => access.click());
+      expect(select).toHaveBeenCalledWith('access');
+      act(() => host.querySelector<HTMLButtonElement>('[data-nav-group="planning"]')!.click());
+      for (const role of ['pmo', 'rd_member', 'rd_builder']) {
+        await render(role);
+        const links = governanceItems({ canManageAccess: role === 'rd_builder' });
+        expect(links.map(({ path }) => path)).toEqual(role === 'rd_builder'
+          ? ['/rd/access', '/rd/overview'] : ['/rd/overview']);
+        expect([...host.querySelectorAll<HTMLElement>('.ops-sidebar-foot [data-nav-id]')].map((btn) => btn.dataset.navId))
+          .toEqual(links.map(({ path }) => readInitialRoute(undefined, { pathname: path, hash: '' }).nav));
+        expect(host.querySelectorAll('[data-nav-group][aria-expanded="true"]')).toHaveLength(2);
+      }
+    } finally {
+      act(() => root.unmount());
+      host.remove();
+    }
+  });
+
+  it('marks the selected group and keeps secondary menu labels free of icons', async () => {
+    const host = document.createElement('div');
+    document.body.append(host);
+    const root = createRoot(host);
+    try {
+      await act(async () => root.render(<RdWorkbenchApp initialNav="gtm" />));
+      const buttons = [...host.querySelectorAll<HTMLButtonElement>('[data-nav="gtm"]')];
+      expect(buttons.map((button) => button.textContent)).toEqual(['上市计划', '卖点与竞争', '销售工具包', '样板与复盘']);
+      expect(host.querySelectorAll('.rd-nav-sublist svg')).toHaveLength(0);
+      expect(host.querySelectorAll('[data-nav-group] svg:not(.rd-nav-chevron)')).toHaveLength(5);
+      expect(SCOPED_PLUGIN_OVERRIDES_CSS).toContain('--rd-nav-selection: var(--cs-brand-50)');
+      expect(SCOPED_PLUGIN_OVERRIDES_CSS).toMatch(/:is\(\[aria-current="page"\], \[data-active="true"\]\)\s*\{\s*background: var\(--rd-nav-selection\)/);
+      expect(host.querySelector('[aria-current="page"]')?.getAttribute('data-nav-id')).toBe('gtm-launch');
+      const group = host.querySelector<HTMLButtonElement>('[data-nav-group="gtm"]')!;
+      expect(group.getAttribute('aria-expanded')).toBe('true');
+      expect(buttons[0].closest('ul')?.hidden).toBe(false);
+      await act(async () => group.click());
+      expect(group.getAttribute('aria-expanded')).toBe('false');
+      expect(buttons[0].closest('ul')?.hidden).toBe(true);
+    } finally {
+      act(() => root.unmount());
+      host.remove();
+    }
+  });
+});
+
+describe('研发浮层堆叠', () => {
+  it('closes only the upper overlay and restores focus to each opener', async () => {
+    const { Overlay } = await import('../src/client/ui/Overlay');
+    function Harness() {
+      const [drawer, setDrawer] = React.useState(false);
+      const [dialog, setDialog] = React.useState(false);
+      return <>
+        <button id="open-drawer" onClick={() => setDrawer(true)}>打开抽屉</button>
+        {drawer && <Overlay aria-label="抽屉" onRequestClose={() => setDrawer(false)} drawer>
+          <button id="open-dialog" onClick={() => setDialog(true)}>打开弹窗</button>
+          {dialog && <Overlay aria-label="只读弹窗" onRequestClose={() => setDialog(false)} dismissOnBackdrop>
+            <button>弹窗操作</button>
+          </Overlay>}
+        </Overlay>}
+      </>;
+    }
+    const host = document.createElement('div');
+    document.body.append(host);
+    const root = createRoot(host);
+    try {
+      await act(async () => root.render(<Harness />));
+      const opener = host.querySelector<HTMLButtonElement>('#open-drawer')!;
+      opener.focus();
+      await act(async () => opener.click());
+      const drawer = host.querySelector<HTMLElement>('[aria-label="抽屉"]')!;
+      const openDialog = drawer.querySelector<HTMLButtonElement>('#open-dialog')!;
+      expect(document.activeElement).toBe(openDialog);
+      await act(async () => openDialog.click());
+      const dialog = host.querySelector<HTMLElement>('[aria-label="只读弹窗"]')!;
+      expect(Number(dialog.style.getPropertyValue('--rd-overlay-order')))
+        .toBeGreaterThan(Number(drawer.style.getPropertyValue('--rd-overlay-order')));
+      await act(async () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })));
+      expect(dialog.isConnected).toBe(false);
+      expect(drawer.isConnected).toBe(true);
+      expect(document.activeElement).toBe(openDialog);
+      await act(async () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })));
+      expect(drawer.isConnected).toBe(false);
+      expect(document.activeElement).toBe(opener);
+    } finally {
+      await act(async () => root.unmount());
+      host.remove();
+    }
+  });
+});

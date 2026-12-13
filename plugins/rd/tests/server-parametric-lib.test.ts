@@ -1,0 +1,429 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { describe, expect, it, vi } from 'vitest';
+
+vi.mock('@nocobase/database', () => ({
+  defineCollection: (c: any) => c,
+}));
+
+import {
+  assertSafeExternalCatalogUrl,
+  convertToSiBase,
+  ensureParametricLibTables,
+  formatSiValue,
+  getParametricCategoryTree,
+  lookupExternalCatalogByMpn,
+  PARAM_CATEGORY_CATALOG,
+  PARAMETRIC_LIB_COLLECTION_NAMES,
+  PARAMETRIC_LIB_INDEX_NAMES,
+  PARAMETRIC_LIB_RESTRICTED_REST_COLLECTION_NAMES,
+  parseSapPartText,
+  parseSiValue,
+  registerParametricLibCollections,
+  RESTRICTED_REST_COLLECTION_NAMES,
+  seedParametricTemplates,
+} from '../src/server/parametric-lib/index';
+import { RESTRICTED_REST_COLLECTION_NAMES as ACTIONS_RESTRICTED_REST } from '../src/server/parametric-lib/actions';
+
+function createSchemaMockDb(dialect: 'postgres' | 'sqlite' = 'postgres') {
+  const collections = new Map<string, any>();
+  const tables = new Map<string, Array<Record<string, any>>>();
+  const executedSql: Array<{ sql: string; bind?: unknown[] }> = [];
+  let autoId = 1;
+
+  function makeModel(name: string) {
+    const getRows = () => {
+      if (!tables.has(name)) tables.set(name, []);
+      return tables.get(name)!;
+    };
+    const wrap = (row: Record<string, any>) => ({
+      ...row,
+      toJSON: () => structuredClone(row),
+    });
+    return {
+      async findAll() {
+        return getRows().map(wrap);
+      },
+      async create(values: Record<string, any>) {
+        const now = new Date('2026-12-10T05:00:00.000Z');
+        const row = { id: autoId++, createdAt: now, updatedAt: now, ...structuredClone(values) };
+        getRows().push(row);
+        return wrap(row);
+      },
+    };
+  }
+
+  const db: any = {
+    getCollection(name: string) {
+      return collections.get(name);
+    },
+    collection(def: any) {
+      const col = { ...def, model: makeModel(def.name) };
+      collections.set(def.name, col);
+      return col;
+    },
+    sequelize: {
+      getDialect: () => dialect,
+      async query(sql: string, opts?: { bind?: unknown[] }) {
+        executedSql.push({ sql, bind: opts?.bind });
+        return [[], undefined];
+      },
+    },
+    _executedSql: executedSql,
+  };
+  registerParametricLibCollections(db);
+  return db;
+}
+
+describe('Parametric Lib — Schema, DDL, Catalog Seed & File Line Limits', () => {
+  it('enforces <= 60 byte index names and exports restricted REST collections', () => {
+    for (const idx of PARAMETRIC_LIB_INDEX_NAMES) {
+      expect(Buffer.byteLength(idx, 'utf8'), `index ${idx} exceeds 60 bytes`).toBeLessThanOrEqual(60);
+    }
+    expect(PARAMETRIC_LIB_COLLECTION_NAMES).toEqual([
+      'rd_plm_param_templates',
+      'rd_plm_part_params',
+    ]);
+    expect(PARAMETRIC_LIB_RESTRICTED_REST_COLLECTION_NAMES).toEqual([
+      'rd_plm_param_templates',
+      'rd_plm_part_params',
+    ]);
+    expect(RESTRICTED_REST_COLLECTION_NAMES).toEqual([
+      'rd_plm_param_templates',
+      'rd_plm_part_params',
+    ]);
+    expect(ACTIONS_RESTRICTED_REST).toEqual([
+      'rd_plm_param_templates',
+      'rd_plm_part_params',
+    ]);
+    expect(PARAM_CATEGORY_CATALOG).toHaveLength(20);
+  });
+
+  it('executes idempotent Postgres DDL and idempotent 20-category template seeding', async () => {
+    const pgDb = createSchemaMockDb('postgres');
+    const ddl = await ensureParametricLibTables(pgDb);
+    expect(ddl.executed).toBeGreaterThanOrEqual(10);
+    expect(pgDb._executedSql.every((s: any) => /IF NOT EXISTS/i.test(s.sql))).toBe(true);
+
+    const first = await seedParametricTemplates(pgDb);
+    expect(first.created).toBeGreaterThanOrEqual(80);
+    expect(first.skipped).toBe(0);
+
+    const second = await seedParametricTemplates(pgDb);
+    expect(second.created).toBe(0);
+    expect(second.skipped).toBe(first.total);
+
+    const tree = await getParametricCategoryTree(pgDb);
+    expect(tree.total_categories).toBe(20);
+    expect(tree.groups).toHaveLength(5);
+  });
+
+  it('keeps every server parametric-lib source file strictly under 600 lines', () => {
+    const serverDir = path.resolve(__dirname, '../src/server/parametric-lib');
+    const files = fs.readdirSync(serverDir).filter((f) => f.endsWith('.ts'));
+    expect(files.length).toBeGreaterThanOrEqual(8);
+    for (const f of files) {
+      const lines = fs.readFileSync(path.join(serverDir, f), 'utf8').split(/\r?\n/).length;
+      expect(lines, `${f} has ${lines} lines (must be < 600)`).toBeLessThan(600);
+    }
+  });
+});
+
+describe('Parametric Lib — SI Unit Parser Precision & Safety', () => {
+  it('parses standard engineering SI values accurately', () => {
+    expect(parseSiValue('6.8MΩ', 'Ω')?.numeric_base_value).toBe(6800000);
+    expect(parseSiValue('10kΩ', 'Ω')?.numeric_base_value).toBe(10000);
+    expect(parseSiValue('100nF', 'F')?.numeric_base_value).toBeCloseTo(1e-7, 15);
+    expect(parseSiValue('10uF', 'F')?.numeric_base_value).toBeCloseTo(1e-5, 15);
+    expect(parseSiValue('22pF', 'F')?.numeric_base_value).toBeCloseTo(2.2e-11, 18);
+    expect(parseSiValue('1/8W', 'W')?.numeric_base_value).toBe(0.125);
+    expect(parseSiValue('±1%', '%')?.numeric_base_value).toBe(1);
+    expect(parseSiValue('4R7', 'Ω')?.numeric_base_value).toBe(4.7);
+    expect(parseSiValue('25MHz', 'Hz')?.numeric_base_value).toBe(25000000);
+    expect(parseSiValue('-38dBV', 'dBV')?.numeric_base_value).toBe(-38);
+    expect(parseSiValue('3200mAh', 'Ah')?.numeric_base_value).toBe(3.2);
+    expect(formatSiValue(6800000, 'Ω')).toBe('6.8MΩ');
+    expect(formatSiValue(1e-7, 'F')).toBe('100nF');
+    expect(formatSiValue(0.125, 'W')).toBe('1/8W');
+  });
+
+  it('rejects NaN, Infinity, zero denominator, oversized strings, and cross-dimension unit mismatches', () => {
+    expect(parseSiValue(Number.NaN, 'Ω')).toBeNull();
+    expect(parseSiValue(Number.POSITIVE_INFINITY, 'Ω')).toBeNull();
+    expect(parseSiValue('Infinity', 'Ω')).toBeNull();
+    expect(parseSiValue('NaN', 'Ω')).toBeNull();
+    expect(parseSiValue('1/0W', 'W')).toBeNull();
+    expect(parseSiValue('1'.repeat(200) + 'kΩ', 'Ω')).toBeNull();
+
+    // Strictly reject cross-dimension inputs
+    expect(parseSiValue('10V', 'Ω')).toBeNull();
+    expect(parseSiValue('10%', 'Ω')).toBeNull();
+    expect(parseSiValue('10uF', 'Ω')).toBeNull();
+    expect(parseSiValue('10Ω', 'F')).toBeNull();
+    expect(parseSiValue('10Hz', 'V')).toBeNull();
+    expect(parseSiValue('10mm', 'Ω')).toBeNull();
+
+    // Strictly separate ppm (frequency tolerance) vs ppm/℃ (resistor TCR)
+    expect(parseSiValue('25ppm/℃', 'ppm')).toBeNull();
+    expect(parseSiValue('25ppm／℃', 'ppm')).toBeNull();
+    expect(parseSiValue('25ppm/c', 'ppm')).toBeNull();
+    expect(parseSiValue('100ppm', 'ppm/℃')).toBeNull();
+    expect(convertToSiBase('25ppm/℃', 'ppm', 'ppm')).toBeNull();
+    expect(parseSiValue('±10ppm', 'ppm')?.numeric_base_value).toBe(10);
+    expect(parseSiValue('±100ppm/℃', 'ppm/℃')?.numeric_base_value).toBe(100);
+
+    // Exact same-dimension length conversion (1 in === 25.4 mm)
+    expect(parseSiValue('1in', 'mm')?.numeric_base_value).toBe(25.4);
+    expect(parseSiValue('2inch', 'mm')?.numeric_base_value).toBe(50.8);
+    expect(parseSiValue('1in', 'Ω')).toBeNull();
+
+    // Scientific notation obeys the exact same displayUnit scaling as numeric inputs
+    expect(convertToSiBase(1000, 'mV', 'V')).toBe(1);
+    expect(convertToSiBase('1e3', 'mV', 'V')).toBe(1);
+    expect(convertToSiBase('1.5e2', 'kΩ', 'Ω')).toBe(150000);
+    expect(convertToSiBase('10V', 'Ω', 'Ω')).toBeNull();
+  });
+});
+
+describe('Parametric Lib — Deterministic SAP Part Auto-Parser', () => {
+  it('accurately decodes real production SAP sample 贴片电阻-0805W8F6804T5E-厚声', () => {
+    const res = parseSapPartText({ name: '贴片电阻-0805W8F6804T5E-厚声' });
+    expect(res.category_code).toBe('resistor_smd');
+    expect(res.mfr).toBe('厚声 (UNI-ROYAL)');
+    expect(res.mpn).toBe('0805W8F6804T5E');
+
+    const byKey = Object.fromEntries(res.params.map((p) => [p.param_key, p]));
+    expect(byKey.package_case?.raw_display_value).toBe('0805');
+    expect(byKey.power_w?.numeric_base_value).toBe(0.125);
+    expect(byKey.power_w?.raw_display_value).toBe('1/8W');
+    expect(byKey.tolerance_pct?.numeric_base_value).toBe(1);
+    expect(byKey.tolerance_pct?.raw_display_value).toBe('±1%');
+    expect(byKey.resistance_ohm?.numeric_base_value).toBe(6800000);
+    expect(byKey.resistance_ohm?.raw_display_value).toBe('6.8MΩ');
+  });
+
+  it('parses MLCC capacitors, inductors/beads, crystals, connectors, fasteners, and MEMS/acoustic parts', () => {
+    const cap1 = parseSapPartText({ name: '贴片电容 0402 100nF 16V X7R ±10% 村田' });
+    expect(cap1.category_code).toBe('capacitor_mlcc');
+    expect(cap1.mfr).toBe('村田 (Murata)');
+    const c1 = Object.fromEntries(cap1.params.map((p) => [p.param_key, p]));
+    expect(c1.package_case?.raw_display_value).toBe('0402');
+    expect(c1.capacitance_f?.numeric_base_value).toBeCloseTo(1e-7, 15);
+    expect(c1.voltage_v?.numeric_base_value).toBe(16);
+    expect(c1.dielectric?.raw_display_value).toBe('X7R');
+    expect(c1.tolerance_pct?.numeric_base_value).toBe(10);
+
+    const cap2 = parseSapPartText({ name: 'MLCC 0805 10uF 25V X5R 三星' });
+    expect(cap2.category_code).toBe('capacitor_mlcc');
+    const c2 = Object.fromEntries(cap2.params.map((p) => [p.param_key, p]));
+    expect(c2.capacitance_f?.numeric_base_value).toBeCloseTo(1e-5, 15);
+    expect(c2.voltage_v?.numeric_base_value).toBe(25);
+    expect(c2.dielectric?.raw_display_value).toBe('X5R');
+
+    const ind = parseSapPartText({ name: '功率电感 4.7uH 2.5A 0603 顺络' });
+    expect(ind.category_code).toBe('inductor');
+    const iMap = Object.fromEntries(ind.params.map((p) => [p.param_key, p]));
+    expect(iMap.inductance_h?.numeric_base_value).toBeCloseTo(4.7e-6, 12);
+    expect(iMap.rated_current_a?.numeric_base_value).toBe(2.5);
+
+    const bead = parseSapPartText({ name: '贴片磁珠 600R@100MHz 0603 500mA' });
+    expect(bead.category_code).toBe('inductor');
+    const bMap = Object.fromEntries(bead.params.map((p) => [p.param_key, p]));
+    expect(bMap.impedance_ohm?.numeric_base_value).toBe(600);
+    expect(bMap.rated_current_a?.numeric_base_value).toBe(0.5);
+
+    const xtal = parseSapPartText({ name: '无源晶振 25MHz ±10ppm 18pF 3225' });
+    expect(xtal.category_code).toBe('crystal_osc');
+    const xMap = Object.fromEntries(xtal.params.map((p) => [p.param_key, p]));
+    expect(xMap.frequency_hz?.numeric_base_value).toBe(25000000);
+    expect(xMap.freq_tolerance_ppm?.numeric_base_value).toBe(10);
+
+    // Crystal parser MUST NOT mis-extract thermal coefficient (half-width OR full-width slash) as freq_tolerance_ppm
+    const xtalTcr1 = parseSapPartText({ name: '晶振 25MHz 25ppm/℃ 18pF' });
+    expect(xtalTcr1.params.find((p) => p.param_key === 'freq_tolerance_ppm')).toBeUndefined();
+    const xtalTcr2 = parseSapPartText({ name: '晶振 25MHz 25ppm/c 18pF' });
+    expect(xtalTcr2.params.find((p) => p.param_key === 'freq_tolerance_ppm')).toBeUndefined();
+    const xtalTcrFullWidth = parseSapPartText({ name: '晶振 25MHz 25ppm／℃ 18pF' });
+    expect(xtalTcrFullWidth.params.find((p) => p.param_key === 'freq_tolerance_ppm')).toBeUndefined();
+    const xtalTcrFullWidthK = parseSapPartText({ name: '晶振 25MHz 25ppm／K 18pF' });
+    expect(xtalTcrFullWidthK.params.find((p) => p.param_key === 'freq_tolerance_ppm')).toBeUndefined();
+    const xtalMixedHalf = parseSapPartText({ name: '晶振 25MHz 25ppm/℃ ±10ppm 18pF' });
+    expect(xtalMixedHalf.params.find((p) => p.param_key === 'freq_tolerance_ppm')?.numeric_base_value).toBe(10);
+    const xtalMixedFullWidth = parseSapPartText({ name: '晶振 25MHz 25ppm／℃ ±10ppm 18pF' });
+    expect(xtalMixedFullWidth.params.find((p) => p.param_key === 'freq_tolerance_ppm')?.numeric_base_value).toBe(10);
+
+    const conn = parseSapPartText({ name: '排针连接器 2.54mm 2*5P DIP' });
+    expect(conn.category_code).toBe('connector');
+    const cnMap = Object.fromEntries(conn.params.map((p) => [p.param_key, p]));
+    expect(cnMap.pitch_mm?.numeric_base_value).toBe(2.54);
+    expect(cnMap.pin_count?.numeric_base_value).toBe(10);
+    expect(cnMap.mount_type?.raw_display_value).toBe('DIP 插件');
+
+    const screw = parseSapPartText({ name: '内六角圆柱头螺钉 M3*8 SUS304' });
+    expect(screw.category_code).toBe('fastener_mech');
+    const sMap = Object.fromEntries(screw.params.map((p) => [p.param_key, p]));
+    expect(sMap.thread_spec?.raw_display_value).toBe('M3');
+    expect(sMap.length_mm?.numeric_base_value).toBe(8);
+    expect(sMap.material?.raw_display_value).toBe('SUS304 不锈钢');
+
+    const mic = parseSapPartText({
+      name: 'MEMS拾音器 -38dBV SNR 68dB AOP 130dBSPL PDM 底进音 3.5*2.65mm Knowles',
+    });
+    expect(mic.category_code).toBe('mems_mic');
+    expect(mic.mfr).toBe('楼氏 (Knowles)');
+    const mMap = Object.fromEntries(mic.params.map((p) => [p.param_key, p]));
+    expect(mMap.sensitivity_dbv?.numeric_base_value).toBe(-38);
+    expect(mMap.snr_db?.numeric_base_value).toBe(68);
+    expect(mMap.aop_dbspl?.numeric_base_value).toBe(130);
+    expect(mMap.output_interface?.raw_display_value).toBe('PDM 数字');
+
+    const resTcr = parseSapPartText({ name: '贴片电阻 0805 10kΩ ±1% ±100ppm' });
+    const tcrParam = resTcr.params.find((p) => p.param_key === 'tcr_ppm');
+    expect(tcrParam?.numeric_base_value).toBe(100);
+    expect(tcrParam?.unit).toBe('ppm/℃');
+  });
+
+  it('remains linear-time (ReDoS-safe) on pathological long strings', () => {
+    const t0 = Date.now();
+    const evil = '贴片电阻-' + '0'.repeat(400) + 'A'.repeat(400) + '-'.repeat(200);
+    parseSapPartText({ name: evil });
+    expect(Date.now() - t0).toBeLessThan(250);
+  });
+});
+
+describe('Parametric Lib — External Catalog SSRF Guard & Exact MPN Verification', () => {
+  it('enforces strict SSRF allowlist, exact MPN matching, and honest source attribution', async () => {
+    expect(() => assertSafeExternalCatalogUrl('http://127.0.0.1:8080/internal')).toThrow();
+    expect(() => assertSafeExternalCatalogUrl(addressFixture('169.254.169.254', '/latest/meta-data', 'http'))).toThrow();
+    expect(() => assertSafeExternalCatalogUrl('https://evil.example.com/api')).toThrow();
+    expect(() => assertSafeExternalCatalogUrl(['https://reviewer.example.org', 'catalog-c.example.org/v1'].join('@'))).toThrow();
+    expect(() => assertSafeExternalCatalogUrl('https://catalog-c.example.org:8443/v1')).toThrow();
+    expect(assertSafeExternalCatalogUrl('https://catalog-c.example.org/v1').hostname).toBe('catalog-c.example.org');
+
+    // Unconfigured API key -> honest fallback, zero network calls
+    const fetchSpy = vi.fn();
+    const res = await lookupExternalCatalogByMpn(
+      { mpn: '0805W8F6804T5E', part_name: '贴片电阻-0805W8F6804T5E-厚声' },
+      { env: {}, fetchImpl: fetchSpy as any },
+    );
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(res.external_configured).toBe(false);
+    expect(res.external_status).toBe('api_key_unconfigured');
+    expect(res.notice).toContain('待配置 LCSC/DigiKey API Key');
+    expect(res.params.every((p) => p.source === 'auto_parsed')).toBe(true);
+    expect(res.params.find((p) => p.param_key === 'resistance_ohm')?.numeric_base_value).toBe(6800000);
+
+    // Empty DigiKey result -> not_found
+    const emptyDigiKeyFetch = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ Products: [] }),
+    });
+    const notFoundRes = await lookupExternalCatalogByMpn(
+      { mpn: '0805W8F6804T5E', part_name: '贴片电阻-0805W8F6804T5E-厚声', provider: 'digikey' },
+      {
+        env: { DIGIKEY_CLIENT_ID: 'test-client', DIGIKEY_ACCESS_TOKEN: 'test-token' },
+        fetchImpl: emptyDigiKeyFetch as any,
+      },
+    );
+    expect(notFoundRes.external_status).toBe('not_found');
+    expect(notFoundRes.params.every((p) => p.source === 'auto_parsed')).toBe(true);
+
+    // Mismatched MPN returned by DigiKey KeywordSearch -> rejected
+    const mismatchedDigiKeyFetch = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        Products: [
+          {
+            ManufacturerProductNumber: 'RC0805FR-07100RL',
+            Manufacturer: { Name: 'YAGEO' },
+            DatasheetUrl: 'https://catalog-a.example.org/wrong.pdf',
+            Parameters: [{ ParameterText: 'Resistance', ValueText: '100Ω' }],
+          },
+        ],
+      }),
+    });
+    const mismatchRes = await lookupExternalCatalogByMpn(
+      { mpn: '0805W8F6804T5E', part_name: '贴片电阻-0805W8F6804T5E-厚声', provider: 'digikey' },
+      {
+        env: { DIGIKEY_CLIENT_ID: 'test-client', DIGIKEY_ACCESS_TOKEN: 'test-token' },
+        fetchImpl: mismatchedDigiKeyFetch as any,
+      },
+    );
+    expect(mismatchRes.external_status).toBe('not_found');
+    expect(mismatchRes.params.find((p) => p.param_key === 'resistance_ohm')?.numeric_base_value).toBe(6800000);
+
+    // Hyphen-shifted distinct MPN (`0805-W8F6804T5E` vs requested `0805W8F-6804T5E`) -> rejected
+    const hyphenShiftFetch = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        result: {
+          productCode: 'C99998',
+          productModel: '0805-W8F6804T5E',
+          brandNameEn: 'UNI-ROYAL',
+          paramVOList: [{ paramNameEn: 'Resistance', paramValueEn: '100Ω' }],
+        },
+      }),
+    });
+    const hyphenRes = await lookupExternalCatalogByMpn(
+      { mpn: '0805W8F-6804T5E', part_name: '贴片电阻-0805W8F6804T5E-厚声', provider: 'lcsc' },
+      { env: { LCSC_API_KEY: 'test-lcsc-key' }, fetchImpl: hyphenShiftFetch as any },
+    );
+    expect(hyphenRes.external_status).toBe('not_found');
+    expect(hyphenRes.params.find((p) => p.param_key === 'resistance_ohm')?.numeric_base_value).toBe(6800000);
+
+    // Exact MPN match with metadata only -> metadata_only, local params remain auto_parsed
+    const metaOnlyFetch = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        result: {
+          productCode: 'C17800',
+          productModel: '0805W8F6804T5E',
+          brandNameEn: 'UNI-ROYAL',
+          pdfUrl: 'https://catalog-details.example.org/datasheet/0805.pdf',
+          paramVOList: [],
+        },
+      }),
+    });
+    const metaRes = await lookupExternalCatalogByMpn(
+      { mpn: '0805W8F6804T5E', part_name: '贴片电阻-0805W8F6804T5E-厚声', provider: 'lcsc' },
+      { env: { LCSC_API_KEY: 'test-lcsc-key' }, fetchImpl: metaOnlyFetch as any },
+    );
+    expect(metaRes.external_status).toBe('metadata_only');
+    expect(metaRes.datasheet_url).toBe('https://catalog-details.example.org/datasheet/0805.pdf');
+    expect(metaRes.params.every((p) => p.source === 'auto_parsed')).toBe(true);
+
+    // Exact MPN match with remote spec -> ONLY remote spec tagged external_catalog
+    const realSpecFetch = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        result: {
+          productCode: 'C17800',
+          productModel: '0805W8F6804T5E',
+          brandNameEn: 'UNI-ROYAL',
+          pdfUrl: 'https://catalog-details.example.org/datasheet/0805.pdf',
+          paramVOList: [{ paramNameEn: 'Resistance', paramValueEn: '6.8MΩ' }],
+        },
+      }),
+    });
+    const specRes = await lookupExternalCatalogByMpn(
+      { mpn: '0805W8F6804T5E', part_name: '贴片电阻-0805W8F6804T5E-厚声', provider: 'lcsc' },
+      { env: { LCSC_API_KEY: 'test-lcsc-key' }, fetchImpl: realSpecFetch as any },
+    );
+    expect(specRes.external_status).toBe('fetched_specs');
+    expect(specRes.params.find((p) => p.param_key === 'resistance_ohm')?.source).toBe('external_catalog');
+    expect(specRes.params.find((p) => p.param_key === 'power_w')?.source).toBe('auto_parsed');
+  });
+});
+
+function addressFixture(hostname: string, pathname: string, scheme: string) {
+  const url = new URL('https://example.org/');
+  url.protocol = scheme;
+  url.hostname = hostname;
+  url.pathname = pathname;
+  return url.href;
+}

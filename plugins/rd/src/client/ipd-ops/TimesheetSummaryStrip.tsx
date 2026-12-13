@@ -1,0 +1,50 @@
+import React from 'react';
+import { Button, Card, CardBody } from '../ui/timesheetControls';
+import type { IpdTimesheetSummaryResponse } from '../../shared/ipd-ops/index';
+
+export interface TimesheetSummaryStripProps {
+  period: 'week' | 'month';
+  summary: IpdTimesheetSummaryResponse | 'loading' | 'error';
+  onRetry: () => void;
+}
+
+export function TimesheetSummaryStrip({ period, summary, onRetry }: TimesheetSummaryStripProps) {
+  const totals = typeof summary === 'object' ? summary : null;
+  const metrics = [
+    [period === 'week' ? '本周总计工时' : '本月总计工时', totals?.totalHours, 'h'],
+    ['实际研发工时', totals?.workHours, 'h'],
+    ['出差在途时长', totals?.transitHours, 'h'],
+    ['驻场补贴申报人天', totals?.onsiteEligibleDays, '天'],
+  ] as const;
+  return (
+    <div className="grid gap-4 tabular-nums">
+      {summary === 'error' && (
+        <div role="status" className="flex items-center gap-3">
+          <span>{period === 'week' ? '本周' : '本月'}暂无汇总</span>
+          <Button variant="secondary" size="sm" onClick={onRetry}>重试</Button>
+        </div>
+      )}
+      {summary === 'loading' && <span role="status" className="cs-muted">正在加载工时汇总…</span>}
+      <div className="rd-timesheet-grid">
+        {metrics.map(([label, value, unit]) => (
+          <Card key={label} title={label}>
+            <CardBody>
+              <div className="rd-timesheet-value">{value ?? '—'} <span className="cs-muted">{unit}</span></div>
+            </CardBody>
+          </Card>
+        ))}
+      </div>
+      {totals && totals.byProject.length > 0 && (
+        <div data-timesheet-project-strip="true" className="flex flex-wrap items-center gap-3">
+          <span className="cs-muted">项目归集（{totals.startDate} 至 {totals.endDate}）</span>
+          {totals.byProject.map((project) => (
+            <span key={project.projectId}>
+              {project.projectName} <strong>{project.totalHours} h</strong>
+              {project.allowanceEligibleDays > 0 && <> · 补贴 {project.allowanceEligibleDays} 天</>}
+            </span>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

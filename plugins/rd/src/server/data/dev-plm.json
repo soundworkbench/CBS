@@ -1,0 +1,1113 @@
+{
+  "version": "2.0.0",
+  "updatedAt": "2026-12-08T20:41:00.000Z",
+  "parts": [
+    {
+      "sap": "DEMO-X1-001",
+      "name": "DemoDevice-X1 声暴露计整机总成",
+      "rev": "B.1",
+      "tool": "SolidWorks",
+      "category": "整机",
+      "reuse": "专用件",
+      "lifecycle": "已发布",
+      "lockLabel": "已受控",
+      "sapSyncStatus": "已同步",
+      "shape": "enclosure",
+      "owner": "结构工程师",
+      "spec": "IP65 防护 · 1/2\" 测量级 · 本安防爆",
+      "unit": "套",
+      "files": [
+        {
+          "fileName": "DEMO_X1_TOP.SLDASM",
+          "fileType": "原生装配",
+          "category": "native",
+          "rev": "B.1",
+          "tool": "SolidWorks",
+          "lockState": "controlled",
+          "checkedOutBy": null,
+          "checkedOutAt": null,
+          "updatedAt": "2026-12-01T09:30:00.000Z"
+        },
+        {
+          "fileName": "DEMO_X1_TOP_B1.step",
+          "fileType": "受控 3D",
+          "category": "deliverable",
+          "rev": "B.1",
+          "tool": "SolidWorks",
+          "lockState": "controlled",
+          "checkedOutBy": null,
+          "checkedOutAt": null,
+          "updatedAt": "2026-12-01T09:35:00.000Z"
+        },
+        {
+          "fileName": "DEMO_X1_ASSY_B1.pdf",
+          "fileType": "受控图纸",
+          "category": "deliverable",
+          "rev": "B.1",
+          "tool": "SolidWorks",
+          "lockState": "controlled",
+          "checkedOutBy": null,
+          "checkedOutAt": null,
+          "updatedAt": "2026-12-01T09:35:00.000Z"
+        }
+      ],
+      "avl": [],
+      "usedIn": ["DemoDevice-X1 声暴露计"],
+      "history": [
+        { "rev": "A.1", "date": "2026-07-12", "summary": "概念冻结" },
+        { "rev": "A.2", "date": "2026-09-18", "summary": "原型试装" },
+        { "rev": "B.1", "date": "2026-12-01", "summary": "DVT 基线发布" }
+      ],
+      "updatedAt": "2026-12-01T09:35:00.000Z"
+    },
+    {
+      "sap": "DEMO-X1-010",
+      "name": "铝合金防爆外壳组件",
+      "rev": "A.3",
+      "tool": "UG",
+      "category": "结构装配",
+      "reuse": "专用件",
+      "lifecycle": "变更中",
+      "lockLabel": "结构工程师 检出",
+      "sapSyncStatus": "待 ECN-2026-041",
+      "shape": "enclosure",
+      "owner": "结构工程师",
+      "spec": "ADC12 压铸 + 阳极氧化 · 含前后壳与密封槽",
+      "unit": "套",
+      "files": [
+        {
+          "fileName": "DEMO_X1_HSG_ASM.prt",
+          "fileType": "UG 原生",
+          "category": "native",
+          "rev": "A.4-wip",
+          "tool": "UG",
+          "lockState": "checked_out",
+          "checkedOutBy": "结构工程师",
+          "checkedOutAt": "2026-12-08T02:15:00.000Z",
+          "updatedAt": "2026-12-08T02:15:00.000Z",
+          "note": "ECN-2026-041 同步装配前壳修模与导热硅胶垫片"
+        },
+        {
+          "fileName": "DEMO_X1_HSG_A3.step",
+          "fileType": "受控 3D",
+          "category": "deliverable",
+          "rev": "A.3",
+          "tool": "UG",
+          "lockState": "controlled",
+          "checkedOutBy": null,
+          "checkedOutAt": null,
+          "updatedAt": "2026-11-22T10:00:00.000Z"
+        },
+        {
+          "fileName": "DEMO_X1_HSG_2D.pdf",
+          "fileType": "工程图",
+          "category": "deliverable",
+          "rev": "A.3",
+          "tool": "UG",
+          "lockState": "controlled",
+          "checkedOutBy": null,
+          "checkedOutAt": null,
+          "updatedAt": "2026-11-22T10:00:00.000Z"
+        }
+      ],
+      "avl": [
+        { "vendor": "华东精密压铸（示例）", "role": "主", "status": "approved", "note": "T0 试模主供" },
+        { "vendor": "华东精工模具（示例）", "role": "备", "status": "approved", "note": "量产备选" }
+      ],
+      "usedIn": ["DemoDevice-X1 声暴露计"],
+      "history": [
+        { "rev": "A.1", "date": "2026-07-20", "summary": "概设冻结" },
+        { "rev": "A.2", "date": "2026-09-25", "summary": "开模评审" },
+        { "rev": "A.3", "date": "2026-11-22", "summary": "T0 试模基线" }
+      ],
+      "updatedAt": "2026-12-08T02:15:00.000Z"
+    },
+    {
+      "sap": "DEMO-X1-011",
+      "name": "前壳压铸件（T0 修模）",
+      "rev": "A.4",
+      "tool": "UG",
+      "category": "结构件",
+      "reuse": "专用件",
+      "lifecycle": "变更中",
+      "lockLabel": "结构工程师 检出",
+      "sapSyncStatus": "待发布",
+      "shape": "enclosure",
+      "owner": "结构工程师",
+      "spec": "加强筋壁厚 1.5mm → 2.0mm · 消除缩痕",
+      "unit": "件",
+      "files": [
+        {
+          "fileName": "DEMO_X1_FRONT_A4.prt",
+          "fileType": "UG 原生",
+          "category": "native",
+          "rev": "A.4-wip",
+          "tool": "UG",
+          "lockState": "checked_out",
+          "checkedOutBy": "结构工程师",
+          "checkedOutAt": "2026-12-08T02:20:00.000Z",
+          "updatedAt": "2026-12-08T02:20:00.000Z",
+          "note": "T0 修模加强筋加厚至 2.0mm"
+        },
+        {
+          "fileName": "DEMO_X1_FRONT_A4.step",
+          "fileType": "受控 3D",
+          "category": "deliverable",
+          "rev": "A.4-wip",
+          "tool": "UG",
+          "lockState": "controlled",
+          "checkedOutBy": null,
+          "checkedOutAt": null,
+          "updatedAt": "2026-12-08T02:25:00.000Z"
+        }
+      ],
+      "avl": [
+        { "vendor": "华东精密压铸（示例）", "role": "主", "status": "approved" }
+      ],
+      "usedIn": ["DemoDevice-X1 声暴露计"],
+      "history": [
+        { "rev": "A.1", "date": "2026-07-22", "summary": "初版" },
+        { "rev": "A.2", "date": "2026-09-25", "summary": "开模版" },
+        { "rev": "A.3", "date": "2026-11-22", "summary": "T0 首样" },
+        { "rev": "A.4", "date": "2026-12-08", "summary": "T0 修模（ECN-2026-041）", "ecnId": "ECN-2026-041" }
+      ],
+      "updatedAt": "2026-12-08T02:25:00.000Z"
+    },
+    {
+      "sap": "401-0082-001",
+      "name": "O型氟橡胶密封圈 Ø24×1.8",
+      "rev": "A.1",
+      "tool": "SolidWorks",
+      "category": "标准件",
+      "reuse": "优选标准件",
+      "lifecycle": "已发布",
+      "lockLabel": "已受控",
+      "sapSyncStatus": "已同步",
+      "shape": "oring",
+      "owner": "标准化组",
+      "spec": "FKM 70A · 耐温 -20~200°C · 替代 4 种非标圈",
+      "unit": "件",
+      "files": [
+        {
+          "fileName": "STD_ORING_24x18.SLDPRT",
+          "fileType": "SW 标准库",
+          "category": "library",
+          "rev": "A.1",
+          "tool": "SolidWorks",
+          "lockState": "controlled",
+          "checkedOutBy": null,
+          "checkedOutAt": null,
+          "updatedAt": "2026-05-14T08:00:00.000Z"
+        },
+        {
+          "fileName": "STD_ORING_24x18.step",
+          "fileType": "受控 3D",
+          "category": "deliverable",
+          "rev": "A.1",
+          "tool": "SolidWorks",
+          "lockState": "controlled",
+          "checkedOutBy": null,
+          "checkedOutAt": null,
+          "updatedAt": "2026-05-14T08:00:00.000Z"
+        }
+      ],
+      "avl": [
+        { "vendor": "派克汉尼汾", "role": "优选", "mpn": "FKM-24X18-70A", "status": "approved" },
+        { "vendor": "中鼎密封", "role": "备", "mpn": "ZD-FKM-2418", "status": "approved" }
+      ],
+      "usedIn": ["DemoDevice-X1 声暴露计", "DemoCam-C2 防爆声像仪", "DemoMeter-M2 中期改款", "DemoDAQ-Go"],
+      "history": [
+        { "rev": "A.1", "date": "2026-05-14", "summary": "纳入公司标准件优选库" }
+      ],
+      "updatedAt": "2026-05-14T08:00:00.000Z"
+    },
+    {
+      "sap": "301-MIC-012",
+      "name": "1/2\" 自由场测量传声器模组",
+      "rev": "C.1",
+      "tool": "SolidWorks",
+      "category": "CBB 模块",
+      "reuse": "CBB 复用",
+      "lifecycle": "已发布",
+      "lockLabel": "已受控",
+      "sapSyncStatus": "已同步",
+      "shape": "cylinder",
+      "owner": "传感平台组",
+      "spec": "20Hz–20kHz · 灵敏度 50mV/Pa · 本底噪声 <15dBA",
+      "unit": "支",
+      "files": [
+        {
+          "fileName": "CBB_MIC_HALF_C1.SLDASM",
+          "fileType": "SW 装配",
+          "category": "native",
+          "rev": "C.1",
+          "tool": "SolidWorks",
+          "lockState": "controlled",
+          "checkedOutBy": null,
+          "checkedOutAt": null,
+          "updatedAt": "2026-08-19T11:20:00.000Z"
+        },
+        {
+          "fileName": "CBB_MIC_HALF_C1.step",
+          "fileType": "受控 3D",
+          "category": "deliverable",
+          "rev": "C.1",
+          "tool": "SolidWorks",
+          "lockState": "controlled",
+          "checkedOutBy": null,
+          "checkedOutAt": null,
+          "updatedAt": "2026-08-19T11:20:00.000Z"
+        },
+        {
+          "fileName": "CBB_MIC_SPEC_C1.pdf",
+          "fileType": "规格书",
+          "category": "spec",
+          "rev": "C.1",
+          "tool": "SolidWorks",
+          "lockState": "controlled",
+          "checkedOutBy": null,
+          "checkedOutAt": null,
+          "updatedAt": "2026-08-19T11:20:00.000Z"
+        }
+      ],
+      "avl": [
+        { "vendor": "自研传感产线", "role": "内部", "status": "approved" }
+      ],
+      "usedIn": ["DemoDevice-X1 声暴露计", "DemoMeter-M2 中期改款", "1/2\" LEMO 前置放大器"],
+      "history": [
+        { "rev": "A.1", "date": "2025-11-10", "summary": "初代" },
+        { "rev": "B.1", "date": "2026-03-18", "summary": "温漂优化" },
+        { "rev": "C.1", "date": "2026-08-19", "summary": "跨产线 CBB 冻结" }
+      ],
+      "updatedAt": "2026-08-19T11:20:00.000Z"
+    },
+    {
+      "sap": "DEMO-X1-030",
+      "name": "主控与信号处理 PCBA",
+      "rev": "B.1",
+      "tool": "Cadence",
+      "category": "PCBA",
+      "reuse": "专用件",
+      "lifecycle": "已发布",
+      "lockLabel": "已受控",
+      "sapSyncStatus": "已同步",
+      "shape": "pcb",
+      "owner": "硬件代表",
+      "spec": "8 层 FR4 · 阻抗控制 · 含 RK3576 与精密 ADC",
+      "unit": "块",
+      "files": [
+        {
+          "fileName": "DEMO_X1_MAIN_B1.dsn",
+          "fileType": "OrCAD 原理图",
+          "category": "native",
+          "rev": "B.1",
+          "tool": "Cadence",
+          "lockState": "controlled",
+          "checkedOutBy": null,
+          "checkedOutAt": null,
+          "updatedAt": "2026-11-28T16:10:00.000Z"
+        },
+        {
+          "fileName": "DEMO_X1_MAIN_B1.brd",
+          "fileType": "Allegro PCB",
+          "category": "native",
+          "rev": "B.1",
+          "tool": "Cadence",
+          "lockState": "controlled",
+          "checkedOutBy": null,
+          "checkedOutAt": null,
+          "updatedAt": "2026-11-28T16:10:00.000Z"
+        },
+        {
+          "fileName": "DEMO_X1_MAIN_GERBER_B1.zip",
+          "fileType": "受控 Gerber",
+          "category": "deliverable",
+          "rev": "B.1",
+          "tool": "Cadence",
+          "lockState": "controlled",
+          "checkedOutBy": null,
+          "checkedOutAt": null,
+          "updatedAt": "2026-11-28T16:15:00.000Z"
+        }
+      ],
+      "avl": [
+        { "vendor": "深南电路", "role": "主", "status": "approved" },
+        { "vendor": "兴森快捷", "role": "备", "status": "approved" }
+      ],
+      "usedIn": ["DemoDevice-X1 声暴露计"],
+      "history": [
+        { "rev": "A.1", "date": "2026-08-05", "summary": "打样版" },
+        { "rev": "A.2", "date": "2026-10-12", "summary": "EMC 整改" },
+        { "rev": "B.1", "date": "2026-11-28", "summary": "DVT 受控版" }
+      ],
+      "updatedAt": "2026-11-28T16:15:00.000Z"
+    },
+    {
+      "sap": "302-IC-3576",
+      "name": "RK3576 嵌入式主控芯片",
+      "rev": "A.1",
+      "tool": "Cadence",
+      "category": "优选器件",
+      "reuse": "优选标准件",
+      "lifecycle": "已发布",
+      "lockLabel": "已受控",
+      "sapSyncStatus": "已同步",
+      "shape": "pcb",
+      "owner": "器件优选组",
+      "spec": "8 核 ARM · 6 TOPS NPU · 工业级 -40~85°C",
+      "unit": "颗",
+      "files": [
+        {
+          "fileName": "LIB_RK3576.olb",
+          "fileType": "Cadence 库",
+          "category": "library",
+          "rev": "A.1",
+          "tool": "Cadence",
+          "lockState": "controlled",
+          "checkedOutBy": null,
+          "checkedOutAt": null,
+          "updatedAt": "2026-04-02T09:00:00.000Z"
+        },
+        {
+          "fileName": "RK3576_DATASHEET.pdf",
+          "fileType": "器件手册",
+          "category": "spec",
+          "rev": "A.1",
+          "tool": "Cadence",
+          "lockState": "controlled",
+          "checkedOutBy": null,
+          "checkedOutAt": null,
+          "updatedAt": "2026-04-02T09:00:00.000Z"
+        }
+      ],
+      "avl": [
+        { "vendor": "瑞芯微原厂直供", "role": "主", "mpn": "RK3576J", "status": "approved" }
+      ],
+      "usedIn": ["DemoDevice-X1 声暴露计", "DemoPocket-P1 声像口袋机", "DemoArray-A1 声像派"],
+      "history": [
+        { "rev": "A.1", "date": "2026-04-02", "summary": "入库公司技术平台优选料" }
+      ],
+      "updatedAt": "2026-04-02T09:00:00.000Z"
+    },
+    {
+      "sap": "302-IC-2408",
+      "name": "24-bit 低噪声精密 ADC",
+      "rev": "A.2",
+      "tool": "Cadence",
+      "category": "优选器件",
+      "reuse": "优选标准件",
+      "lifecycle": "变更中",
+      "lockLabel": "已受控",
+      "sapSyncStatus": "待 ECN-2026-039",
+      "shape": "pcb",
+      "owner": "器件优选组",
+      "spec": "114dB 动态范围 · 102.4kSPS · Pin-to-Pin 备选导入",
+      "unit": "颗",
+      "files": [
+        {
+          "fileName": "LIB_ADC24_A2.olb",
+          "fileType": "Cadence 库",
+          "category": "library",
+          "rev": "A.2",
+          "tool": "Cadence",
+          "lockState": "controlled",
+          "checkedOutBy": null,
+          "checkedOutAt": null,
+          "updatedAt": "2026-12-06T07:30:00.000Z"
+        },
+        {
+          "fileName": "AVL_TEST_REPORT.pdf",
+          "fileType": "替代验证报告",
+          "category": "spec",
+          "rev": "A.2",
+          "tool": "Cadence",
+          "lockState": "controlled",
+          "checkedOutBy": null,
+          "checkedOutAt": null,
+          "updatedAt": "2026-12-06T07:30:00.000Z"
+        }
+      ],
+      "avl": [
+        { "vendor": "TI", "role": "主", "mpn": "ADS127L11", "status": "approved" },
+        { "vendor": "圣邦微", "role": "备", "mpn": "SGM5824", "status": "pending_ecn", "note": "ECN-2026-039 导入备选" }
+      ],
+      "usedIn": ["DemoDevice-X1 声暴露计", "DemoArray-A1 声像派", "DemoDAQ-Go"],
+      "history": [
+        { "rev": "A.1", "date": "2026-03-11", "summary": "单源入库" },
+        { "rev": "A.2", "date": "2026-12-06", "summary": "导入国产备选料（ECN-2026-039）", "ecnId": "ECN-2026-039" }
+      ],
+      "updatedAt": "2026-12-06T07:30:00.000Z"
+    },
+    {
+      "sap": "DEMO-X1-040",
+      "name": "采集与供电前端 PCBA",
+      "rev": "A.2",
+      "tool": "Altium",
+      "category": "PCBA",
+      "reuse": "专用件",
+      "lifecycle": "已发布",
+      "lockLabel": "已受控",
+      "sapSyncStatus": "已同步",
+      "shape": "pcb",
+      "owner": "电源与模拟组",
+      "spec": "4 层板 · 超低纹波 LDO · 防爆限流保护电路",
+      "unit": "块",
+      "files": [
+        {
+          "fileName": "DEMO_X1_AFE.SchDoc",
+          "fileType": "Altium 原理图",
+          "category": "native",
+          "rev": "A.2",
+          "tool": "Altium",
+          "lockState": "controlled",
+          "checkedOutBy": null,
+          "checkedOutAt": null,
+          "updatedAt": "2026-11-18T14:20:00.000Z"
+        },
+        {
+          "fileName": "DEMO_X1_AFE.PcbDoc",
+          "fileType": "Altium PCB",
+          "category": "native",
+          "rev": "A.2",
+          "tool": "Altium",
+          "lockState": "controlled",
+          "checkedOutBy": null,
+          "checkedOutAt": null,
+          "updatedAt": "2026-11-18T14:20:00.000Z"
+        },
+        {
+          "fileName": "DEMO_X1_AFE_BOM_A2.xlsx",
+          "fileType": "ECAD BOM",
+          "category": "deliverable",
+          "rev": "A.2",
+          "tool": "Altium",
+          "lockState": "controlled",
+          "checkedOutBy": null,
+          "checkedOutAt": null,
+          "updatedAt": "2026-11-18T14:22:00.000Z"
+        }
+      ],
+      "avl": [
+        { "vendor": "兴森快捷", "role": "主", "status": "approved" }
+      ],
+      "usedIn": ["DemoDevice-X1 声暴露计"],
+      "history": [
+        { "rev": "A.1", "date": "2026-08-24", "summary": "初版" },
+        { "rev": "A.2", "date": "2026-11-18", "summary": "本安限流优化发布" }
+      ],
+      "updatedAt": "2026-11-18T14:22:00.000Z"
+    },
+    {
+      "sap": "302-IC-1104",
+      "name": "超低噪声 LDO 稳压器 3.3V",
+      "rev": "A.1",
+      "tool": "Altium",
+      "category": "优选器件",
+      "reuse": "优选标准件",
+      "lifecycle": "已发布",
+      "lockLabel": "已受控",
+      "sapSyncStatus": "已同步",
+      "shape": "pcb",
+      "owner": "器件优选组",
+      "spec": "4.6μVrms · PSRR 78dB@1kHz · SOT23-5",
+      "unit": "颗",
+      "files": [
+        {
+          "fileName": "SWB_STD_LDO.IntLib",
+          "fileType": "Altium 集成库",
+          "category": "library",
+          "rev": "A.1",
+          "tool": "Altium",
+          "lockState": "controlled",
+          "checkedOutBy": null,
+          "checkedOutAt": null,
+          "updatedAt": "2026-02-20T10:00:00.000Z"
+        }
+      ],
+      "avl": [
+        { "vendor": "ADI", "role": "主", "mpn": "LT3042", "status": "approved" },
+        { "vendor": "TI", "role": "备", "mpn": "TPS7A47", "status": "approved" }
+      ],
+      "usedIn": ["DemoDevice-X1 声暴露计", "DemoArray-A1 声像派", "DemoDAQ-Go", "1/4\" LEMO 前置放大器"],
+      "history": [
+        { "rev": "A.1", "date": "2026-02-20", "summary": "入库标准元器件库" }
+      ],
+      "updatedAt": "2026-02-20T10:00:00.000Z"
+    },
+    {
+      "sap": "402-0155-002",
+      "name": "导热硅胶垫片 20×20×1.5mm",
+      "rev": "A.1",
+      "tool": "采购标准件",
+      "category": "标准件",
+      "reuse": "优选标准件",
+      "lifecycle": "已发布",
+      "lockLabel": "已受控",
+      "sapSyncStatus": "已同步",
+      "shape": "enclosure",
+      "owner": "标准化组",
+      "spec": "导热系数 6.0W/m·K · UL94 V-0",
+      "unit": "片",
+      "files": [
+        {
+          "fileName": "STD_TPAD_20x20.SLDPRT",
+          "fileType": "SW 标准库",
+          "category": "library",
+          "rev": "A.1",
+          "tool": "SolidWorks",
+          "lockState": "controlled",
+          "checkedOutBy": null,
+          "checkedOutAt": null,
+          "updatedAt": "2026-06-10T09:00:00.000Z"
+        }
+      ],
+      "avl": [
+        { "vendor": "莱尔德", "role": "主", "mpn": "TFlex-600-1.5", "status": "approved" },
+        { "vendor": "中石科技", "role": "备", "mpn": "JS-TP60-15", "status": "approved" }
+      ],
+      "usedIn": ["DemoDevice-X1 声暴露计", "DemoArray-A1 声像派", "DemoDAQ-Go"],
+      "history": [
+        { "rev": "A.1", "date": "2026-06-10", "summary": "纳入标准辅料库" }
+      ],
+      "updatedAt": "2026-06-10T09:00:00.000Z"
+    },
+    {
+      "sap": "DEMO-A1-001",
+      "name": "DemoArray-A1 声像派声学相机整机",
+      "rev": "A.3",
+      "tool": "SolidWorks",
+      "category": "整机",
+      "reuse": "专用件",
+      "lifecycle": "已发布",
+      "lockLabel": "已受控",
+      "sapSyncStatus": "已同步",
+      "shape": "mic_array",
+      "owner": "声像结构组",
+      "spec": "208 阵元模块化声学阵列 · 200Hz–20kHz",
+      "unit": "套",
+      "files": [
+        {
+          "fileName": "DEMO_A1_TOP.SLDASM",
+          "fileType": "SW 装配",
+          "category": "native",
+          "rev": "A.3",
+          "tool": "SolidWorks",
+          "lockState": "controlled",
+          "checkedOutBy": null,
+          "checkedOutAt": null,
+          "updatedAt": "2026-11-15T15:00:00.000Z"
+        },
+        {
+          "fileName": "DEMO_A1_TOP_A3.step",
+          "fileType": "受控 3D",
+          "category": "deliverable",
+          "rev": "A.3",
+          "tool": "SolidWorks",
+          "lockState": "controlled",
+          "checkedOutBy": null,
+          "checkedOutAt": null,
+          "updatedAt": "2026-11-15T15:05:00.000Z"
+        }
+      ],
+      "avl": [],
+      "usedIn": ["DemoArray-A1 声像派"],
+      "history": [
+        { "rev": "A.1", "date": "2026-06-05", "summary": "样机" },
+        { "rev": "A.2", "date": "2026-09-12", "summary": "DVT" },
+        { "rev": "A.3", "date": "2026-11-15", "summary": "套件发布版" }
+      ],
+      "updatedAt": "2026-11-15T15:05:00.000Z"
+    },
+    {
+      "sap": "301-ARR-208",
+      "name": "208 通道 MEMS 声学阵列板（CBB）",
+      "rev": "B.2",
+      "tool": "Cadence",
+      "category": "CBB 模块",
+      "reuse": "CBB 复用",
+      "lifecycle": "已发布",
+      "lockLabel": "已受控",
+      "sapSyncStatus": "已同步",
+      "shape": "mic_array",
+      "owner": "声像硬件组",
+      "spec": "螺旋斐波那契排布 · 兼容 110cm/45cm 阵列架",
+      "unit": "套",
+      "files": [
+        {
+          "fileName": "CBB_MEMS208_B2.brd",
+          "fileType": "Allegro PCB",
+          "category": "native",
+          "rev": "B.2",
+          "tool": "Cadence",
+          "lockState": "controlled",
+          "checkedOutBy": null,
+          "checkedOutAt": null,
+          "updatedAt": "2026-10-28T13:40:00.000Z"
+        },
+        {
+          "fileName": "CBB_MEMS208_B2.step",
+          "fileType": "受控 3D",
+          "category": "deliverable",
+          "rev": "B.2",
+          "tool": "Cadence",
+          "lockState": "controlled",
+          "checkedOutBy": null,
+          "checkedOutAt": null,
+          "updatedAt": "2026-10-28T13:45:00.000Z"
+        }
+      ],
+      "avl": [
+        { "vendor": "深南电路", "role": "主", "status": "approved" }
+      ],
+      "usedIn": ["DemoArray-A1 声像派", "DemoFixed-F1 固定式声像仪"],
+      "history": [
+        { "rev": "A.1", "date": "2025-12-10", "summary": "128 阵元" },
+        { "rev": "B.1", "date": "2026-06-18", "summary": "208 阵元" },
+        { "rev": "B.2", "date": "2026-10-28", "summary": "噪声底优化" }
+      ],
+      "updatedAt": "2026-10-28T13:45:00.000Z"
+    },
+    {
+      "sap": "DEMO-A1-015",
+      "name": "碳纤维轻量阵列支架",
+      "rev": "A.2",
+      "tool": "UG",
+      "category": "结构件",
+      "reuse": "专用件",
+      "lifecycle": "已发布",
+      "lockLabel": "已受控",
+      "sapSyncStatus": "已同步",
+      "shape": "mic_array",
+      "owner": "声像结构组",
+      "spec": "T300 碳纤维模压 · 整架 < 680g",
+      "unit": "套",
+      "files": [
+        {
+          "fileName": "DEMO_A1_FRAME_A2.prt",
+          "fileType": "UG 原生",
+          "category": "native",
+          "rev": "A.2",
+          "tool": "UG",
+          "lockState": "controlled",
+          "checkedOutBy": null,
+          "checkedOutAt": null,
+          "updatedAt": "2026-10-20T10:15:00.000Z"
+        },
+        {
+          "fileName": "DEMO_A1_FRAME_A2.step",
+          "fileType": "受控 3D",
+          "category": "deliverable",
+          "rev": "A.2",
+          "tool": "UG",
+          "lockState": "controlled",
+          "checkedOutBy": null,
+          "checkedOutAt": null,
+          "updatedAt": "2026-10-20T10:20:00.000Z"
+        }
+      ],
+      "avl": [
+        { "vendor": "常州复材", "role": "主", "status": "approved" }
+      ],
+      "usedIn": ["DemoArray-A1 声像派"],
+      "history": [
+        { "rev": "A.1", "date": "2026-07-08", "summary": "CNC 铝架" },
+        { "rev": "A.2", "date": "2026-10-20", "summary": "碳纤维减重" }
+      ],
+      "updatedAt": "2026-10-20T10:20:00.000Z"
+    },
+    {
+      "sap": "DEMO-DAQ-001",
+      "name": "DemoDAQ-Go 便携数采仪整机",
+      "rev": "B.2",
+      "tool": "SolidWorks",
+      "category": "整机",
+      "reuse": "专用件",
+      "lifecycle": "已发布",
+      "lockLabel": "已受控",
+      "sapSyncStatus": "已同步",
+      "shape": "enclosure",
+      "owner": "数采结构组",
+      "spec": "8 通道 IEPE · 24-bit · Wi-Fi + USB-C",
+      "unit": "套",
+      "files": [
+        {
+          "fileName": "DEMODAQ_GO_B2.SLDASM",
+          "fileType": "SW 装配",
+          "category": "native",
+          "rev": "B.2",
+          "tool": "SolidWorks",
+          "lockState": "controlled",
+          "checkedOutBy": null,
+          "checkedOutAt": null,
+          "updatedAt": "2026-12-02T11:00:00.000Z"
+        },
+        {
+          "fileName": "DEMODAQ_GO_B2.step",
+          "fileType": "受控 3D",
+          "category": "deliverable",
+          "rev": "B.2",
+          "tool": "SolidWorks",
+          "lockState": "controlled",
+          "checkedOutBy": null,
+          "checkedOutAt": null,
+          "updatedAt": "2026-12-02T11:05:00.000Z"
+        }
+      ],
+      "avl": [],
+      "usedIn": ["DemoDAQ-Go"],
+      "history": [
+        { "rev": "A.1", "date": "2026-04-16", "summary": "EVT" },
+        { "rev": "B.1", "date": "2026-09-04", "summary": "DVT" },
+        { "rev": "B.2", "date": "2026-12-02", "summary": "发布基线（含 ECN-2026-035）", "ecnId": "ECN-2026-035" }
+      ],
+      "updatedAt": "2026-12-02T11:05:00.000Z"
+    },
+    {
+      "sap": "DEMO-DAQ-AFE",
+      "name": "8 通道 IEPE 调理与隔离前端 PCBA",
+      "rev": "B.2",
+      "tool": "Altium",
+      "category": "CBB 模块",
+      "reuse": "CBB 复用",
+      "lifecycle": "已发布",
+      "lockLabel": "已受控",
+      "sapSyncStatus": "已同步",
+      "shape": "pcb",
+      "owner": "数采硬件组",
+      "spec": "4mA 恒流源 · 110dB 动态 · 抗 ESD 升级（ECN-2026-035）",
+      "unit": "块",
+      "files": [
+        {
+          "fileName": "DEMO_DAQ_AFE8_B2.PcbDoc",
+          "fileType": "Altium PCB",
+          "category": "native",
+          "rev": "B.2",
+          "tool": "Altium",
+          "lockState": "controlled",
+          "checkedOutBy": null,
+          "checkedOutAt": null,
+          "updatedAt": "2026-12-02T10:30:00.000Z"
+        },
+        {
+          "fileName": "DEMO_DAQ_AFE8_GERBER_B2.zip",
+          "fileType": "受控 Gerber",
+          "category": "deliverable",
+          "rev": "B.2",
+          "tool": "Altium",
+          "lockState": "controlled",
+          "checkedOutBy": null,
+          "checkedOutAt": null,
+          "updatedAt": "2026-12-02T10:35:00.000Z"
+        }
+      ],
+      "avl": [
+        { "vendor": "深南电路", "role": "主", "status": "approved" }
+      ],
+      "usedIn": ["DemoDAQ-Go", "DemoDAQ-Pro", "AOS 模块"],
+      "history": [
+        { "rev": "A.1", "date": "2026-04-10", "summary": "初版" },
+        { "rev": "B.1", "date": "2026-09-01", "summary": "量产版" },
+        { "rev": "B.2", "date": "2026-12-02", "summary": "ESD 整改（ECN-2026-035）", "ecnId": "ECN-2026-035" }
+      ],
+      "updatedAt": "2026-12-02T10:35:00.000Z"
+    }
+  ],
+  "boms": {
+    "DemoDevice-X1": {
+      "id": "DemoDevice-X1",
+      "productName": "DemoDevice-X1 声暴露计",
+      "baseRev": "B.1（SAP 受控基线）",
+      "draftRev": "B.2-draft（ECN-2026-041/039）",
+      "feishuProjId": "DEMO-PROJ-001",
+      "sapStatus": "B.1 已同步 SAP · 2 项变更待发布",
+      "updatedAt": "2026-12-08T10:20:00.000Z",
+      "rows": [
+        { "lvl": 0, "sap": "DEMO-X1-001", "qty": 1, "unit": "套", "diff": "same", "note": "" },
+        { "lvl": 1, "sap": "DEMO-X1-010", "qty": 1, "unit": "套", "diff": "mod", "diffTxt": "版本 A.3 → A.4" },
+        { "lvl": 2, "sap": "DEMO-X1-011", "qty": 1, "unit": "件", "diff": "mod", "diffTxt": "加强筋 1.5→2.0mm" },
+        { "lvl": 2, "sap": "401-0082-001", "qty": 2, "unit": "件", "diff": "same", "note": "标准件复用" },
+        { "lvl": 2, "sap": "402-0155-002", "qty": 1, "unit": "片", "diff": "add", "diffTxt": "新增散热垫片（标准件）" },
+        { "lvl": 1, "sap": "301-MIC-012", "qty": 1, "unit": "支", "diff": "same", "note": "CBB 跨线复用" },
+        { "lvl": 1, "sap": "DEMO-X1-030", "qty": 1, "unit": "块", "diff": "mod", "diffTxt": "AVL 备选导入" },
+        { "lvl": 2, "sap": "302-IC-3576", "qty": 1, "unit": "颗", "diff": "same", "note": "" },
+        { "lvl": 2, "sap": "302-IC-2408", "qty": 2, "unit": "颗", "diff": "mod", "diffTxt": "导入 SGM5824 备选" },
+        { "lvl": 1, "sap": "DEMO-X1-040", "qty": 1, "unit": "块", "diff": "same", "note": "" },
+        { "lvl": 2, "sap": "302-IC-1104", "qty": 4, "unit": "颗", "diff": "same", "note": "标准器件" }
+      ]
+    },
+    "DemoArray-A1": {
+      "id": "DemoArray-A1",
+      "productName": "DemoArray-A1 声像派声学相机",
+      "baseRev": "A.3（SAP 受控基线）",
+      "draftRev": "A.4-draft（ECN-2026-039）",
+      "feishuProjId": "DEMO-PROJ-002",
+      "sapStatus": "A.3 已同步 SAP · 1 项变更待发布",
+      "updatedAt": "2026-12-06T09:10:00.000Z",
+      "rows": [
+        { "lvl": 0, "sap": "DEMO-A1-001", "qty": 1, "unit": "套", "diff": "same" },
+        { "lvl": 1, "sap": "301-ARR-208", "qty": 1, "unit": "套", "diff": "same" },
+        { "lvl": 2, "sap": "302-IC-2408", "qty": 8, "unit": "颗", "diff": "mod", "diffTxt": "导入国产备选 AVL" },
+        { "lvl": 2, "sap": "302-IC-1104", "qty": 6, "unit": "颗", "diff": "same" },
+        { "lvl": 1, "sap": "DEMO-A1-015", "qty": 1, "unit": "套", "diff": "same" },
+        { "lvl": 1, "sap": "302-IC-3576", "qty": 1, "unit": "颗", "diff": "same" },
+        { "lvl": 1, "sap": "402-0155-002", "qty": 2, "unit": "片", "diff": "same" }
+      ]
+    },
+    "DEMODAQ_GO": {
+      "id": "DEMODAQ_GO",
+      "productName": "DemoDAQ-Go 便携数采仪",
+      "baseRev": "B.2（SAP 受控基线）",
+      "draftRev": "B.2（无未发布变更）",
+      "feishuProjId": "DEMO-PROJ-003",
+      "sapStatus": "B.2 已同步 SAP · 已下发鼎捷 MES",
+      "updatedAt": "2026-12-02T14:00:00.000Z",
+      "rows": [
+        { "lvl": 0, "sap": "DEMO-DAQ-001", "qty": 1, "unit": "套", "diff": "same" },
+        { "lvl": 1, "sap": "DEMO-DAQ-AFE", "qty": 1, "unit": "块", "diff": "same" },
+        { "lvl": 2, "sap": "302-IC-2408", "qty": 4, "unit": "颗", "diff": "same" },
+        { "lvl": 2, "sap": "302-IC-1104", "qty": 4, "unit": "颗", "diff": "same" },
+        { "lvl": 1, "sap": "401-0082-001", "qty": 2, "unit": "件", "diff": "same" },
+        { "lvl": 1, "sap": "402-0155-002", "qty": 1, "unit": "片", "diff": "same" }
+      ]
+    }
+  },
+  "ecns": [
+    {
+      "id": "ECN-2026-041",
+      "title": "DemoDevice-X1 前壳加强筋修模与散热垫片导入",
+      "status": "评审中",
+      "tool": "UG / SolidWorks",
+      "owner": "结构工程师",
+      "date": "2026-12-08",
+      "switchMode": "按批次号切换（T1 试模生效）",
+      "feishuProjId": "DEMO-PROJ-001",
+      "feishuLink": "DemoDevice-X1 · 验证阶段 · T0修模",
+      "sapSync": "待批准后推送 SAP",
+      "impact": [
+        "DemoDevice-X1 声暴露计（DVT 试产批次）",
+        "模具供应商：华东精密压铸（示例）修模 5 天",
+        "SAP 在途库存：0（尚未量产备料）"
+      ],
+      "changes": [
+        {
+          "op": "升版",
+          "sap": "DEMO-X1-011",
+          "fromRev": "A.3",
+          "toRev": "A.4",
+          "desc": "前壳压铸件 A.3 → A.4，加强筋壁厚 1.5mm 加厚至 2.0mm，消除表面缩痕"
+        },
+        {
+          "op": "新增",
+          "sap": "402-0155-002",
+          "desc": "复用标准导热硅胶垫片 ×1（直接引用标准件库，免新开 SAP 料号）"
+        }
+      ],
+      "steps": [
+        { "name": "结构发起", "state": "done", "actor": "结构工程师", "at": "2026-12-08T01:30:00.000Z" },
+        { "name": "研发审核", "state": "done", "actor": "结构主审", "at": "2026-12-08T03:00:00.000Z" },
+        { "name": "跨部门会签", "state": "doing" },
+        { "name": "批准推 SAP", "state": "wait" }
+      ],
+      "updatedAt": "2026-12-08T03:00:00.000Z"
+    },
+    {
+      "id": "ECN-2026-039",
+      "title": "24-bit 精密 ADC 导入第二供应商替代料（AVL）",
+      "status": "待推 SAP",
+      "tool": "Cadence",
+      "owner": "器件优选组",
+      "date": "2026-12-06",
+      "switchMode": "自然切换（优先消耗现有库存）",
+      "feishuProjId": "DEMO-PROJ-001",
+      "feishuLink": "多产品共用器件 · 降本与供应安全",
+      "sapSync": "审批通过 · 等待 SAP 对账写入",
+      "impact": [
+        "Where-Used 反查影响 3 款产品：DemoDevice-X1 / DemoArray-A1 / DemoDAQ-Go",
+        "单台 BOM 成本预计降低 ¥42",
+        "SAP 现有主料库存 320 颗自然消耗"
+      ],
+      "changes": [
+        {
+          "op": "扩充 AVL",
+          "sap": "302-IC-2408",
+          "fromRev": "A.1",
+          "toRev": "A.2",
+          "desc": "A.1 → A.2，保持原主料 ADS127L11，新增已过温漂测试的 SGM5824 为 B 级备选"
+        }
+      ],
+      "steps": [
+        { "name": "器件发起", "state": "done", "actor": "器件优选组", "at": "2026-12-04T06:00:00.000Z" },
+        { "name": "硬件实测", "state": "done", "actor": "硬件测试组", "at": "2026-12-05T09:15:00.000Z" },
+        { "name": "品质/采购会签", "state": "done", "actor": "CCB 评审组", "at": "2026-12-06T07:00:00.000Z" },
+        { "name": "批准推 SAP", "state": "doing" }
+      ],
+      "updatedAt": "2026-12-06T07:30:00.000Z"
+    },
+    {
+      "id": "ECN-2026-035",
+      "title": "DemoDAQ-Go 采集前端抗 ESD 保护电路升级",
+      "status": "已生效",
+      "tool": "Altium",
+      "owner": "数采硬件组",
+      "date": "2026-12-02",
+      "switchMode": "按工单号切换（已下发鼎捷 MES）",
+      "feishuProjId": "DEMO-PROJ-003",
+      "feishuLink": "DemoDAQ-Go · 研发问题闭环（ESD 测试）",
+      "sapSync": "已同步 SAP · 对账一致",
+      "impact": [
+        "影响 3 款复用该 CBB 前端板产品：DemoDAQ-Go / Pro / AOS",
+        "已下发鼎捷 MES 新生产版本 B.2"
+      ],
+      "changes": [
+        {
+          "op": "升版",
+          "sap": "DEMO-DAQ-AFE",
+          "fromRev": "B.1",
+          "toRev": "B.2",
+          "desc": "8 通道 IEPE 前端 PCBA B.1 → B.2，输入端增加 TVS 保护阵，通过 ±8kV 接触放电"
+        }
+      ],
+      "steps": [
+        { "name": "硬件发起", "state": "done", "actor": "数采硬件组", "at": "2026-11-26T08:00:00.000Z" },
+        { "name": "EMC 复测", "state": "done", "actor": "EMC 实验室", "at": "2026-11-29T10:30:00.000Z" },
+        { "name": "多部门会签", "state": "done", "actor": "CCB 评审组", "at": "2026-12-01T14:00:00.000Z" },
+        { "name": "已同步 SAP", "state": "done", "actor": "PLM 自动抛转", "at": "2026-12-02T11:10:00.000Z" }
+      ],
+      "updatedAt": "2026-12-02T11:10:00.000Z"
+    }
+  ],
+  "sapSyncJobs": [
+    {
+      "id": "sap_20261206_039",
+      "targetType": "ecn",
+      "targetId": "ECN-2026-039",
+      "targetLabel": "ECN-2026-039 · 24-bit 精密 ADC 导入第二供应商替代料（AVL）",
+      "mode": "dry_run",
+      "status": "dry_run_ok",
+      "passed": true,
+      "checks": [
+        {
+          "code": "ECN_APPROVED",
+          "label": "ECN 审批状态校验",
+          "passed": true,
+          "severity": "error",
+          "detail": "ECN-2026-039 已完成跨部门会签，处于待推 SAP 状态"
+        },
+        {
+          "code": "SAP_CODE_FORMAT",
+          "label": "SAP 料号编码规则",
+          "passed": true,
+          "severity": "error",
+          "detail": "涉及 1 项物料编码均符合标准 SAP 编码规范"
+        },
+        {
+          "code": "AVL_COMPLETENESS",
+          "label": "AVL 优选供应商完备性",
+          "passed": true,
+          "severity": "error",
+          "detail": "302-IC-2408 具备有效主/备供应商条目（TI / 圣邦微）"
+        },
+        {
+          "code": "CAD_LOCK_CLEAR",
+          "label": "CAD 图档检出锁检查",
+          "passed": true,
+          "severity": "error",
+          "detail": "所有关联图档均处于已受控状态"
+        }
+      ],
+      "requestedBy": "器件优选组",
+      "requestedAt": "2026-12-06T07:35:00.000Z",
+      "completedAt": "2026-12-06T07:35:01.000Z",
+      "sapDocNo": null,
+      "message": "预检通过：可立即加入 SAP ERP 抛转队列"
+    },
+    {
+      "id": "sap_20261202_035",
+      "targetType": "ecn",
+      "targetId": "ECN-2026-035",
+      "targetLabel": "ECN-2026-035 · DemoDAQ-Go 采集前端抗 ESD 保护电路升级",
+      "mode": "queue",
+      "status": "synced",
+      "passed": true,
+      "checks": [
+        {
+          "code": "ECN_APPROVED",
+          "label": "ECN 审批状态校验",
+          "passed": true,
+          "severity": "error",
+          "detail": "ECN-2026-035 已完成 CCB 审批"
+        },
+        {
+          "code": "SAP_CODE_FORMAT",
+          "label": "SAP 料号编码规则",
+          "passed": true,
+          "severity": "error",
+          "detail": "DEMO-DAQ-AFE 符合标准 SAP 编码规范"
+        },
+        {
+          "code": "AVL_COMPLETENESS",
+          "label": "AVL 优选供应商完备性",
+          "passed": true,
+          "severity": "error",
+          "detail": "DEMO-DAQ-AFE 已配置已认证主供应商（深南电路）"
+        },
+        {
+          "code": "CAD_LOCK_CLEAR",
+          "label": "CAD 图档检出锁检查",
+          "passed": true,
+          "severity": "error",
+          "detail": "关联 Altium PCB 与受控 Gerber 均已受控"
+        }
+      ],
+      "requestedBy": "数采硬件组",
+      "requestedAt": "2026-12-02T11:08:00.000Z",
+      "completedAt": "2026-12-02T11:10:00.000Z",
+      "sapDocNo": "SAP-ECN-20261202-035",
+      "message": "已成功写入 SAP ERP 生产版本 B.2 并下发鼎捷 MES"
+    },
+    {
+      "id": "sap_20261201_x1",
+      "targetType": "bom",
+      "targetId": "DemoDevice-X1",
+      "targetLabel": "DemoDevice-X1 声暴露计 EBOM（B.1 基线）",
+      "mode": "queue",
+      "status": "synced",
+      "passed": true,
+      "checks": [
+        {
+          "code": "SAP_CODE_FORMAT",
+          "label": "SAP 料号编码规则",
+          "passed": true,
+          "severity": "error",
+          "detail": "11 项 EBOM 物料均符合 SAP 编码规范"
+        },
+        {
+          "code": "AVL_COMPLETENESS",
+          "label": "AVL 优选供应商完备性",
+          "passed": true,
+          "severity": "error",
+          "detail": "所有子件与标准件均具备已批准 AVL"
+        },
+        {
+          "code": "LIFECYCLE_RELEASED",
+          "label": "物料发布受控状态",
+          "passed": true,
+          "severity": "error",
+          "detail": "B.1 基线物料均处于已发布状态"
+        },
+        {
+          "code": "CAD_LOCK_CLEAR",
+          "label": "CAD 图档检出锁检查",
+          "passed": true,
+          "severity": "error",
+          "detail": "B.1 基线受控图档无检出锁定"
+        }
+      ],
+      "requestedBy": "结构工程师",
+      "requestedAt": "2026-12-01T09:40:00.000Z",
+      "completedAt": "2026-12-01T09:42:00.000Z",
+      "sapDocNo": "SAP-BOM-20261201-X1",
+      "message": "DemoDevice-X1 B.1 受控基线已对账写入 SAP ERP"
+    }
+  ]
+}

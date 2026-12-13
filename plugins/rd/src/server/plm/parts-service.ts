@@ -1,0 +1,468 @@
+import type { Database } from '@nocobase/database';
+import type {
+  PlmAvlSupplier,
+  PlmCadFile,
+  PlmCreatePartInput,
+  PlmPart,
+  PlmPartDetailResponse,
+  PlmPartShape,
+  PlmPartsFacets,
+  PlmPartsFilter,
+  PlmPartsListResponse,
+  PlmProductTypeFacet,
+  PlmRevisionEntry,
+  PlmUpdatePartPatch,
+} from '../../shared/plm/index';
+import type { WorkbenchActor } from '../auth-helpers';
+import { isPostgresDb, runPgSelect } from '../sap-plm-service';
+import {
+  assertActiveEcnForMaterial,
+  CreatePartInputSchema,
+  formatProductTypeFacets,
+  loadPartsBySapCodes,
+  mapCadRow,
+  mapPartRow,
+  parseJsonArray,
+  PlmServiceError,
+  toPlain,
+  UpdatePartPatchSchema,
+} from './common';
+import { getWhereUsed, type GetWhereUsedOptions } from './bom-where-used-service';
+
+// ==================== Scalable Paginated Parts Search ====================
+
+export async function listParts(
+  db: Database,
+  filter: PlmPartsFilter = {},
+): Promise<PlmPartsListResponse> {
+  const page = Math.min(100000, Math.max(1, Math.floor(Number(filter.page) || 1)));
+  const pageSize = Math.min(200, Math.max(1, Math.floor(Number(filter.pageSize) || 50)));
+  const offset = (page - 1) * pageSize;
+
+  const q = (filter.q ?? '').trim();
+  const productType = (filter.productType ?? '').trim().toUpperCase();
+  const productGroup = (filter.productGroup ?? '').trim();
+  const dataSource = filter.dataSource && filter.dataSource !== 'all' ? filter.dataSource : undefined;
+  const tool = (filter.tool ?? '').trim();
+  const lifecycle = filter.lifecycle;
+  const reuse = filter.reuse;
+  const category = (filter.category ?? '').trim();
+  const lockedOnly = Boolean(filter.lockedOnly);
+  const hasBom = typeof filter.hasBom === 'boolean' ? filter.hasBom : undefined;
+
+  if (isPostgresDb(db)) {
+    const clauses: string[] = [];
+    const params: unknown[] = [];
+
+    if (q) {
+      params.push(`%${q}%`);
+      const idx = params.length;
+      clauses.push(
+        `(sap_code ILIKE $${idx} OR name ILIKE $${idx} OR COALESCE(spec, '') ILIKE $${idx} OR COALESCE(category, '') ILIKE $${idx} OR COALESCE(product_group, '') ILIKE $${idx})`,
+      );
+    }
+    if (productType && productType !== 'ALL') {
+      params.push(productType);
+      clauses.push(`UPPER(COALESCE(product_type, '')) = $${params.length}`);
+    }
+    if (productGroup) {
+      params.push(productGroup);
+      clauses.push(`product_group = $${params.length}`);
+    }
+    if (dataSource === 'sap_live') {
+      clauses.push(`data_source = 'sap_live'`);
+    } else if (dataSource === 'seed') {
+      clauses.push(`COALESCE(data_source, 'seed') <> 'sap_live'`);
+    }
+    if (tool && tool !== 'ALL') {
+      if (tool === 'STD') {
+        clauses.push(`COALESCE(reuse_grade, '专用件') <> '专用件'`);
+      } else {
+        params.push(tool);
+        clauses.push(`tool = $${params.length}`);
+      }
+    }
+    if (lifecycle) {
+      params.push(lifecycle);
+      clauses.push(`lifecycle = $${params.length}`);
+    }
+    if (reuse) {
+      if (reuse === 'STD') {
+        clauses.push(`COALESCE(reuse_grade, '专用件') <> '专用件'`);
+      } else {
+        params.push(reuse);
+        clauses.push(`reuse_grade = $${params.length}`);
+      }
+    }
+    if (category) {
+      params.push(category);
+      clauses.push(`category = $${params.length}`);
+    }
+    if (hasBom !== undefined) {
+      params.push(hasBom);
+      clauses.push(`COALESCE(has_bom, false) = $${params.length}`);
+    }
+    if (lockedOnly) {
+      clauses.push(
+        `EXISTS (SELECT 1 FROM rd_plm_cad_files f WHERE f.sap_code = rd_plm_parts.sap_code AND f.lock_state = 'checked_out')`,
+      );
+    }
+
+    const whereSql = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : '';
+    const pageParams = [...params, pageSize, offset];
+
+    const [countRows, pageRows, typeFacetRows, sourceFacetRows, bomHeaderCountRows] =
+      await Promise.all([
+        runPgSelect<{ total: number }>(
+          db,
+          `SELECT COUNT(*)::int AS total FROM rd_plm_parts ${whereSql}`,
+          params,
+        ),
+        runPgSelect(
+          db,
+          `SELECT * FROM rd_plm_parts ${whereSql}
+           ORDER BY COALESCE(has_bom, false) DESC, sap_code ASC
+           LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
+          pageParams,
+        ),
+        runPgSelect<{ code: string; count: number }>(
+          db,
+          `SELECT COALESCE(NULLIF(UPPER(TRIM(product_type)), ''), 'OTHER') AS code, COUNT(*)::int AS count
+           FROM rd_plm_parts
+           GROUP BY 1
+           ORDER BY count DESC, code ASC`,
+        ),
+        runPgSelect<{ sap_live_parts: number; seed_parts: number }>(
+          db,
+          `SELECT
+             COUNT(*) FILTER (WHERE data_source = 'sap_live')::int AS sap_live_parts,
+             COUNT(*) FILTER (WHERE COALESCE(data_source, 'seed') <> 'sap_live')::int AS seed_parts
+           FROM rd_plm_parts`,
+        ),
+        runPgSelect<{ total: number }>(
+          db,
+          `SELECT COUNT(*)::int AS total FROM rd_plm_bom_headers`,
+        ),
+      ]);
+
+    const pageSaps = pageRows.map((r) => String(r.sap_code));
+    const filesBySap = new Map<string, PlmCadFile[]>();
+    if (pageSaps.length > 0) {
+      const cadRows = await runPgSelect(
+        db,
+        `SELECT * FROM rd_plm_cad_files WHERE sap_code = ANY($1::text[]) ORDER BY id ASC`,
+        [pageSaps],
+      );
+      for (const c of cadRows) {
+        const sap = String(c.sap_code);
+        const arr = filesBySap.get(sap) ?? [];
+        arr.push(mapCadRow(c));
+        filesBySap.set(sap, arr);
+      }
+    }
+
+    const total = Number(countRows[0]?.total ?? 0);
+    const totalPages = Math.max(1, Math.ceil(total / pageSize));
+    const items = pageRows.map((r) => mapPartRow(r, filesBySap.get(String(r.sap_code)) ?? []));
+
+    const facets: PlmPartsFacets = {
+      productTypes: formatProductTypeFacets(typeFacetRows),
+      sapLiveParts: Number(sourceFacetRows[0]?.sap_live_parts ?? 0),
+      seedParts: Number(sourceFacetRows[0]?.seed_parts ?? 0),
+      totalBomHeaders: Number(bomHeaderCountRows[0]?.total ?? 0),
+    };
+
+    return {
+      total,
+      page,
+      pageSize,
+      totalPages,
+      items,
+      facets,
+      sourceStatus: 'postgres',
+    };
+  }
+
+  // Mock / non-PG DB path
+  const [partRowsRaw, cadRowsRaw, totalBomHeaders] = await Promise.all([
+    db.getCollection('rd_plm_parts')!.model.findAll({ order: [['id', 'ASC']] }),
+    db.getCollection('rd_plm_cad_files')!.model.findAll({ order: [['id', 'ASC']] }),
+    db.getCollection('rd_plm_bom_headers')?.model.count() ?? Promise.resolve(0),
+  ]);
+
+  const filesBySap = new Map<string, PlmCadFile[]>();
+  for (const r of cadRowsRaw) {
+    const plain = toPlain(r);
+    const sap = String(plain.sap_code);
+    const arr = filesBySap.get(sap) ?? [];
+    arr.push(mapCadRow(plain));
+    filesBySap.set(sap, arr);
+  }
+
+  const allParts = partRowsRaw.map((r) => {
+    const plain = toPlain(r);
+    return mapPartRow(plain, filesBySap.get(String(plain.sap_code)) ?? []);
+  });
+
+  // Compute global facets
+  const typeCounts = new Map<string, number>();
+  let sapLiveParts = 0;
+  let seedParts = 0;
+  for (const p of allParts) {
+    const code = (p.productType ?? '').trim().toUpperCase() || 'OTHER';
+    typeCounts.set(code, (typeCounts.get(code) ?? 0) + 1);
+    if (p.dataSource === 'sap_live') sapLiveParts++;
+    else seedParts++;
+  }
+  const productTypes: PlmProductTypeFacet[] = formatProductTypeFacets(
+    Array.from(typeCounts.entries()).map(([code, count]) => ({ code, count })),
+  );
+
+  const qLower = q.toLowerCase();
+  const filtered = allParts.filter((part) => {
+    if (productType && productType !== 'ALL') {
+      if ((part.productType ?? '').toUpperCase() !== productType) return false;
+    }
+    if (productGroup && (part.productGroup ?? '') !== productGroup) return false;
+    if (dataSource && part.dataSource !== dataSource) return false;
+    if (tool && tool !== 'ALL') {
+      if (tool === 'STD') {
+        if (part.reuse === '专用件') return false;
+      } else if (part.tool !== tool) {
+        return false;
+      }
+    }
+    if (lifecycle && part.lifecycle !== lifecycle) return false;
+    if (reuse) {
+      if (reuse === 'STD') {
+        if (part.reuse === '专用件') return false;
+      } else if (part.reuse !== reuse) {
+        return false;
+      }
+    }
+    if (category && part.category !== category) return false;
+    if (hasBom !== undefined && Boolean(part.hasBom) !== hasBom) return false;
+    if (lockedOnly && !part.files.some((f) => f.lockState === 'checked_out')) return false;
+    if (qLower) {
+      const hit =
+        part.sap.toLowerCase().includes(qLower) ||
+        part.name.toLowerCase().includes(qLower) ||
+        part.spec.toLowerCase().includes(qLower) ||
+        part.category.toLowerCase().includes(qLower) ||
+        (part.productGroup ?? '').toLowerCase().includes(qLower) ||
+        part.files.some((f) => f.fileName.toLowerCase().includes(qLower));
+      if (!hit) return false;
+    }
+    return true;
+  });
+
+  filtered.sort((a, b) => {
+    if (Boolean(a.hasBom) !== Boolean(b.hasBom)) return a.hasBom ? -1 : 1;
+    return a.sap.localeCompare(b.sap);
+  });
+
+  const total = filtered.length;
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  const items = filtered.slice(offset, offset + pageSize);
+
+  return {
+    total,
+    page,
+    pageSize,
+    totalPages,
+    items,
+    facets: {
+      productTypes,
+      sapLiveParts,
+      seedParts,
+      totalBomHeaders: Number(totalBomHeaders),
+    },
+    sourceStatus: 'postgres',
+  };
+}
+
+
+export async function getPartDetail(
+  db: Database,
+  sap: string,
+  options: GetWhereUsedOptions = {},
+): Promise<PlmPartDetailResponse> {
+  const cleanSap = sap.trim();
+  const partsMap = await loadPartsBySapCodes(db, [cleanSap]);
+  const part = partsMap.get(cleanSap);
+  if (!part) {
+    throw new PlmServiceError('PART_NOT_FOUND', 404, `未找到 SAP 料号：${cleanSap}`);
+  }
+  const whereUsed = await getWhereUsed(db, cleanSap, options);
+  return { part, whereUsed };
+}
+
+// ==================== Part Mutations ====================
+
+export async function createPart(
+  db: Database,
+  input: unknown,
+  actor: WorkbenchActor,
+  nowMs = Date.now(),
+): Promise<PlmPart> {
+  const parsed = CreatePartInputSchema.safeParse(input);
+  if (!parsed.success) {
+    throw new PlmServiceError('INVALID_PART_INPUT', 400, '物料主数据字段校验失败', {
+      issues: parsed.error.issues.slice(0, 8),
+    });
+  }
+  const data = parsed.data as PlmCreatePartInput;
+  const nowIso = new Date(nowMs).toISOString();
+  const today = nowIso.slice(0, 10);
+  const rev = data.rev ?? 'A.1';
+
+  return db.sequelize.transaction(async (transaction: unknown) => {
+    const txOpts = { transaction };
+    const partModel = db.getCollection('rd_plm_parts')!.model;
+    const cadModel = db.getCollection('rd_plm_cad_files')!.model;
+
+    const existing = await partModel.findOne({ where: { sap_code: data.sap }, ...txOpts });
+    if (existing) {
+      throw new PlmServiceError('PART_ALREADY_EXISTS', 409, `SAP 料号已存在：${data.sap}`);
+    }
+
+    const shape: PlmPartShape =
+      data.shape ?? (data.tool === 'Cadence' || data.tool === 'Altium' ? 'pcb' : 'enclosure');
+    const history: PlmRevisionEntry[] = [
+      { rev, date: today, summary: '初始建档入库', actor: actor.name },
+    ];
+    const unit = data.unit ?? '件';
+
+    const createdPart = await partModel.create(
+      {
+        sap_code: data.sap,
+        name: data.name,
+        rev,
+        tool: data.tool,
+        category: data.category,
+        reuse_grade: data.reuse,
+        lifecycle: data.lifecycle ?? 'WIP',
+        lock_status: '已受控',
+        sap_sync_status: '未同步',
+        shape,
+        owner_name: actor.name,
+        spec: data.spec,
+        unit,
+        base_unit: unit,
+        product_type: data.category === '整机' ? 'FERT' : 'HALB',
+        product_group: data.category,
+        plants_json: [],
+        sap_changed_at: null,
+        data_source: 'seed',
+        has_bom: false,
+        avl_json: data.avl ?? [],
+        used_in_json: data.usedIn ?? [],
+        history_json: history,
+      },
+      txOpts,
+    );
+
+    const files: PlmCadFile[] = [];
+    for (const f of data.files ?? []) {
+      const createdFile = await cadModel.create(
+        {
+          sap_code: data.sap,
+          file_name: f.fileName,
+          file_type: f.fileType,
+          category: f.category ?? 'native',
+          tool: data.tool,
+          version: f.rev ?? rev,
+          lock_state: 'controlled',
+          locked_by: null,
+          locked_by_user_id: null,
+          locked_at: null,
+          note: null,
+        },
+        txOpts,
+      );
+      files.push(mapCadRow(toPlain(createdFile)));
+    }
+
+    return mapPartRow(toPlain(createdPart), files);
+  });
+}
+
+export async function updatePart(
+  db: Database,
+  sap: string,
+  patch: unknown,
+  actor: WorkbenchActor,
+  nowMs = Date.now(),
+): Promise<PlmPart> {
+  const parsed = UpdatePartPatchSchema.safeParse(patch);
+  if (!parsed.success) {
+    throw new PlmServiceError('INVALID_PART_PATCH', 400, '物料更新字段校验失败', {
+      issues: parsed.error.issues.slice(0, 8),
+    });
+  }
+  const data = parsed.data as PlmUpdatePartPatch;
+  const cleanSap = sap.trim();
+  const today = new Date(nowMs).toISOString().slice(0, 10);
+
+  return db.sequelize.transaction(async (transaction: unknown) => {
+    const txOpts = { transaction };
+    const partModel = db.getCollection('rd_plm_parts')!.model;
+    const cadModel = db.getCollection('rd_plm_cad_files')!.model;
+
+    const existingRaw = await partModel.findOne({ where: { sap_code: cleanSap }, ...txOpts });
+    if (!existingRaw) {
+      throw new PlmServiceError('PART_NOT_FOUND', 404, `未找到 SAP 料号：${cleanSap}`);
+    }
+    const existing = toPlain(existingRaw);
+
+    // P2-B / P1-1 Lifecycle Write Guard: ANY critical field change (including lifecycle demotion off 「已发布」)
+    // requires an ACTIVE ECN (评审中 / 待推 SAP) whose changes list explicitly covers this sap_code!
+    const existingAvl = parseJsonArray<PlmAvlSupplier>(existing.avl_json);
+    const modifiesCriticalFields =
+      (data.lifecycle !== undefined && data.lifecycle !== String(existing.lifecycle ?? '')) ||
+      (data.rev !== undefined && data.rev !== String(existing.rev ?? '')) ||
+      (data.spec !== undefined && data.spec !== String(existing.spec ?? '')) ||
+      (data.name !== undefined && data.name !== String(existing.name ?? '')) ||
+      (data.unit !== undefined && data.unit !== String(existing.unit ?? '')) ||
+      (data.avl !== undefined && JSON.stringify(data.avl) !== JSON.stringify(existingAvl));
+
+    if (existing.lifecycle === '已发布' && modifiesCriticalFields) {
+      await assertActiveEcnForMaterial(db, cleanSap, data.ecnNo, transaction);
+    }
+
+    const nextRev = data.rev ?? String(existing.rev);
+    const history: PlmRevisionEntry[] = parseJsonArray<PlmRevisionEntry>(existing.history_json);
+    if ((data.rev && data.rev !== existing.rev) || data.revisionNote || data.ecnNo) {
+      history.push({
+        rev: nextRev,
+        date: today,
+        summary: data.revisionNote ?? `版本更新 ${existing.rev} → ${nextRev}`,
+        actor: actor.name,
+        ...(data.ecnNo ? { ecnId: data.ecnNo.trim() } : {}),
+      });
+    }
+
+    const updatedFields = {
+      name: data.name ?? existing.name,
+      rev: nextRev,
+      tool: data.tool ?? existing.tool,
+      category: data.category ?? existing.category,
+      reuse_grade: data.reuse ?? existing.reuse_grade,
+      lifecycle: data.lifecycle ?? existing.lifecycle,
+      sap_sync_status: data.sapSyncStatus ?? existing.sap_sync_status,
+      shape: data.shape ?? existing.shape,
+      spec: data.spec ?? existing.spec,
+      unit: data.unit ?? existing.unit,
+      avl_json: data.avl ?? existing.avl_json,
+      used_in_json: data.usedIn ?? existing.used_in_json,
+      history_json: history,
+    };
+
+    await partModel.update(updatedFields, { where: { sap_code: cleanSap }, ...txOpts });
+    const cadRows = await cadModel.findAll({ where: { sap_code: cleanSap }, ...txOpts });
+    return mapPartRow(
+      { ...existing, ...updatedFields },
+      cadRows.map((r) => mapCadRow(toPlain(r))),
+    );
+  });
+}

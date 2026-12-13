@@ -1,0 +1,615 @@
+// @vitest-environment jsdom
+import fs from 'node:fs';
+import path from 'node:path';
+import React from 'react';
+import { act } from 'react-dom/test-utils';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type {
+  CbbPlanningExportPayload,
+  DraftBomDetailResponse,
+  DraftBomListResponse,
+  DraftBomRecord,
+  DraftBomRowRecord,
+} from '../src/shared/draft-ebom/index';
+import {
+  CbbTagActionModal,
+  createDraftEbomApi,
+  DraftEbomEditorView,
+  type DraftEbomApiClient,
+} from '../src/client/draft-ebom/index';
+
+(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+let container: HTMLDivElement;
+let root: Root;
+
+beforeEach(() => {
+  container = document.createElement('div');
+  document.body.appendChild(container);
+  root = createRoot(container);
+});
+
+afterEach(() => {
+  act(() => {
+    root.unmount();
+  });
+  container.remove();
+  vi.restoreAllMocks();
+});
+
+function setNativeValue(
+  element: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement,
+  value: string,
+) {
+  const proto =
+    element instanceof HTMLTextAreaElement
+      ? HTMLTextAreaElement.prototype
+      : element instanceof HTMLSelectElement
+        ? HTMLSelectElement.prototype
+        : HTMLInputElement.prototype;
+  const descriptor = Object.getOwnPropertyDescriptor(proto, 'value');
+  descriptor?.set?.call(element, value);
+  element.dispatchEvent(new Event('input', { bubbles: true }));
+  element.dispatchEvent(new Event('change', { bubbles: true }));
+}
+
+function assertNoColoredBorderLeft(el: HTMLElement) {
+  const all = el.querySelectorAll<HTMLElement>('*');
+  for (const node of all) {
+    const inlineStyle = node.getAttribute('style') ?? '';
+    expect(inlineStyle, 'DOM inline style must not use colored border-left stripe').not.toMatch(
+      /border-left\s*:/i,
+    );
+  }
+}
+
+function makeFixtureBom(
+  status: 'draft' | 'frozen' = 'draft',
+  id = 1,
+  draftCode = 'DBOM-2026-001',
+  productName = 'DEMO5112 便携测试设备',
+): {
+  list: DraftBomListResponse;
+  detail: DraftBomDetailResponse;
+} {
+  const bom: DraftBomRecord = {
+    id,
+    draftCode,
+    projectId: 'PRJ-5112',
+    planningModelCode: 'DEMO5112',
+    productName,
+    version: 'EVT-0.1',
+    status,
+    lockVersion: 2,
+    createdByUserId: 'u-1',
+    createdByName: '硬件工程师',
+    ownerName: '硬件工程师',
+    frozenAt: status === 'frozen' ? '2026-12-10T04:00:00.000Z' : null,
+    frozenByName: status === 'frozen' ? 'PDT经理' : null,
+    frozenNote: status === 'frozen' ? 'EVT 冻结基线' : null,
+    frozenSnapshot: null,
+    notes: '',
+    rowCount: 2,
+    newPartCount: 1,
+    refDesWarningCount: 1,
+    createdAt: '2026-12-10T01:00:00.000Z',
+    updatedAt: '2026-12-10T02:00:00.000Z',
+  };
+
+  const parentRow: DraftBomRowRecord = {
+    id: 10,
+    draftBomId: id,
+    parentRowId: null,
+    sortOrder: 10,
+    itemNo: '0010',
+    sapCode: '7003001136',
+    tempPartCode: null,
+    partName: '主控 PCBA 组件',
+    spec: '4层沉金 FR4',
+    qty: 1,
+    unit: 'PCS',
+    refDes: '',
+    refDesCount: 0,
+    refDesWarning: null,
+    category: 'PCBA',
+    notes: '',
+    lockVersion: 1,
+    isNewPart: false,
+    createdAt: '2026-12-10T01:00:00.000Z',
+    updatedAt: '2026-12-10T01:00:00.000Z',
+  };
+
+  const childRow: DraftBomRowRecord = {
+    id: 11,
+    draftBomId: id,
+    parentRowId: 10,
+    sortOrder: 20,
+    itemNo: '0020',
+    sapCode: null,
+    tempPartCode: 'TMP-MIC-01',
+    partName: '新选型 MEMS 传感器',
+    spec: '信噪比 68dB',
+    qty: 4,
+    unit: 'PCS',
+    refDes: 'R1,R2,C10-C13',
+    refDesCount: 6,
+    refDesWarning: '位号数量(6)与用量(4)不一致',
+    category: '器件',
+    notes: '',
+    lockVersion: 3,
+    isNewPart: true,
+    createdAt: '2026-12-10T01:00:00.000Z',
+    updatedAt: '2026-12-10T01:00:00.000Z',
+  };
+
+  return {
+    list: {
+      items: [bom],
+      total: 1,
+      summary: {
+        total: 1,
+        draft: status === 'draft' ? 1 : 0,
+        frozen: status === 'frozen' ? 1 : 0,
+        promotedToSap: 0,
+      },
+    },
+    detail: {
+      bom,
+      rows: [parentRow, childRow],
+      tree: [
+        {
+          ...parentRow,
+          depth: 0,
+          children: [{ ...childRow, depth: 1, children: [] }],
+        },
+      ],
+      summary: {
+        totalRows: 2,
+        newPartCount: 1,
+        sapMatchedCount: 1,
+        refDesWarningCount: 1,
+        byProductCount: 0,
+      },
+    },
+  };
+}
+
+function createMockApi(fixture: {
+  list: DraftBomListResponse;
+  detail: DraftBomDetailResponse;
+}): DraftEbomApiClient {
+  return {
+    listDraftBoms: vi.fn(async () => fixture.list),
+    getDraftBomDetail: vi.fn(async () => fixture.detail),
+    createDraftBom: vi.fn(async () => fixture.detail.bom),
+    updateDraftBom: vi.fn(async () => fixture.detail.bom),
+    deleteDraftBom: vi.fn(async () => ({ deletedId: 1, deletedRowCount: 2 })),
+    freezeDraftBom: vi.fn(async () => ({ ...fixture.detail.bom, status: 'frozen' as const })),
+    createDraftBomRow: vi.fn(async () => fixture.detail.rows[0]!),
+    updateDraftBomRow: vi.fn(async (_bomId, _rowId, patch) => ({
+      ...fixture.detail.rows[1]!,
+      qty: patch.qty ?? 4,
+      refDes: patch.refDes ?? 'R1,R2,C10-C15',
+    })),
+    deleteDraftBomRow: vi.fn(async () => ({ deletedIds: [10, 11] })),
+    reorderDraftBomRows: vi.fn(async () => fixture.detail.rows),
+    importCsvToDraftBom: vi.fn<DraftEbomApiClient['importCsvToDraftBom']>(async (input) => ({
+      draftBomId: input.draftBomId,
+      dryRun: Boolean(input.dryRun),
+      applied: !input.dryRun,
+      totalParsed: 2,
+      matchedSapCount: 1,
+      newPartCount: 1,
+      addedCount: 2,
+      updatedCount: 0,
+      unchangedCount: 0,
+      refDesWarningCount: 0,
+      formulaSanitizedCount: 0,
+      rows: [
+        {
+          lineNo: 2,
+          itemNo: '0010',
+          parentItemNo: null,
+          sapCode: '7003001136',
+          tempPartCode: null,
+          partName: '主控 PCBA 组件',
+          spec: '4层',
+          qty: 1,
+          unit: 'PCS',
+          refDes: '',
+          refDesCount: 0,
+          refDesWarning: null,
+          category: 'PCBA',
+          notes: '',
+          matchStatus: 'matched_sap',
+          matchedPartName: '主控 PCBA 组件',
+          matchedReuseGrade: 'CBB 复用',
+          diffAction: 'add',
+          existingRowId: null,
+          formulaSanitized: false,
+        },
+        {
+          lineNo: 3,
+          itemNo: '0020',
+          parentItemNo: '0010',
+          sapCode: null,
+          tempPartCode: 'TMP-MIC-01',
+          partName: '新选型 MEMS 传感器',
+          spec: '68dB',
+          qty: 2,
+          unit: 'PCS',
+          refDes: 'R1,R2',
+          refDesCount: 2,
+          refDesWarning: null,
+          category: '器件',
+          notes: '',
+          matchStatus: 'new_unregistered',
+          matchedPartName: null,
+          matchedReuseGrade: null,
+          diffAction: 'add',
+          existingRowId: null,
+          formulaSanitized: false,
+        },
+      ],
+    })),
+    tagCbbMaterial: vi.fn(async (input) => ({
+      sapCode: input.sapCode,
+      partName: '64通道测量模组外壳',
+      previousReuseGrade: '专用件',
+      reuseGrade: input.reuseGrade === '优选' ? '优选标准件' : input.reuseGrade,
+      ownerName: input.ownerName ?? '结构工程师',
+      cbbNote: input.cbbNote ?? null,
+      linkedPlatforms: input.linkedPlatforms ?? [],
+      updatedAt: '2026-12-10T04:00:00.000Z',
+      auditLogId: 101,
+    })),
+    batchTagCbbMaterials: vi.fn<DraftEbomApiClient['batchTagCbbMaterials']>(async (input) => ({
+      total: input.sapCodes?.length ?? 2,
+      updatedCount: input.sapCodes?.length ?? 2,
+      failedCount: 0,
+      updated: (input.sapCodes ?? []).map((code: string, idx: number) => ({
+        sapCode: code,
+        partName: `物料 ${code}`,
+        previousReuseGrade: '专用件',
+        reuseGrade:
+          input.reuseGrade === '优选' || !input.reuseGrade ? '优选标准件' : input.reuseGrade,
+        ownerName: input.ownerName ?? '硬件工程师',
+        cbbNote: input.cbbNote ?? null,
+        linkedPlatforms: input.linkedPlatforms ?? [],
+        updatedAt: '2026-12-10T04:00:00.000Z',
+        auditLogId: 200 + idx,
+      })),
+      failed: [],
+    })),
+    exportCbbPlanningCatalog: vi.fn(
+      async (): Promise<CbbPlanningExportPayload> => ({
+        schema: 'soundworkbench.planning.cbb_catalog.v1',
+        exportedAt: '2026-12-10T04:00:00.000Z',
+        exportedBy: '硬件工程师',
+        totalCount: 2,
+        summary: { cbbReuseCount: 1, preferredCount: 1, dedicatedCount: 0 },
+        cbbs: [
+          {
+            id: 'CBB-7006000236',
+            sapCode: '7006000236',
+            name: '64通道测量模组外壳',
+            productType: '7006',
+            productGroup: 'ME',
+            reuseGrade: 'CBB 复用',
+            ownerName: '结构负责人',
+            status: '已发布',
+            linkedPlatforms: ['DEMO5109'],
+            note: '核心平台复用件',
+            updatedAt: '2026-12-10T04:00:00.000Z',
+          },
+        ],
+      }),
+    ),
+  };
+}
+
+describe('DraftEbomEditorView UI Behavior (P0-2 CAS + P2-3 Two-Step Cascade Delete + Race Guard)', () => {
+  it('passes expectedLockVersion & expectedRowLockVersion on inline edit, requires two-step confirm for cascade delete, and handles CSV + freeze', async () => {
+    const fixture = makeFixtureBom('draft');
+    const api = createMockApi(fixture);
+
+    act(() => {
+      root.render(
+        <DraftEbomEditorView
+          api={api}
+          initialList={fixture.list}
+          initialDetail={fixture.detail}
+        />,
+      );
+    });
+
+    assertNoColoredBorderLeft(container);
+    expect(container.querySelector('[data-unregistered-sap="true"]')?.textContent).toContain(
+      'TMP-MIC-01',
+    );
+    expect(container.querySelector('[data-refdes-warning="true"]')?.textContent).toContain(
+      '位号数量(6)与用量(4)不一致',
+    );
+
+    // Inline edit row #11 passes BOTH expectedLockVersion (header=2) and expectedRowLockVersion (row=3)
+    const row11 = container.querySelector<HTMLTableRowElement>('tr[data-draft-row-id="11"]')!;
+    act(() => {
+      row11.querySelector<HTMLButtonElement>('[data-action="edit-inline-row"]')!.click();
+    });
+    act(() => {
+      setNativeValue(row11.querySelector<HTMLInputElement>('input[aria-label="编辑用量"]')!, '8');
+      setNativeValue(
+        row11.querySelector<HTMLInputElement>('input[aria-label="编辑电路位号"]')!,
+        'R1,R2,C10-C15',
+      );
+    });
+    await act(async () => {
+      row11.querySelector<HTMLButtonElement>('[data-action="save-inline-row"]')!.click();
+    });
+    expect(api.updateDraftBomRow).toHaveBeenCalledWith(1, 11, {
+      qty: 8,
+      refDes: 'R1,R2,C10-C15',
+      expectedLockVersion: 2,
+      expectedRowLockVersion: 3,
+    });
+
+    // P2-3: Clicking delete on parent row #10 (with children) MUST NOT delete immediately; requires confirmation!
+    const row10 = container.querySelector<HTMLTableRowElement>('tr[data-draft-row-id="10"]')!;
+    act(() => {
+      row10.querySelector<HTMLButtonElement>('button[aria-label="删除行"]')!.click();
+    });
+    expect(api.deleteDraftBomRow).not.toHaveBeenCalled();
+    const confirmBar = container.querySelector('[data-cascade-delete-confirm="true"]');
+    expect(confirmBar?.textContent).toContain('确认级联删除整棵子树');
+
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[data-action="confirm-cascade-delete"]')!.click();
+    });
+    expect(api.deleteDraftBomRow).toHaveBeenCalledWith(1, 10, true, 2);
+
+    // CSV modal dryRun + apply forwards expectedLockVersion
+    act(() => {
+      container.querySelector<HTMLButtonElement>('[data-action="open-csv-import"]')!.click();
+    });
+    const modal = container.querySelector('[data-draft-ebom-modal="csv-import"]')!;
+    act(() => {
+      setNativeValue(
+        modal.querySelector<HTMLTextAreaElement>('textarea[aria-label="CSV BOM 文本"]')!,
+        'Item,SAP,Name,Qty\n0010,7003001136,主控 PCBA 组件,1',
+      );
+    });
+    await act(async () => {
+      modal.querySelector<HTMLButtonElement>('[data-csv-action="dry-run"]')!.click();
+    });
+    await act(async () => {
+      modal.querySelector<HTMLButtonElement>('[data-csv-action="apply"]')!.click();
+    });
+    expect(api.importCsvToDraftBom).toHaveBeenCalledWith(
+      expect.objectContaining({ draftBomId: 1, dryRun: false, expectedLockVersion: 2 }),
+    );
+
+    // Freeze baseline workflow
+    act(() => {
+      container.querySelector<HTMLButtonElement>('[data-action="freeze-baseline"]')!.click();
+    });
+    act(() => {
+      setNativeValue(
+        container.querySelector<HTMLInputElement>('input[aria-label="冻结基线说明"]')!,
+        'EVT-0.1 评审通过冻结',
+      );
+    });
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[data-action="confirm-freeze"]')!.click();
+    });
+    expect(api.freezeDraftBom).toHaveBeenCalledWith(1, {
+      note: 'EVT-0.1 评审通过冻结',
+      expectedLockVersion: 2,
+    });
+  });
+
+  it('discards stale detail responses when rapidly switching Draft BOM items (P2-3 race guard)', async () => {
+    const f1 = makeFixtureBom('draft', 1, 'DBOM-2026-001', '整机 A');
+    const f2 = makeFixtureBom('draft', 2, 'DBOM-2026-002', '整机 B');
+    const f3 = makeFixtureBom('draft', 3, 'DBOM-2026-003', '整机 C');
+    const list: DraftBomListResponse = {
+      items: [f1.detail.bom, f2.detail.bom, f3.detail.bom],
+      total: 3,
+      summary: { total: 3, draft: 3, frozen: 0, promotedToSap: 0 },
+    };
+
+    let resolveB!: (v: DraftBomDetailResponse) => void;
+    let resolveC!: (v: DraftBomDetailResponse) => void;
+    const api = createMockApi(f1);
+    api.getDraftBomDetail = vi.fn((id: number | string) => {
+      if (id === 2) return new Promise<DraftBomDetailResponse>((r) => { resolveB = r; });
+      if (id === 3) return new Promise<DraftBomDetailResponse>((r) => { resolveC = r; });
+      return Promise.resolve(f1.detail);
+    });
+
+    act(() => {
+      root.render(
+        <DraftEbomEditorView api={api} initialList={list} initialDetail={f1.detail} />,
+      );
+    });
+
+    // Rapidly click B then C
+    act(() => {
+      container.querySelector<HTMLButtonElement>('[data-draft-bom-item="DBOM-2026-002"]')!.click();
+    });
+    act(() => {
+      container.querySelector<HTMLButtonElement>('[data-draft-bom-item="DBOM-2026-003"]')!.click();
+    });
+
+    // C finishes FIRST, then stale B finishes SECOND -> UI MUST stay on C!
+    await act(async () => {
+      resolveC(f3.detail);
+    });
+    await act(async () => {
+      resolveB(f2.detail);
+    });
+    expect(container.querySelector('section')?.textContent).toContain('整机 C');
+    expect(container.querySelector('section')?.textContent).not.toContain('整机 B');
+  });
+
+  it('renders read-only banner and disables mutations when draft BOM is frozen', () => {
+    const fixture = makeFixtureBom('frozen');
+    const api = createMockApi(fixture);
+
+    act(() => {
+      root.render(
+        <DraftEbomEditorView
+          api={api}
+          initialList={fixture.list}
+          initialDetail={fixture.detail}
+        />,
+      );
+    });
+
+    assertNoColoredBorderLeft(container);
+    expect(container.querySelector('[data-frozen-banner="true"]')?.textContent).toContain(
+      '冻结为只读基线快照',
+    );
+    expect(
+      container.querySelector<HTMLButtonElement>('[data-action="add-root-row"]')?.disabled,
+    ).toBe(true);
+    expect(
+      container.querySelector<HTMLButtonElement>('[data-action="freeze-baseline"]')?.disabled,
+    ).toBe(true);
+  });
+});
+
+describe('CbbTagActionModal (P1-3 canonical 优选标准件) & API Client (P2-1 reuseGrades)', () => {
+  it('supports batch claiming/tagging with canonical 优选标准件 and exporting planning JSON catalog', async () => {
+    const fixture = makeFixtureBom('draft');
+    const api = createMockApi(fixture);
+    const onTagged = vi.fn();
+    const onExported = vi.fn();
+
+    act(() => {
+      root.render(
+        <CbbTagActionModal
+          open={true}
+          api={api}
+          items={[
+            { sapCode: '7006000236', name: '64通道测量模组外壳', currentReuseGrade: '专用件' },
+            { sapCode: '7003000337', name: '通用 FPGA 采集核心板', currentReuseGrade: '专用件' },
+          ]}
+          onClose={() => {}}
+          onTagged={onTagged}
+          onExported={onExported}
+        />,
+      );
+    });
+
+    assertNoColoredBorderLeft(container);
+
+    const preferBtn = container.querySelector<HTMLButtonElement>(
+      '[data-reuse-grade-option="优选标准件"]',
+    )!;
+    act(() => {
+      preferBtn.click();
+    });
+
+    act(() => {
+      setNativeValue(container.querySelector<HTMLInputElement>('input[aria-label="责任角色"]')!, '硬件架构师');
+      setNativeValue(
+        container.querySelector<HTMLTextAreaElement>('textarea[aria-label="CBB 复用备注"]')!,
+        '跨品优选核心件',
+      );
+    });
+
+    const form = container.querySelector<HTMLFormElement>('[data-form="cbb-tag-action"]')!;
+    await act(async () => {
+      form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    });
+
+    expect(api.batchTagCbbMaterials).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sapCodes: ['7006000236', '7003000337'],
+        reuseGrade: '优选标准件',
+        ownerName: '硬件架构师',
+        cbbNote: '跨品优选核心件',
+      }),
+    );
+    expect(onTagged).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[data-action="export-cbb-json"]')!.click();
+    });
+    expect(api.exportCbbPlanningCatalog).toHaveBeenCalledTimes(1);
+    expect(onExported).toHaveBeenCalledWith(
+      expect.objectContaining({ schema: 'soundworkbench.planning.cbb_catalog.v1' }),
+    );
+  });
+
+  it('forwards reuseGrades in exportCbbPlanningCatalog and unwraps NocoBase { data } (P2-1)', async () => {
+    const mockNbClient = {
+      request: vi.fn(async () => ({
+        data: {
+          data: {
+            schema: 'soundworkbench.planning.cbb_catalog.v1',
+            exportedAt: '2026-12-10T04:00:00.000Z',
+            exportedBy: '硬件工程师',
+            totalCount: 0,
+            summary: { cbbReuseCount: 0, preferredCount: 0, dedicatedCount: 0 },
+            cbbs: [],
+          },
+        },
+      })),
+    };
+    const api = createDraftEbomApi(mockNbClient as any);
+    await api.exportCbbPlanningCatalog({
+      reuseGrades: ['CBB 复用', '优选标准件'],
+      sapCodes: ['7006000236'],
+    });
+    expect(mockNbClient.request).toHaveBeenCalledWith(
+      expect.objectContaining({
+        url: 'rdWorkbench:cbbExportCatalog',
+        method: 'get',
+        params: expect.objectContaining({
+          reuseGrades: 'CBB 复用,优选标准件',
+          sapCodes: '7006000236',
+        }),
+      }),
+    );
+  });
+});
+
+describe('Draft EBOM & CBB Visual Red Line, Line Count (<600 .tsx / <1000 .ts) & Terminology Guardrails (P1-1)', () => {
+  const pluginSrcRoot = path.resolve(__dirname, '../src');
+  const dirs = [
+    path.join(pluginSrcRoot, 'shared/draft-ebom'),
+    path.join(pluginSrcRoot, 'server/draft-ebom'),
+    path.join(pluginSrcRoot, 'client/draft-ebom'),
+  ];
+
+  function listFiles(dir: string): string[] {
+    if (!fs.existsSync(dir)) return [];
+    return fs
+      .readdirSync(dir)
+      .filter((f) => f.endsWith('.ts') || f.endsWith('.tsx'))
+      .map((f) => path.join(dir, f));
+  }
+
+  it('enforces zero antd, zero border-left stripes, zero forbidden terms, every .tsx < 600 lines, and every .ts < 1000 lines', () => {
+    const forbiddenTerm = '\u95e8\u7981';
+
+    for (const dir of dirs) {
+      for (const file of listFiles(dir)) {
+        const content = fs.readFileSync(file, 'utf8');
+        const lineCount = content.split(/\r?\n/).length;
+        expect(content, `${file} must not contain forbidden term`).not.toContain(forbiddenTerm);
+        expect(content, `${file} must not import antd`).not.toMatch(/from\s+['"]antd['"]/);
+        expect(content, `${file} must not use border-left stripe`).not.toMatch(
+          /border(?:-left|Left)\s*[:=]/i,
+        );
+        if (file.endsWith('.tsx')) {
+          expect(lineCount, `${file} must be < 600 lines (got ${lineCount})`).toBeLessThan(600);
+        } else {
+          expect(lineCount, `${file} must be < 1000 lines (got ${lineCount})`).toBeLessThan(1000);
+        }
+      }
+    }
+  });
+});

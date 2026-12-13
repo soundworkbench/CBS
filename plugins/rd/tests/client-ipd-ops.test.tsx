@@ -1,0 +1,738 @@
+// @vitest-environment jsdom
+import { chooseOption, inspectOptions } from './rd-select';
+import fs from 'node:fs';
+import path from 'node:path';
+import React from 'react';
+import { act } from 'react-dom/test-utils';
+import { DomainPage } from '../src/client/components/TopBar';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type {
+  IpdIssueListResponse,
+  IpdIssueRecord,
+  IpdTaskListResponse,
+  IpdTaskRecord,
+  IpdTimesheetListResponse,
+  IpdTimesheetRecord,
+  IpdTimesheetSummaryResponse,
+} from '../src/shared/ipd-ops/index';
+import {
+  TasksWbsView,
+  TimesheetView,
+  UnifiedIssuesView,
+} from '../src/client/ipd-ops/index';
+
+(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+let container: HTMLDivElement;
+let root: Root;
+
+beforeEach(() => {
+  container = document.createElement('div');
+  document.body.appendChild(container);
+  root = createRoot(container);
+});
+
+afterEach(() => {
+  act(() => {
+    root.unmount();
+  });
+  container.remove();
+  vi.restoreAllMocks();
+});
+
+function setNativeValue(
+  element: HTMLInputElement | HTMLTextAreaElement,
+  value: string,
+) {
+  const proto =
+    element instanceof HTMLTextAreaElement
+      ? HTMLTextAreaElement.prototype
+      : HTMLInputElement.prototype;
+  const descriptor = Object.getOwnPropertyDescriptor(proto, 'value');
+  descriptor?.set?.call(element, value);
+  element.dispatchEvent(new Event('input', { bubbles: true }));
+  element.dispatchEvent(new Event('change', { bubbles: true }));
+}
+
+function makeMultiProjectTaskList(): IpdTaskListResponse {
+  const p1: IpdTaskRecord = {
+    id: 1,
+    taskCode: 'TSK-2026-001',
+    parentTaskId: null,
+    projectId: 'PRJ-DEMO5104',
+    phase: 'DVT',
+    title: 'DEMO5104 DVT 整机验证',
+    taskType: 'dev',
+    priority: 'P0',
+    status: 'in_progress',
+    ownerRole: 'PDT经理',
+    assigneeName: 'PDT经理',
+    plannedStart: '2026-12-01',
+    plannedEnd: '2026-12-20',
+    actualEnd: null,
+    lockVersion: 2,
+    createdAt: '2026-12-01T00:00:00.000Z',
+    updatedAt: '2026-12-10T00:00:00.000Z',
+  };
+  const c1: IpdTaskRecord = {
+    id: 2,
+    taskCode: 'TSK-2026-002',
+    parentTaskId: 1,
+    projectId: 'PRJ-DEMO5104',
+    phase: 'DVT',
+    title: '主板电源纹波复测',
+    taskType: 'milestone_sub',
+    priority: 'P1',
+    status: 'done',
+    ownerRole: '硬件工程师',
+    assigneeName: '硬件工程师',
+    plannedStart: '2026-12-02',
+    plannedEnd: '2026-12-09',
+    actualEnd: '2026-12-08',
+    lockVersion: 1,
+    createdAt: '2026-12-02T00:00:00.000Z',
+    updatedAt: '2026-12-08T00:00:00.000Z',
+  };
+  const p2: IpdTaskRecord = {
+    id: 3,
+    taskCode: 'TSK-2026-003',
+    parentTaskId: null,
+    projectId: 'PRJ-DEMO5106',
+    phase: 'EVT',
+    title: 'DEMO5106 阵列校准联调',
+    taskType: 'dev',
+    priority: 'P1',
+    status: 'todo',
+    ownerRole: '软件工程师',
+    assigneeName: '软件工程师',
+    plannedStart: '2026-12-05',
+    plannedEnd: '2026-12-25',
+    actualEnd: null,
+    lockVersion: 1,
+    createdAt: '2026-12-05T00:00:00.000Z',
+    updatedAt: '2026-12-05T00:00:00.000Z',
+  };
+  return {
+    total: 3,
+    summary: { total: 3, todo: 1, inProgress: 1, blocked: 0, done: 1, cancelled: 0 },
+    flat: [p1, c1, p2],
+    tree: [
+      {
+        ...p1,
+        depth: 0,
+        rollupHint: null,
+        children: [{ ...c1, depth: 1, children: [], rollupHint: null }],
+      },
+      { ...p2, depth: 0, rollupHint: null, children: [] },
+    ],
+  };
+}
+
+function makeIssueList(): IpdIssueListResponse {
+  const items: IpdIssueRecord[] = [
+    {
+      id: 10,
+      issueCode: 'ISS-2026-001',
+      sourceType: 'hardware_dvt',
+      severity: 'S0',
+      projectId: 'PRJ-DEMO5104',
+      productCode: '7001001369',
+      title: '低温启动时钟晶振不起振',
+      reproSteps: '-20°C 静置后上电复现',
+      rootCause: '负载电容匹配偏大',
+      status: 'triaged',
+      ownerName: '硬件工程师',
+      linkedEcrNo: null,
+      lockVersion: 1,
+      createdAt: '2026-12-09T00:00:00.000Z',
+      updatedAt: '2026-12-10T00:00:00.000Z',
+    },
+    {
+      id: 11,
+      issueCode: 'ISS-2026-002',
+      sourceType: 'customer_complaint',
+      severity: 'S1',
+      projectId: 'PRJ-DEMO5106',
+      productCode: '7001009034',
+      title: '现场测量成像热点刷新延迟',
+      reproSteps: '高帧率模式连续运行 30 分钟',
+      rootCause: '',
+      status: 'open',
+      ownerName: '软件工程师',
+      linkedEcrNo: null,
+      lockVersion: 1,
+      createdAt: '2026-12-10T00:00:00.000Z',
+      updatedAt: '2026-12-10T00:00:00.000Z',
+    },
+  ];
+  return {
+    total: 2,
+    openCount: 2,
+    criticalOpenCount: 2,
+    countsBySource: {
+      hardware_dvt: 1,
+      software_bug: 0,
+      customer_complaint: 1,
+      risk: 0,
+    },
+    countsBySeverity: { S0: 1, S1: 1, S2: 0, S3: 0 },
+    items,
+  };
+}
+
+function makeTimesheetFixtures(): {
+  list: IpdTimesheetListResponse;
+  summary: IpdTimesheetSummaryResponse;
+} {
+  const ownRow: IpdTimesheetRecord = {
+    id: 101,
+    entryDate: '2026-12-10',
+    projectId: 'PRJ-DEMO5104',
+    projectName: 'DEMO5104 检测仪平台',
+    department: '硬件研发部',
+    workType: 'design',
+    category: 'normal',
+    hours: 8,
+    onsiteType: 'none',
+    transitHours: 0,
+    onsiteAllowanceEligible: false,
+    totalHours: 8,
+    summary: '完成主板原理图核验与 BOM 梳理',
+    submittedByUserId: 'user-hw-01',
+    lockVersion: 1,
+    createdAt: '2026-12-10T01:00:00.000Z',
+    updatedAt: '2026-12-10T01:00:00.000Z',
+  };
+  const otherRow: IpdTimesheetRecord = {
+    ...ownRow,
+    id: 102,
+    department: '软件研发部',
+    workType: 'coding',
+    summary: '固件通信协议调试',
+    submittedByUserId: 'user-sw-02',
+  };
+  return {
+    list: {
+      total: 2,
+      totalHours: 16,
+      workHours: 16,
+      transitHours: 0,
+      onsiteEligibleCount: 0,
+      items: [ownRow, otherRow],
+    },
+    summary: {
+      period: 'week',
+      startDate: '2026-12-07',
+      endDate: '2026-12-13',
+      totalHours: 16,
+      workHours: 16,
+      transitHours: 0,
+      onsiteEligibleCount: 0,
+      onsiteEligibleDays: 0,
+      byProject: [
+        {
+          projectId: 'PRJ-DEMO5104',
+          projectName: 'DEMO5104 检测仪平台',
+          totalHours: 16,
+          workHours: 16,
+          transitHours: 0,
+          onsiteDays: 0,
+          allowanceEligibleDays: 0,
+          entryCount: 2,
+        },
+      ],
+      byDepartment: [],
+    },
+  };
+}
+
+function assertNoThickColoredBorderLeft(el: HTMLElement): void {
+  const all = [el, ...Array.from(el.querySelectorAll<HTMLElement>('*'))];
+  for (const node of all) {
+    const styleAttr = node.getAttribute('style') ?? '';
+    expect(styleAttr).not.toMatch(/border-left\s*:\s*[2-9]\d*px/i);
+    expect(node.style.borderLeftWidth).not.toMatch(/^[2-9]\d*px$/i);
+  }
+}
+
+describe('TasksWbsView', () => {
+  it('announces expansion with the project name and opens an exact task from a document link', async () => {
+    const data = makeMultiProjectTaskList();
+    const child = data.flat[1]!;
+    const longTitle = 'QA-ANTIALIASING-CALIBRATION-REFERENCE-VALIDATION-TEST';
+    data.tree[0]!.title = longTitle;
+    const projects = [{ projectId: data.tree[0]!.projectId, projectName: '核验研发项目' }];
+    await act(async () => root.render(<TasksWbsView initialData={data} projectOptions={projects} />));
+    const expand = container.querySelector<HTMLButtonElement>('[data-task-toggle]')!;
+    expect(expand.getAttribute('aria-expanded')).toBe('true');
+    expect(expand.getAttribute('aria-label')).toContain('核验研发项目');
+    const title = container.querySelector<HTMLElement>(`[title="${longTitle}"]`)!;
+    expect(title.style.webkitLineClamp).toBe('2');
+    expect(title.style.overflowWrap).toBe('anywhere');
+    act(() => expand.click());
+    expect(expand.getAttribute('aria-expanded')).toBe('false');
+    expect(container.querySelector(`[data-task-row="${child.taskCode}"]`)).toBeNull();
+    await act(async () => root.render(<TasksWbsView initialData={data} projectOptions={projects} initialTaskCode={child.taskCode} />));
+    const drawer = container.querySelector('[data-ipd-ops-drawer="task"]')!;
+    expect(drawer.textContent).toContain(child.taskCode);
+  });
+
+  it('[P1-7 & P2-11] subtasks inherit parent projectId, drawer filters parent picker & renders 409 errors inside drawer', async () => {
+    const onCreateTask = vi.fn(async (input: any): Promise<IpdTaskRecord> => ({
+      id: 4,
+      taskCode: 'TSK-2026-004',
+      parentTaskId: input.parentTaskId ?? null,
+      projectId: input.projectId,
+      phase: input.phase ?? 'EVT',
+      title: input.title,
+      taskType: input.taskType ?? 'dev',
+      priority: input.priority ?? 'P1',
+      status: 'todo',
+      ownerRole: input.ownerRole ?? '测试负责人',
+      assigneeName: input.ownerRole ?? '测试负责人',
+      plannedStart: null,
+      plannedEnd: null,
+      actualEnd: null,
+      lockVersion: 1,
+      createdAt: '2026-12-10T02:00:00.000Z',
+      updatedAt: '2026-12-10T02:00:00.000Z',
+    }));
+    const onUpdateTask = vi.fn(async () => {
+      const err: any = new Error('任务版本已冲突');
+      err.code = 'VERSION_CONFLICT';
+      err.status = 409;
+      throw err;
+    });
+
+    act(() => {
+      root.render(
+        <TasksWbsView
+          initialData={makeMultiProjectTaskList()}
+          onCreateTask={onCreateTask}
+          onUpdateTask={onUpdateTask}
+        />,
+      );
+    });
+
+    assertNoThickColoredBorderLeft(container);
+
+    // Click "+ 子任务" on TSK-2026-003 (PRJ-DEMO5106) -> MUST inherit PRJ-DEMO5106, not PRJ-DEMO5104!
+    const addSubBtn = container.querySelector<HTMLButtonElement>('[data-add-subtask="TSK-2026-003"]')!;
+    act(() => {
+      addSubBtn.click();
+    });
+    expect(
+      container.querySelector('[data-inherited-project="PRJ-DEMO5106"]'),
+    ).not.toBeNull();
+
+    const titleInput = container.querySelector<HTMLInputElement>('input[aria-label="新任务标题"]')!;
+    act(() => {
+      setNativeValue(titleInput, '测量阵列校准脚本开发');
+    });
+    const inlineForm = container.querySelector<HTMLFormElement>('[data-ipd-ops-inline-create="task"]')!;
+    await act(async () => {
+      inlineForm.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    });
+    expect(onCreateTask).toHaveBeenCalledWith(
+      expect.objectContaining({
+        projectId: 'PRJ-DEMO5106',
+        parentTaskId: 3,
+        title: '测量阵列校准脚本开发',
+      }),
+    );
+
+    // Edit drawer for TSK-2026-001: parent select MUST exclude descendant TSK-2026-002 and cross-project TSK-2026-003!
+    const editBtn = container.querySelector<HTMLButtonElement>('[data-edit-task="TSK-2026-001"]')!;
+    act(() => {
+      editBtn.click();
+    });
+    const drawer = container.querySelector('[data-ipd-ops-drawer="task"]')!;
+    const parentSelect = drawer.querySelector<HTMLButtonElement>('[role="combobox"][aria-label="编辑父任务"]')!;
+    const optionValues = (await inspectOptions(parentSelect)).map((o) => o.value);
+    expect(optionValues).toEqual(['']);
+
+    // Submitting conflict renders error visibly INSIDE the drawer with reload action
+    const editForm = drawer.querySelector<HTMLFormElement>('form')!;
+    await act(async () => {
+      editForm.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    });
+    expect(drawer.querySelector('[data-drawer-error="task"]')?.textContent).toContain('任务版本已冲突');
+    expect(drawer.querySelector('[data-action="reload-latest-task"]')).not.toBeNull();
+  });
+});
+
+describe('UnifiedIssuesView', () => {
+  it('facets by source & severity, recomputes severity counts on update, and escalates to ECR', async () => {
+    const onUpdateIssue = vi.fn(async (_id: number, input: any): Promise<IpdIssueRecord> => ({
+      ...makeIssueList().items[0]!,
+      severity: input.severity ?? 'S2',
+      lockVersion: input.lockVersion + 1,
+    }));
+    const onEscalateToEcr = vi.fn(async (id: number) => {
+      const updated: IpdIssueRecord = {
+        ...makeIssueList().items[0]!,
+        id,
+        severity: 'S2',
+        status: 'fixing',
+        linkedEcrNo: 'ECR-2026-099',
+        lockVersion: 3,
+      };
+      return {
+        ok: true as const,
+        issue: updated,
+        ecrNo: 'ECR-2026-099',
+        escalation: {
+          issueId: id,
+          issueCode: updated.issueCode,
+          eligible: false,
+          alreadyLinked: true,
+          linkedEcrNo: 'ECR-2026-099',
+          reason: '已关联',
+          suggestedEcrPayload: {
+            title: updated.title,
+            reasonType: '品质整改' as const,
+            productCode: updated.productCode,
+            evalNote: '',
+            sourceIssueCode: updated.issueCode,
+          },
+        },
+      };
+    });
+
+    act(() => {
+      root.render(
+        <UnifiedIssuesView
+          initialData={makeIssueList()}
+          onUpdateIssue={onUpdateIssue}
+          onEscalateToEcr={onEscalateToEcr}
+        />,
+      );
+    });
+
+    assertNoThickColoredBorderLeft(container);
+
+    // Open detail drawer for ISS-2026-001 (S0) and change severity to S2 -> countsBySeverity updates (P2-12)
+    const hwRow = container.querySelector<HTMLTableRowElement>('[data-issue-row="ISS-2026-001"]')!;
+    act(() => {
+      hwRow.click();
+    });
+    const drawer = container.querySelector('[data-ipd-ops-drawer="issue-detail"]')!;
+    const sevSel = drawer.querySelector<HTMLButtonElement>('[role="combobox"][aria-label="详情严重等级"]')!;
+    await chooseOption(sevSel, 'S2');
+    const saveBtn = drawer.querySelector<HTMLButtonElement>('[data-action="save-issue-detail"]')!;
+    await act(async () => {
+      saveBtn.click();
+    });
+    // Escalate to ECR passes current lockVersion (2)
+    const ecrBtn = drawer.querySelector<HTMLButtonElement>('[data-action="escalate-ecr"]')!;
+    await act(async () => {
+      ecrBtn.click();
+    });
+    expect(onEscalateToEcr).toHaveBeenCalledWith(10, { lockVersion: 2 });
+    expect(drawer.textContent).toContain('ECR-2026-099');
+
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    await act(async () => { drawer.querySelector<HTMLButtonElement>('[aria-label="关闭抽屉"]')!.click(); });
+    expect(drawer.isConnected).toBe(false);
+    const filterSev = container.querySelector<HTMLButtonElement>('[role="combobox"][aria-label="按严重等级筛选"]')!;
+    const severityLabels = (await inspectOptions(filterSev)).map(option => option.label);
+    expect(severityLabels).toContain('S0 致命 (0)');
+    expect(severityLabels).toContain('S2 一般 (1)');
+  });
+});
+
+describe('TimesheetView', () => {
+  beforeEach(() => {
+    // jsdom 不提供 Radix Checkbox 用于同步隐藏表单控件尺寸的观察器。
+    vi.stubGlobal('ResizeObserver', class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    });
+  });
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  it.each([true, false])('renders a single heading and switches period by keyboard (inset=%s)', async (inset) => {
+    const fixtures = makeTimesheetFixtures();
+    const onFetchTimesheets = vi.fn(async () => fixtures.list);
+    const onFetchSummary = vi.fn(async ({ period }: { period?: 'week' | 'month' | 'custom' }) => ({
+      ...fixtures.summary, period: period ?? 'week', totalHours: period === 'month' ? 64 : 16,
+    }));
+    const hostProps: React.ComponentProps<typeof DomainPage> = {
+      inset, nav: 'timesheet', scrolled: false, onToggleMobileNav: vi.fn(), onOpenCommandPalette: vi.fn(),
+      richProjects: [], currentProject: undefined, currentWorkflow: undefined,
+      roleFilter: 'ALL', flowMode: 'l2', refreshingProject: false,
+      onChangeProject: vi.fn(), onRefreshProject: vi.fn(), onChangeRoleFilter: vi.fn(), onChangeFlowMode: vi.fn(),
+      hasWaistSel: false, onClearWaist: vi.fn(), planning: null, ptLine: 'L2', ptFamily: 'ALL', ptQuery: '',
+      onChangePtLine: vi.fn(), onChangePtFamily: vi.fn(), onChangePtQuery: vi.fn(),
+      ttStatus: 'ALL', onChangeTtStatus: vi.fn(),
+    };
+    await act(async () => root.render(
+      <DomainPage {...hostProps}>
+        <TimesheetView currentUserId="user-hw-01" onFetchTimesheets={onFetchTimesheets}
+          onFetchSummary={onFetchSummary} />
+      </DomainPage>,
+    ));
+    expect(container.querySelectorAll('h1, .ops-topbar-title')).toHaveLength(1);
+    expect(container.querySelector('h1')?.textContent).toBe('日工时');
+    expect(container.textContent).not.toContain('轻量研发日工时填报');
+    expect(Boolean(container.querySelector('#btnMobileNav'))).toBe(!inset);
+    expect(Boolean(container.querySelector('[data-cmdk-trigger]'))).toBe(!inset);
+    expect(container.querySelectorAll('[role="tabpanel"] .cs-card')).toHaveLength(4);
+    expect(container.querySelectorAll('form button.cs-select-trigger')).toHaveLength(4);
+    expect(container.querySelector('form select:not([aria-hidden="true"])')).toBeNull();
+    expect(container.querySelectorAll('form .rd-timesheet-grid > *')).toHaveLength(8);
+    expect(onFetchTimesheets).toHaveBeenCalledWith({ submittedByUserId: 'user-hw-01' });
+    expect(onFetchSummary).toHaveBeenCalledTimes(1);
+    const month = container.querySelector<HTMLButtonElement>('[data-period-tab="month"]')!;
+    await act(async () => {
+      month.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    });
+    expect(month.getAttribute('aria-selected')).toBe('true');
+    expect(onFetchSummary).toHaveBeenCalledTimes(2);
+    expect(onFetchSummary).toHaveBeenLastCalledWith(expect.objectContaining({
+      period: 'month', submittedByUserId: 'user-hw-01',
+    }));
+    expect(container.querySelector('.rd-timesheet-value')?.textContent).toContain('64 h');
+    expect(container.textContent).toContain('本月总计工时');
+    const search = container.querySelector<HTMLInputElement>('.cs-table-toolbar input[type="search"]')!;
+    act(() => setNativeValue(search, '固件通信'));
+    expect(container.querySelector('[data-timesheet-row="101"]')).toBeNull();
+    expect(container.querySelector('[data-timesheet-row="102"]')).not.toBeNull();
+    act(() => setNativeValue(search, ''));
+    expect(container.querySelectorAll('[data-timesheet-row]')).toHaveLength(2);
+  });
+
+  async function selectPeriod(period: 'week' | 'month') {
+    const tab = container.querySelector<HTMLButtonElement>(`[data-period-tab="${period}"]`)!;
+    await act(async () => {
+      tab.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    });
+  }
+
+  it.each(['week', 'month'] as const)('keeps detail usable and retries only the current %s summary, including zero', async (period) => {
+    const { list, summary } = makeTimesheetFixtures();
+    const onFetchTimesheets = vi.fn(async () => list);
+    const onFetchSummary = vi.fn();
+    if (period === 'month') onFetchSummary.mockResolvedValueOnce(summary);
+    onFetchSummary.mockRejectedValueOnce(new Error('unavailable')).mockResolvedValueOnce({
+      ...summary, period, totalHours: 0, workHours: 0, byProject: [],
+    });
+    await act(async () => root.render(
+      <TimesheetView currentUserId="user-hw-01" onFetchTimesheets={onFetchTimesheets} onFetchSummary={onFetchSummary} />,
+    ));
+    if (period === 'month') {
+      expect(container.querySelector('[data-timesheet-project-strip]')).not.toBeNull();
+      await selectPeriod('month');
+    }
+    const panel = container.querySelector('[role="tabpanel"][data-state="active"]')!;
+    expect(panel.textContent).toContain('暂无汇总');
+    expect(panel.textContent).not.toContain('16 h');
+    expect(panel.querySelector('[data-timesheet-project-strip]')).toBeNull();
+    expect(container.querySelectorAll('[data-timesheet-row]')).toHaveLength(2);
+    const search = container.querySelector<HTMLInputElement>('.cs-table-toolbar input[type="search"]')!;
+    act(() => setNativeValue(search, '固件通信'));
+    const retry = panel.querySelector<HTMLButtonElement>('[role="status"] button')!;
+    expect(retry.textContent).toContain('重试');
+    await act(async () => retry.click());
+    expect(onFetchSummary).toHaveBeenLastCalledWith(expect.objectContaining({
+      period, submittedByUserId: 'user-hw-01', anchorDate: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
+    }));
+    expect(onFetchTimesheets).toHaveBeenCalledOnce();
+    expect(container.querySelectorAll('[data-timesheet-row]')).toHaveLength(1);
+    expect(panel.textContent).not.toContain('暂无汇总');
+    expect([...panel.querySelectorAll('.rd-timesheet-value')].map((node) => node.textContent))
+      .toEqual(['0 h', '0 h', '0 h', '0 天']);
+  });
+
+  it('ignores late success and failure after rapid week/month changes with preloaded data', async () => {
+    const { list, summary } = makeTimesheetFixtures();
+    let resolveOld!: (result: IpdTimesheetSummaryResponse) => void;
+    let rejectOld!: (error: Error) => void;
+    const onFetchSummary = vi.fn()
+      .mockReturnValueOnce(new Promise((resolve) => { resolveOld = resolve; }))
+      .mockReturnValueOnce(new Promise((_, reject) => { rejectOld = reject; }))
+      .mockResolvedValueOnce({ ...summary, period: 'month', totalHours: 72 });
+    await act(async () => root.render(
+      <TimesheetView initialList={list} initialSummary={summary} currentUserId="user-hw-01" onFetchSummary={onFetchSummary} />,
+    ));
+    await selectPeriod('month');
+    expect(container.querySelector('.rd-timesheet-value')?.textContent).not.toContain('16 h');
+    await selectPeriod('week');
+    await selectPeriod('month');
+    await act(async () => {
+      rejectOld(new Error('stale'));
+      resolveOld({ ...summary, period: 'month', totalHours: 40 });
+    });
+    expect(onFetchSummary).toHaveBeenCalledTimes(3);
+    expect(container.textContent).not.toContain('暂无汇总');
+    expect(container.querySelector('.rd-timesheet-value')?.textContent).toContain('72 h');
+  });
+
+  it('isolates pending reads and form data across user changes and retries list errors independently', async () => {
+    const { list, summary } = makeTimesheetFixtures();
+    let finish!: (value: IpdTimesheetSummaryResponse) => void;
+    const onFetchSummary = vi.fn().mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }))
+      .mockResolvedValueOnce({ ...summary, totalHours: 4, byProject: [] });
+    const onFetchTimesheets = vi.fn().mockResolvedValueOnce(list).mockRejectedValueOnce(new Error('unavailable'))
+      .mockResolvedValueOnce({ ...list, items: [list.items[1]] });
+    const render = (id: string) => act(async () => root.render(
+      <TimesheetView currentUserId={id} onFetchTimesheets={onFetchTimesheets} onFetchSummary={onFetchSummary} />,
+    ));
+    await render('user-hw-01');
+    const input = () => container.querySelector<HTMLInputElement>('input[aria-label="工作内容摘要"]')!;
+    act(() => setNativeValue(input(), '硬件草稿'));
+    expect(container.querySelectorAll('[data-timesheet-row]')).toHaveLength(2);
+    await render('user-sw-02');
+    await act(async () => finish(summary));
+    expect(input().value).toBe('');
+    expect(container.querySelectorAll('[data-timesheet-row]')).toHaveLength(0);
+    expect(container.querySelector('.rd-timesheet-value')?.textContent).toContain('4 h');
+    await act(async () => container.querySelector<HTMLButtonElement>('[role="alert"] button')!.click());
+    expect(onFetchTimesheets).toHaveBeenLastCalledWith({ submittedByUserId: 'user-sw-02' });
+    expect(onFetchSummary).toHaveBeenCalledTimes(2);
+    expect(container.querySelectorAll('[data-timesheet-row]')).toHaveLength(1);
+  });
+
+  it('fails closed on delete when currentUserId is absent, requires confirmation on delete, and logs onsite travel', async () => {
+    const fixtures = makeTimesheetFixtures();
+    const onFetchSummary = vi.fn().mockRejectedValueOnce(new Error('unavailable'))
+      .mockResolvedValueOnce({ ...fixtures.summary, totalHours: 10 });
+    const onDeleteTimesheet = vi.fn(async (id: number) => ({ deletedId: id }));
+    const onCreateTimesheet = vi.fn(async (input: any): Promise<IpdTimesheetRecord> => ({
+      id: 103,
+      entryDate: input.entryDate,
+      projectId: input.projectId,
+      projectName: input.projectName,
+      department: input.department,
+      workType: input.workType,
+      category: input.category,
+      hours: input.hours,
+      onsiteType: input.onsiteType,
+      transitHours: input.transitHours ?? 0,
+      onsiteAllowanceEligible: Boolean(input.onsiteAllowanceEligible),
+      totalHours: input.hours + (input.transitHours ?? 0),
+      summary: input.summary,
+      submittedByUserId: 'user-hw-01',
+      lockVersion: 1,
+      createdAt: '2026-12-10T03:00:00.000Z',
+      updatedAt: '2026-12-10T03:00:00.000Z',
+    }));
+
+    // Without currentUserId -> fail-closed: ZERO delete buttons shown (P2-10)
+    act(() => {
+      root.render(
+        <TimesheetView initialList={fixtures.list} initialSummary={fixtures.summary} />,
+      );
+    });
+    expect(container.querySelector('[data-delete-timesheet]')).toBeNull();
+
+    // With currentUserId -> own row 101 has delete button requiring 2-click confirmation
+    act(() => {
+      root.render(
+        <TimesheetView
+          currentUserId="user-hw-01"
+          projectOptions={[{ projectId: 'PRJ-DEMO5104', projectName: 'DEMO5104 检测仪平台' }]}
+          defaultDepartment="硬件研发部"
+          initialList={fixtures.list}
+          initialSummary={fixtures.summary}
+          onFetchSummary={onFetchSummary}
+          onCreateTimesheet={onCreateTimesheet}
+          onDeleteTimesheet={onDeleteTimesheet}
+        />,
+      );
+    });
+    assertNoThickColoredBorderLeft(container);
+    expect(container.querySelector('[data-delete-timesheet="102"]')).toBeNull();
+
+    const delBtn = container.querySelector<HTMLButtonElement>('[data-delete-timesheet="101"]')!;
+    act(() => {
+      delBtn.click();
+    });
+    expect(onDeleteTimesheet).not.toHaveBeenCalled();
+    const confirmBtn = container.querySelector<HTMLButtonElement>(
+      '[data-confirm-delete-timesheet="101"]',
+    )!;
+    await act(async () => {
+      confirmBtn.click();
+    });
+    expect(onDeleteTimesheet).toHaveBeenCalledWith(101);
+    expect(container.textContent).toContain('暂无汇总');
+    expect(container.querySelector('[data-timesheet-row="101"]')).toBeNull();
+
+    // Log domestic onsite + 2h transit
+    const onsiteSel = container.querySelector<HTMLButtonElement>('[role="combobox"][aria-label="驻场出差类型"]')!;
+    const transitInput = container.querySelector<HTMLInputElement>('input[aria-label="在途时长"]')!;
+    const summaryInput = container.querySelector<HTMLInputElement>('input[aria-label="工作内容摘要"]')!;
+    act(() => {
+      setNativeValue(container.querySelector<HTMLInputElement>('input[type="date"]')!, '2026-12-09');
+    });
+    await chooseOption(onsiteSel, 'domestic');
+    act(() => {
+      setNativeValue(transitInput, '2');
+      setNativeValue(summaryInput, '客户现场驻场联调与校准');
+    });
+    expect(container.querySelector('[data-computed-total-hours="true"]')?.textContent).toContain(
+      '10 h',
+    );
+    const form = container.querySelector<HTMLFormElement>('[data-ipd-ops-form="timesheet-logger"]')!;
+    const hoursInput = container.querySelector<HTMLInputElement>('input[aria-label="实际工时"]')!;
+    act(() => setNativeValue(hoursInput, '23'));
+    await act(async () => {
+      form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    });
+    expect(onCreateTimesheet).not.toHaveBeenCalled();
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain('24 小时');
+    act(() => setNativeValue(hoursInput, '8'));
+    await act(async () => {
+      form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    });
+    expect(container.querySelector('[data-timesheet-row="103"]')?.textContent).toBe('2026-12-09');
+    expect(onFetchSummary).toHaveBeenCalledTimes(2);
+    expect(container.querySelector('.rd-timesheet-value')?.textContent).toContain('10 h');
+    expect(onCreateTimesheet).toHaveBeenCalledWith(
+      expect.objectContaining({
+        entryDate: '2026-12-09',
+        hours: 8,
+        transitHours: 2,
+        onsiteType: 'domestic',
+        onsiteAllowanceEligible: true,
+      }),
+    );
+  });
+});
+
+describe('IPD Ops Visual Red Line, Hardcode & Terminology Guardrails', () => {
+  const pluginSrcRoot = path.resolve(__dirname, '../src');
+  const ipdOpsDirs = [
+    path.join(pluginSrcRoot, 'shared/ipd-ops'),
+    path.join(pluginSrcRoot, 'server/ipd-ops'),
+    path.join(pluginSrcRoot, 'client/ipd-ops'),
+  ];
+
+  function listTsFiles(dir: string): string[] {
+    if (!fs.existsSync(dir)) return [];
+    return fs
+      .readdirSync(dir)
+      .filter((f) => f.endsWith('.ts') || f.endsWith('.tsx'))
+      .map((f) => path.join(dir, f));
+  }
+
+  it('contains zero thick border-left stripes, zero Ant Design imports, zero PRJ-IPD-001 literals, and zero forbidden terms', () => {
+    const forbiddenTerm = '\u95e8\u7981';
+
+    for (const dir of ipdOpsDirs) {
+      for (const file of listTsFiles(dir)) {
+        const content = fs.readFileSync(file, 'utf8');
+        expect(content, `${file} must not contain forbidden term`).not.toContain(forbiddenTerm);
+        expect(content, `${file} must not import antd`).not.toMatch(/from\s+['"]antd['"]/);
+        expect(content, `${file} must not hardcode PRJ-IPD-001`).not.toContain('PRJ-IPD-001');
+        expect(content, `${file} must not use thick border-left`).not.toMatch(
+          /border-?left\s*[:=]\s*['"`]?\s*[2-9]\d*px/i,
+        );
+        expect(content.split(/\r?\n/).length, `${file} must be < 800 lines`).toBeLessThan(800);
+      }
+    }
+  });
+});

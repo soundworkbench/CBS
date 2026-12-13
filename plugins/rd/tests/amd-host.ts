@@ -1,0 +1,44 @@
+import { execFileSync } from 'node:child_process';
+import { readdirSync } from 'node:fs';
+import vm from 'node:vm';
+import * as React from 'react';
+import * as ReactDOM from 'react-dom';
+
+// Resolve the actual shell AMD providers from the same tracked distribution
+// as the host. Never substitute the development icon catalogue.
+export function shellProviders() {
+  const dir = '../workbench-shell/dist-tar';
+  const archives = readdirSync(dir).filter(name => name.endsWith('.tgz'));
+  if (archives.length !== 1) throw Error('Expected a single shell archive');
+  const source = execFileSync('tar', ['-xOf', dir + '/' + archives[0], 'package/dist/client/index.js'], { encoding: 'utf8' });
+  const modules: Record<string, any> = {
+    react: React, 'react-dom': ReactDOM, '@nocobase/client': { Plugin: class {} }, 'react-router-dom': {},
+  };
+  const define = Object.assign((id: string, deps: string[], factory: (...args: any[]) => any) => {
+    modules[id] = factory(...deps.map(dep => modules[dep]));
+  }, { amd: true });
+  vm.runInNewContext(source, {
+    define, console, setTimeout, clearTimeout, URL, TextEncoder, TextDecoder, AbortController,
+    ...(typeof window !== 'undefined' ? { window, document, navigator, HTMLElement, Node, DocumentFragment, HTMLFormElement, getComputedStyle, MutationObserver } : {}),
+  });
+  return {
+    'lucide-react': modules['lucide-react'],
+    '@radix-ui/react-select': modules['@radix-ui/react-select'],
+    '@soundworkbench/workbench-kit/patterns': modules['@soundworkbench/workbench-kit/patterns'],
+  };
+}
+
+export function deployment() {
+  const base = '/suite/static/plugins/@soundworkbench/plugin-rd/dist/client/';
+  const paths: Record<string, string> = {};
+  const reset: string[] = [];
+  const root = {
+    document: { currentScript: { src: base + 'index.js?hash=demo' } },
+    location: new URL('https://host.example/suite/rd'),
+    requirejs: {
+      config(config: { paths: Record<string, string> }) { Object.assign(paths, config.paths); },
+      undef(id: string) { reset.push(id); },
+    },
+  };
+  return { root, paths, reset, base };
+}

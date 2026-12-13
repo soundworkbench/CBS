@@ -1,0 +1,629 @@
+import { randomUUID } from 'node:crypto';
+import type { Database } from '@nocobase/database';
+import {
+  CreateNativeProjectInputSchema,
+  UpdateWorkflowNodeInputSchema,
+  type CreateNativeProjectInput,
+  type IpdActor,
+  type IpdNodeAuditLog,
+  type IpdNodeStatus,
+  type IpdProjectGrade,
+  type IpdProjectRecord,
+  type IpdWorkflowNodeRecord,
+  type UpdateWorkflowNodeInput,
+} from '../../shared/ipd/index';
+import {
+  IpdServiceError,
+  assertZeroPiiPayload,
+  buildLockTxOpts,
+  isUniqueConstraintError,
+  parseJsonObject,
+  requireCollection,
+  runInTransaction,
+  toPlainRow,
+} from './ipd-error';
+import {
+  mapAuditRow,
+  mapProjectRow,
+  mapWorkflowNodeRow,
+  normalizeIpdNodeStatus,
+} from './ipd-mappers';
+import {
+  canTailorOutNode,
+  loadIpdTemplate,
+  tailorTemplateNodesForGrade,
+} from './pmo-prereview-seed';
+
+export {
+  addNodeComment,
+  bindNodeDeliverable,
+  togglePreReviewItem,
+  type AddNodeCommentResult,
+  type BindNodeDeliverableResult,
+  type TogglePreReviewItemResult,
+} from './ipd-node-collab-service';
+
+const ALLOWED_STATUS_TRANSITIONS: Record<IpdNodeStatus, readonly IpdNodeStatus[]> = {
+  not_started: ['in_progress', 'blocked'],
+  in_progress: ['pre_review', 'done', 'blocked'],
+  pre_review: ['done', 'in_progress', 'blocked'],
+  blocked: ['in_progress', 'pre_review'],
+  done: ['in_progress'],
+};
+
+const NODE_PRIVILEGED_ROLES: ReadonlySet<string> = new Set([
+  'PMO',
+  'PDT经理',
+  'LPDT',
+  'TR评审专家',
+]);
+
+function assertAuthenticatedNodeUpdater(actor: IpdActor, nodeOwnerRole: string): {
+  userId: string;
+  cleanRoles: Set<string>;
+} {
+  const userId = typeof actor.userId === 'string' ? actor.userId.trim() : '';
+  if (!userId) {
+    throw new IpdServiceError(
+      'ACTOR_UNAUTHENTICATED',
+      403,
+      '更新流程节点需要有效的已认证内部用户标识（userId 不可为空）',
+    );
+  }
+  const cleanRoles = new Set<string>(
+    [actor.role, ...(actor.authorizedRoles ?? [])]
+      .map((r) => r.trim())
+      .filter((r) => r && r !== 'root'),
+  );
+  const allowed = Array.from(cleanRoles).some(
+    (r) => (nodeOwnerRole && r === nodeOwnerRole) || NODE_PRIVILEGED_ROLES.has(r),
+  );
+  if (!allowed) {
+    throw new IpdServiceError(
+      'ACTOR_UNAUTHORIZED',
+      403,
+      `角色「${actor.role}」无权更新责任角色为「${nodeOwnerRole || '未指定'}」的流程节点`,
+      { actorRole: actor.role, nodeOwnerRole },
+    );
+  }
+  return { userId, cleanRoles };
+}
+
+export function validateNodeStatusTransition(
+  from: IpdNodeStatus,
+  to: IpdNodeStatus,
+  nodeType: 'gate' | 'activity',
+): void {
+  if (from === to) return;
+  if (nodeType === 'gate' && to === 'done') {
+    throw new IpdServiceError(
+      'TR_GATE_REQUIRES_APPROVAL',
+      409,
+      '阶段评审节点不可直接手工置为已完成，必须通过阶段评审准出核验（approveTrGate）放行',
+      { from, to, nodeType },
+    );
+  }
+  const allowed = ALLOWED_STATUS_TRANSITIONS[from] ?? [];
+  if (!allowed.includes(to)) {
+    throw new IpdServiceError(
+      'INVALID_STATUS_TRANSITION',
+      409,
+      `节点状态不允许从「${from}」直接流转至「${to}」`,
+      { from, to, allowed },
+    );
+  }
+}
+
+function assertNativeWritableProject(project: Record<string, unknown>, projectId: string): void {
+  const source = String(project.source ?? 'meegle');
+  if (source !== 'native') {
+    throw new IpdServiceError(
+      'PROJECT_READONLY_MEEGLE',
+      409,
+      `项目 ${projectId} 为飞书项目（Meegle）只读同步轨道，禁止直接编辑`,
+      { projectId, source },
+    );
+  }
+}
+
+export interface CreateNativeProjectResult {
+  project: IpdProjectRecord;
+  nodes: IpdWorkflowNodeRecord[];
+  activeNodeCount: number;
+  tailoredOutNodeCount: number;
+  checklistItemCount: number;
+  auditLog: IpdNodeAuditLog;
+}
+
+/**
+ * Atomically creates a native IPD project, instantiates tailored 6-phase 4-swimlane workflow nodes
+ * and PMO Pre-Review checklists, and records the initial immutable audit log.
+ */
+export async function createNativeProject(
+  db: Database,
+  rawInput: CreateNativeProjectInput,
+  actor: IpdActor,
+): Promise<CreateNativeProjectResult> {
+  const parsed = CreateNativeProjectInputSchema.safeParse(rawInput);
+  if (!parsed.success) {
+    throw new IpdServiceError(
+      'INVALID_INPUT',
+      400,
+      `新建原生 IPD 项目参数校验失败：${parsed.error.issues[0]?.message ?? '格式错误'}`,
+      { issues: parsed.error.issues },
+    );
+  }
+  const input = parsed.data;
+  assertZeroPiiPayload(
+    {
+      name: input.name,
+      lineName: input.lineName,
+      planningProductCode: input.planningProductCode,
+      lpdtRoleCode: input.lpdtRoleCode,
+    },
+    '原生项目立项信息',
+  );
+
+  const template = await loadIpdTemplate(db, input.templateKey);
+  if (!template) {
+    throw new IpdServiceError(
+      'TEMPLATE_NOT_FOUND',
+      404,
+      `未找到 IPD 流程模板 ${input.templateKey}`,
+      { templateKey: input.templateKey },
+    );
+  }
+  if (!template.isActive) {
+    throw new IpdServiceError(
+      'TEMPLATE_INACTIVE',
+      409,
+      `IPD 流程模板 ${input.templateKey} 已停用，禁止基于停用模板新建项目`,
+      { templateKey: input.templateKey },
+    );
+  }
+
+  const workItemId =
+    input.workItemId?.trim() || `NAT-${randomUUID().replace(/-/g, '').slice(0, 12).toUpperCase()}`;
+
+  return runInTransaction(db, async (transaction) => {
+    const txOpts = { transaction };
+    const projCol = requireCollection(db, 'rd_projects');
+    const nodeCol = requireCollection(db, 'rd_workflow_nodes');
+    const checklistCol = requireCollection(db, 'rd_prereview_checklists');
+    const auditCol = requireCollection(db, 'rd_node_audit_logs');
+
+    const existing = await projCol.model.findOne({
+      where: { work_item_id: workItemId },
+      ...txOpts,
+    });
+    if (existing) {
+      throw new IpdServiceError(
+        'PROJECT_ALREADY_EXISTS',
+        409,
+        `项目编号 ${workItemId} 已存在，请勿重复创建`,
+        { workItemId },
+      );
+    }
+
+    const tailoredNodes = tailorTemplateNodesForGrade(
+      template,
+      input.grade,
+      input.tailoredOutNodeKeys ?? [],
+    );
+
+    const deliverablesByStage = new Map<string, number>();
+    for (const d of template.deliverables) {
+      if (d.isRequired) {
+        deliverablesByStage.set(d.stage, (deliverablesByStage.get(d.stage) ?? 0) + 1);
+      }
+    }
+
+    const activeDeliverablesTotal = tailoredNodes
+      .filter((n) => !n.isTailoredOut && n.preReviewStage)
+      .reduce((sum, n) => sum + (deliverablesByStage.get(n.preReviewStage!) ?? 0), 0);
+
+    const nowDate = new Date();
+    let createdProj: unknown;
+    try {
+      createdProj = await projCol.model.create(
+        {
+          work_item_id: workItemId,
+          name: input.name,
+          line_name: input.lineName,
+          template_key: template.templateKey,
+          template_name: template.name,
+          source: 'native',
+          grade: input.grade,
+          planning_product_code: input.planningProductCode ?? null,
+          lpdt_role_code: input.lpdtRoleCode ?? 'PDT经理',
+          stage: template.phases[0]?.label ?? '立项',
+          status: 'open',
+          is_key_project: input.grade === 'S',
+          is_test: false,
+          planned_release_date: input.plannedReleaseDate ?? null,
+          overdue_days: 0,
+          missing_deliverables_count: activeDeliverablesTotal,
+          data_source: 'native',
+          lock_version: 1,
+          synced_at: nowDate,
+          raw_json: {
+            templateKey: template.templateKey,
+            templateVersion: template.version,
+            grade: input.grade,
+            phases: template.phases,
+            lanes: template.lanes,
+          },
+        },
+        txOpts,
+      );
+    } catch (err) {
+      if (isUniqueConstraintError(err)) {
+        throw new IpdServiceError(
+          'PROJECT_ALREADY_EXISTS',
+          409,
+          `项目编号 ${workItemId} 并发重复创建冲突`,
+          { workItemId },
+        );
+      }
+      throw err;
+    }
+
+    let startedFirst = false;
+    const nodePayloads = tailoredNodes.map((n) => {
+      const isInitialActive = !n.isTailoredOut && !startedFirst;
+      if (isInitialActive) startedFirst = true;
+      const reqTotal = n.preReviewStage ? (deliverablesByStage.get(n.preReviewStage) ?? 0) : 0;
+      return {
+        project_work_item_id: workItemId,
+        node_key: n.nodeKey,
+        stage_key: n.phaseKey,
+        stage_label: n.phaseLabel,
+        lane_key: n.laneKey,
+        node_type: n.nodeType,
+        name: n.name,
+        code: n.code,
+        status: isInitialActive ? 'in_progress' : 'not_started',
+        source: 'native',
+        owner_role: n.ownerRole,
+        owner_name: n.ownerRole,
+        is_tailored_out: n.isTailoredOut,
+        planned_start: null,
+        planned_end: null,
+        actual_start: isInitialActive ? nowDate.toISOString().slice(0, 10) : null,
+        actual_end: null,
+        delay_days: 0,
+        progress_done: 0,
+        progress_total: reqTotal,
+        lock_version: 1,
+        raw_json: {
+          order: n.order,
+          mandatoryGrades: n.mandatoryGrades,
+          preReviewStage: n.preReviewStage ?? null,
+          autoRules: n.autoRules ?? [],
+          predecessors: n.predecessors,
+          successors: n.successors,
+          foolproofTip: n.foolproofTip ?? null,
+        },
+      };
+    });
+
+    const createdNodes = await nodeCol.model.bulkCreate(nodePayloads, txOpts);
+
+    const criteriaByStage = new Map<string, typeof template.criteria>();
+    for (const c of template.criteria) {
+      const list = criteriaByStage.get(c.stage) ?? [];
+      list.push(c);
+      criteriaByStage.set(c.stage, list);
+    }
+
+    const checklistPayloads: Array<Record<string, unknown>> = [];
+    for (const n of tailoredNodes) {
+      if (n.isTailoredOut || !n.preReviewStage) continue;
+      const stageCriteria = criteriaByStage.get(n.preReviewStage) ?? [];
+      for (const crit of stageCriteria) {
+        checklistPayloads.push({
+          project_work_item_id: workItemId,
+          node_key: n.nodeKey,
+          item_key: crit.itemKey,
+          stage: crit.stage,
+          sort_order: crit.sortOrder,
+          title: crit.title,
+          is_veto: crit.isVeto,
+          check_mode: crit.checkMode,
+          auto_rule: crit.autoRule ?? null,
+          cross_stage_ref: crit.crossStageRef ?? null,
+          related_docs_json: crit.relatedDocs,
+          criteria_prompt: crit.criteriaPrompt,
+          verdict: 'pending',
+          is_checked: false,
+          checked_by_role: null,
+          checked_by_user_id: null,
+          checked_at: null,
+          evidence_note: null,
+        });
+      }
+    }
+
+    if (checklistPayloads.length > 0) {
+      await checklistCol.model.bulkCreate(checklistPayloads, txOpts);
+    }
+
+    const activeNodeCount = tailoredNodes.filter((n) => !n.isTailoredOut).length;
+    const tailoredOutNodeCount = tailoredNodes.length - activeNodeCount;
+
+    const createdAudit = await auditCol.model.create(
+      {
+        project_work_item_id: workItemId,
+        node_key: '__project__',
+        action: 'project_created',
+        actor_user_id: actor.userId,
+        actor_role: actor.role,
+        source_channel: 'workbench',
+        before_json: null,
+        after_json: {
+          workItemId,
+          name: input.name,
+          grade: input.grade,
+          templateKey: template.templateKey,
+          activeNodeCount,
+          tailoredOutNodeCount,
+          checklistItemCount: checklistPayloads.length,
+        },
+        idempotency_key: null,
+      },
+      txOpts,
+    );
+
+    return {
+      project: mapProjectRow(toPlainRow(createdProj)),
+      nodes: createdNodes.map((r) => mapWorkflowNodeRow(toPlainRow(r))),
+      activeNodeCount,
+      tailoredOutNodeCount,
+      checklistItemCount: checklistPayloads.length,
+      auditLog: mapAuditRow(toPlainRow(createdAudit)),
+    };
+  });
+}
+
+export interface UpdateWorkflowNodeResult {
+  node: IpdWorkflowNodeRecord;
+  auditLog: IpdNodeAuditLog;
+  idempotentReplay: boolean;
+}
+
+/**
+ * Updates a workflow node on a native IPD project with Meegle read-only protection,
+ * row-level LOCK.UPDATE, optimistic CAS (`expectedLockVersion`), scoped idempotency,
+ * symmetric tailoring policy, and immutable audit logging.
+ */
+export async function updateWorkflowNode(
+  db: Database,
+  rawInput: UpdateWorkflowNodeInput,
+  actor: IpdActor,
+): Promise<UpdateWorkflowNodeResult> {
+  const parsed = UpdateWorkflowNodeInputSchema.safeParse(rawInput);
+  if (!parsed.success) {
+    throw new IpdServiceError(
+      'INVALID_INPUT',
+      400,
+      `更新流程节点参数校验失败：${parsed.error.issues[0]?.message ?? '格式错误'}`,
+      { issues: parsed.error.issues },
+    );
+  }
+  const input = parsed.data;
+  if (input.ownerRole || input.note) {
+    assertZeroPiiPayload({ ownerRole: input.ownerRole, note: input.note }, '节点更新内容');
+  }
+
+  return runInTransaction(db, async (transaction) => {
+    const txOpts = { transaction };
+    const lockOpts = buildLockTxOpts(transaction);
+    const projCol = requireCollection(db, 'rd_projects');
+    const nodeCol = requireCollection(db, 'rd_workflow_nodes');
+    const auditCol = requireCollection(db, 'rd_node_audit_logs');
+
+    const projRow = await projCol.model.findOne({
+      where: { work_item_id: input.projectId },
+      ...txOpts,
+    });
+    if (!projRow) {
+      throw new IpdServiceError('PROJECT_NOT_FOUND', 404, `未找到研发项目 ${input.projectId}`, {
+        projectId: input.projectId,
+      });
+    }
+    const project = toPlainRow(projRow);
+    assertNativeWritableProject(project, input.projectId);
+
+    const nodeRow = await nodeCol.model.findOne({
+      where: { project_work_item_id: input.projectId, node_key: input.nodeKey },
+      ...lockOpts,
+    });
+    if (!nodeRow) {
+      throw new IpdServiceError(
+        'NODE_NOT_FOUND',
+        404,
+        `项目 ${input.projectId} 下未找到节点 ${input.nodeKey}`,
+        { projectId: input.projectId, nodeKey: input.nodeKey },
+      );
+    }
+    const node = toPlainRow(nodeRow);
+
+    // [P2-3] Require authenticated userId + authorized role (owner role or PMO/PDT/TR, no 'root')
+    const { userId: actorUserId, cleanRoles } = assertAuthenticatedNodeUpdater(
+      actor,
+      String(node.owner_role ?? ''),
+    );
+
+    if (input.idempotencyKey) {
+      const existingAudit = await auditCol.model.findOne({
+        where: { idempotency_key: input.idempotencyKey },
+        ...txOpts,
+      });
+      if (existingAudit) {
+        const ex = toPlainRow(existingAudit);
+        const sameScope =
+          String(ex.project_work_item_id ?? '') === input.projectId &&
+          String(ex.node_key ?? '') === input.nodeKey &&
+          (String(ex.action ?? '') === 'status_changed' ||
+            String(ex.action ?? '') === 'node_updated');
+        if (!sameScope) {
+          throw new IpdServiceError(
+            'IDEMPOTENCY_KEY_REUSED',
+            409,
+            '幂等键已被其他项目、节点或动作占用，禁止跨作用域复用',
+            { idempotencyKey: input.idempotencyKey },
+          );
+        }
+        return {
+          node: mapWorkflowNodeRow(node),
+          auditLog: mapAuditRow(ex),
+          idempotentReplay: true,
+        };
+      }
+    }
+
+    const currentLockVersion = Number(node.lock_version ?? 1);
+    if (currentLockVersion !== input.expectedLockVersion) {
+      throw new IpdServiceError(
+        'VERSION_CONFLICT',
+        409,
+        `节点 ${input.nodeKey} 并发版本号冲突（期望 ${input.expectedLockVersion}，当前 ${currentLockVersion}）`,
+        {
+          projectId: input.projectId,
+          nodeKey: input.nodeKey,
+          expectedLockVersion: input.expectedLockVersion,
+          actualLockVersion: currentLockVersion,
+        },
+      );
+    }
+
+    const nodeType: 'gate' | 'activity' = node.node_type === 'gate' ? 'gate' : 'activity';
+    const currentStatus = normalizeIpdNodeStatus(node.status);
+
+    if (Boolean(node.is_tailored_out) && input.isTailoredOut !== false && input.status !== undefined) {
+      throw new IpdServiceError(
+        'NODE_TAILORED_OUT',
+        409,
+        `节点 ${input.nodeKey} 已被当前项目等级裁剪跳过，如需恢复执行请先取消裁剪`,
+        { projectId: input.projectId, nodeKey: input.nodeKey },
+      );
+    }
+
+    if (input.status !== undefined) {
+      validateNodeStatusTransition(currentStatus, input.status, nodeType);
+    }
+
+    // [P2-4] Reopening an already-done gate is restricted strictly to TR approver roles
+    const isReopeningDoneGate =
+      nodeType === 'gate' && currentStatus === 'done' && input.status === 'in_progress';
+    if (isReopeningDoneGate) {
+      const canReopen = Array.from(cleanRoles).some((r) => NODE_PRIVILEGED_ROLES.has(r));
+      if (!canReopen) {
+        throw new IpdServiceError(
+          'GATE_REOPEN_FORBIDDEN',
+          403,
+          `阶段评审节点 ${input.nodeKey} 已放行完成，仅授权评审角色允许重开`,
+          { projectId: input.projectId, nodeKey: input.nodeKey, actorRole: actor.role },
+        );
+      }
+    }
+
+    if (input.isTailoredOut === true) {
+      const rawMeta = parseJsonObject<Record<string, unknown>>(node.raw_json);
+      const mandatoryGrades = Array.isArray(rawMeta?.mandatoryGrades)
+        ? (rawMeta.mandatoryGrades as string[])
+        : [];
+      const projGrade: IpdProjectGrade =
+        project.grade === 'S' || project.grade === 'B' ? project.grade : 'A';
+      if (!canTailorOutNode(nodeType, mandatoryGrades, projGrade)) {
+        throw new IpdServiceError(
+          nodeType === 'gate' ? 'MANDATORY_GATE_LOCKED' : 'MANDATORY_ACTIVITY_LOCKED',
+          409,
+          `${nodeType === 'gate' ? '核心阶段评审节点' : '必选活动节点'} ${input.nodeKey} 对 ${projGrade} 级项目强制必选，禁止裁剪跳过`,
+          { projectId: input.projectId, nodeKey: input.nodeKey, grade: projGrade, nodeType },
+        );
+      }
+    }
+
+    const nextLockVersion = currentLockVersion + 1;
+    const patch: Record<string, unknown> = {
+      lock_version: nextLockVersion,
+    };
+    if (input.status !== undefined) patch.status = input.status;
+    if (input.ownerRole !== undefined) {
+      patch.owner_role = input.ownerRole;
+      patch.owner_name = input.ownerRole;
+    }
+    if (input.plannedStart !== undefined) patch.planned_start = input.plannedStart;
+    if (input.plannedEnd !== undefined) patch.planned_end = input.plannedEnd;
+    if (input.actualStart !== undefined) patch.actual_start = input.actualStart;
+    if (input.actualEnd !== undefined) patch.actual_end = input.actualEnd;
+    if (input.isTailoredOut !== undefined) patch.is_tailored_out = input.isTailoredOut;
+
+    const updateRes = await nodeCol.model.update(patch, {
+      where: {
+        project_work_item_id: input.projectId,
+        node_key: input.nodeKey,
+        lock_version: currentLockVersion,
+      },
+      ...txOpts,
+    });
+    const affected = Array.isArray(updateRes) ? Number(updateRes[0] ?? 0) : Number(updateRes ?? 0);
+    if (affected !== 1) {
+      throw new IpdServiceError(
+        'VERSION_CONFLICT',
+        409,
+        `节点 ${input.nodeKey} 已被其他会话并发更新，请刷新后重试`,
+        { projectId: input.projectId, nodeKey: input.nodeKey },
+      );
+    }
+
+    const beforeSnapshot = {
+      status: currentStatus,
+      owner_role: node.owner_role,
+      planned_start: node.planned_start ?? null,
+      planned_end: node.planned_end ?? null,
+      actual_start: node.actual_start ?? null,
+      actual_end: node.actual_end ?? null,
+      is_tailored_out: Boolean(node.is_tailored_out),
+      lock_version: currentLockVersion,
+    };
+    const afterSnapshot = {
+      ...beforeSnapshot,
+      ...patch,
+      ...(input.note ? { note: input.note } : {}),
+    };
+
+    const action = isReopeningDoneGate
+      ? 'tr_reopened'
+      : input.status !== undefined && input.status !== currentStatus
+        ? 'status_changed'
+        : 'node_updated';
+
+    const createdAudit = await auditCol.model.create(
+      {
+        project_work_item_id: input.projectId,
+        node_key: input.nodeKey,
+        action,
+        actor_user_id: actorUserId,
+        actor_role: actor.role,
+        source_channel: input.sourceChannel ?? 'workbench',
+        before_json: beforeSnapshot,
+        after_json: afterSnapshot,
+        idempotency_key: input.idempotencyKey ?? null,
+      },
+      txOpts,
+    );
+
+    const refreshed = await nodeCol.model.findOne({
+      where: { project_work_item_id: input.projectId, node_key: input.nodeKey },
+      ...txOpts,
+    });
+
+    return {
+      node: mapWorkflowNodeRow(refreshed ? toPlainRow(refreshed) : { ...node, ...patch }),
+      auditLog: mapAuditRow(toPlainRow(createdAudit)),
+      idempotentReplay: false,
+    };
+  });
+}

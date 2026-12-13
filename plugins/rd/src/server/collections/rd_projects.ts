@@ -1,0 +1,148 @@
+import { defineCollection } from '@nocobase/database';
+
+export default defineCollection({
+  name: 'rd_projects',
+  title: '研发项目（IPD）',
+  createdAt: true,
+  updatedAt: true,
+  indexes: [
+    { fields: ['work_item_id'], unique: true },
+    { fields: ['stage'] },
+    { fields: ['data_source'] },
+  ],
+  fields: [
+    {
+      type: 'string',
+      name: 'work_item_id',
+      unique: true,
+      allowNull: false,
+      interface: 'input',
+      uiSchema: { type: 'string', title: '飞书项目工作项 ID', 'x-component': 'Input' },
+    },
+    {
+      type: 'string',
+      name: 'name',
+      allowNull: false,
+      interface: 'input',
+      uiSchema: { type: 'string', title: '项目名称', 'x-component': 'Input' },
+    },
+    {
+      type: 'string',
+      name: 'line_name',
+      interface: 'input',
+      uiSchema: { type: 'string', title: '产品线', 'x-component': 'Input' },
+    },
+    {
+      type: 'string',
+      name: 'template_name',
+      interface: 'input',
+      uiSchema: { type: 'string', title: '流程模板', 'x-component': 'Input' },
+    },
+    {
+      type: 'string',
+      name: 'stage',
+      interface: 'select',
+      uiSchema: {
+        type: 'string',
+        title: 'IPD 阶段',
+        'x-component': 'Select',
+        enum: [
+          { value: '立项', label: '立项', color: 'default' },
+          { value: '概念', label: '概念', color: 'blue' },
+          { value: '计划', label: '计划', color: 'cyan' },
+          { value: '开发', label: '开发', color: 'geekblue' },
+          { value: '验证', label: '验证', color: 'orange' },
+          { value: '发布', label: '发布', color: 'green' },
+        ],
+      },
+    },
+    {
+      type: 'string',
+      name: 'status',
+      interface: 'select',
+      uiSchema: {
+        type: 'string',
+        title: '项目状态',
+        'x-component': 'Select',
+        enum: [
+          { value: 'open', label: '进行中', color: 'processing' },
+          { value: 'done', label: '已结束', color: 'success' },
+          { value: 'archived', label: '已归档', color: 'default' },
+        ],
+      },
+    },
+    {
+      type: 'boolean',
+      name: 'is_key_project',
+      defaultValue: false,
+      interface: 'checkbox',
+      uiSchema: { type: 'boolean', title: '公司级重点项目', 'x-component': 'Checkbox' },
+    },
+    {
+      type: 'boolean',
+      name: 'is_test',
+      defaultValue: false,
+      interface: 'checkbox',
+      uiSchema: { type: 'boolean', title: '测试项目', 'x-component': 'Checkbox' },
+    },
+    {
+      type: 'string',
+      name: 'planned_release_date',
+      interface: 'input',
+      uiSchema: { type: 'string', title: '计划发布日', 'x-component': 'Input' },
+    },
+    {
+      type: 'string',
+      name: 'pvt_date',
+      interface: 'input',
+      uiSchema: { type: 'string', title: 'PVT 试产日', 'x-component': 'Input' },
+    },
+    {
+      type: 'integer',
+      name: 'overdue_days',
+      defaultValue: 0,
+      interface: 'integer',
+      uiSchema: { type: 'number', title: '超期天数', 'x-component': 'InputNumber' },
+    },
+    {
+      type: 'integer',
+      name: 'missing_deliverables_count',
+      defaultValue: 0,
+      interface: 'integer',
+      uiSchema: { type: 'number', title: '缺失交付件数', 'x-component': 'InputNumber' },
+    },
+    {
+      type: 'string',
+      name: 'feishu_url',
+      interface: 'url',
+      uiSchema: { type: 'string', title: '飞书项目链接', 'x-component': 'Input.URL' },
+    },
+    {
+      type: 'string',
+      name: 'data_source',
+      defaultValue: 'seed',
+      interface: 'select',
+      uiSchema: {
+        type: 'string',
+        title: '数据来源',
+        'x-component': 'Select',
+        enum: [
+          { value: 'seed', label: '预置快照', color: 'default' },
+          { value: 'live', label: '飞书实时同步', color: 'green' },
+        ],
+      },
+    },
+    {
+      type: 'jsonb',
+      name: 'raw_json',
+      interface: 'json',
+      uiSchema: { type: 'object', title: '原始快照载荷', 'x-component': 'Input.JSON' },
+    },
+    {
+      type: 'date',
+      name: 'synced_at',
+      interface: 'datetime',
+      uiSchema: { type: 'string', title: '同步时间', 'x-component': 'DatePicker' },
+    },
+  ],
+});

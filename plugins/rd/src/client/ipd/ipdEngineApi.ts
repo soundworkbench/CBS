@@ -1,0 +1,408 @@
+/**
+ * Authenticated API client & React hook for Native IPD Project Engine (`/api/rdWorkbench:ipd*`).
+ * Mirrors `Blocks.tsx` `useAPIClient()` injection and sends `Authorization`, `X-Authenticator`,
+ * `X-Role`, and `X-Locale` headers in standalone `fetch` fallback mode.
+ */
+
+import { useEffect } from 'react';
+import type { APIClientLike } from '@nocobase/client';
+import type {
+  AddNodeCommentInput,
+  AddNodeCommentResult,
+  ApproveTrGateRequest,
+  ApproveTrGateResult,
+  BindNodeDeliverableInput,
+  BindNodeDeliverableResult,
+  CreateNativeProjectInput,
+  CreateNativeProjectResult,
+  IpdPlmCandidateArtifact,
+  IpdProjectRecord,
+  IpdTemplatesResponse,
+  IpdTrGateBlocker,
+  IpdTrGateVerdict,
+  IpdWorkflowNodeDetail,
+  IpdWorkflowNodeRecord,
+  SendFeishuCardInput,
+  SendFeishuCardResult,
+  TogglePreReviewItemInput,
+  TogglePreReviewItemResult,
+  UpdateWorkflowNodeInput,
+  UpdateWorkflowNodeResult,
+} from './ipdClientTypes.js';
+
+export interface IpdApiConflictDetails {
+  currentLockVersion?: number;
+  latestNode?: Partial<IpdWorkflowNodeRecord>;
+  blockers?: IpdTrGateBlocker[];
+  vetoFailures?: IpdTrGateBlocker[];
+}
+
+export class IpdApiError extends Error {
+  status: number;
+  code: string;
+  conflict?: IpdApiConflictDetails;
+
+  constructor(
+    status: number,
+    code: string,
+    message: string,
+    conflict?: IpdApiConflictDetails,
+  ) {
+    super(message);
+    this.name = 'IpdApiError';
+    this.status = status;
+    this.code = code;
+    this.conflict = conflict;
+  }
+}
+
+let activeIpdApiClient: APIClientLike | null = null;
+
+export function setIpdApiClient(client: APIClientLike | null): void {
+  activeIpdApiClient = client;
+}
+
+export function getIpdApiClient(): APIClientLike | null {
+  return activeIpdApiClient;
+}
+
+/**
+ * Syncs an explicit NocoBase APIClient instance into the IPD API layer when provided.
+ * For automatic NocoBase context binding inside `RdWorkbenchApp`/`Blocks`, call
+ * `useNocoBaseIpdAuth()` from `./useNocoBaseIpdAuth.js`.
+ */
+export function useIpdApiClientSync(apiClient?: APIClientLike | null): void {
+  useEffect(() => {
+    if (apiClient) {
+      setIpdApiClient(apiClient);
+    }
+  }, [apiClient]);
+}
+
+function getAuthHeaders(): Record<string, string> {
+  const headers: Record<string, string> = {};
+  const authApi = (
+    activeIpdApiClient as unknown as {
+      auth?: { getToken?: () => string; authenticator?: string; getAuthenticator?: () => string };
+    } | null
+  )?.auth;
+
+  try {
+    const token = authApi?.getToken?.();
+    if (typeof token === 'string' && token.trim()) {
+      headers.Authorization = `Bearer ${token.trim()}`;
+    }
+    const clientAuthenticator =
+      authApi?.getAuthenticator?.() ?? authApi?.authenticator;
+    if (typeof clientAuthenticator === 'string' && clientAuthenticator.trim()) {
+      headers['X-Authenticator'] = clientAuthenticator.trim();
+    }
+  } catch {
+    // ignore
+  }
+
+  if (typeof window !== 'undefined' && window.localStorage) {
+    if (!headers.Authorization) {
+      const storedToken = window.localStorage.getItem('NOCOBASE_TOKEN');
+      if (storedToken) headers.Authorization = `Bearer ${storedToken}`;
+    }
+    if (!headers['X-Authenticator']) {
+      const storedAuth = window.localStorage.getItem('NOCOBASE_AUTH');
+      if (storedAuth) headers['X-Authenticator'] = storedAuth;
+    }
+    const role = window.localStorage.getItem('NOCOBASE_ROLE');
+    if (role) headers['X-Role'] = role;
+
+    const locale =
+      window.localStorage.getItem('NOCOBASE_LOCALE') ||
+      (typeof navigator !== 'undefined' ? navigator.language : '');
+    if (locale) headers['X-Locale'] = locale;
+  }
+
+  return headers;
+}
+
+function unwrapNocoBaseData<T>(payload: unknown): T {
+  if (
+    payload &&
+    typeof payload === 'object' &&
+    'data' in (payload as Record<string, unknown>) &&
+    (payload as Record<string, unknown>).data !== undefined
+  ) {
+    return (payload as Record<string, unknown>).data as T;
+  }
+  return payload as T;
+}
+
+function extractErrorDetails(
+  status: number,
+  rawData: unknown,
+  fallbackMessage: string,
+): { code: string; message: string; conflict?: IpdApiConflictDetails } {
+  const obj =
+    rawData && typeof rawData === 'object'
+      ? (rawData as Record<string, unknown>)
+      : null;
+  const nestedErr =
+    obj?.error && typeof obj.error === 'object'
+      ? (obj.error as Record<string, unknown>)
+      : null;
+  const details =
+    (obj?.details && typeof obj.details === 'object'
+      ? (obj.details as Record<string, unknown>)
+      : null) ??
+    (nestedErr?.details && typeof nestedErr.details === 'object'
+      ? (nestedErr.details as Record<string, unknown>)
+      : null);
+  const firstNbErr = Array.isArray(obj?.errors)
+    ? (obj.errors[0] as Record<string, unknown> | undefined)
+    : undefined;
+
+  const code =
+    (typeof nestedErr?.code === 'string' && nestedErr.code) ||
+    (typeof obj?.code === 'string' && obj.code) ||
+    (typeof firstNbErr?.code === 'string' && firstNbErr.code) ||
+    `IPD_ENGINE_HTTP_${status}`;
+
+  const message =
+    (typeof nestedErr?.message === 'string' && nestedErr.message) ||
+    (typeof obj?.message === 'string' && obj.message) ||
+    (typeof firstNbErr?.message === 'string' && firstNbErr.message) ||
+    fallbackMessage;
+
+  const verdictObj =
+    details?.verdict && typeof details.verdict === 'object'
+      ? (details.verdict as Partial<IpdTrGateVerdict>)
+      : obj?.verdict && typeof obj.verdict === 'object'
+        ? (obj.verdict as Partial<IpdTrGateVerdict>)
+        : undefined;
+
+  const currentLockVersion =
+    typeof details?.actualLockVersion === 'number'
+      ? details.actualLockVersion
+      : typeof details?.currentLockVersion === 'number'
+        ? details.currentLockVersion
+        : typeof obj?.actualLockVersion === 'number'
+          ? obj.actualLockVersion
+          : typeof obj?.currentLockVersion === 'number'
+            ? obj.currentLockVersion
+            : typeof nestedErr?.actualLockVersion === 'number'
+              ? nestedErr.actualLockVersion
+              : typeof nestedErr?.currentLockVersion === 'number'
+                ? nestedErr.currentLockVersion
+                : undefined;
+  const latestNode =
+    (details?.latestNode as Partial<IpdWorkflowNodeRecord> | undefined) ??
+    (obj?.latestNode as Partial<IpdWorkflowNodeRecord> | undefined) ??
+    (nestedErr?.latestNode as Partial<IpdWorkflowNodeRecord> | undefined);
+  const blockers =
+    (Array.isArray(details?.blockers) ? (details.blockers as IpdTrGateBlocker[]) : undefined) ??
+    (Array.isArray(verdictObj?.blockers) ? verdictObj.blockers : undefined) ??
+    (Array.isArray(obj?.blockers) ? (obj.blockers as IpdTrGateBlocker[]) : undefined) ??
+    (Array.isArray(nestedErr?.blockers) ? (nestedErr.blockers as IpdTrGateBlocker[]) : undefined);
+  const vetoFailures =
+    (Array.isArray(details?.vetoFailures) ? (details.vetoFailures as IpdTrGateBlocker[]) : undefined) ??
+    (Array.isArray(verdictObj?.vetoFailures) ? verdictObj.vetoFailures : undefined) ??
+    (Array.isArray(obj?.vetoFailures) ? (obj.vetoFailures as IpdTrGateBlocker[]) : undefined);
+
+  const conflict =
+    currentLockVersion !== undefined || latestNode || blockers || vetoFailures
+      ? { currentLockVersion, latestNode, blockers, vetoFailures }
+      : undefined;
+
+  return { code, message, conflict };
+}
+
+async function requestIpdAction<T>(options: {
+  action: string;
+  method?: 'GET' | 'POST';
+  params?: Record<string, unknown>;
+  data?: unknown;
+  signal?: AbortSignal;
+}): Promise<T> {
+  const method = options.method ?? 'GET';
+  const resourceAction = `rdWorkbench:${options.action}`;
+
+  if (activeIpdApiClient && typeof activeIpdApiClient.request === 'function') {
+    try {
+      const res = await activeIpdApiClient.request({
+        url: resourceAction,
+        method: method.toLowerCase(),
+        params: options.params,
+        data: options.data,
+        signal: options.signal,
+      });
+      return unwrapNocoBaseData<T>(res.data);
+    } catch (err: unknown) {
+      const errObj = err as {
+        response?: { status?: number; data?: unknown };
+        status?: number;
+        message?: string;
+      };
+      const status = Number(errObj?.response?.status ?? errObj?.status ?? 500);
+      const { code, message, conflict } = extractErrorDetails(
+        status,
+        errObj?.response?.data,
+        errObj?.message || `请求失败 (${status})`,
+      );
+      throw new IpdApiError(status, code, message, conflict);
+    }
+  }
+
+  const search = new URLSearchParams();
+  if (options.params) {
+    for (const [key, val] of Object.entries(options.params)) {
+      if (val !== undefined && val !== null && val !== '') {
+        search.set(key, String(val));
+      }
+    }
+  }
+  const qs = search.toString();
+  const fullUrl = `/api/${resourceAction}${qs ? `?${qs}` : ''}`;
+
+  const headers: Record<string, string> = {
+    Accept: 'application/json',
+    ...getAuthHeaders(),
+  };
+  if (options.data !== undefined) {
+    headers['Content-Type'] = 'application/json';
+  }
+
+  const res = await fetch(fullUrl, {
+    method,
+    credentials: 'include',
+    headers,
+    signal: options.signal,
+    body: options.data !== undefined ? JSON.stringify(options.data) : undefined,
+  });
+
+  let rawData: unknown = null;
+  try {
+    rawData = await res.json();
+  } catch {
+    rawData = null;
+  }
+
+  if (!res.ok) {
+    const { code, message, conflict } = extractErrorDetails(
+      res.status,
+      rawData,
+      `请求失败 (${res.status})`,
+    );
+    throw new IpdApiError(res.status, code, message, conflict);
+  }
+
+  return unwrapNocoBaseData<T>(rawData);
+}
+
+export async function fetchIpdTemplates(
+  signal?: AbortSignal,
+): Promise<IpdTemplatesResponse> {
+  return requestIpdAction<IpdTemplatesResponse>({
+    action: 'ipdTemplates',
+    method: 'GET',
+    signal,
+  });
+}
+
+export async function createIpdProject(
+  input: CreateNativeProjectInput,
+): Promise<CreateNativeProjectResult> {
+  return requestIpdAction<CreateNativeProjectResult>({
+    action: 'ipdProjectCreate',
+    method: 'POST',
+    data: input,
+  });
+}
+
+export async function updateIpdNode(
+  input: UpdateWorkflowNodeInput,
+): Promise<UpdateWorkflowNodeResult> {
+  return requestIpdAction<UpdateWorkflowNodeResult>({
+    action: 'ipdNodeUpdate',
+    method: 'POST',
+    data: input,
+  });
+}
+
+export async function bindIpdDeliverable(
+  input: BindNodeDeliverableInput,
+): Promise<BindNodeDeliverableResult> {
+  return requestIpdAction<BindNodeDeliverableResult>({
+    action: 'ipdDeliverableBind',
+    method: 'POST',
+    data: input,
+  });
+}
+
+export async function toggleIpdPreReview(
+  input: TogglePreReviewItemInput,
+): Promise<TogglePreReviewItemResult> {
+  return requestIpdAction<TogglePreReviewItemResult>({
+    action: 'ipdPreReviewToggle',
+    method: 'POST',
+    data: input,
+  });
+}
+
+export async function createIpdComment(
+  input: AddNodeCommentInput,
+): Promise<AddNodeCommentResult> {
+  return requestIpdAction<AddNodeCommentResult>({
+    action: 'ipdCommentCreate',
+    method: 'POST',
+    data: input,
+  });
+}
+
+export async function evaluateIpdTr(
+  params: { projectId: string; nodeKey: string },
+  signal?: AbortSignal,
+): Promise<IpdTrGateVerdict> {
+  return requestIpdAction<IpdTrGateVerdict>({
+    action: 'ipdTrEvaluate',
+    method: 'GET',
+    params,
+    signal,
+  });
+}
+
+export async function decideIpdTr(
+  input: ApproveTrGateRequest,
+): Promise<ApproveTrGateResult> {
+  const { projectId, nodeKey, ...strictBody } = input;
+  return requestIpdAction<ApproveTrGateResult>({
+    action: 'ipdTrDecide',
+    method: 'POST',
+    params: { projectId, nodeKey },
+    data: strictBody,
+  });
+}
+
+export interface IpdProjectDetailResponse {
+  project: IpdProjectRecord;
+  nodes: IpdWorkflowNodeDetail[];
+  availableArtifacts: IpdPlmCandidateArtifact[];
+}
+
+export async function fetchIpdProjectDetail(
+  projectId: string,
+  signal?: AbortSignal,
+): Promise<IpdProjectDetailResponse> {
+  return requestIpdAction<IpdProjectDetailResponse>({
+    action: 'ipdProjectDetail',
+    method: 'GET',
+    params: { projectId },
+    signal,
+  });
+}
+
+export async function sendIpdFeishuCard(
+  input: SendFeishuCardInput,
+): Promise<SendFeishuCardResult> {
+  return requestIpdAction<SendFeishuCardResult>({
+    action: 'ipdFeishuCardSend',
+    method: 'POST',
+    data: input,
+  });
+}

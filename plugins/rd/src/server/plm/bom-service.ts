@@ -1,0 +1,709 @@
+import type { Database } from '@nocobase/database';
+import type {
+  PlmBom,
+  PlmBomDiffSummary,
+  PlmBomOptionItem,
+  PlmBomResponse,
+  PlmBomRow,
+  PlmBomSearchFilter,
+  PlmBomSearchResponse,
+} from '../../shared/plm/index';
+import { isPostgresDb, runPgSelect } from '../sap-plm-service';
+import {
+  buildBomDiffSummary,
+  DEFAULT_EXPLOSION_DEPTH,
+  enrichBomRows,
+  loadPartsBySapCodes,
+  loadSeedBomsMap,
+  MAX_EXPLOSION_DEPTH,
+  MAX_EXPLOSION_ROWS,
+  PlmServiceError,
+  resolveBomKey,
+  toIso,
+  toPlain,
+} from './common';
+
+const ACTIVE_SAP_BOM_STATUSES = new Set(['active', 'released', '1', '01', '']);
+
+function sapHeaderPriorityTuple(h: Record<string, any>): [number, number, number] {
+  const isFERT = String(h.product_type ?? '').trim().toUpperCase() === 'FERT' ? 0 : 1;
+  const statusLower = String(h.bom_version_status ?? '').trim().toLowerCase();
+  const isActive = ACTIVE_SAP_BOM_STATUSES.has(statusLower) ? 0 : 1;
+  const itemCount = Number(h.item_count ?? 0);
+  return [isFERT, isActive, itemCount];
+}
+
+export function compareSapBomHeadersByPreference(
+  a: Record<string, any>,
+  b: Record<string, any>,
+): number {
+  const [aFERT, aAct, aCnt] = sapHeaderPriorityTuple(a);
+  const [bFERT, bAct, bCnt] = sapHeaderPriorityTuple(b);
+  if (aFERT !== bFERT) return aFERT - bFERT;
+  if (aAct !== bAct) return aAct - bAct;
+  if (aCnt !== bCnt) return bCnt - aCnt;
+  const m = String(a.material ?? '').localeCompare(String(b.material ?? ''));
+  if (m !== 0) return m;
+  const p = String(a.plant ?? '').localeCompare(String(b.plant ?? ''));
+  if (p !== 0) return p;
+  return String(a.bom_no ?? '').localeCompare(String(b.bom_no ?? ''));
+}
+
+export async function queryTopSapLiveBomHeaders(
+  db: Database,
+  limit = 12,
+  transaction?: unknown,
+): Promise<Record<string, any>[]> {
+  const safeLimit = Math.min(100, Math.max(1, Math.floor(limit)));
+  if (isPostgresDb(db)) {
+    return runPgSelect(
+      db,
+      `SELECT * FROM rd_plm_bom_headers
+       WHERE COALESCE(data_source, 'sap_live') = 'sap_live'
+       ORDER BY
+         CASE WHEN UPPER(COALESCE(product_type, '')) = 'FERT' THEN 0 ELSE 1 END ASC,
+         CASE WHEN LOWER(COALESCE(bom_version_status, '')) IN ('active', 'released', '1', '01', '') THEN 0 ELSE 1 END ASC,
+         COALESCE(item_count, 0) DESC,
+         material ASC,
+         plant ASC,
+         bom_no ASC
+       LIMIT $1`,
+      [safeLimit],
+      transaction,
+    );
+  }
+
+  const headerCol = db.getCollection('rd_plm_bom_headers');
+  if (!headerCol) return [];
+  const rawHeaders = await headerCol.model.findAll(transaction ? { transaction } : {});
+  return rawHeaders
+    .map(toPlain)
+    .filter((h) => (h.data_source ?? 'sap_live') === 'sap_live')
+    .sort(compareSapBomHeadersByPreference)
+    .slice(0, safeLimit);
+}
+
+export async function resolveDefaultSapBomHeader(
+  db: Database,
+  transaction?: unknown,
+): Promise<Record<string, any> | null> {
+  const top = await queryTopSapLiveBomHeaders(db, 1, transaction);
+  return top[0] ?? null;
+}
+
+// ==================== Scalable BOM Search (Real SAP S/4HANA Headers) ====================
+
+export async function searchBoms(
+  db: Database,
+  filter: PlmBomSearchFilter = {},
+): Promise<PlmBomSearchResponse> {
+  const page = Math.min(100000, Math.max(1, Math.floor(Number(filter.page) || 1)));
+  const pageSize = Math.min(100, Math.max(1, Math.floor(Number(filter.pageSize) || 30)));
+  const q = (filter.q ?? '').trim();
+  const qLower = q.toLowerCase();
+  const plant = (filter.plant ?? '').trim();
+  const productType = (filter.productType ?? '').trim().toUpperCase();
+  const dataSource = filter.dataSource && filter.dataSource !== 'all' ? filter.dataSource : undefined;
+
+  const globalOffset = (page - 1) * pageSize;
+
+  // 1. Real SAP Live BOM headers (paged)
+  let sapTotal = 0;
+  let sapPageItems: PlmBomOptionItem[] = [];
+
+  if (!dataSource || dataSource === 'sap_live') {
+    const orderByPreference = !q && !productType;
+    if (isPostgresDb(db)) {
+      const clauses: string[] = [`COALESCE(data_source, 'sap_live') = 'sap_live'`];
+      const params: unknown[] = [];
+      if (q) {
+        params.push(`%${q}%`);
+        const idx = params.length;
+        clauses.push(
+          `(material ILIKE $${idx} OR COALESCE(material_name, '') ILIKE $${idx} OR COALESCE(bom_no, '') ILIKE $${idx} OR COALESCE(plant, '') ILIKE $${idx} OR bom_key ILIKE $${idx})`,
+        );
+      }
+      if (plant) {
+        params.push(plant);
+        clauses.push(`plant = $${params.length}`);
+      }
+      if (productType && productType !== 'ALL') {
+        params.push(productType);
+        clauses.push(`UPPER(COALESCE(product_type, '')) = $${params.length}`);
+      }
+      const whereSql = `WHERE ${clauses.join(' AND ')}`;
+
+      const countRows = await runPgSelect<{ total: number }>(
+        db,
+        `SELECT COUNT(*)::int AS total FROM rd_plm_bom_headers ${whereSql}`,
+        params,
+      );
+      sapTotal = Number(countRows[0]?.total ?? 0);
+
+      if (globalOffset < sapTotal) {
+        const orderSql = orderByPreference
+          ? `ORDER BY
+               CASE WHEN UPPER(COALESCE(product_type, '')) = 'FERT' THEN 0 ELSE 1 END ASC,
+               CASE WHEN LOWER(COALESCE(bom_version_status, '')) IN ('active', 'released', '1', '01', '') THEN 0 ELSE 1 END ASC,
+               COALESCE(item_count, 0) DESC,
+               material ASC, plant ASC, bom_no ASC`
+          : `ORDER BY material ASC, plant ASC, bom_no ASC`;
+        const headerRows = await runPgSelect(
+          db,
+          `SELECT * FROM rd_plm_bom_headers ${whereSql}
+           ${orderSql}
+           LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
+          [...params, pageSize, globalOffset],
+        );
+        sapPageItems = headerRows.map(mapBomHeaderToOption);
+      }
+    } else {
+      const headerCol = db.getCollection('rd_plm_bom_headers');
+      const rawHeaders = headerCol ? await headerCol.model.findAll() : [];
+      const matchedHeaders = rawHeaders
+        .map(toPlain)
+        .filter((h) => {
+          if ((h.data_source ?? 'sap_live') !== 'sap_live') return false;
+          if (plant && String(h.plant ?? '') !== plant) return false;
+          if (productType && productType !== 'ALL') {
+            if (String(h.product_type ?? '').toUpperCase() !== productType) return false;
+          }
+          if (qLower) {
+            const hit =
+              String(h.material ?? '').toLowerCase().includes(qLower) ||
+              String(h.material_name ?? '').toLowerCase().includes(qLower) ||
+              String(h.bom_no ?? '').toLowerCase().includes(qLower) ||
+              String(h.plant ?? '').toLowerCase().includes(qLower) ||
+              String(h.bom_key ?? '').toLowerCase().includes(qLower);
+            if (!hit) return false;
+          }
+          return true;
+        })
+        .sort((a, b) => {
+          if (orderByPreference) return compareSapBomHeadersByPreference(a, b);
+          const m = String(a.material ?? '').localeCompare(String(b.material ?? ''));
+          if (m !== 0) return m;
+          const p = String(a.plant ?? '').localeCompare(String(b.plant ?? ''));
+          if (p !== 0) return p;
+          return String(a.bom_no ?? '').localeCompare(String(b.bom_no ?? ''));
+        });
+
+      sapTotal = matchedHeaders.length;
+      if (globalOffset < sapTotal) {
+        sapPageItems = matchedHeaders
+          .slice(globalOffset, globalOffset + pageSize)
+          .map(mapBomHeaderToOption);
+      }
+    }
+
+    if (dataSource === 'sap_live' || sapTotal > 0) {
+      return {
+        total: sapTotal,
+        page,
+        pageSize,
+        totalPages: Math.max(1, Math.ceil(sapTotal / pageSize)),
+        items: sapPageItems,
+      };
+    }
+  }
+
+  // 2. Fallback to any seed BOMs ONLY when explicitly requested (dataSource='seed') or literally zero sap_live BOMs exist
+  const seedOptions: PlmBomOptionItem[] = [];
+  if (dataSource === 'seed' || (!dataSource && sapTotal === 0)) {
+    const seedBoms = await loadSeedBomsMap(db);
+    for (const bom of Object.values(seedBoms)) {
+      const rootSap = bom.rows.find((r) => r.lvl === 0)?.sap ?? bom.id;
+      const option: PlmBomOptionItem = {
+        id: bom.id,
+        material: rootSap,
+        name: bom.productName,
+        productType: 'FERT',
+        baseRev: bom.baseRev,
+        draftRev: bom.draftRev,
+        sapStatus: bom.sapStatus,
+        itemCount: bom.rows.length,
+        dataSource: 'seed',
+        feishuProjId: bom.feishuProjId || undefined,
+      };
+      if (plant) continue;
+      if (productType && productType !== 'ALL' && option.productType !== productType) continue;
+      if (qLower) {
+        const hit =
+          option.id.toLowerCase().includes(qLower) ||
+          option.material.toLowerCase().includes(qLower) ||
+          option.name.toLowerCase().includes(qLower);
+        if (!hit) continue;
+      }
+      seedOptions.push(option);
+    }
+  }
+
+  const total = seedOptions.length;
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  const items = seedOptions.slice(globalOffset, globalOffset + pageSize);
+
+  return {
+    total,
+    page,
+    pageSize,
+    totalPages,
+    items,
+  };
+}
+
+function mapBomHeaderToOption(h: Record<string, any>): PlmBomOptionItem {
+  const bomNo = String(h.bom_no ?? '01');
+  const status = String(h.bom_version_status ?? 'Active');
+  return {
+    id: String(h.bom_key),
+    bomKey: String(h.bom_key),
+    material: String(h.material),
+    name: String(h.material_name || h.material),
+    productType: h.product_type ? String(h.product_type) : undefined,
+    plant: h.plant ? String(h.plant) : undefined,
+    bomUsage: h.bom_usage ? String(h.bom_usage) : undefined,
+    bomNo,
+    bomVersionStatus: status,
+    baseRev: bomNo,
+    draftRev: status,
+    sapStatus: `SAP S/4HANA · 工厂 ${h.plant ?? '-'} · 用途 ${h.bom_usage ?? '-'}`,
+    itemCount: Number(h.item_count ?? 0),
+    dataSource: 'sap_live',
+  };
+}
+
+// ==================== Multi-Level Recursive SAP EBOM Explosion ====================
+
+export interface GetBomOptions {
+  plant?: string;
+  bomKey?: string;
+  maxDepth?: number;
+  transaction?: unknown;
+}
+
+export interface SapBomEdge {
+  bomKey: string;
+  parentMaterial: string;
+  childMaterial: string;
+  itemNo?: string;
+  seq: number;
+  qty: number;
+  unit: string;
+  plant?: string;
+  note?: string;
+}
+
+async function resolveSapBomHeader(
+  db: Database,
+  productId: string,
+  options: GetBomOptions,
+): Promise<Record<string, any> | null> {
+  const cleanBomKey = (options.bomKey ?? '').trim();
+  const cleanProductId = productId.trim();
+  const cleanPlant = (options.plant ?? '').trim();
+  const transaction = options.transaction;
+  const matchesScope = (header: Record<string, any>) =>
+    (!cleanPlant || String(header.plant ?? '') === cleanPlant)
+      && (!cleanProductId || cleanProductId === '__default__'
+        || cleanProductId === String(header.material) || cleanProductId === String(header.bom_key));
+
+  if (isPostgresDb(db)) {
+    if (cleanBomKey) {
+      const rows = await runPgSelect(
+        db,
+        'SELECT * FROM rd_plm_bom_headers WHERE bom_key = $1 LIMIT 1',
+        [cleanBomKey],
+        transaction,
+      );
+      const exact = rows[0];
+      return exact && matchesScope(exact) ? exact : null;
+    }
+    if (cleanProductId) {
+      const byKey = await runPgSelect(
+        db,
+        'SELECT * FROM rd_plm_bom_headers WHERE bom_key = $1 LIMIT 1',
+        [cleanProductId],
+        transaction,
+      );
+      if (byKey[0]) return matchesScope(byKey[0]) ? byKey[0] : null;
+
+      if (cleanPlant) {
+        const byMatPlant = await runPgSelect(
+          db,
+          'SELECT * FROM rd_plm_bom_headers WHERE material = $1 AND plant = $2 ORDER BY bom_no ASC LIMIT 1',
+          [cleanProductId, cleanPlant],
+          transaction,
+        );
+        return byMatPlant[0] ?? null;
+      }
+
+      const byMat = await runPgSelect(
+        db,
+        'SELECT * FROM rd_plm_bom_headers WHERE material = $1 ORDER BY plant ASC, bom_no ASC LIMIT 1',
+        [cleanProductId],
+        transaction,
+      );
+      if (byMat[0]) return byMat[0];
+    }
+    return null;
+  }
+
+  const headerCol = db.getCollection('rd_plm_bom_headers');
+  if (!headerCol) return null;
+  const allHeaders = (await headerCol.model.findAll(transaction ? { transaction } : {})).map(toPlain);
+
+  if (cleanBomKey) {
+    return allHeaders.find((h) => String(h.bom_key) === cleanBomKey && matchesScope(h)) ?? null;
+  }
+  if (cleanProductId) {
+    const byKey = allHeaders.find((h) => String(h.bom_key) === cleanProductId);
+    if (byKey) return matchesScope(byKey) ? byKey : null;
+
+    const byMat = allHeaders
+      .filter(
+        (h) =>
+          String(h.material) === cleanProductId &&
+          (!cleanPlant || String(h.plant ?? '') === cleanPlant),
+      )
+      .sort((a, b) => {
+        const p = String(a.plant ?? '').localeCompare(String(b.plant ?? ''));
+        if (p !== 0) return p;
+        return String(a.bom_no ?? '').localeCompare(String(b.bom_no ?? ''));
+      });
+    if (byMat[0]) return byMat[0];
+  }
+  return null;
+}
+
+async function fetchPreferredBomKeysForMaterials(
+  db: Database,
+  materials: string[],
+  preferredPlant: string,
+  transaction?: unknown,
+): Promise<Map<string, string>> {
+  const unique = Array.from(new Set(materials.filter(Boolean)));
+  const result = new Map<string, string>();
+  if (unique.length === 0) return result;
+
+  let headers: Record<string, any>[] = [];
+  if (isPostgresDb(db)) {
+    headers = await runPgSelect(
+      db,
+      `SELECT bom_key, material, plant, bom_no
+       FROM rd_plm_bom_headers
+       WHERE material = ANY($1::text[])
+       ORDER BY material ASC, plant ASC, bom_no ASC`,
+      [unique],
+      transaction,
+    );
+  } else {
+    const headerCol = db.getCollection('rd_plm_bom_headers');
+    if (headerCol) {
+      const wanted = new Set(unique);
+      headers = (await headerCol.model.findAll(transaction ? { transaction } : {}))
+        .map(toPlain)
+        .filter((h) => wanted.has(String(h.material)));
+    }
+  }
+
+  const byMat = new Map<string, Record<string, any>[]>();
+  for (const h of headers) {
+    const mat = String(h.material);
+    const arr = byMat.get(mat) ?? [];
+    arr.push(h);
+    byMat.set(mat, arr);
+  }
+
+  for (const [mat, list] of byMat.entries()) {
+    list.sort((a, b) => {
+      const aMatch = preferredPlant && String(a.plant ?? '') === preferredPlant ? 0 : 1;
+      const bMatch = preferredPlant && String(b.plant ?? '') === preferredPlant ? 0 : 1;
+      if (aMatch !== bMatch) return aMatch - bMatch;
+      const p = String(a.plant ?? '').localeCompare(String(b.plant ?? ''));
+      if (p !== 0) return p;
+      return String(a.bom_no ?? '').localeCompare(String(b.bom_no ?? ''));
+    });
+    if (list[0]?.bom_key) {
+      result.set(mat, String(list[0].bom_key));
+    }
+  }
+  return result;
+}
+
+async function fetchSapBomEdgesByBomKeys(
+  db: Database,
+  bomKeys: string[],
+  transaction?: unknown,
+): Promise<SapBomEdge[]> {
+  const unique = Array.from(new Set(bomKeys.filter(Boolean)));
+  if (unique.length === 0) return [];
+
+  let rows: Record<string, any>[] = [];
+  if (isPostgresDb(db)) {
+    rows = await runPgSelect(
+      db,
+      `SELECT bom_key, parent_material, child_material, item_no, seq, qty, unit, plant, note
+       FROM rd_plm_bom_rows
+       WHERE data_source = 'sap_live' AND bom_key = ANY($1::text[])
+       ORDER BY bom_key ASC, seq ASC, id ASC`,
+      [unique],
+      transaction,
+    );
+  } else {
+    const wanted = new Set(unique);
+    const all = await db.getCollection('rd_plm_bom_rows')!.model.findAll({
+      order: [
+        ['seq', 'ASC'],
+        ['id', 'ASC'],
+      ],
+      ...(transaction ? { transaction } : {}),
+    });
+    rows = all
+      .map(toPlain)
+      .filter((r) => r.data_source === 'sap_live' && wanted.has(String(r.bom_key ?? '')));
+  }
+
+  return rows.map((r) => ({
+    bomKey: String(r.bom_key),
+    parentMaterial: String(r.parent_material || r.product_id),
+    childMaterial: String(r.child_material || r.sap_code),
+    itemNo: r.item_no ? String(r.item_no) : undefined,
+    seq: Number(r.seq ?? 0),
+    qty: Number(r.qty ?? 1),
+    unit: String(r.unit ?? 'EA'),
+    plant: r.plant ? String(r.plant) : undefined,
+    note: r.note ? String(r.note) : undefined,
+  }));
+}
+
+async function explodeSapLiveBom(
+  db: Database,
+  rootHeader: Record<string, any>,
+  maxDepth: number,
+  transaction?: unknown,
+): Promise<PlmBomResponse> {
+  const safeMaxDepth = Math.min(MAX_EXPLOSION_DEPTH, Math.max(1, Math.floor(maxDepth)));
+  const rootMaterial = String(rootHeader.material);
+  const rootBomKey = String(rootHeader.bom_key);
+  const rootPlant = String(rootHeader.plant ?? '');
+
+  // Level-batched BFS edge fetching (at most `safeMaxDepth` queries total!)
+  const childrenByParent = new Map<string, SapBomEdge[]>();
+  const fetchedParents = new Set<string>([rootMaterial]);
+
+  // Depth 1: exact root bom_key
+  const rootEdges = await fetchSapBomEdgesByBomKeys(db, [rootBomKey], transaction);
+  childrenByParent.set(rootMaterial, rootEdges);
+
+  let frontier = Array.from(
+    new Set(rootEdges.map((e) => e.childMaterial).filter((c) => !fetchedParents.has(c))),
+  );
+  let totalEdgesFetched = rootEdges.length;
+
+  for (let depth = 2; depth <= safeMaxDepth && frontier.length > 0; depth++) {
+    if (totalEdgesFetched >= 10000) break;
+    for (const m of frontier) fetchedParents.add(m);
+
+    const bomKeyMap = await fetchPreferredBomKeysForMaterials(db, frontier, rootPlant, transaction);
+    const bomKeys = Array.from(bomKeyMap.values());
+    if (bomKeys.length === 0) break;
+
+    const levelEdges = await fetchSapBomEdgesByBomKeys(db, bomKeys, transaction);
+    totalEdgesFetched += levelEdges.length;
+
+    const nextFrontierSet = new Set<string>();
+    for (const edge of levelEdges) {
+      const arr = childrenByParent.get(edge.parentMaterial) ?? [];
+      arr.push(edge);
+      childrenByParent.set(edge.parentMaterial, arr);
+      if (!fetchedParents.has(edge.childMaterial)) {
+        nextFrontierSet.add(edge.childMaterial);
+      }
+    }
+    frontier = Array.from(nextFrontierSet);
+  }
+
+  // Cycle-safe DFS tree expansion with row cap
+  const rows: PlmBomRow[] = [];
+  let truncated = false;
+  let maxDepthReached = 0;
+
+  rows.push({
+    lvl: 0,
+    sap: rootMaterial,
+    qty: Number(rootHeader.base_qty ?? 1),
+    unit: String(rootHeader.base_unit || 'EA'),
+    diff: 'same',
+    bomKey: rootBomKey,
+    plant: rootPlant || undefined,
+    dataSource: 'sap_live',
+  });
+
+  const ancestors = new Set<string>([rootMaterial]);
+
+  const dfs = (parentMat: string, currentLvl: number): void => {
+    const edges = childrenByParent.get(parentMat);
+    if (!edges || edges.length === 0) return;
+    const nextLvl = currentLvl + 1;
+    if (nextLvl > safeMaxDepth) return;
+
+    for (const edge of edges) {
+      if (rows.length >= MAX_EXPLOSION_ROWS) {
+        truncated = true;
+        return;
+      }
+      if (nextLvl > maxDepthReached) maxDepthReached = nextLvl;
+
+      const isCycle = ancestors.has(edge.childMaterial);
+      const note = isCycle
+        ? `${edge.note ? `${edge.note} · ` : ''}[循环引用已截断]`
+        : edge.note;
+
+      rows.push({
+        lvl: nextLvl,
+        sap: edge.childMaterial,
+        qty: edge.qty,
+        unit: edge.unit,
+        diff: 'same',
+        note,
+        itemNo: edge.itemNo,
+        bomKey: edge.bomKey,
+        plant: edge.plant,
+        parentMaterial: edge.parentMaterial,
+        dataSource: 'sap_live',
+      });
+
+      if (!isCycle && nextLvl < safeMaxDepth && childrenByParent.has(edge.childMaterial)) {
+        ancestors.add(edge.childMaterial);
+        dfs(edge.childMaterial, nextLvl);
+        ancestors.delete(edge.childMaterial);
+        if (truncated) return;
+      }
+    }
+  };
+
+  dfs(rootMaterial, 0);
+
+  // Batch-load part metadata for all materials in the expanded tree
+  const allSaps = rows.map((r) => r.sap);
+  const partsMap = await loadPartsBySapCodes(db, allSaps, transaction);
+  const rootPart = partsMap.get(rootMaterial);
+
+  const bom: PlmBom = {
+    id: rootBomKey,
+    productName: String(rootHeader.material_name || rootPart?.name || rootMaterial),
+    baseRev: String(rootHeader.bom_no || '01'),
+    draftRev: String(rootHeader.bom_version_status || 'Active'),
+    feishuProjId: '',
+    sapStatus: `SAP S/4HANA · 工厂 ${rootPlant || '-'} · 用途 ${rootHeader.bom_usage ?? '-'}`,
+    bomKey: rootBomKey,
+    material: rootMaterial,
+    productType: rootHeader.product_type
+      ? String(rootHeader.product_type)
+      : rootPart?.productType,
+    plant: rootPlant || undefined,
+    bomUsage: rootHeader.bom_usage ? String(rootHeader.bom_usage) : undefined,
+    bomNo: rootHeader.bom_no ? String(rootHeader.bom_no) : undefined,
+    bomVersionStatus: rootHeader.bom_version_status
+      ? String(rootHeader.bom_version_status)
+      : undefined,
+    baseUnit: String(rootHeader.base_unit || rootPart?.baseUnit || 'EA'),
+    baseQty: Number(rootHeader.base_qty ?? 1),
+    itemCount: Number(rootHeader.item_count ?? rootEdges.length),
+    dataSource: 'sap_live',
+    rows,
+    updatedAt: toIso(rootHeader.synced_at ?? rootHeader.updatedAt ?? new Date()),
+  };
+
+  const diffSummary = buildBomDiffSummary(bom, partsMap);
+  return {
+    bom,
+    rows: diffSummary.rows,
+    diffSummary,
+    truncated,
+    maxDepthReached,
+  };
+}
+
+export async function getBom(
+  db: Database,
+  productId: string,
+  options: GetBomOptions = {},
+): Promise<PlmBomResponse> {
+  const cleanId = (productId ?? '').trim();
+  const maxDepth = options.maxDepth ?? DEFAULT_EXPLOSION_DEPTH;
+  const transaction = options.transaction;
+  const hasBomScope = Boolean(options.bomKey?.trim() || options.plant?.trim());
+  const isDefaultLookup = (!cleanId || cleanId === '__default__') && !hasBomScope;
+
+  // 1. Default lookup (omitted or '__default__'): prefer real SAP S/4HANA finished goods (`FERT` active richest BOM)
+  if (isDefaultLookup) {
+    const defaultSapHeader = await resolveDefaultSapBomHeader(db, transaction);
+    if (defaultSapHeader) {
+      return explodeSapLiveBom(db, defaultSapHeader, maxDepth, transaction);
+    }
+    const seedBoms = await loadSeedBomsMap(db, transaction);
+    const firstSeed = Object.values(seedBoms)[0];
+    if (firstSeed) {
+      const partsMap = await loadPartsBySapCodes(
+        db,
+        firstSeed.rows.map((r) => r.sap),
+        transaction,
+      );
+      const diffSummary = buildBomDiffSummary(firstSeed, partsMap);
+      const maxDepthReached = firstSeed.rows.reduce((m, r) => Math.max(m, r.lvl), 0);
+      return {
+        bom: firstSeed,
+        rows: diffSummary.rows,
+        diffSummary,
+        truncated: false,
+        maxDepthReached,
+      };
+    }
+    throw new PlmServiceError(
+      'BOM_NOT_FOUND',
+      404,
+      '当前尚未同步 SAP BOM 数据，请先同步 SAP 主数据或导入 CAD BOM',
+    );
+  }
+
+  // 2. Resolve real SAP S/4HANA BOM header first so sap_live always takes priority
+  const sapHeader = await resolveSapBomHeader(db, cleanId, options);
+  if (sapHeader) {
+    return explodeSapLiveBom(db, sapHeader, maxDepth, transaction);
+  }
+
+  // 3. Fallback to any locally inserted non-SAP BOM rows when no sap_live header matched
+  if (!hasBomScope) {
+    const seedBoms = await loadSeedBomsMap(db, transaction);
+    const seedKey = resolveBomKey(seedBoms, cleanId);
+    if (seedKey && seedBoms[seedKey]) {
+      const bom = seedBoms[seedKey]!;
+      const partsMap = await loadPartsBySapCodes(
+        db,
+        bom.rows.map((r) => r.sap),
+        transaction,
+      );
+      const diffSummary = buildBomDiffSummary(bom, partsMap);
+      const maxDepthReached = bom.rows.reduce((m, r) => Math.max(m, r.lvl), 0);
+      return {
+        bom,
+        rows: diffSummary.rows,
+        diffSummary,
+        truncated: false,
+        maxDepthReached,
+      };
+    }
+  }
+
+  throw new PlmServiceError('BOM_NOT_FOUND', 404, `未找到产品 EBOM：${options.bomKey || cleanId}`);
+}
+
+export async function computeBomDiff(
+  db: Database,
+  productId: string,
+  options: GetBomOptions = {},
+): Promise<PlmBomDiffSummary> {
+  const res = await getBom(db, productId, options);
+  return res.diffSummary;
+}
