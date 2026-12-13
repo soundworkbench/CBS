@@ -62,7 +62,7 @@ function available(row: Conflict, session?: Session): Transition[] {
     ((row.assignee_role && roles.includes(row.assignee_role)) || (system && (roles.includes('root') || !row.assignee_role)));
   if (row.state === 'new' && isSteward) return ['ack'];
   if (row.state === 'ack' && isSteward) return ['assign'];
-  if (row.state === 'assigned' && assigned && row.created_by_user_id !== id) return ['resolve'];
+  if (row.state === 'assigned' && assigned && row.created_by_user_id !== id) return ['resolve', 'reject'];
   if (row.state === 'resolved' && assigned && row.decided_by_user_id === id) return ['undo'];
   return [];
 }
@@ -146,7 +146,7 @@ function WorkbenchContent({ api, initialTab = 'entities', entityId, navigateEnti
   const selectedEntity = entityId ?? localEntity;
   const openEntity = navigateEntity ?? setLocalEntity;
   const [facet, setFacet] = useState<ConflictState | ''>('');
-  const roleId = React.useId();
+  const reviewFieldId = React.useId();
   const detail = useRef<HTMLElement>(null);
   const opener = useRef<HTMLButtonElement | null>(null);
   const [candidate, setCandidate] = useState('');
@@ -161,6 +161,7 @@ function WorkbenchContent({ api, initialTab = 'entities', entityId, navigateEnti
   const [detailTab, setDetailTab] = useState<'evidence' | 'audit'>('evidence');
   const [refresh, setRefresh] = useState(0);
   const [role, setRole] = useState('ontology_reviewer');
+  const [rejectReason, setRejectReason] = useState('');
   const [walk, dispatch] = useReducer(walkReducer, initialWalk);
   const inFlight = useRef(false);
 
@@ -179,6 +180,7 @@ function WorkbenchContent({ api, initialTab = 'entities', entityId, navigateEnti
   const selectedRow = walk.review?.row ?? matchingRow ?? selected;
   const review = walk.review?.transition;
   const actions = selectedRow ? available(selectedRow, session?.data) : [];
+  const reviewActions = actions.filter(action => action !== 'resolve');
   const sending = walk.status === 'sending';
 
   useEffect(() => {
@@ -214,11 +216,13 @@ function WorkbenchContent({ api, initialTab = 'entities', entityId, navigateEnti
   async function save(row: Conflict, transition: Transition, decision?: Decision) {
     if (inFlight.current || !available(row, session?.data).includes(transition)) return;
     if (transition === 'resolve' && !decision) return;
+    if (transition === 'reject' && !rejectReason.trim()) return;
     if (decision) dispatch({ type: 'review', row, transition });
     const payload = {
       id: row.id, lock_version: row.lock_version, statement_hash: row.statement_hash, transition,
       ...(transition === 'assign' && { assignee_role: role }),
-      ...(decision && { resolution_payload_json: decision }),
+      ...(transition === 'resolve' && { resolution_payload_json: decision }),
+      ...(transition === 'reject' && { resolution_payload_json: { reason: rejectReason.trim() } }),
     };
     const viewer = api.viewer?.();
     inFlight.current = true;
@@ -362,22 +366,32 @@ function WorkbenchContent({ api, initialTab = 'entities', entityId, navigateEnti
               {selectedRow.decision_action === 'resolve' ? words.resolved : words.rejected}
               {selectedRow.resolution_payload_json?.reason && ' · ' + String(selectedRow.resolution_payload_json.reason)}
             </p>}
-            {actions.includes('resolve') && <DirectDecision key={selectedRow.id + ':' + selectedRow.lock_version}
+            {actions.includes('resolve') && review !== 'reject' && <DirectDecision key={selectedRow.id + ':' + selectedRow.lock_version}
               row={selectedRow} api={api} chinese={inChinese} disabled={sending}
               submit={decision => save(selectedRow, 'resolve', decision)} />}
-            {!review && !actions.includes('resolve') && actions.length > 0 && <div className="ont-actions">{actions.map((name) =>
-              <Button key={name} variant={name === 'undo' ? 'outline' : 'default'}
-                onClick={() => { dispatch({ type: 'review', row: selectedRow, transition: name }); }}>{ACTION_LABEL[name]}</Button>)}</div>}
+            {!review && reviewActions.length > 0 && <div className="ont-actions">{reviewActions.map((name) =>
+              <Button key={name} variant={name === 'reject' || name === 'undo' ? 'outline' : 'default'}
+                onClick={() => {
+                  setRejectReason('');
+                  dispatch({ type: 'review', row: selectedRow, transition: name });
+                }}>{ACTION_LABEL[name]}</Button>)}</div>}
             {review && review !== 'resolve' && <form onSubmit={confirm}>
               <WorkbenchFormCard title={ACTION_LABEL[review]} actions={<>
                 <Button variant="outline" disabled={sending} onClick={() => dispatch({ type: 'reset' })}>{words.cancel}</Button>
-                <Button type="submit" disabled={sending}>{sending ? words.saving : words.confirm}</Button>
+                <Button type="submit" disabled={sending || (review === 'reject' && !rejectReason.trim())}>
+                  {sending ? words.saving : words.confirm}
+                </Button>
               </>}>
                 {review === 'assign' && <div>
-                  <Label htmlFor={roleId}>{words.reviewerRole}</Label>
-                  <Select id={roleId} label={words.reviewerRole} value={role} disabled={sending} onValueChange={setRole}
+                  <Label htmlFor={reviewFieldId}>{words.reviewerRole}</Label>
+                  <Select id={reviewFieldId} label={words.reviewerRole} value={role} disabled={sending} onValueChange={setRole}
                     options={[{ value: 'ontology_reviewer', label: words.ontologyReviewer },
                       { value: 'ontology_steward', label: words.ontologySteward }]} />
+                </div>}
+                {review === 'reject' && <div>
+                  <Label htmlFor={reviewFieldId}>{words.reason}</Label>
+                  <textarea id={reviewFieldId} data-slot="input" required maxLength={500} disabled={sending}
+                    value={rejectReason} onChange={event => setRejectReason(event.target.value)} />
                 </div>}
                 {review === 'undo' && selectedRow.resolution_payload_json?.action &&
                   <p>{words.undoScope}</p>}
