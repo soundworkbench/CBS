@@ -75,3 +75,6 @@ aliases. The CJS test host must provide the equivalent named dependencies.
 Builders reject unknown externals, duplicate libraries and oversized clients.
 The uncompressed client limits are 384 KiB per consumer and 768 KiB for the
 shell. Grid and charts have separate 2400 and 2200 KiB limits.
+
+See [plugin packaging](docs/plugin-packaging.md) for opt-in client chunks,
+read-only assets, archive limits and reproducibility checks.
