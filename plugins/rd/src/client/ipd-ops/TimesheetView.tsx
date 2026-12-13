@@ -384,7 +384,7 @@ function UserTimesheet({
   return (
     <section className="rd-timesheet p-6 space-y-6" data-ipd-ops-view="timesheet">
       <Tabs value={period} onValueChange={handlePeriodChange}>
-        <TimesheetHeading title="日工时" description="按项目记录研发工时和在途时长，申报驻场补贴。">
+        <TimesheetHeading title="每日工时" description="按项目记录研发工时和在途时长，申报驻场补贴。">
           <TabsList aria-label="工时周期" data-variant="pill">
             <TabsTrigger value="week" data-period-tab="week" disabled={submitting || deleting}>本周</TabsTrigger>
             <TabsTrigger value="month" data-period-tab="month" disabled={submitting || deleting}>本月</TabsTrigger>
@@ -401,7 +401,7 @@ function UserTimesheet({
 
       {errorMsg && <Alert variant="destructive">{errorMsg}</Alert>}
 
-      <Card title="快捷日工时打卡" actions={
+      <Card title="每日工时快捷打卡" actions={
         <span className="tabular-nums cs-muted" data-computed-total-hours="true" aria-live="polite"
           data-over-limit={computedTotalHours > 24}>
           本次合计 <strong>{computedTotalHours} h</strong> · 每日上限 24 h

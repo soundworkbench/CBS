@@ -13,16 +13,15 @@ export type InsightsSubTab = keyof typeof INSIGHTS_SUB_TAB_LABELS;
 
 export const RD_MENU_LABELS = {
   insights: INSIGHTS_SUB_TAB_LABELS,
-  planning: { waist: '产品规划', ptree: '产品树', ttree: '技术树', cbb: 'CBB货架' },
   ipd: {
-    workbox: '个人工作台', projects: '研发项目', flow: '研发流程',
-    tasks: '研发任务', issues: '问题与缺陷', timesheet: '日工时',
+    projects: '研发项目', flow: '研发流程',
+    tasks: '研发任务', issues: '问题与缺陷', timesheet: '每日工时',
   },
   gtm: GTM_SUB_TAB_LABELS,
   plm: { parts: '物料', bom: 'EBOM', ecn: '变更', cad: '图档', quality: '质量与合规', sap: 'SAP边界' },
 } as const;
 
-const menuIcons = { insights: 'chart', planning: 'network', ipd: 'tasks', gtm: 'dashboard', plm: 'database' } as const;
+const menuIcons = { insights: 'anomaly', ipd: 'ipd', gtm: 'gtm', plm: 'plm' } as const;
 
 function menu<K extends keyof typeof RD_MENU_LABELS>(key: K, label: string) {
   const path = `/rd/${key}`;
@@ -48,7 +47,7 @@ const rdDomainMetadata = {
 export const RD_SHELL_DOMAIN = {
   ...rdDomainMetadata,
   menus: [
-    menu('insights', '洞察'), menu('planning', '规划'), menu('ipd', 'IPD'),
+    menu('insights', '异常监控'), menu('ipd', 'IPD'),
     menu('gtm', 'GTM'), menu('plm', 'PLM'),
   ],
   settings: [

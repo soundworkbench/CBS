@@ -289,6 +289,8 @@ describe('@soundworkbench/plugin-rd Client UMD + Named AMD Bundle', () => {
     expect(legacy).toHaveBeenCalledTimes(2);
     expect(legacy.mock.calls[1]![0]).not.toHaveProperty('settings');
     expect(legacy.mock.calls[1]![0].menus.every((item) => !('children' in item))).toBe(true);
+    expect(legacy.mock.calls[1]![0].menus).toEqual(RD_SHELL_DOMAIN.menus.map(({ key, label, path }) => ({ key, label, path })));
+    expect(allCode).not.toMatch(/cs-tabs?-line/);
     expect(add).toHaveBeenCalledWith('rd-shell-subpath', expect.objectContaining({ path: '/rd/*' }));
   });
 

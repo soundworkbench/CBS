@@ -2253,7 +2253,6 @@ export const SCOPED_NAV_CSS = `
   background: var(--sw-surface, var(--cs-surface));
   box-shadow: 0 6px 18px rgb(0 0 0 / .17);
 }
-.sw-rd-root .cs-tab-line-ink,
 .sw-rd-root .cs-tab-pill-thumb {
   width: 100px;
   transform-origin: left center;
@@ -2285,7 +2284,7 @@ export const SCOPED_NAV_CSS = `
 @keyframes rd-drawer-enter { from { transform: translateX(24px); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
 @media (prefers-reduced-motion: reduce) {
   .sw-rd-root .rd-nav-chevron,
-  .sw-rd-root :is(.cs-tab-line-ink, .cs-tab-pill-thumb) { transition: none; }
+  .sw-rd-root .cs-tab-pill-thumb { transition: none; }
   .sw-rd-root [data-rd-overlay],
   .sw-rd-root [data-rd-overlay] > :first-child { animation: none; }
 }

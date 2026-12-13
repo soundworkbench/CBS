@@ -127,7 +127,7 @@ export const STANDARD_ROLE_DEFINITIONS: readonly StandardRoleDefinition[] = [
     aliases: [],
     defaultForTrial: false,
     responsibilities: [
-      '洞察大盘、规划视图与项目进度只读浏览',
+      '异常监控、规划视图与项目进度只读浏览',
       '受控台账与 BOM 脱敏信息查阅',
       '全站零写入、零审批、零导出涉密底价',
     ],
@@ -151,7 +151,7 @@ export interface RolePermissionMatrixRow {
 export const ROLE_PERMISSION_MATRIX: readonly RolePermissionMatrixRow[] = [
   {
     moduleKey: 'insights',
-    moduleName: '洞察大盘',
+    moduleName: '异常监控',
     scopeDesc: '研发效能指标、项目健康度与质量趋势总览',
     permissions: {
       rd_builder: { level: 'manage', label: '管理配置' },

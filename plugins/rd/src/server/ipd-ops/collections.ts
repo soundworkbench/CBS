@@ -293,7 +293,7 @@ export const rdIpdIssuesCollection = defineCollection({
 
 export const rdIpdTimesheetsCollection = defineCollection({
   name: 'rd_ipd_timesheets',
-  title: 'IPD 轻量研发日工时与驻场补贴台账',
+  title: 'IPD 每日工时与驻场补贴台账',
   createdAt: true,
   updatedAt: true,
   indexes: [

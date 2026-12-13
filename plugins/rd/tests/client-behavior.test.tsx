@@ -395,25 +395,20 @@ describe('1. 4-group sidebar routing, CBB Shelf, Insights, 6 PLM sub-menus & ove
       container.querySelectorAll<HTMLElement>('.rd-nav-toggle'),
     );
     const groupLabels = groupEls.map((el) => el.querySelector('.rd-nav-label')?.textContent?.trim());
-    expect(groupLabels[0]).toBe('洞察');
+    expect(groupLabels[0]).toBe('异常监控');
     expect(groupEls[0]?.dataset.navGroup).toBe('insights');
-    expect(groupLabels).toEqual(['洞察', '规划', 'IPD', 'GTM', 'PLM']);
+    expect(groupLabels).toEqual(['异常监控', 'IPD', 'GTM', 'PLM']);
 
-    // Verify the routes within the five process groups.
+    // Verify the routes within the four process groups.
     const mainButtons = Array.from(
       container.querySelectorAll<HTMLButtonElement>('nav#sideNav .rd-nav-sublist button.ops-nav-btn'),
     );
-    expect(mainButtons).toHaveLength(24);
+    expect(mainButtons).toHaveLength(19);
     expect(mainButtons.map((b) => b.dataset.navId)).toEqual([
       'insights',
       'insights:recommendations',
       'insights:intel',
       'insights:escalation',
-      'waist',
-      'ptree',
-      'ttree',
-      'cbb',
-      'workbox',
       'projects',
       'flow',
       'tasks',
@@ -437,16 +432,11 @@ describe('1. 4-group sidebar routing, CBB Shelf, Insights, 6 PLM sub-menus & ove
       '行动建议',
       '外部情报',
       '超期催办',
-      '产品规划',
-      '产品树',
-      '技术树',
-      'CBB货架',
-      '个人工作台',
       '研发项目',
       '研发流程',
       '研发任务',
       '问题与缺陷',
-      '日工时',
+      '每日工时',
       '上市计划',
       '卖点与竞争',
       '销售工具包',
@@ -458,7 +448,7 @@ describe('1. 4-group sidebar routing, CBB Shelf, Insights, 6 PLM sub-menus & ove
       '质量与合规',
       'SAP边界',
     ]);
-    // Open P0/P1 badge displayed on 洞察
+    // Open P0/P1 badge displayed on 异常监控
     expect(container.querySelector('[data-insights-badge="true"]')?.textContent?.trim()).toBe('12');
 
     // 3. Obsolete /admin footer link is completely removed; 模块说明 button is present
@@ -472,10 +462,7 @@ describe('1. 4-group sidebar routing, CBB Shelf, Insights, 6 PLM sub-menus & ove
 
     // A selection expands its parent and marks a single current page.
     const sequenceIds = [
-      'waist',
-      'ptree',
-      'ttree',
-      'cbb',
+      'projects',
       'flow',
       'tasks',
       'issues',
@@ -507,10 +494,7 @@ describe('1. 4-group sidebar routing, CBB Shelf, Insights, 6 PLM sub-menus & ove
     expect(container.querySelectorAll('button.ops-nav-btn[aria-current="page"]')).toHaveLength(1);
 
     expect(selectedLog).toEqual([
-      'waist',
-      'ptree',
-      'ttree',
-      'cbb',
+      'projects',
       'flow',
       'tasks',
       'issues',
@@ -2104,7 +2088,8 @@ describe('7. v2.2.63 CbbShelfView & InsightsView interactive behavior', () => {
       await Promise.resolve();
     });
 
-    await expectTabLabels('[aria-label="洞察子视图"] [role="tab"]', ['问题洞察', '行动建议', '外部情报', '超期催办']);
+    expect(container.querySelector('.ops-topbar-crumb-prefix')?.textContent).toBe('异常监控');
+    await expectTabLabels('[aria-label="异常监控子视图"] [role="tab"]', ['问题洞察', '行动建议', '外部情报', '超期催办']);
     await act(async () => {
       container.querySelector<HTMLButtonElement>('[data-insights-subtab="recommendations"]')!.click();
     });
@@ -2155,8 +2140,8 @@ describe('7. v2.2.63 CbbShelfView & InsightsView interactive behavior', () => {
     expect(container.textContent).toContain('整改中');
   });
 
-  it('Wave 3 wiring: renders 个人工作台 first in IPD Sidebar group, parses query-param deep links, opens Cmd+K palette, and switches PLM substitutes/firmware & Insights/Issues panels', async () => {
-    // 1. Sidebar: 个人工作台 is first in IPD group and fires onSelectNav('workbox')
+  it('Wave 3 wiring: renders 研发项目 first in IPD Sidebar group, parses query-param deep links, opens Cmd+K palette, and switches PLM substitutes/firmware & Insights/Issues panels', async () => {
+    // The standalone workbox hash remains compatible outside the IPD menu.
     const pickedNavs: NavKey[] = [];
     act(() => {
       root.render(
@@ -2169,15 +2154,16 @@ describe('7. v2.2.63 CbbShelfView & InsightsView interactive behavior', () => {
         />,
       );
     });
-    const workboxBtn = container.querySelector<HTMLButtonElement>('button[data-nav="workbox"]');
-    expect(workboxBtn).toBeTruthy();
-    expect(workboxBtn?.textContent).toContain('个人工作台');
+    expect(container.querySelector('[data-nav-group="planning"], [data-nav="workbox"]')).toBeNull();
+    const projectsBtn = container.querySelector<HTMLButtonElement>('button[data-nav="projects"]');
+    expect(projectsBtn).toBeTruthy();
+    expect(projectsBtn?.textContent).toContain('研发项目');
     const ipdGroupLabel = container.querySelector('[data-nav-group="ipd"]');
-    expect(ipdGroupLabel?.nextElementSibling?.querySelector('button')).toBe(workboxBtn);
+    expect(ipdGroupLabel?.nextElementSibling?.querySelector('button')).toBe(projectsBtn);
     act(() => {
-      workboxBtn!.click();
+      projectsBtn!.click();
     });
-    expect(pickedNavs).toEqual(['workbox']);
+    expect(pickedNavs).toEqual(['projects']);
 
     // 2. Deep-link query parameter parsing in readInitialRoute
     const rWorkbox = readInitialRoute(undefined, { pathname: '/rd-workbench', hash: '#workbox' });

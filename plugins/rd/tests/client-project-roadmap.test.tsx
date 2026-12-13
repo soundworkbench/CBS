@@ -2,6 +2,8 @@
 import React from 'react';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { SCOPED_WORKBENCH_CSS } from '../src/client/styles/base.theme';
+import { SCOPED_PLUGIN_OVERRIDES_CSS } from '../src/client/styles/overrides.theme';
 import { ProjectsView } from '../src/client/components/ProjectsView';
 import { createRoadmapTimeline, LINES, placeRoadmapCards } from '../src/client/lib/ipd';
 import type { RdProject, RoadmapItem } from '../src/shared/types';
@@ -46,6 +48,26 @@ afterEach(() => {
 });
 
 describe('project roadmap and list', () => {
+  it('uses one standard pill tablist outside the project card with no line indicator', () => {
+    const props = viewProps();
+    const { container } = render(<ProjectsView {...props} />);
+    const tabs = screen.getByRole('tablist', { name: '研发项目视图' });
+    expect(tabs.matches('.sw-tabs[data-slot="tabs-list"][data-variant="pill"]')).toBe(true);
+    expect(tabs.closest('.cs-sheet-panel')).toBeNull();
+    expect(container.querySelector('.cs-tab-line-ink, .cs-tab-line, .cs-tabs-line')).toBeNull();
+    expect(SCOPED_WORKBENCH_CSS + SCOPED_PLUGIN_OVERRIDES_CSS).not.toMatch(/cs-tabs?-line/);
+    const triggers = screen.getAllByRole('tab');
+    expect(triggers.map(tab => tab.textContent)).toEqual(['发布路线图', '项目清单']);
+    const panel = screen.getByRole('tabpanel', { name: '发布路线图' });
+    expect(panel.contains(container.querySelector('#rmScroll'))).toBe(true);
+    for (const trigger of triggers) {
+      expect(trigger.dataset.slot).toBe('tabs-trigger');
+      expect(trigger.getAttribute('aria-controls')).toBe(panel.id);
+    }
+    fireEvent.keyDown(triggers[1], { key: 'Enter' });
+    expect(props.onChangeProjTab).toHaveBeenCalledExactlyOnceWith('list');
+  });
+
   it('aligns unequal months and distant cards to the same date scale and packs by the rendered width', () => {
     const timeline = createRoadmapTimeline('2032-02-29', ['2030-12-30', '2033-01-01']);
     expect(timeline.months.find((month) => month.current)).toMatchObject({ label: '2032/02', width: 116 });

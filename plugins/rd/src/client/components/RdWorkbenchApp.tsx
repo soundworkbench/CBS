@@ -27,6 +27,7 @@ import { DomainPage } from './TopBar';
 import { useWorkbenchData, useWorkbenchDismissListeners } from './useWorkbenchData';
 import {
   buildSigninRedirectUrl, readInitialRoute,
+  useLegacyRdRedirect,
   useWorkbenchCurrentUser,
   useWorkbenchRouter,
 } from './useWorkbenchRouter';
@@ -77,6 +78,7 @@ export function RdWorkbenchApp({ initialNav, embedded = false }: RdWorkbenchAppP
     // 旧宿主无用户上下文时仍由 auth:check 和 accessProfileMe 核验。
   }
 
+  const redirect = useLegacyRdRedirect(!embedded && !initialNav);
   const shellViewer = useShellViewer();
   const viewer = embedded && !shellViewer && !/^\/rd(?:\/|$)/.test(window.location.pathname)
     ? undefined : shellViewer;
@@ -85,6 +87,7 @@ export function RdWorkbenchApp({ initialNav, embedded = false }: RdWorkbenchAppP
   if (session.apiClient !== apiClient || session.hostId !== hostId || session.viewer !== viewer) {
     setSession({ apiClient, hostId, viewer, revision: session.revision + 1 });
   }
+  if (redirect === '/planning') return <p role="status">正在前往<a href={redirect}>产品规划</a>…</p>;
   if (viewer !== undefined && !confirmedViewer(viewer, hostId)) return null;
   return (
     <ViewerContext.Provider key={session.revision} value={viewer}>

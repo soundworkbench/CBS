@@ -368,8 +368,10 @@ describe('@soundworkbench/plugin-rd Server CJS Runtime', () => {
         expect(bootstrap([role]).domains).toEqual([]);
       }
       expect(bootstrap([]).domains).toEqual([]);
-      await expect(domain.searchAdapter('洞察')).resolves.toEqual([
-        { id: 'rd:insights', label: '洞察', path: '/rd/insights' },
+      await expect(domain.searchAdapter('洞察')).resolves.toEqual([]);
+      await expect(domain.searchAdapter('规划')).resolves.toEqual([]);
+      await expect(domain.searchAdapter('异常监控')).resolves.toEqual([
+        { id: 'rd:insights', label: '异常监控', path: '/rd/insights' },
       ]);
       await expect(domain.pendingCountAdapter()).resolves.toMatchObject({ count: 2 });
 

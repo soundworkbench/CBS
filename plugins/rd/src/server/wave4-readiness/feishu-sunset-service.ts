@@ -446,8 +446,8 @@ export async function getFeishuSunsetReadiness(
     },
     {
       key: 'daily_timesheets',
-      label: '轻量研发日工时覆盖率',
-      description: '研发人员按项目填报日工时与驻场统计，替代飞书工时手工汇总',
+      label: '每日工时覆盖率',
+      description: '研发人员按项目填报每日工时与驻场统计，替代飞书工时手工汇总',
       sourceTable: 'rd_ipd_timesheets',
       dataVerified: tsVerified,
       numerator: timesheetNum,

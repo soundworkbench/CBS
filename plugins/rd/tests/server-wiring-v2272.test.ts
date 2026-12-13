@@ -14,7 +14,7 @@ vi.mock('../src/server/seed', () => ({ seedWorkbenchCollections: vi.fn() }));
 import { ACCESS_CONTROL_TABS } from '../src/client/access-control/AccessControlPanel';
 import { INSIGHTS_SUB_TAB_LABELS } from '../src/client/components/InsightsView';
 import { NAV_GROUPS } from '../src/client/components/Sidebar';
-import { readInitialRoute } from '../src/client/components/useWorkbenchRouter';
+import { legacyRdTarget, readInitialRoute } from '../src/client/components/useWorkbenchRouter';
 import { PLM_PARTS_TAB_LABELS, PLM_TAB_LABELS } from '../src/client/plm/PlmView';
 import { RD_SHELL_DOMAIN, type RdShellRegistry } from '../src/shared/shell-domain';
 import { ACCESS_CONTROL_ACTION_NAMES } from '../src/server/access-control/actions';
@@ -239,7 +239,7 @@ describe('2.2.72 production wiring', () => {
   });
 
   it('keeps menu labels within five characters and resolves shell, legacy and material deep links', () => {
-    expect(NAV_GROUPS.map(({ label }) => label)).toEqual(['洞察', '规划', 'IPD', 'GTM', 'PLM']);
+    expect(NAV_GROUPS.map(({ label }) => label)).toEqual(['异常监控', 'IPD', 'GTM', 'PLM']);
     expect(INSIGHTS_SUB_TAB_LABELS).toEqual({ issues: '问题洞察', recommendations: '行动建议', intel: '外部情报', escalation: '超期催办' });
     const labels = [
       ...NAV_GROUPS.flatMap(({ label, items }) => [label, ...items.map((item) => item.label)]),
@@ -249,8 +249,15 @@ describe('2.2.72 production wiring', () => {
       ...Object.values(PLM_PARTS_TAB_LABELS), '模块说明', '权限与成员',
     ];
     for (const label of labels) expect(Array.from(label).length, label).toBeLessThanOrEqual(5);
+    for (const suffix of ['', '/', '/waist', '/ptree', '/ttree', '/cbb', '/ptree/detail']) {
+      expect(legacyRdTarget('/rd/planning' + suffix)).toBe('/planning');
+    }
+    expect(legacyRdTarget('/rd/ipd/workbox/')).toBe('/rd/ipd/projects');
+    for (const path of ['/planning', '/rd/ipd/projects', '/rd/ipd/workbox-extra', '/rd/insights']) {
+      expect(legacyRdTarget(path)).toBeUndefined();
+    }
     for (const [pathname, nav] of [
-      ['/rd', 'projects'], ['/rd/insights', 'insights'], ['/rd/planning', 'waist'],
+      ['/rd', 'projects'], ['/rd/insights', 'insights'], ['/rd/ipd/workbox', 'projects'],
       ['/rd/ipd', 'projects'], ['/rd/gtm', 'gtm'], ['/rd/plm', 'plm'],
       ['/rd/overview', 'overview'], ['/rd-workbench', 'projects'], ['/rd-workbench/flow', 'flow'],
     ]) expect(readInitialRoute(undefined, { pathname, hash: '' }).nav).toBe(nav);
