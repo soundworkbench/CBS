@@ -1,6 +1,10 @@
 import * as React from 'react'
 import { Button } from './controls'
+import { Tabs, TabsList, TabsTrigger } from './interaction'
 export * from './controls'
+export * from './interaction'
+export * from './feedback'
+export * from './table'
 export * from './content'
 
 export function WorkbenchPageHeader({ title, description, actions }: {
@@ -16,21 +20,23 @@ export function WorkbenchTabs<Key extends string>({ label, items, value, onChang
   label: string; items: readonly { key: Key; label: string }[]; value: Key
   onChange(key: Key): void; disabled?: boolean
 }) {
-  const refs = React.useRef<Array<HTMLButtonElement | null>>([])
-  return <div role="tablist" aria-label={label} className="sw-tabs" data-slot="tabs-list">
-    {items.map((item, index) => <button type="button" role="tab" key={item.key} disabled={disabled}
-      data-slot="tabs-trigger" data-value={item.key} data-state={item.key === value ? 'active' : 'inactive'}
-      ref={node => { refs.current[index] = node }}
-      tabIndex={item.key === value ? 0 : -1} aria-selected={item.key === value}
-      onClick={() => onChange(item.key)} onKeyDown={event => {
-        const next = { ArrowLeft: (index + items.length - 1) % items.length,
-          ArrowRight: (index + 1) % items.length, Home: 0, End: items.length - 1 }[event.key]
-        if (next === undefined) return
-        event.preventDefault()
-        refs.current[next]?.focus()
-        onChange(items[next]!.key)
-      }}>{item.label}</button>)}
-  </div>
+  return <Tabs value={value} onValueChange={onChange}>
+    <TabsList aria-label={label}>
+      {items.map(item => <TabsTrigger key={item.key} value={item.key} disabled={disabled}
+        aria-controls={undefined}
+        onMouseDown={event => {
+          // Focus activates automatic tabs. Avoid a second activation on mouse down.
+          if (event.button === 0 && !event.ctrlKey) {
+            event.preventDefault()
+            event.currentTarget.focus()
+          }
+        }}
+        onClick={event => {
+          // Assistive technology can dispatch a click without a pointer or focus event.
+          if (!event.detail && item.key !== value) onChange(item.key)
+        }}>{item.label}</TabsTrigger>)}
+    </TabsList>
+  </Tabs>
 }
 
 export function WorkbenchLoading({ message }: { message: string }) {

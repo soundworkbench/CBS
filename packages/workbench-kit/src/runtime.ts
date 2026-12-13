@@ -17,6 +17,10 @@ import * as m15 from "@radix-ui/react-scroll-area";
 import * as m16 from "@tanstack/react-table";
 import * as m17 from "sonner";
 
+import * as table from "./table";
+import * as grid from "./grid";
+import * as charts from "./charts";
+
 export const sharedRuntime = {
   "@soundworkbench/workbench-kit": m0,
   "@soundworkbench/workbench-kit/patterns": m1,
@@ -36,4 +40,7 @@ export const sharedRuntime = {
   "@radix-ui/react-scroll-area": m15,
   "@tanstack/react-table": m16,
   "sonner": m17,
+  "@soundworkbench/workbench-kit/table": table,
+  "@soundworkbench/workbench-kit/grid": grid,
+  "@soundworkbench/workbench-kit/charts": charts,
 } as const;

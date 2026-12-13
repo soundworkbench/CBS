@@ -33,32 +33,39 @@ test('permits synthetic fixtures, public dependencies and runtime references', (
   }
 });
 
+test('allows the exact GitHub Web Flow address while rejecting other email addresses', () => {
+  const github = '@' + 'github.com';
+  assert.deepEqual(inspect('noreply' + github), []);
+  for (const email of ['someone' + github, 'team-noreply' + github, 'noreply' + github + '.invalid',
+    'person' + '@mail.invalid']) {
+    assert.deepEqual(inspect(email), ['email']);
+  }
+});
+
 test('neutral sources reject unknown deployment hosts without a private-name denylist', () => {
   assert(inspect('https://' + 'internal.invalid', { neutral: true }).includes('non-public-domain'));
   assert.deepEqual(inspect('https://' + 'internal.invalid'), []);
 });
 
-test('scans tracked text and archive contents and rejects symlinks', () => {
+test('scans tracked text and rejects symlinks', async () => {
   const root = mkdtempSync(path.join(tmpdir(), 'hygiene-test-'));
   const git = (...args) => execFileSync('git', args, { cwd: root, stdio: 'pipe' });
   try {
     git('init', '--quiet');
     writeFileSync(path.join(root, 'fixture.txt'), 'ghp_' + 'a'.repeat(36));
-    execFileSync('tar', ['-czf', path.join(root, 'fixture.tgz'), '-C', root, 'fixture.txt']);
-    git('add', 'fixture.txt', 'fixture.tgz');
-    const result = scanTracked(root);
-    assert.equal(result.files, 2);
-    assert.equal(result.findings.filter(({ rule }) => rule === 'api-token').length, 2);
-    assert(result.findings.some(({ path: file }) => file.includes('!/fixture.txt')));
+    git('add', 'fixture.txt');
+    const result = await scanTracked(root);
+    assert.equal(result.files, 1);
+    assert.equal(result.findings.filter(({ rule }) => rule === 'api-token').length, 1);
     symlinkSync('fixture.txt', path.join(root, 'link'));
     git('add', 'link');
-    assert.throws(() => scanTracked(root), /Only regular tracked files/);
+    await assert.rejects(scanTracked(root), /Only regular tracked files/);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
 });
 
-test('rejects binary archive members instead of silently skipping their contents', () => {
+test('rejects archives outside the plugin contract', async () => {
   const root = mkdtempSync(path.join(tmpdir(), 'hygiene-binary-test-'));
   try {
     execFileSync('git', ['init', '--quiet'], { cwd: root });
@@ -66,7 +73,7 @@ test('rejects binary archive members instead of silently skipping their contents
     writeFileSync(fixture, 'ghp_' + 'a'.repeat(36) + '\0');
     execFileSync('tar', ['-czf', path.join(root, 'fixture.tgz'), '-C', root, 'fixture.txt']);
     rmSync(fixture);
-    assert.throws(() => scanTracked(root), /Unexpected binary archive member/);
+    await assert.rejects(scanTracked(root), /Unexpected public archive path/);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -75,6 +82,7 @@ test('rejects binary archive members instead of silently skipping their contents
 test('allows only the upstream namespace and component docs, not deployment hosts', () => {
   for (const [base, allowed, other] of [
     ['http://' + 'www.w3.org', '/2000/svg', '/2000/svg/x'],
+    ['http://' + 'www.w3.org', '/1999/xhtml', '/1999/xhtml/other'],
     ['https://' + 'radix-ui.com', '/primitives/docs/components/dialog', '/deployment'],
   ]) {
     assert.deepEqual(inspect(base + allowed, { neutral: true }), []);
