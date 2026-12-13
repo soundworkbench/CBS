@@ -439,7 +439,7 @@ export function Plm3dViewerModal({
 
   const modalContent = (
     <div
-      className="cry-rd-root plm-3d-backdrop"
+      className="sw-workbench-root cry-rd-root plm-3d-backdrop"
       data-theme={isDark ? 'dark' : 'light'}
       data-plm-3d-modal={file.fileId}
       role="dialog"

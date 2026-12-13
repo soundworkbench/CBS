@@ -48,6 +48,7 @@ export interface PlmCadVaultProps {
   subTab: PlmVaultSubTab;
   vaultView?: PlmVaultView;
   onVaultViewChange?: (view: PlmVaultView) => void;
+  uploadAction?: React.ReactNode;
   searchQuery: string;
   onSearchChange?: (q: string) => void;
   busyFileKey: string | null;
@@ -111,6 +112,7 @@ export function PlmCadVault({
   subTab,
   vaultView: controlledVaultView,
   onVaultViewChange,
+  uploadAction,
   searchQuery,
   onSearchChange,
   busyFileKey,
@@ -189,8 +191,28 @@ export function PlmCadVault({
     [parts],
   );
 
+  const viewToggle = (
+    <div className="plm-seg-inline">
+      <button
+        type="button"
+        className={`plm-seg-btn ${vaultView === 'files' ? 'is-active' : ''}`}
+        onClick={() => setVaultView('files')}
+      >
+        电子仓文件
+      </button>
+      <button
+        type="button"
+        className={`plm-seg-btn ${vaultView === 'locks' ? 'is-active' : ''}`}
+        onClick={() => setVaultView('locks')}
+      >
+        检入锁
+        {checkedOutCount > 0 && <span> ({checkedOutCount})</span>}
+      </button>
+    </div>
+  );
+
   return (
-    <section className="cs-sheet-panel cs-enter" data-plm-panel="cad">
+    <section className="cs-sheet-panel cs-enter border-border" data-plm-panel="cad">
       {/* 3-Way Sub-Pill: 受控电子仓 | 外发受控包 | CAD 集成桥 */}
       <div className="plm-bar plm-bar--subhead">
         <div className="plm-bar-left">
@@ -230,10 +252,7 @@ export function PlmCadVault({
         </div>
 
         <div className="plm-bar-right" style={{ gap: 8 }}>
-          {subTab !== 'bridge' &&
-            subTab !== 'drawing_packages' &&
-            subTab !== 'drawing_diff' &&
-            subTab !== 'doc_templates' &&
+          {(subTab === 'packages' || (subTab === 'vault' && vaultView === 'locks')) &&
             onSearchChange && (
             <input
               id="plmVaultSearch"
@@ -245,25 +264,7 @@ export function PlmCadVault({
               onChange={(e) => onSearchChange(e.target.value)}
             />
           )}
-          {subTab === 'vault' && (
-            <div className="plm-seg-inline">
-              <button
-                type="button"
-                className={`plm-seg-btn ${vaultView === 'files' ? 'is-active' : ''}`}
-                onClick={() => setVaultView('files')}
-              >
-                电子仓文件
-              </button>
-              <button
-                type="button"
-                className={`plm-seg-btn ${vaultView === 'locks' ? 'is-active' : ''}`}
-                onClick={() => setVaultView('locks')}
-              >
-                检入锁
-                {checkedOutCount > 0 && <span> ({checkedOutCount})</span>}
-              </button>
-            </div>
-          )}
+          {subTab === 'vault' && vaultView === 'locks' && viewToggle}
         </div>
       </div>
 
@@ -446,6 +447,8 @@ export function PlmCadVault({
           onVaultTotalChange={handleVaultTotalChange}
           releasePkgs={releasePkgs}
           searchQuery={searchQuery}
+          onSearchChange={onSearchChange}
+          fileActions={<>{viewToggle}{uploadAction}</>}
           loading={loading}
           onRefreshVault={onRefreshVault}
           onFileUpdated={onVaultFileUpdated}

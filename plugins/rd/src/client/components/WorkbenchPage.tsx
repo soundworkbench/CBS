@@ -1,6 +1,13 @@
 import React from 'react';
 import { WorkbenchPageHeader } from '@soundworkbench/workbench-kit/patterns';
 
+const HasPageTitle = React.createContext(false);
+
+// Blocks may also mount without the workbench page that normally owns the heading.
+export function StandaloneHeading({ title }: { title: string }) {
+  return React.useContext(HasPageTitle) ? null : <WorkbenchPageHeader title={title} />;
+}
+
 const PageHeaderSlots = React.createContext<{ navigation?: React.ReactNode; actions?: React.ReactNode }>({});
 
 export function TimesheetHeading({ title, description, children }: {
@@ -85,7 +92,7 @@ export function WorkbenchPage({
         {inset && title && (
           <WorkbenchPageHeader title={title} actions={<>{controls}{actions}</>} />
         )}
-        {children}
+        <HasPageTitle.Provider value={Boolean(title)}>{children}</HasPageTitle.Provider>
       </main>
     </>
   );

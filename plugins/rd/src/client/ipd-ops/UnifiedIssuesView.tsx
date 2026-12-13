@@ -1,3 +1,6 @@
+import { StandaloneHeading } from '../components/WorkbenchPage';
+import { useListPage } from '../ui/useListPage';
+import { WorkbenchDataTableToolbar } from '@soundworkbench/workbench-kit/patterns';
 import { errorText } from '../api/feedback';
 import { TabList } from '../ui/TabList';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -37,7 +40,6 @@ import {
   IPD_OPS_TOKENS,
   NEUTRAL_BORDER,
   PRIMARY_BTN_STYLE,
-  StatMetric,
 } from './sharedStyles';
 
 export type { IssueProjectOption };
@@ -222,12 +224,18 @@ export function UnifiedIssuesView({
     });
   };
 
+  const { rows, pagination } = useListPage(filteredItems, '研发问题分页', JSON.stringify(savedFilters));
+
   const toggleSelectAll = () => {
-    if (filteredItems.length > 0 && filteredItems.every((it) => selectedIds.has(it.id))) {
-      setSelectedIds(new Set());
-    } else {
-      setSelectedIds(new Set(filteredItems.map((it) => it.id)));
-    }
+    setSelectedIds(previous => {
+      const next = new Set(previous);
+      const clear = rows.every(row => previous.has(row.id));
+      for (const row of rows) {
+        if (clear) next.delete(row.id);
+        else next.add(row.id);
+      }
+      return next;
+    });
   };
 
   const openDetail = (issue: IpdIssueRecord) => {
@@ -339,74 +347,19 @@ export function UnifiedIssuesView({
 
   return (
     <section style={CONTAINER_STYLE} data-ipd-ops-view="unified-issues">
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
-        <div>
-          <h2 style={{ margin: 0, fontSize: 16, fontWeight: 600 }}>统一研发问题与缺陷</h2>
-          <div style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary, marginTop: 2 }}>
-            收口硬件试产问题、软研缺陷、IPD+PLM 统一缺陷桥接与飞书双工审批追踪
-          </div>
-        </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-          <TabList
-            aria-label="问题协同子视图"
-            style={{
-              display: 'inline-flex',
-              padding: 3,
-              borderRadius: 8,
-              border: NEUTRAL_BORDER,
-              background: IPD_OPS_TOKENS.surfaceMuted,
-              gap: 2,
-            }}
-          >
-            {(
-              [
-                { key: 'ipd', label: '问题池' },
-                { key: 'unified_defects', label: '缺陷桥接' },
-                { key: 'feishu_approvals', label: '飞书审批' },
-              ] as const
-            ).map((tab) => {
-              const active = subTab === tab.key;
-              return (
-                <button
-                  key={tab.key}
-                  type="button"
-                  role="tab"
-                  aria-selected={active}
-                  data-issues-subtab={tab.key}
-                  onClick={() => setSubTab(tab.key)}
-                  style={{
-                    height: 28,
-                    padding: '0 10px',
-                    borderRadius: 6,
-                    border: 'none',
-                    background: active ? IPD_OPS_TOKENS.surface : 'transparent',
-                    color: active ? IPD_OPS_TOKENS.textPrimary : IPD_OPS_TOKENS.textSecondary,
-                    fontSize: 12,
-                    fontWeight: active ? 600 : 500,
-                    cursor: 'pointer',
-                  }}
-                >
-                  {tab.label}
-                </button>
-              );
-            })}
-          </TabList>
-          {subTab === 'ipd' && (
-            <button
-              type="button"
-              style={PRIMARY_BTN_STYLE}
-              data-action="open-new-issue"
-              onClick={() => {
-                setDrawerError(null);
-                setCreateOpen(true);
-              }}
-            >
-              <Plus size={14} />
-              登记问题
-            </button>
-          )}
-        </div>
-      </div>
+      <StandaloneHeading title="问题与缺陷" />
+      <TabList aria-label="问题协同子视图" data-variant="pill">
+        {([
+          { key: 'ipd', label: '问题池' },
+          { key: 'unified_defects', label: '缺陷桥接' },
+          { key: 'feishu_approvals', label: '飞书审批' },
+        ] as const).map(tab => (
+          <button key={tab.key} type="button" role="tab" aria-selected={subTab === tab.key}
+            data-issues-subtab={tab.key} onClick={() => setSubTab(tab.key)}>
+            {tab.label}
+          </button>
+        ))}
+      </TabList>
 
       {subTab === 'unified_defects' ? (
         <div data-unified-defect-board-mount="true">
@@ -417,18 +370,46 @@ export function UnifiedIssuesView({
           <FeishuApprovalLogPanel />
         </div>
       ) : (
-        <>
-          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-            <StatMetric label="问题总数" value={data?.total ?? 0} />
-            <StatMetric label="未闭环" value={data?.openCount ?? 0} tone="warning" />
-            <StatMetric label="S0 / S1 高危未闭环" value={data?.criticalOpenCount ?? 0} tone="danger" />
-          </div>
-
-          <SavedViewsBar
-            scope="issues"
-            currentFilters={savedFilters}
-            activeViewId={activeSavedViewId}
-            onApplyView={handleApplySavedView}
+        <div className="cs-sheet-panel rd-list-card border-border">
+          <WorkbenchDataTableToolbar
+            search={{
+              'aria-label': '搜索研发问题', placeholder: '搜索编号、标题、产品编码…',
+              value: query, onChange: event => setQuery(event.target.value),
+            }}
+            filters={<IssuesFilterBar
+              data={data}
+              sourceFilter={sourceFilter}
+              severityFilter={severityFilter}
+              onChangeSource={setSourceFilter}
+              onChangeSeverity={setSeverityFilter}
+            />}
+            actions={<>
+              <SavedViewsBar
+                scope="issues"
+                currentFilters={savedFilters}
+                activeViewId={activeSavedViewId}
+                onApplyView={handleApplySavedView}
+              />
+              <button
+                type="button"
+                style={PRIMARY_BTN_STYLE}
+                data-action="open-new-issue"
+                onClick={() => {
+                  setDrawerError(null);
+                  setCreateOpen(true);
+                }}
+              >
+                <Plus size={14} />
+                登记问题
+              </button>
+            </>}
+            summary={<>
+              <span>问题总数 {data?.total ?? 0}</span>
+              <span>未闭环 {data?.openCount ?? 0}</span>
+              <span>S0 / S1 高危未闭环 {data?.criticalOpenCount ?? 0}</span>
+              <span>筛选后 {filteredItems.length} 条</span>
+            </>}
+            pagination={pagination}
           />
 
           <BulkActionBar
@@ -447,8 +428,8 @@ export function UnifiedIssuesView({
               style={{
                 padding: '10px 12px',
                 border: NEUTRAL_BORDER,
-                borderRadius: 8,
-                background: 'var(--cs-danger-bg)',
+                borderRadius: 'var(--radius)',
+                background: 'color-mix(in srgb, var(--destructive) 10%, var(--card))',
                 color: IPD_OPS_TOKENS.danger,
                 fontSize: 12.5,
               }}
@@ -457,25 +438,15 @@ export function UnifiedIssuesView({
             </div>
           ) : null}
 
-          <IssuesFilterBar
-            data={data}
-            sourceFilter={sourceFilter}
-            severityFilter={severityFilter}
-            query={query}
-            onChangeSource={setSourceFilter}
-            onChangeSeverity={setSeverityFilter}
-            onChangeQuery={setQuery}
-          />
-
           <IpdIssuesTable
             loading={loading}
-            items={filteredItems}
+            items={rows}
             selectedIds={selectedIds}
             onToggleSelect={toggleSelect}
             onToggleSelectAll={toggleSelectAll}
             onOpenDetail={openDetail}
           />
-        </>
+        </div>
       )}
 
       <IssueCreateDrawer

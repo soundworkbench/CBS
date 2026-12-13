@@ -11,7 +11,6 @@ import {
   type IpdTaskTreeNode,
 } from '../../shared/ipd-ops/index';
 import {
-  CARD_STYLE,
   IPD_OPS_TOKENS,
   NEUTRAL_BORDER,
   SECONDARY_BTN_STYLE,
@@ -65,7 +64,7 @@ export function TaskWbsTable({
     visibleRows.length > 0 && visibleRows.every((r) => selectedIds.has(r.id));
 
   return (
-    <ScrollableTable label="研发任务表" style={{ ...CARD_STYLE }}>
+    <ScrollableTable label="研发任务表">
       <table style={{ width: '100%', borderCollapse: 'collapse' }} data-ipd-ops-table="tasks" aria-busy={loading}>
         <thead>
           <tr>

@@ -262,6 +262,29 @@ export function PlmView({
     ws.loadVaultData,
   ]);
 
+  const partRequest = canWrite && ws.tab === 'parts' && !selectorOpen && !partSapCode && (
+    <button
+      type="button"
+      className="cs-btn cs-btn--primary"
+      data-plm-drawer-trigger="true"
+      data-plm-open-part-request="true"
+      onClick={() => ws.setActiveDrawer({ kind: 'part_request' })}
+    >
+      新料查重申请
+    </button>
+  );
+  const vaultUpload = canWrite && ws.tab === 'cad' && ws.vaultSubTab === 'vault' && (
+    <button
+      type="button"
+      className="cs-btn cs-btn--primary"
+      data-plm-drawer-trigger="true"
+      data-plm-vault-upload-btn="true"
+      onClick={() => ws.setActiveDrawer({ kind: 'vault_upload' })}
+    >
+      + 上传受控文件
+    </button>
+  );
+
   const selectedSap = ws.activeDrawer?.kind === 'part' ? ws.activeDrawer.sap : null;
   const selectedEcnId = ws.activeDrawer?.kind === 'ecn' ? ws.activeDrawer.id : null;
   const selectedEcrNo = ws.activeDrawer?.kind === 'ecr' ? ws.activeDrawer.ecrNo : null;
@@ -277,17 +300,6 @@ export function PlmView({
         contentRef={contentRef}
         actions={<>
           <CommandPaletteTrigger onOpen={onOpenCommandPalette} />
-          {canWrite && ws.tab === 'parts' && !selectorOpen && !partSapCode && (
-            <button
-              type="button"
-              className="cs-btn cs-btn--primary"
-              data-plm-drawer-trigger="true"
-              data-plm-open-part-request="true"
-              onClick={() => ws.setActiveDrawer({ kind: 'part_request' })}
-            >
-              新料查重申请
-            </button>
-          )}
           {canWrite && ws.tab === 'bom' && ws.ebomSourceMode === 'sap' && (
             <button
               type="button"
@@ -323,17 +335,7 @@ export function PlmView({
               + 发起工程变更
             </button>
           )}
-          {canWrite && ws.tab === 'cad' && ws.vaultSubTab === 'vault' && (
-            <button
-              type="button"
-              className="cs-btn cs-btn--primary"
-              data-plm-drawer-trigger="true"
-              data-plm-vault-upload-btn="true"
-              onClick={() => ws.setActiveDrawer({ kind: 'vault_upload' })}
-            >
-              + 上传受控文件
-            </button>
-          )}
+          {ws.vaultView === 'locks' && vaultUpload}
           {canWrite && ws.tab === 'cad' && ws.vaultSubTab === 'packages' && (
             <button
               type="button"
@@ -466,7 +468,7 @@ export function PlmView({
               partsMode={onShowParts ? partsMode : undefined}
               onOpenPartDetail={onOpenPartDetail ? openPartDetail : undefined}
               onSelectPartSap={ws.openPartSapDrawer}
-              onOpenPartRequest={() => ws.setActiveDrawer({ kind: 'part_request' })}
+              partRequest={partRequest}
               onOpenBaselineFreeze={canWrite ? () => ws.setActiveDrawer({ kind: 'baseline', mode: 'freeze' }) : undefined}
               onOpenBaselineDiff={() => ws.setActiveDrawer({ kind: 'baseline', mode: 'diff' })}
               onOpenCadImport={() => ws.setActiveDrawer({ kind: 'cad_import' })}
@@ -495,6 +497,7 @@ export function PlmView({
 
         {ws.tab === 'cad' && (
           <PlmCadVault
+            uploadAction={vaultUpload}
             parts={ws.parts}
             vaultFiles={ws.vaultFiles}
             vaultTotal={ws.vaultTotal}

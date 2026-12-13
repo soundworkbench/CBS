@@ -1,3 +1,5 @@
+import { PlmServerTable } from './PlmServerTable';
+import { WorkbenchDataTableToolbar, type WorkbenchColumn } from '@soundworkbench/workbench-kit/patterns';
 import React, { useState } from 'react';
 import type { PlmBomEnrichedRow, PlmPart } from '../../shared/plm/index.js';
 import { RD_PART_MASTER_EDIT_ROLES } from '../../shared/part-master/index.js';
@@ -127,7 +129,7 @@ export function PlmEbomGridTable({
                   data-plm-bom-row={row.sap}
                   data-plm-diff={row.diff}
                   data-plm-bom-match={match}
-                  style={match ? { background: 'var(--cs-selected)' } : undefined}
+                  style={match ? { background: 'var(--accent)' } : undefined}
                   onClick={openPart}
                 >
                   <td>
@@ -201,10 +203,11 @@ export function PlmEbomGridTable({
   );
 }
 
-/**
- * Clean Material Master Grid presentation seam — ready for AG Grid Community adoption.
- */
 export interface PlmPartsMasterTableProps {
+  searchQuery?: string;
+  onSearchChange?: (query: string) => void;
+  filters?: React.ReactNode;
+  actions?: React.ReactNode;
   partItems: PlmPart[];
   partsLoading: boolean;
   partsError: string | null;
@@ -223,6 +226,10 @@ export interface PlmPartsMasterTableProps {
 }
 
 export function PlmPartsMasterTable({
+  searchQuery = '',
+  onSearchChange,
+  filters,
+  actions,
   partItems,
   partsLoading,
   partsError,
@@ -242,30 +249,93 @@ export function PlmPartsMasterTable({
   const canEditPartMaster = useWorkbenchRoleAccess(RD_PART_MASTER_EDIT_ROLES);
   const [bulkImportOpen, setBulkImportOpen] = useState(false);
 
+  const selectPart = (part: PlmPart) => onSelectPart(part, { hasSubBom: Boolean(part.hasBom) });
+  const columns: WorkbenchColumn<PlmPart>[] = [
+    { key: 'sap', header: 'SAP 料号', cell: p => <span className="plm-code">{p.sap}</span> },
+    { key: 'name', header: '物料名称', cell: p => <>
+      <button type="button" className="plm-part-name rd-row-link" title={p.name}
+        onClick={event => { event.stopPropagation(); selectPart(p); }}>
+        {p.name}
+      </button>
+      {p.spec && p.spec !== p.name && <small className="plm-muted" title={p.spec}>{p.spec}</small>}
+    </> },
+    { key: 'productType', header: 'SAP 类型', cell: p => {
+      const type = getSapTypeMeta(p.productType);
+      return type ? <span className={type.className}>{type.code}</span> : <span className="plm-tool">{p.tool}</span>;
+    } },
+    { key: 'unit', header: '基本单位', cell: p => <span className="plm-qty">{p.baseUnit || p.unit || '—'}</span> },
+    { key: 'plants', header: '工厂代码', cell: p => <span className="plm-code">{p.plants?.join(', ') || '—'}</span> },
+    { key: 'hasBom', header: 'BOM', cell: p => p.hasBom ? (
+      <button type="button" className="plm-bom-jump-btn" data-plm-jump-bom={p.sap}
+        title={`展开 ${p.sap} 的多级 EBOM`} onClick={event => {
+          event.stopPropagation();
+          onJumpToBom({ productId: p.sap, plant: p.plants?.[0], label: p.name });
+        }}>
+        有 BOM ↗
+      </button>
+    ) : <span className="plm-muted">—</span> },
+    { key: 'sapSyncStatus', header: 'SAP 同步状态', cell: p => <span className="plm-muted">{p.sapSyncStatus}</span> },
+  ];
+  if (onOpenPartDetail) columns.push({
+    key: 'detail', header: '详情', cell: p => (
+      <button type="button" className="cs-btn cs-btn--secondary plm-btn-xs"
+        onClick={event => { event.stopPropagation(); onOpenPartDetail(p.sap); }}>
+        进入详情页 ↗
+      </button>
+    ),
+  });
+
   return (
     <>
-      <div
-        className="plm-bar"
-        data-plm-parts-enrich-toolbar="true"
-        style={{ paddingTop: 4, paddingBottom: 8 }}
-      >
-        <div className="plm-bar-left">
-          <span className="plm-muted" style={{ fontSize: 12 }}>
-            SAP 骨干字段只读同步 · PLM 工程主数据支持在线维护与批量富化
-          </span>
-        </div>
-        {canEditPartMaster && (
-          <div className="plm-bar-right">
-            <button
-              type="button"
-              className="cs-btn cs-btn--secondary plm-btn-sm"
-              data-plm-open-bulk-enrich="true"
-              onClick={() => setBulkImportOpen(true)}
-            >
-              批量富化导入
-            </button>
-          </div>
-        )}
+      <div data-plm-parts-enrich-toolbar="true">
+        <WorkbenchDataTableToolbar
+          search={onSearchChange && {
+            id: 'plmPartsSearch', 'aria-label': '搜索物料主数据', placeholder: '搜索 SAP 料号 / 名称 / 规格…',
+            value: searchQuery, onChange: event => onSearchChange(event.target.value),
+          }}
+          filters={filters}
+          actions={<>
+            {canEditPartMaster && (
+              <button type="button" className="cs-btn cs-btn--secondary plm-btn-sm"
+                data-plm-open-bulk-enrich="true" onClick={() => setBulkImportOpen(true)}>
+                批量富化导入
+              </button>
+            )}
+            {actions}
+          </>}
+          summary={<>
+            <span data-plm-parts-total="true">
+              {partsLoading && '检索中…'}共 <strong>{formatCount(totalParts)}</strong> 条物料
+              {totalParts > 0 && ` · 当前第 ${formatCount(pageStart)}–${formatCount(pageEnd)} 条`}
+            </span>
+            <span>SAP 骨干字段只读同步 · PLM 工程主数据支持在线维护与批量富化</span>
+          </>}
+          pagination={
+            <div className="plm-pagination-controls" data-plm-parts-pagination="true">
+              <button
+                type="button"
+                className="cs-btn cs-btn--secondary plm-btn-sm"
+                data-plm-page-prev="true"
+                disabled={currentPage <= 1 || partsLoading}
+                onClick={onPrevPage}
+              >
+                上一页
+              </button>
+              <span className="plm-pagination-page">
+                第 {formatCount(currentPage)} / {formatCount(totalPages)} 页
+              </span>
+              <button
+                type="button"
+                className="cs-btn cs-btn--secondary plm-btn-sm"
+                data-plm-page-next="true"
+                disabled={currentPage >= totalPages || partsLoading}
+                onClick={onNextPage}
+              >
+                下一页
+              </button>
+            </div>
+          }
+        />
       </div>
 
       {canEditPartMaster && bulkImportOpen && <PartBulkImportModal
@@ -289,147 +359,13 @@ export function PlmPartsMasterTable({
         </div>
       )}
 
-      <div
-        className="cs-table-wrap"
-        style={{
-          opacity: partsLoading && partItems.length > 0 ? 0.65 : 1,
-          transition: 'opacity 140ms ease',
-        }}
-      >
-        <table className="cs-table" data-plm-table="parts">
-          <thead>
-            <tr>
-              <th>SAP 料号</th>
-              <th>物料名称</th>
-              <th>SAP 类型</th>
-              <th>基本单位</th>
-              <th>工厂代码</th>
-              <th>BOM</th>
-              <th>SAP 同步状态</th>
-              {onOpenPartDetail && <th>详情</th>}
-            </tr>
-          </thead>
-          <tbody>
-            {partsLoading && partItems.length === 0 ? (
-              <tr>
-                <td colSpan={onOpenPartDetail ? 8 : 7} className="plm-empty">
-                  正在检索物料主数据…
-                </td>
-              </tr>
-            ) : partItems.length === 0 ? (
-              <tr>
-                <td colSpan={onOpenPartDetail ? 8 : 7} className="plm-empty">
-                  未找到匹配物料
-                </td>
-              </tr>
-            ) : (
-              partItems.map((p) => {
-                const isSelected = selectedSap === p.sap;
-                const sapType = getSapTypeMeta(p.productType);
-                const plantText = p.plants && p.plants.length > 0 ? p.plants.join(', ') : '—';
-                return (
-                  <tr
-                    key={p.sap}
-                    className={`is-click ${isSelected ? 'plm-row-selected' : ''}`}
-                    data-plm-part-row={p.sap}
-                    onClick={() => onSelectPart(p, { hasSubBom: Boolean(p.hasBom) })}
-                  >
-                    <td>
-                      <span className="plm-code">{p.sap}</span>
-                    </td>
-                    <td>
-                      <strong className="plm-part-name" title={p.name}>
-                        {p.name}
-                      </strong>
-                      {p.spec && p.spec !== p.name && (
-                        <small className="plm-muted" title={p.spec}>
-                          {p.spec}
-                        </small>
-                      )}
-                    </td>
-                    <td>
-                      {sapType ? (
-                        <span className={sapType.className}>{sapType.code}</span>
-                      ) : (
-                        <span className="plm-tool">{p.tool}</span>
-                      )}
-                    </td>
-                    <td className="plm-qty">{p.baseUnit || p.unit || '—'}</td>
-                    <td>
-                      <span className="plm-code">{plantText}</span>
-                    </td>
-                    <td>
-                      {p.hasBom ? (
-                        <button
-                          type="button"
-                          className="plm-bom-jump-btn"
-                          data-plm-jump-bom={p.sap}
-                          title={`展开 ${p.sap} 的多级 EBOM`}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onJumpToBom({
-                              productId: p.sap,
-                              plant: p.plants?.[0],
-                              label: p.name,
-                            });
-                          }}
-                        >
-                          有 BOM ↗
-                        </button>
-                      ) : (
-                        <span className="plm-muted">—</span>
-                      )}
-                    </td>
-                    <td className="plm-muted">{p.sapSyncStatus}</td>
-                    {onOpenPartDetail && (
-                      <td>
-                        <button type="button" className="cs-btn cs-btn--secondary plm-btn-xs"
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            onOpenPartDetail(p.sap);
-                          }}
-                        >
-                          进入详情页 ↗
-                        </button>
-                      </td>
-                    )}
-                  </tr>
-                );
-              })
-            )}
-          </tbody>
-        </table>
-      </div>
-
-      <div className="plm-pagination" data-plm-parts-pagination="true">
-        <span>
-          共 <strong>{formatCount(totalParts)}</strong> 条物料
-          {totalParts > 0 && ` · 当前第 ${formatCount(pageStart)}–${formatCount(pageEnd)} 条`}
-        </span>
-        <div className="plm-pagination-controls">
-          <button
-            type="button"
-            className="cs-btn cs-btn--secondary plm-btn-sm"
-            data-plm-page-prev="true"
-            disabled={currentPage <= 1 || partsLoading}
-            onClick={onPrevPage}
-          >
-            上一页
-          </button>
-          <span className="plm-pagination-page">
-            第 {formatCount(currentPage)} / {formatCount(totalPages)} 页
-          </span>
-          <button
-            type="button"
-            className="cs-btn cs-btn--secondary plm-btn-sm"
-            data-plm-page-next="true"
-            disabled={currentPage >= totalPages || partsLoading}
-            onClick={onNextPage}
-          >
-            下一页
-          </button>
-        </div>
-      </div>
+      <PlmServerTable<PlmPart>
+        name="parts" label="物料主数据" rows={partItems} rowKey={p => p.sap}
+        loading={partsLoading} empty={partsLoading ? '正在检索物料主数据…' : '未找到匹配物料'}
+        selected={p => selectedSap === p.sap}
+        onSelect={selectPart}
+        columns={columns}
+      />
     </>
   );
 }

@@ -176,6 +176,7 @@
     "shared-plm-client-types": "src/client/compiled/shared-plm-client-types.js",
     "shared-plm-cross-link-card": "src/client/compiled/shared-plm-cross-link-card.js",
     "shared-plm-ebom-mode-section": "src/client/compiled/shared-plm-ebom-mode-section.js",
+    "shared-plm-server-table": "src/client/compiled/shared-plm-server-table.js",
     "shared-quality-bulk-import-modal": "src/client/compiled/shared-quality-bulk-import-modal.js",
     "shared-quality-shared": "src/client/compiled/shared-quality-shared.js",
     "shared-rd-select": "src/client/compiled/shared-rd-select.js",

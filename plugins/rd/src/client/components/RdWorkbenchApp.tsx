@@ -461,7 +461,7 @@ function RdWorkbenchView({
 
   if (redirectingAuth || authRequired) {
     return (
-      <div className="sw-rd-root cry-rd-root" data-theme={shellTheme}>
+      <div className="sw-workbench-root sw-rd-root cry-rd-root" data-theme={shellTheme}>
         <div className="rd-auth-shell">
           <div className="rd-auth-card">
             <h2 className="rd-auth-title">示例研发工作台</h2>
@@ -512,7 +512,7 @@ function RdWorkbenchView({
   );
 
   return <OverlayHostContext.Provider value={overlayHost}>
-    <div ref={setRootElement} data-theme={shellTheme} className={`sw-rd-root cry-rd-root ${embedded ? 'sw-rd-embedded cry-rd-embedded' : ''}`}>
+    <div ref={setRootElement} data-theme={shellTheme} className={`sw-workbench-root sw-rd-root cry-rd-root ${embedded ? 'sw-rd-embedded cry-rd-embedded' : ''}`}>
       <div
         className={`cs-app ${mobileNavOpen && !inInset ? 'is-mobile-nav' : ''}`}
         id="csApp"
