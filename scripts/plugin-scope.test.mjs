@@ -20,5 +20,5 @@ test('plugin changes select each matching workspace once, including new plugins'
 
 test('planned business plugin directories fan out independently', () => {
   const plans = ['rd', 'planning', 'hub', 'insights'].map(name => 'plugins/' + name);
-  for (const dir of plans) assert.deepEqual(selectPlugins([dir + '/src/page.tsx'], [...allPlugins, ...plans]), [dir]);
+  for (const dir of plans) assert.deepEqual(selectPlugins([dir + '/src/page.tsx'], [...new Set([...allPlugins, ...plans])]), [dir]);
 });

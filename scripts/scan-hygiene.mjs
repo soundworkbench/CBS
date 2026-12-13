@@ -22,8 +22,10 @@ const emails = /(?<![A-Za-z0-9._%+-])[A-Za-z0-9][A-Za-z0-9._%+-]*@[A-Za-z0-9.-]+
 const allowedEmail = /@(?:example\.(?:com|org|net)|test\.local|users\.noreply\.github\.com)$/i;
 
 export function inspect(text, { neutral = false } = {}) {
-  // Namespace and diagnostic link in Lucide and Radix, not deployment hosts.
+  // Exact public schema identifiers and library diagnostics only.
+  const references = /^(?:http:\/\/(?:schemas\.openxmlformats\.org\/(?:officeDocument\/2006\/relationships(?:\/(?:styles|sharedStrings|worksheet))?|package\/2006\/(?:content-types|relationships)|spreadsheetml\/2006\/main)|json-schema\.org\/(?:draft-07\/)?schema#?|\[\$\{[\w$]+(?:\.value)?\}\])|https:\/\/open\.feishu\.cn\/open-apis(?:\/auth\/v3\/tenant_access_token\/internal)?)(?=["'\x60\s]|$)/;
   const domains = [...text.matchAll(/https?:\/\/([^\s/"'<>`]+)/g)].filter(match =>
+    !references.test(text.slice(match.index)) &&
     !/^http:\/\/www\.w3\.org\/2000\/svg(?=["'\s]|$)/.test(text.slice(match.index)) &&
     !/^https:\/\/radix-ui\.com\/primitives\/docs\/components\/(?:dialog|\$\{[a-zA-Z_$][\w$]*\.docsSlug\})(?=["'\x60\s]|$)/.test(text.slice(match.index))
   ).map(([, host]) =>

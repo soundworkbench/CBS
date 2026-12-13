@@ -1,0 +1,146 @@
+import { z } from 'zod';
+import { ARCHITECTURE_VIEWS } from '../../shared/legacy/architecture-version';
+import { CATALOG_LINES } from '../../shared/legacy/catalog-version';
+import { planningRoles } from '../../shared/workbench';
+import type { Database } from '../database';
+import type { PlanningReferences } from '../ontology';
+import { aiPackage, budget, budgetVersion, listUnits, saveBudgetVersion, saveTable, type Actor } from './annual';
+import { annualDrafts, annualHistory, annualWorkspace, confirmChapter } from './annual-workspace';
+import { annualMaterial, annualMaterials, annualMy, targetComparison } from './annual-views';
+import { annualExport } from './annual-export';
+import { pendingPlanning, searchPlanning } from './adapters';
+import { WorkbenchError } from './errors';
+import { architecture, catalog, cbb, companyArchitecture, productReference } from './products';
+import { issueCredential, listCredentials, revokeCredential } from './credentials';
+import { noPlanningAccess, isRoleScoped, resolveWorkbenchRoles, validUserId, type RoleReader, type RoleState } from './roles';
+import { growth, targets } from './strategy';
+import { overview } from './overview';
+import { marketCells, marketDetail, techTree } from './landscape';
+import { annualPreflight, annualQueue, listAnnualReleases, readAnnual, readAnnualChapter, readAnnualRelease, transitionAnnual,
+  type NativeAuditWriter } from './review';
+
+export const resource = 'planningWorkbench';
+
+interface Context {
+  state?: RoleState;
+  request: { method: string };
+  query?: object;
+  action?: { params?: { values?: unknown } };
+  body: unknown;
+  withoutDataWrapping?: boolean;
+  set(name: string, value: string): void;
+  throw(status: number, message: string): never;
+}
+export type WorkbenchAction = (ctx: Context, next: () => Promise<unknown>) => Promise<unknown>;
+
+const line = z.string().trim().min(1).max(144);
+const section = z.string().regex(/^(?:〇|\d{1,3})(?:\.\d{1,3})?$/);
+const row = z.string().regex(/^(?:t\d{1,4}|n\d{1,12}|p:.{1,160})$/u);
+const sectionInput = z.object({ line, section });
+const page = z.union([z.number(), z.string().regex(/^\d{1,5}$/).transform(Number)]).pipe(z.number().int().min(1).max(10000)).default(1);
+const tableIndex = z.number().int().min(0).max(31);
+const exportTableIndex = z.union([tableIndex, z.string().regex(/^\d{1,2}$/).transform(Number).pipe(tableIndex)]);
+const revision = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER - 1);
+const marketLevel = z.union([z.literal(1), z.literal(2), z.literal('1'), z.literal('2')])
+  .transform((level) => level === 1 || level === '1' ? 1 : 2);
+const edits = z.discriminatedUnion('operation', [
+  z.object({ operation: z.literal('set_cells'), cells: z.array(z.object({
+    row, col: z.number().int().min(0).max(255), value: z.string().max(4000).transform((value) => value.replace(/\r\n?/g, '\n')),
+  }).strict()).min(1).max(50) }).strict(),
+  z.object({ operation: z.literal('add_row') }).strict(),
+  z.object({ operation: z.literal('delete_row'), row }).strict(),
+]);
+
+export function createWorkbenchActions(db: Database, references: PlanningReferences, readRoles: RoleReader, nativeAudit?: NativeAuditWriter,
+  readUnionId: (id: string) => string | undefined = () => undefined) {
+  const action = <Input>(method: 'GET' | 'POST', schema: z.ZodType<Input, z.ZodTypeDef, unknown>, run: (actor: Actor, values: Input) => Promise<unknown>): WorkbenchAction =>
+    async (ctx, next) => {
+      ctx.set('Cache-Control', 'private, no-store');
+      if (ctx.request.method !== method) ctx.throw(405, '请求方法无效');
+      const user = ctx.state?.currentUser;
+      const id = user?.id;
+      if (!validUserId(id)) return ctx.throw(401, '请先登录');
+      const roles = await resolveWorkbenchRoles(id, ctx.state, readRoles);
+      if (!roles.some((role) => planningRoles.includes(role))) ctx.throw(403, noPlanningAccess);
+      const input = schema.safeParse(method === 'GET' ? ctx.query ?? {} : ctx.action?.params?.values);
+      if (!input.success) return ctx.throw(400, '请求参数无效');
+      try {
+        const actor = {
+          id: String(id), roles, name: String(user?.nickname || user?.username || id).slice(0, 255),
+          unionId: isRoleScoped(ctx.state) ? undefined : readUnionId(String(id)) ?? (typeof user?.unionId === 'string' ? user.unionId :
+            typeof user?.union_id === 'string' ? user.union_id : undefined),
+          username: typeof user?.username === 'string' ? user.username : undefined,
+        };
+        ctx.body = { data: await run(actor, input.data) };
+        ctx.withoutDataWrapping = true;
+      } catch (error) {
+        if (error instanceof WorkbenchError) ctx.throw(error.status, error.message);
+        throw error;
+      }
+      return next();
+    };
+  const get = <Input>(schema: z.ZodType<Input, z.ZodTypeDef, unknown>, run: (actor: Actor, values: Input) => Promise<unknown>) =>
+    action('GET', schema, run);
+  return {
+    mcpCredentials: get(z.object({}), (actor) => listCredentials(db.query, actor)),
+    issueMcpCredential: action('POST', z.object({ label: z.string().trim().min(1).max(80) }).strict(),
+      (actor, { label }) => issueCredential(db, actor, label)),
+    revokeMcpCredential: action('POST', z.object({ id: z.string().trim().min(1).max(255) }).strict(),
+      (actor, { id }) => revokeCredential(db, actor, id)),
+    units: get(z.object({}), () => listUnits(db.query)),
+    overview: get(z.object({}), () => overview(db.query)),
+    companyArchitecture: get(z.object({}), () => companyArchitecture(db.query)),
+    techTree: get(z.object({}), () => techTree(db.query)),
+    marketCells: get(z.object({ level: marketLevel }), (_actor, { level }) => marketCells(db.query, level)),
+    marketDetail: get(z.object({ level: marketLevel, cell: line }), (_actor, { level, cell }) => marketDetail(db.query, level, cell)),
+    targets: get(z.object({ line }), (actor, input) => targets(db.query, actor, input.line)),
+    architecture: get(z.object({ view: z.string().refine((view) => ARCHITECTURE_VIEWS.some((item) => item.view === view)) }),
+      (_actor, input) => architecture(db.query, input.view)),
+    catalog: get(z.object({ productLine: z.string().refine((code) => CATALOG_LINES.some((item) => item.code === code)) }),
+      (_actor, input) => catalog(db.query, input.productLine)),
+    productReference: get(z.object({ key: z.string().min(1).max(255), code: z.string().max(255).default('') }),
+      (_actor, input) => productReference(references, input)),
+    cbb: get(z.object({}), () => cbb(db.query, references)),
+    growth: get(z.object({ line }), (actor, input) => growth(db.query, actor, input.line)),
+    budget: get(z.object({ line }), (actor, input) => budget(db.query, actor, input.line)),
+    budgetVersion: get(z.object({ line, id: z.string().regex(/^\d{1,19}$/) }),
+      (_actor, input) => budgetVersion(db.query, input.line, input.id)),
+    saveBudgetVersion: action('POST', z.object({ line, phase: z.enum(['estimate', 'budget', 'accounting', 'final']) }).strict(),
+      (actor, input) => saveBudgetVersion(db, actor, input.line, input.phase)),
+    aiPackage: get(z.object({ line }), (actor, input) => aiPackage(db.query, actor, input.line)),
+    chapter: get(sectionInput, (actor, input) => readAnnualChapter(db.query, actor, input.line, input.section)),
+    annualMy: get(z.object({}), (actor) => annualMy(db.query, actor)),
+    targetComparison: get(z.object({}), () => targetComparison(db.query)),
+    annualMaterials: get(z.object({}), () => annualMaterials(db.query)),
+    annualMaterial: get(z.object({ kind: z.enum(['document', 'foundation']), id: line }),
+      (_actor, { kind, id }) => annualMaterial(db.query, kind, id)),
+    annualWorkspace: get(z.object({ line }), (_actor, input) => annualWorkspace(db.query, input.line)),
+    annualDrafts: get(z.object({ line, page }), (actor, input) => annualDrafts(db.query, actor, input.line, input.page)),
+    annualHistory: get(sectionInput.extend({ page }), (_actor, input) => annualHistory(db.query, input.line, input.section, input.page)),
+    annualExport: get(z.discriminatedUnion('mode', [
+      sectionInput.extend({ mode: z.literal('chapter') }).strict(),
+      sectionInput.extend({ mode: z.literal('markdown') }).strict(),
+      sectionInput.extend({ mode: z.literal('table'), table: exportTableIndex }).strict(),
+      sectionInput.extend({ mode: z.literal('template'), table: exportTableIndex }).strict(),
+      z.object({ line, mode: z.literal('unit') }).strict(),
+      sectionInput.extend({ mode: z.literal('lines') }).strict(),
+    ]), (actor, input) => annualExport(db, actor, input)),
+    confirmChapter: action('POST', sectionInput.extend({ revisions: z.array(revision).max(32) }).strict(),
+      (actor, input) => confirmChapter(db, actor, input.line, input.section, input.revisions)),
+    annualQueue: get(z.object({}), () => annualQueue(db.query)),
+    annualState: get(z.object({ line }), (actor, input) => readAnnual(db.query, actor, input.line)),
+    annualPreflight: get(z.object({ line }), (actor, input) => annualPreflight(db, actor, input.line)),
+    annualReleases: get(z.object({ line }), (_actor, input) => listAnnualReleases(db.query, input.line)),
+    annualRelease: get(z.object({ line, id: z.string().regex(/^\d{1,19}$/) }),
+      (_actor, input) => readAnnualRelease(db.query, input.line, input.id)),
+    annualTransition: action('POST', z.object({ line, revision: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER - 1),
+      operation: z.enum(['submit', 'return', 'approve', 'reopen']), reason: z.string().trim().max(2000).optional(),
+    }).strict(), (actor, input) => transitionAnnual(db, actor, input, nativeAudit)),
+    saveTable: action('POST', sectionInput.extend({
+      table: tableIndex, revision, edit: edits, via: z.literal('upload').optional(),
+    }).strict().refine((input) => !input.via || input.edit.operation === 'set_cells'), (actor, input) => saveTable(db, actor, input)),
+    search: get(z.object({ q: z.string().trim().max(100), limit: z.coerce.number().int().min(0).optional() }),
+      (_actor, input) => searchPlanning(db.query, references, input.q, input.limit)),
+    pendingCount: get(z.object({}), () => pendingPlanning(db.query)),
+  };
+}

@@ -1,0 +1,215 @@
+import { z } from 'zod';
+import * as kit from '@soundworkbench/workbench-kit';
+import * as patterns from '@soundworkbench/workbench-kit/patterns';
+import { tmpdir } from 'node:os';
+import { createRequire } from 'node:module';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import { runInNewContext } from 'node:vm';
+import React from 'react';
+import ReactDOM from 'react-dom';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { expect, it } from 'vitest';
+import postcss from 'postcss';
+import { workbenchRegistrationSchema } from '../src/shared/shell/registration';
+import { createWorkbenchRegistry } from '../src/shared/shell/registry';
+import type { WorkbenchRegistry } from '../src/shared/shell/registry';
+import type { PlanningWorkbenchView } from '../src/client/Workbench';
+import { planningCollections } from '../src/server/collections';
+import { serverWorkbenchRegistry } from '../src/shared/shell/server-registry';
+import { legacyPaths, planningDestination, planningDomain, registerPlanning } from '../src/shared/workbench';
+// @ts-expect-error Build script is plain Node ESM.
+import { buildPlanning, hostVersions, maxClientBytes, verifyClient, verifyStyles } from '../scripts/build.mjs';
+
+it('loads named AMD against React 18 and scopes every selector including vendor CSS', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'planning-build-'));
+  try {
+    const { css, metafile, bytes } = await buildPlanning(directory);
+    expect(bytes).toBeLessThan(maxClientBytes);
+    verifyClient(metafile);
+    for (const dependency of ['react', 'react-dom', '@heroui/react', 'echarts', 'recharts', '@reactodia/react', 'ag-grid-enterprise']) {
+      expect(() => verifyClient({ inputs: { ['../../node_modules/' + dependency + '/index.js']: {} }, outputs: {} })).toThrow();
+    }
+    expect(() => verifyClient({ inputs: { 'src/client/domain-data.json': { bytes: 42_000_000 } }, outputs: {} })).toThrow();
+    expect(() => verifyStyles('.wb-plan-root .panel, body { margin: 0 }')).toThrow();
+    expect(() => verifyStyles('.wb-plan-root[data-theme=dark] + .host { display: none }')).toThrow();
+    expect(() => verifyStyles('.wb-plan-sidebar[data-theme=dark] ~ .host { display: none }')).toThrow();
+    expect(() => verifyStyles('@font-face { font-family: host }')).toThrow();
+    const styles = postcss.parse(css);
+    styles.walkRules((rule) => { rule.selectors.forEach((selector) => expect(selector).toMatch(/^\.wb-plan-root(?:\s|\[|$)/)); });
+    expect(css).not.toMatch(/@import|@font-face|@property|@keyframes/);
+    expect(css).toContain('--cs-brand');
+    expect(css).not.toContain('.wb-plan-sidebar');
+    for (const selector of ['.sw-page-header', '.plan-metrics', '.plan-tabs', '.plan-form-grid', '.plan-table-toolbar']) {
+      expect(css).toContain('.wb-plan-root ' + selector);
+    }
+    expect(css).toContain('.wb-plan-root .plan-grid .ag-root');
+    expect(css).toContain('.wb-plan-root .plan-waist');
+    const routes: string[] = [];
+    const browserRegistry = createWorkbenchRegistry();
+    class HostPlugin {
+      app = {
+        router: { add: (_name: string, route: { path: string }) => routes.push(route.path) },
+        apiClient: { request: async () => ({ data: { data: [] } }) },
+      };
+    }
+    const code = await readFile(join(directory, 'client/index.js'), 'utf8');
+    expect(code).not.toContain('sw-inset-sidebar-slot');
+    const define = Object.assign(async (name: string, dependencies: string[], factory: (...args: unknown[]) => {
+      default: new () => HostPlugin & { load(): Promise<void> }; WorkbenchRegistration: unknown;
+      PlanningWorkbenchView: typeof PlanningWorkbenchView;
+    }) => {
+      expect(name).toBe('@soundworkbench/plugin-planning');
+      expect([...dependencies].slice(0, 3)).toEqual(Object.keys(hostVersions));
+      expect(dependencies).toEqual(expect.arrayContaining(['@soundworkbench/workbench-kit', 'ag-grid-react', 'ag-charts-community']));
+      const provided: Record<string, unknown> = { react: React, 'react-dom': ReactDOM, '@nocobase/client': { Plugin: HostPlugin },
+        '@soundworkbench/workbench-kit': kit, '@soundworkbench/workbench-kit/patterns': patterns };
+      const load = createRequire(import.meta.url);
+      const { default: Plugin, WorkbenchRegistration, PlanningWorkbenchView: View } = factory(...dependencies.map(id => provided[id] ?? load(id)));
+      const contract = workbenchRegistrationSchema.parse(WorkbenchRegistration);
+      expect(contract).toMatchObject({
+        id: 'planning', shortName: '规划', group: 'strategy', basePath: '/planning',
+        layoutMode: 'inset', displayTitle: '规划工作台', legacyPaths,
+      });
+      expect(contract.menus.map(({ label, path }) => [label, path])).toEqual([
+        ['年度计划', '/planning'], ['三年规划', '/planning/targets'], ['细腰架构', '/planning/products/architecture'],
+        ['产品树与 CBB', '/planning/products/catalog'], ['技术树', '/planning/tech-tree'],
+        ['市场总览', '/planning/markets'], ['预算编制', '/planning/budget'],
+      ]);
+      expect(workbenchRegistrationSchema.safeParse({ ...contract, menus: [...contract.menus, ...contract.menus] }).success).toBe(false);
+      const plugin = new Plugin();
+      await plugin.load();
+      expect(browserRegistry.getSnapshot()).toEqual([contract]);
+      expect(browserRegistry.getSnapshot()[0].searchAdapter).toBeUndefined();
+      expect(browserRegistry.getSnapshot()[0].pendingCountAdapter).toBeUndefined();
+      const props = { client: plugin.app.apiClient, location: { pathname: '/planning', search: '', hash: '' } };
+      expect(renderToStaticMarkup(React.createElement(View, props)).match(/aria-label="规划工作台菜单"/g)).toHaveLength(1);
+    }, { amd: true });
+    await runInNewContext(code, { define, console, URLSearchParams, window: { __SW_WORKBENCH_SHELL__: browserRegistry } });
+    expect(routes).toEqual(['/planning/*', ...legacyPaths.map((path) => path + '/*')]);
+    await verifyServerLifecycle(await readFile(join(directory, 'server/index.js'), 'utf8'));
+  } finally { await rm(directory, { recursive: true, force: true }); }
+}, 60_000);
+
+it('preserves legacy deep links and switches them to the matching W2 panel', () => {
+  expect(planningDestination('/legacy-1/products/tree', '?line=L3', '#item')).toBe('/planning/products/catalog?line=L3#item');
+  expect(planningDestination('/legacy-12/P1/3', '?step=paths', '#3.3')).toBe('/planning/annual/P1/3?step=paths#3.3');
+  expect(planningDestination('/legacy-8')).toBe('/planning/products/architecture/line4');
+  expect(planningDestination('/legacy-2')).toBe('/planning/targets');
+  expect(planningDestination('/legacy-12')).toBe('/planning');
+  expect(planningDestination('/planning/overview', '?line=P1')).toBe('/planning?line=P1');
+  expect(planningDestination('/legacy-12/company/2', '', '#2.1')).toBe('/planning/annual/CO/2#2.1');
+  expect(planningDestination('/planning/annual/IN', '', '#3.1')).toBe('/planning/annual/IN#3.1');
+  expect(planningDestination('/legacy-11')).toBe('/planning/tech-tree');
+  expect(planningDestination('/planning/markets')).toBe('/planning/markets');
+  expect(planningDestination('/planning/growth', '?line=P1')).toBe('/planning/growth?line=P1');
+  expect(planningDestination('/planning/products/catalog/cbb', '?q=120')).toBe('/planning/products/catalog/cbb?q=120');
+});
+
+it('registers with a pre-inset shell without losing menus or adapters', async () => {
+  const legacy = z.object({
+    id: z.string(), shortName: z.string(), group: z.string(), basePath: z.string(),
+    legacyPaths: z.array(z.string()), requiredRoles: z.array(z.string()),
+    menus: z.array(z.object({ key: z.string(), label: z.string(), path: z.string() }).strict()),
+    searchAdapter: z.function().optional(), pendingCountAdapter: z.function().optional(),
+  }).strict();
+  const current = createWorkbenchRegistry();
+  const registry: WorkbenchRegistry = { ...current, register(domain) {
+    legacy.parse(domain);
+    return current.register(domain);
+  } };
+  expect(() => registry.register(planningDomain)).toThrow(/Unrecognized key/);
+  const dispose = registerPlanning(registry, { ...planningDomain, searchAdapter: async () => [] });
+  const [registered] = registry.getSnapshot();
+  expect(registered.menus).toMatchObject(planningDomain.menus.map(({ key, label, path }) => ({ key, label, path })));
+  expect(registered.settings).toBeUndefined();
+  for (const menu of registered.menus) {
+    expect(menu.children).toBeUndefined();
+    expect(menu.group).toBeUndefined();
+  }
+  expect(registered.layoutMode).toBeUndefined();
+  expect(registered.displayTitle).toBeUndefined();
+  await expect(registered.searchAdapter?.('')).resolves.toEqual([]);
+  expect(() => registerPlanning(registry, planningDomain)).toThrow(/Conflicting workbench registration/);
+  dispose();
+  expect(registry.getSnapshot()).toEqual([]);
+});
+
+it('shares planning registration across NocoBase app proxies for the same resource manager', () => {
+  const resourceManager = {};
+  const pluginRegistry = serverWorkbenchRegistry({ resourceManager });
+  const remove = pluginRegistry.register(planningDomain);
+  const shellRegistry = serverWorkbenchRegistry({ resourceManager });
+  expect(shellRegistry.getSnapshot().map(({ id }) => id)).toEqual(['planning']);
+  expect(serverWorkbenchRegistry({ resourceManager: {} }).getSnapshot()).toEqual([]);
+  remove();
+  expect(shellRegistry.getSnapshot()).toEqual([]);
+});
+
+async function verifyServerLifecycle(code: string) {
+  const statements: string[] = [];
+  const collections: string[] = [];
+  const query = async (sql: string) => {
+    statements.push(sql);
+    if (sql.includes("to_regclass('planning.plan_records')")) return [{ legacy: false }];
+    if (sql.includes('l.line_id AS id, l.name')) return [
+      { id: 'P1', name: '甲线规划' },
+      { id: 'PRIVATE', name: 'contact@example.org' },
+      { id: 'person@example.org', name: '用户邮箱' },
+      { id: 'PHONE', name: '+1' + '5'.repeat(10) },
+    ];
+    if (sql.includes('s.section_number AS section, s.title')) return [
+      { line: 'P1', name: '甲线规划', section: '3.1', title: '甲线目标' },
+      { line: 'P1', name: '甲线规划', section: '3.2', title: 'contact@example.org' },
+    ];
+    if (sql.includes('l.line_id AS line, l.name')) return [{ line: 'P1', name: '甲线规划' }];
+    if (sql.includes('count(*)::text AS total FROM planning.plan_sections')) return [{ total: '1' }];
+    return [];
+  };
+  const db = {
+    sequelize: { getDialect: () => 'postgres', query, transaction: (run: (tx: object) => Promise<unknown>) => run({}) },
+    options: {},
+    collection: ({ name }: { name: string }) => collections.push(name),
+    getRepository: () => ({ create: () => Promise.resolve() }),
+    sync: () => { throw new Error('Unexpected global db.sync'); },
+  };
+  const resourceManager = {
+    define: () => {},
+    use: (_middleware: unknown, order: object) => expect(order).toMatchObject({ after: 'auth', before: 'setCurrentRole' }),
+  };
+  const app = { resourceManager, acl: { use: () => {}, allow: () => {} }, use: () => {} };
+  class ServerHost {
+    db = db;
+    app = app;
+  }
+  const required = createRequire(import.meta.url);
+  const module = { exports: {} as { default?: new () => { install(): Promise<void>; load(): Promise<void>; afterDisable(): Promise<void> } } };
+  runInNewContext(code, {
+    module, exports: module.exports, process, URL, URLSearchParams, globalThis,
+    require: (name: string) => {
+      if (name === '@nocobase/server') return { Plugin: ServerHost };
+      if (name === '@nocobase/utils') return { getAuthCookieName: () => 'nb_role_main' };
+      return required(name);
+    },
+  });
+  const Server = module.exports.default!;
+  const plugin = new Server();
+  await plugin.install();
+  const names = planningCollections.map(({ name }) => name);
+  const created = statements.flatMap((sql) => /CREATE TABLE IF NOT EXISTS "planning"\."([^"]+)"/.exec(sql)?.[1] ?? []);
+  expect(created).toEqual(names);
+  expect(created).toHaveLength(24);
+  await plugin.load();
+  expect(collections).toEqual(names);
+  const registry = serverWorkbenchRegistry({ resourceManager });
+  const [registered] = registry.getSnapshot();
+  expect(registered).toMatchObject(planningDomain);
+  await expect(registered.searchAdapter?.('甲线')).resolves.toEqual([{
+    id: 'unit:P1', label: '甲线规划', path: '/planning/annual/P1', detail: '规划单元',
+  }, {
+    id: 'chapter:P1:3.1', label: '甲线目标', path: '/planning/annual/P1#3.1', detail: '甲线规划 · 3.1',
+  }]);
+  await expect(registered.pendingCountAdapter?.()).resolves.toMatchObject({ count: 2 });
+  await plugin.afterDisable();
+  expect(registry.getSnapshot()).toEqual([]);
+}

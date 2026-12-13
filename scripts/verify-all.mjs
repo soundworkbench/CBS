@@ -43,6 +43,12 @@ function verifyArchive({ name, plugin, manifest }) {
   const members = tar('-tzf', archive).trim().split('\n').sort();
   const expected = ['LICENSE', 'README.md', 'client.js', 'server.js', 'package.json', 'dist/client/index.js',
     'dist/server/index.js', 'dist/externalVersion.js', 'dist/organization.json'];
+  if (name === 'plugins/planning') {
+    for (const migration of ['202612110001-create-planning', '202612110002-track-imported-rows',
+      '202612110003-annual-review', '202612110004-annual-views']) {
+      expected.push('server/migrations/' + migration + '.js', 'dist/server/migrations/' + migration + '.js');
+    }
+  }
   if (name.endsWith('/workbench-shell')) {
     for (const entry of ['registration', 'browser-registry', 'server-registry']) {
       expected.push('dist/shared/' + entry + '.js', 'dist/shared/' + entry + '.d.ts');

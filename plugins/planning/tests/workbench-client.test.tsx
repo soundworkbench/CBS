@@ -1,0 +1,384 @@
+// @vitest-environment jsdom
+import React from 'react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
+import type { MarketCell, OverviewUnit, Table, Unit } from '../src/shared/panels';
+import { ApiContext, planningApi } from '../src/client/api';
+import { TargetsPanel } from '../src/client/panels/Targets';
+import { ArchitecturePanel } from '../src/client/panels/Architecture';
+import { ProductsPanel } from '../src/client/panels/Products';
+import { PlanningWorkbenchView } from '../src/client/Workbench';
+import { GrowthPanel, reconciliationTotals } from '../src/client/panels/Growth';
+import { BudgetPanel } from '../src/client/panels/Budget';
+
+vi.mock('../src/client/ui/chart', () => ({
+  AgCharts: ({ options }: { options: { series: { yName: string }[] } }) => <output>{options.series.map(({ yName }) => yName).join(' / ')}</output>,
+}));
+vi.mock('ag-grid-react', () => ({
+  AgGridReact: ({ rowData, quickFilterText, columnDefs }: {
+    rowData: object[]; quickFilterText?: string; columnDefs: { cellRenderer?: (params: { data: object }) => React.ReactNode }[];
+  }) => <output>
+    {rowData.filter((row) => !quickFilterText || JSON.stringify(row).includes(quickFilterText)).map((row, index) => <React.Fragment key={index}>
+      {JSON.stringify(row)}{columnDefs.map((column, columnIndex) =>
+        <React.Fragment key={columnIndex}>{column.cellRenderer?.({ data: row })}</React.Fragment>)}
+    </React.Fragment>)}
+  </output>,
+}));
+
+const unit: Unit = { id: 'P1', name: '甲线', scope: 'product_line' };
+const table: Table = {
+  index: 0, name: '费用包', columns: ['科目', '金额'], revision: 2, editable: true, free: true, options: {},
+  rows: [{ key: 't0', cells: ['测试科目', '200'], marks: [null, null], locked: [true, false], stored: [false, true], total: false, calculated: false, deletable: false, added: false }],
+};
+const chapter = { number: '5.7', title: '年度预算', group: '年度', status: '待填', tableCount: 1, deadline: null, guidance: '填写预算金额', tables: [table] };
+
+Object.defineProperty(window, 'matchMedia', {
+  configurable: true, value: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
+});
+
+Object.defineProperties(HTMLDialogElement.prototype, {
+  showModal: { configurable: true, value(this: HTMLDialogElement) { this.open = true; } },
+  close: { configurable: true, value(this: HTMLDialogElement) { this.open = false; } },
+});
+afterEach(cleanup);
+
+function mount(element: React.ReactElement, data: Record<string, unknown>) {
+  const request = vi.fn(async ({ url }: { url: string }) => ({
+    data: { data: data[url.split(':').at(-1)!] },
+  }));
+  const view = render(<ApiContext.Provider value={planningApi({ request })}>{element}</ApiContext.Provider>);
+  return { request, ...view };
+}
+
+it('loads the selected unit and changes the three-year chart scenario', async () => {
+  const { request } = mount(<TargetsPanel unit={unit} />, {
+    targets: { years: [2027, 2028, 2029], baseYear: 2026, tiers: [
+      { tier: '达标', year: 2027, amount: 100, prefill: true }, { tier: '达标', year: 2028, amount: 110, proposed: true },
+      { tier: '挑战', year: 2027, amount: 120 },
+    ],
+      actual: null, positioning: [], financial: null, scorecard: table },
+  });
+  await screen.findByText('达标（含预填、含拟议） / 挑战');
+  expect(screen.getByText('含拟议 · 公司规划正本待批准')).toBeTruthy();
+  fireEvent.mouseDown(screen.getByRole('tab', { name: '挑战' }), { button: 0 });
+  expect(within(screen.getByRole('region', { name: '三年收入目标图' })).getByText('挑战')).toBeTruthy();
+  expect(screen.getByRole('tab', { name: '挑战' }).getAttribute('aria-selected')).toBe('true');
+  expect(request).toHaveBeenCalledWith(expect.objectContaining({ url: 'planningWorkbench:targets', params: { line: 'P1' } }));
+});
+
+it('switches architecture versions, filters nodes and links a catalog model to its read-only references', async () => {
+  const node = { kind: 'cbb', id: 'C1', name: '基线部件', note: '', parent: null, platforms: [], status: '' };
+  const { unmount } = mount(<ArchitecturePanel path="/planning/products/architecture/line3" />, {
+    architecture: { baseline: [node], owner: { counts: { added: 0, changed: 1, removed: 0 }, nodes: [{ ...node, name: '负责人部件', change: 'changed' }] }, revision: 1 },
+  });
+  await screen.findByRole('button', { name: '基线部件' });
+  fireEvent.mouseDown(screen.getByRole('tab', { name: '负责人版本' }), { button: 0 });
+  expect(screen.getByRole('button', { name: '负责人部件' })).toBeTruthy();
+  fireEvent.mouseDown(screen.getByRole('tab', { name: '变更对照' }), { button: 0 });
+  expect(screen.getByRole('button', { name: /负责人部件\s*修改/ })).toBeTruthy();
+  fireEvent.change(screen.getByLabelText('筛选节点'), { target: { value: '没有结果' } });
+  expect(screen.getByText('没有符合条件的节点。')).toBeTruthy();
+  unmount();
+
+  const model = { id: 'P1', name: '测试型号', code: 'TX-1', family: 'F', series: null, status: '现售', tags: [], change: null };
+  const families = [{ code: 'F', name: '测试族', change: null }];
+  const productBoundary = document.createElement('div');
+  productBoundary.className = 'wb-plan-root';
+  document.body.append(productBoundary);
+  const { request } = mount(<ProductsPanel container={productBoundary} path="/planning/products/catalog" params={new URLSearchParams('line=L2')} />, {
+    catalog: { families, series: [], products: [{ ...model, name: '负责人型号', change: 'changed', was: { name: '测试型号' } }],
+      counts: { added: 0, changed: 1, removed: 0 }, baseline: { families, series: [], products: [model] } },
+    productReference: { ontologyAvailable: true, rdAvailable: true, models: [{ code: 'TX-1', sap: 'SAP001', status: '现售' }], rdNodes: [] },
+  });
+  fireEvent.click(await screen.findByRole('button', { name: /测试型号/ }));
+  const productDrawer = await screen.findByRole('dialog', { name: '测试型号' });
+  expect(within(productDrawer).getByText('测试族')).toBeTruthy();
+  expect(await within(productDrawer).findByText('SAP001')).toBeTruthy();
+  fireEvent.click(within(productDrawer).getByRole('button', { name: '关闭型号详情' }));
+  expect(screen.getByText(/共 1 处改动/)).toBeTruthy();
+  fireEvent.mouseDown(screen.getByRole('tab', { name: '对照' }), { button: 0 });
+  expect(screen.getByRole('button', { name: /负责人型号/ }).getAttribute('data-change')).toBe('changed');
+  fireEvent.click(screen.getByRole('button', { name: /负责人型号/ }));
+  const changedDrawer = await screen.findByRole('dialog', { name: '负责人型号' });
+  expect(within(changedDrawer).getByText('测试型号')).toBeTruthy();
+  productBoundary.remove();
+  expect(request).toHaveBeenCalledWith(expect.objectContaining({ url: 'planningWorkbench:catalog', params: { productLine: 'L2' } }));
+  expect(screen.getByRole('link', { name: 'CBB 货架' }).getAttribute('href')).toBe('/planning/products/catalog/cbb');
+});
+
+it('filters growth reconciliation and summarizes same-year values without treating missing amounts as zero', async () => {
+  const electric = { line: 'P1', name: '甲线', year: 2027, forecast: 85, target: 100, difference: -15 };
+  const line2 = { line: 'P2', name: '乙线', year: 2027, forecast: null, target: 60, difference: null };
+  mount(<GrowthPanel unit={unit} />, { growth: { reconciliation: [electric, line2], sections: [] } });
+  const region = await screen.findByRole('region', { name: '客户预测与产品线对账' });
+  expect(region.textContent).toContain('乙线');
+  fireEvent.change(screen.getByLabelText('筛选对账'), { target: { value: '甲线' } });
+  expect(region.textContent).not.toContain('乙线');
+  expect(reconciliationTotals([electric, line2])).toMatchObject([{ forecast: null, target: 160, difference: null }]);
+});
+
+it('edits an annual table in the scoped dialog and submits the displayed revision', async () => {
+  const boundary = document.createElement('div');
+  boundary.className = 'wb-plan-root';
+  document.body.append(boundary);
+  try {
+    const saved = { ...table, revision: 3, rows: table.rows.map((row) => ({ ...row, cells: ['测试科目', '350'] })) };
+    const { request } = mount(<BudgetPanel unit={unit} params={new URLSearchParams('section=5.7')} path="/planning/budget" container={boundary} />, {
+      budget: { sections: [chapter], checks: [{ id: 'C1', title: '四要素', result: '自查', summary: '测试', items: [] }], versions: [], canSaveVersion: true },
+      chapter, saveTable: saved,
+    });
+    fireEvent.click(await screen.findByRole('button', { name: '填写表格' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(boundary.contains(dialog)).toBe(true);
+    fireEvent.change(within(dialog).getByLabelText('选择行'), { target: { value: 't0' } });
+    expect(within(dialog).getByLabelText('金额').closest('.plan-form-grid')).toBeTruthy();
+    expect(within(dialog).getByRole('button', { name: '保存修改' }).closest('.plan-form-grid')).toBeNull();
+    fireEvent.change(within(dialog).getByLabelText('金额'), { target: { value: '350' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: '保存修改' }));
+    await waitFor(() => expect(request).toHaveBeenCalledWith(expect.objectContaining({
+      url: 'planningWorkbench:saveTable', method: 'post', data: {
+        line: 'P1', section: '5.7', table: 0, revision: 2,
+        edit: { operation: 'set_cells', cells: [{ row: 't0', col: 1, value: '350' }] },
+      },
+    })));
+    expect(await screen.findByText('已保存 · 修订 3')).toBeTruthy();
+  } finally {
+    cleanup();
+    boundary.remove();
+  }
+});
+
+function workbench(pathname: string, data: Record<string, unknown>, search = '') {
+  const client = { request: vi.fn(async ({ url, params }: { url: string; params?: { level?: number } }) => {
+    const action = url.split(':').at(-1);
+    return { data: { data: data[action === 'marketCells' ? 'marketCells' + params?.level : action!] } };
+  }) };
+  const view = render(<div className="sw-shell-root"><button>⌘K</button>
+    <PlanningWorkbenchView client={client} location={{ pathname, search, hash: '' }} />
+  </div>);
+  return { ...view, client };
+}
+
+it('leaves navigation to the shared shell and renders one header, four metrics and linked annual cards', async () => {
+  const planningUnit = (id: string, name: string, amount: number): OverviewUnit => ({
+    id, name, owner: '测试负责人', scope: id === 'CO' ? 'company' : 'product_line', status: 'draft',
+    sections: [{ number: '2.1', title: '收入目标', group: '三年目标', status: '待销售提供' }],
+    tiers: [{ year: 2027, tier: '达标', amount, unit: '万元', source: '测试' }],
+  });
+  const { container } = workbench('/planning', {
+    overview: { company: planningUnit('CO', '公司', 100), years: [2027, 2028, 2029],
+      lines: [planningUnit('P1', '甲类产品', 40), planningUnit('P2', '乙类产品', 25), planningUnit('PX', '丙类产品', 20)] },
+    annualState: { status: 'draft', version: 0 },
+    annualReleases: [],
+  });
+  expect(screen.queryByRole('navigation', { name: '规划工作台菜单' })).toBeNull();
+  expect(container.querySelector('.plan-sidebar')).toBeNull();
+  expect(container.querySelector('.plan-main.p-6.space-y-6')).toBeTruthy();
+  expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+  expect(screen.getByRole('heading', { name: '年度计划' }).closest('.sw-page-header')).toBeTruthy();
+  expect(screen.queryByText(/MCP/)).toBeNull();
+  expect(screen.getAllByRole('button', { name: '⌘K' })).toHaveLength(1);
+  expect(await screen.findByText('三线合计差额 15 万元')).toBeTruthy();
+  expect(container.querySelectorAll('.plan-metrics > .cs-card')).toHaveLength(4);
+  expect(container.querySelector('.plan-metrics .cs-dot')).toBeNull();
+  expect(screen.getAllByText('待销售 1')).toHaveLength(4);
+  expect(screen.getByRole('link', { name: '甲类产品' }).getAttribute('href')).toBe('/planning/annual/P1');
+  fireEvent.click(await screen.findByRole('button', { name: '发布历史' }));
+  expect(await screen.findByText('暂无发布版本。')).toBeTruthy();
+});
+
+it('loads the legacy growth route under the three-year tabs and keeps the requested unit', async () => {
+  workbench('/planning/growth', { units: [unit], growth: { reconciliation: [], sections: [] } }, '?line=P1');
+  const tabs = await screen.findByRole('navigation', { name: '三年目标视图' });
+  expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('三年规划');
+  expect(within(tabs).getByRole('link', { name: '增量路径' }).getAttribute('href')).toBe('/planning/targets?line=P1&tab=growth');
+  expect(within(tabs).getByRole('link', { name: '增量路径' }).getAttribute('aria-current')).toBe('page');
+});
+
+it('never fills a late shell slot and follows class and attribute theme changes', async () => {
+  const { container } = workbench('/planning/growth', { units: [unit], growth: { reconciliation: [], sections: [] } });
+  const shell = container.querySelector('.sw-shell-root')!;
+  const root = container.querySelector('.wb-plan-root')!;
+  const html = document.documentElement;
+  const slot = document.createElement('div');
+  slot.id = 'sw-inset-sidebar-slot';
+  shell.append(slot);
+  try {
+    const search = await screen.findByRole('searchbox', { name: '筛选对账' });
+    expect(search.closest('.plan-table-toolbar')).toBeTruthy();
+    expect(slot.childNodes).toHaveLength(0);
+    expect(root.querySelector('.plan-sidebar')).toBeNull();
+    html.classList.add('dark');
+    await waitFor(() => expect(root.getAttribute('data-theme')).toBe('dark'));
+    html.classList.remove('dark');
+    await waitFor(() => expect(root.getAttribute('data-theme')).toBe('light'));
+    shell.setAttribute('data-theme', 'dark');
+    await waitFor(() => expect(root.getAttribute('data-theme')).toBe('dark'));
+    shell.removeAttribute('data-theme');
+    html.dataset.theme = 'light';
+    await waitFor(() => expect(root.getAttribute('data-theme')).toBe('light'));
+    expect(slot.childNodes).toHaveLength(0);
+  } finally {
+    html.classList.remove('dark');
+    delete html.dataset.theme;
+  }
+});
+
+it('keeps seven standalone navigation links and highlights the legacy growth view', async () => {
+  const client = { request: async ({ url }: { url: string }) => ({
+    data: { data: url.endsWith(':units') ? [unit] : { reconciliation: [], sections: [] } },
+  }) };
+  render(<PlanningWorkbenchView client={client} location={{ pathname: '/planning/growth', search: '', hash: '' }} />);
+  const menu = screen.getByRole('navigation', { name: '规划工作台菜单' });
+  expect(within(menu).getAllByRole('link')).toHaveLength(7);
+  expect(within(menu).getByRole('link', { name: '三年规划' }).getAttribute('aria-current')).toBe('page');
+  await screen.findByRole('searchbox');
+});
+
+it.each([
+  ['/planning/settings/mcp-credentials', ''], ['/planning/annual/mcp-guide', ''],
+  ['/planning/annual/mcp-credentials', ''], ['/planning', '?credentials=1'],
+])('opens only the personal settings page at %s%s', async (pathname, search) => {
+  const { client, container } = workbench(pathname, { mcpCredentials: [] }, search);
+  expect(await screen.findByText('暂无个人凭证。')).toBeTruthy();
+  expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('MCP 凭证管理');
+  expect(client.request).toHaveBeenCalledTimes(1);
+  expect(client.request).toHaveBeenCalledWith(expect.objectContaining({ url: 'planningWorkbench:mcpCredentials' }));
+  expect(container.querySelectorAll('.plan-form-grid input')).toHaveLength(2);
+  const issue = screen.getByRole('button', { name: '签发新凭证' });
+  expect(issue.closest('.plan-form-grid')).toBeNull();
+  expect(issue).toHaveProperty('disabled', true);
+  fireEvent.change(screen.getByLabelText('凭证名称'), { target: { value: '测试' } });
+  expect(issue).toHaveProperty('disabled', false);
+  fireEvent.click(screen.getByRole('checkbox', { name: '仅看有效凭证' }));
+  expect(screen.getByText('暂无有效凭证。')).toBeTruthy();
+});
+
+it('clears settings and in-progress input before a different client finishes loading', async () => {
+  const location = { pathname: '/planning/settings/mcp-credentials', search: '', hash: '' };
+  const first = { request: async () => ({ data: { data: [] } }) };
+  const next = { request: async () => { throw new Error('fixture unavailable'); } };
+  const { rerender } = render(<PlanningWorkbenchView client={first} location={location} />);
+  fireEvent.change(await screen.findByLabelText('凭证名称'), { target: { value: '未提交输入' } });
+  rerender(<PlanningWorkbenchView client={next} location={location} />);
+  expect(screen.queryByDisplayValue('未提交输入')).toBeNull();
+  expect(screen.getByRole('status').dataset.state).toBe('loading');
+  expect((await screen.findByRole('alert')).dataset.state).toBe('error');
+  expect(screen.getByRole('button', { name: '重试' })).toBeTruthy();
+});
+
+it('shows one access notice without a retry or an issuance form for a denied settings request', async () => {
+  const client = { request: vi.fn(async () => { throw { response: { status: 403 } }; }) };
+  render(<PlanningWorkbenchView client={client} location={{ pathname: '/planning/settings/mcp-credentials', search: '', hash: '' }} />);
+  expect((await screen.findByRole('alert')).dataset.state).toBe('forbidden');
+  expect(screen.queryByRole('button', { name: /重试|签发/ })).toBeNull();
+  expect(client.request).toHaveBeenCalledTimes(1);
+});
+
+it('opens the annual chapter directory and full row details for a reader', async () => {
+  const line = { id: 'IN', name: '乙类产品', scope: 'product_line' };
+  const groups = ['参数', '现状', '三年目标', '人力资源', '年度经营', '风险', '评审'];
+  const sections = [1, 6, 19, 2, 9, 2, 1].flatMap((count, index) => Array.from({ length: count }, (_, offset) => ({
+    ...chapter, number: (index + 1) + '.' + (offset + 1), title: groups[index] + (offset + 1), group: groups[index],
+    status: offset === 1 ? '待销售提供' : '待填',
+  })));
+  const description = '保留完整长文、不截断，并展示所有字段。\n第二行。';
+  const readOnly = { ...sections.find(({ number }) => number === '5.7'), providers: ['财务'],
+    tables: [{ ...table, editable: false, rows: [{ ...table.rows[0], cells: ['测试科目', description] }] }] };
+  const { client } = workbench('/planning/annual/IN', {
+    annualWorkspace: { unit: line, sections, owner: '测试负责人', draftCount: 2 },
+    annualState: { status: 'draft', version: 0, canSubmit: false },
+    chapter: readOnly,
+    annualDrafts: { items: [], total: 0, pageSize: 20 },
+    annualHistory: { items: [], more: false, pageSize: 20 },
+  }, '?section=5.7');
+  expect(await screen.findByRole('heading', { name: /乙类产品.*测试负责人/ })).toBeTruthy();
+  const directory = screen.getByRole('navigation', { name: '规划目录' });
+  expect(within(directory).getAllByRole('heading')).toHaveLength(7);
+  expect(within(directory).getAllByRole('link')).toHaveLength(40);
+  expect(within(directory).getByRole('link', { name: /年度经营7/ }).getAttribute('aria-current')).toBe('location');
+  const progress = screen.getByRole('navigation', { name: '章节进度' });
+  expect(within(progress).getAllByRole('link')).toHaveLength(40);
+  expect(within(progress).getAllByText('待销售 1')).toHaveLength(5);
+  expect(screen.getByRole('button', { name: '上传' })).toHaveProperty('disabled', true);
+
+  fireEvent.click(await screen.findByRole('button', { name: '详情' }));
+  const drawer = screen.getByRole('dialog', { name: /行详情/ });
+  expect(within(drawer).getByText('金额')).toBeTruthy();
+  expect(drawer.querySelector('dd:last-child')?.parentElement?.parentElement?.textContent).toContain(description);
+  expect(within(drawer).queryByRole('button', { name: '编辑本行' })).toBeNull();
+  fireEvent.click(within(drawer).getByRole('button', { name: '关闭' }));
+
+  fireEvent.click(screen.getByRole('button', { name: '草稿 2' }));
+  expect(await screen.findByText('暂无已提交草稿。')).toBeTruthy();
+  expect(client.request).toHaveBeenCalledWith(expect.objectContaining({ url: 'planningWorkbench:annualDrafts',
+    params: { line: 'IN', page: 1 } }));
+});
+
+it('ranks market gaps, switches measure, and expands both axes without inflating totals', async () => {
+  const primary: MarketCell = {
+    cell_key: 'A|I', application_id: 'A', application_name: '示例研发', industry_id: 'I', industry_name: '汽车',
+    global_market_size_yi: 20, serviceable_market_size_yi: 5, our_revenue_2025_yi: 0,
+    competitor_revenue_allocated_yi: 4, competitor_count: 9, coverage_gap: true, our_solutions_on_sale: 0, our_solutions_planned: 1,
+  };
+  const { container } = workbench('/planning/markets', {
+    marketDetail: { ...primary, solutions: [{ id: 'S', name: '器件规划方案', status: '规划' }],
+      parentCompetitors: [{ company_id: 'C', name: '在位对手', allocated_revenue_yi: 4 }] },
+    marketCells1: { rows: [primary, { ...primary, cell_key: 'A|J', industry_id: 'J', industry_name: '消费电子', competitor_count: 5 }] },
+    marketCells2: { rows: [
+      { ...primary, cell_key: 'A.1|I', application_id: 'A.1', application_group_id: 'A', application_name: '甲线器件', serviceable_market_size_yi: 3 },
+      { ...primary, cell_key: 'A|I.1', industry_id: 'I.1', industry_group_id: 'I', industry_name: '整车', serviceable_market_size_yi: 2 },
+      { ...primary, cell_key: 'A.1|I.1', parent_cell_key: 'A|I', application_id: 'A.1', application_group_id: 'A', application_name: '甲线器件',
+        industry_id: 'I.1', industry_group_id: 'I', industry_name: '整车', serviceable_market_size_yi: null, competitor_count: null, coverage_gap: null },
+    ] },
+  });
+  const panel = await screen.findByRole('complementary', { name: '市场缺口' });
+  expect(within(panel).getAllByRole('button')[0].textContent).toContain('竞品 9 家');
+  fireEvent.mouseDown(screen.getByRole('tab', { name: /可服务规模/ }), { button: 0 });
+  fireEvent.click(await screen.findByRole('button', { name: '展开示例研发' }));
+  fireEvent.click(screen.getByRole('button', { name: '展开汽车' }));
+  fireEvent.click(screen.getByRole('button', { name: /甲线器件 × 整车 · —/ }));
+  const drawer = await screen.findByRole('dialog', { name: '甲线器件 × 整车' });
+  expect(container.querySelector('.wb-plan-root')?.contains(drawer)).toBe(true);
+  expect(await within(drawer).findByText('器件规划方案 · 规划')).toBeTruthy();
+  expect(within(drawer).getByText('4 亿元（父格）')).toBeTruthy();
+  fireEvent.click(within(drawer).getByRole('button', { name: '关闭市场明细' }));
+  expect(container.querySelector('tfoot td:last-child')?.textContent).toBe('10');
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value: '整车' } });
+  expect(screen.queryByRole('columnheader', { name: '消费电子' })).toBeNull();
+  expect(container.querySelector('tfoot td:last-child')?.textContent).toBe('5');
+});
+
+it('shows historical technology statuses together with live SAP counts', async () => {
+  workbench('/planning/tech-tree', {
+    techTree: { domains: [{ id: 'A', name: '示例', technologies: [{ id: 't', name: '示例仿真', statuses: ['需迭代'], subtechnologies: [] }] }],
+      platforms: [{ id: 'P', name: '测试平台', technologies: ['示例仿真'] }] },
+    cbb: { available: true, items: [{ id: 'C', sap: '9000', name: '测试 CBB', finished: 4, boms: 2 }] },
+  });
+  expect(await screen.findByText('需迭代')).toBeTruthy();
+  expect(await screen.findByText('关联成品 4 · BOM 2')).toBeTruthy();
+  expect(screen.getByRole('link', { name: '测试 CBB' }).getAttribute('href')).toBe('/planning/products/catalog/cbb?q=9000');
+});
+
+it('links personal todos and opens migrated support documents under the annual tabs', async () => {
+  const mine = workbench('/planning', {
+    annualMy: { units: [{ unit, chapters: [chapter] }], collaborations: [] },
+  }, '?tab=my');
+  const tabs = screen.getByRole('navigation', { name: '年度计划视图' });
+  expect(within(tabs).getAllByRole('link').map((link) => link.textContent)).toEqual(['总览', '我的', '目标对照', '支撑资料']);
+  const link = await screen.findByRole('link', { name: '5.7 年度预算' });
+  expect(link.getAttribute('href')).toBe('/planning/annual/P1#5.7');
+  mine.unmount();
+  workbench('/planning', {
+    annualMaterials: [{ id: 'guide', kind: 'document', title: '填报手册' }],
+    annualMaterial: { title: '填报手册', markdown: `## 填报说明
+
+| 指标 | 口径 |
+| --- | --- |
+| 收入 | 万元 |` },
+  }, '?tab=materials');
+  fireEvent.click(await screen.findByRole('button', { name: '填报手册' }));
+  const drawer = screen.getByRole('dialog', { name: '填报手册' });
+  expect(await within(drawer).findByRole('heading', { name: '填报说明' })).toBeTruthy();
+  expect(within(drawer).getByRole('cell', { name: '万元' })).toBeTruthy();
+});

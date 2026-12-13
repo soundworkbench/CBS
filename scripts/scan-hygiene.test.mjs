@@ -74,6 +74,9 @@ test('rejects binary archive members instead of silently skipping their contents
 
 test('allows only the upstream namespace and component docs, not deployment hosts', () => {
   for (const [base, allowed, other] of [
+    ['http://' + 'schemas.openxmlformats.org', '/package/2006/content-types', '/package/2006/content-types/private'],
+    ['http://' + 'json-schema.org', '/draft-07/schema#', '/deployment'],
+    ['https://' + 'open.feishu.cn', '/open-apis', '/open-apis/internal'],
     ['http://' + 'www.w3.org', '/2000/svg', '/2000/svg/x'],
     ['https://' + 'radix-ui.com', '/primitives/docs/components/dialog', '/deployment'],
   ]) {
