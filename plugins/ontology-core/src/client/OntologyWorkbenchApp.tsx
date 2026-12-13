@@ -131,15 +131,19 @@ type WorkbenchProps = {
 
 const noSubscription = () => () => {};
 const noViewer = () => null;
+const notSignedOut = () => false;
 const scopes = new WeakMap<object, number>();
 let nextScope = 0;
 
 export function OntologyWorkbenchApp(props: WorkbenchProps) {
   const viewer = React.useSyncExternalStore(workbenchRegistry.viewerV1?.subscribe ?? noSubscription,
     props.api.viewer ?? noViewer, noViewer);
+  const signedOut = React.useSyncExternalStore(props.api.subscribeSignOut ?? noSubscription,
+    props.api.signedOut ?? notSignedOut, notSignedOut);
+  if (signedOut) return null;
   // Reset selections, drafts and resource state even when the same account signs back in.
-  if (viewer && !scopes.has(viewer.signal)) scopes.set(viewer.signal, ++nextScope);
-  return <WorkbenchContent key={viewer ? scopes.get(viewer.signal) : 0} {...props} />;
+  if (viewer && !scopes.has(viewer)) scopes.set(viewer, ++nextScope);
+  return <WorkbenchContent key={viewer ? scopes.get(viewer) : 0} {...props} />;
 }
 
 function WorkbenchContent({ api, initialTab = 'entities', entityId, navigateEntity, initialUrn = '', initialEntity = '',
@@ -174,7 +178,10 @@ function WorkbenchContent({ api, initialTab = 'entities', entityId, navigateEnti
   const inFlight = useRef(false);
 
   const [sessionRefresh, setSessionRefresh] = useState(0);
-  const reload = () => setRefresh(value => value + 1);
+  const reload = () => {
+    api.invalidate?.();
+    setRefresh(value => value + 1);
+  };
   const session = useResource<Session>(api, 'session', tab === 'entities' ? null : {}, sessionRefresh, inChinese);
   const canAudit = session?.data?.actor.roles.some((role) => role !== 'ontology_integration');
   const conflictList = useResource<Page<Conflict>>(api, 'listConflicts', tab === 'conflicts'

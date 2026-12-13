@@ -55,7 +55,7 @@ it('combines literal name or code search with all facets and counts before pagin
   const page = { include_total: true, limit: 1, keyword: 'SAMPLE' };
   expect(await service.listEntities(maker, page)).toMatchObject({ total: 2, nextOffset: 1 });
   expect(await service.listEntities(maker, { ...page, offset: 1 })).toMatchObject({ total: 2, nextOffset: null });
-  expect(await service.listEntities(maker, { ...page, entity_type: 'product_model', status: 'active',
+  expect(await service.listEntities(maker, { ...page, includeAttributes: true, entity_type: 'product_model', status: 'active',
     owner_line: 'Line A', keyword: 'mod-7' })).toMatchObject({ total: 1, items: [entity] });
   expect(await service.listEntities(maker, { ...page, keyword: '%' })).toMatchObject({ total: 0 });
   expect(() => service.listEntities(maker, { keyword: ['sample'] })).toThrow('Invalid input');
@@ -94,7 +94,7 @@ it('filters the directory, navigates by entity ID, renders both timelines and fo
   expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('实体全景');
   expect(screen.getByText('上游关系')).toBeTruthy();
   expect(screen.getByRole('button', { name: /Sample drive.*MOD-71/ }).getAttribute('data-entity')).toBe(entity.entity_id);
-  expect(screen.getByText('所属产线')).toBeTruthy();
+  expect(screen.getByText('归属产线')).toBeTruthy();
   expect(screen.getByText('颜色')).toBeTruthy();
   expect(screen.getByText(new Date(entity.valid_at).toLocaleString('zh-CN'))).toBeTruthy();
   const raw = screen.getByText('查看原始字段').closest('details')!;
@@ -164,7 +164,7 @@ it('labels both directions using active revisions, legacy models and localized s
   }
 });
 
-it.each(['listEntities', 'listConflicts', 'listCrosswalk'])('shares %s across wrappers only until write, logout or viewer change', async action => {
+it.each(['listEntities', 'listConflicts', 'listCrosswalk', 'listSyncRuns'])('shares %s across wrappers only until write, logout or viewer change', async action => {
   const input = action === 'listEntities' ? { offset: 0, include_total: true } : { offset: 0 };
   const key = JSON.stringify(input);
   const controller = new AbortController();
@@ -186,4 +186,46 @@ it.each(['listEntities', 'listConflicts', 'listCrosswalk'])('shares %s across wr
   expect(api.peek?.(action, key)).toBeUndefined();
   await api.call(action, input);
   expect(other.peek?.(action, key)).toEqual({ items: ['B'] });
+});
+
+it('projects the 540-entity directory before serialization and preserves the full opt-in and panorama', async () => {
+  const { service, store } = directory();
+  const rows = Array.from({ length: 540 }, (_, i) => ({
+    ...entity, entity_id: entity.entity_id.slice(0, -3) + String(i).padStart(3, '0'),
+    canonical_code: 'MOD-' + String(i).padStart(3, '0'),
+    attrs_json: { benchmarks: Array.from({ length: 100 }, (_, j) => ({ model: 'Sample', score: j, description: 'Synthetic reference' })) },
+    provenance_json: { source: 'synthetic' },
+  }));
+  store.tables.set(TABLE.entities, rows);
+  const query = { offset: 0, include_total: true };
+  const summary = await service.listEntities(maker, query);
+  const complete = await service.listEntities(maker, { ...query, includeAttributes: true });
+  expect(summary).toMatchObject({ total: 540, nextOffset: 30 });
+  expect(summary.items).toHaveLength(30);
+  expect(summary.items).toEqual(rows.slice(0, 30).map(({ entity_id, canonical_code, display_name, entity_type, owner_line, status }) =>
+    ({ entity_id, canonical_code, display_name, entity_type, owner_line, status })));
+  expect(complete.items).toEqual(rows.slice(0, 30));
+  expect((await service.getEntity360(maker, { entity_id: rows[0]!.entity_id })).entity).toEqual(rows[0]);
+  const bytes = (value: unknown) => Buffer.byteLength(JSON.stringify({ data: value }));
+  console.info('Synthetic directory (540 total, first 30), full and projected bytes:', bytes(complete), bytes(summary));
+  expect(bytes(summary)).toBeLessThan(bytes(complete) / 4);
+  expect(bytes(summary)).toBeLessThan(45_000);
+  expect(() => service.listEntities(maker, { includeAttributes: 'true' })).toThrow('Invalid input');
+});
+
+it('keeps the filtered default response narrow and localizes downstream relation names', async () => {
+  const { service, store, api } = directory();
+  const filtered = await service.listEntities(maker, { include_total: true, limit: 1, entity_type: 'product_model',
+    status: 'active', owner_line: 'Line A', keyword: 'mod-7' });
+  expect(filtered).toEqual({ total: 1, nextOffset: null, items: [{
+    entity_id: entity.entity_id, canonical_code: 'MOD-71', display_name: 'Sample drive', entity_type: 'product_model',
+    owner_line: 'Line A', status: 'active',
+  }] });
+  store.tables.set(TABLE.relations, ['BELONGS TO LINE', 'BENCHMARKS_AGAINST', 'DEPENDS_ON', 'CONTAINS', 'CUSTOM_EDGE']
+    .map((relation_type, i) => ({ id: 'edge-' + i, from_entity_id: entity.entity_id, to_entity_id: related,
+      relation_type, expired_at: null })));
+  render(<MemoryRouter initialEntries={[path]}><OntologyRoute api={api} locale="zh-CN" /></MemoryRouter>);
+  await screen.findByText('归属产线');
+  for (const label of ['对标竞品', '依赖关系', '包含组成', '其他关系']) expect(screen.getByText(label)).toBeTruthy();
+  expect(screen.queryByText(/BELONGS|BENCHMARKS|DEPENDS|CONTAINS|CUSTOM/)).toBeNull();
 });

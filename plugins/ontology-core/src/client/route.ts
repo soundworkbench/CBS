@@ -31,3 +31,10 @@ export function ontologyPathnameForTab(
 export function entityPath(id: string) {
   return '/platform/entities/' + encodeURIComponent(id);
 }
+
+export function rootTabForViewer(viewer: unknown): OntologyRootTab {
+  const domains = (viewer as { bootstrap?: { domains?: readonly { id?: string; menus?: readonly { key?: string; path?: string }[] }[] } } | null)?.bootstrap?.domains;
+  const platform = domains?.find(domain => domain.id === 'platform');
+  const rootMenu = platform?.menus?.find(menu => typeof menu.path === 'string' && menu.path.replace(/\/+$/, '') === '/platform');
+  return rootMenu?.key === 'conflicts' ? 'conflicts' : 'entities';
+}

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import {
-  ENTITY_TYPES,
+  directoryFields, ENTITY_TYPES, type DirectoryEntity,
   type AuditEntry, type Conflict, type Crosswalk, type Entity360, type EntityRelation,
   type EntityType, type Json, type JsonObject, type OntologyEntity, type Page, type SyncRun,
 } from '../contracts';
@@ -73,20 +73,27 @@ async function appendAudit(tx: Writer, action: string, actor: Actor, result: Wri
 
 async function page<T>(
   store: Store, table: typeof TABLE[keyof typeof TABLE], query: { offset: number; limit: number; include_total?: boolean },
-  where: Record<string, unknown>, order: string[][],
+  where: Record<string, unknown>, order: string[][], attributes?: readonly string[],
 ): Promise<Page<T>> {
   const [items, total] = await Promise.all([
-    store.list<T>(table, where, order, query.limit + 1, query.offset),
+    store.list<T>(table, where, order, query.limit + 1, query.offset, attributes),
     query.include_total ? store.count(table, where) : undefined,
   ]);
   return { ...(total !== undefined && { total }), items: items.slice(0, query.limit), nextOffset: items.length > query.limit ? query.offset + query.limit : null };
 }
 
 export function listEntitiesPage(store: Store, input: unknown) {
-  const { limit, offset, include_total, include_expired, keyword, ...filters } = parse(entitiesQuery, input);
+  const { limit, offset, include_total, include_expired, includeAttributes, keyword, ...filters } = parse(entitiesQuery, input);
   const where: Record<string, unknown> = { ...filters, ...(keyword && store.entitySearch(keyword)) };
   if (!include_expired) where.expired_at = null;
-  return page<OntologyEntity>(store, TABLE.entities, { offset, limit, include_total }, where, [['canonical_code', 'ASC'], ['entity_id', 'ASC']]);
+  const order = [['canonical_code', 'ASC'], ['entity_id', 'ASC']];
+  const query = { offset, limit, include_total };
+  if (includeAttributes) return page<OntologyEntity>(store, TABLE.entities, query, where, order);
+  // Limit the database read and keep the response narrow even for stores that return extra columns.
+  return page<DirectoryEntity>(store, TABLE.entities, query, where, order, directoryFields).then(result => ({
+    ...result, items: result.items.map(({ entity_id, canonical_code, display_name, entity_type, owner_line, status }) =>
+      ({ entity_id, canonical_code, display_name, entity_type, owner_line, status })),
+  }));
 }
 
 async function activeModel(tx: Reader, entity_id: string) {
