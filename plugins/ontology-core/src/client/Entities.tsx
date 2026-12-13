@@ -30,7 +30,9 @@ export function EntityDirectory({ api, chinese, refresh, retry, open }: EntityPr
   const pending = useResource(api, 'pendingCount', {}, refresh, chinese, pendingCount);
   const mappings = useResource<Page<unknown>>(api, 'listCrosswalk', { limit: 1, include_total: true }, refresh, chinese);
   const sync = useResource<Page<SyncRun>>(api, 'listSyncRuns', { limit: 1 }, refresh, chinese);
-  const latest = sync?.data?.items[0];
+  const syncItems = Array.isArray(sync?.data?.items) ? sync.data.items : null;
+  const latest = syncItems?.[0];
+  const entityItems = Array.isArray(page?.data?.items) ? page.data.items : null;
   const failure = [overall, pending, mappings, sync].find(result => result?.error);
   const total = (active.length ? overall : page)?.data?.total;
   return <>
@@ -39,7 +41,7 @@ export function EntityDirectory({ api, chinese, refresh, retry, open }: EntityPr
       <WorkbenchStatCard icon={Inbox} value={pending?.data ?? '—'} label={words.pending} />
       <WorkbenchStatCard icon={GitBranch} value={mappings?.data?.total ?? '—'} label={words.mappings} />
       <WorkbenchStatCard icon={RefreshCw} label={words.latestSync}
-        value={latest ? formatTerm(latest.status, chinese) : sync?.data ? words.noSync : '—'}
+        value={latest ? formatTerm(latest.status, chinese) : syncItems ? words.noSync : '—'}
         description={latest && <>{latest.source_system} · {new Date(latest.started_at).toLocaleString(chinese ? 'zh-CN' : 'en-US')}</>} />
     </WorkbenchStatGrid>
     {failure && <ReadFailure result={failure} retry={retry} chinese={chinese} />}
@@ -58,15 +60,15 @@ export function EntityDirectory({ api, chinese, refresh, retry, open }: EntityPr
       </div>} actions={<Button variant="outline" onClick={retry}><RefreshCw size={16} aria-hidden />{words.refresh}</Button>} />
       {!page && <WorkbenchLoading message={words.loading} />}
       {page?.error && <ReadFailure result={page} retry={retry} chinese={chinese} />}
-      {page?.data && <div onClick={event => {
+      {entityItems && <div onClick={event => {
         const id = (event.target as HTMLElement).closest('tr')?.querySelector<HTMLElement>('[data-entity]')?.dataset.entity;
         if (id) open(id);
       }}>
-        <WorkbenchDataTable rows={page.data.items} rowKey={row => row.entity_id} label={words.directory} empty={words.noEntities}
+        <WorkbenchDataTable rows={entityItems} rowKey={row => row.entity_id} label={words.directory} empty={words.noEntities}
           pagination={<div className="ont-subheading">
-            <span>{words.total} {page.data.total ?? page.data.items.length}</span>
+            <span>{words.total} {page?.data?.total ?? entityItems.length}</span>
             <WorkbenchPagination label={words.pager} previous={words.previous} next={words.next}
-              offset={offset} pageSize={30} nextOffset={page.data.nextOffset} onChange={setOffset} />
+              offset={offset} pageSize={30} nextOffset={page?.data?.nextOffset ?? null} onChange={setOffset} />
           </div>} columns={[
             { key: 'name', header: words.name, cell: row =>
               <button type="button" data-entity={row.entity_id} className="ont-row-button"><strong>{row.display_name}</strong></button> },

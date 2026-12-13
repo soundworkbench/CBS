@@ -11,7 +11,7 @@ export const directoryQuery = { offset: 0, include_total: true };
 export async function pendingCount(api: WorkbenchApi) {
   const counts = await Promise.all(['new', 'ack', 'assigned'].map(async state => {
     const page = await api.call<Page<unknown>>('listConflicts', { state, limit: 1, include_total: true });
-    return page.total ?? page.items.length;
+    return page?.total ?? (Array.isArray(page?.items) ? page.items.length : 0);
   }));
   return counts.reduce((sum, count) => sum + count, 0);
 }

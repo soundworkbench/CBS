@@ -176,7 +176,8 @@ function WorkbenchContent({ api, initialTab = 'entities', entityId, navigateEnti
   const audit = useResource<Page<AuditEntry>>(api, 'listAudit', tab === 'audit' ? { offset } :
     tab === 'conflicts' && detailTab === 'audit' && selected ? { target_entity_id: selected.id, offset: detailOffset } : null, refresh, inChinese);
   const result = tab === 'conflicts' ? conflictList : tab === 'crosswalk' ? crosswalk : audit;
-  const matchingRow = conflictList?.data?.items.find((row) => row.id === selected?.id);
+  const matchingRow = Array.isArray(conflictList?.data?.items)
+    ? conflictList.data.items.find((row) => row.id === selected?.id) : undefined;
   const selectedRow = walk.review?.row ?? matchingRow ?? selected;
   const review = walk.review?.transition;
   const actions = selectedRow ? available(selectedRow, session?.data) : [];
@@ -259,8 +260,9 @@ function WorkbenchContent({ api, initialTab = 'entities', entityId, navigateEnti
   const description = tab === 'entities' ? undefined : tab === 'conflicts' ? words.subtitle :
     tab === 'crosswalk' ? words.crosswalkDescription : words.auditDescription;
   const query = candidate.trim().toLocaleLowerCase();
-  const conflicts = conflictList?.data?.items.filter(row => !query ||
-    [row.candidate_a_urn, row.candidate_b_urn].some(urn => urn.toLocaleLowerCase().includes(query))) ?? [];
+  const conflicts = Array.isArray(conflictList?.data?.items)
+    ? conflictList.data.items.filter(row => !query ||
+      [row.candidate_a_urn, row.candidate_b_urn].some(urn => urn.toLocaleLowerCase().includes(query))) : [];
   const pager = result?.data && <Pager offset={offset} next={result.data.nextOffset} disabled={sending} words={words}
     onChange={value => { setOffset(value); resetSelection(); }} />;
 
@@ -313,7 +315,7 @@ function WorkbenchContent({ api, initialTab = 'entities', entityId, navigateEnti
           </form>}
           {!result && <WorkbenchLoading message={words.loading} />}
           {result?.error && <ReadFailure result={result} retry={reload} chinese={inChinese} />}
-          {conflictList?.data && <WorkbenchDataTable label={words.conflicts} rows={conflicts}
+          {Array.isArray(conflictList?.data?.items) && <WorkbenchDataTable label={words.conflicts} rows={conflicts}
             rowKey={row => row.id} selected={row => selectedRow?.id === row.id}
             empty={words.noConflicts} pagination={pager} columns={[
               { key: 'candidates', header: words.candidates, cell: row =>
@@ -324,7 +326,7 @@ function WorkbenchContent({ api, initialTab = 'entities', entityId, navigateEnti
               { key: 'state', header: words.state, cell: row =>
                 <Badge variant={row.state === 'assigned' ? 'default' : 'secondary'}>{STATE_LABEL[row.state]}</Badge> },
             ]} />}
-          {crosswalk?.data && <WorkbenchDataTable label={words.crosswalk} rows={crosswalk.data.items}
+          {Array.isArray(crosswalk?.data?.items) && <WorkbenchDataTable label={words.crosswalk} rows={crosswalk.data.items}
             rowKey={row => row.id} selected={row => selectedUrn?.id === row.id}
             empty={words.noIdentities} pagination={pager} columns={[
               { key: 'urn', header: words.logicalUrn, cell: row =>
@@ -334,7 +336,7 @@ function WorkbenchContent({ api, initialTab = 'entities', entityId, navigateEnti
               { key: 'identity', header: words.identity, cell: row =>
                 <Badge variant="outline">{row.is_primary ? words.primary : words.alias}</Badge> },
             ]} />}
-          {tab === 'audit' && audit?.data && <AuditRows items={audit.data.items} zh={inChinese} pagination={pager} />}
+          {tab === 'audit' && Array.isArray(audit?.data?.items) && <AuditRows items={audit.data.items} zh={inChinese} pagination={pager} />}
         </section>
         {((tab === 'conflicts' && (selectedRow || walk.message)) || (tab === 'crosswalk' && selectedUrn)) &&
         <aside className="sw-card ont-detail" aria-label={words.details} tabIndex={-1} ref={detail}>
