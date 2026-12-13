@@ -2,6 +2,7 @@
 @import "tailwindcss/utilities.css" source(none);
 
 @import "../../../../packages/workbench-kit/src/patterns.css";
+@import "../../../../packages/workbench-kit/src/primitives.css";
 @import "../../../../packages/workbench-kit/src/navigation.css";
 @import "../../../../packages/workbench-kit/src/cards.css";
 
@@ -142,8 +143,14 @@
 .sw-shell-root .sw-drawer[data-state="open"] { animation: sw-drawer-in 170ms ease-out; }
 @keyframes sw-drawer-in { from { transform: translateX(100%); } to { transform: translateX(0); } }
 @media (prefers-reduced-motion: reduce) { .sw-shell-root .sw-drawer[data-state="open"] { animation: none; } }
-.sw-shell-root .sw-drawer-title { display: flex; align-items: center; justify-content: space-between; padding: 15px 18px; border-bottom: 1px solid var(--border, var(--sw-border)); }
-.sw-shell-root .sw-drawer-title h2 { font-size: 17px; margin: 0; }
+.sw-shell-root .sw-drawer-title {
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 12px;
+  padding: 16px 18px; border-bottom: 1px solid var(--border, var(--sw-border));
+}
+.sw-shell-root .sw-drawer-heading { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.sw-shell-root .sw-drawer-title h2 { font-size: 18px; line-height: 24px; font-weight: 600; margin: 0; }
+.sw-shell-root .sw-drawer-description { margin: 0; font-size: 14px; line-height: 20px; color: var(--muted-foreground, var(--sw-muted-text)); }
+.sw-shell-root .sw-drawer-title .sw-icon-button { width: 32px; height: 32px; padding: 0; flex-shrink: 0; }
 .sw-shell-root .sw-inbox-filters {
   display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
   padding: 10px 14px; border-bottom: 1px solid var(--border, var(--sw-border));
@@ -162,14 +169,40 @@
 .sw-shell-root .sw-profile { right: 0; width: 228px; padding: 14px; }
 .sw-shell-root .sw-profile strong { display: block; overflow-wrap: anywhere; margin-bottom: 12px; }
 .sw-shell-root .sw-settings { border-radius: 0; border-width: 0 0 0 1px; }
-.sw-settings .sw-page-header { flex-wrap: nowrap; align-items: flex-start; }
-.sw-settings .sw-page-actions button { padding: 0; width: 36px; }
+.sw-settings .sw-settings-body { display: flex; flex-direction: column; gap: 20px; padding: 16px 18px; }
 .sw-settings .sw-theme-label { font-size: 14px; line-height: 1; font-weight: 500; }
 .sw-settings .sw-tabs { width: 100%; }
 .sw-settings .sw-tabs [role="tab"] { flex: 1 0 auto; }
-.sw-settings h2 { font-size: 16px; font-weight: 600; margin: 0 0 8px; }
-.sw-shell-root .sw-settings a[href] { color: var(--sw-accent); display: block; padding: 8px; border-radius: 6px; overflow-wrap: anywhere; }
-.sw-shell-root .sw-settings a[href]:is(:hover,:focus-visible),
+.sw-settings .sw-settings-group { display: flex; flex-direction: column; gap: 8px; }
+.sw-settings .sw-settings-group-title {
+  margin: 0; font-size: 12px; line-height: 16px; font-weight: 600;
+  color: var(--muted-foreground, var(--sw-muted-text));
+}
+.sw-settings .sw-settings-list-card {
+  display: flex; flex-direction: column;
+  border: 1px solid var(--border, var(--sw-border));
+  border-radius: var(--radius, 10px);
+  background: var(--card, var(--sw-surface));
+  overflow: hidden;
+}
+.sw-shell-root .sw-settings .sw-settings-list-item {
+  display: flex; align-items: center; gap: 10px;
+  padding: 10px 12px; color: var(--foreground, var(--sw-text));
+  font-size: 14px; line-height: 20px; font-weight: 500;
+  transition: background-color 140ms ease;
+}
+.sw-shell-root .sw-settings .sw-settings-list-item + .sw-settings-list-item {
+  border-top: 1px solid var(--border, var(--sw-border));
+}
+.sw-shell-root .sw-settings .sw-settings-item-icon {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 28px; height: 28px; border-radius: 6px; flex-shrink: 0;
+  background: var(--secondary, var(--sw-hover));
+  color: var(--primary, var(--sw-accent));
+}
+.sw-shell-root .sw-settings .sw-settings-item-label { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.sw-shell-root .sw-settings .sw-settings-item-chevron { color: var(--muted-foreground, var(--sw-muted-text)); flex-shrink: 0; }
+.sw-shell-root .sw-settings .sw-settings-list-item:is(:hover,:focus-visible),
 .sw-shell-root .sw-pending-card:focus-visible { background: var(--sw-accent-soft); }
 .sw-shell-root .sw-profile button {
   border: 1px solid var(--sw-border); border-radius: 8px; padding: 8px; color: var(--sw-text); background: var(--sw-surface);

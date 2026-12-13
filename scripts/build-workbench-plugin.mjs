@@ -13,12 +13,77 @@ const TAILWIND_UTILITIES_IMPORT = /@import\s+["']tailwindcss\/utilities(?:\.css)
 const SOURCE_FILE_EXT = /\.(?:[cm]?[jt]sx?|css)$/;
 const IGNORED_SOURCE = /(?:^|\/)(?:node_modules|dist|__tests__)(?:\/|$)|\.(?:test|spec|d)\.[cm]?[jt]sx?$/;
 
+function trimUnmatchedOuterDelimiters(raw) {
+  let token = raw;
+  // Tailwind candidates never start with '(', ')', ']' or end with '(', '['.
+  while (token.length > 0 && (token[0] === '(' || token[0] === ')' || token[0] === ']')) {
+    token = token.slice(1);
+  }
+  while (token.length > 0 && (token[token.length - 1] === '(' || token[token.length - 1] === '[')) {
+    token = token.slice(0, -1);
+  }
+  // Strip only excess (unmatched) trailing ')' or ']', preserving balanced
+  // expressions such as bg-(--hub-solid) and grid-cols-[minmax(260px,0.88fr)].
+  let trimmed = true;
+  while (trimmed && token.length > 0) {
+    trimmed = false;
+    const last = token[token.length - 1];
+    if (last === ')' || last === ']') {
+      const open = last === ')' ? '(' : '[';
+      let depth = 0;
+      for (let i = 0; i < token.length; i++) {
+        if (token[i] === open) depth++;
+        else if (token[i] === last) depth--;
+      }
+      if (depth < 0) {
+        token = token.slice(0, -1);
+        trimmed = true;
+      }
+    }
+  }
+  return token;
+}
+
 export function extractTailwindCandidates(source) {
   const candidates = new Set();
-  for (const raw of source.split(/[\s"'`<>}{;,]+/)) {
-    if (!raw || raw.length > 120 || raw.startsWith('http://') || raw.startsWith('https://')) continue;
-    const token = raw.replace(/^\(+|\)+$/g, '');
-    if (!token || !/[a-zA-Z]/.test(token)) continue;
+  const rawTokens = [];
+  let start = -1;
+  let squareDepth = 0;
+
+  const flush = (end) => {
+    if (start !== -1 && end > start) {
+      rawTokens.push(source.slice(start, end));
+    }
+    start = -1;
+    squareDepth = 0;
+  };
+
+  for (let i = 0; i < source.length; i++) {
+    const ch = source[i];
+    // Whitespace, quotes, braces and semicolons always terminate a candidate.
+    if (
+      ch === ' ' || ch === '\t' || ch === '\n' || ch === '\r' || ch === '\f' || ch === '\v' ||
+      ch === '"' || ch === "'" || ch === '`' || ch === '{' || ch === '}' || ch === ';'
+    ) {
+      flush(i);
+      continue;
+    }
+    // Commas and angle brackets split outside [...], but are preserved inside
+    // arbitrary values/variants like lg:grid-cols-[1fr_auto_1fr_minmax(260px,0.88fr)] or [&>svg]:size-4.
+    if (squareDepth === 0 && (ch === ',' || ch === '<' || ch === '>')) {
+      flush(i);
+      continue;
+    }
+    if (start === -1) start = i;
+    if (ch === '[') squareDepth++;
+    else if (ch === ']' && squareDepth > 0) squareDepth--;
+  }
+  flush(source.length);
+
+  for (const raw of rawTokens) {
+    if (!raw || raw.startsWith('http://') || raw.startsWith('https://')) continue;
+    const token = trimUnmatchedOuterDelimiters(raw);
+    if (!token || token.length > 200 || !/[a-zA-Z]/.test(token)) continue;
     // Preserve bracketed selectors such as data-[active=true]:bg-accent,
     // while ignoring plain JS assignments like foo=bar outside brackets.
     let bracketDepth = 0;

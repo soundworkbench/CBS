@@ -4,13 +4,14 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { toast as sonner } from 'sonner'
+import { Layers } from 'lucide-react'
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
   AlertDialogTitle, AlertDialogTrigger, Badge, Button, Checkbox, Collapsible, CollapsibleContent, CollapsibleTrigger,
   Combobox, Dialog, DialogContent, DialogDescription,
   DialogTitle, DialogTrigger, ScrollArea, Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
   Separator, Sheet, SheetContent, SidebarMenuButton, Switch, Tabs, TabsContent, TabsList, TabsTrigger, Textarea,
-  WorkbenchDataTable, WorkbenchDataTableToolbar, WorkbenchPageHeader, toast,
+  WorkbenchDataTable, WorkbenchDataTableToolbar, WorkbenchPageHeader, WorkbenchPagination, WorkbenchStatCard, toast,
 } from '../src'
 
 beforeEach(() => {
@@ -233,4 +234,120 @@ it('renders standardized WorkbenchPageHeader and WorkbenchDataTableToolbar with 
   expect(screen.getByRole('button', { name: '导出' })).toBeTruthy()
   expect(screen.getByText('共 42 条')).toBeTruthy()
   expect(screen.getByText('第 1 / 5 页')).toBeTruthy()
+})
+
+it('supports official Button 5-step sizes, 6 semantic variants, and unified rounded-md micro-Badge', () => {
+  const sizes = [
+    ['sm', 'h-8'],
+    ['default', 'h-9'],
+    ['lg', 'h-10'],
+    ['icon', 'size-9'],
+    ['icon-sm', 'size-8'],
+  ] as const
+  const variants = ['default', 'secondary', 'outline', 'ghost', 'destructive', 'link'] as const
+
+  render(<>
+    {sizes.map(([size]) => <Button key={size} size={size}>size-{size}</Button>)}
+    {variants.map((variant) => <Button key={variant} variant={variant}>variant-{variant}</Button>)}
+    <Badge data-testid="std-badge">标签</Badge>
+  </>)
+
+  for (const [size, expectedClass] of sizes) {
+    const btn = screen.getByRole('button', { name: `size-${size}` })
+    expect(btn.getAttribute('data-size')).toBe(size)
+    expect(btn.className).toContain(expectedClass)
+    expect(btn.className).toContain('rounded-md')
+  }
+  for (const variant of variants) {
+    const btn = screen.getByRole('button', { name: `variant-${variant}` })
+    expect(btn.getAttribute('data-variant')).toBe(variant)
+    expect(btn.className).toContain('rounded-md')
+  }
+
+  const badge = screen.getByTestId('std-badge')
+  expect(badge.className).toContain('h-5')
+  expect(badge.className).toContain('px-2')
+  expect(badge.className).toContain('rounded-md')
+  expect(badge.className).toContain('text-xs')
+  expect(badge.className).toContain('whitespace-nowrap')
+})
+
+it('auto-hides WorkbenchPagination when totalPages <= 1 and !hasNext, while allowing alwaysShow', () => {
+  const onChange = vi.fn()
+  const view = render(
+    <WorkbenchPagination
+      label="单页分页"
+      previous="上一页"
+      next="下一页"
+      offset={0}
+      nextOffset={null}
+      pageSize={10}
+      total={3}
+      onChange={onChange}
+    />,
+  )
+  expect(screen.queryByRole('navigation', { name: '单页分页' })).toBeNull()
+
+  // Explicit alwaysShow renders even on single page.
+  view.rerender(
+    <WorkbenchPagination
+      label="单页分页"
+      previous="上一页"
+      next="下一页"
+      offset={0}
+      nextOffset={null}
+      pageSize={10}
+      total={3}
+      alwaysShow
+      onChange={onChange}
+    />,
+  )
+  expect(screen.getByRole('navigation', { name: '单页分页' })).toBeTruthy()
+
+  // Multi-page (hasNext = true) renders automatically.
+  view.rerender(
+    <WorkbenchPagination
+      label="多页分页"
+      previous="上一页"
+      next="下一页"
+      offset={0}
+      nextOffset={10}
+      pageSize={10}
+      onChange={onChange}
+    />,
+  )
+  expect(screen.getByRole('navigation', { name: '多页分页' })).toBeTruthy()
+
+  // WorkbenchDataTable with <= pageSize rows hides pagination automatically.
+  view.rerender(<WorkbenchDataTable label="小表" data={data} columns={columns} pageSize={10} />)
+  expect(screen.queryByRole('navigation', { name: '分页' })).toBeNull()
+})
+
+it('supports interactive and active states on WorkbenchStatCard with click and keyboard access', async () => {
+  const user = userEvent.setup()
+  const onSelect = vi.fn()
+  const view = render(<>
+    <WorkbenchStatCard label="静态指标" value={12} icon={Layers} />
+    <WorkbenchStatCard label="可筛选指标" value={48} icon={Layers} interactive active onClick={onSelect} />
+  </>)
+
+  const staticCard = screen.getByText('静态指标').closest('[data-slot="card"]')!
+  expect(staticCard.tagName).toBe('DIV')
+  expect(staticCard.getAttribute('data-interactive')).toBeNull()
+
+  const interactiveCard = screen.getByRole('button', { name: /可筛选指标/ })
+  expect(interactiveCard.getAttribute('data-interactive')).toBe('true')
+  expect(interactiveCard.getAttribute('data-active')).toBe('true')
+  expect(interactiveCard.getAttribute('aria-pressed')).toBe('true')
+
+  await user.click(interactiveCard)
+  expect(onSelect).toHaveBeenCalledTimes(1)
+
+  interactiveCard.focus()
+  await user.keyboard('{Enter}')
+  expect(onSelect).toHaveBeenCalledTimes(2)
+
+  view.rerender(<WorkbenchStatCard label="可筛选指标" value={48} icon={Layers} interactive active={false} onClick={onSelect} />)
+  expect(screen.getByRole('button', { name: /可筛选指标/ }).getAttribute('aria-pressed')).toBe('false')
+  expect(screen.getByRole('button', { name: /可筛选指标/ }).getAttribute('data-active')).toBeNull()
 })

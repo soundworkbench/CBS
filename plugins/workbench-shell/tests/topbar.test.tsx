@@ -55,9 +55,24 @@ it('marks the exact active link and ignores incidental query and hash on a plain
   expect(document.querySelector('.sw-sidebar-nav [aria-current]')).toBeNull();
 });
 
-it('keeps preferences and authorized settings in the gear alone', async () => {
+it('keeps preferences and authorized settings in the gear alone with unified SheetHeader and grouped list cards', async () => {
   const { user, api } = renderShell('/rd');
   await user.click(el('.sw-settings-trigger'));
+  // Settings drawer must use unified SheetHeader (no nested WorkbenchPageShell / WorkbenchPageHeader / h1).
+  expect(document.querySelector('.sw-settings .sw-page-shell, .sw-settings .sw-page-header, .sw-settings h1')).toBeNull();
+  const header = el('.sw-settings [data-slot="dialog-header"].sw-drawer-title');
+  expect(header.querySelector('h2')?.textContent).toBe('Settings');
+  expect(header.querySelector('.sw-drawer-description')?.textContent).toContain('Manage your home');
+  const closeBtn = header.querySelector<HTMLButtonElement>('button[aria-label="Close"]');
+  expect(closeBtn?.getAttribute('data-size')).toBe('icon-sm');
+  // Grouped settings list cards render with leading icon and trailing chevron.
+  const cards = document.querySelectorAll('.sw-settings [data-slot="settings-list-card"]');
+  expect(cards).toHaveLength(2);
+  const items = Array.from(document.querySelectorAll('.sw-settings [data-slot="settings-list-item"]'));
+  expect(items.map(node => node.textContent)).toEqual(['System logs', 'Rules']);
+  for (const item of items) {
+    expect(item.querySelectorAll('svg')).toHaveLength(2);
+  }
   expect(Array.from(document.querySelectorAll('.sw-settings a'), node => node.textContent)).toEqual(['System logs', 'Rules']);
   expect(document.querySelector('.sw-settings select, .sw-sidebar-nav a[href="/rd/rules"]')).toBeNull();
   await user.click(el('.sw-settings [role="combobox"]'));

@@ -180,6 +180,6 @@ export function WorkbenchDataTable<Row>(props: WorkbenchDataTableProps<Row>) {
     </Table>
     {external ? pagination : !loading && !error && <WorkbenchPagination label="分页" previous="上一页" next="下一页"
       offset={pageIndex * size} nextOffset={table.getCanNextPage() ? (pageIndex + 1) * size : null}
-      pageSize={size} onChange={offset => table.setPageIndex(offset / size)} />}
+      pageSize={size} totalPages={table.getPageCount()} onChange={offset => table.setPageIndex(offset / size)} />}
   </div>
 }

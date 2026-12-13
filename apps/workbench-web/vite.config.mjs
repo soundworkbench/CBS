@@ -110,10 +110,11 @@ function workbenchWebVirtualStylesPlugin() {
     async transform(code, id) {
       if (id.split('?')[0] !== path.join(__dirname, 'src/styles.css')) return null;
       tokenDeclsPromise ??= buildOrganizationTokenDecls();
-      const [tokenDecls, controlsCss, contentCss, shellRaw] = await Promise.all([
+      const [tokenDecls, controlsCss, contentCss, primitivesCss, shellRaw] = await Promise.all([
         tokenDeclsPromise,
         readFile(path.join(repoRoot, 'packages/workbench-kit/src/controls.css'), 'utf8'),
         readFile(path.join(repoRoot, 'packages/workbench-kit/src/content.css'), 'utf8'),
+        readFile(path.join(repoRoot, 'packages/workbench-kit/src/primitives.css'), 'utf8'),
         readFile(path.join(repoRoot, 'plugins/workbench-shell/src/client/styles.css'), 'utf8'),
       ]);
       const shellCss = await compileScopedStyles({
@@ -133,6 +134,7 @@ function workbenchWebVirtualStylesPlugin() {
           shellCss,
           controlsCss,
           contentCss,
+          primitivesCss,
         ].join('\n'),
         map: null,
       };

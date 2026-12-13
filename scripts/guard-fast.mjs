@@ -13,19 +13,46 @@ const require = createRequire(import.meta.url);
 const scratch = /(^|\/)(?:\.autoloop-[^/]*|\.npm-cache|node_modules|dist)(\/|$)/;
 const CS_ZERO_TOLERANCE = /^(?:packages\/workbench-kit|plugins\/workbench-shell|plugins\/hub|plugins\/insights|plugins\/planning)\//;
 const CS_TOKEN_RE = /--cs-[a-zA-Z0-9_-]*/g;
+const SW_CHART_TOKEN_RE = /--sw-chart-[a-zA-Z0-9_-]*/g;
+const ATTACH_SHADOW_RE = /\battachShadow\s*\(/g;
+const RAW_TABLE_RE = /<table(?:\s|>|\/)/g;
+const FAKE_SW_DATA_TABLE_RE = /className\s*=\s*(?:["'][^"']*\bsw-data-table\b[^"']*["']|\{[^}]*\bsw-data-table\b[^}]*\})/g;
+const TAILWIND_HEX_COLOR_RE = /(?:bg|text|border|ring)-\[#/gi;
+const TAILWIND_MICRO_FONT_RE = /text-\[(?:9|10|10\.5|11|11\.5)px\]/g;
 const ENTERPRISE_GRID_CHART_RE = /(?:(?:import|from)\s+['"]|(?:require|import)\(\s*['"])(?:ag-grid-enterprise|ag-charts-enterprise)(?:['"/])/;
 const UI_STANDARDS_DOC = 'docs/ui-standards.md';
+const THEME_CSS_PATH = 'packages/workbench-kit/src/theme.css';
 const UI_STANDARDS_REQUIRED_TERMS = ['TanStack Table', 'AG Grid', 'shadcn', 'AG Charts'];
 
 export const csTokenBaseline = JSON.parse(
   readFileSync(fileURLToPath(new URL('./cs-token-baseline.json', import.meta.url)), 'utf8'),
 );
 
+export const uiGuardBaseline = JSON.parse(
+  readFileSync(fileURLToPath(new URL('./ui-guard-baseline.json', import.meta.url)), 'utf8'),
+);
+
+const declaredSwChartTokens = new Set(
+  existsSync(resolve(root, THEME_CSS_PATH))
+    ? (readFileSync(resolve(root, THEME_CSS_PATH), 'utf8').match(SW_CHART_TOKEN_RE) ?? [])
+    : [],
+);
+
+function ratchetLimit(map, file) {
+  return map && Object.prototype.hasOwnProperty.call(map, file) ? map[file] : 0;
+}
+
 export function checkUiStandardsDoc(repoRoot = root) {
   const problems = [];
   for (const file of Object.keys(csTokenBaseline)) {
     if (CS_ZERO_TOLERANCE.test(file)) {
       problems.push('scripts/cs-token-baseline.json: zero-tolerance path must not be baselined (' + file + ')');
+    }
+  }
+  for (const zeroKey of ['tailwindHexColor', 'tailwindMicroFont', 'swChart']) {
+    const entries = uiGuardBaseline[zeroKey];
+    if (entries && Object.keys(entries).length > 0) {
+      problems.push('scripts/ui-guard-baseline.json: zero-tolerance rule must not be baselined (' + zeroKey + ')');
     }
   }
   const docPath = resolve(repoRoot, UI_STANDARDS_DOC);
@@ -42,11 +69,12 @@ export function checkUiStandardsDoc(repoRoot = root) {
   return problems;
 }
 
-export function checkSource(file, text, baseline = csTokenBaseline) {
+export function checkSource(file, text, baseline = csTokenBaseline, uiBaselines = uiGuardBaseline) {
   if (scratch.test(file)) return [];
   const hits = new Set(inspect(text).map(rule => 'privacy/' + rule));
-  if (!/^(?:plugins|packages)\/[^/]+\/src\/.*\.(?:[cm]?[jt]sx?|css|scss|less)$/.test(file) ||
+  if (!/^(?:plugins|packages|apps)\/[^/]+\/src\/.*\.(?:[cm]?[jt]sx?|css|scss|less)$/.test(file) ||
       /(?:\/__tests__\/|\.(?:test|spec)\.)/.test(file)) return [...hits];
+  const business = /^plugins\/(?!workbench-shell\/)/.test(file);
   const csMatches = text.match(CS_TOKEN_RE)?.length ?? 0;
   if (csMatches > 0) {
     if (CS_ZERO_TOLERANCE.test(file)) {
@@ -55,6 +83,36 @@ export function checkSource(file, text, baseline = csTokenBaseline) {
       const limit = Object.prototype.hasOwnProperty.call(baseline, file) ? baseline[file] : 0;
       if (csMatches > limit) hits.add('legacy-cs-token');
     }
+  }
+  // Rule b (zero-tolerance, no ratchet): undeclared --sw-chart-* tokens.
+  const swChartMatches = text.match(SW_CHART_TOKEN_RE);
+  if (swChartMatches?.some(token => !declaredSwChartTokens.has(token))) {
+    hits.add('ui-standards/undeclared-sw-chart-token');
+  }
+  // Rule a (business plugins, ratcheted for Wave 2 removal): attachShadow breaks theme token inheritance.
+  if (business) {
+    const shadowCount = text.match(ATTACH_SHADOW_RE)?.length ?? 0;
+    if (shadowCount > ratchetLimit(uiBaselines?.attachShadow, file)) {
+      hits.add('ui-standards/attach-shadow');
+    }
+    // Rule c (business plugins, ratcheted for Wave 2 removal): bare <table> and fake sw-data-table wrapper.
+    const rawTableCount = text.match(RAW_TABLE_RE)?.length ?? 0;
+    if (rawTableCount > ratchetLimit(uiBaselines?.rawTable, file)) {
+      hits.add('ui-standards/raw-table');
+    }
+    const fakeDataTableCount = text.match(FAKE_SW_DATA_TABLE_RE)?.length ?? 0;
+    if (fakeDataTableCount > ratchetLimit(uiBaselines?.fakeSwDataTable, file)) {
+      hits.add('ui-standards/fake-sw-data-table');
+    }
+  }
+  // Rule d (zero-tolerance locked in repo, ratchet-capable): Tailwind arbitrary hex colors and micro font sizes.
+  const twHexCount = text.match(TAILWIND_HEX_COLOR_RE)?.length ?? 0;
+  if (twHexCount > ratchetLimit(uiBaselines?.tailwindHexColor, file)) {
+    hits.add('ui-standards/tailwind-hex-color');
+  }
+  const twMicroFontCount = text.match(TAILWIND_MICRO_FONT_RE)?.length ?? 0;
+  if (twMicroFontCount > ratchetLimit(uiBaselines?.tailwindMicroFont, file)) {
+    hits.add('ui-standards/tailwind-micro-font');
   }
   if (ENTERPRISE_GRID_CHART_RE.test(text)) hits.add('ui-standards/enterprise-grid-chart');
   if (!/(?:^|[/.])(?:tokens?|theme)(?:[/.]|$)/i.test(file)) {
@@ -66,7 +124,6 @@ export function checkSource(file, text, baseline = csTokenBaseline) {
   if (!/<\s*(?:select\b|\w*PageHeader\b|\w*Sidebar\b|Sider\b|aside\b)|\bicon\b/.test(text)) return [...hits];
   const ts = require('typescript');
   const tree = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
-  const business = /^plugins\/(?!workbench-shell\/)/.test(file);
   const headers = new Set();
   function visit(node) {
     if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {

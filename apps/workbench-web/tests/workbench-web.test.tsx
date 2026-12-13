@@ -1,11 +1,12 @@
 import React from 'react';
 import { MemoryRouter } from 'react-router-dom';
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   BOOTSTRAP_CACHE_KEY,
   writeBootstrapCache,
 } from '../../../plugins/workbench-shell/src/client/bootstrap-cache';
+import { workbenchRegistry } from '../../../plugins/workbench-shell/src/shared/browser-registry';
 import type { ShellBootstrap } from '../../../plugins/workbench-shell/src/shared/registration';
 import {
   APIClient,
@@ -606,5 +607,320 @@ describe('unauthenticated redirect and Cookie/OIDC session support', () => {
     await waitFor(() => expect(document.querySelector('[data-sw-view="platform"] .cry-ont-root')).not.toBeNull());
     expect(document.querySelector('.sw-shell-root')?.getAttribute('data-sw-domain')).toBe('platform');
     expect(document.querySelector('[data-sw-view="platform"] h1')?.textContent).toBe('实体映射台账');
+  });
+});
+
+describe('bootstrap SWR stability and cold-start recovery', () => {
+  it('reuses ownerRef on same-viewerKey SWR revalidation without invalidating or aborting in-flight viewer requests', async () => {
+    const client = new APIClient();
+    client.auth.setToken('tok-swr-same');
+    client.auth.setRole('member');
+    writeBootstrapCache(client.auth, sampleBootstrap);
+
+    let resolveBootstrap!: (res: Response) => void;
+    const bootstrapPromise = new Promise<Response>((resolve) => {
+      resolveBootstrap = resolve;
+    });
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes('workbenchShell:bootstrap')) {
+          return bootstrapPromise;
+        }
+        if (url.includes('workbenchShell:runtimeConfig')) {
+          return Promise.resolve(
+            new Response(JSON.stringify({ data: DEFAULT_RUNTIME_CONFIG }), {
+              status: 200,
+              headers: { 'Content-Type': 'application/json' },
+            }),
+          );
+        }
+        if (url.includes('auth:check')) {
+          return Promise.resolve(
+            new Response(JSON.stringify({ data: { id: 'u-1', nickname: 'Alice' } }), {
+              status: 200,
+              headers: { 'Content-Type': 'application/json' },
+            }),
+          );
+        }
+        if (url.includes('hubWorkbench:summary')) {
+          return Promise.resolve(
+            new Response(JSON.stringify({ data: { updatedAt: '2026-01-01T00:00:00Z', entries: [] } }), {
+              status: 200,
+              headers: { 'Content-Type': 'application/json' },
+            }),
+          );
+        }
+        if (url.includes('hubWorkbench:build')) {
+          return Promise.resolve(
+            new Response(JSON.stringify({ data: { stages: {} } }), {
+              status: 200,
+              headers: { 'Content-Type': 'application/json' },
+            }),
+          );
+        }
+        return Promise.resolve(
+          new Response(JSON.stringify({ data: {} }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          }),
+        );
+      }),
+    );
+
+    render(
+      <APIClientProvider client={client}>
+        <RuntimeConfigProvider>
+          <CurrentUserProvider>
+            <MemoryRouter initialEntries={['/hub']}>
+              <WorkbenchAppShell />
+            </MemoryRouter>
+          </CurrentUserProvider>
+        </RuntimeConfigProvider>
+      </APIClientProvider>,
+    );
+
+    // Initial render immediately hydrates from SWR cache and publishes viewerV1.
+    await waitFor(() => expect(workbenchRegistry.viewerV1?.getSnapshot()?.viewerKey).toBe('u-1'));
+    const initialViewer = workbenchRegistry.viewerV1!.getSnapshot()!;
+    const inFlightSignal = initialViewer.signal;
+    const handle = workbenchRegistry.identityV1!.capture();
+    expect(handle).not.toBeNull();
+    expect(inFlightSignal.aborted).toBe(false);
+
+    const subscriber = vi.fn();
+    const unsubscribe = workbenchRegistry.viewerV1!.subscribe(subscriber);
+
+    // SWR background revalidation returns updated bootstrap for the SAME viewerKey.
+    await act(async () => {
+      resolveBootstrap(
+        new Response(
+          JSON.stringify({
+            data: { ...sampleBootstrap, pending: { count: 2, items: [] } },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      );
+      await Promise.resolve();
+    });
+
+    await waitFor(() => expect(document.querySelector('.sw-inbox-trigger .sw-badge')?.textContent).toBe('2'));
+    // In-flight signal and identity handle MUST stay intact (no invalidate storm).
+    expect(inFlightSignal.aborted).toBe(false);
+    expect(handle!()).toBe(true);
+    expect(workbenchRegistry.viewerV1?.getSnapshot()).toBe(initialViewer);
+    expect(subscriber).not.toHaveBeenCalled();
+    unsubscribe();
+  });
+
+  it('rotates ownerRef and invalidates previous viewer signal when viewerKey changes', async () => {
+    const client = new APIClient();
+    client.auth.setToken('tok-user-switch');
+    client.auth.setRole('member');
+    writeBootstrapCache(client.auth, sampleBootstrap);
+
+    let resolveBootstrap!: (res: Response) => void;
+    const bootstrapPromise = new Promise<Response>((resolve) => {
+      resolveBootstrap = resolve;
+    });
+
+    let bootstrapCall = 0;
+    let activeUserId = 'u-1';
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes('workbenchShell:bootstrap')) {
+          bootstrapCall++;
+          if (bootstrapCall === 1) return bootstrapPromise;
+          return Promise.resolve(
+            new Response(
+              JSON.stringify({
+                data: { ...sampleBootstrap, viewerKey: activeUserId },
+              }),
+              { status: 200, headers: { 'Content-Type': 'application/json' } },
+            ),
+          );
+        }
+        if (url.includes('workbenchShell:runtimeConfig')) {
+          return Promise.resolve(
+            new Response(JSON.stringify({ data: DEFAULT_RUNTIME_CONFIG }), {
+              status: 200,
+              headers: { 'Content-Type': 'application/json' },
+            }),
+          );
+        }
+        if (url.includes('auth:check')) {
+          return Promise.resolve(
+            new Response(JSON.stringify({ data: { id: activeUserId, nickname: activeUserId } }), {
+              status: 200,
+              headers: { 'Content-Type': 'application/json' },
+            }),
+          );
+        }
+        return Promise.resolve(
+          new Response(JSON.stringify({ data: {} }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          }),
+        );
+      }),
+    );
+
+    render(
+      <APIClientProvider client={client}>
+        <RuntimeConfigProvider>
+          <CurrentUserProvider>
+            <MemoryRouter initialEntries={['/hub']}>
+              <WorkbenchAppShell />
+            </MemoryRouter>
+          </CurrentUserProvider>
+        </RuntimeConfigProvider>
+      </APIClientProvider>,
+    );
+
+    await waitFor(() => expect(workbenchRegistry.viewerV1?.getSnapshot()?.viewerKey).toBe('u-1'));
+    const previousViewer = workbenchRegistry.viewerV1!.getSnapshot()!;
+    const previousSignal = previousViewer.signal;
+    expect(previousSignal.aborted).toBe(false);
+
+    // Server returns a different viewerKey (e.g. session rotated to u-2) and auth switches to u-2.
+    activeUserId = 'u-2';
+    await act(async () => {
+      resolveBootstrap(
+        new Response(
+          JSON.stringify({
+            data: { ...sampleBootstrap, viewerKey: 'u-2' },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      );
+      await Promise.resolve();
+    });
+
+    await waitFor(() => expect(previousSignal.aborted).toBe(true));
+
+    // When auth updates to the new account token, a fresh owner publishes viewer u-2 with a live signal.
+    act(() => {
+      client.auth.setToken('tok-user-switch-2');
+    });
+    await waitFor(() => expect(workbenchRegistry.viewerV1?.getSnapshot()?.viewerKey).toBe('u-2'));
+    const nextViewer = workbenchRegistry.viewerV1!.getSnapshot()!;
+    expect(nextViewer).not.toBe(previousViewer);
+    expect(nextViewer.signal.aborted).toBe(false);
+  });
+
+  it('runs bounded backoff retries on cold-start bootstrap outage, renders WorkbenchError, and recovers on retry', async () => {
+    vi.useFakeTimers();
+    try {
+      const client = new APIClient();
+      client.auth.setToken('tok-cold-fail');
+      client.auth.setRole('member');
+      expect(window.sessionStorage.getItem(BOOTSTRAP_CACHE_KEY)).toBeNull();
+
+      let bootstrapAttempts = 0;
+      let shouldRecover = false;
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (input: RequestInfo | URL) => {
+          const url = String(input);
+          if (url.includes('workbenchShell:runtimeConfig')) {
+            return new Response(JSON.stringify({ data: { ...DEFAULT_RUNTIME_CONFIG, locale: 'zh-CN' } }), {
+              status: 200,
+              headers: { 'Content-Type': 'application/json' },
+            });
+          }
+          if (url.includes('auth:check')) {
+            return new Response(JSON.stringify({ data: { id: 'u-1', nickname: 'Alice' } }), {
+              status: 200,
+              headers: { 'Content-Type': 'application/json' },
+            });
+          }
+          if (url.includes('workbenchShell:bootstrap')) {
+            bootstrapAttempts++;
+            if (!shouldRecover) {
+              return new Response(JSON.stringify({ errors: [{ message: 'Service Unavailable' }] }), {
+                status: 503,
+                headers: { 'Content-Type': 'application/json' },
+              });
+            }
+            return new Response(JSON.stringify({ data: sampleBootstrap }), {
+              status: 200,
+              headers: { 'Content-Type': 'application/json' },
+            });
+          }
+          if (url.includes('hubWorkbench:summary')) {
+            return new Response(JSON.stringify({ data: { updatedAt: '2026-01-01T00:00:00Z', entries: [] } }), {
+              status: 200,
+              headers: { 'Content-Type': 'application/json' },
+            });
+          }
+          if (url.includes('hubWorkbench:build')) {
+            return new Response(JSON.stringify({ data: { stages: {} } }), {
+              status: 200,
+              headers: { 'Content-Type': 'application/json' },
+            });
+          }
+          return new Response(JSON.stringify({ data: {} }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }),
+      );
+
+      render(
+        <APIClientProvider client={client}>
+          <RuntimeConfigProvider>
+            <CurrentUserProvider>
+              <MemoryRouter initialEntries={['/hub']}>
+                <WorkbenchAppShell />
+              </MemoryRouter>
+            </CurrentUserProvider>
+          </RuntimeConfigProvider>
+        </APIClientProvider>,
+      );
+
+      // Initial attempt + 3 bounded backoff retries (1s, 2s, 4s) = 4 total attempts.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(bootstrapAttempts).toBe(1);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1000);
+      });
+      expect(bootstrapAttempts).toBe(2);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2000);
+      });
+      expect(bootstrapAttempts).toBe(3);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(4000);
+      });
+      expect(bootstrapAttempts).toBe(4);
+
+      // Retries exhausted -> visible WorkbenchError with Retry button (no further automatic retries).
+      const alert = screen.getByRole('alert');
+      expect(alert.textContent).toContain('工作台暂时无法连接');
+      const retryButton = screen.getByRole('button', { name: '重试' });
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(10000);
+      });
+      expect(bootstrapAttempts).toBe(4);
+
+      // Click Retry after backend recovers -> shell mounts cleanly.
+      shouldRecover = true;
+      await act(async () => {
+        fireEvent.click(retryButton);
+        await vi.advanceTimersByTimeAsync(0);
+      });
+
+      expect(bootstrapAttempts).toBe(5);
+      expect(document.querySelector('.sw-shell-root[data-sw-domain="hub"]')).not.toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
