@@ -71,6 +71,24 @@ export function scopeCss(css, boundary = scope) {
   return root.toString();
 }
 
+// The standalone entry has no shell ancestor to supply the kit theme.
+async function standaloneTheme() {
+  const source = await readFile(new URL('../../../packages/workbench-kit/src/theme.css', import.meta.url), 'utf8');
+  const theme = postcss.parse(source);
+  const rules = [];
+  theme.walkRules(rule => {
+    if (!rule.selector.includes('.sw-workbench-root')) return;
+    const dark = rule.selector.includes('[data-theme="dark"]');
+    const selector = scope + '[data-layout="standalone"]' + (dark ? '[data-theme="dark"]' : '');
+    const local = rule.clone({ selector });
+    local.walkDecls(decl => {
+      if (decl.value === 'var(--sw-accent)') decl.value = 'var(--sw-accent, Highlight)';
+    });
+    rules.push(local.toString());
+  });
+  return rules.join('\n');
+}
+
 export async function planningStyles() {
   const files = ['tokens.css', 'organization-tokens.css', 'styles.css'];
   const sheets = await Promise.all(files.map(async (file) => {
@@ -83,7 +101,7 @@ export async function planningStyles() {
   // Discrete zoom levels work without inline CSS or typed attr() support.
   const zoom = Array.from({ length: 81 }, (_, offset) => offset + 65)
     .map(level => '.plan-waist[data-zoom="' + level + '"] { zoom: ' + level + '%; }');
-  const scoped = scopeCss([...sheets, ...zoom].join('\n'));
+  const scoped = scopeCss([await standaloneTheme(), ...sheets, ...zoom].join('\n'));
   verifyStyles(scoped);
   return scoped;
 }

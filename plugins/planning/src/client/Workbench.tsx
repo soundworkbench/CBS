@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { WorkbenchPageHeader, RouteTabs, Select } from './ui/page';
+import { PlanningList } from './ui/list';
 import { Card } from './ui/cards';
 import { annualLink, annualPath, annualSection, mcpSettingsPath, planningDestination, planningMenus, planningPath } from '../shared/workbench';
 import type { Unit } from '../shared/panels';
@@ -68,9 +69,8 @@ function UnitPanel({ path, params, container, hash }: {
         <a href={targetLink(true)} aria-current={growth ? 'page' : undefined}>增量路径</a>
       </RouteTabs>}
       {isQueue && <DataState load={queue}>{(items) => <Card title="年度评审队列">
-        {items.length > 0 ? <ul>{items.map(({ line, name }) => <li key={line}>
-          <a href={annualLink(line)}>{name}</a>
-        </li>)}</ul> : <EmptyState title="暂无年度规划待评审。" />}
+        {items.length > 0 ? <PlanningList label="年度评审队列" rows={items} rowKey={row => row.line}
+          columns={[{ key: 'name', header: '规划单元', cell: row => <a href={annualLink(row.line)}>{row.name}</a> }]} /> : <EmptyState title="暂无年度规划待评审。" />}
       </Card>}</DataState>}
       {target && <TargetsPanel key={current.id} unit={current} />}
       {growth && <GrowthPanel key={current.id} unit={current} />}

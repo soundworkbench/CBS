@@ -1,5 +1,4 @@
 import React, { useState } from 'react';
-import { DataTableToolbar } from '../ui/page';
 import { Card } from '../ui/cards';
 import type { ColDef, GridApi } from 'ag-grid-community';
 import type { Reconciliation, Unit } from '../../shared/panels';
@@ -41,8 +40,8 @@ export function GrowthPanel({ unit }: { unit: Unit }) {
   const [filter, setFilter] = useState('');
   return <DataState load={load}>{(data) => <>
     <Card title="客户预测 × 产品线对账">
-      <DataTableToolbar label="筛选对账" value={filter} onChange={setFilter} placeholder="筛选产品线或年度" />
       <Grid columns={columns} rows={data.reconciliation} rowId={({ line, year }) => line + ':' + year} label="客户预测与产品线对账"
+        search={{ label: '筛选对账', onChange: setFilter, placeholder: '筛选产品线或年度' }}
         filter={filter} total={summarize} height={Math.min(390, Math.max(190, data.reconciliation.length * 36 + 90))} />
       <p className="plan-muted">按节点加权预测与首年达标目标比较。缺少金额的切片显示为「—」。</p>
     </Card>

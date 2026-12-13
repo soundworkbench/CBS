@@ -1,5 +1,5 @@
 import React from 'react';
-import { Button, Tabs, TabsList, TabsTrigger, TabsContent, WorkbenchDataTableToolbar } from '@soundworkbench/workbench-kit';
+import { Button, Tabs, TabsList, TabsTrigger, TabsContent, WorkbenchDataTableToolbar, type WorkbenchDataTableToolbarProps } from '@soundworkbench/workbench-kit';
 import { Card } from './cards';
 
 export { WorkbenchPageHeader, Select, Input } from '@soundworkbench/workbench-kit/patterns';
@@ -31,13 +31,20 @@ export function ViewTabs<T extends string>({ label, value, options, onChange, ch
   </Tabs>;
 }
 
-export function DataTableToolbar({ label, value, onChange, placeholder, children }: React.PropsWithChildren<{
+export type ToolbarProps = Pick<WorkbenchDataTableToolbarProps, 'filters' | 'summary' | 'pagination'> & {
   label: string; value: string; onChange(value: string): void; placeholder?: string;
-}>) {
+  onReset?(): void;
+};
+
+export function DataTableToolbar({ label, value, onChange, placeholder, filters, onReset, summary, pagination, children }:
+  React.PropsWithChildren<ToolbarProps>) {
   return <div className="plan-table-toolbar" role="group" aria-label={label + '工具栏'}>
     <WorkbenchDataTableToolbar search={{ 'aria-label': label, placeholder: placeholder ?? label, value,
       onChange: event => onChange(event.target.value) }}
-      filters={value && <Button variant="ghost" onClick={() => onChange('')}>重置</Button>}
-      actions={children} />
+      filters={<>{filters}{(value || onReset) && <Button type="button" variant="ghost" onClick={() => {
+        onChange('');
+        onReset?.();
+      }}>重置</Button>}</>}
+      actions={children} summary={summary} pagination={pagination} />
   </div>;
 }

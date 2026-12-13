@@ -1,21 +1,40 @@
-import React, { useMemo, useState } from 'react';
-import { Button, WorkbenchDataGrid } from '@soundworkbench/workbench-kit';
+import React, { useMemo, useRef, useState } from 'react';
+import { Button, WorkbenchDataGrid, WorkbenchPagination } from '@soundworkbench/workbench-kit';
 import type { ColDef, RowDoubleClickedEvent, GridApi } from 'ag-grid-community';
 import type { Table } from '../../shared/panels';
+import { DataTableToolbar, type ToolbarProps } from './page';
 import type { GridRow } from '../../shared/legacy/planning-cell-grid';
 
 export const amount = (value: number | null | undefined) =>
   value == null ? '—' : value.toLocaleString('zh-CN', { maximumFractionDigits: 4 });
 
+const pageSize = 25;
+
 export function Grid<T extends object>({
-  columns, rows, label, filter, total, onRow, rowId, height,
+  columns, rows, label, filter, total, onRow, rowId, height, search, actions,
 }: {
   columns: ColDef<T>[]; rows: T[]; label: string; filter?: string; total?: (api: GridApi<T>) => T[];
+  search?: Pick<ToolbarProps, 'label' | 'placeholder' | 'onChange'>; actions?: React.ReactNode;
   onRow?: (event: RowDoubleClickedEvent<T>) => void; rowId: (row: T) => string; height?: number;
 }) {
   const [container, setContainer] = useState<HTMLDivElement | null>(null);
+  const [query, setQuery] = useState('');
+  const [count, setCount] = useState(rows.length);
+  const [offset, setOffset] = useState(0);
+  const grid = useRef<GridApi<T>>();
+  // Growth chapter grids follow the reconciliation search above them.
+  const toolbar = filter === undefined || search !== undefined;
+  const paged = toolbar && rows.length > pageSize;
   const refresh = ({ api }: { api: GridApi<T> }) => { if (total) api.setGridOption('pinnedBottomRowData', total(api)); };
   return <div className="plan-grid" ref={setContainer}>
+    {toolbar && <DataTableToolbar label={search?.label ?? '筛选' + label} value={filter ?? query}
+      onChange={search?.onChange ?? setQuery} placeholder={search?.placeholder ?? '筛选表格内容'}
+      summary={`匹配 ${count} / ${rows.length} 行`}
+      pagination={paged && count > pageSize ? <WorkbenchPagination label={label + '分页'} previous="上一页" next="下一页"
+        offset={offset} pageSize={pageSize} nextOffset={offset + pageSize < count ? offset + pageSize : null}
+        onChange={next => grid.current?.paginationGoToPage(next / pageSize)} /> : undefined}>
+      {actions}
+    </DataTableToolbar>}
     {container && <WorkbenchDataGrid<T> label={label} height={height ?? 'auto'}
       domLayout={height === undefined ? 'autoHeight' : 'normal'}
       defaultColDef={{
@@ -25,10 +44,16 @@ export function Grid<T extends object>({
       columnDefs={columns}
       rowData={rows}
       getRowId={({ data }) => rowId(data)}
-      quickFilterText={filter}
+      quickFilterText={filter ?? query}
+      pagination={paged}
+      paginationPageSize={pageSize}
+      paginationPageSizeSelector={false}
+      suppressPaginationPanel
+      onModelUpdated={({ api }) => setCount(api.getDisplayedRowCount())}
+      onPaginationChanged={({ api }) => { if (paged) setOffset(api.paginationGetCurrentPage() * pageSize); }}
       popupParent={container}
       suppressMovableColumns
-      onGridReady={refresh}
+      onGridReady={event => { grid.current = event.api; refresh(event); }}
       onFirstDataRendered={refresh}
       onFilterChanged={refresh}
       onRowDoubleClicked={onRow}
@@ -42,8 +67,8 @@ const numericHeading = /^(?:20\d{2}(?:年|[（(].*)?|基准年|本年|增长|年
 const numericValue = /^[+−-]?(?:\d[\d,]*(?:\.\d+)?|\.\d+)\s*(?:%|％|万元|亿元|元|万|亿)?$/;
 const empty = /^[\s—–-]*$/;
 
-export function ChapterGrid({ table, name, filter, onEdit, onDetail, wrap = false, flow = table.rows.length <= 25, muteEmpty = false }: {
-  table: Table; name: string; filter?: string; wrap?: boolean; flow?: boolean; muteEmpty?: boolean;
+export function ChapterGrid({ table, name, filter, actions, onEdit, onDetail, wrap = false, flow = table.rows.length <= 25, muteEmpty = false }: {
+  table: Table; name: string; filter?: string; actions?: React.ReactNode; wrap?: boolean; flow?: boolean; muteEmpty?: boolean;
   onEdit?: (row: GridRow) => void; onDetail?: (row: GridRow) => void;
 }) {
   const columns = useMemo<ColDef<GridRow>[]>(() => {
@@ -78,7 +103,7 @@ export function ChapterGrid({ table, name, filter, onEdit, onDetail, wrap = fals
     });
     return definitions;
   }, [table.columns, table.rows, onDetail, wrap, muteEmpty]);
-  return <Grid columns={columns} rows={table.rows} rowId={({ key }) => key} label={name} filter={filter}
+  return <Grid columns={columns} rows={table.rows} rowId={({ key }) => key} label={name} filter={filter} actions={actions}
     onRow={onEdit && (({ data }) => { if (data) onEdit(data); })}
     height={flow ? undefined : 510} />;
 }

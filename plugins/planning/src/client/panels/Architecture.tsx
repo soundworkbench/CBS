@@ -1,5 +1,5 @@
 import React, { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Input, WorkbenchPageHeader, RouteTabs, Select } from '../ui/page';
+import { DataTableToolbar, WorkbenchPageHeader, RouteTabs, Select, type ToolbarProps } from '../ui/page';
 import { Label, EmptyState, Button, Switch } from '@soundworkbench/workbench-kit';
 import { Card } from '../ui/cards';
 import { ARCHITECTURE_VIEWS, NODE_KINDS, NODE_KIND_LABELS, PARENT_KIND, type NodeKind, type ResolvedNode } from '../../shared/legacy/architecture-version';
@@ -125,7 +125,7 @@ const funnelShape: Record<string, string> = {
 };
 
 function ArchitectureViewport({ controls, details, hasGraph, children }: React.PropsWithChildren<{
-  controls: React.ReactNode; details: React.ReactNode; hasGraph: boolean;
+  controls: ToolbarProps; details: React.ReactNode; hasGraph: boolean;
 }>) {
   const viewport = useRef<HTMLDivElement>(null);
   const graph = useRef<HTMLDivElement>(null);
@@ -156,8 +156,7 @@ function ArchitectureViewport({ controls, details, hasGraph, children }: React.P
     if (element) element.scrollLeft = (element.scrollWidth - element.clientWidth) / 2;
   }, [hasGraph, zoom]);
   return <>
-    <div className="plan-controls plan-architecture-controls">
-      {controls}
+    <DataTableToolbar {...controls}>
       {hasGraph && <div className="plan-waist-tools" role="group" aria-label="架构图平移与缩放">
         <Label className="plan-choice"><Switch checked={pan} onCheckedChange={setPan} />平移</Label>
         <Button variant="ghost" type="button" aria-label="缩小架构图" disabled={zoom <= 65} onClick={() => setZoom(Math.max(65, zoom - 15))}>−</Button>
@@ -165,7 +164,7 @@ function ArchitectureViewport({ controls, details, hasGraph, children }: React.P
           onClick={() => { fitGraph(); setZoom(undefined); }}>{zoom}%</Button>
         <Button variant="ghost" type="button" aria-label="放大架构图" disabled={zoom >= 145} onClick={() => setZoom(Math.min(145, zoom + 15))}>+</Button>
       </div>}
-    </div>
+    </DataTableToolbar>
     {details}
     {hasGraph && <div className="plan-waist-viewport" ref={viewport} tabIndex={0} role="region" aria-label="细腰架构"
       data-pan={pan} data-dragging={dragging}
@@ -221,12 +220,16 @@ function ArchitectureContent({ data, company }: { data: CompanyArchitecture; com
     </Button>;
   }
 
-  const filters = <>
-      <div>节点类型 <Select label="节点类型" value={kind} onValueChange={(next) => setKind(next)}
-        options={[{ value: '', label: '全部' }, ...NODE_KINDS.map(item => ({ value: item, label: NODE_KIND_LABELS[item] }))]} /></div>
-      <Label>筛选节点 <Input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="名称或编号" /></Label>
+  const controls: ToolbarProps = {
+    label: '筛选节点', value: query, onChange: setQuery, placeholder: '名称或编号',
+    filters: <>
+      <Select label="节点类型" value={kind} onValueChange={next => setKind(next)}
+        options={[{ value: '', label: '全部节点类型' }, ...NODE_KINDS.map(item => ({ value: item, label: NODE_KIND_LABELS[item] }))]} />
       {selected && <Button variant="ghost" onClick={() => select('')}>清除高亮</Button>}
-  </>;
+    </>,
+    onReset: kind ? () => setKind('') : undefined,
+    summary: `匹配 ${shown.length} / ${nodes.length} 个节点`,
+  };
 
   const details = selected && <Card title={selected.name} className="plan-architecture-detail">
       <dl className="plan-fields">
@@ -245,7 +248,7 @@ function ArchitectureContent({ data, company }: { data: CompanyArchitecture; com
       </dl>
     </Card>;
   return <VersionSwitcher version={version} counts={counts} comparison="变更对照" onChange={(value) => { select(''); setVersion(value); }}>
-    <ArchitectureViewport controls={filters} details={details} hasGraph={layers.length > 0}>
+    <ArchitectureViewport controls={controls} details={details} hasGraph={layers.length > 0}>
       {layers.map((layer) => <section className="plan-waist-layer" data-layer={layer.id} key={layer.id}>
           <svg className="plan-waist-outline" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
             <path d={funnelShape[layer.id]} vectorEffect="non-scaling-stroke" />

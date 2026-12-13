@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState, type MouseEvent } from 'react';
 import { WorkbenchPageHeader } from '../ui/page';
-import { Alert, EmptyState, Button, Popover, PopoverClose, PopoverTrigger, PopoverContent, WorkbenchPagination } from '@soundworkbench/workbench-kit';
+import { Alert, EmptyState, Button, Popover, PopoverClose, PopoverTrigger, PopoverContent, WorkbenchDataTableToolbar, WorkbenchPagination } from '@soundworkbench/workbench-kit';
 import { displaySectionNumber, planningProvider } from '../../shared/legacy/planning-copy';
 import type { Chapter, Unit } from '../../shared/panels';
 import { annualLink, planningPath } from '../../shared/workbench';
@@ -29,14 +29,14 @@ function Drafts({ line, container, close }: { line: string; container: HTMLEleme
   const load = useData('annualDrafts', { line, page });
   return <Dialog container={container} title="草稿" onClose={close}>
     <DataState load={load}>{({ items, total, pageSize }) => <>
-      <p>共 {total} 份草稿</p>
+      <WorkbenchDataTableToolbar summary={`共 ${total} 份草稿`}
+        pagination={<WorkbenchPagination label="分页" previous="上一页" next="下一页" pageSize={pageSize}
+          offset={(page - 1) * pageSize} nextOffset={page * pageSize < total ? page * pageSize : null}
+          onChange={offset => select(1 + offset / pageSize)} />} />
       {items.length ? <ul className="plan-annual-log">{items.map((item) => <li key={item.id}>
         <strong>{time(item.at)}</strong><span>{item.submitter} · {item.status}</span>
         <span>{item.sections.length ? '涉及章节 ' + item.sections.map(displaySectionNumber).join('、') : '暂无已识别的章节变更'}</span>
       </li>)}</ul> : <EmptyState title="暂无已提交草稿。" />}
-      <WorkbenchPagination label="分页" previous="上一页" next="下一页" pageSize={pageSize}
-        offset={(page - 1) * pageSize} nextOffset={page * pageSize < total ? page * pageSize : null}
-        onChange={offset => select(1 + offset / pageSize)} />
     </>}</DataState>
   </Dialog>;
 }
@@ -54,9 +54,10 @@ function History({ line, chapter, container, close }: { line: string; chapter: C
             <div><b>变更后</b><pre>{JSON.stringify(item.after, null, 2)}</pre></div></div>
         </details>
       </li>)}</ul> : <EmptyState title="本章暂无变更记录。" />}
-      <WorkbenchPagination label="分页" previous="上一页" next="下一页" pageSize={pageSize}
-        offset={(page - 1) * pageSize} nextOffset={more ? page * pageSize : null}
-        onChange={offset => select(1 + offset / pageSize)} />
+      <WorkbenchDataTableToolbar summary={`本页 ${items.length} 条变更`}
+        pagination={<WorkbenchPagination label="分页" previous="上一页" next="下一页" pageSize={pageSize}
+          offset={(page - 1) * pageSize} nextOffset={more ? page * pageSize : null}
+          onChange={offset => select(1 + offset / pageSize)} />} />
     </>}</DataState>
   </Dialog>;
 }

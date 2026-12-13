@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Select, ViewTabs } from '../ui/page';
-import { Alert, EmptyState, Button } from '@soundworkbench/workbench-kit';
+import { Alert, EmptyState, Button, WorkbenchDataTableToolbar } from '@soundworkbench/workbench-kit';
+import { PlanningList } from '../ui/list';
 import { Card, StatusBadge } from '../ui/cards';
 import { budgetPhases, type Budget, type BudgetPhase, type Chapter, type Unit } from '../../shared/panels';
 import { annualLink } from '../../shared/workbench';
@@ -54,11 +55,11 @@ function Versions({ unit, data, reload }: { unit: Unit; data: Budget; reload(): 
   return <Card title="四算费用包">
     <ViewTabs<BudgetPhase> label="费用包阶段" value={phase} onChange={(value) => { setPhase(value); select(''); }}
       options={(Object.keys(budgetPhases) as BudgetPhase[]).map((value) => ({ value, label: budgetPhases[value], disabled: working }))}>
-      <div className="plan-controls">
-        {versions.length > 0 && <div>历史版本 <Select label="历史版本" value={version} onValueChange={(next) => select(next)}
-        options={[{ value: '', label: '选择版本' }, ...versions.map(item => ({ value: item.id, label: date(item.at) + ' · ' + item.actor }))]} /></div>}
-        {data.canSaveVersion && <Button variant="outline" onClick={() => void save()} disabled={working}>将当前费用包存为{budgetPhases[phase]}</Button>}
-      </div>
+      <WorkbenchDataTableToolbar filters={versions.length > 0 &&
+        <Select label="历史版本" value={version} onValueChange={select}
+          options={[{ value: '', label: '选择历史版本' }, ...versions.map(item => ({ value: item.id, label: date(item.at) + ' · ' + item.actor }))]} />}
+        actions={data.canSaveVersion && <Button variant="outline" onClick={() => void save()} disabled={working}>将当前费用包存为{budgetPhases[phase]}</Button>}
+        summary={`共 ${versions.length} 个历史版本`} />
       {feedback && <Alert variant="destructive">{feedback}</Alert>}
       {!versions.length && <EmptyState title="该阶段暂无保存的版本。" />}
       <DataState load={load}>{(snapshot) => <>
@@ -117,11 +118,14 @@ export function BudgetPanel({ unit, params, path, container }: {
       selectedCategory.matches.test(category === 'confirmation' ? chapter.status : chapter.title));
     const chapter = list.find(({ number }) => number === selection) ?? list.find(({ number }) => sectionMatches(number)) ?? list[0];
     return <>
-      <Card title="预算填报" actions={<Button variant="outline" onClick={() => setAi(true)}>AI 编制资料包</Button>}>
+      <Card title="预算填报">
         <ViewTabs<Category> label="填报类别" value={category} options={categories.map(({ id, label }) => ({ value: id, label }))}
           onChange={(id) => { setCategory(id); setSelection(''); }}>
-          {list.length > 0 && <div>章节 <Select label="章节" value={chapter?.number ?? ''} onValueChange={(next) => setSelection(next)}
-        options={list.map(({ number, title, status }) => ({ value: number, label: number.replace(/^〇/, '0') + ' ' + title + ' · ' + status }))} /></div>}
+          <WorkbenchDataTableToolbar filters={list.length > 0 &&
+            <Select label="章节" value={chapter?.number ?? ''} onValueChange={setSelection}
+              options={list.map(({ number, title, status }) => ({ value: number, label: number.replace(/^〇/, '0') + ' ' + title + ' · ' + status }))} />}
+            actions={<Button variant="outline" onClick={() => setAi(true)}>AI 编制资料包</Button>}
+            summary={`共 ${list.length} 个章节`} />
         </ViewTabs>
         {chapter && <p className="plan-muted">{chapter.group} · {chapter.status}{chapter.deadline && ' · 截止 ' + chapter.deadline}
           {' · '}<a href={annualLink(unit.id, chapter.number)}>在年度计划中打开</a></p>}
@@ -129,8 +133,12 @@ export function BudgetPanel({ unit, params, path, container }: {
       </Card>
       {ai && <AiDownload unit={unit} container={container} close={() => setAi(false)} />}
       {params.get('status') === 'review' && <Card title="待审核草稿">
-        {data.draftReviews.length ? <ul className="plan-checks">{data.draftReviews.map((draft) =>
-          <li key={draft.id}>草稿 {draft.id} · {date(draft.at)} · {draft.status}</li>)}</ul> : <EmptyState title="该规划单元暂无待审核草稿。" />}
+        {data.draftReviews.length ? <PlanningList label="待审核草稿" rows={data.draftReviews} rowKey={row => row.id}
+          columns={[
+            { key: 'id', header: '草稿', cell: row => row.id },
+            { key: 'at', header: '提交时间', accessor: row => date(row.at), cell: row => date(row.at) },
+            { key: 'status', header: '状态', filterable: true, cell: row => row.status },
+          ]} /> : <EmptyState title="该规划单元暂无待审核草稿。" />}
       </Card>}
       {chapter && <ChapterDetail key={chapter.number} unit={unit} chapter={{ ...chapter, guidance: '', tables: [] }} container={container} />}
       {(category === 'budget' || category === 'all') && <Versions unit={unit} data={data} reload={load.reload} />}

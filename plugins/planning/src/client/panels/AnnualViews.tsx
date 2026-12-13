@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { WorkbenchPageHeader, RouteTabs } from '../ui/page';
-import { EmptyState, WorkbenchDataTable, Button } from '@soundworkbench/workbench-kit';
+import { EmptyState, Button } from '@soundworkbench/workbench-kit';
+import { PlanningList } from '../ui/list';
 import { Card } from '../ui/cards';
 import type { AnnualMaterial, TargetComparison } from '../../shared/panels';
 import { annualLink, planningPath } from '../../shared/workbench';
@@ -27,10 +28,13 @@ function MyPlanning() {
       </section>)}</div> : <EmptyState title="暂无本人负责的规划单元。" />}
     </Card>
     <Card title="待协同">
-      {collaborations.length ? <ul>{collaborations.map(({ unit, number, title, providers, status }) => <li key={unit.id + ':' + number}>
-        <a href={annualLink(unit.id, number)}>{unit.name} · {number} {title}</a>
-        <small> {providers.join('、')} · {status}</small>
-      </li>)}</ul> : <EmptyState title="暂无待协同章节。" />}
+      {collaborations.length ? <PlanningList label="待协同章节" rows={collaborations} rowKey={row => row.unit.id + ':' + row.number}
+        columns={[
+          { key: 'title', header: '章节', accessor: row => row.unit.name + ' · ' + row.number + ' ' + row.title,
+            cell: ({ unit, number, title }) => <a href={annualLink(unit.id, number)}>{unit.name} · {number} {title}</a> },
+          { key: 'providers', header: '责任角色', accessor: row => row.providers.join('、'), cell: row => row.providers.join('、') },
+          { key: 'status', header: '状态', filterable: true, cell: row => row.status },
+        ]} /> : <EmptyState title="暂无待协同章节。" />}
     </Card>
   </>}</DataState>;
 }
@@ -44,15 +48,16 @@ function Comparison() {
   return <DataState load={load}>{({ lines, rows }) => <Card title="公司与产线收入目标">
     {rows.length ? <>
       <p className="plan-muted">单位为万元。差额按产线合计减公司目标计算。</p>
-      <WorkbenchDataTable<TargetComparison['rows'][number]> label="达标与挑战目标对照" rows={rows}
-        rowKey={row => row.year + ':' + row.tier} pagination={null} columns={[
+      <PlanningList<TargetComparison['rows'][number]> label="达标与挑战目标对照" rows={rows}
+        rowKey={row => row.year + ':' + row.tier} numeric columns={[
           { key: 'year', header: '年度', cell: row => row.year },
-          { key: 'tier', header: '情景', cell: row => row.tier },
-          { key: 'company', header: '公司目标', cell: row => <ComparisonValue value={row.company} /> },
+          { key: 'tier', header: '情景', filterable: true, cell: row => row.tier },
+          { key: 'company', header: '公司目标', accessor: row => row.company?.amount, cell: row => <ComparisonValue value={row.company} /> },
           ...lines.map(({ id, name }, index) => ({ key: 'line-' + id, header: name,
+            accessor: (row: TargetComparison['rows'][number]) => row.values[index]?.amount,
             cell: (row: TargetComparison['rows'][number]) => <ComparisonValue value={row.values[index]} /> })),
-          { key: 'total', header: '产线合计', cell: row => <ComparisonValue value={row.total} /> },
-          { key: 'difference', header: '差额', cell: ({ difference }) =>
+          { key: 'total', header: '产线合计', accessor: row => row.total?.amount, cell: row => <ComparisonValue value={row.total} /> },
+          { key: 'difference', header: '差额', accessor: row => row.difference?.amount, cell: ({ difference }) =>
             <span data-difference={difference && difference.amount !== 0 ? difference.amount < 0 ? 'shortfall' : 'surplus' : undefined}>
               {difference && difference.amount > 0 && '+'}<ComparisonValue value={difference} />
             </span> },
@@ -87,14 +92,18 @@ function MaterialDrawer({ material, container, close }: { material: AnnualMateri
   </Dialog>;
 }
 
+const materialKind = (row: AnnualMaterial) => row.kind === 'foundation' ? '家底' : '文档';
+
 function Materials({ container }: { container: HTMLElement }) {
   const load = useData('annualMaterials', undefined);
   const [selected, select] = useState<AnnualMaterial>();
   return <DataState load={load}>{(materials) => <>
     <Card title="家底与支撑文档">
-      {materials.length ? <ul>{materials.map((material) => <li key={material.kind + ':' + material.id}>
-        <Button variant="ghost" onClick={() => select(material)}>{material.title}</Button>
-      </li>)}</ul> : <EmptyState title="暂无已迁入的支撑资料。" />}
+      {materials.length ? <PlanningList label="支撑资料" rows={materials} rowKey={row => row.kind + ':' + row.id}
+        columns={[
+          { key: 'title', header: '资料名称', cell: row => <Button variant="ghost" onClick={() => select(row)}>{row.title}</Button> },
+          { key: 'kind', header: '类型', filterable: true, accessor: materialKind, cell: materialKind },
+        ]} /> : <EmptyState title="暂无已迁入的支撑资料。" />}
     </Card>
     {selected && <MaterialDrawer material={selected} container={container} close={() => select(undefined)} />}
   </>}</DataState>;

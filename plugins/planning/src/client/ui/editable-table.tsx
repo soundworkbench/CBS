@@ -4,7 +4,7 @@ import type { GridEdit, GridRow } from '../../shared/legacy/planning-cell-grid';
 import type { Chapter, Table, Unit } from '../../shared/panels';
 import { errorMessage, usePlanningApi } from '../api';
 import { ChapterGrid } from './grid';
-import { DataTableToolbar, Select } from './page';
+import { Select } from './page';
 import { Label } from './label';
 import { Dialog, DialogClose } from './dialog';
 
@@ -78,7 +78,6 @@ export function EditableTable({ table, unit, chapter, container, onSaved, detail
   details?: boolean; tools?: (table: Table, save: (edit: GridEdit, via?: 'upload') => Promise<void>) => React.ReactNode;
 }) {
   const api = usePlanningApi();
-  const [filter, setFilter] = useState('');
   const [current, setCurrent] = useState(table);
   useEffect(() => { setCurrent(table); }, [table]);
   const [selected, setSelected] = useState<{ row?: GridRow; drawer?: boolean } | null>(null);
@@ -103,17 +102,17 @@ export function EditableTable({ table, unit, chapter, container, onSaved, detail
   const detail = useCallback((row: GridRow) => setSelected({ row, drawer: true }), []);
   return <section className="plan-table-section">
     <h3>{current.name}</h3>
-    <DataTableToolbar label={'筛选' + current.name} value={filter} onChange={setFilter} placeholder="筛选表格内容">
-        {tools?.(current, update)}
-        {current.editable && <>
-        {current.free && <Button variant="outline" onClick={() => void add()} disabled={working}>添加行</Button>}
-        <Button variant="outline" onClick={() => start()} disabled={!current.rows.length || working}>填写表格</Button>
-        </>}
-    </DataTableToolbar>
     {feedback?.message && (feedback.error ? <Alert variant="destructive">{feedback.message}</Alert>
       : <p className="plan-muted" role="status">{feedback.message}</p>)}
-    <ChapterGrid table={current} name={current.name} filter={filter} wrap={details} flow={details} onDetail={details ? detail : undefined}
-      onEdit={details ? detail : current.editable && !working ? start : undefined} />
+    <ChapterGrid table={current} name={current.name} wrap={details} flow={details} onDetail={details ? detail : undefined}
+      onEdit={details ? detail : current.editable && !working ? start : undefined}
+      actions={<>
+        {tools?.(current, update)}
+        {current.editable && <>
+          {current.free && <Button variant="outline" onClick={() => void add()} disabled={working}>添加行</Button>}
+          <Button variant="outline" onClick={() => start()} disabled={!current.rows.length || working}>填写表格</Button>
+        </>}
+      </>} />
     {selected && <TableEditor table={current} selected={selected.row} drawer={selected.drawer} onCommit={update}
       container={container} onClose={() => setSelected(null)} />}
   </section>;

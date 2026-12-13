@@ -38,7 +38,10 @@ it('loads named AMD against React 18 and scopes every selector including vendor 
     const styles = postcss.parse(css);
     styles.walkRules((rule) => { rule.selectors.forEach((selector) => expect(selector).toMatch(/^\.wb-plan-root(?:\s|\[|$)/)); });
     expect(css).not.toMatch(/@import|@font-face|@property|@keyframes/);
-    expect(css).toContain('--cs-brand');
+    expect(css).not.toContain('--cs-');
+    expect(css).toContain('box-shadow: var(--shadow-card)');
+    expect(css).toContain('outline: 2px solid var(--ring)');
+    expect(css).toContain('.wb-plan-root[data-layout="standalone"][data-theme="dark"]');
     expect(css).not.toContain('.wb-plan-sidebar');
     for (const selector of ['.sw-page-header', '.plan-metrics', '.plan-tabs', '.plan-form-grid', '.plan-table-toolbar']) {
       expect(css).toContain('.wb-plan-root ' + selector);
