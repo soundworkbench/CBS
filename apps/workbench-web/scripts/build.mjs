@@ -7,7 +7,7 @@ import { build } from 'vite';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const appRoot = path.resolve(__dirname, '..');
 const distDir = path.join(appRoot, 'dist');
-const assetsDir = path.join(distDir, 'assets');
+const assetsDir = path.join(distDir, 'wb-assets');
 
 await build({
   configFile: path.join(appRoot, 'vite.config.mjs'),
@@ -16,23 +16,25 @@ await build({
 
 const indexHtml = readFileSync(path.join(distDir, 'index.html'), 'utf8');
 assert(indexHtml.includes('<script type="module"'), 'index.html must load ES module entry');
+assert(indexHtml.includes('/wb-assets/'), 'index.html must reference /wb-assets/ to avoid NocoBase /assets/ collision');
+assert(!/["']\/assets\//.test(indexHtml), 'index.html must not reference /assets/');
 assert(!/requirejs|define\.amd|ant-spin/i.test(indexHtml), 'index.html must not include RequireJS or AntD');
 
 const assetFiles = readdirSync(assetsDir).sort();
-assert(assetFiles.length > 0, 'dist/assets must not be empty');
+assert(assetFiles.length > 0, 'dist/wb-assets must not be empty');
 
 const jsFiles = assetFiles.filter((file) => file.endsWith('.js'));
 const cssFiles = assetFiles.filter((file) => file.endsWith('.css'));
 
-assert(jsFiles.length >= 5, `Expected entry + 4 domain chunks in dist/assets, got ${jsFiles.length}: ${jsFiles.join(', ')}`);
-assert(cssFiles.length >= 1, 'Expected at least 1 hashed CSS bundle in dist/assets');
+assert(jsFiles.length >= 6, `Expected entry + 5 domain chunks in dist/wb-assets, got ${jsFiles.length}: ${jsFiles.join(', ')}`);
+assert(cssFiles.length >= 1, 'Expected at least 1 hashed CSS bundle in dist/wb-assets');
 
 const HASHED_ASSET_PATTERN = /^.+-[A-Za-z0-9_-]{8,}\.(?:js|css)$/;
 for (const file of [...jsFiles, ...cssFiles]) {
   assert(HASHED_ASSET_PATTERN.test(file), `Asset filename lacks content hash: ${file}`);
 }
 
-for (const domainChunk of ['HubView', 'PlanningView', 'InsightsView', 'RdView']) {
+for (const domainChunk of ['HubView', 'PlanningView', 'InsightsView', 'RdView', 'PlatformView']) {
   assert(
     jsFiles.some((file) => file.startsWith(`${domainChunk}-`)),
     `Missing dedicated lazy chunk for ${domainChunk}. Found: ${jsFiles.join(', ')}`,

@@ -58,6 +58,21 @@ beforeEach(() => {
   document.documentElement.removeAttribute('data-sw-org');
   document.documentElement.removeAttribute('data-sw-brand');
   document.documentElement.style.cssText = '';
+  document.getElementById('sw-runtime-theme')?.remove();
+  Object.defineProperty(window, 'matchMedia', {
+    writable: true,
+    configurable: true,
+    value: (query: string) => ({
+      matches: false,
+      media: query,
+      onchange: null,
+      addListener: () => {},
+      removeListener: () => {},
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      dispatchEvent: () => false,
+    }),
+  });
 });
 
 afterEach(() => {
@@ -334,5 +349,175 @@ describe('unauthenticated redirect and Cookie/OIDC session support', () => {
 
     await waitFor(() => expect(requestedUrls.some((u) => u.includes('workbenchShell:bootstrap'))).toBe(true));
     expect(redirected).toEqual([]);
+  });
+
+  it('injects scoped runtime theme style overriding .sw-shell-root, updates document.title, and renders /hub main content even on empty catalog', async () => {
+    window.history.replaceState({}, '', '/hub');
+    const client = new APIClient();
+    client.auth.setToken('tok-hub');
+    client.auth.setRole('member');
+
+    const customConfig: RuntimeConfig = {
+      ...DEFAULT_RUNTIME_CONFIG,
+      organizationId: 'custom-org',
+      brandName: 'Custom Brand',
+      shortName: 'Custom',
+      versionFingerprint: '1122334455667788',
+      theme: {
+        preset: 'custom',
+        cssVars: {
+          '--primary': '#0f766e',
+        },
+      },
+    };
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes('workbenchShell:runtimeConfig')) {
+          return new Response(JSON.stringify({ data: customConfig }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        if (url.includes('auth:check')) {
+          return new Response(JSON.stringify({ data: { id: 'u-1', nickname: 'Hub Tester' } }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        if (url.includes('workbenchShell:bootstrap')) {
+          return new Response(JSON.stringify({ data: sampleBootstrap }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        if (url.includes('hubWorkbench:summary')) {
+          return new Response(JSON.stringify({ data: { updatedAt: '2026-01-01T00:00:00Z', entries: [] } }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        if (url.includes('hubWorkbench:build')) {
+          return new Response(JSON.stringify({ data: { stages: {} } }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        return new Response(JSON.stringify({ data: {} }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }),
+    );
+
+    render(
+      <APIClientProvider client={client}>
+        <RuntimeConfigProvider>
+          <CurrentUserProvider>
+            <MemoryRouter initialEntries={['/hub']}>
+              <WorkbenchAppShell />
+            </MemoryRouter>
+          </CurrentUserProvider>
+        </RuntimeConfigProvider>
+      </APIClientProvider>,
+    );
+
+    await waitFor(() => expect(document.querySelector('[data-sw-view="hub"]')).not.toBeNull());
+    await waitFor(() => expect(document.querySelector('[data-sw-view="hub"] .sw-page-header')).not.toBeNull());
+    await waitFor(() => expect(document.title).toContain('Custom Brand'));
+
+    const main = document.querySelector('main.sw-content');
+    expect(main?.textContent).toContain('刷新');
+    expect(main?.textContent).toContain('暂无模块');
+
+    const runtimeStyle = document.getElementById('sw-runtime-theme');
+    expect(runtimeStyle?.textContent).toContain('--primary: #0f766e;');
+    expect(runtimeStyle?.textContent).toContain('--sw-accent: #0f766e;');
+    expect(runtimeStyle?.textContent).toContain('.sw-shell-root');
+  });
+
+  it('mounts PlatformView on /platform and /platform/crosswalk without redirecting back to landing', async () => {
+    window.history.replaceState({}, '', '/platform/crosswalk');
+    const client = new APIClient();
+    client.auth.setToken('tok-platform');
+    client.auth.setRole('root');
+
+    const platformBootstrap: ShellBootstrap = {
+      ...sampleBootstrap,
+      roles: ['root', 'ontology_steward'],
+      domains: [
+        ...sampleBootstrap.domains,
+        {
+          id: 'platform',
+          shortName: '数智底座',
+          displayTitle: '数智底座',
+          group: 'enabling',
+          basePath: '/platform',
+          menus: [
+            { key: 'conflicts', label: '冲突消歧', path: '/platform' },
+            { key: 'crosswalk', label: '主数据对照', path: '/platform/crosswalk' },
+            { key: 'audit', label: '审计日志', path: '/platform/audit' },
+          ],
+        },
+      ],
+    };
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes('workbenchShell:runtimeConfig')) {
+          return new Response(JSON.stringify({ data: DEFAULT_RUNTIME_CONFIG }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        if (url.includes('auth:check')) {
+          return new Response(JSON.stringify({ data: { id: 'u-1', nickname: 'Steward' } }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        if (url.includes('workbenchShell:bootstrap')) {
+          return new Response(JSON.stringify({ data: platformBootstrap }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        if (url.includes('ontologyWorkbench:session')) {
+          return new Response(
+            JSON.stringify({ data: { actor: { id: 'u-1', roles: ['root', 'ontology_steward'] }, confirmationRequired: false } }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+        if (url.includes('ontologyWorkbench:')) {
+          return new Response(
+            JSON.stringify({ data: { items: [], nextOffset: null, counts: { new: 0, ack: 0, assigned: 0, resolved: 0 } } }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+        return new Response(JSON.stringify({ data: {} }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }),
+    );
+
+    render(
+      <APIClientProvider client={client}>
+        <RuntimeConfigProvider>
+          <CurrentUserProvider>
+            <MemoryRouter initialEntries={['/platform/crosswalk']}>
+              <WorkbenchAppShell />
+            </MemoryRouter>
+          </CurrentUserProvider>
+        </RuntimeConfigProvider>
+      </APIClientProvider>,
+    );
+
+    await waitFor(() => expect(document.querySelector('[data-sw-view="platform"]')).not.toBeNull());
+    await waitFor(() => expect(document.querySelector('[data-sw-view="platform"] .cry-ont-root')).not.toBeNull());
   });
 });

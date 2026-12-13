@@ -227,9 +227,10 @@ export class WorkbenchShellPlugin extends Plugin {
       return next();
     }, { tag: 'workbench-shell-access', before: 'setCurrentRole', after: 'auth' });
     const only = Object.keys(actions);
+    const loggedInActions = only.filter((name) => name !== 'runtimeConfig');
     this.app.resourceManager.define({ name: RESOURCE, actions, only });
     this.app.acl.allow(RESOURCE, ['runtimeConfig'], 'public');
-    this.app.acl.allow(RESOURCE, only, 'loggedIn');
+    this.app.acl.allow(RESOURCE, loggedInActions, 'loggedIn');
   }
 }
 
