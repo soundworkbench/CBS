@@ -30,8 +30,10 @@ export function conflictTransition(actor: Actor, row: Conflict, input: Input): C
     case 'resolve':
     case 'reject':
       requireRole(actor, ROLE.reviewer, ROLE.steward, ROLE.admin);
+      if (row.created_by_user_id === actor.id) {
+        throw new ActionError(403, 'The submitter cannot decide this conflict');
+      }
       if (!systemOwned) {
-        if (row.created_by_user_id === actor.id) throw new ActionError(403, 'The submitter cannot decide this conflict');
         if (!row.assignee_role || !actor.roles.includes(row.assignee_role)) {
           throw new ActionError(403, 'The assigned role must decide this conflict');
         }

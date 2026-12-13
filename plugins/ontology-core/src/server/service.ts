@@ -501,9 +501,10 @@ export class OntologyService {
         const { entity_type, conflict_kind, assignee_role, auto_assign } = supplied;
         const [first, second] = [supplied.candidate_a_urn, supplied.candidate_b_urn].sort();
         const pair = { entity_type, conflict_kind, candidate_a_urn: first!, candidate_b_urn: second! };
+        const { submitted_by_role: _ignoredRole, ...cleanProvenance } = supplied.provenance_json;
         const provenance: JsonObject = actor.roles.includes(ROLE.integration) && !actor.id.startsWith('system:')
-          ? { ...supplied.provenance_json, submitted_by_role: ROLE.integration }
-          : supplied.provenance_json;
+          ? { ...cleanProvenance, submitted_by_role: ROLE.integration }
+          : cleanProvenance;
         const evidence = {
           ...pair,
           match_probability: supplied.match_probability,

@@ -46,6 +46,24 @@ function relationFingerprint(rel: Pick<EntityRelation, 'attrs_json' | 'invalid_a
   return digest({ attrs_json: rel.attrs_json, invalid_at: rel.invalid_at });
 }
 
+const INDEX_PAGE_SIZE = 5_000;
+
+async function listAll<T>(
+  tx: Writer,
+  table: typeof TABLE[keyof typeof TABLE],
+  where: Record<string, unknown>,
+  order: string[][],
+  pageSize = INDEX_PAGE_SIZE,
+): Promise<T[]> {
+  const rows: T[] = [];
+  for (let offset = 0; ; offset += pageSize) {
+    const batch = await tx.list<T>(table, where, order, pageSize, offset);
+    rows.push(...batch);
+    if (batch.length < pageSize) break;
+  }
+  return rows;
+}
+
 export async function runIngestBatch(
   tx: Writer,
   actor: Actor,
@@ -53,19 +71,17 @@ export async function runIngestBatch(
   now: Date,
 ): Promise<IngestBatchResult> {
   const startedAt = now.toISOString();
-  const activeEntities = await tx.list<OntologyEntity>(
+  const activeEntities = await listAll<OntologyEntity>(
+    tx,
     TABLE.entities,
     { entity_type: input.entity_type, expired_at: null },
     [['entity_id', 'ASC']],
-    10_000,
-    0,
   );
-  const existingCrosswalks = await tx.list<Crosswalk>(
+  const existingCrosswalks = await listAll<Crosswalk>(
+    tx,
     TABLE.crosswalk,
     { entity_type: input.entity_type },
     [['urn', 'ASC']],
-    20_000,
-    0,
   );
   const index = buildMatchIndex(activeEntities, existingCrosswalks);
 
@@ -124,7 +140,12 @@ export async function runIngestBatch(
       upsertedCount++;
       linkedCount++;
     } else if (match.route === 'exact_match' && match.matched_entity_id) {
-      const existing = index.entitiesById.get(match.matched_entity_id);
+      const existing = index.entitiesById.get(match.matched_entity_id)
+        ?? await tx.one<OntologyEntity>(TABLE.entities, {
+          entity_id: match.matched_entity_id,
+          entity_type: input.entity_type,
+          expired_at: null,
+        });
       let changed = false;
       if (existing) {
         const nextAttrs = mergeAliases(
@@ -141,11 +162,13 @@ export async function runIngestBatch(
         };
         if (entityFingerprint(existing) !== entityFingerprint(candidateState)) {
           const timestamp = new Date(Math.max(now.getTime(), new Date(existing.created_at).getTime() + 1)).toISOString();
-          await tx.update(
+          if (!await tx.update(
             TABLE.entities,
             { id: existing.id, lock_version: existing.lock_version, expired_at: null },
             { expired_at: timestamp },
-          );
+          )) {
+            throw new ActionError(409, 'Entity changed during batch ingestion');
+          }
           const updated: OntologyEntity = {
             ...existing,
             id: randomUUID(),
@@ -187,8 +210,9 @@ export async function runIngestBatch(
         candidate_a_urn: first!,
         candidate_b_urn: second!,
       };
+      const { submitted_by_role: _ignoredRole, ...cleanProvenance } = item.provenance_json;
       const provenance: JsonObject = {
-        ...item.provenance_json,
+        ...cleanProvenance,
         source_system: input.source_system,
         match_reason: match.reason,
         ...(actor.roles.includes(ROLE.integration) ? { submitted_by_role: ROLE.integration } : {}),

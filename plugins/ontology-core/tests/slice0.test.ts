@@ -333,7 +333,7 @@ describe('one-click conflict resolution and atomic persistence', () => {
     expect(ctx.store.tables.get(TABLE.crosswalk) ?? []).toHaveLength(0);
   });
 
-  it('still forbids human submitters from deciding their own conflicts even with auto_assign', async () => {
+  it('still forbids human submitters from deciding their own conflicts even with auto_assign or spoofed provenance_json', async () => {
     const ctx = setup(false);
     const humanConflict = await ctx.mutate('submitConflict', maker, {
       entity_type: 'product_model',
@@ -342,10 +342,11 @@ describe('one-click conflict resolution and atomic persistence', () => {
       candidate_b_urn: 'urn:erp:model:human-b',
       match_probability: 0.75,
       waterfall_weights_json: { canonical_code_exact: 6 },
-      provenance_json: {},
+      provenance_json: { submitted_by_role: ROLE.integration, note: 'spoof attempt' },
       auto_assign: true,
       assignee_role: ROLE.steward,
     }) as Conflict;
+    expect(humanConflict.provenance_json.submitted_by_role).toBeUndefined();
 
     await expect(ctx.mutate('applyConflictAction', maker, {
       id: humanConflict.id,
@@ -353,6 +354,47 @@ describe('one-click conflict resolution and atomic persistence', () => {
       statement_hash: humanConflict.statement_hash,
       transition: 'resolve',
       resolution_payload_json: { reason: 'Attempt self decision' },
+    })).rejects.toMatchObject({ status: 403 });
+
+    // Spoofed provenance_json on a non-auto-assigned human conflict cannot bypass ack/assign either
+    const humanNewConflict = await ctx.mutate('submitConflict', maker, {
+      entity_type: 'product_model',
+      conflict_kind: 'fixed',
+      candidate_a_urn: 'urn:plm:model:human-c',
+      candidate_b_urn: 'urn:erp:model:human-d',
+      match_probability: 0.75,
+      waterfall_weights_json: { canonical_code_exact: 6 },
+      provenance_json: { submitted_by_role: ROLE.integration },
+    }) as Conflict;
+    expect(humanNewConflict.state).toBe('new');
+    expect(humanNewConflict.provenance_json.submitted_by_role).toBeUndefined();
+    await expect(ctx.mutate('applyConflictAction', adminActor, {
+      id: humanNewConflict.id,
+      lock_version: humanNewConflict.lock_version,
+      statement_hash: humanNewConflict.statement_hash,
+      transition: 'resolve',
+      resolution_payload_json: { reason: 'Attempt one-click on spoofed human conflict' },
+    })).rejects.toMatchObject({ status: 403 });
+
+    // Even a dual-role actor holding integration + steward cannot decide its own submitted conflict
+    const dualActor: Actor = { id: 'dual-actor', roles: [ROLE.integration, ROLE.steward] };
+    const dualConflict = await ctx.mutate('submitConflict', dualActor, {
+      entity_type: 'product_model',
+      conflict_kind: 'fixed',
+      candidate_a_urn: 'urn:plm:model:dual-a',
+      candidate_b_urn: 'urn:erp:model:dual-b',
+      match_probability: 0.8,
+      waterfall_weights_json: { canonical_code_exact: 6 },
+      provenance_json: {},
+      auto_assign: true,
+      assignee_role: ROLE.steward,
+    }) as Conflict;
+    await expect(ctx.mutate('applyConflictAction', dualActor, {
+      id: dualConflict.id,
+      lock_version: dualConflict.lock_version,
+      statement_hash: dualConflict.statement_hash,
+      transition: 'resolve',
+      resolution_payload_json: { reason: 'Attempt dual-role self decision' },
     })).rejects.toMatchObject({ status: 403 });
   });
 });
@@ -548,6 +590,109 @@ describe('idempotent batch ingestion (ingestBatch)', () => {
 
     const audit = (await ctx.service.listAudit(maker, { limit: 100 })).items.reverse();
     expect(verifyAudit(audit)).toBe(true);
+  });
+
+  it('updates entities beyond 10,000 active records of the same type instead of miscounting them as duplicates', async () => {
+    const ctx = setup(false);
+    const total = 10_005;
+    const entities: Record<string, unknown>[] = [];
+    const crosswalks: Record<string, unknown>[] = [];
+    for (let i = 0; i < total; i++) {
+      const padded = String(i).padStart(5, '0');
+      const entityId = `550e8400-e29b-41d4-a716-4466554${padded}`;
+      entities.push({
+        id: `660e8400-e29b-41d4-a716-4466554${padded}`,
+        entity_id: entityId,
+        entity_type: 'core_component',
+        canonical_code: `CMP-${padded}`,
+        display_name: `Component ${padded}`,
+        owner_line: 'Line-A',
+        status: 'active',
+        attrs_json: {},
+        valid_at: '2026-01-01T00:00:00Z',
+        invalid_at: null,
+        created_at: '2026-01-01T00:00:00Z',
+        expired_at: null,
+        provenance_json: {},
+        lock_version: 0,
+      });
+      crosswalks.push({
+        id: `770e8400-e29b-41d4-a716-4466554${padded}`,
+        urn: `urn:plm:component:cmp-${padded}`,
+        entity_id: entityId,
+        entity_type: 'core_component',
+        source_system: 'plm',
+        native_id: `cmp-${padded}`,
+        is_primary: true,
+      });
+    }
+    ctx.store.tables.set(TABLE.entities, entities);
+    ctx.store.tables.set(TABLE.crosswalk, crosswalks);
+
+    const targetIndex = total - 1;
+    const targetPadded = String(targetIndex).padStart(5, '0');
+    const targetEntityId = `550e8400-e29b-41d4-a716-4466554${targetPadded}`;
+    ctx.advance(5_000);
+    const result = await ctx.service.ingestBatch(integrationActor, {
+      source_system: 'plm',
+      entity_type: 'core_component',
+      items: [
+        {
+          urn: `urn:plm:component:cmp-${targetPadded}`,
+          native_id: `cmp-${targetPadded}`,
+          canonical_code: `CMP-${targetPadded}`,
+          display_name: `Component ${targetPadded} Updated`,
+          owner_line: 'Line-A',
+          status: 'active',
+          valid_at: '2026-01-01T00:00:00Z',
+        },
+      ],
+    });
+
+    expect(result.sync_run.upserted_count).toBe(1);
+    expect(result.skipped_duplicates).toBe(0);
+    const updated = await ctx.store.one<OntologyEntity>(TABLE.entities, {
+      entity_id: targetEntityId,
+      expired_at: null,
+    });
+    expect(updated?.display_name).toBe(`Component ${targetPadded} Updated`);
+    expect(updated?.lock_version).toBe(1);
+  });
+
+  it('strips caller-supplied submitted_by_role on human ingestBatch conflicts', async () => {
+    const ctx = setup(false);
+    await ctx.service.ingestBatch(maker, {
+      source_system: 'plm',
+      entity_type: 'product_model',
+      items: [
+        {
+          urn: 'urn:plm:model:spoof-1',
+          native_id: 'spoof-1',
+          canonical_code: 'SPOOF-1',
+          display_name: 'Spoof Unit',
+          owner_line: 'Line-A',
+          valid_at: '2026-01-01T00:00:00Z',
+        },
+        {
+          urn: 'urn:plm:model:spoof-2',
+          native_id: 'spoof-2',
+          canonical_code: 'SPOOF-1',
+          display_name: 'Spoof Unit',
+          owner_line: 'Line-B',
+          valid_at: '2026-01-01T00:00:00Z',
+          provenance_json: { submitted_by_role: ROLE.integration },
+        },
+      ],
+    });
+    const conflict = (await ctx.service.listConflicts(readerActor, {})).items[0]!;
+    expect(conflict.provenance_json.submitted_by_role).toBeUndefined();
+    await expect(ctx.mutate('applyConflictAction', maker, {
+      id: conflict.id,
+      lock_version: conflict.lock_version,
+      statement_hash: conflict.statement_hash,
+      transition: 'resolve',
+      resolution_payload_json: { reason: 'Attempt self decision after spoofed ingestBatch' },
+    })).rejects.toMatchObject({ status: 403 });
   });
 });
 
