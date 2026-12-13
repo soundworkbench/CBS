@@ -6,7 +6,8 @@ import { Plugin, useCurrentUserContext, type ClientApplication } from '@nocobase
 import { workbenchRegistry } from '../../../workbench-shell/src/shared/browser-registry.js';
 import { pageIdentity, subscribeIdentity } from './lib/page-identity.js';
 import { App } from './App.js';
-import { LoginScreen } from './components/AuthScreens.js';
+import { currentViewer } from './lib/viewer.js';
+import { LoginScreen, Loading } from './components/AuthScreens.js';
 import { documentActivation, observeDocument, subscribeDocument, enterHub, exitHubVisit, checkHubPath, isCurrentVisit, visitForLogin, type HubVisit } from './lib/hub-visit.js';
 import { currentProfile, isSignedOut, sessionEpoch, setHubApiClient, subscribeSession } from './lib/nocobase-api.js';
 import { canonicalHubLocation } from './lib/router.js';
@@ -24,7 +25,7 @@ function HubSession(props: NonNullable<ComponentProps<typeof App>>) {
   const activation = useSyncExternalStore(subscribeDocument, documentActivation, () => 0);
   const stamp = useSyncExternalStore(subscribeIdentity, pageIdentity, () => 0);
   if (activation == null) return null;
-  if (stamp == null) return <div role="status">正在验证登录状态...</div>;
+  if (stamp == null) return <Loading />;
   return <ConfirmedSession key={activation + '/' + stamp} {...props} identityStamp={stamp} />;
 }
 
@@ -38,7 +39,7 @@ function ConfirmedSession(props: NonNullable<ComponentProps<typeof App>>) {
   const embedded = useRef<HubVisit>();
   const visit = props.hostRoute ? visitForLogin(login) : embedded.current?.epoch === login ? embedded.current : undefined;
   const loading = context?.loading === true;
-  const id = user?.id ?? (loading ? visit?.userId : undefined);
+  const id = user?.id ?? currentViewer()?.viewerKey ?? (loading ? visit?.userId : undefined);
   const conflict = live === null || (live != null && id != null && String(live) !== String(id));
   const waiting = loading && id == null && !isSignedOut() && !visit?.admitted &&
     (visit?.waitUntil == null || Date.now() < visit.waitUntil);
@@ -82,7 +83,7 @@ function ConfirmedSession(props: NonNullable<ComponentProps<typeof App>>) {
       if (props.hostRoute) checkHubPath();
     };
   }, [props.hostRoute, login, id, firstId, loggedOut, conflict, waiting, visit]);
-  if (waiting) return <div role="status">正在验证登录状态...</div>;
+  if (waiting) return <Loading />;
   if (loggedOut) return <LoginScreen />;
   if (conflict) return <div role="status">登录信息已变化，请等待账号资料同步。若未恢复，请刷新页面。</div>;
   // Resolving the first ID must not tear down an in-flight request or logout.
@@ -114,7 +115,7 @@ function hubLocation(router: ClientApplication['router']) {
   return pathname + search + hash;
 }
 
-function addHubRoutes(router: ClientApplication['router'], client: ClientApplication['apiClient']) {
+function addHubRoutes(router: ClientApplication['router']) {
   const navigate = (path: string, replace = false) => {
     if (router.router) {
       void router.router.navigate(path, { replace });
@@ -161,7 +162,7 @@ function addHubRoutes(router: ClientApplication['router'], client: ClientApplica
     if (!/^\/hub(?:[/?#]|$)/.test(location)) return null;
     return <div ref={root} className={inInsetShell ? rootClasses.inset : inShell ? rootClasses.shell : rootClasses.root}>
       <style>{HUB_CSS}</style>
-      <HubSession hostRoute shellClient={inShell ? client : undefined} hostLocation={location} inShell={inShell} inInsetShell={inInsetShell} navigateHost={navigate} />
+      <HubSession hostRoute hostLocation={location} inInsetShell={inInsetShell} navigateHost={navigate} />
     </div>;
   }
 
@@ -213,7 +214,7 @@ export default class PluginHubWorkbenchClient extends Plugin {
     this.unregisterWorkbench?.();
     this.unregisterWorkbench = registerHub(workbenchRegistry, clientHubRegistration(this.app.apiClient));
     this.app.addComponents({ HubWorkbenchBlock, HubOverviewBlock, HubBuildBlock });
-    addHubRoutes(this.app.router, this.app.apiClient);
+    addHubRoutes(this.app.router);
     const manager = this.app.schemaInitializerManager ?? this.schemaInitializerManager;
     const items = blocks.map(({ name, title }) => ({
       name, title, Component: 'BlockItem',

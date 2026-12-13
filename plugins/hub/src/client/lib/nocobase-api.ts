@@ -102,7 +102,7 @@ function nativeAction(path: string, method: string, params: URLSearchParams): st
     if (build[1] === 'directives') return method === 'DELETE' ? 'deleteDirective' : 'updateDirective';
     if (build[1] === 'submodules') return method === 'DELETE' ? 'deleteSubmodule' : 'updateSubmodule';
   }
-  throw new Error('Unsupported Hub action');
+  throw new Error('暂不支持此操作');
 }
 
 export class HubReadError extends Error {
@@ -131,6 +131,7 @@ export async function hubFetch(url: string, init: RequestInit = {}): Promise<Res
   try {
     const result = await client.request({
       url: action,
+      skipNotify: true,
       signal: init.signal ?? undefined,
       method: method === 'GET' ? 'GET' : 'POST',
       params: Object.fromEntries(searchParams),
