@@ -37,7 +37,7 @@ export function getCurrentStage(wf: WorkflowData): string {
     if (wf.nodes.some((n) => n.st === st && n.s === 'doing')) return st;
   }
   for (const st of wf.stages) {
-    if (wf.nodes.some((n) => n.st === st && n.s === 'not_started')) return st;
+    if (wf.nodes.some((n) => n.st === st && n.s !== 'finished')) return st;
   }
   return wf.stages[wf.stages.length - 1] ?? '立项';
 }
@@ -60,11 +60,14 @@ export function buildPackages(wf: WorkflowData): {
   const pkgList: ActivityPackage[] = [];
   const pkgById: Record<string, ActivityPackage> = {};
   const nodeToPkg: Record<string, string> = {};
-  const allTracks: WorkflowBand[] = ['gate', 'biz', 'eng', 'mfg'];
+  // Older snapshots attach reviews to functional lanes and can carry
+  // additional engineering lane IDs. Keep their original nodes for the drawer.
+  const trackOf = (node: WorkflowNode) => node.g === 1 ? 'gate' : node.bd;
+  const allTracks = new Set<WorkflowBand>(['gate', 'biz', 'eng', 'mfg', ...wf.nodes.map(trackOf)]);
 
-  for (const st of wf.stages) {
+  for (const st of new Set([...wf.stages, ...wf.nodes.map(n => n.st)])) {
     for (const tr of allTracks) {
-      const cellNodes = wf.nodes.filter((n) => n.st === st && n.bd === tr);
+      const cellNodes = wf.nodes.filter((n) => n.st === st && trackOf(n) === tr);
       const map = new Map<string, ActivityPackage>();
       for (const n of cellNodes) {
         const key = `${st}|${tr}|${n.pk}`;

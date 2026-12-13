@@ -1,38 +1,20 @@
-import { Table } from '@soundworkbench/workbench-kit/patterns';
-import React, { useMemo } from 'react';
+import { Badge, Button, Input, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@soundworkbench/workbench-kit/patterns';
+import React, { useMemo, useState } from 'react';
+import { ArrowDown, ArrowUp, Check, Pencil, Plus, Trash2, X } from 'lucide-react';
 import {
-  ArrowDown,
-  ArrowUp,
-  Check,
-  ChevronDown,
-  ChevronRight,
-  Pencil,
-  Plus,
-  Trash2,
-  X,
-} from 'lucide-react';
-import {
-  parseAndNormalizeRefDes,
-  type DraftBomTreeNode,
+  DRAFT_BOM_STATUS_LABELS, parseAndNormalizeRefDes, type DraftBomStatus, type DraftBomTreeNode,
 } from '../../shared/draft-ebom/index';
-import {
-  DRAFT_EBOM_TOKENS,
-  ICON_BTN_STYLE,
-  INPUT_STYLE,
-  NEUTRAL_BORDER,
-  TD_STYLE,
-  TH_STYLE,
-} from './styles';
+import { EbomLevel, EbomTreeTools, selectTreeRows } from '../ui/EbomTree';
 
 export interface DraftEbomTreeTableProps {
   nodes: DraftBomTreeNode[];
-  collapsedIds: Set<number>;
+  version: string;
+  status: DraftBomStatus;
   isFrozen: boolean;
   busy: boolean;
   editingRowId: number | null;
   editQty: string;
   editRefDes: string;
-  onToggleCollapse: (rowId: number) => void;
   onStartEdit: (node: DraftBomTreeNode) => void;
   onChangeEditQty: (value: string) => void;
   onChangeEditRefDes: (value: string) => void;
@@ -45,13 +27,13 @@ export interface DraftEbomTreeTableProps {
 
 export function DraftEbomTreeTable({
   nodes,
-  collapsedIds,
+  version,
+  status,
   isFrozen,
   busy,
   editingRowId,
   editQty,
   editRefDes,
-  onToggleCollapse,
   onStartEdit,
   onChangeEditQty,
   onChangeEditRefDes,
@@ -67,255 +49,154 @@ export function DraftEbomTreeTable({
     return parseAndNormalizeRefDes(editRefDes, Number.isFinite(q) ? q : undefined);
   }, [editingRowId, editQty, editRefDes]);
 
-  return (
-    <Table style={{ width: '100%', borderCollapse: 'collapse' }}>
-      <thead>
-        <tr>
-          <th style={TH_STYLE}>层级 / 序号</th>
-          <th style={TH_STYLE}>SAP 料号 / 临时编码</th>
-          <th style={TH_STYLE}>物料名称与规格</th>
-          <th style={TH_STYLE}>分类</th>
-          <th style={TH_STYLE}>用量</th>
-          <th style={TH_STYLE}>电路位号 (RefDes)</th>
-          <th style={{ ...TH_STYLE, textAlign: 'right' }}>操作</th>
-        </tr>
-      </thead>
-      <tbody>
-        {nodes.length === 0 ? (
-          <tr>
-            <td
-              colSpan={7}
-              style={{ ...TD_STYLE, textAlign: 'center', padding: 28, color: DRAFT_EBOM_TOKENS.textSecondary }}
-            >
-              当前草稿 BOM 尚无明细行，可点击上方「新增物料行」或「导入 CAD/ECAD CSV 落库」
-            </td>
-          </tr>
-        ) : (
-          nodes.map((node) => {
-            const hasChildren = node.children.length > 0;
-            const isCollapsed = collapsedIds.has(node.id);
-            const isEditing = editingRowId === node.id;
+  const [query, setQuery] = useState('');
+  const [collapsed, setCollapsed] = useState(new Set<number>());
+  const [selected, setSelected] = useState<number | null>(null);
+  const flat = useMemo(() => {
+    const pending = [...nodes].reverse();
+    const result: DraftBomTreeNode[] = [];
+    while (pending.length) {
+      const node = pending.pop()!;
+      result.push(node);
+      for (let i = node.children.length - 1; i >= 0; i--) pending.push(node.children[i]!);
+    }
+    return result;
+  }, [nodes]);
+  const term = query.trim().toLowerCase();
+  const branches = flat.filter(n => n.children.length);
+  const canToggle = !term && branches.length > 0;
+  const visible = selectTreeRows(flat, n => n.depth, n => collapsed.has(n.id), term
+    ? n => [n.sapCode, n.tempPartCode, n.partName, n.spec].some(field => field?.toLowerCase().includes(term))
+    : undefined);
 
-            return (
-              <tr key={node.id} data-draft-row-id={node.id}>
-                <td style={TD_STYLE}>
-                  <div
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: 4,
-                      paddingLeft: node.depth * 18,
-                      fontFamily: 'monospace',
-                      fontSize: 12,
-                    }}
-                  >
-                    {hasChildren ? (
-                      <button
-                        type="button"
-                        aria-label={isCollapsed ? '展开子项' : '折叠子项'}
-                        onClick={() => onToggleCollapse(node.id)}
-                        style={{
-                          border: 'none',
-                          background: 'transparent',
-                          padding: 2,
-                          cursor: 'pointer',
-                          color: DRAFT_EBOM_TOKENS.textSecondary,
-                        }}
+  function toggle(id: number) {
+    setCollapsed(prev => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  return <>
+    <EbomTreeTools draft query={query} onChange={setQuery} levels={new Set(flat.map(n => n.depth)).size}
+      onExpand={canToggle ? () => setCollapsed(new Set()) : undefined}
+      onCollapse={canToggle ? () => setCollapsed(new Set(branches.map(n => n.id))) : undefined} />
+    <Table className="rd-ebom" aria-label="草稿 EBOM 树表">
+      <TableHeader>
+        <TableRow>
+          {['层级 / 序号', 'SAP 料号 / 临时编码', '物料名称', '类别与规格', '单机用量', '单位', '版本', '受控状态', '电路位号 (RefDes)', '操作']
+            .map(label => <TableHead key={label}>{label}</TableHead>)}
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {!visible.length && <TableRow><TableCell colSpan={10}>
+          {term ? '当前筛选条件下无匹配 EBOM 物料' : '当前草稿 BOM 尚无明细行，可点击上方「新增物料行」或「导入 CAD/ECAD CSV 落库」'}
+        </TableCell></TableRow>}
+        {visible.map(({ entry: node, match }) => {
+          const isEditing = editingRowId === node.id;
+          return (
+            <TableRow key={node.id} data-draft-row-id={node.id} data-selected={selected === node.id}
+              data-plm-bom-match={match} onClick={() => setSelected(node.id)}>
+              <TableCell>
+                <EbomLevel depth={node.depth} label={node.itemNo} collapsed={collapsed.has(node.id)}
+                  onToggle={!term && node.children.length ? () => toggle(node.id) : undefined} />
+              </TableCell>
+              <TableCell className="font-mono text-xs">
+                {node.sapCode || <Badge variant="outline" data-unregistered-sap="true" title="尚未建立正式 SAP 料号">
+                  {node.tempPartCode || '未建 SAP 料号'}
+                </Badge>}
+              </TableCell>
+              <TableCell>
+                <Button size="sm" variant="link" className="rd-ebom-name" aria-pressed={selected === node.id}>
+                  {node.partName}
+                </Button>
+              </TableCell>
+              <TableCell>{node.category}<div className="text-xs text-muted-foreground">{node.spec}</div></TableCell>
+              <TableCell>
+                {isEditing ? <Input aria-label="编辑用量" type="number" step="any" value={editQty}
+                  onChange={e => onChangeEditQty(e.target.value)} className="w-20" /> : node.qty}
+              </TableCell>
+              <TableCell>{node.unit}</TableCell>
+              <TableCell>{version}</TableCell>
+              <TableCell><Badge>{DRAFT_BOM_STATUS_LABELS[status]}</Badge></TableCell>
+              <TableCell>
+                {isEditing ? <>
+                  <Input aria-label="编辑电路位号" value={editRefDes} onChange={e => onChangeEditRefDes(e.target.value)}
+                    placeholder="R1,R2,C10-C15" className="w-44 font-mono" />
+                  {editPreviewRef?.warning && <span className="text-xs text-destructive">{editPreviewRef.warning}</span>}
+                </> : <>
+                  <span className="font-mono text-xs">{node.refDes || '—'}</span>
+                  {node.refDesWarning && <div data-refdes-warning="true" className="text-xs text-destructive">
+                    {node.refDesWarning}
+                  </div>}
+                </>}
+              </TableCell>
+              <TableCell>
+                <div className="inline-flex">
+                  {isEditing ? (
+                    <>
+                      <Button size="icon-sm" variant="ghost"
+                        aria-label="保存行内编辑"
+                        data-action="save-inline-row"
+                        onClick={() => onCommitEdit(node)}
+                        disabled={busy || isFrozen}
                       >
-                        {isCollapsed ? <ChevronRight size={14} /> : <ChevronDown size={14} />}
-                      </button>
-                    ) : (
-                      <span style={{ width: 18, display: 'inline-block' }} />
-                    )}
-                    <span>{node.itemNo}</span>
-                  </div>
-                </td>
-
-                <td style={TD_STYLE}>
-                  {node.sapCode ? (
-                    <span style={{ fontFamily: 'monospace', fontSize: 12 }}>{node.sapCode}</span>
+                        <Check size={13} />
+                      </Button>
+                      <Button size="icon-sm" variant="ghost"
+                        aria-label="取消行内编辑"
+                        onClick={onCancelEdit}
+                      >
+                        <X size={13} />
+                      </Button>
+                    </>
                   ) : (
-                    <span
-                      data-unregistered-sap="true"
-                      title="尚未建立正式 SAP 料号"
-                      style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12 }}
-                    >
-                      <span
-                        aria-hidden="true"
-                        style={{
-                          width: 6,
-                          height: 6,
-                          borderRadius: 999,
-                          background: DRAFT_EBOM_TOKENS.amber,
-                          flexShrink: 0,
-                        }}
-                      />
-                      <span style={{ fontFamily: 'monospace' }}>
-                        {node.tempPartCode || '未建 SAP 料号'}
-                      </span>
-                    </span>
+                    <>
+                      <Button size="icon-sm" variant="ghost"
+                        aria-label="行内编辑用量与位号"
+                        data-action="edit-inline-row"
+                        disabled={isFrozen || busy}
+                        onClick={() => onStartEdit(node)}
+                      >
+                        <Pencil size={12} />
+                      </Button>
+                      <Button size="icon-sm" variant="ghost"
+                        aria-label="新增子级物料"
+                        disabled={isFrozen || busy}
+                        onClick={() => onAddChild(node.id)}
+                      >
+                        <Plus size={12} />
+                      </Button>
+                      <Button size="icon-sm" variant="ghost"
+                        aria-label="上移"
+                        disabled={isFrozen || busy}
+                        onClick={() => onMoveSibling(node, -1)}
+                      >
+                        <ArrowUp size={12} />
+                      </Button>
+                      <Button size="icon-sm" variant="ghost"
+                        aria-label="下移"
+                        disabled={isFrozen || busy}
+                        onClick={() => onMoveSibling(node, 1)}
+                      >
+                        <ArrowDown size={12} />
+                      </Button>
+                      <Button size="icon-sm" variant="ghost"
+                        aria-label="删除行"
+                        disabled={isFrozen || busy}
+                        onClick={() => onDeleteRow(node)}
+                      >
+                        <Trash2 size={12} />
+                      </Button>
+                    </>
                   )}
-                </td>
-
-                <td style={TD_STYLE}>
-                  <div style={{ fontWeight: 500 }}>{node.partName}</div>
-                  {node.spec ? (
-                    <div style={{ fontSize: 11, color: DRAFT_EBOM_TOKENS.textSecondary }}>
-                      {node.spec}
-                    </div>
-                  ) : null}
-                </td>
-
-                <td style={TD_STYLE}>
-                  <span
-                    style={{
-                      padding: '2px 7px',
-                      border: NEUTRAL_BORDER,
-                      borderRadius: 999,
-                      fontSize: 11,
-                      color: DRAFT_EBOM_TOKENS.textSecondary,
-                    }}
-                  >
-                    {node.category}
-                  </span>
-                </td>
-
-                <td style={{ ...TD_STYLE, fontVariantNumeric: 'tabular-nums' }}>
-                  {isEditing ? (
-                    <input
-                      aria-label="编辑用量"
-                      type="number"
-                      step="any"
-                      value={editQty}
-                      onChange={(e) => onChangeEditQty(e.target.value)}
-                      style={{ ...INPUT_STYLE, width: 78, height: 28 }}
-                    />
-                  ) : (
-                    <span>
-                      {node.qty} {node.unit}
-                    </span>
-                  )}
-                </td>
-
-                <td style={TD_STYLE}>
-                  {isEditing ? (
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
-                      <input
-                        aria-label="编辑电路位号"
-                        value={editRefDes}
-                        onChange={(e) => onChangeEditRefDes(e.target.value)}
-                        placeholder="R1,R2,C10-C15"
-                        style={{
-                          ...INPUT_STYLE,
-                          width: 170,
-                          height: 28,
-                          fontFamily: 'monospace',
-                          fontSize: 12,
-                        }}
-                      />
-                      {editPreviewRef?.warning ? (
-                        <span style={{ fontSize: 11, color: DRAFT_EBOM_TOKENS.amber }}>
-                          {editPreviewRef.warning}
-                        </span>
-                      ) : null}
-                    </div>
-                  ) : (
-                    <div>
-                      <span style={{ fontFamily: 'monospace', fontSize: 12 }}>
-                        {node.refDes || '-'}
-                      </span>
-                      {node.refDesWarning ? (
-                        <div
-                          data-refdes-warning="true"
-                          style={{ fontSize: 11, color: DRAFT_EBOM_TOKENS.amber }}
-                        >
-                          {node.refDesWarning}
-                        </div>
-                      ) : null}
-                    </div>
-                  )}
-                </td>
-
-                <td style={{ ...TD_STYLE, textAlign: 'right' }}>
-                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                    {isEditing ? (
-                      <>
-                        <button
-                          type="button"
-                          aria-label="保存行内编辑"
-                          data-action="save-inline-row"
-                          style={{ ...ICON_BTN_STYLE, color: DRAFT_EBOM_TOKENS.success }}
-                          onClick={() => onCommitEdit(node)}
-                          disabled={busy}
-                        >
-                          <Check size={13} />
-                        </button>
-                        <button
-                          type="button"
-                          aria-label="取消行内编辑"
-                          style={ICON_BTN_STYLE}
-                          onClick={onCancelEdit}
-                        >
-                          <X size={13} />
-                        </button>
-                      </>
-                    ) : (
-                      <>
-                        <button
-                          type="button"
-                          aria-label="行内编辑用量与位号"
-                          data-action="edit-inline-row"
-                          style={ICON_BTN_STYLE}
-                          disabled={isFrozen || busy}
-                          onClick={() => onStartEdit(node)}
-                        >
-                          <Pencil size={12} />
-                        </button>
-                        <button
-                          type="button"
-                          aria-label="新增子级物料"
-                          style={ICON_BTN_STYLE}
-                          disabled={isFrozen || busy}
-                          onClick={() => onAddChild(node.id)}
-                        >
-                          <Plus size={12} />
-                        </button>
-                        <button
-                          type="button"
-                          aria-label="上移"
-                          style={ICON_BTN_STYLE}
-                          disabled={isFrozen || busy}
-                          onClick={() => onMoveSibling(node, -1)}
-                        >
-                          <ArrowUp size={12} />
-                        </button>
-                        <button
-                          type="button"
-                          aria-label="下移"
-                          style={ICON_BTN_STYLE}
-                          disabled={isFrozen || busy}
-                          onClick={() => onMoveSibling(node, 1)}
-                        >
-                          <ArrowDown size={12} />
-                        </button>
-                        <button
-                          type="button"
-                          aria-label="删除行"
-                          style={ICON_BTN_STYLE}
-                          disabled={isFrozen || busy}
-                          onClick={() => onDeleteRow(node)}
-                        >
-                          <Trash2 size={12} />
-                        </button>
-                      </>
-                    )}
-                  </div>
-                </td>
-              </tr>
-            );
-          })
-        )}
-      </tbody>
+                </div>
+              </TableCell>
+            </TableRow>
+          );
+        })}
+      </TableBody>
     </Table>
-  );
+  </>;
 }

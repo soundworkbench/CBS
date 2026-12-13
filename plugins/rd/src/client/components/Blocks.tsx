@@ -224,11 +224,16 @@ export function RdFlowBlock() {
           <main className="ops-content">
             {workflow ? (
               <FlowView
+                snapshot={snapshot ?? undefined}
+                currentProject={richProjects.find(p => p.id === projectId)}
                 workflow={workflow}
                 flowMode={flowMode}
                 roleFilter={roleFilter}
                 selectedPkgId={selectedPkg?.id ?? null}
-                onSelectPkg={(pkg) => setSelectedPkg(pkg)}
+                onSelectPkg={(pkg, _byId, _focusKey, project) => {
+                  if (project) setProjectId(project.id);
+                  setSelectedPkg(pkg);
+                }}
               />
             ) : (
               <div className="cs-sheet-panel" style={{ padding: '20px', color: 'var(--muted-foreground)' }}>
@@ -240,7 +245,7 @@ export function RdFlowBlock() {
         <DetailSheet
           open={Boolean(selectedPkg)}
           immediateClose={false}
-          swapKey={selectedPkg ? `blk-pkg-${selectedPkg.id}` : 'none'}
+          swapKey={selectedPkg ? `blk-pkg-${projectId}-${selectedPkg.id}` : 'none'}
           title={selectedPkg?.title ?? ''}
           subtitle={selectedPkg ? `${selectedPkg.stage}阶段 · ${selectedPkg.nodes.length} 项活动` : ''}
           body={

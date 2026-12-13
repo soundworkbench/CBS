@@ -1,26 +1,15 @@
 import { TabList } from '../ui/TabList';
 import React, { useState } from 'react';
 import type { APIClientLike } from '@nocobase/client';
-import type { RdProject, WorkflowData } from '../../shared/types';
+import type { FlowViewProps } from './FlowView';
 import { AiPrereviewPanel } from '../ai-prereview/index';
 import { CapacityBaselinePanel } from '../capacity-baseline/index';
-import type { ActivityPackage } from '../lib/ipd';
 import { FlowView } from './FlowView';
 
 export type FlowDomainSubTab = 'flow' | 'ai_prereview' | 'capacity_baseline';
 
-export interface FlowDomainContainerProps {
+export interface FlowDomainContainerProps extends FlowViewProps {
   apiClient?: APIClientLike | null;
-  currentProject?: RdProject;
-  workflow?: WorkflowData;
-  flowMode: 'l2' | 'l3';
-  roleFilter: string;
-  selectedPkgId: string | null;
-  onSelectPkg: (
-    pkg: ActivityPackage,
-    pkgById: Record<string, ActivityPackage>,
-    focusKey: string | null,
-  ) => void;
   onToast?: (msg: string) => void;
 }
 
@@ -32,7 +21,7 @@ const FLOW_DOMAIN_TABS: ReadonlyArray<{
   {
     key: 'flow',
     label: '流程视图',
-    hint: 'IPD 阶段泳道矩阵与 L2/L3 评审关口（点击任意节点可一键 AI 预评审）',
+    hint: '点击阶段筛选项目，再次点击取消筛选',
   },
   {
     key: 'ai_prereview',
@@ -49,6 +38,7 @@ const FLOW_DOMAIN_TABS: ReadonlyArray<{
 export function FlowDomainContainer({
   apiClient,
   currentProject,
+  snapshot,
   workflow,
   flowMode,
   roleFilter,
@@ -100,9 +90,11 @@ export function FlowDomainContainer({
         <div data-flow-capacity-baseline-mount="true">
           <CapacityBaselinePanel apiClient={apiClient} />
         </div>
-      ) : workflow ? (
+      ) : workflow || snapshot?.projects.some(p => snapshot.workflows[p.id]?.nodes.length) ? (
         <FlowView
           workflow={workflow}
+          snapshot={snapshot}
+          currentProject={currentProject}
           flowMode={flowMode}
           roleFilter={roleFilter}
           selectedPkgId={selectedPkgId}

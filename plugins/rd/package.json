@@ -153,6 +153,7 @@
     "shared-csv-cell": "src/client/compiled/shared-csv-cell.js",
     "shared-defer-panel": "src/client/compiled/shared-defer-panel.js",
     "shared-detail-sheet": "src/client/compiled/shared-detail-sheet.js",
+    "shared-ebom-tree": "src/client/compiled/shared-ebom-tree.js",
     "shared-escalation-center-panel": "src/client/compiled/shared-escalation-center-panel.js",
     "shared-esm-helpers": "src/client/compiled/shared-esm-helpers.js",
     "shared-feedback": "src/client/compiled/shared-feedback.js",

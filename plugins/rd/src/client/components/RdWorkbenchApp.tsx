@@ -370,26 +370,31 @@ function RdWorkbenchView({
   }, [nav, routeQuery.project, snapshot, showToast]);
 
   const handleSelectFlowPkg = useCallback(
-    (pkg: ActivityPackage, _pkgById: Record<string, ActivityPackage>, focusKey: string | null) => {
-      if (!currentProject) return;
-      const isNativeProject = currentProject.source === 'native' || currentProject.id.startsWith('NAT-');
+    (pkg: ActivityPackage, _pkgById: Record<string, ActivityPackage>, focusKey: string | null, project = currentProject) => {
+      if (!project) return;
+      const switching = project.id !== currentProject?.id;
+      if (switching) {
+        setProjectId(project.id);
+        setRoleFilter('ALL');
+      }
+      const isNativeProject = project.source === 'native' || project.id.startsWith('NAT-');
       if (!isNativeProject) {
         setSelectedFlowNodeKey(null);
         setImmediateClose(false);
         setSheet((prev) =>
           prev.type === 'pkg' &&
-          prev.projectId === currentProject.id &&
+          prev.projectId === project.id &&
           prev.pkgId === pkg.id &&
           prev.focusKey === focusKey
             ? { type: 'none' }
-            : { type: 'pkg', projectId: currentProject.id, pkgId: pkg.id, focusKey },
+            : { type: 'pkg', projectId: project.id, pkgId: pkg.id, focusKey },
         );
         return;
       }
       const targetNodeKey = focusKey ?? pkg.nodes[0]?.k ?? null;
       if (!targetNodeKey) return;
       setSheet({ type: 'none' });
-      setSelectedFlowNodeKey((prev) => (prev === targetNodeKey ? null : targetNodeKey));
+      setSelectedFlowNodeKey((prev) => (!switching && prev === targetNodeKey ? null : targetNodeKey));
     },
     [currentProject],
   );

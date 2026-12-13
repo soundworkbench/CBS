@@ -241,6 +241,7 @@ export function buildWorkbenchSheetProps(args: BuildWorkbenchSheetArgs): Workben
   }
 
   if (sheet.type === 'pkg') {
+    if (currentProject?.id !== sheet.projectId) return empty;
     const pkg = currentFlowPackages.pkgById[sheet.pkgId];
     if (!pkg) return empty;
     const ns = pkg.nodes;

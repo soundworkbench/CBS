@@ -83,6 +83,7 @@ export function WorkbenchOverlays({
       />}
 
       {(flowMounted || showFlow) && <IpdFlowNodeDrawers
+        key={currentProject?.id}
         open={nav === 'flow' && Boolean(selectedFlowNodeKey)}
         apiClient={apiClient}
         project={currentProject}
