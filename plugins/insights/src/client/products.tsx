@@ -2,10 +2,10 @@ import { Badge, Button, Input, Label, Select, WorkbenchDataGrid, WorkbenchDataTa
 import React from 'react';
 import type { ColDef, GetRowIdParams, ICellRendererParams } from 'ag-grid-community';
 import { verificationLabels, type CatalogFacet, type SpecFacet } from '../shared/catalog';
-import { CatalogSearch, FacetChips, Segments } from './catalog-ui';
+import { CatalogToolbar, FacetChips, Segments } from './catalog-ui';
 import { verifiedSpecCount } from '../shared/product-specs';
 import { display, useRead, type InsightsRow, type Page } from './api';
-import { BrandMark, Detail, Pager, ProductImage, ResultState, rowTitle, Visualization } from './components';
+import { BrandMark, Detail, pageControls, ProductImage, ResultState, rowTitle, Visualization } from './components';
 import { gridOptions } from './grid-theme';
 
 const defaultColDef: ColDef<InsightsRow> = { sortable: true, filter: 'agTextColumnFilter', resizable: true, width: 145 };
@@ -114,14 +114,12 @@ export function Products({ params }: { params: URLSearchParams }) {
   ];
 
   return <div className="sw-data-table cry-ins-catalog">
-    <div className="sw-table-toolbar">
-      <Segments label="产品库视图" value={view} options={[{ code: 'gallery', label: '画廊' }, { code: 'grid', label: '表格' }]}
-        onChange={(value) => { setView(value); setPage(1); }} />
-      <CatalogSearch placeholder="搜索型号、名称或厂商" onSearch={(value) => { setQuery(value); setPage(1); }} />
-      <Label className="cry-ins-inline-label">排序<Select label="排序" value={sort} onValueChange={(value) => { setSort(value); setPage(1); }}
-          options={[{ value: 'recommended', label: '推荐' }, { value: 'recent', label: '最近更新' }, { value: 'name', label: '型号名' }]} /></Label>
-      {result.value && <span className="cry-ins-record-meta" role="status"><strong>{result.value.total.toLocaleString('zh-CN')}</strong> 款型号</span>}
-    </div>
+    <CatalogToolbar placeholder="搜索型号、名称或厂商" onSearch={(value) => { setQuery(value); setPage(1); }}
+      filters={<Label className="cry-ins-inline-label">排序<Select label="排序" value={sort} onValueChange={(value) => { setSort(value); setPage(1); }}
+        options={[{ value: 'recommended', label: '推荐' }, { value: 'recent', label: '最近更新' }, { value: 'name', label: '型号名' }]} /></Label>}
+      actions={<Segments label="产品库视图" value={view} options={[{ code: 'gallery', label: '画廊' }, { code: 'grid', label: '表格' }]}
+        onChange={(value) => { setView(value); setPage(1); }} />}
+      {...pageControls(result.value, setPage, '款型号')} />
     <section className="sw-card sw-form-card sw-form-grid cry-ins-panel cry-ins-product-facets" aria-label="筛选对标机型">
       <FacetChips label="产品线" options={productFacets?.lines ?? []} value={line} limit={12} onChange={(value) => {
         setLine(value); setFamily(''); setCompany(''); setSpec(undefined); setRange({ min: '', max: '' }); setPage(1);
@@ -154,8 +152,8 @@ export function Products({ params }: { params: URLSearchParams }) {
       </form>}
     </section>
     <ResultState {...result} empty={result.value?.total === 0} />
-    <ResultState error={bookmarked.error} />
-    {result.value && <>
+    <ResultState {...bookmarked} empty={bookmarked.value?.items.length === 0} />
+    {result.value && result.value.items.length > 0 && <>
       {view === 'gallery' ? <div className="cry-ins-gallery">
         {result.value.items.map((row) => <article className="sw-card cry-ins-product-card" key={row.id}>
           <Button variant="ghost" className="cry-ins-product-open" aria-label={`查看 ${rowTitle(row)} 参数`} onClick={() => setOpen({ row })}>
@@ -171,7 +169,6 @@ export function Products({ params }: { params: URLSearchParams }) {
           {...gridOptions(container, '暂无机型')}
           getRowId={getRowId} defaultColDef={defaultColDef} />
       </div>}</Visualization>}
-      <Pager page={result.value} setPage={setPage} />
     </>}
     <section className={selected.length ? 'sw-card sw-data-table cry-ins-panel' : 'sw-card cry-ins-panel cry-ins-comparison-empty'} aria-label="机型参数对比">
       <h2>机型参数对比</h2>

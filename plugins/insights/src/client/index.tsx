@@ -5,6 +5,8 @@ import { Plugin } from '@nocobase/client';
 import { createWorkbenchRegistry, type WorkbenchRegistry } from '../shared/workbench-registry';
 import { getRuntime, InsightsRuntime, prefetchInsights, useLocation, useReadSession, type ApiClient } from './api';
 import { DataAccess } from './data-access';
+import { ActionLink } from './components';
+import { Segments } from './catalog-ui';
 import { Dashboard, SyncSettings } from './views';
 import { FollowManager } from './follows';
 import { Companies, Tenders } from './catalog-ledgers';
@@ -35,7 +37,7 @@ export function InsightsWorkbenchView() {
 }
 
 function InsightsPage() {
-  const { path, params } = useLocation();
+  const { path, params, navigate } = useLocation();
   const standalone = !React.useContext(InsightsRuntime) &&
     (typeof window === 'undefined' || (!window.__SW_WORKBENCH_SHELL__ && !document.querySelector('.sw-shell-root')));
   const route = routes.find((entry) => entry.path === path.replace(/\/$/, '')) ?? routes[0];
@@ -46,6 +48,20 @@ function InsightsPage() {
   const query = new URLSearchParams(params);
   if (companyPage) query.delete('tab');
   const key = (companyPage ? 'companies' : kind) + ':' + query.toString();
+  let actions: React.ReactNode;
+  if (kind === 'overview') {
+    actions = <nav className="sw-page-actions" aria-label="我的台账">
+      <ActionLink href="/insights/news?tab=following">我的关注</ActionLink>
+      <ActionLink href="/insights?ledger=triage">我的研判</ActionLink>
+      <ActionLink href="/insights?ledger=conversions">我的本体转化</ActionLink>
+    </nav>;
+  } else if (companyPage) {
+    actions = <Segments label="公司与展会" value={kind === 'exhibitions' ? 'exhibitions' : 'companies'}
+      options={[{ code: 'companies', label: '公司库' }, { code: 'exhibitions', label: '展会日历' }]}
+      onChange={(value) => navigate ? navigate('/insights/' + value) : window.location.assign('/insights/' + value)} />;
+  } else if (kind === 'news' && params.get('sourceId')) {
+    actions = <ActionLink href="/insights/news">返回全部资讯</ActionLink>;
+  }
   return (
     <section className="cry-ins-root" aria-label={menu.label}>
       <style>{scopedCss}</style>
@@ -54,12 +70,7 @@ function InsightsPage() {
           <a key={key} href={path} aria-current={key === kind ? 'page' : undefined}>{label}</a>)}
       </nav>}
       <WorkbenchPageShell>
-        <WorkbenchPageHeader title={menu.label} actions={kind === 'overview' &&
-          <nav className="sw-page-actions" aria-label="我的台账">
-            <a data-slot="button" data-variant="outline" data-size="sm" href="/insights/news?tab=following">我的关注</a>
-            <a data-slot="button" data-variant="outline" data-size="sm" href="/insights?ledger=triage">我的研判</a>
-            <a data-slot="button" data-variant="outline" data-size="sm" href="/insights?ledger=conversions">我的本体转化</a>
-          </nav>} />
+        <WorkbenchPageHeader title={menu.label} actions={actions} />
         {kind === 'products' && <Products key={key} params={params} />}
         {kind === 'markets' && <Markets key={key} params={params} />}
         {kind === 'news' && <News key={key} params={params} />}

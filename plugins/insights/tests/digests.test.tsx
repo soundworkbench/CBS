@@ -31,8 +31,18 @@ it('lets an administrator select and save an older generated issue alongside a l
     await act(async () => root.render(<InsightsRuntime.Provider value={{
       api: { request }, location: () => '/insights/digests', subscribe: () => () => {}, navigate: () => {},
     }}><Digests params={new URLSearchParams()} /></InsightsRuntime.Provider>));
+    const toolbar = target.querySelector('[data-slot="table-toolbar"]')!;
+    expect(toolbar.querySelector('[data-slot="table-toolbar-footer"]')?.textContent).toContain('共 3 期');
+    const input = toolbar.querySelector<HTMLInputElement>('input[type="search"]')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, '设备快讯 1');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect(target.querySelectorAll('.cry-ins-issue-button')).toHaveLength(1);
     await act(async () => { select(1).click(); });
     expect(save()).toBeNull();
+    await act(async () => { toolbar.querySelector<HTMLButtonElement>('.sw-table-actions button')!.click(); });
+    expect(input.value).toBe('');
     await act(async () => { select(2).click(); });
     expect(save()?.textContent).toBe('保存刊期');
     await act(async () => { save()!.click(); });

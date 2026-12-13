@@ -1,13 +1,11 @@
-import { Button, EmptyState, Label, Select, WorkbenchDataGrid } from '@soundworkbench/workbench-kit';
+import { Button, EmptyState, Label, Select, WorkbenchDataTable } from '@soundworkbench/workbench-kit';
 import React from 'react';
-import type { ColDef } from 'ag-grid-community';
 import { normalized } from '../shared/reader';
-import { CatalogSearch, FacetChips, Initial, Segments, ViewTabs } from './catalog-ui';
+import { CatalogToolbar, FacetChips, Initial, Segments, ViewTabs } from './catalog-ui';
 import type { AgCartesianChartOptions } from 'ag-charts-community';
 import { Chart } from './chart';
-import { gridOptions } from './grid-theme';
 import { beijingTime, display, useRead, type Facet, type InsightsRow, type Page, type Trends } from './api';
-import { BrandMark, Detail, detailLink, Pager, ResultState, rowTitle, Visualization } from './components';
+import { BrandMark, Detail, detailLink, pageControls, ResultState, rowTitle } from './components';
 
 function Distribution({ title, data, empty }: { title: string; data: Facet[]; empty: string }) {
   const options = React.useMemo<AgCartesianChartOptions<Facet>>(() => {
@@ -113,21 +111,16 @@ function MarketCard({ row, open }: { row: MarketRow; open(): void }) {
   </article>;
 }
 
-function MarketGrid({ rows, open }: { rows: MarketRow[]; open(id: string): void }) {
-  const columns = React.useMemo<ColDef<MarketRow>[]>(() => [
-    { headerName: '名称', minWidth: 140, flex: 1, valueGetter: ({ data }) => data && rowTitle(data),
-      cellRenderer: ({ data }: { data: MarketRow }) => <Button variant="ghost" className="cry-ins-link-button"
-        onClick={() => open(data.sourceId)}>{rowTitle(data)}</Button> },
-    { headerName: '细分方向', width: 220, valueGetter: ({ data }) => data && directionSummary(data) },
-    { headerName: '公司', field: 'companyCount', width: 100 },
-    { headerName: '机型', field: 'productCount', width: 100 },
-    { headerName: '近 3 个月动态', field: 'activityCount', width: 135 },
-  ], [open]);
-  return <Visualization>{(container) => <div className="cry-ins-grid">
-    <WorkbenchDataGrid<MarketRow> label="行业与应用" rowData={rows} columnDefs={columns} rowHeight={44}
-      {...gridOptions(container, '暂无记录')}
-      getRowId={({ data }) => data.sourceId} />
-  </div>}</Visualization>;
+function MarketTable({ rows, open }: { rows: MarketRow[]; open(id: string): void }) {
+  return <WorkbenchDataTable label="行业与应用" rows={rows} rowKey={row => row.sourceId} pagination={null}
+    columns={[
+      { key: 'name', header: '名称', cell: row => <Button variant="ghost" className="cry-ins-link-button"
+        onClick={() => open(row.sourceId)}>{rowTitle(row)}</Button> },
+      { key: 'directions', header: '细分方向', cell: directionSummary },
+      { key: 'companyCount', header: '公司', cell: row => row.companyCount },
+      { key: 'productCount', header: '机型', cell: row => row.productCount },
+      { key: 'activityCount', header: '近 3 个月动态', cell: row => row.activityCount },
+    ]} />;
 }
 
 function MarketDetails({ row }: { row: MarketRow }) {
@@ -173,11 +166,15 @@ export function Markets({ params }: { params: URLSearchParams }) {
   const rows = matching.slice((page - 1) * pageSize, page * pageSize);
   const chooseTab = (value: string) => { setTab(value); setFilter(''); setOpen(''); setPage(1); };
   return <div className="sw-data-table cry-ins-catalog">
-    <div className="sw-table-toolbar">
-      <Segments label="行业与应用" value={tab} options={[{ code: 'industries', label: '行业库' }, { code: 'applications', label: '应用库' }]}
-        onChange={chooseTab} />
-      <CatalogSearch placeholder="搜索名称或细分方向" onSearch={(value) => { setQuery(value); setPage(1); }} />
-    </div>
+    <CatalogToolbar placeholder="搜索名称或细分方向" onSearch={(value) => { setQuery(value); setPage(1); }}
+      filters={<>
+        <Segments label="行业与应用" value={tab} options={[{ code: 'industries', label: '行业库' }, { code: 'applications', label: '应用库' }]}
+          onChange={chooseTab} />
+        <Label className="cry-ins-inline-label">排序<Select label="排序" value={sort} onValueChange={(value) => { setSort(value); setPage(1); }}
+          options={[{ value: 'recent', label: '最近动态' }, { value: 'companies', label: '覆盖公司数' }, { value: 'name', label: '名称' }]} /></Label>
+      </>}
+      actions={<ViewTabs label="市场视图" table={table} change={(value) => { setTable(value); setPage(1); }} />}
+      {...pageControls(result.value && { total: matching.length, page, pageSize }, setPage)} />
     <Coverage items={items} />
     <details className="cry-ins-market-distribution">
       <summary>招投标分布分析</summary>
@@ -190,19 +187,15 @@ export function Markets({ params }: { params: URLSearchParams }) {
     <div className="cry-ins-catalog-columns">
       <section className="cry-ins-records" aria-label={tab === 'industries' ? '行业列表' : '应用列表'}>
         <ResultState {...result} empty={Boolean(result.value && !rows.length)} />
-        <ResultState {...detail} />
-        {rows.length > 0 && (table ? <MarketGrid rows={rows} open={setOpen} />
+        <ResultState {...detail} empty={detail.value?.items.length === 0} />
+        {rows.length > 0 && (table ? <MarketTable rows={rows} open={setOpen} />
           : rows.map((row) => <MarketCard key={row.id} row={row} open={() => setOpen(row.sourceId)} />))}
-        {matching.length > pageSize && <Pager page={{ items: rows, total: matching.length, page, pageSize }} setPage={setPage} />}
       </section>
       <aside className="sw-card sw-form-card sw-form-grid cry-ins-panel cry-ins-catalog-filter" aria-label="筛选行业与应用">
-        <h2>筛选 <small>{matching.length} 条</small></h2>
+        <h2>筛选</h2>
         <FacetChips label={tab === 'industries' ? '行业' : '应用'} options={items.map((row) => ({
           code: row.sourceId, label: rowTitle(row), count: row.companyCount,
         }))} value={filter} onChange={(value) => { setFilter(value); setPage(1); }} />
-        <ViewTabs label="市场视图" table={table} change={(value) => { setTable(value); setPage(1); }} />
-        <Label>排序<Select label="排序" value={sort} onValueChange={(value) => { setSort(value); setPage(1); }}
-          options={[{ value: 'recent', label: '最近动态' }, { value: 'companies', label: '覆盖公司数' }, { value: 'name', label: '名称' }]} /></Label>
       </aside>
     </div>
     {selected && <Detail key={selected.id} row={selected} marketSegments={selected.segments} close={() => setOpen('')}>

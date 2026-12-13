@@ -1,7 +1,7 @@
-import { Badge, Button, Checkbox, Label, Select, WorkbenchDataTable } from '@soundworkbench/workbench-kit';
+import { Badge, Button, Checkbox, Label, Select, WorkbenchDataTable, WorkbenchDataTableToolbar } from '@soundworkbench/workbench-kit';
 import React from 'react';
 import { beijingTime, display, errorMessage, InsightsRuntime, request, useRead, type InsightsRow, type Overview, type Page } from './api';
-import { Detail, Pager, ResultState, RowList, sectionLabel } from './components';
+import { ActionLink, Detail, Pager, ResultState, RowList, sectionLabel } from './components';
 import { DigestPreview } from './news';
 import type { JsonObject } from '../server/sync/contracts';
 
@@ -87,10 +87,9 @@ export function SyncSettings() {
       </form>}
       <WorkbenchDataTable label="同步健康度" rows={data.health} rowKey={item => item.section} pagination={null}
         empty="暂无同步记录"
-        toolbar={<div className="sw-table-toolbar">
-          <h2>同步健康度 · {healthy} / {data.health.length} 个栏目正常</h2>
-          <Button variant="outline" disabled={busy} onClick={() => setRefresh(value => value + 1)}>刷新状态</Button>
-        </div>}
+        toolbar={<WorkbenchDataTableToolbar
+          filters={<h2>同步健康度 · {healthy} / {data.health.length} 个栏目正常</h2>}
+          actions={<Button variant="outline" disabled={busy} onClick={() => setRefresh(value => value + 1)}>刷新状态</Button>} />}
         columns={[
           { key: 'section', header: '栏目', cell: item => sectionLabel(item.section) },
           { key: 'status', header: '状态', cell: item => <Badge variant={item.status === 'healthy' ? 'secondary' : 'outline'}>
@@ -121,12 +120,12 @@ export function Dashboard({ ledger }: { ledger: string | null }) {
       <DigestPreview overview />
       <div className="cry-ins-boards">
         <section className="sw-card cry-ins-panel">
-          <div className="sw-table-toolbar"><h2>最新行业动态</h2><a href="/insights/news">查看全部</a></div>
+          <div className="cry-ins-panel-heading"><h2>最新行业动态</h2><ActionLink href="/insights/news">查看全部</ActionLink></div>
           <RowList rows={data.news} open={setOpen} />
           <ResultState empty={!data.news.length} />
         </section>
         <section className="sw-card cry-ins-panel">
-          <div className="sw-table-toolbar"><h2>优先招投标</h2><a href="/insights/tenders?status=active">查看活跃线索</a></div>
+          <div className="cry-ins-panel-heading"><h2>优先招投标</h2><ActionLink href="/insights/tenders?status=active">查看活跃线索</ActionLink></div>
           <RowList rows={data.tenders} open={setOpen} />
           <ResultState empty={!data.tenders.length} />
         </section>
