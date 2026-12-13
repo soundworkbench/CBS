@@ -76,3 +76,21 @@ it('matches HTML title whitespace without stripping non-ASCII spaces', () => {
   expect(workbenchTitle(domain)).toBe('Demo Board - ' + shellOrganization.brandName);
   expect(workbenchTitle({ ...domain, displayTitle: undefined })).toBe('Demo Team - ' + shellOrganization.brandName);
 });
+
+it('respects explicit runtime chinese flag in maintainWorkbenchTitle', () => {
+  const doc = { title: '', head: {} };
+  const location = { pathname: '/hub' };
+  vi.stubGlobal('window', { location });
+  vi.stubGlobal('document', doc);
+  vi.stubGlobal('MutationObserver', class {
+    observe() {}
+    disconnect() {}
+  });
+  const domain = { ...personalWorkbench, id: 'hub', basePath: '/hub', shortName: 'Hub', displayTitle: 'Business Hub' };
+  const stopEn = maintainWorkbenchTitle(domain, 'Runtime Brand', false);
+  expect(doc.title).toBe('Business Hub - Runtime Brand');
+  stopEn();
+  const stopZh = maintainWorkbenchTitle(domain, 'Runtime Brand', true);
+  expect(doc.title).toBe('经营工作台 - Runtime Brand');
+  stopZh();
+});

@@ -53,6 +53,7 @@ const landingTargetSchema = z
 const runtimeDomainOverrideSchema = z
   .object({
     displayName: z.string().trim().min(1).max(64).optional(),
+    displayTitle: z.string().trim().min(1).max(64).optional(),
     shortName: z.string().trim().min(1).max(32).optional(),
     order: z.number().int().min(0).max(999).optional(),
     icon: z.string().trim().min(1).max(48).regex(/^[a-z0-9-]+$/i).optional(),

@@ -130,3 +130,43 @@ it('keeps the switcher operable in a collapsed rail', async () => {
   expect(el('.sw-domain-link').getAttribute('href')).toBe('/rd');
   expect(el('#sw-inset-sidebar-slot').dataset.collapsed).toBe('true');
 });
+
+it('renders full Chinese shell labels when runtime locale is zh-CN', async () => {
+  const zhSession: ShellBootstrap = {
+    domains: [
+      { id: 'hub', shortName: '经营', displayTitle: '经营工作台', layoutMode: 'inset',
+        group: 'strategy', basePath: '/hub', menus: [{ key: 'overview', label: '总览', path: '/hub' }] },
+      { id: 'platform', shortName: '数智底座', displayTitle: '数智底座', layoutMode: 'inset',
+        group: 'enabling', basePath: '/platform', menus: [{ key: 'conflicts', label: '冲突审批队列', path: '/platform' }] },
+    ],
+    defaultLandingPath: '/hub',
+    preferences: { defaultHome: null, favorites: ['/hub'], theme: 'light' },
+    pending: {
+      count: 2,
+      items: [{ id: 'p-1', label: '待审批项', path: '/hub', count: 2 }],
+    },
+  };
+  const api = {
+    search: vi.fn(async () => []),
+    signOut: vi.fn(async () => {}),
+    save: vi.fn(async (changes: Partial<ShellPreferences>) => ({ ...zhSession.preferences, ...changes })),
+  };
+  const user = userEvent.setup();
+  render(<WorkbenchShell session={zhSession} api={api} location="/hub" locale="zh-CN"><article>正文</article></WorkbenchShell>);
+
+  expect(el('.sw-team-switcher').textContent).toBe('经营工作台');
+  expect(el('.sw-search-trigger').textContent).toContain('全局搜索');
+  expect(el('.sw-inbox-trigger').textContent).toContain('待办');
+  expect(el('.sw-settings-trigger').getAttribute('aria-label')).toBe('设置');
+  expect(el('.sw-avatar').getAttribute('aria-label')).toBe('个人信息');
+
+  await user.click(el('.sw-team-switcher'));
+  expect(el('[role="menu"] [data-slot="dropdown-menu-label"]').textContent).toBe('切换工作台');
+  const domainLinks = Array.from(document.querySelectorAll('[role="menu"] .sw-domain-link')).map((n) => n.textContent);
+  expect(domainLinks).toEqual(['经营', '数智底座']);
+  await user.keyboard('{Escape}');
+
+  await user.click(el('.sw-inbox-trigger'));
+  expect(el('.sw-drawer-title h2').textContent).toBe('待办收件箱');
+  expect(el('[data-filter-domain="all"]').textContent).toContain('全部');
+});
