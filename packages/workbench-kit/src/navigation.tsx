@@ -45,11 +45,17 @@ export function WorkbenchSidebarNav({ items, location, label, collapsed = false,
   const active = links.find(link => link.path === location)
     ?? links.find(link => link.path === location.split('#')[0])
     ?? links.find(link => link.path === pathname)
+    // The RD root opens Projects without redirecting to its registered child URL.
+    ?? (pathname === '/rd' && !location.includes('#') ? links.find(link => link.path === '/rd/ipd/projects') : undefined)
   const parent = items.find(item => item.children?.some(link => link === active))?.key
+  const activeKey = active?.key
   const [expanded, setExpanded] = React.useState(() => new Set(parent ? [parent] : []))
-  React.useEffect(() => {
-    if (parent) setExpanded(previous => new Set(previous).add(parent))
-  }, [parent, active?.key])
+  const [route, setRoute] = React.useState({ parent, activeKey })
+  // Reconcile before committing the new route. A manual toggle on the same page still wins.
+  if (route.parent !== parent || route.activeKey !== activeKey) {
+    setRoute({ parent, activeKey })
+    if (parent && !expanded.has(parent)) setExpanded(new Set(expanded).add(parent))
+  }
   function setOpen(key: string, open: boolean) {
     if (collapsed) onExpand?.()
     setExpanded(previous => {
