@@ -87,6 +87,21 @@ function resolveApiUrl(rawUrl: string, params?: Record<string, unknown>, baseURL
   return target.includes('?') ? `${target}&${query}` : `${target}?${query}`;
 }
 
+function isAbortError(err: unknown): boolean {
+  return (
+    (typeof DOMException !== 'undefined' && err instanceof DOMException && err.name === 'AbortError') ||
+    (err instanceof Error && err.name === 'AbortError')
+  );
+}
+
+function toAbortError(signal?: AbortSignal, err?: unknown): unknown {
+  if (isAbortError(err)) return err;
+  if (signal?.reason !== undefined) return signal.reason;
+  return typeof DOMException !== 'undefined'
+    ? new DOMException('Aborted', 'AbortError')
+    : Object.assign(new Error('Aborted'), { name: 'AbortError' });
+}
+
 export function buildSigninRedirectUrl(loc?: { pathname: string; search: string; hash: string }): string {
   const current = loc ?? (typeof window !== 'undefined' ? window.location : { pathname: '/', search: '', hash: '' });
   const target = `${current.pathname}${current.search}${current.hash}`;
@@ -193,6 +208,10 @@ export class APIClient {
       signal: config.signal,
     });
 
+    if (config.signal?.aborted) {
+      throw toAbortError(config.signal);
+    }
+
     const responseHeaders: Record<string, string> = {};
     res.headers.forEach((value, key) => {
       responseHeaders[key.toLowerCase()] = value;
@@ -204,12 +223,26 @@ export class APIClient {
       if (contentType.includes('application/json')) {
         try {
           parsed = await res.json();
-        } catch {
+        } catch (err) {
+          if (config.signal?.aborted || isAbortError(err)) {
+            throw toAbortError(config.signal, err);
+          }
           parsed = null;
         }
       } else {
-        parsed = await res.text();
+        try {
+          parsed = await res.text();
+        } catch (err) {
+          if (config.signal?.aborted || isAbortError(err)) {
+            throw toAbortError(config.signal, err);
+          }
+          throw err;
+        }
       }
+    }
+
+    if (config.signal?.aborted) {
+      throw toAbortError(config.signal);
     }
 
     const response: RequestResponse<T> = {
@@ -221,6 +254,9 @@ export class APIClient {
 
     const ok = config.validateStatus ? config.validateStatus(res.status) : res.status >= 200 && res.status < 300;
     if (!ok) {
+      if (config.signal?.aborted) {
+        throw toAbortError(config.signal);
+      }
       if (res.status === 401 && !config.skipAuth) {
         writeStorage(TOKEN_KEY, null);
         writeStorage(ROLE_KEY, null);

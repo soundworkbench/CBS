@@ -129,6 +129,172 @@ describe('APIClient & nocobase-compat', () => {
     expect(buildSigninRedirectUrl({ pathname: '/rd', search: '?tab=flow', hash: '' })).toBe('/signin?redirect=%2Frd%3Ftab%3Dflow');
   });
 
+  it('aborts chunked 401 JSON response mid-body with AbortError and zero auth side effects', async () => {
+    const redirected: string[] = [];
+    const client = new APIClient({ onUnauthorized: (target) => redirected.push(target) });
+    client.auth.setToken('tok-active-json');
+    client.auth.setRole('member');
+    client.auth.setAuthenticator('basic');
+    writeBootstrapCache(client.auth, sampleBootstrap);
+
+    let authChangedCount = 0;
+    const onAuthChanged = () => {
+      authChangedCount += 1;
+    };
+    window.addEventListener('sw:workbench-auth-changed', onAuthChanged);
+
+    let resolveBodyReading!: () => void;
+    const bodyReadingStarted = new Promise<void>((resolve) => {
+      resolveBodyReading = resolve;
+    });
+
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      const encoder = new TextEncoder();
+      const stream = new ReadableStream<Uint8Array>({
+        start(streamController) {
+          streamController.enqueue(encoder.encode('{"errors":'));
+          resolveBodyReading();
+          init?.signal?.addEventListener(
+            'abort',
+            () => {
+              streamController.error(
+                init.signal?.reason ?? new DOMException('Aborted', 'AbortError'),
+              );
+            },
+            { once: true },
+          );
+        },
+      });
+      return new Response(stream, {
+        status: 401,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    try {
+      const abortController = new AbortController();
+      const pending = client.get('workbenchShell:bootstrap', { signal: abortController.signal });
+      await bodyReadingStarted;
+      abortController.abort();
+
+      await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+      expect(client.auth.getToken()).toBe('tok-active-json');
+      expect(client.auth.getRole()).toBe('member');
+      expect(client.auth.getAuthenticator()).toBe('basic');
+      expect(window.sessionStorage.getItem(BOOTSTRAP_CACHE_KEY)).not.toBeNull();
+      expect(authChangedCount).toBe(0);
+      expect(redirected).toEqual([]);
+    } finally {
+      window.removeEventListener('sw:workbench-auth-changed', onAuthChanged);
+    }
+  });
+
+  it('aborts chunked 401 non-JSON text response mid-body with AbortError and zero auth side effects', async () => {
+    const redirected: string[] = [];
+    const client = new APIClient({ onUnauthorized: (target) => redirected.push(target) });
+    client.auth.setToken('tok-active-text');
+    client.auth.setRole('member');
+    client.auth.setAuthenticator('basic');
+    writeBootstrapCache(client.auth, sampleBootstrap);
+
+    let authChangedCount = 0;
+    const onAuthChanged = () => {
+      authChangedCount += 1;
+    };
+    window.addEventListener('sw:workbench-auth-changed', onAuthChanged);
+
+    let resolveBodyReading!: () => void;
+    const bodyReadingStarted = new Promise<void>((resolve) => {
+      resolveBodyReading = resolve;
+    });
+
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      const encoder = new TextEncoder();
+      const stream = new ReadableStream<Uint8Array>({
+        start(streamController) {
+          streamController.enqueue(encoder.encode('Unauthorized: '));
+          resolveBodyReading();
+          init?.signal?.addEventListener(
+            'abort',
+            () => {
+              streamController.error(
+                init.signal?.reason ?? new DOMException('Aborted', 'AbortError'),
+              );
+            },
+            { once: true },
+          );
+        },
+      });
+      return new Response(stream, {
+        status: 401,
+        headers: { 'Content-Type': 'text/plain' },
+      });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    try {
+      const abortController = new AbortController();
+      const pending = client.get('workbenchShell:bootstrap', { signal: abortController.signal });
+      await bodyReadingStarted;
+      abortController.abort();
+
+      await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+      expect(client.auth.getToken()).toBe('tok-active-text');
+      expect(client.auth.getRole()).toBe('member');
+      expect(client.auth.getAuthenticator()).toBe('basic');
+      expect(window.sessionStorage.getItem(BOOTSTRAP_CACHE_KEY)).not.toBeNull();
+      expect(authChangedCount).toBe(0);
+      expect(redirected).toEqual([]);
+    } finally {
+      window.removeEventListener('sw:workbench-auth-changed', onAuthChanged);
+    }
+  });
+
+  it('preserves normal 401 auth cleanup, emitAuthChanged, and /signin redirect when not aborted (and respects skipAuth)', async () => {
+    const redirected: string[] = [];
+    const client = new APIClient({ onUnauthorized: (target) => redirected.push(target) });
+    client.auth.setToken('tok-normal-401');
+    client.auth.setRole('member');
+    client.auth.setAuthenticator('basic');
+    writeBootstrapCache(client.auth, sampleBootstrap);
+
+    let authChangedCount = 0;
+    const onAuthChanged = () => {
+      authChangedCount += 1;
+    };
+    window.addEventListener('sw:workbench-auth-changed', onAuthChanged);
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        new Response(JSON.stringify({ errors: [{ message: 'Unauthorized' }] }), {
+          status: 401,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      ),
+    );
+
+    try {
+      await expect(client.get('workbenchShell:bootstrap', { skipAuth: true })).rejects.toMatchObject({ status: 401 });
+      expect(client.auth.getToken()).toBe('tok-normal-401');
+      expect(window.sessionStorage.getItem(BOOTSTRAP_CACHE_KEY)).not.toBeNull();
+      expect(authChangedCount).toBe(0);
+      expect(redirected).toEqual([]);
+
+      await expect(client.get('workbenchShell:bootstrap')).rejects.toMatchObject({ status: 401 });
+      expect(client.auth.getToken()).toBeNull();
+      expect(client.auth.getRole()).toBeNull();
+      expect(client.auth.getAuthenticator()).toBeNull();
+      expect(window.sessionStorage.getItem(BOOTSTRAP_CACHE_KEY)).toBeNull();
+      expect(authChangedCount).toBe(1);
+      expect(redirected).toHaveLength(1);
+      expect(redirected[0]).toMatch(/^\/signin\?redirect=/);
+    } finally {
+      window.removeEventListener('sw:workbench-auth-changed', onAuthChanged);
+    }
+  });
+
   it('clears user state and bootstrap cache synchronously when switching accounts', async () => {
     const client = new APIClient();
     client.auth.setToken('tok-a');
