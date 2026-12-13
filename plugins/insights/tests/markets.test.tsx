@@ -245,12 +245,16 @@ it('offers core parameter filters across product lines and scopes the options af
   }
 });
 
-it('shows eight multi-series coverage groups without a duplicate market filter', async () => {
+it.each([7, 9])('shows up to eight coverage groups for %i industries with compact ticks and full tooltips', async (count) => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
-  const items = Array.from({ length: 9 }, (_, index) => ({
+  const longName = '环境、建筑与公共基础设施';
+  const items = Array.from({ length: count }, (_, index) => ({
     id: String(index), sourceId: 'm-' + index, section: 'industries', payload: { name: '行业' + index },
     directions: [], companies: [], activity: [], companyCount: index + 1, productCount: index, activityCount: 1,
   }));
+  const groups = Math.min(count, 8);
+  items[count - groups].payload.name = longName;
+  items[count - groups + 1].payload.name = '消费电子';
   const request = vi.fn<ApiClient['request']>(async () => ({ data: { data: { items } } }));
   const element = document.createElement('div');
   const root = createRoot(element);
@@ -259,7 +263,21 @@ it('shows eight multi-series coverage groups without a duplicate market filter',
       api: { request }, location: () => '/insights/markets', subscribe: () => () => {}, navigate: () => {},
     }}><InsightsWorkbenchView /></InsightsRuntime.Provider>));
     const chart = element.querySelector('[data-slot="trend-chart"]')!;
-    expect(chart.querySelectorAll('[role="graphics-symbol"]')).toHaveLength(8);
+    const bars = chart.querySelectorAll('[role="graphics-symbol"]');
+    expect(bars).toHaveLength(groups);
+    const ticks = [...chart.querySelectorAll('[data-slot="chart-x-axis"] text')];
+    expect(ticks).toHaveLength(groups);
+    expect(ticks.slice(-2).map(tick => tick.textContent)).toEqual(['消费电子', '环境、建筑…']);
+    for (const [index, tick] of ticks.entries()) {
+      const width = Array.from(tick.textContent!).length * Number(tick.getAttribute('font-size'));
+      const spacing = Number(ticks[1].getAttribute('x')) - Number(ticks[0].getAttribute('x'));
+      expect(width).toBeLessThan(spacing);
+      expect(bars[index].getAttribute('aria-label')).toContain(items[count - index - 1].payload.name);
+    }
+    await act(async () => { bars[groups - 1].dispatchEvent(new MouseEvent('mouseover', { bubbles: true })); });
+    expect(chart.querySelector('[role="tooltip"]')?.textContent).toContain(longName);
+    expect(ticks.at(-1)?.textContent).toBe('环境、建筑…');
+    expect(element.querySelector('.cry-ins-market-coverage .cry-ins-sr-only')?.textContent).toContain(longName);
     expect([...chart.querySelectorAll('rect')].slice(0, 3).map(bar => bar.getAttribute('fill')))
       .toEqual(['var(--chart-1)', 'var(--chart-2)', 'var(--chart-3)']);
     expect(element.querySelector('aside[aria-label="筛选行业与应用"]')).toBeNull();

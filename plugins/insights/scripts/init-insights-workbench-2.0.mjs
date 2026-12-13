@@ -10,7 +10,7 @@ async function readDefinition(path) {
 }
 
 const { INSIGHTS_COLLECTIONS } = await readDefinition('server/collections/index.ts');
-const { INSIGHTS_MENUS } = await readDefinition('shared/insights-menus.ts');
+const { INSIGHTS_MENUS, COMPANY_ROUTES } = await readDefinition('shared/insights-menus.ts');
 const active = new URL('../../../org/active/organization.json', import.meta.url);
 const profile = existsSync(active) ? active : new URL('../../../org/default/organization.json', import.meta.url);
 const groupUid = JSON.parse(readFileSync(profile, 'utf8')).organizationId + '-insights-v2-native';
@@ -18,8 +18,8 @@ const shellByView = {
   triage: ['overview', 'digests'], news: ['news', 'markets'], tenders: ['tenders'],
   companies: ['companies', 'products', 'exhibitions', 'company-directory'],
 };
-const menuEntries = INSIGHTS_MENUS.flatMap((menu) => [menu, ...(menu.children ?? [])]);
-const shellPathsByKey = new Map(menuEntries.map(({ key, path }) => [key, path]));
+const routeEntries = [...INSIGHTS_MENUS, ...COMPANY_ROUTES];
+const shellPathsByKey = new Map(routeEntries.map(({ key, path }) => [key, path]));
 const collections = new Map(INSIGHTS_COLLECTIONS.map((item) => [item.name, item]));
 const technicalFields = new Set(['content_hash', 'policy_mode', 'revision', 'idempotency_key', 'payload_hash', 'image_proxy_url']);
 const sourceFields = new Set(['section', 'source_id', 'source_urn', 'source_urns', 'user_id', 'node_type']);
@@ -146,7 +146,7 @@ function validate() {
   assert.equal(views.length, 4);
   assert.equal(INSIGHTS_MENUS.length, 7);
   const pairedPaths = views.flatMap(({ workbenchPaths }) => workbenchPaths);
-  assert.equal(pairedPaths.length, menuEntries.length);
+  assert.equal(pairedPaths.length, routeEntries.length);
   assert.deepEqual(new Set(pairedPaths), new Set(shellPathsByKey.values()));
   assert.deepEqual(new Set(views.flatMap(({ collections }) => collections)), new Set(collections.keys()));
   const usedUids = new Set();

@@ -27,6 +27,7 @@ declare global {
 }
 
 const routes = workbenchRoutes(WorkbenchRegistration);
+const previewLinks = [...WorkbenchRegistration.menus, ...WorkbenchRegistration.settings ?? []];
 
 export function InsightsWorkbenchView() {
   const runtime = React.useContext(InsightsRuntime);
@@ -37,14 +38,31 @@ export function InsightsWorkbenchView() {
 }
 
 function InsightsPage() {
-  const { path, params, navigate } = useLocation();
+  const { path, suffix, params, navigate } = useLocation();
+  const root = React.useRef<HTMLElement>(null);
   const standalone = !React.useContext(InsightsRuntime) &&
     (typeof window === 'undefined' || (!window.__SW_WORKBENCH_SHELL__ && !document.querySelector('.sw-shell-root')));
   const route = routes.find((entry) => entry.path === path.replace(/\/$/, '')) ?? routes[0];
-  const legacyExhibitions = route.key === 'companies' && params.get('tab') === 'exhibitions';
-  const menu = legacyExhibitions ? routes.find(({ key }) => key === 'exhibitions')! : route;
-  const kind = menu.key;
-  const companyPage = kind === 'companies' || kind === 'exhibitions' || kind === 'company-directory';
+  const kind = route.key === 'company-directory' || route.key === 'exhibitions' ? 'companies' : route.key;
+  const companyPage = kind === 'companies';
+  const exhibitions = route.key === 'exhibitions' || (companyPage && params.get('tab') === 'exhibitions');
+  React.useEffect(() => {
+    if (route.key === 'company-directory') navigate('/insights/companies' + suffix, { replace: true });
+  }, [route.key, suffix, navigate]);
+  React.useEffect(() => {
+    // The shell matches leaf URLs exactly and has no menu alias field.
+    if (route.key !== 'exhibitions') return;
+    const nav = root.current?.closest('.sw-shell-root')?.querySelector('.sw-sidebar-nav');
+    const link = nav?.querySelector('a[href="/insights/companies"]');
+    if (!link || nav?.querySelector('[aria-current]')) return;
+    link.setAttribute('aria-current', 'location');
+    link.setAttribute('data-active', 'true');
+    return () => {
+      if (link.getAttribute('aria-current') !== 'location') return;
+      link.removeAttribute('aria-current');
+      link.setAttribute('data-active', 'false');
+    };
+  }, [route.key]);
   const query = new URLSearchParams(params);
   if (companyPage) query.delete('tab');
   const key = (companyPage ? 'companies' : kind) + ':' + query.toString();
@@ -56,26 +74,26 @@ function InsightsPage() {
       <ActionLink href="/insights?ledger=conversions">我的本体转化</ActionLink>
     </nav>;
   } else if (companyPage) {
-    actions = <Segments label="公司与展会" value={kind === 'exhibitions' ? 'exhibitions' : 'companies'}
-      options={[{ code: 'companies', label: '公司库' }, { code: 'exhibitions', label: '展会日历' }]}
-      onChange={(value) => navigate ? navigate('/insights/' + value) : window.location.assign('/insights/' + value)} />;
+    actions = <Segments label="公司与展会" value={exhibitions ? 'exhibitions' : 'companies'}
+      options={[{ code: 'companies', label: '对标企业' }, { code: 'exhibitions', label: '展会' }]}
+      onChange={(value) => navigate('/insights/' + value)} />;
   } else if (kind === 'news' && params.get('sourceId')) {
     actions = <ActionLink href="/insights/news">返回全部资讯</ActionLink>;
   }
   return (
-    <section className="cry-ins-root" aria-label={menu.label}>
+    <section ref={root} className="cry-ins-root" aria-label={route.label}>
       <style>{scopedCss}</style>
       {standalone && <nav className="cry-ins-preview" aria-label="洞察预览">
-        {routes.map(({ key, path, label }) =>
+        {previewLinks.map(({ key, path, label }) =>
           <a key={key} href={path} aria-current={key === kind ? 'page' : undefined}>{label}</a>)}
       </nav>}
       <WorkbenchPageShell>
-        <WorkbenchPageHeader title={menu.label} actions={actions} />
+        <WorkbenchPageHeader title={route.label} actions={actions} />
         {kind === 'products' && <Products key={key} params={params} />}
         {kind === 'markets' && <Markets key={key} params={params} />}
         {kind === 'news' && <News key={key} params={params} />}
         {kind === 'digests' && <Digests key={key} params={params} />}
-        {companyPage && <Companies key={key} params={params} exhibitions={kind === 'exhibitions'} />}
+        {companyPage && <Companies key={key} params={params} exhibitions={exhibitions} />}
         {kind === 'tenders' && <Tenders key={key} params={params} />}
         {kind === 'overview' && <Dashboard ledger={params.get('ledger')} />}
         {kind === 'sync' && <SyncSettings />}

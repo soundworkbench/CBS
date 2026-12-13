@@ -61,16 +61,20 @@ export interface ApiClient {
   }): Promise<{ data: unknown }>;
 }
 
-type Route = { pathname: string; search: string };
+type Route = { pathname: string; search: string; hash?: string };
+type NavigateOptions = { replace?: boolean };
 export interface Runtime {
   api: ApiClient;
   subscribe(listener: () => void): () => void;
   location(): string;
-  navigate(path: string): void;
+  navigate(path: string, options?: NavigateOptions): void;
 }
 
 export const InsightsRuntime = React.createContext<Runtime | undefined>(undefined);
-const fallbackLocation = () => typeof window === 'undefined' ? '/insights' : window.location.pathname + window.location.search;
+const routeLocation = ({ pathname, search, hash = '' }: Route) => pathname + search + hash;
+const fallbackLocation = () => typeof window === 'undefined' ? '/insights' : routeLocation(window.location);
+const fallbackNavigate: Runtime['navigate'] = (path, options) =>
+  options?.replace ? window.location.replace(path) : window.location.assign(path);
 const fallbackSubscribe = (listener: () => void) => {
   if (typeof window === 'undefined') return () => {};
   window.addEventListener('popstate', listener);
@@ -83,19 +87,20 @@ export function useLocation() {
   const location = React.useSyncExternalStore(
     runtime?.subscribe ?? fallbackSubscribe, runtime?.location ?? fallbackLocation, runtime?.location ?? serverLocation,
   );
-  const [path, search] = location.split('?', 2);
-  return { path, params: new URLSearchParams(search), navigate: runtime?.navigate };
+  const path = location.split(/[?#]/, 1)[0];
+  const suffix = location.slice(path.length);
+  return { path, suffix, params: new URLSearchParams(suffix.split('#', 1)[0]), navigate: runtime?.navigate ?? fallbackNavigate };
 }
 
 export function getRuntime(api: ApiClient, router: {
   state: { location: Route };
   subscribe(listener: () => void): () => void;
-  navigate(path: string): Promise<void> | void;
+  navigate(path: string, options?: NavigateOptions): Promise<void> | void;
 } | undefined): Runtime {
   return {
     api, subscribe: router ? (listener) => router.subscribe(listener) : fallbackSubscribe,
-    location: router ? () => router.state.location.pathname + router.state.location.search : fallbackLocation,
-    navigate: router ? (path) => { void router.navigate(path); } : (path) => window.location.assign(path),
+    location: router ? () => routeLocation(router.state.location) : fallbackLocation,
+    navigate: router ? (path, options) => { void router.navigate(path, options); } : fallbackNavigate,
   };
 }
 

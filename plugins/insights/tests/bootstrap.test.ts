@@ -14,6 +14,8 @@ it('generates four native blueprints and covers every managed collection in an o
   expect(plan.dryRun).toBe(true);
   expect(plan.views).toHaveLength(4);
   expect(plan.shellMenus).toEqual(INSIGHTS_MENUS);
+  expect(plan.shellMenus).toHaveLength(7);
+  expect(plan.shellMenus.every((menu: object) => !('children' in menu))).toBe(true);
   expect(plan.views.map(({ workbenchPath }: { workbenchPath: string }) => workbenchPath)).toEqual([
     '/insights/news', '/insights/tenders', '/insights/companies', '/insights',
   ]);
@@ -35,7 +37,7 @@ it('generates four native blueprints and covers every managed collection in an o
   expect(execute()).toBe(dryRun);
 });
 
-it('aligns the top-level and child shell paths after metadata upgrade and preserves existing pages on repeated runs', () => {
+it('aligns the menu and direct company paths after metadata upgrade and preserves existing pages on repeated runs', () => {
   const script = new URL('../scripts/init-insights-workbench-2.0.mjs', import.meta.url).href;
   const check = `
     import assert from 'node:assert/strict';
@@ -85,7 +87,7 @@ it('aligns the top-level and child shell paths after metadata upgrade and preser
     assert.equal(schemas.size, 4);
     assert.equal(mutations.length, 9);
     assert.deepEqual(new Set(routes.flatMap(({ options }) => options?.workbenchPaths ?? [])),
-      new Set(result.shellMenus.flatMap(({ path, children }) => [path, ...(children ?? []).map((child) => child.path)])));
+      new Set([...result.shellMenus.map(({ path }) => path), '/insights/exhibitions', '/insights/company-directory']));
     const company = routes.find(({ schemaUid }) => schemaUid.endsWith('-companies'));
     const schema = schemas.get(company.schemaUid);
     company.options = { workbenchPath: '/old-entry', retained: 'custom' };
