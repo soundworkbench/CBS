@@ -107,7 +107,7 @@ it('keeps one header and a scoped, filterable table across layer and module link
   view.rerender(<Route path="/hub/ledger" />);
   expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('治理台账');
   expect(screen.getByText('共 1 个模块')).toBeTruthy();
-  expect(screen.getByRole('navigation', { name: '分页' })).toBeTruthy();
+  expect(screen.queryByRole('navigation', { name: '分页' })).toBeNull();
   fireEvent.change(screen.getByRole('searchbox'), { target: { value: '交付' } });
   expect(screen.getByText('匹配 0 / 1 个模块')).toBeTruthy();
   expect(screen.getByText('没有匹配的模块')).toBeTruthy();

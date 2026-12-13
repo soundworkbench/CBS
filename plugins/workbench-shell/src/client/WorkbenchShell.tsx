@@ -1,14 +1,14 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
-  Boxes, Calculator, Check, ChevronsUpDown, Compass, Cpu, Database, Layers,
-  LayoutDashboard, LayoutGrid, Radar, Rocket, ShieldCheck, Users, type LucideIcon,
+  Boxes, Calculator, Check, ChevronRight, ChevronsUpDown, Compass, Cpu, Database, Layers,
+  LayoutDashboard, LayoutGrid, Radar, Rocket, ShieldCheck, SlidersHorizontal, Users, type LucideIcon,
 } from 'lucide-react';
 import {
   cn, isRequestCancellation, SidebarProvider, Sidebar, SidebarInset, SidebarTrigger, useSidebar,
   DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem,
   DropdownMenuLabel, DropdownMenuSeparator,
-  Command, CommandDialog, CommandInput, CommandList, Sheet, SheetContent, SettingsIcon,
-  WorkbenchPageShell, WorkbenchPageHeader, WorkbenchFormCard, WorkbenchTabs, Badge, Label, Select, Button,
+  Command, CommandDialog, CommandInput, CommandList, Sheet, SheetContent, SheetHeader, SettingsIcon,
+  WorkbenchFormCard, WorkbenchTabs, Badge, Label, Select, Button,
   WorkbenchSidebarNav, WorkbenchPendingCard, WorkbenchSearchResultCard, WorkbenchEmpty,
 } from '@soundworkbench/workbench-kit';
 import { maintainWorkbenchTitle } from './document-title';
@@ -309,8 +309,12 @@ function Inbox({ pending, domains, close, words }: {
       const start = index < 0 && step < 0 ? 0 : index;
       links[(start + step + links.length) % links.length]?.focus();
     }}>
-    <div className="sw-drawer-title"><h2>{words.inbox}</h2><button type="button" className="sw-icon-button"
-      aria-label={words.close} onClick={close}><Icon name="close" /></button></div>
+    <SheetHeader className="sw-drawer-title">
+      <h2>{words.inbox}</h2>
+      <Button variant="ghost" size="icon-sm" className="sw-icon-button" aria-label={words.close} onClick={close}>
+        <Icon name="close" />
+      </Button>
+    </SheetHeader>
     {domainBuckets.length > 0 && <div className="sw-inbox-filters" role="group" aria-label={words.filterByWorkbench}>
       <Button
         variant={activeFilter === 'all' ? 'default' : 'outline'}
@@ -356,10 +360,16 @@ function Settings({ domains, current, preferences, api, busy, save, close, words
   const home = domains.find(domain => domain.basePath === preferences.defaultHome);
   return <Sheet open onOpenChange={open => { if (!open) close(); }}>
     <SheetContent title={words.settings} className="sw-settings">
-      <WorkbenchPageShell>
-        <WorkbenchPageHeader title={words.settings} description={words.description} actions={
-          <Button variant="ghost" aria-label={words.close} onClick={close}><Icon name="close" /></Button>
-        } />
+      <SheetHeader className="sw-drawer-title sw-settings-header">
+        <div className="sw-drawer-heading">
+          <h2>{words.settings}</h2>
+          <p className="sw-drawer-description">{words.description}</p>
+        </div>
+        <Button variant="ghost" size="icon-sm" className="sw-icon-button" aria-label={words.close} onClick={close}>
+          <Icon name="close" />
+        </Button>
+      </SheetHeader>
+      <div className="sw-settings-body">
         <WorkbenchFormCard>
           <div>
             <Label htmlFor={homeId}>{words.defaultHome}</Label>
@@ -376,12 +386,22 @@ function Settings({ domains, current, preferences, api, busy, save, close, words
               ]} />
           </div>
         </WorkbenchFormCard>
-        {[{ title: words.systemSettings, items: system }, { title: current?.shortName, items: local }].map(
-          ({ title, items }, index) => items.length > 0 && <section key={index}>
-            <h2>{title}</h2>
-            {items.map(item => <a key={item.path} href={item.path}>{item.label}</a>)}
+        {[{ title: words.systemSettings, items: system, isSystem: true }, { title: current?.shortName, items: local, isSystem: false }].map(
+          ({ title, items, isSystem }, index) => items.length > 0 && <section key={index} className="sw-settings-group" data-slot="settings-group">
+            <h3 className="sw-settings-group-title">{title}</h3>
+            <div className="sw-settings-list-card" data-slot="settings-list-card">
+              {items.map(item => <a key={item.path} href={item.path} className="sw-settings-list-item" data-slot="settings-list-item">
+                <span className="sw-settings-item-icon" aria-hidden="true">
+                  {isSystem
+                    ? <ShieldCheck size={16} strokeWidth={1.75} aria-hidden />
+                    : <SlidersHorizontal size={16} strokeWidth={1.75} aria-hidden />}
+                </span>
+                <span className="sw-settings-item-label">{item.label}</span>
+                <ChevronRight size={16} strokeWidth={1.75} className="sw-settings-item-chevron" aria-hidden />
+              </a>)}
+            </div>
           </section>)}
-      </WorkbenchPageShell>
+      </div>
     </SheetContent>
   </Sheet>;
 }

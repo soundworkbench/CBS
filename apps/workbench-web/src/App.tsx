@@ -1,5 +1,6 @@
-import React, { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
+import { WorkbenchError, WorkbenchForbidden } from '@soundworkbench/workbench-kit';
 import { WorkbenchShell, type ShellApi } from '../../../plugins/workbench-shell/src/client/WorkbenchShell';
 import {
   clearBootstrapCache,
@@ -8,9 +9,9 @@ import {
   writeBootstrapCache,
 } from '../../../plugins/workbench-shell/src/client/bootstrap-cache';
 import { installDisplayIdentity } from '../../../plugins/workbench-shell/src/client/display-identity';
-import { parseBootstrap } from '../../../plugins/workbench-shell/src/client/recovery';
+import { recoverBootstrap, type BootstrapResult } from '../../../plugins/workbench-shell/src/client/recovery';
 import { workbenchRegistry } from '../../../plugins/workbench-shell/src/shared/browser-registry';
-import { shellDestination } from '../../../plugins/workbench-shell/src/shared/catalog';
+import { inChinese, shellDestination } from '../../../plugins/workbench-shell/src/shared/catalog';
 import type { ShellBootstrap, ShellPreferences, ShellSearchResult } from '../../../plugins/workbench-shell/src/shared/registration';
 import { APIClient, APIClientProvider, CurrentUserProvider, useAPIClient, useCurrentUserContext } from './nocobase-compat';
 import { applyRuntimeConfigToBootstrap, RuntimeConfigProvider, useRuntimeConfig } from './runtime-config';
@@ -63,8 +64,12 @@ function OntologyLegacyRedirect() {
   return <Navigate to={`/platform${suffix}${location.search}${location.hash}`} replace />;
 }
 
-function DomainRouteFallback() {
-  return <div className="sw-route-fallback" data-sw-route-pending="true" style={{ minHeight: '240px' }} />;
+type BootstrapFailureStatus = Exclude<BootstrapResult['status'], 'ready'>;
+
+function isChineseLocale(locale?: string): boolean {
+  return typeof locale === 'string' && locale.trim()
+    ? locale.trim().toLowerCase().startsWith('zh')
+    : inChinese;
 }
 
 export function WorkbenchAppShell() {
@@ -91,7 +96,12 @@ export function WorkbenchAppShell() {
     if (!fp) return null;
     return readBootstrapCache(apiClient.auth);
   });
+  const [bootstrapFailure, setBootstrapFailure] = useState<BootstrapFailureStatus | null>(null);
   const [refreshTick, setRefreshTick] = useState(0);
+
+  const rawSessionRef = useRef<ShellBootstrap | null>(rawSession);
+  rawSessionRef.current = rawSession;
+  const ownerViewerKeyRef = useRef<string | null>(rawSession?.viewerKey ?? null);
 
   // Synchronously drop stale session state on credential or user-id change (0-frame account isolation).
   const userIdSwitched =
@@ -101,10 +111,14 @@ export function WorkbenchAppShell() {
     lastIdentityRef.current = sessionIdentityKey;
     lastHostUserIdRef.current = hostUserId;
     ownerRef.current = {};
+    ownerViewerKeyRef.current = null;
     displayIdentity.clear(instanceRef.current);
     clearBootstrapCache();
     if (rawSession !== null) {
       setRawSession(null);
+    }
+    if (bootstrapFailure !== null) {
+      setBootstrapFailure(null);
     }
   } else if (hostUserId !== lastHostUserIdRef.current) {
     lastHostUserIdRef.current = hostUserId;
@@ -119,6 +133,7 @@ export function WorkbenchAppShell() {
   }, []);
 
   const refreshBootstrap = useCallback(() => {
+    setBootstrapFailure(null);
     setRefreshTick((n) => n + 1);
   }, []);
 
@@ -127,48 +142,72 @@ export function WorkbenchAppShell() {
     if (currentUser.loading) return;
     if (hostUserId) return;
     if (isBackendFallbackPath(location.pathname)) return;
+    ownerRef.current = {};
+    ownerViewerKeyRef.current = null;
     displayIdentity.clear(instanceRef.current);
     clearBootstrapCache();
+    setBootstrapFailure(null);
     setRawSession(null);
     apiClient.redirectToSignIn(location);
   }, [apiClient, currentUser.loading, hostUserId, location]);
 
   useEffect(() => {
     if (!sessionIdentityKey) {
+      ownerRef.current = {};
+      ownerViewerKeyRef.current = null;
       displayIdentity.clear(instanceRef.current);
+      setBootstrapFailure(null);
       setRawSession(null);
       return;
     }
     const controller = new AbortController();
-    let active = true;
     const fpAtRequest = fp;
-    const userIdAtRequest = hostUserId;
-    void apiClient
-      .request<{ data?: unknown }>({
-        url: 'workbenchShell:bootstrap',
-        method: 'get',
-        skipNotify: true,
-        signal: controller.signal,
-      })
-      .then((res) => {
-        if (!active) return;
+    const userIdAtRequest = liveHostUserIdRef.current;
+    setBootstrapFailure(null);
+
+    recoverBootstrap(
+      async (attemptSignal) => {
+        const res = await apiClient.request<{ data?: unknown }>({
+          url: 'workbenchShell:bootstrap',
+          method: 'get',
+          skipNotify: true,
+          signal: attemptSignal,
+        });
+        return res.data?.data;
+      },
+      controller.signal,
+      (result) => {
+        if (controller.signal.aborted) return;
         if (fpAtRequest && credentialFingerprint(apiClient.auth) !== fpAtRequest) return;
         if (!fpAtRequest && liveHostUserIdRef.current !== userIdAtRequest) return;
-        const parsed = parseBootstrap(res.data?.data);
-        if (fpAtRequest) {
-          writeBootstrapCache(apiClient.auth, parsed);
+        if (result.status === 'ready') {
+          const parsed = result.session;
+          if (fpAtRequest) {
+            writeBootstrapCache(apiClient.auth, parsed);
+          }
+          // Reuse ownerRef.current when SWR revalidation returns the same viewerKey
+          // so displayIdentity.publish does not call invalidate() and abort in-flight page requests.
+          const nextViewerKey = parsed.viewerKey ?? null;
+          if (ownerViewerKeyRef.current !== nextViewerKey) {
+            ownerRef.current = {};
+            ownerViewerKeyRef.current = nextViewerKey;
+          }
+          setBootstrapFailure(null);
+          setRawSession(parsed);
+          return;
         }
-        ownerRef.current = {};
-        setRawSession(parsed);
-      })
-      .catch(() => {
-        // 401 is handled by APIClient; transient failures keep SWR cache if valid.
-      });
+        // Keep a valid SWR cache visible on background revalidation failures;
+        // surface a recoverable error when cold-starting without cached session state.
+        if (!rawSessionRef.current) {
+          setBootstrapFailure(result.status);
+        }
+      },
+    );
+
     return () => {
-      active = false;
       controller.abort();
     };
-  }, [apiClient, fp, hostUserId, sessionIdentityKey, refreshTick]);
+  }, [apiClient, fp, sessionIdentityKey, refreshTick]);
 
   const effectiveSession = useMemo(() => {
     if (!rawSession) return null;
@@ -249,7 +288,10 @@ export function WorkbenchAppShell() {
         return effectiveSession?.preferences ?? { favorites: [], defaultHome: null, theme: 'system' };
       },
       async signOut(): Promise<void> {
+        ownerRef.current = {};
+        ownerViewerKeyRef.current = null;
         displayIdentity.clear(instanceRef.current);
+        setBootstrapFailure(null);
         setRawSession(null);
         await apiClient.auth.signOut();
         window.location.replace('/signin');
@@ -266,6 +308,30 @@ export function WorkbenchAppShell() {
 
   // Zero blocking loader ("正在加载工作台…") and zero AntD spinner.
   if (!effectiveSession) {
+    if (bootstrapFailure && bootstrapFailure !== 'unauthorized') {
+      const chinese = isChineseLocale(runtimeConfig.locale);
+      const message =
+        bootstrapFailure === 'forbidden'
+          ? (chinese ? '你没有访问工作台的权限。' : 'You do not have permission to access this workbench.')
+          : bootstrapFailure === 'unavailable'
+            ? (chinese ? '工作台暂时无法连接，请检查网络后重试。' : 'Workbench unavailable. Check your connection and try again.')
+            : (chinese ? '工作台加载失败，请重试。' : 'Failed to load the workbench. Please try again.');
+      const retryLabel = chinese ? '重试' : 'Retry';
+      return (
+        <div
+          className="sw-bootstrap sw-web-boot"
+          data-sw-org={runtimeConfig.organizationId}
+          data-sw-brand={runtimeConfig.brandName}
+          style={{ minHeight: '100vh' }}
+        >
+          {bootstrapFailure === 'forbidden' ? (
+            <WorkbenchForbidden message={message} />
+          ) : (
+            <WorkbenchError message={message} retryLabel={retryLabel} onRetry={refreshBootstrap} />
+          )}
+        </div>
+      );
+    }
     return (
       <div
         className="sw-web-boot"
@@ -306,24 +372,22 @@ export function WorkbenchAppShell() {
       locale={runtimeConfig.locale}
       verified
     >
-      <Suspense fallback={<DomainRouteFallback />}>
-        <Routes>
-          <Route path="/hub/*" element={<HubView />} />
-          <Route path="/planning/*" element={<PlanningView />} />
-          <Route path="/insights/*" element={<InsightsView />} />
-          <Route path="/rd/*" element={<RdView />} />
-          <Route path="/platform/*" element={<PlatformView locale={runtimeConfig.locale} />} />
-          <Route path="/ontology-workbench" element={<OntologyLegacyRedirect />} />
-          <Route path="/ontology-workbench/*" element={<OntologyLegacyRedirect />} />
-          <Route path="/" element={<LandingRedirect session={effectiveSession} />} />
-          <Route path="/my/*" element={<LandingRedirect session={effectiveSession} />} />
-          <Route path="/workbench/*" element={<LandingRedirect session={effectiveSession} />} />
-          <Route path="/admin/*" element={<BackendFallbackRedirect />} />
-          <Route path="/signin/*" element={<BackendFallbackRedirect />} />
-          <Route path="/oauth/*" element={<BackendFallbackRedirect />} />
-          <Route path="*" element={<LandingRedirect session={effectiveSession} />} />
-        </Routes>
-      </Suspense>
+      <Routes>
+        <Route path="/hub/*" element={<HubView />} />
+        <Route path="/planning/*" element={<PlanningView />} />
+        <Route path="/insights/*" element={<InsightsView />} />
+        <Route path="/rd/*" element={<RdView />} />
+        <Route path="/platform/*" element={<PlatformView locale={runtimeConfig.locale} />} />
+        <Route path="/ontology-workbench" element={<OntologyLegacyRedirect />} />
+        <Route path="/ontology-workbench/*" element={<OntologyLegacyRedirect />} />
+        <Route path="/" element={<LandingRedirect session={effectiveSession} />} />
+        <Route path="/my/*" element={<LandingRedirect session={effectiveSession} />} />
+        <Route path="/workbench/*" element={<LandingRedirect session={effectiveSession} />} />
+        <Route path="/admin/*" element={<BackendFallbackRedirect />} />
+        <Route path="/signin/*" element={<BackendFallbackRedirect />} />
+        <Route path="/oauth/*" element={<BackendFallbackRedirect />} />
+        <Route path="*" element={<LandingRedirect session={effectiveSession} />} />
+      </Routes>
     </WorkbenchShell>
   );
 }

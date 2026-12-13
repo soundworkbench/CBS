@@ -1,0 +1,224 @@
+/* Wave 1 UI normalization primitives: Button sizes/variants, Badge, interactive StatCard, TrendChart.
+ * Imported by workbench-shell and workbench-web after patterns.css to preserve
+ * standalone plugin archive stability without mutating legacy controls.css/content.css. */
+
+:where(.sw-shell-root, .sw-workbench-root, .cry-ont-root, .sw-bootstrap) [data-slot="button"] {
+  border-radius: 6px;
+}
+
+:where(.sw-shell-root, .sw-workbench-root, .cry-ont-root, .sw-bootstrap) [data-slot="button"][data-size="sm"] {
+  height: 32px;
+  padding-inline: 12px;
+  font-size: 12px;
+  line-height: 16px;
+  gap: 6px;
+}
+
+:where(.sw-shell-root, .sw-workbench-root, .cry-ont-root, .sw-bootstrap) [data-slot="button"][data-size="lg"] {
+  height: 40px;
+  padding-inline: 24px;
+  font-size: 14px;
+  line-height: 20px;
+}
+
+:where(.sw-shell-root, .sw-workbench-root, .cry-ont-root, .sw-bootstrap) [data-slot="button"][data-size="icon"] {
+  height: 36px;
+  width: 36px;
+  padding: 0;
+}
+
+:where(.sw-shell-root, .sw-workbench-root, .cry-ont-root, .sw-bootstrap) [data-slot="button"][data-size="icon-sm"] {
+  height: 32px;
+  width: 32px;
+  padding: 0;
+}
+
+:where(.sw-shell-root, .sw-workbench-root, .cry-ont-root, .sw-bootstrap) [data-slot="button"][data-variant="secondary"] {
+  background: var(--secondary, var(--sw-hover));
+  color: var(--secondary-foreground, var(--sw-text));
+  border-color: transparent;
+  box-shadow: none;
+}
+
+:where(.sw-shell-root, .sw-workbench-root, .cry-ont-root, .sw-bootstrap) [data-slot="button"][data-variant="secondary"]:hover:enabled {
+  background: color-mix(in srgb, var(--secondary, var(--sw-hover)) 82%, var(--foreground, var(--sw-text)));
+}
+
+:where(.sw-shell-root, .sw-workbench-root, .cry-ont-root, .sw-bootstrap) [data-slot="button"][data-variant="destructive"] {
+  background: var(--destructive, var(--sw-danger));
+  color: var(--destructive-foreground, var(--sw-primary-fg));
+  border-color: transparent;
+}
+
+:where(.sw-shell-root, .sw-workbench-root, .cry-ont-root, .sw-bootstrap) [data-slot="button"][data-variant="destructive"]:hover:enabled {
+  background: color-mix(in srgb, var(--destructive, var(--sw-danger)) 90%, var(--background, var(--sw-surface)));
+}
+
+:where(.sw-shell-root, .sw-workbench-root, .cry-ont-root, .sw-bootstrap) [data-slot="button"][data-variant="link"] {
+  background: transparent;
+  color: var(--primary, var(--sw-accent));
+  border-color: transparent;
+  box-shadow: none;
+  padding-inline: 4px;
+  text-underline-offset: 4px;
+}
+
+:where(.sw-shell-root, .sw-workbench-root, .cry-ont-root, .sw-bootstrap) [data-slot="button"][data-variant="link"]:hover:enabled {
+  background: transparent;
+  text-decoration: underline;
+}
+
+:where(.sw-shell-root, .sw-workbench-root, .cry-ont-root, .sw-bootstrap) [data-slot="badge"] {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 8px;
+  border-radius: 6px;
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+:where(.sw-shell-root, .sw-workbench-root, .cry-ont-root, .sw-bootstrap) [data-slot="badge"][data-variant="destructive"] {
+  background: var(--destructive, var(--sw-danger));
+  color: var(--destructive-foreground, var(--sw-primary-fg));
+  border-color: transparent;
+}
+
+/* Interactive & active WorkbenchStatCard */
+.sw-stat-card[data-interactive="true"] {
+  display: block;
+  width: 100%;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+  transition: border-color 140ms ease, background-color 140ms ease, box-shadow 140ms ease;
+}
+
+.sw-stat-card[data-interactive="true"]:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--primary, var(--sw-accent)) 45%, var(--border, var(--sw-border)));
+  background: color-mix(in srgb, var(--primary, var(--sw-accent)) 4%, var(--card, var(--sw-surface)));
+}
+
+.sw-stat-card[data-interactive="true"]:focus-visible {
+  outline: 2px solid var(--ring, var(--sw-accent));
+  outline-offset: 2px;
+}
+
+.sw-stat-card[data-interactive="true"]:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.sw-stat-card[data-active="true"] {
+  border-color: var(--primary, var(--sw-accent));
+  background: color-mix(in srgb, var(--primary, var(--sw-accent)) 8%, var(--card, var(--sw-surface)));
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--primary, var(--sw-accent)) 35%, transparent);
+}
+
+/* Lightweight shadcn-style WorkbenchTrendChart */
+.sw-trend-chart {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  width: 100%;
+  font-variant-numeric: tabular-nums;
+}
+
+.sw-trend-chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--muted-foreground, var(--sw-muted-text));
+}
+
+.sw-trend-chart-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.sw-trend-chart-swatch {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  flex: none;
+}
+
+.sw-trend-chart-canvas {
+  position: relative;
+  width: 100%;
+  min-width: 0;
+}
+
+.sw-trend-chart-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.sw-trend-chart-hit:focus-visible {
+  outline: 2px solid var(--ring, var(--sw-accent));
+  outline-offset: 2px;
+}
+
+.sw-trend-chart-tooltip {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 5;
+  pointer-events: none;
+  min-width: 120px;
+  padding: 8px 10px;
+  border: 1px solid var(--border, var(--sw-border));
+  border-radius: 8px;
+  background: var(--popover, var(--sw-surface));
+  color: var(--popover-foreground, var(--sw-text));
+  box-shadow: var(--shadow-card, var(--sw-shadow-sm));
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.sw-trend-chart-tooltip-title {
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+
+.sw-trend-chart-tooltip-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.sw-trend-chart-tooltip-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted-foreground, var(--sw-muted-text));
+}
+
+.sw-trend-chart-tooltip-value {
+  font-weight: 600;
+  color: var(--popover-foreground, var(--sw-text));
+}
+
+.sw-trend-chart-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  border: 1px dashed var(--border, var(--sw-border));
+  border-radius: var(--radius-md, 6px);
+  color: var(--muted-foreground, var(--sw-muted-text));
+  font-size: 13px;
+}

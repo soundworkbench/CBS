@@ -1,6 +1,7 @@
 import * as React from 'react'
 import type { LucideIcon } from 'lucide-react'
 import { Button, Input } from './controls'
+import { cn } from './utils'
 
 export function WorkbenchPageShell({ children }: React.PropsWithChildren) {
   return <div className="sw-page-shell">{children}</div>
@@ -10,16 +11,74 @@ export function WorkbenchStatGrid({ children }: React.PropsWithChildren) {
   return <div className="sw-stat-grid">{children}</div>
 }
 
-export function WorkbenchStatCard({ label, value, icon: Icon, description }: {
-  label: React.ReactNode; value: React.ReactNode; icon: LucideIcon; description?: React.ReactNode
-}) {
-  return <div className="sw-card sw-stat-card" data-slot="card">
-    <div data-slot="card-header"><span>{label}</span><Icon size={16} aria-hidden /></div>
-    <div data-slot="card-content">
-      <div className="sw-stat-value">{value}</div>
-      {description && <div className="sw-stat-description">{description}</div>}
+export interface WorkbenchStatCardProps {
+  label: React.ReactNode
+  value: React.ReactNode
+  icon: LucideIcon
+  description?: React.ReactNode
+  interactive?: boolean
+  active?: boolean
+  onClick?: React.MouseEventHandler<HTMLElement>
+  disabled?: boolean
+  className?: string
+  'aria-label'?: string
+}
+
+export function WorkbenchStatCard({
+  label,
+  value,
+  icon: Icon,
+  description,
+  interactive,
+  active,
+  onClick,
+  disabled,
+  className,
+  'aria-label': ariaLabel,
+}: WorkbenchStatCardProps) {
+  const isInteractive = interactive ?? Boolean(onClick)
+  const cardClass = cn(
+    'sw-card sw-stat-card',
+    isInteractive && 'sw-stat-card-interactive',
+    active && 'sw-stat-card-active',
+    className,
+  )
+  const content = (
+    <>
+      <div data-slot="card-header"><span>{label}</span><Icon size={16} aria-hidden /></div>
+      <div data-slot="card-content">
+        <div className="sw-stat-value">{value}</div>
+        {description && <div className="sw-stat-description">{description}</div>}
+      </div>
+    </>
+  )
+  if (isInteractive) {
+    return (
+      <button
+        type="button"
+        className={cardClass}
+        data-slot="card"
+        data-interactive="true"
+        data-active={active ? 'true' : undefined}
+        aria-pressed={active !== undefined ? Boolean(active) : undefined}
+        aria-label={ariaLabel}
+        disabled={disabled}
+        onClick={onClick}
+      >
+        {content}
+      </button>
+    )
+  }
+  return (
+    <div
+      className={cardClass}
+      data-slot="card"
+      data-active={active ? 'true' : undefined}
+      aria-label={ariaLabel}
+    >
+      {content}
     </div>
-  </div>
+  )
 }
 
 export function WorkbenchFormCard({ title, children, actions, columns = 4 }: React.PropsWithChildren<{
@@ -63,15 +122,52 @@ export function WorkbenchDataTableToolbar({
   </div>
 }
 
-export function WorkbenchPagination({ label, previous, next, offset, nextOffset, pageSize, onChange, disabled }: {
-  label: string; previous: string; next: string; offset: number; nextOffset: number | null
-  pageSize: number; onChange(offset: number): void; disabled?: boolean
-}) {
+export interface WorkbenchPaginationProps {
+  label: string
+  previous: string
+  next: string
+  offset: number
+  nextOffset: number | null
+  pageSize: number
+  onChange(offset: number): void
+  disabled?: boolean
+  total?: number
+  totalPages?: number
+  /** Auto-hides when totalPages <= 1 && !hasNext unless explicitly enabled. */
+  alwaysShow?: boolean
+}
+
+export function WorkbenchPagination({
+  label,
+  previous,
+  next,
+  offset,
+  nextOffset,
+  pageSize,
+  onChange,
+  disabled,
+  total,
+  totalPages,
+  alwaysShow = false,
+}: WorkbenchPaginationProps) {
+  const safePageSize = Math.max(1, pageSize)
+  const currentPage = Math.floor(offset / safePageSize) + 1
+  const hasNext = nextOffset !== null
+  const computedTotalPages =
+    totalPages ??
+    (typeof total === 'number'
+      ? Math.max(1, Math.ceil(total / safePageSize))
+      : hasNext
+        ? currentPage + 1
+        : currentPage)
+  if (!alwaysShow && computedTotalPages <= 1 && !hasNext) {
+    return null
+  }
   return <nav className="sw-pagination" aria-label={label}>
     <Button variant="outline" disabled={disabled || !offset}
-      onClick={() => onChange(Math.max(0, offset - pageSize))}>{previous}</Button>
-    <span aria-current="page">{Math.floor(offset / pageSize) + 1}</span>
-    <Button variant="outline" disabled={disabled || nextOffset === null}
+      onClick={() => onChange(Math.max(0, offset - safePageSize))}>{previous}</Button>
+    <span aria-current="page">{currentPage}</span>
+    <Button variant="outline" disabled={disabled || !hasNext}
       onClick={() => { if (nextOffset !== null) onChange(nextOffset) }}>{next}</Button>
   </nav>
 }
