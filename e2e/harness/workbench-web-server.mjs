@@ -173,22 +173,18 @@ function buildDomainMockPayload(pathname) {
   if (pathname.includes('hubWorkbench:summary')) {
     return {
       data: {
-        updatedAt: '2026-01-01T00:00:00Z',
         entries: [
           {
             id: 'mod-ops',
             name: 'Operations Center',
             group: 'strategy',
-            summary: 'Synthetic hub entry for E2E verification',
-            path: '/hub',
-            status: 'active',
           },
         ],
       },
     };
   }
   if (pathname.includes('hubWorkbench:build')) {
-    return { data: { stages: [] } };
+    return { data: { stages: { 'mod-ops': '运行中' } } };
   }
   if (pathname.includes('hubWorkbench:session')) {
     return { data: { authenticated: true } };
