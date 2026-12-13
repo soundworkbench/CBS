@@ -146,8 +146,8 @@ describe('@soundworkbench/plugin-rd Client UMD + Named AMD Bundle', () => {
       .filter(id => id !== 'require' && !ids.includes(id));
     exportedModule = load(pkg);
     expect(capturedId).toBe(pkg);
-    expect(capturedDeps.sort()).toEqual(['react', 'react-dom', 'antd', '@nocobase/client', 'lucide-react',
-      '@soundworkbench/workbench-kit/patterns', '@radix-ui/react-select'].sort());
+    expect(capturedDeps.sort()).toEqual(['react', 'react-dom', 'antd', '@nocobase/client',
+      '@soundworkbench/plugin-workbench-shell'].sort());
     expect([...loaded.keys()].some(key => /viewer|timesheet-view|ipd-ops|projects-view/.test(key))).toBe(false);
     const roadmap = ids.find(key => key.endsWith('/projects-view'))!;
     expect(load(roadmap).ProjectsView).toBeTypeOf('function');

@@ -119,10 +119,12 @@ it('loads the built client as named AMD and UMD and registers the route and page
   }
   const dependencies = ['react', 'react-dom', 'antd', '@nocobase/client', 'react-router-dom',
     '@soundworkbench/workbench-kit/patterns', '@soundworkbench/workbench-kit/viewer', 'lucide-react'];
+  const amdDependencies = ['@soundworkbench/plugin-workbench-shell', 'react', 'react-dom', 'antd', '@nocobase/client', 'react-router-dom'];
   const shared = { '@soundworkbench/workbench-kit/patterns': patterns,
     '@soundworkbench/workbench-kit/viewer': viewer, 'lucide-react': icons };
   const host: Record<string, unknown> = {
     ...shared,
+    '@soundworkbench/plugin-workbench-shell': { sharedRuntime: shared },
     react: React, 'react-dom': ReactDOM, antd: {}, '@nocobase/client': { Plugin: ClientPlugin }, 'react-router-dom': ReactRouterDOM,
   };
   expect(manifest.peerDependencies['react-router-dom']).toBe('6.x');
@@ -135,7 +137,7 @@ it('loads the built client as named AMD and UMD and registers the route and page
   let PluginClass: typeof ClientPlugin | undefined;
   const define = Object.assign((name: string, deps: string[], factory: (...args: unknown[]) => { default: typeof ClientPlugin }) => {
     expect(name).toBe(manifest.name);
-    expect(deps).toEqual(dependencies);
+    expect(deps).toEqual(amdDependencies);
     PluginClass = factory(...deps.map((name) => host[name])).default;
   }, { amd: true });
   vm.runInNewContext(js, { define });

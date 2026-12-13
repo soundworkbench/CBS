@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import postcss from 'postcss';
 import selectorParser from 'postcss-selector-parser';
-import { host, shared, budget, auditBundle, createPluginChunkLoader } from '../../../packages/workbench-kit/runtime.mjs';
+import { host, ui, shared, budget, auditBundle, createPluginChunkLoader } from '../../../packages/workbench-kit/runtime.mjs';
 
 import { chunkDir, declaredArchive, limits, sha256 } from '../../../scripts/plugin-archive.mjs';
 
@@ -94,13 +94,25 @@ function wrapClient(code, hostModules, moduleId, fingerprints) {
   const cjs = hostModules.map((name) => `require(${JSON.stringify(name)})`);
   const globals = ['root.React', 'root.ReactDOM', 'root.NocoBaseClient', ...hostModules.slice(host.length).map(id => 'root[' + JSON.stringify(id) + ']')];
   const name = JSON.stringify(moduleId);
-  const amdFactory = fingerprints
-    ? 'function(...modules){return factory(...modules,(' + createPluginChunkLoader.toString() +
-      ')(root,entryUrl,' + name + ',' + JSON.stringify(fingerprints) + ',root.requirejs ?? root.require));}'
-    : 'factory';
+  const usesUi = hostModules.some((dep) => ui.includes(dep));
+  const shellModule = manifest.name.split('/')[0] + '/plugin-workbench-shell';
+  const directModules = usesUi ? hostModules.filter((dep) => !ui.includes(dep)) : hostModules;
+  const amdModules = usesUi ? [...directModules.slice(0, host.length), shellModule, ...directModules.slice(host.length)] : hostModules;
+  const amdDeps = fingerprints ? ['require', ...amdModules] : amdModules;
+  let amdFactory = 'factory';
+  if (usesUi || fingerprints) {
+    const shellIdx = amdDeps.indexOf(shellModule);
+    const forward = hostModules.map((dep) =>
+      ui.includes(dep) ? 'r[' + JSON.stringify(dep) + ']' : 'arguments[' + amdDeps.indexOf(dep) + ']');
+    const loader = fingerprints
+      ? ',(' + createPluginChunkLoader.toString() + ')(root,entryUrl,' + name + ',' + JSON.stringify(fingerprints) + ',arguments[0])'
+      : '';
+    const runtimeVar = usesUi ? 'var r=arguments[' + shellIdx + ']&&arguments[' + shellIdx + '].sharedRuntime||{};' : '';
+    amdFactory = 'function(){' + runtimeVar + 'return factory(' + forward.join(',') + loader + ');}';
+  }
   return `(function(root,factory){
 var entryUrl=root.document?.currentScript?.src;
-if(typeof define==="function"&&define.amd){define(${name},${JSON.stringify(hostModules)},${amdFactory});}
+if(typeof define==="function"&&define.amd){define(${name},${JSON.stringify(amdDeps)},${amdFactory});}
 else if(typeof module==="object"&&module.exports){module.exports=factory(${cjs});}
 else{root[${name}]=factory(${globals});}
 })(typeof self!=="undefined"?self:this,function(${args},__loadChunk){
