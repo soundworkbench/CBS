@@ -1,6 +1,6 @@
 {
   "name": "@soundworkbench/plugin-workbench-shell",
-  "version": "2.7.0",
+  "version": "2.7.1",
   "displayName": "Workbench Shell",
   "description": "Company workspace navigation and search for NocoBase 2.2.57",
   "main": "./dist/server/index.js",
@@ -54,6 +54,7 @@
     "react-dom": "18.2.0",
     "react-router-dom": "6.30.1",
     "react-test-renderer": "18.2.0",
+    "requirejs": "2.3.8",
     "tailwindcss": "4.1.13",
     "typescript": "5.9.3",
     "vitest": "3.2.7",
