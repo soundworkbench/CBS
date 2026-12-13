@@ -572,3 +572,72 @@ it('keeps a single catalog tab row and one active sidebar link on line changes a
   await screen.findByText('暂无可用的年度规划。');
   checkActive('年度计划', '总览');
 });
+
+it('traces both directions without crossing sibling branches, filters and ranks distinct systems', async () => {
+  const node = (kind: string, id: string, name: string, links: string[] = []) =>
+    ({ kind, id, name, links, platforms: [], parent: null, note: '', status: '' });
+  const baseline = [
+    node('application', 'A', '应用甲', ['family:F']),
+    { ...node('family', 'F', '系列甲'), platforms: ['P'] },
+    { ...node('system', 'S1', '整机一', ['cbb:C1']), parent: 'F' },
+    { ...node('system', 'S2', '整机二'), parent: 'F' },
+    node('platform', 'P', '共用平台', ['cbb:C1']),
+    node('cbb', 'C2', '独用部件', ['system:S2']),
+    node('cbb', 'C1', '通用部件', ['core_tech:T']),
+    node('core_tech', 'T', '底层算法'),
+  ];
+  mount(<ArchitecturePanel path="/planning/products/architecture" />, {
+    companyArchitecture: [{ view: 'line1', architecture: { baseline, owner: { counts: {} } } }],
+  });
+  const browser = await screen.findByRole('region', { name: '细腰架构' });
+  expect(within(browser).getAllByRole('heading')).toHaveLength(4);
+  const button = (name: string) => within(browser).getByRole('button', { name });
+  expect(button('通用部件').textContent).toContain('支撑 2 款');
+  expect(button('独用部件').textContent).toContain('支撑 1 款');
+  fireEvent.click(button('通用部件'));
+  for (const name of ['应用甲', '整机一', '整机二', '共用平台', '通用部件', '底层算法']) {
+    expect(button(name).dataset.related).toBe('true');
+  }
+  expect(button('独用部件').dataset.related).toBe('false');
+  expect(screen.getByRole('heading', { name: '通用部件' })).toBeTruthy();
+  fireEvent.click(button('独用部件'));
+  expect(button('整机一').dataset.related).toBe('false');
+  fireEvent.click(screen.getByRole('button', { name: '清除高亮' }));
+  expect(button('整机一').dataset.related).toBeUndefined();
+  fireEvent.change(screen.getByLabelText('筛选节点'), { target: { value: 'c1' } });
+  expect(within(browser).getAllByRole('button')).toEqual([button('通用部件')]);
+  fireEvent.click(screen.getByRole('button', { name: '重置' }));
+  fireEvent.click(screen.getByRole('button', { name: '复用排行' }));
+  const rows = within(screen.getByRole('list', { name: '复用排行' })).getAllByRole('listitem');
+  expect(rows.map(item => item.querySelector('progress')?.value)).toEqual([2, 2, 1]);
+  expect(rows[1].textContent).toContain('整机一');
+  expect(rows[1].textContent).toContain('整机二');
+});
+
+it('expands technology rows, filters descendants with ancestors and shows linked product counts', async () => {
+  workbench('/planning/tech-tree', {
+    techTree: { domains: [{ id: 'D', name: '控制领域', technologies: [
+      { id: 'T', name: '控制技术', statuses: ['已成熟'], productCount: 2, subtechnologies: [
+        { id: 'S1', name: '信号校准' }, { id: 'S2', name: '信号采样' },
+      ] },
+      { id: 'U', name: '其他方向', statuses: [], subtechnologies: [] },
+    ] }], platforms: [] }, cbb: { available: false, items: [] },
+  });
+  const table = within(await screen.findByRole('table', { name: '技术体系' }));
+  const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+  expect(table.getByRole('cell', { name: '2' })).toBeTruthy();
+  click('收起控制技术');
+  expect(table.queryByText('信号校准')).toBeNull();
+  click('展开控制技术');
+  expect(table.getByText('信号校准')).toBeTruthy();
+  click('全部收起');
+  expect(table.queryByText('控制技术')).toBeNull();
+  click('全部展开');
+  expect(table.getByText('信号采样')).toBeTruthy();
+  click('全部收起');
+  fireEvent.change(screen.getByLabelText('筛选技术'), { target: { value: '校准' } });
+  expect(table.getByText('信号校准')).toBeTruthy();
+  expect(table.getByText('控制领域')).toBeTruthy();
+  expect(table.queryByText('信号采样')).toBeNull();
+  expect(table.queryByText('其他方向')).toBeNull();
+});

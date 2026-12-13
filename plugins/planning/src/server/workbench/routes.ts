@@ -14,6 +14,7 @@ import { architecture, catalog, cbb, companyArchitecture, productReference } fro
 import { boundIdentity, issueCredential, listCredentials, revokeCredential } from './credentials';
 import { noPlanningAccess, resolveWorkbenchRoles, validUserId, type RoleReader, type RoleState } from './roles';
 import { growth, targets } from './strategy';
+import { createReadCache } from './read-cache';
 import { createOverviewCache } from './overview';
 import { marketCells, marketDetail, techTree } from './landscape';
 import { annualPreflight, annualQueue, listAnnualReleases, readAnnual, readAnnualChapter, readAnnualRelease, transitionAnnual,
@@ -54,6 +55,7 @@ const edits = z.discriminatedUnion('operation', [
 export function createWorkbenchActions(db: Database, references: PlanningReferences, readRoles: RoleReader, nativeAudit?: NativeAuditWriter,
   readUnionId: (id: string) => string | undefined = () => undefined) {
   const summary = createOverviewCache(db.query);
+  const reads = createReadCache<unknown>();
   const action = <Input>(method: 'GET' | 'POST', schema: z.ZodType<Input, z.ZodTypeDef, unknown>, run: (actor: Actor, values: Input) => Promise<unknown>): WorkbenchAction =>
     async (ctx, next) => {
       ctx.set('Cache-Control', 'private, no-store');
@@ -72,7 +74,10 @@ export function createWorkbenchActions(db: Database, references: PlanningReferen
           username: typeof user?.username === 'string' ? user.username : undefined,
         };
         const data = await run(actor, input.data);
-        if (method === 'POST') summary.invalidate();
+        if (method === 'POST') {
+          reads.invalidate();
+          summary.invalidate();
+        }
         ctx.body = { data };
         ctx.withoutDataWrapping = true;
       } catch (error) {
@@ -83,6 +88,13 @@ export function createWorkbenchActions(db: Database, references: PlanningReferen
     };
   const get = <Input>(schema: z.ZodType<Input, z.ZodTypeDef, unknown>, run: (actor: Actor, values: Input) => Promise<unknown>) =>
     action('GET', schema, run);
+  // Only validated, read-only projections are reusable. Include the ownership
+  // identity in addition to the effective roles for editable cells and annualMy.
+  const cached = <Input>(name: string, schema: z.ZodType<Input, z.ZodTypeDef, unknown>,
+    run: (actor: Actor, values: Input) => Promise<unknown>) =>
+    get(schema, (actor, values) => reads.read(JSON.stringify([
+      name, actor.id, actor.unionId, actor.username, [...actor.roles].sort(), values,
+    ]), () => run(actor, values)));
   return {
     mcpCredentials: get(z.object({}), (actor) => listCredentials(db.query, actor)),
     issueMcpCredential: action('POST', z.object({ label: z.string().trim().min(1).max(80) }).strict(),
@@ -92,18 +104,18 @@ export function createWorkbenchActions(db: Database, references: PlanningReferen
     units: get(z.object({}), () => listUnits(db.query)),
     overview: get(z.object({}), () => summary.read()),
     companyArchitecture: get(z.object({}), () => companyArchitecture(db.query)),
-    techTree: get(z.object({}), () => techTree(db.query)),
+    techTree: cached('techTree', z.object({}), () => techTree(db.query)),
     marketCells: get(z.object({ level: marketLevel }), (_actor, { level }) => marketCells(db.query, level)),
     marketDetail: get(z.object({ level: marketLevel, cell: line }), (_actor, { level, cell }) => marketDetail(db.query, level, cell)),
-    targets: get(z.object({ line }), (actor, input) => targets(db.query, actor, input.line)),
+    targets: cached('targets', z.object({ line }), (actor, input) => targets(db.query, actor, input.line)),
     architecture: get(z.object({ view: z.string().refine((view) => ARCHITECTURE_VIEWS.some((item) => item.view === view)) }),
       (_actor, input) => architecture(db.query, input.view)),
     catalog: get(z.object({ productLine: z.string().refine((code) => CATALOG_LINES.some((item) => item.code === code)) }),
       (_actor, input) => catalog(db.query, input.productLine)),
-    productReference: get(z.object({ key: z.string().min(1).max(255), code: z.string().max(255).default('') }),
+    productReference: cached('productReference', z.object({ key: z.string().min(1).max(255), code: z.string().max(255).default('') }),
       (_actor, input) => productReference(references, input)),
-    cbb: get(z.object({}), () => cbb(db.query, references)),
-    growth: get(z.object({ line }), (actor, input) => growth(db.query, actor, input.line)),
+    cbb: cached('cbb', z.object({}), () => cbb(db.query, references)),
+    growth: cached('growth', z.object({ line }), (actor, input) => growth(db.query, actor, input.line)),
     budget: get(z.object({ line }), (actor, input) => budget(db.query, actor, input.line)),
     budgetVersion: get(z.object({ line, id: z.string().regex(/^\d{1,19}$/) }),
       (_actor, input) => budgetVersion(db.query, input.line, input.id)),
@@ -111,7 +123,7 @@ export function createWorkbenchActions(db: Database, references: PlanningReferen
       (actor, input) => saveBudgetVersion(db, actor, input.line, input.phase)),
     aiPackage: get(z.object({ line }), (actor, input) => aiPackage(db.query, actor, input.line)),
     chapter: get(sectionInput, (actor, input) => readAnnualChapter(db.query, actor, input.line, input.section)),
-    annualMy: get(z.object({}), (actor) => annualMy(db.query, actor)),
+    annualMy: cached('annualMy', z.object({}), (actor) => annualMy(db.query, actor)),
     targetComparison: get(z.object({}), () => targetComparison(db.query)),
     annualMaterials: get(z.object({}), () => annualMaterials(db.query)),
     annualMaterial: get(z.object({ kind: z.enum(['document', 'foundation']), id: line }),
