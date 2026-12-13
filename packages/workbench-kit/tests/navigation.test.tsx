@@ -43,6 +43,57 @@ const items = [
   ] },
 ]
 
+it('opens every group on mount even when no child is active', () => {
+  render(<WorkbenchSidebarNav items={items} location="/rd/overview" label="Navigation" />)
+  for (const { label } of items) {
+    expect(screen.getByRole('button', { name: label }).getAttribute('aria-expanded')).toBe('true')
+  }
+})
+
+it('keeps manual toggles when items are rebuilt and opens newly nested groups', () => {
+  const reports = { key: 'reports', label: 'Reports', path: '/rd/reports', children: [] }
+  const { rerender } = render(
+    <WorkbenchSidebarNav items={[...items, reports]} location="/rd" label="Navigation" />,
+  )
+  expect(screen.getByRole('link', { name: 'Reports' })).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Planning' }))
+  const rebuilt = items.map((item) => ({ ...item }))
+  const nested = { ...reports, children: [{ key: 'weekly', label: 'Weekly', path: '/rd/reports/weekly' }] }
+  rerender(<WorkbenchSidebarNav items={[...rebuilt, nested]} location="/rd" label="Navigation" />)
+  expect(screen.getByRole('button', { name: 'Planning' }).getAttribute('aria-expanded')).toBe('false')
+  expect(screen.getByRole('button', { name: 'Reports' }).getAttribute('aria-expanded')).toBe('true')
+  fireEvent.click(screen.getByRole('button', { name: 'Planning' }))
+  rerender(<WorkbenchSidebarNav items={[...rebuilt, nested]} location="/rd" label="Navigation" />)
+  expect(screen.getAllByRole('button', { expanded: true })).toHaveLength(3)
+})
+
+it('opens all new groups when switching workbenches without remounting', () => {
+  const { rerender } = render(<WorkbenchSidebarNav items={items} location="/rd" label="Navigation" />)
+  fireEvent.click(screen.getByRole('button', { name: 'Planning' }))
+  const other = ['Sales', 'Support'].map((key) => ({
+    key, label: key, path: '/hub/' + key,
+    children: [{ key: key + '-queue', label: 'Queue', path: '/hub/' + key + '/queue' }],
+  }))
+  rerender(<WorkbenchSidebarNav items={other} location="/hub/Sales/queue" label="Navigation" />)
+  for (const { label } of other) {
+    expect(screen.getByRole('button', { name: label }).getAttribute('aria-expanded')).toBe('true')
+  }
+  rerender(<WorkbenchSidebarNav items={items} location="/rd" label="Navigation" />)
+  for (const { label } of items) {
+    expect(screen.getByRole('button', { name: label }).getAttribute('aria-expanded')).toBe('true')
+  }
+})
+
+it('reopens a manually closed group when navigating to a sibling child', () => {
+  const { rerender } = render(<WorkbenchSidebarNav items={items} location="/rd/ipd/projects" label="Navigation" />)
+  const ipd = screen.getByRole('button', { name: 'IPD' })
+  fireEvent.click(ipd)
+  expect(ipd.getAttribute('aria-expanded')).toBe('false')
+  rerender(<WorkbenchSidebarNav items={items} location="/rd/ipd/tasks" label="Navigation" />)
+  expect(ipd.getAttribute('aria-expanded')).toBe('true')
+  expect(screen.getByRole('link', { current: 'page' }).textContent).toBe('Tasks')
+})
+
 it('opens the current group on the first commit at the RD root, ignores group headers, and toggles whole-row buttons', () => {
   const commits: (string | null)[] = []
   const view = (location: string) => (

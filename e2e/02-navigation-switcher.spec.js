@@ -12,11 +12,15 @@ test.describe('Layer 1.2: Unified Sidebar Navigation and Official TeamSwitcher',
     await expect(nav.getByText('Execution', { exact: true })).toHaveCount(0);
     await expect(nav.getByText('Capacity', { exact: true })).toHaveCount(0);
 
-    // 2. Two sibling collapsible parents start collapsed on /planning root
+    // 2. Two sibling collapsible parents start open by default on /planning root
     const programsTrigger = nav.getByRole('button', { name: 'Programs' });
     const resourcesTrigger = nav.getByRole('button', { name: 'Resources' });
-    await expect(programsTrigger).toHaveAttribute('data-state', 'closed');
-    await expect(resourcesTrigger).toHaveAttribute('data-state', 'closed');
+    await expect(programsTrigger).toHaveAttribute('data-state', 'open');
+    await expect(programsTrigger).toHaveAttribute('aria-expanded', 'true');
+    await expect(resourcesTrigger).toHaveAttribute('data-state', 'open');
+    await expect(resourcesTrigger).toHaveAttribute('aria-expanded', 'true');
+    await expect(nav.getByRole('link', { name: 'Portfolio Mix' })).toBeVisible();
+    await expect(nav.getByRole('link', { name: 'Team Capacity' })).toBeVisible();
 
     // Helper: compute net rendered rotation angle combining CSS `rotate` and `transform` properties
     const readChevronAngleDeg = async (trigger) =>
@@ -34,13 +38,29 @@ test.describe('Layer 1.2: Unified Sidebar Navigation and Official TeamSwitcher',
         return Math.round(((deg % 360) + 360) % 360);
       });
 
-    // Collapsed chevron points right (~0 deg)
-    expect(await readChevronAngleDeg(programsTrigger)).toBeLessThanOrEqual(5);
+    // Initially open chevron points downward (~90 deg), never 180 deg!
+    const initialExpandedDeg = await readChevronAngleDeg(programsTrigger);
+    expect(initialExpandedDeg, `Initial expanded chevron should be ~90deg downward, got ${initialExpandedDeg}deg`).toBeGreaterThanOrEqual(85);
+    expect(initialExpandedDeg, `Initial expanded chevron must not double-rotate to 180deg, got ${initialExpandedDeg}deg`).toBeLessThanOrEqual(95);
 
-    // Click entire parent row to expand Programs: chevron must rotate to ~90 deg (pointing down), never 180 deg!
+    // Click Programs row to collapse only Programs while Resources stays open; chevron rotates back to ~0 deg
+    await programsTrigger.click();
+    await expect(programsTrigger).toHaveAttribute('data-state', 'closed');
+    await expect(programsTrigger).toHaveAttribute('aria-expanded', 'false');
+    await expect(resourcesTrigger).toHaveAttribute('data-state', 'open');
+    await expect
+      .poll(() => readChevronAngleDeg(programsTrigger), {
+        message: 'Collapsed chevron should settle at ~0deg rightward',
+      })
+      .toBeLessThanOrEqual(5);
+
+    // Click entire parent row to re-expand Programs: BOTH remain open simultaneously and chevron settles at ~90 deg
     await programsTrigger.click();
     await expect(programsTrigger).toHaveAttribute('data-state', 'open');
+    await expect(programsTrigger).toHaveAttribute('aria-expanded', 'true');
+    await expect(resourcesTrigger).toHaveAttribute('data-state', 'open');
     await expect(nav.getByRole('link', { name: 'Portfolio Mix' })).toBeVisible();
+    await expect(nav.getByRole('link', { name: 'Team Capacity' })).toBeVisible();
     await expect
       .poll(() => readChevronAngleDeg(programsTrigger), {
         message: 'Expanded chevron should settle at ~90deg downward (never 180deg)',
@@ -48,13 +68,6 @@ test.describe('Layer 1.2: Unified Sidebar Navigation and Official TeamSwitcher',
       .toBeGreaterThanOrEqual(85);
     const expandedDeg = await readChevronAngleDeg(programsTrigger);
     expect(expandedDeg, `Expanded chevron must not double-rotate to 180deg, got ${expandedDeg}deg`).toBeLessThanOrEqual(95);
-
-    // Click sibling Resources row: BOTH remain open simultaneously (no accordion auto-close)
-    await resourcesTrigger.click();
-    await expect(resourcesTrigger).toHaveAttribute('data-state', 'open');
-    await expect(programsTrigger).toHaveAttribute('data-state', 'open');
-    await expect(nav.getByRole('link', { name: 'Team Capacity' })).toBeVisible();
-    await expect(nav.getByRole('link', { name: 'Portfolio Mix' })).toBeVisible();
 
     // Clicking Programs row again collapses only Programs while Resources stays open
     await programsTrigger.click();
