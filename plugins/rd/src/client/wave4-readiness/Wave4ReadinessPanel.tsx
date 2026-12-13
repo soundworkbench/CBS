@@ -1,3 +1,4 @@
+import { errorText } from '../api/feedback';
 import { TabList } from '../ui/TabList';
 import React, { useCallback, useEffect, useState } from 'react';
 import { Activity, Laptop, ShieldCheck } from 'lucide-react';
@@ -92,7 +93,7 @@ export function Wave4ReadinessPanel({
       });
       setSapData(res);
     } catch (err) {
-      setSapError(err instanceof Error ? err.message : '加载 SAP 准写回预演队列失败');
+      setSapError(errorText(err, '加载 SAP 准写回预演队列失败'));
     } finally {
       setSapLoading(false);
     }
@@ -105,7 +106,7 @@ export function Wave4ReadinessPanel({
       const res = await api.getFeishuSunsetReadiness();
       setSunsetReport(res);
     } catch (err) {
-      setSunsetError(err instanceof Error ? err.message : '加载飞书项目退场就绪度失败');
+      setSunsetError(errorText(err, '加载飞书项目退场就绪度失败'));
     } finally {
       setSunsetLoading(false);
     }
@@ -121,7 +122,7 @@ export function Wave4ReadinessPanel({
       });
       setCadDashboard(res);
     } catch (err) {
-      setCadError(err instanceof Error ? err.message : '加载 4 大 CAD 实机试点台账失败');
+      setCadError(errorText(err, '加载 4 大 CAD 实机试点台账失败'));
     } finally {
       setCadLoading(false);
     }
@@ -160,7 +161,7 @@ export function Wave4ReadinessPanel({
       onToast?.(`预演单 ${updated.staging_code} 重新预检完成`);
       await loadSapStaging();
     } catch (err) {
-      setSapError(err instanceof Error ? err.message : '重新预检失败');
+      setSapError(errorText(err, '重新预检失败'));
     }
   };
 
@@ -173,7 +174,7 @@ export function Wave4ReadinessPanel({
       onToast?.(`预演单 ${updated.staging_code} 已完成双签放行`);
       await loadSapStaging();
     } catch (err) {
-      setSapError(err instanceof Error ? err.message : '双签审批失败');
+      setSapError(errorText(err, '双签审批失败'));
     }
   };
 
@@ -186,7 +187,7 @@ export function Wave4ReadinessPanel({
       onToast?.(`预演单 ${updated.staging_code} 只读预演完成（零 SAP 写请求外发）`);
       await loadSapStaging();
     } catch (err) {
-      setSapError(err instanceof Error ? err.message : '执行只读预演失败');
+      setSapError(errorText(err, '执行只读预演失败'));
     }
   };
 
@@ -209,7 +210,7 @@ export function Wave4ReadinessPanel({
       onToast?.(`已更新工位 ${updated.agent_code} 核验状态`);
       await loadCadPilots();
     } catch (err) {
-      setCadError(err instanceof Error ? err.message : '更新实机核验状态失败');
+      setCadError(errorText(err, '更新实机核验状态失败'));
     }
   };
 

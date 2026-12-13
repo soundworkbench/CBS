@@ -1,3 +1,4 @@
+import { canceled } from '../api/feedback';
 import { registerTransport } from '../api/injectAllApiClients';
 import { useEffect, useMemo } from 'react';
 import type { APIClientLike } from '@nocobase/client';
@@ -116,6 +117,7 @@ async function requestIntelIntake<T>(
       });
       return unwrapResponseData<T>(res.data);
     } catch (err: any) {
+      if (canceled(err)) throw err;
       const status = Number(err?.response?.status ?? err?.status ?? 500);
       const { code, message } = extractApiError(
         status,

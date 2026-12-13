@@ -1,3 +1,5 @@
+import { errorText } from '../api/feedback';
+import { Checkbox } from '@soundworkbench/workbench-kit/patterns';
 import { dismissOverlayFromButton } from '../ui/overlayStack';
 import { ScrollableTable } from '../ui/WorkbenchDensity';
 import { Overlay } from '../ui/Overlay';
@@ -97,7 +99,7 @@ export const MembersRolesView: React.FC<MembersRolesViewProps> = ({
         setTotal(resp.total);
         setRoleCounts(resp.roleCounts);
       } catch (err) {
-        if (current()) setError(err instanceof Error ? err.message : '加载成员列表失败');
+        if (current()) setError(errorText(err, '加载成员列表失败'));
       } finally {
         if (current()) setLoading(false);
       }
@@ -143,7 +145,7 @@ export const MembersRolesView: React.FC<MembersRolesViewProps> = ({
       refreshMembers();
       onMutated?.();
     } catch (err) {
-      setModalError(err instanceof Error ? err.message : '保存角色变更失败');
+      setModalError(errorText(err, '保存角色变更失败'));
     } finally {
       setSaving(false);
     }
@@ -385,10 +387,9 @@ export const MembersRolesView: React.FC<MembersRolesViewProps> = ({
                       cursor: 'pointer',
                     }}
                   >
-                    <input
-                      type="checkbox"
+                    <Checkbox
                       checked={checked}
-                      onChange={() => toggleDraftRole(roleDef.code)}
+                      onCheckedChange={() => toggleDraftRole(roleDef.code)}
                       style={{ marginTop: '3px' }}
                     />
                     <div style={{ flex: 1 }}>

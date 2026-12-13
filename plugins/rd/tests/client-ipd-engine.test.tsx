@@ -838,7 +838,7 @@ describe('EditableNodeDrawer (P1-4/5/6/8 Races, Gate Bypass Guard, Date Blur, IM
     // 1. Toggle manual checklist item -> sends expectedLockVersion: 3, bumps local lockVersion to 4
     const manualChk = container.querySelector('[data-testid="drawer-checklist-input-sap_dedup"]') as HTMLInputElement;
     await act(async () => {
-      manualChk.click();
+      (manualChk.previousElementSibling as HTMLButtonElement).click();
     });
     expect(togglePreReview).toHaveBeenCalledWith(
       expect.objectContaining({ expectedLockVersion: 3, itemKey: 'sap_dedup', isChecked: true }),

@@ -1,3 +1,4 @@
+import { errorText } from '../api/feedback';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   CheckCircle2,
@@ -109,7 +110,7 @@ export function DrawingPackagesView({
       .catch((err) => {
         if (!cancelled) {
           setPackages([]);
-          setListError(err instanceof Error ? err.message : '加载结构图纸发布包列表失败');
+          setListError(errorText(err, '加载结构图纸发布包列表失败'));
         }
       })
       .finally(() => {
@@ -175,7 +176,7 @@ export function DrawingPackagesView({
         syncPackageRow(detail.package);
       } catch (err) {
         if (requestId !== loadRequestIdRef.current) return;
-        setDrawerError(err instanceof Error ? err.message : '加载图纸包详情失败');
+        setDrawerError(errorText(err, '加载图纸包详情失败'));
       } finally {
         if (requestId === loadRequestIdRef.current) {
           setDrawerLoading(false);
@@ -212,7 +213,7 @@ export function DrawingPackagesView({
         }
         return true;
       } catch (err) {
-        setDrawerError(err instanceof Error ? err.message : '会签审批提交失败');
+        setDrawerError(errorText(err, '会签审批提交失败'));
         return false;
       } finally {
         setDrawerSubmitting(false);
@@ -234,7 +235,7 @@ export function DrawingPackagesView({
         await loadDetail(created.package_code);
         return true;
       } catch (err) {
-        setCreateError(err instanceof Error ? err.message : '新建结构图纸发布包失败');
+        setCreateError(errorText(err, '新建结构图纸发布包失败'));
         return false;
       } finally {
         setCreateSubmitting(false);
@@ -252,7 +253,7 @@ export function DrawingPackagesView({
         await loadDetail(packageCode);
         return true;
       } catch (err) {
-        setDrawerError(err instanceof Error ? err.message : '上传挂接图档失败');
+        setDrawerError(errorText(err, '上传挂接图档失败'));
         return false;
       } finally {
         setDrawerSubmitting(false);
@@ -282,7 +283,7 @@ export function DrawingPackagesView({
         await loadDetail(packageCode);
         return true;
       } catch (err) {
-        setDrawerError(err instanceof Error ? err.message : '提交会签失败');
+        setDrawerError(errorText(err, '提交会签失败'));
         return false;
       } finally {
         setDrawerSubmitting(false);
@@ -311,7 +312,7 @@ export function DrawingPackagesView({
         }
         return true;
       } catch (err) {
-        setDrawerError(err instanceof Error ? err.message : '签发盖章失败');
+        setDrawerError(errorText(err, '签发盖章失败'));
         return false;
       } finally {
         setDrawerSubmitting(false);

@@ -1,3 +1,5 @@
+import { canceled } from '../api/feedback';
+import { errorText } from '../api/feedback';
 import { useCallback, useRef, useState } from 'react';
 
 type LoadState = { status: 'loading' | 'loaded' } | { status: 'error'; message: string };
@@ -24,7 +26,14 @@ export function usePlmTabLoader<Key extends string>() {
       apply(data);
       entry.state = { status: 'loaded' };
     }).catch((error: unknown) => {
-      entry.state = { status: 'error', message: error instanceof Error ? error.message : 'PLM 数据加载失败' };
+      if (canceled(error)) {
+        if (requests.current.get(key) === entry) {
+          requests.current.delete(key);
+          setStates(prev => ({ ...prev, [key]: undefined }));
+        }
+        return;
+      }
+      entry.state = { status: 'error', message: errorText(error, 'PLM 数据加载失败') };
     }).finally(() => {
       if (requests.current.get(key) !== entry) return;
       entry.promise = undefined;

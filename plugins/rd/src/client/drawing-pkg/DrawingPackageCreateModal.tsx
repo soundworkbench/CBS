@@ -1,3 +1,4 @@
+import { errorText } from '../api/feedback';
 import { RdSelect } from '../ui/RdSelect';
 import { Overlay } from '../ui/Overlay';
 import React, { useState } from 'react';
@@ -364,7 +365,7 @@ export function DraftPackageActionsPanel({
         setDrawingNo('');
       }
     } catch (err) {
-      setPanelError(err instanceof Error ? err.message : '上传挂接图档失败');
+      setPanelError(errorText(err, '上传挂接图档失败'));
     }
   };
 

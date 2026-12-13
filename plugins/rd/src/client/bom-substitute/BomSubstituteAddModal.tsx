@@ -1,3 +1,5 @@
+import { errorText } from '../api/feedback';
+import { Textarea } from '@soundworkbench/workbench-kit/patterns';
 import { RdSelect } from '../ui/RdSelect';
 import { Overlay } from '../ui/Overlay';
 import React, { useState } from 'react';
@@ -110,7 +112,7 @@ export const BomSubstituteAddModal: React.FC<BomSubstituteAddModalProps> = ({
           allowWithEcr,
         });
       } else {
-        setErrorMessage(err instanceof Error ? err.message : '提交替代料失败');
+        setErrorMessage(errorText(err, '提交替代料失败'));
       }
     } finally {
       setSubmitting(false);
@@ -342,7 +344,7 @@ export const BomSubstituteAddModal: React.FC<BomSubstituteAddModalProps> = ({
             <label htmlFor="sub-reason" style={FIELD_LABEL_STYLE}>
               替代说明 / 工艺核验备注
             </label>
-            <textarea
+            <Textarea
               id="sub-reason"
               rows={2}
               value={reason}

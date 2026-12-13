@@ -1,3 +1,4 @@
+import { Checkbox } from '@soundworkbench/workbench-kit/patterns';
 import { RdSelect } from '../ui/RdSelect';
 import React, { useState } from 'react';
 import {
@@ -189,10 +190,9 @@ export const DfmeaSection: React.FC<DfmeaSectionProps> = ({
               backgroundColor: filter.high_risk_only ? 'var(--cs-danger-bg)' : SURFACE_BASE,
             }}
           >
-            <input
-              type="checkbox"
+            <Checkbox
               checked={Boolean(filter.high_risk_only)}
-              onChange={(e) => onFilterChange({ high_risk_only: e.target.checked, page: 1 })}
+              onCheckedChange={(next) => onFilterChange({ high_risk_only: next === true, page: 1 })}
             />
             <StatusDot color="var(--cs-danger-fg)" />
             <span>仅看高危 (RPN≥100 或 S≥9)</span>

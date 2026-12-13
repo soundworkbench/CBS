@@ -1,22 +1,22 @@
+import { Toaster } from '@soundworkbench/workbench-kit/patterns';
 import { CommandPaletteModal } from '../power-ux/CommandPaletteModal';
 import React from 'react';
 import type { APIClientLike } from '@nocobase/client';
 import type { CommandSearchItem } from '../../shared/power-ux/index';
 import type { RdProject, WorkflowNode } from '../../shared/types';
 import { type PlanningProductOption } from '../ipd/index';
-import { DetailSheet } from './DetailSheet';
 import type { NavKey } from './Sidebar';
-import type { SheetState, WorkbenchSheetProps } from './WorkbenchDrawers';
+import type { BuildWorkbenchSheetArgs } from './WorkbenchDrawers';
 import { deferPanel } from '../deferPanel';
 
+const WorkbenchSheet = deferPanel(() => import('./WorkbenchDrawers').then(m => m.WorkbenchSheet));
 const CreateProjectWizard = deferPanel(() => import('../ipd/index').then(m => m.CreateProjectWizard));
 const IpdFlowNodeDrawers = deferPanel(() => import('./IpdFlowNodeDrawers').then(m => m.IpdFlowNodeDrawers));
 
 export interface WorkbenchOverlaysProps {
   nav: NavKey;
   apiClient: APIClientLike | null;
-  sheet: SheetState;
-  sheetProps: WorkbenchSheetProps;
+  sheetArgs: BuildWorkbenchSheetArgs;
   immediateClose: boolean;
   onRequestCloseSheet: () => void;
   createWizardOpen: boolean;
@@ -33,14 +33,14 @@ export interface WorkbenchOverlaysProps {
   commandPaletteOpen: boolean;
   onCommandPaletteOpenChange: (open: boolean) => void;
   onSelectCommandItem: (item: CommandSearchItem) => void;
-  toastVisible: boolean;
-  toastMsg: string;
+  toasterId: string;
+  theme?: 'light' | 'dark';
 }
 
 export function WorkbenchOverlays({
   nav,
   apiClient,
-  sheetProps,
+  sheetArgs,
   immediateClose,
   onRequestCloseSheet,
   createWizardOpen,
@@ -57,30 +57,22 @@ export function WorkbenchOverlays({
   commandPaletteOpen,
   onCommandPaletteOpenChange,
   onSelectCommandItem,
-  toastVisible,
-  toastMsg,
+  toasterId, theme,
 }: WorkbenchOverlaysProps) {
+  const showSheet = sheetArgs.sheet.type !== 'none';
+  const [sheetMounted, setSheetMounted] = React.useState(false);
   const [wizardMounted, setWizardMounted] = React.useState(false);
   const [flowMounted, setFlowMounted] = React.useState(false);
   const showFlow = nav === 'flow' && Boolean(selectedFlowNodeKey);
   React.useEffect(() => {
+    if (showSheet) setSheetMounted(true);
     if (createWizardOpen) setWizardMounted(true);
     if (showFlow) setFlowMounted(true);
-  }, [createWizardOpen, showFlow]);
+  }, [createWizardOpen, showFlow, showSheet]);
   return (
     <>
-      <DetailSheet
-        open={sheetProps.open}
-        immediateClose={immediateClose}
-        swapKey={sheetProps.swapKey}
-        title={sheetProps.title}
-        subtitle={sheetProps.subtitle}
-        headerAction={sheetProps.headerAction}
-        body={sheetProps.body}
-        footer={sheetProps.footer}
-        focusNodeKey={sheetProps.focusNodeKey}
-        onRequestClose={onRequestCloseSheet}
-      />
+      {(showSheet || sheetMounted) && <WorkbenchSheet args={sheetArgs}
+        immediateClose={immediateClose} onRequestClose={onRequestCloseSheet} />}
 
       {(wizardMounted || createWizardOpen) && <CreateProjectWizard
         open={createWizardOpen}
@@ -109,9 +101,7 @@ export function WorkbenchOverlays({
         />
       )}
 
-      <div className={`cs-toast ${toastVisible ? 'is-show' : ''}`} id="csToast" role="status" aria-live="polite">
-        {toastMsg}
-      </div>
+      <Toaster id={toasterId} theme={theme ?? 'light'} />
     </>
   );
 }

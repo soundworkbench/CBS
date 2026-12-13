@@ -1,3 +1,4 @@
+import { Textarea } from '@soundworkbench/workbench-kit/patterns';
 import { RdSelect } from '../ui/RdSelect';
 import React, { useState } from 'react';
 import { ClipboardCheck, Plus } from 'lucide-react';
@@ -141,7 +142,7 @@ export const PostLaunchReviewSection: React.FC<PostLaunchReviewSectionProps> = (
           </div>
           <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
             商业与研发经验复盘
-            <textarea aria-label="商业与研发经验复盘" rows={2} style={textareaStyle} value={lessons} onChange={(e) => setLessons(e.target.value)} placeholder="总结市场定价、BOM 成本、渠道交付与研发质量偏差原因..." />
+            <Textarea aria-label="商业与研发经验复盘" rows={2} style={textareaStyle} value={lessons} onChange={(e) => setLessons(e.target.value)} placeholder="总结市场定价、BOM 成本、渠道交付与研发质量偏差原因..." />
           </label>
           <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr auto', gap: 8, alignItems: 'end' }}>
             <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>

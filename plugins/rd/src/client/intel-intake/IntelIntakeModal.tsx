@@ -1,3 +1,4 @@
+import { Textarea } from '@soundworkbench/workbench-kit/patterns';
 import { RdSelect } from '../ui/RdSelect';
 import { Overlay } from '../ui/Overlay';
 import React, { useEffect, useState } from 'react';
@@ -210,7 +211,7 @@ export function IntelIntakeModal({
             <label htmlFor="intel-summary" style={LABEL_STYLE}>
               洞察摘要（严禁填入客户手机号/邮箱等个人隐私）
             </label>
-            <textarea
+            <Textarea
               id="intel-summary"
               rows={3}
               placeholder="记录关键技术规格差异、客户场景痛点与预期商业影响..."

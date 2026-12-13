@@ -1,3 +1,4 @@
+import { errorText } from '../api/feedback';
 import { TabList } from '../ui/TabList';
 import React, { useCallback, useEffect, useState } from 'react';
 import type { APIClientLike } from '@nocobase/client';
@@ -108,7 +109,7 @@ export const DfmeaLabPanel: React.FC<DfmeaLabPanelProps> = ({
       setDfmeaSummary(res.summary);
       setErrorMsg(null);
     } catch (err: any) {
-      setErrorMsg(err?.message || '加载 DFMEA 风险库失败');
+      setErrorMsg(errorText(err, '加载 DFMEA 风险库失败'));
     } finally {
       setDfmeaLoading(false);
     }
@@ -124,7 +125,7 @@ export const DfmeaLabPanel: React.FC<DfmeaLabPanelProps> = ({
       setLabPassCount(res.countsByResult.pass ?? 0);
       setErrorMsg(null);
     } catch (err: any) {
-      setErrorMsg(err?.message || '加载型式试验指标库失败');
+      setErrorMsg(errorText(err, '加载型式试验指标库失败'));
     } finally {
       setLabLoading(false);
     }
@@ -161,7 +162,7 @@ export const DfmeaLabPanel: React.FC<DfmeaLabPanelProps> = ({
       setErrorMsg(null);
       await loadDfmea();
     } catch (err: any) {
-      setErrorMsg(err?.message || '新增 DFMEA 失败');
+      setErrorMsg(errorText(err, '新增 DFMEA 失败'));
       throw err;
     }
   };
@@ -177,7 +178,7 @@ export const DfmeaLabPanel: React.FC<DfmeaLabPanelProps> = ({
       setErrorMsg(null);
       await loadDfmea();
     } catch (err: any) {
-      setErrorMsg(err?.message || '更新 DFMEA 失败');
+      setErrorMsg(errorText(err, '更新 DFMEA 失败'));
       throw err;
     }
   };
@@ -195,7 +196,7 @@ export const DfmeaLabPanel: React.FC<DfmeaLabPanelProps> = ({
       setErrorMsg(null);
       await loadDfmea();
     } catch (err: any) {
-      setErrorMsg(err?.message || '转为研发任务失败');
+      setErrorMsg(errorText(err, '转为研发任务失败'));
     }
   };
 
@@ -206,7 +207,7 @@ export const DfmeaLabPanel: React.FC<DfmeaLabPanelProps> = ({
       setErrorMsg(null);
       await loadLabMetrics();
     } catch (err: any) {
-      setErrorMsg(err?.message || '录入型式试验指标失败');
+      setErrorMsg(errorText(err, '录入型式试验指标失败'));
       throw err;
     }
   };
@@ -221,7 +222,7 @@ export const DfmeaLabPanel: React.FC<DfmeaLabPanelProps> = ({
       setComparison(res);
       setErrorMsg(null);
     } catch (err: any) {
-      setErrorMsg(err?.message || '跨版本指标对比失败');
+      setErrorMsg(errorText(err, '跨版本指标对比失败'));
     } finally {
       setComparing(false);
     }

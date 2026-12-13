@@ -1,3 +1,5 @@
+import { errorText } from '../api/feedback';
+import { Textarea } from '@soundworkbench/workbench-kit/patterns';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { APIClientLike } from '@nocobase/client';
 import { AtSign, MessageSquare, RefreshCw, Send, ShieldAlert, Trash2, X } from 'lucide-react';
@@ -96,7 +98,7 @@ export function EntityCommentThread({
       const res = await loader({ entityType, entityId });
       setComments(res.items);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : '加载评论列表失败');
+      setErrorMsg(errorText(err, '加载评论列表失败'));
     } finally {
       setLoading(false);
     }
@@ -188,7 +190,7 @@ export function EntityCommentThread({
       setSelectedMentions([]);
       setMentionPickerOpen(false);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : '发表评论失败，请稍后重试');
+      setErrorMsg(errorText(err, '发表评论失败，请稍后重试'));
     } finally {
       setSubmitting(false);
     }
@@ -214,7 +216,7 @@ export function EntityCommentThread({
         const res = await deleter(commentId);
         setComments((prev) => prev.map((c) => (c.id === commentId ? res.comment : c)));
       } catch (err) {
-        setErrorMsg(err instanceof Error ? err.message : '撤回评论失败');
+        setErrorMsg(errorText(err, '撤回评论失败'));
       } finally {
         setDeletingId(null);
       }
@@ -446,7 +448,7 @@ export function EntityCommentThread({
           </div>
         ) : null}
 
-        <textarea
+        <Textarea
           ref={textareaRef}
           data-testid="comment-input"
           aria-label="发表评论内容"

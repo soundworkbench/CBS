@@ -1,3 +1,4 @@
+import { Checkbox } from '@soundworkbench/workbench-kit/patterns';
 import { ScrollableTable, Skeleton } from '../ui/WorkbenchDensity';
 import React from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
@@ -69,11 +70,10 @@ export function TaskWbsTable({
         <thead>
           <tr>
             <th style={{ ...TH_STYLE, width: 34, textAlign: 'center' }}>
-              <input
-                type="checkbox"
+              <Checkbox
                 aria-label="全选研发任务"
                 checked={allVisibleSelected}
-                onChange={onToggleSelectAll}
+                onCheckedChange={onToggleSelectAll}
               />
             </th>
             <th style={{ ...TH_STYLE, width: '38%' }}>任务编号 / WBS 层级标题</th>
@@ -109,12 +109,11 @@ export function TaskWbsTable({
               return (
                 <tr key={node.id} data-task-row={node.taskCode}>
                   <td style={{ ...TD_STYLE, textAlign: 'center' }}>
-                    <input
-                      type="checkbox"
+                    <Checkbox
                       aria-label={`选择任务 ${node.taskCode}`}
                       data-task-select={node.id}
                       checked={checked}
-                      onChange={() => onToggleSelect(node.id)}
+                      onCheckedChange={() => onToggleSelect(node.id)}
                     />
                   </td>
                   <td style={TD_STYLE}>

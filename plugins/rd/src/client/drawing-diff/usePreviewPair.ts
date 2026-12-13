@@ -1,3 +1,4 @@
+import { errorText } from '../api/feedback';
 import { useEffect, useState } from 'react';
 import type { DrawingDiffApiClient } from './drawingDiffApi';
 
@@ -75,7 +76,7 @@ export function useResolvedPreviewPair(options: {
           status: 'failed',
           url: null,
           mimeType: null,
-          error: err?.message ?? '受控预览流加载失败',
+          error: errorText(err, '受控预览流加载失败'),
         };
       }
     };

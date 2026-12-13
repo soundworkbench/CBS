@@ -1,3 +1,5 @@
+import { errorText } from '../api/feedback';
+import { useDraft } from '../hooks/useDraft';
 import { RdSelect } from '../ui/RdSelect';
 import React, { useCallback, useEffect, useState } from 'react';
 import {
@@ -64,12 +66,15 @@ export const GtmLaunchPanel: React.FC<GtmLaunchPanelProps> = ({ api, canWrite = 
   const [searchQ, setSearchQ] = useState('');
 
   const [createOpen, setCreateOpen] = useState(false);
-  const [planCode, setPlanCode] = useState('');
-  const [title, setTitle] = useState('');
-  const [productLine, setProductLine] = useState('示例光学设备');
-  const [launchTier, setLaunchTier] = useState<GtmLaunchTier>('tier1_flagship');
-  const [ipdGateAnchor, setIpdGateAnchor] = useState<GtmIpdGateAnchor>('PDCP');
-  const [targetGaDate, setTargetGaDate] = useState('2027-03-31');
+  const draft = useDraft('gtm:launch', {
+    planCode: '',
+    title: '',
+    productLine: '示例光学设备',
+    launchTier: 'tier1_flagship' as GtmLaunchTier,
+    ipdGateAnchor: 'PDCP' as GtmIpdGateAnchor,
+    targetGaDate: '2027-03-31',
+  });
+  const { planCode, title, productLine, launchTier, ipdGateAnchor, targetGaDate } = draft.value;
 
   const loadPlans = useCallback(async () => {
     setLoading(true);
@@ -84,7 +89,7 @@ export const GtmLaunchPanel: React.FC<GtmLaunchPanelProps> = ({ api, canWrite = 
       setAvgScore(res.avg_readiness_score);
       setTotalBlocking(res.total_blocking_count);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : '加载上市计划列表失败');
+      setErrorMsg(errorText(err, '加载上市计划列表失败'));
     } finally {
       setLoading(false);
     }
@@ -112,13 +117,12 @@ export const GtmLaunchPanel: React.FC<GtmLaunchPanelProps> = ({ api, canWrite = 
         target_ga_date: targetGaDate.trim() || null,
         readiness_items_json: createDefaultReadinessChecklist(),
       });
-      setPlanCode('');
-      setTitle('');
+      draft.clear({ ...draft.value, planCode: '', title: '' });
       setCreateOpen(false);
       await loadPlans();
       onDataChanged?.();
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : '创建上市计划失败');
+      setErrorMsg(errorText(err, '创建上市计划失败'));
     } finally {
       setBusyId(null);
     }
@@ -152,7 +156,7 @@ export const GtmLaunchPanel: React.FC<GtmLaunchPanelProps> = ({ api, canWrite = 
       await loadPlans();
       onDataChanged?.();
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : '更新就绪检查项失败');
+      setErrorMsg(errorText(err, '更新就绪检查项失败'));
     } finally {
       setBusyId(null);
     }
@@ -170,7 +174,7 @@ export const GtmLaunchPanel: React.FC<GtmLaunchPanelProps> = ({ api, canWrite = 
       await loadPlans();
       onDataChanged?.();
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : '变更上市计划状态失败');
+      setErrorMsg(errorText(err, '变更上市计划状态失败'));
     } finally {
       setBusyId(null);
     }
@@ -264,33 +268,33 @@ export const GtmLaunchPanel: React.FC<GtmLaunchPanelProps> = ({ api, canWrite = 
             <input
               type="text"
               value={planCode}
-              onChange={(e) => setPlanCode(e.target.value)}
+              onChange={(e) => draft.update({ planCode: e.target.value })}
               placeholder="计划编码（如 GTM-LP-2027-01）"
               style={styles.control}
             />
             <input
               type="text"
               value={title}
-              onChange={(e) => setTitle(e.target.value)}
+              onChange={(e) => draft.update({ title: e.target.value })}
               placeholder="上市计划标题（如 GRID14 旗舰上市）"
               style={styles.control}
             />
             <input
               type="text"
               value={productLine}
-              onChange={(e) => setProductLine(e.target.value)}
+              onChange={(e) => draft.update({ productLine: e.target.value })}
               placeholder="所属产品线"
               style={styles.control}
             />
             <RdSelect aria-label="上市等级"
               value={launchTier}
-              onValueChange={(nextValue) => setLaunchTier(nextValue as GtmLaunchTier)}
+              onValueChange={(nextValue) => draft.update({ launchTier: nextValue as GtmLaunchTier })}
               style={styles.control}
               options={GTM_LAUNCH_TIERS.map((t) => ({ value: t, label: GTM_LAUNCH_TIER_LABELS[t] }))}
             />
             <RdSelect aria-label="对齐里程碑"
               value={ipdGateAnchor}
-              onValueChange={(nextValue) => setIpdGateAnchor(nextValue as GtmIpdGateAnchor)}
+              onValueChange={(nextValue) => draft.update({ ipdGateAnchor: nextValue as GtmIpdGateAnchor })}
               style={styles.control}
               options={GTM_IPD_GATE_ANCHORS.map((g) => ({ value: g, label: `对齐里程碑：${g}` }))}
             />
@@ -298,7 +302,7 @@ export const GtmLaunchPanel: React.FC<GtmLaunchPanelProps> = ({ api, canWrite = 
               <input
                 type="date"
                 value={targetGaDate}
-                onChange={(e) => setTargetGaDate(e.target.value)}
+                onChange={(e) => draft.update({ targetGaDate: e.target.value })}
                 style={styles.flexibleInput}
               />
               <button

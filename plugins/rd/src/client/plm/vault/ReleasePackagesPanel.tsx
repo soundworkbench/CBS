@@ -1,3 +1,5 @@
+import { errorText } from '../../api/feedback';
+import { Checkbox } from '@soundworkbench/workbench-kit/patterns';
 import React, { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import {
   createPlmReleasePkg,
@@ -95,7 +97,7 @@ export function PlmReleasePkgCreateDrawer({
       })
       .catch((err) => {
         if (seq !== fileReqSeqRef.current) return;
-        setFilesError(err instanceof Error ? err.message : '加载已发布受控文件失败');
+        setFilesError(errorText(err, '加载已发布受控文件失败'));
       })
       .finally(() => {
         if (seq === fileReqSeqRef.current) {
@@ -150,7 +152,7 @@ export function PlmReleasePkgCreateDrawer({
       onCreated(res.pkg);
       onToast?.(`已创建供应商受控外发包 ${res.pkg.pkgNo}`);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : '创建外发包失败');
+      setErrorMsg(errorText(err, '创建外发包失败'));
     } finally {
       setSubmitting(false);
     }
@@ -251,11 +253,10 @@ export function PlmReleasePkgCreateDrawer({
                   className={`plm-compact-row ${released ? 'is-click' : 'is-disabled'}`}
                 >
                   <div className="plm-compact-title">
-                    <input
-                      type="checkbox"
+                    <Checkbox
                       disabled={!released}
                       checked={checked}
-                      onChange={() => released && toggleFile(f.fileId)}
+                      onCheckedChange={() => released && toggleFile(f.fileId)}
                     />
                     <span>{f.fileName}</span>
                   </div>
@@ -367,7 +368,7 @@ export function PlmReleasePkgDetailDrawer({
           : `已完成 SHA-256 核验并下载受控文件 ${outName}`,
       );
     } catch (err) {
-      onToast?.(err instanceof Error ? err.message : '下载水印受控文件失败');
+      onToast?.(errorText(err, '下载水印受控文件失败'));
     } finally {
       setDownloadingFileId(null);
     }
@@ -385,7 +386,7 @@ export function PlmReleasePkgDetailDrawer({
       triggerBlobDownload(blob, `${pkg.pkgNo}_受控外发清单.json`);
       onToast?.(`已记录下载审计并导出 ${pkg.pkgNo} 受控清单`);
     } catch (err) {
-      onToast?.(err instanceof Error ? err.message : '外发包下载失败');
+      onToast?.(errorText(err, '外发包下载失败'));
     } finally {
       setBusy(false);
     }
@@ -399,7 +400,7 @@ export function PlmReleasePkgDetailDrawer({
       setConfirmRevoke(false);
       onToast?.(`已吊销外发包 ${pkg.pkgNo}`);
     } catch (err) {
-      onToast?.(err instanceof Error ? err.message : '吊销失败');
+      onToast?.(errorText(err, '吊销失败'));
     } finally {
       setBusy(false);
     }

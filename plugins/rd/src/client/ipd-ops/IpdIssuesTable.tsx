@@ -1,3 +1,4 @@
+import { Checkbox } from '@soundworkbench/workbench-kit/patterns';
 import { ScrollableTable } from '../ui/WorkbenchDensity';
 import React from 'react';
 import {
@@ -57,11 +58,10 @@ export function IpdIssuesTable({
         <thead>
           <tr>
             <th style={{ ...TH_STYLE, width: 34, textAlign: 'center' }}>
-              <input
-                type="checkbox"
+              <Checkbox
                 aria-label="全选研发问题"
                 checked={allSelected}
-                onChange={onToggleSelectAll}
+                onCheckedChange={onToggleSelectAll}
               />
             </th>
             <th style={TH_STYLE}>问题编号 / 标题</th>
@@ -98,12 +98,11 @@ export function IpdIssuesTable({
                   style={{ ...TD_STYLE, textAlign: 'center' }}
                   onClick={(e) => e.stopPropagation()}
                 >
-                  <input
-                    type="checkbox"
+                  <Checkbox
                     aria-label={`选择问题 ${issue.issueCode}`}
                     data-issue-select={issue.id}
                     checked={selectedIds.has(issue.id)}
-                    onChange={() => onToggleSelect(issue.id)}
+                    onCheckedChange={() => onToggleSelect(issue.id)}
                   />
                 </td>
                 <td style={TD_STYLE}>

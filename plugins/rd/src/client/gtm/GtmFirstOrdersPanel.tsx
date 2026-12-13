@@ -1,3 +1,5 @@
+import { errorText } from '../api/feedback';
+import { Checkbox } from '@soundworkbench/workbench-kit/patterns';
 import { RdSelect } from '../ui/RdSelect';
 import React, { useCallback, useEffect, useState } from 'react';
 import {
@@ -83,7 +85,7 @@ export const GtmFirstOrdersPanel: React.FC<GtmFirstOrdersPanelProps> = ({
       setExistingRatioPct(res.existing_customer_ratio_pct);
       setShelfGroups(res.shelf_promotion_groups);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : '加载前三单样板点与商业复盘失败');
+      setErrorMsg(errorText(err, '加载前三单样板点与商业复盘失败'));
     } finally {
       setLoading(false);
     }
@@ -128,7 +130,7 @@ export const GtmFirstOrdersPanel: React.FC<GtmFirstOrdersPanelProps> = ({
       await loadOrders();
       onDataChanged?.();
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : '保存样板点或复盘记录失败');
+      setErrorMsg(errorText(err, '保存样板点或复盘记录失败'));
     } finally {
       setBusy(false);
     }
@@ -304,10 +306,9 @@ export const GtmFirstOrdersPanel: React.FC<GtmFirstOrdersPanelProps> = ({
 
             <div style={styles.commands}>
               <label style={styles.inline}>
-                <input
-                  type="checkbox"
+                <Checkbox
                   checked={isExistingCustomer}
-                  onChange={(e) => setIsExistingCustomer(e.target.checked)}
+                  onCheckedChange={(next) => setIsExistingCustomer(next === true)}
                 />
                 <span>老客户复购（新产品卖给老客户）</span>
               </label>

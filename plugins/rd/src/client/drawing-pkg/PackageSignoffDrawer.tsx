@@ -1,3 +1,5 @@
+import { errorText } from '../api/feedback';
+import { Textarea } from '@soundworkbench/workbench-kit/patterns';
 import { Overlay } from '../ui/Overlay';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
@@ -116,7 +118,7 @@ export function PackageSignoffDrawer({
         setComment('');
       }
     } catch (err) {
-      setLocalNotice(err instanceof Error ? err.message : '会签审批提交失败');
+      setLocalNotice(errorText(err, '会签审批提交失败'));
     }
   };
 
@@ -148,7 +150,7 @@ export function PackageSignoffDrawer({
         }
         window.setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000);
       } catch (err) {
-        setLocalNotice(err instanceof Error ? err.message : '受控图档下载失败');
+        setLocalNotice(errorText(err, '受控图档下载失败'));
       }
     }
   };
@@ -662,7 +664,7 @@ export function PackageSignoffDrawer({
                 >
                   会签审批意见
                 </label>
-                <textarea
+                <Textarea
                   id="drawing-pkg-signoff-comment"
                   data-signoff-comment-input="true"
                   rows={2}

@@ -1,3 +1,4 @@
+import { DetailSheet } from './DetailSheet';
 import React from 'react';
 import type {
   PlanningBundleResponse,
@@ -439,4 +440,13 @@ export function buildWorkbenchSheetProps(args: BuildWorkbenchSheetArgs): Workben
   }
 
   return empty;
+}
+
+export function WorkbenchSheet({ args, immediateClose, onRequestClose }: {
+  args: BuildWorkbenchSheetArgs;
+  immediateClose: boolean;
+  onRequestClose: () => void;
+}) {
+  const props = React.useMemo(() => buildWorkbenchSheetProps(args), [args]);
+  return <DetailSheet {...props} immediateClose={immediateClose} onRequestClose={onRequestClose} />;
 }

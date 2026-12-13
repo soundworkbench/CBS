@@ -1,3 +1,5 @@
+import { errorText } from '../api/feedback';
+import { Checkbox } from '@soundworkbench/workbench-kit/patterns';
 import { WorkbenchPage } from './WorkbenchPage';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import type { CbbShelfItem, CbbShelfResponse } from '../../shared/types';
@@ -88,7 +90,7 @@ export function CbbShelfView({
           onToast?.(`已刷新 CBB 货架数据（共 ${res.summary.totalModules} 项复用模组）`);
         }
       } catch (err) {
-        setErrorMsg(err instanceof Error ? err.message : 'CBB 货架数据加载失败');
+        setErrorMsg(errorText(err, 'CBB 货架数据加载失败'));
       } finally {
         setLoading(false);
         setRefreshing(false);
@@ -422,12 +424,11 @@ export function CbbShelfView({
               <thead>
                 <tr>
                   <th style={{ width: 34, textAlign: 'center' }}>
-                    <input
-                      type="checkbox"
+                    <Checkbox
                       aria-label="全选当前筛选 CBB 物料"
                       data-cbb-select-all="true"
                       checked={allFilteredChecked}
-                      onChange={toggleCheckAllFiltered}
+                      onCheckedChange={toggleCheckAllFiltered}
                     />
                   </th>
                   <th>SAP 料号</th>
@@ -471,14 +472,13 @@ export function CbbShelfView({
                           style={{ textAlign: 'center' }}
                           onClick={(e) => e.stopPropagation()}
                         >
-                          <input
-                            type="checkbox"
+                          <Checkbox
                             aria-label={`选择 ${item.sapCode}`}
                             data-cbb-check={item.sapCode}
                             checked={isChecked}
                             disabled={!isTaggable}
                             title={isTaggable ? undefined : unanchoredHint}
-                            onChange={() => {
+                            onCheckedChange={() => {
                               if (isTaggable) toggleCheckedSap(item.sapCode);
                             }}
                           />

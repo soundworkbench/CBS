@@ -1,3 +1,4 @@
+import { Skeleton as KitSkeleton } from '@soundworkbench/workbench-kit/patterns';
 import React, { useLayoutEffect, useRef, useState, type ComponentPropsWithoutRef, type CSSProperties } from 'react';
 
 export const controlMetrics = {
@@ -18,7 +19,7 @@ export const tableHeader = {
 export const numericCell = { textAlign: 'right', fontVariantNumeric: 'tabular-nums' } satisfies CSSProperties;
 
 export function Skeleton({ width, height = 12 }: { width: CSSProperties['width']; height?: number }) {
-  return <span aria-hidden="true" className="rd-skeleton" style={{ width, height }} />;
+  return <KitSkeleton className="rd-skeleton" style={{ width, height }} />;
 }
 
 export function ScrollableTable({ label, children, style, ...props }: ComponentPropsWithoutRef<'div'> & { label: string }) {

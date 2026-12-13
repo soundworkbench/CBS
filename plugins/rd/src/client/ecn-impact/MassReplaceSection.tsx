@@ -1,3 +1,4 @@
+import { Checkbox } from '@soundworkbench/workbench-kit/patterns';
 import React from 'react';
 import { Eye, Play, ShieldAlert, ShieldCheck } from 'lucide-react';
 import {
@@ -132,19 +133,17 @@ export const MassReplaceSection: React.FC<MassReplaceSectionProps> = ({
         <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 14, fontSize: 12 }}>
             <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
-              <input
-                type="checkbox"
+              <Checkbox
                 checked={form.apply_to_draft_eboms}
-                onChange={(e) => onFormChange({ ...form, apply_to_draft_eboms: e.target.checked })}
+                onCheckedChange={(next) => onFormChange({ ...form, apply_to_draft_eboms: next === true })}
               />
               同步更新草稿 EBOM 明细行
             </label>
             <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
-              <input
-                type="checkbox"
+              <Checkbox
                 checked={form.apply_to_local_substitutes}
-                onChange={(e) =>
-                  onFormChange({ ...form, apply_to_local_substitutes: e.target.checked })
+                onCheckedChange={(next) =>
+                  onFormChange({ ...form, apply_to_local_substitutes: next === true })
                 }
               />
               登记整机行级局部替代

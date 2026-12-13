@@ -1,6 +1,6 @@
 import React, { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
-import { Boxes, ChevronRight, Compass, Layers, ListChecks, Radar, ShieldCheck, Target, type LucideIcon } from 'lucide-react';
+import { Boxes, ChevronRight, Compass, Database, Network, LayoutDashboard, ListChecks, BarChart3, ShieldCheck, type LucideIcon } from 'lucide-react';
 import type { GtmSubTab } from '../../shared/gtm';
 import { useWorkbenchCapabilities } from '../access-control/AccessControlContext';
 import { scrollIntoNearestView } from '../hooks/motionPreferences';
@@ -11,7 +11,7 @@ import { governanceItems, NAV_GROUPS, type NavGroupKey, type NavItem, type NavKe
 export { NAV_GROUPS, type NavKey } from './workbenchNavigation';
 
 const groupIcons: Record<NavGroupKey, LucideIcon> = {
-  insights: Radar, planning: Compass, ipd: ListChecks, gtm: Target, plm: Layers,
+  insights: BarChart3, planning: Network, ipd: ListChecks, gtm: LayoutDashboard, plm: Database,
 };
 const governanceIcons = { access: ShieldCheck, overview: Compass };
 

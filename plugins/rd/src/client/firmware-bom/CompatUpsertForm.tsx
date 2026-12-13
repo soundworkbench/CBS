@@ -1,3 +1,4 @@
+import { errorText } from '../api/feedback';
 import { RdSelect } from '../ui/RdSelect';
 import React, { useState } from 'react';
 import {
@@ -78,7 +79,7 @@ export function CompatUpsertForm({
         notes: form.notes.trim(),
       });
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : '保存软硬配套失败');
+      setFormError(errorText(err, '保存软硬配套失败'));
     }
   };
 

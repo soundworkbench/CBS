@@ -1,3 +1,4 @@
+import { canceled } from './feedback';
 import type { APIClientLike } from '@nocobase/client';
 import type {
   PlmAvlQualApproveInput,
@@ -166,7 +167,9 @@ function extractErrorInfo(
   return { code, message };
 }
 
-async function requestAction<T>(options: {
+interface ReadContext { client?: APIClientLike | null; signal?: AbortSignal }
+
+async function requestAction<T>(options: ReadContext & {
   action: string;
   method?: 'GET' | 'POST';
   params?: Record<string, unknown>;
@@ -176,9 +179,11 @@ async function requestAction<T>(options: {
   const method = options.method ?? 'GET';
   const url = `rdWorkbench:${options.action}`;
 
-  if (activeApiClient && typeof activeApiClient.request === 'function') {
+  const client = options.client ?? activeApiClient;
+  if (client && typeof client.request === 'function') {
     try {
-      const res = await activeApiClient.request({
+      const res = await client.request({
+        ...(options.signal && { signal: options.signal }),
         url,
         method: method.toLowerCase(),
         params: options.params,
@@ -189,6 +194,7 @@ async function requestAction<T>(options: {
         data: unwrapNocoBaseData<T>(res.data),
       };
     } catch (err: any) {
+      if (canceled(err)) throw err;
       const status = Number(err?.response?.status ?? err?.status ?? 500);
       const rawData = err?.response?.data;
       if (options.allowStatus?.includes(status) && rawData) {
@@ -227,6 +233,7 @@ async function requestAction<T>(options: {
   }
 
   const res = await fetch(fullUrl, {
+    signal: options.signal,
     method,
     credentials: 'include',
     headers,
@@ -258,14 +265,14 @@ async function requestAction<T>(options: {
 
 // ==================== RD & Planning API ====================
 
-export async function fetchRdSnapshot(): Promise<RdSnapshotResponse> {
-  const { data } = await requestAction<RdSnapshotResponse>({ action: 'snapshot' });
+export async function fetchRdSnapshot(context?: ReadContext): Promise<RdSnapshotResponse> {
+  const { data } = await requestAction<RdSnapshotResponse>({ action: 'snapshot', ...context });
   return data;
 }
 
-export async function fetchPlanningBundle(forceRefresh = false): Promise<PlanningBundleResponse> {
+export async function fetchPlanningBundle(forceRefresh = false, context?: ReadContext): Promise<PlanningBundleResponse> {
   const { data } = await requestAction<PlanningBundleResponse>({
-    action: 'planningBundle',
+    action: 'planningBundle', ...context,
     params: forceRefresh ? { refresh: '1' } : undefined,
   });
   return data;

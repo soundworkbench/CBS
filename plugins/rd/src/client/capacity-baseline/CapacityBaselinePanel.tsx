@@ -1,3 +1,4 @@
+import { errorText } from '../api/feedback';
 import { TabList } from '../ui/TabList';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type { APIClientLike } from '@nocobase/client';
@@ -108,7 +109,7 @@ export const CapacityBaselinePanel: React.FC<CapacityBaselinePanelProps> = ({
         const data = await fetcher({ startMonth: month, months: 6 });
         setHeatmap(data);
       } catch (err: any) {
-        setBannerError(err?.message || '加载部门 FTE 产能热力图失败');
+        setBannerError(errorText(err, '加载部门 FTE 产能热力图失败'));
       } finally {
         setHeatmapLoading(false);
       }
@@ -129,7 +130,7 @@ export const CapacityBaselinePanel: React.FC<CapacityBaselinePanelProps> = ({
         setComparison(data);
         setSelectedBaselineId(data.baseline?.id ?? null);
       } catch (err: any) {
-        setBannerError(err?.message || '加载项目计划基线偏差失败');
+        setBannerError(errorText(err, '加载项目计划基线偏差失败'));
       } finally {
         setBaselineLoading(false);
       }
@@ -151,7 +152,7 @@ export const CapacityBaselinePanel: React.FC<CapacityBaselinePanelProps> = ({
         await loadBaselineComparison(nextProjectId, null);
       }
     } catch (err: any) {
-      setBannerError(err?.message || '加载计划基线项目列表失败');
+      setBannerError(errorText(err, '加载计划基线项目列表失败'));
     } finally {
       setBaselineLoading(false);
     }
@@ -182,7 +183,7 @@ export const CapacityBaselinePanel: React.FC<CapacityBaselinePanelProps> = ({
       );
       await loadHeatmap(startMonth);
     } catch (err: any) {
-      setBudgetError(err?.message || '保存产能预算失败');
+      setBudgetError(errorText(err, '保存产能预算失败'));
     } finally {
       setBudgetSubmitting(false);
     }
@@ -203,7 +204,7 @@ export const CapacityBaselinePanel: React.FC<CapacityBaselinePanelProps> = ({
         await loadBaselineComparison(payload.projectId, created.id);
       }
     } catch (err: any) {
-      setBannerError(err?.message || '冻结计划基线失败');
+      setBannerError(errorText(err, '冻结计划基线失败'));
     } finally {
       setFreezing(false);
     }

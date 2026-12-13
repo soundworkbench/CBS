@@ -1,3 +1,6 @@
+import { errorText } from '../../api/feedback';
+import { Checkbox } from '@soundworkbench/workbench-kit/patterns';
+import { Textarea } from '@soundworkbench/workbench-kit/patterns';
 import { RdSelect } from '../../ui/RdSelect';
 import React, { useEffect, useState, type FormEvent } from 'react';
 import {
@@ -73,7 +76,7 @@ export function PlmQualityDetailDrawer({
       onUpdated(res.issue);
       onToast?.(`已更新缺陷 ${res.issue.issueNo}`);
     } catch (err) {
-      onToast?.(err instanceof Error ? err.message : '更新缺陷失败');
+      onToast?.(errorText(err, '更新缺陷失败'));
     } finally {
       setSaving(false);
     }
@@ -86,7 +89,7 @@ export function PlmQualityDetailDrawer({
       onConvertedEcr(res.issue, res.ecr);
       onToast?.(`已生成关联变更申请 ${res.ecr.ecrNo}`);
     } catch (err) {
-      onToast?.(err instanceof Error ? err.message : '转 ECR 失败');
+      onToast?.(errorText(err, '转 ECR 失败'));
     } finally {
       setConverting(false);
     }
@@ -150,7 +153,7 @@ export function PlmQualityDetailDrawer({
 
       <div className="plm-field">
         <label htmlFor="plmQRoot">8D 根因分析（Root Cause）</label>
-        <textarea
+        <Textarea
           id="plmQRoot"
           className="plm-textarea"
           rows={3}
@@ -162,7 +165,7 @@ export function PlmQualityDetailDrawer({
 
       <div className="plm-field">
         <label htmlFor="plmQCapa">纠正与预防措施（CAPA）</label>
-        <textarea
+        <Textarea
           id="plmQCapa"
           className="plm-textarea"
           rows={3}
@@ -241,7 +244,7 @@ export function PlmQualityCreateDrawer({
       onCreated(res.issue);
       onToast?.(`已登记质量缺陷 ${res.issue.issueNo}`);
     } catch (err) {
-      onToast?.(err instanceof Error ? err.message : '登记缺陷失败');
+      onToast?.(errorText(err, '登记缺陷失败'));
     } finally {
       setSubmitting(false);
     }
@@ -315,7 +318,7 @@ export function PlmQualityCreateDrawer({
 
       <div className="plm-field">
         <label htmlFor="plmNewQRoot">初步根因分析（可选）</label>
-        <textarea
+        <Textarea
           id="plmNewQRoot"
           className="plm-textarea"
           rows={2}
@@ -326,7 +329,7 @@ export function PlmQualityCreateDrawer({
 
       <div className="plm-field">
         <label htmlFor="plmNewQCapa">临时/纠正措施（可选）</label>
-        <textarea
+        <Textarea
           id="plmNewQCapa"
           className="plm-textarea"
           rows={2}
@@ -409,7 +412,7 @@ export function PlmCertFormDrawer({
         onToast?.(`已登记认证证书 ${res.cert.certNo}`);
       }
     } catch (err) {
-      onToast?.(err instanceof Error ? err.message : '保存认证记录失败');
+      onToast?.(errorText(err, '保存认证记录失败'));
     } finally {
       setSaving(false);
     }
@@ -510,10 +513,9 @@ export function PlmCertFormDrawer({
       </div>
 
       <label className="cs-switch-wrap">
-        <input
-          type="checkbox"
+        <Checkbox
           checked={safetyCritical}
-          onChange={(e) => setSafetyCritical(e.target.checked)}
+          onCheckedChange={(next) => setSafetyCritical(next === true)}
         />
         <span>标记为「安规关键件」（ECR 变更时自动触发安规预警）</span>
       </label>
@@ -611,7 +613,7 @@ export function PlmRequirementFormDrawer({
         onToast?.(`已新增 ${res.record.reqNo}`);
       }
     } catch (err) {
-      onToast?.(err instanceof Error ? err.message : '保存失败');
+      onToast?.(errorText(err, '保存失败'));
     } finally {
       setSaving(false);
     }

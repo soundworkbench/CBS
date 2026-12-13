@@ -1,3 +1,7 @@
+import { WorkbenchDataGrid, EmptyState } from '@soundworkbench/workbench-kit';
+import { errorText } from '../api/feedback';
+import { Checkbox } from '@soundworkbench/workbench-kit/patterns';
+import { Textarea } from '@soundworkbench/workbench-kit/patterns';
 import { RdSelect } from '../ui/RdSelect';
 import React from 'react';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
@@ -105,7 +109,7 @@ function BaselineComparison({
         setToBaseline((prev) => list.some((b) => b.baselineNo === prev) ? prev : 'current');
       })
       .catch((err) => {
-        if (active) setListError(err instanceof Error ? err.message : '加载基线列表失败');
+        if (active) setListError(errorText(err, '加载基线列表失败'));
       })
       .finally(() => { if (active) setLoadingList(false); });
     return () => { active = false; };
@@ -123,7 +127,7 @@ function BaselineComparison({
         if (active) setDiff({
           from: fromBaseline,
           to: toBaseline,
-          error: err instanceof Error ? err.message : '基线对比失败',
+          error: errorText(err, '基线对比失败'),
         });
       });
     return () => { active = false; };
@@ -158,7 +162,7 @@ function BaselineComparison({
       setMode('diff');
       onToast?.(`已冻结基线 ${res.baseline.baselineNo}（${res.baseline.rowCount} 项）`);
     } catch (err) {
-      setFreezeError(err instanceof Error ? err.message : '冻结基线失败');
+      setFreezeError(errorText(err, '冻结基线失败'));
     } finally {
       setFreezing(false);
     }
@@ -242,7 +246,7 @@ function BaselineComparison({
 
           <div className="plm-field">
             <label htmlFor="plmBlNote">冻结说明（可选）</label>
-            <textarea
+            <Textarea
               id="plmBlNote"
               className="plm-textarea"
               placeholder="例如：TR4 评审通过，锁定 DVT 试产 BOM"
@@ -343,16 +347,27 @@ function BaselineComparison({
                       ↑{diffResult.counts.revChanged} 升版
                     </span>
                     <label className="plm-inline-check">
-                      <input
-                        type="checkbox"
+                      <Checkbox
                         checked={onlyChanged}
-                        onChange={(e) => setOnlyChanged(e.target.checked)}
+                        onCheckedChange={(next) => setOnlyChanged(next === true)}
                       />
                       <span>仅看差异</span>
                     </label>
                   </div>
 
-                  <div className="plm-wu-table-wrap">
+                  {visibleDiffRows.length > 100 ? (
+                    <WorkbenchDataGrid<PlmBaselineDiffRow> label="基线差异" rowData={visibleDiffRows}
+                      defaultColDef={{ sortable: true, filter: true, resizable: true, minWidth: 100 }}
+                      columnDefs={[
+                        { field: 'status', headerName: '差异', cellRenderer: ({ data }: { data: PlmBaselineDiffRow }) => renderDiffStatusBadge(data.status) },
+                        { field: 'sap', headerName: '料号' }, { field: 'name', headerName: '名称' },
+                        { field: 'itemNo', headerName: '行号' },
+                        { headerName: '父级路径', valueGetter: ({ data }) => data?.parentPath?.join(' › ') },
+                        { field: 'fromQty', headerName: '原用量' }, { field: 'toQty', headerName: '目标用量' },
+                        { field: 'unit', headerName: '单位' },
+                        { field: 'fromRev', headerName: '原版本' }, { field: 'toRev', headerName: '目标版本' },
+                      ]} />
+                  ) : <div className="plm-wu-table-wrap">
                     <table className="plm-wu-table" data-plm-baseline-diff-table="true">
                       <thead>
                         <tr>
@@ -366,7 +381,7 @@ function BaselineComparison({
                         {visibleDiffRows.length === 0 ? (
                           <tr>
                             <td colSpan={4} className="plm-empty">
-                              所选版本无差异
+                              <EmptyState title="所选版本无差异" />
                             </td>
                           </tr>
                         ) : (
@@ -399,7 +414,7 @@ function BaselineComparison({
                         )}
                       </tbody>
                     </table>
-                  </div>
+                  </div>}
                 </>
               ) : null}
             </>

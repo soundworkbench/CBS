@@ -1,3 +1,5 @@
+import { errorText } from '../api/feedback';
+import { Textarea } from '@soundworkbench/workbench-kit/patterns';
 import { RdSelect } from '../ui/RdSelect';
 import React, { useEffect, useState } from 'react';
 import { RefreshCw, Save } from 'lucide-react';
@@ -132,7 +134,7 @@ export function PartEngineeringEditor({
         setAuditLogs(res.items ?? []);
         setAuditLoaded(true);
       } catch (err) {
-        setErrorMessage(err instanceof Error ? err.message : '加载审计历史失败');
+        setErrorMessage(errorText(err, '加载审计历史失败'));
       } finally {
         setAuditLoading(false);
       }
@@ -173,7 +175,7 @@ export function PartEngineeringEditor({
       }
       setSavedNotice('已加载最新工程主数据版本');
     } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : '刷新最新数据失败');
+      setErrorMessage(errorText(err, '刷新最新数据失败'));
     } finally {
       setReloading(false);
     }
@@ -245,7 +247,7 @@ export function PartEngineeringEditor({
         err instanceof PartMasterApiError
           ? err.details
           : ((err as any)?.details as Record<string, unknown> | undefined);
-      const message = err instanceof Error ? err.message : '保存工程属性失败';
+      const message = errorText(err, '保存工程属性失败');
 
       if (status === 409) {
         setConflictInfo({
@@ -367,7 +369,7 @@ export function PartEngineeringEditor({
 
         <div>
           <label htmlFor="pm-eng-spec" style={LABEL_STYLE}>规格说明</label>
-          <textarea
+          <Textarea
             id="pm-eng-spec"
             data-pm-field="spec"
             rows={2}

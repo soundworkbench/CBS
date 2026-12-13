@@ -1,3 +1,6 @@
+import { errorText } from '../api/feedback';
+import { Checkbox } from '@soundworkbench/workbench-kit/patterns';
+import { Textarea } from '@soundworkbench/workbench-kit/patterns';
 import { Overlay } from '../ui/Overlay';
 import React, { useEffect, useState } from 'react';
 import { Check, Download, Tag, X } from 'lucide-react';
@@ -165,7 +168,7 @@ export function CbbTagActionModal({
         onTagged?.(res);
       }
     } catch (err: any) {
-      setErrorMsg(err?.message || 'CBB 认领回标失败');
+      setErrorMsg(errorText(err, 'CBB 认领回标失败'));
     } finally {
       setBusy(false);
     }
@@ -182,7 +185,7 @@ export function CbbTagActionModal({
       triggerJsonDownload(payload);
       onExported?.(payload);
     } catch (err: any) {
-      setErrorMsg(err?.message || '导出标准 CBB 清单失败');
+      setErrorMsg(errorText(err, '导出标准 CBB 清单失败'));
     } finally {
       setExporting(false);
     }
@@ -266,11 +269,10 @@ export function CbbTagActionModal({
                     return (
                       <tr key={item.sapCode}>
                         <td style={TD_STYLE}>
-                          <input
-                            type="checkbox"
+                          <Checkbox
                             aria-label={`选择 ${item.sapCode}`}
                             checked={checked}
-                            onChange={() => toggleCode(item.sapCode)}
+                            onCheckedChange={() => toggleCode(item.sapCode)}
                           />
                         </td>
                         <td style={{ ...TD_STYLE, fontFamily: 'monospace', fontSize: 12 }}>
@@ -380,7 +382,7 @@ export function CbbTagActionModal({
             <span style={{ fontSize: 12, color: DRAFT_EBOM_TOKENS.textSecondary }}>
               CBB 复用备注（写入审计与版本履历）
             </span>
-            <textarea
+            <Textarea
               aria-label="CBB 复用备注"
               rows={2}
               placeholder="说明适用场景、替代建议或平台评审结论"

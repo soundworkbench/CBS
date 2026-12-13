@@ -1,3 +1,4 @@
+import { Textarea } from '@soundworkbench/workbench-kit/patterns';
 import { RdSelect } from '../ui/RdSelect';
 import React, { useMemo, useState } from 'react';
 import {
@@ -196,7 +197,7 @@ export const DrawingAnnotations: React.FC<DrawingAnnotationsProps> = ({
             <label style={LABEL_STYLE} htmlFor="drawing-markup-comment">
               详细说明
             </label>
-            <textarea
+            <Textarea
               id="drawing-markup-comment"
               data-testid="markup-comment-input"
               rows={2}

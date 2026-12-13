@@ -1,3 +1,4 @@
+import { errorText } from '../api/feedback';
 import { Skeleton } from '../ui/WorkbenchDensity';
 import { WORKBOX_SOURCE_LABELS, isWorkboxSource, type WorkboxSource } from '../../shared/workbox/index.js';
 import { TabList } from '../ui/TabList';
@@ -157,7 +158,7 @@ export function WorkboxView({
       setEditingDelegation(null);
       await loadWorkbox();
     } catch (err) {
-      setDrawerError(err instanceof Error ? err.message : '保存代理转签配置失败');
+      setDrawerError(errorText(err, '保存代理转签配置失败'));
     } finally {
       setSubmitting(false);
     }
@@ -173,7 +174,7 @@ export function WorkboxView({
       );
       await loadWorkbox();
     } catch (err) {
-      setError(err instanceof Error ? err.message : '撤销代理转签失败');
+      setError(errorText(err, '撤销代理转签失败'));
     } finally {
       setRevokingId(null);
     }

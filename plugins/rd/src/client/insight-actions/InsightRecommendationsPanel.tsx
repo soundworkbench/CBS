@@ -1,3 +1,4 @@
+import { errorText } from '../api/feedback';
 import { TabList } from '../ui/TabList';
 import React, { useEffect, useLayoutEffect, useState } from 'react';
 import { RefreshCw, Search, Wifi, WifiOff } from 'lucide-react';
@@ -89,7 +90,7 @@ export function InsightRecommendationsPanel({
       setCountsByType(data.countsByType);
       setCountsByStatus(data.countsByStatus);
     }, (err: unknown) => {
-      if (current) setErrorMsg(err instanceof Error ? err.message : '加载研发洞察行动建议失败');
+      if (current) setErrorMsg(errorText(err, '加载研发洞察行动建议失败'));
     }).finally(() => {
       if (current) setLoading(false);
     });
@@ -120,7 +121,7 @@ export function InsightRecommendationsPanel({
       onToast?.(res.message);
       refreshList();
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : '刷新扫描建议失败');
+      setErrorMsg(errorText(err, '刷新扫描建议失败'));
     } finally {
       setScanning(false);
     }
@@ -146,7 +147,7 @@ export function InsightRecommendationsPanel({
       onToast?.(msg);
       refreshList();
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : '采纳并转化失败');
+      setErrorMsg(errorText(err, '采纳并转化失败'));
     } finally {
       setBusyId(null);
     }
@@ -168,7 +169,7 @@ export function InsightRecommendationsPanel({
       onToast?.(msg);
       refreshList();
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : '暂缓操作失败');
+      setErrorMsg(errorText(err, '暂缓操作失败'));
     } finally {
       setBusyId(null);
     }
@@ -190,7 +191,7 @@ export function InsightRecommendationsPanel({
       onToast?.(msg);
       refreshList();
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : '忽略操作失败');
+      setErrorMsg(errorText(err, '忽略操作失败'));
     } finally {
       setBusyId(null);
     }
@@ -211,7 +212,7 @@ export function InsightRecommendationsPanel({
       onToast?.(msg);
       refreshList();
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : '重新打开失败');
+      setErrorMsg(errorText(err, '重新打开失败'));
     } finally {
       setBusyId(null);
     }

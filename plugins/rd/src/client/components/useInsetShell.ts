@@ -1,3 +1,4 @@
+import { useViewer } from '../viewer';
 import { useLayoutEffect, useState } from 'react';
 import type { APIClientLike } from '@nocobase/client';
 import { RD_SHELL_DOMAIN, rdSettingsNavigation } from '../../shared/shell-domain';
@@ -118,11 +119,12 @@ function hasNavigation(payload: unknown, canManageAccess: boolean) {
 // viewerKey 是宿主的不透明标识。只在当前会话和插槽内使用已过滤的响应，不缓存到注册表。
 export function useShellNavigation(slot: HTMLElement | null, apiClient: APIClientLike | null, userId?: string) {
   const profile = useWorkbenchCapabilities();
+  const viewer = useViewer();
   const [confirmed, setConfirmed] = useState(false);
 
   useLayoutEffect(() => {
     setConfirmed(false);
-    if (!slot || !apiClient?.request || !profile.userId || profile.userId !== userId) return;
+    if (viewer || !slot || !apiClient?.request || !profile.userId || profile.userId !== userId) return;
     let active = true;
     async function check(client: APIClientLike) {
       try {
@@ -136,7 +138,9 @@ export function useShellNavigation(slot: HTMLElement | null, apiClient: APIClien
     }
     void check(apiClient);
     return () => { active = false; };
-  }, [slot, apiClient, profile, userId]);
+  }, [slot, apiClient, profile, userId, viewer]);
 
+  if (viewer) return Boolean(slot && profile.userId === viewer.viewerKey &&
+    hasNavigation(viewer.bootstrap, profile.capabilities.canManageAccess));
   return Boolean(slot && confirmed);
 }

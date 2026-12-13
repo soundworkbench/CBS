@@ -1,3 +1,4 @@
+import { canceled } from '../api/feedback';
 import { useEffect, useMemo } from 'react';
 import type { APIClientLike } from '@nocobase/client';
 import type {
@@ -121,6 +122,7 @@ async function requestInsightAction<T>(
       });
       return unwrapData<T>(res.data);
     } catch (err: any) {
+      if (canceled(err)) throw err;
       const status = Number(err?.response?.status ?? err?.status ?? 500);
       const { code, message } = extractApiError(
         status,

@@ -1,3 +1,4 @@
+import { errorText } from '../api/feedback';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import type {
@@ -79,7 +80,7 @@ export function DraftEbomEditorView({
       setListData(res);
       setSelectedId((prev) => prev ?? res.items[0]?.id ?? null);
     } catch (err: any) {
-      setErrorMsg(err?.message || '加载 NPI 草稿 BOM 列表失败');
+      setErrorMsg(errorText(err, '加载 NPI 草稿 BOM 列表失败'));
     } finally {
       setLoadingList(false);
     }
@@ -96,7 +97,7 @@ export function DraftEbomEditorView({
         setDetail(res);
       } catch (err: any) {
         if (reqSeq !== detailReqSeqRef.current) return;
-        setErrorMsg(err?.message || '加载草稿 BOM 明细失败');
+        setErrorMsg(errorText(err, '加载草稿 BOM 明细失败'));
       } finally {
         if (reqSeq === detailReqSeqRef.current) {
           setLoadingDetail(false);
@@ -135,7 +136,7 @@ export function DraftEbomEditorView({
       setSelectedId(created.id);
       await refreshActive(created.id);
     } catch (err: any) {
-      setErrorMsg(err?.message || '新建草稿 BOM 失败');
+      setErrorMsg(errorText(err, '新建草稿 BOM 失败'));
     } finally {
       setBusy(false);
     }
@@ -154,7 +155,7 @@ export function DraftEbomEditorView({
       setAddParentRowId(null);
       await refreshActive(detail.bom.id);
     } catch (err: any) {
-      setErrorMsg(err?.message || '新增 BOM 行失败');
+      setErrorMsg(errorText(err, '新增 BOM 行失败'));
     } finally {
       setBusy(false);
     }
@@ -179,7 +180,7 @@ export function DraftEbomEditorView({
       setEditingRowId(null);
       await refreshActive(detail.bom.id);
     } catch (err: any) {
-      setErrorMsg(err?.message || '保存行内编辑失败');
+      setErrorMsg(errorText(err, '保存行内编辑失败'));
     } finally {
       setBusy(false);
     }
@@ -194,7 +195,7 @@ export function DraftEbomEditorView({
       setPendingDeleteRow(null);
       await refreshActive(detail.bom.id);
     } catch (err: any) {
-      setErrorMsg(err?.message || '删除草稿行失败');
+      setErrorMsg(errorText(err, '删除草稿行失败'));
     } finally {
       setBusy(false);
     }
@@ -234,7 +235,7 @@ export function DraftEbomEditorView({
       });
       await refreshActive(detail.bom.id);
     } catch (err: any) {
-      setErrorMsg(err?.message || '调整排序失败');
+      setErrorMsg(errorText(err, '调整排序失败'));
     } finally {
       setBusy(false);
     }
@@ -254,7 +255,7 @@ export function DraftEbomEditorView({
       setEditingRowId(null);
       await refreshActive(detail.bom.id);
     } catch (err: any) {
-      setErrorMsg(err?.message || '冻结阶段基线失败');
+      setErrorMsg(errorText(err, '冻结阶段基线失败'));
     } finally {
       setBusy(false);
     }

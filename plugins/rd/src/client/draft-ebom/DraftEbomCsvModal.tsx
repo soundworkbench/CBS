@@ -1,3 +1,6 @@
+import { errorText } from '../api/feedback';
+import { Checkbox } from '@soundworkbench/workbench-kit/patterns';
+import { Textarea } from '@soundworkbench/workbench-kit/patterns';
 import { Overlay } from '../ui/Overlay';
 import React, { useState } from 'react';
 import { FileSpreadsheet, Upload, X } from 'lucide-react';
@@ -85,7 +88,7 @@ export function DraftEbomCsvModal({
       });
       setPreview(res);
     } catch (err: any) {
-      setErrorMsg(err?.message || 'CSV 解析预览失败');
+      setErrorMsg(errorText(err, 'CSV 解析预览失败'));
     } finally {
       setBusy(false);
     }
@@ -110,7 +113,7 @@ export function DraftEbomCsvModal({
       onApplied?.(res);
       onClose();
     } catch (err: any) {
-      setErrorMsg(err?.message || 'CSV 落库失败');
+      setErrorMsg(errorText(err, 'CSV 落库失败'));
     } finally {
       setBusy(false);
     }
@@ -198,11 +201,10 @@ export function DraftEbomCsvModal({
                 cursor: 'pointer',
               }}
             >
-              <input
-                type="checkbox"
+              <Checkbox
                 checked={replaceExisting}
-                onChange={(e) => {
-                  setReplaceExisting(e.target.checked);
+                onCheckedChange={(next) => {
+                  setReplaceExisting(next === true);
                   setPreview(null);
                 }}
               />
@@ -210,7 +212,7 @@ export function DraftEbomCsvModal({
             </label>
           </div>
 
-          <textarea
+          <Textarea
             aria-label="CSV BOM 文本"
             rows={7}
             placeholder="粘贴 OrCAD / Altium / SolidWorks 导出的 CSV（支持 Item,Parent,SAP,TempCode,Name,Spec,Qty,Unit,RefDes,Category,Notes）"

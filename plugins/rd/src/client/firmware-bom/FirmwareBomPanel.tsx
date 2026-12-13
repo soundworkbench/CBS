@@ -1,3 +1,4 @@
+import { errorText } from '../api/feedback';
 import { RdSelect } from '../ui/RdSelect';
 import { TabList } from '../ui/TabList';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
@@ -125,7 +126,7 @@ export function FirmwareBomPanel({
       setCountsByState(res.countsByState);
       setTargetMcus(res.targetMcus);
     } catch (err) {
-      setArchiveError(err instanceof Error ? err.message : '加载固件归档库失败');
+      setArchiveError(errorText(err, '加载固件归档库失败'));
     } finally {
       setLoadingArchive(false);
     }
@@ -145,7 +146,7 @@ export function FirmwareBomPanel({
         setProductBom(res);
       } catch (err) {
         if (reqSeq !== bomRequestSeqRef.current) return;
-        setMatrixError(err instanceof Error ? err.message : '查询整机软硬配套软件 BOM 失败');
+        setMatrixError(errorText(err, '查询整机软硬配套软件 BOM 失败'));
       } finally {
         if (reqSeq === bomRequestSeqRef.current) {
           setLoadingMatrix(false);
@@ -206,7 +207,7 @@ export function FirmwareBomPanel({
       onToast?.(input.id ? '固件归档已更新' : '新固件归档已创建');
       await loadFirmwares();
     } catch (err) {
-      setModalError(err instanceof Error ? err.message : '保存固件归档失败');
+      setModalError(errorText(err, '保存固件归档失败'));
     } finally {
       setSavingFw(false);
     }
@@ -225,7 +226,7 @@ export function FirmwareBomPanel({
       );
       await loadFirmwares();
     } catch (err) {
-      setArchiveError(err instanceof Error ? err.message : '固件状态流转失败');
+      setArchiveError(errorText(err, '固件状态流转失败'));
     }
   };
 
@@ -255,7 +256,7 @@ export function FirmwareBomPanel({
       }
       await loadCompatProducts();
     } catch (err) {
-      setMatrixError(err instanceof Error ? err.message : '删除配套关系失败');
+      setMatrixError(errorText(err, '删除配套关系失败'));
     } finally {
       setSavingCompat(false);
     }

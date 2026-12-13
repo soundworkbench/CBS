@@ -1,6 +1,8 @@
 import React from 'react';
-import * as Select from '@radix-ui/react-select';
-import { Check, ChevronDown } from 'lucide-react';
+import { Root as FormSelect } from '@radix-ui/react-select';
+import {
+  Select, SelectTrigger, SelectContent, SelectValue, SelectItem, SelectLabel, SelectGroup, SelectPortal,
+} from '@soundworkbench/workbench-kit/patterns';
 
 type Value = string | number;
 type Option = { value: Value; label: React.ReactNode; disabled?: boolean };
@@ -22,6 +24,7 @@ export function RdSelect({
   const button = React.useRef<HTMLButtonElement>(null);
   const pending = React.useRef<string | null>(null);
   const [dialog, setDialog] = React.useState<HTMLElement | null>(null);
+  const [inForm, setInForm] = React.useState(false);
   const [local, setLocal] = React.useState(defaultValue);
   const [open, setOpen] = React.useState(false);
   const items = options.flatMap(option => 'group' in option ? option.options : [option]);
@@ -31,8 +34,9 @@ export function RdSelect({
   const selected = String(current?.value ?? '');
 
   React.useLayoutEffect(() => {
+    setInForm(Boolean(button.current?.form));
     setDialog(button.current?.closest<HTMLElement>('[role="dialog"], dialog[open]') ?? null);
-  }, []);
+  }, [form]);
 
   React.useEffect(() => {
     if (disabled) setOpen(false);
@@ -59,21 +63,22 @@ export function RdSelect({
     if (value === undefined) setLocal(next);
     onValueChange?.(next);
   }
+  // Forms need Radix's validation, reset and change event integration.
+  const Root = inForm || required ? FormSelect : Select;
   function renderItem(option: Option) {
     const raw = String(option.value);
     return (
-      <Select.Item key={raw} value={raw || clearKey} disabled={option.disabled} data-value={raw}
+      <SelectItem key={raw} value={raw || clearKey} disabled={option.disabled} data-value={raw}
         aria-selected={selected === raw}>
-        <Select.ItemText>{option.label}</Select.ItemText>
-        {selected === raw && <Check size={16} aria-hidden />}
-      </Select.Item>
+        {option.label}
+      </SelectItem>
     );
   }
 
   // Mount outside the scrolling panel, but inside the nearest dialog's
   // theme, transformed containing block and focus scope.
   const content = (
-    <Select.Content data-slot="select-content" data-rd-select-content="" position="popper"
+    <SelectContent data-slot="select-content" data-rd-select-content="" position="popper"
       align="start" sideOffset={4} aria-labelledby={trigger.id ?? id}
       avoidCollisions collisionBoundary={dialog ?? undefined} collisionPadding={8} sticky="always"
       onCloseAutoFocus={event => {
@@ -83,39 +88,34 @@ export function RdSelect({
       }}
       style={{
         minWidth: 'min(var(--radix-select-trigger-width), var(--radix-select-content-available-width))',
-        maxWidth: 'var(--radix-select-content-available-width)',
         maxHeight: 'min(320px, var(--radix-select-content-available-height))',
-        overflow: 'hidden',
       }}>
-      <Select.Viewport style={{ minHeight: 0, minWidth: 0 }}>
         {options.map(option => 'group' in option ? (
-          <Select.Group key={option.group}>
-            <Select.Label>{option.group}</Select.Label>
+          <SelectGroup key={option.group}>
+            <SelectLabel>{option.group}</SelectLabel>
             {option.options.map(renderItem)}
-          </Select.Group>
+          </SelectGroup>
         ) : renderItem(option))}
-      </Select.Viewport>
-    </Select.Content>
+    </SelectContent>
   );
 
   return (
-    <span className="sw-select" style={{ display: 'contents' }}
+    <span className="sw-select" data-rd-select=""
       onInvalidCapture={() => button.current?.focus()}>
-      <Select.Root value={selected} onValueChange={choose} form={form} name={name}
+      <Root value={selected} onValueChange={choose} form={form} name={name}
         disabled={disabled} required={required} open={open && !disabled} onOpenChange={setOpen}>
-        <Select.Trigger {...trigger} id={trigger.id ?? id} ref={button}
+        <SelectTrigger {...trigger} id={trigger.id ?? id} ref={button}
           data-slot="select-trigger" data-rd-select-trigger="" data-value={selected} aria-haspopup="listbox">
-          <Select.Value placeholder={current?.label}>{current?.label}</Select.Value>
-          <Select.Icon asChild><ChevronDown size={16} aria-hidden /></Select.Icon>
-        </Select.Trigger>
+          <SelectValue placeholder={current?.label}>{current?.label}</SelectValue>
+        </SelectTrigger>
         {dialog ? (
-          <Select.Portal container={dialog}>
-            <span className="sw-select" data-rd-select-portal="" style={{ display: 'contents' }}>
+          <SelectPortal container={dialog}>
+            <span className="sw-select" data-rd-select-portal="" data-rd-select="">
               {content}
             </span>
-          </Select.Portal>
+          </SelectPortal>
         ) : content}
-      </Select.Root>
+      </Root>
     </span>
   );
 }

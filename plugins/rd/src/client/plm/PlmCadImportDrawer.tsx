@@ -1,3 +1,5 @@
+import { errorText } from '../api/feedback';
+import { Textarea } from '@soundworkbench/workbench-kit/patterns';
 import { RdSelect } from '../ui/RdSelect';
 import React from 'react';
 import { useState, type ChangeEvent, type FormEvent } from 'react';
@@ -94,7 +96,7 @@ export function PlmCadImportDrawer({
         `校验完成：共 ${res.totalRows} 行，匹配 SAP ${res.matchedCount} 行，未建码 ${res.unmatchedCount} 行`,
       );
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'CAD BOM 校验失败');
+      setErrorMsg(errorText(err, 'CAD BOM 校验失败'));
     } finally {
       setAnalyzing(false);
     }
@@ -153,7 +155,7 @@ export function PlmCadImportDrawer({
               </button>
             </div>
           </div>
-          <textarea
+          <Textarea
             id="plmImportCsv"
             className="plm-textarea"
             rows={6}

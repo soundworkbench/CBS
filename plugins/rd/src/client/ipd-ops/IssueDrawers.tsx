@@ -1,3 +1,4 @@
+import { Textarea } from '@soundworkbench/workbench-kit/patterns';
 import { RdSelect } from '../ui/RdSelect';
 import { dismissOverlayFromButton } from '../ui/overlayStack';
 import React from 'react';
@@ -207,7 +208,7 @@ export function IssueCreateDrawer({
         </div>
         <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
           <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>复现步骤 / 现象</span>
-          <textarea
+          <Textarea
             rows={3}
             value={reproSteps}
             onChange={(e) => onReproStepsChange(e.target.value)}
@@ -383,7 +384,7 @@ export function IssueDetailDrawer({
 
           <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
             <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>复现步骤</span>
-            <textarea
+            <Textarea
               aria-label="详情复现步骤"
               rows={3}
               value={reproSteps}
@@ -396,7 +397,7 @@ export function IssueDetailDrawer({
             <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>
               根因分析（Root Cause，关闭 S0/S1 问题必填）
             </span>
-            <textarea
+            <Textarea
               aria-label="详情根因分析"
               rows={4}
               placeholder="填写 8D 根因分析与定位结论…"

@@ -1,3 +1,4 @@
+import { errorText } from '../api/feedback';
 import { TabList } from '../ui/TabList';
 import React, { useCallback, useEffect, useState } from 'react';
 import { Activity, FileText, RefreshCw, ShieldAlert } from 'lucide-react';
@@ -139,7 +140,7 @@ export function DocRmaPilotPanel({
       setTemplates(res.rows);
       setSequences(res.sequences);
     } catch (err) {
-      setErrorBanner(err instanceof Error ? err.message : '加载受控文档模板失败');
+      setErrorBanner(errorText(err, '加载受控文档模板失败'));
     } finally {
       setLoadingDocs(false);
     }
@@ -158,7 +159,7 @@ export function DocRmaPilotPanel({
       setRmaStatusCounts(res.countsByStatus);
       setRmaSeverityCounts(res.countsBySeverity);
     } catch (err) {
-      setErrorBanner(err instanceof Error ? err.message : '加载客诉/RMA 台账失败');
+      setErrorBanner(errorText(err, '加载客诉/RMA 台账失败'));
     } finally {
       setLoadingRma(false);
     }
@@ -180,7 +181,7 @@ export function DocRmaPilotPanel({
       setPilotSummary(listRes.summary);
       setPilotTrend(trendRes);
     } catch (err) {
-      setErrorBanner(err instanceof Error ? err.message : '加载样机试制批次失败');
+      setErrorBanner(errorText(err, '加载样机试制批次失败'));
     } finally {
       setLoadingPilot(false);
     }
@@ -198,7 +199,7 @@ export function DocRmaPilotPanel({
     try {
       await fn();
     } catch (err) {
-      setErrorBanner(err instanceof Error ? err.message : '操作执行失败');
+      setErrorBanner(errorText(err, '操作执行失败'));
     } finally {
       setBusy(false);
     }

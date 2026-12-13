@@ -1,3 +1,4 @@
+import { Textarea } from '@soundworkbench/workbench-kit/patterns';
 import { RdSelect } from '../ui/RdSelect';
 import React, { useState } from 'react';
 import { CheckCircle2, Plus, Trash2 } from 'lucide-react';
@@ -268,7 +269,7 @@ export const DispositionTableSection: React.FC<DispositionTableSectionProps> = (
 
           <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
             处置说明 / 防爆安全评估（防爆机型 WIP 或 Stock 选择原样使用时必填）
-            <textarea
+            <Textarea
               data-testid="disp-input-notes"
               rows={2}
               value={draftForm.notes}

@@ -1,3 +1,4 @@
+import { errorText } from '../../api/feedback';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   fetchPlmReleasePkgFileBlob,
@@ -195,7 +196,7 @@ export function PlmVaultPanel({
       })
       .catch((err) => {
         if (seq !== requestSeqRef.current) return;
-        setPageError(err instanceof Error ? err.message : '受控电子仓检索失败，请重试');
+        setPageError(errorText(err, '受控电子仓检索失败，请重试'));
       })
       .finally(() => {
         if (seq === requestSeqRef.current) {
@@ -285,7 +286,7 @@ export function PlmVaultPanel({
       const res = await fetchPlmVaultHistory(docMasterId);
       setHistoryMap((prev) => ({ ...prev, [docMasterId]: res }));
     } catch (err) {
-      onToast?.(err instanceof Error ? err.message : '加载版本链历史失败');
+      onToast?.(errorText(err, '加载版本链历史失败'));
     } finally {
       setHistoryLoadingMaster(null);
     }
@@ -297,7 +298,7 @@ export function PlmVaultPanel({
       const { blob } = await fetchPlmVaultFileBlob(file.fileId, false);
       triggerBlobDownload(blob, file.fileName);
     } catch (err) {
-      onToast?.(err instanceof Error ? err.message : '文件下载失败');
+      onToast?.(errorText(err, '文件下载失败'));
     } finally {
       setBusyFileId(null);
     }
@@ -324,7 +325,7 @@ export function PlmVaultPanel({
           : `已完成完整性核验并下载受控文件 ${outName}`,
       );
     } catch (err) {
-      onToast?.(err instanceof Error ? err.message : '下载水印受控文件失败');
+      onToast?.(errorText(err, '下载水印受控文件失败'));
     } finally {
       setBusyPkgNo(null);
     }
@@ -368,7 +369,7 @@ export function PlmVaultPanel({
       if (err instanceof PlmApiError && err.status === 403 && err.code === 'SOD_VIOLATION') {
         setSodReleaseTarget({ file, message: err.message });
       } else {
-        onToast?.(err instanceof Error ? err.message : '状态切换失败');
+        onToast?.(errorText(err, '状态切换失败'));
       }
     } finally {
       setBusyFileId(null);

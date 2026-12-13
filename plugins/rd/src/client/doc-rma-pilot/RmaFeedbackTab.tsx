@@ -1,3 +1,4 @@
+import { Textarea } from '@soundworkbench/workbench-kit/patterns';
 import { RdSelect } from '../ui/RdSelect';
 import React, { useState } from 'react';
 import { ArrowUpRight, Link2, Plus, ShieldAlert } from 'lucide-react';
@@ -268,7 +269,7 @@ export function RmaFeedbackTab({
             </div>
             <div style={{ gridColumn: '1 / -1' }}>
               <label style={LABEL_STYLE}>故障现象描述 *</label>
-              <textarea
+              <Textarea
                 aria-label="故障现象描述"
                 required
                 rows={3}

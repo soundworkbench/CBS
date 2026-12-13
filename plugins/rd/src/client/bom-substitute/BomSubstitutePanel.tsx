@@ -1,3 +1,4 @@
+import { errorText } from '../api/feedback';
 import { TabList } from '../ui/TabList';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Lock, Plus, RefreshCw } from 'lucide-react';
@@ -106,7 +107,7 @@ export const BomSubstitutePanel: React.FC<BomSubstitutePanelProps> = ({
         setAudits(auditRes.items);
       } catch (err) {
         if (reqId !== requestSeqRef.current) return;
-        setErrorBanner(err instanceof Error ? err.message : '加载替代料数据失败');
+        setErrorBanner(errorText(err, '加载替代料数据失败'));
       } finally {
         if (reqId === requestSeqRef.current) {
           setLoading(false);
@@ -136,7 +137,7 @@ export const BomSubstitutePanel: React.FC<BomSubstitutePanelProps> = ({
       });
       await loadAll();
     } catch (err) {
-      setErrorBanner(err instanceof Error ? err.message : '更新替代料状态失败');
+      setErrorBanner(errorText(err, '更新替代料状态失败'));
     }
   };
 
@@ -149,7 +150,7 @@ export const BomSubstitutePanel: React.FC<BomSubstitutePanelProps> = ({
       });
       await loadAll();
     } catch (err) {
-      setErrorBanner(err instanceof Error ? err.message : '移除替代料失败');
+      setErrorBanner(errorText(err, '移除替代料失败'));
     }
   };
 

@@ -1,3 +1,5 @@
+import { errorText } from '../api/feedback';
+import { Checkbox } from '@soundworkbench/workbench-kit/patterns';
 import { RdSelect } from '../ui/RdSelect';
 import { dismissOverlayFromButton, requestOverlayDismiss } from '../ui/overlayStack';
 /**
@@ -295,7 +297,7 @@ export function CreateProjectWizard({
       onCreated?.(result, payload);
       onClose();
     } catch (error: unknown) {
-      setSubmitError(error instanceof Error ? error.message : '立项提交失败，请稍后重试。');
+      setSubmitError(errorText(error, '立项提交失败，请稍后重试。'));
     } finally {
       submittingRef.current = false;
       setIsSubmitting(false);
@@ -484,7 +486,7 @@ export function CreateProjectWizard({
                         style={{ ...(locked ? subtleCardStyle : cardSurfaceStyle), display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', padding: '7px 10px', fontSize: '12px', cursor: locked ? 'not-allowed' : 'pointer' }}
                       >
                         <span style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0 }}>
-                          <input type="checkbox" data-testid={`wizard-tailor-checkbox-${node.nodeKey}`} checked={checked} disabled={locked} onChange={() => handleToggleNode(node.nodeKey, locked)} />
+                          <Checkbox data-testid={`wizard-tailor-checkbox-${node.nodeKey}`} checked={checked} disabled={locked} onCheckedChange={() => handleToggleNode(node.nodeKey, locked)} />
                           <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                             <strong>{node.code}</strong> {node.name}
                           </span>

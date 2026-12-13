@@ -1,3 +1,4 @@
+import { errorText } from '../api/feedback';
 import { TabList } from '../ui/TabList';
 import React, { useCallback, useEffect, useState } from 'react';
 import { Layers, PackageCheck, Repeat2 } from 'lucide-react';
@@ -104,7 +105,7 @@ export const EcnImpactPanel: React.FC<EcnImpactPanelProps> = ({
         });
         setDispositions(res.items);
       } catch (err) {
-        setErrorBanner(err instanceof Error ? err.message : '加载四象限库存处置失败');
+        setErrorBanner(errorText(err, '加载四象限库存处置失败'));
       } finally {
         setDispLoading(false);
       }
@@ -117,7 +118,7 @@ export const EcnImpactPanel: React.FC<EcnImpactPanelProps> = ({
       const res = await api.listMassReplaceJobs({ limit: 50 });
       setMassJobs(res.items);
     } catch (err) {
-      setErrorBanner(err instanceof Error ? err.message : '加载批量替料作业单失败');
+      setErrorBanner(errorText(err, '加载批量替料作业单失败'));
     }
   }, [api]);
 
@@ -131,7 +132,7 @@ export const EcnImpactPanel: React.FC<EcnImpactPanelProps> = ({
         const res = await api.analyzeImpact({ part_sap_code: target, max_depth: maxDepth });
         setImpactResult(res);
       } catch (err) {
-        setErrorBanner(err instanceof Error ? err.message : '改料影响范围穿透分析失败');
+        setErrorBanner(errorText(err, '改料影响范围穿透分析失败'));
       } finally {
         setImpactLoading(false);
       }
@@ -155,7 +156,7 @@ export const EcnImpactPanel: React.FC<EcnImpactPanelProps> = ({
       await api.upsertDisposition(payload);
       await loadDispositions();
     } catch (err) {
-      setErrorBanner(err instanceof Error ? err.message : '保存四象限库存处置失败');
+      setErrorBanner(errorText(err, '保存四象限库存处置失败'));
     } finally {
       setDispSubmitting(false);
     }
@@ -184,7 +185,7 @@ export const EcnImpactPanel: React.FC<EcnImpactPanelProps> = ({
       });
       await loadDispositions();
     } catch (err) {
-      setErrorBanner(err instanceof Error ? err.message : '更新库存处置状态失败');
+      setErrorBanner(errorText(err, '更新库存处置状态失败'));
     }
   };
 
@@ -194,7 +195,7 @@ export const EcnImpactPanel: React.FC<EcnImpactPanelProps> = ({
       await api.deleteDisposition({ id: record.id, expected_lock_version: record.lock_version });
       await loadDispositions();
     } catch (err) {
-      setErrorBanner(err instanceof Error ? err.message : '删除库存处置记录失败');
+      setErrorBanner(errorText(err, '删除库存处置记录失败'));
     }
   };
 
@@ -215,7 +216,7 @@ export const EcnImpactPanel: React.FC<EcnImpactPanelProps> = ({
       setMassPreview(res);
       await loadMassJobs();
     } catch (err) {
-      setErrorBanner(err instanceof Error ? err.message : '跨整机批量替料预演失败');
+      setErrorBanner(errorText(err, '跨整机批量替料预演失败'));
     } finally {
       setPreviewLoading(false);
     }
@@ -237,7 +238,7 @@ export const EcnImpactPanel: React.FC<EcnImpactPanelProps> = ({
       setMassExec(res);
       await loadMassJobs();
     } catch (err) {
-      setErrorBanner(err instanceof Error ? err.message : '跨整机批量替料执行失败');
+      setErrorBanner(errorText(err, '跨整机批量替料执行失败'));
     } finally {
       setExecuteLoading(false);
     }

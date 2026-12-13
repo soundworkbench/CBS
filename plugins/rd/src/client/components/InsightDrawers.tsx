@@ -1,3 +1,5 @@
+import { errorText } from '../api/feedback';
+import { Textarea } from '@soundworkbench/workbench-kit/patterns';
 import { RdSelect } from '../ui/RdSelect';
 import React, { useEffect, useState, type FormEvent } from 'react';
 import type {
@@ -115,7 +117,7 @@ export function InsightRemediationDrawer({
         resolutionNote: resolutionNote.trim(),
       });
     } catch (err) {
-      setErrMsg(err instanceof Error ? err.message : '保存整改记录失败');
+      setErrMsg(errorText(err, '保存整改记录失败'));
     } finally {
       setSaving(false);
     }
@@ -236,7 +238,7 @@ export function InsightRemediationDrawer({
 
         <div className="plm-field" style={{ marginTop: 8 }}>
           <label htmlFor="insightResolutionNote">整改与复核记录</label>
-          <textarea
+          <Textarea
             id="insightResolutionNote"
             className="plm-textarea"
             rows={3}
@@ -308,7 +310,7 @@ export function InsightCreateDrawer({ onCreate, onCancel }: InsightCreateDrawerP
         suggestedAction: suggestedAction.trim() || undefined,
       });
     } catch (err) {
-      setErrMsg(err instanceof Error ? err.message : '登记问题失败');
+      setErrMsg(errorText(err, '登记问题失败'));
     } finally {
       setSubmitting(false);
     }
@@ -417,7 +419,7 @@ export function InsightCreateDrawer({ onCreate, onCancel }: InsightCreateDrawerP
 
       <div className="plm-field">
         <label htmlFor="newInsightDesc">问题描述</label>
-        <textarea
+        <Textarea
           id="newInsightDesc"
           className="plm-textarea"
           rows={3}
@@ -429,7 +431,7 @@ export function InsightCreateDrawer({ onCreate, onCancel }: InsightCreateDrawerP
 
       <div className="plm-field">
         <label htmlFor="newInsightAction">建议整改动作</label>
-        <textarea
+        <Textarea
           id="newInsightAction"
           className="plm-textarea"
           rows={2}

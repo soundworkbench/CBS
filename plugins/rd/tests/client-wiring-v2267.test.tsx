@@ -535,7 +535,7 @@ describe('v2.2.67 Wave 2 Frontend Unified Mounting & Anti-AI-Slop Guardrails', (
     expect(planTagBtn?.textContent?.trim()).toBe('待绑料号');
 
     // Select-all MUST only select the 1 real SAP CBB (never the unanchored planning asset!)
-    fireEvent.click(container.querySelector<HTMLInputElement>('[data-cbb-select-all="true"]')!);
+    fireEvent.click(container.querySelector<HTMLInputElement>('[data-cbb-select-all="true"]')!.previousElementSibling!);
     expect(container.querySelector('[data-cbb-batch-tag-btn="true"]')?.textContent).toContain('(1)');
 
     fireEvent.click(container.querySelector<HTMLButtonElement>('[data-cbb-row-tag="5016001234"]')!);

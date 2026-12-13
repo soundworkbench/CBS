@@ -116,6 +116,7 @@ export function ProjectsView(props: ProjectsViewProps) {
             aria-selected={projTab === 'list'}
             id={`${tabsId}-list`}
             aria-controls={`${tabsId}-panel`}
+            onMouseEnter={() => void ProjectsListPanel.preload().catch(() => {})}
             data-ptab="list"
             data-state={projTab === 'list' ? 'active' : 'inactive'}
             onClick={() => onChangeProjTab('list')}
@@ -133,7 +134,7 @@ export function ProjectsView(props: ProjectsViewProps) {
           )}
         </TabList>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+        <div className="rd-project-tools">
           {projTab === 'roadmap' && (
             <div className="cs-tabs-pill" ref={rmPill.containerRef}>
               {rmPill.rect.ready && (

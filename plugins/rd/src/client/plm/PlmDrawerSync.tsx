@@ -1,3 +1,4 @@
+import { errorText } from '../api/feedback';
 import React, { type MutableRefObject } from 'react';
 import type {
   PlmBomResponse,
@@ -465,7 +466,7 @@ export function buildPlmDrawerPayload(args: BuildPlmDrawerArgs): PlmDrawerPayloa
               document.body.removeChild(a);
               window.setTimeout(() => URL.revokeObjectURL(url), 1000);
             } catch (err) {
-              onToast?.(err instanceof Error ? err.message : '下载失败');
+              onToast?.(errorText(err, '下载失败'));
             }
           }}
         />

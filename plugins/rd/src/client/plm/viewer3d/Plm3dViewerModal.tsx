@@ -1,3 +1,4 @@
+import { errorText } from '../../api/feedback';
 import React, {
   useCallback,
   useEffect,
@@ -356,7 +357,7 @@ export function Plm3dViewerModal({
       setDraftComment('');
       onToast?.(`已保存 3D 批注 ${res.markup.markupNo}`);
     } catch (err) {
-      onToast?.(err instanceof Error ? err.message : '保存 3D 批注失败');
+      onToast?.(errorText(err, '保存 3D 批注失败'));
     } finally {
       setSavingMarkup(false);
     }
@@ -374,7 +375,7 @@ export function Plm3dViewerModal({
           : `批注 ${markup.markupNo} 已重新打开`,
       );
     } catch (err) {
-      onToast?.(err instanceof Error ? err.message : '更新批注状态失败');
+      onToast?.(errorText(err, '更新批注状态失败'));
     } finally {
       setBusyMarkupNo(null);
     }
@@ -387,7 +388,7 @@ export function Plm3dViewerModal({
       setMarkups((prev) => prev.map((m) => (m.markupNo === res.markup.markupNo ? res.markup : m)));
       onToast?.(`已转为 DVT 质量缺陷 ${res.issue.issueNo}`);
     } catch (err) {
-      onToast?.(err instanceof Error ? err.message : '转为质量缺陷失败');
+      onToast?.(errorText(err, '转为质量缺陷失败'));
     } finally {
       setBusyMarkupNo(null);
     }
@@ -402,7 +403,7 @@ export function Plm3dViewerModal({
       if (selectedMarkupNo === markup.markupNo) setSelectedMarkupNo(null);
       onToast?.(`已删除批注 ${markup.markupNo}`);
     } catch (err) {
-      onToast?.(err instanceof Error ? err.message : '删除批注失败');
+      onToast?.(errorText(err, '删除批注失败'));
     } finally {
       setBusyMarkupNo(null);
     }

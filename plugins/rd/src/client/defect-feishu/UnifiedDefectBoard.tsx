@@ -1,3 +1,4 @@
+import { errorText } from '../api/feedback';
 import { RdSelect } from '../ui/RdSelect';
 import React, { useCallback, useEffect, useState } from 'react';
 import { ArrowRightLeft, CheckCircle2, Link2, RefreshCw, Search } from 'lucide-react';
@@ -92,7 +93,7 @@ export function UnifiedDefectBoard({
         });
         setData(res);
       } catch (err) {
-        setErrorMsg(err instanceof Error ? err.message : '加载统一缺陷台账失败');
+        setErrorMsg(errorText(err, '加载统一缺陷台账失败'));
       } finally {
         setLoading(false);
       }
@@ -117,7 +118,7 @@ export function UnifiedDefectBoard({
       setFeedbackMsg(onDone(res));
       await loadData();
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : '统一缺陷同步操作失败');
+      setErrorMsg(errorText(err, '统一缺陷同步操作失败'));
     } finally {
       setBusyCode(null);
     }

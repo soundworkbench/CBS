@@ -1,3 +1,5 @@
+import { errorText } from '../api/feedback';
+import { Textarea } from '@soundworkbench/workbench-kit/patterns';
 import { RdSelect } from '../ui/RdSelect';
 import { dismissOverlayFromButton } from '../ui/overlayStack';
 import { ScrollableTable } from '../ui/WorkbenchDensity';
@@ -90,7 +92,7 @@ export const TrialAllowlistView: React.FC<TrialAllowlistViewProps> = ({
       setTotal(resp.total);
       setSummary(resp.summary);
     } catch (err) {
-      if (seq === loadSequence.current) setError(err instanceof Error ? err.message : '加载试用白名单失败');
+      if (seq === loadSequence.current) setError(errorText(err, '加载试用白名单失败'));
     } finally {
       if (seq === loadSequence.current) setLoading(false);
     }
@@ -170,7 +172,7 @@ export const TrialAllowlistView: React.FC<TrialAllowlistViewProps> = ({
       refreshAllowlist();
       onMutated?.();
     } catch (err) {
-      setModalError(err instanceof Error ? err.message : '保存白名单条目失败');
+      setModalError(errorText(err, '保存白名单条目失败'));
     } finally {
       setSaving(false);
     }
@@ -198,7 +200,7 @@ export const TrialAllowlistView: React.FC<TrialAllowlistViewProps> = ({
       refreshAllowlist();
       onMutated?.();
     } catch (err) {
-      setError(err instanceof Error ? err.message : '切换白名单状态失败');
+      setError(errorText(err, '切换白名单状态失败'));
     } finally {
       pendingRows.current.delete(entry.id);
       setBusyRows(new Set(pendingRows.current));
@@ -445,7 +447,7 @@ export const TrialAllowlistView: React.FC<TrialAllowlistViewProps> = ({
                 <span style={{ fontWeight: 600, color: AC_TOKENS.textSecondary }}>
                   批量标识清单（每行一条或英文逗号分隔，单次最多 100 条）
                 </span>
-                <textarea
+                <Textarea
                   aria-label="批量标识清单"
                   rows={5}
                   placeholder="每行输入一条企业邮箱、飞书 ID、受控工号或部门名称..."

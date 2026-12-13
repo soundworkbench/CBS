@@ -1,3 +1,4 @@
+import { errorText } from '../api/feedback';
 import React, { lazy, Suspense, useEffect, useState } from 'react';
 import type { PartDocument } from '../../shared/part-selector';
 import { fetchPlmVaultFileBlob } from '../api/workbenchApi';
@@ -27,7 +28,7 @@ export function useVaultAsset(doc: PartDocument | undefined) {
       url = URL.createObjectURL(content);
       setAsset({ url, error: '' });
     }).catch((error: unknown) => {
-      if (active) setAsset({ url: '', error: error instanceof Error ? error.message : '图档暂不可用' });
+      if (active) setAsset({ url: '', error: errorText(error, '图档暂不可用') });
     });
     return () => {
       active = false;

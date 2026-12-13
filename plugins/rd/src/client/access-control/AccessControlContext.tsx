@@ -1,3 +1,4 @@
+import { errorText } from '../api/feedback';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import type { APIClientLike } from '@nocobase/client';
 import {
@@ -83,7 +84,7 @@ export const AccessControlProvider: React.FC<AccessControlProviderProps> = ({
       // Fail-closed: clear profile to read-only capabilities on any error
       setProfile(null);
       setLoaded(true);
-      setError(err instanceof Error ? err.message : '无法加载当前用户角色能力');
+      setError(errorText(err, '无法加载当前用户角色能力'));
     } finally {
       setLoading(false);
     }

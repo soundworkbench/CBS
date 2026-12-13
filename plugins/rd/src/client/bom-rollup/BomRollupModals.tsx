@@ -1,3 +1,5 @@
+import { Checkbox } from '@soundworkbench/workbench-kit/patterns';
+import { Textarea } from '@soundworkbench/workbench-kit/patterns';
 import { RdSelect } from '../ui/RdSelect';
 import { Overlay } from '../ui/Overlay';
 import React, { useState } from 'react';
@@ -171,11 +173,10 @@ export const BomTargetEditModal: React.FC<BomTargetEditModalProps> = ({
           </div>
 
           <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, color: ROLLUP_TOKENS.textPrimary }}>
-            <input
-              type="checkbox"
+            <Checkbox
               aria-label="确认整机基线非采购底价"
               checked={confirmNonProc}
-              onChange={(e) => setConfirmNonProc(e.target.checked)}
+              onCheckedChange={(next) => setConfirmNonProc(next === true)}
             />
             确认该数值为脱敏工程目标参考基线，非真实采购合同底价或财务结算价
           </label>
@@ -392,7 +393,7 @@ export const PartCostEditModal: React.FC<PartCostEditModalProps> = ({
             <span style={{ fontSize: 12, fontWeight: 600, color: ROLLUP_TOKENS.textPrimary }}>
               工程估算说明（选填，不含采购价）
             </span>
-            <textarea
+            <Textarea
               rows={2}
               aria-label="工程估算说明"
               value={notes}
@@ -403,11 +404,10 @@ export const PartCostEditModal: React.FC<PartCostEditModalProps> = ({
           </label>
 
           <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, color: ROLLUP_TOKENS.textPrimary }}>
-            <input
-              type="checkbox"
+            <Checkbox
               aria-label="确认单料参考价非采购底价"
               checked={confirmNonProc}
-              onChange={(e) => setConfirmNonProc(e.target.checked)}
+              onCheckedChange={(next) => setConfirmNonProc(next === true)}
             />
             确认该单价为脱敏工程参考估算，非真实采购合同底价或财务结算价
           </label>

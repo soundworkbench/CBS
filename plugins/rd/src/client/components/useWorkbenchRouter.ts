@@ -1,3 +1,4 @@
+import { useViewer } from '../viewer';
 import { RD_MENU_LABELS, type InsightsSubTab } from '../../shared/shell-domain';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { useAPIClient } from '@nocobase/client';
@@ -567,10 +568,12 @@ export interface WorkbenchCurrentUser {
 export function useWorkbenchCurrentUser(
   apiClient: { request?: (config: Record<string, unknown>) => Promise<any> } | null,
 ): WorkbenchCurrentUser | null {
+  const viewer = useViewer();
   const [currentUser, setCurrentUser] = useState<WorkbenchCurrentUser | null>(null);
 
   useEffect(() => {
     let cancelled = false;
+    if (viewer) return;
     const resolveAuthUser = async () => {
       try {
         let userObj: Record<string, any> | null = null;
@@ -598,7 +601,10 @@ export function useWorkbenchCurrentUser(
     return () => {
       cancelled = true;
     };
-  }, [apiClient]);
+  }, [apiClient, viewer]);
 
-  return currentUser;
+  return viewer ? {
+    id: viewer.viewerKey,
+    isAdmin: viewer.roles.some(role => ['root', 'admin', 'rd_admin'].includes(role)),
+  } : currentUser;
 }

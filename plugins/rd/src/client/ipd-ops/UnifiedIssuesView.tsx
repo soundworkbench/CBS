@@ -1,3 +1,4 @@
+import { errorText } from '../api/feedback';
 import { TabList } from '../ui/TabList';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Plus } from 'lucide-react';
@@ -150,7 +151,7 @@ export function UnifiedIssuesView({
       setData(res);
     } catch (err: any) {
       if (reqId !== requestIdRef.current) return;
-      setErrorMsg(err?.message || '加载研发问题列表失败');
+      setErrorMsg(errorText(err, '加载研发问题列表失败'));
     } finally {
       if (reqId === requestIdRef.current) setLoading(false);
     }
@@ -282,7 +283,7 @@ export function UnifiedIssuesView({
         await loadIssues();
       }
     } catch (err: any) {
-      setDrawerError(err?.message || '登记研发问题失败');
+      setDrawerError(errorText(err, '登记研发问题失败'));
     } finally {
       setBusy(false);
     }
@@ -304,7 +305,7 @@ export function UnifiedIssuesView({
       });
       applyLocalIssueUpdate(updated);
     } catch (err: any) {
-      setDrawerError(err?.message || '保存问题变更失败');
+      setDrawerError(errorText(err, '保存问题变更失败'));
       setDrawerConflict(err?.code === 'VERSION_CONFLICT' || err?.status === 409);
     } finally {
       setBusy(false);
@@ -322,7 +323,7 @@ export function UnifiedIssuesView({
       });
       applyLocalIssueUpdate(res.issue);
     } catch (err: any) {
-      setDrawerError(err?.message || '转 ECR 变更失败');
+      setDrawerError(errorText(err, '转 ECR 变更失败'));
       setDrawerConflict(err?.code === 'VERSION_CONFLICT' || err?.status === 409);
     } finally {
       setBusy(false);

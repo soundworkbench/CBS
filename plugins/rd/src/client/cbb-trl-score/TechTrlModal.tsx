@@ -1,3 +1,4 @@
+import { Textarea } from '@soundworkbench/workbench-kit/patterns';
 import { RdSelect } from '../ui/RdSelect';
 import { Overlay } from '../ui/Overlay';
 import React, { useEffect, useState } from 'react';
@@ -287,7 +288,7 @@ export const TechTrlModal: React.FC<TechTrlModalProps> = ({
           <span style={{ fontSize: '12px', fontWeight: 600, color: CTS_TOKENS.textSecondary }}>
             成熟度验证依据摘要
           </span>
-          <textarea
+          <Textarea
             rows={3}
             data-testid="trl-modal-evidence"
             placeholder="记录实验室样机测试报告编号、现场试点工况或防爆认证阶段依据…"

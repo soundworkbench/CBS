@@ -1,3 +1,4 @@
+import { Checkbox } from '@soundworkbench/workbench-kit/patterns';
 import { ScrollableTable } from '../ui/WorkbenchDensity';
 import React, { useState } from 'react';
 import { MAX_COMPARED_PARTS, operatingTemperature, partKey, PROVIDER_LABELS, type PublicTierPrice, type SelectablePart } from '../../shared/part-selector';
@@ -38,8 +39,8 @@ export function PartCompareModal({ parts, onClose }: { parts: SelectablePart[]; 
   return (
     <PartSelectorDialog title="器件对比" wide onClose={onClose}>
       <label style={s.row}>
-        <input type="checkbox" style={s.checkbox} checked={differencesOnly}
-          onChange={(event) => setDifferencesOnly(event.currentTarget.checked)} />仅看差异项
+        <Checkbox style={s.checkbox} checked={differencesOnly}
+          onCheckedChange={(next) => setDifferencesOnly(next === true)} />仅看差异项
       </label>
       <ScrollableTable label="器件对比表" style={{ ...s.tableWrap, marginTop: 10 }}>
         <table style={s.table}>

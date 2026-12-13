@@ -1,3 +1,4 @@
+import { WorkbenchChart } from '@soundworkbench/workbench-kit';
 import React from 'react';
 import { Button, Card, CardBody } from '../ui/timesheetControls';
 import type { IpdTimesheetSummaryResponse } from '../../shared/ipd-ops/index';
@@ -9,6 +10,7 @@ export interface TimesheetSummaryStripProps {
 }
 
 export function TimesheetSummaryStrip({ period, summary, onRetry }: TimesheetSummaryStripProps) {
+  const [expanded, setExpanded] = React.useState(false);
   const totals = typeof summary === 'object' ? summary : null;
   const metrics = [
     [period === 'week' ? '本周总计工时' : '本月总计工时', totals?.totalHours, 'h'],
@@ -34,6 +36,15 @@ export function TimesheetSummaryStrip({ period, summary, onRetry }: TimesheetSum
           </Card>
         ))}
       </div>
+      {totals && totals.byProject.length > 1 && (
+        <details className="rd-project-chart" onToggle={event => setExpanded(event.currentTarget.open)}>
+          <summary>查看项目工时分布</summary>
+          {expanded && <WorkbenchChart label="各项目总工时" options={{
+            data: totals.byProject,
+            series: [{ type: 'bar', xKey: 'projectName', yKey: 'totalHours', yName: '工时（小时）' }],
+          }} />}
+        </details>
+      )}
       {totals && totals.byProject.length > 0 && (
         <div data-timesheet-project-strip="true" className="flex flex-wrap items-center gap-3">
           <span className="cs-muted">项目归集（{totals.startDate} 至 {totals.endDate}）</span>
