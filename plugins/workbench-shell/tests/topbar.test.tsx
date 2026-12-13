@@ -103,3 +103,39 @@ it('orders business workbenches flat and separates enabling platform domains at 
     .toEqual(['/hub', '/insights', '/planning', '/rd', '/platform']);
   expect(document.querySelectorAll('#sw-workbench-switcher [data-slot="dropdown-menu-separator"]')).toHaveLength(1);
 });
+
+it('filters pending inbox items by authorized workbench using pill buttons with counts', async () => {
+  const user = userEvent.setup();
+  const pendingSession: ShellBootstrap = {
+    ...session,
+    domains: [
+      ...session.domains,
+      { id: 'planning', shortName: 'Planning', group: 'strategy', basePath: '/planning', menus: [] },
+    ],
+    pending: {
+      count: 5,
+      items: [
+        { id: 'rd-1', label: 'Gate review', path: '/rd/projects?status=active', count: 2 },
+        { id: 'plan-1', label: 'Quarterly plan', path: '/planning', count: 3 },
+      ],
+    },
+  };
+  render(<WorkbenchShell session={pendingSession} api={{ search: vi.fn(), signOut: vi.fn(), save: vi.fn() }} location="/rd" />);
+  await user.click(el('.sw-inbox-trigger'));
+
+  // Only "All" and authorized domains with pending items appear (Operations has 0 pending so omitted).
+  const pills = Array.from(document.querySelectorAll<HTMLButtonElement>('.sw-inbox-filters .sw-inbox-pill'));
+  expect(pills.map(p => p.getAttribute('data-filter-domain'))).toEqual(['all', 'rd', 'planning']);
+  expect(pills.map(p => p.textContent?.replace(/\s+/g, ' ').trim())).toEqual(['All5', 'Engineering2', 'Planning3']);
+  expect(document.querySelectorAll('.sw-pending-list li')).toHaveLength(2);
+
+  await user.click(el('.sw-inbox-pill[data-filter-domain="rd"]'));
+  expect(el('.sw-inbox-pill[data-filter-domain="rd"]').getAttribute('aria-pressed')).toBe('true');
+  expect(Array.from(document.querySelectorAll('.sw-pending-list a'), a => a.getAttribute('href'))).toEqual(['/rd/projects?status=active']);
+
+  await user.click(el('.sw-inbox-pill[data-filter-domain="planning"]'));
+  expect(Array.from(document.querySelectorAll('.sw-pending-list a'), a => a.getAttribute('href'))).toEqual(['/planning']);
+
+  await user.click(el('.sw-inbox-pill[data-filter-domain="all"]'));
+  expect(document.querySelectorAll('.sw-pending-list li')).toHaveLength(2);
+});

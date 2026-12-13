@@ -123,6 +123,18 @@ test.describe('Layer 1.3: Cold Reload, Switch Latency, Cache Hit, and Bundle Bud
 
     const warmSamples = await page.evaluate(() => window.__COLD_SAMPLES__);
     expect(warmSamples.blockingLoaderSeen).toBe(0);
+    const swrCacheAudit = await page.evaluate(() => {
+      const raw = window.sessionStorage.getItem('sw.shell.bootstrap.swr.v1');
+      const token = window.localStorage.getItem('NOCOBASE_TOKEN') || '';
+      return {
+        hasCache: Boolean(raw),
+        leaksToken: Boolean(raw && token && raw.includes(token)),
+        hasHashedFingerprint: Boolean(raw && /"fp":"[0-9a-f]{64}"/.test(raw)),
+      };
+    });
+    expect(swrCacheAudit.hasCache, 'Warm reload should populate sessionStorage SWR cache').toBe(true);
+    expect(swrCacheAudit.leaksToken, 'SWR cache must never persist plaintext token').toBe(false);
+    expect(swrCacheAudit.hasHashedFingerprint, 'SWR cache must bind to 64-hex SHA-256 credential fingerprint').toBe(true);
     expect(navTiming.shellVisibleMs, 'Expected non-zero shellVisibleMs').toBeGreaterThan(0);
     expect(navTiming.shellVisibleMs, `Warm reload shellVisibleMs=${navTiming.shellVisibleMs}`).toBeLessThan(1500);
     expect(warmWallMs, `Warm reload wall-clock=${warmWallMs}`).toBeLessThan(4000);

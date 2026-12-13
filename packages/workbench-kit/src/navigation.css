@@ -16,9 +16,6 @@
 .sw-sidebar-nav .sw-nav-row svg {
   color: var(--muted-foreground, var(--sw-muted-text));
 }
-.sw-sidebar-nav .sw-nav-row[aria-expanded="true"] .sw-nav-chevron {
-  transform: rotate(90deg);
-}
 .sw-sidebar-nav .sw-nav-row[data-active="true"],
 .sw-sidebar-nav .sw-nav-children a[aria-current="page"] {
   background: var(--sw-accent-soft, var(--sidebar-accent));

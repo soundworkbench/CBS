@@ -142,8 +142,22 @@
 .sw-shell-root .sw-drawer[data-state="open"] { animation: sw-drawer-in 170ms ease-out; }
 @keyframes sw-drawer-in { from { transform: translateX(100%); } to { transform: translateX(0); } }
 @media (prefers-reduced-motion: reduce) { .sw-shell-root .sw-drawer[data-state="open"] { animation: none; } }
-.sw-shell-root .sw-drawer-title { display: flex; align-items: center; justify-content: space-between; padding: 15px 18px; border-bottom: 1px solid var(--sw-border); }
+.sw-shell-root .sw-drawer-title { display: flex; align-items: center; justify-content: space-between; padding: 15px 18px; border-bottom: 1px solid var(--border, var(--sw-border)); }
 .sw-shell-root .sw-drawer-title h2 { font-size: 17px; margin: 0; }
+.sw-shell-root .sw-inbox-filters {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
+  padding: 10px 14px; border-bottom: 1px solid var(--border, var(--sw-border));
+}
+.sw-shell-root .sw-inbox-pill {
+  height: 28px; padding: 0 10px; border-radius: 9999px; font-size: 12px; line-height: 16px; gap: 6px;
+}
+.sw-shell-root .sw-inbox-pill-count {
+  border-radius: 9999px; padding: 0 6px; font-size: 11px; line-height: 16px;
+}
+.sw-shell-root .sw-inbox-pill[data-variant="default"] .sw-inbox-pill-count {
+  background: color-mix(in srgb, var(--primary-foreground, var(--sw-surface)) 20%, transparent);
+  color: var(--primary-foreground, var(--sw-surface));
+}
 .sw-shell-root .sw-pending-list { list-style: none; margin: 0; padding: 12px; }
 .sw-shell-root .sw-profile { right: 0; width: 228px; padding: 14px; }
 .sw-shell-root .sw-profile strong { display: block; overflow-wrap: anywhere; margin-bottom: 12px; }

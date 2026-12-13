@@ -11,11 +11,52 @@ import { chunkDir, declaredArchive, limits, localMember, memberText, notice, sha
 const root = fileURLToPath(new URL('..', import.meta.url));
 const require = createRequire(import.meta.url);
 const scratch = /(^|\/)(?:\.autoloop-[^/]*|\.npm-cache|node_modules|dist)(\/|$)/;
-export function checkSource(file, text) {
+const CS_ZERO_TOLERANCE = /^(?:packages\/workbench-kit|plugins\/workbench-shell|plugins\/hub)\//;
+const CS_TOKEN_RE = /--cs-[a-zA-Z0-9_-]*/g;
+const ENTERPRISE_GRID_CHART_RE = /(?:(?:import|from)\s+['"]|(?:require|import)\(\s*['"])(?:ag-grid-enterprise|ag-charts-enterprise)(?:['"/])/;
+const UI_STANDARDS_DOC = 'docs/ui-standards.md';
+const UI_STANDARDS_REQUIRED_TERMS = ['TanStack Table', 'AG Grid', 'shadcn', 'AG Charts'];
+
+export const csTokenBaseline = JSON.parse(
+  readFileSync(fileURLToPath(new URL('./cs-token-baseline.json', import.meta.url)), 'utf8'),
+);
+
+export function checkUiStandardsDoc(repoRoot = root) {
+  const problems = [];
+  for (const file of Object.keys(csTokenBaseline)) {
+    if (CS_ZERO_TOLERANCE.test(file)) {
+      problems.push('scripts/cs-token-baseline.json: zero-tolerance path must not be baselined (' + file + ')');
+    }
+  }
+  const docPath = resolve(repoRoot, UI_STANDARDS_DOC);
+  if (!existsSync(docPath)) {
+    problems.push(UI_STANDARDS_DOC + ': missing UI standards policy document');
+    return problems;
+  }
+  const docText = readFileSync(docPath, 'utf8');
+  for (const term of UI_STANDARDS_REQUIRED_TERMS) {
+    if (!docText.includes(term)) {
+      problems.push(UI_STANDARDS_DOC + ': missing table/chart selection redline term (' + term + ')');
+    }
+  }
+  return problems;
+}
+
+export function checkSource(file, text, baseline = csTokenBaseline) {
   if (scratch.test(file)) return [];
   const hits = new Set(inspect(text).map(rule => 'privacy/' + rule));
   if (!/^(?:plugins|packages)\/[^/]+\/src\/.*\.(?:[cm]?[jt]sx?|css|scss|less)$/.test(file) ||
       /(?:\/__tests__\/|\.(?:test|spec)\.)/.test(file)) return [...hits];
+  const csMatches = text.match(CS_TOKEN_RE)?.length ?? 0;
+  if (csMatches > 0) {
+    if (CS_ZERO_TOLERANCE.test(file)) {
+      hits.add('legacy-cs-token');
+    } else {
+      const limit = Object.prototype.hasOwnProperty.call(baseline, file) ? baseline[file] : 0;
+      if (csMatches > limit) hits.add('legacy-cs-token');
+    }
+  }
+  if (ENTERPRISE_GRID_CHART_RE.test(text)) hits.add('ui-standards/enterprise-grid-chart');
   if (!/(?:^|[/.])(?:tokens?|theme)(?:[/.]|$)/i.test(file)) {
     for (const line of text.split('\n')) {
       if (/#(?:[\da-f]{3,4}|[\da-f]{6}|[\da-f]{8})\b/i.test(line) &&
@@ -142,6 +183,7 @@ export function guard() {
     const slug = dir.split('/')[1];
     for (const rule of checkBuiltClient(resolve(root, dir), slug)) errors.push(dir + ': ' + rule);
   }
+  for (const rule of checkUiStandardsDoc(root)) errors.push(rule);
   console.log('Guard: ' + files.length + ' paths in ' + Math.round(performance.now() - start) + ' ms');
   if (errors.length) throw new Error(errors.join('\n'));
 }

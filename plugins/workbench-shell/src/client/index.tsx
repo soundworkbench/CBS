@@ -4,6 +4,7 @@ import type { AxiosInstance, AxiosRequestTransformer } from 'axios';
 import { WorkbenchError, WorkbenchForbidden, WorkbenchLoading } from '@soundworkbench/workbench-kit';
 import styles from '@workbench-shell/style';
 import { maintainTitle } from './document-title';
+import { clearBootstrapCache, readBootstrapCache, writeBootstrapCache } from './bootstrap-cache';
 import { recoverBootstrap, type BootstrapResult, type BootstrapState } from './recovery';
 import { roleMatches, sharedMatches, useHostViewer } from './viewer';
 import { identityPost, restoreCurrentLogin } from './identity-request';
@@ -163,6 +164,7 @@ export function shellApi(client: ApiClient, snapshot = sessionStore({ apiClient:
       await restoreCurrentLogin(client, snapshot);
       return;
     }
+    clearBootstrapCache();
     auth.setToken(null);
     if (!auth.getToken()) auth.setRole?.(null);
     if (!auth.getToken()) auth.setAuthenticator?.(null);
@@ -213,13 +215,17 @@ function BootstrapLoading() {
   </div>;
 }
 
-function ConfirmedShell({ root, host, session, fresh, refresh, children }: React.PropsWithChildren<{
-  root: object; host: ClientHost; session: ShellBootstrap; fresh(): boolean; refresh(): void;
+function ConfirmedShell({ root, host, session, verified, fresh, refresh, children }: React.PropsWithChildren<{
+  root: object; host: ClientHost; session: ShellBootstrap; verified: boolean; fresh(): boolean; refresh(): void;
 }>) {
   const profile = useCurrentUserContext();
-  const owner = useMemo(() => ({}), [session]);
+  const owner = useMemo(() => ({}), [session, verified]);
   useLayoutEffect(() => () => displayIdentity.withdraw(root, owner), [root, owner]);
   useLayoutEffect(() => {
+    if (!verified) {
+      displayIdentity.withdraw(root, owner);
+      return;
+    }
     displayIdentity.publish(root, owner, () => {
       const expected = session.viewerKey;
       const user = profile?.data?.data;
@@ -314,6 +320,11 @@ function mountProvider(host: ClientHost) {
     useLayoutEffect(() => {
       if (managed) return () => displayIdentity.clear(root);
     }, [managed, root]);
+    const [cached, setCached] = useState<{ identity: number; session: ShellBootstrap } | undefined>(() => {
+      if (!identity) return undefined;
+      const hit = readBootstrapCache(host.apiClient.auth);
+      return hit ? { identity, session: hit } : undefined;
+    });
     const [result, setResult] = useState<{ identity: number; scope: string; value: BootstrapResult }>();
     const state: BootstrapState = result?.identity === identity && scope &&
       (result.value.status === 'ready' || result.scope === scope) ? result.value : { status: 'loading' };
@@ -324,14 +335,44 @@ function mountProvider(host: ClientHost) {
     }), [root, identity]);
     const viewer = useHostViewer(host, store.check, identity, pending, guard);
     const session = viewer === 'ready' ? pending : undefined;
-    const retry = () => setResult(undefined);
+    const cachedSession = cached?.identity === identity ? cached.session : undefined;
+    const viewerMismatch = !!(pending && cachedSession && pending.viewerKey !== cachedSession.viewerKey);
+    const cacheInvalidated = !identity ||
+      viewerMismatch ||
+      (pending && viewer === 'failed') ||
+      (state.status !== 'loading' && state.status !== 'ready');
+    const optimisticSession = !cacheInvalidated && cachedSession && scope && !entry &&
+      cachedSession.domains.some(domain => isBusinessDomain(domain) && pathWithin(location, domain.basePath))
+      ? cachedSession : undefined;
+    const retry = () => {
+      clearBootstrapCache();
+      setCached(undefined);
+      setResult(undefined);
+    };
+
+    useLayoutEffect(() => {
+      if (!identity) {
+        clearBootstrapCache();
+        setCached(undefined);
+        return;
+      }
+      if (cacheInvalidated) {
+        clearBootstrapCache();
+        setCached(undefined);
+      }
+    }, [identity, cacheInvalidated]);
 
     useEffect(() => {
       if (!identity || !scope) { setResult(undefined); return; }
       if (state.status !== 'loading') return;
       const controller = new AbortController();
       recoverBootstrap(scopedApi.bootstrap, controller.signal, value => {
-        if (identity === store.check()) setResult({ identity, scope, value });
+        if (identity !== store.check()) return;
+        if (value.status !== 'ready') {
+          clearBootstrapCache();
+          setCached(undefined);
+        }
+        setResult({ identity, scope, value });
       });
       return () => controller.abort();
     }, [identity, scope, state.status, scopedApi]);
@@ -355,25 +396,58 @@ function mountProvider(host: ClientHost) {
       const next = store.check() === identity ? session : undefined;
       if (confirmed !== next) confirm(next);
     });
-    if (scope && (store.snapshot() !== identity || (session && confirmed !== session))) {
+    useEffect(() => {
+      if (session && confirmed === session && store.check() === identity) {
+        writeBootstrapCache(host.apiClient.auth, session);
+        setCached({ identity, session });
+      }
+    }, [session, confirmed, identity]);
+
+    const verified = !!(session && confirmed === session);
+    const shellApiForFrame = useMemo<ShellApi>(() => {
+      const base = scopedApi;
+      return {
+        ...base,
+        canInvoke: () => verified && base.canInvoke(),
+        async save(changes, signal) {
+          if (!verified) throw new Error('Session verification in progress');
+          const nextPrefs = await base.save(changes, signal);
+          if (session && store.check() === identity) {
+            const updated: ShellBootstrap = { ...session, preferences: nextPrefs };
+            writeBootstrapCache(host.apiClient.auth, updated);
+            setCached({ identity, session: updated });
+          }
+          return nextPrefs;
+        },
+      };
+    }, [scopedApi, verified, session, identity]);
+
+    if (scope && store.snapshot() !== identity) {
       return <BootstrapLoading />;
     }
     if (!scope || (!identity && !store.hadSession())) return <>{children}</>;
     if (!identity) return <BootstrapNotice status="unauthorized" retry={retry} />;
     if (pending && viewer === 'failed') return <BootstrapNotice status="failed" retry={retry} />;
+    if (state.status !== 'loading' && state.status !== 'ready') {
+      return <BootstrapNotice status={state.status} retry={retry} />;
+    }
+
+    const renderSession = verified ? session : optimisticSession;
+    const waitingInitialRedirect = !!(verified && redirecting && session !== activeSession.current && !optimisticSession);
     // On first entry hold the native host index. Subsequent alias redirects
     // retain the live frame and withhold only the obsolete route element.
-    if (state.status === 'loading' || (pending && !session) || (redirecting && session !== activeSession.current)) return <BootstrapLoading />;
-    if (state.status !== 'ready') return <BootstrapNotice status={state.status} retry={retry} />;
-    const canonical = redirecting ? destination : location;
-    if (!session || !session.domains.some(domain => isBusinessDomain(domain) && pathWithin(canonical, domain.basePath))) {
+    if (!renderSession || waitingInitialRedirect) return <BootstrapLoading />;
+    const canonical = verified && redirecting ? destination : location;
+    if (!renderSession.domains.some(domain => isBusinessDomain(domain) && pathWithin(canonical, domain.basePath))) {
       return <BootstrapNotice status="forbidden" retry={retry} />;
     }
     if (!scopedApi.fresh()) return <div role="status" aria-busy="true" />;
-    return <ConfirmedShell key={identity} root={root} host={host} session={session} fresh={scopedApi.fresh}
-      refresh={() => { if (store.check() === identity) retry(); }}>
-      <WorkbenchShell session={session} api={scopedApi} location={canonical}
-        navigate={navigate}>{!redirecting && (routed ? <RoutedContent>{children}</RoutedContent> : children)}</WorkbenchShell>
+    return <ConfirmedShell key={identity} root={root} host={host} session={renderSession} verified={verified}
+      fresh={scopedApi.fresh} refresh={() => { if (store.check() === identity) retry(); }}>
+      <WorkbenchShell session={renderSession} api={shellApiForFrame} location={canonical} verified={verified}
+        navigate={navigate}>{verified && !redirecting
+          ? (routed ? <RoutedContent>{children}</RoutedContent> : children)
+          : <div className="sw-transition" role="status" aria-busy="true" />}</WorkbenchShell>
     </ConfirmedShell>;
   }
 }

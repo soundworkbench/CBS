@@ -6,11 +6,11 @@ import userEvent from '@testing-library/user-event'
 import { toast as sonner } from 'sonner'
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
-  AlertDialogTitle, AlertDialogTrigger, Checkbox, Collapsible, CollapsibleContent, CollapsibleTrigger,
+  AlertDialogTitle, AlertDialogTrigger, Badge, Button, Checkbox, Collapsible, CollapsibleContent, CollapsibleTrigger,
   Combobox, Dialog, DialogContent, DialogDescription,
   DialogTitle, DialogTrigger, ScrollArea, Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
   Separator, Sheet, SheetContent, SidebarMenuButton, Switch, Tabs, TabsContent, TabsList, TabsTrigger, Textarea,
-  WorkbenchDataTable, toast,
+  WorkbenchDataTable, WorkbenchDataTableToolbar, WorkbenchPageHeader, toast,
 } from '../src'
 
 beforeEach(() => {
@@ -204,4 +204,33 @@ it('forwards refs on Collapsible and merges refs, styles and event handlers on S
   fireEvent.focus(innerRef.current!)
   fireEvent.mouseEnter(innerRef.current!)
   expect(events).toEqual(['inner:focus', 'outer:focus', 'inner:enter', 'outer:enter'])
+})
+
+it('renders standardized WorkbenchPageHeader and WorkbenchDataTableToolbar with optional footer summary and pagination', () => {
+  const onSearch = vi.fn()
+  render(<>
+    <WorkbenchPageHeader
+      eyebrow="经营概览"
+      title="项目列表"
+      badge={<Badge variant="secondary">进行中</Badge>}
+      description="统一页头规范"
+      actions={<Button>新建项目</Button>}
+    />
+    <WorkbenchDataTableToolbar
+      search={{ 'aria-label': '搜索项目', placeholder: '搜索名称…', value: '', onChange: onSearch }}
+      filters={<Button variant="outline">状态筛选</Button>}
+      actions={<Button>导出</Button>}
+      summary={<span>共 42 条</span>}
+      pagination={<span>第 1 / 5 页</span>}
+    />
+  </>)
+  expect(screen.getByText('经营概览')).toBeTruthy()
+  expect(screen.getByRole('heading', { name: '项目列表' })).toBeTruthy()
+  expect(screen.getByText('进行中')).toBeTruthy()
+  expect(screen.getByRole('button', { name: '新建项目' })).toBeTruthy()
+  expect(screen.getByRole('searchbox', { name: '搜索项目' })).toBeTruthy()
+  expect(screen.getByRole('button', { name: '状态筛选' })).toBeTruthy()
+  expect(screen.getByRole('button', { name: '导出' })).toBeTruthy()
+  expect(screen.getByText('共 42 条')).toBeTruthy()
+  expect(screen.getByText('第 1 / 5 页')).toBeTruthy()
 })

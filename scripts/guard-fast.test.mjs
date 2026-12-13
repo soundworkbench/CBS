@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { checkSource } from './guard-fast.mjs';
+import { checkSource, checkUiStandardsDoc, csTokenBaseline } from './guard-fast.mjs';
 import { auditBundle, budget, ui } from '../packages/workbench-kit/runtime.mjs';
 
 const file = 'plugins/rd/src/Page.tsx';
@@ -35,4 +35,30 @@ test('consumer input paths cannot hide in pnpm folders or use relative kit sourc
 test('byte boundary is inclusive and missing measurements fail', () => {
   assert.deepEqual(auditBundle('hub', { inputs: {} }, budget.default), []);
   for (const bytes of [budget.default + 1, NaN]) assert.deepEqual(auditBundle('hub', { inputs: {} }, bytes), ['bundle-budget']);
+});
+test('legacy --cs-* token ratchet blocks zero-tolerance zones and any new or increased usage', () => {
+  for (const zeroFile of [
+    'packages/workbench-kit/src/theme.css',
+    'plugins/workbench-shell/src/client/styles.css',
+    'plugins/hub/src/client/HubPage.tsx',
+  ]) {
+    assert.deepEqual(checkSource(zeroFile, 'color: var(--cs-text);'), ['legacy-cs-token']);
+    assert.deepEqual(checkSource(zeroFile, 'color: var(--foreground);'), []);
+  }
+  assert.deepEqual(checkSource('plugins/rd/src/client/NewComponent.tsx', 'color: var(--cs-brand);'), ['legacy-cs-token']);
+  assert.deepEqual(checkSource('plugins/planning/src/client/styles.css', 'a { color: var(--cs-text); }', {
+    'plugins/planning/src/client/styles.css': 1,
+  }), []);
+  assert.deepEqual(checkSource('plugins/planning/src/client/styles.css', 'a { color: var(--cs-text); border: 1px solid var(--cs-border); }', {
+    'plugins/planning/src/client/styles.css': 1,
+  }), ['legacy-cs-token']);
+  for (const baselined of Object.keys(csTokenBaseline)) {
+    assert.equal(/^(?:packages\/workbench-kit|plugins\/workbench-shell|plugins\/hub)\//.test(baselined), false);
+  }
+});
+test('ui-standards policy doc and enterprise grid/chart prohibition are enforced', () => {
+  assert.deepEqual(checkUiStandardsDoc(), []);
+  assert.deepEqual(checkSource(file, "import 'ag-grid-enterprise';"), ['ui-standards/enterprise-grid-chart']);
+  assert.deepEqual(checkSource(file, "import { AgCharts } from 'ag-charts-enterprise';"), ['ui-standards/enterprise-grid-chart']);
+  assert.deepEqual(checkSource(file, "import { WorkbenchGrid } from '@soundworkbench/workbench-kit';"), []);
 });

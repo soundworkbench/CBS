@@ -32,14 +32,34 @@ export function WorkbenchFormCard({ title, children, actions, columns = 4 }: Rea
   </section>
 }
 
-export function WorkbenchDataTableToolbar({ search, filters, actions }: {
+export interface WorkbenchDataTableToolbarProps {
   search?: React.ComponentProps<typeof Input> & { 'aria-label': string }
-  filters?: React.ReactNode; actions?: React.ReactNode
-}) {
-  return <div className="sw-table-toolbar">
-    {search && <Input type="search" {...search} />}
-    {filters}
-    {actions && <div className="sw-table-actions">{actions}</div>}
+  filters?: React.ReactNode
+  actions?: React.ReactNode
+  summary?: React.ReactNode
+  pagination?: React.ReactNode
+  className?: string
+}
+
+export function WorkbenchDataTableToolbar({
+  search,
+  filters,
+  actions,
+  summary,
+  pagination,
+  className,
+}: WorkbenchDataTableToolbarProps) {
+  const hasFooter = summary != null || pagination != null
+  return <div className={className ? `sw-table-toolbar-group ${className}` : 'sw-table-toolbar-group'} data-slot="table-toolbar">
+    <div className="sw-table-toolbar">
+      {search && <Input type="search" {...search} />}
+      {filters}
+      {actions && <div className="sw-table-actions">{actions}</div>}
+    </div>
+    {hasFooter && <div className="sw-table-toolbar-footer" data-slot="table-toolbar-footer">
+      <div className="sw-table-toolbar-summary">{summary}</div>
+      {pagination && <div className="sw-table-toolbar-pagination">{pagination}</div>}
+    </div>}
   </div>
 }
 

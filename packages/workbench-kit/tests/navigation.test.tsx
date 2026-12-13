@@ -29,6 +29,8 @@ it('resets only sidebar lists before plugin styles load and preserves child inde
   expect(child.paddingInlineStart).toBe('10px')
   expect(child.borderInlineStart).toBe('1px solid var(--sidebar-border, var(--sw-border))')
   expect(getComputedStyle(container.querySelector('main ul')!).listStyle).not.toBe('none')
+  // Guard against double rotation (Tailwind v4 rotate-90 + legacy CSS transform: rotate(90deg) = 180deg)
+  expect(css).not.toMatch(/\.sw-nav-chevron[^}]*rotate\s*\(/s)
 })
 
 const items = [
