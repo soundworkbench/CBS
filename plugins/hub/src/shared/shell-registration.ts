@@ -10,13 +10,39 @@ export function hubModuleSearchPath(id: string) {
   return `${HUB_BASE_PATH}?${new URLSearchParams({ module: id })}`;
 }
 
+type HubMenu = WorkbenchRegistration['menus'][number];
+
+// Domain adapters supply their own layer keys and routes at assembly.
+const hubIcons = new Map([
+  ['经营总览', 'dashboard'],
+  ['建设总览', 'layers'],
+  ['核心护城河', 'shield'],
+  ['治理台账', 'clipboard-check'],
+  ['主流程', 'git-branch'],
+  ['能力中台', 'blocks'],
+  ['底座', 'database'],
+]);
+
+function sidebarMenu({ group, children, ...item }: HubMenu): HubMenu {
+  const menu = { ...item, icon: hubIcons.get(item.label) ?? item.icon };
+  if (!children?.length) return menu;
+
+  const links = children.map(({ icon, ...link }: HubMenu) => link);
+  if (menu.path === HUB_BASE_PATH || menu.path === HUB_BUILD_PATH) {
+    // The shell requires distinct paths. Keep the canonical URL on the clickable link.
+    const view = { key: menu.path === HUB_BASE_PATH ? 'hub-overview' : 'hub-build', label: menu.label, path: menu.path };
+    return { ...menu, path: menu.path + '#menu', children: [view, ...links] };
+  }
+  return { ...menu, children: links };
+}
+
 export const hubWorkbenchRegistration = workbenchDomainSchema.parse({
   id: 'hub', layoutMode: 'inset', displayTitle: '经营工作台', shortName: '经营',
   group: 'strategy', basePath: HUB_BASE_PATH, legacyPaths: HUB_LEGACY_PATHS, requiredRoles: [],
   menus: [
     { key: 'overview', label: '经营总览', path: HUB_BASE_PATH },
     { key: 'build', label: '建设总览', path: HUB_BUILD_PATH },
-  ],
+  ].map(sidebarMenu),
 });
 
 // When the old shell initializes first its strict schema rejects these two
@@ -27,7 +53,7 @@ export function registerHub(registry: WorkbenchRegistry, registration: Workbench
     registration = legacy;
   }
   try {
-    return registry.register(registration);
+    return registry.register({ ...registration, menus: registration.menus.map(sidebarMenu) });
   } catch (error) {
     const issues = (error as { issues?: { code: string; path: unknown[]; keys?: string[] }[] })?.issues;
     if (!Array.isArray(issues) || !issues.length || !issues.every(issue =>
@@ -37,6 +63,6 @@ export function registerHub(registry: WorkbenchRegistry, registration: Workbench
     )) throw error;
     const { settings, menus, ...domain } = registration;
     return registry.register({ ...domain, menus: menus.filter(menu => !menu.key.startsWith('layer-'))
-      .map(({ children, ...menu }) => menu) });
+      .map(({ children, ...menu }) => sidebarMenu(menu)) });
   }
 }
