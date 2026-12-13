@@ -139,7 +139,14 @@ test('wave 1 ratchet baselines enforce monotonic decrease (block increases, allo
   );
 
   // Committed baseline keeps zero-inventory rules strictly locked
+  assert.equal(uiGuardBaseline.attachShadow, undefined);
   assert.equal(uiGuardBaseline.tailwindHexColor, undefined);
   assert.equal(uiGuardBaseline.tailwindMicroFont, undefined);
   assert.equal(uiGuardBaseline.swChart, undefined);
+
+  // Wave 2 tightened ratchet ceilings (monotonically non-increasing)
+  const sumValues = (map) => Object.values(map ?? {}).reduce((acc, n) => acc + n, 0);
+  assert.ok(sumValues(uiGuardBaseline.fakeSwDataTable) <= 1, 'fakeSwDataTable ratchet must not exceed 1');
+  assert.ok(sumValues(uiGuardBaseline.rawTable) <= 29, 'rawTable ratchet must not exceed 29');
+  assert.ok(sumValues(csTokenBaseline) <= 464, 'csTokenBaseline ratchet must not exceed 464');
 });
