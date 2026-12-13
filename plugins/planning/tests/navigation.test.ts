@@ -1,0 +1,78 @@
+import { expect, it, vi } from 'vitest';
+import { menuLinks, workbenchDomainSchema, workbenchRegistrationSchema } from '../src/shared/shell/registration';
+import { createWorkbenchRegistry } from '../src/shared/shell/registry';
+import { mcpSettingsPath, planningDestination, planningDomain, planningRoles, registerPlanning } from '../src/shared/workbench';
+
+const child = { key: 'inner', label: '内页', path: '/planning/inner', alert: 'orange' as const, badge: 0 };
+const menu = { ...planningDomain.menus[0], alert: 'red' as const, badge: 3, children: [child] };
+const domain = { ...planningDomain, menus: [menu] };
+
+it('registers the complete shared navigation and role-limited gear entry with both adapters', async () => {
+  const registry = createWorkbenchRegistry();
+  const pending = { count: 0, items: [] };
+  registerPlanning(registry, { ...planningDomain, searchAdapter: async () => [], pendingCountAdapter: async () => pending });
+  const [registered] = registry.getSnapshot();
+  expect(registered).toMatchObject(planningDomain);
+  expect(registered.settings).toEqual([{ key: 'mcp-credentials', label: 'MCP 凭证管理',
+    path: '/planning/settings/mcp-credentials', scope: 'workbench', requiredRoles: planningRoles }]);
+  expect(new Set(registered.menus.map(({ group }) => group))).toEqual(new Set(['经营规划', '产品与市场', '资源配置']));
+  expect(registered.menus.filter(({ children }) => children?.length).length).toBeGreaterThan(1);
+  expect(menuLinks(registered.menus).some(({ path }) => path.includes('credentials'))).toBe(false);
+  for (const { icon, children } of registered.menus) {
+    expect(icon).toMatch(/^(home|grid|dashboard|folder|check|chart|calendar|list|tasks|users|database|network|file|audit)$/);
+    for (const link of children ?? []) expect(link).not.toHaveProperty('icon');
+  }
+  await expect(registered.searchAdapter?.('')).resolves.toEqual([]);
+  await expect(registered.pendingCountAdapter?.()).resolves.toEqual(pending);
+});
+
+it('validates strict links and checks keys and paths across menus, children and settings', () => {
+  for (const schema of [workbenchDomainSchema, workbenchRegistrationSchema]) {
+    expect(schema.parse(domain)).toEqual(domain);
+    for (const bad of [{ alert: true }, { alert: 'blue' }, { badge: -1 }, { badge: 0.5 }]) {
+      expect(schema.safeParse({ ...domain, menus: [{ ...menu, ...bad }] }).success).toBe(false);
+    }
+    for (const bad of [{ icon: 'grid' }, { group: '业务' }, { alert: false }, { children: [] },
+      { path: '/planning-other' }, { key: menu.key }, { path: menu.path }, { key: 'mcp-credentials' }, { path: mcpSettingsPath }]) {
+      expect(schema.safeParse({ ...domain, menus: [{ ...menu, children: [{ ...child, ...bad }] }] }).success).toBe(false);
+    }
+    for (const bad of [{ scope: 'other' }, { path: '/other' }, { key: menu.key }, { icon: 'file' },
+      { requiredRoles: Array(51).fill('root') }]) {
+      expect(schema.safeParse({ ...domain, settings: [{ ...domain.settings[0], ...bad }] }).success).toBe(false);
+    }
+    const links = Array.from({ length: 31 }, (_, i) => ({ key: 'item-' + i, path: '/planning/item-' + i, label: '项' }));
+    expect(schema.safeParse({ ...domain, menus: [{ ...menu, children: links }] }).success).toBe(false);
+    expect(schema.safeParse({ ...domain, settings: links.slice(0, 21) }).success).toBe(false);
+  }
+});
+
+it('only removes explicitly rejected metadata and leaves roles and the original declaration intact', () => {
+  const registry = createWorkbenchRegistry();
+  const register = vi.spyOn(registry, 'register').mockImplementationOnce(() => {
+    throw { issues: [
+      { code: 'unrecognized_keys', path: [], keys: ['settings', 'displayTitle'] },
+      { code: 'unrecognized_keys', path: ['menus', 0], keys: ['icon', 'group', 'alert', 'badge'] },
+      { code: 'unrecognized_keys', path: ['menus', 0, 'children', 0], keys: ['alert', 'badge'] },
+    ] };
+  });
+  registerPlanning(registry, domain);
+  expect(register).toHaveBeenCalledTimes(2);
+  const [result] = registry.getSnapshot();
+  expect(result.requiredRoles).toEqual(planningRoles);
+  expect(result.layoutMode).toBe('inset');
+  expect(result.menus).toEqual([{ key: 'overview', label: '年度计划', path: '/planning',
+    children: [{ key: 'inner', label: '内页', path: '/planning/inner' }] }]);
+  expect(domain.menus[0].children[0].alert).toBe('orange');
+  const failure = new Error('unsupported role restriction');
+  register.mockImplementationOnce(() => { throw Object.assign(failure, {
+    issues: [{ code: 'unrecognized_keys', path: [], keys: ['requiredRoles'] }],
+  }); });
+  expect(() => registerPlanning(registry, domain)).toThrow(failure);
+  expect(register).toHaveBeenCalledTimes(3);
+});
+
+it('canonicalizes the settings aliases without dropping unrelated query or hash data', () => {
+  expect(planningDestination('/legacy-12/mcp-guide', '?line=P1', '#help')).toBe(mcpSettingsPath + '?line=P1#help');
+  expect(planningDestination('/planning', '?credentials=1&line=P1')).toBe(mcpSettingsPath + '?line=P1');
+  expect(planningDestination(mcpSettingsPath)).toBe(mcpSettingsPath);
+});

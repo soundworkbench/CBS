@@ -1,0 +1,49 @@
+.wb-plan-root {
+  --background: var(--sw-surface, #fff);
+  --foreground: var(--sw-text, #182534);
+  --primary: var(--sw-accent, #6941c6);
+  --primary-foreground: #fff;
+  --border: var(--sw-border, #d6dfe9);
+  --muted: var(--sw-muted-surface, #f5f7fa);
+  --muted-foreground: var(--sw-muted-text, #45576a);
+  --card: var(--background);
+  --card-foreground: var(--foreground);
+  --input: var(--border);
+  --font-sans: system-ui, sans-serif;
+  --cs-font: var(--font-sans);
+  --cs-radius-md: 6px;
+  --cs-shadow: 0 6px 24px rgb(0 0 0 / 12%);
+  --cs-surface: var(--background);
+  --cs-text: var(--foreground);
+  --cs-text-heading: var(--foreground);
+  --cs-muted: var(--muted-foreground);
+  --cs-border: var(--border);
+  --cs-subtle: var(--muted);
+  --cs-text-disabled: var(--muted-foreground);
+  --cs-table-header-bg: var(--muted);
+  --cs-selected-bg: var(--muted);
+  --cs-on-brand: var(--primary-foreground);
+  --cs-brand-200: var(--primary);
+  --cs-brand-300: var(--primary);
+  --cs-brand-500: var(--primary);
+  --cs-brand-600: var(--primary);
+  --cs-brand-700: var(--primary);
+  --cs-danger-fg: #c43226;
+  --cs-success-fg: #067647;
+  --cs-warning: #dc6803;
+  --cs-warning-fg: #93370d;
+  --cs-danger-bg: color-mix(in srgb, var(--cs-danger-fg) 10%, var(--background));
+  --cs-success-bg: color-mix(in srgb, var(--cs-success-fg) 10%, var(--background));
+  --cs-warning-bg: color-mix(in srgb, var(--cs-warning-fg) 10%, var(--background));
+}
+.wb-plan-root[data-theme=dark] {
+  --background: var(--sw-surface, #161b26);
+  --foreground: var(--sw-text, #eee);
+  --primary: var(--sw-accent, #b5a7ff);
+  --border: var(--sw-border, #344054);
+  --muted: var(--sw-muted-surface, #242d40);
+  --muted-foreground: var(--sw-muted-text, #a4b2ca);
+  --cs-warning-fg: #ffce92;
+  --cs-danger-fg: #ffaaa1;
+  --cs-success-fg: #74daa3;
+}

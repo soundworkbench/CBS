@@ -1,0 +1,78 @@
+{
+  "name": "@soundworkbench/plugin-planning",
+  "displayName": "Planning Workbench",
+  "displayName.zh-CN": "规划工作台",
+  "description": "Planning Workbench for NocoBase 2.2.57",
+  "description.zh-CN": "三年目标、产品规划、增量路径与预算编制",
+  "version": "2.3.0",
+  "main": "./dist/server/index.js",
+  "license": "Apache-2.0",
+  "files": [
+    "client.js",
+    "server.js",
+    "server/migrations",
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "serverMigrations": [
+    "202612110001-create-planning",
+    "202612110002-track-imported-rows",
+    "202612110003-annual-review",
+    "202612110004-annual-views"
+  ],
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run --maxWorkers=1 --hookTimeout=120000 --testTimeout=60000",
+    "pack:tgz": "mkdir -p dist-tar && npm pack --ignore-scripts --pack-destination dist-tar",
+    "migrate:planning": "tsx scripts/migrate-planning.ts"
+  },
+  "peerDependencies": {
+    "@nocobase/client": "2.2.57",
+    "@nocobase/server": "2.2.57",
+    "antd": "5.x",
+    "react": "^18.2.0",
+    "react-dom": "^18.2.0"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "0.6.3",
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "@radix-ui/react-checkbox": "1.4.4",
+    "@radix-ui/react-tabs": "1.2.4",
+    "@testing-library/dom": "10.4.1",
+    "@testing-library/react": "16.3.0",
+    "@types/node": "22.15.0",
+    "@types/react": "18.3.24",
+    "@types/react-dom": "18.3.7",
+    "ag-charts-community": "13.3.1",
+    "ag-grid-community": "35.3.1",
+    "ag-grid-react": "35.3.1",
+    "esbuild": "0.28.2",
+    "fflate": "0.8.2",
+    "jsdom": "26.1.0",
+    "postcss": "^8.5.0",
+    "postcss-selector-parser": "^7.1.0",
+    "postgres": "3.4.7",
+    "react": "18.2.0",
+    "react-dom": "18.2.0",
+    "read-excel-file": "6.0.1",
+    "tsx": "^4.21.0",
+    "typescript": "5.9.3",
+    "vitest": "3.2.7",
+    "zod": "3.25.76",
+    "@soundworkbench/workbench-kit": "file:../../packages/workbench-kit",
+    "marked": "15.0.12"
+  },
+  "peerDependenciesMeta": {
+    "@nocobase/client": {
+      "optional": true
+    },
+    "@nocobase/server": {
+      "optional": true
+    },
+    "antd": {
+      "optional": true
+    }
+  }
+}

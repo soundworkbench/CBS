@@ -24,6 +24,8 @@ export const sha256 = data => createHash('sha256').update(data).digest('hex');
 const decoder = new TextDecoder('utf-8', { fatal: true });
 const plainObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const chunkId = /^[a-z][a-z0-9-]{0,63}(?![\s\S])/;
+const migrationId = /^[0-9]{12}-[a-z0-9][a-z0-9-]{0,63}(?![\s\S])/;
+const migrationDirs = ['server/migrations/', 'dist/server/migrations/'];
 const pluginName = /^@[a-z0-9][a-z0-9-]*\/plugin-[a-z0-9][a-z0-9-]*(?![\s\S])/;
 const srcPath = /^src\/client\/(?:[a-zA-Z0-9_-]+\/)*[a-zA-Z0-9_-]+\.[cm]?[jt]sx?(?![\s\S])/;
 const safePath = /^(?:[a-zA-Z0-9_-]+\/)*[a-zA-Z0-9_-]+(?:\.[a-zA-Z0-9_-]+)*(?![\s\S])/;
@@ -36,11 +38,13 @@ export function declaredArchive(manifest) {
   const isShell = manifest.name.endsWith('/plugin-workbench-shell');
   const chunks = manifest.clientChunks === undefined ? {} : manifest.clientChunks;
   const extra = manifest.archiveFiles === undefined ? [] : manifest.archiveFiles;
+  const migrations = manifest.serverMigrations === undefined ? [] : manifest.serverMigrations;
   assert(plainObject(chunks), 'clientChunks must be an object');
   assert(Array.isArray(extra), 'archiveFiles must be an array');
+  assert(Array.isArray(migrations), 'serverMigrations must be an array');
   const entries = Object.entries(chunks).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0);
   assert(entries.length <= limits.chunks, 'Client chunk count exceeded');
-  assert(!isShell || (!entries.length && !extra.length), 'Shell archive uses its fixed legacy contract');
+  assert(!isShell || (!entries.length && !extra.length && !migrations.length), 'Shell archive uses its fixed legacy contract');
   for (const [id, entry] of entries) {
     assert(chunkId.test(id) && typeof entry === 'string' && srcPath.test(entry), 'Invalid client chunk declaration');
   }
@@ -52,11 +56,19 @@ export function declaredArchive(manifest) {
     assert(!names.has(file), 'Duplicate declared archive file');
     names.add(file);
   }
+  for (const id of migrations) {
+    assert(typeof id === 'string' && migrationId.test(id), 'Invalid server migration declaration');
+    for (const dir of migrationDirs) {
+      const file = dir + id + '.js';
+      assert(!names.has(file), 'Duplicate declared server migration');
+      names.add(file);
+    }
+  }
   assert(names.size <= limits.members, 'Archive member count exceeded');
   assert(new Set([...names].map(name => name.toLowerCase())).size === names.size,
     'Case-insensitive archive member collision');
   assert([...names].every(name => Buffer.byteLength('package/' + name) <= 100), 'Archive path exceeds ustar contract');
-  return { entries, extra, names, isShell };
+  return { entries, extra, migrations, names, isShell };
 }
 
 function budgetFor(name, isShell) {
@@ -180,6 +192,7 @@ function tarHeader(header) {
 function expectEligible(name, isShell) {
   return base.includes(name) || (isShell && shell.includes(name)) || name === notice ||
     (name.startsWith(chunkDir) && name.endsWith('.js') && chunkId.test(name.slice(chunkDir.length, -3))) ||
+    migrationDirs.some(dir => name.startsWith(dir) && name.endsWith('.js') && migrationId.test(name.slice(dir.length, -3))) ||
     (name.startsWith('dist/server/data/') && dataExt.test(name) && !nonData.test(name.slice(17)));
 }
 
@@ -301,6 +314,7 @@ export async function verifyPluginArchive(archive, { manifest, packageName = man
       assert.equal(packed.version, manifest.version, 'Packed plugin version mismatch');
       assert.deepEqual(packed.clientChunks, manifest.clientChunks, 'Packed chunk declaration mismatch');
       assert.deepEqual(packed.archiveFiles, manifest.archiveFiles, 'Packed archive declaration mismatch');
+      assert.deepEqual(packed.serverMigrations, manifest.serverMigrations, 'Packed migration declaration mismatch');
     }
     const shape = declaredArchive(packed);
     assert.deepEqual([...members.keys()].sort(), [...shape.names].sort(), 'Unexpected or missing plugin archive members');

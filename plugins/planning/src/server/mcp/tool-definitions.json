@@ -1,0 +1,356 @@
+[
+  {
+    "name": "planning_list_lines",
+    "title": "列出规划单元和负责人、进度",
+    "description": "运行时读取规划单元清单：产品线（type=product_line，含负责人、目标和进度；空目标保持待下达）以及销售、公研、职能管理（type=sales/research/function）。targetTiers 列出各单元在“三年目标”表里填的目标，每条带 tier：达标目标用于对账、预算和费用包，挑战目标用于激励，不对账、不进预算；未填的不出现。",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "planning_get_plan",
+    "title": "读取规划正本",
+    "description": "运行时读取规划正本；公司、产品线、销售、公研、职能管理的范围、状态与快照只返回来源中实际存在的内容。target_tiers 列出本单元在“三年目标”表里填的目标，每条带 tier：达标目标用于对账、预算和费用包，挑战目标用于激励，不对账、不进预算；未填的不出现。任何有效凭证都能读全部单元。",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "line_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        }
+      },
+      "required": [
+        "line_id"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "planning_list_market_cells",
+    "title": "读取市场总览：应用×行业每格的规模、营收、竞品与缺口",
+    "description": "读取市场总览（网页 /markets）每一格的数据，与网页同一来源：全球规模、可服务规模、我方 2025 营收、竞品营收分摊及其与全球规模之比、在位竞品家数、我方在售/规划方案数、是否覆盖缺口（竞品在位不少于 3 家且我方没有在售方案）。金额单位亿元人民币，units 给出每个字段的口径。可按应用（编号或名称，如 A2、产线测试）、行业（编号或名称，如 CI-consumer、消费电子）、产品线（目录编号 或规划单元，按应用的归属产品线）筛选，gaps_only 只列缺口格。默认每页 20 格，用 nextOffset 翻页。level=2 读二级格，cell_type 分三种：application_l2（二级应用 × 一级行业）、industry_l2（一级应用 × 二级行业）、cross（二级应用 × 二级行业）。单轴格有二级格份额时给四个金额（份额 × 一级父格，与网页同一算法）和 share_of_parent（父格 A 码、份额、证据等级）；没有份额的单轴格和全部交叉格金额为 null（暂无二级规模数据）。竞品家数和缺口为 null（竞品在位只登记到一级），另给 segment_market_count。只列有金额、我方方案或登记细分市场的格。application、industry 可给组，也可给二级编号或名称（如 A2.1、I1.2、耳机），gaps_only 只用于一级。",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "level": {
+          "type": "integer",
+          "enum": [
+            1,
+            2
+          ],
+          "default": 1,
+          "description": "1 一级格（应用组 × 行业组，默认）；2 二级格（二级应用 × 一级行业、一级应用 × 二级行业、二级应用 × 二级行业）"
+        },
+        "application": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "应用组编号或名称，如 A2、产线测试"
+        },
+        "industry": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "行业组编号或名称，如 CI-consumer、消费电子"
+        },
+        "line_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "产品线目录编号，或规划单元（取它覆盖的全部产品线）"
+        },
+        "gaps_only": {
+          "type": "boolean",
+          "description": "只列覆盖缺口格"
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 48,
+          "default": 20
+        },
+        "offset": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 0
+        }
+      },
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "planning_get_architecture",
+    "title": "读取细腰架构：基线或负责人版本",
+    "description": "读取产品线细腰架构，覆盖细腰图从上到下全部层：一级/二级行业、一级/二级应用、产品族、系统、配套、产品平台、CBB、技术平台、核心技术。version=baseline 返回事实库生成的基线节点（带归属 parent、配套所在平台 platforms、关联 links），这是只读的，改动要在基线节点 id 上叠加。links 是“种类:id”列表：行业、应用的基线关联是本线市场里登记的系统；产品平台关联技术平台，技术平台关联核心技术。version=owner 返回该单元负责人的版本：revision、本人能否编辑、改动清单 ops、叠加后的节点（change 标明 added 新增、changed 改动并给出基线原值 was；行业、应用节点可带负责人估算 estimate）、失效改动 stale（目标、归属或关联对象不存在）。写之前先读 owner 版本拿 revision。基线节点表随生成数据更新而更新，kind 可只取某一类。任何有效凭证都能读全部单元的基线和负责人版本；can_edit 只对该单元负责人为真。负责人估算只在这里出现，不进市场总览和市场格工具。",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "line_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "产品线规划单元编号，使用当前规划单元清单中的编号"
+        },
+        "view": {
+          "type": "string",
+          "enum": [],
+          "description": "架构视图。单元只有一个视图时可省略"
+        },
+        "version": {
+          "type": "string",
+          "enum": [
+            "baseline",
+            "owner"
+          ]
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "industry_group",
+            "industry",
+            "application_group",
+            "application",
+            "family",
+            "system",
+            "asset",
+            "platform",
+            "cbb",
+            "tech_platform",
+            "core_tech"
+          ],
+          "description": "只返回这一类节点：industry_group 一级行业、industry 二级行业、application_group 一级应用、application 二级应用、family 产品族、system 系统、asset 配套、platform 产品平台、cbb CBB、tech_platform 技术平台、core_tech 核心技术"
+        }
+      },
+      "required": [
+        "line_id",
+        "version"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "planning_diff_architecture",
+    "title": "对照负责人版本和基线的差异",
+    "description": "列出该单元负责人版本相对基线的全部差异（细腰图全部层）：新增、删除、改动的节点（改动带基线原值 was，含关联 links 和负责人估算 estimate 的变化），汇总 counts（added、removed、changed、stale、total），以及失效改动 stale（目标节点、新归属或关联对象已不存在，不生效）。网页对照视图顶部的“N 处改动，M 处失效”与这里一致。任何有效凭证都能读。",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "line_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "产品线规划单元编号，使用当前规划单元清单中的编号"
+        },
+        "view": {
+          "type": "string",
+          "enum": [],
+          "description": "架构视图。单元只有一个视图时可省略"
+        }
+      },
+      "required": [
+        "line_id"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "planning_get_catalog",
+    "title": "读取产品目录：基线或负责人版本",
+    "description": "读取一条产品线的产品目录。version=baseline 返回产品目录页现有的基线：产品类 families（code 产品类编号、name）、系列 series（id、name、family 所属产品类）、产品 products（id、name、code、family 产品类、series 系列、status 状态、origin 来源类型），这是只读的，改动要在基线的 id 上叠加。version=owner 返回该单元负责人的版本：revision、本人能否编辑、改动清单 ops、叠加后的产品类 families、系列 series 和产品 products（含负责人新增的产品类和系列；tags 标签和 maturity 成熟度（M1–M4，负责人打的，没有时不出现）；change 标明 added 新增、changed 改动并给出基线原值 was；标删除的不列出）、对照汇总 family_changes、series_changes、changes（产品）和失效改动 stale（目标已不存在，或删除的产品类、系列下还有产品）。statuses 是可用的状态值。写之前先读 owner 版本拿 revision。family 可只取某一个产品类（owner 版本可取负责人新增的产品类）。任何有效凭证都能读全部产品线的基线和负责人版本；can_edit 只对该单元负责人为真。",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "line_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "产品线规划单元编号，使用当前规划单元清单中的编号"
+        },
+        "product_line": {
+          "type": "string",
+          "enum": [],
+          "description": "目录产品线编号。单元只有一条产品线时可省略"
+        },
+        "version": {
+          "type": "string",
+          "enum": [
+            "baseline",
+            "owner"
+          ]
+        },
+        "family": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 16,
+          "description": "只返回这个产品类的系列和产品"
+        }
+      },
+      "required": [
+        "line_id",
+        "version"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "planning_diff_catalog",
+    "title": "对照产品目录负责人版本和基线的差异",
+    "description": "列出该产品线负责人版本相对基线的全部差异：新增、标删除、改名或改备注的产品类 family_changes 和系列 series_changes，新增、标删除、改动的产品 changes（改动带基线原值 was；打了标签或成熟度也算改动，基线原值为空），汇总 counts（added、removed、changed、stale、total，含产品类、系列和产品），以及失效改动 stale（目标产品、产品类或系列已不存在或已被本版本删除，或删除的产品类、系列下还有产品，不生效）。网页产品目录对照视图顶部的“N 处改动，M 处失效”与这里一致。任何有效凭证都能读。",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "line_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "产品线规划单元编号，使用当前规划单元清单中的编号"
+        },
+        "product_line": {
+          "type": "string",
+          "enum": [],
+          "description": "目录产品线编号。单元只有一条产品线时可省略"
+        }
+      },
+      "required": [
+        "line_id"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "planning_get_foundation",
+    "title": "读取产品线的家底资料",
+    "description": "读取一条产品线已发布的家底资料，不补造缺失数据；销售、公研、职能管理没有家底，会被拒绝。任何有效凭证都能读全部产品线。",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "line_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        }
+      },
+      "required": [
+        "line_id"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "planning_list_markets",
+    "title": "查询本线负责人选定的细分市场",
+    "description": "读取本线负责人选定的细分市场（规划 3.4 的市场选择与定位）；负责人还没填时为空。市场总览数据（应用×行业每格的全球规模、可服务规模、我方营收、竞品营收分摊、在售方案覆盖与缺口、竞品公司与产品）不在这里，用 planning_list_market_cells 读取。按产品线、应用根编号或应用/行业原始名称筛选。",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "line_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "default": 100
+        },
+        "offset": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 0
+        },
+        "app_root_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "application_name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "industry_name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "industry_root_name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "planning_check",
+    "title": "自查草稿，只返回问题",
+    "description": "只读核验 planning_get_plan 返回的当前产品线正本，返回 validation 与六项 checks。",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "line_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "draft": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "line_id",
+        "draft"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "openWorldHint": false
+    }
+  }
+]

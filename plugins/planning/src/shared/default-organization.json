@@ -1,0 +1,118 @@
+{
+  "organizationId": "default",
+  "brandName": "规划工作台",
+  "treeTitle": "技术体系",
+  "catalogIdField": "catalogProductId",
+  "projection": {
+    "merge": [],
+    "name": "",
+    "domain": "",
+    "plannedId": "",
+    "plannedName": ""
+  },
+  "lines": [
+    {
+      "view": "line1",
+      "label": "甲线",
+      "prefix": "P1",
+      "code": "L1"
+    },
+    {
+      "view": "line2",
+      "label": "乙线",
+      "prefix": "P2",
+      "code": "L2"
+    },
+    {
+      "view": "line3",
+      "label": "丙线",
+      "prefix": "P3",
+      "code": "L3"
+    },
+    {
+      "view": "line4",
+      "label": "丁线",
+      "prefix": "P4",
+      "code": "L4"
+    },
+    {
+      "view": "line5",
+      "label": "戊线",
+      "prefix": "P5",
+      "code": "L5"
+    }
+  ],
+  "units": [
+    {
+      "lineId": "ES",
+      "recordId": "PLAN-2027-ES",
+      "scope": "sales",
+      "name": "一区销售部",
+      "position": 8
+    },
+    {
+      "lineId": "IS",
+      "recordId": "PLAN-2027-IS",
+      "scope": "sales",
+      "name": "二区销售部",
+      "position": 9
+    },
+    {
+      "lineId": "OS",
+      "recordId": "PLAN-2027-OS",
+      "scope": "sales",
+      "name": "三区销售部",
+      "position": 10
+    },
+    {
+      "lineId": "EC",
+      "recordId": "PLAN-2027-EC",
+      "scope": "sales",
+      "name": "四区销售部",
+      "position": 11
+    },
+    {
+      "lineId": "RD",
+      "recordId": "PLAN-2027-RD",
+      "scope": "research",
+      "name": "公研",
+      "position": 6
+    },
+    {
+      "lineId": "FN",
+      "recordId": "PLAN-2027-FN",
+      "scope": "function",
+      "name": "职能管理",
+      "position": 7
+    }
+  ],
+  "redirects": {
+    "/legacy-1": "",
+    "/legacy-2": "/targets",
+    "/legacy-3": "/products/architecture",
+    "/legacy-4": "/products/architecture",
+    "/legacy-5": "/products/architecture/line1",
+    "/legacy-6": "/products/architecture/line2",
+    "/legacy-7": "/products/architecture/line3",
+    "/legacy-8": "/products/architecture/line4",
+    "/legacy-9": "/products/architecture/line5",
+    "/legacy-10": "/products/catalog",
+    "/legacy-11": "/tech-tree",
+    "/legacy-12": "/annual"
+  },
+  "tableIds": {
+    "profit": "sample-profit",
+    "expense": "sample-expense",
+    "budgetRatio": "sample-budgetRatio"
+  },
+  "parts": {
+    "finished": "FINISHED",
+    "components": [
+      "BOARD",
+      "ASSEMBLY",
+      "STRUCTURE"
+    ],
+    "structure": "STRUCTURE",
+    "structureLabel": "核心结构件"
+  }
+}
