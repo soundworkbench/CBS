@@ -4,7 +4,7 @@ export const kit = '@soundworkbench/workbench-kit';
 export const ui = [kit, kit + '/patterns', kit + '/viewer', 'lucide-react',
   ...['dialog', 'dropdown-menu', 'tooltip', 'select', 'tabs', 'checkbox', 'switch',
     'popover', 'collapsible', 'alert-dialog', 'separator', 'scroll-area'].map(id => '@radix-ui/react-' + id),
-  '@tanstack/react-table', 'sonner'];
+  '@tanstack/react-table', 'sonner', kit + '/table', kit + '/grid', kit + '/charts'];
 export const lazy = { grid: ['ag-grid-community', 'ag-grid-react'], charts: ['ag-charts-community'] };
 export const shared = [...ui, ...Object.values(lazy).flat()];
 export const budget = { 'workbench-shell': 768 * 1024, grid: 2400 * 1024, charts: 2200 * 1024, default: 384 * 1024 };

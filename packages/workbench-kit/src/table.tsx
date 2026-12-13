@@ -1,0 +1,185 @@
+import * as React from 'react'
+import {
+  flexRender, getCoreRowModel, getFacetedRowModel, getFacetedUniqueValues,
+  getFilteredRowModel, getPaginationRowModel, getSortedRowModel, useReactTable,
+  type ColumnDef, type FilterFn, type Table as TableModel,
+} from '@tanstack/react-table'
+import { ArrowDown, ArrowUp, ArrowUpDown, Columns3 } from 'lucide-react'
+import { Button, Checkbox, Label } from './controls'
+import { Popover, PopoverContent, PopoverTrigger } from './interaction'
+import { Alert, EmptyState, Skeleton } from './feedback'
+import { WorkbenchDataTableToolbar, WorkbenchPagination } from './content'
+
+export const Table = React.forwardRef<HTMLTableElement, React.ComponentPropsWithoutRef<'table'>>(
+  (props, ref) => <div className="sw-table-frame" data-slot="table-container">
+    <table ref={ref} data-slot="table" {...props} />
+  </div>
+)
+export function TableHeader(props: React.ComponentPropsWithoutRef<'thead'>) {
+  return <thead data-slot="table-header" {...props} />
+}
+export function TableBody(props: React.ComponentPropsWithoutRef<'tbody'>) {
+  return <tbody data-slot="table-body" {...props} />
+}
+export function TableFooter(props: React.ComponentPropsWithoutRef<'tfoot'>) {
+  return <tfoot data-slot="table-footer" {...props} />
+}
+export function TableRow(props: React.ComponentPropsWithoutRef<'tr'>) {
+  return <tr data-slot="table-row" {...props} />
+}
+export function TableHead(props: React.ComponentPropsWithoutRef<'th'>) {
+  return <th data-slot="table-head" {...props} />
+}
+export function TableCell(props: React.ComponentPropsWithoutRef<'td'>) {
+  return <td data-slot="table-cell" {...props} />
+}
+export function TableCaption(props: React.ComponentPropsWithoutRef<'caption'>) {
+  return <caption data-slot="table-caption" {...props} />
+}
+
+export interface WorkbenchColumn<Row> {
+  key: string
+  header: React.ReactNode
+  cell(row: Row): React.ReactNode
+  accessor?(row: Row): string | number | boolean | null | undefined
+  sortable?: boolean
+  hideable?: boolean
+}
+type WorkbenchRows<Row> = {
+  rows: readonly Row[]
+  columns: readonly WorkbenchColumn<Row>[]
+  rowKey(row: Row): React.Key
+}
+type TanStackRows<Row> = {
+  data: readonly Row[]
+  columns: readonly ColumnDef<Row, any>[]
+  rowKey?(row: Row): React.Key
+}
+
+type TableOptions<Row> = {
+  label: string
+  selected?(row: Row): boolean
+  toolbar?: React.ReactNode
+  empty?: React.ReactNode
+  /** External pagination leaves paging, ordering and filtering to the server. */
+  pagination?: React.ReactNode
+  pageSize?: number
+  searchPlaceholder?: string
+  facets?: readonly { key: string; label: string }[]
+  loading?: boolean
+  error?: React.ReactNode
+  onRetry?(): void
+}
+
+export type WorkbenchDataTableProps<Row> = TableOptions<Row> & (WorkbenchRows<Row> | TanStackRows<Row>)
+
+const matchesFacet: FilterFn<unknown> = (row, key, values: unknown[]) =>
+  !values.length || values.includes(row.getValue(key))
+matchesFacet.autoRemove = values => !values?.length
+
+function TableFilters<Row>({ table, facets, placeholder }: {
+  table: TableModel<Row>; facets: WorkbenchDataTableProps<Row>['facets']; placeholder: string
+}) {
+  const columns = table.getAllLeafColumns()
+  return <WorkbenchDataTableToolbar search={{
+    'aria-label': placeholder, placeholder, value: table.getState().globalFilter ?? '',
+    onChange: event => table.setGlobalFilter(event.target.value),
+  }} filters={facets?.map(({ key, label }) => {
+    const column = columns.find(item => item.id === key)
+    if (!column) return null
+    const values = column.getFacetedUniqueValues()
+    const active = (column.getFilterValue() ?? []) as unknown[]
+    return <Popover key={key}>
+      <PopoverTrigger asChild><Button variant="outline">{label}{active.length ? ' (' + active.length + ')' : ''}</Button></PopoverTrigger>
+      <PopoverContent aria-label={label} className="sw-filter-list">
+        {Array.from(new Set([...values.keys(), ...active]), value => <Label key={typeof value + ':' + value}>
+          <Checkbox checked={active.includes(value)} onCheckedChange={checked =>
+            column.setFilterValue(checked ? [...active, value] : active.filter(item => item !== value))} />
+          {String(value ?? '未填写')} ({values.get(value) ?? 0})
+        </Label>)}
+        <Button variant="ghost" onClick={() => column.setFilterValue(undefined)}>清除筛选</Button>
+      </PopoverContent>
+    </Popover>
+  })} actions={<Popover>
+    <PopoverTrigger asChild><Button variant="outline"><Columns3 size={16} aria-hidden />显示列</Button></PopoverTrigger>
+    <PopoverContent align="end" aria-label="显示列" className="sw-filter-list">
+      {columns.map(column => <Label key={column.id}>
+        <Checkbox checked={column.getIsVisible()} disabled={!column.getCanHide() ||
+          (column.getIsVisible() && table.getVisibleLeafColumns().length === 1)}
+          onCheckedChange={checked => column.toggleVisibility(checked === true)} />
+        {typeof column.columnDef.header === 'string' ? column.columnDef.header : column.id}
+      </Label>)}
+    </PopoverContent>
+  </Popover>} />
+}
+
+export function WorkbenchDataTable<Row>(props: TableOptions<Row> & WorkbenchRows<Row>): React.ReactElement
+export function WorkbenchDataTable<Row>(props: TableOptions<Row> & TanStackRows<Row>): React.ReactElement
+export function WorkbenchDataTable<Row>(props: WorkbenchDataTableProps<Row>) {
+  const { label, rowKey, selected, toolbar, pagination, empty, pageSize = 10,
+    searchPlaceholder = '搜索…', facets, loading, error, onRetry } = props
+  const external = 'pagination' in props
+  const rows: readonly Row[] = 'rows' in props ? props.rows : props.data
+  const data = React.useMemo<Row[]>(() => Array.from(rows), [rows])
+  const columns = React.useMemo<ColumnDef<Row, any>[]>(() => {
+    const definitions: ColumnDef<Row, any>[] = 'rows' in props ? props.columns.map<ColumnDef<Row, any>>(column => ({
+      id: column.key,
+      accessorFn: column.accessor ?? ((row: Row) => (row as Record<string, unknown>)[column.key]),
+      header: typeof column.header === 'string' ? column.header : () => column.header,
+      cell: ({ row }) => column.cell(row.original),
+      enableSorting: column.sortable, enableHiding: column.hideable,
+    })) : Array.from(props.columns)
+    return definitions.map(column => {
+      const id = column.id ?? ('accessorKey' in column ? column.accessorKey : undefined)
+      if (!facets?.some(facet => facet.key === id)) return column
+      return { ...column, filterFn: matchesFacet as FilterFn<Row> }
+    })
+  }, [props.columns, facets])
+  const table = useReactTable<Row>({
+    columns, data, getRowId: rowKey && (row => String(rowKey(row))),
+    initialState: { pagination: { pageIndex: 0, pageSize: Math.max(1, pageSize) } },
+    manualPagination: external, manualFiltering: external, manualSorting: external,
+    enableSorting: !external, globalFilterFn: 'includesString',
+    getCoreRowModel: getCoreRowModel(), getFilteredRowModel: getFilteredRowModel(),
+    getFacetedRowModel: getFacetedRowModel(), getFacetedUniqueValues: getFacetedUniqueValues(),
+    getSortedRowModel: getSortedRowModel(), getPaginationRowModel: getPaginationRowModel(),
+  })
+  const { pageIndex, pageSize: size } = table.getState().pagination
+  const visible = table.getRowModel().rows
+  const span = Math.max(1, table.getVisibleLeafColumns().length)
+  return <div className="sw-data-table">
+    {toolbar ?? (!external && <TableFilters table={table} facets={facets} placeholder={searchPlaceholder} />)}
+    <Table aria-label={label} aria-busy={loading}>
+      <TableHeader>{table.getHeaderGroups().map(group => <TableRow key={group.id}>
+        {group.headers.map(header => {
+          const column = header.column
+          const order = column.getIsSorted()
+          const Icon = order === 'asc' ? ArrowUp : order === 'desc' ? ArrowDown : ArrowUpDown
+          const title = flexRender(column.columnDef.header, header.getContext())
+          return <TableHead key={header.id} colSpan={header.colSpan} scope={header.colSpan > 1 ? 'colgroup' : 'col'}
+            aria-sort={order === 'asc' ? 'ascending' : order === 'desc' ? 'descending' : undefined}>
+            {!header.isPlaceholder && (column.getCanSort()
+              ? <Button variant="ghost" onClick={column.getToggleSortingHandler()}>{title}<Icon size={14} aria-hidden /></Button>
+              : title)}
+          </TableHead>
+        })}
+      </TableRow>)}</TableHeader>
+      <TableBody>
+        {loading ? <TableRow><TableCell colSpan={span}>
+          <div role="status" aria-label="正在加载"><Skeleton /><Skeleton /><Skeleton /></div>
+        </TableCell></TableRow> : error ? <TableRow><TableCell colSpan={span}>
+          <Alert variant="destructive" onRetry={onRetry}>{error}</Alert>
+        </TableCell></TableRow> : visible.length ? visible.map(row =>
+          <TableRow key={row.id} data-selected={selected?.(row.original)}>
+            {row.getVisibleCells().map(cell =>
+              <TableCell key={cell.id}>{flexRender(cell.column.columnDef.cell, cell.getContext())}</TableCell>)}
+          </TableRow>) : <TableRow><TableCell colSpan={span} className="sw-table-empty">
+          <EmptyState title={empty} />
+        </TableCell></TableRow>}
+      </TableBody>
+    </Table>
+    {external ? pagination : !loading && !error && <WorkbenchPagination label="分页" previous="上一页" next="下一页"
+      offset={pageIndex * size} nextOffset={table.getCanNextPage() ? (pageIndex + 1) * size : null}
+      pageSize={size} onChange={offset => table.setPageIndex(offset / size)} />}
+  </div>
+}

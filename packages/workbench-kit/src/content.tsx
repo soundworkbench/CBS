@@ -55,26 +55,3 @@ export function WorkbenchPagination({ label, previous, next, offset, nextOffset,
       onClick={() => { if (nextOffset !== null) onChange(nextOffset) }}>{next}</Button>
   </nav>
 }
-
-export function WorkbenchDataTable<Row>({ label, columns, rows, rowKey, selected, toolbar, empty, pagination }: {
-  label: string; columns: readonly { key: string; header: React.ReactNode; cell(row: Row): React.ReactNode }[]
-  rows: readonly Row[]; rowKey(row: Row): React.Key; selected?(row: Row): boolean
-  toolbar?: React.ReactNode; empty: React.ReactNode; pagination?: React.ReactNode
-}) {
-  return <div className="sw-data-table">
-    {toolbar}
-    <div className="sw-table-frame">
-      <table aria-label={label}>
-        <thead><tr>{columns.map(column =>
-          <th key={column.key} scope="col">{column.header}</th>)}</tr></thead>
-        <tbody>{rows.length ? rows.map(row =>
-          <tr key={rowKey(row)} data-selected={selected?.(row)}>
-            {columns.map(column => <td key={column.key}>{column.cell(row)}</td>)}
-          </tr>) : <tr><td colSpan={columns.length} className="sw-table-empty">
-            <div role="status">{empty}</div>
-          </td></tr>}</tbody>
-      </table>
-    </div>
-    {pagination}
-  </div>
-}
