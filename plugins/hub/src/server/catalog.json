@@ -1,0 +1,5 @@
+[
+  { "id": "orders", "name": "订单跟进", "group": "服务" },
+  { "id": "delivery", "name": "交付进度", "group": "服务" },
+  { "id": "training", "name": "学习计划", "group": "团队" }
+]

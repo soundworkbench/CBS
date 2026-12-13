@@ -14,10 +14,14 @@ export const allPlugins = readdirSync(path.join(root, 'plugins'), { withFileType
 for (const required of ['workbench-shell', 'ontology-core', 'auth-oidc']) {
   assert(allPlugins.includes('plugins/' + required), 'Missing required plugin: ' + required);
 }
+// Hub retains its package suffix under the shorter workspace path.
+export function pluginName(dir) {
+  return '@soundworkbench/plugin-' + (dir === 'plugins/hub' ? 'hub-workbench' : path.basename(dir));
+}
 for (const plugin of allPlugins) {
   assert(/^plugins\/[a-z][a-z0-9-]*$/.test(plugin));
   assert(existsSync(path.join(root, plugin, 'package.json')), 'Missing manifest: ' + plugin);
-  assert.equal(read(plugin + '/package.json').name, '@soundworkbench/plugin-' + path.basename(plugin));
+  assert.equal(read(plugin + '/package.json').name, pluginName(plugin));
 }
 
 export function selectPlugins(files, plugins = allPlugins) {

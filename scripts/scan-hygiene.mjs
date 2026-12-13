@@ -1,4 +1,4 @@
-import { allPlugins } from './plugin-scope.mjs';
+import { allPlugins, pluginName } from './plugin-scope.mjs';
 import { verifyPluginArchive } from './plugin-archive.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -98,7 +98,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       '@soundworkbench/workbench-kit');
     for (const workspace of allPlugins) {
       const pkg = JSON.parse(readFileSync(path.join(root, workspace, 'package.json'), 'utf8'));
-      assert.equal(pkg.name, '@soundworkbench/plugin-' + path.basename(workspace));
+      assert.equal(pkg.name, pluginName(workspace));
     }
     for (const finding of result.findings) console.error(JSON.stringify(finding));
     console.log('Hygiene: files=' + result.files + ' findings=' + result.findings.length);
