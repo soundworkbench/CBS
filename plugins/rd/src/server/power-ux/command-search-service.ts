@@ -57,8 +57,8 @@ export const COMMAND_PALETTE_QUICK_ACTIONS: readonly CommandSearchItem[] = [
   {
     id: 'action:nav:timesheet',
     group: 'actions',
-    title: '前往 · 日工时',
-    subtitle: '研发日工时填报与驻场汇总',
+    title: '前往 · 每日工时',
+    subtitle: '每日工时填报与驻场汇总',
     badge: '导航',
     navKey: 'timesheet',
     keywords: ['timesheet', '工时', '填报'],
@@ -115,11 +115,11 @@ export const COMMAND_PALETTE_QUICK_ACTIONS: readonly CommandSearchItem[] = [
   {
     id: 'action:nav:insights',
     group: 'actions',
-    title: '前往 · 洞察整改中心',
+    title: '前往 · 异常监控',
     subtitle: '三源对账缺口与 IPD 延期预警',
-    badge: '洞察',
+    badge: '异常监控',
     navKey: 'insights',
-    keywords: ['insights', '洞察', '对账', '预警'],
+    keywords: ['insights', '异常监控', '洞察', '对账', '预警'],
   },
   {
     id: 'action:create:task',

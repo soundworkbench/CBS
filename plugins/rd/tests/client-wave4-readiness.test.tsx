@@ -186,8 +186,8 @@ function makeFixtureApi(): {
       },
       {
         key: 'daily_timesheets',
-        label: '轻量研发日工时覆盖率',
-        description: '日工时填报',
+        label: '每日工时覆盖率',
+        description: '每日工时填报',
         sourceTable: 'rd_ipd_timesheets',
         dataVerified: true,
         numerator: 6,

@@ -207,8 +207,8 @@ export function InsightsView({
         inset={inset}
         scrolled={scrolled}
         onToggleMobileNav={onToggleMobileNav}
-        group="洞察"
-        title={INSIGHTS_SUB_TAB_LABELS[subTab]}
+        group="异常监控"
+        title={inset ? `异常监控 · ${INSIGHTS_SUB_TAB_LABELS[subTab]}` : INSIGHTS_SUB_TAB_LABELS[subTab]}
         actions={<>
           <CommandPaletteTrigger onOpen={onOpenCommandPalette} />
           {subTab === 'issues' && canWrite && (
@@ -234,7 +234,7 @@ export function InsightsView({
             flexWrap: 'wrap',
           }}
         >
-          {!navigationInSidebar && <TabList className="cs-tabs-pill" aria-label="洞察子视图">
+          {!navigationInSidebar && <TabList className="cs-tabs-pill" aria-label="异常监控子视图">
             {(Object.keys(INSIGHTS_SUB_TAB_LABELS) as InsightsSubTab[]).map((tab) => (
               <button
                 key={tab}

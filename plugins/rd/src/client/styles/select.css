@@ -1,5 +1,5 @@
 /* Standalone blocks have no shell ancestor to supply the kit palette. */
-.sw-rd-root:not(.sw-shell-root *) .sw-select {
+.sw-rd-root:not(.sw-shell-root *) :is(.sw-select, .sw-tabs) {
   --sw-surface: var(--cs-surface);
   --sw-text: var(--cs-text);
   --sw-border: var(--cs-border);
@@ -76,6 +76,12 @@
   flex-wrap: wrap;
   align-items: center;
   gap: .5rem;
+}
+.sw-rd-root .rd-project-toolbar {
+  display: flex;
+  justify-content: flex-end;
+  padding: .75rem 1rem;
+  border-bottom: 1px solid var(--cs-divider);
 }
 .sw-rd-root .rd-shortcut kbd {
   padding: .125rem .375rem;

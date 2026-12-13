@@ -1,6 +1,6 @@
 import { useViewer } from '../viewer';
 import { RD_MENU_LABELS, type InsightsSubTab } from '../../shared/shell-domain';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { useAPIClient } from '@nocobase/client';
 import { GTM_SUB_TAB_LABELS, type GtmSubTab } from '../../shared/gtm';
 import { parsePartDetailHash, partDetailHash } from '../part-selector/partSelectorApi';
@@ -211,6 +211,32 @@ export function buildSigninRedirectUrl(): string {
   return `/signin?redirect=${encodeURIComponent(current || '/rd-workbench')}`;
 }
 
+export function legacyRdTarget(pathname: string) {
+  if (/^\/rd\/planning(?:\/|$)/i.test(pathname)) return '/planning';
+  if (/^\/rd\/ipd\/workbox\/?$/i.test(pathname)) return '/rd/ipd/projects';
+}
+
+function subscribeToHistory(listener: () => void) {
+  window.addEventListener('popstate', listener);
+  return () => window.removeEventListener('popstate', listener);
+}
+
+export function useLegacyRdRedirect(enabled: boolean) {
+  const target = useSyncExternalStore(subscribeToHistory,
+    () => enabled ? legacyRdTarget(window.location.pathname) : undefined, () => undefined);
+  useLayoutEffect(() => {
+    if (!target || legacyRdTarget(window.location.pathname) !== target) return;
+    if (target === '/planning') {
+      window.location.replace(target);
+      return;
+    }
+    // Keep the current host session and notify the shell of the new active link.
+    window.history.replaceState(window.history.state, '', target);
+    window.dispatchEvent(new PopStateEvent('popstate', { state: window.history.state }));
+  }, [target]);
+  return target;
+}
+
 export function readInitialRoute(
   initialNav?: NavKey,
   loc?: { pathname: string; hash: string; search?: string },
@@ -218,6 +244,9 @@ export function readInitialRoute(
   const locationObj =
     loc ?? (typeof window !== 'undefined' ? window.location : null);
 
+  if (!initialNav && locationObj && legacyRdTarget(locationObj.pathname)) {
+    return { nav: 'projects', projTab: 'roadmap', flowMode: 'l2' };
+  }
   const hash = locationObj?.hash ?? '';
   const hashRoute = parseHashRoute(hash);
   const params = new URLSearchParams(locationObj?.search);
@@ -248,7 +277,7 @@ export function readInitialRoute(
         if (group === 'insights' && Object.hasOwn(RD_MENU_LABELS.insights, tab)) {
           return { nav: 'insights', projTab: 'roadmap', flowMode: 'l2', queryParams: { tab } };
         }
-        if ((group === 'ipd' || group === 'planning') && Object.hasOwn(RD_MENU_LABELS[group], tab)) {
+        if (group === 'ipd' && Object.hasOwn(RD_MENU_LABELS[group], tab)) {
           return parseHashRoute(`#${tab}`)!;
         }
       }
@@ -256,7 +285,7 @@ export function readInitialRoute(
       if (segment === 'ipd' && project) {
         return { nav: 'projects', projTab: 'roadmap', flowMode: 'l2', queryParams: { project } };
       }
-      const route = segment === 'planning' ? 'waist' : segment === 'ipd' ? 'projects' : segment;
+      const route = segment === 'ipd' ? 'projects' : segment;
       const parsed = parseHashRoute(`#${route}${shellQuery}`);
       if (parsed) return parsed;
     }

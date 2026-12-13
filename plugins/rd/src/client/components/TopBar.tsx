@@ -135,7 +135,7 @@ export function DomainPage(props: DomainPageProps) {
   );
 
   if (nav === 'workbox') return page('个人工作台', 'IPD');
-  if (nav === 'insights') return page('洞察', '洞察');
+  if (nav === 'insights') return page('异常监控');
   if (nav === 'timesheet') {
     return (
       <WorkbenchPage contentHeader onToggleMobileNav={inset ? undefined : onToggleMobileNav}

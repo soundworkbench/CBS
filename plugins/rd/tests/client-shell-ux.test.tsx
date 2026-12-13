@@ -102,7 +102,7 @@ describe('研发工作台搜索与导航', () => {
       await act(async () => reactRoot.render(<RdWorkbenchApp initialNav="projects" />));
       expect(mount.querySelector('.ops-sidebar')).not.toBeNull();
       expect(mount.querySelector('header#topBar')).not.toBeNull();
-      await act(async () => mount.querySelector<HTMLButtonElement>('[data-nav-group="planning"]')!.click());
+      await act(async () => mount.querySelector<HTMLButtonElement>('[data-nav-group="insights"]')!.click());
       const sidebar = document.createElement('aside');
       sidebar.className = 'sw-inset-sidebar';
       sidebar.dataset.collapsed = 'false';
@@ -139,7 +139,7 @@ describe('研发工作台搜索与导航', () => {
       });
       expect(slot.querySelector('#sideNav')?.getAttribute('data-narrow')).toBe('false');
       expect([...slot.querySelectorAll<HTMLElement>('[data-nav-group][aria-expanded="true"]')]
-        .map((button) => button.dataset.navGroup)).toEqual(['planning', 'ipd']);
+        .map((button) => button.dataset.navGroup)).toEqual(['insights', 'ipd']);
       await act(async () => sidebar.remove());
       expect(mount.querySelectorAll('[data-nav-group][aria-expanded="true"]')).toHaveLength(2);
       expect(mount.querySelector('.cs-app')?.hasAttribute('data-shell-inset')).toBe(false);
@@ -197,7 +197,7 @@ describe('研发工作台搜索与导航', () => {
       expect(host.bootstrap).toHaveBeenCalledOnce();
       expect(host.slot.childNodes).toHaveLength(0);
       await act(async () => reject(new Error('unavailable')));
-      expect(host.slot.querySelectorAll('[data-nav-group]')).toHaveLength(5);
+      expect(host.slot.querySelectorAll('[data-nav-group]')).toHaveLength(4);
       expect(host.slot.querySelector('[data-nav-id="access"]')).toBeNull();
     } finally {
       host.close();
@@ -211,7 +211,7 @@ describe('研发工作台搜索与导航', () => {
     try {
       await host.render('7', role);
       expect(host.bootstrap).toHaveBeenCalledWith({ url: 'workbenchShell:bootstrap', method: 'GET' });
-      expect(host.slot.querySelectorAll('[data-nav-group]')).toHaveLength(5);
+      expect(host.slot.querySelectorAll('[data-nav-group]')).toHaveLength(4);
       expect(Boolean(host.slot.querySelector('[data-nav-id="access"]'))).toBe(role !== 'rd_member');
       await act(async () => finish(responseFor(role)));
       expect(host.slot.childNodes).toHaveLength(0);
@@ -308,22 +308,40 @@ describe('研发工作台搜索与导航', () => {
       render('/rd/plm/ecn');
       expect(openGroups()).toEqual(['plm']);
       expect(host.querySelector('[aria-current="page"]')?.getAttribute('data-nav-id')).toBe('plm:ecn');
-      act(() => { group('planning').click(); group('ipd').click(); });
-      expect(openGroups()).toEqual(['planning', 'ipd', 'plm']);
+      act(() => { group('insights').click(); group('ipd').click(); });
+      expect(openGroups()).toEqual(['insights', 'ipd', 'plm']);
       act(() => group('plm').click());
-      expect(openGroups()).toEqual(['planning', 'ipd']);
+      expect(openGroups()).toEqual(['insights', 'ipd']);
       render('/rd/plm/ecn', true);
       expect(openGroups()).toEqual([]);
       render('/rd/plm/ecn');
-      expect(openGroups()).toEqual(['planning', 'ipd']);
+      expect(openGroups()).toEqual(['insights', 'ipd']);
       render('/rd/plm/parts');
-      expect(openGroups()).toEqual(['planning', 'ipd', 'plm']);
+      expect(openGroups()).toEqual(['insights', 'ipd', 'plm']);
       render('/rd/gtm/gtm-sales-kit');
-      expect(openGroups()).toEqual(['planning', 'ipd', 'gtm', 'plm']);
+      expect(openGroups()).toEqual(['insights', 'ipd', 'gtm', 'plm']);
       expect(host.querySelectorAll('[aria-current="page"]')).toHaveLength(1);
       expect(host.querySelector('[aria-current="page"]')?.getAttribute('data-nav-id')).toBe('gtm-sales-kit');
-      act(() => group('planning').click());
+      act(() => group('insights').click());
       expect(openGroups()).toEqual(['ipd', 'gtm', 'plm']);
+    } finally {
+      act(() => root.unmount());
+      host.remove();
+    }
+  });
+
+  it('replaces a planning deep link before loading the RD workspace', async () => {
+    const replace = vi.fn();
+    const host = document.body.appendChild(document.createElement('div'));
+    const root = createRoot(host);
+    vi.stubGlobal('window', Object.create(window, {
+      location: { value: { pathname: '/rd/planning/ptree', hash: '#ptree', replace } },
+    }));
+    try {
+      await act(async () => root.render(<RdWorkbenchApp />));
+      expect(replace).toHaveBeenCalledExactlyOnceWith('/planning');
+      expect(host.querySelector('[role="status"] a')?.getAttribute('href')).toBe('/planning');
+      expect(host.querySelector('.cs-app')).toBeNull();
     } finally {
       act(() => root.unmount());
       host.remove();
@@ -335,10 +353,16 @@ describe('研发工作台搜索与导航', () => {
     const host = document.body.appendChild(document.createElement('div'));
     const root = createRoot(host);
     try {
-      for (const [path, nav] of [['/rd/ipd/tasks', 'tasks'], ['/rd/access', 'access'], ['/rd/planning/ptree', 'ptree']]) {
+      for (const [path, nav] of [['/rd/ipd/tasks', 'tasks'], ['/rd/access', 'access'], ['/rd/ipd/workbox?old=1#workbox', 'projects']]) {
         window.history.replaceState(null, '', path);
         await act(async () => root.render(<RdWorkbenchApp />));
         expect(host.querySelector('.cs-app')?.getAttribute('data-nav-view')).toBe(nav);
+        if (nav === 'projects') {
+          expect(window.location.pathname).toBe('/rd/ipd/projects');
+          expect(window.location.search + window.location.hash).toBe('');
+          expect(host.querySelector('[data-workbox-mount]')).toBeNull();
+          expect(host.querySelector('[aria-current="page"]')?.getAttribute('data-nav-id')).toBe('projects');
+        }
         if (nav === 'access') expect(host.querySelector('[data-testid="access-control-panel"]')).toBeNull();
       }
     } finally {
@@ -379,7 +403,7 @@ describe('研发工作台搜索与导航', () => {
     }
     for (const canManageAccess of [false, true]) {
       const { menus, settings } = rdSettingsNavigation({ canManageAccess });
-      expect(menus.map(({ key }) => key)).toEqual(['insights', 'planning', 'ipd', 'gtm', 'plm']);
+      expect(menus.map(({ key }) => key)).toEqual(['insights', 'ipd', 'gtm', 'plm']);
       expect(settings.map(({ key }) => key)).toEqual(canManageAccess ? ['access', 'overview'] : ['overview']);
       const entries = [...menus, ...menus.flatMap((menu) => menu.children), ...settings];
       for (const { key, path } of entries) {
@@ -414,7 +438,7 @@ describe('研发工作台搜索与导航', () => {
       const access = host.querySelector<HTMLButtonElement>('[data-nav-id="access"]')!;
       act(() => access.click());
       expect(select).toHaveBeenCalledWith('access');
-      act(() => host.querySelector<HTMLButtonElement>('[data-nav-group="planning"]')!.click());
+      act(() => host.querySelector<HTMLButtonElement>('[data-nav-group="insights"]')!.click());
       for (const role of ['pmo', 'rd_member', 'rd_builder']) {
         await render(role);
         const links = governanceItems({ canManageAccess: role === 'rd_builder' });
@@ -439,7 +463,7 @@ describe('研发工作台搜索与导航', () => {
       const buttons = [...host.querySelectorAll<HTMLButtonElement>('[data-nav="gtm"]')];
       expect(buttons.map((button) => button.textContent)).toEqual(['上市计划', '卖点与竞争', '销售工具包', '样板与复盘']);
       expect(host.querySelectorAll('.rd-nav-sublist svg')).toHaveLength(0);
-      expect(host.querySelectorAll('[data-nav-group] svg:not(.rd-nav-chevron)')).toHaveLength(5);
+      expect(host.querySelectorAll('[data-nav-group] svg:not(.rd-nav-chevron)')).toHaveLength(4);
       expect(SCOPED_PLUGIN_OVERRIDES_CSS).toContain('--rd-nav-selection: var(--cs-brand-50)');
       expect(SCOPED_PLUGIN_OVERRIDES_CSS).toMatch(/:is\(\[aria-current="page"\], \[data-active="true"\]\)\s*\{\s*background: var\(--rd-nav-selection\)/);
       expect(host.querySelector('[aria-current="page"]')?.getAttribute('data-nav-id')).toBe('gtm-launch');

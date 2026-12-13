@@ -41,7 +41,6 @@ const items: Record<NavGroupKey, NavItem[]> = {
     id: tab === 'issues' ? 'insights' : `insights:${tab}`,
     navKey: 'insights', insightsSubTab: tab, label,
   })),
-  planning: entries(RD_MENU_LABELS.planning).map(([id, label]) => ({ id, navKey: id, label })),
   ipd: entries(RD_MENU_LABELS.ipd).map(([id, label]) => ({ id, navKey: id, label })),
   gtm: entries(RD_MENU_LABELS.gtm).map(([id, label]) => ({ id, navKey: 'gtm', gtmSubTab: id, label })),
   plm: entries(RD_MENU_LABELS.plm).map(([tab, label]) => ({

@@ -93,10 +93,19 @@ describe('IPD Native Engine — Feishu Interactive Card 2.0 Security, Server Aut
       now,
     );
     expect(card.schema).toBe('2.0');
-    expect(scanZeroPiiStrict(card)).toEqual([]);
+    // Cryptographic hex nonce/signature fields can randomly contain 11-digit runs matching CN_MOBILE_PATTERN.
+    // Skip only phone-pattern matching on those two fixed-width hex fields while asserting their exact hex format.
+    expect(
+      scanZeroPiiStrict(card, { skipPhonePatternKeys: new Set(['nonce', 'signature']) }),
+    ).toEqual([]);
 
     const colSet = card.body.elements.find((e) => e.tag === 'column_set') as any;
     const approveAction = colSet.columns[0].elements[0].value;
+    const rejectAction = colSet.columns[1].elements[0].value;
+    expect(approveAction.nonce).toMatch(/^[0-9a-f]{32}$/);
+    expect(approveAction.signature).toMatch(/^[0-9a-f]{64}$/);
+    expect(rejectAction.nonce).toMatch(/^[0-9a-f]{32}$/);
+    expect(rejectAction.signature).toMatch(/^[0-9a-f]{64}$/);
     expect(approveAction.targetUserId).toBe('u_pmo_009');
     expect(verifyCardAction(approveAction, TEST_CARD_SECRET, now + 1000).valid).toBe(true);
 

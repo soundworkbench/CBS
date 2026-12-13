@@ -1,6 +1,7 @@
 import React, { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
-import { Boxes, ChevronRight, Compass, Database, Network, LayoutDashboard, ListChecks, BarChart3, ShieldCheck, type LucideIcon } from 'lucide-react';
+import { Boxes, ChevronRight, Compass, PanelLeftIcon, ShieldCheck, type LucideIcon } from 'lucide-react';
+import { resolveWorkbenchNavIcon } from '@soundworkbench/workbench-kit';
 import type { GtmSubTab } from '../../shared/gtm';
 import { useWorkbenchCapabilities } from '../access-control/AccessControlContext';
 import { scrollIntoNearestView } from '../hooks/motionPreferences';
@@ -10,9 +11,6 @@ import { governanceItems, NAV_GROUPS, type NavGroupKey, type NavItem, type NavKe
 
 export { NAV_GROUPS, type NavKey } from './workbenchNavigation';
 
-const groupIcons: Record<NavGroupKey, LucideIcon> = {
-  insights: BarChart3, planning: Network, ipd: ListChecks, gtm: LayoutDashboard, plm: Database,
-};
 const governanceIcons = { access: ShieldCheck, overview: Compass };
 
 export function WorkbenchBrandMark({ className = 'ops-logo-mark' }: { className?: string }) {
@@ -168,7 +166,7 @@ export function LegacyNavigation({
         <ul className="rd-nav-list">
           {NAV_GROUPS.map((group) => {
             const id = `${idPrefix}-${group.key}`;
-            const Icon = groupIcons[group.key];
+            const Icon = resolveWorkbenchNavIcon(group.icon, group.key);
             const isOpen = collapsed ? flyout?.group === group.key : expanded.has(group.key);
             return (
               <li key={group.key}>
@@ -250,10 +248,7 @@ export function LegacyNavigation({
         )}
         <button type="button" className="ops-icon-btn ops-side-toggle" id="btnToggleSide"
           aria-label="收起或展开侧栏" title="收起/展开侧栏" onClick={onToggleSide}>
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" width="16" height="16">
-            <rect x="3" y="4" width="18" height="16" rx="2" />
-            <path d="M9 4v16" />
-          </svg>
+          <PanelLeftIcon size={16} strokeWidth={1.6} aria-hidden="true" />
         </button>
       </div>
       {navigation}

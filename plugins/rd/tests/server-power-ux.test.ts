@@ -918,6 +918,10 @@ describe('Command Palette Search (SQL injection safe, Top 8 cap, zero PII)', () 
       });
     }
 
+    for (const [q, navKey] of [['每日工时', 'timesheet'], ['异常监控', 'insights']]) {
+      const { groups } = await searchCommandPalette(db, { q }, USER_A);
+      expect(groups.actions).toContainEqual(expect.objectContaining({ title: '前往 · ' + q, navKey }));
+    }
     const res = await searchCommandPalette(db, { q: '测量' }, USER_A);
     expect(res.limitPerGroup).toBe(8);
     expect(res.groups.projects).toHaveLength(8);
