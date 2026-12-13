@@ -622,6 +622,64 @@ describe('@soundworkbench/plugin-rd Server CJS Runtime', () => {
     expect(preserved.toJSON().data_source).toBe('live');
   });
 
+  it('coalesces snapshot reads per viewer, role and view for 30s, invalidating on writes', async () => {
+    const query = vi.spyOn(db.getCollection('rd_projects').model, 'findAll');
+    const now = vi.spyOn(Date, 'now').mockReturnValue(1_900_000_000_000);
+    const user = { id: 12, roles: ['rd_member', 'rd_viewer'] };
+    const read = () => app.invokeAction('snapshot', { user });
+    try {
+      const [a, b] = await Promise.all([read(), read()]);
+      expect(a.status).toBe(200);
+      expect(a.body).toEqual(b.body);
+      expect(query).toHaveBeenCalledTimes(1);
+      now.mockReturnValue(1_900_000_029_999);
+      await read();
+      expect(query).toHaveBeenCalledTimes(1);
+      now.mockReturnValue(1_900_000_030_000);
+      await read();
+      await app.invokeAction('snapshot', { user, role: 'rd_viewer' });
+      await app.invokeAction('snapshot', { user: { ...user, id: 13 } });
+      expect(query).toHaveBeenCalledTimes(4);
+      const compact = await app.invokeAction('snapshot', { user, query: { view: 'roadmap' } });
+      expect(compact.body.roadmap).toEqual(a.body.roadmap);
+      expect(compact.body.workflows).toEqual({});
+      expect(JSON.stringify(compact.body).length).toBeLessThan(JSON.stringify(a.body).length);
+      expect(query).toHaveBeenCalledTimes(5);
+      const write = await app.invokeAction('requestRefresh', { user, method: 'POST', body: { workItemId: 'EXAMPLE-1' } });
+      expect(write.status).toBe(200);
+      await read();
+      expect(query).toHaveBeenCalledTimes(6);
+      expect((await app.invokeAction('snapshot')).status).toBe(401);
+    } finally {
+      now.mockRestore();
+    }
+  });
+
+  it('schedules only open native projects with verified baseline access and atomic audit', async () => {
+    const user = { id: 32, roles: ['rd_pmo'] };
+    db._rolesUsers.push({ userId: user.id, roleName: 'rd_pmo' });
+    const projects = db.getCollection('rd_projects').model;
+    const audit = db.getCollection('rd_node_audit_logs').model;
+    const projectId = 'NAT-DEMO';
+    await projects.create({ work_item_id: projectId, name: '示例项目', source: 'native', status: 'open',
+      planned_release_date: null, lock_version: 3, synced_at: new Date() });
+    const body = { projectId, expectedVersion: 3, release: '2031-03-12' };
+    const save = (values = body) => app.invokeAction('ipdProjectSchedule', { user, method: 'POST', body: values });
+    const card = async () => (await app.invokeAction('snapshot', { user, query: { view: 'roadmap' } }))
+      .body.roadmap.find((item: { id: string }) => item.id === projectId);
+    expect(await card()).toMatchObject({ rel: null, lockVersion: 3 });
+    expect((await app.invokeAction('ipdProjectSchedule', { user: { id: 33, roles: user.roles }, method: 'POST', body })).status).toBe(403);
+    expect((await save({ ...body, release: '2031-02-30' })).status).toBe(400);
+    expect((await save({ ...body, expectedVersion: 2 })).status).toBe(409);
+    vi.spyOn(audit, 'create').mockRejectedValueOnce(new Error('audit unavailable'));
+    expect((await save()).status).toBe(500);
+    expect(await card()).toMatchObject({ rel: null, lockVersion: 3 });
+    expect((await save()).status).toBe(200);
+    expect(await card()).toMatchObject({ rel: body.release, lockVersion: 4 });
+    expect((await save()).status).toBe(409);
+    expect(await audit.count({ where: { project_work_item_id: projectId, action: 'project_scheduled' } })).toBe(1);
+  });
+
   it('serves snapshot from rd_projects + rd_workflow_nodes and enforces syncMeegle auth + zero-PII guard', async () => {
     const snapRes = await app.invokeAction('snapshot', {
       user: { id: 1, nickname: '示例工程师' },

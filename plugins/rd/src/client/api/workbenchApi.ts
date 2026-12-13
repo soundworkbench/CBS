@@ -169,7 +169,7 @@ function extractErrorInfo(
 
 interface ReadContext { client?: APIClientLike | null; signal?: AbortSignal }
 
-async function requestAction<T>(options: ReadContext & {
+export async function requestAction<T>(options: ReadContext & {
   action: string;
   method?: 'GET' | 'POST';
   params?: Record<string, unknown>;
@@ -265,11 +265,15 @@ async function requestAction<T>(options: ReadContext & {
 
 // ==================== RD & Planning API ====================
 
-export async function fetchRdSnapshot(context?: ReadContext, view: 'full' | 'projects' = 'full'): Promise<RdSnapshotResponse> {
+export async function fetchRdSnapshot(context?: ReadContext, view: 'full' | 'roadmap' | 'projects' = 'full'): Promise<RdSnapshotResponse> {
   const { data } = await requestAction<RdSnapshotResponse>({
-    action: 'snapshot', ...context, params: view === 'projects' ? { view } : undefined,
+    action: 'snapshot', ...context, params: view === 'full' ? undefined : { view },
   });
   return data;
+}
+
+export async function scheduleProject(projectId: string, release: string, expectedVersion: number) {
+  await requestAction({ action: 'ipdProjectSchedule', method: 'POST', data: { projectId, release, expectedVersion } });
 }
 
 export async function fetchPlanningBundle(forceRefresh = false, context?: ReadContext): Promise<PlanningBundleResponse> {

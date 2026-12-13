@@ -1,3 +1,5 @@
+import { useViewer } from '../viewer';
+import { pages } from '../api/routeCache';
 import { errorText } from '../api/feedback';
 import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogTitle, AlertDialogDescription } from '@soundworkbench/workbench-kit';
 import { Alert } from '@soundworkbench/workbench-kit/patterns';
@@ -83,7 +85,9 @@ function UserTimesheet({
   onCreateTimesheet = createIpdTimesheetApi,
   onDeleteTimesheet = deleteIpdTimesheetApi,
 }: TimesheetViewProps) {
-  const [listData, setListData] = useState<IpdTimesheetListResponse | null>(initialList ?? null);
+  const session = useViewer();
+  const viewer = session?.viewerKey === currentUserId ? session : undefined;
+  const [listData, setListData] = useState<IpdTimesheetListResponse | null>(() => initialList ?? pages.timesheet.get(viewer) ?? null);
   const [period, setPeriod] = useState<'week' | 'month'>('week');
   const [summary, setSummary] = useState<IpdTimesheetSummaryResponse | 'loading' | 'error'>(
     initialSummary?.period === 'week' ? initialSummary : 'loading',
@@ -159,7 +163,7 @@ function UserTimesheet({
     setListFailed(false);
     async function loadList() {
       try {
-        const list = await onFetchTimesheets({ submittedByUserId: currentUserId });
+        const list = await pages.timesheet.refresh(viewer, () => onFetchTimesheets({ submittedByUserId: currentUserId }));
         if (active) setListData(list);
       } catch (err) {
         if (active && !canceled(err)) setListFailed(true);
@@ -169,7 +173,7 @@ function UserTimesheet({
     }
     void loadList();
     return () => { active = false; };
-  }, [currentUserId, initialList, listRevision, onFetchTimesheets]);
+  }, [currentUserId, initialList, listRevision, onFetchTimesheets, viewer]);
 
   useEffect(() => {
     if (summaryRevision === 0 && initialSummary?.period === period) return;

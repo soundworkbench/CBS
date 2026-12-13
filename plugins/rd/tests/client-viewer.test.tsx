@@ -236,3 +236,48 @@ it('requests planning only for consumers and skips snapshots for self-contained 
   for (const nav of ['gtm', 'plm'] as const) expect(routeData(nav)).toEqual({ planning: false, view: undefined });
   for (const nav of ['waist', 'ptree', 'ttree'] as const) expect(routeData(nav).planning).toBe(true);
 });
+
+it('registers guarded prefetch for all ten routes and rejects late data after retirement', async () => {
+  const { registerRdNavigation } = await import('../src/shared/shell-domain');
+  const { createPrefetch } = await import('../src/client/api/prefetch');
+  const { pages } = await import('../src/client/api/routeCache');
+  const paths = ['insights/issues', 'ipd/projects', 'ipd/flow', 'ipd/tasks', 'ipd/issues', 'ipd/timesheet',
+    'gtm/gtm-launch', 'plm/parts', 'plm/bom', 'plm/cad'].map(path => '/rd/' + path);
+  const a = login('demo-a');
+  const viewer = { ...a.viewer, permissions: paths };
+  publish(viewer);
+  const preload = vi.fn(async () => {});
+  const source = { getSnapshot: () => current, subscribe: () => () => {} };
+  const register = vi.fn(() => () => {});
+  const shell = { getSnapshot: () => [], viewerV1: source, register };
+  const adapter = createPrefetch(source, client, preload);
+  registerRdNavigation(shell, { prefetch: adapter });
+  expect(register).toHaveBeenCalledWith(expect.objectContaining({ prefetch: adapter }));
+  client.request.mockImplementation(async ({ url, params }) => ({
+    data: { data: { url, params, items: [], projects: [], roadmap: [], workflows: {} } },
+  }));
+  await adapter('/rd/plm/ecn');
+  expect(client.request).not.toHaveBeenCalled();
+  await Promise.all(paths.map(path => adapter(path + '?source=test')));
+  expect(preload.mock.calls).toHaveLength(10);
+  expect(client.request.mock.calls.every(([config]) => config.signal === viewer.signal)).toBe(true);
+  expect(cachedOverview(viewer, 'roadmap')?.snapshot).toMatchObject({ params: { view: 'roadmap' } });
+  expect(cachedOverview(viewer)?.snapshot).toMatchObject({ url: 'rdWorkbench:snapshot' });
+  expect(cachedOverview(viewer, 'projects')?.snapshot).toMatchObject({ params: { view: 'projects' } });
+  expect(pages.timesheet.get(viewer)).toMatchObject({ params: { submittedByUserId: viewer.viewerKey } });
+  for (const page of Object.values(pages)) expect(page.get(viewer)).toBeDefined();
+  let finish!: () => void;
+  const pending = new Promise<void>(resolve => { finish = resolve; });
+  client.request.mockImplementation(async () => { await pending; return { data: { data: { items: ['old'] } } }; });
+  const late = adapter('/rd/plm/parts');
+  await Promise.resolve();
+  a.retire();
+  publish(null);
+  for (const page of Object.values(pages)) expect(page.get(viewer)).toBeUndefined();
+  const next = { ...login('demo-b').viewer, permissions: paths };
+  publish(next);
+  finish();
+  await expect(late).rejects.toMatchObject({ code: 'ERR_CANCELED' });
+  expect(cachedOverview(next)).toBeUndefined();
+  for (const page of Object.values(pages)) expect(page.get(next)).toBeUndefined();
+});

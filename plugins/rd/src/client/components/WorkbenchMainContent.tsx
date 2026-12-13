@@ -192,7 +192,14 @@ export interface WorkbenchMainContentProps {
 }
 
 export function WorkbenchMainContent(props: WorkbenchMainContentProps) {
-  const { loadError, onRetryLoad } = props;
+  const { loadError, onRetryLoad, nav } = props;
+  // Direct links have no prior shell hover. Start the panel alongside its
+  // snapshot so a cold entry does not wait for a second Suspense round trip.
+  React.useLayoutEffect(() => {
+    if (nav === 'projects' || nav === 'flow') {
+      void mainPanels[nav].preload().catch(() => {});
+    }
+  }, [nav]);
   const panel = renderPanel(props);
   return <>
     {loadError && <Alert variant="destructive" onRetry={onRetryLoad}>数据加载失败：{loadError}</Alert>}

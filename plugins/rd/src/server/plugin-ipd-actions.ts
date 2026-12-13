@@ -56,6 +56,7 @@ import { isPostgresDb } from './sap-plm-service';
 export const IPD_LOGGED_IN_ACTION_NAMES = [
   'ipdTemplates',
   'ipdProjectCreate',
+  'ipdProjectSchedule',
   'ipdProjectDetail',
   'ipdNodeUpdate',
   'ipdDeliverableBind',
@@ -430,6 +431,39 @@ export function createIpdEngineActions(
         const actor = await resolveIpdActorFromContext(ctx, db);
         const result = await createNativeProject(db, body as any, actor);
         sendJson(ctx, result, 201);
+      } catch (err) {
+        handleActionError(ctx, err);
+      }
+      await next();
+    },
+
+    ipdProjectSchedule: async (ctx, next) => {
+      try {
+        if (ctx.request.method !== 'POST') throw new IpdServiceError('METHOD_NOT_ALLOWED', 405, '请使用 POST');
+        const input = z.object({
+          projectId: z.string().trim().min(1).max(120),
+          release: z.string().date(),
+          expectedVersion: z.number().int().positive(),
+        }).strict().safeParse(getRequestBody(ctx));
+        if (!input.success) throw new IpdServiceError('INVALID_INPUT', 400, '项目、排期或版本无效');
+        const { projectId, expectedVersion, release } = input.data;
+        const actor = getActorFromContext(ctx);
+        await db.sequelize.transaction(async transaction => {
+          const [count] = await db.getCollection('rd_projects')!.model.update({
+            planned_release_date: release, lock_version: expectedVersion + 1,
+          }, { transaction, where: {
+            work_item_id: projectId, source: 'native', status: 'open',
+            planned_release_date: null, lock_version: expectedVersion,
+          } });
+          if (count !== 1) throw new IpdServiceError('SCHEDULE_CONFLICT', 409, '仅可排期未发布的原生项目，请刷新后重试');
+          await db.getCollection('rd_node_audit_logs')!.model.create({
+            project_work_item_id: projectId, node_key: '__project__', action: 'project_scheduled',
+            actor_user_id: actor.userId, actor_role: ctx.state.scheduleRole, source_channel: 'workbench',
+            before_json: { release: null, lockVersion: expectedVersion },
+            after_json: { release, lockVersion: expectedVersion + 1 },
+          }, { transaction });
+        });
+        sendJson(ctx, { ok: true });
       } catch (err) {
         handleActionError(ctx, err);
       }

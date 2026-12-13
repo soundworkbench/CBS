@@ -3,7 +3,7 @@ import { useViewer } from '../viewer';
 import { canceled, errorText } from '../api/feedback';
 import { cachedOverview, refreshPlanning, refreshSnapshot, routeData } from '../api/overviewCache';
 import { isOverlayTop, requestOverlayDismiss } from '../ui/overlayStack';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { APIClientLike } from '@nocobase/client';
 import type {
   PlanningBundleResponse,
@@ -41,13 +41,16 @@ export function useWorkbenchData({
   const { view, planning: needsPlan } = routeData(nav);
   const wantPlanning = needsPlan || Boolean(createWizardOpen);
   const [full, setFull] = useState<RdSnapshotResponse | null>(() => cachedOverview(viewer)?.snapshot ?? null);
+  const [roadmap, setRoadmap] = useState<RdSnapshotResponse | null>(() => cachedOverview(viewer, 'roadmap')?.snapshot ?? null);
   const [projects, setProjects] = useState<RdSnapshotResponse | null>(() => cachedOverview(viewer, 'projects')?.snapshot ?? null);
   const setSnapshot = useCallback((next: RdSnapshotResponse) => {
     setFull(next);
+    setRoadmap(next);
     setProjects(next);
   }, []);
   const [planning, setPlanning] = useState<PlanningBundleResponse | null>(() => cachedOverview(viewer)?.planning ?? null);
-  const snapshot = view === 'projects' ? projects ?? full : view ? full : null;
+  const local = view === 'projects' ? projects : view === 'roadmap' ? roadmap : full;
+  const snapshot = view ? cachedOverview(viewer, view)?.snapshot ?? local : null;
   const [insightsBadgeCount, setInsightsBadgeCount] = useState(0);
   const [failure, setFailure] = useState<{ key: string; message: string }>();
   const [revision, retry] = useState(0);
@@ -71,7 +74,7 @@ export function useWorkbenchData({
     setFailure({ key, message });
   }, [viewer]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (redirectingAuth) {
       if (typeof window !== 'undefined') window.location.replace(buildSigninRedirectUrl());
       return;
@@ -82,6 +85,10 @@ export function useWorkbenchData({
     setFailure(previous => previous?.key === view ? undefined : previous);
     void refreshSnapshot(viewer, apiClient, false, view).then(next => {
       if (!active || viewer?.isCurrent() === false) return;
+      if (view === 'roadmap') {
+        setRoadmap(next);
+        return;
+      }
       if (view === 'projects') {
         setProjects(next);
         return;
@@ -119,9 +126,9 @@ export function useWorkbenchData({
     try {
       setSnapshot(await refreshSnapshot(viewer, apiClient, true));
     } catch (err) {
-      failed('full', err);
+      failed(view ?? 'full', err);
     }
-  }, [viewer, apiClient, failed, setSnapshot]);
+  }, [viewer, apiClient, failed, setSnapshot, view]);
 
   const refreshCurrentProject = useCallback(
     async (currentProject: RdProject | undefined) => {
