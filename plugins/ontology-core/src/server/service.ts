@@ -1,14 +1,20 @@
 import { randomUUID } from 'node:crypto';
-import type { AuditEntry, Conflict, Crosswalk, Json, JsonObject, Page } from '../contracts';
+import {
+  ENTITY_TYPES,
+  type AuditEntry, type Conflict, type Crosswalk, type Entity360, type EntityRelation,
+  type EntityType, type Json, type JsonObject, type OntologyEntity, type Page, type SyncRun,
+} from '../contracts';
 import { ActionError, READ_ROLES, requireRole, ROLE, type Actor } from './authorization';
 import { TABLE } from './collections';
 import { conflictTransition, statementHash } from './conflict-workflow';
 import { bindConfirmation, consumeConfirmation, issueConfirmation } from './confirmations';
+import { runIngestBatch, type IngestBatchResult } from './ingestor';
 import { digest, hashAuditEntry } from './integrity';
 import type { Reader, Store, Writer } from './store';
 import {
-  auditQuery, conflictsQuery, crosswalkQuery, executeInput, issueInput, mutations, parse,
-  type Mutation, type MutationPayload,
+  auditQuery, conflictsQuery, crosswalkQuery, entitiesQuery, entity360Query, executeInput,
+  ingestBatchInput, issueInput, mutations, parse, relationsQuery, syncRunsQuery,
+  type Mutation, type MutationPayload, type ResolutionPayload,
 } from './validation';
 
 const DESC = [['seq_id', 'DESC']];
@@ -42,6 +48,17 @@ function isDuplicate(error: unknown) {
   return error instanceof Error && error.name === 'SequelizeUniqueConstraintError';
 }
 
+function parseUrnParts(urnValue: string): { source_system: string; native_id: string } {
+  const parts = urnValue.split(':');
+  const source_system = parts[1] && parts[1].trim() ? parts[1].trim() : 'ontology';
+  const native_id = parts.slice(2).join(':') || urnValue;
+  return { source_system, native_id };
+}
+
+function isEntityType(value: string): value is EntityType {
+  return (ENTITY_TYPES as readonly string[]).includes(value);
+}
+
 async function appendAudit(tx: Writer, action: string, actor: Actor, result: WriteResult, trace: JsonObject) {
   const previous = await tx.one<AuditEntry>(TABLE.audit, {}, DESC);
   const row = {
@@ -67,6 +84,268 @@ async function activeModel(tx: Reader, entity_id: string) {
   return row;
 }
 
+async function activeEntityOrModel(tx: Reader, entity_id: string, entity_type?: EntityType): Promise<OntologyEntity> {
+  const query = entity_type
+    ? { entity_id, entity_type, expired_at: null }
+    : { entity_id, expired_at: null };
+  const entity = await tx.one<OntologyEntity>(TABLE.entities, query);
+  if (entity) return entity;
+  if (!entity_type || entity_type === 'product_model') {
+    const model = await tx.one<ModelRevision>(TABLE.models, { entity_id, expired_at: null });
+    if (model) {
+      return {
+        id: model.id,
+        entity_id: model.entity_id,
+        entity_type: 'product_model',
+        canonical_code: model.model_code,
+        display_name: model.model_code,
+        owner_line: model.product_line,
+        status: model.status,
+        attrs_json: {
+          sap_code: model.sap_code,
+          planning_node_key: model.planning_node_key,
+          rd_product_tree_key: model.rd_product_tree_key,
+        },
+        valid_at: model.valid_at,
+        invalid_at: model.invalid_at,
+        created_at: model.created_at,
+        expired_at: model.expired_at,
+        provenance_json: model.provenance_json,
+        lock_version: model.lock_version,
+      };
+    }
+  }
+  throw new ActionError(404, 'Entity is unavailable');
+}
+
+async function ensureCrosswalk(
+  tx: Writer,
+  input: { urn: string; entity_id: string; entity_type: EntityType; source_system: string; native_id: string; is_primary: boolean },
+): Promise<{ crosswalk: Crosswalk; created: boolean }> {
+  const existing = await tx.one<Crosswalk>(TABLE.crosswalk, { urn: input.urn });
+  if (existing) {
+    if (existing.entity_id !== input.entity_id) {
+      throw new ActionError(409, 'An existing record already uses this identity');
+    }
+    return { crosswalk: existing, created: false };
+  }
+  const crosswalk: Crosswalk = { id: randomUUID(), ...input };
+  await tx.insert(TABLE.crosswalk, { ...crosswalk });
+  return { crosswalk, created: true };
+}
+
+async function upsertRelationInTx(
+  tx: Writer,
+  input: {
+    from_entity_id: string;
+    relation_type: string;
+    to_entity_id: string;
+    attrs_json: JsonObject;
+    valid_at: string;
+    invalid_at: string | null;
+    provenance_json: JsonObject;
+    lock_version?: number;
+  },
+  now: Date,
+): Promise<{ before: EntityRelation | null; after: EntityRelation }> {
+  checkWindow({ valid_at: input.valid_at, invalid_at: input.invalid_at });
+  await activeEntityOrModel(tx, input.from_entity_id);
+  await activeEntityOrModel(tx, input.to_entity_id);
+  const before = await tx.one<EntityRelation>(TABLE.relations, {
+    from_entity_id: input.from_entity_id,
+    relation_type: input.relation_type,
+    to_entity_id: input.to_entity_id,
+    expired_at: null,
+  });
+  if (before) {
+    if (input.lock_version !== undefined && before.lock_version !== input.lock_version) {
+      throw new ActionError(409, 'Relation changed. Reload before editing');
+    }
+    const timestamp = new Date(Math.max(now.getTime(), new Date(before.created_at).getTime() + 1)).toISOString();
+    if (!await tx.update(TABLE.relations, { id: before.id, lock_version: before.lock_version, expired_at: null }, { expired_at: timestamp })) {
+      throw new ActionError(409, 'Relation changed. Reload before editing');
+    }
+    const after: EntityRelation = {
+      id: randomUUID(),
+      from_entity_id: input.from_entity_id,
+      relation_type: input.relation_type,
+      to_entity_id: input.to_entity_id,
+      attrs_json: input.attrs_json,
+      valid_at: input.valid_at,
+      invalid_at: input.invalid_at,
+      created_at: timestamp,
+      expired_at: null,
+      provenance_json: input.provenance_json,
+      lock_version: before.lock_version + 1,
+    };
+    await tx.insert(TABLE.relations, { ...after });
+    return { before, after };
+  }
+  const after: EntityRelation = {
+    id: randomUUID(),
+    from_entity_id: input.from_entity_id,
+    relation_type: input.relation_type,
+    to_entity_id: input.to_entity_id,
+    attrs_json: input.attrs_json,
+    valid_at: input.valid_at,
+    invalid_at: input.invalid_at,
+    created_at: now.toISOString(),
+    expired_at: null,
+    provenance_json: input.provenance_json,
+    lock_version: 0,
+  };
+  await tx.insert(TABLE.relations, { ...after });
+  return { before: null, after };
+}
+
+async function applyResolutionAction(
+  tx: Writer,
+  actor: Actor,
+  conflict: Conflict,
+  payload: ResolutionPayload,
+  now: Date,
+): Promise<JsonObject | undefined> {
+  if (!('action' in payload)) return undefined;
+  const occurredAt = now.toISOString();
+  switch (payload.action) {
+    case 'ignore_false_positive':
+      return { resolution_action: 'ignore_false_positive' };
+
+    case 'link_crosswalk': {
+      const entity = await activeEntityOrModel(tx, payload.target_entity_id, payload.entity_type);
+      const linkUrn = payload.urn ?? conflict.candidate_b_urn;
+      const parsed = parseUrnParts(linkUrn);
+      const { crosswalk, created } = await ensureCrosswalk(tx, {
+        urn: linkUrn,
+        entity_id: entity.entity_id,
+        entity_type: payload.entity_type ?? entity.entity_type,
+        source_system: payload.source_system ?? parsed.source_system,
+        native_id: payload.native_id ?? parsed.native_id,
+        is_primary: payload.is_primary ?? false,
+      });
+      await appendAudit(tx, 'resolveConflict.linkCrosswalk', actor, {
+        target: entity.entity_id,
+        entityType: entity.entity_type,
+        before: created ? null : crosswalk,
+        after: crosswalk,
+      }, { occurred_at: occurredAt, conflict_id: conflict.id, action: 'link_crosswalk' });
+      return { resolution_action: 'link_crosswalk', target_entity_id: entity.entity_id, crosswalk_id: crosswalk.id };
+    }
+
+    case 'merge_into_entity': {
+      const entity = await activeEntityOrModel(tx, payload.target_entity_id, payload.entity_type);
+      const linkUrn = payload.urn ?? conflict.candidate_b_urn;
+      const parsed = parseUrnParts(linkUrn);
+      const { crosswalk } = await ensureCrosswalk(tx, {
+        urn: linkUrn,
+        entity_id: entity.entity_id,
+        entity_type: payload.entity_type ?? entity.entity_type,
+        source_system: payload.source_system ?? parsed.source_system,
+        native_id: payload.native_id ?? parsed.native_id,
+        is_primary: false,
+      });
+      let relation: EntityRelation | null = null;
+      if (payload.relation) {
+        const rel = await upsertRelationInTx(tx, {
+          from_entity_id: entity.entity_id,
+          relation_type: payload.relation.relation_type,
+          to_entity_id: payload.relation.to_entity_id,
+          attrs_json: payload.relation.attrs_json,
+          valid_at: payload.relation.valid_at ?? occurredAt,
+          invalid_at: payload.relation.invalid_at ?? null,
+          provenance_json: { ...payload.relation.provenance_json, conflict_id: conflict.id },
+        }, now);
+        relation = rel.after;
+      }
+      await appendAudit(tx, 'resolveConflict.mergeIntoEntity', actor, {
+        target: entity.entity_id,
+        entityType: entity.entity_type,
+        before: entity,
+        after: { entity, crosswalk, relation },
+      }, { occurred_at: occurredAt, conflict_id: conflict.id, action: 'merge_into_entity' });
+      return {
+        resolution_action: 'merge_into_entity',
+        target_entity_id: entity.entity_id,
+        crosswalk_id: crosswalk.id,
+        ...(relation ? { relation_id: relation.id } : {}),
+      };
+    }
+
+    case 'create_master_entity': {
+      const resolvedType = payload.entity.entity_type
+        ?? (isEntityType(conflict.entity_type) ? conflict.entity_type : 'product_model');
+      const validAt = payload.entity.valid_at ?? occurredAt;
+      const invalidAt = payload.entity.invalid_at ?? null;
+      checkWindow({ valid_at: validAt, invalid_at: invalidAt });
+      const entityId = randomUUID();
+      const entity: OntologyEntity = {
+        id: randomUUID(),
+        entity_id: entityId,
+        entity_type: resolvedType,
+        canonical_code: payload.entity.canonical_code,
+        display_name: payload.entity.display_name,
+        owner_line: payload.entity.owner_line ?? null,
+        status: payload.entity.status ?? 'active',
+        attrs_json: payload.entity.attrs_json ?? {},
+        valid_at: validAt,
+        invalid_at: invalidAt,
+        created_at: occurredAt,
+        expired_at: null,
+        provenance_json: { ...(payload.entity.provenance_json ?? {}), conflict_id: conflict.id },
+        lock_version: 0,
+      };
+      await tx.insert(TABLE.entities, { ...entity });
+      const primaryUrn = payload.urn ?? conflict.candidate_a_urn;
+      const parsedPrimary = parseUrnParts(primaryUrn);
+      const { crosswalk } = await ensureCrosswalk(tx, {
+        urn: primaryUrn,
+        entity_id: entityId,
+        entity_type: resolvedType,
+        source_system: payload.source_system ?? parsedPrimary.source_system,
+        native_id: payload.native_id ?? parsedPrimary.native_id,
+        is_primary: true,
+      });
+      let secondaryCrosswalk: Crosswalk | null = null;
+      if (payload.link_urn && payload.link_urn !== primaryUrn) {
+        const parsedSec = parseUrnParts(payload.link_urn);
+        secondaryCrosswalk = (await ensureCrosswalk(tx, {
+          urn: payload.link_urn,
+          entity_id: entityId,
+          entity_type: resolvedType,
+          source_system: parsedSec.source_system,
+          native_id: parsedSec.native_id,
+          is_primary: false,
+        })).crosswalk;
+      }
+      let relation: EntityRelation | null = null;
+      if (payload.relation) {
+        const rel = await upsertRelationInTx(tx, {
+          from_entity_id: entityId,
+          relation_type: payload.relation.relation_type,
+          to_entity_id: payload.relation.to_entity_id,
+          attrs_json: payload.relation.attrs_json,
+          valid_at: payload.relation.valid_at ?? occurredAt,
+          invalid_at: payload.relation.invalid_at ?? null,
+          provenance_json: { ...payload.relation.provenance_json, conflict_id: conflict.id },
+        }, now);
+        relation = rel.after;
+      }
+      await appendAudit(tx, 'resolveConflict.createMasterEntity', actor, {
+        target: entityId,
+        entityType: resolvedType,
+        before: null,
+        after: { entity, crosswalk, secondary_crosswalk: secondaryCrosswalk, relation },
+      }, { occurred_at: occurredAt, conflict_id: conflict.id, action: 'create_master_entity' });
+      return {
+        resolution_action: 'create_master_entity',
+        created_entity_id: entityId,
+        crosswalk_id: crosswalk.id,
+        ...(relation ? { relation_id: relation.id } : {}),
+      };
+    }
+  }
+}
+
 export class OntologyService {
   constructor(
     private readonly store: Store,
@@ -86,12 +365,97 @@ export class OntologyService {
     return page<Crosswalk>(this.store, TABLE.crosswalk, { offset, limit }, where, [['urn', 'ASC']]);
   }
 
+  listEntities(actor: Actor, input: unknown) {
+    requireRole(actor, ...READ_ROLES);
+    const { limit, offset, include_expired, ...filters } = parse(entitiesQuery, input);
+    const where: Record<string, unknown> = { ...filters };
+    if (!include_expired) where.expired_at = null;
+    return page<OntologyEntity>(this.store, TABLE.entities, { offset, limit }, where, [['canonical_code', 'ASC'], ['entity_id', 'ASC']]);
+  }
+
+  listRelations(actor: Actor, input: unknown) {
+    requireRole(actor, ...READ_ROLES);
+    const { limit, offset, include_expired, ...filters } = parse(relationsQuery, input);
+    const where: Record<string, unknown> = { ...filters };
+    if (!include_expired) where.expired_at = null;
+    return page<EntityRelation>(this.store, TABLE.relations, { offset, limit }, where, [['relation_type', 'ASC'], ['id', 'ASC']]);
+  }
+
+  listSyncRuns(actor: Actor, input: unknown) {
+    requireRole(actor, ...READ_ROLES);
+    const { limit, offset, ...where } = parse(syncRunsQuery, input);
+    return page<SyncRun>(this.store, TABLE.syncRuns, { offset, limit }, where, [['started_at', 'DESC'], ['id', 'ASC']]);
+  }
+
+  async getEntity360(actor: Actor, input: unknown): Promise<Entity360> {
+    requireRole(actor, ...READ_ROLES);
+    const query = parse(entity360Query, input);
+    let entityId = query.entity_id;
+    if (!entityId && query.urn) {
+      const cw = await this.store.one<Crosswalk>(TABLE.crosswalk, { urn: query.urn });
+      if (!cw) throw new ActionError(404, 'Entity is unavailable');
+      entityId = cw.entity_id;
+    }
+    const entity = await activeEntityOrModel(this.store, entityId!);
+    const crosswalks = await this.store.list<Crosswalk>(TABLE.crosswalk, { entity_id: entity.entity_id }, [['urn', 'ASC']], 200, 0);
+    const outgoing_relations = await this.store.list<EntityRelation>(
+      TABLE.relations, { from_entity_id: entity.entity_id, expired_at: null }, [['relation_type', 'ASC'], ['id', 'ASC']], 200, 0,
+    );
+    const incoming_relations = await this.store.list<EntityRelation>(
+      TABLE.relations, { to_entity_id: entity.entity_id, expired_at: null }, [['relation_type', 'ASC'], ['id', 'ASC']], 200, 0,
+    );
+    const urnSet = new Set(crosswalks.map((row) => row.urn));
+    const candidates = urnSet.size
+      ? await this.store.list<Conflict>(TABLE.conflicts, { entity_type: entity.entity_type }, [['id', 'ASC']], 500, 0)
+      : [];
+    const open_conflicts = candidates.filter((row) =>
+      row.state !== 'resolved' && (urnSet.has(row.candidate_a_urn) || urnSet.has(row.candidate_b_urn)));
+    const auditRows = await this.store.list<AuditEntry>(
+      TABLE.audit, { target_entity_id: entity.entity_id }, DESC, 20, 0,
+    );
+    const recent_audit = auditRows.map((entry) => ({ ...entry, seq_id: String(entry.seq_id) }));
+    return { entity, crosswalks, outgoing_relations, incoming_relations, open_conflicts, recent_audit };
+  }
+
   async listAudit(actor: Actor, input: unknown): Promise<Page<AuditEntry>> {
     requireRole(actor, ROLE.admin, ROLE.steward, ROLE.reviewer, ROLE.reader);
-    const { limit, offset, target_entity_id } = parse(auditQuery, input);
-    const result = await page<AuditEntry>(this.store, TABLE.audit, { offset, limit },
-      target_entity_id ? { target_entity_type: 'conflict', target_entity_id } : {}, DESC);
+    const { limit, offset, target_entity_id, target_entity_type } = parse(auditQuery, input);
+    const where: Record<string, unknown> = {};
+    if (target_entity_id) {
+      where.target_entity_type = target_entity_type ?? 'conflict';
+      where.target_entity_id = target_entity_id;
+    } else if (target_entity_type) {
+      where.target_entity_type = target_entity_type;
+    }
+    const result = await page<AuditEntry>(this.store, TABLE.audit, { offset, limit }, where, DESC);
     return { ...result, items: result.items.map((entry) => ({ ...entry, seq_id: String(entry.seq_id) })) };
+  }
+
+  async ingestBatch(actor: Actor, input: unknown): Promise<IngestBatchResult> {
+    requireRole(actor, ROLE.admin, ROLE.steward, ROLE.integration);
+    const payload = parse(ingestBatchInput, input);
+    try {
+      return await this.store.write(async (tx) => {
+        const now = this.clock();
+        const result = await runIngestBatch(tx, actor, payload, now);
+        await appendAudit(tx, 'ingestBatch', actor, {
+          target: result.sync_run.id,
+          entityType: payload.entity_type,
+          before: null,
+          after: result.sync_run,
+        }, {
+          occurred_at: now.toISOString(),
+          source_system: payload.source_system,
+          watermark_value: payload.watermark_value ?? null,
+          relations_upserted: result.relations_upserted,
+          skipped_duplicates: result.skipped_duplicates,
+        });
+        return result;
+      });
+    } catch (error) {
+      if (isDuplicate(error)) throw new ActionError(409, 'An existing record already uses this identity');
+      throw error;
+    }
   }
 
   async issue(actor: Actor, input: unknown) {
@@ -134,11 +498,21 @@ export class OntologyService {
       case 'submitConflict': {
         requireRole(actor, ROLE.admin, ROLE.steward, ROLE.integration);
         const supplied = parse(mutations.submitConflict, input);
-        const { entity_type, conflict_kind } = supplied;
+        const { entity_type, conflict_kind, assignee_role, auto_assign } = supplied;
         const [first, second] = [supplied.candidate_a_urn, supplied.candidate_b_urn].sort();
         const pair = { entity_type, conflict_kind, candidate_a_urn: first!, candidate_b_urn: second! };
-        const evidence = { ...supplied, ...pair };
+        const provenance: JsonObject = actor.roles.includes(ROLE.integration) && !actor.id.startsWith('system:')
+          ? { ...supplied.provenance_json, submitted_by_role: ROLE.integration }
+          : supplied.provenance_json;
+        const evidence = {
+          ...pair,
+          match_probability: supplied.match_probability,
+          waterfall_weights_json: supplied.waterfall_weights_json,
+          provenance_json: provenance,
+        };
         const statement_hash = statementHash(evidence);
+        const initialState = auto_assign ? 'assigned' as const : 'new' as const;
+        const initialAssignee = auto_assign ? (assignee_role ?? ROLE.steward) : null;
         return { target: digest(pair), run: async (tx) => {
           const previous = await tx.one<Conflict>(TABLE.conflicts, pair);
           if (previous?.statement_hash === statement_hash) {
@@ -149,7 +523,7 @@ export class OntologyService {
             throw new ActionError(409, 'The open conflict already has a different submitter');
           }
           const after: Conflict = {
-            ...evidence, id: previous?.id ?? randomUUID(), state: 'new', statement_hash, assignee_role: null,
+            ...evidence, id: previous?.id ?? randomUUID(), state: initialState, statement_hash, assignee_role: initialAssignee,
             created_by_user_id: actor.id, decided_by_user_id: null, decision_action: null,
             resolution_payload_json: null, lock_version: previous ? previous.lock_version + 1 : 0,
           };
@@ -167,7 +541,7 @@ export class OntologyService {
         const change = parse(mutations.applyConflictAction, input);
         const intake = change.transition === 'ack' || change.transition === 'assign';
         requireRole(actor, ROLE.admin, ROLE.steward, ...(intake ? [] : [ROLE.reviewer]));
-        return { target: change.id, run: async (tx) => {
+        return { target: change.id, run: async (tx, now) => {
           const row = await tx.one<Conflict>(TABLE.conflicts, { id: change.id });
           if (!row) throw new ActionError(404, 'Conflict was not found');
           const { id, lock_version, statement_hash } = row;
@@ -175,7 +549,16 @@ export class OntologyService {
           if (!await tx.update(TABLE.conflicts, { id, lock_version, statement_hash }, { ...after })) {
             throw new ActionError(409, 'Conflict changed. Reload before continuing');
           }
-          return { target: id, entityType: 'conflict', before: row, after, trace: { transition: change.transition, statement_hash } };
+          const actionTrace = change.transition === 'resolve'
+            ? await applyResolutionAction(tx, actor, row, change.resolution_payload_json, now)
+            : undefined;
+          return {
+            target: id,
+            entityType: 'conflict',
+            before: row,
+            after,
+            trace: { transition: change.transition, statement_hash, ...actionTrace },
+          };
         }};
       }
       case 'registerModel': {
@@ -211,10 +594,10 @@ export class OntologyService {
         requireRole(actor, ROLE.admin, ROLE.steward);
         const alias = parse(mutations.registerCrosswalk, input);
         return { target: alias.urn, run: async (tx) => {
-          await activeModel(tx, alias.entity_id);
+          await activeEntityOrModel(tx, alias.entity_id, alias.entity_type);
           const after = { id: randomUUID(), ...alias, is_primary: false };
           await tx.insert(TABLE.crosswalk, after);
-          return { target: alias.entity_id, entityType: 'product_model', before: null, after };
+          return { target: alias.entity_id, entityType: alias.entity_type, before: null, after };
         }};
       }
       case 'registerSkuLink': {
@@ -232,6 +615,91 @@ export class OntologyService {
           const after = { id: randomUUID(), ...link, created_at: timestamp, expired_at: null };
           await tx.insert(TABLE.links, after);
           return { target: after.id, entityType: 'sku_link', before: previous, after };
+        }};
+      }
+      case 'upsertEntity': {
+        requireRole(actor, ROLE.admin, ROLE.steward, ROLE.integration);
+        const payload = parse(mutations.upsertEntity, input);
+        checkWindow(payload);
+        const target = payload.entity_id ?? digest({ entity_type: payload.entity_type, canonical_code: payload.canonical_code });
+        return { target, run: async (tx, now) => {
+          const before = payload.entity_id
+            ? await tx.one<OntologyEntity>(TABLE.entities, { entity_id: payload.entity_id, expired_at: null })
+            : await tx.one<OntologyEntity>(TABLE.entities, {
+              entity_type: payload.entity_type, canonical_code: payload.canonical_code, expired_at: null,
+            });
+          let after: OntologyEntity;
+          if (before) {
+            if (payload.lock_version !== undefined && before.lock_version !== payload.lock_version) {
+              throw new ActionError(409, 'Entity changed. Reload before editing');
+            }
+            const timestamp = new Date(Math.max(now.getTime(), new Date(before.created_at).getTime() + 1)).toISOString();
+            if (!await tx.update(TABLE.entities, { id: before.id, lock_version: before.lock_version, expired_at: null }, { expired_at: timestamp })) {
+              throw new ActionError(409, 'Entity changed. Reload before editing');
+            }
+            after = {
+              id: randomUUID(),
+              entity_id: before.entity_id,
+              entity_type: payload.entity_type,
+              canonical_code: payload.canonical_code,
+              display_name: payload.display_name,
+              owner_line: payload.owner_line,
+              status: payload.status,
+              attrs_json: payload.attrs_json,
+              valid_at: payload.valid_at,
+              invalid_at: payload.invalid_at,
+              created_at: timestamp,
+              expired_at: null,
+              provenance_json: payload.provenance_json,
+              lock_version: before.lock_version + 1,
+            };
+            await tx.insert(TABLE.entities, { ...after });
+          } else {
+            const entityId = payload.entity_id ?? randomUUID();
+            after = {
+              id: randomUUID(),
+              entity_id: entityId,
+              entity_type: payload.entity_type,
+              canonical_code: payload.canonical_code,
+              display_name: payload.display_name,
+              owner_line: payload.owner_line,
+              status: payload.status,
+              attrs_json: payload.attrs_json,
+              valid_at: payload.valid_at,
+              invalid_at: payload.invalid_at,
+              created_at: now.toISOString(),
+              expired_at: null,
+              provenance_json: payload.provenance_json,
+              lock_version: 0,
+            };
+            await tx.insert(TABLE.entities, { ...after });
+          }
+          if (payload.urn) {
+            const parsed = parseUrnParts(payload.urn);
+            await ensureCrosswalk(tx, {
+              urn: payload.urn,
+              entity_id: after.entity_id,
+              entity_type: after.entity_type,
+              source_system: payload.source_system ?? parsed.source_system,
+              native_id: payload.native_id ?? parsed.native_id,
+              is_primary: !before,
+            });
+          }
+          return { target: after.entity_id, entityType: after.entity_type, before, after };
+        }};
+      }
+      case 'upsertRelation': {
+        requireRole(actor, ROLE.admin, ROLE.steward, ROLE.integration);
+        const payload = parse(mutations.upsertRelation, input);
+        checkWindow(payload);
+        const target = digest({
+          from_entity_id: payload.from_entity_id,
+          relation_type: payload.relation_type,
+          to_entity_id: payload.to_entity_id,
+        });
+        return { target, run: async (tx, now) => {
+          const { before, after } = await upsertRelationInTx(tx, payload, now);
+          return { target: after.id, entityType: 'entity_relation', before, after };
         }};
       }
     }

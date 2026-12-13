@@ -13,12 +13,25 @@ import { RdReadonlyBridge } from '../src/server/rd-readonly-bridge';
 import { isNativeOntologyResource, NativeStore } from '../src/server/store';
 import { previewReconciliation } from '../src/server/reconciliation';
 
-it('declares exactly six native collections with separate IDs, temporal columns and indexed URNs', () => {
+it('declares nine native collections with separate IDs, temporal columns and indexed URNs', () => {
   expect(ONTOLOGY_COLLECTIONS.map((item) => item.name)).toEqual(Object.values(TABLE));
+  expect(ONTOLOGY_COLLECTIONS).toHaveLength(9);
   const byName = (table: string) => ONTOLOGY_COLLECTIONS.find((item) => item.name === table)!;
-  for (const table of [TABLE.models, TABLE.links]) {
+  for (const table of [TABLE.models, TABLE.links, TABLE.entities, TABLE.relations]) {
     expect(byName(table).fields.map((field) => field.name)).toEqual(expect.arrayContaining(['valid_at', 'invalid_at', 'created_at', 'expired_at']));
   }
+  expect(byName(TABLE.entities).indexes.map((idx) => idx.fields)).toEqual(expect.arrayContaining([
+    ['entity_id', 'lock_version'],
+    ['entity_id', 'expired_at'],
+    ['entity_type', 'canonical_code', 'expired_at'],
+  ]));
+  expect(byName(TABLE.relations).indexes.map((idx) => idx.fields)).toEqual(expect.arrayContaining([
+    ['from_entity_id', 'relation_type', 'expired_at'],
+    ['to_entity_id', 'relation_type', 'expired_at'],
+  ]));
+  expect(byName(TABLE.syncRuns).fields.map((field) => field.name)).toEqual(expect.arrayContaining([
+    'source_system', 'entity_type', 'status', 'watermark_value', 'scanned_count', 'upserted_count', 'linked_count', 'conflict_count',
+  ]));
   expect(byName(TABLE.crosswalk).fields.filter((field) => field.primaryKey).map((field) => field.name)).toEqual(['id']);
   expect(byName(TABLE.crosswalk).fields.find((field) => field.name === 'urn')?.unique).toBe(true);
   expect(byName(TABLE.conflicts).indexes.flatMap((index) => index.fields)).toContain('statement_hash');
@@ -177,9 +190,17 @@ it('loads the built server in CJS and registers the custom resource and native p
   vm.runInNewContext(js, cjs);
   const PluginClass = (cjs.module.exports as { default: new () => ServerPlugin & { load: () => Promise<void> } }).default;
   await new PluginClass().load();
-  expect(collection).toHaveBeenCalledTimes(6);
+  expect(collection).toHaveBeenCalledTimes(9);
   expect(define).toHaveBeenCalledWith({ name: 'ontologyWorkbench', actions: expect.objectContaining({
-    applyConflictAction: expect.any(Function), issueConfirmation: expect.any(Function),
+    applyConflictAction: expect.any(Function),
+    issueConfirmation: expect.any(Function),
+    listEntities: expect.any(Function),
+    getEntity360: expect.any(Function),
+    listRelations: expect.any(Function),
+    listSyncRuns: expect.any(Function),
+    ingestBatch: expect.any(Function),
+    upsertEntity: expect.any(Function),
+    upsertRelation: expect.any(Function),
   }) });
   const [resource, allowed, strategy] = allow.mock.calls[0]!;
   expect([resource, strategy]).toEqual(['ontologyWorkbench', 'loggedIn']);

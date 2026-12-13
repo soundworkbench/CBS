@@ -21,6 +21,9 @@ export const TABLE = {
   conflicts: 'ont_entity_conflict_queue',
   audit: 'ont_action_audit_logs',
   confirmations: 'ont_mcp_confirmations',
+  entities: 'ont_entities',
+  relations: 'ont_entity_relations',
+  syncRuns: 'ont_sync_runs',
 } as const;
 export type TableName = typeof TABLE[keyof typeof TABLE];
 export const NATIVE_COLLECTIONS = new Set<string>(Object.values(TABLE));
@@ -87,4 +90,32 @@ export const ONTOLOGY_COLLECTIONS = [
     { ...hash('token_hash'), primaryKey: true }, field('owner_id'), field('operation'), field('target_ref'),
     hash('payload_hash'), field('expires_at', 'date'), field('consumed_at', 'date', true), field('status'),
   ], [index('ont_confirmation_expiry', 'owner_id', 'status', 'expires_at')]),
+  collection(TABLE.entities, [
+    id(), field('entity_id', 'uuid'), field('entity_type'), field('canonical_code'),
+    field('display_name'), field('owner_line', 'string', true), field('status'),
+    field('attrs_json', 'json'), ...temporal(), provenance(), version(),
+  ], [
+    unique('ont_entity_revision', 'entity_id', 'lock_version'),
+    index('ont_entity_active', 'entity_id', 'expired_at'),
+    index('ont_entity_type_code', 'entity_type', 'canonical_code', 'expired_at'),
+  ]),
+  collection(TABLE.relations, [
+    id(), field('from_entity_id', 'uuid'), field('relation_type'), field('to_entity_id', 'uuid'),
+    field('attrs_json', 'json'), ...temporal(), provenance(), version(),
+  ], [
+    index('ont_rel_from', 'from_entity_id', 'relation_type', 'expired_at'),
+    index('ont_rel_to', 'to_entity_id', 'relation_type', 'expired_at'),
+  ]),
+  collection(TABLE.syncRuns, [
+    id(), field('source_system'), field('entity_type'), field('status'),
+    field('watermark_value', 'string', true),
+    { ...field('scanned_count', 'integer'), defaultValue: 0 },
+    { ...field('upserted_count', 'integer'), defaultValue: 0 },
+    { ...field('linked_count', 'integer'), defaultValue: 0 },
+    { ...field('conflict_count', 'integer'), defaultValue: 0 },
+    field('error_summary', 'string', true),
+    field('started_at', 'date'), field('finished_at', 'date', true),
+  ], [
+    index('ont_sync_source_type', 'source_system', 'entity_type', 'started_at'),
+  ]),
 ];
