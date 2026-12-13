@@ -6,10 +6,9 @@ import * as Rule from '@radix-ui/react-separator'
 import { Check, ChevronsUpDown } from 'lucide-react'
 import { Command as Cmd } from 'cmdk'
 import { Button, type ChoiceOption } from './controls'
-import { cn } from './primitives'
+import { cn } from './utils'
 
-export { Root as Collapsible, Trigger as CollapsibleTrigger, Content as CollapsibleContent }
-  from '@radix-ui/react-collapsible'
+export { Collapsible, CollapsibleTrigger, CollapsibleContent } from './ui/collapsible'
 
 export const Tabs = Tab.Root
 export const TabsContent = Tab.Content

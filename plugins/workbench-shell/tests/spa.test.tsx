@@ -109,8 +109,8 @@ it('keeps the same document, provider, header and collapsed sidebar through /my,
   document.title = 'Late page';
   await waitFor(() => expect(document.title).toContain('Operations Workbench'));
   await user.click(el('.sw-team-switcher'));
-  expect(document.querySelector('.sw-groups a[href="/my"]')).toBeNull();
-  await user.click(el('.sw-groups a[href="/rd"]'));
+  expect(document.querySelector('#sw-workbench-switcher a[href="/my"]')).toBeNull();
+  await user.click(el('#sw-workbench-switcher a[href="/rd"]'));
   await check('/rd');
   history.back();
   await check('/hub');

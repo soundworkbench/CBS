@@ -203,7 +203,7 @@
 
 # Third party notices
 
-Runtime components adapted from [satnaing/shadcn-admin 2.2.1](https://github.com/satnaing/shadcn-admin/tree/de00d9aecf83d50a2aba9770fdf25c4811b39281/src/components/ui) under MIT. Source files: sidebar.tsx, dropdown-menu.tsx, sheet.tsx and command.tsx. This distribution uses scoped host CSS, controlled local preferences, an always-connected navigation slot and inline Radix layers. No dashboard assets or demo data are included.
+Runtime UI components follow the official [shadcn/ui](https://github.com/shadcn-ui/ui) component sources (including the `sidebar-07` pattern) under MIT, compiled with scoped Tailwind CSS v4 (without global preflight), controlled local preferences, an always-connected navigation slot and inline Radix layers. No third-party admin template assets or demo data are included.
 
 | Package | Version | SPDX | Upstream repository |
 |---|---|---|---|
@@ -360,11 +360,11 @@ Runtime components adapted from [satnaing/shadcn-admin 2.2.1](https://github.com
 
 ## License texts
 
-### shadcn-admin
+### shadcn/ui
 
 MIT License
 
-Copyright (c) 2024 Sat Naing
+Copyright (c) 2023 shadcn
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

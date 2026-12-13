@@ -1,0 +1,98 @@
+@import "tailwindcss/theme.css";
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *, .dark, .dark *));
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+}
+
+:is(.sw-shell-root, .sw-workbench-root, .sw-bootstrap) {
+  --radius: 0.625rem;
+  --background: var(--sw-surface, hsl(0 0% 100%));
+  --foreground: var(--sw-text, hsl(240 10% 3.9%));
+  --card: var(--sw-surface, hsl(0 0% 100%));
+  --card-foreground: var(--sw-text, hsl(240 10% 3.9%));
+  --popover: var(--sw-surface, hsl(0 0% 100%));
+  --popover-foreground: var(--sw-text, hsl(240 10% 3.9%));
+  --primary: var(--sw-accent);
+  --primary-foreground: hsl(0 0% 100%);
+  --secondary: hsl(240 4.8% 95.9%);
+  --secondary-foreground: hsl(240 5.9% 10%);
+  --muted: hsl(240 4.8% 95.9%);
+  --muted-foreground: var(--sw-muted-text, hsl(240 3.8% 46.1%));
+  --accent: hsl(240 4.8% 95.9%);
+  --accent-foreground: hsl(240 5.9% 10%);
+  --destructive: var(--sw-danger, hsl(355 74% 46%));
+  --destructive-foreground: hsl(0 0% 100%);
+  --border: var(--sw-border, hsl(240 5.9% 90%));
+  --input: var(--sw-border, hsl(240 5.9% 90%));
+  --ring: var(--sw-accent);
+  --sidebar: var(--sw-muted-surface, hsl(0 0% 98%));
+  --sidebar-foreground: var(--sw-text, hsl(240 5.3% 26.1%));
+  --sidebar-primary: var(--sw-accent);
+  --sidebar-primary-foreground: hsl(0 0% 100%);
+  --sidebar-accent: hsl(240 4.8% 94%);
+  --sidebar-accent-foreground: var(--sw-text, hsl(240 5.9% 10%));
+  --sidebar-border: var(--sw-border, hsl(220 13% 91%));
+  --sidebar-ring: var(--sw-accent);
+}
+
+:is(.sw-shell-root, .sw-workbench-root, .sw-bootstrap):is([data-theme="dark"], .dark),
+:is([data-theme="dark"], .dark) :is(.sw-shell-root, .sw-workbench-root, .sw-bootstrap) {
+  --background: var(--sw-surface, hsl(222 20% 12%));
+  --foreground: var(--sw-text, hsl(220 28% 96%));
+  --card: var(--sw-surface, hsl(222 20% 12%));
+  --card-foreground: var(--sw-text, hsl(220 28% 96%));
+  --popover: var(--sw-surface, hsl(222 20% 12%));
+  --popover-foreground: var(--sw-text, hsl(220 28% 96%));
+  --primary: var(--sw-accent);
+  --primary-foreground: hsl(225 18% 8%);
+  --secondary: hsl(220 15% 18%);
+  --secondary-foreground: hsl(220 28% 96%);
+  --muted: hsl(220 15% 18%);
+  --muted-foreground: var(--sw-muted-text, hsl(220 20% 72%));
+  --accent: hsl(220 15% 20%);
+  --accent-foreground: hsl(220 28% 96%);
+  --destructive: var(--sw-danger, hsl(352 96% 74%));
+  --destructive-foreground: hsl(225 18% 8%);
+  --border: var(--sw-border, hsl(220 15% 25%));
+  --input: var(--sw-border, hsl(220 15% 25%));
+  --ring: var(--sw-accent);
+  --sidebar: var(--sw-muted-surface, hsl(225 18% 8%));
+  --sidebar-foreground: var(--sw-text, hsl(220 28% 96%));
+  --sidebar-primary: var(--sw-accent);
+  --sidebar-primary-foreground: hsl(225 18% 8%);
+  --sidebar-accent: hsl(220 15% 18%);
+  --sidebar-accent-foreground: hsl(220 28% 96%);
+  --sidebar-border: var(--sw-border, hsl(220 15% 25%));
+  --sidebar-ring: var(--sw-accent);
+}

@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import vm from 'node:vm';
 import { createPluginChunkLoader } from '../packages/workbench-kit/runtime.mjs';
-import { buildWorkbenchPlugin } from './build-workbench-plugin.mjs';
+import { buildWorkbenchPlugin, compileScopedStyles, extractTailwindCandidates } from './build-workbench-plugin.mjs';
 import { checkBuiltClient } from './guard-fast.mjs';
 import { chunkDir, limits, sha256, verifyPluginArchive } from './plugin-archive.mjs';
 
@@ -312,4 +312,41 @@ test('consumer plugins load without 404 when registered before workbench-shell i
   const detail = await plugin.loadPluginChunk('detail');
   assert.equal(detail.Page, kit.Page);
   assert.equal(detail.workbench, 42);
+});
+
+test('scoped Tailwind v4 rejects global preflight and isolates utilities and theme tokens inside the workbench container', async (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'scoped-tw-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  writeFileSync(path.join(root, 'Panel.tsx'), `
+    export const Panel = () => (
+      <div className="flex items-center gap-2 rounded-md border border-border bg-popover text-popover-foreground data-[active=true]:bg-sidebar-accent group-data-[state=open]/collapsible:rotate-90" />
+    );
+  `);
+  const tokens = extractTailwindCandidates('className="flex data-[active=true]:bg-sidebar-accent foo=bar"');
+  assert(tokens.has('flex'));
+  assert(tokens.has('data-[active=true]:bg-sidebar-accent'));
+  assert(!tokens.has('foo=bar'));
+
+  await assert.rejects(
+    () => compileScopedStyles({ raw: '@import "tailwindcss";', base: process.cwd(), scope: '.sw-biz-root' }),
+    /preflight is forbidden/i,
+  );
+  await assert.rejects(
+    () => compileScopedStyles({ raw: '@import "tailwindcss/preflight.css";', base: process.cwd(), scope: '.sw-biz-root' }),
+    /preflight is forbidden/i,
+  );
+
+  const css = await compileScopedStyles({
+    raw: '@import "./packages/workbench-kit/src/theme.css";\n@import "tailwindcss/utilities.css" source(none);',
+    base: process.cwd(),
+    scope: '.sw-biz-root',
+    sourceDirs: [root],
+    tokenDecls: ['--sw-accent:#6941c6'],
+  });
+  assert(css.includes('.sw-biz-root .flex{display:flex}'));
+  assert(css.includes('.sw-biz-root .bg-popover{background-color:var(--popover)}'));
+  assert(css.includes('.sw-biz-root .data-\\[active\\=true\\]\\:bg-sidebar-accent[data-active=true]{background-color:var(--sidebar-accent)}'));
+  assert(css.includes('--sw-accent:#6941c6'));
+  assert(!css.includes(':root,:host{'), 'Theme tokens must stay scoped to the container');
+  assert(!css.includes('*,:before,:after,::backdrop{'), 'Fallback properties must stay scoped to the container');
 });

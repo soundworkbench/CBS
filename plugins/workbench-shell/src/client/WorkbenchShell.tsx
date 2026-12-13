@@ -1,7 +1,12 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
-  isRequestCancellation, SidebarProvider, Sidebar, SidebarInset, SidebarTrigger, useSidebar,
+  Boxes, Calculator, Check, ChevronsUpDown, Compass, Cpu, Database, Layers,
+  LayoutDashboard, LayoutGrid, Radar, Rocket, ShieldCheck, Users, type LucideIcon,
+} from 'lucide-react';
+import {
+  cn, isRequestCancellation, SidebarProvider, Sidebar, SidebarInset, SidebarTrigger, useSidebar,
   DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem,
+  DropdownMenuLabel, DropdownMenuSeparator,
   Command, CommandDialog, CommandInput, CommandList, Sheet, SheetContent, SettingsIcon,
   WorkbenchPageShell, WorkbenchPageHeader, WorkbenchFormCard, WorkbenchTabs, Label, Select, Button,
   WorkbenchSidebarNav, WorkbenchPendingCard, WorkbenchSearchResultCard, WorkbenchEmpty,
@@ -10,10 +15,10 @@ import { maintainWorkbenchTitle } from './document-title';
 import styles from '@workbench-shell/style';
 import { readStorage, useMedia, writeStorage } from './shell-state';
 import { useCurrentUserContext } from '@nocobase/client';
-import { inChinese, isBusinessDomain, shellOrganization } from '../shared/catalog';
+import { inChinese, isBusinessDomain } from '../shared/catalog';
 import { workbenchRegistry } from '../shared/browser-registry';
 import { isPriceFreeSearchResult } from '../shared/search-privacy';
-import { WORKBENCH_GROUPS, menuLinks, invokePrefetch, invokePending, invokeSearch, pathWithin, shellPath, shellSearchResultSchema, type ShellBootstrap, type ShellPendingSummary, type ShellPreferences,
+import { menuLinks, invokePrefetch, invokePending, invokeSearch, pathWithin, shellPath, shellSearchResultSchema, type ShellBootstrap, type ShellPendingSummary, type ShellPreferences,
   type ShellSearchResult, type WorkbenchDomain, type WorkbenchRegistration } from '../shared/registration';
 
 const words = inChinese ? {
@@ -101,26 +106,72 @@ function usePrefetch(domains: WorkbenchDomain[], registrations: readonly Workben
   };
 }
 
-function TeamSwitcher({ domains, current, prefetch }: {
+const domainIcons: Record<string, LucideIcon> = {
+  hub: LayoutDashboard,
+  insights: Radar,
+  planning: Compass,
+  rd: Cpu,
+  platform: Database,
+  isc: Boxes,
+  m2c: Rocket,
+  itr: ShieldCheck,
+  ifs: Calculator,
+  hrm: Users,
+  capability: Layers,
+};
+
+function isPlatformDomain(domain: WorkbenchDomain) {
+  return domain.group === 'enabling' || domain.id === 'platform';
+}
+
+function TeamSwitcherMenu({ domains, current, prefetch }: {
   domains: WorkbenchDomain[]; current?: WorkbenchDomain; prefetch: Prefetch;
 }) {
-  const groups = inChinese ? {
-    strategy: '战略与经营', 'core-process': '四大主流程', enabling: '能力与底座',
-  } : shellOrganization.shell.groups;
-  const order = ['hub', 'insights', 'planning', 'rd', 'platform'];
-  const rank = (domain: WorkbenchDomain) => order.includes(domain.id) ? order.indexOf(domain.id) : order.length;
-  const entries = (list: WorkbenchDomain[]) => list.map((domain) =>
-    <DropdownMenuItem asChild key={domain.id}><a className="sw-domain-link" href={domain.basePath}
-      onMouseEnter={() => prefetch(domain.basePath)} onFocus={() => prefetch(domain.basePath)}
-      aria-current={current?.id === domain.id ? 'page' : undefined}>
-      <span>{domain.shortName}</span>{current?.id === domain.id && <Icon name="check" />}
-    </a></DropdownMenuItem>);
-  return <nav className="sw-switcher sw-popup" aria-label={words.workspace} id="sw-workbench-switcher">
-    <div className="sw-groups">{WORKBENCH_GROUPS.map((group) => {
-      const list = domains.filter(domain => domain.group === group).sort((a, b) => rank(a) - rank(b));
-      return list.length ? <section key={group}><h2>{groups[group]}</h2>{entries(list)}</section> : null;
-    })}</div>
-  </nav>;
+  const order = ['hub', 'insights', 'planning', 'rd', 'isc', 'm2c', 'itr', 'ifs', 'hrm', 'capability', 'platform'];
+  const rank = (domain: WorkbenchDomain) => {
+    const index = order.indexOf(domain.id);
+    return index === -1 ? order.length : index;
+  };
+  const businessDomains = domains.filter((domain) => !isPlatformDomain(domain)).sort((a, b) => rank(a) - rank(b));
+  const platformDomains = domains.filter(isPlatformDomain).sort((a, b) => rank(a) - rank(b));
+
+  const renderEntry = (domain: WorkbenchDomain) => {
+    const DomainIcon = domainIcons[domain.id] ?? LayoutGrid;
+    const isCurrent = current?.id === domain.id;
+    return (
+      <DropdownMenuItem asChild key={domain.id} className="p-0">
+        <a
+          className={cn(
+            'sw-domain-link flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-sm outline-none',
+            isCurrent && 'bg-accent font-medium text-accent-foreground'
+          )}
+          href={domain.basePath}
+          onMouseEnter={() => prefetch(domain.basePath)}
+          onFocus={() => prefetch(domain.basePath)}
+          aria-current={isCurrent ? 'page' : undefined}
+          data-active={isCurrent || undefined}
+        >
+          <span
+            className="sw-domain-icon flex size-6 shrink-0 items-center justify-center rounded-md border border-border bg-background text-foreground"
+            aria-hidden="true"
+          >
+            <DomainIcon size={14} strokeWidth={1.75} aria-hidden />
+          </span>
+          <span className="flex-1 truncate">{domain.shortName}</span>
+          {isCurrent && <Check size={14} strokeWidth={2} className="ml-auto shrink-0 text-primary" aria-hidden />}
+        </a>
+      </DropdownMenuItem>
+    );
+  };
+
+  return (
+    <>
+      <DropdownMenuLabel className="text-xs text-muted-foreground">{words.workspace}</DropdownMenuLabel>
+      {businessDomains.map(renderEntry)}
+      {businessDomains.length > 0 && platformDomains.length > 0 && <DropdownMenuSeparator />}
+      {platformDomains.map(renderEntry)}
+    </>
+  );
 }
 
 function SearchDialog({ domains, registrations, api, close, change, shortcut, go }: {
@@ -445,17 +496,21 @@ function ShellFrame({ session, api, location, navigate, children }: ShellProps) 
   const switcher = <div className="sw-switcher-anchor">
     <DropdownMenu open={panel === 'switcher'} onOpenChange={open => setPanel(open ? 'switcher' : null)}>
       <DropdownMenuTrigger asChild>
-        <button type="button" className="sw-team-switcher" aria-label={current?.displayTitle ?? current?.shortName}
+        <button type="button"
+          className="sw-team-switcher flex h-12 w-full min-w-0 items-center gap-2.5 rounded-lg px-2 py-1.5 text-left text-sm transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground"
+          aria-label={current?.displayTitle ?? current?.shortName}
           title={current?.displayTitle ?? current?.shortName}>
-          <svg className="sw-team-mark" aria-hidden="true" width="28" height="28" viewBox="0 0 28 28">
+          <svg className="sw-team-mark shrink-0 text-sidebar-primary" aria-hidden="true" width="28" height="28" viewBox="0 0 28 28">
             <rect width="28" height="28" rx="7" fill="currentColor" />
-            <path d="M9 11v6m5-10v14m5-10v6" fill="none" stroke="var(--sw-surface)" strokeWidth="2" strokeLinecap="round" />
+            <path d="M9 11v6m5-10v14m5-10v6" fill="none" stroke="var(--sidebar-primary-foreground)" strokeWidth="2" strokeLinecap="round" />
           </svg>
-          <span className="sw-team-title">{current?.displayTitle ?? current?.shortName}</span><Icon name="switch" size={16} />
+          <span className="sw-team-title flex-1 truncate text-sm font-semibold">{current?.displayTitle ?? current?.shortName}</span>
+          <ChevronsUpDown size={16} strokeWidth={1.75} className="sw-team-chevron ml-auto shrink-0 text-muted-foreground" aria-hidden />
         </button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" aria-label={words.workspace}>
-        <TeamSwitcher domains={domains} current={current} prefetch={prefetch} />
+      <DropdownMenuContent align="start" sideOffset={4} id="sw-workbench-switcher"
+        aria-label={words.workspace} className="sw-switcher w-64 min-w-56">
+        <TeamSwitcherMenu domains={domains} current={current} prefetch={prefetch} />
       </DropdownMenuContent>
     </DropdownMenu>
   </div>;

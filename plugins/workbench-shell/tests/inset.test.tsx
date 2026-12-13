@@ -29,7 +29,8 @@ it('renders one inset header with controls, a registered one-line switcher and p
   expect(el('main.sw-content article').textContent).toBe('Content');
   for (const name of ['sw-search-trigger', 'sw-inbox-trigger', 'sw-settings-trigger', 'sw-avatar']) el('.sw-inset-header .' + name);
   await user.click(el('.sw-team-switcher'));
-  expect(el('[role="menu"] .sw-groups a').getAttribute('href')).toBe('/rd');
+  expect(el('[role="menu"] .sw-domain-link').getAttribute('href')).toBe('/rd');
+  expect(el('[role="menu"] [data-slot="dropdown-menu-label"]').textContent).toBe('Switch workbench');
   expect(document.querySelector('.sw-recent, .sw-favorites')).toBeNull();
   await user.keyboard('{Escape}');
   await user.click(el('.sw-avatar'));
@@ -61,7 +62,7 @@ it('opens a mobile Sheet and nested menu without changing desktop collapse', asy
   await user.click(el('.sw-sidebar-toggle'));
   expect(el('[role="dialog"] #sw-inset-sidebar-slot')).toBe(slot);
   await user.click(el('.sw-team-switcher'));
-  expect(getComputedStyle(el('.sw-groups a')).pointerEvents).not.toBe('none');
+  expect(getComputedStyle(el('#sw-workbench-switcher a')).pointerEvents).not.toBe('none');
   await user.keyboard('{Escape}');
   expect(document.querySelector('[role="menu"]')).toBeNull();
   await user.keyboard('{Escape}');

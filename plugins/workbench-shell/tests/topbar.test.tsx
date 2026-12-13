@@ -70,14 +70,17 @@ it('keeps preferences and authorized settings in the gear alone', async () => {
   el('.sw-profile .sw-signout');
 });
 
-it('lists only granted business groups and restores focus on Escape', async () => {
+it('renders a flat sidebar-07 switcher with icon boxes, no group titles, and restores focus on Escape', async () => {
   const { api, user } = renderShell('/rd', ['/rd', '/unavailable']);
   const trigger = el('.sw-team-switcher');
   await user.click(trigger);
   expect(document.querySelector('.sw-favorites, .sw-recent, a[href="/my"]')).toBeNull();
-  expect(Array.from(document.querySelectorAll('.sw-groups h2'), node => node.textContent))
-    .toEqual(['Strategy', 'Core processes']);
-  expect(el('.sw-groups [aria-current]').getAttribute('href')).toBe('/rd');
+  expect(document.querySelectorAll('#sw-workbench-switcher h2')).toHaveLength(0);
+  expect(el('#sw-workbench-switcher [data-slot="dropdown-menu-label"]').textContent).toBe('Switch workbench');
+  expect(document.querySelectorAll('#sw-workbench-switcher .sw-domain-icon svg')).toHaveLength(2);
+  expect(el('#sw-workbench-switcher .sw-domain-icon svg').getAttribute('width')).toBe('14');
+  expect(document.querySelector('#sw-workbench-switcher [data-slot="dropdown-menu-separator"]')).toBeNull();
+  expect(el('#sw-workbench-switcher [aria-current="page"]').getAttribute('href')).toBe('/rd');
   expect(api.save).not.toHaveBeenCalled();
   expect(localStorage.getItem('sw.shell.recent.session')).toBeNull();
   await user.keyboard('{Escape}');
@@ -86,14 +89,17 @@ it('lists only granted business groups and restores focus on Escape', async () =
   expect(document.querySelector('#sw-workbench-switcher')).toBeNull();
 });
 
-it('orders the strategy workbenches and omits the empty enabling group', async () => {
-  const extra: ShellBootstrap['domains'] = ['planning', 'insights'].map(id => ({
-    id, basePath: '/' + id, shortName: id, group: 'strategy', menus: [],
-  }));
+it('orders business workbenches flat and separates enabling platform domains at the bottom only when present', async () => {
+  const extra: ShellBootstrap['domains'] = [
+    ...['planning', 'insights'].map(id => ({
+      id, basePath: '/' + id, shortName: id, group: 'strategy' as const, menus: [],
+    })),
+    { id: 'platform', basePath: '/platform', shortName: 'Platform', group: 'enabling' as const, menus: [] },
+  ];
   render(<WorkbenchShell session={{ ...session, domains: [...extra, ...session.domains] }}
     api={{ search: vi.fn(), signOut: vi.fn(), save: vi.fn() }} location="/hub" />);
   await userEvent.setup().click(el('.sw-team-switcher'));
-  expect(Array.from(document.querySelectorAll('.sw-groups a'), link => link.getAttribute('href')))
-    .toEqual(['/hub', '/insights', '/planning', '/rd']);
-  expect(document.querySelectorAll('.sw-groups section')).toHaveLength(2);
+  expect(Array.from(document.querySelectorAll('#sw-workbench-switcher a'), link => link.getAttribute('href')))
+    .toEqual(['/hub', '/insights', '/planning', '/rd', '/platform']);
+  expect(document.querySelectorAll('#sw-workbench-switcher [data-slot="dropdown-menu-separator"]')).toHaveLength(1);
 });
