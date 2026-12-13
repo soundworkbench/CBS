@@ -2,6 +2,17 @@ import { createHash } from 'node:crypto';
 import type { Database } from '@nocobase/database';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+const mockRandomBytes = vi.hoisted(() => vi.fn());
+
+vi.mock('node:crypto', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:crypto')>();
+  mockRandomBytes.mockImplementation((size: number) => actual.randomBytes(size));
+  return {
+    ...actual,
+    randomBytes: mockRandomBytes,
+  };
+});
+
 vi.mock('@nocobase/database', () => ({
   defineCollection: (c: unknown) => c,
 }));
@@ -76,7 +87,10 @@ describe('IPD Native Engine — Feishu Interactive Card 2.0 Security, Server Aut
       ),
     ).toThrow(/72/);
 
-    // Zero-PII card JSON 2.0 with recipient-bound signed button
+    // Zero-PII card JSON 2.0 with recipient-bound signed button (deterministic nonces avoid random 11-digit runs)
+    mockRandomBytes
+      .mockReturnValueOnce(Buffer.from('a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6', 'hex'))
+      .mockReturnValueOnce(Buffer.from('b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7', 'hex'));
     const card = buildIpdFeishuCard(
       'tr_review',
       {
@@ -93,11 +107,7 @@ describe('IPD Native Engine — Feishu Interactive Card 2.0 Security, Server Aut
       now,
     );
     expect(card.schema).toBe('2.0');
-    // Cryptographic hex nonce/signature fields can randomly contain 11-digit runs matching CN_MOBILE_PATTERN.
-    // Skip only phone-pattern matching on those two fixed-width hex fields while asserting their exact hex format.
-    expect(
-      scanZeroPiiStrict(card, { skipPhonePatternKeys: new Set(['nonce', 'signature']) }),
-    ).toEqual([]);
+    expect(scanZeroPiiStrict(card)).toEqual([]);
 
     const colSet = card.body.elements.find((e) => e.tag === 'column_set') as any;
     const approveAction = colSet.columns[0].elements[0].value;
