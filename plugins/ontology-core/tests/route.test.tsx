@@ -3,6 +3,7 @@ import React from 'react';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
+import { workbenchRegistry } from '../../workbench-shell/src/shared/browser-registry';
 import { OntologyRoute } from '../src/client/OntologyRoute';
 import { usingHost, type WorkbenchApi } from '../src/client/host-api';
 
@@ -75,7 +76,8 @@ it('renders Chinese ontology workbench copy when runtime locale is zh-CN', async
   render(<MemoryRouter initialEntries={['/platform']}><OntologyRoute api={api} locale="zh-CN" /></MemoryRouter>);
   expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('主实体目录');
   expect(screen.getByPlaceholderText('搜索标准码或名称')).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: '查看原冲突审批队列' }));
+  expect(screen.queryByRole('button', { name: '查看原冲突审批队列' })).toBeNull();
+  fireEvent.click(screen.getByRole('tab', { name: '冲突审批队列' }));
   expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('冲突审批队列');
   expect(screen.getByRole('tab', { name: '冲突审批队列' })).toBeTruthy();
   expect(screen.getByRole('tab', { name: '实体映射台账' })).toBeTruthy();
@@ -127,4 +129,75 @@ it('keeps /platform on the conflict queue when host bootstrap maps /platform to 
   fireEvent.click(screen.getByRole('tab', { name: '冲突审批队列' }));
   expect(screen.getByTestId('path').textContent).toBe('/platform');
   expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('冲突审批队列');
+});
+
+it.each([true, false])('makes cancellation retryable on cold /platform entry (viewer present: %s)', async withViewer => {
+  const scope = { viewerKey: 'fixture', signal: new AbortController().signal, isCurrent: () => true };
+  let attempts = 0;
+  const api: WorkbenchApi = {
+    viewer: () => withViewer ? scope : null,
+    async call<T>(action: string) {
+      if (action === 'listEntities' && ++attempts === 1) throw new DOMException('Aborted', 'AbortError');
+      return { items: [], nextOffset: null, total: 0 } as T;
+    },
+  };
+  render(<MemoryRouter initialEntries={['/platform']}><OntologyRoute api={api} locale="zh-CN" /></MemoryRouter>);
+  fireEvent.click(await screen.findByRole('button', { name: '重试' }));
+  expect(await screen.findByText('没有符合筛选条件的实体。')).toBeTruthy();
+  expect(attempts).toBe(2);
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+
+it('queries a short external number and hides the single-page navigation', async () => {
+  const calls: object[] = [];
+  const api: WorkbenchApi = {
+    async call<T>(action: string, input?: object) {
+      if (action === 'session') return { actor: { roles: [] } } as T;
+      calls.push(input!);
+      return { items: [], nextOffset: null } as T;
+    },
+  };
+  render(<MemoryRouter initialEntries={['/platform/crosswalk']}><OntologyRoute api={api} locale="zh-CN" /></MemoryRouter>);
+  const input = screen.getByRole('searchbox', { name: '外部系统编号' });
+  expect(input.getAttribute('placeholder')).toBe('输入外部编号，如 ERP:9001000006');
+  fireEvent.change(input, { target: { value: ' ERP:9001000006 ' } });
+  const button = screen.getByRole('button', { name: '查询' });
+  expect(input.closest('.ont-lookup')?.contains(button)).toBe(true);
+  fireEvent.click(button);
+  await screen.findByText('未找到身份映射。');
+  expect(calls).toEqual([{ offset: 0 }, { offset: 0, urn: 'urn:erp:9001000006' }]);
+  expect(screen.queryByRole('navigation', { name: '分页导航' })).toBeNull();
+  expect(screen.queryByText(/逻辑 URN/)).toBeNull();
+});
+
+it('waits for the parent layout publication before loading a legacy root menu', async () => {
+  const scope = {
+    viewerKey: 'fixture', signal: new AbortController().signal, isCurrent: () => true,
+    bootstrap: { domains: [{ id: 'platform', menus: [{ key: 'conflicts', path: '/platform' }] }] },
+  };
+  let viewer: typeof scope | null = null;
+  const calls: string[] = [];
+  const api: WorkbenchApi = {
+    viewer: () => viewer,
+    async call<T>(action: string) {
+      calls.push(action);
+      if (action === 'session') return { actor: { roles: [] } } as T;
+      return { items: [], nextOffset: null } as T;
+    },
+  };
+  function Host() {
+    React.useLayoutEffect(() => { viewer = scope; }, []);
+    return <OntologyRoute api={api} locale="zh-CN" />;
+  }
+  Object.defineProperty(workbenchRegistry, 'viewerV1', { configurable: true, value: {
+    getSnapshot: api.viewer, subscribe: () => () => {},
+  } });
+  try {
+    render(<MemoryRouter initialEntries={['/platform']}><Host /></MemoryRouter>);
+    expect(await screen.findByText('没有符合筛选条件的冲突。')).toBeTruthy();
+    expect(calls).toEqual(['session', 'listConflicts']);
+  } finally {
+    cleanup();
+    Reflect.deleteProperty(workbenchRegistry, 'viewerV1');
+  }
 });

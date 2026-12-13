@@ -157,6 +157,8 @@ it('loads the built client as named AMD and UMD and registers the route and page
   expect(PluginClass).toBeDefined();
   await (new PluginClass!() as ClientPlugin & { load: () => Promise<void> }).load();
   expect(add).toHaveBeenCalledWith('ontology-workbench', expect.objectContaining({ path: '/ontology-workbench' }));
+  expect(add).toHaveBeenCalledWith('ontology-workbench:platform-root', expect.objectContaining({ path: '/platform' }));
+  expect(add).toHaveBeenCalledWith('ontology-workbench:platform', expect.objectContaining({ path: '/platform/*' }));
   expect(addComponents).toHaveBeenCalledWith({ OntologyWorkbenchBlock: expect.any(Function) });
   const cjs = { module: { exports: {} }, require: vi.fn((name: string) => host[name]) };
   vm.runInNewContext(js, cjs);

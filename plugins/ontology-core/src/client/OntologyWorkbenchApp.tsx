@@ -11,6 +11,7 @@ import { CONFLICT_STATES } from '../contracts';
 import type { WorkbenchApi } from './host-api';
 import { AuditRows, ReadFailure, useResource, failureMessage } from './resources';
 import { EntityDirectory, EntityPanorama } from './Entities';
+import { refreshEvent } from './adapters';
 import { DirectDecision, type Decision } from './DirectDecision';
 import { propertyViews, type PropertyView } from './property-views';
 import { initialWalk, walkReducer } from './walk-reducer';
@@ -21,6 +22,7 @@ import {
   formatConflictKind,
   formatEntityType,
   formatRawLabel,
+  formatSource,
   ontologyWords,
   stateLabels,
 } from './i18n';
@@ -46,6 +48,12 @@ function label(value: string) {
 
 function valueLabel(value: Json) {
   return typeof value === 'string' ? value : JSON.stringify(value);
+}
+
+function externalUrn(input: string) {
+  const value = input.trim();
+  if (value.startsWith('urn:')) return value;
+  return value.replace(/^([a-zA-Z0-9][a-zA-Z0-9-]*):/, (_, source: string) => 'urn:' + source.toLowerCase() + ':');
 }
 
 function candidateName(urn: string) {
@@ -236,12 +244,16 @@ function WorkbenchContent({ api, initialTab = 'entities', entityId, navigateEnti
       }
       if (viewer && !viewer.isCurrent()) return;
       const saved = await api.call<Conflict>('applyConflictAction', { payload, ...(confirmation && { confirmation }) });
+      if (viewer && !viewer.isCurrent()) return;
       if (saved?.id !== row.id || saved.lock_version !== row.lock_version + 1) {
         dispatch({ type: 'refused', direct: !!decision, status: 502, message: words.couldNotVerify });
         return;
       }
       setSelected(saved);
       dispatch({ type: 'saved', row: saved, message: words.saved });
+      if (saved.state === 'resolved' || transition === 'undo') {
+        window.dispatchEvent(new CustomEvent(refreshEvent, { detail: { domain: 'platform' } }));
+      }
       setRefresh((value) => value + 1);
     } catch (error) {
       if (viewer && !viewer.isCurrent()) return;
@@ -263,8 +275,8 @@ function WorkbenchContent({ api, initialTab = 'entities', entityId, navigateEnti
   const conflicts = Array.isArray(conflictList?.data?.items)
     ? conflictList.data.items.filter(row => !query ||
       [row.candidate_a_urn, row.candidate_b_urn].some(urn => urn.toLocaleLowerCase().includes(query))) : [];
-  const pager = result?.data && <Pager offset={offset} next={result.data.nextOffset} disabled={sending} words={words}
-    onChange={value => { setOffset(value); resetSelection(); }} />;
+  const pager = result?.data && (offset > 0 || result.data.nextOffset != null) ? <Pager offset={offset} next={result.data.nextOffset ?? null} disabled={sending} words={words}
+    onChange={value => { setOffset(value); resetSelection(); }} /> : null;
 
   return <section className="cry-ont-root" aria-label={words.title}>
     <style>{styles}</style>
@@ -273,9 +285,8 @@ function WorkbenchContent({ api, initialTab = 'entities', entityId, navigateEnti
         <button type="button" disabled={sending} onClick={() => openTab('entities')}>{words.directory}</button>
         <span aria-hidden="true"> / </span><span aria-current="page">{title}</span>
       </nav>}
-      <WorkbenchPageHeader title={title} description={description} actions={tab === 'entities' && !selectedEntity ?
-        <Button variant="ghost" onClick={() => openTab('conflicts')}>{words.queueHint}</Button> :
-        <Button variant="outline" disabled={sending} onClick={reload}><RefreshCw size={16} aria-hidden />{words.refresh}</Button>
+      <WorkbenchPageHeader title={title} description={description} actions={(tab !== 'entities' || selectedEntity) &&
+        <Button size="sm" variant="outline" disabled={sending} onClick={reload}><RefreshCw size={16} aria-hidden />{words.refresh}</Button>
       } />
       {session?.error && <ReadFailure result={session} retry={() => setSessionRefresh(value => value + 1)} chinese={inChinese} />}
       {tab !== 'audit' && <div className="ont-standalone-tabs">
@@ -306,12 +317,12 @@ function WorkbenchContent({ api, initialTab = 'entities', entityId, navigateEnti
                 { value: 'time_varying', label: words.timeVarying }]} />
           </div>} />}
           {tab === 'crosswalk' && <form onSubmit={event => {
-            event.preventDefault(); setUrnFilter(urnInput.trim());
+            event.preventDefault(); setUrnFilter(externalUrn(urnInput));
             setEntityFilter(''); setOffset(0); setSelectedUrn(null);
           }}>
-            <WorkbenchDataTableToolbar search={{ 'aria-label': words.logicalUrn, placeholder: words.logicalUrnPlaceholder,
+            <WorkbenchDataTableToolbar className="ont-lookup" search={{ 'aria-label': words.logicalUrn, placeholder: words.logicalUrnPlaceholder,
               value: urnInput, onChange: event => setUrnInput(event.target.value) }}
-              actions={<Button type="submit">{words.search}</Button>} />
+              actions={<Button size="default" type="submit">{words.search}</Button>} />
           </form>}
           {!result && <WorkbenchLoading message={words.loading} />}
           {result?.error && <ReadFailure result={result} retry={reload} chinese={inChinese} />}
@@ -332,7 +343,7 @@ function WorkbenchContent({ api, initialTab = 'entities', entityId, navigateEnti
               { key: 'urn', header: words.logicalUrn, cell: row =>
                 <button className="ont-row-button" type="button" aria-pressed={selectedUrn?.id === row.id}
                   onClick={event => { opener.current = event.currentTarget; setSelectedUrn(row); }}><strong>{row.urn}</strong></button> },
-              { key: 'source', header: words.source, cell: row => row.source_system },
+              { key: 'source', header: words.source, cell: row => <span className="whitespace-nowrap">{formatSource(row.source_system, inChinese)}</span> },
               { key: 'identity', header: words.identity, cell: row =>
                 <Badge variant="outline">{row.is_primary ? words.primary : words.alias}</Badge> },
             ]} />}
@@ -342,7 +353,7 @@ function WorkbenchContent({ api, initialTab = 'entities', entityId, navigateEnti
         <aside className="sw-card ont-detail" aria-label={words.details} tabIndex={-1} ref={detail}>
           <div className="ont-detail-header">
             <h2>{tab === 'conflicts' ? words.conflictDetails : words.identityDetails}</h2>
-            <Button variant="ghost" disabled={sending} aria-label={words.close} onClick={() => {
+            <Button size="sm" variant="ghost" disabled={sending} aria-label={words.close} onClick={() => {
               resetSelection();
               opener.current?.focus();
             }}><X size={16} aria-hidden /></Button>
@@ -372,7 +383,7 @@ function WorkbenchContent({ api, initialTab = 'entities', entityId, navigateEnti
               row={selectedRow} api={api} chinese={inChinese} disabled={sending}
               submit={decision => save(selectedRow, 'resolve', decision)} />}
             {!review && reviewActions.length > 0 && <div className="ont-actions">{reviewActions.map((name) =>
-              <Button key={name} variant={name === 'reject' || name === 'undo' ? 'outline' : 'default'}
+              <Button size="sm" key={name} variant={name === 'reject' || name === 'undo' ? 'outline' : 'default'}
                 onClick={() => {
                   setRejectReason('');
                   dispatch({ type: 'review', row: selectedRow, transition: name });

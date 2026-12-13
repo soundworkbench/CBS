@@ -17,7 +17,7 @@ const entity = {
   entity_id: '550e8400-e29b-41d4-a716-446655440102', canonical_code: 'MOD-71', display_name: 'Sample drive',
   entity_type: 'product_model', owner_line: 'Line A', status: 'active', lock_version: 3,
   valid_at: '2026-01-02T00:00:00Z', created_at: '2026-01-03T00:00:00Z', expired_at: null, invalid_at: null,
-  attrs_json: { color: 'Amber' },
+  attrs_json: { color: 'Amber', extra_key: { depth: 2 } },
 };
 const related = '550e8400-e29b-41d4-a716-446655440103';
 const path = '/platform/entities/' + entity.entity_id;
@@ -78,16 +78,30 @@ it('filters the directory, navigates by entity ID, renders both timelines and fo
   expect(request).toHaveBeenCalledWith('getEntity360', { entity_id: entity.entity_id });
   expect(screen.getByRole('heading', { level: 1, name: 'Entity 360' })).toBeTruthy();
   expect(screen.getByRole('navigation', { name: 'Breadcrumb' }).querySelector('[aria-current]')?.textContent).toBe('Entity 360');
-  for (const text of [entity.valid_at, entity.created_at, 'Primary', 'native-key', 'Save entity', 'Assigned']) {
+  for (const date of [entity.valid_at, entity.created_at]) {
+    expect(screen.getByText(new Date(date).toLocaleString('en-US')).getAttribute('datetime')).toBe(date);
+  }
+  for (const text of ['Primary', 'native-key', 'Save entity', 'Assigned']) {
     expect(screen.getByText(text)).toBeTruthy();
   }
-  fireEvent.click(screen.getByRole('button', { name: related }));
+  const link = screen.getByRole('button', { name: /Sample line.*L-2/ });
+  expect(link.getAttribute('data-entity')).toBe(related);
+  expect(link.textContent).not.toContain(related);
+  fireEvent.click(link);
   await screen.findByText('Sample line');
   expect(request).toHaveBeenCalledWith('getEntity360', { entity_id: related });
   view.rerender(tree('zh-CN'));
   expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('实体全景');
   expect(screen.getByText('上游关系')).toBeTruthy();
-  expect(screen.getByRole('button', { name: entity.entity_id })).toBeTruthy();
+  expect(screen.getByRole('button', { name: /Sample drive.*MOD-71/ }).getAttribute('data-entity')).toBe(entity.entity_id);
+  expect(screen.getByText('所属产线')).toBeTruthy();
+  expect(screen.getByText('颜色')).toBeTruthy();
+  expect(screen.getByText(new Date(entity.valid_at).toLocaleString('zh-CN'))).toBeTruthy();
+  const raw = screen.getByText('查看原始字段').closest('details')!;
+  expect(raw.open).toBe(false);
+  expect(raw.textContent).toContain('extra_key');
+  fireEvent.click(screen.getByText('查看原始字段'));
+  expect(raw.open).toBe(true);
   expect(screen.queryByText('Entity 360')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: '主实体目录' }));
   expect(await screen.findByText('已完成')).toBeTruthy();
@@ -125,4 +139,51 @@ it('evicts all affected first pages after a decision and isolates a renewed view
   controller.abort();
   viewer = { viewerKey: 'fixture', signal: new AbortController().signal, isCurrent: () => true };
   expect(api.peek?.('listEntities', JSON.stringify(first))).toBeUndefined();
+});
+
+it('labels both directions using active revisions, legacy models and localized sources', async () => {
+  const { store, service, api } = directory();
+  const model = '550e8400-e29b-41d4-a716-446655440104';
+  store.tables.set(TABLE.models, [{ entity_id: model, model_code: 'MODEL-5', expired_at: null }]);
+  store.tables.get(TABLE.entities)!.unshift({ ...entity, entity_id: related, expired_at: entity.created_at });
+  store.tables.get(TABLE.relations)!.push({ id: 'legacy', from_entity_id: model, to_entity_id: entity.entity_id,
+    relation_type: 'uses_module', expired_at: null });
+  const sources = ['planning', 'rd', 'insights', 'Other_Source'];
+  store.tables.set(TABLE.crosswalk, sources.map(source => ({ id: source, source_system: source, urn: 'urn:test:' + source,
+    entity_id: entity.entity_id, native_id: 'test' })));
+  const result = await service.getEntity360(maker, { entity_id: entity.entity_id });
+  expect(result.outgoing_relations[0]).toMatchObject({ from_display_name: 'Sample drive', from_canonical_code: 'MOD-71',
+    to_display_name: 'Sample line', to_canonical_code: 'L-2' });
+  expect(result.incoming_relations[0]).toMatchObject({ from_display_name: 'MODEL-5', from_canonical_code: 'MODEL-5',
+    to_display_name: 'Sample drive', to_canonical_code: 'MOD-71' });
+  render(<MemoryRouter initialEntries={[path]}><OntologyRoute api={api} locale="zh-CN" /></MemoryRouter>);
+  expect(await screen.findByText('使用模块')).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'MODEL-5' })).toBeTruthy();
+  for (const label of ['规划', '研发', '洞察', 'Other_Source']) {
+    expect(screen.getByText(label).classList.contains('whitespace-nowrap')).toBe(true);
+  }
+});
+
+it.each(['listEntities', 'listConflicts', 'listCrosswalk'])('shares %s across wrappers only until write, logout or viewer change', async action => {
+  const input = action === 'listEntities' ? { offset: 0, include_total: true } : { offset: 0 };
+  const key = JSON.stringify(input);
+  const controller = new AbortController();
+  let viewer = { viewerKey: 'A', signal: controller.signal, isCurrent: () => !controller.signal.aborted };
+  const client = { request: vi.fn(async () => ({ data: { data: { items: [viewer.viewerKey] } } })) };
+  const api = usingHost(client, () => viewer);
+  const other = usingHost(client, () => viewer);
+  await Promise.all([api.call(action, input), other.call(action, input)]);
+  expect(client.request).toHaveBeenCalledTimes(1);
+  expect(other.peek?.(action, key)).toEqual({ items: ['A'] });
+  expect(other.peek?.(action, JSON.stringify({ ...input, offset: 30 }))).toBeUndefined();
+  const write = api.call('applyConflictAction');
+  expect(other.peek?.(action, key)).toBeUndefined();
+  await write;
+  await other.call(action, input);
+  controller.abort();
+  expect(api.peek?.(action, key)).toBeUndefined();
+  viewer = { viewerKey: 'B', signal: new AbortController().signal, isCurrent: () => true };
+  expect(api.peek?.(action, key)).toBeUndefined();
+  await api.call(action, input);
+  expect(other.peek?.(action, key)).toEqual({ items: ['B'] });
 });

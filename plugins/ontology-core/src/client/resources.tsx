@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from 'react';
 import { WorkbenchDataTable, WorkbenchError, WorkbenchForbidden } from '@soundworkbench/workbench-kit/patterns';
-import { isRequestCancellation } from '@soundworkbench/workbench-kit/viewer';
 import organization from '../../../../org/default/organization.json';
 import type { AuditEntry } from '../contracts';
 import { formatAuditSummary, ontologyWords } from './i18n';
@@ -16,24 +15,31 @@ export function failureMessage(error: unknown, chinese: boolean, words: Ontology
 
 export function useResource<T>(api: WorkbenchApi, action: string, query: object | null, refresh = 0, chinese = defaultInChinese,
   load?: (api: WorkbenchApi, input: object) => Promise<T>) {
-  const [result, setResult] = useState<{ key: string; data?: T; status?: number; error?: string }>();
+  const [result, setResult] = useState<{ api: WorkbenchApi; key: string; data?: T; status?: number; error?: string }>();
   const input = query === null ? null : JSON.stringify(query);
   const key = action + ':' + refresh + ':' + input;
   useEffect(() => {
-    if (input === null) return;
+    if (input === null) {
+      setResult(undefined);
+      return;
+    }
+    const viewer = api.viewer?.();
     let current = true;
+    const active = () => current && viewer?.isCurrent() !== false;
     const request = load ? load(api, JSON.parse(input)) : api.call<T>(action, JSON.parse(input));
     request.then(
-      (data) => { if (current) setResult({ key, data }); },
-      (error: unknown) => { if (current && !isRequestCancellation(error)) {
+      (data) => { if (active()) setResult({ api, key, data }); },
+      (error: unknown) => {
+        // A cancelled transport is retryable while this view still owns the request.
+        if (!active()) return;
         const failure = failureMessage(error, chinese, ontologyWords(chinese));
-        setResult({ key, status: failure.status, error: failure.message });
-      } },
+        setResult({ api, key, status: failure.status, error: failure.message });
+      },
     );
     return () => { current = false; };
   }, [api, action, input, key, chinese, load]);
   if (input === null) return;
-  if (result?.key === key) return result;
+  if (result?.api === api && result.key === key) return result;
   const data = api.peek?.<T>(action, input);
   return data === undefined ? undefined : { key, data, error: undefined, status: undefined };
 }

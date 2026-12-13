@@ -129,6 +129,33 @@ async function activeEntityOrModel(tx: Reader, entity_id: string, entity_type?: 
   throw new ActionError(404, 'Entity is unavailable');
 }
 
+async function describeRelations(store: Reader, entity: OntologyEntity, outgoing: EntityRelation[], incoming: EntityRelation[]) {
+  const ids = new Set([...outgoing.map(edge => edge.to_entity_id), ...incoming.map(edge => edge.from_entity_id)]);
+  ids.delete(entity.entity_id);
+  const names = new Map<string, Pick<OntologyEntity, 'display_name' | 'canonical_code'>>([[entity.entity_id, entity]]);
+  if (ids.size) {
+    const entities = await store.list<OntologyEntity>(TABLE.entities,
+      { entity_id: [...ids], expired_at: null }, [['entity_id', 'ASC']], ids.size, 0);
+    for (const row of entities) {
+      names.set(row.entity_id, row);
+      ids.delete(row.entity_id);
+    }
+    // Legacy product models may not yet have a master entity row.
+    if (ids.size) {
+      const models = await store.list<ModelRevision>(TABLE.models,
+        { entity_id: [...ids], expired_at: null }, [['entity_id', 'ASC']], ids.size, 0);
+      for (const row of models) names.set(row.entity_id, { display_name: row.model_code, canonical_code: row.model_code });
+    }
+  }
+  function describe(edge: EntityRelation) {
+    const from = names.get(edge.from_entity_id);
+    const to = names.get(edge.to_entity_id);
+    return { ...edge, from_display_name: from?.display_name ?? null, from_canonical_code: from?.canonical_code ?? null,
+      to_display_name: to?.display_name ?? null, to_canonical_code: to?.canonical_code ?? null };
+  }
+  return { outgoing_relations: outgoing.map(describe), incoming_relations: incoming.map(describe) };
+}
+
 async function ensureCrosswalk(
   tx: Writer,
   input: { urn: string; entity_id: string; entity_type: EntityType; source_system: string; native_id: string; is_primary: boolean },
@@ -422,7 +449,8 @@ export class OntologyService {
       ? await this.store.list<AuditEntry>(TABLE.audit, { target_entity_id: entity.entity_id }, DESC, 20, 0)
       : [];
     const recent_audit = auditRows.map((entry) => ({ ...entry, seq_id: String(entry.seq_id) }));
-    return { entity, crosswalks, outgoing_relations, incoming_relations, open_conflicts, recent_audit };
+    const relations = await describeRelations(this.store, entity, outgoing_relations, incoming_relations);
+    return { entity, crosswalks, ...relations, open_conflicts, recent_audit };
   }
 
   async listAudit(actor: Actor, input: unknown): Promise<Page<AuditEntry>> {

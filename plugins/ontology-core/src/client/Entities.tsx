@@ -4,10 +4,10 @@ import {
   WorkbenchPagination, WorkbenchStatCard, WorkbenchStatGrid,
 } from '@soundworkbench/workbench-kit/patterns';
 import { Database, GitBranch, Inbox, RefreshCw } from 'lucide-react';
-import { ENTITY_TYPES, type Entity360, type EntityRelation, type OntologyEntity, type Page, type SyncRun } from '../contracts';
+import { ENTITY_TYPES, type Entity360, type Entity360Relation, type OntologyEntity, type Page, type SyncRun } from '../contracts';
 import type { WorkbenchApi } from './host-api';
 import { directoryQuery, pendingCount } from './adapters';
-import { formatEntityType, formatTerm, ontologyWords, stateLabels } from './i18n';
+import { attributeLabel, formatEntityType, formatSource, formatTerm, ontologyWords, stateLabels } from './i18n';
 import { AuditRows, ReadFailure, useResource } from './resources';
 
 type EntityProps = {
@@ -42,7 +42,7 @@ export function EntityDirectory({ api, chinese, refresh, retry, open }: EntityPr
       <WorkbenchStatCard icon={GitBranch} value={mappings?.data?.total ?? '—'} label={words.mappings} />
       <WorkbenchStatCard icon={RefreshCw} label={words.latestSync}
         value={latest ? formatTerm(latest.status, chinese) : syncItems ? words.noSync : '—'}
-        description={latest && <>{latest.source_system} · {new Date(latest.started_at).toLocaleString(chinese ? 'zh-CN' : 'en-US')}</>} />
+        description={latest && <>{formatSource(latest.source_system, chinese)} · {new Date(latest.started_at).toLocaleString(chinese ? 'zh-CN' : 'en-US')}</>} />
     </WorkbenchStatGrid>
     {failure && <ReadFailure result={failure} retry={retry} chinese={chinese} />}
     <section className="sw-card border-border ont-results ont-directory" aria-label={words.directory}>
@@ -57,7 +57,7 @@ export function EntityDirectory({ api, chinese, refresh, retry, open }: EntityPr
         <Select label={words.state} value={filters.status} onValueChange={value => change('status', value)}
           options={[{ value: '', label: words.allStates }, ...['active', 'inactive', 'draft', 'archived'].map(value =>
             ({ value, label: formatTerm(value, chinese) }))]} />
-      </div>} actions={<Button variant="outline" onClick={retry}><RefreshCw size={16} aria-hidden />{words.refresh}</Button>} />
+      </div>} actions={<Button size="sm" variant="outline" onClick={retry}><RefreshCw size={16} aria-hidden />{words.refresh}</Button>} />
       {!page && <WorkbenchLoading message={words.loading} />}
       {page?.error && <ReadFailure result={page} retry={retry} chinese={chinese} />}
       {entityItems && <div onClick={event => {
@@ -83,10 +83,10 @@ export function EntityDirectory({ api, chinese, refresh, retry, open }: EntityPr
 }
 
 function Relations({ edges, incoming, chinese, open }: Pick<EntityProps, 'open' | 'chinese'> & {
-  edges: EntityRelation[]; incoming: boolean;
+  edges: Entity360Relation[]; incoming: boolean;
 }) {
   const words = ontologyWords(chinese);
-  const groups = new Map<string, EntityRelation[]>();
+  const groups = new Map<string, Entity360Relation[]>();
   for (const edge of edges) {
     const group = groups.get(edge.relation_type) ?? [];
     group.push(edge);
@@ -99,11 +99,37 @@ function Relations({ edges, incoming, chinese, open }: Pick<EntityProps, 'open' 
       <dt>{formatTerm(type, chinese)}</dt>
       {links.map(edge => {
         const id = incoming ? edge.from_entity_id : edge.to_entity_id;
-        return <dd key={edge.id}><button className="ont-row-button" type="button" onClick={() => open(id)}>
-          <strong>{id}</strong></button></dd>;
+        const name = incoming ? edge.from_display_name : edge.to_display_name;
+        const code = incoming ? edge.from_canonical_code : edge.to_canonical_code;
+        return <dd key={edge.id}><button className="ont-row-button" type="button" data-entity={id} onClick={() => open(id)}>
+          <strong>{name || code || words.missingEntity}</strong>
+          {code && name && code !== name && <span>{code}</span>}
+        </button></dd>;
       })}
     </div>)}</dl>
   </section>;
+}
+
+function Attributes({ fields, chinese }: { fields: OntologyEntity['attrs_json']; chinese: boolean }) {
+  const raw = Object.entries(fields);
+  const visible = raw.flatMap(([key, value]) => {
+    const label = attributeLabel(key, chinese);
+    if (!label || value == null) return [];
+    if (Array.isArray(value) && value.every(item => typeof item === 'string')) {
+      return [{ key, label, text: value.join(chinese ? '、' : ', ') }];
+    }
+    if (typeof value === 'object') return [];
+    const text = key === 'source_system' ? formatSource(String(value), chinese)
+      : key === 'status' ? formatTerm(String(value), chinese) : String(value);
+    return [{ key, label, text }];
+  });
+  return <>
+    {visible.length > 0 && <dl className="ont-properties">{visible.map(({ key, label, text }) =>
+      <div key={key}><dt>{label}</dt><dd>{text}</dd></div>)}</dl>}
+    {raw.length > 0 && <details><summary>{ontologyWords(chinese).rawFields}</summary>
+      <pre>{JSON.stringify(fields, null, 2)}</pre>
+    </details>}
+  </>;
 }
 
 export function EntityPanorama({ api, id, chinese, open, queue, retry, refresh }: EntityProps & { id: string; queue(): void }) {
@@ -112,7 +138,11 @@ export function EntityPanorama({ api, id, chinese, open, queue, retry, refresh }
   if (detail?.error) return <ReadFailure result={detail} retry={retry} chinese={chinese} />;
   if (!detail?.data) return <WorkbenchLoading message={words.loading} />;
   const { entity, crosswalks, incoming_relations, outgoing_relations, open_conflicts, recent_audit } = detail.data;
-  const period = (from: string, to: string | null) => <><time>{from}</time> → <time>{to ?? words.ongoing}</time></>;
+  const time = (value: string) => {
+    const date = new Date(value);
+    return <time dateTime={value}>{Number.isNaN(date.getTime()) ? value : date.toLocaleString(chinese ? 'zh-CN' : 'en-US')}</time>;
+  };
+  const period = (from: string, to: string | null) => <>{time(from)} → {to ? time(to) : words.ongoing}</>;
   return <div className="ont-panorama">
     <section className="sw-card border-border ont-results">
       <div className="ont-subheading"><h2>{entity.display_name}</h2><Badge>{formatTerm(entity.status, chinese)}</Badge></div>
@@ -122,17 +152,15 @@ export function EntityPanorama({ api, id, chinese, open, queue, retry, refresh }
         <div><dt>{words.entity} · {words.version} {entity.lock_version}</dt><dd>{entity.entity_id}</dd></div>
         <div><dt>{words.valid}</dt><dd>{period(entity.valid_at, entity.invalid_at)}</dd></div>
         <div><dt>{words.recorded}</dt><dd>{period(entity.created_at, entity.expired_at)}</dd></div>
-        {Object.entries(entity.attrs_json).map(([key, value]) => <div key={key}>
-          <dt>{key}</dt><dd>{typeof value === 'string' ? value : JSON.stringify(value)}</dd>
-        </div>)}
       </dl>
+      <Attributes fields={entity.attrs_json} chinese={chinese} />
     </section>
     <section className="sw-card border-border ont-results">
       <h2>{words.crosswalk}</h2>
       <WorkbenchDataTable label={words.crosswalk} rows={crosswalks} rowKey={row => row.id} pagination={null}
         empty={words.noIdentities} columns={[
           { key: 'urn', header: words.logicalUrn, cell: row => row.urn },
-          { key: 'source', header: words.source, cell: row => row.source_system },
+          { key: 'source', header: words.source, cell: row => <span className="whitespace-nowrap">{formatSource(row.source_system, chinese)}</span> },
           { key: 'native', header: words.nativeId, cell: row => row.native_id },
           { key: 'primary', header: words.identity, cell: row => <Badge variant={row.is_primary ? 'default' : 'outline'}>
             {row.is_primary ? words.primary : words.alias}</Badge> },
@@ -141,7 +169,7 @@ export function EntityPanorama({ api, id, chinese, open, queue, retry, refresh }
     <Relations edges={incoming_relations} incoming chinese={chinese} open={open} />
     <Relations edges={outgoing_relations} incoming={false} chinese={chinese} open={open} />
     <section className="sw-card border-border ont-results">
-      <div className="ont-subheading"><h2>{words.pending}</h2><Button variant="outline" onClick={queue}>{words.conflicts}</Button></div>
+      <div className="ont-subheading"><h2>{words.pending}</h2><Button size="sm" variant="outline" onClick={queue}>{words.conflicts}</Button></div>
       {open_conflicts.length === 0 && <p className="ont-muted">{words.noConflicts}</p>}
       {open_conflicts.map(row => <p key={row.id}><Badge>{stateLabels(chinese)[row.state]}</Badge> {row.candidate_a_urn} ↔ {row.candidate_b_urn}</p>)}
     </section>
