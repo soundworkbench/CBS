@@ -3,6 +3,7 @@ import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { act } from 'react-dom/test-utils';
 import { afterEach, expect, it, vi } from 'vitest';
+import * as charts from 'ag-charts-community';
 import { AgCharts } from 'ag-charts-community';
 import { InsightsRuntime, type ApiClient, type Trends } from '../src/client/api';
 import { InsightsWorkbenchView } from '../src/client';
@@ -16,13 +17,55 @@ afterEach(() => {
 
 it('updates AG Charts for both shell theme signals and keeps styles inside the chart hosts', async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
-  vi.stubGlobal('Path2D', class { addPath() {} });
+  vi.stubGlobal('Path2D', class {
+    addPath() {}
+    moveTo() {}
+    lineTo() {}
+    bezierCurveTo() {}
+    closePath() {}
+    rect() {}
+    arc() {}
+  });
+  // Community measures axis text on a separate canvas during theme updates.
+  vi.stubGlobal('OffscreenCanvas', class {
+    constructor(public width: number, public height: number) {}
+    getContext() { return HTMLCanvasElement.prototype.getContext.call(this, '2d'); }
+    transferToImageBitmap() { return { width: this.width, height: this.height, close() {} }; }
+  });
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(function (this: HTMLCanvasElement) {
     const noop = () => {};
-    return new Proxy({ canvas: this, getTransform: () => ({ a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 }) }, {
+    return new Proxy({
+      canvas: this, globalAlpha: 1, font: '12px sans-serif', textBaseline: 'alphabetic',
+      getTransform: () => ({ a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 }),
+      measureText: (text: string) => ({
+        width: String(text).length * 7, alphabeticBaseline: 0,
+        fontBoundingBoxAscent: 9, fontBoundingBoxDescent: 3,
+        actualBoundingBoxAscent: 9, actualBoundingBoxDescent: 3,
+        actualBoundingBoxLeft: 0, actualBoundingBoxRight: String(text).length * 7,
+      }),
+    }, {
       get: (target, key) => Reflect.get(target, key) ?? noop,
     }) as unknown as CanvasRenderingContext2D;
   });
+  const load = vi.fn((_ids: string[], ready: (provider: typeof charts) => void) => ready(charts));
+  vi.stubGlobal('requirejs', load);
+  // jsdom does not inherit custom properties through a shadow host. Supply the
+  // shell's test palette at the provider boundary using the mirrored theme.
+  // jsdom caches the first computed color for a reused shadow-DOM probe.
+  // Resolve its actual inline CSS on a fresh node for each palette token.
+  const computedStyle = window.getComputedStyle.bind(window);
+  vi.stubGlobal('getComputedStyle', (element: Element, pseudo?: string | null) => {
+    const probe = element instanceof HTMLSpanElement && element.style.color &&
+      element.parentElement?.matches('[data-slot="chart"] > div') && element.getRootNode() instanceof ShadowRoot;
+    return computedStyle(probe ? element.cloneNode(false) as Element : element, pseudo);
+  });
+  const palette = document.head.appendChild(document.createElement('style'));
+  palette.textContent = `
+    [data-slot="chart"] > div { --sw-surface: #ffffff; --sw-text: #18181b; --sw-accent: #6d28d9; }
+    [data-theme="dark"] [data-slot="chart"] > div {
+      --sw-surface: #1c1c1c; --sw-muted-text: #a3a3a3; --sw-border: #454545;
+    }
+  `;
   const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
   const create = vi.spyOn(AgCharts, 'create');
   const trends: Trends = {
@@ -53,6 +96,7 @@ it('updates AG Charts for both shell theme signals and keeps styles inside the c
     expect(distribution.open).toBe(false);
     const hosts = [...element.querySelectorAll('.cry-ins-root .cry-ins-chart')];
     expect(hosts).toHaveLength(2);
+    expect(load).toHaveBeenCalledExactlyOnceWith(['ag-charts-community'], expect.any(Function), expect.any(Function));
     shadows = hosts.map((host) => host.shadowRoot!);
     expect(shadows.every((shadow) => shadow.querySelector('canvas') && shadow.querySelector('style[data-ag-charts]'))).toBe(true);
     expect(headStyles()).toEqual(before);
@@ -71,14 +115,14 @@ it('updates AG Charts for both shell theme signals and keeps styles inside the c
     expect(request).toHaveBeenCalledWith(expect.objectContaining({ params: expect.objectContaining({ section: 'applications' }) }));
     expect(create).toHaveBeenCalledTimes(2);
     expect(updates.every((update) => update.mock.calls.length === 0)).toBe(true);
-    expect(regions.theme).toMatchObject({ baseTheme: 'ag-default', params: { backgroundColor: '#ffffff' } });
+    expect(regions.theme).toMatchObject({ baseTheme: 'ag-default', params: { backgroundColor: 'rgb(255, 255, 255)' } });
 
     const html = document.documentElement;
     await act(async () => { html.dataset.theme = 'dark'; });
     for (const update of updates) expect(update).toHaveBeenLastCalledWith(expect.objectContaining({
       theme: expect.objectContaining({
         baseTheme: 'ag-default-dark',
-        params: expect.objectContaining({ backgroundColor: '#1c1c1c', subtleTextColor: '#a3a3a3', gridLineColor: '#454545' }),
+        params: expect.objectContaining({ backgroundColor: 'rgb(28, 28, 28)', subtleTextColor: 'rgb(163, 163, 163)', borderColor: 'rgb(69, 69, 69)' }),
       }),
     }));
     expect(headStyles()).toEqual(before);
@@ -96,9 +140,10 @@ it('updates AG Charts for both shell theme signals and keeps styles inside the c
     await act(async () => root.unmount());
     document.documentElement.classList.remove('dark');
     delete document.documentElement.dataset.theme;
+    palette.remove();
     element.remove();
   }
-  expect(headStyles()).toEqual(before);
+  expect(headStyles()).toEqual(before.filter(style => style !== palette));
   expect(shadows.every((shadow) => shadow.childElementCount === 0)).toBe(true);
 });
 

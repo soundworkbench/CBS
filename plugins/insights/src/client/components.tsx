@@ -1,4 +1,10 @@
-import { Select } from '@soundworkbench/workbench-kit';
+import {
+  Alert, AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
+  AlertDialogFooter, AlertDialogTitle, Badge, Button, Dialog, DialogContent,
+  DialogDescription, DialogTitle, EmptyState, Input, Label, Select,
+  Sheet, SheetClose, SheetContent, SheetTitle, Skeleton, Textarea,
+  WorkbenchDataTable, WorkbenchPagination,
+} from '@soundworkbench/workbench-kit';
 import React from 'react';
 import { createPortal } from 'react-dom';
 import { beijingTime, compactDate, display, errorMessage, forbiddenMessage, InsightsRuntime, request, useOptimisticAction, useRead, type InsightsRow, type Page } from './api';
@@ -128,7 +134,7 @@ export function ShareButton({ row, compact = false }: { row: InsightsRow; compac
       const input = document.createElement('textarea');
       input.value = value;
       input.style.cssText = 'position:fixed;opacity:0;inset:0;pointer-events:none';
-      const container = button.closest('dialog') ?? button.closest('.cry-ins-root');
+      const container = button.closest('[role="dialog"]') ?? button.closest('.cry-ins-root');
       container?.append(input);
       input.select();
       try {
@@ -143,38 +149,47 @@ export function ShareButton({ row, compact = false }: { row: InsightsRow; compac
   }
   if (!Object.hasOwn(shareKeys, row.section) || !row.sourceId) return null;
   return <>
-    <button data-slot="button" type="button" aria-pressed={status !== 'idle'} onClick={(event) => void copy(event.currentTarget)}>
+    <Button variant="outline" aria-pressed={status !== 'idle'} onClick={(event) => void copy(event.currentTarget)}>
       {compact && <ActionIcon kind="share" />}{compact ? '分享' : '复制分享'}
-    </button>
+    </Button>
     {status === 'copied' && <small role="status" className={compact ? 'cry-ins-sr-only' : undefined}>已复制</small>}
-    {status === 'manual' && <textarea data-slot="input" readOnly aria-label="请手动复制分享内容" value={share}
-      ref={(input) => input?.select()} onFocus={(event) => event.target.select()} />}
+    {status === 'manual' && <Dialog open onOpenChange={open => {
+      if (!open) { pressed.current = false; setStatus('idle'); setShare(''); }
+    }}>
+      <DialogContent>
+        <DialogTitle>复制分享</DialogTitle>
+        <DialogDescription>无法访问剪贴板，请手动复制以下内容。</DialogDescription>
+        <Textarea readOnly aria-label="请手动复制分享内容" value={share}
+          onFocus={event => event.target.select()} />
+      </DialogContent>
+    </Dialog>}
   </>;
 }
 
 export function ResultState({ loading, error, empty = false }: { loading?: boolean; error?: string; empty?: boolean }) {
-  if (error) return <p className={error === forbiddenMessage ? 'sw-state sw-forbidden' : 'sw-state sw-error'} role="alert">{error}</p>;
-  if (loading) return <p className="sw-state sw-loading" role="status">正在读取数据…</p>;
-  if (empty) return <p className="sw-state sw-empty">暂无匹配记录</p>;
+  if (error) return <Alert variant="destructive" className={error === forbiddenMessage ? 'sw-forbidden' : undefined}>{error}</Alert>;
+  if (loading) return <div role="status" aria-label="正在读取数据" aria-busy="true"><Skeleton /><Skeleton /><Skeleton /></div>;
+  if (empty) return <EmptyState title="暂无匹配记录" />;
   return null;
 }
 
 export function Pager({ page, setPage }: { page: Page<unknown>; setPage(page: number): void }) {
   const max = Math.max(1, Math.ceil(page.total / page.pageSize));
-  return <nav aria-label="分页" className="sw-pagination cry-ins-pager">
-    <span>共 {page.total} 条 · 第 {page.page} / {max} 页</span>
-    <button data-slot="button" type="button" onClick={() => setPage(page.page - 1)} disabled={page.page <= 1}>上一页</button>
-    <button data-slot="button" type="button" onClick={() => setPage(page.page + 1)} disabled={page.page >= max}>下一页</button>
-  </nav>;
+  return <div className="cry-ins-toolbar cry-ins-pager">
+    <span>共 {page.total} 条 · {max} 页</span>
+    <WorkbenchPagination label="分页" previous="上一页" next="下一页" pageSize={page.pageSize}
+      offset={(page.page - 1) * page.pageSize} nextOffset={page.page < max ? page.page * page.pageSize : null}
+      onChange={offset => setPage(Math.floor(offset / page.pageSize) + 1)} />
+  </div>;
 }
 
 export function RowList({ rows, open }: { rows: InsightsRow[]; open(row: InsightsRow): void }) {
   return <ul className="cry-ins-list">
     {rows.map((row) => <li key={row.id}>
-        <button data-slot="button" type="button" onClick={() => open(row)}>
+        <Button variant="outline" onClick={() => open(row)}>
           <strong>{rowTitle(row)}</strong>
           <span>{rowMetadata(row) || sectionLabel(row.section)}</span>
-        </button>
+        </Button>
       </li>)}
   </ul>;
 }
@@ -287,20 +302,10 @@ function followTarget(row: InsightsRow): FollowTarget | undefined {
   return { target_type: 'keyword', target_key: rowTitle(row).slice(0, 180), label: rowTitle(row).slice(0, 100) };
 }
 
-export function finishDrawerClose(dialog: HTMLDialogElement, close: () => void) {
-  const animations = dialog.getAnimations?.() ?? [];
-  if (!animations.length) { close(); return; }
-  void Promise.allSettled(animations.map((animation) => animation.finished)).then(() => {
-    if (!dialog.open) close();
-  });
-}
-
 export function Detail({ row, close, onChange, children, startAtAction = false, marketSegments }: {
   row: InsightsRow; close(): void; onChange?(): void; children?: React.ReactNode; startAtAction?: boolean; marketSegments?: { id: string; name: string }[];
 }) {
   const api = React.useContext(InsightsRuntime)?.api;
-  const dialog = React.useRef<HTMLDialogElement>(null);
-  const title = React.useId();
   const conversion = React.useRef<HTMLButtonElement>(null);
   const [note, setNote] = React.useState('');
   const [tags, setTags] = React.useState('');
@@ -320,7 +325,6 @@ export function Detail({ row, close, onChange, children, startAtAction = false, 
   const follow = useOptimisticAction(row.followed ?? Boolean(follows.value?.total));
   const triage = useOptimisticAction<string | null>(row.triage ?? (row.bookmarked ? 'watchlist' : null));
   React.useEffect(() => {
-    dialog.current?.showModal();
     if (startAtAction) conversion.current?.scrollIntoView({ block: 'center' });
   }, [startAtAction]);
 
@@ -346,7 +350,7 @@ export function Detail({ row, close, onChange, children, startAtAction = false, 
           section: row.section, sourceId: row.sourceId, ...(row.nodeType ? { nodeType: row.nodeType } : {}),
           status: next, ...(note.trim() && { note: note.trim() }),
           ...(tags.trim() && { tags: tags.split(/[，,]/).map((item) => item.trim()).filter(Boolean) }),
-        }, undefined, true);
+        });
         return saved.currentStatus ?? saved.status;
       }, onChange);
   }
@@ -370,74 +374,95 @@ export function Detail({ row, close, onChange, children, startAtAction = false, 
   }
 
   const source = row.payload.url ?? row.payload.officialUrl ?? row.payload.website;
-  return <dialog ref={dialog} className="cry-ins-drawer" data-section={row.section} aria-labelledby={title} onClose={(event) => finishDrawerClose(event.currentTarget, close)}>
-    <header className="cry-ins-drawer-header">
-      <h2 id={title}>{rowTitle(row)}</h2>
-      <form method="dialog"><button data-slot="button" type="submit" aria-label="关闭详情">关闭</button></form>
-    </header>
-    <div className="cry-ins-drawer-body">
-      {row.section === 'products' && <ProductImage row={row} size="detail" />}
-      <dl>{fields[row.section]?.map(([key, name]) => <React.Fragment key={key}>
-        <dt>{name}</dt><dd>{key === 'budget' ? <TenderBudget row={row} details /> : rowField(row, key)}</dd>
-      </React.Fragment>)}</dl>
-      {row.section === 'news' && newsInsight(row.payload) && <p className="cry-ins-story-insight"><strong>洞察</strong> {newsInsight(row.payload)}</p>}
-      <div className="cry-ins-toolbar cry-ins-light-actions">
-        {row.section !== 'exhibitions' && <ShareButton row={row} />}
-        {row.section === 'products' && <button data-slot="button" type="button" onClick={() => {
-          conversion.current?.scrollIntoView({ block: 'center' });
-          conversion.current?.form?.querySelector('input')?.focus({ preventScroll: true });
-        }}>研发对标</button>}
-        {children && row.section === 'products' && children}
-      </div>
-      <ExternalLink value={row.section === 'exhibitions' ? null : source}>{row.section === 'products' || row.section === 'companies' ? '访问官网 ↗' : '查看公开原文 ↗'}</ExternalLink>
-      {row.section === 'products' && <ProductEvidence row={row} />}
-      {row.section === 'companies' && <CompanyFacts row={row} />}
-      {row.section === 'tenders' && <TenderEvidence row={row} />}
-      {row.section !== 'products' && children}
-      <section className="sw-form-card cry-ins-actions" aria-label="研判与转化">
-        <h3>研判与转化</h3>
-        <label data-slot="label">研判备注<textarea data-slot="input" value={note} onChange={(event) => setNote(event.target.value)} maxLength={2000} /></label>
-        <label data-slot="label">标签<input data-slot="input" value={tags} onChange={(event) => setTags(event.target.value)} placeholder="用逗号分隔" /></label>
-        <div className="sw-form-actions">
-          {(['useful', 'noise', 'watchlist'] as const).map((status) => <button data-slot="button" key={status} type="button"
-            aria-pressed={triage.value === status} onClick={() => doTriage(status)}>
-            {{ useful: '有用', noise: '噪音', watchlist: '待观察' }[status]}
-          </button>)}
-          {target && <button data-slot="button" type="button" aria-pressed={follow.value} disabled={follows.loading || Boolean(follows.error)}
-            onClick={() => {
-              if (api) follow.change((current) => !current, async (following) => {
-                const result = await request<{ following: boolean }>(api, 'toggleFollow', 'post', { ...target, following }, undefined, true);
-                return result.following;
-              }, onChange);
-            }}>{follow.value ? '取消关注' : '关注'}</button>}
-          {row.section === 'companies' && <a href={'/insights/products?' + new URLSearchParams({ companyId: row.sourceId })}>查找研发对标机型</a>}
+  return <Sheet open onOpenChange={open => { if (!open) close(); }}>
+    <SheetContent className="cry-ins-drawer" data-section={row.section} showCloseButton={false} aria-describedby={undefined}>
+      <header className="sw-drawer-title">
+        <SheetTitle>{rowTitle(row)}</SheetTitle>
+        <SheetClose asChild><Button variant="outline" aria-label="关闭详情">关闭</Button></SheetClose>
+      </header>
+      <div className="cry-ins-drawer-body">
+        {row.section === 'products' && <ProductImage row={row} size="detail" />}
+        <dl>{fields[row.section]?.map(([key, name]) => <React.Fragment key={key}>
+          <dt>{name}</dt><dd>{key === 'budget' ? <TenderBudget row={row} details /> : rowField(row, key)}</dd>
+        </React.Fragment>)}</dl>
+        {row.section === 'news' && newsInsight(row.payload) && <p className="cry-ins-story-insight"><strong>洞察</strong> {newsInsight(row.payload)}</p>}
+        <div className="cry-ins-toolbar cry-ins-light-actions">
+          {row.section !== 'exhibitions' && <ShareButton row={row} />}
+          {row.section === 'products' && <Button variant="outline" onClick={() => {
+            conversion.current?.scrollIntoView({ block: 'center' });
+            conversion.current?.form?.querySelector('input')?.focus({ preventScroll: true });
+          }}>研发对标</Button>}
+          {children && row.section === 'products' && children}
         </div>
-        {row.section === 'tenders' && <form className="sw-form-grid" onSubmit={(event) => {
-          event.preventDefault();
-          void doConversion('tender_to_opportunity', candidateA.trim() && candidateB.trim()
-            ? { candidateAUrn: candidateA.trim(), candidateBUrn: candidateB.trim() } : {});
-        }}>
-          <label data-slot="label">候选客商 URN A<input data-slot="input" value={candidateA} maxLength={255} onChange={(event) => {
-            setCandidateA(event.target.value);
-            setDecision(undefined);
-          }} /></label>
-          <label data-slot="label">候选客商 URN B<input data-slot="input" value={candidateB} maxLength={255} onChange={(event) => {
-            setCandidateB(event.target.value);
-            setDecision(undefined);
-          }} /></label>
-          <button data-slot="button" type="submit" data-variant="default" className="cry-ins-primary"
-            ref={conversion} disabled={busy || Boolean(candidateA.trim()) !== Boolean(candidateB.trim())}>转商机本体</button>
-        </form>}
-        {row.section === 'products' && <form className="sw-form-grid" onSubmit={(event) => {
-          event.preventDefault();
-          void doConversion('product_to_benchmark', { targetModelCode: modelCode.trim() });
-        }}>
-          <label data-slot="label">自有 ProductModel 型号<input data-slot="input" required value={modelCode} maxLength={180}
-            onChange={(event) => { setModelCode(event.target.value); setDecision(undefined); }} /></label>
-          <button data-slot="button" type="submit" data-variant="default" className="cry-ins-primary" ref={conversion} disabled={busy || !modelCode.trim()}>提交研发对标</button>
-        </form>}
-        {decision && <div className="sw-form-actions">
-          <button data-slot="button" type="button" data-variant="default" className="cry-ins-primary" disabled={busy} onClick={() => {
+        <ExternalLink value={row.section === 'exhibitions' ? null : source}>{row.section === 'products' || row.section === 'companies' ? '访问官网 ↗' : '查看公开原文 ↗'}</ExternalLink>
+        {row.section === 'products' && <ProductEvidence row={row} />}
+        {row.section === 'companies' && <CompanyFacts row={row} />}
+        {row.section === 'tenders' && <TenderEvidence row={row} />}
+        {row.section !== 'products' && children}
+        <section className="sw-form-card cry-ins-actions" aria-label="研判与转化">
+          <h3>研判与转化</h3>
+          <Label>研判备注<Textarea value={note} onChange={(event) => setNote(event.target.value)} maxLength={2000} /></Label>
+          <Label>标签<Input value={tags} onChange={(event) => setTags(event.target.value)} placeholder="用逗号分隔" /></Label>
+          <div className="sw-form-actions">
+            {(['useful', 'noise', 'watchlist'] as const).map((status) => <Button variant="outline" key={status}
+              aria-pressed={triage.value === status} onClick={() => doTriage(status)}>
+              {{ useful: '有用', noise: '噪音', watchlist: '待观察' }[status]}
+            </Button>)}
+            {target && <Button variant="outline" aria-pressed={follow.value} disabled={follows.loading || Boolean(follows.error)}
+              onClick={() => {
+                if (api) follow.change((current) => !current, async (following) => {
+                  const result = await request<{ following: boolean }>(api, 'toggleFollow', 'post', { ...target, following });
+                  return result.following;
+                }, onChange);
+              }}>{follow.value ? '取消关注' : '关注'}</Button>}
+            {row.section === 'companies' && <a href={'/insights/products?' + new URLSearchParams({ companyId: row.sourceId })}>查找研发对标机型</a>}
+          </div>
+          {row.section === 'tenders' && <form className="sw-form-grid" onSubmit={(event) => {
+            event.preventDefault();
+            void doConversion('tender_to_opportunity', candidateA.trim() && candidateB.trim()
+              ? { candidateAUrn: candidateA.trim(), candidateBUrn: candidateB.trim() } : {});
+          }}>
+            <Label>候选客商 URN A<Input value={candidateA} maxLength={255} onChange={(event) => {
+              setCandidateA(event.target.value);
+              setDecision(undefined);
+            }} /></Label>
+            <Label>候选客商 URN B<Input value={candidateB} maxLength={255} onChange={(event) => {
+              setCandidateB(event.target.value);
+              setDecision(undefined);
+            }} /></Label>
+            <Button type="submit"
+              ref={conversion} disabled={busy || Boolean(candidateA.trim()) !== Boolean(candidateB.trim())}>转商机本体</Button>
+          </form>}
+          {row.section === 'products' && <form className="sw-form-grid" onSubmit={(event) => {
+            event.preventDefault();
+            void doConversion('product_to_benchmark', { targetModelCode: modelCode.trim() });
+          }}>
+            <Label>自有 ProductModel 型号<Input required value={modelCode} maxLength={180}
+              onChange={(event) => { setModelCode(event.target.value); setDecision(undefined); }} /></Label>
+            <Button type="submit" ref={conversion} disabled={busy || !modelCode.trim()}>提交研发对标</Button>
+          </form>}
+          {segmentId && <form className="sw-form-grid" onSubmit={(event) => {
+            event.preventDefault();
+            void doConversion('market_to_planning_gap', { sourceId: segmentId, summary: summary.trim() });
+          }}>
+            {marketSegments && <Label>细分方向<Select label="细分方向" value={segmentId}
+              onValueChange={(value) => { setSegment(value); setDecision(undefined); }}
+              options={marketSegments.map(({ id, name }) => ({ value: id, label: name }))} /></Label>}
+            <Label>市场空白说明<Textarea required value={summary} maxLength={2000} onChange={(event) => setSummary(event.target.value)} /></Label>
+            <Button type="submit" disabled={busy || !summary.trim()}>推送市场空白线索至规划工作台</Button>
+          </form>}
+          {message?.text && <p role="status">{message.text}</p>}
+          <ResultState error={message?.error || triage.error || follow.error || follows.error} />
+        </section>
+      </div>
+    </SheetContent>
+    {decision && <AlertDialog open onOpenChange={open => { if (!open) setDecision(undefined); }}>
+      <AlertDialogContent>
+        <AlertDialogTitle>确认提交本体动作？</AlertDialogTitle>
+        <AlertDialogDescription>将使用「{rowTitle(row)}」的研判信息提交转化。</AlertDialogDescription>
+        <AlertDialogFooter>
+          <AlertDialogCancel disabled={busy} onClick={() => setMessage(undefined)}>取消确认</AlertDialogCancel>
+          <AlertDialogAction disabled={busy} onClick={() => {
             setDecision(undefined);
             if (Date.parse(decision.expiresAt) <= Date.now()) {
               setMessage({ error: '确认已过期，请重新发起转化' });
@@ -446,24 +471,11 @@ export function Detail({ row, close, onChange, children, startAtAction = false, 
             void submit<{ status: string }>('convertToOntology', {
               ...decision.values, confirmation: decision.confirmation,
             }, ({ status }) => conversionStatus(status));
-          }}>确认提交</button>
-          <button data-slot="button" type="button" disabled={busy} onClick={() => { setDecision(undefined); setMessage(undefined); }}>取消确认</button>
-        </div>}
-        {segmentId && <form className="sw-form-grid" onSubmit={(event) => {
-          event.preventDefault();
-          void doConversion('market_to_planning_gap', { sourceId: segmentId, summary: summary.trim() });
-        }}>
-          {marketSegments && <label data-slot="label">细分方向<Select label="细分方向" value={segmentId}
-            onValueChange={(value) => { setSegment(value); setDecision(undefined); }}
-            options={marketSegments.map(({ id, name }) => ({ value: id, label: name }))} /></label>}
-          <label data-slot="label">市场空白说明<textarea data-slot="input" required value={summary} maxLength={2000} onChange={(event) => setSummary(event.target.value)} /></label>
-          <button data-slot="button" type="submit" data-variant="default" className="cry-ins-primary" disabled={busy || !summary.trim()}>推送市场空白线索至规划工作台</button>
-        </form>}
-        {message?.text && <p role="status">{message.text}</p>}
-        <ResultState error={message?.error ?? triage.error ?? follow.error ?? follows.error} />
-      </section>
-    </div>
-  </dialog>;
+          }}>确认提交</AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>}
+  </Sheet>;
 }
 
 export function formatBudget(row: InsightsRow) {
@@ -491,24 +503,24 @@ function ProductEvidence({ row }: { row: InsightsRow }) {
   const specs = records(row.payload.specs);
   return <section className="cry-ins-evidence">
     <h3>参数与公开证据</h3>
-    {specs.length ? <div className="sw-table-frame cry-ins-table-scroll"><table className="cry-ins-table">
-      <thead><tr><th>指标</th><th>值</th><th>核验状态</th><th>归一化值</th><th>公开来源</th></tr></thead>
-      <tbody>{specs.map((spec, index) => {
-        const sources = [...new Set([spec.sourceUrl, ...(Array.isArray(spec.sourceUrls) ? spec.sourceUrls : [])]
-          .flatMap((value) => externalLink(value) ?? []))];
-        const value = spec.normalized;
-        return <tr key={index}>
-          <th scope="row">{display(spec.label ?? spec.key)}{spec.condition && <small>{display(spec.condition)}</small>}</th>
-          <td>{valueWithUnit(spec)}</td>
-          <td><span data-slot="badge" className="cry-ins-badge" data-tone={spec.verification === 'verified' ? 'green' : undefined}>
+    <WorkbenchDataTable label="参数与公开证据" rows={specs.map((spec, index) => ({ spec, index }))}
+      rowKey={row => row.index} pagination={null} empty="暂无参数记录" columns={[
+        { key: 'metric', header: '指标', cell: ({ spec }) => <>{display(spec.label ?? spec.key)}
+          {spec.condition && <small>{display(spec.condition)}</small>}</> },
+        { key: 'value', header: '值', cell: ({ spec }) => valueWithUnit(spec) },
+        { key: 'status', header: '核验状态', cell: ({ spec }) =>
+          <Badge className="cry-ins-badge" data-tone={spec.verification === 'verified' ? 'green' : undefined}>
             {verificationLabels[display(spec.verification)] ?? '待核验'}
-          </span></td>
-          <td>{value && typeof value === 'object' && !Array.isArray(value) ? valueWithUnit(value) : display(value)}</td>
-          <td>{sources.length ? sources.map((source, i) =>
-            <React.Fragment key={source}><ExternalLink value={source}>来源 {i + 1} ↗</ExternalLink>{' '}</React.Fragment>) : '—'}</td>
-        </tr>;
-      })}</tbody>
-    </table></div> : <p>暂无参数记录</p>}
+          </Badge> },
+        { key: 'normalized', header: '归一化值', cell: ({ spec: { normalized } }) =>
+          normalized && typeof normalized === 'object' && !Array.isArray(normalized) ? valueWithUnit(normalized) : display(normalized) },
+        { key: 'sources', header: '公开来源', cell: ({ spec }) => {
+          const sources = [...new Set([spec.sourceUrl, ...(Array.isArray(spec.sourceUrls) ? spec.sourceUrls : [])]
+            .flatMap(value => externalLink(value) ?? []))];
+          return sources.length ? sources.map((source, i) =>
+            <React.Fragment key={source}><ExternalLink value={source}>来源 {i + 1} ↗</ExternalLink>{' '}</React.Fragment>) : '—';
+        } },
+      ]} />
     {(['statusEvidence', 'launchEvidence'] as const).map((field) => {
       const entries = records(row.payload[field]);
       if (!entries.length) return null;

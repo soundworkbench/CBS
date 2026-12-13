@@ -1,24 +1,13 @@
-import { Select } from '@soundworkbench/workbench-kit';
+import { Badge, Button, Input, Label, Select, WorkbenchDataGrid, WorkbenchDataTable } from '@soundworkbench/workbench-kit';
 import React from 'react';
-import {
-  ClientSideRowModelModule, LocaleModule, ModuleRegistry, TextFilterModule, type ColDef,
-  type GetRowIdParams, type ICellRendererParams,
-} from 'ag-grid-community';
-import { AgGridReact } from 'ag-grid-react';
+import type { ColDef, GetRowIdParams, ICellRendererParams } from 'ag-grid-community';
 import { verificationLabels, type CatalogFacet, type SpecFacet } from '../shared/catalog';
 import { CatalogSearch, FacetChips, Segments } from './catalog-ui';
 import { verifiedSpecCount } from '../shared/product-specs';
 import { display, useRead, type InsightsRow, type Page } from './api';
 import { BrandMark, Detail, Pager, ProductImage, ResultState, rowTitle, Visualization } from './components';
-import { gridTheme } from './grid-theme';
+import { gridOptions } from './grid-theme';
 
-ModuleRegistry.registerModules([ClientSideRowModelModule, LocaleModule, TextFilterModule]);
-
-const localeText = {
-  noRowsToShow: '暂无机型', filterOoo: '筛选…', contains: '包含', notContains: '不包含',
-  equals: '等于', notEqual: '不等于', startsWith: '开头是', endsWith: '结尾是', blank: '空白', notBlank: '非空',
-  andCondition: '且', orCondition: '或', blankValue: '空白',
-};
 const defaultColDef: ColDef<InsightsRow> = { sortable: true, filter: 'agTextColumnFilter', resizable: true, width: 145 };
 const getRowId = ({ data }: GetRowIdParams<InsightsRow>) => data.sourceId;
 
@@ -97,23 +86,23 @@ export function Products({ params }: { params: URLSearchParams }) {
 
   function compareButton(row: InsightsRow) {
     const checked = selected.some((item) => item.sourceId === row.sourceId);
-    return <button data-slot="button" type="button" aria-pressed={checked} disabled={!checked && selected.length >= 6}
+    return <Button variant="outline" aria-pressed={checked} disabled={!checked && selected.length >= 6}
       onClick={() => setSelected((current) => current.some((item) => item.sourceId === row.sourceId)
         ? current.filter((item) => item.sourceId !== row.sourceId)
-        : current.length < 6 ? [...current, row] : current)}>{checked ? '已加入' : '加入对比'}</button>;
+        : current.length < 6 ? [...current, row] : current)}>{checked ? '已加入' : '加入对比'}</Button>;
   }
 
   function productActions(row: InsightsRow) {
     return <span className="cry-ins-grid-actions">
       {compareButton(row)}
-      <button data-slot="button" type="button" onClick={() => setOpen({ row, benchmark: true })}>研发对标</button>
+      <Button variant="outline" onClick={() => setOpen({ row, benchmark: true })}>研发对标</Button>
     </span>;
   }
 
   const columns: ColDef<InsightsRow>[] = [
     { colId: 'model', headerName: '型号', pinned: 'left', lockPinned: true, minWidth: 155, valueGetter: ({ data }) => data && rowTitle(data),
       cellRenderer: ({ data }: ICellRendererParams<InsightsRow>) => data &&
-        <button data-slot="button" className="cry-ins-link-button" type="button" onClick={() => setOpen({ row: data })}>{rowTitle(data)}</button> },
+        <Button variant="ghost" className="cry-ins-link-button" onClick={() => setOpen({ row: data })}>{rowTitle(data)}</Button> },
     { colId: 'vendor', headerName: '厂商', pinned: 'left', lockPinned: true, minWidth: 140, valueGetter: ({ data }) => display(data?.payload.companyName) },
     { colId: 'line', headerName: '产品线', pinned: 'left', lockPinned: true, minWidth: 120, valueGetter: ({ data }) => display(data?.productLineLabel) },
     { colId: 'verification', headerName: '核验状态', pinned: 'left', lockPinned: true, minWidth: 130, valueGetter: ({ data }) => data && verification(data) },
@@ -129,8 +118,8 @@ export function Products({ params }: { params: URLSearchParams }) {
       <Segments label="产品库视图" value={view} options={[{ code: 'gallery', label: '画廊' }, { code: 'grid', label: '表格' }]}
         onChange={(value) => { setView(value); setPage(1); }} />
       <CatalogSearch placeholder="搜索型号、名称或厂商" onSearch={(value) => { setQuery(value); setPage(1); }} />
-      <label data-slot="label" className="cry-ins-inline-label">排序<Select label="排序" value={sort} onValueChange={(value) => { setSort(value); setPage(1); }}
-          options={[{ value: 'recommended', label: '推荐' }, { value: 'recent', label: '最近更新' }, { value: 'name', label: '型号名' }]} /></label>
+      <Label className="cry-ins-inline-label">排序<Select label="排序" value={sort} onValueChange={(value) => { setSort(value); setPage(1); }}
+          options={[{ value: 'recommended', label: '推荐' }, { value: 'recent', label: '最近更新' }, { value: 'name', label: '型号名' }]} /></Label>
       {result.value && <span className="cry-ins-record-meta" role="status"><strong>{result.value.total.toLocaleString('zh-CN')}</strong> 款型号</span>}
     </div>
     <section className="sw-card sw-form-card sw-form-grid cry-ins-panel cry-ins-product-facets" aria-label="筛选对标机型">
@@ -157,11 +146,11 @@ export function Products({ params }: { params: URLSearchParams }) {
         if (!event.currentTarget.reportValidity()) return;
         setRange({ min, max }); setPage(1);
       }}>
-        <label data-slot="label">下限<input data-slot="input" name="min" type="number" step="any" placeholder={String(spec.min)} defaultValue={range.min}
-              onChange={(event) => (event.currentTarget.form?.elements.namedItem('max') as HTMLInputElement).setCustomValidity('')} /></label>
-        <label data-slot="label">上限<input data-slot="input" name="max" type="number" step="any" placeholder={String(spec.max)} defaultValue={range.max}
-              onChange={(event) => event.currentTarget.setCustomValidity('')} /></label>
-        <button data-slot="button" type="submit">应用区间</button>
+        <Label>下限<Input name="min" type="number" step="any" placeholder={String(spec.min)} defaultValue={range.min}
+              onChange={(event) => (event.currentTarget.form?.elements.namedItem('max') as HTMLInputElement).setCustomValidity('')} /></Label>
+        <Label>上限<Input name="max" type="number" step="any" placeholder={String(spec.max)} defaultValue={range.max}
+              onChange={(event) => event.currentTarget.setCustomValidity('')} /></Label>
+        <Button variant="outline" type="submit">应用区间</Button>
       </form>}
     </section>
     <ResultState {...result} empty={result.value?.total === 0} />
@@ -169,17 +158,17 @@ export function Products({ params }: { params: URLSearchParams }) {
     {result.value && <>
       {view === 'gallery' ? <div className="cry-ins-gallery">
         {result.value.items.map((row) => <article className="sw-card cry-ins-product-card" key={row.id}>
-          <button data-slot="button" type="button" className="cry-ins-product-open" aria-label={`查看 ${rowTitle(row)} 参数`} onClick={() => setOpen({ row })}>
+          <Button variant="ghost" className="cry-ins-product-open" aria-label={`查看 ${rowTitle(row)} 参数`} onClick={() => setOpen({ row })}>
             <ProductImage row={row} size="card" />
             <span className="cry-ins-product-name"><small><BrandMark compact name={display(row.payload.companyName)} id={row.logoCompanyId} />{display(row.payload.companyName)}</small><strong>{rowTitle(row)}</strong></span>
-          </button>
+          </Button>
           <div className="cry-ins-product-footer">
-            <span data-slot="badge" className="cry-ins-badge" data-tone={verifiedSpecCount(row.payload.specs) ? 'green' : undefined}>{verification(row)}</span>
+            <Badge className="cry-ins-badge" data-tone={verifiedSpecCount(row.payload.specs) ? 'green' : undefined}>{verification(row)}</Badge>
           </div>
         </article>)}
       </div> : <Visualization>{(container) => <div className="cry-ins-grid">
-        <AgGridReact<InsightsRow> rowData={result.value?.items ?? []} rowHeight={48} columnDefs={columns} theme={gridTheme}
-          localeText={localeText} themeStyleContainer={container} popupParent={container}
+        <WorkbenchDataGrid<InsightsRow> label="机型参数表" rowData={result.value?.items ?? []} rowHeight={48} columnDefs={columns}
+          {...gridOptions(container, '暂无机型')}
           getRowId={getRowId} defaultColDef={defaultColDef} />
       </div>}</Visualization>}
       <Pager page={result.value} setPage={setPage} />
@@ -187,21 +176,21 @@ export function Products({ params }: { params: URLSearchParams }) {
     <section className={selected.length ? 'sw-card sw-data-table cry-ins-panel' : 'sw-card cry-ins-panel cry-ins-comparison-empty'} aria-label="机型参数对比">
       <h2>机型参数对比</h2>
       {selected.length > 0 && <div className="sw-table-toolbar">
-        {selected.map((row) => <button data-slot="button" type="button" key={row.sourceId}
+        {selected.map((row) => <Button variant="outline" key={row.sourceId}
           onClick={() => setSelected((current) => current.filter((item) => item.sourceId !== row.sourceId))}
-          aria-label={`移除 ${rowTitle(row)}`}>{rowTitle(row)} ×</button>)}
+          aria-label={`移除 ${rowTitle(row)}`}>{rowTitle(row)} ×</Button>)}
       </div>}
       {selected.length < 2 && <p>加入 2–6 款机型查看参数差异。</p>}
       <ResultState {...comparison} />
-      {comparison.value && <div className="sw-table-frame cry-ins-table-scroll">
-        <table className="cry-ins-table">
-          <thead><tr><th scope="col">参数</th>{comparison.value.items.map((row) => <th scope="col" key={row.id}>{rowTitle(row)}</th>)}</tr></thead>
-          <tbody>{compareParameters(comparison.value.items).map((entry) => <tr key={entry.key} className={entry.different ? 'cry-ins-difference' : ''}>
-            <th scope="row">{entry.label}{entry.condition && <small>{entry.condition}</small>}</th>
-            {entry.values.map((value, index) => <td key={comparison.value?.items[index].id}>{value}</td>)}
-          </tr>)}</tbody>
-        </table>
-      </div>}
+      {comparison.value && <WorkbenchDataTable label="机型参数对比" rows={compareParameters(comparison.value.items)}
+        rowKey={entry => entry.key} selected={entry => entry.different} pagination={null}
+        columns={[
+          { key: 'parameter', header: '参数', cell: entry => <>{entry.label}{entry.condition && <small>{entry.condition}</small>}</> },
+          ...comparison.value.items.map((row, index) => ({
+            key: 'model-' + row.id, header: rowTitle(row),
+            cell: (entry: ReturnType<typeof compareParameters>[number]) => entry.values[index],
+          })),
+        ]} />}
     </section>
     {detail && <Detail key={detail.id} row={detail} startAtAction={open?.benchmark} close={() => {
       setOpen(undefined); setDismissed(true);

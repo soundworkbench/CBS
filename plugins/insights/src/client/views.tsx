@@ -1,4 +1,4 @@
-import { Select } from '@soundworkbench/workbench-kit';
+import { Badge, Button, Checkbox, Label, Select, WorkbenchDataTable } from '@soundworkbench/workbench-kit';
 import React from 'react';
 import { beijingTime, display, errorMessage, InsightsRuntime, request, useRead, type InsightsRow, type Overview, type Page } from './api';
 import { Detail, Pager, ResultState, RowList, sectionLabel } from './components';
@@ -75,34 +75,29 @@ export function SyncSettings() {
         void sync();
       }}>
         <div className="sw-form-grid">
-          <label data-slot="label">栏目<Select label="栏目" value={section} onValueChange={setSection}
-            options={[{ value: '', label: '全部' }, ...data.health.map(({ section }) => ({ value: section, label: sectionLabel(section) }))]} /></label>
-          <label data-slot="label" className="cry-ins-checkbox"><input className="sw-checkbox" type="checkbox" checked={force} onChange={(event) => setForce(event.target.checked)} />全量重建</label>
+          <Label>栏目<Select label="栏目" value={section} onValueChange={setSection}
+            options={[{ value: '', label: '全部' }, ...data.health.map(({ section }) => ({ value: section, label: sectionLabel(section) }))]} /></Label>
+          <Label className="cry-ins-checkbox"><Checkbox className="sw-checkbox" checked={force} onCheckedChange={value => setForce(value === true)} />全量重建</Label>
         </div>
         <div className="sw-form-actions">
-          <button data-slot="button" data-variant="default" className="cry-ins-primary" type="submit" disabled={busy || data.syncBusy}>
+          <Button type="submit" disabled={busy || data.syncBusy}>
             {busy || data.syncBusy ? '正在同步' : '立即同步'}
-          </button>
+          </Button>
         </div>
       </form>}
-      <section className="sw-data-table">
-        <div className="sw-table-toolbar">
-          <h2>同步正常 · {healthy} / {data.health.length} 个信源</h2>
-          <button data-slot="button" type="button" disabled={busy} onClick={() => setRefresh((value) => value + 1)}>刷新状态</button>
-        </div>
-        <div className="sw-table-frame cry-ins-table-scroll">
-          <table className="cry-ins-table">
-            <thead><tr><th>栏目</th><th>状态</th><th>最近同步成功（北京时间）</th></tr></thead>
-            <tbody>{data.health.map((item) => <tr key={item.section}>
-              <th scope="row">{sectionLabel(item.section)}</th>
-              <td><span data-slot="badge" className="cry-ins-badge">{healthText[item.status]}</span></td>
-              <td>{item.lastSuccessfulAt
-                ? <time dateTime={item.lastSuccessfulAt}>{beijingTime(item.lastSuccessfulAt)}</time>
-                : '—'}</td>
-            </tr>)}</tbody>
-          </table>
-        </div>
-      </section>
+      <WorkbenchDataTable label="同步健康度" rows={data.health} rowKey={item => item.section} pagination={null}
+        empty="暂无同步记录"
+        toolbar={<div className="sw-table-toolbar">
+          <h2>同步健康度 · {healthy} / {data.health.length} 个栏目正常</h2>
+          <Button variant="outline" disabled={busy} onClick={() => setRefresh(value => value + 1)}>刷新状态</Button>
+        </div>}
+        columns={[
+          { key: 'section', header: '栏目', cell: item => sectionLabel(item.section) },
+          { key: 'status', header: '状态', cell: item => <Badge variant={item.status === 'healthy' ? 'secondary' : 'outline'}>
+            {healthText[item.status]}</Badge> },
+          { key: 'lastSuccessfulAt', header: '最近同步成功（北京时间）', cell: item => item.lastSuccessfulAt
+            ? <time dateTime={item.lastSuccessfulAt}>{beijingTime(item.lastSuccessfulAt)}</time> : '—' },
+        ]} />
     </>}
     {message?.status && <p role="status">{message.status}</p>}
     <ResultState error={message?.error} />

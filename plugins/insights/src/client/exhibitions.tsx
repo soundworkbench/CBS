@@ -1,3 +1,4 @@
+import { Badge, Button } from '@soundworkbench/workbench-kit';
 import React from 'react';
 import type { AgCartesianChartOptions } from 'ag-charts-community';
 import { regionLabels, type CatalogFacet } from '../shared/catalog';
@@ -50,7 +51,7 @@ function ExhibitionTrend({ items, today }: { items: Exhibition[]; today: string 
   }), [items, today]);
   return <section className="sw-card cry-ins-panel cry-ins-exhibition-trend">
     <h2>未来 12 个月展会</h2>
-    <Chart options={options} />
+    <Chart label="未来 12 个月展会" options={options} />
     <ul className="cry-ins-sr-only">{options.data?.map(({ month, followed, other }) =>
       <li key={month}>{month}，有关注公司参展 {followed} 场，其他 {other} 场</li>)}</ul>
   </section>;
@@ -70,9 +71,9 @@ function Participants({ row, filter }: { row: Exhibition; filter?(company: strin
   return <div className="cry-ins-chips cry-ins-exhibition-participants" aria-label="参展公司">
     <span className="cry-ins-facet-label">参展</span>
     {row.participants.map(({ id, filterKey, name, followed }) => <React.Fragment key={filterKey}>
-      {filter ? <button data-slot="button" type="button" data-followed={followed} onClick={() => filter(filterKey)}>{name}</button>
+      {filter ? <Button variant="outline" data-followed={followed} onClick={() => filter(filterKey)}>{name}</Button>
         : id ? <a href={detailLink('companies', id)} data-slot="badge" className="cry-ins-badge" data-tone={followed ? 'green' : undefined}>{name}</a>
-        : <span data-slot="badge" className="cry-ins-badge">{name}</span>}
+        : <Badge className="cry-ins-badge">{name}</Badge>}
     </React.Fragment>)}
   </div>;
 }
@@ -97,7 +98,7 @@ function CalendarActions({ row }: { row: Exhibition }) {
   }
   return <div className="cry-ins-record-actions">
     <ExternalLink value={row.payload.website}>官网 ↗</ExternalLink>
-    <button data-slot="button" type="button" onClick={download} disabled={!validStart || !validEnd || validEnd < validStart}>加入日程</button>
+    <Button variant="outline" onClick={download} disabled={!validStart || !validEnd || validEnd < validStart}>加入日程</Button>
     <ShareButton row={row} />
   </div>;
 }
@@ -113,9 +114,9 @@ function ExhibitionCard({ row, open, filter }: { row: Exhibition; open(): void; 
     <header className="cry-ins-panel-heading">
       <div>
         {abbreviation && abbreviation !== title && <small>{abbreviation}</small>}
-        <h3><button data-slot="button" type="button" className="cry-ins-link-button" onClick={open}>{title}</button></h3>
+        <h3><Button variant="ghost" className="cry-ins-link-button" onClick={open}>{title}</Button></h3>
       </div>
-      {row.hasFollowedCompany && <span data-slot="badge" className="cry-ins-badge" data-tone="green">有关注公司</span>}
+      {row.hasFollowedCompany && <Badge className="cry-ins-badge" data-tone="green">有关注公司</Badge>}
     </header>
     <div className="cry-ins-exhibition-meta">
       <strong>{dateRange(start, end)}</strong>

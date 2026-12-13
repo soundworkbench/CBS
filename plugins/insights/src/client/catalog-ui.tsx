@@ -1,3 +1,4 @@
+import { Button, Input, Tabs, TabsList, TabsTrigger } from '@soundworkbench/workbench-kit';
 import React from 'react';
 import type { CatalogFacet } from '../shared/catalog';
 
@@ -7,9 +8,9 @@ export function CatalogSearch({ placeholder, onSearch }: { placeholder: string; 
     event.preventDefault();
     onSearch(term.trim());
   }}>
-    <input data-slot="input" type="search" aria-label={placeholder} value={term} maxLength={120} placeholder={placeholder}
+    <Input type="search" aria-label={placeholder} value={term} maxLength={120} placeholder={placeholder}
       onChange={(event) => { setTerm(event.target.value); if (!event.target.value) onSearch(''); }} />
-    <button data-slot="button" type="submit">搜索</button>
+    <Button variant="outline" type="submit">搜索</Button>
   </form>;
 }
 
@@ -22,12 +23,12 @@ export function FacetChips({ label, options, value, onChange, limit = 10, counts
   return <div className="cry-ins-facet">
     <span className="cry-ins-facet-label">{label}</span>
     <div className="cry-ins-chips" role="group" aria-label={label}>
-      {visible.map(({ code, label, count }) => <button data-slot="button" type="button" key={code} aria-pressed={value === code}
-        onClick={() => onChange(value === code ? '' : code)}>{label}{counts && <small>{count}</small>}</button>)}
-      {options.length > limit && <button data-slot="button" type="button" className="cry-ins-link-button" aria-expanded={expanded}
-        onClick={() => setExpanded(!expanded)}>{expanded ? '收起' : `展开 ${options.length - limit} 项`}</button>}
+      {visible.map(({ code, label, count }) => <Button variant="outline" key={code} aria-pressed={value === code}
+        onClick={() => onChange(value === code ? '' : code)}>{label}{counts && <small>{count}</small>}</Button>)}
+      {options.length > limit && <Button variant="ghost" className="cry-ins-link-button" aria-expanded={expanded}
+        onClick={() => setExpanded(!expanded)}>{expanded ? '收起' : `展开 ${options.length - limit} 项`}</Button>}
       {value && !visible.some(({ code }) => code === value) &&
-        <button data-slot="button" type="button" aria-pressed="true" onClick={() => onChange('')}>清除筛选 ×</button>}
+        <Button variant="outline" aria-pressed="true" onClick={() => onChange('')}>清除筛选 ×</Button>}
     </div>
   </div>;
 }
@@ -40,30 +41,14 @@ export function Initial({ value }: { value: string }) {
 export function Segments<T extends string>({ label, value, options, onChange }: {
   label: string; value: T; options: { code: T; label: React.ReactNode }[]; onChange(value: T): void;
 }) {
-  const selected = options.findIndex(({ code }) => code === value);
-  return <div className="sw-tabs" role="tablist" data-slot="tabs-list" aria-label={label}
-    onKeyDown={(event) => {
-      const tabs = event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]');
-      const index = Array.from(tabs).indexOf(event.target as HTMLButtonElement);
-      if (index < 0) return;
-      let next: number;
-      switch (event.key) {
-        case 'ArrowRight': next = (index + 1) % tabs.length; break;
-        case 'ArrowLeft': next = (index + tabs.length - 1) % tabs.length; break;
-        case 'Home': next = 0; break;
-        case 'End': next = tabs.length - 1; break;
-        default: return;
-      }
-      event.preventDefault();
-      tabs[next].focus();
-      tabs[next].click();
-    }}>
-    {options.map(({ code, label }, index) => <button key={code} type="button" role="tab" data-slot="tabs-trigger"
-      tabIndex={index === Math.max(selected, 0) ? 0 : -1} aria-selected={value === code}
-      data-state={value === code ? 'active' : 'inactive'} onClick={() => onChange(code)}>
-      {label}
-    </button>)}
-  </div>;
+  return <Tabs value={value} onValueChange={(code) => onChange(code as T)}>
+    <TabsList aria-label={label}>
+      {options.map(({ code, label }) => <TabsTrigger key={code} value={code} aria-controls={undefined}
+        onClick={(event) => { if (!event.detail && code !== value) onChange(code); }}>
+        {label}
+      </TabsTrigger>)}
+    </TabsList>
+  </Tabs>;
 }
 
 export function ViewTabs({ label, table, change }: {

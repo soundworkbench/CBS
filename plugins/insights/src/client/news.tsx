@@ -1,3 +1,4 @@
+import { Badge, Button, EmptyState, Input, Label, Popover, PopoverContent, PopoverTrigger, Switch } from '@soundworkbench/workbench-kit';
 import React from 'react';
 import type { DigestArchive } from '../shared/digests';
 import {
@@ -25,7 +26,7 @@ function NewsCard({ row, open, changed }: { row: NewsRow; open(sourceId: string)
   function bookmark() {
     if (!api) return;
     triage.change((current) => current === 'watchlist' ? null : 'watchlist', async (status) => {
-      const saved = await request<{ status: string | null; currentStatus?: string | null }>(api, 'triage', 'post', { section: 'news', sourceId: row.sourceId, status }, undefined, true);
+      const saved = await request<{ status: string | null; currentStatus?: string | null }>(api, 'triage', 'post', { section: 'news', sourceId: row.sourceId, status });
       return saved.currentStatus ?? saved.status;
     }, changed);
   }
@@ -33,7 +34,7 @@ function NewsCard({ row, open, changed }: { row: NewsRow; open(sourceId: string)
   function toggleFollow() {
     if (!api || !target) return;
     follow.change((current) => !current, async (following) => {
-      const saved = await request<{ following: boolean }>(api, 'toggleFollow', 'post', { ...target, following }, undefined, true);
+      const saved = await request<{ following: boolean }>(api, 'toggleFollow', 'post', { ...target, following });
       return saved.following;
     }, changed);
   }
@@ -45,12 +46,12 @@ function NewsCard({ row, open, changed }: { row: NewsRow; open(sourceId: string)
         <strong>{source}</strong>
         <span>{beijingTime(stringValue(payload.publishedAt)).split(' ')[0]}</span>
       </div>
-      <div className="cry-ins-story-meta"><span data-slot="badge" className="cry-ins-category">{categoryName(payload.category)}</span><span>{channels[channel]}</span></div>
+      <div className="cry-ins-story-meta"><Badge className="cry-ins-category">{categoryName(payload.category)}</Badge><span>{channels[channel]}</span></div>
     </header>
     <div className="cry-ins-story-body">
       <div className="cry-ins-story-copy">
         <div>
-          <h2><button data-slot="button" className="cry-ins-title-button" type="button" onClick={() => open(row.sourceId)}>{rowTitle(row)}</button></h2>
+          <h2><Button variant="ghost" className="cry-ins-title-button" onClick={() => open(row.sourceId)}>{rowTitle(row)}</Button></h2>
           {summary && <p className="cry-ins-story-summary">{summary}</p>}
         </div>
         <StoryCover row={row} video={channel === 'youtube'} />
@@ -64,16 +65,18 @@ function NewsCard({ row, open, changed }: { row: NewsRow; open(sourceId: string)
       </a>}
       <div className="cry-ins-story-actions cry-ins-light-actions" aria-label="情报操作">
         <ExternalLink value={payload.url}><ActionIcon kind="open" />原文</ExternalLink>
-        <button data-slot="button" type="button" aria-pressed={triage.value === 'watchlist'} onClick={bookmark}><ActionIcon kind="save" />收藏</button>
-        {target && <button data-slot="button" type="button" aria-pressed={follow.value} title={target.label} onClick={toggleFollow}>
+        <Button variant="outline" aria-pressed={triage.value === 'watchlist'} onClick={bookmark}><ActionIcon kind="save" />收藏</Button>
+        {target && <Button variant="outline" aria-pressed={follow.value} title={target.label} onClick={toggleFollow}>
           <ActionIcon kind="follow" />{target.target_type === 'company' ? '关注公司' : '关注来源'}
-        </button>}
+        </Button>}
         <ShareButton row={row} compact />
       </div>
-      {!!row.related?.length && <details className="cry-ins-story-related">
-        <summary>关联 {row.related.length} 篇</summary>
-        <StoryLinks entries={row.related} open={open} />
-      </details>}
+      {!!row.related?.length && <Popover>
+        <PopoverTrigger asChild><Button variant="ghost">关联 {row.related.length} 篇</Button></PopoverTrigger>
+        <PopoverContent aria-label="关联报道" align="start">
+          <StoryLinks entries={row.related} open={open} />
+        </PopoverContent>
+      </Popover>}
       <ResultState error={triage.error || follow.error} />
     </div>
   </article>;
@@ -87,7 +90,7 @@ export function DigestPreview({ overview = false }: { overview?: boolean }) {
   return <section className={`sw-card cry-ins-digest-teaser ${overview ? 'cry-ins-panel' : 'cry-ins-reader-panel'}`} aria-label={heading}>
     <div className="cry-ins-reader-heading"><h2>{heading}</h2><a href="/insights/digests">完整日报 ›</a></div>
     <ResultState {...result} />
-    {!issue && result.value && <p className="sw-state sw-empty">暂无已收录日报</p>}
+    {!issue && result.value && <EmptyState title="暂无已收录日报" />}
     {issue && <>
       <p className="cry-ins-reading-meta">{issue.period_label} · 共 {issue.item_count} 条</p>
       <ol>{issue.highlights_json.slice(0, 3).map(({ title }, index) => <li key={index}>{title}</li>)}</ol>
@@ -116,35 +119,35 @@ function ReaderFilters({ filter, change, total }: {
         event.preventDefault();
         if (!composing && query !== filter.q) change({ q: query });
       }}>
-        <label data-slot="label">
+        <Label>
           <span className="cry-ins-sr-only">关键词</span>
-          <input data-slot="input" type="search" value={keyword} maxLength={120} placeholder="搜索动态"
+          <Input type="search" value={keyword} maxLength={120} placeholder="搜索动态"
             onChange={(event) => setKeyword(event.currentTarget.value)}
             onCompositionStart={() => setComposing(true)}
             onCompositionEnd={(event) => { setKeyword(event.currentTarget.value); setComposing(false); }} />
-        </label>
+        </Label>
       </form>
       <fieldset><legend>来源渠道</legend><div className="cry-ins-chips">
-        {(Object.entries(channels) as [Channel, string][]).map(([key, label]) => <button data-slot="button" type="button"
-          aria-pressed={filter.channel === key} key={key} onClick={() => change({ channel: filter.channel === key ? '' : key })}>{label}</button>)}
+        {(Object.entries(channels) as [Channel, string][]).map(([key, label]) => <Button variant="outline"
+          aria-pressed={filter.channel === key} key={key} onClick={() => change({ channel: filter.channel === key ? '' : key })}>{label}</Button>)}
       </div></fieldset>
       {categoryGroups.map(({ label, items }) => <fieldset key={label}>
         <legend>{label}</legend><div className="cry-ins-chips">
-          {Object.entries(items).map(([key, name]) => <button data-slot="button" type="button" aria-pressed={categoryKey(filter.category) === key} key={key}
-            onClick={() => change({ category: categoryKey(filter.category) === key ? '' : key })}>{name}</button>)}
+          {Object.entries(items).map(([key, name]) => <Button variant="outline" aria-pressed={categoryKey(filter.category) === key} key={key}
+            onClick={() => change({ category: categoryKey(filter.category) === key ? '' : key })}>{name}</Button>)}
         </div>
       </fieldset>)}
-      {(filter.channel || filter.category || keyword || filter.q) && <button data-slot="button" type="button" className="cry-ins-link-button" onClick={() => {
+      {(filter.channel || filter.category || keyword || filter.q) && <Button variant="ghost" className="cry-ins-link-button" onClick={() => {
         setKeyword('');
         change({ channel: '', category: '', q: '' });
-      }}>清除筛选</button>}
+      }}>清除筛选</Button>}
     </div>
   </details>;
 }
 
 function StoryLinks({ entries, open }: { entries: StoryReference[]; open(sourceId: string): void }) {
   return <ul className="cry-ins-story-links">{entries.map(({ sourceId, title, source, publishedAt }) => <li key={sourceId}>
-    <button data-slot="button" type="button" className="cry-ins-link-button" onClick={() => open(sourceId)}>{title}</button>
+    <Button variant="ghost" className="cry-ins-link-button" onClick={() => open(sourceId)}>{title}</Button>
     <small>{[beijingTime(publishedAt, true), source].filter(Boolean).join(' · ')}</small>
   </li>)}</ul>;
 }
@@ -166,7 +169,7 @@ function ReadingPane({ row, timeline, open, review }: {
     {newsInsight(row.payload) && <p className="cry-ins-story-insight"><strong>洞察</strong> {newsInsight(row.payload)}</p>}
     <div className="cry-ins-record-actions">
       <ExternalLink value={row.payload.url}>原文 ↗</ExternalLink>
-      <button data-slot="button" type="button" onClick={review}>研判详情</button>
+      <Button variant="outline" onClick={review}>研判详情</Button>
       <ShareButton row={row} />
     </div>
     <EventTimeline entries={timeline} open={open} />
@@ -226,13 +229,13 @@ export function News({ params }: { params: URLSearchParams }) {
           <Segments label="资讯阅读范围" value={tab}
             options={(Object.entries(readerTabs) as [ReaderTab, string][]).map(([code, label]) => ({ code, label }))}
             onChange={(value) => { setTab(value); setPage(1); }} />
-          <label data-slot="label" className="cry-ins-checkbox"><input className="sw-checkbox" type="checkbox" checked={cluster}
-            onChange={(event) => { setCluster(event.target.checked); setPage(1); }} />按事件聚合</label>
+          <Label className="cry-ins-checkbox"><Switch checked={cluster}
+            onCheckedChange={(checked) => { setCluster(checked); setPage(1); }} />按事件聚合</Label>
           {sourceId && <a href="/insights/news">返回全部资讯</a>}
         </div>
         <div className="cry-ins-reader-feed">
           <ResultState {...result} empty={Boolean(rows && !rows.length && tab !== 'following')} />
-          {tab === 'following' && rows?.length === 0 && <p className="sw-state sw-empty">暂无匹配动态。可调整筛选，或在右上角设置中修改关注偏好。</p>}
+          {tab === 'following' && rows?.length === 0 && <EmptyState title="暂无匹配动态" description="可调整筛选，或在右上角设置中修改关注偏好。" />}
           {rows?.map((row) => <NewsCard key={row.id} row={row} open={openStory} changed={changed} />)}
           {result.value && result.value.total > result.value.pageSize && <Pager page={result.value} setPage={setPage} />}
         </div>

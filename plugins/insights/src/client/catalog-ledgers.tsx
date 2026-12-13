@@ -1,4 +1,4 @@
-import { Select } from '@soundworkbench/workbench-kit';
+import { Badge, Button, Label, Select, Switch, WorkbenchDataTable } from '@soundworkbench/workbench-kit';
 import organization from '../../../../org/default/organization.json';
 import React from 'react';
 import { Exhibitions } from './exhibitions';
@@ -55,8 +55,8 @@ function CompanyCard({ row, open }: { row: InsightsRow; open(): void }) {
     <BrandMark name={name} id={row.hasLogo ? row.sourceId : undefined} />
     <div className="cry-ins-record-body">
       <header className="cry-ins-panel-heading">
-        <h2><button data-slot="button" className="cry-ins-link-button" type="button" onClick={open}>{name}</button></h2>
-        {row.payload.country && <span data-slot="badge" className="cry-ins-badge">{countryLabel(row.payload.country) || '—'}</span>}
+        <h2><Button variant="ghost" className="cry-ins-link-button" onClick={open}>{name}</Button></h2>
+        {row.payload.country && <Badge className="cry-ins-badge">{countryLabel(row.payload.country) || '—'}</Badge>}
       </header>
       {Boolean(row.marketLabels?.length) && <p className="cry-ins-record-meta">{row.marketLabels?.join(' · ')}</p>}
       <CompanyMetrics row={row} />
@@ -110,18 +110,20 @@ export function Companies({ params, exhibitions }: { params: URLSearchParams; ex
     </div>
     {exhibitions ? <Exhibitions sourceId={params.get('sourceId')} /> : <div className="cry-ins-catalog-columns">
       <section className="cry-ins-records" aria-label="对标企业列表">
-        <ResultState {...result} empty={result.value?.total === 0} />
+        <ResultState {...result} empty={!table && result.value?.total === 0} />
         <ResultState error={direct.error} />
         {result.value && <>
-          {table ? <div className="sw-table-frame cry-ins-table-scroll"><table className="cry-ins-table">
-            <thead><tr><th>企业</th><th>国家</th><th>应用市场</th><th>营收</th><th>员工数</th><th>近 3 月动态</th><th>机型数</th></tr></thead>
-            <tbody>{result.value.items.map((row) => <tr key={row.id}>
-              <th scope="row"><button data-slot="button" type="button" className="cry-ins-link-button" onClick={() => setSource(row.sourceId)}>{rowTitle(row)}</button></th>
-              <td>{countryLabel(row.payload.country) || '—'}</td><td>{row.marketLabels?.join('、') || '—'}</td>
-              <td><Revenue row={row} /></td><td className="cry-ins-nowrap">{formatCompanyMetric(row.payload.headcount)}</td>
-              <td>{row.activity?.count}</td><td>{row.productCount}</td>
-            </tr>)}</tbody>
-          </table></div> : result.value.items.map((row) => <CompanyCard key={row.id} row={row} open={() => setSource(row.sourceId)} />)}
+          {table ? <WorkbenchDataTable label="对标企业" rows={result.value.items} rowKey={row => row.id} pagination={null}
+            columns={[
+              { key: 'company', header: '企业', cell: row => <Button variant="ghost" className="cry-ins-link-button"
+                onClick={() => setSource(row.sourceId)}>{rowTitle(row)}</Button> },
+              { key: 'country', header: '国家', cell: row => countryLabel(row.payload.country) || '—' },
+              { key: 'markets', header: '应用市场', cell: row => row.marketLabels?.join('、') || '—' },
+              { key: 'revenue', header: '营收', cell: row => <Revenue row={row} /> },
+              { key: 'headcount', header: '员工数', cell: row => <span className="cry-ins-nowrap">{formatCompanyMetric(row.payload.headcount)}</span> },
+              { key: 'activity', header: '近 3 月动态', cell: row => row.activity?.count },
+              { key: 'products', header: '机型数', cell: row => row.productCount },
+            ]} /> : result.value.items.map((row) => <CompanyCard key={row.id} row={row} open={() => setSource(row.sourceId)} />)}
           <Pager page={result.value} setPage={setPage} />
         </>}
       </section>
@@ -132,8 +134,8 @@ export function Companies({ params, exhibitions }: { params: URLSearchParams; ex
         <FacetChips label="应用市场" options={facets?.markets ?? []} value={filters.market} onChange={filter('market')} />
         <FacetChips label="产品线" options={facets?.lines ?? []} value={filters.line} onChange={filter('line')} />
         <ViewTabs label="公司库视图" table={table} change={(value) => { setTable(value); setPage(1); }} />
-        <label data-slot="label">排序<Select label="排序" value={sort} onValueChange={(value) => { setSort(value); setPage(1); }}
-          options={[{ value: 'recent', label: '最近动态' }, { value: 'models', label: '机型数' }, { value: 'name', label: '名称' }]} /></label>
+        <Label>排序<Select label="排序" value={sort} onValueChange={(value) => { setSort(value); setPage(1); }}
+          options={[{ value: 'recent', label: '最近动态' }, { value: 'models', label: '机型数' }, { value: 'name', label: '名称' }]} /></Label>
       </aside>
     </div>}
     {!exhibitions && detail && <Detail key={detail.id} row={detail} close={() => setSource('')}>
@@ -157,7 +159,7 @@ function TenderCard({ row, open, update }: { row: InsightsRow; open(conversion?:
     saved.change((current) => !current, async (bookmarked) => {
       const result = await request<{ status: string | null; currentStatus?: string | null }>(api, 'triage', 'post', {
         section: 'tenders', sourceId: row.sourceId, status: bookmarked ? 'watchlist' : null,
-      }, undefined, true);
+      });
       return result.status === 'watchlist';
     }, update);
   }
@@ -167,22 +169,22 @@ function TenderCard({ row, open, update }: { row: InsightsRow; open(conversion?:
       <header className="cry-ins-panel-heading">
         <strong>{buyer}</strong>
         <div className="cry-ins-record-badges">
-          <span data-slot="badge" className="cry-ins-badge" data-tone={stage === 'active' ? 'green' : undefined}>{status}</span>
-          {row.payload.region && <span data-slot="badge" className="cry-ins-badge">{regionLabels[display(row.payload.region)] ?? display(row.payload.region)}</span>}
+          <Badge className="cry-ins-badge" data-tone={stage === 'active' ? 'green' : undefined}>{status}</Badge>
+          {row.payload.region && <Badge className="cry-ins-badge">{regionLabels[display(row.payload.region)] ?? display(row.payload.region)}</Badge>}
           {row.payload.sourceName && <span className="cry-ins-record-meta">{display(row.payload.sourceName)}</span>}
         </div>
       </header>
       {publication && <time className="cry-ins-record-meta" dateTime={publication} title="北京时间">{compactDate(publication)}</time>}
-      <h2><button data-slot="button" className="cry-ins-link-button" type="button" onClick={() => open()}>{rowTitle(row)}</button></h2>
+      <h2><Button variant="ghost" className="cry-ins-link-button" onClick={() => open()}>{rowTitle(row)}</Button></h2>
       <p className="cry-ins-record-meta">
         {deadline && <span data-tone={days === null ? undefined : 'green'}>截止 {compactDate(deadline)}{days !== null && ` · 剩 ${days} 天`}</span>}
         {deadline && budget !== '—' && ' · '}
         {budget !== '—' && <>预算 <TenderBudget row={row} /></>}
       </p>
       <div className="cry-ins-record-actions cry-ins-light-actions">
-        <button data-slot="button" type="button" onClick={() => open()}><ActionIcon kind="details" />详情</button>
-        <button data-slot="button" type="button" aria-pressed={saved.value} onClick={bookmark}><ActionIcon kind="save" />收藏</button>
-        <button data-slot="button" type="button" onClick={() => open(true)}><ActionIcon kind="convert" />转商机</button>
+        <Button variant="outline" onClick={() => open()}><ActionIcon kind="details" />详情</Button>
+        <Button variant="outline" aria-pressed={saved.value} onClick={bookmark}><ActionIcon kind="save" />收藏</Button>
+        <Button variant="outline" onClick={() => open(true)}><ActionIcon kind="convert" />转商机</Button>
         <ShareButton row={row} compact />
       </div>
       <ResultState error={saved.error} />
@@ -216,10 +218,10 @@ export function Tenders({ params }: { params: URLSearchParams }) {
         options={Object.entries(tenderLabels).map(([code, label]) => ({
           code, label: <>{label}{facets && <small>{facets.stages[code as keyof typeof tenderLabels]}</small>}</>,
         }))} />
-      <label data-slot="label" className="cry-ins-checkbox cry-ins-relevance">
-        <input className="sw-checkbox" type="checkbox" checked={relevant} onChange={(event) => { setRelevant(event.target.checked); setPage(1); }} />
+      <Label className="cry-ins-checkbox cry-ins-relevance">
+        <Switch checked={relevant} onCheckedChange={(checked) => { setRelevant(checked); setPage(1); }} />
         只看与{organization.shortName}相关
-      </label>
+      </Label>
       <CatalogSearch placeholder="搜索标题或采购机构" onSearch={(value) => { setQuery(value); setPage(1); }} />
     </div>
     <div className="cry-ins-catalog-columns">
