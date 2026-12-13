@@ -120,7 +120,14 @@ export const RUNTIME_CONFIG_FIXTURE = {
 function resolveAccount(req) {
   const auth = req.headers.authorization || '';
   const token = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
-  return Object.values(SYNTHETIC_SPA_ACCOUNTS).find((acc) => acc.token === token) ?? null;
+  if (token) {
+    return Object.values(SYNTHETIC_SPA_ACCOUNTS).find((acc) => acc.token === token) ?? null;
+  }
+  const cookieHeader = req.headers.cookie || '';
+  if (cookieHeader.includes('sw_demo_session=cookie-admin')) {
+    return SYNTHETIC_SPA_ACCOUNTS.admin;
+  }
+  return null;
 }
 
 function contentTypeFor(filePath) {

@@ -67,6 +67,21 @@ const assetManifestItemSchema = z
     contentType: z.string().trim().min(1).max(128).optional(),
     immutable: z.boolean().optional(),
     integrity: z.string().trim().min(1).max(256).optional(),
+    sha256: z.string().regex(/^[0-9a-f]{64}$/i).optional(),
+    cacheControl: z
+      .string()
+      .trim()
+      .min(1)
+      .max(128)
+      .refine((v) => !/[\r\n\0]/.test(v), 'Unsafe cacheControl')
+      .optional(),
+    source: z
+      .string()
+      .trim()
+      .min(1)
+      .max(128)
+      .refine((v) => !/[\r\n\0]/.test(v), 'Unsafe source')
+      .optional(),
   })
   .strict();
 

@@ -18,6 +18,9 @@ export interface RuntimeAssetEntry {
   contentType?: string;
   immutable?: boolean;
   integrity?: string;
+  sha256?: string;
+  cacheControl?: string;
+  source?: string;
 }
 
 export interface RuntimeConfig {

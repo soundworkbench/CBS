@@ -221,4 +221,35 @@ test.describe('Phase 4A: Standalone Vite workbench-web SPA', () => {
     expect(coldMs).toBeLessThan(10000);
     expect(warmMs).toBeLessThan(5000);
   });
+
+  test('anonymous unauthenticated visitor on /hub redirects to /signin?redirect=%2Fhub without white screen', async ({ page }) => {
+    const pageErrors = [];
+    page.on('pageerror', (err) => pageErrors.push(err.message));
+
+    await page.goto(`${serverHandle.baseUrl}/hub`, { waitUntil: 'networkidle' });
+    await page.waitForSelector('[data-testid="signin-page"]');
+
+    const currentUrl = new URL(page.url());
+    expect(currentUrl.pathname).toBe('/signin');
+    expect(currentUrl.searchParams.get('redirect')).toBe('/hub');
+    expect(pageErrors).toEqual([]);
+  });
+
+  test('Cookie-authenticated visitor without localStorage token loads /hub cleanly', async ({ page, context }) => {
+    const pageErrors = [];
+    page.on('pageerror', (err) => pageErrors.push(err.message));
+
+    await context.addCookies([
+      {
+        name: 'sw_demo_session',
+        value: 'cookie-admin',
+        url: serverHandle.baseUrl,
+      },
+    ]);
+
+    await page.goto(`${serverHandle.baseUrl}/hub`, { waitUntil: 'networkidle' });
+    await page.waitForSelector('.sw-shell-root[data-sw-domain="hub"]');
+    expect(new URL(page.url()).pathname).toBe('/hub');
+    expect(pageErrors).toEqual([]);
+  });
 });

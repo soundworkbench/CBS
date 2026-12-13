@@ -141,14 +141,34 @@ describe('runtimeConfig loader & endpoint', () => {
       },
       assets: {
         staticBaseUrl: '/static/org',
-        manifest: [{ id: 'logo', path: '/static/org/logo.svg', contentType: 'image/svg+xml', immutable: true }],
+        manifest: [
+          {
+            id: 'logo',
+            path: '/static/org/logo.svg',
+            contentType: 'image/svg+xml',
+            immutable: true,
+            sha256: 'a'.repeat(64),
+            cacheControl: 'public, max-age=31536000, immutable',
+            source: 'org-assets/logo.svg',
+          },
+        ],
         mounts: { logo: '/static/org/logo.svg' },
       },
     };
     const cfgB = {
       assets: {
         mounts: { logo: '/static/org/logo.svg' },
-        manifest: [{ immutable: true, contentType: 'image/svg+xml', path: '/static/org/logo.svg', id: 'logo' }],
+        manifest: [
+          {
+            source: 'org-assets/logo.svg',
+            cacheControl: 'public, max-age=31536000, immutable',
+            sha256: 'a'.repeat(64),
+            immutable: true,
+            contentType: 'image/svg+xml',
+            path: '/static/org/logo.svg',
+            id: 'logo',
+          },
+        ],
         staticBaseUrl: '/static/org',
       },
       landingByRole: { rd_viewer: 'rd', member: '/hub' },
@@ -176,6 +196,12 @@ describe('runtimeConfig loader & endpoint', () => {
     expect(loadedA.organizationId).toBe('acme-demo');
     expect(loadedA.brandName).toBe('Acme Workspace');
     expect(loadedA.theme.cssVars['--primary']).toBe('#2563eb');
+    expect(loadedA.assets.manifest[0]).toMatchObject({
+      id: 'logo',
+      sha256: 'a'.repeat(64),
+      cacheControl: 'public, max-age=31536000, immutable',
+      source: 'org-assets/logo.svg',
+    });
     expect(loadedA.versionFingerprint).toMatch(/^[0-9a-f]{16}$/);
     expect(loadedA.versionFingerprint).toBe(loadedB.versionFingerprint);
     const { versionFingerprint: _fp, ...bodyA } = loadedA;
@@ -210,6 +236,10 @@ describe('runtimeConfig loader & endpoint', () => {
       { ...baseValid, assets: { staticBaseUrl: '/ok/../escape', manifest: [], mounts: {} } },
       { ...baseValid, assets: { staticBaseUrl: 'https://evil.example/assets', manifest: [], mounts: {} } },
       { ...baseValid, assets: { staticBaseUrl: '', manifest: [{ id: 'x', path: '//evil.example/a.js' }], mounts: {} } },
+      { ...baseValid, assets: { staticBaseUrl: '', manifest: [{ id: 'x', path: '/a.js', sha256: 'not-a-sha256' }], mounts: {} } },
+      { ...baseValid, assets: { staticBaseUrl: '', manifest: [{ id: 'x', path: '/a.js', cacheControl: 'public\r\nX-Injected: 1' }], mounts: {} } },
+      { ...baseValid, assets: { staticBaseUrl: '', manifest: [{ id: 'x', path: '/a.js', source: 'bad\0source' }], mounts: {} } },
+      { ...baseValid, assets: { staticBaseUrl: '', manifest: [{ id: 'x', path: '/a.js', unknownField: 'reject' }], mounts: {} } },
       { ...baseValid, landingByRole: { member: '../admin' } },
     ];
 

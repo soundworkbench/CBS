@@ -1,4 +1,5 @@
 import React from 'react';
+import { MemoryRouter } from 'react-router-dom';
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -22,7 +23,7 @@ import {
   useRuntimeConfig,
   type RuntimeConfig,
 } from '../src/runtime-config';
-import { isBackendFallbackPath } from '../src/App';
+import { isBackendFallbackPath, WorkbenchAppShell } from '../src/App';
 
 const sampleBootstrap: ShellBootstrap = {
   viewerKey: 'u-1',
@@ -244,5 +245,94 @@ describe('backend fallback path detection', () => {
     expect(isBackendFallbackPath('/planning')).toBe(false);
     expect(isBackendFallbackPath('/insights')).toBe(false);
     expect(isBackendFallbackPath('/rd')).toBe(false);
+  });
+});
+
+describe('unauthenticated redirect and Cookie/OIDC session support', () => {
+  it('redirects anonymous visitor without token to /signin?redirect=%2Fhub after auth:check returns 401', async () => {
+    const redirected: string[] = [];
+    const client = new APIClient({ onUnauthorized: (target) => redirected.push(target) });
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes('workbenchShell:runtimeConfig')) {
+          return new Response(JSON.stringify({ data: DEFAULT_RUNTIME_CONFIG }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        return new Response(JSON.stringify({ errors: [{ message: 'Unauthorized' }] }), {
+          status: 401,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }),
+    );
+
+    render(
+      <APIClientProvider client={client}>
+        <RuntimeConfigProvider>
+          <CurrentUserProvider>
+            <MemoryRouter initialEntries={['/hub']}>
+              <WorkbenchAppShell />
+            </MemoryRouter>
+          </CurrentUserProvider>
+        </RuntimeConfigProvider>
+      </APIClientProvider>,
+    );
+
+    await waitFor(() => expect(redirected).toEqual(['/signin?redirect=%2Fhub']));
+  });
+
+  it('fetches bootstrap for Cookie-authenticated user without localStorage NOCOBASE_TOKEN', async () => {
+    const redirected: string[] = [];
+    const requestedUrls: string[] = [];
+    const client = new APIClient({ onUnauthorized: (target) => redirected.push(target) });
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        requestedUrls.push(url);
+        if (url.includes('workbenchShell:runtimeConfig')) {
+          return new Response(JSON.stringify({ data: DEFAULT_RUNTIME_CONFIG }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        if (url.includes('auth:check')) {
+          return new Response(JSON.stringify({ data: { id: 'u-1', nickname: 'Cookie User' } }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        if (url.includes('workbenchShell:bootstrap')) {
+          return new Response(JSON.stringify({ data: sampleBootstrap }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        return new Response(JSON.stringify({ data: {} }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }),
+    );
+
+    render(
+      <APIClientProvider client={client}>
+        <RuntimeConfigProvider>
+          <CurrentUserProvider>
+            <MemoryRouter initialEntries={['/hub']}>
+              <WorkbenchAppShell />
+            </MemoryRouter>
+          </CurrentUserProvider>
+        </RuntimeConfigProvider>
+      </APIClientProvider>,
+    );
+
+    await waitFor(() => expect(requestedUrls.some((u) => u.includes('workbenchShell:bootstrap'))).toBe(true));
+    expect(redirected).toEqual([]);
   });
 });

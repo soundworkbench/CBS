@@ -104,6 +104,14 @@ export class APIClient {
     this.onUnauthorized = options?.onUnauthorized;
   }
 
+  redirectToSignIn(loc?: { pathname: string; search: string; hash: string }) {
+    const current = loc ?? (typeof window !== 'undefined' ? window.location : { pathname: '/', search: '', hash: '' });
+    if (/^\/(?:signin|oauth|admin)(?:[/?#]|$)/.test(current.pathname)) return;
+    const target = buildSigninRedirectUrl(current);
+    if (this.onUnauthorized) this.onUnauthorized(target);
+    else if (typeof window !== 'undefined') window.location.assign(target);
+  }
+
   private emitAuthChanged() {
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent(AUTH_EVENT));
@@ -219,11 +227,7 @@ export class APIClient {
         writeStorage(AUTH_KEY, null);
         clearBootstrapCache();
         this.emitAuthChanged();
-        if (typeof window !== 'undefined' && !/^\/signin(?:[/?#]|$)/.test(window.location.pathname)) {
-          const target = buildSigninRedirectUrl();
-          if (this.onUnauthorized) this.onUnauthorized(target);
-          else window.location.assign(target);
-        }
+        this.redirectToSignIn();
       }
       const error = Object.assign(new Error(`Request failed with status ${res.status}`), {
         response,
@@ -291,7 +295,7 @@ export function CurrentUserProvider({
   const apiClient = useAPIClient();
   const [authVersion, setAuthVersion] = useState(0);
   const [user, setUser] = useState<AuthUser | null>(null);
-  const [loading, setLoading] = useState<boolean>(() => Boolean(apiClient.auth.getToken()));
+  const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<Error | null>(null);
   const lastFingerprintRef = useRef<string | null>(credentialFingerprint(apiClient.auth));
   const lastUserIdRef = useRef<string | null>(null);
@@ -301,6 +305,7 @@ export function CurrentUserProvider({
     lastFingerprintRef.current = currentFp;
     clearBootstrapCache();
     if (user !== null) setUser(null);
+    if (!loading) setLoading(true);
     if (lastUserIdRef.current !== null) {
       lastUserIdRef.current = null;
       onIdentityChange?.(null);
@@ -309,30 +314,33 @@ export function CurrentUserProvider({
 
   const refreshAsync = useCallback(async (): Promise<AuthUser | null> => {
     const fpAtStart = credentialFingerprint(apiClient.auth);
-    if (!fpAtStart) {
-      clearBootstrapCache();
-      setUser(null);
-      setLoading(false);
-      setError(null);
-      if (lastUserIdRef.current !== null) {
-        lastUserIdRef.current = null;
-        onIdentityChange?.(null);
-      }
-      return null;
-    }
     setLoading(true);
     setError(null);
     try {
+      // Always check /api/auth:check so Cookie/OIDC sessions work even without localStorage NOCOBASE_TOKEN.
       const response = await apiClient.request<{ data?: AuthUser }>({
         url: 'auth:check',
         method: 'get',
         skipNotify: true,
+        validateStatus: (status) => status === 401 || (status >= 200 && status < 300),
       });
       if (credentialFingerprint(apiClient.auth) !== fpAtStart) {
         return null;
       }
-      const nextUser = response.data?.data ?? null;
-      const nextId = nextUser?.id != null ? String(nextUser.id) : null;
+      if (response.status === 401) {
+        clearBootstrapCache();
+        if (lastUserIdRef.current !== null) {
+          lastUserIdRef.current = null;
+          onIdentityChange?.(null);
+        }
+        setUser(null);
+        setLoading(false);
+        return null;
+      }
+      const candidate = response.data?.data ?? null;
+      const nextId =
+        candidate?.id != null && String(candidate.id).trim() !== '' ? String(candidate.id) : null;
+      const nextUser = nextId ? candidate : null;
       if (lastUserIdRef.current !== null && lastUserIdRef.current !== nextId) {
         clearBootstrapCache();
       }

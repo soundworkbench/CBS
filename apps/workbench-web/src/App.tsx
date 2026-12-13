@@ -69,7 +69,15 @@ export function WorkbenchAppShell() {
   const ownerRef = useRef<object>({});
 
   const fp = credentialFingerprint(apiClient.auth);
-  const lastFpRef = useRef<string | null>(fp);
+  const rawHostUserId = currentUser.data?.data?.id;
+  const hostUserId =
+    rawHostUserId != null && String(rawHostUserId).trim() !== '' ? String(rawHostUserId) : null;
+  const sessionIdentityKey = fp ?? (hostUserId ? `cookie:${hostUserId}` : null);
+
+  const lastIdentityRef = useRef<string | null>(sessionIdentityKey);
+  const lastHostUserIdRef = useRef<string | null>(hostUserId);
+  const liveHostUserIdRef = useRef<string | null>(hostUserId);
+  liveHostUserIdRef.current = hostUserId;
 
   const [rawSession, setRawSession] = useState<ShellBootstrap | null>(() => {
     if (!fp) return null;
@@ -77,15 +85,21 @@ export function WorkbenchAppShell() {
   });
   const [refreshTick, setRefreshTick] = useState(0);
 
-  // Synchronously drop stale session state on credential change (0-frame account isolation).
-  if (fp !== lastFpRef.current) {
-    lastFpRef.current = fp;
+  // Synchronously drop stale session state on credential or user-id change (0-frame account isolation).
+  const userIdSwitched =
+    lastHostUserIdRef.current !== null &&
+    hostUserId !== lastHostUserIdRef.current;
+  if (sessionIdentityKey !== lastIdentityRef.current || userIdSwitched) {
+    lastIdentityRef.current = sessionIdentityKey;
+    lastHostUserIdRef.current = hostUserId;
     ownerRef.current = {};
     displayIdentity.clear(instanceRef.current);
     clearBootstrapCache();
     if (rawSession !== null) {
       setRawSession(null);
     }
+  } else if (hostUserId !== lastHostUserIdRef.current) {
+    lastHostUserIdRef.current = hostUserId;
   }
 
   useLayoutEffect(() => {
@@ -100,8 +114,19 @@ export function WorkbenchAppShell() {
     setRefreshTick((n) => n + 1);
   }, []);
 
+  // Redirect confirmed unauthenticated visitors (no valid token or Cookie/OIDC session) to /signin.
   useEffect(() => {
-    if (!fp) {
+    if (currentUser.loading) return;
+    if (hostUserId) return;
+    if (isBackendFallbackPath(location.pathname)) return;
+    displayIdentity.clear(instanceRef.current);
+    clearBootstrapCache();
+    setRawSession(null);
+    apiClient.redirectToSignIn(location);
+  }, [apiClient, currentUser.loading, hostUserId, location]);
+
+  useEffect(() => {
+    if (!sessionIdentityKey) {
       displayIdentity.clear(instanceRef.current);
       setRawSession(null);
       return;
@@ -109,6 +134,7 @@ export function WorkbenchAppShell() {
     const controller = new AbortController();
     let active = true;
     const fpAtRequest = fp;
+    const userIdAtRequest = hostUserId;
     void apiClient
       .request<{ data?: unknown }>({
         url: 'workbenchShell:bootstrap',
@@ -117,9 +143,13 @@ export function WorkbenchAppShell() {
         signal: controller.signal,
       })
       .then((res) => {
-        if (!active || credentialFingerprint(apiClient.auth) !== fpAtRequest) return;
+        if (!active) return;
+        if (fpAtRequest && credentialFingerprint(apiClient.auth) !== fpAtRequest) return;
+        if (!fpAtRequest && liveHostUserIdRef.current !== userIdAtRequest) return;
         const parsed = parseBootstrap(res.data?.data);
-        writeBootstrapCache(apiClient.auth, parsed);
+        if (fpAtRequest) {
+          writeBootstrapCache(apiClient.auth, parsed);
+        }
         ownerRef.current = {};
         setRawSession(parsed);
       })
@@ -130,32 +160,35 @@ export function WorkbenchAppShell() {
       active = false;
       controller.abort();
     };
-  }, [apiClient, fp, refreshTick]);
+  }, [apiClient, fp, hostUserId, sessionIdentityKey, refreshTick]);
 
   const effectiveSession = useMemo(() => {
     if (!rawSession) return null;
-    const hostUserId = currentUser.data?.data?.id;
-    if (hostUserId != null && rawSession.viewerKey && String(hostUserId) !== String(rawSession.viewerKey)) {
+    if (hostUserId != null && rawSession.viewerKey && hostUserId !== String(rawSession.viewerKey)) {
       return null;
     }
     return applyRuntimeConfigToBootstrap(rawSession, runtimeConfig);
-  }, [rawSession, runtimeConfig, currentUser.data?.data?.id]);
+  }, [rawSession, runtimeConfig, hostUserId]);
 
   useLayoutEffect(() => {
     const instance = instanceRef.current;
-    if (!fp || !effectiveSession) {
+    if (!sessionIdentityKey || !effectiveSession) {
       displayIdentity.clear(instance);
       return;
     }
     const expectedFp = fp;
+    const expectedUserId = hostUserId;
     displayIdentity.publish(
       instance,
       ownerRef.current,
-      () => credentialFingerprint(apiClient.auth) === expectedFp,
+      () =>
+        expectedFp
+          ? credentialFingerprint(apiClient.auth) === expectedFp
+          : liveHostUserIdRef.current === expectedUserId,
       refreshBootstrap,
       effectiveSession,
     );
-  }, [apiClient, fp, effectiveSession, refreshBootstrap]);
+  }, [apiClient, fp, hostUserId, sessionIdentityKey, effectiveSession, refreshBootstrap]);
 
   const handleNavigate = useCallback(
     (nextPath: string) => {
@@ -170,9 +203,13 @@ export function WorkbenchAppShell() {
 
   const shellApi = useMemo<ShellApi>(
     () => ({
-      current: () => Boolean(fp) && credentialFingerprint(apiClient.auth) === fp,
+      current: () =>
+        Boolean(sessionIdentityKey) &&
+        (fp ? credentialFingerprint(apiClient.auth) === fp : liveHostUserIdRef.current === hostUserId),
       fresh: () => Boolean(effectiveSession),
-      canInvoke: () => Boolean(fp) && credentialFingerprint(apiClient.auth) === fp,
+      canInvoke: () =>
+        Boolean(sessionIdentityKey) &&
+        (fp ? credentialFingerprint(apiClient.auth) === fp : liveHostUserIdRef.current === hostUserId),
       async search(query: string, signal: AbortSignal): Promise<ShellSearchResult[]> {
         const res = await apiClient.request<{ data?: ShellSearchResult[] }>({
           url: 'workbenchShell:search',
@@ -196,7 +233,7 @@ export function WorkbenchAppShell() {
           setRawSession((prev) => {
             if (!prev) return prev;
             const updated = { ...prev, preferences: nextPrefs };
-            writeBootstrapCache(apiClient.auth, updated);
+            if (fp) writeBootstrapCache(apiClient.auth, updated);
             return updated;
           });
           return nextPrefs;
@@ -210,7 +247,7 @@ export function WorkbenchAppShell() {
         window.location.replace('/signin');
       },
     }),
-    [apiClient, fp, effectiveSession],
+    [apiClient, fp, hostUserId, sessionIdentityKey, effectiveSession],
   );
 
   const fullLocation = `${location.pathname}${location.search}${location.hash}`;
@@ -241,7 +278,7 @@ export function WorkbenchAppShell() {
     return <LandingRedirect session={effectiveSession} />;
   }
 
-  const viewerBoundaryKey = `${effectiveSession.viewerKey ?? 'anon'}:${fp ?? 'none'}`;
+  const viewerBoundaryKey = `${effectiveSession.viewerKey ?? 'anon'}:${sessionIdentityKey ?? 'none'}`;
 
   return (
     <WorkbenchShell
