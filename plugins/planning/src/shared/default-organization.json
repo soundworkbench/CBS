@@ -104,5 +104,15 @@
     "profit": "sample-profit",
     "expense": "sample-expense",
     "budgetRatio": "sample-budgetRatio"
+  },
+  "parts": {
+    "finished": "FINISHED",
+    "components": [
+      "BOARD",
+      "ASSEMBLY",
+      "STRUCTURE"
+    ],
+    "structure": "STRUCTURE",
+    "structureLabel": "核心结构件"
   }
 }

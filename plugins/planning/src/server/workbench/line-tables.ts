@@ -1,3 +1,4 @@
+import { SALES_DEPARTMENTS as departments } from '../../shared/legacy/planning-units';
 type Line = { lineId:string; name:string; aliases:string[]; status:string };
 type Table = {columns:string[];templateRows:string[][];[key:string]:unknown};
 const token=(value:string)=>value.replace(/[`*]/g,'').replace(/（归档）/g,'').replace(/产品线$/,'').trim();
@@ -56,7 +57,6 @@ export function companyLineTables<T extends Table>(section:string,tables:T[],lin
   });
 }
 
-import { SALES_DEPARTMENTS as departments } from '../../shared/legacy/planning-units';
 const sharedUnits=['公司市场组','销售运作支持'];
 const cellName=(value:string)=>value.replace(/[`*]/g,'').replace(/小计$/,'').trim();
 /** 销售规划按单个销售部呈现：只留本部门的行与列，下拉占位换成本部门；公司市场组、销售运作支持的费用行留在公司规划 4.3。原单元格仍在库里。 */

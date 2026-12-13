@@ -62,4 +62,4 @@ it('uses the effective section confirmation in the trend, reconciliation and MCP
   } finally {
     await fixture.close();
   }
-}, 15000);
+});

@@ -39,7 +39,7 @@
   {
     "name": "planning_list_market_cells",
     "title": "读取市场总览：应用×行业每格的规模、营收、竞品与缺口",
-    "description": "读取市场总览（网页 /markets）每一格的数据，与网页同一来源：全球规模、可服务规模、我方 2025 营收、竞品营收分摊及其与全球规模之比、在位竞品家数、我方在售/规划方案数、是否覆盖缺口（竞品在位不少于 3 家且我方没有在售方案）。金额单位亿元人民币，units 给出每个字段的口径。可按应用（编号或名称，如 A2、产线测试）、行业（编号或名称，如 CI-consumer、消费电子）、产品线（L1–L5 或规划单元，按应用的归属产品线）筛选，gaps_only 只列缺口格。默认每页 20 格，用 nextOffset 翻页。level=2 读二级格，cell_type 分三种：application_l2（二级应用 × 一级行业）、industry_l2（一级应用 × 二级行业）、cross（二级应用 × 二级行业）。单轴格有二级格份额时给四个金额（份额 × 一级父格，与网页同一算法）和 share_of_parent（父格 A 码、份额、证据等级）；没有份额的单轴格和全部交叉格金额为 null（暂无二级规模数据）。竞品家数和缺口为 null（竞品在位只登记到一级），另给 segment_market_count。只列有金额、我方方案或登记细分市场的格。application、industry 可给组，也可给二级编号或名称（如 A2.1、I1.2、耳机），gaps_only 只用于一级。",
+    "description": "读取市场总览（网页 /markets）每一格的数据，与网页同一来源：全球规模、可服务规模、我方 2025 营收、竞品营收分摊及其与全球规模之比、在位竞品家数、我方在售/规划方案数、是否覆盖缺口（竞品在位不少于 3 家且我方没有在售方案）。金额单位亿元人民币，units 给出每个字段的口径。可按应用（编号或名称，如 A2、产线测试）、行业（编号或名称，如 CI-consumer、消费电子）、产品线（目录编号 或规划单元，按应用的归属产品线）筛选，gaps_only 只列缺口格。默认每页 20 格，用 nextOffset 翻页。level=2 读二级格，cell_type 分三种：application_l2（二级应用 × 一级行业）、industry_l2（一级应用 × 二级行业）、cross（二级应用 × 二级行业）。单轴格有二级格份额时给四个金额（份额 × 一级父格，与网页同一算法）和 share_of_parent（父格 A 码、份额、证据等级）；没有份额的单轴格和全部交叉格金额为 null（暂无二级规模数据）。竞品家数和缺口为 null（竞品在位只登记到一级），另给 segment_market_count。只列有金额、我方方案或登记细分市场的格。application、industry 可给组，也可给二级编号或名称（如 A2.1、I1.2、耳机），gaps_only 只用于一级。",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -68,7 +68,7 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 64,
-          "description": "产品线 L1–L5，或规划单元（取它覆盖的全部产品线）"
+          "description": "产品线目录编号，或规划单元（取它覆盖的全部产品线）"
         },
         "gaps_only": {
           "type": "boolean",
@@ -191,13 +191,7 @@
         },
         "product_line": {
           "type": "string",
-          "enum": [
-            "L1",
-            "L2",
-            "L3",
-            "L4",
-            "L5"
-          ],
+          "enum": [],
           "description": "目录产品线编号。单元只有一条产品线时可省略"
         },
         "version": {
@@ -240,13 +234,7 @@
         },
         "product_line": {
           "type": "string",
-          "enum": [
-            "L1",
-            "L2",
-            "L3",
-            "L4",
-            "L5"
-          ],
+          "enum": [],
           "description": "目录产品线编号。单元只有一条产品线时可省略"
         }
       },

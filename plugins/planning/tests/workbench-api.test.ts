@@ -240,8 +240,8 @@ describe('planning workbench NocoBase actions', () => {
       CREATE SCHEMA foundation;
       CREATE TABLE foundation.rd_plm_parts (sap_code text, name text, product_type text, reuse_grade text, data_source text);
       CREATE TABLE foundation.rd_plm_bom_rows (parent_material text, child_material text, sap_code text, bom_key text, data_source text);
-      INSERT INTO foundation.rd_plm_parts SELECT 'C' || i, '部件 ' || i, '9006', 'A级', 'sap_live' FROM generate_series(1,34) i;
-      INSERT INTO foundation.rd_plm_parts VALUES ('F', '成品', '9001', NULL, 'sap_live');
+      INSERT INTO foundation.rd_plm_parts SELECT 'C' || i, '部件 ' || i, 'STRUCTURE', 'A级', 'sap_live' FROM generate_series(1,34) i;
+      INSERT INTO foundation.rd_plm_parts VALUES ('F', '成品', 'FINISHED', NULL, 'sap_live');
       INSERT INTO foundation.rd_plm_bom_rows SELECT 'F','C' || i, 'C' || i, 'FBOM', 'sap_live' FROM generate_series(1,34) i;
       CREATE TABLE foundation.ont_product_models (entity_id uuid, planning_node_key text, model_code text, sap_code text, status text);
       INSERT INTO foundation.ont_product_models VALUES ('20000000-0000-0000-0000-000000000001','P1','P1-1','F','active');

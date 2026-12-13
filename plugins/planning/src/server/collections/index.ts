@@ -1,3 +1,14 @@
+import organization from '../../shared/default-organization.json';
+
+function lineConstraint(column: 'view' | 'product_line', field: 'view' | 'code') {
+  const values = organization.lines.map(line => line[field]);
+  if (!values.length || new Set(values).size !== values.length ||
+      values.some(value => !/^[a-zA-Z0-9_-]{1,64}$/.test(value))) {
+    throw new Error('Invalid planning line configuration');
+  }
+  return column + " IN ('" + values.join("', '") + "')";
+}
+
 export const planningSchema = 'planning';
 
 type Kind = 'text' | 'integer' | 'bigInt' | 'boolean' | 'jsonb' | 'date' | 'dateOnly';
@@ -98,11 +109,11 @@ export const tables = [
   }, [index('product_line_id', 'template_scope', 'updated_at')], ["kind IN ('document', 'attachment', 'compatibility')"]),
   definition('plan_architecture_versions', ['line_id', 'view'], {
     line_id: text, view: text, ...version, baseline: optional(json),
-  }, [], ["view IN ('line1', 'line2', 'line3', 'line4', 'line5')", 'revision >= 0']),
+  }, [], [lineConstraint('view', 'view'), 'revision >= 0']),
   definition('plan_architecture_audit', ['id'], { id, line_id: text, view: text, ...versionAudit }, [index('line_id', 'view', 'revision')]),
   definition('plan_catalog_versions', ['line_id', 'product_line'], {
     line_id: text, product_line: text, ...version, baseline: optional(json),
-  }, [], ["product_line IN ('L1', 'L2', 'L3', 'L4', 'L5')", 'revision >= 0']),
+  }, [], [lineConstraint('product_line', 'code'), 'revision >= 0']),
   definition('plan_catalog_audit', ['id'], { id, line_id: text, product_line: text, ...versionAudit }, [index('line_id', 'product_line', 'revision')]),
   definition('base_sync_runs', ['id'], {
     id, table_id: text, started_at: timestamp, finished_at: now, api_total: optional(int),

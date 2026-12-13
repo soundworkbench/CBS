@@ -12,7 +12,8 @@ import definitions from './tool-definitions.json';
 import { currentTargetTiers, planningYears, targetTierList } from './target-tiers';
 
 for (const { inputSchema } of definitions) {
-  const view = inputSchema.properties.view;
+  const { view, product_line } = inputSchema.properties;
+  if (product_line) Object.assign(product_line, { enum: CATALOG_LINES.map(item => item.code) });
   if (view) Object.assign(view, { enum: ARCHITECTURE_VIEWS.map(item => item.view) });
 }
 export const toolDefinitions = definitions;

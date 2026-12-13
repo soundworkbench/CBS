@@ -170,7 +170,7 @@ it('validates current targets, reviews, freezes, reopens and preserves publicati
     { operation: 'annual_submit', revision: 6, previous: 'draft', current: 'in_review', reason: null, actor: '1' },
     { operation: 'annual_approve', revision: 7, previous: 'in_review', current: 'locked', reason: null, actor: '2' },
   ]);
-}, 30_000);
+});
 
 it('blocks a new path with an unsupported ordinary revenue amount and missing gross profit', async () => {
   await reconcileTarget();

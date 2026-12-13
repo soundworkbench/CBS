@@ -296,8 +296,8 @@ it('links the same direct and one-intermediate SAP CBBs in the model drawer and 
     CREATE TABLE bom_fixture.ont_product_models (entity_id uuid, planning_node_key text, model_code text, sap_code text);
     INSERT INTO bom_fixture.ont_product_models VALUES ('20000000-0000-0000-0000-000000000001','M','M-1','FIN');
     CREATE TABLE bom_fixture.rd_plm_parts (sap_code text, name text, product_type text, data_source text);
-    INSERT INTO bom_fixture.rd_plm_parts VALUES ('FIN','成品','9001','sap_live'), ('OTHER','另一个成品','9001','sap_live'),
-      ('DIR','直连部件','9006','sap_live'), ('IND','穿透部件','9006','sap_live'), ('UNRELATED','其他部件','9006','sap_live');
+    INSERT INTO bom_fixture.rd_plm_parts VALUES ('FIN','成品','FINISHED','sap_live'), ('OTHER','另一个成品','FINISHED','sap_live'),
+      ('DIR','直连部件','STRUCTURE','sap_live'), ('IND','穿透部件','STRUCTURE','sap_live'), ('UNRELATED','其他部件','STRUCTURE','sap_live');
     CREATE TABLE bom_fixture.rd_plm_bom_rows
       (parent_material text, child_material text, sap_code text, bom_key text, product_id text, data_source text);
     INSERT INTO bom_fixture.rd_plm_bom_rows VALUES
