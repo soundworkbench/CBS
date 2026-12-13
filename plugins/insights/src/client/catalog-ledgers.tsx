@@ -4,9 +4,9 @@ import React from 'react';
 import { Exhibitions } from './exhibitions';
 import { formatCompanyMetric, regionLabels, relationLabels, tenderDaysLeft, tenderLabels, tenderStage, type CatalogFacet } from '../shared/catalog';
 import { stringValue } from '../shared/reader';
-import { beijingTime, compactDate, display, InsightsRuntime, request, useLocation, useOptimisticAction, useRead, type InsightsRow, type Page } from './api';
-import { CatalogSearch, FacetChips, Initial, Segments, ViewTabs } from './catalog-ui';
-import { ActionIcon, BrandMark, Detail, detailLink, formatBudget, Pager, ResultState, rowTitle, ShareButton, TenderBudget } from './components';
+import { beijingTime, compactDate, display, InsightsRuntime, request, useOptimisticAction, useRead, type InsightsRow, type Page } from './api';
+import { CatalogToolbar, FacetChips, Initial, Segments, ViewTabs } from './catalog-ui';
+import { ActionIcon, BrandMark, Detail, detailLink, formatBudget, pageControls, Pager, ResultState, rowTitle, ShareButton, TenderBudget } from './components';
 
 import { companyRevenue, countryLabel } from '../shared/localized-values';
 
@@ -80,8 +80,6 @@ function CompanyModels({ row }: { row: InsightsRow }) {
 }
 
 export function Companies({ params, exhibitions }: { params: URLSearchParams; exhibitions: boolean }) {
-  const { navigate } = useLocation();
-  const showTab = (path: string) => navigate ? navigate(path) : window.location.assign(path);
   const [query, setQuery] = React.useState('');
   const [page, setPage] = React.useState(1);
   const [table, setTable] = React.useState(false);
@@ -101,19 +99,19 @@ export function Companies({ params, exhibitions }: { params: URLSearchParams; ex
   React.useEffect(() => { if (result.value) setFacets(result.value.companyFacets); }, [result.value]);
   const filter = (name: keyof typeof filters) => (value: string) => { setFilters((current) => ({ ...current, [name]: value })); setPage(1); };
 
+  if (exhibitions) return <Exhibitions sourceId={params.get('sourceId')} />;
   return <div className="sw-data-table cry-ins-catalog">
-    <div className="sw-table-toolbar">
-      <Segments label="公司与展会" value={exhibitions ? 'exhibitions' : 'companies'}
-        options={[{ code: 'companies', label: '公司库' }, { code: 'exhibitions', label: '展会日历' }]}
-        onChange={(value) => showTab('/insights/' + value)} />
-      {!exhibitions && <CatalogSearch placeholder="搜索企业名称" onSearch={(value) => { setQuery(value); setPage(1); }} />}
-    </div>
-    {exhibitions ? <Exhibitions sourceId={params.get('sourceId')} /> : <div className="cry-ins-catalog-columns">
+    <CatalogToolbar placeholder="搜索企业名称" initialQuery={query} onSearch={(value) => { setQuery(value); setPage(1); }}
+      filters={<Label className="cry-ins-inline-label">排序<Select label="排序" value={sort} onValueChange={(value) => { setSort(value); setPage(1); }}
+        options={[{ value: 'recent', label: '最近动态' }, { value: 'models', label: '机型数' }, { value: 'name', label: '名称' }]} /></Label>}
+      actions={<ViewTabs label="公司库视图" table={table} change={(value) => { setTable(value); setPage(1); }} />}
+      {...pageControls(result.value, setPage, '家')} />
+    <div className="cry-ins-catalog-columns">
       <section className="cry-ins-records" aria-label="对标企业列表">
-        <ResultState {...result} empty={!table && result.value?.total === 0} />
-        <ResultState error={direct.error} />
-        {result.value && <>
-          {table ? <WorkbenchDataTable label="对标企业" rows={result.value.items} rowKey={row => row.id} pagination={null}
+        <ResultState {...result} empty={result.value?.total === 0} />
+        <ResultState {...direct} empty={direct.value?.items.length === 0} />
+        {result.value && result.value.items.length > 0 && (table ?
+          <WorkbenchDataTable label="对标企业" rows={result.value.items} rowKey={row => row.id} pagination={null}
             columns={[
               { key: 'company', header: '企业', cell: row => <Button variant="ghost" className="cry-ins-link-button"
                 onClick={() => setSource(row.sourceId)}>{rowTitle(row)}</Button> },
@@ -123,22 +121,17 @@ export function Companies({ params, exhibitions }: { params: URLSearchParams; ex
               { key: 'headcount', header: '员工数', cell: row => <span className="cry-ins-nowrap">{formatCompanyMetric(row.payload.headcount)}</span> },
               { key: 'activity', header: '近 3 月动态', cell: row => row.activity?.count },
               { key: 'products', header: '机型数', cell: row => row.productCount },
-            ]} /> : result.value.items.map((row) => <CompanyCard key={row.id} row={row} open={() => setSource(row.sourceId)} />)}
-          <Pager page={result.value} setPage={setPage} />
-        </>}
+            ]} /> : result.value.items.map((row) => <CompanyCard key={row.id} row={row} open={() => setSource(row.sourceId)} />))}
       </section>
       <aside className="sw-card sw-form-card sw-form-grid cry-ins-panel cry-ins-catalog-filter" aria-label="筛选对标企业">
-        <h2>筛选 <small>{result.value ? result.value.total + ' 家' : ''}</small></h2>
+        <h2>筛选</h2>
         <FacetChips label="关系" options={relationOptions} value={filters.relation} onChange={filter('relation')} />
         <FacetChips label="区域" options={regionOptions} value={filters.region} onChange={filter('region')} />
         <FacetChips label="应用市场" options={facets?.markets ?? []} value={filters.market} onChange={filter('market')} />
         <FacetChips label="产品线" options={facets?.lines ?? []} value={filters.line} onChange={filter('line')} />
-        <ViewTabs label="公司库视图" table={table} change={(value) => { setTable(value); setPage(1); }} />
-        <Label>排序<Select label="排序" value={sort} onValueChange={(value) => { setSort(value); setPage(1); }}
-          options={[{ value: 'recent', label: '最近动态' }, { value: 'models', label: '机型数' }, { value: 'name', label: '名称' }]} /></Label>
       </aside>
-    </div>}
-    {!exhibitions && detail && <Detail key={detail.id} row={detail} close={() => setSource('')}>
+    </div>
+    {detail && <Detail key={detail.id} row={detail} close={() => setSource('')}>
       <CompanyMetrics row={detail} details /><CompanyModels row={detail} /><CompanyNews row={detail} />
     </Detail>}
   </div>;
@@ -213,30 +206,27 @@ export function Tenders({ params }: { params: URLSearchParams }) {
   const changeStatus = (value: string) => { setStatus(value || 'all'); setPage(1); };
 
   return <div className="sw-data-table cry-ins-catalog">
-    <div className="sw-table-toolbar">
-      <Segments label="招投标状态分栏" value={status} onChange={changeStatus}
-        options={Object.entries(tenderLabels).map(([code, label]) => ({
-          code, label: <>{label}{facets && <small>{facets.stages[code as keyof typeof tenderLabels]}</small>}</>,
-        }))} />
-      <Label className="cry-ins-checkbox cry-ins-relevance">
-        <Switch checked={relevant} onCheckedChange={(checked) => { setRelevant(checked); setPage(1); }} />
-        只看与{organization.shortName}相关
-      </Label>
-      <CatalogSearch placeholder="搜索标题或采购机构" onSearch={(value) => { setQuery(value); setPage(1); }} />
-    </div>
+    <CatalogToolbar placeholder="搜索标题或采购机构" onSearch={(value) => { setQuery(value); setPage(1); }}
+      {...pageControls(result.value, setPage)} filters={<>
+        <Segments label="招投标状态分栏" value={status} onChange={changeStatus}
+          options={Object.entries(tenderLabels).map(([code, label]) => ({
+            code, label: <>{label}{facets && <small>{facets.stages[code as keyof typeof tenderLabels]}</small>}</>,
+          }))} />
+        <Label className="cry-ins-checkbox cry-ins-relevance">
+          <Switch checked={relevant} onCheckedChange={(checked) => { setRelevant(checked); setPage(1); }} />
+          只看与{organization.shortName}相关
+        </Label>
+      </>} />
     <div className="cry-ins-catalog-columns">
       <section className="cry-ins-records" aria-label="招投标线索列表">
         <ResultState {...result} empty={result.value?.total === 0} />
-        <ResultState loading={detail.loading} error={detail.error} />
-        {result.value && <>
-          {result.value.items.map((row) => <TenderCard key={row.id} row={row}
-            open={(conversion = false) => setOpen({ sourceId: row.sourceId, conversion })}
-            update={() => setRefresh((current) => current + 1)} />)}
-          <Pager page={result.value} setPage={setPage} />
-        </>}
+        <ResultState {...detail} empty={detail.value?.items.length === 0} />
+        {result.value?.items.map((row) => <TenderCard key={row.id} row={row}
+          open={(conversion = false) => setOpen({ sourceId: row.sourceId, conversion })}
+          update={() => setRefresh((current) => current + 1)} />)}
       </section>
       <aside className="sw-card sw-form-card sw-form-grid cry-ins-panel cry-ins-catalog-filter" aria-label="筛选招投标线索">
-        <h2>筛选 <small>{result.value ? result.value.total + ' 条' : ''}</small></h2>
+        <h2>筛选</h2>
         <FacetChips label="地区" options={regionOptions} value={filters.region} onChange={filter('region')} />
         <FacetChips label="状态" options={statusOptions} value={status} onChange={changeStatus} />
         <FacetChips label="行业" options={facets?.industries ?? []} value={filters.industry} onChange={filter('industry')} />

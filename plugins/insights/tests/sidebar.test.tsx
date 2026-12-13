@@ -125,6 +125,11 @@ describe('Insights in the shared shell', () => {
       expect(element.querySelectorAll('h1')).toHaveLength(1);
       expect(element.querySelector('.sw-page-shell > .sw-page-header h1')?.textContent).toBe(label);
       expect(element.querySelector('.cry-ins-preview, .cry-ins-sidebar, .sw-topbar, .sw-search-trigger, .sw-breadcrumb, [role=banner], dialog')).toBeNull();
+      if (path !== '/insights' && !path.includes('/settings/')) {
+        const toolbar = element.querySelector('[data-slot="table-toolbar"]');
+        expect(toolbar?.querySelector('input[type="search"]')).toBeTruthy();
+        expect(toolbar?.querySelector('.sw-table-actions button')).toBeTruthy();
+      }
       if (!path.includes('/settings/')) {
         expect(element.querySelector('a[href*="/settings/"], a[href*="manage=1"]')).toBeNull();
         expect(element.textContent).not.toContain('立即同步');

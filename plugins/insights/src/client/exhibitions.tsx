@@ -7,7 +7,7 @@ import { countryLabel } from '../shared/localized-values';
 import { stringValue } from '../shared/reader';
 import { useRead, type InsightsRow } from './api';
 import { Chart } from './chart';
-import { CatalogSearch, FacetChips, Segments } from './catalog-ui';
+import { CatalogToolbar, FacetChips, Segments } from './catalog-ui';
 import { Detail, detailLink, ExternalLink, ResultState, rowTitle, ShareButton } from './components';
 
 type Exhibition = InsightsRow & {
@@ -181,12 +181,11 @@ export function Exhibitions({ sourceId }: { sourceId: string | null }) {
   const all = result.value?.items ?? [];
   const shown = [...groups.values()].reduce((count, rows) => count + rows.length, 0);
   return <div className="sw-data-table cry-ins-calendar">
-    <div className="sw-table-toolbar">
-      <Segments label="展会日期" value={past ? 'past' : 'upcoming'}
+    <CatalogToolbar placeholder="搜索展会、城市或场馆" onSearch={setQuery}
+      summary={result.value && `共 ${shown} 场 · ${groups.size} 个月`}
+      filters={<Segments label="展会日期" value={past ? 'past' : 'upcoming'}
         options={[{ code: 'upcoming', label: '即将举办' }, { code: 'past', label: '往届' }]}
-        onChange={(value) => setPast(value === 'past')} />
-      <CatalogSearch placeholder="搜索展会、城市或场馆" onSearch={setQuery} />
-    </div>
+        onChange={(value) => setPast(value === 'past')} />} />
     <div className="cry-ins-catalog-columns">
       <section className="cry-ins-records" aria-label="展会日历">
         <ResultState {...result} empty={Boolean(result.value && !groups.size)} />
@@ -197,7 +196,7 @@ export function Exhibitions({ sourceId }: { sourceId: string | null }) {
       </section>
       <aside className="cry-ins-records" aria-label="筛选展会与趋势">
         <section className="sw-card sw-form-card sw-form-grid cry-ins-panel">
-          <h2>筛选展会 <small>{shown} 场</small></h2>
+          <h2>筛选展会</h2>
           <FacetChips label="地区" options={Object.entries(regionLabels).map(([code, label]) => ({ code, label, count: 0 }))} value={region} onChange={setRegion} />
           <FacetChips label="产品线" options={facets(all, (row) => row.lines)} value={line} onChange={setLine} />
           <FacetChips label="公司" options={facets(all, (row) => row.participants.map(({ filterKey, name }) => ({ id: filterKey, name })))} value={company} onChange={setCompany} limit={8} />

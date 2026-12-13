@@ -166,21 +166,34 @@ export function ShareButton({ row, compact = false }: { row: InsightsRow; compac
   </>;
 }
 
-export function ResultState({ loading, error, empty = false }: { loading?: boolean; error?: string; empty?: boolean }) {
+export function ResultState({ loading, error, empty = false, emptyTitle = '暂无匹配记录', description }: {
+  loading?: boolean; error?: string; empty?: boolean; emptyTitle?: string; description?: string;
+}) {
   if (error) return <Alert variant="destructive" className={error === forbiddenMessage ? 'sw-forbidden' : undefined}>{error}</Alert>;
   if (loading) return <div role="status" aria-label="正在读取数据" aria-busy="true"><Skeleton /><Skeleton /><Skeleton /></div>;
-  if (empty) return <EmptyState title="暂无匹配记录" />;
+  if (empty) return <EmptyState title={emptyTitle} description={description} />;
   return null;
 }
 
-export function Pager({ page, setPage }: { page: Page<unknown>; setPage(page: number): void }) {
+type PageInfo = Pick<Page<unknown>, 'total' | 'page' | 'pageSize'>;
+export function pageControls(page: PageInfo | undefined, setPage: (page: number) => void, unit = '条') {
+  if (!page) return {};
   const max = Math.max(1, Math.ceil(page.total / page.pageSize));
-  return <div className="cry-ins-toolbar cry-ins-pager">
-    <span>共 {page.total} 条 · {max} 页</span>
-    <WorkbenchPagination label="分页" previous="上一页" next="下一页" pageSize={page.pageSize}
+  return {
+    summary: `共 ${page.total.toLocaleString('zh-CN')} ${unit} · ${max} 页`,
+    pagination: max > 1 && <WorkbenchPagination label="分页" previous="上一页" next="下一页" pageSize={page.pageSize}
       offset={(page.page - 1) * page.pageSize} nextOffset={page.page < max ? page.page * page.pageSize : null}
-      onChange={offset => setPage(Math.floor(offset / page.pageSize) + 1)} />
-  </div>;
+      onChange={offset => setPage(Math.floor(offset / page.pageSize) + 1)} />,
+  };
+}
+
+export function Pager({ page, setPage }: { page: PageInfo; setPage(page: number): void }) {
+  const { summary, pagination } = pageControls(page, setPage);
+  return <div className="cry-ins-toolbar cry-ins-pager"><span>{summary}</span>{pagination}</div>;
+}
+
+export function ActionLink({ href, children }: React.PropsWithChildren<{ href: string }>) {
+  return <a data-slot="button" data-variant="outline" data-size="sm" href={href}>{children}</a>;
 }
 
 export function RowList({ rows, open }: { rows: InsightsRow[]; open(row: InsightsRow): void }) {

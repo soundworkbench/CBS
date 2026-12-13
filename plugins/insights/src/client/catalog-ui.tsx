@@ -1,16 +1,19 @@
-import { Button, Input, Tabs, TabsList, TabsTrigger } from '@soundworkbench/workbench-kit';
+import { Button, Tabs, TabsList, TabsTrigger, WorkbenchDataTableToolbar, type WorkbenchDataTableToolbarProps } from '@soundworkbench/workbench-kit';
 import React from 'react';
 import type { CatalogFacet } from '../shared/catalog';
 
-export function CatalogSearch({ placeholder, onSearch }: { placeholder: string; onSearch(value: string): void }) {
-  const [term, setTerm] = React.useState('');
-  return <form className="cry-ins-toolbar cry-ins-catalog-search" onSubmit={(event) => {
+export function CatalogToolbar({ placeholder, initialQuery = '', onSearch, actions, ...toolbar }: Omit<WorkbenchDataTableToolbarProps, 'search'> & {
+  placeholder: string; initialQuery?: string; onSearch(value: string): void;
+}) {
+  const [term, setTerm] = React.useState(initialQuery);
+  return <form role="search" aria-label={placeholder} onSubmit={(event) => {
     event.preventDefault();
     onSearch(term.trim());
   }}>
-    <Input type="search" aria-label={placeholder} value={term} maxLength={120} placeholder={placeholder}
-      onChange={(event) => { setTerm(event.target.value); if (!event.target.value) onSearch(''); }} />
-    <Button variant="outline" type="submit">搜索</Button>
+    <WorkbenchDataTableToolbar {...toolbar} search={{
+      'aria-label': placeholder, placeholder, value: term, maxLength: 120,
+      onChange: (event) => { setTerm(event.target.value); if (!event.target.value) onSearch(''); },
+    }} actions={<>{actions}<Button variant="outline" type="submit">搜索</Button></>} />
   </form>;
 }
 

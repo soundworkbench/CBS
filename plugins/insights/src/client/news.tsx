@@ -1,4 +1,4 @@
-import { Badge, Button, EmptyState, Input, Label, Popover, PopoverContent, PopoverTrigger, Switch } from '@soundworkbench/workbench-kit';
+import { Badge, Button, Label, Popover, PopoverContent, PopoverTrigger, Switch, WorkbenchDataTableToolbar } from '@soundworkbench/workbench-kit';
 import React from 'react';
 import type { DigestArchive } from '../shared/digests';
 import {
@@ -6,7 +6,7 @@ import {
   type Channel, type FollowTarget, type ReaderTab,
 } from '../shared/reader';
 import { beijingTime, InsightsRuntime, request, useOptimisticAction, useRead, type InsightsRow, type Page } from './api';
-import { ActionIcon, BrandMark, Detail, ExternalLink, Pager, ResultState, rowTitle, ShareButton, StoryCover } from './components';
+import { ActionIcon, ActionLink, BrandMark, Detail, ExternalLink, pageControls, ResultState, rowTitle, ShareButton, StoryCover } from './components';
 import { Segments } from './catalog-ui';
 
 type StoryReference = { sourceId: string; title: string; source: string; publishedAt: string };
@@ -88,9 +88,8 @@ export function DigestPreview({ overview = false }: { overview?: boolean }) {
   if (overview && !issue?.highlights_json.length) return null;
   const heading = overview ? (issue?.edition_key.endsWith(beijingTime(new Date().toISOString()).slice(0, 10)) ? '今日要点' : '最新要点') : '情报日报';
   return <section className={`sw-card cry-ins-digest-teaser ${overview ? 'cry-ins-panel' : 'cry-ins-reader-panel'}`} aria-label={heading}>
-    <div className="cry-ins-reader-heading"><h2>{heading}</h2><a href="/insights/digests">完整日报 ›</a></div>
-    <ResultState {...result} />
-    {!issue && result.value && <EmptyState title="暂无已收录日报" />}
+    <div className="cry-ins-reader-heading"><h2>{heading}</h2><ActionLink href="/insights/digests">完整日报 ›</ActionLink></div>
+    <ResultState {...result} empty={!issue && Boolean(result.value)} emptyTitle="暂无已收录日报" />
     {issue && <>
       <p className="cry-ins-reading-meta">{issue.period_label} · 共 {issue.item_count} 条</p>
       <ol>{issue.highlights_json.slice(0, 3).map(({ title }, index) => <li key={index}>{title}</li>)}</ol>
@@ -98,35 +97,13 @@ export function DigestPreview({ overview = false }: { overview?: boolean }) {
   </section>;
 }
 
-function ReaderFilters({ filter, change, total }: {
+function ReaderFilters({ filter, change }: {
   filter: { channel: Channel | ''; category: string; q: string };
   change: (values: Partial<typeof filter>) => void;
-  total?: number;
 }) {
-  const [keyword, setKeyword] = React.useState(filter.q);
-  const [composing, setComposing] = React.useState(false);
-  const query = keyword.trim();
-  React.useEffect(() => {
-    if (composing || query === filter.q) return;
-    const timer = window.setTimeout(() => change({ q: query }), 250);
-    return () => window.clearTimeout(timer);
-  }, [change, composing, filter.q, query]);
-
   return <details className="sw-card sw-form-card cry-ins-reader-panel cry-ins-reader-filters" open={typeof window === 'undefined' || window.innerWidth >= 1200}>
-    <summary><h2>多维筛选</h2>{total !== undefined && <span>{total.toLocaleString('zh-CN')} 条</span>}</summary>
+    <summary><h2>多维筛选</h2></summary>
     <div className="sw-form-grid cry-ins-filter-content">
-      <form onSubmit={(event) => {
-        event.preventDefault();
-        if (!composing && query !== filter.q) change({ q: query });
-      }}>
-        <Label>
-          <span className="cry-ins-sr-only">关键词</span>
-          <Input type="search" value={keyword} maxLength={120} placeholder="搜索动态"
-            onChange={(event) => setKeyword(event.currentTarget.value)}
-            onCompositionStart={() => setComposing(true)}
-            onCompositionEnd={(event) => { setKeyword(event.currentTarget.value); setComposing(false); }} />
-        </Label>
-      </form>
       <fieldset><legend>来源渠道</legend><div className="cry-ins-chips">
         {(Object.entries(channels) as [Channel, string][]).map(([key, label]) => <Button variant="outline"
           aria-pressed={filter.channel === key} key={key} onClick={() => change({ channel: filter.channel === key ? '' : key })}>{label}</Button>)}
@@ -137,10 +114,6 @@ function ReaderFilters({ filter, change, total }: {
             onClick={() => change({ category: categoryKey(filter.category) === key ? '' : key })}>{name}</Button>)}
         </div>
       </fieldset>)}
-      {(filter.channel || filter.category || keyword || filter.q) && <Button variant="ghost" className="cry-ins-link-button" onClick={() => {
-        setKeyword('');
-        change({ channel: '', category: '', q: '' });
-      }}>清除筛选</Button>}
     </div>
   </details>;
 }
@@ -187,6 +160,15 @@ export function News({ params }: { params: URLSearchParams }) {
     setPage(1);
     setFilters((current) => ({ ...current, ...values }));
   }, []);
+  const [keyword, setKeyword] = React.useState(filters.q);
+  const [composing, setComposing] = React.useState(false);
+  const query = keyword.trim();
+  React.useEffect(() => {
+    if (composing || query === filters.q) return;
+    const timer = window.setTimeout(() => changeFilters({ q: query }), 250);
+    return () => window.clearTimeout(timer);
+  }, [changeFilters, composing, filters.q, query]);
+
   const [refresh, setRefresh] = React.useState(0);
   const [detail, setDetail] = React.useState<NewsRow>();
   const [cluster, setCluster] = React.useState(false);
@@ -223,31 +205,43 @@ export function News({ params }: { params: URLSearchParams }) {
   }, [rows, result.value, page]);
 
   return <>
+    <form role="search" aria-label="搜索动态" onSubmit={(event) => {
+      event.preventDefault();
+      if (!composing && query !== filters.q) changeFilters({ q: query });
+    }}>
+      <WorkbenchDataTableToolbar search={{
+        'aria-label': '关键词', placeholder: '搜索动态', value: keyword, maxLength: 120,
+        onChange: (event) => setKeyword(event.currentTarget.value),
+        onCompositionStart: () => setComposing(true),
+        onCompositionEnd: (event) => { setKeyword(event.currentTarget.value); setComposing(false); },
+      }} filters={<>
+        <Segments label="资讯阅读范围" value={tab}
+          options={(Object.entries(readerTabs) as [ReaderTab, string][]).map(([code, label]) => ({ code, label }))}
+          onChange={(value) => { setTab(value); setPage(1); }} />
+        <Label className="cry-ins-checkbox"><Switch checked={cluster}
+          onCheckedChange={(checked) => { setCluster(checked); setPage(1); }} />按事件聚合</Label>
+      </>} actions={<>
+        {(filters.channel || filters.category || keyword || filters.q) && <Button variant="outline" onClick={() => {
+          setKeyword('');
+          changeFilters({ channel: '', category: '', q: '' });
+        }}>清除筛选</Button>}
+        <Button variant="outline" onClick={changed} disabled={result.loading}>刷新</Button>
+      </>} {...pageControls(result.value, setPage)} />
+    </form>
     <div className="cry-ins-reader">
-      <div className="sw-data-table cry-ins-reader-main">
-        <div className="sw-table-toolbar cry-ins-reader-controls">
-          <Segments label="资讯阅读范围" value={tab}
-            options={(Object.entries(readerTabs) as [ReaderTab, string][]).map(([code, label]) => ({ code, label }))}
-            onChange={(value) => { setTab(value); setPage(1); }} />
-          <Label className="cry-ins-checkbox"><Switch checked={cluster}
-            onCheckedChange={(checked) => { setCluster(checked); setPage(1); }} />按事件聚合</Label>
-          {sourceId && <a href="/insights/news">返回全部资讯</a>}
-        </div>
-        <div className="cry-ins-reader-feed">
-          <ResultState {...result} empty={Boolean(rows && !rows.length && tab !== 'following')} />
-          {tab === 'following' && rows?.length === 0 && <EmptyState title="暂无匹配动态" description="可调整筛选，或在右上角设置中修改关注偏好。" />}
-          {rows?.map((row) => <NewsCard key={row.id} row={row} open={openStory} changed={changed} />)}
-          {result.value && result.value.total > result.value.pageSize && <Pager page={result.value} setPage={setPage} />}
-        </div>
+      <div className="cry-ins-reader-feed">
+        <ResultState {...result} empty={rows?.length === 0}
+          description={tab === 'following' ? '可调整筛选，或在右上角设置中修改关注偏好。' : undefined} />
+        {rows?.map((row) => <NewsCard key={row.id} row={row} open={openStory} changed={changed} />)}
       </div>
       <aside className="cry-ins-reader-rail" aria-label="阅读栏、日报与筛选">
         {readingId && <div ref={readingPanel} className="cry-ins-reading-slot">
-          <ResultState {...read} />
+          <ResultState {...read} empty={read.value?.items.length === 0} />
           {reading && <ReadingPane key={reading.sourceId} row={reading} timeline={read.value?.timeline ?? []}
             open={openStory} review={() => setDetail(reading)} />}
         </div>}
         <DigestPreview />
-        <ReaderFilters filter={filters} total={result.value?.total} change={changeFilters} />
+        <ReaderFilters filter={filters} change={changeFilters} />
       </aside>
     </div>
     {detail && <Detail key={detail.id} row={rows?.find((item) => item.sourceId === detail.sourceId) ?? (reading?.sourceId === detail.sourceId ? reading : detail)} close={() => setDetail(undefined)} onChange={changed}>

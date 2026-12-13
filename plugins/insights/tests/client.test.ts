@@ -24,19 +24,21 @@ describe('ADR-0002 client', () => {
     const declarations = (selector: string) => rules.filter(([, selectors]) =>
       selectors.split(',').some((part) => part.trim() === selector)).map(([, , styles]) => styles).join('\n');
     const pressed = '.cry-ins-root .cry-ins-chips button[aria-pressed="true"]';
-    expect(declarations(pressed)).toContain('color: var(--cry-ins-accent);');
+    expect(declarations(pressed)).toContain('color: var(--primary);');
     const hovered = pressed + ':not(:disabled):hover';
     const hover = declarations(hovered);
-    expect(hover).toMatch(/background: color-mix\(in srgb, var\(--cry-ins-accent\) \d+%, var\(--cry-ins-panel\)\);/);
+    expect(hover).toMatch(/background: color-mix\(in srgb, var\(--primary\) \d+%, var\(--card\)\);/);
     expect(hover).toContain('filter: none;');
     expect(declarations(hovered + ' > small')).toContain('color: inherit;');
   });
 
-  it('keeps shell geometry and theme fallbacks local to the workbench', () => {
+  it('keeps shell geometry and uses shared semantic tokens for workbench cards', () => {
     expect(css).not.toMatch(/cry-ins-(sidebar|inset-nav|segment-indicator)/);
     expect(css).toMatch(/sw-stat-grid[^{}]*\{[^}]*repeat\(4, minmax\(0, 1fr\)\)/);
     expect(css).toMatch(/sw-page-shell[^{}]*\{[^}]*gap: 24px;[^}]*padding: 24px;/);
-    for (const token of ['--sw-accent', '--sw-border', '--sw-card', '--sw-fg']) expect(css).toContain('var(' + token);
+    for (const token of ['--primary', '--border', '--card', '--foreground', '--card-foreground', '--radius', '--shadow-card']) expect(css).toContain('var(' + token);
+    expect(css).not.toMatch(/--(?:cs|cry-ins|ins|sw)-/);
+    expect(css).toMatch(/\.sw-card\s*\{[^}]*border: 1px solid var\(--border\);[^}]*box-shadow: var\(--shadow-card\);/);
     expect(css).toContain('html.dark .cry-ins-root');
     expect(css).toContain('html[data-theme="dark"] .cry-ins-root');
   });

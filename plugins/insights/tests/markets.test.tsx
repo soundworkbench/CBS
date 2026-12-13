@@ -173,7 +173,8 @@ it('applies reader filter chips immediately and preserves global search paramete
     const keyword = element.querySelector<HTMLInputElement>('input[placeholder="搜索动态"]')!;
     expect(keyword.type).toBe('search');
     expect(keyword.value).toBe('声学');
-    expect(keyword.form!.querySelector('button')).toBeNull();
+    expect(keyword.form!.querySelector('button[type="submit"]')).toBeNull();
+    expect(keyword.closest('[data-slot="table-toolbar"]')?.querySelector('.sw-table-actions')?.contains(chip('清除筛选'))).toBe(true);
     expect(request).toHaveBeenCalledWith(expect.objectContaining({
       params: expect.objectContaining({ category: 'Supply_Chain', q: '声学', page: 1 }),
     }));
