@@ -21,6 +21,10 @@ export interface WorkbenchApi {
   viewer?(): ViewerScope | null;
 }
 
+// PlatformView can remount with a new API wrapper around the same host client.
+const hostCaches = new WeakMap<ApiClient, ReturnType<typeof createViewerCache<unknown>>>();
+const writes = new Set(['applyConflictAction', 'submitConflict', 'registerModel', 'reviseModel',
+  'registerCrosswalk', 'registerSkuLink', 'upsertEntity', 'upsertRelation', 'ingestBatch']);
 const firstPage = JSON.stringify({ offset: 0 });
 function cacheable(action: string, input: string) {
   if (action === 'listEntities') return input === JSON.stringify({ offset: 0, include_total: true });
@@ -30,7 +34,8 @@ function cacheable(action: string, input: string) {
 // Keep only the unfiltered landing pages. Never cache permissions,
 // confirmation requirements, write responses or audit data.
 export function usingHost(client: ApiClient, viewer: () => ViewerScope | null = () => null): WorkbenchApi {
-  const cache = createViewerCache<unknown>();
+  const cache = hostCaches.get(client) ?? createViewerCache<unknown>();
+  hostCaches.set(client, cache);
   return {
     viewer,
     peek<T>(action: string, input: string) {
@@ -59,10 +64,12 @@ export function usingHost(client: ApiClient, viewer: () => ViewerScope | null = 
           throw error;
         }
       }
+      const invalidate = scope && writes.has(action);
+      if (invalidate) cache.clear(scope);
       try {
         return await read();
       } finally {
-        if (scope && action === 'applyConflictAction') cache.clear(scope);
+        if (invalidate) cache.clear(scope);
       }
     },
   };

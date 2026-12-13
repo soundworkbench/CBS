@@ -23,7 +23,8 @@ type Row = Record<string, unknown>;
 const term = Symbol('keyword');
 function matching(rows: Row[], where: Row) {
   const keyword = (where as { [term]?: string })[term];
-  return rows.filter(row => Object.entries(where).every(([key, value]) => row[key] === value) &&
+  return rows.filter(row => Object.entries(where).every(([key, value]) =>
+    Array.isArray(value) ? value.includes(row[key]) : row[key] === value) &&
     (!keyword || [row.display_name, row.canonical_code].some(value => String(value).toLowerCase().includes(keyword))));
 }
 

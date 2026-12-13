@@ -42,6 +42,7 @@ export class PluginOntologyCoreClient extends Plugin {
     }
     this.app.router.add('ontology-workbench', { path: '/ontology-workbench', Component: OntologyWorkbenchPage });
     this.app.router.add('ontology-workbench:legacy', { path: '/ontology-workbench/*', Component: OntologyWorkbenchPage });
+    this.app.router.add('ontology-workbench:platform-root', { path: '/platform', Component: OntologyWorkbenchPage });
     this.app.router.add('ontology-workbench:platform', { path: '/platform/*', Component: OntologyWorkbenchPage });
     this.app.addComponents({ OntologyWorkbenchBlock });
   }

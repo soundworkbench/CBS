@@ -27,6 +27,11 @@ export function OntologyRoute({ api, locale }: { api: WorkbenchApi; locale?: str
     noViewer,
   );
   React.useEffect(() => registerPlatform(api, locale || organization.locale), [api, locale]);
+  // The shell publishes its initial viewer in a parent layout effect. Wait for
+  // that commit before choosing the root menu, but allow viewer-less embeds.
+  const [committed, setCommitted] = React.useState(false);
+  React.useEffect(() => { setCommitted(true); }, []);
+  if (!viewer && workbenchRegistry.viewerV1 && !committed) return null;
   const defaultTab = rootTabForViewer(viewer);
   const entityId = entityIdForPathname(location.pathname);
   const tab = ontologyTabForPathname(location.pathname, defaultTab);

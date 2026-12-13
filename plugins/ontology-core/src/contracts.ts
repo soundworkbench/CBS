@@ -70,11 +70,18 @@ export interface SyncRun {
   finished_at: string | null;
 }
 
+export interface Entity360Relation extends EntityRelation {
+  from_display_name: string | null;
+  from_canonical_code: string | null;
+  to_display_name: string | null;
+  to_canonical_code: string | null;
+}
+
 export interface Entity360 {
   entity: OntologyEntity;
   crosswalks: Crosswalk[];
-  outgoing_relations: EntityRelation[];
-  incoming_relations: EntityRelation[];
+  outgoing_relations: Entity360Relation[];
+  incoming_relations: Entity360Relation[];
   open_conflicts: Conflict[];
   recent_audit: AuditEntry[];
 }

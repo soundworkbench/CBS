@@ -43,8 +43,24 @@ export function browserRegistration(api: WorkbenchApi, locale: string): Workbenc
   };
 }
 
+export const refreshEvent = 'sw:workbench-refresh';
+
 export function registerPlatform(api: WorkbenchApi, locale: string) {
   if (!workbenchRegistry.getSnapshot().some(entry => entry.id === 'platform')) {
-    return workbenchRegistry.register(browserRegistration(api, locale));
+    const registration = browserRegistration(api, locale);
+    let unregister = workbenchRegistry.register(registration);
+    if (typeof window === 'undefined') return unregister;
+    // The shell recomputes browser pending adapters when registrations change.
+    // Bootstrap-owned counts must be refreshed by the host itself.
+    const refresh = (event: Event) => {
+      if ((event as CustomEvent).detail?.domain !== 'platform') return;
+      unregister();
+      unregister = workbenchRegistry.register(registration);
+    };
+    window.addEventListener(refreshEvent, refresh);
+    return () => {
+      window.removeEventListener(refreshEvent, refresh);
+      unregister();
+    };
   }
 }

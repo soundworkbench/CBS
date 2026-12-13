@@ -40,6 +40,8 @@ it.each([
   ['忽略误报', 'ignore_false_positive'],
 ])('applies %s through the same confirmation payload and refreshes the queue', async (label, action) => {
   const { store, call, view } = await open();
+  const refresh = vi.fn();
+  window.addEventListener('sw:workbench-refresh', refresh);
   await waitFor(() => expect((screen.getByRole('button', { name: '确认合并到已有实体' }) as HTMLButtonElement).disabled).toBe(false));
   if (action === 'create_master_entity') {
     fireEvent.change(screen.getByLabelText('标准码'), { target: { value: 'NEW-2' } });
@@ -49,6 +51,8 @@ it.each([
   fireEvent.click(button);
   fireEvent.click(button);
   await screen.findByText('决策已保存');
+  expect(refresh).toHaveBeenCalledTimes(1);
+  expect(refresh.mock.calls[0]?.[0].detail).toEqual({ domain: 'platform' });
   const payload = {
     id: assigned.id, lock_version: assigned.lock_version, statement_hash: assigned.statement_hash, transition: 'resolve',
     resolution_payload_json: {
@@ -68,6 +72,8 @@ it.each([
   fireEvent.click(screen.getByRole('button', { name: '撤销决议' }));
   fireEvent.click(screen.getByRole('button', { name: '确认提交' }));
   await waitFor(() => expect(store.tables.get(TABLE.conflicts)?.[0]?.state).toBe('assigned'));
+  await waitFor(() => expect(refresh).toHaveBeenCalledTimes(2));
+  window.removeEventListener('sw:workbench-refresh', refresh);
 });
 
 it('lets the assigned reviewer reject a submitted conflict with a reason and undo the rejection', async () => {
