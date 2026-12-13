@@ -33,3 +33,23 @@ export async function overview(query: Query): Promise<Overview> {
     support: entries.filter(({ scope }) => scope !== 'company' && scope !== 'product_line').map(withoutYears),
   };
 }
+
+// Only the actor-independent projection is shared. Each resource registration
+// owns its entry, and the route still checks membership on every request.
+export function createOverviewCache(query: Query) {
+  type Entry = { result: Promise<Overview>; expires: number };
+  let current: Entry | undefined;
+  return {
+    read() {
+      if (current && Date.now() < current.expires) return current.result;
+      const entry: Entry = { result: overview(query), expires: Infinity };
+      current = entry;
+      void entry.result.then(
+        () => { entry.expires = Date.now() + 30_000; },
+        () => { if (current === entry) current = undefined; },
+      );
+      return entry.result;
+    },
+    invalidate() { current = undefined; },
+  };
+}

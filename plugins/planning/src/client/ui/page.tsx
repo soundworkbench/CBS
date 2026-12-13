@@ -1,14 +1,5 @@
 import React from 'react';
 import { Button, Tabs, TabsList, TabsTrigger, TabsContent, WorkbenchDataTableToolbar, type WorkbenchDataTableToolbarProps } from '@soundworkbench/workbench-kit';
-import { Card } from './cards';
-
-export { WorkbenchPageHeader, Select, Input } from '@soundworkbench/workbench-kit/patterns';
-
-export function Metrics({ items }: { items: { label: string; value: React.ReactNode }[] }) {
-  return <div className="plan-metrics">
-    {items.map(({ label, value }) => <Card key={label} title={label}><strong>{value}</strong></Card>)}
-  </div>;
-}
 
 // Route changes stay real links so users can open a view in another tab.
 export function RouteTabs({ label, children }: React.PropsWithChildren<{ label: string }>) {
@@ -38,13 +29,11 @@ export type ToolbarProps = Pick<WorkbenchDataTableToolbarProps, 'filters' | 'sum
 
 export function DataTableToolbar({ label, value, onChange, placeholder, filters, onReset, summary, pagination, children }:
   React.PropsWithChildren<ToolbarProps>) {
-  return <div className="plan-table-toolbar" role="group" aria-label={label + '工具栏'}>
-    <WorkbenchDataTableToolbar search={{ 'aria-label': label, placeholder: placeholder ?? label, value,
+  return <WorkbenchDataTableToolbar className="plan-table-toolbar" search={{ 'aria-label': label, placeholder: placeholder ?? label, value,
       onChange: event => onChange(event.target.value) }}
-      filters={<>{filters}{(value || onReset) && <Button type="button" variant="ghost" onClick={() => {
+      filters={<>{filters}{(value || onReset) && <Button size="sm" type="button" variant="ghost" onClick={() => {
         onChange('');
         onReset?.();
       }}>重置</Button>}</>}
-      actions={children} summary={summary} pagination={pagination} />
-  </div>;
+      actions={children} summary={summary} pagination={pagination} />;
 }

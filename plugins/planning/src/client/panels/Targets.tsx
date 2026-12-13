@@ -7,49 +7,47 @@ import type { TargetTier } from '../../shared/legacy/target-tiers';
 import type { Targets as Data, Unit } from '../../shared/panels';
 import { DataState, useData } from '../api';
 import { amount, ChapterGrid } from '../ui/grid';
-import { Label, EmptyState, Input } from '@soundworkbench/workbench-kit';
+import { Label, EmptyState, Input, WorkbenchTrendChart } from '@soundworkbench/workbench-kit';
 
 const scenarios = ['compare', '达标', '挑战', 'simulation'] as const;
 type Scenario = typeof scenarios[number];
 
 function Trend({ data, scenario, pace }: { data: Data; scenario: Scenario; pace: number }) {
-  const options = useMemo(() => {
-    const datum = [...(data.actual?.revenue == null ? [] : [{ year: String(data.actual.year), actual: data.actual.revenue }]),
-      ...data.years.map((year) => {
-        const standard = data.tiers.find((item) => item.year === year && item.tier === '达标')?.amount;
-        const stretch = data.tiers.find((item) => item.year === year && item.tier === '挑战')?.amount;
-        const simulated = standard === undefined || stretch === undefined ? undefined : standard + (stretch - standard) * pace / 100;
-        return { year: String(year), standard, stretch, simulated };
-      })];
-    const name = (tier: TargetTier | '情景测算') => {
-      const points = data.tiers.filter((item) => tier === '情景测算' || item.tier === tier);
-      const labels = [points.some((item) => item.prefill) && '含预填', points.some((item) => item.proposed) && '含拟议'].filter(Boolean);
-      return labels.length ? tier + '（' + labels.join('、') + '）' : tier;
-    };
-    const visible = (tier: TargetTier) => scenario === 'compare' || scenario === tier;
-    const revenue = [data.actual?.revenue, ...datum.flatMap((point) => [
-      visible('达标') && 'standard' in point ? point.standard : undefined,
-      visible('挑战') && 'stretch' in point ? point.stretch : undefined,
-      scenario === 'simulation' && 'simulated' in point ? point.simulated : undefined,
-    ])].filter((value): value is number => typeof value === 'number' && Number.isFinite(value));
-    const low = Math.min(...revenue);
-    const high = Math.max(...revenue);
-    const padding = high === low ? Math.max(Math.abs(high) * 0.05, 1) : (high - low) * 0.1;
-    const min = low >= 0 ? Math.max(0, low - padding) : low - padding;
-    return {
-      data: datum,
-      series: [
-        ...(data.actual?.revenue != null ? [{ type: 'line', xKey: 'year', yKey: 'actual', yName: '基准年实际',
-          marker: { size: 8 } } as const] : []),
-        ...(visible('达标') ? [{ type: 'line', xKey: 'year', yKey: 'standard', yName: name('达标'), marker: { size: 5 } } as const] : []),
-        ...(scenario === 'simulation' ? [{ type: 'line', xKey: 'year', yKey: 'simulated', yName: name('情景测算'), marker: { size: 5 } } as const] : []),
-        ...(visible('挑战') ? [{ type: 'line', xKey: 'year', yKey: 'stretch', yName: name('挑战'), marker: { size: 5 }, lineDash: [6, 4] as number[] } as const] : []),
-      ],
-      axes: { x: { type: 'category' }, y: { type: 'number', title: { text: '万元' }, nice: false,
-        ...(revenue.length && { min, max: high + padding }) } },
-      legend: { position: 'bottom' }, animation: { enabled: false },
-    } satisfies AgCartesianChartOptions;
-  }, [data, scenario, pace]);
+  const points = useMemo(() => data.years.map(year => {
+    const standard = data.tiers.find(item => item.year === year && item.tier === '达标')?.amount;
+    const stretch = data.tiers.find(item => item.year === year && item.tier === '挑战')?.amount;
+    const simulated = standard === undefined || stretch === undefined ? undefined : standard + (stretch - standard) * pace / 100;
+    return { label: String(year), standard, stretch, simulated };
+  }), [data, pace]);
+  const name = (tier: TargetTier | '情景测算') => {
+    const tiers = data.tiers.filter(item => tier === '情景测算' || item.tier === tier);
+    const labels = [tiers.some(item => item.prefill) && '含预填', tiers.some(item => item.proposed) && '含拟议'].filter(Boolean);
+    return labels.length ? tier + '（' + labels.join('、') + '）' : tier;
+  };
+  const series = [
+    { key: 'standard', label: name('达标'), colorVar: '--chart-1', show: scenario === 'compare' || scenario === '达标' },
+    { key: 'stretch', label: name('挑战'), colorVar: '--chart-2', show: scenario === 'compare' || scenario === '挑战' },
+    { key: 'simulated', label: name('情景测算'), colorVar: '--chart-3', show: scenario === 'simulation' },
+  ] as const;
+  const active = series.filter(({ show, key }) => show && points.some(point => point[key] !== undefined));
+  // The lightweight chart treats absent values as zero. Keep gaps in sparse projections.
+  if (active.length && points.every(point => active.every(({ key }) => Number.isFinite(point[key])))) {
+    return <>
+      <p className="plan-muted">{active.length === 1 && active[0].label + ' · '}单位为万元</p>
+      <WorkbenchTrendChart type="line" label="三年收入目标图" data={points} series={active} formatValue={amount} />
+    </>;
+  }
+  const actual = data.actual?.revenue == null ? [] : [{ label: String(data.actual.year), actual: data.actual.revenue }];
+  const options: AgCartesianChartOptions = {
+    data: [...actual, ...points],
+    series: [
+      ...actual.map(() => ({ type: 'line' as const, xKey: 'label', yKey: 'actual', yName: '基准年实际', marker: { size: 8 } })),
+      ...active.map(({ key, label }) => ({ type: 'line' as const, xKey: 'label', yKey: key, yName: label,
+        marker: { size: 5 }, lineDash: key === 'stretch' ? [6, 4] : undefined })),
+    ],
+    axes: { x: { type: 'category' }, y: { type: 'number', title: { text: '万元' } } },
+    legend: { position: 'bottom' }, animation: { enabled: false },
+  };
   return <AgCharts options={options} />;
 }
 

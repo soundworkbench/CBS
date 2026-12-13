@@ -1,8 +1,6 @@
 import React, { useId, useState } from 'react';
-import { Select } from '../ui/page';
-import { Alert, EmptyState, Textarea, Button } from '@soundworkbench/workbench-kit';
-import { PlanningList } from '../ui/list';
-import { Card, StatusBadge } from '../ui/cards';
+import { Select, Badge, Alert, WorkbenchDataTable, EmptyState, Textarea, Button } from '@soundworkbench/workbench-kit';
+import { Card } from '../ui/cards';
 import type { AnnualOperation, AnnualView, ReviewSummary } from '../../shared/annual-review';
 import { DataState, errorMessage, useData, usePlanningApi } from '../api';
 import { Dialog, DialogClose } from '../ui/dialog';
@@ -31,14 +29,15 @@ function ReviewDetails({ summary }: { summary: ReviewSummary }) {
     </details>}
     {summary.differences.length > 0 && <details open>
       <summary>跨线目标对账（万元）</summary>
-      <PlanningList label="跨线目标对账" rows={summary.differences} numeric
+      <div className="plan-numeric-table"><WorkbenchDataTable label="跨线目标对账" searchPlaceholder="搜索跨线目标对账"
+        facets={[{ key: 'year', label: '年度' }]} rows={summary.differences}
         rowKey={row => row.line + ':' + row.year} columns={[
           { key: 'name', header: '单元', cell: row => row.name },
-          { key: 'year', header: '年度', filterable: true, cell: row => row.year },
+          { key: 'year', header: '年度', cell: row => row.year },
           { key: 'target', header: '达标目标', cell: row => money(row.target) },
           { key: 'total', header: '合计', cell: row => money(row.total) },
           { key: 'difference', header: '差额', cell: row => money(row.difference) },
-        ]} />
+        ]} /></div>
     </details>}
   </>;
 }
@@ -83,7 +82,7 @@ function TransitionDialog({ line, state, operation, container, close, onApplied 
       {error && <Alert variant="destructive">{error}</Alert>}
       <div className="plan-controls">
         <DialogClose disabled={working}>关闭</DialogClose>
-        <Button variant="default" type="submit" disabled={working || cannotSubmit || (needsReason && !reason.trim())}>
+        <Button size="sm" variant="default" type="submit" disabled={working || cannotSubmit || (needsReason && !reason.trim())}>
           {working ? '正在处理…' : actions[operation]}
         </Button>
       </div>
@@ -133,20 +132,20 @@ export function AnnualReview({ line, container, onTransition, compact = false }:
   const [history, setHistory] = useState(false);
   return <DataState load={load}>{(state) => {
     const status = <>
-      <StatusBadge status={state.status === 'in_review' ? 'warning' : state.status === 'draft' ? 'offline' : 'online'}>
+      <Badge variant="outline" data-tone={state.status === 'in_review' ? 'warning' : state.status === 'draft' ? 'offline' : 'online'}>
         {annualStatusLabels[state.status]}
-      </StatusBadge>
+      </Badge>
       {state.version > 0 && <span>已发布版本 {state.version}</span>}
     </>;
     const tools = <>
-      {state.canSubmit && <Button variant="default" onClick={() => setOperation('submit')}>{actions.submit}</Button>}
+      {state.canSubmit && <Button size="sm" variant="default" onClick={() => setOperation('submit')}>{actions.submit}</Button>}
       {state.canReview && <>
-        <Button variant="outline" onClick={() => setOperation('return')}>{actions.return}</Button>
-        <Button variant="default" onClick={() => setOperation('approve')}>{actions.approve}</Button>
+        <Button size="sm" variant="outline" onClick={() => setOperation('return')}>{actions.return}</Button>
+        <Button size="sm" variant="default" onClick={() => setOperation('approve')}>{actions.approve}</Button>
       </>}
-      {state.canReopen && <Button variant="outline" onClick={() => setOperation('reopen')}>{actions.reopen}</Button>}
+      {state.canReopen && <Button size="sm" variant="outline" onClick={() => setOperation('reopen')}>{actions.reopen}</Button>}
     </>;
-    const historyButton = <Button variant="outline" onClick={() => setHistory(true)}>发布历史</Button>;
+    const historyButton = <Button size="sm" variant="outline" onClick={() => setHistory(true)}>发布历史</Button>;
     const details = <>
       {state.reason && <p className="plan-muted">流转原因 · {state.reason}</p>}
       {state.status === 'in_review' && state.summary && <ReviewDetails summary={state.summary} />}

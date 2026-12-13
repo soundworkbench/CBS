@@ -2,6 +2,7 @@ import { useSyncExternalStore } from 'react';
 import { workbenchRegistry, type PlanningViewer } from '../shared/shell/browser-registry';
 import { mcpSettingsPath, planningPath } from '../shared/workbench';
 import { CATALOG_LINES } from '../shared/legacy/catalog-version';
+import { categories } from './budget-categories';
 import { planningApi, type HostApiClient } from './api';
 import { ArchitecturePanel, BudgetPanel, MarketsPanel, MaterialMarkdown, ProductsPanel, TargetsPanel } from './chunks';
 
@@ -25,8 +26,15 @@ export async function prefetchPlanning(client: HostApiClient, path: string) {
   const viewer = workbenchRegistry.viewerV1?.getSnapshot();
   if (!viewer || !planningAccess(viewer) || !viewer.permissions.includes(path)) return;
   const api = planningApi(client, viewer);
-  switch (path) {
-    case planningPath: await api.read('overview', undefined); break;
+  // Hovering a directory warms the same first child as clicking it.
+  const destination = path.replace(/\/$/, '');
+  if (!viewer.permissions.includes(destination)) return;
+  switch (destination) {
+    case planningPath: {
+      const { company } = await api.read('overview', undefined);
+      if (company) await api.read('annualState', { line: company.id });
+      break;
+    }
     case planningPath + '?tab=my': await api.read('annualMy', undefined); break;
     case planningPath + '?tab=comparison': await api.read('targetComparison', undefined); break;
     case planningPath + '?tab=materials':
@@ -44,10 +52,18 @@ export async function prefetchPlanning(client: HostApiClient, path: string) {
     case planningPath + '/targets':
     case planningPath + '/growth':
     case planningPath + '/budget': {
-      const action = path === planningPath + '/targets' ? 'targets' : path === planningPath + '/budget' ? 'budget' : 'growth';
-      const [units] = await Promise.all([api.read('units', undefined),
-        action === 'targets' ? TargetsPanel.preload() : action === 'budget' ? BudgetPanel.preload() : undefined]);
-      if (units[0]) await api.read(action, { line: units[0].id });
+      const targets = destination === planningPath + '/targets';
+      const budget = destination === planningPath + '/budget';
+      async function loadUnit() {
+        const [unit] = await api.read('units', undefined);
+        if (!unit) return;
+        const line = unit.id;
+        if (!budget) return api.read(targets ? 'targets' : 'growth', { line });
+        const data = await api.read('budget', { line });
+        const first = data.sections.find(section => categories[0].matches.test(section.title));
+        if (first) await api.read('chapter', { line, section: first.number });
+      }
+      await Promise.all([loadUnit(), targets ? TargetsPanel.preload() : budget ? BudgetPanel.preload() : undefined]);
     }
   }
 }

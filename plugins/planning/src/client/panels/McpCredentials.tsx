@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
-import { Input, WorkbenchPageHeader } from '../ui/page';
-import { Label, Alert, EmptyState, Badge, Button, Checkbox, AlertDialog, AlertDialogTrigger, AlertDialogContent, AlertDialogTitle,
+import { Input, WorkbenchPageHeader, Label, Alert, EmptyState, Badge, Button, Checkbox, AlertDialog, AlertDialogTrigger, AlertDialogContent, AlertDialogTitle,
   AlertDialogDescription, AlertDialogFooter, AlertDialogAction, AlertDialogCancel, Toaster, toast } from '@soundworkbench/workbench-kit';
 import { Card } from '../ui/cards';
 import { useData, DataState, usePlanningApi, errorMessage } from '../api';

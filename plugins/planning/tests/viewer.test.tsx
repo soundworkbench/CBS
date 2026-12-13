@@ -129,3 +129,50 @@ it('shows a Chinese network message and silently handles a canceled retry', asyn
   expect(errorMessage({ response: { status: 500, data: { errors: [{ message: 'canceled' }] } } })).toBe('请求失败，请重试');
   expect(errorMessage({ response: { status: 409, data: { errors: [{ message: '修订冲突' }] } } })).toBe('修订冲突');
 });
+
+it('warms every permitted sidebar destination, including the budget chapter, for one login only', async () => {
+  const login = scope('shared');
+  const paths = planningDomain.menus.flatMap(item =>
+    'children' in item ? [item.path, ...item.children.map(child => child.path)] : [item.path]);
+  const viewer = { ...login.viewer, permissions: paths };
+  publish(viewer);
+  const payloads: Record<string, unknown> = {
+    overview: { company: { id: 'CO' } }, units: [{ id: 'U' }],
+    budget: { sections: [{ number: '1', title: '指引' }, { number: '5', title: '年度预算' }] },
+  };
+  const request = vi.fn<HostApiClient['request']>(async ({ url }) => response(payloads[url.split(':')[1]] ?? []));
+  const client = { request };
+  for (const path of paths) await prefetchPlanning(client, path);
+  const api = planningApi(client, viewer);
+  for (const action of ['overview', 'annualMy', 'annualMaterials', 'targetComparison', 'companyArchitecture',
+    'cbb', 'techTree', 'units'] as const) expect(api.cached(action, undefined)).toBeDefined();
+  for (const action of ['targets', 'growth', 'budget'] as const) expect(api.cached(action, { line: 'U' })).toBeDefined();
+  expect(api.cached('annualState', { line: 'CO' })).toBeDefined();
+  expect(api.cached('chapter', { line: 'U', section: '5' })).toBeDefined();
+  expect(api.cached('marketCells', { level: 1 })).toBeDefined();
+  expect(api.cached('marketCells', { level: 2 })).toBeDefined();
+  expect(request.mock.calls.some(([options]) => options.url === 'planningWorkbench:catalog')).toBe(true);
+  expect(request.mock.calls.every(([options]) => options.method === 'get' && options.signal === viewer.signal)).toBe(true);
+  login.end();
+  expect(api.cached('annualMy', undefined)).toBeUndefined();
+  expect(planningApi(client, scope('shared').viewer).cached('budget', { line: 'U' })).toBeUndefined();
+});
+
+it('shows cached data on return, survives a failed background refresh and evicts on write', async () => {
+  const { viewer } = scope('viewer');
+  publish(viewer);
+  const client = { request: vi.fn<HostApiClient['request']>()
+    .mockResolvedValueOnce(overview('已读单元'))
+    .mockRejectedValueOnce(new Error('Network Error'))
+    .mockResolvedValueOnce(response({ id: '1' })) };
+  const api = planningApi(client, viewer);
+  await api.read('overview', undefined);
+  render(page(client));
+  expect(screen.getByText('已读单元')).toBeTruthy();
+  await act(async () => { await api.read('overview', undefined).catch(() => undefined); });
+  expect(client.request).toHaveBeenCalledTimes(2);
+  expect(screen.getByText('已读单元')).toBeTruthy();
+  expect(screen.queryByRole('alert')).toBeNull();
+  await api('saveBudgetVersion', { line: 'U', phase: 'budget' });
+  expect(api.cached('overview', undefined)).toBeUndefined();
+});

@@ -14,7 +14,7 @@ import { architecture, catalog, cbb, companyArchitecture, productReference } fro
 import { boundIdentity, issueCredential, listCredentials, revokeCredential } from './credentials';
 import { noPlanningAccess, resolveWorkbenchRoles, validUserId, type RoleReader, type RoleState } from './roles';
 import { growth, targets } from './strategy';
-import { overview } from './overview';
+import { createOverviewCache } from './overview';
 import { marketCells, marketDetail, techTree } from './landscape';
 import { annualPreflight, annualQueue, listAnnualReleases, readAnnual, readAnnualChapter, readAnnualRelease, transitionAnnual,
   type NativeAuditWriter } from './review';
@@ -53,6 +53,7 @@ const edits = z.discriminatedUnion('operation', [
 
 export function createWorkbenchActions(db: Database, references: PlanningReferences, readRoles: RoleReader, nativeAudit?: NativeAuditWriter,
   readUnionId: (id: string) => string | undefined = () => undefined) {
+  const summary = createOverviewCache(db.query);
   const action = <Input>(method: 'GET' | 'POST', schema: z.ZodType<Input, z.ZodTypeDef, unknown>, run: (actor: Actor, values: Input) => Promise<unknown>): WorkbenchAction =>
     async (ctx, next) => {
       ctx.set('Cache-Control', 'private, no-store');
@@ -70,7 +71,9 @@ export function createWorkbenchActions(db: Database, references: PlanningReferen
           unionId: boundIdentity(ctx.state, readUnionId),
           username: typeof user?.username === 'string' ? user.username : undefined,
         };
-        ctx.body = { data: await run(actor, input.data) };
+        const data = await run(actor, input.data);
+        if (method === 'POST') summary.invalidate();
+        ctx.body = { data };
         ctx.withoutDataWrapping = true;
       } catch (error) {
         if (error instanceof WorkbenchError) ctx.throw(error.status, error.message);
@@ -87,7 +90,7 @@ export function createWorkbenchActions(db: Database, references: PlanningReferen
     revokeMcpCredential: action('POST', z.object({ id: z.string().trim().min(1).max(255) }).strict(),
       (actor, { id }) => revokeCredential(db, actor, id)),
     units: get(z.object({}), () => listUnits(db.query)),
-    overview: get(z.object({}), () => overview(db.query)),
+    overview: get(z.object({}), () => summary.read()),
     companyArchitecture: get(z.object({}), () => companyArchitecture(db.query)),
     techTree: get(z.object({}), () => techTree(db.query)),
     marketCells: get(z.object({ level: marketLevel }), (_actor, { level }) => marketCells(db.query, level)),

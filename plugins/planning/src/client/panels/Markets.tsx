@@ -1,15 +1,16 @@
 import React, { useMemo, useState } from 'react';
-import { DataTableToolbar, Metrics, WorkbenchPageHeader, ViewTabs } from '../ui/page';
-import { Table, EmptyState, Button } from '@soundworkbench/workbench-kit';
+import { DataTableToolbar, ViewTabs } from '../ui/page';
+import { WorkbenchPageHeader, WorkbenchStatCard, Table, EmptyState, Button } from '@soundworkbench/workbench-kit';
+import { Globe, Crosshair, BarChart3, Building2 } from 'lucide-react';
 import type { MarketCell, MarketCompetitor, MarketGrid } from '../../shared/panels';
 import { DataState, useData } from '../api';
 import { Dialog, DialogClose } from '../ui/dialog';
 
 const measures = [
-  { key: 'global_market_size_yi', label: '全球规模' },
-  { key: 'serviceable_market_size_yi', label: '可服务规模' },
-  { key: 'our_revenue_2025_yi', label: '2025 营收' },
-  { key: 'competitor_revenue_allocated_yi', label: '竞品营收' },
+  { key: 'global_market_size_yi', label: '全球规模', icon: Globe },
+  { key: 'serviceable_market_size_yi', label: '可服务规模', icon: Crosshair },
+  { key: 'our_revenue_2025_yi', label: '2025 营收', icon: BarChart3 },
+  { key: 'competitor_revenue_allocated_yi', label: '竞品营收', icon: Building2 },
 ] as const;
 type Measure = typeof measures[number]['key'];
 type Axis = 'application' | 'industry';
@@ -125,7 +126,7 @@ function MarketMatrix({ primary, secondary, container }: { primary: MarketGrid; 
     if (item.group || !(isApp ? childApps : childIndustries).some(({ group }) => group === item.id)) return null;
     const update = isApp ? setOpenApps : setOpenIndustries;
     const open = (isApp ? openApps : openIndustries).includes(item.id);
-    return <Button variant="ghost" className="plan-market-expand" type="button" aria-expanded={open}
+    return <Button size="sm" variant="ghost" className="plan-market-expand" type="button" aria-expanded={open}
       aria-label={(open ? '收起' : '展开') + item.name} onClick={() =>
         update((current) => open ? current.filter((id) => id !== item.id) : [...current, item.id])}>{open ? '−' : '+'}</Button>;
   }
@@ -137,27 +138,33 @@ function MarketMatrix({ primary, secondary, container }: { primary: MarketGrid; 
     const range = highest > 0 ? (value ?? 0) / highest : 0;
     const heat = value == null ? 0 : range >= 0.65 ? 4 : range >= 0.35 ? 3 : range >= 0.17 ? 2 : 1;
     const name = app.name + ' × ' + industry.name;
-    return <Button variant="ghost" type="button" className="plan-market-cell" id={'plan-market-cell-' + cell.cell_key} data-heat={heat}
+    return <Button size="lg" variant="ghost" type="button" className="plan-market-cell" id={'plan-market-cell-' + cell.cell_key} data-heat={heat}
       data-planned={!cell.our_solutions_on_sale && cell.our_solutions_planned > 0} aria-pressed={active?.cell_key === cell.cell_key}
       aria-label={name + ' · ' + format(value) + (value == null ? '' : ' 亿元') + (cell.coverage_gap ? ' · 缺口' : '')}
-      onClick={() => select(cell)}>{format(value)}{cell.coverage_gap && <span className="plan-market-gap" aria-hidden="true">△</span>}</Button>;
+      onClick={() => select(cell)}>
+      <span>{format(value)}</span>
+      {cell.coverage_gap && <span className="plan-market-gap" aria-hidden="true">△</span>}
+    </Button>;
   }
 
   return <>
-    <Metrics items={measures.map(({ key, label }) => {
-      const aggregate = sum(visibleRows, key);
-      return { label: key === 'competitor_revenue_allocated_yi' ? label + '（D 级分摊）' : label,
-        value: aggregate == null ? '—' : format(aggregate) + ' 亿' };
-    })} />
+    <div className="plan-metrics">
+      {measures.map(({ key, label, icon }) => {
+        const aggregate = sum(visibleRows, key);
+        return <WorkbenchStatCard key={key} icon={icon}
+          label={key === 'competitor_revenue_allocated_yi' ? label + '（D 级分摊）' : label}
+          value={aggregate == null ? '—' : format(aggregate) + ' 亿'} />;
+      })}
+    </div>
     <ViewTabs<Measure> label="市场口径" value={measure} options={measures.map(({ key, label }) => ({ value: key, label }))} onChange={setMeasure}>
       <div className="plan-market-layout">
         <section className="plan-market-main" aria-label="细分市场矩阵">
           <DataTableToolbar label="找应用或行业" value={query} onChange={(value) => { setQuery(value); select(undefined); }}
             placeholder="查找应用或行业"
             summary={`${baseApps.length} 个应用 · ${baseIndustries.length} 个行业 · ${visibleRows.length} 个市场格（亿元）`}>
-            <Button variant="outline" disabled={!childApps.length && !childIndustries.length}
+            <Button size="sm" variant="outline" disabled={!childApps.length && !childIndustries.length}
               onClick={() => { setOpenApps(apps.map(({ id }) => id)); setOpenIndustries(industries.map(({ id }) => id)); }}>全部展开</Button>
-            <Button variant="outline" disabled={!openApps.length && !openIndustries.length}
+            <Button size="sm" variant="outline" disabled={!openApps.length && !openIndustries.length}
               onClick={() => { setOpenApps([]); setOpenIndustries([]); }}>全部收起</Button>
           </DataTableToolbar>
           {!visibleRows.length ? <EmptyState title="没有符合条件的市场格。" /> : <div className="plan-market-scroll" tabIndex={0}>
@@ -181,7 +188,7 @@ function MarketMatrix({ primary, secondary, container }: { primary: MarketGrid; 
           <h2>缺口 {visibleGaps.length} 格</h2>
           <p className="plan-muted">竞品在位不少于 3 家、我方还没有在售方案，按竞品家数排行。</p>
           <ol>{visibleGaps.map((cell) => <li key={cell.cell_key}>
-            <Button variant="ghost" type="button" onClick={() => moveTo(cell)}>
+            <Button size="sm" variant="ghost" type="button" onClick={() => moveTo(cell)}>
               <strong>{cell.application_name} × {cell.industry_name}</strong>
               <small>竞品 {cell.competitor_count} 家，我方规划 {cell.our_solutions_planned} 个</small>
             </Button>
@@ -198,7 +205,7 @@ export function MarketsPanel({ container }: { container: HTMLElement }) {
   const secondary = useData('marketCells', { level: 2 });
   return <>
     <WorkbenchPageHeader title="市场总览" description="按应用和行业查看市场规模、营收及方案覆盖缺口。"
-      actions={<Button variant="outline" disabled={primary.loading || secondary.loading || primary.forbidden || secondary.forbidden}
+      actions={<Button size="default" variant="outline" disabled={primary.loading || secondary.loading || primary.forbidden || secondary.forbidden}
         onClick={() => { primary.reload(); secondary.reload(); }}>刷新数据</Button>} />
     <DataState load={primary}>{(data) => data?.rows.length ? <>
       <MarketMatrix container={container} primary={data} secondary={secondary.data ?? emptyGrid} />

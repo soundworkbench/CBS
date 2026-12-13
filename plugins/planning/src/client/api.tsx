@@ -87,26 +87,29 @@ export function useData<T extends Action>(action: T, args: Input<T>, enabled = t
   const api = usePlanningApi();
   const key = JSON.stringify(args) ?? '';
   const [generation, update] = useState(0);
-  const [result, setResult] = useState<{ key: string; input: string; data?: Output<T>; error?: string; forbidden?: boolean }>();
+  const [result, setResult] = useState<{ api: typeof api; key: string; input: string; data?: Output<T>; error?: string; forbidden?: boolean }>();
   const inputKey = dataKey(action, args);
   const requestKey = inputKey + '\n' + generation;
   useEffect(() => {
-    if (!enabled) return;
+    if (!enabled) { setResult(undefined); return; }
     const controller = new AbortController();
     const params = (key ? JSON.parse(key) : undefined) as Input<T>;
     void api.read(action, params, controller.signal).then(
-      data => { if (!controller.signal.aborted) setResult({ key: requestKey, input: inputKey, data }); },
+      data => { if (!controller.signal.aborted) setResult({ api, key: requestKey, input: inputKey, data }); },
       (error: unknown) => {
         if (controller.signal.aborted) return;
         const status = statusOf(error);
-        const message = errorMessage(error);
-        setResult({ key: requestKey, input: inputKey, error: message,
-          data: message ? undefined : api.cached(action, params), forbidden: status === 403 || status === 401 });
+        const forbidden = status === 403 || status === 401;
+        const transient = status == null || status >= 500;
+        // Only a background refresh may fall back to a confirmed snapshot.
+        const data = transient && generation === 0 ? api.cached(action, params) : undefined;
+        setResult({ api, key: requestKey, input: inputKey, data, forbidden,
+          error: data === undefined ? errorMessage(error) : undefined });
       },
     );
     return () => controller.abort();
-  }, [api, action, enabled, key, inputKey, requestKey]);
-  const current = enabled && result?.input === inputKey && (result.key === requestKey || result.data !== undefined) ? result : undefined;
+  }, [api, action, enabled, key, inputKey, requestKey, generation]);
+  const current = enabled && result?.api === api && result.input === inputKey && (result.key === requestKey || result.data !== undefined) ? result : undefined;
   const data = enabled && !current ? api.cached(action, args) : current?.data;
   return { data, error: current?.error, forbidden: current?.forbidden, loading: enabled && !current && data === undefined,
     reload: () => update(revision => revision + 1) };

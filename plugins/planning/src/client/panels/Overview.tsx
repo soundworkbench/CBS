@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { DataTableToolbar, Metrics, Select } from '../ui/page';
-import { EmptyState, Badge } from '@soundworkbench/workbench-kit';
+import { DataTableToolbar } from '../ui/page';
+import { Select, EmptyState, Badge, WorkbenchStatCard } from '@soundworkbench/workbench-kit';
+import { Blocks, BookOpen, CheckCircle2, ClipboardCheck } from 'lucide-react';
 import type { AnnualStatus } from '../../shared/annual-review';
 import type { OverviewUnit, WorkbenchApi } from '../../shared/panels';
 import { annualLink } from '../../shared/workbench';
@@ -74,12 +75,14 @@ export function OverviewPanel({ load }: { load: OverviewLoad }) {
     const visibleLines = lines.filter(matches);
     const visibleSupport = support.filter(matches);
     return <div className="plan-overview space-y-6">
-      <Metrics items={[
-        { label: '规划单元', value: units.length },
-        { label: '规划章节', value: sections.length },
-        { label: '已确认章节', value: sections.filter(({ status }) => status === '已确认').length },
-        { label: '评审中单元', value: units.filter(({ status }) => status === 'in_review').length },
-      ]} />
+      <div className="plan-metrics">
+        <WorkbenchStatCard className="border-border" icon={Blocks} label="规划单元" value={units.length} />
+        <WorkbenchStatCard className="border-border" icon={BookOpen} label="规划章节" value={sections.length} />
+        <WorkbenchStatCard className="border-border" icon={CheckCircle2} label="已确认章节"
+          value={sections.filter(({ status }) => status === '已确认').length} />
+        <WorkbenchStatCard className="border-border" icon={ClipboardCheck} label="评审中单元"
+          value={units.filter(({ status }) => status === 'in_review').length} />
+      </div>
       <DataTableToolbar label="筛选规划单元" value={query} onChange={setQuery} placeholder="单元名称、编号或负责人"
         filters={<Select label="年度评审状态" value={status} onValueChange={setStatus} options={[
           { value: '', label: '全部评审状态' }, ...Object.entries(annualStatusLabels).map(([value, label]) => ({ value, label })),

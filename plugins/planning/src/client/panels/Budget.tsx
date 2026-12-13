@@ -1,23 +1,15 @@
 import React, { useState } from 'react';
-import { Select, ViewTabs } from '../ui/page';
-import { Alert, EmptyState, Button, WorkbenchDataTableToolbar } from '@soundworkbench/workbench-kit';
-import { PlanningList } from '../ui/list';
-import { Card, StatusBadge } from '../ui/cards';
+import { ViewTabs } from '../ui/page';
+import { Select, Badge, Alert, WorkbenchDataTable, EmptyState, Button, WorkbenchDataTableToolbar } from '@soundworkbench/workbench-kit';
+import { Card } from '../ui/cards';
 import { budgetPhases, type Budget, type BudgetPhase, type Chapter, type Unit } from '../../shared/panels';
 import { annualLink } from '../../shared/workbench';
 import { DataState, errorMessage, useData, usePlanningApi } from '../api';
 import { ChapterGrid } from '../ui/grid';
 import { EditableTable } from '../ui/editable-table';
 import { Dialog, DialogClose } from '../ui/dialog';
+import { categories, type Category } from '../budget-categories';
 
-type Category = 'all' | 'budget' | 'resources' | 'staff' | 'confirmation';
-const categories = [
-  { id: 'all', label: '费用与编制', matches: /费用包|年度预算|预算编制|721|资源配置|人力|人员|编制口径/ },
-  { id: 'budget', label: '费用包', matches: /费用包|年度预算|预算编制/ },
-  { id: 'resources', label: '资源 721', matches: /721|资源配置/ },
-  { id: 'staff', label: '人力编制', matches: /人力|人员|编制口径/ },
-  { id: 'confirmation', label: '待确认', matches: /待确认|待审|已有数据|已预填/ },
-] as const;
 const date = (value: string) => new Date(value).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false });
 
 function ChapterDetail({ unit, chapter, container }: { unit: Unit; chapter: Chapter; container: HTMLElement }) {
@@ -133,11 +125,12 @@ export function BudgetPanel({ unit, params, path, container }: {
       </Card>
       {ai && <AiDownload unit={unit} container={container} close={() => setAi(false)} />}
       {params.get('status') === 'review' && <Card title="待审核草稿">
-        {data.draftReviews.length ? <PlanningList label="待审核草稿" rows={data.draftReviews} rowKey={row => row.id}
+        {data.draftReviews.length ? <WorkbenchDataTable label="待审核草稿" searchPlaceholder="搜索待审核草稿"
+        facets={[{ key: 'status', label: '状态' }]} rows={data.draftReviews} rowKey={row => row.id}
           columns={[
             { key: 'id', header: '草稿', cell: row => row.id },
             { key: 'at', header: '提交时间', accessor: row => date(row.at), cell: row => date(row.at) },
-            { key: 'status', header: '状态', filterable: true, cell: row => row.status },
+            { key: 'status', header: '状态', cell: row => row.status },
           ]} /> : <EmptyState title="该规划单元暂无待审核草稿。" />}
       </Card>}
       {chapter && <ChapterDetail key={chapter.number} unit={unit} chapter={{ ...chapter, guidance: '', tables: [] }} container={container} />}
@@ -146,7 +139,7 @@ export function BudgetPanel({ unit, params, path, container }: {
         <ul className="plan-checks">
           {data.checks.map((item) => <li key={item.id}>
             <div className="plan-card-line"><strong>{item.title}</strong>
-              <StatusBadge status={item.result === '通过' ? 'online' : 'warning'}>{item.result}</StatusBadge></div>
+              <Badge variant="outline" data-tone={item.result === '通过' ? 'online' : 'warning'}>{item.result}</Badge></div>
             <p>{item.summary}</p>
             {item.items?.length > 0 && <details><summary>查看明细（{item.items.length}）</summary><ul>{item.items.map(({ name, detail }, index) =>
               <li key={index}>{name} · {detail}</li>)}</ul></details>}
