@@ -20,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        task: [typecheck, unit-test, build-pack, privacy-hygiene]
+        task: [typecheck, unit-test, build-pack, web-build, privacy-hygiene]
     steps:
       - uses: actions/checkout@v6
         with:
@@ -54,9 +54,12 @@ jobs:
         run: |
           node --test scripts/plugin-scope.test.mjs scripts/guard-fast.test.mjs scripts/plugin-archive.test.mjs scripts/client-chunks.test.mjs
           node scripts/run-scope.mjs unit-test
+          npm run test:web
           npm run check:guard
       - if: matrix.task == 'build-pack'
         run: npm run check:reproducible
+      - if: matrix.task == 'web-build'
+        run: npm run build:web
       - if: matrix.task == 'privacy-hygiene'
         run: |
           npm run check:guard

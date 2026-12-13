@@ -7,6 +7,8 @@
     "plugins/*"
   ],
   "scripts": {
+    "build:web": "node apps/workbench-web/scripts/build.mjs",
+    "test:web": "vitest run --config apps/workbench-web/vitest.config.mjs",
     "check:guardrails": "node scripts/verify-all.mjs --guardrails-only",
     "check:all": "node scripts/verify-all.mjs",
     "check:reproducible": "node scripts/verify-reproducible-pack.mjs",

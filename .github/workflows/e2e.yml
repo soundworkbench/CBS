@@ -47,6 +47,7 @@ jobs:
           node-version: '22'
       - uses: pnpm/action-setup@v4
       - run: pnpm install --frozen-lockfile --ignore-scripts
+      - run: npm run build:web
       - run: |
           npm install --prefix "$RUNNER_TEMP/pw" --no-audit --ignore-scripts --no-fund @playwright/test@1.56.1
           NODE_PATH="$RUNNER_TEMP/pw/node_modules" "$RUNNER_TEMP/pw/node_modules/.bin/playwright" test e2e --shard=${{ matrix.shard }}/4
