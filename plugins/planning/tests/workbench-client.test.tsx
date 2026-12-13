@@ -58,6 +58,15 @@ function mount(element: React.ReactElement, data: Record<string, unknown>) {
   return { request, ...view };
 }
 
+async function chooseOption(label: string, name: string) {
+  fireEvent.keyDown(screen.getByRole('combobox', { name: label }), { key: 'ArrowDown' });
+  const option = await screen.findByRole('option', { name });
+  fireEvent.pointerMove(option);
+  fireEvent.pointerDown(option);
+  fireEvent.pointerUp(option);
+  fireEvent.click(option);
+}
+
 it('loads the selected unit and changes the three-year chart scenario', async () => {
   const { request } = mount(<TargetsPanel unit={unit} />, {
     targets: { years: [2027, 2028, 2029], baseYear: 2026, tiers: [
@@ -104,7 +113,10 @@ it('switches architecture versions, filters nodes and links a catalog model to i
   expect(await within(productDrawer).findByText('SAP001')).toBeTruthy();
   fireEvent.click(within(productDrawer).getByRole('button', { name: '关闭型号详情' }));
   expect(screen.getByText(/共 1 处改动/)).toBeTruthy();
-  fireEvent.mouseDown(screen.getByRole('tab', { name: '对照' }), { button: 0 });
+  expect(screen.getByRole('combobox', { name: '版本' }).textContent).toContain('基线');
+  expect(screen.queryByRole('tablist')).toBeNull();
+  await chooseOption('版本', '对照');
+  expect(screen.getByRole('combobox', { name: '版本' }).textContent).toContain('对照');
   expect(screen.getByRole('button', { name: /负责人型号/ }).getAttribute('data-change')).toBe('changed');
   fireEvent.click(screen.getByRole('button', { name: /负责人型号/ }));
   const changedDrawer = await screen.findByRole('dialog', { name: '负责人型号' });
@@ -187,7 +199,9 @@ it('leaves navigation to the shared shell and renders one header, four metrics a
     annualReleases: [],
   });
   expect(screen.queryByRole('navigation', { name: '规划工作台菜单' })).toBeNull();
-  expect(screen.queryByRole('navigation', { name: '年度计划视图' })).toBeNull();
+  const tabs = screen.getByRole('navigation', { name: '年度计划视图' });
+  expect(within(tabs).getByRole('link', { current: 'page' }).textContent).toBe('总览');
+  expect(container.querySelectorAll('.plan-link-tabs')).toHaveLength(1);
   expect(container.querySelector('.plan-sidebar')).toBeNull();
   expect(container.querySelector('.plan-main.p-6.space-y-6')).toBeTruthy();
   expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
@@ -245,31 +259,89 @@ it('never fills a late shell slot and follows class and attribute theme changes'
   }
 });
 
-it('expands each planning directory on navigation and marks only the current child', () => {
-  const sidebar = (location: string) => <WorkbenchSidebarNav items={planningMenus} location={location} label="规划工作台菜单" />;
-  const { rerender } = render(sidebar('/planning/markets'));
-  const menu = screen.getByRole('navigation', { name: '规划工作台菜单' });
-  for (const [directory, label, path] of [
-    ['年度计划', '年度总览', '/planning'],
-    ['年度计划', '我的', '/planning?tab=my'],
-    ['年度计划', '目标对照', '/planning?tab=comparison'],
-    ['年度计划', '支撑资料', '/planning?tab=materials'],
-    ['三年规划', '三年总览', '/planning/targets'],
-    ['三年规划', '增量路径', '/planning/growth'],
-    ['产品树与 CBB', '产品树', '/planning/products/catalog'],
-    ['产品树与 CBB', 'CBB 货架', '/planning/products/catalog/cbb'],
-  ]) {
-    const trigger = within(menu).getByRole('button', { name: directory });
-    expect(trigger.getAttribute('aria-expanded')).toBe('false');
-    rerender(sidebar(path));
-    expect(trigger.getAttribute('aria-expanded')).toBe('true');
-    const current = within(menu).getByRole('link', { name: label, current: 'page' });
-    expect(current.getAttribute('href')).toBe(path);
-    expect(menu.querySelectorAll('[aria-current="page"]')).toHaveLength(1);
-    fireEvent.click(trigger);
-    expect(trigger.getAttribute('aria-expanded')).toBe('false');
-    expect(trigger.getAttribute('data-active')).toBe('true');
+function mountNavigation(initial: string) {
+  const data: Record<string, unknown> = {
+    overview: { years: [2027], lines: [] }, annualMy: { units: [], collaborations: [] },
+    targetComparison: { lines: [], rows: [] }, annualMaterials: [], units: [unit],
+    targets: { years: [2027], tiers: [], positioning: [] }, growth: { reconciliation: [], sections: [] },
+    catalog: null, cbb: { available: false, items: [] },
+  };
+  const client = { request: vi.fn(async ({ url }: { url: string }) => ({ data: { data: data[url.split(':')[1]] } })) };
+  function Shell() {
+    const [location, navigate] = React.useState(initial);
+    return <div className="sw-shell-root" onClick={event => {
+      const link = event.target instanceof Element && event.target.closest('a');
+      if (!event.defaultPrevented && link) {
+        event.preventDefault();
+        navigate(link.getAttribute('href')!);
+      }
+    }}>
+      <WorkbenchSidebarNav items={planningMenus} location={location} label="规划工作台菜单" />
+      <PlanningWorkbenchView client={client} location={new URL(location, window.location.origin)} navigate={navigate} />
+    </div>;
   }
+  const view = render(<Shell />);
+  const menu = screen.getByRole('navigation', { name: '规划工作台菜单' });
+  function checkActive(parent: string, tab: string) {
+    expect(within(menu).getAllByRole('link')).toHaveLength(7);
+    expect(within(menu).queryAllByRole('button')).toHaveLength(0);
+    expect(menu.querySelectorAll('[aria-expanded]')).toHaveLength(0);
+    const current = within(menu).getByRole('link', { current: 'page' });
+    expect(current.textContent).toBe(parent);
+    expect(current.dataset.active).toBe('true');
+    expect(menu.querySelectorAll('[data-active="true"]')).toHaveLength(1);
+    expect(current.getAttribute('href')).toBe(planningMenus.find(item => item.label === parent)?.path);
+    const page = view.container.querySelector<HTMLElement>('.plan-main')!;
+    expect(page.querySelectorAll('.plan-link-tabs')).toHaveLength(1);
+    const tabs = within(page).getByRole('navigation');
+    expect(within(tabs).getByRole('link', { current: 'page' }).textContent).toBe(tab);
+    return within(tabs);
+  }
+  return { client, checkActive, sidebar: within(menu) };
+}
+
+it('switches all annual and three-year views in one row without expanding the sidebar', async () => {
+  const { checkActive, sidebar } = mountNavigation('/planning');
+  expect(sidebar.getAllByRole('link').map(link => link.textContent)).toEqual([
+    '年度计划', '三年规划', '细腰架构', '产品树', '技术树', '市场总览', '预算编制',
+  ]);
+  let tabs = checkActive('年度计划', '总览');
+  expect(tabs.getAllByRole('link').map(link => link.textContent)).toEqual(['总览', '我的', '目标对照', '支撑资料']);
+  for (const [name, href, content] of [
+    ['我的', '/planning?tab=my', '暂无本人负责的规划单元。'],
+    ['目标对照', '/planning?tab=comparison', '暂无收入目标。'],
+    ['支撑资料', '/planning?tab=materials', '暂无已迁入的支撑资料。'],
+    ['总览', '/planning', '暂无可用的年度规划。'],
+  ]) {
+    const link = tabs.getByRole('link', { name });
+    expect(link.getAttribute('href')).toBe(href);
+    fireEvent.click(link);
+    await screen.findByText(content);
+    tabs = checkActive('年度计划', name);
+  }
+  fireEvent.click(sidebar.getByRole('link', { name: '三年规划' }));
+  await screen.findByText('收入目标趋势');
+  tabs = checkActive('三年规划', '三年目标');
+  expect(tabs.getAllByRole('link').map(link => link.textContent)).toEqual(['三年目标', '增量路径']);
+  const growth = tabs.getByRole('link', { name: '增量路径' });
+  expect(growth.getAttribute('href')).toBe('/planning/targets?tab=growth');
+  fireEvent.click(growth);
+  await screen.findByRole('searchbox', { name: '筛选对账' });
+  const targets = checkActive('三年规划', '增量路径').getByRole('link', { name: '三年目标' });
+  expect(targets.getAttribute('href')).toBe('/planning/targets');
+  fireEvent.click(targets);
+  await screen.findByText('收入目标趋势');
+  checkActive('三年规划', '三年目标');
+});
+
+it('highlights the three-year link for legacy growth and clears it on leaving', async () => {
+  const { checkActive, sidebar } = mountNavigation('/planning/growth?line=P1');
+  await screen.findByRole('searchbox', { name: '筛选对账' });
+  const target = checkActive('三年规划', '增量路径').getByRole('link', { name: '三年目标' });
+  expect(target.getAttribute('href')).toBe('/planning/targets?line=P1');
+  fireEvent.click(sidebar.getByRole('link', { name: '年度计划' }));
+  await screen.findByText('暂无可用的年度规划。');
+  checkActive('年度计划', '总览');
 });
 
 it('keeps seven standalone navigation links and highlights the legacy growth view', async () => {
@@ -475,12 +547,28 @@ it('renders three planned years and a static financial table without grid contro
   expect(container.querySelector('[role="graphics-symbol"]')?.getAttribute('aria-label')).toContain('110');
 });
 
-it('keeps product line links but removes duplicate catalog and shelf links inside the shell', async () => {
-  const catalog = workbench('/planning/products/catalog', { catalog: null });
-  await screen.findByRole('navigation', { name: '目录产品线' });
-  expect(screen.queryByRole('navigation', { name: '产品目录与 CBB' })).toBeNull();
-  catalog.unmount();
-  workbench('/planning/products/catalog/cbb', { cbb: { available: false, items: [] } });
+it('keeps a single catalog tab row and one active sidebar link on line changes and shelf round trips', async () => {
+  const { client, checkActive, sidebar } = mountNavigation('/planning/products/catalog');
+  const lines = await screen.findByRole('combobox', { name: '目录产品线' });
+  expect(lines.textContent).toContain('L1');
+  await chooseOption('目录产品线', 'L2 乙线');
+  expect(lines.textContent).toContain('L2');
+  expect(client.request).toHaveBeenCalledWith(expect.objectContaining({
+    url: 'planningWorkbench:catalog', params: { productLine: 'L2' },
+  }));
+  const tabs = checkActive('产品树', '产品树');
+  expect(tabs.getAllByRole('link').map(link => link.textContent)).toEqual(['产品树', 'CBB 货架']);
+  const shelf = tabs.getByRole('link', { name: 'CBB 货架' });
+  expect(shelf.getAttribute('href')).toBe('/planning/products/catalog/cbb');
+  fireEvent.click(shelf);
   await screen.findByRole('table', { name: '核心 CBB' });
-  expect(screen.queryByRole('navigation', { name: '产品目录与 CBB' })).toBeNull();
+  expect(screen.queryByRole('combobox', { name: '目录产品线' })).toBeNull();
+  const tree = checkActive('产品树', 'CBB 货架').getByRole('link', { name: '产品树' });
+  expect(tree.getAttribute('href')).toBe('/planning/products/catalog');
+  fireEvent.click(tree);
+  await screen.findByRole('combobox', { name: '目录产品线' });
+  checkActive('产品树', '产品树');
+  fireEvent.click(sidebar.getByRole('link', { name: '年度计划' }));
+  await screen.findByText('暂无可用的年度规划。');
+  checkActive('年度计划', '总览');
 });

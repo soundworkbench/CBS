@@ -1,4 +1,4 @@
-import { WorkbenchPageHeader, Badge, EmptyState, Button } from '@soundworkbench/workbench-kit';
+import { WorkbenchPageHeader, Badge, EmptyState, Button, Select } from '@soundworkbench/workbench-kit';
 import React, { useState } from 'react';
 import { DataTableToolbar, RouteTabs } from '../ui/page';
 import { Card } from '../ui/cards';
@@ -9,7 +9,7 @@ import { DataState, useData } from '../api';
 import { Dialog, DialogClose } from '../ui/dialog';
 import { planningPath } from '../../shared/workbench';
 
-import { Chevron, VersionSwitcher, changeLabels, type ProductVersion } from './ProductVersions';
+import { Chevron, VersionSummary, versionOptions, changeLabels, type ProductVersion } from './ProductVersions';
 
 const catalogPath = planningPath + '/products/catalog';
 const match = (value: string | null | undefined, query: string) => value?.toLocaleLowerCase().includes(query);
@@ -85,14 +85,15 @@ function CatalogTree({ data, initial, label, container }: {
     </Button>)}</div>;
   }
 
-  return <VersionSwitcher version={version} counts={data.counts} comparison="对照"
-      onChange={setVersion}>
+  return <>
     <DataTableToolbar label="筛选型号" value={query} onChange={setQuery} placeholder="筛选型号名称或编号"
+      filters={<Select<ProductVersion> label="版本" options={versionOptions('对照')} value={version} onValueChange={setVersion} />}
       summary={`${families.length} 个产品类 · ${products.length} 个型号`}>
       <Button size="sm" variant="outline" disabled={!!needle || !collapsed.length} onClick={() => setCollapsed([])}>全部展开</Button>
       <Button size="sm" variant="outline" disabled={!!needle || !families.length}
         onClick={() => setCollapsed(families.map(family => 'family:' + family.code))}>全部收起</Button>
     </DataTableToolbar>
+    <VersionSummary version={version} counts={data.counts} comparison="对照" />
     <section className="plan-catalog" aria-label="产品树">
       <div className="plan-catalog-headers" aria-hidden="true">
         <span>产品线 <Chevron open={false} /></span><span>产品类 <Chevron open={false} /></span>
@@ -140,7 +141,7 @@ function CatalogTree({ data, initial, label, container }: {
     {selected && <ProductDetails key={selected.id} product={selected} container={container} close={() => select('')}
       family={source.families.find(({ code }) => code === selected.family)?.name}
       series={source.series.find(({ id }) => id === selected.series)?.name} />}
-  </VersionSwitcher>;
+  </>;
 }
 
 function CbbPanel({ initial }: { initial: string }) {
@@ -152,29 +153,38 @@ function CbbPanel({ initial }: { initial: string }) {
   </Card>}</DataState>;
 }
 
-function CatalogPanel({ params, container }: { params: URLSearchParams; container: HTMLElement }) {
-  const { code, label } = CATALOG_LINES.find(({ code: value }) => value === params.get('line')) ?? CATALOG_LINES[0];
-  const load = useData('catalog', { productLine: code });
-  return <>
-    <RouteTabs label="目录产品线">
-      {CATALOG_LINES.map(({ code: value, label }) => <a key={value} href={catalogPath + '?line=' + value}
-        aria-current={value === code ? 'page' : undefined}>{value} {label}</a>)}
-    </RouteTabs>
-    <DataState load={load}>{(data) => data ? <CatalogTree key={code + ':' + (params.get('model') ?? '')} data={data} label={label} container={container} initial={params.get('model') ?? ''} /> :
-      <EmptyState title="该产品线尚未导入目录基线。" />}</DataState>
-  </>;
+function CatalogPanel({ line, initial, container }: {
+  line: typeof CATALOG_LINES[number]; initial: string; container: HTMLElement;
+}) {
+  const load = useData('catalog', { productLine: line.code });
+  return <DataState load={load}>{(data) => data ?
+    <CatalogTree key={line.code + ':' + initial} data={data} label={line.label} container={container} initial={initial} /> :
+    <EmptyState title="该产品线尚未导入目录基线。" />}</DataState>;
 }
 
-export function ProductsPanel({ inset = false, path, params, container }: { inset?: boolean; path: string; params: URLSearchParams; container?: HTMLElement }) {
+export function ProductsPanel({ path, params, container, navigate }: {
+  path: string; params: URLSearchParams; container?: HTMLElement; navigate?(path: string): void;
+}) {
   const shelf = path === catalogPath + '/cbb';
   const cbbQuery = params.get('q') ?? '';
+  const line = CATALOG_LINES.find(({ code }) => code === params.get('line')) ?? CATALOG_LINES[0];
   return <>
-    <WorkbenchPageHeader title="产品树与 CBB" description="按产品线查找型号，核对研发引用和部件信息。"
-      actions={<a href="/planning/products/architecture">查看细腰架构</a>} />
-    {!inset && <RouteTabs label="产品目录与 CBB">
+    <WorkbenchPageHeader title="产品树" description="按产品线查找型号，核对研发引用和部件信息。"
+      actions={<>
+        {!shelf && <Select label="目录产品线" value={line.code}
+          options={CATALOG_LINES.map(({ code, label }) => ({ value: code, label: code + ' ' + label }))}
+          onValueChange={(code) => {
+            const href = catalogPath + '?line=' + encodeURIComponent(code);
+            if (navigate) navigate(href);
+            else window.location.assign(href);
+          }} />}
+        <a href="/planning/products/architecture">查看细腰架构</a>
+      </>} />
+    <RouteTabs label="产品目录与 CBB">
       <a href={catalogPath} aria-current={!shelf ? 'page' : undefined}>产品树</a>
       <a href={catalogPath + '/cbb'} aria-current={shelf ? 'page' : undefined}>CBB 货架</a>
-    </RouteTabs>}
-    {shelf ? <CbbPanel key={cbbQuery} initial={cbbQuery} /> : container && <CatalogPanel params={params} container={container} />}
+    </RouteTabs>
+    {shelf ? <CbbPanel key={cbbQuery} initial={cbbQuery} /> :
+      container && <CatalogPanel line={line} initial={params.get('model') ?? ''} container={container} />}
   </>;
 }

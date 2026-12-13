@@ -132,17 +132,21 @@ it('shows a Chinese network message and silently handles a canceled retry', asyn
 
 it('warms every permitted sidebar destination, including the budget chapter, for one login only', async () => {
   const login = scope('shared');
-  const paths = planningDomain.menus.flatMap(item =>
-    'children' in item ? [item.path, ...item.children.map(child => child.path)] : [item.path]);
-  const viewer = { ...login.viewer, permissions: paths };
-  publish(viewer);
+  const menus = planningDomain.menus.map(item => item.path);
+  const subviews = ['/planning?tab=my', '/planning?tab=comparison', '/planning?tab=materials',
+    '/planning/growth', '/planning/products/catalog/cbb'];
+  const viewer = { ...login.viewer, permissions: [...menus, ...subviews] };
+  const publishViewer = publish({ ...login.viewer, permissions: menus });
   const payloads: Record<string, unknown> = {
     overview: { company: { id: 'CO' } }, units: [{ id: 'U' }],
     budget: { sections: [{ number: '1', title: '指引' }, { number: '5', title: '年度预算' }] },
   };
   const request = vi.fn<HostApiClient['request']>(async ({ url }) => response(payloads[url.split(':')[1]] ?? []));
   const client = { request };
-  for (const path of paths) await prefetchPlanning(client, path);
+  for (const path of subviews) await prefetchPlanning(client, path);
+  expect(request).not.toHaveBeenCalled();
+  publishViewer(viewer);
+  for (const path of viewer.permissions) await prefetchPlanning(client, path);
   const api = planningApi(client, viewer);
   for (const action of ['overview', 'annualMy', 'annualMaterials', 'targetComparison', 'companyArchitecture',
     'cbb', 'techTree', 'units'] as const) expect(api.cached(action, undefined)).toBeDefined();

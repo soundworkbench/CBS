@@ -17,14 +17,19 @@ it('registers the complete shared navigation and role-limited gear entry with bo
     path: '/planning/settings/mcp-credentials', scope: 'workbench', requiredRoles: planningRoles }]);
   expect(registered.menus.map(({ label, icon }) => [label, icon])).toEqual([
     ['年度计划', 'calendar'], ['三年规划', 'milestone'], ['细腰架构', 'network'],
-    ['产品树与 CBB', 'folder-tree'], ['技术树', 'flask'], ['市场总览', 'globe'], ['预算编制', 'calculator'],
+    ['产品树', 'folder-tree'], ['技术树', 'flask'], ['市场总览', 'globe'], ['预算编制', 'calculator'],
   ]);
-  expect(registered.menus.filter(({ children }) => children?.length)).toHaveLength(3);
+  expect(registered.menus.filter(({ children }) => children?.length)).toHaveLength(0);
+  expect(registered.menus.map(({ key, path }) => [key, path])).toEqual([
+    ['overview', '/planning'], ['targets', '/planning/targets'], ['architecture', '/planning/products/architecture'],
+    ['catalog', '/planning/products/catalog'], ['tech', '/planning/tech-tree'], ['markets', '/planning/markets'],
+    ['budget', '/planning/budget'],
+  ]);
   expect(menuLinks(registered.menus).some(({ path }) => path.includes('credentials'))).toBe(false);
   for (const item of registered.menus) {
     expect(item).not.toHaveProperty('group');
-    if (item.children) expect(planningDestination(item.path)).toBe(item.children[0].path);
-    for (const link of item.children ?? []) expect(link).not.toHaveProperty('icon');
+    expect(item).not.toHaveProperty('children');
+    expect(planningDestination(item.path)).toBe(item.path);
   }
   await expect(registered.searchAdapter?.('')).resolves.toEqual([]);
   await expect(registered.pendingCountAdapter?.()).resolves.toEqual(pending);
@@ -64,8 +69,9 @@ it('only removes explicitly rejected metadata and leaves roles and the original 
   const [result] = registry.getSnapshot();
   expect(result.requiredRoles).toEqual(planningRoles);
   expect(result.layoutMode).toBe('inset');
-  expect(result.menus).toEqual([{ key: 'overview', label: '年度计划', path: '/planning/',
+  expect(result.menus).toEqual([{ key: 'overview', label: '年度计划', path: '/planning',
     children: [{ key: 'inner', label: '内页', path: '/planning/inner' }] }]);
+  expect(result.menus[0].children?.[0]).not.toHaveProperty('icon');
   expect(domain.menus[0].children[0].alert).toBe('orange');
   const failure = new Error('unsupported role restriction');
   register.mockImplementationOnce(() => { throw Object.assign(failure, {

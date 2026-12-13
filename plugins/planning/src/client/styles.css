@@ -120,6 +120,7 @@
   cursor: pointer;
   white-space: nowrap;
 }
+.plan-main > .plan-link-tabs, .plan-main > .plan-link-tabs a { border-radius: 999px; }
 .plan-tabs a:hover { color: var(--foreground); }
 .plan-tabs a[aria-current] {
   background: var(--card);

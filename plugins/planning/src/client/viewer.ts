@@ -26,7 +26,7 @@ export async function prefetchPlanning(client: HostApiClient, path: string) {
   const viewer = workbenchRegistry.viewerV1?.getSnapshot();
   if (!viewer || !planningAccess(viewer) || !viewer.permissions.includes(path)) return;
   const api = planningApi(client, viewer);
-  // Hovering a directory warms the same first child as clicking it.
+  // Older shells may still prefetch a trailing-slash URL.
   const destination = path.replace(/\/$/, '');
   if (!viewer.permissions.includes(destination)) return;
   switch (destination) {
