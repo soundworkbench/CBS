@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Input } from './page';
-import { Button } from '@soundworkbench/workbench-kit';
+import { Label, Alert, Button } from '@soundworkbench/workbench-kit';
 import { strFromU8, unzipSync } from 'fflate';
 import readXlsx, { type CellValue } from 'read-excel-file';
 import type { GridEdit } from '../../shared/legacy/planning-cell-grid';
@@ -30,7 +30,7 @@ export function AnnualDownload({ input, children }: React.PropsWithChildren<{ in
   };
   return <span className="plan-download-action">
     <Button variant="outline" disabled={working} aria-busy={working} onClick={() => void download()}>{children}</Button>
-    {error && <span role="alert" className="plan-error">{error}</span>}
+    {error && <Alert variant="destructive">{error}</Alert>}
   </span>;
 }
 
@@ -108,17 +108,17 @@ export function AnnualUpload({ table, line, section, container, save, close }: {
       await save({ operation: 'set_cells', cells }, 'upload');
       close();
     } catch (cause) {
-      setError(cause instanceof Error && !(cause as { response?: unknown }).response ? cause.message : errorMessage(cause));
+      setError(errorMessage(cause));
     } finally { setWorking(false); }
   };
   return <Dialog container={container} title={'上传 · ' + table.name} onClose={close} dismissible={!working}>
     <p>下载导入模板，修改可编辑的单元格，保留行标识和表头。每次最多更新 50 个单元格。</p>
     <AnnualDownload input={{ mode: 'template', line, section, table: table.index }}>下载 Excel 导入模板</AnnualDownload>
     <form onSubmit={(event) => { event.preventDefault(); void submit(); }}>
-      <div className="plan-dialog-fields"><label>Excel 文件
+      <div className="plan-dialog-fields"><Label>Excel 文件
         <Input type="file" accept=".xlsx" disabled={working} onChange={(event) => select(event.target.files?.[0])} />
-      </label></div>
-      {error && <p role="alert" className="plan-error">{error}</p>}
+      </Label></div>
+      {error && <Alert variant="destructive">{error}</Alert>}
       <div className="plan-controls">
         <DialogClose disabled={working}>取消</DialogClose>
         <Button variant="default" type="submit" disabled={!file || working}>{working ? '正在上传…' : '上传并保存'}</Button>

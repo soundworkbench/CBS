@@ -1,3 +1,4 @@
+import { EmptyState, Button } from '@soundworkbench/workbench-kit';
 import React, { useState } from 'react';
 import { DataTableToolbar, WorkbenchPageHeader, RouteTabs } from '../ui/page';
 import { Card, StatusBadge } from '../ui/cards';
@@ -78,11 +79,11 @@ function CatalogTree({ data, initial, label, container }: {
   }
 
   function leaves(items: ResolvedProduct[]) {
-    return <div className="plan-catalog-products">{items.map((item) => <button type="button" key={item.id}
+    return <div className="plan-catalog-products">{items.map((item) => <Button variant="ghost" type="button" key={item.id}
       className="plan-catalog-node" data-change={changeAttr(item.change)} aria-pressed={selection === item.id}
       aria-haspopup="dialog" onClick={() => select(item.id)}>
       <span>{item.name}{item.code && <small>{item.code}</small>}</span>{mark(item.change)}
-    </button>)}</div>;
+    </Button>)}</div>;
   }
 
   return <VersionSwitcher version={version} counts={data.counts} comparison="对照"
@@ -96,7 +97,7 @@ function CatalogTree({ data, initial, label, container }: {
       <div className="plan-catalog-tree">
         <strong className="plan-catalog-root plan-catalog-node">{label}产品线</strong>
         <div className="plan-catalog-families">
-          {!families.length && <p className="plan-message" role="status" data-state="empty">没有符合条件的型号。</p>}
+          {!families.length && <EmptyState title="没有符合条件的型号。" />}
           {families.map((family) => {
             const familyKey = 'family:' + family.code;
             const open = !!needle || !collapsed.includes(familyKey);
@@ -109,20 +110,20 @@ function CatalogTree({ data, initial, label, container }: {
             const direct = familyItems.filter((item) => !groups.some(({ id }) => id === item.series));
             if (direct.length) grouped.push({ id: 'direct:' + family.code, name: '未分系列', change: null, items: direct });
             return <div className="plan-catalog-family" key={family.code}>
-              <button type="button" className="plan-catalog-node plan-catalog-branch" aria-expanded={open} disabled={!!needle}
+              <Button variant="ghost" type="button" className="plan-catalog-node plan-catalog-branch" aria-expanded={open} disabled={!!needle}
                 data-change={changeAttr(family.change)} onClick={() => toggle(familyKey)}>
                 <Chevron open={open} /><span>{family.name}</span>{mark(family.change)}
-              </button>
+              </Button>
               {open && <div className="plan-catalog-series">
                 {grouped.map((group) => {
                   const show = !!needle || !collapsed.includes(group.id);
                   return <div key={group.id} className="plan-catalog-group">
-                    <button type="button" className="plan-catalog-node plan-catalog-branch" aria-expanded={show} disabled={!!needle}
+                    <Button variant="ghost" type="button" className="plan-catalog-node plan-catalog-branch" aria-expanded={show} disabled={!!needle}
                       data-change={changeAttr(group.change)} onClick={() => toggle(group.id)}>
                       <Chevron open={show} /><span>{group.name}</span>{mark(group.change)}
-                    </button>
+                    </Button>
                     {show && <div className="plan-catalog-leaves">
-                      {group.items.length ? leaves(group.items) : <p className="plan-message" role="status" data-state="empty">暂无产品</p>}
+                      {group.items.length ? leaves(group.items) : <EmptyState title="暂无产品" />}
                     </div>}
                   </div>;
                 })}
@@ -170,7 +171,7 @@ function CatalogPanel({ params, container }: { params: URLSearchParams; containe
         aria-current={value === code ? 'page' : undefined}>{value} {label}</a>)}
     </RouteTabs>
     <DataState load={load}>{(data) => data ? <CatalogTree key={code + ':' + (params.get('model') ?? '')} data={data} label={label} container={container} initial={params.get('model') ?? ''} /> :
-      <p className="plan-message" role="status" data-state="empty">该产品线尚未导入目录基线。</p>}</DataState>
+      <EmptyState title="该产品线尚未导入目录基线。" />}</DataState>
   </>;
 }
 

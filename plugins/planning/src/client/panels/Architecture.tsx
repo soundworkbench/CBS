@@ -1,6 +1,6 @@
 import React, { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Input, WorkbenchPageHeader, RouteTabs, Select } from '../ui/page';
-import { Button } from '@soundworkbench/workbench-kit';
+import { Label, EmptyState, Button, Switch } from '@soundworkbench/workbench-kit';
 import { Card } from '../ui/cards';
 import { ARCHITECTURE_VIEWS, NODE_KINDS, NODE_KIND_LABELS, PARENT_KIND, type NodeKind, type ResolvedNode } from '../../shared/legacy/architecture-version';
 import type { CompanyArchitecture } from '../../shared/panels';
@@ -159,11 +159,11 @@ function ArchitectureViewport({ controls, details, hasGraph, children }: React.P
     <div className="plan-controls plan-architecture-controls">
       {controls}
       {hasGraph && <div className="plan-waist-tools" role="group" aria-label="架构图平移与缩放">
-        <button type="button" aria-pressed={pan} onClick={() => setPan(!pan)}>平移</button>
-        <button type="button" aria-label="缩小架构图" disabled={zoom <= 65} onClick={() => setZoom(Math.max(65, zoom - 15))}>−</button>
-        <button type="button" aria-label={`重置架构图缩放，当前 ${zoom}%`} title="适合窗口"
-          onClick={() => { fitGraph(); setZoom(undefined); }}>{zoom}%</button>
-        <button type="button" aria-label="放大架构图" disabled={zoom >= 145} onClick={() => setZoom(Math.min(145, zoom + 15))}>+</button>
+        <Label className="plan-choice"><Switch checked={pan} onCheckedChange={setPan} />平移</Label>
+        <Button variant="ghost" type="button" aria-label="缩小架构图" disabled={zoom <= 65} onClick={() => setZoom(Math.max(65, zoom - 15))}>−</Button>
+        <Button variant="ghost" type="button" aria-label={`重置架构图缩放，当前 ${zoom}%`} title="适合窗口"
+          onClick={() => { fitGraph(); setZoom(undefined); }}>{zoom}%</Button>
+        <Button variant="ghost" type="button" aria-label="放大架构图" disabled={zoom >= 145} onClick={() => setZoom(Math.min(145, zoom + 15))}>+</Button>
       </div>}
     </div>
     {details}
@@ -180,7 +180,7 @@ function ArchitectureViewport({ controls, details, hasGraph, children }: React.P
         const { x, y, left, top } = drag.current;
         event.currentTarget.scrollTo(left + x - event.clientX, top + y - event.clientY);
       }} onLostPointerCapture={() => { drag.current = undefined; setDragging(false); }}>
-      <div className="plan-waist" ref={graph} style={{ zoom: zoom / 100 }}>{children}</div>
+      <div className="plan-waist" ref={graph} data-zoom={zoom}>{children}</div>
     </div>}
   </>;
 }
@@ -214,17 +214,17 @@ function ArchitectureContent({ data, company }: { data: CompanyArchitecture; com
   }, { added: 0, changed: 0, removed: 0, stale: 0 });
 
   function nodeButton(node: Node, head = false) {
-    return <button type="button" className="plan-waist-node" key={node.key} data-head={head} data-change={version === 'changes' ? node.change : undefined}
+    return <Button variant="ghost" type="button" className="plan-waist-node" key={node.key} data-head={head} data-change={version === 'changes' ? node.change : undefined}
       aria-pressed={node.key === selection} data-related={related.has(node.key)}
       onClick={() => select(node.key === selection ? '' : node.key)} title={node.note || node.name}>
       {node.name}{version === 'changes' && node.change && <small>{changeLabels[node.change]}</small>}
-    </button>;
+    </Button>;
   }
 
   const filters = <>
       <div>节点类型 <Select label="节点类型" value={kind} onValueChange={(next) => setKind(next)}
         options={[{ value: '', label: '全部' }, ...NODE_KINDS.map(item => ({ value: item, label: NODE_KIND_LABELS[item] }))]} /></div>
-      <label>筛选节点 <Input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="名称或编号" /></label>
+      <Label>筛选节点 <Input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="名称或编号" /></Label>
       {selected && <Button variant="ghost" onClick={() => select('')}>清除高亮</Button>}
   </>;
 
@@ -251,7 +251,7 @@ function ArchitectureContent({ data, company }: { data: CompanyArchitecture; com
             <path d={funnelShape[layer.id]} vectorEffect="non-scaling-stroke" />
           </svg>
           <h2>{layer.label}</h2>
-          <div className="plan-waist-columns" style={{ '--plan-columns': layer.groups.length } as React.CSSProperties}>
+          <div className="plan-waist-columns">
             {layer.groups.map(({ key, label, head, nodes: items }) => {
               const open = expanded.includes(key);
               const visible = open ? items : items.slice(0, previewCount);
@@ -259,17 +259,17 @@ function ArchitectureContent({ data, company }: { data: CompanyArchitecture; com
               return <div className="plan-waist-group" key={key}>
                 {head ? nodeButton(head, true) : <h3>{label}</h3>}
                 {(open ? visible : [...visible, ...extra]).map((node) => nodeButton(node))}
-                {items.length > previewCount && <button className="plan-waist-more" type="button" aria-expanded={open}
+                {items.length > previewCount && <Button variant="ghost" className="plan-waist-more" type="button" aria-expanded={open}
                   aria-label={(open ? '收起' : '展开') + label} onClick={() =>
                     setExpanded((current) => open ? current.filter((id) => id !== key) : [...current, key])}>
                   <Chevron open={!open} />
-                </button>}
+                </Button>}
               </div>;
             })}
           </div>
         </section>)}
     </ArchitectureViewport>
-    {!shown.length && <p className="plan-message" role="status" data-state="empty">没有符合条件的节点。</p>}
+    {!shown.length && <EmptyState title="没有符合条件的节点。" />}
     {filtered && !!shown.length && <div className="plan-waist-results" aria-label="筛选结果">{shown.map((node) => nodeButton(node))}</div>}
     {!filtered && nodes.some(({ kind: type }) => type === 'core_tech' || type === 'asset') &&
       <details className="plan-architecture-extra"><summary>核心技术与配套</summary>
@@ -291,8 +291,8 @@ export function ArchitecturePanel({ path }: { path: string }) {
         href={route + '/' + view}>{label}</a>)}
     </RouteTabs>
     {selected ? <DataState load={line}>{(data) => data ? <ArchitectureContent key={selected} data={[{ view: selected, architecture: data }]} company={false} /> :
-      <p className="plan-message" role="status" data-state="empty">该视图尚未导入细腰架构基线。</p>}</DataState> :
+      <EmptyState title="该视图尚未导入细腰架构基线。" />}</DataState> :
       <DataState load={company}>{(data) => data.length ? <ArchitectureContent key="company" data={data} company /> :
-        <p className="plan-message" role="status" data-state="empty">尚未导入公司细腰架构基线。</p>}</DataState>}
+        <EmptyState title="尚未导入公司细腰架构基线。" />}</DataState>}
   </>;
 }

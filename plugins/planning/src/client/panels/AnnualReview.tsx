@@ -1,6 +1,6 @@
 import React, { useId, useState } from 'react';
 import { Select } from '../ui/page';
-import { Button } from '@soundworkbench/workbench-kit';
+import { Alert, EmptyState, Textarea, WorkbenchDataTable, Button } from '@soundworkbench/workbench-kit';
 import { Card, StatusBadge } from '../ui/cards';
 import type { AnnualOperation, AnnualView, ReviewSummary } from '../../shared/annual-review';
 import { DataState, errorMessage, useData, usePlanningApi } from '../api';
@@ -21,23 +21,23 @@ function ReviewDetails({ summary }: { summary: ReviewSummary }) {
         {items.length > 0 && <ul>{items.map(({ name, detail }, index) => <li key={index}>{name} · {detail}</li>)}</ul>}
       </li>)}
     </ul>}
-    {summary.blockers.length > 0 && <div role="alert" className="plan-error">
+    {summary.blockers.length > 0 && <Alert variant="destructive">
       <strong>阻断项</strong><ul>{summary.blockers.map(({ message }, index) => <li key={index}>{message}</li>)}</ul>
-    </div>}
+    </Alert>}
     {summary.redFlags.length > 0 && <details open>
       <summary>评审红牌项（{summary.redFlags.length}）</summary>
       <ul>{summary.redFlags.map(({ message }, index) => <li key={index}>{message}</li>)}</ul>
     </details>}
     {summary.differences.length > 0 && <details open>
       <summary>跨线目标对账（万元）</summary>
-      <div className="plan-review-overflow">
-        <table className="plan-review-differences">
-          <thead><tr><th>单元</th><th>年度</th><th>达标目标</th><th>合计</th><th>差额</th></tr></thead>
-          <tbody>{summary.differences.map((row) => <tr key={row.line + ':' + row.year}>
-            <th scope="row">{row.name}</th><td>{row.year}</td><td>{money(row.target)}</td><td>{money(row.total)}</td><td>{money(row.difference)}</td>
-          </tr>)}</tbody>
-        </table>
-      </div>
+      <WorkbenchDataTable label="跨线目标对账" rows={summary.differences} pagination={null}
+        rowKey={row => row.line + ':' + row.year} columns={[
+          { key: 'name', header: '单元', cell: row => row.name },
+          { key: 'year', header: '年度', cell: row => row.year },
+          { key: 'target', header: '达标目标', cell: row => money(row.target) },
+          { key: 'total', header: '合计', cell: row => money(row.total) },
+          { key: 'difference', header: '差额', cell: row => money(row.difference) },
+        ]} />
     </details>}
   </>;
 }
@@ -76,10 +76,10 @@ function TransitionDialog({ line, state, operation, container, close, onApplied 
       {operation === 'approve' && <p>批准后将生成版本 {state.version + 1}，锁定本次提交的规划正文。</p>}
       {needsReason && <div className="plan-dialog-fields">
         <Label htmlFor={reasonLabel}>{operation === 'return' ? '退回理由' : '变更原因'}</Label>
-        <textarea id={reasonLabel} required maxLength={2000} rows={4} value={reason} disabled={working}
+        <Textarea id={reasonLabel} required maxLength={2000} rows={4} value={reason} disabled={working}
           onChange={(event) => setReason(event.target.value)} />
       </div>}
-      {error && <p className="plan-error" role="alert">{error}</p>}
+      {error && <Alert variant="destructive">{error}</Alert>}
       <div className="plan-controls">
         <DialogClose disabled={working}>关闭</DialogClose>
         <Button variant="default" type="submit" disabled={working || cannotSubmit || (needsReason && !reason.trim())}>
@@ -118,7 +118,7 @@ function ReleaseDialog({ line, container, close }: { line: string; container: HT
         <div>发布版本 <Select label="发布版本" value={id} onValueChange={(next) => setRelease(next)}
         options={releases.map(item => ({ value: item.id, label: '版本 ' + item.version + ' · ' + date(item.at) }))} /></div>
         <ReleaseDetail line={line} release={id} key={id} />
-      </> : <p className="plan-message" role="status" data-state="empty">暂无发布版本。</p>;
+      </> : <EmptyState title="暂无发布版本。" />;
     }}</DataState>
     <div className="plan-controls"><DialogClose>关闭</DialogClose></div>
   </Dialog>;

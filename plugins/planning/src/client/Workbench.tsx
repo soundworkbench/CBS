@@ -5,17 +5,14 @@ import { annualLink, annualPath, annualSection, mcpSettingsPath, planningDestina
 import type { Unit } from '../shared/panels';
 import scopedCss from '@planning/scoped-css';
 import { ApiContext, DataState, planningApi, useData, type HostApiClient } from './api';
-import { TargetsPanel } from './panels/Targets';
-import { ArchitecturePanel } from './panels/Architecture';
-import { ProductsPanel } from './panels/Products';
 import { GrowthPanel } from './panels/Growth';
-import { BudgetPanel } from './panels/Budget';
 import { AnnualViews } from './panels/AnnualViews';
 import { McpCredentials } from './panels/McpCredentials';
-import { MarketsPanel } from './panels/Markets';
 import { TechTreePanel } from './panels/TechTree';
-import { AnnualWorkspace } from './panels/AnnualWorkspace';
-import { PlanningTheme, usePlanningShell } from './shell-layout';
+import { EmptyState, Alert, WorkbenchPageShell } from '@soundworkbench/workbench-kit';
+import { ArchitecturePanel, AnnualWorkspace, BudgetPanel, MarketsPanel, ProductsPanel, TargetsPanel } from './chunks';
+import { planningAccess, useViewer } from './viewer';
+import { usePlanningShell } from './shell-layout';
 
 export interface Location { pathname: string; search: string; hash: string }
 
@@ -70,12 +67,12 @@ function UnitPanel({ path, params, container, hash }: {
       {isQueue && <DataState load={queue}>{(items) => <Card title="年度评审队列">
         {items.length > 0 ? <ul>{items.map(({ line, name }) => <li key={line}>
           <a href={annualLink(line)}>{name}</a>
-        </li>)}</ul> : <p className="plan-message" role="status" data-state="empty">暂无年度规划待评审。</p>}
+        </li>)}</ul> : <EmptyState title="暂无年度规划待评审。" />}
       </Card>}</DataState>}
       {target && <TargetsPanel key={current.id} unit={current} />}
       {growth && <GrowthPanel key={current.id} unit={current} />}
       {path.startsWith(planningPath + '/budget') && <BudgetPanel key={current.id} unit={current} path={path} params={params} container={container} />}
-    </> : <p className="plan-message" role="status" data-state="empty">暂无可用的规划单元。</p>}</DataState>
+    </> : <EmptyState title="暂无可用的规划单元。" />}</DataState>
   </>;
 }
 
@@ -92,10 +89,11 @@ export function PlanningWorkbenchView({ client, location, navigate }: {
   client: HostApiClient; location: Location; navigate?(path: string): void;
 }) {
   const [boundary, setBoundary] = useState<HTMLDivElement | null>(null);
-  const api = useMemo(() => planningApi(client), [client]);
-  // Reset all loaded data and open editors before rendering with a replacement client.
-  const [session, setSession] = useState({ client, revision: 0 });
-  if (session.client !== client) setSession({ client, revision: session.revision + 1 });
+  const viewer = useViewer();
+  const api = useMemo(() => planningApi(client, viewer ?? undefined), [client, viewer]);
+  // A host can reuse one HTTP client across sign-ins and role changes.
+  const [session, setSession] = useState({ api, revision: 0 });
+  if (session.api !== api) setSession({ api, revision: session.revision + 1 });
   React.useEffect(installPlanningStyles, []);
   const { shared, theme } = usePlanningShell(boundary);
   const destination = planningDestination(location.pathname, location.search, location.hash);
@@ -114,12 +112,16 @@ export function PlanningWorkbenchView({ client, location, navigate }: {
   if (annual) {
     try { annualLine = decodeURIComponent(encodedLine); } catch { annualLine = ''; }
   }
+  if (viewer === null || (viewer && (viewer.signal.aborted || !viewer.isCurrent()))) return null;
+  if (viewer && !planningAccess(viewer, settings)) {
+    return <Alert data-state="forbidden" variant="destructive">当前账号没有此操作权限</Alert>;
+  }
   const Main = shared ? 'div' : 'main';
   const content = <Main className="plan-main p-6 space-y-6" aria-label={shared ? undefined : menu?.label ?? '规划工作台'}>
     {settings && boundary && <McpCredentials />}
     {menu?.key === 'overview' && !annual && boundary && <AnnualViews container={boundary} params={params} navigate={navigate} />}
     {annual && boundary && (annualLine ? <AnnualWorkspace key={annualLine} line={annualLine} container={boundary}
-      requested={annualSection(path, params, location.hash)} navigate={navigate} /> : <p role="alert">规划单元不存在</p>)}
+      requested={annualSection(path, params, location.hash)} navigate={navigate} /> : <Alert variant="destructive">规划单元不存在</Alert>)}
     {menu?.key === 'architecture' && <ArchitecturePanel path={path} />}
     {menu?.key === 'catalog' && boundary && <ProductsPanel path={path} params={params} container={boundary} />}
     {menu?.key === 'tech' && <TechTreePanel />}
@@ -130,12 +132,10 @@ export function PlanningWorkbenchView({ client, location, navigate }: {
       actions={<a href={planningPath}>返回规划工作台</a>} />}
   </Main>;
   return <ApiContext.Provider value={api}>
-    <PlanningTheme.Provider value={theme}>
-      <div className="wb-plan-root" data-theme={theme} data-layout={shared ? 'inset' : undefined} ref={setBoundary}>
-        {(boundary || typeof document === 'undefined') && <PlanningLayout key={session.revision} shared={shared} current={menu?.key}>
-          {content}
-        </PlanningLayout>}
-      </div>
-    </PlanningTheme.Provider>
+    <div className="wb-plan-root" data-theme={theme} data-layout={shared ? 'inset' : 'standalone'} ref={setBoundary}>
+      {(boundary || typeof document === 'undefined') && <PlanningLayout key={session.revision} shared={shared} current={menu?.key}>
+        <WorkbenchPageShell>{content}</WorkbenchPageShell>
+      </PlanningLayout>}
+    </div>
   </ApiContext.Provider>;
 }

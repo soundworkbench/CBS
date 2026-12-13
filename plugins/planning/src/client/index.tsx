@@ -2,6 +2,9 @@ import React, { useLayoutEffect, useSyncExternalStore } from 'react';
 import { Plugin } from '@nocobase/client';
 import { workbenchRegistry } from '../shared/shell/browser-registry';
 import { legacyPaths, planningDestination, planningDomain, planningPath, registerPlanning } from '../shared/workbench';
+import { prefetchPlanning } from './viewer';
+// Chunks share the mounted provider and cache through the entry AMD module.
+export { useData, DataState, usePlanningApi, errorMessage } from './api';
 import type { HostApiClient } from './api';
 import { installPlanningStyles, PlanningWorkbenchView, type Location } from './Workbench';
 
@@ -46,7 +49,11 @@ export class PluginPlanningWorkbenchClient extends Plugin {
     installPlanningStyles();
     const { router, apiClient } = this.app;
     // The server implements these adapters for shell bootstrap and avoids duplicate search results.
-    if (!workbenchRegistry.getSnapshot().some(({ id }) => id === WorkbenchRegistration.id)) registerPlanning(workbenchRegistry, WorkbenchRegistration);
+    if (!workbenchRegistry.getSnapshot().some(({ id }) => id === WorkbenchRegistration.id)) {
+      registerPlanning(workbenchRegistry, workbenchRegistry.supportsPrefetch
+        ? { ...WorkbenchRegistration, prefetch: path => prefetchPlanning(apiClient, path) }
+        : WorkbenchRegistration);
+    }
     const Component = bindView(apiClient, () => router.router);
     this.app.addComponents?.({ PlanningWorkbenchView: Component });
     router.add('planning-workbench', { path: planningPath + '/*', Component });

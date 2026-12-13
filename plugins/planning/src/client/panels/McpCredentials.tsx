@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { Checkbox, Input, WorkbenchPageHeader } from '../ui/page';
-import { Badge, Button } from '@soundworkbench/workbench-kit';
+import { Input, WorkbenchPageHeader } from '../ui/page';
+import { Label, Alert, EmptyState, Badge, Button, Checkbox, AlertDialog, AlertDialogTrigger, AlertDialogContent, AlertDialogTitle,
+  AlertDialogDescription, AlertDialogFooter, AlertDialogAction, AlertDialogCancel, Toaster, toast } from '@soundworkbench/workbench-kit';
 import { Card } from '../ui/cards';
 import { useData, DataState, usePlanningApi, errorMessage } from '../api';
 import { planningPath } from '../../shared/workbench';
@@ -12,14 +13,12 @@ export function McpCredentials() {
   const api = usePlanningApi();
   const [label, setLabel] = useState('');
   const [issued, setIssued] = useState('');
-  const [revoke, setRevoke] = useState('');
+  const toasterId = React.useId();
   const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
 
   async function change(operation: () => Promise<void>) {
     setBusy(true);
-    setNotice('');
     setError('');
     try { await operation(); credentials.reload(); }
     catch (cause) { setError(errorMessage(cause)); }
@@ -45,22 +44,24 @@ export function McpCredentials() {
             });
           }}>
             <div className="plan-form-grid">
-              <label>服务地址 <Input readOnly value={window.location.origin + '/api/data/mcp'} onFocus={(event) => event.target.select()} /></label>
-              <label>凭证名称 <Input value={label} maxLength={80} required onChange={(event) => setLabel(event.target.value)} /></label>
+              <Label>服务地址 <Input readOnly value={window.location.origin + '/api/data/mcp'} onFocus={(event) => event.target.select()} /></Label>
+              <Label>凭证名称 <Input value={label} maxLength={80} required onChange={(event) => setLabel(event.target.value)} /></Label>
             </div>
             <div className="plan-form-actions"><Button type="submit" disabled={busy || !label.trim() || !!issued || active.length >= 3}>签发新凭证</Button></div>
           </form>
           {issued && <section className="plan-issued-token">
             <p>令牌仅在本次签发后显示，请立即复制。</p>
-            <label>新令牌 <Input type="text" readOnly autoComplete="off" spellCheck={false} value={issued} onFocus={(event) => event.target.select()} /></label>
+            <Label>新令牌 <Input type="text" readOnly autoComplete="off" spellCheck={false} value={issued} onFocus={(event) => event.target.select()} /></Label>
             <Button variant="outline" onClick={async () => {
-              try { await navigator.clipboard.writeText(issued); setNotice('已复制令牌'); }
-              catch { setNotice('自动复制失败，请选中令牌后手动复制。'); }
+              try { await navigator.clipboard.writeText(issued); toast.success('已复制令牌', { toasterId }); }
+              catch { toast.error('自动复制失败，请选中令牌后手动复制。', { toasterId }); }
             }}>复制令牌</Button>
-            <Button variant="outline" onClick={() => { setIssued(''); setNotice(''); }}>完成</Button>
+            <Button variant="outline" onClick={() => { setIssued(''); }}>完成</Button>
           </section>}
         </Card>
-        <Card title="个人凭证" actions={<Checkbox label="仅看有效凭证" checked={activeOnly} onChange={setActiveOnly} />}>
+        <Card title="个人凭证" actions={<Label className="plan-choice">
+          <Checkbox aria-label="仅看有效凭证" checked={activeOnly} onCheckedChange={value => setActiveOnly(value === true)} />仅看有效凭证
+        </Label>}>
           {visible.length ? <ul className="plan-mcp-list">{visible.map((item) => <li key={item.id}>
             <strong>{item.label || '未命名凭证'}</strong>
             <dl className="plan-fields">
@@ -68,20 +69,26 @@ export function McpCredentials() {
               <dt>最后使用</dt><dd>{item.last_used_at ? displayTime(item.last_used_at) : '—'}</dd>
               <dt>撤销时间</dt><dd>{item.revoked_at ? displayTime(item.revoked_at) : '—'}</dd>
             </dl>
-            {!item.revoked_at && (revoke === item.id ? <div className="plan-controls">
-              <Button variant="outline" disabled={busy} onClick={() => setRevoke('')}>取消</Button>
-              <Button disabled={busy} onClick={() => void change(async () => {
-                await api('revokeMcpCredential', { id: item.id });
-                setRevoke('');
-                setIssued('');
-                setNotice('凭证已撤销');
-              })}>确认撤销</Button>
-            </div> : <Button variant="outline" disabled={busy} onClick={() => setRevoke(item.id)}>撤销</Button>)}
-          </li>)}</ul> : <p className="plan-message" role="status" data-state="empty">{activeOnly ? '暂无有效凭证。' : '暂无个人凭证。'}</p>}
+            {!item.revoked_at && <AlertDialog>
+              <AlertDialogTrigger asChild><Button variant="outline" disabled={busy}>撤销</Button></AlertDialogTrigger>
+              <AlertDialogContent>
+                <AlertDialogTitle>撤销个人凭证</AlertDialogTitle>
+                <AlertDialogDescription>撤销后，使用此凭证的客户端将无法继续连接。</AlertDialogDescription>
+                <AlertDialogFooter>
+                  <AlertDialogCancel>取消</AlertDialogCancel>
+                  <AlertDialogAction disabled={busy} onClick={() => void change(async () => {
+                    await api('revokeMcpCredential', { id: item.id });
+                    setIssued('');
+                    toast.success('凭证已撤销', { toasterId });
+                  })}>确认撤销</AlertDialogAction>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>}
+          </li>)}</ul> : <EmptyState title={activeOnly ? '暂无有效凭证。' : '暂无个人凭证。'} />}
         </Card>
       </>;
     }}</DataState>
-    {notice && <p role="status">{notice}</p>}
-    {error && <p role="alert">{error}</p>}
+    <Toaster id={toasterId} />
+    {error && <Alert variant="destructive">{error}</Alert>}
   </>;
 }

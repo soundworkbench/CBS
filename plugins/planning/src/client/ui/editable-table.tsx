@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useId, useState } from 'react';
-import { Button } from '@soundworkbench/workbench-kit';
+import { Alert, Textarea, Button } from '@soundworkbench/workbench-kit';
 import type { GridEdit, GridRow } from '../../shared/legacy/planning-cell-grid';
 import type { Chapter, Table, Unit } from '../../shared/panels';
 import { errorMessage, usePlanningApi } from '../api';
@@ -53,16 +53,16 @@ function TableEditor({ table, selected, onCommit, onClose, container, drawer }: 
           value: item.key, label: '第 ' + (index + 1) + ' 行 · ' + (item.cells.find(Boolean)?.slice(0, 40) || '空白')
         }))]} /></>}
       <div className="plan-dialog-fields plan-form-grid">
-        {row && table.columns.map((column, index) => <label key={index}>{column}
+        {row && table.columns.map((column, index) => <Label key={index}>{column}
           {row.locked[index] ? <span className="plan-locked">{row.cells[index] || '—'}</span> : table.options[index]?.length
             ? <Select label={column} value={values[index] ?? row.cells[index]} disabled={working} onValueChange={(next) => setValues({ ...values, [index]: next })}
         options={[{ value: '', label: '请选择' }, ...[...new Set([...table.options[index], row.cells[index]].filter(Boolean))]
                 .map(item => ({ value: item, label: item }))]} />
-            : <textarea rows={2} value={values[index] ?? row.cells[index] ?? ''} disabled={working}
+            : <Textarea rows={2} value={values[index] ?? row.cells[index] ?? ''} disabled={working}
               maxLength={4000} onChange={(event) => setValues({ ...values, [index]: event.target.value })} />}
-        </label>)}
+        </Label>)}
       </div>
-      {problem && <p role="alert" className="plan-error">{problem}</p>}
+      {problem && <Alert variant="destructive">{problem}</Alert>}
       <div className="plan-controls">
         {row?.deletable && <Button variant="outline" type="button" disabled={working}
           onClick={() => void edit({ operation: 'delete_row', row: row.key })}>删除该行</Button>}
@@ -110,7 +110,8 @@ export function EditableTable({ table, unit, chapter, container, onSaved, detail
         <Button variant="outline" onClick={() => start()} disabled={!current.rows.length || working}>填写表格</Button>
         </>}
     </DataTableToolbar>
-    {feedback && <p className={feedback.error ? 'plan-error' : 'plan-muted'} role={feedback.error ? 'alert' : 'status'}>{feedback.message}</p>}
+    {feedback?.message && (feedback.error ? <Alert variant="destructive">{feedback.message}</Alert>
+      : <p className="plan-muted" role="status">{feedback.message}</p>)}
     <ChapterGrid table={current} name={current.name} filter={filter} wrap={details} flow={details} onDetail={details ? detail : undefined}
       onEdit={details ? detail : current.editable && !working ? start : undefined} />
     {selected && <TableEditor table={current} selected={selected.row} drawer={selected.drawer} onCommit={update}

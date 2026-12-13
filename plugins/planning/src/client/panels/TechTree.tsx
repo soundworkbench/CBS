@@ -1,3 +1,4 @@
+import { EmptyState } from '@soundworkbench/workbench-kit';
 import React from 'react';
 import { WorkbenchPageHeader } from '../ui/page';
 import { StatusBadge } from '../ui/cards';
@@ -36,7 +37,7 @@ export function TechTreePanel() {
           </section>)}
         </div>
       </section>
-      : <p className="plan-message" role="status" data-state="empty">暂无技术领域。</p>}</DataState>
+      : <EmptyState title="暂无技术领域。" />}</DataState>
     <div className="plan-tech-foundations">
       <section>
         <h2>技术平台</h2>

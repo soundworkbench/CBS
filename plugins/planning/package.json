@@ -15,6 +15,15 @@
     "README.md",
     "LICENSE"
   ],
+  "clientChunks": {
+    "annual": "src/client/panels/AnnualWorkspace.tsx",
+    "architecture": "src/client/panels/Architecture.tsx",
+    "budget": "src/client/panels/Budget.tsx",
+    "catalog": "src/client/panels/Products.tsx",
+    "markdown": "src/client/ui/material-markdown.tsx",
+    "markets": "src/client/panels/Markets.tsx",
+    "targets": "src/client/panels/Targets.tsx"
+  },
   "serverMigrations": [
     "202612110001-create-planning",
     "202612110002-track-imported-rows",

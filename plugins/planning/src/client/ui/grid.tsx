@@ -1,17 +1,8 @@
 import React, { useMemo, useState } from 'react';
-import { AgGridReact } from 'ag-grid-react';
-import {
-  ClientSideRowModelModule, TextFilterModule, NumberFilterModule, QuickFilterModule, RowAutoHeightModule,
-  RowApiModule, PinnedRowModule, ClientSideRowModelApiModule, CellStyleModule, TooltipModule, LocaleModule,
-  type ColDef, type RowDoubleClickedEvent, type GridApi,
-} from 'ag-grid-community';
+import { Button, WorkbenchDataGrid } from '@soundworkbench/workbench-kit';
+import type { ColDef, RowDoubleClickedEvent, GridApi } from 'ag-grid-community';
 import type { Table } from '../../shared/panels';
 import type { GridRow } from '../../shared/legacy/planning-cell-grid';
-
-const modules = [
-  ClientSideRowModelModule, TextFilterModule, NumberFilterModule, QuickFilterModule, RowAutoHeightModule,
-  RowApiModule, PinnedRowModule, ClientSideRowModelApiModule, CellStyleModule, TooltipModule, LocaleModule,
-];
 
 export const amount = (value: number | null | undefined) =>
   value == null ? '—' : value.toLocaleString('zh-CN', { maximumFractionDigits: 4 });
@@ -24,10 +15,8 @@ export function Grid<T extends object>({
 }) {
   const [container, setContainer] = useState<HTMLDivElement | null>(null);
   const refresh = ({ api }: { api: GridApi<T> }) => { if (total) api.setGridOption('pinnedBottomRowData', total(api)); };
-  return <div className="plan-grid" style={{ height }} role="region" aria-label={label} ref={setContainer}>
-    {container && <AgGridReact<T>
-      modules={modules}
-
+  return <div className="plan-grid" ref={setContainer}>
+    {container && <WorkbenchDataGrid<T> label={label} height={height ?? 'auto'}
       domLayout={height === undefined ? 'autoHeight' : 'normal'}
       defaultColDef={{
         sortable: true, resizable: true, filter: 'agTextColumnFilter', flex: 1, minWidth: 100,
@@ -39,13 +28,6 @@ export function Grid<T extends object>({
       quickFilterText={filter}
       popupParent={container}
       suppressMovableColumns
-      localeText={{
-        noRowsToShow: '暂无数据', noMatchingRows: '没有符合筛选条件的数据', filterOoo: '筛选…', contains: '包含', notContains: '不包含', equals: '等于',
-        notEqual: '不等于', startsWith: '开头是', endsWith: '结尾是', blank: '空白', notBlank: '非空',
-        selectAll: '全选', searchOoo: '搜索…', applyFilter: '应用', resetFilter: '重置',
-        ariaLabelColumnFilter: '列筛选', ariaFilterValue: '筛选值', ariaColumnFiltered: '此列已筛选',
-        ariaFilterColumn: '按 Ctrl+Enter 或 ⌘+Enter 打开列筛选',
-      }}
       onGridReady={refresh}
       onFirstDataRendered={refresh}
       onFilterChanged={refresh}
@@ -91,8 +73,8 @@ export function ChapterGrid({ table, name, filter, onEdit, onDetail, wrap = fals
     if (onDetail) definitions.push({
       colId: 'detail', headerName: '操作', pinned: 'right', width: 64, minWidth: 64, maxWidth: 64,
       sortable: false, filter: false, resizable: false, flex: 0,
-      cellRenderer: ({ data }: { data?: GridRow }) => data && <button type="button" className="plan-grid-detail"
-        onClick={() => onDetail(data)}>详情</button>,
+      cellRenderer: ({ data }: { data?: GridRow }) => data && <Button variant="ghost" type="button" className="plan-grid-detail"
+        onClick={() => onDetail(data)}>详情</Button>,
     });
     return definitions;
   }, [table.columns, table.rows, onDetail, wrap, muteEmpty]);

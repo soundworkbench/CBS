@@ -1,6 +1,6 @@
 import React from 'react';
 import { Metrics, Select } from '../ui/page';
-import { Badge } from '@soundworkbench/workbench-kit';
+import { EmptyState, Badge } from '@soundworkbench/workbench-kit';
 import type { AnnualStatus } from '../../shared/annual-review';
 import type { OverviewUnit, WorkbenchApi } from '../../shared/panels';
 import { annualLink } from '../../shared/workbench';
@@ -62,7 +62,7 @@ export function OverviewPanel({ load }: { load: OverviewLoad }) {
     const lineAmounts = lines.map((line) => target(line, year, '达标'));
     const difference = companyAmount !== null && lineAmounts.length === 3 && lineAmounts.every((amount) => amount !== null)
       ? companyAmount - lineAmounts.reduce<number>((sum, amount) => sum + (amount ?? 0), 0) : null;
-    if (!company && !lines.length && !support.length) return <p className="plan-message" role="status" data-state="empty">暂无可用的年度规划。</p>;
+    if (!company && !lines.length && !support.length) return <EmptyState title="暂无可用的年度规划。" />;
     const units = [...(company ? [company] : []), ...lines, ...support];
     const sections = units.flatMap((unit) => unit.sections);
     return <div className="plan-overview space-y-6">

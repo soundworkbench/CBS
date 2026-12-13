@@ -30,6 +30,7 @@ interface RoleContext {
     db: { getRepository(name: 'issuedTokens'): { findOne(options: object): Promise<{ authenticator?: unknown } | null> } | undefined };
   };
   state: RoleState;
+  body?: unknown;
   action?: { resourceName?: string };
   headers: Record<string, string | string[] | undefined>;
   get(name: string): string;

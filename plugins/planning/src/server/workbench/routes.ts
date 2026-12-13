@@ -11,8 +11,8 @@ import { annualExport } from './annual-export';
 import { pendingPlanning, searchPlanning } from './adapters';
 import { WorkbenchError } from './errors';
 import { architecture, catalog, cbb, companyArchitecture, productReference } from './products';
-import { issueCredential, listCredentials, revokeCredential } from './credentials';
-import { noPlanningAccess, isRoleScoped, resolveWorkbenchRoles, validUserId, type RoleReader, type RoleState } from './roles';
+import { boundIdentity, issueCredential, listCredentials, revokeCredential } from './credentials';
+import { noPlanningAccess, resolveWorkbenchRoles, validUserId, type RoleReader, type RoleState } from './roles';
 import { growth, targets } from './strategy';
 import { overview } from './overview';
 import { marketCells, marketDetail, techTree } from './landscape';
@@ -67,8 +67,7 @@ export function createWorkbenchActions(db: Database, references: PlanningReferen
       try {
         const actor = {
           id: String(id), roles, name: String(user?.nickname || user?.username || id).slice(0, 255),
-          unionId: isRoleScoped(ctx.state) ? undefined : readUnionId(String(id)) ?? (typeof user?.unionId === 'string' ? user.unionId :
-            typeof user?.union_id === 'string' ? user.union_id : undefined),
+          unionId: boundIdentity(ctx.state, readUnionId),
           username: typeof user?.username === 'string' ? user.username : undefined,
         };
         ctx.body = { data: await run(actor, input.data) };
