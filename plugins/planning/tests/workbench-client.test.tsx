@@ -2,6 +2,8 @@
 import React from 'react';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
+import { WorkbenchSidebarNav } from '@soundworkbench/workbench-kit';
+import { planningMenus } from '../src/shared/workbench';
 import type { MarketCell, OverviewUnit, Table, Unit } from '../src/shared/panels';
 import { ApiContext, planningApi } from '../src/client/api';
 import { TargetsPanel } from '../src/client/panels/Targets';
@@ -236,6 +238,33 @@ it('never fills a late shell slot and follows class and attribute theme changes'
   }
 });
 
+it('expands each planning directory on navigation and marks only the current child', () => {
+  const sidebar = (location: string) => <WorkbenchSidebarNav items={planningMenus} location={location} label="规划工作台菜单" />;
+  const { rerender } = render(sidebar('/planning/markets'));
+  const menu = screen.getByRole('navigation', { name: '规划工作台菜单' });
+  for (const [directory, label, path] of [
+    ['年度计划', '年度总览', '/planning'],
+    ['年度计划', '我的', '/planning?tab=my'],
+    ['年度计划', '目标对照', '/planning?tab=comparison'],
+    ['年度计划', '支撑资料', '/planning?tab=materials'],
+    ['三年规划', '三年总览', '/planning/targets'],
+    ['三年规划', '增量路径', '/planning/growth'],
+    ['产品树与 CBB', '产品树', '/planning/products/catalog'],
+    ['产品树与 CBB', 'CBB 货架', '/planning/products/catalog/cbb'],
+  ]) {
+    const trigger = within(menu).getByRole('button', { name: directory });
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    rerender(sidebar(path));
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+    const current = within(menu).getByRole('link', { name: label, current: 'page' });
+    expect(current.getAttribute('href')).toBe(path);
+    expect(menu.querySelectorAll('[aria-current="page"]')).toHaveLength(1);
+    fireEvent.click(trigger);
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    expect(trigger.getAttribute('data-active')).toBe('true');
+  }
+});
+
 it('keeps seven standalone navigation links and highlights the legacy growth view', async () => {
   const client = { request: async ({ url }: { url: string }) => ({
     data: { data: url.endsWith(':units') ? [unit] : { reconciliation: [], sections: [] } },
@@ -243,6 +272,10 @@ it('keeps seven standalone navigation links and highlights the legacy growth vie
   render(<PlanningWorkbenchView client={client} location={{ pathname: '/planning/growth', search: '', hash: '' }} />);
   const menu = screen.getByRole('navigation', { name: '规划工作台菜单' });
   expect(within(menu).getAllByRole('link')).toHaveLength(7);
+  expect(within(menu).getAllByRole('link').map(link => link.getAttribute('href'))).toEqual([
+    '/planning', '/planning/targets', '/planning/products/architecture', '/planning/products/catalog',
+    '/planning/tech-tree', '/planning/markets', '/planning/budget',
+  ]);
   expect(within(menu).getByRole('link', { name: '三年规划' }).getAttribute('aria-current')).toBe('page');
   await screen.findByRole('searchbox');
 });
