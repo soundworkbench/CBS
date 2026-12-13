@@ -22,7 +22,7 @@ for (const plugin of allPlugins) {
 
 export function selectPlugins(files, plugins = allPlugins) {
   if (!files.length || files.some(file => !plugins.some(dir => file.startsWith(dir + '/')))) return plugins;
-  return plugins.filter(dir => files.some(file => file.startsWith(dir + '/')));
+  return [...new Set(plugins)].filter(dir => files.some(file => file.startsWith(dir + '/')));
 }
 
 export function buildScope(base = process.env.CI_BASE_SHA) {

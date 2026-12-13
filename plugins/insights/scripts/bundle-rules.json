@@ -1,0 +1,75 @@
+{
+  "rules": [
+    {
+      "id": "host-path",
+      "pattern": "(?:^|[^\\w/])/(?:srv|home|Users|root|opt|tmp|etc|var|mnt|private|workspace|workspaces)/[^\\s'\"<>`/]+",
+      "flags": "i"
+    },
+    {
+      "id": "windows-host-path",
+      "pattern": "\\b[A-Z]:[\\\\/](?:Users|ProgramData|Windows|workspaces)[\\\\/]",
+      "flags": "i"
+    },
+    {
+      "id": "forbidden-terminology",
+      "pattern": "\\u95e8\\u7981|\\u4ea7\\u54c1\\u89c4\\u5212\\u4e2d\\u5fc3|\\u80fd\\u529b\\u5730\\u56fe|\\u9876\\u5c42\\u8bbe\\u8ba1\\u84dd\\u56fe"
+    },
+    {
+      "id": "external-personal-id",
+      "pattern": "\\b(?:ou|on)_[A-Za-z0-9]{10,}\\b"
+    },
+    {
+      "id": "cn-mobile",
+      "pattern": "(?<![\\w])1[3-9]\\d(?:[ -]?\\d){8}(?![\\w])"
+    },
+    {
+      "id": "international-phone",
+      "pattern": "(?<![\\w])(?:\\+|00)\\d(?:[ .()-]*\\d){8,14}(?![\\w])"
+    },
+    {
+      "id": "north-american-phone",
+      "pattern": "(?<![\\w])(?:\\(\\d{3}\\)[ -]*|\\d{3}[ -])\\d{3}[ -]\\d{4}(?![\\w])"
+    },
+    {
+      "id": "assignment-person-name",
+      "pattern": "(?:person_?name|employee_?name|full_?name|real_?name|\\u59d3\\u540d)\\s*[:=]\\s*[\"'](?:[\\u3400-\\u9fff]{2,8}|[A-Z][a-z]+ [A-Z][a-z]+)[\"']"
+    },
+    {
+      "id": "personal-email",
+      "pattern": "[A-Z0-9][A-Z0-9._%+-]*@[A-Z0-9.-]+\\.[A-Z]{2,}\\b",
+      "flags": "i",
+      "allow": "@(?:example\\.(?:com|org|net)|users\\.noreply\\.github\\.com)$"
+    },
+    {
+      "id": "private-key",
+      "pattern": "-----BEGIN (?:[A-Z0-9]+ )?PRIVATE KEY-----"
+    },
+    {
+      "id": "provider-secret",
+      "pattern": "\\b(?:AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{25,}|xox[baprs]-[A-Za-z0-9-]{15,}|sk-(?:proj-)?[A-Za-z0-9_-]{20,})\\b"
+    },
+    {
+      "id": "jwt",
+      "pattern": "\\beyJ[A-Za-z0-9_-]{10,}\\.eyJ[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}\\b"
+    },
+    {
+      "id": "credential-assignment",
+      "pattern": "(?:password|passwd|secret|token|api[_-]?key|private[_-]?key)(?:[\"'])?\\s*(?::|=)\\s*[\"'][^\\s\"'<>]{8,}[\"']",
+      "flags": "i"
+    },
+    {
+      "id": "credential-env-assignment",
+      "pattern": "^\\s*(?:export\\s+)?[A-Z][A-Z0-9_]*(?:PASSWORD|PASSWD|SECRET|TOKEN|API_KEY|PRIVATE_KEY)\\s*=\\s*[A-Za-z0-9][^\\s<>]{7,}"
+    },
+    {
+      "id": "bearer-literal",
+      "pattern": "\\bBearer\\s+[A-Za-z0-9_+/=-]{16,}(?![A-Za-z0-9_-])",
+      "flags": "i"
+    },
+    {
+      "id": "credential-in-url",
+      "pattern": "[a-z][a-z0-9+.-]*://[^\\s/\"'@]+:[^\\s/\"'@]+@",
+      "flags": "i"
+    }
+  ]
+}

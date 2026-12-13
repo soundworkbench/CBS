@@ -1,0 +1,78 @@
+{
+  "name": "@soundworkbench/plugin-insights",
+  "displayName": "Insights Workbench",
+  "displayName.zh-CN": "洞察工作台",
+  "description": "Insights Workbench for NocoBase 2.2.57",
+  "version": "0.8.1",
+  "main": "./dist/server/index.js",
+  "license": "Apache-2.0",
+  "files": [
+    "server.js",
+    "client.js",
+    "dist",
+    "LICENSE",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "pack:tgz": "node scripts/pack.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run --maxWorkers=2"
+  },
+  "peerDependencies": {
+    "@nocobase/acl": "2.2.57",
+    "@nocobase/actions": "2.2.57",
+    "@nocobase/client": "2.2.57",
+    "@nocobase/database": "2.2.57",
+    "@nocobase/server": "2.2.57",
+    "@nocobase/utils": "2.2.57",
+    "antd": "5.x",
+    "react": "^18.2.0",
+    "react-dom": "^18.2.0"
+  },
+  "peerDependenciesMeta": {
+    "@nocobase/acl": {
+      "optional": true
+    },
+    "@nocobase/actions": {
+      "optional": true
+    },
+    "@nocobase/client": {
+      "optional": true
+    },
+    "@nocobase/database": {
+      "optional": true
+    },
+    "@nocobase/server": {
+      "optional": true
+    },
+    "@nocobase/utils": {
+      "optional": true
+    },
+    "antd": {
+      "optional": true
+    },
+    "react": {
+      "optional": true
+    },
+    "react-dom": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@soundworkbench/workbench-kit": "file:../../packages/workbench-kit",
+    "@types/node": "22.15.0",
+    "@types/react": "18.3.24",
+    "@types/react-dom": "18.3.7",
+    "ag-charts-community": "13.3.1",
+    "ag-grid-community": "35.3.1",
+    "ag-grid-react": "35.3.1",
+    "esbuild": "0.28.2",
+    "jsdom": "26.1.0",
+    "react": "18.2.0",
+    "react-dom": "18.2.0",
+    "typescript": "5.9.3",
+    "vitest": "3.2.7",
+    "zod": "3.25.76"
+  }
+}
