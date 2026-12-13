@@ -42,7 +42,7 @@ function InsightsPage() {
   const legacyExhibitions = route.key === 'companies' && params.get('tab') === 'exhibitions';
   const menu = legacyExhibitions ? routes.find(({ key }) => key === 'exhibitions')! : route;
   const kind = menu.key;
-  const companyPage = kind === 'companies' || kind === 'exhibitions';
+  const companyPage = kind === 'companies' || kind === 'exhibitions' || kind === 'company-directory';
   const query = new URLSearchParams(params);
   if (companyPage) query.delete('tab');
   const key = (companyPage ? 'companies' : kind) + ':' + query.toString();
@@ -56,9 +56,9 @@ function InsightsPage() {
       <WorkbenchPageShell>
         <WorkbenchPageHeader title={menu.label} actions={kind === 'overview' &&
           <nav className="sw-page-actions" aria-label="我的台账">
-            <a href="/insights/news?tab=following">我的关注</a>
-            <a href="/insights?ledger=triage">我的研判</a>
-            <a href="/insights?ledger=conversions">我的本体转化</a>
+            <a data-slot="button" data-variant="outline" data-size="sm" href="/insights/news?tab=following">我的关注</a>
+            <a data-slot="button" data-variant="outline" data-size="sm" href="/insights?ledger=triage">我的研判</a>
+            <a data-slot="button" data-variant="outline" data-size="sm" href="/insights?ledger=conversions">我的本体转化</a>
           </nav>} />
         {kind === 'products' && <Products key={key} params={params} />}
         {kind === 'markets' && <Markets key={key} params={params} />}

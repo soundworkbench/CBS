@@ -65,6 +65,7 @@ const menuSchema = menuLink.extend({
   icon: z.enum([
     'home', 'grid', 'dashboard', 'folder', 'check', 'chart', 'calendar',
     'list', 'tasks', 'users', 'database', 'network', 'file', 'audit',
+    'radar', 'newspaper', 'book', 'gavel', 'package', 'building', 'trending',
   ]).optional(),
   group: label.optional(),
   children: z.array(menuLink).max(30).optional(),

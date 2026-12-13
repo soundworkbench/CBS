@@ -22,6 +22,13 @@ html.dark .cry-ins-root, html[data-theme="dark"] .cry-ins-root { color-scheme: d
 .cry-ins-root h2 { font-size: 16px; font-weight: 650; }
 .cry-ins-root h3 { font-size: 14px; font-weight: 650; }
 .cry-ins-root a { color: var(--cry-ins-accent); text-underline-offset: 3px; }
+.cry-ins-root .sw-page-actions a[data-slot="button"] {
+  height: 32px;
+  padding-inline: 12px;
+  color: var(--cry-ins-text);
+  text-decoration: none;
+}
+.cry-ins-root .sw-page-actions a[data-slot="button"]:hover { background: var(--cry-ins-subtle); }
 
 .cry-ins-root :where(.sw-page-shell) {
   display: flex;

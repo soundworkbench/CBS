@@ -15,7 +15,8 @@ const active = new URL('../../../org/active/organization.json', import.meta.url)
 const profile = existsSync(active) ? active : new URL('../../../org/default/organization.json', import.meta.url);
 const groupUid = JSON.parse(readFileSync(profile, 'utf8')).organizationId + '-insights-v2-native';
 const shellByView = {
-  triage: ['overview', 'digests'], news: ['news', 'markets'], tenders: ['tenders'], companies: ['companies', 'products', 'exhibitions'],
+  triage: ['overview', 'digests'], news: ['news', 'markets'], tenders: ['tenders'],
+  companies: ['companies', 'products', 'exhibitions', 'company-directory'],
 };
 const menuEntries = INSIGHTS_MENUS.flatMap((menu) => [menu, ...(menu.children ?? [])]);
 const shellPathsByKey = new Map(menuEntries.map(({ key, path }) => [key, path]));

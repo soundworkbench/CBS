@@ -1383,7 +1383,7 @@ describe('background sync and shell adapters', () => {
     const schemas = shellProtocol();
     const reg = schemas.workbenchRegistrationSchema.parse(workbenchRegistration(data));
     expect(reg.menus).toHaveLength(7);
-    expect(reg.menus).toContainEqual({ key: 'digests', label: '日报', path: '/insights/digests', group: '情报', icon: 'file' });
+    expect(reg.menus).toContainEqual({ key: 'digests', label: '日报', path: '/insights/digests', icon: 'book' });
     expect(schemas.workbenchRegistrationSchema.safeParse({ ...reg, extra: true }).success).toBe(false);
     expect(schemas.workbenchRegistrationSchema.safeParse({ ...reg, menus: [...reg.menus, {
       key: 'additional', label: '附加', path: '/insights/additional',
@@ -1420,6 +1420,9 @@ describe('background sync and shell adapters', () => {
     await expect(reg.searchAdapter!('people')).resolves.toEqual([]);
     expect(results.every(({ path }) => path.startsWith('/insights/'))).toBe(true);
     expect(new Set(results.map(({ path }) => path.split('?')[0]))).toHaveProperty('size', 5);
+    expect(results).toContainEqual(expect.objectContaining({
+      label: '仪器厂商', path: '/insights/companies?sourceId=demo-1&section=companies',
+    }));
     await expect(reg.searchAdapter!('')).resolves.toEqual([]);
     const pending = schemas.shellPendingSummarySchema.parse(await reg.pendingCountAdapter!());
     expect(pending).toMatchObject({ count: 1, items: [{ count: 1, path: '/insights/tenders?status=priority' }] });
