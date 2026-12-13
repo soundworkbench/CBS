@@ -160,7 +160,7 @@ export const DrawingAnnotations: React.FC<DrawingAnnotationsProps> = ({
           style={{
             padding: 12,
             borderRadius: 8,
-            border: '1px solid var(--cs-border)',
+            border: '1px solid var(--border)',
             backgroundColor: SURFACE_MUTED,
             display: 'flex',
             flexDirection: 'column',
@@ -264,7 +264,7 @@ export const DrawingAnnotations: React.FC<DrawingAnnotationsProps> = ({
               data-testid={`markup-card-${markup.id}`}
               onClick={() => onSelectMarkup(markup)}
               style={{
-                border: isSelected ? '1px solid var(--cs-text-heading)' : BORDER_SUBTLE,
+                border: isSelected ? '1px solid var(--foreground)' : BORDER_SUBTLE,
                 borderRadius: 8,
                 padding: 10,
                 backgroundColor: isSelected ? SURFACE_MUTED : SURFACE_BASE,
@@ -322,7 +322,7 @@ export const DrawingAnnotations: React.FC<DrawingAnnotationsProps> = ({
                   </span>
                 )}
                 {markup.linked_ecr_id !== null && (
-                  <span data-testid={`markup-linked-ecr-${markup.id}`} style={{ color: 'var(--cs-info-fg)', fontWeight: 600 }}>
+                  <span data-testid={`markup-linked-ecr-${markup.id}`} style={{ color: 'var(--primary)', fontWeight: 600 }}>
                     ECR #{markup.linked_ecr_id}
                   </span>
                 )}

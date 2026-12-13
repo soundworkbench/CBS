@@ -1,3 +1,4 @@
+import { Table } from '@soundworkbench/workbench-kit/patterns';
 import { Textarea } from '@soundworkbench/workbench-kit/patterns';
 import { RdSelect } from '../ui/RdSelect';
 import React, { useState } from 'react';
@@ -182,12 +183,12 @@ export function PilotBatchTab({
                   <strong>{item.phase}</strong>
                   <span style={{ color: TEXT_SECONDARY }}>{item.batchCount} 批</span>
                 </div>
-                <div style={{ height: 6, borderRadius: 99, backgroundColor: 'var(--cs-border-subtle)', overflow: 'hidden' }}>
+                <div style={{ height: 6, borderRadius: 99, backgroundColor: 'var(--border)', overflow: 'hidden' }}>
                   <div
                     style={{
                       width: `${Math.min(100, Math.max(0, item.weightedYield))}%`,
                       height: '100%',
-                      backgroundColor: item.weightedYield >= 95 ? 'var(--cs-success-fg)' : 'var(--cs-info-fg)',
+                      backgroundColor: item.weightedYield >= 95 ? 'var(--cs-success-fg)' : 'var(--primary)',
                     }}
                   />
                 </div>
@@ -348,7 +349,7 @@ export function PilotBatchTab({
             </div>
             <div>
               <label style={LABEL_STYLE}>实时直通率预估</label>
-              <div style={{ ...INPUT_STYLE, backgroundColor: 'var(--cs-surface)', fontWeight: 600 }}>
+              <div style={{ ...INPUT_STYLE, backgroundColor: 'var(--card)', fontWeight: 600 }}>
                 {previewYield.toFixed(1)}%
               </div>
             </div>
@@ -410,74 +411,72 @@ export function PilotBatchTab({
           </form>
         )}
 
-        <div style={{ overflowX: 'auto' }}>
-          <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-            <thead>
-              <tr style={{ backgroundColor: SURFACE_MUTED }}>
-                <th style={TH_STYLE}>批次号 / 阶段</th>
-                <th style={TH_STYLE}>产品 SAP 料号</th>
-                <th style={TH_STYLE}>计划 / 实制 / 通过</th>
-                <th style={TH_STYLE}>一次直通率</th>
-                <th style={TH_STYLE}>软硬件基线</th>
-                <th style={TH_STYLE}>状态 / 责任角色</th>
+        <Table style={{ width: '100%', borderCollapse: 'collapse' }}>
+          <thead>
+            <tr style={{ backgroundColor: SURFACE_MUTED }}>
+              <th style={TH_STYLE}>批次号 / 阶段</th>
+              <th style={TH_STYLE}>产品 SAP 料号</th>
+              <th style={TH_STYLE}>计划 / 实制 / 通过</th>
+              <th style={TH_STYLE}>一次直通率</th>
+              <th style={TH_STYLE}>软硬件基线</th>
+              <th style={TH_STYLE}>状态 / 责任角色</th>
+            </tr>
+          </thead>
+          <tbody>
+            {loading && rows.length === 0 ? (
+              <tr>
+                <td colSpan={6} style={{ ...TD_STYLE, textAlign: 'center', color: TEXT_MUTED }}>
+                  正在加载样机试制批次台账...
+                </td>
               </tr>
-            </thead>
-            <tbody>
-              {loading && rows.length === 0 ? (
-                <tr>
-                  <td colSpan={6} style={{ ...TD_STYLE, textAlign: 'center', color: TEXT_MUTED }}>
-                    正在加载样机试制批次台账...
+            ) : rows.length === 0 ? (
+              <tr>
+                <td colSpan={6} style={{ ...TD_STYLE, textAlign: 'center', color: TEXT_MUTED }}>
+                  暂无样机试制批次记录，可点击上方「新建试制批次」登记 EVT/DVT/PVT 试制数据。
+                </td>
+              </tr>
+            ) : (
+              rows.map((row) => (
+                <tr key={row.id}>
+                  <td style={TD_STYLE}>
+                    <div style={{ fontFamily: 'ui-monospace, monospace', fontWeight: 600 }}>
+                      {row.batch_code}
+                    </div>
+                    <div style={{ fontSize: 11, color: TEXT_SECONDARY }}>
+                      {PILOT_PHASE_LABELS[row.phase]}
+                    </div>
+                  </td>
+                  <td style={{ ...TD_STYLE, fontFamily: 'ui-monospace, monospace' }}>
+                    {row.product_sap_code}
+                  </td>
+                  <td style={TD_STYLE}>
+                    {row.planned_qty} / {row.built_qty} / <strong>{row.passed_qty}</strong>
+                  </td>
+                  <td style={TD_STYLE}>
+                    <strong
+                      style={{
+                        color: row.first_pass_yield >= 95 ? 'var(--cs-success-fg)' : row.first_pass_yield >= 85 ? 'var(--cs-warning-fg)' : 'var(--cs-danger-fg)',
+                      }}
+                    >
+                      {row.first_pass_yield.toFixed(1)}%
+                    </strong>
+                  </td>
+                  <td style={TD_STYLE}>
+                    <div style={{ fontSize: 12 }}>HW: {row.hw_rev || '—'}</div>
+                    <div style={{ fontSize: 11, color: TEXT_MUTED }}>FW: {row.fw_version || '—'}</div>
+                  </td>
+                  <td style={TD_STYLE}>
+                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                      <StatusDot color={PILOT_STATUS_DOT_COLOR[row.status]} />
+                      <span>{PILOT_BATCH_STATUS_LABELS[row.status]}</span>
+                    </div>
+                    <div style={{ fontSize: 11, color: TEXT_MUTED, marginTop: 2 }}>{row.owner_name}</div>
                   </td>
                 </tr>
-              ) : rows.length === 0 ? (
-                <tr>
-                  <td colSpan={6} style={{ ...TD_STYLE, textAlign: 'center', color: TEXT_MUTED }}>
-                    暂无样机试制批次记录，可点击上方「新建试制批次」登记 EVT/DVT/PVT 试制数据。
-                  </td>
-                </tr>
-              ) : (
-                rows.map((row) => (
-                  <tr key={row.id}>
-                    <td style={TD_STYLE}>
-                      <div style={{ fontFamily: 'ui-monospace, monospace', fontWeight: 600 }}>
-                        {row.batch_code}
-                      </div>
-                      <div style={{ fontSize: 11, color: TEXT_SECONDARY }}>
-                        {PILOT_PHASE_LABELS[row.phase]}
-                      </div>
-                    </td>
-                    <td style={{ ...TD_STYLE, fontFamily: 'ui-monospace, monospace' }}>
-                      {row.product_sap_code}
-                    </td>
-                    <td style={TD_STYLE}>
-                      {row.planned_qty} / {row.built_qty} / <strong>{row.passed_qty}</strong>
-                    </td>
-                    <td style={TD_STYLE}>
-                      <strong
-                        style={{
-                          color: row.first_pass_yield >= 95 ? 'var(--cs-success-fg)' : row.first_pass_yield >= 85 ? 'var(--cs-warning-fg)' : 'var(--cs-danger-fg)',
-                        }}
-                      >
-                        {row.first_pass_yield.toFixed(1)}%
-                      </strong>
-                    </td>
-                    <td style={TD_STYLE}>
-                      <div style={{ fontSize: 12 }}>HW: {row.hw_rev || '—'}</div>
-                      <div style={{ fontSize: 11, color: TEXT_MUTED }}>FW: {row.fw_version || '—'}</div>
-                    </td>
-                    <td style={TD_STYLE}>
-                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                        <StatusDot color={PILOT_STATUS_DOT_COLOR[row.status]} />
-                        <span>{PILOT_BATCH_STATUS_LABELS[row.status]}</span>
-                      </div>
-                      <div style={{ fontSize: 11, color: TEXT_MUTED, marginTop: 2 }}>{row.owner_name}</div>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
+              ))
+            )}
+          </tbody>
+        </Table>
       </div>
     </div>
   );

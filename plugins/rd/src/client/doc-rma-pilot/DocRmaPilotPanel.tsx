@@ -372,7 +372,7 @@ export function DocRmaPilotPanel({
           role="alert"
           data-testid="doc-rma-pilot-error"
           style={{
-            border: '1px solid var(--cs-border)',
+            border: '1px solid var(--border)',
             borderRadius: 8,
             backgroundColor: 'var(--cs-danger-bg)',
             color: 'var(--cs-danger-fg)',

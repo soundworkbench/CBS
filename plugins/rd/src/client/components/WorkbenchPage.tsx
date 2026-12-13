@@ -90,7 +90,7 @@ export function WorkbenchPage({
       )}
       <main className="ops-content" id="mainContent" ref={contentRef}>
         {inset && title && (
-          <WorkbenchPageHeader title={title} actions={<>{controls}{actions}</>} />
+          <WorkbenchPageHeader title={title} actions={actions} />
         )}
         <HasPageTitle.Provider value={Boolean(title)}>{children}</HasPageTitle.Provider>
       </main>

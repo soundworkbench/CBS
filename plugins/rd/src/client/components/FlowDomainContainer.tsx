@@ -109,7 +109,7 @@ export function FlowDomainContainer({
           onSelectPkg={onSelectPkg}
         />
       ) : (
-        <section className="cs-sheet-panel" style={{ padding: 24, color: 'var(--cs-muted)' }}>
+        <section className="cs-sheet-panel" style={{ padding: 24, color: 'var(--muted-foreground)' }}>
           当前项目暂未拉取完整流程快照，可切换上方「AI 预审」或「产能与基线」查看跨项目核验数据。
         </section>
       )}

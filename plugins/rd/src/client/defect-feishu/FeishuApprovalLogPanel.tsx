@@ -149,12 +149,12 @@ export function FeishuApprovalLogPanel({
   const items = data?.items ?? [];
 
   return (
-    <div data-testid="feishu-approval-log-panel" style={{ display: 'flex', flexDirection: 'column', gap: 14, color: 'var(--cs-text-heading)' }}>
+    <div data-testid="feishu-approval-log-panel" style={{ display: 'flex', flexDirection: 'column', gap: 14, color: 'var(--foreground)' }}>
       <div style={CARD_BOX}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12, marginBottom: 14 }}>
           <div>
             <h2 style={{ margin: 0, fontSize: 16, fontWeight: 600 }}>飞书双工交互审批卡片追踪</h2>
-            <p style={{ margin: '4px 0 0', fontSize: 12, color: 'var(--cs-muted)' }}>
+            <p style={{ margin: '4px 0 0', fontSize: 12, color: 'var(--muted-foreground)' }}>
               全链路记录免切屏审批卡片投递态、HMAC 验签回写与职责分离核验结论，默认启用防打扰干跑安全闸口
             </p>
           </div>
@@ -179,7 +179,7 @@ export function FeishuApprovalLogPanel({
             { label: '干跑防打扰', value: data?.dryRunCount ?? 0, testId: 'feishu-kpi-dryrun' },
           ].map((kpi) => (
             <div key={kpi.testId} data-testid={kpi.testId} style={KPI_BOX}>
-              <div style={{ fontSize: 11, color: 'var(--cs-muted)' }}>{kpi.label}</div>
+              <div style={{ fontSize: 11, color: 'var(--muted-foreground)' }}>{kpi.label}</div>
               <div style={{ fontSize: 20, fontWeight: 600, marginTop: 2 }}>{kpi.value}</div>
             </div>
           ))}
@@ -187,7 +187,7 @@ export function FeishuApprovalLogPanel({
       </div>
 
       {showTestForm && (
-        <form data-testid="feishu-dispatch-form" onSubmit={(e) => void handleDispatchTestCard(e)} style={{ ...CARD_BOX, background: 'var(--cs-subtle)', display: 'flex', flexDirection: 'column', gap: 10 }}>
+        <form data-testid="feishu-dispatch-form" onSubmit={(e) => void handleDispatchTestCard(e)} style={{ ...CARD_BOX, background: 'var(--muted)', display: 'flex', flexDirection: 'column', gap: 10 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 600 }}>
             <ShieldCheck size={15} color="var(--cs-success-fg)" />
             发起双工测试卡片（强制 dry_run 干跑模式，绝不向同事群发消息）
@@ -220,9 +220,9 @@ export function FeishuApprovalLogPanel({
                 data-testid={`feishu-status-${st}`}
                 style={{
                   ...BTN_SECONDARY,
-                  background: active ? 'var(--cs-text-heading)' : 'var(--cs-surface)',
-                  color: active ? 'var(--cs-on-brand)' : 'var(--cs-text)',
-                  borderColor: active ? 'var(--cs-text-heading)' : 'var(--cs-border)',
+                  background: active ? 'var(--foreground)' : 'var(--card)',
+                  color: active ? 'var(--primary-foreground)' : 'var(--foreground)',
+                  borderColor: active ? 'var(--foreground)' : 'var(--border)',
                 }}
                 onClick={() => {
                   setStatusFilter(st);
@@ -272,18 +272,18 @@ export function FeishuApprovalLogPanel({
       {feedbackMsg && <div data-testid="feishu-feedback-banner" style={SUCCESS_BANNER}>{feedbackMsg}</div>}
 
       {previewCard && (
-        <div data-testid="feishu-dryrun-preview" style={{ ...CARD_BOX, background: 'var(--cs-subtle)' }}>
+        <div data-testid="feishu-dryrun-preview" style={{ ...CARD_BOX, background: 'var(--muted)' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
             <div>
               <div style={{ fontSize: 14, fontWeight: 600 }}>{previewCard.preview.header.title.content}</div>
-              <div style={{ fontSize: 12, color: 'var(--cs-muted)' }}>
+              <div style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>
                 {previewCard.preview.header.subtitle.content}
                 {previewCard.safetyGateReason ? ` · 安全闸口：${previewCard.safetyGateReason}` : ''}
               </div>
             </div>
             <button type="button" style={BTN_SECONDARY} onClick={() => setPreviewCard(null)}>关闭预览</button>
           </div>
-          <pre style={{ margin: 0, padding: 12, borderRadius: 6, background: 'var(--cs-subtle)', color: 'var(--cs-text)', fontSize: 11, overflowX: 'auto' }}>
+          <pre style={{ margin: 0, padding: 12, borderRadius: 6, background: 'var(--muted)', color: 'var(--foreground)', fontSize: 11, overflowX: 'auto' }}>
             {JSON.stringify(previewCard.preview, null, 2)}
           </pre>
         </div>
@@ -292,7 +292,7 @@ export function FeishuApprovalLogPanel({
       <div style={{ ...CARD_BOX, padding: 0, overflowX: 'auto' }}>
         <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
           <thead>
-            <tr style={{ background: 'var(--cs-subtle)', borderBottom: '1px solid var(--cs-border-subtle)', textAlign: 'left' }}>
+            <tr style={{ background: 'var(--muted)', borderBottom: '1px solid var(--border)', textAlign: 'left' }}>
               <th style={TH_CELL}>卡片令牌 / 目标</th>
               <th style={TH_CELL}>标题与投递模式</th>
               <th style={TH_CELL}>审批状态</th>
@@ -302,23 +302,23 @@ export function FeishuApprovalLogPanel({
           </thead>
           <tbody>
             {loading && items.length === 0 ? (
-              <tr><td colSpan={5} style={{ padding: 26, textAlign: 'center', color: 'var(--cs-muted)' }}>正在加载飞书双工审批账本...</td></tr>
+              <tr><td colSpan={5} style={{ padding: 26, textAlign: 'center', color: 'var(--muted-foreground)' }}>正在加载飞书双工审批账本...</td></tr>
             ) : items.length === 0 ? (
-              <tr><td colSpan={5} style={{ padding: 26, textAlign: 'center', color: 'var(--cs-muted)' }}>暂无飞书审批卡片记录</td></tr>
+              <tr><td colSpan={5} style={{ padding: 26, textAlign: 'center', color: 'var(--muted-foreground)' }}>暂无飞书审批卡片记录</td></tr>
             ) : (
               items.map((card) => {
                 const st = CARD_STATUS_BADGE[card.status];
                 return (
-                  <tr key={card.cardToken} data-testid={`feishu-card-row-${card.cardToken}`} style={{ borderBottom: '1px solid var(--cs-subtle)' }}>
+                  <tr key={card.cardToken} data-testid={`feishu-card-row-${card.cardToken}`} style={{ borderBottom: '1px solid var(--muted)' }}>
                     <td style={TD_CELL}>
                       <div style={{ fontFamily: 'monospace', fontSize: 12, fontWeight: 600 }}>{card.cardToken}</div>
-                      <div style={{ fontSize: 11, color: 'var(--cs-muted)', marginTop: 3 }}>
+                      <div style={{ fontSize: 11, color: 'var(--muted-foreground)', marginTop: 3 }}>
                         {FEISHU_APPROVAL_TARGET_LABELS[card.targetType]} · {card.targetId}
                       </div>
                     </td>
                     <td style={TD_CELL}>
                       <div style={{ fontWeight: 500 }}>{card.title}</div>
-                      <span style={{ display: 'inline-block', marginTop: 4, fontSize: 11, padding: '1px 6px', borderRadius: 4, background: 'var(--cs-subtle)', color: 'var(--cs-text)' }}>
+                      <span style={{ display: 'inline-block', marginTop: 4, fontSize: 11, padding: '1px 6px', borderRadius: 4, background: 'var(--muted)', color: 'var(--foreground)' }}>
                         {FEISHU_DELIVERY_MODE_LABELS[card.deliveryMode]}
                       </span>
                     </td>
@@ -327,14 +327,14 @@ export function FeishuApprovalLogPanel({
                         {FEISHU_APPROVAL_STATUS_LABELS[card.status]}
                       </span>
                     </td>
-                    <td style={{ ...TD_CELL, fontSize: 12, color: 'var(--cs-text)' }}>
+                    <td style={{ ...TD_CELL, fontSize: 12, color: 'var(--foreground)' }}>
                       {card.decidedByName ? (
                         <div>
                           <div>决策人：{card.decidedByName}</div>
-                          {card.decisionComment && <div style={{ color: 'var(--cs-muted)', marginTop: 2 }}>意见：{card.decisionComment}</div>}
+                          {card.decisionComment && <div style={{ color: 'var(--muted-foreground)', marginTop: 2 }}>意见：{card.decisionComment}</div>}
                         </div>
                       ) : (
-                        <span style={{ color: 'var(--cs-muted)' }}>等待审批回写</span>
+                        <span style={{ color: 'var(--muted-foreground)' }}>等待审批回写</span>
                       )}
                     </td>
                     <td style={TD_CELL}>

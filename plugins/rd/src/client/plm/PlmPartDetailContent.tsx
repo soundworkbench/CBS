@@ -456,7 +456,7 @@ export function PlmPartDetailContent({
                     </span>
                     {pType && (
                       <span className={pType.className} style={{ marginLeft: 4, fontSize: 10 }}>
-                        {pType.code}
+                        {pType.label}
                       </span>
                     )}
                   </button>
@@ -504,7 +504,7 @@ export function PlmPartDetailContent({
                         </span>
                         {pType && (
                           <span className={pType.className} style={{ marginLeft: 5, fontSize: 10 }}>
-                            {pType.code}
+                            {pType.label}
                           </span>
                         )}
                       </td>

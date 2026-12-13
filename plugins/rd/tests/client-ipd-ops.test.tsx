@@ -264,6 +264,7 @@ describe('TasksWbsView', () => {
     data.tree[0]!.title = longTitle;
     const projects = [{ projectId: data.tree[0]!.projectId, projectName: '核验研发项目' }];
     await act(async () => root.render(<TasksWbsView initialData={data} projectOptions={projects} />));
+    expect(container.querySelector('[data-ipd-ops-table="tasks"] .sw-table-frame table[aria-label="研发任务表"]')).toBeTruthy();
     const expand = container.querySelector<HTMLButtonElement>('[data-task-toggle]')!;
     expect(expand.getAttribute('aria-expanded')).toBe('true');
     expect(expand.getAttribute('aria-label')).toContain('核验研发项目');
@@ -497,7 +498,7 @@ describe('TimesheetView', () => {
     }));
     expect(container.querySelector('.rd-timesheet-value')?.textContent).toContain('64 h');
     expect(container.textContent).toContain('本月总计工时');
-    const search = container.querySelector<HTMLInputElement>('.cs-table-toolbar input[type="search"]')!;
+    const search = container.querySelector<HTMLInputElement>('.rd-timesheet .sw-table-toolbar input[type="search"]')!;
     act(() => setNativeValue(search, '固件通信'));
     expect(container.querySelector('[data-timesheet-row="101"]')).toBeNull();
     expect(container.querySelector('[data-timesheet-row="102"]')).not.toBeNull();
@@ -532,7 +533,7 @@ describe('TimesheetView', () => {
     expect(panel.textContent).not.toContain('16 h');
     expect(panel.querySelector('[data-timesheet-project-strip]')).toBeNull();
     expect(container.querySelectorAll('[data-timesheet-row]')).toHaveLength(2);
-    const search = container.querySelector<HTMLInputElement>('.cs-table-toolbar input[type="search"]')!;
+    const search = container.querySelector<HTMLInputElement>('.rd-timesheet .sw-table-toolbar input[type="search"]')!;
     act(() => setNativeValue(search, '固件通信'));
     const retry = panel.querySelector<HTMLButtonElement>('[role="status"] button')!;
     expect(retry.textContent).toContain('重试');

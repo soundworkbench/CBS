@@ -1,13 +1,13 @@
 import type React from 'react';
 import type { InsightRecPriority, InsightRecStatus } from '../../shared/insight-actions/index';
 
-export const BORDER_SUBTLE = '1px solid var(--cs-border-subtle)';
-export const SURFACE_BASE = 'var(--cs-surface)';
-export const SURFACE_MUTED = 'var(--cs-subtle)';
+export const BORDER_SUBTLE = '1px solid var(--border)';
+export const SURFACE_BASE = 'var(--card)';
+export const SURFACE_MUTED = 'var(--muted)';
 export const BRAND_PRIMARY = 'var(--cs-brand)';
-export const TEXT_PRIMARY = 'var(--cs-text-heading)';
-export const TEXT_SECONDARY = 'var(--cs-text)';
-export const TEXT_MUTED = 'var(--cs-muted)';
+export const TEXT_PRIMARY = 'var(--foreground)';
+export const TEXT_SECONDARY = 'var(--foreground)';
+export const TEXT_MUTED = 'var(--muted-foreground)';
 
 export const PANEL_SHELL_STYLE: React.CSSProperties = {
   border: BORDER_SUBTLE,
@@ -28,7 +28,7 @@ export const BTN_PRIMARY_PURPLE_STYLE: React.CSSProperties = {
   borderRadius: 6,
   border: '1px solid transparent',
   backgroundColor: BRAND_PRIMARY,
-  color: 'var(--cs-on-brand)',
+  color: 'var(--primary-foreground)',
   fontSize: 12.5,
   fontWeight: 500,
   cursor: 'pointer',
@@ -96,7 +96,7 @@ export function getPriorityBadgeStyle(priority: InsightRecPriority): React.CSSPr
       fontWeight: 600,
       backgroundColor: 'var(--cs-danger-bg)',
       color: 'var(--cs-danger-fg)',
-      border: '1px solid var(--cs-border)',
+      border: '1px solid var(--border)',
     };
   }
   if (priority === 'P1') {
@@ -109,7 +109,7 @@ export function getPriorityBadgeStyle(priority: InsightRecPriority): React.CSSPr
       fontWeight: 600,
       backgroundColor: 'var(--cs-warning-bg)',
       color: 'var(--cs-warning-fg)',
-      border: '1px solid var(--cs-border)',
+      border: '1px solid var(--border)',
     };
   }
   return {
@@ -119,18 +119,18 @@ export function getPriorityBadgeStyle(priority: InsightRecPriority): React.CSSPr
     borderRadius: 4,
     fontSize: 11,
     fontWeight: 600,
-    backgroundColor: 'var(--cs-subtle)',
-    color: 'var(--cs-text)',
-    border: '1px solid var(--cs-border)',
+    backgroundColor: 'var(--muted)',
+    color: 'var(--foreground)',
+    border: '1px solid var(--border)',
   };
 }
 
 export function getStatusPillStyle(status: InsightRecStatus): React.CSSProperties {
   const palette: Record<InsightRecStatus, { bg: string; fg: string; bd: string }> = {
-    open: { bg: 'var(--cs-info-bg)', fg: 'var(--cs-info-fg)', bd: 'var(--cs-border)' },
-    adopted: { bg: 'var(--cs-success-bg)', fg: 'var(--cs-success-fg)', bd: 'var(--cs-border)' },
-    snoozed: { bg: 'var(--cs-warning-bg)', fg: 'var(--cs-warning-fg)', bd: 'var(--cs-border)' },
-    dismissed: { bg: 'var(--cs-subtle)', fg: 'var(--cs-muted)', bd: 'var(--cs-border)' },
+    open: { bg: 'var(--accent)', fg: 'var(--primary)', bd: 'var(--border)' },
+    adopted: { bg: 'var(--cs-success-bg)', fg: 'var(--cs-success-fg)', bd: 'var(--border)' },
+    snoozed: { bg: 'var(--cs-warning-bg)', fg: 'var(--cs-warning-fg)', bd: 'var(--border)' },
+    dismissed: { bg: 'var(--muted)', fg: 'var(--muted-foreground)', bd: 'var(--border)' },
   };
   const c = palette[status] ?? palette.open;
   return {
@@ -154,8 +154,8 @@ export function getFilterCapsuleStyle(active: boolean): React.CSSProperties {
     gap: 6,
     padding: '5px 11px',
     borderRadius: 999,
-    border: active ? '1px solid var(--cs-border)' : BORDER_SUBTLE,
-    backgroundColor: active ? 'var(--cs-selected)' : SURFACE_BASE,
+    border: active ? '1px solid var(--border)' : BORDER_SUBTLE,
+    backgroundColor: active ? 'var(--accent)' : SURFACE_BASE,
     color: active ? TEXT_PRIMARY : TEXT_SECONDARY,
     fontSize: 12,
     fontWeight: active ? 600 : 500,

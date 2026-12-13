@@ -306,7 +306,7 @@ export function PartEngineeringEditor({
               gap: 10,
               padding: '8px 10px',
               borderRadius: 8,
-              border: '1px solid var(--cs-border)',
+              border: '1px solid var(--border)',
               backgroundColor: 'var(--cs-warning-bg)',
               color: 'var(--cs-warning-fg)',
               fontSize: 12,
@@ -336,7 +336,7 @@ export function PartEngineeringEditor({
             style={{
               padding: '8px 10px',
               borderRadius: 8,
-              border: '1px solid var(--cs-border)',
+              border: '1px solid var(--border)',
               backgroundColor: 'var(--cs-danger-bg)',
               color: 'var(--cs-danger-fg)',
               fontSize: 12,

@@ -22,6 +22,7 @@ export const GTM_SUB_TAB_LABELS = {
  * DB-only positive RBAC allowlists enforced by GTM server actions (fail-closed).
  */
 export const GTM_READ_ROLES = [
+  'root',
   'rd_builder',
   'rd_pmo',
   'plm_admin',
@@ -32,6 +33,7 @@ export const GTM_READ_ROLES = [
 ] as const;
 
 export const GTM_WRITE_ROLES = [
+  'root',
   'rd_builder',
   'rd_pmo',
   'plm_admin',

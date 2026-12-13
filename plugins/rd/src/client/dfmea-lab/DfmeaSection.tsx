@@ -317,7 +317,7 @@ export const DfmeaSection: React.FC<DfmeaSectionProps> = ({
                         {item.linked_task_id !== null && (
                           <div
                             data-testid={`dfmea-linked-task-${item.id}`}
-                            style={{ fontSize: 11, color: 'var(--cs-info-fg)', fontWeight: 600, marginTop: 2 }}
+                            style={{ fontSize: 11, color: 'var(--primary)', fontWeight: 600, marginTop: 2 }}
                           >
                             已关联任务 #{item.linked_task_id}
                           </div>

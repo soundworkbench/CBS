@@ -428,13 +428,12 @@ function mapRefreshRow(rawRow: Record<string, any>): RefreshRequestRecord {
 export async function buildSnapshotFromDb(
   db: Database,
   nowMs = Date.now(),
+  view: 'full' | 'projects' = 'full',
 ): Promise<RdSnapshotResponse> {
   const projModel = db.getCollection('rd_projects')!.model;
-  const nodeModel = db.getCollection('rd_workflow_nodes')!.model;
-
   const [projRowsRaw, nodeRowsRaw] = await Promise.all([
     projModel.findAll({ order: [['id', 'ASC']] }),
-    nodeModel.findAll({ order: [['id', 'ASC']] }),
+    view === 'projects' ? [] : db.getCollection('rd_workflow_nodes')!.model.findAll({ order: [['id', 'ASC']] }),
   ]);
 
   const nodesByProj = new Map<string, WorkflowNode[]>();
@@ -473,7 +472,7 @@ export async function buildSnapshotFromDb(
       nodesByProj.get(pid) ?? [],
     );
     if (project) projects.push(project);
-    if (rm) roadmap.push(rm);
+    if (view === 'full' && rm) roadmap.push(rm);
     if (workflow) workflows[pid] = workflow;
   }
 

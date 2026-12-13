@@ -1,3 +1,4 @@
+import { Table } from '@soundworkbench/workbench-kit/patterns';
 import { Textarea } from '@soundworkbench/workbench-kit/patterns';
 import { RdSelect } from '../ui/RdSelect';
 import React, { useState } from 'react';
@@ -297,95 +298,93 @@ export const DispositionTableSection: React.FC<DispositionTableSectionProps> = (
         <div style={{ padding: '10px 14px', borderBottom: NEUTRAL_BORDER, fontSize: 13, fontWeight: 600 }}>
           ECN 四象限库存处置台账（{items.length}）
         </div>
-        <div style={{ overflowX: 'auto' }}>
-          <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-            <thead>
+        <Table style={{ width: '100%', borderCollapse: 'collapse' }}>
+          <thead>
+            <tr>
+              <th style={TH_STYLE}>ECN / 对象</th>
+              <th style={TH_STYLE}>在制 (WIP)</th>
+              <th style={TH_STYLE}>库存 (Stock)</th>
+              <th style={TH_STYLE}>在途 (On-Order)</th>
+              <th style={TH_STYLE}>现场 (Field)</th>
+              <th style={TH_STYLE}>状态 / 版本</th>
+              <th style={TH_STYLE}>操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            {items.length === 0 ? (
               <tr>
-                <th style={TH_STYLE}>ECN / 对象</th>
-                <th style={TH_STYLE}>在制 (WIP)</th>
-                <th style={TH_STYLE}>库存 (Stock)</th>
-                <th style={TH_STYLE}>在途 (On-Order)</th>
-                <th style={TH_STYLE}>现场 (Field)</th>
-                <th style={TH_STYLE}>状态 / 版本</th>
-                <th style={TH_STYLE}>操作</th>
+                <td colSpan={7} style={{ ...TD_STYLE, textAlign: 'center', color: ECN_IMPACT_TOKENS.textSecondary }}>
+                  暂无四象限库存处置记录。
+                </td>
               </tr>
-            </thead>
-            <tbody>
-              {items.length === 0 ? (
-                <tr>
-                  <td colSpan={7} style={{ ...TD_STYLE, textAlign: 'center', color: ECN_IMPACT_TOKENS.textSecondary }}>
-                    暂无四象限库存处置记录。
+            ) : (
+              items.map((rec) => (
+                <tr key={rec.id} data-testid={`disp-row-${rec.id}`}>
+                  <td style={TD_STYLE}>
+                    <div style={{ ...MONO_CODE_STYLE, fontWeight: 600 }}>{rec.ecn_no}</div>
+                    <div style={{ fontSize: 12, color: ECN_IMPACT_TOKENS.textSecondary }}>
+                      {rec.affected_part_sap_code}
+                      {rec.resulting_part_sap_code ? ` → ${rec.resulting_part_sap_code}` : ''} · 整机{' '}
+                      {rec.affected_parent_sap_code}
+                    </div>
+                    {rec.notes && (
+                      <div style={{ fontSize: 11, color: ECN_IMPACT_TOKENS.textSecondary, marginTop: 2 }}>
+                        {rec.notes}
+                      </div>
+                    )}
                   </td>
-                </tr>
-              ) : (
-                items.map((rec) => (
-                  <tr key={rec.id} data-testid={`disp-row-${rec.id}`}>
-                    <td style={TD_STYLE}>
-                      <div style={{ ...MONO_CODE_STYLE, fontWeight: 600 }}>{rec.ecn_no}</div>
-                      <div style={{ fontSize: 12, color: ECN_IMPACT_TOKENS.textSecondary }}>
-                        {rec.affected_part_sap_code}
-                        {rec.resulting_part_sap_code ? ` → ${rec.resulting_part_sap_code}` : ''} · 整机{' '}
-                        {rec.affected_parent_sap_code}
-                      </div>
-                      {rec.notes && (
-                        <div style={{ fontSize: 11, color: ECN_IMPACT_TOKENS.textSecondary, marginTop: 2 }}>
-                          {rec.notes}
-                        </div>
-                      )}
-                    </td>
-                    <td style={TD_STYLE}>{WIP_ACTION_LABELS[rec.wip_action]}</td>
-                    <td style={TD_STYLE}>{STOCK_ACTION_LABELS[rec.stock_action]}</td>
-                    <td style={TD_STYLE}>{ON_ORDER_ACTION_LABELS[rec.on_order_action]}</td>
-                    <td style={TD_STYLE}>{FIELD_ACTION_LABELS[rec.field_action]}</td>
-                    <td style={TD_STYLE}>
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: 4, alignItems: 'flex-start' }}>
-                        <span style={makePillStyle(getStatusTone(rec.status))}>
-                          {DISPOSITION_STATUS_LABELS[rec.status]}
-                        </span>
-                        <span style={{ fontSize: 11, color: ECN_IMPACT_TOKENS.textSecondary }}>
-                          v{rec.lock_version} · {rec.updated_by_name}
-                        </span>
-                      </div>
-                    </td>
-                    <td style={TD_STYLE}>
-                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                        {rec.status === 'draft' && (
-                          <>
-                            <button
-                              type="button"
-                              style={SMALL_BTN_STYLE}
-                              onClick={() => onTransitionStatus(rec, 'confirmed')}
-                            >
-                              <CheckCircle2 size={12} />
-                              确认
-                            </button>
-                            <button
-                              type="button"
-                              style={SMALL_BTN_STYLE}
-                              onClick={() => onDeleteDisposition(rec)}
-                            >
-                              <Trash2 size={12} />
-                              删除
-                            </button>
-                          </>
-                        )}
-                        {rec.status === 'confirmed' && (
+                  <td style={TD_STYLE}>{WIP_ACTION_LABELS[rec.wip_action]}</td>
+                  <td style={TD_STYLE}>{STOCK_ACTION_LABELS[rec.stock_action]}</td>
+                  <td style={TD_STYLE}>{ON_ORDER_ACTION_LABELS[rec.on_order_action]}</td>
+                  <td style={TD_STYLE}>{FIELD_ACTION_LABELS[rec.field_action]}</td>
+                  <td style={TD_STYLE}>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 4, alignItems: 'flex-start' }}>
+                      <span style={makePillStyle(getStatusTone(rec.status))}>
+                        {DISPOSITION_STATUS_LABELS[rec.status]}
+                      </span>
+                      <span style={{ fontSize: 11, color: ECN_IMPACT_TOKENS.textSecondary }}>
+                        v{rec.lock_version} · {rec.updated_by_name}
+                      </span>
+                    </div>
+                  </td>
+                  <td style={TD_STYLE}>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                      {rec.status === 'draft' && (
+                        <>
                           <button
                             type="button"
                             style={SMALL_BTN_STYLE}
-                            onClick={() => onTransitionStatus(rec, 'executed')}
+                            onClick={() => onTransitionStatus(rec, 'confirmed')}
                           >
-                            标记已执行
+                            <CheckCircle2 size={12} />
+                            确认
                           </button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
+                          <button
+                            type="button"
+                            style={SMALL_BTN_STYLE}
+                            onClick={() => onDeleteDisposition(rec)}
+                          >
+                            <Trash2 size={12} />
+                            删除
+                          </button>
+                        </>
+                      )}
+                      {rec.status === 'confirmed' && (
+                        <button
+                          type="button"
+                          style={SMALL_BTN_STYLE}
+                          onClick={() => onTransitionStatus(rec, 'executed')}
+                        >
+                          标记已执行
+                        </button>
+                      )}
+                    </div>
+                  </td>
+                </tr>
+              ))
+            )}
+          </tbody>
+        </Table>
       </div>
     </div>
   );

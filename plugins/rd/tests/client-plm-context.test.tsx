@@ -387,3 +387,17 @@ describe('part detail history', () => {
     expect(window.location.hash).toBe('#plm/parts');
   });
 });
+
+it('uses configured material descriptions and translates imported CAD metadata without changing upload values', async () => {
+  const { getSapTypeMeta } = await import('../src/client/plm/plmClientTypes');
+  const { vaultToolLabel, vaultCategoryLabel, renderVaultLifecycleBadge, VAULT_CATEGORIES } =
+    await import('../src/client/plm/vault/vaultShared');
+  expect(getSapTypeMeta(' fert ')?.label).toBe('FERT 整机成品');
+  expect(getSapTypeMeta('9001')?.shortLabel).toBe('自定义物料');
+  expect(getSapTypeMeta('9001', '示例类型')?.label).toBe('9001 示例类型');
+  expect(getSapTypeMeta('X-01')?.label).toBe('X-01');
+  expect(vaultCategoryLabel('cad_3d_native')).toBe('原生三维 CAD');
+  expect(VAULT_CATEGORIES).not.toContain('cad_3d_native');
+  expect(vaultToolLabel('creo')).toBe('Creo 三维设计');
+  expect(render(renderVaultLifecycleBadge('WIP')).container.textContent).toContain('设计中');
+});

@@ -258,7 +258,7 @@ export const WorkbenchTopBar: React.FC<WorkbenchTopBarProps> = ({
         style={{
           padding: '8px 12px',
           borderRadius: 8,
-          border: '1px solid var(--cs-border)',
+          border: '1px solid var(--border)',
           backgroundColor: 'var(--cs-danger-bg)',
           color: 'var(--cs-danger-fg)',
           fontSize: 12,
@@ -273,7 +273,7 @@ export const WorkbenchTopBar: React.FC<WorkbenchTopBarProps> = ({
         style={{
           padding: '8px 12px',
           borderRadius: 8,
-          border: '1px solid var(--cs-border)',
+          border: '1px solid var(--border)',
           backgroundColor: 'var(--cs-success-bg)',
           color: 'var(--cs-success-fg)',
           fontSize: 12,

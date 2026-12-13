@@ -6,7 +6,8 @@ import { Plugin } from '@nocobase/client';
 import { Button, Tooltip } from 'antd';
 import { Layers } from 'lucide-react';
 import { confirmedViewer } from './viewer';
-import { refreshOverview } from './api/overviewCache';
+import { refreshPlanning, refreshSnapshot, routeData } from './api/overviewCache';
+import { readInitialRoute } from './components/useWorkbenchRouter';
 import { RdWorkbenchApp, preloadRoute } from './components/RdWorkbenchApp';
 import { deferPanel } from './deferPanel';
 
@@ -73,7 +74,7 @@ function WorkbenchPluginSettingsPage() {
   return (
     <div style={{ padding: 24, maxWidth: 720 }}>
       <h2 style={{ marginTop: 0, color: 'var(--cs-brand)' }}>SoundWorkbench 研发工作台（IPD + PLM）</h2>
-      <p style={{ color: 'var(--cs-muted)', lineHeight: 1.6 }}>
+      <p style={{ color: 'var(--muted-foreground)', lineHeight: 1.6 }}>
         本插件已注册 8 张原生 NocoBase 数据表（<code>rd_projects</code>、
         <code>rd_workflow_nodes</code>、<code>rd_refresh_requests</code>、
         <code>rd_plm_parts</code>、<code>rd_plm_bom_rows</code>、<code>rd_plm_ecns</code>、
@@ -124,9 +125,11 @@ export class PluginRdWorkbenchClient extends Plugin {
         const viewer = shell.viewerV1?.getSnapshot();
         const pathname = path.split(/[?#]/, 1)[0];
         if (!viewer || !confirmedViewer(viewer) || !viewer.permissions.includes(pathname)) return;
+        const { view, planning } = routeData(readInitialRoute(undefined, { pathname, hash: '' }).nav);
         await Promise.all([
           preloadRoute(pathname),
-          hostApiClient && refreshOverview(viewer, hostApiClient),
+          hostApiClient && view && refreshSnapshot(viewer, hostApiClient, false, view),
+          hostApiClient && planning && refreshPlanning(viewer, hostApiClient),
         ]);
       },
     } : {});

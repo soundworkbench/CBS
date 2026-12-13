@@ -1,3 +1,4 @@
+import { Table } from '@soundworkbench/workbench-kit/patterns';
 import React from 'react';
 import {
   BOM_RISK_FLAG_LABELS,
@@ -218,7 +219,7 @@ export const BomRollupHeatmapTable: React.FC<BomRollupHeatmapTableProps> = ({
                 ...SMALL_BTN_STYLE,
                 border: active ? `1px solid ${ROLLUP_TOKENS.brand}` : NEUTRAL_BORDER,
                 background: active ? ROLLUP_TOKENS.brand : ROLLUP_TOKENS.surface,
-                color: active ? 'var(--cs-on-brand)' : ROLLUP_TOKENS.textPrimary,
+                color: active ? 'var(--primary-foreground)' : ROLLUP_TOKENS.textPrimary,
               }}
             >
               {label}
@@ -237,154 +238,152 @@ export const BomRollupHeatmapTable: React.FC<BomRollupHeatmapTableProps> = ({
       />
     </div>
 
-    <div style={{ overflowX: 'auto' }}>
-      <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-        <thead>
+    <Table style={{ width: '100%', borderCollapse: 'collapse' }}>
+      <thead>
+        <tr>
+          <th style={TH_STYLE}>风险热力</th>
+          <th style={TH_STYLE}>SAP 料号 / 物料名称</th>
+          <th style={TH_STYLE}>层级 / 单机总用量</th>
+          <th style={TH_STYLE}>AVL / 替代</th>
+          <th style={TH_STYLE}>参考单价 / 档位</th>
+          <th style={TH_STYLE}>单机小计 / 占比</th>
+          {canManageCosts && <th style={TH_STYLE}>操作</th>}
+        </tr>
+      </thead>
+      <tbody>
+        {items.length === 0 ? (
           <tr>
-            <th style={TH_STYLE}>风险热力</th>
-            <th style={TH_STYLE}>SAP 料号 / 物料名称</th>
-            <th style={TH_STYLE}>层级 / 单机总用量</th>
-            <th style={TH_STYLE}>AVL / 替代</th>
-            <th style={TH_STYLE}>参考单价 / 档位</th>
-            <th style={TH_STYLE}>单机小计 / 占比</th>
-            {canManageCosts && <th style={TH_STYLE}>操作</th>}
+            <td
+              colSpan={canManageCosts ? 7 : 6}
+              style={{
+                ...TD_STYLE,
+                textAlign: 'center',
+                color: ROLLUP_TOKENS.textSecondary,
+                padding: 24,
+              }}
+            >
+              当前筛选条件下无匹配物料
+            </td>
           </tr>
-        </thead>
-        <tbody>
-          {items.length === 0 ? (
-            <tr>
-              <td
-                colSpan={canManageCosts ? 7 : 6}
-                style={{
-                  ...TD_STYLE,
-                  textAlign: 'center',
-                  color: ROLLUP_TOKENS.textSecondary,
-                  padding: 24,
-                }}
-              >
-                当前筛选条件下无匹配物料
-              </td>
-            </tr>
-          ) : (
-            items.map((item) => (
-              <tr key={item.sap_code}>
-                <td style={TD_STYLE}>
-                  <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', alignItems: 'center' }}>
-                    {item.risk_flags.length === 0 ? (
-                      <span
-                        style={{
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: 4,
-                          padding: '2px 7px',
-                          borderRadius: 999,
-                          fontSize: 11,
-                          border: `1px solid ${ROLLUP_TOKENS.healthyGreenBorder}`,
-                          background: ROLLUP_TOKENS.healthyGreenBg,
-                          color: ROLLUP_TOKENS.healthyGreen,
-                        }}
-                      >
-                        健康
-                      </span>
-                    ) : (
-                      item.risk_flags.map((flag) => {
-                        const palette = RISK_DOT_COLORS[flag];
-                        return (
-                          <span
-                            key={flag}
-                            style={{
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: 4,
-                              padding: '2px 7px',
-                              borderRadius: 999,
-                              fontSize: 11,
-                              border: `1px solid ${palette.border}`,
-                              background: palette.bg,
-                              color: palette.text,
-                            }}
-                          >
-                            <span
-                              style={{
-                                width: 6,
-                                height: 6,
-                                borderRadius: '50%',
-                                background: palette.dot,
-                                display: 'inline-block',
-                              }}
-                            />
-                            {BOM_RISK_FLAG_LABELS[flag]}
-                          </span>
-                        );
-                      })
-                    )}
-                  </div>
-                </td>
-                <td style={TD_STYLE}>
-                  <div style={{ ...MONO_CODE_STYLE, fontWeight: 600 }}>{item.sap_code}</div>
-                  <div style={{ fontSize: 12, color: ROLLUP_TOKENS.textSecondary }}>
-                    {item.name}
-                    {item.is_cbb_reuse ? ' · CBB' : ''}
-                  </div>
-                </td>
-                <td style={TD_STYLE}>
-                  <div style={{ fontWeight: 500 }}>
-                    {formatQty(item.total_qty_per_unit)} {item.unit}
-                  </div>
-                  <div style={{ fontSize: 11, color: ROLLUP_TOKENS.textSecondary }}>
-                    L{item.min_level}
-                    {item.max_level !== item.min_level ? `~L${item.max_level}` : ''} ·{' '}
-                    {item.occurrences} 处
-                  </div>
-                </td>
-                <td style={TD_STYLE}>
-                  <div style={{ fontSize: 12 }}>有效 AVL: {item.valid_avl_count}</div>
-                  <div style={{ fontSize: 11, color: ROLLUP_TOKENS.textSecondary }}>
-                    活跃替代: {item.active_substitute_count}
-                  </div>
-                </td>
-                <td style={TD_STYLE}>
-                  <div style={{ fontWeight: 500 }}>
-                    {item.is_missing_cost
-                      ? '待补估'
-                      : canManageCosts
-                        ? formatCny(item.target_unit_cost_cny)
-                        : '区间受控'}
-                  </div>
-                  <div style={{ fontSize: 11, color: ROLLUP_TOKENS.textSecondary }}>
-                    {item.cost_tier ? COST_TIER_LABELS[item.cost_tier] : '未定档'}
-                  </div>
-                </td>
-                <td style={TD_STYLE}>
-                  <div style={{ fontWeight: 600 }}>
-                    {item.is_missing_cost
-                      ? '待补估'
-                      : canManageCosts
-                        ? formatCny(item.extended_cost_cny)
-                        : '脱敏受控'}
-                  </div>
-                  <div style={{ fontSize: 11, color: ROLLUP_TOKENS.textSecondary }}>
-                    {canManageCosts && item.cost_share_pct !== null
-                      ? `占比 ${item.cost_share_pct}%`
-                      : '仅管理员见明细价'}
-                  </div>
-                </td>
-                {canManageCosts && (
-                  <td style={TD_STYLE}>
-                    <button
-                      type="button"
-                      style={SMALL_BTN_STYLE}
-                      onClick={() => onEditPartCost(item)}
+        ) : (
+          items.map((item) => (
+            <tr key={item.sap_code}>
+              <td style={TD_STYLE}>
+                <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', alignItems: 'center' }}>
+                  {item.risk_flags.length === 0 ? (
+                    <span
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 4,
+                        padding: '2px 7px',
+                        borderRadius: 999,
+                        fontSize: 11,
+                        border: `1px solid ${ROLLUP_TOKENS.healthyGreenBorder}`,
+                        background: ROLLUP_TOKENS.healthyGreenBg,
+                        color: ROLLUP_TOKENS.healthyGreen,
+                      }}
                     >
-                      维护参考价
-                    </button>
-                  </td>
-                )}
-              </tr>
-            ))
-          )}
-        </tbody>
-      </table>
-    </div>
+                      健康
+                    </span>
+                  ) : (
+                    item.risk_flags.map((flag) => {
+                      const palette = RISK_DOT_COLORS[flag];
+                      return (
+                        <span
+                          key={flag}
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 4,
+                            padding: '2px 7px',
+                            borderRadius: 999,
+                            fontSize: 11,
+                            border: `1px solid ${palette.border}`,
+                            background: palette.bg,
+                            color: palette.text,
+                          }}
+                        >
+                          <span
+                            style={{
+                              width: 6,
+                              height: 6,
+                              borderRadius: '50%',
+                              background: palette.dot,
+                              display: 'inline-block',
+                            }}
+                          />
+                          {BOM_RISK_FLAG_LABELS[flag]}
+                        </span>
+                      );
+                    })
+                  )}
+                </div>
+              </td>
+              <td style={TD_STYLE}>
+                <div style={{ ...MONO_CODE_STYLE, fontWeight: 600 }}>{item.sap_code}</div>
+                <div style={{ fontSize: 12, color: ROLLUP_TOKENS.textSecondary }}>
+                  {item.name}
+                  {item.is_cbb_reuse ? ' · CBB' : ''}
+                </div>
+              </td>
+              <td style={TD_STYLE}>
+                <div style={{ fontWeight: 500 }}>
+                  {formatQty(item.total_qty_per_unit)} {item.unit}
+                </div>
+                <div style={{ fontSize: 11, color: ROLLUP_TOKENS.textSecondary }}>
+                  L{item.min_level}
+                  {item.max_level !== item.min_level ? `~L${item.max_level}` : ''} ·{' '}
+                  {item.occurrences} 处
+                </div>
+              </td>
+              <td style={TD_STYLE}>
+                <div style={{ fontSize: 12 }}>有效 AVL: {item.valid_avl_count}</div>
+                <div style={{ fontSize: 11, color: ROLLUP_TOKENS.textSecondary }}>
+                  活跃替代: {item.active_substitute_count}
+                </div>
+              </td>
+              <td style={TD_STYLE}>
+                <div style={{ fontWeight: 500 }}>
+                  {item.is_missing_cost
+                    ? '待补估'
+                    : canManageCosts
+                      ? formatCny(item.target_unit_cost_cny)
+                      : '区间受控'}
+                </div>
+                <div style={{ fontSize: 11, color: ROLLUP_TOKENS.textSecondary }}>
+                  {item.cost_tier ? COST_TIER_LABELS[item.cost_tier] : '未定档'}
+                </div>
+              </td>
+              <td style={TD_STYLE}>
+                <div style={{ fontWeight: 600 }}>
+                  {item.is_missing_cost
+                    ? '待补估'
+                    : canManageCosts
+                      ? formatCny(item.extended_cost_cny)
+                      : '脱敏受控'}
+                </div>
+                <div style={{ fontSize: 11, color: ROLLUP_TOKENS.textSecondary }}>
+                  {canManageCosts && item.cost_share_pct !== null
+                    ? `占比 ${item.cost_share_pct}%`
+                    : '仅管理员见明细价'}
+                </div>
+              </td>
+              {canManageCosts && (
+                <td style={TD_STYLE}>
+                  <button
+                    type="button"
+                    style={SMALL_BTN_STYLE}
+                    onClick={() => onEditPartCost(item)}
+                  >
+                    维护参考价
+                  </button>
+                </td>
+              )}
+            </tr>
+          ))
+        )}
+      </tbody>
+    </Table>
   </div>
 );

@@ -3,7 +3,7 @@ import React from 'react';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { RD_SHELL_DOMAIN, rdSettingsNavigation, type RdViewer } from '../src/shared/shell-domain';
-import { cachedOverview, refreshOverview } from '../src/client/api/overviewCache';
+import { cachedOverview, refreshOverview, refreshSnapshot, routeData } from '../src/client/api/overviewCache';
 import { canceled, errorText } from '../src/client/api/feedback';
 import { RdWorkbenchApp, preloadRoute } from '../src/client/components/RdWorkbenchApp';
 import { TimesheetView } from '../src/client/ipd-ops/TimesheetView';
@@ -186,4 +186,53 @@ it('provides four distinct shell icons only at the top level', () => {
     expect(menu).not.toHaveProperty('group');
     for (const item of menu.children) expect(item).not.toHaveProperty('icon');
   }
+});
+
+it.each([{ name: 'AbortError' }, { code: 'ERR_CANCELED' }])('replaces a current viewer cancellation with a working retry (%o)', async error => {
+  const { viewer } = login('retry-session');
+  publish(viewer);
+  vi.stubGlobal('__SW_WORKBENCH_SHELL__', { viewerV1: {
+    getSnapshot: () => current,
+    subscribe(fn: () => void) { subscribers.add(fn); return () => subscribers.delete(fn); },
+  } });
+  let attempts = 0;
+  client.request.mockImplementation(async ({ url }) => {
+    if (url.endsWith('snapshot') && ++attempts === 1) throw error;
+    return { data: { data: url.endsWith('snapshot')
+      ? { projects: [], workflows: {}, roadmap: [], today: '2026-01-01' }
+      : url.endsWith('accessProfileMe')
+        ? { userId: viewer.viewerKey, roles: viewer.roles, ...computeWorkbenchCapabilities(viewer.roles) }
+        : { summary: { openP0P1: 0 } } } };
+  });
+  await preloadRoute('/rd');
+  const { container } = render(<RdWorkbenchApp initialNav="projects" />);
+  expect((await screen.findByRole('alert')).textContent).toContain('请求已取消');
+  expect(container.querySelector('.rd-overview-loading')).toBeNull();
+  await act(async () => { fireEvent.click(screen.getByText('重试')); });
+  expect(attempts).toBe(2);
+  expect(container.querySelector('.sw-page-shell [data-ptab="roadmap"]')).toBeTruthy();
+  expect(client.request.mock.calls.some(([config]) => config.url.endsWith('planningBundle'))).toBe(false);
+});
+
+it('keeps project options separate from the workflow snapshot and clears both when switching sessions', async () => {
+  const first = login('options');
+  const next = login('other');
+  client.request.mockResolvedValue({ data: { data: { projects: [{ id: 'synthetic' }], workflows: {}, roadmap: [] } } });
+  await refreshSnapshot(first.viewer, client, false, 'projects');
+  expect(client.request).toHaveBeenCalledWith(expect.objectContaining({ params: { view: 'projects' } }));
+  expect(cachedOverview(first.viewer, 'projects')?.snapshot?.projects[0]?.id).toBe('synthetic');
+  expect(cachedOverview(first.viewer)).toBeUndefined();
+  await refreshSnapshot(first.viewer, client);
+  expect(cachedOverview(first.viewer)?.snapshot).toBeTruthy();
+  first.retire();
+  expect(cachedOverview(next.viewer, 'projects')).toBeUndefined();
+  expect(cachedOverview(next.viewer)).toBeUndefined();
+});
+
+it('requests planning only for consumers and skips snapshots for self-contained panels', () => {
+  for (const nav of ['tasks', 'issues', 'timesheet', 'insights'] as const) {
+    expect(routeData(nav)).toEqual({ planning: false, view: 'projects' });
+  }
+  for (const nav of ['gtm', 'plm'] as const) expect(routeData(nav)).toEqual({ planning: false, view: undefined });
+  for (const nav of ['waist', 'ptree', 'ttree'] as const) expect(routeData(nav).planning).toBe(true);
 });

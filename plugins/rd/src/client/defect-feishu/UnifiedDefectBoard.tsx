@@ -132,12 +132,12 @@ export function UnifiedDefectBoard({
   ];
 
   return (
-    <div data-testid="unified-defect-board" style={{ display: 'flex', flexDirection: 'column', gap: 14, color: 'var(--cs-text-heading)' }}>
+    <div data-testid="unified-defect-board" style={{ display: 'flex', flexDirection: 'column', gap: 14, color: 'var(--foreground)' }}>
       <div style={CARD_BOX}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12, marginBottom: 14 }}>
           <div>
             <h2 style={{ margin: 0, fontSize: 16, fontWeight: 600 }}>统一研发问题与 PLM DVT 缺陷台账</h2>
-            <p style={{ margin: '4px 0 0', fontSize: 12, color: 'var(--cs-muted)' }}>
+            <p style={{ margin: '4px 0 0', fontSize: 12, color: 'var(--muted-foreground)' }}>
               零破坏合并 IPD 问题池与 PLM DVT 缺陷单，支持一键双表桥接、ECR 关联与跨表状态同步
             </p>
           </div>
@@ -156,7 +156,7 @@ export function UnifiedDefectBoard({
             { label: '状态差异待对齐', value: data?.conflictCount ?? 0, testId: 'defect-kpi-conflict' },
           ].map((kpi) => (
             <div key={kpi.testId} data-testid={kpi.testId} style={KPI_BOX}>
-              <div style={{ fontSize: 11, color: 'var(--cs-muted)' }}>{kpi.label}</div>
+              <div style={{ fontSize: 11, color: 'var(--muted-foreground)' }}>{kpi.label}</div>
               <div style={{ fontSize: 20, fontWeight: 600, marginTop: 2 }}>{kpi.value}</div>
             </div>
           ))}
@@ -179,9 +179,9 @@ export function UnifiedDefectBoard({
                 style={{
                   ...BTN_SECONDARY,
                   height: 32,
-                  background: active ? 'var(--cs-text-heading)' : 'var(--cs-surface)',
-                  color: active ? 'var(--cs-on-brand)' : 'var(--cs-text)',
-                  borderColor: active ? 'var(--cs-text-heading)' : 'var(--cs-border)',
+                  background: active ? 'var(--foreground)' : 'var(--card)',
+                  color: active ? 'var(--primary-foreground)' : 'var(--foreground)',
+                  borderColor: active ? 'var(--foreground)' : 'var(--border)',
                 }}
               >
                 {tab.label}
@@ -251,7 +251,7 @@ export function UnifiedDefectBoard({
       <div style={{ ...CARD_BOX, padding: 0, overflowX: 'auto' }}>
         <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
           <thead>
-            <tr style={{ background: 'var(--cs-subtle)', borderBottom: '1px solid var(--cs-border-subtle)', textAlign: 'left' }}>
+            <tr style={{ background: 'var(--muted)', borderBottom: '1px solid var(--border)', textAlign: 'left' }}>
               <th style={TH_CELL}>统一编号 / 来源</th>
               <th style={TH_CELL}>严重度与缺陷现象</th>
               <th style={TH_CELL}>关联项目 / 料号</th>
@@ -261,16 +261,16 @@ export function UnifiedDefectBoard({
           </thead>
           <tbody>
             {loading && items.length === 0 ? (
-              <tr><td colSpan={5} style={{ padding: 28, textAlign: 'center', color: 'var(--cs-muted)' }}>正在合并加载 IPD 问题与 PLM DVT 缺陷台账...</td></tr>
+              <tr><td colSpan={5} style={{ padding: 28, textAlign: 'center', color: 'var(--muted-foreground)' }}>正在合并加载 IPD 问题与 PLM DVT 缺陷台账...</td></tr>
             ) : items.length === 0 ? (
-              <tr><td colSpan={5} style={{ padding: 28, textAlign: 'center', color: 'var(--cs-muted)' }}>暂无匹配的缺陷记录</td></tr>
+              <tr><td colSpan={5} style={{ padding: 28, textAlign: 'center', color: 'var(--muted-foreground)' }}>暂无匹配的缺陷记录</td></tr>
             ) : (
               items.map((item: UnifiedDefectRecord) => {
                 const stStyle = DEFECT_STATUS_BADGE[item.status];
                 const nextStatus = NEXT_STATUS_MAP[item.status];
                 const isBusy = busyCode === item.unifiedCode;
                 return (
-                  <tr key={item.unifiedCode} data-testid={`defect-row-${item.unifiedCode}`} style={{ borderBottom: '1px solid var(--cs-subtle)' }}>
+                  <tr key={item.unifiedCode} data-testid={`defect-row-${item.unifiedCode}`} style={{ borderBottom: '1px solid var(--muted)' }}>
                     <td style={TD_CELL}>
                       <div style={{ fontWeight: 600, fontFamily: 'monospace' }}>{item.unifiedCode}</div>
                       <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginTop: 4 }}>
@@ -279,15 +279,15 @@ export function UnifiedDefectBoard({
                             fontSize: 11,
                             padding: '1px 6px',
                             borderRadius: 999,
-                            background: item.sourceOrigin === 'ipd' ? 'var(--cs-info-bg)' : 'var(--cs-warning-bg)',
-                            color: item.sourceOrigin === 'ipd' ? 'var(--cs-info-fg)' : 'var(--cs-warning-fg)',
-                            border: '1px solid var(--cs-border)',
+                            background: item.sourceOrigin === 'ipd' ? 'var(--accent)' : 'var(--cs-warning-bg)',
+                            color: item.sourceOrigin === 'ipd' ? 'var(--primary)' : 'var(--cs-warning-fg)',
+                            border: '1px solid var(--border)',
                           }}
                         >
                           {DEFECT_SOURCE_ORIGIN_LABELS[item.sourceOrigin]}
                         </span>
-                        {item.ipdIssueCode && <span style={{ fontSize: 11, color: 'var(--cs-muted)' }}>{item.ipdIssueCode}</span>}
-                        {item.plmIssueNo && <span style={{ fontSize: 11, color: 'var(--cs-muted)' }}>{item.plmIssueNo}</span>}
+                        {item.ipdIssueCode && <span style={{ fontSize: 11, color: 'var(--muted-foreground)' }}>{item.ipdIssueCode}</span>}
+                        {item.plmIssueNo && <span style={{ fontSize: 11, color: 'var(--muted-foreground)' }}>{item.plmIssueNo}</span>}
                       </div>
                     </td>
 
@@ -298,19 +298,19 @@ export function UnifiedDefectBoard({
                           title={UNIFIED_DEFECT_SEVERITY_LABELS[item.severity]}
                           style={{ width: 8, height: 8, borderRadius: 9999, background: SEVERITY_DOT_COLOR[item.severity], flexShrink: 0 }}
                         />
-                        <span style={{ fontWeight: 600, fontSize: 12, color: 'var(--cs-text)' }}>{item.severity}</span>
+                        <span style={{ fontWeight: 600, fontSize: 12, color: 'var(--foreground)' }}>{item.severity}</span>
                         <span style={{ fontWeight: 500 }}>{item.title}</span>
                       </div>
-                      {item.rootCause && <div style={{ marginTop: 4, fontSize: 12, color: 'var(--cs-muted)' }}>根因：{item.rootCause}</div>}
+                      {item.rootCause && <div style={{ marginTop: 4, fontSize: 12, color: 'var(--muted-foreground)' }}>根因：{item.rootCause}</div>}
                     </td>
 
                     <td style={TD_CELL}>
-                      <div style={{ fontSize: 12, color: 'var(--cs-text)' }}>项目：{item.projectId || '—'}</div>
-                      <div style={{ fontSize: 12, color: 'var(--cs-muted)', marginTop: 2 }}>料号：{item.materialCode || '—'}</div>
+                      <div style={{ fontSize: 12, color: 'var(--foreground)' }}>项目：{item.projectId || '—'}</div>
+                      <div style={{ fontSize: 12, color: 'var(--muted-foreground)', marginTop: 2 }}>料号：{item.materialCode || '—'}</div>
                       {(item.linkedEcrNo || item.linkedEcnNo) && (
                         <div style={{ display: 'flex', gap: 4, marginTop: 4, flexWrap: 'wrap' }}>
-                          {item.linkedEcrNo && <span style={{ fontSize: 11, padding: '1px 6px', borderRadius: 4, background: 'var(--cs-subtle)', color: 'var(--cs-text)' }}>{item.linkedEcrNo}</span>}
-                          {item.linkedEcnNo && <span style={{ fontSize: 11, padding: '1px 6px', borderRadius: 4, background: 'var(--cs-selected)', color: 'var(--cs-brand)' }}>{item.linkedEcnNo}</span>}
+                          {item.linkedEcrNo && <span style={{ fontSize: 11, padding: '1px 6px', borderRadius: 4, background: 'var(--muted)', color: 'var(--foreground)' }}>{item.linkedEcrNo}</span>}
+                          {item.linkedEcnNo && <span style={{ fontSize: 11, padding: '1px 6px', borderRadius: 4, background: 'var(--accent)', color: 'var(--cs-brand)' }}>{item.linkedEcnNo}</span>}
                         </div>
                       )}
                     </td>
@@ -319,7 +319,7 @@ export function UnifiedDefectBoard({
                       <span style={{ display: 'inline-block', fontSize: 11, fontWeight: 500, padding: '2px 8px', borderRadius: 999, background: stStyle.bg, color: stStyle.color, border: `1px solid ${stStyle.border}` }}>
                         {UNIFIED_DEFECT_STATUS_LABELS[item.status]}
                       </span>
-                      <div style={{ fontSize: 11, color: 'var(--cs-muted)', marginTop: 4 }}>
+                      <div style={{ fontSize: 11, color: 'var(--muted-foreground)', marginTop: 4 }}>
                         {DEFECT_SYNC_STATUS_LABELS[item.syncStatus]} · {item.ownerName || '待指派'}
                       </div>
                     </td>

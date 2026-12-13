@@ -23,11 +23,11 @@ import {
 import { bulkEditWorkItemsApi } from './powerUxApi';
 
 const BRAND = 'var(--cs-brand)';
-const BORDER = '1px solid var(--cs-border-subtle)';
-const SURFACE = 'var(--cs-surface)';
-const SURFACE_MUTED = 'var(--cs-subtle)';
-const TEXT_PRIMARY = 'var(--cs-text-heading)';
-const TEXT_SECONDARY = 'var(--cs-muted)';
+const BORDER = '1px solid var(--border)';
+const SURFACE = 'var(--card)';
+const SURFACE_MUTED = 'var(--muted)';
+const TEXT_PRIMARY = 'var(--foreground)';
+const TEXT_SECONDARY = 'var(--muted-foreground)';
 
 export interface BulkActionBarProps {
   entityType: BulkEditEntityType;
@@ -267,7 +267,7 @@ export function BulkActionBar({
             border: `1px solid ${BRAND}`,
             borderRadius: 6,
             background: BRAND,
-            color: 'var(--cs-on-brand)',
+            color: 'var(--primary-foreground)',
             fontSize: 12,
             fontWeight: 500,
             cursor: !hasPatch || exceedsLimit || submitting ? 'not-allowed' : 'pointer',

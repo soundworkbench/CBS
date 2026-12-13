@@ -9,8 +9,8 @@ export const controlMetrics = {
 
 export const tableHeader = {
   padding: '8px 12px',
-  background: 'var(--cs-table-header)',
-  color: 'var(--cs-text)',
+  background: 'var(--muted)',
+  color: 'var(--foreground)',
   fontWeight: 600,
   fontSize: 12,
   textAlign: 'left',

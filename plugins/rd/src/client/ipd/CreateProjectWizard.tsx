@@ -358,7 +358,7 @@ export function CreateProjectWizard({
                   data-active={isActive ? 'true' : 'false'}
                   style={{ display: 'inline-flex', alignItems: 'center', gap: '7px', fontSize: '12.5px', fontWeight: isActive ? 600 : 500, color: isActive ? IPD_TOKENS.brand : isDone ? IPD_TOKENS.okText : IPD_TOKENS.textMuted }}
                 >
-                  <span style={{ width: '20px', height: '20px', borderRadius: '50%', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: '11px', fontWeight: 600, border: `1px solid ${isActive ? IPD_TOKENS.brand : isDone ? IPD_TOKENS.okDot : IPD_TOKENS.borderStrong}`, backgroundColor: isActive ? IPD_TOKENS.brand : 'var(--cs-surface)', color: isActive ? 'var(--cs-on-brand)' : isDone ? IPD_TOKENS.okText : IPD_TOKENS.textMuted }}>
+                  <span style={{ width: '20px', height: '20px', borderRadius: '50%', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: '11px', fontWeight: 600, border: `1px solid ${isActive ? IPD_TOKENS.brand : isDone ? IPD_TOKENS.okDot : IPD_TOKENS.borderStrong}`, backgroundColor: isActive ? IPD_TOKENS.brand : 'var(--card)', color: isActive ? 'var(--primary-foreground)' : isDone ? IPD_TOKENS.okText : IPD_TOKENS.textMuted }}>
                     {isDone ? <Check size={11} /> : item.step}
                   </span>
                   <span>{item.title}</span>

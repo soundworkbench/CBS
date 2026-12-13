@@ -1,3 +1,4 @@
+import { Table } from '@soundworkbench/workbench-kit/patterns';
 import { Checkbox } from '@soundworkbench/workbench-kit/patterns';
 import React from 'react';
 import { Eye, Play, ShieldAlert, ShieldCheck } from 'lucide-react';
@@ -286,55 +287,53 @@ export const MassReplaceSection: React.FC<MassReplaceSectionProps> = ({
         <div style={{ padding: '10px 14px', borderBottom: NEUTRAL_BORDER, fontSize: 13, fontWeight: 600 }}>
           批量替料审计作业台账（{jobs.length}）
         </div>
-        <div style={{ overflowX: 'auto' }}>
-          <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-            <thead>
+        <Table style={{ width: '100%', borderCollapse: 'collapse' }}>
+          <thead>
+            <tr>
+              <th style={TH_STYLE}>作业号 / ECN</th>
+              <th style={TH_STYLE}>替料路径</th>
+              <th style={TH_STYLE}>目标整机</th>
+              <th style={TH_STYLE}>已执行 / 防爆拦截</th>
+              <th style={TH_STYLE}>状态</th>
+              <th style={TH_STYLE}>操作角色</th>
+            </tr>
+          </thead>
+          <tbody>
+            {jobs.length === 0 ? (
               <tr>
-                <th style={TH_STYLE}>作业号 / ECN</th>
-                <th style={TH_STYLE}>替料路径</th>
-                <th style={TH_STYLE}>目标整机</th>
-                <th style={TH_STYLE}>已执行 / 防爆拦截</th>
-                <th style={TH_STYLE}>状态</th>
-                <th style={TH_STYLE}>操作角色</th>
+                <td colSpan={6} style={{ ...TD_STYLE, textAlign: 'center', color: ECN_IMPACT_TOKENS.textSecondary }}>
+                  暂无批量替料作业记录。
+                </td>
               </tr>
-            </thead>
-            <tbody>
-              {jobs.length === 0 ? (
-                <tr>
-                  <td colSpan={6} style={{ ...TD_STYLE, textAlign: 'center', color: ECN_IMPACT_TOKENS.textSecondary }}>
-                    暂无批量替料作业记录。
+            ) : (
+              jobs.map((job) => (
+                <tr key={job.id} data-testid={`mass-job-row-${job.job_code}`}>
+                  <td style={TD_STYLE}>
+                    <div style={{ ...MONO_CODE_STYLE, fontWeight: 600 }}>{job.job_code}</div>
+                    {job.ecn_no && (
+                      <div style={{ fontSize: 11, color: ECN_IMPACT_TOKENS.textSecondary }}>
+                        {job.ecn_no}
+                      </div>
+                    )}
                   </td>
+                  <td style={{ ...TD_STYLE, ...MONO_CODE_STYLE }}>
+                    {job.old_sap_code} → {job.new_sap_code}
+                  </td>
+                  <td style={TD_STYLE}>{job.target_parents_json.length} 款</td>
+                  <td style={TD_STYLE}>
+                    放行 {job.applied_parents_json.length} / 拦截 {job.ex_blocked_parents_json.length}
+                  </td>
+                  <td style={TD_STYLE}>
+                    <span style={makePillStyle(getJobStatusTone(job.status))}>
+                      {MASS_REPLACE_STATUS_LABELS[job.status]}
+                    </span>
+                  </td>
+                  <td style={TD_STYLE}>{job.actor_name}</td>
                 </tr>
-              ) : (
-                jobs.map((job) => (
-                  <tr key={job.id} data-testid={`mass-job-row-${job.job_code}`}>
-                    <td style={TD_STYLE}>
-                      <div style={{ ...MONO_CODE_STYLE, fontWeight: 600 }}>{job.job_code}</div>
-                      {job.ecn_no && (
-                        <div style={{ fontSize: 11, color: ECN_IMPACT_TOKENS.textSecondary }}>
-                          {job.ecn_no}
-                        </div>
-                      )}
-                    </td>
-                    <td style={{ ...TD_STYLE, ...MONO_CODE_STYLE }}>
-                      {job.old_sap_code} → {job.new_sap_code}
-                    </td>
-                    <td style={TD_STYLE}>{job.target_parents_json.length} 款</td>
-                    <td style={TD_STYLE}>
-                      放行 {job.applied_parents_json.length} / 拦截 {job.ex_blocked_parents_json.length}
-                    </td>
-                    <td style={TD_STYLE}>
-                      <span style={makePillStyle(getJobStatusTone(job.status))}>
-                        {MASS_REPLACE_STATUS_LABELS[job.status]}
-                      </span>
-                    </td>
-                    <td style={TD_STYLE}>{job.actor_name}</td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
+              ))
+            )}
+          </tbody>
+        </Table>
       </div>
     </div>
   );

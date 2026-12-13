@@ -142,7 +142,7 @@ export function FlowView({
                 data-ipd-cell={cellKey}
               >
                 {gateSlice.visible.length === 0 && !gateSlice.isCollapsible ? (
-                  <span style={{ color: 'var(--cs-muted)', fontSize: 'var(--t-sm)' }}>—</span>
+                  <span style={{ color: 'var(--muted-foreground)', fontSize: 'var(--t-sm)' }}>—</span>
                 ) : (
                   <>
                     {gateSlice.visible.map((pk) => {

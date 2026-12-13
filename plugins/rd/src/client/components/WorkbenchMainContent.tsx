@@ -192,13 +192,20 @@ export interface WorkbenchMainContentProps {
 }
 
 export function WorkbenchMainContent(props: WorkbenchMainContentProps) {
+  const { loadError, onRetryLoad } = props;
+  const panel = renderPanel(props);
+  return <>
+    {loadError && <Alert variant="destructive" onRetry={onRetryLoad}>数据加载失败：{loadError}</Alert>}
+    {panel}
+  </>;
+}
+
+function renderPanel(props: WorkbenchMainContentProps) {
   const {
     nav,
     apiClient,
-    loadError,
     snapshot,
     planning,
-    onRetryLoad,
     onWorkboxNavigate,
     projTab,
     rmLevel,
@@ -247,17 +254,14 @@ export function WorkbenchMainContent(props: WorkbenchMainContentProps) {
     );
   }
 
-  if (loadError) {
-    return <Alert variant="destructive" onRetry={onRetryLoad}>数据加载失败：{loadError}</Alert>;
-  }
-
-  if (!snapshot || !planning) {
-    return <section className="rd-overview-loading" aria-busy="true" aria-label="正在同步研发项目与规划中心数据">
+  const loading = props.loadError ? null : (
+    <section className="rd-overview-loading" aria-busy="true" aria-label="正在同步研发数据">
       <Skeleton /><Skeleton /><Skeleton />
-    </section>;
-  }
+    </section>
+  );
 
   if (nav === 'projects') {
+    if (!snapshot) return loading;
     return (
       <ProjectsView
         roadmap={snapshot.roadmap}
@@ -284,6 +288,7 @@ export function WorkbenchMainContent(props: WorkbenchMainContentProps) {
   }
 
   if (nav === 'flow') {
+    if (!snapshot) return loading;
     return (
       <FlowDomainContainer
         apiClient={apiClient}
@@ -329,6 +334,7 @@ export function WorkbenchMainContent(props: WorkbenchMainContentProps) {
     );
   }
 
+  if (!planning) return loading;
   if (nav === 'waist') {
     return (
       <PlanningDomainContainer

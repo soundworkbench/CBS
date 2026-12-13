@@ -368,7 +368,7 @@ export function IntelIntakePanel({
           style={{
             padding: '8px 12px',
             borderRadius: 6,
-            border: '1px solid var(--cs-border)',
+            border: '1px solid var(--border)',
             backgroundColor: 'var(--cs-danger-bg)',
             color: 'var(--cs-danger-fg)',
             fontSize: 12.5,

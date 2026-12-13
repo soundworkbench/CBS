@@ -109,7 +109,7 @@ export function ProductTreeView({
               </div>
               <div className="ptree-body">
                 {groups.length === 0 ? (
-                  <span style={{ color: 'var(--cs-muted)', fontSize: '12px' }}>
+                  <span style={{ color: 'var(--muted-foreground)', fontSize: '12px' }}>
                     暂无已登记产品
                   </span>
                 ) : (
@@ -135,7 +135,7 @@ export function ProductTreeView({
                             </button>
                           ))
                         ) : (
-                          <span style={{ color: 'var(--cs-muted)', fontSize: '12px' }}>
+                          <span style={{ color: 'var(--muted-foreground)', fontSize: '12px' }}>
                             在研中，具体型号待补充
                           </span>
                         )}

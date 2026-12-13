@@ -196,7 +196,7 @@ export function PlmBomPicker({
                           <span>{opt.rowCount} 项</span>
                         </span>
                       </div>
-                      {typeMeta && <span className={typeMeta.className}>{typeMeta.code}</span>}
+                      {typeMeta && <span className={typeMeta.className}>{typeMeta.label}</span>}
                     </button>
                   );
                 })}
@@ -260,7 +260,7 @@ export function PlmBomPicker({
                         <span>{item.itemCount} 项</span>
                       </span>
                     </div>
-                    {typeMeta && <span className={typeMeta.className}>{typeMeta.code}</span>}
+                    {typeMeta && <span className={typeMeta.className}>{typeMeta.label}</span>}
                   </button>
                 );
               })

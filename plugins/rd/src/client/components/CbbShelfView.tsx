@@ -1,3 +1,4 @@
+import { Table } from '@soundworkbench/workbench-kit/patterns';
 import { errorText } from '../api/feedback';
 import { Checkbox } from '@soundworkbench/workbench-kit/patterns';
 import { WorkbenchPage } from './WorkbenchPage';
@@ -419,122 +420,120 @@ export function CbbShelfView({
             </div>
           </div>
 
-          <div className="cs-table-wrap">
-            <table className="cs-table" data-cbb-table="true">
-              <thead>
+          <Table className="cs-table" data-cbb-table="true">
+            <thead>
+              <tr>
+                <th style={{ width: 34, textAlign: 'center' }}>
+                  <Checkbox
+                    aria-label="全选当前筛选 CBB 物料"
+                    data-cbb-select-all="true"
+                    checked={allFilteredChecked}
+                    onCheckedChange={toggleCheckAllFiltered}
+                  />
+                </th>
+                <th>SAP 料号</th>
+                <th>模块名称</th>
+                <th>分类 / 来源</th>
+                <th>复用成品数</th>
+                <th>涉及 BOM 数</th>
+                <th>优选状态</th>
+                <th style={{ width: 92 }}>操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              {loading && !data ? (
                 <tr>
-                  <th style={{ width: 34, textAlign: 'center' }}>
-                    <Checkbox
-                      aria-label="全选当前筛选 CBB 物料"
-                      data-cbb-select-all="true"
-                      checked={allFilteredChecked}
-                      onCheckedChange={toggleCheckAllFiltered}
-                    />
-                  </th>
-                  <th>SAP 料号</th>
-                  <th>模块名称</th>
-                  <th>分类 / 来源</th>
-                  <th>复用成品数</th>
-                  <th>涉及 BOM 数</th>
-                  <th>优选状态</th>
-                  <th style={{ width: 92 }}>操作</th>
+                  <td colSpan={8} className="plm-empty">
+                    正在穿透计算 SAP BOM 硬件复用模组…
+                  </td>
                 </tr>
-              </thead>
-              <tbody>
-                {loading && !data ? (
-                  <tr>
-                    <td colSpan={8} className="plm-empty">
-                      正在穿透计算 SAP BOM 硬件复用模组…
-                    </td>
-                  </tr>
-                ) : filteredItems.length === 0 ? (
-                  <tr>
-                    <td colSpan={8} className="plm-empty">
-                      {(data?.items.length ?? 0) === 0
-                        ? '暂无示例 CBB 复用模组数据，请确认 SAP BOM 已完成同步'
-                        : '当前筛选条件下暂无匹配的 CBB 模组'}
-                    </td>
-                  </tr>
-                ) : (
-                  filteredItems.map((item) => {
-                    const isSelected = selectedId === item.id;
-                    const isTaggable = isTaggableSapCbbItem(item);
-                    const isChecked = isTaggable && checkedSapCodes.has(item.sapCode);
-                    const unanchoredHint = '纯规划资产尚未绑定 SAP 物料，暂不支持回标';
-                    return (
-                      <tr
-                        key={item.id}
-                        className={`is-click ${isSelected ? 'plm-row-selected' : ''}`}
-                        data-cbb-row={item.sapCode}
-                        onClick={() => openDetailDrawer(item)}
+              ) : filteredItems.length === 0 ? (
+                <tr>
+                  <td colSpan={8} className="plm-empty">
+                    {(data?.items.length ?? 0) === 0
+                      ? '暂无示例 CBB 复用模组数据，请确认 SAP BOM 已完成同步'
+                      : '当前筛选条件下暂无匹配的 CBB 模组'}
+                  </td>
+                </tr>
+              ) : (
+                filteredItems.map((item) => {
+                  const isSelected = selectedId === item.id;
+                  const isTaggable = isTaggableSapCbbItem(item);
+                  const isChecked = isTaggable && checkedSapCodes.has(item.sapCode);
+                  const unanchoredHint = '纯规划资产尚未绑定 SAP 物料，暂不支持回标';
+                  return (
+                    <tr
+                      key={item.id}
+                      className={`is-click ${isSelected ? 'plm-row-selected' : ''}`}
+                      data-cbb-row={item.sapCode}
+                      onClick={() => openDetailDrawer(item)}
+                    >
+                      <td
+                        style={{ textAlign: 'center' }}
+                        onClick={(e) => e.stopPropagation()}
                       >
-                        <td
-                          style={{ textAlign: 'center' }}
-                          onClick={(e) => e.stopPropagation()}
+                        <Checkbox
+                          aria-label={`选择 ${item.sapCode}`}
+                          data-cbb-check={item.sapCode}
+                          checked={isChecked}
+                          disabled={!isTaggable}
+                          title={isTaggable ? undefined : unanchoredHint}
+                          onCheckedChange={() => {
+                            if (isTaggable) toggleCheckedSap(item.sapCode);
+                          }}
+                        />
+                      </td>
+                      <td>
+                        <span className="plm-code">{item.sapCode}</span>
+                        {item.planningCbbId && (
+                          <small className="plm-muted" style={{ display: 'block', fontSize: 11 }}>
+                            {item.planningCbbId}
+                          </small>
+                        )}
+                      </td>
+                      <td>
+                        <strong className="plm-part-name" title={item.name}>
+                          {item.name}
+                        </strong>
+                        {item.sampleParents.length > 0 && (
+                          <small className="plm-muted" style={{ display: 'block', marginTop: 2 }}>
+                            代表成品：{item.sampleParents.slice(0, 3).map((p) => p.sapCode).join('、')}
+                            {item.distinctFinishedCount > 3 ? ` 等 ${item.distinctFinishedCount} 款` : ''}
+                          </small>
+                        )}
+                      </td>
+                      <td>
+                        <div>{item.categoryLabel}</div>
+                        <small className="plm-muted">{item.dataSource}</small>
+                      </td>
+                      <td className="plm-qty">
+                        <strong>{item.distinctFinishedCount}</strong>
+                      </td>
+                      <td className="plm-qty">{item.distinctBomCount}</td>
+                      <td>
+                        <span className="rd-status-pill">
+                          <i className={preferredDotClass(item.preferredStatus)} aria-hidden="true" />
+                          {item.preferredStatus}
+                        </span>
+                      </td>
+                      <td onClick={(e) => e.stopPropagation()}>
+                        <button
+                          type="button"
+                          className="cs-btn cs-btn--secondary plm-btn-xs"
+                          data-cbb-row-tag={item.sapCode}
+                          disabled={!isTaggable}
+                          title={isTaggable ? '认领并回标 SAP 物料复用等级' : unanchoredHint}
+                          onClick={() => openTagModalForItems([item])}
                         >
-                          <Checkbox
-                            aria-label={`选择 ${item.sapCode}`}
-                            data-cbb-check={item.sapCode}
-                            checked={isChecked}
-                            disabled={!isTaggable}
-                            title={isTaggable ? undefined : unanchoredHint}
-                            onCheckedChange={() => {
-                              if (isTaggable) toggleCheckedSap(item.sapCode);
-                            }}
-                          />
-                        </td>
-                        <td>
-                          <span className="plm-code">{item.sapCode}</span>
-                          {item.planningCbbId && (
-                            <small className="plm-muted" style={{ display: 'block', fontSize: 11 }}>
-                              {item.planningCbbId}
-                            </small>
-                          )}
-                        </td>
-                        <td>
-                          <strong className="plm-part-name" title={item.name}>
-                            {item.name}
-                          </strong>
-                          {item.sampleParents.length > 0 && (
-                            <small className="plm-muted" style={{ display: 'block', marginTop: 2 }}>
-                              代表成品：{item.sampleParents.slice(0, 3).map((p) => p.sapCode).join('、')}
-                              {item.distinctFinishedCount > 3 ? ` 等 ${item.distinctFinishedCount} 款` : ''}
-                            </small>
-                          )}
-                        </td>
-                        <td>
-                          <div>{item.categoryLabel}</div>
-                          <small className="plm-muted">{item.dataSource}</small>
-                        </td>
-                        <td className="plm-qty">
-                          <strong>{item.distinctFinishedCount}</strong>
-                        </td>
-                        <td className="plm-qty">{item.distinctBomCount}</td>
-                        <td>
-                          <span className="rd-status-pill">
-                            <i className={preferredDotClass(item.preferredStatus)} aria-hidden="true" />
-                            {item.preferredStatus}
-                          </span>
-                        </td>
-                        <td onClick={(e) => e.stopPropagation()}>
-                          <button
-                            type="button"
-                            className="cs-btn cs-btn--secondary plm-btn-xs"
-                            data-cbb-row-tag={item.sapCode}
-                            disabled={!isTaggable}
-                            title={isTaggable ? '认领并回标 SAP 物料复用等级' : unanchoredHint}
-                            onClick={() => openTagModalForItems([item])}
-                          >
-                            {isTaggable ? '认领打标' : '待绑料号'}
-                          </button>
-                        </td>
-                      </tr>
-                    );
-                  })
-                )}
-              </tbody>
-            </table>
-          </div>
+                          {isTaggable ? '认领打标' : '待绑料号'}
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </Table>
         </section>
 
         <CbbTagActionModal

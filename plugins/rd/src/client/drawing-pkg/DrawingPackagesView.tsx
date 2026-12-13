@@ -329,8 +329,8 @@ export function DrawingPackagesView({
         display: 'flex',
         flexDirection: 'column',
         gap: 16,
-        color: 'var(--cs-text-heading)',
-        fontFamily: 'var(--cs-font-sans, system-ui, -apple-system, sans-serif)',
+        color: 'var(--foreground)',
+        fontFamily: 'var(--font-sans, system-ui, -apple-system, sans-serif)',
       }}
     >
       {/* Top Toolbar — single search input + stage stamp filter */}
@@ -344,7 +344,7 @@ export function DrawingPackagesView({
           padding: '12px 16px',
           borderRadius: 10,
           border: BORDER_SUBTLE,
-          backgroundColor: 'var(--cs-surface)',
+          backgroundColor: 'var(--card)',
         }}
       >
         <div
@@ -357,10 +357,10 @@ export function DrawingPackagesView({
             padding: '6px 10px',
             borderRadius: 8,
             border: BORDER_SUBTLE,
-            backgroundColor: 'var(--cs-subtle)',
+            backgroundColor: 'var(--muted)',
           }}
         >
-          <Search size={14} style={{ color: 'var(--cs-muted)', flexShrink: 0 }} />
+          <Search size={14} style={{ color: 'var(--muted-foreground)', flexShrink: 0 }} />
           <input
             type="search"
             data-drawing-pkg-search="true"
@@ -396,11 +396,11 @@ export function DrawingPackagesView({
                   cursor: 'pointer',
                   fontWeight: active ? 600 : 400,
                   backgroundColor: active
-                    ? 'var(--cs-subtle)'
-                    : 'var(--cs-surface)',
+                    ? 'var(--muted)'
+                    : 'var(--card)',
                   color: active
-                    ? 'var(--cs-text-heading)'
-                    : 'var(--cs-text)',
+                    ? 'var(--foreground)'
+                    : 'var(--foreground)',
                 }}
               >
                 {label}
@@ -421,8 +421,8 @@ export function DrawingPackagesView({
               padding: '6px 12px',
               borderRadius: 8,
               border: BORDER_SUBTLE,
-              backgroundColor: 'var(--cs-text-heading)',
-              color: 'var(--cs-on-brand)',
+              backgroundColor: 'var(--foreground)',
+              color: 'var(--primary-foreground)',
               fontSize: 12,
               fontWeight: 500,
               cursor: 'pointer',
@@ -443,7 +443,7 @@ export function DrawingPackagesView({
             padding: '10px 14px',
             borderRadius: 8,
             border: BORDER_SUBTLE,
-            backgroundColor: 'var(--cs-subtle)',
+            backgroundColor: 'var(--muted)',
             display: 'flex',
             alignItems: 'center',
             gap: 8,
@@ -472,7 +472,7 @@ export function DrawingPackagesView({
             border: BORDER_SUBTLE,
             borderRadius: 10,
             padding: 10,
-            backgroundColor: 'var(--cs-surface)',
+            backgroundColor: 'var(--card)',
             display: 'flex',
             flexDirection: 'column',
             gap: 4,
@@ -482,7 +482,7 @@ export function DrawingPackagesView({
             style={{
               fontSize: 11,
               fontWeight: 600,
-              color: 'var(--cs-muted)',
+              color: 'var(--muted-foreground)',
               padding: '4px 8px 6px',
               display: 'flex',
               alignItems: 'center',
@@ -507,14 +507,14 @@ export function DrawingPackagesView({
               cursor: 'pointer',
               backgroundColor:
                 selectedProduct === 'ALL'
-                  ? 'var(--cs-subtle)'
+                  ? 'var(--muted)'
                   : 'transparent',
               fontWeight: selectedProduct === 'ALL' ? 600 : 400,
               color: 'inherit',
             }}
           >
             <span>全部产品</span>
-            <span style={{ color: 'var(--cs-muted)' }}>{packages.length}</span>
+            <span style={{ color: 'var(--muted-foreground)' }}>{packages.length}</span>
           </button>
           {productGroups.map((prod) => {
             const active = selectedProduct === prod.code;
@@ -535,7 +535,7 @@ export function DrawingPackagesView({
                   cursor: 'pointer',
                   textAlign: 'left',
                   backgroundColor: active
-                    ? 'var(--cs-subtle)'
+                    ? 'var(--muted)'
                     : 'transparent',
                   fontWeight: active ? 600 : 400,
                   color: 'inherit',
@@ -544,7 +544,7 @@ export function DrawingPackagesView({
                 <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>
                   {prod.code}
                 </span>
-                <span style={{ color: 'var(--cs-muted)', marginLeft: 6 }}>{prod.count}</span>
+                <span style={{ color: 'var(--muted-foreground)', marginLeft: 6 }}>{prod.count}</span>
               </button>
             );
           })}
@@ -555,7 +555,7 @@ export function DrawingPackagesView({
           style={{
             border: BORDER_SUBTLE,
             borderRadius: 10,
-            backgroundColor: 'var(--cs-surface)',
+            backgroundColor: 'var(--card)',
             overflowX: 'auto',
           }}
         >
@@ -568,7 +568,7 @@ export function DrawingPackagesView({
             }}
           >
             <thead>
-              <tr style={{ borderBottom: BORDER_SUBTLE, textAlign: 'left', color: 'var(--cs-muted)' }}>
+              <tr style={{ borderBottom: BORDER_SUBTLE, textAlign: 'left', color: 'var(--muted-foreground)' }}>
                 <th style={{ padding: '10px 14px', fontWeight: 500 }}>产品 / 图纸包</th>
                 <th style={{ padding: '10px 12px', fontWeight: 500 }}>工艺子目录</th>
                 <th style={{ padding: '10px 12px', fontWeight: 500 }}>受控红章</th>
@@ -580,13 +580,13 @@ export function DrawingPackagesView({
             <tbody>
               {loadingList ? (
                 <tr>
-                  <td colSpan={6} style={{ padding: 28, textAlign: 'center', color: 'var(--cs-muted)' }}>
+                  <td colSpan={6} style={{ padding: 28, textAlign: 'center', color: 'var(--muted-foreground)' }}>
                     正在加载结构图纸发布包…
                   </td>
                 </tr>
               ) : filteredPackages.length === 0 ? (
                 <tr>
-                  <td colSpan={6} style={{ padding: 28, textAlign: 'center', color: 'var(--cs-muted)' }}>
+                  <td colSpan={6} style={{ padding: 28, textAlign: 'center', color: 'var(--muted-foreground)' }}>
                     当前筛选条件下暂无匹配的结构图纸发布包
                   </td>
                 </tr>
@@ -609,13 +609,13 @@ export function DrawingPackagesView({
                           style={{
                             marginTop: 2,
                             fontSize: 12,
-                            color: 'var(--cs-muted)',
+                            color: 'var(--muted-foreground)',
                             display: 'flex',
                             gap: 8,
                             flexWrap: 'wrap',
                           }}
                         >
-                          <span style={{ fontFamily: 'var(--cs-font-mono, ui-monospace, monospace)' }}>
+                          <span style={{ fontFamily: 'var(--font-mono, ui-monospace, monospace)' }}>
                             {pkg.package_code}
                           </span>
                           <span>{pkg.product_code}</span>
@@ -634,15 +634,15 @@ export function DrawingPackagesView({
                                 borderRadius: 5,
                                 border: BORDER_SUBTLE,
                                 fontSize: 11,
-                                color: 'var(--cs-text)',
-                                backgroundColor: 'var(--cs-subtle)',
+                                color: 'var(--foreground)',
+                                backgroundColor: 'var(--muted)',
                               }}
                             >
                               {folder}
                             </span>
                           ))}
                           {pkg.craft_folders.length > 4 && (
-                            <span style={{ fontSize: 11, color: 'var(--cs-muted)', padding: '2px 4px' }}>
+                            <span style={{ fontSize: 11, color: 'var(--muted-foreground)', padding: '2px 4px' }}>
                               +{pkg.craft_folders.length - 4}
                             </span>
                           )}
@@ -697,7 +697,7 @@ export function DrawingPackagesView({
                                 ? 'var(--cs-success-fg)'
                                 : lockBadge.kind === 'locked'
                                   ? 'var(--cs-warning-fg)'
-                                  : 'var(--cs-text)',
+                                  : 'var(--foreground)',
                           }}
                         >
                           {lockBadge.kind === 'stamped' ? (
@@ -716,7 +716,7 @@ export function DrawingPackagesView({
                           padding: '12px 14px',
                           textAlign: 'right',
                           fontVariantNumeric: 'tabular-nums',
-                          color: 'var(--cs-text)',
+                          color: 'var(--foreground)',
                         }}
                       >
                         {pkg.file_count}

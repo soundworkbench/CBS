@@ -1,3 +1,4 @@
+import { Table } from '@soundworkbench/workbench-kit/patterns';
 import { RdSelect } from '../../ui/RdSelect';
 import React from 'react';
 import type { PlmComplianceCert, PlmRequirementRecord } from '../../../shared/plm/index.js';
@@ -88,63 +89,61 @@ export function CertsAvlTab({
         </div>
       </div>
 
-      <div className="cs-table-wrap">
-        <table className="cs-table" data-plm-table="certs">
-          <thead>
+      <Table className="cs-table" data-plm-table="certs">
+        <thead>
+          <tr>
+            <th>证书编号 / 类型</th>
+            <th>适用产品与料号</th>
+            <th>发证机构</th>
+            <th>有效期</th>
+            <th>90 天预警 / 安规</th>
+          </tr>
+        </thead>
+        <tbody>
+          {filteredCerts.length === 0 ? (
             <tr>
-              <th>证书编号 / 类型</th>
-              <th>适用产品与料号</th>
-              <th>发证机构</th>
-              <th>有效期</th>
-              <th>90 天预警 / 安规</th>
+              <td colSpan={5} className="plm-empty">
+                暂无合规认证记录，点击右上角「+ 登记认证」登记防爆 / CE / 计量 / RoHS 证书
+              </td>
             </tr>
-          </thead>
-          <tbody>
-            {filteredCerts.length === 0 ? (
-              <tr>
-                <td colSpan={5} className="plm-empty">
-                  暂无合规认证记录，点击右上角「+ 登记认证」登记防爆 / CE / 计量 / RoHS 证书
+          ) : (
+            filteredCerts.map((c) => (
+              <tr
+                key={c.certNo}
+                className="is-click"
+                data-plm-cert-row={c.certNo}
+                onClick={() => onOpenCertDrawer(c)}
+              >
+                <td>
+                  <div className="plm-compact-title">
+                    <span className="plm-code">{c.certNo}</span>
+                    <span className="plm-tool">{c.certType}</span>
+                  </div>
+                </td>
+                <td>
+                  <strong>{c.productName}</strong>
+                  <small className="plm-code">{c.material}</small>
+                </td>
+                <td className="plm-muted">{c.authority}</td>
+                <td className="plm-muted">
+                  {c.issuedAt.slice(0, 10)} ~ {c.expiresAt.slice(0, 10)}
+                </td>
+                <td>
+                  <div className="plm-row-actions">
+                    {renderCertExpiryBadge(c)}
+                    {c.safetyCritical && (
+                      <span className="cs-badge cs-badge--danger">安规关键件</span>
+                    )}
+                  </div>
                 </td>
               </tr>
-            ) : (
-              filteredCerts.map((c) => (
-                <tr
-                  key={c.certNo}
-                  className="is-click"
-                  data-plm-cert-row={c.certNo}
-                  onClick={() => onOpenCertDrawer(c)}
-                >
-                  <td>
-                    <div className="plm-compact-title">
-                      <span className="plm-code">{c.certNo}</span>
-                      <span className="plm-tool">{c.certType}</span>
-                    </div>
-                  </td>
-                  <td>
-                    <strong>{c.productName}</strong>
-                    <small className="plm-code">{c.material}</small>
-                  </td>
-                  <td className="plm-muted">{c.authority}</td>
-                  <td className="plm-muted">
-                    {c.issuedAt.slice(0, 10)} ~ {c.expiresAt.slice(0, 10)}
-                  </td>
-                  <td>
-                    <div className="plm-row-actions">
-                      {renderCertExpiryBadge(c)}
-                      {c.safetyCritical && (
-                        <span className="cs-badge cs-badge--danger">安规关键件</span>
-                      )}
-                    </div>
-                  </td>
-                </tr>
-              ))
-            )}
-          </tbody>
-        </table>
-      </div>
+            ))
+          )}
+        </tbody>
+      </Table>
 
       {/* 2nd-Source AVL Qualification Section */}
-      <div className="plm-bar" style={{ borderTop: '1px solid var(--cs-divider)' }}>
+      <div className="plm-bar" style={{ borderTop: '1px solid var(--border)' }}>
         <div className="plm-bar-left">
           <strong style={{ fontSize: 13.5 }}>二供替代料认证队列（AVL Qualification）</strong>
         </div>
@@ -211,94 +210,92 @@ export function CertsAvlTab({
         </div>
       )}
 
-      <div className="cs-table-wrap">
-        <table className="cs-table" data-plm-table="avl-qual">
-          <thead>
+      <Table className="cs-table" data-plm-table="avl-qual">
+        <thead>
+          <tr>
+            <th>认证单号 / 项目</th>
+            <th>目标料号</th>
+            <th>二供厂商 / MPN</th>
+            <th>验证状态</th>
+            <th>操作</th>
+          </tr>
+        </thead>
+        <tbody>
+          {filteredAvl.length === 0 ? (
             <tr>
-              <th>认证单号 / 项目</th>
-              <th>目标料号</th>
-              <th>二供厂商 / MPN</th>
-              <th>验证状态</th>
-              <th>操作</th>
+              <td colSpan={5} className="plm-empty">
+                暂无二供认证记录，点击右上角「+ 登记二供认证」发起替代料验证队列
+              </td>
             </tr>
-          </thead>
-          <tbody>
-            {filteredAvl.length === 0 ? (
-              <tr>
-                <td colSpan={5} className="plm-empty">
-                  暂无二供认证记录，点击右上角「+ 登记二供认证」发起替代料验证队列
-                </td>
-              </tr>
-            ) : (
-              filteredAvl.map((r) => {
-                const isApproved = r.status === 'approved' || r.status === '已入库 AVL';
-                const isBusy = busyKey === r.reqNo;
-                return (
-                  <tr
-                    key={r.reqNo}
-                    className="is-click"
-                    data-plm-req-row={r.reqNo}
-                    onClick={() => onOpenAvlDrawer(r)}
-                  >
-                    <td>
-                      <strong>{r.title}</strong>
-                      <small className="plm-code">{r.reqNo}</small>
-                    </td>
-                    <td>
-                      <span className="plm-code">{r.material || '—'}</span>
-                    </td>
-                    <td>
-                      <strong>{r.supplierName || '—'}</strong>
-                      {r.mpn && <small className="plm-code">{r.mpn}</small>}
-                    </td>
-                    <td>
-                      {isApproved ? (
-                        <span className="cs-badge cs-badge--success">
-                          <i className="cs-dot" />
-                          已入库 AVL
-                        </span>
-                      ) : (
-                        <span
-                          className={`cs-badge ${
-                            r.testResult === 'pass'
-                              ? 'cs-badge--info'
-                              : r.testResult === 'fail'
-                                ? 'cs-badge--danger'
-                                : 'cs-badge--warning'
-                          }`}
-                        >
-                          <i className="cs-dot" />
-                          {TEST_RESULT_LABELS[r.testResult] ?? r.status}
-                        </span>
-                      )}
-                    </td>
-                    <td onClick={(e) => e.stopPropagation()}>
-                      {isApproved ? (
-                        <span className="plm-muted">已同步至物料 AVL</span>
-                      ) : (
-                        <button
-                          type="button"
-                          className="cs-btn cs-btn--primary plm-btn-xs"
-                          data-plm-avl-approve={r.reqNo}
-                          disabled={isBusy || r.testResult !== 'pass'}
-                          title={
-                            r.testResult !== 'pass'
-                              ? '需先完成二供测试并将验证结果置为「通过」'
-                              : '批准写入正式 AVL 清单'
-                          }
-                          onClick={() => onApproveAvl(r)}
-                        >
-                          {isBusy ? '入库中…' : '批准入库 AVL'}
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                );
-              })
-            )}
-          </tbody>
-        </table>
-      </div>
+          ) : (
+            filteredAvl.map((r) => {
+              const isApproved = r.status === 'approved' || r.status === '已入库 AVL';
+              const isBusy = busyKey === r.reqNo;
+              return (
+                <tr
+                  key={r.reqNo}
+                  className="is-click"
+                  data-plm-req-row={r.reqNo}
+                  onClick={() => onOpenAvlDrawer(r)}
+                >
+                  <td>
+                    <strong>{r.title}</strong>
+                    <small className="plm-code">{r.reqNo}</small>
+                  </td>
+                  <td>
+                    <span className="plm-code">{r.material || '—'}</span>
+                  </td>
+                  <td>
+                    <strong>{r.supplierName || '—'}</strong>
+                    {r.mpn && <small className="plm-code">{r.mpn}</small>}
+                  </td>
+                  <td>
+                    {isApproved ? (
+                      <span className="cs-badge cs-badge--success">
+                        <i className="cs-dot" />
+                        已入库 AVL
+                      </span>
+                    ) : (
+                      <span
+                        className={`cs-badge ${
+                          r.testResult === 'pass'
+                            ? 'cs-badge--info'
+                            : r.testResult === 'fail'
+                              ? 'cs-badge--danger'
+                              : 'cs-badge--warning'
+                        }`}
+                      >
+                        <i className="cs-dot" />
+                        {TEST_RESULT_LABELS[r.testResult] ?? r.status}
+                      </span>
+                    )}
+                  </td>
+                  <td onClick={(e) => e.stopPropagation()}>
+                    {isApproved ? (
+                      <span className="plm-muted">已同步至物料 AVL</span>
+                    ) : (
+                      <button
+                        type="button"
+                        className="cs-btn cs-btn--primary plm-btn-xs"
+                        data-plm-avl-approve={r.reqNo}
+                        disabled={isBusy || r.testResult !== 'pass'}
+                        title={
+                          r.testResult !== 'pass'
+                            ? '需先完成二供测试并将验证结果置为「通过」'
+                            : '批准写入正式 AVL 清单'
+                        }
+                        onClick={() => onApproveAvl(r)}
+                      >
+                        {isBusy ? '入库中…' : '批准入库 AVL'}
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              );
+            })
+          )}
+        </tbody>
+      </Table>
     </div>
   );
 }

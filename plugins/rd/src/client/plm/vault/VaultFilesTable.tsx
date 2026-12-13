@@ -13,6 +13,7 @@ import {
   formatBytes,
   isPreviewableFile,
   renderVaultLifecycleBadge,
+  vaultCategoryLabel, vaultToolLabel,
   VAULT_CATEGORIES,
   VAULT_CATEGORY_LABELS,
 } from './vaultShared.js';
@@ -128,7 +129,7 @@ export function VaultFilesTable({
             onValueChange={(nextValue) => onLcFilterChange(nextValue as 'ALL' | PlmVaultFileLifecycle)}
             options={[
               { value: 'ALL', label: '全部状态' },
-              { value: 'WIP', label: 'WIP' },
+              { value: 'WIP', label: '设计中' },
               { value: '已发布', label: '已发布' },
               { value: '已作废', label: '已作废' },
             ]}
@@ -244,9 +245,9 @@ export function VaultFilesTable({
                 {f.fileName}
               </span>
               <span className="plm-file-sub">
-                <span>{VAULT_CATEGORY_LABELS[f.fileCategory] ?? f.fileCategory}</span>
+                <span>{vaultCategoryLabel(f.fileCategory)}</span>
                 <span>·</span>
-                <span>{f.cadTool || '通用文档'}</span>
+                <span>{vaultToolLabel(f.cadTool)}</span>
                 <span>·</span>
                 <span className="plm-code" style={{ fontSize: 11 }}>
                   {f.docMasterId}

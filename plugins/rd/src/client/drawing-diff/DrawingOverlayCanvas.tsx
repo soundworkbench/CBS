@@ -209,7 +209,7 @@ export const DrawingOverlayCanvas: React.FC<DrawingOverlayCanvasProps> = ({
           style={{
             padding: '7px 10px',
             borderRadius: 8,
-            border: '1px solid var(--cs-border)',
+            border: '1px solid var(--border)',
             backgroundColor: 'var(--cs-warning-bg)',
             color: 'var(--cs-warning-fg)',
             fontSize: 12,
@@ -285,7 +285,7 @@ export const DrawingOverlayCanvas: React.FC<DrawingOverlayCanvasProps> = ({
                   width: 8,
                   height: 8,
                   borderRadius: '50%',
-                  backgroundColor: 'var(--cs-info-fg)',
+                  backgroundColor: 'var(--primary)',
                   display: 'inline-block',
                 }}
               />
@@ -302,7 +302,7 @@ export const DrawingOverlayCanvas: React.FC<DrawingOverlayCanvasProps> = ({
             overflow: 'auto',
             borderRadius: 8,
             border: BORDER_SUBTLE,
-            backgroundColor: 'var(--cs-surface)',
+            backgroundColor: 'var(--card)',
             position: 'relative',
           }}
         >
@@ -317,7 +317,7 @@ export const DrawingOverlayCanvas: React.FC<DrawingOverlayCanvasProps> = ({
               aspectRatio: '16 / 10',
               minHeight: 360,
               cursor: onCanvasClick ? 'crosshair' : 'default',
-              backgroundColor: 'var(--cs-surface)',
+              backgroundColor: 'var(--card)',
               overflow: 'hidden',
             }}
           >
@@ -361,7 +361,7 @@ export const DrawingOverlayCanvas: React.FC<DrawingOverlayCanvasProps> = ({
                   mimeType={effectiveCompareMime}
                   label={compareLabel}
                   variant="compare"
-                  tintColor="var(--cs-info-fg)"
+                  tintColor="var(--primary)"
                   pageNumber={pageNumber}
                   loading={previewLoading}
                 />
@@ -377,7 +377,7 @@ export const DrawingOverlayCanvas: React.FC<DrawingOverlayCanvasProps> = ({
                   bottom: 0,
                   left: `${swipePercent}%`,
                   width: 2,
-                  backgroundColor: 'var(--cs-text-heading)',
+                  backgroundColor: 'var(--foreground)',
                   pointerEvents: 'none',
                 }}
               />
@@ -405,9 +405,9 @@ export const DrawingOverlayCanvas: React.FC<DrawingOverlayCanvasProps> = ({
                     width: isSelected ? 26 : 22,
                     height: isSelected ? 26 : 22,
                     borderRadius: '50%',
-                    border: isSelected ? '2px solid var(--cs-text-heading)' : '2px solid var(--cs-surface)',
+                    border: isSelected ? '2px solid var(--foreground)' : '2px solid var(--card)',
                     backgroundColor: dotColor,
-                    color: 'var(--cs-on-brand)',
+                    color: 'var(--primary-foreground)',
                     fontSize: 11,
                     fontWeight: 700,
                     cursor: 'pointer',
@@ -433,7 +433,7 @@ export const DrawingOverlayCanvas: React.FC<DrawingOverlayCanvasProps> = ({
                   width: 22,
                   height: 22,
                   borderRadius: '50%',
-                  border: '2px dashed var(--cs-text-heading)',
+                  border: '2px dashed var(--foreground)',
                   backgroundColor: 'rgba(37, 99, 235, 0.2)',
                   pointerEvents: 'none',
                 }}

@@ -169,7 +169,7 @@ export function CadPilotTab({
               style={{
                 padding: 12,
                 borderRadius: 8,
-                border: `1px solid ${item.covered ? 'var(--cs-border)' : BORDER_SUBTLE}`,
+                border: `1px solid ${item.covered ? 'var(--border)' : BORDER_SUBTLE}`,
                 background: item.covered ? 'var(--cs-success-bg)' : SURFACE_MUTED,
               }}
             >
@@ -178,7 +178,7 @@ export function CadPilotTab({
                 {item.covered ? (
                   <CheckCircle2 size={15} color="var(--cs-success-fg)" />
                 ) : (
-                  <Laptop size={15} color="var(--cs-muted)" />
+                  <Laptop size={15} color="var(--muted-foreground)" />
                 )}
               </div>
               <div style={{ fontSize: 12, color: TEXT_SECONDARY, marginTop: 6 }}>
@@ -326,7 +326,7 @@ export function CadPilotTab({
           style={{
             padding: '10px 14px',
             borderRadius: 8,
-            border: '1px solid var(--cs-border)',
+            border: '1px solid var(--border)',
             background: 'var(--cs-danger-bg)',
             color: 'var(--cs-danger-fg)',
             fontSize: 13,
@@ -404,7 +404,7 @@ export function CadPilotTab({
                             }
                             style={{
                               ...BTN_SECONDARY_STYLE,
-                              borderColor: agent.db_view_verified ? 'var(--cs-border)' : BORDER_SUBTLE,
+                              borderColor: agent.db_view_verified ? 'var(--border)' : BORDER_SUBTLE,
                               background: agent.db_view_verified ? 'var(--cs-success-bg)' : SURFACE_BASE,
                               color: agent.db_view_verified ? 'var(--cs-success-fg)' : TEXT_PRIMARY,
                             }}
@@ -421,7 +421,7 @@ export function CadPilotTab({
                             }
                             style={{
                               ...BTN_SECONDARY_STYLE,
-                              borderColor: agent.checkin_smoke_passed ? 'var(--cs-border)' : BORDER_SUBTLE,
+                              borderColor: agent.checkin_smoke_passed ? 'var(--border)' : BORDER_SUBTLE,
                               background: agent.checkin_smoke_passed ? 'var(--cs-success-bg)' : SURFACE_BASE,
                               color: agent.checkin_smoke_passed ? 'var(--cs-success-fg)' : TEXT_PRIMARY,
                             }}

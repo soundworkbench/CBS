@@ -16,7 +16,7 @@ import type {
   PlmPartsListResponse,
 } from '../../shared/plm/index.js';
 import { fetchPlmParts } from './plmApi.js';
-import type { ClientPlmBomSelection } from './plmClientTypes.js';
+import { getSapTypeMeta, type ClientPlmBomSelection } from './plmClientTypes.js';
 import { PlmBomMetaRow } from './PlmBomMetaRow.js';
 import { PlmBomPicker } from './PlmBomPicker.js';
 import {
@@ -39,7 +39,7 @@ export type { PlmEbomSourceMode };
 
 export type PlmBomViewMode = 'tree' | 'parts';
 export type PlmRedlineFilter = 'all' | 'changed';
-export type PlmPartFilterKey = 'ALL' | 'FERT' | 'HALB' | 'HAWA' | 'ROH' | 'HAS_BOM' | 'SEED';
+export type PlmPartFilterKey = 'ALL' | 'FERT' | 'HALB' | 'HAWA' | 'ROH' | '9001' | '9002' | 'HAS_BOM' | 'SEED';
 
 const CAD_FILTER_OPTIONS = ['ALL', 'SolidWorks', 'UG', 'Cadence', 'Altium'] as const;
 
@@ -234,7 +234,7 @@ export function PlmBomTree({
       partFilter === 'FERT' ||
       partFilter === 'HALB' ||
       partFilter === 'HAWA' ||
-      partFilter === 'ROH'
+      partFilter === 'ROH' || partFilter === '9001' || partFilter === '9002'
     ) {
       filter.productType = partFilter;
     } else if (partFilter === 'HAS_BOM') {
@@ -326,13 +326,19 @@ export function PlmBomTree({
     return map;
   }, [partsData]);
 
-  const visiblePartFilterOptions = useMemo(
-    () =>
-      PART_FILTER_OPTIONS.filter(
-        (opt) => opt.key !== 'SEED' || (facetCounts.SEED ?? 0) > 0 || partFilter === 'SEED',
-      ),
-    [facetCounts.SEED, partFilter],
-  );
+  const typeLabels = useMemo(() => Object.fromEntries(
+    (partsData?.facets?.productTypes ?? []).map(ft => [ft.code.toUpperCase(), ft.label]),
+  ), [partsData]);
+  const visiblePartFilterOptions = useMemo(() => {
+    const options = PART_FILTER_OPTIONS.filter(opt =>
+      opt.key !== 'SEED' || (facetCounts.SEED ?? 0) > 0 || partFilter === 'SEED');
+    for (const key of ['9001', '9002'] as const) {
+      if (facetCounts[key] || partFilter === key) {
+        options.push({ key, label: getSapTypeMeta(key, typeLabels[key])!.label });
+      }
+    }
+    return options;
+  }, [facetCounts, partFilter, typeLabels]);
 
   // Never finish a delayed download for a different page, BOM or session.
   const exportRevision = useRef(0);
@@ -551,6 +557,7 @@ export function PlmBomTree({
             onSearchChange={setPartsInputQuery}
             filters={filters}
             actions={<>{exportAction}{partRequest}</>}
+            typeLabels={typeLabels}
             partItems={partItems}
             partsLoading={partsLoading}
             partsError={partsError}

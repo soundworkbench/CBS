@@ -1,3 +1,4 @@
+import { Table } from '@soundworkbench/workbench-kit/patterns';
 import { RdSelect } from '../ui/RdSelect';
 import React, { useMemo, useState } from 'react';
 import { Calculator, Lock, Plus, TrendingUp } from 'lucide-react';
@@ -168,45 +169,43 @@ export const BusinessCaseSection: React.FC<BusinessCaseSectionProps> = ({
               </label>
             </div>
 
-            <div style={{ overflowX: 'auto' }}>
-              <table style={tableStyle}>
-                <thead>
-                  <tr>
-                    <th style={thStyle}>年份</th>
-                    <th style={thStyle}>销量 (台)</th>
-                    <th style={thStyle}>ASP (元)</th>
-                    <th style={thStyle}>单台成本 (元)</th>
-                    <th style={thStyle}>年度费用 (千元)</th>
-                    <th style={thStyle}>营收 (千元)</th>
-                    <th style={thStyle}>净现金流 (千元)</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {planRows.map((row, idx) => {
-                    const calcRow = livePreview?.yearlyPlan[idx];
-                    return (
-                      <tr key={row.year}>
-                        <td style={tdStyle}>Year {row.year}</td>
-                        <td style={tdStyle}>
-                          <input aria-label={`Year ${row.year} 销量`} type="number" min={0} style={{ ...inputStyle, width: 92 }} value={row.units} onChange={(e) => updateYearField(idx, 'units', Number(e.target.value))} />
-                        </td>
-                        <td style={tdStyle}>
-                          <input aria-label={`Year ${row.year} ASP`} type="number" min={0} style={{ ...inputStyle, width: 92 }} value={row.asp} onChange={(e) => updateYearField(idx, 'asp', Number(e.target.value))} />
-                        </td>
-                        <td style={tdStyle}>
-                          <input aria-label={`Year ${row.year} 成本`} type="number" min={0} style={{ ...inputStyle, width: 92 }} value={row.unitCost} onChange={(e) => updateYearField(idx, 'unitCost', Number(e.target.value))} />
-                        </td>
-                        <td style={tdStyle}>
-                          <input aria-label={`Year ${row.year} 费用`} type="number" min={0} style={{ ...inputStyle, width: 92 }} value={row.opexK} onChange={(e) => updateYearField(idx, 'opexK', Number(e.target.value))} />
-                        </td>
-                        <td style={tdStyle}>{formatMoneyK(calcRow?.revenueK)}</td>
-                        <td style={tdStyle}>{formatMoneyK(calcRow?.netCashflowK)}</td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+            <Table style={tableStyle}>
+              <thead>
+                <tr>
+                  <th style={thStyle}>年份</th>
+                  <th style={thStyle}>销量 (台)</th>
+                  <th style={thStyle}>ASP (元)</th>
+                  <th style={thStyle}>单台成本 (元)</th>
+                  <th style={thStyle}>年度费用 (千元)</th>
+                  <th style={thStyle}>营收 (千元)</th>
+                  <th style={thStyle}>净现金流 (千元)</th>
+                </tr>
+              </thead>
+              <tbody>
+                {planRows.map((row, idx) => {
+                  const calcRow = livePreview?.yearlyPlan[idx];
+                  return (
+                    <tr key={row.year}>
+                      <td style={tdStyle}>Year {row.year}</td>
+                      <td style={tdStyle}>
+                        <input aria-label={`Year ${row.year} 销量`} type="number" min={0} style={{ ...inputStyle, width: 92 }} value={row.units} onChange={(e) => updateYearField(idx, 'units', Number(e.target.value))} />
+                      </td>
+                      <td style={tdStyle}>
+                        <input aria-label={`Year ${row.year} ASP`} type="number" min={0} style={{ ...inputStyle, width: 92 }} value={row.asp} onChange={(e) => updateYearField(idx, 'asp', Number(e.target.value))} />
+                      </td>
+                      <td style={tdStyle}>
+                        <input aria-label={`Year ${row.year} 成本`} type="number" min={0} style={{ ...inputStyle, width: 92 }} value={row.unitCost} onChange={(e) => updateYearField(idx, 'unitCost', Number(e.target.value))} />
+                      </td>
+                      <td style={tdStyle}>
+                        <input aria-label={`Year ${row.year} 费用`} type="number" min={0} style={{ ...inputStyle, width: 92 }} value={row.opexK} onChange={(e) => updateYearField(idx, 'opexK', Number(e.target.value))} />
+                      </td>
+                      <td style={tdStyle}>{formatMoneyK(calcRow?.revenueK)}</td>
+                      <td style={tdStyle}>{formatMoneyK(calcRow?.netCashflowK)}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </Table>
 
             {livePreview && (
               <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 10, paddingTop: 6, borderTop: CL_BORDER }}>
@@ -224,80 +223,78 @@ export const BusinessCaseSection: React.FC<BusinessCaseSectionProps> = ({
           </form>
         )}
 
-        <div style={{ overflowX: 'auto' }}>
-          <table style={tableStyle}>
-            <thead>
+        <Table style={tableStyle}>
+          <thead>
+            <tr>
+              <th style={thStyle}>项目代号 / 标题</th>
+              <th style={thStyle}>情景</th>
+              <th style={thStyle}>研发总投入</th>
+              <th style={thStyle}>NPV (千元)</th>
+              <th style={thStyle}>IRR</th>
+              <th style={thStyle}>回收期</th>
+              <th style={thStyle}>毛利率</th>
+              <th style={thStyle}>状态</th>
+              <th style={thStyle}>操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            {items.length === 0 ? (
               <tr>
-                <th style={thStyle}>项目代号 / 标题</th>
-                <th style={thStyle}>情景</th>
-                <th style={thStyle}>研发总投入</th>
-                <th style={thStyle}>NPV (千元)</th>
-                <th style={thStyle}>IRR</th>
-                <th style={thStyle}>回收期</th>
-                <th style={thStyle}>毛利率</th>
-                <th style={thStyle}>状态</th>
-                <th style={thStyle}>操作</th>
+                <td colSpan={9} style={{ ...tdStyle, textAlign: 'center', color: CL_TOKENS.textSecondary, padding: 20 }}>
+                  暂无商业论证记录，点击右上角「新建商业论证」开始 3 年 P&amp;L / NPV 测算。
+                </td>
               </tr>
-            </thead>
-            <tbody>
-              {items.length === 0 ? (
-                <tr>
-                  <td colSpan={9} style={{ ...tdStyle, textAlign: 'center', color: CL_TOKENS.textSecondary, padding: 20 }}>
-                    暂无商业论证记录，点击右上角「新建商业论证」开始 3 年 P&amp;L / NPV 测算。
-                  </td>
-                </tr>
-              ) : (
-                items.map((item) => {
-                  const st = BIZ_STATUS_LABELS[item.status] ?? { label: item.status, tone: 'neutral' as const };
-                  const isFrozen = item.status === 'baseline_frozen';
-                  return (
-                    <tr key={item.id}>
-                      <td style={tdStyle}>
-                        <div style={{ fontWeight: 600 }}>{item.project_code}</div>
-                        <div style={{ fontSize: 11.5, color: CL_TOKENS.textSecondary }}>
-                          {item.title} · {item.product_line}
-                        </div>
-                      </td>
-                      <td style={tdStyle}>
-                        <span style={badgeStyle(item.scenario === 'bull' ? 'success' : item.scenario === 'bear' ? 'warning' : 'info')}>
-                          {SCENARIO_LABELS[item.scenario]}
+            ) : (
+              items.map((item) => {
+                const st = BIZ_STATUS_LABELS[item.status] ?? { label: item.status, tone: 'neutral' as const };
+                const isFrozen = item.status === 'baseline_frozen';
+                return (
+                  <tr key={item.id}>
+                    <td style={tdStyle}>
+                      <div style={{ fontWeight: 600 }}>{item.project_code}</div>
+                      <div style={{ fontSize: 11.5, color: CL_TOKENS.textSecondary }}>
+                        {item.title} · {item.product_line}
+                      </div>
+                    </td>
+                    <td style={tdStyle}>
+                      <span style={badgeStyle(item.scenario === 'bull' ? 'success' : item.scenario === 'bear' ? 'warning' : 'info')}>
+                        {SCENARIO_LABELS[item.scenario]}
+                      </span>
+                    </td>
+                    <td style={tdStyle}>{formatMoneyK(item.rd_capex_k + item.rd_opex_k)}</td>
+                    <td style={{ ...tdStyle, fontWeight: 600, color: item.npv_k >= 0 ? CL_TOKENS.success : CL_TOKENS.danger }}>
+                      {formatMoneyK(item.npv_k)}
+                    </td>
+                    <td style={tdStyle}>{formatPct(item.irr_pct)}</td>
+                    <td style={tdStyle}>
+                      {item.payback_months !== null ? `${item.payback_months} 月` : '未收回'}
+                    </td>
+                    <td style={tdStyle}>{formatPct(item.gross_margin_pct)}</td>
+                    <td style={tdStyle}>
+                      <span style={badgeStyle(st.tone)}>{st.label}</span>
+                    </td>
+                    <td style={tdStyle}>
+                      {isFrozen ? (
+                        <span style={{ fontSize: 11.5, color: CL_TOKENS.textSecondary, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                          <Lock size={12} /> 不可篡改
                         </span>
-                      </td>
-                      <td style={tdStyle}>{formatMoneyK(item.rd_capex_k + item.rd_opex_k)}</td>
-                      <td style={{ ...tdStyle, fontWeight: 600, color: item.npv_k >= 0 ? CL_TOKENS.success : CL_TOKENS.danger }}>
-                        {formatMoneyK(item.npv_k)}
-                      </td>
-                      <td style={tdStyle}>{formatPct(item.irr_pct)}</td>
-                      <td style={tdStyle}>
-                        {item.payback_months !== null ? `${item.payback_months} 月` : '未收回'}
-                      </td>
-                      <td style={tdStyle}>{formatPct(item.gross_margin_pct)}</td>
-                      <td style={tdStyle}>
-                        <span style={badgeStyle(st.tone)}>{st.label}</span>
-                      </td>
-                      <td style={tdStyle}>
-                        {isFrozen ? (
-                          <span style={{ fontSize: 11.5, color: CL_TOKENS.textSecondary, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                            <Lock size={12} /> 不可篡改
-                          </span>
-                        ) : (
-                          <button
-                            type="button"
-                            style={secondaryBtnStyle(busy)}
-                            disabled={busy}
-                            onClick={() => void onFreeze(item)}
-                          >
-                            <Lock size={12} /> 冻结基线
-                          </button>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          style={secondaryBtnStyle(busy)}
+                          disabled={busy}
+                          onClick={() => void onFreeze(item)}
+                        >
+                          <Lock size={12} /> 冻结基线
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })
+            )}
+          </tbody>
+        </Table>
       </div>
 
       {comparison && (comparison.base || comparison.bull || comparison.bear) && (

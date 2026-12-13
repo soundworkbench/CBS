@@ -1,5 +1,6 @@
+import { Table } from '@soundworkbench/workbench-kit/patterns';
 import { PlmServerTable } from './PlmServerTable';
-import { WorkbenchDataTableToolbar, type WorkbenchColumn } from '@soundworkbench/workbench-kit/patterns';
+import { Button, WorkbenchDataTableToolbar, type WorkbenchColumn } from '@soundworkbench/workbench-kit/patterns';
 import React, { useState } from 'react';
 import type { PlmBomEnrichedRow, PlmPart } from '../../shared/plm/index.js';
 import { RD_PART_MASTER_EDIT_ROLES } from '../../shared/part-master/index.js';
@@ -88,118 +89,116 @@ export function PlmEbomGridTable({
   }
 
   return (
-    <div className="cs-table-wrap">
-      <table className="cs-table" data-plm-table="ebom">
-        <thead>
+    <Table className="cs-table" data-plm-table="ebom">
+      <thead>
+        <tr>
+          <th>EBOM 层级与物料名称</th>
+          <th>SAP 料号</th>
+          <th>类型 / 版本</th>
+          <th>用量</th>
+          <th>工厂 / 工具</th>
+          <th>红线差异 / SAP 状态</th>
+        </tr>
+      </thead>
+      <tbody>
+        {visibleRows.length === 0 ? (
           <tr>
-            <th>EBOM 层级与物料名称</th>
-            <th>SAP 料号</th>
-            <th>类型 / 版本</th>
-            <th>用量</th>
-            <th>工厂 / 工具</th>
-            <th>红线差异 / SAP 状态</th>
+            <td colSpan={6} className="plm-empty">
+              {!hasActiveBom && rawRowCount === 0
+                ? '暂无可展开的 SAP EBOM 数据，请先同步 SAP 主数据或点击上方「导入 CAD BOM」'
+                : '当前筛选条件下无匹配 EBOM 物料'}
+            </td>
           </tr>
-        </thead>
-        <tbody>
-          {visibleRows.length === 0 ? (
-            <tr>
-              <td colSpan={6} className="plm-empty">
-                {!hasActiveBom && rawRowCount === 0
-                  ? '暂无可展开的 SAP EBOM 数据，请先同步 SAP 主数据或点击上方「导入 CAD BOM」'
-                  : '当前筛选条件下无匹配 EBOM 物料'}
-              </td>
-            </tr>
-          ) : (
-            visibleRows.map(({ row, rowKey, match }) => {
-              const part = row.part;
-              const isCollapsed = !!collapsedMap[rowKey];
-              const isSelected = selectedSap === row.sap;
-              const sapType = getSapTypeMeta(part?.productType);
-              const plantOrTool = row.plant || part?.plants?.[0] || part?.tool || '—';
-              const openPart = () => {
-                const hasSubBom = Boolean(row.hasChildren || part?.hasBom);
-                if (part) onSelectPart(part, { hasSubBom });
-                else onSelectPartSap?.(row.sap, { hasSubBom });
-              };
+        ) : (
+          visibleRows.map(({ row, rowKey, match }) => {
+            const part = row.part;
+            const isCollapsed = !!collapsedMap[rowKey];
+            const isSelected = selectedSap === row.sap;
+            const sapType = getSapTypeMeta(part?.productType);
+            const plantOrTool = row.plant || part?.plants?.[0] || part?.tool || '—';
+            const openPart = () => {
+              const hasSubBom = Boolean(row.hasChildren || part?.hasBom);
+              if (part) onSelectPart(part, { hasSubBom });
+              else onSelectPartSap?.(row.sap, { hasSubBom });
+            };
 
-              return (
-                <tr
-                  key={rowKey}
-                  className={`is-click ${isSelected ? 'plm-row-selected' : ''}`}
-                  data-plm-bom-row={row.sap}
-                  data-plm-diff={row.diff}
-                  data-plm-bom-match={match}
-                  style={match ? { background: 'var(--accent)' } : undefined}
-                  onClick={openPart}
-                >
-                  <td>
-                    <div className="plm-tree-cell">
-                      <span
-                        className="plm-indent"
-                        style={{ width: `${Math.min(row.lvl, 7) * 18}px` }}
-                      />
-                      {row.hasChildren && canToggleTreeNodes ? (
-                        <button
-                          type="button"
-                          className={`plm-toggle ${isCollapsed ? 'is-collapsed' : ''}`}
-                          data-plm-tree-toggle={row.sap}
-                          aria-label={isCollapsed ? '展开子级' : '收起子级'}
-                          aria-expanded={!isCollapsed}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onToggleNode(rowKey);
-                          }}
-                        >
-                          <svg
-                            viewBox="0 0 24 24"
-                            fill="none"
-                            stroke="currentColor"
-                            strokeWidth="2"
-                            width="12"
-                            height="12"
-                          >
-                            <path d="M6 9l6 6 6-6" />
-                          </svg>
-                        </button>
-                      ) : (
-                        <span className="plm-leaf-pad" />
-                      )}
-                      <span className="plm-lvl-chip">L{row.lvl}</span>
+            return (
+              <tr
+                key={rowKey}
+                className={`is-click ${isSelected ? 'plm-row-selected' : ''}`}
+                data-plm-bom-row={row.sap}
+                data-plm-diff={row.diff}
+                data-plm-bom-match={match}
+                style={match ? { background: 'var(--accent)' } : undefined}
+                onClick={openPart}
+              >
+                <td>
+                  <div className="plm-tree-cell">
+                    <span
+                      className="plm-indent"
+                      style={{ width: `${Math.min(row.lvl, 7) * 18}px` }}
+                    />
+                    {row.hasChildren && canToggleTreeNodes ? (
                       <button
                         type="button"
-                        className="plm-part-name"
-                        style={{ background: 'transparent', border: 0, padding: 0, textAlign: 'inherit', cursor: 'pointer' }}
-                        title={part?.name ?? row.sap}
-                        onClick={(event) => { event.stopPropagation(); openPart(); }}
+                        className={`plm-toggle ${isCollapsed ? 'is-collapsed' : ''}`}
+                        data-plm-tree-toggle={row.sap}
+                        aria-label={isCollapsed ? '展开子级' : '收起子级'}
+                        aria-expanded={!isCollapsed}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onToggleNode(rowKey);
+                        }}
                       >
-                        {part?.name ?? row.sap}
+                        <svg
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2"
+                          width="12"
+                          height="12"
+                        >
+                          <path d="M6 9l6 6 6-6" />
+                        </svg>
                       </button>
-                    </div>
-                  </td>
-                  <td>
-                    <span className="plm-code">{row.sap}</span>
-                  </td>
-                  <td>
-                    {sapType ? (
-                      <span className={sapType.className}>{sapType.code}</span>
                     ) : (
-                      <span className="plm-rev">{part?.rev ?? '—'}</span>
+                      <span className="plm-leaf-pad" />
                     )}
-                  </td>
-                  <td className="plm-qty">
-                    {row.qty} {row.unit}
-                  </td>
-                  <td>
-                    <span className="plm-tool">{plantOrTool}</span>
-                  </td>
-                  <td>{renderDiffPill(row)}</td>
-                </tr>
-              );
-            })
-          )}
-        </tbody>
-      </table>
-    </div>
+                    <span className="plm-lvl-chip">L{row.lvl}</span>
+                    <button
+                      type="button"
+                      className="plm-part-name"
+                      style={{ background: 'transparent', border: 0, padding: 0, textAlign: 'inherit', cursor: 'pointer' }}
+                      title={part?.name ?? row.sap}
+                      onClick={(event) => { event.stopPropagation(); openPart(); }}
+                    >
+                      {part?.name ?? row.sap}
+                    </button>
+                  </div>
+                </td>
+                <td>
+                  <span className="plm-code">{row.sap}</span>
+                </td>
+                <td>
+                  {sapType ? (
+                    <span className={sapType.className}>{sapType.label}</span>
+                  ) : (
+                    <span className="plm-rev">{part?.rev ?? '—'}</span>
+                  )}
+                </td>
+                <td className="plm-qty">
+                  {row.qty} {row.unit}
+                </td>
+                <td>
+                  <span className="plm-tool">{plantOrTool}</span>
+                </td>
+                <td>{renderDiffPill(row)}</td>
+              </tr>
+            );
+          })
+        )}
+      </tbody>
+    </Table>
   );
 }
 
@@ -209,6 +208,7 @@ export interface PlmPartsMasterTableProps {
   filters?: React.ReactNode;
   actions?: React.ReactNode;
   partItems: PlmPart[];
+  typeLabels?: Record<string, string | undefined>;
   partsLoading: boolean;
   partsError: string | null;
   selectedSap: string | null;
@@ -231,6 +231,7 @@ export function PlmPartsMasterTable({
   filters,
   actions,
   partItems,
+  typeLabels,
   partsLoading,
   partsError,
   selectedSap,
@@ -260,30 +261,25 @@ export function PlmPartsMasterTable({
       {p.spec && p.spec !== p.name && <small className="plm-muted" title={p.spec}>{p.spec}</small>}
     </> },
     { key: 'productType', header: 'SAP 类型', cell: p => {
-      const type = getSapTypeMeta(p.productType);
-      return type ? <span className={type.className}>{type.code}</span> : <span className="plm-tool">{p.tool}</span>;
+      const type = getSapTypeMeta(p.productType, typeLabels?.[p.productType?.toUpperCase() ?? '']);
+      return type ? <span className={type.className}>{type.label}</span> : <span className="plm-tool">{p.tool}</span>;
     } },
     { key: 'unit', header: '基本单位', cell: p => <span className="plm-qty">{p.baseUnit || p.unit || '—'}</span> },
     { key: 'plants', header: '工厂代码', cell: p => <span className="plm-code">{p.plants?.join(', ') || '—'}</span> },
-    { key: 'hasBom', header: 'BOM', cell: p => p.hasBom ? (
-      <button type="button" className="plm-bom-jump-btn" data-plm-jump-bom={p.sap}
-        title={`展开 ${p.sap} 的多级 EBOM`} onClick={event => {
-          event.stopPropagation();
-          onJumpToBom({ productId: p.sap, plant: p.plants?.[0], label: p.name });
-        }}>
-        有 BOM ↗
-      </button>
-    ) : <span className="plm-muted">—</span> },
     { key: 'sapSyncStatus', header: 'SAP 同步状态', cell: p => <span className="plm-muted">{p.sapSyncStatus}</span> },
+    { key: 'actions', header: '操作', cell: p => (
+      <div className="rd-inline-actions">
+        {p.hasBom && <Button size="sm" variant="outline" data-plm-jump-bom={p.sap}
+          title={`展开 ${p.sap} 的多级 EBOM`} onClick={event => {
+            event.stopPropagation();
+            onJumpToBom({ productId: p.sap, plant: p.plants?.[0], label: p.name });
+          }}>有 BOM ↗</Button>}
+        {onOpenPartDetail && <Button size="sm" variant="outline" aria-label={`进入详情页 ${p.sap}`}
+          onClick={event => { event.stopPropagation(); onOpenPartDetail(p.sap); }}>详情 ↗</Button>}
+        {!p.hasBom && !onOpenPartDetail && '—'}
+      </div>
+    ) },
   ];
-  if (onOpenPartDetail) columns.push({
-    key: 'detail', header: '详情', cell: p => (
-      <button type="button" className="cs-btn cs-btn--secondary plm-btn-xs"
-        onClick={event => { event.stopPropagation(); onOpenPartDetail(p.sap); }}>
-        进入详情页 ↗
-      </button>
-    ),
-  });
 
   return (
     <>

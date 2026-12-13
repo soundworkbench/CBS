@@ -1,3 +1,4 @@
+import { Table } from '@soundworkbench/workbench-kit/patterns';
 import { TabList } from '../ui/TabList';
 import React from 'react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -342,100 +343,98 @@ export function PlmCadVault({
           {loading && rows.length === 0 ? (
             <div className="plm-empty">正在加载 CAD 检入锁定…</div>
           ) : (
-            <div className="cs-table-wrap">
-              <table className="cs-table" data-plm-table="cad">
-                <thead>
+            <Table className="cs-table" data-plm-table="cad">
+              <thead>
+                <tr>
+                  <th>图档名称与类型</th>
+                  <th>归属物料</th>
+                  <th>设计工具</th>
+                  <th>版本</th>
+                  <th>检入锁定状态</th>
+                  <th>操作</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.length === 0 ? (
                   <tr>
-                    <th>图档名称与类型</th>
-                    <th>归属物料</th>
-                    <th>设计工具</th>
-                    <th>版本</th>
-                    <th>检入锁定状态</th>
-                    <th>操作</th>
+                    <td colSpan={6} className="plm-empty">
+                      当前筛选条件下无匹配受控图档
+                    </td>
                   </tr>
-                </thead>
-                <tbody>
-                  {rows.length === 0 ? (
-                    <tr>
-                      <td colSpan={6} className="plm-empty">
-                        当前筛选条件下无匹配受控图档
-                      </td>
-                    </tr>
-                  ) : (
-                    rows.map(({ part, file, isNative }) => {
-                      const key = `${part.sap}:${file.fileName}`;
-                      const isBusy = busyFileKey === key;
-                      const isCheckedOut = file.lockState === 'checked_out';
+                ) : (
+                  rows.map(({ part, file, isNative }) => {
+                    const key = `${part.sap}:${file.fileName}`;
+                    const isBusy = busyFileKey === key;
+                    const isCheckedOut = file.lockState === 'checked_out';
 
-                      return (
-                        <tr
-                          key={key}
-                          className="is-click"
-                          data-plm-cad-row={file.fileName}
-                          data-plm-lock-state={file.lockState}
-                          onClick={() => onSelectPart(part)}
-                        >
-                          <td>
-                            <div className="plm-file-cell">
-                              <span className="plm-file-name">{file.fileName}</span>
-                              <span className="plm-file-sub">
-                                <span
-                                  className={`plm-cad-kind ${
-                                    isNative ? 'plm-cad-kind--native' : 'plm-cad-kind--neutral'
-                                  }`}
-                                >
-                                  {isNative ? '原生 CAD' : '受控派生'}
-                                </span>
-                                <span>{file.fileType}</span>
+                    return (
+                      <tr
+                        key={key}
+                        className="is-click"
+                        data-plm-cad-row={file.fileName}
+                        data-plm-lock-state={file.lockState}
+                        onClick={() => onSelectPart(part)}
+                      >
+                        <td>
+                          <div className="plm-file-cell">
+                            <span className="plm-file-name">{file.fileName}</span>
+                            <span className="plm-file-sub">
+                              <span
+                                className={`plm-cad-kind ${
+                                  isNative ? 'plm-cad-kind--native' : 'plm-cad-kind--neutral'
+                                }`}
+                              >
+                                {isNative ? '原生 CAD' : '受控派生'}
                               </span>
-                            </div>
-                          </td>
-                          <td>
-                            <strong>{part.name}</strong>
-                            <small className="plm-code">{part.sap}</small>
-                          </td>
-                          <td>
-                            <span className="plm-tool">{file.tool}</span>
-                          </td>
-                          <td>
-                            <span className="plm-rev">{file.rev}</span>
-                          </td>
-                          <td>
-                            {isCheckedOut ? (
-                              <span className="cs-badge cs-badge--warning">
-                                <i className="cs-dot" />
-                                {file.checkedOutBy ? `${file.checkedOutBy} 检出` : '已检出'}
-                              </span>
-                            ) : (
-                              <span className="cs-badge cs-badge--success">
-                                <i className="cs-dot" />
-                                已受控
-                              </span>
-                            )}
-                          </td>
-                          <td>
-                            <button
-                              type="button"
-                              className={`cs-btn plm-btn-sm ${
-                                isCheckedOut ? 'cs-btn--primary' : 'cs-btn--secondary'
-                              }`}
-                              data-plm-cad-lock-btn={file.fileName}
-                              disabled={isBusy}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                onToggleLock(part, file);
-                              }}
-                            >
-                              {isBusy ? '处理中…' : isCheckedOut ? '检入升版' : '检出锁定'}
-                            </button>
-                          </td>
-                        </tr>
-                      );
-                    })
-                  )}
-                </tbody>
-              </table>
-            </div>
+                              <span>{file.fileType}</span>
+                            </span>
+                          </div>
+                        </td>
+                        <td>
+                          <strong>{part.name}</strong>
+                          <small className="plm-code">{part.sap}</small>
+                        </td>
+                        <td>
+                          <span className="plm-tool">{file.tool}</span>
+                        </td>
+                        <td>
+                          <span className="plm-rev">{file.rev}</span>
+                        </td>
+                        <td>
+                          {isCheckedOut ? (
+                            <span className="cs-badge cs-badge--warning">
+                              <i className="cs-dot" />
+                              {file.checkedOutBy ? `${file.checkedOutBy} 检出` : '已检出'}
+                            </span>
+                          ) : (
+                            <span className="cs-badge cs-badge--success">
+                              <i className="cs-dot" />
+                              已受控
+                            </span>
+                          )}
+                        </td>
+                        <td>
+                          <button
+                            type="button"
+                            className={`cs-btn plm-btn-sm ${
+                              isCheckedOut ? 'cs-btn--primary' : 'cs-btn--secondary'
+                            }`}
+                            data-plm-cad-lock-btn={file.fileName}
+                            disabled={isBusy}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onToggleLock(part, file);
+                            }}
+                          >
+                            {isBusy ? '处理中…' : isCheckedOut ? '检入升版' : '检出锁定'}
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </Table>
           )}
         </>
       ) : (

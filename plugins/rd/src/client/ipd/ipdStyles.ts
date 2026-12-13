@@ -2,7 +2,7 @@
  * Scoped design tokens, reusable style objects, and accessible dialog stack/focus hook
  * for Native IPD Engine UI components.
  * Enforces SoundWorkbench 2.0 neutral surface tokens:
- *   - Uniform 1px solid var(--cs-border-subtle) borders on all cards/panels
+ *   - Uniform 1px solid var(--border) borders on all cards/panels
  *   - Theme-aware background surfaces
  *   - Crisp 6px semantic status dots
  *   - Zero colored left accent stripes
@@ -13,18 +13,18 @@ import { OVERLAY_LAYER, useOverlay } from '../ui/overlayStack';
 
 export const IPD_TOKENS = {
   brand: 'var(--cs-brand)',
-  brandSoft: 'var(--cs-selected)',
-  surface: 'var(--cs-surface)',
-  surfaceSubtle: 'var(--cs-subtle)',
-  border: 'var(--cs-border-subtle)',
-  borderStrong: 'var(--cs-border)',
-  textPrimary: 'var(--cs-text-heading)',
-  textSecondary: 'var(--cs-text)',
-  textMuted: 'var(--cs-muted)',
+  brandSoft: 'var(--accent)',
+  surface: 'var(--card)',
+  surfaceSubtle: 'var(--muted)',
+  border: 'var(--border)',
+  borderStrong: 'var(--border)',
+  textPrimary: 'var(--foreground)',
+  textSecondary: 'var(--foreground)',
+  textMuted: 'var(--muted-foreground)',
   okDot: 'var(--cs-success-fg)',
   warnDot: 'var(--cs-warning-fg)',
   errDot: 'var(--cs-danger-fg)',
-  neutralDot: 'var(--cs-muted)',
+  neutralDot: 'var(--muted-foreground)',
   okText: 'var(--cs-success-fg)',
   warnText: 'var(--cs-warning-fg)',
   errText: 'var(--cs-danger-fg)',
@@ -42,8 +42,8 @@ const IPD_SCOPED_CSS = `
   outline-offset: 1px;
 }
 .cry-ipd-root .cry-ipd-btn-secondary:hover:not(:disabled) {
-  background-color: var(--cs-subtle);
-  border-color: var(--cs-border);
+  background-color: var(--muted);
+  border-color: var(--border);
 }
 .cry-ipd-root .cry-ipd-btn-primary:hover:not(:disabled) {
   filter: brightness(1.08);
@@ -73,14 +73,14 @@ export function useIpdDialogLayer(
 // ==================== Shared Surface & Control Styles ====================
 
 export const cardSurfaceStyle: CSSProperties = {
-  backgroundColor: 'var(--cs-surface)',
-  border: '1px solid var(--cs-border-subtle)',
+  backgroundColor: 'var(--card)',
+  border: '1px solid var(--border)',
   borderRadius: '4px',
 };
 
 export const subtleCardStyle: CSSProperties = {
-  backgroundColor: 'var(--cs-subtle)',
-  border: '1px solid var(--cs-border-subtle)',
+  backgroundColor: 'var(--muted)',
+  border: '1px solid var(--border)',
   borderRadius: '4px',
 };
 
@@ -195,9 +195,9 @@ export const fieldControlStyle: CSSProperties = {
   height: '30px',
   width: '100%',
   padding: '0 8px',
-  border: '1px solid var(--cs-border-subtle)',
+  border: '1px solid var(--border)',
   borderRadius: '4px',
-  backgroundColor: 'var(--cs-surface)',
+  backgroundColor: 'var(--card)',
   fontSize: '12.5px',
   color: IPD_TOKENS.textPrimary,
   boxSizing: 'border-box',
@@ -209,7 +209,7 @@ export const primaryButtonStyle: CSSProperties = {
   borderRadius: '4px',
   border: '1px solid var(--cs-brand)',
   backgroundColor: 'var(--cs-brand)',
-  color: 'var(--cs-on-brand)',
+  color: 'var(--primary-foreground)',
   fontSize: '12.5px',
   fontWeight: 500,
   display: 'inline-flex',
@@ -223,8 +223,8 @@ export const secondaryButtonStyle: CSSProperties = {
   height: '30px',
   padding: '0 12px',
   borderRadius: '4px',
-  border: '1px solid var(--cs-border-subtle)',
-  backgroundColor: 'var(--cs-surface)',
+  border: '1px solid var(--border)',
+  backgroundColor: 'var(--card)',
   color: IPD_TOKENS.textPrimary,
   fontSize: '12.5px',
   fontWeight: 500,
@@ -259,8 +259,8 @@ export const mutedPillStyle: CSSProperties = {
   fontSize: '11px',
   fontWeight: 500,
   lineHeight: '18px',
-  border: '1px solid var(--cs-border-subtle)',
-  backgroundColor: 'var(--cs-surface)',
+  border: '1px solid var(--border)',
+  backgroundColor: 'var(--card)',
   color: IPD_TOKENS.textSecondary,
   whiteSpace: 'nowrap',
 };

@@ -342,7 +342,7 @@ export const CommercialLoopPanel: React.FC<CommercialLoopPanelProps> = ({
             padding: '10px 14px',
             borderRadius: 8,
             background: CL_TOKENS.dangerSoft,
-            border: `1px solid var(--cs-border)`,
+            border: `1px solid var(--border)`,
             color: CL_TOKENS.danger,
             fontSize: 12.5,
           }}

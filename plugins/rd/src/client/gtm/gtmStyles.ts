@@ -2,18 +2,18 @@ import { controlMetrics } from '../ui/WorkbenchDensity';
 import type { CSSProperties } from 'react';
 
 const brand = 'var(--cs-brand)';
-const border = 'var(--cs-border-subtle)';
-const surface = 'var(--cs-surface)';
-const subtle = 'var(--cs-subtle)';
-const text = 'var(--cs-text-heading)';
-const muted = 'var(--cs-muted)';
+const border = 'var(--border)';
+const surface = 'var(--card)';
+const subtle = 'var(--muted)';
+const text = 'var(--foreground)';
+const muted = 'var(--muted-foreground)';
 
 const tones = {
   neutral: { color: muted, background: subtle, borderColor: border },
-  accent: { color: brand, background: 'var(--cs-selected)', borderColor: 'var(--cs-border)' },
-  success: { color: 'var(--cs-success-fg)', background: 'var(--cs-success-bg)', borderColor: 'var(--cs-border)' },
-  warning: { color: 'var(--cs-warning-fg)', background: 'var(--cs-warning-bg)', borderColor: 'var(--cs-border)' },
-  danger: { color: 'var(--cs-danger-fg)', background: 'var(--cs-danger-bg)', borderColor: 'var(--cs-border)' },
+  accent: { color: brand, background: 'var(--accent)', borderColor: 'var(--border)' },
+  success: { color: 'var(--cs-success-fg)', background: 'var(--cs-success-bg)', borderColor: 'var(--border)' },
+  warning: { color: 'var(--cs-warning-fg)', background: 'var(--cs-warning-bg)', borderColor: 'var(--border)' },
+  danger: { color: 'var(--cs-danger-fg)', background: 'var(--cs-danger-bg)', borderColor: 'var(--border)' },
 } as const;
 
 export type GtmTone = keyof typeof tones;
@@ -60,7 +60,7 @@ export function gtmGrid(minWidth: number): CSSProperties {
 
 export function gtmButton(tone: GtmTone | 'primary' = 'neutral', disabled = false): CSSProperties {
   const palette = tone === 'primary'
-    ? { color: 'var(--cs-on-brand)', background: brand, borderColor: brand }
+    ? { color: 'var(--primary-foreground)', background: brand, borderColor: brand }
     : tone === 'neutral' ? { color: text, background: surface, borderColor: border } : tones[tone];
   return {
     ...controlMetrics,
@@ -123,7 +123,7 @@ export const gtmStyles = {
   filterRow: { ...wrap, marginTop: 12 },
   tabBar: { ...wrap, marginTop: 16, paddingTop: 12, borderTop: `1px solid ${border}` },
   footer: { ...split, ...small, marginTop: 12, paddingTop: 10, borderTop: `1px solid ${border}` },
-  control,
+  control: { ...control, width: 'auto' },
   search: { ...control, width: 224 },
   flexibleInput: { ...control, flex: 1 },
   textarea: { ...control, width: '100%', resize: 'vertical' },
@@ -132,7 +132,6 @@ export const gtmStyles = {
   details: { ...stack, gap: 8, marginTop: 12 },
   fields: gtmGrid(150),
   commands: { ...wrap, ...caption },
-  pageTitle: { ...heading, fontSize: 20 },
   panelTitle: { ...row, ...heading },
   itemTitle: { ...heading, fontSize: 14, marginTop: 6 },
   caption,
@@ -169,9 +168,9 @@ export const gtmStyles = {
   thinTrack: { ...track, height: 4 },
   readinessTrack: { ...track, marginTop: 4 },
   fill: { height: '100%', borderRadius: 8, background: brand },
-  baselineFill: { height: '100%', borderRadius: 8, background: 'var(--cs-muted)' },
+  baselineFill: { height: '100%', borderRadius: 8, background: 'var(--muted-foreground)' },
   dot: { width: 8, height: 8, flexShrink: 0, borderRadius: '50%', background: brand },
-  baselineDot: { width: 8, height: 8, flexShrink: 0, borderRadius: '50%', background: 'var(--cs-muted)' },
+  baselineDot: { width: 8, height: 8, flexShrink: 0, borderRadius: '50%', background: 'var(--muted-foreground)' },
   scoreRow: { display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1.5fr) 96px', alignItems: 'center', gap: 8, fontSize: 12 },
   score: { ...small, textAlign: 'right', fontVariantNumeric: 'tabular-nums' },
   truncate: { overflow: 'hidden', whiteSpace: 'nowrap', textOverflow: 'ellipsis' },

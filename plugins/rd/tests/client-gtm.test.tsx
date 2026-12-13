@@ -321,6 +321,10 @@ describe('GTM Hub Client — GtmHubView & 4 Sub-Panels (JSDOM)', () => {
       root.render(<GtmHubView api={api} activeSubTab="gtm-launch" />);
     });
     expect(container.textContent).toContain('GTM 商业化与上市协同中心');
+    expect(container.querySelectorAll('.sw-page-header h1')).toHaveLength(1);
+    const filters = container.querySelectorAll<HTMLElement>('.sw-table-toolbar [role="combobox"]');
+    expect(filters).toHaveLength(2);
+    for (const filter of filters) expect(filter.style.width).not.toBe('100%');
     const tabs = Array.from(container.querySelectorAll<HTMLElement>('[role="tab"]'));
     const labels = tabs.map((tab) => tab.textContent!.trim());
     expect(labels).toEqual(['上市计划', '卖点与竞争', '销售工具包', '样板与复盘']);

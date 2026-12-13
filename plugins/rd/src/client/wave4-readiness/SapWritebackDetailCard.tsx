@@ -63,7 +63,7 @@ export function SapWritebackDetailCard({ record }: SapWritebackDetailCardProps) 
                 style={{
                   padding: '8px 10px',
                   borderRadius: 6,
-                  border: '1px solid var(--cs-border)',
+                  border: '1px solid var(--border)',
                   background: 'var(--cs-danger-bg)',
                   fontSize: 12,
                   color: 'var(--cs-danger-fg)',

@@ -1,3 +1,4 @@
+import { WorkbenchPageHeader } from '@soundworkbench/workbench-kit/patterns';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { fetchSystemOverview } from '../api/workbenchApi';
 
@@ -26,8 +27,10 @@ export function OverviewView({ onToggleMobileNav }: { onToggleMobileNav?: () => 
     return () => { generation.current += 1; };
   }, [load]);
   return (
-    <main>
-      {onToggleMobileNav && <button onClick={onToggleMobileNav}>导航</button>}
+    <main className="ops-content">
+      <WorkbenchPageHeader title="模块说明" actions={
+        onToggleMobileNav && <button onClick={onToggleMobileNav}>导航</button>
+      } />
       {error ? <div role="alert">模块说明加载失败，模块说明返回内容无效<button onClick={load}>重试</button></div>
         : markup ? <iframe title="研发工作台模块说明" sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"
           referrerPolicy="no-referrer" srcDoc={markup} /> : <span>加载中</span>}

@@ -95,7 +95,7 @@ export function RdRoadmapBlock() {
             {error ? (
               <div className="cs-alert cs-alert--danger">{error}</div>
             ) : !snapshot ? (
-              <div className="cs-sheet-panel" style={{ padding: '20px', color: 'var(--cs-muted)' }}>
+              <div className="cs-sheet-panel" style={{ padding: '20px', color: 'var(--muted-foreground)' }}>
                 正在加载研发项目路线图…
               </div>
             ) : (
@@ -231,7 +231,7 @@ export function RdFlowBlock() {
                 onSelectPkg={(pkg) => setSelectedPkg(pkg)}
               />
             ) : (
-              <div className="cs-sheet-panel" style={{ padding: '20px', color: 'var(--cs-muted)' }}>
+              <div className="cs-sheet-panel" style={{ padding: '20px', color: 'var(--muted-foreground)' }}>
                 正在加载项目开发流程…
               </div>
             )}
@@ -362,7 +362,7 @@ export function RdPlanningBlock() {
           </header>
           <main className="ops-content">
             {!planning ? (
-              <div className="cs-sheet-panel" style={{ padding: '20px', color: 'var(--cs-muted)' }}>
+              <div className="cs-sheet-panel" style={{ padding: '20px', color: 'var(--muted-foreground)' }}>
                 正在加载规划中心架构数据…
               </div>
             ) : view === 'waist' ? (

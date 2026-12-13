@@ -24,11 +24,11 @@ import {
 import { searchCommandPaletteApi } from './powerUxApi';
 
 const BRAND = 'var(--cs-brand)';
-const BORDER = '1px solid var(--cs-border-subtle)';
-const SURFACE = 'var(--cs-surface)';
-const SURFACE_MUTED = 'var(--cs-subtle)';
-const TEXT_PRIMARY = 'var(--cs-text-heading)';
-const TEXT_SECONDARY = 'var(--cs-muted)';
+const BORDER = '1px solid var(--border)';
+const SURFACE = 'var(--card)';
+const SURFACE_MUTED = 'var(--muted)';
+const TEXT_PRIMARY = 'var(--foreground)';
+const TEXT_SECONDARY = 'var(--muted-foreground)';
 
 export interface CommandPaletteModalProps {
   open?: boolean;
@@ -43,10 +43,10 @@ export interface CommandPaletteModalProps {
 
 const GROUP_DOT_COLOR: Record<CommandSearchGroup, string> = {
   actions: BRAND,
-  projects: 'var(--cs-info-fg)',
+  projects: 'var(--primary)',
   tasks: 'var(--cs-success-fg)',
   issues: 'var(--cs-warning-fg)',
-  parts: 'var(--cs-muted)',
+  parts: 'var(--muted-foreground)',
 };
 
 function GroupIcon({ group }: { group: CommandSearchGroup }) {
@@ -416,7 +416,7 @@ export function CommandPaletteModal({
                         padding: '8px 10px',
                         border: isActive ? `1px solid ${BRAND}` : '1px solid transparent',
                         borderRadius: 8,
-                        background: isActive ? 'var(--cs-selected)' : 'transparent',
+                        background: isActive ? 'var(--accent)' : 'transparent',
                         color: TEXT_PRIMARY,
                         textAlign: 'left',
                         cursor: 'pointer',
@@ -433,7 +433,7 @@ export function CommandPaletteModal({
                             borderRadius: 6,
                             border: BORDER,
                             background: isActive ? BRAND : SURFACE_MUTED,
-                            color: isActive ? 'var(--cs-on-brand)' : TEXT_SECONDARY,
+                            color: isActive ? 'var(--primary-foreground)' : TEXT_SECONDARY,
                             flexShrink: 0,
                           }}
                         >

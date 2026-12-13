@@ -3,16 +3,16 @@ import type { DeliveryMode, EscalationLevel } from '../../shared/collab-ops/inde
 
 export const COLLAB_TOKENS = {
   brand: 'var(--cs-brand)',
-  border: 'var(--cs-border-subtle)',
-  surface: 'var(--cs-surface)',
-  surfaceMuted: 'var(--cs-subtle)',
-  textPrimary: 'var(--cs-text-heading)',
-  textSecondary: 'var(--cs-muted)',
+  border: 'var(--border)',
+  surface: 'var(--card)',
+  surfaceMuted: 'var(--muted)',
+  textPrimary: 'var(--foreground)',
+  textSecondary: 'var(--muted-foreground)',
   danger: 'var(--cs-danger-fg)',
   warning: 'var(--cs-warning-fg)',
   success: 'var(--cs-success-fg)',
-  info: 'var(--cs-info-fg)',
-  neutral: 'var(--cs-muted)',
+  info: 'var(--primary)',
+  neutral: 'var(--muted-foreground)',
 } as const;
 
 export const COLLAB_BORDER = `1px solid ${COLLAB_TOKENS.border}`;
@@ -78,7 +78,7 @@ export const primaryBtnStyle = (disabled: boolean): React.CSSProperties => ({
   border: disabled ? COLLAB_BORDER : `1px solid ${COLLAB_TOKENS.brand}`,
   borderRadius: 7,
   background: disabled ? COLLAB_TOKENS.surfaceMuted : COLLAB_TOKENS.brand,
-  color: disabled ? COLLAB_TOKENS.textSecondary : 'var(--cs-on-brand)',
+  color: disabled ? COLLAB_TOKENS.textSecondary : 'var(--primary-foreground)',
   fontSize: 12.5,
   fontWeight: 500,
   cursor: disabled ? 'not-allowed' : 'pointer',

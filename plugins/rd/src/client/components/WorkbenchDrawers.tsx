@@ -143,7 +143,7 @@ export function buildWorkbenchSheetProps(args: BuildWorkbenchSheetArgs): Workben
             {milestones.map(([k, v]) => (
               <div className="cs-deliv-row" key={k}>
                 <span>{k}</span>
-                <strong style={{ color: v ? 'var(--cs-text-heading)' : 'var(--cs-muted)' }}>
+                <strong style={{ color: v ? 'var(--foreground)' : 'var(--muted-foreground)' }}>
                   {v || '未填计划'}
                 </strong>
               </div>
@@ -287,7 +287,7 @@ export function buildWorkbenchSheetProps(args: BuildWorkbenchSheetArgs): Workben
                         超期 {n.dl} 天
                       </span>
                     ) : (
-                      <span style={{ color: 'var(--cs-muted)', fontSize: 'var(--t-sm)' }}>
+                      <span style={{ color: 'var(--muted-foreground)', fontSize: 'var(--t-sm)' }}>
                         未开始
                       </span>
                     )}
@@ -312,7 +312,7 @@ export function buildWorkbenchSheetProps(args: BuildWorkbenchSheetArgs): Workben
                         ) : (
                           <span
                             style={{
-                              color: d.r ? 'var(--cs-danger-fg)' : 'var(--cs-muted)',
+                              color: d.r ? 'var(--cs-danger-fg)' : 'var(--muted-foreground)',
                             }}
                           >
                             {d.r ? '未上传（必需）' : '选填'}

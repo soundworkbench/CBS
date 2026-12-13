@@ -348,7 +348,7 @@ export function PlmPartRequestDrawer({
                           )}
                         </div>
                         <div className="plm-compact-right">
-                          {typeMeta && <span className={typeMeta.className}>{typeMeta.code}</span>}
+                          {typeMeta && <span className={typeMeta.className}>{typeMeta.label}</span>}
                           <span
                             className={`cs-badge ${
                               pct >= 60 ? 'cs-badge--warning' : 'cs-badge--info'
@@ -428,7 +428,7 @@ export function PlmPartRequestDrawer({
                   <div className="cs-node-head">
                     <div className="plm-compact-title">
                       <span className="plm-code">{req.requestNo}</span>
-                      {typeMeta && <span className={typeMeta.className}>{typeMeta.code}</span>}
+                      {typeMeta && <span className={typeMeta.className}>{typeMeta.label}</span>}
                     </div>
                     {renderStatusBadge(req.status)}
                   </div>

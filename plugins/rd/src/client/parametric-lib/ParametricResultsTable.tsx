@@ -1,3 +1,4 @@
+import { Table } from '@soundworkbench/workbench-kit/patterns';
 import React from 'react';
 import type {
   ParamTemplateRecord,
@@ -44,61 +45,59 @@ export const ParametricResultsTable: React.FC<ParametricResultsTableProps> = ({
       <span data-testid="parametric-search-total">共 {total} 条</span>
     </div>
 
-    <div style={{ overflowX: 'auto' }}>
-      <table
-        data-testid="parametric-results-table"
-        style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}
-      >
-        <thead>
-          <tr style={{ backgroundColor: SURFACE_BASE, borderBottom: BORDER_SUBTLE, textAlign: 'left' }}>
-            <th style={{ padding: '8px 10px', fontWeight: 600 }}>SAP 料号</th>
-            <th style={{ padding: '8px 10px', fontWeight: 600 }}>物料名称</th>
-            <th style={{ padding: '8px 10px', fontWeight: 600 }}>优选等级</th>
-            {visibleColumns.map((col) => (
-              <th key={col.param_key} style={{ padding: '8px 10px', fontWeight: 600 }}>
-                {col.param_label}
-              </th>
-            ))}
+    <Table
+      data-testid="parametric-results-table"
+      style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}
+    >
+      <thead>
+        <tr style={{ backgroundColor: SURFACE_BASE, borderBottom: BORDER_SUBTLE, textAlign: 'left' }}>
+          <th style={{ padding: '8px 10px', fontWeight: 600 }}>SAP 料号</th>
+          <th style={{ padding: '8px 10px', fontWeight: 600 }}>物料名称</th>
+          <th style={{ padding: '8px 10px', fontWeight: 600 }}>优选等级</th>
+          {visibleColumns.map((col) => (
+            <th key={col.param_key} style={{ padding: '8px 10px', fontWeight: 600 }}>
+              {col.param_label}
+            </th>
+          ))}
+        </tr>
+      </thead>
+      <tbody>
+        {rows.length === 0 ? (
+          <tr>
+            <td
+              colSpan={3 + visibleColumns.length}
+              style={{ padding: 20, textAlign: 'center', color: TEXT_MUTED }}
+            >
+              {searching ? '正在按 SI 参数检索…' : '当前筛选条件下暂无匹配物料'}
+            </td>
           </tr>
-        </thead>
-        <tbody>
-          {rows.length === 0 ? (
-            <tr>
-              <td
-                colSpan={3 + visibleColumns.length}
-                style={{ padding: 20, textAlign: 'center', color: TEXT_MUTED }}
-              >
-                {searching ? '正在按 SI 参数检索…' : '当前筛选条件下暂无匹配物料'}
+        ) : (
+          rows.map((hit) => (
+            <tr
+              key={hit.sap_code}
+              data-testid={`search-hit-${hit.sap_code}`}
+              onClick={() => onSelectPart?.(hit)}
+              style={{
+                borderBottom: BORDER_SUBTLE,
+                cursor: onSelectPart ? 'pointer' : 'default',
+              }}
+            >
+              <td style={{ padding: '8px 10px', fontFamily: 'monospace', fontWeight: 500 }}>
+                {hit.sap_code}
               </td>
+              <td style={{ padding: '8px 10px' }}>{hit.name}</td>
+              <td style={{ padding: '8px 10px' }}>
+                <ReuseGradePill grade={hit.reuse_grade} />
+              </td>
+              {visibleColumns.map((col) => (
+                <td key={col.param_key} style={{ padding: '8px 10px', color: TEXT_SECONDARY }}>
+                  {hit.params[col.param_key]?.raw_display_value ?? '—'}
+                </td>
+              ))}
             </tr>
-          ) : (
-            rows.map((hit) => (
-              <tr
-                key={hit.sap_code}
-                data-testid={`search-hit-${hit.sap_code}`}
-                onClick={() => onSelectPart?.(hit)}
-                style={{
-                  borderBottom: BORDER_SUBTLE,
-                  cursor: onSelectPart ? 'pointer' : 'default',
-                }}
-              >
-                <td style={{ padding: '8px 10px', fontFamily: 'monospace', fontWeight: 500 }}>
-                  {hit.sap_code}
-                </td>
-                <td style={{ padding: '8px 10px' }}>{hit.name}</td>
-                <td style={{ padding: '8px 10px' }}>
-                  <ReuseGradePill grade={hit.reuse_grade} />
-                </td>
-                {visibleColumns.map((col) => (
-                  <td key={col.param_key} style={{ padding: '8px 10px', color: TEXT_SECONDARY }}>
-                    {hit.params[col.param_key]?.raw_display_value ?? '—'}
-                  </td>
-                ))}
-              </tr>
-            ))
-          )}
-        </tbody>
-      </table>
-    </div>
+          ))
+        )}
+      </tbody>
+    </Table>
   </section>
 );

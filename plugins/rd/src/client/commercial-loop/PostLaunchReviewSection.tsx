@@ -1,3 +1,4 @@
+import { Table } from '@soundworkbench/workbench-kit/patterns';
 import { Textarea } from '@soundworkbench/workbench-kit/patterns';
 import { RdSelect } from '../ui/RdSelect';
 import React, { useState } from 'react';
@@ -160,79 +161,77 @@ export const PostLaunchReviewSection: React.FC<PostLaunchReviewSectionProps> = (
         </form>
       )}
 
-      <div style={{ overflowX: 'auto' }}>
-        <table style={tableStyle}>
-          <thead>
+      <Table style={tableStyle}>
+        <thead>
+          <tr>
+            <th style={thStyle}>项目 / 窗口</th>
+            <th style={thStyle}>计划 vs 实际营收</th>
+            <th style={thStyle}>营收偏差率</th>
+            <th style={thStyle}>计划 vs 实际毛利率</th>
+            <th style={thStyle}>达成判定</th>
+            <th style={thStyle}>复盘结论与改进行动</th>
+          </tr>
+        </thead>
+        <tbody>
+          {items.length === 0 ? (
             <tr>
-              <th style={thStyle}>项目 / 窗口</th>
-              <th style={thStyle}>计划 vs 实际营收</th>
-              <th style={thStyle}>营收偏差率</th>
-              <th style={thStyle}>计划 vs 实际毛利率</th>
-              <th style={thStyle}>达成判定</th>
-              <th style={thStyle}>复盘结论与改进行动</th>
+              <td colSpan={6} style={{ ...tdStyle, textAlign: 'center', color: CL_TOKENS.textSecondary, padding: 20 }}>
+                暂无上市后复盘记录，点击右上角「录入上市后复盘」对比商业论证基线。
+              </td>
             </tr>
-          </thead>
-          <tbody>
-            {items.length === 0 ? (
-              <tr>
-                <td colSpan={6} style={{ ...tdStyle, textAlign: 'center', color: CL_TOKENS.textSecondary, padding: 20 }}>
-                  暂无上市后复盘记录，点击右上角「录入上市后复盘」对比商业论证基线。
-                </td>
-              </tr>
-            ) : (
-              items.map((rec) => {
-                const verdictMeta = PLR_VERDICT_LABELS[rec.verdict];
-                const achieveRatio =
-                  rec.planned_revenue_k > 0
-                    ? Math.min(140, Math.max(0, (rec.actual_revenue_k / rec.planned_revenue_k) * 100))
-                    : 0;
-                return (
-                  <tr key={rec.id}>
-                    <td style={tdStyle}>
-                      <div style={{ fontWeight: 600 }}>项目 #{rec.project_id}</div>
-                      <div style={{ fontSize: 11.5, color: CL_TOKENS.textSecondary }}>
-                        {PLR_WINDOW_LABELS[rec.review_window]}
-                        {rec.business_case_id ? ` · 论证 #${rec.business_case_id}` : ''}
+          ) : (
+            items.map((rec) => {
+              const verdictMeta = PLR_VERDICT_LABELS[rec.verdict];
+              const achieveRatio =
+                rec.planned_revenue_k > 0
+                  ? Math.min(140, Math.max(0, (rec.actual_revenue_k / rec.planned_revenue_k) * 100))
+                  : 0;
+              return (
+                <tr key={rec.id}>
+                  <td style={tdStyle}>
+                    <div style={{ fontWeight: 600 }}>项目 #{rec.project_id}</div>
+                    <div style={{ fontSize: 11.5, color: CL_TOKENS.textSecondary }}>
+                      {PLR_WINDOW_LABELS[rec.review_window]}
+                      {rec.business_case_id ? ` · 论证 #${rec.business_case_id}` : ''}
+                    </div>
+                  </td>
+                  <td style={tdStyle}>
+                    <div style={{ fontSize: 12 }}>
+                      计划 {formatMoneyK(rec.planned_revenue_k)} → <strong>实际 {formatMoneyK(rec.actual_revenue_k)}</strong>
+                    </div>
+                    <div style={{ marginTop: 4, height: 6, width: 140, background: CL_TOKENS.surfaceMuted, borderRadius: 999, overflow: 'hidden' }}>
+                      <div
+                        style={{
+                          width: `${Math.min(100, achieveRatio)}%`,
+                          height: '100%',
+                          background: rec.variance_pct >= 0 ? CL_TOKENS.success : rec.variance_pct >= -10 ? CL_TOKENS.info : CL_TOKENS.warning,
+                        }}
+                      />
+                    </div>
+                  </td>
+                  <td style={{ ...tdStyle, fontWeight: 600, color: rec.variance_pct >= 0 ? CL_TOKENS.success : CL_TOKENS.danger }}>
+                    {formatPct(rec.variance_pct, true)}
+                  </td>
+                  <td style={tdStyle}>
+                    {formatPct(rec.planned_margin_pct)} → <strong>{formatPct(rec.actual_margin_pct)}</strong>
+                  </td>
+                  <td style={tdStyle}>
+                    <span style={badgeStyle(verdictMeta.tone)}>{verdictMeta.label}</span>
+                  </td>
+                  <td style={tdStyle}>
+                    <div style={{ fontSize: 12, maxWidth: 280 }}>{rec.lessons_learned_md || '—'}</div>
+                    {rec.action_items_json.length > 0 && (
+                      <div style={{ fontSize: 11, color: CL_TOKENS.textSecondary, marginTop: 3 }}>
+                        改进措施 {rec.action_items_json.length} 项：{rec.action_items_json[0]?.title}
                       </div>
-                    </td>
-                    <td style={tdStyle}>
-                      <div style={{ fontSize: 12 }}>
-                        计划 {formatMoneyK(rec.planned_revenue_k)} → <strong>实际 {formatMoneyK(rec.actual_revenue_k)}</strong>
-                      </div>
-                      <div style={{ marginTop: 4, height: 6, width: 140, background: CL_TOKENS.surfaceMuted, borderRadius: 999, overflow: 'hidden' }}>
-                        <div
-                          style={{
-                            width: `${Math.min(100, achieveRatio)}%`,
-                            height: '100%',
-                            background: rec.variance_pct >= 0 ? CL_TOKENS.success : rec.variance_pct >= -10 ? CL_TOKENS.info : CL_TOKENS.warning,
-                          }}
-                        />
-                      </div>
-                    </td>
-                    <td style={{ ...tdStyle, fontWeight: 600, color: rec.variance_pct >= 0 ? CL_TOKENS.success : CL_TOKENS.danger }}>
-                      {formatPct(rec.variance_pct, true)}
-                    </td>
-                    <td style={tdStyle}>
-                      {formatPct(rec.planned_margin_pct)} → <strong>{formatPct(rec.actual_margin_pct)}</strong>
-                    </td>
-                    <td style={tdStyle}>
-                      <span style={badgeStyle(verdictMeta.tone)}>{verdictMeta.label}</span>
-                    </td>
-                    <td style={tdStyle}>
-                      <div style={{ fontSize: 12, maxWidth: 280 }}>{rec.lessons_learned_md || '—'}</div>
-                      {rec.action_items_json.length > 0 && (
-                        <div style={{ fontSize: 11, color: CL_TOKENS.textSecondary, marginTop: 3 }}>
-                          改进措施 {rec.action_items_json.length} 项：{rec.action_items_json[0]?.title}
-                        </div>
-                      )}
-                    </td>
-                  </tr>
-                );
-              })
-            )}
-          </tbody>
-        </table>
-      </div>
+                    )}
+                  </td>
+                </tr>
+              );
+            })
+          )}
+        </tbody>
+      </Table>
     </div>
   );
 };

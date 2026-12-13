@@ -200,7 +200,8 @@ export class PluginRdWorkbenchServer extends Plugin {
         // ---- RD Snapshot ----
         snapshot: async (ctx, next) => {
           try {
-            sendJson(ctx, await buildSnapshotFromDb(this.db));
+            const view = getQueryString(ctx, 'view') === 'projects' ? 'projects' : 'full';
+            sendJson(ctx, await buildSnapshotFromDb(this.db, Date.now(), view));
           } catch (err) {
             handleActionError(ctx, err);
           }
@@ -550,10 +551,18 @@ export class PluginRdWorkbenchServer extends Plugin {
     await this.runIdempotentBootstrap();
   }
 
-  async afterEnable(): Promise<void> {
-    this.disabled = false;
+  private async startWorkbench(): Promise<void> {
     this.registerShell();
     await this.runIdempotentBootstrap();
+    // Join the same in-flight request and TTL cache as the planning action.
+    if (!this.disabled) void getPlanningBundle().catch(() => {
+      this.app.log?.warn?.('研发规划预热失败，首次访问时将重新加载');
+    });
+  }
+
+  async afterEnable(): Promise<void> {
+    this.disabled = false;
+    await this.startWorkbench();
   }
 
   async upgrade(): Promise<void> {
@@ -570,8 +579,7 @@ export class PluginRdWorkbenchServer extends Plugin {
 
   async afterStart(): Promise<void> {
     if (this.disabled) return;
-    this.registerShell();
-    await this.runIdempotentBootstrap();
+    await this.startWorkbench();
   }
 
   async afterDisable(): Promise<void> {

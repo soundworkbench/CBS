@@ -117,7 +117,7 @@
   background: var(--background);
   color: var(--foreground);
 }
-.sw-rd-root .sw-table-toolbar [data-slot="input"] { width: min(100%, 16rem); padding-inline: .75rem; }
+.sw-rd-root .sw-table-toolbar [data-slot="input"] { width: min(100%, 22rem); padding-inline: .75rem; }
 .sw-rd-root .sw-table-toolbar .cs-tabs-pill { max-width: 100%; overflow-x: auto; }
 .sw-rd-root .sw-table-toolbar :is(.rd-project-tools, .sw-table-actions, [data-testid="saved-views-bar"]) {
   min-width: 0;
@@ -150,3 +150,26 @@
 }
 .sw-rd-root .rd-row-link:hover { color: var(--primary); }
 .sw-rd-root .border-border .sw-table-frame small { display: block; color: var(--muted-foreground); }
+
+.sw-rd-root .ops-main > .sw-page-shell {
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+  gap: 0;
+  background: var(--background);
+}
+.sw-rd-root .rd-inline-actions {
+  display: inline-flex;
+  gap: .375rem;
+  align-items: center;
+  white-space: nowrap;
+}
+.sw-rd-root [data-ipd-ops-table="tasks"] .sw-table-frame table { min-width: 64rem; }
+.sw-rd-root [data-ipd-ops-table="tasks"] th:nth-child(2) { width: 36%; }
+.sw-rd-root [data-insights-panel] tr[data-insight-row] { cursor: pointer; }
+.sw-rd-root [data-insights-panel] th:nth-child(5) { width: 32%; }
+.sw-rd-root [data-insights-view] .sw-stat-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+}
+.sw-rd-root [data-insights-view] [data-slot="alert"] button { white-space: normal; height: auto; }
+.sw-rd-root [data-gtm-panel="gtm-launch"] .sw-table-toolbar { margin-top: .75rem; }

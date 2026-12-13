@@ -2,8 +2,8 @@ import { controlMetrics, tableHeader } from '../ui/WorkbenchDensity';
 import type { CSSProperties } from 'react';
 
 export const partSelectorColors = {
-  canvas: 'var(--cs-bg)', paper: 'var(--cs-surface)', border: 'var(--cs-border)', brand: 'var(--cs-brand)',
-  text: 'var(--cs-text)', muted: 'var(--cs-muted)', soft: 'var(--cs-selected)', danger: 'var(--cs-danger-fg)',
+  canvas: 'var(--background)', paper: 'var(--card)', border: 'var(--border)', brand: 'var(--cs-brand)',
+  text: 'var(--foreground)', muted: 'var(--muted-foreground)', soft: 'var(--accent)', danger: 'var(--cs-danger-fg)',
   caution: 'var(--cs-warning-fg)', cautionBg: 'var(--cs-warning-bg)', success: 'var(--cs-success-fg)',
 };
 
@@ -19,7 +19,7 @@ export const partStyles = {
     fontSize: 13, lineHeight: 1.55,
   },
   pageHeader: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' },
-  title: { margin: 0, color: 'var(--cs-text-heading)', letterSpacing: '-.035em', fontSize: 26, lineHeight: 1.3, fontWeight: 720 },
+  title: { margin: 0, color: 'var(--foreground)', letterSpacing: '-.035em', fontSize: 26, lineHeight: 1.3, fontWeight: 720 },
   sectionTitle: { margin: 0, fontSize: 15, fontWeight: 700 },
   panel: { minWidth: 0, border, borderRadius: 8, background: color.paper },
   padded: { padding: 16 },
@@ -76,7 +76,7 @@ export const partStyles = {
 export function buttonStyle(primary = false, disabled = false): CSSProperties {
   return {
     ...partStyles.button,
-    ...(primary ? { color: 'var(--cs-on-brand)', background: color.brand, borderColor: color.brand } : {}),
+    ...(primary ? { color: 'var(--primary-foreground)', background: color.brand, borderColor: color.brand } : {}),
     ...(disabled ? { opacity: 0.52, cursor: 'not-allowed' } : {}),
   };
 }

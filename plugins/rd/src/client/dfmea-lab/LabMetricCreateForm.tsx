@@ -137,7 +137,7 @@ export const LabMetricCreateForm: React.FC<LabMetricCreateFormProps> = ({
           role="alert"
           data-testid="lab-create-validation-error"
           style={{
-            border: '1px solid var(--cs-border)',
+            border: '1px solid var(--border)',
             borderRadius: 8,
             backgroundColor: 'var(--cs-danger-bg)',
             color: 'var(--cs-danger-fg)',
