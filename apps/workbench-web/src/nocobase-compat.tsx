@@ -6,6 +6,20 @@ const ROLE_KEY = 'NOCOBASE_ROLE';
 const AUTH_KEY = 'NOCOBASE_AUTH';
 const AUTH_EVENT = 'sw:workbench-auth-changed';
 
+export function observeAuthChanges(listener: () => void) {
+  const onStorage = (event: StorageEvent) => {
+    if (event.key === TOKEN_KEY || event.key === ROLE_KEY || event.key === AUTH_KEY || event.key === null) {
+      listener();
+    }
+  };
+  window.addEventListener(AUTH_EVENT, listener);
+  window.addEventListener('storage', onStorage);
+  return () => {
+    window.removeEventListener(AUTH_EVENT, listener);
+    window.removeEventListener('storage', onStorage);
+  };
+}
+
 export interface RequestConfig {
   url?: string;
   method?: string;
@@ -111,6 +125,8 @@ export function buildSigninRedirectUrl(loc?: { pathname: string; search: string;
 
 export class APIClient {
   baseURL: string;
+  private signOutRequests = 0;
+  get signingOut() { return this.signOutRequests > 0; }
   storagePrefix = 'NOCOBASE_';
   private onUnauthorized?: (redirectUrl: string) => void;
 
@@ -166,7 +182,14 @@ export class APIClient {
     },
   };
 
-  async request<T = any>(config: RequestConfig): Promise<RequestResponse<T>> {
+  request<T = any>(config: RequestConfig): Promise<RequestResponse<T>> {
+    if (config.url !== 'auth:signOut') return this.sendRequest<T>(config);
+    this.signOutRequests++;
+    if (typeof window !== 'undefined') window.dispatchEvent(new Event('auth:signOut'));
+    return this.sendRequest<T>(config).finally(() => { this.signOutRequests--; });
+  }
+
+  private async sendRequest<T>(config: RequestConfig): Promise<RequestResponse<T>> {
     const method = (config.method ?? 'get').toUpperCase();
     const url = resolveApiUrl(config.url ?? '', config.params, this.baseURL);
     const headers: Record<string, string> = {
@@ -404,17 +427,7 @@ export function CurrentUserProvider({
       onIdentityChange?.(null);
       setAuthVersion((v) => v + 1);
     };
-    const onStorage = (event: StorageEvent) => {
-      if (event.key === TOKEN_KEY || event.key === ROLE_KEY || event.key === AUTH_KEY || event.key === null) {
-        onAuthEvent();
-      }
-    };
-    window.addEventListener(AUTH_EVENT, onAuthEvent);
-    window.addEventListener('storage', onStorage);
-    return () => {
-      window.removeEventListener(AUTH_EVENT, onAuthEvent);
-      window.removeEventListener('storage', onStorage);
-    };
+    return observeAuthChanges(onAuthEvent);
   }, [onIdentityChange]);
 
   useEffect(() => {

@@ -5,9 +5,11 @@ import { Loading } from '../../../../plugins/hub/src/client/components/AuthScree
 import { documentActivation, observeDocument, subscribeDocument } from '../../../../plugins/hub/src/client/lib/hub-visit';
 import { setHubApiClient } from '../../../../plugins/hub/src/client/lib/nocobase-api';
 import { pageIdentity, subscribeIdentity } from '../../../../plugins/hub/src/client/lib/page-identity';
+import { prefetchHub } from '../../../../plugins/hub/src/client/lib/viewer';
 import { rootClasses } from '../../../../plugins/hub/src/client/presentation';
 import { HUB_CSS } from '../../../../plugins/hub/src/client/styles/scoped';
 import { useAPIClient, useCurrentUserContext } from '../nocobase-compat';
+import { useViewAdapter } from './useViewAdapter';
 
 let boundHubClient: unknown;
 
@@ -26,6 +28,7 @@ export default function HubView() {
     setHubApiClient(apiClient as never, undefined, () => userIdRef.current);
   }
 
+  useViewAdapter('hub', prefetchHub);
   useEffect(() => observeDocument(), []);
 
   const activation = useSyncExternalStore(subscribeDocument, documentActivation, () => 0);

@@ -1,10 +1,14 @@
 import React, { useMemo } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { InsightsWorkbenchView } from '../../../../plugins/insights/src/client/index';
-import { getRuntime, InsightsRuntime } from '../../../../plugins/insights/src/client/api';
-import { useAPIClient } from '../nocobase-compat';
+import { getRuntime, InsightsRuntime, prefetchInsights } from '../../../../plugins/insights/src/client/api';
+import { useAPIClient, type APIClient } from '../nocobase-compat';
+import { useViewAdapter } from './useViewAdapter';
+
+const prefetch = (path: string, client: APIClient) => prefetchInsights(client as never, path);
 
 export default function InsightsView() {
+  useViewAdapter('insights', prefetch);
   const apiClient = useAPIClient();
   const location = useLocation();
   const navigate = useNavigate();
