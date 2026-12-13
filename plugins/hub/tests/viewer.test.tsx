@@ -29,10 +29,10 @@ function fixture(load: (request: Request) => Promise<unknown>) {
   setHubApiClient(client);
   registerHub(registry, clientHubRegistration(client));
   let owner = {};
-  function login(viewerKey: string, roles: string[] = []) {
+  function login(viewerKey: string, roles: string[] = [], menus = hubWorkbenchRegistration.menus) {
     owner = {};
     shell.publish(root, owner, () => true, vi.fn(), {
-      viewerKey, roles, domains: [hubWorkbenchRegistration], defaultLandingPath: '/hub',
+      viewerKey, roles, domains: [{ ...hubWorkbenchRegistration, menus }], defaultLandingPath: '/hub',
       preferences: { favorites: [], theme: 'system', defaultHome: null }, pending: { count: 0, items: [] },
     });
     return shell.viewerV1.getSnapshot()!;
@@ -77,15 +77,44 @@ it('shares hover reads with mount, shows the cached model synchronously and reva
   const first = render(<Route path="/hub/build" />);
   await act(async () => { pending.resolve(summary('更新前')); await hover; });
   expect(await screen.findByText('试运行')).toBeTruthy();
+  expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('建设总览');
   expect(screen.getByText('更新前')).toBeTruthy();
   expect(request).toHaveBeenCalledTimes(2);
   first.unmount();
   exitHubVisit();
   next = true;
   render(<Route />);
+  expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('经营总览');
   expect(screen.getByText('更新前')).toBeTruthy();
   expect(await screen.findByText('更新后')).toBeTruthy();
   expect(request.mock.calls.every(([call]) => call.skipNotify && /^hubWorkbench:(summary|build)$/.test(call.url))).toBe(true);
+});
+
+it('keeps one header and a scoped, filterable table across layer and module links', async () => {
+  const entries = [...summary('订单跟进').entries, { id: 'delivery', name: '交付进度', group: '核心护城河' }];
+  const { login } = fixture(async ({ url }) => url === 'hubWorkbench:build' ? build : { entries });
+  const modulePath = '/hub?module=orders';
+  login('one', [], [
+    ...hubWorkbenchRegistration.menus,
+    { key: 'strengths', label: '核心护城河', path: '/hub/strengths' },
+    { key: 'ledger', label: '治理台账', path: '/hub/ledger',
+      children: [{ key: 'orders', label: '订单跟进', path: modulePath }] },
+  ]);
+  const view = render(<Route path="/hub/strengths" />);
+  expect(await screen.findByText('交付进度')).toBeTruthy();
+  expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('核心护城河');
+  expect(screen.queryByText('订单跟进')).toBeNull();
+  view.rerender(<Route path="/hub/ledger" />);
+  expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('治理台账');
+  expect(screen.getByText('共 1 个模块')).toBeTruthy();
+  expect(screen.getByRole('navigation', { name: '分页' })).toBeTruthy();
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value: '交付' } });
+  expect(screen.getByText('匹配 0 / 1 个模块')).toBeTruthy();
+  expect(screen.getByText('没有匹配的模块')).toBeTruthy();
+  view.rerender(<Route path={modulePath} />);
+  expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('订单跟进');
+  expect(screen.getByRole('table', { name: '模块明细' }).textContent).toContain('订单跟进');
+  expect(screen.getByRole('button', { name: '视图选项' })).toBeTruthy();
 });
 
 it.each(['account', 'role', 'logout'])('keeps edits across views and clears the first render on %s change', async change => {

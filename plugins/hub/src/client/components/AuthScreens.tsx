@@ -3,7 +3,9 @@ import { Alert, Button, EmptyState, Skeleton } from '@soundworkbench/workbench-k
 import type { ReadPhase } from '../lib/read-recovery.js';
 
 export function LoginScreen() {
-  return <EmptyState title="请先登录" action={<a href="/signin">登录后查看经营工作台</a>} />;
+  return <EmptyState title="请先登录" action={
+    <a href="/signin" data-slot="button" data-variant="outline">登录后查看经营工作台</a>
+  } />;
 }
 
 export function Loading({ message = '正在验证登录状态…' }: { message?: string }) {
