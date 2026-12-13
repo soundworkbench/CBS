@@ -86,7 +86,12 @@ export class PluginOntologyCoreServer extends Plugin {
       }),
       listConflicts: action((actor, input) => service.listConflicts(actor, input)),
       listCrosswalk: action((actor, input) => service.listCrosswalk(actor, input)),
+      listEntities: action((actor, input) => service.listEntities(actor, input)),
+      getEntity360: action((actor, input) => service.getEntity360(actor, input)),
+      listRelations: action((actor, input) => service.listRelations(actor, input)),
+      listSyncRuns: action((actor, input) => service.listSyncRuns(actor, input)),
       listAudit: action((actor, input) => service.listAudit(actor, input)),
+      ingestBatch: action((actor, input) => service.ingestBatch(actor, input)),
       issueConfirmation: action((actor, input) => service.issue(actor, input)),
       getRdEvidence: action((actor, input) => {
         requireRole(actor, ...READ_ROLES);

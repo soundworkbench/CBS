@@ -1,8 +1,83 @@
 export const CONFLICT_STATES = ['new', 'ack', 'assigned', 'resolved'] as const;
 export type ConflictState = typeof CONFLICT_STATES[number];
 export type Transition = 'ack' | 'assign' | 'resolve' | 'reject' | 'undo';
+export const ENTITY_TYPES = [
+  'product_line',
+  'product_model',
+  'cbb_module',
+  'core_component',
+  'industry_scenario',
+  'organization',
+  'customer',
+  'channel',
+  'metric_definition',
+] as const;
+export type EntityType = typeof ENTITY_TYPES[number];
+export const RESOLUTION_ACTIONS = [
+  'merge_into_entity',
+  'create_master_entity',
+  'link_crosswalk',
+  'ignore_false_positive',
+] as const;
+export type ResolutionAction = typeof RESOLUTION_ACTIONS[number];
+export type MatchRoute = 'exact_match' | 'conflict' | 'new_entity';
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 export type JsonObject = { [key: string]: Json };
+
+export interface OntologyEntity {
+  id: string;
+  entity_id: string;
+  entity_type: EntityType;
+  canonical_code: string;
+  display_name: string;
+  owner_line: string | null;
+  status: string;
+  attrs_json: JsonObject;
+  valid_at: string;
+  invalid_at: string | null;
+  created_at: string;
+  expired_at: string | null;
+  provenance_json: JsonObject;
+  lock_version: number;
+}
+
+export interface EntityRelation {
+  id: string;
+  from_entity_id: string;
+  relation_type: string;
+  to_entity_id: string;
+  attrs_json: JsonObject;
+  valid_at: string;
+  invalid_at: string | null;
+  created_at: string;
+  expired_at: string | null;
+  provenance_json: JsonObject;
+  lock_version: number;
+}
+
+export interface SyncRun {
+  id: string;
+  source_system: string;
+  entity_type: EntityType;
+  status: 'running' | 'completed' | 'failed';
+  watermark_value: string | null;
+  scanned_count: number;
+  upserted_count: number;
+  linked_count: number;
+  conflict_count: number;
+  error_summary: string | null;
+  started_at: string;
+  finished_at: string | null;
+}
+
+export interface Entity360 {
+  entity: OntologyEntity;
+  crosswalks: Crosswalk[];
+  outgoing_relations: EntityRelation[];
+  incoming_relations: EntityRelation[];
+  open_conflicts: Conflict[];
+  recent_audit: AuditEntry[];
+}
 
 export interface ConflictEvidence {
   entity_type: string;

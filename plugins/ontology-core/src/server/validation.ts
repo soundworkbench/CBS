@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { CONFLICT_STATES, type Json, type JsonObject } from '../contracts';
+import { CONFLICT_STATES, ENTITY_TYPES, type Json, type JsonObject } from '../contracts';
 import { ActionError, ROLE } from './authorization';
 
 const key = z.string().trim().min(1).max(180);
@@ -47,7 +47,10 @@ export function parse<T>(schema: z.ZodType<T, z.ZodTypeDef, unknown>, value: unk
 }
 
 const conflictKind = z.enum(['fixed', 'time_varying']);
+const entityType = z.enum(ENTITY_TYPES);
+const displayName = z.string().trim().min(1).max(250);
 const weights = z.record(safeJsonKey, z.number().finite());
+const assigneeRole = z.enum([ROLE.reviewer, ROLE.steward]);
 const conflict = z.object({
   entity_type: key,
   conflict_kind: conflictKind,
@@ -56,6 +59,8 @@ const conflict = z.object({
   match_probability: probability,
   waterfall_weights_json: weights,
   provenance_json: jsonObject.default({}),
+  assignee_role: assigneeRole.optional(),
+  auto_assign: z.boolean().optional(),
 }).strict().refine((values) => values.candidate_a_urn !== values.candidate_b_urn, {
   path: ['candidate_b_urn'], message: 'Candidates must be distinct',
 });
@@ -65,7 +70,65 @@ const temporal = {
   invalid_at: isoTime.nullable().default(null),
 };
 const commonTransition = { id, lock_version: version, statement_hash: hash };
-const reason = z.object({ reason: z.string().trim().min(1).max(500) }).strict();
+const reasonText = z.string().trim().min(1).max(500);
+const reason = z.object({ reason: reasonText }).strict();
+const resolutionRelation = z.object({
+  relation_type: key,
+  to_entity_id: id,
+  attrs_json: jsonObject.default({}),
+  valid_at: isoTime.optional(),
+  invalid_at: isoTime.nullable().optional(),
+  provenance_json: jsonObject.default({}),
+}).strict();
+const resolutionPayload = z.union([
+  reason,
+  z.discriminatedUnion('action', [
+    z.object({
+      reason: reasonText,
+      action: z.literal('ignore_false_positive'),
+    }).strict(),
+    z.object({
+      reason: reasonText,
+      action: z.literal('merge_into_entity'),
+      target_entity_id: id,
+      urn: urn.optional(),
+      entity_type: entityType.optional(),
+      source_system: key.optional(),
+      native_id: key.optional(),
+      relation: resolutionRelation.optional(),
+    }).strict(),
+    z.object({
+      reason: reasonText,
+      action: z.literal('create_master_entity'),
+      entity: z.object({
+        entity_type: entityType.optional(),
+        canonical_code: key,
+        display_name: displayName,
+        owner_line: key.nullable().optional(),
+        status: key.optional(),
+        attrs_json: jsonObject.optional(),
+        valid_at: isoTime.optional(),
+        invalid_at: isoTime.nullable().optional(),
+        provenance_json: jsonObject.optional(),
+      }).strict(),
+      urn: urn.optional(),
+      source_system: key.optional(),
+      native_id: key.optional(),
+      link_urn: urn.optional(),
+      relation: resolutionRelation.optional(),
+    }).strict(),
+    z.object({
+      reason: reasonText,
+      action: z.literal('link_crosswalk'),
+      target_entity_id: id,
+      urn: urn.optional(),
+      entity_type: entityType.optional(),
+      source_system: key.optional(),
+      native_id: key.optional(),
+      is_primary: z.boolean().optional(),
+    }).strict(),
+  ]),
+]);
 const product = z.object({
   model_code: key,
   product_line: key,
@@ -81,8 +144,8 @@ export const mutations = {
   submitConflict: conflict,
   applyConflictAction: z.discriminatedUnion('transition', [
     z.object({ ...commonTransition, transition: z.literal('ack') }).strict(),
-    z.object({ ...commonTransition, transition: z.literal('assign'), assignee_role: z.enum([ROLE.reviewer, ROLE.steward]) }).strict(),
-    z.object({ ...commonTransition, transition: z.literal('resolve'), resolution_payload_json: reason }).strict(),
+    z.object({ ...commonTransition, transition: z.literal('assign'), assignee_role: assigneeRole }).strict(),
+    z.object({ ...commonTransition, transition: z.literal('resolve'), resolution_payload_json: resolutionPayload }).strict(),
     z.object({ ...commonTransition, transition: z.literal('reject'), resolution_payload_json: reason }).strict(),
     z.object({ ...commonTransition, transition: z.literal('undo') }).strict(),
   ]),
@@ -93,19 +156,111 @@ export const mutations = {
     entity_id: id, lock_version: version, product,
   }).strict(),
   registerCrosswalk: z.object({
-    urn, entity_id: id, entity_type: z.literal('product_model'), source_system: key, native_id: key,
+    urn, entity_id: id, entity_type: entityType, source_system: key, native_id: key,
   }).strict(),
   registerSkuLink: z.object({
     model_id: id, source_system: key, source_sku: key, sap_code: key.nullable().default(null),
     match_confidence: probability, match_method: key, provenance_json: jsonObject.default({}), ...temporal,
   }).strict(),
+  upsertEntity: z.object({
+    entity_id: id.optional(),
+    entity_type: entityType,
+    canonical_code: key,
+    display_name: displayName,
+    owner_line: key.nullable().default(null),
+    status: key.default('active'),
+    attrs_json: jsonObject.default({}),
+    ...temporal,
+    provenance_json: jsonObject.default({}),
+    lock_version: version.optional(),
+    urn: urn.optional(),
+    source_system: key.optional(),
+    native_id: key.optional(),
+  }).strict(),
+  upsertRelation: z.object({
+    from_entity_id: id,
+    relation_type: key,
+    to_entity_id: id,
+    attrs_json: jsonObject.default({}),
+    ...temporal,
+    provenance_json: jsonObject.default({}),
+    lock_version: version.optional(),
+  }).strict().refine((values) => values.from_entity_id !== values.to_entity_id, {
+    path: ['to_entity_id'], message: 'Relation endpoints must be distinct',
+  }),
 };
 export type Mutation = keyof typeof mutations;
 export type MutationPayload<M extends Mutation> = z.output<typeof mutations[M]>;
-const operations = ['submitConflict', 'applyConflictAction', 'registerModel', 'reviseModel', 'registerCrosswalk', 'registerSkuLink'] as const satisfies readonly Mutation[];
+export type ResolutionPayload = z.output<typeof resolutionPayload>;
+const operations = [
+  'submitConflict', 'applyConflictAction', 'registerModel', 'reviseModel',
+  'registerCrosswalk', 'registerSkuLink', 'upsertEntity', 'upsertRelation',
+] as const satisfies readonly Mutation[];
 export const issueInput = z.object({ operation: z.enum(operations), payload: z.unknown() }).strict();
 export const executeInput = z.object({ payload: z.unknown(), confirmation: z.string().regex(/^[A-Za-z0-9_-]{43}$/).optional() }).strict();
 const page = { offset: z.coerce.number().int().min(0).max(100_000).default(0), limit: z.coerce.number().int().min(1).max(100).default(30) };
 export const conflictsQuery = z.object({ ...page, state: z.enum(CONFLICT_STATES).optional(), conflict_kind: conflictKind.optional(), entity_type: key.optional() }).strict();
-export const crosswalkQuery = z.object({ ...page, urn: urn.optional(), entity_id: id.optional() }).strict();
-export const auditQuery = z.object({ ...page, target_entity_id: id.optional() }).strict();
+export const crosswalkQuery = z.object({ ...page, urn: urn.optional(), entity_id: id.optional(), entity_type: entityType.optional(), source_system: key.optional() }).strict();
+export const auditQuery = z.object({ ...page, target_entity_id: id.optional(), target_entity_type: key.optional() }).strict();
+export const entitiesQuery = z.object({
+  ...page,
+  entity_type: entityType.optional(),
+  canonical_code: key.optional(),
+  status: key.optional(),
+  owner_line: key.optional(),
+  include_expired: z.boolean().optional(),
+}).strict();
+export const entity360Query = z.object({
+  entity_id: id.optional(),
+  urn: urn.optional(),
+}).strict().refine((values) => Boolean(values.entity_id || values.urn), {
+  path: ['entity_id'], message: 'Provide entity_id or urn',
+});
+export const relationsQuery = z.object({
+  ...page,
+  from_entity_id: id.optional(),
+  to_entity_id: id.optional(),
+  relation_type: key.optional(),
+  include_expired: z.boolean().optional(),
+}).strict();
+export const syncRunsQuery = z.object({
+  ...page,
+  source_system: key.optional(),
+  entity_type: entityType.optional(),
+  status: z.enum(['running', 'completed', 'failed']).optional(),
+}).strict();
+const ingestItemSchema = z.object({
+  urn,
+  native_id: key,
+  canonical_code: key,
+  display_name: displayName,
+  owner_line: key.nullable().default(null),
+  status: key.default('active'),
+  attrs_json: jsonObject.default({}),
+  aliases: z.array(key).max(20).optional(),
+  valid_at: isoTime.optional(),
+  invalid_at: isoTime.nullable().optional(),
+  provenance_json: jsonObject.default({}),
+}).strict();
+const ingestRelationSchema = z.object({
+  from_urn: urn.optional(),
+  from_entity_id: id.optional(),
+  relation_type: key,
+  to_urn: urn.optional(),
+  to_entity_id: id.optional(),
+  attrs_json: jsonObject.default({}),
+  valid_at: isoTime.optional(),
+  invalid_at: isoTime.nullable().optional(),
+  provenance_json: jsonObject.default({}),
+}).strict().refine((values) => Boolean((values.from_urn || values.from_entity_id) && (values.to_urn || values.to_entity_id)), {
+  path: ['from_urn'], message: 'Provide source and target entity reference',
+});
+export const ingestBatchInput = z.object({
+  source_system: key,
+  entity_type: entityType,
+  watermark_value: key.nullable().optional(),
+  assignee_role: assigneeRole.default(ROLE.steward),
+  items: z.array(ingestItemSchema).max(500),
+  relations: z.array(ingestRelationSchema).max(500).default([]),
+}).strict();
+export type IngestBatchPayload = z.output<typeof ingestBatchInput>;
