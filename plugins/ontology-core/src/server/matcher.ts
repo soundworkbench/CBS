@@ -46,22 +46,47 @@ function typedKey(entityType: string, value: string): string {
   return `${entityType}\0${value}`;
 }
 
-function pushUnique(map: Map<string, OntologyEntity[]>, key: string, entity: OntologyEntity) {
+function removeFromBucket(map: Map<string, OntologyEntity[]>, key: string, entityId: string) {
+  const existing = map.get(key);
+  if (!existing) return;
+  const remaining = existing.filter((item) => item.entity_id !== entityId);
+  if (remaining.length === 0) {
+    map.delete(key);
+  } else if (remaining.length !== existing.length) {
+    map.set(key, remaining);
+  }
+}
+
+function upsertBucket(map: Map<string, OntologyEntity[]>, key: string, entity: OntologyEntity) {
   const existing = map.get(key);
   if (!existing) {
     map.set(key, [entity]);
     return;
   }
-  if (!existing.some((item) => item.entity_id === entity.entity_id)) {
-    existing.push(entity);
-    existing.sort((a, b) => a.entity_id.localeCompare(b.entity_id));
+  const idx = existing.findIndex((item) => item.entity_id === entity.entity_id);
+  if (idx >= 0) {
+    existing[idx] = entity;
+    return;
   }
+  existing.push(entity);
+  existing.sort((a, b) => a.entity_id.localeCompare(b.entity_id));
 }
 
 function extractAliases(entity: OntologyEntity): string[] {
   const raw = entity.attrs_json?.aliases;
   if (!Array.isArray(raw)) return [];
   return raw.filter((item): item is string => typeof item === 'string' && item.trim().length > 0);
+}
+
+function removeEntityFromBuckets(index: MatchIndex, entity: OntologyEntity) {
+  const code = normalizeCode(entity.canonical_code);
+  if (code) removeFromBucket(index.byCode, typedKey(entity.entity_type, code), entity.entity_id);
+  for (const alias of extractAliases(entity)) {
+    const norm = normalizeCode(alias);
+    if (norm) removeFromBucket(index.byAlias, typedKey(entity.entity_type, norm), entity.entity_id);
+  }
+  const name = normalizeText(entity.display_name);
+  if (name) removeFromBucket(index.byDisplayName, typedKey(entity.entity_type, name), entity.entity_id);
 }
 
 export function indexCrosswalk(index: MatchIndex, crosswalk: Crosswalk) {
@@ -73,15 +98,19 @@ export function indexCrosswalk(index: MatchIndex, crosswalk: Crosswalk) {
 }
 
 export function indexEntity(index: MatchIndex, entity: OntologyEntity, crosswalk?: Crosswalk) {
+  const previous = index.entitiesById.get(entity.entity_id);
+  if (previous) {
+    removeEntityFromBuckets(index, previous);
+  }
   index.entitiesById.set(entity.entity_id, entity);
   const code = normalizeCode(entity.canonical_code);
-  if (code) pushUnique(index.byCode, typedKey(entity.entity_type, code), entity);
+  if (code) upsertBucket(index.byCode, typedKey(entity.entity_type, code), entity);
   for (const alias of extractAliases(entity)) {
     const norm = normalizeCode(alias);
-    if (norm) pushUnique(index.byAlias, typedKey(entity.entity_type, norm), entity);
+    if (norm) upsertBucket(index.byAlias, typedKey(entity.entity_type, norm), entity);
   }
   const name = normalizeText(entity.display_name);
-  if (name) pushUnique(index.byDisplayName, typedKey(entity.entity_type, name), entity);
+  if (name) upsertBucket(index.byDisplayName, typedKey(entity.entity_type, name), entity);
   if (crosswalk) indexCrosswalk(index, crosswalk);
 }
 

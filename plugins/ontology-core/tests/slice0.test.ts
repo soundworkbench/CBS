@@ -3,7 +3,7 @@ import type { Conflict, Crosswalk, EntityRelation, OntologyEntity } from '../src
 import { ROLE, type Actor } from '../src/server/authorization';
 import { TABLE } from '../src/server/collections';
 import { verifyAudit } from '../src/server/integrity';
-import { buildMatchIndex, matchCandidate, normalizeCode } from '../src/server/matcher';
+import { buildMatchIndex, indexEntity, matchCandidate, normalizeCode } from '../src/server/matcher';
 import { RdReadonlyBridge } from '../src/server/rd-readonly-bridge';
 import { OntologyService } from '../src/server/service';
 import type { Mutation } from '../src/server/validation';
@@ -487,6 +487,93 @@ describe('deterministic 3-way matcher', () => {
     expect(fresh.route).toBe('new_entity');
     expect(fresh.matched_entity_id).toBeNull();
   });
+
+  it('replaces stale entity snapshots and removes old keys from code, alias and display_name buckets on indexEntity refresh', () => {
+    const initial: OntologyEntity = {
+      id: '550e8400-e29b-41d4-a716-446655440101',
+      entity_id: '550e8400-e29b-41d4-a716-446655440101',
+      entity_type: 'product_model',
+      canonical_code: 'OLD-CODE',
+      display_name: 'Old Display Name',
+      owner_line: null,
+      status: 'active',
+      attrs_json: { aliases: ['OLD-ALIAS'] },
+      valid_at: '2026-01-01T00:00:00Z',
+      invalid_at: null,
+      created_at: '2026-01-01T00:00:00Z',
+      expired_at: null,
+      provenance_json: {},
+      lock_version: 0,
+    };
+    const crosswalk: Crosswalk = {
+      id: '550e8400-e29b-41d4-a716-446655440102',
+      urn: 'urn:plm:model:old-code',
+      entity_id: initial.entity_id,
+      entity_type: 'product_model',
+      source_system: 'plm',
+      native_id: 'old-code',
+      is_primary: true,
+    };
+    const index = buildMatchIndex([initial], [crosswalk]);
+
+    const updated: OntologyEntity = {
+      ...initial,
+      id: '550e8400-e29b-41d4-a716-446655440103',
+      canonical_code: 'NEW-CODE',
+      display_name: 'New Display Name',
+      owner_line: 'Line-A',
+      attrs_json: { aliases: ['NEW-ALIAS'] },
+      lock_version: 1,
+    };
+    indexEntity(index, updated);
+
+    // Old keys must be removed completely (including empty bucket cleanup)
+    expect(index.byCode.has('product_model\0OLDCODE')).toBe(false);
+    expect(index.byAlias.has('product_model\0OLDALIAS')).toBe(false);
+    expect(index.byDisplayName.has('product_model\0old display name')).toBe(false);
+
+    expect(matchCandidate(index, {
+      entity_type: 'product_model', source_system: 'erp', urn: 'urn:erp:model:old-code-check',
+      native_id: 'old-code-check', canonical_code: 'OLD-CODE', display_name: 'Unrelated Name',
+    }).route).toBe('new_entity');
+    expect(matchCandidate(index, {
+      entity_type: 'product_model', source_system: 'erp', urn: 'urn:erp:model:old-alias-check',
+      native_id: 'old-alias-check', canonical_code: 'OLD-ALIAS', display_name: 'Unrelated Name 2',
+    }).route).toBe('new_entity');
+    expect(matchCandidate(index, {
+      entity_type: 'product_model', source_system: 'erp', urn: 'urn:erp:model:old-name-check',
+      native_id: 'old-name-check', canonical_code: 'FRESH-999', display_name: 'Old Display Name',
+    }).route).toBe('new_entity');
+
+    // New keys must match against the refreshed entity with updated owner_line
+    const codeSameLine = matchCandidate(index, {
+      entity_type: 'product_model', source_system: 'erp', urn: 'urn:erp:model:new-code-a',
+      native_id: 'new-code-a', canonical_code: 'NEW-CODE', display_name: 'New Display Name', owner_line: 'Line-A',
+    });
+    expect(codeSameLine.route).toBe('exact_match');
+    expect(codeSameLine.matched_entity_id).toBe(initial.entity_id);
+
+    const codeOtherLine = matchCandidate(index, {
+      entity_type: 'product_model', source_system: 'erp', urn: 'urn:erp:model:new-code-b',
+      native_id: 'new-code-b', canonical_code: 'NEW-CODE', display_name: 'New Display Name', owner_line: 'Line-B',
+    });
+    expect(codeOtherLine.route).toBe('conflict');
+    expect(codeOtherLine.reason).toBe('canonical_code_owner_line_conflict');
+
+    const aliasOtherLine = matchCandidate(index, {
+      entity_type: 'product_model', source_system: 'erp', urn: 'urn:erp:model:new-alias-b',
+      native_id: 'new-alias-b', canonical_code: 'NEW-ALIAS', display_name: 'Other Name', owner_line: 'Line-B',
+    });
+    expect(aliasOtherLine.route).toBe('conflict');
+    expect(aliasOtherLine.reason).toBe('alias_owner_line_conflict');
+
+    const newNameCollision = matchCandidate(index, {
+      entity_type: 'product_model', source_system: 'erp', urn: 'urn:erp:model:new-name-c',
+      native_id: 'new-name-c', canonical_code: 'DISTINCT-1', display_name: 'New Display Name',
+    });
+    expect(newNameCollision.route).toBe('conflict');
+    expect(newNameCollision.reason).toBe('display_name_collision');
+  });
 });
 
 describe('idempotent batch ingestion (ingestBatch)', () => {
@@ -693,6 +780,166 @@ describe('idempotent batch ingestion (ingestBatch)', () => {
       transition: 'resolve',
       resolution_payload_json: { reason: 'Attempt self decision after spoofed ingestBatch' },
     })).rejects.toMatchObject({ status: 403 });
+  });
+
+  it('routes cross-owner_line match to conflict after same-batch owner_line update from null without overwriting or misbinding', async () => {
+    const ctx = setup(false);
+    const validAt = '2026-01-01T00:00:00Z';
+
+    const original = await ctx.mutate('upsertEntity', maker, {
+      entity_type: 'product_model',
+      canonical_code: 'X',
+      display_name: 'Entity X',
+      owner_line: null,
+      status: 'active',
+      valid_at: validAt,
+      urn: 'urn:plm:model:x-orig',
+      source_system: 'plm',
+      native_id: 'x-orig',
+    }) as OntologyEntity;
+
+    ctx.advance(1_000);
+    const result = await ctx.service.ingestBatch(integrationActor, {
+      source_system: 'plm',
+      entity_type: 'product_model',
+      assignee_role: ROLE.steward,
+      items: [
+        {
+          urn: 'urn:plm:model:x-orig',
+          native_id: 'x-orig',
+          canonical_code: 'X',
+          display_name: 'Entity X',
+          owner_line: 'A',
+          status: 'active',
+          valid_at: validAt,
+        },
+        {
+          urn: 'urn:erp:model:x-new',
+          native_id: 'x-new',
+          canonical_code: 'X',
+          display_name: 'Entity X',
+          owner_line: 'B',
+          status: 'active',
+          valid_at: validAt,
+        },
+      ],
+    });
+
+    expect(result.sync_run.upserted_count).toBe(1);
+    expect(result.sync_run.linked_count).toBe(0);
+    expect(result.sync_run.conflict_count).toBe(1);
+
+    // Original entity must retain owner_line = 'A' (not overwritten to 'B')
+    const active = await ctx.store.one<OntologyEntity>(TABLE.entities, {
+      entity_id: original.entity_id,
+      expired_at: null,
+    });
+    expect(active?.owner_line).toBe('A');
+    expect(active?.lock_version).toBe(1);
+
+    // New URN must NOT be bound to original entity
+    const crosswalks = (await ctx.service.listCrosswalk(readerActor, { entity_id: original.entity_id })).items;
+    expect(crosswalks.map((cw) => cw.urn)).toEqual(['urn:plm:model:x-orig']);
+    expect((await ctx.service.listCrosswalk(readerActor, { urn: 'urn:erp:model:x-new' })).items).toHaveLength(0);
+
+    // Conflict must be queued between the two URNs
+    const conflicts = (await ctx.service.listConflicts(readerActor, {})).items;
+    expect(conflicts).toHaveLength(1);
+    expect(conflicts[0]?.state).toBe('assigned');
+    expect([conflicts[0]?.candidate_a_urn, conflicts[0]?.candidate_b_urn]).toEqual([
+      'urn:erp:model:x-new',
+      'urn:plm:model:x-orig',
+    ]);
+    expect(conflicts[0]?.provenance_json.match_reason).toBe('canonical_code_owner_line_conflict');
+  });
+
+  it('cleans up stale display_name keys and indexes refreshed aliases with latest owner_line within the same batch', async () => {
+    const ctx = setup(false);
+    const validAt = '2026-01-01T00:00:00Z';
+
+    const original = await ctx.mutate('upsertEntity', maker, {
+      entity_type: 'product_model',
+      canonical_code: 'REN-1',
+      display_name: 'Old Name',
+      owner_line: null,
+      status: 'active',
+      valid_at: validAt,
+      urn: 'urn:plm:model:ren-1',
+      source_system: 'plm',
+      native_id: 'ren-1',
+    }) as OntologyEntity;
+
+    ctx.advance(1_000);
+    const result = await ctx.service.ingestBatch(integrationActor, {
+      source_system: 'plm',
+      entity_type: 'product_model',
+      assignee_role: ROLE.steward,
+      items: [
+        {
+          // 1. Update display_name, owner_line, and add alias on existing entity
+          urn: 'urn:plm:model:ren-1',
+          native_id: 'ren-1',
+          canonical_code: 'REN-1',
+          display_name: 'New Name',
+          owner_line: 'Line-A',
+          aliases: ['REN-ALIAS-1'],
+          status: 'active',
+          valid_at: validAt,
+        },
+        {
+          // 2. Old display_name with a distinct code must NOT collide with stale index entry
+          urn: 'urn:plm:model:other-old-name',
+          native_id: 'other-old-name',
+          canonical_code: 'OTHER-2',
+          display_name: 'Old Name',
+          owner_line: 'Line-C',
+          status: 'active',
+          valid_at: validAt,
+        },
+        {
+          // 3. New alias with conflicting owner_line must route to conflict
+          urn: 'urn:plm:model:ren-alias-conflict',
+          native_id: 'ren-alias-conflict',
+          canonical_code: 'REN-ALIAS-1',
+          display_name: 'Alias Conflict Unit',
+          owner_line: 'Line-B',
+          status: 'active',
+          valid_at: validAt,
+        },
+        {
+          // 4. New display_name with distinct code must route to display_name_collision conflict
+          urn: 'urn:plm:model:new-name-collision',
+          native_id: 'new-name-collision',
+          canonical_code: 'OTHER-3',
+          display_name: 'New Name',
+          owner_line: 'Line-D',
+          status: 'active',
+          valid_at: validAt,
+        },
+      ],
+    });
+
+    expect(result.sync_run.upserted_count).toBe(2); // REN-1 updated + OTHER-2 created
+    expect(result.sync_run.linked_count).toBe(1);   // OTHER-2 crosswalk
+    expect(result.sync_run.conflict_count).toBe(2); // alias conflict + new display_name collision
+
+    const activeRen = await ctx.store.one<OntologyEntity>(TABLE.entities, {
+      entity_id: original.entity_id,
+      expired_at: null,
+    });
+    expect(activeRen?.display_name).toBe('New Name');
+    expect(activeRen?.owner_line).toBe('Line-A');
+
+    const createdOther = (await ctx.service.listEntities(readerActor, { canonical_code: 'OTHER-2' })).items;
+    expect(createdOther).toHaveLength(1);
+    expect(createdOther[0]?.display_name).toBe('Old Name');
+
+    const conflicts = (await ctx.service.listConflicts(readerActor, {})).items;
+    expect(conflicts).toHaveLength(2);
+    expect(conflicts.map((c) => c.provenance_json.match_reason).sort()).toEqual([
+      'alias_owner_line_conflict',
+      'display_name_collision',
+    ]);
   });
 });
 
