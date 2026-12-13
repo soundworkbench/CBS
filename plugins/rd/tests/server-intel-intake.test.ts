@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
+import { Duplex } from 'node:stream';
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('@nocobase/database', () => ({
@@ -862,17 +863,15 @@ describe('Wave 4 Lane L: Intel Intake & Value Scorecard (Server)', () => {
       ).rejects.toMatchObject({ status: 504, code: 'UPSTREAM_TIMEOUT' });
       expect(Date.now() - t0).toBeLessThan(320);
 
-      // 2) Real local Node HTTP slowloris server tested through native pinnedNodeHttpGet path
+      // 2) Real Node http.Server slowloris response over an in-memory duplex socket (no TCP bind/listen)
       let serverTimer: ReturnType<typeof setTimeout> | undefined;
-      const server = http.createServer((_req, res) => {
+      const harness = createInMemoryHttpServer((_req, res) => {
         res.writeHead(200, { 'Content-Type': 'application/json' });
         res.write('{"items":[');
         serverTimer = setTimeout(() => {
           if (!res.writableEnded) res.end(']}');
         }, 500);
-      });
-      await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-      const port = (server.address() as { port: number }).port;
+      }, 18901);
       try {
         const t1 = Date.now();
         await expect(
@@ -880,7 +879,7 @@ describe('Wave 4 Lane L: Intel Intake & Value Scorecard (Server)', () => {
             {},
             {
               env: {
-                INSIGHT_CENTER_ENDPOINT: `http://127.0.0.1:${port}/slow`,
+                INSIGHT_CENTER_ENDPOINT: `http://127.0.0.1:${harness.port}/slow`,
                 INSIGHT_CENTER_ALLOW_LOCALHOST: 'true',
               },
               timeoutMs: 100,
@@ -890,7 +889,7 @@ describe('Wave 4 Lane L: Intel Intake & Value Scorecard (Server)', () => {
         expect(Date.now() - t1).toBeLessThan(350);
       } finally {
         if (serverTimer) clearTimeout(serverTimer);
-        await new Promise<void>((resolve) => server.close(() => resolve()));
+        harness.close();
       }
     });
 
@@ -1030,25 +1029,25 @@ describe('Wave 4 Lane L: Intel Intake & Value Scorecard (Server)', () => {
     it('[P1-2 pool isolation] isolates from globalAgent keep-alive pool and dials fresh verified socket per request', async () => {
       let connectionCount = 0;
       const seenConnectionHeaders: Array<string | undefined> = [];
-      const server = http.createServer((req, res) => {
+      const harness = createInMemoryHttpServer((req, res) => {
         seenConnectionHeaders.push(req.headers.connection);
         res.writeHead(200, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ items: [] }));
-      });
-      server.on('connection', () => {
+      }, 18902);
+      harness.server.on('connection', () => {
         connectionCount += 1;
       });
-      await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-      const port = (server.address() as { port: number }).port;
+      const port = harness.port;
 
       try {
         // Warm up process-wide http.globalAgent with an idle keep-alive socket to the same host:port
         await new Promise<void>((resolve, reject) => {
-          const warmReq = http.get(
+          const warmReq = http.request(
             {
               hostname: 'localhost',
               port,
               path: '/warmup',
+              method: 'GET',
               headers: { Connection: 'keep-alive' },
               lookup: (_h, opts, cb) =>
                 opts && typeof opts === 'object' && (opts as { all?: boolean }).all
@@ -1061,6 +1060,7 @@ describe('Wave 4 Lane L: Intel Intake & Value Scorecard (Server)', () => {
             },
           );
           warmReq.on('error', reject);
+          warmReq.end();
         });
         expect(connectionCount).toBe(1);
 
@@ -1087,7 +1087,7 @@ describe('Wave 4 Lane L: Intel Intake & Value Scorecard (Server)', () => {
         expect(seenConnectionHeaders.slice(1)).toEqual(['close', 'close']);
       } finally {
         http.globalAgent.destroy();
-        await new Promise<void>((resolve) => server.close(() => resolve()));
+        harness.close();
       }
     });
 
@@ -1153,4 +1153,131 @@ function addressFixture(hostname: string, pathname: string, scheme: string) {
   url.hostname = hostname;
   url.pathname = pathname;
   return url.href;
+}
+
+class InMemoryDuplexSocket extends Duplex {
+  peer?: InMemoryDuplexSocket;
+  remoteAddress = '127.0.0.1';
+  remoteFamily = 'IPv4';
+  remotePort = 0;
+  localAddress = '127.0.0.1';
+  localPort = 0;
+  connecting = false;
+
+  setTimeout() {
+    return this;
+  }
+  setNoDelay() {
+    return this;
+  }
+  setKeepAlive() {
+    return this;
+  }
+  ref() {
+    return this;
+  }
+  unref() {
+    return this;
+  }
+  _read() {}
+  _write(chunk: any, _encoding: BufferEncoding, cb: (error?: Error | null) => void) {
+    if (this.peer && !this.peer.destroyed) {
+      this.peer.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+    }
+    cb();
+  }
+  _final(cb: (error?: Error | null) => void) {
+    if (this.peer && !this.peer.destroyed) {
+      this.peer.push(null);
+    }
+    cb();
+  }
+  _destroy(err: Error | null, cb: (error?: Error | null) => void) {
+    const peer = this.peer;
+    this.peer = undefined;
+    if (peer && !peer.destroyed) {
+      peer.peer = undefined;
+      queueMicrotask(() => {
+        if (!peer.destroyed) peer.destroy();
+      });
+    }
+    cb(err);
+  }
+}
+
+function createInMemoryHttpServer(handler: http.RequestListener, port: number) {
+  const server = http.createServer(handler);
+  const sockets = new Set<InMemoryDuplexSocket>();
+  let nextClientPort = 40000;
+
+  const dial = (connectOpts: any, onCreate?: (err: Error | null, socket?: any) => void) => {
+    const client = new InMemoryDuplexSocket();
+    const srv = new InMemoryDuplexSocket();
+    client.peer = srv;
+    srv.peer = client;
+    const cPort = nextClientPort++;
+    client.localPort = cPort;
+    client.remotePort = port;
+    srv.localPort = port;
+    srv.remotePort = cPort;
+    sockets.add(client);
+    sockets.add(srv);
+    client.on('close', () => sockets.delete(client));
+    srv.on('close', () => sockets.delete(srv));
+
+    const finishConnect = () => {
+      if (client.destroyed || srv.destroyed) return;
+      server.emit('connection', srv as any);
+      if (typeof onCreate === 'function') {
+        onCreate(null, client);
+      } else {
+        queueMicrotask(() => {
+          if (!client.destroyed) client.emit('connect');
+        });
+      }
+    };
+
+    const lookup = connectOpts?.lookup;
+    if (typeof lookup === 'function') {
+      const host = String(connectOpts.hostname ?? connectOpts.host ?? '127.0.0.1');
+      lookup(host, { all: true }, (err: Error | null) => {
+        if (err) {
+          if (typeof onCreate === 'function') {
+            onCreate(err);
+          } else {
+            queueMicrotask(() => client.destroy(err));
+          }
+          return;
+        }
+        finishConnect();
+      });
+    } else {
+      queueMicrotask(finishConnect);
+    }
+    return client as any;
+  };
+
+  const origAgentCreate = (http.Agent.prototype as any).createConnection;
+  const agentSpy = vi.spyOn(http.Agent.prototype as any, 'createConnection').mockImplementation(function (
+    this: any,
+    ...args: any[]
+  ) {
+    const [opts, cb] = args;
+    if (opts && Number(opts.port) === port) {
+      return dial(opts, cb);
+    }
+    return origAgentCreate.apply(this, args);
+  });
+
+  return {
+    server,
+    port,
+    close() {
+      agentSpy.mockRestore();
+      for (const s of [...sockets]) {
+        if (!s.destroyed) s.destroy();
+      }
+      sockets.clear();
+    },
+  };
 }
