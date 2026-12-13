@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
+import { shellPrefetch } from './scripts/shell-prefetch.mjs';
 import { compileScopedStyles } from '../../scripts/build-workbench-plugin.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -148,7 +149,7 @@ export default defineConfig({
   esbuild: {
     jsx: 'automatic',
   },
-  plugins: [workbenchWebVirtualStylesPlugin()],
+  plugins: [shellPrefetch(), workbenchWebVirtualStylesPlugin()],
   resolve: {
     alias: [
       { find: '@nocobase/client', replacement: path.join(__dirname, 'src/nocobase-compat.tsx') },
