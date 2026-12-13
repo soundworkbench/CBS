@@ -3,9 +3,12 @@ import { OntologyRoute } from '../../../../plugins/ontology-core/src/client/Onto
 import { usingHost } from '../../../../plugins/ontology-core/src/client/host-api';
 import { workbenchRegistry } from '../../../../plugins/workbench-shell/src/shared/browser-registry';
 import { useAPIClient } from '../nocobase-compat';
+import { useRuntimeConfig } from '../runtime-config';
 
-export default function PlatformView() {
+export default function PlatformView({ locale }: { locale?: string } = {}) {
   const apiClient = useAPIClient();
+  const runtimeConfig = useRuntimeConfig();
+  const effectiveLocale = locale ?? runtimeConfig.locale;
   const api = useMemo(
     () => usingHost(apiClient as never, () => workbenchRegistry.viewerV1?.getSnapshot() ?? null),
     [apiClient],
@@ -13,7 +16,7 @@ export default function PlatformView() {
 
   return (
     <div data-sw-view="platform">
-      <OntologyRoute api={api} />
+      <OntologyRoute api={api} locale={effectiveLocale} />
     </div>
   );
 }

@@ -64,3 +64,18 @@ it('renders the prefetched page on mount and refreshes it without reusing it for
   viewer = { viewerKey: 'two', signal: new AbortController().signal, isCurrent: () => true };
   expect(api.peek?.('listCrosswalk', JSON.stringify({ offset: 0 }))).toBeUndefined();
 });
+
+it('renders Chinese ontology workbench copy when runtime locale is zh-CN', async () => {
+  const api: WorkbenchApi = {
+    call: async <T,>(action: string) => {
+      if (action === 'session') return { actor: { id: 'u-1', roles: ['root', 'ontology_steward'] }, confirmationRequired: false } as T;
+      return { items: [], nextOffset: null } as T;
+    },
+  };
+  render(<MemoryRouter initialEntries={['/platform']}><OntologyRoute api={api} locale="zh-CN" /></MemoryRouter>);
+  expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('冲突审批队列');
+  expect(screen.getByRole('tab', { name: '冲突审批队列' })).toBeTruthy();
+  expect(screen.getByRole('tab', { name: '实体映射台账' })).toBeTruthy();
+  expect(screen.getByPlaceholderText('在当前页查找候选项')).toBeTruthy();
+  expect(await screen.findByText('没有符合筛选条件的冲突。')).toBeTruthy();
+});

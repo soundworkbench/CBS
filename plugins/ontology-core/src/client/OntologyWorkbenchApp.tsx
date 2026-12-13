@@ -24,18 +24,23 @@ import {
 } from './i18n';
 import styles from '@ontology/style';
 
-const inChinese = organization.locale === 'zh-CN';
-const words = ontologyWords(inChinese);
-const STATE_LABEL: Record<ConflictState, string> = stateLabels(inChinese);
-const ACTION_LABEL: Record<Transition, string> = actionLabels(inChinese);
+const defaultInChinese = organization.locale === 'zh-CN';
+type OntologyWords = ReturnType<typeof ontologyWords>;
 type Session = { actor: { id: string; roles: string[] }; confirmationRequired: boolean };
 const stateIcons = { new: Inbox, ack: ClipboardCheck, assigned: UserRoundCheck, resolved: CircleCheck };
-function failureMessage(error: unknown) {
-  const failure = requestError(error);
-  return { ...failure, message: inChinese ? words.requestFailed : failure.message };
+
+function resolveChinese(locale?: string): boolean {
+  return typeof locale === 'string' && locale.trim()
+    ? locale.trim().toLowerCase().startsWith('zh')
+    : defaultInChinese;
 }
 
-function useResource<T>(api: WorkbenchApi, action: string, query: object | null, refresh = 0) {
+function failureMessage(error: unknown, chinese: boolean, words: OntologyWords) {
+  const failure = requestError(error);
+  return { ...failure, message: chinese ? words.requestFailed : failure.message };
+}
+
+function useResource<T>(api: WorkbenchApi, action: string, query: object | null, refresh = 0, chinese = defaultInChinese) {
   const [result, setResult] = useState<{ key: string; data?: T; status?: number; error?: string }>();
   const input = query === null ? null : JSON.stringify(query);
   const key = action + ':' + refresh + ':' + input;
@@ -45,12 +50,12 @@ function useResource<T>(api: WorkbenchApi, action: string, query: object | null,
     api.call<T>(action, JSON.parse(input)).then(
       (data) => { if (current) setResult({ key, data }); },
       (error: unknown) => { if (current && !isRequestCancellation(error)) {
-        const failure = failureMessage(error);
+        const failure = failureMessage(error, chinese, ontologyWords(chinese));
         setResult({ key, status: failure.status, error: failure.message });
       } },
     );
     return () => { current = false; };
-  }, [api, action, input, key]);
+  }, [api, action, input, key, chinese]);
   if (input === null) return;
   if (result?.key === key) return result;
   const data = api.peek?.<T>(action, input);
@@ -81,14 +86,14 @@ function available(row: Conflict, session?: Session): Transition[] {
   return [];
 }
 
-function Pager({ offset, next, onChange, disabled = false }: {
-  offset: number; next: number | null; onChange: (offset: number) => void; disabled?: boolean;
+function Pager({ offset, next, onChange, disabled = false, words }: {
+  offset: number; next: number | null; onChange: (offset: number) => void; disabled?: boolean; words: OntologyWords;
 }) {
   return <WorkbenchPagination label={words.pager} previous={words.previous} next={words.next}
     pageSize={30} offset={offset} nextOffset={next} onChange={onChange} disabled={disabled} />;
 }
 
-function Evidence({ row }: { row: Conflict }) {
+function Evidence({ row, words }: { row: Conflict; words: OntologyWords }) {
   const entries = row.provenance_json.properties;
   const properties = Array.isArray(entries) ? entries.flatMap((entry) => {
     if (!entry || typeof entry !== 'object' || Array.isArray(entry) ||
@@ -100,7 +105,7 @@ function Evidence({ row }: { row: Conflict }) {
   return <>
     <section className="ont-section"><h3>{words.provenance}</h3>
       {properties.length ? <dl className="ont-properties">{propertyViews(properties).map((view) =>
-        <Property key={view.field} view={view} />)}</dl> : <p className="ont-muted">{words.noProvenance}</p>}
+        <Property key={view.field} view={view} words={words} />)}</dl> : <p className="ont-muted">{words.noProvenance}</p>}
       {!properties.length && Object.keys(row.provenance_json).length > 0 &&
         <details><summary>{words.sourcePayload}</summary><pre>{JSON.stringify(row.provenance_json, null, 2)}</pre></details>}
     </section>
@@ -118,7 +123,7 @@ function Evidence({ row }: { row: Conflict }) {
   </>;
 }
 
-function Property({ view }: { view: PropertyView }) {
+function Property({ view, words }: { view: PropertyView; words: OntologyWords }) {
   return <div><dt>{label(view.field)}</dt>
     <dd>
       {view.authoritative && <p><strong>{valueLabel(view.authoritative.value)}</strong>
@@ -130,7 +135,7 @@ function Property({ view }: { view: PropertyView }) {
   </div>;
 }
 
-export function AuditRows({ items, zh = inChinese, pagination }: {
+export function AuditRows({ items, zh = defaultInChinese, pagination }: {
   items: AuditEntry[]; zh?: boolean; pagination?: React.ReactNode;
 }) {
   const labels = ontologyWords(zh);
@@ -149,15 +154,19 @@ export function AuditRows({ items, zh = inChinese, pagination }: {
     ]} />;
 }
 
-function ReadFailure({ result, retry }: { result: { status?: number; error?: string }; retry(): void }) {
+function ReadFailure({ result, retry, chinese }: { result: { status?: number; error?: string }; retry(): void; chinese: boolean }) {
   if (!result.error) return null;
   return result.status === 403 ? <WorkbenchForbidden message={result.error} /> :
-    <WorkbenchError message={result.error} onRetry={retry} retryLabel={inChinese ? '重试' : 'Retry'} />;
+    <WorkbenchError message={result.error} onRetry={retry} retryLabel={chinese ? '重试' : 'Retry'} />;
 }
 
-export function OntologyWorkbenchApp({ api, initialTab = 'conflicts', initialUrn = '', initialEntity = '', navigateTab }: {
-  api: WorkbenchApi; initialTab?: Tab; initialUrn?: string; initialEntity?: string; navigateTab?(tab: Tab): void;
+export function OntologyWorkbenchApp({ api, initialTab = 'conflicts', initialUrn = '', initialEntity = '', navigateTab, locale }: {
+  api: WorkbenchApi; initialTab?: Tab; initialUrn?: string; initialEntity?: string; navigateTab?(tab: Tab): void; locale?: string;
 }) {
+  const inChinese = resolveChinese(locale);
+  const words = ontologyWords(inChinese);
+  const STATE_LABEL: Record<ConflictState, string> = stateLabels(inChinese);
+  const ACTION_LABEL: Record<Transition, string> = actionLabels(inChinese);
   const [localTab, setTab] = useState<Tab>(initialTab);
   const tab = navigateTab ? initialTab : localTab;
   const [facet, setFacet] = useState<ConflictState | ''>('');
@@ -182,14 +191,14 @@ export function OntologyWorkbenchApp({ api, initialTab = 'conflicts', initialUrn
 
   const [sessionRefresh, setSessionRefresh] = useState(0);
   const reload = () => setRefresh(value => value + 1);
-  const session = useResource<Session>(api, 'session', {}, sessionRefresh);
+  const session = useResource<Session>(api, 'session', {}, sessionRefresh, inChinese);
   const canAudit = session?.data?.actor.roles.some((role) => role !== 'ontology_integration');
   const conflictList = useResource<Page<Conflict>>(api, 'listConflicts', tab === 'conflicts'
-    ? { offset, ...(facet && { state: facet }), ...(kind && { conflict_kind: kind }) } : null, refresh);
+    ? { offset, ...(facet && { state: facet }), ...(kind && { conflict_kind: kind }) } : null, refresh, inChinese);
   const crosswalk = useResource<Page<Crosswalk>>(api, 'listCrosswalk', tab === 'crosswalk'
-    ? { offset, ...(urnFilter && { urn: urnFilter }), ...(entityFilter && { entity_id: entityFilter }) } : null, refresh);
+    ? { offset, ...(urnFilter && { urn: urnFilter }), ...(entityFilter && { entity_id: entityFilter }) } : null, refresh, inChinese);
   const audit = useResource<Page<AuditEntry>>(api, 'listAudit', tab === 'audit' ? { offset } :
-    tab === 'conflicts' && detailTab === 'audit' && selected ? { target_entity_id: selected.id, offset: detailOffset } : null, refresh);
+    tab === 'conflicts' && detailTab === 'audit' && selected ? { target_entity_id: selected.id, offset: detailOffset } : null, refresh, inChinese);
   const result = tab === 'conflicts' ? conflictList : tab === 'crosswalk' ? crosswalk : audit;
   const matchingRow = conflictList?.data?.items.find((row) => row.id === selected?.id);
   const selectedRow = walk.review?.row ?? matchingRow ?? selected;
@@ -250,7 +259,7 @@ export function OntologyWorkbenchApp({ api, initialTab = 'conflicts', initialUrn
       setRefresh((value) => value + 1);
     } catch (error) {
       if (viewer && !viewer.isCurrent()) return;
-      const failure = failureMessage(error);
+      const failure = failureMessage(error, inChinese, words);
       dispatch({ type: 'refused', ...failure, message: isRequestCancellation(error) ? words.couldNotVerify : failure.message });
       if (failure.status === 409) {
         setSelected(null);
@@ -267,7 +276,7 @@ export function OntologyWorkbenchApp({ api, initialTab = 'conflicts', initialUrn
   const query = candidate.trim().toLocaleLowerCase();
   const conflicts = conflictList?.data?.items.filter(row => !query ||
     [row.candidate_a_urn, row.candidate_b_urn].some(urn => urn.toLocaleLowerCase().includes(query))) ?? [];
-  const pager = result?.data && <Pager offset={offset} next={result.data.nextOffset} disabled={sending}
+  const pager = result?.data && <Pager offset={offset} next={result.data.nextOffset} disabled={sending} words={words}
     onChange={value => { setOffset(value); resetSelection(); }} />;
 
   return <section className="cry-ont-root" aria-label={words.title}>
@@ -280,7 +289,7 @@ export function OntologyWorkbenchApp({ api, initialTab = 'conflicts', initialUrn
       <WorkbenchPageHeader title={title} description={description} actions={
         <Button variant="outline" disabled={sending} onClick={reload}><RefreshCw size={16} aria-hidden />{words.refresh}</Button>
       } />
-      {session?.error && <ReadFailure result={session} retry={() => setSessionRefresh(value => value + 1)} />}
+      {session?.error && <ReadFailure result={session} retry={() => setSessionRefresh(value => value + 1)} chinese={inChinese} />}
       {tab !== 'audit' && <div className="ont-standalone-tabs">
         <WorkbenchTabs<Tab> label={words.views} disabled={sending} value={tab} onChange={openTab} items={[
           { key: 'conflicts', label: words.conflicts }, { key: 'crosswalk', label: words.crosswalk },
@@ -313,7 +322,7 @@ export function OntologyWorkbenchApp({ api, initialTab = 'conflicts', initialUrn
               actions={<Button type="submit">{words.search}</Button>} />
           </form>}
           {!result && <WorkbenchLoading message={words.loading} />}
-          {result?.error && <ReadFailure result={result} retry={reload} />}
+          {result?.error && <ReadFailure result={result} retry={reload} chinese={inChinese} />}
           {conflictList?.data && <WorkbenchDataTable label={words.conflicts} rows={conflicts}
             rowKey={row => row.id} selected={row => selectedRow?.id === row.id}
             empty={words.noConflicts} pagination={pager} columns={[
@@ -335,7 +344,7 @@ export function OntologyWorkbenchApp({ api, initialTab = 'conflicts', initialUrn
               { key: 'identity', header: words.identity, cell: row =>
                 <Badge variant="outline">{row.is_primary ? words.primary : words.alias}</Badge> },
             ]} />}
-          {tab === 'audit' && audit?.data && <AuditRows items={audit.data.items} pagination={pager} />}
+          {tab === 'audit' && audit?.data && <AuditRows items={audit.data.items} zh={inChinese} pagination={pager} />}
         </section>
         {((tab === 'conflicts' && (selectedRow || walk.message)) || (tab === 'crosswalk' && selectedUrn)) &&
         <aside className="sw-card ont-detail" aria-label={words.details} tabIndex={-1} ref={detail}>
@@ -357,10 +366,10 @@ export function OntologyWorkbenchApp({ api, initialTab = 'conflicts', initialUrn
             <p className="ont-candidate">{selectedRow.candidate_a_urn}<br />{selectedRow.candidate_b_urn}</p>
             <WorkbenchTabs<'evidence' | 'audit'> label={words.reviewDetails} value={detailTab} onChange={setDetailTab}
               items={[{ key: 'evidence', label: words.evidence }, ...(canAudit ? [{ key: 'audit' as const, label: words.audit }] : [])]} />
-            {detailTab === 'evidence' ? <Evidence row={selectedRow} /> : <>
-              {audit?.error ? <ReadFailure result={audit} retry={reload} /> :
-                audit?.data ? <AuditRows items={audit.data.items} pagination={
-                  <Pager offset={detailOffset} next={audit.data.nextOffset} onChange={setDetailOffset} />
+            {detailTab === 'evidence' ? <Evidence row={selectedRow} words={words} /> : <>
+              {audit?.error ? <ReadFailure result={audit} retry={reload} chinese={inChinese} /> :
+                audit?.data ? <AuditRows items={audit.data.items} zh={inChinese} pagination={
+                  <Pager offset={detailOffset} next={audit.data.nextOffset} onChange={setDetailOffset} words={words} />
                 } /> : <WorkbenchLoading message={words.loading} />}
             </>}
             {selectedRow.decision_action && <p className="ont-muted">

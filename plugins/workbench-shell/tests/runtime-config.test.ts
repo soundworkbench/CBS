@@ -318,4 +318,32 @@ describe('runtimeConfig loader & endpoint', () => {
     const postCtx = { ...ctx, request: { method: 'POST' } };
     await expect(getActions().runtimeConfig!(postCtx, async () => undefined)).rejects.toMatchObject({ status: 405 });
   });
+
+  it('validates domain overrides containing displayTitle and platform domain without degrading', () => {
+    const dir = createTempDir();
+    const cfg = {
+      schemaVersion: '1.0.0',
+      organizationId: 'demo-zh',
+      brandName: 'Demo Workbench',
+      shortName: 'Demo',
+      locale: 'zh-CN',
+      theme: { preset: 'default', cssVars: { '--primary': '#0f766e' } },
+      domains: {
+        hub: { displayTitle: '经营工作台', shortName: '经营', order: 0, enabled: true },
+        planning: { displayTitle: '规划工作台', shortName: '规划', order: 1, enabled: true },
+        insights: { displayTitle: '洞察工作台', shortName: '洞察', order: 2, enabled: true },
+        rd: { displayTitle: '研发工作台', shortName: '研发', order: 3, enabled: true },
+        platform: { displayTitle: '数智底座', shortName: '数智底座', order: 4, enabled: true },
+      },
+      landingByRole: { root: '/hub' },
+      assets: { staticBaseUrl: '', manifest: [], mounts: {} },
+    };
+    writeFileSync(path.join(dir, 'runtime-config.json'), JSON.stringify(cfg));
+
+    const loaded = loadRuntimeConfig({ WORKBENCH_ORG_CONFIG_DIR: dir });
+    expect(loaded.organizationId).toBe('demo-zh');
+    expect(loaded.domains.hub?.displayTitle).toBe('经营工作台');
+    expect(loaded.domains.platform?.displayTitle).toBe('数智底座');
+    expect(loaded.domains.platform?.shortName).toBe('数智底座');
+  });
 });
