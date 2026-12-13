@@ -3,9 +3,10 @@ import {
   shellPendingSummarySchema,
   shellSearchResultSchema,
   type WorkbenchRegistration,
-  type ShellBootstrap,
 } from '../../../../workbench-shell/src/shared/registration.js';
 import { hubWorkbenchRegistration } from '../../shared/shell-registration.js';
+import { prefetchHub } from './viewer.js';
+import { isRequestCancellation } from '@soundworkbench/workbench-kit';
 import { watchRead } from './watch-read.js';
 
 const requests = new Map<string, AbortController>();
@@ -25,10 +26,11 @@ async function readForShell<T>(
   const { check, release } = watchRead(controller);
   try {
     signal.throwIfAborted();
-    const { data } = await client.request({ url, method: 'GET', params, signal }).catch(error => {
+    const { data } = await client.request({ url, method: 'GET', params, signal, skipNotify: true }).catch(error => {
       check();
       signal.throwIfAborted();
-      throw error;
+      if (isRequestCancellation(error)) throw new DOMException('请求已取消', 'AbortError');
+      throw new Error('工作台数据读取失败，请稍后重试。');
     });
     check();
     signal.throwIfAborted();
@@ -44,6 +46,7 @@ export function clientHubRegistration(client: APIClientLike | undefined): Workbe
 
   return {
     ...hubWorkbenchRegistration,
+    prefetch: prefetchHub,
     async searchAdapter(q) {
       return readForShell(client, 'hubWorkbench:shellSearch', data => shellSearchResultSchema.array().max(30).parse(data), { q });
     },
@@ -51,15 +54,4 @@ export function clientHubRegistration(client: APIClientLike | undefined): Workbe
       return readForShell(client, 'hubWorkbench:shellPending', data => shellPendingSummarySchema.parse(data));
     },
   };
-}
-
-// The browser registry describes plugin capabilities, not the signed-in
-// member's navigation. Only the active shell's bootstrap can confirm ownership.
-export async function shellOwnsHubNavigation(client: APIClientLike, signal: AbortSignal) {
-  const { data } = await client.request<ShellBootstrap | { data: ShellBootstrap }>({
-    url: 'workbenchShell:bootstrap', method: 'GET', signal,
-  });
-  const bootstrap = 'data' in data ? data.data : data;
-  const hub = bootstrap.domains?.find(domain => domain.id === 'hub' && domain.basePath === '/hub');
-  return Boolean(hub?.menus?.length && (hub.settings?.length || hub.menus.some(menu => menu.children?.length)));
 }

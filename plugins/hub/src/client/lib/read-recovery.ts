@@ -1,8 +1,9 @@
+import { isRequestCancellation } from '@soundworkbench/workbench-kit';
 import { captureRead } from './page-identity.js';
 import { HubReadError } from './api.js';
 
 const DELAYS = [1000, 2000, 4000];
-export type ReadPhase = 'loading' | 'waiting' | 'ready' | 'failed' | 'forbidden';
+export type ReadPhase = 'loading' | 'waiting' | 'ready' | 'failed' | 'forbidden' | 'canceled';
 
 function transient(error: unknown) {
   if (error instanceof HubReadError) return [502, 503, 504].includes(error.status);
@@ -61,7 +62,7 @@ export function createRead<T>(
   function start(reason: 'initial' | 'background' | 'retry' | 'refresh') {
     if (!active() || phase === 'forbidden') return;
     if (reason === 'background' && (phase !== 'ready' || Date.now() - lastSuccess < 120_000)) return;
-    if (reason === 'retry' && phase !== 'failed') return;
+    if (reason === 'retry' && phase !== 'failed' && phase !== 'canceled') return;
     if (reason === 'initial' && budget.terminal) {
       setPhase(budget.terminal);
       return;
@@ -116,7 +117,11 @@ export function createRead<T>(
         value = await load(refresh, controller.signal);
       } catch (error) {
         if (!valid()) return;
-        if (error instanceof HubReadError && error.status === 401) {
+        if (isRequestCancellation(error)) {
+          budget.attempts = previous;
+          current = undefined;
+          setPhase(lastSuccess ? 'ready' : 'canceled');
+        } else if (error instanceof HubReadError && error.status === 401) {
           unauthorized(error.accessMode);
         } else if (error instanceof HubReadError && error.status === 403) {
           budget.terminal = 'forbidden';
@@ -146,7 +151,7 @@ export function createRead<T>(
   function changePage() {
     if (!current || phase !== 'loading' || !active()) return;
     cancel();
-    if (manualRefresh) setPhase('failed');
+    if (manualRefresh) setPhase(lastSuccess ? 'ready' : 'canceled');
     else start('initial');
   }
 

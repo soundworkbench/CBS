@@ -22,6 +22,10 @@ export const hubWorkbenchRegistration = workbenchDomainSchema.parse({
 // When the old shell initializes first its strict schema rejects these two
 // extensions before publishing. Conflicts and all other errors must propagate.
 export function registerHub(registry: WorkbenchRegistry, registration: WorkbenchRegistration = hubWorkbenchRegistration) {
+  if (!registry.supportsPrefetch && registration.prefetch) {
+    const { prefetch, ...legacy } = registration;
+    registration = legacy;
+  }
   try {
     return registry.register(registration);
   } catch (error) {

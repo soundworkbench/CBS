@@ -1,7 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import type { AuthUser, BuildOverviewResponse, HubSummaryResponse } from '../../shared/types.js';
+import type { BuildOverviewResponse, HubSummaryResponse } from '../../shared/types.js';
 import { formatClockTime } from '../components/MetricBadge.js';
-import { fetchAuthMe, fetchBuildOverview, fetchHubSummary, postLogout } from './api.js';
+import { isRequestCancellation } from '@soundworkbench/workbench-kit';
+import { catalog, clearViewer, currentViewer, progress, type HubViewer } from './viewer.js';
+import { fetchAuthMe, postLogout } from './api.js';
 import { documentActivation, enterHub, checkHubPath, exitHubVisit, isCurrentVisit, ownsVisit, type HubVisit } from './hub-visit.js';
 import { captureLogout, currentProfile, sessionEpoch } from './nocobase-api.js';
 import { cancelShellReads } from './shell-adapters.js';
@@ -10,17 +12,17 @@ import { useDisplayCheck } from './use-display-check.js';
 import { createRead, type ReadPhase } from './read-recovery.js';
 
 type AuthState =
-  | { status: 'loading' | 'waiting' | 'failed' | 'forbidden' }
-  | { status: 'authenticated'; user: AuthUser }
+  | { status: 'loading' | 'waiting' | 'failed' | 'forbidden' | 'canceled' }
+  | { status: 'authenticated' }
   | { status: 'unauthenticated'; accessMode?: string };
 
 export type DataKey = 'summary' | 'build';
 const useLifetime = typeof window === 'undefined' ? useEffect : useLayoutEffect;
 
-export function useHubData(hostRoute: boolean, disabled: boolean, hostUserId?: string | number, page?: string) {
-  const [authState, setAuthState] = useState<AuthState>({ status: 'loading' });
-  const [summary, setSummary] = useState<HubSummaryResponse | null>(null);
-  const [buildData, setBuildData] = useState<BuildOverviewResponse | null>(null);
+export function useHubData(hostRoute: boolean, disabled: boolean, hostUserId?: string | number, page?: string, viewer: HubViewer | null = null) {
+  const [authState, setAuthState] = useState<AuthState>({ status: viewer ? 'authenticated' : 'loading' });
+  const [summary, setSummary] = useState<HubSummaryResponse | null>(() => viewer && catalog.peek(viewer) || null);
+  const [buildData, setBuildData] = useState<BuildOverviewResponse | null>(() => viewer && progress.peek(viewer) || null);
   const [summaryPhase, setSummaryPhase] = useState<ReadPhase>('loading');
   const [buildPhase, setBuildPhase] = useState<ReadPhase>('loading');
   const [justUpdatedAt, setJustUpdatedAt] = useState<string | null>(null);
@@ -32,7 +34,7 @@ export function useHubData(hostRoute: boolean, disabled: boolean, hostUserId?: s
   const ownsWorkspace = useRef<() => boolean>();
   const [checks, setChecks] = useState<Partial<Record<DataKey | 'session', () => boolean>>>({});
   const displayAllowed = useDisplayCheck(() =>
-    (ownsWorkspace.current?.() ?? true) && Object.values(checks).every(check => check()), owner);
+    (!viewer || currentViewer() === viewer) && (ownsWorkspace.current?.() ?? true) && Object.values(checks).every(check => check()), owner);
   function bind(key: DataKey | 'session', check: () => boolean) {
     setChecks(previous => ({ ...previous, [key]: check }));
   }
@@ -61,7 +63,7 @@ export function useHubData(hostRoute: boolean, disabled: boolean, hostUserId?: s
     let toast: number | undefined;
     const mounted = () => !disposed && (!hostRoute || isCurrentVisit(visit));
     visit.profile ??= currentProfile() ?? undefined;
-    const owns = () => activation === documentActivation() && (!hostRoute || isCurrentVisit(visit)) &&
+    const owns = () => (!viewer || currentViewer() === viewer) && activation === documentActivation() && (!hostRoute || isCurrentVisit(visit)) &&
       visit.identity != null && visit.identity === pageIdentity() && ownsVisit(visit);
     ownsWorkspace.current = owns;
     const active = () => !disposed && owns();
@@ -81,6 +83,7 @@ export function useHubData(hostRoute: boolean, disabled: boolean, hostUserId?: s
     }
 
     function unauthorized(accessMode?: string) {
+      if (viewer) clearViewer(viewer);
       visit.unauthorized = { accessMode };
       stop();
       setSummary(null);
@@ -90,7 +93,7 @@ export function useHubData(hostRoute: boolean, disabled: boolean, hostUserId?: s
     }
 
     const reads = {
-      summary: createRead(fetchHubSummary, (data, initial, check) => {
+      summary: createRead((refresh, signal) => catalog.read(viewer, refresh, signal), (data, initial, check) => {
         bind('summary', check);
         setSummary(data);
         if (!initial) {
@@ -105,7 +108,7 @@ export function useHubData(hostRoute: boolean, disabled: boolean, hostUserId?: s
         }
         setSummaryPhase(phase);
       }, unauthorized, active, visit.summary),
-      build: createRead(fetchBuildOverview, (data, _, check) => {
+      build: createRead((refresh, signal) => progress.read(viewer, refresh, signal), (data, _, check) => {
         bind('build', check);
         setBuildData(data);
       }, (phase) => {
@@ -114,13 +117,17 @@ export function useHubData(hostRoute: boolean, disabled: boolean, hostUserId?: s
       }, unauthorized, active, visit.build),
     };
 
-    const session = createRead((_, signal) => fetchAuthMe(signal), ({ user }, _, check) => {
-      bind('session', check);
-      setAuthState({ status: 'authenticated', user });
+    function startData() {
       reads.summary.start('initial');
       reads.build.start('initial');
       poll = window.setInterval(background, 300_000);
       document.addEventListener('visibilitychange', background);
+    }
+
+    const session = createRead((_, signal) => fetchAuthMe(signal), (_, initial, check) => {
+      bind('session', check);
+      setAuthState({ status: 'authenticated' });
+      startData();
     }, (phase) => {
       if (phase !== 'ready') setAuthState({ status: phase });
       if (phase === 'forbidden') stop();
@@ -172,11 +179,12 @@ export function useHubData(hostRoute: boolean, disabled: boolean, hostUserId?: s
             setLogoutFailed(true);
             return;
           }
+          if (viewer) clearViewer(viewer);
           if (!mounted()) return;
           leavePage();
           redirect(result.logoutUrl || '/');
-        } catch {
-          if (active()) setLogoutFailed(true);
+        } catch (error) {
+          if (active() && !isRequestCancellation(error)) setLogoutFailed(true);
         } finally {
           signingOut = undefined;
         }
@@ -187,7 +195,8 @@ export function useHubData(hostRoute: boolean, disabled: boolean, hostUserId?: s
     if (visit.unauthorized) unauthorized(visit.unauthorized.accessMode);
     else {
       window.addEventListener('online', online);
-      session.start('initial');
+      if (viewer) startData();
+      else session.start('initial');
     }
     return () => {
       window.removeEventListener('pagehide', leavePage);
@@ -195,7 +204,7 @@ export function useHubData(hostRoute: boolean, disabled: boolean, hostUserId?: s
       if (hostRoute) checkHubPath();
       stop();
     };
-  }, [disabled, hostRoute]);
+  }, [disabled, hostRoute, viewer]);
 
   useLifetime(() => {
     if (!displayAllowed) actions.current?.stop();

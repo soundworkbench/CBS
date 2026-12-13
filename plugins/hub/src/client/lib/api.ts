@@ -1,3 +1,6 @@
+import { z } from 'zod';
+import { directory } from '../../shared/directory.js';
+import { scanForPii } from '../../shared/privacy.js';
 import { hubFetch, HubReadError } from './nocobase-api.js';
 export { HubReadError } from './nocobase-api.js';
 import type { AuthMeResponse, HubSummaryResponse, BuildOverviewResponse } from '../../shared/types.js';
@@ -38,7 +41,20 @@ export async function postLogout(signal?: AbortSignal): Promise<{ ok: boolean; l
   return (await res.json()) as { ok: boolean; logoutUrl?: string };
 }
 
-export const fetchHubSummary = (refresh = false, signal?: AbortSignal) =>
-  read<HubSummaryResponse>(refresh ? "/api/hub/summary?refresh=1" : "/api/hub/summary", signal);
-export const fetchBuildOverview = (refresh = false, signal?: AbortSignal) =>
-  read<BuildOverviewResponse>(refresh ? "/api/hub/build?refresh=1" : "/api/hub/build", signal);
+const overview = z.object({
+  stages: z.record(z.string().regex(/^[a-z][a-z0-9-]{0,95}$/), z.string().trim().min(1).max(40)),
+}).strict();
+
+export async function fetchHubSummary(refresh = false, signal?: AbortSignal): Promise<HubSummaryResponse> {
+  const data = await read<HubSummaryResponse>(refresh ? '/api/hub/summary?refresh=1' : '/api/hub/summary', signal);
+  const entries = directory(data.entries);
+  if (scanForPii(entries).length) throw new HubReadError(0);
+  return { entries };
+}
+
+export async function fetchBuildOverview(refresh = false, signal?: AbortSignal): Promise<BuildOverviewResponse> {
+  const data = await read<unknown>(refresh ? '/api/hub/build?refresh=1' : '/api/hub/build', signal);
+  const result = overview.parse(data);
+  if (scanForPii(result.stages).length) throw new HubReadError(0);
+  return result;
+}
