@@ -11,7 +11,7 @@ import { McpCredentials } from './panels/McpCredentials';
 import { TechTreePanel } from './panels/TechTree';
 import { WorkbenchPageHeader, Select, EmptyState, Alert, WorkbenchDataTable, WorkbenchPageShell } from '@soundworkbench/workbench-kit';
 import { ArchitecturePanel, AnnualWorkspace, BudgetPanel, MarketsPanel, ProductsPanel, TargetsPanel } from './chunks';
-import { planningAccess, useViewer } from './viewer';
+import { planningAccess, useViewer, warmPlanningMenus } from './viewer';
 import { usePlanningShell } from './shell-layout';
 
 export interface Location { pathname: string; search: string; hash: string }
@@ -94,6 +94,9 @@ export function PlanningWorkbenchView({ client, location, navigate }: {
   const [session, setSession] = useState({ api, revision: 0 });
   if (session.api !== api) setSession({ api, revision: session.revision + 1 });
   React.useEffect(installPlanningStyles, []);
+  React.useEffect(() => {
+    if (viewer && planningAccess(viewer)) return warmPlanningMenus(client, viewer);
+  }, [client, viewer]);
   const destination = planningDestination(location.pathname, location.search, location.hash);
   const path = destination.split(/[?#]/, 1)[0];
   const annual = path.startsWith(annualPath + '/');
