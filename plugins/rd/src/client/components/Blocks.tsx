@@ -88,7 +88,7 @@ export function RdRoadmapBlock() {
   }, []);
 
   const content = (
-    <div className="sw-rd-root cry-rd-root sw-rd-block cry-rd-block">
+    <div className="sw-workbench-root sw-rd-root cry-rd-root sw-rd-block cry-rd-block" data-theme={theme}>
       <div className="cs-app sw-rd-block-shell cry-rd-block-shell" data-theme={theme}>
         <div className="ops-main">
           <main className="ops-content">
@@ -194,7 +194,7 @@ export function RdFlowBlock() {
   const workflow = snapshot && projectId ? snapshot.workflows[projectId] : undefined;
 
   const content = (
-    <div className="sw-rd-root cry-rd-root sw-rd-block cry-rd-block">
+    <div className="sw-workbench-root sw-rd-root cry-rd-root sw-rd-block cry-rd-block" data-theme={theme}>
       <div className="cs-app sw-rd-block-shell cry-rd-block-shell" data-theme={theme}>
         <div className="ops-main">
           <header className="ops-topbar">
@@ -281,7 +281,7 @@ export function RdPlmBlock() {
   }, []);
 
   const content = (
-    <div className="sw-rd-root cry-rd-root sw-rd-block cry-rd-block">
+    <div className="sw-workbench-root sw-rd-root cry-rd-root sw-rd-block cry-rd-block" data-theme={theme}>
       <div className="cs-app sw-rd-block-shell cry-rd-block-shell" data-theme={theme}>
         <div className="ops-main">
           <PlmView
@@ -331,7 +331,7 @@ export function RdPlanningBlock() {
   }, []);
 
   const content = (
-    <div className="sw-rd-root cry-rd-root sw-rd-block cry-rd-block">
+    <div className="sw-workbench-root sw-rd-root cry-rd-root sw-rd-block cry-rd-block" data-theme={theme}>
       <div className="cs-app sw-rd-block-shell cry-rd-block-shell" data-theme={theme}>
         <div className="ops-main">
           <header className="ops-topbar">

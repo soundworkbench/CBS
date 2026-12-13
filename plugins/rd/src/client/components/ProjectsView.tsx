@@ -1,3 +1,4 @@
+import { StandaloneHeading } from './WorkbenchPage';
 import { TabList } from '../ui/TabList';
 import React, { useId, useLayoutEffect, useRef } from 'react';
 import type { RdProject, RoadmapItem } from '../../shared/types.js';
@@ -57,6 +58,16 @@ export function ProjectsView(props: ProjectsViewProps) {
     onOpenCreateProject,
   } = props;
 
+  const createAction = onOpenCreateProject && (
+    <button
+      type="button"
+      className="cs-btn cs-btn--primary"
+      data-ipd-create-project="true"
+      onClick={onOpenCreateProject}
+    >
+      + 新建原生项目
+    </button>
+  );
   const tabsId = useId();
   const rmScrollRef = useRef<HTMLDivElement | null>(null);
   const rmPill = useHorizontalGlide(`${projTab}:${rmLevel}`, '.cs-tab-pill[data-state="active"]');
@@ -93,6 +104,7 @@ export function ProjectsView(props: ProjectsViewProps) {
 
   return (
     <>
+      <StandaloneHeading title="研发项目" />
       <TabList aria-label="研发项目视图" data-variant="pill">
         {(['roadmap', 'list'] as const).map(tab => (
           <button
@@ -111,53 +123,42 @@ export function ProjectsView(props: ProjectsViewProps) {
         ))}
       </TabList>
 
-      <section className="cs-sheet-panel" role="tabpanel" id={`${tabsId}-panel`} aria-labelledby={`${tabsId}-${projTab}`}>
-        {(projTab === 'roadmap' || onOpenCreateProject) && (
+      <section className="cs-sheet-panel border-border" role="tabpanel" id={`${tabsId}-panel`} aria-labelledby={`${tabsId}-${projTab}`}>
+        {projTab === 'roadmap' && (
           <div className="rd-project-tools rd-project-toolbar">
-            {projTab === 'roadmap' && (
-              <div className="cs-tabs-pill" ref={rmPill.containerRef}>
-                {rmPill.rect.ready && (
-                  <i
-                    className="cs-tab-pill-thumb"
-                    aria-hidden="true"
-                    style={{
-                      transform: `translate3d(${rmPill.rect.left}px, 0, 0) scaleX(${rmPill.rect.width / 100})`,
-                    }}
-                  />
-                )}
-                <button
-                  type="button"
-                  className="cs-tab-pill"
-                  data-rmlv="ALL"
-                  data-state={rmLevel === 'ALL' ? 'active' : 'inactive'}
-                  onClick={() => onChangeRmLevel('ALL')}
-                >
-                  全部 <span aria-label={`${roadmap.length} 款`}>{roadmap.length}</span>
-                </button>
-                <button
-                  type="button"
-                  className="cs-tab-pill"
-                  data-rmlv="公司级"
-                  data-state={rmLevel === '公司级' ? 'active' : 'inactive'}
-                  onClick={() => onChangeRmLevel('公司级')}
-                >
-                  公司级重点
-                </button>
-              </div>
-            )}
-            {projTab === 'roadmap' && !isMobileCompact && (
-              <button type="button" className="cs-btn cs-btn--secondary" onClick={goToToday}>回到今天</button>
-            )}
-            {onOpenCreateProject && (
+            <div className="cs-tabs-pill" ref={rmPill.containerRef}>
+              {rmPill.rect.ready && (
+                <i
+                  className="cs-tab-pill-thumb"
+                  aria-hidden="true"
+                  style={{
+                    transform: `translate3d(${rmPill.rect.left}px, 0, 0) scaleX(${rmPill.rect.width / 100})`,
+                  }}
+                />
+              )}
               <button
                 type="button"
-                className="cs-btn cs-btn--primary"
-                data-ipd-create-project="true"
-                onClick={onOpenCreateProject}
+                className="cs-tab-pill"
+                data-rmlv="ALL"
+                data-state={rmLevel === 'ALL' ? 'active' : 'inactive'}
+                onClick={() => onChangeRmLevel('ALL')}
               >
-                + 新建原生项目
+                全部 <span aria-label={`${roadmap.length} 款`}>{roadmap.length}</span>
               </button>
+              <button
+                type="button"
+                className="cs-tab-pill"
+                data-rmlv="公司级"
+                data-state={rmLevel === '公司级' ? 'active' : 'inactive'}
+                onClick={() => onChangeRmLevel('公司级')}
+              >
+                公司级重点
+              </button>
+            </div>
+            {!isMobileCompact && (
+              <button type="button" className="cs-btn cs-btn--secondary" onClick={goToToday}>回到今天</button>
             )}
+            {createAction}
           </div>
         )}
         {projTab === 'roadmap' ? (
@@ -249,7 +250,7 @@ export function ProjectsView(props: ProjectsViewProps) {
                         <div className="rm-track" style={{ height: laneH, background: 'none' }}>
                           {timeline.months.slice(1).map((month) => (
                             <span key={month.label} aria-hidden="true" style={{
-                              position: 'absolute', insetBlock: 0, left: month.left - 1, borderLeft: '1px solid var(--cs-divider)',
+                              position: 'absolute', insetBlock: 0, left: month.left - 1, borderLeft: '1px solid var(--border)',
                             }} />
                           ))}
                           <div className="rm-today-line" style={{ left: timeline.todayLeft }} />
@@ -327,6 +328,7 @@ export function ProjectsView(props: ProjectsViewProps) {
           )
         ) : (
           <ProjectsListPanel
+            createAction={createAction}
             projects={projects}
             projTab={projTab}
             ovLine={ovLine}

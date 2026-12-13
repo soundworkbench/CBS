@@ -464,7 +464,7 @@ describe('研发工作台搜索与导航', () => {
       expect(buttons.map((button) => button.textContent)).toEqual(['上市计划', '卖点与竞争', '销售工具包', '样板与复盘']);
       expect(host.querySelectorAll('.rd-nav-sublist svg')).toHaveLength(0);
       expect(host.querySelectorAll('[data-nav-group] svg:not(.rd-nav-chevron)')).toHaveLength(4);
-      expect(SCOPED_PLUGIN_OVERRIDES_CSS).toContain('--rd-nav-selection: var(--cs-brand-50)');
+      expect(SCOPED_PLUGIN_OVERRIDES_CSS).toContain('--rd-nav-selection: var(--accent)');
       expect(SCOPED_PLUGIN_OVERRIDES_CSS).toMatch(/:is\(\[aria-current="page"\], \[data-active="true"\]\)\s*\{\s*background: var\(--rd-nav-selection\)/);
       expect(host.querySelector('[aria-current="page"]')?.getAttribute('data-nav-id')).toBe('gtm-launch');
       const group = host.querySelector<HTMLButtonElement>('[data-nav-group="gtm"]')!;

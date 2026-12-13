@@ -1,3 +1,5 @@
+import { PlmServerTable } from '../PlmServerTable';
+import { WorkbenchDataTableToolbar } from '@soundworkbench/workbench-kit/patterns';
 import { RdSelect } from '../../ui/RdSelect';
 import React from 'react';
 import { is3dViewableFileName } from '../viewer3d/fileTypes';
@@ -16,6 +18,9 @@ import {
 } from './vaultShared.js';
 
 export interface VaultFilesTableProps {
+  searchQuery?: string;
+  onSearchChange?: (query: string) => void;
+  actions?: React.ReactNode;
   loading: boolean;
   errorMsg?: string | null;
   onRetry?: () => void;
@@ -55,6 +60,9 @@ function formatCount(n: number): string {
 }
 
 export function VaultFilesTable({
+  searchQuery = '',
+  onSearchChange,
+  actions,
   loading,
   errorMsg = null,
   onRetry,
@@ -97,8 +105,12 @@ export function VaultFilesTable({
 
   return (
     <div data-plm-vault-files="true">
-      <div className="plm-bar">
-        <div className="plm-bar-left" style={{ flexWrap: 'wrap', gap: 8 }}>
+      <WorkbenchDataTableToolbar
+        search={onSearchChange && {
+          id: 'plmVaultSearch', 'aria-label': '搜索图档与外发仓', placeholder: '搜索受控文件或料号…',
+          value: searchQuery, onChange: event => onSearchChange(event.target.value),
+        }}
+        filters={<>
           <RdSelect
             className="cs-select"
             aria-label="按文件类别筛选"
@@ -121,13 +133,39 @@ export function VaultFilesTable({
               { value: '已作废', label: '已作废' },
             ]}
           />
-        </div>
-        <div className="plm-bar-right">
-          <span className="plm-meta-line" data-plm-vault-total-count="true">
-            共 <strong>{formatCount(resolvedTotal)}</strong> 份受控文件
-          </span>
-        </div>
-      </div>
+        </>}
+        actions={actions}
+        summary={<span data-plm-vault-total-count="true">
+          共 <strong>{formatCount(resolvedTotal)}</strong> 份受控文件
+          {resolvedTotal > 0 && ` · 当前第 ${formatCount(pageStart)}–${formatCount(pageEnd)} 条`}
+        </span>}
+        pagination={
+          <div className="plm-pagination-controls" data-plm-vault-pagination="true">
+            <span>每页 {pageSize} 条</span>
+            <button
+              type="button"
+              className="cs-btn cs-btn--secondary plm-btn-sm"
+              data-plm-vault-page-prev="true"
+              disabled={currentPage <= 1 || loading || !onPrevPage}
+              onClick={onPrevPage}
+            >
+              上一页
+            </button>
+            <span className="plm-pagination-page" data-plm-vault-page-info="true">
+              第 {formatCount(currentPage)} / {formatCount(resolvedTotalPages)} 页
+            </span>
+            <button
+              type="button"
+              className="cs-btn cs-btn--secondary plm-btn-sm"
+              data-plm-vault-page-next="true"
+              disabled={currentPage >= resolvedTotalPages || loading || !onNextPage}
+              onClick={onNextPage}
+            >
+              下一页
+            </button>
+          </div>
+        }
+      />
 
       {errorMsg && (
         <div
@@ -188,268 +226,204 @@ export function VaultFilesTable({
         </div>
       )}
 
-      <div className="cs-table-wrap">
-        <table className="cs-table" data-plm-table="vault-files">
-          <thead>
-            <tr>
-              <th>受控文件 / 类别</th>
-              <th>归属 SAP 料号</th>
-              <th>版本 / 大小</th>
-              <th>SHA-256 摘要</th>
-              <th>受控状态</th>
-              <th>操作</th>
-            </tr>
-          </thead>
-          <tbody>
-            {loading && filteredFiles.length === 0 ? (
-              <tr>
-                <td colSpan={6} className="plm-empty">
-                  正在加载受控电子仓…
-                </td>
-              </tr>
-            ) : filteredFiles.length === 0 ? (
-              <tr>
-                <td colSpan={6} className="plm-empty">
-                  当前筛选条件下暂无受控文件
-                </td>
-              </tr>
-            ) : (
-              filteredFiles.map((f) => {
-                const isBusy = busyFileId === f.fileId;
-                const previewable = isPreviewableFile(f);
-                const viewable3d = is3dViewableFileName(f.fileName);
-                const isExpanded = expandedHistoryFileId === f.fileId;
-                const historyData = historyMap[f.docMasterId];
-                const loadingHist = historyLoadingMaster === f.docMasterId;
-
-                return (
-                  <React.Fragment key={f.fileId}>
-                    <tr data-plm-vault-row={f.fileId}>
-                      <td>
-                        <div className="plm-file-cell">
-                          <span className="plm-file-name">
-                            {f.sapCode === 'DEMO-3D-SAMPLE' && (
-                              <span
-                                className="cs-badge cs-badge--info"
-                                style={{ marginRight: 6, fontSize: 11 }}
-                              >
-                                演示样件
-                              </span>
-                            )}
-                            {f.fileName}
-                          </span>
-                          <span className="plm-file-sub">
-                            <span>{VAULT_CATEGORY_LABELS[f.fileCategory] ?? f.fileCategory}</span>
-                            <span>·</span>
-                            <span>{f.cadTool || '通用文档'}</span>
-                            <span>·</span>
-                            <span className="plm-code" style={{ fontSize: 11 }}>
-                              {f.docMasterId}
+      <PlmServerTable<PlmVaultFile>
+        name="vault-files" label="受控电子仓文件" rows={filteredFiles} rowKey={file => file.fileId}
+        loading={loading} empty={loading ? '正在加载受控电子仓…' : '当前筛选条件下暂无受控文件'}
+        columns={[
+          { key: 'fileName', header: '受控文件 / 类别', cell: f => (
+            <div className="plm-file-cell">
+              <span className="plm-file-name">
+                {f.sapCode === 'DEMO-3D-SAMPLE' && (
+                  <span
+                    className="cs-badge cs-badge--info"
+                    style={{ marginRight: 6, fontSize: 11 }}
+                  >
+                    演示样件
+                  </span>
+                )}
+                {f.fileName}
+              </span>
+              <span className="plm-file-sub">
+                <span>{VAULT_CATEGORY_LABELS[f.fileCategory] ?? f.fileCategory}</span>
+                <span>·</span>
+                <span>{f.cadTool || '通用文档'}</span>
+                <span>·</span>
+                <span className="plm-code" style={{ fontSize: 11 }}>
+                  {f.docMasterId}
+                </span>
+              </span>
+              {f.note && (
+                <small
+                  className="plm-muted"
+                  style={{ display: 'block', marginTop: 2, fontSize: 11.5 }}
+                  title={f.note}
+                >
+                  {f.note}
+                </small>
+              )}
+            </div>
+          ) },
+          { key: 'sapCode', header: '归属 SAP 料号', cell: f => (
+            <span className="plm-code">{f.sapCode}</span>
+          ) },
+          { key: 'version', header: '版本 / 大小', cell: f => <>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+              <span className="plm-rev">{f.version}</span>
+              <button
+                type="button"
+                className="cs-btn cs-btn--secondary plm-btn-xs"
+                aria-expanded={expandedHistoryFileId === f.fileId}
+                data-plm-vault-history-btn={f.fileId}
+                onClick={() => onToggleHistory(f.fileId, f.docMasterId)}
+              >
+                {expandedHistoryFileId === f.fileId ? '收起版本' : '历史版本'}
+              </button>
+            </div>
+            <small className="plm-muted" style={{ display: 'block', marginTop: 2 }}>
+              {formatBytes(f.sizeBytes)}
+              {!f.isLatest && f.supersededByFileId ? ' · 已替代' : ''}
+              {f.ecnNo ? ` · ${f.ecnNo}` : ''}
+            </small>
+          </> },
+          { key: 'sha256', header: 'SHA-256 摘要', cell: f => (
+            <span className="plm-code" style={{ fontSize: 11 }} title={f.sha256}>
+              {f.sha256 ? `${f.sha256.slice(0, 12)}…` : '—'}
+            </span>
+          ) },
+          { key: 'lifecycle', header: '受控状态', cell: f => renderVaultLifecycleBadge(f.lifecycle) },
+          { key: 'actions', header: '操作', cell: f => (
+            <div className="plm-row-actions">
+              {is3dViewableFileName(f.fileName) && onOpen3dViewer && (
+                <button
+                  type="button"
+                  className="cs-btn cs-btn--primary plm-btn-xs"
+                  data-plm-3d-open={f.fileId}
+                  onClick={() => onOpen3dViewer(f)}
+                >
+                  3D 看图
+                </button>
+              )}
+              {isPreviewableFile(f) && (
+                <button
+                  type="button"
+                  className="cs-btn cs-btn--secondary plm-btn-xs"
+                  data-plm-drawer-trigger="true"
+                  onClick={() => onOpenPreviewDrawer(f)}
+                >
+                  预览
+                </button>
+              )}
+              <button
+                type="button"
+                className="cs-btn cs-btn--secondary plm-btn-xs"
+                disabled={busyFileId === f.fileId}
+                onClick={() => onDownloadFile(f)}
+              >
+                下载
+              </button>
+              {f.isLatest && f.lifecycle !== '已作废' && (
+                <button
+                  type="button"
+                  className="cs-btn cs-btn--secondary plm-btn-xs"
+                  data-plm-drawer-trigger="true"
+                  data-plm-vault-revise-btn={f.fileId}
+                  onClick={() => onOpenUploadDrawer(f)}
+                >
+                  升版上传
+                </button>
+              )}
+              {f.lifecycle === 'WIP' && f.isLatest && !f.supersededByFileId && (
+                <button
+                  type="button"
+                  className="cs-btn cs-btn--primary plm-btn-xs"
+                  disabled={busyFileId === f.fileId}
+                  onClick={() => onReleaseAction(f, 'release')}
+                >
+                  发布受控
+                </button>
+              )}
+              {f.lifecycle === '已发布' && (
+                <button
+                  type="button"
+                  className="cs-btn cs-btn--secondary plm-btn-xs"
+                  disabled={busyFileId === f.fileId}
+                  onClick={() => onReleaseAction(f, 'obsolete')}
+                >
+                  作废
+                </button>
+              )}
+            </div>
+          ) },
+        ]}
+        detail={f => {
+          if (expandedHistoryFileId !== f.fileId) return null;
+          const historyData = historyMap[f.docMasterId];
+          const loadingHist = historyLoadingMaster === f.docMasterId;
+          return (
+            <tr data-plm-vault-history-row={f.docMasterId}>
+              <td colSpan={6} style={{ background: 'var(--muted)' }}>
+                <div style={{ padding: '6px 8px' }}>
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      marginBottom: 6,
+                    }}
+                  >
+                    <strong style={{ fontSize: 12 }}>
+                      不可变版本链 · <span className="plm-code">{f.docMasterId}</span>
+                    </strong>
+                    <span className="plm-muted" style={{ fontSize: 11 }}>
+                      {historyData ? `共 ${historyData.total} 个受控版本` : '加载版本链…'}
+                    </span>
+                  </div>
+                  {loadingHist ? (
+                    <div className="cs-node-meta">正在读取受控版本历史…</div>
+                  ) : historyData && historyData.items.length > 0 ? (
+                    <div className="plm-history-list">
+                      {historyData.items.map((rev) => (
+                        <div className="plm-history-item" key={rev.fileId}>
+                          <span className="plm-rev">{rev.version}</span>
+                          {renderVaultLifecycleBadge(rev.lifecycle)}
+                          {rev.isLatest ? (
+                            <span className="cs-badge cs-badge--info">当前最新</span>
+                          ) : (
+                            <span className="plm-muted" style={{ fontSize: 11 }}>
+                              已替代 → {rev.supersededByFileId || '—'}
                             </span>
+                          )}
+                          <span className="plm-code" style={{ fontSize: 11 }}>
+                            {rev.fileId}
                           </span>
-                          {f.note && (
-                            <small
-                              className="plm-muted"
-                              style={{ display: 'block', marginTop: 2, fontSize: 11.5 }}
-                              title={f.note}
-                            >
-                              {f.note}
-                            </small>
+                          {rev.ecnNo && (
+                            <span className="plm-code" style={{ fontSize: 11 }}>
+                              ECN: {rev.ecnNo}
+                            </span>
                           )}
-                        </div>
-                      </td>
-                      <td>
-                        <span className="plm-code">{f.sapCode}</span>
-                      </td>
-                      <td>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                          <span className="plm-rev">{f.version}</span>
+                          <span className="plm-muted" style={{ fontSize: 11 }}>
+                            {rev.uploadedBy} · {rev.uploadedAt.replace('T', ' ').slice(0, 16)}
+                          </span>
                           <button
                             type="button"
                             className="cs-btn cs-btn--secondary plm-btn-xs"
-                            data-plm-vault-history-btn={f.fileId}
-                            onClick={() => onToggleHistory(f.fileId, f.docMasterId)}
+                            style={{ marginLeft: 'auto' }}
+                            onClick={() => onDownloadFile(rev)}
                           >
-                            {isExpanded ? '收起版本' : '历史版本'}
+                            下载该版
                           </button>
                         </div>
-                        <small className="plm-muted" style={{ display: 'block', marginTop: 2 }}>
-                          {formatBytes(f.sizeBytes)}
-                          {!f.isLatest && f.supersededByFileId ? ' · 已替代' : ''}
-                          {f.ecnNo ? ` · ${f.ecnNo}` : ''}
-                        </small>
-                      </td>
-                      <td>
-                        <span className="plm-code" style={{ fontSize: 11 }} title={f.sha256}>
-                          {f.sha256 ? `${f.sha256.slice(0, 12)}…` : '—'}
-                        </span>
-                      </td>
-                      <td>{renderVaultLifecycleBadge(f.lifecycle)}</td>
-                      <td>
-                        <div className="plm-row-actions">
-                          {viewable3d && onOpen3dViewer && (
-                            <button
-                              type="button"
-                              className="cs-btn cs-btn--primary plm-btn-xs"
-                              data-plm-3d-open={f.fileId}
-                              onClick={() => onOpen3dViewer(f)}
-                            >
-                              3D 看图
-                            </button>
-                          )}
-                          {previewable && (
-                            <button
-                              type="button"
-                              className="cs-btn cs-btn--secondary plm-btn-xs"
-                              data-plm-drawer-trigger="true"
-                              onClick={() => onOpenPreviewDrawer(f)}
-                            >
-                              预览
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            className="cs-btn cs-btn--secondary plm-btn-xs"
-                            disabled={isBusy}
-                            onClick={() => onDownloadFile(f)}
-                          >
-                            下载
-                          </button>
-                          {f.isLatest && f.lifecycle !== '已作废' && (
-                            <button
-                              type="button"
-                              className="cs-btn cs-btn--secondary plm-btn-xs"
-                              data-plm-drawer-trigger="true"
-                              data-plm-vault-revise-btn={f.fileId}
-                              onClick={() => onOpenUploadDrawer(f)}
-                            >
-                              升版上传
-                            </button>
-                          )}
-                          {f.lifecycle === 'WIP' && f.isLatest && !f.supersededByFileId && (
-                            <button
-                              type="button"
-                              className="cs-btn cs-btn--primary plm-btn-xs"
-                              disabled={isBusy}
-                              onClick={() => onReleaseAction(f, 'release')}
-                            >
-                              发布受控
-                            </button>
-                          )}
-                          {f.lifecycle === '已发布' && (
-                            <button
-                              type="button"
-                              className="cs-btn cs-btn--secondary plm-btn-xs"
-                              disabled={isBusy}
-                              onClick={() => onReleaseAction(f, 'obsolete')}
-                            >
-                              作废
-                            </button>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-
-                    {isExpanded && (
-                      <tr data-plm-vault-history-row={f.docMasterId}>
-                        <td colSpan={6} style={{ background: 'var(--cs-subtle)' }}>
-                          <div style={{ padding: '6px 8px' }}>
-                            <div
-                              style={{
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'space-between',
-                                marginBottom: 6,
-                              }}
-                            >
-                              <strong style={{ fontSize: 12 }}>
-                                不可变版本链 · <span className="plm-code">{f.docMasterId}</span>
-                              </strong>
-                              <span className="plm-muted" style={{ fontSize: 11 }}>
-                                {historyData ? `共 ${historyData.total} 个受控版本` : '加载版本链…'}
-                              </span>
-                            </div>
-                            {loadingHist ? (
-                              <div className="cs-node-meta">正在读取受控版本历史…</div>
-                            ) : historyData && historyData.items.length > 0 ? (
-                              <div className="plm-history-list">
-                                {historyData.items.map((rev) => (
-                                  <div className="plm-history-item" key={rev.fileId}>
-                                    <span className="plm-rev">{rev.version}</span>
-                                    {renderVaultLifecycleBadge(rev.lifecycle)}
-                                    {rev.isLatest ? (
-                                      <span className="cs-badge cs-badge--info">当前最新</span>
-                                    ) : (
-                                      <span className="plm-muted" style={{ fontSize: 11 }}>
-                                        已替代 → {rev.supersededByFileId || '—'}
-                                      </span>
-                                    )}
-                                    <span className="plm-code" style={{ fontSize: 11 }}>
-                                      {rev.fileId}
-                                    </span>
-                                    {rev.ecnNo && (
-                                      <span className="plm-code" style={{ fontSize: 11 }}>
-                                        ECN: {rev.ecnNo}
-                                      </span>
-                                    )}
-                                    <span className="plm-muted" style={{ fontSize: 11 }}>
-                                      {rev.uploadedBy} · {rev.uploadedAt.replace('T', ' ').slice(0, 16)}
-                                    </span>
-                                    <button
-                                      type="button"
-                                      className="cs-btn cs-btn--secondary plm-btn-xs"
-                                      style={{ marginLeft: 'auto' }}
-                                      onClick={() => onDownloadFile(rev)}
-                                    >
-                                      下载该版
-                                    </button>
-                                  </div>
-                                ))}
-                              </div>
-                            ) : (
-                              <div className="cs-node-meta">暂无更多历史版本记录</div>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    )}
-                  </React.Fragment>
-                );
-              })
-            )}
-          </tbody>
-        </table>
-      </div>
-
-      <div className="plm-pagination" data-plm-vault-pagination="true">
-        <span>
-          共 <strong>{formatCount(resolvedTotal)}</strong> 份受控文件 · 每页 {pageSize} 条
-          {resolvedTotal > 0 && ` · 当前第 ${formatCount(pageStart)}–${formatCount(pageEnd)} 条`}
-        </span>
-        <div className="plm-pagination-controls">
-          <button
-            type="button"
-            className="cs-btn cs-btn--secondary plm-btn-sm"
-            data-plm-vault-page-prev="true"
-            disabled={currentPage <= 1 || loading || !onPrevPage}
-            onClick={onPrevPage}
-          >
-            上一页
-          </button>
-          <span className="plm-pagination-page" data-plm-vault-page-info="true">
-            第 {formatCount(currentPage)} / {formatCount(resolvedTotalPages)} 页
-          </span>
-          <button
-            type="button"
-            className="cs-btn cs-btn--secondary plm-btn-sm"
-            data-plm-vault-page-next="true"
-            disabled={currentPage >= resolvedTotalPages || loading || !onNextPage}
-            onClick={onNextPage}
-          >
-            下一页
-          </button>
-        </div>
-      </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="cs-node-meta">暂无更多历史版本记录</div>
+                  )}
+                </div>
+              </td>
+            </tr>
+          );
+        }}
+      />
     </div>
   );
 }

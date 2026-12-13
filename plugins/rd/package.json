@@ -4,7 +4,7 @@
   "displayName.zh-CN": "SoundWorkbench 研发工作台（IPD + PLM）",
   "description": "SoundWorkbench R&D Workbench (IPD Projects, Flow, Waist Architecture, Product/Tech Tree & PLM) for NocoBase 2.2.57",
   "description.zh-CN": "SoundWorkbench 研发工作台原生插件（研发项目、开发流程、细腰架构、产品树、技术树、PLM 物料/EBOM/ECN/CAD/SAP）",
-  "version": "2.2.80",
+  "version": "2.2.81",
   "main": "./dist/server/index.js",
   "license": "MIT",
   "files": [
@@ -176,6 +176,7 @@
     "shared-plm-client-types": "src/client/compiled/shared-plm-client-types.js",
     "shared-plm-cross-link-card": "src/client/compiled/shared-plm-cross-link-card.js",
     "shared-plm-ebom-mode-section": "src/client/compiled/shared-plm-ebom-mode-section.js",
+    "shared-plm-server-table": "src/client/compiled/shared-plm-server-table.js",
     "shared-quality-bulk-import-modal": "src/client/compiled/shared-quality-bulk-import-modal.js",
     "shared-quality-shared": "src/client/compiled/shared-quality-shared.js",
     "shared-rd-select": "src/client/compiled/shared-rd-select.js",

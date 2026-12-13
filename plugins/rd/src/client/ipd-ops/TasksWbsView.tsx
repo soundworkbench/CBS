@@ -1,7 +1,10 @@
+import { StandaloneHeading } from '../components/WorkbenchPage';
+import { useListPage } from '../ui/useListPage';
+import { WorkbenchDataTableToolbar } from '@soundworkbench/workbench-kit/patterns';
 import { errorText } from '../api/feedback';
 import { RdSelect } from '../ui/RdSelect';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Plus, Search } from 'lucide-react';
+import { Plus } from 'lucide-react';
 import {
   IPD_TASK_PRIORITIES,
   IPD_TASK_PRIORITY_LABELS,
@@ -23,11 +26,9 @@ import { BulkActionBar, SavedViewsBar } from '../power-ux/index';
 import { createIpdTaskApi, fetchIpdTasks, updateIpdTaskApi } from './ipdOpsApi';
 import {
   CONTAINER_STYLE,
-  INPUT_STYLE,
   IPD_OPS_TOKENS,
   NEUTRAL_BORDER,
   PRIMARY_BTN_STYLE,
-  StatMetric,
 } from './sharedStyles';
 import { TaskEditDrawer } from './TaskEditDrawer';
 import { TaskInlineCreateForm } from './TaskInlineCreateForm';
@@ -212,11 +213,6 @@ export function TasksWbsView({
     return buildClientTree(matched);
   }, [data, query, statusFilter, priorityFilter]);
 
-  const visibleRows = useMemo(
-    () => flattenVisibleTree(filteredTree, collapsedIds),
-    [filteredTree, collapsedIds],
-  );
-
   const savedFilters = useMemo<SavedViewFilters>(() => {
     const out: SavedViewFilters = {};
     if (statusFilter !== 'ALL') out.status = statusFilter;
@@ -225,6 +221,10 @@ export function TasksWbsView({
     if (projectId) out.projectId = projectId;
     return out;
   }, [statusFilter, priorityFilter, query, projectId]);
+
+  // Page by root so that expanding a task never separates children from their parent.
+  const { rows: roots, pagination } = useListPage(filteredTree, '研发任务分页', JSON.stringify(savedFilters));
+  const visibleRows = flattenVisibleTree(roots, collapsedIds);
 
   const handleApplySavedView = (view: SavedViewRecord | null) => {
     setActiveSavedViewId(view?.id ?? null);
@@ -267,11 +267,15 @@ export function TasksWbsView({
   };
 
   const toggleSelectAll = () => {
-    if (visibleRows.length > 0 && visibleRows.every((r) => selectedIds.has(r.id))) {
-      setSelectedIds(new Set());
-    } else {
-      setSelectedIds(new Set(visibleRows.map((r) => r.id)));
-    }
+    setSelectedIds(previous => {
+      const next = new Set(previous);
+      const clear = visibleRows.every(row => previous.has(row.id));
+      for (const row of visibleRows) {
+        if (clear) next.delete(row.id);
+        else next.add(row.id);
+      }
+      return next;
+    });
   };
 
   const handleInlineCreate = async (e: React.FormEvent) => {
@@ -367,161 +371,137 @@ export function TasksWbsView({
 
   return (
     <section style={CONTAINER_STYLE} data-ipd-ops-view="tasks-wbs">
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
-        <div>
-          <h2 style={{ margin: 0, fontSize: 16, fontWeight: 600 }}>统一研发任务 WBS</h2>
-          <div style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary, marginTop: 2 }}>
-            收口主任务、阶段标准子任务与软件提测，统一父子 WBS 树、自定义视图与批量编辑
-          </div>
-        </div>
-        <button
-          type="button"
-          style={PRIMARY_BTN_STYLE}
-          data-action="open-inline-task-create"
-          onClick={() => {
-            setInlineParentTask(null);
-            setShowInlineCreate((v) => !v);
+      <StandaloneHeading title="研发任务" />
+      <div className="cs-sheet-panel rd-list-card border-border">
+        <WorkbenchDataTableToolbar
+          search={{
+            'aria-label': '搜索研发任务', placeholder: '搜索任务编号、标题、阶段或负责角色…',
+            value: query, onChange: event => setQuery(event.target.value),
           }}
-        >
-          <Plus size={14} />
-          新建任务
-        </button>
-      </div>
+          filters={<>
+            <RdSelect
+              aria-label="按任务状态筛选"
+              value={statusFilter}
+              onValueChange={(nextValue) => setStatusFilter(nextValue as 'ALL' | IpdTaskStatus)}
+              options={[
+                { value: 'ALL', label: '全部状态' },
+                ...IPD_TASK_STATUSES.map((st) => ({ value: st, label: IPD_TASK_STATUS_LABELS[st] })),
+              ]}
+            />
 
-      <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-        <StatMetric label="全部任务" value={summary.total} />
-        <StatMetric label="进行中" value={summary.inProgress} tone="info" />
-        <StatMetric label="已阻塞" value={summary.blocked} tone="danger" />
-        <StatMetric label="已完成" value={summary.done} tone="success" />
-      </div>
-
-      <SavedViewsBar
-        scope="tasks"
-        currentFilters={savedFilters}
-        activeViewId={activeSavedViewId}
-        onApplyView={handleApplySavedView}
-      />
-
-      <BulkActionBar
-        entityType="tasks"
-        selectedIds={Array.from(selectedIds)}
-        onClearSelection={() => setSelectedIds(new Set())}
-        onCompleted={() => {
-          setSelectedIds(new Set());
-          if (!initialData) void loadTasks();
-        }}
-      />
-
-      {errorMsg ? (
-        <div
-          role="alert"
-          style={{
-            padding: '10px 12px',
-            border: NEUTRAL_BORDER,
-            borderRadius: 8,
-            background: 'var(--cs-danger-bg)',
-            color: IPD_OPS_TOKENS.danger,
-            fontSize: 12.5,
-          }}
-        >
-          {errorMsg}
-        </div>
-      ) : null}
-
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
-        <div style={{ position: 'relative', flex: '1 1 260px', maxWidth: 380 }}>
-          <Search
-            size={14}
-            style={{
-              position: 'absolute',
-              left: 10,
-              top: '50%',
-              transform: 'translateY(-50%)',
-              color: IPD_OPS_TOKENS.textSecondary,
-              pointerEvents: 'none',
-            }}
-          />
-          <input
-            type="search"
-            aria-label="搜索研发任务"
-            placeholder="搜索任务编号、标题、阶段或负责角色…"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            style={{ ...INPUT_STYLE, width: '100%', paddingLeft: 30 }}
-          />
-        </div>
-
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-          <RdSelect
-            aria-label="按任务状态筛选"
-            value={statusFilter}
-            onValueChange={(nextValue) => setStatusFilter(nextValue as 'ALL' | IpdTaskStatus)}
-            style={INPUT_STYLE}
-            options={[
-              { value: 'ALL', label: '全部状态' },
-              ...IPD_TASK_STATUSES.map((st) => ({ value: st, label: IPD_TASK_STATUS_LABELS[st] })),
-            ]}
-          />
-
-          <RdSelect
-            aria-label="按优先级筛选"
-            value={priorityFilter}
-            onValueChange={(nextValue) => setPriorityFilter(nextValue as 'ALL' | IpdTaskPriority)}
-            style={INPUT_STYLE}
-            options={[
-              { value: 'ALL', label: '全部优先级' },
-              ...IPD_TASK_PRIORITIES.map((p) => ({ value: p, label: IPD_TASK_PRIORITY_LABELS[p] })),
-            ]}
-          />
-        </div>
-      </div>
-
-      {showInlineCreate ? (
-        <TaskInlineCreateForm
-          projectId={projectId}
-          availableProjects={availableProjects}
-          inlineParentTask={inlineParentTask}
-          inlineProjectId={inlineProjectId}
-          inlineTitle={inlineTitle}
-          inlineType={inlineType}
-          inlinePriority={inlinePriority}
-          inlinePhase={inlinePhase}
-          inlineOwnerRole={inlineOwnerRole}
-          submitting={submitting}
-          onProjectIdChange={setInlineProjectId}
-          onTitleChange={setInlineTitle}
-          onTypeChange={setInlineType}
-          onPriorityChange={setInlinePriority}
-          onPhaseChange={setInlinePhase}
-          onOwnerRoleChange={setInlineOwnerRole}
-          onCancel={() => {
-            setInlineParentTask(null);
-            setShowInlineCreate(false);
-          }}
-          onSubmit={handleInlineCreate}
+            <RdSelect
+              aria-label="按优先级筛选"
+              value={priorityFilter}
+              onValueChange={(nextValue) => setPriorityFilter(nextValue as 'ALL' | IpdTaskPriority)}
+              options={[
+                { value: 'ALL', label: '全部优先级' },
+                ...IPD_TASK_PRIORITIES.map((p) => ({ value: p, label: IPD_TASK_PRIORITY_LABELS[p] })),
+              ]}
+            />
+          </>}
+          actions={<>
+            <SavedViewsBar
+              scope="tasks"
+              currentFilters={savedFilters}
+              activeViewId={activeSavedViewId}
+              onApplyView={handleApplySavedView}
+            />
+            <button
+              type="button"
+              style={PRIMARY_BTN_STYLE}
+              data-action="open-inline-task-create"
+              onClick={() => {
+                setInlineParentTask(null);
+                setShowInlineCreate((v) => !v);
+              }}
+            >
+              <Plus size={14} />
+              新建任务
+            </button>
+          </>}
+          summary={<>
+            <span>全部任务 {summary.total}</span>
+            <span>进行中 {summary.inProgress}</span>
+            <span>已阻塞 {summary.blocked}</span>
+            <span>已完成 {summary.done}</span>
+            <span>筛选后 {filteredTree.length} 项顶层任务</span>
+          </>}
+          pagination={pagination}
         />
-      ) : null}
 
-      <TaskWbsTable
-        loading={loading}
-        visibleRows={visibleRows}
-        collapsedIds={collapsedIds}
-        selectedIds={selectedIds}
-        projectOptions={availableProjects}
-        onToggleExpand={toggleExpand}
-        onToggleSelect={toggleSelect}
-        onToggleSelectAll={toggleSelectAll}
-        onAddSubtask={(node) => {
-          setInlineParentTask(node);
-          setInlineProjectId(node.projectId);
-          setShowInlineCreate(true);
-        }}
-        onEditTask={(node) => {
-          setEditingTask(node);
-          setDrawerError(null);
-          setDrawerConflict(false);
-        }}
-      />
+        <BulkActionBar
+          entityType="tasks"
+          selectedIds={Array.from(selectedIds)}
+          onClearSelection={() => setSelectedIds(new Set())}
+          onCompleted={() => {
+            setSelectedIds(new Set());
+            if (!initialData) void loadTasks();
+          }}
+        />
+
+        {errorMsg ? (
+          <div
+            role="alert"
+            style={{
+              padding: '10px 12px',
+              border: NEUTRAL_BORDER,
+              borderRadius: 'var(--radius)',
+              background: 'color-mix(in srgb, var(--destructive) 10%, var(--card))',
+              color: IPD_OPS_TOKENS.danger,
+              fontSize: 12.5,
+            }}
+          >
+            {errorMsg}
+          </div>
+        ) : null}
+
+        {showInlineCreate ? (
+          <TaskInlineCreateForm
+            projectId={projectId}
+            availableProjects={availableProjects}
+            inlineParentTask={inlineParentTask}
+            inlineProjectId={inlineProjectId}
+            inlineTitle={inlineTitle}
+            inlineType={inlineType}
+            inlinePriority={inlinePriority}
+            inlinePhase={inlinePhase}
+            inlineOwnerRole={inlineOwnerRole}
+            submitting={submitting}
+            onProjectIdChange={setInlineProjectId}
+            onTitleChange={setInlineTitle}
+            onTypeChange={setInlineType}
+            onPriorityChange={setInlinePriority}
+            onPhaseChange={setInlinePhase}
+            onOwnerRoleChange={setInlineOwnerRole}
+            onCancel={() => {
+              setInlineParentTask(null);
+              setShowInlineCreate(false);
+            }}
+            onSubmit={handleInlineCreate}
+          />
+        ) : null}
+
+        <TaskWbsTable
+          loading={loading}
+          visibleRows={visibleRows}
+          collapsedIds={collapsedIds}
+          selectedIds={selectedIds}
+          projectOptions={availableProjects}
+          onToggleExpand={toggleExpand}
+          onToggleSelect={toggleSelect}
+          onToggleSelectAll={toggleSelectAll}
+          onAddSubtask={(node) => {
+            setInlineParentTask(node);
+            setInlineProjectId(node.projectId);
+            setShowInlineCreate(true);
+          }}
+          onEditTask={(node) => {
+            setEditingTask(node);
+            setDrawerError(null);
+            setDrawerConflict(false);
+          }}
+        />
+      </div>
 
       <TaskEditDrawer
         task={editingTask}

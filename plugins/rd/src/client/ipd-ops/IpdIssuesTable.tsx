@@ -1,5 +1,4 @@
-import { Checkbox } from '@soundworkbench/workbench-kit/patterns';
-import { ScrollableTable } from '../ui/WorkbenchDensity';
+import { Checkbox, WorkbenchDataTable } from '@soundworkbench/workbench-kit/patterns';
 import React from 'react';
 import {
   IPD_ISSUE_SEVERITY_LABELS,
@@ -10,11 +9,7 @@ import {
   type IpdIssueStatus,
 } from '../../shared/ipd-ops/index';
 import {
-  CARD_STYLE,
-  IPD_OPS_TOKENS,
   SemanticPill,
-  TD_STYLE,
-  TH_STYLE,
   type SemanticTone,
 } from './sharedStyles';
 
@@ -53,100 +48,42 @@ export function IpdIssuesTable({
   const allSelected = items.length > 0 && items.every((it) => selectedIds.has(it.id));
 
   return (
-    <ScrollableTable label="研发问题表" style={{ ...CARD_STYLE }}>
-      <table style={{ width: '100%', borderCollapse: 'collapse' }} data-ipd-ops-table="issues">
-        <thead>
-          <tr>
-            <th style={{ ...TH_STYLE, width: 34, textAlign: 'center' }}>
-              <Checkbox
-                aria-label="全选研发问题"
-                checked={allSelected}
-                onCheckedChange={onToggleSelectAll}
-              />
-            </th>
-            <th style={TH_STYLE}>问题编号 / 标题</th>
-            <th style={TH_STYLE}>来源分类</th>
-            <th style={TH_STYLE}>严重等级</th>
-            <th style={TH_STYLE}>状态</th>
-            <th style={TH_STYLE}>产品 / 项目</th>
-            <th style={TH_STYLE}>责任角色</th>
-            <th style={TH_STYLE}>ECR 变更</th>
-          </tr>
-        </thead>
-        <tbody>
-          {loading && items.length === 0 ? (
-            <tr>
-              <td colSpan={8} style={{ ...TD_STYLE, textAlign: 'center', color: IPD_OPS_TOKENS.textSecondary }}>
-                正在加载研发问题列表…
-              </td>
-            </tr>
-          ) : items.length === 0 ? (
-            <tr>
-              <td colSpan={8} style={{ ...TD_STYLE, textAlign: 'center', color: IPD_OPS_TOKENS.textSecondary }}>
-                当前筛选条件下暂无匹配问题记录
-              </td>
-            </tr>
-          ) : (
-            items.map((issue) => (
-              <tr
-                key={issue.id}
-                data-issue-row={issue.issueCode}
-                onClick={() => onOpenDetail(issue)}
-                style={{ cursor: 'pointer' }}
-              >
-                <td
-                  style={{ ...TD_STYLE, textAlign: 'center' }}
-                  onClick={(e) => e.stopPropagation()}
-                >
-                  <Checkbox
-                    aria-label={`选择问题 ${issue.issueCode}`}
-                    data-issue-select={issue.id}
-                    checked={selectedIds.has(issue.id)}
-                    onCheckedChange={() => onToggleSelect(issue.id)}
-                  />
-                </td>
-                <td style={TD_STYLE}>
-                  <div style={{ fontWeight: 500 }}>{issue.title}</div>
-                  <div style={{ fontSize: 11.5, color: IPD_OPS_TOKENS.textSecondary, fontVariantNumeric: 'tabular-nums' }}>
-                    {issue.issueCode}
-                  </div>
-                </td>
-                <td style={TD_STYLE}>
-                  <span style={{ fontSize: 12.5 }}>{IPD_ISSUE_SOURCE_LABELS[issue.sourceType]}</span>
-                </td>
-                <td style={TD_STYLE}>
-                  <SemanticPill
-                    label={IPD_ISSUE_SEVERITY_LABELS[issue.severity]}
-                    tone={SEVERITY_TONE[issue.severity]}
-                  />
-                </td>
-                <td style={TD_STYLE}>
-                  <SemanticPill
-                    label={IPD_ISSUE_STATUS_LABELS[issue.status]}
-                    tone={ISSUE_STATUS_TONE[issue.status]}
-                  />
-                </td>
-                <td style={TD_STYLE}>
-                  <div style={{ fontSize: 12.5, fontVariantNumeric: 'tabular-nums' }}>
-                    {issue.productCode || '—'}
-                  </div>
-                  <div style={{ fontSize: 11.5, color: IPD_OPS_TOKENS.textSecondary }}>
-                    {issue.projectId}
-                  </div>
-                </td>
-                <td style={TD_STYLE}>{issue.ownerName || '—'}</td>
-                <td style={TD_STYLE}>
-                  {issue.linkedEcrNo ? (
-                    <SemanticPill label={issue.linkedEcrNo} tone="info" />
-                  ) : (
-                    <span style={{ color: IPD_OPS_TOKENS.textSecondary, fontSize: 12 }}>未转变更</span>
-                  )}
-                </td>
-              </tr>
-            ))
-          )}
-        </tbody>
-      </table>
-    </ScrollableTable>
+    <div data-ipd-ops-table="issues" onClick={event => {
+      const target = event.target as Element;
+      if (target.closest('button, td:first-child')) return;
+      target.closest('tr')?.querySelector<HTMLButtonElement>('[data-issue-row]')?.click();
+    }}>
+      <WorkbenchDataTable<IpdIssueRecord>
+        label="研发问题表" rows={items} rowKey={issue => issue.id} pagination={null}
+        loading={loading && !items.length} empty="当前筛选条件下暂无匹配问题记录"
+        selected={issue => selectedIds.has(issue.id)}
+        columns={[
+          {
+            key: 'select',
+            header: <Checkbox aria-label="全选研发问题" checked={allSelected} onCheckedChange={onToggleSelectAll} />,
+            cell: issue => <Checkbox aria-label={`选择问题 ${issue.issueCode}`} data-issue-select={issue.id}
+              checked={selectedIds.has(issue.id)} onCheckedChange={() => onToggleSelect(issue.id)} />,
+          },
+          { key: 'title', header: '问题编号 / 标题', cell: issue => (
+            <button type="button" className="rd-row-link" data-issue-row={issue.issueCode}
+              onClick={() => onOpenDetail(issue)}>
+              {issue.title}
+              <small>{issue.issueCode}</small>
+            </button>
+          ) },
+          { key: 'sourceType', header: '来源分类', cell: issue => IPD_ISSUE_SOURCE_LABELS[issue.sourceType] },
+          { key: 'severity', header: '严重等级', cell: issue =>
+            <SemanticPill label={IPD_ISSUE_SEVERITY_LABELS[issue.severity]} tone={SEVERITY_TONE[issue.severity]} /> },
+          { key: 'status', header: '状态', cell: issue =>
+            <SemanticPill label={IPD_ISSUE_STATUS_LABELS[issue.status]} tone={ISSUE_STATUS_TONE[issue.status]} /> },
+          { key: 'productCode', header: '产品 / 项目', cell: issue =>
+            <>{issue.productCode || '—'}<small>{issue.projectId}</small></> },
+          { key: 'ownerName', header: '责任角色', cell: issue => issue.ownerName || '—' },
+          { key: 'linkedEcrNo', header: 'ECR 变更', cell: issue => issue.linkedEcrNo
+            ? <SemanticPill label={issue.linkedEcrNo} tone="info" />
+            : <span className="cs-muted">未转变更</span> },
+        ]}
+      />
+    </div>
   );
 }

@@ -103,6 +103,28 @@ describe('project roadmap and list', () => {
     expect(scroll.scrollLeft).toBe(extended.todayLeft - (900 - 108) / 2);
   });
 
+  it('searches across project pages and keeps create in the single toolbar', async () => {
+    vi.spyOn(window, 'fetch').mockResolvedValue(new Response(JSON.stringify({ data: { items: [] } })));
+    const projects = Array.from({ length: 21 }, (_, index) => ({
+      ...project, id: `QA-${index}`, n: `项目 ${index}`,
+    }));
+    const create = vi.fn();
+    const { container } = render(
+      <ProjectsView {...viewProps()} projects={projects} projTab="list" onOpenCreateProject={create} />,
+    );
+    const search = await screen.findByRole('searchbox', { name: '搜索研发项目' });
+    const toolbar = search.closest('[data-slot="table-toolbar"]')!;
+    expect(container.querySelectorAll('[data-slot="table-toolbar"]')).toHaveLength(1);
+    expect(toolbar.querySelector('[data-slot="table-toolbar-footer"]')?.textContent).toContain('21 个项目');
+    fireEvent.click(screen.getByRole('button', { name: '下一页' }));
+    expect(screen.getByRole('button', { name: '项目 20' })).toBeTruthy();
+    fireEvent.change(search, { target: { value: 'qa-0' } });
+    expect(screen.getByRole('button', { name: '项目 0' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '项目 20' })).toBeNull();
+    fireEvent.click(toolbar.querySelector('.sw-table-actions [data-ipd-create-project]')!);
+    expect(create).toHaveBeenCalledTimes(1);
+  });
+
   it('opens projects via the focusable project name and the existing row target exactly once per activation', async () => {
     vi.spyOn(window, 'fetch').mockResolvedValue(new Response(JSON.stringify({ data: { items: [] } })));
     const props = viewProps();

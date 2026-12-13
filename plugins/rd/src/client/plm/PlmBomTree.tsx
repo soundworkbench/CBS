@@ -75,7 +75,7 @@ export interface PlmBomTreeProps {
   partsMode?: PlmPartsSubMode;
   onOpenPartDetail?: (sapCode: string) => void;
   onSelectPartSap?: (sap: string, opts?: { hasSubBom?: boolean }) => void;
-  onOpenPartRequest?: () => void;
+  partRequest?: React.ReactNode;
   onOpenBaselineFreeze?: () => void;
   onOpenBaselineDiff?: () => void;
   onOpenCadImport?: () => void;
@@ -161,7 +161,7 @@ export function PlmBomTree({
   onSelectPartSap,
   partsMode,
   onOpenPartDetail,
-  onOpenPartRequest,
+  partRequest,
   onOpenBaselineFreeze,
   onOpenBaselineDiff,
   onOpenCadImport,
@@ -353,9 +353,56 @@ export function PlmBomTree({
   const activeBomTitle = bom?.productName || bomSelection.label || bomSelection.productId;
   const canToggleTreeNodes = redlineFilter === 'all' && !query && cadTool === 'ALL';
 
+  const exportAction = (
+    <button
+      type="button"
+      className="cs-btn cs-btn--secondary"
+      id="btnPlmExportCsv"
+      disabled={viewMode === 'tree' && !canUseBom}
+      onClick={handleExportCsv}
+    >
+      <svg
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.7"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        width="14"
+        height="14"
+      >
+        <path d="M12 3v12m0 0l-4-4m4 4l4-4" />
+        <path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" />
+      </svg>
+      导出 CSV
+    </button>
+  );
+  const filters = (
+    <PlmBomMetaRow
+      viewMode={viewMode}
+      bom={bom}
+      bomDiff={bomDiff}
+      bomResponse={bomResponse}
+      isSapLiveBom={isSapLiveBom}
+      rawBomRowCount={rawBomRows.length}
+      cadTool={cadTool}
+      cadFilterOptions={CAD_FILTER_OPTIONS}
+      cadPill={cadPill}
+      onChangeCadTool={setCadTool}
+      partFilter={partFilter}
+      visiblePartFilterOptions={visiblePartFilterOptions}
+      facetCounts={facetCounts}
+      partFilterPill={partFilterPill}
+      onChangePartFilter={(key) => {
+        setPartFilter(key);
+        setPartsPage(1);
+      }}
+    />
+  );
+
   return (
     <section
-      className="cs-sheet-panel cs-enter"
+      className="cs-sheet-panel cs-enter border-border"
       data-plm-panel={viewMode === 'parts' ? 'parts' : 'bom'}
     >
       {viewMode === 'tree' && (
@@ -378,206 +425,151 @@ export function PlmBomTree({
           onToast={onToast}
         />
       ) : viewMode === 'parts' && partsSubMode === 'parametric' ? (
-        <PlmParametricSearchMount onSelectPartSap={onSelectPartSap} />
-      ) : (
         <>
-      {/* Row 1: Single contextual search/picker + secondary toolbar actions (primary CTA isolated in topbar) */}
-      <div className="plm-bar">
-        <div className="plm-bar-left">
-          {viewMode === 'tree' ? (
-            <>
-              <PlmBomPicker
-                bomSummaries={bomSummaries}
-                totalBomHeaders={totalBomHeaders}
-                bomSelection={bomSelection}
-                activeBomTitle={activeBomTitle}
-                activeBomPlant={bom?.plant || bomSelection.plant}
-                onSelect={(sel) => {
-                  setCollapsedMap({});
-                  onSelectBom(sel);
-                }}
-              />
-              <input
-                id="plmBomSearch"
-                type="search"
-                className="plm-inline-search"
-                placeholder="筛选当前 EBOM 节点料号或名称…"
-                aria-label="筛选当前 EBOM 节点"
-                value={bomTreeQuery}
-                onChange={(e) => setBomTreeQuery(e.target.value)}
-              />
-            </>
-          ) : (
-            <input
-              id="plmPartsSearch"
-              type="search"
-              className="plm-inline-search"
-              placeholder="搜索 SAP 料号 / 名称 / 规格…"
-              aria-label="搜索物料主数据"
-              value={partsInputQuery}
-              onChange={(e) => setPartsInputQuery(e.target.value)}
-            />
-          )}
-        </div>
-
-        <div className="plm-bar-right">
-          {viewMode === 'tree' && changedCount > 0 && (
-            <div className="cs-tabs-pill" ref={redlinePill.containerRef} data-plm-redline-filter="true">
-              {redlinePill.rect.ready && (
-                <i
-                  className="cs-tab-pill-thumb"
-                  aria-hidden="true"
-                  style={{
-                    transform: `translate3d(${redlinePill.rect.left}px, 0, 0) scaleX(${redlinePill.rect.width / 100})`,
+          {partRequest && <div className="rd-project-tools rd-project-toolbar">{partRequest}</div>}
+          <PlmParametricSearchMount onSelectPartSap={onSelectPartSap} />
+        </>
+      ) : viewMode === 'tree' ? (
+          <>
+            <div className="plm-bar">
+              <div className="plm-bar-left">
+                <PlmBomPicker
+                  bomSummaries={bomSummaries}
+                  totalBomHeaders={totalBomHeaders}
+                  bomSelection={bomSelection}
+                  activeBomTitle={activeBomTitle}
+                  activeBomPlant={bom?.plant || bomSelection.plant}
+                  onSelect={(sel) => {
+                    setCollapsedMap({});
+                    onSelectBom(sel);
                   }}
                 />
-              )}
-              <button
-                type="button"
-                className="cs-tab-pill"
-                data-plm-redline="all"
-                data-state={redlineFilter === 'all' ? 'active' : 'inactive'}
-                onClick={() => setRedlineFilter('all')}
-              >
-                全部
-              </button>
-              <button
-                type="button"
-                className="cs-tab-pill"
-                data-plm-redline="changed"
-                data-state={redlineFilter === 'changed' ? 'active' : 'inactive'}
-                onClick={() => setRedlineFilter('changed')}
-              >
-                <span>红线</span><span aria-label={`${changedCount} 条变更`}> ({changedCount})</span>
-              </button>
+                <input
+                  id="plmBomSearch"
+                  type="search"
+                  className="plm-inline-search"
+                  placeholder="筛选当前 EBOM 节点料号或名称…"
+                  aria-label="筛选当前 EBOM 节点"
+                  value={bomTreeQuery}
+                  onChange={(e) => setBomTreeQuery(e.target.value)}
+                />
+              </div>
+              <div className="plm-bar-right">
+                {changedCount > 0 && (
+                  <div className="cs-tabs-pill" ref={redlinePill.containerRef} data-plm-redline-filter="true">
+                    {redlinePill.rect.ready && (
+                      <i
+                        className="cs-tab-pill-thumb"
+                        aria-hidden="true"
+                        style={{
+                          transform: `translate3d(${redlinePill.rect.left}px, 0, 0) scaleX(${redlinePill.rect.width / 100})`,
+                        }}
+                      />
+                    )}
+                    <button
+                      type="button"
+                      className="cs-tab-pill"
+                      data-plm-redline="all"
+                      data-state={redlineFilter === 'all' ? 'active' : 'inactive'}
+                      onClick={() => setRedlineFilter('all')}
+                    >
+                      全部
+                    </button>
+                    <button
+                      type="button"
+                      className="cs-tab-pill"
+                      data-plm-redline="changed"
+                      data-state={redlineFilter === 'changed' ? 'active' : 'inactive'}
+                      onClick={() => setRedlineFilter('changed')}
+                    >
+                      <span>红线</span><span aria-label={`${changedCount} 条变更`}> ({changedCount})</span>
+                    </button>
+                  </div>
+                )}
+
+                {expandableKeys.length > 0 && canToggleTreeNodes && (
+                  <button
+                    type="button"
+                    className="cs-btn cs-btn--secondary"
+                    onClick={handleToggleExpandAll}
+                  >
+                    {anyExpanded ? '折叠子级' : '展开全部'}
+                  </button>
+                )}
+
+                {onOpenBaselineFreeze && (
+                  <button
+                    type="button"
+                    className="cs-btn cs-btn--secondary"
+                    data-plm-drawer-trigger="true"
+                    data-plm-open-baseline-freeze="true"
+                    disabled={!canUseBom}
+                    onClick={onOpenBaselineFreeze}
+                  >
+                    冻结基线
+                  </button>
+                )}
+
+                {onOpenBaselineDiff && (
+                  <button
+                    type="button"
+                    className="cs-btn cs-btn--secondary"
+                    data-plm-drawer-trigger="true"
+                    data-plm-open-baseline-diff="true"
+                    disabled={!canUseBom}
+                    onClick={onOpenBaselineDiff}
+                  >
+                    基线对比
+                  </button>
+                )}
+
+                {exportAction}
+              </div>
             </div>
-          )}
 
-          {viewMode === 'tree' && expandableKeys.length > 0 && canToggleTreeNodes && (
-            <button
-              type="button"
-              className="cs-btn cs-btn--secondary"
-              onClick={handleToggleExpandAll}
-            >
-              {anyExpanded ? '折叠子级' : '展开全部'}
-            </button>
-          )}
-
-          {viewMode === 'tree' && onOpenBaselineFreeze && (
-            <button
-              type="button"
-              className="cs-btn cs-btn--secondary"
-              data-plm-drawer-trigger="true"
-              data-plm-open-baseline-freeze="true"
-              disabled={!canUseBom}
-              onClick={onOpenBaselineFreeze}
-            >
-              冻结基线
-            </button>
-          )}
-
-          {viewMode === 'tree' && onOpenBaselineDiff && (
-            <button
-              type="button"
-              className="cs-btn cs-btn--secondary"
-              data-plm-drawer-trigger="true"
-              data-plm-open-baseline-diff="true"
-              disabled={!canUseBom}
-              onClick={onOpenBaselineDiff}
-            >
-              基线对比
-            </button>
-          )}
-
-          <button
-            type="button"
-            className="cs-btn cs-btn--secondary"
-            id="btnPlmExportCsv"
-            disabled={viewMode === 'tree' && !canUseBom}
-            onClick={handleExportCsv}
-          >
-            <svg
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.7"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              width="14"
-              height="14"
-            >
-              <path d="M12 3v12m0 0l-4-4m4 4l4-4" />
-              <path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" />
-            </svg>
-            导出 CSV
-          </button>
-        </div>
-      </div>
-
-      {/* Row 2: Context-aware filter & metadata strip */}
-      <PlmBomMetaRow
-        viewMode={viewMode}
-        bom={bom}
-        bomDiff={bomDiff}
-        bomResponse={bomResponse}
-        isSapLiveBom={isSapLiveBom}
-        rawBomRowCount={rawBomRows.length}
-        cadTool={cadTool}
-        cadFilterOptions={CAD_FILTER_OPTIONS}
-        cadPill={cadPill}
-        onChangeCadTool={setCadTool}
-        partFilter={partFilter}
-        visiblePartFilterOptions={visiblePartFilterOptions}
-        facetCounts={facetCounts}
-        partFilterPill={partFilterPill}
-        partsLoading={partsLoading}
-        totalParts={totalParts}
-        onChangePartFilter={(key) => {
-          setPartFilter(key);
-          setPartsPage(1);
-        }}
-      />
-
-      {viewMode === 'tree' ? (
-        <PlmEbomGridTable
-          loading={loading}
-          bomLoading={bomLoading}
-          bomTitle={activeBomTitle}
-          bomError={bomError}
-          onRetryBom={onRetryBom}
-          hasActiveBom={Boolean(bom || bomSelection.productId || bomSelection.bomKey)}
-          rawRowCount={rawBomRows.length}
-          visibleRows={visibleBomRows}
-          collapsedMap={collapsedMap}
-          selectedSap={selectedSap}
-          canToggleTreeNodes={canToggleTreeNodes}
-          onToggleNode={toggleNode}
-          onSelectPart={onSelectPart}
-          onSelectPartSap={onSelectPartSap}
-        />
-      ) : (
-        <PlmPartsMasterTable
-          partItems={partItems}
-          partsLoading={partsLoading}
-          partsError={partsError}
-          selectedSap={selectedSap}
-          totalParts={totalParts}
-          currentPage={currentPage}
-          totalPages={totalPages}
-          pageStart={pageStart}
-          pageEnd={pageEnd}
-          onRetry={() => void loadPartsPage()}
-          onSelectPart={onSelectPart}
-          onOpenPartDetail={onOpenPartDetail}
-          onJumpToBom={(sel) => {
-            onSelectBom(sel);
-            onChangeViewMode('tree');
-          }}
-          onPrevPage={() => setPartsPage((prev) => Math.max(1, prev - 1))}
-          onNextPage={() => setPartsPage((prev) => Math.min(totalPages, prev + 1))}
-        />
-      )}
-        </>
+            {filters}
+            <PlmEbomGridTable
+              loading={loading}
+              bomLoading={bomLoading}
+              bomTitle={activeBomTitle}
+              bomError={bomError}
+              onRetryBom={onRetryBom}
+              hasActiveBom={Boolean(bom || bomSelection.productId || bomSelection.bomKey)}
+              rawRowCount={rawBomRows.length}
+              visibleRows={visibleBomRows}
+              collapsedMap={collapsedMap}
+              selectedSap={selectedSap}
+              canToggleTreeNodes={canToggleTreeNodes}
+              onToggleNode={toggleNode}
+              onSelectPart={onSelectPart}
+              onSelectPartSap={onSelectPartSap}
+            />
+          </>
+        ) : (
+          <PlmPartsMasterTable
+            searchQuery={partsInputQuery}
+            onSearchChange={setPartsInputQuery}
+            filters={filters}
+            actions={<>{exportAction}{partRequest}</>}
+            partItems={partItems}
+            partsLoading={partsLoading}
+            partsError={partsError}
+            selectedSap={selectedSap}
+            totalParts={totalParts}
+            currentPage={currentPage}
+            totalPages={totalPages}
+            pageStart={pageStart}
+            pageEnd={pageEnd}
+            onRetry={() => void loadPartsPage()}
+            onSelectPart={onSelectPart}
+            onOpenPartDetail={onOpenPartDetail}
+            onJumpToBom={(sel) => {
+              onSelectBom(sel);
+              onChangeViewMode('tree');
+            }}
+            onPrevPage={() => setPartsPage((prev) => Math.max(1, prev - 1))}
+            onNextPage={() => setPartsPage((prev) => Math.min(totalPages, prev + 1))}
+          />
       )}
     </section>
   );

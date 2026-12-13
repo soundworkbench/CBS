@@ -10,18 +10,18 @@ import { X } from 'lucide-react';
  * and theme brand accent ONLY on active states & primary action buttons.
  */
 export const IPD_OPS_TOKENS = {
-  brand: 'var(--cs-brand)',
-  brandHover: 'var(--cs-brand-hover)',
-  borderSubtle: 'var(--cs-border-subtle)',
-  surface: 'var(--cs-surface)',
-  surfaceMuted: 'var(--cs-subtle)',
-  textPrimary: 'var(--cs-text-heading)',
-  textSecondary: 'var(--cs-muted)',
-  danger: 'var(--cs-danger-fg)',
-  warning: 'var(--cs-warning-fg)',
-  success: 'var(--cs-success-fg)',
-  info: 'var(--cs-info-fg)',
-  neutral: 'var(--cs-muted)',
+  brand: 'var(--primary)',
+  brandHover: 'var(--primary)',
+  borderSubtle: 'var(--border)',
+  surface: 'var(--card)',
+  surfaceMuted: 'var(--muted)',
+  textPrimary: 'var(--foreground)',
+  textSecondary: 'var(--muted-foreground)',
+  danger: 'var(--destructive)',
+  warning: 'var(--chart-5)',
+  success: 'var(--chart-2)',
+  info: 'var(--primary)',
+  neutral: 'var(--muted-foreground)',
 } as const;
 
 export const NEUTRAL_BORDER = `1px solid ${IPD_OPS_TOKENS.borderSubtle}`;
@@ -38,7 +38,8 @@ export const CONTAINER_STYLE: React.CSSProperties = {
 export const CARD_STYLE: React.CSSProperties = {
   background: IPD_OPS_TOKENS.surface,
   border: NEUTRAL_BORDER,
-  borderRadius: 10,
+  borderRadius: 'var(--radius)',
+  boxShadow: 'var(--shadow-card)',
 };
 
 export const INPUT_STYLE: React.CSSProperties = {
@@ -77,7 +78,7 @@ export const PRIMARY_BTN_STYLE: React.CSSProperties = {
   border: `1px solid ${IPD_OPS_TOKENS.brand}`,
 
   background: IPD_OPS_TOKENS.brand,
-  color: 'var(--cs-on-brand)',
+  color: 'var(--primary-foreground)',
   fontSize: 13,
   fontWeight: 500,
   cursor: 'pointer',
@@ -185,9 +186,7 @@ export function StatMetric({
         flexDirection: 'column',
         gap: 2,
         padding: '10px 14px',
-        border: NEUTRAL_BORDER,
-        borderRadius: 8,
-        background: IPD_OPS_TOKENS.surface,
+        ...CARD_STYLE,
         minWidth: 112,
       }}
     >

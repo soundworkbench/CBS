@@ -50,6 +50,8 @@ export interface PlmVaultPanelProps {
   onVaultTotalChange?: (total: number) => void;
   releasePkgs: PlmReleasePackage[];
   searchQuery: string;
+  onSearchChange?: (query: string) => void;
+  fileActions?: React.ReactNode;
   loading?: boolean;
   onRefreshVault: () => void;
   onFileUpdated: (file: PlmVaultFile) => void;
@@ -70,6 +72,8 @@ export function PlmVaultPanel({
   onVaultTotalChange,
   releasePkgs,
   searchQuery,
+  onSearchChange,
+  fileActions,
   loading = false,
   onRefreshVault,
   onFileUpdated,
@@ -379,6 +383,9 @@ export function PlmVaultPanel({
   if (mode === 'vault') {
     return (
       <VaultFilesTable
+        searchQuery={searchQuery}
+        onSearchChange={onSearchChange}
+        actions={fileActions}
         loading={loading || pageLoading}
         errorMsg={pageError}
         onRetry={handleRetryPage}

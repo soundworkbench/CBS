@@ -24,8 +24,6 @@ export interface PlmBomMetaRowProps {
     containerRef: React.RefObject<HTMLDivElement>;
     rect: { left: number; width: number; ready: boolean };
   };
-  partsLoading: boolean;
-  totalParts: number;
   onChangePartFilter: (key: any) => void;
 }
 
@@ -46,8 +44,6 @@ export function PlmBomMetaRow({
   visiblePartFilterOptions,
   facetCounts,
   partFilterPill,
-  partsLoading,
-  totalParts,
   onChangePartFilter,
 }: PlmBomMetaRowProps) {
   const activeBomType = getSapTypeMeta(bom?.productType);
@@ -141,45 +137,34 @@ export function PlmBomMetaRow({
   }
 
   return (
-    <div className="plm-bar" data-plm-parts-filter-bar="true">
-      <div className="plm-bar-left">
-        <div className="cs-tabs-pill" ref={partFilterPill.containerRef} data-plm-part-type-filter="true">
-          {partFilterPill.rect.ready && (
-            <i
-              className="cs-tab-pill-thumb"
-              aria-hidden="true"
-              style={{
-                transform: `translate3d(${partFilterPill.rect.left}px, 0, 0) scaleX(${partFilterPill.rect.width / 100})`,
-              }}
-            />
-          )}
-          {visiblePartFilterOptions.map((opt) => {
-            const cnt = facetCounts[opt.key];
-            return (
-              <button
-                key={opt.key}
-                type="button"
-                className="cs-tab-pill"
-                data-plm-part-filter={opt.key}
-                data-state={partFilter === opt.key ? 'active' : 'inactive'}
-                onClick={() => onChangePartFilter(opt.key)}
-              >
-                {opt.label}
-                {typeof cnt === 'number' && cnt > 0 && opt.key !== 'ALL' ? (
-                  <span className="plm-facet-cnt">{formatCount(cnt)}</span>
-                ) : null}
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      <div className="plm-meta-line" data-plm-parts-total="true">
-        {partsLoading && <span>检索中…</span>}
-        <span>
-          共 <strong>{formatCount(totalParts)}</strong> 条物料
-        </span>
-      </div>
+    <div className="cs-tabs-pill" ref={partFilterPill.containerRef} data-plm-part-type-filter="true">
+      {partFilterPill.rect.ready && (
+        <i
+          className="cs-tab-pill-thumb"
+          aria-hidden="true"
+          style={{
+            transform: `translate3d(${partFilterPill.rect.left}px, 0, 0) scaleX(${partFilterPill.rect.width / 100})`,
+          }}
+        />
+      )}
+      {visiblePartFilterOptions.map((opt) => {
+        const cnt = facetCounts[opt.key];
+        return (
+          <button
+            key={opt.key}
+            type="button"
+            className="cs-tab-pill"
+            data-plm-part-filter={opt.key}
+            data-state={partFilter === opt.key ? 'active' : 'inactive'}
+            onClick={() => onChangePartFilter(opt.key)}
+          >
+            {opt.label}
+            {typeof cnt === 'number' && cnt > 0 && opt.key !== 'ALL' ? (
+              <span className="plm-facet-cnt">{formatCount(cnt)}</span>
+            ) : null}
+          </button>
+        );
+      })}
     </div>
   );
 }
