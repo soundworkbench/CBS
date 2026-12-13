@@ -1,12 +1,11 @@
-import { Select } from '@soundworkbench/workbench-kit';
+import { Button, EmptyState, Label, Select, WorkbenchDataGrid } from '@soundworkbench/workbench-kit';
 import React from 'react';
-import { ClientSideRowModelModule, LocaleModule, ModuleRegistry, type ColDef } from 'ag-grid-community';
-import { AgGridReact } from 'ag-grid-react';
+import type { ColDef } from 'ag-grid-community';
 import { normalized } from '../shared/reader';
 import { CatalogSearch, FacetChips, Initial, Segments, ViewTabs } from './catalog-ui';
 import type { AgCartesianChartOptions } from 'ag-charts-community';
 import { Chart } from './chart';
-import { gridTheme } from './grid-theme';
+import { gridOptions } from './grid-theme';
 import { beijingTime, display, useRead, type Facet, type InsightsRow, type Page, type Trends } from './api';
 import { BrandMark, Detail, detailLink, Pager, ResultState, rowTitle, Visualization } from './components';
 
@@ -30,9 +29,9 @@ function Distribution({ title, data, empty }: { title: string; data: Facet[]; em
   return <section className="sw-card cry-ins-panel">
     <h2>{title}</h2>
     {data.length > 0 ? <>
-      <Chart options={options} />
+      <Chart label={title} options={options} />
       <ul className="cry-ins-sr-only" aria-label={title}>{data.map(({ code, label, count }) => <li key={code}>{label} {count}</li>)}</ul>
-    </> : <p className="sw-state sw-empty">{empty}</p>}
+    </> : <EmptyState title={empty} />}
   </section>;
 }
 
@@ -46,7 +45,6 @@ type MarketRow = InsightsRow & {
 
 const emptyMarkets: MarketRow[] = [];
 const collator = new Intl.Collator('zh-CN', { numeric: true, sensitivity: 'base' });
-ModuleRegistry.registerModules([ClientSideRowModelModule, LocaleModule]);
 
 function Coverage({ items }: { items: MarketRow[] }) {
   const options = React.useMemo(() => {
@@ -75,10 +73,10 @@ function Coverage({ items }: { items: MarketRow[] }) {
   return <section className="sw-card cry-ins-panel cry-ins-market-coverage">
     <h2>对标产品覆盖热度</h2>
     {options.data?.length ? <>
-      <Chart options={options} />
+      <Chart label="对标产品覆盖热度" options={options} />
       <ul className="cry-ins-sr-only">{options.data.map(({ id, label, companies, products, activity }) =>
         <li key={id}>{label}，公司 {companies} 家，机型 {products} 款，近 3 个月动态 {activity} 条</li>)}</ul>
-    </> : <p className="sw-state sw-empty">暂无覆盖度分布数据</p>}
+    </> : <EmptyState title="暂无覆盖度分布数据" />}
   </section>;
 }
 
@@ -98,15 +96,15 @@ function MarketCard({ row, open }: { row: MarketRow; open(): void }) {
   return <article className="sw-card cry-ins-record cry-ins-market-card">
     <Initial value={name} />
     <div className="cry-ins-record-body">
-      <h3><button data-slot="button" type="button" className="cry-ins-link-button" onClick={open}>{name}</button></h3>
+      <h3><Button variant="ghost" className="cry-ins-link-button" onClick={open}>{name}</Button></h3>
       <p className="cry-ins-market-directions">{directionSummary(row)}</p>
       <dl className="cry-ins-company-metrics cry-ins-market-metrics">
         <div><dt>公司</dt><dd className="cry-ins-market-company-badges">
           <span className="cry-ins-brand-stack">{row.companies.map(({ id, name, hasLogo }) =>
             <a key={id} href={detailLink('companies', id)} title={name} aria-label={name}><BrandMark compact name={name} id={hasLogo ? id : undefined} /></a>)}
           </span>
-          <button data-slot="button" type="button" className="cry-ins-company-total" onClick={open}
-            aria-label={`查看全部 ${row.companyCount} 家对标企业`}>+{row.companyCount}</button>
+          <Button variant="outline" className="cry-ins-company-total" onClick={open}
+            aria-label={`查看全部 ${row.companyCount} 家对标企业`}>+{row.companyCount}</Button>
         </dd></div>
         <div><dt>近 3 个月动态</dt><dd>{row.activityCount.toLocaleString('zh-CN')} 条</dd></div>
       </dl>
@@ -118,16 +116,16 @@ function MarketCard({ row, open }: { row: MarketRow; open(): void }) {
 function MarketGrid({ rows, open }: { rows: MarketRow[]; open(id: string): void }) {
   const columns = React.useMemo<ColDef<MarketRow>[]>(() => [
     { headerName: '名称', minWidth: 140, flex: 1, valueGetter: ({ data }) => data && rowTitle(data),
-      cellRenderer: ({ data }: { data: MarketRow }) => <button data-slot="button" type="button" className="cry-ins-link-button"
-        onClick={() => open(data.sourceId)}>{rowTitle(data)}</button> },
+      cellRenderer: ({ data }: { data: MarketRow }) => <Button variant="ghost" className="cry-ins-link-button"
+        onClick={() => open(data.sourceId)}>{rowTitle(data)}</Button> },
     { headerName: '细分方向', width: 220, valueGetter: ({ data }) => data && directionSummary(data) },
     { headerName: '公司', field: 'companyCount', width: 100 },
     { headerName: '机型', field: 'productCount', width: 100 },
     { headerName: '近 3 个月动态', field: 'activityCount', width: 135 },
   ], [open]);
   return <Visualization>{(container) => <div className="cry-ins-grid">
-    <AgGridReact<MarketRow> rowData={rows} columnDefs={columns} theme={gridTheme} rowHeight={44}
-      localeText={{ noRowsToShow: '暂无记录' }} themeStyleContainer={container} popupParent={container}
+    <WorkbenchDataGrid<MarketRow> label="行业与应用" rowData={rows} columnDefs={columns} rowHeight={44}
+      {...gridOptions(container, '暂无记录')}
       getRowId={({ data }) => data.sourceId} />
   </div>}</Visualization>;
 }
@@ -203,8 +201,8 @@ export function Markets({ params }: { params: URLSearchParams }) {
           code: row.sourceId, label: rowTitle(row), count: row.companyCount,
         }))} value={filter} onChange={(value) => { setFilter(value); setPage(1); }} />
         <ViewTabs label="市场视图" table={table} change={(value) => { setTable(value); setPage(1); }} />
-        <label data-slot="label">排序<Select label="排序" value={sort} onValueChange={(value) => { setSort(value); setPage(1); }}
-          options={[{ value: 'recent', label: '最近动态' }, { value: 'companies', label: '覆盖公司数' }, { value: 'name', label: '名称' }]} /></label>
+        <Label>排序<Select label="排序" value={sort} onValueChange={(value) => { setSort(value); setPage(1); }}
+          options={[{ value: 'recent', label: '最近动态' }, { value: 'companies', label: '覆盖公司数' }, { value: 'name', label: '名称' }]} /></Label>
       </aside>
     </div>
     {selected && <Detail key={selected.id} row={selected} marketSegments={selected.segments} close={() => setOpen('')}>

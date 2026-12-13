@@ -4,9 +4,6 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { createContext, runInContext, runInNewContext } from 'node:vm';
 import * as kit from '@soundworkbench/workbench-kit';
-import * as grid from 'ag-grid-community';
-import * as gridReact from 'ag-grid-react';
-import * as charts from 'ag-charts-community';
 import React from 'react';
 import ReactDOM from 'react-dom';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -20,9 +17,6 @@ import type { WorkbenchRegistry } from '../src/shared/workbench-registry';
 
 const shared: Record<string, unknown> = {
   '@soundworkbench/workbench-kit': kit,
-  'ag-grid-community': grid,
-  'ag-grid-react': gridReact,
-  'ag-charts-community': charts,
 };
 
 const ROOT = new URL('../', import.meta.url);
@@ -75,7 +69,10 @@ describe('plugin artifacts', () => {
       expect(dependencies).toEqual(externals);
       loaded = factory(React, ReactDOM, {}, { Plugin: HostPlugin }, ...Object.values(shared));
     }, { amd: {} });
-    runInNewContext(extract('dist/client/index.js'), { define, URLSearchParams });
+    const client = extract('dist/client/index.js');
+    expect(Buffer.byteLength(client)).toBeLessThanOrEqual(384 * 1024);
+    expect(client).not.toMatch(/ag-grid-community|ag-grid-react|ag-charts-community/);
+    runInNewContext(client, { define, URLSearchParams });
     const plugin = new loaded!.default();
     expect(plugin).toBeInstanceOf(HostPlugin);
     await plugin.load();
@@ -83,7 +80,7 @@ describe('plugin artifacts', () => {
     const html = renderToStaticMarkup(React.createElement(Component));
     expect(React.version).toBe('18.2.0');
     expect(html).toContain('class="cry-ins-root"');
-    expect(html).toMatch(/<header class="sw-page-header"><h1[^>]*>概览<\/h1>/);
+    expect(html).toMatch(/<header class="sw-page-header"><div><h1>概览<\/h1><\/div>/);
     expect(html).toMatch(/<style>\.cry-ins-root\s*\{/);
   });
 

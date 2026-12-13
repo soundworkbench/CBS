@@ -1,20 +1,18 @@
-import type { AgChartTheme } from 'ag-charts-community';
-
-export const chartThemes = {
-  light: {
-    baseTheme: 'ag-default',
-    palette: { fills: ['#6d28d9', '#a1a1aa', '#52525b'] },
-    params: {
-      backgroundColor: '#ffffff', foregroundColor: '#18181b', subtleTextColor: '#52525b',
-      axisColor: '#e4e4e7', gridLineColor: '#e4e4e7',
-    },
-  },
-  dark: {
-    baseTheme: 'ag-default-dark',
-    palette: { fills: ['#c4b5fd', '#71717a', '#d4d4d8'] },
-    params: {
-      backgroundColor: '#1c1c1c', foregroundColor: '#fafafa', subtleTextColor: '#a3a3a3',
-      axisColor: '#454545', gridLineColor: '#454545',
-    },
-  },
-} satisfies Record<string, AgChartTheme>;
+// The chart provider observes ancestors inside the shadow root. Mirror changes
+// from the host boundary without replacing the chart or copying its palette.
+export function observeChartTheme(host: HTMLElement, target: HTMLElement) {
+  const html = host.ownerDocument.documentElement;
+  const shell = host.closest('.sw-shell-root');
+  function update() {
+    const mode = shell?.getAttribute('data-theme') ??
+      (html.classList.contains('dark') ? 'dark' : html.dataset.theme);
+    if (mode) target.dataset.theme = mode;
+    else target.removeAttribute('data-theme');
+  }
+  update();
+  const observer = new MutationObserver(update);
+  const options = { attributes: true, attributeFilter: ['class', 'data-theme', 'style'] };
+  observer.observe(html, options);
+  if (shell) observer.observe(shell, options);
+  return () => observer.disconnect();
+}

@@ -1,7 +1,9 @@
 import { pathWithin, workbenchRegistrationSchema, type WorkbenchRegistration } from './workbench-registration';
 
 export interface WorkbenchRegistry {
-  register(registration: WorkbenchRegistration): () => void;
+  readonly viewerV1?: import('../client/viewer').ViewerStore;
+  readonly supportsPrefetch?: boolean;
+  register(registration: WorkbenchRegistration & { prefetch?(path: string): Promise<void> }): () => void;
   getSnapshot(): readonly WorkbenchRegistration[];
   subscribe(listener: () => void): () => void;
 }

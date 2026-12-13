@@ -1,4 +1,6 @@
 import React from 'react';
+import { createViewerCache, isRequestCancellation } from '@soundworkbench/workbench-kit';
+import { currentViewer, viewerStore, landingReads, landingKeys, type InsightsViewer, type ReadAction } from './viewer';
 import type { Json, JsonObject, SyncSection } from '../server/sync/contracts';
 import type { CompanyActivity, TenderStage } from '../shared/catalog';
 import { BEIJING_OFFSET, isCalendarDate, parseBeijingTime } from '../shared/beijing-time';
@@ -100,7 +102,7 @@ export function getRuntime(api: ApiClient, router: {
 export const forbiddenMessage = '当前角色没有此项权限';
 
 export function errorMessage(error: unknown) {
-  const { response, code } = (error as { response?: { status?: number }; code?: string } | undefined) ?? {};
+  const { response, code, message } = (error as { response?: { status?: number }; code?: string; message?: string } | undefined) ?? {};
   switch (response?.status) {
     case 400: return '输入内容不符合要求，请核验后重试';
     case 401: return '请先登录工作台';
@@ -111,28 +113,40 @@ export function errorMessage(error: unknown) {
     case 503: return '服务暂不可用，请检查宿主配置';
     default:
       if (code === 'ECONNABORTED' || code === 'ETIMEDOUT') return '读取超时，请重试';
-      if (code === 'ERR_NETWORK') return '网络连接中断，请重试';
-      if (isCancelled(error)) return '读取已中断，请重试';
+      if (code === 'ERR_NETWORK' || message === 'Network Error') return '网络连接中断，请重试';
+      if (isRequestCancellation(typeof error === 'string' ? { message: error } : error)) return '';
+      if (code === 'read_interrupted') return '读取已中断，请重试';
       if (code === 'invalid_insights_response') return '工作台返回的数据格式异常，请重试';
       return '操作失败，请重试';
   }
 }
 
-function isCancelled(error: unknown) {
-  const { name, code } = (error as { name?: string; code?: string } | undefined) ?? {};
-  return name === 'AbortError' || name === 'CanceledError' || code === 'ERR_CANCELED';
-}
+const cancelled = () => Object.assign(new Error('请求已取消'), { code: 'ERR_CANCELED' });
 
-export async function request<T>(api: ApiClient, action: string, method: 'get' | 'post', values?: object, signal?: AbortSignal, quiet = false): Promise<T> {
+export async function request<T>(api: ApiClient, action: string, method: 'get' | 'post', values?: object, signal?: AbortSignal): Promise<T> {
+  const viewer = currentViewer();
+  if (viewer === null || signal?.aborted) throw cancelled();
   const options: Parameters<ApiClient['request']>[0] = {
-    url: 'insightsWorkbench:' + action, method, signal,
-    ...(method === 'get' ? { params: values, skipNotify: true, timeout: 30_000 } : { data: values, ...(quiet && { skipNotify: true }) }),
+    url: 'insightsWorkbench:' + action, method, signal: signal ?? viewer?.signal, skipNotify: true,
+    ...(method === 'get' ? { params: values, timeout: 30_000 } : { data: values }),
   };
   const response = await api.request(options).catch((error: { code?: string } | undefined) => {
+    if (viewer && isRequestCancellation(error)) throw error;
     // An interrupted response can fail in the browser after the server has sent headers.
-    if (method === 'get' && !signal?.aborted && (error?.code === 'ERR_NETWORK' || isCancelled(error))) return api.request(options);
+    if (method === 'get' && !options.signal?.aborted && viewer === currentViewer() &&
+        (error?.code === 'ERR_NETWORK' || isRequestCancellation(error))) {
+      return api.request(options).catch((failure: unknown) => {
+        // A live reader with two interrupted responses still needs actionable feedback.
+        if (!viewer && isRequestCancellation(failure) && !options.signal?.aborted && viewer === currentViewer()) {
+          throw Object.assign(new Error('读取已中断，请重试'), { code: 'read_interrupted' });
+        }
+        throw failure;
+      });
+    }
     throw error;
   });
+  if (viewer !== currentViewer()) throw cancelled();
+  if (method === 'post' && viewer) readSession(api).invalidate();
   const body = response?.data;
   if (body && typeof body === 'object' && 'data' in body) return body.data as T;
   throw Object.assign(new Error('Invalid workbench response'), { code: 'invalid_insights_response' });
@@ -149,6 +163,11 @@ const pendingReads = new WeakMap<ApiClient, Map<string, PendingRead>>();
 
 function createReadSession(api: ApiClient) {
   let session = ++nextSession;
+  let viewer = currentViewer();
+  const cache = createViewerCache<unknown>();
+  function invalidate() {
+    if (viewer) cache.clear(viewer);
+  }
   let token = api.auth?.token;
   let role = api.auth?.role;
   let authenticator = api.auth?.authenticator;
@@ -156,7 +175,10 @@ function createReadSession(api: ApiClient) {
   let disconnect: (() => void) | undefined;
   function snapshot() {
     const auth = api.auth;
-    if (token !== auth?.token || role !== auth?.role || authenticator !== auth?.authenticator) {
+    const nextViewer = currentViewer();
+    if (viewer !== nextViewer || token !== auth?.token || role !== auth?.role || authenticator !== auth?.authenticator) {
+      invalidate();
+      viewer = nextViewer;
       token = auth?.token;
       role = auth?.role;
       authenticator = auth?.authenticator;
@@ -169,7 +191,7 @@ function createReadSession(api: ApiClient) {
   }
   const notify = () => { snapshot(); for (const listener of listeners) listener(); };
   return {
-    snapshot,
+    snapshot, invalidate, cache,
     subscribe(listener: () => void) {
       if (listeners.size === 0) {
         const auth = api.auth;
@@ -189,10 +211,12 @@ function createReadSession(api: ApiClient) {
             else delete auth[method];
           }];
         });
+        const unsubscribe = viewerStore()?.subscribe(notify);
         const bus = api.app?.eventBus;
         bus?.addEventListener('auth:tokenChanged', notify);
         if (typeof window !== 'undefined') window.addEventListener('storage', notify);
         disconnect = () => {
+          unsubscribe?.();
           for (const reset of restore) reset();
           bus?.removeEventListener('auth:tokenChanged', notify);
           if (typeof window !== 'undefined') window.removeEventListener('storage', notify);
@@ -266,26 +290,55 @@ function subscribeRead(api: ApiClient, action: string, params: string, refresh: 
   };
 }
 
-export function useRead<T>(action: 'overview' | 'list' | 'listNews' | 'listFollows' | 'listDigests', values: object | null = {}, refresh = 0, retainOnRefresh = false) {
+function refreshLanding(api: ApiClient, viewer: InsightsViewer, action: ReadAction, params: string) {
+  const store = readSession(api);
+  const session = store.snapshot();
+  const cache = store.cache;
+  const key = action + params;
+  return cache.refresh(viewer, key, async signal => {
+    if (session !== store.snapshot()) throw cancelled();
+    try {
+      return await request(api, action, 'get', JSON.parse(params) as object, signal);
+    } catch (error) {
+      const status = (error as { response?: { status?: number } })?.response?.status;
+      if (status === 401 || status === 403) cache.delete(viewer, key);
+      throw error;
+    }
+  });
+}
+
+export async function prefetchInsights(api: ApiClient, path: string) {
+  const viewer = currentViewer();
+  const reads = landingReads.get(path);
+  if (!viewer || !reads || !viewer.permissions.includes(path)) return;
+  await Promise.all(reads.map(([action, values]) => refreshLanding(api, viewer, action, JSON.stringify(values))));
+}
+
+export function useRead<T>(action: ReadAction, values: object | null = {}, refresh = 0, retainOnRefresh = false) {
   const api = React.useContext(InsightsRuntime)?.api;
   const session = useReadSession(api);
+  const viewer = currentViewer();
   const params = values === null ? '' : JSON.stringify(values);
   const query = JSON.stringify([session, action, params]);
   const key = JSON.stringify([query, refresh]);
+  const cached = viewer && landingKeys.has(action + params) ? viewer : undefined;
   const [result, setResult] = React.useState<{ api: ApiClient; key: string; query: string; value?: T; error?: string }>();
   React.useEffect(() => {
-    if (!api || !params || readSession(api).snapshot() !== session) return;
+    if (!api || !params || viewer === null || readSession(api).snapshot() !== session) return;
     let active = true;
-    const { promise, release } = subscribeRead(api, action, params, refresh, session);
+    const { promise, release } = cached
+      ? { promise: refreshLanding(api, cached, action, params), release: undefined }
+      : subscribeRead(api, action, params, refresh, session);
     const current = () => active && readSession(api).snapshot() === session;
     void promise.then(
       (value) => { if (current()) setResult({ api, key, query, value: value as T }); },
       (error: unknown) => { if (current()) setResult({ api, key, query, error: errorMessage(error) }); },
     );
-    return () => { active = false; release(); };
-  }, [api, action, key, params, query, refresh, session]);
+    return () => { active = false; release?.(); };
+  }, [api, action, key, params, query, refresh, session, viewer, cached]);
   const current = result?.api === api && (result?.key === key || retainOnRefresh && result?.query === query) ? result : undefined;
-  return { value: current?.value, error: current?.error, loading: Boolean(api && params && !current) };
+  const value = current?.value ?? (api && cached ? readSession(api).cache.get(cached, action + params) as T | undefined : undefined);
+  return { value, error: current?.error, loading: Boolean(api && params && !current && value === undefined) };
 }
 
 export function display(value: Json | undefined): string {

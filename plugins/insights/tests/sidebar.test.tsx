@@ -137,7 +137,11 @@ describe('Insights in the shared shell', () => {
     const tabs = element.querySelector('[role=tablist][data-slot=tabs-list]')!;
     const current = () => tabs.querySelector('[data-slot=tabs-trigger][aria-selected=true]')!;
     expect(current().textContent).toBe('展会日历');
-    await act(async () => { current().dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true })); });
+    await act(async () => {
+      current().dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true }));
+      // Radix roving focus moves to the destination on the next task.
+      await new Promise(resolve => setTimeout(resolve, 0));
+    });
     expect(current().textContent).toBe('公司库');
     expect(document.activeElement).toBe(current());
     expect(element.querySelector('h1')?.textContent).toBe('公司');
@@ -148,6 +152,7 @@ describe('Insights in the shared shell', () => {
 
   it.each([false, true])('keeps health readable while gating sync writes on canSync=%s', async (canSync) => {
     const { request } = await openRoute('/insights/settings/sync', '', canSync);
+    expect(element.querySelector('.sw-table-toolbar h2')?.textContent).toBe('同步健康度 · 1 / 1 个栏目正常');
     expect(element.querySelector('.sw-data-table .sw-table-frame tbody')?.textContent).toContain('正常');
     const submit = element.querySelector<HTMLButtonElement>('.sw-form-actions [type=submit]');
     expect(Boolean(submit)).toBe(canSync);
@@ -168,7 +173,7 @@ describe('Insights in the shared shell', () => {
     expect(request).not.toHaveBeenCalled();
     await act(async () => setLocation('/insights/settings/follows'));
     await act(async () => { element.querySelector<HTMLInputElement>('.sw-checkbox')!.click(); });
-    await act(async () => { element.querySelector<HTMLButtonElement>('section.sw-form-card button')!.click(); });
+    await act(async () => { element.querySelector<HTMLButtonElement>('section.sw-form-card button[data-variant=default]')!.click(); });
     expect(request).toHaveBeenCalledWith(expect.objectContaining({
       url: 'insightsWorkbench:batchFollow', method: 'post',
       data: { add: [{ target_type: 'keyword', target_key: '声学', label: '声学' }] },

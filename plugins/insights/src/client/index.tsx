@@ -1,7 +1,9 @@
 import React from 'react';
+import { Skeleton, Toaster, WorkbenchPageHeader, WorkbenchPageShell } from '@soundworkbench/workbench-kit';
+import { currentViewer } from './viewer';
 import { Plugin } from '@nocobase/client';
 import { createWorkbenchRegistry, type WorkbenchRegistry } from '../shared/workbench-registry';
-import { getRuntime, InsightsRuntime, useLocation, useReadSession, type ApiClient } from './api';
+import { getRuntime, InsightsRuntime, prefetchInsights, useLocation, useReadSession, type ApiClient } from './api';
 import { DataAccess } from './data-access';
 import { Dashboard, SyncSettings } from './views';
 import { FollowManager } from './follows';
@@ -25,7 +27,14 @@ declare global {
 const routes = workbenchRoutes(WorkbenchRegistration);
 
 export function InsightsWorkbenchView() {
-  const headingId = React.useId();
+  const runtime = React.useContext(InsightsRuntime);
+  const session = useReadSession(runtime?.api);
+  const viewer = currentViewer();
+  if (runtime && viewer === null) return <div role="status" aria-label="正在读取工作台"><Skeleton /></div>;
+  return <InsightsPage key={session} />;
+}
+
+function InsightsPage() {
   const { path, params } = useLocation();
   const standalone = !React.useContext(InsightsRuntime) &&
     (typeof window === 'undefined' || (!window.__SW_WORKBENCH_SHELL__ && !document.querySelector('.sw-shell-root')));
@@ -38,21 +47,19 @@ export function InsightsWorkbenchView() {
   if (companyPage) query.delete('tab');
   const key = (companyPage ? 'companies' : kind) + ':' + query.toString();
   return (
-    <section className="cry-ins-root" aria-labelledby={headingId}>
+    <section className="cry-ins-root" aria-label={menu.label}>
       <style>{scopedCss}</style>
       {standalone && <nav className="cry-ins-preview" aria-label="洞察预览">
         {routes.map(({ key, path, label }) =>
           <a key={key} href={path} aria-current={key === kind ? 'page' : undefined}>{label}</a>)}
       </nav>}
-      <div className="sw-page-shell">
-        <header className="sw-page-header">
-          <h1 id={headingId}>{menu.label}</h1>
-          {kind === 'overview' && <nav className="sw-page-actions" aria-label="我的台账">
+      <WorkbenchPageShell>
+        <WorkbenchPageHeader title={menu.label} actions={kind === 'overview' &&
+          <nav className="sw-page-actions" aria-label="我的台账">
             <a href="/insights/news?tab=following">我的关注</a>
             <a href="/insights?ledger=triage">我的研判</a>
             <a href="/insights?ledger=conversions">我的本体转化</a>
-          </nav>}
-        </header>
+          </nav>} />
         {kind === 'products' && <Products key={key} params={params} />}
         {kind === 'markets' && <Markets key={key} params={params} />}
         {kind === 'news' && <News key={key} params={params} />}
@@ -63,7 +70,8 @@ export function InsightsWorkbenchView() {
         {kind === 'sync' && <SyncSettings />}
         {kind === 'access' && <DataAccess />}
         {kind === 'follows' && <FollowManager />}
-      </div>
+      </WorkbenchPageShell>
+      <Toaster />
     </section>
   );
 }
@@ -96,9 +104,8 @@ export class PluginInsightsWorkbenchClient extends Plugin {
     function ConnectedInsights() {
       const current = app.router.router;
       const api = app.apiClient;
-      const session = useReadSession(api);
       const value = React.useMemo(() => getRuntime(api, current), [api, current]);
-      return <InsightsRuntime.Provider value={value}><InsightsWorkbenchView key={session} /></InsightsRuntime.Provider>;
+      return <InsightsRuntime.Provider value={value}><InsightsWorkbenchView /></InsightsRuntime.Provider>;
     }
     this.app.addComponents({ InsightsWorkbenchView: ConnectedInsights });
     for (const { key, path } of routes) {
@@ -108,7 +115,9 @@ export class PluginInsightsWorkbenchClient extends Plugin {
       const browser = window;
       const registry = browser.__SW_WORKBENCH_SHELL__ ??= createWorkbenchRegistry();
       if (!registry.getSnapshot().some(({ id }) => id === WorkbenchRegistration.id)) {
-        const unregister = registry.register(WorkbenchRegistration);
+        const prefetch = (path: string) => prefetchInsights(app.apiClient, path);
+        const unregister = registry.register(registry.supportsPrefetch
+          ? { ...WorkbenchRegistration, prefetch } : WorkbenchRegistration);
         const pageHide = (event: PageTransitionEvent) => {
           if (!event.persisted) this.clearWorkbenchRegistration();
         };

@@ -3,7 +3,7 @@ import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { act } from 'react-dom/test-utils';
 import { afterEach, expect, it, vi } from 'vitest';
-import { getRuntime, InsightsRuntime, request as workbenchRequest, useRead, type ApiClient } from '../src/client/api';
+import { errorMessage, getRuntime, InsightsRuntime, prefetchInsights, request as workbenchRequest, useRead, type ApiClient } from '../src/client/api';
 import { News } from '../src/client/news';
 import { createWorkbenchRegistry } from '../src/shared/workbench-registry';
 
@@ -164,4 +164,80 @@ it('clears active results and never shares in-flight reads across SDK token or r
   } finally {
     await act(async () => root.unmount());
   }
+});
+
+it('shows a prefetched result on the first render and rejects stale responses after viewer changes', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const listeners = new Set<() => void>();
+  function scope(viewerKey: string) {
+    const controller = new AbortController();
+    return {
+      viewerKey, permissions: ['/insights/settings/follows'], signal: controller.signal,
+      bootstrap: { viewerKey, domains: [{ id: 'insights' }] },
+      isCurrent: () => !controller.signal.aborted, revoke: () => controller.abort(),
+    };
+  }
+  const first = scope('first');
+  let viewer: ReturnType<typeof scope> | null = first;
+  vi.stubGlobal('__SW_WORKBENCH_SHELL__', {
+    ...createWorkbenchRegistry(), viewerV1: {
+      getSnapshot: () => viewer,
+      subscribe(listener: () => void) { listeners.add(listener); return () => listeners.delete(listener); },
+    },
+  });
+  const pending: ((value: { data: unknown }) => void)[] = [];
+  const request = vi.fn<ApiClient['request']>(() => new Promise(resolve => pending.push(resolve)));
+  const api = { request };
+  const captures: string[] = [];
+  function Probe() {
+    const read = useRead<{ title: string }>('listFollows');
+    const text = read.value?.title ?? (read.loading ? '读取中' : read.error ?? '');
+    captures.push(text);
+    return <>{text}</>;
+  }
+  const element = document.createElement('div');
+  const root = createRoot(element);
+  const path = '/insights/settings/follows';
+  const publish = (next: typeof viewer | null) => act(async () => {
+    viewer = next;
+    listeners.forEach(listener => listener());
+  });
+  try {
+    await prefetchInsights(api, '/insights/news');
+    expect(request).not.toHaveBeenCalled();
+    const hover = Promise.all([prefetchInsights(api, path), prefetchInsights(api, path)]);
+    await Promise.resolve();
+    expect(request).toHaveBeenCalledTimes(1);
+    pending[0]({ data: { data: { title: '原关注' } } });
+    await hover;
+    await act(async () => root.render(<InsightsRuntime.Provider value={getRuntime(api, undefined)}><Probe /></InsightsRuntime.Provider>));
+    expect(captures[0]).toBe('原关注');
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(request.mock.calls[1][0].signal).toBe(first.signal);
+    first.revoke();
+    captures.length = 0;
+    await publish(null);
+    expect(captures).toEqual(['读取中']);
+    expect(request).toHaveBeenCalledTimes(2);
+    await publish(scope('second'));
+    expect(request).toHaveBeenCalledTimes(3);
+    await act(async () => pending[2]({ data: { data: { title: '新关注' } } }));
+    await act(async () => pending[1]({ data: { data: { title: '过期响应' } } }));
+    expect(element.textContent).toBe('新关注');
+    expect(captures.every(text => text === '读取中' || text === '新关注')).toBe(true);
+    await publish(scope('second'));
+    expect(element.textContent).toBe('读取中');
+    expect(request).toHaveBeenCalledTimes(4);
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+it('localizes network failures and silences navigation cancellation including writes', async () => {
+  expect(errorMessage(new Error('Network Error'))).toBe('网络连接中断，请重试');
+  expect(errorMessage(new Error('canceled'))).toBe('');
+  expect(errorMessage({ code: 'ERR_CANCELED' })).toBe('');
+  const request = vi.fn<ApiClient['request']>().mockRejectedValue(new Error('canceled'));
+  await expect(workbenchRequest({ request }, 'triage', 'post', {})).rejects.toThrow('canceled');
+  expect(request).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ method: 'post', skipNotify: true }));
 });
