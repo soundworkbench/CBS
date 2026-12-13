@@ -34,5 +34,5 @@ it('gets UI and icons from the shell through AMD', () => {
   const define = Object.assign(vi.fn(), { amd: true });
   runInNewContext(readFileSync('dist/client/index.js', 'utf8'), { define });
   expect(define).toHaveBeenCalledWith('@soundworkbench/plugin-hub-workbench',
-    ['react', 'react-dom', '@nocobase/client', '@soundworkbench/workbench-kit', 'lucide-react'], expect.any(Function));
+    ['@soundworkbench/plugin-workbench-shell', 'react', 'react-dom', '@nocobase/client'], expect.any(Function));
 });

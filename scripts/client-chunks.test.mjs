@@ -83,7 +83,7 @@ test('deterministic builds preserve host AMD identities and guard every emitted 
   const antd = { Tooltip() {} };
   const kit = { Page() {} };
   const providers = new Map([['react', react], ['react-dom', {}], ['antd', antd], ['@nocobase/client', {}],
-    ['@soundworkbench/workbench-kit', kit]]);
+    ['@soundworkbench/plugin-workbench-shell', { sharedRuntime: { '@soundworkbench/workbench-kit': kit } }]]);
   const calls = [];
   const cleaned = [];
   const paths = new Map();
@@ -216,4 +216,100 @@ test('loader rejects another origin and paths outside the plugin static entry', 
       () => assert.fail('Attempted invalid script load'));
     await assert.rejects(load('detail'), /Invalid plugin client asset URL/);
   }
+});
+
+test('chunk loader unwraps NocoBase 2.2.57 requirejs namespace object and rejects empty namespaces', async () => {
+  const configured = [];
+  const cleared = [];
+  const realRequireJs = Object.assign((ids, resolve) => resolve({ ok: ids[0] }), {
+    config(cfg) { configured.push(cfg); },
+    undef(id) { cleared.push(id); },
+  });
+  const namespaceRoot = {
+    location: { href: origin + '/application/route', origin },
+    requirejs: { requirejs: realRequireJs, require: realRequireJs, define: Object.assign(() => {}, { amd: true }) },
+  };
+  assert.equal(typeof namespaceRoot.requirejs, 'object');
+  const load = createPluginChunkLoader(namespaceRoot, base + 'index.js?hash=nb2257', packageName,
+    { detail: 'a'.repeat(64) }, realRequireJs);
+  assert.deepEqual(await load('detail'), { ok: modulePrefix + 'detail' });
+  assert.equal(configured.length, 1);
+  assert.equal(configured[0].paths[modulePrefix + 'detail'],
+    base + 'chunks/detail.js?hash=nb2257&wb=' + 'a'.repeat(64));
+
+  const brokenRoot = {
+    location: { href: origin + '/application/route', origin },
+    requirejs: {},
+  };
+  const brokenLoad = createPluginChunkLoader(brokenRoot, base + 'index.js', packageName,
+    { detail: 'a'.repeat(64) }, realRequireJs);
+  await assert.rejects(brokenLoad('detail'), /NocoBase RequireJS runtime is unavailable/);
+});
+
+test('consumer plugins load without 404 when registered before workbench-shell in concurrent AMD loading', async t => {
+  const { write, read, build } = createFixture(t);
+  write('src/client/index.tsx',
+    'export {Page} from "@soundworkbench/workbench-kit"; export {loadPluginChunk} from "@soundworkbench/workbench-kit/chunk-loader";');
+  await build();
+
+  const mainSource = read('dist/client/index.js').toString();
+  const detailSource = read(chunkDir + 'detail.js').toString();
+  const vendorSource = read(chunkDir + 'vendor.js').toString();
+  const entries = new Map();
+  const shellId = '@soundworkbench/plugin-workbench-shell';
+  const kit = { Page: () => 'ok' };
+  const resolved = new Map([['react', { createElement() {} }], ['react-dom', {}], ['antd', { Tooltip() {} }], ['@nocobase/client', {}]]);
+  const paths = new Map([[packageName, mainSource], [shellId, 'shell']]);
+  const amd = Object.assign((ids, resolve, reject) => {
+    try { resolve(resolveId(ids[0])); } catch (error) { reject(error); }
+  }, {
+    config(cfg) {
+      for (const [id, url] of Object.entries(cfg.paths)) {
+        paths.set(id, url.includes('/detail.js') ? detailSource : vendorSource);
+      }
+    },
+    undef() {},
+  });
+  const sandbox = {
+    URL,
+    location: { href: origin + '/application/route', origin },
+    document: { currentScript: { src: base + 'index.js?hash=race' } },
+    requirejs: { requirejs: amd, require: amd, define: Object.assign(() => {}, { amd: true }) },
+    define: Object.assign((id, deps, factory) => {
+      // Simulate strict NocoBase RequireJS: any unmapped bare UI alias triggers an immediate 404.
+      for (const dep of deps) {
+        if (dep.startsWith('@soundworkbench/workbench-kit') || dep === 'lucide-react') {
+          throw new Error('HTTP 404 /' + dep + '.js');
+        }
+      }
+      entries.set(id, { deps, factory });
+    }, { amd: true }),
+  };
+  sandbox.self = sandbox;
+  const ctx = vm.createContext(sandbox);
+
+  // Consumer plugin registers FIRST, before workbench-shell has been executed.
+  vm.runInContext(mainSource, ctx);
+  assert(entries.get(packageName).deps.includes(shellId));
+  assert(!entries.get(packageName).deps.includes('@soundworkbench/workbench-kit'));
+
+  // Shell registers LATER (as in pm:listEnabled arbitrary order).
+  entries.set(shellId, { deps: [], factory: () => ({ sharedRuntime: { '@soundworkbench/workbench-kit': kit } }) });
+
+  function resolveId(id) {
+    if (id === 'require') return amd;
+    if (resolved.has(id)) return resolved.get(id);
+    if (!entries.has(id) && paths.has(id)) vm.runInContext(paths.get(id), ctx);
+    const entry = entries.get(id);
+    assert(entry, 'HTTP 404 /' + id + '.js');
+    const value = entry.factory(...entry.deps.map(resolveId));
+    resolved.set(id, value);
+    return value;
+  }
+
+  const plugin = resolveId(packageName);
+  assert.equal(plugin.Page, kit.Page);
+  const detail = await plugin.loadPluginChunk('detail');
+  assert.equal(detail.Page, kit.Page);
+  assert.equal(detail.workbench, 42);
 });

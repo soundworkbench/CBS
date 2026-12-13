@@ -62,12 +62,12 @@ describe('plugin artifacts', () => {
     const HostPlugin = class {
       app = { addComponents: vi.fn(), router: { add: vi.fn() } };
     };
-    const externals = ['react', 'react-dom', 'antd', '@nocobase/client', ...Object.keys(shared)];
+    const externals = ['@soundworkbench/plugin-workbench-shell', 'react', 'react-dom', 'antd', '@nocobase/client'];
     let loaded: { default: new () => InstanceType<typeof HostPlugin> & { load(): Promise<void> }; InsightsWorkbenchView: React.ComponentType } | undefined;
     const define = Object.assign((name: string, dependencies: string[], factory: (...hosts: unknown[]) => typeof loaded) => {
       expect(name).toBe(manifest.name);
       expect(dependencies).toEqual(externals);
-      loaded = factory(React, ReactDOM, {}, { Plugin: HostPlugin }, ...Object.values(shared));
+      loaded = factory({ sharedRuntime: shared }, React, ReactDOM, {}, { Plugin: HostPlugin });
     }, { amd: {} });
     const client = extract('dist/client/index.js');
     expect(Buffer.byteLength(client)).toBeLessThanOrEqual(384 * 1024);

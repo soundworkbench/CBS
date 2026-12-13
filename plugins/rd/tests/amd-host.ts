@@ -22,6 +22,7 @@ export function shellProviders() {
     ...(typeof window !== 'undefined' ? { window, document, navigator, HTMLElement, Node, DocumentFragment, HTMLFormElement, getComputedStyle, MutationObserver } : {}),
   });
   return {
+    '@soundworkbench/plugin-workbench-shell': modules['@soundworkbench/plugin-workbench-shell'],
     'lucide-react': modules['lucide-react'],
     '@radix-ui/react-select': modules['@radix-ui/react-select'],
     '@soundworkbench/workbench-kit/patterns': modules['@soundworkbench/workbench-kit/patterns'],

@@ -66,7 +66,8 @@ it('loads named AMD against React 18 and scopes every selector including vendor 
         expect([...dependencies].slice(0, 3)).toEqual(Object.keys(hostVersions));
         if (id !== 'markdown') expect(dependencies).toContain(manifest.name);
         if (id === 'targets') {
-          expect(dependencies).toEqual(expect.arrayContaining(['@soundworkbench/workbench-kit', 'ag-grid-react', 'ag-charts-community']));
+          expect(dependencies).toEqual(expect.arrayContaining(['@soundworkbench/plugin-workbench-shell', 'ag-grid-react', 'ag-charts-community']));
+          expect(dependencies).not.toContain('@soundworkbench/workbench-kit');
         }
       }, { amd: true });
       runInNewContext(source, { define });
@@ -76,12 +77,19 @@ it('loads named AMD against React 18 and scopes every selector including vendor 
       PlanningWorkbenchView: typeof PlanningWorkbenchView;
     }) => {
       expect(name).toBe('@soundworkbench/plugin-planning');
-      expect([...dependencies].slice(0, 3)).toEqual(Object.keys(hostVersions));
-      expect(dependencies).toContain('@soundworkbench/workbench-kit');
+      expect(dependencies[0]).toBe('require');
+      expect([...dependencies].slice(1, 4)).toEqual(Object.keys(hostVersions));
+      expect(dependencies).toContain('@soundworkbench/plugin-workbench-shell');
+      expect(dependencies).not.toContain('@soundworkbench/workbench-kit');
       expect(dependencies).not.toContain('ag-grid-react');
       expect(dependencies).not.toContain('ag-charts-community');
-      const provided: Record<string, unknown> = { react: React, 'react-dom': ReactDOM, '@nocobase/client': { Plugin: HostPlugin },
-        '@soundworkbench/workbench-kit': kit, '@soundworkbench/workbench-kit/patterns': patterns };
+      const provided: Record<string, unknown> = {
+        require: () => {},
+        react: React, 'react-dom': ReactDOM, '@nocobase/client': { Plugin: HostPlugin },
+        '@soundworkbench/plugin-workbench-shell': {
+          sharedRuntime: { '@soundworkbench/workbench-kit': kit, '@soundworkbench/workbench-kit/patterns': patterns },
+        },
+      };
       const load = createRequire(import.meta.url);
       const { default: Plugin, WorkbenchRegistration, PlanningWorkbenchView: View } = factory(...dependencies.map(id => provided[id] ?? load(id)));
       const contract = workbenchRegistrationSchema.parse(WorkbenchRegistration);

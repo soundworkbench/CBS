@@ -58,9 +58,26 @@ export async function buildWorkbenchPlugin(location, {
     const globals = hostModules.map((name) => globalNames[name] ?? 'root[' + JSON.stringify(name) + ']');
     const key = JSON.stringify(moduleId);
     const aliases = shell && moduleId === manifest.name ? JSON.stringify(ui) : '[]';
-    const amd = fingerprints ? 'function(amd){return factory.apply(null,[(' + createPluginChunkLoader.toString() +
-      ')(root,entryUrl,' + key + ',' + JSON.stringify(fingerprints) +
-      ',amd)].concat(Array.prototype.slice.call(arguments,1)));}' : 'factory';
+    const usesUi = !shell && hostModules.some((name) => ui.includes(name));
+    const shellModule = manifest.name.split('/')[0] + '/plugin-workbench-shell';
+    const directModules = usesUi ? hostModules.filter((name) => !ui.includes(name)) : hostModules;
+    const amdModules = usesUi ? [shellModule, ...directModules] : hostModules;
+    const amdDeps = fingerprints ? ['require', ...amdModules] : amdModules;
+    let amd = 'factory';
+    if (usesUi) {
+      const offset = fingerprints ? 2 : 1;
+      const forward = hostModules.map((name) =>
+        ui.includes(name) ? 'r[' + JSON.stringify(name) + ']' : 'arguments[' + (directModules.indexOf(name) + offset) + ']');
+      const loader = fingerprints
+        ? '(' + createPluginChunkLoader.toString() + ')(root,entryUrl,' + key + ',' + JSON.stringify(fingerprints) + ',amd),'
+        : '';
+      const params = fingerprints ? 'amd,s' : 's';
+      amd = 'function(' + params + '){var r=s&&s.sharedRuntime||{};return factory(' + loader + forward.join(',') + ');}';
+    } else if (fingerprints) {
+      amd = 'function(amd){return factory.apply(null,[(' + createPluginChunkLoader.toString() +
+        ')(root,entryUrl,' + key + ',' + JSON.stringify(fingerprints) +
+        ',amd)].concat(Array.prototype.slice.call(arguments,1)));}';
+    }
     const provide = fingerprints ? 'undefined,' : '';
     const signature = fingerprints ? '__workbenchLoadPluginChunk,' : '';
     return [
@@ -68,7 +85,7 @@ export async function buildWorkbenchPlugin(location, {
       'var aliases=' + aliases + ';',
       ...(fingerprints ? ['var entryUrl=root.document?.currentScript?.src;'] : []),
       'if(typeof define==="function"&&define.amd){define(' + key + ',' +
-        JSON.stringify(fingerprints ? ['require', ...hostModules] : hostModules) + ',' + amd + ');',
+        JSON.stringify(amdDeps) + ',' + amd + ');',
       'aliases.forEach(function(id){define(id,[' + key + '],function(shell){return shell.sharedRuntime[id];});});}',
       'else if(typeof module==="object"&&module.exports){module.exports=factory(' + provide + cjs + ');}',
       'else{var plugin=root[' + key + ']=factory(' + provide + globals.join(',') + ');',
