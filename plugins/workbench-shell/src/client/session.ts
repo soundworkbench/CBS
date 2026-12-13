@@ -1,4 +1,5 @@
 import type { ClientHost } from './index';
+import { clearBootstrapCache } from './bootstrap-cache';
 
 // React sees a monotonically increasing revision, never an authentication value.
 export function sessionStore(host: Pick<ClientHost, 'eventBus' | 'apiClient'>) {
@@ -21,7 +22,11 @@ export function sessionStore(host: Pick<ClientHost, 'eventBus' | 'apiClient'>) {
       const next = auth.getToken();
       const nextRole = auth.getRole();
       const nextSource = auth.authenticator;
-      if (readable ? next !== previous || role !== nextRole || source !== nextSource : hadSession) revision++;
+      if (readable ? next !== previous || role !== nextRole || source !== nextSource : hadSession) {
+        revision++;
+        clearBootstrapCache();
+      }
+      if (!next) clearBootstrapCache();
       if (next !== previous) queuedLogout = false;
       // A failed read or a temporarily empty source is not a new login.
       if (next && (next !== previous || (nextSource && nextSource !== confirmedSource))) attempted = false;
@@ -34,6 +39,7 @@ export function sessionStore(host: Pick<ClientHost, 'eventBus' | 'apiClient'>) {
       return next ? revision : 0;
     } catch {
       if (readable) revision++;
+      clearBootstrapCache();
       readable = false;
       queuedLogout = false;
       hadSession = true;
@@ -80,6 +86,7 @@ export function sessionStore(host: Pick<ClientHost, 'eventBus' | 'apiClient'>) {
           before === event.oldValue && previous === before) {
         queuedLogout = true;
         revision++;
+        clearBootstrapCache();
       } else if (!event.oldValue && event.newValue) queuedLogout = false;
     } else if (event.key !== prefix + 'AUTH' && event.key !== prefix + 'ROLE') return;
     notify();

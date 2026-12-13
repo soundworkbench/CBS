@@ -24,7 +24,10 @@ const session: ShellBootstrap = {
 };
 const viewer = (id: number) => ({ id, roles: [{ name: 'viewer' }] });
 const dispose: Array<() => void> = [];
-afterEach(() => { dispose.splice(0).forEach(clean => clean()); });
+afterEach(() => {
+  dispose.splice(0).forEach(clean => clean());
+  sessionStorage.clear();
+});
 
 type Options = Parameters<ClientHost['apiClient']['request']>[0];
 async function setup(start = '/my', respond: (options: Options) => unknown = () => session, profile?: HostProfile,

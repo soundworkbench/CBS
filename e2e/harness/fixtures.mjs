@@ -151,14 +151,19 @@ export const ALL_DOMAINS = [
   },
 ];
 
-export function buildBootstrapForProfile(profileKey, preferences = { defaultHome: null, theme: 'light' }) {
+export function buildBootstrapForProfile(profileKey, preferences = { defaultHome: null, favorites: [], theme: 'light' }) {
   const profile = SYNTHETIC_PROFILES[profileKey] ?? SYNTHETIC_PROFILES.admin;
   const domains = ALL_DOMAINS.filter((d) => profile.allowedDomains.includes(d.id));
+  const normalizedPrefs = {
+    defaultHome: preferences.defaultHome ?? null,
+    favorites: Array.isArray(preferences.favorites) ? preferences.favorites : [],
+    theme: preferences.theme ?? 'light',
+  };
   return {
     viewerKey: profile.viewerKey,
-    defaultLandingPath: preferences.defaultHome ?? null,
+    defaultLandingPath: normalizedPrefs.defaultHome ?? '/hub',
     roleLandingPath: '/hub',
-    preferences,
+    preferences: normalizedPrefs,
     domains,
     pending: {
       count: profileKey === 'admin' ? 2 : 1,

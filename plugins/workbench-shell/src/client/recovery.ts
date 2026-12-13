@@ -20,6 +20,10 @@ const bootstrap = z.object({
 }).refine(({ domains, defaultLandingPath }) =>
   domains.length ? domains.some(domain => domain.basePath === defaultLandingPath) : defaultLandingPath === '/');
 
+export function parseBootstrap(value: unknown): ShellBootstrap {
+  return bootstrap.parse(value);
+}
+
 function record(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object';
 }

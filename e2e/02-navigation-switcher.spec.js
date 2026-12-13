@@ -18,10 +18,36 @@ test.describe('Layer 1.2: Unified Sidebar Navigation and Official TeamSwitcher',
     await expect(programsTrigger).toHaveAttribute('data-state', 'closed');
     await expect(resourcesTrigger).toHaveAttribute('data-state', 'closed');
 
-    // Click entire parent row to expand Programs
+    // Helper: compute net rendered rotation angle combining CSS `rotate` and `transform` properties
+    const readChevronAngleDeg = async (trigger) =>
+      trigger.locator('.sw-nav-chevron').evaluate((el) => {
+        const st = getComputedStyle(el);
+        const m = new DOMMatrix();
+        if (st.rotate && st.rotate !== 'none') {
+          const degMatch = st.rotate.match(/(-?\d+(?:\.\d+)?)deg/);
+          if (degMatch) m.rotateSelf(parseFloat(degMatch[1]));
+        }
+        if (st.transform && st.transform !== 'none') {
+          m.multiplySelf(new DOMMatrix(st.transform));
+        }
+        const deg = (Math.atan2(m.b, m.a) * 180) / Math.PI;
+        return Math.round(((deg % 360) + 360) % 360);
+      });
+
+    // Collapsed chevron points right (~0 deg)
+    expect(await readChevronAngleDeg(programsTrigger)).toBeLessThanOrEqual(5);
+
+    // Click entire parent row to expand Programs: chevron must rotate to ~90 deg (pointing down), never 180 deg!
     await programsTrigger.click();
     await expect(programsTrigger).toHaveAttribute('data-state', 'open');
     await expect(nav.getByRole('link', { name: 'Portfolio Mix' })).toBeVisible();
+    await expect
+      .poll(() => readChevronAngleDeg(programsTrigger), {
+        message: 'Expanded chevron should settle at ~90deg downward (never 180deg)',
+      })
+      .toBeGreaterThanOrEqual(85);
+    const expandedDeg = await readChevronAngleDeg(programsTrigger);
+    expect(expandedDeg, `Expanded chevron must not double-rotate to 180deg, got ${expandedDeg}deg`).toBeLessThanOrEqual(95);
 
     // Click sibling Resources row: BOTH remain open simultaneously (no accordion auto-close)
     await resourcesTrigger.click();
@@ -40,6 +66,9 @@ test.describe('Layer 1.2: Unified Sidebar Navigation and Official TeamSwitcher',
     const rdNav = page.locator('.sw-sidebar-nav');
     const plmTrigger = rdNav.getByRole('button', { name: 'PLM Library' });
     await expect(plmTrigger).toHaveAttribute('data-state', 'open');
+    const plmExpandedDeg = await readChevronAngleDeg(plmTrigger);
+    expect(plmExpandedDeg, `Auto-expanded chevron should be ~90deg downward, got ${plmExpandedDeg}deg`).toBeGreaterThanOrEqual(85);
+    expect(plmExpandedDeg, `Auto-expanded chevron must not be 180deg, got ${plmExpandedDeg}deg`).toBeLessThanOrEqual(95);
     const specsLink = rdNav.getByRole('link', { name: 'Technical Specs' });
     await expect(specsLink).toBeVisible();
     await expect(specsLink).toHaveAttribute('aria-current', 'page');
@@ -105,5 +134,41 @@ test.describe('Layer 1.2: Unified Sidebar Navigation and Official TeamSwitcher',
     expect(rdIdx).toBeGreaterThan(-1);
     expect(platformIdx).toBeGreaterThan(separatorOrder.sepIndex);
     expect(rdIdx).toBeLessThan(separatorOrder.sepIndex);
+  });
+
+  test('filters topbar pending inbox drawer by authorized workbench pills with item counts', async ({ page }) => {
+    await page.goto('/hub', { waitUntil: 'networkidle' });
+
+    const inboxTrigger = page.locator('button.sw-inbox-trigger');
+    await expect(inboxTrigger).toBeVisible();
+    await inboxTrigger.click();
+
+    const filterGroup = page.locator('.sw-inbox-filters');
+    await expect(filterGroup).toBeVisible();
+
+    const pills = filterGroup.locator('button.sw-inbox-pill');
+    await expect(pills).toHaveCount(3);
+    const pillDomains = await pills.evaluateAll((els) => els.map((el) => el.getAttribute('data-filter-domain')));
+    expect(pillDomains).toEqual(['all', 'planning', 'rd']);
+
+    const listItems = page.locator('.sw-pending-list li');
+    await expect(listItems).toHaveCount(2);
+
+    // Filter to R&D only
+    await filterGroup.locator('button[data-filter-domain="rd"]').click();
+    await expect(filterGroup.locator('button[data-filter-domain="rd"]')).toHaveAttribute('aria-pressed', 'true');
+    await expect(listItems).toHaveCount(1);
+    await expect(listItems.first()).toContainText('Release readiness review');
+
+    // Filter to Planning only
+    await filterGroup.locator('button[data-filter-domain="planning"]').click();
+    await expect(filterGroup.locator('button[data-filter-domain="planning"]')).toHaveAttribute('aria-pressed', 'true');
+    await expect(listItems).toHaveCount(1);
+    await expect(listItems.first()).toContainText('Quarterly capacity check');
+
+    // Back to All
+    await filterGroup.locator('button[data-filter-domain="all"]').click();
+    await expect(filterGroup.locator('button[data-filter-domain="all"]')).toHaveAttribute('aria-pressed', 'true');
+    await expect(listItems).toHaveCount(2);
   });
 });

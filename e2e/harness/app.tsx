@@ -6,6 +6,11 @@ import {
 } from '../../plugins/workbench-shell/src/client/WorkbenchShell';
 import { sessionStore } from '../../plugins/workbench-shell/src/client/session';
 import {
+  clearBootstrapCache,
+  readBootstrapCache,
+  writeBootstrapCache,
+} from '../../plugins/workbench-shell/src/client/bootstrap-cache';
+import {
   pathWithin,
   type ShellBootstrap,
   type ShellPreferences,
@@ -222,7 +227,7 @@ function E2EApp() {
   });
   const [preferences, setPreferences] = useState<ShellPreferences>(() => {
     const savedTheme = window.localStorage.getItem('sw.e2e.theme') as ShellPreferences['theme'] | null;
-    return { defaultHome: null, theme: savedTheme ?? 'light' };
+    return { defaultHome: null, favorites: [], theme: savedTheme ?? 'light' };
   });
   const [location, setLocation] = useState<string>(() => {
     const raw = window.location.pathname + window.location.search + window.location.hash;
@@ -241,7 +246,8 @@ function E2EApp() {
   });
 
   const switchAccount = useCallback((nextProfile: 'admin' | 'member' | null) => {
-    // Synchronous 0-frame eviction: abort previous viewer scope BEFORE React commits next state
+    // Synchronous 0-frame eviction: clear bootstrap SWR cache & abort previous viewer scope BEFORE React commits
+    clearBootstrapCache();
     viewerAbortRef.current.abort();
     const nextController = new AbortController();
     viewerAbortRef.current = nextController;
@@ -291,10 +297,24 @@ function E2EApp() {
     setLocation(nextPath);
   }, []);
 
+  const [hydrated] = useState<ShellBootstrap | null>(() => readBootstrapCache(host.apiClient.auth));
+
   const session: ShellBootstrap | null = useMemo(() => {
     if (!profileKey) return null;
-    return buildBootstrapForProfile(profileKey, preferences) as ShellBootstrap;
-  }, [profileKey, preferences]);
+    const fresh = buildBootstrapForProfile(profileKey, preferences) as ShellBootstrap;
+    if (hydrated && hydrated.viewerKey === fresh.viewerKey && hydrated.preferences.theme === fresh.preferences.theme) {
+      return hydrated;
+    }
+    return fresh;
+  }, [profileKey, preferences, hydrated]);
+
+  useEffect(() => {
+    if (!profileKey || !session) {
+      clearBootstrapCache();
+      return;
+    }
+    writeBootstrapCache(host.apiClient.auth, session);
+  }, [host, profileKey, session]);
 
   const activeProfile = profileKey ? SYNTHETIC_PROFILES[profileKey] : null;
 

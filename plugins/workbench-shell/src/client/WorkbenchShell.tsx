@@ -8,7 +8,7 @@ import {
   DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem,
   DropdownMenuLabel, DropdownMenuSeparator,
   Command, CommandDialog, CommandInput, CommandList, Sheet, SheetContent, SettingsIcon,
-  WorkbenchPageShell, WorkbenchPageHeader, WorkbenchFormCard, WorkbenchTabs, Label, Select, Button,
+  WorkbenchPageShell, WorkbenchPageHeader, WorkbenchFormCard, WorkbenchTabs, Badge, Label, Select, Button,
   WorkbenchSidebarNav, WorkbenchPendingCard, WorkbenchSearchResultCard, WorkbenchEmpty,
 } from '@soundworkbench/workbench-kit';
 import { maintainWorkbenchTitle } from './document-title';
@@ -24,7 +24,7 @@ import { menuLinks, invokePrefetch, invokePending, invokeSearch, pathWithin, she
 const words = inChinese ? {
   workspace: '切换工作台', settings: '设置', systemSettings: '系统设置', search: '全局搜索', placeholder: '搜索菜单、产品型号、物料或实体编号',
   start: '快捷操作', noResults: '未找到匹配结果', searchFailed: '部分搜索结果暂不可用', loading: '正在搜索…', result: '搜索结果',
-  pending: '待办', inbox: '待办收件箱', noPending: '暂无待办', close: '关闭', profile: '个人信息', defaultHome: '默认首页',
+  pending: '待办', inbox: '待办收件箱', noPending: '暂无待办', all: '全部', filterByWorkbench: '按工作台筛选待办', close: '关闭', profile: '个人信息', defaultHome: '默认首页',
   description: '管理首页、主题和已授权的设置。', roleDefault: '按岗位自动选择', theme: '主题', system: '跟随系统', light: '浅色', dark: '深色',
   logout: '退出登录', confirm: '确定退出当前账号？', cancel: '取消', saveFailed: '保存失败，请重试',
   signOutFailed: '退出失败，请重试', move: '选择', open: '打开', dismiss: '关闭',
@@ -33,7 +33,7 @@ const words = inChinese ? {
   workspace: 'Switch workbench', settings: 'Settings', systemSettings: 'System settings', search: 'Global search',
   placeholder: 'Search menus, models, parts or entity IDs',
   start: 'Quick actions', noResults: 'No matching results', searchFailed: 'Some search results are unavailable', loading: 'Searching…',
-  result: 'Search results', pending: 'Inbox', inbox: 'Pending inbox', noPending: 'No pending items', close: 'Close',
+  result: 'Search results', pending: 'Inbox', inbox: 'Pending inbox', noPending: 'No pending items', all: 'All', filterByWorkbench: 'Filter pending items by workbench', close: 'Close',
   profile: 'Profile', defaultHome: 'Default home', roleDefault: 'Choose by role', theme: 'Theme',
   description: 'Manage your home, theme and available settings.', system: 'System', light: 'Light', dark: 'Dark', logout: 'Sign out', confirm: 'Sign out of this account?',
   cancel: 'Cancel', saveFailed: 'Could not save preferences', signOutFailed: 'Could not sign out',
@@ -266,8 +266,26 @@ function SearchDialog({ domains, registrations, api, close, change, shortcut, go
   </CommandDialog>;
 }
 
-function Inbox({ pending, close }: { pending: ShellPendingSummary; close: () => void }) {
+function Inbox({ pending, domains, close }: {
+  pending: ShellPendingSummary; domains: WorkbenchDomain[]; close: () => void;
+}) {
   const list = useRef<HTMLUListElement>(null);
+  const [selectedDomain, setSelectedDomain] = useState<string>('all');
+  const domainBuckets = useMemo(() => {
+    const buckets: Array<{ id: string; label: string; count: number; items: ShellPendingSummary['items'] }> = [];
+    for (const domain of domains) {
+      const items = pending.items.filter(item => pathWithin(item.path, domain.basePath));
+      if (!items.length) continue;
+      const count = items.reduce((sum, item) => sum + item.count, 0);
+      buckets.push({ id: domain.id, label: domain.shortName, count, items });
+    }
+    return buckets;
+  }, [domains, pending.items]);
+  const activeFilter = selectedDomain === 'all' || domainBuckets.some(bucket => bucket.id === selectedDomain)
+    ? selectedDomain : 'all';
+  const visibleItems = activeFilter === 'all'
+    ? pending.items
+    : domainBuckets.find(bucket => bucket.id === activeFilter)?.items ?? pending.items;
   return <Sheet open onOpenChange={open => { if (!open) close(); }}>
     <SheetContent title={words.inbox} onOpenAutoFocus={event => {
       const first = list.current?.querySelector('a');
@@ -284,7 +302,34 @@ function Inbox({ pending, close }: { pending: ShellPendingSummary; close: () => 
     }}>
     <div className="sw-drawer-title"><h2>{words.inbox}</h2><button type="button" className="sw-icon-button"
       aria-label={words.close} onClick={close}><Icon name="close" /></button></div>
-    {pending.items.length ? <ul ref={list} className="sw-pending-list">{pending.items.map((item) =>
+    {domainBuckets.length > 0 && <div className="sw-inbox-filters" role="group" aria-label={words.filterByWorkbench}>
+      <Button
+        variant={activeFilter === 'all' ? 'default' : 'outline'}
+        className="sw-inbox-pill"
+        aria-pressed={activeFilter === 'all'}
+        data-filter-domain="all"
+        onClick={() => setSelectedDomain('all')}
+      >
+        <span>{words.all}</span>
+        <Badge variant={activeFilter === 'all' ? 'secondary' : 'outline'} className="sw-inbox-pill-count">
+          {pending.count}
+        </Badge>
+      </Button>
+      {domainBuckets.map(bucket => <Button
+        key={bucket.id}
+        variant={activeFilter === bucket.id ? 'default' : 'outline'}
+        className="sw-inbox-pill"
+        aria-pressed={activeFilter === bucket.id}
+        data-filter-domain={bucket.id}
+        onClick={() => setSelectedDomain(bucket.id)}
+      >
+        <span>{bucket.label}</span>
+        <Badge variant={activeFilter === bucket.id ? 'secondary' : 'outline'} className="sw-inbox-pill-count">
+          {bucket.count}
+        </Badge>
+      </Button>)}
+    </div>}
+    {visibleItems.length ? <ul ref={list} className="sw-pending-list">{visibleItems.map((item) =>
       <li key={item.id}><WorkbenchPendingCard {...item} /></li>)}
     </ul> : <WorkbenchEmpty message={pending.count || words.noPending} />}
     </SheetContent>
@@ -367,7 +412,7 @@ function InsetSidebarNav({ location, domain, prefetch }: { location: string; dom
 export function WorkbenchHome() { return null; }
 
 type ShellProps = React.PropsWithChildren<{
-  session: ShellBootstrap; api: ShellApi; location: string; navigate?(path: string): void;
+  session: ShellBootstrap; api: ShellApi; location: string; navigate?(path: string): void; verified?: boolean;
 }>;
 
 export function WorkbenchShell(props: ShellProps) {
@@ -375,7 +420,7 @@ export function WorkbenchShell(props: ShellProps) {
   return <SidebarProvider open={open} onOpenChange={setOpen}><ShellFrame {...props} /></SidebarProvider>;
 }
 
-function ShellFrame({ session, api, location, navigate, children }: ShellProps) {
+function ShellFrame({ session, api, location, navigate, verified = true, children }: ShellProps) {
   const { open, isMobile, openMobile, setOpenMobile } = useSidebar();
   const collapsed = !open;
   const searchButton = useRef<HTMLButtonElement>(null);
@@ -544,7 +589,7 @@ function ShellFrame({ session, api, location, navigate, children }: ShellProps) 
                 <button type="button" className="sw-avatar" aria-label={words.profile}><Icon name="user" size={16} /></button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" aria-label={words.profile}>
-                <Profile api={api} viewerKey={session.viewerKey} />
+                <Profile api={api} viewerKey={verified ? session.viewerKey : undefined} />
               </DropdownMenuContent>
             </DropdownMenu>
           </div>
@@ -559,9 +604,9 @@ function ShellFrame({ session, api, location, navigate, children }: ShellProps) 
     {error && <div className="sw-toast" role="alert">{words.saveFailed}</div>}
     {panel === 'search' && <SearchDialog domains={domains} registrations={registrations} api={api}
       close={close} change={setPanel} shortcut={shortcut} go={go} />}
-    {panel === 'settings' && <Settings domains={domains} current={current} api={api} busy={busy}
+    {panel === 'settings' && <Settings domains={domains} current={current} api={api} busy={busy || !verified}
       preferences={{ ...preferences, theme }} save={save} close={close} />}
-    {panel === 'inbox' && <Inbox pending={pending} close={close} />}
+    {panel === 'inbox' && <Inbox pending={pending} domains={domains} close={close} />}
   </div>;
 }
 

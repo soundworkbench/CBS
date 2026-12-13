@@ -7,11 +7,34 @@ export * from './feedback'
 export * from './table'
 export * from './content'
 
-export function WorkbenchPageHeader({ title, description, actions }: {
-  title: string; description?: React.ReactNode; actions?: React.ReactNode
-}) {
-  return <header className="sw-page-header">
-    <div><h1>{title}</h1>{description && <p>{description}</p>}</div>
+export interface WorkbenchPageHeaderProps {
+  title: string
+  description?: React.ReactNode
+  actions?: React.ReactNode
+  badge?: React.ReactNode
+  eyebrow?: React.ReactNode
+  className?: string
+}
+
+export function WorkbenchPageHeader({
+  title,
+  description,
+  actions,
+  badge,
+  eyebrow,
+  className,
+}: WorkbenchPageHeaderProps) {
+  const headerClass = className ? `sw-page-header ${className}` : 'sw-page-header'
+  const hasExtras = eyebrow != null || badge != null
+  return <header className={headerClass}>
+    {hasExtras ? <div className="sw-page-header-main">
+      {eyebrow && <div className="sw-page-eyebrow">{eyebrow}</div>}
+      <div className="sw-page-title-row">
+        <h1>{title}</h1>
+        {badge}
+      </div>
+      {description && <p>{description}</p>}
+    </div> : <div><h1>{title}</h1>{description && <p>{description}</p>}</div>}
     {actions && <div className="sw-page-actions">{actions}</div>}
   </header>
 }
