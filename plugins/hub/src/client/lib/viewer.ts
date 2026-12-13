@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 import { createViewerCache, createViewerDraftStore } from '@soundworkbench/workbench-kit';
 import type { WorkbenchViewer } from '../../../../workbench-shell/src/shared/browser-registry.js';
 import { HUB_BASE_PATH, HUB_BUILD_PATH } from '../../shared/shell-registration.js';
@@ -40,6 +40,32 @@ export type HubDraft = {
 };
 
 export const drafts = createViewerDraftStore<HubDraft>();
+const emptyDraft: HubDraft = { query: '', group: '', onlyDrafts: false, showGroup: true, notes: {} };
+const draftListeners = new Set<() => void>();
+
+function subscribeDraft(notify: () => void) {
+  draftListeners.add(notify);
+  return () => { draftListeners.delete(notify); };
+}
+
+function notifyDraft() {
+  draftListeners.forEach(notify => notify());
+}
+
+export function useCatalogDraft(viewer: HubViewer | null) {
+  const [local, setLocal] = useState(emptyDraft);
+  const snapshot = () => viewer ? drafts.get(viewer, 'catalog') ?? emptyDraft : local;
+  const draft = useSyncExternalStore(subscribeDraft, snapshot, () => emptyDraft);
+
+  // Embedded views can write before their siblings render the previous change.
+  function update(apply: (latest: HubDraft) => HubDraft) {
+    if (!viewer) return setLocal(apply);
+    if (viewer !== currentViewer()) return;
+    drafts.set(viewer, 'catalog', apply(snapshot()));
+    notifyDraft();
+  }
+  return [draft, update] as const;
+}
 
 // Only the two public projections are reusable. A route owns its subscription,
 // while the viewer owns the shared transport across hover, mount and remount.
@@ -101,6 +127,7 @@ export function clearViewer(viewer: HubViewer) {
   catalog.clear(viewer);
   progress.clear(viewer);
   drafts.clear(viewer);
+  notifyDraft();
 }
 
 export async function prefetchHub(path: string) {

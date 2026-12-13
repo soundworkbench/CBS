@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import React, { useSyncExternalStore } from 'react';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createDisplayIdentity } from '../../workbench-shell/src/client/display-identity.js';
 import { createWorkbenchRegistry } from '../../workbench-shell/src/shared/registry.js';
@@ -43,6 +43,11 @@ function fixture(load: (request: Request) => Promise<unknown>) {
 function Route({ path = '/hub' }: { path?: string }) {
   const stamp = useSyncExternalStore(subscribeIdentity, pageIdentity);
   return stamp == null ? null : <App identityStamp={stamp} hostRoute hostLocation={path} navigateHost={vi.fn()} />;
+}
+
+function Block({ mode }: { mode: 'run' | 'build' }) {
+  const stamp = useSyncExternalStore(subscribeIdentity, pageIdentity);
+  return stamp == null ? null : <App identityStamp={stamp} embeddedMode={mode} />;
 }
 
 beforeEach(() => {
@@ -121,6 +126,48 @@ it.each(['account', 'role', 'logout'])('keeps edits across views and clears the 
   expect(await screen.findByText('新目录')).toBeTruthy();
   expect(screen.getByDisplayValue('')).toBeTruthy();
   expect(screen.getByText('写备注')).toBeTruthy();
+});
+
+it('preserves notes when another mounted overview filters the catalog and the first remounts', async () => {
+  const { login } = fixture(async ({ url }) => url === 'hubWorkbench:build' ? build : summary('订单跟进'));
+  login('one');
+  const run = render(<Block mode="run" />);
+  const progressView = within(render(<Block mode="build" />).container);
+  const note = { name: '订单跟进备注' };
+  const search = await progressView.findByRole('searchbox');
+  fireEvent.click(await within(run.container).findByRole('button', note));
+  fireEvent.change(screen.getByRole('textbox', { name: '备注草稿' }), { target: { value: '需要复核' } });
+  fireEvent.click(screen.getByRole('button', { name: '完成' }));
+  fireEvent.change(search, { target: { value: '订单' } });
+  run.unmount();
+
+  const restored = within(render(<Block mode="run" />).container);
+  expect(restored.getByDisplayValue('订单')).toBeTruthy();
+  fireEvent.click(restored.getByRole('button', note));
+  expect(screen.getByDisplayValue('需要复核')).toBeTruthy();
+});
+
+it('shares individual note edits and never restores deleted text from another block', async () => {
+  const entries = [...summary('订单跟进').entries, { id: 'delivery', name: '配送', group: '服务' }];
+  const { login } = fixture(async ({ url }) => url === 'hubWorkbench:build' ? build : { entries });
+  const viewer = login('one');
+  const run = within(render(<Block mode="run" />).container);
+  const progressView = within(render(<Block mode="build" />).container);
+  await progressView.findByText('试运行');
+  await run.findByRole('searchbox');
+  function edit(block: typeof run, name: string, value: string) {
+    fireEvent.click(block.getByRole('button', { name }));
+    fireEvent.change(screen.getByRole('textbox', { name: '备注草稿' }), { target: { value } });
+    fireEvent.click(screen.getByRole('button', { name: '完成' }));
+  }
+  edit(run, '订单跟进备注', '待复核');
+  expect(progressView.getByRole('button', { name: '订单跟进备注' }).textContent).toBe('继续编辑');
+  edit(progressView, '配送备注', '待跟进');
+  expect(drafts.get(viewer, 'catalog')?.notes).toEqual({ orders: '待复核', delivery: '待跟进' });
+  edit(run, '订单跟进备注', '');
+  edit(progressView, '配送备注', '已跟进');
+  expect(drafts.get(viewer, 'catalog')?.notes).toEqual({ delivery: '已跟进' });
+  expect(progressView.getByRole('button', { name: '订单跟进备注' }).textContent).toBe('写备注');
 });
 
 it('drops a late response from a previous viewer even when the transport ignores abort', async () => {

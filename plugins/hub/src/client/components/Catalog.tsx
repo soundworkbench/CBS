@@ -8,9 +8,7 @@ import {
 } from '@soundworkbench/workbench-kit';
 import { SlidersHorizontal } from 'lucide-react';
 import { findEntries, type DirectoryEntry } from '../../shared/directory.js';
-import { currentViewer, drafts, type HubDraft, type HubViewer } from '../lib/viewer.js';
-
-const defaults: HubDraft = { query: '', group: '', onlyDrafts: false, showGroup: true, notes: {} };
+import { useCatalogDraft, type HubDraft, type HubViewer } from '../lib/viewer.js';
 
 type Props = {
   viewer: HubViewer | null;
@@ -21,7 +19,7 @@ type Props = {
 };
 
 export function Catalog({ viewer, entries, stages, selected, navigateHost }: Props) {
-  const [draft, setDraft] = useState(() => (viewer && drafts.get(viewer, 'catalog')) ?? defaults);
+  const [draft, updateDraft] = useCatalogDraft(viewer);
   const [editing, setEditing] = useState<string>();
   const entry = entries.find(item => item.id === editing);
   const groups = useMemo(() => Array.from(new Set(entries.map(item => item.group))), [entries]);
@@ -36,16 +34,19 @@ export function Catalog({ viewer, entries, stages, selected, navigateHost }: Pro
       (!onlyDrafts || Object.hasOwn(draft.notes, item.id)));
   }, [entries, query, selected, group, onlyDrafts, draft.notes]);
 
-  function change(patch: Partial<HubDraft>) {
-    if (viewer && currentViewer() !== viewer) return;
-    const next = { ...draft, ...patch };
-    if (viewer) drafts.set(viewer, 'catalog', next);
-    setDraft(next);
+  function filter(patch: Partial<Pick<HubDraft, 'query' | 'group' | 'onlyDrafts'>>) {
+    const reset = selected ? { query: '', group: '', onlyDrafts: false } : {};
+    updateDraft(latest => ({ ...latest, ...reset, ...patch }));
+    if (selected) navigateHost?.(stages ? '/hub/build' : '/hub');
   }
 
-  function filter(patch: Partial<HubDraft>) {
-    change({ query, group, onlyDrafts, ...patch });
-    if (selected) navigateHost?.(stages ? '/hub/build' : '/hub');
+  function updateNote(id: string, text: string) {
+    updateDraft(latest => {
+      const notes = { ...latest.notes };
+      if (text) notes[id] = text;
+      else delete notes[id];
+      return { ...latest, notes };
+    });
   }
 
   const columns: WorkbenchColumn<DirectoryEntry>[] = [
@@ -80,18 +81,14 @@ export function Catalog({ viewer, entries, stages, selected, navigateHost }: Pro
       </>} actions={<Popover>
         <PopoverTrigger asChild><Button variant="outline"><SlidersHorizontal size={16} aria-hidden />视图选项</Button></PopoverTrigger>
         <PopoverContent align="end" aria-label="视图选项" className="sw-filter-list">
-          <Label><Checkbox checked={draft.showGroup} onCheckedChange={value => change({ showGroup: value === true })} />显示分组列</Label>
+          <Label><Checkbox checked={draft.showGroup}
+            onCheckedChange={value => updateDraft(latest => ({ ...latest, showGroup: value === true }))} />显示分组列</Label>
           {viewer && <Label><Switch checked={onlyDrafts} onCheckedChange={value => filter({ onlyDrafts: value })} />仅看有草稿的模块</Label>}
         </PopoverContent>
       </Popover>} />} />
     {entry && viewer && <NoteEditor entry={entry} embedded={!navigateHost} close={() => setEditing(undefined)}
       value={Object.hasOwn(draft.notes, entry.id) ? draft.notes[entry.id] : ''}
-      update={text => {
-        const notes = { ...draft.notes };
-        if (text) notes[entry.id] = text;
-        else delete notes[entry.id];
-        change({ notes });
-      }} />}
+      update={text => updateNote(entry.id, text)} />}
   </>;
 }
 
