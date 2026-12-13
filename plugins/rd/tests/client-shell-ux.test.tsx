@@ -142,6 +142,8 @@ describe('研发工作台搜索与导航', () => {
         .map((button) => button.dataset.navGroup)).toEqual(['planning', 'ipd']);
       await act(async () => sidebar.remove());
       expect(mount.querySelectorAll('[data-nav-group][aria-expanded="true"]')).toHaveLength(2);
+      expect(mount.querySelector('.cs-app')?.hasAttribute('data-shell-inset')).toBe(false);
+      expect(getComputedStyle(mount.querySelector('.cs-app')!).gridTemplateColumns).toBe('196px minmax(0, 1fr)');
       expect(mount.querySelector('header#topBar .ops-topbar-title')?.textContent).toBe('研发项目');
     } finally {
       await act(async () => reactRoot.unmount());
@@ -181,6 +183,26 @@ describe('研发工作台搜索与导航', () => {
       !('requiredRoles' in item) || item.requiredRoles.some((required) => required === role));
     return { data: { data: { viewerKey, domains: [{ id: 'rd', menus: RD_SHELL_DOMAIN.menus, settings }] } } };
   }
+
+  it('leaves an existing legacy shell menu visible while checking bootstrap and falls back on failure', async () => {
+    const host = mountInset();
+    const menu = document.createElement('nav');
+    menu.className = 'sw-sidebar-nav';
+    menu.innerHTML = '<a href="/rd/planning">规划</a>';
+    host.slot.after(menu);
+    let reject!: (error: Error) => void;
+    host.bootstrap.mockReturnValueOnce(new Promise((_, fail) => { reject = fail; }));
+    try {
+      await host.render('7', 'rd_member');
+      expect(host.bootstrap).toHaveBeenCalledOnce();
+      expect(host.slot.childNodes).toHaveLength(0);
+      await act(async () => reject(new Error('unavailable')));
+      expect(host.slot.querySelectorAll('[data-nav-group]')).toHaveLength(5);
+      expect(host.slot.querySelector('[data-nav-id="access"]')).toBeNull();
+    } finally {
+      host.close();
+    }
+  });
 
   it.each(['admin', 'rd_builder', 'rd_member'])('yields the entire inset slot only after authorized bootstrap (%s)', async (role) => {
     const host = mountInset();

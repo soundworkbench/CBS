@@ -2,7 +2,7 @@
 import React from 'react';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { RD_SHELL_DOMAIN, type RdViewer } from '../src/shared/shell-domain';
+import { RD_SHELL_DOMAIN, rdSettingsNavigation, type RdViewer } from '../src/shared/shell-domain';
 import { cachedOverview, refreshOverview } from '../src/client/api/overviewCache';
 import { canceled, errorText } from '../src/client/api/feedback';
 import { RdWorkbenchApp, preloadRoute } from '../src/client/components/RdWorkbenchApp';
@@ -39,6 +39,58 @@ afterEach(() => {
   client.request.mockReset();
   current = null;
   subscribers.clear();
+});
+
+it('keeps the shell menu visible and the roadmap full width throughout a cold /rd mount', async () => {
+  const { viewer } = login('sample-inset');
+  const domain = { ...RD_SHELL_DOMAIN, ...rdSettingsNavigation({ canManageAccess: false }) };
+  publish({ ...viewer, bootstrap: { viewerKey: viewer.viewerKey, domains: [domain] } });
+  vi.stubGlobal('__SW_WORKBENCH_SHELL__', { viewerV1: {
+    getSnapshot: () => current,
+    subscribe(fn: () => void) { subscribers.add(fn); return () => subscribers.delete(fn); },
+  } });
+  let resolveProfile!: () => void;
+  const pendingProfile = new Promise<void>(resolve => { resolveProfile = resolve; });
+  client.request.mockImplementation(async ({ url }) => {
+    if (url.endsWith('accessProfileMe')) {
+      await pendingProfile;
+      return { data: { data: { userId: viewer.viewerKey, roles: viewer.roles, ...computeWorkbenchCapabilities(viewer.roles) } } };
+    }
+    return { data: { data: url.endsWith('snapshot')
+      ? { projects: [], workflows: {}, roadmap: [], today: '2026-01-01' }
+      : url.endsWith('planningBundle') ? { lines: [], products: [] } : { summary: { openP0P1: 0 } } } };
+  });
+  await preloadRoute('/rd');
+  const { container } = render(<div className="sw-shell-root sw-shell-inset">
+    <aside className="sw-inset-sidebar" data-collapsed="false">
+      <div className="sw-portal-dock"><div id="sw-inset-sidebar-slot" data-collapsed="false" /></div>
+      <nav className="sw-sidebar-nav"><button aria-expanded="true">规划</button></nav>
+    </aside>
+    <RdWorkbenchApp />
+  </div>);
+  const slot = container.querySelector('#sw-inset-sidebar-slot')!;
+  const group = container.querySelector('.sw-sidebar-nav button')!;
+  expect(slot.childNodes).toHaveLength(0);
+  await act(async () => { resolveProfile(); });
+  expect(slot.childNodes).toHaveLength(0);
+  expect(group.getAttribute('aria-expanded')).toBe('true');
+  expect(container.querySelector('.ops-sidebar')).toBeNull();
+  const app = container.querySelector('.cs-app[data-shell-inset="true"]')!;
+  expect(getComputedStyle(app).gridTemplateColumns).toBe('minmax(0, 1fr)');
+  for (const node of [app, ...app.querySelectorAll('.ops-main, .ops-content, .rm-scroll')]) {
+    expect(getComputedStyle(node).width).toBe('100%');
+    expect(getComputedStyle(node).minWidth).toBe('0');
+  }
+  const scroll = app.querySelector('.ops-main .ops-content .rm-scroll')!;
+  expect(getComputedStyle(scroll).overflowX).toBe('auto');
+  expect(getComputedStyle(scroll.querySelector('.rm-canvas')!).minWidth).toBe('100%');
+  await act(async () => {
+    container.querySelector('aside')!.dataset.collapsed = 'true';
+    slot.setAttribute('data-collapsed', 'true');
+  });
+  expect(app.getAttribute('data-collapsed')).toBe('true');
+  expect(getComputedStyle(app).gridTemplateColumns).toBe('minmax(0, 1fr)');
+  expect(client.request.mock.calls.map(([config]) => config.url)).not.toContain('workbenchShell:bootstrap');
 });
 
 it('preloads the roadmap, renders cached data immediately, then clears it on retirement before another login', async () => {

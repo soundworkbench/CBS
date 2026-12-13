@@ -5,6 +5,19 @@
 // for full Light & Dark mode compatibility.
 
 const baseOverrides = `
+/* Both shell navigation and the fallback portal live outside this grid. */
+.cry-rd-root .cs-app[data-shell-inset="true"] {
+  grid-template-columns: minmax(0, 1fr);
+  transition: none;
+}
+.cry-rd-root .cs-app[data-shell-inset="true"],
+.cry-rd-root .cs-app[data-shell-inset="true"] > .ops-main,
+.cry-rd-root .cs-app[data-shell-inset="true"] .ops-content,
+.cry-rd-root .cs-app[data-shell-inset="true"] .rm-scroll {
+  width: 100%;
+  min-width: 0;
+}
+
 /* ==================== Live QA Fix 1: Sidebar Nav Vertical Grouping ==================== */
 .cry-rd-root .ops-sidebar {
   display: flex;
