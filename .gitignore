@@ -13,3 +13,7 @@ dist/
 *.tsbuildinfo
 .autoloop-*/
 .npm-cache/
+test-results/
+playwright-report/
+.playwright/
+

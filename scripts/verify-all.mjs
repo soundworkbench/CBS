@@ -1,5 +1,5 @@
 import { localMember, sha256, verifyPluginArchive } from './plugin-archive.mjs';
-import { inspect } from './scan-hygiene.mjs';
+import { inspect, SNAPSHOT_PNG_PATH, verifySnapshotPng } from './scan-hygiene.mjs';
 import { allPlugins, buildScope } from './plugin-scope.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -47,7 +47,11 @@ async function verify() {
   }).split('\0').filter(Boolean);
   for (const file of files) {
     assert(!path.basename(file).startsWith('.env'), 'Environment file must stay outside the repository');
-    if (!file.endsWith('.tgz')) scan(readFileSync(path.join(root, file), 'utf8'), file);
+    if (SNAPSHOT_PNG_PATH.test(file)) {
+      verifySnapshotPng(readFileSync(path.join(root, file)), file, (text, source) => scan(text, source));
+    } else if (!file.endsWith('.tgz')) {
+      scan(readFileSync(path.join(root, file), 'utf8'), file);
+    }
   }
   const report = process.argv.indexOf('--archive-report');
   if (report !== -1) {

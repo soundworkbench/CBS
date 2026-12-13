@@ -5,7 +5,7 @@ import { relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { auditBundle } from '../packages/workbench-kit/runtime.mjs';
 import { allPlugins } from './plugin-scope.mjs';
-import { inspect } from './scan-hygiene.mjs';
+import { inspect, SNAPSHOT_PNG_PATH } from './scan-hygiene.mjs';
 import { chunkDir, declaredArchive, limits, localMember, memberText, notice, sha256 } from './plugin-archive.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -135,7 +135,7 @@ export function guard() {
   const files = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'],
     { cwd: root, encoding: 'utf8' }).split('\0').filter(Boolean);
   for (const file of files) {
-    if (scratch.test(file) || file.endsWith('.tgz') || !existsSync(resolve(root, file))) continue;
+    if (scratch.test(file) || file.endsWith('.tgz') || SNAPSHOT_PNG_PATH.test(file) || !existsSync(resolve(root, file))) continue;
     for (const rule of checkSource(file, readFileSync(resolve(root, file), 'utf8'))) errors.push(file + ': ' + rule);
   }
   for (const dir of allPlugins) {
