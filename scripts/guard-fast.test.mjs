@@ -41,19 +41,21 @@ test('legacy --cs-* token ratchet blocks zero-tolerance zones and any new or inc
     'packages/workbench-kit/src/theme.css',
     'plugins/workbench-shell/src/client/styles.css',
     'plugins/hub/src/client/HubPage.tsx',
+    'plugins/insights/src/client/styles.css',
+    'plugins/planning/src/client/styles.css',
   ]) {
     assert.deepEqual(checkSource(zeroFile, 'color: var(--cs-text);'), ['legacy-cs-token']);
     assert.deepEqual(checkSource(zeroFile, 'color: var(--foreground);'), []);
   }
   assert.deepEqual(checkSource('plugins/rd/src/client/NewComponent.tsx', 'color: var(--cs-brand);'), ['legacy-cs-token']);
-  assert.deepEqual(checkSource('plugins/planning/src/client/styles.css', 'a { color: var(--cs-text); }', {
-    'plugins/planning/src/client/styles.css': 1,
+  assert.deepEqual(checkSource('plugins/rd/src/client/styles/base.theme.ts', 'a { color: var(--cs-text); }', {
+    'plugins/rd/src/client/styles/base.theme.ts': 1,
   }), []);
-  assert.deepEqual(checkSource('plugins/planning/src/client/styles.css', 'a { color: var(--cs-text); border: 1px solid var(--cs-border); }', {
-    'plugins/planning/src/client/styles.css': 1,
+  assert.deepEqual(checkSource('plugins/rd/src/client/styles/base.theme.ts', 'a { color: var(--cs-text); border: 1px solid var(--cs-border); }', {
+    'plugins/rd/src/client/styles/base.theme.ts': 1,
   }), ['legacy-cs-token']);
   for (const baselined of Object.keys(csTokenBaseline)) {
-    assert.equal(/^(?:packages\/workbench-kit|plugins\/workbench-shell|plugins\/hub)\//.test(baselined), false);
+    assert.equal(/^(?:packages\/workbench-kit|plugins\/workbench-shell|plugins\/hub|plugins\/insights|plugins\/planning)\//.test(baselined), false);
   }
 });
 test('ui-standards policy doc and enterprise grid/chart prohibition are enforced', () => {
