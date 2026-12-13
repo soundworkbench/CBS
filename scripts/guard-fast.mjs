@@ -49,7 +49,7 @@ export function checkUiStandardsDoc(repoRoot = root) {
       problems.push('scripts/cs-token-baseline.json: zero-tolerance path must not be baselined (' + file + ')');
     }
   }
-  for (const zeroKey of ['tailwindHexColor', 'tailwindMicroFont', 'swChart']) {
+  for (const zeroKey of ['attachShadow', 'tailwindHexColor', 'tailwindMicroFont', 'swChart']) {
     const entries = uiGuardBaseline[zeroKey];
     if (entries && Object.keys(entries).length > 0) {
       problems.push('scripts/ui-guard-baseline.json: zero-tolerance rule must not be baselined (' + zeroKey + ')');
