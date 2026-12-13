@@ -94,7 +94,8 @@ it('aligns the top-level and child shell paths after metadata upgrade and preser
     assert.equal(company.id, existingId);
     assert.equal(schemas.get(company.schemaUid), schema);
     assert.deepEqual(company.options, {
-      retained: 'custom', workbenchPath: '/insights/companies', workbenchPaths: ['/insights/companies', '/insights/products', '/insights/exhibitions'],
+      retained: 'custom', workbenchPath: '/insights/companies',
+      workbenchPaths: ['/insights/companies', '/insights/products', '/insights/exhibitions', '/insights/company-directory'],
     });
     assert.deepEqual(mutations.slice(9), ['/api/desktopRoutes:update']);
     await run();

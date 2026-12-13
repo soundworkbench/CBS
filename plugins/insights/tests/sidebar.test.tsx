@@ -3,6 +3,7 @@ import React from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { act } from 'react-dom/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { WorkbenchSidebarNav } from '@soundworkbench/workbench-kit';
 import InsightsPlugin, { InsightsWorkbenchView, WorkbenchRegistration, type ClientHost } from '../src/client';
 import { workbenchDomainSchema, workbenchRoutes } from '../src/shared/workbench-registration';
 import type { ApiClient } from '../src/client/api';
@@ -23,20 +24,31 @@ it('validates the entire shell navigation namespace, including nested entries an
   expect(settings?.map(({ key }) => key)).toEqual(['sync', 'access', 'follows']);
   expect(routes.map(({ path }) => path)).toEqual([
     '/insights', '/insights/news', '/insights/digests', '/insights/tenders',
-    '/insights/products', '/insights/companies', '/insights/exhibitions', '/insights/markets',
+    '/insights/products', '/insights/company-directory', '/insights/companies', '/insights/exhibitions', '/insights/markets',
     '/insights/settings/sync', '/insights/settings/access', '/insights/settings/follows',
   ]);
-  expect(menus.every(({ group, icon }) => group && icon)).toBe(true);
-  const child = menus.find(({ key }) => key === 'companies')!.children![0];
-  expect('icon' in child).toBe(false);
-  expect(Object.isFrozen(child)).toBe(true);
+  expect(menus.every((menu) => !('group' in menu))).toBe(true);
+  expect(menus.map(({ label, icon }) => [label, icon])).toEqual([
+    ['概览', 'radar'], ['动态', 'newspaper'], ['日报', 'book'], ['招标', 'gavel'],
+    ['产品', 'package'], ['公司', 'building'], ['行业', 'trending'],
+  ]);
+  const children = menus.find(({ key }) => key === 'company-directory')!.children!;
+  expect(children).toEqual([
+    { key: 'companies', path: '/insights/companies', label: '对标企业' },
+    { key: 'exhibitions', path: '/insights/exhibitions', label: '展会' },
+  ]);
+  for (const child of children) {
+    expect('icon' in child).toBe(false);
+    expect(Object.isFrozen(child)).toBe(true);
+  }
   const valid = (changes: object) => workbenchDomainSchema.safeParse({ ...WorkbenchRegistration, ...changes }).success;
   const setting = settings![0];
-  for (const entry of [child, menus[0], settings![1]]) {
+  for (const entry of [...children, menus[0], settings![1]]) {
     expect(valid({ settings: [setting, { ...settings![2], key: entry.key }, settings![1]] })).toBe(false);
     expect(valid({ settings: [setting, { ...settings![2], path: entry.path }, settings![1]] })).toBe(false);
   }
-  expect(valid({ menus: [{ ...menus[0], icon: 'newspaper' }] })).toBe(false);
+  const child = children[0];
+  expect(valid({ menus: [{ ...menus[0], icon: 'unknown-icon' }] })).toBe(false);
   expect(valid({ menus: [{ ...menus[0], children: [{ ...child, icon: 'calendar' }] }] })).toBe(false);
   expect(valid({ menus: [{ ...menus[0], children: [{ ...child, path: '/other' }] }] })).toBe(false);
   expect(valid({ settings: [{ ...setting, path: '/insights-other/sync' }] })).toBe(false);
@@ -122,6 +134,37 @@ describe('Insights in the shared shell', () => {
     }
   });
 
+  it('expands the company directory for either child and reopens it on a route change', async () => {
+    const render = (location: string) => act(async () => {
+      root.render(<WorkbenchSidebarNav items={menus} location={location} label="洞察" />);
+    });
+    await render('/insights/companies?sourceId=demo-1');
+    const toggle = element.querySelector<HTMLButtonElement>('button[title="公司"]')!;
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(element.querySelector('a[href="/insights/company-directory"]')).toBeNull();
+    expect(element.querySelector('a[aria-current="page"]')?.getAttribute('href')).toBe('/insights/companies');
+    expect([...element.querySelectorAll('.sw-nav-children a')].map(link => link.textContent)).toEqual(['对标企业', '展会']);
+    await act(async () => toggle.click());
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    await render('/insights/exhibitions');
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(element.querySelector('a[aria-current="page"]')?.getAttribute('href')).toBe('/insights/exhibitions');
+  });
+
+  it('keeps native ledger links in the compact outline button group on overview only', async () => {
+    const { setLocation } = await openRoute('/insights');
+    const actions = 'header nav[aria-label="我的台账"]';
+    const links = element.querySelectorAll(actions + ' a[data-slot="button"][data-variant="outline"][data-size="sm"]');
+    expect([...links].map(link => [link.textContent, link.getAttribute('href')])).toEqual([
+      ['我的关注', '/insights/news?tab=following'],
+      ['我的研判', '/insights?ledger=triage'],
+      ['我的本体转化', '/insights?ledger=conversions'],
+    ]);
+    await act(async () => setLocation('/insights/companies'));
+    expect(element.querySelector(actions)).toBeNull();
+    expect(element.querySelector('[aria-label="对标企业列表"]')).not.toBeNull();
+  });
+
   it('offers plain links only for an unhosted preview', async () => {
     element.className = '';
     await act(async () => root.render(<InsightsWorkbenchView />));
@@ -144,7 +187,7 @@ describe('Insights in the shared shell', () => {
     });
     expect(current().textContent).toBe('公司库');
     expect(document.activeElement).toBe(current());
-    expect(element.querySelector('h1')?.textContent).toBe('公司');
+    expect(element.querySelector('h1')?.textContent).toBe('对标企业');
     await act(async () => setLocation('/insights/news/', '?tab=following&manage=1'));
     expect(element.querySelector('dialog')).toBeNull();
     expect(element.querySelector('[role=tab][aria-selected=true]')?.textContent).toBe('关注');

@@ -1,12 +1,15 @@
 export const INSIGHTS_MENUS = [
-  { key: 'overview', path: '/insights', label: '概览', group: '情报', icon: 'home' },
-  { key: 'news', path: '/insights/news', label: '动态', group: '情报', icon: 'list' },
-  { key: 'digests', path: '/insights/digests', label: '日报', group: '情报', icon: 'file' },
-  { key: 'tenders', path: '/insights/tenders', label: '招标', group: '市场研究', icon: 'tasks' },
-  { key: 'products', path: '/insights/products', label: '产品', group: '市场研究', icon: 'grid' },
+  { key: 'overview', path: '/insights', label: '概览', icon: 'radar' },
+  { key: 'news', path: '/insights/news', label: '动态', icon: 'newspaper' },
+  { key: 'digests', path: '/insights/digests', label: '日报', icon: 'book' },
+  { key: 'tenders', path: '/insights/tenders', label: '招标', icon: 'gavel' },
+  { key: 'products', path: '/insights/products', label: '产品', icon: 'package' },
   {
-    key: 'companies', path: '/insights/companies', label: '公司', group: '市场研究', icon: 'users',
-    children: [{ key: 'exhibitions', path: '/insights/exhibitions', label: '展会' }],
+    key: 'company-directory', path: '/insights/company-directory', label: '公司', icon: 'building',
+    children: [
+      { key: 'companies', path: '/insights/companies', label: '对标企业' },
+      { key: 'exhibitions', path: '/insights/exhibitions', label: '展会' },
+    ],
   },
-  { key: 'markets', path: '/insights/markets', label: '行业', group: '市场研究', icon: 'chart' },
+  { key: 'markets', path: '/insights/markets', label: '行业', icon: 'trending' },
 ] as const;

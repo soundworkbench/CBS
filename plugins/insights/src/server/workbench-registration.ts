@@ -1,6 +1,6 @@
 import { AsyncResource } from 'node:async_hooks';
 import {
-  insightsWorkbench, pathWithin, shellPendingSummarySchema, shellSearchResultSchema, type ShellSearchResult,
+  insightsWorkbench, pathWithin, shellPendingSummarySchema, shellSearchResultSchema, workbenchRoutes, type ShellSearchResult,
   searchContextSchema, type CategoryReport, type WorkbenchRegistration,
 } from '../shared/workbench-registration';
 import { createWorkbenchRegistry, type WorkbenchRegistry } from '../shared/workbench-registry';
@@ -10,7 +10,7 @@ import { minimumSearchTransactionMs, businessId, type DatabaseRow, SupplementFai
 
 const registryKey = Symbol.for('soundworkbench.shell.registries');
 const runtime = globalThis as typeof globalThis & { [registryKey]?: WeakMap<object, WorkbenchRegistry> };
-const shellPaths = new Map(insightsWorkbench.menus.map(({ key, path }) => [key, path]));
+const shellPaths = new Map(workbenchRoutes(insightsWorkbench).map(({ key, path }) => [key, path]));
 
 const businessTopic = /仪器|设备|市场|行业|声学|场景|采购|招标|投标|报价|测试|监测|检测|传感|测量|资讯|技术|应用|产品|展会|工程|系统|材料|模型|型号|机型|政策|产业|发布|公告|\b(?:tender|procurement|industry|market|instrument|sensor|equipment|test|model|application)\b/iu;
 
