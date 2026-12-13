@@ -33,6 +33,15 @@ test('permits synthetic fixtures, public dependencies and runtime references', (
   }
 });
 
+test('allows the exact GitHub Web Flow address while rejecting other email addresses', () => {
+  const github = '@' + 'github.com';
+  assert.deepEqual(inspect('noreply' + github), []);
+  for (const email of ['someone' + github, 'team-noreply' + github, 'noreply' + github + '.invalid',
+    'person' + '@mail.invalid']) {
+    assert.deepEqual(inspect(email), ['email']);
+  }
+});
+
 test('neutral sources reject unknown deployment hosts without a private-name denylist', () => {
   assert(inspect('https://' + 'internal.invalid', { neutral: true }).includes('non-public-domain'));
   assert.deepEqual(inspect('https://' + 'internal.invalid'), []);

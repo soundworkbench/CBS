@@ -21,7 +21,7 @@ export const rules = [
   ['host-path', /\/(?:home|srv|Users)\/[a-z][a-z0-9-]*\//i],
 ];
 const emails = /(?<![A-Za-z0-9._%+-])[A-Za-z0-9][A-Za-z0-9._%+-]*@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g;
-const allowedEmail = /@(?:example\.(?:com|org|net)|test\.local|users\.noreply\.github\.com)$/i;
+const allowedEmail = /(?:^noreply@github\.com|@(?:example\.(?:com|org|net)|test\.local|users\.noreply\.github\.com))$/i;
 
 export function inspect(text, { neutral = false } = {}) {
   // Exact standards namespaces and upstream component diagnostics.
