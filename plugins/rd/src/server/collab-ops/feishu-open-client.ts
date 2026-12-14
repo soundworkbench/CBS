@@ -1,9 +1,9 @@
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import type { Database } from '@nocobase/database';
 
-export const FEISHU_OPEN_BASE_URL = 'https://open.feishu.cn';
-export const FEISHU_TOKEN_ENDPOINT = `${FEISHU_OPEN_BASE_URL}/open-apis/auth/v3/tenant_access_token/internal`;
-export const FEISHU_IM_MESSAGES_ENDPOINT = `${FEISHU_OPEN_BASE_URL}/open-apis/im/v1/messages`;
+export const FEISHU_OPEN_BASE_URL = 'https://open.feishu.cn/open-apis';
+export const FEISHU_TOKEN_ENDPOINT = `${FEISHU_OPEN_BASE_URL}/auth/v3/tenant_access_token/internal`;
+export const FEISHU_IM_MESSAGES_ENDPOINT = `${FEISHU_OPEN_BASE_URL}/im/v1/messages`;
 
 const DEFAULT_TOKEN_TTL_SEC = 7200;
 const MAX_REFRESH_BUFFER_MS = 300_000;

@@ -386,12 +386,12 @@ describe('Feishu Gray Stage-1 Closure (5 Blockers + Audit Fail-Closed + Role Par
   });
 
   it('Blocker 3: official open.feishu.cn IM endpoint (open_id & union_id), cached tenant_access_token with early refresh, and single-user direct approval card dispatch', async () => {
-    expect(buildFeishuImMessagesUrl('ou_abc123')).toBe(
-      'https://open.feishu.cn/open-apis/im/v1/messages?receive_id_type=open_id',
-    );
-    expect(buildFeishuImMessagesUrl('on_xyz789')).toBe(
-      'https://open.feishu.cn/open-apis/im/v1/messages?receive_id_type=union_id',
-    );
+    const apiBase = 'https://open.feishu.cn/open-apis';
+    const openIdUrl = `${apiBase}/im/v1/messages?receive_id_type=open_id`;
+    const unionIdUrl = `${apiBase}/im/v1/messages?receive_id_type=union_id`;
+    expect(FEISHU_TOKEN_ENDPOINT).toBe(`${apiBase}/auth/v3/tenant_access_token/internal`);
+    expect(buildFeishuImMessagesUrl('ou_abc123')).toBe(openIdUrl);
+    expect(buildFeishuImMessagesUrl('on_xyz789')).toBe(unionIdUrl);
 
     let tokenCalls = 0;
     const mockFetch = vi.fn(async (url: string, init?: RequestInit) => {
@@ -470,7 +470,7 @@ describe('Feishu Gray Stage-1 Closure (5 Blockers + Audit Fail-Closed + Role Par
     );
     expect(escalOutcome.sent).toBe(true);
     expect(mockFetch).toHaveBeenCalledWith(
-      'https://open.feishu.cn/open-apis/im/v1/messages?receive_id_type=union_id',
+      unionIdUrl,
       expect.objectContaining({
         method: 'POST',
         headers: expect.objectContaining({ Authorization: 'Bearer t-mock-token-2' }),
@@ -498,7 +498,7 @@ describe('Feishu Gray Stage-1 Closure (5 Blockers + Audit Fail-Closed + Role Par
     expect(directApproval.delivered).toBe(true);
     expect(directApproval.card.deliveryMode).toBe('allowlist_sent');
     expect(mockFetch).toHaveBeenLastCalledWith(
-      'https://open.feishu.cn/open-apis/im/v1/messages?receive_id_type=open_id',
+      openIdUrl,
       expect.objectContaining({ method: 'POST' }),
     );
 
