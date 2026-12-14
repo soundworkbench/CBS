@@ -276,7 +276,7 @@ export function ProjectDetailPage({
         dryRun: true,
       });
       setFeishuReceipt(receipt);
-      onToast?.(`已发起 ${activeStageMeta.shortLabel} 飞书评审（${receipt.deliveryMode ?? 'dry_run'}）`);
+      onToast?.(`${activeStageMeta.shortLabel} 飞书评审预演完成，未发送消息`);
     } catch (err) {
       const msg = errorText(err, '发起飞书评审失败');
       setFeishuError(msg);
@@ -795,7 +795,7 @@ export function ProjectDetailPage({
                   {feishuReceipt && (
                     <div className="rd-pd-receipt" data-feishu-receipt="true" role="status">
                       <div style={{ fontWeight: 600, marginBottom: 4 }}>
-                        飞书评审签批回执（{feishuReceipt.deliveryMode ?? 'dry_run'}）
+                        飞书评审预演回执（{feishuReceipt.deliveryMode ?? 'dry_run'}）
                       </div>
                       <div>消息编号：{feishuReceipt.messageId}</div>
                       <div>审批角色：{checklist.gateOwnerRole}</div>

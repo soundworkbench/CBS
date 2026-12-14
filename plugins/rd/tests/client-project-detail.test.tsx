@@ -266,7 +266,7 @@ function makeMockApiClient(feishuSpy: ReturnType<typeof vi.fn>) {
         return {
           data: {
             data: {
-              sent: true,
+              sent: false,
               messageId: 'om_dryrun_test_001',
               cardKind: 'tr_review',
               deliveryMode: 'dry_run',
@@ -421,6 +421,7 @@ describe('ProjectDetailPage standalone route, review checklist, readonly guard, 
       });
       expect(container.querySelector('[data-feishu-receipt="true"]')?.textContent).toContain('om_dryrun_test_001');
       expect(container.querySelector('[data-feishu-receipt="true"]')?.textContent).toContain('dry_run');
+      expect(container.querySelector('[data-feishu-receipt="true"]')?.textContent).toContain('预演');
     });
 
     fireEvent.click(container.querySelector('[data-stage-key="plan"]')!);
@@ -558,6 +559,9 @@ describe('ProjectDetailPage standalone route, review checklist, readonly guard, 
     expect(projectDetailCss).toContain('animation: none !important;');
     expect(projectDetailCss).toContain('transition: none !important;');
     expect(projectDetailCss).toContain('z-index: 61;');
+    for (const [, width] of projectDetailCss.matchAll(/border(?:-(?:left|top|right|bottom))?:\s*([\d.]+)px/g)) {
+      expect(width).toBe('1');
+    }
     expect(projectDetailCss).toContain('background: var(--card);');
     // Guardrail hygiene: no --cs-* legacy tokens, no hex colors
     expect(projectDetailCss).not.toMatch(/--cs-/);
