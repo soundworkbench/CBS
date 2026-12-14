@@ -54,6 +54,7 @@ import {
   applyWave2AdditiveSchemaBootstrap,
   applyWave3AdditiveSchemaBootstrap,
   ensureMissingNativeTablesExist,
+  ensureRdPmoRoleExists,
 } from './plugin-schema-bootstrap';
 import { createPlmVaultAndP3Actions } from './plugin-vault-p3-actions';
 import {
@@ -137,13 +138,10 @@ const TOKEN_OR_ROLE_ACTIONS = [
   ...WAVE2_SCHEDULED_SYNC_ACTION_NAMES,
 ];
 
-// No outbound cards, webhooks or provider approval callbacks on this host.
-function localActions<T extends object>(actions: T) {
-  const allowed = { ...actions };
-  for (const name of [...IPD_CALLBACK_ACTION_NAMES, ...WAVE3_CALLBACK_ACTION_NAMES,
-    'ipdFeishuCardSend', 'feishuApprovalDispatch']) Reflect.deleteProperty(allowed, name);
-  return allowed;
-}
+const PUBLIC_CALLBACK_ACTIONS = [
+  ...IPD_CALLBACK_ACTION_NAMES,
+  ...WAVE3_CALLBACK_ACTION_NAMES,
+];
 
 export class PluginRdWorkbenchServer extends Plugin {
   private readonly snapshots = new SnapshotCache();
@@ -173,6 +171,7 @@ export class PluginRdWorkbenchServer extends Plugin {
       await applyDrawingPkgAdditiveSchemaMigration(this.db);
       await applyWave2AdditiveSchemaBootstrap(this.db, this.app.log);
       await ensurePlmScaleIndexes(this.db, this.app.log);
+      await ensureRdPmoRoleExists(this.db, this.app.log);
       await seedWorkbenchCollections(this.db, this.app.log);
       this.snapshots.clear();
     })();
@@ -431,7 +430,7 @@ export class PluginRdWorkbenchServer extends Plugin {
         ...catalogActions(this.db),
         ...createPlmCoreActions(this.db),
         ...createPlmVaultAndP3Actions(this.db),
-        ...localActions(createIpdEngineActions(this.db)),
+        ...createIpdEngineActions(this.db),
         ...createIpdOpsActions(this.db, {
           createEcrHook: async ({ issue, metadata, actor, note, transaction }) => {
             const targetMaterial = (
@@ -461,7 +460,7 @@ export class PluginRdWorkbenchServer extends Plugin {
         }),
         ...createDrawingPkgActions(this.db),
         ...createWave2Actions(this.db),
-        ...localActions(createWave3Actions(this)),
+        ...createWave3Actions(this),
         ...createWave4Actions(this),
         ...createV2272Actions(this.db),
 
@@ -533,7 +532,7 @@ export class PluginRdWorkbenchServer extends Plugin {
     }
     this.app.resourcer.define({ name: 'rdWorkbench', actions });
     this.app.acl.allow('rdWorkbench', [...enabled].filter(name => Object.hasOwn(actions, name)), 'loggedIn');
-    this.app.acl.allow('rdWorkbench', TOKEN_OR_ROLE_ACTIONS, 'public');
+    this.app.acl.allow('rdWorkbench', [...TOKEN_OR_ROLE_ACTIONS, ...PUBLIC_CALLBACK_ACTIONS], 'public');
     // Security redline: expose governed non-sensitive collections strictly read-only
     // (`list`, `get`) for loggedIn & official MCP; NEVER grant create/update/destroy on REST.
     // Sensitive/personal/soft-deleted/audit collections (rd_ipd_timesheets, rd_saved_views,

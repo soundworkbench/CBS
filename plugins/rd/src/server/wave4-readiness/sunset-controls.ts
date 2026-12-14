@@ -8,7 +8,15 @@ import {
   Wave4ReadinessError, type Wave4ReadinessActor,
 } from './errors';
 
-const managers = new Set(['root', 'admin', 'rd_admin', 'rd_builder', 'rd_pmo', 'pmo']);
+export const SUNSET_MANAGER_ROLES: ReadonlySet<string> = new Set([
+  'root',
+  'admin',
+  'rd_admin',
+  'rd_builder',
+  'rd_pmo',
+  'pmo',
+]);
+const managers = SUNSET_MANAGER_ROLES;
 const members = new Set<string>([...WORKBENCH_WRITE_ALLOWED_ROLES, 'pmo', 'rd_viewer']);
 const action = 'sunset_control';
 const auditTable = 'rd_workbox_audit_logs';

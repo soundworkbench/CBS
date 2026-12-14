@@ -434,3 +434,93 @@ export async function applyWave4AdditiveSchemaBootstrap(
     parametricTemplatesSeeded,
   };
 }
+
+export const RD_PMO_ROLE_SEED = {
+  name: 'rd_pmo',
+  title: 'PMO 治理',
+  description: '研发工作台 PMO 治理与阶段评审审批角色',
+  default: false,
+  hidden: false,
+  allowConfigure: false,
+  allowNewMenu: false,
+} as const;
+
+function isDuplicateRoleError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const e = err as Record<string, any>;
+  if (e.name === 'SequelizeUniqueConstraintError') return true;
+  if (e.original?.code === '23505' || e.parent?.code === '23505' || e.code === '23505') return true;
+  return typeof e.message === 'string' && /unique constraint|duplicate key/i.test(e.message);
+}
+
+/**
+ * Idempotently ensures the `rd_pmo` role record exists in NocoBase's `roles` table.
+ * If `rd_pmo` already exists, performs ZERO modifications.
+ */
+export async function ensureRdPmoRoleExists(
+  db: Database,
+  logger?: { info?(...args: unknown[]): void; warn?(...args: unknown[]): void },
+): Promise<{ ensured: boolean; created: boolean }> {
+  const rolesCol = db?.getCollection?.('roles');
+  if (rolesCol?.model && typeof rolesCol.model.findOne === 'function') {
+    const existing = await rolesCol.model.findOne({ where: { name: RD_PMO_ROLE_SEED.name } });
+    if (existing) {
+      return { ensured: true, created: false };
+    }
+    if (typeof rolesCol.model.create === 'function') {
+      try {
+        await rolesCol.model.create({ ...RD_PMO_ROLE_SEED });
+        logger?.info?.('[@soundworkbench/plugin-rd] Idempotently created missing role: rd_pmo');
+        return { ensured: true, created: true };
+      } catch (err) {
+        if (isDuplicateRoleError(err)) {
+          return { ensured: true, created: false };
+        }
+        throw err;
+      }
+    }
+  }
+
+  if (typeof db?.getRepository === 'function') {
+    try {
+      const repo = db.getRepository('roles');
+      if (repo && typeof repo.findOne === 'function') {
+        const existing = await repo.findOne({ filter: { name: RD_PMO_ROLE_SEED.name } });
+        if (existing) {
+          return { ensured: true, created: false };
+        }
+        if (typeof repo.create === 'function') {
+          try {
+            await repo.create({ values: { ...RD_PMO_ROLE_SEED } });
+            logger?.info?.('[@soundworkbench/plugin-rd] Idempotently created missing role: rd_pmo');
+            return { ensured: true, created: true };
+          } catch (err) {
+            if (isDuplicateRoleError(err)) {
+              return { ensured: true, created: false };
+            }
+            throw err;
+          }
+        }
+      }
+    } catch (err) {
+      logger?.warn?.(
+        `[@soundworkbench/plugin-rd] Skipped rd_pmo role repo bootstrap: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+  }
+
+  if (isPostgresDb(db) && db.sequelize && typeof db.sequelize.query === 'function') {
+    const regRes = await db.sequelize.query('SELECT to_regclass($1) AS rel', { bind: ['roles'] });
+    if (!extractRegclassResult(regRes)) {
+      return { ensured: false, created: false };
+    }
+    await db.sequelize.query(
+      `INSERT INTO "roles" ("name", "title", "description", "default", "hidden", "allowConfigure", "allowNewMenu", "createdAt", "updatedAt")
+       VALUES ('rd_pmo', 'PMO 治理', '研发工作台 PMO 治理与阶段评审审批角色', FALSE, FALSE, FALSE, FALSE, NOW(), NOW())
+       ON CONFLICT ("name") DO NOTHING`,
+    );
+    return { ensured: true, created: false };
+  }
+
+  return { ensured: false, created: false };
+}

@@ -14,6 +14,10 @@ import {
   requireCollabCollection,
   toPlainRow,
 } from './errors';
+import {
+  hasFeishuAppDirectAuth,
+  sendFeishuDirectCard,
+} from './feishu-open-client';
 
 export interface FeishuGuardPolicy extends FeishuGuardPolicySnapshot {
   allowlist: ReadonlySet<string>;
@@ -42,6 +46,7 @@ export interface FeishuDispatchRequest {
 export interface FeishuDispatchOptions {
   env?: Record<string, string | undefined>;
   transport?: FeishuExternalTransport;
+  fetchFn?: typeof fetch;
   now?: Date;
 }
 
@@ -180,35 +185,24 @@ async function defaultFeishuTransport(params: {
   recipientName: string;
   card: FeishuCardPayload;
   env: Record<string, string | undefined>;
+  fetchFn?: typeof fetch;
+  nowMs?: number;
 }): Promise<{ messageId?: string; status: number }> {
   const webhookUrl = String(params.env.RD_FEISHU_WEBHOOK_URL ?? '').trim();
-  const botToken = String(params.env.RD_FEISHU_TENANT_ACCESS_TOKEN ?? '').trim();
 
-  if (botToken) {
-    const res = await fetch('https://messages.example.org/open-apis/im/v1/messages?receive_id_type=open_id', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${botToken}`,
-      },
-      body: JSON.stringify({
-        receive_id: params.recipientOpenId,
-        msg_type: 'interactive',
-        content: JSON.stringify(params.card),
-      }),
+  if (hasFeishuAppDirectAuth(params.env)) {
+    return sendFeishuDirectCard({
+      receiveId: params.recipientOpenId,
+      card: params.card,
+      env: params.env,
+      fetchFn: params.fetchFn,
+      nowMs: params.nowMs,
     });
-    if (!res.ok) {
-      throw new Error(`Feishu IM API returned HTTP ${res.status}`);
-    }
-    const json = (await res.json().catch(() => ({}))) as Record<string, any>;
-    return {
-      messageId: typeof json?.data?.message_id === 'string' ? json.data.message_id : undefined,
-      status: res.status,
-    };
   }
 
   if (webhookUrl) {
-    const res = await fetch(webhookUrl, {
+    const doFetch = params.fetchFn ?? fetch;
+    const res = await doFetch(webhookUrl, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -431,13 +425,23 @@ export async function dispatchFeishuCardSafely(
 
   let sent = false;
   if (decision.shouldTransmit && cleanOpenId) {
-    const transport = options.transport ?? defaultFeishuTransport;
-    await transport({
-      recipientOpenId: cleanOpenId,
-      recipientName: request.recipientName,
-      card: request.card,
-      env,
-    });
+    if (options.transport) {
+      await options.transport({
+        recipientOpenId: cleanOpenId,
+        recipientName: request.recipientName,
+        card: request.card,
+        env,
+      });
+    } else {
+      await defaultFeishuTransport({
+        recipientOpenId: cleanOpenId,
+        recipientName: request.recipientName,
+        card: request.card,
+        env,
+        fetchFn: options.fetchFn,
+        nowMs: now.getTime(),
+      });
+    }
     sent = true;
   }
 

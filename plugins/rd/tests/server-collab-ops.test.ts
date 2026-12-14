@@ -362,6 +362,21 @@ describe('Comments Service, XSS/Length, Zero-PII & Retract ACL', () => {
 
   it('creates comments with @mention dedupe, Feishu deep-link preview, chronological paging, and retract ACL', async () => {
     const db = createInMemoryCollabDb();
+    db.collection({ name: 'rd_workbox_audit_logs', fields: [] });
+    await db.getCollection('rd_workbox_audit_logs').model.create({
+      action: 'sunset_control',
+      actor_user_id: 303,
+      actor_name: 'PDT经理',
+      created_at: new Date('2026-12-10T07:00:00.000Z'),
+      detail_json: {
+        key: 'liveCards',
+        enabled: true,
+        reason: 'unit-test-live-cards',
+        version: 1,
+        before: false,
+        flags: { allLogin: false, liveCards: true, nativeOnly: false, legacySync: true },
+      },
+    });
     const transport = vi.fn(async () => ({ messageId: 'om_3', status: 200 }));
     const actorA = { userId: '101', name: '硬件工程师', roles: ['rd_member'] };
     const actorB = { userId: '202', name: '测试负责人', roles: ['rd_member'] };

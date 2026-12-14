@@ -2,7 +2,10 @@ import { readSunsetState } from '../wave4-readiness/sunset-controls';
 import { randomBytes } from 'node:crypto';
 import type { Database } from '@nocobase/database';
 import {
-  FeishuApprovalCallbackBodySchema,
+  hasFeishuAppDirectAuth,
+  sendFeishuDirectCard,
+} from '../collab-ops/feishu-open-client';
+import {
   FeishuApprovalDispatchSchema,
   type FeishuApprovalCallbackResponse,
   type FeishuApprovalCardListFilter,
@@ -33,9 +36,11 @@ import {
   FEISHU_DUPLEX_MIN_SECRET_BYTES,
   FEISHU_DUPLEX_REPLAY_WINDOW_SEC,
   HASHED_ROUTING_PREFIX,
+  assertValidApprovalCallbackSignature,
   buildFeishuDuplexCardPreview,
   computeFeishuDuplexSignature,
   hashApproverRoutingKey,
+  normalizeApprovalCallbackPayload,
   resolveAntiDisturbDeliveryMode,
   timingSafeRoutingKeyEqual,
   verifyFeishuDuplexSignature,
@@ -52,6 +57,7 @@ export {
   FEISHU_DUPLEX_MIN_SECRET_BYTES,
   FEISHU_DUPLEX_REPLAY_WINDOW_SEC,
   HASHED_ROUTING_PREFIX,
+  assertValidApprovalCallbackSignature,
   buildFeishuDuplexCardPreview,
   computeFeishuDuplexSignature,
   hashApproverRoutingKey,
@@ -145,7 +151,13 @@ export async function dispatchFeishuApprovalCard(
   // P2-1: Preflight target existence & SoD conflict before creating or sending card
   await preflightApprovalDispatchTarget(db, data.targetType, data.targetId, approverUserId);
 
-  const muted = db.getCollection('rd_workbox_audit_logs') && !(await readSunsetState(db)).flags.liveCards;
+  // Fail-Closed: when audit table is unavailable or unreadable, mute live outbound
+  let muted = true;
+  try {
+    muted = !(await readSunsetState(db)).flags.liveCards;
+  } catch {
+    muted = true;
+  }
   const gate = resolveAntiDisturbDeliveryMode({
     requestedMode: muted ? 'dry_run' : data.requestedMode ?? 'auto',
     approverUserId,
@@ -193,36 +205,56 @@ export async function dispatchFeishuApprovalCard(
   if (gate.shouldPost) {
     const webhookUrl = (env.RD_FEISHU_WEBHOOK_URL ?? '').trim();
     const doFetch = options.fetchFn ?? fetch;
+    const useDirectIm = Boolean(rawApproverOpenId) && hasFeishuAppDirectAuth(env);
     try {
-      const resp = await doFetch(webhookUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ msg_type: 'interactive', card: cardPreview }),
-      });
-      if (!resp.ok) {
-        await cardCol.model.update(
-          {
-            status: 'cancelled',
-            decision_comment: `飞书 Webhook 投递失败（HTTP ${resp.status}）`,
-            updated_at: new Date(nowMs),
-          },
-          { where: { id: created.id } },
-        );
-        throw new DefectFeishuError(
-          'FEISHU_WEBHOOK_FAILED',
-          502,
-          `飞书审批卡片投递失败（HTTP ${resp.status}）`,
-          { httpStatus: resp.status },
-        );
+      if (useDirectIm && rawApproverOpenId) {
+        await sendFeishuDirectCard({
+          receiveId: rawApproverOpenId,
+          card: cardPreview,
+          env,
+          fetchFn: doFetch,
+          nowMs,
+        });
+        delivered = true;
+      } else {
+        const resp = await doFetch(webhookUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ msg_type: 'interactive', card: cardPreview }),
+        });
+        if (!resp.ok) {
+          await cardCol.model.update(
+            {
+              status: 'cancelled',
+              decision_comment: `飞书 Webhook 投递失败（HTTP ${resp.status}）`,
+              updated_at: new Date(nowMs),
+            },
+            { where: { id: created.id } },
+          );
+          throw new DefectFeishuError(
+            'FEISHU_WEBHOOK_FAILED',
+            502,
+            `飞书审批卡片投递失败（HTTP ${resp.status}）`,
+            { httpStatus: resp.status },
+          );
+        }
+        delivered = true;
       }
-      delivered = true;
     } catch (err) {
       if (err instanceof DefectFeishuError) throw err;
       await cardCol.model.update(
-        { status: 'cancelled', decision_comment: '飞书 Webhook 网络投递异常', updated_at: new Date(nowMs) },
+        {
+          status: 'cancelled',
+          decision_comment: useDirectIm ? '飞书自建应用单人直发投递异常' : '飞书 Webhook 网络投递异常',
+          updated_at: new Date(nowMs),
+        },
         { where: { id: created.id } },
       );
-      throw new DefectFeishuError('FEISHU_WEBHOOK_FAILED', 502, '飞书审批卡片网络投递异常');
+      throw new DefectFeishuError(
+        'FEISHU_WEBHOOK_FAILED',
+        502,
+        useDirectIm ? '飞书自建应用审批卡片单人直发失败' : '飞书审批卡片网络投递异常',
+      );
     }
   }
 
@@ -355,16 +387,18 @@ export interface HandleFeishuApprovalCallbackInput {
   timestamp: string;
   nonce: string;
   signature: string;
+  signatureMode?: 'hmac' | 'lark';
 }
 
 export interface HandleFeishuApprovalCallbackOptions {
   secret?: string;
+  encryptKey?: string;
   env?: Record<string, string | undefined>;
   nowMs?: number;
 }
 
 /**
- * Verifies HMAC-SHA256 + <= 300s timestamp replay window + timingSafeEqual (fail-closed),
+ * Verifies HMAC-SHA256 or native Feishu X-Lark-Signature + <= 300s timestamp replay window + timingSafeEqual (fail-closed),
  * verifies server DB user & domain approval role, locks `rd_feishu_approval_cards` with FOR UPDATE,
  * enforces approver binding (userId & hashed routing key), idempotency (`already_decided`),
  * Separation of Duties (SoD), and atomically writes back both the business table and card state.
@@ -377,22 +411,18 @@ export async function handleFeishuApprovalCallback(
   const env = options.env ?? process.env;
   const nowMs = options.nowMs ?? Date.now();
   const secret = (options.secret ?? env.RD_FEISHU_CARD_HMAC_SECRET ?? '').trim();
+  const encryptKey = (options.encryptKey ?? env.RD_FEISHU_ENCRYPT_KEY ?? '').trim();
 
-  const sigCheck = verifyFeishuDuplexSignature({
+  assertValidApprovalCallbackSignature({
     secret,
+    encryptKey,
     timestamp: input.timestamp,
     nonce: input.nonce,
     rawBody: input.rawBody,
     signature: input.signature,
+    signatureMode: input.signatureMode,
     nowMs,
   });
-  if (!sigCheck.valid) {
-    throw new DefectFeishuError(
-      sigCheck.code ?? 'CALLBACK_SIGNATURE_INVALID',
-      sigCheck.status ?? 401,
-      sigCheck.message ?? '飞书回调签名验真失败',
-    );
-  }
 
   let parsedRaw: unknown;
   try {
@@ -401,22 +431,12 @@ export async function handleFeishuApprovalCallback(
     throw new DefectFeishuError('INVALID_CALLBACK_JSON', 400, '飞书回调请求体非有效 JSON');
   }
 
-  const parsed = FeishuApprovalCallbackBodySchema.safeParse(parsedRaw);
-  if (!parsed.success) {
-    throw new DefectFeishuError(
-      'INVALID_CALLBACK_PAYLOAD',
-      400,
-      `飞书审批回调载荷校验失败：${parsed.error.issues[0]?.message ?? '格式错误'}`,
-      { issues: parsed.error.issues.slice(0, 8) },
-    );
-  }
-
-  const payload = parsed.data;
+  const payload = await normalizeApprovalCallbackPayload(db, parsedRaw);
   const safeActorName = validateDecidedByName(payload.actorName);
   if (payload.comment) {
     assertNoPiiText(payload.comment, '审批意见备注');
   }
-  const actorUid = String(payload.actorUserId).trim();
+  const actorUid = payload.actorUserId;
 
   const cardCol = db.getCollection('rd_feishu_approval_cards');
   if (!cardCol) {

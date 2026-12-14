@@ -557,9 +557,10 @@ describe('v2.2.65 E2E Backend Wiring — 30 Collections, Read-Only REST ACLs & A
     expect(previewRes.status).toBe(200);
     expect(previewRes.body.card.schema).toBe('2.0');
 
-    for (const name of ['ipdFeishuCardSend','ipdFeishuCardCallback']) {
-      await expect(app.invokeAction(name, {})).rejects.toThrow(/not registered/);
-    }
+    const sendAnon = await app.invokeAction('ipdFeishuCardSend', { user: null });
+    expect(sendAnon.status).toBe(401);
+    const cbFailClosed = await app.invokeAction('ipdFeishuCardCallback', { user: null, body: {} });
+    expect(cbFailClosed.status).toBe(401);
   });
 
   it('wires IPD-Ops actions with REAL PLM ECR escalation hook and enforces PR #31 P2 fixes (required lockVersion + retry outside tx)', async () => {

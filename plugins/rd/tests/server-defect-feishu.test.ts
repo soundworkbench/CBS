@@ -644,7 +644,22 @@ describe('Wave 3 Lane D: P0-2 Drawing Signoff, P0-3 Identity/OpenID/SoD, P1-2 EC
       ),
     ).rejects.toMatchObject({ status: 400, code: 'INVALID_APPROVAL_DISPATCH' });
 
-    // P2-1: Persist-before-post marks card cancelled on webhook 500
+    // P2-1: Persist-before-post marks card cancelled on webhook 500 (requires liveCards=true in sunset audit table)
+    db.collection({ name: 'rd_workbox_audit_logs', fields: [] });
+    await db.getCollection('rd_workbox_audit_logs').model.create({
+      action: 'sunset_control',
+      actor_user_id: 205,
+      actor_name: 'PMO',
+      created_at: new Date(FIXED_NOW_MS),
+      detail_json: {
+        key: 'liveCards',
+        enabled: true,
+        reason: 'unit-test-live-cards',
+        version: 1,
+        before: false,
+        flags: { allLogin: false, liveCards: true, nativeOnly: false, legacySync: true },
+      },
+    });
     const failFetch = vi.fn().mockResolvedValue({ ok: false, status: 500 });
     await expect(
       dispatchFeishuApprovalCard(
@@ -810,7 +825,7 @@ describe('Wave 3 Lane D: P1-1 Action RBAC (rd_builder/rd_member + Fail-Closed Li
     expect(badCbCtx.status).toBe(401);
   });
 
-  it('rejects missing secret (503), forged HMAC (401), expired >300s replay (401), unknown DB user (403), email PII (400), and unattributed legacy ECR (403)', async () => {
+  it('rejects missing secret (401), forged HMAC (401), expired >300s replay (401), unknown DB user (403), email PII (400), and unattributed legacy ECR (403)', async () => {
     const db = createMockDb();
     await seedUserWithRole(db, 205, 'CCB主席', 'pdt_manager');
     await db.getCollection('rd_plm_ecrs').model.create({
@@ -831,10 +846,10 @@ describe('Wave 3 Lane D: P1-1 Action RBAC (rd_builder/rd_member + Fail-Closed Li
 
     const validSigned = signCallback({ cardToken: card.cardToken, decision: 'approve', actorUserId: 205, actorName: 'CCB主席' });
 
-    // Missing secret -> 503 Fail-Closed
+    // Missing secret -> 401 Fail-Closed
     await expect(
       handleFeishuApprovalCallback(db, validSigned, { secret: '', env: {}, nowMs: FIXED_NOW_MS }),
-    ).rejects.toMatchObject({ status: 503, code: 'CARD_SECRET_MISSING' });
+    ).rejects.toMatchObject({ status: 401, code: 'CARD_SECRET_MISSING' });
 
     // Forged signature -> 401
     await expect(

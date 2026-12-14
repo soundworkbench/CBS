@@ -308,8 +308,15 @@ export async function createComment(
   });
 
   const dispatches: FeishuDispatchOutcome[] = [];
-  const muted = mentions.length && db.getCollection('rd_workbox_audit_logs')
-    ? !(await readSunsetState(db)).flags.liveCards : false;
+  let muted = true;
+  if (mentions.length > 0) {
+    try {
+      muted = !(await readSunsetState(db)).flags.liveCards;
+    } catch {
+      // Fail-Closed: when audit table is unavailable or unreadable, block live outbound
+      muted = true;
+    }
+  }
   for (let i = 0; i < mentions.length; i++) {
     const mention = mentions[i]!;
     const card = buildMentionFeishuCard({

@@ -7,11 +7,13 @@ import {
 import {
   COLLAB_OPS_ACTION_NAMES,
   createCollabOpsActions,
+  type CreateCollabOpsActionsOptions,
 } from './collab-ops/actions';
 import {
   createDefectFeishuActions,
   DEFECT_FEISHU_CALLBACK_ACTION_NAMES,
   DEFECT_FEISHU_LOGGED_IN_ACTION_NAMES,
+  type CreateDefectFeishuActionsOptions,
 } from './defect-feishu/actions';
 import {
   createFirmwareBomActions,
@@ -56,14 +58,32 @@ export const WAVE3_ALL_ACTION_NAMES = [
   ...WAVE3_CALLBACK_ACTION_NAMES,
 ] as const;
 
+export interface CreateWave3ActionsOptions {
+  env?: Record<string, string | undefined>;
+  transport?: CreateCollabOpsActionsOptions['transport'];
+  fetchFn?: CreateDefectFeishuActionsOptions['fetchFn'];
+  hmacSecret?: CreateDefectFeishuActionsOptions['hmacSecret'];
+}
+
 export function createWave3Actions(
   pluginOrDb: Wave3PluginOrDb,
+  options: CreateWave3ActionsOptions = {},
 ): Record<string, ResourcerActionHandler> {
+  const collabOptions: CreateCollabOpsActionsOptions = {};
+  if (options.env !== undefined) collabOptions.env = options.env;
+  if (options.transport !== undefined) collabOptions.transport = options.transport;
+  if (options.fetchFn !== undefined) collabOptions.fetchFn = options.fetchFn;
+
+  const defectOptions: CreateDefectFeishuActionsOptions = {};
+  if (options.env !== undefined) defectOptions.env = options.env;
+  if (options.fetchFn !== undefined) defectOptions.fetchFn = options.fetchFn;
+  if (options.hmacSecret !== undefined) defectOptions.hmacSecret = options.hmacSecret;
+
   return {
     ...createWorkboxActions(pluginOrDb),
     ...createPowerUxActions(pluginOrDb),
-    ...createCollabOpsActions(pluginOrDb, { env: {} }),
-    ...createDefectFeishuActions(pluginOrDb, { env: {} }),
+    ...createCollabOpsActions(pluginOrDb, collabOptions),
+    ...createDefectFeishuActions(pluginOrDb, defectOptions),
     ...createBomSubstituteActions(pluginOrDb),
     ...createFirmwareBomActions(pluginOrDb),
   };
