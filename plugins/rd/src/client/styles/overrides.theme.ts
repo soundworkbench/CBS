@@ -9,7 +9,8 @@ const baseOverrides = `
 .cry-rd-root .rd-project-tabs [aria-pressed=true] { background:var(--muted); color:var(--primary); }
 .cry-rd-root .rd-wbs-row { display:grid; grid-template-columns:240px 1fr; border-bottom:1px solid var(--border); }
 .cry-rd-root .rd-wbs-name { display:flex; align-items:center; gap:4px; position:sticky; left:0; z-index:2; background:var(--card); border-right:1px solid var(--border); padding:5px; overflow-wrap:anywhere; }
-.cry-rd-root .rd-wbs-toggle { display:inline-flex; align-items:center; justify-content:center; flex-shrink:0; width:24px; height:24px; padding:0; }
+.cry-rd-root .rd-wbs-name .rd-wbs-toggle { display:inline-flex; align-items:center; justify-content:center; flex-shrink:0; width:24px; height:24px; min-width:24px; padding:0; padding-inline:0; }
+.cry-rd-root .rd-wbs-name .rd-wbs-toggle svg { flex-shrink:0; width:14px; height:14px; }
 .cry-rd-root .rd-wbs-track { position:relative; min-height:42px; display:flex; align-items:center; }
 .cry-rd-root .rd-wbs-span { position:absolute; display:flex; align-items:center; gap:6px; white-space:nowrap; font-size:var(--t-sm); font-variant-numeric:tabular-nums; }
 .cry-rd-root .rd-wbs-bar { height:16px; background:color-mix(in srgb,var(--primary) 25%,var(--card)); padding:0; border:0; border-radius:var(--radius); overflow:hidden; cursor:pointer; }
