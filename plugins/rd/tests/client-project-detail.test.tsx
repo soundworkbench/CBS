@@ -7,7 +7,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readInitialRoute, useWorkbenchRouter } from '../src/client/components/useWorkbenchRouter';
 import { ProjectDetailPage } from '../src/client/components/ProjectDetailPage';
 import { DEFAULT_PROJECTS_LIST_FILTERS, ProjectsView, type ProjectsListFilterState } from '../src/client/components/ProjectsView';
-import { PROJECT_DETAIL_STAGES, PROJECT_DETAIL_TABS } from '../src/client/components/projectDetailModel';
+import { IPD_STANDARD_PDP_NODES } from '../src/shared/ipd/demo';
+import { injectAllWorkbenchApiClients } from '../src/client/api/injectAllApiClients';
+import { matchBomSummary } from '../src/client/plm/PlmCrossLinkCard';
+import { reviewNodeCommentId } from '../src/shared/collab-ops/reviewNode';
+import { buildStageChecklist, buildStageSteps, mapDetailNodeStage, resolveCurrentStageIndex,
+  PROJECT_DETAIL_STAGES, PROJECT_DETAIL_TABS } from '../src/client/components/projectDetailModel';
 import { setIpdApiClient } from '../src/client/ipd/ipdEngineApi';
 import { setIpdOpsApiClient } from '../src/client/ipd-ops/ipdOpsApi';
 import type { RdProject, RdSnapshotResponse, WorkflowNode } from '../src/shared/types';
@@ -146,11 +151,24 @@ const snapshot: RdSnapshotResponse = {
   },
 };
 
-function makeMockApiClient(feishuSpy: ReturnType<typeof vi.fn>) {
+function makeMockApiClient(feishuSpy: ReturnType<typeof vi.fn>, options: {
+  failStats?: boolean; multiGate?: boolean; scope?: 'self' | 'all';
+} = {}) {
   let passed = false;
   return {
     request: vi.fn(async (cfg: { url: string; method?: string; params?: Record<string, unknown>; data?: any }) => {
       const url = String(cfg.url ?? '');
+      if (url.includes('commentsList')) {
+        return { data: { data: { items: [], mentionCandidates: [{ userId: '202', displayName: '测试工程师' }] } } };
+      }
+      if (url.includes('commentsCreate')) {
+        return { data: { data: { comment: { ...cfg.data, id: 1, authorName: '研发成员', createdAt: '2031-04-12' }, dispatches: [] } } };
+      }
+      if (url.includes('trReadiness')) {
+        return { data: { data: { checks: [{ key: 'bom', status: 'pass', label: '基线通过' }], totalCount: 1, passedCount: 1, overallStatus: 'pass' } } };
+      }
+      if (url.includes('plmOverview')) return { data: { data: { bomSummaries: [] } } };
+      if (url.includes('ipdTasksList')) return { data: { data: { items: [], tree: [], flat: [], summary: { total: 0 } } } };
       if (url.includes('ipdProjectDetail')) {
         return {
           data: {
@@ -171,6 +189,14 @@ function makeMockApiClient(feishuSpy: ReturnType<typeof vi.fn>) {
                 lockVersion: 2,
               },
               nodes: [
+                { nodeKey: 'n_dev_doing', stageKey: 'develop', nodeType: 'activity', deliverables: [
+                  { deliverableName: '联调验证文档', artifactRefId: 'DOC-1', isRequired: true, lastVerifiedStatus: 'pass' },
+                  { deliverableName: '样件记录', artifactRefId: 'DOC-2', isRequired: true, lastVerifiedStatus: 'block' },
+                ] },
+                ...(options.multiGate ? [{
+                  nodeKey: 'gate_extra', name: '第二关口', stageKey: 'develop', nodeType: 'gate',
+                  criteria: [{ nodeKey: 'gate_extra', itemKey: 'extra', title: '第二关口核验', verdict: 'pass' }],
+                }] : []),
                 {
                   projectWorkItemId: nativeProject.id,
                   nodeKey: 'n_tr4_gate',
@@ -275,24 +301,29 @@ function makeMockApiClient(feishuSpy: ReturnType<typeof vi.fn>) {
           },
         };
       }
+      if (options.failStats && /ipdIssues|ipdTimesheet/.test(url)) throw new Error('offline');
       if (url.includes('ipdIssues') || url.includes('ipdIssueList')) {
         return {
           data: {
             data: {
-              total: 3,
-              openCount: 2,
+              countsBySource: {}, countsBySeverity: {}, total: 1,
+              openCount: 1,
               criticalOpenCount: 1,
-              items: [],
+              items: [{ id: 2, projectId: cfg.params?.projectId, issueCode: 'ISS-2', title: '项目缺陷样例',
+                severity: 'S1', sourceType: 'risk', status: 'open', productCode: '', ownerName: '' }],
             },
           },
         };
+      }
+      if (url.includes('ipdTimesheetSummary')) {
+        return { data: { data: { period: 'week', byProject: [], byDepartment: [], totalHours: 0, workHours: 0, transitHours: 0, onsiteEligibleDays: 0 } } };
       }
       if (url.includes('ipdTimesheet')) {
         return {
           data: {
             data: {
-              total: 2,
-              items: [{ id: 1, hours: 8.5 }, { id: 2, hours: 6 }],
+              total: 1, totalHours: 14.5, scope: options.scope ?? 'all',
+              items: [{ id: 1, projectId: cfg.params?.projectId, hours: 14.5, totalHours: 14.5, submittedByUserId: '101' }],
             },
           },
         };
@@ -310,6 +341,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  injectAllWorkbenchApiClients(null);
   window.history.replaceState(null, '', '/');
   setIpdApiClient(null);
   setIpdOpsApiClient(null);
@@ -317,6 +349,105 @@ afterEach(() => {
 });
 
 describe('ProjectDetailPage standalone route, review checklist, readonly guard, node drawer & motion CSS', () => {
+  function renderProject(options: Parameters<typeof makeMockApiClient>[1] = {}, project = nativeProject) {
+    const api = makeMockApiClient(vi.fn(), options);
+    injectAllWorkbenchApiClients(api as any);
+    setIpdApiClient(api as any);
+    setIpdOpsApiClient(api as any);
+    const page = (id: string) => (
+      <div className="sw-workbench-root sw-rd-root cry-rd-root">
+        <ProjectDetailPage projectId={id} snapshot={snapshot} apiClient={api as any}
+          currentUser={{ id: '101', isAdmin: true }} canWrite onBack={vi.fn()}
+          onSwitchProject={vi.fn()} onNavigateToPlm={vi.fn()} />
+      </div>
+    );
+    const result = render(page(project.id));
+    const click = (selector: string) => fireEvent.click(result.container.querySelector(selector)!);
+    return { ...result, api, click, switchTo: (id: string) => result.rerender(page(id)) };
+  }
+
+  it('places every standard activity and gate in the same track, timeline and checklist phase', () => {
+    expect(IPD_STANDARD_PDP_NODES).toHaveLength(24);
+    for (const template of IPD_STANDARD_PDP_NODES) {
+      const expected = template.phaseKey === 'charter' ? 'concept' : template.phaseKey;
+      const node: WorkflowNode = { ...devNodes[1]!, k: template.nodeKey, st: template.phaseLabel,
+        n: template.name, t: template.code, g: template.nodeType === 'gate' ? 1 : 0 };
+      const detail = { ...template, stageKey: template.phaseKey, stageLabel: template.phaseLabel } as any;
+      const stage = PROJECT_DETAIL_STAGES[resolveCurrentStageIndex(nativeProject, [node])]!;
+      expect(stage.key, template.nodeKey).toBe(expected);
+      expect(mapDetailNodeStage(detail)).toBe(expected);
+      expect(buildStageSteps(stage.key, [node])[0]?.nodes).toEqual([node]);
+      const checklist = buildStageChecklist(stage, [node], { nodes: [detail] } as any, null);
+      expect(checklist.gateNodeKey).toBe(template.nodeType === 'gate' ? template.nodeKey : '');
+      expect(checklist.totalCount).toBe(0);
+      expect(checklist.canLaunchFeishu).toBe(false);
+    }
+  });
+
+  it('switches gate-specific evaluation and never fabricates an empty pilot checklist', async () => {
+    const { api, click, container } = renderProject({ multiGate: true });
+    await screen.findByText('第二关口核验');
+    click('[data-review-gate="n_tr4_gate"]');
+    expect(screen.queryByText('第二关口核验')).toBeNull();
+    expect(container.querySelector('[data-checklist-item="veto_bom_frozen"]')).toBeTruthy();
+    await waitFor(() => expect(api.request.mock.calls.filter(([c]) => c.url.includes('ipdTrEvaluate'))
+      .map(([c]) => (c.params ?? c.data).nodeKey)).toEqual(['gate_extra', 'n_tr4_gate']));
+    click('[data-stage-key="pilot"]');
+    expect(screen.getByText('当前阶段暂无评审清单项')).toBeTruthy();
+    expect(container.querySelectorAll('[data-checklist-item]')).toHaveLength(0);
+    expect(container.querySelector<HTMLButtonElement>('[data-launch-feishu-review]')?.disabled).toBe(true);
+  });
+
+  it('renders verified native records and posts a structured mention to only the current node thread', async () => {
+    const { api, click, switchTo } = renderProject();
+    click('[data-task-node="n_dev_doing"]');
+    expect(await screen.findByText('联调验证文档')).toBeTruthy();
+    expect(screen.getByText('DOC-1 · 已通过')).toBeTruthy();
+    expect(screen.getByText('DOC-2 · 存在阻断')).toBeTruthy();
+    await screen.findByTestId('comment-empty');
+    fireEvent.change(screen.getByTestId('comment-input'), { target: { value: '@' } });
+    fireEvent.click(await screen.findByTestId('mention-option-202'));
+    fireEvent.click(screen.getByTestId('comment-submit-btn'));
+    expect(await screen.findByTestId('comment-body-1')).toBeTruthy();
+    expect(api.request.mock.calls.find(([c]) => c.url.includes('commentsCreate'))?.[0].data).toMatchObject({
+      projectId: nativeProject.id, entityId: reviewNodeCommentId(nativeProject.id, 'n_dev_doing'),
+      mentions: [{ userId: '202', displayName: '测试工程师' }],
+    });
+    switchTo(meegleProject.id);
+    click('[data-task-node="n_dev_doing"]');
+    await screen.findByTestId('comment-empty');
+    expect(screen.queryByTestId('comment-body-1')).toBeNull();
+    expect(api.request.mock.calls.filter(([c]) => c.url.includes('commentsList')).map(([c]) => c.params?.entityId))
+      .toEqual([nativeProject, meegleProject].map(p => reviewNodeCommentId(p.id, 'n_dev_doing')));
+  });
+
+  it('distinguishes self-scoped hours, project totals and failed statistics', async () => {
+    const first = renderProject({ scope: 'self' });
+    await screen.findByText('14.5 h');
+    expect(screen.getByText('本人累计工时')).toBeTruthy();
+    first.unmount();
+    const second = renderProject({ failStats: true });
+    expect((await screen.findByTitle('缺陷数据加载失败')).textContent).toBe('—');
+    expect((await screen.findByTitle('工时数据加载失败')).textContent).toBe('—');
+    second.unmount();
+    renderProject({ scope: 'all' });
+    await screen.findByText('14.5 h');
+    expect(screen.getByText('累计工时')).toBeTruthy();
+  });
+
+  it('prioritizes exact project links and only submits real linked part codes', async () => {
+    const links = [{ id: 'wrong', productName: nativeProject.n, feishuProjId: 'unrelated' },
+      { id: 'right', productName: '基线', feishuProjId: nativeProject.id }] as any;
+    expect(matchBomSummary(links, { productId: 'wrong', productName: nativeProject.n, feishuProjId: nativeProject.id })?.id).toBe('right');
+    expect(matchBomSummary(links, { productName: nativeProject.n, feishuProjId: 'missing' })).toBeNull();
+    const { click, api } = renderProject();
+    await screen.findByText('DEMO-PART');
+    click('[data-project-tab="bom"]');
+    await screen.findByText('基线通过');
+    expect(api.request.mock.calls.find(([c]) => c.url.includes('trReadiness'))?.[0].params)
+      .toMatchObject({ projectId: nativeProject.id, material: 'DEMO-PART' });
+  });
+
   it('parses /rd/ipd/projects/:id and #projects/:id preserving project ID case', () => {
     expect(
       readInitialRoute(undefined, { pathname: '/rd/ipd/projects/PRJ-ALPHA-1', hash: '' }),
@@ -442,21 +573,7 @@ describe('ProjectDetailPage standalone route, review checklist, readonly guard, 
   });
 
   it('locks down Feishu legacy readonly project (source === meegle): hides write buttons, disables checklist, hides Feishu launch button', async () => {
-    const { container } = render(
-      <div className="sw-workbench-root sw-rd-root cry-rd-root">
-        <ProjectDetailPage
-          projectId={meegleProject.id}
-          snapshot={snapshot}
-          apiClient={null}
-          currentUser={{ id: '101', isAdmin: true }}
-          canWrite
-          onBack={vi.fn()}
-          onSwitchProject={vi.fn()}
-          onNavigateToPlm={vi.fn()}
-        />
-      </div>,
-    );
-
+    const { container, click, api } = renderProject({}, meegleProject);
     expect(screen.getByText('飞书存量只读')).toBeTruthy();
     expect(container.querySelector('[data-project-create-task="true"]')).toBeNull();
     expect(container.querySelector('[data-checklist-readonly="true"]')?.textContent).toContain('飞书存量只读同步');
@@ -464,12 +581,33 @@ describe('ProjectDetailPage standalone route, review checklist, readonly guard, 
 
     const checkboxes = container.querySelectorAll<HTMLButtonElement>('[role="checkbox"]');
     expect(checkboxes.length).toBeGreaterThan(0);
-    for (const cb of checkboxes) {
-      expect(cb.disabled).toBe(true);
-    }
+    for (const cb of checkboxes) expect(cb.disabled).toBe(true);
+    click('[data-project-tab="wbs"]');
+    await screen.findByLabelText('搜索研发任务', {}, { timeout: 5000 });
+    expect(container.querySelector('[data-action="open-inline-task-create"], [data-project-subview="wbs"] form')).toBeNull();
+    click('[data-project-tab="issues"]');
+    await screen.findByLabelText('搜索研发问题');
+    await screen.findByText('项目缺陷样例');
+    expect(container.querySelector('[data-issue-row], [data-issue-select]')).toBeNull();
+    expect(container.querySelector('[data-action="open-new-issue"], [data-issues-subtab="feishu_approvals"]')).toBeNull();
+    click('[data-project-tab="bom"]');
+    await screen.findByText('基线通过');
+    expect(container.querySelector<HTMLButtonElement>('.plm-tr-row')?.disabled).toBe(true);
+    const params = api.request.mock.calls.find(([c]) => c.url.includes('trReadiness'))?.[0].params;
+    expect(params?.projectId).toBe(meegleProject.id);
+    expect(params?.material).toBeFalsy();
+    click('[data-project-tab="timesheet"]');
+    await screen.findByRole('tab', { name: '每日工时' });
+    await waitFor(() => expect(container.querySelector('[data-timesheet-row]')).toBeTruthy());
+    expect(screen.queryByText('产能与基线')).toBeNull();
+    expect(container.querySelector('[data-ipd-ops-form="timesheet-logger"], [data-delete-timesheet]')).toBeNull();
+    expect(api.request.mock.calls.some(([c]) => /ApprovalLog|CapacityBaseline|Monthly/.test(c.url))).toBe(false);
   });
 
   it('preserves project view mode (board/list/gantt) and search filters when navigating to ProjectDetailPage and returning via back button', async () => {
+    const many = { ...snapshot, projects: [...snapshot.projects, ...Array.from({ length: 21 }, (_, i) => ({
+      ...nativeProject, id: 'P-' + i, n: '分页项目 ' + i,
+    }))] };
     function NavigationHost() {
       const { projTab, setProjTab, projectDetailId: detailId, openProjectDetail, closeProjectDetail } =
         useWorkbenchRouter(undefined, React.useCallback(() => {}, []));
@@ -479,7 +617,7 @@ describe('ProjectDetailPage standalone route, review checklist, readonly guard, 
         return (
           <ProjectDetailPage
             projectId={detailId}
-            snapshot={snapshot}
+            snapshot={many}
             apiClient={null}
             currentUser={{ id: '101', isAdmin: true }}
             canWrite
@@ -494,7 +632,7 @@ describe('ProjectDetailPage standalone route, review checklist, readonly guard, 
         <ProjectsView
           today={snapshot.today}
           roadmap={snapshot.roadmap}
-          projects={snapshot.projects}
+          projects={many.projects}
           workflows={snapshot.workflows}
           projTab={projTab}
           rmLevel="ALL"
@@ -518,6 +656,14 @@ describe('ProjectDetailPage standalone route, review checklist, readonly guard, 
       </div>,
     );
 
+    fireEvent.click(screen.getByRole('button', { name: '下一页' }));
+    const selected = container.querySelector<HTMLButtonElement>('.rd-project-list tbody [role="checkbox"]')!;
+    const selectedLabel = selected.getAttribute('aria-label')!;
+    fireEvent.click(selected);
+    fireEvent.click(container.querySelector('[data-open-proj]')!);
+    fireEvent.click(container.querySelector('[data-project-back]')!);
+    expect(screen.getByLabelText(selectedLabel).getAttribute('aria-checked')).toBe('true');
+    expect(container.querySelectorAll('[data-open-proj]')).toHaveLength(3);
     // Switch to board view and enter search filter
     fireEvent.keyDown(screen.getByRole('tab', { name: '看板' }), { key: 'Enter' });
     const searchBox = screen.getByRole('searchbox', { name: '搜索研发项目' }) as HTMLInputElement;
@@ -542,6 +688,12 @@ describe('ProjectDetailPage standalone route, review checklist, readonly guard, 
     fireEvent.click(row);
     fireEvent.click(container.querySelector('[data-project-back="true"]')!);
     expect(await screen.findByText(/^样机联调与固件集成/)).toBeTruthy();
+    cleanup();
+    window.history.replaceState(null, '', '/rd/ipd/projects/' + nativeProject.id);
+    const refreshed = render(<NavigationHost />);
+    expect(refreshed.container.querySelector('[data-project-detail-page]')?.getAttribute('data-project-detail-page')).toBe(nativeProject.id);
+    fireEvent.click(refreshed.container.querySelector('[data-project-back]')!);
+    expect(window.location.pathname).toBe('/rd/ipd/projects');
   });
 
   it('includes unified motion easing, GPU light-flow animations, high-z solid sheet, and prefers-reduced-motion disablement without legacy tokens or hex colors', () => {
@@ -553,6 +705,8 @@ describe('ProjectDetailPage standalone route, review checklist, readonly guard, 
     expect(projectDetailCss).toContain('@keyframes rd-pd-ruler-flow');
     expect(projectDetailCss).toContain('@keyframes rd-pd-timeline-flow');
     expect(projectDetailCss).toContain('@keyframes rd-pd-btn-sheen');
+    expect(projectDetailCss).toContain('animation: rd-pd-sheet-out 320ms');
+    expect(projectDetailCss).toContain('.rd-pd-receipt-wrap[data-visible="true"]');
     expect(projectDetailCss).toContain('grid-template-rows: 0fr');
     expect(projectDetailCss).toContain('stroke-dashoffset 420ms');
     expect(projectDetailCss).toContain('@media (prefers-reduced-motion: reduce)');

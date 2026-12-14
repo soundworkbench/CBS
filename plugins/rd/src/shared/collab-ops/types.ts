@@ -1,3 +1,4 @@
+import { parseReviewNodeCommentId } from './reviewNode';
 import { z } from 'zod';
 
 export const COLLAB_ENTITY_TYPES = [
@@ -96,7 +97,7 @@ export interface MentionCandidate {
 
 export const CommentListRequestSchema = z.object({
   entityType: z.enum(COLLAB_ENTITY_TYPES),
-  entityId: z.string().trim().min(1).max(128),
+  entityId: z.string().trim().min(1).max(528),
   page: z.coerce.number().int().min(1).max(1000).optional().default(1),
   pageSize: z.coerce.number().int().min(1).max(100).optional().default(50),
 });
@@ -105,7 +106,7 @@ export type CommentListRequest = z.infer<typeof CommentListRequestSchema>;
 
 export const CommentCreateRequestSchema = z.object({
   entityType: z.enum(COLLAB_ENTITY_TYPES),
-  entityId: z.string().trim().min(1).max(128),
+  entityId: z.string().trim().min(1).max(528),
   parentCommentId: z.coerce.number().int().positive().nullable().optional(),
   body: z
     .string()
@@ -143,6 +144,7 @@ export interface CollabCommentRecord {
 }
 
 export interface CommentListResponse {
+  mentionCandidates?: MentionCandidate[];
   items: CollabCommentRecord[];
   total: number;
   page: number;
@@ -316,7 +318,7 @@ export function buildEntityDeepLink(
       const proj = options.projectId
         ? `projectId=${encodeURIComponent(options.projectId.trim())}&`
         : '';
-      return `${base}#flow?${proj}node=${id}${commentSuffix}`;
+      return `${base}#flow?${proj}node=${encodeURIComponent(parseReviewNodeCommentId(entityId)?.[1] ?? entityId)}${commentSuffix}`;
     }
     case 'drawing_pkg':
       return `${base}#plm/cad?pkgId=${id}${commentSuffix}`;

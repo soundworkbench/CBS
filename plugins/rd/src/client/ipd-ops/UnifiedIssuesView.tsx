@@ -50,6 +50,7 @@ export type IssuesHubSubTab = 'ipd' | 'unified_defects' | 'feishu_approvals';
 
 export interface UnifiedIssuesViewProps {
   projectId?: string;
+  readOnly?: boolean;
   projectOptions?: IssueProjectOption[];
   initialSubTab?: IssuesHubSubTab;
   initialData?: IpdIssueListResponse;
@@ -87,6 +88,7 @@ function rebuildIssueListResponse(items: IpdIssueRecord[]): IpdIssueListResponse
 
 export function UnifiedIssuesView({
   projectId,
+  readOnly = false,
   projectOptions,
   initialSubTab = 'ipd',
   initialData,
@@ -263,7 +265,7 @@ export function UnifiedIssuesView({
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newTitle.trim()) return;
+    if (readOnly || !newTitle.trim()) return;
     const targetProjectId = (projectId || newProjectId).trim();
     if (!targetProjectId) {
       setDrawerError('请先选择或填写所属研发项目 ID');
@@ -299,7 +301,7 @@ export function UnifiedIssuesView({
   };
 
   const handleSaveDetail = async (nextStatus?: IpdIssueStatus) => {
-    if (!selectedIssue) return;
+    if (readOnly || !selectedIssue) return;
     setBusy(true);
     setDrawerError(null);
     setDrawerConflict(false);
@@ -322,7 +324,7 @@ export function UnifiedIssuesView({
   };
 
   const handleEscalateEcr = async () => {
-    if (!selectedIssue) return;
+    if (readOnly || !selectedIssue) return;
     setBusy(true);
     setDrawerError(null);
     setDrawerConflict(false);
@@ -354,7 +356,7 @@ export function UnifiedIssuesView({
           { key: 'ipd', label: '问题池' },
           { key: 'unified_defects', label: '缺陷桥接' },
           { key: 'feishu_approvals', label: '飞书审批' },
-        ] as const).map(tab => (
+        ] as const).filter(tab => !projectId || tab.key !== 'feishu_approvals').map(tab => (
           <button key={tab.key} type="button" role="tab" aria-selected={subTab === tab.key}
             data-issues-subtab={tab.key} onClick={() => setSubTab(tab.key)}>
             {tab.label}
@@ -364,9 +366,9 @@ export function UnifiedIssuesView({
 
       {subTab === 'unified_defects' ? (
         <div data-unified-defect-board-mount="true">
-          <UnifiedDefectBoard projectId={projectId} />
+          <UnifiedDefectBoard readOnly={readOnly} projectId={projectId} />
         </div>
-      ) : subTab === 'feishu_approvals' ? (
+      ) : !projectId && subTab === 'feishu_approvals' ? (
         <div data-feishu-approval-log-mount="true">
           <FeishuApprovalLogPanel />
         </div>
@@ -392,7 +394,7 @@ export function UnifiedIssuesView({
                 activeViewId={activeSavedViewId}
                 onApplyView={handleApplySavedView}
               />
-              <button
+              {!readOnly && <button
                 type="button"
                 style={PRIMARY_BTN_STYLE}
                 data-action="open-new-issue"
@@ -403,7 +405,7 @@ export function UnifiedIssuesView({
               >
                 <Plus size={14} />
                 登记问题
-              </button>
+              </button>}
             </>}
             summary={<>
               <span>问题总数 {data?.total ?? 0}</span>
@@ -414,7 +416,7 @@ export function UnifiedIssuesView({
             pagination={pagination}
           />
 
-          <BulkActionBar
+          {!readOnly && <BulkActionBar
             entityType="issues"
             selectedIds={Array.from(selectedIds)}
             onClearSelection={() => setSelectedIds(new Set())}
@@ -422,7 +424,7 @@ export function UnifiedIssuesView({
               setSelectedIds(new Set());
               if (!initialData) void loadIssues();
             }}
-          />
+          />}
 
           {errorMsg ? (
             <div
@@ -441,6 +443,7 @@ export function UnifiedIssuesView({
           ) : null}
 
           <IpdIssuesTable
+            readOnly={readOnly}
             visible={columns.visible}
             loading={loading}
             items={rows}
@@ -452,7 +455,7 @@ export function UnifiedIssuesView({
         </div>
       )}
 
-      <IssueCreateDrawer
+      {!readOnly && <IssueCreateDrawer
         open={createOpen}
         fixedProjectId={projectId}
         availableProjects={availableProjects}
@@ -474,9 +477,9 @@ export function UnifiedIssuesView({
         onOwnerNameChange={setNewOwner}
         onClose={() => setCreateOpen(false)}
         onSubmit={handleCreate}
-      />
+      />}
 
-      <IssueDetailDrawer
+      {!readOnly && <IssueDetailDrawer
         issue={selectedIssue}
         rootCause={detailRootCause}
         reproSteps={detailReproSteps}
@@ -497,7 +500,7 @@ export function UnifiedIssuesView({
           setDrawerError(null);
           setDrawerConflict(false);
         }}
-      />
+      />}
     </section>
   );
 }

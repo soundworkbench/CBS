@@ -42,13 +42,15 @@ export function mapTextToDetailStageKey(text: string): ProjectDetailStageKey {
 }
 
 export function mapNodeToDetailStageKey(node: Pick<WorkflowNode, 'st' | 't' | 'n'>): ProjectDetailStageKey {
-  const combined = `${node.st} ${node.t} ${node.n}`;
-  if (/试产|小批|\bPVT\b/i.test(combined)) return 'pilot';
-  if (/发布|上市|量产|结项|\bGA\b|\bMP\b/i.test(combined)) return 'release';
-  if (/验证|测试|\bDVT\b|\bTR5\b/i.test(combined)) return 'verify';
-  if (/开发|设计|研制|\bEVT\b|\bTR4\b/i.test(combined)) return 'develop';
-  if (/计划|规划|\bTR2\b|\bTR3\b|PDCP/i.test(combined)) return 'plan';
-  return 'concept';
+  // A phase is authoritative. Activity names often contain another phase's vocabulary.
+  const phase = node.st.trim().toLowerCase();
+  if (['charter', 'concept', '立项', '概念'].includes(phase)) return 'concept';
+  if (['plan', '计划'].includes(phase)) return 'plan';
+  if (['develop', '开发'].includes(phase)) return 'develop';
+  if (['verify', '验证'].includes(phase)) return /试产|小批|PVT/i.test(`${node.t} ${node.n}`) ? 'pilot' : 'verify';
+  if (['pilot', '试产'].includes(phase)) return 'pilot';
+  if (['release', '发布'].includes(phase)) return 'release';
+  return mapTextToDetailStageKey(`${node.st} ${node.t} ${node.n}`);
 }
 
 export function resolveCurrentStageIndex(project: RdProject, nodes: WorkflowNode[]): number {
@@ -145,6 +147,7 @@ export interface StageChecklistItem {
 
 export interface StageChecklistSummary {
   stage: ProjectDetailStageMeta;
+  gates: { key: string; name: string }[];
   gateNodeKey: string;
   gateNodeLockVersion: number;
   gateOwnerRole: string;
@@ -157,15 +160,8 @@ export interface StageChecklistSummary {
   canLaunchFeishu: boolean;
 }
 
-function mapDetailNodeStage(node: IpdWorkflowNodeDetail): ProjectDetailStageKey {
-  if (node.stageKey === 'charter' || node.stageKey === 'concept') return 'concept';
-  if (node.stageKey === 'plan') return 'plan';
-  if (node.stageKey === 'develop') return 'develop';
-  if (node.stageKey === 'verify') {
-    return /试产|PVT/i.test(`${node.stageLabel} ${node.name} ${node.code}`) ? 'pilot' : 'verify';
-  }
-  if (node.stageKey === 'release') return 'release';
-  return mapTextToDetailStageKey(`${node.stageLabel} ${node.name} ${node.code}`);
+export function mapDetailNodeStage(node: IpdWorkflowNodeDetail): ProjectDetailStageKey {
+  return mapNodeToDetailStageKey({ st: node.stageKey || node.stageLabel, t: `${node.stageLabel} ${node.code}`, n: node.name });
 }
 
 export function buildStageChecklist(
@@ -173,12 +169,17 @@ export function buildStageChecklist(
   allNodes: WorkflowNode[],
   ipdDetail: IpdProjectDetailResponse | null,
   trVerdict: IpdTrGateVerdict | null,
+  selectedGateKey?: string,
 ): StageChecklistSummary {
   const stageWfNodes = allNodes.filter((n) => mapNodeToDetailStageKey(n) === stage.key);
   const stageDetailNodes = (ipdDetail?.nodes ?? []).filter((n) => mapDetailNodeStage(n) === stage.key);
-  const gateDetailNode = stageDetailNodes.find(n => n.nodeType === 'gate' && !n.isTailoredOut);
-  const gateWfNode = stageWfNodes.find(n => n.g === 1 || n.bd === 'gate');
-  const gateNodeKey = gateDetailNode?.nodeKey ?? gateWfNode?.k ?? '';
+  const gates = ipdDetail
+    ? stageDetailNodes.filter(n => n.nodeType === 'gate' && !n.isTailoredOut)
+      .map(n => ({ key: n.nodeKey, name: n.name }))
+    : stageWfNodes.filter(n => n.g === 1 || n.bd === 'gate').map(n => ({ key: n.k, name: n.n }));
+  const gateNodeKey = (gates.find(g => g.key === selectedGateKey) ?? gates[0])?.key ?? '';
+  const gateDetailNode = stageDetailNodes.find(n => n.nodeKey === gateNodeKey);
+  const gateWfNode = stageWfNodes.find(n => n.k === gateNodeKey);
   const verdict = trVerdict?.nodeKey === gateNodeKey && trVerdict.projectId === ipdDetail?.project.workItemId
     ? trVerdict : null;
   const gateNodeLockVersion = gateDetailNode?.lockVersion ?? 1;
@@ -187,8 +188,9 @@ export function buildStageChecklist(
   const items: StageChecklistItem[] = [];
   const seenKeys = new Set<string>();
 
-  const criteriaList: IpdPreReviewCriterion[] = stageDetailNodes.flatMap((n) => n.isTailoredOut ? [] : n.criteria ?? []);
+  const criteriaList: IpdPreReviewCriterion[] = gateDetailNode?.criteria ?? [];
   for (const c of criteriaList) {
+    if (c.nodeKey !== gateNodeKey) continue;
     const id = `${c.nodeKey}::${c.itemKey}`;
     if (seenKeys.has(id)) continue;
     seenKeys.add(id);
@@ -210,6 +212,8 @@ export function buildStageChecklist(
 
   if (verdict) {
     for (const chk of verdict.checks) {
+      // Missing configuration blocks launch, but is not itself a checklist item.
+      if (chk.source === 'prereview_checklist' && chk.key === 'crit:__missing__') continue;
       if (chk.source === 'prereview_checklist' && seenKeys.has(`${gateNodeKey}::${chk.key.replace(/^crit:/, '')}`)) continue;
       const id = `${verdict.nodeKey}::${chk.key}`;
       if (seenKeys.has(id)) continue;
@@ -228,56 +232,23 @@ export function buildStageChecklist(
     }
   }
 
-  if (items.length === 0) {
-    for (const n of stageWfNodes) {
-      const isGate = n.g === 1 || n.bd === 'gate';
-      for (let i = 0; i < n.dv.length; i++) {
-        const d = n.dv[i]!;
-        const itemKey = `${n.k}-dv-${i}`;
-        const id = `${n.k}::${itemKey}`;
-        if (seenKeys.has(id)) continue;
-        seenKeys.add(id);
-        const checked = d.f.length > 0 || (n.s === 'finished' && !n.sp);
-        items.push({
-          id,
-          itemKey,
-          nodeKey: n.k,
-          title: d.n,
-          isVeto: Boolean(d.r === 1 && isGate),
-          checked,
-          note: d.f[0]?.name ? `已关联：${d.f[0].name}` : d.r === 1 ? '必交交付件待确认' : '常规交付件',
-          backedByCriterion: false,
-        });
-      }
-    }
-  }
-
-  if (items.length === 0) {
-    const defaults: Array<{ key: string; title: string; isVeto: boolean; note: string }> = [
-      {
-        key: `${stage.key}_veto_spec`,
-        title: `${stage.shortLabel} 核心方案与质量红线核验`,
-        isVeto: true,
-        note: '需确认关键缺陷清零且评审基线受控',
-      },
-      {
-        key: `${stage.key}_reg_doc`,
-        title: `${stage.shortLabel} 阶段交付件齐套确认`,
-        isVeto: false,
-        note: '确认设计文档、测试报告与BOM清单齐备',
-      },
-    ];
-    for (const d of defaults) {
-      const id = `${gateNodeKey}::${d.key}`;
-      const checked = stageWfNodes.length > 0 && stageWfNodes.every((n) => n.s === 'finished' && !n.sp);
+  if (!ipdDetail && gateWfNode) {
+    const n = gateWfNode;
+    for (let i = 0; i < n.dv.length; i++) {
+      const d = n.dv[i]!;
+      const itemKey = `${n.k}-dv-${i}`;
+      const id = `${n.k}::${itemKey}`;
+      if (seenKeys.has(id)) continue;
+      seenKeys.add(id);
+      const checked = d.f.length > 0 || (n.s === 'finished' && !n.sp);
       items.push({
         id,
-        itemKey: d.key,
-        nodeKey: gateNodeKey,
-        title: d.title,
-        isVeto: d.isVeto,
+        itemKey,
+        nodeKey: n.k,
+        title: d.n,
+        isVeto: d.r === 1,
         checked,
-        note: d.note,
+        note: d.f[0]?.name ? `已关联：${d.f[0].name}` : d.r === 1 ? '必交交付件待确认' : '常规交付件',
         backedByCriterion: false,
       });
     }
@@ -292,6 +263,7 @@ export function buildStageChecklist(
 
   return {
     stage,
+    gates,
     gateNodeKey,
     gateNodeLockVersion,
     gateOwnerRole,

@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+import { parseReviewNodeCommentId } from '../../shared/collab-ops/reviewNode';
 import type { Database } from '@nocobase/database';
 import {
   buildEntityDeepLink,
@@ -168,6 +170,20 @@ function toDbUserId(userId: string): number | string {
   return trimmed;
 }
 
+function commentStorageKey(type: CollabEntityType, id: string, projectId?: string): string {
+  if (type === 'review_node') {
+    const parts = parseReviewNodeCommentId(id);
+    if (!parts || (projectId !== undefined && parts[0] !== projectId)) {
+      throw new CollabOpsError('INVALID_COMMENT_SCOPE', 400, '节点评论必须指定所属项目与节点');
+    }
+    // Keep the combined key within the existing 128-character storage limit.
+    if (id.length > 128) return createHash('sha256').update(id).digest('hex');
+  } else if (id.length > 128) {
+    throw new CollabOpsError('INVALID_COMMENT_INPUT', 400, '评论对象标识过长');
+  }
+  return id;
+}
+
 export async function listComments(
   db: Database,
   rawInput: unknown,
@@ -182,17 +198,18 @@ export async function listComments(
     );
   }
   const { entityType, entityId, page, pageSize } = parsed.data;
+  const storageKey = commentStorageKey(entityType, entityId);
   const col = requireCollabCollection(db, 'rd_comments');
 
   const rows = await col.model.findAll({
     where: {
       entity_type: entityType,
-      entity_id: entityId,
+      entity_id: storageKey,
     },
   });
 
   const mapped = rows
-    .map(mapCommentRow)
+    .map(row => ({ ...mapCommentRow(row), entityId }))
     .sort((a, b) => {
       const timeDiff = Date.parse(a.createdAt) - Date.parse(b.createdAt);
       if (timeDiff !== 0) return timeDiff;
@@ -245,6 +262,10 @@ export async function createComment(
     );
   }
   const input = parsed.data;
+  const storageKey = commentStorageKey(input.entityType, input.entityId, input.projectId);
+  if (input.entityType === 'review_node' && !input.projectId) {
+    throw new CollabOpsError('INVALID_COMMENT_SCOPE', 400, '节点评论必须指定所属项目');
+  }
 
   // Reject PII in raw input before sanitization so email/phone inside tags cannot bypass audit
   assertNoContactPii(input.body, '评论内容');
@@ -275,7 +296,7 @@ export async function createComment(
     const parentPlain = toPlainRow(parentRow);
     if (
       String(parentPlain.entity_type) !== input.entityType ||
-      String(parentPlain.entity_id) !== input.entityId
+      String(parentPlain.entity_id) !== storageKey
     ) {
       throw new CollabOpsError(
         'PARENT_COMMENT_MISMATCH',
@@ -288,7 +309,7 @@ export async function createComment(
   const now = options.now ?? new Date();
   const created = await col.model.create({
     entity_type: input.entityType,
-    entity_id: input.entityId,
+    entity_id: storageKey,
     parent_comment_id: input.parentCommentId ?? null,
     body: cleanBody,
     mentions_json: mentions,
@@ -299,7 +320,7 @@ export async function createComment(
     updated_at: now,
   });
 
-  const comment = mapCommentRow(created);
+  const comment = { ...mapCommentRow(created), entityId: input.entityId };
   const deepLink = buildEntityDeepLink(comment.entityType, comment.entityId, {
     baseUrl: options.baseUrl,
     projectId: input.projectId,
@@ -311,7 +332,7 @@ export async function createComment(
     const mention = mentions[i]!;
     const card = buildMentionFeishuCard({
       entityType: comment.entityType,
-      entityId: comment.entityId,
+      entityId: storageKey,
       entityTitle: input.entityTitle,
       authorName: comment.authorName,
       recipientName: mention.displayName,
@@ -325,7 +346,7 @@ export async function createComment(
       {
         dedupeKey,
         entityType: comment.entityType,
-        entityId: comment.entityId,
+        entityId: storageKey,
         escalationLevel: 'L1_soon',
         recipientName: mention.displayName,
         recipientOpenId: mention.feishuOpenId,

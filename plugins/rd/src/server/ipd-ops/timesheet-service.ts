@@ -244,6 +244,7 @@ export async function listIpdTimesheets(
   }
 
   return {
+    scope: scopedUserId ? 'self' : 'all',
     total: items.length,
     totalHours: roundHours(totalHours),
     workHours: roundHours(workHours),
@@ -682,6 +683,7 @@ export async function summarizeIpdTimesheets(
     period,
     startDate,
     endDate,
+    scope: list.scope,
     totalHours: list.totalHours,
     workHours: list.workHours,
     transitHours: list.transitHours,

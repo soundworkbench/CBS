@@ -66,7 +66,7 @@ export function EntityCommentThread({
   entityId,
   entityTitle,
   projectId,
-  mentionCandidates = [],
+  mentionCandidates: providedCandidates,
   currentUserId,
   canModerateDelete = false,
   defaultDryRun = false,
@@ -78,6 +78,8 @@ export function EntityCommentThread({
 }: EntityCommentThreadProps) {
   useCollabOpsAuth(apiClient);
 
+  const [directory, setDirectory] = useState<MentionCandidate[]>([]);
+  const mentionCandidates = providedCandidates ?? directory;
   const [comments, setComments] = useState<CollabCommentRecord[]>(initialComments ?? []);
   const [loading, setLoading] = useState<boolean>(initialComments === undefined);
   const [submitting, setSubmitting] = useState<boolean>(false);
@@ -97,6 +99,7 @@ export function EntityCommentThread({
       const loader = onLoadComments ?? fetchCommentsApi;
       const res = await loader({ entityType, entityId });
       setComments(res.items);
+      setDirectory(res.mentionCandidates ?? []);
     } catch (err) {
       setErrorMsg(errorText(err, '加载评论列表失败'));
     } finally {
@@ -128,7 +131,6 @@ export function EntityCommentThread({
     (nextValue: string) => {
       setDraft(nextValue);
       setErrorMsg(null);
-      if (mentionCandidates.length === 0) return;
       const match = /(?:^|\s)@([^\s@]{0,30})$/.exec(nextValue);
       if (match) {
         setMentionQuery(match[1] ?? '');
@@ -137,7 +139,7 @@ export function EntityCommentThread({
         setMentionPickerOpen(false);
       }
     },
-    [mentionCandidates.length],
+    [],
   );
 
   const handleSelectCandidate = useCallback((cand: MentionCandidate) => {

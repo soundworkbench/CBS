@@ -49,6 +49,7 @@ const CapacityBaselinePanel = deferPanel(() => import('../capacity-baseline/inde
 
 export interface TimesheetViewProps {
   fixedProjectId?: string;
+  readOnly?: boolean;
   apiClient?: APIClientLike | null;
   currentUserId?: string;
   isAdmin?: boolean;
@@ -82,6 +83,7 @@ export function TimesheetView(props: TimesheetViewProps) {
 
 function UserTimesheet({
   fixedProjectId,
+  readOnly = false,
   apiClient,
   currentUserId,
   isAdmin = false,
@@ -139,7 +141,9 @@ function UserTimesheet({
     onsiteAllowanceEligible: false,
     summaryText: '',
   });
-  const { entryDate, projectId, customProjectName, department, workType, category, hours, onsiteType, transitHours, onsiteAllowanceEligible, summaryText } = draft.value;
+  const { entryDate, projectId: draftProjectId, customProjectName, department, workType, category, hours, onsiteType, transitHours, onsiteAllowanceEligible, summaryText } = draft.value;
+
+  const projectId = fixedProjectId || draftProjectId;
 
   useEffect(() => {
     if (!projectId && derivedProjects.length > 0 && (!loading || listData)) {
@@ -230,7 +234,7 @@ function UserTimesheet({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (submitting) return;
+    if (readOnly || submitting) return;
     if (!summaryText.trim()) {
       setErrorMsg('请填写工作内容摘要');
       return;
@@ -301,7 +305,7 @@ function UserTimesheet({
   };
 
   const handleConfirmDelete = async (entry: IpdTimesheetRecord) => {
-    if (deleting) return;
+    if (readOnly || deleting) return;
     setDeleting(true);
     setErrorMsg(null);
     try {
@@ -401,9 +405,9 @@ function UserTimesheet({
       <Tabs defaultValue="daily">
         <TabsList aria-label="工时与产能" data-variant="pill">
           <TabsTrigger value="daily">每日工时</TabsTrigger>
-          <TabsTrigger value="capacity" disabled={submitting || deleting}>产能与基线</TabsTrigger>
+          {!fixedProjectId && <TabsTrigger value="capacity" disabled={submitting || deleting}>产能与基线</TabsTrigger>}
         </TabsList>
-        <TabsContent value="capacity"><CapacityBaselinePanel apiClient={apiClient} /></TabsContent>
+        {!fixedProjectId && <TabsContent value="capacity"><CapacityBaselinePanel apiClient={apiClient} /></TabsContent>}
         <TabsContent value="daily" className="space-y-6">
       <Tabs value={period} onValueChange={handlePeriodChange}>
         <TimesheetHeading title="每日工时" description="按项目记录研发工时和在途时长，申报驻场补贴。">
@@ -423,7 +427,7 @@ function UserTimesheet({
 
       {errorMsg && <Alert variant="destructive">{errorMsg}</Alert>}
 
-      <Card title="每日工时快捷打卡" actions={
+      {!readOnly && <Card title="每日工时快捷打卡" actions={
         <span className="tabular-nums cs-muted" data-computed-total-hours="true" aria-live="polite"
           data-over-limit={computedTotalHours > 24}>
           本次合计 <strong>{computedTotalHours} h</strong> · 每日上限 24 h
@@ -480,9 +484,9 @@ function UserTimesheet({
             </div>
           </form>
         </CardBody>
-      </Card>
+      </Card>}
 
-      {apiClient && currentUserId && <MonthlyCard client={apiClient} revision={listRevision} />}
+      {!fixedProjectId && apiClient && currentUserId && <MonthlyCard client={apiClient} revision={listRevision} />}
 
       <div className="tabular-nums" data-ipd-ops-table="timesheets">
         {listFailed && (
@@ -491,7 +495,7 @@ function UserTimesheet({
             <Button variant="secondary" size="sm" onClick={() => setListRevision((revision) => revision + 1)}>重试明细</Button>
           </div>
         )}
-        <DataTable caption="近期工时填报明细" columns={columns} data={listData?.items ?? []}
+        <DataTable caption="近期工时填报明细" columns={readOnly ? columns.filter(c => c.id !== 'actions') : columns} data={listData?.items ?? []}
           getRowId={(row) => String(row.id)} loading={loading && !listData} pageSize={10}
           searchMode="always" filterMode="always" searchPlaceholder="搜索项目、部门、日期或摘要"
           emptyTitle={listData?.items.length ? '没有匹配的工时记录' : '暂无工时填报记录'} />

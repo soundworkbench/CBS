@@ -74,7 +74,11 @@ export interface ProjectDetailPageProps {
 const GAUGE_RADIUS = 22;
 const GAUGE_CIRCUMFERENCE = 2 * Math.PI * GAUGE_RADIUS;
 
-export function ProjectDetailPage({
+export function ProjectDetailPage(props: ProjectDetailPageProps) {
+  return <ProjectDetail key={props.projectId} {...props} />;
+}
+
+function ProjectDetail({
   projectId,
   snapshot,
   apiClient,
@@ -116,8 +120,11 @@ export function ProjectDetailPage({
   const [activeTab, setActiveTab] = useState<ProjectDetailTabKey>(initialTab);
   const [ipdDetail, setIpdDetail] = useState<IpdProjectDetailResponse | null>(null);
   const [trVerdict, setTrVerdict] = useState<IpdTrGateVerdict | null>(null);
-  const [criticalOpenCount, setCriticalOpenCount] = useState<number>(0);
-  const [totalHours, setTotalHours] = useState<number>(0);
+  const [criticalOpenCount, setCriticalOpenCount] = useState<number | null>();
+  const [totalHours, setTotalHours] = useState<number | null>();
+  const [hoursScope, setHoursScope] = useState<'self' | 'all'>('self');
+  const [gateKey, setGateKey] = useState(initialNodeKey);
+  const [sheetOpen, setSheetOpen] = useState(Boolean(initialNodeKey));
   const [expandedSteps, setExpandedSteps] = useState<Record<string, boolean>>({});
   const [createRequest, setCreateRequest] = useState(0);
   const [togglingId, setTogglingId] = useState<string | null>(null);
@@ -132,6 +139,8 @@ export function ProjectDetailPage({
     setFeishuReceipt(null);
     setFeishuError(null);
     setSelectedNodeKey(initialNodeKey ?? null);
+    setSheetOpen(Boolean(initialNodeKey));
+    setGateKey(initialNodeKey);
   }, [projectId, currentStageIndex, initialNodeKey]);
 
   const loadProjectDetailData = useCallback(
@@ -140,7 +149,7 @@ export function ProjectDetailPage({
       if (project.source === 'native') {
         try {
           const detail = await fetchIpdProjectDetail(project.id, signal);
-          if (!signal?.aborted) setIpdDetail(detail);
+          if (!signal?.aborted) setIpdDetail(detail?.project?.workItemId === project.id ? detail : null);
         } catch {
           if (!signal?.aborted) setIpdDetail(null);
         }
@@ -151,20 +160,20 @@ export function ProjectDetailPage({
       try {
         const issuesRes = await fetchIpdIssues({ projectId: project.id });
         if (!signal?.aborted) {
-          setCriticalOpenCount(Number(issuesRes?.criticalOpenCount ?? 0));
+          setCriticalOpenCount(Number.isFinite(issuesRes?.criticalOpenCount) ? issuesRes.criticalOpenCount : null);
         }
       } catch {
-        if (!signal?.aborted) setCriticalOpenCount(0);
+        if (!signal?.aborted) setCriticalOpenCount(null);
       }
 
       try {
         const tsRes = await fetchIpdTimesheets({ projectId: project.id });
         if (!signal?.aborted) {
-          const sum = tsRes?.totalHours ?? (tsRes?.items ?? []).reduce((acc, item) => acc + Number(item.hours ?? 0), 0);
-          setTotalHours(Math.round(sum * 10) / 10);
+          setHoursScope(tsRes?.scope === 'all' ? 'all' : 'self');
+          setTotalHours(Number.isFinite(tsRes?.totalHours) ? Math.round(tsRes.totalHours * 10) / 10 : null);
         }
       } catch {
-        if (!signal?.aborted) setTotalHours(0);
+        if (!signal?.aborted) setTotalHours(null);
       }
     },
     [project],
@@ -189,8 +198,8 @@ export function ProjectDetailPage({
   );
 
   const checklist = useMemo(
-    () => buildStageChecklist(activeStageMeta, workflowNodes, ipdDetail, trVerdict),
-    [activeStageMeta, workflowNodes, ipdDetail, trVerdict],
+    () => buildStageChecklist(activeStageMeta, workflowNodes, ipdDetail, trVerdict, gateKey),
+    [activeStageMeta, workflowNodes, ipdDetail, trVerdict, gateKey],
   );
 
   useEffect(() => {
@@ -334,7 +343,7 @@ export function ProjectDetailPage({
     ipdDetail?.project.lpdtRoleCode ||
     workflowNodes.find((n) => /项目经理|LPDT|PDT/i.test(n.rl) && n.ow.length > 0)?.ow.join('、') ||
     '待分配';
-  const linkedPartCode = ipdDetail?.project.planningProductCode || '待关联';
+  const linkedPartCode = ipdDetail?.project.planningProductCode?.trim() || undefined;
   const releaseDate = roadmapItem?.rel || project.rel || ipdDetail?.project.plannedReleaseDate || '待排期';
 
   const progressRatio =
@@ -481,7 +490,7 @@ export function ProjectDetailPage({
             <span className="rd-pd-meta-item">
               <Layers size={13} aria-hidden="true" />
               <span>关联料号</span>
-              <strong>{linkedPartCode}</strong>
+              <strong>{linkedPartCode ?? '待关联'}</strong>
             </span>
             <span className="rd-pd-meta-item">
               <Calendar size={13} aria-hidden="true" />
@@ -494,13 +503,16 @@ export function ProjectDetailPage({
         <div className="rd-pd-kpis">
           <div className="rd-pd-kpi" data-kpi="critical-defects">
             <span className="rd-pd-kpi-label">未结严重缺陷</span>
-            <span className="rd-pd-kpi-value" data-danger={criticalOpenCount > 0 ? 'true' : 'false'}>
-              {criticalOpenCount}
+            <span className="rd-pd-kpi-value" title={criticalOpenCount === null ? '缺陷数据加载失败' : undefined}
+              data-danger={(criticalOpenCount ?? 0) > 0 ? 'true' : 'false'}>
+              {criticalOpenCount ?? '—'}
             </span>
           </div>
           <div className="rd-pd-kpi" data-kpi="total-hours">
-            <span className="rd-pd-kpi-label">累计工时</span>
-            <span className="rd-pd-kpi-value">{totalHours} h</span>
+            <span className="rd-pd-kpi-label">{hoursScope === 'self' ? '本人累计工时' : '累计工时'}</span>
+            <span className="rd-pd-kpi-value" title={totalHours === null ? '工时数据加载失败' : undefined}>
+              {totalHours == null ? '—' : `${totalHours} h`}
+            </span>
           </div>
         </div>
       </div>
@@ -541,6 +553,7 @@ export function ProjectDetailPage({
                   aria-pressed={isSelected}
                   onClick={() => {
                     setSelectedStageKey(stage.key);
+                    setGateKey(undefined);
                     setFeishuReceipt(null);
                     setFeishuError(null);
                   }}
@@ -672,7 +685,7 @@ export function ProjectDetailPage({
                                       className="rd-pd-task-row"
                                       data-task-node={node.k}
                                       tabIndex={expanded ? 0 : -1}
-                                      onClick={() => setSelectedNodeKey(node.k)}
+                                      onClick={() => { setSelectedNodeKey(node.k); setSheetOpen(true); }}
                                     >
                                       {renderNodeStatusIcon(node)}
                                       <span className="rd-pd-task-name">{node.n}</span>
@@ -711,42 +724,62 @@ export function ProjectDetailPage({
                 </span>
               </div>
 
-              <div className="rd-pd-gauge-card">
-                <svg className="rd-pd-gauge-svg" viewBox="0 0 56 56" aria-hidden="true">
-                  <circle className="rd-pd-gauge-track" cx="28" cy="28" r={GAUGE_RADIUS} />
-                  <circle
-                    className="rd-pd-gauge-fill"
-                    cx="28"
-                    cy="28"
-                    r={GAUGE_RADIUS}
-                    strokeDasharray={GAUGE_CIRCUMFERENCE}
-                    strokeDashoffset={strokeOffset}
-                    data-complete={checklist.allPassed ? 'true' : 'false'}
-                    data-blocked={checklist.vetoBlockedCount > 0 ? 'true' : 'false'}
-                  />
-                </svg>
-                <div className="rd-pd-gauge-text">
-                  <span className="rd-pd-gauge-ratio">
-                    {Math.round(progressRatio * 100)}% 准备度
-                  </span>
-                  <span
-                    className="rd-pd-verdict"
-                    data-state={
-                      checklist.vetoBlockedCount > 0
-                        ? 'blocked'
-                        : checklist.allPassed
-                          ? 'ready'
-                          : 'pending'
-                    }
-                  >
-                    {checklist.vetoBlockedCount > 0
-                      ? `存在 ${checklist.vetoBlockedCount} 项一票否决未通过，暂不可放行`
-                      : checklist.allPassed
-                        ? checklist.canLaunchFeishu && !isReadOnly ? '全部准出项已通过，可发起飞书评审' : '清单已通过'
-                        : `还差 ${checklist.totalCount - checklist.passedCount} 项常规交付件待确认`}
-                  </span>
+              {checklist.gates.length > 1 && (
+                <div role="group" aria-label="评审关口" className="rd-pd-gates">
+                  {checklist.gates.map(gate => (
+                    <Button key={gate.key} size="sm" variant={checklist.gateNodeKey === gate.key ? 'secondary' : 'outline'}
+                      aria-pressed={checklist.gateNodeKey === gate.key} data-review-gate={gate.key}
+                      disabled={sendingFeishu || !!togglingId}
+                      onClick={() => {
+                        setGateKey(gate.key);
+                        setFeishuReceipt(null);
+                        setFeishuError(null);
+                      }}>
+                      {gate.name}
+                    </Button>
+                  ))}
                 </div>
-              </div>
+              )}
+              {checklist.totalCount === 0 ? (
+                <div className="rd-pd-empty">当前阶段暂无评审清单项</div>
+              ) : (
+                <div className="rd-pd-gauge-card">
+                  <svg className="rd-pd-gauge-svg" viewBox="0 0 56 56" aria-hidden="true">
+                    <circle className="rd-pd-gauge-track" cx="28" cy="28" r={GAUGE_RADIUS} />
+                    <circle
+                      className="rd-pd-gauge-fill"
+                      cx="28"
+                      cy="28"
+                      r={GAUGE_RADIUS}
+                      strokeDasharray={GAUGE_CIRCUMFERENCE}
+                      strokeDashoffset={strokeOffset}
+                      data-complete={checklist.allPassed ? 'true' : 'false'}
+                      data-blocked={checklist.vetoBlockedCount > 0 ? 'true' : 'false'}
+                    />
+                  </svg>
+                  <div className="rd-pd-gauge-text">
+                    <span className="rd-pd-gauge-ratio">
+                      {Math.round(progressRatio * 100)}% 准备度
+                    </span>
+                    <span
+                      className="rd-pd-verdict"
+                      data-state={
+                        checklist.vetoBlockedCount > 0
+                          ? 'blocked'
+                          : checklist.allPassed
+                            ? 'ready'
+                            : 'pending'
+                      }
+                    >
+                      {checklist.vetoBlockedCount > 0
+                        ? `存在 ${checklist.vetoBlockedCount} 项一票否决未通过，暂不可放行`
+                        : checklist.allPassed
+                          ? checklist.canLaunchFeishu && !isReadOnly ? '全部准出项已通过，可发起飞书评审' : '清单已通过'
+                          : `还差 ${checklist.totalCount - checklist.passedCount} 项常规交付件待确认`}
+                    </span>
+                  </div>
+                </div>
+              )}
 
               {isReadOnly && (
                 <div className="rd-pd-readonly-box" data-checklist-readonly="true">
@@ -792,16 +825,20 @@ export function ProjectDetailPage({
                     </div>
                   )}
 
-                  {feishuReceipt && (
-                    <div className="rd-pd-receipt" data-feishu-receipt="true" role="status">
-                      <div style={{ fontWeight: 600, marginBottom: 4 }}>
-                        飞书评审预演回执（{feishuReceipt.deliveryMode ?? 'dry_run'}）
-                      </div>
-                      <div>消息编号：{feishuReceipt.messageId}</div>
-                      <div>审批角色：{checklist.gateOwnerRole}</div>
-                      <div>发起时间：{feishuReceipt.sentAt}</div>
+                  <div className="rd-pd-receipt-wrap" data-visible={Boolean(feishuReceipt)}>
+                    <div>
+                      {feishuReceipt && (
+                        <div className="rd-pd-receipt" data-feishu-receipt="true" role="status">
+                          <div style={{ fontWeight: 600, marginBottom: 4 }}>
+                            飞书评审预演回执（{feishuReceipt.deliveryMode ?? 'dry_run'}）
+                          </div>
+                          <div>消息编号：{feishuReceipt.messageId}</div>
+                          <div>审批角色：{checklist.gateOwnerRole}</div>
+                          <div>发起时间：{feishuReceipt.sentAt}</div>
+                        </div>
+                      )}
                     </div>
-                  )}
+                  </div>
                 </div>
               )}
             </aside>
@@ -828,6 +865,7 @@ export function ProjectDetailPage({
         {activeTab === 'issues' && (
           <div className="rd-pd-subview-pad" data-project-subview="issues">
             <UnifiedIssuesView
+              readOnly={isReadOnly}
               projectId={project.id}
               projectOptions={singleProjectOption}
             />
@@ -838,8 +876,9 @@ export function ProjectDetailPage({
           <div className="rd-pd-subview-pad" data-project-subview="bom">
             <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
               <PlmTrReadinessCard
+                readOnly={isReadOnly}
                 projectId={project.id}
-                material={project.n}
+                material={linkedPartCode}
                 onJumpPlm={(target) =>
                   onNavigateToPlm({
                     tab: target.tab,
@@ -849,13 +888,13 @@ export function ProjectDetailPage({
                 }
               />
               <PlmCrossLinkCard
-                productId={ipdDetail?.project.planningProductCode ?? undefined}
-                productName={project.n}
+                readOnly={isReadOnly}
+                productId={linkedPartCode}
                 feishuProjId={project.id}
                 onNavigateToPlm={onNavigateToPlm}
               />
               <div className="rd-pd-empty">
-                BOM 与受控图档数据自动关联当前项目（{project.n}）。如需编辑完整 EBOM 或图档包，请前往 PLM 模块。
+                当前项目（{project.n}）的 BOM 与受控图档{isReadOnly ? '仅供查看。' : '可在 PLM 模块中编辑。'}
               </div>
             </div>
           </div>
@@ -864,6 +903,7 @@ export function ProjectDetailPage({
         {activeTab === 'timesheet' && (
           <div className="rd-pd-subview-pad" data-project-subview="timesheet">
             <TimesheetView
+              readOnly={isReadOnly}
               fixedProjectId={project.id}
               apiClient={apiClient}
               projectOptions={singleProjectOption}
@@ -876,12 +916,12 @@ export function ProjectDetailPage({
 
       {/* Right-Side Sheet Drawer for Node/Task Details & @Colleague Comments */}
       <ProjectDetailNodeSheet
-        open={Boolean(selectedNode)}
+        open={sheetOpen && Boolean(selectedNode)}
         project={project}
         node={selectedNode}
         nodeDetail={selectedNodeDetail}
         isReadOnly={isReadOnly}
-        onClose={() => setSelectedNodeKey(null)}
+        onClose={() => setSheetOpen(false)}
         onUpdated={async () => {
           await loadProjectDetailData();
           await onDataChanged?.();

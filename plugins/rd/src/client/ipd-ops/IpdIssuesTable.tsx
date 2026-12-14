@@ -29,6 +29,7 @@ const ISSUE_STATUS_TONE: Record<IpdIssueStatus, SemanticTone> = {
 };
 
 export interface IpdIssuesTableProps {
+  readOnly?: boolean;
   visible: (key: string) => boolean;
   loading: boolean;
   items: IpdIssueRecord[];
@@ -40,6 +41,7 @@ export interface IpdIssuesTableProps {
 
 export function IpdIssuesTable({
   visible,
+  readOnly,
   loading,
   items,
   selectedIds,
@@ -66,7 +68,9 @@ export function IpdIssuesTable({
             cell: issue => <Checkbox aria-label={`选择问题 ${issue.issueCode}`} data-issue-select={issue.id}
               checked={selectedIds.has(issue.id)} onCheckedChange={() => onToggleSelect(issue.id)} />,
           },
-          { key: 'title', header: '问题编号 / 标题', cell: issue => (
+          { key: 'title', header: '问题编号 / 标题', cell: issue => readOnly ? (
+            <>{issue.title}<small>{issue.issueCode}</small></>
+          ) : (
             <button type="button" className="rd-row-link" data-issue-row={issue.issueCode}
               onClick={() => onOpenDetail(issue)}>
               {issue.title}
@@ -84,7 +88,7 @@ export function IpdIssuesTable({
           { key: 'linkedEcrNo', header: 'ECR 变更', cell: issue => issue.linkedEcrNo
             ? <SemanticPill label={issue.linkedEcrNo} tone="info" />
             : <span className="cs-muted">未转变更</span> },
-        ] satisfies WorkbenchColumn<IpdIssueRecord>[]).filter(c => visible(c.key))}
+        ] satisfies WorkbenchColumn<IpdIssueRecord>[]).filter(c => (!readOnly || c.key !== 'select') && visible(c.key))}
       />
     </div>
   );

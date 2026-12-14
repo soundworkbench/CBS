@@ -1,3 +1,4 @@
+import { reviewNodeCommentId } from '../../shared/collab-ops/reviewNode';
 import type { DetailTab } from './projectModel';
 import { DetailSheet } from './DetailSheet';
 import React from 'react';
@@ -281,7 +282,6 @@ export function buildWorkbenchSheetProps(args: BuildWorkbenchSheetArgs): Workben
                   />
                   <PlmTrReadinessCard
                     projectId={sheet.projectId}
-                    material={currentProject?.n}
                     onJumpPlm={(target) =>
                       handleNavigateToPlm({
                         tab: target.tab,
@@ -295,14 +295,14 @@ export function buildWorkbenchSheetProps(args: BuildWorkbenchSheetArgs): Workben
             })()}
 
             <PlmCrossLinkCard
-              productName={currentProject?.n}
               feishuProjId={sheet.projectId}
               onNavigateToPlm={handleNavigateToPlm}
             />
             <div style={{ marginTop: 12 }} data-drawer-comments="review_node">
               <EntityCommentThread
                 entityType="review_node"
-                entityId={pkg.id}
+                key={reviewNodeCommentId(sheet.projectId, pkg.id)}
+                entityId={reviewNodeCommentId(sheet.projectId, pkg.id)}
                 entityTitle={pkg.title}
                 projectId={sheet.projectId}
               />

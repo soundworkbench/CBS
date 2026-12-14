@@ -1392,6 +1392,25 @@ describe('PLM P2 + P3 Backend, Collections, Governance, Electronic Vault & CAD B
     ).toBe(true);
   });
 
+  it('prefers the project BOM and excludes unrelated changes even when material or link text overlaps', async () => {
+    const add = (name: string, values: Record<string, unknown>) => db.getCollection(name).model.create(values);
+    await add('rd_plm_bom_rows', { product_id: 'linked', feishu_proj_id: 'P-1', sap_code: 'PART-A' });
+    await add('rd_plm_bom_baselines', { product_id: 'linked', baseline_no: 'B-1', material: 'PART-A' });
+    await add('rd_plm_bom_baselines', { product_id: 'other', baseline_no: 'B-2', material: 'PART-B' });
+    await add('rd_plm_ecns', { ecn_no: 'ECN-1', feishu_proj_id: 'P-10', feishu_link: 'P-10',
+      changes_json: [{ sap: 'PART-A' }], status: '草稿' });
+    await add('rd_plm_quality_issues', { project_work_item_id: 'P-10', material: 'PART-A', severity: 'S1严重', status: 'open' });
+    const exact = await app.invokeAction('trReadiness', { query: { projectId: 'P-1', material: 'PART-B' } });
+    expect(exact.body.material).toBe('PART-A');
+    expect(exact.body.checks[0].detail).toContain('B-1');
+    expect(exact.body.checks[1].count).toBe(0);
+    expect(exact.body.checks[3].count).toBe(0);
+    const unrelated = await app.invokeAction('trReadiness', { query: { projectId: 'P-2' } });
+    expect(unrelated.body.checks.map((check: any) => check.key))
+      .toEqual(['bomBaselineFrozen', 'openEcnsCleared', 'criticalDefectsCleared']);
+    expect(unrelated.body.checks[0].count).toBe(0);
+  });
+
   it('P3-D/E & P2-G: evaluates 5-point TR readiness, exports formula-safe CAD libraries, imports CAD BOM diff, and reports sync health', async () => {
     // Prepare self-contained SAP BOM, baseline, expiring cert, open S1 defect, and 5 parts
     await app.invokeAction('syncSapPlm', {

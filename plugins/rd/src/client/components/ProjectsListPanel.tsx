@@ -57,12 +57,13 @@ export function useProjectColumns(
   return { toggle, columns: columns.filter(c => visibility[c.key] !== false) };
 }
 
-export function ProjectsListPanel({ rows, filtered, columns }: {
+export function ProjectsListPanel({ rows, filtered, columns, selected, setSelected }: {
+  selected: Set<string>;
+  setSelected: (next: Set<string>) => void;
   rows: ProjectRow[];
   filtered: ProjectRow[];
   columns: WorkbenchColumn<ProjectRow>[];
 }) {
-  const [selected, setSelected] = useState(new Set<string>());
   const [notice, setNotice] = useState('');
   const chosen = filtered.filter(row => selected.has(row.project.id));
   function toggle(targets: ProjectRow[], checked: boolean) {

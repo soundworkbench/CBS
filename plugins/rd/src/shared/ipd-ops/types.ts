@@ -380,6 +380,7 @@ export interface IpdTimesheetRecord {
 }
 
 export interface IpdTimesheetListResponse {
+  scope?: 'self' | 'all';
   total: number;
   totalHours: number;
   workHours: number;
@@ -410,6 +411,7 @@ export interface IpdTimesheetDepartmentSummary {
 }
 
 export interface IpdTimesheetSummaryResponse {
+  scope?: 'self' | 'all';
   period: 'week' | 'month' | 'custom';
   startDate: string;
   endDate: string;

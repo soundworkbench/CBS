@@ -41,6 +41,7 @@ import {
 export interface UnifiedDefectBoardProps {
   apiClient?: APIClientLike | null;
   projectId?: string;
+  readOnly?: boolean;
   material?: string;
   initialData?: UnifiedDefectListResponse;
   onFetchDefects?: (filter: UnifiedDefectListFilter) => Promise<UnifiedDefectListResponse>;
@@ -58,6 +59,7 @@ const NEXT_STATUS_MAP: Record<UnifiedDefectStatus, UnifiedDefectStatus | null> =
 export function UnifiedDefectBoard({
   apiClient,
   projectId,
+  readOnly = false,
   material,
   initialData,
   onFetchDefects = fetchUnifiedDefects,
@@ -110,6 +112,7 @@ export function UnifiedDefectBoard({
     payload: UnifiedDefectSyncInput,
     onDone: (res: UnifiedDefectSyncResponse) => string,
   ) => {
+    if (readOnly) return;
     setBusyCode(code);
     setErrorMsg(null);
     setFeedbackMsg(null);
@@ -256,14 +259,14 @@ export function UnifiedDefectBoard({
               <th style={TH_CELL}>严重度与缺陷现象</th>
               <th style={TH_CELL}>关联项目 / 料号</th>
               <th style={TH_CELL}>状态与同步</th>
-              <th style={TH_CELL}>快捷闭环操作</th>
+              {!readOnly && <th style={TH_CELL}>快捷闭环操作</th>}
             </tr>
           </thead>
           <tbody>
             {loading && items.length === 0 ? (
-              <tr><td colSpan={5} style={{ padding: 28, textAlign: 'center', color: 'var(--muted-foreground)' }}>正在合并加载 IPD 问题与 PLM DVT 缺陷台账...</td></tr>
+              <tr><td colSpan={readOnly ? 4 : 5} style={{ padding: 28, textAlign: 'center', color: 'var(--muted-foreground)' }}>正在合并加载 IPD 问题与 PLM DVT 缺陷台账...</td></tr>
             ) : items.length === 0 ? (
-              <tr><td colSpan={5} style={{ padding: 28, textAlign: 'center', color: 'var(--muted-foreground)' }}>暂无匹配的缺陷记录</td></tr>
+              <tr><td colSpan={readOnly ? 4 : 5} style={{ padding: 28, textAlign: 'center', color: 'var(--muted-foreground)' }}>暂无匹配的缺陷记录</td></tr>
             ) : (
               items.map((item: UnifiedDefectRecord) => {
                 const stStyle = DEFECT_STATUS_BADGE[item.status];
@@ -324,7 +327,7 @@ export function UnifiedDefectBoard({
                       </div>
                     </td>
 
-                    <td style={TD_CELL}>
+                    {!readOnly && <td style={TD_CELL}>
                       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                         {item.ipdIssueId != null && item.plmDefectId == null && (
                           <button
@@ -438,7 +441,7 @@ export function UnifiedDefectBoard({
                           </button>
                         </div>
                       )}
-                    </td>
+                    </td>}
                   </tr>
                 );
               })

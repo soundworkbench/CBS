@@ -1,3 +1,4 @@
+import { reviewNodeCommentId } from '../../shared/collab-ops/reviewNode';
 import React, { useState } from 'react';
 import {
   Sheet,
@@ -9,6 +10,7 @@ import { Button, StatusPill } from '@soundworkbench/workbench-kit/patterns';
 import { AtSign, Calendar, CheckCircle2, Clock, FileText, Lock } from 'lucide-react';
 import type { RdProject, WorkflowNode } from '../../shared/types';
 import {
+  IPD_DELIVERABLE_STATUS_META,
   updateIpdNode,
   type IpdNodeStatus,
   type IpdWorkflowNodeDetail,
@@ -49,7 +51,19 @@ export function ProjectDetailNodeSheet({
 }: ProjectDetailNodeSheetProps) {
   const [saving, setSaving] = useState(false);
 
-  if (!open || !node) return null;
+  if (!node) return null;
+
+  const records = nodeDetail?.deliverables;
+  const required = records?.filter(d => d.isRequired);
+  const deliverables = records?.map(d => ({
+    name: d.deliverableName,
+    status: [d.artifactRefId, IPD_DELIVERABLE_STATUS_META[d.lastVerifiedStatus]?.label ?? '待核验'].filter(Boolean).join(' · '),
+    blocked: d.lastVerifiedStatus === 'block',
+  })) ?? node.dv.map(d => ({
+    name: d.n,
+    status: d.f[0]?.name || (d.r === 1 ? '待上传（必需）' : '选填'),
+    blocked: d.r === 1 && !d.f.length,
+  }));
 
   const statusMeta =
     node.s !== 'finished' && node.dl > 0
@@ -138,7 +152,7 @@ export function ProjectDetailNodeSheet({
               <CheckCircle2 size={13} aria-hidden="true" />
               <span style={{ color: 'var(--muted-foreground)' }}>必交交付件：</span>
               <strong style={{ color: 'var(--foreground)' }}>
-                {node.rf}/{node.rc}
+                {required?.filter(d => d.lastVerifiedStatus === 'pass').length ?? node.rf}/{required?.length ?? node.rc}
               </strong>
             </div>
           </div>
@@ -177,14 +191,14 @@ export function ProjectDetailNodeSheet({
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 600 }}>
               <FileText size={14} aria-hidden="true" />
-              <span>节点交付件（{node.dv.length}）</span>
+              <span>节点交付件（{deliverables.length}）</span>
             </div>
-            {node.dv.length === 0 ? (
+            {deliverables.length === 0 ? (
               <div style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>
                 当前节点暂无配置交付件清单。
               </div>
             ) : (
-              node.dv.map((d, idx) => (
+              deliverables.map((d, idx) => (
                 <div
                   key={`${node.k}-dv-${idx}`}
                   style={{
@@ -197,19 +211,9 @@ export function ProjectDetailNodeSheet({
                     fontSize: 12,
                   }}
                 >
-                  <span>{d.n}</span>
-                  <span
-                    style={{
-                      color:
-                        d.f.length > 0
-                          ? 'var(--foreground)'
-                          : d.r === 1
-                            ? 'var(--destructive)'
-                            : 'var(--muted-foreground)',
-                      fontWeight: d.f.length > 0 ? 500 : 400,
-                    }}
-                  >
-                    {d.f[0]?.name || (d.r === 1 ? '待上传（必需）' : '选填')}
+                  <span>{d.name}</span>
+                  <span style={{ color: d.blocked ? 'var(--destructive)' : 'var(--foreground)' }}>
+                    {d.status}
                   </span>
                 </div>
               ))
@@ -219,7 +223,8 @@ export function ProjectDetailNodeSheet({
           <div data-drawer-comments="review_node">
             <EntityCommentThread
               entityType="review_node"
-              entityId={node.k}
+              key={reviewNodeCommentId(project.id, node.k)}
+              entityId={reviewNodeCommentId(project.id, node.k)}
               entityTitle={node.n}
               projectId={project.id}
             />

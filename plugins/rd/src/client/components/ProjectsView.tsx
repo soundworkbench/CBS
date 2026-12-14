@@ -5,7 +5,7 @@ import {
 import type { RdProject, RoadmapItem, WorkflowData } from '../../shared/types';
 import type { SavedViewFilters, SavedViewRecord } from '../../shared/power-ux';
 import { SavedViewsBar } from '../power-ux/SavedViewsBar';
-import { useListPage } from '../ui/useListPage';
+import { useListPage, type ListPage } from '../ui/useListPage';
 import { StandaloneHeading } from './WorkbenchPage';
 import { ProjectsListPanel, useProjectColumns } from './ProjectsListPanel';
 import { projectRows, stages, type OpenProject, type ProjectTab } from './projectModel';
@@ -24,6 +24,8 @@ export interface ProjectsListFilterState {
   level?: number;
   quarter?: boolean;
   expansion?: Record<string, boolean>;
+  page?: ListPage;
+  selected?: Set<string>;
 }
 
 export const DEFAULT_PROJECTS_LIST_FILTERS: ProjectsListFilterState = {
@@ -105,7 +107,9 @@ export function ProjectsView({
     && (!status.length || status.includes(p.fin ? 'done' : 'open') || status.includes(risk))
     && [p.id, p.n, p.ln, owner].some(v => v?.toLowerCase().includes(term)));
   const visible = filtered.filter(row => !stage || row.stage === stage);
-  const { rows, pagination } = useListPage(visible, '项目清单分页', JSON.stringify(filters));
+  const { rows, pagination } = useListPage(visible, '项目清单分页', JSON.stringify(filters), 20, {
+    page: currentFilters.page, onChange: page => patchFilters({ page }),
+  });
   const list = projTab === 'list';
   return <>
     <StandaloneHeading title="研发项目" actions={onOpenCreateProject &&
@@ -148,7 +152,8 @@ export function ProjectsView({
               {s} <strong>{filtered.filter(row => row.stage === s).length}</strong>
             </Button>)}
           </div>
-          <ProjectsListPanel rows={rows} filtered={visible} columns={columns} />
+          <ProjectsListPanel rows={rows} filtered={visible} columns={columns}
+            selected={currentFilters.selected ?? new Set()} setSelected={selected => patchFilters({ selected })} />
         </TabsContent>
         <TabsContent value="gantt">
           <ProjectGantt rows={visible} today={today} level={level} quarter={quarter} open={open}

@@ -1,3 +1,4 @@
+import { ArrowRight } from 'lucide-react';
 import { useViewer } from '../viewer';
 import { createViewerCache } from '@soundworkbench/workbench-kit/viewer';
 import React from 'react';
@@ -7,6 +8,7 @@ import { fetchPlmOverview } from './plmApi.js';
 
 export interface PlmCrossLinkCardProps {
   productId?: string;
+  readOnly?: boolean;
   productName?: string;
   feishuProjId?: string;
   bomSummary?: PlmBomSummaryCard | null;
@@ -15,17 +17,21 @@ export interface PlmCrossLinkCardProps {
 
 const overviews = createViewerCache<PlmOverviewResponse>();
 
-function matchBomSummary(
+export function matchBomSummary(
   list: PlmBomSummaryCard[],
   opts: { productId?: string; productName?: string; feishuProjId?: string },
 ): PlmBomSummaryCard | null {
+  if (opts.feishuProjId) {
+    const byProj = list.find((b) => b.feishuProjId === opts.feishuProjId);
+    if (byProj) return byProj;
+  }
   if (opts.productId) {
     const exact = list.find(
-      (b) => b.id.toLowerCase() === opts.productId!.toLowerCase(),
+      (b) => (!opts.feishuProjId || !b.feishuProjId) && b.id.toLowerCase() === opts.productId!.toLowerCase(),
     );
     if (exact) return exact;
   }
-  if (opts.productName) {
+  if (!opts.feishuProjId && opts.productName) {
     const norm = opts.productName.toLowerCase().replace(/\s+/g, '');
     const matched = list.find((b) => {
       const bName = b.productName.toLowerCase().replace(/\s+/g, '');
@@ -34,15 +40,12 @@ function matchBomSummary(
     });
     if (matched) return matched;
   }
-  if (opts.feishuProjId) {
-    const byProj = list.find((b) => b.feishuProjId === opts.feishuProjId);
-    if (byProj) return byProj;
-  }
   return null;
 }
 
 export function PlmCrossLinkCard({
   productId,
+  readOnly,
   productName,
   feishuProjId,
   bomSummary: providedSummary,
@@ -58,6 +61,7 @@ export function PlmCrossLinkCard({
       setSummary(providedSummary);
       return;
     }
+    setSummary(null);
     let cancelled = false;
     (viewer ? overviews.refresh(viewer, 'overview', fetchPlmOverview) : fetchPlmOverview())
       .then((ov) => {
@@ -111,14 +115,14 @@ export function PlmCrossLinkCard({
 
       <div className="plm-crosslink-foot">
         <span className="plm-muted">{summary.sapStatus}</span>
-        <button
+        {!readOnly && <button
           type="button"
           className="plm-crosslink-btn"
           data-plm-crosslink-go={summary.id}
           onClick={() => onNavigateToPlm({ productId: summary.id, tab: 'bom' })}
         >
-          前往 PLM 查看 →
-        </button>
+          前往 PLM 查看 <ArrowRight size={14} aria-hidden="true" />
+        </button>}
       </div>
     </div>
   );

@@ -480,6 +480,8 @@ describe('Lightweight Daily Timesheet Service (rd_ipd_timesheets)', () => {
       HW_ACTOR,
       ['rd_member'],
     );
+    expect(hwList.scope).toBe('self');
+    expect(hwSummary.scope).toBe('self');
     expect(hwSummary.totalHours).toBe(8);
     expect(hwSummary.onsiteEligibleDays).toBe(1);
 
@@ -491,6 +493,7 @@ describe('Lightweight Daily Timesheet Service (rd_ipd_timesheets)', () => {
       ADMIN_ACTOR,
       ['root'],
     );
+    expect(adminSummary.scope).toBe('all');
     expect(adminSummary.totalHours).toBe(16);
     expect(adminSummary.byProject).toHaveLength(2);
 

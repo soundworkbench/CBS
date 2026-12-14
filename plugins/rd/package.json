@@ -186,6 +186,7 @@
     "shared-quality-shared": "src/client/compiled/shared-quality-shared.js",
     "shared-rd-select": "src/client/compiled/shared-rd-select.js",
     "shared-release-packages-panel": "src/client/compiled/shared-release-packages-panel.js",
+    "shared-review-node": "src/client/compiled/shared-review-node.js",
     "shared-revision": "src/client/compiled/shared-revision.js",
     "shared-roles": "src/client/compiled/shared-roles.js",
     "shared-route-cache": "src/client/compiled/shared-route-cache.js",

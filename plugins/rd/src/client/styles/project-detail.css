@@ -923,6 +923,32 @@
   transform: scale(0.975);
 }
 
+.sw-rd-root .rd-pd-kpi-value[title] {
+  color: var(--muted-foreground);
+}
+
+.sw-rd-root .rd-pd-gates {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.sw-rd-root .rd-pd-receipt-wrap {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition: grid-template-rows 320ms var(--rd-pd-ease), opacity 280ms var(--rd-pd-ease);
+}
+
+.sw-rd-root .rd-pd-receipt-wrap > div {
+  overflow: hidden;
+}
+
+.sw-rd-root .rd-pd-receipt-wrap[data-visible="true"] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
 .sw-rd-root .rd-pd-receipt {
   padding: 12px;
   border-radius: var(--radius-md);
@@ -931,7 +957,6 @@
   font-size: 12px;
   line-height: 1.5;
   color: var(--foreground);
-  animation: rd-pd-receipt-in 280ms var(--rd-pd-ease);
 }
 
 /* High z-index Solid Right Sheet for Node/Task Details & Comments */
@@ -1005,9 +1030,22 @@
   100% { opacity: 1; transform: translateY(0); }
 }
 
-@keyframes rd-pd-receipt-in {
-  0% { opacity: 0; transform: translateY(4px); }
-  100% { opacity: 1; transform: translateY(0); }
+.cry-rd-root [data-slot="sheet-content"].sw-modal.sw-drawer.rd-pd-node-sheet[data-state="closed"] {
+  animation: rd-pd-sheet-out 320ms var(--rd-pd-ease) forwards;
+}
+
+.cry-rd-root [data-slot="sheet-overlay"][data-state="closed"]:has(+ .rd-pd-node-sheet) {
+  animation: rd-pd-fade-out 320ms var(--rd-pd-ease) forwards;
+}
+
+@keyframes rd-pd-sheet-out {
+  from { transform: translateX(0); }
+  to { transform: translateX(100%); }
+}
+
+@keyframes rd-pd-fade-out {
+  from { opacity: 1; }
+  to { opacity: 0; }
 }
 
 @keyframes rd-pd-fade-in {

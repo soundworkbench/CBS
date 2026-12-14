@@ -282,6 +282,19 @@ async function addUserRoleBinding(
   );
 }
 
+export async function listMentionCandidates(db: Database, currentUserId: string) {
+  const bindings = await loadAllRoleBindings(db);
+  const eligible = new Set(bindings.filter(b => normalizeStandardRole(b.roleName)?.startsWith('rd_'))
+    .map(b => b.userId));
+  eligible.delete(currentUserId);
+  const users = await loadAllUsers(db);
+  return users.flatMap(user => {
+    const userId = String(user.id ?? '');
+    if (!eligible.has(userId) || deriveMemberStatus(user) !== 'active') return [];
+    return [{ userId, displayName: memberDisplayName(user.nickname, maskUsernameForDisplay(user.username, userId)) }];
+  });
+}
+
 export async function listAccessMembers(
   db: Database,
   filter: AccessMembersListFilter = {},

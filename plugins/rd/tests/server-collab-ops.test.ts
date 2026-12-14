@@ -1,3 +1,4 @@
+import { reviewNodeCommentId } from '../src/shared/collab-ops/reviewNode';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { engineeringNotes } from './fixtures/engineering-notes';
 
@@ -370,6 +371,35 @@ describe('P0 Night-Mode Anti-Disturbance Feishu Dispatch Guard', () => {
 });
 
 describe('Comments Service, XSS/Length, Zero-PII & Retract ACL', () => {
+  it.each(['gate_tr5', 'gate_' + 'x'.repeat(76)])('keeps the same template key isolated across projects: %s', async node => {
+    const db = createInMemoryCollabDb();
+    const actor = { userId: '101', name: '工程师', roles: ['rd_member'] };
+    const projectId = 'project-' + 'a'.repeat(60);
+    const first = { entityType: 'review_node', entityId: reviewNodeCommentId(projectId, node) };
+    const second = { entityType: 'review_node', entityId: reviewNodeCommentId('project-b', node) };
+    const result = await createComment(db, { ...first, projectId, body: '内部意见' }, actor);
+    expect((await listComments(db, first)).items.map(item => item.body)).toEqual(['内部意见']);
+    expect((await listComments(db, second)).items).toEqual([]);
+    await expect(listComments(db, { ...first, entityId: node })).rejects.toMatchObject({ status: 400 });
+    await expect(createComment(db, { ...first, projectId: 'project-b', body: '错误归属' }, actor))
+      .rejects.toMatchObject({ status: 400 });
+    await expect(createComment(db, { ...second, projectId: 'project-b', parentCommentId: result.comment.id,
+      body: '跨项目回复' }, actor)).rejects.toThrow();
+  });
+
+  it('only offers active colleague ids and display names from the workbench directory', async () => {
+    const db = createInMemoryCollabDb({ withRolesUsers: true });
+    db.collection({ name: 'users', fields: [] });
+    db._rows('users').push({ id: 1 }, { id: 2, nickname: '工程师', employee_no: 'hidden' },
+      { id: 3, disabled: true }, { id: 4 });
+    db._rows('rolesUsers').push(...[1, 2, 3].map(userId => ({ userId, roleName: 'rd_member' })));
+    const ctx = makeActionCtx({ db, user: { id: 1 }, query: {
+      entityType: 'review_node', entityId: reviewNodeCommentId('project-a', 'gate_tr5'),
+    } });
+    await createCollabOpsActions({ db } as any).commentsList(ctx as any, async () => {});
+    expect(ctx.body.data.mentionCandidates).toEqual([{ userId: '2', displayName: '工程师' }]);
+  });
+
   it.each(engineeringNotes)('round-trips the exact engineering comment %j', async (body) => {
     const db = createInMemoryCollabDb();
     const target = { entityType: 'task', entityId: 'TASK-88' };
