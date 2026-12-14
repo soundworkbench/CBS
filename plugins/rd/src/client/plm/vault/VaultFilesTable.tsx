@@ -1,5 +1,6 @@
+import { SingleFacet, useVisibleColumns } from '../../ui/tableFilters';
 import { PlmServerTable } from '../PlmServerTable';
-import { WorkbenchDataTableToolbar } from '@soundworkbench/workbench-kit/patterns';
+import { WorkbenchDataTableToolbar, type WorkbenchColumn } from '@soundworkbench/workbench-kit/patterns';
 import { RdSelect } from '../../ui/RdSelect';
 import React from 'react';
 import { is3dViewableFileName } from '../viewer3d/fileTypes';
@@ -93,6 +94,7 @@ export function VaultFilesTable({
   onDownloadFile,
   onReleaseAction,
 }: VaultFilesTableProps) {
+  const display = useVisibleColumns({ sapCode: '归属 SAP 料号', version: '版本 / 大小', sha256: 'SHA-256 摘要', lifecycle: '受控状态' });
   const resolvedTotal = typeof totalCount === 'number' ? totalCount : filteredFiles.length;
   const resolvedTotalPages = Math.max(
     1,
@@ -122,20 +124,14 @@ export function VaultFilesTable({
               ...VAULT_CATEGORIES.map((c) => ({ value: c, label: VAULT_CATEGORY_LABELS[c] })),
             ]}
           />
-          <RdSelect
-            className="cs-select"
-            aria-label="按受控状态筛选"
-            value={lcFilter}
-            onValueChange={(nextValue) => onLcFilterChange(nextValue as 'ALL' | PlmVaultFileLifecycle)}
+          <SingleFacet<PlmVaultFileLifecycle> title="受控状态" value={lcFilter} onChange={onLcFilterChange}
             options={[
-              { value: 'ALL', label: '全部状态' },
               { value: 'WIP', label: '设计中' },
               { value: '已发布', label: '已发布' },
               { value: '已作废', label: '已作废' },
-            ]}
-          />
+            ]} />
         </>}
-        actions={actions}
+        actions={<>{display.toggle}{actions}</>}
         summary={<span data-plm-vault-total-count="true">
           共 <strong>{formatCount(resolvedTotal)}</strong> 份受控文件
           {resolvedTotal > 0 && ` · 当前第 ${formatCount(pageStart)}–${formatCount(pageEnd)} 条`}
@@ -230,7 +226,7 @@ export function VaultFilesTable({
       <PlmServerTable<PlmVaultFile>
         name="vault-files" label="受控电子仓文件" rows={filteredFiles} rowKey={file => file.fileId}
         loading={loading} empty={loading ? '正在加载受控电子仓…' : '当前筛选条件下暂无受控文件'}
-        columns={[
+        columns={([
           { key: 'fileName', header: '受控文件 / 类别', cell: f => (
             <div className="plm-file-cell">
               <span className="plm-file-name">
@@ -355,14 +351,14 @@ export function VaultFilesTable({
               )}
             </div>
           ) },
-        ]}
+        ] satisfies WorkbenchColumn<PlmVaultFile>[]).filter(c => display.visible(c.key))}
         detail={f => {
           if (expandedHistoryFileId !== f.fileId) return null;
           const historyData = historyMap[f.docMasterId];
           const loadingHist = historyLoadingMaster === f.docMasterId;
           return (
             <tr data-plm-vault-history-row={f.docMasterId}>
-              <td colSpan={6} style={{ background: 'var(--muted)' }}>
+              <td colSpan={6 - display.hiddenCount} style={{ background: 'var(--muted)' }}>
                 <div style={{ padding: '6px 8px' }}>
                   <div
                     style={{

@@ -1,4 +1,4 @@
-import { Checkbox, WorkbenchDataTable } from '@soundworkbench/workbench-kit/patterns';
+import { Checkbox, WorkbenchDataTable, type WorkbenchColumn } from '@soundworkbench/workbench-kit/patterns';
 import React from 'react';
 import {
   IPD_ISSUE_SEVERITY_LABELS,
@@ -29,6 +29,7 @@ const ISSUE_STATUS_TONE: Record<IpdIssueStatus, SemanticTone> = {
 };
 
 export interface IpdIssuesTableProps {
+  visible: (key: string) => boolean;
   loading: boolean;
   items: IpdIssueRecord[];
   selectedIds: Set<number>;
@@ -38,6 +39,7 @@ export interface IpdIssuesTableProps {
 }
 
 export function IpdIssuesTable({
+  visible,
   loading,
   items,
   selectedIds,
@@ -57,7 +59,7 @@ export function IpdIssuesTable({
         label="研发问题表" rows={items} rowKey={issue => issue.id} pagination={null}
         loading={loading && !items.length} empty="当前筛选条件下暂无匹配问题记录"
         selected={issue => selectedIds.has(issue.id)}
-        columns={[
+        columns={([
           {
             key: 'select',
             header: <Checkbox aria-label="全选研发问题" checked={allSelected} onCheckedChange={onToggleSelectAll} />,
@@ -82,7 +84,7 @@ export function IpdIssuesTable({
           { key: 'linkedEcrNo', header: 'ECR 变更', cell: issue => issue.linkedEcrNo
             ? <SemanticPill label={issue.linkedEcrNo} tone="info" />
             : <span className="cs-muted">未转变更</span> },
-        ]}
+        ] satisfies WorkbenchColumn<IpdIssueRecord>[]).filter(c => visible(c.key))}
       />
     </div>
   );

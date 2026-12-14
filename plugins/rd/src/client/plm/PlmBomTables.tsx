@@ -1,4 +1,5 @@
-import { Badge, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@soundworkbench/workbench-kit/patterns';
+import { useVisibleColumns } from '../ui/tableFilters';
+import { StatusPill, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@soundworkbench/workbench-kit/patterns';
 import { EbomLevel } from '../ui/EbomTree';
 import { PlmServerTable } from './PlmServerTable';
 import { Button, WorkbenchDataTableToolbar, type WorkbenchColumn } from '@soundworkbench/workbench-kit/patterns';
@@ -15,6 +16,7 @@ const PartBulkImportModal = deferPanel(() => import('../part-master/index.js').t
 const changes = { add: '+ 新增', mod: '~ 升版', del: '- 移除' };
 
 export interface PlmEbomGridTableProps {
+  visible: (key: string) => boolean;
   loading: boolean;
   bomLoading: boolean;
   bomTitle?: string;
@@ -32,6 +34,7 @@ export interface PlmEbomGridTableProps {
 }
 
 export function PlmEbomGridTable({
+  visible,
   loading,
   bomLoading,
   bomTitle,
@@ -47,6 +50,10 @@ export function PlmEbomGridTable({
   onSelectPart,
   onSelectPartSap,
 }: PlmEbomGridTableProps) {
+  const headings = Object.entries({
+    level: '层级', sap: 'SAP 料号', name: '物料名称', spec: '类别与规格', qty: '单机用量', unit: '单位',
+    rev: '版本', status: '受控状态', plant: '工厂 / 工具', diff: '红线差异 / SAP 状态',
+  }).filter(([key]) => visible(key));
   if (bomError) {
     return (
       <div className="cs-alert cs-alert--danger" role="alert">
@@ -63,14 +70,13 @@ export function PlmEbomGridTable({
     <Table className="rd-ebom" data-plm-table="ebom" aria-label="SAP EBOM 树表">
       <TableHeader>
         <TableRow>
-          {['层级', 'SAP 料号', '物料名称', '类别与规格', '单机用量', '单位', '版本', '受控状态', '工厂 / 工具', '红线差异 / SAP 状态']
-            .map(label => <TableHead key={label}>{label}</TableHead>)}
+          {headings.map(([key, label]) => <TableHead key={key}>{label}</TableHead>)}
         </TableRow>
       </TableHeader>
       <TableBody>
         {visibleRows.length === 0 ? (
           <TableRow>
-            <TableCell colSpan={10} className="plm-empty">
+            <TableCell colSpan={headings.length} className="plm-empty">
               {!hasActiveBom && rawRowCount === 0
                 ? '暂无可展开的 SAP EBOM 数据，请先同步 SAP 主数据或点击上方「导入 CAD BOM」'
                 : '当前筛选条件下无匹配 EBOM 物料'}
@@ -103,26 +109,26 @@ export function PlmEbomGridTable({
                     {part?.name || row.sap}
                   </Button>
                 </TableCell>
-                <TableCell>
+                {visible('spec') && <TableCell>
                   {part?.category || sapType?.label || '—'}
                   {sapType && part?.category && <span> · {sapType.label}</span>}
                   <div className="text-xs text-muted-foreground">{part?.spec}</div>
-                </TableCell>
-                <TableCell>{row.qty}</TableCell>
-                <TableCell>{row.unit}</TableCell>
-                <TableCell>{part?.rev || '—'}</TableCell>
-                <TableCell>
-                  <Badge variant={part?.lifecycle === '已停用' ? 'destructive' : 'secondary'}>
+                </TableCell>}
+                {visible('qty') && <TableCell>{row.qty}</TableCell>}
+                {visible('unit') && <TableCell>{row.unit}</TableCell>}
+                {visible('rev') && <TableCell>{part?.rev || '—'}</TableCell>}
+                {visible('status') && <TableCell>
+                  <StatusPill tone={part?.lifecycle === '已停用' ? 'danger' : 'quiet'}>
                     {part?.lockLabel || part?.lifecycle || '未知'}
-                  </Badge>
-                </TableCell>
-                <TableCell>{plantOrTool}</TableCell>
-                <TableCell>
+                  </StatusPill>
+                </TableCell>}
+                {visible('plant') && <TableCell>{plantOrTool}</TableCell>}
+                {visible('diff') && <TableCell>
                   {row.diff === 'same' ? part?.sapSyncStatus || '—' : <>
-                    <Badge variant={row.diff === 'del' ? 'destructive' : 'outline'}>{changes[row.diff]}</Badge>
+                    <StatusPill tone={row.diff === 'del' ? 'danger' : 'warn'}>{changes[row.diff]}</StatusPill>
                     <div className="text-xs text-muted-foreground">{row.diffTxt}</div>
                   </>}
-                </TableCell>
+                </TableCell>}
               </TableRow>
             );
           })
@@ -180,6 +186,7 @@ export function PlmPartsMasterTable({
   const canEditPartMaster = useWorkbenchRoleAccess(RD_PART_MASTER_EDIT_ROLES);
   const [bulkImportOpen, setBulkImportOpen] = useState(false);
 
+  const display = useVisibleColumns({ productType: 'SAP 类型', unit: '基本单位', plants: '工厂代码', sapSyncStatus: 'SAP 同步状态' });
   const selectPart = (part: PlmPart) => onSelectPart(part, { hasSubBom: Boolean(part.hasBom) });
   const columns: WorkbenchColumn<PlmPart>[] = [
     { key: 'sap', header: 'SAP 料号', cell: p => <span className="plm-code">{p.sap}</span> },
@@ -196,7 +203,7 @@ export function PlmPartsMasterTable({
     } },
     { key: 'unit', header: '基本单位', cell: p => <span className="plm-qty">{p.baseUnit || p.unit || '—'}</span> },
     { key: 'plants', header: '工厂代码', cell: p => <span className="plm-code">{p.plants?.join(', ') || '—'}</span> },
-    { key: 'sapSyncStatus', header: 'SAP 同步状态', cell: p => <span className="plm-muted">{p.sapSyncStatus}</span> },
+    { key: 'sapSyncStatus', header: 'SAP 同步状态', cell: p => <StatusPill tone={/失败|异常/.test(p.sapSyncStatus ?? '') ? 'danger' : 'quiet'}>{p.sapSyncStatus || '—'}</StatusPill> },
     { key: 'actions', header: '操作', cell: p => (
       <div className="rd-inline-actions">
         {p.hasBom && <Button size="sm" variant="outline" data-plm-jump-bom={p.sap}
@@ -221,6 +228,7 @@ export function PlmPartsMasterTable({
           }}
           filters={filters}
           actions={<>
+            {display.toggle}
             {canEditPartMaster && (
               <button type="button" className="cs-btn cs-btn--secondary plm-btn-sm"
                 data-plm-open-bulk-enrich="true" onClick={() => setBulkImportOpen(true)}>
@@ -290,7 +298,7 @@ export function PlmPartsMasterTable({
         loading={partsLoading} empty={partsLoading ? '正在检索物料主数据…' : '未找到匹配物料'}
         selected={p => selectedSap === p.sap}
         onSelect={selectPart}
-        columns={columns}
+        columns={columns.filter(c => display.visible(c.key))}
       />
     </>
   );

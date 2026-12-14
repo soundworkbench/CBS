@@ -259,7 +259,7 @@ describe('2.2.72 production wiring', () => {
     for (const [pathname, nav] of [
       ['/rd', 'projects'], ['/rd/insights', 'insights'], ['/rd/ipd/workbox', 'projects'],
       ['/rd/ipd', 'projects'], ['/rd/gtm', 'gtm'], ['/rd/plm', 'plm'],
-      ['/rd/overview', 'overview'], ['/rd-workbench', 'projects'], ['/rd-workbench/flow', 'flow'],
+      ['/rd/overview', 'overview'], ['/rd-workbench', 'projects'], ['/rd-workbench/flow', 'projects'], ['/rd/ipd/flow', 'projects'],
     ]) expect(readInitialRoute(undefined, { pathname, hash: '' }).nav).toBe(nav);
     expect(readInitialRoute(undefined, { pathname: '/rd/gtm/gtm-sales-kit', hash: '' }).gtmSubTab).toBe('gtm-sales-kit');
     expect(readInitialRoute(undefined, { pathname: '/rd/insights', hash: '', search: '?tab=recommendations' }).queryParams?.tab).toBe('recommendations');

@@ -1,12 +1,19 @@
 // @vitest-environment jsdom
 import React from 'react';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SCOPED_WORKBENCH_CSS } from '../src/client/styles/base.theme';
 import { SCOPED_PLUGIN_OVERRIDES_CSS } from '../src/client/styles/overrides.theme';
 import { ProjectsView } from '../src/client/components/ProjectsView';
 import { createRoadmapTimeline, LINES, placeRoadmapCards } from '../src/client/lib/ipd';
-import type { RdProject, RoadmapItem } from '../src/shared/types';
+import type { RdProject, RoadmapItem, WorkflowNode } from '../src/shared/types';
+
+import { readInitialRoute, legacyRdTarget } from '../src/client/components/useWorkbenchRouter';
+import { ProjectSheet } from '../src/client/components/FlowDomainContainer';
+
+beforeEach(() => {
+  vi.spyOn(window, 'fetch').mockImplementation(async () => Response.json({ data: { items: [] } }));
+});
 
 const project: RdProject = {
   id: 'QA-PROJECT-1', n: '发布核验项目', tpl: '产品开发流程',
@@ -22,7 +29,7 @@ function viewProps() {
   return {
     roadmap: [card],
     projects: [project],
-    projTab: 'roadmap' as 'roadmap' | 'list',
+    projTab: 'list' as 'list' | 'gantt' | 'board',
     rmLevel: 'ALL' as 'ALL' | '公司级',
     ovLine: 'ALL',
     ovTpl: 'PDP' as const,
@@ -57,15 +64,15 @@ describe('project roadmap and list', () => {
     expect(container.querySelector('.cs-tab-line-ink, .cs-tab-line, .cs-tabs-line')).toBeNull();
     expect(SCOPED_WORKBENCH_CSS + SCOPED_PLUGIN_OVERRIDES_CSS).not.toMatch(/cs-tabs?-line/);
     const triggers = screen.getAllByRole('tab');
-    expect(triggers.map(tab => tab.textContent)).toEqual(['发布路线图', '项目清单']);
-    const panel = screen.getByRole('tabpanel', { name: '发布路线图' });
-    expect(panel.contains(container.querySelector('#rmScroll'))).toBe(true);
+    expect(triggers.map(tab => tab.textContent)).toEqual(['列表', '甘特图', '看板']);
+    const panel = screen.getByRole('tabpanel', { name: '列表' });
+    expect(panel.contains(container.querySelector('table[aria-label="项目清单"]'))).toBe(true);
     for (const trigger of triggers) {
       expect(trigger.dataset.slot).toBe('tabs-trigger');
-      expect(trigger.getAttribute('aria-controls')).toBe(panel.id);
+      expect(document.getElementById(trigger.getAttribute('aria-controls')!)?.getAttribute('aria-labelledby')).toBe(trigger.id);
     }
     fireEvent.keyDown(triggers[1], { key: 'Enter' });
-    expect(props.onChangeProjTab).toHaveBeenCalledExactlyOnceWith('list');
+    expect(props.onChangeProjTab).toHaveBeenCalledExactlyOnceWith('gantt');
   });
 
   it('aligns unequal months and distant cards to the same date scale and packs by the rendered width', () => {
@@ -78,12 +85,14 @@ describe('project roadmap and list', () => {
     expect(placeRoadmapCards(dates, timeline.position, 216, 10).placed.map(({ row }) => row)).toEqual([0, 1, 0]);
   });
 
-  it('centers today once, preserves the date anchor across filters and refresh, and returns with a button', () => {
+  it('centers today once, preserves the date anchor across filters and refresh, and returns with a button', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date(2031, 1, 17, 12));
     vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(900);
     const props = viewProps();
+    props.projTab = 'gantt';
     const { container, rerender } = render(<ProjectsView {...props} />);
+    await screen.findByRole('region', {name:'项目甘特图'});
     const scroll = container.querySelector<HTMLElement>('#rmScroll')!;
     const initial = scroll.scrollLeft;
     expect(initial).toBeGreaterThan(0);
@@ -93,17 +102,17 @@ describe('project roadmap and list', () => {
     rerender(<ProjectsView {...props} rmLevel="公司级" />);
     expect(scroll.scrollLeft).toBe(215);
     const older = { ...card, id: 'QA-OLDER', rel: '2030-01-03' };
-    rerender(<ProjectsView {...props} roadmap={[card, older]} />);
+    rerender(<ProjectsView {...props} projects={[project, {...project,id:older.id}]} roadmap={[card, older]} />);
     expect(scroll.scrollLeft).toBeGreaterThan(215);
-    const button = screen.getByRole('button', { name: '回到今天' });
+    const button = screen.getByRole('button', { name: '今天' });
     button.focus();
     expect(document.activeElement).toBe(button);
     fireEvent.click(button);
     const extended = createRoadmapTimeline('2031-02-17', [card.rel!, older.rel]);
-    expect(scroll.scrollLeft).toBe(extended.todayLeft - (900 - 108) / 2);
+    expect(scroll.scrollLeft).toBe(extended.todayLeft - (900 - 240) / 2);
   });
 
-  it('searches across project pages and keeps create in the single toolbar', async () => {
+  it('searches across project pages and keeps one toolbar and the create action in the header', async () => {
     vi.spyOn(window, 'fetch').mockResolvedValue(new Response(JSON.stringify({ data: { items: [] } })));
     const projects = Array.from({ length: 21 }, (_, index) => ({
       ...project, id: `QA-${index}`, n: `项目 ${index}`,
@@ -121,7 +130,7 @@ describe('project roadmap and list', () => {
     fireEvent.change(search, { target: { value: 'qa-0' } });
     expect(screen.getByRole('button', { name: '项目 0' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: '项目 20' })).toBeNull();
-    fireEvent.click(toolbar.querySelector('.sw-table-actions [data-ipd-create-project]')!);
+    fireEvent.click(container.querySelector('.sw-page-header [data-ipd-create-project]')!);
     expect(create).toHaveBeenCalledTimes(1);
   });
 
@@ -139,42 +148,110 @@ describe('project roadmap and list', () => {
   });
 });
 
-it('switches between packed release nodes and five stages while retaining the original drawer target', () => {
+it.each(['/rd/ipd/flow', '/rd-workbench/flow'])('redirects %s to the default list', pathname => {
+  expect(legacyRdTarget(pathname)).toBe('/rd/ipd/projects');
+  expect(readInitialRoute(undefined, { pathname, hash: '' })).toMatchObject({ nav: 'projects', projTab: 'list' });
+});
+
+const gate: WorkflowNode = {
+  k: 'gate', st: '验证', g: 1, bd: 'gate', t: 'TR4', n: '验证评审', pk: '', rl: '评审组', ow: [],
+  es: '2031-02-22', ef: '2031-02-23', as: null, af: null, du: 1, dl: 0, rc: 0, rf: 0, sp: 0,
+  pr: [], nx: [], dv: [], s: 'not_started',
+};
+const task: WorkflowNode = { ...gate, k: 'task', n: '样件验证', bd: 'eng', g: 0, t: '', es: '2031-02-17' };
+const workflows = { [project.id]: { stages:['验证'], hidden_dummy:0, nodes:[task,gate] } };
+
+it('renders one clickable review pill, batch actions and the matching embedded node editor', async () => {
+  const props = viewProps();
+  const { container } = render(<ProjectsView {...props} workflows={workflows} />);
+  expect(screen.getByText('验证·TR4')).toBeTruthy();
+  const pill = screen.getByRole('button', {name:'未开始'});
+  expect(pill.dataset.slot).toBe('status-pill');
+  expect(pill.dataset.tone).toBe('quiet');
+  expect(pill.style.minWidth).toBe('72px');
+  expect(pill.parentElement?.tagName).toBe('TD');
+  expect(pill.querySelector('button,.sw-status-dot,[data-slot="status-pill"]')).toBeNull();
+  fireEvent.click(pill);
+  expect(props.onClickProjectRow).toHaveBeenCalledExactlyOnceWith(project, 'review', gate.k);
+  fireEvent.click(screen.getByRole('checkbox',{name:'选择 ' + project.n}));
+  expect(screen.getByRole('toolbar', { name: '批量操作' })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', {name:'取消选择'}));
+  expect(container.querySelector('[aria-label="批量操作"]')).toBeNull();
+  fireEvent.click(screen.getByRole('button', {name:'AI 预审'}));
+  expect(props.onClickProjectRow).toHaveBeenLastCalledWith(project, 'ai');
+  render(<ProjectSheet snapshot={{projects:[{...project, source:'meegle'}], roadmap:[card], workflows,
+    today:'2031-02-17', fetchedAt:'', sourceStatus:'dev-fallback'}}
+    projectId={project.id} tab="review" nodeKey="task" onClose={vi.fn()} onDataChanged={vi.fn()} />);
+  expect(await screen.findByTestId('drawer-readonly-banner')).toBeTruthy();
+  const sheet = screen.getByRole('dialog');
+  expect(sheet.dataset.slot).toBe('sheet-content');
+  expect(sheet.querySelector('h2#ipd-drawer-title')?.textContent).toBe(task.n);
+  expect(Array.from(sheet.querySelectorAll('[role="tab"]'), tab => tab.textContent))
+    .toEqual(['概览与排期','阶段评审与交付件','AI 预审']);
+});
+
+it('expands three WBS levels and keeps the same project across five stages and filters', async () => {
   const props = viewProps();
   const release = { ...card, ln: '新产研线', start: '2030-12-09', owner: '示例负责人', od: 3 };
-  const pending = { ...card, id: 'pending', n: '计划项目', st: '计划', rel: null };
-  const { container } = render(<ProjectsView {...props} roadmap={[release, pending]} today="2031-02-17" />);
-  expect(container.querySelectorAll('.rm-lane')).toHaveLength(1);
-  expect(container.querySelector('.rm-event')?.getAttribute('title')).toContain('2030-12-09 至 2031-03-01 · 开发阶段 · 负责人 示例负责人');
-  fireEvent.click(screen.getByRole('button', { name: '季视图' }));
+  const pending = { ...project, id: 'pending', n: '计划项目', st: '计划', rel: null };
+  function Host() {
+    const [tab, change] = React.useState(props.projTab);
+    return <ProjectsView {...props} projTab={tab} onChangeProjTab={change} workflows={workflows}
+      projects={[project, pending]} roadmap={[release]} today="2031-02-17" />;
+  }
+  const {container} = render(<Host />);
+  const switchTo = (name:string) => fireEvent.keyDown(screen.getByRole('tab',{name}), {key:'Enter'});
+  fireEvent.click(container.querySelector('[data-stage="开发"]')!);
+  expect(container.textContent).not.toContain(pending.n);
+  fireEvent.click(container.querySelector('[data-stage="开发"]')!);
+  expect(container.textContent).toContain(pending.n);
+  fireEvent.change(screen.getByRole('searchbox'), {target:{value:project.id}});
+  switchTo('甘特图');
+  await screen.findByRole('region', {name:'项目甘特图'});
+  expect(container.querySelectorAll('.rd-wbs-row')).toHaveLength(1);
+  expect(container.querySelector('.rd-wbs-bar')?.getAttribute('title')).toContain('2030-12-09 至 2031-03-01 · 开发阶段 · 负责人 示例负责人');
+  fireEvent.click(screen.getByRole('button', { name: '季' }));
   expect(container.querySelector('.rm-month.is-now')?.textContent).toBe('2031 Q1');
-  fireEvent.click(screen.getByRole('button', { name: '月视图' }));
+  fireEvent.click(screen.getByRole('button', { name: '月' }));
   expect(container.querySelector('.rm-month.is-now')?.textContent).toBe('2031/02');
-  fireEvent.click(container.querySelector('.rm-event')!);
-  expect(props.onSelectRoadmapItem).toHaveBeenCalledWith(release);
-  fireEvent.click(screen.getByRole('button', { name: '阶段看板' }));
+  fireEvent.click(container.querySelector('.rd-wbs-bar')!);
+  expect(props.onClickProjectRow).toHaveBeenCalledWith(project);
+  fireEvent.click(screen.getByText('L2 阶段'));
+  expect(container.querySelectorAll('.rd-wbs-row')).toHaveLength(2);
+  fireEvent.click(screen.getByText('◆'));
+  expect(props.onClickProjectRow).toHaveBeenLastCalledWith(project,'review','gate');
+  fireEvent.click(screen.getByText('L3 明细'));
+  expect(container.querySelectorAll('.rd-wbs-row')).toHaveLength(3);
+  fireEvent.click(screen.getByText(task.n));
+  expect(props.onClickProjectRow).toHaveBeenLastCalledWith(project,'review','task');
+  fireEvent.click(screen.getByRole('button',{name:'折叠 验证'}));
+  expect(container.querySelectorAll('.rd-wbs-row')).toHaveLength(2);
+  switchTo('看板');
   expect(container.querySelectorAll('.rm-board section')).toHaveLength(5);
   expect(screen.getByText('延期 3 天')).toBeTruthy();
   expect(screen.getByText('负责人 示例负责人')).toBeTruthy();
+  expect(container.querySelector('[aria-label="计划"]')?.textContent).not.toContain(pending.n);
+  fireEvent.click(screen.getByText('重置'));
   expect(container.querySelector('[aria-label="计划"]')?.textContent).toContain(pending.n);
-  fireEvent.click(screen.getByRole('button', { name: '时间轴甘特' }));
-  expect(container.querySelectorAll('.rm-event')).toHaveLength(1);
+  switchTo('甘特图');
+  fireEvent.click(screen.getByText('L1 项目'));
+  expect(container.querySelectorAll('.rd-wbs-bar')).toHaveLength(1);
 });
 
-it('opens the board for an unscheduled filter and collapses the scheduling list without empty lanes', () => {
+it('collapses pending projects by default and keeps the board available', async () => {
   const props = viewProps();
-  const pending = { ...card, rel: null };
-  const { container } = render(<ProjectsView {...props} rmLevel="公司级"
-    roadmap={[pending, { ...card, id: 'other', lv: '产品线级' }]} />);
-  expect(screen.getByRole('status').textContent).toContain('均未排期');
+  const pending = { ...project, rel: null };
+  const input = {...props, rmLevel:'公司级' as const, projects:[pending,{ ...project,id:'other',lv:'产品线级' }], roadmap:[]};
+  const { container, rerender } = render(<ProjectsView {...input} projTab="board" />);
   expect(container.querySelectorAll('.rm-card')).toHaveLength(1);
-  fireEvent.click(screen.getByRole('button', { name: '时间轴甘特' }));
-  expect(container.querySelector('.rm-lane,.rm-scroll,.rm-row')).toBeNull();
+  rerender(<ProjectsView {...input} projTab="gantt" />);
+  expect((await screen.findByText(/均未排期/)).getAttribute('role')).toBe('status');
+  expect(container.querySelector('.rd-wbs-row,.rm-row')).toBeNull();
   const toggle = screen.getByRole('button', { name: /待排期项目（1 款）/ });
   fireEvent.click(toggle);
   expect(toggle.getAttribute('aria-expanded')).toBe('true');
   fireEvent.click(container.querySelector('.rm-row')!);
-  expect(props.onSelectRoadmapItem).toHaveBeenCalledExactlyOnceWith(pending);
+  expect(props.onClickProjectRow).toHaveBeenCalledExactlyOnceWith(pending);
   fireEvent.click(toggle);
   expect(container.querySelector('.rm-row')).toBeNull();
 });

@@ -85,7 +85,9 @@ it('keeps the shell menu visible and the roadmap full width throughout a cold /r
   expect(title.querySelector('h1')?.textContent).toBe('研发项目');
   const tabs = title.nextElementSibling!;
   expect(tabs.querySelector('[role="tablist"]')?.getAttribute('aria-label')).toBe('研发项目视图');
-  expect(tabs.nextElementSibling?.matches('.cs-sheet-panel[role="tabpanel"]')).toBe(true);
+  expect(tabs.querySelector('.cs-sheet-panel [role="tabpanel"][data-state="active"] table')).toBeTruthy();
+  fireEvent.mouseDown(tabs.querySelector('[data-ptab="gantt"]')!, {button:0});
+  await screen.findByRole('region', {name:'项目甘特图'});
   const scroll = app.querySelector('.ops-main .ops-content .rm-scroll')!;
   expect(getComputedStyle(scroll).overflowX).toBe('auto');
   expect(getComputedStyle(scroll.querySelector('.rm-canvas')!).minWidth).toBe('100%');
@@ -116,18 +118,18 @@ it('preloads the roadmap, renders cached data immediately, then clears it on ret
   expect(client.request).toHaveBeenCalledTimes(2);
   expect(client.request).toHaveBeenCalledWith(expect.objectContaining({ signal: session.viewer.signal }));
   const first = render(<RdWorkbenchApp />);
-  expect(first.container.querySelector('[data-ptab="roadmap"]')).toBeTruthy();
+  expect(first.container.querySelector('[data-ptab="list"]')).toBeTruthy();
   await act(async () => {});
   first.unmount();
   client.request.mockImplementation(() => new Promise(() => {}));
   const again = render(<RdWorkbenchApp />);
-  expect(again.container.querySelector('[data-ptab="roadmap"]')).toBeTruthy();
+  expect(again.container.querySelector('[data-ptab="list"]')).toBeTruthy();
   expect(again.container.querySelector('[data-rd-panel-loading],.rd-overview-loading')).toBeNull();
   expect(client.request.mock.calls.map(([config]) => config.url)).not.toContain('auth:check');
   act(() => { session.retire(); publish(null); });
   expect(again.container.childElementCount).toBe(0);
   act(() => publish(login('sample-b').viewer));
-  expect(again.container.querySelector('[data-ptab="roadmap"]')).toBeNull();
+  expect(again.container.querySelector('[data-ptab="list"]')).toBeNull();
   expect(cachedOverview(session.viewer)).toBeUndefined();
 });
 
@@ -210,7 +212,7 @@ it.each([{ name: 'AbortError' }, { code: 'ERR_CANCELED' }])('replaces a current 
   expect(container.querySelector('.rd-overview-loading')).toBeNull();
   await act(async () => { fireEvent.click(screen.getByText('重试')); });
   expect(attempts).toBe(2);
-  expect(container.querySelector('.sw-page-shell [data-ptab="roadmap"]')).toBeTruthy();
+  expect(container.querySelector('.sw-page-shell [data-ptab="list"]')).toBeTruthy();
   expect(client.request.mock.calls.some(([config]) => config.url.endsWith('planningBundle'))).toBe(false);
 });
 
@@ -261,7 +263,8 @@ it('registers guarded prefetch for all ten routes and rejects late data after re
   await Promise.all(paths.map(path => adapter(path + '?source=test')));
   expect(preload.mock.calls).toHaveLength(10);
   expect(client.request.mock.calls.every(([config]) => config.signal === viewer.signal)).toBe(true);
-  expect(cachedOverview(viewer, 'roadmap')?.snapshot).toMatchObject({ params: { view: 'roadmap' } });
+  expect(routeData('projects').view).toBe('full');
+  expect(cachedOverview(viewer, 'roadmap')?.snapshot).toBe(cachedOverview(viewer)?.snapshot);
   expect(cachedOverview(viewer)?.snapshot).toMatchObject({ url: 'rdWorkbench:snapshot' });
   expect(cachedOverview(viewer, 'projects')?.snapshot).toMatchObject({ params: { view: 'projects' } });
   expect(pages.timesheet.get(viewer)).toMatchObject({ params: { submittedByUserId: viewer.viewerKey } });

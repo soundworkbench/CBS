@@ -22,6 +22,8 @@ export function shellProviders() {
     get(target, prop) {
       if (prop === '__SW_WORKBENCH_SHELL__') return shellRegistry;
       const value = Reflect.get(target, prop, target);
+      // Preserve DOM constructor prototypes so native property descriptors remain available.
+      if (typeof prop === 'string' && /^[A-Z]/.test(prop)) return value;
       return typeof value === 'function' ? value.bind(target) : value;
     },
     set(target, prop, value) {
@@ -34,7 +36,9 @@ export function shellProviders() {
   }) : undefined;
   vm.runInNewContext(source, {
     define, console, setTimeout, clearTimeout, URL, TextEncoder, TextDecoder, AbortController,
-    ...(shellWindow ? { window: shellWindow, document, navigator, HTMLElement, Node, DocumentFragment, HTMLFormElement, getComputedStyle, MutationObserver } : {}),
+    ...(shellWindow ? { window: shellWindow, document, navigator, HTMLElement, Node, DocumentFragment, HTMLFormElement,
+      Element, HTMLInputElement, Event, CustomEvent, MouseEvent, queueMicrotask, performance,
+      getComputedStyle, MutationObserver, requestAnimationFrame, cancelAnimationFrame, ResizeObserver } : {}),
   });
   return {
     '@soundworkbench/plugin-workbench-shell': modules['@soundworkbench/plugin-workbench-shell'],

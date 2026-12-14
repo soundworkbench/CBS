@@ -4,8 +4,8 @@ import { WorkbenchPageHeader } from '@soundworkbench/workbench-kit/patterns';
 const HasPageTitle = React.createContext(false);
 
 // Blocks may also mount without the workbench page that normally owns the heading.
-export function StandaloneHeading({ title }: { title: string }) {
-  return React.useContext(HasPageTitle) ? null : <WorkbenchPageHeader title={title} />;
+export function StandaloneHeading({ title, actions }: { title: string; actions?: React.ReactNode }) {
+  return React.useContext(HasPageTitle) ? null : <WorkbenchPageHeader title={title} actions={actions} />;
 }
 
 const PageHeaderSlots = React.createContext<{ navigation?: React.ReactNode; actions?: React.ReactNode }>({});

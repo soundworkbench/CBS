@@ -1,10 +1,11 @@
+import type { OpenProject } from './projectModel';
 import { toast, WorkbenchPageShell, Alert } from '@soundworkbench/workbench-kit/patterns';
 import { canceled, errorText } from '../api/feedback';
 import { confirmedViewer, ViewerContext, useShellViewer } from '../viewer';
 import { OverlayHostContext } from '../ui/Overlay';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useAPIClient, useCurrentUserContext } from '@nocobase/client';
-import type { PlanningLine, PlanningProduct, RdProject, RoadmapItem } from '../../shared/types';
+import type { PlanningLine, PlanningProduct, RdProject } from '../../shared/types';
 import { AccessControlProvider, useWorkbenchCapabilities } from '../access-control/AccessControlContext';
 import { GTM_WRITE_ROLES } from '../../shared/gtm';
 import { injectAllWorkbenchApiClients } from '../api/injectAllApiClients';
@@ -132,9 +133,7 @@ function RdWorkbenchView({
 
   // Projects / Flow / Planning view state
   const [rmLevel, setRmLevel] = useState<'ALL' | '公司级'>('ALL');
-  const [ovLine, setOvLine] = useState<string>('ALL');
-  const [ovTpl, setOvTpl] = useState<'PDP' | 'ALL'>('PDP');
-  const [ovStatus, setOvStatus] = useState<'open' | 'done'>('open');
+  const [ovTpl, setOvTpl] = useState<'PDP' | 'ALL'>('ALL');
   const [ovShowTest, setOvShowTest] = useState<boolean>(false);
   const [projectId, setProjectId] = useState<string>('7000538562');
   const [roleFilter, setRoleFilter] = useState<string>('ALL');
@@ -182,7 +181,6 @@ function RdWorkbenchView({
     mobileNavOpen,
     setMobileNavOpen,
     scrolled,
-    isMobileCompact,
     plmTarget,
     gtmSubTab,
     routeQuery,
@@ -228,7 +226,7 @@ function RdWorkbenchView({
       setProjectId(routeQuery.projectId);
       if (nav === 'tasks' || nav === 'issues') setIpdOpsProjectId(routeQuery.projectId);
     }
-    if (nav === 'flow' && routeQuery.node) setSelectedFlowNodeKey(routeQuery.node);
+    if (nav === 'projects' && routeQuery.node) setSelectedFlowNodeKey(routeQuery.node);
   }, [nav, routeQuery]);
 
   const handleCloseMobileNav = useCallback(() => setMobileNavOpen(false), [setMobileNavOpen]);
@@ -269,11 +267,6 @@ function RdWorkbenchView({
       })),
     [planning?.products],
   );
-  const selectedFlowFallbackNode = useMemo(
-    () => (currentWorkflow && selectedFlowNodeKey ? currentWorkflow.nodes.find((n) => n.k === selectedFlowNodeKey) ?? null : null),
-    [currentWorkflow, selectedFlowNodeKey],
-  );
-
   const handlePlmOpenDrawer = useCallback(
     (payload: PlmDrawerPayload | null, immediate = false) => {
       if (payload) {
@@ -290,8 +283,9 @@ function RdWorkbenchView({
     (pid: string) => {
       setProjectId(pid);
       setRoleFilter('ALL');
-      setNav('flow');
+      setNav('projects');
       closeSheet(true);
+      setSheet({ type: 'roadmap', projectId: pid, tab: 'review' });
     },
     [closeSheet, setNav],
   );
@@ -306,98 +300,35 @@ function RdWorkbenchView({
     [closeSheet, setNav],
   );
 
-  const handleSelectRoadmapItem = useCallback(
-    (item: RoadmapItem) => {
-      if (sheet.type === 'roadmap' && sheet.item.id === item.id) {
-        closeSheet(false);
-        return;
-      }
-      setImmediateClose(false);
-      setSheet({ type: 'roadmap', item });
-    },
-    [sheet, closeSheet],
-  );
-
-  const handleClickProjectRow = useCallback(
-    (proj: RdProject) => {
-      if (proj.hasWf || snapshot?.workflows[proj.id]) {
-        setProjectId(proj.id);
-        setRoleFilter('ALL');
-        setNav('flow');
-        closeSheet(true);
-        return;
-      }
-      const rm = snapshot?.roadmap.find((r) => r.id === proj.id);
-      if (rm) {
-        setImmediateClose(false);
-        setSheet({ type: 'roadmap', item: rm });
-      } else {
-        showToast('该项目暂未拉取完整流程快照，点击刷新或等待 15 分钟同步后可展开');
-      }
-    },
-    [snapshot, closeSheet, setNav, showToast],
-  );
+  const handleClickProjectRow = useCallback<OpenProject>((project, tab = 'overview', nodeKey) => {
+    if (!snapshot) return;
+    setProjectId(project.id);
+    setImmediateClose(false);
+    setSheet({ type: 'roadmap', projectId: project.id, tab, nodeKey });
+  }, [snapshot]);
 
   const openedProject = useRef<string | undefined>(undefined);
   useEffect(() => {
-    const projectId = routeQuery.project;
-    if (!projectId) {
+    const id = routeQuery.project;
+    if (!id) {
       openedProject.current = undefined;
       return;
     }
-    if (nav !== 'projects' || !snapshot || openedProject.current === projectId) return;
-    const project = snapshot.projects.find((item) => item.id === projectId);
-    const roadmapItem = snapshot.roadmap.find((item) => item.id === projectId);
-    openedProject.current = projectId;
-    if (project?.tst || (!project && !roadmapItem)) {
-      showToast('未找到可查看的研发项目');
-      return;
-    }
-    if (project && !roadmapItem) {
-      const days = Math.ceil((Date.parse(project.rel ?? '') - Date.parse(snapshot.today)) / 86_400_000);
-      const doing = project.activeTasks ?? (snapshot.workflows[projectId]?.nodes ?? []).filter((node) => node.s === 'doing').map((node) => node.n);
-      setImmediateClose(false);
-      setSheet({
-        type: 'roadmap',
-        item: { ...project, sn: project.n, pvt: null, dvt: null, dlv: null, doing, left: Number.isFinite(days) ? days : null },
-      });
-      return;
-    }
-    if (roadmapItem) {
-      setImmediateClose(false);
-      setSheet({ type: 'roadmap', item: roadmapItem });
-    }
-  }, [nav, routeQuery.project, snapshot, showToast]);
+    if (nav !== 'projects' || !snapshot || openedProject.current === id) return;
+    const project = snapshot.projects.find(item => item.id === id);
+    openedProject.current = id;
+    if (!project || project.tst) showToast('未找到可查看的研发项目');
+    else handleClickProjectRow(project);
+  }, [nav, routeQuery.project, snapshot, showToast, handleClickProjectRow]);
 
-  const handleSelectFlowPkg = useCallback(
-    (pkg: ActivityPackage, _pkgById: Record<string, ActivityPackage>, focusKey: string | null, project = currentProject) => {
-      if (!project) return;
-      const switching = project.id !== currentProject?.id;
-      if (switching) {
-        setProjectId(project.id);
-        setRoleFilter('ALL');
-      }
-      const isNativeProject = project.source === 'native' || project.id.startsWith('NAT-');
-      if (!isNativeProject) {
-        setSelectedFlowNodeKey(null);
-        setImmediateClose(false);
-        setSheet((prev) =>
-          prev.type === 'pkg' &&
-          prev.projectId === project.id &&
-          prev.pkgId === pkg.id &&
-          prev.focusKey === focusKey
-            ? { type: 'none' }
-            : { type: 'pkg', projectId: project.id, pkgId: pkg.id, focusKey },
-        );
-        return;
-      }
-      const targetNodeKey = focusKey ?? pkg.nodes[0]?.k ?? null;
-      if (!targetNodeKey) return;
-      setSheet({ type: 'none' });
-      setSelectedFlowNodeKey((prev) => (!switching && prev === targetNodeKey ? null : targetNodeKey));
-    },
-    [currentProject],
-  );
+  useEffect(() => {
+    if (nav !== 'projects' || !snapshot || !selectedFlowNodeKey) return;
+    const project = snapshot.projects.find(p => p.id === projectId);
+    if (project && snapshot.workflows[project.id]?.nodes.some(n => n.k === selectedFlowNodeKey)) {
+      handleClickProjectRow(project, 'review', selectedFlowNodeKey);
+    }
+    setSelectedFlowNodeKey(null);
+  }, [nav, snapshot, projectId, selectedFlowNodeKey, handleClickProjectRow]);
 
   const handleSelectWaistNode = useCallback(
     (kind: WaistKind, id: string) => {
@@ -496,14 +427,6 @@ function RdWorkbenchView({
       </div>
     );
   }
-
-  const selectedRmId = sheet.type === 'roadmap' ? sheet.item.id : null;
-  const selectedPkgId =
-    sheet.type === 'pkg'
-      ? sheet.pkgId
-      : selectedFlowNodeKey
-        ? (currentFlowPackages.pkgList.find((p) => p.nodes.some((n) => n.k === selectedFlowNodeKey))?.id ?? null)
-        : null;
 
   const insightsTab = Object.hasOwn(INSIGHTS_SUB_TAB_LABELS, routeQuery.tab ?? '')
     ? routeQuery.tab as InsightsSubTab : 'issues';
@@ -617,6 +540,7 @@ function RdWorkbenchView({
               <OverviewView onToggleMobileNav={inInset ? undefined : handleToggleMobileNav} />
             ) : (
               <DomainPage
+                onOpenCreateProject={capabilities.canWriteWorkbench ? () => setCreateWizardOpen(true) : undefined}
                 inset={inInset}
                 nav={nav}
                 scrolled={scrolled}
@@ -673,31 +597,16 @@ function RdWorkbenchView({
                   onWorkboxNavigate={(target) => navigateFromWorkboxTarget(target, wave3NavCallbacks)}
                   projTab={projTab}
                   rmLevel={rmLevel}
-                  ovLine={ovLine}
                   ovTpl={ovTpl}
-                  ovStatus={ovStatus}
                   ovShowTest={ovShowTest}
-                  isMobileCompact={isMobileCompact}
-                  selectedRmId={selectedRmId}
                   onChangeProjTab={(tab) => {
                     setProjTab(tab);
                     closeSheet(true);
                   }}
                   onChangeRmLevel={setRmLevel}
-                  onSelectRoadmapItem={handleSelectRoadmapItem}
                   onChangeOvTpl={setOvTpl}
-                  onChangeOvStatus={setOvStatus}
-                  onChangeOvLine={setOvLine}
                   onChangeOvShowTest={setOvShowTest}
                   onClickProjectRow={handleClickProjectRow}
-                  onOpenCreateProject={capabilities.canWriteWorkbench ? () => setCreateWizardOpen(true) : undefined}
-                  currentProject={currentProject}
-                  currentWorkflow={currentWorkflow}
-                  flowMode={flowMode}
-                  roleFilter={roleFilter}
-                  selectedPkgId={selectedPkgId}
-                  onSelectFlowPkg={handleSelectFlowPkg}
-                  onToast={showToast}
                   ipdOpsProjectId={ipdOpsProjectId}
                   ipdOpsProjectOptions={ipdOpsProjectOptions}
                   currentUser={currentUser ?? (userId ? { id: userId, isAdmin: false } : null)}
@@ -737,10 +646,6 @@ function RdWorkbenchView({
             showToast(`已创建原生 IPD 项目「${name}」`);
             void refreshSnapshotOnly();
           }}
-          currentProject={currentProject}
-          selectedFlowNodeKey={selectedFlowNodeKey}
-          selectedFlowFallbackNode={selectedFlowFallbackNode}
-          onCloseFlowNodeDrawer={() => setSelectedFlowNodeKey(null)}
           onFlowDataChanged={refreshSnapshotOnly}
           onToast={showToast}
           enableCommandPalette={enableCommandPalette}

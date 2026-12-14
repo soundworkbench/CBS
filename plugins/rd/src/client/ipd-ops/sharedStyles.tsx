@@ -1,3 +1,4 @@
+import { StatusPill } from '@soundworkbench/workbench-kit/patterns';
 import { dismissOverlayFromButton } from '../ui/overlayStack';
 import { controlMetrics, tableHeader } from '../ui/WorkbenchDensity';
 import { Overlay } from '../ui/Overlay';
@@ -138,36 +139,8 @@ export function SemanticPill({
   label: string;
   tone?: SemanticTone;
 }) {
-  return (
-    <span
-      data-semantic-pill={tone}
-      style={{
-        display: 'inline-flex',
-        alignItems: 'center',
-        gap: 6,
-        padding: '2px 8px',
-        border: NEUTRAL_BORDER,
-        borderRadius: 999,
-        background: IPD_OPS_TOKENS.surface,
-        color: IPD_OPS_TOKENS.textPrimary,
-        fontSize: 12,
-        fontWeight: 500,
-        whiteSpace: 'nowrap',
-      }}
-    >
-      <span
-        aria-hidden="true"
-        style={{
-          width: 6,
-          height: 6,
-          borderRadius: 999,
-          background: TONE_DOT_COLOR[tone],
-          flexShrink: 0,
-        }}
-      />
-      <span>{label}</span>
-    </span>
-  );
+  const variant = { success: 'ok', danger: 'danger', info: 'info', warning: 'warn', neutral: 'quiet' } as const;
+  return <StatusPill tone={variant[tone]} dot={tone === 'danger' || tone === 'warning'}>{label}</StatusPill>;
 }
 
 export function StatMetric({

@@ -1,3 +1,4 @@
+import { useVisibleColumns, savedChoices } from '../ui/tableFilters';
 import { useViewer } from '../viewer';
 import { pages } from '../api/routeCache';
 import { StandaloneHeading } from '../components/WorkbenchPage';
@@ -103,7 +104,9 @@ export function UnifiedIssuesView({
   const [drawerConflict, setDrawerConflict] = useState(false);
 
   const [sourceFilter, setSourceFilter] = useState<'ALL' | IpdIssueSourceType>('ALL');
-  const [severityFilter, setSeverityFilter] = useState<'ALL' | IpdIssueSeverity>('ALL');
+  const columns = useVisibleColumns({ sourceType: '来源分类', severity: '严重等级', status: '状态',
+    productCode: '产品 / 项目', ownerName: '责任角色', linkedEcrNo: 'ECR 变更' });
+  const [severityFilter, setSeverityFilter] = useState<string[]>([]);
   const [query, setQuery] = useState('');
   const [selectedIds, setSelectedIds] = useState<Set<number>>(() => new Set());
   const [activeSavedViewId, setActiveSavedViewId] = useState<number | null>(null);
@@ -171,7 +174,7 @@ export function UnifiedIssuesView({
     const q = query.trim().toLowerCase();
     return items.filter((issue) => {
       if (sourceFilter !== 'ALL' && issue.sourceType !== sourceFilter) return false;
-      if (severityFilter !== 'ALL' && issue.severity !== severityFilter) return false;
+      if (severityFilter.length && !severityFilter.includes(issue.severity)) return false;
       if (q) {
         const hit =
           issue.issueCode.toLowerCase().includes(q) ||
@@ -188,7 +191,7 @@ export function UnifiedIssuesView({
   const savedFilters = useMemo<SavedViewFilters>(() => {
     const out: SavedViewFilters = {};
     if (sourceFilter !== 'ALL') out.sourceType = sourceFilter;
-    if (severityFilter !== 'ALL') out.severity = severityFilter;
+    if (severityFilter.length) out.severity = severityFilter;
     if (query.trim()) out.q = query.trim();
     if (projectId) out.projectId = projectId;
     return out;
@@ -198,7 +201,7 @@ export function UnifiedIssuesView({
     setActiveSavedViewId(view?.id ?? null);
     if (!view) {
       setSourceFilter('ALL');
-      setSeverityFilter('ALL');
+      setSeverityFilter([]);
       setQuery('');
       return;
     }
@@ -209,12 +212,7 @@ export function UnifiedIssuesView({
         ? (f.sourceType as IpdIssueSourceType)
         : 'ALL',
     );
-    setSeverityFilter(
-      typeof f.severity === 'string' &&
-        (IPD_ISSUE_SEVERITIES as readonly string[]).includes(f.severity)
-        ? (f.severity as IpdIssueSeverity)
-        : 'ALL',
-    );
+    setSeverityFilter(savedChoices(f.severity, IPD_ISSUE_SEVERITIES));
     setQuery(typeof f.q === 'string' ? f.q : '');
   };
 
@@ -387,6 +385,7 @@ export function UnifiedIssuesView({
               onChangeSeverity={setSeverityFilter}
             />}
             actions={<>
+              {columns.toggle}
               <SavedViewsBar
                 scope="issues"
                 currentFilters={savedFilters}
@@ -442,6 +441,7 @@ export function UnifiedIssuesView({
           ) : null}
 
           <IpdIssuesTable
+            visible={columns.visible}
             loading={loading}
             items={rows}
             selectedIds={selectedIds}

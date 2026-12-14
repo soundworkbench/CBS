@@ -303,7 +303,10 @@ describe('part detail history', () => {
     render(<RoutedPlm />);
     const search = screen.getByRole('searchbox', { name: '搜索物料主数据' });
     fireEvent.change(search, { target: { value: '核验' } });
-    fireEvent.click(screen.getByRole('button', { name: /ROH/ }));
+    HTMLElement.prototype.scrollIntoView ??= vi.fn();
+    fireEvent.click(screen.getByRole('button', { name: '物料类型' }));
+    fireEvent.click(screen.getByRole('option', { name: /ROH/ }));
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
     await waitFor(() => expect(api.fetchPlmParts).toHaveBeenLastCalledWith(expect.objectContaining({
       q: '核验', productType: 'ROH', page: 1,
     })));
@@ -319,7 +322,7 @@ describe('part detail history', () => {
     await waitFor(() => expect(content.scrollTop).toBe(138));
     expect(screen.getByText('第 2 / 3 页')).toBeTruthy();
     expect((screen.getByRole('searchbox', { name: '搜索物料主数据' }) as HTMLInputElement).value).toBe('核验');
-    expect(screen.getByRole('button', { name: /ROH/ }).getAttribute('data-state')).toBe('active');
+    expect(screen.getByRole('button', { name: /ROH/ }).getAttribute('data-active')).toBe('true');
     expect(api.fetchPlmParts).toHaveBeenCalledTimes(count);
   });
 

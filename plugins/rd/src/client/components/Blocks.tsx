@@ -1,3 +1,4 @@
+import type { ProjectTab, DetailTab } from './projectModel';
 import { errorText } from '../api/feedback';
 import { RdSelect } from '../ui/RdSelect';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -5,7 +6,6 @@ import { useAPIClient } from '@nocobase/client';
 import type {
   PlanningBundleResponse,
   RdSnapshotResponse,
-  RoadmapItem,
 } from '../../shared/types';
 import { AccessControlProvider } from '../access-control/AccessControlContext';
 import { injectAllWorkbenchApiClients } from '../api/injectAllApiClients';
@@ -25,6 +25,7 @@ import { deferPanel } from '../deferPanel';
 const PlmView = deferPanel(() => import('../plm/PlmView').then(m => m.PlmView));
 const FlowView = deferPanel(() => import('./FlowView').then(m => m.FlowView));
 const ProductTreeView = deferPanel(() => import('./ProductTreeView').then(m => m.ProductTreeView));
+const ProjectSheet = deferPanel(() => import('./FlowDomainContainer').then(m => m.ProjectSheet));
 const ProjectsView = deferPanel(() => import('./ProjectsView').then(m => m.ProjectsView));
 const TechTreeView = deferPanel(() => import('./TechTreeView').then(m => m.TechTreeView));
 const WaistView = deferPanel(() => import('./WaistView').then(m => m.WaistView));
@@ -65,13 +66,11 @@ export function RdRoadmapBlock() {
   const { apiClient, theme } = useSyncApiAndStyles();
   const [snapshot, setSnapshot] = useState<RdSnapshotResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [projTab, setProjTab] = useState<'roadmap' | 'list'>('roadmap');
+  const [projTab, setProjTab] = useState<ProjectTab>('list');
   const [rmLevel, setRmLevel] = useState<'ALL' | '公司级'>('ALL');
-  const [ovLine, setOvLine] = useState<string>('ALL');
-  const [ovTpl, setOvTpl] = useState<'PDP' | 'ALL'>('PDP');
-  const [ovStatus, setOvStatus] = useState<'open' | 'done'>('open');
+  const [ovTpl, setOvTpl] = useState<'PDP' | 'ALL'>('ALL');
   const [ovShowTest, setOvShowTest] = useState<boolean>(false);
-  const [selectedRm, setSelectedRm] = useState<RoadmapItem | null>(null);
+  const [selectedRm, setSelectedRm] = useState<{projectId: string; tab: DetailTab; nodeKey?: string} | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -100,63 +99,25 @@ export function RdRoadmapBlock() {
               </div>
             ) : (
               <ProjectsView
-                roadmap={snapshot.roadmap}
+                today={snapshot.today} workflows={snapshot.workflows} roadmap={snapshot.roadmap}
                 projects={snapshot.projects}
                 projTab={projTab}
                 rmLevel={rmLevel}
-                ovLine={ovLine}
                 ovTpl={ovTpl}
-                ovStatus={ovStatus}
                 ovShowTest={ovShowTest}
-                isMobileCompact={false}
-                selectedRmId={selectedRm?.id ?? null}
                 onChangeProjTab={setProjTab}
                 onChangeRmLevel={setRmLevel}
-                onSelectRoadmapItem={setSelectedRm}
                 onChangeOvTpl={setOvTpl}
-                onChangeOvStatus={setOvStatus}
-                onChangeOvLine={setOvLine}
                 onChangeOvShowTest={setOvShowTest}
-                onClickProjectRow={(proj) => {
-                  const rm = snapshot.roadmap.find((r) => r.id === proj.id);
-                  if (rm) setSelectedRm(rm);
-                }}
+                onClickProjectRow={(proj, tab = 'overview', nodeKey) => setSelectedRm({ projectId: proj.id, tab, nodeKey })}
               />
             )}
           </main>
         </div>
-        <DetailSheet
-          open={Boolean(selectedRm)}
-          immediateClose={false}
-          swapKey={selectedRm ? `blk-rm-${selectedRm.id}` : 'none'}
-          title={selectedRm?.n ?? ''}
-          subtitle={
-            selectedRm
-              ? `${selectedRm.ln} · ${selectedRm.lv} · ${selectedRm.st}阶段`
-              : ''
-          }
-          body={
-            selectedRm ? (
-              <div className="cs-node-row">
-                <div className="cs-deliv-row">
-                  <span>计划发布日</span>
-                  <strong>{selectedRm.rel || '未填计划'}</strong>
-                </div>
-                <div className="cs-deliv-row">
-                  <span>PVT 试产</span>
-                  <strong>{selectedRm.pvt || '未填计划'}</strong>
-                </div>
-              </div>
-            ) : null
-          }
-          footer={
-            <a className="cs-btn cs-btn--primary" href="/rd-workbench/flow">
-              打开完整工作台 ↗
-            </a>
-          }
-          focusNodeKey={null}
-          onRequestClose={() => setSelectedRm(null)}
-        />
+        {selectedRm && snapshot && <ProjectSheet {...selectedRm} snapshot={snapshot} apiClient={apiClient}
+          onClose={() => setSelectedRm(null)} onDataChanged={async () => {
+            try { setSnapshot(await fetchRdSnapshot()); } catch (err) { setError(errorText(err, '刷新项目失败')); }
+          }} />}
       </div>
     </div>
   );

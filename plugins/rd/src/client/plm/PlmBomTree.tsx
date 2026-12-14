@@ -1,4 +1,5 @@
-import { Button } from '@soundworkbench/workbench-kit/patterns';
+import { useVisibleColumns } from '../ui/tableFilters';
+import { Button, WorkbenchFacetedFilter } from '@soundworkbench/workbench-kit/patterns';
 import { Download } from 'lucide-react';
 import { EbomTreeTools, selectTreeRows } from '../ui/EbomTree';
 import { useViewer } from '../viewer';
@@ -93,16 +94,17 @@ function bomRowKey(row: PlmBomEnrichedRow, index: number) {
 
 export function selectBomRows(
   rows: PlmBomEnrichedRow[],
-  { redlineFilter, cadTool, query }: { redlineFilter: PlmRedlineFilter; cadTool: string; query: string },
+  { redlineFilter, cadTool, query, lifecycle = [] }: { redlineFilter: PlmRedlineFilter; cadTool: string; query: string; lifecycle?: string[] },
   collapsedMap: Record<string, boolean>,
 ) {
-  const filtering = redlineFilter === 'changed' || cadTool !== 'ALL' || Boolean(query);
+  const filtering = lifecycle.length > 0 || redlineFilter === 'changed' || cadTool !== 'ALL' || Boolean(query);
   const keyed = rows.map((row, idx) => ({ row, rowKey: bomRowKey(row, idx) }));
   return selectTreeRows(keyed, ({ row }) => row.lvl,
     ({ row, rowKey }) => row.hasChildren && Boolean(collapsedMap[rowKey]),
     filtering ? ({ row }) => {
       const text = `${row.sap} ${row.part?.name ?? ''} ${row.part?.spec ?? ''} ${row.diffTxt ?? ''} ${row.plant ?? ''}`;
-      return (redlineFilter === 'all' || row.diff !== 'same') &&
+      return (!lifecycle.length || lifecycle.includes(row.part?.lifecycle || '未知')) &&
+        (redlineFilter === 'all' || row.diff !== 'same') &&
         (cadTool === 'ALL' || row.part?.tool === cadTool) && text.toLowerCase().includes(query);
     } : undefined,
   ).map(({ entry, match }) => ({ ...entry, match }));
@@ -172,6 +174,9 @@ export function PlmBomTree({
   );
   const [redlineFilter, setRedlineFilter] = useState<PlmRedlineFilter>('all');
   const [cadTool, setCadTool] = useState<(typeof CAD_FILTER_OPTIONS)[number]>('ALL');
+  const [lifecycle, setLifecycle] = useState<string[]>([]);
+  const display = useVisibleColumns({ spec: '类别与规格', qty: '单机用量', unit: '单位', rev: '版本', status: '受控状态',
+    plant: '工厂 / 工具', diff: '红线差异 / SAP 状态' });
   const [bomTreeQuery, setBomTreeQuery] = useState<string>('');
   const [collapsedMap, setCollapsedMap] = useState<Record<string, boolean>>({});
 
@@ -187,10 +192,6 @@ export function PlmBomTree({
   const partsReqSeqRef = useRef(0);
 
   const cadPill = usePillThumb(`bom-cad:${cadTool}`);
-  const partFilterPill = usePillThumb(
-    `parts-filter:${partFilter}:${viewMode}:${partsData?.facets?.sapLiveParts ?? 0}`,
-  );
-
   const bom = bomResponse?.bom ?? null;
   const canUseBom = Boolean(bom) && !bomLoading && !bomError;
   const bomDiff = bomResponse?.diffSummary ?? null;
@@ -200,6 +201,7 @@ export function PlmBomTree({
   useEffect(() => {
     setCollapsedMap({});
     setRedlineFilter('all');
+    setLifecycle([]);
     setCadTool('ALL');
   }, [bomResetKey]);
 
@@ -263,8 +265,8 @@ export function PlmBomTree({
     row.hasChildren ? [bomRowKey(row, index)] : []), [rawBomRows]);
   const levels = useMemo(() => new Set(rawBomRows.map(row => row.lvl)).size, [rawBomRows]);
 
-  const visibleBomRows = useMemo(() => selectBomRows(rawBomRows, { redlineFilter, cadTool, query }, collapsedMap),
-    [rawBomRows, redlineFilter, cadTool, query, collapsedMap]);
+  const visibleBomRows = useMemo(() => selectBomRows(rawBomRows, { redlineFilter, cadTool, query, lifecycle }, collapsedMap),
+    [rawBomRows, redlineFilter, cadTool, query, lifecycle, collapsedMap]);
 
   const toggleNode = (rowKey: string) => {
     setCollapsedMap((prev) => ({ ...prev, [rowKey]: !prev[rowKey] }));
@@ -322,7 +324,7 @@ export function PlmBomTree({
   };
 
   const activeBomTitle = bom?.productName || bomSelection.label || bomSelection.productId;
-  const canToggleTreeNodes = redlineFilter === 'all' && !query && cadTool === 'ALL';
+  const canToggleTreeNodes = !lifecycle.length && redlineFilter === 'all' && !query && cadTool === 'ALL';
 
   const showTreeActions = canToggleTreeNodes && expandableKeys.length > 0;
   const exportAction = (
@@ -346,7 +348,6 @@ export function PlmBomTree({
       partFilter={partFilter}
       visiblePartFilterOptions={visiblePartFilterOptions}
       facetCounts={facetCounts}
-      partFilterPill={partFilterPill}
       onChangePartFilter={(key) => {
         setPartFilter(key);
         setPartsPage(1);
@@ -437,12 +438,16 @@ export function PlmBomTree({
                   </Button>
                 )}
 
+                <WorkbenchFacetedFilter title="受控状态" value={lifecycle} onChange={setLifecycle}
+                  options={[...new Set(rawBomRows.map(row => row.part?.lifecycle || '未知'))].map(value => ({value, label:value}))} />
+                {display.toggle}
                 {exportAction}
               </div>
             </div>
 
             {filters}
             <PlmEbomGridTable
+              visible={display.visible}
               loading={loading}
               bomLoading={bomLoading}
               bomTitle={activeBomTitle}

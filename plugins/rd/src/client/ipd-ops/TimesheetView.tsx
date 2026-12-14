@@ -1,3 +1,5 @@
+import type { APIClientLike } from '@nocobase/client';
+import { deferPanel } from '../deferPanel';
 import { useViewer } from '../viewer';
 import { pages } from '../api/routeCache';
 import { errorText } from '../api/feedback';
@@ -42,7 +44,10 @@ export interface ProjectOption {
   projectName: string;
 }
 
+const CapacityBaselinePanel = deferPanel(() => import('../capacity-baseline/index').then(m => m.CapacityBaselinePanel));
+
 export interface TimesheetViewProps {
+  apiClient?: APIClientLike | null;
   currentUserId?: string;
   isAdmin?: boolean;
   defaultDepartment?: string;
@@ -74,6 +79,7 @@ export function TimesheetView(props: TimesheetViewProps) {
 }
 
 function UserTimesheet({
+  apiClient,
   currentUserId,
   isAdmin = false,
   defaultDepartment = '',
@@ -387,6 +393,13 @@ function UserTimesheet({
 
   return (
     <section className="rd-timesheet p-6 space-y-6" data-ipd-ops-view="timesheet">
+      <Tabs defaultValue="daily">
+        <TabsList aria-label="工时与产能" data-variant="pill">
+          <TabsTrigger value="daily">每日工时</TabsTrigger>
+          <TabsTrigger value="capacity" disabled={submitting || deleting}>产能与基线</TabsTrigger>
+        </TabsList>
+        <TabsContent value="capacity"><CapacityBaselinePanel apiClient={apiClient} /></TabsContent>
+        <TabsContent value="daily" className="space-y-6">
       <Tabs value={period} onValueChange={handlePeriodChange}>
         <TimesheetHeading title="每日工时" description="按项目记录研发工时和在途时长，申报驻场补贴。">
           <TabsList aria-label="工时周期" data-variant="pill">
@@ -476,6 +489,8 @@ function UserTimesheet({
           searchMode="always" filterMode="always" searchPlaceholder="搜索项目、部门、日期或摘要"
           emptyTitle={listData?.items.length ? '没有匹配的工时记录' : '暂无工时填报记录'} />
       </div>
+        </TabsContent>
+      </Tabs>
     </section>
   );
 }

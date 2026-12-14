@@ -64,7 +64,7 @@ describe('v2.2.65 Frontend Wiring — Routes, Sidebar, ProjectsView, FlowView Dr
     ).toBe('timesheet');
   });
 
-  it('renders ProjectsView with single primary CTA "+ 新建原生项目" and gentle semantic source dots', async () => {
+  it('renders ProjectsView with single primary CTA "+ 新建项目" and gentle semantic source dots', async () => {
     const onOpenCreateProject = vi.fn();
     const sampleProjects: RdProject[] = [
       {
@@ -111,18 +111,11 @@ describe('v2.2.65 Frontend Wiring — Routes, Sidebar, ProjectsView, FlowView Dr
           projects={sampleProjects}
           projTab="list"
           rmLevel="ALL"
-          ovLine="ALL"
           ovTpl="PDP"
-          ovStatus="open"
           ovShowTest={false}
-          isMobileCompact={false}
-          selectedRmId={null}
           onChangeProjTab={() => {}}
           onChangeRmLevel={() => {}}
-          onSelectRoadmapItem={() => {}}
           onChangeOvTpl={() => {}}
-          onChangeOvStatus={() => {}}
-          onChangeOvLine={() => {}}
           onChangeOvShowTest={() => {}}
           onClickProjectRow={() => {}}
           onOpenCreateProject={onOpenCreateProject}
@@ -133,7 +126,7 @@ describe('v2.2.65 Frontend Wiring — Routes, Sidebar, ProjectsView, FlowView Dr
     await waitFor(() => expect(container.querySelector('[data-project-source="native"]')).toBeTruthy());
     const primaryBtns = container.querySelectorAll('button.cs-btn--primary');
     expect(primaryBtns).toHaveLength(1);
-    expect(primaryBtns[0]!.textContent?.trim()).toBe('+ 新建原生项目');
+    expect(primaryBtns[0]!.textContent?.trim()).toBe('+ 新建项目');
     act(() => {
       (primaryBtns[0] as HTMLButtonElement).click();
     });
