@@ -1,4 +1,5 @@
 import React, { useLayoutEffect, useRef } from 'react';
+import { ChevronDown, ChevronRight } from 'lucide-react';
 import { Button, Collapsible, CollapsibleContent, CollapsibleTrigger, WorkbenchHoverCard } from '@soundworkbench/workbench-kit/patterns';
 import type { WorkflowNode } from '../../shared/types';
 import { attachDragPan, createRoadmapTimeline } from '../lib/ipd';
@@ -55,8 +56,10 @@ export function ProjectGantt({ rows, today, level, quarter, expansion, setExpans
     return <React.Fragment key={key}>
       <div className="rd-wbs-row" data-depth={depth}>
         <div className="rd-wbs-name" style={{ paddingInlineStart: 8 + (depth - 1) * 16 }}>
-          {children && <Button size="sm" variant="ghost" aria-label={(expanded ? '折叠 ' : '展开 ') + name}
-            aria-expanded={expanded} onClick={() => setExpansion({ ...expansion, [key]: !expanded })}>{expanded ? '▾' : '▸'}</Button>}
+          {children && <Button size="sm" variant="ghost" className="rd-wbs-toggle" aria-label={(expanded ? '折叠 ' : '展开 ') + name}
+            aria-expanded={expanded} onClick={() => setExpansion({ ...expansion, [key]: !expanded })}>
+            {expanded ? <ChevronDown size={14} aria-hidden /> : <ChevronRight size={14} aria-hidden />}
+          </Button>}
           <button type="button" className="rd-row-link" onClick={click}>{name}</button>
         </div>
         <div className="rd-wbs-track">
@@ -69,7 +72,11 @@ export function ProjectGantt({ rows, today, level, quarter, expansion, setExpans
             </WorkbenchHoverCard>}
             {gates.map(g => <WorkbenchHoverCard key={g.k} trigger={
               <button type="button" className="rd-wbs-gate" aria-label={'评审 ' + g.n}
-                onClick={() => open(row.project, 'review', g.k)}>◆</button>}>
+                onClick={() => open(row.project, 'review', g.k)}>
+                <svg className="rd-wbs-gate-icon" width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
+                  <polygon points="5,0.5 9.5,5 5,9.5 0.5,5" fill="currentColor" />
+                </svg>
+              </button>}>
               <strong>{g.n}</strong><p>{g.ef || '待排期'} · {reviewState([g]).label}</p>交付件 {g.rf}/{g.rc}
             </WorkbenchHoverCard>)}
             <span>{label}</span>{delay > 0 && <span className="rd-ai-alert">延期 {delay} 天</span>}

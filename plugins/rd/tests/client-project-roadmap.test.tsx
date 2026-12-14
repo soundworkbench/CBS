@@ -218,7 +218,7 @@ it('expands three WBS levels and keeps the same project across five stages and f
   expect(props.onClickProjectRow).toHaveBeenCalledWith(project);
   fireEvent.click(screen.getByText('L2 阶段'));
   expect(container.querySelectorAll('.rd-wbs-row')).toHaveLength(2);
-  fireEvent.click(screen.getByText('◆'));
+  fireEvent.click(screen.getByRole('button', { name: '评审 ' + gate.n }));
   expect(props.onClickProjectRow).toHaveBeenLastCalledWith(project,'review','gate');
   fireEvent.click(screen.getByText('L3 明细'));
   expect(container.querySelectorAll('.rd-wbs-row')).toHaveLength(3);
@@ -254,4 +254,179 @@ it('collapses pending projects by default and keeps the board available', async 
   expect(props.onClickProjectRow).toHaveBeenCalledExactlyOnceWith(pending);
   fireEvent.click(toggle);
   expect(container.querySelector('.rm-row')).toBeNull();
+});
+
+function selectorSpecificity(selector: string): [number, number, number] {
+  const withoutWhere = selector.replace(/:where\([^)]*\)/g, '');
+  const ids = (withoutWhere.match(/#[-\w]+/g) ?? []).length;
+  const attrs = (withoutWhere.match(/\[[^\]]+\]/g) ?? []).length;
+  const classes = (withoutWhere.match(/\.[-\w]+/g) ?? []).length;
+  const pseudoClasses = (withoutWhere.match(/:(?!:|has\(|is\(|not\()[-\w]+/g) ?? []).length;
+  const stripped = withoutWhere
+    .replace(/#[-\w]+|\[[^\]]+\]|\.[-\w]+|::?[-\w]+(\([^)]*\))?/g, ' ')
+    .replace(/[>+~]/g, ' ');
+  const elements = stripped.trim() ? stripped.trim().split(/\s+/).length : 0;
+  return [ids, attrs + classes + pseudoClasses, elements];
+}
+
+function compareSpecificity(a: [number, number, number], b: [number, number, number]): number {
+  return (a[0] - b[0]) || (a[1] - b[1]) || (a[2] - b[2]);
+}
+
+// Resolve winning CSS property across ordered <style> elements (<head> plugin styles followed by <body> shell styles)
+// using W3C specificity + source order, compensating for jsdom ignoring specificity in getComputedStyle.
+function resolveCascadedProperty(element: Element, prop: string, stylesInDomOrder: string[]): string | undefined {
+  let winner: { spec: [number, number, number]; order: number; value: string } | undefined;
+  let order = 0;
+  for (const css of stylesInDomOrder) {
+    for (const [, rawSelectors, rawBody] of css.matchAll(/([^{}@]+)\{([^{}]+)\}/g)) {
+      let declValue: string | undefined;
+      for (const decl of rawBody!.split(';')) {
+        const idx = decl.indexOf(':');
+        if (idx === -1) continue;
+        if (decl.slice(0, idx).trim().toLowerCase() === prop.toLowerCase()) {
+          declValue = decl.slice(idx + 1).trim();
+        }
+      }
+      if (declValue === undefined) continue;
+      for (const rawSel of rawSelectors!.split(',')) {
+        const sel = rawSel.trim();
+        if (!sel || sel.includes(':has(')) continue;
+        let matches = false;
+        try { matches = element.matches(sel); } catch { matches = false; }
+        if (!matches) continue;
+        const spec = selectorSpecificity(sel);
+        order += 1;
+        if (!winner || compareSpecificity(spec, winner.spec) >= 0) {
+          winner = { spec, order, value: declValue };
+        }
+      }
+    }
+  }
+  return winner?.value;
+}
+
+const POST_MOUNT_SHELL_CSS = `
+  :where(.sw-shell-root, .sw-workbench-root, .cry-ont-root, .sw-bootstrap) [data-slot="button"] { padding-inline: 16px; }
+  :where(.sw-shell-root, .sw-workbench-root, .cry-ont-root, .sw-bootstrap) [data-slot="button"][data-size="sm"] {
+    height: 32px;
+    padding-inline: 12px;
+    font-size: 12px;
+    line-height: 16px;
+    gap: 6px;
+  }
+  .sw-shell-root .sw-overlay { position: fixed; inset: 0; z-index: 30; background: var(--sw-backdrop); }
+  .sw-shell-root .sw-modal { position: fixed; inset: 0; z-index: 31; padding: 0; background: var(--sw-surface); }
+  .sw-shell-root .sw-drawer { margin: 0 0 0 auto; height: 100dvh; max-height: none; width: min(440px, 100vw); }
+`;
+
+it('renders lucide-react vector icons instead of Unicode triangles or diamonds in WBS Gantt and beats shell small-button padding', async () => {
+  const rdStyle = document.createElement('style');
+  rdStyle.textContent = SCOPED_PLUGIN_OVERRIDES_CSS;
+  document.head.appendChild(rdStyle);
+  try {
+    const props = viewProps();
+    const { container } = render(
+      <div className="sw-shell-root sw-shell-inset">
+        <style data-test-shell-css="true">{POST_MOUNT_SHELL_CSS}</style>
+        <div className="sw-workbench-root sw-rd-root cry-rd-root">
+          <ProjectsView {...props} projTab="gantt" workflows={workflows} projects={[project]} roadmap={[card]} today="2031-02-17" />
+        </div>
+      </div>,
+    );
+    await screen.findByRole('region', { name: '项目甘特图' });
+    const expandBtn = screen.getByRole('button', { name: '展开 ' + project.n });
+    expect(expandBtn.classList.contains('rd-wbs-toggle')).toBe(true);
+    expect(expandBtn.matches('.cry-rd-root .rd-wbs-name .rd-wbs-toggle')).toBe(true);
+    expect(expandBtn.getAttribute('aria-expanded')).toBe('false');
+    expect(expandBtn.textContent).not.toMatch(/[▸▾◆]/);
+    const collapsedIcon = expandBtn.querySelector('svg');
+    expect(collapsedIcon).toBeTruthy();
+    expect(collapsedIcon?.matches('.cry-rd-root .rd-wbs-name .rd-wbs-toggle svg')).toBe(true);
+    expect(collapsedIcon?.getAttribute('aria-hidden')).toBe('true');
+    expect(collapsedIcon?.getAttribute('width')).toBe('14');
+    expect(collapsedIcon?.getAttribute('height')).toBe('14');
+    expect(collapsedIcon?.classList.contains('lucide-chevron-right')).toBe(true);
+
+    // Real cascade order: <head> rd overrides followed by <body> workbench-shell + workbench-kit primitives.css.
+    const cascade = [SCOPED_PLUGIN_OVERRIDES_CSS, POST_MOUNT_SHELL_CSS];
+    expect(resolveCascadedProperty(expandBtn, 'width', cascade)).toBe('24px');
+    expect(resolveCascadedProperty(expandBtn, 'height', cascade)).toBe('24px');
+    expect(resolveCascadedProperty(expandBtn, 'padding', cascade)).toBe('0');
+    expect(resolveCascadedProperty(expandBtn, 'padding-inline', cascade)).toBe('0');
+    expect(resolveCascadedProperty(expandBtn, 'flex-shrink', cascade)).toBe('0');
+    expect(resolveCascadedProperty(collapsedIcon!, 'flex-shrink', cascade)).toBe('0');
+    expect(resolveCascadedProperty(collapsedIcon!, 'width', cascade)).toBe('14px');
+    expect(resolveCascadedProperty(collapsedIcon!, 'height', cascade)).toBe('14px');
+
+    fireEvent.click(expandBtn);
+    const collapseBtn = screen.getByRole('button', { name: '折叠 ' + project.n });
+    expect(collapseBtn.getAttribute('aria-expanded')).toBe('true');
+    expect(collapseBtn.textContent).not.toMatch(/[▸▾◆]/);
+    const expandedIcon = collapseBtn.querySelector('svg');
+    expect(expandedIcon).toBeTruthy();
+    expect(expandedIcon?.getAttribute('aria-hidden')).toBe('true');
+    expect(expandedIcon?.classList.contains('lucide-chevron-down')).toBe(true);
+
+    const gateBtn = screen.getByRole('button', { name: '评审 ' + gate.n });
+    expect(gateBtn.textContent).not.toMatch(/[▸▾◆]/);
+    const gateIcon = gateBtn.querySelector('svg');
+    expect(gateIcon).toBeTruthy();
+    expect(gateIcon?.getAttribute('aria-hidden')).toBe('true');
+    expect(gateIcon?.classList.contains('rd-wbs-gate-icon')).toBe(true);
+
+    for (const row of container.querySelectorAll('.rd-wbs-row')) {
+      expect(row.textContent).not.toMatch(/[▸▾◆]/);
+    }
+  } finally {
+    rdStyle.remove();
+  }
+});
+
+it('keeps ProjectSheet content strictly above its backdrop and shell chrome even when shell styles load later in body', async () => {
+  const rdStyle = document.createElement('style');
+  rdStyle.textContent = SCOPED_PLUGIN_OVERRIDES_CSS;
+  document.head.appendChild(rdStyle);
+  try {
+    const { container } = render(
+      <div className="sw-shell-root sw-shell-inset">
+        <style data-test-shell-css="true">{POST_MOUNT_SHELL_CSS}</style>
+        <div className="sw-workbench-root sw-rd-root cry-rd-root">
+          <ProjectSheet
+            snapshot={{ projects: [project], roadmap: [card], workflows, today: '2031-02-17', fetchedAt: '', sourceStatus: 'dev-fallback' }}
+            projectId={project.id}
+            tab="overview"
+            onClose={vi.fn()}
+            onDataChanged={vi.fn()}
+          />
+        </div>
+      </div>,
+    );
+    const overlay = container.querySelector<HTMLElement>('[data-slot="sheet-overlay"]');
+    const sheet = container.querySelector<HTMLElement>('[data-slot="sheet-content"].rd-project-sheet');
+    expect(overlay).toBeTruthy();
+    expect(sheet).toBeTruthy();
+    expect(overlay?.classList.contains('sw-overlay')).toBe(true);
+    expect(sheet?.classList.contains('sw-modal')).toBe(true);
+    expect(sheet?.classList.contains('sw-drawer')).toBe(true);
+    expect(overlay?.nextElementSibling).toBe(sheet);
+    expect(sheet?.matches('.cry-rd-root [data-slot="sheet-content"].sw-modal.sw-drawer.rd-project-sheet')).toBe(true);
+
+    // Real cascade order: <head> rd overrides followed by <body> workbench-shell styles.
+    const cascade = [SCOPED_PLUGIN_OVERRIDES_CSS, POST_MOUNT_SHELL_CSS];
+    const overlayRuleMatch = SCOPED_PLUGIN_OVERRIDES_CSS.match(
+      /(\.cry-rd-root \[data-slot="sheet-overlay"\]:has\(\+ \.rd-project-sheet\))\s*\{([^}]*)\}/,
+    );
+    expect(overlayRuleMatch).toBeTruthy();
+    const overlayZ = Number(overlayRuleMatch![2]!.match(/z-index:\s*(\d+)/)?.[1]);
+    const sheetZ = Number(resolveCascadedProperty(sheet!, 'z-index', cascade));
+    expect(overlayZ).toBe(50);
+    expect(sheetZ).toBe(51);
+    expect(sheetZ).toBeGreaterThan(overlayZ);
+    expect(resolveCascadedProperty(sheet!, 'background', cascade)).toBe('var(--card)');
+    expect(resolveCascadedProperty(sheet!, 'padding', cascade)).toBe('24px');
+    expect(resolveCascadedProperty(sheet!, 'width', cascade)).toBe('min(720px,100vw)');
+  } finally {
+    rdStyle.remove();
+  }
 });
