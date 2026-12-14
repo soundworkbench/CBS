@@ -1,3 +1,4 @@
+import { readSunsetState } from '../wave4-readiness/sunset-controls';
 import { randomBytes } from 'node:crypto';
 import type { Database } from '@nocobase/database';
 import {
@@ -144,8 +145,9 @@ export async function dispatchFeishuApprovalCard(
   // P2-1: Preflight target existence & SoD conflict before creating or sending card
   await preflightApprovalDispatchTarget(db, data.targetType, data.targetId, approverUserId);
 
+  const muted = db.getCollection('rd_workbox_audit_logs') && !(await readSunsetState(db)).flags.liveCards;
   const gate = resolveAntiDisturbDeliveryMode({
-    requestedMode: data.requestedMode ?? 'auto',
+    requestedMode: muted ? 'dry_run' : data.requestedMode ?? 'auto',
     approverUserId,
     approverOpenId: rawApproverOpenId,
     env,

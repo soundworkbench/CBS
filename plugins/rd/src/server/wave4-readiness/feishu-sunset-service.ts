@@ -1,3 +1,4 @@
+import { memberIds } from './sunset-controls';
 import { createHash } from 'node:crypto';
 import { createReadStream, lstatSync } from 'node:fs';
 import type { Database } from '@nocobase/database';
@@ -31,7 +32,7 @@ import { getOptionalModel, toPlain } from './errors';
  * - Blocks `ready_to_sunset` if ANY source is unverified OR ANY single check lacks minimum evidence.
  */
 
-const CLOSED_PROJECT_STATUSES = new Set(['done', 'closed', 'completed', '已结束', '已结项']);
+const CLOSED_PROJECT_STATUSES = new Set(['done', 'archived', 'closed', 'completed', '已结束', '已结项']);
 const COMPLETED_GATE_STATUSES = new Set(['done', 'finished', 'approved', 'passed', '已完成']);
 const ACTIVE_OR_DONE_GATE_STATUSES = new Set([
   'done',
@@ -533,7 +534,27 @@ export async function getFeishuSunsetReadiness(
         : '双轨并行收尾期（存在未达标退场阻断项，补齐后可退场）';
   }
 
+  const loginCount = await memberIds(db).then(ids => ids.size, () => null);
+  const now = new Date(Date.now() + 8 * 3600000);
+  const start = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1) - 8 * 3600000;
+  const recent = prodProjects.filter(p => {
+    const at = new Date(p.createdAt ?? p.created_at).getTime();
+    return at >= start && at <= Date.now();
+  });
+  const nativeShare = projectsRes.ok && recent.length
+    ? toPercent(recent.filter(isNativeProjectRow).length, recent.length) : null;
+  const core = checks.slice(0, 5);
   return {
+    loginCount, nativeShare, reviewProject: nativeGateNodes[0]?.project_work_item_id,
+    phases: [
+      { label: '通水电', progress: loginCount == null || !tsVerified ? null
+        : (Number(loginCount > 0) + Number(timesheetNum > 0)) * 50 },
+      { label: '原生建项', progress: projectsRes.ok ? nativeCreationRate : null },
+      { label: '场景替代', progress: core.every(c => c.dataVerified)
+        ? toPercent(core.filter(c => c.status === 'ready').length, core.length) : null },
+      { label: '存量收尾', progress: !projectsRes.ok ? null : legacyProjects.length
+        ? toPercent(legacyFeishuClosedCount, legacyProjects.length) : nativeProjects.length ? 100 : 0 },
+    ],
     overallScore: weightedScore,
     readinessLevel,
     readinessLabel,

@@ -7,6 +7,7 @@ export const INSIGHTS_SUB_TAB_LABELS = {
   recommendations: '行动建议',
   intel: '外部情报',
   escalation: '超期催办',
+  sunset: '退场指挥',
 } as const;
 
 export type InsightsSubTab = keyof typeof INSIGHTS_SUB_TAB_LABELS;

@@ -1,3 +1,4 @@
+import type { SunsetState } from '../shared/wave4-readiness/sunset';
 import { randomUUID } from 'node:crypto';
 import type { Database } from '@nocobase/database';
 import { z } from 'zod';
@@ -506,6 +507,7 @@ export async function syncMeegleToDb(
   db: Database,
   body: unknown,
   nowMs = Date.now(),
+  policy?: Pick<SunsetState['flags'], 'legacySync' | 'nativeOnly'>,
 ): Promise<{
   ok: true;
   mode: 'full' | 'workflow_patch';
@@ -531,6 +533,9 @@ export async function syncMeegleToDb(
     });
   }
 
+  if (policy && !policy.legacySync) {
+    throw new RdServiceError('SYNC_PAUSED', 409, '存量项目同步已暂停');
+  }
   const payload = parsed.data;
   const projModel = db.getCollection('rd_projects')!.model;
   const nodeModel = db.getCollection('rd_workflow_nodes')!.model;
@@ -558,6 +563,9 @@ export async function syncMeegleToDb(
           `项目 ${payload.workItemId} 为原生 IPD 项目，禁止被飞书 workflow_patch 覆盖或重置节点`,
           { workItemId: payload.workItemId },
         );
+      }
+      if (!existing && policy?.nativeOnly) {
+        throw new RdServiceError('NATIVE_ONLY', 409, '新项目须在研发工作台创建');
       }
       const existingJson = (existing?.raw_json ?? {}) as Record<string, any>;
 
@@ -679,6 +687,10 @@ export async function syncMeegleToDb(
       if (incomingIds.has(rm.id)) continue;
       incomingIds.add(rm.id);
       toProcess.push({ id: rm.id, project: null, roadmap: rm });
+    }
+
+    if (policy?.nativeOnly && [...incomingIds, ...Object.keys(payload.workflows)].some(id => !existingById.has(id))) {
+      throw new RdServiceError('NATIVE_ONLY', 409, '同步包含新外部项目，请仅同步存量项目');
     }
 
     // Remove stale seed/Meegle records not in full snapshot (NEVER delete native IPD projects
@@ -912,6 +924,7 @@ export async function completeRefreshJob(
   requestId: string,
   body: unknown,
   nowMs = Date.now(),
+  policy?: Pick<SunsetState['flags'], 'legacySync' | 'nativeOnly'>,
 ): Promise<RefreshRequestRecord | null> {
   const piiViolations = scanMeegleSyncPii(body);
   if (piiViolations.length > 0) {
@@ -958,7 +971,7 @@ export async function completeRefreshJob(
         ...(input.projectPatch ? { projectPatch: input.projectPatch } : {}),
         ...(input.roadmapPatch ? { roadmapPatch: input.roadmapPatch } : {}),
       },
-      nowMs,
+      nowMs, policy,
     );
   }
 

@@ -1,3 +1,4 @@
+import { readSunsetState } from './wave4-readiness/sunset-controls';
 import { computeWorkbenchCapabilities } from '../shared/access-control';
 import { SnapshotCache } from './snapshot-cache';
 import { catalogActions } from './part-selector/catalog';
@@ -114,13 +115,14 @@ const LOGGED_IN_ACTIONS = [
   'ipdTasksList', 'ipdTasksCreate', 'ipdTasksUpdate', 'ipdTasksDelete',
   'ipdIssuesList', 'ipdIssuesCreate', 'ipdIssuesUpdate', 'ipdIssuesTransition', 'ipdIssuesEscalateEcr',
   'ipdTimesheetList', 'ipdTimesheetCreate', 'ipdTimesheetUpdate', 'ipdTimesheetDelete', 'ipdTimesheetSummary',
+  'ipdTimesheetMonthly', 'ipdTimesheetExport', 'ipdTimesheetRemind',
   // PLM Structural Drawing Packages (vector red-stamping & sign-before-download)
   ...DRAWING_PKG_ACTION_NAMES,
   // Wave 2 (Part Master Enrichment, NPI Draft EBOM, CBB Tagging, Insights Reconciler & Quality Bulk Import)
   ...WAVE2_LOGGED_IN_ACTION_NAMES,
   // Wave 3 (Workbox, Power UX, Collab-Ops, Unified Defect Bridge, Feishu Approval, BOM Substitute & Firmware BOM)
   ...WAVE3_LOGGED_IN_ACTION_NAMES,
-  // Wave 3C + Wave 4 + Wave 4B (12 modules, 102 actions; ZERO public actions)
+  // Wave 3C + Wave 4 + Wave 4B (12 modules, 104 actions; ZERO public actions)
   ...WAVE4_LOGGED_IN_ACTION_NAMES,
   ...V2272_LOGGED_IN_ACTION_NAMES,
 ];
@@ -341,7 +343,7 @@ export class PluginRdWorkbenchServer extends Plugin {
               return;
             }
             const body = getRequestBody(ctx);
-            sendJson(ctx, await syncMeegleToDb(this.db, body));
+            sendJson(ctx, await syncMeegleToDb(this.db, body, Date.now(), (await readSunsetState(this.db)).flags));
           } catch (err) {
             handleActionError(ctx, err);
           }
@@ -414,7 +416,7 @@ export class PluginRdWorkbenchServer extends Plugin {
                 '',
             );
             const { requestId: _r, id: _i, ...rest } = body;
-            const updated = await completeRefreshJob(this.db, requestId, rest);
+            const updated = await completeRefreshJob(this.db, requestId, rest, Date.now(), (await readSunsetState(this.db)).flags);
             if (!updated) {
               sendError(ctx, 404, 'REFRESH_REQUEST_NOT_FOUND', `未找到刷新任务：${requestId}`);
             } else {
@@ -494,7 +496,7 @@ export class PluginRdWorkbenchServer extends Plugin {
     };
     const enabled = new Set<string>(LOGGED_IN_ACTIONS);
     const ipdQueries = new Set(['ipdTemplates', 'ipdProjectDetail', 'ipdTrEvaluate',
-      'ipdTasksList', 'ipdIssuesList', 'ipdTimesheetList', 'ipdTimesheetSummary']);
+      'ipdTasksList', 'ipdIssuesList', 'ipdTimesheetList', 'ipdTimesheetSummary', 'ipdTimesheetMonthly', 'ipdTimesheetExport']);
     for (const [name, handler] of Object.entries(actions)) {
       if (!enabled.has(name)) continue;
       if (name.startsWith('access') && name !== 'accessProfileMe' &&

@@ -667,7 +667,7 @@ describe('Wave 4 Lane M — Real Vault Object Integrity, seed/ Exclusion & sourc
   });
 
   it('satisfies file size limits (<600L) and unique action names', () => {
-    expect(WAVE4_READINESS_ACTION_NAMES).toHaveLength(10);
+    expect(WAVE4_READINESS_ACTION_NAMES).toHaveLength(12);
     const serverDir = path.resolve(__dirname, '../src/server/wave4-readiness');
     for (const file of fs.readdirSync(serverDir)) {
       if (!file.endsWith('.ts')) continue;
@@ -675,6 +675,118 @@ describe('Wave 4 Lane M — Real Vault Object Integrity, seed/ Exclusion & sourc
     }
     // The host-specific Windows utility has its own private companion checks.
     expect(WAVE4_READINESS_ACTION_NAMES.every(name => name.length > 0)).toBe(true);
-    expect(new Set(WAVE4_READINESS_ACTION_NAMES).size).toBe(10);
+    expect(new Set(WAVE4_READINESS_ACTION_NAMES).size).toBe(12);
+  });
+});
+
+import { createIpdOpsActions } from '../src/server/ipd-ops/actions';
+import { csvCell, monthlyAccounting, remindMissing } from '../src/server/ipd-ops/monthly-accounting';
+import { syncMeegleToDb } from '../src/server/rd-service';
+
+describe('月度核算与退场指挥', () => {
+  function setup() {
+    const row = { submitted_by_user_id: '12', project_id: 'A', project_name: '=1,"A"', hours: 2,
+      entry_date: '2031-12-01', onsite_type: 'onsite', onsite_allowance_eligible: true };
+    const fixture = createMockDb({
+      userRoles: [
+        { userId: 11, roleName: 'rd_pmo' }, { userId: 12, roleName: 'rd_member' },
+        { userId: 12, roleName: 'rd_member' }, { userId: 13, roleName: 'admin' },
+      ],
+      seedTables: {
+        rd_workbox_audit_logs: [], rd_escalation_logs: [],
+        users: [{ id: '11', feishuOpenId: 'route-A' }, { id: '13', feishuOpenId: 'route-B' }],
+        rd_ipd_timesheets: [row, { ...row, transit_hours: 1 }, { ...row, project_id: 'B', hours: 3 },
+          { ...row, submitted_by_user_id: '13', project_name: '其他项目', entry_date: '2031-12-02' },
+          { ...row, project_name: '上月', entry_date: '2031-11-30' }],
+        rd_projects: [{ work_item_id: 'A', source: 'native', createdAt: new Date() },
+          { work_item_id: 'B', source: 'meegle', createdAt: new Date() }],
+      },
+    });
+    const { db } = fixture;
+    const actions: Record<string, any> = { ...createWave4ReadinessActions(db), ...createIpdOpsActions(db) };
+    async function invoke(name: string, id?: number, body?: Record<string, unknown>) {
+      const ctx = makeCtx({ db, user: id ? { id, roles: ['admin'] } : null, body });
+      ctx.request.query = { month: '2031-12', submittedByUserId: '13' };
+      await actions[name](ctx, async () => {});
+      return ctx;
+    }
+    return { ...fixture, invoke };
+  }
+
+  it('rejects anonymous access and ignores client-supplied roles and account filters', async () => {
+    const { invoke } = setup();
+    for (const name of ['ipdTimesheetMonthly', 'ipdTimesheetExport', 'ipdTimesheetRemind',
+      'feishuSunsetReadiness', 'feishuSunsetControls', 'feishuSunsetUpdate']) {
+      expect((await invoke(name)).status, name).toBe(401);
+    }
+    for (const name of ['feishuSunsetControls', 'feishuSunsetUpdate', 'ipdTimesheetRemind']) {
+      expect((await invoke(name, 12)).status, name).toBe(403);
+    }
+    const own = await invoke('ipdTimesheetExport', 12);
+    expect(own.body).not.toContain('其他项目');
+    expect(own.body).not.toContain('上月');
+    expect(own.body).toContain('"4","1","5","1"');
+    expect(own.body).toContain('"3","0","3","0"');
+    for (const id of [11, 13]) {
+      expect((await invoke('ipdTimesheetExport', id)).body).toContain('其他项目');
+    }
+    expect((await invoke('ipdTimesheetMonthly', 12)).body.data).toMatchObject({ scope: 'self', canRemind: false });
+    expect((await invoke('feishuSunsetReadiness', 12)).body.data).toMatchObject({
+      canManage: false, loginCount: 3, nativeShare: 50, projectBreakdown: { legacyFeishuOpenCount: 1 },
+    });
+  });
+
+  it('neutralizes all formula prefixes and quotes embedded delimiters, quotes and line breaks', () => {
+    for (const prefix of ['=', '+', '-', '@', '\t', '\r', '  =']) {
+      expect(csvCell(prefix + '1,"x"')).toBe('"' + "'" + prefix + '1,""x"""');
+    }
+    expect(csvCell('a,b\nc')).toBe('"a,b\nc"');
+  });
+
+  it('restricts reminders to missing members, obeys preview, policy and deduplication across days', async () => {
+    const { db, invoke } = setup();
+    const actor = { userId: '11', name: 'PMO', roles: ['rd_pmo'], numericUserId: 11 };
+    const options = { now: new Date('2031-12-02T01:00:00Z'), transport: vi.fn().mockResolvedValue({ status: 200 }),
+      env: { RD_FEISHU_NOTIFY_LIVE: 'true', RD_FEISHU_NOTIFY_ALLOWLIST: 'route-A' } };
+    expect(await monthlyAccounting(db, actor, options)).toMatchObject({
+      coverage: 66.7, submitted: 2, expected: 3, onsiteDays: 2, missingCount: 2, live: false,
+    });
+    expect(await monthlyAccounting(db, actor, { ...options, now: new Date('2031-11-30T17:00:00Z') }))
+      .toMatchObject({ month: '2031-12', yesterday: '2031-11-30', submitted: 1, missingCount: 2 });
+    expect(await remindMissing(db, actor, { dry_run: false }, options)).toMatchObject({ sent: 0, dryRun: 2 });
+    await invoke('feishuSunsetUpdate', 11, { key: 'liveCards', enabled: true, reason: '受控提醒', version: 0 });
+    await remindMissing(db, actor, { dry_run: true }, options);
+    await remindMissing(db, actor, { dry_run: false }, { ...options, env: {} });
+    expect(options.transport).not.toHaveBeenCalled();
+    expect(await remindMissing(db, actor, { dry_run: false }, options)).toMatchObject({ sent: 1, skipped: 1 });
+    expect(await remindMissing(db, actor, { dry_run: false }, options)).toMatchObject({ sent: 0, skipped: 2 });
+    expect(options.transport).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ recipientOpenId: 'route-A' }));
+  });
+
+  it('audits every control atomically with version conflicts and rejects empty reasons', async () => {
+    const { db, invoke, tables, executedSql } = setup();
+    const initial = (await invoke('feishuSunsetControls', 13)).body.data;
+    expect(initial.version).toBe(0);
+    let version = 0;
+    for (const key of ['allLogin', 'liveCards', 'nativeOnly', 'legacySync']) {
+      const before = initial.flags[key];
+      const body = { key, enabled: !before, reason: '切换验证', version };
+      expect((await invoke('feishuSunsetUpdate', 11, { ...body, reason: ' ' })).status).toBe(400);
+      const next = (await invoke('feishuSunsetUpdate', 13, body)).body.data;
+      expect(next.flags[key]).toBe(!before);
+      expect(next.audit[0]).toMatchObject({ key, operator: '13', before, enabled: !before,
+        reason: body.reason, time: expect.any(String), version: ++version });
+      expect((await invoke('feishuSunsetUpdate', 11, body)).status).toBe(409);
+    }
+    expect(tables.get('rd_workbox_audit_logs')).toHaveLength(4);
+    expect(executedSql.some(sql => sql.includes('pg_advisory_xact_lock'))).toBe(true);
+    const full = { mode: 'full', fetchedAt: '2031-12-01T09:00:00Z', today: '2031-12-01',
+      projects: [{ id: 'NEW', n: '新项目', tpl: '开发', st: '开发', fin: 0, ln: '产品线', lv: '产品线级',
+        rt: 0, up: '2031-12-01', tst: 0, hasWf: 0, ws: null, rel: null, od: 0 }], roadmap: [], workflows: {} };
+    const { flags } = (await invoke('feishuSunsetControls', 11)).body.data;
+    await expect(syncMeegleToDb(db, full, Date.now(), flags)).rejects.toMatchObject({ code: 'SYNC_PAUSED' });
+    await expect(syncMeegleToDb(db, full, Date.now(), { ...flags, legacySync: true }))
+      .rejects.toMatchObject({ code: 'NATIVE_ONLY' });
+    expect(tables.get('rd_projects')).toHaveLength(2);
   });
 });

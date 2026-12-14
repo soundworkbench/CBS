@@ -514,7 +514,7 @@ export async function listWorkboxAuditLogs(
     ...(delegationId !== undefined ? { where: { delegation_id: delegationId } } : {}),
     order: [['id', 'DESC']],
   });
-  return rows.map((r: unknown) => {
+  return rows.filter((r: unknown) => toPlain(r).action !== 'sunset_control').map((r: unknown) => {
     const p = toPlain(r);
     return {
       id: Number(p.id),

@@ -691,3 +691,20 @@ export async function summarizeIpdTimesheets(
     byDepartment,
   };
 }
+
+// Restrict the accounting query to the requested days and the server-derived owner.
+export async function accountingEntries(db: Database, month: string, owner?: string, extraDay?: string) {
+  const days = new Date(Date.parse(month + '-01T00:00:00Z'));
+  const dates: string[] = [];
+  while (formatDateUtc(days).startsWith(month)) {
+    dates.push(formatDateUtc(days));
+    days.setUTCDate(days.getUTCDate() + 1);
+  }
+  if (extraDay && !dates.includes(extraDay)) dates.push(extraDay);
+  const rows = await getTimesheetsModel(db).findAll({
+    where: { entry_date: dates, ...(owner ? { submitted_by_user_id: owner } : {}) },
+    order: [['entry_date', 'DESC'], ['id', 'DESC']],
+  });
+  return (rows as unknown[]).map(row => mapTimesheetRow(toPlain(row)))
+    .filter(row => dates.includes(row.entryDate) && (!owner || row.submittedByUserId === owner));
+}

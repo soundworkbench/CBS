@@ -1,3 +1,4 @@
+import { canManageSunset, readSunsetState, requireManager, updateSunsetState } from './sunset-controls';
 import type { Database } from '@nocobase/database';
 import type { ActionContext } from '@nocobase/server';
 import {
@@ -45,7 +46,7 @@ export const WAVE4_READINESS_ACTION_NAMES = [
   'sapWritebackRevalidate',
   'sapWritebackApprove',
   'sapWritebackDryRun',
-  'feishuSunsetReadiness',
+  'feishuSunsetReadiness', 'feishuSunsetControls', 'feishuSunsetUpdate',
   'cadPilotList',
   'cadPilotRegister',
   'cadPilotHeartbeat',
@@ -158,7 +159,7 @@ async function queryCanonicalDbRoles(
  * Resolves the authenticated actor strictly from canonical DB roles (fail-closed).
  * NEVER reads `X-Role`, `ctx.state.currentRole`, or unverified client `user.roles`.
  */
-async function resolveTrustedWave4Actor(
+export async function resolveTrustedWave4Actor(
   ctx: ActionContext,
   db: Database,
 ): Promise<Wave4ReadinessActor> {
@@ -320,11 +321,35 @@ export function createWave4ReadinessActions(
       await next();
     },
 
+    feishuSunsetControls: async (ctx, next) => {
+      try {
+        requireManager(await resolveTrustedWave4Actor(ctx, db));
+        sendJson(ctx, await readSunsetState(db));
+      } catch (err) {
+        handleWave4ActionError(ctx, err);
+      }
+      await next();
+    },
+
+    feishuSunsetUpdate: async (ctx, next) => {
+      try {
+        const actor = await resolveTrustedWave4Actor(ctx, db);
+        requireManager(actor);
+        if (ctx.request?.method?.toUpperCase() !== 'POST') {
+          throw new Wave4ReadinessError('METHOD_NOT_ALLOWED', 405, '请使用 POST 提交');
+        }
+        sendJson(ctx, await updateSunsetState(db, actor, getRequestBody(ctx)));
+      } catch (err) {
+        handleWave4ActionError(ctx, err);
+      }
+      await next();
+    },
+
     feishuSunsetReadiness: async (ctx, next) => {
       try {
-        await resolveTrustedWave4Actor(ctx, db);
+        const actor = await resolveTrustedWave4Actor(ctx, db);
         const report = await getFeishuSunsetReadiness(db, options);
-        sendJson(ctx, report);
+        sendJson(ctx, { ...report, canManage: canManageSunset(actor) });
       } catch (err) {
         handleWave4ActionError(ctx, err);
       }

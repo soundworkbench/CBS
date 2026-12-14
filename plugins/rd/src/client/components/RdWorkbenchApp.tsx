@@ -56,6 +56,9 @@ const panels = {
 export function preloadRoute(path: string) {
   const route = readInitialRoute(undefined, { pathname: path, hash: '' });
   const panel = panels[route.nav].preload();
+  if (route.nav === 'insights' && route.queryParams?.tab === 'sunset') {
+    return Promise.all([panel, import('./InsightsView').then(m => m.preloadSunset())]);
+  }
   if (route.nav !== 'plm') return panel;
   return Promise.all([panel, import('../plm/PlmView').then(m => m.preloadPlmTab(route.plmTab))]);
 }

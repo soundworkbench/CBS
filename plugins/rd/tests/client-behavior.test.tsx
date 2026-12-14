@@ -404,13 +404,14 @@ describe('1. 4-group sidebar routing, CBB Shelf, Insights, 6 PLM sub-menus & ove
     const mainButtons = Array.from(
       container.querySelectorAll<HTMLButtonElement>('nav#sideNav .rd-nav-sublist button.ops-nav-btn'),
     );
-    expect(mainButtons).toHaveLength(18);
+    expect(mainButtons).toHaveLength(19);
     expect(container.querySelector('[data-nav-id="flow"]')).toBeNull();
     expect(mainButtons.map((b) => b.dataset.navId)).toEqual([
       'insights',
       'insights:recommendations',
       'insights:intel',
       'insights:escalation',
+      'insights:sunset',
       'projects',
       'tasks',
       'issues',
@@ -433,6 +434,7 @@ describe('1. 4-group sidebar routing, CBB Shelf, Insights, 6 PLM sub-menus & ove
       '行动建议',
       '外部情报',
       '超期催办',
+      '退场指挥',
       '研发项目',
       '研发任务',
       '问题与缺陷',
@@ -2145,7 +2147,7 @@ describe('7. v2.2.63 CbbShelfView & InsightsView interactive behavior', () => {
     });
 
     expect(container.querySelector('.ops-topbar-crumb-prefix')?.textContent).toBe('异常监控');
-    await expectTabLabels('[aria-label="异常监控子视图"] [role="tab"]', ['问题洞察', '行动建议', '外部情报', '超期催办']);
+    await expectTabLabels('[aria-label="异常监控子视图"] [role="tab"]', ['问题洞察', '行动建议', '外部情报', '超期催办', '退场指挥']);
     await act(async () => {
       container.querySelector<HTMLButtonElement>('[data-insights-subtab="recommendations"]')!.click();
     });
