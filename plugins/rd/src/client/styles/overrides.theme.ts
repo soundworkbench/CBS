@@ -8,15 +8,17 @@ const baseOverrides = `
 .cry-rd-root .rd-ai-alert { color:var(--destructive); }
 .cry-rd-root .rd-project-tabs [aria-pressed=true] { background:var(--muted); color:var(--primary); }
 .cry-rd-root .rd-wbs-row { display:grid; grid-template-columns:240px 1fr; border-bottom:1px solid var(--border); }
-.cry-rd-root .rd-wbs-name { display:flex; align-items:center; position:sticky; left:0; z-index:2; background:var(--card); border-right:1px solid var(--border); padding:5px; overflow-wrap:anywhere; }
+.cry-rd-root .rd-wbs-name { display:flex; align-items:center; gap:4px; position:sticky; left:0; z-index:2; background:var(--card); border-right:1px solid var(--border); padding:5px; overflow-wrap:anywhere; }
+.cry-rd-root .rd-wbs-toggle { display:inline-flex; align-items:center; justify-content:center; flex-shrink:0; width:24px; height:24px; padding:0; }
 .cry-rd-root .rd-wbs-track { position:relative; min-height:42px; display:flex; align-items:center; }
 .cry-rd-root .rd-wbs-span { position:absolute; display:flex; align-items:center; gap:6px; white-space:nowrap; font-size:var(--t-sm); font-variant-numeric:tabular-nums; }
 .cry-rd-root .rd-wbs-bar { height:16px; background:color-mix(in srgb,var(--primary) 25%,var(--card)); padding:0; border:0; border-radius:var(--radius); overflow:hidden; cursor:pointer; }
 .cry-rd-root .rd-wbs-bar span { display:block; height:100%; background:var(--primary); }
 .cry-rd-root [data-depth="2"] .rd-wbs-bar { height:12px; }
 .cry-rd-root [data-depth="3"] .rd-wbs-bar { height:8px; }
-.cry-rd-root .rd-wbs-gate { color:var(--primary); border:0; background:transparent; padding:0; cursor:pointer; }
-.cry-rd-root .rd-project-sheet { position:fixed; inset:0 0 0 auto; z-index:51; width:min(720px,100vw); max-width:100%; overflow-y:auto; padding:24px; background:var(--card); }
+.cry-rd-root .rd-wbs-gate { display:inline-flex; align-items:center; justify-content:center; color:var(--primary); border:0; background:transparent; padding:0; cursor:pointer; }
+.cry-rd-root [data-slot="sheet-content"].sw-modal.sw-drawer.rd-project-sheet,
+.cry-rd-root .rd-project-sheet.sw-modal { position:fixed; inset:0 0 0 auto; z-index:51; width:min(720px,100vw); max-width:100%; height:100dvh; max-height:none; margin:0 0 0 auto; overflow-y:auto; padding:24px; background:var(--card); color:var(--foreground); }
 .cry-rd-root [data-slot="sheet-overlay"]:has(+ .rd-project-sheet) { position:fixed; inset:0; z-index:50; background:color-mix(in srgb,var(--foreground) 28%,transparent); }
 .cry-rd-root .rd-project-sheet .sw-tabs { max-width:100%; overflow-x:auto; flex-wrap:nowrap; }
 

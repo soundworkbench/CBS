@@ -218,7 +218,7 @@ it('expands three WBS levels and keeps the same project across five stages and f
   expect(props.onClickProjectRow).toHaveBeenCalledWith(project);
   fireEvent.click(screen.getByText('L2 阶段'));
   expect(container.querySelectorAll('.rd-wbs-row')).toHaveLength(2);
-  fireEvent.click(screen.getByText('◆'));
+  fireEvent.click(screen.getByRole('button', { name: '评审 ' + gate.n }));
   expect(props.onClickProjectRow).toHaveBeenLastCalledWith(project,'review','gate');
   fireEvent.click(screen.getByText('L3 明细'));
   expect(container.querySelectorAll('.rd-wbs-row')).toHaveLength(3);
@@ -254,4 +254,95 @@ it('collapses pending projects by default and keeps the board available', async 
   expect(props.onClickProjectRow).toHaveBeenCalledExactlyOnceWith(pending);
   fireEvent.click(toggle);
   expect(container.querySelector('.rm-row')).toBeNull();
+});
+
+it('renders lucide-react vector icons instead of Unicode triangles or diamonds in WBS Gantt', async () => {
+  const props = viewProps();
+  const { container } = render(
+    <ProjectsView {...props} projTab="gantt" workflows={workflows} projects={[project]} roadmap={[card]} today="2031-02-17" />,
+  );
+  await screen.findByRole('region', { name: '项目甘特图' });
+  const expandBtn = screen.getByRole('button', { name: '展开 ' + project.n });
+  expect(expandBtn.classList.contains('rd-wbs-toggle')).toBe(true);
+  expect(expandBtn.getAttribute('aria-expanded')).toBe('false');
+  expect(expandBtn.textContent).not.toMatch(/[▸▾◆]/);
+  const collapsedIcon = expandBtn.querySelector('svg');
+  expect(collapsedIcon).toBeTruthy();
+  expect(collapsedIcon?.getAttribute('aria-hidden')).toBe('true');
+  expect(collapsedIcon?.getAttribute('width')).toBe('14');
+  expect(collapsedIcon?.getAttribute('height')).toBe('14');
+  expect(collapsedIcon?.classList.contains('lucide-chevron-right')).toBe(true);
+
+  fireEvent.click(expandBtn);
+  const collapseBtn = screen.getByRole('button', { name: '折叠 ' + project.n });
+  expect(collapseBtn.getAttribute('aria-expanded')).toBe('true');
+  expect(collapseBtn.textContent).not.toMatch(/[▸▾◆]/);
+  const expandedIcon = collapseBtn.querySelector('svg');
+  expect(expandedIcon).toBeTruthy();
+  expect(expandedIcon?.getAttribute('aria-hidden')).toBe('true');
+  expect(expandedIcon?.classList.contains('lucide-chevron-down')).toBe(true);
+
+  const gateBtn = screen.getByRole('button', { name: '评审 ' + gate.n });
+  expect(gateBtn.textContent).not.toMatch(/[▸▾◆]/);
+  const gateIcon = gateBtn.querySelector('svg');
+  expect(gateIcon).toBeTruthy();
+  expect(gateIcon?.getAttribute('aria-hidden')).toBe('true');
+  expect(gateIcon?.classList.contains('rd-wbs-gate-icon')).toBe(true);
+
+  for (const row of container.querySelectorAll('.rd-wbs-row')) {
+    expect(row.textContent).not.toMatch(/[▸▾◆]/);
+  }
+});
+
+it('keeps ProjectSheet content strictly above its backdrop and shell chrome even when shell styles load later in body', async () => {
+  const rdStyle = document.createElement('style');
+  rdStyle.textContent = SCOPED_PLUGIN_OVERRIDES_CSS;
+  document.head.appendChild(rdStyle);
+  try {
+    const { container } = render(
+      <div className="sw-shell-root sw-shell-inset">
+        <div className="sw-workbench-root sw-rd-root cry-rd-root">
+          <ProjectSheet
+            snapshot={{ projects: [project], roadmap: [card], workflows, today: '2031-02-17', fetchedAt: '', sourceStatus: 'dev-fallback' }}
+            projectId={project.id}
+            tab="overview"
+            onClose={vi.fn()}
+            onDataChanged={vi.fn()}
+          />
+        </div>
+      </div>,
+    );
+    const overlay = container.querySelector<HTMLElement>('[data-slot="sheet-overlay"]');
+    const sheet = container.querySelector<HTMLElement>('[data-slot="sheet-content"].rd-project-sheet');
+    expect(overlay).toBeTruthy();
+    expect(sheet).toBeTruthy();
+    expect(overlay?.classList.contains('sw-overlay')).toBe(true);
+    expect(sheet?.classList.contains('sw-modal')).toBe(true);
+    expect(sheet?.classList.contains('sw-drawer')).toBe(true);
+    expect(overlay?.nextElementSibling).toBe(sheet);
+    expect(sheet?.matches('.cry-rd-root [data-slot="sheet-content"].sw-modal.sw-drawer.rd-project-sheet')).toBe(true);
+
+    // Verify rule specificity beats .sw-shell-root .sw-modal / .sw-drawer (0,2,0) even when shell <style> is in <body>.
+    const sheetRuleMatch = SCOPED_PLUGIN_OVERRIDES_CSS.match(
+      /(\.cry-rd-root \[data-slot="sheet-content"\]\.sw-modal\.sw-drawer\.rd-project-sheet[^{]*)\{([^}]*)\}/,
+    );
+    const overlayRuleMatch = SCOPED_PLUGIN_OVERRIDES_CSS.match(
+      /(\.cry-rd-root \[data-slot="sheet-overlay"\]:has\(\+ \.rd-project-sheet\))\s*\{([^}]*)\}/,
+    );
+    expect(sheetRuleMatch).toBeTruthy();
+    expect(overlayRuleMatch).toBeTruthy();
+    const sheetZ = Number(sheetRuleMatch![2]!.match(/z-index:\s*(\d+)/)?.[1]);
+    const overlayZ = Number(overlayRuleMatch![2]!.match(/z-index:\s*(\d+)/)?.[1]);
+    expect(overlayZ).toBe(50);
+    expect(sheetZ).toBe(51);
+    expect(sheetZ).toBeGreaterThan(overlayZ);
+    expect(sheetRuleMatch![2]).toContain('background:var(--card)');
+    expect(sheetRuleMatch![2]).toContain('padding:24px');
+
+    const sheetStyle = window.getComputedStyle(sheet!);
+    expect(Number(sheetStyle.zIndex)).toBe(51);
+    expect(sheetStyle.padding).toBe('24px');
+  } finally {
+    rdStyle.remove();
+  }
 });
