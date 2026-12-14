@@ -463,7 +463,8 @@ export async function ensureRdPmoRoleExists(
 ): Promise<{ ensured: boolean; created: boolean }> {
   const rolesCol = db?.getCollection?.('roles');
   if (rolesCol?.model && typeof rolesCol.model.findOne === 'function') {
-    const existing = await rolesCol.model.findOne({ where: { name: RD_PMO_ROLE_SEED.name } });
+    const findRole = () => rolesCol.model.findOne({ where: { name: RD_PMO_ROLE_SEED.name } });
+    const existing = await findRole();
     if (existing) {
       return { ensured: true, created: false };
     }
@@ -473,7 +474,7 @@ export async function ensureRdPmoRoleExists(
         logger?.info?.('[@soundworkbench/plugin-rd] Idempotently created missing role: rd_pmo');
         return { ensured: true, created: true };
       } catch (err) {
-        if (isDuplicateRoleError(err)) {
+        if (isDuplicateRoleError(err) && await findRole()) {
           return { ensured: true, created: false };
         }
         throw err;
@@ -485,7 +486,8 @@ export async function ensureRdPmoRoleExists(
     try {
       const repo = db.getRepository('roles');
       if (repo && typeof repo.findOne === 'function') {
-        const existing = await repo.findOne({ filter: { name: RD_PMO_ROLE_SEED.name } });
+        const findRole = () => repo.findOne({ filter: { name: RD_PMO_ROLE_SEED.name } });
+        const existing = await findRole();
         if (existing) {
           return { ensured: true, created: false };
         }
@@ -495,7 +497,7 @@ export async function ensureRdPmoRoleExists(
             logger?.info?.('[@soundworkbench/plugin-rd] Idempotently created missing role: rd_pmo');
             return { ensured: true, created: true };
           } catch (err) {
-            if (isDuplicateRoleError(err)) {
+            if (isDuplicateRoleError(err) && await findRole()) {
               return { ensured: true, created: false };
             }
             throw err;

@@ -57,6 +57,20 @@ function buildTokenCacheKey(appId: string, appSecret: string): string {
   return `${appId}:${secretDigest}`;
 }
 
+interface FeishuResponse {
+  code?: unknown;
+  tenant_access_token?: unknown;
+  expire?: unknown;
+  data?: { message_id?: unknown };
+}
+
+export async function confirmFeishuResponse(res: Response): Promise<FeishuResponse> {
+  if (!res.ok) throw new Error(`Feishu API returned HTTP ${res.status}`);
+  const json: FeishuResponse | null = await res.json().catch(() => null);
+  if (json?.code !== 0) throw new Error('Feishu API did not confirm success');
+  return json;
+}
+
 export interface ResolveFeishuTokenOptions {
   fetchFn?: typeof fetch;
   nowMs?: number;
@@ -100,15 +114,9 @@ export async function resolveFeishuTenantAccessToken(
       app_secret: appSecret,
     }),
   });
-  if (!res.ok) {
-    throw new Error(`Feishu tenant_access_token request failed with HTTP ${res.status}`);
-  }
-  const json = (await res.json().catch(() => ({}))) as Record<string, unknown>;
-  const code = typeof json.code === 'number' ? json.code : 0;
+  const json = await confirmFeishuResponse(res);
   const token = typeof json.tenant_access_token === 'string' ? json.tenant_access_token.trim() : '';
-  if (code !== 0 || !token) {
-    throw new Error(`Feishu tenant_access_token response invalid (code=${code})`);
-  }
+  if (!token) throw new Error('Feishu tenant_access_token response invalid');
 
   const expireSecRaw = Number(json.expire);
   const expireSec =
@@ -164,13 +172,7 @@ export async function sendFeishuDirectCard(
       content: JSON.stringify(params.card),
     }),
   });
-  if (!res.ok) {
-    throw new Error(`Feishu IM API returned HTTP ${res.status}`);
-  }
-  const json = (await res.json().catch(() => ({}))) as Record<string, any>;
-  if (typeof json.code === 'number' && json.code !== 0) {
-    throw new Error(`Feishu IM API rejected message (code=${json.code})`);
-  }
+  const json = await confirmFeishuResponse(res);
   return {
     messageId: typeof json?.data?.message_id === 'string' ? json.data.message_id : undefined,
     status: res.status,
@@ -344,174 +346,103 @@ function toPlainRecord(row: unknown): Record<string, any> {
     : { ...(row as Record<string, any>) };
 }
 
-export interface ResolvedFeishuDbUser {
-  userId: string;
-  displayName: string;
-  matchedBy: 'users_open_id' | 'users_union_id' | 'authenticators' | 'user_id';
-}
+const bindingColumns = {
+  open_id: ['feishuOpenId', 'feishu_open_id', 'open_id', 'openId'],
+  union_id: ['feishuUnionId', 'feishu_union_id', 'union_id', 'unionId'],
+  // Feishu tenant user_id is not the local primary key.
+  user_id: ['feishuUserId', 'feishu_user_id'],
+} as const;
 
-function extractUserDisplayName(plain: Record<string, any>, fallbackUserId: string): string {
-  const candidates = [plain.nickname, plain.username];
-  for (const c of candidates) {
-    if (typeof c === 'string' && c.trim()) return c.trim();
-  }
-  return `用户#${fallbackUserId}`;
-}
+type ExternalId = keyof typeof bindingColumns;
+type CallbackActor =
+  | { ok: true; userId: string; displayName: string; openId?: string; unionId?: string }
+  | { ok: false; code: 'ACTOR_NOT_FOUND' | 'ACTOR_IDENTITY_CONFLICT'; message: string };
 
-async function findUserByColumnCandidates(
-  usersCol: any,
-  columnNames: readonly string[],
-  value: string,
-): Promise<Record<string, any> | null> {
-  if (!usersCol?.model || typeof usersCol.model.findOne !== 'function') return null;
-  const rawAttrs = usersCol.model.rawAttributes as Record<string, unknown> | undefined;
-  const searchableCols = rawAttrs
-    ? columnNames.filter((col) => Object.prototype.hasOwnProperty.call(rawAttrs, col))
-    : columnNames;
-
-  for (const col of searchableCols) {
-    try {
-      const row = await usersCol.model.findOne({ where: { [col]: value } });
-      if (row) return toPlainRecord(row);
-    } catch {
-      // Ignore missing column errors and continue trying next candidate
+async function findBoundAccounts(db: Database, kind: ExternalId, value: string): Promise<Set<string>> {
+  const users = db.getCollection('users')?.model;
+  const ids = new Set<string>();
+  if (users?.findAll) {
+    for (const column of bindingColumns[kind]) {
+      if (users.rawAttributes && !Object.hasOwn(users.rawAttributes, column)) continue;
+      const rows = await users.findAll({ where: { [column]: value }, attributes: ['id'], limit: 2 });
+      for (const row of rows) {
+        const id = String(toPlainRecord(row).id ?? '').trim();
+        if (id) ids.add(id);
+      }
     }
   }
-  return null;
+
+  // An unrelated identity provider can issue the same uuid. Only trust Feishu bindings.
+  const auth = db.getCollection('usersAuthenticators')?.model;
+  if (auth?.findAll) {
+    const rows = await auth.findAll({ where: { uuid: value } });
+    for (const row of rows) {
+      const binding = toPlainRecord(row);
+      const provider = String(binding.authenticator ?? binding.authenticatorName ?? '').toLowerCase();
+      if (provider !== 'feishu' && provider !== 'lark') continue;
+      const id = String(binding.userId ?? binding.user_id ?? '').trim();
+      if (id) ids.add(id);
+    }
+  }
+  return ids;
 }
 
-async function findUserIdViaAuthenticators(
+/** Reconcile only claims from the signed request. A session can constrain, never supply, the actor. */
+export async function resolveFeishuCallbackActor(
   db: Database,
-  identifiers: readonly string[],
-): Promise<string | null> {
-  if (identifiers.length === 0) return null;
-  const authCol = db?.getCollection?.('usersAuthenticators');
-  if (authCol?.model && typeof authCol.model.findOne === 'function') {
-    for (const uuid of identifiers) {
-      try {
-        const row = await authCol.model.findOne({ where: { uuid } });
-        if (row) {
-          const plain = toPlainRecord(row);
-          const uid = String(plain.userId ?? plain.user_id ?? '').trim();
-          if (uid) return uid;
-        }
-      } catch {
-        // Ignore query error and continue
-      }
-    }
-  } else if (typeof db?.getRepository === 'function') {
-    try {
-      const repo = db.getRepository('usersAuthenticators');
-      if (repo && typeof repo.findOne === 'function') {
-        for (const uuid of identifiers) {
-          const row = await repo.findOne({ filter: { uuid } });
-          if (row) {
-            const plain = toPlainRecord(row);
-            const uid = String(plain.userId ?? plain.user_id ?? '').trim();
-            if (uid) return uid;
-          }
-        }
-      }
-    } catch {
-      // Ignore
-    }
+  body: Record<string, any>,
+  sessionUserId?: string,
+): Promise<CallbackActor> {
+  const missing = { ok: false, code: 'ACTOR_NOT_FOUND', message: '飞书回调操作人未绑定有效的研发工作台账号' } as const;
+  const conflict = { ok: false, code: 'ACTOR_IDENTITY_CONFLICT', message: '飞书回调操作人标识与数据库用户映射不一致' } as const;
+  const operators = [body.event?.operator, body.operator, body];
+  const localIds = new Set<string>();
+  for (const claim of [body.actorUserId, body.event?.operatorUserId, ...operators.map(op => op?.operatorUserId)]) {
+    if (claim == null) continue;
+    if (typeof claim !== 'string' && !Number.isSafeInteger(claim)) return conflict;
+    const local = String(claim).trim();
+    if (!local) return conflict;
+    localIds.add(local);
   }
-  return null;
-}
 
-/**
- * Maps a verified Feishu callback operator (`open_id` / `union_id`) to a trusted NocoBase `users.id`
- * strictly via server-side database tables (`users` / `usersAuthenticators`).
- */
-export async function resolveNocoBaseUserByFeishuIdentity(
-  db: Database,
-  identity: { openId?: string | null; unionId?: string | null; userId?: string | null },
-): Promise<ResolvedFeishuDbUser | null> {
-  const openId = typeof identity.openId === 'string' ? identity.openId.trim() : '';
-  const unionId = typeof identity.unionId === 'string' ? identity.unionId.trim() : '';
-  const explicitUserId = typeof identity.userId === 'string' ? identity.userId.trim() : '';
-  const usersCol = db?.getCollection?.('users');
-
-  if (openId && usersCol) {
-    const row = await findUserByColumnCandidates(
-      usersCol,
-      ['feishuOpenId', 'feishu_open_id', 'open_id', 'openId'],
-      openId,
-    );
-    if (row && row.id !== undefined && row.id !== null) {
-      const uid = String(row.id).trim();
-      if (uid) {
-        return {
-          userId: uid,
-          displayName: extractUserDisplayName(row, uid),
-          matchedBy: 'users_open_id',
-        };
-      }
+  const external: Partial<Record<ExternalId, string>> = {};
+  const aliases = { open_id: body.actorOpenId, union_id: body.actorUnionId, user_id: undefined };
+  for (const kind of Object.keys(bindingColumns) as ExternalId[]) {
+    for (const claim of [aliases[kind], ...operators.map(op => op?.[kind])]) {
+      if (claim == null) continue;
+      if (typeof claim !== 'string' || !claim.trim() || claim.length > 120) return missing;
+      if (external[kind] && external[kind] !== claim.trim()) return conflict;
+      external[kind] = claim.trim();
     }
   }
 
-  if (unionId && usersCol) {
-    const row = await findUserByColumnCandidates(
-      usersCol,
-      ['feishuUnionId', 'feishu_union_id', 'union_id', 'unionId'],
-      unionId,
-    );
-    if (row && row.id !== undefined && row.id !== null) {
-      const uid = String(row.id).trim();
-      if (uid) {
-        return {
-          userId: uid,
-          displayName: extractUserDisplayName(row, uid),
-          matchedBy: 'users_union_id',
-        };
-      }
+  // Native card clicks need a Feishu binding, even when a gateway supplied a local claim.
+  const kinds = Object.keys(external) as ExternalId[];
+  if (!kinds.length && (body.event || body.action?.value)) return missing;
+  try {
+    for (const kind of kinds) {
+      const ids = await findBoundAccounts(db, kind, external[kind]!);
+      if (!ids.size) return missing;
+      for (const id of ids) localIds.add(id);
+      if (localIds.size > 1) return conflict;
     }
-  }
-
-  const authUid = await findUserIdViaAuthenticators(
-    db,
-    [openId, unionId].filter(Boolean),
-  );
-  if (authUid) {
-    let displayName = `用户#${authUid}`;
-    if (usersCol?.model && typeof usersCol.model.findOne === 'function') {
-      const numId = Number(authUid);
-      const candidates: Array<string | number> =
-        Number.isSafeInteger(numId) && String(numId) === authUid ? [authUid, numId] : [authUid];
-      for (const cid of candidates) {
-        const uRow = await usersCol.model.findOne({ where: { id: cid } });
-        if (uRow) {
-          displayName = extractUserDisplayName(toPlainRecord(uRow), authUid);
-          break;
-        }
-      }
-    }
+    if (!localIds.size) return missing;
+    if (sessionUserId) localIds.add(sessionUserId);
+    if (localIds.size !== 1) return conflict;
+    const [userId] = localIds;
+    const numericId = Number(userId);
+    const id = Number.isSafeInteger(numericId) && String(numericId) === userId ? numericId : userId;
+    const user = await db.getCollection('users')?.model?.findOne({ where: { id } });
+    if (!user) return missing;
+    const plain = toPlainRecord(user);
+    if (String(plain.id) !== userId) return missing;
+    const displayName = [plain.nickname, plain.username].find(v => typeof v === 'string' && v.trim());
     return {
-      userId: authUid,
-      displayName,
-      matchedBy: 'authenticators',
+      ok: true, userId, displayName: displayName?.trim() || `用户#${userId}`,
+      openId: external.open_id, unionId: external.union_id,
     };
+  } catch {
+    // A partial result cannot prove that all supplied identifiers agree.
+    return missing;
   }
-
-  if (explicitUserId && usersCol?.model && typeof usersCol.model.findOne === 'function') {
-    const numId = Number(explicitUserId);
-    const candidates: Array<string | number> =
-      Number.isSafeInteger(numId) && String(numId) === explicitUserId
-        ? [explicitUserId, numId]
-        : [explicitUserId];
-    for (const cid of candidates) {
-      const uRow = await usersCol.model.findOne({ where: { id: cid } });
-      if (uRow) {
-        const plain = toPlainRecord(uRow);
-        const uid = String(plain.id ?? explicitUserId).trim();
-        return {
-          userId: uid,
-          displayName: extractUserDisplayName(plain, uid),
-          matchedBy: 'user_id',
-        };
-      }
-    }
-  }
-
-  return null;
 }

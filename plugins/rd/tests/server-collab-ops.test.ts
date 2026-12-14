@@ -140,6 +140,24 @@ function createInMemoryCollabDb(options: {
   return db;
 }
 
+async function seedLiveCards(db: ReturnType<typeof createInMemoryCollabDb>, enabled = true) {
+  db.collection({ name: 'rd_workbox_audit_logs', fields: [] });
+  await db.getCollection('rd_workbox_audit_logs').model.create({
+    action: 'sunset_control',
+    actor_user_id: 303,
+    actor_name: 'PDT经理',
+    created_at: new Date('2026-12-10T07:00:00.000Z'),
+    detail_json: {
+      key: 'liveCards',
+      enabled,
+      reason: 'unit-test-live-cards',
+      version: 1,
+      before: false,
+      flags: { allLogin: false, liveCards: enabled, nativeOnly: false, legacySync: true },
+    },
+  });
+}
+
 function makeActionCtx(params: {
   db: any;
   user?: Record<string, any> | null;
@@ -250,6 +268,7 @@ describe('P0 Night-Mode Anti-Disturbance Feishu Dispatch Guard', () => {
 
   it('treats empty allowlist under LIVE=true as dry_run and blocks non-allowlist recipients 100%', async () => {
     const db = createInMemoryCollabDb();
+    await seedLiveCards(db);
     const transport = vi.fn(async () => ({ messageId: 'om_2', status: 200 }));
 
     // LIVE=true with NO allowlist => dry_run
@@ -259,6 +278,14 @@ describe('P0 Night-Mode Anti-Disturbance Feishu Dispatch Guard', () => {
     });
     expect(noList.deliveryMode).toBe('dry_run');
     expect(noList.shouldTransmit).toBe(false);
+    const direct = decideFeishuDeliveryMode({
+      recipientOpenId: 'ou_policy_test',
+      env: {
+        RD_FEISHU_NOTIFY_LIVE: 'true', RD_FEISHU_ALLOW_ALL: 'true',
+        RD_FEISHU_WEBHOOK_URL: 'https://messages.example.org/test', RD_FEISHU_TENANT_ACCESS_TOKEN: 'test-token',
+      },
+    });
+    expect(direct).toMatchObject({ deliveryMode: 'dry_run', shouldTransmit: false });
 
     // LIVE=true with explicit allowlist => allowlist hits sent, others 100% blocked
     const envWithList = {
@@ -362,21 +389,7 @@ describe('Comments Service, XSS/Length, Zero-PII & Retract ACL', () => {
 
   it('creates comments with @mention dedupe, Feishu deep-link preview, chronological paging, and retract ACL', async () => {
     const db = createInMemoryCollabDb();
-    db.collection({ name: 'rd_workbox_audit_logs', fields: [] });
-    await db.getCollection('rd_workbox_audit_logs').model.create({
-      action: 'sunset_control',
-      actor_user_id: 303,
-      actor_name: 'PDT经理',
-      created_at: new Date('2026-12-10T07:00:00.000Z'),
-      detail_json: {
-        key: 'liveCards',
-        enabled: true,
-        reason: 'unit-test-live-cards',
-        version: 1,
-        before: false,
-        flags: { allLogin: false, liveCards: true, nativeOnly: false, legacySync: true },
-      },
-    });
+    await seedLiveCards(db);
     const transport = vi.fn(async () => ({ messageId: 'om_3', status: 200 }));
     const actorA = { userId: '101', name: '硬件工程师', roles: ['rd_member'] };
     const actorB = { userId: '202', name: '测试负责人', roles: ['rd_member'] };
@@ -508,8 +521,31 @@ describe('Overdue Escalation Scanner, Idempotency (23505) & Single-Flight Lock',
     resetEscalationScanStateForTests();
   });
 
+  it.each(['missing', 'disabled', 'unreadable', 'no transport'])(
+    'keeps an allowlisted escalation in dry_run with %s', async (condition) => {
+      const db = createInMemoryCollabDb();
+      if (condition !== 'missing') await seedLiveCards(db, condition !== 'disabled');
+      if (condition === 'unreadable') {
+        db.getCollection('rd_workbox_audit_logs').model.findAll = vi.fn().mockRejectedValue(new Error('offline'));
+      }
+      db._rows('rd_tasks').push({
+        id: 1, task_code: 'T-POLICY', title: '策略验证', status: 'in_progress', due_date: '2026-12-08',
+        assignee_name: '工程师', assignee_open_id: 'ou_policy_test',
+      });
+      const transport = vi.fn().mockResolvedValue({ status: 200 });
+      const result = await runEscalationScan(db, { dryRun: false, asOfDate: '2026-12-10' }, {
+        env: { RD_FEISHU_NOTIFY_LIVE: 'true', RD_FEISHU_NOTIFY_ALLOWLIST: 'ou_policy_test' },
+        transport: condition === 'no transport' ? undefined : transport,
+      });
+      expect(result.dispatches).toMatchObject([{ deliveryMode: 'dry_run', sent: false }]);
+      expect(db._rows('rd_escalation_logs')[0].delivery_mode).toBe('dry_run');
+      expect(transport).not.toHaveBeenCalled();
+    },
+  );
+
   it('scans all 4 domains, classifies L1/L2/L3 accurately, and deduplicates same-day reruns', async () => {
     const db = createInMemoryCollabDb();
+    await seedLiveCards(db);
     const transport = vi.fn(async () => ({ messageId: 'om_escal', status: 200 }));
 
     // 1. rd_tasks: L1_soon (in 2 days), L2_overdue (2 days late), L3_manager (5 days late), closed (ignored), far future (ignored)
@@ -583,6 +619,7 @@ describe('Overdue Escalation Scanner, Idempotency (23505) & Single-Flight Lock',
     const db = createInMemoryCollabDb({
       simulate23505OnDedupeKeys: new Set(['2026-12-10:task:T-RACE:L2_overdue']),
     });
+    await seedLiveCards(db);
     const transport = vi.fn(async () => ({ messageId: 'om_race', status: 200 }));
     db._rows('rd_tasks').push({
       id: 1,

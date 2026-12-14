@@ -1,8 +1,8 @@
-import { readSunsetState } from '../wave4-readiness/sunset-controls';
+import { liveCardsEnabled } from '../wave4-readiness/sunset-controls';
 import { randomBytes } from 'node:crypto';
 import type { Database } from '@nocobase/database';
 import {
-  hasFeishuAppDirectAuth,
+  confirmFeishuResponse,
   sendFeishuDirectCard,
 } from '../collab-ops/feishu-open-client';
 import {
@@ -151,15 +151,8 @@ export async function dispatchFeishuApprovalCard(
   // P2-1: Preflight target existence & SoD conflict before creating or sending card
   await preflightApprovalDispatchTarget(db, data.targetType, data.targetId, approverUserId);
 
-  // Fail-Closed: when audit table is unavailable or unreadable, mute live outbound
-  let muted = true;
-  try {
-    muted = !(await readSunsetState(db)).flags.liveCards;
-  } catch {
-    muted = true;
-  }
   const gate = resolveAntiDisturbDeliveryMode({
-    requestedMode: muted ? 'dry_run' : data.requestedMode ?? 'auto',
+    requestedMode: (await liveCardsEnabled(db)) ? data.requestedMode ?? 'auto' : 'dry_run',
     approverUserId,
     approverOpenId: rawApproverOpenId,
     env,
@@ -205,7 +198,7 @@ export async function dispatchFeishuApprovalCard(
   if (gate.shouldPost) {
     const webhookUrl = (env.RD_FEISHU_WEBHOOK_URL ?? '').trim();
     const doFetch = options.fetchFn ?? fetch;
-    const useDirectIm = Boolean(rawApproverOpenId) && hasFeishuAppDirectAuth(env);
+    const useDirectIm = gate.channel === 'im_direct';
     try {
       if (useDirectIm && rawApproverOpenId) {
         await sendFeishuDirectCard({
@@ -216,28 +209,13 @@ export async function dispatchFeishuApprovalCard(
           nowMs,
         });
         delivered = true;
-      } else {
+      } else if (gate.channel === 'webhook' && webhookUrl) {
         const resp = await doFetch(webhookUrl, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ msg_type: 'interactive', card: cardPreview }),
         });
-        if (!resp.ok) {
-          await cardCol.model.update(
-            {
-              status: 'cancelled',
-              decision_comment: `飞书 Webhook 投递失败（HTTP ${resp.status}）`,
-              updated_at: new Date(nowMs),
-            },
-            { where: { id: created.id } },
-          );
-          throw new DefectFeishuError(
-            'FEISHU_WEBHOOK_FAILED',
-            502,
-            `飞书审批卡片投递失败（HTTP ${resp.status}）`,
-            { httpStatus: resp.status },
-          );
-        }
+        await confirmFeishuResponse(resp);
         delivered = true;
       }
     } catch (err) {
@@ -494,9 +472,12 @@ export async function handleFeishuApprovalCallback(
         { expectedApproverUserId: card.approverUserId, actorUserId: actorUid },
       );
     }
-    if (card.approverOpenId) {
-      const candidateOpenId = payload.actorOpenId?.trim() ?? '';
-      if (!candidateOpenId || !timingSafeRoutingKeyEqual(card.approverOpenId, candidateOpenId, routingSalt)) {
+    const routingHash = card.approverOpenId;
+    if (routingHash) {
+      const matchesRoute = [payload.actorOpenId, payload.actorUnionId].some(
+        id => id && !id.startsWith(HASHED_ROUTING_PREFIX) && timingSafeRoutingKeyEqual(routingHash, id, routingSalt),
+      );
+      if (!matchesRoute) {
         throw new DefectFeishuError(
           'APPROVER_MISMATCH',
           403,

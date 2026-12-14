@@ -1,4 +1,3 @@
-import { readSunsetState } from '../wave4-readiness/sunset-controls';
 import type { Database } from '@nocobase/database';
 import {
   buildEntityDeepLink,
@@ -308,15 +307,6 @@ export async function createComment(
   });
 
   const dispatches: FeishuDispatchOutcome[] = [];
-  let muted = true;
-  if (mentions.length > 0) {
-    try {
-      muted = !(await readSunsetState(db)).flags.liveCards;
-    } catch {
-      // Fail-Closed: when audit table is unavailable or unreadable, block live outbound
-      muted = true;
-    }
-  }
   for (let i = 0; i < mentions.length; i++) {
     const mention = mentions[i]!;
     const card = buildMentionFeishuCard({
@@ -341,7 +331,7 @@ export async function createComment(
         recipientOpenId: mention.feishuOpenId,
         deepLink,
         card,
-        dryRun: muted || input.dryRun,
+        dryRun: input.dryRun,
         metadata: {
           kind: 'comment_mention',
           commentId: comment.id,

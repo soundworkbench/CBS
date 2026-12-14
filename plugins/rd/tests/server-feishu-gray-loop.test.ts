@@ -13,6 +13,7 @@ import {
   buildFeishuImMessagesUrl,
   resetFeishuTokenCacheForTests,
   resolveFeishuTenantAccessToken,
+  sendFeishuDirectCard,
 } from '../src/server/collab-ops/feishu-open-client';
 import { createDefectFeishuActions } from '../src/server/defect-feishu/actions';
 import {
@@ -295,6 +296,11 @@ describe('Feishu Gray Stage-1 Closure (5 Blockers + Audit Fail-Closed + Role Par
     await ipdActions.ipdFeishuCardSend(anonSend, async () => {});
     expect(anonSend.status).toBe(401);
 
+    const anonDispatch = makeCtx({ db, user: null });
+    await wave3.feishuApprovalDispatch(anonDispatch, async () => {});
+    expect(anonDispatch.status).toBe(401);
+    expect(db._rows('rd_feishu_approval_cards')).toHaveLength(1);
+
     const memberSend = makeCtx({
       db,
       user: { id: 12, nickname: '研发成员' },
@@ -383,7 +389,68 @@ describe('Feishu Gray Stage-1 Closure (5 Blockers + Audit Fail-Closed + Role Par
     const memberCtrlCtx = makeCtx({ db, user: { id: 12 }, method: 'GET' });
     await actions.feishuSunsetControls(memberCtrlCtx, async () => {});
     expect(memberCtrlCtx.status).toBe(403);
+    const deniedUpdate = makeCtx({
+      db, user: { id: 12, roles: ['rd_pmo'] },
+      body: { key: 'liveCards', enabled: true, reason: '仅管理员可修改', version: 0 },
+    });
+    await actions.feishuSunsetUpdate(deniedUpdate, async () => {});
+    expect(deniedUpdate.status).toBe(403);
+    expect(db._rows('rd_workbox_audit_logs')).toHaveLength(0);
+    const logs = db.getCollection('rd_workbox_audit_logs')!.model;
+    logs.create = vi.fn().mockRejectedValue(new Error('audit unavailable'));
+    await expect(updateSunsetState(db, { userId: '11', numericUserId: 11, name: 'PMO', roles: ['rd_pmo'] },
+      { key: 'liveCards', enabled: true, reason: '受控开启', version: 0 })).rejects.toThrow('audit unavailable');
+    expect(db._rows('rd_workbox_audit_logs')).toHaveLength(0);
   });
+
+  it.each(['', '11', '11,ou_different'])(
+    'blocks both direct sends before any token or message request for allowlist "%s"', async (allowlist) => {
+      const db = createGrayLoopMockDb({
+        rolesUsers: [{ userId: 11, roleName: 'rd_pmo' }],
+        rd_feishu_approval_cards: [], rd_node_audit_logs: [],
+        rd_plm_ecrs: [{ ecr_no: 'ECR-DM', status: 'evaluating', applicant_user_id: '12' }],
+        rd_projects: [{ work_item_id: 'PRJ-DM', name: '测试项目', source: 'native' }],
+        rd_workflow_nodes: [{ project_work_item_id: 'PRJ-DM', node_key: 'act_hw', name: '验证', stage_label: 'DVT',
+          owner_role: 'PMO', lock_version: 1, status: 'pending' }],
+      });
+      seedLiveCardsEnabled(db);
+      const env = {
+        FEISHU_APP_ID: 'cli_test_dm', FEISHU_APP_SECRET: 'test-dm-app',
+        RD_FEISHU_APPROVAL_ALLOWLIST: allowlist, RD_FEISHU_DUPLEX_LIVE_ENABLED: 'true',
+        RD_FEISHU_NOTIFY_ALLOWLIST: 'ou_other_target', RD_FEISHU_ALLOW_ALL: 'true',
+        RD_FEISHU_WEBHOOK_URL: 'https://messages.example.org/test',
+      };
+      const fetchFn = vi.fn();
+      const duplex = await dispatchFeishuApprovalCard(db, {
+        targetType: 'plm_ecr', targetId: 'ECR-DM', title: '受控审批',
+        approverUserId: 11, approverOpenId: 'ou_other_target',
+      }, { userId: '12', name: '申请人' }, { env, fetchFn });
+      expect(duplex).toMatchObject({ delivered: false, card: { deliveryMode: 'dry_run' } });
+      const ctx = makeCtx({ db, user: { id: 11 }, body: {
+        projectId: 'PRJ-DM', nodeKey: 'act_hw', cardKind: 'node_assignment', expectedLockVersion: 1,
+        targetUserId: '11', targetOpenId: 'on_other_target',
+      } });
+      await createIpdEngineActions(db, env, { fetchFn }).ipdFeishuCardSend(ctx, async () => {});
+      expect(ctx.body.data).toMatchObject({ delivered: false, sent: false, deliveryMode: 'dry_run' });
+      expect(fetchFn).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(['malformed', 'missing code', 'string code', 'error code'])(
+    'requires positive numeric Feishu confirmation for a 200 response (%s)', async (kind) => {
+      const fetchFn = vi.fn().mockResolvedValue({ ok: true, status: 200, json: async () => {
+        if (kind === 'malformed') throw new SyntaxError('invalid JSON');
+        return { code: kind === 'missing code' ? undefined : kind === 'string code' ? '0' : 1,
+          tenant_access_token: 'test-redacted' };
+      } });
+      await expect(resolveFeishuTenantAccessToken(
+        { FEISHU_APP_ID: 'cli_test', FEISHU_APP_SECRET: 'test-app' }, { fetchFn },
+      )).rejects.toThrow('did not confirm success');
+      await expect(sendFeishuDirectCard({
+        receiveId: 'ou_unit_test', card: {}, env: { RD_FEISHU_TENANT_ACCESS_TOKEN: 'test-token' }, fetchFn,
+      })).rejects.toThrow('did not confirm success');
+    },
+  );
 
   it('Blocker 3: official open.feishu.cn IM endpoint (open_id & union_id), cached tenant_access_token with early refresh, and single-user direct approval card dispatch', async () => {
     const apiBase = 'https://open.feishu.cn/open-apis';
@@ -526,7 +593,7 @@ describe('Feishu Gray Stage-1 Closure (5 Blockers + Audit Fail-Closed + Role Par
     const nowSec = Math.floor(Date.now() / 1000);
     const db = createGrayLoopMockDb({
       users: [
-        { id: 11, nickname: 'PMO审批人', feishuOpenId: 'ou_pmo_approver' },
+        { id: 11, nickname: 'PMO审批人', feishuOpenId: 'ou_pmo_approver', feishuUnionId: 'on_pmo_approver', feishuUserId: 'feishu_emp_9001' },
         { id: 12, nickname: '申请人', feishuUnionId: 'on_applicant_self' },
       ],
       rolesUsers: [
@@ -568,10 +635,10 @@ describe('Feishu Gray Stage-1 Closure (5 Blockers + Audit Fail-Closed + Role Par
     }
 
     // 2. Native Feishu interactive card callback on feishuApprovalCallback with X-Lark-Signature
-    const card = (
+    const selfCard = (
       await dispatchFeishuApprovalCard(
         db,
-        { targetType: 'plm_ecr', targetId: 'ECR-CB-01', title: '原生回调验证', requestedMode: 'dry_run' },
+        { targetType: 'plm_ecr', targetId: 'ECR-CB-01', title: '原生回调验证', approverOpenId: 'on_applicant_self', requestedMode: 'dry_run' },
         { userId: '12', name: '申请人' },
         { env: cbEnv },
       )
@@ -582,7 +649,7 @@ describe('Feishu Gray Stage-1 Closure (5 Blockers + Audit Fail-Closed + Role Par
       schema: '2.0',
       event: {
         operator: { union_id: 'on_applicant_self' },
-        action: { value: { cardToken: card.cardToken, decision: 'approve' } },
+        action: { value: { cardToken: selfCard.cardToken, decision: 'approve' } },
       },
     };
     const selfRaw = JSON.stringify(selfPayload);
@@ -599,13 +666,33 @@ describe('Feishu Gray Stage-1 Closure (5 Blockers + Audit Fail-Closed + Role Par
     });
     await defectActions.feishuApprovalCallback(selfCtx, async () => {});
     expect(selfCtx.status).toBe(403);
+    expect(selfCtx.body.error.code).toBe('SOD_SELF_APPROVAL_FORBIDDEN');
+    expect(db._rows('rd_plm_ecrs')[0].status).toBe('evaluating');
 
-    // Independent PMO clicking via open_id -> mapped to user #11 -> applied (200), repeat click -> already_decided (200)
+    // Dispatch by union_id, then click the exact sent button with both verified routing IDs.
+    seedLiveCardsEnabled(db);
+    const fetchFn = vi.fn().mockResolvedValue({ ok: true, status: 200, json: async () => ({ code: 0 }) });
+    const sent = await dispatchFeishuApprovalCard(db, {
+      targetType: 'plm_ecr', targetId: 'ECR-CB-01', title: '双标识审批', approverUserId: 11,
+      approverOpenId: 'on_pmo_approver',
+    }, { userId: '12', name: '申请人' }, {
+      env: { ...cbEnv, RD_FEISHU_TENANT_ACCESS_TOKEN: 'test-token', RD_FEISHU_APPROVAL_ALLOWLIST: 'on_pmo_approver' },
+      fetchFn,
+    });
+    expect(sent.delivered).toBe(true);
+    expect(fetchFn).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchFn.mock.calls[0];
+    expect(url).toMatch(/receive_id_type=union_id$/);
+    const message = JSON.parse(init.body);
+    expect(message.receive_id).toBe('on_pmo_approver');
+    const button = JSON.parse(message.content).body.elements[1].columns[0].elements[0];
+    expect(button.value).toMatchObject({ cardToken: sent.card.cardToken, decision: 'approve' });
+    expect(sent.card.approverOpenId).toMatch(/^route_h1_/);
     const pmoPayload = {
       schema: '2.0',
       event: {
-        operator: { open_id: 'ou_pmo_approver' },
-        action: { value: { cardToken: card.cardToken, decision: 'approve' }, form_value: { comment: '同意放行' } },
+        operator: { open_id: 'ou_pmo_approver', union_id: 'on_pmo_approver' },
+        action: { value: button.value, form_value: { comment: '同意放行' } },
       },
     };
     const pmoRaw = JSON.stringify(pmoPayload);
@@ -663,7 +750,8 @@ describe('Feishu Gray Stage-1 Closure (5 Blockers + Audit Fail-Closed + Role Par
     const ipdSig = computeLarkSignature(String(nowSec), 'nonce-ipd', TEST_ENCRYPT_KEY, ipdRaw);
     const ipdCbCtx = makeCtx({
       db,
-      body: ipdNativePayload,
+      // Parsed action parameters must never supersede the signed event.
+      body: { operatorUserId: '12', action: { ...signedAction, targetStatus: 'done' } },
       rawBody: ipdRaw,
       headers: {
         'x-lark-request-timestamp': String(nowSec),
@@ -714,6 +802,106 @@ describe('Feishu Gray Stage-1 Closure (5 Blockers + Audit Fail-Closed + Role Par
     const hmacOnlyIpd = createIpdEngineActions(db, { RD_FEISHU_CARD_HMAC_SECRET: TEST_HMAC_SECRET });
     await hmacOnlyIpd.ipdFeishuCardCallback(expiredCtx, async () => {});
     expect(expiredCtx.status).toBe(401);
+  });
+
+  it('rejects unsigned session-backed IPD callbacks and processes only the HMAC-signed raw JSON', async () => {
+    const db = createGrayLoopMockDb({
+      users: [{ id: 11, nickname: 'PMO' }], rolesUsers: [{ userId: 11, roleName: 'rd_pmo' }],
+      rd_projects: [{ work_item_id: 'PRJ-SIG', name: '签名测试', source: 'native' }],
+      rd_workflow_nodes: [{ id: 1, project_work_item_id: 'PRJ-SIG', node_key: 'act_hw',
+        name: '验证', stage_label: 'DVT', owner_role: 'PMO', lock_version: 1, status: 'pending' }],
+      rd_node_audit_logs: [],
+    });
+    const action = signCardAction({
+      action: 'update_status', projectId: 'PRJ-SIG', nodeKey: 'act_hw', expectedLockVersion: 1,
+      targetUserId: '11', targetStatus: 'in_progress',
+    }, TEST_HMAC_SECRET);
+    const body = { operatorUserId: '11', action };
+    const handler = createIpdEngineActions(db, { RD_FEISHU_CARD_HMAC_SECRET: TEST_HMAC_SECRET }).ipdFeishuCardCallback;
+    const timestamp = String(Math.floor(Date.now() / 1000));
+    const rawBody = JSON.stringify(body, null, 2);
+    const headers = {
+      'x-feishu-timestamp': timestamp, 'x-feishu-nonce': 'n-signed',
+      'x-feishu-signature': computeFeishuDuplexSignature(TEST_HMAC_SECRET, timestamp, 'n-signed', rawBody),
+    };
+    for (const request of [{ rawBody }, { headers }, { headers, rawBody: JSON.stringify(body) }]) {
+      const ctx = makeCtx({ db, user: { id: 11 }, body, ...request });
+      await handler(ctx, async () => {});
+      expect(ctx.status).toBe(401);
+    }
+    expect(db._rows('rd_node_audit_logs')).toHaveLength(0);
+    const badAction = JSON.stringify({ ...body, action: { ...action, signature: 'invalid' } });
+    const badCtx = makeCtx({ db, user: { id: 11 }, rawBody: badAction, body, headers: {
+      ...headers, 'x-feishu-signature': computeFeishuDuplexSignature(TEST_HMAC_SECRET, timestamp, 'n-signed', badAction),
+    } });
+    await handler(badCtx, async () => {});
+    expect(badCtx.status).toBe(401);
+    expect(db._rows('rd_node_audit_logs')).toHaveLength(0);
+    const ctx = makeCtx({ db, user: { id: 11 }, rawBody, headers, body: { operatorUserId: '12', action: {} } });
+    await handler(ctx, async () => {});
+    expect(ctx.body.data.outcome).toBe('applied');
+    expect(db._rows('rd_workflow_nodes')[0].status).toBe('in_progress');
+  });
+
+  it.each([
+    [{ open_id: 'ou_verified', union_id: 'on_another' }, undefined, 'ACTOR_IDENTITY_CONFLICT'],
+    [{ open_id: 'ou_verified', user_id: 'tenant_other' }, undefined, 'ACTOR_IDENTITY_CONFLICT'],
+    [{ open_id: 'ou_verified' }, '12', 'ACTOR_IDENTITY_CONFLICT'],
+    [{ open_id: 'ou_verified' }, 12, 'ACTOR_IDENTITY_CONFLICT'],
+    [{ open_id: 'ou_duplicate' }, undefined, 'ACTOR_IDENTITY_CONFLICT'],
+    [{ open_id: 'ou_verified', union_id: 'on_unbound' }, undefined, 'ACTOR_NOT_FOUND'],
+    [{ user_id: '11' }, undefined, 'ACTOR_NOT_FOUND'],
+    [{ open_id: 'ou_multi' }, undefined, 'ACTOR_IDENTITY_CONFLICT'],
+    [{ union_id: 'on_auth' }, '11', 'ACTOR_IDENTITY_CONFLICT'],
+  ] as const)('reconciles %j and gateway %s on both callbacks', async (operator, operatorUserId, code) => {
+    const db = createGrayLoopMockDb({
+      users: [
+        { id: 11, feishuOpenId: 'ou_verified', feishu_open_id: 'ou_duplicate' },
+        { id: 12, feishuOpenId: 'ou_duplicate', feishuUnionId: 'on_another', feishuUserId: 'tenant_other' },
+      ],
+      usersAuthenticators: [
+        { uuid: '11', userId: 11, authenticator: 'unrelated' },
+        { uuid: 'on_auth', userId: 12, authenticator: 'feishu' },
+        { uuid: 'ou_multi', userId: 11, authenticator: 'feishu' },
+        { uuid: 'ou_multi', userId: 12, authenticator: 'feishu' },
+      ],
+    });
+    const env = { RD_FEISHU_ENCRYPT_KEY: TEST_ENCRYPT_KEY, RD_FEISHU_CARD_HMAC_SECRET: TEST_HMAC_SECRET };
+    const ipd = createIpdEngineActions(db, env).ipdFeishuCardCallback;
+    const duplex = createDefectFeishuActions(db, { env }).feishuApprovalCallback;
+    const signed = signCardAction({
+      action: 'update_status', projectId: 'PRJ-CB', nodeKey: 'act_hw', expectedLockVersion: 1,
+      targetUserId: '11', targetStatus: 'in_progress',
+    }, TEST_HMAC_SECRET);
+    for (const handler of [ipd, duplex]) {
+      const value = handler === ipd ? signed : { cardToken: 'fcard_test_identity', decision: 'approve' };
+      const body = { operatorUserId, event: { operator, action: { value } } };
+      const rawBody = JSON.stringify(body);
+      const ts = String(Math.floor(Date.now() / 1000));
+      const ctx = makeCtx({ db, body, rawBody, headers: {
+        'x-lark-request-timestamp': ts, 'x-lark-request-nonce': 'n-id',
+        'x-lark-signature': computeLarkSignature(ts, 'n-id', TEST_ENCRYPT_KEY, rawBody),
+      } });
+      await handler(ctx, async () => {});
+      expect(ctx.status).toBe(403);
+      expect(ctx.body.error.code).toBe(code);
+    }
+  });
+
+  it.each(['model', 'repository'])('rechecks rd_pmo after a %s uniqueness collision', async (source) => {
+    const collision = Object.assign(new Error('duplicate key'), { code: '23505' });
+    const roles = { findOne: vi.fn(), create: vi.fn().mockRejectedValue(collision) };
+    const db = {
+      getCollection: () => source === 'model' ? { model: roles } : undefined,
+      getRepository: () => roles,
+    } as unknown as Database;
+    roles.findOne.mockResolvedValueOnce(null).mockResolvedValueOnce({ name: 'rd_pmo' });
+    expect(await ensureRdPmoRoleExists(db)).toEqual({ ensured: true, created: false });
+    expect(roles.findOne).toHaveBeenCalledTimes(2);
+    roles.findOne.mockResolvedValue(null);
+    if (source === 'model') await expect(ensureRdPmoRoleExists(db)).rejects.toBe(collision);
+    else expect(await ensureRdPmoRoleExists(db)).toEqual({ ensured: false, created: false });
+    expect(roles.findOne).toHaveBeenCalledTimes(4);
   });
 
   it('Blocker 5: ensureRdPmoRoleExists creates rd_pmo idempotently and makes zero modifications if already present', async () => {

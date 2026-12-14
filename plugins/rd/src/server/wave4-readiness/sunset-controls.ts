@@ -65,6 +65,15 @@ export async function readSunsetState(db: Database, transaction?: unknown): Prom
   };
 }
 
+export async function liveCardsEnabled(db: Database): Promise<boolean> {
+  try {
+    return (await readSunsetState(db)).flags.liveCards === true;
+  } catch {
+    // Missing or unreadable policy is never permission to send.
+    return false;
+  }
+}
+
 export async function updateSunsetState(db: Database, actor: Wave4ReadinessActor, body: unknown) {
   requireManager(actor);
   const parsed = change.safeParse(body);

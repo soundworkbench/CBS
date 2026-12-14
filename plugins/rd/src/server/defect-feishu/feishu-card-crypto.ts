@@ -9,7 +9,7 @@ import {
 } from '../../shared/defect-feishu/index';
 import {
   hasFeishuAppDirectAuth,
-  resolveNocoBaseUserByFeishuIdentity,
+  resolveFeishuCallbackActor,
   verifyFeishuNativeLarkSignature,
 } from '../collab-ops/feishu-open-client';
 import {
@@ -173,29 +173,27 @@ export function resolveAntiDisturbDeliveryMode(params: {
 
   const webhookUrl = (params.env.RD_FEISHU_WEBHOOK_URL ?? '').trim();
   const cleanOpenId = (params.approverOpenId ?? '').trim();
-  const canDirectSend = Boolean(cleanOpenId) && hasFeishuAppDirectAuth(params.env);
-  const rawAllowlist =
-    (params.env.RD_FEISHU_APPROVAL_ALLOWLIST ?? '').trim() ||
-    (params.env.RD_FEISHU_NOTIFY_ALLOWLIST ?? '').trim();
-  const allowlist = parseAllowlist(rawAllowlist);
-  const liveEnabled =
-    (params.env.RD_FEISHU_DUPLEX_LIVE_ENABLED ?? '').trim().toLowerCase() === 'true';
-
-  const candidates = [
-    params.approverUserId != null ? String(params.approverUserId) : '',
-    cleanOpenId,
-  ].filter(Boolean);
-  const inAllowlist = allowlist.size > 0 && candidates.some((c) => allowlist.has(c));
-
-  if (allowlist.size > 0 && !inAllowlist) {
-    return {
-      mode: 'dry_run',
-      shouldPost: false,
-      reason: 'anti_disturb_non_allowlisted',
-      channel: 'none',
-    };
+  const allowlist = parseAllowlist(
+    params.env.RD_FEISHU_APPROVAL_ALLOWLIST ?? params.env.RD_FEISHU_NOTIFY_ALLOWLIST,
+  );
+  // A local account number never authorizes an independently supplied IM destination.
+  // Do not downgrade a single-recipient request to a group webhook.
+  if (cleanOpenId || hasFeishuAppDirectAuth(params.env)) {
+    if (!/^o[un]_[A-Za-z0-9_-]+$/.test(cleanOpenId) || !allowlist.has(cleanOpenId)) {
+      return { mode: 'dry_run', shouldPost: false, reason: 'anti_disturb_non_allowlisted', channel: 'none' };
+    }
+    if (!hasFeishuAppDirectAuth(params.env)) {
+      return { mode: 'dry_run', shouldPost: false, reason: 'direct_auth_missing', channel: 'none' };
+    }
+    return { mode: 'allowlist_sent', shouldPost: true, reason: 'allowlist_matched', channel: 'im_direct' };
   }
-  if (!canDirectSend && !webhookUrl) {
+
+  const inAllowlist = params.approverUserId != null && allowlist.has(String(params.approverUserId));
+  const liveEnabled = (params.env.RD_FEISHU_DUPLEX_LIVE_ENABLED ?? '').trim().toLowerCase() === 'true';
+  if (allowlist.size > 0 && !inAllowlist) {
+    return { mode: 'dry_run', shouldPost: false, reason: 'anti_disturb_non_allowlisted', channel: 'none' };
+  }
+  if (!webhookUrl) {
     return {
       mode: 'dry_run',
       shouldPost: false,
@@ -203,7 +201,7 @@ export function resolveAntiDisturbDeliveryMode(params: {
       channel: 'none',
     };
   }
-  const channel: 'im_direct' | 'webhook' = canDirectSend ? 'im_direct' : 'webhook';
+  const channel = 'webhook';
   if (inAllowlist) {
     return { mode: 'allowlist_sent', shouldPost: true, reason: 'allowlist_matched', channel };
   }
@@ -310,7 +308,7 @@ export function assertValidApprovalCallbackSignature(params: {
   nowMs?: number;
 }): void {
   const tryLarkNative =
-    Boolean(params.encryptKey) && (params.signatureMode === 'lark' || !params.secret);
+    params.signatureMode === 'lark' || (!params.signatureMode && !params.secret && Boolean(params.encryptKey));
   if (tryLarkNative) {
     const larkOk = verifyFeishuNativeLarkSignature({
       timestamp: params.timestamp,
@@ -352,6 +350,7 @@ export interface NormalizedApprovalCallbackPayload {
   actorUserId: string;
   actorName: string;
   actorOpenId?: string;
+  actorUnionId?: string;
   comment?: string;
 }
 
@@ -382,12 +381,15 @@ export async function normalizeApprovalCallbackPayload(
       );
     }
     const payload = parsed.data;
+    const actor = await resolveFeishuCallbackActor(db, payload);
+    if (!actor.ok) throw new DefectFeishuError(actor.code, 403, actor.message);
     return {
       cardToken: payload.cardToken,
       decision: payload.decision,
-      actorUserId: String(payload.actorUserId).trim(),
+      actorUserId: actor.userId,
       actorName: validateDecidedByName(payload.actorName),
-      actorOpenId: payload.actorOpenId,
+      actorOpenId: actor.openId,
+      actorUnionId: actor.unionId,
       comment: payload.comment,
     };
   }
@@ -415,23 +417,8 @@ export async function normalizeApprovalCallbackPayload(
     );
   }
 
-  const operatorObj = (eventObj?.operator ?? parsedRaw.operator ?? {}) as Record<string, any>;
-  const openId = String(operatorObj.open_id ?? parsedRaw.open_id ?? '').trim();
-  const unionId = String(operatorObj.union_id ?? parsedRaw.union_id ?? '').trim();
-  const rawUserId = String(operatorObj.user_id ?? parsedRaw.user_id ?? '').trim();
-
-  const resolvedUser = await resolveNocoBaseUserByFeishuIdentity(db, {
-    openId: openId || undefined,
-    unionId: unionId || undefined,
-    userId: !openId && !unionId ? rawUserId || undefined : undefined,
-  });
-  if (!resolvedUser) {
-    throw new DefectFeishuError(
-      'ACTOR_NOT_FOUND',
-      403,
-      '飞书回调操作人未绑定有效的研发工作台账号，已 Fail-Closed 拒绝',
-    );
-  }
+  const resolvedUser = await resolveFeishuCallbackActor(db, parsedRaw);
+  if (!resolvedUser.ok) throw new DefectFeishuError(resolvedUser.code, 403, resolvedUser.message);
 
   const formComment =
     typeof actionObj?.form_value?.comment === 'string'
@@ -445,7 +432,8 @@ export async function normalizeApprovalCallbackPayload(
     decision: decisionRaw as 'approve' | 'reject',
     actorUserId: resolvedUser.userId,
     actorName: sanitizeActorDisplayName(resolvedUser.displayName, `审批人#${resolvedUser.userId}`),
-    actorOpenId: openId || unionId || undefined,
+    actorOpenId: resolvedUser.openId,
+    actorUnionId: resolvedUser.unionId,
     ...(formComment ? { comment: formComment } : {}),
   };
 }

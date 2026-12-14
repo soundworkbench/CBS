@@ -233,17 +233,14 @@ export function createDefectFeishuActions(
           typeof (ctx.request as any)?.rawBody === 'string'
             ? String((ctx.request as any).rawBody)
             : '';
-        const timestamp =
-          getHeaderValue(ctx, 'x-feishu-timestamp').trim() ||
-          getHeaderValue(ctx, 'x-lark-request-timestamp').trim();
-        const nonce =
-          getHeaderValue(ctx, 'x-feishu-nonce').trim() ||
-          getHeaderValue(ctx, 'x-lark-request-nonce').trim();
         const feishuSig = getHeaderValue(ctx, 'x-feishu-signature').trim();
         const larkSig =
           getHeaderValue(ctx, 'x-lark-signature').trim() ||
           getHeaderValue(ctx, 'x-lark-request-signature').trim();
         const signature = feishuSig || larkSig;
+        const prefix = larkSig ? 'x-lark-request-' : 'x-feishu-';
+        const timestamp = getHeaderValue(ctx, prefix + 'timestamp').trim();
+        const nonce = getHeaderValue(ctx, prefix + 'nonce').trim();
 
         let parsedForHandshake: Record<string, unknown> | null = null;
         if (rawBody) {
@@ -283,6 +280,9 @@ export function createDefectFeishuActions(
           return;
         }
 
+        if (larkSig && feishuSig) {
+          throw new DefectFeishuError('CALLBACK_SIGNATURE_INVALID', 401, '飞书回调签名模式冲突');
+        }
         const result = await handleFeishuApprovalCallback(
           db,
           {
@@ -290,7 +290,7 @@ export function createDefectFeishuActions(
             timestamp,
             nonce,
             signature,
-            signatureMode: larkSig && !feishuSig ? 'lark' : 'hmac',
+            signatureMode: larkSig ? 'lark' : 'hmac',
           },
           { env: currentEnv, secret: options.hmacSecret },
         );
