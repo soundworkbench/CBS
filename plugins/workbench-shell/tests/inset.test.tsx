@@ -170,3 +170,90 @@ it('renders full Chinese shell labels when runtime locale is zh-CN', async () =>
   expect(el('.sw-drawer-title h2').textContent).toBe('待办收件箱');
   expect(el('[data-filter-domain="all"]').textContent).toContain('全部');
 });
+
+it.each(['/hub', '/hub/reports?year=2026#summary', '/planning', '/insights', '/platform'])(
+  'keeps authorized navigation and returns an rd_member from %s to their landing page', async location => {
+    const navigate = vi.fn();
+    const api = { search: vi.fn(), signOut: vi.fn(), save: vi.fn() };
+    const member = { ...session, roles: ['rd_member'], defaultLandingPath: '/rd/ipd/projects/42' };
+    const shell = (path: string) => <WorkbenchShell session={member} api={api} location={path} locale="zh-CN" navigate={navigate}>
+      <article>Business content</article>
+    </WorkbenchShell>;
+    const view = render(shell(location));
+    expect(el('.sw-shell-root').dataset.swDomain).toBe('rd');
+    el('.sw-sidebar-nav a[href="/rd"]');
+    el('.sw-inset-header .sw-search-trigger');
+    expect(el('main [role="alert"] h1').textContent).toBe('无权访问该工作台');
+    expect(el('main [role="alert"] p').textContent).toBe('当前账号角色未开放该工作台的访问权限，请切换到已授权的工作台继续操作。');
+    expect(view.queryByRole('article')).toBeNull();
+    await userEvent.setup().click(view.getByRole('button', { name: '返回默认工作台' }));
+    expect(navigate).toHaveBeenCalledExactlyOnceWith(member.defaultLandingPath);
+    view.rerender(shell(member.defaultLandingPath));
+    expect(view.queryByRole('alert')).toBeNull();
+    expect(view.getByRole('article').textContent).toBe('Business content');
+  },
+);
+
+it('falls back to the first permitted workbench when the configured landing is no longer available', async () => {
+  const navigate = vi.fn();
+  const api = { search: vi.fn(), signOut: vi.fn(), save: vi.fn() };
+  const view = render(<WorkbenchShell session={{ ...session, defaultLandingPath: '/hub' }}
+    api={api} location="/hub" navigate={navigate} />);
+  await userEvent.setup().click(view.getByRole('button', { name: 'Return to default workbench' }));
+  expect(navigate).toHaveBeenCalledExactlyOnceWith('/rd');
+});
+
+it('shows a denial without a dead return action if there is no business workbench', () => {
+  const { view } = mount({ ...session, domains: [], defaultLandingPath: '/' }, '/hub');
+  expect(view.getByRole('alert').textContent).toContain('Access denied');
+  expect(view.queryByRole('button')).toBeNull();
+  expect(view.queryByRole('article')).toBeNull();
+});
+
+it.each(['/admin', '/signin', '/standalone', '/hub-other'])('does not claim %s as a denied workbench', location => {
+  mount(session, location);
+  expect(document.querySelector('.sw-shell-root, [role="alert"]')).toBeNull();
+});
+
+it('suspends both copies of the runtime palette in dark mode and restores the latest light values', async () => {
+  const root = document.documentElement.style;
+  const style = document.createElement('style');
+  style.id = 'sw-runtime-theme';
+  document.head.appendChild(style);
+  function applyPalette(primary: string) {
+    root.setProperty('--primary', primary);
+    root.setProperty('--sidebar', '#ffffff');
+    style.textContent = `:root:root :is(.sw-shell-root, .sw-workbench-root) {
+      --sidebar: #ffffff; --primary: ${primary}; --sw-accent: ${primary};
+    }`;
+  }
+  const { user, view } = mount();
+  try {
+    root.setProperty('--host', 'unchanged');
+    applyPalette('#472184');
+    expect(getComputedStyle(el('.sw-shell-root')).getPropertyValue('--primary')).toBe('#472184');
+    await user.click(el('.sw-settings-trigger'));
+    await user.click(el('.sw-settings [data-value="dark"]'));
+    expect(style.media).toBe('not all');
+    expect(root.getPropertyValue('--sidebar')).toBe('');
+    expect(root.getPropertyValue('--primary')).toBe('');
+    expect(root.getPropertyValue('--host')).toBe('unchanged');
+    await act(async () => applyPalette('#205090'));
+    expect(style.media).toBe('not all');
+    expect(root.getPropertyValue('--primary')).toBe('');
+    await user.click(el('.sw-settings [data-value="light"]'));
+    expect(style.hasAttribute('media')).toBe(false);
+    expect(getComputedStyle(el('.sw-shell-root')).getPropertyValue('--primary')).toBe('#205090');
+    expect(root.getPropertyValue('--sidebar')).toBe('#ffffff');
+    expect(root.getPropertyValue('--primary')).toBe('#205090');
+    expect(root.getPropertyValue('--sw-accent')).toBe('');
+    await user.click(el('.sw-settings [data-value="dark"]'));
+    view.unmount();
+    expect(style.hasAttribute('media')).toBe(false);
+    expect(root.getPropertyValue('--primary')).toBe('#205090');
+  } finally {
+    view.unmount();
+    style.remove();
+    for (const key of ['--host', '--sidebar', '--primary']) root.removeProperty(key);
+  }
+});

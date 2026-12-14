@@ -15,7 +15,8 @@ import { maintainWorkbenchTitle } from './document-title';
 import styles from '@workbench-shell/style';
 import { readStorage, useMedia, writeStorage } from './shell-state';
 import { useCurrentUserContext } from '@nocobase/client';
-import { inChinese, isBusinessDomain } from '../shared/catalog';
+import { suspendRuntimeTheme } from './runtime-theme';
+import { inChinese, isBusinessDomain, workbenchScope } from '../shared/catalog';
 import { workbenchRegistry } from '../shared/browser-registry';
 import { isPriceFreeSearchResult } from '../shared/search-privacy';
 import { menuLinks, invokePrefetch, invokePending, invokeSearch, pathWithin, shellPath, shellSearchResultSchema, type ShellBootstrap, type ShellPendingSummary, type ShellPreferences,
@@ -35,6 +36,8 @@ export function shellWords(chinese: boolean) {
     description: '管理首页、主题和已授权的设置。', roleDefault: '按岗位自动选择', theme: '主题', system: '跟随系统', light: '浅色', dark: '深色',
     logout: '退出登录', confirm: '确定退出当前账号？', cancel: '取消', saveFailed: '保存失败，请重试',
     signOutFailed: '退出失败，请重试', move: '选择', open: '打开', dismiss: '关闭',
+    denied: '无权访问该工作台', deniedDetail: '当前账号角色未开放该工作台的访问权限，请切换到已授权的工作台继续操作。',
+    returnHome: '返回默认工作台',
     collapse: '折叠侧栏', expand: '展开侧栏',
   } : {
     workspace: 'Switch workbench', settings: 'Settings', systemSettings: 'System settings', search: 'Global search',
@@ -45,6 +48,8 @@ export function shellWords(chinese: boolean) {
     description: 'Manage your home, theme and available settings.', system: 'System', light: 'Light', dark: 'Dark', logout: 'Sign out', confirm: 'Sign out of this account?',
     cancel: 'Cancel', saveFailed: 'Could not save preferences', signOutFailed: 'Could not sign out',
     move: 'Select', open: 'Open', dismiss: 'Close',
+    denied: 'Access denied', deniedDetail: 'Your role does not have access to this workbench. Switch to an authorized workbench to continue.',
+    returnHome: 'Return to default workbench',
     collapse: 'Collapse sidebar', expand: 'Expand sidebar',
   };
 }
@@ -469,7 +474,12 @@ function ShellFrame({ session, api, location, navigate, verified = true, brandNa
     workbenchRegistry.getSnapshot);
   const domains = useMemo(() => session.domains.filter(isBusinessDomain), [session.domains]);
   const prefetch = usePrefetch(domains, registrations, api);
-  const current = domains.find((domain) => pathWithin(location, domain.basePath));
+  const matched = domains.find(domain => pathWithin(location, domain.basePath));
+  const scope = matched ? undefined : workbenchScope(location, registrations);
+  const denied = !!scope && scope !== 'my';
+  const home = denied && shellPath.safeParse(session.defaultLandingPath).success
+    ? domains.find(domain => pathWithin(session.defaultLandingPath, domain.basePath)) : undefined;
+  const current = matched ?? (denied ? home ?? domains[0] : undefined);
   useBrowserEffect(() => {
     if (api.current?.() !== false && current && typeof document !== 'undefined' && window.location) return maintainWorkbenchTitle(current, brandName, chinese);
   }, [current, brandName, chinese, location, api]);
@@ -498,7 +508,9 @@ function ShellFrame({ session, api, location, navigate, verified = true, brandNa
     const dark = root.classList.contains('dark');
     root.setAttribute('data-theme', resolvedTheme);
     root.classList.toggle('dark', resolvedTheme === 'dark');
+    const restoreTheme = resolvedTheme === 'dark' ? suspendRuntimeTheme(document) : undefined;
     return () => {
+      restoreTheme?.();
       if (previous === null) root.removeAttribute('data-theme');
       else root.setAttribute('data-theme', previous);
       root.classList.toggle('dark', dark);
@@ -569,7 +581,11 @@ function ShellFrame({ session, api, location, navigate, verified = true, brandNa
     go(path);
   }
 
-  if (!useLiveFrame(api) || !current) return null;
+  if (!useLiveFrame(api) || (!current && !denied)) return null;
+  if (!current) return <div className="sw-bootstrap" role="alert">
+    <style>{styles}</style><h1>{words.denied}</h1><p>{words.deniedDetail}</p>
+  </div>;
+  const returnPath = home ? session.defaultLandingPath : current.basePath;
   const switcher = <div className="sw-switcher-anchor">
     <DropdownMenu open={panel === 'switcher'} onOpenChange={open => setPanel(open ? 'switcher' : null)}>
       <DropdownMenuTrigger asChild>
@@ -629,7 +645,11 @@ function ShellFrame({ session, api, location, navigate, verified = true, brandNa
       </header>
       <main className="sw-content">
         <React.Suspense fallback={<div className="sw-transition" role="status" aria-busy="true" />}>
-          {children}
+          {denied ? <section className="sw-access-denied" role="alert">
+            <h1>{words.denied}</h1>
+            <p>{words.deniedDetail}</p>
+            <Button onClick={() => go(returnPath)}>{words.returnHome}</Button>
+          </section> : children}
         </React.Suspense>
       </main>
     </SidebarInset>

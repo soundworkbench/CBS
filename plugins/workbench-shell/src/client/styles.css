@@ -100,6 +100,13 @@
   border-color: color-mix(in srgb, var(--primary, var(--sw-accent)) 30%, var(--border));
   color: var(--primary, var(--sw-accent));
 }
+.sw-shell-root .sw-access-denied {
+  margin: clamp(24px, 12vh, 120px) auto 24px; padding: 32px 24px; box-sizing: border-box;
+  width: min(440px, 100% - 32px); text-align: center; border: 1px solid var(--border);
+  border-radius: var(--radius); background: var(--card); color: var(--card-foreground);
+}
+.sw-shell-root .sw-access-denied h1 { margin: 0; font-size: 18px; font-weight: 600; }
+.sw-shell-root .sw-access-denied p { margin: 8px 0 20px; color: var(--muted-foreground); }
 .sw-shell-root .sw-content { min-width: 0; width: 100%; min-height: calc(100dvh - 48px); }
 .sw-shell-root .sw-modal {
   border: 1px solid var(--sw-border); border-radius: 14px; padding: 0;

@@ -29,6 +29,13 @@ export function isBusinessDomain(domain: WorkbenchDomain) {
   return domain.group !== 'personal' && domain.id !== 'my' && !pathWithin(domain.basePath, '/my');
 }
 
+// The standalone app can enter a lazy route before its plugin has registered.
+export function workbenchScope(location: string, registrations: readonly WorkbenchDomain[]) {
+  const registered = registrations.find(domain => [domain.basePath, ...domain.legacyPaths ?? []]
+    .some(base => pathWithin(location, base)));
+  return registered?.id ?? /^\/(my|hub|rd|platform|planning|insights)(?:[/?#]|$)/.exec(location)?.[1];
+}
+
 export function shellDestination(location: string, session: ShellBootstrap): string {
   const normalized = normalizeEntry(location);
   const entry = shellLandingEntry(location);
