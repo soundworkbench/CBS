@@ -1,11 +1,13 @@
+import { PlanningStatus } from '../ui/status';
+import { Ledger } from '../ui/ledger';
 import React, { useState } from 'react';
 import { ViewTabs } from '../ui/page';
-import { Select, Badge, Alert, WorkbenchDataTable, EmptyState, Button, WorkbenchDataTableToolbar } from '@soundworkbench/workbench-kit';
+import { Select, Alert, EmptyState, Button, WorkbenchDataTableToolbar } from '@soundworkbench/workbench-kit';
 import { Card } from '../ui/cards';
 import { budgetPhases, type Budget, type BudgetPhase, type Chapter, type Unit } from '../../shared/panels';
 import { annualLink } from '../../shared/workbench';
 import { DataState, errorMessage, useData, usePlanningApi } from '../api';
-import { ChapterGrid } from '../ui/grid';
+import { ChapterLedger } from '../ui/grid';
 import { EditableTable } from '../ui/editable-table';
 import { Dialog, DialogClose } from '../ui/dialog';
 import { categories, type Category } from '../budget-categories';
@@ -56,7 +58,7 @@ function Versions({ unit, data, reload }: { unit: Unit; data: Budget; reload(): 
       {!versions.length && <EmptyState title="该阶段暂无保存的版本。" />}
       <DataState load={load}>{(snapshot) => <>
         <p className="plan-muted">{budgetPhases[snapshot.phase]} · {date(snapshot.at)} · {snapshot.actor}</p>
-        {snapshot.chapters.flatMap((chapter) => chapter.tables.map((table) => <ChapterGrid key={chapter.number + ':' + table.index}
+        {snapshot.chapters.flatMap((chapter) => chapter.tables.map((table) => <ChapterLedger key={chapter.number + ':' + table.index}
           table={table} name={chapter.title + ' · ' + table.name} />))}
       </>}</DataState>
     </ViewTabs>
@@ -119,18 +121,18 @@ export function BudgetPanel({ unit, params, path, container }: {
             actions={<Button variant="outline" onClick={() => setAi(true)}>AI 编制资料包</Button>}
             summary={`共 ${list.length} 个章节`} />
         </ViewTabs>
-        {chapter && <p className="plan-muted">{chapter.group} · {chapter.status}{chapter.deadline && ' · 截止 ' + chapter.deadline}
+        {chapter && <p className="plan-muted">{chapter.group} <PlanningStatus value={chapter.status} />{chapter.deadline && ' · 截止 ' + chapter.deadline}
           {' · '}<a href={annualLink(unit.id, chapter.number)}>在年度计划中打开</a></p>}
         {!chapter && <EmptyState title="当前类别暂无填报板块。" />}
       </Card>
       {ai && <AiDownload unit={unit} container={container} close={() => setAi(false)} />}
       {params.get('status') === 'review' && <Card title="待审核草稿">
-        {data.draftReviews.length ? <WorkbenchDataTable label="待审核草稿" searchPlaceholder="搜索待审核草稿"
-        facets={[{ key: 'status', label: '状态' }]} rows={data.draftReviews} rowKey={row => row.id}
+        {data.draftReviews.length ? <Ledger label="待审核草稿"
+        facet={{ label: '状态', value: row => row.status }} rows={data.draftReviews} rowKey={row => row.id}
           columns={[
             { key: 'id', header: '草稿', cell: row => row.id },
             { key: 'at', header: '提交时间', accessor: row => date(row.at), cell: row => date(row.at) },
-            { key: 'status', header: '状态', cell: row => row.status },
+            { key: 'status', header: '状态', cell: row => <PlanningStatus value={row.status} /> },
           ]} /> : <EmptyState title="该规划单元暂无待审核草稿。" />}
       </Card>}
       {chapter && <ChapterDetail key={chapter.number} unit={unit} chapter={{ ...chapter, guidance: '', tables: [] }} container={container} />}
@@ -139,7 +141,7 @@ export function BudgetPanel({ unit, params, path, container }: {
         <ul className="plan-checks">
           {data.checks.map((item) => <li key={item.id}>
             <div className="plan-card-line"><strong>{item.title}</strong>
-              <Badge variant="outline" data-tone={item.result === '通过' ? 'online' : 'warning'}>{item.result}</Badge></div>
+              <PlanningStatus value={item.result} /></div>
             <p>{item.summary}</p>
             {item.items?.length > 0 && <details><summary>查看明细（{item.items.length}）</summary><ul>{item.items.map(({ name, detail }, index) =>
               <li key={index}>{name} · {detail}</li>)}</ul></details>}

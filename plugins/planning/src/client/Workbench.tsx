@@ -125,7 +125,7 @@ export function PlanningWorkbenchView({ client, location, navigate }: {
     {menu?.key === 'overview' && !annual && boundary && <AnnualViews container={boundary} params={params} navigate={navigate} />}
     {annual && boundary && (annualLine ? <AnnualWorkspace key={annualLine} line={annualLine} container={boundary}
       requested={annualSection(path, params, location.hash)} navigate={navigate} /> : <Alert variant="destructive">规划单元不存在</Alert>)}
-    {menu?.key === 'architecture' && <ArchitecturePanel path={path} />}
+    {menu?.key === 'architecture' && <ArchitecturePanel path={path} container={boundary ?? undefined} />}
     {menu?.key === 'catalog' && boundary && <ProductsPanel navigate={navigate} path={path} params={params} container={boundary} />}
     {menu?.key === 'tech' && <TechTreePanel />}
     {menu?.key === 'markets' && boundary && <MarketsPanel container={boundary} />}

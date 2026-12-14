@@ -1,8 +1,8 @@
+import { PlanningStatus } from '../ui/status';
 import React, { useState } from 'react';
 import { DataTableToolbar } from '../ui/page';
-import { Select, EmptyState, Badge, WorkbenchStatCard } from '@soundworkbench/workbench-kit';
+import { Select, WorkbenchFacetedFilter, EmptyState, WorkbenchStatCard } from '@soundworkbench/workbench-kit';
 import { Blocks, BookOpen, CheckCircle2, ClipboardCheck } from 'lucide-react';
-import type { AnnualStatus } from '../../shared/annual-review';
 import type { OverviewUnit, WorkbenchApi } from '../../shared/panels';
 import { annualLink } from '../../shared/workbench';
 import { DataState, type Load } from '../api';
@@ -29,12 +29,6 @@ function Target({ unit, year }: { unit: OverviewUnit; year: number }) {
     <small>挑战 {money(target(unit, year, '挑战'))}</small></dd></div>;
 }
 
-function ReviewStatus({ status }: { status: AnnualStatus }) {
-  return <Badge variant="outline" data-tone={status === 'locked' ? 'success' : status === 'in_review' ? 'warning' : 'neutral'}>
-    {annualStatusLabels[status]}
-  </Badge>;
-}
-
 type OverviewLoad = Load<WorkbenchApi['overview']['output']>;
 
 export function OverviewControls({ load, container, navigate }: {
@@ -58,9 +52,9 @@ export function OverviewControls({ load, container, navigate }: {
 
 export function OverviewPanel({ load }: { load: OverviewLoad }) {
   const [query, setQuery] = useState('');
-  const [status, setStatus] = useState('');
+  const [status, setStatus] = useState<string[]>([]);
   const needle = query.trim().toLocaleLowerCase();
-  const matches = (unit: OverviewUnit) => (!status || unit.status === status) &&
+  const matches = (unit: OverviewUnit) => (!status.length || status.includes(unit.status)) &&
     [unit.id, unit.name, unit.owner].some(value => value?.toLocaleLowerCase().includes(needle));
   return <DataState load={load}>{({ company, lines, support = [], years }) => {
     const year = years[0];
@@ -84,10 +78,9 @@ export function OverviewPanel({ load }: { load: OverviewLoad }) {
           value={units.filter(({ status }) => status === 'in_review').length} />
       </div>
       <DataTableToolbar label="筛选规划单元" value={query} onChange={setQuery} placeholder="单元名称、编号或负责人"
-        filters={<Select label="年度评审状态" value={status} onValueChange={setStatus} options={[
-          { value: '', label: '全部评审状态' }, ...Object.entries(annualStatusLabels).map(([value, label]) => ({ value, label })),
-        ]} />}
-        onReset={status ? () => setStatus('') : undefined}
+        filters={<WorkbenchFacetedFilter title="年度评审状态" value={status} onChange={setStatus}
+          options={Object.entries(annualStatusLabels).map(([value, label]) => ({ value, label }))} />}
+        onReset={status.length ? () => setStatus([]) : undefined}
         summary={`显示 ${visible.length} / ${units.length} 个规划单元`} />
       {!visible.length && <EmptyState title="没有符合条件的规划单元。" />}
       {company && matches(company) && <article className="plan-overview-card plan-company">
@@ -109,7 +102,7 @@ export function OverviewPanel({ load }: { load: OverviewLoad }) {
               <div><dt>负责人</dt><dd>{line.owner || '—'}</dd></div>
             </dl>
             <Progress unit={line} />
-            <footer><span>年度评审</span><ReviewStatus status={line.status} /></footer>
+            <footer><span>年度评审</span><PlanningStatus value={annualStatusLabels[line.status]} /></footer>
           </article>;
         })}
       </div>}
@@ -118,7 +111,7 @@ export function OverviewPanel({ load }: { load: OverviewLoad }) {
           <Heading unit={unit}>{unit.name}</Heading>
           {unit.owner && <p className="plan-muted">负责人 · {unit.owner}</p>}
           <Progress unit={unit} />
-          <footer><span>年度评审</span><ReviewStatus status={unit.status} /></footer>
+          <footer><span>年度评审</span><PlanningStatus value={annualStatusLabels[unit.status]} /></footer>
         </article>)}
       </div>}
     </div>;

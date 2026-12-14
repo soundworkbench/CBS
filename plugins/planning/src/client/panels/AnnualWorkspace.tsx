@@ -1,5 +1,6 @@
+import { PlanningStatus } from '../ui/status';
 import React, { useEffect, useRef, useState, type MouseEvent } from 'react';
-import { Badge, WorkbenchPageHeader, Alert, EmptyState, Button, Popover, PopoverClose, PopoverTrigger, PopoverContent, WorkbenchDataTableToolbar, WorkbenchPagination } from '@soundworkbench/workbench-kit';
+import { WorkbenchPageHeader, Alert, EmptyState, Button, Popover, PopoverClose, PopoverTrigger, PopoverContent, WorkbenchDataTableToolbar, WorkbenchPagination } from '@soundworkbench/workbench-kit';
 import { displaySectionNumber, planningProvider } from '../../shared/legacy/planning-copy';
 import type { Chapter, Unit } from '../../shared/panels';
 import { annualLink, planningPath } from '../../shared/workbench';
@@ -33,7 +34,7 @@ function Drafts({ line, container, close }: { line: string; container: HTMLEleme
           offset={(page - 1) * pageSize} nextOffset={page * pageSize < total ? page * pageSize : null}
           onChange={offset => select(1 + offset / pageSize)} />} />
       {items.length ? <ul className="plan-annual-log">{items.map((item) => <li key={item.id}>
-        <strong>{time(item.at)}</strong><span>{item.submitter} · {item.status}</span>
+        <strong>{time(item.at)}</strong><span>{item.submitter} <PlanningStatus value={item.status} /></span>
         <span>{item.sections.length ? '涉及章节 ' + item.sections.map(displaySectionNumber).join('、') : '暂无已识别的章节变更'}</span>
       </li>)}</ul> : <EmptyState title="暂无已提交草稿。" />}
     </>}</DataState>
@@ -92,7 +93,7 @@ function ChapterBody({ unit, section, container, refresh }: {
         <div className="plan-chapter-label">
           <div className="plan-annual-title">
             <h2>{displaySectionNumber(chapter.number)} {chapter.title}</h2>
-            <Badge variant="secondary" className="plan-section-status" data-tone={sectionTone(chapter.status)}>{chapter.status}</Badge>
+            <PlanningStatus value={chapter.status} />
           </div>
           {!!chapter.providers?.length && <p className="plan-muted">责任角色 · {chapter.providers.map(planningProvider).join('、')}</p>}
           {chapter.deadline && <p className="plan-muted">截止 {chapter.deadline}</p>}
@@ -124,7 +125,7 @@ function ChapterBody({ unit, section, container, refresh }: {
             save={save} close={() => setUpload(undefined)} />}
         </>} />)}
       {!!chapter.checks?.length && <ul className="plan-checks" aria-label="规划自查">{chapter.checks.map(({ id, title, result, summary, items }) =>
-        <li key={id}><strong>{title} · {result}</strong><p>{summary}</p>
+        <li key={id}><strong>{title}</strong> <PlanningStatus value={result} /><p>{summary}</p>
           {items.length > 0 && <ul>{items.map(({ name, detail }, index) => <li key={index}>{name} · {detail}</li>)}</ul>}
         </li>)}</ul>}
       {!chapter.tables.length && !chapter.guidance && !chapter.checks?.length && <EmptyState title="暂无章节正文。" />}

@@ -1,10 +1,12 @@
+import { PlanningStatus } from '../ui/status';
+import { Ledger } from '../ui/ledger';
 import React, { useId, useState } from 'react';
-import { Select, Badge, Alert, WorkbenchDataTable, EmptyState, Textarea, Button } from '@soundworkbench/workbench-kit';
+import { Select, Alert, EmptyState, Textarea, Button } from '@soundworkbench/workbench-kit';
 import { Card } from '../ui/cards';
 import type { AnnualOperation, AnnualView, ReviewSummary } from '../../shared/annual-review';
 import { DataState, errorMessage, useData, usePlanningApi } from '../api';
 import { Dialog, DialogClose } from '../ui/dialog';
-import { ChapterGrid } from '../ui/grid';
+import { ChapterLedger } from '../ui/grid';
 import { Label } from '../ui/label';
 
 export const annualStatusLabels = { draft: '草稿', in_review: '评审中', locked: '已锁定发布' };
@@ -16,7 +18,7 @@ function ReviewDetails({ summary }: { summary: ReviewSummary }) {
   return <>
     {summary.checks.length > 0 && <ul className="plan-checks" aria-label="规划自查">
       {summary.checks.map(({ id, title, result, summary: message, items }) => <li key={id}>
-        <strong>{title} · {result}</strong><p>{message}</p>
+        <strong>{title}</strong> <PlanningStatus value={result} /><p>{message}</p>
         {items.length > 0 && <ul>{items.map(({ name, detail }, index) => <li key={index}>{name} · {detail}</li>)}</ul>}
       </li>)}
     </ul>}
@@ -29,8 +31,8 @@ function ReviewDetails({ summary }: { summary: ReviewSummary }) {
     </details>}
     {summary.differences.length > 0 && <details open>
       <summary>跨线目标对账（万元）</summary>
-      <div className="plan-numeric-table"><WorkbenchDataTable label="跨线目标对账" searchPlaceholder="搜索跨线目标对账"
-        facets={[{ key: 'year', label: '年度' }]} rows={summary.differences}
+      <div className="plan-numeric-table"><Ledger label="跨线目标对账"
+        facet={{ label: '年度', value: row => String(row.year) }} rows={summary.differences}
         rowKey={row => row.line + ':' + row.year} columns={[
           { key: 'name', header: '单元', cell: row => row.name },
           { key: 'year', header: '年度', cell: row => row.year },
@@ -101,7 +103,7 @@ function ReleaseDetail({ line, release }: { line: string; release: string }) {
       <p className="plan-review-digest">SHA-256 <code>{snapshot.sha256}</code></p>
       {chapter && <div>快照章节 <Select label="快照章节" value={chapter.number} onValueChange={(next) => setSection(next)}
         options={chapters.map(({ number, title }) => ({ value: number, label: number + ' ' + title }))} /></div>}
-      {chapter?.tables.map((table) => <ChapterGrid key={chapter.number + ':' + table.index} name={table.name} table={table} wrap />)}
+      {chapter?.tables.map((table) => <ChapterLedger key={chapter.number + ':' + table.index} name={table.name} table={table} wrap />)}
       {snapshot.content.documents.map((doc) => <details key={doc.key}><summary>{doc.title}</summary>
         <div className="plan-guidance">{doc.markdown}</div></details>)}
     </>;
@@ -132,9 +134,7 @@ export function AnnualReview({ line, container, onTransition, compact = false }:
   const [history, setHistory] = useState(false);
   return <DataState load={load}>{(state) => {
     const status = <>
-      <Badge variant="outline" data-tone={state.status === 'in_review' ? 'warning' : state.status === 'draft' ? 'offline' : 'online'}>
-        {annualStatusLabels[state.status]}
-      </Badge>
+      <PlanningStatus value={annualStatusLabels[state.status]} />
       {state.version > 0 && <span>已发布版本 {state.version}</span>}
     </>;
     const tools = <>

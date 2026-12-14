@@ -9,6 +9,7 @@ export const columns: { label: string; kinds: NodeKind[] }[] = [
 ];
 
 const levels = columns.flatMap(column => column.kinds);
+export const nodeLevel = (node: Node) => levels.indexOf(node.kind);
 const sharedKinds = new Set<NodeKind>(['industry_group', 'industry', 'application_group', 'application']);
 
 export type Node = ResolvedNode & { key: string; view: string; connections: string[] };
@@ -54,13 +55,12 @@ export function architectureGraph(data: CompanyArchitecture, version: 'baseline'
   // those edges explicitly so traversal never needs to turn back at a parent
   // and accidentally include all siblings of an individually linked system.
   const direct = new Map([...neighbors].map(([key, items]) => [key, [...items]]));
-  const level = (node: Node) => levels.indexOf(node.kind);
   for (const family of nodes.values()) {
     if (family.kind !== 'family') continue;
     const links = direct.get(family.key)!;
     for (const child of links.filter(item => item.kind === 'system' && item.parent === family.id)) {
       for (const target of links) {
-        if (level(target) > level(child)) connect(child, target);
+        if (nodeLevel(target) > nodeLevel(child)) connect(child, target);
       }
     }
   }
@@ -71,7 +71,7 @@ export function architectureGraph(data: CompanyArchitecture, version: 'baseline'
       const visited = new Set([selected]);
       for (const node of visited) {
         for (const next of neighbors.get(node.key)!) {
-          if ((level(next) - level(node)) * direction >= 0) visited.add(next);
+          if ((nodeLevel(next) - nodeLevel(node)) * direction >= 0) visited.add(next);
         }
         related.add(node);
       }

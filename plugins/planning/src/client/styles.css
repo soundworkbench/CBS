@@ -281,20 +281,24 @@
   color: var(--primary);
   background: var(--accent);
 }
-.plan-waist-toggle {
+.plan-architecture .plan-table-toolbar { margin-bottom: 0; }
+.plan-architecture .sw-table-toolbar-summary { flex-wrap: wrap; }
+.plan-architecture .sw-table-toolbar-summary p { margin: 0; padding: 0; background: transparent; }
+.plan-architecture .sw-table-toolbar input { flex: 1 1 150px; min-width: 120px; }
+.plan-tree-levels, .plan-waist-toggle {
   display: inline-flex;
   padding: 3px;
   gap: 2px;
   border-radius: 999px;
   background: var(--muted);
 }
-.plan-main .plan-waist-toggle [data-slot="button"] {
+.plan-main :is(.plan-tree-levels, .plan-waist-toggle) [data-slot="button"] {
   border-radius: 999px;
   border: 0;
   color: var(--muted-foreground);
   background: transparent;
 }
-.plan-main .plan-waist-toggle [aria-pressed="true"] {
+.plan-main :is(.plan-tree-levels, .plan-waist-toggle) [aria-pressed="true"] {
   background: var(--card);
   color: var(--foreground);
   box-shadow: var(--shadow-card);
@@ -339,7 +343,9 @@
   border: 1px solid var(--border);
   transition: opacity var(--plan-motion), background-color var(--plan-motion);
 }
-.plan-waist-node + .plan-waist-node { margin-top: 6px; }
+.plan-waist-list > .sw-hover-anchor, .plan-reuse .sw-hover-anchor { display: block; min-width: 0; }
+.plan-waist-list > .sw-hover-anchor + .sw-hover-anchor { margin-top: 6px; }
+.plan-architecture .sw-hover-card { max-height: min(18rem, 45vh); overflow-y: auto; }
 .plan-node-name { overflow: hidden; text-overflow: ellipsis; }
 .plan-node-meta {
   display: flex;
@@ -366,15 +372,6 @@
   overflow-wrap: anywhere;
 }
 .plan-reuse progress { width: 100%; accent-color: var(--primary); height: 12px; }
-.plan-main .plan-architecture-detail {
-  position: sticky;
-  bottom: 8px;
-  max-height: 30dvh;
-  overflow: auto;
-  padding: 14px;
-  z-index: 1;
-}
-.plan-main .plan-architecture-detail .plan-card-header { margin-bottom: 8px; overflow-wrap: anywhere; }
 @container (max-width: 660px) {
   .plan-reuse li { grid-template-columns: minmax(0, 1fr); gap: 6px; }
 }
@@ -415,7 +412,7 @@
   content: ''; position: absolute; inset-inline-end: 100%; top: 21px;
   width: calc(var(--plan-catalog-gap) / 2); border-top: 1px solid var(--border);
 }
-.plan-catalog-tree .plan-catalog-root::after, .plan-catalog-family > button[aria-expanded="true"]::after,
+.plan-catalog-tree .plan-catalog-root[aria-expanded="true"]::after, .plan-catalog-family > button[aria-expanded="true"]::after,
 .plan-catalog-group > button[aria-expanded="true"]::after {
   content: ''; position: absolute; inset-inline-start: 100%; top: 21px;
   width: calc(var(--plan-catalog-gap) / 2); border-top: 1px solid var(--border);
@@ -447,11 +444,16 @@
 .plan-catalog-root, .plan-catalog-branch { font-weight: 650; color: var(--primary); }
 .plan-catalog-products { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
 
-.plan-tech-tree .sw-table-frame { border-radius: var(--radius); border: 1px solid var(--border); overflow: auto; }
+.plan-main .plan-model { flex-wrap: wrap; justify-content: flex-start; background: transparent; border-color: transparent; }
+.plan-model > span:first-child { flex: 1 1 6rem; min-width: 0; }
+.plan-model .sw-status-pill { flex: 0 0 auto; }
+.plan-main :is(.plan-tech-tree, .sw-card, .plan-annual-chapter) .sw-table-frame,
+.plan-main :is(.sw-card, .plan-annual-chapter) .plan-grid .ag-root-wrapper { border: 0; }
+.plan-tech-tree .sw-table-frame { overflow: auto; }
 .plan-tech-table { width: 100%; border-collapse: collapse; text-align: start; font-size: 14px; }
 .plan-tech-table :is(th,td) { padding: 10px 14px; border-bottom: 1px solid var(--border); text-align: start; }
 .plan-tech-table tr:last-child td { border: 0; }
-.plan-tech-table tr > :last-child { text-align: end; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.plan-tech-table tr > .plan-tech-count { text-align: end; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .plan-tech-table [data-depth="0"] td:first-child { font-weight: 600; }
 .plan-tech-table [data-depth="1"] td:first-child { padding-inline-start: 38px; }
 .plan-tech-table [data-depth="2"] td:first-child { padding-inline-start: 62px; color: var(--muted-foreground); }
@@ -469,7 +471,7 @@
 .plan-tech-branch svg { flex-shrink: 0; color: var(--muted-foreground); }
 .plan-tech-leaf { display: inline-block; padding-inline-start: 24px; }
 .plan-tech-status { display: flex; flex-wrap: wrap; gap: 4px; }
-.plan-tech-table [data-slot="badge"] { border-radius: 999px; white-space: nowrap; font-size: 12px; }
+.plan-tech-status .sw-status-pill { flex: 1 1 auto; }
 .plan-tech-foundations small { color: var(--muted-foreground); display: block; font-size: 12px; }
 .plan-tech-foundations ul { padding: 0; margin: 0; list-style: none; display: grid; gap: 7px; }
 .plan-tech-foundations li { padding: 8px 9px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--muted); overflow-wrap: anywhere; }
@@ -649,14 +651,11 @@
 .plan-chapter-label { min-width: 0; }
 .plan-chapter-label p { margin: 5px 0 0; font-size: 12px; }
 .plan-chapter-actions { margin-inline-start: auto; justify-content: flex-end; gap: 4px; }
-.plan-section-status[data-tone="done"],
-.plan-section-status[data-tone="data"] { color: var(--primary); background: var(--accent); }
-.plan-section-status[data-tone="waiting"] { background: color-mix(in srgb, var(--chart-4) 22%, var(--card)); }
 .plan-download-menu { display: grid; gap: 8px; }
 .plan-download-action { display: inline-grid; min-width: 0; }
 .plan-annual-chapter .plan-guidance { padding: 8px 0 10px; border-bottom: 1px solid var(--border); }
 .plan-annual-chapter .plan-guidance p { overflow-wrap: anywhere; }
-.sw-modal.plan-row-drawer {
+.wb-plan-root .sw-modal.plan-row-drawer {
   inset: 0 0 0 auto;
   width: min(600px, 100vw);
   height: 100dvh;
@@ -695,6 +694,7 @@
 .plan-material-document :is(th, td) { padding: 8px 12px; border: 1px solid var(--border); }
 .sw-data-table td { font-variant-numeric: tabular-nums; }
 .plan-numeric-table td { text-align: end; white-space: nowrap; }
+.plan-numeric-table td .sw-status-pill { margin-inline-start: 6px; }
 .plan-numeric-table td:first-child { text-align: start; }
 .sw-data-table :is([data-difference="shortfall"], [data-difference="surplus"]) { font-weight: 700; }
 .sw-data-table [data-difference="shortfall"] { color: var(--destructive); }

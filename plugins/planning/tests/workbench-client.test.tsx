@@ -19,11 +19,11 @@ vi.mock('../src/client/ui/chart', () => ({
 }));
 vi.mock('ag-grid-react', () => ({
   AgGridReact: ({ rowData, quickFilterText, columnDefs }: {
-    rowData: object[]; quickFilterText?: string; columnDefs: { cellRenderer?: (params: { data: object }) => React.ReactNode }[];
+    rowData: object[]; quickFilterText?: string; columnDefs: { hide?: boolean; cellRenderer?: (params: { data: object }) => React.ReactNode }[];
   }) => <output>
     {rowData.filter((row) => !quickFilterText || JSON.stringify(row).includes(quickFilterText)).map((row, index) => <React.Fragment key={index}>
       {JSON.stringify(row)}{columnDefs.map((column, columnIndex) =>
-        <React.Fragment key={columnIndex}>{column.cellRenderer?.({ data: row })}</React.Fragment>)}
+        <React.Fragment key={columnIndex}>{!column.hide && column.cellRenderer?.({ data: row })}</React.Fragment>)}
     </React.Fragment>)}
   </output>,
 }));
@@ -86,13 +86,19 @@ it('loads the selected unit and changes the three-year chart scenario', async ()
 it('switches architecture versions, filters nodes and links a catalog model to its read-only references', async () => {
   const node = { kind: 'cbb', id: 'C1', name: '基线部件', note: '', parent: null, platforms: [], status: '' };
   const { unmount } = mount(<ArchitecturePanel path="/planning/products/architecture/line3" />, {
-    architecture: { baseline: [node], owner: { counts: { added: 0, changed: 1, removed: 0 }, nodes: [{ ...node, name: '负责人部件', change: 'changed' }] }, revision: 1 },
+    architecture: { baseline: [node], owner: { counts: { added: 0, changed: 1, removed: 0 }, nodes: [{ ...node, name: '负责人部件', change: 'changed', was: { name: node.name } }] }, revision: 1 },
   });
   await screen.findByRole('button', { name: '基线部件' });
   fireEvent.mouseDown(screen.getByRole('tab', { name: '负责人版本' }), { button: 0 });
   expect(screen.getByRole('button', { name: '负责人部件' })).toBeTruthy();
   fireEvent.mouseDown(screen.getByRole('tab', { name: '变更对照' }), { button: 0 });
   expect(screen.getByRole('button', { name: /负责人部件\s*修改/ })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: /负责人部件/ }));
+  const detail = screen.getByRole('dialog', { name: '负责人部件' });
+  expect(detail.dataset.slot).toBe('sheet-content');
+  expect(detail.classList.contains('sw-drawer')).toBe(true);
+  expect(within(detail).getByText('基线部件 → 负责人部件')).toBeTruthy();
+  fireEvent.click(within(detail).getByRole('button', { name: '关闭详情' }));
   fireEvent.change(screen.getByLabelText('筛选节点'), { target: { value: '没有结果' } });
   expect(screen.getByText('没有符合条件的节点。')).toBeTruthy();
   unmount();
@@ -484,7 +490,9 @@ it('shows historical technology statuses together with live SAP counts', async (
     cbb: { available: true, items: [{ id: 'C', sap: '9000', name: '测试 CBB', finished: 4, boms: 2 }] },
   });
   expect(await screen.findByText('需迭代')).toBeTruthy();
-  expect(screen.getByText('需迭代').getAttribute('data-slot')).toBe('badge');
+  expect(screen.getByText('需迭代').getAttribute('data-slot')).toBe('status-pill');
+  expect(screen.getByText('需迭代').dataset.tone).toBe('warn');
+  expect(screen.getByText('需迭代').closest('[data-slot="badge"]')).toBeNull();
   fireEvent.change(screen.getByRole('searchbox', { name: '筛选技术' }), { target: { value: '没有结果' } });
   expect(screen.getByText('没有符合条件的技术。')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '重置' }));
@@ -594,18 +602,34 @@ it('traces both directions without crossing sibling branches, filters and ranks 
   const button = (name: string) => within(browser).getByRole('button', { name });
   expect(button('通用部件').textContent).toContain('支撑 2 款');
   expect(button('独用部件').textContent).toContain('支撑 1 款');
+  fireEvent.mouseOver(button('通用部件'));
+  const preview = await screen.findByText('上游 5 · 下游 1');
+  expect(preview.closest('.sw-hover-card')?.textContent).toContain('归属');
   fireEvent.click(button('通用部件'));
+  const sheet = screen.getByRole('dialog', { name: '通用部件' });
+  expect(screen.queryByText('上游 5 · 下游 1')).toBeNull();
+  expect(within(sheet).getByText('关联链路')).toBeTruthy();
+  expect(sheet.textContent).toContain('应用甲');
+  expect(sheet.textContent).toContain('底层算法');
+  expect(sheet.textContent).not.toContain('独用部件');
+  expect(screen.getByRole('heading', { name: '通用部件' })).toBeTruthy();
+  fireEvent.click(within(sheet).getByRole('button', { name: '关闭详情' }));
   for (const name of ['应用甲', '整机一', '整机二', '共用平台', '通用部件', '底层算法']) {
     expect(button(name).dataset.related).toBe('true');
   }
   expect(button('独用部件').dataset.related).toBe('false');
-  expect(screen.getByRole('heading', { name: '通用部件' })).toBeTruthy();
   fireEvent.click(button('独用部件'));
+  fireEvent.click(screen.getByRole('button', { name: '关闭详情' }));
   expect(button('整机一').dataset.related).toBe('false');
   fireEvent.click(screen.getByRole('button', { name: '清除高亮' }));
   expect(button('整机一').dataset.related).toBeUndefined();
   fireEvent.change(screen.getByLabelText('筛选节点'), { target: { value: 'c1' } });
   expect(within(browser).getAllByRole('button')).toEqual([button('通用部件')]);
+  fireEvent.click(screen.getByRole('button', { name: '重置' }));
+  await chooseFacet('节点类型', /^CBB/, /^核心技术/);
+  expect(within(browser).getAllByRole('button')).toHaveLength(3);
+  expect(button('底层算法')).toBeTruthy();
+  expect(button('通用部件')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '重置' }));
   fireEvent.click(screen.getByRole('button', { name: '复用排行' }));
   const rows = within(screen.getByRole('list', { name: '复用排行' })).getAllByRole('listitem');
@@ -626,6 +650,19 @@ it('expands technology rows, filters descendants with ancestors and shows linked
   const table = within(await screen.findByRole('table', { name: '技术体系' }));
   const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
   expect(table.getByRole('cell', { name: '2' })).toBeTruthy();
+  click('L1');
+  expect(table.queryByText('控制技术')).toBeNull();
+  click('L2');
+  expect(table.getByText('控制技术')).toBeTruthy();
+  expect(table.queryByText('信号采样')).toBeNull();
+  click('全部展开');
+  expect(table.getByText('已成熟').dataset.tone).toBe('ok');
+  expect(table.getByText('待评价').dataset.tone).toBe('quiet');
+  await toggleColumn('成熟度');
+  expect(table.queryByText('成熟度')).toBeNull();
+  expect(table.queryByText('已成熟')).toBeNull();
+  await toggleColumn('成熟度');
+  expect(table.getByText('已成熟')).toBeTruthy();
   click('收起控制技术');
   expect(table.queryByText('信号校准')).toBeNull();
   click('展开控制技术');
@@ -640,4 +677,93 @@ it('expands technology rows, filters descendants with ancestors and shows linked
   expect(table.getByText('控制领域')).toBeTruthy();
   expect(table.queryByText('信号采样')).toBeNull();
   expect(table.queryByText('其他方向')).toBeNull();
+});
+
+async function chooseFacet(title: string, ...options: RegExp[]) {
+  fireEvent.click(screen.getByRole('button', { name: title, expanded: false }));
+  const menu = await screen.findByRole('dialog', { name: title });
+  for (const name of options) fireEvent.click(within(menu).getByRole('option', { name }));
+  fireEvent.keyDown(menu, { key: 'Escape' });
+  await waitFor(() => expect(menu.isConnected).toBe(false));
+}
+
+async function toggleColumn(name: string) {
+  fireEvent.keyDown(screen.getByRole('button', { name: '显示列' }), { key: 'Enter' });
+  const item = await screen.findByRole('menuitemcheckbox', { name });
+  const before = item.getAttribute('aria-checked');
+  fireEvent.click(item);
+  expect(item.getAttribute('aria-checked')).toBe(before === 'true' ? 'false' : 'true');
+  fireEvent.keyDown(item, { key: 'Escape' });
+  await waitFor(() => expect(item.isConnected).toBe(false));
+}
+
+it('limits the product tree by level and hides model attributes without losing the leaf', async () => {
+  const baseline = {
+    families: [{ code: 'F', name: '测试类' }],
+    series: [{ id: 'S', family: 'F', name: '测试系列' }],
+    products: [{ id: 'P', name: '样例型号', family: 'F', series: 'S', code: 'X-1', status: '规划方向', maturity: 'M1' }],
+  };
+  mount(<ProductsPanel path="/planning/products/catalog" params={new URLSearchParams()} container={document.body} />, {
+    catalog: { ...baseline, baseline, counts: { added: 0, changed: 0, removed: 0 } },
+  });
+  const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+  expect((await screen.findByText('规划方向')).dataset.tone).toBe('info');
+  click('L1');
+  expect(screen.getByText('测试类')).toBeTruthy();
+  expect(screen.queryByText('测试系列')).toBeNull();
+  click('L2');
+  expect(screen.getByText('测试系列')).toBeTruthy();
+  expect(screen.queryByText('样例型号')).toBeNull();
+  click('全部展开');
+  expect(screen.getByText('X-1')).toBeTruthy();
+  await toggleColumn('型号编码');
+  expect(screen.queryByText('X-1')).toBeNull();
+  expect(screen.getByText('样例型号')).toBeTruthy();
+  click('全部收起');
+  expect(screen.queryByText('测试类')).toBeNull();
+  fireEvent.change(screen.getByLabelText('筛选型号'), { target: { value: 'X-1' } });
+  expect(screen.getByText('样例型号')).toBeTruthy();
+  expect(screen.queryByText('X-1')).toBeNull();
+});
+
+it('combines scenario facets and search while keeping the comparison amounts aligned', async () => {
+  const rows = ['达标', '挑战'].map((tier, index) => ({
+    tier, year: 2027, values: [{ amount: 20 + index }], company: { amount: 30 + index, prefill: true },
+    total: { amount: 20 + index }, difference: { amount: -10 },
+  }));
+  workbench('/planning', { targetComparison: { lines: [unit], rows } }, '?tab=comparison');
+  const comparison = within(await screen.findByRole('table', { name: '达标与挑战目标对照' }));
+  await chooseFacet('情景', /^挑战/);
+  expect(comparison.queryByText('达标')).toBeNull();
+  expect(comparison.getByText('挑战')).toBeTruthy();
+  expect(comparison.getByText('预填').dataset.tone).toBe('info');
+  await toggleColumn('公司目标');
+  expect(comparison.queryByText('预填')).toBeNull();
+  expect(comparison.getAllByText('21')).toHaveLength(2);
+  fireEvent.change(screen.getByLabelText('搜索达标与挑战目标对照'), { target: { value: '达标' } });
+  expect(comparison.queryByText('挑战')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '重置' }));
+  expect(comparison.getByText('达标')).toBeTruthy();
+  expect(comparison.getByText('挑战')).toBeTruthy();
+});
+
+it('filters an annual chapter without changing row identity or the fields in its detail sheet', async () => {
+  const ledger = { ...table, columns: ['科目', '状态'], rows: [
+    { ...table.rows[0], cells: ['科目甲', '已成熟'] },
+    { ...table.rows[0], key: 't1', cells: ['科目乙', '未掌握'] },
+  ] };
+  workbench('/planning/annual/P1', {
+    annualWorkspace: { unit, sections: [chapter], draftCount: 0 },
+    annualState: { status: 'draft', version: 0 }, chapter: { ...chapter, tables: [ledger] },
+  });
+  const grid = await screen.findByRole('region', { name: ledger.name });
+  await chooseFacet('状态', /^未掌握/);
+  expect(grid.textContent).not.toContain('科目甲');
+  expect(within(grid).getByText('未掌握').dataset.tone).toBe('danger');
+  await toggleColumn('状态');
+  expect(within(grid).queryByText('未掌握')).toBeNull();
+  fireEvent.click(within(grid).getByRole('button', { name: '详情' }));
+  const detail = screen.getByRole('dialog', { name: /行详情/ });
+  expect(within(detail).getByText('科目乙')).toBeTruthy();
+  expect(within(detail).getByText('未掌握')).toBeTruthy();
 });
