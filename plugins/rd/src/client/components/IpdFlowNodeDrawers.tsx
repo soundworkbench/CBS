@@ -26,6 +26,7 @@ import {
 } from '../ipd/ipdStyles.js';
 
 export interface IpdFlowNodeDrawersProps {
+  embedded?: boolean;
   open: boolean;
   apiClient?: APIClientLike | null;
   project: RdProject | undefined;
@@ -99,6 +100,7 @@ function buildFallbackNodeDetail(
 }
 
 export function IpdFlowNodeDrawers({
+  embedded,
   open,
   apiClient,
   project,
@@ -113,6 +115,7 @@ export function IpdFlowNodeDrawers({
   const [feishuNodeKey, setFeishuNodeKey] = useState<string | null>(null);
   const [latestVerdict, setLatestVerdict] = useState<IpdTrGateVerdict | null>(null);
 
+  const [failed, setFailed] = useState(false);
   const isNative = project?.source === 'native';
 
   const loadDetail = useCallback(
@@ -121,9 +124,10 @@ export function IpdFlowNodeDrawers({
         const res = await fetchIpdProjectDetail(pid, signal);
         if (!signal?.aborted) {
           setProjectDetail(res);
+          setFailed(false);
         }
       } catch {
-        // Fallback to snapshot node metadata when detail endpoint is unavailable
+        if (!signal?.aborted) setFailed(true);
       }
     },
     [],
@@ -148,11 +152,11 @@ export function IpdFlowNodeDrawers({
       const matched = projectDetail.nodes.find((n) => n.nodeKey === selectedNodeKey);
       if (matched) return matched;
     }
-    if (fallbackNode) {
+    if (fallbackNode && !(embedded && isNative)) {
       return buildFallbackNodeDetail(project, fallbackNode);
     }
     return null;
-  }, [project, selectedNodeKey, isNative, projectDetail, fallbackNode]);
+  }, [project, selectedNodeKey, isNative, projectDetail, fallbackNode, embedded]);
 
   const availableArtifacts = useMemo<IpdPlmCandidateArtifact[]>(() => {
     if (isNative && projectDetail && projectDetail.project.workItemId === project?.id) {
@@ -199,6 +203,9 @@ export function IpdFlowNodeDrawers({
     [project, loadDetail, onDataChanged, onToast],
   );
 
+  if (embedded && open && isNative && !activeNodeDetail) {
+    return failed || projectDetail ? <p role="alert">无法读取该节点的最新版本</p> : <p role="status">正在加载节点…</p>;
+  }
   if (!open || !project || !activeNodeDetail) {
     return null;
   }
@@ -206,6 +213,7 @@ export function IpdFlowNodeDrawers({
   return (
     <div data-ipd-drawer="true">
       <EditableNodeDrawer
+        embedded={embedded}
         open={open}
         apiClient={apiClient}
         node={activeNodeDetail}

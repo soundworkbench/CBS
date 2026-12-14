@@ -1,3 +1,4 @@
+import { StatusPill } from '@soundworkbench/workbench-kit/patterns';
 import React from 'react';
 import type {
   PlmReleasePackage,
@@ -72,28 +73,9 @@ export function readBlobAsBase64(blob: Blob): Promise<string> {
 }
 
 export function renderVaultLifecycleBadge(lc: PlmVaultFileLifecycle) {
-  if (lc === '已发布') {
-    return (
-      <span className="cs-badge cs-badge--success">
-        <i className="cs-dot" />
-        已发布
-      </span>
-    );
-  }
-  if (lc === '已作废') {
-    return (
-      <span className="cs-badge cs-badge--danger">
-        <i className="cs-dot" />
-        已作废
-      </span>
-    );
-  }
-  return (
-    <span className="cs-badge cs-badge--warning">
-      <i className="cs-dot" />
-      设计中
-    </span>
-  );
+  return <StatusPill tone={lc === '已发布' ? 'ok' : lc === '已作废' ? 'danger' : 'quiet'} dot={lc === '已作废'}>
+    {lc === 'WIP' ? '设计中' : lc}
+  </StatusPill>;
 }
 
 export function renderPkgStatusBadge(status: PlmReleasePackage['status']) {

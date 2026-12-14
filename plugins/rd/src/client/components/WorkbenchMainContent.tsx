@@ -1,3 +1,4 @@
+import type { OpenProject, ProjectTab } from './projectModel';
 import { Alert, Skeleton } from '@soundworkbench/workbench-kit/patterns';
 import React from 'react';
 import type { APIClientLike } from '@nocobase/client';
@@ -6,14 +7,10 @@ import type {
   PlanningBundleResponse,
   PlanningLine,
   PlanningProduct,
-  RdProject,
   RdSnapshotResponse,
-  RoadmapItem,
-  WorkflowData,
 } from '../../shared/types';
 import type { WorkboxNavigateTarget } from '../../shared/workbox/index';
 import type {
-  ActivityPackage,
   TechSelection,
   TechSelKind,
   WaistKind,
@@ -28,7 +25,6 @@ const TasksWbsView = deferPanel(() => import('../ipd-ops/index').then(m => m.Tas
 const TimesheetView = deferPanel(() => import('../ipd-ops/index').then(m => m.TimesheetView));
 const UnifiedIssuesView = deferPanel(() => import('../ipd-ops/index').then(m => m.UnifiedIssuesView));
 const WorkboxView = deferPanel(() => import('../workbox/index').then(m => m.WorkboxView));
-const FlowDomainContainer = deferPanel(() => import('./FlowDomainContainer').then(m => m.FlowDomainContainer));
 const PlanningDomainContainer = deferPanel(() => import('./PlanningDomainContainer').then(m => m.PlanningDomainContainer));
 const ProductTreeView = deferPanel(() => import('./ProductTreeView').then(m => m.ProductTreeView));
 const ProjectsView = deferPanel(() => import('./ProjectsView').then(m => m.ProjectsView));
@@ -36,7 +32,7 @@ const TechTreeView = deferPanel(() => import('./TechTreeView').then(m => m.TechT
 
 export const mainPanels = {
   tasks: TasksWbsView, timesheet: TimesheetView, issues: UnifiedIssuesView, workbox: WorkboxView,
-  flow: FlowDomainContainer, waist: PlanningDomainContainer, ptree: ProductTreeView,
+  flow: ProjectsView, waist: PlanningDomainContainer, ptree: ProductTreeView,
   projects: ProjectsView, ttree: TechTreeView,
 };
 
@@ -79,7 +75,7 @@ export function navigateFromWorkboxTarget(
     case 'deliverable':
       if (target.projectId) cb.setProjectId(target.projectId);
       cb.setRoleFilter('ALL');
-      cb.setNav('flow');
+      cb.setNav('projects');
       if (target.nodeKey) cb.setSelectedFlowNodeKey(target.nodeKey);
       return;
     case 'plm_ecr':
@@ -145,36 +141,16 @@ export interface WorkbenchMainContentProps {
   // Workbox
   onWorkboxNavigate: (target: WorkboxNavigateTarget) => void;
   // Projects
-  projTab: 'roadmap' | 'list';
+  projTab: ProjectTab;
   rmLevel: 'ALL' | '公司级';
-  ovLine: string;
   ovTpl: 'PDP' | 'ALL';
-  ovStatus: 'open' | 'done';
   ovShowTest: boolean;
-  isMobileCompact: boolean;
-  selectedRmId: string | null;
-  onChangeProjTab: (tab: 'roadmap' | 'list') => void;
+  onChangeProjTab: (tab: ProjectTab) => void;
   onChangeRmLevel: (level: 'ALL' | '公司级') => void;
-  onSelectRoadmapItem: (item: RoadmapItem) => void;
   onChangeOvTpl: (tpl: 'PDP' | 'ALL') => void;
-  onChangeOvStatus: (st: 'open' | 'done') => void;
-  onChangeOvLine: (line: string) => void;
   onChangeOvShowTest: (show: boolean) => void;
-  onClickProjectRow: (project: RdProject) => void;
+  onClickProjectRow: OpenProject;
   onOpenCreateProject?: () => void;
-  // Flow
-  currentProject?: RdProject;
-  currentWorkflow: WorkflowData | undefined;
-  flowMode: 'l2' | 'l3';
-  roleFilter: string;
-  selectedPkgId: string | null;
-  onSelectFlowPkg: (
-    pkg: ActivityPackage,
-    pkgById: Record<string, ActivityPackage>,
-    focusKey: string | null,
-    project?: RdProject,
-  ) => void;
-  onToast?: (msg: string) => void;
   // IPD Ops
   ipdOpsProjectId: string;
   ipdOpsProjectOptions: Array<{ projectId: string; projectName: string }>;
@@ -217,28 +193,14 @@ function renderPanel(props: WorkbenchMainContentProps) {
     onWorkboxNavigate,
     projTab,
     rmLevel,
-    ovLine,
     ovTpl,
-    ovStatus,
     ovShowTest,
-    isMobileCompact,
-    selectedRmId,
     onChangeProjTab,
     onChangeRmLevel,
-    onSelectRoadmapItem,
     onChangeOvTpl,
-    onChangeOvStatus,
-    onChangeOvLine,
     onChangeOvShowTest,
     onClickProjectRow,
     onOpenCreateProject,
-    currentProject,
-    currentWorkflow,
-    flowMode,
-    roleFilter,
-    selectedPkgId,
-    onSelectFlowPkg,
-    onToast,
     ipdOpsProjectId,
     ipdOpsProjectOptions,
     currentUser,
@@ -268,46 +230,24 @@ function renderPanel(props: WorkbenchMainContentProps) {
     </section>
   );
 
-  if (nav === 'projects') {
+  if (nav === 'projects' || nav === 'flow') {
     if (!snapshot) return loading;
     return (
       <ProjectsView
+        today={snapshot.today}
+        workflows={snapshot.workflows}
         roadmap={snapshot.roadmap}
         projects={snapshot.projects}
         projTab={projTab}
         rmLevel={rmLevel}
-        ovLine={ovLine}
         ovTpl={ovTpl}
-        ovStatus={ovStatus}
         ovShowTest={ovShowTest}
-        isMobileCompact={isMobileCompact}
-        selectedRmId={selectedRmId}
         onChangeProjTab={onChangeProjTab}
         onChangeRmLevel={onChangeRmLevel}
-        onSelectRoadmapItem={onSelectRoadmapItem}
         onChangeOvTpl={onChangeOvTpl}
-        onChangeOvStatus={onChangeOvStatus}
-        onChangeOvLine={onChangeOvLine}
         onChangeOvShowTest={onChangeOvShowTest}
         onClickProjectRow={onClickProjectRow}
         onOpenCreateProject={onOpenCreateProject}
-      />
-    );
-  }
-
-  if (nav === 'flow') {
-    if (!snapshot) return loading;
-    return (
-      <FlowDomainContainer
-        snapshot={snapshot}
-        apiClient={apiClient}
-        currentProject={currentProject}
-        workflow={currentWorkflow}
-        flowMode={flowMode}
-        roleFilter={roleFilter}
-        selectedPkgId={selectedPkgId}
-        onSelectPkg={onSelectFlowPkg}
-        onToast={onToast}
       />
     );
   }
@@ -336,6 +276,7 @@ function renderPanel(props: WorkbenchMainContentProps) {
     if (apiClient && !currentUser?.id) return <p role="status">正在核验当前用户…</p>;
     return (
       <TimesheetView
+        apiClient={apiClient}
         projectOptions={ipdOpsProjectOptions}
         currentUserId={currentUser?.id}
         isAdmin={currentUser?.isAdmin ?? false}

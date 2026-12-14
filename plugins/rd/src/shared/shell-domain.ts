@@ -14,7 +14,7 @@ export type InsightsSubTab = keyof typeof INSIGHTS_SUB_TAB_LABELS;
 export const RD_MENU_LABELS = {
   insights: INSIGHTS_SUB_TAB_LABELS,
   ipd: {
-    projects: '研发项目', flow: '研发流程',
+    projects: '研发项目',
     tasks: '研发任务', issues: '问题与缺陷', timesheet: '每日工时',
   },
   gtm: GTM_SUB_TAB_LABELS,

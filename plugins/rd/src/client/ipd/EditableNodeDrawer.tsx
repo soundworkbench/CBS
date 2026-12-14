@@ -67,6 +67,7 @@ export interface EditableNodeDrawerApi {
 }
 
 export interface EditableNodeDrawerProps {
+  embedded?: boolean;
   open: boolean;
   apiClient?: APIClientLike | null;
   node: IpdWorkflowNodeDetail | null;
@@ -84,6 +85,7 @@ const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const EMPTY_ARTIFACTS: IpdPlmCandidateArtifact[] = [];
 
 export function EditableNodeDrawer({
+  embedded,
   open,
   apiClient,
   node,
@@ -141,7 +143,7 @@ export function EditableNodeDrawer({
 
 
   const isReadonly = localNode?.source === 'meegle';
-  useIpdDialogLayer(open, drawerRef, onClose, undefined, !isReadonly);
+  useIpdDialogLayer(open && !embedded, drawerRef, onClose, undefined, !isReadonly);
   const isReviewGate = localNode?.nodeType === 'gate';
 
   const applyForSameNode = useCallback(
@@ -439,25 +441,7 @@ export function EditableNodeDrawer({
 
   if (!open || !localNode) return null;
 
-  return (
-    <div
-      className="cry-rd-root cry-ipd-root"
-      data-rd-overlay-layer
-      data-testid="ipd-node-drawer-backdrop"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) requestOverlayDismiss(e.currentTarget);
-      }}
-      style={drawerBackdropStyle}
-    >
-      <aside
-        ref={drawerRef}
-        tabIndex={-1}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="ipd-drawer-title"
-        data-testid="ipd-node-drawer"
-        style={drawerPanelStyle}
-      >
+  const content = <>
         <div style={panelHeaderStyle}>
           <div style={{ minWidth: 0 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
@@ -474,9 +458,9 @@ export function EditableNodeDrawer({
               {isReviewGate ? ' · 阶段评审' : ''} · 乐观锁 v{localNode.lockVersion}
             </div>
           </div>
-          <button type="button" aria-label="关闭抽屉" onClick={dismissOverlayFromButton} style={iconCloseButtonStyle}>
+          {!embedded && <button type="button" aria-label="关闭抽屉" onClick={dismissOverlayFromButton} style={iconCloseButtonStyle}>
             <X size={16} />
-          </button>
+          </button>}
         </div>
 
         <div style={panelBodyScrollStyle}>
@@ -577,6 +561,28 @@ export function EditableNodeDrawer({
             onPostComment={handlePostComment}
           />
         </div>
+  </>;
+  if (embedded) return <section className="cry-ipd-root">{content}</section>;
+  return (
+    <div
+      className="cry-rd-root cry-ipd-root"
+      data-rd-overlay-layer
+      data-testid="ipd-node-drawer-backdrop"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) requestOverlayDismiss(e.currentTarget);
+      }}
+      style={drawerBackdropStyle}
+    >
+      <aside
+        ref={drawerRef}
+        tabIndex={-1}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="ipd-drawer-title"
+        data-testid="ipd-node-drawer"
+        style={drawerPanelStyle}
+      >
+        {content}
       </aside>
     </div>
   );

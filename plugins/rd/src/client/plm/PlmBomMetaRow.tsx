@@ -1,3 +1,4 @@
+import { SingleFacet } from '../ui/tableFilters';
 import React from 'react';
 import type { PlmBomResponse } from '../../shared/plm/index.js';
 import { getSapTypeMeta } from './plmClientTypes.js';
@@ -20,10 +21,6 @@ export interface PlmBomMetaRowProps {
   partFilter: string;
   visiblePartFilterOptions: ReadonlyArray<{ key: string; label: string }>;
   facetCounts: Record<string, number>;
-  partFilterPill: {
-    containerRef: React.RefObject<HTMLDivElement>;
-    rect: { left: number; width: number; ready: boolean };
-  };
   onChangePartFilter: (key: any) => void;
 }
 
@@ -43,7 +40,6 @@ export function PlmBomMetaRow({
   partFilter,
   visiblePartFilterOptions,
   facetCounts,
-  partFilterPill,
   onChangePartFilter,
 }: PlmBomMetaRowProps) {
   const activeBomType = getSapTypeMeta(bom?.productType);
@@ -137,34 +133,11 @@ export function PlmBomMetaRow({
   }
 
   return (
-    <div className="cs-tabs-pill" ref={partFilterPill.containerRef} data-plm-part-type-filter="true">
-      {partFilterPill.rect.ready && (
-        <i
-          className="cs-tab-pill-thumb"
-          aria-hidden="true"
-          style={{
-            transform: `translate3d(${partFilterPill.rect.left}px, 0, 0) scaleX(${partFilterPill.rect.width / 100})`,
-          }}
-        />
-      )}
-      {visiblePartFilterOptions.map((opt) => {
-        const cnt = facetCounts[opt.key];
-        return (
-          <button
-            key={opt.key}
-            type="button"
-            className="cs-tab-pill"
-            data-plm-part-filter={opt.key}
-            data-state={partFilter === opt.key ? 'active' : 'inactive'}
-            onClick={() => onChangePartFilter(opt.key)}
-          >
-            {opt.label}
-            {typeof cnt === 'number' && cnt > 0 && opt.key !== 'ALL' ? (
-              <span className="plm-facet-cnt">{formatCount(cnt)}</span>
-            ) : null}
-          </button>
-        );
-      })}
+    <div data-plm-part-type-filter="true">
+      <SingleFacet title="物料类型" value={partFilter} onChange={onChangePartFilter}
+        options={visiblePartFilterOptions.filter(opt => opt.key !== 'ALL').map(({key, label}) => ({
+          value: key, label, count: facetCounts[key],
+        }))} />
     </div>
   );
 }

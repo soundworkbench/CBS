@@ -1,268 +1,106 @@
-import { useListPage } from '../ui/useListPage';
-import { Badge, Button, Switch, WorkbenchDataTable, WorkbenchDataTableToolbar, type WorkbenchColumn } from '@soundworkbench/workbench-kit/patterns';
-import { RdSelect } from '../ui/RdSelect';
-import React, { useMemo, useState } from 'react';
-import type { SavedViewFilters, SavedViewRecord } from '../../shared/power-ux/index.js';
-import type { RdProject } from '../../shared/types.js';
-import { useHorizontalGlide } from '../hooks/useGliding.js';
-import { LINES, PDP_STAGES } from '../lib/ipd.js';
-import { SavedViewsBar } from '../power-ux/index.js';
+import React, { useState } from 'react';
+import {
+  Button, Checkbox, StatusPill, WorkbenchColumnToggle, WorkbenchDataTable, type WorkbenchColumn,
+} from '@soundworkbench/workbench-kit/patterns';
+import { reviewCode, reviewState, stages, type OpenProject, type ProjectRow } from './projectModel';
 
-export interface ProjectsListPanelProps {
-  createAction?: React.ReactNode;
-  projects: RdProject[];
-  projTab: 'roadmap' | 'list';
-  ovLine: string;
-  ovTpl: 'PDP' | 'ALL';
-  ovStatus: 'open' | 'done';
-  ovShowTest: boolean;
-  onChangeOvTpl: (tpl: 'PDP' | 'ALL') => void;
-  onChangeOvStatus: (st: 'open' | 'done') => void;
-  onChangeOvLine: (line: string) => void;
-  onChangeOvShowTest: (show: boolean) => void;
-  onClickProjectRow: (project: RdProject) => void;
+function reviewColumns(rows: ProjectRow[], open: OpenProject) {
+  return stages.flatMap(stage => {
+    const codes = new Set(rows.flatMap(row => row.groups.find(group => group.stage === stage)?.gates.map(reviewCode) ?? []));
+    return Array.from(codes).sort((a,b) => a.localeCompare(b, 'en', { numeric: true })).map(code => ({
+      key: stage + ':' + code,
+      header: (stage === stages[0] ? '概念' : stage) + '·' + code,
+      cell(row: ProjectRow) {
+        const nodes = row.groups.find(group => group.stage === stage)?.gates.filter(n => reviewCode(n) === code);
+        if (!nodes?.length) return <span className="text-muted-foreground">—</span>;
+        const { tone, label } = reviewState(nodes);
+        const target = nodes.find(n => reviewState([n]).tone === tone) ?? nodes.find(n => n.s !== 'finished') ?? nodes[0];
+        return <StatusPill minWidth={72} className="rd-review" tone={tone} dot={tone === 'danger' || label === '待核验'}
+          title={target.n} onClick={() => open(row.project, 'review', target.k)}>{label}</StatusPill>;
+      },
+    }));
+  });
 }
 
-export function isPdpProjectTemplate(project: RdProject): boolean {
-  return (
-    project.tpl === '产品开发流程' ||
-    project.tpl.includes('产品开发') ||
-    /PDP/i.test(project.tpl)
-  );
-}
-
-export function ProjectsListPanel({
-  projects,
-  createAction,
-  projTab,
-  ovLine,
-  ovTpl,
-  ovStatus,
-  ovShowTest,
-  onChangeOvTpl,
-  onChangeOvStatus,
-  onChangeOvLine,
-  onChangeOvShowTest,
-  onClickProjectRow,
-}: ProjectsListPanelProps) {
-  const [query, setQuery] = useState('');
-  const search = query.trim().toLowerCase();
-  const [activeSavedViewId, setActiveSavedViewId] = useState<number | null>(null);
-  const ovTplPill = useHorizontalGlide(`${projTab}:${ovTpl}`, '.cs-tab-pill[data-state="active"]');
-  const ovStPill = useHorizontalGlide(`${projTab}:${ovStatus}`, '.cs-tab-pill[data-state="active"]');
-
-  const projectSavedFilters = useMemo<SavedViewFilters>(
-    () => ({
-      ...(query.trim() && { q: query.trim() }),
-      templateName: ovTpl,
-      status: ovStatus,
-      lineName: ovLine,
-      isTest: ovShowTest,
-    }),
-    [ovTpl, ovStatus, ovLine, ovShowTest, query],
-  );
-
-  const handleApplyProjectView = (view: SavedViewRecord | null) => {
-    setActiveSavedViewId(view?.id ?? null);
-    setQuery(typeof view?.filters.q === 'string' ? view.filters.q : '');
-    if (!view) {
-      onChangeOvTpl('PDP');
-      onChangeOvStatus('open');
-      onChangeOvLine('ALL');
-      onChangeOvShowTest(false);
-      return;
-    }
-    const f = view.filters ?? {};
-    if (f.templateName === 'PDP' || f.templateName === 'ALL') onChangeOvTpl(f.templateName);
-    if (f.status === 'open' || f.status === 'done') onChangeOvStatus(f.status);
-    if (typeof f.lineName === 'string' && f.lineName) onChangeOvLine(f.lineName);
-    if (typeof f.isTest === 'boolean') onChangeOvShowTest(f.isTest);
-  };
-
-  const { ordered, groups } = useMemo(() => {
-    const filteredList = projects.filter((p) => {
-      if (search && ![p.id, p.n, p.ln].some(value => value?.toLowerCase().includes(search))) return false;
-      if (!ovShowTest && p.tst) return false;
-      if (ovStatus === 'open' && p.fin) return false;
-      if (ovStatus === 'done' && !p.fin) return false;
-      if (ovTpl === 'PDP' && !isPdpProjectTemplate(p)) return false;
-      if (ovLine !== 'ALL' && p.ln !== ovLine) return false;
-      return true;
-    });
-
-    const groups = new Map<string, RdProject[]>();
-    for (const p of filteredList) {
-      const key = p.ln || '未分线';
-      if (!groups.has(key)) groups.set(key, []);
-      groups.get(key)!.push(p);
-    }
-    const orderedGroups = [
-      ...LINES.filter((l) => groups.has(l)),
-      ...Array.from(groups.keys()).filter((l) => !(LINES as readonly string[]).includes(l)),
-    ];
-
-    const ordered = orderedGroups.flatMap(line =>
-      groups.get(line)!.sort((a, b) => b.hasWf - a.hasWf || b.rt - a.rt));
-    return { ordered, groups };
-  }, [projects, search, ovShowTest, ovStatus, ovTpl, ovLine]);
-
-  // Keep TanStack cell components mounted when the filter pills remeasure.
-  const columns = useMemo<WorkbenchColumn<RdProject>[]>(() => [
-    { key: 'n', header: '项目名称', cell: p => <>
-      <div className="rd-project-tools">
-        <Button variant="ghost" className="rd-project-name" data-open-proj={p.id}
-          onClick={() => onClickProjectRow(p)}>
-          {p.lv === '公司级' && <span className="rm-star" aria-hidden="true">★</span>}
-          {p.n}
-        </Button>
-        <Badge variant="outline" data-project-source={p.source === 'native' ? 'native' : 'external'}>
-          {p.source === 'native' ? '原生 IPD' : '外部同步(只读)'}
-        </Badge>
-      </div>
-      {ovTpl === 'ALL' && <small>{p.tpl}</small>}
+export function useProjectColumns(all: ProjectRow[], open: OpenProject) {
+  const [visibility, onChange] = useState<Record<string, boolean>>({});
+  const reviews = React.useMemo(() => reviewColumns(all, open), [all, open]);
+  const core: WorkbenchColumn<ProjectRow>[] = [
+    { key: 'project', header: '项目 / 产研线', cell: ({ project: p, stage }) => <>
+      <button type="button" className="rd-row-link" data-open-proj={p.id} onClick={() => open(p)}>
+        {p.lv === '公司级' && <span aria-hidden="true">★ </span>}{p.n}
+      </button>
+      <small>{p.ln || '未分线'} · {stage} · <span data-project-source={p.source === 'native' ? 'native' : 'external'}>
+        {p.source === 'native' ? '原生 IPD' : '外部同步(只读)'}
+      </span></small>
     </> },
-    { key: 'ln', header: '产研线', cell: p => {
-      const line = p.ln || '未分线';
-      return <span className="rd-nowrap">{line}（{groups.get(line)?.length} 个）</span>;
-    } },
-    { key: 'st', header: '当前阶段', cell: p => <span className="rd-nowrap">{p.st}阶段</span> },
-    { key: 'tpl', header: 'IPD 六阶段', cell: p => {
-      if (!isPdpProjectTemplate(p)) return <span className="cs-muted">{p.tpl}</span>;
-      const stage = (PDP_STAGES as readonly string[]).indexOf(p.st);
-      return <span className="cs-mini-steps">{PDP_STAGES.map((name, i) =>
-        <i key={name} className={`cs-mini-step ${p.fin || i < stage ? 'is-done' : i === stage ? 'is-cur' : ''}`} />
-      )}</span>;
-    } },
-    { key: 'rel', header: '计划发布日', cell: p => !p.rel ? <span className="cs-muted">未填</span>
-      : p.od > 0 ? <span className="cs-badge cs-badge--danger">
-        <i className="cs-dot" />超 {p.od} 天（{p.rel.slice(5)}）
-      </span> : <span className="rd-nowrap">{p.rel}</span> },
-    { key: 'rt', header: '完成率', cell: p => `${p.rt}%` },
-    { key: 'ws', header: '过程诊断', cell: p => {
-      if (p.ws) return p.ws.delay > 0
-        ? <span className="cs-badge cs-badge--danger"><i className="cs-dot" />延 {p.ws.delay} · 缺交付件 {p.ws.req_t - p.ws.req_f}</span>
-        : <span className="cs-badge cs-badge--success"><i className="cs-dot" />正常</span>;
-      return p.st === '立项' && p.rt >= 70
-        ? <span className="cs-badge cs-badge--warning"><i className="cs-dot" />阶段与进度偏差</span>
-        : <span className="cs-muted">—</span>;
-    } },
-  ], [groups, ovTpl, onClickProjectRow]);
+    { key: 'owner', header: '负责人', cell: row => row.owner },
+    { key: 'date', header: '计划发布与延期', cell: row => <>
+      {row.end || '待排期'}
+      {row.delay > 0 && <StatusPill tone="danger" dot>延期 {row.delay} 天</StatusPill>}
+    </> },
+  ];
+  const columns = [...core, ...reviews, {
+    key: 'ai', header: '预审', cell: (row: ProjectRow) =>
+      <Button size="sm" variant="ghost" className={row.risk === '延期阻塞' ? 'rd-ai-alert' : undefined}
+        onClick={() => open(row.project, 'ai')}>AI 预审</Button>,
+  }];
+  const toggle = <WorkbenchColumnToggle columns={columns.map(c => ({
+    key: c.key, label: String(c.header), locked: c.key === 'project',
+  }))} visibility={visibility} onChange={onChange} presets={[
+    { id: 'all', label: '全部列', visibility: {} },
+    { id: 'compact', label: '精简评审', visibility: Object.fromEntries(reviews.map(c =>
+      [c.key, /DCP|TR[45]\b/i.test(c.header)])) },
+    { id: 'core', label: '核心台账', visibility: Object.fromEntries(reviews.map(c => [c.key, false])) },
+  ]} />;
+  return { toggle, columns: columns.filter(c => visibility[c.key] !== false) };
+}
 
-  const { rows, pagination } = useListPage(ordered, '项目清单分页', JSON.stringify(projectSavedFilters));
-
-  return (
-    <div className="rd-project-list cs-enter" onClick={event => {
-      const target = event.target as Element;
-      if (!target.closest('button')) target.closest('tr')?.querySelector<HTMLButtonElement>('[data-open-proj]')?.click();
-    }}>
-      <WorkbenchDataTableToolbar
-        search={{
-          'aria-label': '搜索研发项目', placeholder: '搜索项目名称、编号或产研线…', value: query,
-          onChange: event => setQuery(event.target.value),
-        }}
-        filters={<>
-          <div className="rd-project-tools">
-            <div className="cs-tabs-pill" ref={ovTplPill.containerRef}>
-              {ovTplPill.rect.ready && (
-                <i
-                  className="cs-tab-pill-thumb"
-                  aria-hidden="true"
-                  style={{
-                    transform: `translate3d(${ovTplPill.rect.left}px, 0, 0) scaleX(${ovTplPill.rect.width / 100})`,
-                  }}
-                />
-              )}
-              <button
-                type="button"
-                className="cs-tab-pill"
-                data-ovtpl="PDP"
-                data-state={ovTpl === 'PDP' ? 'active' : 'inactive'}
-                onClick={() => onChangeOvTpl('PDP')}
-              >
-                产品开发流程
-              </button>
-              <button
-                type="button"
-                className="cs-tab-pill"
-                data-ovtpl="ALL"
-                data-state={ovTpl === 'ALL' ? 'active' : 'inactive'}
-                onClick={() => onChangeOvTpl('ALL')}
-              >
-                全部 8 类
-              </button>
-            </div>
-
-            <div className="cs-tabs-pill" ref={ovStPill.containerRef}>
-              {ovStPill.rect.ready && (
-                <i
-                  className="cs-tab-pill-thumb"
-                  aria-hidden="true"
-                  style={{
-                    transform: `translate3d(${ovStPill.rect.left}px, 0, 0) scaleX(${ovStPill.rect.width / 100})`,
-                  }}
-                />
-              )}
-              <button
-                type="button"
-                className="cs-tab-pill"
-                data-ovst="open"
-                data-state={ovStatus === 'open' ? 'active' : 'inactive'}
-                onClick={() => onChangeOvStatus('open')}
-              >
-                在研中
-              </button>
-              <button
-                type="button"
-                className="cs-tab-pill"
-                data-ovst="done"
-                data-state={ovStatus === 'done' ? 'active' : 'inactive'}
-                onClick={() => onChangeOvStatus('done')}
-              >
-                已完结
-              </button>
-            </div>
-
-            <RdSelect
-              className="cs-select"
-              id="ovLineSel"
-              aria-label="按产研线筛选"
-              value={ovLine}
-              onValueChange={(nextValue) => onChangeOvLine(nextValue)}
-              options={[
-                { value: 'ALL', label: '全部产研线' },
-                ...LINES.map((l) => ({ value: l, label: l })),
-              ]}
-            />
-          </div>
-
-          <label className="cs-switch-wrap">
-            <Switch
-              id="chkShowTest"
-              checked={ovShowTest}
-              onCheckedChange={onChangeOvShowTest}
-            />
-            <span>显示测试项目</span>
-          </label>
-        </>}
-        actions={<>
-          <div data-projects-saved-views="true">
-            <SavedViewsBar
-              scope="projects"
-              currentFilters={projectSavedFilters}
-              activeViewId={activeSavedViewId}
-              onApplyView={handleApplyProjectView}
-            />
-          </div>
-          {createAction}
-        </>}
-        summary={`共 ${ordered.length} 个项目 · ${groups.size} 条产研线`}
-        pagination={pagination}
-      />
-      <WorkbenchDataTable<RdProject>
-        label="项目清单" rows={rows} rowKey={p => p.id} pagination={null}
-        empty="当前筛选条件下暂无项目"
-        columns={columns}
-      />
-    </div>
-  );
+export function ProjectsListPanel({ rows, filtered, columns }: {
+  rows: ProjectRow[];
+  filtered: ProjectRow[];
+  columns: WorkbenchColumn<ProjectRow>[];
+}) {
+  const [selected, setSelected] = useState(new Set<string>());
+  const [notice, setNotice] = useState('');
+  const chosen = filtered.filter(row => selected.has(row.project.id));
+  function toggle(targets: ProjectRow[], checked: boolean) {
+    const next = new Set(selected);
+    for (const { project } of targets) {
+      if (checked) next.add(project.id);
+      else next.delete(project.id);
+    }
+    setNotice('');
+    setSelected(next);
+  }
+  return <div className="rd-project-list" onClick={event => {
+    const target = event.target as Element;
+    if (!target.closest('button,input,td:first-child')) target.closest('tr')?.querySelector<HTMLButtonElement>('[data-open-proj]')?.click();
+  }}>
+    {!!chosen.length && <div className="rd-project-tools" role="toolbar" aria-label="批量操作">
+      已选 {chosen.length} 个项目
+      <Button variant="outline" size="sm" onClick={() => toggle(filtered, true)}>选中全部筛选结果</Button>
+      <Button variant="ghost" size="sm" onClick={() => setSelected(new Set())}>取消选择</Button>
+      <Button variant="ghost" size="sm" onClick={async () => {
+        const data = chosen.map(({ project, owner, end, risk }) =>
+          [project.id, project.n, project.ln, owner, end, risk].map(value => String(value ?? '').replace(/[\t\r\n]/g, ' ')).join('\t'));
+        try {
+          await navigator.clipboard.writeText(data.join('\n'));
+          setNotice('已复制 ' + chosen.length + ' 个项目');
+        } catch {
+          setNotice('无法复制，请检查剪贴板权限');
+        }
+      }}>复制项目清单</Button>
+      <span role="status">{notice}</span>
+    </div>}
+    <WorkbenchDataTable<ProjectRow> label="项目清单" rows={rows} rowKey={row => row.project.id} pagination={null}
+      selected={row => selected.has(row.project.id)} empty="当前筛选条件下暂无项目"
+      columns={[{
+        key: 'select', header: <Checkbox aria-label="全选本页" disabled={!rows.length}
+          checked={!!rows.length && rows.every(r => selected.has(r.project.id))}
+          onCheckedChange={checked => toggle(rows, checked === true)} />,
+        cell: row => <Checkbox aria-label={'选择 ' + row.project.n} checked={selected.has(row.project.id)}
+          onCheckedChange={checked => toggle([row], checked === true)} />,
+      }, ...columns]} />
+  </div>;
 }

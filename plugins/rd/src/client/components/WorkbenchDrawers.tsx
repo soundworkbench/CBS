@@ -1,15 +1,12 @@
+import type { DetailTab } from './projectModel';
 import { DetailSheet } from './DetailSheet';
 import React from 'react';
-import { Button, Input } from '@soundworkbench/workbench-kit/patterns';
-import { scheduleProject } from '../api/workbenchApi';
-import { errorText } from '../api/feedback';
 import type {
   PlanningBundleResponse,
   PlanningLine,
   PlanningProduct,
   RdProject,
   RdSnapshotResponse,
-  RoadmapItem,
 } from '../../shared/types';
 import {
   feishuProjectUrl,
@@ -33,7 +30,7 @@ const FlowNodeAiPrereviewBox = deferPanel(() => import('./FlowNodeAiPrereviewBox
 
 export type SheetState =
   | { type: 'none' }
-  | { type: 'roadmap'; item: RoadmapItem }
+  | { type: 'roadmap'; projectId: string; tab: DetailTab; nodeKey?: string }
   | {
       type: 'pkg';
       projectId: string;
@@ -68,29 +65,6 @@ export interface BuildWorkbenchSheetArgs extends PlanningDrawerCallbacks {
   };
   setProjectId: (id: string) => void;
   setRoleFilter: (role: string) => void;
-}
-
-export function ReleaseSchedule({ item, onSaved }: { item: RoadmapItem; onSaved: () => void }) {
-  const [date, setDate] = React.useState('');
-  const [saving, setSaving] = React.useState(false);
-  const [error, setError] = React.useState('');
-  return <form onSubmit={async event => {
-    event.preventDefault();
-    if (!item.lockVersion || saving) return;
-    setSaving(true);
-    try {
-      await scheduleProject(item.id, date, item.lockVersion);
-      onSaved();
-    } catch (err) {
-      setError(errorText(err, '排期保存失败'));
-      setSaving(false);
-    }
-  }}>
-    <label>计划发布日期<Input type="date" required value={date} disabled={saving}
-      onChange={event => setDate(event.target.value)} /></label>
-    <Button type="submit" disabled={saving || !date}>{saving ? '保存中…' : '保存排期'}</Button>
-    {error && <p role="alert">{error}</p>}
-  </form>;
 }
 
 export function buildWorkbenchSheetProps(args: BuildWorkbenchSheetArgs): WorkbenchSheetProps {
@@ -130,113 +104,6 @@ export function buildWorkbenchSheetProps(args: BuildWorkbenchSheetArgs): Workben
       body: sheet.payload.body,
       footer: sheet.payload.footer ?? null,
       focusNodeKey: null,
-    };
-  }
-
-  if (sheet.type === 'roadmap') {
-    const x = sheet.item;
-    const milestones: Array<[string, string | null]> = [
-      ['DVT 试产', x.dvt],
-      ['研发交付评审', x.dlv],
-      ['PVT 试产', x.pvt],
-      ['发布评审（GA）', x.rel],
-    ];
-    const native = snapshot?.projects.find(project => project.id === x.id)?.source === 'native';
-    const hasWf = Boolean(x.hasWf || snapshot?.workflows[x.id]);
-    return {
-      open: true,
-      swapKey: `rm-${x.id}`,
-      title: x.n,
-      subtitle: `${x.ln} · ${x.lv} · ${x.st}阶段（计划完成率 ${x.rt}%）`,
-      focusNodeKey: null,
-      body: (
-        <>
-          {!x.rel ? (
-            native && args.onScheduled && x.lockVersion
-              ? <ReleaseSchedule key={x.id} item={x} onSaved={args.onScheduled} />
-              : <p>{native ? '尚未排期，请联系项目基线管理员。' : '外部同步项目只读，请在飞书原单编辑发布评审日期。'}</p>
-          ) : x.od > 0 ? (
-            <div className="cs-alert cs-alert--danger">
-              计划发布日为 <strong>{x.rel}</strong>，截至今日已超期 <strong>{x.od} 天</strong>
-              ，目前停留在 {x.st}阶段。
-            </div>
-          ) : (
-            <div className="cs-alert cs-alert--brand">
-              距离计划发布评审（<strong>{x.rel}</strong>）还有{' '}
-              <strong>{x.left ?? 0} 天</strong>，当前在 {x.st}阶段推进。
-            </div>
-          )}
-          <div className="cs-node-row">
-            <div className="cs-node-name">关键发布里程碑</div>
-            {milestones.map(([k, v]) => (
-              <div className="cs-deliv-row" key={k}>
-                <span>{k}</span>
-                <strong style={{ color: v ? 'var(--foreground)' : 'var(--muted-foreground)' }}>
-                  {v || '未填计划'}
-                </strong>
-              </div>
-            ))}
-          </div>
-          <div className="cs-node-row">
-            <div className="cs-node-head">
-              <span className="cs-node-name">当前进行中任务</span>
-              {x.doing.length > 0 && (
-                <span className="cs-badge cs-badge--info">
-                  <i className="cs-dot" />
-                  {x.doing.length} 项进行中
-                </span>
-              )}
-            </div>
-            <div className="cs-node-meta">
-              {x.doing.length > 0 ? x.doing.join(' · ') : '暂无标记为进行中的任务'}
-            </div>
-          </div>
-          <div style={{ marginTop: 12 }} data-drawer-comments="project">
-            <EntityCommentThread
-              entityType="project"
-              entityId={x.id}
-              entityTitle={x.n}
-              projectId={x.id}
-            />
-          </div>
-        </>
-      ),
-      footer: (
-        <>
-          {hasWf ? (
-            <button
-              type="button"
-              className="cs-btn cs-btn--primary"
-              id="btnJumpFlow"
-              onClick={() => {
-                setProjectId(x.id);
-                setRoleFilter('ALL');
-                setNav('flow');
-                closeSheet(true);
-              }}
-            >
-              查看本项目开发流程
-            </button>
-          ) : !native && (
-            <a
-              className="cs-btn cs-btn--primary"
-              href={feishuProjectUrl(x.id)}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              前往飞书项目查看任务
-            </a>
-          )}
-          {!native && <a
-            className="cs-btn cs-btn--secondary"
-            href={feishuProjectUrl(x.id)}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            {x.rel ? '在飞书项目打开原单 ↗' : '在飞书编辑排期 ↗'}
-          </a>}
-        </>
-      ),
     };
   }
 

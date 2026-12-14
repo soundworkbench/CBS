@@ -1,3 +1,4 @@
+import type { ProjectTab } from './projectModel';
 import { useViewer } from '../viewer';
 import { RD_MENU_LABELS, type InsightsSubTab } from '../../shared/shell-domain';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
@@ -29,7 +30,7 @@ export const VALID_PLM_TABS: readonly PlmTabKey[] = ['parts', 'bom', 'ecn', 'cad
 
 export interface InitialRouteState {
   nav: NavKey;
-  projTab: 'roadmap' | 'list';
+  projTab: ProjectTab;
   flowMode: 'l2' | 'l3';
   plmTab?: PlmTabKey;
   plmSubTab?: string;
@@ -86,30 +87,30 @@ function parseHashRoute(hash: string): InitialRouteState | null {
   const withQuery = (state: InitialRouteState): InitialRouteState =>
     queryParams ? { ...state, queryParams } : state;
 
-  if (baseLower === '#workbox') return withQuery({ nav: 'workbox', projTab: 'roadmap', flowMode: 'l2' });
-  if (baseLower === '#insights') return withQuery({ nav: 'insights', projTab: 'roadmap', flowMode: 'l2' });
-  if (baseLower === '#projects') return withQuery({ nav: 'projects', projTab: 'roadmap', flowMode: 'l2' });
+  if (baseLower === '#workbox') return withQuery({ nav: 'workbox', projTab: 'list', flowMode: 'l2' });
+  if (baseLower === '#insights') return withQuery({ nav: 'insights', projTab: 'list', flowMode: 'l2' });
+  if (baseLower === '#projects') return withQuery({ nav: 'projects', projTab: 'list', flowMode: 'l2' });
   if (baseLower === '#list') return withQuery({ nav: 'projects', projTab: 'list', flowMode: 'l2' });
-  if (baseLower === '#flow') return withQuery({ nav: 'flow', projTab: 'roadmap', flowMode: 'l2' });
-  if (baseLower === '#flow-l3') return withQuery({ nav: 'flow', projTab: 'roadmap', flowMode: 'l3' });
-  if (baseLower === '#tasks') return withQuery({ nav: 'tasks', projTab: 'roadmap', flowMode: 'l2' });
-  if (baseLower === '#issues') return withQuery({ nav: 'issues', projTab: 'roadmap', flowMode: 'l2' });
-  if (baseLower === '#timesheet') return withQuery({ nav: 'timesheet', projTab: 'roadmap', flowMode: 'l2' });
-  if (baseLower === '#waist') return withQuery({ nav: 'waist', projTab: 'roadmap', flowMode: 'l2' });
-  if (baseLower === '#ptree') return withQuery({ nav: 'ptree', projTab: 'roadmap', flowMode: 'l2' });
-  if (baseLower === '#ttree') return withQuery({ nav: 'ttree', projTab: 'roadmap', flowMode: 'l2' });
-  if (baseLower === '#cbb') return withQuery({ nav: 'cbb', projTab: 'roadmap', flowMode: 'l2' }); // guard-allow-color: route fragment, not a color
-  if (baseLower === '#access') return withQuery({ nav: 'access', projTab: 'roadmap', flowMode: 'l2' });
+  if (baseLower === '#flow') return withQuery({ nav: 'projects', projTab: 'list', flowMode: 'l2' });
+  if (baseLower === '#flow-l3') return withQuery({ nav: 'projects', projTab: 'list', flowMode: 'l3' });
+  if (baseLower === '#tasks') return withQuery({ nav: 'tasks', projTab: 'list', flowMode: 'l2' });
+  if (baseLower === '#issues') return withQuery({ nav: 'issues', projTab: 'list', flowMode: 'l2' });
+  if (baseLower === '#timesheet') return withQuery({ nav: 'timesheet', projTab: 'list', flowMode: 'l2' });
+  if (baseLower === '#waist') return withQuery({ nav: 'waist', projTab: 'list', flowMode: 'l2' });
+  if (baseLower === '#ptree') return withQuery({ nav: 'ptree', projTab: 'list', flowMode: 'l2' });
+  if (baseLower === '#ttree') return withQuery({ nav: 'ttree', projTab: 'list', flowMode: 'l2' });
+  if (baseLower === '#cbb') return withQuery({ nav: 'cbb', projTab: 'list', flowMode: 'l2' }); // guard-allow-color: route fragment, not a color
+  if (baseLower === '#access') return withQuery({ nav: 'access', projTab: 'list', flowMode: 'l2' });
   if (baseLower === '#gtm' || baseLower.startsWith('#gtm/')) {
     const subTab = baseLower.slice(5) as GtmSubTab;
     return withQuery({
       nav: 'gtm',
-      projTab: 'roadmap',
+      projTab: 'list',
       flowMode: 'l2',
       gtmSubTab: Object.hasOwn(GTM_SUB_TAB_LABELS, subTab) ? subTab : 'gtm-launch',
     });
   }
-  if (baseLower === '#overview') return withQuery({ nav: 'overview', projTab: 'roadmap', flowMode: 'l2' });
+  if (baseLower === '#overview') return withQuery({ nav: 'overview', projTab: 'list', flowMode: 'l2' });
   const plmTabFromHash = parsePlmHashTab(baseLower);
   if (plmTabFromHash) {
     const partSapCode = parsePartDetailHash(hash.split('?', 1)[0] ?? '');
@@ -118,7 +119,7 @@ function parseHashRoute(hash: string): InitialRouteState | null {
       (queryParams?.ecrId ? 'ecr' : queryParams?.pkgId ? 'drawing_packages' : queryParams?.certNo ? 'certs' : undefined);
     return withQuery({
       nav: 'plm',
-      projTab: 'roadmap',
+      projTab: 'list',
       flowMode: 'l2',
       plmTab: plmTabFromHash,
       ...(partSapCode ? { partSapCode } : {}),
@@ -213,6 +214,7 @@ export function buildSigninRedirectUrl(): string {
 
 export function legacyRdTarget(pathname: string) {
   if (/^\/rd\/planning(?:\/|$)/i.test(pathname)) return '/planning';
+  if (/^\/(?:rd\/ipd|rd-workbench)\/flow\/?$/i.test(pathname)) return '/rd/ipd/projects';
   if (/^\/rd\/ipd\/workbox\/?$/i.test(pathname)) return '/rd/ipd/projects';
 }
 
@@ -231,7 +233,8 @@ export function useLegacyRdRedirect(enabled: boolean) {
       return;
     }
     // Keep the current host session and notify the shell of the new active link.
-    window.history.replaceState(window.history.state, '', target);
+    const suffix = /\/flow\/?$/i.test(window.location.pathname) ? window.location.search + window.location.hash : '';
+    window.history.replaceState(window.history.state, '', target + suffix);
     window.dispatchEvent(new PopStateEvent('popstate', { state: window.history.state }));
   }, [target]);
   return target;
@@ -244,8 +247,8 @@ export function readInitialRoute(
   const locationObj =
     loc ?? (typeof window !== 'undefined' ? window.location : null);
 
-  if (!initialNav && locationObj && legacyRdTarget(locationObj.pathname)) {
-    return { nav: 'projects', projTab: 'roadmap', flowMode: 'l2' };
+  if (!initialNav && locationObj && legacyRdTarget(locationObj.pathname) && !/\/flow\/?$/i.test(locationObj.pathname)) {
+    return { nav: 'projects', projTab: 'list', flowMode: 'l2' };
   }
   const hash = locationObj?.hash ?? '';
   const hashRoute = parseHashRoute(hash);
@@ -257,9 +260,9 @@ export function readInitialRoute(
   if (initialNav && VALID_NAVS.includes(initialNav)) {
     if (initialNav === 'plm') {
       if (hashRoute?.nav === 'plm') return hashRoute;
-      return partRoute ?? { nav: 'plm', projTab: 'roadmap', flowMode: 'l2', plmTab: 'bom' };
+      return partRoute ?? { nav: 'plm', projTab: 'list', flowMode: 'l2', plmTab: 'bom' };
     }
-    return { nav: initialNav, projTab: 'roadmap', flowMode: 'l2' };
+    return { nav: initialNav === 'flow' ? 'projects' : initialNav, projTab: 'list', flowMode: 'l2' };
   }
 
   if (locationObj) {
@@ -274,8 +277,13 @@ export function readInitialRoute(
       const segment = shellMatch[1].replace(/\/$/, '').toLowerCase();
       const [group, tab, extra] = segment.split('/');
       if (tab && extra === undefined) {
+        if (group === 'ipd' && (tab === 'projects' || tab === 'flow')) {
+          const project = params.get('project');
+          return project ? { nav: 'projects', projTab: 'list', flowMode: 'l2', queryParams: { project } }
+            : parseHashRoute('#projects')!;
+        }
         if (group === 'insights' && Object.hasOwn(RD_MENU_LABELS.insights, tab)) {
-          return { nav: 'insights', projTab: 'roadmap', flowMode: 'l2', queryParams: { tab } };
+          return { nav: 'insights', projTab: 'list', flowMode: 'l2', queryParams: { tab } };
         }
         if (group === 'ipd' && Object.hasOwn(RD_MENU_LABELS[group], tab)) {
           return parseHashRoute(`#${tab}`)!;
@@ -283,7 +291,7 @@ export function readInitialRoute(
       }
       const project = params.get('project');
       if (segment === 'ipd' && project) {
-        return { nav: 'projects', projTab: 'roadmap', flowMode: 'l2', queryParams: { project } };
+        return { nav: 'projects', projTab: 'list', flowMode: 'l2', queryParams: { project } };
       }
       const route = segment === 'ipd' ? 'projects' : segment;
       const parsed = parseHashRoute(`#${route}${shellQuery}`);
@@ -293,11 +301,11 @@ export function readInitialRoute(
     const match = /^\/rd-workbench\/([a-z0-9_-]+)(?:\/|$)/i.exec(locationObj.pathname);
     const seg = match?.[1]?.toLowerCase();
     if (seg === 'list') return { nav: 'projects', projTab: 'list', flowMode: 'l2' };
-    if (seg === 'flow-l3') return { nav: 'flow', projTab: 'roadmap', flowMode: 'l3' };
+    if (seg === 'flow-l3') return { nav: 'projects', projTab: 'list', flowMode: 'l3' };
     if (seg === 'plm') {
       return {
         nav: 'plm',
-        projTab: 'roadmap',
+        projTab: 'list',
         flowMode: 'l2',
         plmTab: parsePlmHashTab(hash) ?? 'bom',
       };
@@ -306,7 +314,7 @@ export function readInitialRoute(
       return parseHashRoute(`#${seg}`)!;
     }
   }
-  return { nav: 'projects', projTab: 'roadmap', flowMode: 'l2' };
+  return { nav: 'projects', projTab: 'list', flowMode: 'l2' };
 }
 
 export interface PlmNavTarget {
@@ -322,7 +330,7 @@ export function useWorkbenchRouter(initialNav: NavKey | undefined, closeSheet: (
 
   const [nav, setNavState] = useState<NavKey>(initialRoute.nav);
   const [gtmSubTab, setGtmSubTab] = useState<GtmSubTab>(initialRoute.gtmSubTab ?? 'gtm-launch');
-  const [projTab, setProjTab] = useState<'roadmap' | 'list'>(initialRoute.projTab);
+  const [projTab, setProjTab] = useState<ProjectTab>(initialRoute.projTab);
   const [flowMode, setFlowMode] = useState<'l2' | 'l3'>(initialRoute.flowMode);
   const [collapsed, setCollapsed] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
@@ -343,6 +351,7 @@ export function useWorkbenchRouter(initialNav: NavKey | undefined, closeSheet: (
   );
 
   const setNav = useCallback((nextNav: NavKey) => {
+    if (nextNav === 'flow') nextNav = 'projects';
     setNavState(nextNav);
     updateLocationHash(buildNavHash(nextNav));
   }, []);
@@ -411,6 +420,7 @@ export function useWorkbenchRouter(initialNav: NavKey | undefined, closeSheet: (
 
   const handleSelectNav = useCallback(
     (nextNav: NavKey) => {
+      if (nextNav === 'flow') nextNav = 'projects';
       setNavState(nextNav);
       setMobileNavOpen(false);
       closeSheet(true);
@@ -523,7 +533,7 @@ export function useWorkbenchRouter(initialNav: NavKey | undefined, closeSheet: (
 
   const handleBrandHome = useCallback(() => {
     setNavState('projects');
-    setProjTab('roadmap');
+    setProjTab('list');
     setMobileNavOpen(false);
     closeSheet(true);
     updateLocationHash('#projects');

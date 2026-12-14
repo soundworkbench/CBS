@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { fireEvent, screen } from '@testing-library/react';
 import { chooseOption, inspectOptions } from './rd-select';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -436,10 +437,11 @@ describe('UnifiedIssuesView', () => {
     vi.spyOn(window, 'confirm').mockReturnValue(true);
     await act(async () => { drawer.querySelector<HTMLButtonElement>('[aria-label="关闭抽屉"]')!.click(); });
     expect(drawer.isConnected).toBe(false);
-    const filterSev = container.querySelector<HTMLButtonElement>('[role="combobox"][aria-label="按严重等级筛选"]')!;
-    const severityLabels = (await inspectOptions(filterSev)).map(option => option.label);
-    expect(severityLabels).toContain('S0 致命 (0)');
-    expect(severityLabels).toContain('S2 一般 (1)');
+    HTMLElement.prototype.scrollIntoView ??= vi.fn();
+    await act(async () => screen.getByRole('button', {name:'严重等级'}).click());
+    const severityLabels = screen.getAllByRole('option').map(o => o.textContent);
+    expect(severityLabels).toContain('S0 致命0');
+    expect(severityLabels).toContain('S2 一般1');
   });
 });
 
@@ -481,7 +483,7 @@ describe('TimesheetView', () => {
     expect(container.textContent).not.toContain('轻量研发日工时填报');
     expect(Boolean(container.querySelector('#btnMobileNav'))).toBe(!inset);
     expect(Boolean(container.querySelector('[data-cmdk-trigger]'))).toBe(!inset);
-    expect(container.querySelectorAll('[role="tabpanel"] .cs-card')).toHaveLength(4);
+    expect(container.querySelectorAll('[role="tabpanel"] .cs-tabs-content .cs-card')).toHaveLength(4);
     expect(container.querySelectorAll('form button.cs-select-trigger')).toHaveLength(4);
     expect(container.querySelector('form select:not([aria-hidden="true"])')).toBeNull();
     expect(container.querySelectorAll('form .rd-timesheet-grid > *')).toHaveLength(8);
@@ -506,6 +508,19 @@ describe('TimesheetView', () => {
     expect(container.querySelectorAll('[data-timesheet-row]')).toHaveLength(2);
   });
 
+  it('opens capacity and baseline from the second timesheet tab and preserves draft hours', async () => {
+    const { list, summary } = makeTimesheetFixtures();
+    vi.spyOn(window, 'fetch').mockResolvedValue(Response.json({ data: { departments: [], months: [], summary: {overloadedCells:0, configuredCells:0,totalCells:0} } }));
+    await act(async () => root.render(<TimesheetView initialList={list} initialSummary={summary} />));
+    const hours = screen.getByLabelText('实际工时') as HTMLInputElement;
+    fireEvent.change(hours, {target: {value:'3'}});
+    expect(screen.queryByTestId('capacity-baseline-panel')).toBeNull();
+    fireEvent.keyDown(screen.getByRole('tab',{ name:'产能与基线' }), {key:'Enter'});
+    expect(await screen.findByTestId('capacity-baseline-panel')).toBeTruthy();
+    fireEvent.keyDown(screen.getByRole('tab',{ name:'每日工时' }), {key:'Enter'});
+    expect((screen.getByLabelText('实际工时') as HTMLInputElement).value).toBe('3');
+  });
+
   async function selectPeriod(period: 'week' | 'month') {
     const tab = container.querySelector<HTMLButtonElement>(`[data-period-tab="${period}"]`)!;
     await act(async () => {
@@ -528,7 +543,7 @@ describe('TimesheetView', () => {
       expect(container.querySelector('[data-timesheet-project-strip]')).not.toBeNull();
       await selectPeriod('month');
     }
-    const panel = container.querySelector('[role="tabpanel"][data-state="active"]')!;
+    const panel = container.querySelector('.cs-tabs-content[role="tabpanel"][data-state="active"]')!;
     expect(panel.textContent).toContain('暂无汇总');
     expect(panel.textContent).not.toContain('16 h');
     expect(panel.querySelector('[data-timesheet-project-strip]')).toBeNull();

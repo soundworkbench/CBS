@@ -2,9 +2,9 @@ import { useViewer } from '../viewer';
 import { pages } from '../api/routeCache';
 import { StandaloneHeading } from '../components/WorkbenchPage';
 import { useListPage } from '../ui/useListPage';
-import { WorkbenchDataTableToolbar } from '@soundworkbench/workbench-kit/patterns';
+import { WorkbenchDataTableToolbar, WorkbenchFacetedFilter } from '@soundworkbench/workbench-kit/patterns';
 import { errorText } from '../api/feedback';
-import { RdSelect } from '../ui/RdSelect';
+import { savedChoices, useVisibleColumns } from '../ui/tableFilters';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Plus } from 'lucide-react';
 import {
@@ -120,8 +120,9 @@ export function TasksWbsView({
   const [drawerConflict, setDrawerConflict] = useState(false);
 
   const [query, setQuery] = useState(initialTaskCode ?? '');
-  const [statusFilter, setStatusFilter] = useState<'ALL' | IpdTaskStatus>('ALL');
-  const [priorityFilter, setPriorityFilter] = useState<'ALL' | IpdTaskPriority>('ALL');
+  const columns = useVisibleColumns({ type: '类型 / 阶段', priority: '优先级', status: '状态', owner: '负责角色', dates: '计划起止' });
+  const [statusFilter, setStatusFilter] = useState<string[]>([]);
+  const [priorityFilter, setPriorityFilter] = useState<string[]>([]);
   const [collapsedIds, setCollapsedIds] = useState<Set<number>>(() => new Set());
   const [selectedIds, setSelectedIds] = useState<Set<number>>(() => new Set());
   const [activeSavedViewId, setActiveSavedViewId] = useState<number | null>(null);
@@ -197,11 +198,11 @@ export function TasksWbsView({
   const filteredTree = useMemo(() => {
     if (!data) return [];
     const q = query.trim().toLowerCase();
-    if (!q && statusFilter === 'ALL' && priorityFilter === 'ALL') return data.tree;
+    if (!q && !statusFilter.length && !priorityFilter.length) return data.tree;
 
     const matched = data.flat.filter((task) => {
-      if (statusFilter !== 'ALL' && task.status !== statusFilter) return false;
-      if (priorityFilter !== 'ALL' && task.priority !== priorityFilter) return false;
+      if (statusFilter.length && !statusFilter.includes(task.status)) return false;
+      if (priorityFilter.length && !priorityFilter.includes(task.priority)) return false;
       if (q) {
         const hit =
           task.taskCode.toLowerCase().includes(q) ||
@@ -218,8 +219,8 @@ export function TasksWbsView({
 
   const savedFilters = useMemo<SavedViewFilters>(() => {
     const out: SavedViewFilters = {};
-    if (statusFilter !== 'ALL') out.status = statusFilter;
-    if (priorityFilter !== 'ALL') out.priority = priorityFilter;
+    if (statusFilter.length) out.status = statusFilter;
+    if (priorityFilter.length) out.priority = priorityFilter;
     if (query.trim()) out.q = query.trim();
     if (projectId) out.projectId = projectId;
     return out;
@@ -232,22 +233,14 @@ export function TasksWbsView({
   const handleApplySavedView = (view: SavedViewRecord | null) => {
     setActiveSavedViewId(view?.id ?? null);
     if (!view) {
-      setStatusFilter('ALL');
-      setPriorityFilter('ALL');
+      setStatusFilter([]);
+      setPriorityFilter([]);
       setQuery('');
       return;
     }
     const f = view.filters ?? {};
-    setStatusFilter(
-      typeof f.status === 'string' && (IPD_TASK_STATUSES as readonly string[]).includes(f.status)
-        ? (f.status as IpdTaskStatus)
-        : 'ALL',
-    );
-    setPriorityFilter(
-      typeof f.priority === 'string' && (IPD_TASK_PRIORITIES as readonly string[]).includes(f.priority)
-        ? (f.priority as IpdTaskPriority)
-        : 'ALL',
-    );
+    setStatusFilter(savedChoices(f.status, IPD_TASK_STATUSES));
+    setPriorityFilter(savedChoices(f.priority, IPD_TASK_PRIORITIES));
     setQuery(typeof f.q === 'string' ? f.q : '');
   };
 
@@ -382,27 +375,13 @@ export function TasksWbsView({
             value: query, onChange: event => setQuery(event.target.value),
           }}
           filters={<>
-            <RdSelect
-              aria-label="按任务状态筛选"
-              value={statusFilter}
-              onValueChange={(nextValue) => setStatusFilter(nextValue as 'ALL' | IpdTaskStatus)}
-              options={[
-                { value: 'ALL', label: '全部状态' },
-                ...IPD_TASK_STATUSES.map((st) => ({ value: st, label: IPD_TASK_STATUS_LABELS[st] })),
-              ]}
-            />
-
-            <RdSelect
-              aria-label="按优先级筛选"
-              value={priorityFilter}
-              onValueChange={(nextValue) => setPriorityFilter(nextValue as 'ALL' | IpdTaskPriority)}
-              options={[
-                { value: 'ALL', label: '全部优先级' },
-                ...IPD_TASK_PRIORITIES.map((p) => ({ value: p, label: IPD_TASK_PRIORITY_LABELS[p] })),
-              ]}
-            />
+            <WorkbenchFacetedFilter title="任务状态" value={statusFilter} onChange={setStatusFilter}
+              options={IPD_TASK_STATUSES.map(value => ({ value, label: IPD_TASK_STATUS_LABELS[value] }))} />
+            <WorkbenchFacetedFilter title="优先级" value={priorityFilter} onChange={setPriorityFilter}
+              options={IPD_TASK_PRIORITIES.map(value => ({ value, label: IPD_TASK_PRIORITY_LABELS[value] }))} />
           </>}
           actions={<>
+            {columns.toggle}
             <SavedViewsBar
               scope="tasks"
               currentFilters={savedFilters}
@@ -485,6 +464,7 @@ export function TasksWbsView({
         ) : null}
 
         <TaskWbsTable
+          visible={columns.visible}
           loading={loading}
           visibleRows={visibleRows}
           collapsedIds={collapsedIds}

@@ -282,7 +282,8 @@ describe('研发工作台搜索与导航', () => {
       expect(host.querySelector('.cs-app')?.getAttribute('data-theme')).toBe('dark');
       await act(async () => { html.dataset.theme = 'light'; });
       expect(host.querySelector('.cs-app')?.getAttribute('data-theme')).toBe('light');
-      expect(host.querySelector('#topBar #projSwitcher')).not.toBeNull();
+      expect(host.querySelector('#topBar .ops-topbar-title')?.textContent).toBe('研发项目');
+      expect(host.querySelector('#topBar #projSwitcher')).toBeNull();
     } finally {
       act(() => root.unmount());
       html.classList.toggle('dark', dark);
@@ -353,7 +354,7 @@ describe('研发工作台搜索与导航', () => {
     const host = document.body.appendChild(document.createElement('div'));
     const root = createRoot(host);
     try {
-      for (const [path, nav] of [['/rd/ipd/tasks', 'tasks'], ['/rd/access', 'access'], ['/rd/ipd/workbox?old=1#workbox', 'projects']]) {
+      for (const [path, nav] of [['/rd/ipd/tasks', 'tasks'], ['/rd/access', 'access'], ['/rd/ipd/workbox?old=1#workbox', 'projects'], ['/rd/ipd/flow', 'projects'], ['/rd-workbench/flow', 'projects']]) {
         window.history.replaceState(null, '', path);
         await act(async () => root.render(<RdWorkbenchApp />));
         expect(host.querySelector('.cs-app')?.getAttribute('data-nav-view')).toBe(nav);

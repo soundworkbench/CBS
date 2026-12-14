@@ -1,4 +1,4 @@
-import { RdSelect } from '../ui/RdSelect';
+import { WorkbenchFacetedFilter } from '@soundworkbench/workbench-kit/patterns';
 import { TabList } from '../ui/TabList';
 import React from 'react';
 import {
@@ -14,9 +14,9 @@ import {
 export interface IssuesFilterBarProps {
   data: IpdIssueListResponse | null;
   sourceFilter: 'ALL' | IpdIssueSourceType;
-  severityFilter: 'ALL' | IpdIssueSeverity;
+  severityFilter: string[];
   onChangeSource: (src: 'ALL' | IpdIssueSourceType) => void;
-  onChangeSeverity: (sev: 'ALL' | IpdIssueSeverity) => void;
+  onChangeSeverity: (sev: string[]) => void;
 }
 
 export function IssuesFilterBar({
@@ -57,18 +57,10 @@ export function IssuesFilterBar({
           );
         })}
       </TabList>
-      <RdSelect
-        aria-label="按严重等级筛选"
-        value={severityFilter}
-        onValueChange={(nextValue) => onChangeSeverity(nextValue as 'ALL' | IpdIssueSeverity)}
-        options={[
-          { value: 'ALL', label: '全部等级' },
-          ...IPD_ISSUE_SEVERITIES.map((sev) => ({
-            value: sev,
-            label: `${IPD_ISSUE_SEVERITY_LABELS[sev]} (${data?.countsBySeverity[sev] ?? 0})`,
-          })),
-        ]}
-      />
+      <WorkbenchFacetedFilter title="严重等级" value={severityFilter} onChange={onChangeSeverity}
+        options={IPD_ISSUE_SEVERITIES.map(value => ({
+          value, label: IPD_ISSUE_SEVERITY_LABELS[value], count: data?.countsBySeverity[value] ?? 0,
+        }))} />
     </>
   );
 }

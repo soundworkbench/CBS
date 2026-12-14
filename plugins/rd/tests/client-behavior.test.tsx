@@ -285,17 +285,17 @@ describe('1. 4-group sidebar routing, CBB Shelf, Insights, 6 PLM sub-menus & ove
   it('parses /rd-workbench/<seg> paths, hashes (#insights, #cbb, #plm/parts, #plm/<tab>, #overview), and initialNav overrides accurately', () => {
     expect(readInitialRoute(undefined, { pathname: '/rd-workbench/projects', hash: '' })).toEqual({
       nav: 'projects',
-      projTab: 'roadmap',
+      projTab: 'list',
       flowMode: 'l2',
     });
     expect(readInitialRoute(undefined, { pathname: '/rd-workbench', hash: '#insights' })).toEqual({
       nav: 'insights',
-      projTab: 'roadmap',
+      projTab: 'list',
       flowMode: 'l2',
     });
     expect(readInitialRoute(undefined, { pathname: '/rd-workbench', hash: '#cbb' })).toEqual({
       nav: 'cbb',
-      projTab: 'roadmap',
+      projTab: 'list',
       flowMode: 'l2',
     });
     expect(readInitialRoute(undefined, { pathname: '/rd-workbench/list', hash: '' })).toEqual({
@@ -304,58 +304,58 @@ describe('1. 4-group sidebar routing, CBB Shelf, Insights, 6 PLM sub-menus & ove
       flowMode: 'l2',
     });
     expect(readInitialRoute(undefined, { pathname: '/rd-workbench/flow-l3', hash: '' })).toEqual({
-      nav: 'flow',
-      projTab: 'roadmap',
+      nav: 'projects',
+      projTab: 'list',
       flowMode: 'l3',
     });
     expect(readInitialRoute(undefined, { pathname: '/rd-workbench/plm', hash: '' })).toEqual({
       nav: 'plm',
-      projTab: 'roadmap',
+      projTab: 'list',
       flowMode: 'l2',
       plmTab: 'bom',
     });
     expect(readInitialRoute(undefined, { pathname: '/rd-workbench', hash: '#plm' })).toEqual({
       nav: 'plm',
-      projTab: 'roadmap',
+      projTab: 'list',
       flowMode: 'l2',
       plmTab: 'bom',
     });
     expect(readInitialRoute(undefined, { pathname: '/rd-workbench', hash: '#plm/parts' })).toEqual({
       nav: 'plm',
-      projTab: 'roadmap',
+      projTab: 'list',
       flowMode: 'l2',
       plmTab: 'parts',
     });
     expect(readInitialRoute(undefined, { pathname: '/rd-workbench', hash: '#plm/ecn' })).toEqual({
       nav: 'plm',
-      projTab: 'roadmap',
+      projTab: 'list',
       flowMode: 'l2',
       plmTab: 'ecn',
     });
     expect(readInitialRoute(undefined, { pathname: '/rd-workbench/plm', hash: '#plm/sap' })).toEqual({
       nav: 'plm',
-      projTab: 'roadmap',
+      projTab: 'list',
       flowMode: 'l2',
       plmTab: 'sap',
     });
     expect(readInitialRoute(undefined, { pathname: '/rd-workbench', hash: '#waist' })).toEqual({
       nav: 'waist',
-      projTab: 'roadmap',
+      projTab: 'list',
       flowMode: 'l2',
     });
     expect(readInitialRoute(undefined, { pathname: '/rd-workbench', hash: '#ttree' })).toEqual({
       nav: 'ttree',
-      projTab: 'roadmap',
+      projTab: 'list',
       flowMode: 'l2',
     });
     expect(readInitialRoute(undefined, { pathname: '/rd-workbench', hash: '#overview' })).toEqual({
       nav: 'overview',
-      projTab: 'roadmap',
+      projTab: 'list',
       flowMode: 'l2',
     });
     expect(readInitialRoute('ptree', { pathname: '/rd-workbench/plm', hash: '#flow' })).toEqual({
       nav: 'ptree',
-      projTab: 'roadmap',
+      projTab: 'list',
       flowMode: 'l2',
     });
   });
@@ -404,14 +404,14 @@ describe('1. 4-group sidebar routing, CBB Shelf, Insights, 6 PLM sub-menus & ove
     const mainButtons = Array.from(
       container.querySelectorAll<HTMLButtonElement>('nav#sideNav .rd-nav-sublist button.ops-nav-btn'),
     );
-    expect(mainButtons).toHaveLength(19);
+    expect(mainButtons).toHaveLength(18);
+    expect(container.querySelector('[data-nav-id="flow"]')).toBeNull();
     expect(mainButtons.map((b) => b.dataset.navId)).toEqual([
       'insights',
       'insights:recommendations',
       'insights:intel',
       'insights:escalation',
       'projects',
-      'flow',
       'tasks',
       'issues',
       'timesheet',
@@ -434,7 +434,6 @@ describe('1. 4-group sidebar routing, CBB Shelf, Insights, 6 PLM sub-menus & ove
       '外部情报',
       '超期催办',
       '研发项目',
-      '研发流程',
       '研发任务',
       '问题与缺陷',
       '每日工时',
@@ -464,7 +463,6 @@ describe('1. 4-group sidebar routing, CBB Shelf, Insights, 6 PLM sub-menus & ove
     // A selection expands its parent and marks a single current page.
     const sequenceIds = [
       'projects',
-      'flow',
       'tasks',
       'issues',
       'timesheet',
@@ -496,7 +494,6 @@ describe('1. 4-group sidebar routing, CBB Shelf, Insights, 6 PLM sub-menus & ove
 
     expect(selectedLog).toEqual([
       'projects',
-      'flow',
       'tasks',
       'issues',
       'timesheet',
@@ -1594,14 +1591,14 @@ describe('6. v2.2.62 Real-SAP Default EBOM, Clean Empty States & PR #17 P2 Polis
       readInitialRoute(undefined, { pathname: '/rd-workbench/flow', hash: '#waist' }),
     ).toEqual({
       nav: 'waist',
-      projTab: 'roadmap',
+      projTab: 'list',
       flowMode: 'l2',
     });
     expect(
       readInitialRoute(undefined, { pathname: '/rd-workbench/projects', hash: '#plm/cad' }),
     ).toEqual({
       nav: 'plm',
-      projTab: 'roadmap',
+      projTab: 'list',
       flowMode: 'l2',
       plmTab: 'cad',
     });
@@ -1609,7 +1606,7 @@ describe('6. v2.2.62 Real-SAP Default EBOM, Clean Empty States & PR #17 P2 Polis
       readInitialRoute(undefined, { pathname: '/rd-workbench/plm', hash: '#overview' }),
     ).toEqual({
       nav: 'overview',
-      projTab: 'roadmap',
+      projTab: 'list',
       flowMode: 'l2',
     });
     expect(normalizeWorkbenchPathname('/rd-workbench/flow')).toBe('/rd-workbench');

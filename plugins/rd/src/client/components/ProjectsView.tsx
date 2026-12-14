@@ -1,235 +1,145 @@
+import React, { useMemo, useRef, useState } from 'react';
+import {
+  Button, Switch, Tabs, TabsContent, TabsList, TabsTrigger, WorkbenchDataTableToolbar, WorkbenchFacetedFilter,
+} from '@soundworkbench/workbench-kit/patterns';
+import type { RdProject, RoadmapItem, WorkflowData } from '../../shared/types';
+import type { SavedViewFilters, SavedViewRecord } from '../../shared/power-ux';
+import { SavedViewsBar } from '../power-ux/SavedViewsBar';
+import { useListPage } from '../ui/useListPage';
 import { StandaloneHeading } from './WorkbenchPage';
-import { TabList } from '../ui/TabList';
-import React, { useId, useLayoutEffect, useRef, useState } from 'react';
-import type { RdProject, RoadmapItem } from '../../shared/types.js';
-import { Badge, Button } from '@soundworkbench/workbench-kit/patterns';
-import { attachDragPan, createRoadmapTimeline, LINES, placeRoadmapCards } from '../lib/ipd.js';
+import { ProjectsListPanel, useProjectColumns } from './ProjectsListPanel';
+import { projectRows, stages, type OpenProject, type ProjectTab } from './projectModel';
 import { deferPanel } from '../deferPanel';
 
-const ProjectsListPanel = deferPanel(() => import('./ProjectsListPanel.js').then(m => m.ProjectsListPanel));
-
-const CARD_WIDTH = 196;
-const CARD_GAP = 10;
-const LANE_LABEL_WIDTH = 108;
+const ProjectGantt = deferPanel(() => import('./ProjectGantt').then(m => m.ProjectGantt));
+const views = { list: '列表', gantt: '甘特图', board: '看板' };
 
 interface ProjectsViewProps {
   today?: string;
   roadmap: RoadmapItem[];
   projects: RdProject[];
-  projTab: 'roadmap' | 'list';
+  workflows?: Record<string, WorkflowData>;
+  projTab: ProjectTab;
   rmLevel: 'ALL' | '公司级';
-  ovLine: string;
   ovTpl: 'PDP' | 'ALL';
-  ovStatus: 'open' | 'done';
   ovShowTest: boolean;
-  isMobileCompact: boolean;
-  selectedRmId: string | null;
-  onChangeProjTab: (tab: 'roadmap' | 'list') => void;
+  onChangeProjTab: (tab: ProjectTab) => void;
   onChangeRmLevel: (level: 'ALL' | '公司级') => void;
-  onSelectRoadmapItem: (item: RoadmapItem) => void;
   onChangeOvTpl: (tpl: 'PDP' | 'ALL') => void;
-  onChangeOvStatus: (st: 'open' | 'done') => void;
-  onChangeOvLine: (line: string) => void;
   onChangeOvShowTest: (show: boolean) => void;
-  onClickProjectRow: (project: RdProject) => void;
+  onClickProjectRow: OpenProject;
   onOpenCreateProject?: () => void;
 }
 
-const stages = ['概念/立项', '计划', '开发', '验证', '发布'] as const;
-const stageColors = ['var(--muted-foreground)', 'var(--chart-1)', 'var(--primary)', 'var(--chart-5)', 'var(--chart-2)'];
-
-function phase(stage: string) {
-  if (/发布|上市|量产|结项|GA/i.test(stage)) return 4;
-  if (/验证|测试|试产|DVT|PVT/i.test(stage)) return 3;
-  if (/开发|设计|研制|EVT/i.test(stage)) return 2;
-  if (/计划|规划/.test(stage)) return 1;
-  return 0;
+function choices(value: unknown) {
+  return (Array.isArray(value) ? value : [value]).filter((v): v is string => typeof v === 'string' && v !== 'ALL');
 }
 
-function switcher<T extends string>(label: string, choices: readonly T[], value: T, change: (choice: T) => void) {
-  return <div role="group" aria-label={label} className="rm-switch bg-muted rounded-full">
-    {choices.map(choice => <Button key={choice} size="sm" variant="ghost"
-      aria-pressed={value === choice} onClick={() => change(choice)}>{choice}</Button>)}
-  </div>;
-}
+const states = [
+  { value: 'open', label: '在研中' }, { value: 'done', label: '已完结' },
+  ...['延期阻塞', '待核验', '正常'].map(value => ({ value, label: value })),
+];
 
-function status(item: RoadmapItem) {
-  return item.od > 0 ? <Badge variant="destructive">延期 {item.od} 天</Badge> : <Badge>{item.st}</Badge>;
-}
-
-function details(item: RoadmapItem) {
-  return `${item.n} · ${item.start || '开始日未填'} 至 ${item.rel || '待排期'} · ${item.st}阶段 · 负责人 ${item.owner || '待分配'}`;
-}
-
-export function ProjectsView(props: ProjectsViewProps) {
-  const {
-    roadmap, projects, projTab, rmLevel, ovLine, ovTpl, ovStatus, ovShowTest, selectedRmId,
-    onChangeProjTab, onChangeRmLevel, onSelectRoadmapItem, onChangeOvTpl, onChangeOvStatus,
-    onChangeOvLine, onChangeOvShowTest, onClickProjectRow, onOpenCreateProject,
-  } = props;
-  const createAction = onOpenCreateProject && (
-    <Button className={projTab === 'list' ? 'cs-btn--primary' : undefined}
-      data-ipd-create-project="true" onClick={onOpenCreateProject}>+ 新建原生项目</Button>
-  );
-  const tabsId = useId();
-  const rmScrollRef = useRef<HTMLDivElement>(null);
-  const anchor = useRef<{ origin: number; zoom: string }>();
-  const [zoom, setZoom] = useState<'月视图' | '季视图'>('月视图');
-  const [choice, setChoice] = useState<'时间轴甘特' | '阶段看板'>();
-  const [expanded, setExpanded] = useState(false);
-  const now = new Date();
-  const today = props.today || new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate())).toISOString().slice(0, 10);
-  const items = roadmap.filter(item => rmLevel === 'ALL' || item.lv === '公司级');
-  const timeline = createRoadmapTimeline(today, items.flatMap(item => item.rel ? [item.rel] : []), zoom === '季视图');
-  const scheduled = (item: RoadmapItem): item is RoadmapItem & { rel: string } =>
-    !!item.rel && Number.isFinite(timeline.position(item.rel));
-  const dated = items.filter(scheduled).sort((a, b) => a.rel.localeCompare(b.rel));
-  const undated = items.filter(item => !scheduled(item));
-  const emptySchedule = !dated.length && !!undated.length;
-  const mode = choice ?? (emptySchedule ? '阶段看板' : '时间轴甘特');
-  const lines = [...new Set([...LINES, ...items.map(item => item.ln)])];
-  const lanes = lines.map(line => ({ line, cards: dated.filter(item => item.ln === line) })).filter(lane => lane.cards.length);
-  const goToToday = () => {
-    const el = rmScrollRef.current;
-    if (!el) return;
-    el.scrollLeft = Math.max(0, timeline.todayLeft - (el.clientWidth - LANE_LABEL_WIDTH) / 2);
-    anchor.current = { origin: timeline.origin + el.scrollLeft, zoom };
-  };
-  useLayoutEffect(() => {
-    const el = rmScrollRef.current;
-    if (!el) return;
-    if (anchor.current?.zoom === zoom) el.scrollLeft = anchor.current.origin - timeline.origin;
-    else goToToday();
-    return attachDragPan(el);
-  }, [projTab, mode, zoom, timeline.origin, timeline.todayLeft, emptySchedule]);
-
-  const target = (item: RoadmapItem) => ({
-    'data-rm-id': item.id,
-    'aria-pressed': selectedRmId === item.id,
-    title: details(item),
-    onClick: () => onSelectRoadmapItem(item),
-  });
-
-  return (
-    <>
-      <StandaloneHeading title="研发项目" />
-      <TabList aria-label="研发项目视图" data-variant="pill">
-        {(['roadmap', 'list'] as const).map(tab => (
-          <button
-            key={tab}
-            type="button"
-            role="tab"
-            aria-selected={projTab === tab}
-            id={`${tabsId}-${tab}`}
-            aria-controls={`${tabsId}-panel`}
-            data-ptab={tab}
-            onMouseEnter={tab === 'list' ? () => void ProjectsListPanel.preload().catch(() => {}) : undefined}
-            onClick={() => onChangeProjTab(tab)}
-          >
-            {tab === 'roadmap' ? '发布路线图' : '项目清单'}
-          </button>
-        ))}
-      </TabList>
-
-      <section className="cs-sheet-panel border-border" role="tabpanel" id={`${tabsId}-panel`} aria-labelledby={`${tabsId}-${projTab}`}>
-        {projTab === 'roadmap' ? <>
-          <div className="rd-project-tools rd-project-toolbar">
-            <div role="group" aria-label="项目范围" className="rm-switch bg-muted rounded-full">
-              {(['ALL', '公司级'] as const).map(level => <Button size="sm" variant="ghost" key={level}
-                data-rmlv={level} aria-pressed={rmLevel === level}
-                onClick={() => { setChoice(undefined); setExpanded(false); onChangeRmLevel(level); }}>
-                {level === 'ALL' ? `全部 ${roadmap.length}` : '公司级重点'}
-              </Button>)}
-            </div>
-            {switcher('路线图视图', ['时间轴甘特', '阶段看板'], mode, setChoice)}
-            {mode === '时间轴甘特' && !!dated.length && <>
-              {switcher('时间轴缩放', ['月视图', '季视图'], zoom, setZoom)}
-              <Button size="sm" variant="outline" onClick={goToToday}>回到今天</Button>
-            </>}
-            {createAction}
+export function ProjectsView({
+  projects, roadmap, workflows, projTab, rmLevel, ovTpl, ovShowTest, onChangeProjTab, onChangeRmLevel,
+  onChangeOvTpl, onChangeOvShowTest, onClickProjectRow: open, onOpenCreateProject, today,
+}: ProjectsViewProps) {
+  const [query, setQuery] = useState('');
+  const [lines, setLines] = useState<string[]>([]);
+  const [status, setStatus] = useState<string[]>([]);
+  const [stage, setStage] = useState('');
+  const [savedId, setSavedId] = useState<number | null>(null);
+  const [level, setLevel] = useState(1);
+  const [quarter, setQuarter] = useState(false);
+  const [expansion, setExpansion] = useState<Record<string, boolean>>({});
+  const locate = useRef<() => void>();
+  const all = useMemo(() => projectRows(projects, roadmap, workflows ?? {}), [projects, roadmap, workflows]);
+  const { columns, toggle } = useProjectColumns(all, open);
+  const lineOptions = [...new Set(projects.map(p => p.ln || '未分线'))].map(value => ({ value, label: value }));
+  const filters: SavedViewFilters = { q: query, lineName: lines, status, stage, isKeyProject: rmLevel === '公司级',
+    isTest: ovShowTest, templateName: ovTpl };
+  function apply(view: SavedViewRecord | null) {
+    const f = view?.filters ?? {};
+    setSavedId(view?.id ?? null);
+    setQuery(typeof f.q === 'string' ? f.q : '');
+    setLines(choices(f.lineName));
+    setStatus(choices(f.status));
+    setStage(typeof f.stage === 'string' ? f.stage : '');
+    onChangeRmLevel(f.isKeyProject ? '公司级' : 'ALL');
+    onChangeOvShowTest(f.isTest === true);
+    onChangeOvTpl(f.templateName === 'PDP' ? 'PDP' : 'ALL');
+  }
+  const term = query.trim().toLowerCase();
+  const filtered = all.filter(({ project: p, risk, owner }) =>
+    (ovShowTest || !p.tst) && (ovTpl === 'ALL' || /产品开发|PDP/i.test(p.tpl))
+    && (!lines.length || lines.includes(p.ln || '未分线')) && (rmLevel === 'ALL' || p.lv === rmLevel)
+    && (!status.length || status.includes(p.fin ? 'done' : 'open') || status.includes(risk))
+    && [p.id, p.n, p.ln, owner].some(v => v?.toLowerCase().includes(term)));
+  const visible = filtered.filter(row => !stage || row.stage === stage);
+  const { rows, pagination } = useListPage(visible, '项目清单分页', JSON.stringify(filters));
+  const list = projTab === 'list';
+  return <>
+    <StandaloneHeading title="研发项目" actions={onOpenCreateProject &&
+      <Button className="cs-btn--primary" data-ipd-create-project="true" onClick={onOpenCreateProject}>+ 新建项目</Button>} />
+    <Tabs className="rd-project-tabs" value={projTab} onValueChange={value => onChangeProjTab(value as ProjectTab)}>
+      <TabsList aria-label="研发项目视图" data-variant="pill">
+        {Object.entries(views).map(([value, label]) =>
+          <TabsTrigger key={value} value={value} data-ptab={value}>{label}</TabsTrigger>)}
+      </TabsList>
+      <section className="cs-sheet-panel border-border">
+        <WorkbenchDataTableToolbar search={{ 'aria-label': '搜索研发项目', placeholder: '项目名称、编号或负责人',
+          value: query, onChange: e => setQuery(e.target.value) }}
+          filters={<>
+            <WorkbenchFacetedFilter title="产研线" options={lineOptions} value={lines} onChange={setLines} />
+            <WorkbenchFacetedFilter title="状态/风险" options={states} value={status} onChange={setStatus} />
+            <WorkbenchFacetedFilter title="范围" options={[{value:'PDP',label:'仅产品开发'}, {value:'test',label:'含测试项目'}]}
+              value={[...(ovTpl === 'PDP' ? ['PDP'] : []), ...(ovShowTest ? ['test'] : [])]}
+              onChange={next => { onChangeOvTpl(next.includes('PDP') ? 'PDP' : 'ALL'); onChangeOvShowTest(next.includes('test')); }} />
+            <label className="cs-switch-wrap"><Switch checked={rmLevel === '公司级'}
+              onCheckedChange={checked => onChangeRmLevel(checked ? '公司级' : 'ALL')} />仅看公司级重点</label>
+            {!list && stage && <Button size="sm" variant="outline" onClick={() => setStage('')}>{stage} ×</Button>}
+            <Button variant="ghost" size="sm" onClick={() => apply(null)}>重置</Button>
+          </>}
+          actions={list ? <>
+            <SavedViewsBar scope="projects" currentFilters={filters} activeViewId={savedId} onApplyView={apply} />
+            {toggle}
+          </> : projTab === 'gantt' && <>
+            <div role="group" aria-label="展开层级">{['L1 项目', 'L2 阶段', 'L3 明细'].map((label, i) =>
+              <Button variant="ghost" key={label} size="sm" aria-pressed={level === i+1 && !Object.keys(expansion).length}
+                onClick={() => { setLevel(i+1); setExpansion({}); }}>{label}</Button>)}</div>
+            <div role="group" aria-label="时间轴缩放">{['月', '季'].map((label, i) =>
+              <Button variant="ghost" key={label} size="sm" aria-pressed={quarter === !!i}
+                onClick={() => setQuarter(!!i)}>{label}</Button>)}</div>
+            <Button size="sm" variant="outline" onClick={() => locate.current?.()}>今天</Button>
+          </>} summary={`共 ${visible.length} 个项目`} pagination={list && pagination} />
+        <TabsContent value="list">
+          <div className="rd-flow-stages" role="group" aria-label="IPD 阶段分布">
+            {stages.map(s => <Button size="sm" variant="ghost" key={s} data-stage={s}
+              aria-pressed={stage === s} onClick={() => setStage(s === stage ? '' : s)}>
+              {s} <strong>{filtered.filter(row => row.stage === s).length}</strong>
+            </Button>)}
           </div>
-          {emptySchedule && <p className="rm-note text-muted-foreground" role="status">
-            当前筛选的 {items.length} 款项目均未排期，可在阶段看板查看进度。
-          </p>}
-          {mode === '阶段看板' && items.length > 0 ? (
-            <div className="rm-board" aria-label="阶段看板" role="region">
-              {stages.map((stage, index) => {
-                const cards = items.filter(item => phase(item.st) === index);
-                return <section key={stage} aria-label={stage}>
-                  <h3><i style={{ background: stageColors[index] }} />{stage}<Badge>{cards.length}</Badge></h3>
-                  {cards.map(item => <Button variant="outline" key={item.id} className="rm-card bg-card" {...target(item)}>
-                    <strong>{item.lv === '公司级' && '★ '}{item.n}</strong>
-                    <span><Badge variant="outline">{item.ln}</Badge>{item.od > 0 && status(item)}</span>
-                    <span className="text-muted-foreground">负责人 {item.owner || '待分配'}</span>
-                    <span>{scheduled(item) ? item.rel : '待排期'} · {item.st}</span>
-                  </Button>)}
-                </section>;
-              })}
-            </div>
-          ) : !emptySchedule && (
-            <div className="rm-scroll" id="rmScroll" ref={rmScrollRef} role="region" tabIndex={0}
-              aria-label="发布路线图横向时间轴" onScroll={event => {
-                anchor.current = { origin: timeline.origin + event.currentTarget.scrollLeft, zoom };
-              }}>
-              <div className="rm-canvas" style={{ width: dated.length ? LANE_LABEL_WIDTH + timeline.width + CARD_WIDTH : '100%', minWidth: '100%' }}>
-                {!items.length ? <p className="rm-note">当前筛选下暂无项目</p> : <>
-                  <div className="rm-axis-row">
-                    <div className="rm-axis-corner">产研线</div>
-                    <div className="rm-axis-months" style={{ gridTemplateColumns: timeline.months.map(m => `${m.width}px`).join(' ') }}>
-                      {timeline.months.map(m => <div key={m.label} className={`rm-month${m.current ? ' is-now' : ''}`}>{m.label}</div>)}
-                    </div>
-                  </div>
-                  {lanes.map(({ line, cards }, index) => {
-                    const { placed, rowCount } = placeRoadmapCards(cards, item => timeline.position(item.rel), CARD_WIDTH, CARD_GAP);
-                    const top = index === 0 ? 26 : 10;
-                    return <div className="rm-lane" key={line}>
-                      <div className="rm-lane-lbl"><span className="rm-lane-name">{line}</span>{cards.length} 款</div>
-                      <div className="rm-track" style={{ height: top + rowCount * 52, background: 'none' }}>
-                        {timeline.months.slice(1).map(m => <i key={m.label} className="rm-gridline" style={{ left: m.left }} />)}
-                        <div className="rm-today-line" style={{ left: timeline.todayLeft }} />
-                        {index === 0 && <div className="rm-today-tag" style={{ left: timeline.todayLeft }}>今天 {today.slice(5)}</div>}
-                        {placed.map(({ item, left, row }) => <Button key={item.id} variant="outline" className="rm-event"
-                          {...target(item)} style={{ left, top: top + row * 52, width: CARD_WIDTH,
-                            borderColor: stageColors[phase(item.st)] }}>
-                          <span><strong>{item.n}</strong><small>{item.rel}</small></span>{status(item)}
-                        </Button>)}
-                      </div>
-                    </div>;
-                  })}
-                </>}
-              </div>
-            </div>
-          )}
-          {mode === '时间轴甘特' && !!dated.length && lines.length > lanes.length &&
-            <div className="rm-note text-muted-foreground">{lines.length - lanes.length} 条产研线暂无排期</div>}
-          {!!undated.length && <div className="rm-pending">
-            <Button variant="ghost" aria-expanded={expanded} aria-controls={tabsId + '-pending'} onClick={() => setExpanded(!expanded)}>
-              <span aria-hidden="true">{expanded ? '▾' : '▸'}</span>待排期项目（{undated.length} 款）
-            </Button>
-            <div id={tabsId + '-pending'} hidden={!expanded}>
-              {expanded && undated.map(item => <Button key={item.id} variant="ghost" className="rm-row" {...target(item)}>
-                <strong>{item.n}</strong><span>{item.ln}</span><Badge>{item.st}</Badge>
-                <span>查看排期</span>
-              </Button>)}
-            </div>
-          </div>}
-        </> : (
-          <ProjectsListPanel
-            createAction={createAction}
-            projects={projects}
-            projTab={projTab}
-            ovLine={ovLine}
-            ovTpl={ovTpl}
-            ovStatus={ovStatus}
-            ovShowTest={ovShowTest}
-            onChangeOvTpl={onChangeOvTpl}
-            onChangeOvStatus={onChangeOvStatus}
-            onChangeOvLine={onChangeOvLine}
-            onChangeOvShowTest={onChangeOvShowTest}
-            onClickProjectRow={onClickProjectRow}
-          />
-        )}
+          <ProjectsListPanel rows={rows} filtered={visible} columns={columns} />
+        </TabsContent>
+        <TabsContent value="gantt">
+          <ProjectGantt rows={visible} today={today} level={level} quarter={quarter} open={open}
+            expansion={expansion} setExpansion={setExpansion} locate={locate} />
+        </TabsContent>
+        <TabsContent value="board">
+          <div className="rm-board" role="region" aria-label="阶段看板">
+            {stages.map(s => {
+              const cards = visible.filter(row => row.stage === s);
+              return <section key={s} aria-label={s}><h3>{s} · {cards.length}</h3>
+                {cards.map(({project:p, owner, delay, end}) => <Button variant="outline" key={p.id}
+                  className="rm-card bg-card" onClick={() => open(p)}>
+                  <strong>{p.n}</strong><span>{p.ln} · {p.rt}%</span><span>负责人 {owner}</span>
+                  <span>{end || '待排期'}</span>{delay > 0 && <span className="rd-ai-alert">延期 {delay} 天</span>}
+                </Button>)}
+              </section>;
+            })}
+          </div>
+        </TabsContent>
       </section>
-    </>
-  );
+    </Tabs>
+  </>;
 }

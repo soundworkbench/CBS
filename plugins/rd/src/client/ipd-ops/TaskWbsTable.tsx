@@ -32,6 +32,7 @@ const STATUS_TONE: Record<IpdTaskStatus, SemanticTone> = {
 };
 
 export interface TaskWbsTableProps {
+  visible: (key: string) => boolean;
   loading: boolean;
   visibleRows: IpdTaskTreeNode[];
   collapsedIds: Set<number>;
@@ -150,6 +151,7 @@ function TaskSelection({ node, checked, onToggleSelect }: TaskRow) {
 }
 
 export function TaskWbsTable({
+  visible,
   loading,
   visibleRows,
   collapsedIds,
@@ -179,7 +181,7 @@ export function TaskWbsTable({
           id: 'select',
           header: () => <Checkbox aria-label="全选研发任务" checked={allVisibleSelected} onCheckedChange={onToggleSelectAll} />,
           cell: ({ row }) => <TaskSelection {...row.original} />,
-        }, ...taskColumns]}
+        }, ...taskColumns.filter(c => visible(c.id!))]}
       />
     </div>
   );

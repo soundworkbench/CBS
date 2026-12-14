@@ -41,15 +41,13 @@ export function useWorkbenchData({
   const { view, planning: needsPlan } = routeData(nav);
   const wantPlanning = needsPlan || Boolean(createWizardOpen);
   const [full, setFull] = useState<RdSnapshotResponse | null>(() => cachedOverview(viewer)?.snapshot ?? null);
-  const [roadmap, setRoadmap] = useState<RdSnapshotResponse | null>(() => cachedOverview(viewer, 'roadmap')?.snapshot ?? null);
   const [projects, setProjects] = useState<RdSnapshotResponse | null>(() => cachedOverview(viewer, 'projects')?.snapshot ?? null);
   const setSnapshot = useCallback((next: RdSnapshotResponse) => {
     setFull(next);
-    setRoadmap(next);
     setProjects(next);
   }, []);
   const [planning, setPlanning] = useState<PlanningBundleResponse | null>(() => cachedOverview(viewer)?.planning ?? null);
-  const local = view === 'projects' ? projects : view === 'roadmap' ? roadmap : full;
+  const local = view === 'projects' ? projects : full;
   const snapshot = view ? cachedOverview(viewer, view)?.snapshot ?? local : null;
   const [insightsBadgeCount, setInsightsBadgeCount] = useState(0);
   const [failure, setFailure] = useState<{ key: string; message: string }>();
@@ -85,10 +83,6 @@ export function useWorkbenchData({
     setFailure(previous => previous?.key === view ? undefined : previous);
     void refreshSnapshot(viewer, apiClient, false, view).then(next => {
       if (!active || viewer?.isCurrent() === false) return;
-      if (view === 'roadmap') {
-        setRoadmap(next);
-        return;
-      }
       if (view === 'projects') {
         setProjects(next);
         return;

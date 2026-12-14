@@ -35,6 +35,7 @@ export function CommandPaletteTrigger({
 }
 
 interface DomainPageProps {
+  onOpenCreateProject?: () => void;
   inset?: boolean;
   children?: React.ReactNode;
   nav: NavKey;
@@ -148,7 +149,14 @@ export function DomainPage(props: DomainPageProps) {
     );
   }
   if (nav === 'cbb') return page('CBB 货架', '规划');
-  if (nav === 'projects') return page('研发项目');
+  if (nav === 'projects') return (
+    <WorkbenchPage inset={inset} title="研发项目" scrolled={scrolled} onToggleMobileNav={onToggleMobileNav}
+      actions={<><CommandPaletteTrigger onOpen={onOpenCommandPalette} />
+        {props.onOpenCreateProject && <Button className="cs-btn--primary" data-ipd-create-project="true"
+          onClick={props.onOpenCreateProject}>+ 新建项目</Button>}</>}>
+      {children}
+    </WorkbenchPage>
+  );
 
   if (nav === 'tasks' || nav === 'issues') {
     return page(nav === 'tasks' ? '研发任务' : '问题与缺陷', 'IPD',

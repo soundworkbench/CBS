@@ -82,7 +82,7 @@ function makeHost() {
   } };
 }
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
-it.each(['roadmap', 'bom'])('mounts the compiled %s route with a cold AMD cache', async route => {
+it.each(['list', 'bom'])('mounts the compiled %s route with a cold AMD cache', async route => {
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
   vi.stubGlobal('fetch', vi.fn(async (url: string) => Response.json({ data: response(String(url).split('?')[0]!) })));
   vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
@@ -91,18 +91,18 @@ it.each(['roadmap', 'bom'])('mounts the compiled %s route with a cold AMD cache'
   const { container } = render(<App />);
   await waitFor(() => {
     if (route === 'bom') expect(container.textContent).toContain('CHILD-A');
-    else expect(container.querySelector('[data-ptab="roadmap"][data-state="active"]')).toBeTruthy();
+    else expect(container.querySelector('[data-ptab="list"][data-state="active"]')).toBeTruthy();
   }).catch(error => {
     console.log('RD_ROUTE_INCOMPLETE', route);
     log();
     throw error;
   });
   const files = log();
-  expect(files.join()).not.toMatch(/export-bom-csv|\/(?:viewer|core|renderer|addons)\.js|drawer|projects-list-panel|editor|drawing-diff|timesheet-view/);
-  if (route === 'roadmap') {
+  expect(files.join()).not.toMatch(/export-bom-csv|\/(?:viewer|core|renderer|addons)\.js|drawer|project-gantt|editor|drawing-diff|timesheet-view/);
+  if (route === 'list') {
     expect(files.sort()).toEqual([...meta.initial].sort());
-    await act(async () => { fireEvent.click(container.querySelector('[data-ptab="list"]')!); });
-    expect(log().some(file => file.includes('projects-list-panel'))).toBe(true);
+    await act(async () => { fireEvent.mouseDown(container.querySelector('[data-ptab="gantt"]')!, {button:0}); });
+    expect(log().some(file => file.includes('project-gantt'))).toBe(true);
   } else {
     const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
     vi.stubGlobal('URL', class extends URL {
