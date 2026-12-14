@@ -12,6 +12,7 @@ import {
   hydrateNocoBaseAuthIfNeeded,
   sendError,
 } from '../auth-helpers';
+import { handleFeishuUrlVerification } from '../collab-ops/feishu-open-client';
 import { sendJson, type ResourcerActionHandler } from '../plugin-action-helpers';
 import { PlmServiceError } from '../plm/common';
 import {
@@ -170,7 +171,7 @@ export function createDefectFeishuActions(
   options: CreateDefectFeishuActionsOptions = {},
 ): Record<DefectFeishuActionName, ResourcerActionHandler> {
   const db = resolveDb(plugin);
-  const env = options.env ?? process.env;
+  const resolveEnv = () => options.env ?? process.env;
 
   return {
     unifiedDefectsList: async (ctx, next) => {
@@ -216,7 +217,7 @@ export function createDefectFeishuActions(
           db,
           body,
           { userId: actor.userId, name: actor.name },
-          { env, fetchFn: options.fetchFn },
+          { env: resolveEnv(), fetchFn: options.fetchFn },
         );
         sendJson(ctx, result, 201);
       } catch (err) {
@@ -227,24 +228,71 @@ export function createDefectFeishuActions(
 
     feishuApprovalCallback: async (ctx, next) => {
       try {
+        const currentEnv = resolveEnv();
         const rawBody =
           typeof (ctx.request as any)?.rawBody === 'string'
             ? String((ctx.request as any).rawBody)
             : '';
-        const timestamp =
-          getHeaderValue(ctx, 'x-feishu-timestamp').trim() ||
-          getHeaderValue(ctx, 'x-lark-request-timestamp').trim();
-        const nonce =
-          getHeaderValue(ctx, 'x-feishu-nonce').trim() ||
-          getHeaderValue(ctx, 'x-lark-request-nonce').trim();
-        const signature =
-          getHeaderValue(ctx, 'x-feishu-signature').trim() ||
-          getHeaderValue(ctx, 'x-lark-signature').trim();
+        const feishuSig = getHeaderValue(ctx, 'x-feishu-signature').trim();
+        const larkSig =
+          getHeaderValue(ctx, 'x-lark-signature').trim() ||
+          getHeaderValue(ctx, 'x-lark-request-signature').trim();
+        const signature = feishuSig || larkSig;
+        const prefix = larkSig ? 'x-lark-request-' : 'x-feishu-';
+        const timestamp = getHeaderValue(ctx, prefix + 'timestamp').trim();
+        const nonce = getHeaderValue(ctx, prefix + 'nonce').trim();
 
+        let parsedForHandshake: Record<string, unknown> | null = null;
+        if (rawBody) {
+          try {
+            const p = JSON.parse(rawBody);
+            if (p && typeof p === 'object' && !Array.isArray(p)) {
+              parsedForHandshake = p as Record<string, unknown>;
+            }
+          } catch {
+            // Defer JSON error handling to handleFeishuApprovalCallback
+          }
+        } else {
+          const bodyObj = getRequestBody(ctx);
+          if (bodyObj && typeof bodyObj === 'object' && Object.keys(bodyObj).length > 0) {
+            parsedForHandshake = bodyObj;
+          }
+        }
+
+        const urlCheck = handleFeishuUrlVerification({
+          body: parsedForHandshake,
+          rawBody,
+          timestamp,
+          nonce,
+          signature,
+          env: currentEnv,
+          hmacSecret: options.hmacSecret,
+        });
+        if (urlCheck.isUrlVerification) {
+          if (!urlCheck.valid) {
+            sendError(ctx, urlCheck.status, urlCheck.code, urlCheck.message);
+          } else {
+            ctx.withoutDataWrapping = true;
+            ctx.status = 200;
+            ctx.body = { challenge: urlCheck.challenge };
+          }
+          await next();
+          return;
+        }
+
+        if (larkSig && feishuSig) {
+          throw new DefectFeishuError('CALLBACK_SIGNATURE_INVALID', 401, '飞书回调签名模式冲突');
+        }
         const result = await handleFeishuApprovalCallback(
           db,
-          { rawBody, timestamp, nonce, signature },
-          { env, secret: options.hmacSecret },
+          {
+            rawBody,
+            timestamp,
+            nonce,
+            signature,
+            signatureMode: larkSig ? 'lark' : 'hmac',
+          },
+          { env: currentEnv, secret: options.hmacSecret },
         );
         sendJson(ctx, result);
       } catch (err) {

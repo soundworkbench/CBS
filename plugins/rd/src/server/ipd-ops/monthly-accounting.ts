@@ -3,6 +3,7 @@ import { z } from 'zod';
 import type { IpdTimesheetRecord, MonthlyAccounting, ReminderResult } from '../../shared/ipd-ops';
 import { decideFeishuDeliveryMode, dispatchFeishuCardSafely, readFeishuGuardPolicy,
   type FeishuDispatchOptions } from '../collab-ops/feishu-dispatch-guard';
+import { hasFeishuAppDirectAuth } from '../collab-ops/feishu-open-client';
 import { canManageSunset, memberIds, readSunsetState, requireManager } from '../wave4-readiness/sunset-controls';
 import { getModelOrThrow, type Wave4ReadinessActor } from '../wave4-readiness/errors';
 import { IpdOpsServiceError, roundHours, toPlain } from './errors';
@@ -77,7 +78,7 @@ async function accountingSnapshot(db: Database, actor: Wave4ReadinessActor, opti
   const missing = new Set(roster);
   for (const row of entries) if (row.entryDate === yesterday) missing.delete(row.submittedByUserId);
   // A group webhook cannot guarantee delivery to a specific member.
-  const direct = !!options.transport || !!(options.env ?? process.env).RD_FEISHU_TENANT_ACCESS_TOKEN?.trim();
+  const direct = !!options.transport || hasFeishuAppDirectAuth(options.env ?? process.env);
   const live = policy.flags.liveCards && direct && !readFeishuGuardPolicy(options.env).safeDefaultActive;
   const summary: MonthlyAccounting = {
     month, scope: owner ? 'self' : 'all', expected: roster.size, submitted,

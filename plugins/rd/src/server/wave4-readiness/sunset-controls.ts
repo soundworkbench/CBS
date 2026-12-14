@@ -8,7 +8,15 @@ import {
   Wave4ReadinessError, type Wave4ReadinessActor,
 } from './errors';
 
-const managers = new Set(['root', 'admin', 'rd_admin', 'rd_builder', 'rd_pmo', 'pmo']);
+export const SUNSET_MANAGER_ROLES: ReadonlySet<string> = new Set([
+  'root',
+  'admin',
+  'rd_admin',
+  'rd_builder',
+  'rd_pmo',
+  'pmo',
+]);
+const managers = SUNSET_MANAGER_ROLES;
 const members = new Set<string>([...WORKBENCH_WRITE_ALLOWED_ROLES, 'pmo', 'rd_viewer']);
 const action = 'sunset_control';
 const auditTable = 'rd_workbox_audit_logs';
@@ -55,6 +63,15 @@ export async function readSunsetState(db: Database, transaction?: unknown): Prom
         time: new Date(row.created_at).toISOString() };
     }),
   };
+}
+
+export async function liveCardsEnabled(db: Database): Promise<boolean> {
+  try {
+    return (await readSunsetState(db)).flags.liveCards === true;
+  } catch {
+    // Missing or unreadable policy is never permission to send.
+    return false;
+  }
 }
 
 export async function updateSunsetState(db: Database, actor: Wave4ReadinessActor, body: unknown) {

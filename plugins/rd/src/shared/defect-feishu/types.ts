@@ -319,7 +319,12 @@ export const FeishuApprovalCallbackBodySchema = z
     decision: z.enum(['approve', 'reject']),
     actorUserId: NumericBigIntIdSchema,
     actorName: z.string().trim().min(1).max(120),
-    actorOpenId: z.string().trim().max(120).optional(),
+    actorOpenId: z.string().trim().min(1).max(120).optional(),
+    actorUnionId: z.string().trim().min(1).max(120).optional(),
+    operatorUserId: NumericBigIntIdSchema.optional(),
+    open_id: z.string().trim().min(1).max(120).optional(),
+    union_id: z.string().trim().min(1).max(120).optional(),
+    user_id: z.string().trim().min(1).max(120).optional(),
     comment: z.string().trim().max(1000).optional(),
   })
   .strict();

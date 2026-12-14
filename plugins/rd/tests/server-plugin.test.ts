@@ -431,8 +431,15 @@ describe('@soundworkbench/plugin-rd Server CJS Runtime', () => {
       ['rd_plm_part_audit_logs', 'plmPartMasterDetail'],
     ] as const;
     const rules = app._aclRules;
-    for (const name of ['ipdFeishuCardSend','ipdFeishuCardCallback','feishuApprovalDispatch','feishuApprovalCallback']) {
-      expect(rules.some((rule: any) => rule.actions.includes(name))).toBe(false);
+    const rdLoggedInRule = rules.find((rule: any) => rule.resource === 'rdWorkbench' && rule.condition === 'loggedIn');
+    const rdPublicRule = rules.find((rule: any) => rule.resource === 'rdWorkbench' && rule.condition === 'public');
+    for (const name of ['ipdFeishuCardSend', 'feishuApprovalDispatch']) {
+      expect(rdLoggedInRule?.actions).toContain(name);
+      expect(rdPublicRule?.actions ?? []).not.toContain(name);
+    }
+    for (const name of ['ipdFeishuCardCallback', 'feishuApprovalCallback']) {
+      expect(rdPublicRule?.actions).toContain(name);
+      expect(rdLoggedInRule?.actions ?? []).not.toContain(name);
     }
     expect(rules.some((rule: any) => rule.actions.includes('accessAllowlistUpsert'))).toBe(false);
     expect(rules.some((rule: any) => rule.actions.includes('accessMemberRolesUpdate'))).toBe(false);
@@ -1373,18 +1380,12 @@ describe('@soundworkbench/plugin-rd Server CJS Runtime', () => {
     expect(expectedWave3LoggedIn).toHaveLength(32);
     const registeredActions = app._resources.get('rdWorkbench');
     for (const actionName of expectedWave3LoggedIn) {
-      if (actionName === 'feishuApprovalDispatch') {
-        expect(registeredActions?.[actionName]).toBeUndefined();
-        expect(loggedInRule?.actions).not.toContain(actionName);
-        expect(publicRule?.actions ?? []).not.toContain(actionName);
-        continue;
-      }
       expect(typeof registeredActions?.[actionName]).toBe('function');
       expect(loggedInRule?.actions).toContain(actionName);
       expect(publicRule?.actions ?? []).not.toContain(actionName);
     }
-    expect(registeredActions?.feishuApprovalCallback).toBeUndefined();
-    expect(publicRule?.actions ?? []).not.toContain('feishuApprovalCallback');
+    expect(typeof registeredActions?.feishuApprovalCallback).toBe('function');
+    expect(publicRule?.actions).toContain('feishuApprovalCallback');
     expect(loggedInRule?.actions).not.toContain('feishuApprovalCallback');
 
     // 3. Unauthenticated calls across all 6 Wave 3 modules fail closed with 401
@@ -1399,7 +1400,7 @@ describe('@soundworkbench/plugin-rd Server CJS Runtime', () => {
       const res = await app.invokeAction(probeAction, {});
       expect(res.status).toBe(401);
     }
-    expect(Object.keys(registeredActions)).not.toContain('feishuApprovalCallback');
+    expect((await app.invokeAction('feishuApprovalCallback', {})).status).toBe(401);
 
     // 4. REST ACL isolation: sensitive Wave 3 tables NEVER exposed to loggedIn native REST;
     //    non-sensitive Wave 3 tables strictly read-only ['list', 'get'] (ZERO create/update/destroy)

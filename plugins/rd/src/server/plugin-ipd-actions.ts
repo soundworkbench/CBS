@@ -10,8 +10,18 @@ import {
   getQueryString,
   getRequestBody,
   hydrateNocoBaseAuthIfNeeded,
+  loadUserRolesFromDb,
   sendError,
 } from './auth-helpers';
+import {
+  handleFeishuUrlVerification,
+  confirmFeishuResponse,
+  resolveFeishuCallbackActor,
+  sendFeishuDirectCard,
+  verifyCustomDuplexHmac,
+} from './collab-ops/feishu-open-client';
+import { resolveAntiDisturbDeliveryMode } from './defect-feishu/feishu-card-crypto';
+import { liveCardsEnabled } from './wave4-readiness/sunset-controls';
 import {
   addNodeComment,
   approveTrGate,
@@ -77,6 +87,17 @@ const LANE_LABELS: Record<string, string> = {
   mfg: '制造与供应链',
 };
 
+const IPD_CARD_SEND_ALLOWED_ROLES = new Set([
+  'root',
+  'admin',
+  'rd_admin',
+  'rd_builder',
+  'rd_pmo',
+  'pmo',
+  'pdt_manager',
+  'lpdt',
+]);
+
 const SendFeishuCardInputSchema = z
   .object({
     projectId: z.string().trim().min(1).max(120),
@@ -84,6 +105,8 @@ const SendFeishuCardInputSchema = z
     cardKind: z.enum(['tr_review', 'node_assignment', 'delay_alert']),
     targetRole: z.string().trim().max(80).optional(),
     targetUserId: z.string().trim().max(120).optional(),
+    targetOpenId: z.string().trim().max(120).optional(),
+    dryRun: z.boolean().optional(),
     note: z.string().trim().max(600).optional(),
     expectedLockVersion: z.number().int().positive(),
   })
@@ -400,9 +423,14 @@ async function loadIpdProjectDetail(db: Database, projectId: string) {
   };
 }
 
+export interface CreateIpdEngineActionsOptions {
+  fetchFn?: typeof fetch;
+}
+
 export function createIpdEngineActions(
   db: Database,
   env: Record<string, string | undefined> = process.env,
+  options: CreateIpdEngineActionsOptions = {},
 ): Record<string, ResourcerActionHandler> {
   return {
     ipdTemplates: async (ctx, next) => {
@@ -612,6 +640,24 @@ export function createIpdEngineActions(
 
     ipdFeishuCardSend: async (ctx, next) => {
       try {
+        await hydrateNocoBaseAuthIfNeeded(ctx);
+        const currentUser = ctx.state?.currentUser;
+        if (!currentUser?.id || currentUser.isGuest || !String(currentUser.id).trim()) {
+          throw new IpdServiceError('UNAUTHENTICATED', 401, '请先登录后再发送飞书审批卡片');
+        }
+        const userIdStr = String(currentUser.id).trim();
+        const dbRoles = await loadUserRolesFromDb(ctx, currentUser.id);
+        const canSendCard = dbRoles.some(
+          (r) => IPD_CARD_SEND_ALLOWED_ROLES.has(r) || IPD_CARD_SEND_ALLOWED_ROLES.has(r.toLowerCase()),
+        );
+        if (!canSendCard) {
+          throw new IpdServiceError(
+            'FORBIDDEN',
+            403,
+            `当前账号（用户 #${userIdStr}）无权发送 IPD 飞书审批卡片（仅限管理员或 PMO 角色）`,
+          );
+        }
+
         const rawBody = getRequestBody(ctx);
         const parsed = SendFeishuCardInputSchema.safeParse(rawBody);
         if (!parsed.success) {
@@ -658,6 +704,28 @@ export function createIpdEngineActions(
           );
         }
 
+        // Fail-Closed: require rd_node_audit_logs BEFORE any external transmission
+        const auditCol = db.getCollection('rd_node_audit_logs');
+        if (!auditCol?.model) {
+          throw new IpdServiceError(
+            'AUDIT_COLLECTION_MISSING',
+            500,
+            'rd_node_audit_logs 审计表不可用，已 Fail-Closed 阻断飞书审批卡片外发',
+          );
+        }
+
+        const targetOpenId = input.targetOpenId?.trim() || null;
+        const parsedTargetUid =
+          input.targetUserId && /^\d+$/.test(input.targetUserId)
+            ? Number(input.targetUserId)
+            : null;
+        const gate = resolveAntiDisturbDeliveryMode({
+          requestedMode: input.dryRun || !(await liveCardsEnabled(db)) ? 'dry_run' : 'auto',
+          approverUserId: parsedTargetUid,
+          approverOpenId: targetOpenId,
+          env,
+        });
+
         const hmacSecret = (env.RD_FEISHU_CARD_HMAC_SECRET ?? '').trim();
         const card = buildIpdFeishuCard(
           input.cardKind,
@@ -679,43 +747,56 @@ export function createIpdEngineActions(
 
         const messageId = `fsc_${randomUUID().replace(/-/g, '').slice(0, 16)}`;
         const sentAt = new Date().toISOString();
-        const webhookUrl = (env.RD_FEISHU_WEBHOOK_URL ?? '').trim();
-        let delivered = false;
-        if (webhookUrl) {
-          const resp = await fetch(webhookUrl, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ msg_type: 'interactive', card }),
-          });
-          delivered = resp.ok;
-        }
 
-        const auditCol = db.getCollection('rd_node_audit_logs');
-        let auditLog;
-        if (auditCol) {
-          const created = await auditCol.model.create({
-            project_work_item_id: input.projectId,
-            node_key: input.nodeKey,
-            action: 'feishu_callback',
-            actor_user_id: actor.userId,
-            actor_role: actor.role,
-            source_channel: 'workbench',
-            before_json: null,
-            after_json: {
-              event: 'feishu_card_dispatched',
-              cardKind: input.cardKind,
-              targetRole: input.targetRole || node.ownerRole,
-              messageId,
-              delivered,
-            },
-            idempotency_key: null,
-          });
-          auditLog = mapAuditRow(toPlainRow(created));
+        // Persist audit entry BEFORE external delivery so audit write failure blocks outbound
+        const created = await auditCol.model.create({
+          project_work_item_id: input.projectId,
+          node_key: input.nodeKey,
+          action: 'feishu_callback',
+          actor_user_id: actor.userId,
+          actor_role: actor.role,
+          source_channel: 'workbench',
+          before_json: null,
+          after_json: {
+            event: 'feishu_card_dispatched',
+            cardKind: input.cardKind,
+            targetRole: input.targetRole || node.ownerRole,
+            messageId,
+            deliveryMode: gate.mode,
+            safetyGateReason: gate.reason,
+          },
+          idempotency_key: null,
+        });
+        const auditLog = mapAuditRow(toPlainRow(created));
+
+        const webhookUrl = (env.RD_FEISHU_WEBHOOK_URL ?? '').trim();
+        const doFetch = options.fetchFn ?? fetch;
+        let delivered = false;
+        if (gate.shouldPost) {
+          if (gate.channel === 'im_direct' && targetOpenId) {
+            await sendFeishuDirectCard({
+              receiveId: targetOpenId,
+              card,
+              env,
+              fetchFn: doFetch,
+            });
+            delivered = true;
+          } else if (gate.channel === 'webhook' && webhookUrl) {
+            const resp = await doFetch(webhookUrl, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ msg_type: 'interactive', card }),
+            });
+            await confirmFeishuResponse(resp);
+            delivered = true;
+          }
         }
 
         sendJson(ctx, {
-          sent: true,
+          sent: delivered,
           delivered,
+          deliveryMode: gate.mode,
+          safetyGateReason: gate.reason,
           messageId,
           cardKind: input.cardKind,
           sentAt,
@@ -731,11 +812,53 @@ export function createIpdEngineActions(
     // ---- Feishu Card Interactive Callback (HMAC-SHA256 + persistent nonce + DB actor resolution) ----
     ipdFeishuCardCallback: async (ctx, next) => {
       try {
+        const rawBody =
+          typeof (ctx.request as any)?.rawBody === 'string'
+            ? String((ctx.request as any).rawBody)
+            : '';
+        const larkSignature =
+          getHeaderValue(ctx, 'x-lark-signature').trim() ||
+          getHeaderValue(ctx, 'x-lark-request-signature').trim();
+        const feishuSignature = getHeaderValue(ctx, 'x-feishu-signature').trim();
+        const signature = larkSignature || feishuSignature;
+        const prefix = larkSignature ? 'x-lark-request-' : 'x-feishu-';
+        const timestamp = getHeaderValue(ctx, prefix + 'timestamp').trim();
+        const nonce = getHeaderValue(ctx, prefix + 'nonce').trim();
+        let effectiveBody: Record<string, unknown> | null = null;
+        if (rawBody) {
+          try {
+            const parsed = JSON.parse(rawBody);
+            if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) effectiveBody = parsed;
+          } catch {
+            // Authenticate before reporting malformed signed JSON.
+          }
+        }
+
+        const urlCheck = handleFeishuUrlVerification({
+          body: rawBody ? effectiveBody : getRequestBody(ctx),
+          rawBody,
+          timestamp,
+          nonce,
+          signature,
+          env,
+        });
+        if (urlCheck.isUrlVerification) {
+          if (!urlCheck.valid) {
+            sendError(ctx, urlCheck.status, urlCheck.code, urlCheck.message);
+          } else {
+            ctx.withoutDataWrapping = true;
+            ctx.status = 200;
+            ctx.body = { challenge: urlCheck.challenge };
+          }
+          await next();
+          return;
+        }
+
         const secret = (env.RD_FEISHU_CARD_HMAC_SECRET ?? '').trim();
         if (!secret || Buffer.byteLength(secret, 'utf8') < 32) {
           sendError(
             ctx,
-            503,
+            401,
             'CARD_SECRET_MISSING',
             '服务端未配置合规的 RD_FEISHU_CARD_HMAC_SECRET（至少 32 字节），回调入口已 Fail-Closed',
           );
@@ -743,67 +866,59 @@ export function createIpdEngineActions(
           return;
         }
 
-        const body = getRequestBody(ctx);
+        if (!rawBody) {
+          sendError(ctx, 401, 'WEBHOOK_RAW_BODY_MISSING', '飞书回调缺少原始请求体 rawBody');
+          await next();
+          return;
+        }
         const encryptKey = (env.RD_FEISHU_ENCRYPT_KEY ?? '').trim();
-        let webhookVerified = false;
-        if (encryptKey) {
-          const timestamp = getHeaderValue(ctx, 'x-lark-request-timestamp').trim();
-          const nonce = getHeaderValue(ctx, 'x-lark-request-nonce').trim();
-          const signature = getHeaderValue(ctx, 'x-lark-signature').trim();
-          // P0-2 Fail-Closed: NEVER fall back to JSON.stringify(body) for webhook signature verification
-          const rawBody =
-            typeof (ctx.request as any)?.rawBody === 'string'
-              ? String((ctx.request as any).rawBody)
-              : '';
-          if (!rawBody) {
-            sendError(
-              ctx,
-              401,
-              'WEBHOOK_RAW_BODY_MISSING',
-              '飞书回调缺少原始请求体 rawBody，无法执行 X-Lark-Signature 验签',
-            );
-            await next();
-            return;
-          }
-          const webhookOk = verifyFeishuWebhookSignature({
-            timestamp,
-            nonce,
-            encryptKey,
-            rawBody,
-            signature,
-          });
-          if (!webhookOk) {
-            sendError(ctx, 401, 'WEBHOOK_SIGNATURE_INVALID', '飞书回调签名校验失败');
-            await next();
-            return;
-          }
-          webhookVerified = true;
+        const verified = larkSignature
+          ? verifyFeishuWebhookSignature({ timestamp, nonce, encryptKey, rawBody, signature })
+          : verifyCustomDuplexHmac({ secret, timestamp, nonce, rawBody, signature });
+        if (!verified || (larkSignature && feishuSignature)) {
+          sendError(ctx, 401, 'WEBHOOK_SIGNATURE_INVALID', '飞书回调签名校验失败');
+          await next();
+          return;
+        }
+        if (!effectiveBody) {
+          sendError(ctx, 400, 'INVALID_CALLBACK_JSON', '飞书回调请求体须为有效 JSON 对象');
+          await next();
+          return;
         }
 
-        // Normalize native Feishu Card 2.0 callback envelope OR strip gateway operatorUserId before .strict() validation
         const eventObj =
-          body.event && typeof body.event === 'object' && !Array.isArray(body.event)
-            ? (body.event as Record<string, any>)
+          effectiveBody.event && typeof effectiveBody.event === 'object' && !Array.isArray(effectiveBody.event)
+            ? (effectiveBody.event as Record<string, any>)
             : null;
-        const webhookOperatorId = String(
-          eventObj?.operator?.user_id ??
-            (body.operator as any)?.user_id ??
-            (typeof body.operatorUserId === 'string' ? body.operatorUserId : ''),
-        ).trim();
-
         let sanitizedCallbackBody: Record<string, unknown>;
         if (eventObj) {
           sanitizedCallbackBody = {
             openMessageId:
-              body.openMessageId ??
+              effectiveBody.openMessageId ??
               eventObj.context?.open_message_id ??
               eventObj.open_message_id,
-            action: body.action ?? eventObj.action?.value,
-            ...(typeof body.comment === 'string' ? { comment: body.comment } : {}),
+            action: eventObj.action?.value,
+            ...(typeof effectiveBody.comment === 'string' ? { comment: effectiveBody.comment } : {}),
+          };
+        } else if (
+          effectiveBody.action &&
+          typeof effectiveBody.action === 'object' &&
+          !Array.isArray(effectiveBody.action) &&
+          (effectiveBody.action as Record<string, any>).value &&
+          typeof (effectiveBody.action as Record<string, any>).value === 'object'
+        ) {
+          sanitizedCallbackBody = {
+            openMessageId: effectiveBody.openMessageId ?? effectiveBody.open_message_id,
+            action: (effectiveBody.action as Record<string, any>).value,
+            ...(typeof effectiveBody.comment === 'string' ? { comment: effectiveBody.comment } : {}),
           };
         } else {
-          sanitizedCallbackBody = { ...body };
+          sanitizedCallbackBody = { ...effectiveBody };
           delete sanitizedCallbackBody.operatorUserId;
+          delete sanitizedCallbackBody.open_id;
+          delete sanitizedCallbackBody.union_id;
+          delete sanitizedCallbackBody.user_id;
+          delete sanitizedCallbackBody.operator;
         }
 
         // Pre-verify HMAC action signature before touching DB
@@ -820,31 +935,13 @@ export function createIpdEngineActions(
           ? String(ctx.state.currentUser.id).trim()
           : '';
 
-        if (sessionUserId && webhookVerified && webhookOperatorId && sessionUserId !== webhookOperatorId) {
-          sendError(
-            ctx,
-            403,
-            'ACTOR_IDENTITY_CONFLICT',
-            '会话用户与飞书回调点击人不一致，已拒绝执行',
-          );
+        const actor = await resolveFeishuCallbackActor(db, effectiveBody, sessionUserId);
+        if (!actor.ok) {
+          sendError(ctx, 403, actor.code, actor.message);
           await next();
           return;
         }
-
-        // P0-2 Security Redline: NEVER fall back to preCheck.payload.targetUserId!
-        const verifiedUserId = sessionUserId || (webhookVerified ? webhookOperatorId : '');
-        if (!verifiedUserId) {
-          sendError(
-            ctx,
-            401,
-            'CALLBACK_AUTH_REQUIRED',
-            '飞书卡片回调缺少已认证的真实点击人身份（需经 X-Lark-Signature 验签的 operatorUserId/event.operator.user_id 或有效登录会话）',
-          );
-          await next();
-          return;
-        }
-
-        const serverActor = await resolveServerActorFromDb(db, verifiedUserId);
+        const serverActor = await resolveServerActorFromDb(db, actor.userId);
         const result = await handleFeishuCardCallback(
           db,
           sanitizedCallbackBody as any,

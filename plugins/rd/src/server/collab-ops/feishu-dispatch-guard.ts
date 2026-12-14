@@ -1,3 +1,4 @@
+import { liveCardsEnabled } from '../wave4-readiness/sunset-controls';
 import type { Database } from '@nocobase/database';
 import {
   COLLAB_ENTITY_LABELS,
@@ -14,6 +15,11 @@ import {
   requireCollabCollection,
   toPlainRow,
 } from './errors';
+import {
+  confirmFeishuResponse,
+  hasFeishuAppDirectAuth,
+  sendFeishuDirectCard,
+} from './feishu-open-client';
 
 export interface FeishuGuardPolicy extends FeishuGuardPolicySnapshot {
   allowlist: ReadonlySet<string>;
@@ -42,20 +48,23 @@ export interface FeishuDispatchRequest {
 export interface FeishuDispatchOptions {
   env?: Record<string, string | undefined>;
   transport?: FeishuExternalTransport;
+  fetchFn?: typeof fetch;
   now?: Date;
 }
 
 /**
  * Reads the night-mode anti-disturbance Feishu outbound policy from environment variables.
  * Safe-by-default: unless `RD_FEISHU_NOTIFY_LIVE === 'true'` AND either a non-empty
- * `RD_FEISHU_NOTIFY_ALLOWLIST` or explicit `RD_FEISHU_ALLOW_ALL === 'true'` is configured,
+ * `RD_FEISHU_NOTIFY_ALLOWLIST` or explicit webhook broadcast permission is configured,
  * all outbound calls remain strictly in dry-run preview mode.
  */
 export function readFeishuGuardPolicy(
   env: Record<string, string | undefined> = process.env,
+  directTransport = false,
 ): FeishuGuardPolicy {
   const liveEnabled = String(env.RD_FEISHU_NOTIFY_LIVE ?? '').trim().toLowerCase() === 'true';
-  const allowAll = String(env.RD_FEISHU_ALLOW_ALL ?? '').trim().toLowerCase() === 'true';
+  const allowAll = !directTransport && !hasFeishuAppDirectAuth(env) && Boolean(env.RD_FEISHU_WEBHOOK_URL?.trim()) &&
+    String(env.RD_FEISHU_ALLOW_ALL ?? '').trim().toLowerCase() === 'true';
   const rawAllowlist = String(env.RD_FEISHU_NOTIFY_ALLOWLIST ?? '');
   const allowlist = new Set(
     rawAllowlist
@@ -99,9 +108,10 @@ export function toPolicySnapshot(policy: FeishuGuardPolicy): FeishuGuardPolicySn
 /**
  * Pure P0 decision engine: determines whether an outbound Feishu message may be transmitted.
  * NEVER authorizes live delivery when `dryRun` is true, `RD_FEISHU_NOTIFY_LIVE !== 'true'`,
- * or the recipient is absent from `RD_FEISHU_NOTIFY_ALLOWLIST` (without `RD_FEISHU_ALLOW_ALL === 'true'`).
+ * or a direct recipient is absent from `RD_FEISHU_NOTIFY_ALLOWLIST`.
  */
 export function decideFeishuDeliveryMode(params: {
+  directTransport?: boolean;
   dryRun?: boolean;
   recipientOpenId?: string | null;
   env?: Record<string, string | undefined>;
@@ -111,7 +121,7 @@ export function decideFeishuDeliveryMode(params: {
   reason: string;
   policy: FeishuGuardPolicy;
 } {
-  const policy = readFeishuGuardPolicy(params.env);
+  const policy = readFeishuGuardPolicy(params.env, params.directTransport);
   const cleanOpenId = typeof params.recipientOpenId === 'string' ? params.recipientOpenId.trim() : '';
 
   if (params.dryRun === true) {
@@ -180,35 +190,24 @@ async function defaultFeishuTransport(params: {
   recipientName: string;
   card: FeishuCardPayload;
   env: Record<string, string | undefined>;
+  fetchFn?: typeof fetch;
+  nowMs?: number;
 }): Promise<{ messageId?: string; status: number }> {
   const webhookUrl = String(params.env.RD_FEISHU_WEBHOOK_URL ?? '').trim();
-  const botToken = String(params.env.RD_FEISHU_TENANT_ACCESS_TOKEN ?? '').trim();
 
-  if (botToken) {
-    const res = await fetch('https://messages.example.org/open-apis/im/v1/messages?receive_id_type=open_id', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${botToken}`,
-      },
-      body: JSON.stringify({
-        receive_id: params.recipientOpenId,
-        msg_type: 'interactive',
-        content: JSON.stringify(params.card),
-      }),
+  if (hasFeishuAppDirectAuth(params.env)) {
+    return sendFeishuDirectCard({
+      receiveId: params.recipientOpenId,
+      card: params.card,
+      env: params.env,
+      fetchFn: params.fetchFn,
+      nowMs: params.nowMs,
     });
-    if (!res.ok) {
-      throw new Error(`Feishu IM API returned HTTP ${res.status}`);
-    }
-    const json = (await res.json().catch(() => ({}))) as Record<string, any>;
-    return {
-      messageId: typeof json?.data?.message_id === 'string' ? json.data.message_id : undefined,
-      status: res.status,
-    };
   }
 
   if (webhookUrl) {
-    const res = await fetch(webhookUrl, {
+    const doFetch = params.fetchFn ?? fetch;
+    const res = await doFetch(webhookUrl, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -216,13 +215,11 @@ async function defaultFeishuTransport(params: {
         card: params.card,
       }),
     });
-    if (!res.ok) {
-      throw new Error(`Feishu webhook returned HTTP ${res.status}`);
-    }
+    await confirmFeishuResponse(res);
     return { status: res.status };
   }
 
-  return { status: 202 };
+  throw new Error('Feishu transport unavailable');
 }
 
 export function buildMentionFeishuCard(params: {
@@ -357,11 +354,23 @@ export async function dispatchFeishuCardSafely(
       ? request.recipientOpenId.trim()
       : null;
 
-  const decision = decideFeishuDeliveryMode({
+  let decision = decideFeishuDeliveryMode({
     dryRun: request.dryRun,
     recipientOpenId: cleanOpenId,
+    // A custom transport also targets one recipient. Broadcast permission is webhook-only.
+    directTransport: Boolean(options.transport),
     env,
   });
+
+  if (decision.shouldTransmit) {
+    const configured = options.transport || hasFeishuAppDirectAuth(env) || env.RD_FEISHU_WEBHOOK_URL?.trim();
+    if (!configured || !(await liveCardsEnabled(db))) {
+      decision = {
+        ...decision, deliveryMode: 'dry_run', shouldTransmit: false,
+        reason: configured ? '实时卡片策略未开启或不可读取' : '未配置飞书投递通道',
+      };
+    }
+  }
 
   const logCol = requireCollabCollection(db, 'rd_escalation_logs');
 
@@ -431,13 +440,24 @@ export async function dispatchFeishuCardSafely(
 
   let sent = false;
   if (decision.shouldTransmit && cleanOpenId) {
-    const transport = options.transport ?? defaultFeishuTransport;
-    await transport({
-      recipientOpenId: cleanOpenId,
-      recipientName: request.recipientName,
-      card: request.card,
-      env,
-    });
+    if (options.transport) {
+      const result = await options.transport({
+        recipientOpenId: cleanOpenId,
+        recipientName: request.recipientName,
+        card: request.card,
+        env,
+      });
+      if (!(result.status >= 200 && result.status < 300)) throw new Error('Feishu transport failed');
+    } else {
+      await defaultFeishuTransport({
+        recipientOpenId: cleanOpenId,
+        recipientName: request.recipientName,
+        card: request.card,
+        env,
+        fetchFn: options.fetchFn,
+        nowMs: now.getTime(),
+      });
+    }
     sent = true;
   }
 
