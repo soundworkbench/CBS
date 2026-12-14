@@ -14,6 +14,26 @@ import { deferPanel } from '../deferPanel';
 const ProjectGantt = deferPanel(() => import('./ProjectGantt').then(m => m.ProjectGantt));
 const views = { list: '列表', gantt: '甘特图', board: '看板' };
 
+export interface ProjectsListFilterState {
+  query: string;
+  lines: string[];
+  status: string[];
+  stage: string;
+  savedId: number | null;
+  visibility?: Record<string, boolean>;
+  level?: number;
+  quarter?: boolean;
+  expansion?: Record<string, boolean>;
+}
+
+export const DEFAULT_PROJECTS_LIST_FILTERS: ProjectsListFilterState = {
+  query: '',
+  lines: [],
+  status: [],
+  stage: '',
+  savedId: null,
+};
+
 interface ProjectsViewProps {
   today?: string;
   roadmap: RoadmapItem[];
@@ -23,6 +43,8 @@ interface ProjectsViewProps {
   rmLevel: 'ALL' | '公司级';
   ovTpl: 'PDP' | 'ALL';
   ovShowTest: boolean;
+  listFilters?: ProjectsListFilterState;
+  onListFiltersChange?: (next: ProjectsListFilterState) => void;
   onChangeProjTab: (tab: ProjectTab) => void;
   onChangeRmLevel: (level: 'ALL' | '公司级') => void;
   onChangeOvTpl: (tpl: 'PDP' | 'ALL') => void;
@@ -41,30 +63,37 @@ const states = [
 ];
 
 export function ProjectsView({
-  projects, roadmap, workflows, projTab, rmLevel, ovTpl, ovShowTest, onChangeProjTab, onChangeRmLevel,
-  onChangeOvTpl, onChangeOvShowTest, onClickProjectRow: open, onOpenCreateProject, today,
+  projects, roadmap, workflows, projTab, rmLevel, ovTpl, ovShowTest, listFilters, onListFiltersChange,
+  onChangeProjTab, onChangeRmLevel, onChangeOvTpl, onChangeOvShowTest, onClickProjectRow: open, onOpenCreateProject, today,
 }: ProjectsViewProps) {
-  const [query, setQuery] = useState('');
-  const [lines, setLines] = useState<string[]>([]);
-  const [status, setStatus] = useState<string[]>([]);
-  const [stage, setStage] = useState('');
-  const [savedId, setSavedId] = useState<number | null>(null);
-  const [level, setLevel] = useState(1);
-  const [quarter, setQuarter] = useState(false);
-  const [expansion, setExpansion] = useState<Record<string, boolean>>({});
+  const [localFilters, setLocalFilters] = useState<ProjectsListFilterState>(DEFAULT_PROJECTS_LIST_FILTERS);
+  const currentFilters = listFilters ?? localFilters;
+  const patchFilters = (patch: Partial<ProjectsListFilterState>) => {
+    const next = { ...currentFilters, ...patch };
+    if (onListFiltersChange) onListFiltersChange(next);
+    else setLocalFilters(next);
+  };
+  const { query, lines, status, stage, savedId } = currentFilters;
+  const setQuery = (v: string) => patchFilters({ query: v });
+  const setLines = (v: string[]) => patchFilters({ lines: v });
+  const setStatus = (v: string[]) => patchFilters({ status: v });
+  const setStage = (v: string) => patchFilters({ stage: v });
+  const { visibility = {}, level = 1, quarter = false, expansion = {} } = currentFilters;
   const locate = useRef<() => void>();
   const all = useMemo(() => projectRows(projects, roadmap, workflows ?? {}), [projects, roadmap, workflows]);
-  const { columns, toggle } = useProjectColumns(all, open);
+  const { columns, toggle } = useProjectColumns(all, open, visibility, next => patchFilters({ visibility: next }));
   const lineOptions = [...new Set(projects.map(p => p.ln || '未分线'))].map(value => ({ value, label: value }));
   const filters: SavedViewFilters = { q: query, lineName: lines, status, stage, isKeyProject: rmLevel === '公司级',
     isTest: ovShowTest, templateName: ovTpl };
   function apply(view: SavedViewRecord | null) {
     const f = view?.filters ?? {};
-    setSavedId(view?.id ?? null);
-    setQuery(typeof f.q === 'string' ? f.q : '');
-    setLines(choices(f.lineName));
-    setStatus(choices(f.status));
-    setStage(typeof f.stage === 'string' ? f.stage : '');
+    patchFilters({
+      savedId: view?.id ?? null,
+      query: typeof f.q === 'string' ? f.q : '',
+      lines: choices(f.lineName),
+      status: choices(f.status),
+      stage: typeof f.stage === 'string' ? f.stage : '',
+    });
     onChangeRmLevel(f.isKeyProject ? '公司级' : 'ALL');
     onChangeOvShowTest(f.isTest === true);
     onChangeOvTpl(f.templateName === 'PDP' ? 'PDP' : 'ALL');
@@ -106,10 +135,10 @@ export function ProjectsView({
           </> : projTab === 'gantt' && <>
             <div role="group" aria-label="展开层级">{['L1 项目', 'L2 阶段', 'L3 明细'].map((label, i) =>
               <Button variant="ghost" key={label} size="sm" aria-pressed={level === i+1 && !Object.keys(expansion).length}
-                onClick={() => { setLevel(i+1); setExpansion({}); }}>{label}</Button>)}</div>
+                onClick={() => patchFilters({ level: i + 1, expansion: {} })}>{label}</Button>)}</div>
             <div role="group" aria-label="时间轴缩放">{['月', '季'].map((label, i) =>
               <Button variant="ghost" key={label} size="sm" aria-pressed={quarter === !!i}
-                onClick={() => setQuarter(!!i)}>{label}</Button>)}</div>
+                onClick={() => patchFilters({ quarter: !!i })}>{label}</Button>)}</div>
             <Button size="sm" variant="outline" onClick={() => locate.current?.()}>今天</Button>
           </>} summary={`共 ${visible.length} 个项目`} pagination={list && pagination} />
         <TabsContent value="list">
@@ -123,7 +152,7 @@ export function ProjectsView({
         </TabsContent>
         <TabsContent value="gantt">
           <ProjectGantt rows={visible} today={today} level={level} quarter={quarter} open={open}
-            expansion={expansion} setExpansion={setExpansion} locate={locate} />
+            expansion={expansion} setExpansion={next => patchFilters({ expansion: next })} locate={locate} />
         </TabsContent>
         <TabsContent value="board">
           <div className="rm-board" role="region" aria-label="阶段看板">

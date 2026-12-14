@@ -18,6 +18,7 @@ import type {
 } from '../lib/ipd';
 import type { PlmTabKey } from '../plm/PlmView';
 import { VALID_NAVS, type WorkbenchCurrentUser } from './useWorkbenchRouter';
+import type { ProjectsListFilterState } from './ProjectsView';
 import type { NavKey } from './Sidebar';
 import { deferPanel } from '../deferPanel';
 
@@ -145,6 +146,8 @@ export interface WorkbenchMainContentProps {
   rmLevel: 'ALL' | '公司级';
   ovTpl: 'PDP' | 'ALL';
   ovShowTest: boolean;
+  projectListFilters?: ProjectsListFilterState;
+  onProjectListFiltersChange?: (next: ProjectsListFilterState) => void;
   onChangeProjTab: (tab: ProjectTab) => void;
   onChangeRmLevel: (level: 'ALL' | '公司级') => void;
   onChangeOvTpl: (tpl: 'PDP' | 'ALL') => void;
@@ -242,6 +245,8 @@ function renderPanel(props: WorkbenchMainContentProps) {
         rmLevel={rmLevel}
         ovTpl={ovTpl}
         ovShowTest={ovShowTest}
+        listFilters={props.projectListFilters}
+        onListFiltersChange={props.onProjectListFiltersChange}
         onChangeProjTab={onChangeProjTab}
         onChangeRmLevel={onChangeRmLevel}
         onChangeOvTpl={onChangeOvTpl}

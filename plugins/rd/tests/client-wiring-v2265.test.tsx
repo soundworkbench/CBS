@@ -64,7 +64,7 @@ describe('v2.2.65 Frontend Wiring — Routes, Sidebar, ProjectsView, FlowView Dr
     ).toBe('timesheet');
   });
 
-  it('renders ProjectsView with single primary CTA "+ 新建项目" and gentle semantic source dots', async () => {
+  it('renders ProjectsView with single primary CTA "+ 新建项目" and one-line names for both project sources', async () => {
     const onOpenCreateProject = vi.fn();
     const sampleProjects: RdProject[] = [
       {
@@ -123,7 +123,7 @@ describe('v2.2.65 Frontend Wiring — Routes, Sidebar, ProjectsView, FlowView Dr
       );
     });
 
-    await waitFor(() => expect(container.querySelector('[data-project-source="native"]')).toBeTruthy());
+    await waitFor(() => expect(container.querySelectorAll('[data-open-proj]')).toHaveLength(2));
     const primaryBtns = container.querySelectorAll('button.cs-btn--primary');
     expect(primaryBtns).toHaveLength(1);
     expect(primaryBtns[0]!.textContent?.trim()).toBe('+ 新建项目');
@@ -132,12 +132,12 @@ describe('v2.2.65 Frontend Wiring — Routes, Sidebar, ProjectsView, FlowView Dr
     });
     expect(onOpenCreateProject).toHaveBeenCalledTimes(1);
 
-    expect(container.querySelector('[data-project-source="native"]')?.textContent).toContain(
-      '原生 IPD',
-    );
-    expect(container.querySelector('[data-project-source="external"]')?.textContent).toContain(
-      '外部同步(只读)',
-    );
+    sampleProjects.forEach((project, index) => {
+      const row = container.querySelectorAll('tbody tr')[index]!;
+      expect(row.children[1]!.textContent).toBe(project.n);
+      expect(row.children[2]!.textContent).toBe(project.ln);
+      expect(row.querySelector('small, [data-project-source]')).toBeNull();
+    });
   });
 
   it('mounts DrawingPackagesView under PlmCadVault "结构图纸包" sub-tab with at most 1 search input', async () => {

@@ -48,6 +48,7 @@ export interface ProjectOption {
 const CapacityBaselinePanel = deferPanel(() => import('../capacity-baseline/index').then(m => m.CapacityBaselinePanel));
 
 export interface TimesheetViewProps {
+  fixedProjectId?: string;
   apiClient?: APIClientLike | null;
   currentUserId?: string;
   isAdmin?: boolean;
@@ -80,6 +81,7 @@ export function TimesheetView(props: TimesheetViewProps) {
 }
 
 function UserTimesheet({
+  fixedProjectId,
   apiClient,
   currentUserId,
   isAdmin = false,
@@ -93,7 +95,7 @@ function UserTimesheet({
   onDeleteTimesheet = deleteIpdTimesheetApi,
 }: TimesheetViewProps) {
   const session = useViewer();
-  const viewer = session?.viewerKey === currentUserId ? session : undefined;
+  const viewer = !fixedProjectId && session?.viewerKey === currentUserId ? session : undefined;
   const [listData, setListData] = useState<IpdTimesheetListResponse | null>(() => initialList ?? pages.timesheet.get(viewer) ?? null);
   const [period, setPeriod] = useState<'week' | 'month'>('week');
   const [summary, setSummary] = useState<IpdTimesheetSummaryResponse | 'loading' | 'error'>(
@@ -124,9 +126,9 @@ function UserTimesheet({
     return Array.from(map.values());
   }, [listData, projectOptions]);
 
-  const draft = useDraft(`timesheet:${currentUserId ?? ''}`, {
+  const draft = useDraft(`timesheet:${currentUserId ?? ''}${fixedProjectId ? ':' + fixedProjectId : ''}`, {
     entryDate: localTodayIsoDate(),
-    projectId: '',
+    projectId: fixedProjectId ?? '',
     customProjectName: '',
     department: defaultDepartment,
     workType: 'design' as IpdTimesheetWorkType,
@@ -171,7 +173,7 @@ function UserTimesheet({
     setListFailed(false);
     async function loadList() {
       try {
-        const list = await pages.timesheet.refresh(viewer, () => onFetchTimesheets({ submittedByUserId: currentUserId }));
+        const list = await pages.timesheet.refresh(viewer, () => onFetchTimesheets({ submittedByUserId: currentUserId, ...(fixedProjectId && { projectId: fixedProjectId }) }));
         if (active) setListData(list);
       } catch (err) {
         if (active && !canceled(err)) setListFailed(true);
@@ -181,7 +183,7 @@ function UserTimesheet({
     }
     void loadList();
     return () => { active = false; };
-  }, [currentUserId, initialList, listRevision, onFetchTimesheets, viewer]);
+  }, [currentUserId, fixedProjectId, initialList, listRevision, onFetchTimesheets, viewer]);
 
   useEffect(() => {
     if (summaryRevision === 0 && initialSummary?.period === period) return;
@@ -191,6 +193,7 @@ function UserTimesheet({
       try {
         const result = await onFetchSummary({
           period, anchorDate: localTodayIsoDate(), submittedByUserId: currentUserId,
+          ...(fixedProjectId && { projectId: fixedProjectId }),
         });
         if (!active) return;
         const valid = result?.period === period && Array.isArray(result.byProject)
@@ -202,7 +205,7 @@ function UserTimesheet({
     }
     void loadSummary();
     return () => { active = false; };
-  }, [currentUserId, initialSummary, onFetchSummary, period, summaryRevision]);
+  }, [currentUserId, fixedProjectId, initialSummary, onFetchSummary, period, summaryRevision]);
 
   function refreshSummary() {
     setSummary('loading');
@@ -432,7 +435,7 @@ function UserTimesheet({
               <Input label="发生日期" aria-label="工时发生日期" type="date" required
                 value={entryDate} onChange={(e) => draft.update({ entryDate: e.target.value })} />
               {derivedProjects.length > 0 ? (
-                <Select label="关联研发项目" aria-label="关联研发项目" required
+                <Select label="关联研发项目" aria-label="关联研发项目" required disabled={!!fixedProjectId}
                   value={projectId} onValueChange={(nextValue) => draft.update({ projectId: nextValue })}
                   options={[
                     { value: '', label: '请选择项目' },

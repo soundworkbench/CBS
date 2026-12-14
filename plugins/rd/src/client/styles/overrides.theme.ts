@@ -4,7 +4,7 @@ const baseOverrides = `
 .cry-rd-root .rd-project-tabs > .sw-tabs { flex-wrap:nowrap; margin-bottom:12px; }
 .cry-rd-root .rd-project-tabs .rd-flow-stages { display:flex; flex-wrap:nowrap; padding:8px; gap:8px; }
 .cry-rd-root .rd-review { width:100%; justify-content:center; }
-.cry-rd-root .rd-project-list small { display:block; color:var(--muted-foreground); }
+.cry-rd-root .rd-project-list .rd-row-link { display:inline-flex; align-items:center; gap:4px; white-space:nowrap; }
 .cry-rd-root .rd-ai-alert { color:var(--destructive); }
 .cry-rd-root .rd-project-tabs [aria-pressed=true] { background:var(--muted); color:var(--primary); }
 .cry-rd-root .rd-wbs-row { display:grid; grid-template-columns:240px 1fr; border-bottom:1px solid var(--border); }

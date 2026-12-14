@@ -425,6 +425,7 @@ export interface SendFeishuCardInput {
   targetUserId?: string;
   note?: string;
   expectedLockVersion: number;
+  dryRun?: boolean;
 }
 
 export interface SendFeishuCardResult {
@@ -432,6 +433,7 @@ export interface SendFeishuCardResult {
   messageId: string;
   cardKind: IpdFeishuDispatchKind;
   sentAt: string;
+  deliveryMode?: string;
   auditLog?: IpdNodeAuditLog;
 }
 

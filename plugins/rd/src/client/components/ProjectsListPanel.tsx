@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { Star } from 'lucide-react';
 import {
   Button, Checkbox, StatusPill, WorkbenchColumnToggle, WorkbenchDataTable, type WorkbenchColumn,
 } from '@soundworkbench/workbench-kit/patterns';
@@ -9,7 +10,7 @@ function reviewColumns(rows: ProjectRow[], open: OpenProject) {
     const codes = new Set(rows.flatMap(row => row.groups.find(group => group.stage === stage)?.gates.map(reviewCode) ?? []));
     return Array.from(codes).sort((a,b) => a.localeCompare(b, 'en', { numeric: true })).map(code => ({
       key: stage + ':' + code,
-      header: (stage === stages[0] ? '概念' : stage) + '·' + code,
+      header: (stage === stages[0] ? '概念' : stage) + (code === '评审' ? '' : '·' + code),
       cell(row: ProjectRow) {
         const nodes = row.groups.find(group => group.stage === stage)?.gates.filter(n => reviewCode(n) === code);
         if (!nodes?.length) return <span className="text-muted-foreground">—</span>;
@@ -22,18 +23,18 @@ function reviewColumns(rows: ProjectRow[], open: OpenProject) {
   });
 }
 
-export function useProjectColumns(all: ProjectRow[], open: OpenProject) {
-  const [visibility, onChange] = useState<Record<string, boolean>>({});
+export function useProjectColumns(
+  all: ProjectRow[], open: OpenProject, visibility: Record<string, boolean>,
+  onChange: (next: Record<string, boolean>) => void,
+) {
   const reviews = React.useMemo(() => reviewColumns(all, open), [all, open]);
+  const productLine = ({ project }: ProjectRow) => project.ln || '未分线';
   const core: WorkbenchColumn<ProjectRow>[] = [
-    { key: 'project', header: '项目 / 产研线', cell: ({ project: p, stage }) => <>
+    { key: 'project', header: '项目', accessor: row => row.project.n, cell: ({ project: p }) =>
       <button type="button" className="rd-row-link" data-open-proj={p.id} onClick={() => open(p)}>
-        {p.lv === '公司级' && <span aria-hidden="true">★ </span>}{p.n}
-      </button>
-      <small>{p.ln || '未分线'} · {stage} · <span data-project-source={p.source === 'native' ? 'native' : 'external'}>
-        {p.source === 'native' ? '原生 IPD' : '外部同步(只读)'}
-      </span></small>
-    </> },
+        {p.lv === '公司级' && <Star size={13} fill="currentColor" aria-hidden="true" />}{p.n}
+      </button> },
+    { key: 'productLine', header: '产品线', accessor: productLine, cell: productLine },
     { key: 'owner', header: '负责人', cell: row => row.owner },
     { key: 'date', header: '计划发布与延期', cell: row => <>
       {row.end || '待排期'}

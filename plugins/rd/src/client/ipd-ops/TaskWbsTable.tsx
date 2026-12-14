@@ -32,6 +32,7 @@ const STATUS_TONE: Record<IpdTaskStatus, SemanticTone> = {
 };
 
 export interface TaskWbsTableProps {
+  readOnly?: boolean;
   visible: (key: string) => boolean;
   loading: boolean;
   visibleRows: IpdTaskTreeNode[];
@@ -151,6 +152,7 @@ function TaskSelection({ node, checked, onToggleSelect }: TaskRow) {
 }
 
 export function TaskWbsTable({
+  readOnly,
   visible,
   loading,
   visibleRows,
@@ -177,7 +179,7 @@ export function TaskWbsTable({
       <WorkbenchDataTable<TaskRow> label="研发任务表" data={data} rowKey={row => row.node.id}
         loading={loading && !data.length} selected={row => row.checked}
         pagination={null} empty="暂无匹配的研发任务记录"
-        columns={[{
+        columns={readOnly ? taskColumns.filter(c => c.id !== 'actions' && visible(c.id!)) : [{
           id: 'select',
           header: () => <Checkbox aria-label="全选研发任务" checked={allVisibleSelected} onCheckedChange={onToggleSelectAll} />,
           cell: ({ row }) => <TaskSelection {...row.original} />,
