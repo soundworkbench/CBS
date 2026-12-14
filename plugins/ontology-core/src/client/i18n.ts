@@ -6,6 +6,9 @@ export function formatRawLabel(value: string): string {
 
 export function ontologyWords(inChinese: boolean) {
   return inChinese ? {
+    columns: '显示列', fullscreen: '全屏查看', properties: '基础属性', relations: '上下游关系', ledger: '映射台账', history: '审计',
+    selectPage: '全选本页可裁决项', selectRow: '勾选', acceptBatch: '批量采纳', rejectBatch: '批量驳回', clearSelection: '取消勾选',
+    verdictOnly: '批量裁决只记录决议，不合并或新建实体。',
     directory: '主实体目录', panorama: '实体全景', findEntity: '搜索标准码或名称', entityType: '实体类型', owner: '归属产线',
     code: '标准码', name: '名称', total: '总数', entityCount: '主实体总数', pending: '待裁决冲突', mappings: '映射条数',
     latestSync: '最近同步', noSync: '暂无同步', noEntities: '没有符合筛选条件的实体。', rawFields: '查看原始字段', missingEntity: '关联实体不可用',
@@ -26,6 +29,9 @@ export function ontologyWords(inChinese: boolean) {
     reviewDetails: '冲突详情视图', noAudit: '此视图暂无审计条目。', couldNotVerify: '无法验证结果，请刷新后重试。', saved: '决策已保存', requestFailed: '请求未完成，请稍后重试。',
     auditFallback: '审计记录', auditUnknown: '其他审计操作',
   } : {
+    columns: 'Columns', fullscreen: 'View full screen', properties: 'Properties', relations: 'Relations', ledger: 'Mappings', history: 'Audit',
+    selectPage: 'Select all eligible on this page', selectRow: 'Select', acceptBatch: 'Accept selected', rejectBatch: 'Reject selected', clearSelection: 'Clear selection',
+    verdictOnly: 'Batch decisions do not merge or create entities.',
     directory: 'Master entity directory', panorama: 'Entity 360', findEntity: 'Search by code or name', entityType: 'Entity type', owner: 'Product line',
     code: 'Canonical code', name: 'Name', total: 'Total', entityCount: 'Master entities', pending: 'Pending conflicts', mappings: 'Mappings',
     latestSync: 'Latest sync', noSync: 'No sync yet', noEntities: 'No matching entities.', rawFields: 'View raw fields', missingEntity: 'Related entity unavailable',
@@ -46,6 +52,14 @@ export function ontologyWords(inChinese: boolean) {
     reviewDetails: 'Conflict details view', noAudit: 'No audit entries in this view.', couldNotVerify: 'Could not verify the result. Refresh before retrying.', saved: 'Decision saved', requestFailed: 'The request could not be completed',
     auditFallback: 'Audit event', auditUnknown: 'Other audit action',
   };
+}
+
+export function formatSelection(count: number, chinese: boolean) {
+  return chinese ? `已选 ${count} 项` : `${count} selected`;
+}
+
+export function formatBatchResult(success: number, failed: number, chinese: boolean) {
+  return chinese ? `成功 ${success} 项，失败 ${failed} 项` : `${success} succeeded, ${failed} failed`;
 }
 
 export function stateLabels(inChinese: boolean): Record<ConflictState, string> {

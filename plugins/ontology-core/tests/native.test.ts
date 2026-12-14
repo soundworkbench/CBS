@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import React from 'react';
+import * as kit from '@soundworkbench/workbench-kit';
 import * as patterns from '@soundworkbench/workbench-kit/patterns';
 import * as viewer from '@soundworkbench/workbench-kit/viewer';
 import * as icons from 'lucide-react';
@@ -131,9 +132,9 @@ it('loads the built client as named AMD and UMD and registers the route and page
     app = { router: { add }, addComponents, apiClient: {} };
   }
   const dependencies = ['react', 'react-dom', 'antd', '@nocobase/client', 'react-router-dom',
-    '@soundworkbench/workbench-kit/patterns', '@soundworkbench/workbench-kit/viewer', 'lucide-react'];
+    '@soundworkbench/workbench-kit', '@soundworkbench/workbench-kit/patterns', '@soundworkbench/workbench-kit/viewer', 'lucide-react'];
   const amdDependencies = ['@soundworkbench/plugin-workbench-shell', 'react', 'react-dom', 'antd', '@nocobase/client', 'react-router-dom'];
-  const shared = { '@soundworkbench/workbench-kit/patterns': patterns,
+  const shared = { '@soundworkbench/workbench-kit': kit, '@soundworkbench/workbench-kit/patterns': patterns,
     '@soundworkbench/workbench-kit/viewer': viewer, 'lucide-react': icons };
   const host: Record<string, unknown> = {
     ...shared,

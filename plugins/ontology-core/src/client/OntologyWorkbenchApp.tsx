@@ -2,7 +2,7 @@ import React, { useEffect, useReducer, useRef, useState } from 'react';
 import {
   WorkbenchPageShell, WorkbenchPageHeader, WorkbenchTabs, WorkbenchLoading,
   WorkbenchStatGrid, WorkbenchStatCard, WorkbenchDataTable, WorkbenchDataTableToolbar, WorkbenchPagination,
-  WorkbenchFormCard, Label, Select, Button, Badge,
+  WorkbenchFormCard, Label, Select, Button, Badge, Checkbox,
 } from '@soundworkbench/workbench-kit/patterns';
 import { Inbox, ClipboardCheck, UserRoundCheck, CircleCheck, RefreshCw, X } from 'lucide-react';
 import organization from '../../../../org/default/organization.json';
@@ -12,6 +12,8 @@ import type { WorkbenchApi } from './host-api';
 import { AuditRows, ReadFailure, useResource, failureMessage } from './resources';
 import { EntityDirectory, EntityPanorama } from './Entities';
 import { refreshEvent } from './adapters';
+import { ConflictStatus, Facet, useVisibleColumns } from './TableControls';
+import { available, conflictWriter, type Session } from './conflict-action';
 import { DirectDecision, type Decision } from './DirectDecision';
 import { propertyViews, type PropertyView } from './property-views';
 import { initialWalk, walkReducer } from './walk-reducer';
@@ -19,7 +21,9 @@ import type { OntologyTab as Tab } from './route';
 import { isRequestCancellation } from '@soundworkbench/workbench-kit/viewer';
 import {
   actionLabels,
+  formatBatchResult,
   formatConflictKind,
+  formatSelection,
   formatEntityType,
   formatRawLabel,
   formatSource,
@@ -33,7 +37,6 @@ export { AuditRows } from './resources';
 
 const defaultInChinese = organization.locale === 'zh-CN';
 type OntologyWords = ReturnType<typeof ontologyWords>;
-type Session = { actor: { id: string; roles: string[] }; confirmationRequired: boolean };
 const stateIcons = { new: Inbox, ack: ClipboardCheck, assigned: UserRoundCheck, resolved: CircleCheck };
 
 function resolveChinese(locale?: string): boolean {
@@ -58,21 +61,6 @@ function externalUrn(input: string) {
 
 function candidateName(urn: string) {
   return urn.slice(urn.lastIndexOf(':') + 1);
-}
-
-function available(row: Conflict, session?: Session): Transition[] {
-  if (!session) return [];
-  const { id, roles } = session.actor;
-  const isSteward = roles.some((role) => role === 'root' || role === 'ontology_steward');
-  const system = row.created_by_user_id.startsWith('system:') ||
-    row.provenance_json.submitted_by_role === 'ontology_integration';
-  const assigned = (isSteward || roles.includes('ontology_reviewer')) &&
-    ((row.assignee_role && roles.includes(row.assignee_role)) || (system && (roles.includes('root') || !row.assignee_role)));
-  if (row.state === 'new' && isSteward) return ['ack'];
-  if (row.state === 'ack' && isSteward) return ['assign'];
-  if (row.state === 'assigned' && assigned && row.created_by_user_id !== id) return ['resolve', 'reject'];
-  if (row.state === 'resolved' && assigned && row.decided_by_user_id === id) return ['undo'];
-  return [];
 }
 
 function Pager({ offset, next, onChange, disabled = false, words }: {
@@ -157,7 +145,7 @@ function WorkbenchContent({ api, initialTab = 'entities', entityId, navigateEnti
   const [localEntity, setLocalEntity] = useState<string>();
   const selectedEntity = entityId ?? localEntity;
   const openEntity = navigateEntity ?? setLocalEntity;
-  const [facet, setFacet] = useState<ConflictState | ''>('');
+  const [facet, setFacet] = useState('');
   const reviewFieldId = React.useId();
   const detail = useRef<HTMLElement>(null);
   const opener = useRef<HTMLButtonElement | null>(null);
@@ -176,9 +164,14 @@ function WorkbenchContent({ api, initialTab = 'entities', entityId, navigateEnti
   const [rejectReason, setRejectReason] = useState('');
   const [walk, dispatch] = useReducer(walkReducer, initialWalk);
   const inFlight = useRef(false);
+  const [checked, setChecked] = useState<Conflict[]>([]);
+  const [batchSending, setBatchSending] = useState(false);
+  const [report, setReport] = useState<{ success: number; failed: number }>();
 
   const [sessionRefresh, setSessionRefresh] = useState(0);
   const reload = () => {
+    setChecked([]);
+    setReport(undefined);
     api.invalidate?.();
     setRefresh(value => value + 1);
   };
@@ -197,13 +190,15 @@ function WorkbenchContent({ api, initialTab = 'entities', entityId, navigateEnti
   const review = walk.review?.transition;
   const actions = selectedRow ? available(selectedRow, session?.data) : [];
   const reviewActions = actions.filter(action => action !== 'resolve');
-  const sending = walk.status === 'sending';
+  const sending = batchSending || walk.status === 'sending';
 
   useEffect(() => {
     if (selected?.id || selectedUrn?.id) detail.current?.focus();
   }, [selected?.id, selectedUrn?.id]);
 
   function select(row: Conflict) {
+    setChecked([]);
+    setReport(undefined);
     setSelected(row);
     setDetailTab('evidence');
     setDetailOffset(0);
@@ -211,6 +206,8 @@ function WorkbenchContent({ api, initialTab = 'entities', entityId, navigateEnti
   }
 
   function resetSelection() {
+    setChecked([]);
+    setReport(undefined);
     setSelected(null);
     setSelectedUrn(null);
     dispatch({ type: 'reset' });
@@ -230,40 +227,26 @@ function WorkbenchContent({ api, initialTab = 'entities', entityId, navigateEnti
   }
 
   async function save(row: Conflict, transition: Transition, decision?: Decision) {
-    if (inFlight.current || !available(row, session?.data).includes(transition)) return;
+    if (inFlight.current || !session?.data || !available(row, session.data).includes(transition)) return;
     if (transition === 'resolve' && !decision) return;
     if (transition === 'reject' && !rejectReason.trim()) return;
     if (decision) dispatch({ type: 'review', row, transition });
-    const payload = {
-      id: row.id, lock_version: row.lock_version, statement_hash: row.statement_hash, transition,
-      ...(transition === 'assign' && { assignee_role: role }),
-      ...(transition === 'resolve' && { resolution_payload_json: decision }),
-      ...(transition === 'reject' && { resolution_payload_json: { reason: rejectReason.trim() } }),
-    };
-    const viewer = api.viewer?.();
+    const writer = conflictWriter(api, session.data);
+    const resolution = transition === 'reject' ? { reason: rejectReason.trim() } : decision;
     inFlight.current = true;
     dispatch({ type: 'send', row, transition });
     try {
-      let confirmation: string | undefined;
-      if (session?.data?.confirmationRequired) {
-        const response = await api.call<{ token: string }>('issueConfirmation', { operation: 'applyConflictAction', payload });
-        confirmation = response.token;
-      }
-      if (viewer && !viewer.isCurrent()) return;
-      const saved = await api.call<Conflict>('applyConflictAction', { payload, ...(confirmation && { confirmation }) });
-      if (viewer && !viewer.isCurrent()) return;
-      if (saved?.id !== row.id || saved.lock_version !== row.lock_version + 1) {
+      const saved = await writer.apply(row, transition, resolution, role);
+      if (!writer.current()) return;
+      if (!saved) {
         dispatch({ type: 'refused', direct: !!decision, status: 502, message: words.couldNotVerify });
         return;
       }
       setSelected(saved);
       dispatch({ type: 'saved', row: saved, message: words.saved });
-      if (saved.state === 'resolved' || transition === 'undo') {
-        window.dispatchEvent(new CustomEvent(refreshEvent, { detail: { domain: 'platform' } }));
-      }
-      setRefresh((value) => value + 1);
+      refreshAfterDecision(saved.state === 'resolved' || transition === 'undo');
     } catch (error) {
-      if (viewer && !viewer.isCurrent()) return;
+      if (!writer.current()) return;
       const failure = failureMessage(error, inChinese, words);
       dispatch({ type: 'refused', direct: !!decision, ...failure, message: isRequestCancellation(error) ? words.couldNotVerify : failure.message });
       if (failure.status === 409) {
@@ -275,6 +258,40 @@ function WorkbenchContent({ api, initialTab = 'entities', entityId, navigateEnti
     }
   }
 
+  function refreshAfterDecision(notify: boolean) {
+    api.invalidate?.();
+    if (notify) window.dispatchEvent(new CustomEvent(refreshEvent, { detail: { domain: 'platform' } }));
+    setRefresh(value => value + 1);
+  }
+
+  async function decideBatch(transition: 'resolve' | 'reject') {
+    if (inFlight.current || !session?.data || !selection.length) return;
+    const writer = conflictWriter(api, session.data);
+    const reason = transition === 'resolve' ? words.acceptBatch : words.rejectBatch;
+    inFlight.current = true;
+    setBatchSending(true);
+    let success = 0;
+    try {
+      for (const row of selection) {
+        if (!writer.current()) return;
+        try {
+          if (await writer.apply(row, transition, { reason })) success++;
+        } catch (error) {
+          if (!writer.current()) return;
+          const { status } = failureMessage(error, inChinese, words);
+          if (status === 401 || status === 403 || status === 429 || isRequestCancellation(error)) break;
+        }
+      }
+      if (!writer.current()) return;
+      setChecked([]);
+      setReport({ success, failed: selection.length - success });
+      refreshAfterDecision(true);
+    } finally {
+      inFlight.current = false;
+      setBatchSending(false);
+    }
+  }
+
   const title = tab === 'entities' ? (selectedEntity ? words.panorama : words.directory) : tab === 'conflicts' ? words.conflicts : tab === 'crosswalk' ? words.crosswalk : words.audit;
   const description = tab === 'entities' ? undefined : tab === 'conflicts' ? words.subtitle :
     tab === 'crosswalk' ? words.crosswalkDescription : words.auditDescription;
@@ -282,6 +299,28 @@ function WorkbenchContent({ api, initialTab = 'entities', entityId, navigateEnti
   const conflicts = Array.isArray(conflictList?.data?.items)
     ? conflictList.data.items.filter(row => !query ||
       [row.candidate_a_urn, row.candidate_b_urn].some(urn => urn.toLocaleLowerCase().includes(query))) : [];
+  // Keep checks bound to the exact page snapshots the reviewer saw, even during SWR.
+  const eligible = conflicts.filter(row => available(row, session?.data).includes('resolve'));
+  const selection = eligible.filter(row => checked.includes(row));
+  function checkRows(rows: Conflict[]) {
+    resetSelection();
+    setChecked(rows);
+  }
+  const conflictColumns = useVisibleColumns<Conflict>(inChinese, [
+    { key: 'select', hideable: false, header:
+      <Checkbox aria-label={words.selectPage} disabled={sending || !eligible.length}
+        checked={!selection.length ? false : selection.length === eligible.length ? true : 'indeterminate'}
+        onCheckedChange={value => checkRows(value === true ? eligible : [])} />,
+      cell: row => <Checkbox aria-label={words.selectRow + ' ' + row.candidate_a_urn + ' ↔ ' + row.candidate_b_urn}
+        disabled={sending || !eligible.includes(row)} checked={selection.includes(row)}
+        onCheckedChange={value => checkRows(value === true ? [...selection, row] : selection.filter(item => item !== row))} /> },
+    { key: 'candidates', header: words.candidates, hideable: false, cell: row =>
+      <button className="ont-row-button" type="button" disabled={sending} aria-pressed={selectedRow?.id === row.id}
+        onClick={event => { opener.current = event.currentTarget; select(row); }}><strong>{candidateName(row.candidate_a_urn)} ↔ {candidateName(row.candidate_b_urn)}</strong>
+        <span>{formatEntityType(row.entity_type, inChinese)} · {formatConflictKind(row.conflict_kind, inChinese)}</span></button> },
+    { key: 'probability', header: words.probability, cell: row => Math.round(row.match_probability * 1000) / 10 + '%' },
+    { key: 'state', header: words.state, cell: row => <ConflictStatus state={row.state} chinese={inChinese} /> },
+  ], sending);
   const pager = result?.data && (offset > 0 || result.data.nextOffset != null) ? <Pager offset={offset} next={result.data.nextOffset ?? null} disabled={sending} words={words}
     onChange={value => { setOffset(value); resetSelection(); }} /> : null;
 
@@ -304,7 +343,7 @@ function WorkbenchContent({ api, initialTab = 'entities', entityId, navigateEnti
       {tab === 'entities' ? selectedEntity ?
         <EntityPanorama api={api} id={selectedEntity} chinese={inChinese} refresh={refresh} retry={reload}
           open={openEntity} queue={() => openTab('conflicts')} /> :
-        <EntityDirectory api={api} chinese={inChinese} refresh={refresh} retry={reload} open={openEntity} /> : <>
+        <EntityDirectory api={api} chinese={inChinese} refresh={refresh} retry={reload} open={openEntity} queue={() => openTab('conflicts')} /> : <>
       {conflictList?.data && <WorkbenchStatGrid>
         {CONFLICT_STATES.map(state => <WorkbenchStatCard key={state} label={STATE_LABEL[state]} icon={stateIcons[state]}
           value={conflicts.filter(row => row.state === state).length} description={words.pageCount} />)}
@@ -315,14 +354,21 @@ function WorkbenchContent({ api, initialTab = 'entities', entityId, navigateEnti
             'aria-label': words.findCandidate, placeholder: words.findCandidate, value: candidate, disabled: sending,
             onChange: event => { setCandidate(event.target.value); resetSelection(); },
           }} filters={<div className="ont-facets">
-            <Select<ConflictState | ''> label={words.reviewState} value={facet} disabled={sending}
-              onValueChange={value => { setFacet(value); setOffset(0); resetSelection(); }}
-              options={[{ value: '', label: words.allStates }, ...CONFLICT_STATES.map(value => ({ value, label: STATE_LABEL[value] }))]} />
-            <Select label={words.conflictKind} value={kind} disabled={sending}
-              onValueChange={value => { setKind(value); setOffset(0); resetSelection(); }}
-              options={[{ value: '', label: words.allKinds }, { value: 'fixed', label: words.fixed },
-                { value: 'time_varying', label: words.timeVarying }]} />
-          </div>} />}
+            <Facet chinese={inChinese} title={words.reviewState} value={facet} disabled={sending}
+              onChange={value => { setFacet(value); setOffset(0); resetSelection(); }}
+              options={CONFLICT_STATES.map(value => ({ value, label: STATE_LABEL[value] }))} />
+            <Facet chinese={inChinese} title={words.conflictKind} value={kind} disabled={sending}
+              onChange={value => { setKind(value); setOffset(0); resetSelection(); }}
+              options={[{ value: 'fixed', label: words.fixed }, { value: 'time_varying', label: words.timeVarying }]} />
+          </div>} actions={conflictColumns.toggle} />}
+          {selection.length > 0 && <div className="ont-batch" aria-busy={batchSending}>
+            <strong>{formatSelection(selection.length, inChinese)}</strong>
+            <Button size="sm" disabled={sending} onClick={() => decideBatch('resolve')}>{words.acceptBatch}</Button>
+            <Button size="sm" variant="outline" disabled={sending} onClick={() => decideBatch('reject')}>{words.rejectBatch}</Button>
+            <Button size="sm" variant="ghost" disabled={sending} onClick={() => setChecked([])}>{words.clearSelection}</Button>
+            <span className="ont-muted">{batchSending ? words.saving : words.verdictOnly}</span>
+          </div>}
+          {tab === 'conflicts' && report && <p className="ont-notice" role="status">{formatBatchResult(report.success, report.failed, inChinese)}</p>}
           {tab === 'crosswalk' && <form onSubmit={event => {
             event.preventDefault(); setUrnFilter(externalUrn(urnInput));
             setEntityFilter(''); setOffset(0); setSelectedUrn(null);
@@ -334,16 +380,8 @@ function WorkbenchContent({ api, initialTab = 'entities', entityId, navigateEnti
           {!result && <WorkbenchLoading message={words.loading} />}
           {result?.error && <ReadFailure result={result} retry={reload} chinese={inChinese} />}
           {Array.isArray(conflictList?.data?.items) && <WorkbenchDataTable label={words.conflicts} rows={conflicts}
-            rowKey={row => row.id} selected={row => selectedRow?.id === row.id}
-            empty={words.noConflicts} pagination={pager} columns={[
-              { key: 'candidates', header: words.candidates, cell: row =>
-                <button className="ont-row-button" type="button" disabled={sending} aria-pressed={selectedRow?.id === row.id}
-                  onClick={event => { opener.current = event.currentTarget; select(row); }}><strong>{candidateName(row.candidate_a_urn)} ↔ {candidateName(row.candidate_b_urn)}</strong>
-                  <span>{formatEntityType(row.entity_type, inChinese)} · {formatConflictKind(row.conflict_kind, inChinese)}</span></button> },
-              { key: 'probability', header: words.probability, cell: row => Math.round(row.match_probability * 1000) / 10 + '%' },
-              { key: 'state', header: words.state, cell: row =>
-                <Badge variant={row.state === 'assigned' ? 'default' : 'secondary'}>{STATE_LABEL[row.state]}</Badge> },
-            ]} />}
+            rowKey={row => row.id} selected={row => selectedRow?.id === row.id || selection.includes(row)}
+            empty={words.noConflicts} pagination={pager} columns={conflictColumns.columns} />}
           {Array.isArray(crosswalk?.data?.items) && <WorkbenchDataTable label={words.crosswalk} rows={crosswalk.data.items}
             rowKey={row => row.id} selected={row => selectedUrn?.id === row.id}
             empty={words.noIdentities} pagination={pager} columns={[
