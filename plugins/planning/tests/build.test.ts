@@ -62,6 +62,18 @@ it('loads named AMD against React 18 and scopes every selector including vendor 
     expect(properties('.plan-market-cell .plan-market-gap').position).toBeUndefined();
     expect(properties('.plan-market-table tr > :last-child')).toMatchObject({ position: 'sticky', right: '0' });
     expect(properties('.plan-market-scroll .sw-table-frame').overflow).toBe('visible');
+    expect(properties('.wb-plan-root').isolation).toBeUndefined();
+    expect(properties('.wb-plan-root[data-layout="inset"]').isolation).toBeUndefined();
+    expect(properties('.wb-plan-root[data-layout="standalone"]').isolation).toBe('isolate');
+    expect(properties('.plan-modal-layer .sw-overlay')).toMatchObject({ 'z-index': '30' });
+    expect(properties('.plan-modal-layer .sw-modal')).toMatchObject({ 'z-index': '31', background: 'var(--card)' });
+    expect(properties('.sw-modal.plan-row-drawer')).toMatchObject({ inset: '0 0 0 auto', background: 'var(--card)' });
+    expect(properties('.plan-row-drawer .plan-drawer-header')).toMatchObject({
+      display: 'flex', 'align-items': 'center', 'justify-content': 'space-between',
+    });
+    expect(properties('.plan-tech-status .sw-status-pill')).toMatchObject({
+      display: 'inline-flex', width: 'fit-content', flex: 'none',
+    });
     const routes: string[] = [];
     const browserRegistry = createWorkbenchRegistry();
     class HostPlugin {

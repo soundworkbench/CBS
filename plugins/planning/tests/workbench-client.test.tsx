@@ -97,6 +97,12 @@ it('switches architecture versions, filters nodes and links a catalog model to i
   const detail = screen.getByRole('dialog', { name: '负责人部件' });
   expect(detail.dataset.slot).toBe('sheet-content');
   expect(detail.classList.contains('sw-drawer')).toBe(true);
+  expect(detail.classList.contains('plan-row-drawer')).toBe(true);
+  const layer = detail.closest('.plan-modal-layer');
+  expect(layer?.querySelector('[data-slot="sheet-overlay"].sw-overlay')).toBeTruthy();
+  const header = detail.querySelector('.plan-dialog-heading.plan-drawer-header');
+  expect(header && within(header as HTMLElement).getByRole('heading', { name: '负责人部件' })).toBeTruthy();
+  expect(header && within(header as HTMLElement).getByRole('button', { name: '关闭详情' })).toBeTruthy();
   expect(within(detail).getByText('基线部件 → 负责人部件')).toBeTruthy();
   fireEvent.click(within(detail).getByRole('button', { name: '关闭详情' }));
   fireEvent.change(screen.getByLabelText('筛选节点'), { target: { value: '没有结果' } });
@@ -641,7 +647,7 @@ it('traces both directions without crossing sibling branches, filters and ranks 
 it('expands technology rows, filters descendants with ancestors and shows linked product counts', async () => {
   workbench('/planning/tech-tree', {
     techTree: { domains: [{ id: 'D', name: '控制领域', technologies: [
-      { id: 'T', name: '控制技术', statuses: ['已成熟'], productCount: 2, subtechnologies: [
+      { id: 'T', name: '控制技术', statuses: ['已成熟', '规划方向'], productCount: 2, subtechnologies: [
         { id: 'S1', name: '信号校准' }, { id: 'S2', name: '信号采样' },
       ] },
       { id: 'U', name: '其他方向', statuses: [], subtechnologies: [] },
@@ -657,7 +663,10 @@ it('expands technology rows, filters descendants with ancestors and shows linked
   expect(table.queryByText('信号采样')).toBeNull();
   click('全部展开');
   expect(table.getByText('已成熟').dataset.tone).toBe('ok');
+  expect(table.getByText('规划方向').dataset.tone).toBe('info');
   expect(table.getByText('待评价').dataset.tone).toBe('quiet');
+  const statusContainer = table.getByText('已成熟').closest('.plan-tech-status');
+  expect(statusContainer?.querySelectorAll('.sw-status-pill')).toHaveLength(2);
   await toggleColumn('成熟度');
   expect(table.queryByText('成熟度')).toBeNull();
   expect(table.queryByText('已成熟')).toBeNull();
