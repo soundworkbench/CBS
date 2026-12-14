@@ -887,3 +887,14 @@ it('reuses one confirmed viewer for throttled menu and switcher prefetch and rev
   expect(viewer.signal.aborted).toBe(true);
   expect(workbenchRegistry.viewerV1!.getSnapshot()).toBeNull();
 });
+
+it('keeps the native shell on a denied deep link without mounting the route until navigation', async () => {
+  const { mount } = await setup('/rd/ipd/projects/42', () => ({ ...session, defaultLandingPath: '/hub' }));
+  const button = await waitFor(() => el('main [role="alert"] button'));
+  expect(el('.sw-shell-root').dataset.swDomain).toBe('hub');
+  expect(mount).not.toHaveBeenCalled();
+  await userEvent.setup().click(button);
+  await waitFor(() => el('[data-business]'));
+  expect(location.pathname).toBe('/hub');
+  expect(mount).toHaveBeenCalledOnce();
+});

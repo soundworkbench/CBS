@@ -10,7 +10,7 @@ import { roleMatches, sharedMatches, useHostViewer } from './viewer';
 import { identityPost, restoreCurrentLogin } from './identity-request';
 import { sessionStore } from './session';
 import { Plugin, useCurrentUserContext } from '@nocobase/client';
-import { inChinese, normalizeEntry, shellOrganization, isBusinessDomain, shellDestination, shellLandingEntry } from '../shared/catalog';
+import { inChinese, normalizeEntry, shellOrganization, isBusinessDomain, shellDestination, shellLandingEntry, workbenchScope } from '../shared/catalog';
 import { pathWithin, shellPath, type ShellBootstrap } from '../shared/registration';
 import { createDisplayIdentity, installDisplayIdentity } from './display-identity';
 import { workbenchRegistry } from '../shared/browser-registry';
@@ -312,10 +312,7 @@ function mountProvider(host: ClientHost) {
     const registrations = useSyncExternalStore(workbenchRegistry.subscribe, workbenchRegistry.getSnapshot,
       workbenchRegistry.getSnapshot);
     const entry = shellLandingEntry(location);
-    const registered = registrations.find(domain => [domain.basePath, ...domain.legacyPaths ?? []]
-      .some(base => pathWithin(location, base)));
-    const scope = entry ? 'landing' : registered?.id ??
-      /^\/(my|hub|rd|platform|planning|insights)(?:[/?#]|$)/.exec(location)?.[1];
+    const scope = entry ? 'landing' : workbenchScope(location, registrations);
     const managed = !!scope;
     useLayoutEffect(() => {
       if (managed) return () => displayIdentity.clear(root);
@@ -438,7 +435,10 @@ function mountProvider(host: ClientHost) {
     // retain the live frame and withhold only the obsolete route element.
     if (!renderSession || waitingInitialRedirect) return <BootstrapLoading />;
     const canonical = verified && redirecting ? destination : location;
-    if (!renderSession.domains.some(domain => isBusinessDomain(domain) && pathWithin(canonical, domain.basePath))) {
+    // Known business routes can show a denial inside an authorized shell.
+    // Landing and personal aliases still require an actual destination.
+    const businessRoute = !entry && scope !== 'my';
+    if (!renderSession.domains.some(domain => isBusinessDomain(domain) && (businessRoute || pathWithin(canonical, domain.basePath)))) {
       return <BootstrapNotice status="forbidden" retry={retry} />;
     }
     if (!scopedApi.fresh()) return <div role="status" aria-busy="true" />;
