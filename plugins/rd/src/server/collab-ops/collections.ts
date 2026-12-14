@@ -50,6 +50,13 @@ export const rdCommentsCollection = defineCollection({
       uiSchema: { type: 'string', title: '关联对象 ID', 'x-component': 'Input' },
     },
     {
+      type: 'string',
+      name: 'project_id',
+      allowNull: true,
+      interface: 'input',
+      uiSchema: { type: 'string', title: '评审节点所属项目 ID', 'x-component': 'Input' },
+    },
+    {
       type: 'bigInt',
       name: 'parent_comment_id',
       allowNull: true,
@@ -239,6 +246,7 @@ export const COLLAB_OPS_DDL_STATEMENTS: readonly string[] = [
   "id" BIGSERIAL PRIMARY KEY,
   "entity_type" VARCHAR(64) NOT NULL,
   "entity_id" VARCHAR(128) NOT NULL,
+  "project_id" VARCHAR(128),
   "parent_comment_id" BIGINT,
   "body" TEXT NOT NULL,
   "mentions_json" JSONB NOT NULL DEFAULT '[]'::jsonb,
@@ -250,6 +258,7 @@ export const COLLAB_OPS_DDL_STATEMENTS: readonly string[] = [
   "createdAt" TIMESTAMPTZ DEFAULT NOW(),
   "updatedAt" TIMESTAMPTZ DEFAULT NOW()
 )`,
+  `ALTER TABLE IF EXISTS "rd_comments" ADD COLUMN IF NOT EXISTS "project_id" VARCHAR(128)`,
   `CREATE INDEX IF NOT EXISTS "idx_rd_comments_entity" ON "rd_comments" ("entity_type", "entity_id", "created_at")`,
   `CREATE INDEX IF NOT EXISTS "idx_rd_comments_parent" ON "rd_comments" ("parent_comment_id")`,
   `CREATE INDEX IF NOT EXISTS "idx_rd_comments_author" ON "rd_comments" ("author_user_id")`,

@@ -107,6 +107,7 @@ function createInMemoryCollabDb(options: {
   const db: any = {
     sequelize: {
       getDialect: () => 'memory',
+      transaction: async (run: (tx: unknown) => Promise<unknown>) => run({ LOCK: { UPDATE: 'UPDATE' } }),
       query: vi.fn(async () => [[], 0]),
     },
     collection(def: any) {
@@ -214,6 +215,7 @@ describe('Schema, DDL & Index Guardrails', () => {
     expect(statements.some((s) => s.includes('CREATE TABLE IF NOT EXISTS "rd_comments"'))).toBe(true);
     expect(statements.some((s) => s.includes('CREATE TABLE IF NOT EXISTS "rd_escalation_logs"'))).toBe(true);
     expect(statements.some((s) => s.includes('uq_rd_escal_dedupe_key'))).toBe(true);
+    expect(statements.join('\n')).toContain('ALTER TABLE IF EXISTS "rd_comments" ADD COLUMN IF NOT EXISTS "project_id"');
 
     // Non-postgres returns 0 safely
     const memDb = createInMemoryCollabDb();
@@ -401,6 +403,52 @@ describe('Comments Service, XSS/Length, Zero-PII & Retract ACL', () => {
     expect(ctx.body.code).toBe('PROJECT_READONLY_MEEGLE');
     expect(db._rows('rd_comments')).toHaveLength(0);
     expect(db._rows('rd_escalation_logs')).toHaveLength(0);
+  });
+
+  it.each(['gate_tr5', 'gate_' + 'x'.repeat(76)])('checks current project ownership for author and admin retraction of %s', async node => {
+    const db = createInMemoryCollabDb({ withRolesUsers: true });
+    const projectId = 'project-' + 'a'.repeat(60);
+    const project = { work_item_id: projectId, source: 'native' };
+    db._rows('rd_projects').push(project, { work_item_id: 'other', source: 'native' });
+    db._rows('rolesUsers').push({ userId: 101, roleName: 'rd_member' }, { userId: 102, roleName: 'admin' });
+    const author = { userId: '101', name: '工程师', roles: ['rd_member'] };
+    const input = { projectId, entityType: 'review_node', entityId: reviewNodeCommentId(projectId, node), body: '评审意见' };
+    const actions = createCollabOpsActions({ db });
+    const retract = async (id: number, userId: number) => {
+      const ctx = makeActionCtx({ db, user: { id: userId }, body: { id, projectId: 'other', source: 'native' } });
+      await actions.commentsDelete(ctx as any, async () => {});
+      return ctx;
+    };
+
+    const { comment } = await createComment(db, input, author);
+    const rows = db._rows('rd_comments');
+    expect(rows[0]?.project_id).toBe(projectId);
+    if (input.entityId.length <= 128) delete rows[0]!.project_id; // Previously stored composite key.
+    project.source = 'meegle';
+    for (const userId of [101, 102]) {
+      const ctx = await retract(comment.id, userId);
+      expect(ctx.status).toBe(409);
+      expect(ctx.body.code).toBe('PROJECT_READONLY_MEEGLE');
+      expect(rows[0]).toMatchObject({ is_deleted: false, body: input.body });
+    }
+
+    project.source = 'native';
+    for (const userId of [101, 102]) {
+      const id = userId === 101 ? comment.id : (await createComment(db, input, author)).comment.id;
+      const ctx = await retract(id, userId);
+      expect(ctx.status).toBe(200);
+      expect(ctx.body.data.retracted).toBe(true);
+      expect(rows).toContainEqual(expect.objectContaining({ id, is_deleted: true }));
+    }
+  });
+
+  it('blocks retraction when a legacy node comment lacks a verifiable project', async () => {
+    const db = createInMemoryCollabDb();
+    const actor = { userId: '101', name: '工程师', roles: ['admin'] };
+    const row = { id: 1, entity_type: 'review_node', entity_id: 'gate_tr5', is_deleted: false };
+    db._rows('rd_comments').push(row);
+    await expect(deleteComment(db, row.id, actor)).rejects.toMatchObject({ status: 409, code: 'INVALID_COMMENT_SCOPE' });
+    expect(db._rows('rd_comments')[0]?.is_deleted).toBe(false);
   });
 
   it('only offers active colleague ids and display names from the workbench directory', async () => {
