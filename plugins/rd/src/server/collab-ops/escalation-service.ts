@@ -525,7 +525,7 @@ export async function listEscalationLogs(
   const col = requireCollabCollection(db, 'rd_escalation_logs');
 
   const rows = await col.model.findAll({});
-  const allMapped = rows.map(mapEscalationLogRow);
+  const allMapped = rows.map(mapEscalationLogRow).filter(row => row.entityType !== 'timesheet');
 
   const deliveryBreakdown = emptyDeliveryBreakdown();
   const levelBreakdown = emptyLevelBreakdown();

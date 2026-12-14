@@ -23,6 +23,7 @@ export type EscalationScanEntityType = (typeof ESCALATION_SCAN_ENTITY_TYPES)[num
 
 export const ESCALATION_ENTITY_TYPES = [
   ...COLLAB_ENTITY_TYPES,
+  'timesheet',
   'compliance_cert',
 ] as const;
 
@@ -54,6 +55,7 @@ export const COLLAB_ENTITY_LABELS: Readonly<Record<EscalationEntityType, string>
   ecr: '工程变更申请 (ECR)',
   ecn: '工程变更单 (ECN)',
   compliance_cert: '合规认证证书',
+  timesheet: '每日工时',
 };
 
 export const ESCALATION_LEVEL_LABELS: Readonly<Record<EscalationLevel, string>> = {
@@ -322,6 +324,8 @@ export function buildEntityDeepLink(
       return `${base}#plm/ecn?ecrId=${id}${commentSuffix}`;
     case 'ecn':
       return `${base}#plm/ecn?ecnId=${id}${commentSuffix}`;
+    case 'timesheet':
+      return base + '#timesheet';
     case 'compliance_cert':
       return `${base}#plm/quality?certNo=${id}${commentSuffix}`;
     default:

@@ -1,231 +1,206 @@
-import React from 'react';
-import { CheckCircle2, Database as DbIcon, RefreshCw } from 'lucide-react';
-import type { FeishuSunsetReadinessReport } from '../../shared/wave4-readiness/index';
+import React, { useEffect, useState } from 'react';
+import type { APIClientLike } from '@nocobase/client';
 import {
-  BORDER_SUBTLE,
-  BTN_SECONDARY_STYLE,
-  CARD_STYLE,
-  formatShortDateTime,
-  SUNSET_STATUS_DOT_COLOR,
-  SURFACE_MUTED,
-  TEXT_MUTED,
-  TEXT_PRIMARY,
-  TEXT_SECONDARY,
-} from './wave4ReadinessStyles';
+  AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogTitle,
+} from '@soundworkbench/workbench-kit';
+import {
+  Alert, Button, Input, StatusPill, Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
+} from '@soundworkbench/workbench-kit/patterns';
+import type { FeishuSunsetReadinessReport } from '../../shared/wave4-readiness';
+import { sunsetLabels, type SunsetKey, type SunsetState } from '../../shared/wave4-readiness/sunset';
+import { errorText } from '../api/feedback';
+import { requestAction } from '../api/workbenchApi';
+import { pages } from '../api/routeCache';
+import { useViewer } from '../viewer';
+import { CARD_STYLE, formatShortDateTime } from './wave4ReadinessStyles';
+
+type ClientProps = { apiClient?: APIClientLike | null };
+export function SunsetCommand({ apiClient }: ClientProps) {
+  const viewer = useViewer();
+  const [revision, setRevision] = useState(0);
+  const [report, setReport] = useState(() => pages.sunset.get(viewer) ?? null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setError(null);
+    pages.sunset.refresh(viewer, async signal => (await requestAction<FeishuSunsetReadinessReport>({
+      action: 'feishuSunsetReadiness', client: apiClient, signal,
+    })).data).then(data => {
+      if (active) setReport(data);
+    }).catch(err => {
+      if (!active) return;
+      setReport(null);
+      setError(errorText(err, '退场指标加载失败'));
+    }).finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [apiClient, viewer, revision]);
+  return <FeishuSunsetTab report={report} loading={loading} error={error}
+    onRefresh={() => setRevision(n => n + 1)}>
+    {report?.canManage && !loading && <SunsetControls apiClient={apiClient} />}
+  </FeishuSunsetTab>;
+}
+
+const descriptions: Record<SunsetKey, string> = {
+  allLogin: '登记全员放通策略。实际登录由宿主认证和角色授权决定。',
+  liveCards: '审批、提及与提醒仍须通过各自的外发配置和接收人校验。',
+  nativeOnly: '开启后只同步已有外部项目，新项目须在研发工作台创建。',
+  legacySync: '关闭后暂停外部项目导入，现有数据保留。始终禁止回写上游。',
+};
+
+export function SunsetControls({ apiClient }: ClientProps) {
+  const [state, setState] = useState<SunsetState>();
+  const [pending, setPending] = useState<SunsetKey>();
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [revision, setRevision] = useState(0);
+  const viewer = useViewer();
+
+  useEffect(() => {
+    let current = true;
+    setState(undefined);
+    setError('');
+    requestAction<SunsetState>({ action: 'feishuSunsetControls', client: apiClient, signal: viewer?.signal })
+      .then(({ data }) => { if (current) setState(data); })
+      .catch(err => { if (current) setError(errorText(err, '无法读取切换控制')); });
+    return () => { current = false; };
+  }, [apiClient, viewer, revision]);
+
+  async function confirm() {
+    if (!state || !pending || !reason.trim() || busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      const result = await requestAction<SunsetState>({
+        client: apiClient, action: 'feishuSunsetUpdate', method: 'POST', signal: viewer?.signal,
+        data: { key: pending, enabled: !state.flags[pending], reason: reason.trim(), version: state.version },
+      });
+      setState(result.data);
+    } catch (err) {
+      setState(undefined);
+      setError(errorText(err, '变更未完成，请刷新后重新确认'));
+    } finally {
+      setPending(undefined);
+      setBusy(false);
+    }
+  }
+
+  return <section style={CARD_STYLE} className="grid gap-4">
+    <h3>切换控制</h3>
+    {error && <Alert variant="destructive" onRetry={() => setRevision(n => n + 1)}>{error}</Alert>}
+    {!error && !state && <p role="status">正在读取控制状态…</p>}
+    {state && <>
+      {(Object.keys(sunsetLabels) as SunsetKey[]).map(key =>
+        <div className="flex items-center justify-between gap-3" key={key}>
+          <div>{sunsetLabels[key]}<p className="text-muted-foreground text-sm">{descriptions[key]}</p></div>
+          <Button variant="outline" role="switch" aria-label={sunsetLabels[key]} aria-checked={state.flags[key]}
+            disabled={busy} onClick={() => { setReason(''); setPending(key); }}>
+            {state.flags[key] ? '已开启' : '已关闭'}
+          </Button>
+        </div>)}
+      {pending && <AlertDialog open onOpenChange={open => { if (!open && !busy) setPending(undefined); }}>
+        <AlertDialogContent>
+          <AlertDialogTitle>确认{state.flags[pending] ? '关闭' : '开启'}「{sunsetLabels[pending]}」？</AlertDialogTitle>
+          <AlertDialogDescription>{descriptions[pending]} 本次变更将写入审计记录。</AlertDialogDescription>
+          <label>变更原因<Input aria-label="变更原因" required maxLength={200} value={reason}
+            onChange={e => setReason(e.target.value)} disabled={busy} /></label>
+          <AlertDialogCancel disabled={busy}>取消</AlertDialogCancel>
+          <Button disabled={busy || !reason.trim()} onClick={() => void confirm()}>确认变更</Button>
+        </AlertDialogContent>
+      </AlertDialog>}
+      <h4>最近审计记录</h4>
+      {!state.audit.length && <p className="text-muted-foreground">暂无变更</p>}
+      {state.audit.map(item => <div key={item.version} className="text-sm">
+        {formatShortDateTime(item.time)} · 操作人 #{item.operator} · {sunsetLabels[item.key]}
+        {' '}{item.before ? '开' : '关'} → {item.enabled ? '开' : '关'} · {item.reason}
+      </div>)}
+    </>}
+  </section>;
+}
 
 export interface FeishuSunsetTabProps {
   report: FeishuSunsetReadinessReport | null;
   loading: boolean;
   error: string | null;
   onRefresh: () => void;
+  children?: React.ReactNode;
 }
 
-export function FeishuSunsetTab({
-  report,
-  loading,
-  error,
-  onRefresh,
-}: FeishuSunsetTabProps) {
+const status = {
+  ready: ['已就绪', 'ok'], in_progress: ['进行中', 'warn'],
+  not_started: ['未开始', 'quiet'], unverified: ['待核实', 'danger'],
+} as const;
+
+export function FeishuSunsetTab({ report, loading, error, onRefresh, children }: FeishuSunsetTabProps) {
   const breakdown = report?.projectBreakdown;
-
-  return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-      {/* Top Score & Integrity Header */}
-      <div
-        style={{
-          ...CARD_STYLE,
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: 16,
-          flexWrap: 'wrap',
-        }}
-      >
-        <div>
-          <div style={{ fontSize: 12, color: TEXT_MUTED }}>飞书项目研发空间退场总就绪度（100% 实时库表计算）</div>
-          <div style={{ display: 'flex', alignItems: 'baseline', gap: 12, marginTop: 6 }}>
-            <span
-              data-testid="feishu-sunset-score"
-              style={{ fontSize: 34, fontWeight: 700, color: TEXT_PRIMARY }}
-            >
-              {report ? `${report.overallScore}%` : '—'}
-            </span>
-            <span style={{ fontSize: 14, fontWeight: 600, color: 'var(--primary)' }}>
-              {report?.readinessLabel ?? '正在聚合现网库表数据...'}
-            </span>
-          </div>
-          {report && (
-            <div style={{ fontSize: 12, color: TEXT_SECONDARY, marginTop: 6 }}>
-              {report.dataIntegrityNote}（统计时间：{formatShortDateTime(report.computedAt)}）
-            </div>
-          )}
-        </div>
-
-        <button type="button" onClick={onRefresh} style={BTN_SECONDARY_STYLE} disabled={loading}>
-          <RefreshCw size={14} /> 实时重算就绪度
-        </button>
-      </div>
-
-      {error && (
-        <div
-          style={{
-            padding: '10px 14px',
-            borderRadius: 8,
-            border: '1px solid var(--border)',
-            background: 'var(--cs-danger-bg)',
-            color: 'var(--cs-danger-fg)',
-            fontSize: 13,
-          }}
-        >
-          {error}
-        </div>
-      )}
-
-      {/* Legacy Feishu Projects vs Native IPD Engine Projects Breakdown */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12 }}>
-        <div style={CARD_STYLE}>
-          <div style={{ fontSize: 12, color: TEXT_SECONDARY }}>存量飞书同步老项目（自然收尾中）</div>
-          <div style={{ fontSize: 26, fontWeight: 700, color: TEXT_PRIMARY, marginTop: 6 }}>
-            {breakdown?.legacyFeishuOpenCount ?? 0}
-            <span style={{ fontSize: 13, fontWeight: 500, color: TEXT_MUTED, marginLeft: 6 }}>
-              / 共 {breakdown?.legacyFeishuTotalCount ?? 0} 个
-            </span>
-          </div>
-          <div style={{ fontSize: 12, color: TEXT_MUTED, marginTop: 4 }}>
-            已自然结项：{breakdown?.legacyFeishuClosedCount ?? 0} 个（严禁再于飞书新建项目）
-          </div>
-        </div>
-
-        <div style={CARD_STYLE}>
-          <div style={{ fontSize: 12, color: TEXT_SECONDARY }}>原生 IPD 引擎新项目</div>
-          <div style={{ fontSize: 26, fontWeight: 700, color: 'var(--primary)', marginTop: 6 }}>
-            {breakdown?.nativeProjectCount ?? 0}
-            <span style={{ fontSize: 13, fontWeight: 500, color: TEXT_MUTED, marginLeft: 6 }}>
-              个（在研 {breakdown?.nativeOpenCount ?? 0}）
-            </span>
-          </div>
-          <div style={{ fontSize: 12, color: TEXT_MUTED, marginTop: 4 }}>
-            已结项原生项目：{breakdown?.nativeClosedCount ?? 0} 个
-          </div>
-        </div>
-
-        <div style={CARD_STYLE}>
-          <div style={{ fontSize: 12, color: TEXT_SECONDARY }}>生产在管研发项目总数</div>
-          <div style={{ fontSize: 26, fontWeight: 700, color: TEXT_PRIMARY, marginTop: 6 }}>
-            {breakdown?.totalProductionProjects ?? 0}
-          </div>
-          <div style={{ fontSize: 12, color: TEXT_MUTED, marginTop: 4 }}>
-            已自动剔除测试项目：{breakdown?.testProjectCount ?? 0} 个
-          </div>
-        </div>
-      </div>
-
-      {/* 6 Real-Time Sunset Verification Checks */}
-      <div style={CARD_STYLE}>
-        <div style={{ fontSize: 14, fontWeight: 600, color: TEXT_PRIMARY, marginBottom: 12 }}>
-          6 项飞书项目退场核验项实时达标明细
-        </div>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: 12 }}>
-          {(report?.checks ?? []).map((item) => (
-            <div
-              key={item.key}
-              data-testid={`sunset-check-${item.key}`}
-              style={{
-                padding: 14,
-                borderRadius: 8,
-                border: `1px solid ${BORDER_SUBTLE}`,
-                background: SURFACE_MUTED,
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 8,
-              }}
-            >
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 13, fontWeight: 600, color: TEXT_PRIMARY }}>
-                  <span
-                    style={{
-                      width: 8,
-                      height: 8,
-                      borderRadius: '50%',
-                      background: SUNSET_STATUS_DOT_COLOR[item.status],
-                    }}
-                  />
-                  {item.label}
-                </div>
-                <span style={{ fontSize: 14, fontWeight: 700, color: TEXT_PRIMARY }}>
-                  {item.attainmentRate}%
-                </span>
-              </div>
-
-              <div style={{ height: 6, borderRadius: 999, background: 'var(--border)', overflow: 'hidden' }}>
-                <div
-                  style={{
-                    height: '100%',
-                    width: `${Math.min(100, Math.max(0, item.attainmentRate))}%`,
-                    background: SUNSET_STATUS_DOT_COLOR[item.status],
-                    borderRadius: 999,
-                  }}
-                />
-              </div>
-
-              <div style={{ fontSize: 12, color: TEXT_SECONDARY }}>{item.evidenceText}</div>
-
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, color: TEXT_MUTED }}>
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                  <DbIcon size={12} /> 实表：{item.sourceTable}
-                </span>
-                <span>
-                  达标比：{item.numerator}/{item.denominator} · 权重 {item.weight}%
-                </span>
-              </div>
-            </div>
-          ))}
-        </div>
-        {!loading && (!report || report.checks.length === 0) && (
-          <div style={{ padding: 20, textAlign: 'center', color: TEXT_MUTED, fontSize: 13 }}>
-            暂无退场核验数据。
-          </div>
-        )}
-      </div>
-
-      {report && report.blockingReasons.length > 0 && (
-        <div
-          data-testid="feishu-sunset-blockers"
-          style={{
-            padding: '12px 16px',
-            borderRadius: 10,
-            border: '1px solid var(--border)',
-            background: 'var(--cs-warning-bg)',
-            color: 'var(--cs-warning-fg)',
-            fontSize: 12,
-          }}
-        >
-          <div style={{ fontWeight: 600, marginBottom: 4 }}>
-            当前退场阻断项（{report.blockingReasons.length} 项未满足退场门槛）：
-          </div>
-          {report.blockingReasons.map((reason, idx) => (
-            <div key={idx}>• {reason}</div>
-          ))}
-        </div>
-      )}
-
-      {report?.readinessLevel === 'ready_to_sunset' && (
-        <div
-          style={{
-            padding: '12px 16px',
-            borderRadius: 10,
-            border: '1px solid var(--border)',
-            background: 'var(--cs-success-bg)',
-            color: 'var(--cs-success-fg)',
-            fontSize: 13,
-            display: 'flex',
-            alignItems: 'center',
-            gap: 8,
-          }}
-        >
-          <CheckCircle2 size={16} /> 全部 6 项退场核验项已达标且无在研存量飞书项目，可安排飞书项目研发空间只读归档与退场评审。
-        </div>
-      )}
+  const review = report?.reviewProject ? '?project=' + encodeURIComponent(report.reviewProject) : '';
+  const scenarios = [
+    ['native_project_creation', '研发项目', 'projects'],
+    ['stage_gate_review', '阶段评审', 'projects' + review],
+    ['wbs_tasks', '研发任务', 'tasks'],
+    ['unified_issues', '问题与缺陷', 'issues'],
+    ['daily_timesheets', '每日工时', 'timesheet'],
+  ] as const;
+  const metrics = [
+    ['综合就绪度', report ? report.overallScore + '%' : '—'],
+    ['新项目原生占比', report?.nativeShare == null ? '—' : report.nativeShare + '%'],
+    ['存量在途项目', report?.unverifiedTables?.includes('rd_projects') ? '—' : breakdown?.legacyFeishuOpenCount ?? '—'],
+    ['全员登录放通数', report?.loginCount ?? '—'],
+  ];
+  const vault = report?.checks.find(c => c.key === 'vault_real_drawings');
+  return <div className="grid gap-4 tabular-nums" aria-busy={loading}>
+    <div className="grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))' }}>
+      {metrics.map(([label, value], i) => <div style={CARD_STYLE} key={label}>
+        <div className="text-muted-foreground text-sm">{label}</div>
+        <strong className="text-2xl" data-testid={i === 0 ? 'feishu-sunset-score' : undefined}>{value}</strong>
+      </div>)}
     </div>
-  );
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <div>{report?.readinessLabel}
+        <p className="text-muted-foreground text-sm">新项目按本月入库统计，放通数按已获研发角色的账号去重。— 表示暂无样本或数据待核实。</p>
+      </div>
+      <Button variant="outline" disabled={loading} onClick={onRefresh}>{loading ? '核验中…' : '刷新指标'}</Button>
+    </div>
+    {error && <Alert variant="destructive">{error}</Alert>}
+    {report && <>
+      <section style={CARD_STYLE} className="grid gap-3">
+        <h3>切换进度</h3>
+        {report.phases?.map(({ label, progress }, index) =>
+          <div key={label} className="flex items-center gap-3">
+            <span>{index + 1} · {label}</span>
+            <progress aria-label={label} value={progress ?? 0} max={100} className="flex-1" />
+            <span>{progress == null ? '待核实' : progress + '%'}</span>
+          </div>)}
+        <small className="text-muted-foreground">依次核验成员与工时记录、在研项目原生占比、五个场景就绪占比和存量结项比例。</small>
+      </section>
+      <section style={CARD_STYLE}>
+        <h3>高频场景替代状态</h3>
+        <Table>
+          <TableHeader><TableRow>{['场景', '状态', '达成率', '核验依据'].map(label =>
+            <TableHead key={label}>{label}</TableHead>)}</TableRow></TableHeader>
+          <TableBody>{scenarios.map(([key, label, target]) => {
+            const item = report.checks.find(c => c.key === key);
+            const [text, tone] = status[item?.status ?? 'unverified'];
+            return <TableRow key={key} data-testid={'sunset-check-' + key}>
+              <TableCell><a className="underline" href={'/rd/ipd/' + target}>{label}</a></TableCell>
+              <TableCell><StatusPill tone={tone}>{text}</StatusPill></TableCell>
+              <TableCell>{item?.dataVerified ? item.attainmentRate + '%' : '—'}</TableCell>
+              <TableCell>{item?.evidenceText ?? '暂无证据'}</TableCell>
+            </TableRow>;
+          })}</TableBody>
+        </Table>
+      </section>
+      <section className="grid gap-3" style={CARD_STYLE}>
+        <h3>退场核验 · {formatShortDateTime(report.computedAt)}</h3>
+        {vault && <div data-testid="sunset-check-vault_real_drawings">{vault.label} · {vault.evidenceText}</div>}
+        <div data-testid="feishu-sunset-blockers">
+          {report.blockingReasons.map(reason => <p key={reason}>{reason}</p>)}
+        </div>
+        <small className="text-muted-foreground">{report.dataIntegrityNote}</small>
+      </section>
+      {children}
+    </>}
+  </div>;
 }

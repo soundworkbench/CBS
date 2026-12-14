@@ -284,6 +284,11 @@ export interface FeishuSunsetProjectBreakdown {
 }
 
 export interface FeishuSunsetReadinessReport {
+  canManage?: boolean;
+  loginCount?: number | null;
+  nativeShare?: number | null;
+  reviewProject?: string;
+  phases?: Array<{ label: string; progress: number | null }>;
   overallScore: number;
   readinessLevel: 'ready_to_sunset' | 'parallel_transition' | 'early_migration';
   readinessLabel: string;

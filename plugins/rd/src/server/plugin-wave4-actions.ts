@@ -60,7 +60,7 @@ export type Wave4PluginOrDb = Plugin | { db: Database } | Database;
 const WAVE4_GUEST_IDENTIFIERS = new Set(['guest', 'anonymous']);
 
 /**
- * All 102 Wave 3C + Wave 4 + Wave 4B business actions across 12 modules.
+ * All 104 Wave 3C + Wave 4 + Wave 4B business actions across 12 modules.
  * Every single action requires an authenticated `loggedIn` session (401 on anonymous or guest-only)
  * and enforces server-side DB-backed auth/RBAC/SoD/lock fail-closed checks.
  * ZERO public actions are introduced in Wave 4.

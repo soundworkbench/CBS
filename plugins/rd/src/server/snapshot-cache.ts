@@ -10,6 +10,7 @@ const reads = new Set([
   'snapshot', 'planningBundle', 'cbbShelf', 'insightsList', 'systemOverview', 'refreshStatus',
   'accessProfileMe', 'engineeringCatalog', 'hubSummary', 'ipdTemplates', 'ipdProjectDetail',
   'ipdTasksList', 'ipdIssuesList', 'ipdTimesheetList', 'ipdTimesheetSummary', 'gtmLaunchList',
+  'ipdTimesheetMonthly', 'ipdTimesheetExport', 'feishuSunsetReadiness', 'feishuSunsetControls',
   'gtmSummary', 'plmOverview', 'plmParts', 'plmPartDetail', 'plmBom', 'plmBomSearch',
   'plmVaultFiles', 'savedViewsList',
 ]);

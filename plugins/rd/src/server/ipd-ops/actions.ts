@@ -1,3 +1,6 @@
+import { resolveTrustedWave4Actor } from '../wave4-readiness/actions';
+import { Wave4ReadinessError } from '../wave4-readiness/errors';
+import { exportAccounting, monthlyAccounting, remindMissing } from './monthly-accounting';
 import type { Database } from '@nocobase/database';
 import type { ActionContext } from '@nocobase/server';
 import {
@@ -33,7 +36,7 @@ import {
 } from './timesheet-service';
 
 function handleIpdOpsActionError(ctx: ActionContext, error: unknown): void {
-  if (error instanceof IpdOpsServiceError) {
+  if (error instanceof IpdOpsServiceError || error instanceof Wave4ReadinessError) {
     sendError(ctx, error.status, error.code, error.message, error.details);
     return;
   }
@@ -284,6 +287,44 @@ export function createIpdOpsActions(
         const body = getRequestBody(ctx);
         const id = resolveEntityId(ctx, body);
         sendJson(ctx, await deleteIpdTimesheet(db, id, actor, roles));
+      } catch (err) {
+        handleIpdOpsActionError(ctx, err);
+      }
+      await next();
+    },
+
+    ipdTimesheetMonthly: async (ctx, next) => {
+      try {
+        const actor = await resolveTrustedWave4Actor(ctx, db);
+        sendJson(ctx, await monthlyAccounting(db, actor));
+      } catch (err) {
+        handleIpdOpsActionError(ctx, err);
+      }
+      await next();
+    },
+
+    ipdTimesheetExport: async (ctx, next) => {
+      try {
+        const actor = await resolveTrustedWave4Actor(ctx, db);
+        const { csv, month } = await exportAccounting(db, actor, getQueryString(ctx, 'month'));
+        ctx.withoutDataWrapping = true;
+        ctx.set?.('Content-Type', 'text/csv; charset=utf-8');
+        ctx.set?.('Content-Disposition', 'attachment; filename="timesheet-' + month + '.csv"');
+        ctx.set?.('Cache-Control', 'private, no-store');
+        ctx.body = csv;
+      } catch (err) {
+        handleIpdOpsActionError(ctx, err);
+      }
+      await next();
+    },
+
+    ipdTimesheetRemind: async (ctx, next) => {
+      try {
+        const actor = await resolveTrustedWave4Actor(ctx, db);
+        if (ctx.request?.method?.toUpperCase() !== 'POST') {
+          throw new IpdOpsServiceError('METHOD_NOT_ALLOWED', 405, '请使用 POST 提交');
+        }
+        sendJson(ctx, await remindMissing(db, actor, getRequestBody(ctx)));
       } catch (err) {
         handleIpdOpsActionError(ctx, err);
       }

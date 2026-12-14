@@ -239,11 +239,11 @@ it('requests planning only for consumers and skips snapshots for self-contained 
   for (const nav of ['waist', 'ptree', 'ttree'] as const) expect(routeData(nav).planning).toBe(true);
 });
 
-it('registers guarded prefetch for all ten routes and rejects late data after retirement', async () => {
+it('registers guarded prefetch for all eleven routes and rejects late data after retirement', async () => {
   const { registerRdNavigation } = await import('../src/shared/shell-domain');
   const { createPrefetch } = await import('../src/client/api/prefetch');
   const { pages } = await import('../src/client/api/routeCache');
-  const paths = ['insights/issues', 'ipd/projects', 'ipd/flow', 'ipd/tasks', 'ipd/issues', 'ipd/timesheet',
+  const paths = ['insights/issues', 'insights/sunset', 'ipd/projects', 'ipd/flow', 'ipd/tasks', 'ipd/issues', 'ipd/timesheet',
     'gtm/gtm-launch', 'plm/parts', 'plm/bom', 'plm/cad'].map(path => '/rd/' + path);
   const a = login('demo-a');
   const viewer = { ...a.viewer, permissions: paths };
@@ -261,12 +261,13 @@ it('registers guarded prefetch for all ten routes and rejects late data after re
   await adapter('/rd/plm/ecn');
   expect(client.request).not.toHaveBeenCalled();
   await Promise.all(paths.map(path => adapter(path + '?source=test')));
-  expect(preload.mock.calls).toHaveLength(10);
+  expect(preload.mock.calls).toHaveLength(11);
   expect(client.request.mock.calls.every(([config]) => config.signal === viewer.signal)).toBe(true);
   expect(routeData('projects').view).toBe('full');
   expect(cachedOverview(viewer, 'roadmap')?.snapshot).toBe(cachedOverview(viewer)?.snapshot);
   expect(cachedOverview(viewer)?.snapshot).toMatchObject({ url: 'rdWorkbench:snapshot' });
   expect(cachedOverview(viewer, 'projects')?.snapshot).toMatchObject({ params: { view: 'projects' } });
+  expect(pages.sunset.get(viewer)).toMatchObject({ url: 'rdWorkbench:feishuSunsetReadiness' });
   expect(pages.timesheet.get(viewer)).toMatchObject({ params: { submittedByUserId: viewer.viewerKey } });
   for (const page of Object.values(pages)) expect(page.get(viewer)).toBeDefined();
   let finish!: () => void;

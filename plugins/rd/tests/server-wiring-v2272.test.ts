@@ -240,7 +240,7 @@ describe('2.2.72 production wiring', () => {
 
   it('keeps menu labels within five characters and resolves shell, legacy and material deep links', () => {
     expect(NAV_GROUPS.map(({ label }) => label)).toEqual(['异常监控', 'IPD', 'GTM', 'PLM']);
-    expect(INSIGHTS_SUB_TAB_LABELS).toEqual({ issues: '问题洞察', recommendations: '行动建议', intel: '外部情报', escalation: '超期催办' });
+    expect(INSIGHTS_SUB_TAB_LABELS).toEqual({ issues: '问题洞察', recommendations: '行动建议', intel: '外部情报', escalation: '超期催办', sunset: '退场指挥' });
     const labels = [
       ...NAV_GROUPS.flatMap(({ label, items }) => [label, ...items.map((item) => item.label)]),
       ...RD_SHELL_DOMAIN.menus.map(({ label }) => label),

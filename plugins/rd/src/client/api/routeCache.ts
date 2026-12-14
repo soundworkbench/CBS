@@ -1,3 +1,4 @@
+import type { FeishuSunsetReadinessReport } from '../../shared/wave4-readiness';
 import type { APIClientLike } from '@nocobase/client';
 import { createViewerCache } from '@soundworkbench/workbench-kit/viewer';
 import type { RdViewer } from '../../shared/shell-domain';
@@ -29,6 +30,7 @@ function page<T>(path: string, action: string, params?: (viewer: RdViewer) => Re
 
 const firstPage = () => ({ page: 1, pageSize: 50 });
 export const pages = {
+  sunset: page<FeishuSunsetReadinessReport>('/rd/insights/sunset', 'feishuSunsetReadiness'),
   insights: page<InsightsListResponse>('/rd/insights/issues', 'insightsList'),
   tasks: page<IpdTaskListResponse>('/rd/ipd/tasks', 'ipdTasksList'),
   issues: page<IpdIssueListResponse>('/rd/ipd/issues', 'ipdIssuesList'),

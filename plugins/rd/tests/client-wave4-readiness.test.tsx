@@ -390,3 +390,57 @@ describe('Wave4ReadinessPanel (JSDOM)', () => {
     }
   });
 });
+
+import { fireEvent, within } from '@testing-library/dom';
+import { SunsetCommand } from '../src/client/wave4-readiness';
+import { readInitialRoute } from '../src/client/components/useWorkbenchRouter';
+import { pages } from '../src/client/api/routeCache';
+import { sunsetLabels, type SunsetKey } from '../src/shared/wave4-readiness/sunset';
+import { MonthlyCard } from '../src/client/ipd-ops/MonthlyCard';
+
+it('mounts sunset at its prefetched route and confirms each audited change in an AlertDialog', async () => {
+  expect(pages.sunset.path).toBe('/rd/insights/sunset');
+  expect(readInitialRoute(undefined, { pathname: pages.sunset.path, hash: '' }))
+    .toMatchObject({ nav: 'insights', queryParams: { tab: 'sunset' } });
+  const report = await makeFixtureApi().api.getFeishuSunsetReadiness();
+  const flags = { allLogin: false, liveCards: false, nativeOnly: false, legacySync: true };
+  const changes: any[] = [];
+  const request = vi.fn(async ({ url, data }) => {
+    if (url === 'rdWorkbench:feishuSunsetReadiness') return { data: { ...report, canManage: true } };
+    if (url === 'rdWorkbench:feishuSunsetUpdate') {
+      changes.push({ ...data, before: !data.enabled, operator: '13', time: report.computedAt });
+      flags[data.key as SunsetKey] = data.enabled;
+    }
+    return { data: { flags: { ...flags }, version: changes.length, audit: [...changes] } };
+  });
+  await act(async () => root.render(<SunsetCommand apiClient={{ request } as any} />));
+  expect(container.querySelectorAll('tbody a')).toHaveLength(5);
+  expect(container.querySelectorAll('tbody a')[4].getAttribute('href')).toBe('/rd/ipd/timesheet');
+  const controls = within(container).getAllByRole('switch');
+  expect(controls).toHaveLength(4);
+  for (const [i, control] of controls.entries()) {
+    const key = (Object.keys(sunsetLabels) as SunsetKey[])[i];
+    await act(async () => control.click());
+    const dialog = within(within(document.body).getByRole('alertdialog'));
+    expect(dialog.getByText('确认变更').hasAttribute('disabled')).toBe(true);
+    expect(changes).toHaveLength(i);
+    await act(async () => { fireEvent.change(dialog.getByLabelText('变更原因'), { target: { value: '切换验证' } }); });
+    await act(async () => dialog.getByText('确认变更').click());
+    expect(changes[i]).toMatchObject({ key, version: i, reason: '切换验证' });
+    expect(control.getAttribute('aria-checked')).toBe(String(flags[key]));
+  }
+  expect(container.textContent).toContain('操作人 #13');
+  assertNoColoredBorderLeft(container);
+});
+
+it('shows a scoped monthly export and hides reminders for members', async () => {
+  const request = vi.fn().mockResolvedValue({ data: {
+    scope: 'self', month: '2031-12', coverage: 100, submitted: 1, expected: 1, onsiteDays: 2,
+    missingCount: 0, canRemind: false, live: false,
+  } });
+  await act(async () => root.render(<MonthlyCard client={{ request }} revision={0} />));
+  expect(container.textContent).toContain('仅可查看及导出本人数据');
+  expect(container.textContent).toContain('2 人天');
+  expect(container.textContent).not.toContain('一键提醒');
+  expect(within(container).getByRole('button', { name: /导出月度核算表/ })).toBeTruthy();
+});

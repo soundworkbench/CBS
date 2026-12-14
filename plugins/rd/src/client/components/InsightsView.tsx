@@ -39,6 +39,8 @@ import {
 import { CommandPaletteTrigger } from './TopBar';
 import { deferPanel } from '../deferPanel';
 
+const SunsetCommand = deferPanel(() => import('../wave4-readiness/index').then(m => m.SunsetCommand));
+export const preloadSunset = () => SunsetCommand.preload();
 const InsightRecommendationsPanel = deferPanel(() => import('../insight-actions').then(m => m.InsightRecommendationsPanel));
 const EscalationCenterPanel = deferPanel(() => import('../collab-ops/index').then(m => m.EscalationCenterPanel));
 const IntelIntakePanel = deferPanel(() => import('../intel-intake/index').then(m => m.IntelIntakePanel));
@@ -258,7 +260,7 @@ export function InsightsView({
               </button>
             ))}
           </TabList>}
-          {subTab !== 'recommendations' && <span className="plm-muted" style={{ fontSize: 12 }}>
+          {subTab !== 'sunset' && subTab !== 'recommendations' && <span className="plm-muted" style={{ fontSize: 12 }}>
             {subTab === 'escalation'
               ? '统一扫描临期/超期任务、缺陷、评审节点与安规证书（默认干跑防打扰保护）'
               : subTab === 'intel'
@@ -267,7 +269,9 @@ export function InsightsView({
           </span>}
         </div>
 
-        {subTab === 'recommendations' ? (
+        {subTab === 'sunset' ? (
+          <SunsetCommand key={viewer?.viewerKey} apiClient={apiClient} />
+        ) : subTab === 'recommendations' ? (
           <InsightRecommendationsPanel
             apiClient={apiClient}
             projects={projects}

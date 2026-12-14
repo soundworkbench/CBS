@@ -480,3 +480,23 @@ export interface IpdTimesheetSummaryFilter {
   department?: string;
   submittedByUserId?: string;
 }
+
+export interface MonthlyAccounting {
+  month: string;
+  scope: 'self' | 'all';
+  coverage: number | null;
+  expected: number;
+  submitted: number;
+  yesterday: string;
+  missingCount: number;
+  onsiteDays: number;
+  live: boolean;
+  canRemind: boolean;
+}
+
+export interface ReminderResult {
+  missingCount: number;
+  sent: number;
+  dryRun: number;
+  skipped: number;
+}

@@ -1,3 +1,4 @@
+import { MonthlyCard } from './MonthlyCard';
 import type { APIClientLike } from '@nocobase/client';
 import { deferPanel } from '../deferPanel';
 import { useViewer } from '../viewer';
@@ -125,7 +126,7 @@ function UserTimesheet({
 
   const draft = useDraft(`timesheet:${currentUserId ?? ''}`, {
     entryDate: localTodayIsoDate(),
-    projectId: projectOptions?.[0]?.projectId ?? '',
+    projectId: '',
     customProjectName: '',
     department: defaultDepartment,
     workType: 'design' as IpdTimesheetWorkType,
@@ -139,10 +140,11 @@ function UserTimesheet({
   const { entryDate, projectId, customProjectName, department, workType, category, hours, onsiteType, transitHours, onsiteAllowanceEligible, summaryText } = draft.value;
 
   useEffect(() => {
-    if (!projectId && derivedProjects.length > 0) {
-      draft.update({ projectId: derivedProjects[0]!.projectId });
+    if (!projectId && derivedProjects.length > 0 && (!loading || listData)) {
+      const recent = listData?.items.find(item => item.submittedByUserId === currentUserId && item.projectId);
+      draft.update({ projectId: recent?.projectId ?? derivedProjects[0]!.projectId });
     }
-  }, [derivedProjects, projectId]);
+  }, [derivedProjects, projectId, listData, loading, currentUserId]);
 
   useEffect(() => {
     if (!department && listData?.items[0]?.department) {
@@ -476,6 +478,8 @@ function UserTimesheet({
           </form>
         </CardBody>
       </Card>
+
+      {apiClient && currentUserId && <MonthlyCard client={apiClient} revision={listRevision} />}
 
       <div className="tabular-nums" data-ipd-ops-table="timesheets">
         {listFailed && (

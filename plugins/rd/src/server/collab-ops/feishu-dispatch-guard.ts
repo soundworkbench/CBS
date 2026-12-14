@@ -396,7 +396,7 @@ export async function dispatchFeishuCardSafely(
       entity_id: request.entityId,
       escalation_level: request.escalationLevel,
       recipient_name: request.recipientName,
-      recipient_open_id: cleanOpenId,
+      recipient_open_id: request.entityType === 'timesheet' ? null : cleanOpenId,
       deep_link: request.deepLink,
       delivery_mode: decision.deliveryMode,
       payload_json: {
