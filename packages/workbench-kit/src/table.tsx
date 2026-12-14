@@ -10,6 +10,8 @@ import { Popover, PopoverContent, PopoverTrigger } from './interaction'
 import { Alert, EmptyState, Skeleton } from './feedback'
 import { WorkbenchDataTableToolbar, WorkbenchPagination } from './content'
 
+export { WorkbenchColumnToggle, type WorkbenchColumnToggleProps } from './table-controls'
+
 export const Table = React.forwardRef<HTMLTableElement, React.ComponentPropsWithoutRef<'table'>>(
   (props, ref) => <div className="sw-table-frame" data-slot="table-container">
     <table ref={ref} data-slot="table" {...props} />
