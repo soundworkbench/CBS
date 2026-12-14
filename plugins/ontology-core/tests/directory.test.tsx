@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import React from 'react';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
 import { workbenchRegistrationSchema } from '../../workbench-shell/src/shared/registration';
 import { OntologyRoute } from '../src/client/OntologyRoute';
@@ -76,6 +76,16 @@ it('filters the directory, navigates by entity ID, renders both timelines and fo
   fireEvent.click(screen.getByText('MOD-71'));
   await screen.findByText('Amber');
   expect(request).toHaveBeenCalledWith('getEntity360', { entity_id: entity.entity_id });
+  const preview = screen.getByRole('dialog', { name: 'Entity 360' });
+  expect(preview.matches('[data-slot="sheet-content"].sw-drawer')).toBe(true);
+  expect(within(preview).getByRole('tab', { selected: true }).textContent).toBe('Properties');
+  for (const [tab, text] of [['Relations', 'L-2'], ['Mappings', 'native-key'], ['Audit', 'Save entity']] as const) {
+    fireEvent.click(within(preview).getByRole('tab', { name: tab }));
+    expect(within(preview).getByRole('tabpanel').textContent).toContain(text);
+  }
+  fireEvent.click(within(preview).getByRole('button', { name: 'View full screen' }));
+  await screen.findByText('Amber');
+  expect(screen.queryByRole('dialog')).toBeNull();
   expect(screen.getByRole('heading', { level: 1, name: 'Entity 360' })).toBeTruthy();
   expect(screen.getByRole('navigation', { name: 'Breadcrumb' }).querySelector('[aria-current]')?.textContent).toBe('Entity 360');
   for (const date of [entity.valid_at, entity.created_at]) {
@@ -228,4 +238,62 @@ it('keeps the filtered default response narrow and localizes downstream relation
   await screen.findByText('归属产线');
   for (const label of ['对标竞品', '依赖关系', '包含组成', '其他关系']) expect(screen.getByText(label)).toBeTruthy();
   expect(screen.queryByText(/BELONGS|BENCHMARKS|DEPENDS|CONTAINS|CUSTOM/)).toBeNull();
+});
+
+
+it('keeps the route, directory scroll, filter and second page while previewing and closing a row', async () => {
+  const { api, store, request } = directory();
+  store.tables.set(TABLE.entities, Array.from({ length: 31 }, (_, index) => ({
+    ...entity, entity_id: entity.entity_id.slice(0, -3) + String(200 + index),
+    canonical_code: 'MOD-' + (200 + index), display_name: 'Sample ' + (200 + index),
+  })));
+  function Location() { return <output aria-label="Route">{useLocation().pathname}</output>; }
+  render(<MemoryRouter initialEntries={['/platform/entities']}><Location /><OntologyRoute api={api} locale="zh-CN" /></MemoryRouter>);
+  await screen.findByText('MOD-200');
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Sample' } });
+  fireEvent.click(await screen.findByRole('button', { name: '下一页' }));
+  const cell = await screen.findByText('MOD-230');
+  const frame = cell.closest('.sw-table-frame')!;
+  frame.scrollTop = 80;
+  fireEvent.click(cell);
+  const sheet = await screen.findByRole('dialog', { name: '实体全景' });
+  await within(sheet).findByText('Amber');
+  expect(within(sheet).getAllByRole('tab').map(tab => tab.textContent)).toEqual(['基础属性', '上下游关系', '映射台账', '审计']);
+  expect(screen.getByRole('status', { name: 'Route' }).textContent).toBe('/platform/entities');
+  fireEvent.click(within(sheet).getByRole('button', { name: '关闭详情' }));
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(screen.getByText('MOD-230').closest('.sw-table-frame')).toBe(frame);
+  expect(frame.scrollTop).toBe(80);
+  expect(screen.getByDisplayValue('Sample')).toBeTruthy();
+  expect(request.mock.calls.filter(([name]) => name === 'listEntities').at(-1)?.[1])
+    .toEqual({ offset: 30, include_total: true, keyword: 'Sample' });
+  fireEvent.click(screen.getByRole('button', { name: 'Sample 230' }));
+  fireEvent.click(screen.getByRole('button', { name: '全屏查看' }));
+  await screen.findByText('Amber');
+  expect(screen.getByRole('status', { name: 'Route' }).textContent).toBe('/platform/entities/' + entity.entity_id.slice(0, -3) + '230');
+});
+
+it('combines directory facets on the server and toggles optional columns without losing the name trigger', async () => {
+  const { api, request } = directory();
+  render(<MemoryRouter><OntologyRoute api={api} locale="zh-CN" /></MemoryRouter>);
+  await screen.findByText('MOD-71');
+  expect(screen.getByText('草稿').dataset.tone).toBe('quiet');
+  for (const [title, item] of [['实体类型', '产品型号'], ['归属产线', 'Line A'], ['状态', '启用']] as const) {
+    fireEvent.click(screen.getByRole('button', { name: title }));
+    fireEvent.click(await screen.findByRole('option', { name: item }));
+    fireEvent.keyDown(document, { key: 'Escape' });
+    await screen.findByText('MOD-71');
+  }
+  expect(request).toHaveBeenCalledWith('listEntities', {
+    offset: 0, include_total: true, entity_type: 'product_model', owner_line: 'Line A', status: 'active',
+  });
+  const table = screen.getByRole('table');
+  expect(within(table).getByText('启用').dataset.slot).toBe('status-pill');
+  fireEvent.keyDown(screen.getByRole('button', { name: '显示列' }), { key: 'Enter' });
+  const item = await screen.findByRole('menuitemcheckbox', { name: '标准码' });
+  expect(screen.getByRole('menuitemcheckbox', { name: '名称' }).getAttribute('aria-disabled')).toBe('true');
+  fireEvent.click(item);
+  expect(within(table).queryByText('MOD-71')).toBeNull();
+  fireEvent.click(item);
+  expect(within(table).getByText('MOD-71')).toBeTruthy();
 });

@@ -159,7 +159,7 @@ it('localizes conflict kinds, entity types and all audit summaries (known, missi
 it('keeps conflict filters inside main results so inset mode does not hide them', () => {
   const html = renderToStaticMarkup(
     React.createElement(OntologyWorkbenchApp, {
-      initialTab: 'conflicts',
+      initialTab: 'conflicts', locale: 'en-US',
       api: { call: async () => ({ items: [], nextOffset: null }) as never },
     }),
   );
@@ -171,7 +171,11 @@ it('keeps conflict filters inside main results so inset mode does not hide them'
   expect(html).toContain('class="sw-page-shell"');
   const results = html.split('<section class="ont-results"')[1]?.split('</section>')[0] ?? '';
   expect(results).toContain('class="ont-facets"');
-  expect(results.match(/role="combobox"/g)).toHaveLength(2);
+  // The shared faceted controls open dialogs from buttons, one for each filter.
+  expect(results.match(/<button[^>]*sw-facet-trigger[^>]*>/g)).toHaveLength(2);
+  expect(results.match(/aria-haspopup="dialog"/g)).toHaveLength(2);
+  expect(results).toContain(ontologyWords(false).reviewState);
+  expect(results).toContain(ontologyWords(false).conflictKind);
   expect(results).toContain('type="search"');
   expect(results).not.toContain('<select');
 });
