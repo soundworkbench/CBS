@@ -948,10 +948,10 @@ export function createIpdEngineActions(
         const operatorObj = (eventObj?.operator ?? effectiveBody.operator ?? {}) as Record<string, any>;
         const operatorOpenId = String(operatorObj.open_id ?? effectiveBody.open_id ?? '').trim();
         const operatorUnionId = String(operatorObj.union_id ?? effectiveBody.union_id ?? '').trim();
-        let webhookOperatorId = String(
-          operatorObj.user_id ??
-            (typeof effectiveBody.operatorUserId === 'string' ? effectiveBody.operatorUserId : ''),
-        ).trim();
+        const explicitGatewayOperatorId =
+          typeof effectiveBody.operatorUserId === 'string' ? effectiveBody.operatorUserId.trim() : '';
+        const feishuOperatorUserId = String(operatorObj.user_id ?? '').trim();
+        let webhookOperatorId = explicitGatewayOperatorId || feishuOperatorUserId;
 
         if (webhookVerified && (operatorOpenId || operatorUnionId)) {
           const mappedUser = await resolveNocoBaseUserByFeishuIdentity(db, {
@@ -968,7 +968,7 @@ export function createIpdEngineActions(
             await next();
             return;
           }
-          if (webhookOperatorId && webhookOperatorId !== mappedUser.userId) {
+          if (explicitGatewayOperatorId && explicitGatewayOperatorId !== mappedUser.userId) {
             sendError(
               ctx,
               403,

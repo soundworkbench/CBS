@@ -639,7 +639,7 @@ describe('Feishu Gray Stage-1 Closure (5 Blockers + Audit Fail-Closed + Role Par
     expect(pmoCtx2.body.data.outcome).toBe('already_decided');
     expect(pmoCtx2.body.data.idempotent).toBe(true);
 
-    // 3. Native Feishu interactive card callback on ipdFeishuCardCallback with X-Lark-Signature & open_id DB mapping
+    // 3. Native Feishu interactive card callback on ipdFeishuCardCallback with X-Lark-Signature & dual Feishu identifiers (open_id + Feishu tenant user_id != local users.id)
     const signedAction = signCardAction(
       {
         action: 'update_status',
@@ -654,7 +654,7 @@ describe('Feishu Gray Stage-1 Closure (5 Blockers + Audit Fail-Closed + Role Par
     const ipdNativePayload = {
       schema: '2.0',
       event: {
-        operator: { open_id: 'ou_pmo_approver' },
+        operator: { open_id: 'ou_pmo_approver', user_id: 'feishu_emp_9001' },
         action: { value: signedAction },
         context: { open_message_id: 'om_ipd_001' },
       },
@@ -674,6 +674,29 @@ describe('Feishu Gray Stage-1 Closure (5 Blockers + Audit Fail-Closed + Role Par
     await ipdActions.ipdFeishuCardCallback(ipdCbCtx, async () => {});
     expect(ipdCbCtx.status).toBe(200);
     expect(ipdCbCtx.body.data.outcome).toBe('applied');
+    expect(db._rows('rd_workflow_nodes')[0]?.status).toBe('in_progress');
+
+    // Conflicting gateway operatorUserId vs open_id DB mapping -> 403 ACTOR_IDENTITY_CONFLICT
+    const conflictPayload = {
+      open_id: 'ou_pmo_approver',
+      operatorUserId: '12',
+      action: signedAction,
+    };
+    const conflictRaw = JSON.stringify(conflictPayload);
+    const conflictSig = computeLarkSignature(String(nowSec), 'nonce-conflict', TEST_ENCRYPT_KEY, conflictRaw);
+    const conflictCtx = makeCtx({
+      db,
+      body: conflictPayload,
+      rawBody: conflictRaw,
+      headers: {
+        'x-lark-request-timestamp': String(nowSec),
+        'x-lark-request-nonce': 'nonce-conflict',
+        'x-lark-signature': conflictSig,
+      },
+    });
+    await ipdActions.ipdFeishuCardCallback(conflictCtx, async () => {});
+    expect(conflictCtx.status).toBe(403);
+    expect(conflictCtx.body.error?.code).toBe('ACTOR_IDENTITY_CONFLICT');
 
     // Custom HMAC mode on ipdFeishuCardCallback with expired timestamp -> 401
     const expiredTs = String(nowSec - 400);
