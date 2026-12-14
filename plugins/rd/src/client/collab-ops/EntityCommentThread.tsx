@@ -43,6 +43,7 @@ export interface EntityCommentThreadProps {
   entityId: string;
   entityTitle?: string;
   projectId?: string;
+  readOnly?: boolean;
   mentionCandidates?: MentionCandidate[];
   currentUserId?: string;
   canModerateDelete?: boolean;
@@ -66,7 +67,8 @@ export function EntityCommentThread({
   entityId,
   entityTitle,
   projectId,
-  mentionCandidates = [],
+  readOnly = false,
+  mentionCandidates: providedCandidates,
   currentUserId,
   canModerateDelete = false,
   defaultDryRun = false,
@@ -78,6 +80,8 @@ export function EntityCommentThread({
 }: EntityCommentThreadProps) {
   useCollabOpsAuth(apiClient);
 
+  const [directory, setDirectory] = useState<MentionCandidate[]>([]);
+  const mentionCandidates = providedCandidates ?? directory;
   const [comments, setComments] = useState<CollabCommentRecord[]>(initialComments ?? []);
   const [loading, setLoading] = useState<boolean>(initialComments === undefined);
   const [submitting, setSubmitting] = useState<boolean>(false);
@@ -97,6 +101,7 @@ export function EntityCommentThread({
       const loader = onLoadComments ?? fetchCommentsApi;
       const res = await loader({ entityType, entityId });
       setComments(res.items);
+      setDirectory(res.mentionCandidates ?? []);
     } catch (err) {
       setErrorMsg(errorText(err, '加载评论列表失败'));
     } finally {
@@ -128,7 +133,6 @@ export function EntityCommentThread({
     (nextValue: string) => {
       setDraft(nextValue);
       setErrorMsg(null);
-      if (mentionCandidates.length === 0) return;
       const match = /(?:^|\s)@([^\s@]{0,30})$/.exec(nextValue);
       if (match) {
         setMentionQuery(match[1] ?? '');
@@ -137,7 +141,7 @@ export function EntityCommentThread({
         setMentionPickerOpen(false);
       }
     },
-    [mentionCandidates.length],
+    [],
   );
 
   const handleSelectCandidate = useCallback((cand: MentionCandidate) => {
@@ -162,7 +166,7 @@ export function EntityCommentThread({
 
   const handleSubmit = useCallback(async () => {
     const trimmed = draft.trim();
-    if (!trimmed || submitting) return;
+    if (readOnly || !trimmed || submitting) return;
     if (trimmed.length > COMMENT_MAX_BODY_LENGTH) {
       setErrorMsg(`评论内容不得超过 ${COMMENT_MAX_BODY_LENGTH} 字`);
       return;
@@ -202,13 +206,14 @@ export function EntityCommentThread({
     entityType,
     onCreateComment,
     projectId,
+    readOnly,
     selectedMentions,
     submitting,
   ]);
 
   const handleDelete = useCallback(
     async (commentId: number) => {
-      if (deletingId !== null) return;
+      if (readOnly || deletingId !== null) return;
       setDeletingId(commentId);
       setErrorMsg(null);
       try {
@@ -221,7 +226,7 @@ export function EntityCommentThread({
         setDeletingId(null);
       }
     },
-    [deletingId, onDeleteComment],
+    [deletingId, onDeleteComment, readOnly],
   );
 
   const overLimit = draft.trim().length > COMMENT_MAX_BODY_LENGTH;
@@ -283,12 +288,12 @@ export function EntityCommentThread({
               textAlign: 'center',
             }}
           >
-            暂无协同评论，可输入 @ 提及相关研发角色直达飞书通知。
+            {readOnly ? '暂无协同评论。' : '暂无协同评论，可输入 @ 提及相关研发角色直达飞书通知。'}
           </div>
         ) : (
           comments.map((item) => {
             const canRetract =
-              !item.isDeleted &&
+              !readOnly && !item.isDeleted &&
               (canModerateDelete ||
                 (Boolean(currentUserId) && String(currentUserId) === String(item.authorUserId)));
             return (
@@ -409,7 +414,7 @@ export function EntityCommentThread({
         </div>
       ) : null}
 
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+      {!readOnly && <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
         {selectedMentions.length > 0 ? (
           <div data-testid="selected-mentions" style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
             {selectedMentions.map((m) => (
@@ -497,7 +502,7 @@ export function EntityCommentThread({
             <span>{submitting ? '发送中…' : '发送评论'}</span>
           </button>
         </div>
-      </div>
+      </div>}
     </section>
   );
 }

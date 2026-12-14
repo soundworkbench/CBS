@@ -1,0 +1,933 @@
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import type { APIClientLike } from '@nocobase/client';
+import { Button } from '@soundworkbench/workbench-kit/patterns';
+import {
+  AlertCircle,
+  AlertTriangle,
+  AtSign,
+  Calendar,
+  Check,
+  CheckCircle2,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  Clock,
+  Layers,
+  Lock,
+  Plus,
+  Send,
+  ShieldCheck,
+} from 'lucide-react';
+import type { RdProject, RdSnapshotResponse, WorkflowNode } from '../../shared/types';
+import {
+  evaluateIpdTr,
+  fetchIpdProjectDetail,
+  sendIpdFeishuCard,
+  toggleIpdPreReview,
+  type IpdProjectDetailResponse,
+  type IpdTrGateVerdict,
+  type SendFeishuCardResult,
+} from '../ipd/index';
+import { fetchIpdIssues, fetchIpdTimesheets } from '../ipd-ops/ipdOpsApi';
+import { useHorizontalGlide } from '../hooks/useGliding';
+import { errorText } from '../api/feedback';
+import { RdSelect } from '../ui/RdSelect';
+import type { PlmTabKey } from '../plm/PlmView';
+import type { WorkbenchCurrentUser } from './useWorkbenchRouter';
+import { deferPanel } from '../deferPanel';
+import {
+  buildStageChecklist,
+  buildStageSteps,
+  ownerInitial,
+  PROJECT_DETAIL_STAGES,
+  PROJECT_DETAIL_TABS,
+  resolveCurrentStageIndex,
+  type ProjectDetailStageKey,
+  type ProjectDetailTabKey,
+  type StageChecklistItem,
+} from './projectDetailModel';
+import { ProjectDetailNodeSheet } from './ProjectDetailNodeSheet';
+
+const AiPrereviewPanel = deferPanel(() => import('../ai-prereview/index').then(m => m.AiPrereviewPanel));
+const TasksWbsView = deferPanel(() => import('../ipd-ops/index').then((m) => m.TasksWbsView));
+const UnifiedIssuesView = deferPanel(() => import('../ipd-ops/index').then((m) => m.UnifiedIssuesView));
+const TimesheetView = deferPanel(() => import('../ipd-ops/index').then((m) => m.TimesheetView));
+const PlmCrossLinkCard = deferPanel(() => import('../plm/PlmCrossLinkCard').then((m) => m.PlmCrossLinkCard));
+const PlmTrReadinessCard = deferPanel(() => import('../plm/PlmTrReadinessCard').then((m) => m.PlmTrReadinessCard));
+
+export interface ProjectDetailPageProps {
+  projectId: string;
+  snapshot: RdSnapshotResponse;
+  apiClient: APIClientLike | null;
+  currentUser: WorkbenchCurrentUser | null;
+  canWrite?: boolean;
+  initialTab?: ProjectDetailTabKey;
+  initialNodeKey?: string;
+  initialAi?: boolean;
+  onBack: () => void;
+  onSwitchProject: (nextProjectId: string) => void;
+  onNavigateToPlm: (target: { productId?: string; tab?: PlmTabKey | string; subTab?: string }) => void;
+  onDataChanged?: () => void | Promise<void>;
+  onToast?: (msg: string) => void;
+}
+
+const GAUGE_RADIUS = 22;
+const GAUGE_CIRCUMFERENCE = 2 * Math.PI * GAUGE_RADIUS;
+
+export function ProjectDetailPage(props: ProjectDetailPageProps) {
+  return <ProjectDetail key={props.projectId} {...props} />;
+}
+
+function ProjectDetail({
+  projectId,
+  snapshot,
+  apiClient,
+  currentUser,
+  canWrite = false,
+  initialTab = 'review',
+  initialNodeKey,
+  initialAi = false,
+  onBack,
+  onSwitchProject,
+  onNavigateToPlm,
+  onDataChanged,
+  onToast,
+}: ProjectDetailPageProps) {
+  const project: RdProject | undefined = useMemo(
+    () => snapshot.projects.find((p) => p.id === projectId),
+    [snapshot.projects, projectId],
+  );
+  const roadmapItem = useMemo(
+    () => snapshot.roadmap.find((r) => r.id === projectId),
+    [snapshot.roadmap, projectId],
+  );
+  const workflowNodes = useMemo(
+    () => snapshot.workflows[projectId]?.nodes ?? [],
+    [snapshot.workflows, projectId],
+  );
+
+  const isNative = project?.source === 'native';
+  const isReadOnly = !isNative || !canWrite;
+
+  const currentStageIndex = useMemo(
+    () => (project ? resolveCurrentStageIndex(project, workflowNodes) : 0),
+    [project, workflowNodes],
+  );
+
+  const [selectedStageKey, setSelectedStageKey] = useState<ProjectDetailStageKey>(
+    () => PROJECT_DETAIL_STAGES[currentStageIndex]?.key ?? 'concept',
+  );
+  const [activeTab, setActiveTab] = useState<ProjectDetailTabKey>(initialTab);
+  const [ipdDetail, setIpdDetail] = useState<IpdProjectDetailResponse | null>(null);
+  const [trVerdict, setTrVerdict] = useState<IpdTrGateVerdict | null>(null);
+  const [criticalOpenCount, setCriticalOpenCount] = useState<number | null>();
+  const [totalHours, setTotalHours] = useState<number | null>();
+  const [hoursScope, setHoursScope] = useState<'self' | 'all'>('self');
+  const [gateKey, setGateKey] = useState(initialNodeKey);
+  const [sheetOpen, setSheetOpen] = useState(Boolean(initialNodeKey));
+  const [expandedSteps, setExpandedSteps] = useState<Record<string, boolean>>({});
+  const [createRequest, setCreateRequest] = useState(0);
+  const [togglingId, setTogglingId] = useState<string | null>(null);
+  const [sendingFeishu, setSendingFeishu] = useState(false);
+  const [feishuReceipt, setFeishuReceipt] = useState<SendFeishuCardResult | null>(null);
+  const [feishuError, setFeishuError] = useState<string | null>(null);
+  const [selectedNodeKey, setSelectedNodeKey] = useState<string | null>(initialNodeKey ?? null);
+
+  useEffect(() => {
+    setSelectedStageKey(PROJECT_DETAIL_STAGES[currentStageIndex]?.key ?? 'concept');
+    setExpandedSteps({});
+    setFeishuReceipt(null);
+    setFeishuError(null);
+    setSelectedNodeKey(initialNodeKey ?? null);
+    setSheetOpen(Boolean(initialNodeKey));
+    setGateKey(initialNodeKey);
+  }, [projectId, currentStageIndex, initialNodeKey]);
+
+  const loadProjectDetailData = useCallback(
+    async (signal?: AbortSignal) => {
+      if (!project) return;
+      if (project.source === 'native') {
+        try {
+          const detail = await fetchIpdProjectDetail(project.id, signal);
+          if (!signal?.aborted) setIpdDetail(detail?.project?.workItemId === project.id ? detail : null);
+        } catch {
+          if (!signal?.aborted) setIpdDetail(null);
+        }
+      } else {
+        setIpdDetail(null);
+      }
+
+      try {
+        const issuesRes = await fetchIpdIssues({ projectId: project.id });
+        if (!signal?.aborted) {
+          setCriticalOpenCount(Number.isFinite(issuesRes?.criticalOpenCount) ? issuesRes.criticalOpenCount : null);
+        }
+      } catch {
+        if (!signal?.aborted) setCriticalOpenCount(null);
+      }
+
+      try {
+        const tsRes = await fetchIpdTimesheets({ projectId: project.id });
+        if (!signal?.aborted) {
+          setHoursScope(tsRes?.scope === 'all' ? 'all' : 'self');
+          setTotalHours(Number.isFinite(tsRes?.totalHours) ? Math.round(tsRes.totalHours * 10) / 10 : null);
+        }
+      } catch {
+        if (!signal?.aborted) setTotalHours(null);
+      }
+    },
+    [project],
+  );
+
+  useEffect(() => {
+    const ctrl = new AbortController();
+    void loadProjectDetailData(ctrl.signal);
+    return () => ctrl.abort();
+  }, [loadProjectDetailData]);
+
+  const activeStageMeta = useMemo(
+    () =>
+      PROJECT_DETAIL_STAGES.find((s) => s.key === selectedStageKey) ??
+      PROJECT_DETAIL_STAGES[0]!,
+    [selectedStageKey],
+  );
+
+  const stageSteps = useMemo(
+    () => buildStageSteps(activeStageMeta.key, workflowNodes),
+    [activeStageMeta.key, workflowNodes],
+  );
+
+  const checklist = useMemo(
+    () => buildStageChecklist(activeStageMeta, workflowNodes, ipdDetail, trVerdict, gateKey),
+    [activeStageMeta, workflowNodes, ipdDetail, trVerdict, gateKey],
+  );
+
+  useEffect(() => {
+    setTrVerdict(null);
+    if (!project || !ipdDetail || project.source !== 'native' || !checklist.gateNodeKey) {
+      return;
+    }
+    const ctrl = new AbortController();
+    evaluateIpdTr({ projectId: project.id, nodeKey: checklist.gateNodeKey }, ctrl.signal)
+      .then((res) => {
+        if (!ctrl.signal.aborted) setTrVerdict(res);
+      })
+      .catch(() => {
+        if (!ctrl.signal.aborted) setTrVerdict(null);
+      });
+    return () => ctrl.abort();
+  }, [project, ipdDetail, checklist.gateNodeKey]);
+
+  const tabGlide = useHorizontalGlide(
+    `${projectId}:${activeTab}`,
+    '.rd-pd-tab-btn[aria-selected="true"]',
+  );
+
+  const isStepExpanded = useCallback(
+    (stepId: string, stepState: 'done' | 'active' | 'pending', index: number, hasActive: boolean) => {
+      if (Object.prototype.hasOwnProperty.call(expandedSteps, stepId)) {
+        return Boolean(expandedSteps[stepId]);
+      }
+      if (stepState === 'active') return true;
+      if (stepState === 'done') return false;
+      return !hasActive && index === 0;
+    },
+    [expandedSteps],
+  );
+
+  const handleToggleStep = useCallback(
+    (stepId: string, currentlyExpanded: boolean) => {
+      setExpandedSteps((prev) => ({ ...prev, [stepId]: !currentlyExpanded }));
+    },
+    [],
+  );
+
+  const handleToggleChecklistItem = useCallback(
+    async (item: StageChecklistItem) => {
+      const node = ipdDetail?.nodes.find(n => n.nodeKey === item.nodeKey);
+      if (isReadOnly || !project || !node || !item.backedByCriterion || togglingId || sendingFeishu) return;
+      const nextChecked = !item.checked;
+      setTogglingId(item.id);
+      setFeishuError(null);
+      setFeishuReceipt(null);
+      try {
+        await toggleIpdPreReview({
+          projectId: project.id,
+          nodeKey: item.nodeKey,
+          itemKey: item.itemKey,
+          expectedLockVersion: node.lockVersion,
+          isChecked: nextChecked,
+          verdict: nextChecked ? 'pass' : 'fail',
+        });
+        await loadProjectDetailData();
+        await onDataChanged?.();
+      } catch (err) {
+        onToast?.(errorText(err, '更新评审清单状态失败'));
+      } finally {
+        setTogglingId(null);
+      }
+    },
+    [isReadOnly, project, ipdDetail, togglingId, sendingFeishu, loadProjectDetailData, onDataChanged, onToast],
+  );
+
+  const handleLaunchFeishuReview = useCallback(async () => {
+    if (isReadOnly || !project || !checklist.canLaunchFeishu || !!togglingId || sendingFeishu) return;
+    setSendingFeishu(true);
+    setFeishuReceipt(null);
+    setFeishuError(null);
+    try {
+      const receipt = await sendIpdFeishuCard({
+        projectId: project.id,
+        nodeKey: checklist.gateNodeKey,
+        cardKind: 'tr_review',
+        expectedLockVersion: checklist.gateNodeLockVersion,
+        targetRole: checklist.gateOwnerRole,
+        dryRun: true,
+      });
+      setFeishuReceipt(receipt);
+      onToast?.(`${activeStageMeta.shortLabel} 飞书评审预演完成，未发送消息`);
+    } catch (err) {
+      const msg = errorText(err, '发起飞书评审失败');
+      setFeishuError(msg);
+      onToast?.(msg);
+    } finally {
+      setSendingFeishu(false);
+    }
+  }, [
+    isReadOnly,
+    project,
+    togglingId,
+    checklist.canLaunchFeishu,
+    checklist.gateNodeKey,
+    checklist.gateNodeLockVersion,
+    checklist.gateOwnerRole,
+    sendingFeishu,
+    activeStageMeta.shortLabel,
+    onToast,
+  ]);
+
+  const selectedNode = useMemo(
+    () => (selectedNodeKey ? workflowNodes.find((n) => n.k === selectedNodeKey) ?? null : null),
+    [selectedNodeKey, workflowNodes],
+  );
+  const selectedNodeDetail = useMemo(
+    () =>
+      selectedNodeKey && ipdDetail
+        ? ipdDetail.nodes.find((n) => n.nodeKey === selectedNodeKey) ?? null
+        : null,
+    [selectedNodeKey, ipdDetail],
+  );
+
+  if (!project) {
+    return (
+      <section className="rd-pd" data-project-detail-page="not-found">
+        <header className="rd-pd-topbar">
+          <div className="rd-pd-topbar-left">
+            <button type="button" className="rd-pd-back-btn" onClick={onBack}>
+              <ChevronLeft size={14} aria-hidden="true" />
+              <span>研发项目</span>
+            </button>
+          </div>
+        </header>
+        <div className="rd-pd-subview-pad">
+          <div className="rd-pd-empty" role="status">
+            未找到编号为 {projectId} 的研发项目，请返回项目列表重新选择。
+          </div>
+        </div>
+      </section>
+    );
+  }
+
+  const pdtManager =
+    roadmapItem?.owner ||
+    ipdDetail?.project.lpdtRoleCode ||
+    workflowNodes.find((n) => /项目经理|LPDT|PDT/i.test(n.rl) && n.ow.length > 0)?.ow.join('、') ||
+    '待分配';
+  const linkedPartCode = ipdDetail?.project.planningProductCode?.trim() || undefined;
+  const releaseDate = roadmapItem?.rel || project.rel || ipdDetail?.project.plannedReleaseDate || '待排期';
+
+  const progressRatio =
+    checklist.totalCount > 0 ? checklist.passedCount / checklist.totalCount : 0;
+  const strokeOffset = GAUGE_CIRCUMFERENCE * (1 - progressRatio);
+  const hasActiveStep = stageSteps.some((s) => s.state === 'active');
+
+  const projectOptions = snapshot.projects
+    .filter((p) => !p.tst || p.id === project.id)
+    .map((p) => ({ value: p.id, label: p.n }));
+  const singleProjectOption = [{ projectId: project.id, projectName: project.n }];
+
+  const renderNodeStatusIcon = (node: WorkflowNode) => {
+    if (node.s === 'finished') {
+      return <CheckCircle2 size={15} aria-hidden="true" style={{ color: 'var(--rd-pd-emerald)' }} />;
+    }
+    if (node.dl > 0) {
+      return <AlertCircle size={15} aria-hidden="true" style={{ color: 'var(--destructive)' }} />;
+    }
+    if (node.s === 'doing') {
+      return <Clock size={15} aria-hidden="true" style={{ color: 'var(--primary)' }} />;
+    }
+    return <Clock size={15} aria-hidden="true" style={{ color: 'var(--muted-foreground)' }} />;
+  };
+
+  const renderNodeStatusText = (node: WorkflowNode) => {
+    if (node.s === 'finished') return { label: '已完成', tone: 'ok' as const };
+    if (node.dl > 0) return { label: `延期 ${node.dl} 天`, tone: 'danger' as const };
+    if (node.s === 'doing') return { label: '进行中', tone: 'active' as const };
+    return { label: '未开始', tone: 'quiet' as const };
+  };
+
+  const renderChecklistGroup = (title: string, items: StageChecklistItem[], isVetoGroup: boolean) => {
+    if (items.length === 0) return null;
+    return (
+      <div className="rd-pd-check-group" data-checklist-group={isVetoGroup ? 'veto' : 'regular'}>
+        <div className="rd-pd-check-group-title">
+          <span>{title}</span>
+          <span>
+            {items.filter((i) => i.checked).length}/{items.length}
+          </span>
+        </div>
+        {items.map((item) => {
+          const vetoBlocked = item.isVeto && !item.checked;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              role="checkbox"
+              aria-checked={item.checked}
+              disabled={isReadOnly || !item.backedByCriterion || !!togglingId || sendingFeishu}
+              className="rd-pd-check-item"
+              data-checklist-item={item.itemKey}
+              data-checked={item.checked ? 'true' : 'false'}
+              data-veto={item.isVeto ? 'true' : 'false'}
+              data-veto-blocked={vetoBlocked ? 'true' : 'false'}
+              onClick={() => void handleToggleChecklistItem(item)}
+            >
+              <span className="rd-pd-check-box" aria-hidden="true">
+                {item.checked && <Check size={12} strokeWidth={2.5} />}
+              </span>
+              <span className="rd-pd-check-content">
+                <span className="rd-pd-check-title">{item.title}</span>
+                <span className="rd-pd-check-note">{item.note}</span>
+              </span>
+              {vetoBlocked && (
+                <span className="rd-pd-veto-tag">阻断</span>
+              )}
+            </button>
+          );
+        })}
+      </div>
+    );
+  };
+
+  return (
+    <section
+      className="rd-pd"
+      data-project-detail-page={project.id}
+      data-project-source={isNative ? 'native' : 'meegle'}
+    >
+      {/* 48px Single-Layer In-Page Topbar */}
+      <header className="rd-pd-topbar">
+        <div className="rd-pd-topbar-left">
+          <button
+            type="button"
+            className="rd-pd-back-btn"
+            data-project-back="true"
+            onClick={onBack}
+          >
+            <ChevronLeft size={14} aria-hidden="true" />
+            <span>研发项目</span>
+          </button>
+          <span className="rd-pd-divider-v" aria-hidden="true" />
+          <div className="rd-pd-switcher">
+            <RdSelect
+              aria-label="快速切换研发项目"
+              value={project.id}
+              onValueChange={(nextId) => {
+                if (nextId && nextId !== project.id) onSwitchProject(nextId);
+              }}
+              options={projectOptions}
+            />
+          </div>
+        </div>
+        <div className="rd-pd-topbar-right">
+          {!isReadOnly && (
+            <Button
+              size="sm"
+              className="rd-pd-press"
+              data-project-create-task="true"
+              onClick={() => { setActiveTab('wbs'); setCreateRequest(n => n + 1); }}
+            >
+              <Plus size={14} aria-hidden="true" />
+              <span>新建任务</span>
+            </Button>
+          )}
+        </div>
+      </header>
+
+      {/* Compact Project Header */}
+      <div className="rd-pd-header">
+        <div className="rd-pd-header-main">
+          <div className="rd-pd-title-row">
+            <h1 className="rd-pd-title">{project.n}</h1>
+            <span
+              className="rd-pd-source-pill"
+              data-project-source={isNative ? 'native' : 'meegle'}
+            >
+              {isNative ? (
+                <ShieldCheck size={12} aria-hidden="true" />
+              ) : (
+                <Lock size={12} aria-hidden="true" />
+              )}
+              <span>{isNative ? '原生项目' : '飞书存量只读'}</span>
+            </span>
+          </div>
+          <div className="rd-pd-meta-line">
+            <span className="rd-pd-meta-item">
+              <AtSign size={13} aria-hidden="true" />
+              <span>PDT 经理</span>
+              <strong>{pdtManager}</strong>
+            </span>
+            <span className="rd-pd-meta-item">
+              <Layers size={13} aria-hidden="true" />
+              <span>关联料号</span>
+              <strong>{linkedPartCode ?? '待关联'}</strong>
+            </span>
+            <span className="rd-pd-meta-item">
+              <Calendar size={13} aria-hidden="true" />
+              <span>计划发布日</span>
+              <strong>{releaseDate}</strong>
+            </span>
+          </div>
+        </div>
+
+        <div className="rd-pd-kpis">
+          <div className="rd-pd-kpi" data-kpi="critical-defects">
+            <span className="rd-pd-kpi-label">未结严重缺陷</span>
+            <span className="rd-pd-kpi-value" title={criticalOpenCount === null ? '缺陷数据加载失败' : undefined}
+              data-danger={(criticalOpenCount ?? 0) > 0 ? 'true' : 'false'}>
+              {criticalOpenCount ?? '—'}
+            </span>
+          </div>
+          <div className="rd-pd-kpi" data-kpi="total-hours">
+            <span className="rd-pd-kpi-label">{hoursScope === 'self' ? '本人累计工时' : '累计工时'}</span>
+            <span className="rd-pd-kpi-value" title={totalHours === null ? '工时数据加载失败' : undefined}>
+              {totalHours == null ? '—' : `${totalHours} h`}
+            </span>
+          </div>
+        </div>
+      </div>
+
+      {/* 6-Stage Continuous Progress Ruler */}
+      <div className="rd-pd-ruler-wrap">
+        <div className="rd-pd-ruler" role="group" aria-label="IPD 6阶段推进标尺">
+          {PROJECT_DETAIL_STAGES.map((stage, idx) => {
+            const stageState =
+              idx < currentStageIndex
+                ? 'done'
+                : idx === currentStageIndex
+                  ? 'current'
+                  : 'upcoming';
+            const connectorState =
+              idx < currentStageIndex
+                ? 'done'
+                : idx === currentStageIndex
+                  ? 'probing'
+                  : 'upcoming';
+            const isSelected = stage.key === activeStageMeta.key;
+            return (
+              <div className="rd-pd-stage-cell" key={stage.key}>
+                {idx < PROJECT_DETAIL_STAGES.length - 1 && (
+                  <span
+                    className="rd-pd-stage-connector"
+                    data-state={connectorState}
+                    aria-hidden="true"
+                  />
+                )}
+                <button
+                  type="button"
+                  className="rd-pd-stage-btn"
+                  disabled={sendingFeishu || !!togglingId}
+                  data-stage-key={stage.key}
+                  data-stage-state={stageState}
+                  data-selected={isSelected ? 'true' : 'false'}
+                  aria-pressed={isSelected}
+                  onClick={() => {
+                    setSelectedStageKey(stage.key);
+                    setGateKey(undefined);
+                    setFeishuReceipt(null);
+                    setFeishuError(null);
+                  }}
+                >
+                  <span className="rd-pd-stage-node" aria-hidden="true">
+                    {stageState === 'done' ? <Check size={13} strokeWidth={2.5} /> : idx + 1}
+                  </span>
+                  <span className="rd-pd-stage-label">{stage.label}</span>
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* 5 Project-Specific Tabs with Sliding Indicator */}
+      <div
+        className="rd-pd-tabs-bar"
+        role="tablist"
+        aria-label="研发项目详情页签"
+        ref={tabGlide.containerRef}
+      >
+        {PROJECT_DETAIL_TABS.map((tab) => {
+          const selected = activeTab === tab.key;
+          return (
+            <button
+              key={tab.key}
+              type="button"
+              role="tab"
+              aria-selected={selected}
+              data-project-tab={tab.key}
+              className="rd-pd-tab-btn"
+              onClick={() => { setActiveTab(tab.key); if (tab.key !== 'wbs') setCreateRequest(0); }}
+            >
+              {tab.label}
+            </button>
+          );
+        })}
+        {tabGlide.rect.ready && (
+          <span
+            className="rd-pd-tab-indicator"
+            aria-hidden="true"
+            style={{
+              width: tabGlide.rect.width,
+              transform: `translate3d(${tabGlide.rect.left}px, 0, 0)`,
+            }}
+          />
+        )}
+      </div>
+
+      {/* Tab Content Area */}
+      <div className="rd-pd-panel" key={activeTab} role="tabpanel" aria-label={PROJECT_DETAIL_TABS.find((t) => t.key === activeTab)?.label}>
+        {activeTab === 'review' && initialAi && (
+          <div className="rd-pd-subview-pad">
+            <AiPrereviewPanel lockedProjectId={project.id} readOnly={isReadOnly} apiClient={apiClient} onToast={onToast} />
+          </div>
+        )}
+        {activeTab === 'review' && (
+          <div className="rd-pd-cockpit">
+            {/* Left Column: Vertical Sequential Flow */}
+            <div className="rd-pd-flow-col">
+              <div className="rd-pd-flow-head">
+                <div>
+                  <h2 className="rd-pd-section-title">
+                    {activeStageMeta.label} · 顺序推进流
+                  </h2>
+                  <span className="rd-pd-section-sub">
+                    点击任务行查看明细与 @同事 协同评论
+                  </span>
+                </div>
+                <span className="rd-pd-section-sub">
+                  共 {stageSteps.reduce((acc, s) => acc + s.totalCount, 0)} 项节点
+                </span>
+              </div>
+
+              {stageSteps.length === 0 ? (
+                <div className="rd-pd-empty">
+                  当前「{activeStageMeta.label}」阶段暂无流程节点记录。
+                </div>
+              ) : (
+                <div className="rd-pd-steps">
+                  {stageSteps.map((step, idx) => {
+                    const expanded = isStepExpanded(step.id, step.state, idx, hasActiveStep);
+                    return (
+                      <div
+                        key={step.id}
+                        className="rd-pd-step"
+                        data-step-id={step.id}
+                        data-step-state={step.state}
+                      >
+                        <div className="rd-pd-step-rail" aria-hidden="true">
+                          <span className="rd-pd-step-badge">
+                            {step.state === 'done' ? <Check size={12} strokeWidth={2.5} /> : step.order}
+                          </span>
+                          {idx < stageSteps.length - 1 && <span className="rd-pd-step-line" />}
+                        </div>
+
+                        <div className="rd-pd-step-card">
+                          <button
+                            type="button"
+                            className="rd-pd-step-header"
+                            aria-expanded={expanded}
+                            data-step-toggle={step.id}
+                            onClick={() => handleToggleStep(step.id, expanded)}
+                          >
+                            <span className="rd-pd-step-header-left">
+                              {expanded ? (
+                                <ChevronDown size={15} aria-hidden="true" />
+                              ) : (
+                                <ChevronRight size={15} aria-hidden="true" />
+                              )}
+                              <span className="rd-pd-step-title">{step.title}</span>
+                            </span>
+                            <span className="rd-pd-step-summary">
+                              已完成 {step.doneCount}/{step.totalCount}
+                            </span>
+                          </button>
+
+                          <div className="rd-pd-collapse" aria-hidden={!expanded} data-expanded={expanded ? 'true' : 'false'}>
+                            <div className="rd-pd-collapse-inner">
+                              <div className="rd-pd-task-list">
+                                {step.nodes.map((node) => {
+                                  const ownerText = node.ow[0] || node.rl || '待分配';
+                                  const statusText = renderNodeStatusText(node);
+                                  return (
+                                    <button
+                                      key={node.k}
+                                      type="button"
+                                      className="rd-pd-task-row"
+                                      data-task-node={node.k}
+                                      tabIndex={expanded ? 0 : -1}
+                                      onClick={() => { setSelectedNodeKey(node.k); setSheetOpen(true); }}
+                                    >
+                                      {renderNodeStatusIcon(node)}
+                                      <span className="rd-pd-task-name">{node.n}</span>
+                                      <span className="rd-pd-owner">
+                                        <span className="rd-pd-avatar" aria-hidden="true">
+                                          {ownerInitial(ownerText)}
+                                        </span>
+                                        <span>{ownerText}</span>
+                                      </span>
+                                      <span className="rd-pd-due">{node.ef || '待排期'}</span>
+                                      <span className="rd-pd-status-text" data-tone={statusText.tone}>
+                                        {statusText.label}
+                                      </span>
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* Right Column: Stage Review Checklist */}
+            <aside className="rd-pd-checklist-col" aria-label={`${activeStageMeta.shortLabel} 评审清单`}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                <h2 className="rd-pd-section-title" data-checklist-heading="true">
+                  {activeStageMeta.shortLabel} 评审清单
+                </h2>
+                <span className="rd-pd-section-sub">
+                  {checklist.passedCount}/{checklist.totalCount} 通过
+                </span>
+              </div>
+
+              {checklist.gates.length > 1 && (
+                <div role="group" aria-label="评审关口" className="rd-pd-gates">
+                  {checklist.gates.map(gate => (
+                    <Button key={gate.key} size="sm" variant={checklist.gateNodeKey === gate.key ? 'secondary' : 'outline'}
+                      aria-pressed={checklist.gateNodeKey === gate.key} data-review-gate={gate.key}
+                      disabled={sendingFeishu || !!togglingId}
+                      onClick={() => {
+                        setGateKey(gate.key);
+                        setFeishuReceipt(null);
+                        setFeishuError(null);
+                      }}>
+                      {gate.name}
+                    </Button>
+                  ))}
+                </div>
+              )}
+              {checklist.totalCount === 0 ? (
+                <div className="rd-pd-empty">当前阶段暂无评审清单项</div>
+              ) : (
+                <div className="rd-pd-gauge-card">
+                  <svg className="rd-pd-gauge-svg" viewBox="0 0 56 56" aria-hidden="true">
+                    <circle className="rd-pd-gauge-track" cx="28" cy="28" r={GAUGE_RADIUS} />
+                    <circle
+                      className="rd-pd-gauge-fill"
+                      cx="28"
+                      cy="28"
+                      r={GAUGE_RADIUS}
+                      strokeDasharray={GAUGE_CIRCUMFERENCE}
+                      strokeDashoffset={strokeOffset}
+                      data-complete={checklist.allPassed ? 'true' : 'false'}
+                      data-blocked={checklist.vetoBlockedCount > 0 ? 'true' : 'false'}
+                    />
+                  </svg>
+                  <div className="rd-pd-gauge-text">
+                    <span className="rd-pd-gauge-ratio">
+                      {Math.round(progressRatio * 100)}% 准备度
+                    </span>
+                    <span
+                      className="rd-pd-verdict"
+                      data-state={
+                        checklist.vetoBlockedCount > 0
+                          ? 'blocked'
+                          : checklist.allPassed
+                            ? 'ready'
+                            : 'pending'
+                      }
+                    >
+                      {checklist.vetoBlockedCount > 0
+                        ? `存在 ${checklist.vetoBlockedCount} 项一票否决未通过，暂不可放行`
+                        : checklist.allPassed
+                          ? checklist.canLaunchFeishu && !isReadOnly ? '全部准出项已通过，可发起飞书评审' : '清单已通过'
+                          : `还差 ${checklist.totalCount - checklist.passedCount} 项常规交付件待确认`}
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              {isReadOnly && (
+                <div className="rd-pd-readonly-box" data-checklist-readonly="true">
+                  <Lock size={14} aria-hidden="true" style={{ flexShrink: 0, marginTop: 2 }} />
+                  <span>{isNative ? '当前账号仅可查看评审清单。' : '飞书存量只读同步：评审清单仅支持查看。'}</span>
+                </div>
+              )}
+
+              {renderChecklistGroup('一票否决', checklist.vetoItems, true)}
+              {renderChecklistGroup('常规交付件', checklist.regularItems, false)}
+
+              {!isReadOnly && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                  <button
+                    type="button"
+                    className="rd-pd-feishu-btn"
+                    data-launch-feishu-review="true"
+                    data-unlocked={checklist.canLaunchFeishu ? 'true' : 'false'}
+                    disabled={!checklist.canLaunchFeishu || !!togglingId || sendingFeishu}
+                    onClick={() => void handleLaunchFeishuReview()}
+                  >
+                    <Send size={14} aria-hidden="true" />
+                    <span>
+                      {sendingFeishu
+                        ? '正在发起飞书评审…'
+                        : `发起 ${activeStageMeta.shortLabel} 飞书评审`}
+                    </span>
+                  </button>
+
+                  {feishuError && (
+                    <div
+                      role="alert"
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 6,
+                        fontSize: 12,
+                        color: 'var(--destructive)',
+                      }}
+                    >
+                      <AlertTriangle size={14} aria-hidden="true" />
+                      <span>{feishuError}</span>
+                    </div>
+                  )}
+
+                  <div className="rd-pd-receipt-wrap" data-visible={Boolean(feishuReceipt)}>
+                    <div>
+                      {feishuReceipt && (
+                        <div className="rd-pd-receipt" data-feishu-receipt="true" role="status">
+                          <div style={{ fontWeight: 600, marginBottom: 4 }}>
+                            飞书评审预演回执（{feishuReceipt.deliveryMode ?? 'dry_run'}）
+                          </div>
+                          <div>消息编号：{feishuReceipt.messageId}</div>
+                          <div>审批角色：{checklist.gateOwnerRole}</div>
+                          <div>发起时间：{feishuReceipt.sentAt}</div>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              )}
+            </aside>
+          </div>
+        )}
+
+        {activeTab === 'wbs' && (
+          <div className="rd-pd-subview-pad" data-project-subview="wbs">
+            {!isNative && (
+              <div className="rd-pd-readonly-box" style={{ marginBottom: 14 }}>
+                <Lock size={14} aria-hidden="true" style={{ flexShrink: 0, marginTop: 2 }} />
+                <span>飞书存量只读项目：WBS 任务视图按当前项目自动过滤。</span>
+              </div>
+            )}
+            <TasksWbsView
+              readOnly={isReadOnly}
+              createRequest={createRequest}
+              projectId={project.id}
+              projectOptions={singleProjectOption}
+            />
+          </div>
+        )}
+
+        {activeTab === 'issues' && (
+          <div className="rd-pd-subview-pad" data-project-subview="issues">
+            <UnifiedIssuesView
+              readOnly={isReadOnly}
+              projectId={project.id}
+              projectOptions={singleProjectOption}
+            />
+          </div>
+        )}
+
+        {activeTab === 'bom' && (
+          <div className="rd-pd-subview-pad" data-project-subview="bom">
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+              <PlmTrReadinessCard
+                readOnly={isReadOnly}
+                projectId={project.id}
+                material={linkedPartCode}
+                onJumpPlm={(target) =>
+                  onNavigateToPlm({
+                    tab: target.tab,
+                    subTab: target.subTab,
+                    productId: target.productId,
+                  })
+                }
+              />
+              <PlmCrossLinkCard
+                readOnly={isReadOnly}
+                productId={linkedPartCode}
+                feishuProjId={project.id}
+                onNavigateToPlm={onNavigateToPlm}
+              />
+              <div className="rd-pd-empty">
+                当前项目（{project.n}）的 BOM 与受控图档{isReadOnly ? '仅供查看。' : '可在 PLM 模块中编辑。'}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {activeTab === 'timesheet' && (
+          <div className="rd-pd-subview-pad" data-project-subview="timesheet">
+            <TimesheetView
+              readOnly={isReadOnly}
+              fixedProjectId={project.id}
+              apiClient={apiClient}
+              projectOptions={singleProjectOption}
+              currentUserId={currentUser?.id}
+              isAdmin={currentUser?.isAdmin ?? false}
+            />
+          </div>
+        )}
+      </div>
+
+      {/* Right-Side Sheet Drawer for Node/Task Details & @Colleague Comments */}
+      <ProjectDetailNodeSheet
+        open={sheetOpen && Boolean(selectedNode)}
+        project={project}
+        node={selectedNode}
+        nodeDetail={selectedNodeDetail}
+        isReadOnly={isReadOnly}
+        onClose={() => setSheetOpen(false)}
+        onUpdated={async () => {
+          await loadProjectDetailData();
+          await onDataChanged?.();
+        }}
+        onToast={onToast}
+      />
+    </section>
+  );
+}

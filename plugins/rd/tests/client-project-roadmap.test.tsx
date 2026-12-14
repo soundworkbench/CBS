@@ -430,3 +430,34 @@ it('keeps ProjectSheet content strictly above its backdrop and shell chrome even
     rdStyle.remove();
   }
 });
+
+it('separates product line and shortens only generic review headers across presets', async () => {
+  const gates = ['概念', '计划', '开发', '验证', '发布', '验证', '验证'].map((st, index) => ({
+    ...gate, k: 'review-' + index, st, t: ['', '', '', '', '', 'PVT', 'DVT'][index]!,
+  }));
+  const props = viewProps();
+  const { container } = render(<ProjectsView {...props}
+    projects={[project, { ...project, id: 'other', ln: '', source: 'meegle' }]}
+    workflows={{ [project.id]: { ...workflows[project.id], nodes: gates } }} />);
+  const headers = () => Array.from(container.querySelectorAll('thead th'), th => th.textContent).slice(1);
+  const core = ['项目', '产品线', '负责人', '计划发布与延期'];
+  expect(headers()).toEqual([...core, '概念', '计划', '开发', '验证·DVT', '验证·PVT', '验证', '发布', '预审']);
+  const [first, second] = container.querySelectorAll('tbody tr');
+  expect(first!.children[1]!.textContent).toBe(project.n);
+  expect(first!.children[2]!.textContent).toBe(project.ln);
+  expect(second!.children[2]!.textContent).toBe('未分线');
+  expect(container.querySelector('tbody small, tbody [data-project-source]')).toBeNull();
+  fireEvent.click(first!.children[2]!);
+  expect(props.onClickProjectRow).toHaveBeenCalledExactlyOnceWith(project);
+  const openMenu = () => fireEvent.keyDown(screen.getByRole('button', { name: '显示列' }), { key: 'Enter' });
+  openMenu();
+  expect((await screen.findByRole('menuitemcheckbox', { name: '项目' })).getAttribute('aria-disabled')).toBe('true');
+  fireEvent.click(screen.getByRole('menuitemcheckbox', { name: '产品线' }));
+  expect(headers()).not.toContain('产品线');
+  expect(headers()[0]).toBe('项目');
+  fireEvent.click(screen.getByRole('menuitem', { name: '核心台账' }));
+  expect(headers()).toEqual([...core, '预审']);
+  openMenu();
+  fireEvent.click(await screen.findByRole('menuitem', { name: '全部列' }));
+  expect(headers()).toContain('验证·PVT');
+});

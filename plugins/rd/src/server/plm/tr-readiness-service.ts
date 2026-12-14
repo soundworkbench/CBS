@@ -10,7 +10,7 @@ import { RD_WORKBENCH_COLLECTIONS } from '../collections';
 import { getPlanningBundle } from '../planning-service';
 import { isPostgresDb, runPgSelect } from '../sap-plm-service';
 import { listBomBaselines } from './baseline-service';
-import { mapEcnRow, toIso, toPlain } from './common';
+import { loadSeedBomsMap, mapEcnRow, toIso, toPlain } from './common';
 import { computeCertExpiryState, listComplianceCerts } from './compliance-service';
 import { listQualityIssues } from './quality-service';
 
@@ -22,18 +22,43 @@ export async function getTrReadiness(
   nowMs = Date.now(),
 ): Promise<PlmTrReadinessResponse> {
   const projectId = (options.projectId ?? '').trim();
-  const material = (options.material ?? '').trim();
+  const [bomMap, project] = projectId ? await Promise.all([
+    loadSeedBomsMap(db),
+    db.getCollection('rd_projects')?.model.findOne({
+      where: { work_item_id: projectId }, attributes: ['planning_product_code'],
+    }),
+  ]) : [null, null];
+  const boms = Object.values(bomMap ?? {});
+  const linkedBoms = boms.filter(b => b.feishuProjId === projectId);
+  const planningCode = project ? String(toPlain(project).planning_product_code ?? '').trim() : '';
+  const requested = options.material?.trim() ?? '';
+  const conflictingLink = boms.some(b => b.id === requested && b.feishuProjId && b.feishuProjId !== projectId);
+  const material = linkedBoms[0]?.rows[0]?.sap || (conflictingLink ? '' : requested);
+  const needsMaterial = Boolean(projectId && !material);
 
-  const [baselinesRes, ecnsRaw, cadRowsRaw, issuesRes, certsRes] = await Promise.all([
-    listBomBaselines(db, material ? { material } : projectId ? { productId: projectId } : {}),
+  const [baselinesRes, ecnsRaw, cadRowsRaw, issuesRes, certsRes, headers] = await Promise.all([
+    listBomBaselines(db),
     db.getCollection('rd_plm_ecns')!.model.findAll(),
-    db.getCollection('rd_plm_cad_files')!.model.findAll(),
+    needsMaterial ? [] : db.getCollection('rd_plm_cad_files')!.model.findAll(),
     listQualityIssues(db, {}),
-    listComplianceCerts(db, material ? { material } : {}, nowMs),
+    needsMaterial ? { items: [] } : listComplianceCerts(db, material ? { material } : {}, nowMs),
+    planningCode && !linkedBoms.length
+      ? db.getCollection('rd_plm_bom_headers')?.model.findAll({
+          where: { material: planningCode }, attributes: ['bom_key'],
+        })
+      : [],
   ]);
 
   // 1. BOM Baseline Frozen
-  const baselineCount = baselinesRes.items.length;
+  const sapBomIds = new Set(headers?.map(row => String(toPlain(row).bom_key ?? '')).filter(Boolean));
+  const baselines = baselinesRes.items.filter(b => {
+    if (!projectId) return !material || b.material === material;
+    // Product IDs and project work item IDs belong to different namespaces.
+    const owners = [b.projectId, bomMap?.[b.productId]?.feishuProjId, bomMap?.[b.bomKey]?.feishuProjId].filter(Boolean);
+    if (owners.length) return owners.every(owner => owner === projectId);
+    return !linkedBoms.length && Boolean(planningCode) && (b.productId === planningCode || sapBomIds.has(b.productId));
+  });
+  const baselineCount = baselines.length;
   const bomCheck: PlmTrReadinessCheckItem = {
     key: 'bomBaselineFrozen',
     label: 'EBOM 阶段基线已冻结',
@@ -41,7 +66,7 @@ export async function getTrReadiness(
     count: baselineCount,
     detail:
       baselineCount > 0
-        ? `已冻结 ${baselineCount} 份受控基线（最新：${baselinesRes.items[0]?.baselineNo} · ${baselinesRes.items[0]?.stageTag}）`
+        ? `已冻结 ${baselineCount} 份受控基线（最新：${baselines[0]?.baselineNo} · ${baselines[0]?.stageTag}）`
         : '尚未冻结当前阶段 BOM 基线，请在「物料与 EBOM」冻结 EVT/DVT/PVT 基线',
     jumpTab: 'plm',
     jumpSubTab: 'bom',
@@ -53,9 +78,8 @@ export async function getTrReadiness(
     const isOpen = e.status === '草稿' || e.status === '评审中' || e.status === '待推 SAP';
     if (!isOpen) return false;
     if (!projectId && !material) return true;
-    const matchProj = projectId && (e.feishuProjId === projectId || e.feishuLink.includes(projectId));
-    const matchMat = material && e.changes.some((c) => c.sap === material);
-    return Boolean(matchProj || matchMat);
+    if (projectId && e.feishuProjId) return e.feishuProjId === projectId;
+    return Boolean(material && e.changes.some(c => c.sap === material));
   });
   const ecnCheck: PlmTrReadinessCheckItem = {
     key: 'openEcnsCleared',
@@ -72,7 +96,7 @@ export async function getTrReadiness(
 
   // 3. CAD Locks Cleared
   const checkedOutCads = cadRowsRaw
-    .map(toPlain)
+    .map(row => toPlain(row))
     .filter((f) => {
       if (f.lock_state !== 'checked_out') return false;
       if (material && String(f.sap_code) !== material) return false;
@@ -96,9 +120,8 @@ export async function getTrReadiness(
     if (i.status === 'closed') return false;
     if (i.severity !== 'S0致命' && i.severity !== 'S1严重') return false;
     if (!projectId && !material) return true;
-    const matchProj = projectId && i.projectWorkItemId === projectId;
-    const matchMat = material && i.material === material;
-    return Boolean(matchProj || matchMat);
+    if (projectId && i.projectWorkItemId) return i.projectWorkItemId === projectId;
+    return Boolean(material && i.material === material);
   });
   const defectCheck: PlmTrReadinessCheckItem = {
     key: 'criticalDefectsCleared',
@@ -136,9 +159,9 @@ export async function getTrReadiness(
   const checks: PlmTrReadinessCheckItem[] = [
     bomCheck,
     ecnCheck,
-    cadCheck,
+    ...(needsMaterial ? [] : [cadCheck]),
     defectCheck,
-    certCheck,
+    ...(needsMaterial ? [] : [certCheck]),
   ];
   const passedCount = checks.filter((c) => c.status === 'pass').length;
   const overallStatus: PlmTrReadinessStatus = checks.some((c) => c.status === 'fail')

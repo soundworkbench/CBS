@@ -1,5 +1,6 @@
 import type { OpenProject } from './projectModel';
-import { toast, WorkbenchPageShell, Alert } from '@soundworkbench/workbench-kit/patterns';
+import { Alert, Skeleton, toast, WorkbenchPageShell } from '@soundworkbench/workbench-kit/patterns';
+import type { ProjectsListFilterState } from './ProjectsView';
 import { canceled, errorText } from '../api/feedback';
 import { confirmedViewer, ViewerContext, useShellViewer } from '../viewer';
 import { OverlayHostContext } from '../ui/Overlay';
@@ -47,6 +48,7 @@ const PlmView = deferPanel(() => import('../plm/PlmView').then(m => m.PlmView));
 const OverviewView = deferPanel(() => import('./OverviewView').then(m => m.OverviewView));
 const CbbShelfView = deferPanel(() => import('./CbbShelfView').then(m => m.CbbShelfView));
 const InsightsView = deferPanel(() => import('./InsightsView').then(m => m.InsightsView));
+const ProjectDetailPage = deferPanel(() => import('./ProjectDetailPage').then(m => m.ProjectDetailPage));
 
 const panels = {
   ...mainPanels, access: AccessControlPanel, gtm: GtmHubView, plm: PlmView,
@@ -56,6 +58,9 @@ const panels = {
 export function preloadRoute(path: string) {
   const route = readInitialRoute(undefined, { pathname: path, hash: '' });
   const panel = panels[route.nav].preload();
+  if (route.projectDetailId) {
+    return Promise.all([panel, ProjectDetailPage.preload()]);
+  }
   if (route.nav === 'insights' && route.queryParams?.tab === 'sunset') {
     return Promise.all([panel, import('./InsightsView').then(m => m.preloadSunset())]);
   }
@@ -138,6 +143,14 @@ function RdWorkbenchView({
   const [rmLevel, setRmLevel] = useState<'ALL' | '公司级'>('ALL');
   const [ovTpl, setOvTpl] = useState<'PDP' | 'ALL'>('ALL');
   const [ovShowTest, setOvShowTest] = useState<boolean>(false);
+  const [projectListFilters, setProjectListFilters] = useState<ProjectsListFilterState>({
+    query: '',
+    lines: [],
+    status: [],
+    stage: '',
+    savedId: null,
+  });
+  const [detailTarget, setDetailTarget] = useState<{ id: string; nodeKey?: string; ai: boolean }>();
   const [projectId, setProjectId] = useState<string>('7000538562');
   const [roleFilter, setRoleFilter] = useState<string>('ALL');
   const [createWizardOpen, setCreateWizardOpen] = useState<boolean>(false);
@@ -176,6 +189,9 @@ function RdWorkbenchView({
   const {
     nav,
     setNav,
+    projectDetailId,
+    openProjectDetail,
+    closeProjectDetail,
     projTab,
     setProjTab,
     flowMode,
@@ -286,11 +302,10 @@ function RdWorkbenchView({
     (pid: string) => {
       setProjectId(pid);
       setRoleFilter('ALL');
-      setNav('projects');
-      closeSheet(true);
-      setSheet({ type: 'roadmap', projectId: pid, tab: 'review' });
+      setDetailTarget(undefined);
+      openProjectDetail(pid);
     },
-    [closeSheet, setNav],
+    [openProjectDetail],
   );
 
   const handlePlmJumpToProductTree = useCallback(
@@ -306,9 +321,9 @@ function RdWorkbenchView({
   const handleClickProjectRow = useCallback<OpenProject>((project, tab = 'overview', nodeKey) => {
     if (!snapshot) return;
     setProjectId(project.id);
-    setImmediateClose(false);
-    setSheet({ type: 'roadmap', projectId: project.id, tab, nodeKey });
-  }, [snapshot]);
+    setDetailTarget({ id: project.id, nodeKey, ai: tab === 'ai' });
+    openProjectDetail(project.id);
+  }, [snapshot, openProjectDetail]);
 
   const openedProject = useRef<string | undefined>(undefined);
   useEffect(() => {
@@ -541,6 +556,37 @@ function RdWorkbenchView({
               />
             ) : nav === 'overview' ? (
               <OverviewView onToggleMobileNav={inInset ? undefined : handleToggleMobileNav} />
+            ) : nav === 'projects' && projectDetailId ? (
+              loadError && !snapshot ? (
+                <Alert variant="destructive" onRetry={loadData}>项目加载失败：{loadError}</Alert>
+              ) : snapshot ? (
+                <ProjectDetailPage
+                  key={projectDetailId}
+                  projectId={projectDetailId}
+                  snapshot={snapshot}
+                  apiClient={apiClient}
+                  currentUser={currentUser ?? (userId ? { id: userId, isAdmin: false } : null)}
+                  canWrite={capabilities.canWriteWorkbench}
+                  initialNodeKey={detailTarget?.id === projectDetailId ? detailTarget.nodeKey : undefined}
+                  initialAi={detailTarget?.id === projectDetailId && detailTarget.ai}
+                  onBack={() => {
+                    setDetailTarget(undefined);
+                    closeProjectDetail();
+                  }}
+                  onSwitchProject={(nextId) => {
+                    setProjectId(nextId);
+                    setDetailTarget(undefined);
+                    openProjectDetail(nextId);
+                  }}
+                  onNavigateToPlm={handleNavigateToPlm}
+                  onDataChanged={refreshSnapshotOnly}
+                  onToast={showToast}
+                />
+              ) : (
+                <section className="rd-overview-loading" aria-busy="true" aria-label="正在加载项目详情">
+                  <Skeleton /><Skeleton /><Skeleton />
+                </section>
+              )
             ) : (
               <DomainPage
                 onOpenCreateProject={capabilities.canWriteWorkbench ? () => setCreateWizardOpen(true) : undefined}
@@ -602,6 +648,8 @@ function RdWorkbenchView({
                   rmLevel={rmLevel}
                   ovTpl={ovTpl}
                   ovShowTest={ovShowTest}
+                  projectListFilters={projectListFilters}
+                  onProjectListFiltersChange={setProjectListFilters}
                   onChangeProjTab={(tab) => {
                     setProjTab(tab);
                     closeSheet(true);

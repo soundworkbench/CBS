@@ -32,6 +32,7 @@ export interface InitialRouteState {
   nav: NavKey;
   projTab: ProjectTab;
   flowMode: 'l2' | 'l3';
+  projectDetailId?: string;
   plmTab?: PlmTabKey;
   plmSubTab?: string;
   plmProductId?: string;
@@ -90,6 +91,16 @@ function parseHashRoute(hash: string): InitialRouteState | null {
   if (baseLower === '#workbox') return withQuery({ nav: 'workbox', projTab: 'list', flowMode: 'l2' });
   if (baseLower === '#insights') return withQuery({ nav: 'insights', projTab: 'list', flowMode: 'l2' });
   if (baseLower === '#projects') return withQuery({ nav: 'projects', projTab: 'list', flowMode: 'l2' });
+  if (baseLower.startsWith('#projects/')) {
+    const rawBase = hash.trim().split('?', 1)[0] ?? '';
+    const rawId = rawBase.slice('#projects/'.length).replace(/\/+$/, '');
+    if (rawId) {
+      let decodedId = rawId;
+      try { decodedId = decodeURIComponent(rawId); } catch { /* keep raw */ }
+      return withQuery({ nav: 'projects', projTab: 'list', flowMode: 'l2', projectDetailId: decodedId });
+    }
+    return withQuery({ nav: 'projects', projTab: 'list', flowMode: 'l2' });
+  }
   if (baseLower === '#list') return withQuery({ nav: 'projects', projTab: 'list', flowMode: 'l2' });
   if (baseLower === '#flow') return withQuery({ nav: 'projects', projTab: 'list', flowMode: 'l2' });
   if (baseLower === '#flow-l3') return withQuery({ nav: 'projects', projTab: 'list', flowMode: 'l3' });
@@ -274,8 +285,22 @@ export function readInitialRoute(
 
     const shellMatch = /^\/rd(?:\/([^?#]*))?$/i.exec(locationObj.pathname);
     if (shellMatch?.[1]) {
-      const segment = shellMatch[1].replace(/\/$/, '').toLowerCase();
+      const rawSegment = shellMatch[1].replace(/\/$/, '');
+      const segment = rawSegment.toLowerCase();
+      const rawParts = rawSegment.split('/');
       const [group, tab, extra] = segment.split('/');
+      if (group === 'ipd' && tab === 'projects' && extra) {
+        const rawProjectId = rawParts.slice(2).join('/');
+        let decodedId = rawProjectId;
+        try { decodedId = decodeURIComponent(rawProjectId); } catch { /* keep raw */ }
+        return {
+          nav: 'projects',
+          projTab: 'list',
+          flowMode: 'l2',
+          projectDetailId: decodedId,
+          ...(params.size > 0 ? { queryParams: Object.fromEntries(params.entries()) } : {}),
+        };
+      }
       if (tab && extra === undefined) {
         if (group === 'ipd' && (tab === 'projects' || tab === 'flow')) {
           const project = params.get('project');
@@ -329,6 +354,7 @@ export function useWorkbenchRouter(initialNav: NavKey | undefined, closeSheet: (
   const initialRoute = useMemo(() => readInitialRoute(initialNav), [initialNav]);
 
   const [nav, setNavState] = useState<NavKey>(initialRoute.nav);
+  const [projectDetailId, setProjectDetailId] = useState<string | undefined>(initialRoute.projectDetailId);
   const [gtmSubTab, setGtmSubTab] = useState<GtmSubTab>(initialRoute.gtmSubTab ?? 'gtm-launch');
   const [projTab, setProjTab] = useState<ProjectTab>(initialRoute.projTab);
   const [flowMode, setFlowMode] = useState<'l2' | 'l3'>(initialRoute.flowMode);
@@ -353,8 +379,54 @@ export function useWorkbenchRouter(initialNav: NavKey | undefined, closeSheet: (
   const setNav = useCallback((nextNav: NavKey) => {
     if (nextNav === 'flow') nextNav = 'projects';
     setNavState(nextNav);
+    setProjectDetailId(undefined);
     updateLocationHash(buildNavHash(nextNav));
   }, []);
+
+  const openProjectDetail = useCallback(
+    (nextProjectId: string) => {
+      const trimmed = nextProjectId.trim();
+      if (!trimmed) return;
+      setNavState('projects');
+      setProjectDetailId(trimmed);
+      setMobileNavOpen(false);
+      closeSheet(true);
+      if (typeof window !== 'undefined') {
+        try {
+          if (/^\/rd(?:\/|$)/i.test(window.location.pathname)) {
+            const nextPath = `/rd/ipd/projects/${encodeURIComponent(trimmed)}`;
+            if (window.location.pathname !== nextPath) {
+              window.history.pushState(window.history.state, '', nextPath);
+            }
+          } else {
+            updateLocationHash(`#projects/${encodeURIComponent(trimmed)}`, 'pushState');
+          }
+        } catch {
+          // ignore history restrictions
+        }
+      }
+    },
+    [closeSheet],
+  );
+
+  const closeProjectDetail = useCallback(() => {
+    setProjectDetailId(undefined);
+    setNavState('projects');
+    closeSheet(true);
+    if (typeof window !== 'undefined') {
+      try {
+        if (/^\/rd(?:\/|$)/i.test(window.location.pathname)) {
+          if (window.location.pathname !== '/rd/ipd/projects') {
+            window.history.pushState(window.history.state, '', '/rd/ipd/projects');
+          }
+        } else {
+          updateLocationHash('#projects', 'pushState');
+        }
+      } catch {
+        // ignore history restrictions
+      }
+    }
+  }, [closeSheet]);
 
   const syncRoute = useCallback(() => {
     if (typeof window === 'undefined') return;
@@ -364,9 +436,9 @@ export function useWorkbenchRouter(initialNav: NavKey | undefined, closeSheet: (
     closeSheet(true);
     setMobileNavOpen(false);
     setNavState(parsed.nav);
+    setProjectDetailId(parsed.projectDetailId);
     setRouteQuery(parsed.queryParams ?? {});
     if (parsed.nav === 'gtm') setGtmSubTab(parsed.gtmSubTab ?? 'gtm-launch');
-    if (parsed.nav === 'projects') setProjTab(parsed.projTab);
     if (parsed.nav === 'flow') setFlowMode(parsed.flowMode);
     if (parsed.nav === 'plm' && parsed.plmTab) {
       setPlmTarget({
@@ -422,6 +494,7 @@ export function useWorkbenchRouter(initialNav: NavKey | undefined, closeSheet: (
     (nextNav: NavKey) => {
       if (nextNav === 'flow') nextNav = 'projects';
       setNavState(nextNav);
+      setProjectDetailId(undefined);
       setMobileNavOpen(false);
       closeSheet(true);
       if (nextNav === 'plm') {
@@ -533,6 +606,7 @@ export function useWorkbenchRouter(initialNav: NavKey | undefined, closeSheet: (
 
   const handleBrandHome = useCallback(() => {
     setNavState('projects');
+    setProjectDetailId(undefined);
     setProjTab('list');
     setMobileNavOpen(false);
     closeSheet(true);
@@ -571,6 +645,9 @@ export function useWorkbenchRouter(initialNav: NavKey | undefined, closeSheet: (
   return {
     nav,
     setNav,
+    projectDetailId,
+    openProjectDetail,
+    closeProjectDetail,
     projTab,
     setProjTab,
     flowMode,

@@ -204,6 +204,7 @@ export interface PlmBomBaselineSnapshotRow {
 }
 
 export interface PlmBomBaseline {
+  projectId?: string;
   id: number;
   baselineNo: string;
   productId: string;

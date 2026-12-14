@@ -1,3 +1,4 @@
+import { reviewNodeCommentId } from '../src/shared/collab-ops/reviewNode';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { engineeringNotes } from './fixtures/engineering-notes';
 
@@ -106,6 +107,7 @@ function createInMemoryCollabDb(options: {
   const db: any = {
     sequelize: {
       getDialect: () => 'memory',
+      transaction: async (run: (tx: unknown) => Promise<unknown>) => run({ LOCK: { UPDATE: 'UPDATE' } }),
       query: vi.fn(async () => [[], 0]),
     },
     collection(def: any) {
@@ -125,6 +127,7 @@ function createInMemoryCollabDb(options: {
 
   registerCollabOpsCollections(db);
   for (const extra of [
+    'rd_projects',
     'rd_tasks',
     'rd_ipd_tasks',
     'rd_issues',
@@ -212,6 +215,7 @@ describe('Schema, DDL & Index Guardrails', () => {
     expect(statements.some((s) => s.includes('CREATE TABLE IF NOT EXISTS "rd_comments"'))).toBe(true);
     expect(statements.some((s) => s.includes('CREATE TABLE IF NOT EXISTS "rd_escalation_logs"'))).toBe(true);
     expect(statements.some((s) => s.includes('uq_rd_escal_dedupe_key'))).toBe(true);
+    expect(statements.join('\n')).toContain('ALTER TABLE IF EXISTS "rd_comments" ADD COLUMN IF NOT EXISTS "project_id"');
 
     // Non-postgres returns 0 safely
     const memDb = createInMemoryCollabDb();
@@ -370,6 +374,96 @@ describe('P0 Night-Mode Anti-Disturbance Feishu Dispatch Guard', () => {
 });
 
 describe('Comments Service, XSS/Length, Zero-PII & Retract ACL', () => {
+  it.each(['gate_tr5', 'gate_' + 'x'.repeat(76)])('keeps the same template key isolated across projects: %s', async node => {
+    const db = createInMemoryCollabDb();
+    const actor = { userId: '101', name: '工程师', roles: ['rd_member'] };
+    const projectId = 'project-' + 'a'.repeat(60);
+    db._rows('rd_projects').push(...[projectId, 'project-b'].map(work_item_id => ({ work_item_id, source: 'native' })));
+    const first = { entityType: 'review_node', entityId: reviewNodeCommentId(projectId, node) };
+    const second = { entityType: 'review_node', entityId: reviewNodeCommentId('project-b', node) };
+    const result = await createComment(db, { ...first, projectId, body: '内部意见' }, actor);
+    expect((await listComments(db, first)).items.map(item => item.body)).toEqual(['内部意见']);
+    expect((await listComments(db, second)).items).toEqual([]);
+    await expect(listComments(db, { ...first, entityId: node })).rejects.toMatchObject({ status: 400 });
+    await expect(createComment(db, { ...first, projectId: 'project-b', body: '错误归属' }, actor))
+      .rejects.toMatchObject({ status: 400 });
+    await expect(createComment(db, { ...second, projectId: 'project-b', parentCommentId: result.comment.id,
+      body: '跨项目回复' }, actor)).rejects.toThrow();
+  });
+
+  it('rejects review comments on a synchronized project before writing or notifying', async () => {
+    const db = createInMemoryCollabDb({ withRolesUsers: true });
+    db._rows('rd_projects').push({ work_item_id: 'P-1', source: 'meegle' });
+    db._rows('rolesUsers').push({ userId: 101, roleName: 'rd_member' });
+    const body = { projectId: 'P-1', entityType: 'review_node', entityId: reviewNodeCommentId('P-1', 'gate_tr5'),
+      body: '评审记录', source: 'native' };
+    const ctx = makeActionCtx({ db, user: { id: 101 }, body });
+    await createCollabOpsActions({ db } as any).commentsCreate(ctx as any, async () => {});
+    expect(ctx.status).toBe(409);
+    expect(ctx.body.code).toBe('PROJECT_READONLY_MEEGLE');
+    expect(db._rows('rd_comments')).toHaveLength(0);
+    expect(db._rows('rd_escalation_logs')).toHaveLength(0);
+  });
+
+  it.each(['gate_tr5', 'gate_' + 'x'.repeat(76)])('checks current project ownership for author and admin retraction of %s', async node => {
+    const db = createInMemoryCollabDb({ withRolesUsers: true });
+    const projectId = 'project-' + 'a'.repeat(60);
+    const project = { work_item_id: projectId, source: 'native' };
+    db._rows('rd_projects').push(project, { work_item_id: 'other', source: 'native' });
+    db._rows('rolesUsers').push({ userId: 101, roleName: 'rd_member' }, { userId: 102, roleName: 'admin' });
+    const author = { userId: '101', name: '工程师', roles: ['rd_member'] };
+    const input = { projectId, entityType: 'review_node', entityId: reviewNodeCommentId(projectId, node), body: '评审意见' };
+    const actions = createCollabOpsActions({ db });
+    const retract = async (id: number, userId: number) => {
+      const ctx = makeActionCtx({ db, user: { id: userId }, body: { id, projectId: 'other', source: 'native' } });
+      await actions.commentsDelete(ctx as any, async () => {});
+      return ctx;
+    };
+
+    const { comment } = await createComment(db, input, author);
+    const rows = db._rows('rd_comments');
+    expect(rows[0]?.project_id).toBe(projectId);
+    if (input.entityId.length <= 128) delete rows[0]!.project_id; // Previously stored composite key.
+    project.source = 'meegle';
+    for (const userId of [101, 102]) {
+      const ctx = await retract(comment.id, userId);
+      expect(ctx.status).toBe(409);
+      expect(ctx.body.code).toBe('PROJECT_READONLY_MEEGLE');
+      expect(rows[0]).toMatchObject({ is_deleted: false, body: input.body });
+    }
+
+    project.source = 'native';
+    for (const userId of [101, 102]) {
+      const id = userId === 101 ? comment.id : (await createComment(db, input, author)).comment.id;
+      const ctx = await retract(id, userId);
+      expect(ctx.status).toBe(200);
+      expect(ctx.body.data.retracted).toBe(true);
+      expect(rows).toContainEqual(expect.objectContaining({ id, is_deleted: true }));
+    }
+  });
+
+  it('blocks retraction when a legacy node comment lacks a verifiable project', async () => {
+    const db = createInMemoryCollabDb();
+    const actor = { userId: '101', name: '工程师', roles: ['admin'] };
+    const row = { id: 1, entity_type: 'review_node', entity_id: 'gate_tr5', is_deleted: false };
+    db._rows('rd_comments').push(row);
+    await expect(deleteComment(db, row.id, actor)).rejects.toMatchObject({ status: 409, code: 'INVALID_COMMENT_SCOPE' });
+    expect(db._rows('rd_comments')[0]?.is_deleted).toBe(false);
+  });
+
+  it('only offers active colleague ids and display names from the workbench directory', async () => {
+    const db = createInMemoryCollabDb({ withRolesUsers: true });
+    db.collection({ name: 'users', fields: [] });
+    db._rows('users').push({ id: 1 }, { id: 2, nickname: '工程师', employee_no: 'hidden' },
+      { id: 3, disabled: true }, { id: 4 });
+    db._rows('rolesUsers').push(...[1, 2, 3].map(userId => ({ userId, roleName: 'rd_member' })));
+    const ctx = makeActionCtx({ db, user: { id: 1 }, query: {
+      entityType: 'review_node', entityId: reviewNodeCommentId('project-a', 'gate_tr5'),
+    } });
+    await createCollabOpsActions({ db } as any).commentsList(ctx as any, async () => {});
+    expect(ctx.body.data.mentionCandidates).toEqual([{ userId: '2', displayName: '工程师' }]);
+  });
+
   it.each(engineeringNotes)('round-trips the exact engineering comment %j', async (body) => {
     const db = createInMemoryCollabDb();
     const target = { entityType: 'task', entityId: 'TASK-88' };

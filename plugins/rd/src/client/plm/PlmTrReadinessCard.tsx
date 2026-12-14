@@ -1,3 +1,4 @@
+import { ArrowRight } from 'lucide-react';
 import React from 'react';
 import { useEffect, useState } from 'react';
 import { fetchTrReadiness } from './plmApi.js';
@@ -8,6 +9,7 @@ import type {
 
 export interface PlmTrReadinessCardProps {
   projectId: string;
+  readOnly?: boolean;
   material?: string;
   onJumpPlm?: (target: { tab: string; subTab?: string; productId?: string }) => void;
 }
@@ -20,6 +22,7 @@ function getStatusDotClass(status: PlmTrReadinessCheckItem['status']): string {
 
 export function PlmTrReadinessCard({
   projectId,
+  readOnly,
   material,
   onJumpPlm,
 }: PlmTrReadinessCardProps) {
@@ -29,6 +32,7 @@ export function PlmTrReadinessCard({
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
+    setData(null);
     fetchTrReadiness({ projectId, material })
       .then((res) => {
         if (!cancelled) setData(res);
@@ -67,7 +71,7 @@ export function PlmTrReadinessCard({
   return (
     <div className="plm-tr-card" data-plm-tr-readiness={data.material || projectId}>
       <div className="plm-tr-head">
-        <span className="plm-crosslink-title">PLM 齐套核验（5 项核验）</span>
+        <span className="plm-crosslink-title">PLM 齐套核验（{data.totalCount} 项核验）</span>
         <span className={overallBadge.cls}>
           <i className="cs-dot" />
           {overallBadge.text}
@@ -80,6 +84,7 @@ export function PlmTrReadinessCard({
             key={chk.key}
             type="button"
             className="plm-tr-row"
+            disabled={readOnly}
             title={chk.detail}
             onClick={() =>
               onJumpPlm?.({
@@ -94,7 +99,7 @@ export function PlmTrReadinessCard({
                 <i className={getStatusDotClass(chk.status)} />
                 <span className="plm-tr-label">{chk.label}</span>
               </span>
-              <span className="plm-tr-arrow" aria-hidden="true">→</span>
+              {!readOnly && <ArrowRight className="plm-tr-arrow" size={14} aria-hidden="true" />}
             </span>
             <span className="plm-tr-detail">{chk.detail}</span>
           </button>

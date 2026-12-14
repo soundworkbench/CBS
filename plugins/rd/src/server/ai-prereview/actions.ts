@@ -39,6 +39,7 @@ import {
 } from './errors';
 import {
   CANONICAL_NINE_VETOS,
+  assertPrereviewWritable,
   loadProjectOptions,
   normalizeRunRecord,
   parseAndValidateRunInput,
@@ -248,6 +249,7 @@ export function createAiPrereviewActions(
         // 1. Validate schema & resolve unique canonical project BEFORE single-flight/cache keying
         const parsed = parseAndValidateRunInput(rawInput);
         const project = await resolveTargetProject(db, parsed.project_id, parsed.project_code);
+        assertPrereviewWritable(project);
 
         const now = Date.now();
         pruneReplayCache(now);
@@ -342,7 +344,7 @@ export function createAiPrereviewActions(
             offset,
           }),
           countTableRows(db, 'rd_ai_prereview_runs', where),
-          loadProjectOptions(db, 100),
+          loadProjectOptions(db, 100, filterProjectCode?.trim()),
         ]);
 
         const projectNameByCode = new Map(projects.map((p) => [p.project_code, p.name]));
@@ -382,6 +384,7 @@ export function createAiPrereviewActions(
         const where: Record<string, unknown> = {};
         if (runId !== null) {
           where.id = runId;
+          if (projectCode) where.project_code = projectCode.trim();
         } else if (projectId || projectCode) {
           if (projectId) {
             const parsedPid = parseSafeBigIntId(projectId);

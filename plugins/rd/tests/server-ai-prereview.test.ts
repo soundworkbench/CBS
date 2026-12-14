@@ -458,6 +458,34 @@ describe('P0 Regressions — Stage/Node Veto Provenance & Per-Item Template Deli
 });
 
 describe('P1 & P2 Regressions — Snapshot Name, Real PLM Linkages, Dual-ID Conflict, Zero PII & Legacy Brief Sanitization', () => {
+  it('scopes history and briefs and rejects synchronized projects before replay or persistence', async () => {
+    const tables = makeReadySeedTables();
+    const projectCode = tables.rd_projects[0]!.work_item_id;
+    tables.rd_projects.push({ ...tables.rd_projects[0]!, id: 102, work_item_id: 'P-2', source: 'meegle' });
+    const db = createMockDb({ userRoles: [{ userId: 20, roleName: 'PMO' }], seedTables: tables });
+    const actions = createAiPrereviewActions(db);
+    const user = { id: 20 };
+    const run = async (project_code: string) => {
+      const ctx = makeCtx({ db, user, body: { project_code, stage_code: 'TR5', idempotency_key: 'scope-case' } });
+      await actions.aiPrereviewRun(ctx, async () => {});
+      return ctx;
+    };
+    const created = await run(projectCode);
+    expect(created.status).toBe(201);
+    const query = { project_code: 'P-2' };
+    const history = makeCtx({ db, user, query });
+    await actions.aiPrereviewHistoryList(history, async () => {});
+    expect(history.body.data.rows).toHaveLength(0);
+    expect(history.body.data.projects.map((p: any) => p.project_code)).toEqual(['P-2']);
+    const brief = makeCtx({ db, user, query: { ...query, run_id: String(created.body.data.run.id) } });
+    await actions.aiPrereviewBriefGet(brief, async () => {});
+    expect(brief.status).toBe(404);
+    expect((await run('P-2')).status).toBe(409);
+    db._tables.get('rd_projects')![0]!.source = 'meegle';
+    expect((await run(projectCode)).status).toBe(409);
+    expect(db._tables.get('rd_ai_prereview_runs')).toHaveLength(1);
+  });
+
   it('preserves historical snapshot project name after live rename, omits actor_user_id, blocks free-text PII, and sanitizes legacy brief HTML', async () => {
     const db = createMockDb({ userRoles: [{ userId: 20, roleName: 'PMO' }], seedTables: makeReadySeedTables() });
     const actions = createAiPrereviewActions(db);

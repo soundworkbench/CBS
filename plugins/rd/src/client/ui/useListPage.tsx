@@ -1,11 +1,18 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { WorkbenchPagination } from '@soundworkbench/workbench-kit/patterns';
 
-export function useListPage<T>(items: T[], label: string, filterKey: string, pageSize = 20) {
-  const [page, setPage] = useState({ filterKey, offset: 0 });
+export type ListPage = { filterKey: string; offset: number };
+
+export function useListPage<T>(items: T[], label: string, filterKey: string, pageSize = 20,
+  controlled?: { page?: ListPage; onChange: (page: ListPage) => void }) {
+  const [localPage, setLocalPage] = useState({ filterKey, offset: 0 });
+  const page = controlled?.page ?? localPage;
+  const setPage = controlled?.onChange ?? setLocalPage;
   const last = Math.max(0, Math.ceil(items.length / pageSize) - 1) * pageSize;
   const offset = page.filterKey === filterKey ? Math.min(page.offset, last) : 0;
-  if (page.filterKey !== filterKey || page.offset !== offset) setPage({ filterKey, offset });
+  useEffect(() => {
+    if (page.filterKey !== filterKey || page.offset !== offset) setPage({ filterKey, offset });
+  }, [page, filterKey, offset, setPage]);
   const end = offset + pageSize;
   return {
     rows: items.slice(offset, end),

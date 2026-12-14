@@ -1,4 +1,7 @@
+import { createHash } from 'node:crypto';
+import { parseReviewNodeCommentId } from '../../shared/collab-ops/reviewNode';
 import type { Database } from '@nocobase/database';
+import { buildLockTxOpts, runInTransaction } from '../ipd/ipd-error';
 import {
   buildEntityDeepLink,
   COMMENT_DELETED_PLACEHOLDER,
@@ -168,6 +171,32 @@ function toDbUserId(userId: string): number | string {
   return trimmed;
 }
 
+function commentStorageKey(type: CollabEntityType, id: string, projectId?: string): string {
+  if (type === 'review_node') {
+    const parts = parseReviewNodeCommentId(id);
+    if (!parts || (projectId !== undefined && parts[0] !== projectId)) {
+      throw new CollabOpsError('INVALID_COMMENT_SCOPE', 400, '节点评论必须指定所属项目与节点');
+    }
+    // Keep the combined key within the existing 128-character storage limit.
+    if (id.length > 128) return createHash('sha256').update(id).digest('hex');
+  } else if (id.length > 128) {
+    throw new CollabOpsError('INVALID_COMMENT_INPUT', 400, '评论对象标识过长');
+  }
+  return id;
+}
+
+async function assertReviewProjectWritable(db: Database, projectId: string, transaction?: unknown) {
+  const project = await requireCollabCollection(db, 'rd_projects').model.findOne({
+    where: { work_item_id: projectId },
+    attributes: ['source'],
+    ...buildLockTxOpts(transaction),
+  });
+  if (!project) throw new CollabOpsError('PROJECT_NOT_FOUND', 404, '未找到所属项目');
+  if (toPlainRow(project).source !== 'native') {
+    throw new CollabOpsError('PROJECT_READONLY_MEEGLE', 409, '外部同步项目只读，不能发表或撤回节点评论');
+  }
+}
+
 export async function listComments(
   db: Database,
   rawInput: unknown,
@@ -182,17 +211,18 @@ export async function listComments(
     );
   }
   const { entityType, entityId, page, pageSize } = parsed.data;
+  const storageKey = commentStorageKey(entityType, entityId);
   const col = requireCollabCollection(db, 'rd_comments');
 
   const rows = await col.model.findAll({
     where: {
       entity_type: entityType,
-      entity_id: entityId,
+      entity_id: storageKey,
     },
   });
 
   const mapped = rows
-    .map(mapCommentRow)
+    .map(row => ({ ...mapCommentRow(row), entityId }))
     .sort((a, b) => {
       const timeDiff = Date.parse(a.createdAt) - Date.parse(b.createdAt);
       if (timeDiff !== 0) return timeDiff;
@@ -245,6 +275,11 @@ export async function createComment(
     );
   }
   const input = parsed.data;
+  const storageKey = commentStorageKey(input.entityType, input.entityId, input.projectId);
+  if (input.entityType === 'review_node') {
+    if (!input.projectId) throw new CollabOpsError('INVALID_COMMENT_SCOPE', 400, '节点评论必须指定所属项目');
+    await assertReviewProjectWritable(db, input.projectId);
+  }
 
   // Reject PII in raw input before sanitization so email/phone inside tags cannot bypass audit
   assertNoContactPii(input.body, '评论内容');
@@ -275,7 +310,7 @@ export async function createComment(
     const parentPlain = toPlainRow(parentRow);
     if (
       String(parentPlain.entity_type) !== input.entityType ||
-      String(parentPlain.entity_id) !== input.entityId
+      String(parentPlain.entity_id) !== storageKey
     ) {
       throw new CollabOpsError(
         'PARENT_COMMENT_MISMATCH',
@@ -288,7 +323,9 @@ export async function createComment(
   const now = options.now ?? new Date();
   const created = await col.model.create({
     entity_type: input.entityType,
-    entity_id: input.entityId,
+    entity_id: storageKey,
+    // Long node keys are hashed, so their project cannot be recovered from entity_id.
+    project_id: input.entityType === 'review_node' ? input.projectId : null,
     parent_comment_id: input.parentCommentId ?? null,
     body: cleanBody,
     mentions_json: mentions,
@@ -299,7 +336,7 @@ export async function createComment(
     updated_at: now,
   });
 
-  const comment = mapCommentRow(created);
+  const comment = { ...mapCommentRow(created), entityId: input.entityId };
   const deepLink = buildEntityDeepLink(comment.entityType, comment.entityId, {
     baseUrl: options.baseUrl,
     projectId: input.projectId,
@@ -311,7 +348,7 @@ export async function createComment(
     const mention = mentions[i]!;
     const card = buildMentionFeishuCard({
       entityType: comment.entityType,
-      entityId: comment.entityId,
+      entityId: storageKey,
       entityTitle: input.entityTitle,
       authorName: comment.authorName,
       recipientName: mention.displayName,
@@ -325,7 +362,7 @@ export async function createComment(
       {
         dedupeKey,
         entityType: comment.entityType,
-        entityId: comment.entityId,
+        entityId: storageKey,
         escalationLevel: 'L1_soon',
         recipientName: mention.displayName,
         recipientOpenId: mention.feishuOpenId,
@@ -364,46 +401,57 @@ export async function deleteComment(
     throw new CollabOpsError('INVALID_COMMENT_ID', 400, '评论 ID 无效');
   }
 
-  const col = requireCollabCollection(db, 'rd_comments');
-  const existing = await col.model.findOne({ where: { id: commentId } });
-  if (!existing) {
-    throw new CollabOpsError('COMMENT_NOT_FOUND', 404, `未找到评论 #${commentId}`);
-  }
+  return runInTransaction(db, async transaction => {
+    const col = requireCollabCollection(db, 'rd_comments');
+    const existing = await col.model.findOne({ where: { id: commentId }, ...buildLockTxOpts(transaction) });
+    if (!existing) {
+      throw new CollabOpsError('COMMENT_NOT_FOUND', 404, `未找到评论 #${commentId}`);
+    }
 
-  const plain = toPlainRow(existing);
-  const isAuthor = String(plain.author_user_id) === String(actor.userId);
-  const hasPrivilegedRole = actor.roles.some((r) =>
-    (COLLAB_DELETE_PRIVILEGED_ROLES as readonly string[]).includes(r),
-  );
-
-  if (!isAuthor && !hasPrivilegedRole) {
-    throw new CollabOpsError(
-      'FORBIDDEN',
-      403,
-      '仅评论作者本人或具备 rd_builder 权限的管理员可撤回该评论',
-      { commentId },
+    const plain = toPlainRow(existing);
+    const isAuthor = String(plain.author_user_id) === String(actor.userId);
+    const hasPrivilegedRole = actor.roles.some((r) =>
+      (COLLAB_DELETE_PRIVILEGED_ROLES as readonly string[]).includes(r),
     );
-  }
 
-  if (Boolean(plain.is_deleted)) {
+    if (!isAuthor && !hasPrivilegedRole) {
+      throw new CollabOpsError(
+        'FORBIDDEN',
+        403,
+        '仅评论作者本人或具备 rd_builder 权限的管理员可撤回该评论',
+        { commentId },
+      );
+    }
+
+    if (plain.entity_type === 'review_node') {
+      const legacyOwner = parseReviewNodeCommentId(String(plain.entity_id))?.[0];
+      const owner = plain.project_id ?? legacyOwner;
+      if (!owner || (legacyOwner && owner !== legacyOwner)) {
+        throw new CollabOpsError('INVALID_COMMENT_SCOPE', 409, '无法确认节点评论所属项目，不能撤回');
+      }
+      await assertReviewProjectWritable(db, owner, transaction);
+    }
+
+    if (Boolean(plain.is_deleted)) {
+      return {
+        comment: mapCommentRow(plain),
+        retracted: false,
+      };
+    }
+
+    const now = new Date();
+    await col.model.update(
+      {
+        is_deleted: true,
+        updated_at: now,
+      },
+      { where: { id: commentId }, transaction },
+    );
+
+    const updated = await col.model.findOne({ where: { id: commentId }, transaction });
     return {
-      comment: mapCommentRow(plain),
-      retracted: false,
+      comment: mapCommentRow(updated ?? { ...plain, is_deleted: true, updated_at: now }),
+      retracted: true,
     };
-  }
-
-  const now = new Date();
-  await col.model.update(
-    {
-      is_deleted: true,
-      updated_at: now,
-    },
-    { where: { id: commentId } },
-  );
-
-  const updated = await col.model.findOne({ where: { id: commentId } });
-  return {
-    comment: mapCommentRow(updated ?? { ...plain, is_deleted: true, updated_at: now }),
-    retracted: true,
-  };
+  });
 }

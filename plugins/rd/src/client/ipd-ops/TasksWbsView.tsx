@@ -42,6 +42,8 @@ export interface TaskProjectOption {
 }
 
 export interface TasksWbsViewProps {
+  readOnly?: boolean;
+  createRequest?: number;
   projectId?: string;
   projectOptions?: TaskProjectOption[];
   initialData?: IpdTaskListResponse;
@@ -104,6 +106,8 @@ function computeSummary(flat: IpdTaskRecord[]): IpdTaskSummary {
 }
 
 export function TasksWbsView({
+  readOnly = false,
+  createRequest,
   projectId,
   projectOptions,
   initialData,
@@ -180,6 +184,13 @@ export function TasksWbsView({
   useEffect(() => {
     if (!initialData) void loadTasks();
   }, [initialData, loadTasks]);
+
+  useEffect(() => {
+    if (!readOnly && createRequest) {
+      setInlineParentTask(null);
+      setShowInlineCreate(true);
+    }
+  }, [readOnly, createRequest]);
 
   const openedTaskCode = useRef<string | undefined>(undefined);
   useEffect(() => {
@@ -388,7 +399,7 @@ export function TasksWbsView({
               activeViewId={activeSavedViewId}
               onApplyView={handleApplySavedView}
             />
-            <button
+            {!readOnly && createRequest === undefined && <button
               type="button"
               style={PRIMARY_BTN_STYLE}
               data-action="open-inline-task-create"
@@ -399,7 +410,7 @@ export function TasksWbsView({
             >
               <Plus size={14} />
               新建任务
-            </button>
+            </button>}
           </>}
           summary={<>
             <span>全部任务 {summary.total}</span>
@@ -411,7 +422,7 @@ export function TasksWbsView({
           pagination={pagination}
         />
 
-        <BulkActionBar
+        {!readOnly && <BulkActionBar
           entityType="tasks"
           selectedIds={Array.from(selectedIds)}
           onClearSelection={() => setSelectedIds(new Set())}
@@ -419,7 +430,7 @@ export function TasksWbsView({
             setSelectedIds(new Set());
             if (!initialData) void loadTasks();
           }}
-        />
+        />}
 
         {errorMsg ? (
           <div
@@ -437,7 +448,7 @@ export function TasksWbsView({
           </div>
         ) : null}
 
-        {showInlineCreate ? (
+        {!readOnly && showInlineCreate ? (
           <TaskInlineCreateForm
             projectId={projectId}
             availableProjects={availableProjects}
@@ -464,6 +475,7 @@ export function TasksWbsView({
         ) : null}
 
         <TaskWbsTable
+          readOnly={readOnly}
           visible={columns.visible}
           loading={loading}
           visibleRows={visibleRows}
@@ -487,7 +499,7 @@ export function TasksWbsView({
       </div>
 
       <TaskEditDrawer
-        task={editingTask}
+        task={readOnly ? null : editingTask}
         allTasks={data?.flat ?? []}
         submitting={submitting}
         errorMsg={drawerError}

@@ -1392,6 +1392,46 @@ describe('PLM P2 + P3 Backend, Collections, Governance, Electronic Vault & CAD B
     ).toBe(true);
   });
 
+  it('does not attribute a frozen product named P-1 to project P-1 when its BOM belongs to P-2', async () => {
+    const rows = db.getCollection('rd_plm_bom_rows').model;
+    const baselines = db.getCollection('rd_plm_bom_baselines').model;
+    await rows.create({ product_id: 'BOM1', feishu_proj_id: 'P-1', sap_code: 'SHARED' });
+    await rows.create({ product_id: 'P-1', feishu_proj_id: 'P-2', sap_code: 'SHARED' });
+    await baselines.create({ product_id: 'P-1', baseline_no: 'B-2', material: 'SHARED' });
+    const check = async (projectId: string) => {
+      const res = await app.invokeAction('trReadiness', { query: { projectId, material: 'SHARED' } });
+      expect(res.status).toBe(200);
+      return res.body.checks[0];
+    };
+    expect(await check('P-1')).toMatchObject({ status: 'fail', count: 0 });
+    expect(await check('P-2')).toMatchObject({ status: 'pass', count: 1 });
+    await baselines.create({ product_id: 'BOM1', project_id: 'P-2', baseline_no: 'conflict', material: 'SHARED' });
+    expect(await check('P-1')).toMatchObject({ status: 'fail', count: 0 });
+    expect(await check('P-2')).toMatchObject({ status: 'pass', count: 1 });
+    await baselines.create({ product_id: 'unlinked', project_id: 'P-1', baseline_no: 'B-1', material: 'SHARED' });
+    expect(await check('P-1')).toMatchObject({ status: 'pass', count: 1 });
+    expect(await check('P-3')).toMatchObject({ status: 'fail', count: 0 });
+  });
+
+  it('prefers the project BOM and excludes unrelated changes even when material or link text overlaps', async () => {
+    const add = (name: string, values: Record<string, unknown>) => db.getCollection(name).model.create(values);
+    await add('rd_plm_bom_rows', { product_id: 'linked', feishu_proj_id: 'P-1', sap_code: 'PART-A' });
+    await add('rd_plm_bom_baselines', { product_id: 'linked', baseline_no: 'B-1', material: 'PART-A' });
+    await add('rd_plm_bom_baselines', { product_id: 'other', baseline_no: 'B-2', material: 'PART-B' });
+    await add('rd_plm_ecns', { ecn_no: 'ECN-1', feishu_proj_id: 'P-10', feishu_link: 'P-10',
+      changes_json: [{ sap: 'PART-A' }], status: '草稿' });
+    await add('rd_plm_quality_issues', { project_work_item_id: 'P-10', material: 'PART-A', severity: 'S1严重', status: 'open' });
+    const exact = await app.invokeAction('trReadiness', { query: { projectId: 'P-1', material: 'PART-B' } });
+    expect(exact.body.material).toBe('PART-A');
+    expect(exact.body.checks[0].detail).toContain('B-1');
+    expect(exact.body.checks[1].count).toBe(0);
+    expect(exact.body.checks[3].count).toBe(0);
+    const unrelated = await app.invokeAction('trReadiness', { query: { projectId: 'P-2' } });
+    expect(unrelated.body.checks.map((check: any) => check.key))
+      .toEqual(['bomBaselineFrozen', 'openEcnsCleared', 'criticalDefectsCleared']);
+    expect(unrelated.body.checks[0].count).toBe(0);
+  });
+
   it('P3-D/E & P2-G: evaluates 5-point TR readiness, exports formula-safe CAD libraries, imports CAD BOM diff, and reports sync health', async () => {
     // Prepare self-contained SAP BOM, baseline, expiring cert, open S1 defect, and 5 parts
     await app.invokeAction('syncSapPlm', {
@@ -1478,6 +1518,14 @@ describe('PLM P2 + P3 Backend, Collections, Governance, Electronic Vault & CAD B
       },
     });
 
+    // The project explicitly links this SAP product. A material query alone is insufficient.
+    const unlinked = await app.invokeAction('trReadiness', {
+      query: { projectId: 'EXAMPLE-1', material: 'FERT-TR-001' },
+    });
+    expect(unlinked.body.checks[0].count).toBe(0);
+    await db.getCollection('rd_projects').model.update(
+      { planning_product_code: 'FERT-TR-001' }, { where: { work_item_id: 'EXAMPLE-1' } },
+    );
     // P3-D: TR Readiness 5-point check
     const tr = await app.invokeAction('trReadiness', {
       query: { projectId: 'EXAMPLE-1', material: 'FERT-TR-001' },

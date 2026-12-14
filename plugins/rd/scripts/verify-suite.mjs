@@ -45,6 +45,7 @@ const required = [
   'client-plm-context.test.tsx',
   'client-power-ux.test.tsx',
   'client-prereview-stage.test.tsx',
+  'client-project-detail.test.tsx',
   'client-project-roadmap.test.tsx',
   'client-shell-ux.test.tsx',
   'client-viewer-config.test.tsx',

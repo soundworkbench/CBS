@@ -1,3 +1,4 @@
+import { listMentionCandidates } from '../access-control/member-service';
 import type { Database } from '@nocobase/database';
 import type { ActionContext, Plugin } from '@nocobase/server';
 import {
@@ -213,13 +214,18 @@ export function createCollabOpsActions(
   return {
     commentsList: async (ctx, next) => {
       try {
-        await resolveTrustedCollabActor(ctx, db);
+        const actor = await resolveTrustedCollabActor(ctx, db);
+        const entityType = getQueryString(ctx, 'entityType');
         const result = await listComments(db, {
-          entityType: getQueryString(ctx, 'entityType'),
+          entityType,
           entityId: getQueryString(ctx, 'entityId'),
           page: getQueryString(ctx, 'page'),
           pageSize: getQueryString(ctx, 'pageSize'),
         });
+        if (entityType === 'review_node' && actor.roles.some(role =>
+          ['rd_builder', 'rd_pmo', 'rd_member', 'rd_viewer', 'admin', 'root'].includes(role))) {
+          result.mentionCandidates = await listMentionCandidates(db, actor.userId).catch(() => []);
+        }
         sendJson(ctx, result);
       } catch (err) {
         handleCollabOpsActionError(ctx, err);
