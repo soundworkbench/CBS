@@ -128,7 +128,7 @@ function ArchitectureContent({ data, company, container }: {
     <SheetPortal container={container}>
       <div className="plan-modal-layer">
         <SheetContent side="right" className="plan-dialog plan-row-drawer" showCloseButton={false} aria-describedby={undefined}>
-          <SheetHeader className="plan-dialog-heading">
+          <SheetHeader className="plan-dialog-heading plan-drawer-header">
             <SheetTitle>{selected.name}</SheetTitle>
             <SheetClose asChild><Button variant="ghost" size="sm">关闭详情</Button></SheetClose>
           </SheetHeader>
