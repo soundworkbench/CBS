@@ -144,6 +144,44 @@ describe('landing list cache', () => {
 });
 
 describe('registered business actions', () => {
+  it('unions selected values within each facet and intersects dimensions before pagination', async () => {
+    const { call, mirror } = fixture();
+    for (const [id, relation, country] of [
+      ['a', 'key', 'CN'], ['b', 'partner', 'CN'], ['c', 'future', 'CN'], ['d', 'key', 'UK'],
+    ]) {
+      mirror('ins_companies', 'companies', { id, name: id, relation, country, industries: [id] });
+      mirror('ins_products', 'products', { ...PRODUCT, id, companyId: id, productLine: 'L' + id });
+    }
+    const query = { collection: 'ins_companies', catalog: '1', pageSize: 1, sort: 'name', region: 'domestic' };
+    const facets = JSON.stringify({ relation: ['key', 'partner'], market: ['industry:a', 'industry:b', 'industry:c', 'industry:d'] });
+    await expect(call('list', { ...query, facets, page: 2 })).resolves.toMatchObject({
+      body: { data: { total: 2, items: [{ sourceId: 'b' }] } },
+    });
+    await expect(call('list', { collection: 'ins_products', catalog: '1',
+      facets: JSON.stringify({ companyId: ['a', 'b'], line: ['Lb', 'Lc'] }) })).resolves.toMatchObject({
+      body: { data: { total: 1, items: [{ sourceId: 'b' }] } },
+    });
+    for (const invalid of [{ facets, relation: 'key' }, { facets: JSON.stringify({ industry: ['a', 'b'] }) },
+      { facets: JSON.stringify({ line: ['a', ''] }) }, { facets, catalog: undefined }, { facets: 'invalid' }]) {
+      await expect(call('list', { ...query, ...invalid })).resolves.toMatchObject({ status: 400 });
+    }
+  });
+
+  it('counts each tender once across overlapping statuses and filters explicit procurement wording', async () => {
+    const { call, mirror } = fixture();
+    for (const [id, title, status] of [['a', '设备公开招标', 'closed'], ['b', '仪器询价', 'cancelled'],
+      ['c', '仪器询价', 'awarded'], ['d', '采购', 'closed']]) {
+      mirror('ins_tenders', 'tenders', { ...TENDER, id, title, status });
+    }
+    await expect(call('list', { collection: 'ins_tenders', catalog: '1',
+      facets: JSON.stringify({ status: ['closed', 'canceled'], tenderType: ['公开招标', '询价'] }) }))
+      .resolves.toMatchObject({ body: { data: { total: 2, tenderFacets: {
+        stages: { all: 3, closed: 2, canceled: 1, awarded: 1 },
+        types: expect.arrayContaining([{ code: '询价', label: '询价', count: 2 }]),
+      } } } });
+  });
+
+
   it('counts products by line, merged family and vendor, filters numeric specs, and preserves the evidence chain', async () => {
     const { call, mirror } = fixture();
     const tax = (nodeType: string, payload: Values) => mirror('ins_taxonomy_nodes', 'taxonomy', payload, { node_type: nodeType });

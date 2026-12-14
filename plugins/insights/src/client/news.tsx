@@ -1,4 +1,4 @@
-import { Badge, Button, Label, Popover, PopoverContent, PopoverTrigger, Switch, WorkbenchDataTableToolbar } from '@soundworkbench/workbench-kit';
+import { StatusPill, Button, Label, Popover, PopoverContent, PopoverTrigger, Switch, WorkbenchDataTableToolbar } from '@soundworkbench/workbench-kit';
 import React from 'react';
 import type { DigestArchive } from '../shared/digests';
 import {
@@ -46,7 +46,7 @@ function NewsCard({ row, open, changed }: { row: NewsRow; open(sourceId: string)
         <strong>{source}</strong>
         <span>{beijingTime(stringValue(payload.publishedAt)).split(' ')[0]}</span>
       </div>
-      <div className="cry-ins-story-meta"><Badge className="cry-ins-category">{categoryName(payload.category)}</Badge><span>{channels[channel]}</span></div>
+      <div className="cry-ins-story-meta"><StatusPill tone="info">{categoryName(payload.category)}</StatusPill><span>{channels[channel]}</span></div>
     </header>
     <div className="cry-ins-story-body">
       <div className="cry-ins-story-copy">
@@ -57,7 +57,7 @@ function NewsCard({ row, open, changed }: { row: NewsRow; open(sourceId: string)
         <StoryCover row={row} video={channel === 'youtube'} />
       </div>
       {!!companies.length && <ul className="cry-ins-company-tags" aria-label="关联对标产品">
-        {companies.map(({ id, name }, index) => <li key={id + ':' + index}>{name}</li>)}
+        {companies.map(({ id, name }, index) => <li key={id + ':' + index}><StatusPill tone="quiet">{name}</StatusPill></li>)}
       </ul>}
       {insight && <p className="cry-ins-story-insight"><strong>洞察</strong> {insight}</p>}
       {productContext && <a className="cry-ins-product-context" href={'/insights/products?' + new URLSearchParams({ companyId: productContext })}>
@@ -105,13 +105,14 @@ function ReaderFilters({ filter, change }: {
     <summary><h2>多维筛选</h2></summary>
     <div className="sw-form-grid cry-ins-filter-content">
       <fieldset><legend>来源渠道</legend><div className="cry-ins-chips">
-        {(Object.entries(channels) as [Channel, string][]).map(([key, label]) => <Button size="sm" variant="outline"
-          aria-pressed={filter.channel === key} key={key} onClick={() => change({ channel: filter.channel === key ? '' : key })}>{label}</Button>)}
+        {(Object.entries(channels) as [Channel, string][]).map(([key, label]) => <StatusPill tone={filter.channel === key ? 'info' : 'quiet'}
+          aria-pressed={filter.channel === key} key={key} onClick={() => change({ channel: filter.channel === key ? '' : key })}>{label}</StatusPill>)}
       </div></fieldset>
       {categoryGroups.map(({ label, items }) => <fieldset key={label}>
         <legend>{label}</legend><div className="cry-ins-chips">
-          {Object.entries(items).map(([key, name]) => <Button size="sm" variant="outline" aria-pressed={categoryKey(filter.category) === key} key={key}
-            onClick={() => change({ category: categoryKey(filter.category) === key ? '' : key })}>{name}</Button>)}
+          {Object.entries(items).map(([key, name]) => <StatusPill key={key} tone={categoryKey(filter.category) === key ? 'info' : 'quiet'}
+            aria-pressed={categoryKey(filter.category) === key}
+            onClick={() => change({ category: categoryKey(filter.category) === key ? '' : key })}>{name}</StatusPill>)}
         </div>
       </fieldset>)}
     </div>

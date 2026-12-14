@@ -100,7 +100,7 @@ function InsightsPage() {
         {kind === 'access' && <DataAccess />}
         {kind === 'follows' && <FollowManager />}
       </WorkbenchPageShell>
-      <Toaster />
+      <Toaster dir="ltr" />
     </section>
   );
 }

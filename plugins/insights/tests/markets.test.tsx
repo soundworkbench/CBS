@@ -51,12 +51,18 @@ it('updates AG Charts for both shell theme signals and keeps styles inside the c
   });
   const load = vi.fn((_ids: string[], ready: (provider: typeof charts) => void) => ready(charts));
   vi.stubGlobal('requirejs', load);
-  // Resolve each palette token on a fresh node to avoid jsdom's computed color cache.
+  // jsdom caches computed colors on reused nodes. Resolve the detached probes in
+  // a separate document so each literal color only needs one style calculation,
+  // independent of the chart stylesheets. Always read the live host's theme.
+  const colorDocument = document.implementation.createHTMLDocument();
+  const colors = new Map<string, CSSStyleDeclaration>();
   const computedStyle = window.getComputedStyle.bind(window);
   vi.stubGlobal('getComputedStyle', (element: Element, pseudo?: string | null) => {
-    const probe = element instanceof HTMLSpanElement && element.style.color &&
-      element.parentElement?.matches('[data-slot="chart"] > div');
-    return computedStyle(probe ? element.cloneNode(false) as Element : element, pseudo);
+    if (pseudo || !(element instanceof HTMLSpanElement) || !element.style.color ||
+        !element.parentElement?.matches('[data-slot="chart"] > div')) return computedStyle(element, pseudo);
+    const color = element.style.color;
+    if (!colors.has(color)) colors.set(color, computedStyle(colorDocument.importNode(element, false)));
+    return colors.get(color)!;
   });
   const palette = document.head.appendChild(document.createElement('style'));
   palette.textContent = `
@@ -66,18 +72,20 @@ it('updates AG Charts for both shell theme signals and keeps styles inside the c
     }
   `;
   // jsdom 26 cannot parse the nested rules that Community inserts in light DOM.
-  // Compile only that provider stylesheet, preserving its selectors and declarations.
+  // Compile only that provider stylesheet, preserving its selectors and declarations,
+  // and wrap in @media all so jsdom parses the CSSOM without re-scanning all 178 internal rules on every getComputedStyle.
   const compiler = createRequire(import.meta.url).resolve('esbuild/bin/esbuild');
   const stylesheets = new Map<string, string>();
   const setHTML = Object.getOwnPropertyDescriptor(Element.prototype, 'innerHTML')!.set!;
   vi.spyOn(Element.prototype, 'innerHTML', 'set').mockImplementation(function (this: Element, value: string) {
     if (this.matches('style[data-ag-charts]')) {
       if (!stylesheets.has(value)) {
-        stylesheets.set(value, execFileSync(compiler, ['--loader=css', '--supported:nesting=false', '--minify'], {
+        stylesheets.set(value, '@media all{' + execFileSync(compiler, ['--loader=css', '--supported:nesting=false', '--minify'], {
           input: value, encoding: 'utf8',
-        }));
+        }) + '}');
       }
-      value = stylesheets.get(value)!;
+      this.textContent = stylesheets.get(value)!;
+      return;
     }
     setHTML.call(this, value);
   });
@@ -220,25 +228,38 @@ it('offers core parameter filters across product lines and scopes the options af
   }));
   const element = document.body.appendChild(document.createElement('div'));
   const root = createRoot(element);
-  const facet = (label: string) => element.querySelector(`[role="group"][aria-label="${label}"]`)!;
-  const buttons = (label: string) => [...facet(label).querySelectorAll('button')];
-  const parameters = () => buttons('核心参数').map((button) => button.textContent);
+  async function withOptions<T>(label: string, read: (options: HTMLElement[]) => T) {
+    const trigger = [...element.querySelectorAll<HTMLButtonElement>('.sw-facet-trigger')]
+      .find(button => button.textContent?.startsWith(label))!;
+    await act(async () => trigger.click());
+    const options = [...element.querySelectorAll<HTMLElement>(`.sw-facet-menu[aria-label="${label}"] [role="option"]`)];
+    let result!: T;
+    await act(async () => { result = read(options); });
+    await act(async () => trigger.click());
+    // Radix FocusScope restores focus to the closed trigger in a 0ms timer;
+    // settle it before opening another popover so its DismissableLayer does not immediately close.
+    await act(async () => { await new Promise<void>(resolve => setTimeout(resolve, 0)); });
+    return result;
+  }
+  const parameters = () => withOptions('核心参数', options => options.map(option =>
+    [...option.childNodes].filter(child => child.nodeType === Node.TEXT_NODE).map(child => child.textContent).join('')));
+  const selectFirst = (label: string) => withOptions(label, options => options[0].click());
 
   try {
     await act(async () => root.render(<InsightsRuntime.Provider value={{
       api: { request }, location: () => '/insights/products', subscribe: () => () => {}, navigate: () => {},
     }}><InsightsWorkbenchView /></InsightsRuntime.Provider>));
-    expect(parameters()).toEqual([frequency.label, count.label, distance.label]);
-    await act(async () => { buttons('核心参数')[0].click(); });
+    expect(await parameters()).toEqual([frequency.label, count.label, distance.label]);
+    await selectFirst('核心参数');
     expect(request).toHaveBeenLastCalledWith(expect.objectContaining({ params: expect.objectContaining({ spec: frequency.code }) }));
     expect(request.mock.lastCall?.[0].params).not.toHaveProperty('line');
-    await act(async () => { buttons('产品线')[0].click(); });
-    expect(parameters()).toEqual([count.label, distance.label]);
+    await selectFirst('产品线');
+    expect(await parameters()).toEqual([count.label, distance.label]);
     expect(request.mock.lastCall?.[0].params).not.toHaveProperty('spec');
-    await act(async () => { buttons('产品类')[0].click(); });
-    expect(parameters()).toEqual([count.label]);
-    await act(async () => { buttons('产品线')[0].click(); });
-    expect(parameters()).toEqual([frequency.label, count.label, distance.label]);
+    await selectFirst('产品类');
+    expect(await parameters()).toEqual([count.label]);
+    await selectFirst('产品线');
+    expect(await parameters()).toEqual([frequency.label, count.label, distance.label]);
   } finally {
     await act(async () => root.unmount());
     element.remove();

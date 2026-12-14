@@ -1,7 +1,7 @@
 import { Button, EmptyState, Label, Select, WorkbenchDataTable, WorkbenchTrendChart } from '@soundworkbench/workbench-kit';
 import React from 'react';
 import { normalized } from '../shared/reader';
-import { CatalogToolbar, Initial, Segments, ViewTabs } from './catalog-ui';
+import { CatalogToolbar, Initial, Segments, useCatalogColumns, ViewTabs } from './catalog-ui';
 import type { AgCartesianChartOptions } from 'ag-charts-community';
 import { Chart } from './chart';
 import { beijingTime, display, useRead, type Facet, type InsightsRow, type Page, type Trends } from './api';
@@ -104,18 +104,6 @@ function MarketCard({ row, open }: { row: MarketRow; open(): void }) {
   </article>;
 }
 
-function MarketTable({ rows, open }: { rows: MarketRow[]; open(id: string): void }) {
-  return <WorkbenchDataTable label="行业与应用" rows={rows} rowKey={row => row.sourceId} pagination={null}
-    columns={[
-      { key: 'name', header: '名称', cell: row => <Button variant="ghost" className="cry-ins-link-button"
-        onClick={() => open(row.sourceId)}>{rowTitle(row)}</Button> },
-      { key: 'directions', header: '细分方向', cell: directionSummary },
-      { key: 'companyCount', header: '公司', cell: row => row.companyCount },
-      { key: 'productCount', header: '机型', cell: row => row.productCount },
-      { key: 'activityCount', header: '近 3 个月动态', cell: row => row.activityCount },
-    ]} />;
-}
-
 function MarketDetails({ row }: { row: MarketRow }) {
   return <>
     {row.directions.length > 0 && <section className="cry-ins-evidence"><h3>细分方向</h3>
@@ -157,15 +145,23 @@ export function Markets({ params }: { params: URLSearchParams }) {
   const pageSize = table ? 30 : 12;
   const rows = matching.slice((page - 1) * pageSize, page * pageSize);
   const chooseTab = (value: string) => { setTab(value); setOpen(''); setPage(1); };
+  const columns = useCatalogColumns<MarketRow>([
+    { key: 'name', header: '名称', cell: row => <Button variant="ghost" className="cry-ins-link-button"
+        onClick={() => setOpen(row.sourceId)}>{rowTitle(row)}</Button> },
+    { key: 'directions', header: '细分方向', cell: directionSummary },
+    { key: 'companyCount', header: '公司', cell: row => row.companyCount },
+    { key: 'productCount', header: '机型', cell: row => row.productCount },
+    { key: 'activityCount', header: '近 3 个月动态', cell: row => row.activityCount },
+  ]);
   return <div className="cry-ins-catalog">
-    <CatalogToolbar placeholder="搜索名称或细分方向" onSearch={(value) => { setQuery(value); setPage(1); }}
+    <CatalogToolbar placeholder="搜索名称或细分方向" query={query} onSearch={(value) => { setQuery(value); setPage(1); }}
       filters={<>
         <Segments label="行业与应用" value={tab} options={[{ code: 'industries', label: '行业库' }, { code: 'applications', label: '应用库' }]}
           onChange={chooseTab} />
         <Label className="cry-ins-inline-label">排序<Select label="排序" value={sort} onValueChange={(value) => { setSort(value); setPage(1); }}
           options={[{ value: 'recent', label: '最近动态' }, { value: 'companies', label: '覆盖公司数' }, { value: 'name', label: '名称' }]} /></Label>
       </>}
-      actions={<ViewTabs label="市场视图" table={table} change={(value) => { setTable(value); setPage(1); }} />}
+      actions={<>{table && columns.toggle}<ViewTabs label="市场视图" table={table} change={(value) => { setTable(value); setPage(1); }} /></>}
       {...pageControls(result.value && { total: matching.length, page, pageSize }, setPage)} />
     <Coverage items={items} />
     <details className="cry-ins-market-distribution">
@@ -179,7 +175,7 @@ export function Markets({ params }: { params: URLSearchParams }) {
     <section className="cry-ins-records" aria-label={tab === 'industries' ? '行业列表' : '应用列表'}>
       <ResultState {...result} empty={Boolean(result.value && !rows.length)} />
       <ResultState {...detail} empty={detail.value?.items.length === 0} />
-      {rows.length > 0 && (table ? <MarketTable rows={rows} open={setOpen} />
+      {rows.length > 0 && (table ? <WorkbenchDataTable label="行业与应用" rows={rows} rowKey={row => row.sourceId} pagination={null} columns={columns.visible} />
         : rows.map((row) => <MarketCard key={row.id} row={row} open={() => setOpen(row.sourceId)} />))}
     </section>
     {selected && <Detail key={selected.id} row={selected} marketSegments={selected.segments} close={() => setOpen('')}>
