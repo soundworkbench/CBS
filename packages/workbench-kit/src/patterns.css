@@ -1,6 +1,7 @@
 @import "./controls.css";
 @import "./content.css";
 @import "./interaction.css";
+@import "./composites.css";
 
 .sw-page-shell, .sw-page-header, .sw-tabs, .sw-state {
   box-sizing: border-box; min-width: 0; color: var(--sw-text); font-size: 14px; line-height: 20px;

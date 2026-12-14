@@ -5,6 +5,9 @@ export * from './controls'
 export * from './interaction'
 export * from './feedback'
 export * from './table'
+export { WorkbenchFacetedFilter, type WorkbenchFacetedFilterProps } from './table-controls'
+export * from './status-pill'
+export * from './hover-card'
 export * from './content'
 
 export interface WorkbenchPageHeaderProps {
