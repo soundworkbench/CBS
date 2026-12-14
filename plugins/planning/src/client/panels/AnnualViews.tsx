@@ -1,6 +1,8 @@
+import { PlanningStatus } from '../ui/status';
+import { Ledger } from '../ui/ledger';
 import React, { useState } from 'react';
 import { RouteTabs } from '../ui/page';
-import { WorkbenchPageHeader, WorkbenchDataTable, EmptyState, Button } from '@soundworkbench/workbench-kit';
+import { WorkbenchPageHeader, EmptyState, Button } from '@soundworkbench/workbench-kit';
 import { Card } from '../ui/cards';
 import type { AnnualMaterial, TargetComparison } from '../../shared/panels';
 import { annualLink, planningPath } from '../../shared/workbench';
@@ -22,25 +24,25 @@ function MyPlanning() {
       {units.length ? <div className="plan-my-units">{units.map(({ unit, chapters }) => <section key={unit.id}>
         <h3><a href={annualLink(unit.id)}>{unit.name}</a></h3>
         {chapters.length ? <ul>{chapters.map(({ number, title, status }) => <li key={number}>
-          <a href={annualLink(unit.id, number)}>{number} {title}</a> <small>{status}</small>
+          <a href={annualLink(unit.id, number)}>{number} {title}</a> <PlanningStatus value={status} />
         </li>)}</ul> : <EmptyState title="暂无待办章节。" />}
       </section>)}</div> : <EmptyState title="暂无本人负责的规划单元。" />}
     </Card>
     <Card title="待协同">
-      {collaborations.length ? <WorkbenchDataTable label="待协同章节" searchPlaceholder="搜索待协同章节"
-        facets={[{ key: 'status', label: '状态' }]} rows={collaborations} rowKey={row => row.unit.id + ':' + row.number}
+      {collaborations.length ? <Ledger label="待协同章节"
+        facet={{ label: '状态', value: row => row.status }} rows={collaborations} rowKey={row => row.unit.id + ':' + row.number}
         columns={[
           { key: 'title', header: '章节', accessor: row => row.unit.name + ' · ' + row.number + ' ' + row.title,
             cell: ({ unit, number, title }) => <a href={annualLink(unit.id, number)}>{unit.name} · {number} {title}</a> },
           { key: 'providers', header: '责任角色', accessor: row => row.providers.join('、'), cell: row => row.providers.join('、') },
-          { key: 'status', header: '状态', cell: row => row.status },
+          { key: 'status', header: '状态', cell: row => <PlanningStatus value={row.status} /> },
         ]} /> : <EmptyState title="暂无待协同章节。" />}
     </Card>
   </>}</DataState>;
 }
 
 function ComparisonValue({ value }: { value: TargetComparison['rows'][number]['company'] }) {
-  return <>{amount(value?.amount)}{value?.prefill && <small> 预填</small>}</>;
+  return <>{amount(value?.amount)}{value?.prefill && <PlanningStatus value="预填" />}</>;
 }
 
 function Comparison() {
@@ -48,11 +50,11 @@ function Comparison() {
   return <DataState load={load}>{({ lines, rows }) => <Card title="公司与产线收入目标">
     {rows.length ? <>
       <p className="plan-muted">单位为万元。差额按产线合计减公司目标计算。</p>
-      <div className="plan-numeric-table"><WorkbenchDataTable<TargetComparison['rows'][number]> label="达标与挑战目标对照" searchPlaceholder="搜索达标与挑战目标对照"
-        facets={[{ key: 'tier', label: '情景' }]} rows={rows}
+      <div className="plan-numeric-table"><Ledger<TargetComparison['rows'][number]> label="达标与挑战目标对照"
+        facet={{ label: '情景', value: row => row.tier }} rows={rows}
         rowKey={row => row.year + ':' + row.tier} columns={[
           { key: 'year', header: '年度', cell: row => row.year },
-          { key: 'tier', header: '情景', cell: row => row.tier },
+          { key: 'tier', header: '情景', hideable: false, cell: row => row.tier },
           { key: 'company', header: '公司目标', accessor: row => row.company?.amount, cell: row => <ComparisonValue value={row.company} /> },
           ...lines.map(({ id, name }, index) => ({ key: 'line-' + id, header: name,
             accessor: (row: TargetComparison['rows'][number]) => row.values[index]?.amount,
@@ -100,8 +102,8 @@ function Materials({ container }: { container: HTMLElement }) {
   const [selected, select] = useState<AnnualMaterial>();
   return <DataState load={load}>{(materials) => <>
     <Card title="家底与支撑文档">
-      {materials.length ? <WorkbenchDataTable label="支撑资料" searchPlaceholder="搜索支撑资料"
-        facets={[{ key: 'kind', label: '类型' }]} rows={materials} rowKey={row => row.kind + ':' + row.id}
+      {materials.length ? <Ledger label="支撑资料"
+        facet={{ label: '类型', value: materialKind }} rows={materials} rowKey={row => row.kind + ':' + row.id}
         columns={[
           { key: 'title', header: '资料名称', cell: row => <Button size="sm" variant="ghost" onClick={() => select(row)}>{row.title}</Button> },
           { key: 'kind', header: '类型', accessor: materialKind, cell: materialKind },

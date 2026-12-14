@@ -1,7 +1,10 @@
 import {
-  Select, WorkbenchPageHeader, Badge, EmptyState, Button, Table, TableHeader, TableBody, TableRow, TableHead, TableCell,
+  WorkbenchFacetedFilter, WorkbenchPageHeader, StatusPill, EmptyState, Button, Table, TableHeader, TableBody, TableRow, TableHead, TableCell,
 } from '@soundworkbench/workbench-kit';
 import React, { useState } from 'react';
+import { useColumns } from '../ui/ledger';
+import { PlanningStatus } from '../ui/status';
+import { useTreeExpansion } from '../ui/tree-controls';
 import { Chevron } from './ProductVersions';
 import { DataTableToolbar } from '../ui/page';
 import type { TechStatus, TechTree } from '../../shared/panels';
@@ -9,68 +12,66 @@ import { planningPath } from '../../shared/workbench';
 import { DataState, useData } from '../api';
 
 import organization from '../../shared/default-organization.json';
-const tones: Record<TechStatus, string> = { 未掌握: 'danger', 需迭代: 'warning', 已成熟: 'success', 规划方向: 'neutral' };
+const statuses = ['未掌握', '需迭代', '已成熟', '规划方向', '待评价'];
+const columns = [
+  { key: 'name', label: '技术领域 / 技术', locked: true },
+  { key: 'status', label: '成熟度' },
+  { key: 'count', label: '关联产品数' },
+];
 const shelf = planningPath + '/products/catalog/cbb';
 
 type Branch = { id: string; name: string; productCount?: number; statuses?: TechStatus[] };
 function TechnologyTable({ domains }: Pick<TechTree, 'domains'>) {
   const [query, setQuery] = useState('');
-  const [status, setStatus] = useState('');
-  const [closed, setClosed] = useState(new Set<string>());
+  const [status, setStatus] = useState<string[]>([]);
+  const { branch: branchState, controls, expand } = useTreeExpansion();
+  const { visible, toggle } = useColumns(columns);
   const needle = query.trim().toLocaleLowerCase();
   const matches = (item: Branch) => [item.name, item.id].some(text => text.toLocaleLowerCase().includes(needle));
   const filtered = domains.map(domain => ({
     ...domain, technologies: domain.technologies.flatMap(tech => {
-      if (status && !(tech.statuses.length ? tech.statuses.some(value => status === value) : status === '待评价')) return [];
+      if (status.length && !(tech.statuses.length ? tech.statuses : ['待评价']).some(value => status.includes(value))) return [];
       if (matches(domain) || matches(tech)) return [tech];
       const children = tech.subtechnologies.filter(matches);
       return children.length ? [{ ...tech, subtechnologies: children }] : [];
     }),
-  })).filter(domain => domain.technologies.length || (!status && matches(domain)));
+  })).filter(domain => domain.technologies.length || (!status.length && matches(domain)));
 
   function row(branch: Branch, depth: number, key: string, hasChildren = false) {
-    const open = !closed.has(key);
+    const { open, toggle } = branchState(key, depth + 1);
     return <TableRow key={key} data-depth={depth}>
       <TableCell>
         {hasChildren ? <Button type="button" variant="ghost" size="sm" className="plan-tech-branch"
-          aria-expanded={open} aria-label={(open ? '收起' : '展开') + branch.name} onClick={() => {
-            const next = new Set(closed);
-            if (open) next.add(key); else next.delete(key);
-            setClosed(next);
-          }}><Chevron open={open} />{branch.name}</Button> : <span className="plan-tech-leaf">{branch.name}</span>}
+          aria-expanded={open} aria-label={(open ? '收起' : '展开') + branch.name} onClick={toggle}><Chevron open={open} />{branch.name}</Button> : <span className="plan-tech-leaf">{branch.name}</span>}
       </TableCell>
-      <TableCell><div className="plan-tech-status">
-        {!branch.statuses ? '—' : branch.statuses.length ? branch.statuses.map(value =>
-          <Badge key={value} variant={value === '未掌握' ? 'destructive' : 'outline'} data-tone={tones[value]}>{value}</Badge>) :
-          <Badge variant="secondary">待评价</Badge>}
-      </div></TableCell>
-      <TableCell>{branch.productCount == null ? '—' : <Badge variant="secondary">{branch.productCount}</Badge>}</TableCell>
+      {visible('status') && <TableCell><div className="plan-tech-status">
+        {branch.statuses?.length ? branch.statuses.map(value => <PlanningStatus key={value} value={value} />)
+          : <PlanningStatus value={branch.statuses ? '待评价' : null} />}
+      </div></TableCell>}
+      {visible('count') && <TableCell className="plan-tech-count">{branch.productCount ?? '—'}</TableCell>}
     </TableRow>;
   }
   return <section className="plan-tech-tree" aria-label={organization.treeTitle}>
-    <DataTableToolbar label="筛选技术" value={query} onChange={value => { setQuery(value); setClosed(new Set()); }}
-      placeholder="领域、技术或子技术" filters={<Select label="掌握状态" value={status}
-        onValueChange={value => { setStatus(value); setClosed(new Set()); }} options={[
-          { value: '', label: '全部掌握状态' }, ...[...Object.keys(tones), '待评价'].map(value => ({ value, label: value })),
-        ]} />}
-      onReset={status ? () => setStatus('') : undefined}
+    <DataTableToolbar label="筛选技术" value={query} onChange={value => { setQuery(value); expand(); }}
+      placeholder="领域、技术或子技术" filters={<WorkbenchFacetedFilter title="掌握状态" value={status}
+        onChange={values => { setStatus(values); expand(); }} options={statuses.map(value => ({ value, label: value }))} />}
+      onReset={status.length ? () => setStatus([]) : undefined}
       summary={`${filtered.length} 个领域 · ${filtered.reduce((sum, domain) => sum + domain.technologies.length, 0)} 项技术`}>
-      <Button type="button" size="sm" variant="outline" onClick={() => setClosed(new Set())}>全部展开</Button>
-      <Button type="button" size="sm" variant="outline" onClick={() => setClosed(new Set(domains.flatMap(domain =>
-        [domain.id, ...domain.technologies.map(tech => domain.id + '/' + tech.id)])))}>全部收起</Button>
+      {controls}{toggle}
     </DataTableToolbar>
     {!filtered.length ? <EmptyState title="没有符合条件的技术。" /> :
       <Table aria-label={organization.treeTitle} className="plan-tech-table">
         <TableHeader><TableRow>
-          <TableHead>技术领域 / 技术</TableHead><TableHead>成熟度</TableHead><TableHead>关联产品数</TableHead>
+          {columns.filter(col => visible(col.key)).map(col => <TableHead key={col.key}
+            className={col.key === 'count' ? 'plan-tech-count' : undefined}>{col.label}</TableHead>)}
         </TableRow></TableHeader>
         <TableBody>{filtered.map(domain => <React.Fragment key={domain.id}>
           {row(domain, 0, domain.id, !!domain.technologies.length)}
-          {!closed.has(domain.id) && domain.technologies.map(tech => {
+          {branchState(domain.id, 1).open && domain.technologies.map(tech => {
             const key = domain.id + '/' + tech.id;
             return <React.Fragment key={key}>
               {row(tech, 1, key, !!tech.subtechnologies.length)}
-              {!closed.has(key) && tech.subtechnologies.map(child => row(child, 2, key + '/' + child.id))}
+              {branchState(key, 2).open && tech.subtechnologies.map(child => row(child, 2, key + '/' + child.id))}
             </React.Fragment>;
           })}
         </React.Fragment>)}</TableBody>
@@ -100,7 +101,7 @@ export function TechTreePanel() {
       <section>
         <DataState load={cbb}>{({ available, items }) => <>
           <header className="plan-overview-heading">
-            <h2>CBB</h2><Badge variant="outline" data-tone={available ? 'online' : 'warning'}>{available ? 'SAP BOM' : '规划基线'}</Badge>
+            <h2>CBB</h2><StatusPill tone={available ? 'ok' : 'warn'}>{available ? 'SAP BOM' : '规划基线'}</StatusPill>
           </header>
           <ul>{items.slice(0, 7).map(({ id, name, sap, grade, finished, boms }) => <li key={id + ':' + name}>
             <a href={shelf + '?q=' + encodeURIComponent(sap ?? id)}><strong>{name}</strong></a>

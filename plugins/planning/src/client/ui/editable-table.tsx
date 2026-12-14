@@ -3,7 +3,7 @@ import { Select, Alert, Textarea, Button } from '@soundworkbench/workbench-kit';
 import type { GridEdit, GridRow } from '../../shared/legacy/planning-cell-grid';
 import type { Chapter, Table, Unit } from '../../shared/panels';
 import { errorMessage, usePlanningApi } from '../api';
-import { ChapterGrid } from './grid';
+import { ChapterLedger } from './grid';
 import { Label } from './label';
 import { Dialog, DialogClose } from './dialog';
 
@@ -103,7 +103,7 @@ export function EditableTable({ table, unit, chapter, container, onSaved, detail
     <h3>{current.name}</h3>
     {feedback?.message && (feedback.error ? <Alert variant="destructive">{feedback.message}</Alert>
       : <p className="plan-muted" role="status">{feedback.message}</p>)}
-    <ChapterGrid table={current} name={current.name} wrap={details} flow={details} onDetail={details ? detail : undefined}
+    <ChapterLedger table={current} name={current.name} wrap={details} flow={details} onDetail={details ? detail : undefined}
       onEdit={details ? detail : current.editable && !working ? start : undefined}
       actions={(tools || current.editable) && <>
         {tools?.(current, update)}

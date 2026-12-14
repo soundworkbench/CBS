@@ -2,6 +2,8 @@ import React, { useMemo, useRef, useState } from 'react';
 import { Button, WorkbenchDataGrid, WorkbenchDataTable, WorkbenchPagination } from '@soundworkbench/workbench-kit';
 import type { ColDef, RowDoubleClickedEvent, GridApi } from 'ag-grid-community';
 import type { Table } from '../../shared/panels';
+import { useColumns, useFacet } from './ledger';
+import { PlanningStatus } from './status';
 import { DataTableToolbar, type ToolbarProps } from './page';
 import type { GridRow } from '../../shared/legacy/planning-cell-grid';
 
@@ -11,10 +13,11 @@ export const amount = (value: number | null | undefined) =>
 const pageSize = 25;
 
 export function Grid<T extends object>({
-  columns, rows, label, filter, total, onRow, rowId, height, search, actions,
+  columns, rows, label, filter, total, onRow, rowId, height, search, actions, filters, onReset,
 }: {
   columns: ColDef<T>[]; rows: T[]; label: string; filter?: string; total?: (api: GridApi<T>) => T[];
   search?: Pick<ToolbarProps, 'label' | 'placeholder' | 'onChange'>; actions?: React.ReactNode;
+  filters?: React.ReactNode; onReset?: () => void;
   onRow?: (event: RowDoubleClickedEvent<T>) => void; rowId: (row: T) => string; height?: number;
 }) {
   const [container, setContainer] = useState<HTMLDivElement | null>(null);
@@ -29,7 +32,7 @@ export function Grid<T extends object>({
   const refresh = ({ api }: { api: GridApi<T> }) => { if (total) api.setGridOption('pinnedBottomRowData', total(api)); };
   return <div className="plan-grid" ref={setContainer}>
     {toolbar && <DataTableToolbar label={search?.label ?? '筛选' + label} value={filter ?? query}
-      onChange={search?.onChange ?? setQuery} placeholder={search?.placeholder ?? '筛选表格内容'}
+      filters={filters} onReset={onReset} onChange={search?.onChange ?? setQuery} placeholder={search?.placeholder ?? '筛选表格内容'}
       summary={`匹配 ${count} / ${rows.length} 行`}
       pagination={paged && count > pageSize ? <WorkbenchPagination label={label + '分页'} previous="上一页" next="下一页"
         offset={offset} pageSize={pageSize} nextOffset={offset + pageSize < count ? offset + pageSize : null}
@@ -112,8 +115,32 @@ export function ChapterGrid({ table, name, filter, actions, onEdit, onDetail, wr
   return <InteractiveChapter {...{ table, name, filter, actions, onEdit, onDetail, wrap, flow, muteEmpty }} />;
 }
 
-function InteractiveChapter({ table, name, filter, actions, onEdit, onDetail, wrap, flow, muteEmpty = false }:
-  React.ComponentProps<typeof ChapterGrid>) {
+function rowStatus(row: GridRow) {
+  if (row.total) return '合计';
+  if (row.calculated) return '计算行';
+  if (row.marks.some(mark => mark?.pending)) return '待确认';
+  if (row.locked.every(Boolean)) return '只读';
+  return row.cells.some((value, index) => !row.locked[index] && !empty.test(value)) ? '已有数据' : '待填';
+}
+
+const statusHeader = /(?:状态|成熟度)$/;
+
+export function ChapterLedger({ table, actions, ...props }: React.ComponentProps<typeof ChapterGrid>) {
+  const statusIndex = table.columns.findIndex(header => statusHeader.test(header));
+  const status = (row: GridRow) => statusIndex < 0 ? rowStatus(row) : row.cells[statusIndex]?.trim() ?? '';
+  const { selected, clear, filter } = useFacet(table.rows, table.columns[statusIndex] ?? '行状态', status);
+  const { toggle, visibility } = useColumns(table.columns.map((label, index) => ({
+    key: String(index), label: label || '第 ' + (index + 1) + ' 列', locked: index === 0,
+  })));
+  const rows = selected.length ? table.rows.filter(row => selected.includes(status(row))) : table.rows;
+  return <InteractiveChapter flow={table.rows.length <= 25} {...props} table={{ ...table, rows }}
+    visibility={visibility} filters={filter} onReset={selected.length ? clear : undefined} actions={<>{toggle}{actions}</>} />;
+}
+
+function InteractiveChapter({ table, name, filter, actions, onEdit, onDetail, wrap, flow, muteEmpty = false,
+  visibility, filters, onReset }: React.ComponentProps<typeof ChapterGrid> & {
+    visibility?: Record<string, boolean>; filters?: React.ReactNode; onReset?: () => void;
+  }) {
   const columns = useMemo<ColDef<GridRow>[]>(() => {
     const definitions = table.columns.map<ColDef<GridRow>>((header, index) => {
       const short = shortHeading.test(header);
@@ -122,6 +149,9 @@ function InteractiveChapter({ table, name, filter, actions, onEdit, onDetail, wr
       const numeric = numericHeading.test(header) || (!short && !long && values.length > 0 && values.every((value) => numericValue.test(value.trim())));
       return {
         colId: String(index), headerName: header, wrapText: wrap, autoHeight: wrap,
+        hide: visibility?.[index] === false,
+        cellRenderer: visibility && statusHeader.test(header)
+          ? ({ data }: { data?: GridRow }) => <PlanningStatus value={data?.cells[index]} /> : undefined,
         ...(short ? { width: 112, flex: 0 }
           : { minWidth: long ? 136 : 112, flex: numeric ? 1 : long ? 2.35 : 1.3 }),
         type: numeric ? 'numericColumn' : undefined,
@@ -144,8 +174,8 @@ function InteractiveChapter({ table, name, filter, actions, onEdit, onDetail, wr
         onClick={() => onDetail(data)}>详情</Button>,
     });
     return definitions;
-  }, [table.columns, table.rows, onDetail, wrap, muteEmpty]);
-  return <Grid columns={columns} rows={table.rows} rowId={({ key }) => key} label={name} filter={filter} actions={actions}
+  }, [table.columns, table.rows, onDetail, wrap, muteEmpty, visibility]);
+  return <Grid columns={columns} rows={table.rows} rowId={({ key }) => key} label={name} filter={filter} actions={actions} filters={filters} onReset={onReset}
     onRow={onEdit && (({ data }) => { if (data) onEdit(data); })}
     height={flow ? undefined : 510} />;
 }
