@@ -28,6 +28,12 @@ const search = (query: string, ...values: unknown[]) => !query || values.some((v
 const select = (value: string | undefined) => value ? { source_id: value } : {};
 const payloadOf = (row: Row) => (row.payload_json as JsonObject | null) ?? {};
 
+// A single selection keeps the original query format, including landing cache keys.
+function selected(input: Input, key: keyof NonNullable<Input['facets']>): string[] {
+  const single = input[key];
+  return input.facets?.[key] ?? (single ? [single] : []);
+}
+
 function count(map: Map<string, CatalogFacet>, code: string, label = code) {
   if (!code || !label || !id(code)) return;
   const entry = map.get(code);
@@ -94,6 +100,10 @@ function numericSpecs(payload: JsonObject) {
 }
 
 async function products(data: InsightsData, input: Input, tax: Taxonomy) {
+  const lines = selected(input, 'line');
+  const families = selected(input, 'family');
+  const companies = selected(input, 'companyId');
+  const states = selected(input, 'verification');
   const productLines = new Map<string, CatalogFacet>();
   const familiesByLine = new Map<string, Map<string, CatalogFacet>>();
   const familiesFor = (line: string) => {
@@ -122,14 +132,16 @@ async function products(data: InsightsData, input: Input, tax: Taxonomy) {
     const total = Array.isArray(payload.specs) ? payload.specs.length : 0;
     const verified = verifiedSpecCount(payload.specs);
     const status = total && verified === total || !total && payload.statusVerifiedAt ? 'verified' : verified ? 'partial' : 'pending';
-    if (input.verification && status !== input.verification) continue;
+    const matchesLine = !lines.length || lines.includes(group.line);
+    const matchesFamily = !families.length || families.includes(group.family);
+    const matchesCompany = !companies.length || companies.includes(company);
+    if (matchesLine && matchesFamily && matchesCompany) count(verification, status, verificationLabels[status]);
+    if (states.length && !states.includes(status)) continue;
     count(productLines, group.line, group.lineLabel);
     count(familiesFor(group.line), group.family, group.familyLabel);
-    if (input.line && group.line !== input.line) continue;
-    if (input.family && group.family !== input.family) continue;
+    if (!matchesLine || !matchesFamily) continue;
     count(vendors, company, vendorLabel);
-    if (input.companyId && company !== input.companyId) continue;
-    count(verification, status, verificationLabels[status]);
+    if (!matchesCompany) continue;
     const specs = numericSpecs(payload);
     const seen = new Set<string>();
     for (const { code, min, max, label } of specs) {
@@ -178,7 +190,8 @@ async function products(data: InsightsData, input: Input, tax: Taxonomy) {
     }),
     productFacets: {
       lines: [...productLines.values()].sort((a, b) => (tax.lines.get(a.code)?.order ?? Infinity) - (tax.lines.get(b.code)?.order ?? Infinity)),
-      families: input.line ? familyFacets[input.line] ?? [] : Object.values(familyFacets).flat(), familiesByLine: familyFacets, vendors: sortFacets(vendors), verification: sortFacets(verification),
+      families: lines.length ? lines.flatMap(line => familyFacets[line] ?? []) : Object.values(familyFacets).flat(),
+      familiesByLine: familyFacets, vendors: sortFacets(vendors), verification: sortFacets(verification),
       specs: [...specifications.values()].sort((a, b) => b.count - a.count || collator.compare(a.label, b.label)).slice(0, 40),
     },
   };
@@ -330,8 +343,10 @@ function cachedCompanyCatalog(data: InsightsData, now: number, revision: number,
 async function companies(data: InsightsData, input: Input, now: number, revision: number) {
   const { tax, companies, productGroups, activity } = await cachedCompanyCatalog(data, now, revision, input.sourceId);
   const query = normalized(input.q);
-  const market = input.market;
-  const typedMarket = market?.startsWith('industry:') || market?.startsWith('application:');
+  const marketIds = selected(input, 'market');
+  const relations = selected(input, 'relation');
+  const regions = selected(input, 'region');
+  const lineIds = selected(input, 'line');
   const facets = { relations: new Map<string, CatalogFacet>(), regions: new Map<string, CatalogFacet>(),
     markets: new Map<string, CatalogFacet>(), lines: new Map<string, CatalogFacet>() };
   const items = [];
@@ -352,9 +367,11 @@ async function companies(data: InsightsData, input: Input, now: number, revision
     count(facets.regions, region, regionLabels[region] ?? region);
     for (const [code, label] of markets) count(facets.markets, code, label);
     for (const [code, label] of lines) count(facets.lines, code, label);
-    const marketMatches = !market || (typedMarket ? markets.has(market) : industries.has(market) || applications.has(market));
-    if (input.relation && input.relation !== relation || input.region && input.region !== region ||
-        !marketMatches || input.line && !lines.has(input.line)) continue;
+    const marketMatches = !marketIds.length || marketIds.some(market =>
+      market.startsWith('industry:') || market.startsWith('application:')
+        ? markets.has(market) : industries.has(market) || applications.has(market));
+    if (relations.length && !relations.includes(relation) || regions.length && !regions.includes(region) ||
+        !marketMatches || lineIds.length && !lineIds.some(code => lines.has(code))) continue;
     const productCount = productGroups.get(sourceId)?.count ?? Number(payload.productCount ?? 0);
     items.push({ ...item, companyRegion: region, companyRelation: relation, marketLabels: [...markets.values()], productCount });
   }
@@ -378,12 +395,22 @@ function organizationRelevant(payload: JsonObject, applications: Map<string, str
     [...applications.values(), ...industries.values(), payload.title, payload.requirement].some((value) => coreAcoustics.test(text(value)));
 }
 
+// The mirror has no procurement method field. Only classify explicit wording in the title.
+const procurementMethods = ['公开招标', '邀请招标', '竞争性磋商', '竞争性谈判', '单一来源', '询价', '比选'];
+
 async function tenders(data: InsightsData, input: Input, tax: Taxonomy, owner: string, now: number) {
   const directory = await companyRows(data);
   const { companies, names } = directory;
   const bookmarks = new Set<string>();
   for await (const record of data.rows(TRIAGE_TABLE, { user_id: owner, status: 'watchlist' })) bookmarks.add(text(record.source_urn));
-  const stages = { active: 0, closed: 0, awarded: 0, all: 0 };
+  const statuses = selected(input, 'status');
+  const types = selected(input, 'tenderType');
+  const regionIds = selected(input, 'region');
+  const industryIds = selected(input, 'industry');
+  const applicationIds = selected(input, 'application');
+  const companyIds = selected(input, 'companyId');
+  const tenderTypes = new Map<string, CatalogFacet>();
+  const stages = { active: 0, closed: 0, awarded: 0, all: 0, priority: 0, canceled: 0 };
   const regions = new Map<string, CatalogFacet>();
   const industries = new Map<string, CatalogFacet>();
   const applications = new Map<string, CatalogFacet>();
@@ -404,29 +431,37 @@ async function tenders(data: InsightsData, input: Input, tax: Taxonomy, owner: s
       if (found) linked.add(found);
     }
     for (const lot of records(payload.lots)) for (const company of companyRefs(lot, directory)) linked.add(company);
+    const tenderType = procurementMethods.find(method => text(payload.title).includes(method)) ?? '其他或未标明';
+    count(tenderTypes, tenderType);
     count(regions, region, regionLabels[region] ?? region);
     for (const [code, label] of industryRefs) count(industries, code, label);
     for (const [code, label] of applicationRefs) count(applications, code, label);
     for (const code of linked) count(companiesFacet, code, text(companies.get(code)?.payload.name) || code);
-    if (input.region && region !== input.region || input.industry && !industryRefs.has(input.industry) ||
-        input.application && !applicationRefs.has(input.application) || input.companyId && !linked.has(input.companyId) ||
+    if (types.length && !types.includes(tenderType) || regionIds.length && !regionIds.includes(region) ||
+        industryIds.length && !industryIds.some(code => industryRefs.has(code)) ||
+        applicationIds.length && !applicationIds.some(code => applicationRefs.has(code)) ||
+        companyIds.length && !companyIds.some(code => linked.has(code)) ||
         input.relevant && !organizationRelevant(payload, applicationRefs, industryRefs, tax)) continue;
     stages[stage]++;
     stages.all++;
-    const status = input.status ?? 'all';
-    if (status === 'priority' ? !highPriorityTender(payload, now) : status === 'canceled' ? !tenderCanceled(payload)
-      : status !== 'all' && status !== stage) continue;
+    const priority = highPriorityTender(payload, now);
+    const canceled = tenderCanceled(payload);
+    if (priority) stages.priority++;
+    if (canceled) stages.canceled++;
+    if (statuses.length && !statuses.some(status => status === 'all' || status === stage ||
+      status === 'priority' && priority || status === 'canceled' && canceled)) continue;
     const due = tenderDeadline(payload);
     ranked.push({ row, stage, sourceId, due: Number.isFinite(due) ? due : Infinity, published: timestamp(payload.publishedAt) });
   }
-  ranked.sort((a, b) => ((input.status === 'active' || input.status === 'priority') ? a.due - b.due : 0) || b.published - a.published);
+  const byDeadline = statuses.length && statuses.every(status => status === 'active' || status === 'priority');
+  ranked.sort((a, b) => (byDeadline ? a.due - b.due : 0) || b.published - a.published);
   return {
     ...resultPage(ranked, input, ({ row, stage, sourceId }) => ({
       ...mirrorItem(row), tenderStage: stage, tenderStatus: tenderCanceled(payloadOf(row)) ? '已取消' : tenderLabels[stage],
       bookmarked: bookmarks.has(buildInsightsUrn('tenders', sourceId, 4096)),
       ...(input.sourceId && { officeContacts: payloadOf(row).region === 'overseas' ? {} : sanitizeTenderContacts(payloadOf(row).contacts) }),
     })),
-    tenderFacets: { stages, regions: sortFacets(regions), industries: sortFacets(industries),
+    tenderFacets: { stages, types: sortFacets(tenderTypes), regions: sortFacets(regions), industries: sortFacets(industries),
       applications: sortFacets(applications), companies: sortFacets(companiesFacet) },
   };
 }

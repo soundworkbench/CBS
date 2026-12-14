@@ -64,6 +64,37 @@ export const taxonomyType = z.enum(TAXONOMY_GROUPS);
 export const triageStatuses = ['useful', 'noise', 'watchlist', 'converted'] as const;
 export const targetTypes = ['company', 'product_family', 'industry', 'application', 'keyword'] as const;
 
+const marketId = z.union([sourceId, z.string().max(2060).refine((value) => {
+  const match = /^(?:industry|application):(.+)$/s.exec(value);
+  return Boolean(match && sourceId.safeParse(match[1]).success);
+})]);
+const verificationState = z.enum(['verified', 'partial', 'pending']);
+const catalogSelections = z.string().max(8192).transform((value, ctx) => {
+  try { return JSON.parse(value) as unknown; }
+  catch {
+    ctx.addIssue({ code: 'custom', message: 'Invalid catalog selections' });
+    return z.NEVER;
+  }
+}).pipe(z.object({
+  region: z.array(cleanText(80)).min(2).max(2).optional(),
+  relation: z.array(cleanText(80)).min(2).max(16).optional(),
+  status: z.array(z.enum(['active', 'closed', 'awarded', 'priority', 'canceled'])).min(2).max(5).optional(),
+  tenderType: z.array(cleanText(80)).min(2).max(16).optional(),
+  verification: z.array(verificationState).min(2).max(3).optional(),
+  line: z.array(sourceId).min(2).max(512).optional(),
+  family: z.array(sourceId).min(2).max(512).optional(),
+  companyId: z.array(sourceId).min(2).max(512).optional(),
+  market: z.array(marketId).min(2).max(512).optional(),
+  industry: z.array(sourceId).min(2).max(512).optional(),
+  application: z.array(sourceId).min(2).max(512).optional(),
+}).strict());
+
+const catalogKeys: Record<string, string[]> = {
+  ins_companies: ['relation', 'region', 'market', 'line'],
+  ins_tenders: ['status', 'tenderType', 'region', 'industry', 'application', 'companyId'],
+  ins_products: ['line', 'family', 'companyId', 'verification'],
+};
+
 export const listInput = z.object({
   collection: z.string().refine((name) => INSIGHTS_COLLECTIONS.some((table) => table.name === name)),
   page: z.coerce.number().int().min(1).max(10_000).default(1),
@@ -83,15 +114,14 @@ export const listInput = z.object({
   catalog: z.literal('1').optional(),
   line: sourceId.optional(),
   family: sourceId.optional(),
-  verification: z.enum(['verified', 'partial', 'pending']).optional(),
+  verification: verificationState.optional(),
+  facets: catalogSelections.optional(),
+  tenderType: cleanText(80).optional(),
   spec: cleanText(180).optional(),
   min: z.coerce.number().finite().optional(),
   max: z.coerce.number().finite().optional(),
   relation: cleanText(80).optional(),
-  market: z.union([sourceId, z.string().max(2060).refine((value) => {
-    const match = /^(?:industry|application):(.+)$/s.exec(value);
-    return Boolean(match && sourceId.safeParse(match[1]).success);
-  })]).optional(),
+  market: marketId.optional(),
   sort: z.enum(['recent', 'models', 'name', 'recommended', 'default']).optional(),
   industry: sourceId.optional(),
   application: sourceId.optional(),
@@ -108,7 +138,9 @@ export const listInput = z.object({
   (!(input.relation || input.market) || input.catalog && input.collection === 'ins_companies') &&
   (!input.sort || input.catalog && (input.collection === 'ins_companies' && ['recent', 'models', 'name'].includes(input.sort) ||
     input.collection === 'ins_products' && input.sort !== 'models')) &&
-  (!(input.industry || input.application || input.relevant) || input.catalog && input.collection === 'ins_tenders') &&
+  (!input.facets || input.catalog && Object.keys(input.facets).every(key =>
+    catalogKeys[input.collection]?.includes(key) && !Object.hasOwn(input, key))) &&
+  (!(input.industry || input.application || input.relevant || input.tenderType) || input.catalog && input.collection === 'ins_tenders') &&
   ((input.min === undefined && input.max === undefined) || Boolean(input.spec)) &&
   (input.min === undefined || input.max === undefined || input.min <= input.max) &&
   (!input.catalog || !input.compare));

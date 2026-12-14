@@ -1,4 +1,4 @@
-import { Badge, Button, Checkbox, Label, Select, WorkbenchDataTable, WorkbenchDataTableToolbar } from '@soundworkbench/workbench-kit';
+import { StatusPill, Button, Checkbox, Label, Select, WorkbenchDataTable, WorkbenchDataTableToolbar } from '@soundworkbench/workbench-kit';
 import React from 'react';
 import { beijingTime, display, errorMessage, InsightsRuntime, request, useRead, type InsightsRow, type Overview, type Page } from './api';
 import { ActionLink, Detail, Pager, ResultState, RowList, sectionLabel } from './components';
@@ -28,7 +28,7 @@ function StaffLedger({ ledger }: { ledger: string }) {
       <ul className="cry-ins-list">
         {result.value.items.map((row) => <li key={display(row.id)} className="cry-ins-staff-row">
           <strong>{display(row.label ?? row.payload_json ?? row.source_urn)}</strong>
-          {!follows && <span>{statusNames[display(row.status)] ?? display(row.status)}</span>}
+          {!follows && <StatusPill tone="quiet">{statusNames[display(row.status)] ?? display(row.status)}</StatusPill>}
         </li>)}
       </ul>
       <Pager page={result.value} setPage={setPage} />
@@ -92,8 +92,8 @@ export function SyncSettings() {
           actions={<Button variant="outline" disabled={busy} onClick={() => setRefresh(value => value + 1)}>刷新状态</Button>} />}
         columns={[
           { key: 'section', header: '栏目', cell: item => sectionLabel(item.section) },
-          { key: 'status', header: '状态', cell: item => <Badge variant={item.status === 'healthy' ? 'secondary' : 'outline'}>
-            {healthText[item.status]}</Badge> },
+          { key: 'status', header: '状态', cell: item => <StatusPill tone={item.status === 'healthy' ? 'ok' : item.status === 'error' ? 'danger' : item.status === 'stale' ? 'warn' : 'quiet'}>
+            {healthText[item.status]}</StatusPill> },
           { key: 'lastSuccessfulAt', header: '最近同步成功（北京时间）', cell: item => item.lastSuccessfulAt
             ? <time dateTime={item.lastSuccessfulAt}>{beijingTime(item.lastSuccessfulAt)}</time> : '—' },
         ]} />

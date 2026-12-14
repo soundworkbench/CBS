@@ -1,9 +1,9 @@
 import {
   Alert, AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
-  AlertDialogFooter, AlertDialogTitle, Badge, Button, Dialog, DialogContent,
+  AlertDialogFooter, AlertDialogTitle, StatusPill, Button, Dialog, DialogContent,
   DialogDescription, DialogTitle, EmptyState, Input, Label, Select,
   Sheet, SheetClose, SheetContent, SheetTitle, Skeleton, Textarea,
-  WorkbenchDataTable, WorkbenchPagination,
+  WorkbenchDataTable, WorkbenchHoverCard, WorkbenchPagination,
 } from '@soundworkbench/workbench-kit';
 import React from 'react';
 import { ArrowRight, Star, ChevronRight, ExternalLink as OpenIcon, Play, Plus, Send } from 'lucide-react';
@@ -81,6 +81,21 @@ function rowMetadata(row: InsightsRow) {
 export const sectionLabel = (section: string) => labels[section] ?? section;
 export function rowTitle(row: InsightsRow) {
   return display(row.payload.title ?? row.payload.model ?? row.payload.name ?? row.payload.nameZh ?? row.payload.nameEn ?? row.sourceId);
+}
+
+export function RecordPreview({ row, open, disabled, children }: {
+  row: InsightsRow; open(): void; disabled?: boolean; children?: React.ReactNode;
+}) {
+  const name = rowTitle(row);
+  const trigger = children ? <button type="button" className="cry-ins-interactive-row cry-ins-product-open"
+    aria-label={`查看 ${name} 参数`} onClick={open}>{children}</button>
+    : <Button variant="ghost" className="cry-ins-link-button" onClick={open}>{name}</Button>;
+  return <WorkbenchHoverCard trigger={trigger} disabled={disabled} align="start">
+    <strong>{name}</strong>
+    <div>{rowMetadata(row)}</div>
+    {row.section === 'companies' && <div>机型 {row.productCount ?? 0} 款 · 近 3 个月动态 {row.activity?.count ?? 0} 条</div>}
+    {row.section === 'products' && <div>在售状态 · {rowField(row, 'status')}</div>}
+  </WorkbenchHoverCard>;
 }
 
 export function detailLink(menu: string, sourceId: string) {
@@ -502,9 +517,9 @@ function ProductEvidence({ row }: { row: InsightsRow }) {
           {spec.condition && <small>{display(spec.condition)}</small>}</> },
         { key: 'value', header: '值', cell: ({ spec }) => valueWithUnit(spec) },
         { key: 'status', header: '核验状态', cell: ({ spec }) =>
-          <Badge className="cry-ins-badge" data-tone={spec.verification === 'verified' ? 'green' : undefined}>
+          <StatusPill tone={spec.verification === 'verified' ? 'ok' : 'quiet'}>
             {verificationLabels[display(spec.verification)] ?? '待核验'}
-          </Badge> },
+          </StatusPill> },
         { key: 'normalized', header: '归一化值', cell: ({ spec: { normalized } }) =>
           normalized && typeof normalized === 'object' && !Array.isArray(normalized) ? valueWithUnit(normalized) : display(normalized) },
         { key: 'sources', header: '公开来源', cell: ({ spec }) => {

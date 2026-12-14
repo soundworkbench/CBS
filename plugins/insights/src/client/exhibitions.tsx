@@ -1,4 +1,4 @@
-import { Badge, Button } from '@soundworkbench/workbench-kit';
+import { StatusPill, Button } from '@soundworkbench/workbench-kit';
 import React from 'react';
 import type { AgCartesianChartOptions } from 'ag-charts-community';
 import { regionLabels, type CatalogFacet } from '../shared/catalog';
@@ -7,7 +7,7 @@ import { countryLabel } from '../shared/localized-values';
 import { stringValue } from '../shared/reader';
 import { useRead, type InsightsRow } from './api';
 import { Chart } from './chart';
-import { CatalogToolbar, FacetChips, Segments } from './catalog-ui';
+import { CatalogToolbar, Facet, labeledOptions } from './catalog-ui';
 import { ActionIcon, Detail, detailLink, ExternalLink, ResultState, rowTitle, ShareButton } from './components';
 
 type Exhibition = InsightsRow & {
@@ -66,14 +66,17 @@ function dateRange(start: string, end: string) {
   return shortDate(start) + '–' + endLabel;
 }
 
-function Participants({ row, filter }: { row: Exhibition; filter?(company: string): void }) {
+type ParticipantFilter = { selected: string[]; toggle(key: string): void };
+
+function Participants({ row, filter }: { row: Exhibition; filter?: ParticipantFilter }) {
   if (!row.participants.length) return null;
   return <div className="cry-ins-chips cry-ins-exhibition-participants" aria-label="参展公司">
     <span className="cry-ins-facet-label">参展</span>
     {row.participants.map(({ id, filterKey, name, followed }) => <React.Fragment key={filterKey}>
-      {filter ? <Button size="sm" variant="outline" data-followed={followed} onClick={() => filter(filterKey)}>{name}</Button>
-        : id ? <a href={detailLink('companies', id)} data-slot="badge" className="cry-ins-badge" data-tone={followed ? 'green' : undefined}>{name}</a>
-        : <Badge className="cry-ins-badge">{name}</Badge>}
+      {filter ? <StatusPill tone={filter.selected.includes(filterKey) ? 'info' : followed ? 'ok' : 'quiet'}
+        aria-pressed={filter.selected.includes(filterKey)} onClick={() => filter.toggle(filterKey)}>{name}</StatusPill>
+        : id ? <a href={detailLink('companies', id)}><StatusPill tone={followed ? 'ok' : 'quiet'}>{name}</StatusPill></a>
+        : <StatusPill tone="quiet">{name}</StatusPill>}
     </React.Fragment>)}
   </div>;
 }
@@ -103,7 +106,7 @@ function CalendarActions({ row }: { row: Exhibition }) {
   </div>;
 }
 
-function ExhibitionCard({ row, open, filter }: { row: Exhibition; open(): void; filter(company: string): void }) {
+function ExhibitionCard({ row, open, filter }: { row: Exhibition; open(): void; filter: ParticipantFilter }) {
   const { payload } = row;
   const title = rowTitle(row);
   const abbreviation = stringValue(payload.shortName || payload.nameEn);
@@ -116,7 +119,7 @@ function ExhibitionCard({ row, open, filter }: { row: Exhibition; open(): void; 
         {abbreviation && abbreviation !== title && <small>{abbreviation}</small>}
         <h3><Button variant="ghost" className="cry-ins-link-button" onClick={open}>{title}</Button></h3>
       </div>
-      {row.hasFollowedCompany && <Badge className="cry-ins-badge" data-tone="green">有关注公司</Badge>}
+      {row.hasFollowedCompany && <StatusPill tone="ok">有关注公司</StatusPill>}
     </header>
     <div className="cry-ins-exhibition-meta">
       <strong>{dateRange(start, end)}</strong>
@@ -143,11 +146,11 @@ function facets(items: Exhibition[], references: (row: Exhibition) => { id: stri
 export function Exhibitions({ sourceId }: { sourceId: string | null }) {
   const [day, setDay] = React.useState(() => dateInBeijing(Date.now()));
   const [refresh, setRefresh] = React.useState(0);
-  const [past, setPast] = React.useState(false);
+  const [period, setPeriod] = React.useState<string[]>(['upcoming']);
   const [query, setQuery] = React.useState('');
-  const [region, setRegion] = React.useState('');
-  const [line, setLine] = React.useState('');
-  const [company, setCompany] = React.useState('');
+  const [region, setRegion] = React.useState<string[]>([]);
+  const [line, setLine] = React.useState<string[]>([]);
+  const [company, setCompany] = React.useState<string[]>([]);
   const [open, setOpen] = React.useState(sourceId ?? '');
   const result = useRead<{ items: Exhibition[] }>('list', { collection: 'ins_exhibitions', report: 'exhibition_calendar' }, refresh);
   React.useEffect(() => {
@@ -162,17 +165,19 @@ export function Exhibitions({ sourceId }: { sourceId: string | null }) {
 
   const selected = result.value?.items.find((row) => row.sourceId === open);
   const filtered = React.useMemo(() => (result.value?.items ?? []).filter(({ payload, lines, participants }) =>
-    (!region || exhibitionRegion(payload.country) === region) && (!line || lines.some(({ id }) => id === line)) &&
-    (!company || participants.some(({ filterKey }) => filterKey === company)) &&
+    (!region.length || region.includes(exhibitionRegion(payload.country))) && (!line.length || lines.some(({ id }) => line.includes(id))) &&
+    (!company.length || participants.some(({ filterKey }) => company.includes(filterKey))) &&
     (!query || [payload.nameEn, payload.nameZh, payload.shortName, payload.city, payload.venue]
       .some((value) => stringValue(value).toLowerCase().includes(query.toLowerCase())))), [result.value, region, line, company, query]);
 
   const dated = filtered.map((row) => ({ row, start: exhibitionDate(row.payload.startDate),
     end: exhibitionDate(row.payload.endDate) || exhibitionDate(row.payload.startDate) }));
+  const past = period.length === 1 && period[0] === 'past';
+  const pastCount = dated.filter(({ end }) => end && end < day).length;
   dated.sort((a, b) => (past ? b.start.localeCompare(a.start) : a.start.localeCompare(b.start)) || rowTitle(a.row).localeCompare(rowTitle(b.row)));
   const groups = new Map<string, Exhibition[]>();
   for (const { row, start, end } of dated) {
-    if (past !== Boolean(end && end < day)) continue;
+    if (period.length && !period.includes(end && end < day ? 'past' : 'upcoming')) continue;
     const month = exhibitionMonth(start.slice(0, 7));
     const group = groups.get(month) ?? [];
     group.push(row);
@@ -180,30 +185,34 @@ export function Exhibitions({ sourceId }: { sourceId: string | null }) {
   }
   const all = result.value?.items ?? [];
   const shown = [...groups.values()].reduce((count, rows) => count + rows.length, 0);
+  const participants: ParticipantFilter = {
+    selected: company,
+    toggle: key => setCompany(current => current.includes(key) ? current.filter(id => id !== key) : [...current, key]),
+  };
   return <div className="cry-ins-calendar">
-    <CatalogToolbar placeholder="搜索展会、城市或场馆" onSearch={setQuery}
+    <CatalogToolbar placeholder="搜索展会、城市或场馆" query={query} onSearch={setQuery}
       summary={result.value && `共 ${shown} 场 · ${groups.size} 个月`}
-      filters={<Segments label="展会日期" value={past ? 'past' : 'upcoming'}
-        options={[{ code: 'upcoming', label: '即将举办' }, { code: 'past', label: '往届' }]}
-        onChange={(value) => setPast(value === 'past')} />} />
-    <div className="cry-ins-catalog-columns">
-      <section className="cry-ins-records" aria-label="展会日历">
-        <ResultState {...result} empty={Boolean(result.value && !groups.size)} />
-        {[...groups.entries()].map(([month, rows]) => <section className="cry-ins-records" key={month}>
-          <h2 className="cry-ins-month">{month} · {rows.length} 场</h2>
-          {rows.map((row) => <ExhibitionCard key={row.id} row={row} open={() => setOpen(row.sourceId)} filter={setCompany} />)}
-        </section>)}
-      </section>
-      <aside className="cry-ins-records" aria-label="筛选展会与趋势">
-        <section className="sw-card sw-form-card sw-form-grid cry-ins-panel">
-          <h2>筛选展会</h2>
-          <FacetChips label="地区" options={Object.entries(regionLabels).map(([code, label]) => ({ code, label, count: 0 }))} value={region} onChange={setRegion} />
-          <FacetChips label="产品线" options={facets(all, (row) => row.lines)} value={line} onChange={setLine} />
-          <FacetChips label="公司" options={facets(all, (row) => row.participants.map(({ filterKey, name }) => ({ id: filterKey, name })))} value={company} onChange={setCompany} limit={8} />
-        </section>
-        <ExhibitionTrend items={filtered} today={day} />
-      </aside>
-    </div>
+      active={!!(period.length || region.length || line.length || company.length)}
+      onClear={() => { setPeriod([]); setRegion([]); setLine([]); setCompany([]); }}
+      filters={<>
+        <Facet label="展会日期" value={period} onChange={setPeriod} options={[
+          { code: 'upcoming', label: '即将举办', count: dated.length - pastCount },
+          { code: 'past', label: '往届', count: pastCount },
+        ]} />
+        <Facet label="地区" value={region} onChange={setRegion} options={labeledOptions(regionLabels,
+          facets(all, row => [{ id: exhibitionRegion(row.payload.country), name: '' }]))} />
+        <Facet label="产品线" options={facets(all, row => row.lines)} value={line} onChange={setLine} />
+        <Facet label="公司" options={facets(all, row => row.participants.map(({ filterKey, name }) => ({ id: filterKey, name })))}
+          value={company} onChange={setCompany} />
+      </>} />
+    <ExhibitionTrend items={filtered} today={day} />
+    <section className="cry-ins-records" aria-label="展会日历">
+      <ResultState {...result} empty={Boolean(result.value && !groups.size)} />
+      {[...groups.entries()].map(([month, rows]) => <section className="cry-ins-records" key={month}>
+        <h2 className="cry-ins-month">{month} · {rows.length} 场</h2>
+        {rows.map(row => <ExhibitionCard key={row.id} row={row} open={() => setOpen(row.sourceId)} filter={participants} />)}
+      </section>)}
+    </section>
     {selected && <Detail key={selected.id} row={selected} close={() => setOpen('')}>
       <Participants row={selected} /><CalendarActions row={selected} />
     </Detail>}
