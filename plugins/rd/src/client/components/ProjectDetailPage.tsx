@@ -608,7 +608,7 @@ function ProjectDetail({
       <div className="rd-pd-panel" key={activeTab} role="tabpanel" aria-label={PROJECT_DETAIL_TABS.find((t) => t.key === activeTab)?.label}>
         {activeTab === 'review' && initialAi && (
           <div className="rd-pd-subview-pad">
-            <AiPrereviewPanel initialProjectCode={project.id} apiClient={apiClient} onToast={onToast} />
+            <AiPrereviewPanel lockedProjectId={project.id} readOnly={isReadOnly} apiClient={apiClient} onToast={onToast} />
           </div>
         )}
         {activeTab === 'review' && (

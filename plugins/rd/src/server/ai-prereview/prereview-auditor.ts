@@ -185,11 +185,19 @@ export async function resolveTargetProject(
   return toProjectContext(chosen);
 }
 
+export function assertPrereviewWritable(project: AuditProjectContext): void {
+  if (project.source !== 'native') {
+    throw new AiPrereviewServiceError('PROJECT_READONLY_MEEGLE', 409, '外部同步项目只读，不能执行预审');
+  }
+}
+
 export async function loadProjectOptions(
   db: Database,
   limit = 100,
+  projectCode?: string,
 ): Promise<AiPrereviewProjectOption[]> {
   const projTable = await queryTableRows(db, 'rd_projects', {
+    where: projectCode ? { work_item_id: projectCode } : {},
     attributes: ['id', 'work_item_id', 'name', 'source', 'stage', 'line_name', 'planning_product_code'],
     limit,
   });
@@ -224,6 +232,7 @@ export async function runAiPrereviewAudit(
   const { project_id, project_code, stage_code, run_mode } = parseAndValidateRunInput(rawInput);
   const project =
     options.preResolvedProject ?? (await resolveTargetProject(db, project_id, project_code));
+  assertPrereviewWritable(project);
   const nowMs = options.nowMs ?? Date.now();
   const stageCfg = STAGE_MAPPING[stage_code];
 

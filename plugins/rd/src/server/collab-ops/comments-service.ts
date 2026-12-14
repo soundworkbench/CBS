@@ -263,8 +263,16 @@ export async function createComment(
   }
   const input = parsed.data;
   const storageKey = commentStorageKey(input.entityType, input.entityId, input.projectId);
-  if (input.entityType === 'review_node' && !input.projectId) {
-    throw new CollabOpsError('INVALID_COMMENT_SCOPE', 400, '节点评论必须指定所属项目');
+  if (input.entityType === 'review_node') {
+    if (!input.projectId) throw new CollabOpsError('INVALID_COMMENT_SCOPE', 400, '节点评论必须指定所属项目');
+    const project = await requireCollabCollection(db, 'rd_projects').model.findOne({
+      where: { work_item_id: input.projectId },
+      attributes: ['source'],
+    });
+    if (!project) throw new CollabOpsError('PROJECT_NOT_FOUND', 404, '未找到所属项目');
+    if (toPlainRow(project).source !== 'native') {
+      throw new CollabOpsError('PROJECT_READONLY_MEEGLE', 409, '外部同步项目只读，不能发表节点评论');
+    }
   }
 
   // Reject PII in raw input before sanitization so email/phone inside tags cannot bypass audit

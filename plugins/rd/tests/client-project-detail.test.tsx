@@ -158,6 +158,20 @@ function makeMockApiClient(feishuSpy: ReturnType<typeof vi.fn>, options: {
   return {
     request: vi.fn(async (cfg: { url: string; method?: string; params?: Record<string, unknown>; data?: any }) => {
       const url = String(cfg.url ?? '');
+      if (url.includes('aiPrereviewHistoryList')) {
+        const projects = [meegleProject, nativeProject].map((project, index) => ({
+          id: index + 1, project_code: project.id, name: project.n, source: project.source,
+        }));
+        const rows = projects.map(project => ({
+          id: project.id, project_code: project.project_code, stage_code: 'TR5', overall_verdict: 'ready',
+          readiness_score: 100, veto_fail_count: 0, created_at: '2031-04-12',
+        }));
+        return { data: { data: { rows, projects } } };
+      }
+      if (url.includes('aiPrereviewBriefGet')) {
+        return { data: { data: { run: { project_code: meegleProject.id }, briefMarkdown: '其他项目简报' } } };
+      }
+      if (url.includes('aiPrereviewRun')) throw new Error('模拟预审中止');
       if (url.includes('commentsList')) {
         return { data: { data: { items: [], mentionCandidates: [{ userId: '202', displayName: '测试工程师' }] } } };
       }
@@ -349,14 +363,14 @@ afterEach(() => {
 });
 
 describe('ProjectDetailPage standalone route, review checklist, readonly guard, node drawer & motion CSS', () => {
-  function renderProject(options: Parameters<typeof makeMockApiClient>[1] = {}, project = nativeProject) {
+  function renderProject(options: Parameters<typeof makeMockApiClient>[1] = {}, project = nativeProject, initialAi = false) {
     const api = makeMockApiClient(vi.fn(), options);
     injectAllWorkbenchApiClients(api as any);
     setIpdApiClient(api as any);
     setIpdOpsApiClient(api as any);
     const page = (id: string) => (
       <div className="sw-workbench-root sw-rd-root cry-rd-root">
-        <ProjectDetailPage projectId={id} snapshot={snapshot} apiClient={api as any}
+        <ProjectDetailPage projectId={id} initialAi={initialAi} snapshot={snapshot} apiClient={api as any}
           currentUser={{ id: '101', isAdmin: true }} canWrite onBack={vi.fn()}
           onSwitchProject={vi.fn()} onNavigateToPlm={vi.fn()} />
       </div>
@@ -398,6 +412,32 @@ describe('ProjectDetailPage standalone route, review checklist, readonly guard, 
     expect(container.querySelector<HTMLButtonElement>('[data-launch-feishu-review]')?.disabled).toBe(true);
   });
 
+  it('locks AI runs and history to the detail project and permits only history for synchronized projects', async () => {
+    const { api, switchTo } = renderProject({}, nativeProject, true);
+    const requests = (name: string) => api.request.mock.calls.map(([c]) => c).filter(c => c.url.includes(name));
+    const own = await screen.findByTestId('ai-prereview-history-item-2');
+    expect(requests('aiPrereviewHistoryList')[0]?.params).toMatchObject({ project_code: nativeProject.id });
+    expect(screen.getByTestId('ai-prereview-locked-project').textContent).toBe(nativeProject.n);
+    expect(screen.queryByTestId('ai-prereview-project-select')).toBeNull();
+    expect(screen.queryByTestId('ai-prereview-project-input')).toBeNull();
+    expect(screen.queryByTestId('ai-prereview-history-item-1')).toBeNull();
+    fireEvent.click(own);
+    await screen.findByText('预审记录不属于当前项目');
+    expect(screen.queryByText('其他项目简报')).toBeNull();
+    expect(requests('aiPrereviewBriefGet')[0]?.params).toMatchObject({ project_code: nativeProject.id, run_id: 2 });
+    fireEvent.click(screen.getByTestId('ai-prereview-run-btn'));
+    await waitFor(() => expect(requests('aiPrereviewRun')[0]?.data).toMatchObject({
+      project_code: nativeProject.id, project_id: 2,
+    }));
+    switchTo(meegleProject.id);
+    await screen.findByTestId('ai-prereview-history-item-1');
+    expect(requests('aiPrereviewHistoryList').at(-1)?.params).toMatchObject({ project_code: meegleProject.id });
+    expect(screen.queryByTestId('ai-prereview-history-item-2')).toBeNull();
+    expect(screen.getByTestId('ai-prereview-readonly')).toBeTruthy();
+    expect(screen.queryByTestId('ai-prereview-run-btn')).toBeNull();
+    expect(requests('aiPrereviewRun')).toHaveLength(1);
+  });
+
   it('renders verified native records and posts a structured mention to only the current node thread', async () => {
     const { api, click, switchTo } = renderProject();
     click('[data-task-node="n_dev_doing"]');
@@ -417,6 +457,11 @@ describe('ProjectDetailPage standalone route, review checklist, readonly guard, 
     click('[data-task-node="n_dev_doing"]');
     await screen.findByTestId('comment-empty');
     expect(screen.queryByTestId('comment-body-1')).toBeNull();
+    expect(screen.queryByTestId('comment-input')).toBeNull();
+    expect(screen.queryByTestId('comment-submit-btn')).toBeNull();
+    expect(screen.queryByTestId('mention-toggle-btn')).toBeNull();
+    expect(screen.getByTestId('comment-refresh-btn')).toBeTruthy();
+    expect(api.request.mock.calls.filter(([c]) => c.url.includes('commentsCreate'))).toHaveLength(1);
     expect(api.request.mock.calls.filter(([c]) => c.url.includes('commentsList')).map(([c]) => c.params?.entityId))
       .toEqual([nativeProject, meegleProject].map(p => reviewNodeCommentId(p.id, 'n_dev_doing')));
   });

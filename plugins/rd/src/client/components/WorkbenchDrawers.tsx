@@ -272,6 +272,7 @@ export function buildWorkbenchSheetProps(args: BuildWorkbenchSheetArgs): Workben
               return (
                 <>
                   <FlowNodeAiPrereviewBox
+                    readOnly={currentProject.source !== 'native'}
                     projectCode={sheet.projectId}
                     projectName={currentProject?.n}
                     nodeKey={targetNode?.k}
@@ -300,6 +301,7 @@ export function buildWorkbenchSheetProps(args: BuildWorkbenchSheetArgs): Workben
             />
             <div style={{ marginTop: 12 }} data-drawer-comments="review_node">
               <EntityCommentThread
+                readOnly={currentProject.source !== 'native'}
                 entityType="review_node"
                 key={reviewNodeCommentId(sheet.projectId, pkg.id)}
                 entityId={reviewNodeCommentId(sheet.projectId, pkg.id)}

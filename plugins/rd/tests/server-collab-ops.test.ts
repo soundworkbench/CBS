@@ -126,6 +126,7 @@ function createInMemoryCollabDb(options: {
 
   registerCollabOpsCollections(db);
   for (const extra of [
+    'rd_projects',
     'rd_tasks',
     'rd_ipd_tasks',
     'rd_issues',
@@ -375,6 +376,7 @@ describe('Comments Service, XSS/Length, Zero-PII & Retract ACL', () => {
     const db = createInMemoryCollabDb();
     const actor = { userId: '101', name: '工程师', roles: ['rd_member'] };
     const projectId = 'project-' + 'a'.repeat(60);
+    db._rows('rd_projects').push(...[projectId, 'project-b'].map(work_item_id => ({ work_item_id, source: 'native' })));
     const first = { entityType: 'review_node', entityId: reviewNodeCommentId(projectId, node) };
     const second = { entityType: 'review_node', entityId: reviewNodeCommentId('project-b', node) };
     const result = await createComment(db, { ...first, projectId, body: '内部意见' }, actor);
@@ -385,6 +387,20 @@ describe('Comments Service, XSS/Length, Zero-PII & Retract ACL', () => {
       .rejects.toMatchObject({ status: 400 });
     await expect(createComment(db, { ...second, projectId: 'project-b', parentCommentId: result.comment.id,
       body: '跨项目回复' }, actor)).rejects.toThrow();
+  });
+
+  it('rejects review comments on a synchronized project before writing or notifying', async () => {
+    const db = createInMemoryCollabDb({ withRolesUsers: true });
+    db._rows('rd_projects').push({ work_item_id: 'P-1', source: 'meegle' });
+    db._rows('rolesUsers').push({ userId: 101, roleName: 'rd_member' });
+    const body = { projectId: 'P-1', entityType: 'review_node', entityId: reviewNodeCommentId('P-1', 'gate_tr5'),
+      body: '评审记录', source: 'native' };
+    const ctx = makeActionCtx({ db, user: { id: 101 }, body });
+    await createCollabOpsActions({ db } as any).commentsCreate(ctx as any, async () => {});
+    expect(ctx.status).toBe(409);
+    expect(ctx.body.code).toBe('PROJECT_READONLY_MEEGLE');
+    expect(db._rows('rd_comments')).toHaveLength(0);
+    expect(db._rows('rd_escalation_logs')).toHaveLength(0);
   });
 
   it('only offers active colleague ids and display names from the workbench directory', async () => {

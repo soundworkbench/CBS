@@ -20,6 +20,7 @@ function mapBaselineRow(raw: Record<string, any>): PlmBomBaseline {
   return {
     id: Number(raw.id ?? 0),
     baselineNo: String(raw.baseline_no),
+    projectId: String(raw.project_id ?? raw.project_work_item_id ?? raw.projectId ?? '').trim() || undefined,
     productId: String(raw.product_id ?? ''),
     material: String(raw.material),
     name: String(raw.name),

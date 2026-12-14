@@ -188,6 +188,7 @@ export function inferAiPrereviewStageCode(
 
 export interface FlowNodeAiPrereviewBoxProps {
   projectCode: string;
+  readOnly?: boolean;
   projectName?: string;
   nodeKey?: string | null;
   nodeCode?: string | null;
@@ -201,6 +202,7 @@ export interface FlowNodeAiPrereviewBoxProps {
 
 export function FlowNodeAiPrereviewBox({
   projectCode,
+  readOnly,
   projectName,
   nodeKey,
   nodeCode,
@@ -336,7 +338,8 @@ export function FlowNodeAiPrereviewBox({
             <AiPrereviewPanel
               key={`${projectCode}:${effectiveStageCode}`}
               apiClient={apiClient}
-              initialProjectCode={projectCode}
+              lockedProjectId={projectCode}
+              readOnly={readOnly}
               initialStageCode={effectiveStageCode}
               projects={projectOptions}
               onToast={onToast}

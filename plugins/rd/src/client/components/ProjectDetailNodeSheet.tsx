@@ -110,14 +110,14 @@ export function ProjectDetailNodeSheet({
             </div>
             <SheetTitle>{node.n}</SheetTitle>
             <SheetDescription>
-              {project.n} · 节点明细与 @同事 协同讨论
+              {project.n} · {isReadOnly ? '节点明细与讨论记录' : '节点明细与 @同事 协同讨论'}
             </SheetDescription>
           </div>
 
           {isReadOnly && (
             <div className="rd-pd-readonly-box" data-node-sheet-readonly="true">
               <Lock size={14} aria-hidden="true" style={{ flexShrink: 0, marginTop: 2 }} />
-              <span>当前仅支持查看节点进度与内部协同讨论。</span>
+              <span>当前项目只读，仅可查看节点进度与讨论记录。</span>
             </div>
           )}
 
@@ -222,6 +222,7 @@ export function ProjectDetailNodeSheet({
 
           <div data-drawer-comments="review_node">
             <EntityCommentThread
+              readOnly={isReadOnly}
               entityType="review_node"
               key={reviewNodeCommentId(project.id, node.k)}
               entityId={reviewNodeCommentId(project.id, node.k)}

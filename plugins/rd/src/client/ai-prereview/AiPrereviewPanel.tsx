@@ -14,6 +14,7 @@ import {
   type AiPrereviewProjectOption,
   type AiPrereviewRunMode,
   type AiPrereviewRunRecord,
+  type AiPrereviewRunResponse,
   type AiPrereviewStageCode,
   type AiPrereviewVetoItem,
 } from '../../shared/ai-prereview/index';
@@ -54,6 +55,8 @@ export interface AiPrereviewPanelProps {
   apiClient?: APIClientLike | null;
   api?: AiPrereviewApiClient;
   initialProjectCode?: string;
+  lockedProjectId?: string;
+  readOnly?: boolean;
   initialStageCode?: AiPrereviewStageCode;
   projects?: AiPrereviewProjectOption[];
   onToast?: (msg: string) => void;
@@ -63,6 +66,8 @@ export function AiPrereviewPanel({
   apiClient,
   api: explicitApi,
   initialProjectCode = '',
+  lockedProjectId,
+  readOnly = false,
   initialStageCode = 'TR5',
   projects: initialProjects,
   onToast,
@@ -72,6 +77,9 @@ export function AiPrereviewPanel({
 
   const [projects, setProjects] = useState<AiPrereviewProjectOption[]>(initialProjects ?? []);
   const [selectedProjectCode, setSelectedProjectCode] = useState(initialProjectCode);
+  const targetCode = (lockedProjectId ?? selectedProjectCode).trim();
+  const targetProject = projects.find(p => p.project_code === targetCode);
+  const isReadOnly = readOnly || targetProject?.source === 'meegle';
   const [selectedStageCode, setSelectedStageCode] = useState<AiPrereviewStageCode>(initialStageCode);
   const [runMode, setRunMode] = useState<AiPrereviewRunMode>('deterministic_audit');
 
@@ -92,7 +100,12 @@ export function AiPrereviewPanel({
   const loadHistory = useCallback(async () => {
     setLoadingHistory(true);
     try {
-      const res = await api.listHistory({ limit: 30 });
+      const res = await api.listHistory({ limit: 30, ...(lockedProjectId && { project_code: lockedProjectId }) });
+      if (lockedProjectId) {
+        setHistory(res.rows.filter(row => row.project_code === lockedProjectId));
+        setProjects(res.projects.filter(p => p.project_code === lockedProjectId));
+        return;
+      }
       setHistory(res.rows);
       if ((!initialProjects || initialProjects.length === 0) && res.projects.length > 0) {
         setProjects(res.projects);
@@ -106,35 +119,43 @@ export function AiPrereviewPanel({
     } finally {
       setLoadingHistory(false);
     }
-  }, [api, initialProjects]);
+  }, [api, initialProjects, lockedProjectId]);
 
   useEffect(() => {
     void loadHistory();
   }, [loadHistory]);
 
+  const showBrief = (res: AiPrereviewRunResponse) => {
+    if (lockedProjectId && res.run.project_code !== lockedProjectId) {
+      setErrorMsg('预审记录不属于当前项目');
+      return false;
+    }
+    setActiveRun(res.run);
+    setBriefMarkdown(res.briefMarkdown);
+    setBriefSafeText(res.briefSafeText);
+    setBriefCsv(res.briefCsv);
+    setDimensions(res.dimensions);
+    setVetoItems(res.vetoItems);
+    setRecommendedActions(res.recommendedActions);
+    return true;
+  };
+
   const handleRunPrereview = async () => {
-    const code = selectedProjectCode.trim();
-    if (!code) {
+    if (isReadOnly || running) return;
+    if (!targetCode) {
       setErrorMsg('请先选择需要执行阶段预审的研发项目');
       return;
     }
     setRunning(true);
     setErrorMsg(null);
     try {
-      const matchedProj = projects.find((p) => p.project_code === code);
       const res = await api.runPrereview({
-        project_id: matchedProj?.id ?? undefined,
-        project_code: code,
+        project_id: targetProject?.id ?? undefined,
+        project_code: targetCode,
         stage_code: selectedStageCode,
         run_mode: runMode,
       });
-      setActiveRun(res.run);
-      setBriefMarkdown(res.briefMarkdown);
-      setBriefSafeText(res.briefSafeText);
-      setBriefCsv(res.briefCsv);
-      setDimensions(res.dimensions);
-      setVetoItems(res.vetoItems);
-      setRecommendedActions(res.recommendedActions);
+      if (!showBrief(res)) return;
       onToast?.(
         `预审完成：${res.run.project_code} ${res.run.stage_code}（就绪分 ${res.run.readiness_score}/100）`,
       );
@@ -149,14 +170,8 @@ export function AiPrereviewPanel({
   const handleSelectHistoryRun = async (runId: number | string) => {
     setErrorMsg(null);
     try {
-      const res = await api.getBrief({ run_id: runId });
-      setActiveRun(res.run);
-      setBriefMarkdown(res.briefMarkdown);
-      setBriefSafeText(res.briefSafeText);
-      setBriefCsv(res.briefCsv);
-      setDimensions(res.dimensions);
-      setVetoItems(res.vetoItems);
-      setRecommendedActions(res.recommendedActions);
+      const res = await api.getBrief({ run_id: runId, ...(lockedProjectId && { project_code: lockedProjectId }) });
+      showBrief(res);
     } catch (err) {
       setErrorMsg(errorText(err, '加载历史预审简报失败'));
     }
@@ -199,16 +214,22 @@ export function AiPrereviewPanel({
               100% 实查现网 6 大 IPD + PLM 库表证据，逐条核验 PMO 9 条一票否决护栏，每条结论附真实表与行溯源。
             </p>
           </div>
-          <button
-            type="button"
-            data-testid="ai-prereview-run-btn"
-            style={{ ...BTN_PRIMARY_PURPLE_STYLE, opacity: running ? 0.72 : 1 }}
-            disabled={running}
-            onClick={() => void handleRunPrereview()}
-          >
-            <Sparkles size={15} />
-            {running ? '正在实库预审…' : '执行实时预审'}
-          </button>
+          {isReadOnly ? (
+            <span role="status" data-testid="ai-prereview-readonly" style={{ color: TEXT_MUTED }}>
+              当前项目只读，仅可查看预审历史。
+            </span>
+          ) : (
+            <button
+              type="button"
+              data-testid="ai-prereview-run-btn"
+              style={{ ...BTN_PRIMARY_PURPLE_STYLE, opacity: running ? 0.72 : 1 }}
+              disabled={running}
+              onClick={() => void handleRunPrereview()}
+            >
+              <Sparkles size={15} />
+              {running ? '正在实库预审…' : '执行实时预审'}
+            </button>
+          )}
         </div>
 
         <div
@@ -220,7 +241,9 @@ export function AiPrereviewPanel({
         >
           <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: TEXT_SECONDARY }}>
             <span>目标研发项目</span>
-            {projects.length > 0 ? (
+            {lockedProjectId ? (
+              <strong data-testid="ai-prereview-locked-project">{targetProject?.name || lockedProjectId}</strong>
+            ) : projects.length > 0 ? (
               <RdSelect
                 aria-label="选择研发项目"
                 data-testid="ai-prereview-project-select"
@@ -249,6 +272,7 @@ export function AiPrereviewPanel({
             <RdSelect
               aria-label="选择评审阶段"
               data-testid="ai-prereview-stage-select"
+              disabled={isReadOnly}
               style={INPUT_STYLE}
               value={selectedStageCode}
               onValueChange={(nextValue) => setSelectedStageCode(nextValue as AiPrereviewStageCode)}
@@ -261,6 +285,7 @@ export function AiPrereviewPanel({
             <RdSelect
               aria-label="选择预审模式"
               data-testid="ai-prereview-mode-select"
+              disabled={isReadOnly}
               style={INPUT_STYLE}
               value={runMode}
               onValueChange={(nextValue) => setRunMode(nextValue as AiPrereviewRunMode)}

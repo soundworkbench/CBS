@@ -22,27 +22,41 @@ export async function getTrReadiness(
   nowMs = Date.now(),
 ): Promise<PlmTrReadinessResponse> {
   const projectId = (options.projectId ?? '').trim();
-  const boms = projectId ? Object.values(await loadSeedBomsMap(db)) : [];
+  const [bomMap, project] = projectId ? await Promise.all([
+    loadSeedBomsMap(db),
+    db.getCollection('rd_projects')?.model.findOne({
+      where: { work_item_id: projectId }, attributes: ['planning_product_code'],
+    }),
+  ]) : [null, null];
+  const boms = Object.values(bomMap ?? {});
   const linkedBoms = boms.filter(b => b.feishuProjId === projectId);
-  const linkedIds = new Set(linkedBoms.map(b => b.id));
+  const planningCode = project ? String(toPlain(project).planning_product_code ?? '').trim() : '';
   const requested = options.material?.trim() ?? '';
   const conflictingLink = boms.some(b => b.id === requested && b.feishuProjId && b.feishuProjId !== projectId);
   const material = linkedBoms[0]?.rows[0]?.sap || (conflictingLink ? '' : requested);
   const needsMaterial = Boolean(projectId && !material);
 
-  const [baselinesRes, ecnsRaw, cadRowsRaw, issuesRes, certsRes] = await Promise.all([
+  const [baselinesRes, ecnsRaw, cadRowsRaw, issuesRes, certsRes, headers] = await Promise.all([
     listBomBaselines(db),
     db.getCollection('rd_plm_ecns')!.model.findAll(),
     needsMaterial ? [] : db.getCollection('rd_plm_cad_files')!.model.findAll(),
     listQualityIssues(db, {}),
     needsMaterial ? { items: [] } : listComplianceCerts(db, material ? { material } : {}, nowMs),
+    planningCode && !linkedBoms.length
+      ? db.getCollection('rd_plm_bom_headers')?.model.findAll({
+          where: { material: planningCode }, attributes: ['bom_key'],
+        })
+      : [],
   ]);
 
   // 1. BOM Baseline Frozen
-  const exact = baselinesRes.items.filter(b => projectId && (b.productId === projectId || linkedIds.has(b.productId)));
-  const baselines = exact.length || linkedIds.size ? exact : baselinesRes.items.filter(b => {
-    if (!material) return !projectId;
-    return b.material === material && !boms.some(link => link.id === b.productId && link.feishuProjId);
+  const sapBomIds = new Set(headers?.map(row => String(toPlain(row).bom_key ?? '')).filter(Boolean));
+  const baselines = baselinesRes.items.filter(b => {
+    if (!projectId) return !material || b.material === material;
+    // Product IDs and project work item IDs belong to different namespaces.
+    const owners = [b.projectId, bomMap?.[b.productId]?.feishuProjId, bomMap?.[b.bomKey]?.feishuProjId].filter(Boolean);
+    if (owners.length) return owners.every(owner => owner === projectId);
+    return !linkedBoms.length && Boolean(planningCode) && (b.productId === planningCode || sapBomIds.has(b.productId));
   });
   const baselineCount = baselines.length;
   const bomCheck: PlmTrReadinessCheckItem = {

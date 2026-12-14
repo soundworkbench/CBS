@@ -1392,6 +1392,27 @@ describe('PLM P2 + P3 Backend, Collections, Governance, Electronic Vault & CAD B
     ).toBe(true);
   });
 
+  it('does not attribute a frozen product named P-1 to project P-1 when its BOM belongs to P-2', async () => {
+    const rows = db.getCollection('rd_plm_bom_rows').model;
+    const baselines = db.getCollection('rd_plm_bom_baselines').model;
+    await rows.create({ product_id: 'BOM1', feishu_proj_id: 'P-1', sap_code: 'SHARED' });
+    await rows.create({ product_id: 'P-1', feishu_proj_id: 'P-2', sap_code: 'SHARED' });
+    await baselines.create({ product_id: 'P-1', baseline_no: 'B-2', material: 'SHARED' });
+    const check = async (projectId: string) => {
+      const res = await app.invokeAction('trReadiness', { query: { projectId, material: 'SHARED' } });
+      expect(res.status).toBe(200);
+      return res.body.checks[0];
+    };
+    expect(await check('P-1')).toMatchObject({ status: 'fail', count: 0 });
+    expect(await check('P-2')).toMatchObject({ status: 'pass', count: 1 });
+    await baselines.create({ product_id: 'BOM1', project_id: 'P-2', baseline_no: 'conflict', material: 'SHARED' });
+    expect(await check('P-1')).toMatchObject({ status: 'fail', count: 0 });
+    expect(await check('P-2')).toMatchObject({ status: 'pass', count: 1 });
+    await baselines.create({ product_id: 'unlinked', project_id: 'P-1', baseline_no: 'B-1', material: 'SHARED' });
+    expect(await check('P-1')).toMatchObject({ status: 'pass', count: 1 });
+    expect(await check('P-3')).toMatchObject({ status: 'fail', count: 0 });
+  });
+
   it('prefers the project BOM and excludes unrelated changes even when material or link text overlaps', async () => {
     const add = (name: string, values: Record<string, unknown>) => db.getCollection(name).model.create(values);
     await add('rd_plm_bom_rows', { product_id: 'linked', feishu_proj_id: 'P-1', sap_code: 'PART-A' });
@@ -1497,6 +1518,14 @@ describe('PLM P2 + P3 Backend, Collections, Governance, Electronic Vault & CAD B
       },
     });
 
+    // The project explicitly links this SAP product. A material query alone is insufficient.
+    const unlinked = await app.invokeAction('trReadiness', {
+      query: { projectId: 'EXAMPLE-1', material: 'FERT-TR-001' },
+    });
+    expect(unlinked.body.checks[0].count).toBe(0);
+    await db.getCollection('rd_projects').model.update(
+      { planning_product_code: 'FERT-TR-001' }, { where: { work_item_id: 'EXAMPLE-1' } },
+    );
     // P3-D: TR Readiness 5-point check
     const tr = await app.invokeAction('trReadiness', {
       query: { projectId: 'EXAMPLE-1', material: 'FERT-TR-001' },
