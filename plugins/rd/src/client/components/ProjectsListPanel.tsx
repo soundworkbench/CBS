@@ -16,7 +16,7 @@ function reviewColumns(rows: ProjectRow[], open: OpenProject) {
         if (!nodes?.length) return <span className="text-muted-foreground">—</span>;
         const { tone, label } = reviewState(nodes);
         const target = nodes.find(n => reviewState([n]).tone === tone) ?? nodes.find(n => n.s !== 'finished') ?? nodes[0];
-        return <StatusPill minWidth={72} className="rd-review" tone={tone} dot={tone === 'danger' || label === '待核验'}
+        return <StatusPill minWidth={72} className="rd-review" tone={tone}
           title={target.n} onClick={() => open(row.project, 'review', target.k)}>{label}</StatusPill>;
       },
     }));
@@ -35,10 +35,11 @@ export function useProjectColumns(
         {p.lv === '公司级' && <Star size={13} fill="currentColor" aria-hidden="true" />}{p.n}
       </button> },
     { key: 'productLine', header: '产品线', accessor: productLine, cell: productLine },
+    { key: 'stage', header: '阶段', accessor: row => row.stage, cell: row => <StatusPill tone="info">{row.stage}</StatusPill> },
     { key: 'owner', header: '负责人', cell: row => row.owner },
     { key: 'date', header: '计划发布与延期', cell: row => <>
       {row.end || '待排期'}
-      {row.delay > 0 && <StatusPill tone="danger" dot>延期 {row.delay} 天</StatusPill>}
+      {row.delay > 0 && <StatusPill tone="danger">延期 {row.delay} 天</StatusPill>}
     </> },
   ];
   const columns = [...core, ...reviews, {
@@ -98,11 +99,11 @@ export function ProjectsListPanel({ rows, filtered, columns, selected, setSelect
     <WorkbenchDataTable<ProjectRow> label="项目清单" rows={rows} rowKey={row => row.project.id} pagination={null}
       selected={row => selected.has(row.project.id)} empty="当前筛选条件下暂无项目"
       columns={[{
-        key: 'select', header: <Checkbox aria-label="全选本页" disabled={!rows.length}
+        key: 'select', header: <span onClick={e => e.stopPropagation()}><Checkbox aria-label="全选本页" disabled={!rows.length}
           checked={!!rows.length && rows.every(r => selected.has(r.project.id))}
-          onCheckedChange={checked => toggle(rows, checked === true)} />,
-        cell: row => <Checkbox aria-label={'选择 ' + row.project.n} checked={selected.has(row.project.id)}
-          onCheckedChange={checked => toggle([row], checked === true)} />,
+          onCheckedChange={checked => toggle(rows, checked === true)} /></span>,
+        cell: row => <span onClick={e => e.stopPropagation()}><Checkbox aria-label={'选择 ' + row.project.n} checked={selected.has(row.project.id)}
+          onCheckedChange={checked => toggle([row], checked === true)} /></span>,
       }, ...columns]} />
   </div>;
 }

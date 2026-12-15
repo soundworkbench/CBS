@@ -101,7 +101,10 @@ function matchesLink(actual: Link, expected: Link) {
 
 function hasNavigation(
   payload: unknown,
-  capabilities: Pick<WorkbenchCapabilities, 'canManageAccess' | 'canViewBlueprint'>,
+  capabilities: Pick<WorkbenchCapabilities, 'canManageAccess' | 'canViewBlueprint'> & {
+    canManageGovernance?: boolean;
+    roles?: readonly string[];
+  },
 ) {
   if (!payload || typeof payload !== 'object' || !('viewerKey' in payload)
     || typeof payload.viewerKey !== 'string' || !payload.viewerKey.trim()
@@ -115,7 +118,11 @@ function hasNavigation(
       matchesLink(entry, item) && entry.scope === item.scope))
     && menus.every((menu) => {
       const group = rd.menus.find((entry: Link) => matchesLink(entry, menu));
-      return Array.isArray(group?.children) && menu.children.every((child) =>
+      if (!group) return false;
+      if (!('children' in menu) || !menu.children?.length) {
+        return !group.children?.length;
+      }
+      return Array.isArray(group.children) && menu.children.every((child) =>
         group.children.some((entry: Link) => matchesLink(entry, child)));
     });
 }
@@ -135,7 +142,7 @@ export function useShellNavigation(slot: HTMLElement | null, apiClient: APIClien
         const response = await client.request({ url: 'workbenchShell:bootstrap', method: 'GET' });
         if (active) {
           setConfirmed((!response.status || response.status === 200)
-            && hasNavigation(response.data?.data, profile.capabilities));
+            && hasNavigation(response.data?.data, { ...profile.capabilities, roles: profile.roles }));
         }
       } catch {
         // 引导不可用时保留已按研发权限过滤的本地导航。
@@ -150,11 +157,13 @@ export function useShellNavigation(slot: HTMLElement | null, apiClient: APIClien
   // 插槽一旦有内容，外壳就会隐藏已展开的菜单。权限加载期间保留当前会话的完整菜单。
   if (viewer) {
     if (profile.loading) {
-      return hasNavigation(viewer.bootstrap, { canManageAccess: false, canViewBlueprint: false })
-        || hasNavigation(viewer.bootstrap, { canManageAccess: false, canViewBlueprint: true })
-        || hasNavigation(viewer.bootstrap, { canManageAccess: true, canViewBlueprint: true });
+      return hasNavigation(viewer.bootstrap, { canManageAccess: false, canViewBlueprint: false, canManageGovernance: false })
+        || hasNavigation(viewer.bootstrap, { canManageAccess: false, canViewBlueprint: true, canManageGovernance: false })
+        || hasNavigation(viewer.bootstrap, { canManageAccess: false, canViewBlueprint: true, canManageGovernance: true })
+        || hasNavigation(viewer.bootstrap, { canManageAccess: true, canViewBlueprint: true, canManageGovernance: true });
     }
-    return profile.userId === viewer.viewerKey && hasNavigation(viewer.bootstrap, profile.capabilities);
+    return profile.userId === viewer.viewerKey
+      && hasNavigation(viewer.bootstrap, { ...profile.capabilities, roles: profile.roles });
   }
   if (confirmed !== null) return confirmed;
   // 旧外壳可能只提供空插槽，此时仍需立即显示本地导航。

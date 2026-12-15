@@ -139,8 +139,8 @@ export function DomainPage(props: DomainPageProps) {
   );
 
   if (nav === 'workbox') return page('个人工作台', 'IPD');
-  if (nav === 'insights') return page('异常监控');
-  if (nav === 'timesheet') {
+  if (nav === 'insights') return page('洞察');
+  if (nav === 'tasks' || nav === 'requirements' || nav === 'risks' || nav === 'issues' || nav === 'timesheet' || nav === 'schedule' || nav === 'reviews') {
     return (
       <WorkbenchPage contentHeader onToggleMobileNav={inset ? undefined : onToggleMobileNav}
         actions={!inset && <CommandPaletteTrigger onOpen={onOpenCommandPalette} />}>
@@ -150,31 +150,13 @@ export function DomainPage(props: DomainPageProps) {
   }
   if (nav === 'cbb') return page('CBB 货架', '规划');
   if (nav === 'projects') return (
-    <WorkbenchPage inset={inset} title="研发项目" scrolled={scrolled} onToggleMobileNav={onToggleMobileNav}
+    <WorkbenchPage inset={inset} title="项目" scrolled={scrolled} onToggleMobileNav={onToggleMobileNav}
       actions={<><CommandPaletteTrigger onOpen={onOpenCommandPalette} />
         {props.onOpenCreateProject && <Button className="cs-btn--primary" data-ipd-create-project="true"
           onClick={props.onOpenCreateProject}>+ 新建项目</Button>}</>}>
       {children}
     </WorkbenchPage>
   );
-
-  if (nav === 'tasks' || nav === 'issues') {
-    return page(nav === 'tasks' ? '研发任务' : '问题与缺陷', 'IPD',
-      onChangeIpdOpsProjectId && allProjects.length > 0 && (
-        <RdSelect
-          className="cs-select cs-select--strong"
-          id="ipdOpsProjectSwitcher"
-          aria-label="按项目筛选"
-          value={ipdOpsProjectId}
-          onValueChange={(nextValue) => onChangeIpdOpsProjectId(nextValue)}
-          options={[
-            { value: '', label: `全部项目（${allProjects.length}）` },
-            ...allProjects.map((p) => ({ value: p.id, label: p.n })),
-          ]}
-        />
-      ),
-    );
-  }
 
   if (nav === 'flow') {
     const roles = currentWorkflow

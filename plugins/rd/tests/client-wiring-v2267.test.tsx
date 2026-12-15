@@ -575,7 +575,7 @@ describe('v2.2.67 Wave 2 Frontend Unified Mounting & Anti-AI-Slop Guardrails', (
     }) as typeof fetch;
 
     const { container: insightsContainer } = render(
-      <WithWorkbenchRole><InsightsView onOpenDrawer={vi.fn()} /></WithWorkbenchRole>,
+      <WithWorkbenchRole><InsightsView initialSubTab="issues" onOpenDrawer={vi.fn()} /></WithWorkbenchRole>,
     );
     await waitFor(() => {
       expect(insightsContainer.querySelector('[data-insights-reconcile-mount="true"]')).toBeTruthy();

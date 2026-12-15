@@ -39,7 +39,7 @@ import { deferPanel } from '../deferPanel';
 import {
   buildStageChecklist,
   buildStageSteps,
-  ownerInitial,
+  mapNodeToDetailStageKey,
   PROJECT_DETAIL_STAGES,
   PROJECT_DETAIL_TABS,
   resolveCurrentStageIndex,
@@ -133,9 +133,14 @@ function ProjectDetail({
     [project, workflowNodes],
   );
 
-  const [selectedStageKey, setSelectedStageKey] = useState<ProjectDetailStageKey>(
-    () => PROJECT_DETAIL_STAGES[currentStageIndex]?.key ?? 'concept',
-  );
+  const resolveInitialStageKey = useCallback((): ProjectDetailStageKey => {
+    const initialNode = initialNodeKey ? workflowNodes.find((n) => n.k === initialNodeKey) : undefined;
+    return initialNode
+      ? mapNodeToDetailStageKey(initialNode)
+      : (PROJECT_DETAIL_STAGES[currentStageIndex]?.key ?? 'concept');
+  }, [initialNodeKey, workflowNodes, currentStageIndex]);
+
+  const [selectedStageKey, setSelectedStageKey] = useState<ProjectDetailStageKey>(resolveInitialStageKey);
   const [activeTab, setActiveTab] = useState<ProjectDetailTabKey>(initialTab);
   const [ipdDetail, setIpdDetail] = useState<IpdProjectDetailResponse | null>(null);
   const [trVerdict, setTrVerdict] = useState<IpdTrGateVerdict | null>(null);
@@ -153,14 +158,14 @@ function ProjectDetail({
   const [selectedNodeKey, setSelectedNodeKey] = useState<string | null>(initialNodeKey ?? null);
 
   useEffect(() => {
-    setSelectedStageKey(PROJECT_DETAIL_STAGES[currentStageIndex]?.key ?? 'concept');
+    setSelectedStageKey(resolveInitialStageKey());
     setExpandedSteps({});
     setFeishuReceipt(null);
     setFeishuError(null);
     setSelectedNodeKey(initialNodeKey ?? null);
     setSheetOpen(Boolean(initialNodeKey));
     setGateKey(initialNodeKey);
-  }, [projectId, currentStageIndex, initialNodeKey]);
+  }, [projectId, resolveInitialStageKey, initialNodeKey]);
 
   const loadProjectDetailData = useCallback(
     async (signal?: AbortSignal) => {
@@ -177,7 +182,7 @@ function ProjectDetail({
       }
 
       try {
-        const issuesRes = await fetchIpdIssues({ projectId: project.id });
+        const issuesRes = await fetchIpdIssues({ projectId: project.id, excludeRisk: true });
         if (!signal?.aborted) {
           setCriticalOpenCount(Number.isFinite(issuesRes?.criticalOpenCount) ? issuesRes.criticalOpenCount : null);
         }
@@ -216,6 +221,11 @@ function ProjectDetail({
     [activeStageMeta.key, workflowNodes],
   );
 
+  const totalStageNodes = useMemo(
+    () => stageSteps.reduce((acc, s) => acc + s.totalCount, 0),
+    [stageSteps],
+  );
+
   const checklist = useMemo(
     () => buildStageChecklist(activeStageMeta, workflowNodes, ipdDetail, trVerdict, gateKey),
     [activeStageMeta, workflowNodes, ipdDetail, trVerdict, gateKey],
@@ -247,11 +257,12 @@ function ProjectDetail({
       if (Object.prototype.hasOwnProperty.call(expandedSteps, stepId)) {
         return Boolean(expandedSteps[stepId]);
       }
+      if (totalStageNodes <= 12) return true;
       if (stepState === 'active') return true;
       if (stepState === 'done') return false;
       return !hasActive && index === 0;
     },
-    [expandedSteps],
+    [expandedSteps, totalStageNodes],
   );
 
   const handleToggleStep = useCallback(
@@ -344,7 +355,7 @@ function ProjectDetail({
           <div className="rd-pd-topbar-left">
             <button type="button" className="rd-pd-back-btn" onClick={onBack}>
               <ChevronLeft size={14} aria-hidden="true" />
-              <span>研发项目</span>
+              <span>项目</span>
             </button>
           </div>
         </header>
@@ -454,7 +465,7 @@ function ProjectDetail({
             onClick={onBack}
           >
             <ChevronLeft size={14} aria-hidden="true" />
-            <span>研发项目</span>
+            <span>项目</span>
           </button>
           <span className="rd-pd-divider-v" aria-hidden="true" />
           <div className="rd-pd-switcher">
@@ -634,20 +645,6 @@ function ProjectDetail({
           <div className="rd-pd-cockpit">
             {/* Left Column: Vertical Sequential Flow */}
             <div className="rd-pd-flow-col">
-              <div className="rd-pd-flow-head">
-                <div>
-                  <h2 className="rd-pd-section-title">
-                    {activeStageMeta.label} · 顺序推进流
-                  </h2>
-                  <span className="rd-pd-section-sub">
-                    点击任务行查看明细与 @同事 协同评论
-                  </span>
-                </div>
-                <span className="rd-pd-section-sub">
-                  共 {stageSteps.reduce((acc, s) => acc + s.totalCount, 0)} 项节点
-                </span>
-              </div>
-
               {stageSteps.length === 0 ? (
                 <div className="rd-pd-empty">
                   当前「{activeStageMeta.label}」阶段暂无流程节点记录。
@@ -655,7 +652,34 @@ function ProjectDetail({
               ) : (
                 <div className="rd-pd-steps">
                   {stageSteps.map((step, idx) => {
-                    const expanded = isStepExpanded(step.id, step.state, idx, hasActiveStep);
+                    const unwrapped = step.nodes.length === 1 || stageSteps.length === 1;
+                    const expanded = unwrapped || isStepExpanded(step.id, step.state, idx, hasActiveStep);
+                    const taskRows = (
+                      <div className={`rd-pd-task-list${unwrapped ? ' rd-pd-task-list--unwrapped' : ''}`}>
+                        {step.nodes.map((node) => {
+                          const ownerText = node.ow[0] || node.rl || '待分配';
+                          const statusText = renderNodeStatusText(node);
+                          return (
+                            <button
+                              key={node.k}
+                              type="button"
+                              className="rd-pd-task-row"
+                              data-task-node={node.k}
+                              tabIndex={expanded ? 0 : -1}
+                              onClick={() => { setSelectedNodeKey(node.k); setSheetOpen(true); }}
+                            >
+                              {renderNodeStatusIcon(node)}
+                              <span className="rd-pd-task-name">{node.n}</span>
+                              <span className="rd-pd-owner">{ownerText}</span>
+                              <span className="rd-pd-due">{node.ef || '待排期'}</span>
+                              <span className="rd-pd-status-text" data-tone={statusText.tone}>
+                                {statusText.label}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    );
                     return (
                       <div
                         key={step.id}
@@ -671,59 +695,37 @@ function ProjectDetail({
                         </div>
 
                         <div className="rd-pd-step-card">
-                          <button
-                            type="button"
-                            className="rd-pd-step-header"
-                            aria-expanded={expanded}
-                            data-step-toggle={step.id}
-                            onClick={() => handleToggleStep(step.id, expanded)}
-                          >
-                            <span className="rd-pd-step-header-left">
-                              {expanded ? (
-                                <ChevronDown size={15} aria-hidden="true" />
-                              ) : (
-                                <ChevronRight size={15} aria-hidden="true" />
-                              )}
-                              <span className="rd-pd-step-title">{step.title}</span>
-                            </span>
-                            <span className="rd-pd-step-summary">
-                              已完成 {step.doneCount}/{step.totalCount}
-                            </span>
-                          </button>
+                          {unwrapped ? (
+                            taskRows
+                          ) : (
+                            <>
+                              <button
+                                type="button"
+                                className="rd-pd-step-header"
+                                aria-expanded={expanded}
+                                data-step-toggle={step.id}
+                                onClick={() => handleToggleStep(step.id, expanded)}
+                              >
+                                <span className="rd-pd-step-header-left">
+                                  {expanded ? (
+                                    <ChevronDown size={15} aria-hidden="true" />
+                                  ) : (
+                                    <ChevronRight size={15} aria-hidden="true" />
+                                  )}
+                                  <span className="rd-pd-step-title">{step.title}</span>
+                                </span>
+                                <span className="rd-pd-step-summary">
+                                  已完成 {step.doneCount}/{step.totalCount}
+                                </span>
+                              </button>
 
-                          <div className="rd-pd-collapse" aria-hidden={!expanded} data-expanded={expanded ? 'true' : 'false'}>
-                            <div className="rd-pd-collapse-inner">
-                              <div className="rd-pd-task-list">
-                                {step.nodes.map((node) => {
-                                  const ownerText = node.ow[0] || node.rl || '待分配';
-                                  const statusText = renderNodeStatusText(node);
-                                  return (
-                                    <button
-                                      key={node.k}
-                                      type="button"
-                                      className="rd-pd-task-row"
-                                      data-task-node={node.k}
-                                      tabIndex={expanded ? 0 : -1}
-                                      onClick={() => { setSelectedNodeKey(node.k); setSheetOpen(true); }}
-                                    >
-                                      {renderNodeStatusIcon(node)}
-                                      <span className="rd-pd-task-name">{node.n}</span>
-                                      <span className="rd-pd-owner">
-                                        <span className="rd-pd-avatar" aria-hidden="true">
-                                          {ownerInitial(ownerText)}
-                                        </span>
-                                        <span>{ownerText}</span>
-                                      </span>
-                                      <span className="rd-pd-due">{node.ef || '待排期'}</span>
-                                      <span className="rd-pd-status-text" data-tone={statusText.tone}>
-                                        {statusText.label}
-                                      </span>
-                                    </button>
-                                  );
-                                })}
+                              <div className="rd-pd-collapse" aria-hidden={!expanded} data-expanded={expanded ? 'true' : 'false'}>
+                                <div className="rd-pd-collapse-inner">
+                                  {taskRows}
+                                </div>
                               </div>
-                            </div>
-                          </div>
+                            </>
+                          )}
                         </div>
                       </div>
                     );
@@ -876,6 +878,7 @@ function ProjectDetail({
               readOnly={isReadOnly}
               createRequest={createRequest}
               projectId={project.id}
+              currentUserId={currentUser?.id}
               projectOptions={singleProjectOption}
             />
           </div>

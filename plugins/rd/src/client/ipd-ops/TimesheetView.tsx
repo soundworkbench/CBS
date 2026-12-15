@@ -1,15 +1,22 @@
 import { MonthlyCard } from './MonthlyCard';
 import type { APIClientLike } from '@nocobase/client';
-import { deferPanel } from '../deferPanel';
 import { useViewer } from '../viewer';
 import { pages } from '../api/routeCache';
 import { errorText } from '../api/feedback';
 import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogTitle, AlertDialogDescription } from '@soundworkbench/workbench-kit';
-import { Alert } from '@soundworkbench/workbench-kit/patterns';
+import {
+  Alert,
+  WorkbenchDataTable,
+  WorkbenchDataTableToolbar,
+  WorkbenchFacetedFilter,
+  WorkbenchTabs,
+  type WorkbenchColumn,
+} from '@soundworkbench/workbench-kit/patterns';
+import { TimesheetHeading } from '../components/WorkbenchPage';
 import { canceled } from '../api/feedback';
 import { useDraft } from '../hooks/useDraft';
 import React, { useEffect, useMemo, useState } from 'react';
-import { Plus, Trash2 } from 'lucide-react';
+import { Download, Plus, Trash2 } from 'lucide-react';
 import {
   IPD_TIMESHEET_CATEGORIES,
   IPD_TIMESHEET_CATEGORY_LABELS,
@@ -17,6 +24,7 @@ import {
   IPD_TIMESHEET_ONSITE_TYPES,
   IPD_TIMESHEET_WORK_TYPES,
   IPD_TIMESHEET_WORK_TYPE_LABELS,
+  type IpdTaskRecord,
   type IpdTimesheetCategory,
   type IpdTimesheetCreateInput,
   type IpdTimesheetListFilter,
@@ -30,22 +38,22 @@ import {
 import {
   createIpdTimesheetApi,
   deleteIpdTimesheetApi,
+  fetchIpdTasks,
   fetchIpdTimesheets,
   fetchIpdTimesheetSummary,
 } from './ipdOpsApi';
 import {
-  Button, Card, CardBody, Checkbox, DataTable, Input, Select, TableCellText,
-  Tabs, TabsContent, TabsList, TabsTrigger, type DataColumn,
+  Button, Card, CardBody, Checkbox, Input, Select, TableCellText,
+  Tabs, TabsContent, TabsList, TabsTrigger,
 } from '../ui/timesheetControls';
-import { TimesheetHeading } from '../components/WorkbenchPage';
+import { useListPage } from '../ui/useListPage';
+import { LedgerFooter, useIpdWave2bStyles } from './ipdWave2bStyles';
 import { TimesheetSummaryStrip } from './TimesheetSummaryStrip';
 
 export interface ProjectOption {
   projectId: string;
   projectName: string;
 }
-
-const CapacityBaselinePanel = deferPanel(() => import('../capacity-baseline/index').then(m => m.CapacityBaselinePanel));
 
 export interface TimesheetViewProps {
   fixedProjectId?: string;
@@ -96,8 +104,10 @@ function UserTimesheet({
   onCreateTimesheet = createIpdTimesheetApi,
   onDeleteTimesheet = deleteIpdTimesheetApi,
 }: TimesheetViewProps) {
+  useIpdWave2bStyles();
   const session = useViewer();
   const viewer = !fixedProjectId && session?.viewerKey === currentUserId ? session : undefined;
+  const [viewTab, setViewTab] = useState<'daily' | 'monthly'>('daily');
   const [listData, setListData] = useState<IpdTimesheetListResponse | null>(() => initialList ?? pages.timesheet.get(viewer) ?? null);
   const [period, setPeriod] = useState<'week' | 'month'>('week');
   const [summary, setSummary] = useState<IpdTimesheetSummaryResponse | 'loading' | 'error'>(
@@ -108,9 +118,15 @@ function UserTimesheet({
   const [listFailed, setListFailed] = useState(false);
   const [loading, setLoading] = useState(!initialList);
   const [submitting, setSubmitting] = useState(false);
+  const [exportingCsv, setExportingCsv] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
+  const [projectTasks, setProjectTasks] = useState<IpdTaskRecord[]>([]);
+
+  const [query, setQuery] = useState('');
+  const [workTypeFilter, setWorkTypeFilter] = useState<string[]>([]);
+  const [projectFilter, setProjectFilter] = useState<string[]>([]);
 
   const derivedProjects = useMemo<ProjectOption[]>(() => {
     const map = new Map<string, ProjectOption>();
@@ -132,6 +148,7 @@ function UserTimesheet({
     entryDate: localTodayIsoDate(),
     projectId: fixedProjectId ?? '',
     customProjectName: '',
+    taskId: '',
     department: defaultDepartment,
     workType: 'design' as IpdTimesheetWorkType,
     category: 'normal' as IpdTimesheetCategory,
@@ -141,9 +158,38 @@ function UserTimesheet({
     onsiteAllowanceEligible: false,
     summaryText: '',
   });
-  const { entryDate, projectId: draftProjectId, customProjectName, department, workType, category, hours, onsiteType, transitHours, onsiteAllowanceEligible, summaryText } = draft.value;
+  const {
+    entryDate,
+    projectId: draftProjectId,
+    customProjectName,
+    taskId: draftTaskId,
+    department,
+    workType,
+    category,
+    hours,
+    onsiteType,
+    transitHours,
+    onsiteAllowanceEligible,
+    summaryText,
+  } = draft.value;
 
   const projectId = fixedProjectId || draftProjectId;
+
+  useEffect(() => {
+    if (!projectId || initialList) {
+      setProjectTasks([]);
+      return;
+    }
+    let active = true;
+    void fetchIpdTasks({ projectId })
+      .then((res) => {
+        if (active) setProjectTasks(res?.flat ?? []);
+      })
+      .catch(() => {
+        if (active) setProjectTasks([]);
+      });
+    return () => { active = false; };
+  }, [projectId, initialList]);
 
   useEffect(() => {
     if (!projectId && derivedProjects.length > 0 && (!loading || listData)) {
@@ -232,6 +278,34 @@ function UserTimesheet({
     }
   };
 
+  const handleHeaderExportCsv = async () => {
+    if (!apiClient || exportingCsv) return;
+    setExportingCsv(true);
+    setErrorMsg(null);
+    try {
+      const month = localTodayIsoDate().slice(0, 7);
+      const response = await apiClient.request<string>({
+        url: 'rdWorkbench:ipdTimesheetExport',
+        method: 'get',
+        params: { month },
+        responseType: 'text',
+        signal: viewer?.signal,
+      });
+      if (typeof response.data !== 'string' || !response.data.trimStart().startsWith('"月份",')) {
+        throw new Error('未收到有效的月度核算表');
+      }
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(new Blob(['\uFEFF', response.data.trimStart()], { type: 'text/csv;charset=utf-8' }));
+      link.download = `月度核算表-${month}.csv`;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    } catch (err) {
+      setErrorMsg(errorText(err, '导出月度核算表失败'));
+    } finally {
+      setExportingCsv(false);
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (readOnly || submitting) return;
@@ -262,6 +336,7 @@ function UserTimesheet({
       setErrorMsg('实际工时与在途时长合计不能超过 24 小时');
       return;
     }
+    const selectedTask = draftTaskId ? projectTasks.find((t) => String(t.id) === draftTaskId) : undefined;
     setSubmitting(true);
     setErrorMsg(null);
     try {
@@ -277,8 +352,9 @@ function UserTimesheet({
         transitHours: numericTransit,
         onsiteAllowanceEligible: onsiteType === 'none' ? false : onsiteAllowanceEligible,
         summary: summaryText.trim(),
+        ...(selectedTask ? { taskId: selectedTask.id, taskCode: selectedTask.taskCode } : {}),
       });
-      draft.clear({ ...draft.value, summaryText: '' });
+      draft.clear({ ...draft.value, summaryText: '', taskId: '' });
       if (initialList) {
         setListData((prev) => {
           const items = [created, ...(prev?.items ?? [])];
@@ -337,18 +413,45 @@ function UserTimesheet({
     }
   };
 
-  const columns: DataColumn<IpdTimesheetRecord>[] = [
+  const allItems = listData?.items ?? [];
+  const filteredItems = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return allItems.filter((row) => {
+      if (workTypeFilter.length && !workTypeFilter.includes(row.workType)) return false;
+      if (projectFilter.length && !projectFilter.includes(row.projectId)) return false;
+      if (q) {
+        const hay = `${row.entryDate} ${row.projectName} ${row.projectId} ${row.department} ${row.summary} ${row.taskCode ?? ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [allItems, workTypeFilter, projectFilter, query]);
+
+  const filterKey = JSON.stringify({ query, workTypeFilter, projectFilter });
+  const hasActiveFilters = Boolean(query.trim() || workTypeFilter.length || projectFilter.length);
+  const resetFilters = () => {
+    setQuery('');
+    setWorkTypeFilter([]);
+    setProjectFilter([]);
+  };
+  const { rows: pagedRows, pagination } = useListPage(filteredItems, '工时明细分页', filterKey, 10);
+
+  const columns: WorkbenchColumn<IpdTimesheetRecord>[] = [
     {
-      id: 'date', header: '日期', sortable: true, accessor: (row) => row.entryDate,
+      key: 'date', header: '日期', sortable: true, accessor: (row) => row.entryDate,
       cell: (row) => <span data-timesheet-row={row.id}>{row.entryDate}</span>,
     },
     {
-      id: 'project', header: '关联项目 / 部门',
-      accessor: (row) => [row.projectName, row.projectId, row.department].join(' '),
-      cell: (row) => <TableCellText description={row.department}>{row.projectName}</TableCellText>,
+      key: 'project', header: '关联项目 / 任务',
+      accessor: (row) => [row.projectName, row.projectId, row.department, row.taskCode].filter(Boolean).join(' '),
+      cell: (row) => (
+        <TableCellText description={[row.department, row.taskCode].filter(Boolean).join(' · ')}>
+          {row.projectName}
+        </TableCellText>
+      ),
     },
     {
-      id: 'type', header: '工作类型 / 类别', filterable: true,
+      key: 'type', header: '工作类型 / 类别',
       accessor: (row) => IPD_TIMESHEET_WORK_TYPE_LABELS[row.workType],
       cell: (row) => (
         <TableCellText description={IPD_TIMESHEET_CATEGORY_LABELS[row.category]}>
@@ -357,7 +460,7 @@ function UserTimesheet({
       ),
     },
     {
-      id: 'hours', header: '合计工时', align: 'right', sortable: true, accessor: (row) => row.totalHours,
+      key: 'hours', header: '合计工时', sortable: true, accessor: (row) => row.totalHours,
       cell: (row) => (
         <TableCellText description={`实际 ${row.hours} h · 在途 ${row.transitHours} h`}>
           {row.totalHours} h
@@ -365,16 +468,17 @@ function UserTimesheet({
       ),
     },
     {
-      id: 'onsite', header: '驻场补贴',
+      key: 'onsite', header: '驻场补贴',
       accessor: (row) => IPD_TIMESHEET_ONSITE_LABELS[row.onsiteType] + (row.onsiteAllowanceEligible ? ' · 补贴' : ''),
+      cell: (row) => IPD_TIMESHEET_ONSITE_LABELS[row.onsiteType] + (row.onsiteAllowanceEligible ? ' · 补贴' : ''),
     },
     {
-      id: 'summary', header: '工作摘要', accessor: (row) => row.summary,
+      key: 'summary', header: '工作摘要', accessor: (row) => row.summary,
       cell: (row) => <TableCellText>{row.summary}</TableCellText>,
     },
-    {
-      id: 'actions', header: '操作', align: 'right', accessor: () => null,
-      cell: (row) => {
+    ...(!readOnly ? [{
+      key: 'actions', header: '操作',
+      cell: (row: IpdTimesheetRecord) => {
         const canDelete = isAdmin || (Boolean(currentUserId) && row.submittedByUserId === currentUserId);
         if (!canDelete) return <span className="cs-muted">只读</span>;
         if (confirmDeleteId === row.id) {
@@ -385,7 +489,7 @@ function UserTimesheet({
                 <AlertDialogDescription>{row.entryDate} · {row.projectName} · {row.totalHours} h</AlertDialogDescription>
                 <AlertDialogCancel disabled={deleting}>取消</AlertDialogCancel>
                 <Button variant="danger" size="sm" data-confirm-delete-timesheet={row.id}
-                loading={deleting} onClick={() => void handleConfirmDelete(row)}>确认删除</Button>
+                  loading={deleting} onClick={() => void handleConfirmDelete(row)}>确认删除</Button>
               </AlertDialogContent>
             </AlertDialog>
           );
@@ -397,111 +501,191 @@ function UserTimesheet({
           </Button>
         );
       },
-    },
+    }] : []),
   ];
 
+  const totalFilteredHours = round2(filteredItems.reduce((acc, item) => acc + item.totalHours, 0));
+
   return (
-    <section className="rd-timesheet p-6 space-y-6" data-ipd-ops-view="timesheet">
-      <Tabs defaultValue="daily">
-        <TabsList aria-label="工时与产能" data-variant="pill">
-          <TabsTrigger value="daily">每日工时</TabsTrigger>
-          {!fixedProjectId && <TabsTrigger value="capacity" disabled={submitting || deleting}>产能与基线</TabsTrigger>}
-        </TabsList>
-        {!fixedProjectId && <TabsContent value="capacity"><CapacityBaselinePanel apiClient={apiClient} /></TabsContent>}
-        <TabsContent value="daily" className="space-y-6">
-      <Tabs value={period} onValueChange={handlePeriodChange}>
-        <TimesheetHeading title="每日工时" description="按项目记录研发工时和在途时长，申报驻场补贴。">
-          <TabsList aria-label="工时周期" data-variant="pill">
-            <TabsTrigger value="week" data-period-tab="week" disabled={submitting || deleting}>本周</TabsTrigger>
-            <TabsTrigger value="month" data-period-tab="month" disabled={submitting || deleting}>本月</TabsTrigger>
-          </TabsList>
+    <section className="rd-timesheet rd-ipd-page" data-ipd-ops-view="timesheet">
+      {!fixedProjectId && (
+        <TimesheetHeading title="工时" description="">
+          {apiClient && currentUserId && (
+            <Button
+              variant="secondary"
+              size="sm"
+              loading={exportingCsv}
+              iconStart={<Download size={14} />}
+              data-action="export-timesheet-csv"
+              onClick={() => void handleHeaderExportCsv()}
+            >
+              导出 CSV
+            </Button>
+          )}
         </TimesheetHeading>
-        {(['week', 'month'] as const).map((value) => (
-          <TabsContent className="cs-tabs-content" key={value} value={value} aria-busy={summary === 'loading'}>
-            {value === period && (
-              <TimesheetSummaryStrip period={value} summary={summary} onRetry={refreshSummary} />
-            )}
-          </TabsContent>
-        ))}
-      </Tabs>
+      )}
+
+      <div className="rd-seg-row">
+        <WorkbenchTabs<'daily' | 'monthly'>
+          label="工时视图"
+          value={viewTab}
+          onChange={setViewTab}
+          disabled={submitting || deleting}
+          items={[
+            { key: 'daily', label: '日常填报' },
+            { key: 'monthly', label: '月度汇总' },
+          ]}
+        />
+      </div>
 
       {errorMsg && <Alert variant="destructive">{errorMsg}</Alert>}
 
-      {!readOnly && <Card title="每日工时快捷打卡" actions={
-        <span className="tabular-nums cs-muted" data-computed-total-hours="true" aria-live="polite"
-          data-over-limit={computedTotalHours > 24}>
-          本次合计 <strong>{computedTotalHours} h</strong> · 每日上限 24 h
-        </span>
-      }>
-        <CardBody>
-          <form onSubmit={handleSubmit} data-ipd-ops-form="timesheet-logger" className="grid gap-4">
-            <div className="rd-timesheet-grid">
-              <Input label="发生日期" aria-label="工时发生日期" type="date" required
-                value={entryDate} onChange={(e) => draft.update({ entryDate: e.target.value })} />
-              {derivedProjects.length > 0 ? (
-                <Select label="关联研发项目" aria-label="关联研发项目" required disabled={!!fixedProjectId}
-                  value={projectId} onValueChange={(nextValue) => draft.update({ projectId: nextValue })}
-                  options={[
-                    { value: '', label: '请选择项目' },
-                    ...derivedProjects.map((project) => ({ value: project.projectId, label: project.projectName })),
-                  ]}
-                />
-              ) : (
-                <Input label="关联研发项目" aria-label="关联研发项目" placeholder="输入项目 ID" required
-                  value={projectId} maxLength={120} onChange={(e) => {
-                    draft.update({ projectId: e.target.value });
-                    draft.update({ customProjectName: e.target.value });
-                  }} />
-              )}
-              <Input label="所属部门" aria-label="所属部门" required value={department} maxLength={100}
-                placeholder="输入部门名称" onChange={(e) => draft.update({ department: e.target.value })} />
-              <Select label="工作类型" aria-label="工作类型" value={workType}
-                onValueChange={(nextValue) => draft.update({ workType: nextValue as IpdTimesheetWorkType })}
-                options={IPD_TIMESHEET_WORK_TYPES.map((type) => ({ value: type, label: IPD_TIMESHEET_WORK_TYPE_LABELS[type] }))}
-              />
-              <Select label="工时类别" aria-label="工时类别" value={category}
-                onValueChange={(nextValue) => draft.update({ category: nextValue as IpdTimesheetCategory })}
-                options={IPD_TIMESHEET_CATEGORIES.map((type) => ({ value: type, label: IPD_TIMESHEET_CATEGORY_LABELS[type] }))}
-              />
-              <Input label="实际工时 (h)" aria-label="实际工时" className="tabular-nums" required
-                type="number" min={0.5} max={24} step={0.5} value={hours} onChange={(e) => draft.update({ hours: e.target.value })} />
-              <Select label="驻场出差类型" aria-label="驻场出差类型" value={onsiteType}
-                onValueChange={(nextValue) => handleOnsiteChange(nextValue as IpdTimesheetOnsiteType)}
-                options={IPD_TIMESHEET_ONSITE_TYPES.map((type) => ({ value: type, label: IPD_TIMESHEET_ONSITE_LABELS[type] }))}
-              />
-              <Input label="在途时长 (h)" aria-label="在途时长" className="tabular-nums"
-                type="number" min={0} max={24} step={0.5} value={transitHours} onChange={(e) => draft.update({ transitHours: e.target.value })} />
+      {viewTab === 'monthly' ? (
+        <div className="space-y-6" data-timesheet-tab="monthly">
+          <Tabs value={period} onValueChange={handlePeriodChange}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
+              <span style={{ fontSize: 13.5, fontWeight: 600 }}>周期工时分布</span>
+              <TabsList aria-label="工时周期" data-variant="pill">
+                <TabsTrigger value="week" data-period-tab="week" disabled={submitting || deleting}>本周</TabsTrigger>
+                <TabsTrigger value="month" data-period-tab="month" disabled={submitting || deleting}>本月</TabsTrigger>
+              </TabsList>
             </div>
-            <Input label="工作内容摘要" aria-label="工作内容摘要" placeholder="简述当日研发产出"
-              required maxLength={600} value={summaryText} onChange={(e) => draft.update({ summaryText: e.target.value })} />
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <Checkbox label="申报驻场补贴（待复核）" aria-label="驻场补贴资格"
-                checked={onsiteType !== 'none' && onsiteAllowanceEligible} disabled={onsiteType === 'none'}
-                onCheckedChange={(checked) => draft.update({ onsiteAllowanceEligible: checked === true })} />
-              <Button type="submit" loading={submitting} iconStart={<Plus size={16} />}>
-                {submitting ? '提交中…' : '提交工时'}
-              </Button>
-            </div>
-          </form>
-        </CardBody>
-      </Card>}
+            {(['week', 'month'] as const).map((value) => (
+              <TabsContent className="cs-tabs-content" key={value} value={value} aria-busy={summary === 'loading'}>
+                {value === period && (
+                  <TimesheetSummaryStrip period={value} summary={summary} onRetry={refreshSummary} />
+                )}
+              </TabsContent>
+            ))}
+          </Tabs>
+          {!fixedProjectId && apiClient && currentUserId && <MonthlyCard client={apiClient} revision={listRevision} />}
+        </div>
+      ) : (
+        <div className="space-y-6" data-timesheet-tab="daily">
+          {!readOnly && <Card title="工时快捷填报" actions={
+            <span className="tabular-nums cs-muted" data-computed-total-hours="true" aria-live="polite"
+              data-over-limit={computedTotalHours > 24}>
+              本次合计 <strong>{computedTotalHours} h</strong> · 每日上限 24 h
+            </span>
+          }>
+            <CardBody>
+              <form onSubmit={handleSubmit} data-ipd-ops-form="timesheet-logger" className="grid gap-4">
+                <div className="rd-timesheet-grid">
+                  <Input label="发生日期" aria-label="工时发生日期" type="date" required
+                    value={entryDate} onChange={(e) => draft.update({ entryDate: e.target.value })} />
+                  {derivedProjects.length > 0 ? (
+                    <Select label="关联研发项目" aria-label="关联研发项目" required disabled={!!fixedProjectId}
+                      value={projectId} onValueChange={(nextValue) => draft.update({ projectId: nextValue, taskId: '' })}
+                      options={[
+                        { value: '', label: '请选择项目' },
+                        ...derivedProjects.map((project) => ({ value: project.projectId, label: project.projectName })),
+                      ]}
+                    />
+                  ) : (
+                    <Input label="关联研发项目" aria-label="关联研发项目" placeholder="输入项目 ID" required
+                      value={projectId} maxLength={120} onChange={(e) => {
+                        draft.update({ projectId: e.target.value, customProjectName: e.target.value, taskId: '' });
+                      }} />
+                  )}
+                  <Select label="关联任务（可选）" aria-label="关联任务"
+                    value={draftTaskId} onValueChange={(nextValue) => draft.update({ taskId: nextValue })}
+                    options={[
+                      { value: '', label: '不关联具体任务' },
+                      ...projectTasks.map((t) => ({ value: String(t.id), label: `${t.taskCode} · ${t.title}` })),
+                    ]}
+                  />
+                  <Input label="所属部门" aria-label="所属部门" required value={department} maxLength={100}
+                    placeholder="输入部门名称" onChange={(e) => draft.update({ department: e.target.value })} />
+                  <Select label="工作类型" aria-label="工作类型" value={workType}
+                    onValueChange={(nextValue) => draft.update({ workType: nextValue as IpdTimesheetWorkType })}
+                    options={IPD_TIMESHEET_WORK_TYPES.map((type) => ({ value: type, label: IPD_TIMESHEET_WORK_TYPE_LABELS[type] }))}
+                  />
+                  <Select label="工时类别" aria-label="工时类别" value={category}
+                    onValueChange={(nextValue) => draft.update({ category: nextValue as IpdTimesheetCategory })}
+                    options={IPD_TIMESHEET_CATEGORIES.map((type) => ({ value: type, label: IPD_TIMESHEET_CATEGORY_LABELS[type] }))}
+                  />
+                  <Input label="实际工时 (h)" aria-label="实际工时" className="tabular-nums" required
+                    type="number" min={0.5} max={24} step={0.5} value={hours} onChange={(e) => draft.update({ hours: e.target.value })} />
+                  <Select label="驻场出差类型" aria-label="驻场出差类型" value={onsiteType}
+                    onValueChange={(nextValue) => handleOnsiteChange(nextValue as IpdTimesheetOnsiteType)}
+                    options={IPD_TIMESHEET_ONSITE_TYPES.map((type) => ({ value: type, label: IPD_TIMESHEET_ONSITE_LABELS[type] }))}
+                  />
+                  <Input label="在途时长 (h)" aria-label="在途时长" className="tabular-nums"
+                    type="number" min={0} max={24} step={0.5} value={transitHours} onChange={(e) => draft.update({ transitHours: e.target.value })} />
+                </div>
+                <Input label="工作内容摘要" aria-label="工作内容摘要" placeholder="简述当日研发产出"
+                  required maxLength={600} value={summaryText} onChange={(e) => draft.update({ summaryText: e.target.value })} />
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <Checkbox label="申报驻场补贴（待复核）" aria-label="驻场补贴资格"
+                    checked={onsiteType !== 'none' && onsiteAllowanceEligible} disabled={onsiteType === 'none'}
+                    onCheckedChange={(checked) => draft.update({ onsiteAllowanceEligible: checked === true })} />
+                  <Button type="submit" loading={submitting} iconStart={<Plus size={16} />}>
+                    {submitting ? '提交中…' : '提交工时'}
+                  </Button>
+                </div>
+              </form>
+            </CardBody>
+          </Card>}
 
-      {!fixedProjectId && apiClient && currentUserId && <MonthlyCard client={apiClient} revision={listRevision} />}
-
-      <div className="tabular-nums" data-ipd-ops-table="timesheets">
-        {listFailed && (
-          <div role="alert" className="flex items-center gap-3">
-            工时明细加载失败
-            <Button variant="secondary" size="sm" onClick={() => setListRevision((revision) => revision + 1)}>重试明细</Button>
+          <div className="rd-ledger-card tabular-nums" data-ipd-ops-table="timesheets">
+            {listFailed && (
+              <div role="alert" className="flex items-center gap-3" style={{ padding: '10px 14px' }}>
+                工时明细加载失败
+                <Button variant="secondary" size="sm" onClick={() => setListRevision((revision) => revision + 1)}>重试明细</Button>
+              </div>
+            )}
+            <WorkbenchDataTableToolbar
+              search={{
+                'aria-label': '搜索工时记录',
+                placeholder: '搜索项目、任务、部门、日期或摘要…',
+                value: query,
+                onChange: (e) => setQuery(e.target.value),
+              }}
+              filters={
+                <>
+                  <WorkbenchFacetedFilter
+                    title="工作类型"
+                    value={workTypeFilter}
+                    onChange={setWorkTypeFilter}
+                    options={IPD_TIMESHEET_WORK_TYPES.map((type) => ({
+                      value: type,
+                      label: IPD_TIMESHEET_WORK_TYPE_LABELS[type],
+                      count: allItems.filter((item) => item.workType === type).length,
+                    }))}
+                  />
+                  {!fixedProjectId && derivedProjects.length > 0 && (
+                    <WorkbenchFacetedFilter
+                      title="项目"
+                      value={projectFilter}
+                      onChange={setProjectFilter}
+                      options={derivedProjects.map((p) => ({
+                        value: p.projectId,
+                        label: p.projectName,
+                        count: allItems.filter((item) => item.projectId === p.projectId).length,
+                      }))}
+                    />
+                  )}
+                </>
+              }
+              hasActiveFilters={hasActiveFilters}
+              onReset={resetFilters}
+            />
+            <WorkbenchDataTable<IpdTimesheetRecord>
+              label="近期工时填报明细"
+              rows={pagedRows}
+              rowKey={(row) => String(row.id)}
+              loading={loading && !listData}
+              pagination={null}
+              empty={allItems.length ? '没有匹配的工时记录' : '暂无工时填报记录'}
+              columns={columns}
+            />
+            <LedgerFooter
+              summary={`共 ${filteredItems.length} 条记录 · 合计 ${totalFilteredHours} h`}
+              pagination={pagination}
+            />
           </div>
-        )}
-        <DataTable caption="近期工时填报明细" columns={readOnly ? columns.filter(c => c.id !== 'actions') : columns} data={listData?.items ?? []}
-          getRowId={(row) => String(row.id)} loading={loading && !listData} pageSize={10}
-          searchMode="always" filterMode="always" searchPlaceholder="搜索项目、部门、日期或摘要"
-          emptyTitle={listData?.items.length ? '没有匹配的工时记录' : '暂无工时填报记录'} />
-      </div>
-        </TabsContent>
-      </Tabs>
+        </div>
+      )}
     </section>
   );
 }

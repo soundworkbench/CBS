@@ -50,6 +50,7 @@ const required = [
   'client-shell-ux.test.tsx',
   'client-viewer-config.test.tsx',
   'client-wave2-ops.test.tsx',
+  'client-wave2b-ipd8.test.tsx',
   'client-wave4-readiness.test.tsx',
   'client-wiring-v2265.test.tsx',
   'client-wiring-v2267.test.tsx',

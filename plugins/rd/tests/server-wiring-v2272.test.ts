@@ -16,7 +16,7 @@ import { INSIGHTS_SUB_TAB_LABELS } from '../src/client/components/InsightsView';
 import { NAV_GROUPS } from '../src/client/components/Sidebar';
 import { legacyRdTarget, readInitialRoute } from '../src/client/components/useWorkbenchRouter';
 import { PLM_PARTS_TAB_LABELS, PLM_TAB_LABELS } from '../src/client/plm/PlmView';
-import { RD_BLUEPRINT_ROLES, RD_SHELL_DOMAIN, type RdShellRegistry } from '../src/shared/shell-domain';
+import { RD_BLUEPRINT_ROLES, RD_GOVERNANCE_ROLES, RD_SHELL_DOMAIN, type RdShellRegistry } from '../src/shared/shell-domain';
 import { ACCESS_CONTROL_ACTION_NAMES } from '../src/server/access-control/actions';
 import { ACCESS_CONTROL_DDL_STATEMENTS } from '../src/server/access-control/collections';
 import {
@@ -204,6 +204,8 @@ describe('2.2.72 production wiring', () => {
     expect(domain).toHaveProperty('settings', [
       { key: 'access', label: '权限与成员', path: '/rd/access', scope: 'workbench', requiredRoles: ['rd_builder', 'admin'] },
       { key: 'overview', label: '系统蓝图', path: '/rd/overview', scope: 'workbench', requiredRoles: [...RD_BLUEPRINT_ROLES] },
+      { key: 'sunset', label: '退场指挥', path: '/rd/sunset', scope: 'workbench', requiredRoles: [...RD_GOVERNANCE_ROLES] },
+      { key: 'escalation', label: '催办规则', path: '/rd/escalation', scope: 'workbench', requiredRoles: [...RD_GOVERNANCE_ROLES] },
     ]);
     expect(await domain!.searchAdapter!('权限与成员')).toEqual([]);
     expect(await domain!.searchAdapter!('  ipd  ')).toEqual([{ id: 'rd:ipd', label: 'IPD', path: '/rd/ipd' }]);
@@ -212,7 +214,7 @@ describe('2.2.72 production wiring', () => {
     expect(allSearchResults).toEqual(RD_SHELL_DOMAIN.menus.map(({ key, label, path }) => ({ id: `rd:${key}`, label, path })));
     expect(host.countPending).not.toHaveBeenCalled();
     expect(await domain!.pendingCountAdapter!()).toEqual({
-      count: 3, items: [{ id: 'rd:recommendations', label: '行动建议', path: '/rd/insights?tab=recommendations', count: 3 }],
+      count: 3, items: [{ id: 'rd:recommendations', label: '洞察', path: '/rd/insights?tab=recommendations', count: 3 }],
     });
     expect(host.countPending).toHaveBeenCalledWith({ filter: { status: 'open' } });
     await host.plugin.afterDisable();
@@ -239,26 +241,34 @@ describe('2.2.72 production wiring', () => {
   });
 
   it('keeps menu labels within five characters and resolves shell, legacy and material deep links', () => {
-    expect(NAV_GROUPS.map(({ label }) => label)).toEqual(['异常监控', 'IPD', 'GTM', 'PLM']);
-    expect(INSIGHTS_SUB_TAB_LABELS).toEqual({ issues: '问题洞察', recommendations: '行动建议', intel: '外部情报', escalation: '超期催办', sunset: '退场指挥' });
+    expect(NAV_GROUPS.map(({ label }) => label)).toEqual(['洞察', 'IPD', 'GTM', 'PLM']);
+    expect(INSIGHTS_SUB_TAB_LABELS).toEqual({ recommendations: '建议清单', issues: '数据对账' });
     const labels = [
       ...NAV_GROUPS.flatMap(({ label, items }) => [label, ...items.map((item) => item.label)]),
       ...RD_SHELL_DOMAIN.menus.map(({ label }) => label),
       ...ACCESS_CONTROL_TABS.map(({ label }) => label),
       ...Object.values(INSIGHTS_SUB_TAB_LABELS), ...Object.values(PLM_TAB_LABELS),
-      ...Object.values(PLM_PARTS_TAB_LABELS), '系统蓝图', '权限与成员',
+      ...Object.values(PLM_PARTS_TAB_LABELS), '系统蓝图', '权限与成员', '退场指挥', '催办规则',
     ];
     for (const label of labels) expect(Array.from(label).length, label).toBeLessThanOrEqual(5);
     for (const suffix of ['', '/', '/waist', '/ptree', '/ttree', '/cbb', '/ptree/detail']) {
       expect(legacyRdTarget('/rd/planning' + suffix)).toBe('/planning');
     }
     expect(legacyRdTarget('/rd/ipd/workbox/')).toBe('/rd/ipd/projects');
+    expect(legacyRdTarget('/rd/insights/sunset')).toBe('/rd/sunset');
+    expect(legacyRdTarget('/rd/insights/escalation')).toBe('/rd/escalation');
+    expect(legacyRdTarget('/rd/insights/issues')).toBe('/rd/insights?tab=issues');
+    expect(legacyRdTarget('/rd/insights/recommendations')).toBe('/rd/insights');
+    expect(legacyRdTarget('/rd/insights/intel')).toBe('/rd/insights');
     for (const path of ['/planning', '/rd/ipd/projects', '/rd/ipd/workbox-extra', '/rd/insights']) {
       expect(legacyRdTarget(path)).toBeUndefined();
     }
     for (const [pathname, nav] of [
       ['/rd', 'projects'], ['/rd/insights', 'insights'], ['/rd/ipd/workbox', 'projects'],
-      ['/rd/ipd', 'projects'], ['/rd/gtm', 'gtm'], ['/rd/plm', 'plm'],
+      ['/rd/ipd', 'projects'], ['/rd/ipd/requirements', 'requirements'], ['/rd/ipd/risks', 'risks'],
+      ['/rd/ipd/schedule', 'schedule'], ['/rd/ipd/reviews', 'reviews'],
+      ['/rd/sunset', 'sunset'], ['/rd/escalation', 'escalation'],
+      ['/rd/gtm', 'gtm'], ['/rd/plm', 'plm'],
       ['/rd/overview', 'overview'], ['/rd-workbench', 'projects'], ['/rd-workbench/flow', 'projects'], ['/rd/ipd/flow', 'projects'],
     ]) expect(readInitialRoute(undefined, { pathname, hash: '' }).nav).toBe(nav);
     expect(readInitialRoute(undefined, { pathname: '/rd/gtm/gtm-sales-kit', hash: '' }).gtmSubTab).toBe('gtm-sales-kit');

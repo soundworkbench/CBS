@@ -10,6 +10,22 @@ import type {
   IpdIssueRecord,
   IpdIssueTransitionInput,
   IpdIssueUpdateInput,
+  IpdRequirementCreateInput,
+  IpdRequirementListFilter,
+  IpdRequirementListResponse,
+  IpdRequirementRecord,
+  IpdRequirementUpdateInput,
+  IpdReviewCriteriaListFilter,
+  IpdReviewCriteriaListResponse,
+  IpdReviewFlowsListFilter,
+  IpdReviewFlowsListResponse,
+  IpdRiskCreateInput,
+  IpdRiskListFilter,
+  IpdRiskListResponse,
+  IpdRiskRecord,
+  IpdRiskUpdateInput,
+  IpdScheduleWeeklyLoadFilter,
+  IpdScheduleWeeklyLoadResponse,
   IpdTaskCreateInput,
   IpdTaskListFilter,
   IpdTaskListResponse,
@@ -312,6 +328,122 @@ export function fetchIpdTimesheetSummary(
 ): Promise<IpdTimesheetSummaryResponse> {
   return requestIpdOps<IpdTimesheetSummaryResponse>({
     action: 'ipdTimesheetSummary',
+    method: 'GET',
+    params: filter as Record<string, unknown>,
+  });
+}
+
+// ---- Wave 2A/2B: Requirements, Risks, Reviews, Weekly Schedule ----
+
+export function fetchIpdRequirements(
+  filter: IpdRequirementListFilter = {},
+): Promise<IpdRequirementListResponse> {
+  return requestIpdOps<IpdRequirementListResponse>({
+    action: 'ipdRequirementsList',
+    method: 'GET',
+    params: filter as Record<string, unknown>,
+  });
+}
+
+export function createIpdRequirementApi(
+  input: IpdRequirementCreateInput,
+): Promise<IpdRequirementRecord> {
+  return requestIpdOps<IpdRequirementRecord>({
+    action: 'ipdRequirementsCreate',
+    method: 'POST',
+    data: input,
+  });
+}
+
+export function updateIpdRequirementApi(
+  id: number,
+  input: IpdRequirementUpdateInput,
+): Promise<IpdRequirementRecord> {
+  return requestIpdOps<IpdRequirementRecord>({
+    action: 'ipdRequirementsUpdate',
+    method: 'POST',
+    params: { id },
+    data: { id, ...input },
+  });
+}
+
+export function deleteIpdRequirementApi(
+  id: number,
+  lockVersion?: number,
+): Promise<{ deletedId: number }> {
+  return requestIpdOps<{ deletedId: number }>({
+    action: 'ipdRequirementsDelete',
+    method: 'POST',
+    params: { id, ...(lockVersion ? { lockVersion } : {}) },
+    data: { id, ...(lockVersion ? { lockVersion } : {}) },
+  });
+}
+
+export function fetchIpdRisks(filter: IpdRiskListFilter = {}): Promise<IpdRiskListResponse> {
+  return requestIpdOps<IpdRiskListResponse>({
+    action: 'ipdRisksList',
+    method: 'GET',
+    params: filter as Record<string, unknown>,
+  });
+}
+
+export function createIpdRiskApi(input: IpdRiskCreateInput): Promise<IpdRiskRecord> {
+  return requestIpdOps<IpdRiskRecord>({
+    action: 'ipdRisksCreate',
+    method: 'POST',
+    data: input,
+  });
+}
+
+export function updateIpdRiskApi(
+  id: number,
+  input: IpdRiskUpdateInput,
+): Promise<IpdRiskRecord> {
+  return requestIpdOps<IpdRiskRecord>({
+    action: 'ipdRisksUpdate',
+    method: 'POST',
+    params: { id },
+    data: { id, ...input },
+  });
+}
+
+export function deleteIpdRiskApi(
+  id: number,
+  lockVersion?: number,
+): Promise<{ deletedId: number }> {
+  return requestIpdOps<{ deletedId: number }>({
+    action: 'ipdRisksDelete',
+    method: 'POST',
+    params: { id, ...(lockVersion ? { lockVersion } : {}) },
+    data: { id, ...(lockVersion ? { lockVersion } : {}) },
+  });
+}
+
+export function fetchIpdReviewFlows(
+  filter: IpdReviewFlowsListFilter = {},
+): Promise<IpdReviewFlowsListResponse> {
+  return requestIpdOps<IpdReviewFlowsListResponse>({
+    action: 'ipdReviewFlowsList',
+    method: 'GET',
+    params: filter as Record<string, unknown>,
+  });
+}
+
+export function fetchIpdReviewCriteria(
+  filter: IpdReviewCriteriaListFilter = {},
+): Promise<IpdReviewCriteriaListResponse> {
+  return requestIpdOps<IpdReviewCriteriaListResponse>({
+    action: 'ipdReviewCriteriaList',
+    method: 'GET',
+    params: filter as Record<string, unknown>,
+  });
+}
+
+export function fetchIpdScheduleWeeklyLoad(
+  filter: IpdScheduleWeeklyLoadFilter = {},
+): Promise<IpdScheduleWeeklyLoadResponse> {
+  return requestIpdOps<IpdScheduleWeeklyLoadResponse>({
+    action: 'ipdScheduleWeeklyLoad',
     method: 'GET',
     params: filter as Record<string, unknown>,
   });

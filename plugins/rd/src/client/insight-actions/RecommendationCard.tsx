@@ -41,6 +41,8 @@ export interface RecommendationCardProps {
   canWrite?: boolean;
   projects?: ProjectOption[];
   onAdopt: (rec: InsightRecommendationRecord, opts?: { project_id?: string }) => void;
+  onAdoptToRequirement?: (rec: InsightRecommendationRecord, opts?: { project_id?: string }) => void;
+  convertedReqCode?: string;
   onSnooze: (rec: InsightRecommendationRecord) => void;
   onDismiss: (rec: InsightRecommendationRecord, reason: string) => void;
   onReopen: (rec: InsightRecommendationRecord) => void;
@@ -95,6 +97,8 @@ export function RecommendationCard({
   canWrite = true,
   projects,
   onAdopt,
+  onAdoptToRequirement,
+  convertedReqCode,
   onSnooze,
   onDismiss,
   onReopen,
@@ -314,9 +318,9 @@ export function RecommendationCard({
             </span>
             <ConvertedDocumentAction rec={rec} />
           </div>
-        ) : rec.status === 'open' ? (canWrite && (
+        ) : rec.status === 'open' ? ((canWrite || Boolean(onAdoptToRequirement)) && (
           <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, width: '100%' }}>
-            {needsProject && (
+            {canWrite && needsProject && (
               projects && projects.length > 0 ? (
                 <RdSelect
                   aria-label="选择关联研发项目"
@@ -342,51 +346,75 @@ export function RecommendationCard({
               )
             )}
 
-            <button
-              type="button"
-              data-testid={`btn-adopt-${rec.id}`}
-              disabled={adoptDisabled}
-              aria-describedby={needsProject ? projectStatusId : undefined}
-              onClick={() =>
-                onAdopt(rec, needsProject ? { project_id: projectId } : undefined)
-              }
-              style={{
-                ...BTN_SECONDARY_STYLE,
-                borderColor: 'var(--border)',
-                fontWeight: 600,
-                opacity: adoptDisabled ? 0.55 : 1,
-              }}
-            >
-              <CheckCircle2 size={13} />
-              采纳并一键转化（{defaultTargetLabel}）
-            </button>
-            {needsProject && (
+            {canWrite && (
+              <button
+                type="button"
+                data-testid={`btn-adopt-${rec.id}`}
+                disabled={adoptDisabled}
+                aria-describedby={needsProject ? projectStatusId : undefined}
+                onClick={() =>
+                  onAdopt(rec, needsProject ? { project_id: projectId } : undefined)
+                }
+                style={{
+                  ...BTN_SECONDARY_STYLE,
+                  borderColor: 'var(--border)',
+                  fontWeight: 600,
+                  opacity: adoptDisabled ? 0.55 : 1,
+                }}
+              >
+                <CheckCircle2 size={13} />
+                采纳并一键转化（{defaultTargetLabel}）
+              </button>
+            )}
+            {onAdoptToRequirement && (
+              <button
+                type="button"
+                data-testid={`btn-adopt-req-${rec.id}`}
+                disabled={busy || Boolean(convertedReqCode)}
+                onClick={() =>
+                  onAdoptToRequirement(rec, projectId ? { project_id: projectId } : undefined)
+                }
+                style={{
+                  ...BTN_SECONDARY_STYLE,
+                  borderColor: 'var(--border)',
+                  fontWeight: 500,
+                  opacity: busy || Boolean(convertedReqCode) ? 0.55 : 1,
+                }}
+              >
+                {convertedReqCode ? `已转需求 (${convertedReqCode})` : '采纳转需求'}
+              </button>
+            )}
+            {canWrite && needsProject && (
               <span id={projectStatusId} style={{ color: TEXT_SECONDARY, fontSize: 12 }} role="status">
                 {projectId ? `目标项目：${selectedProject?.name ?? projectId}` : '请先选择关联项目'}
               </span>
             )}
 
-            <button
-              type="button"
-              data-testid={`btn-snooze-${rec.id}`}
-              disabled={busy}
-              onClick={() => onSnooze(rec)}
-              style={BTN_GHOST_STYLE}
-            >
-              <Clock size={13} />
-              暂缓 30 天
-            </button>
+            {canWrite && (
+              <>
+                <button
+                  type="button"
+                  data-testid={`btn-snooze-${rec.id}`}
+                  disabled={busy}
+                  onClick={() => onSnooze(rec)}
+                  style={BTN_GHOST_STYLE}
+                >
+                  <Clock size={13} />
+                  暂缓 30 天
+                </button>
 
-            <button
-              type="button"
-              data-testid={`btn-dismiss-open-${rec.id}`}
-              disabled={busy}
-              onClick={() => setDismissOpen((prev) => !prev)}
-              style={BTN_GHOST_STYLE}
-            >
-              <XCircle size={13} />
-              忽略
-            </button>
+                <button
+                  type="button"
+                  data-testid={`btn-dismiss-open-${rec.id}`}
+                  disabled={busy}
+                  onClick={() => setDismissOpen((prev) => !prev)}
+                  style={BTN_GHOST_STYLE}
+                >
+                  <XCircle size={13} />
+                  忽略
+                </button>
+              </>
+            )}
           </div>
         )) : (
           <div

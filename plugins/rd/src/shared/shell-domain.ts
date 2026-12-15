@@ -4,12 +4,15 @@ import { GTM_SUB_TAB_LABELS } from './gtm/types';
 
 export { RD_BLUEPRINT_ROLES };
 
+export const RD_GOVERNANCE_ROLES = ['root', 'admin', 'rd_admin', 'rd_builder', 'rd_pmo', 'pmo'] as const;
+
+export function hasRdGovernanceRole(roles?: readonly string[]): boolean {
+  return Array.isArray(roles) && roles.some((role) => (RD_GOVERNANCE_ROLES as readonly string[]).includes(role));
+}
+
 export const INSIGHTS_SUB_TAB_LABELS = {
-  issues: '问题洞察',
-  recommendations: '行动建议',
-  intel: '外部情报',
-  escalation: '超期催办',
-  sunset: '退场指挥',
+  recommendations: '建议清单',
+  issues: '数据对账',
 } as const;
 
 export type InsightsSubTab = keyof typeof INSIGHTS_SUB_TAB_LABELS;
@@ -17,8 +20,14 @@ export type InsightsSubTab = keyof typeof INSIGHTS_SUB_TAB_LABELS;
 export const RD_MENU_LABELS = {
   insights: INSIGHTS_SUB_TAB_LABELS,
   ipd: {
-    projects: '研发项目',
-    tasks: '研发任务', issues: '问题与缺陷', timesheet: '每日工时',
+    projects: '项目',
+    tasks: '任务',
+    requirements: '需求',
+    risks: '风险',
+    issues: '问题',
+    timesheet: '工时',
+    schedule: '排期',
+    reviews: '评审',
   },
   gtm: GTM_SUB_TAB_LABELS,
   plm: { parts: '物料', bom: 'EBOM', ecn: '变更', cad: '图档', quality: '质量与合规', sap: 'SAP边界' },
@@ -26,14 +35,21 @@ export const RD_MENU_LABELS = {
 
 const menuIcons = { insights: 'anomaly', ipd: 'ipd', gtm: 'gtm', plm: 'plm' } as const;
 
-function menu<K extends keyof typeof RD_MENU_LABELS>(key: K, label: string) {
+function menu<K extends 'ipd' | 'gtm' | 'plm'>(key: K, label: string, defaultCollapsed?: true) {
   const path = `/rd/${key}`;
   const children = Object.entries(RD_MENU_LABELS[key]).map(([tab, title]) => ({
-    key: key === 'insights' || key === 'plm' ? `${key}-${tab}` : tab,
+    key: key === 'plm' ? `${key}-${tab}` : tab,
     label: title,
     path: `${path}/${tab}`,
   }));
-  return { key, label, path, icon: menuIcons[key], children };
+  return {
+    key,
+    label,
+    path,
+    icon: menuIcons[key],
+    ...(defaultCollapsed ? { defaultCollapsed } : {}),
+    children,
+  };
 }
 
 const rdDomainMetadata = {
@@ -50,12 +66,16 @@ const rdDomainMetadata = {
 export const RD_SHELL_DOMAIN = {
   ...rdDomainMetadata,
   menus: [
-    menu('insights', '异常监控'), menu('ipd', 'IPD'),
-    menu('gtm', 'GTM'), menu('plm', 'PLM'),
+    { key: 'insights', label: '洞察', path: '/rd/insights', icon: menuIcons.insights },
+    menu('ipd', 'IPD'),
+    menu('gtm', 'GTM', true),
+    menu('plm', 'PLM', true),
   ],
   settings: [
     { key: 'access', label: '权限与成员', path: '/rd/access', scope: 'workbench', requiredRoles: ['rd_builder', 'admin'] },
     { key: 'overview', label: '系统蓝图', path: '/rd/overview', scope: 'workbench', requiredRoles: [...RD_BLUEPRINT_ROLES] },
+    { key: 'sunset', label: '退场指挥', path: '/rd/sunset', scope: 'workbench', requiredRoles: [...RD_GOVERNANCE_ROLES] },
+    { key: 'escalation', label: '催办规则', path: '/rd/escalation', scope: 'workbench', requiredRoles: [...RD_GOVERNANCE_ROLES] },
   ],
 } as const;
 
@@ -63,12 +83,20 @@ export const RD_SHELL_DOMAIN = {
 export function rdSettingsNavigation({
   canManageAccess,
   canViewBlueprint = true,
-}: Pick<WorkbenchCapabilities, 'canManageAccess'> & Partial<Pick<WorkbenchCapabilities, 'canViewBlueprint'>>) {
+  canManageGovernance = false,
+  roles,
+}: Pick<WorkbenchCapabilities, 'canManageAccess'> &
+  Partial<Pick<WorkbenchCapabilities, 'canViewBlueprint'>> & {
+    canManageGovernance?: boolean;
+    roles?: readonly string[];
+  }) {
+  const allowGovernance = canManageGovernance === true || hasRdGovernanceRole(roles) || canManageAccess === true;
   return {
     menus: RD_SHELL_DOMAIN.menus,
     settings: RD_SHELL_DOMAIN.settings.filter(({ key }) => {
       if (key === 'access') return canManageAccess === true;
       if (key === 'overview') return canViewBlueprint === true;
+      if (key === 'sunset' || key === 'escalation') return allowGovernance;
       return true;
     }),
   };

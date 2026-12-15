@@ -73,7 +73,7 @@ export function readBlobAsBase64(blob: Blob): Promise<string> {
 }
 
 export function renderVaultLifecycleBadge(lc: PlmVaultFileLifecycle) {
-  return <StatusPill tone={lc === '已发布' ? 'ok' : lc === '已作废' ? 'danger' : 'quiet'} dot={lc === '已作废'}>
+  return <StatusPill tone={lc === '已发布' ? 'ok' : lc === '已作废' ? 'danger' : 'quiet'}>
     {lc === 'WIP' ? '设计中' : lc}
   </StatusPill>;
 }

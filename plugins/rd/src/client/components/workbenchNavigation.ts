@@ -10,8 +10,12 @@ export type NavKey =
   | 'projects'
   | 'flow'
   | 'tasks'
+  | 'requirements'
+  | 'risks'
   | 'issues'
   | 'timesheet'
+  | 'schedule'
+  | 'reviews'
   | 'waist'
   | 'ptree'
   | 'ttree'
@@ -19,7 +23,9 @@ export type NavKey =
   | 'gtm'
   | 'access'
   | 'plm'
-  | 'overview';
+  | 'overview'
+  | 'sunset'
+  | 'escalation';
 
 export interface NavItem {
   id: string;
@@ -37,10 +43,7 @@ function entries<T extends Record<string, string>>(labels: T) {
 }
 
 const items: Record<NavGroupKey, NavItem[]> = {
-  insights: entries(RD_MENU_LABELS.insights).map(([tab, label]) => ({
-    id: tab === 'issues' ? 'insights' : `insights:${tab}`,
-    navKey: 'insights', insightsSubTab: tab, label,
-  })),
+  insights: [],
   ipd: entries(RD_MENU_LABELS.ipd).map(([id, label]) => ({ id, navKey: id, label })),
   gtm: entries(RD_MENU_LABELS.gtm).map(([id, label]) => ({ id, navKey: 'gtm', gtmSubTab: id, label })),
   plm: entries(RD_MENU_LABELS.plm).map(([tab, label]) => ({
@@ -48,13 +51,23 @@ const items: Record<NavGroupKey, NavItem[]> = {
   })),
 };
 
-export const NAV_GROUPS = RD_SHELL_DOMAIN.menus.map((menu) => ({ ...menu, items: items[menu.key] }));
+export const NAV_GROUPS = RD_SHELL_DOMAIN.menus.map((menu) => ({
+  ...menu,
+  defaultCollapsed: 'defaultCollapsed' in menu ? menu.defaultCollapsed : undefined,
+  items: items[menu.key],
+}));
 
 export function governanceItems({
   canManageAccess,
   canViewBlueprint = true,
-}: Pick<WorkbenchCapabilities, 'canManageAccess'> & Partial<Pick<WorkbenchCapabilities, 'canViewBlueprint'>>) {
-  return rdSettingsNavigation({ canManageAccess, canViewBlueprint }).settings.map(({ key, label, path }) => ({
+  canManageGovernance = false,
+  roles,
+}: Pick<WorkbenchCapabilities, 'canManageAccess'> &
+  Partial<Pick<WorkbenchCapabilities, 'canViewBlueprint'>> & {
+    canManageGovernance?: boolean;
+    roles?: readonly string[];
+  }) {
+  return rdSettingsNavigation({ canManageAccess, canViewBlueprint, canManageGovernance, roles }).settings.map(({ key, label, path }) => ({
     id: key, navKey: key, label, path,
   }));
 }

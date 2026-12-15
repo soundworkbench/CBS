@@ -101,7 +101,7 @@ export function ProjectDetailNodeSheet({
         <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 6 }}>
-              <StatusPill tone={statusMeta.tone} dot={statusMeta.tone === 'danger'}>
+              <StatusPill tone={statusMeta.tone}>
                 {statusMeta.label}
               </StatusPill>
               <span style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>

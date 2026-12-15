@@ -478,17 +478,27 @@ describe('TimesheetView', () => {
       </DomainPage>,
     ));
     expect(container.querySelectorAll('h1, .ops-topbar-title')).toHaveLength(1);
-    expect(container.querySelector('h1')?.textContent).toBe('每日工时');
-    expect(container.textContent).toContain('每日工时快捷打卡');
+    expect(container.querySelector('h1')?.textContent).toBe('工时');
+    expect(container.textContent).toContain('工时快捷填报');
     expect(container.textContent).not.toContain('轻量研发日工时填报');
     expect(Boolean(container.querySelector('#btnMobileNav'))).toBe(!inset);
     expect(Boolean(container.querySelector('[data-cmdk-trigger]'))).toBe(!inset);
-    expect(container.querySelectorAll('[role="tabpanel"] .cs-tabs-content .cs-card')).toHaveLength(4);
-    expect(container.querySelectorAll('form button.cs-select-trigger')).toHaveLength(4);
+    expect(container.querySelectorAll('form button.cs-select-trigger')).toHaveLength(5);
     expect(container.querySelector('form select:not([aria-hidden="true"])')).toBeNull();
-    expect(container.querySelectorAll('form .rd-timesheet-grid > *')).toHaveLength(8);
+    expect(container.querySelectorAll('form .rd-timesheet-grid > *')).toHaveLength(9);
     expect(onFetchTimesheets).toHaveBeenCalledWith({ submittedByUserId: 'user-hw-01' });
     expect(onFetchSummary).toHaveBeenCalledTimes(1);
+    const search = container.querySelector<HTMLInputElement>('.rd-timesheet .sw-table-toolbar input[type="search"]')!;
+    act(() => setNativeValue(search, '固件通信'));
+    expect(container.querySelector('[data-timesheet-row="101"]')).toBeNull();
+    expect(container.querySelector('[data-timesheet-row="102"]')).not.toBeNull();
+    act(() => setNativeValue(search, ''));
+    expect(container.querySelectorAll('[data-timesheet-row]')).toHaveLength(2);
+    // Switch to 月度汇总 tab and switch week -> month by keyboard
+    await act(async () => {
+      fireEvent.click(screen.getByRole('tab', { name: '月度汇总' }));
+    });
+    expect(container.querySelectorAll('.cs-tabs-content .cs-card')).toHaveLength(4);
     const month = container.querySelector<HTMLButtonElement>('[data-period-tab="month"]')!;
     await act(async () => {
       month.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
@@ -500,24 +510,16 @@ describe('TimesheetView', () => {
     }));
     expect(container.querySelector('.rd-timesheet-value')?.textContent).toContain('64 h');
     expect(container.textContent).toContain('本月总计工时');
-    const search = container.querySelector<HTMLInputElement>('.rd-timesheet .sw-table-toolbar input[type="search"]')!;
-    act(() => setNativeValue(search, '固件通信'));
-    expect(container.querySelector('[data-timesheet-row="101"]')).toBeNull();
-    expect(container.querySelector('[data-timesheet-row="102"]')).not.toBeNull();
-    act(() => setNativeValue(search, ''));
-    expect(container.querySelectorAll('[data-timesheet-row]')).toHaveLength(2);
   });
 
-  it('opens capacity and baseline from the second timesheet tab and preserves draft hours', async () => {
+  it('switches to 月度汇总 tab and preserves draft hours on return to 日常填报', async () => {
     const { list, summary } = makeTimesheetFixtures();
-    vi.spyOn(window, 'fetch').mockResolvedValue(Response.json({ data: { departments: [], months: [], summary: {overloadedCells:0, configuredCells:0,totalCells:0} } }));
     await act(async () => root.render(<TimesheetView initialList={list} initialSummary={summary} />));
     const hours = screen.getByLabelText('实际工时') as HTMLInputElement;
     fireEvent.change(hours, {target: {value:'3'}});
-    expect(screen.queryByTestId('capacity-baseline-panel')).toBeNull();
-    fireEvent.keyDown(screen.getByRole('tab',{ name:'产能与基线' }), {key:'Enter'});
-    expect(await screen.findByTestId('capacity-baseline-panel')).toBeTruthy();
-    fireEvent.keyDown(screen.getByRole('tab',{ name:'每日工时' }), {key:'Enter'});
+    await act(async () => { fireEvent.click(screen.getByRole('tab', { name: '月度汇总' })); });
+    expect(container.querySelector('[data-timesheet-tab="monthly"]')).toBeTruthy();
+    await act(async () => { fireEvent.click(screen.getByRole('tab', { name: '日常填报' })); });
     expect((screen.getByLabelText('实际工时') as HTMLInputElement).value).toBe('3');
   });
 
@@ -539,6 +541,11 @@ describe('TimesheetView', () => {
     await act(async () => root.render(
       <TimesheetView currentUserId="user-hw-01" onFetchTimesheets={onFetchTimesheets} onFetchSummary={onFetchSummary} />,
     ));
+    expect(container.querySelectorAll('[data-timesheet-row]')).toHaveLength(2);
+    const search = container.querySelector<HTMLInputElement>('.rd-timesheet .sw-table-toolbar input[type="search"]')!;
+    act(() => setNativeValue(search, '固件通信'));
+    expect(container.querySelectorAll('[data-timesheet-row]')).toHaveLength(1);
+    await act(async () => { fireEvent.click(screen.getByRole('tab', { name: '月度汇总' })); });
     if (period === 'month') {
       expect(container.querySelector('[data-timesheet-project-strip]')).not.toBeNull();
       await selectPeriod('month');
@@ -547,9 +554,6 @@ describe('TimesheetView', () => {
     expect(panel.textContent).toContain('暂无汇总');
     expect(panel.textContent).not.toContain('16 h');
     expect(panel.querySelector('[data-timesheet-project-strip]')).toBeNull();
-    expect(container.querySelectorAll('[data-timesheet-row]')).toHaveLength(2);
-    const search = container.querySelector<HTMLInputElement>('.rd-timesheet .sw-table-toolbar input[type="search"]')!;
-    act(() => setNativeValue(search, '固件通信'));
     const retry = panel.querySelector<HTMLButtonElement>('[role="status"] button')!;
     expect(retry.textContent).toContain('重试');
     await act(async () => retry.click());
@@ -557,7 +561,6 @@ describe('TimesheetView', () => {
       period, submittedByUserId: 'user-hw-01', anchorDate: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
     }));
     expect(onFetchTimesheets).toHaveBeenCalledOnce();
-    expect(container.querySelectorAll('[data-timesheet-row]')).toHaveLength(1);
     expect(panel.textContent).not.toContain('暂无汇总');
     expect([...panel.querySelectorAll('.rd-timesheet-value')].map((node) => node.textContent))
       .toEqual(['0 h', '0 h', '0 h', '0 天']);
@@ -574,6 +577,7 @@ describe('TimesheetView', () => {
     await act(async () => root.render(
       <TimesheetView initialList={list} initialSummary={summary} currentUserId="user-hw-01" onFetchSummary={onFetchSummary} />,
     ));
+    await act(async () => { fireEvent.click(screen.getByRole('tab', { name: '月度汇总' })); });
     await selectPeriod('month');
     expect(container.querySelector('.rd-timesheet-value')?.textContent).not.toContain('16 h');
     await selectPeriod('week');
@@ -605,11 +609,12 @@ describe('TimesheetView', () => {
     await act(async () => finish(summary));
     expect(input().value).toBe('');
     expect(container.querySelectorAll('[data-timesheet-row]')).toHaveLength(0);
-    expect(container.querySelector('.rd-timesheet-value')?.textContent).toContain('4 h');
     await act(async () => container.querySelector<HTMLButtonElement>('[role="alert"] button')!.click());
     expect(onFetchTimesheets).toHaveBeenLastCalledWith({ submittedByUserId: 'user-sw-02' });
     expect(onFetchSummary).toHaveBeenCalledTimes(2);
     expect(container.querySelectorAll('[data-timesheet-row]')).toHaveLength(1);
+    await act(async () => { fireEvent.click(screen.getByRole('tab', { name: '月度汇总' })); });
+    expect(container.querySelector('.rd-timesheet-value')?.textContent).toContain('4 h');
   });
 
   it('fails closed on delete when currentUserId is absent, requires confirmation on delete, and logs onsite travel', async () => {
@@ -675,7 +680,6 @@ describe('TimesheetView', () => {
       confirmBtn.click();
     });
     expect(onDeleteTimesheet).toHaveBeenCalledWith(101);
-    expect(container.textContent).toContain('暂无汇总');
     expect(container.querySelector('[data-timesheet-row="101"]')).toBeNull();
 
     // Log domestic onsite + 2h transit
@@ -707,6 +711,7 @@ describe('TimesheetView', () => {
     });
     expect(container.querySelector('[data-timesheet-row="103"]')?.textContent).toBe('2026-12-09');
     expect(onFetchSummary).toHaveBeenCalledTimes(2);
+    await act(async () => { fireEvent.click(screen.getByRole('tab', { name: '月度汇总' })); });
     expect(container.querySelector('.rd-timesheet-value')?.textContent).toContain('10 h');
     expect(onCreateTimesheet).toHaveBeenCalledWith(
       expect.objectContaining({

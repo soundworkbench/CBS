@@ -460,6 +460,11 @@ export const IpdTimesheetCreateSchema = z
     transitHours: z.number().finite().min(0).max(24).default(0),
     onsiteAllowanceEligible: z.boolean().optional(),
     summary: z.string().trim().min(1).max(600),
+    taskId: z.number().int().positive().nullable().optional(),
+    taskCode: z
+      .union([z.string().trim().max(64), z.null()])
+      .optional()
+      .transform((v) => (v === '' || v === undefined ? null : v)),
   })
   .strict();
 
@@ -478,6 +483,11 @@ export const IpdTimesheetUpdateSchema = z
     transitHours: z.number().finite().min(0).max(24).optional(),
     onsiteAllowanceEligible: z.boolean().optional(),
     summary: z.string().trim().min(1).max(600).optional(),
+    taskId: z.number().int().positive().nullable().optional(),
+    taskCode: z
+      .union([z.string().trim().max(64), z.null()])
+      .optional()
+      .transform((v) => (v === undefined ? undefined : v === '' ? null : v)),
     lockVersion: z.number().int().positive(),
   })
   .strict();
