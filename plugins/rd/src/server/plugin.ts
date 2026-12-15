@@ -287,6 +287,12 @@ export class PluginRdWorkbenchServer extends Plugin {
 
         systemOverview: async (ctx, next) => {
           try {
+            const method = (ctx.request?.method ?? (ctx as { method?: string }).method ?? 'GET').toUpperCase();
+            if (method !== 'GET') {
+              sendError(ctx, 405, 'METHOD_NOT_ALLOWED', '系统蓝图接口仅支持 GET 请求');
+              await next();
+              return;
+            }
             const actor = await resolveTrustedAccessActor(ctx, this.db);
             const hasBlueprintRole =
               actor.rolesVerifiedFromDb && hasBlueprintReadRole(actor.effectiveRoles);

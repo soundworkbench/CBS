@@ -1,11 +1,62 @@
 import { WorkbenchPageHeader } from '@soundworkbench/workbench-kit/patterns';
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   useHasAccessControlProvider,
   useWorkbenchCapabilities,
 } from '../access-control/AccessControlContext';
 import { fetchSystemOverview, PlmApiError } from '../api/workbenchApi';
 import { useViewer } from '../viewer';
+
+const BLUEPRINT_STYLE_ID = 'swb-rd-blueprint-styles';
+
+export const OVERVIEW_BLUEPRINT_CSS = `
+.sw-rd-root .rd-blueprint-page,
+.cry-rd-root .rd-blueprint-page {
+  display: flex;
+  flex-direction: column;
+  min-height: calc(100vh - 72px);
+}
+.sw-rd-root .rd-blueprint-actions,
+.cry-rd-root .rd-blueprint-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.sw-rd-root .rd-blueprint-frame,
+.cry-rd-root .rd-blueprint-frame {
+  width: 100%;
+  flex: 1;
+  min-height: calc(100vh - 140px);
+  border: 0;
+  border-radius: var(--radius-md, 8px);
+  background: var(--card);
+  display: block;
+}
+.sw-rd-root .rd-blueprint-alert,
+.cry-rd-root .rd-blueprint-alert {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md, 8px);
+  background: var(--card);
+  color: var(--foreground);
+}
+`;
+
+function ensureBlueprintStyles(): void {
+  if (typeof document === 'undefined' || !document.head) return;
+  const existing = document.getElementById(BLUEPRINT_STYLE_ID);
+  if (existing) {
+    if (existing.textContent !== OVERVIEW_BLUEPRINT_CSS) existing.textContent = OVERVIEW_BLUEPRINT_CSS;
+    return;
+  }
+  const style = document.createElement('style');
+  style.id = BLUEPRINT_STYLE_ID;
+  style.textContent = OVERVIEW_BLUEPRINT_CSS;
+  document.head.appendChild(style);
+}
 
 let cachedBlueprint: { key: string; html: string } | null = null;
 export function resetOverviewCacheForTest() {
@@ -73,6 +124,10 @@ export function OverviewView({
   }));
   const [errorKind, setErrorKind] = useState<'none' | 'forbidden' | 'failed'>('none');
   const generation = useRef(0);
+
+  useLayoutEffect(() => {
+    ensureBlueprintStyles();
+  }, []);
 
   const handleBack = useCallback(() => {
     if (onBack) {

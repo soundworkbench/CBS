@@ -501,10 +501,8 @@ describe('研发工作台搜索与导航', () => {
     }
   });
 
-  it('renders full-viewport 系统蓝图 iframe and explicit return button in inset mode that navigates back to /rd/ipd/projects', async () => {
-    expect(SCOPED_PLUGIN_OVERRIDES_CSS).toContain('.rd-blueprint-frame');
-    expect(SCOPED_PLUGIN_OVERRIDES_CSS).toContain('min-height: calc(100vh - 140px)');
-    expect(SCOPED_PLUGIN_OVERRIDES_CSS).toContain('border: 0;');
+  it('renders full-viewport 系统蓝图 iframe with lazily injected styles and explicit return button in inset mode that navigates back to /rd/ipd/projects', async () => {
+    expect(SCOPED_PLUGIN_OVERRIDES_CSS).not.toContain('.rd-blueprint-frame');
 
     const prevPath = window.location.pathname + window.location.search + window.location.hash;
     window.history.replaceState(null, '', '/rd/overview');
@@ -537,6 +535,10 @@ describe('研发工作台搜索与导航', () => {
       await vi.waitFor(() => {
         expect(shell.querySelector('iframe.rd-blueprint-frame')).not.toBeNull();
       });
+      const blueprintStyle = document.getElementById('swb-rd-blueprint-styles')?.textContent ?? '';
+      expect(blueprintStyle).toContain('.rd-blueprint-frame');
+      expect(blueprintStyle).toContain('min-height: calc(100vh - 140px)');
+      expect(blueprintStyle).toContain('border: 0;');
       expect(shell.querySelector('h1')?.textContent).toBe('系统蓝图');
       const backBtn = shell.querySelector<HTMLButtonElement>('button[data-action="blueprint-back"]')!;
       expect(backBtn).not.toBeNull();

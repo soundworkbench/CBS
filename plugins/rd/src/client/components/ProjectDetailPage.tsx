@@ -1,4 +1,5 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
+import projectDetailCss from '../styles/project-detail.css?raw';
 import type { APIClientLike } from '@nocobase/client';
 import { Button } from '@soundworkbench/workbench-kit/patterns';
 import {
@@ -74,7 +75,25 @@ export interface ProjectDetailPageProps {
 const GAUGE_RADIUS = 22;
 const GAUGE_CIRCUMFERENCE = 2 * Math.PI * GAUGE_RADIUS;
 
+const PROJECT_DETAIL_STYLE_ID = 'swb-rd-project-detail-styles';
+
+function ensureProjectDetailStyles(): void {
+  if (typeof document === 'undefined' || !document.head) return;
+  const existing = document.getElementById(PROJECT_DETAIL_STYLE_ID);
+  if (existing) {
+    if (existing.textContent !== projectDetailCss) existing.textContent = projectDetailCss;
+    return;
+  }
+  const style = document.createElement('style');
+  style.id = PROJECT_DETAIL_STYLE_ID;
+  style.textContent = projectDetailCss;
+  document.head.appendChild(style);
+}
+
 export function ProjectDetailPage(props: ProjectDetailPageProps) {
+  useLayoutEffect(() => {
+    ensureProjectDetailStyles();
+  }, []);
   return <ProjectDetail key={props.projectId} {...props} />;
 }
 

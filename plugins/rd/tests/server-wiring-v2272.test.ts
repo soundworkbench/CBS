@@ -276,12 +276,16 @@ describe('2.2.72 production wiring', () => {
   it('guards rdWorkbench:systemOverview with 401 for anonymous/guest, 403 FORBIDDEN_BLUEPRINT_ROLE for unauthorized roles, and 200 for blueprint roles', async () => {
     const host = createHost();
     await host.plugin.load();
-    const call = async (state: Record<string, unknown>, headers: Record<string, string> = {}) => {
+    const call = async (
+      state: Record<string, unknown>,
+      headers: Record<string, string> = {},
+      method = 'GET',
+    ) => {
       const ctx = {
         db: host.plugin.db,
         state,
         headers,
-        request: { headers, query: {}, body: {} },
+        request: { method, headers, query: {}, body: {} },
         action: { params: {} },
         status: 200,
         body: undefined,
@@ -293,6 +297,11 @@ describe('2.2.72 production wiring', () => {
     // Unauthenticated & guest => 401
     expect((await call({})).status).toBe(401);
     expect((await call({ currentUser: { id: 'guest', isGuest: true } })).status).toBe(401);
+
+    // Non-GET requests (e.g. POST) => 405 METHOD_NOT_ALLOWED
+    const postCtx = await call({ currentUser: { id: '7', username: 'rd_member' } }, {}, 'POST');
+    expect(postCtx.status).toBe(405);
+    expect(postCtx.body).toMatchObject({ code: 'METHOD_NOT_ALLOWED' });
 
     // Unauthorized logged-in roles (`member`, `insights_viewer`) => 403 FORBIDDEN_BLUEPRINT_ROLE
     for (const deniedRole of ['member', 'insights_viewer']) {
