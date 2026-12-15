@@ -4,6 +4,7 @@ import type { APIClientLike } from '@nocobase/client';
 import {
   DEFAULT_READONLY_CAPABILITIES,
   getStandardRoleLabel,
+  hasBlueprintReadRole,
   type AccessProfileMeResponse,
   type PrimaryWorkbenchRole,
   type StandardWorkbenchRole,
@@ -131,6 +132,9 @@ export const AccessControlProvider: React.FC<AccessControlProviderProps> = ({
       isAdmin: Boolean(profile.isAdmin),
       capabilities: {
         ...DEFAULT_READONLY_CAPABILITIES,
+        ...(profile.capabilities?.canViewBlueprint === undefined && Array.isArray(profile.roles)
+          ? { canViewBlueprint: hasBlueprintReadRole(profile.roles) }
+          : {}),
         ...profile.capabilities,
       },
       refresh,

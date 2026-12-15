@@ -16,7 +16,7 @@ import { INSIGHTS_SUB_TAB_LABELS } from '../src/client/components/InsightsView';
 import { NAV_GROUPS } from '../src/client/components/Sidebar';
 import { legacyRdTarget, readInitialRoute } from '../src/client/components/useWorkbenchRouter';
 import { PLM_PARTS_TAB_LABELS, PLM_TAB_LABELS } from '../src/client/plm/PlmView';
-import { RD_SHELL_DOMAIN, type RdShellRegistry } from '../src/shared/shell-domain';
+import { RD_BLUEPRINT_ROLES, RD_SHELL_DOMAIN, type RdShellRegistry } from '../src/shared/shell-domain';
 import { ACCESS_CONTROL_ACTION_NAMES } from '../src/server/access-control/actions';
 import { ACCESS_CONTROL_DDL_STATEMENTS } from '../src/server/access-control/collections';
 import {
@@ -203,7 +203,7 @@ describe('2.2.72 production wiring', () => {
     expect(domain).toMatchObject(RD_SHELL_DOMAIN);
     expect(domain).toHaveProperty('settings', [
       { key: 'access', label: '权限与成员', path: '/rd/access', scope: 'workbench', requiredRoles: ['rd_builder', 'admin'] },
-      { key: 'overview', label: '模块说明', path: '/rd/overview', scope: 'workbench' },
+      { key: 'overview', label: '系统蓝图', path: '/rd/overview', scope: 'workbench', requiredRoles: [...RD_BLUEPRINT_ROLES] },
     ]);
     expect(await domain!.searchAdapter!('权限与成员')).toEqual([]);
     expect(await domain!.searchAdapter!('  ipd  ')).toEqual([{ id: 'rd:ipd', label: 'IPD', path: '/rd/ipd' }]);
@@ -246,7 +246,7 @@ describe('2.2.72 production wiring', () => {
       ...RD_SHELL_DOMAIN.menus.map(({ label }) => label),
       ...ACCESS_CONTROL_TABS.map(({ label }) => label),
       ...Object.values(INSIGHTS_SUB_TAB_LABELS), ...Object.values(PLM_TAB_LABELS),
-      ...Object.values(PLM_PARTS_TAB_LABELS), '模块说明', '权限与成员',
+      ...Object.values(PLM_PARTS_TAB_LABELS), '系统蓝图', '权限与成员',
     ];
     for (const label of labels) expect(Array.from(label).length, label).toBeLessThanOrEqual(5);
     for (const suffix of ['', '/', '/waist', '/ptree', '/ttree', '/cbb', '/ptree/detail']) {
@@ -271,5 +271,76 @@ describe('2.2.72 production wiring', () => {
     expect(route('#plm/parts/Sap-001%2B')).toMatchObject({ nav: 'plm', plmTab: 'parts', partSapCode: 'Sap-001+' });
     expect(route('#plm/parts?view=selector')).toMatchObject({ nav: 'plm', plmTab: 'parts', plmSubTab: 'selector' });
     expect(route('#plm/parts').partSapCode).toBeUndefined();
+  });
+
+  it('guards rdWorkbench:systemOverview with 401 for anonymous/guest, 403 FORBIDDEN_BLUEPRINT_ROLE for unauthorized roles, and 200 for blueprint roles', async () => {
+    const host = createHost();
+    await host.plugin.load();
+    const call = async (
+      state: Record<string, unknown>,
+      headers: Record<string, string> = {},
+      method = 'GET',
+    ) => {
+      const ctx = {
+        db: host.plugin.db,
+        state,
+        headers,
+        request: { method, headers, query: {}, body: {} },
+        action: { params: {} },
+        status: 200,
+        body: undefined,
+      } as unknown as ActionContext;
+      await host.actions.systemOverview(ctx, async () => {});
+      return ctx;
+    };
+
+    // Unauthenticated & guest => 401
+    expect((await call({})).status).toBe(401);
+    expect((await call({ currentUser: { id: 'guest', isGuest: true } })).status).toBe(401);
+
+    // Non-GET requests (e.g. POST) => 405 METHOD_NOT_ALLOWED
+    const postCtx = await call({ currentUser: { id: '7', username: 'rd_member' } }, {}, 'POST');
+    expect(postCtx.status).toBe(405);
+    expect(postCtx.body).toMatchObject({ code: 'METHOD_NOT_ALLOWED' });
+
+    // Unauthorized logged-in roles (`member`, `insights_viewer`) => 403 FORBIDDEN_BLUEPRINT_ROLE
+    for (const deniedRole of ['member', 'insights_viewer']) {
+      host.roleLookup.mockResolvedValueOnce([{ roleName: deniedRole }]);
+      const deniedCtx = await call({ currentUser: { id: '42', username: 'other_user' } });
+      expect(deniedCtx.status).toBe(403);
+      expect(deniedCtx.body).toMatchObject({
+        code: 'FORBIDDEN_BLUEPRINT_ROLE',
+        message: '当前角色无权查看系统蓝图',
+      });
+    }
+
+    // Forged X-Role escalation attempt from unauthorized user => 403 FORBIDDEN_BLUEPRINT_ROLE
+    host.roleLookup.mockResolvedValueOnce([{ roleName: 'member' }]);
+    const forgedCtx = await call(
+      { currentUser: { id: '43', username: 'other_user', roles: ['rd_builder'] } },
+      { 'x-role': 'rd_builder' },
+    );
+    expect(forgedCtx.status).toBe(403);
+    expect(forgedCtx.body).toMatchObject({
+      code: 'FORBIDDEN_BLUEPRINT_ROLE',
+      message: '当前角色无权查看系统蓝图',
+    });
+
+    // DB role lookup error fails closed (403 FORBIDDEN_BLUEPRINT_ROLE, never 200)
+    host.roleLookup.mockRejectedValueOnce(new Error('db unavailable'));
+    const dbErrCtx = await call({ currentUser: { id: '99', username: 'builder', roles: ['rd_builder'] } });
+    expect(dbErrCtx.status).toBe(403);
+    expect(dbErrCtx.body).toMatchObject({
+      code: 'FORBIDDEN_BLUEPRINT_ROLE',
+      message: '当前角色无权查看系统蓝图',
+    });
+
+    // Authorized admin & ordinary blueprint roles => 200 with 系统蓝图 HTML
+    for (const allowedRole of ['admin', 'rd_builder', 'rd_member', 'rd_viewer']) {
+      host.roleLookup.mockResolvedValueOnce([{ roleName: allowedRole }]);
+      const okCtx = await call({ currentUser: { id: '7', username: allowedRole } });
+      expect(okCtx.status).toBe(200);
+      expect((okCtx.body as { data?: { html?: string } })?.data?.html).toContain('系统蓝图');
+    }
   });
 });
