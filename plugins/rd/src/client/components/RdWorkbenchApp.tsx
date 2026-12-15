@@ -231,7 +231,7 @@ function RdWorkbenchView({
             }
           : { nav, pathname: '', search: '', hash: '' };
     }
-  }, [nav, plmTarget.tab, gtmSubTab, routeQuery]);
+  }, [nav, projectDetailId, plmTarget.tab, gtmSubTab, routeQuery]);
 
   const handleBackFromOverview = useCallback(() => {
     const prev = lastRdRouteRef.current;
@@ -596,7 +596,7 @@ function RdWorkbenchView({
                 onToast={showToast}
               />
             ) : nav === 'overview' ? (
-              <OverviewView onToggleMobileNav={inInset ? undefined : handleToggleMobileNav} onBack={handleBackFromOverview} userId={currentUser?.id ?? userId ?? undefined} />
+              <OverviewView onToggleMobileNav={inInset ? undefined : handleToggleMobileNav} onBack={handleBackFromOverview} />
             ) : nav === 'projects' && projectDetailId ? (
               loadError && !snapshot ? (
                 <Alert variant="destructive" onRetry={loadData}>项目加载失败：{loadError}</Alert>

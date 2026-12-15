@@ -317,6 +317,15 @@ describe('2.2.72 production wiring', () => {
       message: '当前角色无权查看系统蓝图',
     });
 
+    // DB role lookup error fails closed (403 FORBIDDEN_BLUEPRINT_ROLE, never 200)
+    host.roleLookup.mockRejectedValueOnce(new Error('db unavailable'));
+    const dbErrCtx = await call({ currentUser: { id: '99', username: 'builder', roles: ['rd_builder'] } });
+    expect(dbErrCtx.status).toBe(403);
+    expect(dbErrCtx.body).toMatchObject({
+      code: 'FORBIDDEN_BLUEPRINT_ROLE',
+      message: '当前角色无权查看系统蓝图',
+    });
+
     // Authorized admin & ordinary blueprint roles => 200 with 系统蓝图 HTML
     for (const allowedRole of ['admin', 'rd_builder', 'rd_member', 'rd_viewer']) {
       host.roleLookup.mockResolvedValueOnce([{ roleName: allowedRole }]);
