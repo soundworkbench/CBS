@@ -637,8 +637,15 @@ describe('ProjectDetailPage standalone route, review checklist, readonly guard, 
     click('[data-project-tab="issues"]');
     await screen.findByLabelText('搜索问题');
     await screen.findByText('项目缺陷样例');
-    expect(container.querySelector('[data-issue-row], [data-issue-select]')).toBeNull();
+    expect(container.querySelector('[data-issue-select]')).toBeNull();
     expect(container.querySelector('[data-action="open-new-issue"], [data-issues-subtab="feishu_approvals"]')).toBeNull();
+    // [P2-4] read-only mode can open detail drawer for inspection, with all write controls locked
+    click('[data-issue-row="ISS-2"]');
+    const issueDrawer = container.querySelector('[data-ipd-ops-drawer="issue-detail"]')!;
+    expect(issueDrawer).toBeTruthy();
+    expect(issueDrawer.querySelector('[data-action="save-issue-detail"]')).toBeNull();
+    expect(issueDrawer.querySelector<HTMLButtonElement>('[data-action="escalate-ecr"]')?.disabled).toBe(true);
+    click('[data-ipd-ops-drawer="issue-detail"] [aria-label="关闭抽屉"]');
     click('[data-project-tab="bom"]');
     await screen.findByText('基线通过');
     expect(container.querySelector<HTMLButtonElement>('.plm-tr-row')?.disabled).toBe(true);

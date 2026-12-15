@@ -226,7 +226,11 @@ export function UnifiedIssuesView({
     });
   };
 
-  const { rows, pagination } = useListPage(filteredItems, '问题分页', filterKey);
+  const { rows, offset, pagination } = useListPage(filteredItems, '问题分页', filterKey);
+
+  useEffect(() => {
+    setSelectedIds(new Set());
+  }, [filterKey, offset]);
 
   const toggleSelectAll = () => {
     setSelectedIds(previous => {

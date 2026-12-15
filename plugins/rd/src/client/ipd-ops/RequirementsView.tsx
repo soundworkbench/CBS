@@ -191,7 +191,11 @@ export function RequirementsView({
   }, [filteredItems]);
 
   const filterKey = JSON.stringify({ query, layerFilter, sourceFilter, priorityFilter, statusFilter, projectFilter });
-  const { rows: pagedRoots, pagination } = useListPage(roots, '需求列表分页', filterKey, 20);
+  const { rows: pagedRoots, offset, pagination } = useListPage(roots, '需求列表分页', filterKey, 20);
+
+  useEffect(() => {
+    setSelectedIds(new Set());
+  }, [filterKey, offset]);
 
   const visibleFlat = useMemo(() => {
     const out: Array<{ item: IpdRequirementRecord; depth: 0 | 1; childCount: number }> = [];
@@ -321,6 +325,12 @@ export function RequirementsView({
     try {
       await onDeleteRequirement(editing.id, editing.lockVersion);
       setData((prev) => prev ? { ...prev, total: Math.max(0, prev.total - 1), items: prev.items.filter((x) => x.id !== editing.id) } : prev);
+      setSelectedIds((prev) => {
+        if (!prev.has(editing.id)) return prev;
+        const next = new Set(prev);
+        next.delete(editing.id);
+        return next;
+      });
       setDrawerOpen(false);
       if (!initialData) void loadList();
     } catch (err) {

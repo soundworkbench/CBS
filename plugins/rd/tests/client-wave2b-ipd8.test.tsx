@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import React from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -6,6 +8,7 @@ import { RD_GOVERNANCE_ROLES, RD_SHELL_DOMAIN } from '../src/shared/shell-domain
 import { legacyRdTarget, readInitialRoute } from '../src/client/components/useWorkbenchRouter';
 import { RdWorkbenchApp } from '../src/client/components/RdWorkbenchApp';
 import { InsightsView } from '../src/client/components/InsightsView';
+import { ProjectDetailPage } from '../src/client/components/ProjectDetailPage';
 import { ProjectsView } from '../src/client/components/ProjectsView';
 import {
   buildStageSteps,
@@ -751,5 +754,359 @@ describe('Wave 2B: Navigation IA, Governance Migration & 8 Two-Char IPD Modules'
     );
     expect(container.querySelector('[role="combobox"][aria-label="关联任务"]')).toBeTruthy();
     expect(screen.getAllByRole('tab').map((t) => t.textContent?.trim())).toEqual(['日常填报', '月度汇总']);
+  });
+
+  it('[P1-1a] resets bulk-selection state on filter, tab, and pagination changes in ProjectsView and TasksWbsView', () => {
+    // 1. ProjectsView: pagination + search reset selected
+    const manyProjects = Array.from({ length: 22 }, (_, i) => ({
+      id: `PRJ-SEL-${i}`, n: `选中测试项目 ${i}`, tpl: '产品开发流程', st: '开发', fin: 0,
+      ln: '声学平台线', lv: '公司级', rt: 50, up: '2031-04-01', tst: 0, hasWf: 0, ws: null,
+      rel: '2031-06-01', od: 0, source: 'native' as const,
+    }));
+    const projView = render(
+      <ProjectsView
+        projects={manyProjects}
+        roadmap={[]}
+        projTab="list"
+        rmLevel="ALL"
+        ovTpl="ALL"
+        ovShowTest={false}
+        onChangeProjTab={vi.fn()}
+        onChangeRmLevel={vi.fn()}
+        onChangeOvTpl={vi.fn()}
+        onChangeOvShowTest={vi.fn()}
+        onClickProjectRow={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByRole('checkbox', { name: '选择 选中测试项目 0' }));
+    expect(screen.getByRole('toolbar', { name: '批量操作' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '下一页' }));
+    expect(projView.container.querySelector('[aria-label="批量操作"]')).toBeNull();
+    fireEvent.click(screen.getByRole('checkbox', { name: '选择 选中测试项目 20' }));
+    expect(screen.getByRole('toolbar', { name: '批量操作' })).toBeTruthy();
+    fireEvent.change(screen.getByRole('searchbox', { name: '搜索项目' }), { target: { value: '选中测试项目 20' } });
+    expect(projView.container.querySelector('[aria-label="批量操作"]')).toBeNull();
+    projView.unmount();
+
+    // 2. TasksWbsView: tab switch + pagination + search reset selected
+    const manyTasks = Array.from({ length: 22 }, (_, i) => ({
+      id: i + 1, taskCode: `TSK-S-${i}`, parentTaskId: null, projectId: 'PRJ-A', phase: '开发',
+      title: `批量任务 ${i}`, taskType: 'dev' as const, priority: 'P1' as const, status: 'todo' as const,
+      ownerRole: '软件工程师', assigneeName: '软件工程师', assigneeUserId: i === 0 ? 'u-me' : 'u-other',
+      sourceSystem: 'native' as const, plannedStart: '2031-04-01', plannedEnd: '2031-04-20', actualEnd: null,
+      lockVersion: 1, createdAt: '2031-04-01T00:00:00Z', updatedAt: '2031-04-02T00:00:00Z',
+    }));
+    const taskView = render(
+      <TasksWbsView
+        currentUserId="u-me"
+        initialData={{
+          total: manyTasks.length,
+          summary: { total: manyTasks.length, todo: manyTasks.length, inProgress: 0, blocked: 0, done: 0, cancelled: 0 },
+          flat: manyTasks,
+          tree: manyTasks.map((t) => ({ ...t, depth: 0, children: [], rollupHint: null })),
+        }}
+      />,
+    );
+    fireEvent.click(screen.getByRole('checkbox', { name: '选择任务 TSK-S-0' }));
+    expect(screen.getByRole('checkbox', { name: '选择任务 TSK-S-0' }).getAttribute('aria-checked')).toBe('true');
+    fireEvent.click(screen.getByRole('button', { name: '下一页' }));
+    fireEvent.click(screen.getByRole('button', { name: '上一页' }));
+    expect(screen.getByRole('checkbox', { name: '选择任务 TSK-S-0' }).getAttribute('aria-checked')).toBe('false');
+    fireEvent.click(screen.getByRole('checkbox', { name: '选择任务 TSK-S-0' }));
+    fireEvent.click(screen.getByRole('tab', { name: '我的任务' }));
+    expect(screen.getByRole('checkbox', { name: '选择任务 TSK-S-0' }).getAttribute('aria-checked')).toBe('false');
+    taskView.unmount();
+  }, 15000);
+
+  it('[P1-1b] resets bulk-selection state on filter, tab, pagination, and delete changes in Requirements, Risks, and Issues', async () => {
+
+    // 3. RequirementsView: pagination + filter + delete clear/prune selected
+    const manyReqs = Array.from({ length: 22 }, (_, i) => ({
+      id: i + 1, reqCode: `REQ-S-${i}`, parentReqId: null, projectId: 'PRJ-A',
+      reqLayer: 'product' as const, source: '客户需求' as const, title: `批量需求 ${i}`, description: '',
+      priority: 'P1' as const, status: '待评审' as const, ownerName: '架构师', linkedTaskCount: 0,
+      sourceSystem: 'native' as const, externalWorkItemId: null, externalItemType: null,
+      lockVersion: 1, syncedAt: null, createdAt: '2031-04-01T00:00:00Z', updatedAt: '2031-04-02T00:00:00Z',
+    }));
+    const onDeleteReq = vi.fn(async (id: number) => ({ deletedId: id }));
+    const reqView = render(
+      <RequirementsView
+        onDeleteRequirement={onDeleteReq}
+        initialData={{
+          total: manyReqs.length,
+          facets: {
+            byLayer: { customer: 0, product: manyReqs.length, system: 0 },
+            bySource: { 客户需求: manyReqs.length, 市场规划: 0, 合规标准: 0, 内部优化: 0, 洞察转化: 0 },
+            byPriority: { P0: 0, P1: manyReqs.length, P2: 0 },
+            byStatus: { 待评审: manyReqs.length, 已规划: 0, 开发中: 0, 已验证: 0, 已发布: 0 },
+            bySourceSystem: { native: manyReqs.length, meegle: 0 },
+          },
+          items: manyReqs,
+        }}
+      />,
+    );
+    fireEvent.click(screen.getByRole('checkbox', { name: '选择需求 REQ-S-0' }));
+    expect(reqView.container.querySelector('[data-ledger-footer="true"]')?.textContent).toContain('已选 1 条');
+    fireEvent.click(screen.getByRole('button', { name: '下一页' }));
+    expect(reqView.container.querySelector('[data-ledger-footer="true"]')?.textContent).not.toContain('已选');
+    fireEvent.click(screen.getByRole('button', { name: '上一页' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: '选择需求 REQ-S-0' }));
+    fireEvent.change(screen.getByRole('searchbox', { name: '搜索需求' }), { target: { value: 'REQ-S-0' } });
+    expect(reqView.container.querySelector('[data-ledger-footer="true"]')?.textContent).not.toContain('已选');
+    fireEvent.click(screen.getByRole('checkbox', { name: '选择需求 REQ-S-0' }));
+    expect(reqView.container.querySelector('[data-ledger-footer="true"]')?.textContent).toContain('已选 1 条');
+    fireEvent.click(reqView.container.querySelector('[data-req-row="REQ-S-0"]')!);
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: '删除' }));
+    });
+    expect(onDeleteReq).toHaveBeenCalledWith(1, 1);
+    expect(reqView.container.querySelector('[data-ledger-footer="true"]')?.textContent).not.toContain('已选');
+    reqView.unmount();
+
+    // 4. RisksView: pagination + filter + delete clear/prune selected
+    const manyRisks = Array.from({ length: 22 }, (_, i) => ({
+      id: i + 1, riskCode: `RSK-S-${i}`, projectId: 'PRJ-A', title: `批量风险 ${i}`, description: '',
+      riskLevel: 'high' as const, status: 'monitoring' as const, ownerName: '研发经理',
+      mitigationPlan: '缓解计划', dueDate: '2031-05-01', sourceSystem: 'native' as const,
+      externalWorkItemId: null, externalItemType: null, lockVersion: 1, syncedAt: null,
+      createdAt: '2031-04-01T00:00:00Z', updatedAt: '2031-04-02T00:00:00Z',
+    }));
+    const onDeleteRisk = vi.fn(async (id: number) => ({ deletedId: id }));
+    const riskView = render(
+      <RisksView
+        onDeleteRisk={onDeleteRisk}
+        initialData={{
+          total: manyRisks.length,
+          openCount: manyRisks.length,
+          highRiskCount: manyRisks.length,
+          facets: {
+            byLevel: { high: manyRisks.length, medium: 0, low: 0 },
+            byStatus: { monitoring: manyRisks.length, mitigating: 0, triggered: 0, closed: 0 },
+            bySourceSystem: { native: manyRisks.length, meegle: 0 },
+          },
+          items: manyRisks,
+        }}
+      />,
+    );
+    fireEvent.click(screen.getByRole('checkbox', { name: '选择风险 RSK-S-0' }));
+    expect(riskView.container.querySelector('[data-ledger-footer="true"]')?.textContent).toContain('已选 1 条');
+    fireEvent.click(screen.getByRole('button', { name: '下一页' }));
+    expect(riskView.container.querySelector('[data-ledger-footer="true"]')?.textContent).not.toContain('已选');
+    fireEvent.click(screen.getByRole('button', { name: '上一页' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: '选择风险 RSK-S-0' }));
+    fireEvent.change(screen.getByRole('searchbox', { name: '搜索风险' }), { target: { value: 'RSK-S-0' } });
+    expect(riskView.container.querySelector('[data-ledger-footer="true"]')?.textContent).not.toContain('已选');
+    fireEvent.click(screen.getByRole('checkbox', { name: '选择风险 RSK-S-0' }));
+    fireEvent.click(riskView.container.querySelector('[data-risk-row="RSK-S-0"]')!);
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: '删除' }));
+    });
+    expect(onDeleteRisk).toHaveBeenCalledWith(1, 1);
+    expect(riskView.container.querySelector('[data-ledger-footer="true"]')?.textContent).not.toContain('已选');
+    riskView.unmount();
+
+    // 5. UnifiedIssuesView: tab switch + pagination + filter clear selected
+    const manyIssues = Array.from({ length: 22 }, (_, i) => ({
+      id: i + 1, issueCode: `ISS-S-${i}`, sourceType: 'software_bug' as const, severity: 'S1' as const,
+      projectId: 'PRJ-A', productCode: 'PRD-1', title: `批量问题 ${i}`, reproSteps: '', rootCause: '',
+      status: 'open' as const, ownerName: '软件工程师', linkedEcrNo: null, sourceSystem: 'native' as const,
+      lockVersion: 1, createdAt: '2031-04-01T00:00:00Z', updatedAt: '2031-04-02T00:00:00Z',
+    }));
+    const issueView = render(
+      <UnifiedIssuesView
+        initialData={{
+          total: manyIssues.length,
+          openCount: manyIssues.length,
+          criticalOpenCount: manyIssues.length,
+          countsBySource: { software_bug: manyIssues.length, hardware_dvt: 0, customer_complaint: 0, risk: 0 },
+          countsBySeverity: { S0: 0, S1: manyIssues.length, S2: 0, S3: 0 },
+          items: manyIssues,
+        }}
+      />,
+    );
+    fireEvent.click(screen.getByRole('checkbox', { name: '选择问题 ISS-S-0' }));
+    expect(issueView.container.querySelector('[data-ledger-footer="true"]')?.textContent).toContain('已选 1 条');
+    fireEvent.click(screen.getByRole('button', { name: '下一页' }));
+    expect(issueView.container.querySelector('[data-ledger-footer="true"]')?.textContent).not.toContain('已选');
+    fireEvent.click(screen.getByRole('button', { name: '上一页' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: '选择问题 ISS-S-0' }));
+    fireEvent.click(screen.getByRole('tab', { name: '软研缺陷' }));
+    expect(issueView.container.querySelector('[data-ledger-footer="true"]')?.textContent).not.toContain('已选');
+    fireEvent.click(screen.getByRole('checkbox', { name: '选择问题 ISS-S-0' }));
+    fireEvent.change(screen.getByRole('searchbox', { name: '搜索问题' }), { target: { value: 'ISS-S-0' } });
+    expect(issueView.container.querySelector('[data-ledger-footer="true"]')?.textContent).not.toContain('已选');
+    issueView.unmount();
+  }, 15000);
+
+  it('[P2-1] aligns ProjectDetailPage initial selectedStageKey to initialNodeKey stage for 直达评审', () => {
+    const devNode: WorkflowNode = {
+      k: 'n_dev', n: '开发活动', pk: '', st: '开发', bd: 'eng', s: 'doing', g: 0, t: '', rl: '工程师', ow: [],
+      es: null, ef: null, as: null, af: null, du: null, dl: 0, rc: 0, rf: 0, sp: 0, dv: [], pr: [], nx: [],
+    };
+    const verifyGate: WorkflowNode = {
+      k: 'n_verify_gate', n: '验证评审关口', pk: '', st: '验证', bd: 'gate', s: 'not_started', g: 1, t: 'TR5', rl: 'PDT经理', ow: [],
+      es: null, ef: null, as: null, af: null, du: null, dl: 0, rc: 0, rf: 0, sp: 0, dv: [], pr: [], nx: [],
+    };
+    const { container } = render(
+      <ProjectDetailPage
+        projectId="PRJ-JUMP"
+        initialNodeKey="n_verify_gate"
+        snapshot={{
+          today: '2031-04-12',
+          fetchedAt: '2031-04-12T08:00:00Z',
+          sourceStatus: 'live',
+          projects: [{
+            id: 'PRJ-JUMP', n: '直达评审测试项目', tpl: '产品开发流程', st: '开发', fin: 0,
+            ln: '声学平台线', lv: '公司级', rt: 50, up: '2031-04-12', tst: 0, hasWf: 1, ws: null,
+            rel: '2031-06-30', od: 0, source: 'native',
+          }],
+          roadmap: [],
+          workflows: { 'PRJ-JUMP': { stages: ['开发', '验证'], hidden_dummy: 0, nodes: [devNode, verifyGate] } },
+        }}
+        apiClient={null}
+        currentUser={null}
+        canWrite
+        onBack={vi.fn()}
+        onSwitchProject={vi.fn()}
+        onNavigateToPlm={vi.fn()}
+      />,
+    );
+    expect(container.querySelector('[data-checklist-heading="true"]')?.textContent).toBe('验证 评审清单');
+    expect(container.querySelector('[data-stage-key="verify"]')?.getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('[P2-2] deduplicates 采纳转需求 and gates it on canWriteWorkbench (rd_member allowed, rd_viewer hidden)', async () => {
+    const reqCreateSpy = vi.fn(async () => ({
+      data: {
+        data: {
+          id: 902, reqCode: 'REQ-902', title: '防重复转化需求', projectId: null,
+          reqLayer: 'product', source: '洞察转化', priority: 'P1', status: '待评审',
+          ownerName: '', linkedTaskCount: 0, sourceSystem: 'native', lockVersion: 1,
+        },
+      },
+    }));
+    const apiClient = {
+      request: vi.fn(async (cfg: { url: string }) => {
+        if (cfg.url.includes('ipdRequirementsCreate')) return reqCreateSpy();
+        if (cfg.url.includes('insightRecsList')) {
+          return {
+            data: {
+              data: {
+                rows: [{
+                  id: 601, rec_code: 'REC-601', rec_type: 'product_improvement', title: '防重复转化需求',
+                  rationale: '验证防重', recommended_action: '转需求', priority: 'P1', status: 'open',
+                  evidence_json: [], lock_version: 1,
+                }],
+                total: 1,
+                countsByType: { new_charter: 0, product_improvement: 1, tech_prestudy: 0, bidding_compliance: 0 },
+                countsByStatus: { open: 1, snoozed: 0, adopted: 0, dismissed: 0 },
+              },
+            },
+          };
+        }
+        return { data: { data: { watermarks: [], pendingRecsCount: 1, items: [], rows: [] } } };
+      }),
+    };
+    setIpdOpsApiClient(apiClient as any);
+
+    // rd_member has canWriteWorkbench=true -> sees 采纳转需求, cannot click twice after conversion
+    const memberView = render(
+      <WithWorkbenchRole role="rd_member">
+        <InsightsView apiClient={apiClient as any} onOpenDrawer={vi.fn()} />
+      </WithWorkbenchRole>,
+    );
+    const adoptBtn = await screen.findByTestId('btn-adopt-req-601') as HTMLButtonElement;
+    expect(adoptBtn.disabled).toBe(false);
+    await act(async () => { fireEvent.click(adoptBtn); });
+    expect(reqCreateSpy).toHaveBeenCalledTimes(1);
+    expect(adoptBtn.disabled).toBe(true);
+    expect(adoptBtn.textContent).toContain('已转需求');
+    await act(async () => { fireEvent.click(adoptBtn); });
+    expect(reqCreateSpy).toHaveBeenCalledTimes(1);
+    memberView.unmount();
+
+    // rd_viewer has canWriteWorkbench=false -> button is hidden
+    const viewerView = render(
+      <WithWorkbenchRole role="rd_viewer">
+        <InsightsView apiClient={apiClient as any} onOpenDrawer={vi.fn()} />
+      </WithWorkbenchRole>,
+    );
+    await screen.findByText('防重复转化需求');
+    expect(screen.queryByTestId('btn-adopt-req-601')).toBeNull();
+    viewerView.unmount();
+  });
+
+  it('[P2-3] applies single-project client-side filter in ScheduleView when initialData is supplied', () => {
+    const weeklyLoad: IpdScheduleWeeklyLoadResponse = {
+      startDate: '2031-04-07',
+      groupBy: 'member',
+      weeks: [{ weekKey: '2031-W15', label: 'W15', startDate: '2031-04-07', endDate: '2031-04-13', workdays: 5 }],
+      summary: { totalRows: 2, normalCells: 2, fullCells: 0, overloadCells: 0, peakUtilizationPct: 50 },
+      rows: [
+        {
+          rowKey: 'm-a', rowType: 'member', label: '工程师 A', deptCode: 'D1', deptName: '一部',
+          budgetConfigured: true, weeklyCapacityHours: 40, totalAllocatedHours: 20, peakUtilizationPct: 50, overloadWeekCount: 0,
+          cells: [{
+            weekKey: '2031-W15', allocatedHours: 20, capacityHours: 40, utilizationPct: 50, loadLevel: 'normal', taskCount: 1,
+            tasks: [{ id: 1, taskCode: 'T-A', title: 'A 任务', projectId: 'PRJ-A', projectName: '项目 A', status: 'todo', priority: 'P1', allocatedHours: 20, plannedStart: null, plannedEnd: null }],
+          }],
+        },
+        {
+          rowKey: 'm-b', rowType: 'member', label: '工程师 B', deptCode: 'D2', deptName: '二部',
+          budgetConfigured: true, weeklyCapacityHours: 40, totalAllocatedHours: 20, peakUtilizationPct: 50, overloadWeekCount: 0,
+          cells: [{
+            weekKey: '2031-W15', allocatedHours: 20, capacityHours: 40, utilizationPct: 50, loadLevel: 'normal', taskCount: 1,
+            tasks: [{ id: 2, taskCode: 'T-B', title: 'B 任务', projectId: 'PRJ-B', projectName: '项目 B', status: 'todo', priority: 'P1', allocatedHours: 20, plannedStart: null, plannedEnd: null }],
+          }],
+        },
+      ],
+    };
+    const { container } = render(
+      <ScheduleView
+        initialData={weeklyLoad}
+        projectOptions={[
+          { projectId: 'PRJ-A', projectName: '项目 A' },
+          { projectId: 'PRJ-B', projectName: '项目 B' },
+        ]}
+      />,
+    );
+    expect(container.textContent).toContain('工程师 A');
+    expect(container.textContent).toContain('工程师 B');
+    fireEvent.click(screen.getByRole('button', { name: '项目' }));
+    fireEvent.click(screen.getByRole('option', { name: /项目 A/ }));
+    expect(container.textContent).toContain('工程师 A');
+    expect(container.textContent).not.toContain('工程师 B');
+  });
+
+  it('[P2-4] allows rd_viewer readOnly mode in UnifiedIssuesView to inspect IssueDetailDrawer with write actions locked', () => {
+    const { container } = render(
+      <UnifiedIssuesView
+        readOnly
+        initialData={{
+          total: 1, openCount: 1, criticalOpenCount: 1,
+          countsBySource: { software_bug: 1, hardware_dvt: 0, customer_complaint: 0, risk: 0 },
+          countsBySeverity: { S0: 1, S1: 0, S2: 0, S3: 0 },
+          items: [{
+            id: 31, issueCode: 'ISS-RO-1', sourceType: 'software_bug', severity: 'S0',
+            projectId: 'PRJ-A', productCode: 'PRD-1', title: '只读可查看详情问题', reproSteps: '步骤 A', rootCause: '原因 B',
+            status: 'open', ownerName: '软件工程师', linkedEcrNo: null, sourceSystem: 'native',
+            lockVersion: 1, createdAt: '2031-04-01T00:00:00Z', updatedAt: '2031-04-02T00:00:00Z',
+          }],
+        }}
+      />,
+    );
+    expect(container.querySelector('[data-issue-select]')).toBeNull();
+    fireEvent.click(container.querySelector<HTMLButtonElement>('[data-issue-row="ISS-RO-1"]')!);
+    const drawer = container.querySelector('[data-ipd-ops-drawer="issue-detail"]')!;
+    expect(drawer).toBeTruthy();
+    expect(drawer.textContent).toContain('只读可查看详情问题');
+    expect(drawer.querySelector('[data-action="save-issue-detail"]')).toBeNull();
+    expect(drawer.querySelector<HTMLButtonElement>('[data-action="escalate-ecr"]')?.disabled).toBe(true);
+  });
+
+  it('[P2-5] removes unused .rd-pd-flow-head and .rd-pd-avatar CSS rules from project-detail.css', () => {
+    const css = readFileSync(path.resolve(__dirname, '../src/client/styles/project-detail.css'), 'utf8');
+    expect(css).not.toContain('.rd-pd-flow-head');
+    expect(css).not.toContain('.rd-pd-avatar');
   });
 });

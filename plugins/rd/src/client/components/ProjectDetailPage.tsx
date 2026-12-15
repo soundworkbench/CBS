@@ -39,6 +39,7 @@ import { deferPanel } from '../deferPanel';
 import {
   buildStageChecklist,
   buildStageSteps,
+  mapNodeToDetailStageKey,
   PROJECT_DETAIL_STAGES,
   PROJECT_DETAIL_TABS,
   resolveCurrentStageIndex,
@@ -132,9 +133,14 @@ function ProjectDetail({
     [project, workflowNodes],
   );
 
-  const [selectedStageKey, setSelectedStageKey] = useState<ProjectDetailStageKey>(
-    () => PROJECT_DETAIL_STAGES[currentStageIndex]?.key ?? 'concept',
-  );
+  const resolveInitialStageKey = useCallback((): ProjectDetailStageKey => {
+    const initialNode = initialNodeKey ? workflowNodes.find((n) => n.k === initialNodeKey) : undefined;
+    return initialNode
+      ? mapNodeToDetailStageKey(initialNode)
+      : (PROJECT_DETAIL_STAGES[currentStageIndex]?.key ?? 'concept');
+  }, [initialNodeKey, workflowNodes, currentStageIndex]);
+
+  const [selectedStageKey, setSelectedStageKey] = useState<ProjectDetailStageKey>(resolveInitialStageKey);
   const [activeTab, setActiveTab] = useState<ProjectDetailTabKey>(initialTab);
   const [ipdDetail, setIpdDetail] = useState<IpdProjectDetailResponse | null>(null);
   const [trVerdict, setTrVerdict] = useState<IpdTrGateVerdict | null>(null);
@@ -152,14 +158,14 @@ function ProjectDetail({
   const [selectedNodeKey, setSelectedNodeKey] = useState<string | null>(initialNodeKey ?? null);
 
   useEffect(() => {
-    setSelectedStageKey(PROJECT_DETAIL_STAGES[currentStageIndex]?.key ?? 'concept');
+    setSelectedStageKey(resolveInitialStageKey());
     setExpandedSteps({});
     setFeishuReceipt(null);
     setFeishuError(null);
     setSelectedNodeKey(initialNodeKey ?? null);
     setSheetOpen(Boolean(initialNodeKey));
     setGateKey(initialNodeKey);
-  }, [projectId, currentStageIndex, initialNodeKey]);
+  }, [projectId, resolveInitialStageKey, initialNodeKey]);
 
   const loadProjectDetailData = useCallback(
     async (signal?: AbortSignal) => {

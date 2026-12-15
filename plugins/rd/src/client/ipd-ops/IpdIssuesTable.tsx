@@ -74,15 +74,7 @@ export function IpdIssuesTable({
             cell: issue => <span onClick={e => e.stopPropagation()}><Checkbox aria-label={`选择问题 ${issue.issueCode}`} data-issue-select={issue.id}
               checked={selectedIds.has(issue.id)} onCheckedChange={checked => onToggleSelect(issue.id, checked === true)} /></span>,
           },
-          { key: 'title', header: '问题编号 / 标题', cell: issue => readOnly ? (
-            <>
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                <span>{issue.title}</span>
-                {issue.sourceSystem === 'meegle' && <span className="rd-ro-badge">飞书只读</span>}
-              </span>
-              <small>{issue.issueCode}</small>
-            </>
-          ) : (
+          { key: 'title', header: '问题编号 / 标题', cell: issue => (
             <button type="button" className="rd-row-link" data-issue-row={issue.issueCode}
               onClick={() => onOpenDetail(issue)}>
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>

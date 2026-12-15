@@ -99,7 +99,7 @@ export function ScheduleView({
         const hasLevel = row.cells.some((c) => loadFilter.includes(c.loadLevel));
         if (!hasLevel) return false;
       }
-      if (projectFilter.length > 1) {
+      if (projectFilter.length > 0) {
         const hasProj = row.cells.some((c) => c.tasks.some((t) => projectFilter.includes(t.projectId)));
         if (!hasProj) return false;
       }

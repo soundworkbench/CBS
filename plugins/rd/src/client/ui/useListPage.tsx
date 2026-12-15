@@ -16,10 +16,11 @@ export function useListPage<T>(items: T[], label: string, filterKey: string, pag
   const end = offset + pageSize;
   return {
     rows: items.slice(offset, end),
+    offset,
     pagination: items.length > pageSize ? (
       <WorkbenchPagination label={label} previous="上一页" next="下一页"
         offset={offset} nextOffset={end < items.length ? end : null} pageSize={pageSize}
-        onChange={offset => setPage({ filterKey, offset })} />
+        onChange={nextOffset => setPage({ filterKey, offset: nextOffset })} />
     ) : null,
   };
 }

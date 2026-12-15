@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Button, Switch, Tabs, TabsContent, TabsList, TabsTrigger, WorkbenchDataTableToolbar, WorkbenchFacetedFilter,
 } from '@soundworkbench/workbench-kit/patterns';
@@ -70,10 +70,18 @@ export function ProjectsView({
     else setLocalFilters(next);
   };
   const { query, lines, status, stage } = currentFilters;
-  const setQuery = (v: string) => patchFilters({ query: v });
-  const setLines = (v: string[]) => patchFilters({ lines: v });
-  const setStatus = (v: string[]) => patchFilters({ status: v });
-  const setStage = (v: string) => patchFilters({ stage: v });
+  const setQuery = (v: string) => patchFilters({ query: v, selected: new Set() });
+  const setLines = (v: string[]) => patchFilters({ lines: v, selected: new Set() });
+  const setStatus = (v: string[]) => patchFilters({ status: v, selected: new Set() });
+  const setStage = (v: string) => patchFilters({ stage: v, selected: new Set() });
+  const extFilterSig = JSON.stringify({ rmLevel, ovTpl, ovShowTest });
+  const prevExtFilterSig = useRef(extFilterSig);
+  useEffect(() => {
+    if (prevExtFilterSig.current !== extFilterSig) {
+      prevExtFilterSig.current = extFilterSig;
+      if (currentFilters.selected?.size) patchFilters({ selected: new Set() });
+    }
+  }, [extFilterSig]);
   const { visibility = {}, level = 1, quarter = false, expansion = {} } = currentFilters;
   const locate = useRef<() => void>();
   const all = useMemo(() => projectRows(projects, roadmap, workflows ?? {}), [projects, roadmap, workflows]);
@@ -98,7 +106,7 @@ export function ProjectsView({
     { value: 'test', label: '含测试项目', count: all.filter(({ project: p }) => Boolean(p.tst)).length },
   ];
   const resetAll = () => {
-    patchFilters({ savedId: null, query: '', lines: [], status: [], stage: '' });
+    patchFilters({ savedId: null, query: '', lines: [], status: [], stage: '', selected: new Set() });
     onChangeRmLevel('ALL');
     onChangeOvShowTest(false);
     onChangeOvTpl('ALL');
@@ -120,7 +128,7 @@ export function ProjectsView({
   }));
   const filterKey = JSON.stringify({ query, lines, status, stage, rmLevel, ovShowTest, ovTpl });
   const { rows, pagination } = useListPage(visible, '项目清单分页', filterKey, 20, {
-    page: currentFilters.page, onChange: page => patchFilters({ page }),
+    page: currentFilters.page, onChange: page => patchFilters({ page, selected: new Set() }),
   });
   const list = projTab === 'list';
   return <>
@@ -141,9 +149,16 @@ export function ProjectsView({
             <WorkbenchFacetedFilter title="状态/风险" options={stateOptions} value={status} onChange={setStatus} />
             <WorkbenchFacetedFilter title="范围" options={scopeOptions}
               value={[...(ovTpl === 'PDP' ? ['PDP'] : []), ...(ovShowTest ? ['test'] : [])]}
-              onChange={next => { onChangeOvTpl(next.includes('PDP') ? 'PDP' : 'ALL'); onChangeOvShowTest(next.includes('test')); }} />
+              onChange={next => {
+                patchFilters({ selected: new Set() });
+                onChangeOvTpl(next.includes('PDP') ? 'PDP' : 'ALL');
+                onChangeOvShowTest(next.includes('test'));
+              }} />
             <label className="cs-switch-wrap"><Switch checked={rmLevel === '公司级'}
-              onCheckedChange={checked => onChangeRmLevel(checked ? '公司级' : 'ALL')} />仅看公司级重点</label>
+              onCheckedChange={checked => {
+                patchFilters({ selected: new Set() });
+                onChangeRmLevel(checked ? '公司级' : 'ALL');
+              }} />仅看公司级重点</label>
           </>}
           hasActiveFilters={hasActiveFilters}
           onReset={resetAll}

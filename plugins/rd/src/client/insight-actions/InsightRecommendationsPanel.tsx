@@ -35,6 +35,7 @@ import type { IpdRequirementCreateInput, IpdRequirementRecord } from '../../shar
 
 export interface InsightRecommendationsPanelProps {
   canWrite?: boolean;
+  canAdoptToRequirement?: boolean;
   apiClient?: APIClientLike | null;
   api?: InsightActionsApiClient;
   projects?: ProjectOption[];
@@ -44,6 +45,7 @@ export interface InsightRecommendationsPanelProps {
 
 export function InsightRecommendationsPanel({
   canWrite = true,
+  canAdoptToRequirement = canWrite,
   apiClient,
   api: explicitApi,
   projects,
@@ -81,6 +83,7 @@ export function InsightRecommendationsPanel({
   const [listRevision, setListRevision] = useState(0);
   const [syncRevision, setSyncRevision] = useState(0);
   const [converted, setConverted] = useState<InsightRecommendationRecord | null>(null);
+  const [convertedToReqIds, setConvertedToReqIds] = useState<Record<number, string>>({});
   const [syncUnavailable, setSyncUnavailable] = useState(false);
   const refreshList = () => setListRevision((n) => n + 1);
 
@@ -171,6 +174,7 @@ export function InsightRecommendationsPanel({
     rec: InsightRecommendationRecord,
     opts?: { project_id?: string },
   ) => {
+    if (!canAdoptToRequirement || convertedToReqIds[rec.id]) return;
     setBusyId(rec.id);
     setErrorMsg(null);
     setNoticeMsg(null);
@@ -186,6 +190,7 @@ export function InsightRecommendationsPanel({
         priority,
         status: '待评审',
       });
+      setConvertedToReqIds((prev) => ({ ...prev, [rec.id]: created.reqCode }));
       const msg = `${rec.rec_code} 已采纳转为研发需求 ${created.reqCode}`;
       setNoticeMsg(msg);
       onToast?.(msg);
@@ -474,7 +479,8 @@ export function InsightRecommendationsPanel({
                 busy={busyId === rec.id}
                 projects={projects}
                 onAdopt={handleAdopt}
-                onAdoptToRequirement={handleAdoptToRequirement}
+                onAdoptToRequirement={canAdoptToRequirement ? handleAdoptToRequirement : undefined}
+                convertedReqCode={convertedToReqIds[rec.id]}
                 onSnooze={handleSnooze}
                 onDismiss={handleDismiss}
                 onReopen={handleReopen}

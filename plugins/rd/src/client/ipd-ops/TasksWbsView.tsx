@@ -265,7 +265,11 @@ export function TasksWbsView({
   };
 
   // Page by root so that expanding a task never separates children from their parent.
-  const { rows: roots, pagination } = useListPage(filteredTree, '任务分页', filterKey);
+  const { rows: roots, offset, pagination } = useListPage(filteredTree, '任务分页', filterKey);
+
+  useEffect(() => {
+    setSelectedIds(new Set());
+  }, [filterKey, offset]);
   const visibleRows = flattenVisibleTree(roots, collapsedIds);
 
   const toggleExpand = (taskId: number) => {

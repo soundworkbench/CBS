@@ -265,6 +265,7 @@ export function InsightsView({
             projects={projects}
             onToast={onToast}
             canWrite={INSIGHT_ACTIONS_WRITE_ROLES.some((role) => roles.includes(role))}
+            canAdoptToRequirement={capabilities.canWriteWorkbench}
           />
         ) : (
           <>
