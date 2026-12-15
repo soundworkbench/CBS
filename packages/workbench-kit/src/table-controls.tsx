@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { Check, PlusCircle, SlidersHorizontal, type LucideIcon } from 'lucide-react'
+import { Check, ChevronDown, SlidersHorizontal, type LucideIcon } from 'lucide-react'
 import { Button } from './controls'
 import { Popover, PopoverContent, PopoverTrigger } from './interaction'
 import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from './ui/command'
@@ -32,18 +32,24 @@ export interface WorkbenchFacetedFilterProps {
 
 export function WorkbenchFacetedFilter({
   title, options, value, onChange, searchable = options.length > 6,
-  searchPlaceholder = '搜索…', emptyLabel = '没有匹配项', clearLabel = '清除筛选', disabled, className,
+  searchPlaceholder = '搜索…', emptyLabel = '没有匹配项', clearLabel = '清空已选', disabled, className,
 }: WorkbenchFacetedFilterProps) {
   const menu = useMenuState(disabled)
   const selected = new Set(value)
-  const summary = selected.size > 1 ? `已选 ${selected.size} 项`
-    : options.find(item => item.value === value[0])?.label ?? value[0]
+  const selectedItems = [...selected]
+  const labelFor = (key: string) => options.find(item => item.value === key)?.label ?? key
   return <Popover {...menu}>
     <PopoverTrigger asChild>
       <Button size="sm" variant="outline" disabled={disabled} data-active={selected.size > 0}
         className={cn('sw-facet-trigger', className)}>
-        <PlusCircle size={15} aria-hidden />{title}
-        {selected.size > 0 && <span>{summary}</span>}
+        {title}
+        {selectedItems.length > 0 && <>
+          <span className="sw-facet-sep" aria-hidden />
+          {selectedItems.length > 2
+            ? <span className="sw-facet-pill">{`已选 ${selectedItems.length} 项`}</span>
+            : selectedItems.map(key => <span key={key} className="sw-facet-pill">{labelFor(key)}</span>)}
+        </>}
+        <ChevronDown size={14} className="sw-facet-chevron" aria-hidden />
       </Button>
     </PopoverTrigger>
     <PopoverContent align="start" aria-label={title} className="sw-combobox sw-facet-menu">
@@ -63,7 +69,9 @@ export function WorkbenchFacetedFilter({
           })}
         </CommandList>
       </Command>
-      {selected.size > 0 && <Button size="sm" variant="ghost" onClick={() => onChange([])}>{clearLabel}</Button>}
+      {selected.size > 0 && <div className="sw-facet-clear">
+        <Button size="sm" variant="ghost" onClick={() => onChange([])}>{clearLabel}</Button>
+      </div>}
     </PopoverContent>
   </Popover>
 }

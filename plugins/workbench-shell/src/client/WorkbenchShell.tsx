@@ -1,14 +1,14 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
-  Boxes, Calculator, Check, ChevronRight, ChevronsUpDown, Compass, Cpu, Database, Layers,
+  Boxes, Calculator, Check, ChevronDown, ChevronRight, ChevronsUpDown, Compass, Cpu, Database, Layers,
   LayoutDashboard, LayoutGrid, Radar, Rocket, ShieldCheck, SlidersHorizontal, Users, type LucideIcon,
 } from 'lucide-react';
 import {
   cn, isRequestCancellation, SidebarProvider, Sidebar, SidebarInset, SidebarTrigger, useSidebar,
   DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem,
   DropdownMenuLabel, DropdownMenuSeparator,
-  Command, CommandDialog, CommandInput, CommandList, Sheet, SheetContent, SheetHeader, SettingsIcon,
-  WorkbenchFormCard, WorkbenchTabs, Badge, Label, Select, Button,
+  Command, CommandDialog, CommandInput, CommandList, Sheet, SheetContent, SheetHeader,
+  WorkbenchTabs, Badge, Button,
   WorkbenchSidebarNav, WorkbenchPendingCard, WorkbenchSearchResultCard, WorkbenchEmpty,
 } from '@soundworkbench/workbench-kit';
 import { maintainWorkbenchTitle } from './document-title';
@@ -30,7 +30,8 @@ function isChineseLocale(locale?: string): boolean {
 
 export function shellWords(chinese: boolean) {
   return chinese ? {
-    workspace: '切换工作台', settings: '设置', systemSettings: '系统设置', search: '全局搜索', placeholder: '搜索菜单、产品型号、物料或实体编号',
+    workspace: '切换工作台', settings: '设置', systemSettings: '系统设置', systemGovernance: '系统与治理',
+    appearance: '深浅色主题', search: '全局搜索', placeholder: '搜索菜单、产品型号、物料或实体编号',
     start: '快捷操作', noResults: '未找到匹配结果', searchFailed: '部分搜索结果暂不可用', loading: '正在搜索…', result: '搜索结果',
     pending: '待办', inbox: '待办收件箱', noPending: '暂无待办', all: '全部', filterByWorkbench: '按工作台筛选待办', close: '关闭', profile: '个人信息', defaultHome: '默认首页',
     description: '管理首页、主题和已授权的设置。', roleDefault: '按岗位自动选择', theme: '主题', system: '跟随系统', light: '浅色', dark: '深色',
@@ -40,7 +41,8 @@ export function shellWords(chinese: boolean) {
     returnHome: '返回默认工作台',
     collapse: '折叠侧栏', expand: '展开侧栏',
   } : {
-    workspace: 'Switch workbench', settings: 'Settings', systemSettings: 'System settings', search: 'Global search',
+    workspace: 'Switch workbench', settings: 'Settings', systemSettings: 'System settings', systemGovernance: 'System & governance',
+    appearance: 'Theme', search: 'Global search',
     placeholder: 'Search menus, models, parts or entity IDs',
     start: 'Quick actions', noResults: 'No matching results', searchFailed: 'Some search results are unavailable', loading: 'Searching…',
     result: 'Search results', pending: 'Inbox', inbox: 'Pending inbox', noPending: 'No pending items', all: 'All', filterByWorkbench: 'Filter pending items by workbench', close: 'Close',
@@ -81,7 +83,7 @@ export interface ShellApi {
   signOut(): Promise<void>;
 }
 
-type Overlay = 'switcher' | 'search' | 'inbox' | 'profile' | 'settings';
+type Overlay = 'switcher' | 'search' | 'inbox' | 'profile';
 type DisplayResult = ShellSearchResult & { action?: Overlay; icon?: IconName };
 const EMPTY_RESULTS: DisplayResult[] = [];
 const useBrowserEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
@@ -354,85 +356,133 @@ function Inbox({ pending, domains, close, words }: {
   </Sheet>;
 }
 
-function Settings({ domains, current, preferences, api, busy, save, close, words }: {
-  domains: WorkbenchDomain[]; current?: WorkbenchDomain; preferences: ShellPreferences; api: ShellApi; busy: boolean;
-  save: (changes: Partial<ShellPreferences>) => void; close(): void; words: ShellWords;
-}) {
-  const homeId = React.useId();
-  if (!useLiveFrame(api)) return null;
-  const system = domains.flatMap(domain => domain.settings?.filter(item => item.scope === 'system') ?? []);
-  const local = current?.settings?.filter(item => item.scope !== 'system') ?? [];
-  const home = domains.find(domain => domain.basePath === preferences.defaultHome);
-  return <Sheet open onOpenChange={open => { if (!open) close(); }}>
-    <SheetContent title={words.settings} className="sw-settings">
-      <SheetHeader className="sw-drawer-title sw-settings-header">
-        <div className="sw-drawer-heading">
-          <h2>{words.settings}</h2>
-          <p className="sw-drawer-description">{words.description}</p>
-        </div>
-        <Button variant="ghost" size="icon-sm" className="sw-icon-button" aria-label={words.close} onClick={close}>
-          <Icon name="close" />
-        </Button>
-      </SheetHeader>
-      <div className="sw-settings-body">
-        <WorkbenchFormCard>
-          <div>
-            <Label htmlFor={homeId}>{words.defaultHome}</Label>
-            <Select id={homeId} label={words.defaultHome} value={home?.basePath ?? ''} disabled={busy}
-              onValueChange={value => save({ defaultHome: value || null })}
-              options={[{ value: '', label: words.roleDefault },
-                ...domains.map(domain => ({ value: domain.basePath, label: domain.shortName }))]} />
-          </div>
-          <div>
-            <span className="sw-theme-label">{words.theme}</span>
-            <WorkbenchTabs<ShellPreferences['theme']> label={words.theme} value={preferences.theme} disabled={busy}
-              onChange={theme => save({ theme })} items={[
-                { key: 'system', label: words.system }, { key: 'light', label: words.light }, { key: 'dark', label: words.dark },
-              ]} />
-          </div>
-        </WorkbenchFormCard>
-        {[{ title: words.systemSettings, items: system, isSystem: true }, { title: current?.shortName, items: local, isSystem: false }].map(
-          ({ title, items, isSystem }, index) => items.length > 0 && <section key={index} className="sw-settings-group" data-slot="settings-group">
-            <h3 className="sw-settings-group-title">{title}</h3>
-            <div className="sw-settings-list-card" data-slot="settings-list-card">
-              {items.map(item => <a key={item.path} href={item.path} className="sw-settings-list-item" data-slot="settings-list-item">
-                <span className="sw-settings-item-icon" aria-hidden="true">
-                  {isSystem
-                    ? <ShieldCheck size={16} strokeWidth={1.75} aria-hidden />
-                    : <SlidersHorizontal size={16} strokeWidth={1.75} aria-hidden />}
-                </span>
-                <span className="sw-settings-item-label">{item.label}</span>
-                <ChevronRight size={16} strokeWidth={1.75} className="sw-settings-item-chevron" aria-hidden />
-              </a>)}
-            </div>
-          </section>)}
-      </div>
-    </SheetContent>
-  </Sheet>;
+function useVerifiedDisplayName(viewerKey?: string): string {
+  const profile = useCurrentUserContext();
+  const user = profile?.data?.data;
+  const name = !profile?.loading && !profile?.error && viewerKey && user?.id != null &&
+    String(user.id) === viewerKey && typeof user.nickname === 'string' && user.nickname.trim();
+  return name || '';
 }
 
-function Profile({ api, viewerKey, words }: { api: ShellApi; viewerKey?: string; words: ShellWords }) {
+function SidebarUserMenuBody({
+  domains, current, preferences, api, displayName, avatar, busy, save, words,
+}: {
+  domains: WorkbenchDomain[]; current?: WorkbenchDomain; preferences: ShellPreferences; api: ShellApi;
+  displayName: string; avatar: React.ReactNode; busy: boolean;
+  save: (changes: Partial<ShellPreferences>) => void; words: ShellWords;
+}) {
   const [confirm, setConfirm] = useState(false);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState(false);
-  const profile = useCurrentUserContext();
-  const user = profile?.data?.data;
+  const [homeOpen, setHomeOpen] = useState(false);
+  const homeListId = React.useId();
   if (!useLiveFrame(api)) return null;
-  const name = !profile?.loading && !profile?.error && viewerKey && user?.id != null &&
-    String(user.id) === viewerKey && typeof user.nickname === 'string' && user.nickname.trim();
-  return <div className="sw-popup sw-profile" role="region" aria-label={words.profile}>
-    <strong>{name || words.profile}</strong>
+  const system = domains.flatMap(domain => domain.settings?.filter(item => item.scope === 'system') ?? []);
+  const local = current?.settings?.filter(item => item.scope !== 'system') ?? [];
+  const governanceItems = [
+    ...system.map(item => ({ ...item, isSystem: true })),
+    ...local.map(item => ({ ...item, isSystem: false })),
+  ];
+  const home = domains.find(domain => domain.basePath === preferences.defaultHome);
+  return <>
+    <div className="sw-user-menu-header">
+      {avatar}
+      <strong className="sw-user-menu-name">{displayName}</strong>
+    </div>
+    <DropdownMenuSeparator />
+    {governanceItems.length > 0 && <>
+      <DropdownMenuLabel className="sw-user-menu-section-label">{words.systemGovernance}</DropdownMenuLabel>
+      <div className="sw-user-menu-governance" data-slot="settings-group">
+        {governanceItems.map(item => (
+          <DropdownMenuItem asChild key={item.path} className="p-0">
+            <a href={item.path} className="sw-user-menu-link" data-slot="settings-list-item">
+              <span className="sw-user-menu-link-icon" aria-hidden="true">
+                {item.isSystem
+                  ? <ShieldCheck size={14} strokeWidth={1.75} aria-hidden />
+                  : <SlidersHorizontal size={14} strokeWidth={1.75} aria-hidden />}
+              </span>
+              <span className="flex-1 truncate">{item.label}</span>
+              <ChevronRight size={14} strokeWidth={1.75} className="sw-user-menu-link-chevron" aria-hidden />
+            </a>
+          </DropdownMenuItem>
+        ))}
+      </div>
+      <DropdownMenuSeparator />
+    </>}
+    <div className="sw-user-menu-prefs">
+      <div className="sw-user-menu-pref-block">
+        <span className="sw-user-menu-pref-label">{words.appearance}</span>
+        <WorkbenchTabs<ShellPreferences['theme']> label={words.appearance} value={preferences.theme} disabled={busy}
+          onChange={theme => save({ theme })} items={[
+            { key: 'system', label: words.system }, { key: 'light', label: words.light }, { key: 'dark', label: words.dark },
+          ]} />
+      </div>
+      <div className="sw-user-menu-pref-block">
+        <button type="button" role="combobox" aria-expanded={homeOpen} aria-controls={homeListId}
+          aria-label={words.defaultHome} className="sw-user-menu-home-trigger" disabled={busy}
+          onClick={() => setHomeOpen(previous => !previous)}>
+          <span className="sw-user-menu-home-label">{words.defaultHome}</span>
+          <span className="sw-user-menu-home-value">{home?.shortName ?? words.roleDefault}</span>
+          <ChevronDown size={14} strokeWidth={1.75} className={cn('sw-user-menu-home-chevron', homeOpen && 'is-open')} aria-hidden />
+        </button>
+        {homeOpen && <div id={homeListId} role="listbox" aria-label={words.defaultHome} className="sw-user-menu-home-list">
+          {[{ value: '', label: words.roleDefault }, ...domains.map(domain => ({ value: domain.basePath, label: domain.shortName }))].map(option => {
+            const selected = (home?.basePath ?? '') === option.value;
+            return <button key={option.value || '__role__'} type="button" role="option" aria-selected={selected}
+              data-value={option.value} disabled={busy} className="sw-user-menu-home-option"
+              onClick={() => { save({ defaultHome: option.value || null }); setHomeOpen(false); }}>
+              <span className="truncate">{option.label}</span>
+              {selected && <Check size={14} strokeWidth={2} className="shrink-0" aria-hidden />}
+            </button>;
+          })}
+        </div>}
+      </div>
+    </div>
+    <DropdownMenuSeparator />
     {confirm ? <div className="sw-confirm">
-      <p>{words.confirm}</p><div><button type="button" disabled={sending} onClick={() => setConfirm(false)}>{words.cancel}</button>
-        <button type="button" disabled={sending} onClick={async () => {
+      <p>{words.confirm}</p>
+      <div>
+        <button type="button" disabled={sending} onClick={() => setConfirm(false)}>{words.cancel}</button>
+        <button type="button" className="sw-confirm-danger" disabled={sending} onClick={async () => {
           setSending(true);
           setError(false);
           try { await api.signOut(); } catch { setError(true); setSending(false); }
-        }}>{words.logout}</button></div>
+        }}>{words.logout}</button>
+      </div>
       {error && <p role="alert">{words.signOutFailed}</p>}
-    </div> : <DropdownMenuItem asChild onSelect={event => { event.preventDefault(); setConfirm(true); }}>
+    </div> : <DropdownMenuItem asChild variant="destructive" onSelect={event => { event.preventDefault(); setConfirm(true); }}>
       <button type="button" className="sw-signout">{words.logout}</button>
     </DropdownMenuItem>}
+  </>;
+}
+
+function SidebarUserMenu({
+  domains, current, preferences, api, viewerKey, busy, save, open, onOpenChange, words,
+}: {
+  domains: WorkbenchDomain[]; current?: WorkbenchDomain; preferences: ShellPreferences; api: ShellApi;
+  viewerKey?: string; busy: boolean; save: (changes: Partial<ShellPreferences>) => void;
+  open: boolean; onOpenChange: (open: boolean) => void; words: ShellWords;
+}) {
+  const verifiedName = useVerifiedDisplayName(viewerKey);
+  const displayName = verifiedName || words.profile;
+  const initial = verifiedName ? Array.from(verifiedName)[0]?.toUpperCase() : '';
+  const avatar = <span className="sw-nav-user-avatar" aria-hidden="true">
+    {initial || <Icon name="user" size={14} />}
+  </span>;
+  return <div className="sw-user-anchor">
+    <DropdownMenu open={open} onOpenChange={onOpenChange}>
+      <DropdownMenuTrigger asChild>
+        <button type="button" className="sw-nav-user" aria-label={displayName} title={displayName}>
+          {avatar}
+          <span className="sw-nav-user-name">{displayName}</span>
+          <ChevronsUpDown size={14} strokeWidth={1.75} className="sw-nav-user-chevron" aria-hidden />
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent side="top" align="start" sideOffset={6} aria-label={words.profile} className="sw-user-menu">
+        <SidebarUserMenuBody domains={domains} current={current} preferences={preferences} api={api}
+          displayName={displayName} avatar={avatar} busy={busy} save={save} words={words} />
+      </DropdownMenuContent>
+    </DropdownMenu>
   </div>;
 }
 
@@ -537,7 +587,7 @@ function ShellFrame({ session, api, location, navigate, verified = true, brandNa
     };
   }, [location, close, setOpenMobile]);
   useEffect(() => {
-    if (!openMobile) setPanel(previous => previous === 'switcher' ? null : previous);
+    if (!openMobile) setPanel(previous => (previous === 'switcher' || previous === 'profile') ? null : previous);
   }, [openMobile]);
   useEffect(() => {
     if (isMobile && panel === 'switcher') setOpenMobile(true);
@@ -607,11 +657,24 @@ function ShellFrame({ session, api, location, navigate, verified = true, brandNa
       </DropdownMenuContent>
     </DropdownMenu>
   </div>;
+  const userFooter = <SidebarUserMenu
+    domains={domains}
+    current={current}
+    preferences={{ ...preferences, theme }}
+    api={api}
+    viewerKey={verified ? session.viewerKey : undefined}
+    busy={busy || !verified}
+    save={save}
+    open={panel === 'profile'}
+    onOpenChange={open => setPanel(open ? 'profile' : null)}
+    words={words}
+  />;
   return <div className="sw-shell-root sw-shell-inset"
     data-theme={resolvedTheme} data-sw-domain={current?.id} onClick={follow}>
     <style>{styles}</style>
     <Sidebar label={words.workspace} slotId="sw-inset-sidebar-slot"
-      navigation={<InsetSidebarNav location={location} domain={current} prefetch={prefetch} />}>
+      navigation={<InsetSidebarNav location={location} domain={current} prefetch={prefetch} />}
+      footer={userFooter}>
       {switcher}
     </Sidebar>
     <SidebarInset>
@@ -627,20 +690,6 @@ function ShellFrame({ session, api, location, navigate, verified = true, brandNa
             aria-haspopup="dialog" onClick={() => toggle('inbox')}><Icon name="inbox" /><span>{words.pending}</span>
             {!!pending.count && <span className="sw-badge">{pending.count > 99 ? '99+' : pending.count}</span>}
           </button>
-          <button type="button" className="sw-icon-button sw-settings-trigger" aria-label={words.settings}
-            title={words.settings} aria-haspopup="dialog" onClick={() => toggle('settings')}>
-            <SettingsIcon size={18} strokeWidth={1.75} aria-hidden />
-          </button>
-          <div className="sw-profile-anchor">
-            <DropdownMenu open={panel === 'profile'} onOpenChange={open => setPanel(open ? 'profile' : null)}>
-              <DropdownMenuTrigger asChild>
-                <button type="button" className="sw-avatar" aria-label={words.profile}><Icon name="user" size={16} /></button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" aria-label={words.profile}>
-                <Profile api={api} viewerKey={verified ? session.viewerKey : undefined} words={words} />
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </div>
         </div>
       </header>
       <main className="sw-content">
@@ -656,8 +705,6 @@ function ShellFrame({ session, api, location, navigate, verified = true, brandNa
     {error && <div className="sw-toast" role="alert">{words.saveFailed}</div>}
     {panel === 'search' && <SearchDialog domains={domains} registrations={registrations} api={api}
       close={close} change={setPanel} shortcut={shortcut} go={go} words={words} />}
-    {panel === 'settings' && <Settings domains={domains} current={current} api={api} busy={busy || !verified}
-      preferences={{ ...preferences, theme }} save={save} close={close} words={words} />}
     {panel === 'inbox' && <Inbox pending={pending} domains={domains} close={close} words={words} />}
   </div>;
 }

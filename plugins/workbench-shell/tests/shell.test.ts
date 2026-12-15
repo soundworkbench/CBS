@@ -62,6 +62,17 @@ describe('workbench registrations', () => {
     registry.register(parsed);
     expect(registry.getSnapshot()[0]).toMatchObject({ layoutMode: 'inset', displayTitle: 'Research Workbench' });
     expect(workbenchRegistrationSchema.parse(research).layoutMode).toBeUndefined();
+    const collapsedReg = {
+      ...research,
+      menus: [{ key: 'plm', label: 'PLM', path: '/rd/plm', defaultCollapsed: true,
+        children: [{ key: 'bom', label: 'BOM', path: '/rd/plm/bom' }] }],
+    };
+    const parsedCollapsed = workbenchRegistrationSchema.parse(collapsedReg);
+    expect(parsedCollapsed.menus[0]?.defaultCollapsed).toBe(true);
+    expect(visibleDomains([parsedCollapsed], ['rd_viewer'])[0]?.menus[0]?.defaultCollapsed).toBe(true);
+    expect(workbenchRegistrationSchema.safeParse({
+      ...research, menus: [{ key: 'plm', label: 'PLM', path: '/rd/plm', defaultCollapsed: 'yes' }],
+    }).success).toBe(false);
     for (const changes of [{ layoutMode: 'other' }, { displayTitle: '' }, { displayTitle: 'x'.repeat(25) }, { displayTitle: 'Two\nlines' }]) {
       expect(workbenchRegistrationSchema.safeParse({ ...research, ...changes }).success).toBe(false);
     }

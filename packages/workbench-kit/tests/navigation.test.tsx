@@ -157,3 +157,39 @@ it('maps semantic icons for all domains without falling back to CircleDot placeh
   }
   expect(resolveWorkbenchNavIcon(undefined, 'unknown-custom-key')).toBe(CircleDot)
 })
+
+it('respects defaultCollapsed: true unless a child is active and auto-expands on route change', () => {
+  const mixed = [
+    {
+      key: 'ipd', label: 'IPD', path: '/rd/ipd', defaultCollapsed: false,
+      children: [{ key: 'projects', label: 'Projects', path: '/rd/ipd/projects' }],
+    },
+    {
+      key: 'plm', label: 'PLM', path: '/rd/plm', defaultCollapsed: true,
+      children: [{ key: 'bom', label: 'BOM', path: '/rd/plm/bom' }],
+    },
+    {
+      key: 'gtm', label: 'GTM', path: '/rd/gtm', defaultCollapsed: true,
+      children: [{ key: 'launch', label: 'Launch', path: '/rd/gtm/launch' }],
+    },
+  ]
+
+  const { rerender } = render(<WorkbenchSidebarNav items={mixed} location="/rd/overview" label="Navigation" />)
+  expect(screen.getByRole('button', { name: 'IPD' }).getAttribute('aria-expanded')).toBe('true')
+  expect(screen.getByRole('button', { name: 'PLM' }).getAttribute('aria-expanded')).toBe('false')
+  expect(screen.getByRole('button', { name: 'GTM' }).getAttribute('aria-expanded')).toBe('false')
+
+  // Navigating into a child of a defaultCollapsed group auto-expands that parent.
+  rerender(<WorkbenchSidebarNav items={mixed} location="/rd/plm/bom" label="Navigation" />)
+  expect(screen.getByRole('button', { name: 'PLM' }).getAttribute('aria-expanded')).toBe('true')
+  expect(screen.getByRole('button', { name: 'GTM' }).getAttribute('aria-expanded')).toBe('false')
+  expect(screen.getByRole('link', { current: 'page' }).textContent).toBe('BOM')
+
+  // Mounting directly on a child inside a defaultCollapsed group starts expanded on first render.
+  cleanup()
+  render(<WorkbenchSidebarNav items={mixed} location="/rd/gtm/launch" label="Navigation" />)
+  expect(screen.getByRole('button', { name: 'IPD' }).getAttribute('aria-expanded')).toBe('true')
+  expect(screen.getByRole('button', { name: 'PLM' }).getAttribute('aria-expanded')).toBe('false')
+  expect(screen.getByRole('button', { name: 'GTM' }).getAttribute('aria-expanded')).toBe('true')
+  expect(screen.getByRole('link', { current: 'page' }).textContent).toBe('Launch')
+})
