@@ -89,13 +89,16 @@ export function assertValidIssueTransition(from: IpdIssueStatus, to: IpdIssueSta
 }
 
 export function buildEcrEscalationMetadata(issue: IpdIssueRecord): IpdIssueEcrEscalationMetadata {
+  const isMeegleReadonly = issue.sourceSystem === 'meegle';
   const alreadyLinked = Boolean(issue.linkedEcrNo);
-  const eligible = !alreadyLinked && issue.status !== 'closed';
-  const reason = alreadyLinked
-    ? `该问题已关联工程变更单 ${issue.linkedEcrNo}`
-    : issue.status === 'closed'
-      ? '已闭环问题不可直接发起 ECR 变更，如需变更请先重新打开'
-      : null;
+  const eligible = !isMeegleReadonly && !alreadyLinked && issue.status !== 'closed';
+  const reason = isMeegleReadonly
+    ? '该问题来自飞书项目只读同步，禁止发起 ECR 变更升级'
+    : alreadyLinked
+      ? `该问题已关联工程变更单 ${issue.linkedEcrNo}`
+      : issue.status === 'closed'
+        ? '已闭环问题不可直接发起 ECR 变更，如需变更请先重新打开'
+        : null;
 
   const reasonType = issue.sourceType === 'customer_complaint' ? '客户定制' : '品质整改';
   const evalParts = [
@@ -287,6 +290,7 @@ export async function updateIpdIssue(
   if (!Number.isInteger(id) || id <= 0) {
     throw new IpdOpsServiceError('INVALID_ISSUE_ID', 400, '问题 ID 无效');
   }
+  assertZeroPiiWorkItemPayload(input, '研发问题/客诉');
   const parsed = IpdIssueUpdateSchema.safeParse(input);
   if (!parsed.success) {
     throw new IpdOpsServiceError('INVALID_IPD_ISSUE_UPDATE', 400, '更新研发问题参数无效', {
@@ -381,6 +385,7 @@ export async function transitionIpdIssue(
   input: unknown,
   actor: WorkbenchActor,
 ): Promise<IpdIssueRecord> {
+  assertZeroPiiWorkItemPayload(input, '研发问题/客诉');
   const parsed = IpdIssueTransitionSchema.safeParse(input);
   if (!parsed.success) {
     throw new IpdOpsServiceError('INVALID_ISSUE_TRANSITION_INPUT', 400, '问题状态流转参数无效', {
@@ -458,6 +463,15 @@ export async function escalateIpdIssueToEcr(
       throw new IpdOpsServiceError('ISSUE_NOT_FOUND', 404, `未找到研发问题 #${id}`);
     }
     const issue = mapIssueRow(toPlain(row));
+
+    if (issue.sourceSystem === 'meegle') {
+      throw new IpdOpsServiceError(
+        'MEEGLE_RECORD_READONLY',
+        409,
+        `问题 ${issue.issueCode} 来自飞书项目只读同步，禁止发起 ECR 变更升级`,
+        { issueId: id, issueCode: issue.issueCode, sourceSystem: issue.sourceSystem },
+      );
+    }
 
     if (issue.linkedEcrNo) {
       throw new IpdOpsServiceError(

@@ -37,8 +37,9 @@ const CUSTOMER_PII_FORBIDDEN_KEYS = new Set([
   'wx_id',
 ]);
 
-// Matches 18-digit CN national IDs and Feishu ou_/on_/oc_ identifiers
+// Matches 18-digit CN national IDs, formatted CN mobile numbers, and Feishu ou_/on_/oc_ identifiers
 const CN_ID_PATTERN = /(?<![\da-f])(?<!\d\.)\d{17}[\dX](?![\da-f])/i;
+const CN_MOBILE_FORMATTED_PATTERN = /(?:^|[^\d])1[3-9]\d[\s-]?\d{4}[\s-]?\d{4}(?:$|[^\d])/;
 const FEISHU_ENTITY_ID_PATTERN = /\b(?:ou|on|oc)_[A-Za-z0-9]{10,}\b/;
 
 export interface WorkItemPiiViolation {
@@ -62,6 +63,13 @@ function scanExtraPiiRecursive(input: unknown, currentPath = '$'): WorkItemPiiVi
   const out: WorkItemPiiViolation[] = [];
 
   if (typeof input === 'string') {
+    if (CN_MOBILE_FORMATTED_PATTERN.test(input)) {
+      out.push({
+        path: currentPath,
+        kind: 'phone_pattern',
+        detail: '检测到手机号/电话号码格式字符串',
+      });
+    }
     if (CN_ID_PATTERN.test(input)) {
       out.push({
         path: currentPath,

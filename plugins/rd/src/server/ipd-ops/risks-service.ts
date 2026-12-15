@@ -333,7 +333,22 @@ export async function deleteIpdRisk(
       );
     }
 
-    await model.destroy({ where: { id }, ...txOpts });
+    const destroyWhere: Record<string, unknown> = {
+      id,
+      source_system: 'native',
+    };
+    if (options.expectedLockVersion !== undefined) {
+      destroyWhere.lock_version = options.expectedLockVersion;
+    }
+    const deletedCount = await model.destroy({ where: destroyWhere, ...txOpts });
+    if (Number(deletedCount ?? 0) === 0) {
+      throw new IpdOpsServiceError(
+        'VERSION_CONFLICT',
+        409,
+        `风险 ${existing.riskCode} 发生并发变更冲突，请刷新后再删除`,
+        { riskId: id, expectedLockVersion: options.expectedLockVersion },
+      );
+    }
     return { deletedId: id };
   });
 }

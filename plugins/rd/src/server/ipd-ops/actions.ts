@@ -133,6 +133,33 @@ function omitIdField(body: Record<string, unknown>): Record<string, unknown> {
   return rest;
 }
 
+function resolveOptionalLockVersion(
+  ctx: ActionContext,
+  body: Record<string, unknown>,
+): number | undefined {
+  const rawQuery = getQueryString(ctx, 'lockVersion');
+  const raw = rawQuery !== undefined && rawQuery !== '' ? rawQuery : body.lockVersion;
+  if (raw === undefined || raw === null || raw === '') return undefined;
+  if (typeof raw === 'number') {
+    if (!Number.isInteger(raw) || raw <= 0) {
+      throw new IpdOpsServiceError('INVALID_LOCK_VERSION', 400, '乐观锁版本号 lockVersion 必须为正整数');
+    }
+    return raw;
+  }
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (!/^[1-9]\d*$/.test(trimmed)) {
+      throw new IpdOpsServiceError('INVALID_LOCK_VERSION', 400, '乐观锁版本号 lockVersion 必须为正整数');
+    }
+    const parsed = parseOptionalInt(trimmed);
+    if (parsed === undefined || parsed <= 0) {
+      throw new IpdOpsServiceError('INVALID_LOCK_VERSION', 400, '乐观锁版本号 lockVersion 必须为正整数');
+    }
+    return parsed;
+  }
+  throw new IpdOpsServiceError('INVALID_LOCK_VERSION', 400, '乐观锁版本号 lockVersion 必须为正整数');
+}
+
 export interface CreateIpdOpsActionsOptions {
   createEcrHook?: IpdIssueEcrCreateHook;
 }
@@ -204,9 +231,7 @@ export function createIpdOpsActions(
         const cascade =
           parseOptionalBoolean(getQueryString(ctx, 'cascade')) === true ||
           body.cascade === true;
-        const expectedLockVersion =
-          parseOptionalInt(getQueryString(ctx, 'lockVersion')) ??
-          (typeof body.lockVersion === 'number' ? body.lockVersion : undefined);
+        const expectedLockVersion = resolveOptionalLockVersion(ctx, body);
         sendJson(
           ctx,
           await deleteIpdTask(db, id, {
@@ -513,9 +538,7 @@ export function createIpdOpsActions(
         );
         const body = getRequestBody(ctx);
         const id = resolveEntityId(ctx, body);
-        const expectedLockVersion =
-          parseOptionalInt(getQueryString(ctx, 'lockVersion')) ??
-          (typeof body.lockVersion === 'number' ? body.lockVersion : undefined);
+        const expectedLockVersion = resolveOptionalLockVersion(ctx, body);
         sendJson(ctx, await deleteIpdRequirement(db, id, { expectedLockVersion }));
       } catch (err) {
         handleIpdOpsActionError(ctx, err);
@@ -598,9 +621,7 @@ export function createIpdOpsActions(
         );
         const body = getRequestBody(ctx);
         const id = resolveEntityId(ctx, body);
-        const expectedLockVersion =
-          parseOptionalInt(getQueryString(ctx, 'lockVersion')) ??
-          (typeof body.lockVersion === 'number' ? body.lockVersion : undefined);
+        const expectedLockVersion = resolveOptionalLockVersion(ctx, body);
         sendJson(ctx, await deleteIpdRisk(db, id, { expectedLockVersion }));
       } catch (err) {
         handleIpdOpsActionError(ctx, err);

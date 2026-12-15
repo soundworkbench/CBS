@@ -26,6 +26,10 @@ function isNativeProjectId(
   return nativeProjectIds.has(clean);
 }
 
+function isNativeCode(code: string | null | undefined): boolean {
+  return /^NAT-/i.test((code ?? '').trim());
+}
+
 function makeCode(prefix: string, externalId: string, maxLen = 60): string {
   const safe = externalId.replace(/[^A-Za-z0-9_-]/g, '_');
   return `${prefix}-${safe}`.slice(0, maxLen);
@@ -175,10 +179,14 @@ export async function syncMeegleWorkItemsToDb(
         }
       }
 
-      const pendingParentLinks: Array<{ id: number; parentExtId: string }> = [];
+      const pendingParentLinks: Array<{
+        id: number;
+        projectId: string | null;
+        parentExtId: string;
+      }> = [];
 
       for (const item of payload.requirements) {
-        if (isNativeProjectId(item.projectId, nativeProjectIds)) {
+        if (isNativeProjectId(item.projectId, nativeProjectIds) || isNativeCode(item.reqCode)) {
           reqCounts.skipped += 1;
           continue;
         }
@@ -187,6 +195,11 @@ export async function syncMeegleWorkItemsToDb(
           existingMeegle?.req_code ||
           item.reqCode ||
           makeCode('REQ-MG', item.externalWorkItemId);
+
+        if (isNativeCode(reqCode)) {
+          reqCounts.skipped += 1;
+          continue;
+        }
 
         const codeCollision = byCode.get(reqCode);
         if (
@@ -201,6 +214,12 @@ export async function syncMeegleWorkItemsToDb(
           reqCounts.skipped += 1;
           continue;
         }
+
+        const shouldClearParent =
+          Boolean(existingMeegle) &&
+          existingMeegle?.parent_req_id !== null &&
+          existingMeegle?.parent_req_id !== undefined &&
+          !item.parentExternalWorkItemId;
 
         const values = {
           req_code: reqCode,
@@ -218,6 +237,7 @@ export async function syncMeegleWorkItemsToDb(
           external_item_type: item.externalItemType,
           synced_at: syncedAt,
           updated_at: syncedAt,
+          ...(shouldClearParent ? { parent_req_id: null } : {}),
         };
 
         let savedRow: Record<string, any>;
@@ -248,15 +268,30 @@ export async function syncMeegleWorkItemsToDb(
         if (item.parentExternalWorkItemId) {
           pendingParentLinks.push({
             id: Number(savedRow.id),
+            projectId: savedRow.project_id ? String(savedRow.project_id) : null,
             parentExtId: item.parentExternalWorkItemId,
           });
         }
       }
 
-      // Pass 2: Resolve requirement parent hierarchy safely (cross-batch + cycle-safe)
+      // Pass 2: Resolve requirement parent hierarchy safely (cross-batch, same-project & cycle-safe)
       for (const link of pendingParentLinks) {
         const parentRow = byExtId.get(link.parentExtId);
-        if (!parentRow || parentRow.source_system === 'native') continue;
+        const parentProjectId = parentRow?.project_id ? String(parentRow.project_id) : null;
+        const invalidOrCrossProject =
+          !parentRow ||
+          parentRow.source_system === 'native' ||
+          parentProjectId !== link.projectId;
+        if (invalidOrCrossProject) {
+          if (parentMap.get(link.id) !== null) {
+            await reqModel.update(
+              { parent_req_id: null, updated_at: syncedAt },
+              { where: { id: link.id }, ...txOpts },
+            );
+            parentMap.set(link.id, null);
+          }
+          continue;
+        }
         const parentId = Number(parentRow.id);
         if (hasReqCycle(parentMap, link.id, parentId)) continue;
         if (parentMap.get(link.id) !== parentId) {
@@ -291,7 +326,7 @@ export async function syncMeegleWorkItemsToDb(
       }
 
       for (const item of payload.risks) {
-        if (isNativeProjectId(item.projectId, nativeProjectIds)) {
+        if (isNativeProjectId(item.projectId, nativeProjectIds) || isNativeCode(item.riskCode)) {
           riskCounts.skipped += 1;
           continue;
         }
@@ -300,6 +335,11 @@ export async function syncMeegleWorkItemsToDb(
           existingMeegle?.risk_code ||
           item.riskCode ||
           makeCode('RSK-MG', item.externalWorkItemId);
+
+        if (isNativeCode(riskCode)) {
+          riskCounts.skipped += 1;
+          continue;
+        }
 
         const codeCollision = byCode.get(riskCode);
         if (
@@ -390,7 +430,7 @@ export async function syncMeegleWorkItemsToDb(
       const candidateLinkRows: Record<string, any>[] = [];
 
       for (const item of orderedTasks) {
-        if (isNativeProjectId(item.projectId, nativeProjectIds)) {
+        if (isNativeProjectId(item.projectId, nativeProjectIds) || isNativeCode(item.taskCode)) {
           taskCounts.skipped += 1;
           continue;
         }
@@ -399,6 +439,11 @@ export async function syncMeegleWorkItemsToDb(
           existingMeegle?.task_code ||
           item.taskCode ||
           makeCode(`TSK-MG${item.externalItemType}`, item.externalWorkItemId);
+
+        if (isNativeCode(taskCode)) {
+          taskCounts.skipped += 1;
+          continue;
+        }
 
         const codeCollision = byCode.get(taskCode);
         if (
@@ -412,6 +457,13 @@ export async function syncMeegleWorkItemsToDb(
           taskCounts.skipped += 1;
           continue;
         }
+
+        const nextExtParentId = item.externalParentWorkItemId ?? null;
+        const shouldClearParentInPass1 =
+          Boolean(existingMeegle) &&
+          existingMeegle?.parent_task_id !== null &&
+          existingMeegle?.parent_task_id !== undefined &&
+          (!nextExtParentId || String(existingMeegle?.project_id ?? '') !== item.projectId);
 
         const values = {
           task_code: taskCode,
@@ -432,9 +484,10 @@ export async function syncMeegleWorkItemsToDb(
           logged_hours: item.loggedHours ?? null,
           source_system: 'meegle',
           external_work_item_id: item.externalWorkItemId,
-          external_parent_work_item_id: item.externalParentWorkItemId ?? null,
+          external_parent_work_item_id: nextExtParentId,
           external_item_type: item.externalItemType,
           synced_at: syncedAt,
+          ...(shouldClearParentInPass1 ? { parent_task_id: null } : {}),
         };
 
         let savedRow: Record<string, any>;
@@ -469,7 +522,8 @@ export async function syncMeegleWorkItemsToDb(
         }
       }
 
-      // Also pick up pre-existing DB meegle subtasks whose parent arrived in THIS batch
+      // Also pick up pre-existing DB meegle subtasks whose parent was upserted in THIS batch
+      // (both unlinked subtasks awaiting parent arrival AND linked subtasks whose parent moved projects)
       for (const existingRow of existingRaw) {
         if (existingRow.source_system !== 'meegle') continue;
         const extId = existingRow.external_work_item_id
@@ -479,25 +533,41 @@ export async function syncMeegleWorkItemsToDb(
           ? String(existingRow.external_parent_work_item_id)
           : '';
         if (!extParentId || upsertedInBatchExtIds.has(extId)) continue;
-        if (upsertedInBatchExtIds.has(extParentId) && !existingRow.parent_task_id) {
+        if (upsertedInBatchExtIds.has(extParentId)) {
           candidateLinkRows.push(existingRow);
         }
       }
 
-      // Pass 2: Cross-batch parent-child resolution with strict cycle prevention
+      // Pass 2: Cross-batch parent-child resolution with stale/cross-project cleanup & cycle prevention
       for (const childRow of candidateLinkRows) {
         const childId = Number(childRow.id);
         const parentExtId = String(childRow.external_parent_work_item_id ?? '').trim();
         if (!parentExtId) continue;
 
         const parentRow = byExtId.get(parentExtId);
-        if (!parentRow || parentRow.source_system === 'native') continue;
+        const currentParentId = byId.get(childId)?.parentTaskId ?? null;
+        const isInvalidParent =
+          !parentRow ||
+          parentRow.source_system === 'native' ||
+          Number(parentRow.id) === childId ||
+          String(parentRow.project_id) !== String(childRow.project_id);
+
+        if (isInvalidParent) {
+          if (currentParentId !== null) {
+            await taskModel.update(
+              { parent_task_id: null },
+              { where: { id: childId }, ...txOpts },
+            );
+            byId.set(childId, {
+              id: childId,
+              parentTaskId: null,
+              projectId: String(childRow.project_id),
+            });
+          }
+          continue;
+        }
 
         const parentId = Number(parentRow.id);
-        if (parentId === childId) continue;
-        if (String(parentRow.project_id) !== String(childRow.project_id)) continue;
-
-        const currentParentId = byId.get(childId)?.parentTaskId ?? null;
         if (currentParentId === parentId) continue;
 
         try {
@@ -539,7 +609,7 @@ export async function syncMeegleWorkItemsToDb(
       }
 
       for (const item of payload.issues) {
-        if (isNativeProjectId(item.projectId, nativeProjectIds)) {
+        if (isNativeProjectId(item.projectId, nativeProjectIds) || isNativeCode(item.issueCode)) {
           issueCounts.skipped += 1;
           continue;
         }
@@ -548,6 +618,11 @@ export async function syncMeegleWorkItemsToDb(
           existingMeegle?.issue_code ||
           item.issueCode ||
           makeCode(`ISS-MG${item.externalItemType}`, item.externalWorkItemId);
+
+        if (isNativeCode(issueCode)) {
+          issueCounts.skipped += 1;
+          continue;
+        }
 
         const codeCollision = byCode.get(issueCode);
         if (
