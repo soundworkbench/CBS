@@ -39,7 +39,7 @@ it('renders one deduplicated inset header and a single-row SidebarFooter user me
   expect(document.querySelector('.sw-recent, .sw-favorites')).toBeNull();
   await user.keyboard('{Escape}');
   await user.click(el('.sw-nav-user'));
-  const menu = el('[role="menu"].sw-user-menu');
+  const menu = el('[role="dialog"].sw-user-menu');
   expect(menu.dataset.side).toBe('top');
   expect(menu.querySelector('[data-slot="settings-group"]')).toBeNull();
   expect(menu.querySelector('.sw-signout')).toBeTruthy();

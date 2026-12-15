@@ -7,6 +7,7 @@ import {
   cn, isRequestCancellation, SidebarProvider, Sidebar, SidebarInset, SidebarTrigger, useSidebar,
   DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem,
   DropdownMenuLabel, DropdownMenuSeparator,
+  Popover, PopoverTrigger, PopoverContent,
   Command, CommandDialog, CommandInput, CommandList, Sheet, SheetContent, SheetHeader,
   WorkbenchTabs, Badge, Button,
   WorkbenchSidebarNav, WorkbenchPendingCard, WorkbenchSearchResultCard, WorkbenchEmpty,
@@ -365,17 +366,21 @@ function useVerifiedDisplayName(viewerKey?: string): string {
 }
 
 function SidebarUserMenuBody({
-  domains, current, preferences, api, displayName, avatar, busy, save, words,
+  domains, current, preferences, api, displayName, avatar, busy, save, close, words,
 }: {
   domains: WorkbenchDomain[]; current?: WorkbenchDomain; preferences: ShellPreferences; api: ShellApi;
   displayName: string; avatar: React.ReactNode; busy: boolean;
-  save: (changes: Partial<ShellPreferences>) => void; words: ShellWords;
+  save: (changes: Partial<ShellPreferences>) => void; close: () => void; words: ShellWords;
 }) {
   const [confirm, setConfirm] = useState(false);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState(false);
   const [homeOpen, setHomeOpen] = useState(false);
+  const cancelButton = useRef<HTMLButtonElement>(null);
   const homeListId = React.useId();
+  useEffect(() => {
+    if (confirm) cancelButton.current?.focus();
+  }, [confirm]);
   if (!useLiveFrame(api)) return null;
   const system = domains.flatMap(domain => domain.settings?.filter(item => item.scope === 'system') ?? []);
   const local = current?.settings?.filter(item => item.scope !== 'system') ?? [];
@@ -389,25 +394,23 @@ function SidebarUserMenuBody({
       {avatar}
       <strong className="sw-user-menu-name">{displayName}</strong>
     </div>
-    <DropdownMenuSeparator />
+    <div role="separator" className="sw-user-menu-sep" />
     {governanceItems.length > 0 && <>
-      <DropdownMenuLabel className="sw-user-menu-section-label">{words.systemGovernance}</DropdownMenuLabel>
+      <div className="sw-user-menu-section-label">{words.systemGovernance}</div>
       <div className="sw-user-menu-governance" data-slot="settings-group">
         {governanceItems.map(item => (
-          <DropdownMenuItem asChild key={item.path} className="p-0">
-            <a href={item.path} className="sw-user-menu-link" data-slot="settings-list-item">
-              <span className="sw-user-menu-link-icon" aria-hidden="true">
-                {item.isSystem
-                  ? <ShieldCheck size={14} strokeWidth={1.75} aria-hidden />
-                  : <SlidersHorizontal size={14} strokeWidth={1.75} aria-hidden />}
-              </span>
-              <span className="flex-1 truncate">{item.label}</span>
-              <ChevronRight size={14} strokeWidth={1.75} className="sw-user-menu-link-chevron" aria-hidden />
-            </a>
-          </DropdownMenuItem>
+          <a key={item.path} href={item.path} className="sw-user-menu-link" data-slot="settings-list-item" onClick={close}>
+            <span className="sw-user-menu-link-icon" aria-hidden="true">
+              {item.isSystem
+                ? <ShieldCheck size={14} strokeWidth={1.75} aria-hidden />
+                : <SlidersHorizontal size={14} strokeWidth={1.75} aria-hidden />}
+            </span>
+            <span className="flex-1 truncate">{item.label}</span>
+            <ChevronRight size={14} strokeWidth={1.75} className="sw-user-menu-link-chevron" aria-hidden />
+          </a>
         ))}
       </div>
-      <DropdownMenuSeparator />
+      <div role="separator" className="sw-user-menu-sep" />
     </>}
     <div className="sw-user-menu-prefs">
       <div className="sw-user-menu-pref-block">
@@ -438,11 +441,11 @@ function SidebarUserMenuBody({
         </div>}
       </div>
     </div>
-    <DropdownMenuSeparator />
+    <div role="separator" className="sw-user-menu-sep" />
     {confirm ? <div className="sw-confirm">
       <p>{words.confirm}</p>
       <div>
-        <button type="button" disabled={sending} onClick={() => setConfirm(false)}>{words.cancel}</button>
+        <button ref={cancelButton} type="button" disabled={sending} onClick={() => setConfirm(false)}>{words.cancel}</button>
         <button type="button" className="sw-confirm-danger" disabled={sending} onClick={async () => {
           setSending(true);
           setError(false);
@@ -450,9 +453,7 @@ function SidebarUserMenuBody({
         }}>{words.logout}</button>
       </div>
       {error && <p role="alert">{words.signOutFailed}</p>}
-    </div> : <DropdownMenuItem asChild variant="destructive" onSelect={event => { event.preventDefault(); setConfirm(true); }}>
-      <button type="button" className="sw-signout">{words.logout}</button>
-    </DropdownMenuItem>}
+    </div> : <button type="button" className="sw-signout" onClick={() => setConfirm(true)}>{words.logout}</button>}
   </>;
 }
 
@@ -470,19 +471,19 @@ function SidebarUserMenu({
     {initial || <Icon name="user" size={14} />}
   </span>;
   return <div className="sw-user-anchor">
-    <DropdownMenu open={open} onOpenChange={onOpenChange}>
-      <DropdownMenuTrigger asChild>
-        <button type="button" className="sw-nav-user" aria-label={displayName} title={displayName}>
+    <Popover open={open} onOpenChange={onOpenChange}>
+      <PopoverTrigger asChild>
+        <button type="button" className="sw-nav-user" aria-label={displayName} aria-haspopup="dialog" title={displayName}>
           {avatar}
           <span className="sw-nav-user-name">{displayName}</span>
           <ChevronsUpDown size={14} strokeWidth={1.75} className="sw-nav-user-chevron" aria-hidden />
         </button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent side="top" align="start" sideOffset={6} aria-label={words.profile} className="sw-user-menu">
+      </PopoverTrigger>
+      <PopoverContent side="top" align="start" sideOffset={6} collisionPadding={12} aria-label={words.profile} className="sw-user-menu">
         <SidebarUserMenuBody domains={domains} current={current} preferences={preferences} api={api}
-          displayName={displayName} avatar={avatar} busy={busy} save={save} words={words} />
-      </DropdownMenuContent>
-    </DropdownMenu>
+          displayName={displayName} avatar={avatar} busy={busy} save={save} close={() => onOpenChange(false)} words={words} />
+      </PopoverContent>
+    </Popover>
   </div>;
 }
 
