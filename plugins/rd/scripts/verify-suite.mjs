@@ -102,6 +102,7 @@ const required = [
   'server-state-machines.test.ts',
   'server-vault-pagination-auth.test.ts',
   'server-wave2-ops.test.ts',
+  'server-wave2a-ipd8.test.ts',
   'server-wave4-readiness.test.ts',
   'server-wiring-v2265.test.ts',
   'server-wiring-v2267.test.ts',

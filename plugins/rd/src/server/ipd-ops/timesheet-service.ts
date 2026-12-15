@@ -1,4 +1,5 @@
 import type { Database } from '@nocobase/database';
+import { z } from 'zod';
 import {
   IpdTimesheetCreateSchema,
   IpdTimesheetUpdateSchema,
@@ -13,6 +14,22 @@ import {
   type IpdTimesheetSummaryResponse,
   type IpdTimesheetWorkType,
 } from '../../shared/ipd-ops/index';
+
+const IpdTimesheetCreateServerSchema = IpdTimesheetCreateSchema.extend({
+  taskId: z.number().int().positive().nullable().optional(),
+  taskCode: z
+    .union([z.string().trim().max(64), z.null()])
+    .optional()
+    .transform((v) => (v === '' || v === undefined ? null : v)),
+}).strict();
+
+const IpdTimesheetUpdateServerSchema = IpdTimesheetUpdateSchema.extend({
+  taskId: z.number().int().positive().nullable().optional(),
+  taskCode: z
+    .union([z.string().trim().max(64), z.null()])
+    .optional()
+    .transform((v) => (v === undefined ? undefined : v === '' ? null : v)),
+}).strict();
 import type { WorkbenchActor } from '../auth-helpers';
 import {
   IpdOpsServiceError,
@@ -60,6 +77,8 @@ export function mapTimesheetRow(raw: Record<string, any>): IpdTimesheetRecord {
     totalHours,
     summary: String(raw.summary ?? ''),
     submittedByUserId: String(raw.submitted_by_user_id ?? ''),
+    taskId: raw.task_id !== null && raw.task_id !== undefined ? Number(raw.task_id) : null,
+    taskCode: raw.task_code ? String(raw.task_code) : null,
     lockVersion: Number(raw.lock_version ?? 1),
     createdAt: toIso(raw.createdAt ?? raw.created_at),
     updatedAt: toIso(raw.updatedAt ?? raw.updated_at),
@@ -280,7 +299,7 @@ export async function createIpdTimesheet(
     }
   }
 
-  const parsed = IpdTimesheetCreateSchema.safeParse(input);
+  const parsed = IpdTimesheetCreateServerSchema.safeParse(input);
   if (!parsed.success) {
     throw new IpdOpsServiceError('INVALID_TIMESHEET_ENTRY', 400, '工时填报参数校验失败', {
       issues: parsed.error.issues.slice(0, 8),
@@ -335,6 +354,8 @@ export async function createIpdTimesheet(
           total_hours: totalHours,
           summary: data.summary,
           submitted_by_user_id: userId,
+          task_id: data.taskId ?? null,
+          task_code: data.taskCode ?? null,
           lock_version: 1,
         },
         txOpts,
@@ -387,7 +408,7 @@ export async function updateIpdTimesheet(
     }
   }
 
-  const parsed = IpdTimesheetUpdateSchema.safeParse(input);
+  const parsed = IpdTimesheetUpdateServerSchema.safeParse(input);
   if (!parsed.success) {
     throw new IpdOpsServiceError('INVALID_TIMESHEET_UPDATE', 400, '更新工时参数校验失败', {
       issues: parsed.error.issues.slice(0, 8),
@@ -472,6 +493,8 @@ export async function updateIpdTimesheet(
         onsite_allowance_eligible: nextOnsiteAllowance,
         total_hours: totalHours,
         summary: data.summary ?? existing.summary,
+        task_id: data.taskId !== undefined ? data.taskId : (existing.taskId ?? null),
+        task_code: data.taskCode !== undefined ? data.taskCode : (existing.taskCode ?? null),
         lock_version: existing.lockVersion + 1,
       };
 

@@ -14,6 +14,7 @@ import { ensureDrawingDiffTables } from './drawing-diff/collections';
 import { ensureEcnImpactTables } from './ecn-impact/collections';
 import { ensureFirmwareBomTables } from './firmware-bom/schema';
 import { ensureIntelIntakeTables } from './intel-intake/collections';
+import { ensureIpdOpsWave2aSchema } from './ipd-ops/collections';
 import { ensureTemplatesSeededIfEmpty } from './parametric-lib/parametric-service';
 import { ensureParametricLibTables } from './parametric-lib/schema';
 import { applyPartMasterAdditiveSchemaMigration } from './part-master/schema';
@@ -254,6 +255,9 @@ export async function ensureMissingNativeTablesExist(
     }
   }
 
+  // Phase 1b: Wave 2A IPD-8 new tables + additive nullable columns on tasks/issues/timesheets
+  await ensureIpdOpsWave2aSchema(db, logger);
+
   // Phase 2: Wave 3C + Wave 4 + Wave 4B idempotent PostgreSQL DDL + constraints + triggers + IEC 61360 seeds
   await applyWave4AdditiveSchemaBootstrap(db, logger);
 
@@ -295,10 +299,18 @@ export async function applyWave2AdditiveSchemaBootstrap(
   }
   const partMasterStatements = await applyPartMasterAdditiveSchemaMigration(db, logger);
   const draftRes = await ensureDraftEbomSchema(db, logger);
+  await ensureIpdOpsWave2aSchema(db, logger);
   return {
     partMasterStatements,
     draftEbomStatements: draftRes.executed,
   };
+}
+
+export async function applyIpdOpsWave2aSchemaBootstrap(
+  db: Database,
+  logger?: { info?(...args: unknown[]): void; warn?(...args: unknown[]): void },
+): Promise<{ executed: number; statements: string[] }> {
+  return ensureIpdOpsWave2aSchema(db, logger);
 }
 
 /**

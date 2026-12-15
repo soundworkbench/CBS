@@ -11,6 +11,7 @@ import { ensureGtmTables } from './gtm/ddl';
 import { ensurePartSelectorSchema } from './part-selector/ddl';
 import {
   getActorFromContext,
+  getBearerToken,
   getQueryString,
   getRequestBody,
   isAuthorizedForHubSummary,
@@ -19,7 +20,9 @@ import {
   loadUserRolesFromDb,
   sendError,
 } from './auth-helpers';
+import { constantTimeTokenEqual } from './pii-guard';
 import {
+  IPD_OPS_WAVE2A_COLLECTION_NAMES,
   RD_WORKBENCH_COLLECTIONS,
   READONLY_REST_COLLECTION_NAMES,
   V2272_COLLECTION_NAMES,
@@ -36,6 +39,8 @@ import {
 } from './insights-service';
 import { applyIpdAdditiveSchemaMigration, registerIpdCollections } from './ipd/collections';
 import { createIpdOpsActions } from './ipd-ops/actions';
+import { IpdOpsServiceError } from './ipd-ops/errors';
+import { syncMeegleWorkItemsToDb } from './ipd-ops/meegle-workitems-sync-service';
 import { getOrgConfig } from './org-config';
 import { registerPartMasterCollections } from './part-master/schema';
 import { getPlanningBundle } from './planning-service';
@@ -88,7 +93,9 @@ import { ensurePlmScaleIndexes, isPostgresDb, syncSapPlmBatch } from './sap-plm-
 import { seedWorkbenchCollections } from './seed';
 import { registerRdShellDomain } from './shell-registration';
 
-const BASE_COLLECTIONS = RD_WORKBENCH_COLLECTIONS.filter(({ name }) => !V2272_COLLECTION_NAMES.includes(name));
+const BASE_COLLECTIONS = RD_WORKBENCH_COLLECTIONS.filter(
+  ({ name }) => !V2272_COLLECTION_NAMES.includes(name) && !IPD_OPS_WAVE2A_COLLECTION_NAMES.includes(name),
+);
 
 const LOGGED_IN_ACTIONS = [
   'engineeringCatalog', 'snapshot', 'planningBundle', 'cbbShelf',
@@ -114,11 +121,14 @@ const LOGGED_IN_ACTIONS = [
   'plmFileMarkupToIssue', 'plmFileMarkupDelete',
   // Native IPD Engine actions
   ...IPD_LOGGED_IN_ACTION_NAMES,
-  // IPD-Ops (WBS Tasks, Unified Issues, Lightweight Daily Timesheet)
+  // IPD-Ops (WBS Tasks, Unified Issues, Lightweight Daily Timesheet, Requirements, Risks, Reviews, Weekly Schedule)
   'ipdTasksList', 'ipdTasksCreate', 'ipdTasksUpdate', 'ipdTasksDelete',
   'ipdIssuesList', 'ipdIssuesCreate', 'ipdIssuesUpdate', 'ipdIssuesTransition', 'ipdIssuesEscalateEcr',
   'ipdTimesheetList', 'ipdTimesheetCreate', 'ipdTimesheetUpdate', 'ipdTimesheetDelete', 'ipdTimesheetSummary',
   'ipdTimesheetMonthly', 'ipdTimesheetExport', 'ipdTimesheetRemind',
+  'ipdRequirementsList', 'ipdRequirementsCreate', 'ipdRequirementsUpdate', 'ipdRequirementsDelete',
+  'ipdRisksList', 'ipdRisksCreate', 'ipdRisksUpdate', 'ipdRisksDelete',
+  'ipdReviewFlowsList', 'ipdReviewCriteriaList', 'ipdScheduleWeeklyLoad',
   // PLM Structural Drawing Packages (vector red-stamping & sign-before-download)
   ...DRAWING_PKG_ACTION_NAMES,
   // Wave 2 (Part Master Enrichment, NPI Draft EBOM, CBB Tagging, Insights Reconciler & Quality Bulk Import)
@@ -132,6 +142,7 @@ const LOGGED_IN_ACTIONS = [
 
 const TOKEN_OR_ROLE_ACTIONS = [
   'syncMeegle',
+  'syncMeegleWorkItems',
   'syncSapPlm',
   'syncRefreshQueue',
   'syncRefreshComplete',
@@ -368,6 +379,54 @@ export class PluginRdWorkbenchServer extends Plugin {
           await next();
         },
 
+        // ---- Meegle Incremental Work-Items Sync (02/03/04+12/06+10+11; Zero-PII + Strict Token/DB-Role Auth) ----
+        syncMeegleWorkItems: async (ctx, next) => {
+          try {
+            const method = (
+              ctx.request?.method ??
+              (ctx as { method?: string }).method ??
+              'GET'
+            ).toUpperCase();
+            if (method !== 'POST') {
+              sendError(ctx, 405, 'METHOD_NOT_ALLOWED', '外部工作项同步接口仅支持 POST 请求');
+              await next();
+              return;
+            }
+            const expectedToken = (process.env.RD_SYNC_TOKEN ?? '').trim();
+            const bearer = getBearerToken(ctx);
+            const tokenAuthorized = Boolean(
+              expectedToken && bearer && constantTimeTokenEqual(expectedToken, bearer),
+            );
+            if (!tokenAuthorized) {
+              const trusted = await resolveTrustedAccessActor(ctx, this.db);
+              const hasSyncRole =
+                trusted.rolesVerifiedFromDb &&
+                trusted.effectiveRoles.some((role) =>
+                  ['admin', 'rd_builder', 'root'].includes(role),
+                );
+              if (!hasSyncRole) {
+                sendError(
+                  ctx,
+                  403,
+                  'SYNC_FORBIDDEN',
+                  '需要有效 RD_SYNC_TOKEN 或数据库核验的 admin/rd_builder/root 角色',
+                );
+                await next();
+                return;
+              }
+            }
+            const body = getRequestBody(ctx);
+            sendJson(ctx, await syncMeegleWorkItemsToDb(this.db, body, Date.now()));
+          } catch (err) {
+            if (err instanceof AccessControlError || err instanceof IpdOpsServiceError) {
+              sendError(ctx, err.status, err.code, err.message, err.details);
+            } else {
+              handleActionError(ctx, err);
+            }
+          }
+          await next();
+        },
+
         // ---- SAP S/4HANA Cloud Read-Only Batched PLM Sync (same strict sync auth + zero-PII) ----
         syncSapPlm: async (ctx, next) => {
           try {
@@ -514,7 +573,8 @@ export class PluginRdWorkbenchServer extends Plugin {
     };
     const enabled = new Set<string>(LOGGED_IN_ACTIONS);
     const ipdQueries = new Set(['ipdTemplates', 'ipdProjectDetail', 'ipdTrEvaluate',
-      'ipdTasksList', 'ipdIssuesList', 'ipdTimesheetList', 'ipdTimesheetSummary', 'ipdTimesheetMonthly', 'ipdTimesheetExport']);
+      'ipdTasksList', 'ipdIssuesList', 'ipdTimesheetList', 'ipdTimesheetSummary', 'ipdTimesheetMonthly', 'ipdTimesheetExport',
+      'ipdRequirementsList', 'ipdRisksList', 'ipdReviewFlowsList', 'ipdReviewCriteriaList', 'ipdScheduleWeeklyLoad']);
     for (const [name, handler] of Object.entries(actions)) {
       if (!enabled.has(name)) continue;
       if (name.startsWith('access') && name !== 'accessProfileMe' &&

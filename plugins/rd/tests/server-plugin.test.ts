@@ -480,7 +480,7 @@ describe('@soundworkbench/plugin-rd Server CJS Runtime', () => {
     expect(denied.status).toBe(403);
   });
 
-  it('registers all 82 NocoBase collections with UI metadata, creates scale indexes, and seeds idempotently', async () => {
+  it('registers all 84 NocoBase collections with UI metadata, creates scale indexes, and seeds idempotently', async () => {
     const expectedCollections = [
       'rd_projects',
       'rd_workflow_nodes',
@@ -566,8 +566,10 @@ describe('@soundworkbench/plugin-rd Server CJS Runtime', () => {
       'rd_gtm_sales_kits',
       'rd_gtm_first_orders',
       'rd_plm_ext_part_cache',
+      'rd_ipd_requirements',
+      'rd_ipd_risks',
     ];
-    expect(expectedCollections).toHaveLength(82);
+    expect(expectedCollections).toHaveLength(84);
     expect(Array.from(db._collections.keys())).toEqual(expectedCollections);
     expect(db._executedSqls.filter((s: string) => s.startsWith('CREATE INDEX IF NOT EXISTS')).length).toBe(15);
 
@@ -1312,8 +1314,8 @@ describe('@soundworkbench/plugin-rd Server CJS Runtime', () => {
     process.env.RD_GOVERNED_READS = 'true';
     app = createMockNocoBaseApp(db);
     await new serverMod.default(app).load();
-    expect(serverMod.RD_WORKBENCH_COLLECTION_NAMES).toHaveLength(82);
-    expect(db._collections.size).toBe(82);
+    expect(serverMod.RD_WORKBENCH_COLLECTION_NAMES).toHaveLength(84);
+    expect(db._collections.size).toBe(84);
 
     // 1. All 47 tables have index names strictly <= 60 bytes (PostgreSQL 63-byte NAMELEN-1 safe)
     for (const col of serverMod.RD_WORKBENCH_COLLECTIONS) {

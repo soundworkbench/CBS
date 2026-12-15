@@ -27,6 +27,7 @@ import {
   toIso,
   toPlain,
 } from './errors';
+import { assertZeroPiiWorkItemPayload } from './pii-check';
 
 const ECR_CLAIM_SENTINEL = 'PENDING';
 
@@ -64,6 +65,10 @@ export function mapIssueRow(raw: Record<string, any>): IpdIssueRecord {
     status: (raw.status || 'open') as IpdIssueStatus,
     ownerName: String(raw.owner_name ?? ''),
     linkedEcrNo: raw.linked_ecr_no ? String(raw.linked_ecr_no) : null,
+    sourceSystem: raw.source_system === 'meegle' ? 'meegle' : 'native',
+    externalWorkItemId: raw.external_work_item_id ? String(raw.external_work_item_id) : null,
+    externalItemType: raw.external_item_type ? String(raw.external_item_type) : null,
+    syncedAt: raw.synced_at ? toIso(raw.synced_at) : null,
     lockVersion: Number(raw.lock_version ?? 1),
     createdAt: toIso(raw.createdAt ?? raw.created_at),
     updatedAt: toIso(raw.updatedAt ?? raw.updated_at),
@@ -137,6 +142,9 @@ export async function listIpdIssues(
   const all = rows.map((r: any) => mapIssueRow(toPlain(r)));
 
   const sourceType = (filter.sourceType ?? '').trim();
+  const excludeRisk = filter.excludeRisk === true;
+  const sourceSystem = (filter.sourceSystem ?? '').trim();
+  const externalItemType = (filter.externalItemType ?? '').trim();
   const severity = (filter.severity ?? '').trim();
   const status = (filter.status ?? '').trim();
   const projectId = (filter.projectId ?? '').trim();
@@ -144,6 +152,11 @@ export async function listIpdIssues(
   const q = (filter.q ?? '').trim().toLowerCase();
 
   const baseScoped = all.filter((issue) => {
+    if (excludeRisk && issue.sourceType === 'risk') return false;
+    if (sourceSystem && sourceSystem !== 'ALL' && (issue.sourceSystem ?? 'native') !== sourceSystem) {
+      return false;
+    }
+    if (externalItemType && issue.externalItemType !== externalItemType) return false;
     if (projectId && issue.projectId !== projectId) return false;
     if (productCode && issue.productCode.toLowerCase() !== productCode) return false;
     if (status && status !== 'ALL' && issue.status !== status) return false;
@@ -169,7 +182,13 @@ export async function listIpdIssues(
   }
 
   const items = baseScoped.filter((issue) => {
-    if (sourceType && sourceType !== 'ALL' && issue.sourceType !== sourceType) return false;
+    if (sourceType && sourceType !== 'ALL') {
+      if (sourceType === 'rd_issue') {
+        if (issue.sourceType !== 'hardware_dvt' && issue.externalItemType !== '10') return false;
+      } else if (issue.sourceType !== sourceType) {
+        return false;
+      }
+    }
     if (severity && severity !== 'ALL' && issue.severity !== severity) return false;
     return true;
   });
@@ -195,6 +214,7 @@ export async function createIpdIssue(
   actor: WorkbenchActor,
   nowMs = Date.now(),
 ): Promise<IpdIssueRecord> {
+  assertZeroPiiWorkItemPayload(input, '研发问题/客诉');
   const parsed = IpdIssueCreateSchema.safeParse(input);
   if (!parsed.success) {
     throw new IpdOpsServiceError('INVALID_IPD_ISSUE', 400, '研发问题参数校验失败', {
@@ -238,6 +258,7 @@ export async function createIpdIssue(
         status: 'open',
         owner_name: data.ownerName?.trim() || actor.name,
         linked_ecr_no: null,
+        source_system: 'native',
         lock_version: 1,
       });
       return mapIssueRow(toPlain(created));
@@ -280,6 +301,15 @@ export async function updateIpdIssue(
     throw new IpdOpsServiceError('ISSUE_NOT_FOUND', 404, `未找到研发问题 #${id}`);
   }
   const existing = mapIssueRow(toPlain(row));
+
+  if (existing.sourceSystem === 'meegle') {
+    throw new IpdOpsServiceError(
+      'MEEGLE_RECORD_READONLY',
+      409,
+      `问题 ${existing.issueCode} 来自飞书项目只读同步，禁止直接修改`,
+      { issueId: id, issueCode: existing.issueCode, sourceSystem: existing.sourceSystem },
+    );
+  }
 
   if (existing.lockVersion !== data.lockVersion) {
     throw new IpdOpsServiceError(
