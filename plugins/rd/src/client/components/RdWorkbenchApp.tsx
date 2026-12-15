@@ -218,6 +218,47 @@ function RdWorkbenchView({
     handleNavigateToPlm,
   } = useWorkbenchRouter(initialNav, closeSheet);
 
+  const lastRdRouteRef = useRef<{ nav: NavKey; pathname: string; search: string; hash: string } | null>(null);
+  useEffect(() => {
+    if (nav !== 'overview') {
+      lastRdRouteRef.current =
+        typeof window !== 'undefined'
+          ? {
+              nav,
+              pathname: window.location.pathname,
+              search: window.location.search,
+              hash: window.location.hash,
+            }
+          : { nav, pathname: '', search: '', hash: '' };
+    }
+  }, [nav, plmTarget.tab, gtmSubTab, routeQuery]);
+
+  const handleBackFromOverview = useCallback(() => {
+    const prev = lastRdRouteRef.current;
+    const safePrevNav =
+      prev?.nav && prev.nav !== 'overview' && (prev.nav !== 'access' || capabilities.canManageAccess)
+        ? prev.nav
+        : 'projects';
+    if (typeof window !== 'undefined' && /^\/rd(?:\/|$)/i.test(window.location.pathname)) {
+      const canRestorePrevPath =
+        prev &&
+        /^\/rd(?:\/|$)/i.test(prev.pathname) &&
+        !/^\/rd\/overview(?:\/|$)/i.test(prev.pathname) &&
+        (!/^\/rd\/access(?:\/|$)/i.test(prev.pathname) || capabilities.canManageAccess);
+      const targetUrl = canRestorePrevPath
+        ? `${prev.pathname}${prev.search}${prev.hash}`
+        : '/rd/ipd/projects';
+      try {
+        window.history.pushState(window.history.state, '', targetUrl);
+        window.dispatchEvent(new PopStateEvent('popstate', { state: window.history.state }));
+      } catch {
+        handleSelectNav(safePrevNav);
+      }
+      return;
+    }
+    handleSelectNav(safePrevNav);
+  }, [capabilities.canManageAccess, handleSelectNav]);
+
   const selectDefaultProject = useCallback((id: string) => {
     setProjectId(current => current === '7000538562' ? id : current);
   }, []);
@@ -555,7 +596,7 @@ function RdWorkbenchView({
                 onToast={showToast}
               />
             ) : nav === 'overview' ? (
-              <OverviewView onToggleMobileNav={inInset ? undefined : handleToggleMobileNav} />
+              <OverviewView onToggleMobileNav={inInset ? undefined : handleToggleMobileNav} onBack={handleBackFromOverview} userId={currentUser?.id ?? userId ?? undefined} />
             ) : nav === 'projects' && projectDetailId ? (
               loadError && !snapshot ? (
                 <Alert variant="destructive" onRetry={loadData}>项目加载失败：{loadError}</Alert>

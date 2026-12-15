@@ -2119,6 +2119,39 @@ export const SCOPED_NAV_CSS = `
   background: var(--muted);
   box-shadow: inset 0 0 0 1px var(--border);
 }
+.sw-rd-root .rd-blueprint-page,
+.cry-rd-root .rd-blueprint-page {
+  display: flex;
+  flex-direction: column;
+  min-height: calc(100vh - 72px);
+}
+.sw-rd-root .rd-blueprint-actions,
+.cry-rd-root .rd-blueprint-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.sw-rd-root .rd-blueprint-frame,
+.cry-rd-root .rd-blueprint-frame {
+  width: 100%;
+  flex: 1;
+  min-height: calc(100vh - 140px);
+  border: 0;
+  border-radius: var(--radius-md, 8px);
+  background: var(--card, #fff);
+  display: block;
+}
+.sw-rd-root .rd-blueprint-alert,
+.cry-rd-root .rd-blueprint-alert {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md, 8px);
+  background: var(--card);
+  color: var(--foreground);
+}
 `;
 
 export const SCOPED_PLUGIN_OVERRIDES_CSS = baseOverrides + SCOPED_NAV_CSS;

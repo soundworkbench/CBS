@@ -50,8 +50,11 @@ const items: Record<NavGroupKey, NavItem[]> = {
 
 export const NAV_GROUPS = RD_SHELL_DOMAIN.menus.map((menu) => ({ ...menu, items: items[menu.key] }));
 
-export function governanceItems({ canManageAccess }: Pick<WorkbenchCapabilities, 'canManageAccess'>) {
-  return rdSettingsNavigation({ canManageAccess }).settings.map(({ key, label, path }) => ({
+export function governanceItems({
+  canManageAccess,
+  canViewBlueprint = true,
+}: Pick<WorkbenchCapabilities, 'canManageAccess'> & Partial<Pick<WorkbenchCapabilities, 'canViewBlueprint'>>) {
+  return rdSettingsNavigation({ canManageAccess, canViewBlueprint }).settings.map(({ key, label, path }) => ({
     id: key, navKey: key, label, path,
   }));
 }

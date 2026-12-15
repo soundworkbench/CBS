@@ -367,23 +367,25 @@ describe('1. 4-group sidebar routing, CBB Shelf, Insights, 6 PLM sub-menus & ove
       const [activeNav, setActiveNav] = React.useState<NavKey>('projects');
       const [activePlmTab, setActivePlmTab] = React.useState<PlmTabKey>('bom');
       return (
-        <Sidebar
-          activeNav={activeNav}
-          activePlmTab={activePlmTab}
-          collapsed={false}
-          insightsBadgeCount={12}
-          onSelectNav={(next) => {
-            selectedLog.push(next);
-            setActiveNav(next);
-          }}
-          onSelectPlmTab={(tab) => {
-            selectedLog.push(`plm:${tab}`);
-            setActiveNav('plm');
-            setActivePlmTab(tab);
-          }}
-          onBrandHome={() => setActiveNav('projects')}
-          onToggleSide={() => {}}
-        />
+        <WithWorkbenchRole role="rd_member">
+          <Sidebar
+            activeNav={activeNav}
+            activePlmTab={activePlmTab}
+            collapsed={false}
+            insightsBadgeCount={12}
+            onSelectNav={(next) => {
+              selectedLog.push(next);
+              setActiveNav(next);
+            }}
+            onSelectPlmTab={(tab) => {
+              selectedLog.push(`plm:${tab}`);
+              setActiveNav('plm');
+              setActivePlmTab(tab);
+            }}
+            onBrandHome={() => setActiveNav('projects')}
+            onToggleSide={() => {}}
+          />
+        </WithWorkbenchRole>
       );
     }
 
@@ -453,14 +455,14 @@ describe('1. 4-group sidebar routing, CBB Shelf, Insights, 6 PLM sub-menus & ove
     // Open P0/P1 badge displayed on 异常监控
     expect(container.querySelector('[data-insights-badge="true"]')?.textContent?.trim()).toBe('12');
 
-    // 3. Obsolete /admin footer link is completely removed; 模块说明 button is present
+    // 3. Obsolete /admin footer link is completely removed; 系统蓝图 button is present
     expect(container.querySelector('a[href="/admin"]')).toBeNull();
     expect(container.textContent).not.toContain('NocoBase 底座');
     const overviewBtn = container.querySelector<HTMLButtonElement>(
       '.ops-sidebar-foot button[data-nav="overview"]',
     )!;
     expect(overviewBtn).toBeTruthy();
-    expect(overviewBtn.textContent?.trim()).toBe('模块说明');
+    expect(overviewBtn.textContent?.trim()).toBe('系统蓝图');
 
     // A selection expands its parent and marks a single current page.
     const sequenceIds = [
@@ -565,9 +567,9 @@ describe('1. 4-group sidebar routing, CBB Shelf, Insights, 6 PLM sub-menus & ove
     expect(clear).toHaveBeenCalledOnce();
   });
 
-  it('fetches and renders sandboxed iframe (allow-scripts + safe popups, zero allow-same-origin & zero allow-top-navigation) when clicking 模块说明', async () => {
+  it('fetches and renders sandboxed full-viewport iframe (allow-scripts + safe popups, zero allow-same-origin & zero allow-top-navigation) when clicking 系统蓝图 and returns via header button', async () => {
     resetOverviewCacheForTest();
-    const sampleHtml = '<!doctype html><html><body><h1>示例模块说明</h1></body></html>';
+    const sampleHtml = '<!doctype html><html><body><h1>示例系统蓝图</h1></body></html>';
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
       if (url.includes('systemOverview')) {
@@ -588,16 +590,20 @@ describe('1. 4-group sidebar routing, CBB Shelf, Insights, 6 PLM sub-menus & ove
     function OverviewHarness() {
       const [activeNav, setActiveNav] = React.useState<NavKey>('projects');
       return (
-        <div>
-          <Sidebar
-            activeNav={activeNav}
-            collapsed={false}
-            onSelectNav={setActiveNav}
-            onBrandHome={() => setActiveNav('projects')}
-            onToggleSide={() => {}}
-          />
-          {activeNav === 'overview' && <OverviewView />}
-        </div>
+        <WithWorkbenchRole role="rd_member">
+          <div>
+            <Sidebar
+              activeNav={activeNav}
+              collapsed={false}
+              onSelectNav={setActiveNav}
+              onBrandHome={() => setActiveNav('projects')}
+              onToggleSide={() => {}}
+            />
+            {activeNav === 'overview' && (
+              <OverviewView userId="7" onBack={() => setActiveNav('projects')} />
+            )}
+          </div>
+        </WithWorkbenchRole>
       );
     }
 
@@ -605,8 +611,10 @@ describe('1. 4-group sidebar routing, CBB Shelf, Insights, 6 PLM sub-menus & ove
       root.render(<OverviewHarness />);
     });
     expect(container.querySelector('iframe')).toBeNull();
+    expect(container.querySelector('button[data-nav="access"]')).toBeNull();
 
     const overviewBtn = container.querySelector<HTMLButtonElement>('button[data-nav="overview"]')!;
+    expect(overviewBtn.textContent?.trim()).toBe('系统蓝图');
     await act(async () => {
       overviewBtn.click();
     });
@@ -614,8 +622,10 @@ describe('1. 4-group sidebar routing, CBB Shelf, Insights, 6 PLM sub-menus & ove
       await Promise.resolve();
     });
 
-    const iframe = container.querySelector<HTMLIFrameElement>('iframe[title="研发工作台模块说明"]')!;
+    expect(container.querySelector('h1')?.textContent).toBe('系统蓝图');
+    const iframe = container.querySelector<HTMLIFrameElement>('iframe[title="研发工作台系统蓝图"]')!;
     expect(iframe).toBeTruthy();
+    expect(iframe.className).toContain('rd-blueprint-frame');
     expect(iframe.getAttribute('sandbox')).toBe(
       'allow-scripts allow-popups allow-popups-to-escape-sandbox',
     );
@@ -623,6 +633,94 @@ describe('1. 4-group sidebar routing, CBB Shelf, Insights, 6 PLM sub-menus & ove
     expect(iframe.getAttribute('sandbox')).not.toContain('allow-top-navigation');
     expect(iframe.getAttribute('srcdoc')).toBe(sampleHtml);
     expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    const backBtn = container.querySelector<HTMLButtonElement>('button[data-action="blueprint-back"]')!;
+    expect(backBtn.textContent?.trim()).toBe('← 返回研发工作台');
+    await act(async () => {
+      backBtn.click();
+    });
+    expect(container.querySelector('iframe')).toBeNull();
+  });
+
+  it('isolates blueprint cache per userId, renders 403 denied alert without leaking prior user HTML, and keeps return button usable', async () => {
+    resetOverviewCacheForTest();
+    const userAHtml = '<!doctype html><html><body><h1>用户A系统蓝图</h1></body></html>';
+    const userBHtml = '<!doctype html><html><body><h1>用户B系统蓝图</h1></body></html>';
+    let mode: 'userA' | 'denied' | 'userB' = 'userA';
+    const fetchMock = vi.fn(async () => {
+      if (mode === 'denied') {
+        return new Response(
+          JSON.stringify({
+            code: 'FORBIDDEN_BLUEPRINT_ROLE',
+            message: '当前角色无权查看系统蓝图',
+            error: { code: 'FORBIDDEN_BLUEPRINT_ROLE', message: '当前角色无权查看系统蓝图' },
+          }),
+          { status: 403, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      const html = mode === 'userA' ? userAHtml : userBHtml;
+      return new Response(JSON.stringify({ data: { html } }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const onBack = vi.fn();
+
+    // 1. User A (rd_member) loads blueprint
+    await act(async () => {
+      root.render(<OverviewView userId="user-a" onBack={onBack} />);
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(container.querySelector('iframe')?.getAttribute('srcdoc')).toBe(userAHtml);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    // 2. Switch to unauthorized user C (403) -> MUST NOT leak user A cached HTML
+    mode = 'denied';
+    await act(async () => {
+      root.render(<OverviewView userId="user-c" onBack={onBack} />);
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(container.querySelector('iframe')).toBeNull();
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain('当前角色无权查看系统蓝图');
+    expect(container.textContent).not.toContain('用户A系统蓝图');
+
+    // Return button remains usable on denied state
+    const backBtn = container.querySelector<HTMLButtonElement>('button[data-action="blueprint-back"]')!;
+    act(() => {
+      backBtn.click();
+    });
+    expect(onBack).toHaveBeenCalledTimes(1);
+
+    // 3. Switch to user B (authorized) -> cache invalidated, fetches fresh user B HTML
+    mode = 'userB';
+    await act(async () => {
+      root.render(<OverviewView userId="user-b" onBack={onBack} />);
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(container.querySelector('iframe')?.getAttribute('srcdoc')).toBe(userBHtml);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+
+    // 4. Unauthorized role via AccessControlProvider (member / insights_viewer) shows denied alert without calling API
+    await act(async () => {
+      root.render(
+        <WithWorkbenchRole role="insights_viewer">
+          <OverviewView userId="user-d" onBack={onBack} />
+        </WithWorkbenchRole>,
+      );
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(container.querySelector('iframe')).toBeNull();
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain('当前角色无权查看系统蓝图');
+    expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 });
 
@@ -1645,11 +1743,11 @@ describe('6. v2.2.62 Real-SAP Default EBOM, Clean Empty States & PR #17 P2 Polis
 
     // Invalid response must NOT render iframe and must surface error + retry button
     expect(container.querySelector('iframe')).toBeNull();
-    expect(container.textContent).toContain('模块说明加载失败');
-    expect(container.textContent).toContain('模块说明返回内容无效');
+    expect(container.textContent).toContain('系统蓝图加载失败');
+    expect(container.textContent).toContain('系统蓝图返回内容无效');
 
     // Trigger retry, then unmount BEFORE retry resolves -> must not throw or leak state update
-    const retryBtn = container.querySelector<HTMLButtonElement>('button')!;
+    const retryBtn = container.querySelector<HTMLButtonElement>('[role="alert"] button')!;
     await act(async () => {
       retryBtn.click();
     });

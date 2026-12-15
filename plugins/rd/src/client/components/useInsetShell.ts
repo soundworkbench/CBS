@@ -1,6 +1,7 @@
 import { useViewer } from '../viewer';
 import { useLayoutEffect, useState } from 'react';
 import type { APIClientLike } from '@nocobase/client';
+import type { WorkbenchCapabilities } from '../../shared/access-control';
 import { RD_SHELL_DOMAIN, rdSettingsNavigation } from '../../shared/shell-domain';
 import { useWorkbenchCapabilities } from '../access-control/AccessControlContext';
 
@@ -98,14 +99,17 @@ function matchesLink(actual: Link, expected: Link) {
   return actual?.key === expected.key && actual.path === expected.path && actual.label === expected.label;
 }
 
-function hasNavigation(payload: unknown, canManageAccess: boolean) {
+function hasNavigation(
+  payload: unknown,
+  capabilities: Pick<WorkbenchCapabilities, 'canManageAccess' | 'canViewBlueprint'>,
+) {
   if (!payload || typeof payload !== 'object' || !('viewerKey' in payload)
     || typeof payload.viewerKey !== 'string' || !payload.viewerKey.trim()
     || !('domains' in payload) || !Array.isArray(payload.domains)) return false;
 
   const rd = payload.domains.find((domain) => domain?.id === RD_SHELL_DOMAIN.id);
   if (!Array.isArray(rd?.menus) || !Array.isArray(rd.settings)) return false;
-  const { menus, settings } = rdSettingsNavigation({ canManageAccess });
+  const { menus, settings } = rdSettingsNavigation(capabilities);
   return rd.settings.length === settings.length
     && settings.every((item) => rd.settings.some((entry: Link & { scope: string }) =>
       matchesLink(entry, item) && entry.scope === item.scope))
@@ -131,7 +135,7 @@ export function useShellNavigation(slot: HTMLElement | null, apiClient: APIClien
         const response = await client.request({ url: 'workbenchShell:bootstrap', method: 'GET' });
         if (active) {
           setConfirmed((!response.status || response.status === 200)
-            && hasNavigation(response.data?.data, profile.capabilities.canManageAccess));
+            && hasNavigation(response.data?.data, profile.capabilities));
         }
       } catch {
         // 引导不可用时保留已按研发权限过滤的本地导航。
@@ -145,8 +149,12 @@ export function useShellNavigation(slot: HTMLElement | null, apiClient: APIClien
   if (!slot) return false;
   // 插槽一旦有内容，外壳就会隐藏已展开的菜单。权限加载期间保留当前会话的完整菜单。
   if (viewer) {
-    if (profile.loading) return hasNavigation(viewer.bootstrap, false) || hasNavigation(viewer.bootstrap, true);
-    return profile.userId === viewer.viewerKey && hasNavigation(viewer.bootstrap, profile.capabilities.canManageAccess);
+    if (profile.loading) {
+      return hasNavigation(viewer.bootstrap, { canManageAccess: false, canViewBlueprint: false })
+        || hasNavigation(viewer.bootstrap, { canManageAccess: false, canViewBlueprint: true })
+        || hasNavigation(viewer.bootstrap, { canManageAccess: true, canViewBlueprint: true });
+    }
+    return profile.userId === viewer.viewerKey && hasNavigation(viewer.bootstrap, profile.capabilities);
   }
   if (confirmed !== null) return confirmed;
   // 旧外壳可能只提供空插槽，此时仍需立即显示本地导航。

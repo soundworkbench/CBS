@@ -1,6 +1,8 @@
 import type { ViewerScope } from '@soundworkbench/workbench-kit/viewer';
-import type { WorkbenchCapabilities } from './access-control';
+import { RD_BLUEPRINT_ROLES, type WorkbenchCapabilities } from './access-control';
 import { GTM_SUB_TAB_LABELS } from './gtm/types';
+
+export { RD_BLUEPRINT_ROLES };
 
 export const INSIGHTS_SUB_TAB_LABELS = {
   issues: '问题洞察',
@@ -53,15 +55,22 @@ export const RD_SHELL_DOMAIN = {
   ],
   settings: [
     { key: 'access', label: '权限与成员', path: '/rd/access', scope: 'workbench', requiredRoles: ['rd_builder', 'admin'] },
-    { key: 'overview', label: '模块说明', path: '/rd/overview', scope: 'workbench' },
+    { key: 'overview', label: '系统蓝图', path: '/rd/overview', scope: 'workbench', requiredRoles: [...RD_BLUEPRINT_ROLES] },
   ],
 } as const;
 
 // 个人权限仅用于当前页面的回退导航及接管核验。
-export function rdSettingsNavigation({ canManageAccess }: Pick<WorkbenchCapabilities, 'canManageAccess'>) {
+export function rdSettingsNavigation({
+  canManageAccess,
+  canViewBlueprint = true,
+}: Pick<WorkbenchCapabilities, 'canManageAccess'> & Partial<Pick<WorkbenchCapabilities, 'canViewBlueprint'>>) {
   return {
     menus: RD_SHELL_DOMAIN.menus,
-    settings: RD_SHELL_DOMAIN.settings.filter(({ key }) => key !== 'access' || canManageAccess === true),
+    settings: RD_SHELL_DOMAIN.settings.filter(({ key }) => {
+      if (key === 'access') return canManageAccess === true;
+      if (key === 'overview') return canViewBlueprint === true;
+      return true;
+    }),
   };
 }
 

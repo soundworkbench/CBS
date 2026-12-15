@@ -33,7 +33,7 @@ describe('研发工作台搜索与导航', () => {
   beforeEach(() => {
     vi.stubGlobal('fetch', vi.fn(async (url: string) => Response.json({
       data: String(url).includes('accessProfileMe')
-        ? { roles: ['rd_member'], standardRoles: ['rd_member'], capabilities: { canManageAccess: false } }
+        ? { roles: ['rd_member'], ...computeWorkbenchCapabilities(['rd_member']) }
         : { items: [], total: 0, avg_readiness_score: 0, total_blocking_count: 0 },
     })));
   });
@@ -204,23 +204,29 @@ describe('研发工作台搜索与导航', () => {
     }
   });
 
-  it.each(['admin', 'rd_builder', 'rd_member'])('yields the entire inset slot only after authorized bootstrap (%s)', async (role) => {
-    const host = mountInset();
-    let finish!: (value: unknown) => void;
-    host.bootstrap.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
-    try {
-      await host.render('7', role);
-      expect(host.bootstrap).toHaveBeenCalledWith({ url: 'workbenchShell:bootstrap', method: 'GET' });
-      expect(host.slot.querySelectorAll('[data-nav-group]')).toHaveLength(4);
-      expect(Boolean(host.slot.querySelector('[data-nav-id="access"]'))).toBe(role !== 'rd_member');
-      await act(async () => finish(responseFor(role)));
-      expect(host.slot.childNodes).toHaveLength(0);
-      expect(document.querySelector('#sideNav, .ops-sidebar-foot, .ops-logo-mark')).toBeNull();
-      expect(host.bootstrap).toHaveBeenCalledOnce();
-    } finally {
-      host.close();
-    }
-  });
+  it.each(['admin', 'rd_builder', 'rd_member', 'rd_viewer', 'member', 'insights_viewer'])(
+    'yields the entire inset slot only after authorized bootstrap (%s)',
+    async (role) => {
+      const host = mountInset();
+      let finish!: (value: unknown) => void;
+      host.bootstrap.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+      try {
+        await host.render('7', role);
+        expect(host.bootstrap).toHaveBeenCalledWith({ url: 'workbenchShell:bootstrap', method: 'GET' });
+        expect(host.slot.querySelectorAll('[data-nav-group]')).toHaveLength(4);
+        const expectedAccess = role === 'admin' || role === 'rd_builder';
+        const expectedOverview = role !== 'member' && role !== 'insights_viewer';
+        expect(Boolean(host.slot.querySelector('[data-nav-id="access"]'))).toBe(expectedAccess);
+        expect(Boolean(host.slot.querySelector('[data-nav-id="overview"]'))).toBe(expectedOverview);
+        await act(async () => finish(responseFor(role)));
+        expect(host.slot.childNodes).toHaveLength(0);
+        expect(document.querySelector('#sideNav, .ops-sidebar-foot, .ops-logo-mark')).toBeNull();
+        expect(host.bootstrap).toHaveBeenCalledOnce();
+      } finally {
+        host.close();
+      }
+    },
+  );
 
   it('keeps authorized fallback on missing settings, missing children, rejected or stale bootstrap', async () => {
     const host = mountInset();
@@ -402,10 +408,14 @@ describe('研发工作台搜索与导航', () => {
         if (item.insightsSubTab) expect(route.queryParams?.tab).toBe(item.insightsSubTab);
       });
     }
-    for (const canManageAccess of [false, true]) {
-      const { menus, settings } = rdSettingsNavigation({ canManageAccess });
+    for (const [canManageAccess, canViewBlueprint, expectedKeys] of [
+      [false, false, []],
+      [false, true, ['overview']],
+      [true, true, ['access', 'overview']],
+    ] as const) {
+      const { menus, settings } = rdSettingsNavigation({ canManageAccess, canViewBlueprint });
       expect(menus.map(({ key }) => key)).toEqual(['insights', 'ipd', 'gtm', 'plm']);
-      expect(settings.map(({ key }) => key)).toEqual(canManageAccess ? ['access', 'overview'] : ['overview']);
+      expect(settings.map(({ key }) => key)).toEqual([...expectedKeys]);
       const entries = [...menus, ...menus.flatMap((menu) => menu.children), ...settings];
       for (const { key, path } of entries) {
         expect(key).toMatch(/^[a-z][a-z0-9-]{0,47}$/);
@@ -422,6 +432,14 @@ describe('研发工作台搜索与导航', () => {
         ]) expect(readInitialRoute(undefined, loc).nav).toBe(key);
       }
     }
+    // Backward compatibility when canViewBlueprint is omitted
+    expect(rdSettingsNavigation({ canManageAccess: false }).settings.map(({ key, label }) => [key, label])).toEqual([
+      ['overview', '系统蓝图'],
+    ]);
+    expect(rdSettingsNavigation({ canManageAccess: true }).settings.map(({ key, label }) => [key, label])).toEqual([
+      ['access', '权限与成员'],
+      ['overview', '系统蓝图'],
+    ]);
   });
 
   it('filters governance routes by current capability without losing open groups', async () => {
@@ -440,11 +458,14 @@ describe('研发工作台搜索与导航', () => {
       act(() => access.click());
       expect(select).toHaveBeenCalledWith('access');
       act(() => host.querySelector<HTMLButtonElement>('[data-nav-group="insights"]')!.click());
-      for (const role of ['pmo', 'rd_member', 'rd_builder']) {
+      for (const role of ['pmo', 'rd_member', 'rd_viewer', 'rd_builder', 'member', 'insights_viewer']) {
         await render(role);
-        const links = governanceItems({ canManageAccess: role === 'rd_builder' });
-        expect(links.map(({ path }) => path)).toEqual(role === 'rd_builder'
-          ? ['/rd/access', '/rd/overview'] : ['/rd/overview']);
+        const canManageAccess = role === 'rd_builder';
+        const canViewBlueprint = role !== 'member' && role !== 'insights_viewer';
+        const links = governanceItems({ canManageAccess, canViewBlueprint });
+        expect(links.map(({ path }) => path)).toEqual(
+          canManageAccess ? ['/rd/access', '/rd/overview'] : canViewBlueprint ? ['/rd/overview'] : [],
+        );
         expect([...host.querySelectorAll<HTMLElement>('.ops-sidebar-foot [data-nav-id]')].map((btn) => btn.dataset.navId))
           .toEqual(links.map(({ path }) => readInitialRoute(undefined, { pathname: path, hash: '' }).nav));
         expect(host.querySelectorAll('[data-nav-group][aria-expanded="true"]')).toHaveLength(2);
@@ -477,6 +498,55 @@ describe('研发工作台搜索与导航', () => {
     } finally {
       act(() => root.unmount());
       host.remove();
+    }
+  });
+
+  it('renders full-viewport 系统蓝图 iframe and explicit return button in inset mode that navigates back to /rd/ipd/projects', async () => {
+    expect(SCOPED_PLUGIN_OVERRIDES_CSS).toContain('.rd-blueprint-frame');
+    expect(SCOPED_PLUGIN_OVERRIDES_CSS).toContain('min-height: calc(100vh - 140px)');
+    expect(SCOPED_PLUGIN_OVERRIDES_CSS).toContain('border: 0;');
+
+    const prevPath = window.location.pathname + window.location.search + window.location.hash;
+    window.history.replaceState(null, '', '/rd/overview');
+    const shell = document.body.appendChild(document.createElement('div'));
+    shell.className = 'sw-shell-root sw-shell-inset';
+    const sidebar = shell.appendChild(document.createElement('aside'));
+    sidebar.className = 'sw-inset-sidebar';
+    const slot = sidebar.appendChild(document.createElement('div'));
+    slot.id = 'sw-inset-sidebar-slot';
+    const root = createRoot(shell.appendChild(document.createElement('div')));
+    hostContext.userId = '19';
+    hostContext.client = {
+      request: vi.fn(async (config: { url: string }) => {
+        if (config.url === 'workbenchShell:bootstrap') return responseFor('rd_member');
+        if (config.url === 'auth:check') return { data: { data: { id: '19', roles: ['rd_member'] } } };
+        if (config.url === 'rdWorkbench:systemOverview') {
+          return { data: { data: { html: '<main><h1>系统蓝图</h1></main>' } } };
+        }
+        if (config.url === 'rdWorkbench:snapshot') {
+          return { data: { data: { projects: [], workflows: {}, roadmap: [], today: '2026-01-01' } } };
+        }
+        if (config.url === 'rdWorkbench:planningBundle') {
+          return { data: { data: { lines: [], products: [] } } };
+        }
+        return { data: { data: { userId: '19', roles: ['rd_member'], ...computeWorkbenchCapabilities(['rd_member']) } } };
+      }),
+    };
+    try {
+      await act(async () => root.render(<RdWorkbenchApp />));
+      await vi.waitFor(() => {
+        expect(shell.querySelector('iframe.rd-blueprint-frame')).not.toBeNull();
+      });
+      expect(shell.querySelector('h1')?.textContent).toBe('系统蓝图');
+      const backBtn = shell.querySelector<HTMLButtonElement>('button[data-action="blueprint-back"]')!;
+      expect(backBtn).not.toBeNull();
+      expect(backBtn.textContent?.trim()).toBe('← 返回研发工作台');
+      await act(async () => backBtn.click());
+      expect(window.location.pathname).toBe('/rd/ipd/projects');
+    } finally {
+      act(() => root.unmount());
+      shell.remove();
+      window.history.replaceState(null, '', prevPath);
     }
   });
 });

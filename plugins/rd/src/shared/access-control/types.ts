@@ -9,6 +9,19 @@ export const STANDARD_WORKBENCH_ROLES = [
 
 export type StandardWorkbenchRole = (typeof STANDARD_WORKBENCH_ROLES)[number];
 
+export const RD_BLUEPRINT_ROLES = [
+  'root',
+  'admin',
+  'rd_builder',
+  'rd_pmo',
+  'plm_admin',
+  'doc_control',
+  'rd_member',
+  'rd_viewer',
+] as const;
+
+export type RdBlueprintRole = (typeof RD_BLUEPRINT_ROLES)[number];
+
 export const FORBIDDEN_PRIVILEGED_ROLES = ['root', 'admin'] as const;
 
 export const LEGACY_ROLE_ALIASES: Readonly<Record<string, StandardWorkbenchRole>> = {
@@ -244,6 +257,7 @@ export const ROLE_PERMISSION_MATRIX: readonly RolePermissionMatrixRow[] = [
 
 export interface WorkbenchCapabilities {
   canManageAccess: boolean;
+  canViewBlueprint: boolean;
   canFreezeBaseline: boolean;
   canManageCapacity: boolean;
   canManageTrl: boolean;
@@ -256,6 +270,7 @@ export interface WorkbenchCapabilities {
 
 export const DEFAULT_READONLY_CAPABILITIES: Readonly<WorkbenchCapabilities> = Object.freeze({
   canManageAccess: false,
+  canViewBlueprint: false,
   canFreezeBaseline: false,
   canManageCapacity: false,
   canManageTrl: false,
@@ -313,6 +328,18 @@ const PRIMARY_ROLE_PRIORITY: readonly PrimaryWorkbenchRole[] = [
   'rd_viewer',
 ];
 
+export function hasBlueprintReadRole(rawRoles: readonly string[]): boolean {
+  for (const r of rawRoles) {
+    const trimmed = String(r ?? '').trim();
+    if (!trimmed) continue;
+    const lower = trimmed.toLowerCase();
+    if ((RD_BLUEPRINT_ROLES as readonly string[]).includes(lower)) return true;
+    const std = normalizeStandardRole(trimmed);
+    if (std && (RD_BLUEPRINT_ROLES as readonly string[]).includes(std)) return true;
+  }
+  return false;
+}
+
 export function computeWorkbenchCapabilities(rawRoles: readonly string[]): {
   standardRoles: StandardWorkbenchRole[];
   primaryRole: PrimaryWorkbenchRole;
@@ -336,9 +363,13 @@ export function computeWorkbenchCapabilities(rawRoles: readonly string[]): {
   const isPlmAdmin = stdSet.has('plm_admin');
   const isDocControl = stdSet.has('doc_control');
   const isMember = stdSet.has('rd_member');
+  const canViewBlueprint = RD_BLUEPRINT_ROLES.some(
+    (role) => rawSet.has(role) || stdSet.has(role as StandardWorkbenchRole),
+  );
 
   const capabilities: WorkbenchCapabilities = {
     canManageAccess: isAdmin,
+    canViewBlueprint,
     canFreezeBaseline: isAdmin || isPmo,
     canManageCapacity: isAdmin || isPmo,
     canManageTrl: isAdmin || isPmo || isPlmAdmin,

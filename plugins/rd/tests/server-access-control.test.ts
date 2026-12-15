@@ -198,6 +198,7 @@ describe('Access Control auth, RBAC fail-closed & capabilities', () => {
     expect((pmoCtx.body as any).data.primaryRole).toBe('rd_pmo');
     expect((pmoCtx.body as any).data.capabilities).toEqual({
       canManageAccess: false,
+      canViewBlueprint: true,
       canFreezeBaseline: true,
       canManageCapacity: true,
       canManageTrl: true,
@@ -222,10 +223,12 @@ describe('Access Control auth, RBAC fail-closed & capabilities', () => {
     expect((docCtx.body as any).data.capabilities.canManageDocTemplates).toBe(true);
     expect((docCtx.body as any).data.capabilities.canWriteWorkbench).toBe(true);
 
-    // `rd_viewer` is strictly read-only
+    // `rd_viewer` is strictly read-only but retains independent blueprint view capability
     const viewerCtx = makeCtx(db, { user: { id: 6, username: 'observer' } });
     await actions.accessProfileMe(viewerCtx, async () => {});
     expect((viewerCtx.body as any).data.capabilities.canWriteWorkbench).toBe(false);
+    expect((viewerCtx.body as any).data.capabilities.canManageAccess).toBe(false);
+    expect((viewerCtx.body as any).data.capabilities.canViewBlueprint).toBe(true);
 
     // Legitimate X-Role narrowing (`rd_builder` narrows to `rd_viewer`)
     const narrowedCtx = makeCtx(db, {
@@ -236,6 +239,35 @@ describe('Access Control auth, RBAC fail-closed & capabilities', () => {
     expect((narrowedCtx.body as any).data.roles).toEqual(['rd_viewer']);
     expect((narrowedCtx.body as any).data.isAdmin).toBe(false);
     expect((narrowedCtx.body as any).data.capabilities.canManageAccess).toBe(false);
+    expect((narrowedCtx.body as any).data.capabilities.canViewBlueprint).toBe(true);
+  });
+
+  it('decouples canViewBlueprint from canManageAccess and denies non-blueprint roles', async () => {
+    const { db } = createMockAccessDb({
+      users: [
+        { id: 10, username: 'root_user' },
+        { id: 11, username: 'member_only' },
+        { id: 12, username: 'insights_only' },
+      ],
+      rolesUsers: [
+        { userId: 10, roleName: 'root' },
+        { userId: 11, roleName: 'member' },
+        { userId: 12, roleName: 'insights_viewer' },
+      ],
+    });
+    const actions = createAccessControlActions(db);
+
+    const rootCtx = makeCtx(db, { user: { id: 10, username: 'root_user' } });
+    await actions.accessProfileMe(rootCtx, async () => {});
+    expect((rootCtx.body as any).data.capabilities.canManageAccess).toBe(false);
+    expect((rootCtx.body as any).data.capabilities.canViewBlueprint).toBe(true);
+
+    for (const [id, username] of [[11, 'member_only'], [12, 'insights_only']] as const) {
+      const deniedCtx = makeCtx(db, { user: { id, username } });
+      await actions.accessProfileMe(deniedCtx, async () => {});
+      expect((deniedCtx.body as any).data.capabilities.canManageAccess).toBe(false);
+      expect((deniedCtx.body as any).data.capabilities.canViewBlueprint).toBe(false);
+    }
   });
 });
 

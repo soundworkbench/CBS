@@ -1,9 +1,11 @@
 import { readSunsetState } from './wave4-readiness/sunset-controls';
-import { computeWorkbenchCapabilities } from '../shared/access-control';
+import { computeWorkbenchCapabilities, hasBlueprintReadRole } from '../shared/access-control';
 import { SnapshotCache } from './snapshot-cache';
 import { catalogActions } from './part-selector/catalog';
 import { Plugin, type ActionHandler } from '@nocobase/server';
+import { resolveTrustedAccessActor } from './access-control/auth-resolver';
 import { ensureAccessControlTables } from './access-control/collections';
+import { AccessControlError } from './access-control/errors';
 import { ensureInsightActionsTables } from './insight-actions/collections';
 import { ensureGtmTables } from './gtm/ddl';
 import { ensurePartSelectorSchema } from './part-selector/ddl';
@@ -284,10 +286,21 @@ export class PluginRdWorkbenchServer extends Plugin {
         },
 
         systemOverview: async (ctx, next) => {
-          if (!ctx.state?.currentUser?.id || ctx.state.currentUser.isGuest) {
-            sendError(ctx, 401, 'UNAUTHORIZED', '请先登录');
-          } else {
-            sendJson(ctx, { html: '<main><h1>模块说明</h1><p>IPD · PLM · GTM</p></main>' });
+          try {
+            const actor = await resolveTrustedAccessActor(ctx, this.db);
+            const hasBlueprintRole =
+              actor.rolesVerifiedFromDb && hasBlueprintReadRole(actor.effectiveRoles);
+            if (!hasBlueprintRole) {
+              sendError(ctx, 403, 'FORBIDDEN_BLUEPRINT_ROLE', '当前角色无权查看系统蓝图');
+            } else {
+              sendJson(ctx, { html: '<main><h1>系统蓝图</h1><p>IPD · PLM · GTM</p></main>' }, 200);
+            }
+          } catch (err) {
+            if (err instanceof AccessControlError) {
+              sendError(ctx, err.status, err.code, err.message, err.details);
+            } else {
+              handleActionError(ctx, err);
+            }
           }
           await next();
         },
