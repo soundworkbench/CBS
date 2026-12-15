@@ -788,6 +788,7 @@ describe('Actions Fail-Closed DB Auth & Safe Author Resolution', () => {
     db._rows('rolesUsers').push(
       { userId: 501, roleName: 'rd_viewer' },
       { userId: 502, roleName: 'rd_member' },
+      { userId: 503, roleName: 'rd_pmo' },
     );
     const actions = createCollabOpsActions({ db } as any, { env: {} });
 
@@ -803,10 +804,20 @@ describe('Actions Fail-Closed DB Auth & Safe Author Resolution', () => {
     expect(forgedCtx.status).toBe(403);
     expect(forgedCtx.body.code).toBe('FORBIDDEN');
 
-    // Authorized rd_member triggers scan (defaults to dryRun)
-    const allowedScanCtx = makeActionCtx({
+    // Ordinary rd_member is denied 403 on governance escalation scan
+    const memberDeniedCtx = makeActionCtx({
       db,
       user: { id: 502, nickname: '硬件工程师' },
+      body: {},
+    });
+    await actions.escalationScanRun(memberDeniedCtx as any, async () => {});
+    expect(memberDeniedCtx.status).toBe(403);
+    expect(memberDeniedCtx.body.code).toBe('FORBIDDEN');
+
+    // Authorized rd_pmo triggers scan (defaults to dryRun)
+    const allowedScanCtx = makeActionCtx({
+      db,
+      user: { id: 503, nickname: 'PMO治理专员' },
       body: {},
     });
     await actions.escalationScanRun(allowedScanCtx as any, async () => {});

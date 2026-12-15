@@ -21,7 +21,7 @@ export class CollabOpsError extends Error {
 }
 
 export const COLLAB_SCAN_ALLOWED_ROLES = [
-  'rd_member',
+  'rd_pmo',
   'rd_builder',
   'admin',
   'root',

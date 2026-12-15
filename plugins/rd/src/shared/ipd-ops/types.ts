@@ -47,6 +47,15 @@ export interface IpdTaskRecord {
   plannedStart: string | null;
   plannedEnd: string | null;
   actualEnd: string | null;
+  estimatedHours?: number | null;
+  loggedHours?: number | null;
+  assigneeUserId?: string | null;
+  requirementId?: string | null;
+  sourceSystem?: 'native' | 'meegle';
+  externalWorkItemId?: string | null;
+  externalParentWorkItemId?: string | null;
+  externalItemType?: string | null;
+  syncedAt?: string | null;
   lockVersion: number;
   createdAt: string;
   updatedAt: string;
@@ -157,6 +166,11 @@ export interface IpdTaskListFilter {
   taskType?: IpdTaskType | 'ALL';
   priority?: IpdTaskPriority | 'ALL';
   status?: IpdTaskStatus | 'ALL';
+  assigneeUserId?: string;
+  mine?: boolean;
+  requirementId?: string;
+  sourceSystem?: 'native' | 'meegle' | 'ALL';
+  externalItemType?: string;
   q?: string;
 }
 
@@ -219,6 +233,10 @@ export interface IpdIssueRecord {
   status: IpdIssueStatus;
   ownerName: string;
   linkedEcrNo: string | null;
+  sourceSystem?: 'native' | 'meegle';
+  externalWorkItemId?: string | null;
+  externalItemType?: string | null;
+  syncedAt?: string | null;
   lockVersion: number;
   createdAt: string;
   updatedAt: string;
@@ -310,7 +328,10 @@ export const IpdIssueEscalateEcrSchema = z
 export type IpdIssueEscalateEcrInput = z.input<typeof IpdIssueEscalateEcrSchema>;
 
 export interface IpdIssueListFilter {
-  sourceType?: IpdIssueSourceType | 'ALL';
+  sourceType?: IpdIssueSourceType | 'rd_issue' | 'ALL';
+  excludeRisk?: boolean;
+  sourceSystem?: 'native' | 'meegle' | 'ALL';
+  externalItemType?: string;
   severity?: IpdIssueSeverity | 'ALL';
   status?: IpdIssueStatus | 'ALL';
   projectId?: string;
@@ -374,6 +395,8 @@ export interface IpdTimesheetRecord {
   totalHours: number;
   summary: string;
   submittedByUserId: string;
+  taskId?: number | null;
+  taskCode?: string | null;
   lockVersion: number;
   createdAt: string;
   updatedAt: string;

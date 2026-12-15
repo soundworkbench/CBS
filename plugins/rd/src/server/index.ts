@@ -187,3 +187,20 @@ export {
 } from './plm-p2p3-service';
 export { publishDrawingBatch } from './drawing-pkg/file-batch';
 export { retireFixtures } from './plm/retire-fixtures';
+export {
+  ensureIpdOpsWave2aSchema,
+  IPD_OPS_WAVE2A_DDL_STATEMENTS,
+  listIpdRequirements,
+  createIpdRequirement,
+  updateIpdRequirement,
+  deleteIpdRequirement,
+  listIpdRisks,
+  createIpdRisk,
+  updateIpdRisk,
+  deleteIpdRisk,
+  listIpdReviewFlows,
+  listIpdReviewCriteria,
+  getIpdScheduleWeeklyLoad,
+  syncMeegleWorkItemsToDb,
+  scanWorkItemsSyncPii,
+} from './ipd-ops';

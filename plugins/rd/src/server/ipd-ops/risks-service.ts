@@ -1,0 +1,354 @@
+import type { Database } from '@nocobase/database';
+import {
+  IPD_RISK_LEVELS,
+  IPD_RISK_STATUSES,
+  IPD_SOURCE_SYSTEMS,
+  IpdRiskCreateSchema,
+  IpdRiskUpdateSchema,
+  type IpdRiskFacets,
+  type IpdRiskLevel,
+  type IpdRiskListFilter,
+  type IpdRiskListResponse,
+  type IpdRiskRecord,
+  type IpdRiskStatus,
+  type IpdSourceSystem,
+} from '../../shared/ipd-ops/wave2a';
+import type { WorkbenchActor } from '../auth-helpers';
+import {
+  IpdOpsServiceError,
+  isUniqueConstraintError,
+  nextSeqNumber,
+  runInIpdOpsTransaction,
+  toIso,
+  toPlain,
+} from './errors';
+import { assertZeroPiiWorkItemPayload } from './pii-check';
+
+function getRisksModel(db: Database) {
+  const col = db.getCollection('rd_ipd_risks');
+  if (!col?.model) {
+    throw new IpdOpsServiceError('IPD_RISKS_COLLECTION_MISSING', 500, 'rd_ipd_risks 数据表尚未注册');
+  }
+  return col.model;
+}
+
+export function mapRiskRow(raw: Record<string, any>): IpdRiskRecord {
+  return {
+    id: Number(raw.id ?? 0),
+    riskCode: String(raw.risk_code ?? ''),
+    projectId: raw.project_id ? String(raw.project_id) : null,
+    title: String(raw.title ?? ''),
+    description: String(raw.description ?? ''),
+    riskLevel: (raw.risk_level || 'medium') as IpdRiskLevel,
+    mitigationPlan: String(raw.mitigation_plan ?? ''),
+    ownerName: String(raw.owner_name ?? ''),
+    dueDate: raw.due_date ? String(raw.due_date) : null,
+    status: (raw.status || 'monitoring') as IpdRiskStatus,
+    sourceSystem: (raw.source_system === 'meegle' ? 'meegle' : 'native') as IpdSourceSystem,
+    externalWorkItemId: raw.external_work_item_id ? String(raw.external_work_item_id) : null,
+    externalItemType: raw.external_item_type ? String(raw.external_item_type) : null,
+    lockVersion: Number(raw.lock_version ?? 1),
+    syncedAt: raw.synced_at ? toIso(raw.synced_at) : null,
+    createdAt: toIso(raw.createdAt ?? raw.created_at),
+    updatedAt: toIso(raw.updatedAt ?? raw.updated_at),
+  };
+}
+
+function createZeroFacets(): IpdRiskFacets {
+  const byLevel = {} as Record<IpdRiskLevel, number>;
+  for (const v of IPD_RISK_LEVELS) byLevel[v] = 0;
+  const byStatus = {} as Record<IpdRiskStatus, number>;
+  for (const v of IPD_RISK_STATUSES) byStatus[v] = 0;
+  const bySourceSystem = {} as Record<IpdSourceSystem, number>;
+  for (const v of IPD_SOURCE_SYSTEMS) bySourceSystem[v] = 0;
+  return { byLevel, byStatus, bySourceSystem };
+}
+
+export async function listIpdRisks(
+  db: Database,
+  filter: IpdRiskListFilter = {},
+): Promise<IpdRiskListResponse> {
+  const col = db.getCollection('rd_ipd_risks');
+  const rows = col ? await col.model.findAll({ order: [['id', 'DESC']] }) : [];
+  const all = rows.map((r: any) => mapRiskRow(toPlain(r)));
+
+  const riskLevel = (filter.riskLevel ?? '').trim();
+  const status = (filter.status ?? '').trim();
+  const projectId = (filter.projectId ?? '').trim();
+  const sourceSystem = (filter.sourceSystem ?? '').trim();
+  const keyword = (filter.search ?? filter.q ?? '').trim().toLowerCase();
+
+  const baseScoped = all.filter((item) => {
+    if (projectId && item.projectId !== projectId) return false;
+    if (keyword) {
+      const hit =
+        item.riskCode.toLowerCase().includes(keyword) ||
+        item.title.toLowerCase().includes(keyword) ||
+        item.description.toLowerCase().includes(keyword) ||
+        item.mitigationPlan.toLowerCase().includes(keyword) ||
+        item.ownerName.toLowerCase().includes(keyword) ||
+        (item.projectId ?? '').toLowerCase().includes(keyword);
+      if (!hit) return false;
+    }
+    return true;
+  });
+
+  const facets = createZeroFacets();
+  for (const item of baseScoped) {
+    if (item.riskLevel in facets.byLevel) facets.byLevel[item.riskLevel] += 1;
+    if (item.status in facets.byStatus) facets.byStatus[item.status] += 1;
+    if (item.sourceSystem in facets.bySourceSystem) facets.bySourceSystem[item.sourceSystem] += 1;
+  }
+
+  const items = baseScoped.filter((item) => {
+    if (riskLevel && riskLevel !== 'ALL' && item.riskLevel !== riskLevel) return false;
+    if (status && status !== 'ALL' && item.status !== status) return false;
+    if (sourceSystem && sourceSystem !== 'ALL' && item.sourceSystem !== sourceSystem) return false;
+    return true;
+  });
+
+  const openCount = items.filter((r) => r.status !== 'closed').length;
+  const highRiskCount = items.filter((r) => r.status !== 'closed' && r.riskLevel === 'high').length;
+
+  return {
+    total: items.length,
+    openCount,
+    highRiskCount,
+    facets,
+    items,
+  };
+}
+
+export async function createIpdRisk(
+  db: Database,
+  input: unknown,
+  actor: WorkbenchActor,
+  nowMs = Date.now(),
+): Promise<IpdRiskRecord> {
+  assertZeroPiiWorkItemPayload(input, '项目风险');
+
+  const parsed = IpdRiskCreateSchema.safeParse(input);
+  if (!parsed.success) {
+    throw new IpdOpsServiceError('INVALID_IPD_RISK', 400, '项目风险参数校验失败', {
+      issues: parsed.error.issues.slice(0, 8),
+    });
+  }
+  const data = parsed.data;
+  const model = getRisksModel(db);
+  const year = new Date(nowMs).toISOString().slice(0, 4);
+
+  for (let attempt = 0; attempt < 3; attempt++) {
+    let lastCode = data.riskCode ?? '';
+    try {
+      return await runInIpdOpsTransaction(db, 'rd_ipd_risks:create', async (transaction) => {
+        const txOpts = transaction ? { transaction } : {};
+        const existingRows = (await model.findAll(txOpts)).map((r: any) => mapRiskRow(toPlain(r)));
+
+        const riskCode =
+          data.riskCode ??
+          `RSK-${year}-${String(
+            nextSeqNumber(
+              existingRows.map((r) => r.riskCode),
+              /^RSK-\d{4}-(\d+)$/,
+            ),
+          ).padStart(3, '0')}`;
+        lastCode = riskCode;
+
+        if (existingRows.some((r) => r.riskCode === riskCode)) {
+          throw new IpdOpsServiceError('DUPLICATE_RISK_CODE', 409, `风险编号已存在：${riskCode}`, {
+            riskCode,
+          });
+        }
+
+        const now = new Date(nowMs);
+        const created = await model.create(
+          {
+            risk_code: riskCode,
+            project_id: data.projectId ?? null,
+            title: data.title,
+            description: data.description,
+            risk_level: data.riskLevel,
+            mitigation_plan: data.mitigationPlan,
+            owner_name: data.ownerName?.trim() || actor.name,
+            due_date: data.dueDate ?? null,
+            status: data.status,
+            source_system: 'native',
+            external_work_item_id: null,
+            external_item_type: null,
+            lock_version: 1,
+            synced_at: null,
+            created_at: now,
+            updated_at: now,
+          },
+          txOpts,
+        );
+        return mapRiskRow(toPlain(created));
+      });
+    } catch (err) {
+      const isConflict =
+        isUniqueConstraintError(err) ||
+        (err instanceof IpdOpsServiceError && err.code === 'DUPLICATE_RISK_CODE');
+      if (!data.riskCode && isConflict && attempt < 2) {
+        continue;
+      }
+      if (isUniqueConstraintError(err)) {
+        throw new IpdOpsServiceError('DUPLICATE_RISK_CODE', 409, `风险编号已存在：${lastCode}`, {
+          riskCode: lastCode,
+        });
+      }
+      throw err;
+    }
+  }
+
+  throw new IpdOpsServiceError('DUPLICATE_RISK_CODE', 409, '风险编号分配冲突，请重试');
+}
+
+export async function updateIpdRisk(
+  db: Database,
+  id: number,
+  input: unknown,
+  _actor: WorkbenchActor,
+  nowMs = Date.now(),
+): Promise<IpdRiskRecord> {
+  if (!Number.isInteger(id) || id <= 0) {
+    throw new IpdOpsServiceError('INVALID_RISK_ID', 400, '风险 ID 无效');
+  }
+  assertZeroPiiWorkItemPayload(input, '项目风险');
+
+  const parsed = IpdRiskUpdateSchema.safeParse(input);
+  if (!parsed.success) {
+    throw new IpdOpsServiceError('INVALID_IPD_RISK_UPDATE', 400, '更新项目风险参数无效', {
+      issues: parsed.error.issues.slice(0, 8),
+    });
+  }
+  const data = parsed.data;
+  const model = getRisksModel(db);
+
+  return runInIpdOpsTransaction(db, `rd_ipd_risks:${id}`, async (transaction) => {
+    const txOpts = transaction ? { transaction } : {};
+    const row = await model.findOne({ where: { id }, ...txOpts });
+    if (!row) {
+      throw new IpdOpsServiceError('RISK_NOT_FOUND', 404, `未找到项目风险 #${id}`);
+    }
+    const existing = mapRiskRow(toPlain(row));
+
+    if (existing.sourceSystem === 'meegle') {
+      throw new IpdOpsServiceError(
+        'MEEGLE_RECORD_READONLY',
+        409,
+        `风险 ${existing.riskCode} 来自飞书项目只读同步，禁止直接修改`,
+        { riskId: id, riskCode: existing.riskCode, sourceSystem: existing.sourceSystem },
+      );
+    }
+
+    if (existing.lockVersion !== data.lockVersion) {
+      throw new IpdOpsServiceError(
+        'VERSION_CONFLICT',
+        409,
+        `风险 ${existing.riskCode} 已被其他成员更新（当前版本 v${existing.lockVersion}，提交版本 v${data.lockVersion}），请刷新后重试`,
+        {
+          riskId: id,
+          riskCode: existing.riskCode,
+          currentLockVersion: existing.lockVersion,
+          expectedLockVersion: data.lockVersion,
+        },
+      );
+    }
+
+    const now = new Date(nowMs);
+    const updates = {
+      project_id: data.projectId !== undefined ? data.projectId : existing.projectId,
+      title: data.title ?? existing.title,
+      description: data.description ?? existing.description,
+      risk_level: data.riskLevel ?? existing.riskLevel,
+      mitigation_plan: data.mitigationPlan ?? existing.mitigationPlan,
+      owner_name: data.ownerName ?? existing.ownerName,
+      due_date: data.dueDate !== undefined ? data.dueDate : existing.dueDate,
+      status: data.status ?? existing.status,
+      lock_version: existing.lockVersion + 1,
+      updated_at: now,
+    };
+
+    const updateRes = await model.update(updates, {
+      where: { id, lock_version: data.lockVersion },
+      ...txOpts,
+    });
+    const affected = Array.isArray(updateRes) ? Number(updateRes[0]) : Number(updateRes ?? 0);
+    if (affected === 0) {
+      throw new IpdOpsServiceError(
+        'VERSION_CONFLICT',
+        409,
+        `风险 ${existing.riskCode} 发生并发更新冲突，请刷新后重试`,
+        { riskId: id, expectedLockVersion: data.lockVersion },
+      );
+    }
+
+    const refreshed = await model.findOne({ where: { id }, ...txOpts });
+    return refreshed
+      ? mapRiskRow(toPlain(refreshed))
+      : mapRiskRow({ ...toPlain(row), ...updates });
+  });
+}
+
+export async function deleteIpdRisk(
+  db: Database,
+  id: number,
+  options: { expectedLockVersion?: number } = {},
+): Promise<{ deletedId: number }> {
+  if (!Number.isInteger(id) || id <= 0) {
+    throw new IpdOpsServiceError('INVALID_RISK_ID', 400, '风险 ID 无效');
+  }
+  const model = getRisksModel(db);
+
+  return runInIpdOpsTransaction(db, `rd_ipd_risks:${id}`, async (transaction) => {
+    const txOpts = transaction ? { transaction } : {};
+    const row = await model.findOne({ where: { id }, ...txOpts });
+    if (!row) {
+      throw new IpdOpsServiceError('RISK_NOT_FOUND', 404, `未找到项目风险 #${id}`);
+    }
+    const existing = mapRiskRow(toPlain(row));
+
+    if (existing.sourceSystem === 'meegle') {
+      throw new IpdOpsServiceError(
+        'MEEGLE_RECORD_READONLY',
+        409,
+        `风险 ${existing.riskCode} 来自飞书项目只读同步，禁止删除`,
+        { riskId: id, riskCode: existing.riskCode, sourceSystem: existing.sourceSystem },
+      );
+    }
+
+    if (
+      options.expectedLockVersion !== undefined &&
+      existing.lockVersion !== options.expectedLockVersion
+    ) {
+      throw new IpdOpsServiceError(
+        'VERSION_CONFLICT',
+        409,
+        `风险 ${existing.riskCode} 版本已变更（当前 v${existing.lockVersion}），请刷新后再删除`,
+        {
+          riskId: id,
+          currentLockVersion: existing.lockVersion,
+          expectedLockVersion: options.expectedLockVersion,
+        },
+      );
+    }
+
+    const destroyWhere: Record<string, unknown> = {
+      id,
+      source_system: 'native',
+    };
+    if (options.expectedLockVersion !== undefined) {
+      destroyWhere.lock_version = options.expectedLockVersion;
+    }
+    const deletedCount = await model.destroy({ where: destroyWhere, ...txOpts });
+    if (Number(deletedCount ?? 0) === 0) {
+      throw new IpdOpsServiceError(
+        'VERSION_CONFLICT',
+        409,
+        `风险 ${existing.riskCode} 发生并发变更冲突，请刷新后再删除`,
+        { riskId: id, expectedLockVersion: options.expectedLockVersion },
+      );
+    }
+    return { deletedId: id };
+  });
+}

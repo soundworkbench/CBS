@@ -18,7 +18,13 @@ import rdPlmRequirements from './rd_plm_requirements';
 import rdPlmFileMarkups from './rd_plm_file_markups';
 import rdInsightsIssues from './rd_insights_issues';
 import { IPD_COLLECTION_NAMES, IPD_COLLECTIONS } from '../ipd/collections';
-import { IPD_OPS_COLLECTION_NAMES, IPD_OPS_COLLECTIONS } from '../ipd-ops/collections';
+import {
+  IPD_OPS_COLLECTION_NAMES,
+  IPD_OPS_COLLECTIONS,
+  IPD_OPS_RESTRICTED_REST_COLLECTION_NAMES,
+  IPD_OPS_WAVE2A_COLLECTION_NAMES,
+  IPD_OPS_WAVE2A_COLLECTIONS,
+} from '../ipd-ops/collections';
 import { DRAWING_PKG_COLLECTION_NAMES, DRAWING_PKG_COLLECTIONS } from '../drawing-pkg/collections';
 import { PART_MASTER_COLLECTION_NAMES, PART_MASTER_COLLECTIONS } from '../part-master/schema';
 import { DRAFT_EBOM_COLLECTION_NAMES, DRAFT_EBOM_COLLECTIONS } from '../draft-ebom/collections';
@@ -164,7 +170,11 @@ export const RD_WORKBENCH_COLLECTIONS = [
   // 26 Wave 3C + Wave 4 + Wave 4B native collections (47 + 26 = 73 total)
   ...WAVE4_COLLECTIONS,
   ...V2272_COLLECTIONS,
+  // 2 Wave 2A IPD-8 collections (Requirements, Risks)
+  ...IPD_OPS_WAVE2A_COLLECTIONS,
 ] as const;
+
+export { IPD_OPS_WAVE2A_COLLECTION_NAMES };
 
 export const RD_WORKBENCH_COLLECTION_NAMES = RD_WORKBENCH_COLLECTIONS.map((c) => c.name);
 
@@ -181,7 +191,7 @@ export const RD_WORKBENCH_COLLECTION_NAMES = RD_WORKBENCH_COLLECTIONS.map((c) =>
  */
 export const RESTRICTED_REST_COLLECTION_NAMES: readonly string[] = Array.from(
   new Set<string>([
-    'rd_ipd_timesheets',
+    ...IPD_OPS_RESTRICTED_REST_COLLECTION_NAMES,
     'rd_saved_views',
     'rd_approval_delegations',
     'rd_feishu_approval_cards',

@@ -1,4 +1,13 @@
 import { defineCollection } from '@nocobase/database';
+export {
+  rdIpdRequirementsCollection,
+  rdIpdRisksCollection,
+  IPD_OPS_WAVE2A_COLLECTIONS,
+  IPD_OPS_WAVE2A_COLLECTION_NAMES,
+  IPD_OPS_RESTRICTED_REST_COLLECTION_NAMES,
+  IPD_OPS_WAVE2A_DDL_STATEMENTS,
+  ensureIpdOpsWave2aSchema,
+} from './wave2a-collections';
 
 export const rdIpdTasksCollection = defineCollection({
   name: 'rd_ipd_tasks',
@@ -10,6 +19,10 @@ export const rdIpdTasksCollection = defineCollection({
     { fields: ['parent_task_id'] },
     { fields: ['project_id', 'status'] },
     { fields: ['priority'] },
+    { name: 'uq_rd_ipd_task_src_ext', fields: ['source_system', 'external_work_item_id'], unique: true },
+    { name: 'idx_rd_ipd_task_ext_par', fields: ['source_system', 'external_parent_work_item_id'] },
+    { name: 'idx_rd_ipd_task_assignee', fields: ['assignee_user_id'] },
+    { name: 'idx_rd_ipd_task_req_id', fields: ['requirement_id'] },
   ],
   fields: [
     {
@@ -141,6 +154,78 @@ export const rdIpdTasksCollection = defineCollection({
       uiSchema: { type: 'string', title: '实际完成日期', 'x-component': 'Input' },
     },
     {
+      type: 'float',
+      name: 'estimated_hours',
+      allowNull: true,
+      interface: 'number',
+      uiSchema: { type: 'number', title: '预估工时（小时）', 'x-component': 'InputNumber' },
+    },
+    {
+      type: 'float',
+      name: 'logged_hours',
+      allowNull: true,
+      interface: 'number',
+      uiSchema: { type: 'number', title: '已登记工时（小时）', 'x-component': 'InputNumber' },
+    },
+    {
+      type: 'string',
+      name: 'assignee_user_id',
+      allowNull: true,
+      interface: 'input',
+      uiSchema: { type: 'string', title: '执行人用户 ID', 'x-component': 'Input' },
+    },
+    {
+      type: 'string',
+      name: 'requirement_id',
+      allowNull: true,
+      interface: 'input',
+      uiSchema: { type: 'string', title: '关联需求 ID', 'x-component': 'Input' },
+    },
+    {
+      type: 'string',
+      name: 'source_system',
+      allowNull: false,
+      defaultValue: 'native',
+      interface: 'select',
+      uiSchema: {
+        type: 'string',
+        title: '来源系统',
+        'x-component': 'Select',
+        enum: [
+          { value: 'native', label: '工作台原生' },
+          { value: 'meegle', label: '飞书项目只读' },
+        ],
+      },
+    },
+    {
+      type: 'string',
+      name: 'external_work_item_id',
+      allowNull: true,
+      interface: 'input',
+      uiSchema: { type: 'string', title: '外部工作项 ID', 'x-component': 'Input' },
+    },
+    {
+      type: 'string',
+      name: 'external_parent_work_item_id',
+      allowNull: true,
+      interface: 'input',
+      uiSchema: { type: 'string', title: '外部父工作项 ID', 'x-component': 'Input' },
+    },
+    {
+      type: 'string',
+      name: 'external_item_type',
+      allowNull: true,
+      interface: 'input',
+      uiSchema: { type: 'string', title: '外部工作项类型编码', 'x-component': 'Input' },
+    },
+    {
+      type: 'date',
+      name: 'synced_at',
+      allowNull: true,
+      interface: 'datetime',
+      uiSchema: { type: 'string', title: '最近同步时间', 'x-component': 'DatePicker' },
+    },
+    {
       type: 'integer',
       name: 'lock_version',
       allowNull: false,
@@ -162,6 +247,8 @@ export const rdIpdIssuesCollection = defineCollection({
     { fields: ['severity'] },
     { fields: ['project_id'] },
     { fields: ['product_code'] },
+    { name: 'uq_rd_ipd_iss_src_ext', fields: ['source_system', 'external_work_item_id'], unique: true },
+    { name: 'idx_rd_ipd_iss_ext_type', fields: ['external_item_type'] },
   ],
   fields: [
     {
@@ -281,6 +368,43 @@ export const rdIpdIssuesCollection = defineCollection({
       uiSchema: { type: 'string', title: '关联 ECR 编号', 'x-component': 'Input' },
     },
     {
+      type: 'string',
+      name: 'source_system',
+      allowNull: false,
+      defaultValue: 'native',
+      interface: 'select',
+      uiSchema: {
+        type: 'string',
+        title: '来源系统',
+        'x-component': 'Select',
+        enum: [
+          { value: 'native', label: '工作台原生' },
+          { value: 'meegle', label: '飞书项目只读' },
+        ],
+      },
+    },
+    {
+      type: 'string',
+      name: 'external_work_item_id',
+      allowNull: true,
+      interface: 'input',
+      uiSchema: { type: 'string', title: '外部工作项 ID', 'x-component': 'Input' },
+    },
+    {
+      type: 'string',
+      name: 'external_item_type',
+      allowNull: true,
+      interface: 'input',
+      uiSchema: { type: 'string', title: '外部工作项类型编码', 'x-component': 'Input' },
+    },
+    {
+      type: 'date',
+      name: 'synced_at',
+      allowNull: true,
+      interface: 'datetime',
+      uiSchema: { type: 'string', title: '最近同步时间', 'x-component': 'DatePicker' },
+    },
+    {
       type: 'integer',
       name: 'lock_version',
       allowNull: false,
@@ -301,6 +425,7 @@ export const rdIpdTimesheetsCollection = defineCollection({
     { fields: ['project_id', 'entry_date'] },
     { fields: ['department', 'entry_date'] },
     { fields: ['submitted_by_user_id', 'entry_date'] },
+    { name: 'idx_rd_ipd_ts_task_id', fields: ['task_id'] },
   ],
   fields: [
     {
@@ -430,6 +555,20 @@ export const rdIpdTimesheetsCollection = defineCollection({
       allowNull: false,
       interface: 'input',
       uiSchema: { type: 'string', title: '填报人用户 ID', 'x-component': 'Input' },
+    },
+    {
+      type: 'bigInt',
+      name: 'task_id',
+      allowNull: true,
+      interface: 'integer',
+      uiSchema: { type: 'number', title: '关联任务 ID', 'x-component': 'InputNumber' },
+    },
+    {
+      type: 'string',
+      name: 'task_code',
+      allowNull: true,
+      interface: 'input',
+      uiSchema: { type: 'string', title: '关联任务编号', 'x-component': 'Input' },
     },
     {
       type: 'integer',

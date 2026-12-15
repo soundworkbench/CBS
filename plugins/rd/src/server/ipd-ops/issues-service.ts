@@ -27,6 +27,7 @@ import {
   toIso,
   toPlain,
 } from './errors';
+import { assertZeroPiiWorkItemPayload } from './pii-check';
 
 const ECR_CLAIM_SENTINEL = 'PENDING';
 
@@ -64,6 +65,10 @@ export function mapIssueRow(raw: Record<string, any>): IpdIssueRecord {
     status: (raw.status || 'open') as IpdIssueStatus,
     ownerName: String(raw.owner_name ?? ''),
     linkedEcrNo: raw.linked_ecr_no ? String(raw.linked_ecr_no) : null,
+    sourceSystem: raw.source_system === 'meegle' ? 'meegle' : 'native',
+    externalWorkItemId: raw.external_work_item_id ? String(raw.external_work_item_id) : null,
+    externalItemType: raw.external_item_type ? String(raw.external_item_type) : null,
+    syncedAt: raw.synced_at ? toIso(raw.synced_at) : null,
     lockVersion: Number(raw.lock_version ?? 1),
     createdAt: toIso(raw.createdAt ?? raw.created_at),
     updatedAt: toIso(raw.updatedAt ?? raw.updated_at),
@@ -84,13 +89,16 @@ export function assertValidIssueTransition(from: IpdIssueStatus, to: IpdIssueSta
 }
 
 export function buildEcrEscalationMetadata(issue: IpdIssueRecord): IpdIssueEcrEscalationMetadata {
+  const isMeegleReadonly = issue.sourceSystem === 'meegle';
   const alreadyLinked = Boolean(issue.linkedEcrNo);
-  const eligible = !alreadyLinked && issue.status !== 'closed';
-  const reason = alreadyLinked
-    ? `该问题已关联工程变更单 ${issue.linkedEcrNo}`
-    : issue.status === 'closed'
-      ? '已闭环问题不可直接发起 ECR 变更，如需变更请先重新打开'
-      : null;
+  const eligible = !isMeegleReadonly && !alreadyLinked && issue.status !== 'closed';
+  const reason = isMeegleReadonly
+    ? '该问题来自飞书项目只读同步，禁止发起 ECR 变更升级'
+    : alreadyLinked
+      ? `该问题已关联工程变更单 ${issue.linkedEcrNo}`
+      : issue.status === 'closed'
+        ? '已闭环问题不可直接发起 ECR 变更，如需变更请先重新打开'
+        : null;
 
   const reasonType = issue.sourceType === 'customer_complaint' ? '客户定制' : '品质整改';
   const evalParts = [
@@ -137,6 +145,9 @@ export async function listIpdIssues(
   const all = rows.map((r: any) => mapIssueRow(toPlain(r)));
 
   const sourceType = (filter.sourceType ?? '').trim();
+  const excludeRisk = filter.excludeRisk === true;
+  const sourceSystem = (filter.sourceSystem ?? '').trim();
+  const externalItemType = (filter.externalItemType ?? '').trim();
   const severity = (filter.severity ?? '').trim();
   const status = (filter.status ?? '').trim();
   const projectId = (filter.projectId ?? '').trim();
@@ -144,6 +155,11 @@ export async function listIpdIssues(
   const q = (filter.q ?? '').trim().toLowerCase();
 
   const baseScoped = all.filter((issue) => {
+    if (excludeRisk && issue.sourceType === 'risk') return false;
+    if (sourceSystem && sourceSystem !== 'ALL' && (issue.sourceSystem ?? 'native') !== sourceSystem) {
+      return false;
+    }
+    if (externalItemType && issue.externalItemType !== externalItemType) return false;
     if (projectId && issue.projectId !== projectId) return false;
     if (productCode && issue.productCode.toLowerCase() !== productCode) return false;
     if (status && status !== 'ALL' && issue.status !== status) return false;
@@ -169,7 +185,13 @@ export async function listIpdIssues(
   }
 
   const items = baseScoped.filter((issue) => {
-    if (sourceType && sourceType !== 'ALL' && issue.sourceType !== sourceType) return false;
+    if (sourceType && sourceType !== 'ALL') {
+      if (sourceType === 'rd_issue') {
+        if (issue.sourceType !== 'hardware_dvt' && issue.externalItemType !== '10') return false;
+      } else if (issue.sourceType !== sourceType) {
+        return false;
+      }
+    }
     if (severity && severity !== 'ALL' && issue.severity !== severity) return false;
     return true;
   });
@@ -195,6 +217,7 @@ export async function createIpdIssue(
   actor: WorkbenchActor,
   nowMs = Date.now(),
 ): Promise<IpdIssueRecord> {
+  assertZeroPiiWorkItemPayload(input, '研发问题/客诉');
   const parsed = IpdIssueCreateSchema.safeParse(input);
   if (!parsed.success) {
     throw new IpdOpsServiceError('INVALID_IPD_ISSUE', 400, '研发问题参数校验失败', {
@@ -238,6 +261,7 @@ export async function createIpdIssue(
         status: 'open',
         owner_name: data.ownerName?.trim() || actor.name,
         linked_ecr_no: null,
+        source_system: 'native',
         lock_version: 1,
       });
       return mapIssueRow(toPlain(created));
@@ -266,6 +290,7 @@ export async function updateIpdIssue(
   if (!Number.isInteger(id) || id <= 0) {
     throw new IpdOpsServiceError('INVALID_ISSUE_ID', 400, '问题 ID 无效');
   }
+  assertZeroPiiWorkItemPayload(input, '研发问题/客诉');
   const parsed = IpdIssueUpdateSchema.safeParse(input);
   if (!parsed.success) {
     throw new IpdOpsServiceError('INVALID_IPD_ISSUE_UPDATE', 400, '更新研发问题参数无效', {
@@ -280,6 +305,15 @@ export async function updateIpdIssue(
     throw new IpdOpsServiceError('ISSUE_NOT_FOUND', 404, `未找到研发问题 #${id}`);
   }
   const existing = mapIssueRow(toPlain(row));
+
+  if (existing.sourceSystem === 'meegle') {
+    throw new IpdOpsServiceError(
+      'MEEGLE_RECORD_READONLY',
+      409,
+      `问题 ${existing.issueCode} 来自飞书项目只读同步，禁止直接修改`,
+      { issueId: id, issueCode: existing.issueCode, sourceSystem: existing.sourceSystem },
+    );
+  }
 
   if (existing.lockVersion !== data.lockVersion) {
     throw new IpdOpsServiceError(
@@ -351,6 +385,7 @@ export async function transitionIpdIssue(
   input: unknown,
   actor: WorkbenchActor,
 ): Promise<IpdIssueRecord> {
+  assertZeroPiiWorkItemPayload(input, '研发问题/客诉');
   const parsed = IpdIssueTransitionSchema.safeParse(input);
   if (!parsed.success) {
     throw new IpdOpsServiceError('INVALID_ISSUE_TRANSITION_INPUT', 400, '问题状态流转参数无效', {
@@ -428,6 +463,15 @@ export async function escalateIpdIssueToEcr(
       throw new IpdOpsServiceError('ISSUE_NOT_FOUND', 404, `未找到研发问题 #${id}`);
     }
     const issue = mapIssueRow(toPlain(row));
+
+    if (issue.sourceSystem === 'meegle') {
+      throw new IpdOpsServiceError(
+        'MEEGLE_RECORD_READONLY',
+        409,
+        `问题 ${issue.issueCode} 来自飞书项目只读同步，禁止发起 ECR 变更升级`,
+        { issueId: id, issueCode: issue.issueCode, sourceSystem: issue.sourceSystem },
+      );
+    }
 
     if (issue.linkedEcrNo) {
       throw new IpdOpsServiceError(

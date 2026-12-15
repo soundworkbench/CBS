@@ -1,4 +1,5 @@
 import type { Database } from '@nocobase/database';
+import { z } from 'zod';
 import {
   IPD_TASK_STATUS_LABELS,
   IpdTaskCreateSchema,
@@ -13,6 +14,30 @@ import {
   type IpdTaskTreeNode,
   type IpdTaskType,
 } from '../../shared/ipd-ops/index';
+
+const OptionalTaskIdStrSchema = z
+  .union([z.string().trim().max(64), z.null()])
+  .optional()
+  .transform((v) => (v === '' || v === undefined ? null : v));
+
+const PartialTaskIdStrSchema = z
+  .union([z.string().trim().max(64), z.null()])
+  .optional()
+  .transform((v) => (v === undefined ? undefined : v === '' ? null : v));
+
+const IpdTaskCreateServerSchema = IpdTaskCreateSchema.extend({
+  estimatedHours: z.number().finite().min(0).max(10000).nullable().optional(),
+  loggedHours: z.number().finite().min(0).max(10000).nullable().optional(),
+  assigneeUserId: OptionalTaskIdStrSchema,
+  requirementId: OptionalTaskIdStrSchema,
+}).strict();
+
+const IpdTaskUpdateServerSchema = IpdTaskUpdateSchema.extend({
+  estimatedHours: z.number().finite().min(0).max(10000).nullable().optional(),
+  loggedHours: z.number().finite().min(0).max(10000).nullable().optional(),
+  assigneeUserId: PartialTaskIdStrSchema,
+  requirementId: PartialTaskIdStrSchema,
+}).strict();
 import type { WorkbenchActor } from '../auth-helpers';
 import {
   IpdOpsServiceError,
@@ -57,6 +82,23 @@ export function mapTaskRow(raw: Record<string, any>): IpdTaskRecord {
     plannedStart: raw.planned_start ? String(raw.planned_start) : null,
     plannedEnd: raw.planned_end ? String(raw.planned_end) : null,
     actualEnd: raw.actual_end ? String(raw.actual_end) : null,
+    estimatedHours:
+      raw.estimated_hours !== null && raw.estimated_hours !== undefined && Number.isFinite(Number(raw.estimated_hours))
+        ? Number(raw.estimated_hours)
+        : null,
+    loggedHours:
+      raw.logged_hours !== null && raw.logged_hours !== undefined && Number.isFinite(Number(raw.logged_hours))
+        ? Number(raw.logged_hours)
+        : null,
+    assigneeUserId: raw.assignee_user_id ? String(raw.assignee_user_id) : null,
+    requirementId: raw.requirement_id ? String(raw.requirement_id) : null,
+    sourceSystem: raw.source_system === 'meegle' ? 'meegle' : 'native',
+    externalWorkItemId: raw.external_work_item_id ? String(raw.external_work_item_id) : null,
+    externalParentWorkItemId: raw.external_parent_work_item_id
+      ? String(raw.external_parent_work_item_id)
+      : null,
+    externalItemType: raw.external_item_type ? String(raw.external_item_type) : null,
+    syncedAt: raw.synced_at ? toIso(raw.synced_at) : null,
     lockVersion: Number(raw.lock_version ?? 1),
     createdAt: toIso(raw.createdAt ?? raw.created_at),
     updatedAt: toIso(raw.updatedAt ?? raw.updated_at),
@@ -276,6 +318,7 @@ function validateTaskDates(plannedStart: string | null, plannedEnd: string | nul
 export async function listIpdTasks(
   db: Database,
   filter: IpdTaskListFilter = {},
+  actor?: WorkbenchActor,
 ): Promise<IpdTaskListResponse> {
   const col = db.getCollection('rd_ipd_tasks');
   const rows = col ? await col.model.findAll({ order: [['id', 'ASC']] }) : [];
@@ -286,6 +329,11 @@ export async function listIpdTasks(
   const taskType = (filter.taskType ?? '').trim();
   const priority = (filter.priority ?? '').trim();
   const status = (filter.status ?? '').trim();
+  const assigneeUserId = (filter.assigneeUserId ?? '').trim();
+  const requirementId = (filter.requirementId ?? '').trim();
+  const sourceSystem = (filter.sourceSystem ?? '').trim();
+  const externalItemType = (filter.externalItemType ?? '').trim();
+  const mine = filter.mine === true;
   const q = (filter.q ?? '').trim().toLowerCase();
 
   const filtered = all.filter((task) => {
@@ -294,6 +342,20 @@ export async function listIpdTasks(
     if (taskType && taskType !== 'ALL' && task.taskType !== taskType) return false;
     if (priority && priority !== 'ALL' && task.priority !== priority) return false;
     if (status && status !== 'ALL' && task.status !== status) return false;
+    if (assigneeUserId && task.assigneeUserId !== assigneeUserId) return false;
+    if (mine) {
+      const uid = actor?.userId?.trim() ?? '';
+      const uname = actor?.name?.trim() ?? '';
+      const matchesUser =
+        (uid && task.assigneeUserId === uid) ||
+        (uname && task.assigneeName === uname);
+      if (!matchesUser) return false;
+    }
+    if (requirementId && task.requirementId !== requirementId) return false;
+    if (sourceSystem && sourceSystem !== 'ALL' && (task.sourceSystem ?? 'native') !== sourceSystem) {
+      return false;
+    }
+    if (externalItemType && task.externalItemType !== externalItemType) return false;
     if (q) {
       const hit =
         task.taskCode.toLowerCase().includes(q) ||
@@ -321,7 +383,7 @@ export async function createIpdTask(
   actor: WorkbenchActor,
   nowMs = Date.now(),
 ): Promise<IpdTaskRecord> {
-  const parsed = IpdTaskCreateSchema.safeParse(input);
+  const parsed = IpdTaskCreateServerSchema.safeParse(input);
   if (!parsed.success) {
     throw new IpdOpsServiceError('INVALID_IPD_TASK', 400, '研发任务参数校验失败', {
       issues: parsed.error.issues.slice(0, 8),
@@ -411,6 +473,11 @@ export async function createIpdTask(
             planned_start: data.plannedStart ?? null,
             planned_end: data.plannedEnd ?? null,
             actual_end: actualEnd,
+            estimated_hours: data.estimatedHours ?? null,
+            logged_hours: data.loggedHours ?? null,
+            assignee_user_id: data.assigneeUserId ?? actor.userId ?? null,
+            requirement_id: data.requirementId ?? null,
+            source_system: 'native',
             lock_version: 1,
           },
           txOpts,
@@ -450,7 +517,7 @@ export async function updateIpdTask(
     throw new IpdOpsServiceError('INVALID_TASK_ID', 400, '任务 ID 无效');
   }
 
-  const parsed = IpdTaskUpdateSchema.safeParse(input);
+  const parsed = IpdTaskUpdateServerSchema.safeParse(input);
   if (!parsed.success) {
     throw new IpdOpsServiceError('INVALID_IPD_TASK_UPDATE', 400, '更新研发任务参数无效', {
       issues: parsed.error.issues.slice(0, 8),
@@ -474,6 +541,15 @@ export async function updateIpdTask(
       throw new IpdOpsServiceError('TASK_NOT_FOUND', 404, `未找到研发任务 #${id}`);
     }
     const existing = mapTaskRow(toPlain(row));
+
+    if (existing.sourceSystem === 'meegle') {
+      throw new IpdOpsServiceError(
+        'MEEGLE_RECORD_READONLY',
+        409,
+        `任务 ${existing.taskCode} 来自飞书项目只读同步，禁止直接修改`,
+        { taskId: id, taskCode: existing.taskCode, sourceSystem: existing.sourceSystem },
+      );
+    }
 
     if (existing.lockVersion !== data.lockVersion) {
       throw new IpdOpsServiceError(
@@ -565,6 +641,14 @@ export async function updateIpdTask(
       planned_start: nextPlannedStart,
       planned_end: nextPlannedEnd,
       actual_end: nextActualEnd,
+      estimated_hours:
+        data.estimatedHours !== undefined ? data.estimatedHours : (existing.estimatedHours ?? null),
+      logged_hours:
+        data.loggedHours !== undefined ? data.loggedHours : (existing.loggedHours ?? null),
+      assignee_user_id:
+        data.assigneeUserId !== undefined ? data.assigneeUserId : (existing.assigneeUserId ?? null),
+      requirement_id:
+        data.requirementId !== undefined ? data.requirementId : (existing.requirementId ?? null),
       lock_version: nextVersion,
     };
 
@@ -626,6 +710,15 @@ export async function deleteIpdTask(
     const target = allRows.find((t: IpdTaskRecord) => t.id === id);
     if (!target) {
       throw new IpdOpsServiceError('TASK_NOT_FOUND', 404, `未找到研发任务 #${id}`);
+    }
+
+    if (target.sourceSystem === 'meegle') {
+      throw new IpdOpsServiceError(
+        'MEEGLE_RECORD_READONLY',
+        409,
+        `任务 ${target.taskCode} 来自飞书项目只读同步，禁止删除`,
+        { taskId: id, taskCode: target.taskCode, sourceSystem: target.sourceSystem },
+      );
     }
 
     if (

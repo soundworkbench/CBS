@@ -1,3 +1,5 @@
+import { resolveTrustedAccessActor } from '../access-control/auth-resolver';
+import { AccessControlError } from '../access-control/errors';
 import { resolveTrustedWave4Actor } from '../wave4-readiness/actions';
 import { Wave4ReadinessError } from '../wave4-readiness/errors';
 import { exportAccounting, monthlyAccounting, remindMissing } from './monthly-accounting';
@@ -26,6 +28,15 @@ import {
   updateIpdIssue,
   type IpdIssueEcrCreateHook,
 } from './issues-service';
+import {
+  createIpdRequirement,
+  deleteIpdRequirement,
+  listIpdRequirements,
+  updateIpdRequirement,
+} from './requirements-service';
+import { listIpdReviewCriteria, listIpdReviewFlows } from './reviews-service';
+import { createIpdRisk, deleteIpdRisk, listIpdRisks, updateIpdRisk } from './risks-service';
+import { getIpdScheduleWeeklyLoad } from './schedule-service';
 import { createIpdTask, deleteIpdTask, listIpdTasks, updateIpdTask } from './tasks-service';
 import {
   createIpdTimesheet,
@@ -35,7 +46,59 @@ import {
   updateIpdTimesheet,
 } from './timesheet-service';
 
+export const IPD_WAVE2A_READ_ALLOWED_ROLES = [
+  'rd_viewer',
+  'rd_member',
+  'rd_pmo',
+  'rd_builder',
+  'rd_admin',
+  'rd_engineer',
+  'rd_manager',
+  'rd_pm',
+  'pdt_manager',
+  'plm_admin',
+  'plm_engineer',
+  'doc_control',
+  'qa_lead',
+  'quality_admin',
+  'admin',
+  'root',
+] as const;
+
+export const IPD_WAVE2A_WRITE_ALLOWED_ROLES = [
+  'rd_member',
+  'rd_pmo',
+  'rd_builder',
+  'admin',
+  'root',
+] as const;
+
+async function requireIpdWave2aRole(
+  ctx: ActionContext,
+  db: Database,
+  allowedRoles: readonly string[],
+  actionLabel: string,
+  errorCode: 'FORBIDDEN_READ_ROLE' | 'FORBIDDEN_WRITE_ROLE',
+): Promise<void> {
+  const trusted = await resolveTrustedAccessActor(ctx, db);
+  if (
+    !trusted.rolesVerifiedFromDb ||
+    !trusted.effectiveRoles.some((role) => allowedRoles.includes(role))
+  ) {
+    throw new IpdOpsServiceError(
+      errorCode,
+      403,
+      `当前账号角色无权执行「${actionLabel}」`,
+      { requiredRoles: [...allowedRoles] },
+    );
+  }
+}
+
 function handleIpdOpsActionError(ctx: ActionContext, error: unknown): void {
+  if (error instanceof AccessControlError) {
+    sendError(ctx, error.status, error.code, error.message, error.details);
+    return;
+  }
   if (error instanceof IpdOpsServiceError || error instanceof Wave4ReadinessError) {
     sendError(ctx, error.status, error.code, error.message, error.details);
     return;
@@ -70,6 +133,33 @@ function omitIdField(body: Record<string, unknown>): Record<string, unknown> {
   return rest;
 }
 
+function resolveOptionalLockVersion(
+  ctx: ActionContext,
+  body: Record<string, unknown>,
+): number | undefined {
+  const rawQuery = getQueryString(ctx, 'lockVersion');
+  const raw = rawQuery !== undefined && rawQuery !== '' ? rawQuery : body.lockVersion;
+  if (raw === undefined || raw === null || raw === '') return undefined;
+  if (typeof raw === 'number') {
+    if (!Number.isInteger(raw) || raw <= 0) {
+      throw new IpdOpsServiceError('INVALID_LOCK_VERSION', 400, '乐观锁版本号 lockVersion 必须为正整数');
+    }
+    return raw;
+  }
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (!/^[1-9]\d*$/.test(trimmed)) {
+      throw new IpdOpsServiceError('INVALID_LOCK_VERSION', 400, '乐观锁版本号 lockVersion 必须为正整数');
+    }
+    const parsed = parseOptionalInt(trimmed);
+    if (parsed === undefined || parsed <= 0) {
+      throw new IpdOpsServiceError('INVALID_LOCK_VERSION', 400, '乐观锁版本号 lockVersion 必须为正整数');
+    }
+    return parsed;
+  }
+  throw new IpdOpsServiceError('INVALID_LOCK_VERSION', 400, '乐观锁版本号 lockVersion 必须为正整数');
+}
+
 export interface CreateIpdOpsActionsOptions {
   createEcrHook?: IpdIssueEcrCreateHook;
 }
@@ -82,16 +172,26 @@ export function createIpdOpsActions(
     // ---- Unified WBS Tasks ----
     ipdTasksList: async (ctx, next) => {
       try {
+        const actor = getActorFromContext(ctx);
         sendJson(
           ctx,
-          await listIpdTasks(db, {
-            projectId: getQueryString(ctx, 'projectId'),
-            phase: getQueryString(ctx, 'phase'),
-            taskType: getQueryString(ctx, 'taskType') as any,
-            priority: getQueryString(ctx, 'priority') as any,
-            status: getQueryString(ctx, 'status') as any,
-            q: getQueryString(ctx, 'q'),
-          }),
+          await listIpdTasks(
+            db,
+            {
+              projectId: getQueryString(ctx, 'projectId'),
+              phase: getQueryString(ctx, 'phase'),
+              taskType: getQueryString(ctx, 'taskType') as any,
+              priority: getQueryString(ctx, 'priority') as any,
+              status: getQueryString(ctx, 'status') as any,
+              assigneeUserId: getQueryString(ctx, 'assigneeUserId'),
+              mine: parseOptionalBoolean(getQueryString(ctx, 'mine')) === true,
+              requirementId: getQueryString(ctx, 'requirementId'),
+              sourceSystem: getQueryString(ctx, 'sourceSystem') as any,
+              externalItemType: getQueryString(ctx, 'externalItemType'),
+              q: getQueryString(ctx, 'q'),
+            },
+            actor,
+          ),
         );
       } catch (err) {
         handleIpdOpsActionError(ctx, err);
@@ -131,9 +231,7 @@ export function createIpdOpsActions(
         const cascade =
           parseOptionalBoolean(getQueryString(ctx, 'cascade')) === true ||
           body.cascade === true;
-        const expectedLockVersion =
-          parseOptionalInt(getQueryString(ctx, 'lockVersion')) ??
-          (typeof body.lockVersion === 'number' ? body.lockVersion : undefined);
+        const expectedLockVersion = resolveOptionalLockVersion(ctx, body);
         sendJson(
           ctx,
           await deleteIpdTask(db, id, {
@@ -155,6 +253,9 @@ export function createIpdOpsActions(
           ctx,
           await listIpdIssues(db, {
             sourceType: getQueryString(ctx, 'sourceType') as any,
+            excludeRisk: parseOptionalBoolean(getQueryString(ctx, 'excludeRisk')) === true,
+            sourceSystem: getQueryString(ctx, 'sourceSystem') as any,
+            externalItemType: getQueryString(ctx, 'externalItemType'),
             severity: getQueryString(ctx, 'severity') as any,
             status: getQueryString(ctx, 'status') as any,
             projectId: getQueryString(ctx, 'projectId'),
@@ -352,6 +453,252 @@ export function createIpdOpsActions(
             actor,
             roles,
           ),
+        );
+      } catch (err) {
+        handleIpdOpsActionError(ctx, err);
+      }
+      await next();
+    },
+
+    // ---- IPD Requirements (需求分层台账) ----
+    ipdRequirementsList: async (ctx, next) => {
+      try {
+        await requireIpdWave2aRole(
+          ctx,
+          db,
+          IPD_WAVE2A_READ_ALLOWED_ROLES,
+          '研发需求查询',
+          'FORBIDDEN_READ_ROLE',
+        );
+        sendJson(
+          ctx,
+          await listIpdRequirements(db, {
+            reqLayer: getQueryString(ctx, 'reqLayer') as any,
+            source: getQueryString(ctx, 'source') as any,
+            priority: getQueryString(ctx, 'priority') as any,
+            status: getQueryString(ctx, 'status') as any,
+            projectId: getQueryString(ctx, 'projectId'),
+            parentReqId: parseOptionalInt(getQueryString(ctx, 'parentReqId')),
+            sourceSystem: getQueryString(ctx, 'sourceSystem') as any,
+            search: getQueryString(ctx, 'search') ?? getQueryString(ctx, 'q'),
+          }),
+        );
+      } catch (err) {
+        handleIpdOpsActionError(ctx, err);
+      }
+      await next();
+    },
+
+    ipdRequirementsCreate: async (ctx, next) => {
+      try {
+        await requireIpdWave2aRole(
+          ctx,
+          db,
+          IPD_WAVE2A_WRITE_ALLOWED_ROLES,
+          '新增研发需求',
+          'FORBIDDEN_WRITE_ROLE',
+        );
+        const actor = getActorFromContext(ctx);
+        const created = await createIpdRequirement(db, getRequestBody(ctx), actor);
+        sendJson(ctx, created, 201);
+      } catch (err) {
+        handleIpdOpsActionError(ctx, err);
+      }
+      await next();
+    },
+
+    ipdRequirementsUpdate: async (ctx, next) => {
+      try {
+        await requireIpdWave2aRole(
+          ctx,
+          db,
+          IPD_WAVE2A_WRITE_ALLOWED_ROLES,
+          '更新研发需求',
+          'FORBIDDEN_WRITE_ROLE',
+        );
+        const actor = getActorFromContext(ctx);
+        const body = getRequestBody(ctx);
+        const id = resolveEntityId(ctx, body);
+        const updated = await updateIpdRequirement(db, id, omitIdField(body), actor);
+        sendJson(ctx, updated);
+      } catch (err) {
+        handleIpdOpsActionError(ctx, err);
+      }
+      await next();
+    },
+
+    ipdRequirementsDelete: async (ctx, next) => {
+      try {
+        await requireIpdWave2aRole(
+          ctx,
+          db,
+          IPD_WAVE2A_WRITE_ALLOWED_ROLES,
+          '删除研发需求',
+          'FORBIDDEN_WRITE_ROLE',
+        );
+        const body = getRequestBody(ctx);
+        const id = resolveEntityId(ctx, body);
+        const expectedLockVersion = resolveOptionalLockVersion(ctx, body);
+        sendJson(ctx, await deleteIpdRequirement(db, id, { expectedLockVersion }));
+      } catch (err) {
+        handleIpdOpsActionError(ctx, err);
+      }
+      await next();
+    },
+
+    // ---- IPD Risks (项目风险台账) ----
+    ipdRisksList: async (ctx, next) => {
+      try {
+        await requireIpdWave2aRole(
+          ctx,
+          db,
+          IPD_WAVE2A_READ_ALLOWED_ROLES,
+          '项目风险查询',
+          'FORBIDDEN_READ_ROLE',
+        );
+        sendJson(
+          ctx,
+          await listIpdRisks(db, {
+            riskLevel: getQueryString(ctx, 'riskLevel') as any,
+            status: getQueryString(ctx, 'status') as any,
+            projectId: getQueryString(ctx, 'projectId'),
+            sourceSystem: getQueryString(ctx, 'sourceSystem') as any,
+            search: getQueryString(ctx, 'search') ?? getQueryString(ctx, 'q'),
+          }),
+        );
+      } catch (err) {
+        handleIpdOpsActionError(ctx, err);
+      }
+      await next();
+    },
+
+    ipdRisksCreate: async (ctx, next) => {
+      try {
+        await requireIpdWave2aRole(
+          ctx,
+          db,
+          IPD_WAVE2A_WRITE_ALLOWED_ROLES,
+          '新增项目风险',
+          'FORBIDDEN_WRITE_ROLE',
+        );
+        const actor = getActorFromContext(ctx);
+        const created = await createIpdRisk(db, getRequestBody(ctx), actor);
+        sendJson(ctx, created, 201);
+      } catch (err) {
+        handleIpdOpsActionError(ctx, err);
+      }
+      await next();
+    },
+
+    ipdRisksUpdate: async (ctx, next) => {
+      try {
+        await requireIpdWave2aRole(
+          ctx,
+          db,
+          IPD_WAVE2A_WRITE_ALLOWED_ROLES,
+          '更新项目风险',
+          'FORBIDDEN_WRITE_ROLE',
+        );
+        const actor = getActorFromContext(ctx);
+        const body = getRequestBody(ctx);
+        const id = resolveEntityId(ctx, body);
+        const updated = await updateIpdRisk(db, id, omitIdField(body), actor);
+        sendJson(ctx, updated);
+      } catch (err) {
+        handleIpdOpsActionError(ctx, err);
+      }
+      await next();
+    },
+
+    ipdRisksDelete: async (ctx, next) => {
+      try {
+        await requireIpdWave2aRole(
+          ctx,
+          db,
+          IPD_WAVE2A_WRITE_ALLOWED_ROLES,
+          '删除项目风险',
+          'FORBIDDEN_WRITE_ROLE',
+        );
+        const body = getRequestBody(ctx);
+        const id = resolveEntityId(ctx, body);
+        const expectedLockVersion = resolveOptionalLockVersion(ctx, body);
+        sendJson(ctx, await deleteIpdRisk(db, id, { expectedLockVersion }));
+      } catch (err) {
+        handleIpdOpsActionError(ctx, err);
+      }
+      await next();
+    },
+
+    // ---- IPD Reviews (评审流聚合 & 6 阶段评审标准库) ----
+    ipdReviewFlowsList: async (ctx, next) => {
+      try {
+        await requireIpdWave2aRole(
+          ctx,
+          db,
+          IPD_WAVE2A_READ_ALLOWED_ROLES,
+          '跨项目阶段评审流查询',
+          'FORBIDDEN_READ_ROLE',
+        );
+        sendJson(
+          ctx,
+          await listIpdReviewFlows(db, {
+            stage: getQueryString(ctx, 'stage') as any,
+            status: getQueryString(ctx, 'status') as any,
+            projectId: getQueryString(ctx, 'projectId'),
+            approvalStatus: getQueryString(ctx, 'approvalStatus') as any,
+            vetoStatus: getQueryString(ctx, 'vetoStatus') as any,
+            search: getQueryString(ctx, 'search') ?? getQueryString(ctx, 'q'),
+          }),
+        );
+      } catch (err) {
+        handleIpdOpsActionError(ctx, err);
+      }
+      await next();
+    },
+
+    ipdReviewCriteriaList: async (ctx, next) => {
+      try {
+        await requireIpdWave2aRole(
+          ctx,
+          db,
+          IPD_WAVE2A_READ_ALLOWED_ROLES,
+          '阶段评审标准库查询',
+          'FORBIDDEN_READ_ROLE',
+        );
+        sendJson(
+          ctx,
+          await listIpdReviewCriteria(db, {
+            stage: getQueryString(ctx, 'stage') as any,
+            vetoOnly: parseOptionalBoolean(getQueryString(ctx, 'vetoOnly')) === true,
+            checkMode: getQueryString(ctx, 'checkMode'),
+            search: getQueryString(ctx, 'search') ?? getQueryString(ctx, 'q'),
+          }),
+        );
+      } catch (err) {
+        handleIpdOpsActionError(ctx, err);
+      }
+      await next();
+    },
+
+    // ---- IPD Schedule (6 周成员/专业组排期负载热力图) ----
+    ipdScheduleWeeklyLoad: async (ctx, next) => {
+      try {
+        await requireIpdWave2aRole(
+          ctx,
+          db,
+          IPD_WAVE2A_READ_ALLOWED_ROLES,
+          '6 周排期负载查询',
+          'FORBIDDEN_READ_ROLE',
+        );
+        sendJson(
+          ctx,
+          await getIpdScheduleWeeklyLoad(db, {
+            startDate: getQueryString(ctx, 'startDate'),
+            groupBy: (getQueryString(ctx, 'groupBy') as 'member' | 'team' | undefined) ?? 'member',
+            projectId: getQueryString(ctx, 'projectId'),
+            deptCode: getQueryString(ctx, 'deptCode'),
+            search: getQueryString(ctx, 'search') ?? getQueryString(ctx, 'q'),
+          }),
         );
       } catch (err) {
         handleIpdOpsActionError(ctx, err);
