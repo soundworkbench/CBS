@@ -201,9 +201,9 @@ it('cancels preference writes on leave and routes settings, pending, command and
   await waitFor(() => el('[data-business]'));
   await user.click(el('.sw-sidebar-nav a[href="/hub/build"]'));
   expect(location.pathname).toBe('/hub/build');
-  await user.click(el('.sw-settings-trigger'));
-  await user.click(el('.sw-settings [role="combobox"]'));
-  await user.click(el('.sw-settings [role="option"][data-value="/hub"]'));
+  await user.click(el('.sw-nav-user'));
+  await user.click(el('.sw-user-menu [role="combobox"]'));
+  await user.click(el('.sw-user-menu [role="option"][data-value="/hub"]'));
   await user.keyboard('{Escape}');
   await user.click(el('.sw-sidebar-nav a[href="/hub"]'));
   expect(request.mock.calls.at(-1)![0].signal?.aborted).toBe(true);
@@ -367,8 +367,9 @@ it('restores confirmed theme after rejection and prevents cross-viewer inheritan
   });
   await waitFor(() => el('[data-business]'));
   expect(document.documentElement.dataset.theme).toBe('dark');
-  fireEvent.click(el('.sw-settings-trigger'));
-  fireEvent.click(el('.sw-settings [role="tab"][data-value="light"]'));
+  const user = userEvent.setup();
+  await user.click(el('.sw-nav-user'));
+  await user.click(el('.sw-user-menu [role="tab"][data-value="light"]'));
   await waitFor(() => el('.sw-toast'));
   expect(document.documentElement.dataset.theme).toBe('dark');
   expect(el('.sw-shell-root').dataset.theme).toBe('dark');
@@ -385,8 +386,9 @@ it('drops unconfirmed theme on navigation and ignores a late successful write', 
   const { router } = await setup('/my', options => options.method === 'post' ?
     new Promise(done => { complete = done; }) : session);
   await waitFor(() => el('[data-business]'));
-  fireEvent.click(el('.sw-settings-trigger'));
-  fireEvent.click(el('.sw-settings [role="tab"][data-value="dark"]'));
+  const user = userEvent.setup();
+  await user.click(el('.sw-nav-user'));
+  await user.click(el('.sw-user-menu [role="tab"][data-value="dark"]'));
   expect(document.documentElement.dataset.theme).toBe('dark');
   await act(async () => { await router.navigate('/hub/build'); });
   expect(document.documentElement.dataset.theme).toBe('light');
@@ -481,7 +483,7 @@ it('allows cancelling sign-out and reports a failed single POST without leaving 
   });
   await waitFor(() => el('[data-business]'));
   const user = userEvent.setup();
-  await user.click(el('.sw-avatar'));
+  await user.click(el('.sw-nav-user'));
   await user.click(el('.sw-signout'));
   await user.click(el('.sw-confirm button'));
   expect(request).toHaveBeenCalledOnce();
@@ -619,9 +621,10 @@ it.each(['search', 'preferences'])('does not start a stale %s before the event a
     fireEvent.change(el('[cmdk-input]'), { target: { value: 'queued' } });
     t.silent(2);
   } else {
-    fireEvent.click(el('.sw-settings-trigger'));
+    const user = userEvent.setup();
+    await user.click(el('.sw-nav-user'));
     t.silent(2);
-    fireEvent.click(el('.sw-settings [role="tab"][data-value="dark"]'));
+    fireEvent.click(el('.sw-user-menu [role="tab"][data-value="dark"]'));
   }
   await waitFor(() => expect(t.request).toHaveBeenCalledTimes(2));
   expect(t.request.mock.calls.map(([options]) => options.url)).toEqual(Array(2).fill('workbenchShell:bootstrap'));

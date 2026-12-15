@@ -26,9 +26,11 @@ test.describe('Layer 1.1: Layout, Theme Tokens, and Visual Baselines', () => {
     }
   });
 
-  test('switches light/dark theme via Settings sheet with brand primary token active and matches visual baselines', async ({ page }) => {
+  test('switches light/dark theme via SidebarFooter user menu with brand primary token active and matches visual baselines', async ({ page }) => {
     await page.goto('/hub', { waitUntil: 'networkidle' });
     await expect(page.locator('.sw-shell-root')).toHaveAttribute('data-theme', 'light');
+    await expect(page.locator('.sw-inset-header .sw-settings-trigger, .sw-inset-header .sw-avatar')).toHaveCount(0);
+    await expect(page.locator('button.sw-nav-user')).toBeVisible();
 
     const lightProbe = await probeWorkbenchLayout(page, 0.8);
     expect(lightProbe.theme.htmlDataTheme).toBe('light');
@@ -38,13 +40,13 @@ test.describe('Layer 1.1: Layout, Theme Tokens, and Visual Baselines', () => {
 
     await expect(page).toHaveScreenshot('shell-hub-light.png');
 
-    // Open Settings sheet and switch to Dark theme
-    await page.locator('button.sw-settings-trigger').click();
-    await expect(page.getByRole('dialog')).toBeVisible();
+    // Open SidebarFooter user menu and switch to Dark theme
+    await page.locator('button.sw-nav-user').click();
+    await expect(page.locator('.sw-user-menu')).toBeVisible();
     await page.getByRole('tab', { name: 'Dark' }).click();
     await expect(page.locator('.sw-shell-root')).toHaveAttribute('data-theme', 'dark');
-    await page.getByRole('button', { name: 'Close' }).click();
-    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.sw-user-menu')).toHaveCount(0);
 
     // Navigate to /rd in dark mode and verify dark tokens + screenshot baseline
     await page.locator('button.sw-team-switcher').click();

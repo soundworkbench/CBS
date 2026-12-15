@@ -1,5 +1,5 @@
 import * as React from 'react'
-import type { LucideIcon } from 'lucide-react'
+import { X, type LucideIcon } from 'lucide-react'
 import { Button, Input } from './controls'
 import { cn } from './utils'
 
@@ -97,6 +97,9 @@ export interface WorkbenchDataTableToolbarProps {
   actions?: React.ReactNode
   summary?: React.ReactNode
   pagination?: React.ReactNode
+  onReset?: () => void
+  hasActiveFilters?: boolean
+  resetLabel?: string
   className?: string
 }
 
@@ -106,6 +109,9 @@ export function WorkbenchDataTableToolbar({
   actions,
   summary,
   pagination,
+  onReset,
+  hasActiveFilters,
+  resetLabel = '重置',
   className,
 }: WorkbenchDataTableToolbarProps) {
   const hasFooter = summary != null || pagination != null
@@ -113,6 +119,11 @@ export function WorkbenchDataTableToolbar({
     <div className="sw-table-toolbar">
       {search && <Input type="search" {...search} />}
       {filters}
+      {hasActiveFilters && onReset && (
+        <Button size="sm" variant="ghost" className="sw-toolbar-reset" onClick={onReset}>
+          <X size={13} aria-hidden />{resetLabel}
+        </Button>
+      )}
       {actions && <div className="sw-table-actions">{actions}</div>}
     </div>
     {hasFooter && <div className="sw-table-toolbar-footer" data-slot="table-toolbar-footer">

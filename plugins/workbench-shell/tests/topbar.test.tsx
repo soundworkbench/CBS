@@ -37,13 +37,14 @@ function renderShell(location: string, favorites: string[] = []) {
   return { api, user: userEvent.setup(), go: (path: string) => rerender(element(path)) };
 }
 
-it('renders one shared header without the former brand, breadcrumbs or star', () => {
+it('renders one deduplicated 48px header without gear, avatar, brand, breadcrumbs or star', () => {
   renderShell('/rd');
   expect(document.querySelectorAll('.sw-inset-header')).toHaveLength(1);
-  expect(document.querySelector('.sw-breadcrumb, .sw-brand, .sw-favorite-button, .sw-theme-toggle')).toBeNull();
+  expect(document.querySelector('.sw-breadcrumb, .sw-brand, .sw-favorite-button, .sw-theme-toggle, .sw-settings-trigger, .sw-avatar, .sw-profile-anchor')).toBeNull();
   expect(Array.from(document.querySelectorAll('.sw-inset-header button'), button => button.getAttribute('aria-label')))
-    .toEqual(['Collapse sidebar', 'Global search', 'Pending inbox', 'Settings', 'Profile']);
+    .toEqual(['Collapse sidebar', 'Global search', 'Pending inbox']);
   expect(el('[data-slot="sidebar-inset"] .sw-content').textContent).toBe('Workbench content');
+  expect(el('[data-slot="sidebar-footer"] .sw-nav-user')).toBeTruthy();
 });
 
 it('marks the exact active link and ignores incidental query and hash on a plain route', () => {
@@ -55,34 +56,78 @@ it('marks the exact active link and ignores incidental query and hash on a plain
   expect(document.querySelector('.sw-sidebar-nav [aria-current]')).toBeNull();
 });
 
-it('keeps preferences and authorized settings in the gear alone with unified SheetHeader and grouped list cards', async () => {
+it('unifies governance links, theme, default home, and sign-out inside the SidebarFooter user popover', async () => {
   const { user, api } = renderShell('/rd');
-  await user.click(el('.sw-settings-trigger'));
-  // Settings drawer must use unified SheetHeader (no nested WorkbenchPageShell / WorkbenchPageHeader / h1).
-  expect(document.querySelector('.sw-settings .sw-page-shell, .sw-settings .sw-page-header, .sw-settings h1')).toBeNull();
-  const header = el('.sw-settings [data-slot="dialog-header"].sw-drawer-title');
-  expect(header.querySelector('h2')?.textContent).toBe('Settings');
-  expect(header.querySelector('.sw-drawer-description')?.textContent).toContain('Manage your home');
-  const closeBtn = header.querySelector<HTMLButtonElement>('button[aria-label="Close"]');
-  expect(closeBtn?.getAttribute('data-size')).toBe('icon-sm');
-  // Grouped settings list cards render with leading icon and trailing chevron.
-  const cards = document.querySelectorAll('.sw-settings [data-slot="settings-list-card"]');
-  expect(cards).toHaveLength(2);
-  const items = Array.from(document.querySelectorAll('.sw-settings [data-slot="settings-list-item"]'));
+  const trigger = el('.sw-nav-user');
+  expect(trigger.getAttribute('aria-haspopup')).toBe('dialog');
+  await user.click(trigger);
+  expect(trigger.getAttribute('aria-expanded')).toBe('true');
+  const menu = el('[role="dialog"].sw-user-menu');
+  expect(menu.querySelector('.sw-user-menu-section-label')?.textContent).toBe('System & governance');
+  const items = Array.from(menu.querySelectorAll('[data-slot="settings-list-item"]'));
   expect(items.map(node => node.textContent)).toEqual(['System logs', 'Rules']);
   for (const item of items) {
     expect(item.querySelectorAll('svg')).toHaveLength(2);
   }
-  expect(Array.from(document.querySelectorAll('.sw-settings a'), node => node.textContent)).toEqual(['System logs', 'Rules']);
-  expect(document.querySelector('.sw-settings select, .sw-sidebar-nav a[href="/rd/rules"]')).toBeNull();
-  await user.click(el('.sw-settings [role="combobox"]'));
-  expect(document.querySelector('.sw-settings [role="option"][data-value="/my"]')).toBeNull();
-  await user.click(el('.sw-settings [role="option"][data-value="/rd"]'));
+  expect(Array.from(menu.querySelectorAll('a'), node => node.textContent)).toEqual(['System logs', 'Rules']);
+  expect(document.querySelector('.sw-user-menu select, .sw-sidebar-nav a[href="/rd/rules"]')).toBeNull();
+  await user.click(el('.sw-user-menu [role="combobox"]'));
+  expect(document.querySelector('.sw-user-menu [role="option"][data-value="/my"]')).toBeNull();
+  await user.click(el('.sw-user-menu [role="option"][data-value="/rd"]'));
   expect(api.save).toHaveBeenCalledWith({ defaultHome: '/rd' }, expect.any(AbortSignal));
+  await user.click(el('.sw-user-menu [role="tab"][data-value="dark"]'));
+  expect(api.save).toHaveBeenLastCalledWith({ theme: 'dark' }, expect.any(AbortSignal));
+  el('.sw-user-menu .sw-signout');
+});
+
+it('supports full keyboard Tab traversal across governance links, theme tabs, default home, and sign-out confirm', async () => {
+  const { user } = renderShell('/rd');
+  const trigger = el('.sw-nav-user');
+  await user.click(trigger);
+  const firstLink = el('.sw-user-menu a[href="/hub/logs"]');
+  const secondLink = el('.sw-user-menu a[href="/rd/rules"]');
+  const activeTab = el('.sw-user-menu [role="tab"][aria-selected="true"]');
+  const homeCombo = el('.sw-user-menu [role="combobox"]');
+  const signOutBtn = el('.sw-user-menu .sw-signout');
+
+  // Radix FocusScope skips links on initial auto-focus and lands on the first non-link control.
+  expect(document.activeElement).toBe(activeTab);
+  await user.tab({ shift: true });
+  expect(document.activeElement).toBe(secondLink);
+  await user.tab({ shift: true });
+  expect(document.activeElement).toBe(firstLink);
+
+  // Full forward Tab traversal across every control inside the popover.
+  await user.tab();
+  expect(document.activeElement).toBe(secondLink);
+  await user.tab();
+  expect(document.activeElement).toBe(activeTab);
+  await user.tab();
+  expect(document.activeElement).toBe(homeCombo);
+  await user.tab();
+  expect(document.activeElement).toBe(signOutBtn);
+
+  await user.keyboard('{Enter}');
+  const cancelBtn = el('.sw-confirm button');
+  const confirmBtn = el('.sw-confirm .sw-confirm-danger');
+  expect(document.activeElement).toBe(cancelBtn);
+  await user.tab();
+  expect(document.activeElement).toBe(confirmBtn);
+
   await user.keyboard('{Escape}');
-  await user.click(el('.sw-avatar'));
-  expect(document.querySelector('.sw-profile select, .sw-profile [role="combobox"], .sw-profile [role="tablist"]')).toBeNull();
-  el('.sw-profile .sw-signout');
+  expect(document.querySelector('.sw-user-menu')).toBeNull();
+  await waitFor(() => expect(document.activeElement).toBe(trigger));
+});
+
+it('navigates governance links through follow() and closes the user popup', async () => {
+  const navigate = vi.fn();
+  const api = { search: vi.fn(), signOut: vi.fn(), save: vi.fn() };
+  render(<WorkbenchShell session={session} api={api} location="/rd" navigate={navigate}><article>Body</article></WorkbenchShell>);
+  const user = userEvent.setup();
+  await user.click(el('.sw-nav-user'));
+  await user.click(el('.sw-user-menu a[href="/rd/rules"]'));
+  expect(navigate).toHaveBeenCalledExactlyOnceWith('/rd/rules');
+  expect(document.querySelector('.sw-user-menu')).toBeNull();
 });
 
 it('renders a flat sidebar-07 switcher with icon boxes, no group titles, and restores focus on Escape', async () => {

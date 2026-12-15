@@ -192,6 +192,7 @@ export function Sidebar({
   label = 'Sidebar',
   slotId,
   navigation,
+  footer,
   side = 'left',
   variant = 'inset',
   collapsible = 'icon',
@@ -200,6 +201,7 @@ export function Sidebar({
   label?: string
   slotId?: string
   navigation?: React.ReactNode
+  footer?: React.ReactNode
   side?: 'left' | 'right'
   variant?: 'sidebar' | 'floating' | 'inset'
   collapsible?: 'offcanvas' | 'icon' | 'none'
@@ -236,6 +238,7 @@ export function Sidebar({
           className="sw-inset-sidebar flex flex-col bg-sidebar text-sidebar-foreground"
         >
           {children}
+          {footer && <SidebarFooter className="sw-sidebar-footer">{footer}</SidebarFooter>}
         </aside>
       </div>
     )
@@ -267,6 +270,7 @@ export function Sidebar({
             <div ref={slot} id={slotId} className="sw-inset-sidebar-slot" data-collapsed={collapsed} />
           </div>
           {!isMobile && navigation}
+          {!isMobile && footer && <SidebarFooter className="sw-sidebar-footer">{footer}</SidebarFooter>}
         </aside>
       </div>
       {isMobile && openMobile && (
@@ -292,6 +296,7 @@ export function Sidebar({
                 <SidebarHeader className="sw-switcher-dock p-0">{children}</SidebarHeader>
               </div>
               {navigation}
+              {footer && <SidebarFooter className="sw-sidebar-footer">{footer}</SidebarFooter>}
             </aside>
           </SheetContent>
         </Sheet>

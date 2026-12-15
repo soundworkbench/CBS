@@ -39,6 +39,8 @@
 }
 .sw-form-actions, .sw-pagination { justify-content: flex-end; }
 .sw-table-toolbar [data-slot="input"] { max-width: 256px; }
+.sw-table-toolbar .sw-toolbar-reset { gap: 4px; color: var(--muted-foreground, var(--sw-muted-text)); }
+.sw-table-toolbar .sw-toolbar-reset:hover { color: var(--foreground, var(--sw-text)); }
 .sw-table-actions { margin-inline-start: auto; }
 .sw-table-toolbar-footer {
   display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;

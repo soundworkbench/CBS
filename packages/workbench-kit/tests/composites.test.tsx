@@ -4,7 +4,9 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { Layers } from 'lucide-react'
-import { StatusPill, WorkbenchColumnToggle, WorkbenchFacetedFilter, WorkbenchHoverCard } from '../src'
+import {
+  StatusPill, WorkbenchColumnToggle, WorkbenchDataTableToolbar, WorkbenchFacetedFilter, WorkbenchHoverCard,
+} from '../src'
 import * as patterns from '../src/patterns'
 import * as table from '../src/table'
 
@@ -35,7 +37,7 @@ const options = [
   { value: 'd', label: '丁组' }, { value: 'e', label: '戊组' }, { value: 'f', label: '己组' },
 ] as const
 
-it('toggles multiple facets in place, including empty keys, and clears the selection', async () => {
+it('toggles multiple facets in place with 2-pill echo, 3+ collapse, and 清空已选 reset', async () => {
   const user = userEvent.setup()
   function Filter() {
     const [value, setValue] = React.useState<string[]>([])
@@ -45,6 +47,7 @@ it('toggles multiple facets in place, including empty keys, and clears the selec
   render(<Filter />)
   const trigger = screen.getByRole('button', { name: '分组' })
   expect(trigger.classList.contains('custom')).toBe(true)
+  expect(trigger.querySelector('.sw-facet-chevron')).toBeTruthy()
   await user.click(trigger)
   expect(screen.queryByRole('combobox')).toBeNull()
   const first = screen.getByRole('option', { name: /未分组/ })
@@ -52,20 +55,66 @@ it('toggles multiple facets in place, including empty keys, and clears the selec
   expect(within(first).getByText('0')).toBeTruthy()
   await user.click(first)
   expect(first.getAttribute('aria-checked')).toBe('true')
-  expect(trigger.textContent).toContain('未分组')
+  expect(trigger.querySelector('.sw-facet-sep')).toBeTruthy()
+  expect(Array.from(trigger.querySelectorAll('.sw-facet-pill'), n => n.textContent)).toEqual(['未分组'])
   const second = screen.getByRole('option', { name: /甲组/ })
   expect(second.querySelector('svg')).toBeTruthy()
   await user.click(second)
-  expect(trigger.textContent).toContain('已选 2 项')
+  expect(Array.from(trigger.querySelectorAll('.sw-facet-pill'), n => n.textContent)).toEqual(['未分组', '甲组'])
   expect(trigger.dataset.active).toBe('true')
+  const third = screen.getByRole('option', { name: /乙组/ })
+  await user.click(third)
+  expect(Array.from(trigger.querySelectorAll('.sw-facet-pill'), n => n.textContent)).toEqual(['已选 3 项'])
   await user.click(first)
-  expect(trigger.textContent).toContain('甲组')
+  expect(Array.from(trigger.querySelectorAll('.sw-facet-pill'), n => n.textContent)).toEqual(['甲组', '乙组'])
   expect(first.getAttribute('aria-checked')).toBe('false')
-  await user.click(screen.getByRole('button', { name: '清除筛选' }))
+  await user.click(screen.getByRole('button', { name: '清空已选' }))
   expect(trigger.textContent).toBe('分组')
+  expect(trigger.querySelector('.sw-facet-sep')).toBeNull()
   expect(trigger.dataset.active).toBe('false')
   await user.keyboard('{Escape}')
   expect(screen.queryByRole('listbox')).toBeNull()
+})
+
+it('renders WorkbenchDataTableToolbar reset button only when hasActiveFilters and onReset are set', async () => {
+  const user = userEvent.setup()
+  const onReset = vi.fn()
+  const view = render(
+    <WorkbenchDataTableToolbar
+      filters={<button type="button">筛选</button>}
+      hasActiveFilters={false}
+      onReset={onReset}
+    />
+  )
+  expect(screen.queryByRole('button', { name: '重置' })).toBeNull()
+  view.rerender(
+    <WorkbenchDataTableToolbar
+      filters={<button type="button">筛选</button>}
+      hasActiveFilters
+    />
+  )
+  expect(screen.queryByRole('button', { name: '重置' })).toBeNull()
+  view.rerender(
+    <WorkbenchDataTableToolbar
+      filters={<button type="button">筛选</button>}
+      hasActiveFilters
+      onReset={onReset}
+    />
+  )
+  const reset = screen.getByRole('button', { name: '重置' })
+  expect(reset.dataset.variant).toBe('ghost')
+  expect(reset.querySelector('svg')).toBeTruthy()
+  await user.click(reset)
+  expect(onReset).toHaveBeenCalledOnce()
+  view.rerender(
+    <WorkbenchDataTableToolbar
+      filters={<button type="button">筛选</button>}
+      hasActiveFilters
+      onReset={onReset}
+      resetLabel="清空条件"
+    />
+  )
+  expect(screen.getByRole('button', { name: '清空条件' })).toBeTruthy()
 })
 
 it('searches seven options by label, handles empty results and emits controlled changes', async () => {
@@ -159,7 +208,7 @@ it('supports a custom column trigger, no presets, keyboard use and live disablin
   expect(props.onChange).not.toHaveBeenCalled()
 })
 
-it('renders each static tone without a button or badge and preserves the width and dot', () => {
+it('renders each static tone as pure-text semantic tint without a dot even when deprecated dot prop is passed', () => {
   const view = render(<StatusPill>默认</StatusPill>)
   expect(screen.getByText('默认').dataset.tone).toBe('neutral')
   for (const tone of ['ok', 'warn', 'danger', 'info', 'neutral', 'quiet'] as const) {
@@ -170,7 +219,8 @@ it('renders each static tone without a button or badge and preserves the width a
     expect(pill.dataset.tone).toBe(tone)
     expect(pill.classList.contains('custom')).toBe(true)
     expect(pill.style.minWidth).toBe('72px')
-    expect(pill.querySelector('[aria-hidden="true"]')).toBeTruthy()
+    expect(pill.querySelector('.sw-status-dot, [aria-hidden="true"]')).toBeNull()
+    expect(pill.childElementCount).toBe(0)
     expect(pill.querySelector('button, [data-slot="badge"]')).toBeNull()
   }
 })

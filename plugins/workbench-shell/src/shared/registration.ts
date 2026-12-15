@@ -63,6 +63,7 @@ const link = z.object({
 const menu = link.extend({
   icon: identifier.optional(),
   group: label.optional(),
+  defaultCollapsed: z.boolean().optional(),
   children: z.array(link).max(30).optional(),
 });
 const setting = z.object({

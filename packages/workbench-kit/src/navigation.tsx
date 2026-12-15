@@ -122,6 +122,8 @@ export interface WorkbenchNavItem extends WorkbenchNavLink {
   icon?: string
   /** Accepted for backward compatibility with domain registrations; ignored in rendering. */
   group?: string
+  /** When true, starts collapsed unless a child matches the active route. */
+  defaultCollapsed?: boolean
   children?: readonly WorkbenchNavLink[]
 }
 
@@ -164,24 +166,33 @@ export function WorkbenchSidebarNav({
   const parent = items.find((item) => item.children?.some((link) => link === active))?.key
   const activeKey = active?.key
 
-  const groupKeys = items.filter((item) => item.children?.length).map((item) => item.key)
+  const groups = items.filter((item) => item.children?.length)
+  const groupKeys = groups.map((item) => item.key)
+  const shouldExpandByDefault = (item: WorkbenchNavItem) =>
+    !item.defaultCollapsed || item.key === parent
+
   const [knownGroups, setKnownGroups] = React.useState(() => new Set(groupKeys))
-  const [expanded, setExpanded] = React.useState(() => new Set(groupKeys))
+  const [expanded, setExpanded] = React.useState(
+    () => new Set(groups.filter(shouldExpandByDefault).map((item) => item.key)),
+  )
   const [route, setRoute] = React.useState({ parent, activeKey })
 
   // A manually closed group stays known while present, even when the host rebuilds items;
-  // groups newly appearing (e.g. switching workbenches or gaining children) open automatically.
+  // groups newly appearing (e.g. switching workbenches or gaining children) respect defaultCollapsed
+  // unless they contain the active route.
   const groupKeySet = new Set(groupKeys)
-  const added = groupKeys.filter((key) => !knownGroups.has(key))
+  const addedGroups = groups.filter((item) => !knownGroups.has(item.key))
   const removed = [...knownGroups].some((key) => !groupKeySet.has(key))
-  if (added.length || removed) {
+  if (addedGroups.length || removed) {
     setKnownGroups(groupKeySet)
     setExpanded((previous) => {
       const next = new Set<string>()
       for (const key of previous) {
         if (groupKeySet.has(key)) next.add(key)
       }
-      for (const key of added) next.add(key)
+      for (const item of addedGroups) {
+        if (shouldExpandByDefault(item)) next.add(item.key)
+      }
       return next
     })
   }

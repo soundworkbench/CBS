@@ -68,7 +68,8 @@ it('keeps multiple company facets across view changes and clears the entire sele
   expect(last()).toMatchObject({ region: 'domestic', page: 1 });
   await click(option('海外'));
   expect(option('海外').getAttribute('aria-checked')).toBe('true');
-  expect(facet('区域').textContent).toContain('已选 2 项');
+  expect(facet('区域').textContent).toContain('国内');
+  expect(facet('区域').textContent).toContain('海外');
   const facets = JSON.stringify({ region: ['domestic', 'overseas'] });
   expect(last()).toMatchObject({ facets, pageSize: 10 });
   await click(facet('区域'));

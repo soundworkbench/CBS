@@ -20,21 +20,29 @@ function mount(value = session, location = '/rd') {
   return { view, api, user: userEvent.setup() };
 }
 
-it('renders one inset header with controls, a registered one-line switcher and profile menu', async () => {
+it('renders one deduplicated inset header and a single-row SidebarFooter user menu', async () => {
   const { user } = mount();
   expect(document.querySelectorAll('.sw-inset-header, .sw-topbar')).toHaveLength(1);
   expect(el('.sw-team-switcher').getAttribute('aria-label')).toBe('Research Workbench');
   expect(el('.sw-team-switcher').textContent).toBe('Research Workbench');
   expect(el('.sw-inset-header .sw-badge').textContent).toBe('3');
   expect(el('main.sw-content article').textContent).toBe('Content');
-  for (const name of ['sw-search-trigger', 'sw-inbox-trigger', 'sw-settings-trigger', 'sw-avatar']) el('.sw-inset-header .' + name);
+  for (const name of ['sw-sidebar-toggle', 'sw-search-trigger', 'sw-inbox-trigger']) el('.sw-inset-header .' + name);
+  expect(document.querySelector('.sw-inset-header .sw-settings-trigger, .sw-inset-header .sw-avatar, .sw-inset-header .sw-profile-anchor')).toBeNull();
+  const footer = el('aside [data-slot="sidebar-footer"]');
+  expect(footer.querySelector('[data-slot="sidebar-separator"]')).toBeNull();
+  expect(footer.querySelectorAll('button')).toHaveLength(1);
+  expect(footer.querySelector('.sw-nav-user-name')?.textContent).toBe('Profile');
   await user.click(el('.sw-team-switcher'));
   expect(el('[role="menu"] .sw-domain-link').getAttribute('href')).toBe('/rd');
   expect(el('[role="menu"] [data-slot="dropdown-menu-label"]').textContent).toBe('Switch workbench');
   expect(document.querySelector('.sw-recent, .sw-favorites')).toBeNull();
   await user.keyboard('{Escape}');
-  await user.click(el('.sw-avatar'));
-  el('[role="menu"] .sw-profile');
+  await user.click(el('.sw-nav-user'));
+  const menu = el('[role="dialog"].sw-user-menu');
+  expect(menu.dataset.side).toBe('top');
+  expect(menu.querySelector('[data-slot="settings-group"]')).toBeNull();
+  expect(menu.querySelector('.sw-signout')).toBeTruthy();
 });
 
 it('publishes desktop collapse on the stable portal slot and restores it on remount', async () => {
@@ -61,6 +69,7 @@ it('opens a mobile Sheet and nested menu without changing desktop collapse', asy
   const slot = el('#sw-inset-sidebar-slot');
   await user.click(el('.sw-sidebar-toggle'));
   expect(el('[role="dialog"] #sw-inset-sidebar-slot')).toBe(slot);
+  expect(el('[role="dialog"] [data-slot="sidebar-footer"] .sw-nav-user')).toBeTruthy();
   await user.click(el('.sw-team-switcher'));
   expect(getComputedStyle(el('#sw-workbench-switcher a')).pointerEvents).not.toBe('none');
   await user.keyboard('{Escape}');
@@ -85,10 +94,10 @@ it('falls back to the short title when no display title is registered', () => {
 
 it('toggles the host theme, persists the explicit choice and saves it', async () => {
   const { user, api } = mount();
-  await user.click(el('.sw-settings-trigger'));
+  await user.click(el('.sw-nav-user'));
   for (const theme of ['dark', 'light']) {
-    await user.click(el('.sw-settings [role="tab"][data-value="' + theme + '"]'));
-    expect(el('.sw-settings [aria-selected="true"]').dataset.value).toBe(theme);
+    await user.click(el('.sw-user-menu [role="tab"][data-value="' + theme + '"]'));
+    expect(el('.sw-user-menu [aria-selected="true"]').dataset.value).toBe(theme);
     expect(el('.sw-shell-root').dataset.theme).toBe(theme);
     expect(document.documentElement.dataset.theme).toBe(theme);
     expect(document.documentElement.classList.contains('dark')).toBe(theme === 'dark');
@@ -101,8 +110,8 @@ it('ignores a previous viewer cache then tracks system updates and cleans up med
   localStorage.setItem('sw.shell.theme', 'dark');
   const { user, view } = mount({ ...session, domains: [{ ...session.domains[0]!, layoutMode: undefined }] });
   expect(el('.sw-shell-root').dataset.theme).toBe('light');
-  await user.click(el('.sw-settings-trigger'));
-  await user.click(el('.sw-settings [role="tab"][data-value="system"]'));
+  await user.click(el('.sw-nav-user'));
+  await user.click(el('.sw-user-menu [role="tab"][data-value="system"]'));
   const query = media.get('(prefers-color-scheme: dark)')!;
   const remove = vi.spyOn(query, 'removeEventListener');
   expect(document.documentElement.dataset.theme).toBe('light');
@@ -110,7 +119,7 @@ it('ignores a previous viewer cache then tracks system updates and cleans up med
   act(() => { query.dispatchEvent(new Event('change')); });
   expect(el('.sw-shell-root').dataset.theme).toBe('dark');
   expect(localStorage.getItem('sw.shell.theme')).toBe('dark');
-  await user.click(el('.sw-settings [role="tab"][data-value="light"]'));
+  await user.click(el('.sw-user-menu [role="tab"][data-value="light"]'));
   act(() => { query.dispatchEvent(new Event('change')); });
   expect(document.documentElement.dataset.theme).toBe('light');
   view.unmount();
@@ -157,8 +166,14 @@ it('renders full Chinese shell labels when runtime locale is zh-CN', async () =>
   expect(el('.sw-team-switcher').textContent).toBe('经营工作台');
   expect(el('.sw-search-trigger').textContent).toContain('全局搜索');
   expect(el('.sw-inbox-trigger').textContent).toContain('待办');
-  expect(el('.sw-settings-trigger').getAttribute('aria-label')).toBe('设置');
-  expect(el('.sw-avatar').getAttribute('aria-label')).toBe('个人信息');
+  expect(document.querySelector('.sw-settings-trigger, .sw-avatar')).toBeNull();
+  expect(el('.sw-nav-user').getAttribute('aria-label')).toBe('个人信息');
+
+  await user.click(el('.sw-nav-user'));
+  expect(el('.sw-user-menu').textContent).toContain('深浅色主题');
+  expect(el('.sw-user-menu').textContent).toContain('默认首页');
+  expect(el('.sw-user-menu .sw-signout').textContent).toBe('退出登录');
+  await user.keyboard('{Escape}');
 
   await user.click(el('.sw-team-switcher'));
   expect(el('[role="menu"] [data-slot="dropdown-menu-label"]').textContent).toBe('切换工作台');
@@ -232,8 +247,8 @@ it('suspends both copies of the runtime palette in dark mode and restores the la
     root.setProperty('--host', 'unchanged');
     applyPalette('#472184');
     expect(getComputedStyle(el('.sw-shell-root')).getPropertyValue('--primary')).toBe('#472184');
-    await user.click(el('.sw-settings-trigger'));
-    await user.click(el('.sw-settings [data-value="dark"]'));
+    await user.click(el('.sw-nav-user'));
+    await user.click(el('.sw-user-menu [data-value="dark"]'));
     expect(style.media).toBe('not all');
     expect(root.getPropertyValue('--sidebar')).toBe('');
     expect(root.getPropertyValue('--primary')).toBe('');
@@ -241,13 +256,13 @@ it('suspends both copies of the runtime palette in dark mode and restores the la
     await act(async () => applyPalette('#205090'));
     expect(style.media).toBe('not all');
     expect(root.getPropertyValue('--primary')).toBe('');
-    await user.click(el('.sw-settings [data-value="light"]'));
+    await user.click(el('.sw-user-menu [data-value="light"]'));
     expect(style.hasAttribute('media')).toBe(false);
     expect(getComputedStyle(el('.sw-shell-root')).getPropertyValue('--primary')).toBe('#205090');
     expect(root.getPropertyValue('--sidebar')).toBe('#ffffff');
     expect(root.getPropertyValue('--primary')).toBe('#205090');
     expect(root.getPropertyValue('--sw-accent')).toBe('');
-    await user.click(el('.sw-settings [data-value="dark"]'));
+    await user.click(el('.sw-user-menu [data-value="dark"]'));
     view.unmount();
     expect(style.hasAttribute('media')).toBe(false);
     expect(root.getPropertyValue('--primary')).toBe('#205090');

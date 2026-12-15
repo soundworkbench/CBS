@@ -83,8 +83,8 @@ test.describe('Layer 1.4: Role Permissions and Zero-Frame Account Switch Isolati
     await expect(page.getByTestId('viewer-badge')).toContainText('Alex Rivera');
     await expect(page.getByTestId('viewer-draft-input')).toHaveValue('');
 
-    // Verify real UI sign-out through profile menu immediately clears screen, token & SWR bootstrap cache
-    await page.locator('button.sw-avatar').click();
+    // Verify real UI sign-out through SidebarFooter user menu immediately clears screen, token & SWR bootstrap cache
+    await page.locator('button.sw-nav-user').click();
     await page.locator('button.sw-signout').click();
     await page.locator('.sw-confirm button', { hasText: 'Sign out' }).click();
     await expect(page.getByTestId('signed-out-screen')).toBeVisible();
