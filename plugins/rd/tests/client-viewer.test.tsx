@@ -82,9 +82,9 @@ it('keeps the shell menu visible and the roadmap full width throughout a cold /r
     expect(getComputedStyle(node).minWidth).toBe('0');
   }
   const title = app.querySelector('.ops-content > .sw-page-header')!;
-  expect(title.querySelector('h1')?.textContent).toBe('研发项目');
+  expect(title.querySelector('h1')?.textContent).toBe('项目');
   const tabs = title.nextElementSibling!;
-  expect(tabs.querySelector('[role="tablist"]')?.getAttribute('aria-label')).toBe('研发项目视图');
+  expect(tabs.querySelector('[role="tablist"]')?.getAttribute('aria-label')).toBe('项目视图');
   expect(tabs.querySelector('.cs-sheet-panel [role="tabpanel"][data-state="active"] table')).toBeTruthy();
   fireEvent.mouseDown(tabs.querySelector('[data-ptab="gantt"]')!, {button:0});
   await screen.findByRole('region', {name:'项目甘特图'});
@@ -186,7 +186,7 @@ it('provides four distinct shell icons only at the top level', () => {
   expect(new Set(RD_SHELL_DOMAIN.menus.map(menu => menu.icon)).size).toBe(4);
   for (const menu of RD_SHELL_DOMAIN.menus) {
     expect(menu).not.toHaveProperty('group');
-    for (const item of menu.children) expect(item).not.toHaveProperty('icon');
+    for (const item of ('children' in menu ? menu.children : [])) expect(item).not.toHaveProperty('icon');
   }
 });
 
@@ -243,7 +243,7 @@ it('registers guarded prefetch for all eleven routes and rejects late data after
   const { registerRdNavigation } = await import('../src/shared/shell-domain');
   const { createPrefetch } = await import('../src/client/api/prefetch');
   const { pages } = await import('../src/client/api/routeCache');
-  const paths = ['insights/issues', 'insights/sunset', 'ipd/projects', 'ipd/flow', 'ipd/tasks', 'ipd/issues', 'ipd/timesheet',
+  const paths = ['insights', 'sunset', 'ipd/projects', 'ipd/flow', 'ipd/tasks', 'ipd/issues', 'ipd/timesheet',
     'gtm/gtm-launch', 'plm/parts', 'plm/bom', 'plm/cad'].map(path => '/rd/' + path);
   const a = login('demo-a');
   const viewer = { ...a.viewer, permissions: paths };

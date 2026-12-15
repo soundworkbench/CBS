@@ -92,6 +92,9 @@ const taskColumns: ColumnDef<TaskRow>[] = [
             display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: 2, overflow: 'hidden',
           }}>
             {node.title}
+            {node.sourceSystem === 'meegle' && (
+              <span className="rd-ro-badge" style={{ marginLeft: 6 }}>飞书只读</span>
+            )}
           </div>
           <div
             style={{
@@ -133,12 +136,32 @@ const taskColumns: ColumnDef<TaskRow>[] = [
     const { ownerRole, assigneeName } = row.original.node;
     return <>{ownerRole}{assigneeName && assigneeName !== ownerRole && <small>{assigneeName}</small>}</>;
   } },
+  { id: 'hours', header: '预计/已录工时', cell: ({ row }) => {
+    const { estimatedHours, loggedHours } = row.original.node;
+    if (estimatedHours == null && loggedHours == null) return <span className="cs-muted">—</span>;
+    const est = Number(estimatedHours ?? 0);
+    const logged = Number(loggedHours ?? 0);
+    const pct = est > 0 ? Math.min(100, Math.round((logged / est) * 100)) : logged > 0 ? 100 : 0;
+    const tone = est > 0 && logged > est ? 'danger' : pct >= 100 ? 'ok' : undefined;
+    return (
+      <div className="rd-mini-bar-wrap" data-task-hours={row.original.node.taskCode}>
+        <div className="rd-mini-bar">
+          <div className="rd-mini-bar-fill" data-tone={tone} style={{ width: `${pct}%` }} />
+        </div>
+        <span>{logged}h / {est > 0 ? `${est}h` : '—'}</span>
+      </div>
+    );
+  } },
   { id: 'dates', header: '计划起止', cell: ({ row }) => {
     const { plannedStart, plannedEnd } = row.original.node;
     return <>{plannedStart || '—'} ~ {plannedEnd || '—'}</>;
   } },
   { id: 'actions', header: '操作', cell: ({ row }) => {
     const { node, onAddSubtask, onEditTask } = row.original;
+    const isMeegle = node.sourceSystem === 'meegle';
+    if (isMeegle) {
+      return <span className="rd-ro-badge">飞书只读</span>;
+    }
     return <div className="rd-inline-actions">
       <Button size="sm" variant="outline" data-add-subtask={node.taskCode} onClick={() => onAddSubtask(node)}>+ 子任务</Button>
       <Button size="sm" variant="outline" data-edit-task={node.taskCode} onClick={() => onEditTask(node)}>编辑</Button>
@@ -147,8 +170,8 @@ const taskColumns: ColumnDef<TaskRow>[] = [
 ];
 
 function TaskSelection({ node, checked, onToggleSelect }: TaskRow) {
-  return <Checkbox aria-label={`选择任务 ${node.taskCode}`} data-task-select={node.id}
-    checked={checked} onCheckedChange={() => onToggleSelect(node.id)} />;
+  return <span onClick={e => e.stopPropagation()}><Checkbox aria-label={`选择任务 ${node.taskCode}`} data-task-select={node.id}
+    checked={checked} onCheckedChange={() => onToggleSelect(node.id)} /></span>;
 }
 
 export function TaskWbsTable({

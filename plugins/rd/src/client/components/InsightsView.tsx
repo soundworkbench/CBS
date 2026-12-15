@@ -39,11 +39,7 @@ import {
 import { CommandPaletteTrigger } from './TopBar';
 import { deferPanel } from '../deferPanel';
 
-const SunsetCommand = deferPanel(() => import('../wave4-readiness/index').then(m => m.SunsetCommand));
-export const preloadSunset = () => SunsetCommand.preload();
 const InsightRecommendationsPanel = deferPanel(() => import('../insight-actions').then(m => m.InsightRecommendationsPanel));
-const EscalationCenterPanel = deferPanel(() => import('../collab-ops/index').then(m => m.EscalationCenterPanel));
-const IntelIntakePanel = deferPanel(() => import('../intel-intake/index').then(m => m.IntelIntakePanel));
 
 const STATUS_FILTER_PILLS: Array<{ key: 'ACTIVE' | 'ALL' | InsightStatus; label: string }> = [
   { key: 'ACTIVE', label: '待整改' },
@@ -76,8 +72,7 @@ export function InsightsView({
   apiClient,
   projects,
   scrolled = false,
-  initialSubTab = 'issues',
-  navigationInSidebar = false,
+  initialSubTab = 'recommendations',
   onSubTabChange,
   inset,
   onToggleMobileNav,
@@ -214,8 +209,7 @@ export function InsightsView({
         inset={inset}
         scrolled={scrolled}
         onToggleMobileNav={onToggleMobileNav}
-        group="异常监控"
-        title={inset ? `异常监控 · ${INSIGHTS_SUB_TAB_LABELS[subTab]}` : INSIGHTS_SUB_TAB_LABELS[subTab]}
+        title="洞察"
         actions={<>
           <CommandPaletteTrigger onOpen={onOpenCommandPalette} />
           {subTab === 'issues' && canWrite && (
@@ -240,7 +234,7 @@ export function InsightsView({
             flexWrap: 'wrap',
           }}
         >
-          {!navigationInSidebar && <TabList className="cs-tabs-pill" aria-label="异常监控子视图">
+          <TabList className="cs-tabs-pill" aria-label="洞察子视图">
             {(Object.keys(INSIGHTS_SUB_TAB_LABELS) as InsightsSubTab[]).map((tab) => (
               <button
                 key={tab}
@@ -259,33 +253,19 @@ export function InsightsView({
                 {INSIGHTS_SUB_TAB_LABELS[tab]}
               </button>
             ))}
-          </TabList>}
-          {subTab !== 'sunset' && subTab !== 'recommendations' && <span className="plm-muted" style={{ fontSize: 12 }}>
-            {subTab === 'escalation'
-              ? '统一扫描临期/超期任务、缺陷、评审节点与安规证书（默认干跑防打扰保护）'
-              : subTab === 'intel'
-                ? '竞品/展会/客户外部情报采集、五维价值评分卡与一键转 Charter / 需求 / 洞察'
-                : 'SAP × 营销 × 规划三源自动对账与整改销项闭环'}
+          </TabList>
+          {subTab === 'issues' && <span className="plm-muted" style={{ fontSize: 12 }}>
+            三源自动对账与整改销项闭环
           </span>}
         </div>
 
-        {subTab === 'sunset' ? (
-          <SunsetCommand key={viewer?.viewerKey} apiClient={apiClient} />
-        ) : subTab === 'recommendations' ? (
+        {subTab === 'recommendations' ? (
           <InsightRecommendationsPanel
             apiClient={apiClient}
             projects={projects}
             onToast={onToast}
             canWrite={INSIGHT_ACTIONS_WRITE_ROLES.some((role) => roles.includes(role))}
           />
-        ) : subTab === 'escalation' ? (
-          <div data-insights-escalation-mount="true">
-            <EscalationCenterPanel />
-          </div>
-        ) : subTab === 'intel' ? (
-          <div data-insights-intel-mount="true">
-            <IntelIntakePanel onToast={onToast} />
-          </div>
         ) : (
           <>
             <div style={{ marginBottom: 12 }} data-insights-reconcile-mount="true">

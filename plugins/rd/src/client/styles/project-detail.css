@@ -588,6 +588,10 @@
   flex-direction: column;
 }
 
+.sw-rd-root .rd-pd-task-list--unwrapped {
+  border-top: 0;
+}
+
 .sw-rd-root .rd-pd-task-row {
   width: 100%;
   display: grid;

@@ -12,6 +12,7 @@ import { readInitialRoute, legacyRdTarget } from '../src/client/components/useWo
 import { ProjectSheet } from '../src/client/components/FlowDomainContainer';
 
 beforeEach(() => {
+  HTMLElement.prototype.scrollIntoView ??= vi.fn();
   vi.spyOn(window, 'fetch').mockImplementation(async () => Response.json({ data: { items: [] } }));
 });
 
@@ -58,7 +59,7 @@ describe('project roadmap and list', () => {
   it('uses one standard pill tablist outside the project card with no line indicator', () => {
     const props = viewProps();
     const { container } = render(<ProjectsView {...props} />);
-    const tabs = screen.getByRole('tablist', { name: '研发项目视图' });
+    const tabs = screen.getByRole('tablist', { name: '项目视图' });
     expect(tabs.matches('.sw-tabs[data-slot="tabs-list"][data-variant="pill"]')).toBe(true);
     expect(tabs.closest('.cs-sheet-panel')).toBeNull();
     expect(container.querySelector('.cs-tab-line-ink, .cs-tab-line, .cs-tabs-line')).toBeNull();
@@ -121,10 +122,11 @@ describe('project roadmap and list', () => {
     const { container } = render(
       <ProjectsView {...viewProps()} projects={projects} projTab="list" onOpenCreateProject={create} />,
     );
-    const search = await screen.findByRole('searchbox', { name: '搜索研发项目' });
+    const search = await screen.findByRole('searchbox', { name: '搜索项目' });
     const toolbar = search.closest('[data-slot="table-toolbar"]')!;
     expect(container.querySelectorAll('[data-slot="table-toolbar"]')).toHaveLength(1);
-    expect(toolbar.querySelector('[data-slot="table-toolbar-footer"]')?.textContent).toContain('21 个项目');
+    expect(toolbar.querySelector('[data-slot="table-toolbar-footer"]')).toBeNull();
+    expect(container.querySelector('[data-ledger-footer="true"]')?.textContent).toContain('21 个项目');
     fireEvent.click(screen.getByRole('button', { name: '下一页' }));
     expect(screen.getByRole('button', { name: '项目 20' })).toBeTruthy();
     fireEvent.change(search, { target: { value: 'qa-0' } });
@@ -201,9 +203,10 @@ it('expands three WBS levels and keeps the same project across five stages and f
   }
   const {container} = render(<Host />);
   const switchTo = (name:string) => fireEvent.keyDown(screen.getByRole('tab',{name}), {key:'Enter'});
-  fireEvent.click(container.querySelector('[data-stage="开发"]')!);
+  fireEvent.click(screen.getByRole('button', { name: '阶段' }));
+  fireEvent.click(screen.getByRole('option', { name: /开发/ }));
   expect(container.textContent).not.toContain(pending.n);
-  fireEvent.click(container.querySelector('[data-stage="开发"]')!);
+  fireEvent.click(screen.getByRole('button', { name: '清空已选' }));
   expect(container.textContent).toContain(pending.n);
   fireEvent.change(screen.getByRole('searchbox'), {target:{value:project.id}});
   switchTo('甘特图');
@@ -227,7 +230,7 @@ it('expands three WBS levels and keeps the same project across five stages and f
   fireEvent.click(screen.getByRole('button',{name:'折叠 验证'}));
   expect(container.querySelectorAll('.rd-wbs-row')).toHaveLength(2);
   switchTo('看板');
-  expect(container.querySelectorAll('.rm-board section')).toHaveLength(5);
+  expect(container.querySelectorAll('.rm-board section')).toHaveLength(6);
   expect(screen.getByText('延期 3 天')).toBeTruthy();
   expect(screen.getByText('负责人 示例负责人')).toBeTruthy();
   expect(container.querySelector('[aria-label="计划"]')?.textContent).not.toContain(pending.n);
@@ -440,7 +443,7 @@ it('separates product line and shortens only generic review headers across prese
     projects={[project, { ...project, id: 'other', ln: '', source: 'meegle' }]}
     workflows={{ [project.id]: { ...workflows[project.id], nodes: gates } }} />);
   const headers = () => Array.from(container.querySelectorAll('thead th'), th => th.textContent).slice(1);
-  const core = ['项目', '产品线', '负责人', '计划发布与延期'];
+  const core = ['项目', '产品线', '阶段', '负责人', '计划发布与延期'];
   expect(headers()).toEqual([...core, '概念', '计划', '开发', '验证·DVT', '验证·PVT', '验证', '发布', '预审']);
   const [first, second] = container.querySelectorAll('tbody tr');
   expect(first!.children[1]!.textContent).toBe(project.n);

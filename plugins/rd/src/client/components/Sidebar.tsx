@@ -1,6 +1,6 @@
 import React, { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
-import { Boxes, ChevronRight, Compass, PanelLeftIcon, ShieldCheck, type LucideIcon } from 'lucide-react';
+import { BellRing, Boxes, ChevronRight, Compass, PanelLeftIcon, ShieldAlert, ShieldCheck, type LucideIcon } from 'lucide-react';
 import { resolveWorkbenchNavIcon } from '@soundworkbench/workbench-kit';
 import type { GtmSubTab } from '../../shared/gtm';
 import { useWorkbenchCapabilities } from '../access-control/AccessControlContext';
@@ -11,7 +11,7 @@ import { governanceItems, NAV_GROUPS, type NavGroupKey, type NavItem, type NavKe
 
 export { NAV_GROUPS, type NavKey } from './workbenchNavigation';
 
-const governanceIcons = { access: ShieldCheck, overview: Compass };
+const governanceIcons = { access: ShieldCheck, overview: Compass, sunset: ShieldAlert, escalation: BellRing };
 
 export function WorkbenchBrandMark({ className = 'ops-logo-mark' }: { className?: string }) {
   return <Boxes className={className} aria-hidden="true" />;
@@ -44,7 +44,7 @@ export function LegacyNavigation({
   activeNav,
   activePlmTab = 'bom',
   activeGtmSubTab = 'gtm-launch',
-  activeInsightsSubTab = 'issues',
+  activeInsightsSubTab = 'recommendations',
   collapsed: requestedCollapse,
   insightsBadgeCount = 0,
   onSelectNav,
@@ -69,16 +69,21 @@ export function LegacyNavigation({
     };
   }, [inset, requestedCollapse]);
   const collapsed = inset ? requestedCollapse : standaloneCompact;
-  const { capabilities } = useWorkbenchCapabilities();
+  const { capabilities, roles } = useWorkbenchCapabilities();
   const activeTabs: Partial<Record<NavKey, string>> = {
     plm: `plm:${activePlmTab}`,
     gtm: activeGtmSubTab,
-    insights: activeInsightsSubTab === 'issues' ? 'insights' : `insights:${activeInsightsSubTab}`,
+    insights: 'insights',
   };
   const activeNavId = activeTabs[activeNav] ?? activeNav;
   const activeGroup = NAV_GROUPS.find((group) => group.items.some((item) => item.id === activeNavId))?.key;
   const [expanded, setExpanded] = useState<ReadonlySet<NavGroupKey>>(
-    () => new Set(activeGroup ? [activeGroup] : []),
+    () =>
+      new Set(
+        NAV_GROUPS.filter((group) => group.items.length > 0 && (!group.defaultCollapsed || group.key === activeGroup)).map(
+          (group) => group.key,
+        ),
+      ),
   );
   const [flyout, setFlyout] = useState<{ group: NavGroupKey; anchor: HTMLButtonElement; style: CSSProperties } | null>(null);
   const navRef = useRef<HTMLElement>(null);
@@ -167,6 +172,30 @@ export function LegacyNavigation({
           {NAV_GROUPS.map((group) => {
             const id = `${idPrefix}-${group.key}`;
             const Icon = resolveWorkbenchNavIcon(group.icon, group.key);
+            if (group.items.length === 0) {
+              const isLeafActive = activeNav === group.key;
+              return (
+                <li key={group.key}>
+                  <button
+                    type="button"
+                    className="rd-nav-item ops-nav-btn"
+                    data-nav={group.key}
+                    data-nav-id={group.key}
+                    aria-current={isLeafActive ? 'page' : undefined}
+                    aria-label={group.key === 'insights' && insightsBadgeCount > 0
+                      ? `${group.label}，待处理建议 ${insightsBadgeCount} 项` : group.label}
+                    title={group.label}
+                    onClick={() => select({ id: group.key, navKey: group.key as NavKey, label: group.label })}
+                  >
+                    <Icon size={16} aria-hidden="true" />
+                    <span className="rd-nav-label">{group.label}</span>
+                    {group.key === 'insights' && insightsBadgeCount > 0 && (
+                      <span className="rd-nav-count" data-insights-badge="true" aria-hidden="true">{insightsBadgeCount}</span>
+                    )}
+                  </button>
+                </li>
+              );
+            }
             const isOpen = collapsed ? flyout?.group === group.key : expanded.has(group.key);
             return (
               <li key={group.key}>
@@ -225,7 +254,7 @@ export function LegacyNavigation({
       <div className="rd-nav-section ops-sidebar-foot">
         <div className="rd-nav-heading">治理</div>
         <ul className="rd-nav-list">
-          {governanceItems(capabilities).map((item) => renderItem(item, governanceIcons[item.id]))}
+          {governanceItems({ ...capabilities, roles }).map((item) => renderItem(item, governanceIcons[item.id]))}
         </ul>
       </div>
     </nav>

@@ -14,8 +14,12 @@ export const VALID_NAVS: readonly NavKey[] = [
   'projects',
   'flow',
   'tasks',
+  'requirements',
+  'risks',
   'issues',
   'timesheet',
+  'schedule',
+  'reviews',
   'waist',
   'ptree',
   'ttree',
@@ -24,6 +28,8 @@ export const VALID_NAVS: readonly NavKey[] = [
   'gtm',
   'access',
   'overview',
+  'sunset',
+  'escalation',
 ];
 
 export const VALID_PLM_TABS: readonly PlmTabKey[] = ['parts', 'bom', 'ecn', 'cad', 'quality', 'sap'];
@@ -105,8 +111,14 @@ function parseHashRoute(hash: string): InitialRouteState | null {
   if (baseLower === '#flow') return withQuery({ nav: 'projects', projTab: 'list', flowMode: 'l2' });
   if (baseLower === '#flow-l3') return withQuery({ nav: 'projects', projTab: 'list', flowMode: 'l3' });
   if (baseLower === '#tasks') return withQuery({ nav: 'tasks', projTab: 'list', flowMode: 'l2' });
+  if (baseLower === '#requirements') return withQuery({ nav: 'requirements', projTab: 'list', flowMode: 'l2' });
+  if (baseLower === '#risks') return withQuery({ nav: 'risks', projTab: 'list', flowMode: 'l2' });
   if (baseLower === '#issues') return withQuery({ nav: 'issues', projTab: 'list', flowMode: 'l2' });
   if (baseLower === '#timesheet') return withQuery({ nav: 'timesheet', projTab: 'list', flowMode: 'l2' });
+  if (baseLower === '#schedule') return withQuery({ nav: 'schedule', projTab: 'list', flowMode: 'l2' });
+  if (baseLower === '#reviews') return withQuery({ nav: 'reviews', projTab: 'list', flowMode: 'l2' });
+  if (baseLower === '#sunset') return withQuery({ nav: 'sunset', projTab: 'list', flowMode: 'l2' });
+  if (baseLower === '#escalation') return withQuery({ nav: 'escalation', projTab: 'list', flowMode: 'l2' });
   if (baseLower === '#waist') return withQuery({ nav: 'waist', projTab: 'list', flowMode: 'l2' });
   if (baseLower === '#ptree') return withQuery({ nav: 'ptree', projTab: 'list', flowMode: 'l2' });
   if (baseLower === '#ttree') return withQuery({ nav: 'ttree', projTab: 'list', flowMode: 'l2' });
@@ -227,6 +239,11 @@ export function legacyRdTarget(pathname: string) {
   if (/^\/rd\/planning(?:\/|$)/i.test(pathname)) return '/planning';
   if (/^\/(?:rd\/ipd|rd-workbench)\/flow\/?$/i.test(pathname)) return '/rd/ipd/projects';
   if (/^\/rd\/ipd\/workbox\/?$/i.test(pathname)) return '/rd/ipd/projects';
+  if (/^\/rd\/insights\/sunset\/?$/i.test(pathname)) return '/rd/sunset';
+  if (/^\/rd\/insights\/escalation\/?$/i.test(pathname)) return '/rd/escalation';
+  if (/^\/rd\/insights\/issues\/?$/i.test(pathname)) return '/rd/insights?tab=issues';
+  if (/^\/rd\/insights\/recommendations\/?$/i.test(pathname)) return '/rd/insights';
+  if (/^\/rd\/insights\/intel\/?$/i.test(pathname)) return '/rd/insights';
 }
 
 function subscribeToHistory(listener: () => void) {
@@ -258,8 +275,15 @@ export function readInitialRoute(
   const locationObj =
     loc ?? (typeof window !== 'undefined' ? window.location : null);
 
-  if (!initialNav && locationObj && legacyRdTarget(locationObj.pathname) && !/\/flow\/?$/i.test(locationObj.pathname)) {
-    return { nav: 'projects', projTab: 'list', flowMode: 'l2' };
+  if (!initialNav && locationObj) {
+    const legacy = legacyRdTarget(locationObj.pathname);
+    if (legacy === '/rd/sunset') return { nav: 'sunset', projTab: 'list', flowMode: 'l2' };
+    if (legacy === '/rd/escalation') return { nav: 'escalation', projTab: 'list', flowMode: 'l2' };
+    if (legacy === '/rd/insights?tab=issues') return { nav: 'insights', projTab: 'list', flowMode: 'l2', queryParams: { tab: 'issues' } };
+    if (legacy === '/rd/insights') return { nav: 'insights', projTab: 'list', flowMode: 'l2' };
+    if (legacy && !/\/flow\/?$/i.test(locationObj.pathname)) {
+      return { nav: 'projects', projTab: 'list', flowMode: 'l2' };
+    }
   }
   const hash = locationObj?.hash ?? '';
   const hashRoute = parseHashRoute(hash);
@@ -278,7 +302,7 @@ export function readInitialRoute(
 
   if (locationObj) {
     const shellTab = params.get('tab');
-    const shellQuery = shellTab === 'recommendations' ? '?tab=recommendations' : '';
+    const shellQuery = shellTab === 'recommendations' || shellTab === 'issues' ? `?tab=${shellTab}` : '';
     // P2-1: Evaluate explicit #hash before /rd-workbench/<seg> so mixed /rd-workbench/<seg>#<nav> reloads preserve the hash
     if (hashRoute) return hashRoute;
     if (partRoute) return partRoute;
@@ -511,7 +535,18 @@ export function useWorkbenchRouter(initialNav: NavKey | undefined, closeSheet: (
     setRouteQuery({ tab });
     setMobileNavOpen(false);
     closeSheet(true);
-    updateLocationHash(tab === 'issues' ? '#insights' : `#insights?tab=${tab}`);
+    if (typeof window !== 'undefined' && /^\/rd\/insights(?:\/|$)/i.test(window.location.pathname)) {
+      try {
+        const nextUrl = tab === 'recommendations' ? '/rd/insights' : `/rd/insights?tab=${tab}`;
+        if (`${window.location.pathname}${window.location.search}` !== nextUrl) {
+          window.history.replaceState(window.history.state, '', nextUrl);
+        }
+        return;
+      } catch {
+        // ignore history restrictions
+      }
+    }
+    updateLocationHash(tab === 'recommendations' ? '#insights' : `#insights?tab=${tab}`);
   }, [closeSheet]);
 
   const handleSelectGtmTab = useCallback((tab: GtmSubTab) => {

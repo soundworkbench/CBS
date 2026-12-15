@@ -399,9 +399,9 @@ import { sunsetLabels, type SunsetKey } from '../src/shared/wave4-readiness/suns
 import { MonthlyCard } from '../src/client/ipd-ops/MonthlyCard';
 
 it('mounts sunset at its prefetched route and confirms each audited change in an AlertDialog', async () => {
-  expect(pages.sunset.path).toBe('/rd/insights/sunset');
+  expect(pages.sunset.path).toBe('/rd/sunset');
   expect(readInitialRoute(undefined, { pathname: pages.sunset.path, hash: '' }))
-    .toMatchObject({ nav: 'insights', queryParams: { tab: 'sunset' } });
+    .toMatchObject({ nav: 'sunset' });
   const report = await makeFixtureApi().api.getFeishuSunsetReadiness();
   const flags = { allLogin: false, liveCards: false, nativeOnly: false, legacySync: true };
   const changes: any[] = [];

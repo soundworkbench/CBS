@@ -1,16 +1,22 @@
-import { useVisibleColumns, savedChoices } from '../ui/tableFilters';
+import { useVisibleColumns } from '../ui/tableFilters';
 import { useViewer } from '../viewer';
 import { pages } from '../api/routeCache';
-import { StandaloneHeading } from '../components/WorkbenchPage';
 import { useListPage } from '../ui/useListPage';
-import { WorkbenchDataTableToolbar } from '@soundworkbench/workbench-kit/patterns';
+import {
+  Button,
+  WorkbenchDataTableToolbar,
+  WorkbenchFacetedFilter,
+  WorkbenchPageHeader,
+  WorkbenchTabs,
+} from '@soundworkbench/workbench-kit/patterns';
 import { errorText } from '../api/feedback';
-import { TabList } from '../ui/TabList';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Plus } from 'lucide-react';
 import {
   IPD_ISSUE_SEVERITIES,
-  IPD_ISSUE_SOURCE_TYPES,
+  IPD_ISSUE_SEVERITY_LABELS,
+  IPD_ISSUE_STATUSES,
+  IPD_ISSUE_STATUS_LABELS,
   type IpdIssueCreateInput,
   type IpdIssueEscalateEcrInput,
   type IpdIssueEscalateEcrResponse,
@@ -22,9 +28,7 @@ import {
   type IpdIssueStatus,
   type IpdIssueUpdateInput,
 } from '../../shared/ipd-ops/index';
-import type { SavedViewFilters, SavedViewRecord } from '../../shared/power-ux/index';
-import { FeishuApprovalLogPanel, UnifiedDefectBoard } from '../defect-feishu/index';
-import { BulkActionBar, SavedViewsBar } from '../power-ux/index';
+import { BulkActionBar } from '../power-ux/index';
 import {
   createIpdIssueApi,
   escalateIpdIssueToEcrApi,
@@ -32,7 +36,7 @@ import {
   updateIpdIssueApi,
 } from './ipdOpsApi';
 import { IpdIssuesTable } from './IpdIssuesTable';
-import { IssuesFilterBar } from './IssuesFilterBar';
+import { LedgerFooter, useIpdWave2bStyles } from './ipdWave2bStyles';
 import {
   IssueCreateDrawer,
   IssueDetailDrawer,
@@ -42,11 +46,10 @@ import {
   CONTAINER_STYLE,
   IPD_OPS_TOKENS,
   NEUTRAL_BORDER,
-  PRIMARY_BTN_STYLE,
 } from './sharedStyles';
 
 export type { IssueProjectOption };
-export type IssuesHubSubTab = 'ipd' | 'unified_defects' | 'feishu_approvals';
+export type IssuesHubSubTab = 'ALL' | 'software_bug' | 'hardware_dvt' | 'customer_complaint';
 
 export interface UnifiedIssuesViewProps {
   projectId?: string;
@@ -64,25 +67,26 @@ export interface UnifiedIssuesViewProps {
 }
 
 function rebuildIssueListResponse(items: IpdIssueRecord[]): IpdIssueListResponse {
+  const nonRisk = items.filter((i) => i.sourceType !== 'risk');
   return {
-    total: items.length,
-    openCount: items.filter((i) => i.status !== 'closed').length,
-    criticalOpenCount: items.filter(
+    total: nonRisk.length,
+    openCount: nonRisk.filter((i) => i.status !== 'closed').length,
+    criticalOpenCount: nonRisk.filter(
       (i) => i.status !== 'closed' && (i.severity === 'S0' || i.severity === 'S1'),
     ).length,
     countsBySource: {
-      hardware_dvt: items.filter((i) => i.sourceType === 'hardware_dvt').length,
-      software_bug: items.filter((i) => i.sourceType === 'software_bug').length,
-      customer_complaint: items.filter((i) => i.sourceType === 'customer_complaint').length,
-      risk: items.filter((i) => i.sourceType === 'risk').length,
+      hardware_dvt: nonRisk.filter((i) => i.sourceType === 'hardware_dvt').length,
+      software_bug: nonRisk.filter((i) => i.sourceType === 'software_bug').length,
+      customer_complaint: nonRisk.filter((i) => i.sourceType === 'customer_complaint').length,
+      risk: 0,
     },
     countsBySeverity: {
-      S0: items.filter((i) => i.severity === 'S0').length,
-      S1: items.filter((i) => i.severity === 'S1').length,
-      S2: items.filter((i) => i.severity === 'S2').length,
-      S3: items.filter((i) => i.severity === 'S3').length,
+      S0: nonRisk.filter((i) => i.severity === 'S0').length,
+      S1: nonRisk.filter((i) => i.severity === 'S1').length,
+      S2: nonRisk.filter((i) => i.severity === 'S2').length,
+      S3: nonRisk.filter((i) => i.severity === 'S3').length,
     },
-    items,
+    items: nonRisk,
   };
 }
 
@@ -90,14 +94,15 @@ export function UnifiedIssuesView({
   projectId,
   readOnly = false,
   projectOptions,
-  initialSubTab = 'ipd',
+  initialSubTab = 'ALL',
   initialData,
   onFetchIssues = fetchIpdIssues,
   onCreateIssue = createIpdIssueApi,
   onUpdateIssue = updateIpdIssueApi,
   onEscalateToEcr = escalateIpdIssueToEcrApi,
 }: UnifiedIssuesViewProps) {
-  const [subTab, setSubTab] = useState<IssuesHubSubTab>(initialSubTab);
+  useIpdWave2bStyles();
+  const [sourceTab, setSourceTab] = useState<IssuesHubSubTab>(initialSubTab);
   const viewer = useViewer();
   const [data, setData] = useState<IpdIssueListResponse | null>(() => initialData ?? (!projectId && pages.issues.get(viewer) || null));
   const [loading, setLoading] = useState(!initialData);
@@ -105,13 +110,13 @@ export function UnifiedIssuesView({
   const [drawerError, setDrawerError] = useState<string | null>(null);
   const [drawerConflict, setDrawerConflict] = useState(false);
 
-  const [sourceFilter, setSourceFilter] = useState<'ALL' | IpdIssueSourceType>('ALL');
   const columns = useVisibleColumns({ sourceType: '来源分类', severity: '严重等级', status: '状态',
     productCode: '产品 / 项目', ownerName: '责任角色', linkedEcrNo: 'ECR 变更' });
   const [severityFilter, setSeverityFilter] = useState<string[]>([]);
+  const [statusFilter, setStatusFilter] = useState<string[]>([]);
+  const [projectFilter, setProjectFilter] = useState<string[]>([]);
   const [query, setQuery] = useState('');
   const [selectedIds, setSelectedIds] = useState<Set<number>>(() => new Set());
-  const [activeSavedViewId, setActiveSavedViewId] = useState<number | null>(null);
 
   const [createOpen, setCreateOpen] = useState(false);
   const [newProjectId, setNewProjectId] = useState(projectId ?? '');
@@ -130,19 +135,24 @@ export function UnifiedIssuesView({
   const [busy, setBusy] = useState(false);
   const requestIdRef = useRef(0);
 
+  const nonRiskItems = useMemo(
+    () => (data?.items ?? []).filter((item) => item.sourceType !== 'risk'),
+    [data],
+  );
+
   const availableProjects = useMemo<IssueProjectOption[]>(() => {
     const map = new Map<string, IssueProjectOption>();
     if (projectId) map.set(projectId, { projectId, projectName: projectId });
     for (const opt of projectOptions ?? []) {
       if (opt.projectId.trim()) map.set(opt.projectId.trim(), opt);
     }
-    for (const item of data?.items ?? []) {
+    for (const item of nonRiskItems) {
       if (item.projectId && !map.has(item.projectId)) {
         map.set(item.projectId, { projectId: item.projectId, projectName: item.projectId });
       }
     }
     return Array.from(map.values());
-  }, [data, projectId, projectOptions]);
+  }, [nonRiskItems, projectId, projectOptions]);
 
   useEffect(() => {
     if (projectId) setNewProjectId(projectId);
@@ -156,27 +166,34 @@ export function UnifiedIssuesView({
     setLoading(true);
     setErrorMsg(null);
     try {
-      const res = await pages.issues.refresh(projectId ? undefined : viewer, () => onFetchIssues({ projectId }));
+      const res = await pages.issues.refresh(projectId ? undefined : viewer, () =>
+        onFetchIssues({ projectId, excludeRisk: true }),
+      );
       if (reqId !== requestIdRef.current) return;
       setData(res);
     } catch (err: any) {
       if (reqId !== requestIdRef.current) return;
-      setErrorMsg(errorText(err, '加载研发问题列表失败'));
+      setErrorMsg(errorText(err, '加载问题列表失败'));
     } finally {
       if (reqId === requestIdRef.current) setLoading(false);
     }
   }, [onFetchIssues, projectId, viewer]);
 
   useEffect(() => {
-    if (!initialData && subTab === 'ipd') void loadIssues();
-  }, [initialData, loadIssues, subTab]);
+    if (!initialData) void loadIssues();
+  }, [initialData, loadIssues]);
+
+  const tabItems = useMemo(
+    () => (sourceTab === 'ALL' ? nonRiskItems : nonRiskItems.filter((i) => i.sourceType === sourceTab)),
+    [nonRiskItems, sourceTab],
+  );
 
   const filteredItems = useMemo(() => {
-    const items = data?.items ?? [];
     const q = query.trim().toLowerCase();
-    return items.filter((issue) => {
-      if (sourceFilter !== 'ALL' && issue.sourceType !== sourceFilter) return false;
+    return tabItems.filter((issue) => {
       if (severityFilter.length && !severityFilter.includes(issue.severity)) return false;
+      if (statusFilter.length && !statusFilter.includes(issue.status)) return false;
+      if (projectFilter.length && !projectFilter.includes(issue.projectId)) return false;
       if (q) {
         const hit =
           issue.issueCode.toLowerCase().includes(q) ||
@@ -188,46 +205,28 @@ export function UnifiedIssuesView({
       }
       return true;
     });
-  }, [data, sourceFilter, severityFilter, query]);
+  }, [tabItems, severityFilter, statusFilter, projectFilter, query]);
 
-  const savedFilters = useMemo<SavedViewFilters>(() => {
-    const out: SavedViewFilters = {};
-    if (sourceFilter !== 'ALL') out.sourceType = sourceFilter;
-    if (severityFilter.length) out.severity = severityFilter;
-    if (query.trim()) out.q = query.trim();
-    if (projectId) out.projectId = projectId;
-    return out;
-  }, [sourceFilter, severityFilter, query, projectId]);
-
-  const handleApplySavedView = (view: SavedViewRecord | null) => {
-    setActiveSavedViewId(view?.id ?? null);
-    if (!view) {
-      setSourceFilter('ALL');
-      setSeverityFilter([]);
-      setQuery('');
-      return;
-    }
-    const f = view.filters ?? {};
-    setSourceFilter(
-      typeof f.sourceType === 'string' &&
-        (IPD_ISSUE_SOURCE_TYPES as readonly string[]).includes(f.sourceType)
-        ? (f.sourceType as IpdIssueSourceType)
-        : 'ALL',
-    );
-    setSeverityFilter(savedChoices(f.severity, IPD_ISSUE_SEVERITIES));
-    setQuery(typeof f.q === 'string' ? f.q : '');
+  const filterKey = JSON.stringify({ sourceTab, severityFilter, statusFilter, projectFilter, query, projectId });
+  const hasActiveFilters = Boolean(query.trim() || severityFilter.length || statusFilter.length || projectFilter.length);
+  const resetFilters = () => {
+    setQuery('');
+    setSeverityFilter([]);
+    setStatusFilter([]);
+    setProjectFilter([]);
   };
 
-  const toggleSelect = (id: number) => {
+  const toggleSelect = (id: number, checked?: boolean) => {
     setSelectedIds((prev) => {
       const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
+      const shouldAdd = typeof checked === 'boolean' ? checked : !next.has(id);
+      if (shouldAdd) next.add(id);
+      else next.delete(id);
       return next;
     });
   };
 
-  const { rows, pagination } = useListPage(filteredItems, '研发问题分页', JSON.stringify(savedFilters));
+  const { rows, pagination } = useListPage(filteredItems, '问题分页', filterKey);
 
   const toggleSelectAll = () => {
     setSelectedIds(previous => {
@@ -294,14 +293,14 @@ export function UnifiedIssuesView({
         await loadIssues();
       }
     } catch (err: any) {
-      setDrawerError(errorText(err, '登记研发问题失败'));
+      setDrawerError(errorText(err, '登记问题失败'));
     } finally {
       setBusy(false);
     }
   };
 
   const handleSaveDetail = async (nextStatus?: IpdIssueStatus) => {
-    if (readOnly || !selectedIssue) return;
+    if (readOnly || !selectedIssue || selectedIssue.sourceSystem === 'meegle') return;
     setBusy(true);
     setDrawerError(null);
     setDrawerConflict(false);
@@ -324,7 +323,7 @@ export function UnifiedIssuesView({
   };
 
   const handleEscalateEcr = async () => {
-    if (readOnly || !selectedIssue) return;
+    if (readOnly || !selectedIssue || selectedIssue.sourceSystem === 'meegle') return;
     setBusy(true);
     setDrawerError(null);
     setDrawerConflict(false);
@@ -350,110 +349,140 @@ export function UnifiedIssuesView({
 
   return (
     <section style={CONTAINER_STYLE} data-ipd-ops-view="unified-issues">
-      <StandaloneHeading title="问题与缺陷" />
-      <TabList aria-label="问题协同子视图" data-variant="pill">
-        {([
-          { key: 'ipd', label: '问题池' },
-          { key: 'unified_defects', label: '缺陷桥接' },
-          { key: 'feishu_approvals', label: '飞书审批' },
-        ] as const).filter(tab => !projectId || tab.key !== 'feishu_approvals').map(tab => (
-          <button key={tab.key} type="button" role="tab" aria-selected={subTab === tab.key}
-            data-issues-subtab={tab.key} onClick={() => setSubTab(tab.key)}>
-            {tab.label}
-          </button>
-        ))}
-      </TabList>
-
-      {subTab === 'unified_defects' ? (
-        <div data-unified-defect-board-mount="true">
-          <UnifiedDefectBoard readOnly={readOnly} projectId={projectId} />
-        </div>
-      ) : !projectId && subTab === 'feishu_approvals' ? (
-        <div data-feishu-approval-log-mount="true">
-          <FeishuApprovalLogPanel />
-        </div>
-      ) : (
-        <div className="cs-sheet-panel rd-list-card border-border">
-          <WorkbenchDataTableToolbar
-            search={{
-              'aria-label': '搜索研发问题', placeholder: '搜索编号、标题、产品编码…',
-              value: query, onChange: event => setQuery(event.target.value),
-            }}
-            filters={<IssuesFilterBar
-              data={data}
-              sourceFilter={sourceFilter}
-              severityFilter={severityFilter}
-              onChangeSource={setSourceFilter}
-              onChangeSeverity={setSeverityFilter}
-            />}
-            actions={<>
-              {columns.toggle}
-              <SavedViewsBar
-                scope="issues"
-                currentFilters={savedFilters}
-                activeViewId={activeSavedViewId}
-                onApplyView={handleApplySavedView}
-              />
-              {!readOnly && <button
-                type="button"
-                style={PRIMARY_BTN_STYLE}
-                data-action="open-new-issue"
-                onClick={() => {
-                  setDrawerError(null);
-                  setCreateOpen(true);
-                }}
-              >
-                <Plus size={14} />
-                登记问题
-              </button>}
-            </>}
-            summary={<>
-              <span>问题总数 {data?.total ?? 0}</span>
-              <span>未闭环 {data?.openCount ?? 0}</span>
-              <span>S0 / S1 高危未闭环 {data?.criticalOpenCount ?? 0}</span>
-              <span>筛选后 {filteredItems.length} 条</span>
-            </>}
-            pagination={pagination}
-          />
-
-          {!readOnly && <BulkActionBar
-            entityType="issues"
-            selectedIds={Array.from(selectedIds)}
-            onClearSelection={() => setSelectedIds(new Set())}
-            onCompleted={() => {
-              setSelectedIds(new Set());
-              if (!initialData) void loadIssues();
-            }}
-          />}
-
-          {errorMsg ? (
-            <div
-              role="alert"
-              style={{
-                padding: '10px 12px',
-                border: NEUTRAL_BORDER,
-                borderRadius: 'var(--radius)',
-                background: 'color-mix(in srgb, var(--destructive) 10%, var(--card))',
-                color: IPD_OPS_TOKENS.danger,
-                fontSize: 12.5,
+      {!projectId && (
+        <WorkbenchPageHeader
+          title="问题"
+          actions={!readOnly && (
+            <Button
+              className="cs-btn--primary"
+              data-action="open-new-issue"
+              onClick={() => {
+                setDrawerError(null);
+                setCreateOpen(true);
               }}
             >
-              {errorMsg}
-            </div>
-          ) : null}
-
-          <IpdIssuesTable
-            readOnly={readOnly}
-            visible={columns.visible}
-            loading={loading}
-            items={rows}
-            selectedIds={selectedIds}
-            onToggleSelect={toggleSelect}
-            onToggleSelectAll={toggleSelectAll}
-            onOpenDetail={openDetail}
-          />
-        </div>
+              <Plus size={14} aria-hidden />
+              登记问题
+            </Button>
+          )}
+        />
       )}
+
+      <div className="rd-seg-row">
+        <WorkbenchTabs<IssuesHubSubTab>
+          label="问题来源分类"
+          value={sourceTab}
+          onChange={setSourceTab}
+          items={[
+            { key: 'ALL', label: '全部' },
+            { key: 'software_bug', label: '软研缺陷' },
+            { key: 'hardware_dvt', label: '研发问题' },
+            { key: 'customer_complaint', label: '客户投诉' },
+          ]}
+        />
+        {projectId && !readOnly && (
+          <Button
+            className="cs-btn--primary"
+            size="sm"
+            data-action="open-new-issue"
+            onClick={() => {
+              setDrawerError(null);
+              setCreateOpen(true);
+            }}
+          >
+            <Plus size={14} aria-hidden />
+            登记问题
+          </Button>
+        )}
+      </div>
+
+      <div className="rd-ledger-card cs-sheet-panel rd-list-card border-border">
+        <WorkbenchDataTableToolbar
+          search={{
+            'aria-label': '搜索问题', placeholder: '搜索编号、标题、产品编码…',
+            value: query, onChange: event => setQuery(event.target.value),
+          }}
+          filters={<>
+            <WorkbenchFacetedFilter
+              title="严重等级"
+              value={severityFilter}
+              onChange={setSeverityFilter}
+              options={IPD_ISSUE_SEVERITIES.map(value => ({
+                value,
+                label: IPD_ISSUE_SEVERITY_LABELS[value],
+                count: tabItems.filter(i => i.severity === value).length,
+              }))}
+            />
+            <WorkbenchFacetedFilter
+              title="状态"
+              value={statusFilter}
+              onChange={setStatusFilter}
+              options={IPD_ISSUE_STATUSES.map(value => ({
+                value,
+                label: IPD_ISSUE_STATUS_LABELS[value],
+                count: tabItems.filter(i => i.status === value).length,
+              }))}
+            />
+            {!projectId && availableProjects.length > 0 && (
+              <WorkbenchFacetedFilter
+                title="项目"
+                value={projectFilter}
+                onChange={setProjectFilter}
+                options={availableProjects.map(p => ({
+                  value: p.projectId,
+                  label: p.projectName || p.projectId,
+                  count: tabItems.filter(i => i.projectId === p.projectId).length,
+                }))}
+              />
+            )}
+          </>}
+          hasActiveFilters={hasActiveFilters}
+          onReset={resetFilters}
+          actions={columns.toggle}
+        />
+
+        {!readOnly && <BulkActionBar
+          entityType="issues"
+          selectedIds={Array.from(selectedIds)}
+          onClearSelection={() => setSelectedIds(new Set())}
+          onCompleted={() => {
+            setSelectedIds(new Set());
+            if (!initialData) void loadIssues();
+          }}
+        />}
+
+        {errorMsg ? (
+          <div
+            role="alert"
+            style={{
+              padding: '10px 12px',
+              border: NEUTRAL_BORDER,
+              borderRadius: 'var(--radius)',
+              background: 'color-mix(in srgb, var(--destructive) 10%, var(--card))',
+              color: IPD_OPS_TOKENS.danger,
+              fontSize: 12.5,
+            }}
+          >
+            {errorMsg}
+          </div>
+        ) : null}
+
+        <IpdIssuesTable
+          readOnly={readOnly}
+          visible={columns.visible}
+          loading={loading}
+          items={rows}
+          selectedIds={selectedIds}
+          onToggleSelect={toggleSelect}
+          onToggleSelectAll={toggleSelectAll}
+          onOpenDetail={openDetail}
+        />
+
+        <LedgerFooter
+          summary={`共 ${filteredItems.length} 条问题${selectedIds.size > 0 ? ` · 已选 ${selectedIds.size} 条` : ''}`}
+          pagination={pagination}
+        />
+      </div>
 
       {!readOnly && <IssueCreateDrawer
         open={createOpen}
@@ -479,7 +508,8 @@ export function UnifiedIssuesView({
         onSubmit={handleCreate}
       />}
 
-      {!readOnly && <IssueDetailDrawer
+      <IssueDetailDrawer
+        readOnly={readOnly}
         issue={selectedIssue}
         rootCause={detailRootCause}
         reproSteps={detailReproSteps}
@@ -500,7 +530,7 @@ export function UnifiedIssuesView({
           setDrawerError(null);
           setDrawerConflict(false);
         }}
-      />}
+      />
     </section>
   );
 }

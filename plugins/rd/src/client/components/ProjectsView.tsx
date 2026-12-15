@@ -3,8 +3,6 @@ import {
   Button, Switch, Tabs, TabsContent, TabsList, TabsTrigger, WorkbenchDataTableToolbar, WorkbenchFacetedFilter,
 } from '@soundworkbench/workbench-kit/patterns';
 import type { RdProject, RoadmapItem, WorkflowData } from '../../shared/types';
-import type { SavedViewFilters, SavedViewRecord } from '../../shared/power-ux';
-import { SavedViewsBar } from '../power-ux/SavedViewsBar';
 import { useListPage, type ListPage } from '../ui/useListPage';
 import { StandaloneHeading } from './WorkbenchPage';
 import { ProjectsListPanel, useProjectColumns } from './ProjectsListPanel';
@@ -55,10 +53,6 @@ interface ProjectsViewProps {
   onOpenCreateProject?: () => void;
 }
 
-function choices(value: unknown) {
-  return (Array.isArray(value) ? value : [value]).filter((v): v is string => typeof v === 'string' && v !== 'ALL');
-}
-
 const states = [
   { value: 'open', label: '在研中' }, { value: 'done', label: '已完结' },
   ...['延期阻塞', '待核验', '正常'].map(value => ({ value, label: value })),
@@ -75,7 +69,7 @@ export function ProjectsView({
     if (onListFiltersChange) onListFiltersChange(next);
     else setLocalFilters(next);
   };
-  const { query, lines, status, stage, savedId } = currentFilters;
+  const { query, lines, status, stage } = currentFilters;
   const setQuery = (v: string) => patchFilters({ query: v });
   const setLines = (v: string[]) => patchFilters({ lines: v });
   const setStatus = (v: string[]) => patchFilters({ status: v });
@@ -84,22 +78,34 @@ export function ProjectsView({
   const locate = useRef<() => void>();
   const all = useMemo(() => projectRows(projects, roadmap, workflows ?? {}), [projects, roadmap, workflows]);
   const { columns, toggle } = useProjectColumns(all, open, visibility, next => patchFilters({ visibility: next }));
-  const lineOptions = [...new Set(projects.map(p => p.ln || '未分线'))].map(value => ({ value, label: value }));
-  const filters: SavedViewFilters = { q: query, lineName: lines, status, stage, isKeyProject: rmLevel === '公司级',
-    isTest: ovShowTest, templateName: ovTpl };
-  function apply(view: SavedViewRecord | null) {
-    const f = view?.filters ?? {};
-    patchFilters({
-      savedId: view?.id ?? null,
-      query: typeof f.q === 'string' ? f.q : '',
-      lines: choices(f.lineName),
-      status: choices(f.status),
-      stage: typeof f.stage === 'string' ? f.stage : '',
-    });
-    onChangeRmLevel(f.isKeyProject ? '公司级' : 'ALL');
-    onChangeOvShowTest(f.isTest === true);
-    onChangeOvTpl(f.templateName === 'PDP' ? 'PDP' : 'ALL');
-  }
+  const baseRows = useMemo(
+    () => all.filter(({ project: p }) => (ovShowTest || !p.tst) && (ovTpl === 'ALL' || /产品开发|PDP/i.test(p.tpl))),
+    [all, ovShowTest, ovTpl],
+  );
+  const lineOptions = [...new Set(projects.map(p => p.ln || '未分线'))].map(value => ({
+    value,
+    label: value,
+    count: baseRows.filter(({ project: p }) => (p.ln || '未分线') === value).length,
+  }));
+  const stateOptions = states.map(opt => ({
+    ...opt,
+    count: baseRows.filter(({ project: p, risk }) =>
+      opt.value === 'done' ? Boolean(p.fin) : opt.value === 'open' ? !p.fin : risk === opt.value,
+    ).length,
+  }));
+  const scopeOptions = [
+    { value: 'PDP', label: '仅产品开发', count: all.filter(({ project: p }) => /产品开发|PDP/i.test(p.tpl)).length },
+    { value: 'test', label: '含测试项目', count: all.filter(({ project: p }) => Boolean(p.tst)).length },
+  ];
+  const resetAll = () => {
+    patchFilters({ savedId: null, query: '', lines: [], status: [], stage: '' });
+    onChangeRmLevel('ALL');
+    onChangeOvShowTest(false);
+    onChangeOvTpl('ALL');
+  };
+  const hasActiveFilters = Boolean(
+    query.trim() || lines.length || status.length || stage || rmLevel === '公司级' || ovTpl === 'PDP' || ovShowTest,
+  );
   const term = query.trim().toLowerCase();
   const filtered = all.filter(({ project: p, risk, owner }) =>
     (ovShowTest || !p.tst) && (ovTpl === 'ALL' || /产品开发|PDP/i.test(p.tpl))
@@ -107,36 +113,41 @@ export function ProjectsView({
     && (!status.length || status.includes(p.fin ? 'done' : 'open') || status.includes(risk))
     && [p.id, p.n, p.ln, owner].some(v => v?.toLowerCase().includes(term)));
   const visible = filtered.filter(row => !stage || row.stage === stage);
-  const { rows, pagination } = useListPage(visible, '项目清单分页', JSON.stringify(filters), 20, {
+  const stageOptions = stages.map(s => ({
+    value: s,
+    label: s,
+    count: filtered.filter(row => row.stage === s).length,
+  }));
+  const filterKey = JSON.stringify({ query, lines, status, stage, rmLevel, ovShowTest, ovTpl });
+  const { rows, pagination } = useListPage(visible, '项目清单分页', filterKey, 20, {
     page: currentFilters.page, onChange: page => patchFilters({ page }),
   });
   const list = projTab === 'list';
   return <>
-    <StandaloneHeading title="研发项目" actions={onOpenCreateProject &&
+    <StandaloneHeading title="项目" actions={onOpenCreateProject &&
       <Button className="cs-btn--primary" data-ipd-create-project="true" onClick={onOpenCreateProject}>+ 新建项目</Button>} />
     <Tabs className="rd-project-tabs" value={projTab} onValueChange={value => onChangeProjTab(value as ProjectTab)}>
-      <TabsList aria-label="研发项目视图" data-variant="pill">
+      <TabsList aria-label="项目视图" data-variant="pill">
         {Object.entries(views).map(([value, label]) =>
           <TabsTrigger key={value} value={value} data-ptab={value}>{label}</TabsTrigger>)}
       </TabsList>
       <section className="cs-sheet-panel border-border">
-        <WorkbenchDataTableToolbar search={{ 'aria-label': '搜索研发项目', placeholder: '项目名称、编号或负责人',
+        <WorkbenchDataTableToolbar search={{ 'aria-label': '搜索项目', placeholder: '项目名称、编号或负责人',
           value: query, onChange: e => setQuery(e.target.value) }}
           filters={<>
             <WorkbenchFacetedFilter title="产研线" options={lineOptions} value={lines} onChange={setLines} />
-            <WorkbenchFacetedFilter title="状态/风险" options={states} value={status} onChange={setStatus} />
-            <WorkbenchFacetedFilter title="范围" options={[{value:'PDP',label:'仅产品开发'}, {value:'test',label:'含测试项目'}]}
+            <WorkbenchFacetedFilter title="阶段" options={stageOptions} value={stage ? [stage] : []}
+              onChange={next => setStage(next[next.length - 1] ?? '')} />
+            <WorkbenchFacetedFilter title="状态/风险" options={stateOptions} value={status} onChange={setStatus} />
+            <WorkbenchFacetedFilter title="范围" options={scopeOptions}
               value={[...(ovTpl === 'PDP' ? ['PDP'] : []), ...(ovShowTest ? ['test'] : [])]}
               onChange={next => { onChangeOvTpl(next.includes('PDP') ? 'PDP' : 'ALL'); onChangeOvShowTest(next.includes('test')); }} />
             <label className="cs-switch-wrap"><Switch checked={rmLevel === '公司级'}
               onCheckedChange={checked => onChangeRmLevel(checked ? '公司级' : 'ALL')} />仅看公司级重点</label>
-            {!list && stage && <Button size="sm" variant="outline" onClick={() => setStage('')}>{stage} ×</Button>}
-            <Button variant="ghost" size="sm" onClick={() => apply(null)}>重置</Button>
           </>}
-          actions={list ? <>
-            <SavedViewsBar scope="projects" currentFilters={filters} activeViewId={savedId} onApplyView={apply} />
-            {toggle}
-          </> : projTab === 'gantt' && <>
+          hasActiveFilters={hasActiveFilters}
+          onReset={resetAll}
+          actions={list ? toggle : projTab === 'gantt' && <>
             <div role="group" aria-label="展开层级">{['L1 项目', 'L2 阶段', 'L3 明细'].map((label, i) =>
               <Button variant="ghost" key={label} size="sm" aria-pressed={level === i+1 && !Object.keys(expansion).length}
                 onClick={() => patchFilters({ level: i + 1, expansion: {} })}>{label}</Button>)}</div>
@@ -144,23 +155,22 @@ export function ProjectsView({
               <Button variant="ghost" key={label} size="sm" aria-pressed={quarter === !!i}
                 onClick={() => patchFilters({ quarter: !!i })}>{label}</Button>)}</div>
             <Button size="sm" variant="outline" onClick={() => locate.current?.()}>今天</Button>
-          </>} summary={`共 ${visible.length} 个项目`} pagination={list && pagination} />
+          </>} />
         <TabsContent value="list">
-          <div className="rd-flow-stages" role="group" aria-label="IPD 阶段分布">
-            {stages.map(s => <Button size="sm" variant="ghost" key={s} data-stage={s}
-              aria-pressed={stage === s} onClick={() => setStage(s === stage ? '' : s)}>
-              {s} <strong>{filtered.filter(row => row.stage === s).length}</strong>
-            </Button>)}
-          </div>
           <ProjectsListPanel rows={rows} filtered={visible} columns={columns}
             selected={currentFilters.selected ?? new Set()} setSelected={selected => patchFilters({ selected })} />
+          <div className="sw-table-toolbar-footer" data-ledger-footer="true"
+            style={{ padding: '10px 14px', borderTop: '1px solid var(--border)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+            <span style={{ fontSize: 12.5, color: 'var(--muted-foreground)' }}>共 {visible.length} 个项目</span>
+            {pagination}
+          </div>
         </TabsContent>
         <TabsContent value="gantt">
           <ProjectGantt rows={visible} today={today} level={level} quarter={quarter} open={open}
             expansion={expansion} setExpansion={next => patchFilters({ expansion: next })} locate={locate} />
         </TabsContent>
         <TabsContent value="board">
-          <div className="rm-board" role="region" aria-label="阶段看板">
+          <div className="rm-board" role="region" aria-label="阶段看板" style={{ gridTemplateColumns: 'repeat(6, minmax(11rem, 1fr))' }}>
             {stages.map(s => {
               const cards = visible.filter(row => row.stage === s);
               return <section key={s} aria-label={s}><h3>{s} · {cards.length}</h3>

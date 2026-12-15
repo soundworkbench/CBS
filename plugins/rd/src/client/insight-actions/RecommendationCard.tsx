@@ -41,6 +41,7 @@ export interface RecommendationCardProps {
   canWrite?: boolean;
   projects?: ProjectOption[];
   onAdopt: (rec: InsightRecommendationRecord, opts?: { project_id?: string }) => void;
+  onAdoptToRequirement?: (rec: InsightRecommendationRecord, opts?: { project_id?: string }) => void;
   onSnooze: (rec: InsightRecommendationRecord) => void;
   onDismiss: (rec: InsightRecommendationRecord, reason: string) => void;
   onReopen: (rec: InsightRecommendationRecord) => void;
@@ -95,6 +96,7 @@ export function RecommendationCard({
   canWrite = true,
   projects,
   onAdopt,
+  onAdoptToRequirement,
   onSnooze,
   onDismiss,
   onReopen,
@@ -360,6 +362,24 @@ export function RecommendationCard({
               <CheckCircle2 size={13} />
               采纳并一键转化（{defaultTargetLabel}）
             </button>
+            {onAdoptToRequirement && (
+              <button
+                type="button"
+                data-testid={`btn-adopt-req-${rec.id}`}
+                disabled={busy}
+                onClick={() =>
+                  onAdoptToRequirement(rec, projectId ? { project_id: projectId } : undefined)
+                }
+                style={{
+                  ...BTN_SECONDARY_STYLE,
+                  borderColor: 'var(--border)',
+                  fontWeight: 500,
+                  opacity: busy ? 0.55 : 1,
+                }}
+              >
+                采纳转需求
+              </button>
+            )}
             {needsProject && (
               <span id={projectStatusId} style={{ color: TEXT_SECONDARY, fontSize: 12 }} role="status">
                 {projectId ? `目标项目：${selectedProject?.name ?? projectId}` : '请先选择关联项目'}

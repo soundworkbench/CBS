@@ -25,6 +25,10 @@ import { deferPanel } from '../deferPanel';
 const TasksWbsView = deferPanel(() => import('../ipd-ops/index').then(m => m.TasksWbsView));
 const TimesheetView = deferPanel(() => import('../ipd-ops/index').then(m => m.TimesheetView));
 const UnifiedIssuesView = deferPanel(() => import('../ipd-ops/index').then(m => m.UnifiedIssuesView));
+const RequirementsView = deferPanel(() => import('../ipd-ops/ipdWave2bBundle').then(m => m.RequirementsView));
+const RisksView = deferPanel(() => import('../ipd-ops/ipdWave2bBundle').then(m => m.RisksView));
+const ScheduleView = deferPanel(() => import('../ipd-ops/ipdWave2bBundle').then(m => m.ScheduleView));
+const ReviewsView = deferPanel(() => import('../ipd-ops/ipdWave2bBundle').then(m => m.ReviewsView));
 const WorkboxView = deferPanel(() => import('../workbox/index').then(m => m.WorkboxView));
 const PlanningDomainContainer = deferPanel(() => import('./PlanningDomainContainer').then(m => m.PlanningDomainContainer));
 const ProductTreeView = deferPanel(() => import('./ProductTreeView').then(m => m.ProductTreeView));
@@ -32,9 +36,19 @@ const ProjectsView = deferPanel(() => import('./ProjectsView').then(m => m.Proje
 const TechTreeView = deferPanel(() => import('./TechTreeView').then(m => m.TechTreeView));
 
 export const mainPanels = {
-  tasks: TasksWbsView, timesheet: TimesheetView, issues: UnifiedIssuesView, workbox: WorkboxView,
-  flow: ProjectsView, waist: PlanningDomainContainer, ptree: ProductTreeView,
-  projects: ProjectsView, ttree: TechTreeView,
+  tasks: TasksWbsView,
+  requirements: RequirementsView,
+  risks: RisksView,
+  issues: UnifiedIssuesView,
+  timesheet: TimesheetView,
+  schedule: ScheduleView,
+  reviews: ReviewsView,
+  workbox: WorkboxView,
+  flow: ProjectsView,
+  waist: PlanningDomainContainer,
+  ptree: ProductTreeView,
+  projects: ProjectsView,
+  ttree: TechTreeView,
 };
 
 export interface Wave3NavCallbacks {
@@ -155,9 +169,11 @@ export interface WorkbenchMainContentProps {
   onClickProjectRow: OpenProject;
   onOpenCreateProject?: () => void;
   // IPD Ops
+  canWrite?: boolean;
   ipdOpsProjectId: string;
   ipdOpsProjectOptions: Array<{ projectId: string; projectName: string }>;
   currentUser: WorkbenchCurrentUser | null;
+  onOpenProjectReview?: (projectId: string, nodeKey?: string) => void;
   // Planning
   waistSel: WaistSelection | null;
   onSelectWaistNode: (kind: WaistKind, id: string) => void;
@@ -260,8 +276,30 @@ function renderPanel(props: WorkbenchMainContentProps) {
   if (nav === 'tasks') {
     return (
       <TasksWbsView
+        readOnly={props.canWrite === false}
         initialTaskCode={props.initialTaskCode}
+        currentUserId={currentUser?.id}
         projectId={props.initialTaskCode ? undefined : ipdOpsProjectId || undefined}
+        projectOptions={ipdOpsProjectOptions}
+      />
+    );
+  }
+
+  if (nav === 'requirements') {
+    return (
+      <RequirementsView
+        readOnly={props.canWrite === false}
+        projectId={ipdOpsProjectId || undefined}
+        projectOptions={ipdOpsProjectOptions}
+      />
+    );
+  }
+
+  if (nav === 'risks') {
+    return (
+      <RisksView
+        readOnly={props.canWrite === false}
+        projectId={ipdOpsProjectId || undefined}
         projectOptions={ipdOpsProjectOptions}
       />
     );
@@ -270,6 +308,7 @@ function renderPanel(props: WorkbenchMainContentProps) {
   if (nav === 'issues') {
     return (
       <UnifiedIssuesView
+        readOnly={props.canWrite === false}
         projectId={ipdOpsProjectId || undefined}
         projectOptions={ipdOpsProjectOptions}
       />
@@ -281,10 +320,29 @@ function renderPanel(props: WorkbenchMainContentProps) {
     if (apiClient && !currentUser?.id) return <p role="status">正在核验当前用户…</p>;
     return (
       <TimesheetView
+        readOnly={props.canWrite === false}
         apiClient={apiClient}
         projectOptions={ipdOpsProjectOptions}
         currentUserId={currentUser?.id}
         isAdmin={currentUser?.isAdmin ?? false}
+      />
+    );
+  }
+
+  if (nav === 'schedule') {
+    return (
+      <ScheduleView
+        apiClient={apiClient}
+        projectOptions={ipdOpsProjectOptions}
+      />
+    );
+  }
+
+  if (nav === 'reviews') {
+    return (
+      <ReviewsView
+        projectOptions={ipdOpsProjectOptions}
+        onOpenProjectReview={props.onOpenProjectReview}
       />
     );
   }

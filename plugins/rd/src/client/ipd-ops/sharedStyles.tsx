@@ -140,13 +140,12 @@ export function SemanticPill({
   tone?: SemanticTone;
 }) {
   const variant = { success: 'ok', danger: 'danger', info: 'info', warning: 'warn', neutral: 'quiet' } as const;
-  return <StatusPill tone={variant[tone]} dot={tone === 'danger' || tone === 'warning'}>{label}</StatusPill>;
+  return <StatusPill tone={variant[tone]}>{label}</StatusPill>;
 }
 
 export function StatMetric({
   label,
   value,
-  tone,
 }: {
   label: string;
   value: string | number;
@@ -172,17 +171,6 @@ export function StatMetric({
           color: IPD_OPS_TOKENS.textSecondary,
         }}
       >
-        {tone ? (
-          <span
-            aria-hidden="true"
-            style={{
-              width: 6,
-              height: 6,
-              borderRadius: 999,
-              background: TONE_DOT_COLOR[tone],
-            }}
-          />
-        ) : null}
         {label}
       </span>
       <strong

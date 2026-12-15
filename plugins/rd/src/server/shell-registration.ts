@@ -238,7 +238,7 @@ export function registerRdShellDomain(resourceManager: object | undefined, db: D
       if (!Number.isSafeInteger(count) || count < 1) return { count: 0, items: [] };
       return {
         count,
-        items: [{ id: 'rd:recommendations', label: '行动建议', path: '/rd/insights?tab=recommendations', count }],
+        items: [{ id: 'rd:recommendations', label: '洞察', path: '/rd/insights?tab=recommendations', count }],
       };
     },
   });

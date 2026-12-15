@@ -324,7 +324,7 @@ function makeMockApiClient(feishuSpy: ReturnType<typeof vi.fn>, options: {
               openCount: 1,
               criticalOpenCount: 1,
               items: [{ id: 2, projectId: cfg.params?.projectId, issueCode: 'ISS-2', title: '项目缺陷样例',
-                severity: 'S1', sourceType: 'risk', status: 'open', productCode: '', ownerName: '' }],
+                severity: 'S1', sourceType: 'hardware_dvt', status: 'open', productCode: '', ownerName: '' }],
             },
           },
         };
@@ -540,10 +540,10 @@ describe('ProjectDetailPage standalone route, review checklist, readonly guard, 
     }
     expect(screen.getAllByRole('tab').map((el) => el.textContent)).toEqual([
       '流程评审',
-      'WBS任务',
+      '研发任务',
       '问题缺陷',
-      'BOM图档',
-      '工时人力',
+      '物料图档',
+      '人工工时',
     ]);
 
     // Header KPIs & source pill & + 新建任务
@@ -554,21 +554,25 @@ describe('ProjectDetailPage standalone route, review checklist, readonly guard, 
       expect(container.querySelector('[data-kpi="total-hours"] .rd-pd-kpi-value')?.textContent).toBe('14.5 h');
     });
 
-    // Left sequential flow: completed step collapsed by default, active step expanded by default
+    // Left sequential flow: merged semantic groups without '步骤 N · ', <=12 nodes expanded by default, single-node unwrapped
+    expect(container.querySelector('.rd-pd-flow-head')).toBeNull();
+    expect(container.querySelector('.rd-pd-avatar')).toBeNull();
     const stepToggles = Array.from(container.querySelectorAll<HTMLButtonElement>('[data-step-toggle]'));
-    expect(stepToggles.length).toBeGreaterThanOrEqual(2);
-    expect(stepToggles[0]!.getAttribute('aria-expanded')).toBe('false');
-    expect(stepToggles[1]!.getAttribute('aria-expanded')).toBe('true');
-
-    // Click to expand completed step (no Unicode arrows)
-    fireEvent.click(stepToggles[0]!);
+    expect(stepToggles).toHaveLength(1);
     expect(stepToggles[0]!.getAttribute('aria-expanded')).toBe('true');
+    expect(stepToggles[0]!.textContent).not.toContain('步骤');
     expect(stepToggles[0]!.textContent).not.toMatch(/[▸▾◆■□]/);
     expect(stepToggles[0]!.querySelector('svg')).toBeTruthy();
 
-    // Right review checklist: unified terminology "TR4 评审清单"
+    // Click to collapse and re-expand merged group
+    fireEvent.click(stepToggles[0]!);
+    expect(stepToggles[0]!.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(stepToggles[0]!);
+    expect(stepToggles[0]!.getAttribute('aria-expanded')).toBe('true');
+
+    // Right review checklist: pure Chinese stage label "开发 评审清单"
     await waitFor(() => {
-      expect(container.querySelector('[data-checklist-heading="true"]')?.textContent).toBe('TR4 评审清单');
+      expect(container.querySelector('[data-checklist-heading="true"]')?.textContent).toBe('开发 评审清单');
     });
 
     // Veto item unchecked -> marked red & blocks Feishu launch button
@@ -628,10 +632,10 @@ describe('ProjectDetailPage standalone route, review checklist, readonly guard, 
     expect(checkboxes.length).toBeGreaterThan(0);
     for (const cb of checkboxes) expect(cb.disabled).toBe(true);
     click('[data-project-tab="wbs"]');
-    await screen.findByLabelText('搜索研发任务', {}, { timeout: 5000 });
+    await screen.findByLabelText('搜索任务', {}, { timeout: 5000 });
     expect(container.querySelector('[data-action="open-inline-task-create"], [data-project-subview="wbs"] form')).toBeNull();
     click('[data-project-tab="issues"]');
-    await screen.findByLabelText('搜索研发问题');
+    await screen.findByLabelText('搜索问题');
     await screen.findByText('项目缺陷样例');
     expect(container.querySelector('[data-issue-row], [data-issue-select]')).toBeNull();
     expect(container.querySelector('[data-action="open-new-issue"], [data-issues-subtab="feishu_approvals"]')).toBeNull();
@@ -642,7 +646,7 @@ describe('ProjectDetailPage standalone route, review checklist, readonly guard, 
     expect(params?.projectId).toBe(meegleProject.id);
     expect(params?.material).toBeFalsy();
     click('[data-project-tab="timesheet"]');
-    await screen.findByRole('tab', { name: '每日工时' });
+    await screen.findByRole('tab', { name: '日常填报' });
     await waitFor(() => expect(container.querySelector('[data-timesheet-row]')).toBeTruthy());
     expect(screen.queryByText('产能与基线')).toBeNull();
     expect(container.querySelector('[data-ipd-ops-form="timesheet-logger"], [data-delete-timesheet]')).toBeNull();
@@ -711,7 +715,7 @@ describe('ProjectDetailPage standalone route, review checklist, readonly guard, 
     expect(container.querySelectorAll('[data-open-proj]')).toHaveLength(3);
     // Switch to board view and enter search filter
     fireEvent.keyDown(screen.getByRole('tab', { name: '看板' }), { key: 'Enter' });
-    const searchBox = screen.getByRole('searchbox', { name: '搜索研发项目' }) as HTMLInputElement;
+    const searchBox = screen.getByRole('searchbox', { name: '搜索项目' }) as HTMLInputElement;
     fireEvent.change(searchBox, { target: { value: 'Alpha' } });
     expect(searchBox.value).toBe('Alpha');
 
@@ -724,7 +728,7 @@ describe('ProjectDetailPage standalone route, review checklist, readonly guard, 
     // Return via topbar back button -> restores board view & search filter
     fireEvent.click(container.querySelector('[data-project-back="true"]')!);
     expect(container.querySelector('[data-ptab="board"][data-state="active"]')).toBeTruthy();
-    const restoredSearch = screen.getByRole('searchbox', { name: '搜索研发项目' }) as HTMLInputElement;
+    const restoredSearch = screen.getByRole('searchbox', { name: '搜索项目' }) as HTMLInputElement;
     expect(restoredSearch.value).toBe('Alpha');
     expect(window.location.pathname).toBe('/rd/ipd/projects');
     fireEvent.keyDown(screen.getByRole('tab', { name: '甘特图' }), { key: 'Enter' });

@@ -4,11 +4,12 @@ import { parseRoadmapDate } from '../lib/ipd';
 export type ProjectTab = 'list' | 'gantt' | 'board';
 export type DetailTab = 'overview' | 'review' | 'ai';
 export type OpenProject = (project: RdProject, tab?: DetailTab, nodeKey?: string) => void;
-export const stages = ['概念/立项', '计划', '开发', '验证', '发布'] as const;
+export const stages = ['概念', '计划', '开发', '验证', '试产', '发布'] as const;
 
 export function phase(label: string) {
-  if (/发布|上市|量产|结项|生命周期|GA/i.test(label)) return stages[4];
-  if (/验证|测试|试产|DVT|PVT/i.test(label)) return stages[3];
+  if (/发布|上市|量产|结项|生命周期|GA/i.test(label)) return stages[5];
+  if (/试产|小批|PVT/i.test(label)) return stages[4];
+  if (/验证|测试|DVT/i.test(label)) return stages[3];
   if (/开发|设计|研制|EVT/i.test(label)) return stages[2];
   if (/计划|规划/.test(label)) return stages[1];
   return stages[0];
@@ -55,7 +56,7 @@ export function projectRows(projects: RdProject[], roadmap: RoadmapItem[], workf
     const end = item?.rel ?? project.rel;
     const owner = item?.owner || nodes.find(n => /项目经理|LPDT|PDT经理/i.test(n.rl) && n.ow?.length)?.ow.join('、');
     return { project, nodes, groups, risk, start, end, delay, owner: owner || '待分配',
-      stage: project.fin ? stages[4] : phase(project.st) };
+      stage: project.fin ? stages[5] : phase(project.st) };
   });
 }
 export type ProjectRow = ReturnType<typeof projectRows>[number];

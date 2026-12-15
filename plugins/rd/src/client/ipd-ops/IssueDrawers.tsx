@@ -2,7 +2,7 @@ import { Textarea } from '@soundworkbench/workbench-kit/patterns';
 import { RdSelect } from '../ui/RdSelect';
 import { dismissOverlayFromButton } from '../ui/overlayStack';
 import React from 'react';
-import { ArrowUpRight } from 'lucide-react';
+import { ArrowUpRight, Lock } from 'lucide-react';
 import {
   IPD_ISSUE_ALLOWED_TRANSITIONS,
   IPD_ISSUE_SEVERITIES,
@@ -171,7 +171,10 @@ export function IssueCreateDrawer({
               value={sourceType}
               onValueChange={(nextValue) => onSourceTypeChange(nextValue as IpdIssueSourceType)}
               style={{ ...INPUT_STYLE, width: '100%' }}
-              options={IPD_ISSUE_SOURCE_TYPES.map((s) => ({ value: s, label: IPD_ISSUE_SOURCE_LABELS[s] }))}
+              options={IPD_ISSUE_SOURCE_TYPES.filter((s) => s !== 'risk').map((s) => ({
+                value: s,
+                label: s === 'hardware_dvt' ? '研发问题' : IPD_ISSUE_SOURCE_LABELS[s],
+              }))}
             />
           </label>
           <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
@@ -229,6 +232,7 @@ export function IssueCreateDrawer({
 }
 
 export interface IssueDetailDrawerProps {
+  readOnly?: boolean;
   issue: IpdIssueRecord | null;
   rootCause: string;
   reproSteps: string;
@@ -248,6 +252,7 @@ export interface IssueDetailDrawerProps {
 }
 
 export function IssueDetailDrawer({
+  readOnly = false,
   issue,
   rootCause,
   reproSteps,
@@ -265,6 +270,8 @@ export function IssueDetailDrawer({
   onReload,
   onClose,
 }: IssueDetailDrawerProps) {
+  const isMeegle = issue?.sourceSystem === 'meegle';
+  const locked = readOnly || isMeegle;
   return (
     <RightDrawer
       open={Boolean(issue)}
@@ -310,6 +317,26 @@ export function IssueDetailDrawer({
             </div>
           ) : null}
 
+          {isMeegle ? (
+            <div
+              data-meegle-readonly-notice="true"
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 6,
+                padding: '8px 10px',
+                border: NEUTRAL_BORDER,
+                borderRadius: 6,
+                background: IPD_OPS_TOKENS.surfaceMuted,
+                color: IPD_OPS_TOKENS.textSecondary,
+                fontSize: 12,
+              }}
+            >
+              <Lock size={13} aria-hidden />
+              <span>该问题同步自飞书项目，仅支持只读查看，不可修改或转 ECR 变更。</span>
+            </div>
+          ) : null}
+
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
             <SemanticPill
               label={IPD_ISSUE_STATUS_LABELS[issue.status]}
@@ -347,11 +374,11 @@ export function IssueDetailDrawer({
             <button
               type="button"
               data-action="escalate-ecr"
-              disabled={busy || Boolean(issue.linkedEcrNo) || issue.status === 'closed'}
+              disabled={locked || busy || Boolean(issue.linkedEcrNo) || issue.status === 'closed'}
               onClick={onEscalateEcr}
               style={{
                 ...SECONDARY_BTN_STYLE,
-                opacity: busy || Boolean(issue.linkedEcrNo) || issue.status === 'closed' ? 0.5 : 1,
+                opacity: locked || busy || Boolean(issue.linkedEcrNo) || issue.status === 'closed' ? 0.5 : 1,
               }}
             >
               <ArrowUpRight size={14} />
@@ -364,6 +391,7 @@ export function IssueDetailDrawer({
               <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>严重等级</span>
               <RdSelect
                 aria-label="详情严重等级"
+                disabled={locked}
                 value={severity}
                 onValueChange={(nextValue) => onSeverityChange(nextValue as IpdIssueSeverity)}
                 style={{ ...INPUT_STYLE, width: '100%' }}
@@ -375,6 +403,7 @@ export function IssueDetailDrawer({
               <input
                 type="text"
                 aria-label="详情责任角色"
+                disabled={locked}
                 value={ownerName}
                 onChange={(e) => onOwnerNameChange(e.target.value)}
                 style={{ ...INPUT_STYLE, width: '100%' }}
@@ -386,6 +415,7 @@ export function IssueDetailDrawer({
             <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>复现步骤</span>
             <Textarea
               aria-label="详情复现步骤"
+              disabled={locked}
               rows={3}
               value={reproSteps}
               onChange={(e) => onReproStepsChange(e.target.value)}
@@ -399,6 +429,7 @@ export function IssueDetailDrawer({
             </span>
             <Textarea
               aria-label="详情根因分析"
+              disabled={locked}
               rows={4}
               placeholder="填写 8D 根因分析与定位结论…"
               value={rootCause}
@@ -407,37 +438,41 @@ export function IssueDetailDrawer({
             />
           </label>
 
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-            <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>流转至下一状态</span>
-            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-              {(IPD_ISSUE_ALLOWED_TRANSITIONS[issue.status] ?? []).map((nextSt) => (
-                <button
-                  key={nextSt}
-                  type="button"
-                  disabled={busy}
-                  data-transition-target={nextSt}
-                  onClick={() => onSave(nextSt)}
-                  style={SECONDARY_BTN_STYLE}
-                >
-                  流转至「{IPD_ISSUE_STATUS_LABELS[nextSt]}」
-                </button>
-              ))}
+          {!locked && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>流转至下一状态</span>
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                {(IPD_ISSUE_ALLOWED_TRANSITIONS[issue.status] ?? []).map((nextSt) => (
+                  <button
+                    key={nextSt}
+                    type="button"
+                    disabled={busy}
+                    data-transition-target={nextSt}
+                    onClick={() => onSave(nextSt)}
+                    style={SECONDARY_BTN_STYLE}
+                  >
+                    流转至「{IPD_ISSUE_STATUS_LABELS[nextSt]}」
+                  </button>
+                ))}
+              </div>
             </div>
-          </div>
+          )}
 
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 4 }}>
             <button type="button" style={SECONDARY_BTN_STYLE} onClick={dismissOverlayFromButton}>
               关闭
             </button>
-            <button
-              type="button"
-              disabled={busy}
-              data-action="save-issue-detail"
-              style={PRIMARY_BTN_STYLE}
-              onClick={() => onSave()}
-            >
-              {busy ? '保存中…' : '保存根因与信息'}
-            </button>
+            {!locked && (
+              <button
+                type="button"
+                disabled={busy}
+                data-action="save-issue-detail"
+                style={PRIMARY_BTN_STYLE}
+                onClick={() => onSave()}
+              >
+                {busy ? '保存中…' : '保存根因与信息'}
+              </button>
+            )}
           </div>
           <div style={{ marginTop: 10 }} data-drawer-comments="issue">
             <EntityCommentThread

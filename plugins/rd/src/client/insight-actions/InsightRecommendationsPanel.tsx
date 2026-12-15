@@ -30,6 +30,8 @@ import {
   TEXT_SECONDARY,
 } from './insightActionsStyles';
 import { ConvertedDocumentAction, RecommendationCard, type ProjectOption } from './RecommendationCard';
+import { createIpdRequirementApi } from '../ipd-ops/ipdOpsApi';
+import type { IpdRequirementCreateInput, IpdRequirementRecord } from '../../shared/ipd-ops/index';
 
 export interface InsightRecommendationsPanelProps {
   canWrite?: boolean;
@@ -37,6 +39,7 @@ export interface InsightRecommendationsPanelProps {
   api?: InsightActionsApiClient;
   projects?: ProjectOption[];
   onToast?: (msg: string) => void;
+  onCreateRequirement?: (input: IpdRequirementCreateInput) => Promise<IpdRequirementRecord>;
 }
 
 export function InsightRecommendationsPanel({
@@ -45,6 +48,7 @@ export function InsightRecommendationsPanel({
   api: explicitApi,
   projects,
   onToast,
+  onCreateRequirement = createIpdRequirementApi,
 }: InsightRecommendationsPanelProps) {
   const hookApi = useInsightActionsApi(apiClient);
   const api = explicitApi ?? hookApi;
@@ -86,9 +90,19 @@ export function InsightRecommendationsPanel({
     setErrorMsg(null);
     api.listRecs({ rec_type: typeFilter, status: statusFilter, q: searchQ.trim() || undefined }).then((data) => {
       if (!current) return;
-      setRecs(data.rows);
-      setCountsByType(data.countsByType);
-      setCountsByStatus(data.countsByStatus);
+      setRecs(Array.isArray(data?.rows) ? data.rows : []);
+      setCountsByType(data?.countsByType ?? {
+        new_charter: 0,
+        product_upgrade: 0,
+        tech_preresearch: 0,
+        tender_compliance: 0,
+      });
+      setCountsByStatus(data?.countsByStatus ?? {
+        open: 0,
+        adopted: 0,
+        snoozed: 0,
+        dismissed: 0,
+      });
     }, (err: unknown) => {
       if (current) setErrorMsg(errorText(err, '加载研发洞察行动建议失败'));
     }).finally(() => {
@@ -148,6 +162,35 @@ export function InsightRecommendationsPanel({
       refreshList();
     } catch (err) {
       setErrorMsg(errorText(err, '采纳并转化失败'));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleAdoptToRequirement = async (
+    rec: InsightRecommendationRecord,
+    opts?: { project_id?: string },
+  ) => {
+    setBusyId(rec.id);
+    setErrorMsg(null);
+    setNoticeMsg(null);
+    setConverted(null);
+    try {
+      const priority = rec.priority === 'P0' || rec.priority === 'P1' || rec.priority === 'P2' ? rec.priority : 'P1';
+      const created = await onCreateRequirement({
+        projectId: opts?.project_id || null,
+        title: rec.title,
+        description: `${rec.rationale}\n建议行动：${rec.recommended_action}`.slice(0, 4000),
+        reqLayer: 'product',
+        source: '洞察转化',
+        priority,
+        status: '待评审',
+      });
+      const msg = `${rec.rec_code} 已采纳转为研发需求 ${created.reqCode}`;
+      setNoticeMsg(msg);
+      onToast?.(msg);
+    } catch (err) {
+      setErrorMsg(errorText(err, '采纳转需求失败'));
     } finally {
       setBusyId(null);
     }
@@ -431,6 +474,7 @@ export function InsightRecommendationsPanel({
                 busy={busyId === rec.id}
                 projects={projects}
                 onAdopt={handleAdopt}
+                onAdoptToRequirement={handleAdoptToRequirement}
                 onSnooze={handleSnooze}
                 onDismiss={handleDismiss}
                 onReopen={handleReopen}

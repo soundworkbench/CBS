@@ -30,10 +30,10 @@ function page<T>(path: string, action: string, params?: (viewer: RdViewer) => Re
 
 const firstPage = () => ({ page: 1, pageSize: 50 });
 export const pages = {
-  sunset: page<FeishuSunsetReadinessReport>('/rd/insights/sunset', 'feishuSunsetReadiness'),
-  insights: page<InsightsListResponse>('/rd/insights/issues', 'insightsList'),
+  sunset: page<FeishuSunsetReadinessReport>('/rd/sunset', 'feishuSunsetReadiness'),
+  insights: page<InsightsListResponse>('/rd/insights', 'insightsList'),
   tasks: page<IpdTaskListResponse>('/rd/ipd/tasks', 'ipdTasksList'),
-  issues: page<IpdIssueListResponse>('/rd/ipd/issues', 'ipdIssuesList'),
+  issues: page<IpdIssueListResponse>('/rd/ipd/issues', 'ipdIssuesList', () => ({ excludeRisk: true })),
   timesheet: page<IpdTimesheetListResponse>('/rd/ipd/timesheet', 'ipdTimesheetList',
     viewer => ({ submittedByUserId: viewer.viewerKey })),
   launch: page<GtmLaunchPlanListResponse>('/rd/gtm/gtm-launch', 'gtmLaunchList'),

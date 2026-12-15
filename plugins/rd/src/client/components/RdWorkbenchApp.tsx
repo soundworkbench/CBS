@@ -1,5 +1,5 @@
 import type { OpenProject } from './projectModel';
-import { Alert, Skeleton, toast, WorkbenchPageShell } from '@soundworkbench/workbench-kit/patterns';
+import { Alert, Button, Skeleton, toast, WorkbenchPageShell } from '@soundworkbench/workbench-kit/patterns';
 import type { ProjectsListFilterState } from './ProjectsView';
 import { canceled, errorText } from '../api/feedback';
 import { confirmedViewer, ViewerContext, useShellViewer } from '../viewer';
@@ -22,7 +22,9 @@ import {
 } from '../lib/ipd';
 import type { PlmDrawerPayload } from '../plm/PlmDetailContent';
 import { injectWorkbenchStyles } from '../styles/injectStyles';
+import { hasRdGovernanceRole } from '../../shared/shell-domain';
 import { INSIGHTS_SUB_TAB_LABELS, type InsightsSubTab } from './insightNavigation';
+import { WorkbenchPage } from './WorkbenchPage';
 import { useInsetShell, useShellNavigation } from './useInsetShell';
 import { LegacyNavigation, type NavKey } from './Sidebar';
 import { DomainPage } from './TopBar';
@@ -49,10 +51,19 @@ const OverviewView = deferPanel(() => import('./OverviewView').then(m => m.Overv
 const CbbShelfView = deferPanel(() => import('./CbbShelfView').then(m => m.CbbShelfView));
 const InsightsView = deferPanel(() => import('./InsightsView').then(m => m.InsightsView));
 const ProjectDetailPage = deferPanel(() => import('./ProjectDetailPage').then(m => m.ProjectDetailPage));
+const SunsetCommand = deferPanel(() => import('../wave4-readiness/index').then(m => m.SunsetCommand));
+const EscalationCenterPanel = deferPanel(() => import('../collab-ops/index').then(m => m.EscalationCenterPanel));
 
 const panels = {
-  ...mainPanels, access: AccessControlPanel, gtm: GtmHubView, plm: PlmView,
-  overview: OverviewView, cbb: CbbShelfView, insights: InsightsView,
+  ...mainPanels,
+  access: AccessControlPanel,
+  gtm: GtmHubView,
+  plm: PlmView,
+  overview: OverviewView,
+  cbb: CbbShelfView,
+  insights: InsightsView,
+  sunset: SunsetCommand,
+  escalation: EscalationCenterPanel,
 };
 
 export function preloadRoute(path: string) {
@@ -60,9 +71,6 @@ export function preloadRoute(path: string) {
   const panel = panels[route.nav].preload();
   if (route.projectDetailId) {
     return Promise.all([panel, ProjectDetailPage.preload()]);
-  }
-  if (route.nav === 'insights' && route.queryParams?.tab === 'sunset') {
-    return Promise.all([panel, import('./InsightsView').then(m => m.preloadSunset())]);
   }
   if (route.nav !== 'plm') return panel;
   return Promise.all([panel, import('../plm/PlmView').then(m => m.preloadPlmTab(route.plmTab))]);
@@ -114,7 +122,7 @@ function RdWorkbenchView({
   embedded,
   apiClient,
 }: RdWorkbenchAppProps & { apiClient: ReturnType<typeof useAPIClient> | null }) {
-  const { capabilities, roles, userId } = useWorkbenchCapabilities();
+  const { capabilities, roles, userId, loading: accessLoading, loaded: accessLoaded } = useWorkbenchCapabilities();
   const injectedApiRef = useRef<unknown>(undefined);
   if (apiClient && injectedApiRef.current !== apiClient) {
     injectedApiRef.current = apiClient;
@@ -339,6 +347,13 @@ function RdWorkbenchView({
     [closeSheet],
   );
 
+  const handleOpenProjectReview = useCallback((pid: string, nodeKey?: string) => {
+    setProjectId(pid);
+    setRoleFilter('ALL');
+    setDetailTarget({ id: pid, nodeKey, ai: false });
+    openProjectDetail(pid);
+  }, [openProjectDetail]);
+
   const handlePlmJumpToFlow = useCallback(
     (pid: string) => {
       setProjectId(pid);
@@ -488,7 +503,8 @@ function RdWorkbenchView({
   }
 
   const insightsTab = Object.hasOwn(INSIGHTS_SUB_TAB_LABELS, routeQuery.tab ?? '')
-    ? routeQuery.tab as InsightsSubTab : 'issues';
+    ? routeQuery.tab as InsightsSubTab : 'recommendations';
+  const canAccessGovernance = hasRdGovernanceRole(roles);
   const sidebar = (
     <LegacyNavigation
       slot={slot}
@@ -595,6 +611,50 @@ function RdWorkbenchView({
                 onJumpToBom={(sap) => handleNavigateToPlm({ tab: 'bom', productId: sap })}
                 onToast={showToast}
               />
+            ) : nav === 'sunset' || nav === 'escalation' ? (
+              <WorkbenchPage
+                inset={inInset}
+                scrolled={scrolled}
+                onToggleMobileNav={inInset ? undefined : handleToggleMobileNav}
+                title={nav === 'sunset' ? '退场指挥' : '催办规则'}
+              >
+                {accessLoading && !accessLoaded ? (
+                  <section className="rd-overview-loading" aria-busy="true" aria-label="正在核验治理访问权限">
+                    <Skeleton /><Skeleton />
+                  </section>
+                ) : canAccessGovernance ? (
+                  nav === 'sunset' ? (
+                    <SunsetCommand key={currentUser?.id ?? userId ?? ''} apiClient={apiClient} />
+                  ) : (
+                    <div data-governance-escalation-mount="true">
+                      <EscalationCenterPanel />
+                    </div>
+                  )
+                ) : (
+                  <section className="rd-forbidden-card" role="alert" data-governance-forbidden={nav}>
+                    <h2 style={{ margin: 0, fontSize: 16, fontWeight: 600 }}>无权限访问（403）</h2>
+                    <p style={{ margin: 0, fontSize: 13.5, color: 'var(--muted-foreground)' }}>
+                      「{nav === 'sunset' ? '退场指挥' : '催办规则'}」仅向管理员与 PMO 角色开放，当前账号无访问权限。
+                    </p>
+                    <div>
+                      <Button
+                        variant="outline"
+                        data-governance-return="true"
+                        onClick={() => {
+                          if (typeof window !== 'undefined' && /^\/rd(?:\/|$)/i.test(window.location.pathname)) {
+                            window.history.pushState(window.history.state, '', '/rd/ipd/projects');
+                            window.dispatchEvent(new PopStateEvent('popstate', { state: window.history.state }));
+                          } else {
+                            handleSelectNav('projects');
+                          }
+                        }}
+                      >
+                        返回项目列表
+                      </Button>
+                    </div>
+                  </section>
+                )}
+              </WorkbenchPage>
             ) : nav === 'overview' ? (
               <OverviewView onToggleMobileNav={inInset ? undefined : handleToggleMobileNav} onBack={handleBackFromOverview} />
             ) : nav === 'projects' && projectDetailId ? (
@@ -699,9 +759,11 @@ function RdWorkbenchView({
                   onChangeOvTpl={setOvTpl}
                   onChangeOvShowTest={setOvShowTest}
                   onClickProjectRow={handleClickProjectRow}
+                  canWrite={capabilities.canWriteWorkbench}
                   ipdOpsProjectId={ipdOpsProjectId}
                   ipdOpsProjectOptions={ipdOpsProjectOptions}
                   currentUser={currentUser ?? (userId ? { id: userId, isAdmin: false } : null)}
+                  onOpenProjectReview={handleOpenProjectReview}
                   waistSel={waistSel}
                   onSelectWaistNode={handleSelectWaistNode}
                   ptLine={ptLine}

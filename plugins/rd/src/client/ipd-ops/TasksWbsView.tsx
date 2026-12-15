@@ -1,10 +1,15 @@
 import { useViewer } from '../viewer';
 import { pages } from '../api/routeCache';
-import { StandaloneHeading } from '../components/WorkbenchPage';
 import { useListPage } from '../ui/useListPage';
-import { WorkbenchDataTableToolbar, WorkbenchFacetedFilter } from '@soundworkbench/workbench-kit/patterns';
+import {
+  Button,
+  WorkbenchDataTableToolbar,
+  WorkbenchFacetedFilter,
+  WorkbenchPageHeader,
+  WorkbenchTabs,
+} from '@soundworkbench/workbench-kit/patterns';
 import { errorText } from '../api/feedback';
-import { savedChoices, useVisibleColumns } from '../ui/tableFilters';
+import { useVisibleColumns } from '../ui/tableFilters';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Plus } from 'lucide-react';
 import {
@@ -23,14 +28,13 @@ import {
   type IpdTaskType,
   type IpdTaskUpdateInput,
 } from '../../shared/ipd-ops/index';
-import type { SavedViewFilters, SavedViewRecord } from '../../shared/power-ux/index';
-import { BulkActionBar, SavedViewsBar } from '../power-ux/index';
+import { BulkActionBar } from '../power-ux/index';
 import { createIpdTaskApi, fetchIpdTasks, updateIpdTaskApi } from './ipdOpsApi';
+import { LedgerFooter, useIpdWave2bStyles } from './ipdWave2bStyles';
 import {
   CONTAINER_STYLE,
   IPD_OPS_TOKENS,
   NEUTRAL_BORDER,
-  PRIMARY_BTN_STYLE,
 } from './sharedStyles';
 import { TaskEditDrawer } from './TaskEditDrawer';
 import { TaskInlineCreateForm } from './TaskInlineCreateForm';
@@ -45,6 +49,7 @@ export interface TasksWbsViewProps {
   readOnly?: boolean;
   createRequest?: number;
   projectId?: string;
+  currentUserId?: string;
   projectOptions?: TaskProjectOption[];
   initialData?: IpdTaskListResponse;
   initialTaskCode?: string;
@@ -109,6 +114,7 @@ export function TasksWbsView({
   readOnly = false,
   createRequest,
   projectId,
+  currentUserId,
   projectOptions,
   initialData,
   initialTaskCode,
@@ -116,7 +122,10 @@ export function TasksWbsView({
   onCreateTask = createIpdTaskApi,
   onUpdateTask = updateIpdTaskApi,
 }: TasksWbsViewProps) {
+  useIpdWave2bStyles();
   const viewer = useViewer();
+  const effectiveUserId = currentUserId ?? viewer?.viewerKey;
+  const [scopeTab, setScopeTab] = useState<'all' | 'mine'>('all');
   const [data, setData] = useState<IpdTaskListResponse | null>(() => initialData ?? (!projectId && pages.tasks.get(viewer) || null));
   const [loading, setLoading] = useState(!initialData);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -124,12 +133,12 @@ export function TasksWbsView({
   const [drawerConflict, setDrawerConflict] = useState(false);
 
   const [query, setQuery] = useState(initialTaskCode ?? '');
-  const columns = useVisibleColumns({ type: '类型 / 阶段', priority: '优先级', status: '状态', owner: '负责角色', dates: '计划起止' });
+  const columns = useVisibleColumns({ type: '类型 / 阶段', priority: '优先级', status: '状态', owner: '负责角色', hours: '预计/已录工时', dates: '计划起止' });
   const [statusFilter, setStatusFilter] = useState<string[]>([]);
   const [priorityFilter, setPriorityFilter] = useState<string[]>([]);
+  const [projectFilter, setProjectFilter] = useState<string[]>([]);
   const [collapsedIds, setCollapsedIds] = useState<Set<number>>(() => new Set());
   const [selectedIds, setSelectedIds] = useState<Set<number>>(() => new Set());
-  const [activeSavedViewId, setActiveSavedViewId] = useState<number | null>(null);
 
   const [showInlineCreate, setShowInlineCreate] = useState(false);
   const [inlineParentTask, setInlineParentTask] = useState<IpdTaskRecord | null>(null);
@@ -170,16 +179,19 @@ export function TasksWbsView({
     setLoading(true);
     setErrorMsg(null);
     try {
-      const res = await pages.tasks.refresh(projectId ? undefined : viewer, () => onFetchTasks({ projectId }));
+      const mine = scopeTab === 'mine';
+      const res = await pages.tasks.refresh(projectId || mine ? undefined : viewer, () =>
+        onFetchTasks({ projectId, ...(mine ? { mine: true } : {}) }),
+      );
       if (reqId !== requestIdRef.current) return;
       setData(res);
     } catch (err: any) {
       if (reqId !== requestIdRef.current) return;
-      setErrorMsg(errorText(err, '加载研发任务失败'));
+      setErrorMsg(errorText(err, '加载任务失败'));
     } finally {
       if (reqId === requestIdRef.current) setLoading(false);
     }
-  }, [onFetchTasks, projectId, viewer]);
+  }, [onFetchTasks, projectId, scopeTab, viewer]);
 
   useEffect(() => {
     if (!initialData) void loadTasks();
@@ -206,14 +218,29 @@ export function TasksWbsView({
     setEditingTask(task);
   }, [data, initialTaskCode]);
 
-  const filteredTree = useMemo(() => {
-    if (!data) return [];
-    const q = query.trim().toLowerCase();
-    if (!q && !statusFilter.length && !priorityFilter.length) return data.tree;
+  const scopeFlat = useMemo(() => {
+    const flat = data?.flat ?? [];
+    if (scopeTab !== 'mine') return flat;
+    if (!initialData) return flat;
+    if (!effectiveUserId) return flat.filter((t) => Boolean(t.assigneeUserId || t.assigneeName));
+    return flat.filter(
+      (t) =>
+        (t.assigneeUserId && t.assigneeUserId === effectiveUserId) ||
+        t.assigneeName === effectiveUserId ||
+        t.ownerRole === effectiveUserId,
+    );
+  }, [data, effectiveUserId, initialData, scopeTab]);
 
-    const matched = data.flat.filter((task) => {
+  const { filteredTree, matchedCount } = useMemo(() => {
+    if (!data) return { filteredTree: [] as IpdTaskTreeNode[], matchedCount: 0 };
+    const q = query.trim().toLowerCase();
+    const isUnfiltered = !q && !statusFilter.length && !priorityFilter.length && !projectFilter.length && (scopeTab === 'all' || !initialData);
+    if (isUnfiltered) return { filteredTree: data.tree, matchedCount: data.flat.length };
+
+    const matched = scopeFlat.filter((task) => {
       if (statusFilter.length && !statusFilter.includes(task.status)) return false;
       if (priorityFilter.length && !priorityFilter.includes(task.priority)) return false;
+      if (projectFilter.length && !projectFilter.includes(task.projectId)) return false;
       if (q) {
         const hit =
           task.taskCode.toLowerCase().includes(q) ||
@@ -225,35 +252,21 @@ export function TasksWbsView({
       }
       return true;
     });
-    return buildClientTree(matched);
-  }, [data, query, statusFilter, priorityFilter]);
+    return { filteredTree: buildClientTree(matched), matchedCount: matched.length };
+  }, [data, initialData, priorityFilter, projectFilter, query, scopeFlat, scopeTab, statusFilter]);
 
-  const savedFilters = useMemo<SavedViewFilters>(() => {
-    const out: SavedViewFilters = {};
-    if (statusFilter.length) out.status = statusFilter;
-    if (priorityFilter.length) out.priority = priorityFilter;
-    if (query.trim()) out.q = query.trim();
-    if (projectId) out.projectId = projectId;
-    return out;
-  }, [statusFilter, priorityFilter, query, projectId]);
+  const filterKey = JSON.stringify({ scopeTab, statusFilter, priorityFilter, projectFilter, query, projectId });
+  const hasActiveFilters = Boolean(query.trim() || statusFilter.length || priorityFilter.length || projectFilter.length);
+  const resetFilters = () => {
+    setQuery('');
+    setStatusFilter([]);
+    setPriorityFilter([]);
+    setProjectFilter([]);
+  };
 
   // Page by root so that expanding a task never separates children from their parent.
-  const { rows: roots, pagination } = useListPage(filteredTree, '研发任务分页', JSON.stringify(savedFilters));
+  const { rows: roots, pagination } = useListPage(filteredTree, '任务分页', filterKey);
   const visibleRows = flattenVisibleTree(roots, collapsedIds);
-
-  const handleApplySavedView = (view: SavedViewRecord | null) => {
-    setActiveSavedViewId(view?.id ?? null);
-    if (!view) {
-      setStatusFilter([]);
-      setPriorityFilter([]);
-      setQuery('');
-      return;
-    }
-    const f = view.filters ?? {};
-    setStatusFilter(savedChoices(f.status, IPD_TASK_STATUSES));
-    setPriorityFilter(savedChoices(f.priority, IPD_TASK_PRIORITIES));
-    setQuery(typeof f.q === 'string' ? f.q : '');
-  };
 
   const toggleExpand = (taskId: number) => {
     setCollapsedIds((prev) => {
@@ -367,59 +380,70 @@ export function TasksWbsView({
     setEditingTask(null);
   };
 
-  const summary = data?.summary ?? {
-    total: 0,
-    todo: 0,
-    inProgress: 0,
-    blocked: 0,
-    done: 0,
-    cancelled: 0,
-  };
-
   return (
     <section style={CONTAINER_STYLE} data-ipd-ops-view="tasks-wbs">
-      <StandaloneHeading title="研发任务" />
-      <div className="cs-sheet-panel rd-list-card border-border">
-        <WorkbenchDataTableToolbar
-          search={{
-            'aria-label': '搜索研发任务', placeholder: '搜索任务编号、标题、阶段或负责角色…',
-            value: query, onChange: event => setQuery(event.target.value),
-          }}
-          filters={<>
-            <WorkbenchFacetedFilter title="任务状态" value={statusFilter} onChange={setStatusFilter}
-              options={IPD_TASK_STATUSES.map(value => ({ value, label: IPD_TASK_STATUS_LABELS[value] }))} />
-            <WorkbenchFacetedFilter title="优先级" value={priorityFilter} onChange={setPriorityFilter}
-              options={IPD_TASK_PRIORITIES.map(value => ({ value, label: IPD_TASK_PRIORITY_LABELS[value] }))} />
-          </>}
-          actions={<>
-            {columns.toggle}
-            <SavedViewsBar
-              scope="tasks"
-              currentFilters={savedFilters}
-              activeViewId={activeSavedViewId}
-              onApplyView={handleApplySavedView}
-            />
-            {!readOnly && createRequest === undefined && <button
-              type="button"
-              style={PRIMARY_BTN_STYLE}
+      {createRequest === undefined && (
+        <WorkbenchPageHeader
+          title="任务"
+          actions={!readOnly && (
+            <Button
+              className="cs-btn--primary"
               data-action="open-inline-task-create"
               onClick={() => {
                 setInlineParentTask(null);
                 setShowInlineCreate((v) => !v);
               }}
             >
-              <Plus size={14} />
+              <Plus size={14} aria-hidden />
               新建任务
-            </button>}
+            </Button>
+          )}
+        />
+      )}
+
+      <div className="rd-seg-row">
+        <WorkbenchTabs<'all' | 'mine'>
+          label="任务范围"
+          value={scopeTab}
+          onChange={setScopeTab}
+          items={[
+            { key: 'all', label: '全部任务' },
+            { key: 'mine', label: '我的任务' },
+          ]}
+        />
+      </div>
+
+      <div className="rd-ledger-card cs-sheet-panel rd-list-card border-border">
+        <WorkbenchDataTableToolbar
+          search={{
+            'aria-label': '搜索任务', placeholder: '搜索任务编号、标题、阶段或负责角色…',
+            value: query, onChange: event => setQuery(event.target.value),
+          }}
+          filters={<>
+            <WorkbenchFacetedFilter title="状态" value={statusFilter} onChange={setStatusFilter}
+              options={IPD_TASK_STATUSES.map(value => ({
+                value,
+                label: IPD_TASK_STATUS_LABELS[value],
+                count: scopeFlat.filter(t => t.status === value).length,
+              }))} />
+            <WorkbenchFacetedFilter title="优先级" value={priorityFilter} onChange={setPriorityFilter}
+              options={IPD_TASK_PRIORITIES.map(value => ({
+                value,
+                label: IPD_TASK_PRIORITY_LABELS[value],
+                count: scopeFlat.filter(t => t.priority === value).length,
+              }))} />
+            {!projectId && availableProjects.length > 0 && (
+              <WorkbenchFacetedFilter title="项目" value={projectFilter} onChange={setProjectFilter}
+                options={availableProjects.map(p => ({
+                  value: p.projectId,
+                  label: p.projectName || p.projectId,
+                  count: scopeFlat.filter(t => t.projectId === p.projectId).length,
+                }))} />
+            )}
           </>}
-          summary={<>
-            <span>全部任务 {summary.total}</span>
-            <span>进行中 {summary.inProgress}</span>
-            <span>已阻塞 {summary.blocked}</span>
-            <span>已完成 {summary.done}</span>
-            <span>筛选后 {filteredTree.length} 项顶层任务</span>
-          </>}
-          pagination={pagination}
+          hasActiveFilters={hasActiveFilters}
+          onReset={resetFilters}
+          actions={columns.toggle}
         />
 
         {!readOnly && <BulkActionBar
@@ -495,6 +519,11 @@ export function TasksWbsView({
             setDrawerError(null);
             setDrawerConflict(false);
           }}
+        />
+
+        <LedgerFooter
+          summary={`共 ${matchedCount} 项任务（${filteredTree.length} 项顶层）`}
+          pagination={pagination}
         />
       </div>
 

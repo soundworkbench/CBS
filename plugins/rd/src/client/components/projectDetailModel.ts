@@ -18,7 +18,7 @@ export interface ProjectDetailStageMeta {
 export const PROJECT_DETAIL_STAGES: readonly ProjectDetailStageMeta[] = [
   { key: 'concept', label: '概念', shortLabel: '概念' },
   { key: 'plan', label: '计划', shortLabel: '计划' },
-  { key: 'develop', label: '开发 TR4', shortLabel: 'TR4' },
+  { key: 'develop', label: '开发', shortLabel: '开发' },
   { key: 'verify', label: '验证', shortLabel: '验证' },
   { key: 'pilot', label: '试产', shortLabel: '试产' },
   { key: 'release', label: '发布', shortLabel: '发布' },
@@ -26,10 +26,10 @@ export const PROJECT_DETAIL_STAGES: readonly ProjectDetailStageMeta[] = [
 
 export const PROJECT_DETAIL_TABS: ReadonlyArray<{ key: ProjectDetailTabKey; label: string }> = [
   { key: 'review', label: '流程评审' },
-  { key: 'wbs', label: 'WBS任务' },
+  { key: 'wbs', label: '研发任务' },
   { key: 'issues', label: '问题缺陷' },
-  { key: 'bom', label: 'BOM图档' },
-  { key: 'timesheet', label: '工时人力' },
+  { key: 'bom', label: '物料图档' },
+  { key: 'timesheet', label: '人工工时' },
 ] as const;
 
 export function mapTextToDetailStageKey(text: string): ProjectDetailStageKey {
@@ -73,6 +73,13 @@ export interface StageStepGroup {
   totalCount: number;
 }
 
+const SEMANTIC_CATEGORY_ORDER = [
+  { key: 'biz', title: '需求与方案确认' },
+  { key: 'eng', title: '研发设计与实现' },
+  { key: 'mfg', title: '工艺与试产准备' },
+  { key: 'gate', title: '阶段评审与准出' },
+] as const;
+
 export function buildStageSteps(
   stageKey: ProjectDetailStageKey,
   allNodes: WorkflowNode[],
@@ -80,37 +87,27 @@ export function buildStageSteps(
   const stageNodes = allNodes.filter((n) => mapNodeToDetailStageKey(n) === stageKey);
   if (stageNodes.length === 0) return [];
 
-  const buckets = new Map<string, { title: string; nodes: WorkflowNode[] }>();
+  const buckets = new Map<string, WorkflowNode[]>();
   for (const node of stageNodes) {
     const isGate = node.g === 1 || node.bd === 'gate';
-    const key = node.pk?.trim()
-      ? `pk:${node.pk.trim()}`
-      : isGate
-        ? 'group:gate'
-        : `band:${node.bd || 'eng'}`;
-    const existing = buckets.get(key);
-    if (existing) {
-      existing.nodes.push(node);
-    } else {
-      const title = isGate
-        ? '阶段评审与准出'
-        : node.bd === 'biz'
-          ? '需求与方案确认'
-          : node.bd === 'mfg'
-            ? '工艺与试产准备'
-            : '研发设计与实现';
-      buckets.set(key, { title, nodes: [node] });
-    }
+    const categoryKey = isGate
+      ? 'gate'
+      : node.bd === 'biz'
+        ? 'biz'
+        : node.bd === 'mfg'
+          ? 'mfg'
+          : 'eng';
+    const list = buckets.get(categoryKey) ?? [];
+    list.push(node);
+    buckets.set(categoryKey, list);
   }
 
-  const ordered = Array.from(buckets.entries()).sort(([aKey], [bKey]) => {
-    if (aKey === 'group:gate' && bKey !== 'group:gate') return 1;
-    if (bKey === 'group:gate' && aKey !== 'group:gate') return -1;
-    return 0;
-  });
+  const ordered = SEMANTIC_CATEGORY_ORDER.filter(({ key }) => (buckets.get(key)?.length ?? 0) > 0).map(
+    ({ key, title }) => ({ id: key, title, nodes: buckets.get(key)! }),
+  );
 
   let activeAssigned = false;
-  return ordered.map(([id, bucket], idx) => {
+  return ordered.map((bucket, idx) => {
     const doneCount = bucket.nodes.filter((n) => n.s === 'finished').length;
     const totalCount = bucket.nodes.length;
     const allDone = doneCount === totalCount && totalCount > 0;
@@ -123,9 +120,9 @@ export function buildStageSteps(
       activeAssigned = true;
     }
     return {
-      id: `${stageKey}-${id}-${idx + 1}`,
+      id: `${stageKey}-${bucket.id}`,
       order: idx + 1,
-      title: `步骤 ${idx + 1} · ${bucket.title}`,
+      title: bucket.title,
       state,
       nodes: bucket.nodes,
       doneCount,

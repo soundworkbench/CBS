@@ -393,31 +393,31 @@ describe('1. 4-group sidebar routing, CBB Shelf, Insights, 6 PLM sub-menus & ove
       root.render(<Harness />);
     });
 
-    // Keep the process and governance groups available in their expected order.
+    // Keep the standalone 洞察 leaf + 3 collapsible process groups in their expected order.
+    const leafBtn = container.querySelector<HTMLButtonElement>('button[data-nav-id="insights"]');
+    expect(leafBtn?.querySelector('.rd-nav-label')?.textContent?.trim()).toBe('洞察');
     const groupEls = Array.from(
       container.querySelectorAll<HTMLElement>('.rd-nav-toggle'),
     );
     const groupLabels = groupEls.map((el) => el.querySelector('.rd-nav-label')?.textContent?.trim());
-    expect(groupLabels[0]).toBe('异常监控');
-    expect(groupEls[0]?.dataset.navGroup).toBe('insights');
-    expect(groupLabels).toEqual(['异常监控', 'IPD', 'GTM', 'PLM']);
+    expect(groupLabels).toEqual(['IPD', 'GTM', 'PLM']);
 
-    // Verify the routes within the four process groups.
+    // Verify the routes within the three collapsible process groups (8 IPD + 4 GTM + 6 PLM = 18).
     const mainButtons = Array.from(
       container.querySelectorAll<HTMLButtonElement>('nav#sideNav .rd-nav-sublist button.ops-nav-btn'),
     );
-    expect(mainButtons).toHaveLength(19);
+    expect(mainButtons).toHaveLength(18);
     expect(container.querySelector('[data-nav-id="flow"]')).toBeNull();
+    expect(container.querySelector('[data-nav-id="insights:intel"]')).toBeNull();
     expect(mainButtons.map((b) => b.dataset.navId)).toEqual([
-      'insights',
-      'insights:recommendations',
-      'insights:intel',
-      'insights:escalation',
-      'insights:sunset',
       'projects',
       'tasks',
+      'requirements',
+      'risks',
       'issues',
       'timesheet',
+      'schedule',
+      'reviews',
       'gtm-launch',
       'gtm-value-prop',
       'gtm-sales-kit',
@@ -432,15 +432,14 @@ describe('1. 4-group sidebar routing, CBB Shelf, Insights, 6 PLM sub-menus & ove
     expect(
       mainButtons.map((b) => b.querySelector('.rd-nav-label')?.textContent?.trim()),
     ).toEqual([
-      '问题洞察',
-      '行动建议',
-      '外部情报',
-      '超期催办',
-      '退场指挥',
-      '研发项目',
-      '研发任务',
-      '问题与缺陷',
-      '每日工时',
+      '项目',
+      '任务',
+      '需求',
+      '风险',
+      '问题',
+      '工时',
+      '排期',
+      '评审',
       '上市计划',
       '卖点与竞争',
       '销售工具包',
@@ -452,7 +451,7 @@ describe('1. 4-group sidebar routing, CBB Shelf, Insights, 6 PLM sub-menus & ove
       '质量与合规',
       'SAP边界',
     ]);
-    // Open P0/P1 badge displayed on 异常监控
+    // Open badge displayed on standalone 洞察 leaf
     expect(container.querySelector('[data-insights-badge="true"]')?.textContent?.trim()).toBe('12');
 
     // 3. Obsolete /admin footer link is completely removed; 系统蓝图 button is present
@@ -464,12 +463,16 @@ describe('1. 4-group sidebar routing, CBB Shelf, Insights, 6 PLM sub-menus & ove
     expect(overviewBtn).toBeTruthy();
     expect(overviewBtn.textContent?.trim()).toBe('系统蓝图');
 
-    // A selection expands its parent and marks a single current page.
+    // A selection expands its parent (when in a group) and marks a single current page.
     const sequenceIds = [
       'projects',
       'tasks',
+      'requirements',
+      'risks',
       'issues',
       'timesheet',
+      'schedule',
+      'reviews',
       'plm:parts',
       'plm:bom',
       'plm:ecn',
@@ -499,8 +502,12 @@ describe('1. 4-group sidebar routing, CBB Shelf, Insights, 6 PLM sub-menus & ove
     expect(selectedLog).toEqual([
       'projects',
       'tasks',
+      'requirements',
+      'risks',
       'issues',
       'timesheet',
+      'schedule',
+      'reviews',
       'plm:parts',
       'plm:bom',
       'plm:ecn',
@@ -2244,11 +2251,8 @@ describe('7. v2.2.63 CbbShelfView & InsightsView interactive behavior', () => {
       await Promise.resolve();
     });
 
-    expect(container.querySelector('.ops-topbar-crumb-prefix')?.textContent).toBe('异常监控');
-    await expectTabLabels('[aria-label="异常监控子视图"] [role="tab"]', ['问题洞察', '行动建议', '外部情报', '超期催办', '退场指挥']);
-    await act(async () => {
-      container.querySelector<HTMLButtonElement>('[data-insights-subtab="recommendations"]')!.click();
-    });
+    expect(container.querySelector('.ops-topbar-title')?.textContent).toBe('洞察');
+    await expectTabLabels('[aria-label="洞察子视图"] [role="tab"]', ['建议清单', '数据对账']);
     await expectTabLabels('[aria-label="建议类型筛选"] button', ['全部', '新产品立项', '产品改进', '技术预研', '招标合规'], 'span:first-of-type');
     await act(async () => {
       container.querySelector<HTMLButtonElement>('[data-insights-subtab="issues"]')!.click();
@@ -2316,7 +2320,7 @@ describe('7. v2.2.63 CbbShelfView & InsightsView interactive behavior', () => {
     expect(container.querySelector('[data-nav-group="planning"], [data-nav="workbox"]')).toBeNull();
     const projectsBtn = container.querySelector<HTMLButtonElement>('button[data-nav="projects"]');
     expect(projectsBtn).toBeTruthy();
-    expect(projectsBtn?.textContent).toContain('研发项目');
+    expect(projectsBtn?.textContent).toContain('项目');
     const ipdGroupLabel = container.querySelector('[data-nav-group="ipd"]');
     expect(ipdGroupLabel?.nextElementSibling?.querySelector('button')).toBe(projectsBtn);
     act(() => {
@@ -2527,7 +2531,7 @@ describe('7. v2.2.63 CbbShelfView & InsightsView interactive behavior', () => {
     expect(container.querySelector('[data-plm-firmware-bom-mount="true"]')).toBeTruthy();
     expect(container.textContent).toContain('固件');
 
-    // 5. UnifiedIssuesView switches to 统一缺陷桥接 and 飞书双工审批 cleanly
+    // 5. UnifiedIssuesView renders strict 3-in-1 segmented tabs: 全部 / 软研缺陷 / 研发问题 / 客户投诉
     await act(async () => {
       root.render(
         <UnifiedIssuesView
@@ -2542,17 +2546,7 @@ describe('7. v2.2.63 CbbShelfView & InsightsView interactive behavior', () => {
         />,
       );
     });
-    await act(async () => {
-      container.querySelector<HTMLButtonElement>('[data-issues-subtab="unified_defects"]')!.click();
-      await Promise.resolve();
-    });
-    expect(container.querySelector('[data-unified-defect-board-mount="true"]')).toBeTruthy();
-
-    await act(async () => {
-      container.querySelector<HTMLButtonElement>('[data-issues-subtab="feishu_approvals"]')!.click();
-      await Promise.resolve();
-    });
-    expect(container.querySelector('[data-feishu-approval-log-mount="true"]')).toBeTruthy();
+    await expectTabLabels('[aria-label="问题来源分类"] [role="tab"]', ['全部', '软研缺陷', '研发问题', '客户投诉']);
   });
 });
 
