@@ -1,7 +1,7 @@
 import type { Database } from '@nocobase/database';
 import { z } from 'zod';
 import { scanZeroPiiStrict } from '../pii-guard';
-import { fingerprint, identifier, TASK_FIELDS, validateEnvelope, type Row } from './contract';
+import { fingerprint, identifier, MEEGLE_WRITEBACK_CONTRACT_VERSION, TASK_FIELDS, validateEnvelope, type Row } from './contract';
 import { enabledRoute } from './enqueue';
 
 const table = 'rd_meegle_writeback_outbox';
@@ -53,7 +53,10 @@ export async function writebackStatus(db: Database) {
     const counts = await query(`SELECT status,count(*)::int AS count FROM ${table} GROUP BY status`);
     const deadLetters = await query(`SELECT id,entity_type,local_id,external_id,operation,retry_count,
       last_error,updated_at FROM ${table} WHERE status='dead_letter' ORDER BY updated_at DESC LIMIT 50`);
-    return { ...state, effective: !!enabledRoute() && !!state?.enabled, counts, deadLetters };
+    return {
+      ...state, contractVersion: MEEGLE_WRITEBACK_CONTRACT_VERSION,
+      effective: !!enabledRoute() && !!state?.enabled, counts, deadLetters,
+    };
   });
 }
 

@@ -3,6 +3,8 @@ import { z } from 'zod';
 import { IPD_TASK_PRIORITIES, IPD_TASK_STATUSES } from '../../shared/ipd-ops/types';
 import { scanZeroPiiStrict } from '../pii-guard';
 
+export const MEEGLE_WRITEBACK_CONTRACT_VERSION = "2026-12-path-a-v1";
+
 // Only these validated keys may be used as PostgreSQL trigger arguments.
 const routeKey = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/);
 const routeSchema = z.object({

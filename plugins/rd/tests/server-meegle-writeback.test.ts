@@ -140,7 +140,9 @@ describe('Path A server outbox', () => {
     expect((await invoke('meegleWritebackClaim')).status).toBe(403);
     expect((await invoke('meegleWritebackAck')).status).toBe(403);
     expect((await invoke('meegleWritebackToggle', 1, { enabled: true, version: 0, reason: 'test' })).status).toBe(200);
-    expect((await invoke('meegleWritebackStatus', 1)).body.data.effective).toBe(true);
+    const status = (await invoke('meegleWritebackStatus', 1)).body.data;
+    expect(status.effective).toBe(true);
+    expect(status.contractVersion).toBe('2026-12-path-a-v1');
     vi.stubEnv('RD_SYNC_TOKEN', 'synthetic-test');
     const authorized = await invoke('meegleWritebackClaim', undefined, {}, { authorization: 'Bearer synthetic-test' });
     expect(authorized.body.data).toEqual([]);
