@@ -1,6 +1,10 @@
 import type { Database } from '@nocobase/database';
 import { z } from 'zod';
 import {
+  getCanonicalLineMeta,
+  type CanonicalProductLineCode,
+} from '../../shared/product-workbench/canonical-lines';
+import {
   DATA_GAP_DOMAINS,
   DATA_GAP_STATUSES,
   type DataGapDomain,
@@ -535,7 +539,7 @@ const LINES = [
 ] as const;
 
 // Resolve explicit line identifiers and labels only. Never infer a line from a product or project name.
-function canonicalLine(value: unknown) {
+function canonicalLine(value: unknown): CanonicalProductLineCode | undefined {
   const key = toNullableString(value)?.toUpperCase().replace(/(?:产品线|产线)$/, '').replace(/\s/g, '');
   return LINES.find(([code, abbr, name, full]) =>
     [code, abbr, name, full, `${code}/${abbr}`, `${code}/${abbr}${name}`, `${code}-${abbr}`, `LINE-${abbr}`].includes(key ?? ''),
@@ -569,7 +573,7 @@ const ACTUAL_METRICS = [
 
 // The generic ontology reader samples 200 unsorted rows. Read only actuals, across all periods,
 // and select the latest snapshot per line without summing cumulative months or budget targets.
-async function readLineActuals(db: Database, resolveLine: (name: string) => string | undefined) {
+async function readLineActuals(db: Database, resolveLine: (name: string) => CanonicalProductLineCode | undefined) {
   if (!isPostgresDb(db)) return [];
   let rows: Record<string, any>[];
   try {
@@ -591,9 +595,10 @@ async function readLineActuals(db: Database, resolveLine: (name: string) => stri
   for (const row of rows) {
     const f = row.fields;
     if (!f || (f.维度 && syncText(f.维度) !== '产品线') || (f.record_mode && f.record_mode !== 'actual')) continue;
-    const lineName = syncText(f.产品线 ?? f.业务单元 ?? f.line_name ?? f.line_code);
-    const lineCode = resolveLine(syncText(f.line_code) ?? lineName ?? '');
-    if (!lineName || !lineCode) continue;
+    const rawLineName = syncText(f.产品线 ?? f.业务单元 ?? f.line_name ?? f.line_code);
+    const lineCode = resolveLine(syncText(f.line_code) ?? rawLineName ?? '');
+    if (!rawLineName || !lineCode) continue;
+    const lineName = getCanonicalLineMeta(lineCode).displayName;
     const fiscalYear = syncText(f.年度 ?? f.year)?.match(/^(\d{4})\s*年?$/)?.[1] ?? null;
     const period = Number(syncText(f.月份 ?? f.month ?? f[' 会计期间 '] ?? f.会计期间)?.replace(/月$/, ''));
     const month = Number.isInteger(period) && period >= 1 && period <= 12 ? period : null;
@@ -660,7 +665,7 @@ export async function getBizOverviewSummary(db: Database, actor: ProductWorkbenc
     canFin ? readSummaryRows(db, 'rd_product_lead_attributions', ['attributed_booked_rev_k']) : [],
   ]);
 
-  const lineNames = new Map(external.lines.map((l) => [l.lineCode, l.displayName]));
+  const lineNames = new Map<string, string>(external.lines.map((l) => [l.lineCode, l.displayName]));
   const resolveLine = (key: string) => canonicalLine(key) ?? canonicalLine(lineNames.get(key));
   const merged = new Map(external.products.map((p) => [p.productCode, {
     kind: p.lifecycleKind,

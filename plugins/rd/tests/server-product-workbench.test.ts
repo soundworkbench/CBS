@@ -734,7 +734,7 @@ describe('Wave 1B Product Workbench: Lifecycle, Explicit N:M Links, 90d PLR, Non
         lineCode: 'L1', lineName: '电声产品线', tableId: 's', recordId: 'b', fiscalYear: '2026', month: 2,
         metrics: { 累计实际费用: 4521, 费用期间起始日: 1738252800000 },
       }, {
-        lineCode: 'L2', lineName: 'IM', tableId: 's', recordId: 'g', fiscalYear: '2026', month: 2,
+        lineCode: 'L2', lineName: '声像产品线', tableId: 's', recordId: 'g', fiscalYear: '2026', month: 2,
         metrics: { '金额（人民币）': 18, 费用期间截止日: Date.parse('2026-02-28') },
       }]);
       db.queryCalls.length = 0;
