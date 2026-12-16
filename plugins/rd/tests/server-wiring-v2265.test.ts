@@ -338,8 +338,8 @@ describe('v2.2.65 E2E Backend Wiring — 30 Collections, Read-Only REST ACLs & A
   });
 
   it('registers all 73 native collections, additive fields, PMO Pre-Review V2.0 seed, and strictly read-only REST ACL on all governed tables + rd_insights_issues', async () => {
-    expect(RD_WORKBENCH_COLLECTION_NAMES).toHaveLength(91);
-    expect(db._collections.size).toBe(91);
+    expect(RD_WORKBENCH_COLLECTION_NAMES).toHaveLength(95);
+    expect(db._collections.size).toBe(95);
 
     const projFields = db.getCollection('rd_projects').def.fields.map((f: any) => f.name);
     expect(projFields).toEqual(
@@ -380,7 +380,7 @@ describe('v2.2.65 E2E Backend Wiring — 30 Collections, Read-Only REST ACLs & A
 
     // Security redline: 22 non-sensitive governed collections strictly ['list', 'get'] for loggedIn ONLY;
     // 7 sensitive/personal/soft-deleted/audit collections have ZERO loggedIn native REST rules.
-    expect(READONLY_REST_COLLECTION_NAMES).toHaveLength(22);
+    expect(READONLY_REST_COLLECTION_NAMES).toHaveLength(26);
     expect(RESTRICTED_REST_COLLECTION_NAMES).toEqual(
       expect.arrayContaining([
         'rd_ipd_timesheets',
