@@ -35,6 +35,11 @@ import { getCached, invalidateSwr, swrFetch, useSwrScopeKey } from '../api/route
 import { BusinessCaseSection } from '../commercial-loop/BusinessCaseSection';
 import { RoadmapDepsSection } from '../commercial-loop/RoadmapDepsSection';
 import {
+  CANONICAL_PRODUCT_LINES,
+  formatCanonicalLineLabel,
+  resolveClientCanonicalLineCode,
+} from './canonicalLines';
+import {
   DATA_GAP_STATUS_LABELS,
   formatMoneyKOrGap,
   formatPctOrGap,
@@ -48,6 +53,7 @@ import {
   type ProductCatalogListResponse,
   type ProductLineSummary,
   type ProductVersionsListResponse,
+  type RdProductItem,
 } from './productHubApi';
 
 const VERSION_TRACK_FILTER_OPTIONS: ReadonlyArray<{ value: ProductVersionTrack; label: string }> = [
@@ -498,7 +504,14 @@ export const PlanPortfolioView: React.FC<PlanPortfolioViewProps> = ({
   }, [canViewBusinessFinancials, loadPortfolio]);
 
   const portfolioRows = useMemo(() => {
-    const lineNameByCode = new Map(productLines.map((l) => [l.lineCode, l.displayName]));
+    const serverLineNameByCode = new Map<string, string>();
+    for (const line of productLines) {
+      const canonical = resolveClientCanonicalLineCode(line.lineCode, null, line.displayName);
+      if (canonical && !serverLineNameByCode.has(canonical)) {
+        serverLineNameByCode.set(canonical, line.displayName);
+      }
+    }
+
     const byLine = new Map<
       string,
       {
@@ -513,21 +526,44 @@ export const PlanPortfolioView: React.FC<PlanPortfolioViewProps> = ({
       }
     >();
 
-    for (const p of products) {
-      const code = p.planning_line_code ?? '__unassigned__';
-      const entry = byLine.get(code) ?? {
-        lineCode: code,
-        lineName:
-          lineNameByCode.get(code) ??
-          p.parent_line_name ??
-          (code === '__unassigned__' ? '未归属产品线' : code),
+    // Always seed the exact 5 canonical product lines in fixed deterministic order (L1–L5)
+    for (const spec of CANONICAL_PRODUCT_LINES) {
+      byLine.set(spec.lineCode, {
+        lineCode: spec.lineCode,
+        lineName: formatCanonicalLineLabel(
+          spec.lineCode,
+          serverLineNameByCode.get(spec.lineCode) ?? spec.shortName,
+        ),
         formalCount: 0,
         candidateCount: 0,
         linkedProjectsTotal: 0,
         businessCasesCount: 0,
         plannedRdInvestmentK: null,
-        sampleProductKey: p.id !== null ? String(p.id) : p.product_code,
+        sampleProductKey: null,
+      });
+    }
+
+    for (const rawP of products) {
+      const p = rawP as RdProductItem;
+      const canonical = resolveClientCanonicalLineCode(
+        p.planning_line_code,
+        p.family_code,
+        p.parent_line_name,
+      );
+      const code = canonical ?? '__unassigned__';
+      const entry = byLine.get(code) ?? {
+        lineCode: code,
+        lineName: '待归属候选',
+        formalCount: 0,
+        candidateCount: 0,
+        linkedProjectsTotal: 0,
+        businessCasesCount: 0,
+        plannedRdInvestmentK: null,
+        sampleProductKey: null,
       };
+      if (!entry.sampleProductKey) {
+        entry.sampleProductKey = p.id !== null ? String(p.id) : p.product_code;
+      }
       if (p.lifecycle_kind === 'formal') entry.formalCount += 1;
       else entry.candidateCount += 1;
       entry.linkedProjectsTotal += p.linked_project_count ?? 0;
@@ -535,9 +571,12 @@ export const PlanPortfolioView: React.FC<PlanPortfolioViewProps> = ({
     }
 
     for (const bc of businessCases) {
-      const matchedEntry = Array.from(byLine.values()).find(
-        (row) => row.lineCode === bc.product_line || row.lineName === bc.product_line,
-      );
+      const bcCanonical = resolveClientCanonicalLineCode(bc.product_line, null, bc.product_line);
+      const matchedEntry =
+        (bcCanonical ? byLine.get(bcCanonical) : undefined) ??
+        Array.from(byLine.values()).find(
+          (row) => row.lineCode === bc.product_line || row.lineName === bc.product_line,
+        );
       if (matchedEntry) {
         matchedEntry.businessCasesCount += 1;
         matchedEntry.plannedRdInvestmentK =
@@ -682,9 +721,17 @@ export const PlanPortfolioView: React.FC<PlanPortfolioViewProps> = ({
                         )}
                       </td>
                       <td>
-                        {overview?.lineFinancials?.some(
-                          (lf) => lf.lineName === row.lineName,
-                        ) ? (
+                        {overview?.lineFinancials?.some((lf) => {
+                          const lfCanonical = resolveClientCanonicalLineCode(
+                            lf.lineName,
+                            null,
+                            lf.lineName,
+                          );
+                          return (
+                            (lfCanonical !== null && lfCanonical === row.lineCode) ||
+                            lf.lineName === row.lineName
+                          );
+                        }) ? (
                           <StatusPill tone="ok">已接入线级实绩</StatusPill>
                         ) : (
                           <StatusPill tone="neutral">未接入</StatusPill>
