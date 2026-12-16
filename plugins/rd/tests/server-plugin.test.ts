@@ -490,7 +490,7 @@ describe('@soundworkbench/plugin-rd Server CJS Runtime', () => {
     expect(denied.status).toBe(403);
   });
 
-  it('registers all 84 NocoBase collections with UI metadata, creates scale indexes, and seeds idempotently', async () => {
+  it('registers all NocoBase collections with UI metadata, creates scale indexes, and seeds idempotently', async () => {
     const expectedCollections = [
       'rd_projects',
       'rd_workflow_nodes',
@@ -591,8 +591,16 @@ describe('@soundworkbench/plugin-rd Server CJS Runtime', () => {
       'rd_test_cases',
       'rd_test_plans',
       'rd_test_plan_runs',
+      // Wave 1 SSOT Product Tree, Controlled Product Images & Tech Tree (7 additive governed collections)
+      'rd_product_families',
+      'rd_product_series',
+      'rd_product_images',
+      'rd_tech_tree_nodes',
+      'rd_tech_tree_platforms',
+      'rd_tech_tree_links',
+      'rd_tech_tree_audits',
     ];
-    expect(expectedCollections).toHaveLength(95);
+    expect(expectedCollections).toHaveLength(102);
     expect(Array.from(db._collections.keys())).toEqual(expectedCollections);
     expect(db._executedSqls.filter((s: string) => s.startsWith('CREATE INDEX IF NOT EXISTS')).length).toBe(15);
 
@@ -1333,14 +1341,14 @@ describe('@soundworkbench/plugin-rd Server CJS Runtime', () => {
     expect(Array.isArray(diffRes.body.rows)).toBe(true);
   });
 
-  it('wires all 6 Wave 3 modules (47 tables, 33 actions, strict ACL split, REST isolation, and <=60B index names)', async () => {
+  it('wires all 6 Wave 3 modules and checks ACL isolation and index names across the registered collections', async () => {
     process.env.RD_GOVERNED_READS = 'true';
     app = createMockNocoBaseApp(db);
     await new serverMod.default(app).load();
-    expect(serverMod.RD_WORKBENCH_COLLECTION_NAMES).toHaveLength(95);
-    expect(db._collections.size).toBe(95);
+    expect(serverMod.RD_WORKBENCH_COLLECTION_NAMES).toHaveLength(102);
+    expect(db._collections.size).toBe(102);
 
-    // 1. All 47 tables have index names strictly <= 60 bytes (PostgreSQL 63-byte NAMELEN-1 safe)
+    // 1. All tables have index names strictly <= 60 bytes (PostgreSQL 63-byte NAMELEN-1 safe)
     for (const col of serverMod.RD_WORKBENCH_COLLECTIONS) {
       for (const idx of col.indexes ?? []) {
         const rawName = idx.name || `idx_${col.name}_${(idx.fields ?? []).join('_')}`;
@@ -1427,8 +1435,7 @@ describe('@soundworkbench/plugin-rd Server CJS Runtime', () => {
     }
     expect((await app.invokeAction('feishuApprovalCallback', {})).status).toBe(401);
 
-    // 4. REST ACL isolation: sensitive Wave 3 tables NEVER exposed to loggedIn native REST;
-    //    non-sensitive Wave 3 tables strictly read-only ['list', 'get'] (ZERO create/update/destroy)
+    // Verify REST isolation with Wave 3, Wave 1 SSOT and Test Management loaded together.
     const restrictedSensitiveTables = [
       'rd_ipd_timesheets',
       'rd_saved_views',
@@ -1437,6 +1444,13 @@ describe('@soundworkbench/plugin-rd Server CJS Runtime', () => {
       'rd_comments',
       'rd_workbox_audit_logs',
       'rd_escalation_logs',
+      'rd_product_families',
+      'rd_product_series',
+      'rd_product_images',
+      'rd_tech_tree_nodes',
+      'rd_tech_tree_platforms',
+      'rd_tech_tree_links',
+      'rd_tech_tree_audits',
     ];
     for (const colName of restrictedSensitiveTables) {
       expect(serverMod.RESTRICTED_REST_COLLECTION_NAMES).toContain(colName);
@@ -1445,7 +1459,7 @@ describe('@soundworkbench/plugin-rd Server CJS Runtime', () => {
       expect(restRules).toHaveLength(0);
     }
 
-    const wave3ReadonlyTables = [
+    const readonlyTables = [
       'rd_defect_bridge_links',
       'rd_plm_bom_substitutes',
       'rd_plm_ex_guard_locks',
@@ -1453,8 +1467,12 @@ describe('@soundworkbench/plugin-rd Server CJS Runtime', () => {
       'rd_plm_firmware_releases',
       'rd_plm_hw_fw_compat',
       'rd_plm_firmware_audits',
+      'rd_test_suites',
+      'rd_test_cases',
+      'rd_test_plans',
+      'rd_test_plan_runs',
     ];
-    for (const colName of wave3ReadonlyTables) {
+    for (const colName of readonlyTables) {
       expect(serverMod.READONLY_REST_COLLECTION_NAMES).toContain(colName);
       const restRules = app._aclRules.filter((r: any) => r.resource === colName);
       expect(restRules).toHaveLength(1);

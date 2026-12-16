@@ -82,16 +82,159 @@ export class ProductHubApiError extends Error {
   }
 }
 
+export type ProductMaturityCode = 'M1' | 'M2' | 'M3' | 'M4';
+
 export interface ProductLineSummary {
   lineCode: string;
+  shortPrefix?: string;
   displayName: string;
-  source: 'ontology' | 'planning' | 'merged';
+  source: 'ontology' | 'planning' | 'merged' | 'rd_ssot';
   ontologyEntityId: string | null;
   status: string;
+  familyCount?: number;
+  seriesCount?: number;
+  productCount?: number;
+}
+
+export interface RdProductFamilyRecord {
+  id?: number | null;
+  canonical_line_code: string;
+  family_code: string;
+  display_name: string;
+  status: string;
+  note?: string;
+  sort_order?: number;
+  source_origin?: string;
+  lock_version?: number;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface RdProductSeriesRecord {
+  id?: number | null;
+  canonical_line_code: string;
+  family_code: string;
+  series_key: string;
+  display_name: string;
+  status: string;
+  in_research?: boolean;
+  note?: string;
+  sort_order?: number;
+  source_origin?: string;
+  lock_version?: number;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface RdProductItem extends RdProductRecord {
+  tags_json?: string[];
+  spec_summary?: string | null;
+  sort_order?: number;
+  primaryImageId?: number | null;
+  hasImage?: boolean;
+  image_count?: number;
+}
+
+export interface CanonicalProductSeriesTree {
+  id?: number | null;
+  seriesKey?: string;
+  series_key?: string;
+  displayName?: string;
+  display_name?: string;
+  familyCode?: string;
+  family_code?: string;
+  canonicalLineCode?: string;
+  canonical_line_code?: string;
+  status?: string;
+  inResearch?: boolean;
+  in_research?: boolean;
+  note?: string;
+  lockVersion?: number;
+  lock_version?: number;
+  models?: RdProductItem[];
+  products?: RdProductItem[];
+}
+
+export interface CanonicalProductFamilyTree {
+  id?: number | null;
+  familyCode?: string;
+  family_code?: string;
+  displayName?: string;
+  display_name?: string;
+  canonicalLineCode?: string;
+  canonical_line_code?: string;
+  status?: string;
+  note?: string;
+  lockVersion?: number;
+  lock_version?: number;
+  series: CanonicalProductSeriesTree[];
+  directProducts: RdProductItem[];
+}
+
+export interface CanonicalProductLineTree {
+  lineCode: string;
+  shortPrefix?: string;
+  prefix?: string;
+  displayName: string;
+  source?: string;
+  ontologyEntityId?: string | null;
+  familyCount?: number;
+  seriesCount?: number;
+  productCount?: number;
+  families: CanonicalProductFamilyTree[];
+  directProducts?: RdProductItem[];
+  ungroupedProducts?: RdProductItem[];
+}
+
+export interface ProductTreeListResponse {
+  lines: CanonicalProductLineTree[];
+  totalLines: number;
+  totalFamilies: number;
+  totalSeries: number;
+  totalProducts: number;
+  unassignedProducts: RdProductItem[];
+  unlinkedProjects: UnlinkedProjectSummary[];
+  ontologyAvailable: boolean;
+  planningAvailable: boolean;
+  financialsRestricted: boolean;
+}
+
+export interface RdProductImageRecord {
+  id: number;
+  product_code: string;
+  product_id: number | null;
+  image_role: 'primary' | 'gallery' | 'diagram';
+  is_primary: boolean;
+  mime_type: 'image/png' | 'image/jpeg' | 'image/webp' | 'image/avif';
+  byte_size: number;
+  width_px: number | null;
+  height_px: number | null;
+  alt_text: string;
+  sha256: string;
+  sort_order: number;
+  lock_version: number;
+  updated_at: string;
+}
+
+export interface ProductImageListResponse {
+  items: RdProductImageRecord[];
+  total: number;
+}
+
+export interface ProductImageUploadInput {
+  product_code: string;
+  product_id?: number | null;
+  content_base64: string;
+  mime_type: 'image/png' | 'image/jpeg' | 'image/webp' | 'image/avif';
+  alt_text?: string;
+  is_primary?: boolean;
+  image_role?: 'primary' | 'gallery' | 'diagram';
 }
 
 export interface ProductCatalogFilter {
   planning_line_code?: string;
+  family_code?: string;
+  series_key?: string;
   lifecycle_kind?: ProductLifecycleKind;
   lifecycle_stage?: ProductLifecycleStage;
   q?: string;
@@ -99,9 +242,12 @@ export interface ProductCatalogFilter {
 }
 
 export interface ProductCatalogListResponse {
-  items: RdProductRecord[];
+  items: RdProductItem[];
   total: number;
   productLines: ProductLineSummary[];
+  tree?: CanonicalProductLineTree[];
+  families?: RdProductFamilyRecord[];
+  series?: RdProductSeriesRecord[];
   ontologyAvailable: boolean;
   planningAvailable: boolean;
   unlinkedProjects: UnlinkedProjectSummary[];
@@ -117,11 +263,12 @@ export interface LinkedProjectSummary {
 }
 
 export interface ProductDetailResponse {
-  product: RdProductRecord;
+  product: RdProductItem;
   source?: 'rd_products' | 'ontology' | 'planning' | 'merged';
   versions: RdProductVersionRecord[];
   projectLinks: RdProductProjectLinkRecord[];
   linkedProjects: LinkedProjectSummary[];
+  images?: RdProductImageRecord[];
   bomStatus?: 'sap_code_bound' | 'not_connected';
   qualityStatus?: string;
   dataGaps?: string[];
@@ -134,6 +281,11 @@ export interface ProductCreateInput {
   lifecycle_kind?: ProductLifecycleKind;
   lifecycle_stage?: ProductLifecycleStage;
   planning_line_code?: string | null;
+  family_code?: string | null;
+  series_key?: string | null;
+  maturity_code?: ProductMaturityCode | null;
+  tags?: string[];
+  note?: string;
   planning_product_id?: string | null;
   ontology_entity_id?: string | null;
   primary_sap_code?: string | null;
@@ -142,6 +294,57 @@ export interface ProductCreateInput {
   quality_health_override?: string | null;
   owner_role?: string;
 }
+
+export interface ProductUpdateInput {
+  id: number;
+  expected_lock_version: number;
+  display_name?: string;
+  lifecycle_stage?: ProductLifecycleStage;
+  planning_line_code?: string | null;
+  family_code?: string | null;
+  series_key?: string | null;
+  maturity_code?: ProductMaturityCode | null;
+  tags?: string[];
+  note?: string;
+  primary_sap_code?: string | null;
+  eol_date?: string | null;
+  quality_health_override?: string | null;
+  owner_role?: string;
+}
+
+export interface ProductFamilyUpsertInput {
+  id?: number;
+  expected_lock_version?: number;
+  canonical_line_code: string;
+  family_code: string;
+  display_name: string;
+  status?: string;
+  note?: string;
+  sort_order?: number;
+}
+
+export interface ProductSeriesUpsertInput {
+  id?: number;
+  expected_lock_version?: number;
+  canonical_line_code: string;
+  family_code: string;
+  series_key: string;
+  display_name: string;
+  status?: string;
+  in_research?: boolean;
+  note?: string;
+  sort_order?: number;
+}
+
+export type ProductTreeNodeUpsertInput =
+  | ({ node_kind: 'family' } & ProductFamilyUpsertInput)
+  | ({ node_kind: 'series' } & ProductSeriesUpsertInput)
+  | ({
+      node_kind: 'product';
+      id?: number;
+      expected_lock_version?: number;
+      canonical_line_code?: string | null;
+    } & ProductCreateInput);
 
 export interface ProductPromoteFormalInput {
   id: number;
@@ -269,9 +472,28 @@ export interface BomLinkedDocsResponse {
 
 export interface ProductHubApiClient {
   listProductCatalog(filter?: ProductCatalogFilter): Promise<ProductCatalogListResponse>;
+  listProductTree(filter?: ProductCatalogFilter): Promise<ProductTreeListResponse>;
   getProductDetail(lookup: { id?: number; product_code?: string; refresh?: '1' }): Promise<ProductDetailResponse>;
-  createProduct(input: ProductCreateInput): Promise<RdProductRecord>;
-  promoteProductFormal(input: ProductPromoteFormalInput): Promise<RdProductRecord>;
+  createProduct(input: ProductCreateInput): Promise<RdProductItem>;
+  updateProduct(input: ProductUpdateInput): Promise<RdProductItem>;
+  promoteProductFormal(input: ProductPromoteFormalInput): Promise<RdProductItem>;
+  upsertProductTreeNode(input: ProductTreeNodeUpsertInput): Promise<unknown>;
+  upsertProductFamily(input: ProductFamilyUpsertInput): Promise<RdProductFamilyRecord>;
+  upsertProductSeries(input: ProductSeriesUpsertInput): Promise<RdProductSeriesRecord>;
+  listProductImages(productCode: string): Promise<ProductImageListResponse>;
+  uploadProductImage(input: ProductImageUploadInput): Promise<RdProductImageRecord>;
+  setPrimaryProductImage(input: {
+    id: number;
+    expected_lock_version?: number;
+  }): Promise<RdProductImageRecord>;
+  deleteProductImage(input: {
+    id: number;
+    expected_lock_version?: number;
+  }): Promise<{ deleted: true; id: number }>;
+  fetchProductImageBlob(
+    lookup: { id?: number; product_code?: string },
+    signal?: AbortSignal,
+  ): Promise<Blob | null>;
   listProductVersions(filter?: {
     product_id?: number;
     version_track?: string;
@@ -504,6 +726,12 @@ export function createProductHubApi(
         method: 'GET',
         params: filter as Record<string, unknown>,
       }),
+    listProductTree: (filter = {}) =>
+      request<ProductTreeListResponse>({
+        action: 'productTreeList',
+        method: 'GET',
+        params: filter as Record<string, unknown>,
+      }),
     getProductDetail: (lookup) =>
       request<ProductDetailResponse>({
         action: 'productDetailGet',
@@ -511,17 +739,112 @@ export function createProductHubApi(
         params: lookup as Record<string, unknown>,
       }),
     createProduct: (input) =>
-      request<RdProductRecord>({
+      request<RdProductItem>({
         action: 'productCreate',
         method: 'POST',
         data: input,
       }),
+    updateProduct: (input) =>
+      request<RdProductItem>({
+        action: 'productUpdate',
+        method: 'POST',
+        data: input,
+      }),
     promoteProductFormal: (input) =>
-      request<RdProductRecord>({
+      request<RdProductItem>({
         action: 'productPromoteFormal',
         method: 'POST',
         data: input,
       }),
+    upsertProductTreeNode: (input) =>
+      request<unknown>({
+        action: 'productTreeNodeUpsert',
+        method: 'POST',
+        data: input,
+      }),
+    upsertProductFamily: async (input) => {
+      const res = await request<{ node?: RdProductFamilyRecord } | RdProductFamilyRecord>({
+        action: 'productTreeNodeUpsert',
+        method: 'POST',
+        data: { node_kind: 'family', ...input },
+      });
+      return (res && typeof res === 'object' && 'node' in res && res.node ? res.node : res) as RdProductFamilyRecord;
+    },
+    upsertProductSeries: async (input) => {
+      const res = await request<{ node?: RdProductSeriesRecord } | RdProductSeriesRecord>({
+        action: 'productTreeNodeUpsert',
+        method: 'POST',
+        data: { node_kind: 'series', ...input },
+      });
+      return (res && typeof res === 'object' && 'node' in res && res.node ? res.node : res) as RdProductSeriesRecord;
+    },
+    listProductImages: (productCode) =>
+      request<ProductImageListResponse>({
+        action: 'productImageList',
+        method: 'GET',
+        params: { product_code: productCode },
+      }),
+    uploadProductImage: (input) =>
+      request<RdProductImageRecord>({
+        action: 'productImageUpload',
+        method: 'POST',
+        data: input,
+      }),
+    setPrimaryProductImage: (input) =>
+      request<RdProductImageRecord>({
+        action: 'productImageSetPrimary',
+        method: 'POST',
+        data: input,
+      }),
+    deleteProductImage: (input) =>
+      request<{ deleted: true; id: number }>({
+        action: 'productImageDelete',
+        method: 'POST',
+        data: input,
+      }),
+    fetchProductImageBlob: async (lookup, signal) => {
+      const client = hostClient ?? activeHostClient;
+      const params: Record<string, unknown> = {};
+      if (lookup.id !== undefined) params.id = lookup.id;
+      if (lookup.product_code) params.product_code = lookup.product_code;
+
+      if (client && typeof client.request === 'function') {
+        try {
+          const res = await client.request({
+            url: 'rdWorkbench:productImageServe',
+            method: 'get',
+            params,
+            responseType: 'blob',
+            signal,
+            skipNotify: true,
+          } as Record<string, unknown>);
+          const payload = (res as { data?: unknown })?.data;
+          if (payload instanceof Blob) return payload;
+          return null;
+        } catch (err) {
+          if (canceled(err)) return null;
+          return null;
+        }
+      }
+
+      const search = new URLSearchParams();
+      for (const [k, v] of Object.entries(params)) {
+        if (v !== undefined && v !== null && v !== '') search.set(k, String(v));
+      }
+      const endpoint = `/api/rdWorkbench:productImageServe${search.toString() ? `?${search.toString()}` : ''}`;
+      try {
+        const response = await fetch(endpoint, {
+          method: 'GET',
+          credentials: 'same-origin',
+          headers: getAuthHeaders(client),
+          signal,
+        });
+        if (!response.ok) return null;
+        return await response.blob();
+      } catch {
+        return null;
+      }
+    },
     listProductVersions: (filter = {}) =>
       request<ProductVersionsListResponse>({
         action: 'productVersionsList',
@@ -750,6 +1073,16 @@ export const DATA_GAP_STATUS_LABELS: Record<
   connected: { label: '已接入', tone: 'ok' },
   pending_verify: { label: '待核实', tone: 'warn' },
   not_connected: { label: '未接入', tone: 'neutral' },
+};
+
+export const PRODUCT_MATURITY_LABELS: Record<
+  ProductMaturityCode,
+  { label: string; tone: 'neutral' | 'info' | 'warn' | 'ok' }
+> = {
+  M1: { label: 'M1 概念', tone: 'neutral' },
+  M2: { label: 'M2 样机', tone: 'warn' },
+  M3: { label: 'M3 试产', tone: 'info' },
+  M4: { label: 'M4 量产', tone: 'ok' },
 };
 
 export function formatMoneyKOrGap(value: number | null | undefined): string | null {

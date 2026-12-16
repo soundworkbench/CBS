@@ -315,8 +315,8 @@ describe('Wave 1B Product Workbench: PG16 Idempotent DDL & Read-Through Identity
       const x1 = engSnap.products.find((p) => p.productCode === 'DEMO-PRO-X1');
       const y2 = engSnap.products.find((p) => p.productCode === 'DEMO-CAND-Y2');
       expect(x1?.lifecycleKind).toBe('formal');
-      expect(x1?.planningLineCode).toBe('LINE-ACOUSTIC');
-      expect(x1?.planningLineName).toBe('声学成像产品线');
+      expect(x1?.planningLineCode).toBe('L2');
+      expect(x1?.planningLineName).toBe('声像产品线');
       expect(y2?.lifecycleKind).toBe('candidate');
 
       const finSnap = await readAuthoritativePlanningOntology(db, {
@@ -768,7 +768,8 @@ describe('Wave 1B Product Workbench: Lifecycle, Explicit N:M Links, 90d PLR, Non
       expect(byCode.body.data.product.product_code).toBe('SYN-3015');
       expect(byCode.body.data.product.display_name).toBe('合成声学分析仪 3015');
       expect(byCode.body.data.product.identity_source).toBe('ontology');
-      expect(byCode.body.data.product.parent_line_name).toBe('示例声学产品线');
+      expect(byCode.body.data.product.planning_line_code).toBe('L1');
+      expect(byCode.body.data.product.parent_line_name).toBe('电声产品线');
       expect(byCode.body.data.product.lifecycle_kind).toBe('formal');
       expect(byCode.body.data.bomStatus).toBe('sap_code_bound');
       expect(byCode.body.data.versions).toEqual([]);

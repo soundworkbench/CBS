@@ -17,7 +17,10 @@ import {
   Lock,
   ShieldAlert,
   ShieldCheck,
+  Star,
+  Trash2,
   TrendingUp,
+  Upload,
 } from 'lucide-react';
 import type {
   BomLinkedDocsEntry,
@@ -43,11 +46,16 @@ import { errorText } from '../api/feedback';
 import { getCached, invalidateSwr, swrFetch, useSwrScopeKey } from '../api/routeCache';
 import { RdSelect } from '../ui/RdSelect';
 import {
+  CANONICAL_LINE_MAP,
+  resolveClientCanonicalLineCode,
+} from './canonicalLines';
+import {
   DATA_GAP_STATUS_LABELS,
   formatMoneyKOrGap,
   formatPctOrGap,
   LIFECYCLE_KIND_LABELS,
   LIFECYCLE_STAGE_LABELS,
+  PRODUCT_MATURITY_LABELS,
   useProductHubApi,
   useProductHubStyles,
   VERSION_TRACK_LABELS,
@@ -55,7 +63,15 @@ import {
   type GrowthSummaryResponse,
   type ProductCatalogListResponse,
   type ProductDetailResponse,
+  type ProductMaturityCode,
+  type RdProductImageRecord,
+  type RdProductItem,
 } from './productHubApi';
+import {
+  ProductThumbImage,
+  readFileAsBase64,
+  validateProductImageFile,
+} from './ProductThumbImage';
 import {
   ProductProjectLinksSection,
   ProductVersionsLedger,
@@ -165,6 +181,17 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
 
   // Overview data gaps
   const [dataGaps, setDataGaps] = useState<RdDataGapRegistryItem[]>(() => cachedGaps?.items ?? []);
+
+  // Controlled Product Images (3-tier hero + multi-image gallery + authorized upload)
+  const [productImages, setProductImages] = useState<RdProductImageRecord[]>(
+    () => cachedDetail?.images ?? [],
+  );
+  const [selectedImageId, setSelectedImageId] = useState<number | null>(null);
+  const [imageBusy, setImageBusy] = useState(false);
+  const [imageError, setImageError] = useState<string | null>(null);
+  const [imageCacheBust, setImageCacheBust] = useState(0);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const uploadAsPrimaryRef = useRef<boolean>(true);
 
   // Business Case + PLR (strictly gated by canViewBusinessFinancials!)
   const [bcLoading, setBcLoading] = useState(false);
@@ -286,10 +313,143 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
     void loadDetail(false);
   }, [loadDetail]);
 
-  const product: RdProductRecord | null = detail?.product ?? null;
+  const product: RdProductItem | null = detail?.product ?? null;
   const versions = detail?.versions ?? [];
   const projectLinks = detail?.projectLinks ?? [];
   const linkedProjects = detail?.linkedProjects ?? [];
+
+  const reloadImages = useCallback(
+    async (code: string) => {
+      try {
+        const res = await api.listProductImages(code);
+        const list = res?.items ?? [];
+        setProductImages(list);
+        const primary = list.find((img) => img.is_primary) ?? list[0] ?? null;
+        setSelectedImageId((prev) =>
+          prev && list.some((img) => img.id === prev) ? prev : primary?.id ?? null,
+        );
+      } catch {
+        // Keep existing image state when image list endpoint is absent in legacy mocks
+      }
+    },
+    [api],
+  );
+
+  useEffect(() => {
+    if (!product?.product_code) {
+      setProductImages([]);
+      setSelectedImageId(null);
+      return;
+    }
+    if (Array.isArray(detail?.images)) {
+      setProductImages(detail.images);
+      const primary = detail.images.find((img) => img.is_primary) ?? detail.images[0] ?? null;
+      setSelectedImageId(primary?.id ?? null);
+    }
+    void reloadImages(product.product_code);
+  }, [product?.product_code, detail?.images, reloadImages]);
+
+  const activeImage: RdProductImageRecord | null = useMemo(() => {
+    if (productImages.length === 0) return null;
+    if (selectedImageId !== null) {
+      const found = productImages.find((img) => img.id === selectedImageId);
+      if (found) return found;
+    }
+    return productImages.find((img) => img.is_primary) ?? productImages[0] ?? null;
+  }, [productImages, selectedImageId]);
+
+  const heroImageId =
+    activeImage?.id ??
+    (typeof product?.primary_image_id === 'number' ? product.primary_image_id : null) ??
+    (typeof product?.primaryImageId === 'number' ? product.primaryImageId : null);
+
+  const heroHasImage = Boolean(
+    heroImageId || product?.has_image || product?.hasImage || productImages.length > 0,
+  );
+
+  const triggerUploadPicker = (asPrimary: boolean) => {
+    setImageError(null);
+    uploadAsPrimaryRef.current = asPrimary;
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
+      fileInputRef.current.click();
+    }
+  };
+
+  const handleImageFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || !product) return;
+    setImageError(null);
+
+    const validation = validateProductImageFile(file);
+    if (!validation.ok) {
+      setImageError(validation.message);
+      return;
+    }
+
+    setImageBusy(true);
+    try {
+      const base64 = await readFileAsBase64(file);
+      const uploaded = await api.uploadProductImage({
+        product_code: product.product_code,
+        product_id: product.id,
+        content_base64: base64,
+        mime_type: validation.mimeType,
+        is_primary: uploadAsPrimaryRef.current,
+        image_role: uploadAsPrimaryRef.current ? 'primary' : 'gallery',
+        alt_text: product.display_name,
+      });
+      invalidateSwr('product:');
+      setImageCacheBust((n) => n + 1);
+      await reloadImages(product.product_code);
+      if (uploaded?.id) setSelectedImageId(uploaded.id);
+      onToast?.(uploadAsPrimaryRef.current ? '已更新受控产品主图' : '已添加产品图库图片');
+    } catch (err) {
+      setImageError(errorText(err, '上传产品图片失败'));
+    } finally {
+      setImageBusy(false);
+    }
+  };
+
+  const handleSetPrimaryImage = async (img: RdProductImageRecord) => {
+    if (!product || img.is_primary) return;
+    setImageBusy(true);
+    setImageError(null);
+    try {
+      await api.setPrimaryProductImage({
+        id: img.id,
+        expected_lock_version: img.lock_version,
+      });
+      invalidateSwr('product:');
+      setImageCacheBust((n) => n + 1);
+      await reloadImages(product.product_code);
+      onToast?.('已切换产品主图');
+    } catch (err) {
+      setImageError(errorText(err, '设置主图失败'));
+    } finally {
+      setImageBusy(false);
+    }
+  };
+
+  const handleDeleteImage = async (img: RdProductImageRecord) => {
+    if (!product) return;
+    setImageBusy(true);
+    setImageError(null);
+    try {
+      await api.deleteProductImage({
+        id: img.id,
+        expected_lock_version: img.lock_version,
+      });
+      invalidateSwr('product:');
+      setImageCacheBust((n) => n + 1);
+      await reloadImages(product.product_code);
+      onToast?.('已删除产品图片');
+    } catch (err) {
+      setImageError(errorText(err, '删除产品图片失败'));
+    } finally {
+      setImageBusy(false);
+    }
+  };
 
   const scopeTokens = useMemo(() => {
     if (!product) return [] as string[];
@@ -602,6 +762,24 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
   const kindMeta = LIFECYCLE_KIND_LABELS[product.lifecycle_kind];
   const stageMeta = LIFECYCLE_STAGE_LABELS[product.lifecycle_stage];
   const navProductKey = product.id !== null ? String(product.id) : product.product_code;
+  const canonicalLine = resolveClientCanonicalLineCode(
+    product.planning_line_code,
+    product.family_code,
+    product.parent_line_name,
+  );
+  const canonicalLineDisplay = canonicalLine
+    ? `${canonicalLine}/${CANONICAL_LINE_MAP[canonicalLine].shortPrefix} ${CANONICAL_LINE_MAP[canonicalLine].shortName}`
+    : product.parent_line_name || product.planning_line_code || '未归属';
+  const maturityRaw = (product.maturity_code ?? '').trim().toUpperCase();
+  const maturityCode =
+    maturityRaw === 'M1' || maturityRaw === 'M2' || maturityRaw === 'M3' || maturityRaw === 'M4'
+      ? (maturityRaw as ProductMaturityCode)
+      : null;
+  const productTags = Array.isArray(product.tags_json)
+    ? product.tags_json
+    : Array.isArray(product.tags)
+      ? product.tags
+      : [];
 
   return (
     <section
@@ -637,18 +815,24 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
         </div>
       </header>
 
-      {/* Product Identity Header */}
+      {/* Product Identity Header (clean <h1> with zero inline pills on title row) */}
       <div className="rd-ph-detail-header">
         <div>
-          <div className="rd-ph-page-title-row">
-            <h1 className="rd-ph-page-title">{product.display_name}</h1>
-            <StatusPill tone={kindMeta.tone}>{kindMeta.label}</StatusPill>
-            <StatusPill tone={stageMeta.tone}>{stageMeta.label}</StatusPill>
-          </div>
+          <h1 className="rd-ph-page-title">{product.display_name}</h1>
           <div className="rd-ph-detail-meta">
             <span>
-              产品线：<strong>{product.parent_line_name || product.planning_line_code || '未归属'}</strong>
+              产品线：<strong>{canonicalLineDisplay}</strong>
             </span>
+            {product.family_code && (
+              <span>
+                产品类：<strong>{product.family_name || product.family_code}</strong>
+              </span>
+            )}
+            {product.series_key && (
+              <span>
+                系列：<strong>{product.series_name || product.series_key}</strong>
+              </span>
+            )}
             <span>
               规划锚点：<strong>{product.planning_product_id ?? '未绑定'}</strong>
             </span>
@@ -664,6 +848,13 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
           </div>
         </div>
         <div className="rd-ph-meta-chips">
+          <StatusPill tone={kindMeta.tone}>{kindMeta.label}</StatusPill>
+          <StatusPill tone={stageMeta.tone}>{stageMeta.label}</StatusPill>
+          {maturityCode && (
+            <StatusPill tone={PRODUCT_MATURITY_LABELS[maturityCode].tone}>
+              {PRODUCT_MATURITY_LABELS[maturityCode].label}
+            </StatusPill>
+          )}
           <StatusPill tone={onSaleVersionCount > 0 ? 'ok' : 'neutral'}>
             在售版本 {onSaleVersionCount}
           </StatusPill>
@@ -732,7 +923,128 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
               </div>
             </div>
 
-            <div className="rd-ph-grid-2">
+            {/* Controlled Product Image Hero (210px object-fit: contain) + Governance Card */}
+            <div className="rd-ph-hero-grid">
+              <div className="rd-ph-card" data-product-hero-card="true">
+                <div className="rd-ph-card-head">
+                  <h3 className="rd-ph-card-title">受控产品主图与图库</h3>
+                  {activeImage?.is_primary && <StatusPill tone="ok">主图</StatusPill>}
+                </div>
+
+                <ProductThumbImage
+                  api={api}
+                  imageId={heroImageId}
+                  productCode={product.product_code}
+                  hasImage={heroHasImage}
+                  size="detail"
+                  alt={activeImage?.alt_text || product.display_name}
+                  cacheBustKey={imageCacheBust}
+                />
+
+                {productImages.length > 0 && (
+                  <div className="rd-ph-gallery-strip" data-product-gallery-strip="true">
+                    {productImages.map((img) => {
+                      const isSelected = activeImage?.id === img.id;
+                      return (
+                        <button
+                          key={img.id}
+                          type="button"
+                          className="rd-ph-gallery-thumb"
+                          data-selected={isSelected ? 'true' : 'false'}
+                          data-gallery-image-id={img.id}
+                          aria-label={img.is_primary ? '查看主图' : `查看图库图片 ${img.id}`}
+                          onClick={() => setSelectedImageId(img.id)}
+                        >
+                          <ProductThumbImage
+                            api={api}
+                            imageId={img.id}
+                            hasImage
+                            size="thumb"
+                            alt={img.alt_text || product.display_name}
+                            cacheBustKey={imageCacheBust}
+                          />
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {imageError && (
+                  <div className="rd-ph-error-box" role="alert" data-product-image-error="true">
+                    {imageError}
+                  </div>
+                )}
+
+                {canWrite && (
+                  <div className="rd-ph-image-controls">
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      className="rd-ph-sr-only"
+                      data-product-image-input="true"
+                      aria-label="选择受控产品图片"
+                      accept="image/png,image/jpeg,image/webp,image/avif,.png,.jpg,.jpeg,.webp,.avif"
+                      onChange={(e) => void handleImageFileChange(e)}
+                    />
+                    <div className="rd-ph-meta-chips">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={imageBusy}
+                        data-upload-product-image="true"
+                        onClick={() => triggerUploadPicker(true)}
+                      >
+                        <Upload size={13} aria-hidden="true" />
+                        <span>{imageBusy ? '上传中…' : '上传/替换主图'}</span>
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        disabled={imageBusy}
+                        data-upload-gallery-image="true"
+                        onClick={() => triggerUploadPicker(false)}
+                      >
+                        <span>添加图库</span>
+                      </Button>
+                    </div>
+                    {activeImage && (
+                      <div className="rd-ph-meta-chips">
+                        {!activeImage.is_primary && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            disabled={imageBusy}
+                            data-set-primary-image={activeImage.id}
+                            onClick={() => void handleSetPrimaryImage(activeImage)}
+                          >
+                            <Star size={12} aria-hidden="true" />
+                            <span>设为主图</span>
+                          </Button>
+                        )}
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          disabled={imageBusy}
+                          data-delete-product-image={activeImage.id}
+                          onClick={() => void handleDeleteImage(activeImage)}
+                        >
+                          <Trash2 size={12} aria-hidden="true" />
+                          <span>删除</span>
+                        </Button>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                <div className="rd-ph-card-sub">
+                  仅允许受控上传 PNG / JPEG / WebP / AVIF（单张 ≤ 5 MiB），经鉴权代理访问，禁止外链与 SVG。
+                </div>
+              </div>
+
               <div className="rd-ph-card">
                 <h3 className="rd-ph-card-title">
                   <ShieldCheck size={15} aria-hidden="true" />
@@ -744,8 +1056,18 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                     <span className="rd-ph-kv-val rd-ph-code-mono">{product.product_code}</span>
                   </div>
                   <div className="rd-ph-kv-item">
+                    <span className="rd-ph-kv-label">权威产品线</span>
+                    <span className="rd-ph-kv-val">{canonicalLineDisplay}</span>
+                  </div>
+                  <div className="rd-ph-kv-item">
                     <span className="rd-ph-kv-label">主档类型</span>
                     <span className="rd-ph-kv-val">{kindMeta.label}</span>
+                  </div>
+                  <div className="rd-ph-kv-item">
+                    <span className="rd-ph-kv-label">成熟度</span>
+                    <span className="rd-ph-kv-val">
+                      {maturityCode ? PRODUCT_MATURITY_LABELS[maturityCode].label : '未评定'}
+                    </span>
                   </div>
                   <div className="rd-ph-kv-item">
                     <span className="rd-ph-kv-label">规划产品 ID</span>
@@ -766,43 +1088,53 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                     </span>
                   </div>
                 </div>
-              </div>
-
-              <div className="rd-ph-card">
-                <div className="rd-ph-card-head">
-                  <h3 className="rd-ph-card-title">显式关联项目摘要</h3>
-                  <Button size="sm" variant="ghost" onClick={() => setActiveTab('projects')}>
-                    管理绑定
-                  </Button>
-                </div>
-                {projectLinks.length === 0 ? (
-                  <div className="rd-ph-callout" data-tone="warn">
-                    <StatusPill tone="warn">未绑定项目</StatusPill>
-                    <span className="rd-ph-card-sub">
-                      当前产品未关联研发项目，不会按名称猜测自动匹配。
-                    </span>
-                  </div>
-                ) : (
+                {productTags.length > 0 && (
                   <div className="rd-ph-meta-chips">
-                    {projectLinks.map((link) => {
-                      const matched = linkedProjects.find(
-                        (p) => p.work_item_id === link.project_work_item_id,
-                      );
-                      return (
-                        <Button
-                          key={link.id}
-                          size="sm"
-                          variant="outline"
-                          onClick={() => onOpenProject?.(link.project_work_item_id)}
-                        >
-                          {matched?.name ?? link.project_work_item_id}
-                          <ExternalLink size={12} aria-hidden="true" />
-                        </Button>
-                      );
-                    })}
+                    {productTags.map((tag) => (
+                      <span key={tag} className="rd-ph-tag-chip">
+                        {tag}
+                      </span>
+                    ))}
                   </div>
                 )}
+                {product.note && <div className="rd-ph-card-sub">{product.note}</div>}
               </div>
+            </div>
+
+            <div className="rd-ph-card">
+              <div className="rd-ph-card-head">
+                <h3 className="rd-ph-card-title">显式关联项目摘要</h3>
+                <Button size="sm" variant="ghost" onClick={() => setActiveTab('projects')}>
+                  管理绑定
+                </Button>
+              </div>
+              {projectLinks.length === 0 ? (
+                <div className="rd-ph-callout" data-tone="warn">
+                  <StatusPill tone="warn">未绑定项目</StatusPill>
+                  <span className="rd-ph-card-sub">
+                    当前产品未关联研发项目，不会按名称猜测自动匹配。
+                  </span>
+                </div>
+              ) : (
+                <div className="rd-ph-meta-chips">
+                  {projectLinks.map((link) => {
+                    const matched = linkedProjects.find(
+                      (p) => p.work_item_id === link.project_work_item_id,
+                    );
+                    return (
+                      <Button
+                        key={link.id}
+                        size="sm"
+                        variant="outline"
+                        onClick={() => onOpenProject?.(link.project_work_item_id)}
+                      >
+                        {matched?.name ?? link.project_work_item_id}
+                        <ExternalLink size={12} aria-hidden="true" />
+                      </Button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
 
             <div className="rd-ph-card" data-overview-data-gaps="true">

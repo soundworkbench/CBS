@@ -1,7 +1,27 @@
 import { RD_FINANCIAL_VIEW_ROLES } from '../access-control/types';
+import type { CanonicalProductLineCode } from './canonical-lines';
 
 export const PRODUCT_LIFECYCLE_KINDS = ['candidate', 'formal'] as const;
 export type ProductLifecycleKind = (typeof PRODUCT_LIFECYCLE_KINDS)[number];
+
+export const PRODUCT_MATURITY_CODES = ['M1', 'M2', 'M3', 'M4'] as const;
+export type ProductMaturityCode = (typeof PRODUCT_MATURITY_CODES)[number];
+
+export const PRODUCT_IMAGE_ROLES = ['primary', 'gallery', 'diagram'] as const;
+export type ProductImageRole = (typeof PRODUCT_IMAGE_ROLES)[number];
+
+export const ALLOWED_PRODUCT_IMAGE_MIMES = [
+  'image/png',
+  'image/jpeg',
+  'image/webp',
+  'image/avif',
+] as const;
+export type AllowedProductImageMime = (typeof ALLOWED_PRODUCT_IMAGE_MIMES)[number];
+
+export const MAX_PRODUCT_IMAGE_BYTES = 5 * 1024 * 1024;
+
+export const PRODUCT_TREE_NODE_KINDS = ['family', 'series', 'product'] as const;
+export type ProductTreeNodeKind = (typeof PRODUCT_TREE_NODE_KINDS)[number];
 
 export const PRODUCT_LIFECYCLE_STAGES = [
   'planning',
@@ -77,6 +97,21 @@ export const PRODUCT_WORKBENCH_FINANCIAL_WRITE_ROLES = [
   'biz_exec',
 ] as const;
 
+export interface ProductSpecItem {
+  key: string;
+  label: string;
+  values: string[];
+}
+
+export interface ProductCounterpartItem {
+  id: string;
+  company: string;
+  model: string;
+  strength: string;
+  position: string;
+  status: string;
+}
+
 export interface RdProductRecord {
   id: number | null;
   product_code: string;
@@ -87,6 +122,17 @@ export interface RdProductRecord {
   ontology_entity_id: string | null;
   primary_sap_code: string | null;
   display_name: string;
+  family_code?: string | null;
+  family_name?: string | null;
+  series_key?: string | null;
+  series_name?: string | null;
+  maturity_code?: ProductMaturityCode | null;
+  tags?: string[];
+  note?: string;
+  specs?: ProductSpecItem[];
+  counterparts?: ProductCounterpartItem[];
+  primary_image_id?: number | null;
+  has_image?: boolean;
   eol_date: string | null;
   eol_replacement_product_id: number | null;
   quality_health_override: string | null;
@@ -96,6 +142,101 @@ export interface RdProductRecord {
   parent_line_name?: string | null;
   linked_project_count?: number;
   version_count?: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface RdProductFamilyRecord {
+  id: number | null;
+  canonical_line_code: CanonicalProductLineCode;
+  family_code: string;
+  display_name: string;
+  status: string;
+  note: string;
+  sort_order: number;
+  source_origin: 'rd_ssot' | 'planning' | 'ontology' | 'merged';
+  lock_version: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface RdProductSeriesRecord {
+  id: number | null;
+  canonical_line_code: CanonicalProductLineCode;
+  family_code: string;
+  series_key: string;
+  display_name: string;
+  status: string;
+  in_research: boolean;
+  note: string;
+  sort_order: number;
+  source_origin: 'rd_ssot' | 'planning' | 'ontology' | 'merged';
+  lock_version: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ProductTreeSeriesNode {
+  id: number | null;
+  series_key: string;
+  display_name: string;
+  family_code: string;
+  canonical_line_code: CanonicalProductLineCode;
+  status: string;
+  in_research: boolean;
+  note: string;
+  sort_order: number;
+  source_origin: 'rd_ssot' | 'planning' | 'ontology' | 'merged';
+  lock_version: number;
+  products: RdProductRecord[];
+}
+
+export interface ProductTreeFamilyNode {
+  id: number | null;
+  family_code: string;
+  display_name: string;
+  canonical_line_code: CanonicalProductLineCode;
+  status: string;
+  note: string;
+  sort_order: number;
+  source_origin: 'rd_ssot' | 'planning' | 'ontology' | 'merged';
+  lock_version: number;
+  series: ProductTreeSeriesNode[];
+  directProducts: RdProductRecord[];
+  productCount: number;
+}
+
+export interface ProductTreeLineNode {
+  lineCode: CanonicalProductLineCode;
+  prefix: 'EL' | 'IM' | 'NO' | 'DA' | 'SE';
+  shortLabel: string;
+  displayName: string;
+  ontologyEntityId: string | null;
+  source: 'rd_ssot' | 'ontology' | 'planning' | 'merged';
+  status: string;
+  families: ProductTreeFamilyNode[];
+  ungroupedProducts: RdProductRecord[];
+  familyCount: number;
+  seriesCount: number;
+  productCount: number;
+}
+
+export interface RdProductImageRecord {
+  id: number;
+  product_code: string;
+  product_id: number | null;
+  image_role: ProductImageRole;
+  is_primary: boolean;
+  sha256: string;
+  mime_type: AllowedProductImageMime;
+  byte_size: number;
+  width_px: number | null;
+  height_px: number | null;
+  alt_text: string;
+  sort_order: number;
+  uploaded_by_user_id: string;
+  uploaded_by_role: string;
+  lock_version: number;
   created_at: string;
   updated_at: string;
 }
