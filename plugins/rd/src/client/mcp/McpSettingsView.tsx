@@ -13,6 +13,7 @@ import {
   TableHead,
   TableHeader,
   TableRow,
+  WorkbenchPage,
   WorkbenchPageHeader,
 } from '@soundworkbench/workbench-kit/patterns';
 import { Check, Copy, Plus, RefreshCw, X } from 'lucide-react';
@@ -642,8 +643,9 @@ export function McpSettingsView({
   }, [teamKeys, teamAudits]);
 
   return (
-    <div
+    <WorkbenchPage
       className="rd-mcp-page"
+      style={{ gap: 'var(--sw-section-gap, 16px)' }}
       data-testid="rd-mcp-settings-view"
       data-mcp-settings-view="true"
     >
@@ -1698,6 +1700,6 @@ export function McpSettingsView({
           </div>
         </Overlay>
       )}
-    </div>
+    </WorkbenchPage>
   );
 }
