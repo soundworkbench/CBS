@@ -311,6 +311,10 @@ export const ProductTreeSsotDrawer: React.FC<ProductTreeSsotDrawerProps> = ({
           product_code: initialProduct.product_code,
           display_name: prodName.trim(),
           lifecycle_kind: initialProduct.lifecycle_kind,
+          ...(initialProduct.lifecycle_kind === 'formal' && {
+            planning_product_id: initialProduct.planning_product_id,
+            ontology_entity_id: initialProduct.ontology_entity_id,
+          }),
           lifecycle_stage: prodStage,
           planning_line_code: prodLineCode || null,
           family_code: prodFamilyCode || null,

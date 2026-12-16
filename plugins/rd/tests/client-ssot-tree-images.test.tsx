@@ -8,8 +8,10 @@ import { chooseOption, inspectOptions } from './rd-select';
 import { clearSwrCache } from '../src/client/api/routeCache';
 import { AccessControlProvider } from '../src/client/access-control/AccessControlContext';
 import { computeWorkbenchCapabilities } from '../src/shared/access-control';
+import { ProductTreeSsotDrawer } from '../src/client/product-hub/ProductTreeSsotDrawer';
 import {
   CANONICAL_LINE_CODES,
+  createProductHubApi,
   isExcludedPlanningUnit,
   PlanPortfolioView,
   ProductDetailPage,
@@ -587,6 +589,40 @@ describe('SSOT Wave 1 Frontend: 5-Line 4-Level Product Tree, 3-Tier Images & Tec
         }),
       );
     });
+  });
+
+  it('preserves both authoritative IDs when editing a formal product without a local ID', async () => {
+    const catalog = CATALOG_WITH_4_LEVELS_AND_POLLUTION;
+    const product = { ...catalog.items[2]!, id: null, lifecycle_kind: 'formal' as const };
+    const request = vi.fn().mockResolvedValue({ data: { ...product, id: 203 } });
+    const onSaved = vi.fn();
+    renderWithRole(
+      'rd_pmo',
+      <ProductTreeSsotDrawer
+        api={createProductHubApi({ request })}
+        target={{ kind: 'product', product }}
+        families={catalog.families ?? []}
+        series={catalog.series ?? []}
+        onClose={vi.fn()}
+        onSaved={onSaved}
+      />,
+    );
+
+    fireEvent.change(screen.getByLabelText('编辑产品名称'), { target: { value: '精密声级计 N3' } });
+    fireEvent.click(screen.getByRole('button', { name: '保存变更' }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalledOnce());
+    expect(request).toHaveBeenCalledOnce();
+    expect(request).toHaveBeenCalledWith(expect.objectContaining({
+      url: 'rdWorkbench:productCreate',
+      method: 'post',
+      data: expect.objectContaining({
+        product_code: 'NO-SLM-03',
+        display_name: '精密声级计 N3',
+        lifecycle_kind: 'formal',
+        planning_product_id: 'PLAN-NO-03',
+        ontology_entity_id: 'ont_pm_no03',
+      }),
+    }));
   });
 
   it('rejects SVG and >5 MiB images client-side in ProductDetailPage, and supports valid PNG upload, gallery switch & primary/delete controls', async () => {
