@@ -1,6 +1,6 @@
 import React, { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
-import { BellRing, Boxes, ChevronRight, Compass, PanelLeftIcon, ShieldAlert, ShieldCheck, type LucideIcon } from 'lucide-react';
+import { BellRing, Boxes, ChevronRight, Compass, Link2, PanelLeftIcon, ShieldAlert, ShieldCheck, type LucideIcon } from 'lucide-react';
 import { resolveWorkbenchNavIcon } from '@soundworkbench/workbench-kit';
 import type { GtmSubTab } from '../../shared/gtm';
 import { useWorkbenchCapabilities } from '../access-control/AccessControlContext';
@@ -11,7 +11,14 @@ import { governanceItems, NAV_GROUPS, type NavGroupKey, type NavItem, type NavKe
 
 export { NAV_GROUPS, type NavKey } from './workbenchNavigation';
 
-const governanceIcons = { access: ShieldCheck, overview: Compass, sunset: ShieldAlert, escalation: BellRing };
+const governanceIcons: Record<string, LucideIcon> = {
+  access: ShieldCheck,
+  overview: Compass,
+  sunset: ShieldAlert,
+  escalation: BellRing,
+  mcp: Link2,
+  'settings-mcp': Link2,
+};
 
 export function WorkbenchBrandMark({ className = 'ops-logo-mark' }: { className?: string }) {
   return <Boxes className={className} aria-hidden="true" />;

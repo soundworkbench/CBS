@@ -1,0 +1,679 @@
+/* MCP Self-Service Settings — Aligned with shadcn-admin 2.0 & workbench-kit tokens (Light + Dark) */
+
+.rd-mcp-page {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  padding: 20px 24px 28px;
+  max-width: 1120px;
+  width: 100%;
+  box-sizing: border-box;
+  color: var(--foreground);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.ops-content > .rd-mcp-page {
+  padding: 0;
+}
+
+.rd-mcp-header-actions {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 8px;
+  white-space: nowrap;
+}
+
+.rd-mcp-tabs-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.rd-mcp-segmented {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px;
+  border-radius: var(--radius-md, 8px);
+  background: var(--muted);
+  border: 1px solid var(--border);
+  gap: 2px;
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.rd-mcp-segmented-btn {
+  border: 0;
+  background: transparent;
+  color: var(--muted-foreground);
+  padding: 5px 12px;
+  border-radius: var(--radius-sm, 6px);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease, box-shadow 140ms ease;
+}
+
+.rd-mcp-segmented-btn:hover {
+  color: var(--foreground);
+}
+
+.rd-mcp-segmented-btn[aria-selected="true"],
+.rd-mcp-segmented-btn[aria-pressed="true"] {
+  background: var(--card);
+  color: var(--foreground);
+  font-weight: 600;
+  box-shadow: var(--shadow-card);
+}
+
+.rd-mcp-segmented.is-compact .rd-mcp-segmented-btn {
+  padding: 3px 9px;
+  font-size: 12px;
+}
+
+.rd-mcp-scope-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+/* Cards: strict solid 1px borders */
+.rd-mcp-card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg, 10px);
+  box-shadow: var(--shadow-card);
+  overflow: hidden;
+}
+
+.rd-mcp-card-head {
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.rd-mcp-card-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--foreground);
+}
+
+.rd-mcp-card-subtitle {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: var(--muted-foreground);
+  line-height: 1.5;
+}
+
+.rd-mcp-card-body {
+  padding: 16px 18px;
+}
+
+/* Unified Endpoint Bar */
+.rd-mcp-endpoint-bar {
+  padding: 14px 18px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.rd-mcp-endpoint-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.rd-mcp-endpoint-label-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.rd-mcp-endpoint-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--foreground);
+}
+
+.rd-mcp-endpoint-hint {
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+
+.rd-mcp-endpoint-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.rd-mcp-endpoint-url {
+  min-height: 32px;
+  padding: 4px 12px;
+  border-radius: var(--radius-md, 8px);
+  border: 1px solid var(--border);
+  background: var(--muted);
+  color: var(--foreground);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12.5px;
+  display: inline-flex;
+  align-items: center;
+  user-select: all;
+  word-break: break-all;
+}
+
+/* One-Time Plaintext Secret Reveal Banner */
+.rd-mcp-reveal {
+  border: 1px solid color-mix(in srgb, var(--chart-5) 45%, var(--border));
+  background: color-mix(in srgb, var(--chart-5) 10%, var(--card));
+  border-radius: var(--radius-lg, 10px);
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.rd-mcp-reveal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.rd-mcp-reveal-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: color-mix(in srgb, var(--chart-5) 75%, var(--foreground));
+}
+
+.rd-mcp-reveal-warning {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--foreground);
+}
+
+.rd-mcp-reveal-secret-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.rd-mcp-reveal-code {
+  flex: 1;
+  min-width: 220px;
+  padding: 9px 12px;
+  border-radius: var(--radius-md, 8px);
+  border: 1px solid color-mix(in srgb, var(--chart-5) 40%, var(--border));
+  background: var(--card);
+  color: var(--foreground);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 13px;
+  font-weight: 600;
+  word-break: break-all;
+  user-select: all;
+}
+
+/* Onboarding 3-Step Strip */
+.rd-mcp-steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.rd-mcp-step {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md, 8px);
+  background: var(--muted);
+}
+
+.rd-mcp-step-num {
+  display: inline-block;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--primary);
+  margin-bottom: 3px;
+}
+
+.rd-mcp-step-text {
+  font-size: 12.5px;
+  color: var(--foreground);
+  line-height: 1.5;
+}
+
+/* Dark-Surface Code Block (high-contrast in both light & dark themes, zero hex) */
+.rd-mcp-code-panel {
+  border: 1px solid hsl(248 24% 24%);
+  border-radius: var(--radius-md, 8px);
+  background: hsl(248 30% 10%);
+  overflow: hidden;
+}
+
+.rd-mcp-code-bar {
+  padding: 8px 12px;
+  background: hsl(248 28% 15%);
+  border-bottom: 1px solid hsl(248 24% 24%);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.rd-mcp-code-meta {
+  font-size: 12px;
+  color: hsl(248 22% 76%);
+}
+
+.rd-mcp-code-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.rd-mcp-code-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 6px;
+  border: 1px solid hsl(248 24% 30%);
+  background: hsl(248 26% 18%);
+  color: hsl(240 20% 95%);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.rd-mcp-code-btn:hover {
+  background: hsl(248 28% 24%);
+  border-color: hsl(255 60% 72%);
+}
+
+.rd-mcp-code-btn.is-accent {
+  border-color: hsl(255 65% 74% / 0.55);
+  color: hsl(255 90% 92%);
+}
+
+.rd-mcp-code-pre {
+  margin: 0;
+  padding: 14px 16px;
+  overflow-x: auto;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12.5px;
+  line-height: 1.65;
+  color: hsl(240 20% 96%);
+  white-space: pre;
+}
+
+.rd-mcp-cli-subbar {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md, 8px);
+  background: var(--muted);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.rd-mcp-cli-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted-foreground);
+  margin-bottom: 2px;
+}
+
+.rd-mcp-cli-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  color: var(--foreground);
+  word-break: break-all;
+}
+
+/* Scope & Security Redlines */
+.rd-mcp-scope-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.rd-mcp-scope-card {
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md, 8px);
+  background: var(--card);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.rd-mcp-scope-card.is-locked {
+  background: var(--muted);
+  opacity: 0.78;
+}
+
+.rd-mcp-scope-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.rd-mcp-scope-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--foreground);
+}
+
+.rd-mcp-scope-desc {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--muted-foreground);
+  line-height: 1.5;
+}
+
+.rd-mcp-tool-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.rd-mcp-tool-chip {
+  padding: 2px 7px;
+  border-radius: 5px;
+  border: 1px solid var(--border);
+  background: var(--muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  color: var(--foreground);
+}
+
+.rd-mcp-redline-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.rd-mcp-redline-item {
+  padding: 12px 14px;
+  border: 1px solid color-mix(in srgb, var(--destructive) 32%, var(--border));
+  border-radius: var(--radius-md, 8px);
+  background: color-mix(in srgb, var(--destructive) 8%, var(--card));
+}
+
+.rd-mcp-redline-item strong {
+  display: block;
+  font-size: 13px;
+  color: var(--destructive);
+  margin-bottom: 3px;
+}
+
+.rd-mcp-redline-item p {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--foreground);
+  line-height: 1.5;
+}
+
+/* KPI Strip & Filters */
+.rd-mcp-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.rd-mcp-kpi-card {
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg, 10px);
+  background: var(--card);
+  box-shadow: var(--shadow-card);
+}
+
+.rd-mcp-kpi-label {
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+
+.rd-mcp-kpi-value {
+  margin-top: 4px;
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  color: var(--foreground);
+}
+
+.rd-mcp-kpi-note {
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+
+.rd-mcp-filters {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.rd-mcp-search-input {
+  height: 32px;
+  min-width: 190px;
+  padding: 0 10px;
+  border-radius: var(--radius-sm, 6px);
+  border: 1px solid var(--border);
+  background: var(--card);
+  color: var(--foreground);
+  font-size: 13px;
+}
+
+.rd-mcp-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.rd-mcp-mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.rd-mcp-muted {
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+
+.rd-mcp-roles-wrap {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.rd-mcp-align-right {
+  text-align: right;
+}
+
+.rd-mcp-table-footer {
+  padding: 10px 18px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+
+/* Modal Backdrop & Box inside Overlay */
+.rd-mcp-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: color-mix(in srgb, var(--foreground) 38%, transparent);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.rd-mcp-modal {
+  width: min(490px, 100%);
+  border-radius: var(--radius-xl, 12px);
+  border: 1px solid var(--border);
+  background: var(--card);
+  color: var(--foreground);
+  box-shadow: var(--shadow-card);
+  overflow: hidden;
+}
+
+.rd-mcp-modal-head {
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.rd-mcp-modal-head h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--foreground);
+}
+
+.rd-mcp-modal-body {
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.rd-mcp-modal-foot {
+  padding: 12px 20px;
+  border-top: 1px solid var(--border);
+  background: var(--muted);
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.rd-mcp-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.rd-mcp-field-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--foreground);
+}
+
+.rd-mcp-field-help {
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+
+.rd-mcp-ttl-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.rd-mcp-ttl-btn {
+  padding: 8px 6px;
+  border-radius: var(--radius-sm, 6px);
+  border: 1px solid var(--border);
+  background: var(--card);
+  color: var(--foreground);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  text-align: center;
+  cursor: pointer;
+  transition: border-color 120ms ease, background-color 120ms ease, color 120ms ease;
+}
+
+.rd-mcp-ttl-btn:hover {
+  background: var(--accent);
+}
+
+.rd-mcp-ttl-btn[aria-checked="true"] {
+  border-color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 12%, var(--card));
+  color: var(--primary);
+  font-weight: 600;
+}
+
+.rd-mcp-info-box {
+  padding: 11px 13px;
+  border-radius: var(--radius-md, 8px);
+  border: 1px solid var(--border);
+  background: var(--muted);
+  font-size: 12.5px;
+  color: var(--foreground);
+  line-height: 1.55;
+}
+
+.rd-mcp-danger-box {
+  padding: 11px 13px;
+  border-radius: var(--radius-md, 8px);
+  border: 1px solid color-mix(in srgb, var(--destructive) 36%, var(--border));
+  background: color-mix(in srgb, var(--destructive) 10%, var(--card));
+  font-size: 12.5px;
+  color: var(--destructive);
+  line-height: 1.5;
+}
+
+.rd-mcp-skeleton-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.rd-mcp-sk-card {
+  height: 92px;
+  border-radius: var(--radius-lg, 10px);
+}
+
+@media (max-width: 900px) {
+  .rd-mcp-steps,
+  .rd-mcp-scope-grid,
+  .rd-mcp-redline-grid,
+  .rd-mcp-kpi-grid {
+    grid-template-columns: 1fr;
+  }
+  .rd-mcp-ttl-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .rd-mcp-header-actions {
+    flex-wrap: wrap;
+  }
+}

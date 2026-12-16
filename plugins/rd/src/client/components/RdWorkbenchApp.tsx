@@ -55,6 +55,7 @@ const InsightsView = deferPanel(() => import('./InsightsView').then(m => m.Insig
 const ProjectDetailPage = deferPanel(() => import('./ProjectDetailPage').then(m => m.ProjectDetailPage));
 const SunsetCommand = deferPanel(() => import('../wave4-readiness/index').then(m => m.SunsetCommand));
 const EscalationCenterPanel = deferPanel(() => import('../collab-ops/index').then(m => m.EscalationCenterPanel));
+const McpSettingsView = deferPanel(() => import('../mcp/McpSettingsView').then(m => m.McpSettingsView));
 
 const panels = {
   ...mainPanels,
@@ -67,6 +68,7 @@ const panels = {
   insights: InsightsView,
   sunset: SunsetCommand,
   escalation: EscalationCenterPanel,
+  'settings-mcp': McpSettingsView,
 };
 
 export function preloadRoute(path: string) {
@@ -679,6 +681,14 @@ function RdWorkbenchView({
                 ) : (
                   <p role="status">仅权限管理员可访问。</p>
                 )}
+              </main>
+            ) : nav === 'settings-mcp' ? (
+              <main className="ops-content" id="mainContent">
+                <McpSettingsView
+                  apiClient={apiClient}
+                  onToggleMobileNav={inInset ? undefined : handleToggleMobileNav}
+                  onToast={showToast}
+                />
               </main>
             ) : nav === 'cbb' ? (
               <CbbShelfView
