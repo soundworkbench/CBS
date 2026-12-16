@@ -81,7 +81,7 @@ export const SPAN_QUADRANTS: Record<SpanQuadrantId, SpanQuadrantMeta> = {
   grow_invest: {
     id: 'grow_invest',
     label: '增长/投资（明星）',
-    shortLabel: '增长/投资',
+    shortLabel: '增长投资',
     tone: 'ok',
     recommendation:
       '市场吸引力与竞争地位双高，建议优先倾斜研发预算与核心资源，加快版本演进与市场扩张，巩固头部壁垒。',
@@ -90,7 +90,7 @@ export const SPAN_QUADRANTS: Record<SpanQuadrantId, SpanQuadrantMeta> = {
   acquire_skills: {
     id: 'acquire_skills',
     label: '技能获取（机会）',
-    shortLabel: '技能获取',
+    shortLabel: '技能培育',
     tone: 'info',
     recommendation:
       '赛道潜力突出但竞争地位偏弱，建议围绕核心短板开展关键技术攻关、平台 CBB 复用或生态合作，择机突破。',
@@ -99,7 +99,7 @@ export const SPAN_QUADRANTS: Record<SpanQuadrantId, SpanQuadrantMeta> = {
   harvest_cash: {
     id: 'harvest_cash',
     label: '收获/现金牛',
-    shortLabel: '收获/现金牛',
+    shortLabel: '获利维护',
     tone: 'warn',
     recommendation:
       '竞争优势稳固但市场增速趋缓，建议严控新增研发投入，聚焦降本增效、质量维稳与存量客户价值最大化。',
@@ -108,7 +108,7 @@ export const SPAN_QUADRANTS: Record<SpanQuadrantId, SpanQuadrantMeta> = {
   avoid_exit: {
     id: 'avoid_exit',
     label: '避免/退出',
-    shortLabel: '避免/退出',
+    shortLabel: '回避退出',
     tone: 'danger',
     recommendation:
       '市场吸引力与竞争地位均处于低位，建议停止追加研发预算，评估产品收口、替代迁移或有序退市。',

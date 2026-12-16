@@ -258,7 +258,7 @@ describe('2.2.72 production wiring', () => {
 
   it('keeps menu labels within five characters and resolves shell, legacy and material deep links', () => {
     expect(NAV_GROUPS.map(({ label }) => label)).toEqual(['经营', '规划', '开发', '工程']);
-    expect(INSIGHTS_SUB_TAB_LABELS).toEqual({ recommendations: '建议清单', issues: '数据对账' });
+    expect(INSIGHTS_SUB_TAB_LABELS).toEqual({ recommendations: '行动建议', ideas: '创意需求' });
     const labels = [
       ...NAV_GROUPS.flatMap(({ label, items }) => [label, ...items.map((item) => item.label)]),
       ...RD_SHELL_DOMAIN.menus.map(({ label }) => label),
@@ -273,7 +273,7 @@ describe('2.2.72 production wiring', () => {
     expect(legacyRdTarget('/rd/ipd/workbox/')).toBe('/rd/ipd/projects');
     expect(legacyRdTarget('/rd/insights/sunset')).toBe('/rd/sunset');
     expect(legacyRdTarget('/rd/insights/escalation')).toBe('/rd/escalation');
-    expect(legacyRdTarget('/rd/insights/issues')).toBe('/rd/insights?tab=issues');
+    expect(legacyRdTarget('/rd/insights/issues')).toBe('/rd/biz/products?tab=issues');
     expect(legacyRdTarget('/rd/insights/recommendations')).toBe('/rd/insights');
     expect(legacyRdTarget('/rd/insights/intel')).toBe('/rd/insights');
     expect(legacyRdTarget('/rd/gtm')).toBe('/rd/biz/growth');

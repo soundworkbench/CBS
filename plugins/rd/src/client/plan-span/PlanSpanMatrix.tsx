@@ -547,7 +547,7 @@ export const PlanSpanMatrix: React.FC<PlanSpanMatrixProps> = ({
                 textAnchor="start"
                 className="rd-span-quad-label rd-span-quad-label-skills"
               >
-                {SPAN_QUADRANTS.acquire_skills.label}
+                {SPAN_QUADRANTS.acquire_skills.shortLabel}
               </text>
               <text
                 x={PLOT_RIGHT - 12}
@@ -555,7 +555,7 @@ export const PlanSpanMatrix: React.FC<PlanSpanMatrixProps> = ({
                 textAnchor="end"
                 className="rd-span-quad-label rd-span-quad-label-grow"
               >
-                {SPAN_QUADRANTS.grow_invest.label}
+                {SPAN_QUADRANTS.grow_invest.shortLabel}
               </text>
               <text
                 x={PLOT_LEFT + 12}
@@ -563,7 +563,7 @@ export const PlanSpanMatrix: React.FC<PlanSpanMatrixProps> = ({
                 textAnchor="start"
                 className="rd-span-quad-label rd-span-quad-label-avoid"
               >
-                {SPAN_QUADRANTS.avoid_exit.label}
+                {SPAN_QUADRANTS.avoid_exit.shortLabel}
               </text>
               <text
                 x={PLOT_RIGHT - 12}
@@ -571,7 +571,7 @@ export const PlanSpanMatrix: React.FC<PlanSpanMatrixProps> = ({
                 textAnchor="end"
                 className="rd-span-quad-label rd-span-quad-label-harvest"
               >
-                {SPAN_QUADRANTS.harvest_cash.label}
+                {SPAN_QUADRANTS.harvest_cash.shortLabel}
               </text>
 
               {/* Axis Titles */}

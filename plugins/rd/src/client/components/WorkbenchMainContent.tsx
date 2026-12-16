@@ -305,6 +305,13 @@ function renderPanel(props: WorkbenchMainContentProps) {
     }
     return (
       <ProductsDirectoryView
+        initialViewMode={props.routeQuery?.tab === 'issues' ? 'issues' : 'tree'}
+        reconciliation={{
+          onOpenDrawer: (payload, immediate) => props.onOpenPlmDrawer?.(payload, immediate),
+          onJumpToBom: sap => props.onNavigateToPlm?.({ tab: 'bom', productId: sap }),
+          onJumpToFlow: props.onOpenProject,
+          onJumpToQualityCerts: () => props.onNavigateToPlm?.({ tab: 'quality', subTab: 'certs' }),
+        }}
         apiClient={apiClient}
         canWrite={props.canWrite}
         onOpenProduct={(id) => props.onNavigateProduct?.(id)}
@@ -327,6 +334,7 @@ function renderPanel(props: WorkbenchMainContentProps) {
   if (nav === 'plan-business-case') {
     return (
       <PlanBusinessCaseView
+        onOpenProjectReview={props.onOpenProjectReview}
         apiClient={apiClient}
         canViewBusinessFinancials={props.canViewBusinessFinancials === true}
         onToast={props.onToast}

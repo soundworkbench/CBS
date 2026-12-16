@@ -1,3 +1,4 @@
+import { useProductHubStyles } from './productHubStyles';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { APIClientLike } from '@nocobase/client';
 import {
@@ -42,15 +43,17 @@ import {
   LIFECYCLE_KIND_LABELS,
   LIFECYCLE_STAGE_LABELS,
   useProductHubApi,
-  useProductHubStyles,
   type ProductCatalogListResponse,
   type ProductLineSummary,
 } from './productHubApi';
 
-export type ProductsDirectoryViewMode = 'tree' | 'list' | 'lifecycle';
+import { ProductReconciliation } from '../components/ProductReconciliation';
+
+export type ProductsDirectoryViewMode = 'tree' | 'list' | 'lifecycle' | 'issues';
 
 export interface ProductsDirectoryViewProps {
   apiClient?: APIClientLike | null;
+  reconciliation?: React.ComponentProps<typeof ProductReconciliation>;
   initialViewMode?: ProductsDirectoryViewMode;
   canWrite?: boolean;
   onOpenProduct: (productId: string) => void;
@@ -117,6 +120,7 @@ function resolveQualityHealthPill(product: RdProductRecord): {
 export const ProductsDirectoryView: React.FC<ProductsDirectoryViewProps> = ({
   apiClient,
   initialViewMode = 'tree',
+  reconciliation,
   canWrite: canWriteProp,
   onOpenProduct,
   onOpenProject,
@@ -135,6 +139,7 @@ export const ProductsDirectoryView: React.FC<ProductsDirectoryViewProps> = ({
   );
 
   const [viewMode, setViewMode] = useState<ProductsDirectoryViewMode>(initialViewMode);
+  useEffect(() => setViewMode(initialViewMode), [initialViewMode]);
   const [catalog, setCatalog] = useState<ProductCatalogListResponse | null>(() => cachedCatalog ?? null);
   const [versions, setVersions] = useState<RdProductVersionRecord[]>(() => cachedVersions?.items ?? []);
   const [loading, setLoading] = useState(!cachedCatalog);
@@ -599,8 +604,14 @@ export const ProductsDirectoryView: React.FC<ProductsDirectoryViewProps> = ({
           <TabsTrigger value="lifecycle" data-products-tab="lifecycle">
             生命周期
           </TabsTrigger>
+          <TabsTrigger value="issues" data-products-tab="issues">数据对账</TabsTrigger>
         </TabsList>
 
+        {viewMode === 'issues' ? (
+          <TabsContent value="issues">
+            <ProductReconciliation onOpenDrawer={() => {}} onToast={onToast} {...reconciliation} />
+          </TabsContent>
+        ) : (
         <section className="rd-ph-sheet">
           <WorkbenchDataTableToolbar
             search={{
@@ -851,6 +862,7 @@ export const ProductsDirectoryView: React.FC<ProductsDirectoryViewProps> = ({
             </>
           )}
         </section>
+        )}
       </Tabs>
 
       {/* Create Candidate Product Modal */}

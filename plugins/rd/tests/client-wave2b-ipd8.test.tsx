@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RD_GOVERNANCE_ROLES, RD_SHELL_DOMAIN } from '../src/shared/shell-domain';
 import { legacyRdTarget, readInitialRoute } from '../src/client/components/useWorkbenchRouter';
 import { RdWorkbenchApp } from '../src/client/components/RdWorkbenchApp';
+import { ProductsDirectoryView } from '../src/client/product-hub/ProductsDirectoryView';
 import { InsightsView } from '../src/client/components/InsightsView';
 import { ProjectDetailPage } from '../src/client/components/ProjectDetailPage';
 import { ProjectsView } from '../src/client/components/ProjectsView';
@@ -129,7 +130,7 @@ describe('Wave 2B: Navigation IA, Governance Migration & 8 Two-Char IPD Modules'
     // Legacy zero-404 redirects
     expect(legacyRdTarget('/rd/insights/sunset')).toBe('/rd/sunset');
     expect(legacyRdTarget('/rd/insights/escalation')).toBe('/rd/escalation');
-    expect(legacyRdTarget('/rd/insights/issues')).toBe('/rd/insights?tab=issues');
+    expect(legacyRdTarget('/rd/insights/issues')).toBe('/rd/biz/products?tab=issues');
     expect(legacyRdTarget('/rd/insights/recommendations')).toBe('/rd/insights');
     expect(legacyRdTarget('/rd/insights/intel')).toBe('/rd/insights');
     expect(legacyRdTarget('/rd/gtm')).toBe('/rd/biz/growth');
@@ -137,7 +138,7 @@ describe('Wave 2B: Navigation IA, Governance Migration & 8 Two-Char IPD Modules'
     expect(readInitialRoute(undefined, { pathname: '/rd/insights/intel', hash: '' }).nav).toBe('insights');
   });
 
-  it('defaults 洞察 to 建议清单 with 采纳转需求 calling ipdRequirementsCreate, and switches to 数据对账', async () => {
+  it('defaults 洞察 to 行动建议 with 采纳转需求 calling ipdRequirementsCreate, and opens 数据对账 from the product catalog', async () => {
     const reqCreateSpy = vi.fn(async (_data?: any) => ({
       data: {
         data: {
@@ -210,14 +211,14 @@ describe('Wave 2B: Navigation IA, Governance Migration & 8 Two-Char IPD Modules'
       return Response.json(res.data);
     }));
 
-    const { container } = render(
+    const { container, rerender } = render(
       <WithWorkbenchRole role="rd_pmo">
         <InsightsView apiClient={apiClient as any} onOpenDrawer={vi.fn()} />
       </WithWorkbenchRole>,
     );
 
-    expect(container.querySelector('.ops-topbar-title')?.textContent).toBe('洞察');
-    expect(screen.getByRole('tab', { name: '建议清单' }).getAttribute('aria-selected')).toBe('true');
+    expect(container.querySelector('.ops-topbar-title')?.textContent).toBe('机会洞察');
+    expect(screen.getByRole('tab', { name: '行动建议' }).getAttribute('aria-selected')).toBe('true');
     const adoptBtn = await screen.findByTestId('btn-adopt-req-501');
     expect(adoptBtn.textContent).toContain('采纳转需求');
     await act(async () => {
@@ -229,6 +230,15 @@ describe('Wave 2B: Navigation IA, Governance Migration & 8 Two-Char IPD Modules'
     }));
 
     await act(async () => {
+      fireEvent.click(screen.getByRole('tab', { name: '创意需求' }));
+    });
+    expect(await screen.findByLabelText('创意需求池')).toBeTruthy();
+    expect(screen.queryByRole('tab', { name: '数据对账' })).toBeNull();
+    rerender(<WithWorkbenchRole role="rd_pmo">
+      <ProductsDirectoryView apiClient={apiClient as any} onOpenProduct={vi.fn()} />
+    </WithWorkbenchRole>);
+    await act(async () => {
+      fireEvent.mouseDown(screen.getByRole('tab', { name: '数据对账' }), { button: 0 });
       fireEvent.click(screen.getByRole('tab', { name: '数据对账' }));
     });
     expect(await waitFor(() => container.querySelector('[data-insights-reconcile-mount="true"]'))).toBeTruthy();

@@ -303,7 +303,7 @@ export function legacyRdTarget(pathname: string) {
   if (/^\/rd\/ipd\/workbox\/?$/i.test(pathname)) return '/rd/ipd/projects';
   if (/^\/rd\/insights\/sunset\/?$/i.test(pathname)) return '/rd/sunset';
   if (/^\/rd\/insights\/escalation\/?$/i.test(pathname)) return '/rd/escalation';
-  if (/^\/rd\/insights\/issues\/?$/i.test(pathname)) return '/rd/insights?tab=issues';
+  if (/^\/rd\/insights\/issues\/?$/i.test(pathname)) return '/rd/biz/products?tab=issues';
   if (/^\/rd\/insights\/recommendations\/?$/i.test(pathname)) return '/rd/insights';
   if (/^\/rd\/insights\/intel\/?$/i.test(pathname)) return '/rd/insights';
   const gtmMatch = /^\/rd\/gtm(?:\/([^/]+))?\/?$/i.exec(pathname);
@@ -347,7 +347,7 @@ export function readInitialRoute(
     const legacy = legacyRdTarget(locationObj.pathname);
     if (legacy === '/rd/sunset') return { nav: 'sunset', projTab: 'list', flowMode: 'l2' };
     if (legacy === '/rd/escalation') return { nav: 'escalation', projTab: 'list', flowMode: 'l2' };
-    if (legacy === '/rd/insights?tab=issues') return { nav: 'insights', projTab: 'list', flowMode: 'l2', queryParams: { tab: 'issues' } };
+    if (legacy === '/rd/biz/products?tab=issues') return { nav: 'biz-products', projTab: 'list', flowMode: 'l2', queryParams: { tab: 'issues' } };
     if (legacy === '/rd/insights') return { nav: 'insights', projTab: 'list', flowMode: 'l2' };
     if (legacy && legacy.startsWith('/rd/biz/growth')) {
       const legacyParams = new URLSearchParams(legacy.includes('?') ? legacy.slice(legacy.indexOf('?') + 1) : '');
@@ -384,7 +384,7 @@ export function readInitialRoute(
 
   if (locationObj) {
     const shellTab = params.get('tab');
-    const shellQuery = shellTab === 'recommendations' || shellTab === 'issues' ? `?tab=${shellTab}` : '';
+    const shellQuery = shellTab === 'recommendations' || shellTab === 'ideas' ? `?tab=${shellTab}` : '';
     // P2-1: Evaluate explicit #hash before /rd-workbench/<seg> so mixed /rd-workbench/<seg>#<nav> reloads preserve the hash
     if (hashRoute) return hashRoute;
     if (partRoute) return partRoute;
@@ -396,6 +396,9 @@ export function readInitialRoute(
       const rawParts = rawSegment.split('/');
       const [group, tab, extra] = segment.split('/');
       const searchEntries = params.size > 0 ? Object.fromEntries(params.entries()) : undefined;
+      if (group === 'insights' && shellTab === 'issues') {
+        return { nav: 'biz-products', projTab: 'list', flowMode: 'l2', queryParams: { tab: 'issues' } };
+      }
       if (group === 'biz') {
         if (!tab || tab === 'overview') {
           return { nav: 'biz-overview', projTab: 'list', flowMode: 'l2', ...(searchEntries ? { queryParams: searchEntries } : {}) };

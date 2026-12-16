@@ -33,6 +33,7 @@ import {
 export interface ProjectOption {
   id: string;
   name: string;
+  productLine?: string;
 }
 
 export interface RecommendationCardProps {
@@ -42,6 +43,7 @@ export interface RecommendationCardProps {
   projects?: ProjectOption[];
   onAdopt: (rec: InsightRecommendationRecord, opts?: { project_id?: string }) => void;
   onAdoptToRequirement?: (rec: InsightRecommendationRecord, opts?: { project_id?: string }) => void;
+  promotion?: React.ReactNode;
   convertedReqCode?: string;
   onSnooze: (rec: InsightRecommendationRecord) => void;
   onDismiss: (rec: InsightRecommendationRecord, reason: string) => void;
@@ -98,6 +100,7 @@ export function RecommendationCard({
   projects,
   onAdopt,
   onAdoptToRequirement,
+  promotion,
   convertedReqCode,
   onSnooze,
   onDismiss,
@@ -318,7 +321,7 @@ export function RecommendationCard({
             </span>
             <ConvertedDocumentAction rec={rec} />
           </div>
-        ) : rec.status === 'open' ? ((canWrite || Boolean(onAdoptToRequirement)) && (
+        ) : rec.status === 'open' ? ((canWrite || Boolean(onAdoptToRequirement) || promotion) && (
           <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, width: '100%' }}>
             {canWrite && needsProject && (
               projects && projects.length > 0 ? (
@@ -366,6 +369,7 @@ export function RecommendationCard({
                 采纳并一键转化（{defaultTargetLabel}）
               </button>
             )}
+            {promotion}
             {onAdoptToRequirement && (
               <button
                 type="button"

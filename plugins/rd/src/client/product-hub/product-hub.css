@@ -692,3 +692,20 @@
   color: var(--muted-foreground);
   font-size: 13px;
 }
+
+.rd-ph .rd-load-track {
+  margin: 6px 0;
+  min-width: 108px;
+  height: 7px;
+  background: var(--muted);
+  border-radius: 4px;
+  overflow: hidden;
+}
+.rd-ph .rd-load-track > div { height: 100%; }
+.rd-ph .rd-plan-filters {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 8px;
+}
+.rd-ph .rd-ph-card { min-width: 0; }
+.rd-ph .rd-ph-card > [data-slot="table-container"] { overflow-x: auto; }

@@ -21,6 +21,7 @@ import {
   resetOverviewCacheForTest,
 } from '../src/client/components/OverviewView.js';
 import { CbbShelfView } from '../src/client/components/CbbShelfView.js';
+import { ProductsDirectoryView } from '../src/client/product-hub/ProductsDirectoryView';
 import { InsightsView } from '../src/client/components/InsightsView.js';
 import { Sidebar, type NavKey } from '../src/client/components/Sidebar.js';
 import { DomainPage } from '../src/client/components/TopBar.js';
@@ -2278,14 +2279,14 @@ describe('7. v2.2.63 CbbShelfView & InsightsView interactive behavior', () => {
     vi.stubGlobal('fetch', fetchMock);
 
     const summaries: number[] = [];
-    function InsightsHarness() {
+    function InsightsHarness({ catalog = false }: { catalog?: boolean }) {
       const [drawer, setDrawer] = React.useState<PlmDrawerPayload | null>(null);
       return (
         <div>
-          <InsightsView
-            onOpenDrawer={setDrawer}
-            onSummaryChange={(s) => summaries.push(s.openP0P1)}
-          />
+          {catalog ? <ProductsDirectoryView onOpenProduct={vi.fn()} initialViewMode="issues"
+            apiClient={{ request: async () => ({ data: { items: [], productLines: [] } }) } as any}
+            reconciliation={{ onOpenDrawer: setDrawer, onSummaryChange: s => summaries.push(s.openP0P1) }} />
+            : <InsightsView onOpenDrawer={setDrawer} />}
           {drawer && <aside data-test-drawer="true">{drawer.body}</aside>}
         </div>
       );
@@ -2298,13 +2299,17 @@ describe('7. v2.2.63 CbbShelfView & InsightsView interactive behavior', () => {
       await Promise.resolve();
     });
 
-    expect(container.querySelector('.ops-topbar-title')?.textContent).toBe('洞察');
-    await expectTabLabels('[aria-label="洞察子视图"] [role="tab"]', ['建议清单', '数据对账']);
+    expect(container.querySelector('.ops-topbar-title')?.textContent).toBe('机会洞察');
+    await expectTabLabels('[aria-label="洞察子视图"] [role="tab"]', ['行动建议', '创意需求']);
     expect(container.querySelector('[data-insight-recs-toolbar="true"]')).toBeTruthy();
     await act(async () => {
-      container.querySelector<HTMLButtonElement>('[data-insights-subtab="issues"]')!.click();
+      container.querySelector<HTMLButtonElement>('[data-insights-subtab="ideas"]')!.click();
     });
-    expect(container.querySelectorAll('[data-insights-view] .sw-stat-card')).toHaveLength(5);
+    expect(container.querySelector('[data-insights-reconcile-mount]')).toBeNull();
+    await act(async () => {
+      root.render(<WithWorkbenchRole><InsightsHarness catalog /></WithWorkbenchRole>);
+    });
+    expect(container.querySelectorAll('[data-product-reconciliation] .sw-stat-card')).toHaveLength(5);
     expect(container.querySelector('[data-insights-panel] .sw-table-toolbar')).toBeTruthy();
     expect(container.querySelector('[data-insights-panel] .sw-data-table table')).toBeTruthy();
     expect(container.querySelectorAll('tr[data-insight-row]')).toHaveLength(1);

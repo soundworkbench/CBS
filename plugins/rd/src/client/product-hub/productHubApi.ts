@@ -1,8 +1,10 @@
-import { useEffect, useLayoutEffect, useMemo } from 'react';
+import type { PlanningBundleResponse } from '../../shared/types';
+import type { CapacityHeatmapResponse, ScheduleBaselineComparisonResponse, ScheduleBaselinesListResponse } from '../../shared/capacity-baseline/types';
+import type { TechTrlListResponse } from '../../shared/cbb-trl-score/types';
+import { useEffect, useMemo } from 'react';
 import type { APIClientLike } from '@nocobase/client';
 import { canceled } from '../api/feedback';
 import { registerTransport } from '../api/injectAllApiClients';
-import productHubCss from './product-hub.css?raw';
 import type {
   BomLinkedDocsEntry,
   ProductLifecycleKind,
@@ -18,6 +20,7 @@ import type {
 } from '../../shared/product-workbench/types';
 import type {
   BusinessCaseCreateInput,
+  BusinessCaseUpdateInput,
   BusinessCaseFreezeInput,
   BusinessCaseListFilter,
   BusinessCaseListResponse,
@@ -32,6 +35,7 @@ import type {
 } from '../../shared/commercial-loop/types';
 import type {
   IpdIssueListResponse,
+  IpdReviewFlowsListResponse,
   IpdRequirementListResponse,
 } from '../../shared/ipd-ops/index';
 import type {
@@ -41,27 +45,6 @@ import type {
   PlmEcrsListResponse,
   PlmQualityIssuesListResponse,
 } from '../../shared/plm/index';
-
-const PRODUCT_HUB_STYLE_ID = 'swb-rd-product-hub-styles';
-
-export function ensureProductHubStyles(): void {
-  if (typeof document === 'undefined' || !document.head) return;
-  const existing = document.getElementById(PRODUCT_HUB_STYLE_ID);
-  if (existing) {
-    if (existing.textContent !== productHubCss) existing.textContent = productHubCss;
-    return;
-  }
-  const style = document.createElement('style');
-  style.id = PRODUCT_HUB_STYLE_ID;
-  style.textContent = productHubCss;
-  document.head.appendChild(style);
-}
-
-export function useProductHubStyles(): void {
-  useLayoutEffect(() => {
-    ensureProductHubStyles();
-  }, []);
-}
 
 export class ProductHubApiError extends Error {
   readonly status: number;
@@ -309,6 +292,13 @@ export interface ProductHubApiClient {
     q?: string;
   }): Promise<PlmQualityIssuesListResponse>;
   listPlmCerts(filter?: { material?: string; q?: string }): Promise<PlmCertsListResponse>;
+  capacityHeatmap(startMonth: string): Promise<CapacityHeatmapResponse>;
+  planningBundle(): Promise<PlanningBundleResponse>;
+  reviewFlows(): Promise<IpdReviewFlowsListResponse>;
+  techTrlList(): Promise<TechTrlListResponse>;
+  scheduleBaselines(): Promise<ScheduleBaselinesListResponse>;
+  compareBaseline(projectId: string, baselineId: string): Promise<ScheduleBaselineComparisonResponse>;
+  updateBusinessCase(id: number, patch: BusinessCaseUpdateInput): Promise<BusinessCaseRecord>;
   listRoadmapDeps(filter?: RoadmapDepsListFilter & { refresh?: '1' }): Promise<RoadmapDepsListResponse>;
   createRoadmapDep(input: RoadmapDependencyCreateInput): Promise<RoadmapDependencyRecord>;
   deleteRoadmapDep(id: number): Promise<{ deleted: boolean; id: number }>;
@@ -620,6 +610,13 @@ export function createProductHubApi(
         method: 'GET',
         params: filter as Record<string, unknown>,
       }),
+    capacityHeatmap: startMonth => request({ action: 'capacityHeatmap', params: { startMonth, months: 12 } }),
+    planningBundle: () => request({ action: 'planningBundle' }),
+    reviewFlows: () => request({ action: 'ipdReviewFlowsList' }),
+    techTrlList: () => request({ action: 'techTrlList' }),
+    scheduleBaselines: () => request({ action: 'scheduleBaselinesList' }),
+    compareBaseline: (projectId, baselineId) => request({ action: 'scheduleBaselineCompare', params: { projectId, baselineId } }),
+    updateBusinessCase: (id, patch) => request({ action: 'businessCaseUpdate', method: 'POST', data: { id, ...patch } }),
     listRoadmapDeps: (filter = {}) =>
       request<RoadmapDepsListResponse>({
         action: 'roadmapDepsList',

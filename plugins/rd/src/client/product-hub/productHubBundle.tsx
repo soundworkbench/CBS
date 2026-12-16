@@ -1,3 +1,4 @@
+export { ensureProductHubStyles } from './productHubStyles';
 export {
   ProductsDirectoryView,
   type ProductsDirectoryViewMode,
@@ -25,7 +26,6 @@ export {
 } from './PlanRoadmapPortfolioViews';
 export {
   createProductHubApi,
-  ensureProductHubStyles,
   ProductHubApiError,
   setProductHubApiClient,
   useProductHubApi,
