@@ -61,6 +61,8 @@ import {
   IPD_CALLBACK_ACTION_NAMES,
   IPD_LOGGED_IN_ACTION_NAMES,
 } from './plugin-ipd-actions';
+import { OPTIMIZATION_ACTIONS, createOptimizationActions } from './plm-optimization/actions';
+import { PART_GOVERNANCE_ACTIONS } from './plm-media/actions';
 import { createPlmCoreActions } from './plugin-plm-actions';
 import {
   applyWave2AdditiveSchemaBootstrap,
@@ -133,6 +135,8 @@ const LOGGED_IN_ACTIONS = [
   'systemOverview', 'requestRefresh', 'refreshStatus',
   'plmOverview', 'plmParts', 'plmPartDetail', 'plmCreatePart', 'plmUpdatePart', 'plmWhereUsed',
   'plmBomSearch', 'plmBom', 'plmBomDiff', 'plmBomLinkedDocs', 'plmEcns', 'plmCreateEcn', 'plmTransitionEcn',
+  ...PART_GOVERNANCE_ACTIONS,
+  ...OPTIMIZATION_ACTIONS,
   'plmCadLock', 'plmSapSync',
   // P2 + P3 PLM Governance, Electronic Vault, Quality, Compliance & CAD Bridge actions
   'plmPartSimilar', 'plmPartRequests', 'plmPartRequestCreate', 'plmPartRequestReview',
@@ -597,6 +601,7 @@ export class PluginRdWorkbenchServer extends Plugin {
             return { ecrNo: createdEcr.ecrNo };
           },
         }),
+        ...createOptimizationActions(this.db),
         ...createDrawingPkgActions(this.db),
         ...createWave2Actions(this.db),
         ...createWave3Actions(this),

@@ -56,6 +56,11 @@ const isMineTaskQuery = (ctx: ActionContext): boolean =>
  * Every cached entry is strictly keyed by DB-verified actor roles + `canViewFinancials`
  * (+ `userId` for viewer-scoped endpoints) + action name + canonicalized params.
  */
+const optimizationRead = {
+  namespaces: ['plm'], userScoped: true,
+  includeBodyKeys: ['includeFinancials','financialOnly','includeFinancial','section'],
+} as const;
+
 export const CACHED_READ_ACTION_SPECS: Readonly<Record<string, CachedReadActionSpec>> = {
   // ---- Overview & Cockpit ----
   bizOverviewSummary: { namespaces: ['overview', 'products', 'projects', 'ipd', 'growth'] },
@@ -115,6 +120,9 @@ export const CACHED_READ_ACTION_SPECS: Readonly<Record<string, CachedReadActionS
   testCoverageReport: { namespaces: ['tests', 'projects', 'ipd'] },
 
   // ---- PLM, BOM, Materials, Docs & Changes ----
+  plmOptimizationSummary: optimizationRead,
+  plmNormalizationClusters: optimizationRead,
+  plmDeadstockList: optimizationRead,
   plmOverview: { namespaces: ['plm'] },
   plmParts: { namespaces: ['plm'] },
   plmPartDetail: { namespaces: ['plm'] },
@@ -213,6 +221,7 @@ const NON_CACHED_READ_ONLY_ACTIONS: ReadonlySet<string> = new Set([
   'engineeringCatalog',
   'hubSummary',
   'refreshStatus',
+  'plmPartImageList', 'plmPartImageServe',
   'plmVaultDownload',
   'productImageServe',
   'plmReleasePkgDownload',
@@ -333,8 +342,20 @@ export const WRITE_INVALIDATION_NAMESPACES: Readonly<Record<string, readonly RdC
   testPlanRunCreateIssue: ['tests', 'ipd', 'projects', 'overview', 'inbox', 'insights'],
 
   // ---- PLM, Vault & Engineering writes ----
+  syncSapInventory: ['plm'],
+  plmNormalizationApply: ['plm','products'],
+  plmDeadstockSubstitute: ['plm'],
   plmCreatePart: ['plm', 'overview', 'products'],
   plmUpdatePart: ['plm', 'overview', 'products'],
+  plmPartImageUpload: ['plm'],
+  plmPartImageBatchImport: ['plm'],
+  plmPartImageSetPrimary: ['plm'],
+  plmPartImageDelete: ['plm'],
+  plmPartImageDeriveFromVault: ['plm'],
+  plmPartCatalogLookup: ['plm'],
+  plmPartSpecSaveDraft: ['plm'],
+  plmPartSpecApprove: ['plm'],
+  plmPartSpecBatchApprove: ['plm'],
   plmPartEngineeringUpdate: ['plm', 'products'],
   plmPartBulkEnrich: ['plm', 'products'],
   plmCreateEcn: ['plm', 'inbox', 'overview'],
@@ -606,7 +627,7 @@ interface ActorScopePrefix {
 /**
  * Computes a strictly fail-closed actor-scope prefix from DB-verified canonical roles:
  * - Never trusts client `X-Role` or session `currentUser.roles` for privilege escalation.
- * - `canViewFinancials` is computed via the exact `hasFinancialViewRole(dbRoles)` check
+ * - `canViewFinancials` is computed via the effective DB role check
  *   and ONLY true when `verifiedFromDb === true`.
  * - Returns `null` for anonymous/guest sessions so callers bypass cache and fail closed with 401.
  */
@@ -637,7 +658,7 @@ async function resolveActorScopePrefix(
   );
   if (hasOnlyGuestRole) return null;
 
-  const canViewFinancials = verifiedFromDb === true && hasFinancialViewRole(dbRoles);
+  const canViewFinancials = verifiedFromDb === true && hasFinancialViewRole(narrowDbRoles(ctx, dbRoles));
   const sortedDbRoles = Array.from(
     new Set(dbRoles.map((r) => r.trim().toLowerCase()).filter(Boolean)),
   ).sort();
