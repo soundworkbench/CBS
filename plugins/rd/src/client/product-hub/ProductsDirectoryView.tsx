@@ -555,7 +555,7 @@ export const ProductsDirectoryView: React.FC<ProductsDirectoryViewProps> = ({
   return (
     <section className="rd-ph" data-product-hub-directory="true">
       <WorkbenchPageHeader
-        title="产品"
+        title="产品目录"
         actions={
           <div className="rd-ph-page-actions">
             <Button

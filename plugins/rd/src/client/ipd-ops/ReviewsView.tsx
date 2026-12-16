@@ -262,7 +262,7 @@ export function ReviewsView({
 
   return (
     <section className="rd-ipd-page" data-ipd-view="reviews">
-      <WorkbenchPageHeader title="评审" />
+      <WorkbenchPageHeader title="阶段评审" />
 
       <div className="rd-seg-row">
         <WorkbenchTabs<'flows' | 'criteria'>

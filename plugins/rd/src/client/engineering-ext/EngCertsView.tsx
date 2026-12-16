@@ -199,7 +199,7 @@ export function EngCertsView({
 
   return (
     <section className="rd-eng-page" data-eng-view="certs">
-      <WorkbenchPageHeader title="认证" />
+      <WorkbenchPageHeader title="合规认证" />
 
       <div className="rd-eng-tabs-row">
         <WorkbenchTabs<EngCertsTabKey>

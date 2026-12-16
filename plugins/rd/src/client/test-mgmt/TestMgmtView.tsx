@@ -285,7 +285,7 @@ export function TestMgmtView({
 
   return (
     <section className="rd-tm" data-test-mgmt-view="true">
-      <WorkbenchPageHeader title="测试" actions={primaryAction} />
+      <WorkbenchPageHeader title="测试验证" actions={primaryAction} />
 
       <div className="rd-tm-seg-row">
         <WorkbenchTabs<TestMgmtTabKey>

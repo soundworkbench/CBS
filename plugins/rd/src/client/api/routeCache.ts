@@ -159,6 +159,7 @@ const WARM_MAP: Record<string, WarmSpec[]> = {
   '/rd/ipd/tests': [['test-mgmt:plans:all', 'testPlansList'], ['test-mgmt:suites', 'testSuitesList']],
   '/rd/ipd/reviews': [['ipd:review-flows', 'ipdReviewFlowsList']],
   '/rd/ipd/schedule': [['ipd:schedule:member:all', 'ipdScheduleWeeklyLoad', { groupBy: 'member' }]],
+  '/rd/plm/changes': [['plm:ecns', 'plmEcns'], ['plm:ecrs', 'plmEcrs']],
   '/rd/plm/ecn': [['plm:ecns', 'plmEcns'], ['plm:ecrs', 'plmEcrs']],
   '/rd/eng/reuse': [['eng:cbb-shelf', 'cbbShelf']],
   '/rd/eng/certs': [['eng:plm-certs', 'plmCerts']],
@@ -190,11 +191,18 @@ export async function prefetchSwrRoute(
 
 // Only the default, unfiltered page can be reused on entry. A filtered request
 // must never populate this slot, even if it finishes after a menu change.
-function page<T>(path: string, action: string, params?: (viewer: RdViewer) => Record<string, unknown>) {
+function page<T>(
+  path: string,
+  action: string,
+  params?: (viewer: RdViewer) => Record<string, unknown>,
+  aliases: readonly string[] = [],
+) {
+  const allPaths = [path, ...aliases];
   const cache = createViewerCache<T>();
   const freshUntil = new WeakMap<RdViewer, number>();
+  const allowed = (viewer?: RdViewer): viewer is RdViewer => Boolean(viewer && allPaths.some(p => viewer.permissions.includes(p)));
   function refresh(viewer: RdViewer | undefined, load: (signal?: AbortSignal) => Promise<T>, options?: { force?: boolean }) {
-    if (!viewer || !viewer.permissions.includes(path)) return load();
+    if (!viewer || !allowed(viewer)) return load();
     if (!options?.force) {
       const existing = cache.get(viewer, path);
       if (existing !== undefined && (freshUntil.get(viewer) ?? 0) > Date.now()) return Promise.resolve(existing);
@@ -208,9 +216,9 @@ function page<T>(path: string, action: string, params?: (viewer: RdViewer) => Re
     });
   }
   return {
-    path, refresh,
+    path, paths: allPaths, refresh,
     invalidate: (viewer?: RdViewer) => { if (viewer) { cache.delete(viewer, path); freshUntil.delete(viewer); } },
-    get: (viewer?: RdViewer) => viewer?.permissions.includes(path) ? cache.get(viewer, path) : undefined,
+    get: (viewer?: RdViewer) => allowed(viewer) ? cache.get(viewer, path) : undefined,
     prefetch: (viewer: RdViewer, client: APIClientLike) => refresh(
       viewer,
       async signal => (await requestAction<T>({ client, signal, action, params: params?.(viewer) })).data,
@@ -222,14 +230,14 @@ function page<T>(path: string, action: string, params?: (viewer: RdViewer) => Re
 const firstPage = () => ({ page: 1, pageSize: 50 });
 export const pages = {
   sunset: page<FeishuSunsetReadinessReport>('/rd/sunset', 'feishuSunsetReadiness'),
-  insights: page<InsightsListResponse>('/rd/insights', 'insightsList'),
+  insights: page<InsightsListResponse>('/rd/plan/insights', 'insightsList', undefined, ['/rd/insights']),
   tasks: page<IpdTaskListResponse>('/rd/ipd/tasks', 'ipdTasksList'),
   issues: page<IpdIssueListResponse>('/rd/ipd/issues', 'ipdIssuesList', () => ({ excludeRisk: true })),
   timesheet: page<IpdTimesheetListResponse>('/rd/ipd/timesheet', 'ipdTimesheetList',
     viewer => ({ submittedByUserId: viewer.viewerKey })),
   launch: page<GtmLaunchPlanListResponse>('/rd/gtm/gtm-launch', 'gtmLaunchList'),
   parts: page<PlmPartsListResponse>('/rd/plm/parts', 'plmParts', firstPage),
-  vault: page<PlmVaultFilesListResponse>('/rd/plm/cad', 'plmVaultFiles', firstPage),
+  vault: page<PlmVaultFilesListResponse>('/rd/plm/docs', 'plmVaultFiles', firstPage, ['/rd/plm/cad']),
   bom: page<PlmBomOverviewResponse>('/rd/plm/bom', 'plmOverview', () => ({ scope: 'bom' })),
 };
 
@@ -252,7 +260,7 @@ export const bomIdentity = ({ productId, bomKey, plant }: ClientPlmBomSelection)
 
 export async function prefetchPage(path: string, viewer: RdViewer, client: APIClientLike, canViewFinancials = false) {
   const pathname = path.split(/[?#]/, 1)[0].replace(/\/$/, '');
-  const target = Object.values(pages).find(entry => entry.path === pathname);
+  const target = Object.values(pages).find(entry => entry.paths.includes(pathname));
   if (target && viewer.permissions.includes(pathname)) {
     if (target !== pages.bom) { await target.prefetch(viewer, client); return; }
     const selection = defaultBom(await pages.bom.prefetch(viewer, client));

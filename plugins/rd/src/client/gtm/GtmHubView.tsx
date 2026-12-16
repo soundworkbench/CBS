@@ -254,7 +254,7 @@ export const GtmHubView: React.FC<GtmHubViewProps> = ({
       data-growth-active-tab={currentTab}
     >
       <WorkbenchPageHeader
-        title="增长"
+        title="上市增长"
         actions={
           <>
             {onToggleMobileNav && (

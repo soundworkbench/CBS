@@ -208,7 +208,7 @@ describe('2.2.72 production wiring', () => {
       { key: 'escalation', label: '催办规则', path: '/rd/escalation', scope: 'workbench', requiredRoles: [...RD_GOVERNANCE_ROLES] },
     ]);
     expect(await domain!.searchAdapter!('权限与成员')).toEqual([]);
-    expect(await domain!.searchAdapter!('  dev  ')).toEqual([{ id: 'rd:dev', label: '开发', path: '/rd/dev' }]);
+    expect(await domain!.searchAdapter!('  dev  ')).toEqual([{ id: 'rd:dev', label: '研发项目', path: '/rd/dev' }]);
     expect(await domain!.searchAdapter!('test@example.com')).toEqual([]);
     const allSearchResults = (await Promise.all(RD_SHELL_DOMAIN.menus.map(({ key }) => domain!.searchAdapter!(key)))).flat();
     expect(allSearchResults).toEqual(RD_SHELL_DOMAIN.menus.map(({ key, label, path }) => ({ id: `rd:${key}`, label, path })));
@@ -244,7 +244,7 @@ describe('2.2.72 production wiring', () => {
     await host.plugin.load();
     expect(register).toHaveBeenCalledTimes(2);
     const legacy = register.mock.calls[1]![0];
-    expect(await legacy.searchAdapter!('DEV')).toEqual([{ id: 'rd:dev', label: '开发', path: '/rd/dev' }]);
+    expect(await legacy.searchAdapter!('DEV')).toEqual([{ id: 'rd:dev', label: '研发项目', path: '/rd/dev' }]);
     host.collections.get('rd_ipd_tasks')!.model = {
       findAll: async () => [
         { id: 1, task_code: 'T-7', title: 'Assigned task', project_id: 'P1', status: 'todo', assignee_user_id: '7' },
@@ -256,8 +256,8 @@ describe('2.2.72 production wiring', () => {
   });
 
   it('keeps menu labels within five characters and resolves shell, legacy and material deep links', () => {
-    expect(NAV_GROUPS.map(({ label }) => label)).toEqual(['经营', '规划', '开发', '工程']);
-    expect(INSIGHTS_SUB_TAB_LABELS).toEqual({ recommendations: '建议清单', issues: '数据对账' });
+    expect(NAV_GROUPS.map(({ label }) => label)).toEqual(['经营增长', '产品规划', '研发项目', '产品数据']);
+    expect(INSIGHTS_SUB_TAB_LABELS).toEqual({ recommendations: '行动建议', requirements: '创意需求', issues: '数据对账' });
     const labels = [
       ...NAV_GROUPS.flatMap(({ label, items }) => [label, ...items.map((item) => item.label)]),
       ...RD_SHELL_DOMAIN.menus.map(({ label }) => label),
@@ -272,24 +272,25 @@ describe('2.2.72 production wiring', () => {
     expect(legacyRdTarget('/rd/ipd/workbox/')).toBe('/rd/ipd/projects');
     expect(legacyRdTarget('/rd/insights/sunset')).toBe('/rd/sunset');
     expect(legacyRdTarget('/rd/insights/escalation')).toBe('/rd/escalation');
-    expect(legacyRdTarget('/rd/insights/issues')).toBe('/rd/insights?tab=issues');
-    expect(legacyRdTarget('/rd/insights/recommendations')).toBe('/rd/insights');
-    expect(legacyRdTarget('/rd/insights/intel')).toBe('/rd/insights');
+    expect(legacyRdTarget('/rd/insights/issues')).toBe('/rd/plan/insights?tab=issues');
+    expect(legacyRdTarget('/rd/insights/requirements')).toBe('/rd/plan/insights?tab=requirements');
+    expect(legacyRdTarget('/rd/insights/recommendations')).toBe('/rd/plan/insights');
+    expect(legacyRdTarget('/rd/insights/intel')).toBe('/rd/plan/insights');
     expect(legacyRdTarget('/rd/gtm')).toBe('/rd/biz/growth');
     expect(legacyRdTarget('/rd/gtm/gtm-sales-kit')).toBe('/rd/biz/growth?tab=sales-kit');
-    for (const path of ['/planning', '/rd/ipd/projects', '/rd/ipd/workbox-extra', '/rd/insights', '/rd/biz/overview']) {
+    for (const path of ['/planning', '/rd/ipd/projects', '/rd/ipd/workbox-extra', '/rd/insights', '/rd/plan/insights', '/rd/biz/overview']) {
       expect(legacyRdTarget(path)).toBeUndefined();
     }
     for (const [pathname, nav] of [
       ['/rd', 'biz-overview'], ['/rd/biz/overview', 'biz-overview'], ['/rd/biz/products', 'biz-products'],
-      ['/rd/biz/growth', 'biz-growth'], ['/rd/plan/roadmap', 'plan-roadmap'],
+      ['/rd/biz/growth', 'biz-growth'], ['/rd/plan/insights', 'insights'], ['/rd/plan/roadmap', 'plan-roadmap'],
       ['/rd/plan/business-case', 'plan-business-case'], ['/rd/plan/portfolio', 'plan-portfolio'],
       ['/rd/eng/prototypes', 'eng-prototypes'], ['/rd/eng/certs', 'eng-certs'], ['/rd/eng/reuse', 'eng-reuse'],
       ['/rd/insights', 'insights'], ['/rd/ipd/workbox', 'projects'],
       ['/rd/ipd', 'projects'], ['/rd/ipd/requirements', 'requirements'], ['/rd/ipd/risks', 'risks'],
       ['/rd/ipd/schedule', 'schedule'], ['/rd/ipd/reviews', 'reviews'],
       ['/rd/sunset', 'sunset'], ['/rd/escalation', 'escalation'],
-      ['/rd/gtm', 'biz-growth'], ['/rd/plm', 'plm'],
+      ['/rd/gtm', 'biz-growth'], ['/rd/plm', 'plm'], ['/rd/plm/docs', 'plm'], ['/rd/plm/changes', 'plm'],
       ['/rd/overview', 'overview'], ['/rd-workbench', 'biz-overview'], ['/rd-workbench/flow', 'projects'], ['/rd/ipd/flow', 'projects'],
     ]) expect(readInitialRoute(undefined, { pathname, hash: '' }).nav).toBe(nav);
     expect(readInitialRoute(undefined, { pathname: '/rd/gtm/gtm-sales-kit', hash: '' }).growthTab).toBe('sales-kit');
