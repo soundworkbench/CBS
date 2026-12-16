@@ -324,7 +324,7 @@ export const SCOPED_WORKBENCH_CSS = `
 }
 
 .cry-rd-root .ops-content{
-  padding: 14px 22px 24px;
+  padding: 20px 24px;
   display: flex;
   flex-direction: column;
   gap: 16px;

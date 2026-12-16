@@ -120,7 +120,7 @@ describe('研发工作台搜索与导航', () => {
       expect(switcher.childElementCount).toBe(1);
       expect(shell.querySelectorAll('.sw-team-mark, .rd-shell-brand, .ops-logo-mark')).toHaveLength(1);
       expect(slot.querySelectorAll('[data-nav-group][aria-expanded="true"]')).toHaveLength(4);
-      expect(mount.querySelector('main h1')?.textContent).toBe('项目');
+      expect(mount.querySelector('main h1')?.textContent).toBe('项目清单');
       expect(slot.querySelector('#sideNav')?.getAttribute('data-narrow')).toBe('false');
 
       await act(async () => {
@@ -148,7 +148,7 @@ describe('研发工作台搜索与导航', () => {
       expect(mount.querySelectorAll('[data-nav-group][aria-expanded="true"]')).toHaveLength(4);
       expect(mount.querySelector('.cs-app')?.hasAttribute('data-shell-inset')).toBe(false);
       expect(getComputedStyle(mount.querySelector('.cs-app')!).gridTemplateColumns).toBe('196px minmax(0, 1fr)');
-      expect(mount.querySelector('header#topBar .ops-topbar-title')?.textContent).toBe('项目');
+      expect(mount.querySelector('header#topBar .ops-topbar-title')?.textContent).toBe('项目清单');
     } finally {
       await act(async () => reactRoot.unmount());
       if (rootTheme === null) document.documentElement.removeAttribute('data-theme');
@@ -294,7 +294,7 @@ describe('研发工作台搜索与导航', () => {
       expect(host.querySelector('.cs-app')?.getAttribute('data-theme')).toBe('dark');
       await act(async () => { html.dataset.theme = 'light'; });
       expect(host.querySelector('.cs-app')?.getAttribute('data-theme')).toBe('light');
-      expect(host.querySelector('#topBar .ops-topbar-title')?.textContent).toBe('项目');
+      expect(host.querySelector('#topBar .ops-topbar-title')?.textContent).toBe('项目清单');
       expect(host.querySelector('#topBar #projSwitcher')).toBeNull();
     } finally {
       act(() => root.unmount());
@@ -501,7 +501,7 @@ describe('研发工作台搜索与导航', () => {
       await act(async () => root.render(<RdWorkbenchApp initialNav="biz-growth" />));
       const group = host.querySelector<HTMLButtonElement>('[data-nav-group="biz"]')!;
       const buttons = [...group.nextElementSibling!.querySelectorAll<HTMLButtonElement>('button')];
-      expect(buttons.map((button) => button.textContent)).toEqual(['总览', '产品', '增长']);
+      expect(buttons.map((button) => button.textContent)).toEqual(['经营总览', '产品目录', '上市增长']);
       expect(host.querySelectorAll('.rd-nav-sublist svg')).toHaveLength(0);
       expect(host.querySelectorAll('[data-nav-group] svg:not(.rd-nav-chevron)')).toHaveLength(4);
       expect(SCOPED_PLUGIN_OVERRIDES_CSS).toContain('--rd-nav-selection: var(--accent)');

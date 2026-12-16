@@ -83,7 +83,7 @@ export function EngReuseView({
 
   return (
     <section className="rd-eng-page" data-eng-view="reuse">
-      <WorkbenchPageHeader title="复用" />
+      <WorkbenchPageHeader title="平台复用" />
 
       <div className="rd-eng-tabs-row">
         <WorkbenchTabs<EngReuseTabKey>

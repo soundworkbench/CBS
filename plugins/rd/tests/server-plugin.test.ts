@@ -369,10 +369,10 @@ describe('@soundworkbench/plugin-rd Server CJS Runtime', () => {
       }
       expect(bootstrap([]).domains).toEqual([]);
       await expect(domain.searchAdapter('经营')).resolves.toEqual([
-        { id: 'rd:biz', label: '经营', path: '/rd/biz' },
+        { id: 'rd:biz', label: '经营增长', path: '/rd/biz' },
       ]);
       await expect(domain.searchAdapter('规划')).resolves.toEqual([
-        { id: 'rd:plan', label: '规划', path: '/rd/plan' },
+        { id: 'rd:plan', label: '产品规划', path: '/rd/plan' },
       ]);
       await expect(domain.searchAdapter('异常监控')).resolves.toEqual([]);
       // Wave 1B: strictly actionable-only inbox (unassigned rd_insight_recommendations excluded)
