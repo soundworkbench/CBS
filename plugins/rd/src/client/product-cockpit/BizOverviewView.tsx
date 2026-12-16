@@ -2,46 +2,33 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Alert,
   Button,
-  EmptyState,
   Skeleton,
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
+  StatusPill,
+  WorkbenchPage,
   WorkbenchPageHeader,
 } from '@soundworkbench/workbench-kit/patterns';
 import {
   Activity,
   ArrowUpRight,
+  Clock,
   FolderKanban,
   Layers,
   RefreshCw,
   ShieldCheck,
   TrendingUp,
 } from 'lucide-react';
-import type {
-  ProductLifecycleKind,
-  ProductLifecycleStage,
-  RdDataGapRegistryItem,
-  RdProductRecord,
-} from '../../shared/product-workbench/index';
+import type { RdDataGapRegistryItem, RdProductRecord } from '../../shared/product-workbench/index';
 import { canceled, errorText } from '../api/feedback';
 import { getCached, swrFetch, useSwrScopeKey } from '../api/routeCache';
 import {
   fetchBizOverviewSummary,
   fetchDataGapRegistry,
-  fetchProductCatalogForCockpit,
-  type BizOverviewNonFinancialSummary,
   type BizOverviewSummaryResponse,
   type DataGapRegistryListResponse,
   type ProductCatalogListResponse,
 } from './cockpitApi';
 import {
-  DataGapBanner,
   DataGapDrawer,
-  DataGapTable,
   filterDataGapsByRole,
   pill,
   summarizeDataGaps,
@@ -59,98 +46,406 @@ export interface BizOverviewViewProps {
   initialProducts?: ProductCatalogListResponse | RdProductRecord[];
 }
 
-const KIND: Record<ProductLifecycleKind, { label: string; tone: 'ok' | 'info' }> = {
-  formal: { label: '正式产品', tone: 'ok' },
-  candidate: { label: '候选产品', tone: 'info' },
-};
-const STAGE: Record<ProductLifecycleStage, string> = {
-  planning: '规划中', developing: '研发中', on_sale: '在售', eos: '停售 (EOS)', eol: '退市 (EOL)', retired: '已归档',
-};
-const PROD_COLS = ['产品名称 / 编码', '所属产品线', '产品形态', '生命周期阶段', '绑定项目', '版本轨道'] as const;
+const CANONICAL_LINES = [
+  { lineCode: 'L1', abbreviation: 'EL', lineName: '电声', token: 'var(--primary)' },
+  { lineCode: 'L2', abbreviation: 'IM', lineName: '声像', token: 'var(--chart-2)' },
+  { lineCode: 'L3', abbreviation: 'NO', lineName: '噪声', token: 'var(--chart-3)' },
+  { lineCode: 'L4', abbreviation: 'DA', lineName: '数采', token: 'var(--chart-4)' },
+  { lineCode: 'L5', abbreviation: 'SE', lineName: '传感', token: 'var(--chart-5)' },
+] as const;
+
+const IPD_FIVE_STAGES = ['概念', '计划', '开发', '验证', '发布'] as const;
 
 const fmtK = (v: number | null | undefined) =>
-  typeof v === 'number' && Number.isFinite(v) ? `¥${v.toLocaleString('zh-CN', { maximumFractionDigits: 2 })} 千元` : null;
-const fmtPct = (v: number | null | undefined) =>
-  typeof v === 'number' && Number.isFinite(v) ? `${v.toFixed(1)}%` : null;
+  typeof v === 'number' && Number.isFinite(v)
+    ? `¥${v.toLocaleString('zh-CN', { maximumFractionDigits: 2 })} 千元`
+    : null;
 
-const DATE_METRIC_COL_RE = /(?:日|日期|时间|起始|截止|date|time|_at$|At$)/i;
-const CST_OFFSET_MS = 8 * 60 * 60 * 1000;
-function formatLineMetricCell(colKey: string, value: number): string {
-  if (
-    DATE_METRIC_COL_RE.test(colKey) && Number.isInteger(value) && value > 0 && value <= 4_102_444_800_000
-  ) {
-    const d = new Date(value + CST_OFFSET_MS);
-    return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
-  }
-  return value.toLocaleString('zh-CN', { maximumFractionDigits: 2 });
-}
-
-function LineCards({ summary, canFin }: { summary: BizOverviewSummaryResponse; canFin: boolean }) {
-  const lines = summary.lineSummaries ?? [];
+function MiniSparkline({ points, stroke }: { points: readonly number[]; stroke: string }) {
+  const safe = points.length >= 2 ? points : [0, 0];
+  const min = Math.min(...safe);
+  const max = Math.max(...safe);
+  const span = max - min || 1;
+  const w = 88;
+  const h = 30;
+  const pad = 3;
+  const coords = safe.map((v, i) => {
+    const x = pad + (i / (safe.length - 1)) * (w - pad * 2);
+    const y = h - pad - ((v - min) / span) * (h - pad * 2);
+    return `${x.toFixed(1)},${y.toFixed(1)}`;
+  });
+  const area = `${pad},${h - pad} ${coords.join(' ')} ${w - pad},${h - pad}`;
   return (
-    <div className="ck-lines">
-      {lines.map((line) => {
-        const row = canFin ? summary.lineFinancials?.find((r) => r.lineCode === line.lineCode) : undefined;
-        return (
-          <article className="ck-k" key={line.lineCode} data-testid={`ck-line-${line.lineCode}`}>
-            <h3 className="ck-line-title"><span>{line.lineCode}/{line.abbreviation}</span> {line.lineName}</h3>
-            <div className="ck-pair">
-              <div>产品<strong>{line.productCount}</strong></div>
-              <div>在研项目<strong>{line.activeProjectCount}</strong></div>
-            </div>
-            {canFin && (
-              <div className="ck-actual">
-                <div className="ck-h ck-m">
-                  <span>产线实绩</span>
-                  {row ? <span>{row.fiscalYear ? `${row.fiscalYear} 年` : '期间未标注'}{row.month ? ` ${row.month} 月` : ''}</span> : pill('warn', '未接入')}
-                </div>
-                {row && Object.entries(row.metrics).map(([key, value]) => (
-                  <div className="ck-h ck-metric" key={key}>
-                    <span>{METRIC_LABELS[key] ?? key}</span>
-                    <strong>{typeof value === 'number' && Number.isFinite(value) ? formatLineMetricCell(key, value) : pill('warn', '未接入')}</strong>
-                  </div>
-                ))}
-              </div>
-            )}
-          </article>
-        );
-      })}
-      {!lines.length && <span className="ck-m">产线汇总未接入</span>}
-    </div>
+    <svg className="ck-spark" viewBox={`0 0 ${w} ${h}`} aria-hidden="true">
+      <polygon points={area} fill={stroke} opacity={0.12} />
+      <polyline points={coords.join(' ')} fill="none" stroke={stroke} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
   );
 }
 
-const METRIC_LABELS: Record<string, string> = {
-  '金额（人民币）': '当月费用（元）',
-  net_revenue_k: '净营收（千元）', gross_margin_pct: '毛利率（%）',
-  累计出货额: '累计出货额（万元）', '累计出货额（不含税）': '不含税累计出货额（万元）',
-  累计毛利额: '累计毛利额（万元）', 累计实际费用: '累计实际费用（万元）', 实际费用: '实际费用（万元）',
-};
+function DualTabTrendChart({
+  summary,
+  onNavigatePath,
+}: {
+  summary: BizOverviewSummaryResponse;
+  onNavigatePath?: (path: string) => void;
+}) {
+  const [tab, setTab] = useState<'delivery' | 'hours'>('delivery');
+  const deliveryTrend = summary.cockpitVisuals?.deliveryTrend ?? [];
+  const hoursTrend = summary.cockpitVisuals?.hoursSummary?.trend ?? [];
 
-function Delivery({ health }: { health: BizOverviewNonFinancialSummary['deliveryHealth'] }) {
-  const m = health.milestones;
+  const points = tab === 'delivery'
+    ? (deliveryTrend.length
+      ? deliveryTrend
+      : [{ label: '本期', completedGates: summary.deliveryHealth.milestones?.completed ?? 0, openIssues: summary.qualityHealth.openIpdIssues }])
+    : (hoursTrend.length
+      ? hoursTrend
+      : [{ label: '近30天', hours: summary.cockpitVisuals?.hoursSummary?.total30d ?? 0 }]);
+
+  const w = 520;
+  const h = 190;
+  const padL = 28;
+  const padR = 16;
+  const padT = 18;
+  const padB = 28;
+  const plotW = w - padL - padR;
+  const plotH = h - padT - padB;
+
+  const maxVal = tab === 'delivery'
+    ? Math.max(1, ...points.map((p: any) => Math.max(Number(p.completedGates ?? 0), Number(p.openIssues ?? 0))))
+    : Math.max(1, ...points.map((p: any) => Number(p.hours ?? 0)));
+
+  const xAt = (idx: number) =>
+    points.length <= 1 ? padL + plotW / 2 : padL + (idx / (points.length - 1)) * plotW;
+  const yAt = (val: number) => padT + plotH - (val / maxVal) * plotH;
+
   return (
-    <div className="ck-delivery">
-      <article className="ck-k">
-        <div className="ck-h"><h3 className="ck-t">在研项目 · IPD 阶段</h3><span className="ck-m">共 {health.activeProjectsTotal} 个</span></div>
-        <div className="ck-stages">
-          {health.stageDistribution?.map(({ stage, count }) => (
-            <div key={stage} className="ck-stage">
-              <span className="ck-m">{stage}</span><strong>{count}</strong>
-              <div className="ck-track" aria-hidden><div style={{ width: `${health.activeProjectsTotal ? 100 * count / health.activeProjectsTotal : 0}%` }} /></div>
+    <section className="ck-card" data-testid="ck-trend-card" aria-label="研发趋势分析">
+      <div className="ck-h">
+        <div className="ck-h">
+          <h2 className="ck-t">{tab === 'delivery' ? '交付与质量趋势' : '工时投入趋势'}</h2>
+          <div className="ck-tabs" role="tablist" aria-label="趋势视图切换">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === 'delivery'}
+              className="ck-tab"
+              onClick={() => setTab('delivery')}
+            >
+              交付与质量趋势
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === 'hours'}
+              className="ck-tab"
+              onClick={() => setTab('hours')}
+            >
+              工时投入趋势
+            </button>
+          </div>
+        </div>
+        {tab === 'hours' && (
+          <Button variant="ghost" size="sm" onClick={() => onNavigatePath?.('/rd/ipd/timesheet')}>
+            工时台账
+            <ArrowUpRight size={13} aria-hidden />
+          </Button>
+        )}
+      </div>
+
+      <div className="ck-chart-wrap">
+        <svg className="ck-chart-svg" viewBox={`0 0 ${w} ${h}`} role="img" aria-label={tab === 'delivery' ? '交付与质量趋势图' : '工时投入趋势图'}>
+          {[0, 0.5, 1].map((ratio) => {
+            const y = padT + plotH * (1 - ratio);
+            const labelVal = Math.round(maxVal * ratio);
+            return (
+              <g key={ratio}>
+                <line x1={padL} y1={y} x2={w - padR} y2={y} stroke="var(--border)" strokeWidth={1} />
+                <text x={padL - 6} y={y + 4} textAnchor="end" fontSize={10} fill="var(--muted-foreground)">
+                  {labelVal}
+                </text>
+              </g>
+            );
+          })}
+
+          {tab === 'delivery' ? (
+            <>
+              <polyline
+                fill="none"
+                stroke="var(--primary)"
+                strokeWidth={2.2}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                points={points.map((p: any, i) => `${xAt(i)},${yAt(Number(p.completedGates ?? 0))}`).join(' ')}
+              />
+              <polyline
+                fill="none"
+                stroke="var(--destructive)"
+                strokeWidth={2}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                points={points.map((p: any, i) => `${xAt(i)},${yAt(Number(p.openIssues ?? 0))}`).join(' ')}
+              />
+              {points.map((p: any, i) => (
+                <text key={p.label + i} x={xAt(i)} y={h - 6} textAnchor="middle" fontSize={11} fill="var(--muted-foreground)">
+                  {p.label}
+                </text>
+              ))}
+            </>
+          ) : (
+            <>
+              {points.map((p: any, i) => {
+                const barW = Math.min(36, Math.max(16, plotW / Math.max(points.length * 2, 1)));
+                const val = Number(p.hours ?? 0);
+                const x = xAt(i) - barW / 2;
+                const y = yAt(val);
+                const barH = Math.max(2, padT + plotH - y);
+                return (
+                  <g key={p.label + i}>
+                    <rect x={x} y={y} width={barW} height={barH} rx={4} fill="var(--primary)" opacity={0.88} />
+                    <text x={xAt(i)} y={Math.max(12, y - 5)} textAnchor="middle" fontSize={10} fill="var(--foreground)">
+                      {val > 0 ? `${val}h` : '0'}
+                    </text>
+                    <text x={xAt(i)} y={h - 6} textAnchor="middle" fontSize={11} fill="var(--muted-foreground)">
+                      {p.label}
+                    </text>
+                  </g>
+                );
+              })}
+            </>
+          )}
+        </svg>
+
+        <div className="ck-legend">
+          {tab === 'delivery' ? (
+            <>
+              <span className="ck-leg-item"><span className="ck-leg-bar ck-leg-p" aria-hidden />已完成评审关口</span>
+              <span className="ck-leg-item"><span className="ck-leg-bar ck-leg-d" aria-hidden />待闭环质量问题</span>
+            </>
+          ) : (
+            <span className="ck-leg-item"><span className="ck-leg-bar ck-leg-p" aria-hidden />周度实记研发工时（小时）</span>
+          )}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function IpdFiveStageFunnel({
+  summary,
+  onNavigatePath,
+}: {
+  summary: BizOverviewSummaryResponse;
+  onNavigatePath?: (path: string) => void;
+}) {
+  const funnel = useMemo(() => {
+    if (summary.cockpitVisuals?.ipdFunnel?.length) return summary.cockpitVisuals.ipdFunnel;
+    const dist = new Map((summary.deliveryHealth.stageDistribution ?? []).map((s) => [s.stage, s.count]));
+    return IPD_FIVE_STAGES.map((stage) => ({
+      stage,
+      count: (dist.get(stage) ?? 0) + (stage === '概念' ? (dist.get('立项') ?? 0) : 0),
+      delayedCount: 0,
+    }));
+  }, [summary]);
+
+  const maxCount = Math.max(1, ...funnel.map((s) => s.count));
+
+  return (
+    <section className="ck-card" data-testid="ck-ipd-funnel" aria-label="IPD 5 阶段在研漏斗">
+      <div className="ck-h">
+        <div>
+          <h2 className="ck-t">IPD 5 阶段在研漏斗</h2>
+          <span className="ck-m">共 {summary.deliveryHealth.activeProjectsTotal} 个在研项目 · 点击阶段筛选项目</span>
+        </div>
+        <Button variant="ghost" size="sm" onClick={() => onNavigatePath?.('/rd/ipd/projects')}>
+          全部项目
+          <ArrowUpRight size={13} aria-hidden />
+        </Button>
+      </div>
+
+      <div className="ck-funnel">
+        {funnel.map((item) => {
+          const pct = item.count > 0 ? Math.max(8, Math.round((item.count / maxCount) * 100)) : 0;
+          return (
+            <button
+              key={item.stage}
+              type="button"
+              className="ck-funnel-row"
+              data-testid={`ck-funnel-${item.stage}`}
+              onClick={() => onNavigatePath?.(`/rd/ipd/projects?stage=${encodeURIComponent(item.stage)}`)}
+            >
+              <span className="ck-funnel-stage">{item.stage}</span>
+              <div className="ck-funnel-track" aria-hidden="true">
+                <div className="ck-funnel-fill" style={{ width: `${pct}%` }} />
+              </div>
+              <span className="ck-funnel-meta">
+                <strong>{item.count}</strong>
+                {item.delayedCount > 0 && (
+                  <StatusPill tone="danger">
+                    <span className="ck-delay-num">延期 {item.delayedCount}</span>
+                  </StatusPill>
+                )}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
+function ProductLinesLifecycleChart({
+  summary,
+  onNavigatePath,
+}: {
+  summary: BizOverviewSummaryResponse;
+  onNavigatePath?: (path: string) => void;
+}) {
+  const byCode = new Map((summary.lineSummaries ?? []).map((l) => [l.lineCode, l]));
+  const rows = CANONICAL_LINES.map((meta) => {
+    const found = byCode.get(meta.lineCode);
+    const total = found?.productCount ?? 0;
+    const lc = found?.lifecycleCounts ?? {
+      on_sale: found?.formalCount ?? 0,
+      developing: 0,
+      planning: found?.candidateCount ?? 0,
+      eos_eol: 0,
+    };
+    return { ...meta, total, lc };
+  });
+  const maxTotal = Math.max(1, ...rows.map((r) => r.total));
+
+  return (
+    <section className="ck-card" data-testid="ck-line-lifecycle" aria-label="5 大产品线生命周期分布">
+      <div className="ck-h">
+        <div>
+          <h2 className="ck-t">5 大产品线生命周期分布</h2>
+          <span className="ck-m">电声 / 声像 / 噪声 / 数采 / 传感 规范口径</span>
+        </div>
+        <Button variant="ghost" size="sm" onClick={() => onNavigatePath?.('/rd/biz/products')}>
+          全部产品
+          <ArrowUpRight size={13} aria-hidden />
+        </Button>
+      </div>
+
+      <div className="ck-bars">
+        {rows.map((row) => {
+          const widthPct = row.total > 0 ? Math.max(10, Math.round((row.total / maxTotal) * 100)) : 0;
+          const denom = Math.max(1, row.lc.on_sale + row.lc.developing + row.lc.planning + row.lc.eos_eol);
+          return (
+            <div key={row.lineCode} className="ck-bar-row" data-testid={`ck-line-${row.lineCode}`}>
+              <div className="ck-bar-head">
+                <span>
+                  <span className="ck-bar-code">{row.lineCode}/{row.abbreviation}</span>
+                  <strong>{row.lineName}</strong>
+                </span>
+                <span className="ck-m ck-num">共 {row.total} 款</span>
+              </div>
+              <div className="ck-stack" aria-label={`${row.lineName}共${row.total}款`}>
+                {row.total > 0 && (
+                  <div style={{ display: 'flex', width: `${widthPct}%`, height: '100%' }}>
+                    {row.lc.on_sale > 0 && <div className="ck-seg ck-seg-sale" style={{ flex: row.lc.on_sale / denom }} title={`在售 ${row.lc.on_sale}`} />}
+                    {row.lc.developing > 0 && <div className="ck-seg ck-seg-dev" style={{ flex: row.lc.developing / denom }} title={`研发中 ${row.lc.developing}`} />}
+                    {row.lc.planning > 0 && <div className="ck-seg ck-seg-plan" style={{ flex: row.lc.planning / denom }} title={`规划中 ${row.lc.planning}`} />}
+                    {row.lc.eos_eol > 0 && <div className="ck-seg ck-seg-eos" style={{ flex: row.lc.eos_eol / denom }} title={`退市/停售 ${row.lc.eos_eol}`} />}
+                  </div>
+                )}
+              </div>
             </div>
-          )) ?? '未接入'}
+          );
+        })}
+      </div>
+
+      <div className="ck-legend">
+        <span className="ck-leg-item"><span className="ck-leg-bar ck-leg-p" aria-hidden />在售</span>
+        <span className="ck-leg-item"><span className="ck-leg-bar ck-leg-c2" aria-hidden />研发中</span>
+        <span className="ck-leg-item"><span className="ck-leg-bar ck-leg-c4" aria-hidden />规划中</span>
+        <span className="ck-leg-item"><span className="ck-leg-bar ck-leg-m" aria-hidden />停售/退市</span>
+      </div>
+    </section>
+  );
+}
+
+function HoursDonutAndRanking({
+  summary,
+  onNavigatePath,
+}: {
+  summary: BizOverviewSummaryResponse;
+  onNavigatePath?: (path: string) => void;
+}) {
+  const byCode = new Map((summary.lineSummaries ?? []).map((l) => [l.lineCode, l]));
+  const items = CANONICAL_LINES.map((meta) => ({
+    ...meta,
+    hours: byCode.get(meta.lineCode)?.hours30d ?? 0,
+  })).sort((a, b) => b.hours - a.hours);
+
+  const lineSum = items.reduce((acc, i) => acc + i.hours, 0);
+  const total30d = summary.cockpitVisuals?.hoursSummary?.total30d ?? lineSum;
+  const r = 56;
+  const circ = 2 * Math.PI * r;
+  let offset = 0;
+
+  return (
+    <section className="ck-card" data-testid="ck-hours-donut" aria-label="近 30 天研发工时分布">
+      <div className="ck-h">
+        <div>
+          <h2 className="ck-t">近 30 天研发工时分布</h2>
+          <span className="ck-m">按 5 大产品线实记工时占比排序</span>
         </div>
-      </article>
-      <article className="ck-k">
-        <div className="ck-h"><h3 className="ck-t">评审里程碑与逾期</h3><span className="ck-m">仅统计在研项目</span></div>
-        <div className="ck-stages">
-          <div><span className="ck-m">里程碑完成</span><strong>{m ? `${m.completed} / ${m.total}` : '未接入'}</strong></div>
-          <div><span className="ck-m">逾期里程碑</span><strong>{m?.overdue ?? '未接入'}</strong></div>
-          <div><span className="ck-m">逾期项目</span><strong>{health.overdueProjects ?? '未接入'}</strong></div>
+        <Button variant="ghost" size="sm" onClick={() => onNavigatePath?.('/rd/ipd/timesheet')}>
+          工时明细
+          <ArrowUpRight size={13} aria-hidden />
+        </Button>
+      </div>
+
+      <div className="ck-donut-grid">
+        <div className="ck-donut-box">
+          <svg className="ck-donut-svg" viewBox="0 0 156 156" role="img" aria-label={`近 30 天总工时 ${total30d} 小时`}>
+            <circle cx={78} cy={78} r={r} fill="none" stroke="var(--muted)" strokeWidth={18} />
+            {lineSum > 0 && items.map((item) => {
+              if (item.hours <= 0) return null;
+              const seg = (item.hours / lineSum) * circ;
+              const dashOffset = -offset;
+              offset += seg;
+              return (
+                <circle
+                  key={item.lineCode}
+                  cx={78}
+                  cy={78}
+                  r={r}
+                  fill="none"
+                  stroke={item.token}
+                  strokeWidth={18}
+                  strokeDasharray={`${seg} ${circ - seg}`}
+                  strokeDashoffset={dashOffset}
+                />
+              );
+            })}
+          </svg>
+          <div className="ck-donut-center">
+            <span className="ck-donut-total">{total30d.toLocaleString('zh-CN')} h</span>
+            <span className="ck-m">{total30d > 0 ? '30天实记工时' : '暂无填报'}</span>
+          </div>
         </div>
-      </article>
-    </div>
+
+        <div className="ck-rank">
+          {items.map((item, idx) => {
+            const share = lineSum > 0 ? Math.round((item.hours / lineSum) * 100) : 0;
+            return (
+              <div key={item.lineCode} className="ck-rank-row">
+                <span className="ck-rank-idx">{idx + 1}</span>
+                <span className="ck-rank-name">
+                  <span className="ck-rank-bar" style={{ background: item.token }} aria-hidden />
+                  <span>{item.lineName}</span>
+                </span>
+                <span className="ck-num">{item.hours.toLocaleString('zh-CN')} h</span>
+                <span className="ck-m ck-num">{share}%</span>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </section>
   );
 }
 
@@ -165,7 +460,6 @@ export function BizOverviewView(props: BizOverviewViewProps) {
 function Cockpit({
   canViewBusinessFinancials,
   swrScopeKey,
-  onNavigateProduct,
   onNavigatePath,
   initialSummary,
   initialGaps,
@@ -179,24 +473,18 @@ function Cockpit({
   const cachedGaps = initialGaps === undefined
     ? getCached<DataGapRegistryListResponse>(swrScopeKey, 'biz:gaps:all')
     : undefined;
-  const cachedCatalog = initialProducts === undefined && initialSummary === undefined
-    ? getCached<ProductCatalogListResponse>(swrScopeKey, 'product:catalog')
-    : undefined;
 
   const [summary, setSummary] = useState(initialSummary ?? cachedSummary);
   const [registry, setRegistry] = useState(initialGaps ?? cachedGaps);
-  const [catalog, setCatalog] = useState(initialProducts ?? cachedCatalog);
   const canFin = canViewBusinessFinancials && summary?.financialsRestricted === false &&
     (Array.isArray(registry) || !registry?.financialsRestricted) &&
-    (Array.isArray(catalog) || !catalog?.financialsRestricted);
+    (Array.isArray(initialProducts) || !initialProducts?.financialsRestricted);
   const gaps = useMemo(() => filterDataGapsByRole(Array.isArray(registry) ? registry : registry?.items, canFin), [registry, canFin]);
-  const products = Array.isArray(catalog) ? catalog : catalog?.items;
   const [loading, setLoading] = useState(!initialSummary && !cachedSummary);
   const [refreshing, setRefreshing] = useState(false);
   const [gapsLoading, setGapsLoading] = useState(!initialGaps && !cachedGaps);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [gapsError, setGapsError] = useState<string | null>(null);
-  const [showProducts, setShowProducts] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const genRef = useRef(0);
   const hasSummaryRef = useRef(Boolean(initialSummary || cachedSummary));
@@ -238,96 +526,131 @@ function Cockpit({
           .finally(() => { if (gen === genRef.current) setGapsLoading(false); }),
       );
     }
-    if (force || (initialProducts === undefined && initialSummary === undefined)) {
-      jobs.push(
-        swrFetch(
-          swrScopeKey,
-          'product:catalog',
-          ({ forceRefresh }) => fetchProductCatalogForCockpit(forceRefresh ? { refresh: '1' } : undefined),
-          { forceRefresh: force },
-        )
-          .then((r) => { if (gen === genRef.current) setCatalog(r); })
-          .catch(() => undefined),
-      );
-    }
     await Promise.all(jobs);
     if (gen === genRef.current) setRefreshing(false);
-  }, [initialSummary, initialGaps, initialProducts, swrScopeKey]);
+  }, [initialSummary, initialGaps, swrScopeKey]);
 
   useEffect(() => { void loadData(); }, [loadData]);
 
   const gapSummary = useMemo(() => summarizeDataGaps(gaps), [gaps]);
   const openGaps = gapSummary.not_connected + gapSummary.pending_verify;
-  const sorted = useMemo(
-    () => [...(products ?? [])].sort((a, b) => a.lifecycle_kind !== b.lifecycle_kind ? (a.lifecycle_kind === 'formal' ? -1 : 1) : (b.linked_project_count ?? 0) - (a.linked_project_count ?? 0)),
-    [products],
-  );
-  const goProduct = (prod: RdProductRecord) => {
-    const id = prod.id ?? prod.product_code;
-    if (onNavigateProduct) onNavigateProduct(id);
-    else onNavigatePath?.(`/rd/biz/products/${encodeURIComponent(String(id))}`);
-  };
 
   const d = summary?.deliveryHealth;
   const q = summary?.qualityHealth;
-  const linkPct = d && d.activeProjectsTotal > 0 ? Math.round((d.explicitlyLinkedProjects / d.activeProjectsTotal) * 100) : null;
+  const visuals = summary?.cockpitVisuals;
   const revText = canFin ? fmtK(summary?.portfolioNetRevenueK) : null;
-  const marginText = canFin ? fmtPct(summary?.avgActualGrossMarginPct) : null;
-  const leadText = canFin ? fmtK(summary?.proLeadAssistRevenueK) : null;
-  const leadGap = canFin ? gaps.find((i) => i.metric_key === 'pro_device_lead_attribution') : undefined;
-  const cards = useMemo(() => {
+
+  const kpiCards = useMemo(() => {
     if (!summary) return [];
     const lines = summary.lineSummaries;
     const sum = (key: 'productCount' | 'formalCount' | 'candidateCount') =>
       lines?.reduce((total, line) => total + line[key], 0);
-    const prodTotal = sum('productCount');
-    const prodCard = {
-      id: canFin ? 'kpi-product-portfolio' : 'kpi-eng-products', t: '在管 5 线产品组合总数', i: <Layers size={15} aria-hidden />,
-      v: prodTotal === undefined ? pill('warn', '未接入') : <><span className="ck-n">{prodTotal}</span>{pill('ok', `正式 ${sum('formalCount')}`)}{pill('info', `候选 ${sum('candidateCount')}`)}</>,
-      m: `按产品编码去重 · 五线外 ${prodTotal === undefined ? '未接入' : summary.productPortfolio.governedProductsTotal - prodTotal} 款`,
+    const prodTotal = sum('productCount') ?? summary.productPortfolio.governedProductsTotal;
+    const formalTotal = sum('formalCount') ?? summary.productPortfolio.formalCount;
+    const candTotal = sum('candidateCount') ?? summary.productPortfolio.candidateCount;
+    const extraCount = Math.max(0, summary.productPortfolio.governedProductsTotal - prodTotal);
+
+    const activeTotal = d?.activeProjectsTotal ?? 0;
+    const overdueProj = d?.overdueProjects ?? 0;
+    const onTimeRate = activeTotal > 0 ? Math.round(((activeTotal - overdueProj) / activeTotal) * 100) : null;
+    const linkPct = activeTotal > 0 ? Math.round(((d?.explicitlyLinkedProjects ?? 0) / activeTotal) * 100) : 0;
+
+    const totalHours30d = visuals?.hoursSummary?.total30d ?? 0;
+    const hoursSpark = visuals?.hoursSummary?.trend?.map((t) => t.hours) ?? [0, totalHours30d];
+    const prodSpark = (lines?.length ? lines.map((l) => l.productCount) : [formalTotal, candTotal]);
+    const gateSpark = visuals?.deliveryTrend?.map((t) => t.completedGates) ?? [0, d?.milestones?.completed ?? 0];
+    const issueSpark = visuals?.deliveryTrend?.map((t) => t.openIssues) ?? [0, q?.openIpdIssues ?? 0];
+
+    const m = d?.milestones;
+    const passPct = m && m.total > 0 ? Math.round((m.completed / m.total) * 100) : 0;
+
+    const card1 = {
+      id: canFin ? 'kpi-product-portfolio' : 'kpi-eng-products',
+      title: '在管产品组合',
+      icon: <Layers size={15} aria-hidden />,
+      value: (
+        <>
+          <span className="ck-n">{prodTotal}</span>
+          {pill('ok', `正式 ${formalTotal}`)}
+          {pill('info', `候选 ${candTotal}`)}
+        </>
+      ),
+      caption: extraCount > 0 ? `5 线产品去重 · 含五线外 ${extraCount} 款` : `覆盖 5 大规范产品线 · 权威机型 ${summary.productPortfolio.authoritativeModelsCount} 款`,
+      spark: prodSpark,
+      stroke: 'var(--primary)',
     };
-    const qualCard = {
-      id: canFin ? 'kpi-quality-health' : 'kpi-eng-quality', t: '质量与缺陷健康', i: <Activity size={15} aria-hidden />,
-      v: <><span className="ck-n">{q?.openIpdIssues ?? '未接入'}</span>{pill(q?.openIpdIssues ? 'warn' : 'ok', '待闭环问题')}</>,
-      m: `售后 RMA 质量反馈 ${q?.rmaFeedbacksCount ?? '未接入'} 条`,
+
+    const card2 = canFin
+      ? {
+          id: 'kpi-biz-investment',
+          title: '经营与研发投入',
+          icon: <TrendingUp size={15} aria-hidden />,
+          value: (
+            <>
+              <span className="ck-n">{`${totalHours30d.toLocaleString('zh-CN')} h`}</span>
+              {revText ? pill('ok', revText) : pill('warn', 'ERP 财务待接入')}
+            </>
+          ),
+          caption: revText ? '近 30 天实记研发工时 · 已接实绩净营收' : '近 30 天实记研发工时 · 财务核算待 ERP 接入',
+          spark: hoursSpark,
+          stroke: 'var(--primary)',
+        }
+      : {
+          id: 'kpi-eng-delivery-rate',
+          title: '研发按期交付率',
+          icon: <Clock size={15} aria-hidden />,
+          value: onTimeRate !== null ? (
+            <>
+              <span className="ck-n">{`${onTimeRate}%`}</span>
+              {pill(onTimeRate >= 85 ? 'ok' : 'warn', `在研 ${activeTotal}`)}
+            </>
+          ) : (
+            pill('neutral', '暂无在研')
+          ),
+          caption: `延期项目 ${overdueProj} 个 · 显式绑定率 ${linkPct}%`,
+          spark: gateSpark,
+          stroke: 'var(--chart-2)',
+        };
+
+    const card3 = {
+      id: 'kpi-quarter-release',
+      title: '本季发布与评审',
+      icon: <FolderKanban size={15} aria-hidden />,
+      value: (
+        <>
+          <span className="ck-n">{m ? `${m.completed}/${m.total}` : `${activeTotal}`}</span>
+          {m && m.overdue > 0 ? <StatusPill tone="danger">{`延期 ${m.overdue}`}</StatusPill> : pill('ok', '全部按期')}
+        </>
+      ),
+      caption: `在研项目 ${activeTotal} 个 · 关口达成率 ${passPct}%`,
+      spark: gateSpark,
+      stroke: 'var(--chart-2)',
     };
-    if (canFin) {
-      const plr = summary.plr90dSummary;
-      return [
-        {
-          id: 'kpi-portfolio-revenue', t: '组合净营收实绩', i: <TrendingUp size={15} aria-hidden />,
-          v: revText ? <span className="ck-n">{revText}</span> : pill('warn', '未接入'),
-          m: <>90 天平均实绩毛利率 {marginText ? <span>{marginText}</span> : pill('warn', '未接入')}</>,
-        },
-        prodCard,
-        {
-          id: 'kpi-plr-90d', t: '上市 90 天复盘实绩', i: <FolderKanban size={15} aria-hidden />,
-          v: plr && plr.totalActualReviews > 0
-            ? <><span className="ck-n">{plr.totalActualReviews}</span>{plr.verifiedCount > 0 ? pill('ok', `已核实 ${plr.verifiedCount}`) : plr.partialCount > 0 ? pill('info', '待核实') : pill('warn', '未接入')}</>
-            : pill('warn', '未接入'),
-          m: '按上市 90 天窗口统计已有实绩的复盘',
-        },
-        qualCard,
-      ];
-    }
-    return [
-      prodCard,
-      {
-        id: 'kpi-eng-delivery', t: '项目交付推进', i: <FolderKanban size={15} aria-hidden />,
-        v: <><span className="ck-n">{d?.activeProjectsTotal ?? 0}</span>{pill('info', `已绑定 ${d?.explicitlyLinkedProjects ?? 0}`)}</>,
-        m: `未绑定产品的在研项目 ${d?.unlinkedProjects ?? 0} 个`,
-      },
-      {
-        id: 'kpi-eng-readiness', t: '项目绑定率', i: <ShieldCheck size={15} aria-hidden />,
-        v: linkPct !== null ? <><span className="ck-n">{`${linkPct}%`}</span>{pill(linkPct === 100 ? 'ok' : 'warn', linkPct === 100 ? '绑定完整' : '待完善')}</> : pill('neutral', '待建项'),
-        m: '已明确绑定产品的项目占在研项目的比例',
-      },
-      qualCard,
-    ];
-  }, [summary, canFin, d, q, revText, marginText, linkPct]);
+
+    const card4 = {
+      id: canFin ? 'kpi-quality-health' : 'kpi-eng-quality',
+      title: '质量与合规健康',
+      icon: <Activity size={15} aria-hidden />,
+      value: (
+        <>
+          <span className="ck-n">{q?.openIpdIssues ?? 0}</span>
+          {pill(q?.openIpdIssues ? 'warn' : 'ok', '待闭环问题')}
+        </>
+      ),
+      caption: `售后 RMA ${q?.rmaFeedbacksCount ?? 0} 条 · 临期认证 ${visuals?.expiringCertsCount ?? 0} 项`,
+      spark: issueSpark,
+      stroke: q?.openIpdIssues ? 'var(--destructive)' : 'var(--chart-2)',
+    };
+
+    return [card1, card2, card3, card4];
+  }, [summary, canFin, d, q, visuals, revText]);
+
+  const topReviews = visuals?.topReviews ?? [];
+  const topInsights = visuals?.topInsights ?? [];
+  const topRisks = visuals?.topRisks ?? [];
 
   return (
-    <div className="ck" data-testid="rd-biz-overview-view">
+    <WorkbenchPage className="ck" data-testid="rd-biz-overview-view">
       <WorkbenchPageHeader
         title="总览"
         actions={
@@ -353,92 +676,141 @@ function Cockpit({
       {errorMsg && <Alert variant="destructive" onRetry={() => void loadData(true)}>{errorMsg}</Alert>}
 
       {loading ? (
-        <div className="ck-g" role="status" aria-label="正在加载总览数据">{[0, 1, 2, 3].map((i) => <Skeleton key={i} className="ck-sk" />)}</div>
+        <div className="ck-l1" role="status" aria-label="正在加载总览数据">
+          {[0, 1, 2, 3].map((i) => <Skeleton key={i} className="ck-sk" />)}
+        </div>
       ) : summary ? (
         <>
-          <section className="ck-layer" aria-label={canFin ? '经营战略总览' : '研发交付与质量总览'}>
-            <h2 className="ck-t">{canFin ? '经营战略总览' : '研发交付与质量总览'}</h2>
-            <div className="ck-g">
-              {cards.map((c) => (
-                <article key={c.id} className="ck-k" data-testid={c.id}>
-                  <div className="ck-h ck-kh"><span>{c.t}</span>{c.i}</div>
-                  <div className="ck-v">{c.v}</div>
-                  <div className="ck-m">{c.m}</div>
-                </article>
-              ))}
-            </div>
-          </section>
-
-          <section className="ck-layer" aria-label={canFin ? '5 线产线经营透视' : '5 线产线交付透视'}>
-            <div className="ck-h">
-              <h2 className="ck-t">{canFin ? '5 线产线经营透视' : '5 线产线交付透视'}</h2>
-              {canFin && <span className="ck-m">各线最近一期实绩 · planning.base_sync_records</span>}
-              <Button variant="ghost" size="sm" onClick={() => onNavigatePath?.('/rd/biz/products')}>全部产品<ArrowUpRight size={14} aria-hidden /></Button>
-            </div>
-            <LineCards summary={summary} canFin={canFin} />
-            <details className="ck-list" onToggle={(e) => setShowProducts(e.currentTarget.open)}>
-              <summary>产品组合下钻 · {sorted.length} 款</summary>
-              {showProducts && <Table aria-label="产品组合下钻表">
-                <TableHeader><TableRow>{[...PROD_COLS, '质量态'].map((h) => <TableHead key={h} scope="col">{h}</TableHead>)}</TableRow></TableHeader>
-                <TableBody>
-                  {sorted.length === 0 ? (
-                    <TableRow><TableCell colSpan={7}><EmptyState title="暂无可下钻产品记录" /></TableCell></TableRow>
-                  ) : (
-                    sorted.map((prod) => {
-                      const kind = KIND[prod.lifecycle_kind] ?? KIND.candidate;
-                      const cells = [
-                        <button type="button" className="ck-pl" onClick={(e) => { e.stopPropagation(); goProduct(prod); }}>
-                          <span>{prod.display_name}</span><span className="ck-m">{prod.product_code}</span>
-                        </button>,
-                        prod.parent_line_name || prod.planning_line_code || '未归属',
-                        pill(kind.tone, kind.label),
-                        STAGE[prod.lifecycle_stage] ?? prod.lifecycle_stage,
-                        <span className="ck-num">{prod.linked_project_count ?? 0}</span>,
-                        <span className="ck-num">{prod.version_count ?? 0}</span>,
-                        pill(prod.quality_health_override ? 'info' : 'neutral', prod.quality_health_override || '未标注'),
-                      ];
-                      return (
-                        <TableRow key={`${prod.product_code}:${String(prod.id ?? prod.product_code)}`} className="ck-r" onClick={() => goProduct(prod)}>
-                          {cells.map((c, idx) => <TableCell key={idx}>{c}</TableCell>)}
-                        </TableRow>
-                      );
-                    })
-                  )}
-                </TableBody>
-              </Table>}
-            </details>
-          </section>
-
-          <section className="ck-layer" aria-label="研发交付与上市健康">
-            <h2 className="ck-t">研发交付与上市健康</h2>
-            <Delivery health={summary.deliveryHealth} />
-            {canFin && (
-              <div className="ck-at" data-testid="rd-cockpit-lead-attribution">
-                <div className="ck-h">
-                  <strong>专业设备导流归因（非叠加）</strong>
-                  {leadText ? <span className="ck-num">{leadText}</span> : pill(leadGap?.status === 'not_connected' ? 'warn' : 'info', leadGap?.status === 'not_connected' ? '未接入' : '待核实')}
+          {/* Layer 1: 4 North Star KPI cards with inline mini sparklines */}
+          <section className="ck-l1" aria-label="核心北极星指标" data-testid="ck-layer-1">
+            {kpiCards.map((c) => (
+              <article key={c.id} className="ck-kpi" data-testid={c.id}>
+                <div className="ck-h ck-kh">
+                  <span>{c.title}</span>
+                  {c.icon}
                 </div>
-                <span className="ck-m">辅助归因单独列示，不叠加计入总营收。实绩不含沙盘测算。</span>
-              </div>
-            )}
+                <div className="ck-v-row">
+                  <div className="ck-v">{c.value}</div>
+                  <MiniSparkline points={c.spark} stroke={c.stroke} />
+                </div>
+                <div className="ck-m">{c.caption}</div>
+              </article>
+            ))}
           </section>
 
-          <section className="ck-layer" aria-label="数据缺口与实数接入全景">
-            <h2 className="ck-t">数据缺口与实数接入全景</h2>
-            <DataGapBanner
-              items={gaps}
-              loading={gapsLoading}
-              canViewBusinessFinancials={canFin}
-              title="接入状态"
-              ctaLabel="展开清单"
-              onOpenDetail={() => setDrawerOpen(true)}
-            />
-            <DataGapTable items={gaps} loading={gapsLoading} error={gapsError} canViewBusinessFinancials={canFin} onRetry={() => void loadData(true)} />
-          </section>
+          {/* Layer 2 (7:5 grid): Dual-tab trend chart + IPD 5-stage active project funnel */}
+          <div className="ck-l2" data-testid="ck-layer-2">
+            <DualTabTrendChart summary={summary} onNavigatePath={onNavigatePath} />
+            <IpdFiveStageFunnel summary={summary} onNavigatePath={onNavigatePath} />
+          </div>
+
+          {/* Layer 3 (6:6 grid): 5 canonical product lines stacked bar + 30d R&D hours donut & ranking */}
+          <div className="ck-l3" data-testid="ck-layer-3">
+            <ProductLinesLifecycleChart summary={summary} onNavigatePath={onNavigatePath} />
+            <HoursDonutAndRanking summary={summary} onNavigatePath={onNavigatePath} />
+          </div>
+
+          {/* Layer 4 (3 equal columns): 3 compact Top-5 action cards with 查看全部 links */}
+          <div className="ck-l4" data-testid="ck-layer-4">
+            <section className="ck-card" data-testid="ck-action-reviews" aria-label="近期评审与延期预警">
+              <div className="ck-h">
+                <h2 className="ck-t">近期评审与延期预警</h2>
+                <Button variant="ghost" size="sm" onClick={() => onNavigatePath?.('/rd/ipd/reviews')}>
+                  查看全部
+                  <ArrowUpRight size={13} aria-hidden />
+                </Button>
+              </div>
+              {topReviews.length === 0 ? (
+                <div className="ck-empty-compact">暂无待评审或延期关口</div>
+              ) : (
+                <ul className="ck-list-rows">
+                  {topReviews.map((item) => (
+                    <li key={item.id} className="ck-list-item">
+                      <div className="ck-list-main">
+                        <span className="ck-list-title">{item.title}</span>
+                        <span className="ck-m">{item.projectName}{item.stage ? ` · ${item.stage}` : ''}</span>
+                      </div>
+                      {item.delayDays > 0 ? (
+                        <StatusPill tone="danger">{`延期 ${item.delayDays} 天`}</StatusPill>
+                      ) : (
+                        pill('info', item.status === 'doing' ? '进行中' : '待评审')
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+
+            <section className="ck-card" data-testid="ck-action-insights" aria-label="待决策洞察建议">
+              <div className="ck-h">
+                <h2 className="ck-t">待决策洞察建议</h2>
+                <Button variant="ghost" size="sm" onClick={() => onNavigatePath?.('/rd/insights')}>
+                  查看全部
+                  <ArrowUpRight size={13} aria-hidden />
+                </Button>
+              </div>
+              {topInsights.length === 0 ? (
+                <div className="ck-empty-compact">暂无待决策洞察建议</div>
+              ) : (
+                <ul className="ck-list-rows">
+                  {topInsights.map((item) => (
+                    <li key={item.id} className="ck-list-item">
+                      <div className="ck-list-main">
+                        <span className="ck-list-title">{item.title}</span>
+                        <span className="ck-m">{item.productLine}</span>
+                      </div>
+                      {item.priority === 'P0' ? (
+                        <StatusPill tone="danger">P0</StatusPill>
+                      ) : (
+                        pill(item.priority === 'P1' ? 'warn' : 'info', item.priority)
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+
+            <section className="ck-card" data-testid="ck-action-risks" aria-label="工程与合规风险">
+              <div className="ck-h">
+                <h2 className="ck-t">工程与合规风险</h2>
+                <Button variant="ghost" size="sm" onClick={() => onNavigatePath?.('/rd/ipd/risks')}>
+                  查看全部
+                  <ArrowUpRight size={13} aria-hidden />
+                </Button>
+              </div>
+              {topRisks.length === 0 ? (
+                <div className="ck-empty-compact">暂无未闭环工程与合规风险</div>
+              ) : (
+                <ul className="ck-list-rows">
+                  {topRisks.map((item) => (
+                    <li key={item.id} className="ck-list-item">
+                      <div className="ck-list-main">
+                        <span className="ck-list-title">{item.title}</span>
+                        <span className="ck-m">{item.meta}</span>
+                      </div>
+                      {item.level === 'high' ? (
+                        <StatusPill tone="danger">{item.category === 'cert' ? '合规高危' : '高风险'}</StatusPill>
+                      ) : (
+                        pill(item.level === 'medium' ? 'warn' : 'neutral', item.level === 'medium' ? '中风险' : '低风险')
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          </div>
         </>
       ) : null}
 
-      <DataGapDrawer open={drawerOpen} onOpenChange={setDrawerOpen} items={gaps} loading={gapsLoading} error={gapsError} canViewBusinessFinancials={canFin} onRetry={() => void loadData(true)} />
-    </div>
+      <DataGapDrawer
+        open={drawerOpen}
+        onOpenChange={setDrawerOpen}
+        items={gaps}
+        loading={gapsLoading}
+        error={gapsError}
+        canViewBusinessFinancials={canFin}
+        onRetry={() => void loadData(true)}
+      />
+    </WorkbenchPage>
   );
 }

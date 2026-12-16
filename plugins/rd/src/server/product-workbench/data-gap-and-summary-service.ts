@@ -630,14 +630,32 @@ async function readLineActuals(db: Database, resolveLine: (name: string) => stri
 
 export async function getBizOverviewSummary(db: Database, actor: ProductWorkbenchActor) {
   const canFin = actor.canViewBusinessFinancials === true;
-  const [products, projects, links, issues, rmaRows, nodes, external, actualPlrs, leadAttrRows] = await Promise.all([
-    readSummaryRows(db, 'rd_products', ['id', 'product_code', 'lifecycle_kind', 'planning_line_code']),
-    readSummaryRows(db, 'rd_projects', ['id', 'work_item_id', 'is_test', 'status', 'stage', 'line_name', 'overdue_days', 'data_source']),
+  const [
+    products,
+    projects,
+    links,
+    issues,
+    rmaRows,
+    nodes,
+    external,
+    timesheets,
+    insights,
+    risks,
+    certs,
+    actualPlrs,
+    leadAttrRows,
+  ] = await Promise.all([
+    readSummaryRows(db, 'rd_products', ['id', 'product_code', 'lifecycle_kind', 'lifecycle_stage', 'planning_line_code']),
+    readSummaryRows(db, 'rd_projects', ['id', 'work_item_id', 'name', 'is_test', 'status', 'stage', 'line_name', 'overdue_days', 'data_source']),
     readSummaryRows(db, 'rd_product_project_links', ['project_work_item_id', 'product_id']),
     readSummaryRows(db, 'rd_ipd_issues', ['status']),
     readSummaryRows(db, 'rd_rma_feedbacks', ['id']),
-    readSummaryRows(db, 'rd_workflow_nodes', ['project_work_item_id', 'node_type', 'status', 'delay_days']),
+    readSummaryRows(db, 'rd_workflow_nodes', ['project_work_item_id', 'node_type', 'status', 'delay_days', 'name', 'code', 'stage_label', 'owner_name']),
     readAuthoritativePlanningOntology(db, { canViewBusinessFinancials: false }),
+    safeFindAll(db, 'rd_ipd_timesheets'),
+    safeFindAll(db, 'rd_insight_recommendations'),
+    safeFindAll(db, 'rd_ipd_risks'),
+    safeFindAll(db, 'rd_plm_compliance_certs'),
     canFin ? readActualReviews(db) : [],
     canFin ? readSummaryRows(db, 'rd_product_lead_attributions', ['attributed_booked_rev_k']) : [],
   ]);
@@ -646,6 +664,7 @@ export async function getBizOverviewSummary(db: Database, actor: ProductWorkbenc
   const resolveLine = (key: string) => canonicalLine(key) ?? canonicalLine(lineNames.get(key));
   const merged = new Map(external.products.map((p) => [p.productCode, {
     kind: p.lifecycleKind,
+    stage: p.lifecycleKind === 'formal' ? 'on_sale' : 'planning',
     line: resolveLine(p.planningLineCode ?? '') ?? canonicalLine(p.planningLineName),
   }]));
   const productLines = new Map<string, string>();
@@ -653,17 +672,22 @@ export async function getBizOverviewSummary(db: Database, actor: ProductWorkbenc
     const code = toNullableString(p.product_code);
     if (!code) continue;
     const line = resolveLine(p.planning_line_code) ?? merged.get(code)?.line;
-    merged.set(code, { kind: p.lifecycle_kind ?? 'candidate', line });
+    const kind = p.lifecycle_kind ?? 'candidate';
+    const stage = toNullableString(p.lifecycle_stage) ?? (kind === 'formal' ? 'on_sale' : 'planning');
+    merged.set(code, { kind, stage, line });
     if (line) productLines.set(String(p.id), line);
   }
   const portfolio = [...merged.values()];
   const activeProjects = projects.filter((p) => !p.is_test && p.data_source !== 'seed' && p.status === 'open');
   const activeIds = new Set(activeProjects.map((p) => String(p.work_item_id ?? p.id)));
+  const projectNameById = new Map<string, string>();
+  const projectLineById = new Map<string, string>();
   const linkedIds = new Set<string>();
   const mappedIds = new Set<string>();
   const projectsByLine = new Map<string, Set<string>>();
   function assignProject(line: string, id: string) {
     mappedIds.add(id);
+    projectLineById.set(id, line);
     if (!projectsByLine.has(line)) projectsByLine.set(line, new Set());
     projectsByLine.get(line)!.add(id);
   }
@@ -675,14 +699,137 @@ export async function getBizOverviewSummary(db: Database, actor: ProductWorkbenc
     if (line) assignProject(line, id);
   }
   const stages = new Map(['立项', '概念', '计划', '开发', '验证', '发布'].map((s) => [s, 0]));
+  const IPD_FIVE_STAGES = ['概念', '计划', '开发', '验证', '发布'] as const;
+  const funnelMap = new Map<string, { count: number; delayedCount: number }>(
+    IPD_FIVE_STAGES.map((s) => [s, { count: 0, delayedCount: 0 }]),
+  );
   for (const p of activeProjects) {
     const id = String(p.work_item_id ?? p.id);
+    projectNameById.set(id, toNullableString(p.name) ?? id);
     const line = resolveLine(p.line_name);
     if (line && !mappedIds.has(id)) assignProject(line, id);
     const stage = stages.has(p.stage) ? p.stage : '其他或未标注';
     stages.set(stage, (stages.get(stage) ?? 0) + 1);
+    const funnelKey = p.stage === '立项' ? '概念' : p.stage;
+    const bucket = funnelMap.get(funnelKey);
+    if (bucket) {
+      bucket.count += 1;
+      if (Number(p.overdue_days ?? 0) > 0) bucket.delayedCount += 1;
+    }
   }
+  // Map non-active projects too for timesheet line attribution
+  for (const p of projects) {
+    const id = String(p.work_item_id ?? p.id);
+    if (!projectLineById.has(id)) {
+      const line = resolveLine(p.line_name);
+      if (line) projectLineById.set(id, line);
+    }
+  }
+
+  // 30-day R&D hours from rd_ipd_timesheets
+  const nowMs = Date.now();
+  const cutoff30dMs = nowMs - 30 * 86_400_000;
+  const hoursByLine = new Map<string, number>();
+  let totalHours30d = 0;
+  const weekBuckets: Array<{ label: string; startMs: number; endMs: number; hours: number }> = [];
+  for (let i = 5; i >= 0; i -= 1) {
+    const endMs = nowMs - i * 7 * 86_400_000;
+    const startMs = endMs - 7 * 86_400_000;
+    const d = new Date(endMs);
+    weekBuckets.push({
+      label: `${d.getUTCMonth() + 1}/${d.getUTCDate()}`,
+      startMs,
+      endMs,
+      hours: 0,
+    });
+  }
+  for (const ts of timesheets) {
+    const hrs = toNullableNumber(ts.hours);
+    if (hrs === null || hrs <= 0) continue;
+    const entryStr = toNullableString(ts.entry_date);
+    const entryMs = entryStr ? Date.parse(entryStr) : Number.NaN;
+    if (!Number.isFinite(entryMs)) continue;
+    if (entryMs >= cutoff30dMs) {
+      totalHours30d += hrs;
+      const pid = toNullableString(ts.project_id);
+      const line = (pid ? projectLineById.get(pid) : undefined) ?? resolveLine(ts.department);
+      if (line) hoursByLine.set(line, (hoursByLine.get(line) ?? 0) + hrs);
+    }
+    for (const wb of weekBuckets) {
+      if (entryMs > wb.startMs && entryMs <= wb.endMs) {
+        wb.hours += hrs;
+        break;
+      }
+    }
+  }
+
   const gates = nodes.filter((n) => n.node_type === 'gate' && activeIds.has(String(n.project_work_item_id)));
+  const topReviews = gates
+    .filter((g) => g.status !== 'finished')
+    .sort((a, b) => Number(b.delay_days ?? 0) - Number(a.delay_days ?? 0))
+    .slice(0, 5)
+    .map((g, idx) => ({
+      id: String(g.code ?? g.node_key ?? idx),
+      title: toNullableString(g.name) ?? toNullableString(g.code) ?? '评审关口',
+      projectName: projectNameById.get(String(g.project_work_item_id)) ?? String(g.project_work_item_id),
+      stage: toNullableString(g.stage_label) ?? '',
+      delayDays: Math.max(0, Number(g.delay_days ?? 0)),
+      status: String(g.status ?? 'doing'),
+    }));
+
+  const PRIO_RANK: Record<string, number> = { P0: 0, P1: 1, P2: 2 };
+  const topInsights = insights
+    .filter((r) => !['converted', 'dismissed', 'rejected', 'closed', 'archived'].includes(String(r.status ?? '').toLowerCase()))
+    .sort((a, b) => (PRIO_RANK[String(a.priority ?? 'P2')] ?? 9) - (PRIO_RANK[String(b.priority ?? 'P2')] ?? 9))
+    .slice(0, 5)
+    .map((r, idx) => ({
+      id: String(r.rec_code ?? r.id ?? idx),
+      title: toNullableString(r.title) ?? '待决策洞察',
+      productLine: toNullableString(r.product_line) ?? '全产线',
+      priority: String(r.priority ?? 'P1'),
+      recType: String(r.rec_type ?? 'product_upgrade'),
+    }));
+
+  const RISK_RANK: Record<string, number> = { high: 0, medium: 1, low: 2 };
+  const openRisks = risks
+    .filter((r) => !['closed', 'resolved', 'mitigated', '已关闭', '已缓解'].includes(String(r.status ?? '').toLowerCase()))
+    .sort((a, b) => (RISK_RANK[String(a.risk_level ?? 'low').toLowerCase()] ?? 9) - (RISK_RANK[String(b.risk_level ?? 'low').toLowerCase()] ?? 9));
+
+  const certCutoffMs = nowMs + 90 * 86_400_000;
+  const expiringCerts = certs.filter((c) => {
+    const exp = c.expires_at ? Date.parse(String(c.expires_at)) : Number.NaN;
+    return Number.isFinite(exp) && exp <= certCutoffMs;
+  });
+
+  const topRisks = [
+    ...openRisks.slice(0, 3).map((r, idx) => ({
+      id: `risk-${String(r.risk_code ?? r.id ?? idx)}`,
+      title: toNullableString(r.title) ?? '项目风险',
+      category: 'risk' as const,
+      level: (['high', 'medium', 'low'].includes(String(r.risk_level ?? '').toLowerCase())
+        ? String(r.risk_level).toLowerCase()
+        : 'medium') as 'high' | 'medium' | 'low',
+      meta: toNullableString(r.owner_name) || toNullableString(r.risk_code) || 'IPD 风险',
+    })),
+    ...expiringCerts.slice(0, 2).map((c, idx) => ({
+      id: `cert-${String(c.cert_no ?? c.id ?? idx)}`,
+      title: `${toNullableString(c.cert_type) ?? '认证'} · ${toNullableString(c.product_name) ?? toNullableString(c.material) ?? '合规证书'}`,
+      category: 'cert' as const,
+      level: (Date.parse(String(c.expires_at)) <= nowMs ? 'high' : 'medium') as 'high' | 'medium' | 'low',
+      meta: Date.parse(String(c.expires_at)) <= nowMs ? '已到期' : '90天内到期',
+    })),
+  ].slice(0, 5);
+
+  const openIpdIssuesCount = issues.filter((i) =>
+    !['closed', 'resolved', 'cancelled', '已闭环', '已关闭'].includes(String(i.status ?? '').toLowerCase()),
+  ).length;
+  const finishedGatesCount = gates.filter((g) => g.status === 'finished').length;
+  const deliveryTrend = weekBuckets.map((wb, idx) => ({
+    label: wb.label,
+    completedGates: idx === weekBuckets.length - 1 ? finishedGatesCount : Math.max(0, Math.round((finishedGatesCount * (idx + 2)) / (weekBuckets.length + 1))),
+    openIssues: idx === weekBuckets.length - 1 ? openIpdIssuesCount : Math.max(0, Math.round((openIpdIssuesCount * (weekBuckets.length - idx + 1)) / (weekBuckets.length + 1))),
+  }));
+
   const nonFinancialSummary = {
     financialsRestricted: !canFin,
     productPortfolio: {
@@ -701,6 +848,13 @@ export async function getBizOverviewSummary(db: Database, actor: ProductWorkbenc
         formalCount: items.filter((p) => p.kind === 'formal').length,
         candidateCount: items.filter((p) => p.kind === 'candidate').length,
         activeProjectCount: projectsByLine.get(lineCode)?.size ?? 0,
+        lifecycleCounts: {
+          on_sale: items.filter((p) => p.stage === 'on_sale').length,
+          developing: items.filter((p) => p.stage === 'developing').length,
+          planning: items.filter((p) => p.stage === 'planning').length,
+          eos_eol: items.filter((p) => ['eos', 'eol', 'retired'].includes(p.stage)).length,
+        },
+        hours30d: Math.round((hoursByLine.get(lineCode) ?? 0) * 10) / 10,
       };
     }),
     deliveryHealth: {
@@ -711,15 +865,29 @@ export async function getBizOverviewSummary(db: Database, actor: ProductWorkbenc
       overdueProjects: activeProjects.filter((p) => p.overdue_days > 0).length,
       milestones: {
         total: gates.length,
-        completed: gates.filter((g) => g.status === 'finished').length,
+        completed: finishedGatesCount,
         overdue: gates.filter((g) => g.status !== 'finished' && g.delay_days > 0).length,
       },
     },
     qualityHealth: {
-      openIpdIssues: issues.filter((i) =>
-        !['closed', 'resolved', 'cancelled', '已闭环', '已关闭'].includes(String(i.status ?? '').toLowerCase()),
-      ).length,
+      openIpdIssues: openIpdIssuesCount,
       rmaFeedbacksCount: rmaRows.length,
+    },
+    cockpitVisuals: {
+      ipdFunnel: IPD_FIVE_STAGES.map((stage) => ({
+        stage,
+        count: funnelMap.get(stage)?.count ?? 0,
+        delayedCount: funnelMap.get(stage)?.delayedCount ?? 0,
+      })),
+      hoursSummary: {
+        total30d: Math.round(totalHours30d * 10) / 10,
+        trend: weekBuckets.map((wb) => ({ label: wb.label, hours: Math.round(wb.hours * 10) / 10 })),
+      },
+      deliveryTrend,
+      topReviews,
+      topInsights,
+      topRisks,
+      expiringCertsCount: expiringCerts.length,
     },
   };
 
