@@ -1,3 +1,4 @@
+import { echoFields } from '../meegle-writeback/schema';
 import {
   defineCollection,
   type CollectionFieldOptions,
@@ -9,6 +10,7 @@ import { isPostgresDb } from '../sap-plm-service';
 // ==================== Additive Field Specs for Existing Tables ====================
 
 export const RD_PROJECTS_ADDITIVE_FIELDS: CollectionFieldOptions[] = [
+  ...echoFields(),
   {
     type: 'string',
     name: 'source',

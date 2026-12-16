@@ -1,3 +1,6 @@
+import { tagMcpAction } from './meegle-writeback/enqueue';
+import { ensureWritebackSchema } from './meegle-writeback/schema';
+import { writebackActions } from './meegle-writeback/actions';
 import { readSunsetState } from './wave4-readiness/sunset-controls';
 import { computeWorkbenchCapabilities, hasBlueprintReadRole } from '../shared/access-control';
 import { isRefreshRequested, RdReadCache } from './read-cache';
@@ -115,6 +118,7 @@ const BASE_COLLECTIONS = RD_WORKBENCH_COLLECTIONS.filter(
 );
 
 const LOGGED_IN_ACTIONS = [
+  'meegleWritebackStatus', 'meegleWritebackToggle',
   'engineeringCatalog', 'snapshot', 'planningBundle', 'cbbShelf',
   'insightsList', 'insightsCreate', 'insightsUpdate',
   'systemOverview', 'requestRefresh', 'refreshStatus',
@@ -162,6 +166,7 @@ const LOGGED_IN_ACTIONS = [
 ];
 
 const TOKEN_OR_ROLE_ACTIONS = [
+  'meegleWritebackClaim', 'meegleWritebackAck',
   'syncMeegle',
   'syncMeegleWorkItems',
   'syncSapPlm',
@@ -215,6 +220,7 @@ export class PluginRdWorkbenchServer extends Plugin {
       await applyIpdAdditiveSchemaMigration(this.db);
       await applyDrawingPkgAdditiveSchemaMigration(this.db);
       await applyWave2AdditiveSchemaBootstrap(this.db, this.app.log);
+      if (isPostgresDb(this.db)) await ensureWritebackSchema(this.db);
       await ensurePlmScaleIndexes(this.db, this.app.log);
       await ensureRdPmoRoleExists(this.db, this.app.log);
       await seedWorkbenchCollections(this.db, this.app.log);
@@ -248,6 +254,7 @@ export class PluginRdWorkbenchServer extends Plugin {
 
     // 2. Define resourcer resource `rdWorkbench` with all IPD + Planning + PLM + Sync + Hub actions
     const actions: Record<string, ActionHandler> = {
+        ...writebackActions(this.db),
         // ---- RD Snapshot ----
         snapshot: async (ctx, next) => {
           try {
@@ -659,6 +666,7 @@ export class PluginRdWorkbenchServer extends Plugin {
         return guardedHandler(ctx, next);
       };
     }
+    if (Object.hasOwn(actions, 'mcp')) actions.mcp = tagMcpAction(actions.mcp);
     this.app.resourcer.define({ name: 'rdWorkbench', actions });
     this.app.acl.allow('rdWorkbench', [...enabled].filter(name => Object.hasOwn(actions, name)), 'loggedIn');
     this.app.acl.allow('rdWorkbench', [...TOKEN_OR_ROLE_ACTIONS, ...PUBLIC_CALLBACK_ACTIONS], 'public');
