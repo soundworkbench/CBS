@@ -356,7 +356,7 @@ describe('@soundworkbench/plugin-rd Server CJS Runtime', () => {
       await listeners.get('afterStart')?.();
       expect(registry.getSnapshot()).toHaveLength(1);
       const [domain] = registry.getSnapshot();
-      expect(domain).toMatchObject({ id: 'rd', shortName: '研发' });
+      expect(domain).toMatchObject({ id: 'rd', shortName: '产品' });
       expect(domain.requiredRoles).toEqual(['root', 'rd_builder', 'rd_pmo', 'plm_admin', 'doc_control', 'rd_member', 'rd_viewer', 'admin']);
       const bootstrap = (activeRoles: string[]) => ({ domains: registry.getSnapshot().filter(({ requiredRoles }) =>
         !requiredRoles.length || requiredRoles.some((role) => activeRoles.includes(role))) });
@@ -368,10 +368,12 @@ describe('@soundworkbench/plugin-rd Server CJS Runtime', () => {
         expect(bootstrap([role]).domains).toEqual([]);
       }
       expect(bootstrap([]).domains).toEqual([]);
-      await expect(domain.searchAdapter('洞察')).resolves.toEqual([
-        { id: 'rd:insights', label: '洞察', path: '/rd/insights' },
+      await expect(domain.searchAdapter('经营')).resolves.toEqual([
+        { id: 'rd:biz', label: '经营', path: '/rd/biz' },
       ]);
-      await expect(domain.searchAdapter('规划')).resolves.toEqual([]);
+      await expect(domain.searchAdapter('规划')).resolves.toEqual([
+        { id: 'rd:plan', label: '规划', path: '/rd/plan' },
+      ]);
       await expect(domain.searchAdapter('异常监控')).resolves.toEqual([]);
       // Wave 1B: strictly actionable-only inbox (unassigned rd_insight_recommendations excluded)
       await expect(domain.pendingCountAdapter()).resolves.toMatchObject({ count: 0, items: [] });

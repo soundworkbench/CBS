@@ -60,11 +60,12 @@ it('keeps the shell menu visible and the roadmap full width throughout a cold /r
       ? { projects: [], workflows: {}, roadmap: [], today: '2026-01-01' }
       : url.endsWith('planningBundle') ? { lines: [], products: [] } : { summary: { openP0P1: 0 } } } };
   });
-  await preloadRoute('/rd');
+  window.history.replaceState(null, '', '/rd/ipd/projects');
+  await preloadRoute('/rd/ipd/projects');
   const { container } = render(<div className="sw-shell-root sw-shell-inset">
     <aside className="sw-inset-sidebar" data-collapsed="false">
       <div className="sw-portal-dock"><div id="sw-inset-sidebar-slot" data-collapsed="false" /></div>
-      <nav className="sw-sidebar-nav"><button aria-expanded="true">IPD</button></nav>
+      <nav className="sw-sidebar-nav"><button aria-expanded="true">开发</button></nav>
     </aside>
     <RdWorkbenchApp />
   </div>);
@@ -114,7 +115,8 @@ it('preloads the roadmap, renders cached data immediately, then clears it on ret
     : url.endsWith('accessProfileMe') ? { userId: current?.viewerKey, roles, ...computeWorkbenchCapabilities(roles) }
     : { summary: { openP0P1: 0 } },
   } }));
-  await Promise.all([preloadRoute('/rd'), refreshOverview(session.viewer, client), refreshOverview(session.viewer, client)]);
+  window.history.replaceState(null, '', '/rd/ipd/projects');
+  await Promise.all([preloadRoute('/rd/ipd/projects'), refreshOverview(session.viewer, client), refreshOverview(session.viewer, client)]);
   expect(client.request).toHaveBeenCalledTimes(2);
   expect(client.request).toHaveBeenCalledWith(expect.objectContaining({ signal: session.viewer.signal }));
   const first = render(<RdWorkbenchApp />);
@@ -182,7 +184,7 @@ it('localizes transport errors and suppresses cancellations without hiding respo
 });
 
 it('provides four distinct shell icons only at the top level', () => {
-  expect(RD_SHELL_DOMAIN.menus.map(menu => menu.icon)).toEqual(['anomaly', 'ipd', 'gtm', 'plm']);
+  expect(RD_SHELL_DOMAIN.menus.map(menu => menu.icon)).toEqual(['dashboard', 'compass', 'ipd', 'plm']);
   expect(new Set(RD_SHELL_DOMAIN.menus.map(menu => menu.icon)).size).toBe(4);
   for (const menu of RD_SHELL_DOMAIN.menus) {
     expect(menu).not.toHaveProperty('group');

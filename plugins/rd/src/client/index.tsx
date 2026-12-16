@@ -1,4 +1,3 @@
-import { CommandPaletteModal } from './power-ux/CommandPaletteModal';
 import { injectAllWorkbenchApiClients } from './api/injectAllApiClients';
 import { registerRdNavigation, type RdShellRegistry } from '../shared/shell-domain';
 import React from 'react';
@@ -42,10 +41,11 @@ const RdPlanningBlock = deferPanel(() => import('./components/Blocks').then(m =>
 const RdPlmBlock = deferPanel(() => import('./components/Blocks').then(m => m.RdPlmBlock));
 const RdRoadmapBlock = deferPanel(() => import('./components/Blocks').then(m => m.RdRoadmapBlock));
 const RdWorkbenchBlock = deferPanel(() => import('./components/Blocks').then(m => m.RdWorkbenchBlock));
+const CommandPaletteModal = deferPanel(() => import('./power-ux/CommandPaletteModal').then(m => m.CommandPaletteModal));
 
 function WorkbenchPinnedShortcut() {
   return (
-    <Tooltip title="打开SoundWorkbench 研发工作台（IPD + PLM）">
+    <Tooltip title="打开SoundWorkbench 产品工作台">
       <Button
         type="text"
         size="small"
@@ -62,7 +62,7 @@ function WorkbenchPinnedShortcut() {
         }}
       >
         <Layers size={15} strokeWidth={1.75} />
-        <span>研发工作台</span>
+        <span>产品工作台</span>
       </Button>
     </Tooltip>
   );
@@ -71,9 +71,9 @@ function WorkbenchPinnedShortcut() {
 function WorkbenchPluginSettingsPage() {
   return (
     <div style={{ padding: 24, maxWidth: 720 }}>
-      <h2 style={{ marginTop: 0, color: 'var(--cs-brand)' }}>SoundWorkbench 研发工作台（IPD + PLM）</h2>
+      <h2 style={{ marginTop: 0, color: 'var(--cs-brand)' }}>SoundWorkbench 产品工作台</h2>
       <p style={{ color: 'var(--muted-foreground)', lineHeight: 1.6 }}>
-        本插件已注册 8 张原生 NocoBase 数据表（<code>rd_projects</code>、
+        本插件已注册原生 NocoBase 数据表（<code>rd_projects</code>、
         <code>rd_workflow_nodes</code>、<code>rd_refresh_requests</code>、
         <code>rd_plm_parts</code>、<code>rd_plm_bom_rows</code>、<code>rd_plm_ecns</code>、
         <code>rd_plm_cad_files</code>、<code>rd_plm_sap_jobs</code>）及全量{' '}
@@ -88,7 +88,7 @@ function WorkbenchPluginSettingsPage() {
           }
         }}
       >
-        进入SoundWorkbench 研发工作台 →
+        进入SoundWorkbench 产品工作台 →
       </Button>
     </div>
   );
@@ -182,9 +182,9 @@ export class PluginRdWorkbenchClient extends Plugin {
       const blockItems = [
         {
           name: 'rdWorkbenchFull',
-          title: 'SoundWorkbench 研发工作台（完整 6 菜单）',
+          title: 'SoundWorkbench 产品工作台',
           Component: 'BlockItem',
-          schema: createBlockSchema('RdWorkbenchBlock', 'SoundWorkbench 研发工作台'),
+          schema: createBlockSchema('RdWorkbenchBlock', 'SoundWorkbench 产品工作台'),
         },
         {
           name: 'rdRoadmap',
@@ -218,7 +218,7 @@ export class PluginRdWorkbenchClient extends Plugin {
         if (pageAddBlock && typeof pageAddBlock.add === 'function') {
           pageAddBlock.add('swbRdWorkbench', {
             type: 'itemGroup',
-            title: 'SoundWorkbench 研发工作台',
+            title: 'SoundWorkbench 产品工作台',
             children: blockItems,
           });
         } else if (typeof manager.addItem === 'function') {
@@ -247,7 +247,7 @@ export class PluginRdWorkbenchClient extends Plugin {
       const settingsMgr = this.app?.pluginSettingsManager ?? this.pluginSettingsManager;
       if (settingsMgr && typeof settingsMgr.add === 'function') {
         settingsMgr.add('swb-rd-workbench', {
-          title: 'SoundWorkbench 研发工作台（IPD + PLM）',
+          title: 'SoundWorkbench 产品工作台',
           icon: 'AppstoreOutlined',
           Component: WorkbenchPluginSettingsPage,
         });

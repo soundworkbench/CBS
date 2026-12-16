@@ -22,6 +22,14 @@ function response(url: string) {
     case 'planningBundle': return { products: [], lines: [] };
     case 'plmOverview': return { bomSummaries: [bom], totalBomHeaders: 1, defaultSapBom: bom, counters: { totalBomHeaders: 1 } };
     case 'plmBom': return { bom: { ...bom, rows }, rows, diffSummary: { ...bom, counts: { total: 1, same: 1 }, rows } };
+    case 'bizOverviewSummary': return {
+      financialsRestricted: true,
+      productPortfolio: { governedProductsTotal: 1, formalCount: 1, candidateCount: 0, authoritativeLinesCount: 1, authoritativeModelsCount: 1 },
+      deliveryHealth: { activeProjectsTotal: 1, explicitlyLinkedProjects: 1, unlinkedProjects: 0 },
+      qualityHealth: { openIpdIssues: 0, rmaFeedbacksCount: 0 },
+    };
+    case 'dataGapRegistryList': return { items: [], total: 0, summary: { connected: 0, pending_verify: 0, not_connected: 0 }, financialsRestricted: true };
+    case 'productCatalogList': return { items: [], total: 0, productLines: [], ontologyAvailable: false, planningAvailable: false, unlinkedProjects: [], financialsRestricted: true };
     default: return { items: [], total: 0, summary: { openP0P1: 0 } };
   }
 }
@@ -82,16 +90,25 @@ function makeHost() {
   } };
 }
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
-it.each(['list', 'bom'])('mounts the compiled %s route with a cold AMD cache', async route => {
+it.each(['overview', 'list', 'bom'])('mounts the compiled %s route with a cold AMD cache', async route => {
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
   vi.stubGlobal('fetch', vi.fn(async (url: string) => Response.json({ data: response(String(url).split('?')[0]!) })));
   vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
-  window.history.replaceState(null, '', route === 'bom' ? '/rd/plm?oidc_complete=1#plm/bom?productId=A' : '/rd?oidc_complete=1');
+  window.history.replaceState(
+    null,
+    '',
+    route === 'bom'
+      ? '/rd/plm?oidc_complete=1#plm/bom?productId=A'
+      : route === 'list'
+        ? '/rd/ipd/projects?oidc_complete=1'
+        : '/rd?oidc_complete=1',
+  );
   const { App, log } = makeHost();
   const { container } = render(<App />);
   await waitFor(() => {
     if (route === 'bom') expect(container.textContent).toContain('CHILD-A');
-    else expect(container.querySelector('[data-ptab="list"][data-state="active"]')).toBeTruthy();
+    else if (route === 'list') expect(container.querySelector('[data-ptab="list"][data-state="active"]')).toBeTruthy();
+    else expect(container.querySelector('[data-testid="rd-biz-overview-view"]')).toBeTruthy();
   }).catch(error => {
     console.log('RD_ROUTE_INCOMPLETE', route);
     log();
@@ -99,8 +116,9 @@ it.each(['list', 'bom'])('mounts the compiled %s route with a cold AMD cache', a
   });
   const files = log();
   expect(files.join()).not.toMatch(/export-bom-csv|\/(?:viewer|core|renderer|addons)\.js|drawer|project-gantt|editor|drawing-diff|timesheet-view/);
-  if (route === 'list') {
+  if (route === 'overview') {
     expect(files.sort()).toEqual([...meta.initial].sort());
+  } else if (route === 'list') {
     await act(async () => { fireEvent.mouseDown(container.querySelector('[data-ptab="gantt"]')!, {button:0}); });
     expect(log().some(file => file.includes('project-gantt'))).toBe(true);
   } else {

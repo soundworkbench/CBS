@@ -1,10 +1,19 @@
 import type { GtmSubTab } from '../../shared/gtm';
 import type { WorkbenchCapabilities } from '../../shared/access-control';
-import { RD_MENU_LABELS, RD_SHELL_DOMAIN, rdSettingsNavigation } from '../../shared/shell-domain';
+import { RD_SHELL_DOMAIN, rdSettingsNavigation } from '../../shared/shell-domain';
 import type { PlmTabKey } from '../plm/usePlmWorkspaceState';
 import type { InsightsSubTab } from './insightNavigation';
 
 export type NavKey =
+  | 'biz-overview'
+  | 'biz-products'
+  | 'biz-growth'
+  | 'plan-roadmap'
+  | 'plan-business-case'
+  | 'plan-portfolio'
+  | 'eng-prototypes'
+  | 'eng-certs'
+  | 'eng-reuse'
   | 'workbox'
   | 'insights'
   | 'projects'
@@ -36,25 +45,20 @@ export interface NavItem {
   label: string;
 }
 
-export type NavGroupKey = keyof typeof RD_MENU_LABELS;
+export type NavGroupKey = (typeof RD_SHELL_DOMAIN.menus)[number]['key'];
 
-function entries<T extends Record<string, string>>(labels: T) {
-  return Object.entries(labels) as [keyof T & string, string][];
+function toNavItem(child: { readonly key: string; readonly label: string }): NavItem {
+  if (child.key.startsWith('plm-')) {
+    const tab = child.key.slice(4) as PlmTabKey;
+    return { id: `plm:${tab}`, navKey: 'plm', plmTab: tab, label: child.label };
+  }
+  return { id: child.key, navKey: child.key as NavKey, label: child.label };
 }
-
-const items: Record<NavGroupKey, NavItem[]> = {
-  insights: [],
-  ipd: entries(RD_MENU_LABELS.ipd).map(([id, label]) => ({ id, navKey: id, label })),
-  gtm: entries(RD_MENU_LABELS.gtm).map(([id, label]) => ({ id, navKey: 'gtm', gtmSubTab: id, label })),
-  plm: entries(RD_MENU_LABELS.plm).map(([tab, label]) => ({
-    id: `plm:${tab}`, navKey: 'plm', plmTab: tab, label,
-  })),
-};
 
 export const NAV_GROUPS = RD_SHELL_DOMAIN.menus.map((menu) => ({
   ...menu,
   defaultCollapsed: 'defaultCollapsed' in menu ? menu.defaultCollapsed : undefined,
-  items: items[menu.key],
+  items: menu.children.map(toNavItem),
 }));
 
 export function governanceItems({

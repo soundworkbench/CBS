@@ -68,37 +68,50 @@ afterEach(() => {
 });
 
 describe('Wave 2B: Navigation IA, Governance Migration & 8 Two-Char IPD Modules', () => {
-  it('enforces standalone 洞察 leaf, 8 two-char IPD menus in fixed order, GTM/PLM defaultCollapsed, and 退场指挥/催办规则 in settings', () => {
+  it('enforces 4-group Product Workbench navigation (biz/plan expanded, dev/eng defaultCollapsed) and governance settings', () => {
     expect(RD_SHELL_DOMAIN.menus).toHaveLength(4);
     expect(RD_SHELL_DOMAIN.menus.map((m) => [m.key, m.label])).toEqual([
-      ['insights', '洞察'],
-      ['ipd', 'IPD'],
-      ['gtm', 'GTM'],
-      ['plm', 'PLM'],
+      ['biz', '经营'],
+      ['plan', '规划'],
+      ['dev', '开发'],
+      ['eng', '工程'],
     ]);
-    // 洞察 is a standalone leaf without children
-    expect(RD_SHELL_DOMAIN.menus[0]).toMatchObject({ key: 'insights', label: '洞察', path: '/rd/insights' });
-    expect('children' in RD_SHELL_DOMAIN.menus[0]!).toBe(false);
+    const [bizMenu, planMenu, devMenu, engMenu] = RD_SHELL_DOMAIN.menus;
+    expect('defaultCollapsed' in bizMenu!).toBe(false);
+    expect('defaultCollapsed' in planMenu!).toBe(false);
+    expect(devMenu!.defaultCollapsed).toBe(true);
+    expect(engMenu!.defaultCollapsed).toBe(true);
 
-    // IPD has exact 8 two-char menus in fixed order, expanded by default
-    const ipdMenu = RD_SHELL_DOMAIN.menus[1]!;
-    expect('defaultCollapsed' in ipdMenu).toBe(false);
-    expect('children' in ipdMenu ? ipdMenu.children.map((c) => [c.key, c.label, c.path]) : []).toEqual([
+    expect(bizMenu!.children.map((c) => [c.key, c.label, c.path])).toEqual([
+      ['biz-overview', '总览', '/rd/biz/overview'],
+      ['biz-products', '产品', '/rd/biz/products'],
+      ['biz-growth', '增长', '/rd/biz/growth'],
+    ]);
+    expect(planMenu!.children.map((c) => [c.key, c.label, c.path])).toEqual([
+      ['insights', '洞察', '/rd/insights'],
+      ['plan-roadmap', '产品路标', '/rd/plan/roadmap'],
+      ['requirements', '需求', '/rd/ipd/requirements'],
+      ['plan-business-case', '商业论证', '/rd/plan/business-case'],
+      ['plan-portfolio', '投资组合', '/rd/plan/portfolio'],
+    ]);
+    expect(devMenu!.children.map((c) => [c.key, c.label, c.path])).toEqual([
       ['projects', '项目', '/rd/ipd/projects'],
       ['tasks', '任务', '/rd/ipd/tasks'],
-      ['requirements', '需求', '/rd/ipd/requirements'],
       ['risks', '风险', '/rd/ipd/risks'],
       ['issues', '问题', '/rd/ipd/issues'],
-      ['timesheet', '工时', '/rd/ipd/timesheet'],
-      ['schedule', '排期', '/rd/ipd/schedule'],
       ['reviews', '评审', '/rd/ipd/reviews'],
+      ['schedule', '排期', '/rd/ipd/schedule'],
+      ['timesheet', '工时', '/rd/ipd/timesheet'],
     ]);
-
-    // GTM and PLM defaultCollapsed = true
-    const gtmMenu = RD_SHELL_DOMAIN.menus[2]!;
-    const plmMenu = RD_SHELL_DOMAIN.menus[3]!;
-    expect('defaultCollapsed' in gtmMenu && gtmMenu.defaultCollapsed).toBe(true);
-    expect('defaultCollapsed' in plmMenu && plmMenu.defaultCollapsed).toBe(true);
+    expect(engMenu!.children.map((c) => [c.key, c.label, c.path])).toEqual([
+      ['plm-parts', '物料', '/rd/plm/parts'],
+      ['plm-bom', 'BOM', '/rd/plm/bom'],
+      ['plm-cad', '图档', '/rd/plm/cad'],
+      ['plm-ecn', '变更', '/rd/plm/ecn'],
+      ['eng-prototypes', '样机', '/rd/eng/prototypes'],
+      ['eng-certs', '认证', '/rd/eng/certs'],
+      ['eng-reuse', '复用', '/rd/eng/reuse'],
+    ]);
 
     // 退场指挥 & 催办规则 in settings with exact governance roles
     expect(RD_SHELL_DOMAIN.settings.map((s) => [s.key, s.label, s.path])).toEqual([
@@ -118,6 +131,8 @@ describe('Wave 2B: Navigation IA, Governance Migration & 8 Two-Char IPD Modules'
     expect(legacyRdTarget('/rd/insights/issues')).toBe('/rd/insights?tab=issues');
     expect(legacyRdTarget('/rd/insights/recommendations')).toBe('/rd/insights');
     expect(legacyRdTarget('/rd/insights/intel')).toBe('/rd/insights');
+    expect(legacyRdTarget('/rd/gtm')).toBe('/rd/biz/growth');
+    expect(legacyRdTarget('/rd/gtm/gtm-launch')).toBe('/rd/biz/growth?tab=launch');
     expect(readInitialRoute(undefined, { pathname: '/rd/insights/intel', hash: '' }).nav).toBe('insights');
   });
 
@@ -253,7 +268,7 @@ describe('Wave 2B: Navigation IA, Governance Migration & 8 Two-Char IPD Modules'
       await act(async () => {
         fireEvent.click(returnBtn);
       });
-      expect(window.location.pathname).toBe('/rd/ipd/projects');
+      expect(window.location.pathname).toBe('/rd/biz/overview');
       unmount();
     }
   });
@@ -694,10 +709,10 @@ describe('Wave 2B: Navigation IA, Governance Migration & 8 Two-Char IPD Modules'
     expect(container.textContent).toContain('原理图与 EBOM 基线冻结');
   });
 
-  it('enforces pure Chinese 6 stages, 5 tabs, and semantic step merging in projectDetailModel', () => {
+  it('enforces pure Chinese 6 stages, 8 tabs, and semantic step merging in projectDetailModel', () => {
     expect(PROJECT_DETAIL_STAGES.map((s) => s.label)).toEqual(['概念', '计划', '开发', '验证', '试产', '发布']);
     expect(PROJECT_DETAIL_STAGES.every((s) => !/[A-Z0-9]/.test(s.label))).toBe(true);
-    expect(PROJECT_DETAIL_TABS.map((t) => t.label)).toEqual(['流程评审', '研发任务', '问题缺陷', '物料图档', '人工工时']);
+    expect(PROJECT_DETAIL_TABS.map((t) => t.label)).toEqual(['概览', '需求', '任务', '风险', '问题', '评审', '工时', 'BOM']);
 
     const makeNode = (k: string, bd: WorkflowBand, g = 0): WorkflowNode => ({
       k, n: `节点-${k}`, pk: '', st: '开发', bd, s: 'doing', g, t: '', rl: '工程师', ow: [],

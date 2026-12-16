@@ -17,11 +17,25 @@ import type {
   WaistSelection,
 } from '../lib/ipd';
 import type { PlmTabKey } from '../plm/PlmView';
+import type { PlmDrawerPayload } from '../plm/PlmDetailContent';
+import type { ProductDetailTabKey } from '../product-hub/ProductDetailPage';
+import type { EngPrototypesTabKey } from '../engineering-ext/EngPrototypesView';
+import type { EngCertsTabKey } from '../engineering-ext/EngCertsView';
+import type { EngReuseTabKey } from '../engineering-ext/EngReuseView';
 import { VALID_NAVS, type WorkbenchCurrentUser } from './useWorkbenchRouter';
 import type { ProjectsListFilterState } from './ProjectsView';
 import type { NavKey } from './Sidebar';
 import { deferPanel } from '../deferPanel';
 
+const BizOverviewView = deferPanel(() => import('../product-cockpit/productCockpitBundle').then(m => m.BizOverviewView));
+const ProductsDirectoryView = deferPanel(() => import('../product-hub/productHubBundle').then(m => m.ProductsDirectoryView));
+const ProductDetailPage = deferPanel(() => import('../product-hub/productHubBundle').then(m => m.ProductDetailPage));
+const PlanRoadmapView = deferPanel(() => import('../product-hub/productHubBundle').then(m => m.PlanRoadmapView));
+const PlanBusinessCaseView = deferPanel(() => import('../product-hub/productHubBundle').then(m => m.PlanBusinessCaseView));
+const PlanPortfolioView = deferPanel(() => import('../product-hub/productHubBundle').then(m => m.PlanPortfolioView));
+const EngPrototypesView = deferPanel(() => import('../engineering-ext/engineeringExtBundle').then(m => m.EngPrototypesView));
+const EngCertsView = deferPanel(() => import('../engineering-ext/engineeringExtBundle').then(m => m.EngCertsView));
+const EngReuseView = deferPanel(() => import('../engineering-ext/engineeringExtBundle').then(m => m.EngReuseView));
 const TasksWbsView = deferPanel(() => import('../ipd-ops/index').then(m => m.TasksWbsView));
 const TimesheetView = deferPanel(() => import('../ipd-ops/index').then(m => m.TimesheetView));
 const UnifiedIssuesView = deferPanel(() => import('../ipd-ops/index').then(m => m.UnifiedIssuesView));
@@ -36,6 +50,14 @@ const ProjectsView = deferPanel(() => import('./ProjectsView').then(m => m.Proje
 const TechTreeView = deferPanel(() => import('./TechTreeView').then(m => m.TechTreeView));
 
 export const mainPanels = {
+  'biz-overview': BizOverviewView,
+  'biz-products': ProductsDirectoryView,
+  'plan-roadmap': PlanRoadmapView,
+  'plan-business-case': PlanBusinessCaseView,
+  'plan-portfolio': PlanPortfolioView,
+  'eng-prototypes': EngPrototypesView,
+  'eng-certs': EngCertsView,
+  'eng-reuse': EngReuseView,
   tasks: TasksWbsView,
   requirements: RequirementsView,
   risks: RisksView,
@@ -170,6 +192,17 @@ export interface WorkbenchMainContentProps {
   onOpenCreateProject?: () => void;
   // IPD Ops
   canWrite?: boolean;
+  canViewBusinessFinancials?: boolean;
+  productDetailId?: string;
+  routeQuery?: Record<string, string>;
+  onNavigateProduct?: (productId: string | number, tab?: string) => void;
+  onCloseProductDetail?: () => void;
+  onNavigateGrowth?: (productId?: string | number, tab?: string) => void;
+  onOpenProject?: (workItemId: string) => void;
+  onNavigatePath?: (path: string) => void;
+  onNavigateToPlm?: (target: { productId?: string; tab?: PlmTabKey | string; subTab?: string }) => void;
+  onOpenPlmDrawer?: (payload: PlmDrawerPayload | null, immediate?: boolean) => void;
+  onToast?: (msg: string) => void;
   ipdOpsProjectId: string;
   ipdOpsProjectOptions: Array<{ projectId: string; projectName: string }>;
   currentUser: WorkbenchCurrentUser | null;
@@ -192,7 +225,7 @@ export function WorkbenchMainContent(props: WorkbenchMainContentProps) {
   // Direct links have no prior shell hover. Start the panel alongside its
   // snapshot so a cold entry does not wait for a second Suspense round trip.
   React.useLayoutEffect(() => {
-    if (nav === 'projects' || nav === 'flow') {
+    if (nav === 'projects' || nav === 'flow' || nav === 'biz-overview') {
       void mainPanels[nav].preload().catch(() => {});
     }
   }, [nav]);
@@ -234,6 +267,127 @@ function renderPanel(props: WorkbenchMainContentProps) {
     ttSel,
     onSelectTechNode,
   } = props;
+
+  if (nav === 'biz-overview') {
+    return (
+      <BizOverviewView
+        canViewBusinessFinancials={props.canViewBusinessFinancials === true}
+        canWrite={props.canWrite}
+        onNavigateProduct={(id) => props.onNavigateProduct?.(id)}
+        onNavigateGrowth={props.onNavigateGrowth}
+        onNavigatePath={props.onNavigatePath}
+      />
+    );
+  }
+
+  if (nav === 'biz-products') {
+    if (props.productDetailId) {
+      return (
+        <ProductDetailPage
+          key={props.productDetailId}
+          productId={props.productDetailId}
+          apiClient={apiClient}
+          initialTab={props.routeQuery?.tab as ProductDetailTabKey | undefined}
+          canWrite={props.canWrite}
+          canViewBusinessFinancials={props.canViewBusinessFinancials === true}
+          onBack={() => props.onCloseProductDetail?.()}
+          onOpenProject={props.onOpenProject}
+          onNavigatePlmBom={(target) =>
+            props.onNavigateToPlm?.({
+              tab: 'bom',
+              productId: target.material ?? target.bomKey ?? undefined,
+            })
+          }
+          onNavigateGrowth={(pid, section) => props.onNavigateGrowth?.(pid, section)}
+          onToast={props.onToast}
+        />
+      );
+    }
+    return (
+      <ProductsDirectoryView
+        apiClient={apiClient}
+        canWrite={props.canWrite}
+        onOpenProduct={(id) => props.onNavigateProduct?.(id)}
+        onOpenProject={props.onOpenProject}
+        onToast={props.onToast}
+      />
+    );
+  }
+
+  if (nav === 'plan-roadmap') {
+    return (
+      <PlanRoadmapView
+        apiClient={apiClient}
+        onOpenProduct={(id) => props.onNavigateProduct?.(id)}
+        onToast={props.onToast}
+      />
+    );
+  }
+
+  if (nav === 'plan-business-case') {
+    return (
+      <PlanBusinessCaseView
+        apiClient={apiClient}
+        canViewBusinessFinancials={props.canViewBusinessFinancials === true}
+        onToast={props.onToast}
+      />
+    );
+  }
+
+  if (nav === 'plan-portfolio') {
+    return (
+      <PlanPortfolioView
+        apiClient={apiClient}
+        canViewBusinessFinancials={props.canViewBusinessFinancials === true}
+        onOpenProduct={(id) => props.onNavigateProduct?.(id)}
+      />
+    );
+  }
+
+  if (nav === 'eng-prototypes') {
+    return (
+      <EngPrototypesView
+        apiClient={apiClient}
+        initialTab={props.routeQuery?.tab as EngPrototypesTabKey | undefined}
+        defaultProductSapCode={props.routeQuery?.productId}
+        projectOptions={ipdOpsProjectOptions.map(({ projectId, projectName }, idx) => ({
+          id: Number.isFinite(Number(projectId)) ? Number(projectId) : idx + 1,
+          work_item_id: projectId,
+          name: projectName,
+        }))}
+        onToast={props.onToast}
+      />
+    );
+  }
+
+  if (nav === 'eng-certs') {
+    return (
+      <EngCertsView
+        apiClient={apiClient}
+        readOnly={props.canWrite === false}
+        initialTab={props.routeQuery?.tab as EngCertsTabKey | undefined}
+        defaultMaterial={props.routeQuery?.productId}
+        initialRequirementNo={props.routeQuery?.reqNo}
+        onOpenDrawer={(payload) => props.onOpenPlmDrawer?.(payload)}
+        onNavigateToPlm={props.onNavigateToPlm}
+        onToast={props.onToast}
+      />
+    );
+  }
+
+  if (nav === 'eng-reuse') {
+    return (
+      <EngReuseView
+        apiClient={apiClient}
+        initialTab={props.routeQuery?.tab as EngReuseTabKey | undefined}
+        initialProductSapCode={props.routeQuery?.productId}
+        onOpenDrawer={props.onOpenPlmDrawer}
+        onJumpToBom={(sap) => props.onNavigateToPlm?.({ tab: 'bom', productId: sap })}
+        onNavigateToPlm={props.onNavigateToPlm}
+        onToast={props.onToast}
+      />
+    );
+  }
 
   if (nav === 'workbox') {
     return (

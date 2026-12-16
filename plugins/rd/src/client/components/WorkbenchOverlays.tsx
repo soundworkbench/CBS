@@ -1,5 +1,4 @@
 import { Toaster } from '@soundworkbench/workbench-kit/patterns';
-import { CommandPaletteModal } from '../power-ux/CommandPaletteModal';
 import React from 'react';
 import type { APIClientLike } from '@nocobase/client';
 import type { CommandSearchItem } from '../../shared/power-ux/index';
@@ -11,6 +10,7 @@ import { deferPanel } from '../deferPanel';
 const WorkbenchSheet = deferPanel(() => import('./WorkbenchDrawers').then(m => m.WorkbenchSheet));
 const CreateProjectWizard = deferPanel(() => import('../ipd/index').then(m => m.CreateProjectWizard));
 const ProjectSheet = deferPanel(() => import('./FlowDomainContainer').then(m => m.ProjectSheet));
+const CommandPaletteModal = deferPanel(() => import('../power-ux/CommandPaletteModal').then(m => m.CommandPaletteModal));
 
 export interface WorkbenchOverlaysProps {
   nav: NavKey;
@@ -54,10 +54,26 @@ export function WorkbenchOverlays({
   const showSheet = sheet.type !== 'none' && sheet.type !== 'roadmap';
   const [sheetMounted, setSheetMounted] = React.useState(false);
   const [wizardMounted, setWizardMounted] = React.useState(false);
+  const [paletteMounted, setPaletteMounted] = React.useState(false);
   React.useEffect(() => {
     if (showSheet) setSheetMounted(true);
     if (createWizardOpen) setWizardMounted(true);
-  }, [createWizardOpen, showSheet]);
+    if (commandPaletteOpen) setPaletteMounted(true);
+  }, [createWizardOpen, showSheet, commandPaletteOpen]);
+  React.useEffect(() => {
+    if (!enableCommandPalette) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.isComposing || (event as unknown as { keyCode?: number }).keyCode === 229 || typeof event.key !== 'string') {
+        return;
+      }
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        onCommandPaletteOpenChange(!commandPaletteOpen);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [enableCommandPalette, commandPaletteOpen, onCommandPaletteOpenChange]);
   return (
     <>
       {(showSheet || sheetMounted) && <WorkbenchSheet args={sheetArgs}
@@ -76,9 +92,10 @@ export function WorkbenchOverlays({
           onClose={onRequestCloseSheet} onScheduled={sheetArgs.onScheduled} onDataChanged={onFlowDataChanged} onToast={onToast} />
       )}
 
-      {enableCommandPalette && (
+      {enableCommandPalette && (paletteMounted || commandPaletteOpen) && (
         <CommandPaletteModal
           open={commandPaletteOpen}
+          enableGlobalShortcut={false}
           onOpenChange={onCommandPaletteOpenChange}
           onSelectItem={onSelectCommandItem}
         />

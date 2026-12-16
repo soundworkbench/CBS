@@ -72,7 +72,7 @@ export function LegacyNavigation({
   const { capabilities, roles } = useWorkbenchCapabilities();
   const activeTabs: Partial<Record<NavKey, string>> = {
     plm: `plm:${activePlmTab}`,
-    gtm: activeGtmSubTab,
+    gtm: 'biz-growth',
     insights: 'insights',
   };
   const activeNavId = activeTabs[activeNav] ?? activeNav;
@@ -143,6 +143,7 @@ export function LegacyNavigation({
   }
 
   function renderItem(item: NavItem, Icon?: LucideIcon) {
+    const showInsightsBadge = item.id === 'insights' && insightsBadgeCount > 0;
     return (
       <li key={item.id}>
         <button
@@ -152,12 +153,15 @@ export function LegacyNavigation({
           data-nav-id={item.id}
           data-plm-tab={item.plmTab}
           aria-current={item.id === activeNavId ? 'page' : undefined}
-          aria-label={item.label}
+          aria-label={showInsightsBadge ? `${item.label}，待处理建议 ${insightsBadgeCount} 项` : item.label}
           title={item.label}
           onClick={() => select(item)}
         >
           {Icon && <Icon size={16} aria-hidden="true" />}
           <span className="rd-nav-label">{item.label}</span>
+          {showInsightsBadge && (
+            <span className="rd-nav-count" data-insights-badge="true" aria-hidden="true">{insightsBadgeCount}</span>
+          )}
         </button>
       </li>
     );
@@ -172,37 +176,12 @@ export function LegacyNavigation({
           {NAV_GROUPS.map((group) => {
             const id = `${idPrefix}-${group.key}`;
             const Icon = resolveWorkbenchNavIcon(group.icon, group.key);
-            if (group.items.length === 0) {
-              const isLeafActive = activeNav === group.key;
-              return (
-                <li key={group.key}>
-                  <button
-                    type="button"
-                    className="rd-nav-item ops-nav-btn"
-                    data-nav={group.key}
-                    data-nav-id={group.key}
-                    aria-current={isLeafActive ? 'page' : undefined}
-                    aria-label={group.key === 'insights' && insightsBadgeCount > 0
-                      ? `${group.label}，待处理建议 ${insightsBadgeCount} 项` : group.label}
-                    title={group.label}
-                    onClick={() => select({ id: group.key, navKey: group.key as NavKey, label: group.label })}
-                  >
-                    <Icon size={16} aria-hidden="true" />
-                    <span className="rd-nav-label">{group.label}</span>
-                    {group.key === 'insights' && insightsBadgeCount > 0 && (
-                      <span className="rd-nav-count" data-insights-badge="true" aria-hidden="true">{insightsBadgeCount}</span>
-                    )}
-                  </button>
-                </li>
-              );
-            }
             const isOpen = collapsed ? flyout?.group === group.key : expanded.has(group.key);
             return (
               <li key={group.key}>
                 <button type="button" className="rd-nav-item rd-nav-toggle" data-nav-group={group.key}
                   data-active={activeGroup === group.key} aria-expanded={isOpen} aria-controls={id}
-                  aria-label={group.key === 'insights' && insightsBadgeCount > 0
-                    ? `${group.label}，待整改 P0/P1 共 ${insightsBadgeCount} 项` : group.label}
+                  aria-label={group.label}
                   title={group.label}
                   onKeyDown={(event) => {
                     if (event.key === 'Escape' && flyout?.group === group.key) {
@@ -229,9 +208,6 @@ export function LegacyNavigation({
                   }}>
                   <Icon size={16} aria-hidden="true" />
                   <span className="rd-nav-label">{group.label}</span>
-                  {group.key === 'insights' && insightsBadgeCount > 0 && (
-                    <span className="rd-nav-count" data-insights-badge="true" aria-hidden="true">{insightsBadgeCount}</span>
-                  )}
                   <ChevronRight className="rd-nav-chevron" size={14} aria-hidden="true" />
                 </button>
                 <ul id={id} className={collapsed ? 'rd-nav-flyout' : 'rd-nav-sublist'} hidden={!isOpen}
@@ -268,11 +244,11 @@ export function LegacyNavigation({
   return (
     <section className="ops-sidebar" data-in-shell={inShell || undefined} aria-label="主导航">
       <div className="ops-sidebar-head">
-        {inShell ? <span className="ops-sidebar-domain">研发</span> : (
-          <a className="ops-logo" href="#projects" id="brandHome" aria-label="研发工作台" title="研发工作台"
+        {inShell ? <span className="ops-sidebar-domain">产品</span> : (
+          <a className="ops-logo" href="#biz-overview" id="brandHome" aria-label="产品工作台" title="产品工作台"
             onClick={(event) => { event.preventDefault(); onBrandHome(); }}>
             <WorkbenchBrandMark />
-            <span className="ops-logo-title">研发工作台</span>
+            <span className="ops-logo-title">产品工作台</span>
           </a>
         )}
         <button type="button" className="ops-icon-btn ops-side-toggle" id="btnToggleSide"
