@@ -1,3 +1,4 @@
+import { PGlite } from '@electric-sql/pglite';
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('@nocobase/database', () => ({
@@ -17,14 +18,17 @@ import {
   IPD_OPS_COLLECTIONS,
   listIpdIssues,
   listIpdTasks,
+  listIpdTimesheetDepartments,
   listIpdTimesheets,
   MAX_WBS_DEPTH,
+  scanWorkItemsSyncPii,
   summarizeIpdTimesheets,
   transitionIpdIssue,
   updateIpdIssue,
   updateIpdTask,
   updateIpdTimesheet,
 } from '../src/server/ipd-ops/index';
+import { CACHED_READ_ACTION_SPECS, RdReadCache } from '../src/server/read-cache';
 import type { WorkbenchActor } from '../src/server/auth-helpers';
 
 function matchesWhere(row: Record<string, any>, where?: Record<string, any>): boolean {
@@ -589,4 +593,277 @@ describe('NocoBase Resourcer Actions (createIpdOpsActions)', () => {
     expect(errCtx.status).toBe(500);
     expect(errCtx.body.message).not.toContain('secret_pg_table');
   });
+
+  it('ipdTimesheetDepartmentsList rejects anonymous/guest (401), aggregates zero-PII org/profile/history departments, and caches user-scoped in RdReadCache ipd namespace', async () => {
+    const synthPhoneA = ['138', '0013', '8000'].join('');
+    const synthPhoneB = ['138', '1234', '5678'].join('');
+    const synthPhoneC = ['139', '1234', '5678'].join('');
+    const db = createMockDb();
+    const extraCols = new Map<string, Array<Record<string, any>>>();
+    extraCols.set('ont_entities', [
+      {
+        entity_id: 'org-center-1',
+        entity_type: 'organization',
+        canonical_code: 'RD_CENTER',
+        display_name: '研发中心',
+        status: 'active',
+        expired_at: null,
+        attrs_json: {},
+      },
+      {
+        entity_id: 'dept-hw-1',
+        entity_type: 'department',
+        canonical_code: 'DEPT_HW',
+        display_name: '硬件工程部',
+        status: 'active',
+        expired_at: null,
+        attrs_json: { parent_code: 'RD_CENTER' },
+      },
+      {
+        entity_id: 'dept-sw-1',
+        entity_type: 'org_unit',
+        canonical_code: 'DEPT_SW',
+        display_name: '软件平台部',
+        status: 'active',
+        expired_at: null,
+        attrs_json: { parent_name: '研发中心' },
+      },
+      {
+        entity_id: 'dept-pii-leak',
+        entity_type: 'department',
+        canonical_code: 'BAD_PII',
+        display_name: `engineer@example.com ${synthPhoneA}`,
+        status: 'active',
+        expired_at: null,
+        attrs_json: {},
+      },
+      {
+        entity_id: 'dept-archived',
+        entity_type: 'department',
+        canonical_code: 'DEPT_OLD',
+        display_name: '已归档部门',
+        status: 'archived',
+        expired_at: null,
+        attrs_json: {},
+      },
+    ]);
+    extraCols.set('users', [
+      {
+        id: 'user-hw-01',
+        department: '硬件工程部',
+        email: 'hw@example.com',
+        phone: synthPhoneB,
+      },
+      {
+        id: 'user-sw-02',
+        department: '嵌入式固件组',
+        email: 'sw@example.com',
+        phone: synthPhoneC,
+      },
+    ]);
+    const baseGetCollection = db.getCollection.bind(db);
+    db.getCollection = (name: string) => {
+      if (extraCols.has(name)) {
+        return {
+          name,
+          model: {
+            async findAll() {
+              return extraCols.get(name)!.map((r) => ({ ...r, toJSON: () => structuredClone(r) }));
+            },
+          },
+        };
+      }
+      return baseGetCollection(name);
+    };
+
+    // Historical free-text department + duplicate of ontology department
+    await createIpdTimesheet(
+      db,
+      {
+        entryDate: '2026-12-08',
+        projectId: 'PRJ-A',
+        projectName: '声学平台 A',
+        department: '老声学实验室(历史)',
+        workType: 'design',
+        hours: 4,
+        summary: '历史部门测试',
+      },
+      HW_ACTOR,
+    );
+    await createIpdTimesheet(
+      db,
+      {
+        entryDate: '2026-12-09',
+        projectId: 'PRJ-A',
+        projectName: '声学平台 A',
+        department: '硬件工程部',
+        workType: 'design',
+        hours: 4,
+        summary: '重复部门去重验证',
+      },
+      HW_ACTOR,
+    );
+
+    const actions = createIpdOpsActions(db);
+    const noop = async () => {};
+
+    // 1. Anonymous & guest -> 401 UNAUTHORIZED
+    const anonCtx = makeCtx({});
+    await actions.ipdTimesheetDepartmentsList!(anonCtx, noop);
+    expect(anonCtx.status).toBe(401);
+    expect(anonCtx.body.code).toBe('UNAUTHORIZED');
+
+    await expect(
+      listIpdTimesheetDepartments(db, { userId: 'guest', name: 'Guest' }),
+    ).rejects.toMatchObject({ status: 401, code: 'UNAUTHORIZED' });
+
+    // 2. Authenticated HW user gets deduplicated zero-PII list + matched defaultDepartment
+    const hwCtx = makeCtx({ userId: HW_ACTOR.userId!, roles: ['rd_member'] });
+    await actions.ipdTimesheetDepartmentsList!(hwCtx, noop);
+    expect(hwCtx.status).toBe(200);
+    const hwPayload = hwCtx.body.data;
+    expect(hwPayload.defaultDepartment).toBe('硬件工程部');
+    const names = hwPayload.departments.map((d: any) => d.name);
+    expect(names).toContain('硬件工程部');
+    expect(names).toContain('软件平台部');
+    expect(names).toContain('嵌入式固件组');
+    expect(names).toContain('老声学实验室(历史)');
+    expect(names).not.toContain('已归档部门');
+    expect(names.filter((n: string) => n === '硬件工程部')).toHaveLength(1);
+    const hwDept = hwPayload.departments.find((d: any) => d.name === '硬件工程部');
+    expect(hwDept).toMatchObject({ code: 'DEPT_HW', parentName: '研发中心', source: 'ontology' });
+
+    // Zero PII guaranteed in serialized response
+    expect(scanWorkItemsSyncPii(hwPayload)).toEqual([]);
+    const rawJson = JSON.stringify(hwPayload);
+    expect(rawJson).not.toContain('example.com');
+    expect(rawJson).not.toContain(synthPhoneB);
+    expect(rawJson).not.toContain(synthPhoneC);
+    expect(rawJson).not.toContain(synthPhoneA);
+
+    // 3. Fallback standard department list when ontology has no org rows
+    const emptyDb = createMockDb();
+    const fallbackRes = await listIpdTimesheetDepartments(emptyDb, HW_ACTOR, {
+      viewerDepartmentHint: 'rd_software',
+    });
+    expect(fallbackRes.departments.length).toBeGreaterThanOrEqual(7);
+    expect(fallbackRes.departments.every((d) => d.source === 'default')).toBe(true);
+    expect(fallbackRes.defaultDepartment).toBe('软件研发部');
+
+    // 4. RdReadCache spec & user-scoped isolation in 'ipd' namespace
+    expect(CACHED_READ_ACTION_SPECS.ipdTimesheetDepartmentsList).toEqual({
+      namespaces: ['ipd'],
+      userScoped: true,
+    });
+    const cache = new RdReadCache();
+    const cachedList = cache.wrap('ipdTimesheetDepartmentsList', actions.ipdTimesheetDepartmentsList!, db);
+    const cachedCreate = cache.wrap('ipdTimesheetCreate', actions.ipdTimesheetCreate!, db);
+
+    const c1 = makeCtx({ userId: HW_ACTOR.userId!, roles: ['rd_member'] });
+    const c2 = makeCtx({ userId: SW_ACTOR.userId!, roles: ['rd_member'] });
+    await cachedList(c1, noop);
+    await cachedList(c2, noop);
+    expect(c1.body.data.defaultDepartment).toBe('硬件工程部');
+    expect(c2.body.data.defaultDepartment).toBe('嵌入式固件组');
+
+    const c1Hit = makeCtx({ userId: HW_ACTOR.userId!, roles: ['rd_member'] });
+    await cachedList(c1Hit, noop);
+    expect(cache.getStats().hits).toBe(1);
+
+    // Creating a timesheet with a new historical department invalidates 'ipd' cache
+    const createCtx = makeCtx({
+      userId: HW_ACTOR.userId!,
+      roles: ['rd_member'],
+      body: {
+        entryDate: '2026-12-11',
+        projectId: 'PRJ-A',
+        projectName: '声学平台 A',
+        department: '声学前沿探索组',
+        workType: 'testing',
+        hours: 2,
+        summary: '新部门缓存失效验证',
+      },
+    });
+    await cachedCreate(createCtx, noop);
+    const c1After = makeCtx({ userId: HW_ACTOR.userId!, roles: ['rd_member'] });
+    await cachedList(c1After, noop);
+    expect(c1After.body.data.departments.map((d: any) => d.name)).toContain('声学前沿探索组');
+  });
+
+  it('executes real PostgreSQL (PGlite) read-only queries against public.ont_entities, public.ont_entity_relations, and public.users.department', async () => {
+    const pg = new PGlite();
+    const synthPgPhoneA = ['138', '0000', '1111'].join('');
+    const synthPgPhoneB = ['139', '0000', '2222'].join('');
+    try {
+      await pg.exec(`
+        CREATE TABLE public.ont_entities (
+          entity_id TEXT PRIMARY KEY,
+          entity_type TEXT NOT NULL,
+          canonical_code TEXT NOT NULL,
+          display_name TEXT NOT NULL,
+          owner_line TEXT,
+          status TEXT,
+          attrs_json JSONB,
+          expired_at TIMESTAMPTZ
+        );
+        CREATE TABLE public.ont_entity_relations (
+          from_entity_id TEXT NOT NULL,
+          to_entity_id TEXT NOT NULL,
+          relation_type TEXT NOT NULL,
+          expired_at TIMESTAMPTZ
+        );
+        CREATE TABLE public.users (
+          id TEXT PRIMARY KEY,
+          department TEXT,
+          email TEXT,
+          phone TEXT
+        );
+        INSERT INTO public.ont_entities (entity_id, entity_type, canonical_code, display_name, status, attrs_json)
+        VALUES
+          ('ent_org_rd', 'organization', 'ORG-RD', '研发中心', 'active', '{}'::jsonb),
+          ('ent_dept_hw', 'department', 'DEPT-HW', '硬件工程部', 'active', '{}'::jsonb),
+          ('ent_dept_alg', 'org_unit', 'DEPT-ALG', '算法研究组', 'active', '{}'::jsonb);
+        INSERT INTO public.ont_entity_relations (from_entity_id, to_entity_id, relation_type)
+        VALUES
+          ('ent_dept_hw', 'ent_org_rd', 'BELONGS_TO_ORG'),
+          ('ent_org_rd', 'ent_dept_alg', 'PARENT_OF');
+        INSERT INTO public.users (id, department, email, phone)
+        VALUES
+          ('42', '算法研究组', 'algo@example.com', '${synthPgPhoneA}'),
+          ('43', '制造工艺部', 'mfg@example.com', '${synthPgPhoneB}');
+      `);
+
+      const pgDb = {
+        sequelize: {
+          getDialect: () => 'postgres',
+          async query(sql: string, opts?: { bind?: unknown[] }) {
+            const res = await pg.query(sql, opts?.bind as any[]);
+            return [res.rows, res];
+          },
+        },
+        getCollection: () => null,
+      } as any;
+
+      const result = await listIpdTimesheetDepartments(pgDb, { userId: '42', name: '算法工程师' });
+      expect(result.defaultDepartment).toBe('算法研究组');
+      expect(result.departments.find((d) => d.code === 'DEPT-HW')).toEqual({
+        code: 'DEPT-HW',
+        name: '硬件工程部',
+        parentName: '研发中心',
+        source: 'ontology',
+      });
+      expect(result.departments.find((d) => d.code === 'DEPT-ALG')).toEqual({
+        code: 'DEPT-ALG',
+        name: '算法研究组',
+        parentName: '研发中心',
+        source: 'ontology',
+      });
+      expect(result.departments.some((d) => d.name === '制造工艺部' && d.source === 'profile')).toBe(true);
+      expect(scanWorkItemsSyncPii(result)).toEqual([]);
+      expect(JSON.stringify(result)).not.toContain('example.com');
+      expect(JSON.stringify(result)).not.toContain(synthPgPhoneA);
+    } finally {
+      await pg.close();
+    }
+  }, 15_000);
 });

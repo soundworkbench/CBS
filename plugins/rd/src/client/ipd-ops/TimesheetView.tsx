@@ -15,18 +15,22 @@ import {
 import { TimesheetHeading } from '../components/WorkbenchPage';
 import { canceled } from '../api/feedback';
 import { useDraft } from '../hooks/useDraft';
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Download, Plus, Trash2 } from 'lucide-react';
 import {
+  DEFAULT_TIMESHEET_DEPARTMENTS,
   IPD_TIMESHEET_CATEGORIES,
   IPD_TIMESHEET_CATEGORY_LABELS,
   IPD_TIMESHEET_ONSITE_LABELS,
   IPD_TIMESHEET_ONSITE_TYPES,
   IPD_TIMESHEET_WORK_TYPES,
   IPD_TIMESHEET_WORK_TYPE_LABELS,
+  type IpdTaskListFilter,
+  type IpdTaskListResponse,
   type IpdTaskRecord,
   type IpdTimesheetCategory,
   type IpdTimesheetCreateInput,
+  type IpdTimesheetDepartmentsResponse,
   type IpdTimesheetListFilter,
   type IpdTimesheetListResponse,
   type IpdTimesheetOnsiteType,
@@ -39,11 +43,13 @@ import {
   createIpdTimesheetApi,
   deleteIpdTimesheetApi,
   fetchIpdTasks,
+  fetchIpdTimesheetDepartments,
   fetchIpdTimesheets,
   fetchIpdTimesheetSummary,
 } from './ipdOpsApi';
 import {
-  Button, Card, CardBody, Checkbox, Input, Select, TableCellText,
+  buildDepartmentComboboxOptions, buildProjectComboboxOptions,
+  Button, Card, CardBody, Checkbox, Input, SearchableCombobox, Select, TableCellText,
   Tabs, TabsContent, TabsList, TabsTrigger,
 } from '../ui/timesheetControls';
 import { useListPage } from '../ui/useListPage';
@@ -53,6 +59,7 @@ import { TimesheetSummaryStrip } from './TimesheetSummaryStrip';
 export interface ProjectOption {
   projectId: string;
   projectName: string;
+  productLine?: string;
 }
 
 export interface TimesheetViewProps {
@@ -65,8 +72,11 @@ export interface TimesheetViewProps {
   projectOptions?: ProjectOption[];
   initialList?: IpdTimesheetListResponse;
   initialSummary?: IpdTimesheetSummaryResponse;
+  initialDepartments?: IpdTimesheetDepartmentsResponse;
   onFetchTimesheets?: (filter: IpdTimesheetListFilter) => Promise<IpdTimesheetListResponse>;
   onFetchSummary?: (filter: IpdTimesheetSummaryFilter) => Promise<IpdTimesheetSummaryResponse>;
+  onFetchDepartments?: () => Promise<IpdTimesheetDepartmentsResponse>;
+  onFetchTasks?: (filter: IpdTaskListFilter) => Promise<IpdTaskListResponse>;
   onCreateTimesheet?: (input: IpdTimesheetCreateInput) => Promise<IpdTimesheetRecord>;
   onDeleteTimesheet?: (id: number) => Promise<{ deletedId: number }>;
 }
@@ -99,8 +109,11 @@ function UserTimesheet({
   projectOptions,
   initialList,
   initialSummary,
+  initialDepartments,
   onFetchTimesheets = fetchIpdTimesheets,
   onFetchSummary = fetchIpdTimesheetSummary,
+  onFetchDepartments,
+  onFetchTasks,
   onCreateTimesheet = createIpdTimesheetApi,
   onDeleteTimesheet = deleteIpdTimesheetApi,
 }: TimesheetViewProps) {
@@ -124,6 +137,12 @@ function UserTimesheet({
   const [deleting, setDeleting] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
   const [projectTasks, setProjectTasks] = useState<IpdTaskRecord[]>([]);
+  const [departmentsData, setDepartmentsData] = useState<IpdTimesheetDepartmentsResponse | null>(
+    () => initialDepartments ?? null,
+  );
+  const [departmentsLoaded, setDepartmentsLoaded] = useState(() => Boolean(initialDepartments));
+  const userEditedDeptRef = useRef(false);
+  const autoFilledDeptFromListRef = useRef(false);
 
   const [query, setQuery] = useState('');
   const [workTypeFilter, setWorkTypeFilter] = useState<string[]>([]);
@@ -177,12 +196,38 @@ function UserTimesheet({
   const projectId = fixedProjectId || draftProjectId;
 
   useEffect(() => {
-    if (!projectId || initialList) {
+    if (initialDepartments) {
+      setDepartmentsData(initialDepartments);
+      setDepartmentsLoaded(true);
+      return;
+    }
+    if (!onFetchDepartments && (initialList || (!apiClient && !currentUserId))) {
+      setDepartmentsLoaded(true);
+      return;
+    }
+    let active = true;
+    void (onFetchDepartments ?? fetchIpdTimesheetDepartments)()
+      .then((res) => {
+        if (active && res && Array.isArray(res.departments)) {
+          setDepartmentsData({
+            departments: res.departments,
+            defaultDepartment: typeof res.defaultDepartment === 'string' && res.defaultDepartment.trim()
+              ? res.defaultDepartment.trim() : null,
+          });
+        }
+      })
+      .catch(() => {})
+      .finally(() => { if (active) setDepartmentsLoaded(true); });
+    return () => { active = false; };
+  }, [apiClient, currentUserId, initialDepartments, initialList, onFetchDepartments]);
+
+  useEffect(() => {
+    if (!projectId || (initialList && !onFetchTasks)) {
       setProjectTasks([]);
       return;
     }
     let active = true;
-    void fetchIpdTasks({ projectId })
+    void (onFetchTasks ?? fetchIpdTasks)({ projectId })
       .then((res) => {
         if (active) setProjectTasks(res?.flat ?? []);
       })
@@ -190,7 +235,7 @@ function UserTimesheet({
         if (active) setProjectTasks([]);
       });
     return () => { active = false; };
-  }, [projectId, initialList]);
+  }, [projectId, initialList, onFetchTasks]);
 
   useEffect(() => {
     if (!projectId && derivedProjects.length > 0 && (!loading || listData)) {
@@ -200,10 +245,42 @@ function UserTimesheet({
   }, [derivedProjects, projectId, listData, loading, currentUserId]);
 
   useEffect(() => {
-    if (!department && listData?.items[0]?.department) {
-      draft.update({ department: listData.items[0].department });
+    if (userEditedDeptRef.current) return;
+    const serverDefault = departmentsData?.defaultDepartment?.trim() ?? '';
+    if (serverDefault && (!department || autoFilledDeptFromListRef.current)) {
+      autoFilledDeptFromListRef.current = false;
+      if (department !== serverDefault) {
+        draft.update({ department: serverDefault });
+      }
+      return;
     }
-  }, [department, listData]);
+    if (!department && departmentsLoaded) {
+      const ownRecent = listData?.items.find(
+        (item) => item.submittedByUserId === currentUserId && item.department,
+      )?.department;
+      const fallback = ownRecent || listData?.items[0]?.department || '';
+      if (fallback) {
+        autoFilledDeptFromListRef.current = true;
+        draft.update({ department: fallback });
+      }
+    }
+  }, [department, departmentsData, departmentsLoaded, listData, currentUserId]);
+
+  const projectComboboxOptions = useMemo(
+    () => buildProjectComboboxOptions(derivedProjects),
+    [derivedProjects],
+  );
+
+  const departmentComboboxOptions = useMemo(
+    () => buildDepartmentComboboxOptions({
+      serverDepartments: departmentsData?.departments,
+      fallbackDepartments: DEFAULT_TIMESHEET_DEPARTMENTS,
+      defaultDepartment,
+      currentDepartment: department,
+      historyDepartments: (listData?.items ?? []).map((row) => row.department),
+    }),
+    [departmentsData, defaultDepartment, department, listData],
+  );
 
   const selectedProjectName = useMemo(() => {
     const match = derivedProjects.find((p) => p.projectId === projectId);
@@ -575,12 +652,12 @@ function UserTimesheet({
                   <Input label="发生日期" aria-label="工时发生日期" type="date" required
                     value={entryDate} onChange={(e) => draft.update({ entryDate: e.target.value })} />
                   {derivedProjects.length > 0 ? (
-                    <Select label="关联研发项目" aria-label="关联研发项目" required disabled={!!fixedProjectId}
-                      value={projectId} onValueChange={(nextValue) => draft.update({ projectId: nextValue, taskId: '' })}
-                      options={[
-                        { value: '', label: '请选择项目' },
-                        ...derivedProjects.map((project) => ({ value: project.projectId, label: project.projectName })),
-                      ]}
+                    <SearchableCombobox
+                      label="关联研发项目" aria-label="关联研发项目" dataCombobox="project" required
+                      disabled={!!fixedProjectId} value={projectId} placeholder="请选择关联研发项目"
+                      searchPlaceholder="搜索项目名称、编号或产线…" emptyLabel="未找到匹配的研发项目"
+                      options={projectComboboxOptions}
+                      onValueChange={(nextValue) => draft.update({ projectId: nextValue, taskId: '' })}
                     />
                   ) : (
                     <Input label="关联研发项目" aria-label="关联研发项目" placeholder="输入项目 ID" required
@@ -595,8 +672,16 @@ function UserTimesheet({
                       ...projectTasks.map((t) => ({ value: String(t.id), label: `${t.taskCode} · ${t.title}` })),
                     ]}
                   />
-                  <Input label="所属部门" aria-label="所属部门" required value={department} maxLength={100}
-                    placeholder="输入部门名称" onChange={(e) => draft.update({ department: e.target.value })} />
+                  <SearchableCombobox
+                    label="所属部门" aria-label="所属部门" dataCombobox="department" required value={department}
+                    placeholder="请选择所属部门" searchPlaceholder="搜索部门名称或上级组织…" emptyLabel="未找到匹配的部门"
+                    options={departmentComboboxOptions}
+                    onValueChange={(nextValue) => {
+                      userEditedDeptRef.current = true;
+                      autoFilledDeptFromListRef.current = false;
+                      draft.update({ department: nextValue });
+                    }}
+                  />
                   <Select label="工作类型" aria-label="工作类型" value={workType}
                     onValueChange={(nextValue) => draft.update({ workType: nextValue as IpdTimesheetWorkType })}
                     options={IPD_TIMESHEET_WORK_TYPES.map((type) => ({ value: type, label: IPD_TIMESHEET_WORK_TYPE_LABELS[type] }))}

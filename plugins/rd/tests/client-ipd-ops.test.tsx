@@ -446,6 +446,30 @@ describe('UnifiedIssuesView', () => {
 });
 
 describe('TimesheetView', () => {
+  function expectBodyPopoverLayout(search: HTMLInputElement) {
+    // Exercise the same markup outside the page, independent of the kit's portal setting.
+    const panel = search.closest('[data-combobox-popover]')!.cloneNode(true) as HTMLElement;
+    document.body.appendChild(panel);
+    try {
+      expect(getComputedStyle(panel).overflow).toBe('hidden');
+      expect(getComputedStyle(panel.querySelector('input')!).height).toBe('36px');
+      const list = getComputedStyle(panel.querySelector('[role="listbox"]')!);
+      expect(list.display).toBe('flex');
+      expect(list.flexDirection).toBe('column');
+      expect(list.maxHeight).toBe('240px');
+      expect(list.overflowY).toBe('auto');
+      const active = panel.querySelector('[role="option"][data-active="true"]')!;
+      expect(getComputedStyle(active).display).toBe('flex');
+      expect(getComputedStyle(active).flexShrink).toBe('0');
+      if (panel.dataset.comboboxPopover === 'department') {
+        const selectedLabel = panel.querySelector('[aria-selected="true"] .rd-combobox-option-label')!;
+        expect(getComputedStyle(selectedLabel).fontWeight).toBe('500');
+      }
+    } finally {
+      panel.remove();
+    }
+  }
+
   beforeEach(() => {
     // jsdom 不提供 Radix Checkbox 用于同步隐藏表单控件尺寸的观察器。
     vi.stubGlobal('ResizeObserver', class {
@@ -483,7 +507,7 @@ describe('TimesheetView', () => {
     expect(container.textContent).not.toContain('轻量研发日工时填报');
     expect(Boolean(container.querySelector('#btnMobileNav'))).toBe(!inset);
     expect(Boolean(container.querySelector('[data-cmdk-trigger]'))).toBe(!inset);
-    expect(container.querySelectorAll('form button.cs-select-trigger')).toHaveLength(5);
+    expect(container.querySelectorAll('form button.cs-select-trigger')).toHaveLength(6);
     expect(container.querySelector('form select:not([aria-hidden="true"])')).toBeNull();
     expect(container.querySelectorAll('form .rd-timesheet-grid > *')).toHaveLength(9);
     expect(onFetchTimesheets).toHaveBeenCalledWith({ submittedByUserId: 'user-hw-01' });
@@ -722,6 +746,189 @@ describe('TimesheetView', () => {
         onsiteAllowanceEligible: true,
       }),
     );
+  });
+
+  it('filters searchable project combobox by name/code/productLine, updates linked tasks on select, and handles org & historical departments', async () => {
+    const fixtures = makeTimesheetFixtures();
+    const legacyRow: IpdTimesheetRecord = {
+      ...fixtures.list.items[0]!,
+      id: 109,
+      department: '老声学实验室(历史)',
+      summary: '历史自定义部门工时兼容核验',
+    };
+    const listWithLegacy: IpdTimesheetListResponse = {
+      ...fixtures.list,
+      total: fixtures.list.items.length + 1,
+      items: [legacyRow, ...fixtures.list.items],
+    };
+    const summaryWithLegacy: IpdTimesheetSummaryResponse = {
+      ...fixtures.summary,
+      byDepartment: [
+        {
+          department: '老声学实验室(历史)',
+          totalHours: 8,
+          workHours: 8,
+          transitHours: 0,
+          onsiteDays: 0,
+          allowanceEligibleDays: 0,
+          entryCount: 1,
+        },
+      ],
+    };
+    const onFetchTasks = vi.fn(async ({ projectId }: { projectId?: string }): Promise<IpdTaskListResponse> => {
+      if (projectId === 'PRJ-DEMO-2099') {
+        const task: IpdTaskRecord = {
+          id: 901,
+          taskCode: 'TSK-2099-01',
+          parentTaskId: null,
+          projectId: 'PRJ-DEMO-2099',
+          phase: 'EVT',
+          title: '热像传感器阵列标定',
+          taskType: 'dev',
+          priority: 'P1',
+          status: 'in_progress',
+          ownerRole: '算法工程师',
+          assigneeName: '算法工程师',
+          plannedStart: null,
+          plannedEnd: null,
+          actualEnd: null,
+          lockVersion: 1,
+          createdAt: '2026-12-10T00:00:00.000Z',
+          updatedAt: '2026-12-10T00:00:00.000Z',
+        };
+        return {
+          total: 1,
+          summary: { total: 1, todo: 0, inProgress: 1, blocked: 0, done: 0, cancelled: 0 },
+          flat: [task],
+          tree: [{ ...task, depth: 0, children: [], rollupHint: null }],
+        };
+      }
+      return {
+        total: 0,
+        summary: { total: 0, todo: 0, inProgress: 0, blocked: 0, done: 0, cancelled: 0 },
+        flat: [],
+        tree: [],
+      };
+    });
+    const onFetchDepartments = vi.fn(async () => ({
+      departments: [
+        { code: 'DEPT_EMB', name: '嵌入式研发部', parentName: '研发中心', source: 'ontology' as const },
+        { code: 'DEPT_SW', name: '软件研发部', parentName: '研发中心', source: 'ontology' as const },
+        { code: 'DEPT_QA', name: '测试与质量部', parentName: '研发中心', source: 'ontology' as const },
+      ],
+      defaultDepartment: '嵌入式研发部',
+    }));
+    const onCreateTimesheet = vi.fn(async (input: any): Promise<IpdTimesheetRecord> => ({
+      id: 110,
+      entryDate: input.entryDate,
+      projectId: input.projectId,
+      projectName: input.projectName,
+      department: input.department,
+      workType: input.workType,
+      category: input.category,
+      hours: input.hours,
+      onsiteType: input.onsiteType,
+      transitHours: input.transitHours ?? 0,
+      onsiteAllowanceEligible: Boolean(input.onsiteAllowanceEligible),
+      totalHours: input.hours + (input.transitHours ?? 0),
+      summary: input.summary,
+      submittedByUserId: 'user-combo-01',
+      taskId: input.taskId ?? null,
+      taskCode: input.taskCode ?? null,
+      lockVersion: 1,
+      createdAt: '2026-12-10T04:00:00.000Z',
+      updatedAt: '2026-12-10T04:00:00.000Z',
+    }));
+
+    await act(async () => {
+      root.render(
+        <TimesheetView
+          currentUserId="user-combo-01"
+          projectOptions={[
+            { projectId: 'PRJ-DEMO5104', projectName: 'DEMO5104 检测仪平台', productLine: '声学成像产线' },
+            { projectId: 'PRJ-DEMO-2099', projectName: '热像传感器阵列 V2', productLine: '红外测温产线' },
+          ]}
+          initialList={listWithLegacy}
+          initialSummary={summaryWithLegacy}
+          onFetchDepartments={onFetchDepartments}
+          onFetchTasks={onFetchTasks}
+          onCreateTimesheet={onCreateTimesheet}
+        />,
+      );
+    });
+
+    // 1. Department combobox auto-preselects matched defaultDepartment from org directory
+    expect(onFetchDepartments).toHaveBeenCalledOnce();
+    const deptTrigger = container.querySelector<HTMLButtonElement>('[data-combobox-trigger="department"]')!;
+    expect(deptTrigger.getAttribute('data-value')).toBe('嵌入式研发部');
+    expect(deptTrigger.textContent).toContain('嵌入式研发部');
+
+    // 2. Searchable Project combobox filters by productLine / code, selects by Enter, and cascades task fetch
+    const projTrigger = container.querySelector<HTMLButtonElement>('[data-combobox-trigger="project"]')!;
+    await act(async () => { fireEvent.click(projTrigger); });
+    const projSearch = document.querySelector<HTMLInputElement>('[data-combobox-search="project"]')!;
+    expect(projSearch).toBeTruthy();
+    expectBodyPopoverLayout(projSearch);
+
+    // Filter by product line keyword
+    await act(async () => { fireEvent.change(projSearch, { target: { value: '红外测温' } }); });
+    const projOptions = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-combobox-popover="project"] [role="option"]'));
+    expect(projOptions).toHaveLength(1);
+    expect(projOptions[0]!.getAttribute('data-option-value')).toBe('PRJ-DEMO-2099');
+
+    // Select via Enter key -> closes popover and refreshes linked task options
+    await act(async () => {
+      fireEvent.keyDown(projSearch, { key: 'Enter' });
+    });
+    expect(projTrigger.getAttribute('data-value')).toBe('PRJ-DEMO-2099');
+    expect(onFetchTasks).toHaveBeenCalledWith({ projectId: 'PRJ-DEMO-2099' });
+
+    const taskSel = container.querySelector<HTMLButtonElement>('[role="combobox"][aria-label="关联任务"]')!;
+    const taskOpts = await inspectOptions(taskSel);
+    expect(taskOpts.some((opt) => opt.label.includes('TSK-2099-01'))).toBe(true);
+    await chooseOption(taskSel, '901');
+
+    // 3. Switch department via searchable combobox (also confirm Escape closes & historical dept appears)
+    await act(async () => { fireEvent.click(deptTrigger); });
+    const deptSearch = document.querySelector<HTMLInputElement>('[data-combobox-search="department"]')!;
+    expectBodyPopoverLayout(deptSearch);
+    await act(async () => { fireEvent.change(deptSearch, { target: { value: '老声学' } }); });
+    const legacyOpts = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-combobox-popover="department"] [role="option"]'));
+    expect(legacyOpts).toHaveLength(1);
+    expect(legacyOpts[0]!.getAttribute('data-option-value')).toBe('老声学实验室(历史)');
+
+    // Escape closes cleanly without changing value
+    await act(async () => { fireEvent.keyDown(deptSearch, { key: 'Escape' }); });
+    expect(document.querySelector('[data-combobox-popover="department"]')).toBeNull();
+    expect(deptTrigger.getAttribute('data-value')).toBe('嵌入式研发部');
+
+    // Reopen, search '软件', select '软件研发部'
+    await act(async () => { fireEvent.click(deptTrigger); });
+    const deptSearch2 = document.querySelector<HTMLInputElement>('[data-combobox-search="department"]')!;
+    await act(async () => { fireEvent.change(deptSearch2, { target: { value: '软件' } }); });
+    const swOpt = document.querySelector<HTMLButtonElement>('[data-combobox-popover="department"] [data-option-value="软件研发部"]')!;
+    await act(async () => { fireEvent.click(swOpt); });
+    expect(deptTrigger.getAttribute('data-value')).toBe('软件研发部');
+
+    // 4. Submit & verify selected project, linked task, and switched department persist
+    const summaryInput = container.querySelector<HTMLInputElement>('input[aria-label="工作内容摘要"]')!;
+    act(() => { setNativeValue(summaryInput, '完成红外阵列标定与软件接口联调'); });
+    const form = container.querySelector<HTMLFormElement>('[data-ipd-ops-form="timesheet-logger"]')!;
+    await act(async () => {
+      form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    });
+    expect(onCreateTimesheet).toHaveBeenCalledWith(
+      expect.objectContaining({
+        projectId: 'PRJ-DEMO-2099',
+        projectName: '热像传感器阵列 V2',
+        department: '软件研发部',
+        taskId: 901,
+        taskCode: 'TSK-2099-01',
+      }),
+    );
+
+    // 5. Historical non-standard department name renders cleanly in daily records table
+    expect(container.querySelector('[data-ipd-ops-table="timesheets"]')?.textContent).toContain('老声学实验室(历史)');
   });
 });
 

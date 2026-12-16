@@ -509,7 +509,9 @@ function ProjectDetail({
   const projectOptions = snapshot.projects
     .filter((p) => !p.tst || p.id === project.id)
     .map((p) => ({ value: p.id, label: p.n }));
-  const singleProjectOption = [{ projectId: project.id, projectName: project.n }];
+  const singleProjectOption = [
+    { projectId: project.id, projectName: project.n, ...(project.ln ? { productLine: project.ln } : {}) },
+  ];
 
   const renderNodeStatusIcon = (node: WorkflowNode) => {
     if (node.s === 'finished') {
