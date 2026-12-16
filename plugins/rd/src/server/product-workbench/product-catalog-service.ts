@@ -1,21 +1,35 @@
 import type { Database } from '@nocobase/database';
 import { z } from 'zod';
 import {
+  CANONICAL_PRODUCT_LINES,
+  getCanonicalLineMeta,
+  isExcludedPlanningUnit,
   PRODUCT_LIFECYCLE_KINDS,
   PRODUCT_LIFECYCLE_STAGES,
+  PRODUCT_MATURITY_CODES,
   PRODUCT_PROJECT_LINK_ROLES,
   PRODUCT_VERSION_STATUSES,
   PRODUCT_VERSION_TRACKS,
+  resolveCanonicalLineCode,
+  type CanonicalProductLineCode,
+  type ProductCounterpartItem,
   type ProductLifecycleKind,
   type ProductLifecycleStage,
+  type ProductMaturityCode,
   type ProductProjectLinkRole,
+  type ProductSpecItem,
+  type ProductTreeFamilyNode,
+  type ProductTreeLineNode,
+  type ProductTreeSeriesNode,
   type ProductVersionStatus,
   type ProductVersionTrack,
+  type RdProductFamilyRecord,
   type RdProductProjectLinkRecord,
   type RdProductRecord,
+  type RdProductSeriesRecord,
   type RdProductVersionRecord,
   type UnlinkedProjectSummary,
-} from '../../shared/product-workbench/types';
+} from '../../shared/product-workbench/index';
 import {
   assertCasUpdated,
   assertNoPii,
@@ -31,10 +45,11 @@ import {
   type ProductWorkbenchActor,
 } from './errors';
 import {
-  findAuthoritativeOntologyProductDirect,
   readAuthoritativePlanningOntology,
   type AuthoritativeProductIdentity,
+  type AuthoritativeProductLine,
 } from './planning-ontology-reader';
+import { listProductImages, loadPrimaryImageMap } from './product-image-service';
 
 const SafePositiveIdSchema = z.coerce.number().int().min(1).max(Number.MAX_SAFE_INTEGER);
 const IsoDateOptionalSchema = z
@@ -44,12 +59,35 @@ const IsoDateOptionalSchema = z
   .nullable()
   .optional();
 
+const ProductSpecItemSchema = z.object({
+  key: z.string().trim().min(1).max(80),
+  label: z.string().trim().min(1).max(120),
+  values: z.array(z.string().trim().max(200)).max(24).default([]),
+});
+
+const ProductCounterpartItemSchema = z.object({
+  id: z.string().trim().min(1).max(128),
+  company: z.string().trim().max(128).default(''),
+  model: z.string().trim().max(128).default(''),
+  strength: z.string().trim().max(64).default(''),
+  position: z.string().trim().max(64).default(''),
+  status: z.string().trim().max(64).default(''),
+});
+
 const ProductCreateSchema = z.object({
   product_code: z.string().trim().min(1, '产品编码 product_code 不能为空').max(128),
   display_name: z.string().trim().min(1, '产品名称 display_name 不能为空').max(255),
   lifecycle_kind: z.enum(PRODUCT_LIFECYCLE_KINDS).default('candidate'),
   lifecycle_stage: z.enum(PRODUCT_LIFECYCLE_STAGES).default('planning'),
   planning_line_code: z.string().trim().max(128).nullable().optional(),
+  family_code: z.string().trim().max(64).nullable().optional(),
+  series_key: z.string().trim().max(128).nullable().optional(),
+  maturity_code: z.enum(PRODUCT_MATURITY_CODES).nullable().optional(),
+  tags: z.array(z.string().trim().min(1).max(64)).max(32).optional(),
+  note: z.string().trim().max(2000).optional(),
+  specs: z.array(ProductSpecItemSchema).max(40).optional(),
+  counterparts: z.array(ProductCounterpartItemSchema).max(40).optional(),
+  sort_order: z.coerce.number().int().min(0).max(100000).optional(),
   planning_product_id: z.string().trim().max(128).nullable().optional(),
   ontology_entity_id: z.string().trim().max(128).nullable().optional(),
   primary_sap_code: z.string().trim().max(128).nullable().optional(),
@@ -65,6 +103,14 @@ const ProductUpdateSchema = z.object({
   display_name: z.string().trim().min(1).max(255).optional(),
   lifecycle_stage: z.enum(PRODUCT_LIFECYCLE_STAGES).optional(),
   planning_line_code: z.string().trim().max(128).nullable().optional(),
+  family_code: z.string().trim().max(64).nullable().optional(),
+  series_key: z.string().trim().max(128).nullable().optional(),
+  maturity_code: z.enum(PRODUCT_MATURITY_CODES).nullable().optional(),
+  tags: z.array(z.string().trim().min(1).max(64)).max(32).optional(),
+  note: z.string().trim().max(2000).optional(),
+  specs: z.array(ProductSpecItemSchema).max(40).optional(),
+  counterparts: z.array(ProductCounterpartItemSchema).max(40).optional(),
+  sort_order: z.coerce.number().int().min(0).max(100000).optional(),
   planning_product_id: z.string().trim().max(128).nullable().optional(),
   ontology_entity_id: z.string().trim().max(128).nullable().optional(),
   primary_sap_code: z.string().trim().max(128).nullable().optional(),
@@ -105,27 +151,156 @@ const ProductProjectLinkCreateSchema = z.object({
   note: z.string().trim().max(1000).default(''),
 });
 
+function parseJsonArraySafe(raw: unknown): unknown[] {
+  if (Array.isArray(raw)) return raw;
+  if (typeof raw === 'string' && raw.trim()) {
+    try {
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }
+  return [];
+}
+
+/**
+ * Validates and canonicalizes a write-boundary `planning_line_code` (or `family_code`) into
+ * one of the 5 canonical product lines (`L1`–`L5`), rejecting sales/company/support department codes.
+ */
+export function resolveAndValidateCanonicalLine(
+  rawLineCode: string | null | undefined,
+  familyCode?: string | null,
+  required = false,
+): CanonicalProductLineCode | null {
+  const trimmedLine = toNullableString(rawLineCode);
+  const trimmedFamily = toNullableString(familyCode);
+
+  if (trimmedLine && isExcludedPlanningUnit(trimmedLine, trimmedLine)) {
+    throw new ProductWorkbenchError(
+      'INVALID_PRODUCT_LINE',
+      400,
+      `「${trimmedLine}」属于非产品线部门或已归档单元，仅允许归属 5 条规范产品线（L1/EL、L2/IM、L3/NO、L4/DA、L5/SE）`,
+    );
+  }
+
+  if (!trimmedLine && !trimmedFamily) {
+    if (required) {
+      throw new ProductWorkbenchError(
+        'INVALID_PRODUCT_LINE',
+        400,
+        '必须指定有效的规范产品线编码（L1/EL、L2/IM、L3/NO、L4/DA、L5/SE）',
+      );
+    }
+    return null;
+  }
+
+  const canonical = resolveCanonicalLineCode({
+    lineCode: trimmedLine,
+    familyCode: trimmedFamily,
+  });
+  if (!canonical) {
+    throw new ProductWorkbenchError(
+      'INVALID_PRODUCT_LINE',
+      400,
+      `无效的产品线编码「${trimmedLine ?? trimmedFamily}」，仅允许 5 条规范产品线（L1/EL、L2/IM、L3/NO、L4/DA、L5/SE）`,
+    );
+  }
+  return canonical;
+}
+
 export function mapProductRow(
   row: unknown,
   identitySource: RdProductRecord['identity_source'] = 'rd_products',
 ): RdProductRecord {
   const p = toPlainRow(row);
+  const familyCode = toNullableString(p.family_code);
+  const rawLine = toNullableString(p.planning_line_code);
+  const canonicalLine =
+    resolveCanonicalLineCode({
+      familyCode,
+      lineCode: rawLine,
+      modelCode: toNullableString(p.product_code),
+    }) ?? null;
+  const rawMaturity = toNullableString(p.maturity_code)?.toUpperCase() ?? null;
+  const maturityCode =
+    rawMaturity && (PRODUCT_MATURITY_CODES as readonly string[]).includes(rawMaturity)
+      ? (rawMaturity as ProductMaturityCode)
+      : null;
+
   return {
     id: toNullableInt(p.id),
     product_code: String(p.product_code ?? ''),
     lifecycle_kind: (p.lifecycle_kind ?? 'candidate') as ProductLifecycleKind,
     lifecycle_stage: (p.lifecycle_stage ?? 'planning') as ProductLifecycleStage,
-    planning_line_code: toNullableString(p.planning_line_code),
+    planning_line_code: canonicalLine,
     planning_product_id: toNullableString(p.planning_product_id),
     ontology_entity_id: toNullableString(p.ontology_entity_id),
     primary_sap_code: toNullableString(p.primary_sap_code),
     display_name: String(p.display_name ?? ''),
+    family_code: familyCode,
+    series_key: toNullableString(p.series_key),
+    maturity_code: maturityCode,
+    tags: parseJsonArraySafe(p.tags_json ?? p.tags)
+      .map((v) => toNullableString(v))
+      .filter((v): v is string => v !== null),
+    note: String(p.note ?? ''),
+    specs: parseJsonArraySafe(p.specs_json ?? p.specs) as ProductSpecItem[],
+    counterparts: parseJsonArraySafe(p.counterparts_json ?? p.counterparts) as ProductCounterpartItem[],
     eol_date: toNullableString(p.eol_date),
     eol_replacement_product_id: toNullableInt(p.eol_replacement_product_id),
     quality_health_override: toNullableString(p.quality_health_override),
     owner_role: String(p.owner_role ?? '产品经理'),
     lock_version: Number(p.lock_version ?? 1),
     identity_source: identitySource,
+    parent_line_name: canonicalLine ? getCanonicalLineMeta(canonicalLine).displayName : null,
+    created_at: toIso(p.created_at ?? p.createdAt),
+    updated_at: toIso(p.updated_at ?? p.updatedAt),
+  };
+}
+
+export function mapProductFamilyRow(row: unknown): RdProductFamilyRecord {
+  const p = toPlainRow(row);
+  const canonicalLine =
+    resolveCanonicalLineCode({
+      lineCode: toNullableString(p.canonical_line_code),
+      familyCode: toNullableString(p.family_code),
+    }) ?? 'L1';
+  return {
+    id: toNullableInt(p.id),
+    canonical_line_code: canonicalLine,
+    family_code: String(p.family_code ?? ''),
+    display_name: String(p.display_name ?? ''),
+    status: String(p.status ?? 'active'),
+    note: String(p.note ?? ''),
+    sort_order: Number(p.sort_order ?? 0),
+    source_origin: (p.source_origin ?? 'rd_ssot') as RdProductFamilyRecord['source_origin'],
+    lock_version: Number(p.lock_version ?? 1),
+    created_at: toIso(p.created_at ?? p.createdAt),
+    updated_at: toIso(p.updated_at ?? p.updatedAt),
+  };
+}
+
+export function mapProductSeriesRow(row: unknown): RdProductSeriesRecord {
+  const p = toPlainRow(row);
+  const familyCode = String(p.family_code ?? '');
+  const canonicalLine =
+    resolveCanonicalLineCode({
+      lineCode: toNullableString(p.canonical_line_code),
+      familyCode,
+    }) ?? 'L1';
+  return {
+    id: toNullableInt(p.id),
+    canonical_line_code: canonicalLine,
+    family_code: familyCode,
+    series_key: String(p.series_key ?? ''),
+    display_name: String(p.display_name ?? ''),
+    status: String(p.status ?? 'active'),
+    in_research: Boolean(p.in_research),
+    note: String(p.note ?? ''),
+    sort_order: Number(p.sort_order ?? 0),
+    source_origin: (p.source_origin ?? 'rd_ssot') as RdProductSeriesRecord['source_origin'],
+    lock_version: Number(p.lock_version ?? 1),
     created_at: toIso(p.created_at ?? p.createdAt),
     updated_at: toIso(p.updated_at ?? p.updatedAt),
   };
@@ -185,6 +360,17 @@ async function loadLeanProjects(
   return Array.isArray(rows) ? rows.map(toPlainRow) : [];
 }
 
+async function safeFindCollectionRows(db: Database, collectionName: string): Promise<Record<string, any>[]> {
+  const col = db.getCollection(collectionName);
+  if (!col?.model || typeof col.model.findAll !== 'function') return [];
+  try {
+    const rows = await col.model.findAll({ order: [['id', 'ASC']], raw: true });
+    return Array.isArray(rows) ? rows.map(toPlainRow) : [];
+  } catch {
+    return [];
+  }
+}
+
 function extractUnlinkedProjects(
   projectRows: readonly Record<string, any>[],
   linkedWorkItemIds: Set<string>,
@@ -208,7 +394,6 @@ function extractUnlinkedProjects(
 
 function buildAuthoritativeProductRecord(
   ext: AuthoritativeProductIdentity,
-  lineNameByCode: Map<string, string>,
 ): RdProductRecord {
   return {
     id: null,
@@ -220,14 +405,22 @@ function buildAuthoritativeProductRecord(
     ontology_entity_id: ext.ontologyEntityId,
     primary_sap_code: ext.primarySapCode,
     display_name: ext.displayName,
+    family_code: ext.familyCode,
+    series_key: ext.seriesKey,
+    maturity_code: ext.maturityCode,
+    tags: ext.tags,
+    note: ext.note,
+    specs: ext.specs,
+    counterparts: ext.counterparts,
     eol_date: null,
     eol_replacement_product_id: null,
     quality_health_override: null,
     owner_role: '产品经理',
     lock_version: 1,
     identity_source: ext.source,
-    parent_line_name:
-      ext.planningLineName ?? (ext.planningLineCode ? lineNameByCode.get(ext.planningLineCode) ?? null : null),
+    parent_line_name: ext.planningLineCode
+      ? getCanonicalLineMeta(ext.planningLineCode).displayName
+      : null,
     linked_project_count: 0,
     version_count: 0,
     created_at: new Date(0).toISOString(),
@@ -257,11 +450,290 @@ function findAuthoritativeProduct(
   );
 }
 
+/**
+ * Builds the canonical 5-line, 4-level Product Tree (`Line -> Family -> Series? -> Model`).
+ */
+export function assembleFourLevelTree(
+  externalLines: readonly AuthoritativeProductLine[],
+  families: readonly RdProductFamilyRecord[],
+  series: readonly RdProductSeriesRecord[],
+  products: readonly RdProductRecord[],
+): {
+  canonicalLines: ProductTreeLineNode[];
+  unassignedProducts: RdProductRecord[];
+} {
+  const extLineByCode = new Map(externalLines.map((l) => [l.lineCode, l]));
+  const familiesByLine = new Map<CanonicalProductLineCode, RdProductFamilyRecord[]>();
+  const seriesByFamily = new Map<string, RdProductSeriesRecord[]>();
+
+  for (const f of families) {
+    const list = familiesByLine.get(f.canonical_line_code) ?? [];
+    list.push(f);
+    familiesByLine.set(f.canonical_line_code, list);
+  }
+  for (const s of series) {
+    const list = seriesByFamily.get(s.family_code) ?? [];
+    list.push(s);
+    seriesByFamily.set(s.family_code, list);
+  }
+
+  const productsByLine = new Map<CanonicalProductLineCode, RdProductRecord[]>();
+  const unassignedProducts: RdProductRecord[] = [];
+  for (const p of products) {
+    // Group on the same resolved code used by the catalog filter and detail.
+    const lineCode = resolveCanonicalLineCode({ lineCode: p.planning_line_code });
+    if (!lineCode) {
+      unassignedProducts.push(p);
+      continue;
+    }
+    const list = productsByLine.get(lineCode) ?? [];
+    list.push(p);
+    productsByLine.set(lineCode, list);
+  }
+
+  const canonicalLines: ProductTreeLineNode[] = CANONICAL_PRODUCT_LINES.map((spec) => {
+    const ext = extLineByCode.get(spec.code);
+    const lineFamilies = [...(familiesByLine.get(spec.code) ?? [])].sort(
+      (a, b) => a.sort_order - b.sort_order || a.family_code.localeCompare(b.family_code),
+    );
+    const lineProducts = productsByLine.get(spec.code) ?? [];
+
+    const familyNodeMap = new Map<string, ProductTreeFamilyNode>();
+    for (const f of lineFamilies) {
+      const famSeries = [...(seriesByFamily.get(f.family_code) ?? [])]
+        .sort((a, b) => a.sort_order - b.sort_order || a.series_key.localeCompare(b.series_key))
+        .map<ProductTreeSeriesNode>((s) => ({
+          id: s.id,
+          series_key: s.series_key,
+          display_name: s.display_name,
+          family_code: s.family_code,
+          canonical_line_code: spec.code,
+          status: s.status,
+          in_research: s.in_research,
+          note: s.note,
+          sort_order: s.sort_order,
+          source_origin: s.source_origin,
+          lock_version: s.lock_version,
+          products: [],
+        }));
+      familyNodeMap.set(f.family_code, {
+        id: f.id,
+        family_code: f.family_code,
+        display_name: f.display_name,
+        canonical_line_code: spec.code,
+        status: f.status,
+        note: f.note,
+        sort_order: f.sort_order,
+        source_origin: f.source_origin,
+        lock_version: f.lock_version,
+        series: famSeries,
+        directProducts: [],
+        productCount: 0,
+      });
+    }
+
+    const ungroupedProducts: RdProductRecord[] = [];
+    for (const prod of lineProducts) {
+      const famCode = toNullableString(prod.family_code);
+      if (!famCode) {
+        ungroupedProducts.push(prod);
+        continue;
+      }
+      let famNode = familyNodeMap.get(famCode);
+      if (!famNode) {
+        famNode = {
+          id: null,
+          family_code: famCode,
+          display_name: prod.family_name || famCode,
+          canonical_line_code: spec.code,
+          status: 'active',
+          note: '',
+          sort_order: 999,
+          source_origin: 'rd_ssot',
+          lock_version: 1,
+          series: [],
+          directProducts: [],
+          productCount: 0,
+        };
+        familyNodeMap.set(famCode, famNode);
+      }
+
+      const serKey = toNullableString(prod.series_key);
+      if (serKey) {
+        let serNode = famNode.series.find((s) => s.series_key === serKey);
+        if (!serNode) {
+          serNode = {
+            id: null,
+            series_key: serKey,
+            display_name: prod.series_name || serKey,
+            family_code: famCode,
+            canonical_line_code: spec.code,
+            status: 'active',
+            in_research: false,
+            note: '',
+            sort_order: 999,
+            source_origin: 'rd_ssot',
+            lock_version: 1,
+            products: [],
+          };
+          famNode.series.push(serNode);
+        }
+        serNode.products.push(prod);
+      } else {
+        famNode.directProducts.push(prod);
+      }
+      famNode.productCount += 1;
+    }
+
+    const familyNodes = Array.from(familyNodeMap.values());
+    const seriesCount = familyNodes.reduce((sum, f) => sum + f.series.length, 0);
+
+    return {
+      lineCode: spec.code,
+      prefix: spec.prefix,
+      shortLabel: spec.shortLabel,
+      displayName: spec.displayName,
+      ontologyEntityId: ext?.ontologyEntityId ?? null,
+      source: ext ? ext.source : 'rd_ssot',
+      status: 'active',
+      families: familyNodes,
+      ungroupedProducts,
+      familyCount: familyNodes.length,
+      seriesCount,
+      productCount: lineProducts.length,
+    };
+  });
+
+  return { canonicalLines, unassignedProducts };
+}
+
+async function loadCatalogHierarchy(db: Database) {
+  const [external, famRows, serRows] = await Promise.all([
+    readAuthoritativePlanningOntology(db, { canViewBusinessFinancials: false }),
+    safeFindCollectionRows(db, 'rd_product_families'),
+    safeFindCollectionRows(db, 'rd_product_series'),
+  ]);
+
+  // Merge SSOT families + Planning authoritative families (SSOT takes precedence)
+  const mergedFamilies = new Map<string, RdProductFamilyRecord>();
+  for (const extFam of external.families) {
+    mergedFamilies.set(extFam.familyCode, {
+      id: null,
+      canonical_line_code: extFam.canonicalLineCode,
+      family_code: extFam.familyCode,
+      display_name: extFam.displayName,
+      status: extFam.status,
+      note: extFam.note,
+      sort_order: 0,
+      source_origin: extFam.source,
+      lock_version: 1,
+      created_at: new Date(0).toISOString(),
+      updated_at: new Date(0).toISOString(),
+    });
+  }
+  for (const row of famRows) {
+    const mapped = mapProductFamilyRow(row);
+    const prev = mergedFamilies.get(mapped.family_code);
+    mergedFamilies.set(mapped.family_code, {
+      ...mapped,
+      source_origin: prev ? 'merged' : mapped.source_origin,
+    });
+  }
+
+  // Merge SSOT series + Planning authoritative series (SSOT takes precedence)
+  const mergedSeries = new Map<string, RdProductSeriesRecord>();
+  for (const extSer of external.series) {
+    mergedSeries.set(extSer.seriesKey, {
+      id: null,
+      canonical_line_code: extSer.canonicalLineCode,
+      family_code: extSer.familyCode,
+      series_key: extSer.seriesKey,
+      display_name: extSer.displayName,
+      status: extSer.status,
+      in_research: extSer.inResearch,
+      note: extSer.note,
+      sort_order: 0,
+      source_origin: extSer.source,
+      lock_version: 1,
+      created_at: new Date(0).toISOString(),
+      updated_at: new Date(0).toISOString(),
+    });
+  }
+  for (const row of serRows) {
+    const mapped = mapProductSeriesRow(row);
+    const prev = mergedSeries.get(mapped.series_key);
+    mergedSeries.set(mapped.series_key, {
+      ...mapped,
+      source_origin: prev ? 'merged' : mapped.source_origin,
+    });
+  }
+
+  const identities = new Map(external.products.map((item) => [item.productCode, item]));
+  return { external, mergedFamilies, mergedSeries, identities };
+}
+
+function resolveCatalogProduct(
+  hierarchy: Awaited<ReturnType<typeof loadCatalogHierarchy>>,
+  baseProduct: RdProductRecord,
+  primaryImg?: { id: number },
+): RdProductRecord {
+  const matchedExternal = hierarchy.identities.get(baseProduct.product_code);
+  const catalogLine = matchedExternal?.catalogLineCode;
+  let resolvedFamilyCode = baseProduct.family_code ?? matchedExternal?.familyCode ?? null;
+  let resolvedSeriesKey = baseProduct.series_key ?? matchedExternal?.seriesKey ?? null;
+  const familyLine = (familyCode: string | null) =>
+    (familyCode && hierarchy.mergedFamilies.get(familyCode)?.canonical_line_code) ||
+    resolveCanonicalLineCode({ familyCode });
+
+  // A division or a stale local family must not move a catalog model to another line.
+  const parentLine = familyLine(resolvedFamilyCode);
+  if (catalogLine && parentLine && parentLine !== catalogLine) {
+    const catalogFamily = matchedExternal.familyCode;
+    resolvedFamilyCode = familyLine(catalogFamily) === catalogLine ? catalogFamily : null;
+    resolvedSeriesKey = resolvedFamilyCode ? matchedExternal.seriesKey : null;
+  }
+  const resolvedLine = catalogLine ?? parentLine ?? resolveCanonicalLineCode({
+    lineCode: baseProduct.planning_line_code ?? matchedExternal?.planningLineCode,
+    modelCode: baseProduct.product_code,
+  });
+
+  return {
+    ...baseProduct,
+    planning_line_code: resolvedLine,
+    planning_product_id: baseProduct.planning_product_id ?? matchedExternal?.planningProductId ?? null,
+    ontology_entity_id: baseProduct.ontology_entity_id ?? matchedExternal?.ontologyEntityId ?? null,
+    primary_sap_code: baseProduct.primary_sap_code ?? matchedExternal?.primarySapCode ?? null,
+    family_code: resolvedFamilyCode,
+    family_name: resolvedFamilyCode ? (hierarchy.mergedFamilies.get(resolvedFamilyCode)?.display_name ?? null) : null,
+    series_key: resolvedSeriesKey,
+    series_name: resolvedSeriesKey ? (hierarchy.mergedSeries.get(resolvedSeriesKey)?.display_name ?? null) : null,
+    maturity_code: baseProduct.maturity_code ?? matchedExternal?.maturityCode ?? null,
+    tags:
+      (baseProduct.tags && baseProduct.tags.length > 0
+        ? baseProduct.tags
+        : matchedExternal?.tags) ?? [],
+    note: baseProduct.note || matchedExternal?.note || '',
+    specs:
+      (baseProduct.specs && baseProduct.specs.length > 0
+        ? baseProduct.specs
+        : matchedExternal?.specs) ?? [],
+    counterparts:
+      (baseProduct.counterparts && baseProduct.counterparts.length > 0
+        ? baseProduct.counterparts
+        : matchedExternal?.counterparts) ?? [],
+    primary_image_id: primaryImg?.id ?? null,
+    has_image: Boolean(primaryImg),
+    identity_source: matchedExternal && baseProduct.id !== null ? 'merged' : baseProduct.identity_source,
+    parent_line_name: resolvedLine ? getCanonicalLineMeta(resolvedLine).displayName : null,
+  };
+}
+
 export async function listProductCatalog(
   db: Database,
   actor: ProductWorkbenchActor,
   filter: {
     planning_line_code?: string;
+    family_code?: string;
     lifecycle_kind?: string;
     lifecycle_stage?: string;
     q?: string;
@@ -271,18 +743,19 @@ export async function listProductCatalog(
   const verCol = db.getCollection('rd_product_versions');
   const linkCol = db.getCollection('rd_product_project_links');
 
-  const [govRows, verRows, linkRows, external, projectRows] = await Promise.all([
-    prodModel.findAll({ order: [['id', 'ASC']], raw: true }),
-    verCol?.model?.findAll
-      ? verCol.model.findAll({ attributes: ['product_id'], raw: true })
-      : Promise.resolve([]),
-    linkCol?.model?.findAll
-      ? linkCol.model.findAll({ attributes: ['product_id', 'project_work_item_id'], raw: true })
-      : Promise.resolve([]),
-    // Product catalog never exposes lineFinancials; avoid scanning planning.base_sync_records
-    readAuthoritativePlanningOntology(db, { canViewBusinessFinancials: false }),
-    loadLeanProjects(db),
-  ]);
+  const [govRows, hierarchy, verRows, linkRows, projectRows, primaryImageMap] =
+    await Promise.all([
+      prodModel.findAll({ order: [['id', 'ASC']], raw: true }),
+      loadCatalogHierarchy(db),
+      verCol?.model?.findAll
+        ? verCol.model.findAll({ attributes: ['product_id'], raw: true })
+        : Promise.resolve([]),
+      linkCol?.model?.findAll
+        ? linkCol.model.findAll({ attributes: ['product_id', 'project_work_item_id'], raw: true })
+        : Promise.resolve([]),
+      loadLeanProjects(db),
+      loadPrimaryImageMap(db),
+    ]);
 
   const versionCounts = new Map<number, number>();
   for (const v of verRows) {
@@ -299,53 +772,100 @@ export async function listProductCatalog(
     if (wid) linkedWorkItemIds.add(wid);
   }
 
-  const lineNameByCode = new Map(external.lines.map((l) => [l.lineCode, l.displayName]));
+  const { external, mergedFamilies, mergedSeries } = hierarchy;
   const mergedByCode = new Map<string, RdProductRecord>();
-
-  // First seed read-through authoritative identities from Ontology & Planning (zero duplication!)
   for (const ext of external.products) {
-    mergedByCode.set(ext.productCode, buildAuthoritativeProductRecord(ext, lineNameByCode));
+    mergedByCode.set(
+      ext.productCode,
+      resolveCatalogProduct(hierarchy, buildAuthoritativeProductRecord(ext), primaryImageMap.get(ext.productCode)),
+    );
   }
-
-  // Merge governed `rd_products` overlay rows without overwriting authoritative tree links
   for (const row of govRows) {
-    const mapped = mapProductRow(row);
-    const ext = mergedByCode.get(mapped.product_code);
-    const lineCode = mapped.planning_line_code ?? ext?.planning_line_code ?? null;
-    mergedByCode.set(mapped.product_code, {
-      ...mapped,
-      planning_line_code: lineCode,
-      planning_product_id: mapped.planning_product_id ?? ext?.planning_product_id ?? null,
-      ontology_entity_id: mapped.ontology_entity_id ?? ext?.ontology_entity_id ?? null,
-      primary_sap_code: mapped.primary_sap_code ?? ext?.primary_sap_code ?? null,
-      identity_source: ext ? 'merged' : 'rd_products',
-      parent_line_name:
-        ext?.parent_line_name ?? (lineCode ? lineNameByCode.get(lineCode) ?? null : null),
-      linked_project_count: mapped.id ? linkCounts.get(mapped.id) ?? 0 : 0,
-      version_count: mapped.id ? versionCounts.get(mapped.id) ?? 0 : 0,
+    const base = mapProductRow(row);
+    const product = resolveCatalogProduct(hierarchy, base, primaryImageMap.get(base.product_code));
+    mergedByCode.set(base.product_code, {
+      ...product,
+      linked_project_count: base.id ? (linkCounts.get(base.id) ?? 0) : 0,
+      version_count: base.id ? (versionCounts.get(base.id) ?? 0) : 0,
     });
   }
 
+  const normalizedLineFilter = filter.planning_line_code
+    ? resolveCanonicalLineCode({ lineCode: filter.planning_line_code }) ?? filter.planning_line_code.trim()
+    : undefined;
+  const familyFilter = filter.family_code?.trim();
   const q = filter.q?.trim().toLowerCase() ?? '';
-  const items = Array.from(mergedByCode.values()).filter((item) => {
-    if (filter.planning_line_code && item.planning_line_code !== filter.planning_line_code) {
+
+  const allItems = Array.from(mergedByCode.values());
+  const items = allItems.filter((item) => {
+    if (normalizedLineFilter && item.planning_line_code !== normalizedLineFilter) {
+      return false;
+    }
+    if (familyFilter && item.family_code !== familyFilter) {
       return false;
     }
     if (filter.lifecycle_kind && item.lifecycle_kind !== filter.lifecycle_kind) return false;
     if (filter.lifecycle_stage && item.lifecycle_stage !== filter.lifecycle_stage) return false;
     if (q) {
-      const hay = `${item.product_code} ${item.display_name} ${item.planning_line_code ?? ''}`.toLowerCase();
+      const hay = [
+        item.product_code,
+        item.display_name,
+        item.planning_line_code ?? '',
+        item.parent_line_name ?? '',
+        item.family_code ?? '',
+        item.family_name ?? '',
+        item.series_key ?? '',
+        item.series_name ?? '',
+        item.primary_sap_code ?? '',
+        ...(item.tags ?? []),
+      ]
+        .join(' ')
+        .toLowerCase();
       if (!hay.includes(q)) return false;
     }
     return true;
   });
+
+  const allFamilies = Array.from(mergedFamilies.values());
+  const allSeries = Array.from(mergedSeries.values());
+  const filteredFamilies = normalizedLineFilter
+    ? allFamilies.filter((f) => f.canonical_line_code === normalizedLineFilter)
+    : allFamilies;
+  const filteredSeries = normalizedLineFilter
+    ? allSeries.filter((s) => s.canonical_line_code === normalizedLineFilter)
+    : allSeries;
+
+  const { canonicalLines, unassignedProducts } = assembleFourLevelTree(
+    external.lines,
+    filteredFamilies,
+    filteredSeries,
+    items,
+  );
+
+  // ALWAYS expose strictly the 5 canonical product lines (L1–L5) — zero duplicates, zero departments!
+  const productLines = canonicalLines.map((line) => ({
+    lineCode: line.lineCode,
+    prefix: line.prefix,
+    shortLabel: line.shortLabel,
+    displayName: line.displayName,
+    source: line.source === 'rd_ssot' ? ('merged' as const) : line.source,
+    ontologyEntityId: line.ontologyEntityId,
+    status: line.status,
+    familyCount: line.familyCount,
+    seriesCount: line.seriesCount,
+    productCount: line.productCount,
+  }));
 
   const unlinkedProjects = extractUnlinkedProjects(projectRows, linkedWorkItemIds);
 
   return {
     items,
     total: items.length,
-    productLines: external.lines,
+    productLines,
+    tree: canonicalLines,
+    families: filteredFamilies,
+    series: filteredSeries,
+    unassignedProducts,
     ontologyAvailable: external.ontologyAvailable,
     planningAvailable: external.planningAvailable,
     unlinkedProjects,
@@ -369,22 +889,12 @@ export async function getProductDetail(
     throw new ProductWorkbenchError('INVALID_INPUT', 400, '必须提供产品 id 或 product_code');
   }
 
-  let matchedExternal: AuthoritativeProductIdentity | undefined;
-  let lineNameByCode = new Map<string, string>();
-  if (!row && codeNeedle) {
-    // Fast targeted single-row lookup in public.ont_entities before full ontology/planning fallback
-    matchedExternal = await findAuthoritativeOntologyProductDirect(db, codeNeedle);
-    if (!matchedExternal) {
-      const external = await readAuthoritativePlanningOntology(db, {
-        canViewBusinessFinancials: false,
-      });
-      lineNameByCode = new Map(external.lines.map((l) => [l.lineCode, l.displayName]));
-      matchedExternal = findAuthoritativeProduct(external.products, codeNeedle);
-    }
-    if (matchedExternal) {
-      // Handle lookup by ontologyEntityId / planningProductId / case-variant when a governance row exists
-      row = await prodModel.findOne({ where: { product_code: matchedExternal.productCode } });
-    }
+  const hierarchy = await loadCatalogHierarchy(db);
+  const matchedExternal = !row && codeNeedle
+    ? hierarchy.identities.get(codeNeedle) ?? findAuthoritativeProduct(hierarchy.external.products, codeNeedle)
+    : undefined;
+  if (matchedExternal) {
+    row = await prodModel.findOne({ where: { product_code: matchedExternal.productCode } });
   }
 
   if (!row && !matchedExternal) {
@@ -392,7 +902,12 @@ export async function getProductDetail(
   }
 
   if (!row && matchedExternal) {
-    const product = buildAuthoritativeProductRecord(matchedExternal, lineNameByCode);
+    const imagesRes = await listProductImages(db, matchedExternal.productCode).catch(() => ({
+      items: [],
+      total: 0,
+    }));
+    const primaryImg = imagesRes.items.find((img) => img.is_primary) ?? imagesRes.items[0];
+    const product = resolveCatalogProduct(hierarchy, buildAuthoritativeProductRecord(matchedExternal), primaryImg);
     const dataGaps = [
       'governance_card_not_materialized',
       ...(product.primary_sap_code ? [] : ['sap_bom_not_bound']),
@@ -403,6 +918,7 @@ export async function getProductDetail(
       versions: [] as RdProductVersionRecord[],
       projectLinks: [] as RdProductProjectLinkRecord[],
       linkedProjects: [] as Array<Record<string, unknown>>,
+      images: imagesRes.items,
       bomStatus: product.primary_sap_code ? ('sap_code_bound' as const) : ('not_connected' as const),
       qualityStatus: product.quality_health_override ?? 'normal',
       dataGaps,
@@ -411,25 +927,16 @@ export async function getProductDetail(
   }
 
   const baseProduct = mapProductRow(row);
-  const product: RdProductRecord = matchedExternal
-    ? {
-        ...baseProduct,
-        planning_line_code: baseProduct.planning_line_code ?? matchedExternal.planningLineCode,
-        planning_product_id: baseProduct.planning_product_id ?? matchedExternal.planningProductId,
-        ontology_entity_id: baseProduct.ontology_entity_id ?? matchedExternal.ontologyEntityId,
-        primary_sap_code: baseProduct.primary_sap_code ?? matchedExternal.primarySapCode,
-        identity_source: 'merged',
-        parent_line_name:
-          matchedExternal.planningLineName ??
-          (baseProduct.planning_line_code ? lineNameByCode.get(baseProduct.planning_line_code) ?? null : null),
-      }
-    : baseProduct;
   const verModel = requireModel(db, 'rd_product_versions');
   const linkModel = requireModel(db, 'rd_product_project_links');
-  const [verRows, linkRows] = await Promise.all([
-    verModel.findAll({ where: { product_id: product.id }, order: [['id', 'ASC']] }),
-    linkModel.findAll({ where: { product_id: product.id }, order: [['id', 'ASC']] }),
+  const [verRows, linkRows, imagesRes] = await Promise.all([
+    verModel.findAll({ where: { product_id: baseProduct.id }, order: [['id', 'ASC']] }),
+    linkModel.findAll({ where: { product_id: baseProduct.id }, order: [['id', 'ASC']] }),
+    listProductImages(db, baseProduct.product_code).catch(() => ({ items: [], total: 0 })),
   ]);
+
+  const primaryImg = imagesRes.items.find((img) => img.is_primary) ?? imagesRes.items[0];
+  const product = resolveCatalogProduct(hierarchy, baseProduct, primaryImg);
 
   const versions: RdProductVersionRecord[] = verRows.map(mapProductVersionRow);
   const projectLinks: RdProductProjectLinkRecord[] = linkRows.map(mapProductProjectLinkRow);
@@ -465,6 +972,7 @@ export async function getProductDetail(
     versions,
     projectLinks,
     linkedProjects,
+    images: imagesRes.items,
     bomStatus: product.primary_sap_code ? ('sap_code_bound' as const) : ('not_connected' as const),
     qualityStatus: product.quality_health_override ?? 'normal',
     dataGaps,
@@ -489,6 +997,12 @@ export async function createProduct(
   const input = parsed.data;
   assertNoPii(input, '产品主档');
 
+  const canonicalLine = resolveAndValidateCanonicalLine(
+    input.planning_line_code,
+    input.family_code,
+    false,
+  );
+
   if (
     input.lifecycle_kind === 'formal' &&
     !toNullableString(input.planning_product_id) &&
@@ -509,7 +1023,15 @@ export async function createProduct(
       display_name: input.display_name,
       lifecycle_kind: input.lifecycle_kind,
       lifecycle_stage: input.lifecycle_stage,
-      planning_line_code: toNullableString(input.planning_line_code),
+      planning_line_code: canonicalLine,
+      family_code: toNullableString(input.family_code),
+      series_key: toNullableString(input.series_key),
+      maturity_code: input.maturity_code ?? null,
+      tags_json: input.tags ?? [],
+      note: input.note ?? '',
+      specs_json: input.specs ?? [],
+      counterparts_json: input.counterparts ?? [],
+      sort_order: input.sort_order ?? 0,
       planning_product_id: toNullableString(input.planning_product_id),
       ontology_entity_id: toNullableString(input.ontology_entity_id),
       primary_sap_code: toNullableString(input.primary_sap_code),
@@ -567,14 +1089,33 @@ export async function updateProduct(
       );
     }
 
+    const nextFamilyCode =
+      input.family_code !== undefined ? toNullableString(input.family_code) : (existing.family_code ?? null);
+    const nextLineCode =
+      input.planning_line_code !== undefined || input.family_code !== undefined
+        ? resolveAndValidateCanonicalLine(
+            input.planning_line_code !== undefined ? input.planning_line_code : existing.planning_line_code,
+            nextFamilyCode,
+            false,
+          )
+        : existing.planning_line_code;
+
     const updateRes = await model.update(
       {
         display_name: input.display_name ?? existing.display_name,
         lifecycle_stage: input.lifecycle_stage ?? existing.lifecycle_stage,
-        planning_line_code:
-          input.planning_line_code !== undefined
-            ? toNullableString(input.planning_line_code)
-            : existing.planning_line_code,
+        planning_line_code: nextLineCode,
+        family_code: nextFamilyCode,
+        series_key:
+          input.series_key !== undefined ? toNullableString(input.series_key) : (existing.series_key ?? null),
+        maturity_code:
+          input.maturity_code !== undefined ? input.maturity_code : (existing.maturity_code ?? null),
+        tags_json: input.tags !== undefined ? input.tags : (existing.tags ?? []),
+        note: input.note !== undefined ? input.note : (existing.note ?? ''),
+        specs_json: input.specs !== undefined ? input.specs : (existing.specs ?? []),
+        counterparts_json:
+          input.counterparts !== undefined ? input.counterparts : (existing.counterparts ?? []),
+        sort_order: input.sort_order !== undefined ? input.sort_order : 0,
         planning_product_id:
           input.planning_product_id !== undefined
             ? toNullableString(input.planning_product_id)

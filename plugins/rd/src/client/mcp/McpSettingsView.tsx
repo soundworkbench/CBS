@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { APIClientLike } from '@nocobase/client';
+import { WorkbenchPage } from '@soundworkbench/workbench-kit';
 import {
   Alert,
   Button,

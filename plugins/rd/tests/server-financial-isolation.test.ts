@@ -446,7 +446,7 @@ describe('Wave 1B Exhaustive Fail-Closed Financial Isolation Matrix', () => {
 
     const db = createMatrixDb();
     const actions = createProductWorkbenchActions(db);
-    expect(PRODUCT_WORKBENCH_ACTION_NAMES).toHaveLength(21);
+    expect(PRODUCT_WORKBENCH_ACTION_NAMES).toHaveLength(29);
     for (const name of PRODUCT_WORKBENCH_ACTION_NAMES) {
       const anonCtx: any = {
         db,
