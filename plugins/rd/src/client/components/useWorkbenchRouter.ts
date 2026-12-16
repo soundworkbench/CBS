@@ -26,6 +26,7 @@ export const VALID_NAVS: readonly NavKey[] = [
   'requirements',
   'risks',
   'issues',
+  'tests',
   'timesheet',
   'schedule',
   'reviews',
@@ -158,6 +159,7 @@ function parseHashRoute(hash: string): InitialRouteState | null {
   if (baseLower === '#requirements') return withQuery({ nav: 'requirements', projTab: 'list', flowMode: 'l2' });
   if (baseLower === '#risks') return withQuery({ nav: 'risks', projTab: 'list', flowMode: 'l2' });
   if (baseLower === '#issues') return withQuery({ nav: 'issues', projTab: 'list', flowMode: 'l2' });
+  if (baseLower === '#tests' || baseLower === '#ipd-tests') return withQuery({ nav: 'tests', projTab: 'list', flowMode: 'l2' });
   if (baseLower === '#timesheet') return withQuery({ nav: 'timesheet', projTab: 'list', flowMode: 'l2' });
   if (baseLower === '#schedule') return withQuery({ nav: 'schedule', projTab: 'list', flowMode: 'l2' });
   if (baseLower === '#reviews') return withQuery({ nav: 'reviews', projTab: 'list', flowMode: 'l2' });
@@ -487,7 +489,8 @@ export function readInitialRoute(
           return { nav: 'insights', projTab: 'list', flowMode: 'l2', queryParams: { tab } };
         }
         if (group === 'ipd' && Object.hasOwn(RD_MENU_LABELS[group], tab)) {
-          return parseHashRoute(`#${tab}`)!;
+          const parsed = parseHashRoute(`#${tab}`)!;
+          return searchEntries ? { ...parsed, queryParams: searchEntries } : parsed;
         }
       }
       const project = params.get('project');

@@ -12,7 +12,7 @@ const NAV_SUFFIX: Record<string, string> = {
   insights: 'insights', 'plan-roadmap': 'plan/roadmap', requirements: 'ipd/requirements',
   'plan-business-case': 'plan/business-case', 'plan-portfolio': 'plan/portfolio',
   projects: 'ipd/projects', tasks: 'ipd/tasks', risks: 'ipd/risks', issues: 'ipd/issues',
-  reviews: 'ipd/reviews', schedule: 'ipd/schedule', timesheet: 'ipd/timesheet',
+  tests: 'ipd/tests', reviews: 'ipd/reviews', schedule: 'ipd/schedule', timesheet: 'ipd/timesheet',
   'plm:parts': 'plm/parts', 'plm:bom': 'plm/bom', 'plm:cad': 'plm/cad', 'plm:ecn': 'plm/ecn',
   'eng-prototypes': 'eng/prototypes', 'eng-certs': 'eng/certs', 'eng-reuse': 'eng/reuse',
   access: 'access', overview: 'overview', sunset: 'sunset', escalation: 'escalation',
