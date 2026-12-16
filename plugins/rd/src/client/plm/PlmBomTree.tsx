@@ -89,6 +89,7 @@ export interface PlmBomTreeProps {
   onSelectBom: (selection: ClientPlmBomSelection) => void;
   onSelectPart: (part: PlmPart, opts?: { hasSubBom?: boolean }) => void;
   partsMode?: PlmPartsSubMode;
+  cleansingMode?: boolean;
   onOpenPartDetail?: (sapCode: string) => void;
   onSelectPartSap?: (sap: string, opts?: { hasSubBom?: boolean }) => void;
   partRequest?: React.ReactNode;
@@ -194,6 +195,7 @@ export function PlmBomTree({
   onSelectPart,
   onSelectPartSap,
   partsMode,
+  cleansingMode,
   onOpenPartDetail,
   partRequest,
   onOpenBaselineFreeze,
@@ -230,6 +232,7 @@ export function PlmBomTree({
   // Scalable Material Master server-paginated state
   const [partsInputQuery, setPartsInputQuery] = useState<string>('');
   const [debouncedPartsQuery, setDebouncedPartsQuery] = useState<string>('');
+  const [cleansing, setCleansing] = useState(cleansingMode ? 'pending' : '');
   const [partFilter, setPartFilter] = useState<PlmPartFilterKey>('ALL');
   const [partsPage, setPartsPage] = useState<number>(1);
   const viewer = useViewer();
@@ -269,6 +272,7 @@ export function PlmBomTree({
       page: partsPage,
       pageSize: PARTS_PAGE_SIZE,
     };
+    if (cleansing) filter.cleansingStatus = cleansing;
     if (debouncedPartsQuery) filter.q = debouncedPartsQuery;
     if (
       partFilter === 'FERT' ||
@@ -283,7 +287,7 @@ export function PlmBomTree({
       filter.dataSource = 'seed';
     }
     try {
-      const first = !debouncedPartsQuery && partFilter === 'ALL' && partsPage === 1;
+      const first = !cleansing && !debouncedPartsQuery && partFilter === 'ALL' && partsPage === 1;
       const res = await pages.parts.refresh(first ? viewer : undefined, () => fetchPlmParts(filter));
       if (seq !== partsReqSeqRef.current) return;
       setPartsData(res);
@@ -295,7 +299,7 @@ export function PlmBomTree({
         setPartsLoading(false);
       }
     }
-  }, [debouncedPartsQuery, partFilter, partsPage, viewer]);
+  }, [debouncedPartsQuery, partFilter, cleansing, partsPage, viewer]);
 
   useEffect(() => {
     if (viewMode !== 'parts' || partsSubMode === 'parametric') return;
@@ -732,6 +736,9 @@ export function PlmBomTree({
           </>
         ) : (
           <PlmPartsMasterTable
+            cleansingMode={cleansingMode}
+            cleansing={cleansing}
+            onCleansing={value => { setCleansing(value); setPartsPage(1); }}
             searchQuery={partsInputQuery}
             onSearchChange={setPartsInputQuery}
             filters={filters}

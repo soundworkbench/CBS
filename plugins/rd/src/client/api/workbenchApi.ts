@@ -112,7 +112,7 @@ export function setWorkbenchApiClient(client: APIClientLike | null): void {
   activeApiClient = client;
 }
 
-function getAuthHeaders(): Record<string, string> {
+export function getAuthHeaders(): Record<string, string> {
   const headers: Record<string, string> = {};
   try {
     const token = (activeApiClient as any)?.auth?.getToken?.();
@@ -390,6 +390,7 @@ export async function fetchPlmParts(
 ): Promise<PlmPartsListResponse> {
   const params: Record<string, unknown> = {};
   if (filter?.q) params.q = filter.q;
+  if (filter?.cleansingStatus) params.cleansingStatus = filter.cleansingStatus;
   if (filter?.productType && filter.productType !== 'ALL') {
     params.productType = filter.productType;
   }

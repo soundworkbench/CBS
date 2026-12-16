@@ -106,6 +106,7 @@ export async function addBomSubstitute(
   rawInput: unknown,
   actor: WorkbenchActor,
   actorRoles: readonly string[] = [],
+  transaction?: unknown,
 ): Promise<BomSubstituteRecord> {
   const parsed = AddSubstituteInputSchema.safeParse(rawInput);
   if (!parsed.success) {
@@ -141,7 +142,7 @@ export async function addBomSubstitute(
   validateEffectiveRange(input.effective_from, input.effective_to);
 
   try {
-    return await runInTransaction(db, async (tx) => {
+    const create = async (tx: unknown) => {
       await assertSubstitutePartNotFrozen(db, input.substitute_sap_code, tx);
 
       const locksCol = db.getCollection('rd_plm_ex_guard_locks');
@@ -256,7 +257,8 @@ export async function addBomSubstitute(
       );
 
       return mapSubstituteRecord(created);
-    });
+    };
+    return await (transaction ? create(transaction) : runInTransaction(db, create));
   } catch (err) {
     if (err instanceof InternalExBlockedRollbackError) {
       await recordSubstituteAudit(db, {
@@ -268,7 +270,7 @@ export async function addBomSubstitute(
         block_reason: err.reason,
         actor,
         actorRoles,
-      });
+      }, transaction);
       throw new BomSubstituteServiceError(
         'EX_PROOF_SUBSTITUTION_BLOCKED',
         409,
