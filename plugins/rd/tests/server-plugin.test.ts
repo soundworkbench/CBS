@@ -586,8 +586,16 @@ describe('@soundworkbench/plugin-rd Server CJS Runtime', () => {
       'rd_commercial_simulations',
       'rd_metric_gap_actions',
       'rd_data_gap_registry',
+      // Wave 1 SSOT Product Tree, Controlled Product Images & Tech Tree (7 additive governed collections)
+      'rd_product_families',
+      'rd_product_series',
+      'rd_product_images',
+      'rd_tech_tree_nodes',
+      'rd_tech_tree_platforms',
+      'rd_tech_tree_links',
+      'rd_tech_tree_audits',
     ];
-    expect(expectedCollections).toHaveLength(91);
+    expect(expectedCollections).toHaveLength(98);
     expect(Array.from(db._collections.keys())).toEqual(expectedCollections);
     expect(db._executedSqls.filter((s: string) => s.startsWith('CREATE INDEX IF NOT EXISTS')).length).toBe(15);
 
@@ -1332,8 +1340,8 @@ describe('@soundworkbench/plugin-rd Server CJS Runtime', () => {
     process.env.RD_GOVERNED_READS = 'true';
     app = createMockNocoBaseApp(db);
     await new serverMod.default(app).load();
-    expect(serverMod.RD_WORKBENCH_COLLECTION_NAMES).toHaveLength(91);
-    expect(db._collections.size).toBe(91);
+    expect(serverMod.RD_WORKBENCH_COLLECTION_NAMES).toHaveLength(98);
+    expect(db._collections.size).toBe(98);
 
     // 1. All 47 tables have index names strictly <= 60 bytes (PostgreSQL 63-byte NAMELEN-1 safe)
     for (const col of serverMod.RD_WORKBENCH_COLLECTIONS) {
