@@ -272,6 +272,7 @@ export const WRITE_INVALIDATION_NAMESPACES: Readonly<Record<string, readonly RdC
 
   // ---- IPD Engine & IPD-Ops writes ----
   ipdProjectCreate: ['projects', 'ipd', 'overview', 'products', 'growth', 'inbox', 'insights'],
+  ipdProjectUpdate: ['projects', 'ipd', 'overview', 'products', 'growth', 'inbox', 'insights'],
   ipdProjectSchedule: ['projects', 'ipd', 'overview', 'growth'],
   ipdNodeUpdate: ['projects', 'ipd', 'overview', 'growth', 'inbox'],
   ipdDeliverableBind: ['projects', 'ipd', 'inbox'],

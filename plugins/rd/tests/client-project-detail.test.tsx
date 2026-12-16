@@ -711,10 +711,11 @@ describe('ProjectDetailPage standalone route, review checklist, readonly guard, 
     expect(second.container.querySelector('[data-project-subview="reviews"]')).toBeTruthy();
   });
 
-  it('locks down Feishu legacy readonly project (source === meegle): hides write buttons, disables checklist, hides Feishu launch button across all 8 tabs', async () => {
+  it('allows project metadata & WBS task editing on Feishu-synced projects (source === meegle) while keeping workflow/checklist/requirements/risks/issues/bom read-only', async () => {
     const { container, click, api } = renderProject({}, meegleProject);
-    expect(screen.getByText('飞书存量只读')).toBeTruthy();
-    expect(container.querySelector('[data-project-create-task="true"]')).toBeNull();
+    expect(screen.getByText('飞书同步')).toBeTruthy();
+    expect(container.querySelector('[data-project-edit="true"]')).toBeTruthy();
+    expect(container.querySelector('[data-project-create-task="true"]')).toBeTruthy();
 
     // Check reviews tab read-only protection
     click('[data-project-tab="reviews"]');
@@ -736,12 +737,12 @@ describe('ProjectDetailPage standalone route, review checklist, readonly guard, 
     click('[data-project-tab="risks"]');
     expect(container.querySelector('[data-project-subview="risks"]')).toBeTruthy();
 
-    // Check tasks tab (with embedded schedule toggle)
+    // Check tasks tab is editable when canWrite=true on synced project
     click('[data-project-tab="tasks"]');
     await screen.findByLabelText('搜索任务', {}, { timeout: 5000 });
-    expect(container.querySelector('[data-action="open-inline-task-create"], [data-project-subview="tasks"] form')).toBeNull();
+    expect(container.querySelector('[data-project-subview="tasks"]')).toBeTruthy();
 
-    // Check issues tab
+    // Check issues tab stays read-only for meegle project
     click('[data-project-tab="issues"]');
     await screen.findByLabelText('搜索问题');
     await screen.findByText('项目缺陷样例');

@@ -14,6 +14,7 @@ import type {
   WorkflowData,
   WorkflowNode,
 } from '../shared/types';
+import { parseLocalEditedFields } from '../shared/local-edit-fields';
 import { scanMeegleSyncPii, scanZeroPiiStrict } from './pii-guard';
 import { findProjectDownstreamReference } from './rd-project-archive-guard';
 import { buildFeishuProjectUrl } from './seed';
@@ -313,6 +314,9 @@ function projectRowToRecord(
     rawRow.grade === 'S' || rawRow.grade === 'A' || rawRow.grade === 'B'
       ? rawRow.grade
       : undefined;
+  const localEditedSet = parseLocalEditedFields(rawRow.local_edited_fields);
+  const localEditedFields = Array.from(localEditedSet).sort();
+  const lockVersion = Number(rawRow.lock_version ?? 1);
 
   let workflow: WorkflowData | null = null;
   if (nodes.length > 0) {
@@ -351,9 +355,18 @@ function projectRowToRecord(
       n: String(rawRow.name ?? base?.n ?? workItemId),
       tpl: String(rawRow.template_name ?? base?.tpl ?? '产品开发流程'),
       st: String(rawRow.stage ?? base?.st ?? '开发'),
-      fin: rawRow.status === 'done' || rawRow.status === 'archived' ? 1 : (base?.fin ?? 0),
+      fin:
+        rawRow.status === 'done' || rawRow.status === 'archived'
+          ? 1
+          : rawRow.status === 'open'
+            ? 0
+            : (base?.fin ?? 0),
       ln: String(rawRow.line_name ?? base?.ln ?? '光测产品线'),
-      lv: rawRow.is_key_project ? '公司级' : (base?.lv ?? '产品线级'),
+      lv: rawRow.is_key_project
+        ? '公司级'
+        : localEditedSet.has('is_key_project')
+          ? '产品线级'
+          : (base?.lv ?? '产品线级'),
       rt: computedRt,
       up: String(base?.up ?? toIso(rawRow.synced_at).slice(0, 10)),
       tst: rawRow.is_test ? 1 : 0,
@@ -363,6 +376,18 @@ function projectRowToRecord(
       od: Number(rawRow.overdue_days ?? base?.od ?? 0),
       source: projectSource,
       ...(projectGrade ? { grade: projectGrade } : {}),
+      status:
+        rawRow.status === 'done'
+          ? 'done'
+          : rawRow.status === 'archived'
+            ? 'archived'
+            : 'open',
+      pvt: (rawRow.pvt_date ?? raw.roadmap?.pvt ?? null) as string | null,
+      lpdtRoleCode: typeof rawRow.lpdt_role_code === 'string' ? rawRow.lpdt_role_code : null,
+      planningProductCode:
+        typeof rawRow.planning_product_code === 'string' ? rawRow.planning_product_code : null,
+      lockVersion,
+      ...(localEditedFields.length > 0 ? { localEditedFields } : {}),
     };
   }
 
@@ -410,13 +435,70 @@ function projectRowToRecord(
 
   if (roadmap) {
     const lead = nodes.find(node => /PDT经理|项目经理|LPDT/i.test(node.rl) && node.ow.length);
-    const owner = lead?.ow.join('、') || roadmap.owner || rawRow.lpdt_role_code;
+    const localOwner = localEditedSet.has('lpdt_role_code') ? rawRow.lpdt_role_code : undefined;
+    const owner = localOwner || lead?.ow.join('、') || roadmap.owner || rawRow.lpdt_role_code;
     if (owner) roadmap.owner = String(owner);
     const start = nodes.map(node => node.es).filter((date): date is string => !!date).sort()[0];
     if (start) roadmap.start = start;
-    if (projectSource === 'native') roadmap.lockVersion = Number(rawRow.lock_version);
+    roadmap.lockVersion = lockVersion;
+    if (localEditedFields.length > 0) roadmap.localEditedFields = localEditedFields;
   }
   return { project, roadmap, workflow };
+}
+
+function applyProjectLocalEditMerge<T extends Record<string, any>>(
+  existing: Record<string, any> | null | undefined,
+  incomingRow: T,
+): T {
+  if (!existing) return incomingRow;
+  const edited = parseLocalEditedFields(existing.local_edited_fields);
+  if (edited.size === 0) return incomingRow;
+
+  const merged: Record<string, any> = { ...incomingRow };
+  for (const col of edited) {
+    if (Object.prototype.hasOwnProperty.call(existing, col)) {
+      merged[col] = existing[col];
+    }
+  }
+  // Never reset local edit audit columns or optimistic lock version on inbound sync
+  delete merged.local_edited_fields;
+  delete merged.local_edited_at;
+  delete merged.local_edited_by;
+  delete merged.lock_version;
+
+  if (merged.raw_json && typeof merged.raw_json === 'object') {
+    const nextRawJson: Record<string, any> = { ...merged.raw_json };
+    if (nextRawJson.project && typeof nextRawJson.project === 'object') {
+      const nextProj = { ...nextRawJson.project };
+      if (edited.has('name')) nextProj.n = merged.name;
+      if (edited.has('stage')) nextProj.st = merged.stage;
+      if (edited.has('status')) {
+        nextProj.fin = merged.status === 'done' || merged.status === 'archived' ? 1 : 0;
+      }
+      if (edited.has('line_name')) nextProj.ln = merged.line_name;
+      if (edited.has('is_key_project')) {
+        nextProj.lv = merged.is_key_project ? '公司级' : '产品线级';
+      }
+      if (edited.has('planned_release_date')) nextProj.rel = merged.planned_release_date;
+      nextRawJson.project = nextProj;
+    }
+    if (nextRawJson.roadmap && typeof nextRawJson.roadmap === 'object') {
+      const nextRm = { ...nextRawJson.roadmap };
+      if (edited.has('name')) nextRm.n = merged.name;
+      if (edited.has('stage')) nextRm.st = merged.stage;
+      if (edited.has('line_name')) nextRm.ln = merged.line_name;
+      if (edited.has('is_key_project')) {
+        nextRm.lv = merged.is_key_project ? '公司级' : '产品线级';
+      }
+      if (edited.has('planned_release_date')) nextRm.rel = merged.planned_release_date;
+      if (edited.has('pvt_date')) nextRm.pvt = merged.pvt_date;
+      if (edited.has('lpdt_role_code')) nextRm.owner = merged.lpdt_role_code ?? undefined;
+      nextRawJson.roadmap = nextRm;
+    }
+    merged.raw_json = nextRawJson;
+  }
+
+  return merged as T;
 }
 
 function mapRefreshRow(rawRow: Record<string, any>): RefreshRequestRecord {
@@ -619,12 +701,13 @@ export async function syncMeegleToDb(
       };
 
       if (existing) {
-        await projModel.update(projectRow, {
+        const mergedProjectRow = applyProjectLocalEditMerge(existing, projectRow);
+        await projModel.update(mergedProjectRow, {
           where: { work_item_id: payload.workItemId },
           ...txOpts,
         });
       } else {
-        await projModel.create(projectRow, txOpts);
+        await projModel.create({ ...projectRow, source: 'meegle', lock_version: 1 }, txOpts);
       }
 
       await nodeModel.destroy({
@@ -700,7 +783,10 @@ export async function syncMeegleToDb(
     for (const [oldId, oldRow] of existingById.entries()) {
       if (oldRow?.source === 'native' || oldRow?.data_source === 'native') continue;
       if (!incomingIds.has(oldId)) {
-        const refCheck = await findProjectDownstreamReference(db, oldId, oldRow, txOpts);
+        const hasLocalEdits = parseLocalEditedFields(oldRow?.local_edited_fields).size > 0;
+        const refCheck = hasLocalEdits
+          ? { referenced: true, table: 'local_edited_fields' }
+          : await findProjectDownstreamReference(db, oldId, oldRow, txOpts);
         if (refCheck.referenced) {
           await projModel.update(
             { status: 'archived', synced_at: syncedAt },
@@ -753,9 +839,10 @@ export async function syncMeegleToDb(
       };
 
       if (existingById.has(item.id)) {
-        await projModel.update(row, { where: { work_item_id: item.id }, ...txOpts });
+        const mergedRow = applyProjectLocalEditMerge(existingRow, row);
+        await projModel.update(mergedRow, { where: { work_item_id: item.id }, ...txOpts });
       } else {
-        await projModel.create(row, txOpts);
+        await projModel.create({ ...row, lock_version: 1 }, txOpts);
       }
     }
 

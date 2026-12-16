@@ -81,6 +81,7 @@ export type IpdSourceChannel = z.infer<typeof IpdSourceChannelSchema>;
 
 export const IpdAuditActionSchema = z.enum([
   'project_created',
+  'project_updated',
   'project_scheduled',
   'status_changed',
   'node_updated',
@@ -183,9 +184,14 @@ export interface IpdProjectRecord {
   planningProductCode: string | null;
   lpdtRoleCode: string | null;
   stage: string;
-  status: 'open' | 'done';
+  status: 'open' | 'done' | 'archived';
+  isKeyProject?: boolean;
   plannedReleaseDate: string | null;
+  pvtDate?: string | null;
   lockVersion: number;
+  localEditedFields?: string[];
+  localEditedAt?: string | null;
+  localEditedBy?: string | null;
   createdAt?: string;
   updatedAt?: string;
 }
@@ -423,6 +429,38 @@ export const CreateNativeProjectInputSchema = z
   })
   .strict();
 export type CreateNativeProjectInput = z.input<typeof CreateNativeProjectInputSchema>;
+
+const OptionalProjectDateSchema = z
+  .union([IsoDateStringSchema, z.literal(''), z.null()])
+  .optional()
+  .transform((v) => (v === undefined ? undefined : v === '' ? null : v));
+
+const OptionalProjectTextSchema = (maxLen: number) =>
+  z
+    .union([z.string().trim().max(maxLen), z.null()])
+    .optional()
+    .transform((v) => (v === undefined ? undefined : v === '' ? null : v));
+
+export const IpdProjectStatusSchema = z.enum(['open', 'done', 'archived']);
+export type IpdProjectStatus = z.infer<typeof IpdProjectStatusSchema>;
+
+export const UpdateIpdProjectInputSchema = z
+  .object({
+    projectId: z.string().trim().min(1).max(120),
+    expectedLockVersion: z.number().int().min(1),
+    name: z.string().trim().min(2).max(160).optional(),
+    stage: z.string().trim().min(1).max(60).optional(),
+    status: IpdProjectStatusSchema.optional(),
+    lineName: z.string().trim().min(1).max(80).optional(),
+    plannedReleaseDate: OptionalProjectDateSchema,
+    pvtDate: OptionalProjectDateSchema,
+    lpdtRoleCode: OptionalProjectTextSchema(80),
+    isKeyProject: z.boolean().optional(),
+    grade: IpdProjectGradeSchema.optional(),
+    planningProductCode: OptionalProjectTextSchema(120),
+  })
+  .strict();
+export type UpdateIpdProjectInput = z.input<typeof UpdateIpdProjectInputSchema>;
 
 export const UpdateWorkflowNodeInputSchema = z
   .object({

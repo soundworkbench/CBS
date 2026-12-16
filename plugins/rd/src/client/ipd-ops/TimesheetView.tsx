@@ -638,7 +638,7 @@ function UserTimesheet({
             <WorkbenchDataTableToolbar
               search={{
                 'aria-label': '搜索工时记录',
-                placeholder: '搜索项目、任务、部门、日期或摘要…',
+                placeholder: '搜索项目、任务、部门或摘要…',
                 value: query,
                 onChange: (e) => setQuery(e.target.value),
               }}

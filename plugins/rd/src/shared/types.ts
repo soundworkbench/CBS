@@ -83,6 +83,7 @@ export interface RoadmapItem {
   owner?: string;
   start?: string;
   lockVersion?: number;
+  localEditedFields?: string[];
   id: string;
   n: string;
   sn: string;
@@ -118,6 +119,12 @@ export interface RdProject {
   od: number;
   source?: 'native' | 'meegle';
   grade?: 'S' | 'A' | 'B';
+  status?: 'open' | 'done' | 'archived';
+  pvt?: string | null;
+  lpdtRoleCode?: string | null;
+  planningProductCode?: string | null;
+  lockVersion?: number;
+  localEditedFields?: string[];
 }
 
 export type SnapshotSourceStatus = 'live' | 'file-fallback' | 'dev-fallback';

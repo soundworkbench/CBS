@@ -72,6 +72,28 @@ export const RD_PROJECTS_ADDITIVE_FIELDS: CollectionFieldOptions[] = [
     interface: 'integer',
     uiSchema: { type: 'number', title: '乐观锁版本号', 'x-component': 'InputNumber' },
   },
+  {
+    type: 'jsonb',
+    name: 'local_edited_fields',
+    allowNull: false,
+    defaultValue: [],
+    interface: 'json',
+    uiSchema: { type: 'array', title: '本地已编辑字段集合', 'x-component': 'Input.JSON' },
+  },
+  {
+    type: 'date',
+    name: 'local_edited_at',
+    allowNull: true,
+    interface: 'datetime',
+    uiSchema: { type: 'string', title: '最近本地编辑时间', 'x-component': 'DatePicker' },
+  },
+  {
+    type: 'string',
+    name: 'local_edited_by',
+    allowNull: true,
+    interface: 'input',
+    uiSchema: { type: 'string', title: '最近本地编辑人', 'x-component': 'Input' },
+  },
 ];
 
 export const RD_WORKFLOW_NODES_ADDITIVE_FIELDS: CollectionFieldOptions[] = [
@@ -888,6 +910,9 @@ export const IPD_ADDITIVE_MIGRATION_SQL: readonly string[] = [
   `ALTER TABLE IF EXISTS rd_projects ADD COLUMN IF NOT EXISTS template_key VARCHAR(120)`,
   `ALTER TABLE IF EXISTS rd_projects ADD COLUMN IF NOT EXISTS lpdt_role_code VARCHAR(80)`,
   `ALTER TABLE IF EXISTS rd_projects ADD COLUMN IF NOT EXISTS lock_version INTEGER NOT NULL DEFAULT 1`,
+  `ALTER TABLE IF EXISTS rd_projects ADD COLUMN IF NOT EXISTS local_edited_fields JSONB NOT NULL DEFAULT '[]'::jsonb`,
+  `ALTER TABLE IF EXISTS rd_projects ADD COLUMN IF NOT EXISTS local_edited_at TIMESTAMPTZ`,
+  `ALTER TABLE IF EXISTS rd_projects ADD COLUMN IF NOT EXISTS local_edited_by VARCHAR(128)`,
   `DO $$ BEGIN IF to_regclass('rd_projects') IS NOT NULL THEN CREATE INDEX IF NOT EXISTS idx_rd_projects_source ON rd_projects (source); END IF; END $$`,
   `ALTER TABLE IF EXISTS rd_workflow_nodes ADD COLUMN IF NOT EXISTS source VARCHAR(32) NOT NULL DEFAULT 'meegle'`,
   `ALTER TABLE IF EXISTS rd_workflow_nodes ADD COLUMN IF NOT EXISTS lock_version INTEGER NOT NULL DEFAULT 1`,

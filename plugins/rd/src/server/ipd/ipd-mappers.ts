@@ -10,6 +10,7 @@ import type {
   IpdProjectRecord,
   IpdWorkflowNodeRecord,
 } from '../../shared/ipd/index';
+import { parseLocalEditedFields } from '../../shared/local-edit-fields';
 import { parseJsonArray, parseJsonObject, toIsoString } from './ipd-error';
 
 const VALID_AUTO_RULES = new Set<IpdAutoCheckRule>([
@@ -32,6 +33,7 @@ export function extractNodeAutoRules(node: Record<string, unknown>): IpdAutoChec
 }
 
 export function mapProjectRow(row: Record<string, unknown>): IpdProjectRecord {
+  const localEditedFields = Array.from(parseLocalEditedFields(row.local_edited_fields)).sort();
   return {
     id: row.id as number | string | undefined,
     workItemId: String(row.work_item_id ?? ''),
@@ -45,10 +47,15 @@ export function mapProjectRow(row: Record<string, unknown>): IpdProjectRecord {
       typeof row.planning_product_code === 'string' ? row.planning_product_code : null,
     lpdtRoleCode: typeof row.lpdt_role_code === 'string' ? row.lpdt_role_code : null,
     stage: String(row.stage ?? '立项'),
-    status: row.status === 'done' ? 'done' : 'open',
+    status: row.status === 'done' ? 'done' : row.status === 'archived' ? 'archived' : 'open',
+    isKeyProject: Boolean(row.is_key_project),
     plannedReleaseDate:
       typeof row.planned_release_date === 'string' ? row.planned_release_date : null,
+    pvtDate: typeof row.pvt_date === 'string' ? row.pvt_date : null,
     lockVersion: Number(row.lock_version ?? 1),
+    ...(localEditedFields.length > 0 ? { localEditedFields } : {}),
+    localEditedAt: toIsoString(row.local_edited_at) || null,
+    localEditedBy: typeof row.local_edited_by === 'string' ? row.local_edited_by : null,
     createdAt: toIsoString(row.createdAt ?? row.created_at) || undefined,
     updatedAt: toIsoString(row.updatedAt ?? row.updated_at) || undefined,
   };

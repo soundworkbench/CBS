@@ -94,6 +94,10 @@
   min-width: 0;
 }
 
+.rd-ph-tabs > [role="tablist"],
+.rd-ph-tabs > .sw-tabs {
+  align-self: flex-start;
+}
 .rd-ph-sheet {
   border: 1px solid var(--border);
   border-radius: var(--radius);
