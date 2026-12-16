@@ -12,7 +12,7 @@ import { injectAllWorkbenchApiClients } from '../src/client/api/injectAllApiClie
 import { matchBomSummary } from '../src/client/plm/PlmCrossLinkCard';
 import { reviewNodeCommentId } from '../src/shared/collab-ops/reviewNode';
 import { buildStageChecklist, buildStageSteps, mapDetailNodeStage, resolveCurrentStageIndex,
-  PROJECT_DETAIL_STAGES, PROJECT_DETAIL_TABS } from '../src/client/components/projectDetailModel';
+  resolveProjectDetailTab, PROJECT_DETAIL_STAGES, PROJECT_DETAIL_TABS } from '../src/client/components/projectDetailModel';
 import { setIpdApiClient } from '../src/client/ipd/ipdEngineApi';
 import { setIpdOpsApiClient } from '../src/client/ipd-ops/ipdOpsApi';
 import type { RdProject, RdSnapshotResponse, WorkflowNode } from '../src/shared/types';
@@ -182,6 +182,19 @@ function makeMockApiClient(feishuSpy: ReturnType<typeof vi.fn>, options: {
         return { data: { data: { checks: [{ key: 'bom', status: 'pass', label: '基线通过' }], totalCount: 1, passedCount: 1, overallStatus: 'pass' } } };
       }
       if (url.includes('plmOverview')) return { data: { data: { bomSummaries: [] } } };
+      if (url.includes('productCatalogList')) {
+        return {
+          data: {
+            data: {
+              items: [],
+              unlinkedProjects: [{ work_item_id: nativeProject.id, name: nativeProject.n, stage: '开发', status: 'open', unlinked: true }],
+              financialsRestricted: true,
+            },
+          },
+        };
+      }
+      if (url.includes('ipdRequirementsList')) return { data: { data: { items: [], total: 0 } } };
+      if (url.includes('ipdRisksList')) return { data: { data: { items: [], total: 0 } } };
       if (url.includes('ipdTasksList')) return { data: { data: { items: [], tree: [], flat: [], summary: { total: 0 } } } };
       if (url.includes('ipdProjectDetail')) {
         return {
@@ -348,6 +361,13 @@ function makeMockApiClient(feishuSpy: ReturnType<typeof vi.fn>, options: {
 }
 
 beforeEach(() => {
+  if (typeof globalThis.ResizeObserver === 'undefined') {
+    globalThis.ResizeObserver = class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    } as unknown as typeof ResizeObserver;
+  }
   vi.spyOn(window, 'fetch').mockImplementation(async () =>
     Response.json({ data: { items: [], comments: [] } }),
   );
@@ -400,6 +420,7 @@ describe('ProjectDetailPage standalone route, review checklist, readonly guard, 
 
   it('switches gate-specific evaluation and never fabricates an empty pilot checklist', async () => {
     const { api, click, container } = renderProject({ multiGate: true });
+    click('[data-project-tab="reviews"]');
     await screen.findByText('第二关口核验');
     click('[data-review-gate="n_tr4_gate"]');
     expect(screen.queryByText('第二关口核验')).toBeNull();
@@ -468,16 +489,21 @@ describe('ProjectDetailPage standalone route, review checklist, readonly guard, 
 
   it('distinguishes self-scoped hours, project totals and failed statistics', async () => {
     const first = renderProject({ scope: 'self' });
-    await screen.findByText('14.5 h');
-    expect(screen.getByText('本人累计工时')).toBeTruthy();
+    await waitFor(() => {
+      expect(first.container.querySelector('[data-kpi="total-hours"] .rd-pd-kpi-value')?.textContent).toBe('14.5 h');
+      expect(first.container.querySelector('[data-kpi="total-hours"] .rd-pd-kpi-label')?.textContent).toBe('本人累计工时');
+      expect(first.container.querySelector('[data-overview-kpi="total-hours"] .rd-pd-kpi-value')?.textContent).toBe('14.5 h');
+    });
     first.unmount();
     const second = renderProject({ failStats: true });
     expect((await screen.findByTitle('缺陷数据加载失败')).textContent).toBe('—');
     expect((await screen.findByTitle('工时数据加载失败')).textContent).toBe('—');
     second.unmount();
-    renderProject({ scope: 'all' });
-    await screen.findByText('14.5 h');
-    expect(screen.getByText('累计工时')).toBeTruthy();
+    const third = renderProject({ scope: 'all' });
+    await waitFor(() => {
+      expect(third.container.querySelector('[data-kpi="total-hours"] .rd-pd-kpi-value')?.textContent).toBe('14.5 h');
+      expect(third.container.querySelector('[data-kpi="total-hours"] .rd-pd-kpi-label')?.textContent).toBe('累计工时');
+    });
   });
 
   it('prioritizes exact project links and only submits real linked part codes', async () => {
@@ -487,7 +513,7 @@ describe('ProjectDetailPage standalone route, review checklist, readonly guard, 
     expect(matchBomSummary(links, { productName: nativeProject.n, feishuProjId: 'missing' })).toBeNull();
     const { click, api } = renderProject();
     await screen.findByText('DEMO-PART');
-    click('[data-project-tab="bom"]');
+    click('[data-project-tab="reviews"]');
     await screen.findByText('基线通过');
     expect(api.request.mock.calls.find(([c]) => c.url.includes('trReadiness'))?.[0].params)
       .toMatchObject({ projectId: nativeProject.id, material: 'DEMO-PART' });
@@ -508,9 +534,15 @@ describe('ProjectDetailPage standalone route, review checklist, readonly guard, 
     });
   });
 
-  it('enforces 6-stage ruler, 5 tabs <= 5 chars, step collapse defaults, veto block/unlock and real ipdFeishuCardSend dry_run receipt', async () => {
+  it('enforces 6-stage ruler, 8 tabs <= 5 chars, legacy aliases (wbs->tasks, review->reviews), unlinked badge, step collapse defaults, veto block/unlock and real ipdFeishuCardSend dry_run receipt', async () => {
+    expect(resolveProjectDetailTab('wbs')).toBe('tasks');
+    expect(resolveProjectDetailTab('review')).toBe('reviews');
+    expect(resolveProjectDetailTab('bom')).toBe('bom');
+    expect(resolveProjectDetailTab('unknown', 'overview')).toBe('overview');
+
     const feishuSpy = vi.fn();
     const apiClient = makeMockApiClient(feishuSpy);
+    injectAllWorkbenchApiClients(apiClient as any);
     setIpdApiClient(apiClient as any);
     setIpdOpsApiClient(apiClient as any);
 
@@ -532,19 +564,28 @@ describe('ProjectDetailPage standalone route, review checklist, readonly guard, 
       </div>,
     );
 
-    // 6-stage ruler & 5 tabs (all <= 5 chars)
+    // 6-stage ruler & 8 tabs (all <= 5 chars)
     expect(PROJECT_DETAIL_STAGES).toHaveLength(6);
-    expect(PROJECT_DETAIL_TABS).toHaveLength(5);
+    expect(PROJECT_DETAIL_TABS).toHaveLength(8);
     for (const tab of PROJECT_DETAIL_TABS) {
       expect(tab.label.length).toBeLessThanOrEqual(5);
     }
     expect(screen.getAllByRole('tab').map((el) => el.textContent)).toEqual([
-      '流程评审',
-      '研发任务',
-      '问题缺陷',
-      '物料图档',
-      '人工工时',
+      '概览',
+      '需求',
+      '任务',
+      '风险',
+      '问题',
+      '评审',
+      '工时',
+      'BOM',
     ]);
+
+    // Default overview tab renders explicit 未显式关联产品 badge when no rd_product_project_links exist
+    expect(container.querySelector('[data-project-subview="overview"]')).toBeTruthy();
+    await waitFor(() => {
+      expect(container.querySelector('[data-unlinked-product-badge="true"]')?.textContent).toContain('未显式关联产品');
+    });
 
     // Header KPIs & source pill & + 新建任务
     expect(screen.getByText('原生项目')).toBeTruthy();
@@ -553,6 +594,9 @@ describe('ProjectDetailPage standalone route, review checklist, readonly guard, 
       expect(container.querySelector('[data-kpi="critical-defects"] .rd-pd-kpi-value')?.textContent).toBe('1');
       expect(container.querySelector('[data-kpi="total-hours"] .rd-pd-kpi-value')?.textContent).toBe('14.5 h');
     });
+
+    // Switch to reviews tab for checklist, TrGatePanel, PlmTrReadinessCard & Feishu dry_run
+    fireEvent.click(container.querySelector('[data-project-tab="reviews"]')!);
 
     // Left sequential flow: merged semantic groups without '步骤 N · ', <=12 nodes expanded by default, single-node unwrapped
     expect(container.querySelector('.rd-pd-flow-head')).toBeNull();
@@ -621,37 +665,99 @@ describe('ProjectDetailPage standalone route, review checklist, readonly guard, 
     expect(onBack).toHaveBeenCalledTimes(1);
   });
 
-  it('locks down Feishu legacy readonly project (source === meegle): hides write buttons, disables checklist, hides Feishu launch button', async () => {
+  it('honors legacy URL query aliases (?tab=wbs -> tasks, ?tab=review -> reviews)', async () => {
+    const apiClient = makeMockApiClient(vi.fn());
+    injectAllWorkbenchApiClients(apiClient as any);
+    setIpdApiClient(apiClient as any);
+    setIpdOpsApiClient(apiClient as any);
+
+    window.history.replaceState(null, '', '/rd/ipd/projects/PRJ-ALPHA-1?tab=wbs');
+    const first = render(
+      <div className="sw-workbench-root sw-rd-root">
+        <ProjectDetailPage
+          projectId={nativeProject.id}
+          snapshot={snapshot}
+          apiClient={apiClient as any}
+          currentUser={{ id: '101', isAdmin: true }}
+          canWrite
+          onBack={vi.fn()}
+          onSwitchProject={vi.fn()}
+          onNavigateToPlm={vi.fn()}
+        />
+      </div>,
+    );
+    expect(first.container.querySelector('[data-project-tab="tasks"]')?.getAttribute('aria-selected')).toBe('true');
+    expect(first.container.querySelector('[data-project-subview="tasks"]')).toBeTruthy();
+    first.unmount();
+
+    window.history.replaceState(null, '', '/rd/ipd/projects/PRJ-ALPHA-1?tab=review');
+    const second = render(
+      <div className="sw-workbench-root sw-rd-root">
+        <ProjectDetailPage
+          projectId={nativeProject.id}
+          snapshot={snapshot}
+          apiClient={apiClient as any}
+          currentUser={{ id: '101', isAdmin: true }}
+          canWrite
+          onBack={vi.fn()}
+          onSwitchProject={vi.fn()}
+          onNavigateToPlm={vi.fn()}
+        />
+      </div>,
+    );
+    expect(second.container.querySelector('[data-project-tab="reviews"]')?.getAttribute('aria-selected')).toBe('true');
+    expect(second.container.querySelector('[data-project-subview="reviews"]')).toBeTruthy();
+  });
+
+  it('locks down Feishu legacy readonly project (source === meegle): hides write buttons, disables checklist, hides Feishu launch button across all 8 tabs', async () => {
     const { container, click, api } = renderProject({}, meegleProject);
     expect(screen.getByText('飞书存量只读')).toBeTruthy();
     expect(container.querySelector('[data-project-create-task="true"]')).toBeNull();
+
+    // Check reviews tab read-only protection
+    click('[data-project-tab="reviews"]');
     expect(container.querySelector('[data-checklist-readonly="true"]')?.textContent).toContain('飞书存量只读同步');
     expect(container.querySelector('[data-launch-feishu-review="true"]')).toBeNull();
 
     const checkboxes = container.querySelectorAll<HTMLButtonElement>('[role="checkbox"]');
     expect(checkboxes.length).toBeGreaterThan(0);
     for (const cb of checkboxes) expect(cb.disabled).toBe(true);
-    click('[data-project-tab="wbs"]');
+    await screen.findByText('基线通过');
+    expect(container.querySelector<HTMLButtonElement>('.plm-tr-row')?.disabled).toBe(true);
+    const params = api.request.mock.calls.find(([c]) => c.url.includes('trReadiness'))?.[0].params;
+    expect(params?.projectId).toBe(meegleProject.id);
+    expect(params?.material).toBeFalsy();
+
+    // Check requirements & risks tabs mount scoped to projectId in read-only mode
+    click('[data-project-tab="requirements"]');
+    expect(container.querySelector('[data-project-subview="requirements"]')).toBeTruthy();
+    click('[data-project-tab="risks"]');
+    expect(container.querySelector('[data-project-subview="risks"]')).toBeTruthy();
+
+    // Check tasks tab (with embedded schedule toggle)
+    click('[data-project-tab="tasks"]');
     await screen.findByLabelText('搜索任务', {}, { timeout: 5000 });
-    expect(container.querySelector('[data-action="open-inline-task-create"], [data-project-subview="wbs"] form')).toBeNull();
+    expect(container.querySelector('[data-action="open-inline-task-create"], [data-project-subview="tasks"] form')).toBeNull();
+
+    // Check issues tab
     click('[data-project-tab="issues"]');
     await screen.findByLabelText('搜索问题');
     await screen.findByText('项目缺陷样例');
     expect(container.querySelector('[data-issue-select]')).toBeNull();
     expect(container.querySelector('[data-action="open-new-issue"], [data-issues-subtab="feishu_approvals"]')).toBeNull();
-    // [P2-4] read-only mode can open detail drawer for inspection, with all write controls locked
     click('[data-issue-row="ISS-2"]');
     const issueDrawer = container.querySelector('[data-ipd-ops-drawer="issue-detail"]')!;
     expect(issueDrawer).toBeTruthy();
     expect(issueDrawer.querySelector('[data-action="save-issue-detail"]')).toBeNull();
     expect(issueDrawer.querySelector<HTMLButtonElement>('[data-action="escalate-ecr"]')?.disabled).toBe(true);
     click('[data-ipd-ops-drawer="issue-detail"] [aria-label="关闭抽屉"]');
+
+    // Check bom tab (ProjectBomWorkspace read-only)
     click('[data-project-tab="bom"]');
-    await screen.findByText('基线通过');
-    expect(container.querySelector<HTMLButtonElement>('.plm-tr-row')?.disabled).toBe(true);
-    const params = api.request.mock.calls.find(([c]) => c.url.includes('trReadiness'))?.[0].params;
-    expect(params?.projectId).toBe(meegleProject.id);
-    expect(params?.material).toBeFalsy();
+    expect(await screen.findByText('未显式关联产品与目标版本')).toBeTruthy();
+    expect(container.querySelector('[data-bom-meegle-readonly="true"]')).toBeTruthy();
+
+    // Check timesheet tab
     click('[data-project-tab="timesheet"]');
     await screen.findByRole('tab', { name: '日常填报' });
     await waitFor(() => expect(container.querySelector('[data-timesheet-row]')).toBeTruthy());

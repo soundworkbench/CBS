@@ -1,10 +1,22 @@
 import { useVisibleColumns } from '../ui/tableFilters';
-import { Button, WorkbenchFacetedFilter } from '@soundworkbench/workbench-kit/patterns';
-import { Download } from 'lucide-react';
-import { EbomTreeTools, selectTreeRows } from '../ui/EbomTree';
+import {
+  Button,
+  StatusPill,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+  WorkbenchFacetedFilter,
+} from '@soundworkbench/workbench-kit/patterns';
+import type { APIClientLike } from '@nocobase/client';
+import { Download, FileText, Lock } from 'lucide-react';
+import { EbomLevel, EbomTreeTools, selectTreeRows } from '../ui/EbomTree';
 import { useViewer } from '../viewer';
 import { pages } from '../api/routeCache';
 import { errorText } from '../api/feedback';
+import { requestAction } from '../api/workbenchApi';
 import React, {
   useCallback,
   useEffect,
@@ -21,14 +33,12 @@ import type {
   PlmPartsFilter,
   PlmPartsListResponse,
 } from '../../shared/plm/index.js';
+import type { BomLinkedDocsEntry } from '../../shared/product-workbench/types';
 import { fetchPlmParts } from './plmApi.js';
 import { getSapTypeMeta, type ClientPlmBomSelection } from './plmClientTypes.js';
 import { PlmBomMetaRow } from './PlmBomMetaRow.js';
 import { PlmBomPicker } from './PlmBomPicker.js';
-import {
-  PlmEbomGridTable,
-  PlmPartsMasterTable,
-} from './PlmBomTables.js';
+import { PlmPartsMasterTable } from './PlmBomTables.js';
 import {
   PlmEbomAuxPanel,
   PlmEbomModeBar,
@@ -86,6 +96,37 @@ export interface PlmBomTreeProps {
   onOpenBaselineDiff?: () => void;
   onOpenCadImport?: () => void;
   onToast?: (msg: string) => void;
+  apiClient?: APIClientLike | null;
+  enableLinkedDocs?: boolean;
+  linkedDocsBySap?: Record<string, BomLinkedDocsEntry>;
+  onOpenLinkedDoc?: (sapCode: string, entry: BomLinkedDocsEntry) => void;
+}
+
+const BOM_DIFF_LABELS = { add: '+ 新增', mod: '~ 升版', del: '- 移除' } as const;
+
+function isStepModelFile(file: BomLinkedDocsEntry['files'][number]): boolean {
+  const cat = String(file.fileCategory ?? '').toLowerCase();
+  const name = String(file.fileName ?? '').toLowerCase();
+  return (
+    cat.includes('step') ||
+    cat.includes('3d') ||
+    cat.includes('cad') ||
+    /\.(?:stp|step|igs|iges|sldprt|sldasm|prt|x_t|obj|glb)$/.test(name)
+  );
+}
+
+function summarizeSignoffStatus(
+  entry: BomLinkedDocsEntry,
+): { key: 'released' | 'in_signoff' | 'draft'; tone: 'ok' | 'info' | 'warn'; label: string } | null {
+  const { totalPackages, releasedCount, inSignoffCount, draftCount } = entry.signoffSummary;
+  if (totalPackages <= 0) return null;
+  if (releasedCount > 0 && inSignoffCount === 0 && draftCount === 0) {
+    return { key: 'released', tone: 'ok', label: `已签发 (${releasedCount})` };
+  }
+  if (inSignoffCount > 0) {
+    return { key: 'in_signoff', tone: 'info', label: `会签中 (${inSignoffCount})` };
+  }
+  return { key: 'draft', tone: 'warn', label: `图包草稿 (${draftCount || totalPackages})` };
 }
 
 function bomRowKey(row: PlmBomEnrichedRow, index: number) {
@@ -159,6 +200,10 @@ export function PlmBomTree({
   onOpenBaselineDiff,
   onOpenCadImport,
   onToast,
+  apiClient,
+  enableLinkedDocs = true,
+  linkedDocsBySap,
+  onOpenLinkedDoc,
 }: PlmBomTreeProps) {
   // Tree state
   const [internalEbomSourceMode, setInternalEbomSourceMode] = useState<PlmEbomSourceMode>('sap');
@@ -176,9 +221,11 @@ export function PlmBomTree({
   const [cadTool, setCadTool] = useState<(typeof CAD_FILTER_OPTIONS)[number]>('ALL');
   const [lifecycle, setLifecycle] = useState<string[]>([]);
   const display = useVisibleColumns({ spec: '类别与规格', qty: '单机用量', unit: '单位', rev: '版本', status: '受控状态',
-    plant: '工厂 / 工具', diff: '红线差异 / SAP 状态' });
+    docs: '图档 / 合规锁', plant: '工厂 / 工具', diff: '红线差异 / SAP 状态' });
   const [bomTreeQuery, setBomTreeQuery] = useState<string>('');
   const [collapsedMap, setCollapsedMap] = useState<Record<string, boolean>>({});
+  const [fetchedLinkedDocs, setFetchedLinkedDocs] = useState<Record<string, BomLinkedDocsEntry>>({});
+  const [linkedDocsLoading, setLinkedDocsLoading] = useState<boolean>(false);
 
   // Scalable Material Master server-paginated state
   const [partsInputQuery, setPartsInputQuery] = useState<string>('');
@@ -257,6 +304,58 @@ export function PlmBomTree({
 
   const query = bomTreeQuery.trim().toLowerCase();
   const rawBomRows = bomDiff?.rows ?? bomResponse?.rows ?? [];
+
+  const uniqueBomSapCodes = useMemo(
+    () =>
+      Array.from(
+        new Set(rawBomRows.map((row) => String(row.sap ?? '').trim()).filter(Boolean)),
+      ).slice(0, 500),
+    [rawBomRows],
+  );
+  const bomSapCodesKey = uniqueBomSapCodes.join('|');
+
+  useEffect(() => {
+    if (
+      viewMode !== 'tree' ||
+      ebomSourceMode !== 'sap' ||
+      !enableLinkedDocs ||
+      linkedDocsBySap !== undefined ||
+      uniqueBomSapCodes.length === 0
+    ) {
+      setLinkedDocsLoading(false);
+      return;
+    }
+    const ctrl = new AbortController();
+    setLinkedDocsLoading(true);
+    requestAction<{ bySapCode?: Record<string, BomLinkedDocsEntry>; items?: BomLinkedDocsEntry[] }>({
+      action: 'plmBomLinkedDocs',
+      method: 'POST',
+      data: { sapCodes: uniqueBomSapCodes },
+      client: apiClient,
+      signal: ctrl.signal,
+    })
+      .then(({ data }) => {
+        if (ctrl.signal.aborted) return;
+        if (data?.bySapCode && typeof data.bySapCode === 'object') {
+          setFetchedLinkedDocs(data.bySapCode);
+        } else if (Array.isArray(data?.items)) {
+          setFetchedLinkedDocs(
+            Object.fromEntries(data.items.map((entry) => [entry.sapCode, entry])),
+          );
+        } else {
+          setFetchedLinkedDocs({});
+        }
+      })
+      .catch(() => {
+        if (!ctrl.signal.aborted) setFetchedLinkedDocs({});
+      })
+      .finally(() => {
+        if (!ctrl.signal.aborted) setLinkedDocsLoading(false);
+      });
+    return () => ctrl.abort();
+  }, [apiClient, bomSapCodesKey, ebomSourceMode, enableLinkedDocs, linkedDocsBySap, uniqueBomSapCodes, viewMode]);
+
+  const effectiveLinkedDocs = linkedDocsBySap ?? fetchedLinkedDocs;
 
   const diffCounts = bomDiff?.counts;
   const changedCount = diffCounts ? diffCounts.added + diffCounts.modified + diffCounts.removed : 0;
@@ -446,23 +545,189 @@ export function PlmBomTree({
             </div>
 
             {filters}
-            <PlmEbomGridTable
-              visible={display.visible}
-              loading={loading}
-              bomLoading={bomLoading}
-              bomTitle={activeBomTitle}
-              bomError={bomError}
-              onRetryBom={onRetryBom}
-              hasActiveBom={Boolean(bom || bomSelection.productId || bomSelection.bomKey)}
-              rawRowCount={rawBomRows.length}
-              visibleRows={visibleBomRows}
-              collapsedMap={collapsedMap}
-              selectedSap={selectedSap}
-              canToggleTreeNodes={canToggleTreeNodes}
-              onToggleNode={toggleNode}
-              onSelectPart={onSelectPart}
-              onSelectPartSap={onSelectPartSap}
-            />
+            {bomError ? (
+              <div className="cs-alert cs-alert--danger" role="alert">
+                无法加载 {activeBomTitle}：{bomError}
+                <Button size="sm" variant="outline" onClick={onRetryBom}>重试</Button>
+              </div>
+            ) : bomLoading || (loading && rawBomRows.length === 0) ? (
+              <div className="plm-empty" role="status">正在加载 {activeBomTitle || '多级 EBOM 结构树'}…</div>
+            ) : (() => {
+              const ebomHeadings = Object.entries({
+                level: '层级',
+                sap: 'SAP 料号',
+                name: '物料名称',
+                spec: '类别与规格',
+                qty: '单机用量',
+                unit: '单位',
+                rev: '版本',
+                status: '受控状态',
+                docs: '图档 / 合规锁',
+                plant: '工厂 / 工具',
+                diff: '红线差异 / SAP 状态',
+              }).filter(([key]) => display.visible(key));
+              const hasActiveBom = Boolean(bom || bomSelection.productId || bomSelection.bomKey);
+
+              return (
+                <Table className="rd-ebom" data-plm-table="ebom" aria-label="SAP EBOM 树表">
+                  <TableHeader>
+                    <TableRow>
+                      {ebomHeadings.map(([key, label]) => <TableHead key={key}>{label}</TableHead>)}
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {visibleBomRows.length === 0 ? (
+                      <TableRow>
+                        <TableCell colSpan={ebomHeadings.length} className="plm-empty">
+                          {!hasActiveBom && rawBomRows.length === 0
+                            ? '暂无可展开的 SAP EBOM 数据，请先同步 SAP 主数据或点击上方「导入 CAD BOM」'
+                            : '当前筛选条件下无匹配 EBOM 物料'}
+                        </TableCell>
+                      </TableRow>
+                    ) : (
+                      visibleBomRows.map(({ row, rowKey, match }) => {
+                        const part = row.part;
+                        const isCollapsed = !!collapsedMap[rowKey];
+                        const isSelected = selectedSap === row.sap;
+                        const sapType = getSapTypeMeta(part?.productType);
+                        const plantOrTool = row.plant || part?.plants?.[0] || part?.tool || '—';
+                        const docEntry = effectiveLinkedDocs[row.sap];
+                        const stepCount = docEntry ? docEntry.files.filter(isStepModelFile).length : 0;
+                        const drawingCount = docEntry ? docEntry.files.length - stepCount : 0;
+                        const signoff = docEntry ? summarizeSignoffStatus(docEntry) : null;
+                        const exLockTooltip = docEntry?.exGuardLocks
+                          .map((lk) => [lk.certNo ? `证书 ${lk.certNo}` : null, lk.reason].filter(Boolean).join(' · '))
+                          .filter(Boolean)
+                          .join('；');
+                        const filesTooltip = docEntry?.files
+                          .map((f) => `${f.fileName} (${f.version} · ${f.lifecycle})`)
+                          .join('\n');
+                        const openPart = () => {
+                          const hasSubBom = Boolean(row.hasChildren || part?.hasBom);
+                          if (part) onSelectPart(part, { hasSubBom });
+                          else onSelectPartSap?.(row.sap, { hasSubBom });
+                        };
+
+                        return (
+                          <TableRow
+                            key={rowKey}
+                            data-selected={isSelected}
+                            data-plm-bom-row={row.sap}
+                            data-plm-diff={row.diff}
+                            data-plm-bom-match={match}
+                            onClick={openPart}
+                          >
+                            <TableCell>
+                              <EbomLevel
+                                depth={row.lvl}
+                                label={`L${row.lvl}`}
+                                sap={row.sap}
+                                collapsed={isCollapsed}
+                                onToggle={row.hasChildren && canToggleTreeNodes ? () => toggleNode(rowKey) : undefined}
+                              />
+                            </TableCell>
+                            <TableCell className="font-mono text-xs">{row.sap}</TableCell>
+                            <TableCell>
+                              <Button
+                                size="sm"
+                                variant="link"
+                                className="rd-ebom-name"
+                                onClick={(event) => { event.stopPropagation(); openPart(); }}
+                              >
+                                {part?.name || row.sap}
+                              </Button>
+                            </TableCell>
+                            {display.visible('spec') && (
+                              <TableCell>
+                                {part?.category || sapType?.label || '—'}
+                                {sapType && part?.category && <span> · {sapType.label}</span>}
+                                <div className="text-xs text-muted-foreground">{part?.spec}</div>
+                              </TableCell>
+                            )}
+                            {display.visible('qty') && <TableCell>{row.qty}</TableCell>}
+                            {display.visible('unit') && <TableCell>{row.unit}</TableCell>}
+                            {display.visible('rev') && <TableCell>{part?.rev || '—'}</TableCell>}
+                            {display.visible('status') && (
+                              <TableCell>
+                                <StatusPill tone={part?.lifecycle === '已停用' ? 'danger' : 'quiet'}>
+                                  {part?.lockLabel || part?.lifecycle || '未知'}
+                                </StatusPill>
+                              </TableCell>
+                            )}
+                            {display.visible('docs') && (
+                              <TableCell data-plm-bom-docs-cell={row.sap}>
+                                {docEntry && (docEntry.hasActiveExLock || docEntry.files.length > 0 || signoff) ? (
+                                  <div className="flex flex-wrap items-center gap-1">
+                                    {docEntry.hasActiveExLock && (
+                                      <span data-plm-ex-lock="true">
+                                        <StatusPill
+                                          tone="danger"
+                                          title={exLockTooltip || '存在生效中的防爆/禁替锁定'}
+                                        >
+                                          <Lock size={11} aria-hidden="true" />
+                                          <span>防爆禁替锁定</span>
+                                        </StatusPill>
+                                      </span>
+                                    )}
+                                    {docEntry.files.length > 0 && (
+                                      <button
+                                        type="button"
+                                        className="inline-flex items-center gap-1 rounded border border-border bg-muted px-1.5 py-0.5 text-xs text-foreground hover:bg-accent"
+                                        data-plm-linked-docs={row.sap}
+                                        title={filesTooltip || undefined}
+                                        onClick={(event) => {
+                                          event.stopPropagation();
+                                          if (onOpenLinkedDoc) onOpenLinkedDoc(row.sap, docEntry);
+                                          else openPart();
+                                        }}
+                                      >
+                                        <FileText size={11} aria-hidden="true" />
+                                        <span>
+                                          {[
+                                            stepCount > 0 ? `STEP ${stepCount}` : null,
+                                            drawingCount > 0 ? `图纸 ${drawingCount}` : null,
+                                          ]
+                                            .filter(Boolean)
+                                            .join(' / ')}
+                                        </span>
+                                      </button>
+                                    )}
+                                    {signoff && (
+                                      <span data-plm-signoff-status={signoff.key}>
+                                        <StatusPill tone={signoff.tone}>
+                                          {signoff.label}
+                                        </StatusPill>
+                                      </span>
+                                    )}
+                                  </div>
+                                ) : (
+                                  <span className="text-xs text-muted-foreground">
+                                    {linkedDocsLoading ? '加载中…' : '—'}
+                                  </span>
+                                )}
+                              </TableCell>
+                            )}
+                            {display.visible('plant') && <TableCell>{plantOrTool}</TableCell>}
+                            {display.visible('diff') && (
+                              <TableCell>
+                                {row.diff === 'same' ? part?.sapSyncStatus || '—' : (
+                                  <>
+                                    <StatusPill tone={row.diff === 'del' ? 'danger' : 'warn'}>
+                                      {BOM_DIFF_LABELS[row.diff]}
+                                    </StatusPill>
+                                    <div className="text-xs text-muted-foreground">{row.diffTxt}</div>
+                                  </>
+                                )}
+                              </TableCell>
+                            )}
+                          </TableRow>
+                        );
+                      })
+                    )}
+                  </TableBody>
+                </Table>
+              );
+            })()}
           </>
         ) : (
           <PlmPartsMasterTable

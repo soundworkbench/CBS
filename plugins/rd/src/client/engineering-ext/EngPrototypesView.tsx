@@ -1,0 +1,92 @@
+import React, { useState } from 'react';
+import type { APIClientLike } from '@nocobase/client';
+import {
+  WorkbenchPageHeader,
+  WorkbenchTabs,
+} from '@soundworkbench/workbench-kit/patterns';
+import type { DfmeaProjectOption } from '../../shared/dfmea-lab/index';
+import { deferPanel } from '../deferPanel';
+import { useEngineeringExtStyles } from './ProjectBomWorkspace';
+
+const DocRmaPilotPanel = deferPanel(() =>
+  import('../doc-rma-pilot/index').then((m) => m.DocRmaPilotPanel),
+);
+const DfmeaLabPanel = deferPanel(() =>
+  import('../dfmea-lab/index').then((m) => m.DfmeaLabPanel),
+);
+
+export type EngPrototypesTabKey = 'pilot' | 'dfmea' | 'lab';
+
+export interface EngPrototypesViewProps {
+  apiClient?: APIClientLike | null;
+  initialTab?: EngPrototypesTabKey;
+  defaultProductSapCode?: string;
+  projectOptions?: DfmeaProjectOption[];
+  onToast?: (msg: string) => void;
+}
+
+const ENG_PROTOTYPES_TABS: Array<{ key: EngPrototypesTabKey; label: string }> = [
+  { key: 'pilot', label: '试产批次与样机' },
+  { key: 'dfmea', label: 'DFMEA 失效分析' },
+  { key: 'lab', label: '实验室验证' },
+];
+
+export function EngPrototypesView({
+  apiClient,
+  initialTab = 'pilot',
+  defaultProductSapCode,
+  projectOptions,
+  onToast,
+}: EngPrototypesViewProps) {
+  useEngineeringExtStyles();
+  const [activeTab, setActiveTab] = useState<EngPrototypesTabKey>(initialTab);
+
+  return (
+    <section className="rd-eng-page" data-eng-view="prototypes">
+      <WorkbenchPageHeader title="样机与试产验证" />
+
+      <div className="rd-eng-tabs-row">
+        <WorkbenchTabs<EngPrototypesTabKey>
+          label="样机与验证视角"
+          value={activeTab}
+          onChange={setActiveTab}
+          items={ENG_PROTOTYPES_TABS}
+        />
+      </div>
+
+      {activeTab === 'pilot' && (
+        <div data-eng-prototypes-panel="pilot">
+          <DocRmaPilotPanel
+            apiClient={apiClient}
+            initialTab="pilot_batches"
+            onToast={onToast}
+          />
+        </div>
+      )}
+
+      {activeTab === 'dfmea' && (
+        <div data-eng-prototypes-panel="dfmea">
+          <DfmeaLabPanel
+            key="dfmea"
+            nbApiClient={apiClient}
+            defaultSegment="dfmea"
+            defaultProductSapCode={defaultProductSapCode}
+            projectOptions={projectOptions}
+          />
+        </div>
+      )}
+
+      {activeTab === 'lab' && (
+        <div data-eng-prototypes-panel="lab">
+          <DfmeaLabPanel
+            key="lab"
+            nbApiClient={apiClient}
+            defaultSegment="lab"
+            defaultProductSapCode={defaultProductSapCode}
+            projectOptions={projectOptions}
+          />
+        </div>
+      )}
+    </section>
+  );
+}
