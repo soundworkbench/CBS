@@ -231,6 +231,7 @@ const EXCLUDED_ENGINEER_ROLES = [
   'rd_viewer',
   'plm_admin',
   'doc_control',
+  'planning_reader',
   'member',
   'mcp_readonly',
   'ontology_admin',
@@ -459,5 +460,59 @@ describe('Wave 1B Exhaustive Fail-Closed Financial Isolation Matrix', () => {
       await actions[name](anonCtx, async () => {});
       expect(anonCtx.status, `${name} must return 401 for anonymous`).toBe(401);
     }
+  });
+
+  it('denies financial access (403 FORBIDDEN_FINANCIAL_ACCESS & canViewBusinessFinancials === false) to a user holding { rd_member, planning_reader }', async () => {
+    const db = createMatrixDb();
+    const accessActions = createAccessControlActions(db);
+    const commActions = createCommercialLoopActions(db);
+    const gtmActions = getGtmActions(db);
+    const prodActions = createProductWorkbenchActions(db);
+
+    expect(RD_FINANCIAL_VIEW_ROLES as readonly string[]).not.toContain('planning_reader');
+
+    const uid = 'dual_rd_member_planning_reader';
+    db.seedRole(uid, 'rd_member');
+    db.seedRole(uid, 'planning_reader');
+
+    // 1. accessProfileMe -> canViewBusinessFinancials MUST be false
+    const profCtx = makeCtx(db, uid, { spoofRoles: ['admin', 'planning_admin'] });
+    await accessActions.accessProfileMe(profCtx, async () => {});
+    expect(profCtx.status).toBe(200);
+    expect(profCtx.body.data.capabilities.canViewBusinessFinancials).toBe(false);
+
+    // 2. All financial endpoints MUST return 403 FORBIDDEN_FINANCIAL_ACCESS
+    const endpoints: Array<[string, any, Record<string, any>?]> = [
+      ['businessCasesList', commActions.businessCasesList],
+      ['businessCaseGet', commActions.businessCaseGet, { query: { id: '1' } }],
+      ['businessCaseCompare', commActions.businessCaseCompare, { query: { project_code: 'PRJ-FIN' } }],
+      ['plrList', commActions.plrList],
+      ['leadAttributionsList', prodActions.leadAttributionsList],
+      ['commercialSimulationsList', prodActions.commercialSimulationsList],
+      ['plrGapActionsList', prodActions.plrGapActionsList],
+      ['gtmFirstOrdersList', gtmActions.gtmFirstOrdersList],
+      ['gtmSalesKitList', gtmActions.gtmSalesKitList],
+      ['growthSummary?includeFinancials=true', prodActions.growthSummary, { query: { includeFinancials: 'true' } }],
+    ];
+    for (const [label, handler, extra] of endpoints) {
+      const ctx = makeCtx(db, uid, extra);
+      await handler(ctx, async () => {});
+      expect(ctx.status, `{rd_member, planning_reader} -> ${label}`).toBe(403);
+      expect(ctx.body?.error?.code, `{rd_member, planning_reader} -> ${label}`).toBe('FORBIDDEN_FINANCIAL_ACCESS');
+    }
+
+    // 3. Dual-mode summaries MUST strip financial keys & set financialsRestricted: true
+    const bizCtx = makeCtx(db, uid);
+    await prodActions.bizOverviewSummary(bizCtx, async () => {});
+    expect(bizCtx.status).toBe(200);
+    expect(bizCtx.body.data.financialsRestricted).toBe(true);
+    expect(bizCtx.body.data.portfolioNetRevenueK).toBeUndefined();
+    expect(bizCtx.body.data.lineFinancials).toBeUndefined();
+
+    const growthCtx = makeCtx(db, uid);
+    await prodActions.growthSummary(growthCtx, async () => {});
+    expect(growthCtx.status).toBe(200);
+    expect(growthCtx.body.data.financialsRestricted).toBe(true);
+    expect(growthCtx.body.data.commercialPerformance).toBeUndefined();
   });
 });

@@ -48,6 +48,7 @@ export const PRODUCT_WORKBENCH_READ_ROLES = [
   'plm_admin',
   'doc_control',
   'rd_builder',
+  'planning_reader',
   ...RD_FINANCIAL_VIEW_ROLES,
 ] as const;
 

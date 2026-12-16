@@ -117,9 +117,13 @@ export interface LinkedProjectSummary {
 
 export interface ProductDetailResponse {
   product: RdProductRecord;
+  source?: 'rd_products' | 'ontology' | 'planning' | 'merged';
   versions: RdProductVersionRecord[];
   projectLinks: RdProductProjectLinkRecord[];
   linkedProjects: LinkedProjectSummary[];
+  bomStatus?: 'sap_code_bound' | 'not_connected';
+  qualityStatus?: string;
+  dataGaps?: string[];
   financialsRestricted: boolean;
 }
 

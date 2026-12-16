@@ -723,4 +723,91 @@ describe('Wave 1B Product Workbench: Lifecycle, Explicit N:M Links, 90d PLR, Non
       status: 400,
     });
   });
+
+  it('falls back to authoritative ont_entities in productDetailGet (200 by code/entityId, 404 for unknown) and counts merged authoritative models in bizOverviewSummary', async () => {
+    const pg = new PGlite();
+    try {
+      await pg.exec(`
+        CREATE TABLE public.ont_entities (
+          entity_id TEXT PRIMARY KEY,
+          entity_type TEXT NOT NULL,
+          canonical_code TEXT NOT NULL,
+          display_name TEXT NOT NULL,
+          owner_line TEXT,
+          status TEXT,
+          attrs_json JSONB,
+          expired_at TIMESTAMPTZ
+        );
+        CREATE TABLE public.ont_entity_relations (
+          from_entity_id TEXT NOT NULL,
+          to_entity_id TEXT NOT NULL,
+          relation_type TEXT NOT NULL,
+          expired_at TIMESTAMPTZ
+        );
+        INSERT INTO public.ont_entities (entity_id, entity_type, canonical_code, display_name, owner_line, status, attrs_json)
+        VALUES
+          ('ent_line_ac', 'product_line', 'LINE-AC', '示例声学产品线', NULL, 'active', '{}'::jsonb),
+          ('ent_model_3015', 'product_model', 'SYN-3015', '合成声学分析仪 3015', 'LINE-AC', 'active', '{"sap_code":"SAP-3015"}'::jsonb),
+          ('ent_model_3016', 'product_model', 'SYN-3016', '合成候选原型 3016', 'LINE-AC', 'candidate', '{}'::jsonb);
+        INSERT INTO public.ont_entity_relations (from_entity_id, to_entity_id, relation_type)
+        VALUES
+          ('ent_model_3015', 'ent_line_ac', 'BELONGS_TO_LINE'),
+          ('ent_model_3016', 'ent_line_ac', 'BELONGS_TO_LINE');
+      `);
+
+      const db = createInMemoryWorkbenchDb(pg);
+      db.seedRole('100', 'rd_member');
+      const actions = createProductWorkbenchActions(db);
+
+      // 1. Lookup authoritative ontology model not in rd_products by product_code -> HTTP 200
+      const byCode = makeCtx(db, '100', {}, { product_code: 'SYN-3015' });
+      await actions.productDetailGet(byCode, async () => {});
+      expect(byCode.status).toBe(200);
+      expect(byCode.body.data.source).toBe('ontology');
+      expect(byCode.body.data.product.id).toBeNull();
+      expect(byCode.body.data.product.product_code).toBe('SYN-3015');
+      expect(byCode.body.data.product.display_name).toBe('合成声学分析仪 3015');
+      expect(byCode.body.data.product.identity_source).toBe('ontology');
+      expect(byCode.body.data.product.parent_line_name).toBe('示例声学产品线');
+      expect(byCode.body.data.product.lifecycle_kind).toBe('formal');
+      expect(byCode.body.data.bomStatus).toBe('sap_code_bound');
+      expect(byCode.body.data.versions).toEqual([]);
+      expect(byCode.body.data.projectLinks).toEqual([]);
+      expect(byCode.body.data.dataGaps).toContain('governance_card_not_materialized');
+
+      // 2. Lookup by ontology entity_id via ?id=ent_model_3016 -> HTTP 200
+      const byEntityId = makeCtx(db, '100', {}, { id: 'ent_model_3016' });
+      await actions.productDetailGet(byEntityId, async () => {});
+      expect(byEntityId.status).toBe(200);
+      expect(byEntityId.body.data.source).toBe('ontology');
+      expect(byEntityId.body.data.product.product_code).toBe('SYN-3016');
+      expect(byEntityId.body.data.product.lifecycle_kind).toBe('candidate');
+      expect(byEntityId.body.data.bomStatus).toBe('not_connected');
+      expect(byEntityId.body.data.dataGaps).toEqual([
+        'governance_card_not_materialized',
+        'sap_bom_not_bound',
+      ]);
+
+      // 3. Truly unknown code STILL returns 404 PRODUCT_NOT_FOUND
+      const unknown = makeCtx(db, '100', {}, { product_code: 'UNKNOWN-9999' });
+      await actions.productDetailGet(unknown, async () => {});
+      expect(unknown.status).toBe(404);
+      expect(unknown.body?.error?.code).toBe('PRODUCT_NOT_FOUND');
+
+      // 4. bizOverviewSummary counts merged authoritative products (2 total: 1 formal + 1 candidate) even with 0 rd_products rows!
+      const biz = makeCtx(db, '100');
+      await actions.bizOverviewSummary(biz, async () => {});
+      expect(biz.status).toBe(200);
+      expect(biz.body.data.productPortfolio).toEqual({
+        governedProductsTotal: 2,
+        formalCount: 1,
+        candidateCount: 1,
+        governedCardsCount: 0,
+        authoritativeLinesCount: 1,
+        authoritativeModelsCount: 2,
+      });
+    } finally {
+      await pg.close();
+    }
+  });
 });

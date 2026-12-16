@@ -30,7 +30,10 @@ import {
   txOpts,
   type ProductWorkbenchActor,
 } from './errors';
-import { readAuthoritativePlanningOntology } from './planning-ontology-reader';
+import {
+  readAuthoritativePlanningOntology,
+  type AuthoritativeProductIdentity,
+} from './planning-ontology-reader';
 
 const SafePositiveIdSchema = z.coerce.number().int().min(1).max(Number.MAX_SAFE_INTEGER);
 const IsoDateOptionalSchema = z
@@ -191,6 +194,57 @@ async function listUnlinkedProjects(
   return unlinked;
 }
 
+function buildAuthoritativeProductRecord(
+  ext: AuthoritativeProductIdentity,
+  lineNameByCode: Map<string, string>,
+): RdProductRecord {
+  return {
+    id: null,
+    product_code: ext.productCode,
+    lifecycle_kind: ext.lifecycleKind,
+    lifecycle_stage: ext.lifecycleKind === 'formal' ? 'on_sale' : 'planning',
+    planning_line_code: ext.planningLineCode,
+    planning_product_id: ext.planningProductId,
+    ontology_entity_id: ext.ontologyEntityId,
+    primary_sap_code: ext.primarySapCode,
+    display_name: ext.displayName,
+    eol_date: null,
+    eol_replacement_product_id: null,
+    quality_health_override: null,
+    owner_role: '产品经理',
+    lock_version: 1,
+    identity_source: ext.source,
+    parent_line_name:
+      ext.planningLineName ?? (ext.planningLineCode ? lineNameByCode.get(ext.planningLineCode) ?? null : null),
+    linked_project_count: 0,
+    version_count: 0,
+    created_at: new Date(0).toISOString(),
+    updated_at: new Date(0).toISOString(),
+  };
+}
+
+function findAuthoritativeProduct(
+  products: readonly AuthoritativeProductIdentity[],
+  rawLookup: string,
+): AuthoritativeProductIdentity | undefined {
+  const needle = rawLookup.trim();
+  if (!needle) return undefined;
+  const exact = products.find(
+    (item) =>
+      item.productCode === needle ||
+      item.ontologyEntityId === needle ||
+      item.planningProductId === needle,
+  );
+  if (exact) return exact;
+  const lower = needle.toLowerCase();
+  return products.find(
+    (item) =>
+      item.productCode.toLowerCase() === lower ||
+      item.ontologyEntityId?.toLowerCase() === lower ||
+      item.planningProductId?.toLowerCase() === lower,
+  );
+}
+
 export async function listProductCatalog(
   db: Database,
   actor: ProductWorkbenchActor,
@@ -234,28 +288,7 @@ export async function listProductCatalog(
 
   // First seed read-through authoritative identities from Ontology & Planning (zero duplication!)
   for (const ext of external.products) {
-    mergedByCode.set(ext.productCode, {
-      id: null,
-      product_code: ext.productCode,
-      lifecycle_kind: ext.lifecycleKind,
-      lifecycle_stage: ext.lifecycleKind === 'formal' ? 'on_sale' : 'planning',
-      planning_line_code: ext.planningLineCode,
-      planning_product_id: ext.planningProductId,
-      ontology_entity_id: ext.ontologyEntityId,
-      primary_sap_code: ext.primarySapCode,
-      display_name: ext.displayName,
-      eol_date: null,
-      eol_replacement_product_id: null,
-      quality_health_override: null,
-      owner_role: '产品经理',
-      lock_version: 1,
-      identity_source: ext.source,
-      parent_line_name: ext.planningLineName ?? (ext.planningLineCode ? lineNameByCode.get(ext.planningLineCode) ?? null : null),
-      linked_project_count: 0,
-      version_count: 0,
-      created_at: new Date(0).toISOString(),
-      updated_at: new Date(0).toISOString(),
-    });
+    mergedByCode.set(ext.productCode, buildAuthoritativeProductRecord(ext, lineNameByCode));
   }
 
   // Merge governed `rd_products` overlay rows without overwriting authoritative tree links
@@ -310,19 +343,67 @@ export async function getProductDetail(
   lookup: { id?: number; product_code?: string },
 ) {
   const prodModel = requireModel(db, 'rd_products');
+  const codeNeedle = lookup.product_code?.trim() ?? '';
   let row = null;
   if (lookup.id) {
     row = await prodModel.findOne({ where: { id: lookup.id } });
-  } else if (lookup.product_code?.trim()) {
-    row = await prodModel.findOne({ where: { product_code: lookup.product_code.trim() } });
+  } else if (codeNeedle) {
+    row = await prodModel.findOne({ where: { product_code: codeNeedle } });
   } else {
     throw new ProductWorkbenchError('INVALID_INPUT', 400, '必须提供产品 id 或 product_code');
   }
-  if (!row) {
+
+  let matchedExternal: AuthoritativeProductIdentity | undefined;
+  let lineNameByCode = new Map<string, string>();
+  if (!row && codeNeedle) {
+    const external = await readAuthoritativePlanningOntology(db, {
+      canViewBusinessFinancials: actor.canViewBusinessFinancials,
+    });
+    lineNameByCode = new Map(external.lines.map((l) => [l.lineCode, l.displayName]));
+    matchedExternal = findAuthoritativeProduct(external.products, codeNeedle);
+    if (matchedExternal) {
+      // Handle lookup by ontologyEntityId / planningProductId / case-variant when a governance row exists
+      row = await prodModel.findOne({ where: { product_code: matchedExternal.productCode } });
+    }
+  }
+
+  if (!row && !matchedExternal) {
     throw new ProductWorkbenchError('PRODUCT_NOT_FOUND', 404, '未找到指定产品记录');
   }
 
-  const product = mapProductRow(row);
+  if (!row && matchedExternal) {
+    const product = buildAuthoritativeProductRecord(matchedExternal, lineNameByCode);
+    const dataGaps = [
+      'governance_card_not_materialized',
+      ...(product.primary_sap_code ? [] : ['sap_bom_not_bound']),
+    ];
+    return {
+      product,
+      source: matchedExternal.source,
+      versions: [] as RdProductVersionRecord[],
+      projectLinks: [] as RdProductProjectLinkRecord[],
+      linkedProjects: [] as Array<Record<string, unknown>>,
+      bomStatus: product.primary_sap_code ? ('sap_code_bound' as const) : ('not_connected' as const),
+      qualityStatus: product.quality_health_override ?? 'normal',
+      dataGaps,
+      financialsRestricted: !actor.canViewBusinessFinancials,
+    };
+  }
+
+  const baseProduct = mapProductRow(row);
+  const product: RdProductRecord = matchedExternal
+    ? {
+        ...baseProduct,
+        planning_line_code: baseProduct.planning_line_code ?? matchedExternal.planningLineCode,
+        planning_product_id: baseProduct.planning_product_id ?? matchedExternal.planningProductId,
+        ontology_entity_id: baseProduct.ontology_entity_id ?? matchedExternal.ontologyEntityId,
+        primary_sap_code: baseProduct.primary_sap_code ?? matchedExternal.primarySapCode,
+        identity_source: 'merged',
+        parent_line_name:
+          matchedExternal.planningLineName ??
+          (baseProduct.planning_line_code ? lineNameByCode.get(baseProduct.planning_line_code) ?? null : null),
+      }
+    : baseProduct;
   const verModel = requireModel(db, 'rd_product_versions');
   const linkModel = requireModel(db, 'rd_product_project_links');
   const [verRows, linkRows] = await Promise.all([
@@ -352,15 +433,21 @@ export async function getProductDetail(
     }
   }
 
+  const dataGaps = product.primary_sap_code ? [] : ['sap_bom_not_bound'];
+
   return {
     product: {
       ...product,
       linked_project_count: projectLinks.length,
       version_count: versions.length,
     },
+    source: product.identity_source,
     versions,
     projectLinks,
     linkedProjects,
+    bomStatus: product.primary_sap_code ? ('sap_code_bound' as const) : ('not_connected' as const),
+    qualityStatus: product.quality_health_override ?? 'normal',
+    dataGaps,
     financialsRestricted: !actor.canViewBusinessFinancials,
   };
 }

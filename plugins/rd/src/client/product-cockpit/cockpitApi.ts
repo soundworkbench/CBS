@@ -23,6 +23,7 @@ export interface BizOverviewNonFinancialSummary {
     governedProductsTotal: number;
     formalCount: number;
     candidateCount: number;
+    governedCardsCount?: number;
     authoritativeLinesCount: number;
     authoritativeModelsCount: number;
   };

@@ -18,7 +18,6 @@ export const COMMERCIAL_FINANCIAL_READ_ROLES = [
   'planning_admin',
   'planning_approver',
   'planning_editor',
-  'planning_reader',
   'biz_exec',
   'finance_viewer',
   'product_business_viewer',
@@ -41,6 +40,7 @@ export const ROADMAP_DEP_READ_ROLES = [
   'plm_admin',
   'doc_control',
   'rd_builder',
+  'planning_reader',
   ...COMMERCIAL_FINANCIAL_READ_ROLES,
 ] as const;
 

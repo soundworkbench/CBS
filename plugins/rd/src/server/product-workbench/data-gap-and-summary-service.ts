@@ -475,12 +475,26 @@ export async function getBizOverviewSummary(
     (i) => !['closed', 'resolved', 'cancelled', '已闭环', '已关闭'].includes(String(i.status ?? '').toLowerCase()),
   ).length;
 
+  // Merge read-through authoritative models + local rd_products cards by product_code (same deduplication as listProductCatalog)
+  const mergedLifecycleByCode = new Map<string, string>();
+  for (const ext of external.products) {
+    mergedLifecycleByCode.set(ext.productCode, ext.lifecycleKind);
+  }
+  for (const p of products) {
+    const code = toNullableString(p.product_code);
+    if (code) {
+      mergedLifecycleByCode.set(code, String(p.lifecycle_kind ?? 'candidate'));
+    }
+  }
+  const mergedKinds = Array.from(mergedLifecycleByCode.values());
+
   const nonFinancialSummary = {
     financialsRestricted: !actor.canViewBusinessFinancials,
     productPortfolio: {
-      governedProductsTotal: products.length,
-      formalCount: products.filter((p) => p.lifecycle_kind === 'formal').length,
-      candidateCount: products.filter((p) => p.lifecycle_kind === 'candidate').length,
+      governedProductsTotal: mergedKinds.length,
+      formalCount: mergedKinds.filter((k) => k === 'formal').length,
+      candidateCount: mergedKinds.filter((k) => k === 'candidate').length,
+      governedCardsCount: products.length,
       authoritativeLinesCount: external.lines.length,
       authoritativeModelsCount: external.products.length,
     },

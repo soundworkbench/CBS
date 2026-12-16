@@ -549,4 +549,52 @@ describe('Track 2B: product-cockpit (BizOverviewView & DataGapPanel)', () => {
     });
     expect(within(screen.getByTestId('kpi-portfolio-revenue')).getByText('¥8,842.5 千元')).toBeTruthy();
   });
+
+  it('formats epoch-millisecond date cells in 产品线级实绩 as CST YYYY-MM-DD and displays merged authoritative product totals with governed card subline', () => {
+    const ontologyHeavySummary: BizOverviewSummaryResponse = {
+      ...EXEC_CONNECTED_SUMMARY,
+      productPortfolio: {
+        governedProductsTotal: 592,
+        formalCount: 475,
+        candidateCount: 117,
+        governedCardsCount: 0,
+        authoritativeLinesCount: 8,
+        authoritativeModelsCount: 592,
+      },
+      lineFinancials: [
+        {
+          tableId: 'tbl_sync',
+          recordId: 'rec_sync_1',
+          lineName: '专业检测产品线',
+          fiscalYear: '2025',
+          metrics: {
+            费用期间起始日: 1738252800000,
+            费用期间截止日: 1740758400000,
+            净营收千元: 6200,
+          },
+        },
+      ],
+    };
+
+    const { container } = render(
+      <BizOverviewView
+        canViewBusinessFinancials={true}
+        initialSummary={ontologyHeavySummary}
+        initialGaps={SAMPLE_GAPS}
+        initialProducts={SAMPLE_PRODUCTS}
+      />,
+    );
+
+    const kpiProd = screen.getByTestId('kpi-product-portfolio');
+    expect(within(kpiProd).getByText('592')).toBeTruthy();
+    expect(within(kpiProd).getByText('正式 475')).toBeTruthy();
+    expect(within(kpiProd).getByText('候选 117')).toBeTruthy();
+    expect(kpiProd.textContent).toContain('权威产品线 8 条 · 已建治理卡 0 款');
+
+    // Epoch-ms timestamps formatted in UTC+8 (CST) YYYY-MM-DD, never raw comma-grouped ms
+    expect(screen.getByText('2025-01-31')).toBeTruthy();
+    expect(screen.getByText('2025-03-01')).toBeTruthy();
+    expect(screen.getByText('6,200')).toBeTruthy();
+    expect(container.textContent).not.toContain('1,738,252,800,000');
+  });
 });

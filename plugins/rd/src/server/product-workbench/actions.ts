@@ -162,10 +162,15 @@ export function createProductWorkbenchActions(
     productDetailGet: wrapGuarded(db, 'product_read', '查看产品详情', (ctx, lookupDb, actor) => {
       const body = getRequestBody(ctx);
       const id = resolveIntId(ctx, body, 'id');
+      const rawIdCode = !Number.isSafeInteger(id)
+        ? (getQueryString(ctx, 'id') ?? (typeof body.id === 'string' ? body.id.trim() : undefined))
+        : undefined;
       const productCode =
         getQueryString(ctx, 'product_code') ??
         getQueryString(ctx, 'productCode') ??
-        (typeof body.product_code === 'string' ? body.product_code : undefined);
+        (typeof body.product_code === 'string' ? body.product_code : undefined) ??
+        (typeof body.productCode === 'string' ? body.productCode : undefined) ??
+        rawIdCode;
       return getProductDetail(lookupDb, actor, {
         id: Number.isSafeInteger(id) ? id : undefined,
         product_code: productCode,

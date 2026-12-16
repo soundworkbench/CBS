@@ -72,14 +72,31 @@ const fmtK = (v: number | null | undefined) =>
 const fmtPct = (v: number | null | undefined) =>
   typeof v === 'number' && Number.isFinite(v) ? `${v.toFixed(1)}%` : null;
 
+const DATE_METRIC_COL_RE = /(?:日|日期|时间|起始|截止|date|time|_at$|At$)/i;
+const CST_OFFSET_MS = 8 * 60 * 60 * 1000;
+function formatLineMetricCell(colKey: string, value: number): string {
+  if (
+    Number.isInteger(value) &&
+    value >= 1_000_000_000_000 &&
+    value <= 4_102_444_800_000 &&
+    DATE_METRIC_COL_RE.test(colKey)
+  ) {
+    const d = new Date(value + CST_OFFSET_MS);
+    return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
+  }
+  return value.toLocaleString('zh-CN', { maximumFractionDigits: 2 });
+}
+
 function sanitizeSummary(raw: BizOverviewSummaryResponse | undefined, canFin: boolean): BizOverviewSummaryResponse | null {
   if (!raw) return null;
   const { productPortfolio: p, deliveryHealth: d, qualityHealth: q } = raw;
+  const governedCards = p?.governedCardsCount !== undefined ? n(p.governedCardsCount) : n(p?.governedProductsTotal);
   const base: BizOverviewNonFinancialSummary = {
     financialsRestricted: !canFin || Boolean(raw.financialsRestricted),
     productPortfolio: {
       governedProductsTotal: n(p?.governedProductsTotal), formalCount: n(p?.formalCount),
-      candidateCount: n(p?.candidateCount), authoritativeLinesCount: n(p?.authoritativeLinesCount),
+      candidateCount: n(p?.candidateCount), governedCardsCount: governedCards,
+      authoritativeLinesCount: n(p?.authoritativeLinesCount),
       authoritativeModelsCount: n(p?.authoritativeModelsCount),
     },
     deliveryHealth: {
@@ -190,10 +207,11 @@ export function BizOverviewView({
 
   const cards = useMemo(() => {
     if (!summary) return [];
+    const prodTotal = (p?.governedProductsTotal ?? 0) > 0 ? (p?.governedProductsTotal ?? 0) : (p?.authoritativeModelsCount ?? 0);
     const prodCard = {
       id: canFin ? 'kpi-product-portfolio' : 'kpi-eng-products', t: '在管产品组合', i: <Layers size={15} aria-hidden />,
-      v: <><span className="ck-n">{p?.governedProductsTotal ?? 0}</span>{pill('ok', `正式 ${p?.formalCount ?? 0}`)}{pill('info', `候选 ${p?.candidateCount ?? 0}`)}</>,
-      m: `权威产品线 ${p?.authoritativeLinesCount ?? 0} 条 · 权威机型 ${p?.authoritativeModelsCount ?? 0} 款`,
+      v: <><span className="ck-n">{prodTotal}</span>{pill('ok', `正式 ${p?.formalCount ?? 0}`)}{pill('info', `候选 ${p?.candidateCount ?? 0}`)}</>,
+      m: `权威产品线 ${p?.authoritativeLinesCount ?? 0} 条 · 已建治理卡 ${p?.governedCardsCount ?? 0} 款`,
     };
     const qualCard = {
       id: canFin ? 'kpi-quality-health' : 'kpi-eng-quality', t: '质量与缺陷健康', i: <Activity size={15} aria-hidden />,
@@ -304,7 +322,7 @@ export function BizOverviewView({
                             const v = row.metrics?.[k];
                             return (
                               <TableCell key={k} className="ck-num">
-                                {typeof v === 'number' && Number.isFinite(v) ? v.toLocaleString('zh-CN', { maximumFractionDigits: 2 }) : pill('warn', '未接入')}
+                                {typeof v === 'number' && Number.isFinite(v) ? formatLineMetricCell(k, v) : pill('warn', '未接入')}
                               </TableCell>
                             );
                           })}

@@ -50,7 +50,6 @@ export const GTM_FINANCIAL_READ_ROLES = [
   'planning_admin',
   'planning_approver',
   'planning_editor',
-  'planning_reader',
   'biz_exec',
   'finance_viewer',
   'product_business_viewer',

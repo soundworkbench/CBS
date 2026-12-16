@@ -26,7 +26,7 @@ export type RdBlueprintRole = (typeof RD_BLUEPRINT_ROLES)[number];
  * Single Source of Truth for business financial & commercial visibility across `/rd`.
  * Strictly aligned with `HUB_ALLOWED_ROLES` (ZERO privilege escalation for OIDC default
  * `rd_builder`, `rd_member`, `rd_engineer`, `rd_viewer`, `plm_admin`, `doc_control`,
- * `member`, `mcp_readonly`, `ontology_*`, or unmapped roles).
+ * `planning_reader`, `member`, `mcp_readonly`, `ontology_*`, or unmapped roles).
  */
 export const RD_FINANCIAL_VIEW_ROLES = [
   'root',
@@ -36,7 +36,6 @@ export const RD_FINANCIAL_VIEW_ROLES = [
   'planning_admin',
   'planning_approver',
   'planning_editor',
-  'planning_reader',
   'biz_exec',
   'finance_viewer',
   'product_business_viewer',
