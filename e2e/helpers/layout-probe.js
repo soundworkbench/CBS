@@ -172,4 +172,159 @@ async function probeWorkbenchLayout(page, minWidthRatio = 0.8) {
   }, minWidthRatio);
 }
 
-module.exports = { probeWorkbenchLayout };
+async function probeStructuralSpacing(page) {
+  return page.evaluate(() => {
+    function isVisible(el) {
+      if (!el || el.nodeType !== 1) return false;
+      const st = getComputedStyle(el);
+      if (st.display === 'none' || st.visibility === 'hidden' || parseFloat(st.opacity) === 0) return false;
+      const r = el.getBoundingClientRect();
+      return r.width > 0.5 && r.height > 0.5;
+    }
+
+    const main = document.querySelector('main.sw-content') || document.querySelector('.sw-inset-main');
+    const topbar = document.querySelector('.sw-inset-header');
+    const heading = main ? Array.from(main.querySelectorAll('h1')).find(isVisible) : null;
+
+    const mainRect = main && isVisible(main) ? main.getBoundingClientRect() : null;
+    const topbarRect = topbar && isVisible(topbar) ? topbar.getBoundingClientRect() : null;
+    const headingRect = heading ? heading.getBoundingClientRect() : null;
+
+    const headingLeftGap =
+      mainRect && headingRect ? Number((headingRect.left - mainRect.left).toFixed(2)) : null;
+    const headingTopGap =
+      topbarRect && headingRect ? Number((headingRect.top - topbarRect.bottom).toFixed(2)) : null;
+
+    const tablists = main
+      ? Array.from(main.querySelectorAll('[role="tablist"]')).filter(isVisible)
+      : [];
+    const tabGaps = [];
+    for (const tablist of tablists) {
+      const tabRect = tablist.getBoundingClientRect();
+      const below = Array.from(
+        main.querySelectorAll(
+          '[data-slot="data-card"], .sw-data-card, .sw-card, [role="tabpanel"], [data-slot="page-tabs-content"], .sw-data-table, section, table',
+        ),
+      )
+        .filter((el) => {
+          if (!isVisible(el) || el.contains(tablist) || tablist.contains(el)) return false;
+          const r = el.getBoundingClientRect();
+          return r.width >= 100 && r.height >= 20 && r.top >= tabRect.bottom - 2;
+        })
+        .sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top);
+      if (below[0]) {
+        const targetRect = below[0].getBoundingClientRect();
+        tabGaps.push({
+          gapPx: Number((targetRect.top - tabRect.bottom).toFixed(2)),
+          target: below[0].tagName.toLowerCase(),
+        });
+      }
+    }
+
+    const dataCardToolbars = [];
+    if (main) {
+      const explicitToolbars = Array.from(
+        main.querySelectorAll('[data-slot="data-card-toolbar"], .sw-data-card-toolbar'),
+      ).filter(isVisible);
+      for (const tb of explicitToolbars) {
+        const st = getComputedStyle(tb);
+        dataCardToolbars.push({
+          kind: 'data-card-toolbar',
+          paddingTop: Number((parseFloat(st.paddingTop) || 0).toFixed(2)),
+          paddingLeft: Number((parseFloat(st.paddingLeft) || 0).toFixed(2)),
+        });
+      }
+      const cards = Array.from(main.querySelectorAll('.sw-card, [data-slot="data-card"]')).filter(isVisible);
+      for (const card of cards) {
+        if (card.querySelector('[data-slot="data-card-toolbar"], .sw-data-card-toolbar')) continue;
+        const tb = card.querySelector(
+          ':scope > [data-slot="table-toolbar"], :scope > [data-slot="facet-filter-bar"], :scope > [role="toolbar"]',
+        );
+        if (!tb || !isVisible(tb)) continue;
+        const cardSt = getComputedStyle(card);
+        const tbSt = getComputedStyle(tb);
+        const cardRect = card.getBoundingClientRect();
+        const tbRect = tb.getBoundingClientRect();
+        const effectiveTop = Math.max(
+          parseFloat(tbSt.paddingTop) || 0,
+          (parseFloat(cardSt.paddingTop) || 0) + (parseFloat(tbSt.paddingTop) || 0),
+          tbRect.top - cardRect.top,
+        );
+        const effectiveLeft = Math.max(
+          parseFloat(tbSt.paddingLeft) || 0,
+          (parseFloat(cardSt.paddingLeft) || 0) + (parseFloat(tbSt.paddingLeft) || 0),
+          tbRect.left - cardRect.left,
+        );
+        dataCardToolbars.push({
+          kind: 'card-toolbar',
+          paddingTop: Number(effectiveTop.toFixed(2)),
+          paddingLeft: Number(effectiveLeft.toFixed(2)),
+        });
+      }
+    }
+
+    return {
+      url: location.href,
+      hasMain: Boolean(mainRect),
+      hasTopbar: Boolean(topbarRect),
+      hasHeading: Boolean(headingRect),
+      headingLeftGap,
+      headingTopGap,
+      tabGaps,
+      dataCardToolbars,
+    };
+  });
+}
+
+async function assertStructuralSpacing(page, expect, routeLabel, options = {}) {
+  const {
+    minHeadingLeft = 16,
+    minHeadingTop = 12,
+    minTabGap = 12,
+    minToolbarPadTop = 12,
+    minToolbarPadLeft = 12,
+    requireTablist = false,
+    requireDataCardToolbar = false,
+  } = options;
+
+  const spacing = await probeStructuralSpacing(page);
+  expect(spacing.hasMain, `${routeLabel}: main container must be visible`).toBe(true);
+  expect(spacing.hasTopbar, `${routeLabel}: topbar must be visible`).toBe(true);
+  expect(spacing.hasHeading, `${routeLabel}: page heading <h1> must be visible`).toBe(true);
+  expect(
+    spacing.headingLeftGap,
+    `${routeLabel}: heading.left - mainContainer.left (${spacing.headingLeftGap}px) must be >= ${minHeadingLeft}px`,
+  ).toBeGreaterThanOrEqual(minHeadingLeft);
+  expect(
+    spacing.headingTopGap,
+    `${routeLabel}: heading.top - topbar.bottom (${spacing.headingTopGap}px) must be >= ${minHeadingTop}px`,
+  ).toBeGreaterThanOrEqual(minHeadingTop);
+
+  if (requireTablist) {
+    expect(spacing.tabGaps.length, `${routeLabel}: expected visible tablist with content below`).toBeGreaterThan(0);
+  }
+  for (const item of spacing.tabGaps) {
+    expect(
+      item.gapPx,
+      `${routeLabel}: card/content.top - tablist.bottom (${item.gapPx}px) must be >= ${minTabGap}px`,
+    ).toBeGreaterThanOrEqual(minTabGap);
+  }
+
+  if (requireDataCardToolbar) {
+    expect(spacing.dataCardToolbars.length, `${routeLabel}: expected data card with top toolbar`).toBeGreaterThan(0);
+  }
+  for (const tb of spacing.dataCardToolbars) {
+    expect(
+      tb.paddingTop,
+      `${routeLabel}: ${tb.kind} paddingTop (${tb.paddingTop}px) must be >= ${minToolbarPadTop}px`,
+    ).toBeGreaterThanOrEqual(minToolbarPadTop);
+    expect(
+      tb.paddingLeft,
+      `${routeLabel}: ${tb.kind} paddingLeft (${tb.paddingLeft}px) must be >= ${minToolbarPadLeft}px`,
+    ).toBeGreaterThanOrEqual(minToolbarPadLeft);
+  }
+
+  return spacing;
+}
+
+module.exports = { probeWorkbenchLayout, probeStructuralSpacing, assertStructuralSpacing };

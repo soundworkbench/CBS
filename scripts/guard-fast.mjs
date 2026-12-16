@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { auditBundle } from '../packages/workbench-kit/runtime.mjs';
 import { allPlugins } from './plugin-scope.mjs';
 import { inspect, SNAPSHOT_PNG_PATH } from './scan-hygiene.mjs';
+import { checkUiDriftRepo } from './check-ui-drift.mjs';
 import { chunkDir, declaredArchive, limits, localMember, memberText, notice, sha256 } from './plugin-archive.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -136,7 +137,9 @@ export function checkSource(file, text, baseline = csTokenBaseline, uiBaselines 
           (tag === 'aside' && /sidebar|side-nav/i.test(node.getText(tree))))) hits.add('page-layout');
       if (/PageHeader$/.test(tag)) {
         const scope = ts.findAncestor(node, n => ts.isFunctionLike(n)) ?? tree;
-        if (headers.has(scope) || tag === 'PageHeader') hits.add('page-layout');
+        const kitPageHeader = tag === 'PageHeader' &&
+          /import\s*\{[^}]*\bPageHeader\b[^}]*\}\s*from\s*['"]@soundworkbench\/workbench-kit(?:\/patterns)?['"]/.test(text);
+        if (headers.has(scope) || (tag === 'PageHeader' && !kitPageHeader)) hits.add('page-layout');
         headers.add(scope);
       }
     }
@@ -241,6 +244,7 @@ export function guard() {
     for (const rule of checkBuiltClient(resolve(root, dir), slug)) errors.push(dir + ': ' + rule);
   }
   for (const rule of checkUiStandardsDoc(root)) errors.push(rule);
+  for (const violation of checkUiDriftRepo(root)) errors.push(violation.message);
   console.log('Guard: ' + files.length + ' paths in ' + Math.round(performance.now() - start) + ' ms');
   if (errors.length) throw new Error(errors.join('\n'));
 }

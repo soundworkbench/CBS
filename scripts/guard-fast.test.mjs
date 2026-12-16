@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { checkSource, checkUiStandardsDoc, csTokenBaseline, uiGuardBaseline } from './guard-fast.mjs';
+import { checkUiDriftFile, checkUiDriftRepo } from './check-ui-drift.mjs';
 import { auditBundle, budget, ui } from '../packages/workbench-kit/runtime.mjs';
 
 const file = 'plugins/rd/src/Page.tsx';
@@ -149,4 +150,38 @@ test('wave 1 ratchet baselines enforce monotonic decrease (block increases, allo
   assert.ok(sumValues(uiGuardBaseline.fakeSwDataTable) <= 1, 'fakeSwDataTable ratchet must not exceed 1');
   assert.ok(sumValues(uiGuardBaseline.rawTable) <= 29, 'rawTable ratchet must not exceed 29');
   assert.ok(sumValues(csTokenBaseline) <= 464, 'csTokenBaseline ratchet must not exceed 464');
+});
+
+test('PageHeader alias from workbench-kit passes page-layout while legacy PageHeader and duplicate headers fail', () => {
+  const kitAlias = 'import { PageHeader } from "@soundworkbench/workbench-kit";\nexport const V = () => <PageHeader title="OK" />;';
+  const dupAlias = 'import { PageHeader } from "@soundworkbench/workbench-kit";\nexport const V = () => <><PageHeader title="A" /><PageHeader title="B" /></>;';
+  const legacy = 'import { PageHeader } from "antd";\nexport const V = () => <PageHeader title="Legacy" />;';
+
+  assert.deepEqual(checkSource(file, kitAlias), []);
+  assert.deepEqual(checkSource(file, dupAlias), ['page-layout']);
+  assert.deepEqual(checkSource(file, legacy), ['page-layout']);
+});
+
+test('UI anti-drift gate catches bare <select>, dashed borders, thick left accents, status dots, and missing WorkbenchPage', () => {
+  assert.deepEqual(checkUiDriftRepo(), []);
+  assert.equal(
+    checkUiDriftFile('plugins/hub/src/client/SampleView.tsx', 'export const SampleView = () => <select />;')[0]?.rule,
+    'ui-drift/bare-select',
+  );
+  assert.equal(
+    checkUiDriftFile('plugins/hub/src/client/styles.css', '.x { border: 1px dashed var(--border); }')[0]?.rule,
+    'ui-drift/dashed-border',
+  );
+  assert.equal(
+    checkUiDriftFile('plugins/hub/src/client/styles.css', '.card { border-left: 4px solid var(--primary); }')[0]?.rule,
+    'ui-drift/card-left-accent',
+  );
+  assert.equal(
+    checkUiDriftFile('plugins/hub/src/client/Pill.tsx', 'export const P = () => <StatusPill tone="ok" dot>OK</StatusPill>;')[0]?.rule,
+    'ui-drift/status-pill-dot',
+  );
+  assert.equal(
+    checkUiDriftFile('plugins/hub/src/client/BrandNewPage.tsx', 'export const BrandNewPage = () => <div />;')[0]?.rule,
+    'ui-drift/missing-workbench-page',
+  );
 });
