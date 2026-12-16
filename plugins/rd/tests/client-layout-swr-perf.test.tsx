@@ -214,17 +214,17 @@ describe('Track 2 Regression: Unified Outer Page Padding, Single-Row Headers & U
     expect(screen.getByRole('heading', { level: 1, name: '商业论证' })).toBeTruthy();
     bc.unmount();
 
-    // 3. Products: padded .rd-ph + concise 产品
+    // 3. Products: padded .rd-ph + concise 产品目录
     const pr = render(
       <WithWorkbenchRole role="rd_pmo">
         <div className="sw-rd-root"><ProductsDirectoryView apiClient={emptyApi as any} onOpenProduct={vi.fn()} /></div>
       </WithWorkbenchRole>,
     );
     expect(pr.container.querySelector('.rd-ph')).toBeTruthy();
-    expect(screen.getByRole('heading', { level: 1, name: '产品' })).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 1, name: '产品目录' })).toBeTruthy();
     pr.unmount();
 
-    // 4. BizOverview: padded .ck + concise 总览
+    // 4. BizOverview: padded .ck + concise 经营总览
     const ov = render(
       <div className="sw-rd-root">
         <BizOverviewView
@@ -248,10 +248,10 @@ describe('Track 2 Regression: Unified Outer Page Padding, Single-Row Headers & U
       </div>,
     );
     expect(ov.container.querySelector('.ck[data-testid="rd-biz-overview-view"]')).toBeTruthy();
-    expect(screen.getByRole('heading', { level: 1, name: '总览' })).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 1, name: '经营总览' })).toBeTruthy();
     ov.unmount();
 
-    // 5. GtmHub: concise 增长 + text-only Segmented Tabs directly below <h1> (zero icons inside tabs!)
+    // 5. GtmHub: concise 上市增长 + text-only Segmented Tabs directly below <h1> (zero icons inside tabs!)
     const gtmApi: any = {
       getSummary: vi.fn(async () => ({
         launch_plans: { total: 0, active: 0, on_track: 0, at_risk: 0, overdue: 0, avg_readiness_pct: 0 },
@@ -279,7 +279,7 @@ describe('Track 2 Regression: Unified Outer Page Padding, Single-Row Headers & U
     };
     const gtm = render(<div className="sw-rd-root"><GtmHubView api={gtmApi} /></div>);
     expect(gtm.container.querySelector('[data-gtm-hub-root="true"]')).toBeTruthy();
-    expect(screen.getByRole('heading', { level: 1, name: '增长' })).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 1, name: '上市增长' })).toBeTruthy();
     const gtmTabs = gtm.container.querySelectorAll('[role="tablist"] [role="tab"]');
     expect(gtmTabs.length).toBe(6);
     for (const tab of Array.from(gtmTabs)) {
@@ -288,11 +288,11 @@ describe('Track 2 Regression: Unified Outer Page Padding, Single-Row Headers & U
     gtm.unmount();
 
     // 6. Engineering Consolidated Views + BOM title
-    expect(PLM_TAB_LABELS.bom).toBe('BOM');
+    expect(PLM_TAB_LABELS.bom).toBe('工程BOM');
     for (const [Comp, title, attr] of [
-      [EngPrototypesView, '样机', '[data-eng-view="prototypes"]'],
-      [EngCertsView, '认证', '[data-eng-view="certs"]'],
-      [EngReuseView, '复用', '[data-eng-view="reuse"]'],
+      [EngPrototypesView, '样机试制', '[data-eng-view="prototypes"]'],
+      [EngCertsView, '合规认证', '[data-eng-view="certs"]'],
+      [EngReuseView, '平台复用', '[data-eng-view="reuse"]'],
     ] as const) {
       const r = render(<div className="sw-rd-root"><Comp apiClient={emptyApi as any} /></div>);
       expect(r.container.querySelector(`.rd-eng-page${attr}`)).toBeTruthy();

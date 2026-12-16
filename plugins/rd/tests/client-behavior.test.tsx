@@ -397,18 +397,18 @@ describe('1. 4-group sidebar routing, CBB Shelf, Insights, 6 PLM sub-menus & ove
 
     // Keep the 4 collapsible Product Workbench groups in their expected order.
     const leafBtn = container.querySelector<HTMLButtonElement>('button[data-nav-id="insights"]');
-    expect(leafBtn?.querySelector('.rd-nav-label')?.textContent?.trim()).toBe('洞察');
+    expect(leafBtn?.querySelector('.rd-nav-label')?.textContent?.trim()).toBe('机会洞察');
     const groupEls = Array.from(
       container.querySelectorAll<HTMLElement>('.rd-nav-toggle'),
     );
     const groupLabels = groupEls.map((el) => el.querySelector('.rd-nav-label')?.textContent?.trim());
-    expect(groupLabels).toEqual(['经营', '规划', '开发', '工程']);
+    expect(groupLabels).toEqual(['经营增长', '产品规划', '研发项目', '产品数据']);
 
-    // Verify the routes within the four collapsible process groups (3 biz + 5 plan + 8 dev + 7 eng = 23).
+    // Verify the routes within the four collapsible process groups (3 biz + 4 plan + 8 dev + 7 eng = 22).
     const mainButtons = Array.from(
       container.querySelectorAll<HTMLButtonElement>('nav#sideNav .rd-nav-sublist button.ops-nav-btn'),
     );
-    expect(mainButtons).toHaveLength(23);
+    expect(mainButtons).toHaveLength(22);
     expect(container.querySelector('[data-nav-id="flow"]')).toBeNull();
     expect(container.querySelector('[data-nav-id="insights:intel"]')).toBeNull();
     expect(mainButtons.map((b) => b.dataset.navId)).toEqual([
@@ -416,10 +416,9 @@ describe('1. 4-group sidebar routing, CBB Shelf, Insights, 6 PLM sub-menus & ove
       'biz-products',
       'biz-growth',
       'insights',
-      'plan-roadmap',
-      'requirements',
-      'plan-business-case',
       'plan-portfolio',
+      'plan-roadmap',
+      'plan-business-case',
       'projects',
       'tasks',
       'risks',
@@ -439,29 +438,28 @@ describe('1. 4-group sidebar routing, CBB Shelf, Insights, 6 PLM sub-menus & ove
     expect(
       mainButtons.map((b) => b.querySelector('.rd-nav-label')?.textContent?.trim()),
     ).toEqual([
-      '总览',
-      '产品',
-      '增长',
-      '洞察',
-      '产品路标',
-      '需求',
-      '商业论证',
+      '经营总览',
+      '产品目录',
+      '上市增长',
+      '机会洞察',
       '投资组合',
-      '项目',
-      '任务',
-      '风险',
-      '问题',
-      '测试',
-      '评审',
-      '排期',
-      '工时',
-      '物料',
-      'BOM',
-      '图档',
-      '变更',
-      '样机',
-      '认证',
-      '复用',
+      '产品路标',
+      '商业论证',
+      '项目清单',
+      '研发任务',
+      '项目风险',
+      '问题缺陷',
+      '测试验证',
+      '阶段评审',
+      '人员排期',
+      '研发工时',
+      '物料器件',
+      '工程BOM',
+      '受控图档',
+      '工程变更',
+      '样机试制',
+      '合规认证',
+      '平台复用',
     ]);
     // Open badge displayed on standalone 洞察 leaf
     expect(container.querySelector('[data-insights-badge="true"]')?.textContent?.trim()).toBe('12');
@@ -481,10 +479,9 @@ describe('1. 4-group sidebar routing, CBB Shelf, Insights, 6 PLM sub-menus & ove
       'biz-products',
       'biz-growth',
       'insights',
-      'plan-roadmap',
-      'requirements',
-      'plan-business-case',
       'plan-portfolio',
+      'plan-roadmap',
+      'plan-business-case',
       'projects',
       'tasks',
       'risks',
@@ -524,10 +521,9 @@ describe('1. 4-group sidebar routing, CBB Shelf, Insights, 6 PLM sub-menus & ove
       'biz-products',
       'biz-growth',
       'insights',
-      'plan-roadmap',
-      'requirements',
-      'plan-business-case',
       'plan-portfolio',
+      'plan-roadmap',
+      'plan-business-case',
       'projects',
       'tasks',
       'risks',
@@ -898,7 +894,7 @@ describe('2. PlmView sidebar-driven 6-module switching, zero duplicate search & 
     expect(topBar.querySelector('[role="tablist"]')).toBeNull();
     expect(topBar.querySelector('.cs-tabs-pill')).toBeNull();
     expect(topBar.querySelector('#plmSearch')).toBeNull();
-    expect(topBar.querySelector('.ops-topbar-title')?.textContent).toBe('BOM');
+    expect(topBar.querySelector('.ops-topbar-title')?.textContent).toBe('工程BOM');
     // Inner EBOM/Parts toggle pill is removed (split into separate sidebar entries)
     expect(container.querySelector('[data-plm-bom-view-toggle="true"]')).toBeNull();
     await waitFor(() => expect(container.querySelector('[data-plm-ebom-mode]')).toBeTruthy());
@@ -934,7 +930,7 @@ describe('2. PlmView sidebar-driven 6-module switching, zero duplicate search & 
       await Promise.resolve();
     });
     expect(workspace.dataset.plmActiveTab).toBe('parts');
-    expect(topBar.querySelector('.ops-topbar-title')?.textContent).toBe('物料');
+    expect(topBar.querySelector('.ops-topbar-title')?.textContent).toBe('物料器件');
     expect(container.querySelectorAll('input[type="search"]')).toHaveLength(1);
     expect(container.querySelector('#plmPartsSearch')).toBeTruthy();
     expect(container.textContent).not.toContain('发起工程变更');
@@ -944,10 +940,10 @@ describe('2. PlmView sidebar-driven 6-module switching, zero duplicate search & 
 
     // Switch through all 6 PLM sub-menus via left sidebar buttons
     const expectedTitles: Record<PlmTabKey, string> = {
-      parts: '物料',
-      bom: 'BOM',
-      ecn: '变更',
-      cad: '图档',
+      parts: '物料器件',
+      bom: '工程BOM',
+      ecn: '工程变更',
+      cad: '受控图档',
       quality: '质量与合规',
       sap: 'SAP边界',
     };
@@ -2302,8 +2298,8 @@ describe('7. v2.2.63 CbbShelfView & InsightsView interactive behavior', () => {
       await Promise.resolve();
     });
 
-    expect(container.querySelector('.ops-topbar-title')?.textContent).toBe('洞察');
-    await expectTabLabels('[aria-label="洞察子视图"] [role="tab"]', ['建议清单', '数据对账']);
+    expect(container.querySelector('.ops-topbar-title')?.textContent).toBe('机会洞察');
+    await expectTabLabels('[aria-label="洞察子视图"] [role="tab"]', ['行动建议', '创意需求', '数据对账']);
     expect(container.querySelector('[data-insight-recs-toolbar="true"]')).toBeTruthy();
     await act(async () => {
       container.querySelector<HTMLButtonElement>('[data-insights-subtab="issues"]')!.click();

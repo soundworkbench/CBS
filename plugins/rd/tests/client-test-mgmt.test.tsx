@@ -357,19 +357,19 @@ describe('Track 2: Native Test Management (开发 → 测试)', () => {
   it('places 2-char 测试 strictly between 问题 and 评审 under 开发, routes /rd/ipd/tests, and warms viewer-scoped SWR cache on prefetch', async () => {
     const devMenu = RD_SHELL_DOMAIN.menus.find((m) => m.key === 'dev')!;
     expect(devMenu.children.map((c) => [c.key, c.label, c.path])).toEqual([
-      ['projects', '项目', '/rd/ipd/projects'],
-      ['tasks', '任务', '/rd/ipd/tasks'],
-      ['risks', '风险', '/rd/ipd/risks'],
-      ['issues', '问题', '/rd/ipd/issues'],
-      ['tests', '测试', '/rd/ipd/tests'],
-      ['reviews', '评审', '/rd/ipd/reviews'],
-      ['schedule', '排期', '/rd/ipd/schedule'],
-      ['timesheet', '工时', '/rd/ipd/timesheet'],
+      ['projects', '项目清单', '/rd/ipd/projects'],
+      ['tasks', '研发任务', '/rd/ipd/tasks'],
+      ['risks', '项目风险', '/rd/ipd/risks'],
+      ['issues', '问题缺陷', '/rd/ipd/issues'],
+      ['tests', '测试验证', '/rd/ipd/tests'],
+      ['reviews', '阶段评审', '/rd/ipd/reviews'],
+      ['schedule', '人员排期', '/rd/ipd/schedule'],
+      ['timesheet', '研发工时', '/rd/ipd/timesheet'],
     ]);
 
     const localDev = NAV_GROUPS.find((g) => g.key === 'dev')!;
     const testsNavItem = localDev.items.find((i) => i.id === 'tests')!;
-    expect(testsNavItem).toEqual({ id: 'tests', navKey: 'tests', label: '测试' });
+    expect(testsNavItem).toEqual({ id: 'tests', navKey: 'tests', label: '测试验证' });
     expect(resolveNavItemPath(testsNavItem)).toBe('/rd/ipd/tests');
 
     expect(readInitialRoute(undefined, { pathname: '/rd/ipd/tests', hash: '' }).nav).toBe('tests');
@@ -413,7 +413,7 @@ describe('Track 2: Native Test Management (开发 → 测试)', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByRole('heading', { level: 1, name: '测试' })).toBeTruthy();
+      expect(screen.getByRole('heading', { level: 1, name: '测试验证' })).toBeTruthy();
       expect(screen.getByText('样机 DVT 综合验证')).toBeTruthy();
     });
 
@@ -528,7 +528,7 @@ describe('Track 2: Native Test Management (开发 → 测试)', () => {
     // 6. Return to Plans list
     fireEvent.click(document.querySelector<HTMLButtonElement>('[data-back-to-plans="true"]')!);
     await waitFor(() => {
-      expect(screen.getByRole('heading', { level: 1, name: '测试' })).toBeTruthy();
+      expect(screen.getByRole('heading', { level: 1, name: '测试验证' })).toBeTruthy();
     });
   });
 

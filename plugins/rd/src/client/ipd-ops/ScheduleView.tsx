@@ -145,7 +145,7 @@ export function ScheduleView({
 
   return (
     <section className="rd-ipd-page" data-ipd-view="schedule">
-      <WorkbenchPageHeader title="排期" />
+      <WorkbenchPageHeader title="人员排期" />
 
       <div className="rd-seg-row">
         <WorkbenchTabs<'weekly' | 'baseline'>

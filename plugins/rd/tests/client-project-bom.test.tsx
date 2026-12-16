@@ -624,7 +624,7 @@ describe('ProjectBomWorkspace, PlmBomTree linked docs & Engineering Consolidated
       </div>,
     );
     expect(proto.container.querySelector('[data-eng-view="prototypes"]')).toBeTruthy();
-    expect(screen.getByRole('heading', { level: 1, name: '样机' })).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 1, name: '样机试制' })).toBeTruthy();
     expect(screen.getByRole('tab', { name: '试制良率' })).toBeTruthy();
     expect(screen.getByRole('tab', { name: 'DFMEA 失效分析' })).toBeTruthy();
     expect(screen.getByRole('tab', { name: '实验室验证' })).toBeTruthy();
@@ -636,7 +636,7 @@ describe('ProjectBomWorkspace, PlmBomTree linked docs & Engineering Consolidated
       </div>,
     );
     expect(certs.container.querySelector('[data-eng-view="certs"]')).toBeTruthy();
-    expect(screen.getByRole('heading', { level: 1, name: '认证' })).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 1, name: '合规认证' })).toBeTruthy();
     expect(screen.getByRole('tab', { name: '认证与二供 AVL' })).toBeTruthy();
     expect(screen.getByRole('tab', { name: '防爆禁替与替代锁' })).toBeTruthy();
     expect(screen.getByRole('tab', { name: 'SAP 系统边界' })).toBeTruthy();
@@ -648,7 +648,7 @@ describe('ProjectBomWorkspace, PlmBomTree linked docs & Engineering Consolidated
       </div>,
     );
     expect(reuse.container.querySelector('[data-eng-view="reuse"]')).toBeTruthy();
-    expect(screen.getByRole('heading', { level: 1, name: '复用' })).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 1, name: '平台复用' })).toBeTruthy();
     expect(screen.getByRole('tab', { name: 'CBB 平台货架' })).toBeTruthy();
     expect(screen.getByRole('tab', { name: 'BOM 复用度评分' })).toBeTruthy();
     expect(screen.getByRole('tab', { name: '技术成熟度 TRL' })).toBeTruthy();

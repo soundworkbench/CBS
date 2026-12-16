@@ -139,7 +139,7 @@ export function DomainPage(props: DomainPageProps) {
   );
 
   if (nav === 'workbox') return page('个人工作台', 'IPD');
-  if (nav === 'insights') return page('洞察');
+  if (nav === 'insights') return page('机会洞察');
   if (
     nav === 'biz-overview' ||
     nav === 'biz-products' ||
@@ -168,7 +168,7 @@ export function DomainPage(props: DomainPageProps) {
   }
   if (nav === 'cbb') return page('CBB 货架', '规划');
   if (nav === 'projects') return (
-    <WorkbenchPage inset={inset} title="项目" scrolled={scrolled} onToggleMobileNav={onToggleMobileNav}
+    <WorkbenchPage inset={inset} title="项目清单" scrolled={scrolled} onToggleMobileNav={onToggleMobileNav}
       actions={<><CommandPaletteTrigger onOpen={onOpenCommandPalette} />
         {props.onOpenCreateProject && <Button className="cs-btn--primary" data-ipd-create-project="true"
           onClick={props.onOpenCreateProject}>+ 新建项目</Button>}</>}>

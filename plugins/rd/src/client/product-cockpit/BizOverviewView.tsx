@@ -297,7 +297,7 @@ export function BizOverviewView({
   return (
     <div className="ck" data-testid="rd-biz-overview-view">
       <WorkbenchPageHeader
-        title="总览"
+        title="经营总览"
         actions={
           <div className="ck-a">
             <Button variant="outline" size="sm" disabled={refreshing} onClick={() => void loadData(true)}>

@@ -422,7 +422,7 @@ export function TasksWbsView({
     <section className="rd-ipd-page" style={CONTAINER_STYLE} data-ipd-ops-view="tasks-wbs">
       {createRequest === undefined && (
         <WorkbenchPageHeader
-          title="任务"
+          title="研发任务"
           actions={!readOnly && (
             <Button
               className="cs-btn--primary"

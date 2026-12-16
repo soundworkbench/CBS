@@ -21,6 +21,8 @@ import {
   computeRunsStats,
   PRIORITY_TONE,
   RUN_RESULT_LABELS,
+  TEST_CASE_TYPE_LABELS,
+  type TestCaseTypeCode,
   type TestMgmtApiClient,
   type TestPlanRecord,
   type TestPlanRunRecord,
@@ -320,7 +322,9 @@ export function TestPlanExecutionView({
               {plan.projectName} · {plan.stage}
             </StatusPill>
           )}
-          <StatusPill tone="neutral">{plan.testType}</StatusPill>
+          <StatusPill tone="neutral">
+            {TEST_CASE_TYPE_LABELS[plan.testType as TestCaseTypeCode] ?? plan.testType}
+          </StatusPill>
         </div>
         {canWrite && (
           <Button

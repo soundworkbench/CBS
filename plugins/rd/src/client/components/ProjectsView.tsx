@@ -132,7 +132,7 @@ export function ProjectsView({
   });
   const list = projTab === 'list';
   return <>
-    <StandaloneHeading title="项目" actions={onOpenCreateProject &&
+    <StandaloneHeading title="项目清单" actions={onOpenCreateProject &&
       <Button className="cs-btn--primary" data-ipd-create-project="true" onClick={onOpenCreateProject}>+ 新建项目</Button>} />
     <Tabs className="rd-project-tabs" value={projTab} onValueChange={value => onChangeProjTab(value as ProjectTab)}>
       <TabsList aria-label="项目视图" data-variant="pill">
