@@ -1,0 +1,152 @@
+import React, { useEffect, useState } from 'react';
+import { Button } from '@soundworkbench/workbench-kit/patterns';
+import type { PlmPart } from '../../shared/plm';
+import { requestAction } from '../api/workbenchApi';
+import { Overlay } from '../ui/Overlay';
+import style from './media.css?raw';
+
+const labels = { digikey_v4: 'Digi-Key v4', mouser: 'Mouser', lcsc: 'LCSC', rule: '本地规则', manual: '手工' };
+type Source = keyof typeof labels;
+interface Item {
+  own?: boolean; id: number; lock_version: number; cleansing_source: Source; provider_part_id: string; category_path: string;
+  manufacturer: string; mpn: string; package_case: string; mounting_type: string; rohs_status: string;
+  operating_temp: string; lifecycle_status: string; spec_normalized: string; taxonomy_standard: string;
+  parameters_json: {parameterText: string; valueText: string}[]; conflicts_json: string[]; cleansing_confidence: number;
+}
+type Summary = Pick<Item,'id' | 'lock_version' | 'spec_normalized' | 'cleansing_source'> & { sap_code: string; own: boolean };
+type Result = {
+  revision: number; query: string; statuses: { provider: Source; providerStatus: string }[];
+  items: Item[]; draft: Item | null; providerStatus: string; photoStatus: string;
+};
+function Details({ item }: { item: Item }) {
+  const fields = [
+    ['分类标准',item.taxonomy_standard],['分类路径',item.category_path],['制造商',item.manufacturer],['MPN',item.mpn],
+    ['封装',item.package_case],['安装方式',item.mounting_type],['RoHS',item.rohs_status],
+    ['生命周期',item.lifecycle_status],['工作温度',item.operating_temp],['规格',item.spec_normalized],
+    ...item.parameters_json.map(p => [p.parameterText,p.valueText]),
+  ];
+  return <>
+    <strong>{labels[item.cleansing_source]} · 置信度 {Math.round(item.cleansing_confidence * 100)}%</strong>
+    {item.conflicts_json.map(conflict => <div key={conflict} role="alert">{conflict}</div>)}
+    <table aria-label="标准字段"><tbody>{fields.map(([label,value],i) =>
+      <tr key={i}><th>{label}</th><td>{value || '—'}</td></tr>)}</tbody></table>
+  </>;
+}
+export function PartSpecCleansingDrawer({ parts, onClose, onChanged }: {
+  parts: PlmPart[]; onClose: () => void; onChanged: () => void;
+}) {
+  const part = parts[0], batch = parts.length > 1;
+  const [result, setResult] = useState<Result>();
+  const [drafts, setDrafts] = useState<Summary[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  const [photos, setPhotos] = useState(true);
+  const [manual, setManual] = useState(false);
+  const [index, select] = useState(-1);
+  const current = index === -1 ? result?.draft : result?.items[index];
+
+  async function run(task: () => Promise<void>) {
+    setBusy(true); setMessage('');
+    try { await task(); } catch (e) { setMessage(e instanceof Error ? e.message : '操作失败'); }
+    finally { setBusy(false); }
+  }
+  function lookup(provider?: Source) {
+    return run(async () => {
+      const { data } = await requestAction<Result>({ action: 'plmPartCatalogLookup', method: 'POST',
+        data: { sap_code: part.sap, provider, cachePhoto: photos } });
+      setResult(data); setManual(false);
+      select(!provider && data.draft ? -1 : 0);
+      if (data.photoStatus === 'created') onChanged();
+      if (data.photoStatus === 'unavailable') setMessage('目录图片未能缓存，仍可核对规格。');
+      if (provider && !data.items.length) setMessage(data.providerStatus === 'unavailable'
+        ? '目录暂不可用，请稍后再试。' : '未找到可用候选，可手工录入。');
+    });
+  }
+  useEffect(() => {
+    if (!batch) { void lookup(); return; }
+    void run(async () => {
+      const { data } = await requestAction<{drafts: Summary[]}>({ action: 'plmPartCatalogLookup', method: 'POST',
+        data: { draftIds: parts.map(p => p.specDraft?.id) } });
+      if (parts.some(p => !data.drafts.some(d => d.id === p.specDraft?.id && d.sap_code === p.sap
+        && d.lock_version === p.specDraft.expected_lock_version))) throw new Error('草稿已变更，请刷新列表');
+      setDrafts(data.drafts);
+      if (data.drafts.some(d => d.own)) setMessage('包含本人提交的草稿，请交由另一位工程师核准。');
+    });
+  }, [part.sap, batch]);
+  async function save(fields?: FormData) {
+    await run(async () => {
+      const values = fields && Object.fromEntries(fields);
+      const parameters = String(values?.parameters ?? '').split('\n').filter(Boolean).map(line => {
+        const [label,...rest] = line.split('=');
+        return { label, value: rest.join('=') };
+      });
+      await requestAction({ action: 'plmPartSpecSaveDraft', method: 'POST', data: {
+        sap_code: part.sap, expected_revision: result?.revision, source: fields ? 'manual' : current?.cleansing_source,
+        provider_part_id: fields ? '' : current?.provider_part_id,
+        manual: values ? { ...values, parameters } : undefined,
+      } });
+      onChanged(); onClose();
+    });
+  }
+  function approve() {
+    return run(async () => {
+      const data = batch ? { items: parts.map(p => ({ sap_code: p.sap, id: p.specDraft?.id,
+        expected_lock_version: p.specDraft?.expected_lock_version })) }
+        : { sap_code: part.sap, id: current?.id, expected_lock_version: current?.lock_version };
+      await requestAction({ action: batch ? 'plmPartSpecBatchApprove' : 'plmPartSpecApprove', method: 'POST', data });
+      onChanged(); onClose();
+    });
+  }
+  return <Overlay drawer className="rd-part-overlay" aria-label="规格清洗" onRequestClose={onClose} canClose={() => !busy}>
+    <style>{style}</style>
+    <section className="rd-part-panel">
+      <header><strong>规格清洗 · {batch ? parts.length + ' 项' : part.sap}</strong>
+        <Button variant="ghost" disabled={busy} onClick={onClose}>关闭</Button></header>
+      {batch ? <>
+        <p>仅核准置信度至少 95% 且无冲突的草稿。任一项未通过时整批撤回。</p>
+        <table><thead><tr><th>料号</th><th>名称</th><th>待核准规格</th><th>置信度</th></tr></thead><tbody>
+          {parts.map(p => <tr key={p.sap}><td>{p.sap}</td><td>{p.name}</td><td>{drafts.find(d => d.sap_code === p.sap)?.spec_normalized}</td>
+            <td>{Math.round((p.specDraft?.confidence ?? 0) * 100)}%</td></tr>)}</tbody></table>
+        <Button disabled={busy || drafts.length !== parts.length || drafts.some(d => d.own)} onClick={approve}>一键核准 {parts.length} 项</Button>
+      </> : <>
+        <div>原始名称 · {part.name}<br />原规格 · {part.spec || '—'}<br />当前核准 · {part.specNormalized || '—'}</div>
+        {result && <>
+          <div>查询词 · {result.query || '未识别'}</div>
+          <div className="rd-part-row">{result.statuses.map(s => <Button key={s.provider} size="sm" variant="outline"
+            disabled={busy || s.providerStatus !== 'ready'} onClick={() => lookup(s.provider)}>
+            {labels[s.provider]}{s.providerStatus !== 'ready' && ' · 未配置'}</Button>)}
+            <Button size="sm" variant="outline" disabled={busy} onClick={() => lookup('rule')}>本地规则</Button>
+            <Button size="sm" variant="outline" disabled={busy} onClick={() => setManual(!manual)}>手工录入</Button>
+          </div>
+          <div><input type="checkbox" id="rd-cache-photo" checked={photos} onChange={e => setPhotos(e.target.checked)} /> 仅在唯一精确匹配时缓存官方图片</div>
+          {manual ? <form onSubmit={e => { e.preventDefault(); void save(new FormData(e.currentTarget)); }}>
+            <div className="rd-part-fields">
+              <label>标准<select name="taxonomy_standard"><option>digikey_v4</option><option>gb_iso_mech</option><option>whole_machine</option></select></label>
+              <label>分类路径<input name="category_path" required defaultValue={current?.category_path} /></label>
+              <label>制造商<input name="manufacturer" defaultValue={current?.manufacturer} /></label>
+              <label>MPN<input name="mpn" defaultValue={current?.mpn} /></label>
+            </div>
+            <label>规格<input name="spec_normalized" required defaultValue={current?.spec_normalized} /></label>
+            <label>参数，每行填写 参数名=值<textarea name="parameters" rows={6} required
+              defaultValue={current?.parameters_json.map(p => p.parameterText + '=' + p.valueText).join('\n')} /></label>
+            <Button type="submit" disabled={busy}>保存手工草稿</Button>
+          </form> : <>
+            <div className="rd-part-row">
+              {result.draft && <Button size="sm" variant={index === -1 ? 'secondary' : 'ghost'} onClick={() => select(-1)}>当前草稿</Button>}
+              {result.items.map((i,n) => <Button key={n} size="sm" variant={index === n ? 'secondary' : 'ghost'}
+                onClick={() => select(n)}>{i.provider_part_id || '规则候选'}</Button>)}
+            </div>
+            {current && <>
+              <Details item={current} />
+              {index === -1 && current.own && <span>请由另一位工程师核准。</span>}
+              {index === -1 ? <Button disabled={busy || current.own || !!current.conflicts_json.length || current.cleansing_confidence < 0.95}
+                onClick={approve}>核准规格</Button> : <Button disabled={busy} onClick={() => save()}>保存候选为草稿</Button>}
+            </>}
+          </>}
+        </>}
+      </>}
+      {busy && <div role="status">处理中…</div>}
+      {message && <div role="alert">{message}</div>}
+    </section>
+  </Overlay>;
+}

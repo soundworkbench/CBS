@@ -16,6 +16,8 @@ import { ensureFirmwareBomTables } from './firmware-bom/schema';
 import { ensureIntelIntakeTables } from './intel-intake/collections';
 import { ensureIpdOpsWave2aSchema } from './ipd-ops/collections';
 import { ensureTemplatesSeededIfEmpty } from './parametric-lib/parametric-service';
+import { ensurePartMedia } from './plm-media/schema';
+import { ensurePartCatalog } from './part-catalog/schema';
 import { ensureParametricLibTables } from './parametric-lib/schema';
 import { applyPartMasterAdditiveSchemaMigration } from './part-master/schema';
 import { ensurePowerUxTables } from './power-ux/collections';
@@ -421,6 +423,8 @@ export async function applyWave4AdditiveSchemaBootstrap(
   const ecnImpactRes = await ensureEcnImpactTables(db, logger);
   const bomRollupRes = await ensureBomRollupTables(db, logger);
   const parametricLibRes = await ensureParametricLibTables(db, logger);
+  await ensurePartMedia(db);
+  await ensurePartCatalog(db);
 
   let parametricTemplatesSeeded = false;
   if (db.getCollection('rd_plm_param_templates')?.model?.findAll) {
