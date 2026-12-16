@@ -49,7 +49,7 @@ export type Targets = {
 };
 
 export type Architecture = { baseline: ArchNode[]; owner: Resolution; revision: number } | null;
-export type Catalog = (ReturnType<typeof resolveCatalog> & { baseline: ReturnType<typeof resolveCatalog> }) | null;
+export type Catalog = (ReturnType<typeof resolveCatalog> & { baseline?: ReturnType<typeof resolveCatalog> }) | null;
 export type CompanyArchitecture = { view: string; architecture: NonNullable<Architecture> }[];
 
 export type OverviewUnit = Pick<Unit, 'id' | 'name' | 'scope'> & {
@@ -92,10 +92,10 @@ export type MarketDetail = MarketCell & {
 export type TechStatus = '未掌握' | '需迭代' | '已成熟' | '规划方向';
 export type TechTree = {
   domains: { id: string; name: string; productCount?: number; technologies: {
-    id: string; name: string; productCount?: number; statuses: TechStatus[];
+    id: string; name: string; productCount?: number; trl?: number; statuses: TechStatus[];
     subtechnologies: { id: string; name: string; productCount?: number }[];
   }[] }[];
-  platforms: { id: string; name: string; scope?: string; technologies: string[] }[];
+  platforms: { id: string; name: string; scope?: string; productCount?: number; technologies: string[] }[];
 };
 
 export type MarketGrid = { rows: MarketCell[]; aliases?: Record<'application' | 'industry', Record<string, string[]>> };
@@ -103,7 +103,7 @@ export type MarketGrid = { rows: MarketCell[]; aliases?: Record<'application' | 
 export type CatalogReference = {
   ontologyAvailable: boolean; rdAvailable: boolean; urn: string | null;
   models: { code: string; status: string; sap: string | null }[];
-  rdNodes: { key: string; name: string; sap: string | null }[];
+  rdNodes: { key: string; name: string; sap: string | null; versions?: string[] }[];
   cbb?: { name: string; sap: string }[];
 };
 export type CbbItem = { id: string; name: string; sap: string | null; category: string; grade: string; finished: number | null; boms: number | null };

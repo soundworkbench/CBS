@@ -8,9 +8,10 @@ async function main() {
   const { values } = parseArgs({ options: {
     'audit-only': { type: 'boolean' },
     'dry-run': { type: 'boolean' },
+    'legacy-import': { type: 'boolean' },
     'legacy-checkout': { type: 'string' },
   } });
-  if (values['audit-only'] && (values['dry-run'] || values['legacy-checkout'])) throw new TransferFault('AUDIT_MODE_CONFLICT');
+  if (values['audit-only'] && (values['dry-run'] || values['legacy-import'] || values['legacy-checkout'])) throw new TransferFault('AUDIT_MODE_CONFLICT');
   const sourceUrl = process.env.PLANNING_SOURCE_DATABASE_URL;
   const targetUrl = process.env.PLANNING_TARGET_DATABASE_URL;
   const factsUrl = process.env.PLANNING_SOURCE_FACTS_DATABASE_URL;
@@ -34,6 +35,7 @@ async function main() {
     const reconciliation = await transferPlanning(source.db, target.db, {
       dryRun: values['dry-run'] ?? false,
       legacyImport: legacyImport?.db,
+      importCatalog: values['legacy-import'],
       beforeTransfer: active && (async (read) => {
         snapshot = facts ? await facts.db.transaction(async (readFacts) => {
           await readFacts('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY');
@@ -41,7 +43,7 @@ async function main() {
         }) : await active.capture(read);
       }),
       afterTransfer: active && (async (_read, write) => {
-        if (!values['dry-run'] && snapshot) await importCompatibility(write, snapshot);
+        if (!values['dry-run'] && snapshot) await importCompatibility(write, snapshot, values['legacy-import']);
       }),
     });
     console.log(JSON.stringify({

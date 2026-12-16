@@ -10,7 +10,7 @@ import { architectureGraph, columns, nodeLevel, type Node } from '../../shared/a
 import type { CompanyArchitecture } from '../../shared/panels';
 import { planningPath } from '../../shared/workbench';
 import { DataState, useData } from '../api';
-import { VersionSummary, versionOptions, changeLabels, type ProductVersion } from './ProductVersions';
+import { ProductWorkbenchLink, VersionSummary, versionOptions, changeLabels, type ProductVersion } from './ProductVersions';
 
 const route = planningPath + '/products/architecture';
 const lineLabel = (node: Node) => ARCHITECTURE_VIEWS.find(item => item.view === node.view)?.label;
@@ -100,7 +100,7 @@ function ArchitectureContent({ data, company, container }: {
       <span className="plan-node-meta">
         {company && node.kind !== 'industry' && node.kind !== 'application' && !node.kind.endsWith('_group') && lineLabel(node) + ' · '}
         {NODE_KIND_LABELS[node.kind]}{change && <strong>{change}</strong>}
-        {products && <Badge variant="secondary">支撑 {products.length} 款</Badge>}
+        {(node.productCount !== undefined || products) && <Badge variant="secondary">支撑 {node.productCount ?? products?.length} 款</Badge>}
       </span>
     </Button>;
     return <WorkbenchHoverCard key={node.key} trigger={trigger} disabled={detailsOpen && !!selected}>
@@ -220,6 +220,7 @@ export function ArchitecturePanel({ path, container }: { path: string; container
         </RouteTabs>
         <a href="/planning/products/catalog">查看产品树</a>
       </>} />
+    <ProductWorkbenchLink />
     {selected ? <DataState load={line}>{(data) => data ? <ArchitectureContent container={container} key={selected} data={[{ view: selected, architecture: data }]} company={false} /> :
       <EmptyState title="该视图尚未导入细腰架构基线。" />}</DataState> :
       <DataState load={company}>{(data) => data.length ? <ArchitectureContent container={container} key="company" data={data} company /> :

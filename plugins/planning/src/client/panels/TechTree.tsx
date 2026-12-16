@@ -5,7 +5,7 @@ import React, { useState } from 'react';
 import { useColumns } from '../ui/ledger';
 import { PlanningStatus } from '../ui/status';
 import { useTreeExpansion } from '../ui/tree-controls';
-import { Chevron } from './ProductVersions';
+import { Chevron, ProductWorkbenchLink } from './ProductVersions';
 import { DataTableToolbar } from '../ui/page';
 import type { TechStatus, TechTree } from '../../shared/panels';
 import { planningPath } from '../../shared/workbench';
@@ -20,7 +20,7 @@ const columns = [
 ];
 const shelf = planningPath + '/products/catalog/cbb';
 
-type Branch = { id: string; name: string; productCount?: number; statuses?: TechStatus[] };
+type Branch = { id: string; name: string; productCount?: number; trl?: number; statuses?: TechStatus[] };
 function TechnologyTable({ domains }: Pick<TechTree, 'domains'>) {
   const [query, setQuery] = useState('');
   const [status, setStatus] = useState<string[]>([]);
@@ -47,6 +47,7 @@ function TechnologyTable({ domains }: Pick<TechTree, 'domains'>) {
       {visible('status') && <TableCell><div className="plan-tech-status">
         {branch.statuses?.length ? branch.statuses.map(value => <PlanningStatus key={value} value={value} />)
           : <PlanningStatus value={branch.statuses ? '待评价' : null} />}
+        {branch.trl && <StatusPill tone="neutral">TRL {branch.trl}</StatusPill>}
       </div></TableCell>}
       {visible('count') && <TableCell className="plan-tech-count">{branch.productCount ?? '—'}</TableCell>}
     </TableRow>;
@@ -85,6 +86,7 @@ export function TechTreePanel() {
   return <>
     <WorkbenchPageHeader title="技术树" description="按领域查看技术掌握状态与规划方向。"
       actions={<a href={shelf}>查看 CBB 货架</a>} />
+    <ProductWorkbenchLink tech />
     <DataState load={tree}>{({ domains }) => domains.length ? <TechnologyTable domains={domains} /> :
       <EmptyState title="暂无技术领域。" />}</DataState>
     <div className="plan-tech-foundations">

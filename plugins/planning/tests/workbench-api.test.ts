@@ -135,6 +135,9 @@ async function invoke(name: keyof typeof actions, input: object = {}, options: {
 describe('planning workbench NocoBase actions', () => {
   it('requires authentication and validates methods and parameters', async () => {
     await expect(invoke('units', {}, { id: 0 })).rejects.toMatchObject({ status: 401 });
+    for (const action of ['catalog', 'techTree'] as const) {
+      await expect(invoke(action, {}, { method: 'POST' })).rejects.toMatchObject({ status: 409, message: 'MOVED_TO_PRODUCT_WORKBENCH_SSOT' });
+    }
     await expect(invoke('units', {}, { method: 'POST' })).rejects.toMatchObject({ status: 405 });
     await expect(invoke('architecture', { view: 'fake-view' })).rejects.toMatchObject({ status: 400 });
     await expect(invoke('units')).resolves.toEqual([{ id: 'P1', name: '甲线', scope: 'product_line', aliases: ['PLAN-2027-P1'] }]);
@@ -245,8 +248,10 @@ describe('planning workbench NocoBase actions', () => {
       INSERT INTO foundation.rd_plm_bom_rows SELECT 'F','C' || i, 'C' || i, 'FBOM', 'sap_live' FROM generate_series(1,34) i;
       CREATE TABLE foundation.ont_product_models (entity_id uuid, planning_node_key text, model_code text, sap_code text, status text);
       INSERT INTO foundation.ont_product_models VALUES ('20000000-0000-0000-0000-000000000001','P1','P1-1','F','active');
-      CREATE TABLE foundation.rd_product_tree_nodes (node_key text, name text, model_code text, sap_code text);
-      INSERT INTO foundation.rd_product_tree_nodes VALUES ('P1','研发型号','P1-1','F');
+      CREATE TABLE foundation.rd_products (id bigint, planning_product_id text, display_name text, product_code text, primary_sap_code text);
+      INSERT INTO foundation.rd_products VALUES (1,'P1','研发型号','P1-1','F');
+      CREATE TABLE foundation.rd_product_versions (product_id bigint, version_code text);
+      INSERT INTO foundation.rd_product_versions VALUES (1,'V1');
     `);
     const bridge = directPlanningReferences(db.query, { ontologySchema: 'foundation', rdSchema: 'foundation' });
     const host = createWorkbenchActions(db, bridge, roles);
@@ -259,7 +264,7 @@ describe('planning workbench NocoBase actions', () => {
     await expect(invoke('search', { q: '部件 9' }, { handler: host.search })).resolves.toEqual([]);
     await expect(invoke('search', { q: '旧 CBB' }, { handler: host.search })).resolves.toEqual([]);
     await expect(invoke('productReference', { key: 'P1', code: 'P1-1' }, { handler: host.productReference })).resolves.toMatchObject({
-      ontologyAvailable: true, rdAvailable: true, models: [{ sap: 'F' }], rdNodes: [{ name: '研发型号' }],
+      ontologyAvailable: true, rdAvailable: true, models: [{ sap: 'F' }], rdNodes: [{ name: '研发型号', versions: ['V1'] }],
     });
   });
 

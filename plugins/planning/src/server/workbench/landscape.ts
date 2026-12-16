@@ -1,3 +1,4 @@
+import type { PlanningReferences } from '../ontology';
 import { architectureGraph, type Node } from '../../shared/architecture-graph';
 import { companyArchitecture } from './products';
 import type { CompanyArchitecture, MarketDetail, MarketGrid, TechTree } from '../../shared/panels';
@@ -81,7 +82,9 @@ export function withProductCounts(tree: TechTree, architecture: CompanyArchitect
   }) };
 }
 
-export async function techTree(query: Query) {
+export async function techTree(query: Query, references?: PlanningReferences) {
+  const current = await references?.techTree?.();
+  if (current) return current.tree;
   const tree = await compatibilityAsset<TechTree>(query, 'tech-tree') ?? legacyTechTree as TechTree;
   return tree.domains.length ? withProductCounts(tree, await companyArchitecture(query)) : tree;
 }

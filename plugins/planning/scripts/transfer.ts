@@ -180,6 +180,8 @@ async function affected(query: Query, statement: string) {
   return result.count;
 }
 
+const catalogArchive = new Set(['plan_catalog_versions', 'plan_catalog_audit']);
+
 async function removeStaleRows(query: Query, table: MigrationTable, report: Reconciliation) {
   const stale = `dest.${owner} AND NOT EXISTS (SELECT 1 FROM ${table.incoming} AS src WHERE ${table.sameKey})`;
   const linked = table.name === 'plan_assets' ? 'dest.attachment_id IS NOT NULL'
@@ -189,7 +191,7 @@ async function removeStaleRows(query: Query, table: MigrationTable, report: Reco
     if (parent !== table.name) continue;
     const parentColumns = keys.split(', ');
     const join = columns.split(', ').map((name, i) => `child.${quote(name)} = dest.${quote(parentColumns[i])}`).join(' AND ');
-    hostLinks.push(`EXISTS (SELECT 1 FROM ${relation(child)} AS child WHERE NOT child.${owner} AND ${join})`);
+    hostLinks.push(`EXISTS (SELECT 1 FROM ${relation(child)} AS child WHERE ${catalogArchive.has(child) ? 'TRUE' : 'NOT child.' + owner} AND ${join})`);
   }
   if (hostLinks.length) {
     const deactivate = table.name === 'planning_lines' ? ', is_active = false'
@@ -213,6 +215,7 @@ export async function transferPlanning(
     dryRun: boolean;
     batchSize?: number;
     legacyImport?: Database;
+    importCatalog?: boolean;
     afterTransfer?: (source: Query, target: Query) => Promise<void>;
     beforeTransfer?: (source: Query, target: Query) => Promise<void>;
   },
@@ -235,7 +238,7 @@ export async function transferPlanning(
           await options.beforeTransfer(sourceQuery, targetQuery);
         }
         stage = 'VERIFY_TARGET';
-        const work = tables.map(migrationTable);
+        const work = tables.filter(table => options.importCatalog || !catalogArchive.has(table.name)).map(migrationTable);
         const ready = new Set<string>();
         for (const table of work) {
           if (await exists(targetQuery, table.name)) ready.add(table.name);

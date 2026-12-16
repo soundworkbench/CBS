@@ -110,6 +110,7 @@ describe('planning schema and Neon transfer', () => {
     ]);
     const before = await dry();
     expect(await dry()).toEqual(before);
+    expect(before.some(row => row.table.startsWith('plan_catalog_'))).toBe(false);
     expect(before.every((row) => row.target === 0 && row.written === 0)).toBe(true);
     expect(before.find(({ table }) => table === 'plan_assets')?.source).toBe(2);
 
@@ -147,6 +148,7 @@ describe('planning schema and Neon transfer', () => {
     `);
     const snapshot = {
       lines: [{ lineId: 'P1' }], plans: [{ line_id: 'P1', scope: 'product_line' }],
+      techTree: { domains: [], platforms: [] },
       architecture: { line1: [], line2: [], line3: [], line4: [], line5: [] },
       catalog: { statuses: ['在售'], lines: Object.fromEntries(['L1','L2','L3','L4','L5'].map((line) => [line, { products: [], families: [], series: [] }])) },
       market: [1, 2].map((level) => ({ level, data: { rows: [], units: {}, meta: {}, notice: '测试' } })),
@@ -157,6 +159,10 @@ describe('planning schema and Neon transfer', () => {
     await target.db.transaction((query) => importCompatibility(query, snapshot));
     expect(await data()).toEqual(first);
     expect(first).toHaveLength(2);
+    expect(await target.db.query('SELECT product_line FROM planning.plan_catalog_versions')).toEqual([]);
+    await target.db.transaction(query => importCompatibility(query, snapshot, true));
+    expect(await target.db.query('SELECT product_line FROM planning.plan_catalog_versions')).toEqual([{ product_line: 'L1' }]);
+    expect(await data()).toContainEqual(expect.objectContaining({ legacy_key: 'tech-tree' }));
     expect(await target.db.query("SELECT view FROM planning.plan_architecture_versions")).toEqual([{ view: 'line1' }]);
   });
 

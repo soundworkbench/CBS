@@ -18,7 +18,7 @@ const ESTIMATE_UNITS = ['万元', '亿元'] as const;
 export type Estimate = { value: number; unit: typeof ESTIMATE_UNITS[number] };
 
 /** links 存关联节点的 nodeKey（“种类:id”），只在有关联时出现；estimate 只在行业、应用上出现。 */
-export type ArchNode = { kind: NodeKind; id: string; name: string; status: string; note: string; parent: string | null; platforms: string[]; links?: string[]; estimate?: Estimate };
+export type ArchNode = { productCount?: number; kind: NodeKind; id: string; name: string; status: string; note: string; parent: string | null; platforms: string[]; links?: string[]; estimate?: Estimate };
 export type NodeRef = { kind: NodeKind; id: string };
 
 export type ArchOp =

@@ -1,3 +1,5 @@
+import { readCatalog, productLabels, searchProducts } from './workbench/rd-catalog';
+import { readTechTree, type OptionalRead } from './workbench/rd-tech';
 import type { CbbShelf } from '../shared/panels';
 import { sapCoreCbb, type ShelfSearch } from './workbench/cbb';
 import { quote } from './collections';
@@ -25,7 +27,8 @@ type Bom = { bom_key: string; material?: string; parent_material?: string; plant
 type BomRow = { bom_key: string; parent_material: string; child_material: string; item_no: string; sap_code: string; qty: string | number; unit: string };
 type Project = { project_code?: string; work_item_id: string; name: string; stage: string; status: string; planning_product_code?: string };
 type Review = { run_key: string; project_work_item_id: string; node_key: string; stage: string; status: string; verdict: string };
-type Product = { node_key: string; sap_code?: string; model_code: string; name: string; status: string };
+type Product = { id: string; product_code: string; planning_product_id: string; display_name: string; primary_sap_code: string };
+type Version = { product_id: string; version_code: string; status: string };
 type Cbb = { cbb_code?: string; sap_code: string; part_name?: string; reuse_grade?: string; new_reuse_grade?: string; cbb_note?: string };
 
 const contract = <R extends Row>() => <K extends keyof R & string>(columns: Column<K, R>) => columns;
@@ -59,7 +62,11 @@ const ontology = {
 
 const rd = {
   rd_plm_parts: contract<Part>()({ keys: { sap_code: 'text' }, fields: ['sap_code', 'name', 'rev', 'lifecycle', 'reuse_grade', 'category'] }),
-  rd_product_tree_nodes: contract<Product>()({ keys: { node_key: 'text', sap_code: 'text', model_code: 'text' }, fields: ['node_key', 'sap_code', 'model_code', 'name', 'status'] }),
+  rd_products: contract<Product>()({
+    keys: { planning_product_id: 'text', product_code: 'text' },
+    fields: ['id', 'product_code', 'planning_product_id', 'display_name', 'primary_sap_code'],
+  }),
+  rd_product_versions: contract<Version>()({ keys: { product_id: 'text' }, fields: ['product_id', 'version_code', 'status'] }),
   rd_cbb_shelf: contract<Cbb>()({ keys: { cbb_code: 'text', sap_code: 'text' }, fields: ['cbb_code', 'sap_code', 'part_name', 'reuse_grade'] }),
   rd_plm_cbb_tag_audits: contract<Cbb>()({ keys: { sap_code: 'text' }, fields: ['sap_code', 'part_name', 'new_reuse_grade', 'cbb_note'] }),
   rd_plm_boms: contract<Bom>()({ keys: { bom_key: 'text', parent_material: 'text' }, fields: ['bom_key', 'parent_material', 'plant', 'usage'] }),
@@ -83,20 +90,26 @@ const rd = {
 };
 
 export const ontologyRelations = Object.keys(ontology);
-export const rdRelations = Object.keys(rd);
+export const rdRelations = [...Object.keys(rd), 'rd_product_families', 'rd_product_series', 'rd_tech_tree_nodes',
+  'rd_tech_tree_platforms', 'rd_tech_tree_links', 'rd_tech_trl_assessments', 'rd_product_project_links'];
 const relations = { ...ontology, ...rd };
 export type Relation = keyof typeof relations;
 export type Key<T extends Relation> = keyof typeof relations[T]['keys'] & string;
 type Shapes = {
   ont_product_models: Model; ont_product_sku_links: Link; ont_entity_urn_crosswalk: Crosswalk;
   ont_entity_conflict_queue: Conflict; ont_action_audit_logs: Audit; ont_mcp_confirmations: Confirmation;
-  rd_plm_parts: Part; rd_product_tree_nodes: Product; rd_cbb_shelf: Cbb; rd_plm_cbb_tag_audits: Cbb;
+  rd_plm_parts: Part; rd_products: Product; rd_product_versions: Version; rd_cbb_shelf: Cbb; rd_plm_cbb_tag_audits: Cbb;
   rd_plm_boms: Bom; rd_plm_bom_headers: Bom; rd_plm_bom_rows: BomRow;
   rd_projects: Project; rd_prereview_runs: Review; rd_ipd_reviews: Review;
 };
 
 export type Lookup<T extends Relation> = { available: true; rows: Partial<Shapes[T]>[] } | { available: false; rows: [] };
 export interface PlanningReferences {
+  catalog?(line: string): ReturnType<typeof readCatalog>;
+  searchProducts?(pattern: string, limit: number): ReturnType<typeof searchProducts>;
+  techTree?(): ReturnType<typeof readTechTree>;
+  productLabels?(): ReturnType<typeof productLabels>;
+  componentLabels?(ids: string[]): Promise<{ id: string; name: string }[]>;
   coreCbb?(productSap?: readonly string[], search?: ShelfSearch): Promise<CbbShelf>;
   lookup<T extends Relation>(table: T, key: Key<T>, value: string): Promise<Lookup<T>>;
 }
@@ -114,7 +127,24 @@ export function directPlanningReferences(
   for (const schema of [ontologySchema, rdSchema]) {
     if (!/^[a-z_][a-z0-9_]{0,62}$/.test(schema)) throw new Error('Invalid references schema');
   }
+  const schema = quote(rdSchema);
+  const optional: OptionalRead = async (load) => {
+    if (process.env.PLANNING_USE_RD_SSOT === '0') return null;
+    try {
+      return await load();
+    } catch (error) {
+      if (absent(error)) return null;
+      throw error;
+    }
+  };
   return {
+    catalog: line => optional(() => readCatalog(query, schema, line)),
+    searchProducts: (pattern, limit) => optional(() => searchProducts(query, schema, pattern, limit)),
+    techTree: () => optional(() => readTechTree(query, schema, optional)),
+    productLabels: async () => await optional(() => productLabels(query, schema)) ?? [],
+    componentLabels: async ids => await optional(() => query<{ id: string; name: string }>(
+      `SELECT sap_code AS id, name FROM ${schema}.rd_plm_parts WHERE sap_code = ANY($1::text[])`, [ids],
+    )) ?? [],
     async coreCbb(productSap, search) {
       try {
         return await sapCoreCbb(query, rdSchema, productSap, search);

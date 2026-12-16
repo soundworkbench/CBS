@@ -96,7 +96,7 @@ beforeAll(async () => {
       products: code === 'L1' ? [{ id: 'M', code: 'M-1', name: '测试型号', family: 'F', series: 'S', sap: 'SAP-1',
         specs: [{ key: 'bw', label: '带宽', values: ['12 kHz'] }], counterparts: [{ id: 'CP', company: '在位公司', model: 'CP-1' }] }] : [],
     }])) },
-  });
+  }, true);
   await pg.exec(`UPDATE planning.plan_architecture_versions
     SET ops = '[{"op":"rename","kind":"cbb","id":"CBB","name":"负责人 CBB"}]' WHERE view = 'line1'`);
   actions = createWorkbenchActions(db, unavailableReferences, async () => ['planning_reader'], undefined, (id) => people.get(id));

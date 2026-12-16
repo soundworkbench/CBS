@@ -1,10 +1,9 @@
 import { marketCells } from '../workbench/landscape';
 import { isDeepStrictEqual } from 'node:util';
-import { ARCHITECTURE_VIEWS, resolveArchitecture, type ArchNode, type ArchOp, type ResolvedNode } from '../../shared/legacy/architecture-version';
-import {
-  CATALOG_LINES, lineOfAlias, resolveCatalog,
-  type CatalogBaseline, type CatalogOp, type ResolvedFamily, type ResolvedProduct, type ResolvedSeries,
-} from '../../shared/legacy/catalog-version';
+import { ARCHITECTURE_VIEWS, type ArchNode, type ArchOp, type ResolvedNode } from '../../shared/legacy/architecture-version';
+import { CATALOG_LINES, lineOfAlias, type ResolvedProduct } from '../../shared/legacy/catalog-version';
+import { architectureProjection, catalog as readCatalog } from '../workbench/products';
+import { directPlanningReferences, type PlanningReferences } from '../ontology';
 import type { Query, Row } from '../database';
 import type { Identity } from './access';
 import { McpFault } from './errors';
@@ -69,12 +68,6 @@ async function lookupLine(query: Query, alias: Args[string]): Promise<PlanLine> 
   return company;
 }
 
-async function canEdit(query: Query, line: PlanLine, identity: Identity) {
-  const [row] = await query<{ allowed: boolean }>(`SELECT EXISTS(SELECT 1 FROM planning.plan_line_owners
-    WHERE union_id = $1 AND product_line_id IN ($2, $3)) AS allowed`, [identity.unionId, line.line_id, line.product_line_id]);
-  return row.allowed;
-}
-
 const covered = (line: PlanLine) => new Set([...line.covered_product_line_ids, line.product_line_id]);
 const versionMeta = <Op, Base>(row: Version<Op, Base>) => ({
   revision: Number(row.revision),
@@ -86,12 +79,13 @@ function node(item: ArchNode | ResolvedNode) {
   return {
     kind: item.kind, id: item.id, name: item.name, status: item.status, parent: item.parent, platforms: item.platforms,
     ...(item.links?.length ? { links: item.links } : {}),
+    ...(item.productCount !== undefined ? { productCount: item.productCount } : {}),
     ...(item.estimate ? { estimate: item.estimate } : {}), ...preview(item.note),
     ...('change' in item && item.change ? { change: item.change, ...(item.was ? { was: item.was } : {}) } : {}),
   };
 }
 
-async function architecture(query: Query, identity: Identity, args: Args, diff: boolean) {
+async function architecture(query: Query, references: PlanningReferences, args: Args, diff: boolean) {
   const line = await lookupLine(query, args.line_id);
   if (line.status !== 'active') throw missing();
   const codes = covered(line);
@@ -101,68 +95,54 @@ async function architecture(query: Query, identity: Identity, args: Args, diff: 
   const [row] = await query<Version<ArchOp, ArchNode[]>>(`SELECT revision, ops, baseline, updated_at, updated_by
     FROM planning.plan_architecture_versions WHERE line_id = $1 AND view = $2`, [line.line_id, view]);
   if (!row?.baseline) throw unseeded();
-  const base = { line_id: line.line_id, view };
+  const item = { ...row, baseline: row.baseline };
+  const project = await architectureProjection(references, [item]);
+  const { baseline, owner: resolved } = project(item);
+  const base = { line_id: line.line_id, view, can_edit: false, ops: [] };
   const select = (items: (ArchNode | ResolvedNode)[]) => items.filter((item) => args.kind === undefined || args.kind === item.kind).map(node);
-  if (args.version === 'baseline') return { ...base, views, version: 'baseline', nodes: select(row.baseline) };
-  const resolved = resolveArchitecture(row.baseline, row.ops);
+  if (args.version === 'baseline') return { ...base, views, version: 'baseline', nodes: select(baseline) };
   const summary = {
     ...base, ...versionMeta(row), counts: resolved.counts,
     changes: resolved.nodes.filter(({ change }) => change).map(node), stale: resolved.stale,
   };
   if (diff) return summary;
-  return { ...summary, views, version: 'owner', can_edit: await canEdit(query, line, identity), ops: row.ops, nodes: select(live(resolved.nodes)) };
+  return { ...summary, views, version: 'owner', nodes: select(live(resolved.nodes)) };
 }
 
-function changeOf(item: ResolvedFamily | ResolvedSeries | ResolvedProduct) {
-  return item.change ? { change: item.change, ...(item.was ? { was: item.was } : {}) } : {};
-}
-const familyNode = (item: ResolvedFamily) => ({ code: item.code, name: item.name, ...preview(item.note), ...changeOf(item) });
-const seriesNode = (item: ResolvedSeries) => ({ id: item.id, name: item.name, family: item.family, ...preview(item.note), ...changeOf(item) });
-function product(item: CatalogBaseline['products'][number] | ResolvedProduct) {
+function product(item: ResolvedProduct) {
   return {
     id: item.id, name: item.name, ...(item.code ? { code: item.code } : {}), family: item.family, series: item.series,
     status: item.status, origin: item.origin, ...preview(item.note),
-    ...('tags' in item && item.tags.length ? { tags: item.tags } : {}),
-    ...('maturity' in item && item.maturity ? { maturity: item.maturity } : {}),
-    ...('change' in item ? changeOf(item) : {}),
+    ...(item.tags.length ? { tags: item.tags } : {}), ...(item.maturity ? { maturity: item.maturity } : {}),
   };
 }
 
-async function catalog(query: Query, identity: Identity, args: Args, diff: boolean) {
+async function catalog(query: Query, references: PlanningReferences, args: Args, diff: boolean) {
   const line = await lookupLine(query, args.line_id);
   const codes = covered(line);
   const productLines = CATALOG_LINES.map(({ code }) => code).filter((code) => codes.has(code));
   if (line.status !== 'active' || !productLines.length) throw missing();
   const productLine = args.product_line ?? (productLines.length === 1 ? productLines[0] : lineOfAlias(args.line_id));
   if (!productLines.some((code) => code === productLine)) throw invalid(`请指定产品线：${productLines.join('、')}`);
-  const [row] = await query<Version<CatalogOp, CatalogBaseline & { statuses: string[] }>>(`SELECT revision, ops, baseline, updated_at, updated_by
-    FROM planning.plan_catalog_versions WHERE line_id = $1 AND product_line = $2`, [line.line_id, productLine]);
-  if (!row?.baseline) throw unseeded();
-  const base = { line_id: line.line_id, product_line: productLine };
-  const { statuses, families, series, products } = row.baseline;
-  const select = <T extends { family: string }>(items: T[]) => items.filter((item) => args.family === undefined || args.family === item.family);
-  const check = (items: { code: string }[]) => {
-    if (args.family !== undefined && !items.some(({ code }) => code === args.family)) throw invalid('本线没有这个产品类');
+  const current = await readCatalog(query, String(productLine), references);
+  if (!current) throw unseeded();
+  const base = {
+    line_id: line.line_id, product_line: productLine, ssot_owner: 'rd', version: 'ssot',
+    source: current.baseline ? 'planning_archive' : 'rd', can_edit: false, ops: [],
+    revision: 0, updated_by: null, updated_at: null,
+    counts: { added: 0, removed: 0, changed: 0, stale: 0, total: 0 },
+    family_changes: [], series_changes: [], changes: [], stale: [],
   };
-  const view = { product_lines: productLines, statuses };
-  if (args.version === 'baseline') {
-    check(families);
-    return { ...base, ...view, version: 'baseline', families, series: select(series), products: select(products).map(product) };
-  }
-  const resolved = resolveCatalog(row.baseline, row.ops);
-  const summary = {
-    ...base, ...versionMeta(row), counts: resolved.counts,
-    family_changes: resolved.families.filter(({ change }) => change).map(familyNode),
-    series_changes: resolved.series.filter(({ change }) => change).map(seriesNode),
-    changes: resolved.products.filter(({ change }) => change).map(product),
-    stale: resolved.stale.map(({ refused: _refused, ...stale }) => stale),
-  };
-  if (diff) return summary;
-  const liveFamilies = live(resolved.families);
-  check(liveFamilies);
+  if (diff) return { ...base, deprecated_notice: '产品目录由产品工作台统一维护，规划工作台不再保留独立版本。' };
+  const families = live(current.families);
+  if (args.family !== undefined && !families.some(item => item.code === args.family)) throw invalid('本线没有这个产品类');
+  const select = <T extends { family: string }>(items: T[]) => items.filter(item => args.family === undefined || args.family === item.family);
+  const products = live(current.products);
   return {
-    ...summary, ...view, version: 'owner', can_edit: await canEdit(query, line, identity), ops: row.ops,
-    families: liveFamilies.map(familyNode), series: select(live(resolved.series)).map(seriesNode), products: select(live(resolved.products)).map(product),
+    ...base, product_lines: productLines, statuses: [...new Set(products.map(item => item.status))],
+    families: families.map(({ code, name, note }) => ({ code, name, ...preview(note) })),
+    series: select(live(current.series)).map(({ id, name, family, note }) => ({ id, name, family, ...preview(note) })),
+    products: select(products).map(product),
   };
 }
 
@@ -321,7 +301,7 @@ async function checkCurrentPlan(query: Query, args: Args) {
   return (await lineExtra(query, line.line_id)).check;
 }
 
-export async function invokeTool(query: Query, identity: Identity, name: string, values: unknown) {
+export async function invokeTool(query: Query, _identity: Identity, name: string, values: unknown, references = directPlanningReferences(query)) {
   const args = input(name, values);
   switch (name) {
     case 'planning_list_lines': return listLines(query);
@@ -329,10 +309,10 @@ export async function invokeTool(query: Query, identity: Identity, name: string,
     case 'planning_get_foundation': return getFoundation(query, args);
     case 'planning_list_markets': return listSelectedMarkets(query, args);
     case 'planning_check': return checkCurrentPlan(query, args);
-    case 'planning_get_architecture': return architecture(query, identity, args, false);
-    case 'planning_diff_architecture': return architecture(query, identity, args, true);
-    case 'planning_get_catalog': return catalog(query, identity, args, false);
-    case 'planning_diff_catalog': return catalog(query, identity, args, true);
+    case 'planning_get_architecture': return architecture(query, references, args, false);
+    case 'planning_diff_architecture': return architecture(query, references, args, true);
+    case 'planning_get_catalog': return catalog(query, references, args, false);
+    case 'planning_diff_catalog': return catalog(query, references, args, true);
     case 'planning_list_market_cells': return market(query, args);
     default: throw new McpFault('TOOL_NOT_FOUND', '未知工具', 404);
   }

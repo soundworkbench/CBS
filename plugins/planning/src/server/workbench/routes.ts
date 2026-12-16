@@ -88,6 +88,16 @@ export function createWorkbenchActions(db: Database, references: PlanningReferen
     };
   const get = <Input>(schema: z.ZodType<Input, z.ZodTypeDef, unknown>, run: (actor: Actor, values: Input) => Promise<unknown>) =>
     action('GET', schema, run);
+  const treeRead = <Input>(schema: z.ZodType<Input, z.ZodTypeDef, unknown>, run: (values: Input) => Promise<unknown>): WorkbenchAction => {
+    const read = get(schema, (_actor, input) => run(input));
+    return (ctx, next) => {
+      if (['POST', 'PATCH', 'PUT', 'DELETE'].includes(ctx.request.method)) {
+        ctx.set('Cache-Control', 'private, no-store');
+        return ctx.throw(409, 'MOVED_TO_PRODUCT_WORKBENCH_SSOT');
+      }
+      return read(ctx, next);
+    };
+  };
   // Only validated, read-only projections are reusable. Include the ownership
   // identity in addition to the effective roles for editable cells and annualMy.
   const cached = <Input>(name: string, schema: z.ZodType<Input, z.ZodTypeDef, unknown>,
@@ -103,15 +113,15 @@ export function createWorkbenchActions(db: Database, references: PlanningReferen
       (actor, { id }) => revokeCredential(db, actor, id)),
     units: get(z.object({}), () => listUnits(db.query)),
     overview: get(z.object({}), () => summary.read()),
-    companyArchitecture: get(z.object({}), () => companyArchitecture(db.query)),
-    techTree: cached('techTree', z.object({}), () => techTree(db.query)),
+    companyArchitecture: get(z.object({}), () => companyArchitecture(db.query, references)),
+    techTree: treeRead(z.object({}), () => techTree(db.query, references)),
     marketCells: get(z.object({ level: marketLevel }), (_actor, { level }) => marketCells(db.query, level)),
     marketDetail: get(z.object({ level: marketLevel, cell: line }), (_actor, { level, cell }) => marketDetail(db.query, level, cell)),
     targets: cached('targets', z.object({ line }), (actor, input) => targets(db.query, actor, input.line)),
     architecture: get(z.object({ view: z.string().refine((view) => ARCHITECTURE_VIEWS.some((item) => item.view === view)) }),
-      (_actor, input) => architecture(db.query, input.view)),
-    catalog: get(z.object({ productLine: z.string().refine((code) => CATALOG_LINES.some((item) => item.code === code)) }),
-      (_actor, input) => catalog(db.query, input.productLine)),
+      (_actor, input) => architecture(db.query, input.view, references)),
+    catalog: treeRead(z.object({ productLine: z.string().refine((code) => CATALOG_LINES.some((item) => item.code === code)) }),
+      input => catalog(db.query, input.productLine, references)),
     productReference: cached('productReference', z.object({ key: z.string().min(1).max(255), code: z.string().max(255).default('') }),
       (_actor, input) => productReference(references, input)),
     cbb: cached('cbb', z.object({}), () => cbb(db.query, references)),

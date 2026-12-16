@@ -1,3 +1,4 @@
+import type { PlanningReferences } from '../ontology';
 import { CATALOG_LINES } from '../../shared/legacy/catalog-version';
 import type { Query } from '../database';
 import { searchContactPatterns } from './search-visibility';
@@ -68,7 +69,13 @@ const additions = `
   ORDER BY pos
   LIMIT ($3 - (SELECT count(*) FROM hits WHERE line <= v.line))`;
 
-export function searchCatalog(query: Query, pattern: string, limit: number) {
+export async function searchCatalog(query: Query, pattern: string, limit: number, references?: PlanningReferences) {
+  const current = await references?.searchProducts?.(pattern, limit);
+  if (current) return current;
+  return searchArchive(query, pattern, limit);
+}
+
+function searchArchive(query: Query, pattern: string, limit: number) {
   // The catalog Map keeps an ID's first position but its last value. Match only
   // after de-duplication and owner edits. A zero lateral LIMIT skips additions.
   return query<Model>(`WITH versions AS (

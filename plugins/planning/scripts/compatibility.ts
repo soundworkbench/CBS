@@ -144,7 +144,7 @@ export async function loadCompatibilityExporter(checkout: string) {
 
 const projection = JSON.stringify;
 
-export async function importCompatibility(query: Query, snapshot: CompatibilitySnapshot) {
+export async function importCompatibility(query: Query, snapshot: CompatibilitySnapshot, legacyImport = false) {
   for (const line of snapshot.lines) {
     await query(`UPDATE planning.planning_lines SET mcp_index = $2::text::jsonb WHERE line_id = $1
       AND mcp_index IS DISTINCT FROM $2::text::jsonb`, [line.lineId, projection(line)]);
@@ -162,7 +162,7 @@ export async function importCompatibility(query: Query, snapshot: CompatibilityS
       ON CONFLICT (line_id, view) DO UPDATE SET baseline = EXCLUDED.baseline
       WHERE dest.baseline IS DISTINCT FROM EXCLUDED.baseline`, [lineId, view, projection(nodes)]);
   }
-  for (const { code } of CATALOG_LINES) {
+  for (const { code } of legacyImport ? CATALOG_LINES : []) {
     const line = snapshot.catalog.lines[code];
     if (!line) throw new Error('CATALOG_BASELINE_MISSING');
     await query(`INSERT INTO planning.plan_catalog_versions AS dest (line_id, product_line, baseline, revision, ops, updated_at)
@@ -172,7 +172,7 @@ export async function importCompatibility(query: Query, snapshot: CompatibilityS
       WHERE dest.baseline IS DISTINCT FROM EXCLUDED.baseline`, [code, projection({ ...line, statuses: snapshot.catalog.statuses })]);
   }
   const assets = [
-    ...(snapshot.techTree ? [{ key: 'tech-tree', title: '技术树', data: snapshot.techTree }] : []),
+    ...(legacyImport && snapshot.techTree ? [{ key: 'tech-tree', title: '技术树', data: snapshot.techTree }] : []),
     ...snapshot.market.map(({ level, data }) => ({ key: `market-cells-${level}`, title: '市场总览', data })),
     ...(snapshot.lineExtras ?? []).map(({ lineId, data }) => ({ key: `line-extra-${lineId}`, title: '产品线兼容读取', data })),
   ];
