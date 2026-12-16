@@ -411,6 +411,30 @@ describe('@soundworkbench/plugin-rd Server CJS Runtime', () => {
     expect(serverMod.resolveBundledSampleStep('', 'other.step', specs[0].fileName)).toBeNull();
   });
 
+  it('mounts part governance alongside test management, SSOT and timesheets without exposing private tables', async () => {
+    const actions = [
+      'testCasesList', 'productTreeList', 'productImageServe', 'techTreeGet', 'ipdTimesheetDepartmentsList',
+      'plmPartImageList', 'plmPartImageServe', 'plmPartImageUpload', 'plmPartImageBatchImport',
+      'plmPartImageSetPrimary', 'plmPartImageDelete', 'plmPartImageDeriveFromVault', 'plmPartCatalogLookup',
+      'plmPartSpecSaveDraft', 'plmPartSpecApprove', 'plmPartSpecBatchApprove', 'syncSapInventory',
+      'plmOptimizationSummary', 'plmNormalizationClusters', 'plmNormalizationApply',
+      'plmDeadstockList', 'plmDeadstockSubstitute',
+    ];
+    for (const action of actions) {
+      const grants = app._aclRules.filter((rule: any) =>
+        rule.resource === 'rdWorkbench' && rule.actions.includes(action));
+      expect(grants.map((rule: any) => rule.condition), action).toEqual(['loggedIn']);
+      expect((await app.invokeAction(action)).status, action).toBe(401);
+    }
+    for (const table of [
+      'rd_plm_part_images', 'rd_plm_part_specs', 'rd_plm_catalog_cache', 'rd_plm_part_inventory',
+      'rd_plm_part_normalization_decisions', 'rd_plm_deadstock_actions',
+    ]) {
+      expect(app._resources.has(table), table).toBe(false);
+      expect(app._aclRules.some((rule: any) => rule.resource === table), table).toBe(false);
+    }
+  });
+
   it('mounts the engineering modules in the built plugin under logged-in ACL only', async () => {
     const representatives = [
       ['rd_ipd_templates', 'ipdTemplates'],
