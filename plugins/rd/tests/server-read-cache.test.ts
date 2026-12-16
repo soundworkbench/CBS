@@ -301,6 +301,33 @@ function makeCtx(
 }
 
 describe('Server Role- & Financial-Isolated Short-TTL Read Cache', () => {
+  it.each(['plmPartImageList', 'plmPartImageServe', 'meegleWritebackStatus'])(
+    'reads %s live without invalidating the product catalog',
+    async (action) => {
+      const db = createTestDb();
+      db.seedRole('u_reader', 'admin');
+      const cache = new RdReadCache();
+      const read = (name: string) => {
+        let calls = 0;
+        const handler = cache.wrap(name, async (ctx, next) => {
+          ctx.body = { data: ++calls };
+          await next();
+        }, db);
+        return async () => {
+          const ctx = makeCtx(db, 'u_reader');
+          await handler(ctx, async () => {});
+          return ctx.body.data;
+        };
+      };
+      const catalog = read('productCatalogList');
+      const live = read(action);
+      expect(await catalog()).toBe(1);
+      expect(await live()).toBe(1);
+      expect(await live()).toBe(2);
+      expect(await catalog()).toBe(1);
+    },
+  );
+
   it('uses 45s default TTL and 500 max entries, caches repeated reads, clones snapshots, and coalesces concurrent singleflight requests', async () => {
     expect(DEFAULT_READ_CACHE_TTL_MS).toBe(45_000);
     expect(DEFAULT_READ_CACHE_MAX_ENTRIES).toBe(500);

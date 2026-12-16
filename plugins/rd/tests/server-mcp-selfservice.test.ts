@@ -76,6 +76,13 @@ async function createHybridPgHarness(options?: { nowRef?: { value: number } }) {
       "userId" BIGINT NOT NULL,
       "roleName" VARCHAR(80) NOT NULL
     );
+    -- The inbound sync locks affected tasks in PostgreSQL before accessing the model.
+    CREATE TABLE rd_ipd_tasks (
+      id BIGSERIAL PRIMARY KEY,
+      source_system TEXT,
+      external_work_item_id TEXT,
+      external_parent_work_item_id TEXT
+    );
   `);
 
   const tables = new Map<string, Array<Record<string, any>>>();

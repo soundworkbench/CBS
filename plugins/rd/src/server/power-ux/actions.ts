@@ -120,6 +120,7 @@ export function createPowerUxActions(
       try {
         const actor = await resolveTrustedPowerUxActor(ctx, db);
         const body = getRequestBody(ctx);
+        if (ctx.state.sourceChannel === 'mcp') actor.sourceChannel = 'mcp';
         const result = await bulkEditWorkItems(db, body, actor);
         sendJson(ctx, result);
       } catch (err) {

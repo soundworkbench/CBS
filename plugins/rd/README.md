@@ -124,6 +124,11 @@ SoundWorkbench 研发工作台（IPD + PLM）原生 NocoBase `2.2.57` 插件。
 | `PLANNING_MCP_BASE_URL` | 否 | `https://plan.example.com` | 规划中心地址（服务端请求 `${BASE}/api/data/mcp`） |
 | `PLANNING_MCP_TOKEN` | 推荐 | 无（回退内置快照） | 规划中心 MCP Bearer Token（仅服务端读取，绝不下发前端） |
 | `RD_SYNC_TOKEN` | 推荐 | 无 | 宿主机 Meegle 同步器与刷新队列轮询器 Bearer 凭证（可与 `rd_meegle_sync` 角色二选一） |
+| `MEEGLE_WRITEBACK_ENABLED` | 否 | 关闭 | 仅在值为 `true`、管理员已开启回写、空间和三种类型均有效时，允许入队和领取 |
+| `RD_MEEGLE_WRITEBACK_SPACE_KEY` | 回写必填 | 无 | 唯一允许的目标空间。空间和类型键限 1–128 位英文字母、数字、下划线或连字符，修改后须重新初始化插件以刷新数据库校验 |
+| `RD_MEEGLE_WRITEBACK_PROJECT_TYPE_KEY` | 回写必填 | 无 | 项目类型键，三种类型键须互不相同 |
+| `RD_MEEGLE_WRITEBACK_TASK_TYPE_KEY` | 回写必填 | 无 | 任务类型键 |
+| `RD_MEEGLE_WRITEBACK_SUBTASK_TYPE_KEY` | 回写必填 | 无 | 子任务类型键 |
 | `RD_HUB_SUMMARY_TOKEN` | 推荐 | 无 | 经营工作台拉取 `/api/rdWorkbench:hubSummary` 的零 PII 聚合凭证 |
 | `RD_APP_BASE_URL` | 否 | `https://workbench.example.com/rd-workbench` | `hubSummary.linkUrl` 返回地址 |
 | `RD_PLM_VAULT_DIR` | 否 | `storage/uploads/swb-plm-vault` | 受控电子图档仓落盘目录（自动创建目录，防路径穿越隔离） |
