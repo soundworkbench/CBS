@@ -11,6 +11,8 @@ import { getSapTypeMeta, type ClientPlmBomSelection } from './plmClientTypes.js'
 import { formatCount } from './PlmBomPicker.js';
 import { deferPanel } from '../deferPanel';
 
+const PartImage = deferPanel(() => import('../part-master').then(m => m.PartImage));
+const Review = deferPanel(() => import('../part-master').then(m => m.PartSpecCleansingDrawer));
 const PartBulkImportModal = deferPanel(() => import('../part-master/index.js').then(m => m.PartBulkImportModal));
 
 const changes = { add: '+ 新增', mod: '~ 升版', del: '- 移除' };
@@ -139,6 +141,8 @@ export function PlmEbomGridTable({
 }
 
 export interface PlmPartsMasterTableProps {
+  cleansing?: string;
+  onCleansing?: (value: string) => void;
   searchQuery?: string;
   onSearchChange?: (query: string) => void;
   filters?: React.ReactNode;
@@ -162,6 +166,7 @@ export interface PlmPartsMasterTableProps {
 }
 
 export function PlmPartsMasterTable({
+  cleansing = '', onCleansing,
   searchQuery = '',
   onSearchChange,
   filters,
@@ -184,19 +189,34 @@ export function PlmPartsMasterTable({
   onNextPage,
 }: PlmPartsMasterTableProps) {
   const canEditPartMaster = useWorkbenchRoleAccess(RD_PART_MASTER_EDIT_ROLES);
+  const [review, setReview] = useState<PlmPart[]>([]);
+  const [checked, setChecked] = useState<number[]>([]);
+  const selected = partItems.filter(p => p.specDraft && checked.includes(p.specDraft.id));
   const [bulkImportOpen, setBulkImportOpen] = useState(false);
 
   const display = useVisibleColumns({ productType: 'SAP 类型', unit: '基本单位', plants: '工厂代码', sapSyncStatus: 'SAP 同步状态' });
   const selectPart = (part: PlmPart) => onSelectPart(part, { hasSubBom: Boolean(part.hasBom) });
   const columns: WorkbenchColumn<PlmPart>[] = [
+    { key: 'image', header: '图片', cell: p => <PartImage part={p} /> },
     { key: 'sap', header: 'SAP 料号', cell: p => <span className="plm-code">{p.sap}</span> },
     { key: 'name', header: '物料名称', cell: p => <>
       <button type="button" className="plm-part-name rd-row-link" title={p.name}
         onClick={event => { event.stopPropagation(); selectPart(p); }}>
         {p.name}
       </button>
-      {p.spec && p.spec !== p.name && <small className="plm-muted" title={p.spec}>{p.spec}</small>}
     </> },
+    { key: 'spec', header: '规格', cell: p => p.specNormalized || p.spec?.trim() || <span className="plm-muted">未清洗</span> },
+    { key: 'cleansing', header: '清洗状态', cell: p => {
+      const label = p.cleansingStatus === 'approved' ? '已核准' : p.cleansingStatus === 'conflict' ? '有冲突'
+        : p.cleansingStatus === 'external_draft' ? '待核准' : '待清洗';
+      const draft = p.specDraft;
+      return canEditPartMaster ? <div className="rd-inline-actions" onClick={e => e.stopPropagation()}>
+        {draft && p.cleansingStatus === 'external_draft' && draft.confidence >= 0.95 &&
+          <input type="checkbox" aria-label={'选择核准 ' + p.sap} checked={checked.includes(draft.id)}
+            onChange={e => setChecked(e.target.checked ? [...checked,draft.id] : checked.filter(id => id !== draft.id))} />}
+        <button type="button" className="rd-row-link" onClick={() => setReview([p])}>{label}</button>
+      </div> : label;
+    } },
     { key: 'productType', header: 'SAP 类型', cell: p => {
       const type = getSapTypeMeta(p.productType, typeLabels?.[p.productType?.toUpperCase() ?? '']);
       return type ? <span className={type.className}>{type.label}</span> : <span className="plm-tool">{p.tool}</span>;
@@ -226,9 +246,17 @@ export function PlmPartsMasterTable({
             id: 'plmPartsSearch', 'aria-label': '搜索物料主数据', placeholder: '搜索 SAP 料号 / 名称 / 规格…',
             value: searchQuery, onChange: event => onSearchChange(event.target.value),
           }}
-          filters={filters}
+          filters={<>{filters}
+            <div role="group" aria-label="清洗状态" className="cs-tabs-pill">
+              {[['','全部'],['pending','待清洗'],['review','待核准'],['approved','已核准']].map(([key,label]) =>
+                <button type="button" key={key} className="cs-tab-pill" aria-pressed={cleansing === key}
+                  data-state={cleansing === key ? 'active' : 'inactive'} onClick={() => { setChecked([]); onCleansing?.(key); }}>{label}</button>)}
+            </div>
+          </>}
           actions={<>
             {display.toggle}
+            {canEditPartMaster && selected.length > 0 && <Button size="sm" disabled={selected.length > 50}
+              onClick={() => setReview(selected)}>批量核准 ({selected.length})</Button>}
             {canEditPartMaster && (
               <button type="button" className="cs-btn cs-btn--secondary plm-btn-sm"
                 data-plm-open-bulk-enrich="true" onClick={() => setBulkImportOpen(true)}>
@@ -240,6 +268,8 @@ export function PlmPartsMasterTable({
         />
       </div>
 
+      {canEditPartMaster && review.length > 0 && <Review parts={review} onClose={() => setReview([])}
+        onChanged={() => { setChecked([]); onRetry(); }} />}
       {canEditPartMaster && bulkImportOpen && <PartBulkImportModal
         open={canEditPartMaster && bulkImportOpen}
         onClose={() => setBulkImportOpen(false)}

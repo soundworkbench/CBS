@@ -64,6 +64,11 @@ export interface PlmPart {
   shape: PlmPartShape;
   owner: string;
   spec: string;
+  specNormalized?: string;
+  hasImage?: boolean;
+  imageRevision?: string;
+  cleansingStatus?: 'pending' | 'external_draft' | 'conflict' | 'approved';
+  specDraft?: { id: number; expected_lock_version: number; confidence: number };
   unit: string;
   productType?: string;
   productGroup?: string;
@@ -82,6 +87,7 @@ export interface PlmPart {
 // ==================== Parts Query, Facets & Mutations ====================
 
 export interface PlmPartsFilter {
+  cleansingStatus?: string;
   q?: string;
   productType?: string;
   productGroup?: string;

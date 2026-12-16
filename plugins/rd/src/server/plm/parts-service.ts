@@ -1,3 +1,4 @@
+import { approvedSearch, projectPage, statusClause } from '../part-catalog/projection';
 import type { Database } from '@nocobase/database';
 import type {
   PlmAvlSupplier,
@@ -54,11 +55,12 @@ export async function listParts(
     const clauses: string[] = [];
     const params: unknown[] = [];
 
+    if (filter.cleansingStatus) clauses.push(statusClause(filter.cleansingStatus));
     if (q) {
       params.push(`%${q}%`);
       const idx = params.length;
       clauses.push(
-        `(sap_code ILIKE $${idx} OR name ILIKE $${idx} OR COALESCE(spec, '') ILIKE $${idx} OR COALESCE(category, '') ILIKE $${idx} OR COALESCE(product_group, '') ILIKE $${idx})`,
+        `(sap_code ILIKE $${idx} OR name ILIKE $${idx} OR COALESCE(spec, '') ILIKE $${idx} OR ${approvedSearch}$${idx}) OR COALESCE(category, '') ILIKE $${idx} OR COALESCE(product_group, '') ILIKE $${idx})`,
       );
     }
     if (productType && productType !== 'ALL') {
@@ -165,6 +167,7 @@ export async function listParts(
     const totalPages = Math.max(1, Math.ceil(total / pageSize));
     const items = pageRows.map((r) => mapPartRow(r, filesBySap.get(String(r.sap_code)) ?? []));
 
+    await projectPage(db, items);
     const facets: PlmPartsFacets = {
       productTypes: formatProductTypeFacets(typeFacetRows),
       sapLiveParts: Number(sourceFacetRows[0]?.sap_live_parts ?? 0),
@@ -243,6 +246,7 @@ export async function listParts(
     if (category && part.category !== category) return false;
     if (hasBom !== undefined && Boolean(part.hasBom) !== hasBom) return false;
     if (lockedOnly && !part.files.some((f) => f.lockState === 'checked_out')) return false;
+    if (filter.cleansingStatus && filter.cleansingStatus !== 'pending') return false;
     if (qLower) {
       const hit =
         part.sap.toLowerCase().includes(qLower) ||
@@ -296,6 +300,7 @@ export async function getPartDetail(
   if (!part) {
     throw new PlmServiceError('PART_NOT_FOUND', 404, `未找到 SAP 料号：${cleanSap}`);
   }
+  if (isPostgresDb(db)) await projectPage(db, [part]);
   return { part, whereUsed };
 }
 

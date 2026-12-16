@@ -58,6 +58,7 @@ import {
   IPD_CALLBACK_ACTION_NAMES,
   IPD_LOGGED_IN_ACTION_NAMES,
 } from './plugin-ipd-actions';
+import { PART_GOVERNANCE_ACTIONS } from './plm-media/actions';
 import { createPlmCoreActions } from './plugin-plm-actions';
 import {
   applyWave2AdditiveSchemaBootstrap,
@@ -120,6 +121,7 @@ const LOGGED_IN_ACTIONS = [
   'systemOverview', 'requestRefresh', 'refreshStatus',
   'plmOverview', 'plmParts', 'plmPartDetail', 'plmCreatePart', 'plmUpdatePart', 'plmWhereUsed',
   'plmBomSearch', 'plmBom', 'plmBomDiff', 'plmBomLinkedDocs', 'plmEcns', 'plmCreateEcn', 'plmTransitionEcn',
+  ...PART_GOVERNANCE_ACTIONS,
   'plmCadLock', 'plmSapSync',
   // P2 + P3 PLM Governance, Electronic Vault, Quality, Compliance & CAD Bridge actions
   'plmPartSimilar', 'plmPartRequests', 'plmPartRequestCreate', 'plmPartRequestReview',
