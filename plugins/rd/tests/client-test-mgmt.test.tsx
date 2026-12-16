@@ -11,9 +11,21 @@ import { prefetchSidebarItem, resolveNavItemPath } from '../src/client/api/prefe
 import { clearSwrCache, getCached, prefetchSwrRoute } from '../src/client/api/routeCache';
 import {
   buildCoverageReportCsv,
+  createTestMgmtApi,
   setTestMgmtApiClient,
   TestMgmtView,
 } from '../src/client/test-mgmt/testMgmtBundle';
+import {
+  TestCaseCreateSchema,
+  TestCaseUpdateSchema,
+  TestPlanAddCasesSchema,
+  TestPlanCreateSchema,
+  TestPlanRunCreateIssueSchema,
+  TestPlanRunRecordSchema,
+  TestPlanUpdateSchema,
+  TestSuiteCreateSchema,
+  TestSuiteUpdateSchema,
+} from '../src/server/test-mgmt/types';
 
 const TEST_MGMT_DIR = resolve(__dirname, '../src/client/test-mgmt');
 
@@ -499,12 +511,16 @@ describe('Track 2: Native Test Management (开发 → 测试)', () => {
       expect(screen.getByText('ISS-912')).toBeTruthy();
     });
 
-    // 5. Bind review exit gate
+    // 5. Bind review exit gate (sends server-schema reviewGateKey)
     fireEvent.click(document.querySelector<HTMLButtonElement>('[data-bind-review-btn="true"]')!);
     await waitFor(() => {
       expect(
         mockApi.request.mock.calls.some(
-          ([cfg]) => cfg.url === 'rdWorkbench:testPlanUpdate' && cfg.data.id === 101 && cfg.data.reviewBound === true,
+          ([cfg]) =>
+            cfg.url === 'rdWorkbench:testPlanUpdate' &&
+            cfg.data.id === 101 &&
+            typeof cfg.data.reviewGateKey === 'string' &&
+            cfg.data.reviewGateKey.length > 0,
         ),
       ).toBe(true);
     });
@@ -689,5 +705,99 @@ describe('Track 2: Native Test Management (开发 → 测试)', () => {
     expect(document.querySelector('[data-bind-review-btn="true"]')).toBeNull();
     const row302 = document.querySelector('[data-exec-run-row="302"]')!;
     expect(within(row302 as HTMLElement).getByText('失败')).toBeTruthy();
+  });
+
+  it('validates all client write payloads against Track 1 strict server Zod schemas and normalizes server DTOs', async () => {
+    const captured: Array<{ action: string; data: unknown }> = [];
+    const client = {
+      request: vi.fn(async (cfg: { url: string; data?: unknown }) => {
+        const action = cfg.url.replace(/^rdWorkbench:/, '');
+        captured.push({ action, data: cfg.data });
+        if (action === 'testCoverageReport') {
+          return {
+            data: {
+              data: {
+                projectId: 'PRJ-01',
+                kpis: { activePlans: 2, overallPassRate: 85.5, reqCoverageRate: 75, openTestDefects: 1 },
+                totalRequirements: 4,
+                coveredCount: 3,
+                uncoveredCount: 1,
+                failingCount: 1,
+                rows: [
+                  {
+                    reqId: 11,
+                    reqCode: 'REQ-11',
+                    reqTitle: '噪声测试需求',
+                    projectId: 'PRJ-01',
+                    priority: 'P0',
+                    reqStatus: 'open',
+                    linkedCasesCount: 2,
+                    linkedCaseCodes: ['TC-1', 'TC-2'],
+                    latestResult: 'retest_needed',
+                    linkedIssues: [{ issueId: 5, issueCode: 'ISS-005', status: 'closed', severity: 'S1' }],
+                    coverageStatus: 'failing',
+                  },
+                ],
+              },
+            },
+          };
+        }
+        return { data: { data: { id: 1, issueCode: 'ISS-1', items: [] } } };
+      }),
+    };
+    const api = createTestMgmtApi(client as any);
+
+    await api.createSuite({ name: '声学库', productLine: '成像仪', description: 'IEC-61672' });
+    await api.updateSuite({ id: 1, name: '声学库V2', standardTag: 'IEC-61672' });
+    await api.createCase({
+      suiteId: '1',
+      title: '频响校验',
+      priority: 'P0',
+      caseType: '声学性能',
+      precondition: '半消声室',
+      steps: [{ no: 1, action: '扫频', expected: '±1dB' }],
+      linkedReqCodes: ['REQ-11'],
+    });
+    await api.updateCase({
+      id: 1,
+      title: '频响校验V2',
+      caseType: 'hardware',
+      expectedLockVersion: 1,
+    });
+    await api.createPlan({
+      name: 'DVT 综合验证',
+      projectId: 'PRJ-01',
+      stage: 'DVT',
+      testType: '硬件型式试验',
+      ownerName: '测试负责人',
+      targetReviewNode: 'TR4A',
+    });
+    await api.updatePlan({ id: 1, reviewBound: true, reviewGateKey: 'TR4A', expectedLockVersion: 1 });
+    await api.addCasesToPlan({ planId: '1', caseIds: ['10', 11] });
+    await api.recordPlanRun({ runId: '9', result: 'block', actualNote: '设备占用', expectedLockVersion: 1 });
+    await api.createIssueFromRun({ runId: '9', title: '温升超标', severity: 'S1', reproSteps: '1. 满载' });
+    const cov = await api.getCoverageReport({ projectId: 'PRJ-01' });
+
+    const byAction = (name: string) => captured.find((c) => c.action === name)!.data;
+    expect(() => TestSuiteCreateSchema.parse(byAction('testSuiteCreate'))).not.toThrow();
+    expect(() => TestSuiteUpdateSchema.parse(byAction('testSuiteUpdate'))).not.toThrow();
+    expect(() => TestCaseCreateSchema.parse(byAction('testCaseCreate'))).not.toThrow();
+    expect(() => TestCaseUpdateSchema.parse(byAction('testCaseUpdate'))).not.toThrow();
+    expect(() => TestPlanCreateSchema.parse(byAction('testPlanCreate'))).not.toThrow();
+    expect(() => TestPlanUpdateSchema.parse(byAction('testPlanUpdate'))).not.toThrow();
+    expect(() => TestPlanAddCasesSchema.parse(byAction('testPlanAddCases'))).not.toThrow();
+    expect(() => TestPlanRunRecordSchema.parse(byAction('testPlanRunRecord'))).not.toThrow();
+    expect((byAction('testPlanRunRecord') as any).result).toBe('blocked');
+    expect(() => TestPlanRunCreateIssueSchema.parse(byAction('testPlanRunCreateIssue'))).not.toThrow();
+
+    expect(cov.kpis.openIssuesFromTests).toBe(1);
+    expect(cov.kpis.coveredRequirements).toBe(3);
+    expect(cov.rtm[0]).toMatchObject({
+      reqCode: 'REQ-11',
+      title: '噪声测试需求',
+      linkedCaseCount: 2,
+      linkedIssues: ['ISS-005'],
+      coverageStatus: 'open_loop',
+    });
   });
 });

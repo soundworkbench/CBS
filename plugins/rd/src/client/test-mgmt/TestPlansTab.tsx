@@ -161,6 +161,7 @@ export function TestPlansTab({
           api.updatePlan({
             id: plan.id,
             reviewBound: true,
+            reviewGateKey: plan.targetReviewNode || `${plan.stage}_EXIT`,
             expectedLockVersion: plan.lockVersion,
           }),
         ),

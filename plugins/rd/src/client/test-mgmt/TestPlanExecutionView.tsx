@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { ChevronLeft, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
 import {
   Alert,
   Button,
@@ -208,6 +208,7 @@ export function TestPlanExecutionView({
       const updated = await api.updatePlan({
         id: plan.id,
         reviewBound: true,
+        reviewGateKey: plan.targetReviewNode || `${plan.stage}_EXIT`,
         expectedLockVersion: plan.lockVersion,
       });
       setPlan((prev) => ({ ...prev, ...updated, reviewBound: true }));
@@ -386,7 +387,7 @@ export function TestPlanExecutionView({
               aria-label={treeCollapsed ? '展开测试模块树' : '折叠测试模块树'}
               onClick={() => setTreeCollapsed((v) => !v)}
             >
-              {treeCollapsed ? <PanelLeftOpen size={14} aria-hidden="true" /> : <PanelLeftClose size={14} aria-hidden="true" />}
+              {treeCollapsed ? <ChevronRight size={14} aria-hidden="true" /> : <ChevronLeft size={14} aria-hidden="true" />}
             </Button>
           </div>
           {!treeCollapsed &&

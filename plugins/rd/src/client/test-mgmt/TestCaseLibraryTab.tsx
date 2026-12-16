@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { FolderPlus, PanelLeftClose, PanelLeftOpen, Plus, Trash2 } from 'lucide-react';
+import { ChevronLeft, ChevronRight, FolderPlus, Plus, Trash2 } from 'lucide-react';
 import {
   Button,
   Checkbox,
@@ -18,12 +18,13 @@ import { RdSelect } from '../ui/RdSelect';
 import { useListPage } from '../ui/useListPage';
 import { TestDrawer } from './TestDrawer';
 import {
-  DEFAULT_TEST_TYPES,
   PRIORITY_TONE,
   RUN_RESULT_LABELS,
+  TEST_CASE_TYPE_OPTIONS,
   type TestCaseHistoryRecord,
   type TestCaseRecord,
   type TestCaseStep,
+  type TestCaseTypeCode,
   type TestMgmtApiClient,
   type TestPlanRecord,
   type TestPriority,
@@ -76,7 +77,7 @@ export function TestCaseLibraryTab({
   const [formTitle, setFormTitle] = useState('');
   const [formSuiteId, setFormSuiteId] = useState<string>('');
   const [formPriority, setFormPriority] = useState<TestPriority>('P0');
-  const [formCaseType, setFormCaseType] = useState<string>(DEFAULT_TEST_TYPES[0]);
+  const [formCaseType, setFormCaseType] = useState<TestCaseTypeCode>('functional');
   const [formReqCodes, setFormReqCodes] = useState('');
   const [formPrecondition, setFormPrecondition] = useState('');
   const [formSteps, setFormSteps] = useState<TestCaseStep[]>([
@@ -104,7 +105,7 @@ export function TestCaseLibraryTab({
       setFormTitle('');
       setFormSuiteId(activeSuiteId !== 'ALL' ? activeSuiteId : suites[0] ? String(suites[0].id) : '');
       setFormPriority('P0');
-      setFormCaseType(DEFAULT_TEST_TYPES[0]);
+      setFormCaseType('functional');
       setFormReqCodes(prefillReqCode ?? '');
       setFormPrecondition('');
       setFormSteps([{ no: 1, action: '', expected: '' }]);
@@ -175,11 +176,14 @@ export function TestCaseLibraryTab({
 
   const typeOptions = useMemo(() => {
     const types = Array.from(new Set(cases.map((c) => c.caseType).filter(Boolean)));
-    return types.map((value) => ({
-      value,
-      label: value,
-      count: cases.filter((c) => c.caseType === value).length,
-    }));
+    return types.map((value) => {
+      const sample = cases.find((c) => c.caseType === value);
+      return {
+        value,
+        label: sample?.caseTypeLabel ?? value,
+        count: cases.filter((c) => c.caseType === value).length,
+      };
+    });
   }, [cases]);
 
   const filteredCases = useMemo(() => {
@@ -228,7 +232,7 @@ export function TestCaseLibraryTab({
     setFormTitle(c.title);
     setFormSuiteId(c.suiteId !== null && c.suiteId !== undefined ? String(c.suiteId) : '');
     setFormPriority(c.priority);
-    setFormCaseType(c.caseType || DEFAULT_TEST_TYPES[0]);
+    setFormCaseType(c.caseType || 'functional');
     setFormReqCodes(c.linkedReqCodes.join(', '));
     setFormPrecondition(c.precondition);
     setFormSteps(c.steps.length > 0 ? c.steps : [{ no: 1, action: '', expected: '' }]);
@@ -390,7 +394,7 @@ export function TestCaseLibraryTab({
                 aria-label={treeCollapsed ? '展开用例目录树' : '折叠用例目录树'}
                 onClick={() => setTreeCollapsed((v) => !v)}
               >
-                {treeCollapsed ? <PanelLeftOpen size={14} aria-hidden="true" /> : <PanelLeftClose size={14} aria-hidden="true" />}
+                {treeCollapsed ? <ChevronRight size={14} aria-hidden="true" /> : <ChevronLeft size={14} aria-hidden="true" />}
               </Button>
             </div>
           </div>
@@ -544,7 +548,7 @@ export function TestCaseLibraryTab({
                           <StatusPill tone={PRIORITY_TONE[c.priority]}>{c.priority}</StatusPill>
                         </TableCell>
                         <TableCell>
-                          <StatusPill tone="neutral">{c.caseType}</StatusPill>
+                          <StatusPill tone="neutral">{c.caseTypeLabel}</StatusPill>
                         </TableCell>
                         <TableCell className="rd-tm-mono">
                           {c.linkedReqCodes.length ? c.linkedReqCodes.join(', ') : '—'}
@@ -622,7 +626,7 @@ export function TestCaseLibraryTab({
               </div>
               <div>
                 <div className="rd-tm-meta-label">测试类型</div>
-                <div className="rd-tm-meta-val">{detailCase.caseType}</div>
+                <div className="rd-tm-meta-val">{detailCase.caseTypeLabel}</div>
               </div>
               <div>
                 <div className="rd-tm-meta-label">关联需求</div>
@@ -802,8 +806,8 @@ export function TestCaseLibraryTab({
                 id="tm-case-type"
                 aria-label="测试类型"
                 value={formCaseType}
-                onValueChange={setFormCaseType}
-                options={DEFAULT_TEST_TYPES.map((t) => ({ value: t, label: t }))}
+                onValueChange={(v) => setFormCaseType(v as TestCaseTypeCode)}
+                options={TEST_CASE_TYPE_OPTIONS}
               />
             </div>
 

@@ -219,6 +219,7 @@
     "shared-workbench-density": "src/client/compiled/shared-workbench-density.js",
     "shared-workbench-page": "src/client/compiled/shared-workbench-page.js",
     "tech-tree-view": "src/client/compiled/tech-tree-view.js",
+    "test-mgmt-bundle": "src/client/compiled/test-mgmt-bundle.js",
     "vault-upload-drawer": "src/client/compiled/vault-upload-drawer.js",
     "viewer": "src/client/compiled/viewer.js",
     "waist-view": "src/client/compiled/waist-view.js",

@@ -46,8 +46,12 @@ export class TestMgmtApiError extends Error {
 }
 
 export type TestRunResult = 'pass' | 'fail' | 'block' | 'untested';
-export type TestPriority = 'P0' | 'P1' | 'P2';
+export type ServerTestRunResult = 'untested' | 'pass' | 'fail' | 'blocked' | 'retest_needed';
+export type TestPriority = 'P0' | 'P1' | 'P2' | 'P3';
+export type TestCaseTypeCode = 'functional' | 'regression' | 'hardware' | 'emc' | 'exproof' | 'reliability';
 export type TestPlanStatus = 'draft' | 'in_progress' | 'blocked' | 'completed';
+export type ServerTestPlanStatus = 'draft' | 'running' | 'completed' | 'archived';
+export type TestPlanStage = 'EVT' | 'DVT' | 'PVT' | '回归' | '认证' | '其他';
 export type TestCoverageStatus = 'passed' | 'open_loop' | 'uncovered';
 
 export interface TestCaseStep {
@@ -58,9 +62,11 @@ export interface TestCaseStep {
 
 export interface TestSuiteRecord {
   id: number | string;
+  suiteCode: string;
   name: string;
   parentId: number | string | null;
   productLine: string;
+  standardTag: string;
   description: string;
   caseCount: number;
   sortOrder: number;
@@ -79,7 +85,8 @@ export interface TestCaseRecord {
   suiteName: string;
   title: string;
   priority: TestPriority;
-  caseType: string;
+  caseType: TestCaseTypeCode;
+  caseTypeLabel: string;
   precondition: string;
   steps: TestCaseStep[];
   linkedReqCodes: string[];
@@ -130,7 +137,7 @@ export interface TestPlanRecord {
   name: string;
   projectId: string;
   projectName: string;
-  stage: string;
+  stage: TestPlanStage;
   testType: string;
   ownerName: string;
   status: TestPlanStatus;
@@ -214,6 +221,7 @@ export interface TestSuiteCreateInput {
   name: string;
   parentId?: number | string | null;
   productLine?: string;
+  standardTag?: string;
   description?: string;
 }
 
@@ -222,8 +230,7 @@ export interface TestSuiteUpdateInput {
   name?: string;
   parentId?: number | string | null;
   productLine?: string;
-  description?: string;
-  expectedLockVersion?: number;
+  standardTag?: string;
 }
 
 export interface TestCaseCreateInput {
@@ -235,7 +242,7 @@ export interface TestCaseCreateInput {
   precondition?: string;
   steps?: TestCaseStep[];
   linkedReqCodes?: string[];
-  projectId?: string | null;
+  ownerRole?: string;
 }
 
 export interface TestCaseUpdateInput {
@@ -258,7 +265,7 @@ export interface TestPlanCreateInput {
   testType: string;
   ownerName?: string;
   targetReviewNode?: string;
-  caseIds?: Array<number | string>;
+  status?: TestPlanStatus;
 }
 
 export interface TestPlanUpdateInput {
@@ -271,6 +278,7 @@ export interface TestPlanUpdateInput {
   status?: TestPlanStatus;
   targetReviewNode?: string;
   reviewBound?: boolean;
+  reviewGateKey?: string | null;
   expectedLockVersion?: number;
 }
 
@@ -333,6 +341,68 @@ export interface TestMgmtApiClient {
   getCoverageReport(filter?: { projectId?: string }): Promise<TestCoverageReportResponse>;
 }
 
+// ==================== Labels & Enum Mapping ====================
+
+export const TEST_CASE_TYPE_LABELS: Record<TestCaseTypeCode, string> = {
+  functional: '功能测试',
+  regression: '软件回归',
+  hardware: '硬件测试',
+  emc: 'EMC 认证',
+  exproof: '防爆与安规',
+  reliability: '环境可靠性',
+};
+
+export const TEST_CASE_TYPE_OPTIONS: ReadonlyArray<{ value: TestCaseTypeCode; label: string }> = [
+  { value: 'functional', label: '功能测试' },
+  { value: 'regression', label: '软件回归' },
+  { value: 'hardware', label: '硬件测试' },
+  { value: 'emc', label: 'EMC 认证' },
+  { value: 'exproof', label: '防爆与安规' },
+  { value: 'reliability', label: '环境可靠性' },
+];
+
+export const PLAN_STATUS_LABELS: Record<TestPlanStatus, { label: string; tone: 'quiet' | 'info' | 'warn' | 'ok' }> = {
+  draft: { label: '草稿', tone: 'quiet' },
+  in_progress: { label: '进行中', tone: 'info' },
+  blocked: { label: '阻塞中', tone: 'warn' },
+  completed: { label: '已完成', tone: 'ok' },
+};
+
+export const RUN_RESULT_LABELS: Record<TestRunResult | 'uncovered', { label: string; tone: 'ok' | 'danger' | 'warn' | 'quiet' }> = {
+  pass: { label: '通过', tone: 'ok' },
+  fail: { label: '失败', tone: 'danger' },
+  block: { label: '阻塞', tone: 'warn' },
+  untested: { label: '未测', tone: 'quiet' },
+  uncovered: { label: '未覆盖', tone: 'quiet' },
+};
+
+export const COVERAGE_STATUS_LABELS: Record<TestCoverageStatus, { label: string; tone: 'ok' | 'warn' | 'danger' }> = {
+  passed: { label: '已通过', tone: 'ok' },
+  open_loop: { label: '待闭环', tone: 'warn' },
+  uncovered: { label: '未覆盖', tone: 'danger' },
+};
+
+export const PRIORITY_TONE: Record<TestPriority, 'danger' | 'warn' | 'quiet'> = {
+  P0: 'danger',
+  P1: 'warn',
+  P2: 'quiet',
+  P3: 'quiet',
+};
+
+export const DEFAULT_TEST_TYPES = [
+  '硬件型式试验',
+  '量产准出',
+  '软件回归',
+  '防爆与安规',
+  '硬件冒烟',
+  '自动化校准',
+  '声学性能',
+  '环境可靠性',
+  '功能测试',
+] as const;
+
+export const DEFAULT_STAGES: readonly TestPlanStage[] = ['EVT', 'DVT', 'PVT', '回归', '认证', '其他'];
+
 // ==================== Normalization Helpers ====================
 
 function asRecord(value: unknown): Record<string, any> {
@@ -349,25 +419,64 @@ function asNumber(value: unknown, fallback = 0): number {
   return Number.isFinite(n) ? n : fallback;
 }
 
+function toPositiveIntOrNull(value: unknown): number | null {
+  if (value === undefined || value === null || value === '') return null;
+  const n = Number(value);
+  return Number.isSafeInteger(n) && n > 0 ? n : null;
+}
+
+export function normalizeCaseTypeCode(raw: unknown): TestCaseTypeCode {
+  const s = String(raw ?? '').trim().toLowerCase();
+  if (s === 'functional' || s === 'regression' || s === 'hardware' || s === 'emc' || s === 'exproof' || s === 'reliability') {
+    return s;
+  }
+  if (s.includes('回归')) return 'regression';
+  if (s.includes('防爆') || s.includes('安规')) return 'exproof';
+  if (s.includes('emc') || s.includes('电磁')) return 'emc';
+  if (s.includes('可靠') || s.includes('环境') || s.includes('高低温')) return 'reliability';
+  if (s.includes('硬件') || s.includes('声学') || s.includes('校准') || s.includes('型式')) return 'hardware';
+  return 'functional';
+}
+
+export function normalizeStage(raw: unknown): TestPlanStage {
+  const s = String(raw ?? '').trim();
+  if ((DEFAULT_STAGES as readonly string[]).includes(s)) return s as TestPlanStage;
+  if (s === '量产') return 'PVT';
+  return 'DVT';
+}
+
+export function toServerRunResult(result: TestRunResult): ServerTestRunResult {
+  if (result === 'block') return 'blocked';
+  return result;
+}
+
+export function toServerPlanStatus(status?: TestPlanStatus): ServerTestPlanStatus | undefined {
+  if (!status) return undefined;
+  if (status === 'in_progress' || status === 'blocked') return 'running';
+  if (status === 'completed') return 'completed';
+  return 'draft';
+}
+
 export function normalizeRunResult(raw: unknown): TestRunResult {
   const s = String(raw ?? '').trim().toLowerCase();
   if (s === 'pass' || s === 'passed' || s === '通过') return 'pass';
-  if (s === 'fail' || s === 'failed' || s === '失败') return 'fail';
+  if (s === 'fail' || s === 'failed' || s === '失败' || s === 'retest_needed' || s === 'retest') return 'fail';
   if (s === 'block' || s === 'blocked' || s === '阻塞') return 'block';
   return 'untested';
 }
 
 export function normalizePriority(raw: unknown): TestPriority {
   const s = String(raw ?? '').trim().toUpperCase();
-  if (s === 'P0' || s === 'P1' || s === 'P2') return s;
+  if (s === 'P0' || s === 'P1' || s === 'P2' || s === 'P3') return s;
   return 'P1';
 }
 
-export function normalizePlanStatus(raw: unknown): TestPlanStatus {
+export function normalizePlanStatus(raw: unknown, blockedCount = 0): TestPlanStatus {
   const s = String(raw ?? '').trim().toLowerCase();
-  if (s === 'completed' || s === 'done' || s === 'finished' || s === '已完成') return 'completed';
+  if (s === 'completed' || s === 'done' || s === 'finished' || s === 'archived' || s === '已完成') return 'completed';
   if (s === 'blocked' || s === '阻塞中' || s === '已阻塞') return 'blocked';
   if (s === 'draft' || s === 'not_started' || s === '未开始' || s === '草稿') return 'draft';
+  if (blockedCount > 0 && (s === 'running' || s === 'in_progress' || s === '进行中')) return 'blocked';
   return 'in_progress';
 }
 
@@ -391,7 +500,7 @@ export function normalizeSteps(raw: unknown): TestCaseStep[] {
     const rec = asRecord(item);
     return {
       no: asNumber(rec.no ?? rec.stepNo ?? rec.step_no, idx + 1),
-      action: asString(rec.action ?? rec.step ?? rec.description, ''),
+      action: asString(rec.step ?? rec.action ?? rec.description, ''),
       expected: asString(rec.expected ?? rec.expectedResult ?? rec.expected_result, ''),
     };
   });
@@ -399,12 +508,20 @@ export function normalizeSteps(raw: unknown): TestCaseStep[] {
 
 function normalizeStringArray(raw: unknown): string[] {
   if (Array.isArray(raw)) {
-    return raw.map((x) => String(x ?? '').trim()).filter(Boolean);
+    return raw
+      .map((x) => {
+        if (x && typeof x === 'object') {
+          const rec = x as Record<string, unknown>;
+          return String(rec.issueCode ?? rec.issue_code ?? rec.code ?? rec.id ?? '').trim();
+        }
+        return String(x ?? '').trim();
+      })
+      .filter(Boolean);
   }
   if (typeof raw === 'string' && raw.trim()) {
     try {
       const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed)) return parsed.map((x) => String(x ?? '').trim()).filter(Boolean);
+      if (Array.isArray(parsed)) return normalizeStringArray(parsed);
     } catch {
       return raw.split(/[,，\s]+/).map((s) => s.trim()).filter(Boolean);
     }
@@ -435,11 +552,13 @@ function normalizeSuite(raw: unknown): TestSuiteRecord {
   const r = asRecord(raw);
   return {
     id: r.id ?? r.suiteId ?? r.suite_id ?? '',
+    suiteCode: asString(r.suiteCode ?? r.suite_code, ''),
     name: asString(r.name ?? r.title, '未命名目录'),
     parentId: r.parentId ?? r.parent_id ?? null,
     productLine: asString(r.productLine ?? r.product_line, ''),
-    description: asString(r.description, ''),
-    caseCount: asNumber(r.caseCount ?? r.case_count, 0),
+    standardTag: asString(r.standardTag ?? r.standard_tag ?? r.description, ''),
+    description: asString(r.description ?? r.standardTag ?? r.standard_tag, ''),
+    caseCount: asNumber(r.caseCount ?? r.case_count ?? r.totalCaseCount, 0),
     sortOrder: asNumber(r.sortOrder ?? r.sort_order, 0),
     lockVersion: r.lockVersion ?? r.lock_version,
   };
@@ -447,7 +566,12 @@ function normalizeSuite(raw: unknown): TestSuiteRecord {
 
 function normalizeCase(raw: unknown): TestCaseRecord {
   const r = asRecord(raw);
-  const linked = normalizeStringArray(r.linkedReqCodes ?? r.linked_req_codes ?? r.reqCodes ?? r.reqId ?? r.req_code);
+  const linked = normalizeStringArray(
+    r.linkedReqIds ?? r.linked_req_ids ?? r.linkedReqCodes ?? r.linked_req_codes ?? r.reqCodes ?? r.reqId ?? r.req_code,
+  );
+  const code = normalizeCaseTypeCode(r.caseType ?? r.case_type ?? r.type);
+  const rawTypeLabel = asString(r.caseType ?? r.case_type ?? r.type, '');
+  const caseTypeLabel = TEST_CASE_TYPE_LABELS[code] || rawTypeLabel || '功能测试';
   return {
     id: r.id ?? r.caseId ?? r.case_id ?? '',
     caseCode: asString(r.caseCode ?? r.case_code ?? r.code, String(r.id ?? '')),
@@ -455,9 +579,10 @@ function normalizeCase(raw: unknown): TestCaseRecord {
     suiteName: asString(r.suiteName ?? r.suite_name ?? r.dir ?? r.module, '未分组'),
     title: asString(r.title ?? r.name, ''),
     priority: normalizePriority(r.priority),
-    caseType: asString(r.caseType ?? r.case_type ?? r.type, '功能测试'),
-    precondition: asString(r.precondition ?? r.preconditions, ''),
-    steps: normalizeSteps(r.steps),
+    caseType: code,
+    caseTypeLabel,
+    precondition: asString(r.preconditions ?? r.precondition, ''),
+    steps: normalizeSteps(r.steps ?? r.stepsJson),
     linkedReqCodes: linked,
     projectId: r.projectId ?? r.project_id ?? null,
     status: asString(r.status, 'active'),
@@ -469,13 +594,13 @@ function normalizeCase(raw: unknown): TestCaseRecord {
 function normalizePlan(raw: unknown): TestPlanRecord {
   const r = asRecord(raw);
   const st = asRecord(r.stats ?? r.summary);
-  const total = asNumber(st.total ?? r.totalCases ?? r.total_cases ?? r.caseCount ?? r.case_count, 0);
-  const pass = asNumber(st.pass ?? st.passed ?? r.passCount ?? r.pass_count ?? r.passedCount ?? r.passed_count, 0);
-  const fail = asNumber(st.fail ?? st.failed ?? r.failCount ?? r.fail_count ?? r.failedCount ?? r.failed_count, 0);
-  const block = asNumber(st.block ?? st.blocked ?? r.blockCount ?? r.block_count ?? r.blockedCount ?? r.blocked_count, 0);
+  const total = asNumber(st.total ?? st.totalCases ?? r.totalCases ?? r.total_cases ?? r.caseCount ?? r.case_count, 0);
+  const pass = asNumber(st.pass ?? st.passCount ?? st.passed ?? r.passCount ?? r.pass_count ?? r.passedCount ?? r.passed_count, 0);
+  const fail = asNumber(st.fail ?? st.failCount ?? st.failed ?? r.failCount ?? r.fail_count ?? r.failedCount ?? r.failed_count, 0);
+  const block = asNumber(st.block ?? st.blockedCount ?? st.blocked ?? r.blockedCount ?? r.blockCount ?? r.block_count ?? r.blocked_count, 0);
   const retest = asNumber(st.retest ?? st.retestCount ?? r.retestCount ?? r.retest_count, 0);
-  const untestedRaw = st.untested ?? r.untestedCount ?? r.untested_count;
-  const untested = untestedRaw !== undefined ? asNumber(untestedRaw, 0) : Math.max(0, total - pass - fail - block);
+  const untestedRaw = st.untested ?? st.untestedCount ?? r.untestedCount ?? r.untested_count;
+  const untested = untestedRaw !== undefined ? asNumber(untestedRaw, 0) : Math.max(0, total - pass - fail - block - retest);
   const executed = asNumber(st.executed ?? r.executedCount ?? r.executed_count, Math.max(0, total - untested));
   const passRate = st.passRate !== undefined
     ? asNumber(st.passRate, 0)
@@ -486,18 +611,22 @@ function normalizePlan(raw: unknown): TestPlanRecord {
         : total > 0
           ? Math.round((pass / total) * 100)
           : 0;
+  const reviewGateKey = asString(
+    r.reviewGateKey ?? r.review_gate_key ?? r.targetReviewNode ?? r.target_review_node ?? r.targetGate ?? r.boundReviewNodeName,
+    '',
+  );
   return {
     id: r.id ?? r.planId ?? r.plan_id ?? '',
     planCode: asString(r.planCode ?? r.plan_code ?? r.code, String(r.id ?? '')),
     name: asString(r.name ?? r.title, ''),
     projectId: asString(r.projectId ?? r.project_id, ''),
     projectName: asString(r.projectName ?? r.project_name ?? r.project, ''),
-    stage: asString(r.stage ?? r.phase, 'DVT'),
+    stage: normalizeStage(r.stage ?? r.phase),
     testType: asString(r.testType ?? r.test_type ?? r.type, '功能测试'),
-    ownerName: asString(r.ownerName ?? r.owner_name ?? r.owner, '—'),
-    status: normalizePlanStatus(r.status),
-    targetReviewNode: asString(r.targetReviewNode ?? r.target_review_node ?? r.targetGate ?? r.boundReviewNodeName, ''),
-    reviewBound: Boolean(r.reviewBound ?? r.review_bound ?? r.boundReviewNodeKey ?? r.bound_review_node_key),
+    ownerName: asString(r.ownerName ?? r.owner_name ?? r.ownerRole ?? r.owner_role ?? r.owner, '—'),
+    status: normalizePlanStatus(r.status, block),
+    targetReviewNode: reviewGateKey,
+    reviewBound: Boolean(r.reviewBound ?? r.review_bound ?? r.reviewGateKey ?? r.review_gate_key ?? r.boundReviewNodeKey ?? r.bound_review_node_key),
     stats: { total, executed, pass, fail, block, untested, retest, passRate },
     updatedAt: asString(r.updatedAt ?? r.updated_at, '').slice(0, 10),
     lockVersion: r.lockVersion ?? r.lock_version,
@@ -512,21 +641,24 @@ function normalizeRun(raw: unknown): TestPlanRunRecord {
     ['closed', 'resolved', 'done', 'verified', '已关闭', '已解决'].includes(linkedIssueStatus.toLowerCase());
   const retestRequired = Boolean(
     r.retestRequired ?? r.retest_required ?? r.needsRetest ?? r.needs_retest ??
-    (resultRaw === 'retest' || resultRaw === 'retest_pending' ||
+    (resultRaw === 'retest_needed' || resultRaw === 'retest' || resultRaw === 'retest_pending' ||
     (issueClosed && normalizeRunResult(resultRaw) !== 'pass')),
   );
+  const caseTypeCode = normalizeCaseTypeCode(r.caseType ?? r.case_type ?? r.type);
   return {
     id: r.id ?? r.runId ?? r.run_id ?? '',
     planId: r.planId ?? r.plan_id ?? '',
     caseId: r.caseId ?? r.case_id ?? '',
     caseCode: asString(r.caseCode ?? r.case_code ?? r.code, String(r.caseId ?? r.id ?? '')),
-    title: asString(r.title ?? r.caseTitle ?? r.case_title, ''),
+    title: asString(r.caseTitle ?? r.case_title ?? r.title, ''),
     suiteName: asString(r.suiteName ?? r.suite_name ?? r.module, '未分组'),
-    priority: normalizePriority(r.priority),
-    caseType: asString(r.caseType ?? r.case_type ?? r.type, '功能测试'),
-    linkedReqCodes: normalizeStringArray(r.linkedReqCodes ?? r.linked_req_codes ?? r.reqId ?? r.reqCode ?? r.req_code),
-    precondition: asString(r.precondition ?? r.preconditions, ''),
-    steps: normalizeSteps(r.steps),
+    priority: normalizePriority(r.casePriority ?? r.priority),
+    caseType: TEST_CASE_TYPE_LABELS[caseTypeCode] ?? asString(r.caseType ?? r.case_type ?? r.type, '功能测试'),
+    linkedReqCodes: normalizeStringArray(
+      r.linkedReqIds ?? r.linked_req_ids ?? r.linkedReqCodes ?? r.linked_req_codes ?? r.reqId ?? r.reqCode ?? r.req_code,
+    ),
+    precondition: asString(r.preconditions ?? r.precondition, ''),
+    steps: normalizeSteps(r.steps ?? r.stepsJson),
     result: normalizeRunResult(resultRaw),
     retestRequired,
     actualNote: asString(r.actualNote ?? r.actual_note ?? r.actual, ''),
@@ -543,11 +675,13 @@ function normalizeHistory(raw: unknown): TestCaseHistoryRecord {
   const r = asRecord(raw);
   const resultRaw = String(r.result ?? r.status ?? 'untested').trim().toLowerCase();
   return {
-    id: r.id ?? r.runId ?? r.run_id ?? Math.random().toString(36).slice(2),
+    id: r.runId ?? r.run_id ?? r.id ?? Math.random().toString(36).slice(2),
     planId: r.planId ?? r.plan_id ?? '',
     planName: asString(r.planName ?? r.plan_name ?? r.plan, '测试计划'),
     result: normalizeRunResult(resultRaw),
-    retestRequired: Boolean(r.retestRequired ?? r.retest_required ?? resultRaw === 'retest_pending'),
+    retestRequired: Boolean(
+      r.retestRequired ?? r.retest_required ?? (resultRaw === 'retest_needed' || resultRaw === 'retest_pending'),
+    ),
     executedBy: asString(r.executedBy ?? r.executed_by ?? r.owner ?? r.ownerName, '—'),
     executedAt: asString(r.executedAt ?? r.executed_at ?? r.date ?? r.updatedAt, '').slice(0, 10),
     actualNote: asString(r.actualNote ?? r.actual_note ?? r.actual, ''),
@@ -555,11 +689,16 @@ function normalizeHistory(raw: unknown): TestCaseHistoryRecord {
   };
 }
 
-function normalizeCoverageStatus(raw: unknown, linkedCaseCount: number, latest: TestRunResult | 'uncovered', issues: string[]): TestCoverageStatus {
+function normalizeCoverageStatus(
+  raw: unknown,
+  linkedCaseCount: number,
+  latest: TestRunResult | 'uncovered',
+  issues: string[],
+): TestCoverageStatus {
   const s = String(raw ?? '').trim().toLowerCase();
-  if (s === 'passed' || s === '已通过') return 'passed';
+  if (s === 'passed' || s === 'covered' || s === '已通过') return 'passed';
   if (s === 'uncovered' || s === '未覆盖') return 'uncovered';
-  if (s === 'open_loop' || s === 'pending' || s === '待闭环') return 'open_loop';
+  if (s === 'open_loop' || s === 'failing' || s === 'pending' || s === '待闭环') return 'open_loop';
   if (linkedCaseCount === 0 || latest === 'uncovered') return 'uncovered';
   if (latest === 'pass' && issues.length === 0) return 'passed';
   return 'open_loop';
@@ -586,17 +725,25 @@ export function normalizePlanListResponse(raw: unknown): TestPlanListResponse {
 
 function normalizeCoverageReport(raw: unknown): TestCoverageReportResponse {
   const r = asRecord(raw);
-  const rawRtm = Array.isArray(r.rtm)
-    ? r.rtm
-    : Array.isArray(r.items)
-      ? r.items
-      : Array.isArray(r.matrix)
-        ? r.matrix
-        : [];
+  const rawRtm = Array.isArray(r.rows)
+    ? r.rows
+    : Array.isArray(r.rtm)
+      ? r.rtm
+      : Array.isArray(r.items)
+        ? r.items
+        : Array.isArray(r.matrix)
+          ? r.matrix
+          : [];
   const rtm: TestCoverageRtmItem[] = rawRtm.map((item) => {
     const rec = asRecord(item);
-    const linkedCaseCount = asNumber(rec.linkedCaseCount ?? rec.linked_case_count ?? rec.linkedCases ?? rec.caseCount, 0);
-    const rawLatest = String(rec.latestResult ?? rec.latest_result ?? rec.latest ?? (linkedCaseCount === 0 ? 'uncovered' : 'untested')).trim().toLowerCase();
+    const linkedCaseCount = asNumber(
+      rec.linkedCasesCount ?? rec.linkedCaseCount ?? rec.linked_case_count ?? rec.linkedCases ?? rec.caseCount,
+      0,
+    );
+    const rawLatestVal = rec.latestResult ?? rec.latest_result ?? rec.latest;
+    const rawLatest = rawLatestVal === null || rawLatestVal === undefined
+      ? (linkedCaseCount === 0 ? 'uncovered' : 'untested')
+      : String(rawLatestVal).trim().toLowerCase();
     const latestResult: TestRunResult | 'uncovered' =
       rawLatest === 'uncovered' || rawLatest === '未覆盖' || linkedCaseCount === 0
         ? 'uncovered'
@@ -606,9 +753,9 @@ function normalizeCoverageReport(raw: unknown): TestCoverageReportResponse {
     return {
       reqId: asString(rec.reqId ?? rec.req_id ?? reqCode, ''),
       reqCode,
-      title: asString(rec.title ?? rec.reqTitle ?? rec.req_title, reqCode),
+      title: asString(rec.reqTitle ?? rec.req_title ?? rec.title, reqCode),
       projectId: asString(rec.projectId ?? rec.project_id, ''),
-      projectName: asString(rec.projectName ?? rec.project_name ?? rec.project, '—'),
+      projectName: asString(rec.projectName ?? rec.project_name ?? rec.project ?? rec.projectId, '—'),
       linkedCaseCount,
       latestResult,
       linkedIssues,
@@ -620,7 +767,10 @@ function normalizeCoverageReport(raw: unknown): TestCoverageReportResponse {
   const k = asRecord(r.kpis ?? r.summary);
   const coveredDefault = rtm.filter((item) => item.coverageStatus !== 'uncovered').length;
   const totalReqs = asNumber(k.totalRequirements ?? k.total_requirements ?? r.totalRequirements, rtm.length);
-  const coveredReqs = asNumber(k.coveredRequirements ?? k.covered_requirements, coveredDefault);
+  const coveredReqs = asNumber(
+    k.coveredRequirements ?? k.covered_requirements ?? r.coveredCount,
+    coveredDefault,
+  );
   const passedRuns = asNumber(k.passedRuns ?? k.passed_runs ?? k.totalPass, 0);
   const totalRuns = asNumber(k.totalRuns ?? k.total_runs ?? k.totalCases, 0);
   const overallPassRate = k.overallPassRate !== undefined
@@ -641,7 +791,7 @@ function normalizeCoverageReport(raw: unknown): TestCoverageReportResponse {
   return {
     kpis: {
       activePlans: asNumber(k.activePlans ?? k.active_plans, 0),
-      totalPlans: asNumber(k.totalPlans ?? k.total_plans, 0),
+      totalPlans: asNumber(k.totalPlans ?? k.total_plans, asNumber(k.activePlans ?? k.active_plans, 0)),
       completedPlans: asNumber(k.completedPlans ?? k.completed_plans, 0),
       overallPassRate,
       passedRuns,
@@ -649,55 +799,17 @@ function normalizeCoverageReport(raw: unknown): TestCoverageReportResponse {
       reqCoverageRate,
       coveredRequirements: coveredReqs,
       totalRequirements: totalReqs,
-      openIssuesFromTests: asNumber(k.openIssuesFromTests ?? k.open_issues_from_tests ?? k.openIssues ?? k.open_issues, 0),
+      openIssuesFromTests: asNumber(
+        k.openTestDefects ?? k.openIssuesFromTests ?? k.open_issues_from_tests ?? k.openIssues ?? k.open_issues,
+        0,
+      ),
     },
     rtm,
     total: asNumber(r.total, rtm.length),
   };
 }
 
-// ==================== Labels & CSV Export ====================
-
-export const PLAN_STATUS_LABELS: Record<TestPlanStatus, { label: string; tone: 'quiet' | 'info' | 'warn' | 'ok' }> = {
-  draft: { label: '草稿', tone: 'quiet' },
-  in_progress: { label: '进行中', tone: 'info' },
-  blocked: { label: '阻塞中', tone: 'warn' },
-  completed: { label: '已完成', tone: 'ok' },
-};
-
-export const RUN_RESULT_LABELS: Record<TestRunResult | 'uncovered', { label: string; tone: 'ok' | 'danger' | 'warn' | 'quiet' }> = {
-  pass: { label: '通过', tone: 'ok' },
-  fail: { label: '失败', tone: 'danger' },
-  block: { label: '阻塞', tone: 'warn' },
-  untested: { label: '未测', tone: 'quiet' },
-  uncovered: { label: '未覆盖', tone: 'quiet' },
-};
-
-export const COVERAGE_STATUS_LABELS: Record<TestCoverageStatus, { label: string; tone: 'ok' | 'warn' | 'danger' }> = {
-  passed: { label: '已通过', tone: 'ok' },
-  open_loop: { label: '待闭环', tone: 'warn' },
-  uncovered: { label: '未覆盖', tone: 'danger' },
-};
-
-export const PRIORITY_TONE: Record<TestPriority, 'danger' | 'warn' | 'quiet'> = {
-  P0: 'danger',
-  P1: 'warn',
-  P2: 'quiet',
-};
-
-export const DEFAULT_TEST_TYPES = [
-  '硬件型式试验',
-  '量产准出',
-  '软件回归',
-  '防爆与安规',
-  '硬件冒烟',
-  '自动化校准',
-  '声学性能',
-  '环境可靠性',
-  '功能测试',
-] as const;
-
-export const DEFAULT_STAGES = ['EVT', 'DVT', 'PVT', '量产'] as const;
+// ==================== CSV Export ====================
 
 export function buildCoverageReportCsv(report: TestCoverageReportResponse): string {
   const header = ['需求编号', '需求名称', '关联项目', '关联用例数', '最新执行结果', '关联问题', '覆盖状态'];
@@ -890,20 +1002,32 @@ export function createTestMgmtApi(
   return {
     listSuites: async (filter = {}) => {
       const raw = await request<unknown>({ action: 'testSuitesList', method: 'GET', params: filter });
-      const rec = asRecord(raw);
-      const list = Array.isArray(raw) ? raw : Array.isArray(rec.items) ? rec.items : [];
-      const items = list.map(normalizeSuite);
-      return { items, total: asNumber(rec.total, items.length) };
+      return normalizeSuiteListResponse(raw);
     },
 
     createSuite: async (input) => {
-      const raw = await request<unknown>({ action: 'testSuiteCreate', method: 'POST', data: input });
+      const payload: Record<string, unknown> = {
+        name: input.name.trim(),
+      };
+      const parentId = toPositiveIntOrNull(input.parentId);
+      if (parentId !== null) payload.parentId = parentId;
+      if (input.productLine?.trim()) payload.productLine = input.productLine.trim();
+      const tag = (input.standardTag ?? input.description ?? '').trim();
+      if (tag) payload.standardTag = tag.slice(0, 64);
+      const raw = await request<unknown>({ action: 'testSuiteCreate', method: 'POST', data: payload });
       const rec = asRecord(raw);
       return normalizeSuite(rec.suite ?? rec.item ?? raw);
     },
 
     updateSuite: async (input) => {
-      const raw = await request<unknown>({ action: 'testSuiteUpdate', method: 'POST', data: input });
+      const payload: Record<string, unknown> = {
+        id: toPositiveIntOrNull(input.id) ?? input.id,
+      };
+      if (input.name !== undefined) payload.name = input.name.trim();
+      if (input.parentId !== undefined) payload.parentId = toPositiveIntOrNull(input.parentId);
+      if (input.productLine !== undefined) payload.productLine = input.productLine.trim();
+      if (input.standardTag !== undefined) payload.standardTag = input.standardTag.trim().slice(0, 64);
+      const raw = await request<unknown>({ action: 'testSuiteUpdate', method: 'POST', data: payload });
       const rec = asRecord(raw);
       return normalizeSuite(rec.suite ?? rec.item ?? raw);
     },
@@ -922,19 +1046,53 @@ export function createTestMgmtApi(
     },
 
     createCase: async (input) => {
-      const raw = await request<unknown>({ action: 'testCaseCreate', method: 'POST', data: input });
+      const steps = (input.steps ?? [])
+        .map((s) => ({ step: s.action.trim(), expected: s.expected.trim() }))
+        .filter((s) => s.step.length > 0);
+      const payload: Record<string, unknown> = {
+        suiteId: toPositiveIntOrNull(input.suiteId),
+        title: input.title.trim(),
+        caseType: normalizeCaseTypeCode(input.caseType),
+        priority: normalizePriority(input.priority),
+        preconditions: (input.precondition ?? '').trim(),
+        steps,
+        linkedReqIds: (input.linkedReqCodes ?? []).map((x) => x.trim()).filter(Boolean),
+      };
+      if (input.ownerRole?.trim()) payload.ownerRole = input.ownerRole.trim();
+      const raw = await request<unknown>({ action: 'testCaseCreate', method: 'POST', data: payload });
       const rec = asRecord(raw);
       return normalizeCase(rec.testCase ?? rec.case ?? rec.item ?? raw);
     },
 
     updateCase: async (input) => {
-      const raw = await request<unknown>({ action: 'testCaseUpdate', method: 'POST', data: input });
+      const payload: Record<string, unknown> = {
+        id: toPositiveIntOrNull(input.id) ?? input.id,
+        expectedLockVersion: input.expectedLockVersion ?? 1,
+      };
+      if (input.suiteId !== undefined) payload.suiteId = toPositiveIntOrNull(input.suiteId);
+      if (input.title !== undefined) payload.title = input.title.trim();
+      if (input.caseType !== undefined) payload.caseType = normalizeCaseTypeCode(input.caseType);
+      if (input.priority !== undefined) payload.priority = normalizePriority(input.priority);
+      if (input.precondition !== undefined) payload.preconditions = input.precondition.trim();
+      if (input.steps !== undefined) {
+        payload.steps = input.steps
+          .map((s) => ({ step: s.action.trim(), expected: s.expected.trim() }))
+          .filter((s) => s.step.length > 0);
+      }
+      if (input.linkedReqCodes !== undefined) {
+        payload.linkedReqIds = input.linkedReqCodes.map((x) => x.trim()).filter(Boolean);
+      }
+      const raw = await request<unknown>({ action: 'testCaseUpdate', method: 'POST', data: payload });
       const rec = asRecord(raw);
       return normalizeCase(rec.testCase ?? rec.case ?? rec.item ?? raw);
     },
 
     getCaseHistory: async (caseId) => {
-      const raw = await request<unknown>({ action: 'testCaseHistory', method: 'GET', params: { caseId } });
+      const raw = await request<unknown>({
+        action: 'testCaseHistory',
+        method: 'GET',
+        params: { caseId: toPositiveIntOrNull(caseId) ?? caseId },
+      });
       const rec = asRecord(raw);
       const list = Array.isArray(raw) ? raw : Array.isArray(rec.items) ? rec.items : [];
       const items = list.map(normalizeHistory);
@@ -943,37 +1101,67 @@ export function createTestMgmtApi(
 
     listPlans: async (filter = {}) => {
       const raw = await request<unknown>({ action: 'testPlansList', method: 'GET', params: filter });
-      const rec = asRecord(raw);
-      const list = Array.isArray(raw) ? raw : Array.isArray(rec.items) ? rec.items : [];
-      const items = list.map(normalizePlan);
-      return {
-        items,
-        total: asNumber(rec.total, items.length),
-        page: asNumber(rec.page, 1),
-        pageSize: asNumber(rec.pageSize ?? rec.page_size, 20),
-      };
+      return normalizePlanListResponse(raw);
     },
 
     createPlan: async (input) => {
-      const raw = await request<unknown>({ action: 'testPlanCreate', method: 'POST', data: input });
+      const payload: Record<string, unknown> = {
+        name: input.name.trim(),
+        projectId: (input.projectId ?? '').trim(),
+        stage: normalizeStage(input.stage),
+        testType: (input.testType || 'functional').trim(),
+        status: toServerPlanStatus(input.status) ?? 'running',
+      };
+      if (input.ownerName?.trim()) payload.ownerRole = input.ownerName.trim();
+      if (input.targetReviewNode?.trim()) payload.reviewGateKey = input.targetReviewNode.trim();
+      const raw = await request<unknown>({ action: 'testPlanCreate', method: 'POST', data: payload });
       const rec = asRecord(raw);
       return normalizePlan(rec.plan ?? rec.item ?? raw);
     },
 
     updatePlan: async (input) => {
-      const raw = await request<unknown>({ action: 'testPlanUpdate', method: 'POST', data: input });
+      const payload: Record<string, unknown> = {
+        id: toPositiveIntOrNull(input.id) ?? input.id,
+      };
+      if (input.name !== undefined) payload.name = input.name.trim();
+      if (input.projectId !== undefined) payload.projectId = input.projectId.trim();
+      if (input.stage !== undefined) payload.stage = normalizeStage(input.stage);
+      if (input.testType !== undefined) payload.testType = input.testType.trim();
+      if (input.ownerName !== undefined) payload.ownerRole = input.ownerName.trim();
+      if (input.status !== undefined) payload.status = toServerPlanStatus(input.status);
+      if (input.reviewGateKey !== undefined) {
+        payload.reviewGateKey = input.reviewGateKey;
+      } else if (input.reviewBound === true) {
+        payload.reviewGateKey = (input.targetReviewNode || 'TR4A').trim();
+      } else if (input.reviewBound === false) {
+        payload.reviewGateKey = null;
+      } else if (input.targetReviewNode !== undefined) {
+        payload.reviewGateKey = input.targetReviewNode.trim() || null;
+      }
+      if (input.expectedLockVersion !== undefined) {
+        payload.expectedLockVersion = input.expectedLockVersion;
+      }
+      const raw = await request<unknown>({ action: 'testPlanUpdate', method: 'POST', data: payload });
       const rec = asRecord(raw);
       return normalizePlan(rec.plan ?? rec.item ?? raw);
     },
 
     addCasesToPlan: async (input) => {
-      const raw = await request<unknown>({ action: 'testPlanAddCases', method: 'POST', data: input });
+      const payload = {
+        planId: toPositiveIntOrNull(input.planId) ?? Number(input.planId),
+        caseIds: input.caseIds.map((id) => toPositiveIntOrNull(id) ?? Number(id)),
+      };
+      const raw = await request<unknown>({ action: 'testPlanAddCases', method: 'POST', data: payload });
       const rec = asRecord(raw);
-      return { addedCount: asNumber(rec.addedCount ?? rec.added_count ?? rec.count, input.caseIds.length) };
+      return { addedCount: asNumber(rec.addedCount ?? rec.added_count ?? rec.createdCount ?? rec.count, input.caseIds.length) };
     },
 
     listPlanRuns: async (filter) => {
-      const raw = await request<unknown>({ action: 'testPlanRunsList', method: 'GET', params: filter });
+      const raw = await request<unknown>({
+        action: 'testPlanRunsList',
+        method: 'GET',
+        params: { ...filter, planId: toPositiveIntOrNull(filter.planId) ?? filter.planId },
+      });
       const rec = asRecord(raw);
       const list = Array.isArray(raw) ? raw : Array.isArray(rec.items) ? rec.items : Array.isArray(rec.runs) ? rec.runs : [];
       const items = list.map(normalizeRun);
@@ -987,13 +1175,27 @@ export function createTestMgmtApi(
     },
 
     recordPlanRun: async (input) => {
-      const raw = await request<unknown>({ action: 'testPlanRunRecord', method: 'POST', data: input });
+      const payload: Record<string, unknown> = {
+        runId: toPositiveIntOrNull(input.runId) ?? Number(input.runId),
+        result: toServerRunResult(input.result),
+      };
+      if (input.actualNote !== undefined) payload.actualNote = input.actualNote;
+      if (input.expectedLockVersion !== undefined) payload.expectedLockVersion = input.expectedLockVersion;
+      const raw = await request<unknown>({ action: 'testPlanRunRecord', method: 'POST', data: payload });
       const rec = asRecord(raw);
       return normalizeRun(rec.run ?? rec.item ?? raw);
     },
 
     createIssueFromRun: async (input) => {
-      const raw = await request<unknown>({ action: 'testPlanRunCreateIssue', method: 'POST', data: input });
+      const payload: Record<string, unknown> = {
+        runId: toPositiveIntOrNull(input.runId) ?? Number(input.runId),
+      };
+      if (input.title?.trim()) payload.title = input.title.trim();
+      if (input.severity?.trim()) payload.severity = input.severity.trim();
+      if (input.description?.trim()) payload.description = input.description.trim();
+      if (input.reproSteps?.trim()) payload.reproSteps = input.reproSteps.trim();
+      if (input.assigneeRole?.trim()) payload.assigneeRole = input.assigneeRole.trim();
+      const raw = await request<unknown>({ action: 'testPlanRunCreateIssue', method: 'POST', data: payload });
       const rec = asRecord(raw);
       const issue = asRecord(rec.issue);
       const run = rec.run ? normalizeRun(rec.run) : undefined;

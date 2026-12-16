@@ -107,14 +107,25 @@ function buildNavHash(nextNav: NavKey, plmTab: PlmTabKey = 'bom'): string {
   return `#${nextNav}`;
 }
 
+const SIMPLE_HASH_NAVS = new Set<string>([
+  'biz-overview', 'biz-products', 'plan-roadmap', 'plan-business-case', 'plan-portfolio',
+  'eng-prototypes', 'eng-certs', 'eng-reuse', 'workbox', 'insights', 'projects',
+  'tasks', 'requirements', 'risks', 'issues', 'tests', 'timesheet', 'schedule',
+  'reviews', 'sunset', 'escalation', 'waist', 'ptree', 'ttree', 'cbb', 'access', 'overview',
+]);
+
 function parseHashRoute(hash: string): InitialRouteState | null {
   const { baseLower, queryParams } = splitHashAndQuery(hash);
   if (!baseLower) return null;
   const withQuery = (state: InitialRouteState): InitialRouteState =>
     queryParams ? { ...state, queryParams } : state;
-
-  if (baseLower === '#biz-overview') return withQuery({ nav: 'biz-overview', projTab: 'list', flowMode: 'l2' });
-  if (baseLower === '#biz-products') return withQuery({ nav: 'biz-products', projTab: 'list', flowMode: 'l2' });
+  const key = baseLower.startsWith('#') ? baseLower.slice(1) : '';
+  if (SIMPLE_HASH_NAVS.has(key)) {
+    return withQuery({ nav: key as NavKey, projTab: 'list', flowMode: 'l2' });
+  }
+  if (key === 'ipd-tests') return withQuery({ nav: 'tests', projTab: 'list', flowMode: 'l2' });
+  if (key === 'list' || key === 'flow') return withQuery({ nav: 'projects', projTab: 'list', flowMode: 'l2' });
+  if (key === 'flow-l3') return withQuery({ nav: 'projects', projTab: 'list', flowMode: 'l3' });
   if (baseLower.startsWith('#biz-products/')) {
     const rawBase = hash.trim().split('?', 1)[0] ?? '';
     const rawId = rawBase.slice('#biz-products/'.length).replace(/\/+$/, '');
@@ -133,15 +144,6 @@ function parseHashRoute(hash: string): InitialRouteState | null {
       ...(queryParams?.tab ? { growthTab: queryParams.tab } : {}),
     });
   }
-  if (baseLower === '#plan-roadmap') return withQuery({ nav: 'plan-roadmap', projTab: 'list', flowMode: 'l2' });
-  if (baseLower === '#plan-business-case') return withQuery({ nav: 'plan-business-case', projTab: 'list', flowMode: 'l2' });
-  if (baseLower === '#plan-portfolio') return withQuery({ nav: 'plan-portfolio', projTab: 'list', flowMode: 'l2' });
-  if (baseLower === '#eng-prototypes') return withQuery({ nav: 'eng-prototypes', projTab: 'list', flowMode: 'l2' });
-  if (baseLower === '#eng-certs') return withQuery({ nav: 'eng-certs', projTab: 'list', flowMode: 'l2' });
-  if (baseLower === '#eng-reuse') return withQuery({ nav: 'eng-reuse', projTab: 'list', flowMode: 'l2' });
-  if (baseLower === '#workbox') return withQuery({ nav: 'workbox', projTab: 'list', flowMode: 'l2' });
-  if (baseLower === '#insights') return withQuery({ nav: 'insights', projTab: 'list', flowMode: 'l2' });
-  if (baseLower === '#projects') return withQuery({ nav: 'projects', projTab: 'list', flowMode: 'l2' });
   if (baseLower.startsWith('#projects/')) {
     const rawBase = hash.trim().split('?', 1)[0] ?? '';
     const rawId = rawBase.slice('#projects/'.length).replace(/\/+$/, '');
@@ -152,24 +154,6 @@ function parseHashRoute(hash: string): InitialRouteState | null {
     }
     return withQuery({ nav: 'projects', projTab: 'list', flowMode: 'l2' });
   }
-  if (baseLower === '#list') return withQuery({ nav: 'projects', projTab: 'list', flowMode: 'l2' });
-  if (baseLower === '#flow') return withQuery({ nav: 'projects', projTab: 'list', flowMode: 'l2' });
-  if (baseLower === '#flow-l3') return withQuery({ nav: 'projects', projTab: 'list', flowMode: 'l3' });
-  if (baseLower === '#tasks') return withQuery({ nav: 'tasks', projTab: 'list', flowMode: 'l2' });
-  if (baseLower === '#requirements') return withQuery({ nav: 'requirements', projTab: 'list', flowMode: 'l2' });
-  if (baseLower === '#risks') return withQuery({ nav: 'risks', projTab: 'list', flowMode: 'l2' });
-  if (baseLower === '#issues') return withQuery({ nav: 'issues', projTab: 'list', flowMode: 'l2' });
-  if (baseLower === '#tests' || baseLower === '#ipd-tests') return withQuery({ nav: 'tests', projTab: 'list', flowMode: 'l2' });
-  if (baseLower === '#timesheet') return withQuery({ nav: 'timesheet', projTab: 'list', flowMode: 'l2' });
-  if (baseLower === '#schedule') return withQuery({ nav: 'schedule', projTab: 'list', flowMode: 'l2' });
-  if (baseLower === '#reviews') return withQuery({ nav: 'reviews', projTab: 'list', flowMode: 'l2' });
-  if (baseLower === '#sunset') return withQuery({ nav: 'sunset', projTab: 'list', flowMode: 'l2' });
-  if (baseLower === '#escalation') return withQuery({ nav: 'escalation', projTab: 'list', flowMode: 'l2' });
-  if (baseLower === '#waist') return withQuery({ nav: 'waist', projTab: 'list', flowMode: 'l2' });
-  if (baseLower === '#ptree') return withQuery({ nav: 'ptree', projTab: 'list', flowMode: 'l2' });
-  if (baseLower === '#ttree') return withQuery({ nav: 'ttree', projTab: 'list', flowMode: 'l2' });
-  if (baseLower === '#cbb') return withQuery({ nav: 'cbb', projTab: 'list', flowMode: 'l2' }); // guard-allow-color: route fragment, not a color
-  if (baseLower === '#access') return withQuery({ nav: 'access', projTab: 'list', flowMode: 'l2' });
   if (baseLower === '#gtm' || baseLower.startsWith('#gtm/')) {
     const subTab = baseLower.slice(5) as GtmSubTab;
     return withQuery({
@@ -179,7 +163,6 @@ function parseHashRoute(hash: string): InitialRouteState | null {
       gtmSubTab: Object.hasOwn(GTM_SUB_TAB_LABELS, subTab) ? subTab : 'gtm-launch',
     });
   }
-  if (baseLower === '#overview') return withQuery({ nav: 'overview', projTab: 'list', flowMode: 'l2' });
   const plmTabFromHash = parsePlmHashTab(baseLower);
   if (plmTabFromHash) {
     const partSapCode = parsePartDetailHash(hash.split('?', 1)[0] ?? '');
