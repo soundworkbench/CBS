@@ -51,9 +51,9 @@ export const VALID_NAVS: readonly NavKey[] = [
   'gtm',
   'access',
   'overview',
+  'mcp',
   'sunset',
   'escalation',
-  'settings-mcp',
 ];
 
 export const VALID_PLM_TABS: readonly PlmTabKey[] = ['parts', 'bom', 'ecn', 'cad', 'quality', 'sap'];
@@ -179,7 +179,7 @@ function parseHashRoute(hash: string): InitialRouteState | null {
   if (baseLower === '#sunset') return withQuery({ nav: 'sunset', projTab: 'list', flowMode: 'l2' });
   if (baseLower === '#escalation') return withQuery({ nav: 'escalation', projTab: 'list', flowMode: 'l2' });
   if (baseLower === '#settings-mcp' || baseLower === '#settings/mcp' || baseLower === '#mcp') {
-    return withQuery({ nav: 'settings-mcp', projTab: 'list', flowMode: 'l2' });
+    return withQuery({ nav: 'mcp', projTab: 'list', flowMode: 'l2' });
   }
   if (baseLower === '#waist') return withQuery({ nav: 'waist', projTab: 'list', flowMode: 'l2' });
   if (baseLower === '#ptree') return withQuery({ nav: 'ptree', projTab: 'list', flowMode: 'l2' });
@@ -469,7 +469,7 @@ export function readInitialRoute(
         }
       }
       if (group === 'settings' && tab === 'mcp') {
-        return { nav: 'settings-mcp', projTab: 'list', flowMode: 'l2', ...(searchEntries ? { queryParams: searchEntries } : {}) };
+        return { nav: 'mcp', projTab: 'list', flowMode: 'l2', ...(searchEntries ? { queryParams: searchEntries } : {}) };
       }
       if (group === 'dev' && !tab) {
         return { nav: 'projects', projTab: 'list', flowMode: 'l2' };

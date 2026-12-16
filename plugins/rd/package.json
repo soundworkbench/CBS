@@ -117,6 +117,7 @@
     "ipd-main": "src/client/compiled/ipd-main.js",
     "ipd-ops": "src/client/compiled/ipd-ops.js",
     "ipd-wave2b-bundle": "src/client/compiled/ipd-wave2b-bundle.js",
+    "mcp-settings-view": "src/client/compiled/mcp-settings-view.js",
     "overview-view": "src/client/compiled/overview-view.js",
     "parametric-lib": "src/client/compiled/parametric-lib.js",
     "part-master": "src/client/compiled/part-master.js",

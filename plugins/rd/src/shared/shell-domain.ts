@@ -172,8 +172,7 @@ export function rdSettingsNavigation({
     menus: RD_SHELL_DOMAIN.menus,
     settings: RD_SHELL_DOMAIN.settings.filter(({ key }) => {
       if (key === 'access') return canManageAccess === true;
-      if (key === 'overview') return canViewBlueprint === true;
-      if (key === 'mcp') return true;
+      if (key === 'overview' || key === 'mcp') return canViewBlueprint === true;
       if (key === 'sunset' || key === 'escalation') return allowGovernance;
       return true;
     }),

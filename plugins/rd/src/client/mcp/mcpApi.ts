@@ -49,7 +49,15 @@ export interface McpKeysListResponse {
   canManageTeam: boolean;
   canViewFinancials: boolean;
   canWrite: boolean;
-  keys: McpKeyRow[];
+  canWriteProduct?: boolean;
+  items: McpKeyRow[];
+  keys?: McpKeyRow[];
+  total?: number;
+  activeCount?: number;
+  maxActiveKeys?: number;
+  allowedTtlDays?: number[];
+  roles?: string[];
+  availableToolsCount?: number;
 }
 
 export interface McpKeyCreateInput {
@@ -102,11 +110,20 @@ export interface McpAuditListResponse {
 export interface McpAdminKeyRow extends McpKeyRow {
   userId: number | string;
   userDisplayName?: string;
+  userRoles?: string[];
   roles?: string[];
 }
 
 export interface McpAdminKeysListResponse {
-  keys: McpAdminKeyRow[];
+  items: McpAdminKeyRow[];
+  keys?: McpAdminKeyRow[];
+  total?: number;
+  summary?: {
+    total: number;
+    activeCount: number;
+    revokedCount: number;
+    expiredCount: number;
+  };
 }
 
 export interface McpAdminAuditRow extends McpAuditRow {

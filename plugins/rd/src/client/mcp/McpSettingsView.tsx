@@ -345,7 +345,8 @@ export function McpSettingsView({
         setCanManageTeam(nextManageTeam);
         setCanViewFinancials(Boolean(res.canViewFinancials));
         setCanWrite(Boolean(res.canWrite));
-        setKeys(Array.isArray(res.keys) ? res.keys : []);
+        const list = Array.isArray(res.items) ? res.items : Array.isArray(res.keys) ? res.keys : [];
+        setKeys(list);
         if (!nextManageTeam) {
           setActiveTab((prev) => (prev === 'governance' ? 'keys' : prev));
         }
@@ -394,7 +395,12 @@ export function McpSettingsView({
         api.listAdminKeys(),
         api.listAdminAudit({ limit: 50, offset: 0 }),
       ]);
-      setTeamKeys(Array.isArray(keysRes.keys) ? keysRes.keys : []);
+      const adminKeyRows = Array.isArray(keysRes.items)
+        ? keysRes.items
+        : Array.isArray(keysRes.keys)
+          ? keysRes.keys
+          : [];
+      setTeamKeys(adminKeyRows);
       setTeamAudits(Array.isArray(auditRes.items) ? auditRes.items : []);
       setTeamLoaded(true);
     } catch (err) {
@@ -604,13 +610,23 @@ export function McpSettingsView({
     return teamKeys.filter((k) => {
       if (teamStatusFilter !== 'all' && k.status !== teamStatusFilter) return false;
       if (q) {
-        const rolesStr = (k.roles ?? []).join(' ');
+        const rolesStr = (k.userRoles ?? k.roles ?? []).join(' ');
         const hay = `${k.userDisplayName ?? ''} ${String(k.userId)} ${rolesStr} ${k.name} ${k.keyPrefix}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
   }, [teamKeys, teamSearch, teamStatusFilter]);
+
+  const teamOwnerNameByUserId = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const k of teamKeys) {
+      if (k.userId != null && k.userDisplayName?.trim()) {
+        map.set(String(k.userId), k.userDisplayName.trim());
+      }
+    }
+    return map;
+  }, [teamKeys]);
 
   const teamStats = useMemo(() => {
     const active = teamKeys.filter((k) => k.status === 'active');
@@ -1365,7 +1381,12 @@ export function McpSettingsView({
                   ) : (
                     filteredTeamKeys.map((k) => {
                       const ownerLabel = k.userDisplayName?.trim() || `成员 #${k.userId}`;
-                      const roleList = Array.isArray(k.roles) && k.roles.length > 0 ? k.roles : ['无有效角色'];
+                      const rawRoles = Array.isArray(k.userRoles)
+                        ? k.userRoles
+                        : Array.isArray(k.roles)
+                          ? k.roles
+                          : [];
+                      const roleList = rawRoles.length > 0 ? rawRoles : ['无有效角色'];
                       return (
                         <TableRow key={k.keyId} data-testid={`mcp-team-key-row-${k.keyId}`}>
                           <TableCell style={{ fontWeight: 500 }}>{ownerLabel}</TableCell>
@@ -1462,7 +1483,9 @@ export function McpSettingsView({
                           {formatDateTime(row.createdAt)}
                         </TableCell>
                         <TableCell style={{ fontWeight: 500 }}>
-                          {row.userDisplayName?.trim() || (row.userId != null ? `成员 #${row.userId}` : '—')}
+                          {row.userDisplayName?.trim() ||
+                            (row.userId != null ? teamOwnerNameByUserId.get(String(row.userId)) : undefined) ||
+                            (row.userId != null ? `成员 #${row.userId}` : '—')}
                         </TableCell>
                         <TableCell className="rd-mcp-mono">
                           {maskKeyId(row.keyId, row.keyPrefix)}

@@ -14,10 +14,9 @@ export { NAV_GROUPS, type NavKey } from './workbenchNavigation';
 const governanceIcons: Record<string, LucideIcon> = {
   access: ShieldCheck,
   overview: Compass,
+  mcp: Link2,
   sunset: ShieldAlert,
   escalation: BellRing,
-  mcp: Link2,
-  'settings-mcp': Link2,
 };
 
 export function WorkbenchBrandMark({ className = 'ops-logo-mark' }: { className?: string }) {

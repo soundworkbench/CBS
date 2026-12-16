@@ -68,7 +68,7 @@ const panels = {
   insights: InsightsView,
   sunset: SunsetCommand,
   escalation: EscalationCenterPanel,
-  'settings-mcp': McpSettingsView,
+  mcp: McpSettingsView,
 };
 
 export function preloadRoute(path: string) {
@@ -682,7 +682,7 @@ function RdWorkbenchView({
                   <p role="status">仅权限管理员可访问。</p>
                 )}
               </main>
-            ) : nav === 'settings-mcp' ? (
+            ) : nav === 'mcp' ? (
               <main className="ops-content" id="mainContent">
                 <McpSettingsView
                   apiClient={apiClient}

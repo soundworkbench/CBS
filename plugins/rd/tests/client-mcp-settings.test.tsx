@@ -64,7 +64,9 @@ function makeMockApiClient(options: {
               canManageTeam: options.canManageTeam ?? false,
               canViewFinancials: options.canViewFinancials ?? false,
               canWrite: options.canWrite ?? true,
-              keys: [...keysState],
+              items: [...keysState],
+              total: keysState.length,
+              activeCount: keysState.filter((k) => k.status === 'active').length,
             },
           },
         };
@@ -108,7 +110,8 @@ function makeMockApiClient(options: {
         return {
           data: {
             data: {
-              keys: [...adminKeysState],
+              items: [...adminKeysState],
+              total: adminKeysState.length,
             },
           },
         };
@@ -424,7 +427,7 @@ describe('MCP Self-Service Settings View (#85 Track 2)', () => {
           }),
           userId: 502,
           userDisplayName: '成员 A',
-          roles: ['rd_member'],
+          userRoles: ['rd_member'],
         },
       ],
       adminAudits: [
@@ -492,8 +495,9 @@ describe('MCP Self-Service Settings View (#85 Track 2)', () => {
 
   it('routes /rd/settings/mcp cleanly without adding sidebar menu items and preserves all RdWorkbenchApp private-overlay anchors verbatim', async () => {
     // 1. Router mapping
-    expect(readInitialRoute(undefined, { pathname: '/rd/settings/mcp', hash: '' }).nav).toBe('settings-mcp');
-    expect(readInitialRoute(undefined, { pathname: '/rd', hash: '#settings-mcp' }).nav).toBe('settings-mcp');
+    expect(readInitialRoute(undefined, { pathname: '/rd/settings/mcp', hash: '' }).nav).toBe('mcp');
+    expect(readInitialRoute(undefined, { pathname: '/rd', hash: '#settings-mcp' }).nav).toBe('mcp');
+    expect(readInitialRoute(undefined, { pathname: '/rd', hash: '#mcp' }).nav).toBe('mcp');
 
     // 2. Zero new left-sidebar menu items (4 groups preserved, no mcp menu entry)
     expect(NAV_GROUPS.map((g) => g.key)).toEqual(['biz', 'plan', 'dev', 'eng']);
@@ -522,11 +526,11 @@ describe('MCP Self-Service Settings View (#85 Track 2)', () => {
     );
     window.localStorage.setItem('NOCOBASE_TOKEN', 'mock_token_for_route_test');
 
-    const { container } = render(<RdWorkbenchApp initialNav="settings-mcp" />);
+    const { container } = render(<RdWorkbenchApp initialNav="mcp" />);
     await waitFor(() => {
       expect(container.querySelector('[data-testid="rd-mcp-settings-view"]')).toBeTruthy();
     });
-    expect(container.querySelector('#csApp')?.getAttribute('data-nav-view')).toBe('settings-mcp');
+    expect(container.querySelector('#csApp')?.getAttribute('data-nav-view')).toBe('mcp');
     expect(container.querySelector('#mainContent')).toBeTruthy();
     expect(container.querySelector('.rd-overlay-host')).toBeTruthy();
     window.localStorage.removeItem('NOCOBASE_TOKEN');

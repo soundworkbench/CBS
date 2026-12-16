@@ -33,9 +33,9 @@ export type NavKey =
   | 'access'
   | 'plm'
   | 'overview'
+  | 'mcp'
   | 'sunset'
-  | 'escalation'
-  | 'settings-mcp';
+  | 'escalation';
 
 export interface NavItem {
   id: string;
@@ -72,11 +72,7 @@ export function governanceItems({
     canManageGovernance?: boolean;
     roles?: readonly string[];
   }) {
-  return rdSettingsNavigation({ canManageAccess, canViewBlueprint, canManageGovernance, roles }).settings.map(({ key, label, path }) => {
-    const rawKey: string = key;
-    const navKey: NavKey = rawKey === 'mcp' ? 'settings-mcp' : (key as NavKey);
-    return {
-      id: key, navKey, label, path,
-    };
-  });
+  return rdSettingsNavigation({ canManageAccess, canViewBlueprint, canManageGovernance, roles }).settings.map(({ key, label, path }) => ({
+    id: key, navKey: key, label, path,
+  }));
 }

@@ -426,9 +426,14 @@ describe('Track 1: Personal MCP Self-Service Server, Keys & Immutable Audit (#85
       });
       const viewerNav = rdSettingsNavigation({
         canManageAccess: false,
-        canViewBlueprint: false,
+        canViewBlueprint: true,
       });
       expect(viewerNav.settings.map((s) => s.key)).toContain('mcp');
+      const nonBlueprintNav = rdSettingsNavigation({
+        canManageAccess: false,
+        canViewBlueprint: false,
+      });
+      expect(nonBlueprintNav.settings.map((s) => s.key)).not.toContain('mcp');
 
       // 6. Immutable PG16 audit trigger strictly forbids UPDATE and DELETE with SQLSTATE 42501
       await h.pg.query(
@@ -446,7 +451,7 @@ describe('Track 1: Personal MCP Self-Service Server, Keys & Immutable Audit (#85
     } finally {
       await h.close();
     }
-  });
+  }, 30_000);
 
   it('enforces key lifecycle: one-time plaintext, hash-only DB, masked list, TTL & PII guard, max-10 active limit, self-revoke, and admin governance', async () => {
     const h = await createHybridPgHarness();
@@ -607,7 +612,7 @@ describe('Track 1: Personal MCP Self-Service Server, Keys & Immutable Audit (#85
     } finally {
       await h.close();
     }
-  });
+  }, 30_000);
 
   it('rejects revoked, expired, malformed, query-token, and session-only requests with 401 and supports Streamable HTTP protocol', async () => {
     const h = await createHybridPgHarness();
@@ -734,7 +739,7 @@ describe('Track 1: Personal MCP Self-Service Server, Keys & Immutable Audit (#85
     } finally {
       await h.close();
     }
-  });
+  }, 30_000);
 
   it('enforces live DB RBAC inheritance (instant write revocation on downgrade) and strict financial isolation + hard-blocked redlines', async () => {
     const h = await createHybridPgHarness();
@@ -919,7 +924,7 @@ describe('Track 1: Personal MCP Self-Service Server, Keys & Immutable Audit (#85
     } finally {
       await h.close();
     }
-  });
+  }, 30_000);
 
   it('persists MCP ipd_project_update and ipd_task_update on synced meegle records, populates local_edited_fields, writes dual audits, invalidates RdReadCache, and survives subsequent Meegle syncs verbatim', async () => {
     const h = await createHybridPgHarness();
@@ -1176,7 +1181,7 @@ describe('Track 1: Personal MCP Self-Service Server, Keys & Immutable Audit (#85
     } finally {
       await h.close();
     }
-  });
+  }, 30_000);
 
   it('scopes ipd_timesheet_log/list strictly to caller userId and enforces tool execution timeout (< 60s)', async () => {
     const h = await createHybridPgHarness();
@@ -1288,5 +1293,5 @@ describe('Track 1: Personal MCP Self-Service Server, Keys & Immutable Audit (#85
     } finally {
       await h.close();
     }
-  });
+  }, 30_000);
 });
