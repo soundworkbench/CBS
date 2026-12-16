@@ -601,9 +601,12 @@ function RdWorkbenchView({
                   <GtmHubView
                     onToggleMobileNav={inInset ? undefined : handleToggleMobileNav}
                     apiClient={apiClient}
-                    activeSubTab={nav === 'biz-growth' ? ((growthTab ?? routeQuery.tab) as GrowthHubTab | undefined) : gtmSubTab}
+                    activeSubTab={
+                      nav === 'biz-growth'
+                        ? ((growthTab ?? routeQuery.tab) as GrowthHubTab | undefined)
+                        : ((growthTab ?? gtmSubTab) as GrowthHubTab | typeof gtmSubTab | undefined)
+                    }
                     navigationInSidebar={false}
-                    onSubTabChange={handleSelectGtmTab}
                     onGrowthTabChange={handleSelectGrowthTab}
                     productId={routeQuery.productId ?? null}
                     returnPath={routeQuery.from ?? null}

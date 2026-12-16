@@ -408,15 +408,34 @@ export function readInitialRoute(
           };
         }
       }
-      if (group === 'products' && tab) {
-        const rawProductId = rawParts.slice(1).join('/');
-        let decodedId = rawProductId;
-        try { decodedId = decodeURIComponent(rawProductId); } catch { /* keep raw */ }
+      if (group === 'products') {
+        if (tab) {
+          const rawProductId = rawParts.slice(1).join('/');
+          let decodedId = rawProductId;
+          try { decodedId = decodeURIComponent(rawProductId); } catch { /* keep raw */ }
+          return {
+            nav: 'biz-products',
+            projTab: 'list',
+            flowMode: 'l2',
+            productDetailId: decodedId,
+            ...(searchEntries ? { queryParams: searchEntries } : {}),
+          };
+        }
         return {
           nav: 'biz-products',
           projTab: 'list',
           flowMode: 'l2',
-          productDetailId: decodedId,
+          ...(searchEntries ? { queryParams: searchEntries } : {}),
+        };
+      }
+      if (group === 'growth') {
+        const mappedTab = tab ? (LEGACY_GTM_TO_GROWTH_TAB[tab] ?? tab) : undefined;
+        const growthTab = params.get('tab') ?? mappedTab;
+        return {
+          nav: 'biz-growth',
+          projTab: 'list',
+          flowMode: 'l2',
+          ...(growthTab ? { growthTab } : {}),
           ...(searchEntries ? { queryParams: searchEntries } : {}),
         };
       }
@@ -534,6 +553,8 @@ export function useWorkbenchRouter(initialNav: NavKey | undefined, closeSheet: (
   const [routeQuery, setRouteQuery] = useState<Record<string, string>>(
     () => initialRoute.queryParams ?? {},
   );
+  const routeQueryRef = useRef<Record<string, string>>(routeQuery);
+  routeQueryRef.current = routeQuery;
 
   const setNav = useCallback((nextNav: NavKey) => {
     if (nextNav === 'flow') nextNav = 'projects';
@@ -627,22 +648,40 @@ export function useWorkbenchRouter(initialNav: NavKey | undefined, closeSheet: (
 
   const handleSelectGrowthTab = useCallback(
     (tab: string) => {
+      setNavState('biz-growth');
+      setProjectDetailId(undefined);
+      setProductDetailId(undefined);
       setGrowthTab(tab);
       setRouteQuery((prev) => ({ ...prev, tab }));
-      if (typeof window !== 'undefined' && /^\/rd\/biz\/growth\/?$/i.test(window.location.pathname)) {
+      setMobileNavOpen(false);
+      closeSheet(true);
+      if (typeof window !== 'undefined') {
         try {
           const sp = new URLSearchParams(window.location.search);
+          const hashParams = splitHashAndQuery(window.location.hash).queryParams;
+          if (hashParams) {
+            for (const [k, v] of Object.entries(hashParams)) {
+              if (!sp.has(k)) sp.set(k, v);
+            }
+          }
+          for (const [k, v] of Object.entries(routeQueryRef.current)) {
+            if (v && !sp.has(k)) sp.set(k, v);
+          }
           sp.set('tab', tab);
-          const nextUrl = `/rd/biz/growth?${sp.toString()}`;
-          if (`${window.location.pathname}${window.location.search}` !== nextUrl) {
-            window.history.replaceState(window.history.state, '', nextUrl);
+          if (/^\/rd(?:\/|$)/i.test(window.location.pathname)) {
+            const nextUrl = `/rd/biz/growth?${sp.toString()}`;
+            if (`${window.location.pathname}${window.location.search}${window.location.hash}` !== nextUrl) {
+              window.history.replaceState(window.history.state, '', nextUrl);
+            }
+          } else {
+            updateLocationHash(`#biz-growth?${sp.toString()}`);
           }
         } catch {
           // ignore history restrictions
         }
       }
     },
-    [],
+    [closeSheet],
   );
 
   const navigatePath = useCallback(
@@ -830,12 +869,9 @@ export function useWorkbenchRouter(initialNav: NavKey | undefined, closeSheet: (
   }, [closeSheet]);
 
   const handleSelectGtmTab = useCallback((tab: GtmSubTab) => {
-    setNavState('gtm');
-    setGtmSubTab(tab);
-    setMobileNavOpen(false);
-    closeSheet(true);
-    updateLocationHash(`#gtm/${tab}`);
-  }, [closeSheet]);
+    const mapped = LEGACY_GTM_TO_GROWTH_TAB[tab] ?? 'launch';
+    handleSelectGrowthTab(mapped);
+  }, [handleSelectGrowthTab]);
 
   const handleShowParts = useCallback((view: PartDetailOrigin, sapCode?: string) => {
     const params = new URLSearchParams();

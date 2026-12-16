@@ -248,10 +248,12 @@ describe('Track 2B: product-cockpit (BizOverviewView & DataGapPanel)', () => {
       expect(screen.getByTestId('kpi-portfolio-revenue')).toBeTruthy();
     });
 
-    // Pure Chinese page title + CTAs
+    // Pure Chinese page title + canonical /rd/biz/* CTAs
     expect(screen.getByRole('heading', { level: 1, name: '总览' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: '产品' }));
-    expect(onNavigatePath).toHaveBeenCalledWith('/rd/products');
+    expect(onNavigatePath).toHaveBeenCalledWith('/rd/biz/products');
+    fireEvent.click(screen.getByRole('button', { name: '全部产品' }));
+    expect(onNavigatePath).toHaveBeenLastCalledWith('/rd/biz/products');
     fireEvent.click(screen.getByRole('button', { name: '增长' }));
     expect(onNavigateGrowth).toHaveBeenCalledTimes(1);
 

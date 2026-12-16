@@ -174,7 +174,7 @@ export function BizOverviewView({
   const goProduct = (prod: RdProductRecord) => {
     const id = prod.id ?? prod.product_code;
     if (onNavigateProduct) onNavigateProduct(id);
-    else onNavigatePath?.(`/rd/products/${encodeURIComponent(String(id))}`);
+    else onNavigatePath?.(`/rd/biz/products/${encodeURIComponent(String(id))}`);
   };
 
   const p = summary?.productPortfolio;
@@ -241,8 +241,8 @@ export function BizOverviewView({
         title="总览"
         actions={
           <div className="ck-a">
-            <Button variant="outline" size="sm" onClick={() => onNavigatePath?.('/rd/products')}>产品</Button>
-            <Button variant="outline" size="sm" onClick={() => (onNavigateGrowth ? onNavigateGrowth() : onNavigatePath?.('/rd/growth'))}>增长</Button>
+            <Button variant="outline" size="sm" onClick={() => onNavigatePath?.('/rd/biz/products')}>产品</Button>
+            <Button variant="outline" size="sm" onClick={() => (onNavigateGrowth ? onNavigateGrowth() : onNavigatePath?.('/rd/biz/growth'))}>增长</Button>
             <Button variant="default" size="sm" onClick={() => setDrawerOpen(true)} data-testid="rd-cockpit-open-gaps-btn">
               <Database size={14} aria-hidden />
               {openGaps > 0 ? `数据缺口清单 (${openGaps})` : '数据缺口清单'}
@@ -323,7 +323,7 @@ export function BizOverviewView({
                 <h2 className="ck-t">{canFin ? '产品组合与投资矩阵下钻' : '产品组合与交付清单'}</h2>
                 <div className="ck-m">点击任意产品直接进入产品主档详情与版本轨道</div>
               </div>
-              <Button variant="ghost" size="sm" onClick={() => onNavigatePath?.('/rd/products')}>全部产品<ArrowUpRight size={14} aria-hidden /></Button>
+              <Button variant="ghost" size="sm" onClick={() => onNavigatePath?.('/rd/biz/products')}>全部产品<ArrowUpRight size={14} aria-hidden /></Button>
             </div>
             <Table aria-label="产品组合下钻表">
               <TableHeader><TableRow>{[...PROD_COLS, canFin ? '实绩 / 质量态' : '质量态'].map((h) => <TableHead key={h} scope="col">{h}</TableHead>)}</TableRow></TableHeader>

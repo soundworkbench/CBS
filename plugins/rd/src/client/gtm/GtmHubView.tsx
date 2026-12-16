@@ -211,7 +211,10 @@ export const GtmHubView: React.FC<GtmHubViewProps> = ({
     if (controlledTab === undefined) {
       setInternalTab(tab);
     }
-    onGrowthTabChange?.(tab);
+    if (onGrowthTabChange) {
+      onGrowthTabChange(tab);
+      return;
+    }
     const legacy = GROWTH_TO_LEGACY_TAB[tab];
     if (legacy) {
       onSubTabChange?.(legacy);

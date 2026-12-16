@@ -564,6 +564,212 @@ describe('研发工作台搜索与导航', () => {
       window.history.replaceState(null, '', prevPath);
     }
   });
+
+  it('resolves shorthand /rd/products and /rd/growth defensively and routes BizOverviewView 产品/全部产品 CTAs to /rd/biz/products', async () => {
+    expect(readInitialRoute(undefined, { pathname: '/rd/products', hash: '' })).toMatchObject({
+      nav: 'biz-products',
+    });
+    expect(readInitialRoute(undefined, { pathname: '/rd/products/42', hash: '' })).toMatchObject({
+      nav: 'biz-products',
+      productDetailId: '42',
+    });
+    expect(
+      readInitialRoute(undefined, {
+        pathname: '/rd/growth',
+        search: '?tab=profitability&productId=42&from=%2Frd%2Fbiz%2Fproducts%2F42',
+        hash: '',
+      }),
+    ).toMatchObject({
+      nav: 'biz-growth',
+      growthTab: 'profitability',
+      queryParams: { tab: 'profitability', productId: '42', from: '/rd/biz/products/42' },
+    });
+
+    const prevPath = window.location.pathname + window.location.search + window.location.hash;
+    const host = document.body.appendChild(document.createElement('div'));
+    const root = createRoot(host);
+    hostContext.userId = '7';
+    hostContext.client = {
+      request: vi.fn(async (config: { url: string }) => {
+        if (config.url === 'auth:check') return { data: { data: { id: '7', roles: ['admin'] } } };
+        if (config.url.includes('accessProfileMe')) {
+          return { data: { data: { userId: '7', roles: ['admin'], ...computeWorkbenchCapabilities(['admin']) } } };
+        }
+        if (config.url.includes('bizOverviewSummary')) {
+          return {
+            data: {
+              data: {
+                financialsRestricted: false,
+                productPortfolio: { governedProductsTotal: 1, formalCount: 1, candidateCount: 0, authoritativeLinesCount: 1, authoritativeModelsCount: 1 },
+                deliveryHealth: { activeProjectsTotal: 1, explicitlyLinkedProjects: 1, unlinkedProjects: 0 },
+                qualityHealth: { openIpdIssues: 0, rmaFeedbacksCount: 0 },
+                dataMode: 'actual',
+                lineFinancials: [],
+              },
+            },
+          };
+        }
+        if (config.url.includes('dataGapRegistryList')) {
+          return { data: { data: { items: [], total: 0, summary: { connected: 0, pending_verify: 0, not_connected: 0 }, financialsRestricted: false } } };
+        }
+        if (config.url.includes('productCatalogList')) {
+          return { data: { data: { items: [], total: 0, productLines: [], ontologyAvailable: false, planningAvailable: false, unlinkedProjects: [], financialsRestricted: false } } };
+        }
+        if (config.url.includes('gtmFirstOrdersList')) {
+          return {
+            data: {
+              data: {
+                items: [],
+                total: 0,
+                funnel_counts: {
+                  target_customer: 0,
+                  validation_proto: 0,
+                  first_three_lighthouse: 0,
+                  scale_replication: 0,
+                },
+                existing_customer_ratio_pct: 0,
+                shelf_promotion_groups: [],
+              },
+            },
+          };
+        }
+        return { data: { data: { items: [], total: 0 } } };
+      }),
+    };
+
+    try {
+      for (const buttonLabel of ['产品', '全部产品'] as const) {
+        window.history.replaceState(null, '', '/rd/biz/overview');
+        await act(async () => root.render(<RdWorkbenchApp />));
+        await vi.waitFor(() => {
+          expect(host.querySelector('[data-testid="rd-biz-overview-view"]')).not.toBeNull();
+          expect(
+            [...host.querySelectorAll<HTMLButtonElement>('[data-testid="rd-biz-overview-view"] button')]
+              .find((b) => b.textContent?.trim() === buttonLabel),
+          ).toBeTruthy();
+        });
+        const cta = [...host.querySelectorAll<HTMLButtonElement>('[data-testid="rd-biz-overview-view"] button')]
+          .find((b) => b.textContent?.trim() === buttonLabel)!;
+        await act(async () => cta.click());
+        await vi.waitFor(() => {
+          expect(window.location.pathname).toBe('/rd/biz/products');
+          expect(host.querySelector('#csApp')?.getAttribute('data-nav-view')).toBe('biz-products');
+        });
+        await act(async () => root.render(<div />));
+      }
+    } finally {
+      act(() => root.unmount());
+      host.remove();
+      window.history.replaceState(null, '', prevPath);
+    }
+  });
+
+  it('keeps nav=biz-growth and preserves ?productId=&from= across all 6 Growth tabs without deadlocking on legacy gtm hash', async () => {
+    const prevPath = window.location.pathname + window.location.search + window.location.hash;
+    window.history.replaceState(
+      null,
+      '',
+      '/rd/biz/growth?tab=performance&productId=42&from=%2Frd%2Fbiz%2Fproducts%2F42',
+    );
+    const host = document.body.appendChild(document.createElement('div'));
+    const root = createRoot(host);
+    hostContext.userId = '7';
+    hostContext.client = {
+      request: vi.fn(async (config: { url: string }) => {
+        if (config.url === 'auth:check') return { data: { data: { id: '7', roles: ['admin'] } } };
+        if (config.url.includes('accessProfileMe')) {
+          return { data: { data: { userId: '7', roles: ['admin'], ...computeWorkbenchCapabilities(['admin']) } } };
+        }
+        if (config.url.includes('gtmSummary')) {
+          return {
+            data: {
+              data: {
+                financials_restricted: false,
+                launch_plans: { total: 0, active: 0, ready_for_ga: 0, launched: 0, avg_readiness_score: 0, total_blocking_items: 0 },
+                value_propositions: { total: 0, verified: 0, appeals_count: 0, ffab_count: 0, battlecard_count: 0 },
+                sales_kits: { total: 0, published: 0, in_review: 0, internal_faq_locked_count: 0 },
+                first_orders: { total: 0, lighthouse_won: 0, win_loss_reviews: 0, existing_customer_ratio_pct: 0, shelf_promotion_ready_groups: [] },
+              },
+            },
+          };
+        }
+        if (config.url.includes('growthSummary')) {
+          return {
+            data: {
+              data: {
+                financialsRestricted: false,
+                launchReadiness: { total: 0, active: 0, ready_for_ga: 0, launched: 0, avg_readiness_score: 0, total_blocking_items: 0 },
+                firstOrders: { total: 0, lighthouse_won: 0, win_loss_reviews: 0, existing_customer_ratio_pct: 0, shelf_promotion_ready_groups: [] },
+                plrReviews: [],
+                attributions: [],
+                simulations: [],
+                dataGaps: [],
+              },
+            },
+          };
+        }
+        if (config.url.includes('gtmFirstOrdersList')) {
+          return {
+            data: {
+              data: {
+                items: [],
+                total: 0,
+                funnel_counts: {
+                  target_customer: 0,
+                  validation_proto: 0,
+                  first_three_lighthouse: 0,
+                  scale_replication: 0,
+                },
+                existing_customer_ratio_pct: 0,
+                shelf_promotion_groups: [],
+              },
+            },
+          };
+        }
+        return { data: { data: { items: [], total: 0 } } };
+      }),
+    };
+
+    try {
+      await act(async () => root.render(<RdWorkbenchApp />));
+      await vi.waitFor(() => {
+        expect(host.querySelector('[data-gtm-hub-root="true"]')).not.toBeNull();
+      });
+
+      const sequence = [
+        { key: 'launch', label: '上市计划' },
+        { key: 'value-prop', label: '卖点与竞争' },
+        { key: 'sales-kit', label: '销售工具包' },
+        { key: 'first-orders', label: '样板与复盘' },
+        { key: 'performance', label: '产品表现' },
+        { key: 'profitability', label: '盈利分析' },
+      ] as const;
+
+      for (const step of sequence) {
+        const tabBtn = [...host.querySelectorAll<HTMLButtonElement>('[data-gtm-hub-root="true"] [role="tab"]')]
+          .find((el) => el.textContent?.includes(step.label))!;
+        expect(tabBtn, `tab ${step.label} should exist`).toBeTruthy();
+        await act(async () => {
+          tabBtn.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
+          tabBtn.click();
+        });
+        await vi.waitFor(() => {
+          expect(host.querySelector('[data-gtm-hub-root="true"]')?.getAttribute('data-growth-active-tab')).toBe(step.key);
+        });
+        expect(host.querySelector('#csApp')?.getAttribute('data-nav-view')).toBe('biz-growth');
+        expect(window.location.pathname).toBe('/rd/biz/growth');
+        expect(window.location.hash).toBe('');
+        const sp = new URLSearchParams(window.location.search);
+        expect(sp.get('tab')).toBe(step.key);
+        expect(sp.get('productId')).toBe('42');
+        expect(sp.get('from')).toBe('/rd/biz/products/42');
+      }
+    } finally {
+      act(() => root.unmount());
+      host.remove();
+      window.history.replaceState(null, '', prevPath);
+    }
+  });
 });
 
 describe('研发浮层堆叠', () => {
