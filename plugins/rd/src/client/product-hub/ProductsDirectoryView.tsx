@@ -585,6 +585,7 @@ export const ProductsDirectoryView: React.FC<ProductsDirectoryViewProps> = ({
       />
 
       <Tabs
+        className="rd-ph-tabs"
         value={viewMode}
         onValueChange={(next) => setViewMode(next as ProductsDirectoryViewMode)}
       >

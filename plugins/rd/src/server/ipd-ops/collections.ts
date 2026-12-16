@@ -226,6 +226,28 @@ export const rdIpdTasksCollection = defineCollection({
       uiSchema: { type: 'string', title: '最近同步时间', 'x-component': 'DatePicker' },
     },
     {
+      type: 'jsonb',
+      name: 'local_edited_fields',
+      allowNull: false,
+      defaultValue: [],
+      interface: 'json',
+      uiSchema: { type: 'array', title: '本地已编辑字段集合', 'x-component': 'Input.JSON' },
+    },
+    {
+      type: 'date',
+      name: 'local_edited_at',
+      allowNull: true,
+      interface: 'datetime',
+      uiSchema: { type: 'string', title: '最近本地编辑时间', 'x-component': 'DatePicker' },
+    },
+    {
+      type: 'string',
+      name: 'local_edited_by',
+      allowNull: true,
+      interface: 'input',
+      uiSchema: { type: 'string', title: '最近本地编辑人', 'x-component': 'Input' },
+    },
+    {
       type: 'integer',
       name: 'lock_version',
       allowNull: false,

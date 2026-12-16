@@ -134,11 +134,37 @@ export interface IpdProjectRecord {
   planningProductCode: string | null;
   lpdtRoleCode: string | null;
   stage: string;
-  status: 'open' | 'done';
+  status: 'open' | 'done' | 'archived';
+  isKeyProject?: boolean;
   plannedReleaseDate: string | null;
+  pvtDate?: string | null;
   lockVersion: number;
+  localEditedFields?: string[];
+  localEditedAt?: string | null;
+  localEditedBy?: string | null;
   createdAt?: string;
   updatedAt?: string;
+}
+
+export interface UpdateIpdProjectInput {
+  projectId: string;
+  expectedLockVersion: number;
+  name?: string;
+  stage?: string;
+  status?: 'open' | 'done' | 'archived';
+  lineName?: string;
+  plannedReleaseDate?: string | null;
+  pvtDate?: string | null;
+  lpdtRoleCode?: string | null;
+  isKeyProject?: boolean;
+  grade?: IpdProjectGrade;
+  planningProductCode?: string | null;
+}
+
+export interface UpdateIpdProjectResult {
+  project: IpdProjectRecord;
+  auditLog: IpdNodeAuditLog;
+  changedFields: string[];
 }
 
 export interface IpdWorkflowNodeRecord {

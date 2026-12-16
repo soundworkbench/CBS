@@ -45,7 +45,7 @@
 .sw-rd-root .rd-timesheet .cs-card-header, .sw-rd-root .rd-timesheet .cs-card-body { padding: 1rem; }
 .sw-rd-root .rd-timesheet label, .sw-rd-root .rd-timesheet .cs-select-trigger { display: block; min-width: 0; }
 .sw-rd-root .rd-timesheet input:not([type=checkbox]), .sw-rd-root .rd-timesheet .cs-select-trigger { width: 100%; padding: 0.45rem; }
-.sw-rd-root .rd-timesheet .sw-table-toolbar [data-slot="input"] { width: min(100%, 16rem); flex: 0 1 16rem; padding: 0 0.75rem; }
+.sw-rd-root .rd-timesheet .sw-table-toolbar [data-slot="input"] { width: min(100%, 18.5rem); flex: 0 1 18.5rem; padding: 0 0.75rem; }
 .sw-rd-root .rd-timesheet button:enabled { cursor: pointer; }
 .sw-rd-root .rd-timesheet button[aria-selected=true] { background: var(--accent); color: var(--primary); }
 .sw-rd-root .rd-timesheet table { width: 100%; border-collapse: collapse; }

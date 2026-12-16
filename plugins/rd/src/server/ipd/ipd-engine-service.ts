@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { Database } from '@nocobase/database';
 import {
   CreateNativeProjectInputSchema,
+  UpdateIpdProjectInputSchema,
   UpdateWorkflowNodeInputSchema,
   type CreateNativeProjectInput,
   type IpdActor,
@@ -10,8 +11,10 @@ import {
   type IpdProjectGrade,
   type IpdProjectRecord,
   type IpdWorkflowNodeRecord,
+  type UpdateIpdProjectInput,
   type UpdateWorkflowNodeInput,
 } from '../../shared/ipd/index';
+import { mergeLocalEditedFields } from '../../shared/local-edit-fields';
 import {
   IpdServiceError,
   assertZeroPiiPayload,
@@ -381,6 +384,219 @@ export async function createNativeProject(
       tailoredOutNodeCount,
       checklistItemCount: checklistPayloads.length,
       auditLog: mapAuditRow(toPlainRow(createdAudit)),
+    };
+  });
+}
+
+export interface UpdateIpdProjectResult {
+  project: IpdProjectRecord;
+  auditLog: IpdNodeAuditLog;
+  changedFields: string[];
+}
+
+/**
+ * Updates core project metadata on BOTH native and Feishu-synced (`meegle`) projects
+ * with strict Zod allowlist, Zero-PII check, row-level LOCK.UPDATE + optimistic CAS
+ * (`expectedLockVersion`), immutable audit logging in the same transaction, and
+ * `local_edited_fields` tracking + `raw_json` mirroring for synced projects so
+ * inbound Meegle syncs preserve every locally edited column.
+ */
+export async function updateIpdProject(
+  db: Database,
+  rawInput: UpdateIpdProjectInput,
+  actor: IpdActor,
+  nowMs = Date.now(),
+): Promise<UpdateIpdProjectResult> {
+  const parsed = UpdateIpdProjectInputSchema.safeParse(rawInput);
+  if (!parsed.success) {
+    throw new IpdServiceError(
+      'INVALID_INPUT',
+      400,
+      `更新研发项目参数校验失败：${parsed.error.issues[0]?.message ?? '格式错误'}`,
+      { issues: parsed.error.issues },
+    );
+  }
+  const input = parsed.data;
+  const actorUserId = typeof actor.userId === 'string' ? actor.userId.trim() : '';
+  if (!actorUserId) {
+    throw new IpdServiceError(
+      'ACTOR_UNAUTHENTICATED',
+      403,
+      '更新研发项目需要有效的已认证内部用户标识（userId 不可为空）',
+    );
+  }
+
+  assertZeroPiiPayload(
+    {
+      name: input.name,
+      stage: input.stage,
+      lineName: input.lineName,
+      lpdtRoleCode: input.lpdtRoleCode,
+      planningProductCode: input.planningProductCode,
+    },
+    '研发项目更新内容',
+  );
+
+  return runInTransaction(db, async (transaction) => {
+    const txOpts = { transaction };
+    const lockOpts = buildLockTxOpts(transaction);
+    const projCol = requireCollection(db, 'rd_projects');
+    const auditCol = requireCollection(db, 'rd_node_audit_logs');
+
+    const projRow = await projCol.model.findOne({
+      where: { work_item_id: input.projectId },
+      ...lockOpts,
+    });
+    if (!projRow) {
+      throw new IpdServiceError('PROJECT_NOT_FOUND', 404, `未找到研发项目 ${input.projectId}`, {
+        projectId: input.projectId,
+      });
+    }
+    const existing = toPlainRow(projRow);
+
+    const currentLockVersion = Number(existing.lock_version ?? 1);
+    if (currentLockVersion !== input.expectedLockVersion) {
+      throw new IpdServiceError(
+        'VERSION_CONFLICT',
+        409,
+        `项目 ${input.projectId} 已被其他成员更新（期望 v${input.expectedLockVersion}，当前 v${currentLockVersion}），请刷新后重试`,
+        {
+          projectId: input.projectId,
+          expectedLockVersion: input.expectedLockVersion,
+          actualLockVersion: currentLockVersion,
+        },
+      );
+    }
+
+    const patch: Record<string, unknown> = {};
+    const beforeSnapshot: Record<string, unknown> = {};
+    const afterSnapshot: Record<string, unknown> = {};
+    const changedFields: string[] = [];
+
+    const applyField = (col: string, nextVal: unknown, currentVal: unknown) => {
+      if (nextVal === undefined) return;
+      const curNorm = currentVal === undefined ? null : currentVal;
+      if (nextVal === curNorm) return;
+      patch[col] = nextVal;
+      beforeSnapshot[col] = curNorm;
+      afterSnapshot[col] = nextVal;
+      changedFields.push(col);
+    };
+
+    applyField('name', input.name, existing.name ?? '');
+    applyField('stage', input.stage, existing.stage ?? '');
+    applyField('status', input.status, existing.status ?? 'open');
+    applyField('line_name', input.lineName, existing.line_name ?? '');
+    applyField(
+      'planned_release_date',
+      input.plannedReleaseDate,
+      existing.planned_release_date ?? null,
+    );
+    applyField('pvt_date', input.pvtDate, existing.pvt_date ?? null);
+    applyField('lpdt_role_code', input.lpdtRoleCode, existing.lpdt_role_code ?? null);
+    applyField('is_key_project', input.isKeyProject, Boolean(existing.is_key_project));
+    applyField('grade', input.grade, existing.grade ?? 'A');
+    applyField(
+      'planning_product_code',
+      input.planningProductCode,
+      existing.planning_product_code ?? null,
+    );
+
+    if (changedFields.length === 0) {
+      throw new IpdServiceError('NO_CHANGES', 400, '未检测到任何字段变更');
+    }
+
+    const isSynced = String(existing.source ?? 'meegle') !== 'native' && existing.data_source !== 'native';
+    const nowDate = new Date(nowMs);
+    if (isSynced) {
+      patch.local_edited_fields = mergeLocalEditedFields(existing.local_edited_fields, changedFields);
+      patch.local_edited_at = nowDate;
+      patch.local_edited_by = actorUserId;
+    }
+
+    // Mirror edited metadata into raw_json.project & raw_json.roadmap so snapshot projection stays 100% consistent
+    const rawJson = parseJsonObject<Record<string, any>>(existing.raw_json) ?? {};
+    let rawJsonTouched = false;
+    const nextRawJson: Record<string, any> = { ...rawJson };
+    if (rawJson.project && typeof rawJson.project === 'object') {
+      const nextProj = { ...rawJson.project };
+      if ('name' in patch) nextProj.n = patch.name;
+      if ('stage' in patch) nextProj.st = patch.stage;
+      if ('status' in patch) nextProj.fin = patch.status === 'done' || patch.status === 'archived' ? 1 : 0;
+      if ('line_name' in patch) nextProj.ln = patch.line_name;
+      if ('is_key_project' in patch) nextProj.lv = patch.is_key_project ? '公司级' : '产品线级';
+      if ('planned_release_date' in patch) nextProj.rel = patch.planned_release_date;
+      nextRawJson.project = nextProj;
+      rawJsonTouched = true;
+    }
+    if (rawJson.roadmap && typeof rawJson.roadmap === 'object') {
+      const nextRm = { ...rawJson.roadmap };
+      if ('name' in patch) nextRm.n = patch.name;
+      if ('stage' in patch) nextRm.st = patch.stage;
+      if ('line_name' in patch) nextRm.ln = patch.line_name;
+      if ('is_key_project' in patch) nextRm.lv = patch.is_key_project ? '公司级' : '产品线级';
+      if ('planned_release_date' in patch) nextRm.rel = patch.planned_release_date;
+      if ('pvt_date' in patch) nextRm.pvt = patch.pvt_date;
+      if ('lpdt_role_code' in patch) nextRm.owner = patch.lpdt_role_code ?? undefined;
+      nextRawJson.roadmap = nextRm;
+      rawJsonTouched = true;
+    }
+    if (rawJsonTouched) {
+      patch.raw_json = nextRawJson;
+    }
+
+    const nextLockVersion = currentLockVersion + 1;
+    patch.lock_version = nextLockVersion;
+
+    const updateRes = await projCol.model.update(patch, {
+      where: {
+        work_item_id: input.projectId,
+        lock_version: currentLockVersion,
+      },
+      ...txOpts,
+    });
+    const affected = Array.isArray(updateRes) ? Number(updateRes[0] ?? 0) : Number(updateRes ?? 0);
+    if (affected !== 1) {
+      throw new IpdServiceError(
+        'VERSION_CONFLICT',
+        409,
+        `项目 ${input.projectId} 已被其他会话并发更新，请刷新后重试`,
+        {
+          projectId: input.projectId,
+          expectedLockVersion: input.expectedLockVersion,
+        },
+      );
+    }
+
+    const createdAudit = await auditCol.model.create(
+      {
+        project_work_item_id: input.projectId,
+        node_key: '__project__',
+        action: 'project_updated',
+        actor_user_id: actorUserId,
+        actor_role: actor.role,
+        source_channel: 'workbench',
+        before_json: { ...beforeSnapshot, lock_version: currentLockVersion },
+        after_json: {
+          ...afterSnapshot,
+          lock_version: nextLockVersion,
+          changedFields,
+          ...(isSynced ? { localEditedFields: patch.local_edited_fields } : {}),
+        },
+        idempotency_key: null,
+      },
+      txOpts,
+    );
+
+    const refreshed = await projCol.model.findOne({
+      where: { work_item_id: input.projectId },
+      ...txOpts,
+    });
+
+    return {
+      project: mapProjectRow(refreshed ? toPlainRow(refreshed) : { ...existing, ...patch }),
+      auditLog: mapAuditRow(toPlainRow(createdAudit)),
+      changedFields,
     };
   });
 }
