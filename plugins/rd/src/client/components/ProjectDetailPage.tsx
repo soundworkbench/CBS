@@ -1,10 +1,11 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import projectDetailCss from '../styles/project-detail.css?raw';
 import type { APIClientLike } from '@nocobase/client';
-import { Button } from '@soundworkbench/workbench-kit/patterns';
+import { Button, StatusPill } from '@soundworkbench/workbench-kit/patterns';
 import {
   AlertCircle,
   AlertTriangle,
+  ArrowRight,
   AtSign,
   Calendar,
   Check,
@@ -14,12 +15,15 @@ import {
   ChevronRight,
   Clock,
   Layers,
+  Link2,
   Lock,
   Plus,
   Send,
   ShieldCheck,
+  Sparkles,
 } from 'lucide-react';
 import type { RdProject, RdSnapshotResponse, WorkflowNode } from '../../shared/types';
+import type { RdProductRecord } from '../../shared/product-workbench/types';
 import {
   evaluateIpdTr,
   fetchIpdProjectDetail,
@@ -39,22 +43,33 @@ import { deferPanel } from '../deferPanel';
 import {
   buildStageChecklist,
   buildStageSteps,
+  fetchProjectProductLinks,
   mapNodeToDetailStageKey,
+  PRODUCT_LINK_ROLE_LABELS,
+  PRODUCT_VERSION_TRACK_LABELS,
   PROJECT_DETAIL_STAGES,
   PROJECT_DETAIL_TABS,
   resolveCurrentStageIndex,
+  resolveProjectDetailTab,
   type ProjectDetailStageKey,
+  type ProjectDetailTabAlias,
   type ProjectDetailTabKey,
+  type ResolvedProjectProductLink,
   type StageChecklistItem,
 } from './projectDetailModel';
 import { ProjectDetailNodeSheet } from './ProjectDetailNodeSheet';
 
 const AiPrereviewPanel = deferPanel(() => import('../ai-prereview/index').then(m => m.AiPrereviewPanel));
+const TrGatePanel = deferPanel(() => import('../ipd/index').then((m) => m.TrGatePanel));
+const RequirementsView = deferPanel(() => import('../ipd-ops/ipdWave2bBundle').then((m) => m.RequirementsView));
 const TasksWbsView = deferPanel(() => import('../ipd-ops/index').then((m) => m.TasksWbsView));
+const RisksView = deferPanel(() => import('../ipd-ops/ipdWave2bBundle').then((m) => m.RisksView));
 const UnifiedIssuesView = deferPanel(() => import('../ipd-ops/index').then((m) => m.UnifiedIssuesView));
 const TimesheetView = deferPanel(() => import('../ipd-ops/index').then((m) => m.TimesheetView));
-const PlmCrossLinkCard = deferPanel(() => import('../plm/PlmCrossLinkCard').then((m) => m.PlmCrossLinkCard));
 const PlmTrReadinessCard = deferPanel(() => import('../plm/PlmTrReadinessCard').then((m) => m.PlmTrReadinessCard));
+const ProjectBomWorkspace = deferPanel(() =>
+  import('../engineering-ext/engineeringExtBundle').then((m) => m.ProjectBomWorkspace),
+);
 
 export interface ProjectDetailPageProps {
   projectId: string;
@@ -62,7 +77,7 @@ export interface ProjectDetailPageProps {
   apiClient: APIClientLike | null;
   currentUser: WorkbenchCurrentUser | null;
   canWrite?: boolean;
-  initialTab?: ProjectDetailTabKey;
+  initialTab?: ProjectDetailTabAlias;
   initialNodeKey?: string;
   initialAi?: boolean;
   onBack: () => void;
@@ -97,13 +112,25 @@ export function ProjectDetailPage(props: ProjectDetailPageProps) {
   return <ProjectDetail key={props.projectId} {...props} />;
 }
 
+function readTabQueryFromWindow(): string | null {
+  if (typeof window === 'undefined') return null;
+  const searchTab = new URLSearchParams(window.location.search).get('tab');
+  if (searchTab) return searchTab;
+  const hashQuery = window.location.hash.split('?')[1];
+  if (hashQuery) {
+    const hashTab = new URLSearchParams(hashQuery).get('tab');
+    if (hashTab) return hashTab;
+  }
+  return null;
+}
+
 function ProjectDetail({
   projectId,
   snapshot,
   apiClient,
   currentUser,
   canWrite = false,
-  initialTab = 'review',
+  initialTab,
   initialNodeKey,
   initialAi = false,
   onBack,
@@ -141,7 +168,17 @@ function ProjectDetail({
   }, [initialNodeKey, workflowNodes, currentStageIndex]);
 
   const [selectedStageKey, setSelectedStageKey] = useState<ProjectDetailStageKey>(resolveInitialStageKey);
-  const [activeTab, setActiveTab] = useState<ProjectDetailTabKey>(initialTab);
+  const [activeTab, setActiveTab] = useState<ProjectDetailTabKey>(() => {
+    if (initialTab) return resolveProjectDetailTab(initialTab, 'overview');
+    const urlTab = readTabQueryFromWindow();
+    if (urlTab) return resolveProjectDetailTab(urlTab, 'overview');
+    if (initialAi || initialNodeKey) return 'reviews';
+    return 'overview';
+  });
+  const [showAiPrereview, setShowAiPrereview] = useState<boolean>(initialAi);
+  const [linkedProducts, setLinkedProducts] = useState<ResolvedProjectProductLink[]>([]);
+  const [catalogProducts, setCatalogProducts] = useState<RdProductRecord[]>([]);
+  const [linkedProductsLoading, setLinkedProductsLoading] = useState<boolean>(true);
   const [ipdDetail, setIpdDetail] = useState<IpdProjectDetailResponse | null>(null);
   const [trVerdict, setTrVerdict] = useState<IpdTrGateVerdict | null>(null);
   const [criticalOpenCount, setCriticalOpenCount] = useState<number | null>();
@@ -165,7 +202,30 @@ function ProjectDetail({
     setSelectedNodeKey(initialNodeKey ?? null);
     setSheetOpen(Boolean(initialNodeKey));
     setGateKey(initialNodeKey);
-  }, [projectId, resolveInitialStageKey, initialNodeKey]);
+    setShowAiPrereview(initialAi);
+  }, [projectId, resolveInitialStageKey, initialNodeKey, initialAi]);
+
+  const loadLinkedProducts = useCallback(
+    async (signal?: AbortSignal) => {
+      if (!project) return;
+      setLinkedProductsLoading(true);
+      try {
+        const res = await fetchProjectProductLinks(project.id, apiClient, signal);
+        if (!signal?.aborted) {
+          setLinkedProducts(res.links);
+          setCatalogProducts(res.catalogProducts);
+        }
+      } catch {
+        if (!signal?.aborted) {
+          setLinkedProducts([]);
+          setCatalogProducts([]);
+        }
+      } finally {
+        if (!signal?.aborted) setLinkedProductsLoading(false);
+      }
+    },
+    [apiClient, project],
+  );
 
   const loadProjectDetailData = useCallback(
     async (signal?: AbortSignal) => {
@@ -206,8 +266,9 @@ function ProjectDetail({
   useEffect(() => {
     const ctrl = new AbortController();
     void loadProjectDetailData(ctrl.signal);
+    void loadLinkedProducts(ctrl.signal);
     return () => ctrl.abort();
-  }, [loadProjectDetailData]);
+  }, [loadProjectDetailData, loadLinkedProducts]);
 
   const activeStageMeta = useMemo(
     () =>
@@ -485,7 +546,7 @@ function ProjectDetail({
               size="sm"
               className="rd-pd-press"
               data-project-create-task="true"
-              onClick={() => { setActiveTab('wbs'); setCreateRequest(n => n + 1); }}
+              onClick={() => { setActiveTab('tasks'); setCreateRequest(n => n + 1); }}
             >
               <Plus size={14} aria-hidden="true" />
               <span>新建任务</span>
@@ -599,7 +660,7 @@ function ProjectDetail({
         </div>
       </div>
 
-      {/* 5 Project-Specific Tabs with Sliding Indicator */}
+      {/* 8 Project-Specific Tabs with Sliding Indicator */}
       <div
         className="rd-pd-tabs-bar"
         role="tablist"
@@ -616,7 +677,7 @@ function ProjectDetail({
               aria-selected={selected}
               data-project-tab={tab.key}
               className="rd-pd-tab-btn"
-              onClick={() => { setActiveTab(tab.key); if (tab.key !== 'wbs') setCreateRequest(0); }}
+              onClick={() => { setActiveTab(tab.key); if (tab.key !== 'tasks') setCreateRequest(0); }}
             >
               {tab.label}
             </button>
@@ -636,13 +697,355 @@ function ProjectDetail({
 
       {/* Tab Content Area */}
       <div className="rd-pd-panel" key={activeTab} role="tabpanel" aria-label={PROJECT_DETAIL_TABS.find((t) => t.key === activeTab)?.label}>
-        {activeTab === 'review' && initialAi && (
-          <div className="rd-pd-subview-pad">
-            <AiPrereviewPanel lockedProjectId={project.id} readOnly={isReadOnly} apiClient={apiClient} onToast={onToast} />
+        {activeTab === 'overview' && (
+          <div data-project-subview="overview">
+            {/* Explicit Linked Products & Target Versions Card */}
+            <div className="rd-pd-subview-pad" style={{ paddingBottom: 0 }}>
+              <div
+                data-project-linked-products="true"
+                style={{
+                  background: 'var(--card)',
+                  border: '1px solid var(--border)',
+                  borderRadius: 'var(--radius-lg, 10px)',
+                  padding: '14px 18px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 10,
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
+                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                    <Link2 size={15} aria-hidden="true" />
+                    <h2 className="rd-pd-section-title" style={{ margin: 0 }}>
+                      关联产品与目标版本
+                    </h2>
+                    {!linkedProductsLoading && linkedProducts.length === 0 && (
+                      <span data-unlinked-product-badge="true">
+                        <StatusPill tone="warn">未显式关联产品</StatusPill>
+                      </span>
+                    )}
+                    {!linkedProductsLoading && linkedProducts.length > 0 && (
+                      <StatusPill tone="ok">已显式关联 {linkedProducts.length} 项</StatusPill>
+                    )}
+                  </div>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    data-overview-goto-bom="true"
+                    onClick={() => setActiveTab('bom')}
+                  >
+                    <span>{linkedProducts.length > 0 ? '查看项目 BOM' : '前往 BOM 绑定'}</span>
+                    <ArrowRight size={13} aria-hidden="true" />
+                  </Button>
+                </div>
+
+                {linkedProductsLoading ? (
+                  <div className="rd-pd-section-sub" role="status">
+                    正在核对产品-项目显式绑定台账…
+                  </div>
+                ) : linkedProducts.length === 0 ? (
+                  <div className="rd-pd-section-sub">
+                    当前项目尚未在显式绑定台账中关联受控产品与目标版本（系统不按项目名称或编码自动猜测）。
+                  </div>
+                ) : (
+                  <div
+                    style={{
+                      display: 'grid',
+                      gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))',
+                      gap: 10,
+                    }}
+                  >
+                    {linkedProducts.map((entry) => (
+                      <div
+                        key={entry.link.id}
+                        data-linked-product-card={entry.product.product_code}
+                        style={{
+                          padding: '10px 12px',
+                          borderRadius: 'var(--radius-md, 8px)',
+                          border: '1px solid var(--border)',
+                          background: 'var(--background)',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: 6,
+                        }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+                          <strong style={{ fontSize: 13.5, color: 'var(--foreground)' }}>
+                            {entry.product.display_name}
+                          </strong>
+                          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                            {entry.link.is_primary && <StatusPill tone="info">主交付</StatusPill>}
+                            <StatusPill tone="quiet">
+                              {PRODUCT_LINK_ROLE_LABELS[entry.link.link_role] ?? entry.link.link_role}
+                            </StatusPill>
+                          </div>
+                        </div>
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 10px', fontSize: 12, color: 'var(--muted-foreground)' }}>
+                          <span className="font-mono">{entry.product.product_code}</span>
+                          {entry.targetVersion ? (
+                            <>
+                              <span data-linked-version={entry.targetVersion.version_code}>
+                                目标版本：{entry.targetVersion.version_code}（
+                                {PRODUCT_VERSION_TRACK_LABELS[entry.targetVersion.version_track] ??
+                                  entry.targetVersion.version_track}
+                                ）
+                              </span>
+                              {entry.targetVersion.bom_key && (
+                                <span className="font-mono">
+                                  BOM：{entry.targetVersion.bom_key}
+                                  {entry.targetVersion.bom_plant ? ` / ${entry.targetVersion.bom_plant}` : ''}
+                                </span>
+                              )}
+                            </>
+                          ) : (
+                            <span>目标版本：待绑定</span>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Stage Progress Steps + Readiness & KPI Overview */}
+            <div className="rd-pd-cockpit">
+              <div className="rd-pd-flow-col">
+                {stageSteps.length === 0 ? (
+                  <div className="rd-pd-empty">
+                    当前「{activeStageMeta.label}」阶段暂无流程节点记录。
+                  </div>
+                ) : (
+                  <div className="rd-pd-steps">
+                    {stageSteps.map((step, idx) => {
+                      const unwrapped = step.nodes.length === 1 || stageSteps.length === 1;
+                      const expanded = unwrapped || isStepExpanded(step.id, step.state, idx, hasActiveStep);
+                      const taskRows = (
+                        <div className={`rd-pd-task-list${unwrapped ? ' rd-pd-task-list--unwrapped' : ''}`}>
+                          {step.nodes.map((node) => {
+                            const ownerText = node.ow[0] || node.rl || '待分配';
+                            const statusText = renderNodeStatusText(node);
+                            return (
+                              <button
+                                key={node.k}
+                                type="button"
+                                className="rd-pd-task-row"
+                                data-task-node={node.k}
+                                tabIndex={expanded ? 0 : -1}
+                                onClick={() => { setSelectedNodeKey(node.k); setSheetOpen(true); }}
+                              >
+                                {renderNodeStatusIcon(node)}
+                                <span className="rd-pd-task-name">{node.n}</span>
+                                <span className="rd-pd-owner">{ownerText}</span>
+                                <span className="rd-pd-due">{node.ef || '待排期'}</span>
+                                <span className="rd-pd-status-text" data-tone={statusText.tone}>
+                                  {statusText.label}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      );
+                      return (
+                        <div
+                          key={step.id}
+                          className="rd-pd-step"
+                          data-step-id={step.id}
+                          data-step-state={step.state}
+                        >
+                          <div className="rd-pd-step-rail" aria-hidden="true">
+                            <span className="rd-pd-step-badge">
+                              {step.state === 'done' ? <Check size={12} strokeWidth={2.5} /> : step.order}
+                            </span>
+                            {idx < stageSteps.length - 1 && <span className="rd-pd-step-line" />}
+                          </div>
+
+                          <div className="rd-pd-step-card">
+                            {unwrapped ? (
+                              taskRows
+                            ) : (
+                              <>
+                                <button
+                                  type="button"
+                                  className="rd-pd-step-header"
+                                  aria-expanded={expanded}
+                                  data-step-toggle={step.id}
+                                  onClick={() => handleToggleStep(step.id, expanded)}
+                                >
+                                  <span className="rd-pd-step-header-left">
+                                    {expanded ? (
+                                      <ChevronDown size={15} aria-hidden="true" />
+                                    ) : (
+                                      <ChevronRight size={15} aria-hidden="true" />
+                                    )}
+                                    <span className="rd-pd-step-title">{step.title}</span>
+                                  </span>
+                                  <span className="rd-pd-step-summary">
+                                    已完成 {step.doneCount}/{step.totalCount}
+                                  </span>
+                                </button>
+
+                                <div className="rd-pd-collapse" aria-hidden={!expanded} data-expanded={expanded ? 'true' : 'false'}>
+                                  <div className="rd-pd-collapse-inner">
+                                    {taskRows}
+                                  </div>
+                                </div>
+                              </>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              <aside className="rd-pd-checklist-col" aria-label={`${activeStageMeta.shortLabel} 概览摘要`}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                  <h2 className="rd-pd-section-title">
+                    {activeStageMeta.shortLabel} 阶段准备度
+                  </h2>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    data-overview-goto-reviews="true"
+                    onClick={() => setActiveTab('reviews')}
+                  >
+                    <span>进入评审</span>
+                    <ArrowRight size={13} aria-hidden="true" />
+                  </Button>
+                </div>
+
+                {checklist.totalCount === 0 ? (
+                  <div className="rd-pd-empty">当前阶段暂无评审清单项</div>
+                ) : (
+                  <div className="rd-pd-gauge-card" data-overview-readiness-gauge="true">
+                    <svg className="rd-pd-gauge-svg" viewBox="0 0 56 56" aria-hidden="true">
+                      <circle className="rd-pd-gauge-track" cx="28" cy="28" r={GAUGE_RADIUS} />
+                      <circle
+                        className="rd-pd-gauge-fill"
+                        cx="28"
+                        cy="28"
+                        r={GAUGE_RADIUS}
+                        strokeDasharray={GAUGE_CIRCUMFERENCE}
+                        strokeDashoffset={strokeOffset}
+                        data-complete={checklist.allPassed ? 'true' : 'false'}
+                        data-blocked={checklist.vetoBlockedCount > 0 ? 'true' : 'false'}
+                      />
+                    </svg>
+                    <div className="rd-pd-gauge-text">
+                      <span className="rd-pd-gauge-ratio">
+                        {Math.round(progressRatio * 100)}% 准备度
+                      </span>
+                      <span
+                        className="rd-pd-verdict"
+                        data-state={
+                          checklist.vetoBlockedCount > 0
+                            ? 'blocked'
+                            : checklist.allPassed
+                              ? 'ready'
+                              : 'pending'
+                        }
+                      >
+                        {checklist.vetoBlockedCount > 0
+                          ? `存在 ${checklist.vetoBlockedCount} 项一票否决未通过`
+                          : checklist.allPassed
+                            ? '全部准出项已通过'
+                            : `还差 ${checklist.totalCount - checklist.passedCount} 项交付件待确认`}
+                      </span>
+                    </div>
+                  </div>
+                )}
+
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                  <div className="rd-pd-kpi" data-overview-kpi="critical-defects">
+                    <span className="rd-pd-kpi-label">未结严重缺陷</span>
+                    <span className="rd-pd-kpi-value" data-danger={(criticalOpenCount ?? 0) > 0 ? 'true' : 'false'}>
+                      {criticalOpenCount ?? '—'}
+                    </span>
+                  </div>
+                  <div className="rd-pd-kpi" data-overview-kpi="total-hours">
+                    <span className="rd-pd-kpi-label">{hoursScope === 'self' ? '本人累计工时' : '累计工时'}</span>
+                    <span className="rd-pd-kpi-value">
+                      {totalHours == null ? '—' : `${totalHours} h`}
+                    </span>
+                  </div>
+                </div>
+              </aside>
+            </div>
           </div>
         )}
-        {activeTab === 'review' && (
-          <div className="rd-pd-cockpit">
+
+        {activeTab === 'requirements' && (
+          <div className="rd-pd-subview-pad" data-project-subview="requirements">
+            <RequirementsView
+              readOnly={isReadOnly}
+              projectId={project.id}
+              projectOptions={singleProjectOption}
+            />
+          </div>
+        )}
+
+        {activeTab === 'tasks' && (
+          <div className="rd-pd-subview-pad" data-project-subview="tasks">
+            {!isNative && (
+              <div className="rd-pd-readonly-box" style={{ marginBottom: 14 }}>
+                <Lock size={14} aria-hidden="true" style={{ flexShrink: 0, marginTop: 2 }} />
+                <span>飞书存量只读项目：WBS 任务视图按当前项目自动过滤。</span>
+              </div>
+            )}
+            <TasksWbsView
+              readOnly={isReadOnly}
+              createRequest={createRequest}
+              projectId={project.id}
+              currentUserId={currentUser?.id}
+              projectOptions={singleProjectOption}
+            />
+          </div>
+        )}
+
+        {activeTab === 'risks' && (
+          <div className="rd-pd-subview-pad" data-project-subview="risks">
+            <RisksView
+              readOnly={isReadOnly}
+              projectId={project.id}
+              projectOptions={singleProjectOption}
+            />
+          </div>
+        )}
+
+        {activeTab === 'issues' && (
+          <div className="rd-pd-subview-pad" data-project-subview="issues">
+            <UnifiedIssuesView
+              readOnly={isReadOnly}
+              projectId={project.id}
+              projectOptions={singleProjectOption}
+            />
+          </div>
+        )}
+
+        {activeTab === 'reviews' && (
+          <div data-project-subview="reviews">
+            <div className="rd-pd-subview-pad" style={{ paddingBottom: 0, display: 'flex', justifyContent: 'flex-end' }}>
+              <Button
+                size="sm"
+                variant={showAiPrereview ? 'secondary' : 'outline'}
+                data-toggle-ai-prereview="true"
+                aria-pressed={showAiPrereview}
+                onClick={() => setShowAiPrereview((prev) => !prev)}
+              >
+                <Sparkles size={14} aria-hidden="true" />
+                <span>{showAiPrereview ? '收起 AI 预审' : '展开 AI 预审'}</span>
+              </Button>
+            </div>
+
+            {showAiPrereview && (
+              <div className="rd-pd-subview-pad" style={{ paddingBottom: 0 }}>
+                <AiPrereviewPanel lockedProjectId={project.id} readOnly={isReadOnly} apiClient={apiClient} onToast={onToast} />
+              </div>
+            )}
+
+            <div className="rd-pd-cockpit">
             {/* Left Column: Vertical Sequential Flow */}
             <div className="rd-pd-flow-col">
               {stageSteps.length === 0 ? (
@@ -864,62 +1267,38 @@ function ProjectDetail({
               )}
             </aside>
           </div>
-        )}
 
-        {activeTab === 'wbs' && (
-          <div className="rd-pd-subview-pad" data-project-subview="wbs">
-            {!isNative && (
-              <div className="rd-pd-readonly-box" style={{ marginBottom: 14 }}>
-                <Lock size={14} aria-hidden="true" style={{ flexShrink: 0, marginTop: 2 }} />
-                <span>飞书存量只读项目：WBS 任务视图按当前项目自动过滤。</span>
+          <div className="rd-pd-subview-pad" style={{ paddingTop: 0, display: 'flex', flexDirection: 'column', gap: 16 }}>
+            <PlmTrReadinessCard
+              readOnly={isReadOnly}
+              projectId={project.id}
+              material={linkedPartCode}
+              onJumpPlm={(target) =>
+                onNavigateToPlm({
+                  tab: target.tab,
+                  subTab: target.subTab,
+                  productId: target.productId,
+                })
+              }
+            />
+            {checklist.gateNodeKey && (isNative || trVerdict) && (
+              <div data-project-tr-gate-panel={checklist.gateNodeKey}>
+                <TrGatePanel
+                  projectId={project.id}
+                  nodeKey={checklist.gateNodeKey}
+                  apiClient={apiClient}
+                  source={project.source}
+                  lockVersion={checklist.gateNodeLockVersion}
+                  verdict={trVerdict}
+                  onDecisionSubmitted={async () => {
+                    await loadProjectDetailData();
+                    await onDataChanged?.();
+                  }}
+                />
               </div>
             )}
-            <TasksWbsView
-              readOnly={isReadOnly}
-              createRequest={createRequest}
-              projectId={project.id}
-              currentUserId={currentUser?.id}
-              projectOptions={singleProjectOption}
-            />
           </div>
-        )}
-
-        {activeTab === 'issues' && (
-          <div className="rd-pd-subview-pad" data-project-subview="issues">
-            <UnifiedIssuesView
-              readOnly={isReadOnly}
-              projectId={project.id}
-              projectOptions={singleProjectOption}
-            />
-          </div>
-        )}
-
-        {activeTab === 'bom' && (
-          <div className="rd-pd-subview-pad" data-project-subview="bom">
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-              <PlmTrReadinessCard
-                readOnly={isReadOnly}
-                projectId={project.id}
-                material={linkedPartCode}
-                onJumpPlm={(target) =>
-                  onNavigateToPlm({
-                    tab: target.tab,
-                    subTab: target.subTab,
-                    productId: target.productId,
-                  })
-                }
-              />
-              <PlmCrossLinkCard
-                readOnly={isReadOnly}
-                productId={linkedPartCode}
-                feishuProjId={project.id}
-                onNavigateToPlm={onNavigateToPlm}
-              />
-              <div className="rd-pd-empty">
-                当前项目（{project.n}）的 BOM 与受控图档{isReadOnly ? '仅供查看。' : '可在 PLM 模块中编辑。'}
-              </div>
-            </div>
-          </div>
+        </div>
         )}
 
         {activeTab === 'timesheet' && (
@@ -931,6 +1310,25 @@ function ProjectDetail({
               projectOptions={singleProjectOption}
               currentUserId={currentUser?.id}
               isAdmin={currentUser?.isAdmin ?? false}
+            />
+          </div>
+        )}
+
+        {activeTab === 'bom' && (
+          <div className="rd-pd-subview-pad" data-project-subview="bom">
+            <ProjectBomWorkspace
+              projectId={project.id}
+              projectName={project.n}
+              projectSource={project.source}
+              readOnly={isReadOnly}
+              apiClient={apiClient}
+              linkedProducts={linkedProducts}
+              linkedProductsLoading={linkedProductsLoading}
+              catalogProducts={catalogProducts}
+              fallbackPartCode={linkedPartCode}
+              onLinkedProductsChanged={() => loadLinkedProducts()}
+              onNavigateToPlm={onNavigateToPlm}
+              onToast={onToast}
             />
           </div>
         )}

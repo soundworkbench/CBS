@@ -1,0 +1,126 @@
+import React, { useCallback, useState } from 'react';
+import type { APIClientLike } from '@nocobase/client';
+import {
+  WorkbenchPageHeader,
+  WorkbenchTabs,
+} from '@soundworkbench/workbench-kit/patterns';
+import { deferPanel } from '../deferPanel';
+import type { PlmDrawerPayload } from '../plm/PlmDetailContent';
+import type { PlmTabKey } from '../plm/PlmView';
+import { useEngineeringExtStyles } from './ProjectBomWorkspace';
+
+const CbbShelfView = deferPanel(() =>
+  import('../components/CbbShelfView').then((m) => m.CbbShelfView),
+);
+const CbbTrlScorePanel = deferPanel(() =>
+  import('../cbb-trl-score/index').then((m) => m.CbbTrlScorePanel),
+);
+
+export type EngReuseTabKey = 'cbb_shelf' | 'bom_reuse' | 'tech_trl';
+
+export interface EngReuseViewProps {
+  apiClient?: APIClientLike | null;
+  initialTab?: EngReuseTabKey;
+  initialProductSapCode?: string;
+  initialProjectCode?: string;
+  onOpenDrawer?: (payload: PlmDrawerPayload | null, immediate?: boolean) => void;
+  onJumpToBom?: (sapCode: string, label?: string, plant?: string) => void;
+  onNavigateToPlm?: (target: {
+    productId?: string;
+    tab?: PlmTabKey | string;
+    subTab?: string;
+  }) => void;
+  onToast?: (msg: string) => void;
+}
+
+const ENG_REUSE_TABS: Array<{ key: EngReuseTabKey; label: string }> = [
+  { key: 'cbb_shelf', label: 'CBB 平台货架' },
+  { key: 'bom_reuse', label: 'BOM 复用度评分' },
+  { key: 'tech_trl', label: '技术成熟度 TRL' },
+];
+
+export function EngReuseView({
+  apiClient,
+  initialTab = 'cbb_shelf',
+  initialProductSapCode = '',
+  initialProjectCode = '',
+  onOpenDrawer,
+  onJumpToBom,
+  onNavigateToPlm,
+  onToast,
+}: EngReuseViewProps) {
+  useEngineeringExtStyles();
+  const [activeTab, setActiveTab] = useState<EngReuseTabKey>(initialTab);
+
+  const handleOpenDrawer = useCallback(
+    (payload: PlmDrawerPayload | null, immediate?: boolean) => {
+      if (onOpenDrawer) {
+        onOpenDrawer(payload, immediate);
+      } else if (payload && 'sap' in payload && typeof payload.sap === 'string') {
+        onNavigateToPlm?.({ tab: 'parts', productId: payload.sap });
+      }
+    },
+    [onNavigateToPlm, onOpenDrawer],
+  );
+
+  const handleJumpToBom = useCallback(
+    (sapCode: string, label?: string, plant?: string) => {
+      if (onJumpToBom) {
+        onJumpToBom(sapCode, label, plant);
+      } else {
+        onNavigateToPlm?.({ tab: 'bom', productId: sapCode });
+      }
+    },
+    [onJumpToBom, onNavigateToPlm],
+  );
+
+  return (
+    <section className="rd-eng-page" data-eng-view="reuse">
+      <WorkbenchPageHeader title="平台复用与技术成熟度" />
+
+      <div className="rd-eng-tabs-row">
+        <WorkbenchTabs<EngReuseTabKey>
+          label="复用与成熟度视角"
+          value={activeTab}
+          onChange={setActiveTab}
+          items={ENG_REUSE_TABS}
+        />
+      </div>
+
+      {activeTab === 'cbb_shelf' && (
+        <div data-eng-reuse-panel="cbb_shelf">
+          <CbbShelfView
+            inset
+            onOpenDrawer={handleOpenDrawer}
+            onJumpToBom={handleJumpToBom}
+            onToast={onToast}
+          />
+        </div>
+      )}
+
+      {activeTab === 'bom_reuse' && (
+        <div data-eng-reuse-panel="bom_reuse">
+          <CbbTrlScorePanel
+            key="bom-reuse"
+            apiClient={apiClient}
+            defaultSegment="bom-reuse"
+            initialProductSapCode={initialProductSapCode}
+            initialProjectCode={initialProjectCode}
+          />
+        </div>
+      )}
+
+      {activeTab === 'tech_trl' && (
+        <div data-eng-reuse-panel="tech_trl">
+          <CbbTrlScorePanel
+            key="tech-trl"
+            apiClient={apiClient}
+            defaultSegment="tech-trl"
+            initialProductSapCode={initialProductSapCode}
+            initialProjectCode={initialProjectCode}
+          />
+        </div>
+      )}
+    </section>
+  );
+}
