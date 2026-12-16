@@ -5,6 +5,8 @@ import React from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RD_GOVERNANCE_ROLES, RD_SHELL_DOMAIN } from '../src/shared/shell-domain';
+import { resolveNavItemPath } from '../src/client/api/prefetch';
+import { NAV_GROUPS } from '../src/client/components/workbenchNavigation';
 import { legacyRdTarget, readInitialRoute } from '../src/client/components/useWorkbenchRouter';
 import { RdWorkbenchApp } from '../src/client/components/RdWorkbenchApp';
 import { InsightsView } from '../src/client/components/InsightsView';
@@ -67,7 +69,29 @@ afterEach(() => {
   window.history.replaceState(null, '', '/');
 });
 
-describe('Wave 2B: Navigation IA, Governance Migration & 8 Two-Char IPD Modules', () => {
+describe('Product Workbench navigation, governance and IPD modules', () => {
+  it('resolves all 22 sidebar prefetch paths to their shell destinations', () => {
+    const items = NAV_GROUPS.flatMap(group => group.items);
+    expect(items).toHaveLength(22);
+    expect(items.map(resolveNavItemPath)).toEqual(
+      RD_SHELL_DOMAIN.menus.flatMap(group => group.children.map(child => child.path)),
+    );
+    for (const item of items) {
+      const pathname = resolveNavItemPath(item)!;
+      const route = readInitialRoute(undefined, { pathname, hash: '' });
+      expect(route.nav, pathname).toBe(item.navKey);
+      expect(route.plmTab, pathname).toBe(item.plmTab);
+    }
+  });
+
+  it('preserves bookmarked planning, product and part destinations', () => {
+    const route = (pathname: string) => readInitialRoute(undefined, { pathname, hash: '' });
+    expect(route('/rd/plan').nav).toBe('plan-roadmap');
+    expect(route('/rd/products/EL-Mic%2B1')).toEqual(route('/rd/biz/products/EL-Mic%2B1'));
+    expect(route('/rd/biz/products/EL-Mic%2B1').productDetailId).toBe('EL-Mic+1');
+    expect(route('/rd/plm/parts/Sap-001%2B').partSapCode).toBe('Sap-001+');
+  });
+
   it('enforces 4-group Product Workbench navigation (biz/plan expanded, dev/eng defaultCollapsed) and governance settings', () => {
     expect(RD_SHELL_DOMAIN.menus).toHaveLength(4);
     expect(RD_SHELL_DOMAIN.menus.map((m) => [m.key, m.label])).toEqual([

@@ -12,7 +12,7 @@ function partDetailHash(sapCode: string): string {
 }
 
 function parsePartDetailHash(hash: string): string | null {
-  const match = /^#plm\/parts\/([^/]+)$/.exec(hash);
+  const match = /^#plm\/parts\/([^/]+)$/i.exec(hash);
   if (!match) return null;
   try {
     const code = decodeURIComponent(match[1]);
@@ -451,14 +451,14 @@ export function readInitialRoute(
         };
       }
       if (group === 'plan') {
-        if (!tab || tab === 'insights') {
+        if (tab === 'insights') {
           const subTab = extra && Object.hasOwn(RD_MENU_LABELS.insights, extra) ? extra : undefined;
           const mergedQuery = subTab
             ? { ...(searchEntries ?? {}), tab: subTab }
             : searchEntries;
           return { nav: 'insights', projTab: 'list', flowMode: 'l2', ...(mergedQuery ? { queryParams: mergedQuery } : {}) };
         }
-        if (tab === 'roadmap') {
+        if (!tab || tab === 'roadmap') {
           return { nav: 'plan-roadmap', projTab: 'list', flowMode: 'l2', ...(searchEntries ? { queryParams: searchEntries } : {}) };
         }
         if (tab === 'business-case') {
@@ -517,7 +517,7 @@ export function readInitialRoute(
         return { nav: 'projects', projTab: 'list', flowMode: 'l2', queryParams: { project } };
       }
       if (group === 'plm' && tab) {
-        const parsedPlm = parseHashRoute(`#${segment}${locationObj.search ?? ''}`);
+        const parsedPlm = parseHashRoute(`#${rawSegment}${locationObj.search ?? ''}`);
         if (parsedPlm) return parsedPlm;
       }
       const route = segment === 'ipd' ? 'projects' : segment;
