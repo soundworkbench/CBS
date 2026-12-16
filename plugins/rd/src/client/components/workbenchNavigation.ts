@@ -33,6 +33,7 @@ export type NavKey =
   | 'access'
   | 'plm'
   | 'overview'
+  | 'mcp'
   | 'sunset'
   | 'escalation';
 

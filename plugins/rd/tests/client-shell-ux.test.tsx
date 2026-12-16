@@ -417,8 +417,8 @@ describe('研发工作台搜索与导航', () => {
     }
     for (const [canManageAccess, canViewBlueprint, expectedKeys] of [
       [false, false, []],
-      [false, true, ['overview']],
-      [true, true, ['access', 'overview', 'sunset', 'escalation']],
+      [false, true, ['overview', 'mcp']],
+      [true, true, ['access', 'overview', 'mcp', 'sunset', 'escalation']],
     ] as const) {
       const { menus, settings } = rdSettingsNavigation({ canManageAccess, canViewBlueprint });
       expect(menus.map(({ key }) => key)).toEqual(['biz', 'plan', 'dev', 'eng']);
@@ -442,10 +442,12 @@ describe('研发工作台搜索与导航', () => {
     // Backward compatibility when canViewBlueprint is omitted
     expect(rdSettingsNavigation({ canManageAccess: false }).settings.map(({ key, label }) => [key, label])).toEqual([
       ['overview', '系统蓝图'],
+      ['mcp', 'MCP 接入'],
     ]);
     expect(rdSettingsNavigation({ canManageAccess: true }).settings.map(({ key, label }) => [key, label])).toEqual([
       ['access', '权限与成员'],
       ['overview', '系统蓝图'],
+      ['mcp', 'MCP 接入'],
       ['sunset', '退场指挥'],
       ['escalation', '催办规则'],
     ]);
@@ -474,11 +476,11 @@ describe('研发工作台搜索与导航', () => {
         const links = governanceItems({ canManageAccess, canViewBlueprint, roles: [role] });
         expect(links.map(({ path }) => path)).toEqual(
           canManageAccess
-            ? ['/rd/access', '/rd/overview', '/rd/sunset', '/rd/escalation']
+            ? ['/rd/access', '/rd/overview', '/rd/settings/mcp', '/rd/sunset', '/rd/escalation']
             : role === 'pmo'
-              ? ['/rd/overview', '/rd/sunset', '/rd/escalation']
+              ? ['/rd/overview', '/rd/settings/mcp', '/rd/sunset', '/rd/escalation']
               : canViewBlueprint
-                ? ['/rd/overview']
+                ? ['/rd/overview', '/rd/settings/mcp']
                 : [],
         );
         expect([...host.querySelectorAll<HTMLElement>('.ops-sidebar-foot [data-nav-id]')].map((btn) => btn.dataset.navId))

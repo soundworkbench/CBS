@@ -92,6 +92,13 @@ import { ensureProductWorkbenchTables } from './product-workbench/ddl';
 import { createTechTreeActions, TECH_TREE_ACTION_NAMES } from './tech-tree/actions';
 import { ensureTechTreeTables } from './tech-tree/ddl';
 import {
+  createMcpActions,
+  ensureMcpTables,
+  MCP_ALL_ACTION_NAMES,
+  MCP_LOGGED_IN_ACTION_NAMES,
+  MCP_TOKEN_ACTION_NAMES,
+} from './mcp';
+import {
   buildSnapshotFromDb,
   buildZeroPiiHubSummary,
   claimPendingRefreshJobs,
@@ -158,6 +165,8 @@ const LOGGED_IN_ACTIONS = [
   ...PRODUCT_WORKBENCH_ACTION_NAMES,
   // Tech Tree SSOT + CBB/TRL linkage (ZERO public actions)
   ...TECH_TREE_ACTION_NAMES,
+  // Personal MCP Self-Service & Team Governance (7 loggedIn browser actions; ZERO public key actions)
+  ...MCP_LOGGED_IN_ACTION_NAMES,
 ];
 
 const TOKEN_OR_ROLE_ACTIONS = [
@@ -169,6 +178,8 @@ const TOKEN_OR_ROLE_ACTIONS = [
   'hubSummary',
   // Scheduled sync token or authenticated role guarded three-way reconciler
   ...WAVE2_SCHEDULED_SYNC_ACTION_NAMES,
+  // Single-endpoint Streamable HTTP MCP protocol (line-1 fail-closed Bearer guard)
+  ...MCP_TOKEN_ACTION_NAMES,
 ];
 
 const PUBLIC_CALLBACK_ACTIONS = [
@@ -208,6 +219,7 @@ export class PluginRdWorkbenchServer extends Plugin {
         await ensurePartSelectorSchema(this.db);
         await ensureProductWorkbenchTables(this.db, this.app.log);
         await ensureTechTreeTables(this.db, this.app.log);
+        await ensureMcpTables(this.db, this.app.log);
       }
       await applyIpdAdditiveSchemaMigration(this.db);
       await applyDrawingPkgAdditiveSchemaMigration(this.db);
@@ -582,6 +594,7 @@ export class PluginRdWorkbenchServer extends Plugin {
         ...createV2272Actions(this.db),
         ...createProductWorkbenchActions(this.db),
         ...createTechTreeActions(this.db),
+        ...createMcpActions(this.db, { readCache: this.readCache }),
 
         // ---- Strictly Zero-PII Hub Summary ----
         hubSummary: async (ctx, next) => {
@@ -613,12 +626,15 @@ export class PluginRdWorkbenchServer extends Plugin {
         },
     };
     const enabled = new Set<string>(LOGGED_IN_ACTIONS);
+    const mcpDirectActions = new Set<string>(MCP_ALL_ACTION_NAMES);
     const ipdQueries = new Set(['ipdTemplates', 'ipdProjectDetail', 'ipdTrEvaluate',
       'ipdTasksList', 'ipdIssuesList', 'ipdTimesheetList', 'ipdTimesheetSummary', 'ipdTimesheetMonthly', 'ipdTimesheetExport',
       'ipdRequirementsList', 'ipdRisksList', 'ipdReviewFlowsList', 'ipdReviewCriteriaList', 'ipdScheduleWeeklyLoad']);
     for (const [name, handler] of Object.entries(actions)) {
       if (!enabled.has(name)) {
-        actions[name] = this.readCache.wrap(name, handler, this.db);
+        actions[name] = mcpDirectActions.has(name)
+          ? handler
+          : this.readCache.wrap(name, handler, this.db);
         continue;
       }
       if (name.startsWith('access') && name !== 'accessProfileMe' &&
@@ -626,7 +642,9 @@ export class PluginRdWorkbenchServer extends Plugin {
         delete actions[name];
         continue;
       }
-      const guardedHandler = this.readCache.wrap(name, handler, this.db);
+      const guardedHandler = mcpDirectActions.has(name)
+        ? handler
+        : this.readCache.wrap(name, handler, this.db);
       actions[name] = async (ctx, next) => {
         const user = ctx.state?.currentUser;
         if (name === 'plmVaultUploadChunk' && user && !user.isGuest && !user.id) {
