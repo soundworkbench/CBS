@@ -1,7 +1,10 @@
 import { errorText } from '../api/feedback';
-import { TabList } from '../ui/TabList';
-import React, { useEffect, useLayoutEffect, useState } from 'react';
-import { RefreshCw, Search, Wifi, WifiOff } from 'lucide-react';
+import {
+  WorkbenchDataTableToolbar,
+  WorkbenchFacetedFilter,
+} from '@soundworkbench/workbench-kit/patterns';
+import React, { useEffect, useLayoutEffect, useMemo, useState } from 'react';
+import { RefreshCw, Wifi, WifiOff } from 'lucide-react';
 import type { APIClientLike } from '@nocobase/client';
 import {
   INSIGHT_CONVERT_TARGET_LABELS,
@@ -19,14 +22,9 @@ import {
   type InsightActionsApiClient,
 } from './insightActionsApi';
 import {
-  BORDER_SUBTLE,
   BTN_PRIMARY_PURPLE_STYLE,
-  getFilterCapsuleStyle,
-  INPUT_COMPACT_STYLE,
   PANEL_SHELL_STYLE,
-  SURFACE_MUTED,
   TEXT_MUTED,
-  TEXT_PRIMARY,
   TEXT_SECONDARY,
 } from './insightActionsStyles';
 import { ConvertedDocumentAction, RecommendationCard, type ProjectOption } from './RecommendationCard';
@@ -70,8 +68,8 @@ export function InsightRecommendationsPanel({
   });
   const [syncStatus, setSyncStatus] = useState<InsightSyncStatusResponse | null>(null);
 
-  const [typeFilter, setTypeFilter] = useState<InsightRecType | 'ALL'>('ALL');
-  const [statusFilter, setStatusFilter] = useState<InsightRecStatus | 'ALL'>('open');
+  const [selectedTypes, setSelectedTypes] = useState<string[]>([]);
+  const [selectedStatuses, setSelectedStatuses] = useState<string[]>(['open']);
   const [searchQ, setSearchQ] = useState('');
 
   const [loading, setLoading] = useState(false);
@@ -87,11 +85,16 @@ export function InsightRecommendationsPanel({
   const [syncUnavailable, setSyncUnavailable] = useState(false);
   const refreshList = () => setListRevision((n) => n + 1);
 
+  const queryRecType: InsightRecType | 'ALL' =
+    selectedTypes.length === 1 ? (selectedTypes[0] as InsightRecType) : 'ALL';
+  const queryStatus: InsightRecStatus | 'ALL' =
+    selectedStatuses.length === 1 ? (selectedStatuses[0] as InsightRecStatus) : 'ALL';
+
   useLayoutEffect(() => {
     let current = true;
     setLoading(true);
     setErrorMsg(null);
-    api.listRecs({ rec_type: typeFilter, status: statusFilter, q: searchQ.trim() || undefined }).then((data) => {
+    api.listRecs({ rec_type: queryRecType, status: queryStatus, q: searchQ.trim() || undefined }).then((data) => {
       if (!current) return;
       setRecs(Array.isArray(data?.rows) ? data.rows : []);
       setCountsByType(data?.countsByType ?? {
@@ -112,7 +115,19 @@ export function InsightRecommendationsPanel({
       if (current) setLoading(false);
     });
     return () => { current = false; };
-  }, [api, typeFilter, statusFilter, searchQ, listRevision]);
+  }, [api, queryRecType, queryStatus, searchQ, listRevision]);
+
+  const visibleRecs = useMemo(
+    () => {
+      if (selectedTypes.length <= 1 && selectedStatuses.length <= 1) return recs;
+      return recs.filter((r) => {
+        if (selectedTypes.length > 1 && !selectedTypes.includes(r.rec_type)) return false;
+        if (selectedStatuses.length > 1 && !selectedStatuses.includes(r.status)) return false;
+        return true;
+      });
+    },
+    [recs, selectedTypes, selectedStatuses],
+  );
 
   useEffect(() => {
     let current = true;
@@ -266,152 +281,98 @@ export function InsightRecommendationsPanel({
     }
   };
 
-  const totalAllTypes =
-    countsByType.new_charter +
-    countsByType.product_upgrade +
-    countsByType.tech_preresearch +
-    countsByType.tender_compliance;
-
   const isLive = syncStatus?.mode === 'live_api';
+  const hasActiveFilters = Boolean(
+    searchQ.trim() ||
+    selectedTypes.length > 0 ||
+    !(selectedStatuses.length === 1 && selectedStatuses[0] === 'open'),
+  );
 
   return (
     <section
       data-testid="insight-recommendations-panel"
       style={PANEL_SHELL_STYLE}
     >
-      {/* Top status bar with single deep-purple primary CTA */}
-      <div
-        style={{
-          display: 'flex',
-          flexWrap: 'wrap',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          gap: 12,
-        }}
-      >
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
-          <div style={{ fontSize: 15, fontWeight: 600, color: TEXT_PRIMARY }}>
-            研发洞察行动建议引擎
-          </div>
-          <div
-            data-testid="sync-connection-status"
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 6,
-              fontSize: 12,
-              color: TEXT_MUTED,
-            }}
-          >
-            {isLive && !syncUnavailable ? (
-              <>
-                <Wifi size={13} color="var(--cs-success-fg)" />
-                <span>
-                  已连实时洞察 API（{syncStatus?.endpoint_host ?? 'insights'}）· 零幻觉确定性规则
-                </span>
-              </>
-            ) : (
-              <>
-                <WifiOff size={13} color="var(--muted-foreground)" />
-                <span>{syncUnavailable ? '同步状态暂不可用' : syncStatus
-                  ? '仅本地情报模式（基于本地情报/RMA/认证/TRL 实数生成）' : '正在获取同步状态…'}</span>
-              </>
-            )}
-          </div>
-        </div>
-
-        {canWrite && <button
-          type="button"
-          data-testid="btn-generate-recs"
-          disabled={scanning}
-          onClick={handleScan}
-          style={{ ...BTN_PRIMARY_PURPLE_STYLE, opacity: scanning ? 0.65 : 1 }}
+      {/* Single-row toolbar: Search + solid-1px multi-select faceted filters + primary CTA */}
+      <div className="cs-sheet-panel border-border" data-insight-recs-toolbar="true">
+        <WorkbenchDataTableToolbar
+          search={{
+            'aria-label': '搜索建议',
+            'data-testid': 'input-search-recs',
+            placeholder: '搜索单号、标题或型号...',
+            value: searchQ,
+            onChange: (e) => setSearchQ(e.target.value),
+          } as React.ComponentProps<typeof WorkbenchDataTableToolbar>['search']}
+          filters={
+            <>
+              <WorkbenchFacetedFilter
+                title="建议类型"
+                value={selectedTypes}
+                onChange={setSelectedTypes}
+                options={INSIGHT_REC_TYPES.map((t) => ({
+                  value: t,
+                  label: INSIGHT_REC_TYPE_SHORT_LABELS[t],
+                  count: countsByType[t],
+                }))}
+              />
+              <WorkbenchFacetedFilter
+                title="处理状态"
+                value={selectedStatuses}
+                onChange={setSelectedStatuses}
+                options={INSIGHT_REC_STATUSES.map((st) => ({
+                  value: st,
+                  label: INSIGHT_REC_STATUS_LABELS[st],
+                  count: countsByStatus[st],
+                }))}
+              />
+            </>
+          }
+          hasActiveFilters={hasActiveFilters}
+          onReset={() => {
+            setSearchQ('');
+            setSelectedTypes([]);
+            setSelectedStatuses(['open']);
+          }}
+          actions={
+            canWrite ? (
+              <button
+                type="button"
+                data-testid="btn-generate-recs"
+                disabled={scanning}
+                onClick={handleScan}
+                style={{ ...BTN_PRIMARY_PURPLE_STYLE, opacity: scanning ? 0.65 : 1 }}
+              >
+                <RefreshCw size={13} />
+                {scanning ? '正在扫描...' : '刷新扫描建议'}
+              </button>
+            ) : undefined
+          }
+        />
+        <div
+          data-testid="sync-connection-status"
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 6,
+            padding: '8px 16px',
+            fontSize: 12,
+            color: TEXT_MUTED,
+          }}
         >
-          <RefreshCw size={13} />
-          {scanning ? '正在扫描...' : '刷新扫描建议'}
-        </button>}
-      </div>
-
-      {/* 4-type KPI filter capsules */}
-      <TabList
-        aria-label="建议类型筛选"
-        style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}
-      >
-        <button
-          type="button"
-          data-testid="filter-type-ALL"
-          onClick={() => setTypeFilter('ALL')}
-          style={getFilterCapsuleStyle(typeFilter === 'ALL')}
-        >
-          <span>全部</span>
-          <span style={{ color: TEXT_MUTED }}>{totalAllTypes}</span>
-        </button>
-        {INSIGHT_REC_TYPES.map((t) => (
-          <button
-            key={t}
-            type="button"
-            data-testid={`filter-type-${t}`}
-            onClick={() => setTypeFilter(t)}
-            style={getFilterCapsuleStyle(typeFilter === t)}
-          >
-            <span>{INSIGHT_REC_TYPE_SHORT_LABELS[t]}</span>
-            <span style={{ color: TEXT_MUTED }}>{countsByType[t]}</span>
-          </button>
-        ))}
-      </TabList>
-
-      {/* Status filter pills + search */}
-      <div
-        style={{
-          display: 'flex',
-          flexWrap: 'wrap',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: 10,
-          padding: '8px 10px',
-          borderRadius: 8,
-          backgroundColor: SURFACE_MUTED,
-          border: BORDER_SUBTLE,
-        }}
-      >
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-          {INSIGHT_REC_STATUSES.map((st) => (
-            <button
-              key={st}
-              type="button"
-              data-testid={`filter-status-${st}`}
-              onClick={() => setStatusFilter(st)}
-              style={getFilterCapsuleStyle(statusFilter === st)}
-            >
-              <span>{INSIGHT_REC_STATUS_LABELS[st]}</span>
-              <span style={{ color: TEXT_MUTED }}>{countsByStatus[st]}</span>
-            </button>
-          ))}
-          <button
-            type="button"
-            data-testid="filter-status-ALL"
-            onClick={() => setStatusFilter('ALL')}
-            style={getFilterCapsuleStyle(statusFilter === 'ALL')}
-          >
-            <span>全部状态</span>
-          </button>
-        </div>
-
-        <div style={{ position: 'relative', minWidth: 200 }}>
-          <Search
-            size={13}
-            color="var(--muted-foreground)"
-            style={{ position: 'absolute', left: 9, top: '50%', transform: 'translateY(-50%)' }}
-          />
-          <input
-            type="text"
-            aria-label="搜索建议"
-            data-testid="input-search-recs"
-            placeholder="搜索单号、标题或型号..."
-            value={searchQ}
-            onChange={(e) => setSearchQ(e.target.value)}
-            style={{ ...INPUT_COMPACT_STYLE, paddingLeft: 28, width: '100%' }}
-          />
+          {isLive && !syncUnavailable ? (
+            <>
+              <Wifi size={13} color="var(--cs-success-fg)" />
+              <span>
+                已连实时洞察 API（{syncStatus?.endpoint_host ?? 'insights'}）· 零幻觉确定性规则
+              </span>
+            </>
+          ) : (
+            <>
+              <WifiOff size={13} color="var(--muted-foreground)" />
+              <span>{syncUnavailable ? '同步状态暂不可用' : syncStatus
+                ? '仅本地情报模式（基于本地情报/RMA/认证/TRL 实数生成）' : '正在获取同步状态…'}</span>
+            </>
+          )}
         </div>
       </div>
 
@@ -450,11 +411,11 @@ export function InsightRecommendationsPanel({
       )}
 
       <div aria-label="行动建议列表" aria-busy={loading} role="region">
-        {loading && recs.length === 0 ? (
+        {loading && visibleRecs.length === 0 ? (
           <div role="status" style={{ padding: 24, textAlign: 'center', fontSize: 13, color: TEXT_MUTED }}>
             正在加载研发洞察行动建议...
           </div>
-        ) : recs.length === 0 ? (
+        ) : visibleRecs.length === 0 ? (
           <div
             data-testid="insight-recs-empty"
             style={{
@@ -462,16 +423,16 @@ export function InsightRecommendationsPanel({
               textAlign: 'center',
               fontSize: 13,
               color: TEXT_SECONDARY,
-              border: BORDER_SUBTLE,
+              border: '1px solid var(--border)',
               borderRadius: 8,
-              backgroundColor: SURFACE_MUTED,
+              backgroundColor: 'var(--card)',
             }}
           >
             当前筛选条件下暂无建议卡，可点击右上角「刷新扫描建议」触发最新实数比对。
           </div>
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-            {recs.map((rec) => (
+            {visibleRecs.map((rec) => (
               <RecommendationCard
                 canWrite={canWrite}
                 key={rec.id}

@@ -15,9 +15,9 @@ import {
 import {
   Activity,
   ArrowUpRight,
-  Database,
   FolderKanban,
   Layers,
+  RefreshCw,
   ShieldCheck,
   TrendingUp,
 } from 'lucide-react';
@@ -28,6 +28,7 @@ import type {
   RdProductRecord,
 } from '../../shared/product-workbench/index';
 import { canceled, errorText } from '../api/feedback';
+import { getCached, swrFetch, useSwrScopeKey } from '../api/routeCache';
 import {
   fetchBizOverviewSummary,
   fetchDataGapRegistry,
@@ -128,39 +129,73 @@ export function BizOverviewView({
   initialProducts,
 }: BizOverviewViewProps) {
   useProductCockpitStyles();
+  const swrScopeKey = useSwrScopeKey();
 
-  const [summary, setSummary] = useState<BizOverviewSummaryResponse | null>(() => sanitizeSummary(initialSummary, canFin));
+  const cachedSummary = initialSummary === undefined
+    ? getCached<BizOverviewSummaryResponse>(swrScopeKey, 'biz:overview')
+    : undefined;
+  const cachedGaps = initialGaps === undefined
+    ? getCached<DataGapRegistryListResponse>(swrScopeKey, 'biz:gaps:all')
+    : undefined;
+  const cachedCatalog = initialProducts === undefined && initialSummary === undefined
+    ? getCached<ProductCatalogListResponse>(swrScopeKey, 'product:catalog')
+    : undefined;
+
+  const [summary, setSummary] = useState<BizOverviewSummaryResponse | null>(() =>
+    sanitizeSummary(initialSummary ?? cachedSummary, canFin),
+  );
   const [gaps, setGaps] = useState<RdDataGapRegistryItem[]>(() =>
-    filterDataGapsByRole(Array.isArray(initialGaps) ? initialGaps : initialGaps?.items, canFin),
+    filterDataGapsByRole(
+      Array.isArray(initialGaps) ? initialGaps : (initialGaps?.items ?? cachedGaps?.items),
+      canFin,
+    ),
   );
   const [products, setProducts] = useState<RdProductRecord[]>(() =>
-    Array.isArray(initialProducts) ? initialProducts : (initialProducts?.items ?? []),
+    Array.isArray(initialProducts)
+      ? initialProducts
+      : (initialProducts?.items ?? cachedCatalog?.items ?? []),
   );
-  const [loading, setLoading] = useState(!initialSummary);
-  const [gapsLoading, setGapsLoading] = useState(!initialGaps);
+  const [loading, setLoading] = useState(!initialSummary && !cachedSummary);
+  const [refreshing, setRefreshing] = useState(false);
+  const [gapsLoading, setGapsLoading] = useState(!initialGaps && !cachedGaps);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [gapsError, setGapsError] = useState<string | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const genRef = useRef(0);
+  const hasSummaryRef = useRef(Boolean(initialSummary || cachedSummary));
+  hasSummaryRef.current = Boolean(summary);
+  const hasGapsRef = useRef(Boolean(initialGaps || cachedGaps));
+  hasGapsRef.current = gaps.length > 0 || Boolean(initialGaps || cachedGaps);
 
   const loadData = useCallback(async (force = false) => {
     const gen = ++genRef.current;
     const jobs: Promise<void>[] = [];
+    if (force) setRefreshing(true);
     if (force || initialSummary === undefined) {
-      setLoading(true);
+      if (!hasSummaryRef.current) setLoading(true);
       setErrorMsg(null);
       jobs.push(
-        fetchBizOverviewSummary()
+        swrFetch(
+          swrScopeKey,
+          'biz:overview',
+          ({ forceRefresh }) => fetchBizOverviewSummary(forceRefresh ? { refresh: '1' } : undefined),
+          { forceRefresh: force },
+        )
           .then((r) => { if (gen === genRef.current) setSummary(sanitizeSummary(r, canFin)); })
           .catch((e) => { if (gen === genRef.current && !canceled(e)) setErrorMsg(errorText(e, '总览加载失败')); })
           .finally(() => { if (gen === genRef.current) setLoading(false); }),
       );
     }
     if (force || initialGaps === undefined) {
-      setGapsLoading(true);
+      if (!hasGapsRef.current) setGapsLoading(true);
       setGapsError(null);
       jobs.push(
-        fetchDataGapRegistry()
+        swrFetch(
+          swrScopeKey,
+          'biz:gaps:all',
+          ({ forceRefresh }) => fetchDataGapRegistry(forceRefresh ? { refresh: '1' } : undefined),
+          { forceRefresh: force },
+        )
           .then((r) => { if (gen === genRef.current) setGaps(filterDataGapsByRole(r.items, canFin)); })
           .catch((e) => { if (gen === genRef.current && !canceled(e)) setGapsError(errorText(e, '数据缺口台账加载失败')); })
           .finally(() => { if (gen === genRef.current) setGapsLoading(false); }),
@@ -168,13 +203,19 @@ export function BizOverviewView({
     }
     if (force || (initialProducts === undefined && initialSummary === undefined)) {
       jobs.push(
-        fetchProductCatalogForCockpit()
+        swrFetch(
+          swrScopeKey,
+          'product:catalog',
+          ({ forceRefresh }) => fetchProductCatalogForCockpit(forceRefresh ? { refresh: '1' } : undefined),
+          { forceRefresh: force },
+        )
           .then((r) => { if (gen === genRef.current) setProducts(Array.isArray(r.items) ? r.items : []); })
           .catch(() => undefined),
       );
     }
     await Promise.all(jobs);
-  }, [canFin, initialSummary, initialGaps, initialProducts]);
+    if (gen === genRef.current) setRefreshing(false);
+  }, [canFin, initialSummary, initialGaps, initialProducts, swrScopeKey]);
 
   useEffect(() => {
     setSummary((prev) => (prev ? sanitizeSummary(prev, canFin) : prev));
@@ -259,10 +300,11 @@ export function BizOverviewView({
         title="总览"
         actions={
           <div className="ck-a">
-            <Button variant="outline" size="sm" onClick={() => onNavigatePath?.('/rd/biz/products')}>产品</Button>
-            <Button variant="outline" size="sm" onClick={() => (onNavigateGrowth ? onNavigateGrowth() : onNavigatePath?.('/rd/biz/growth'))}>增长</Button>
+            <Button variant="outline" size="sm" disabled={refreshing} onClick={() => void loadData(true)}>
+              <RefreshCw size={13} aria-hidden />
+              <span>刷新</span>
+            </Button>
             <Button variant="default" size="sm" onClick={() => setDrawerOpen(true)} data-testid="rd-cockpit-open-gaps-btn">
-              <Database size={14} aria-hidden />
               {openGaps > 0 ? `数据缺口清单 (${openGaps})` : '数据缺口清单'}
             </Button>
           </div>

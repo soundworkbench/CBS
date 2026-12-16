@@ -4,18 +4,13 @@ import React, { useCallback, useEffect, useState } from 'react';
 import type { APIClientLike } from '@nocobase/client';
 import {
   ArrowLeft,
-  BarChart3,
-  BookOpen,
   Layers,
   Lock,
-  PieChart,
   RefreshCw,
-  Rocket,
-  Swords,
-  Target,
   X,
 } from 'lucide-react';
 import type { GtmSubTab, GtmSummaryResponse } from '../../shared/gtm/index';
+import { getCached, invalidateSwr, swrFetch, useSwrScopeKey } from '../api/routeCache';
 import growthHubCss from './growth-hub.css?raw';
 import { useGtmApi, type GtmApiClient } from './gtmApi';
 import { gtmStyles as styles, gtmGrid } from './gtmStyles';
@@ -104,37 +99,30 @@ export interface GtmHubViewProps {
 const GROWTH_TAB_META: ReadonlyArray<{
   key: GrowthHubTab;
   subtitle: string;
-  Icon: typeof Rocket;
 }> = [
   {
     key: 'performance',
     subtitle: '上市 90 天实绩表现 × 专业设备导流协同（非叠加） × 指标偏差闭环',
-    Icon: BarChart3,
   },
   {
     key: 'profitability',
     subtitle: '实绩基线只读对账 × 物理隔离商业测算沙盘（不污染实绩库）',
-    Icon: PieChart,
   },
   {
     key: 'launch',
     subtitle: '营销二级计划 × 6 域就绪矩阵 × IPD 里程碑对齐',
-    Icon: Rocket,
   },
   {
     key: 'value-prop',
     subtitle: '$APPEALS 8 维对比 × FFAB 卖点卡 × 竞品攻防卡',
-    Icon: Swords,
   },
   {
     key: 'sales-kit',
     subtitle: '六五六资料矩阵 × 一纸禅字数核验 × 内部 FAQ 红线锁',
-    Icon: BookOpen,
   },
   {
     key: 'first-orders',
     subtitle: 'PLMM 老客户新产品漏斗 × 满三单收归货架 × 上市后商业复盘',
-    Icon: Target,
   },
 ];
 
@@ -158,6 +146,7 @@ export const GtmHubView: React.FC<GtmHubViewProps> = ({
 }) => {
   const hookApi = useGtmApi(apiClient);
   const api = explicitApi ?? hookApi;
+  const swrScopeKey = useSwrScopeKey();
 
   const controlledTab = normalizeGrowthTab(activeSubTab);
   const resolvedDefaultTab =
@@ -167,7 +156,10 @@ export const GtmHubView: React.FC<GtmHubViewProps> = ({
   const currentTab: GrowthHubTab = controlledTab ?? internalTab;
 
   const [scopeCleared, setScopeCleared] = useState(false);
-  const [summary, setSummary] = useState<GtmSummaryResponse | null>(null);
+  const cachedSummary = !explicitApi
+    ? getCached<GtmSummaryResponse>(swrScopeKey, 'gtm:summary')
+    : undefined;
+  const [summary, setSummary] = useState<GtmSummaryResponse | null>(() => cachedSummary ?? null);
   const [summaryLoading, setSummaryLoading] = useState(false);
 
   useEffect(() => {
@@ -190,21 +182,33 @@ export const GtmHubView: React.FC<GtmHubViewProps> = ({
       : null;
   const activeProductName = activeProductId !== null ? productName ?? null : null;
 
-  const loadSummary = useCallback(async () => {
+  const loadSummary = useCallback(async (forceRefresh = false) => {
     if (navigationInSidebar) return;
-    setSummaryLoading(true);
+    if (forceRefresh) setSummaryLoading(true);
     try {
-      const data = await api.getSummary();
+      const data = explicitApi
+        ? await explicitApi.getSummary(forceRefresh ? { refresh: '1' } : undefined)
+        : await swrFetch(
+            swrScopeKey,
+            'gtm:summary',
+            ({ forceRefresh: force }) => api.getSummary(force ? { refresh: '1' } : undefined),
+            { forceRefresh },
+          );
       setSummary(data);
     } catch {
       // Sub-panels surface detailed API errors directly
     } finally {
       setSummaryLoading(false);
     }
-  }, [api, navigationInSidebar]);
+  }, [api, explicitApi, navigationInSidebar, swrScopeKey]);
+
+  const handleDataChanged = useCallback(() => {
+    invalidateSwr('gtm:');
+    void loadSummary(true);
+  }, [loadSummary]);
 
   useEffect(() => {
-    void loadSummary();
+    void loadSummary(false);
   }, [loadSummary]);
 
   const handleSelectTab = (tab: GrowthHubTab) => {
@@ -231,7 +235,6 @@ export const GtmHubView: React.FC<GtmHubViewProps> = ({
     }
   };
 
-  const activeMeta = GROWTH_TAB_META.find((t) => t.key === currentTab) ?? GROWTH_TAB_META[0]!;
   const legacyTabAttr = GROWTH_TO_LEGACY_TAB[currentTab] ?? currentTab;
 
   return (
@@ -243,12 +246,7 @@ export const GtmHubView: React.FC<GtmHubViewProps> = ({
       data-growth-active-tab={currentTab}
     >
       <WorkbenchPageHeader
-        title={
-          navigationInSidebar
-            ? `经营 · 增长 · ${GROWTH_HUB_TAB_LABELS[currentTab]}`
-            : '经营 · 增长（GTM 商业化与上市协同中心）'
-        }
-        description={navigationInSidebar ? undefined : activeMeta.subtitle}
+        title="增长"
         actions={
           <>
             {onToggleMobileNav && (
@@ -264,17 +262,44 @@ export const GtmHubView: React.FC<GtmHubViewProps> = ({
             {!navigationInSidebar && (
               <Button
                 variant="outline"
+                size="sm"
                 disabled={summaryLoading}
                 aria-busy={summaryLoading}
-                onClick={() => void loadSummary()}
+                onClick={() => void loadSummary(true)}
               >
                 <RefreshCw style={styles.icon} />
-                刷新总览
+                刷新
               </Button>
             )}
           </>
         }
       />
+
+      {!navigationInSidebar && (
+        <TabList
+          className="sw-tabs"
+          data-variant="pill"
+          aria-label="增长视图"
+          data-growth-tabs="true"
+        >
+          {GROWTH_TAB_META.map(({ key }) => {
+            const active = currentTab === key;
+            return (
+              <button
+                key={key}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                data-growth-tab-btn={key}
+                data-gtm-subtab-btn={GROWTH_TO_LEGACY_TAB[key] ?? key}
+                onClick={() => handleSelectTab(key)}
+              >
+                {GROWTH_HUB_TAB_LABELS[key]}
+              </button>
+            );
+          })}
+        </TabList>
+      )}
 
       {activeProductId !== null && (
         <div className="sw-growth-scope-bar" data-growth-scope-bar="true">
@@ -365,27 +390,6 @@ export const GtmHubView: React.FC<GtmHubViewProps> = ({
               </div>
             </div>
           </div>
-
-          <TabList className="sw-growth-tab-bar" aria-label="经营增长与 GTM 子板块">
-            {GROWTH_TAB_META.map(({ key, Icon }) => {
-              const active = currentTab === key;
-              return (
-                <button
-                  key={key}
-                  type="button"
-                  role="tab"
-                  aria-selected={active}
-                  data-growth-tab-btn={key}
-                  data-gtm-subtab-btn={GROWTH_TO_LEGACY_TAB[key] ?? key}
-                  onClick={() => handleSelectTab(key)}
-                  className="sw-growth-tab-btn"
-                >
-                  <Icon style={styles.icon} />
-                  <span>{GROWTH_HUB_TAB_LABELS[key]}</span>
-                </button>
-              );
-            })}
-          </TabList>
         </div>
       )}
 
@@ -397,7 +401,7 @@ export const GtmHubView: React.FC<GtmHubViewProps> = ({
           productId={activeProductId}
           productName={activeProductName}
           onNavigatePath={onNavigatePath}
-          onDataChanged={() => void loadSummary()}
+          onDataChanged={handleDataChanged}
         />
       )}
       {currentTab === 'profitability' && (
@@ -407,7 +411,7 @@ export const GtmHubView: React.FC<GtmHubViewProps> = ({
           canViewBusinessFinancials={canViewBusinessFinancials}
           productId={activeProductId}
           productName={activeProductName}
-          onDataChanged={() => void loadSummary()}
+          onDataChanged={handleDataChanged}
         />
       )}
       {currentTab === 'launch' && (
@@ -415,7 +419,7 @@ export const GtmHubView: React.FC<GtmHubViewProps> = ({
           api={api}
           canWrite={canWrite}
           productId={activeProductId}
-          onDataChanged={() => void loadSummary()}
+          onDataChanged={handleDataChanged}
         />
       )}
       {currentTab === 'value-prop' && (
@@ -423,7 +427,7 @@ export const GtmHubView: React.FC<GtmHubViewProps> = ({
           api={api}
           canWrite={canWrite}
           productId={activeProductId}
-          onDataChanged={() => void loadSummary()}
+          onDataChanged={handleDataChanged}
         />
       )}
       {currentTab === 'sales-kit' && (
@@ -431,7 +435,7 @@ export const GtmHubView: React.FC<GtmHubViewProps> = ({
           api={api}
           canWrite={canWrite}
           productId={activeProductId}
-          onDataChanged={() => void loadSummary()}
+          onDataChanged={handleDataChanged}
         />
       )}
       {currentTab === 'first-orders' && (
@@ -441,7 +445,7 @@ export const GtmHubView: React.FC<GtmHubViewProps> = ({
           canViewBusinessFinancials={canViewBusinessFinancials}
           productId={activeProductId}
           onNavigatePath={onNavigatePath}
-          onDataChanged={() => void loadSummary()}
+          onDataChanged={handleDataChanged}
         />
       )}
     </div>

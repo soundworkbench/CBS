@@ -354,10 +354,20 @@ describe('InsightRecommendationsPanel — UI Guardrails & Interactive Flows', ()
       decision_reason: '当前季度不纳入排期',
     });
 
-    // Filter by type capsule
-    const filterCharter = container.querySelector('[data-testid="filter-type-new_charter"]') as HTMLButtonElement;
+    // Filter by type via solid-1px WorkbenchFacetedFilter ("建议类型")
+    const typeFilterTrigger = Array.from(container.querySelectorAll<HTMLButtonElement>('button')).find(
+      (btn) => btn.textContent?.includes('建议类型'),
+    )!;
+    expect(typeFilterTrigger).toBeTruthy();
     await act(async () => {
-      filterCharter.click();
+      typeFilterTrigger.click();
+    });
+    const charterOption = Array.from(document.querySelectorAll<HTMLElement>('[role="option"], [cmdk-item], button')).find(
+      (el) => el.textContent?.includes('新产品立项'),
+    )!;
+    expect(charterOption).toBeTruthy();
+    await act(async () => {
+      charterOption.click();
     });
     expect(api.listRecs).toHaveBeenLastCalledWith(
       expect.objectContaining({ rec_type: 'new_charter', status: 'open' }),

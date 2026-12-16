@@ -42,6 +42,7 @@ export type CbbTrlScoreSegment = 'bom-reuse' | 'tech-trl';
 export interface CbbTrlScorePanelProps {
   apiClient?: APIClientLike | null;
   defaultSegment?: CbbTrlScoreSegment;
+  embedded?: boolean;
   initialProductSapCode?: string;
   initialProjectCode?: string;
   onScoreBom?: (params: {
@@ -68,6 +69,7 @@ export interface CbbTrlScorePanelProps {
 export const CbbTrlScorePanel: React.FC<CbbTrlScorePanelProps> = ({
   apiClient,
   defaultSegment = 'bom-reuse',
+  embedded = false,
   initialProductSapCode = '',
   initialProjectCode = '',
   onScoreBom,
@@ -262,58 +264,60 @@ export const CbbTrlScorePanel: React.FC<CbbTrlScorePanelProps> = ({
       data-testid="cbb-trl-score-panel"
       style={panelRootStyle}
     >
-      {/* Panel Header + 2-Segment Switcher */}
-      <div
-        style={{
-          display: 'flex',
-          flexWrap: 'wrap',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          gap: '12px',
-        }}
-      >
-        <div>
-          <h2 style={{ margin: 0, fontSize: '18px', fontWeight: 800, letterSpacing: '-0.01em' }}>
-            整机 CBB 复用率打分 &amp; 核心技术 TRL 1–9 成熟度卡点
-          </h2>
-          <div style={{ fontSize: '12px', color: CTS_TOKENS.textMuted, marginTop: '3px' }}>
-            规划 × 研发联合评审看板 · Windchill 通用化评分 + Sopheon TRL 1–9 立项准入护栏
+      {/* Panel Header + 2-Segment Switcher (hidden when embedded under single-level parent tabs) */}
+      {!embedded && (
+        <div
+          style={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: '12px',
+          }}
+        >
+          <div>
+            <h2 style={{ margin: 0, fontSize: '18px', fontWeight: 800, letterSpacing: '-0.01em' }}>
+              整机 CBB 复用率打分 &amp; 核心技术 TRL 1–9 成熟度卡点
+            </h2>
+            <div style={{ fontSize: '12px', color: CTS_TOKENS.textMuted, marginTop: '3px' }}>
+              规划 × 研发联合评审看板 · Windchill 通用化评分 + Sopheon TRL 1–9 立项准入护栏
+            </div>
           </div>
-        </div>
 
-        <TabList aria-label="CBB 与 TRL 视图切换" style={segmentedBarStyle}>
-          <button
-            type="button"
-            title="整机 CBB 复用率打分"
-            role="tab"
-            aria-selected={segment === 'bom-reuse'}
-            data-testid="segment-bom-reuse"
-            onClick={() => {
-              setBannerError(null);
-              setBannerNotice(null);
-              setSegment('bom-reuse');
-            }}
-            style={segmentBtnStyle(segment === 'bom-reuse')}
-          >
-            复用打分
-          </button>
-          <button
-            type="button"
-            title="核心技术 TRL 1–9 卡点表"
-            role="tab"
-            aria-selected={segment === 'tech-trl'}
-            data-testid="segment-tech-trl"
-            onClick={() => {
-              setBannerError(null);
-              setBannerNotice(null);
-              setSegment('tech-trl');
-            }}
-            style={segmentBtnStyle(segment === 'tech-trl')}
-          >
-            技术评级
-          </button>
-        </TabList>
-      </div>
+          <TabList aria-label="CBB 与 TRL 视图切换" style={segmentedBarStyle}>
+            <button
+              type="button"
+              title="整机 CBB 复用率打分"
+              role="tab"
+              aria-selected={segment === 'bom-reuse'}
+              data-testid="segment-bom-reuse"
+              onClick={() => {
+                setBannerError(null);
+                setBannerNotice(null);
+                setSegment('bom-reuse');
+              }}
+              style={segmentBtnStyle(segment === 'bom-reuse')}
+            >
+              复用打分
+            </button>
+            <button
+              type="button"
+              title="核心技术 TRL 1–9 卡点表"
+              role="tab"
+              aria-selected={segment === 'tech-trl'}
+              data-testid="segment-tech-trl"
+              onClick={() => {
+                setBannerError(null);
+                setBannerNotice(null);
+                setSegment('tech-trl');
+              }}
+              style={segmentBtnStyle(segment === 'tech-trl')}
+            >
+              技术评级
+            </button>
+          </TabList>
+        </div>
+      )}
 
       {bannerError ? (
         <div role="alert" data-testid="cbb-trl-error-banner" style={bannerStyle('error')}>

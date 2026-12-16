@@ -146,8 +146,9 @@ export function TasksWbsView({
   const [scopeTab, setScopeTab] = useState<'all' | 'mine'>('all');
   const [viewMode, setViewMode] = useState<TasksWbsDisplayMode>(initialViewMode);
   const [collapsedPhases, setCollapsedPhases] = useState<Record<string, boolean>>({});
-  const [data, setData] = useState<IpdTaskListResponse | null>(() => initialData ?? (!projectId && pages.tasks.get(viewer) || null));
-  const [loading, setLoading] = useState(!initialData);
+  const warmTasks = !projectId ? pages.tasks.get(viewer) : undefined;
+  const [data, setData] = useState<IpdTaskListResponse | null>(() => initialData ?? warmTasks ?? null);
+  const [loading, setLoading] = useState(!initialData && !warmTasks);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [drawerError, setDrawerError] = useState<string | null>(null);
   const [drawerConflict, setDrawerConflict] = useState(false);
@@ -418,7 +419,7 @@ export function TasksWbsView({
   };
 
   return (
-    <section style={CONTAINER_STYLE} data-ipd-ops-view="tasks-wbs">
+    <section className="rd-ipd-page" style={CONTAINER_STYLE} data-ipd-ops-view="tasks-wbs">
       {createRequest === undefined && (
         <WorkbenchPageHeader
           title="任务"

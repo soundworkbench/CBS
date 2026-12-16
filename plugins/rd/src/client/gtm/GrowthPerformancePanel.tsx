@@ -1,6 +1,6 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button, StatusPill } from '@soundworkbench/workbench-kit/patterns';
-import { AlertTriangle, Lock, RefreshCw, TrendingUp } from 'lucide-react';
+import { AlertTriangle, Lock, RefreshCw } from 'lucide-react';
 import type { PostLaunchReviewRecord } from '../../shared/commercial-loop/index';
 import type {
   RdDataGapRegistryItem,
@@ -8,6 +8,7 @@ import type {
   RdProductLeadAttributionRecord,
 } from '../../shared/product-workbench/index';
 import { errorText } from '../api/feedback';
+import { getCached, invalidateSwr, swrFetch, useSwrScopeKey } from '../api/routeCache';
 import type {
   GrowthSummaryResponse,
   GtmApiClient,
@@ -65,79 +66,115 @@ export const GrowthPerformancePanel: React.FC<GrowthPerformancePanelProps> = ({
   onDataChanged,
 }) => {
   const numericProductId = parsePositiveInt(productId);
+  const swrScopeKey = useSwrScopeKey();
+  const cacheKey = `gtm:perf:${canViewBusinessFinancials ? '1' : '0'}:${numericProductId ?? 'all'}`;
 
-  const [growthSummary, setGrowthSummary] = useState<GrowthSummaryResponse | null>(null);
-  const [plrs, setPlrs] = useState<PostLaunchReviewRecord[]>([]);
-  const [leadItems, setLeadItems] = useState<RdProductLeadAttributionRecord[]>([]);
-  const [leadNotice, setLeadNotice] = useState('引流协同单独列示，不重复计入产品净收入');
-  const [leadAssistRevK, setLeadAssistRevK] = useState<number | null>(null);
-  const [gapActions, setGapActions] = useState<RdMetricGapActionRecord[]>([]);
+  type PerfBundle = {
+    growthSummary: GrowthSummaryResponse | null;
+    plrs: PostLaunchReviewRecord[];
+    leadItems: RdProductLeadAttributionRecord[];
+    leadNotice: string;
+    leadAssistRevK: number | null;
+    gapActions: RdMetricGapActionRecord[];
+    dataGaps: RdDataGapRegistryItem[];
+  };
+  const initialCached = getCached<PerfBundle>(swrScopeKey, cacheKey);
+
+  const [growthSummary, setGrowthSummary] = useState<GrowthSummaryResponse | null>(initialCached?.growthSummary ?? null);
+  const [plrs, setPlrs] = useState<PostLaunchReviewRecord[]>(initialCached?.plrs ?? []);
+  const [leadItems, setLeadItems] = useState<RdProductLeadAttributionRecord[]>(initialCached?.leadItems ?? []);
+  const [leadNotice, setLeadNotice] = useState(initialCached?.leadNotice ?? '引流协同单独列示，不重复计入产品净收入');
+  const [leadAssistRevK, setLeadAssistRevK] = useState<number | null>(initialCached?.leadAssistRevK ?? null);
+  const [gapActions, setGapActions] = useState<RdMetricGapActionRecord[]>(initialCached?.gapActions ?? []);
   const [gapMetaById, setGapMetaById] = useState<Record<number, GapLoopDisplayMeta>>({});
-  const [dataGaps, setDataGaps] = useState<RdDataGapRegistryItem[]>([]);
+  const [dataGaps, setDataGaps] = useState<RdDataGapRegistryItem[]>(initialCached?.dataGaps ?? []);
 
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(!initialCached);
+  const hasDataRef = useRef(Boolean(initialCached));
+  hasDataRef.current = Boolean(growthSummary || plrs.length > 0 || leadItems.length > 0);
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
 
-  const loadData = useCallback(async () => {
-    setLoading(true);
+  const loadData = useCallback(async (forceRefresh = false) => {
+    if (!hasDataRef.current) setLoading(true);
     setErrorMsg(null);
     try {
-      // Strictly fail-closed: when !canViewBusinessFinancials, fire ZERO financial APIs!
-      if (!canViewBusinessFinancials) {
-        const summaryRes = api.getGrowthSummary
-          ? await api.getGrowthSummary({ includeFinancials: false })
-          : null;
-        setGrowthSummary(summaryRes);
-        setPlrs([]);
-        setLeadItems([]);
-        setGapActions([]);
-        return;
-      }
+      const bundle = await swrFetch<PerfBundle>(
+        swrScopeKey,
+        cacheKey,
+        async () => {
+          // Strictly fail-closed: when !canViewBusinessFinancials, fire ZERO financial APIs!
+          if (!canViewBusinessFinancials) {
+            const summaryRes = api.getGrowthSummary
+              ? await api.getGrowthSummary({ includeFinancials: false })
+              : null;
+            return {
+              growthSummary: summaryRes,
+              plrs: [],
+              leadItems: [],
+              leadNotice: '引流协同单独列示，不重复计入产品净收入',
+              leadAssistRevK: null,
+              gapActions: [],
+              dataGaps: [],
+            };
+          }
 
-      const [summaryRes, plrRes, leadRes, gapActionRes, gapRegRes] = await Promise.all([
-        api.getGrowthSummary ? api.getGrowthSummary({ includeFinancials: true }) : Promise.resolve(null),
-        api.listPostLaunchReviews
-          ? api.listPostLaunchReviews(numericProductId ? { product_id: numericProductId } : {})
-          : Promise.resolve({ items: [], total: 0 }),
-        api.listLeadAttributions
-          ? api.listLeadAttributions(numericProductId ? { source_product_id: numericProductId } : {})
-          : Promise.resolve({
-              items: [],
-              total: 0,
-              nonAdditiveNotice: '引流协同单独列示，不重复计入产品净收入',
-              proLeadAssistRevenueK: null,
-            }),
-        api.listPlrGapActions
-          ? api.listPlrGapActions(numericProductId ? { product_id: numericProductId } : {})
-          : Promise.resolve({ items: [], total: 0 }),
-        api.listDataGapRegistry
-          ? api.listDataGapRegistry({ domain: 'commercial' })
-          : Promise.resolve({
-              items: [],
-              total: 0,
-              summary: { connected: 0, pending_verify: 0, not_connected: 0 },
-              financialsRestricted: false,
-            }),
-      ]);
+          const [summaryRes, plrRes, leadRes, gapActionRes, gapRegRes] = await Promise.all([
+            api.getGrowthSummary ? api.getGrowthSummary({ includeFinancials: true }) : Promise.resolve(null),
+            api.listPostLaunchReviews
+              ? api.listPostLaunchReviews(numericProductId ? { product_id: numericProductId } : {})
+              : Promise.resolve({ items: [], total: 0 }),
+            api.listLeadAttributions
+              ? api.listLeadAttributions(numericProductId ? { source_product_id: numericProductId } : {})
+              : Promise.resolve({
+                  items: [],
+                  total: 0,
+                  nonAdditiveNotice: '引流协同单独列示，不重复计入产品净收入',
+                  proLeadAssistRevenueK: null,
+                }),
+            api.listPlrGapActions
+              ? api.listPlrGapActions(numericProductId ? { product_id: numericProductId } : {})
+              : Promise.resolve({ items: [], total: 0 }),
+            api.listDataGapRegistry
+              ? api.listDataGapRegistry({ domain: 'commercial' })
+              : Promise.resolve({
+                  items: [],
+                  total: 0,
+                  summary: { connected: 0, pending_verify: 0, not_connected: 0 },
+                  financialsRestricted: false,
+                }),
+          ]);
 
-      setGrowthSummary(summaryRes);
-      setPlrs(plrRes.items);
-      setLeadItems(leadRes.items);
-      setLeadNotice(leadRes.nonAdditiveNotice || '引流协同单独列示，不重复计入产品净收入');
-      setLeadAssistRevK(leadRes.proLeadAssistRevenueK);
-      setGapActions(gapActionRes.items);
-      setDataGaps(gapRegRes.items);
+          return {
+            growthSummary: summaryRes,
+            plrs: plrRes.items,
+            leadItems: leadRes.items,
+            leadNotice: leadRes.nonAdditiveNotice || '引流协同单独列示，不重复计入产品净收入',
+            leadAssistRevK: leadRes.proLeadAssistRevenueK,
+            gapActions: gapActionRes.items,
+            dataGaps: gapRegRes.items,
+          };
+        },
+        { forceRefresh },
+      );
+
+      setGrowthSummary(bundle.growthSummary);
+      setPlrs(bundle.plrs);
+      setLeadItems(bundle.leadItems);
+      setLeadNotice(bundle.leadNotice);
+      setLeadAssistRevK(bundle.leadAssistRevK);
+      setGapActions(bundle.gapActions);
+      setDataGaps(bundle.dataGaps);
     } catch (err) {
       setErrorMsg(errorText(err, '加载产品商业表现数据失败'));
     } finally {
       setLoading(false);
     }
-  }, [api, canViewBusinessFinancials, numericProductId]);
+  }, [api, cacheKey, canViewBusinessFinancials, numericProductId, swrScopeKey]);
 
   useEffect(() => {
-    void loadData();
+    void loadData(false);
   }, [loadData]);
 
   const activePlr = useMemo(
@@ -266,7 +303,6 @@ export const GrowthPerformancePanel: React.FC<GrowthPerformancePanelProps> = ({
           <div className="sw-growth-card-header">
             <div>
               <h2 className="sw-growth-title">
-                <TrendingUp size={16} />
                 上市交付与采用里程碑{productName ? ` · ${productName}` : ''}
               </h2>
               <p className="sw-growth-subtitle">工程与研发角色可见非财务上市就绪度、卖点核验与交付进展</p>
@@ -381,7 +417,6 @@ export const GrowthPerformancePanel: React.FC<GrowthPerformancePanelProps> = ({
         <div className="sw-growth-card-header">
           <div>
             <h2 className="sw-growth-title">
-              <TrendingUp size={16} />
               上市 90 天产品商业实绩{productName ? ` · ${productName}` : ''}
               <StatusPill tone={completenessBadge.tone}>{completenessBadge.label}</StatusPill>
             </h2>

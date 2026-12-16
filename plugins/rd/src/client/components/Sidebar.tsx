@@ -32,6 +32,7 @@ export interface SidebarProps {
   onSelectGtmTab?: (tab: GtmSubTab) => void;
   onSelectInsightsTab?: (tab: InsightsSubTab) => void;
   onSelectPlmTab?: (tab: PlmTabKey) => void;
+  onPrefetchItem?: (item: NavItem) => void;
   onBrandHome: () => void;
   onToggleSide: () => void;
 }
@@ -51,6 +52,7 @@ export function LegacyNavigation({
   onSelectPlmTab,
   onSelectGtmTab,
   onSelectInsightsTab,
+  onPrefetchItem,
   onBrandHome,
   onToggleSide,
 }: SidebarProps) {
@@ -155,6 +157,8 @@ export function LegacyNavigation({
           aria-current={item.id === activeNavId ? 'page' : undefined}
           aria-label={showInsightsBadge ? `${item.label}，待处理建议 ${insightsBadgeCount} 项` : item.label}
           title={item.label}
+          onMouseEnter={() => onPrefetchItem?.(item)}
+          onFocus={() => onPrefetchItem?.(item)}
           onClick={() => select(item)}
         >
           {Icon && <Icon size={16} aria-hidden="true" />}

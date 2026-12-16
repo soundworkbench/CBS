@@ -152,7 +152,6 @@ export function PlmCadVault({
     onVaultTotalChange?.(nextTotal);
   };
 
-  const subPill = usePillThumb(`vault-sub:${subTab}:${resolvedVaultTotal}:${releasePkgs.length}`);
   const toolPill = usePillThumb(`cad-tool:${toolFilter}:${vaultView}:${subTab}`);
   const lockPill = usePillThumb(`cad-lock:${lockFilter}:${vaultView}:${subTab}`);
 
@@ -213,61 +212,54 @@ export function PlmCadVault({
   );
 
   return (
-    <section className="cs-sheet-panel cs-enter border-border" data-plm-panel="cad">
-      {/* 3-Way Sub-Pill: 受控电子仓 | 外发受控包 | CAD 集成桥 */}
-      <div className="plm-bar plm-bar--subhead">
-        <div className="plm-bar-left">
-          <TabList className="cs-tabs-pill" ref={subPill.containerRef} data-plm-vault-subtab="true">
-            {subPill.rect.ready && (
-              <i
-                className="cs-tab-pill-thumb"
-                aria-hidden="true"
-                style={{
-                  transform: `translate3d(${subPill.rect.left}px, 0, 0) scaleX(${subPill.rect.width / 100})`,
-                }}
-              />
-            )}
-            {VAULT_SUBTABS.map((t) => (
-              <button
-                key={t.key}
-                type="button"
-                className="cs-tab-pill"
-                role="tab"
-                aria-selected={subTab === t.key}
-                data-plm-subtab={t.key}
-                data-state={subTab === t.key ? 'active' : 'inactive'}
-                onClick={() => onChangeSubTab(t.key)}
-              >
-                {t.label}
-                {t.key === 'vault' && resolvedVaultTotal > 0 && (
-                  <span className="plm-facet-cnt" data-plm-vault-tab-count="true">
-                    {resolvedVaultTotal.toLocaleString('zh-CN')}
-                  </span>
-                )}
-                {t.key === 'packages' && releasePkgs.length > 0 && (
-                  <span className="plm-facet-cnt">{releasePkgs.length}</span>
-                )}
-              </button>
-            ))}
-          </TabList>
-        </div>
-
-        <div className="plm-bar-right" style={{ gap: 8 }}>
-          {(subTab === 'packages' || (subTab === 'vault' && vaultView === 'locks')) &&
-            onSearchChange && (
-            <input
-              id="plmVaultSearch"
-              type="search"
-              className="plm-inline-search"
-              placeholder="搜索受控文件、外发供应商或料号…"
-              aria-label="搜索图档与外发仓"
-              value={searchQuery}
-              onChange={(e) => onSearchChange(e.target.value)}
-            />
-          )}
-          {subTab === 'vault' && vaultView === 'locks' && viewToggle}
-        </div>
+    <>
+      <div style={{ marginBottom: 12, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
+        <TabList className="sw-tabs" data-variant="pill" data-plm-vault-subtab="true" aria-label="图档视图">
+          {VAULT_SUBTABS.map((t) => (
+            <button
+              key={t.key}
+              type="button"
+              role="tab"
+              aria-selected={subTab === t.key}
+              data-plm-subtab={t.key}
+              data-state={subTab === t.key ? 'active' : 'inactive'}
+              onClick={() => onChangeSubTab(t.key)}
+            >
+              {t.label}
+              {t.key === 'vault' && resolvedVaultTotal > 0 && (
+                <span className="plm-facet-cnt" data-plm-vault-tab-count="true">
+                  {resolvedVaultTotal.toLocaleString('zh-CN')}
+                </span>
+              )}
+              {t.key === 'packages' && releasePkgs.length > 0 && (
+                <span className="plm-facet-cnt">{releasePkgs.length}</span>
+              )}
+            </button>
+          ))}
+        </TabList>
       </div>
+
+      <section className="cs-sheet-panel cs-enter border-border" data-plm-panel="cad">
+        {(subTab === 'packages' || (subTab === 'vault' && vaultView === 'locks')) && (
+          <div className="plm-bar plm-bar--subhead">
+            <div className="plm-bar-left">
+              {onSearchChange && (
+                <input
+                  id="plmVaultSearch"
+                  type="search"
+                  className="plm-inline-search"
+                  placeholder="搜索受控文件、外发供应商或料号…"
+                  aria-label="搜索图档与外发仓"
+                  value={searchQuery}
+                  onChange={(e) => onSearchChange(e.target.value)}
+                />
+              )}
+            </div>
+            <div className="plm-bar-right" style={{ gap: 8 }}>
+              {subTab === 'vault' && vaultView === 'locks' && viewToggle}
+            </div>
+          </div>
+        )}
 
       {subTab === 'drawing_packages' ? (
         <div style={{ padding: '12px 16px 20px' }} data-plm-drawing-packages-panel="true">
@@ -279,7 +271,7 @@ export function PlmCadVault({
         </div>
       ) : subTab === 'doc_templates' ? (
         <div style={{ padding: '12px 16px 20px' }} data-plm-doc-templates-mount="true">
-          <DocRmaPilotPanel initialTab="doc_templates" onToast={onToast} />
+          <DocRmaPilotPanel initialTab="doc_templates" embedded onToast={onToast} />
         </div>
       ) : subTab === 'vault' && vaultView === 'locks' ? (
         <>
@@ -460,6 +452,7 @@ export function PlmCadVault({
           onToast={onToast}
         />
       )}
-    </section>
+      </section>
+    </>
   );
 }

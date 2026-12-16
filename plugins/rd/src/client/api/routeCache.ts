@@ -7,24 +7,214 @@ import type { InsightsListResponse } from '../../shared/types';
 import type { IpdIssueListResponse, IpdTaskListResponse, IpdTimesheetListResponse } from '../../shared/ipd-ops';
 import type { PlmBomOverviewResponse, PlmBomResponse, PlmPartsListResponse, PlmVaultFilesListResponse } from '../../shared/plm';
 import type { ClientPlmBomSelection } from '../plm/plmClientTypes';
+import { useViewer } from '../viewer';
 import { requestAction } from './workbenchApi';
+
+export const SWR_DEFAULT_TTL_MS = 45_000;
+
+export interface SwrViewerIdentity {
+  userId?: string | number | null;
+  roles?: readonly string[] | null;
+}
+
+export interface SwrCacheEntry<T> {
+  value: T;
+  updatedAt: number;
+  ttlMs: number;
+  stale: boolean;
+}
+
+export interface SwrFetchOptions {
+  ttlMs?: number;
+  forceRefresh?: boolean;
+  revalidateFresh?: boolean;
+}
+
+let activeScope: string | null = null;
+const swrEntries = new Map<string, { value: unknown; updatedAt: number; ttlMs: number }>();
+const swrInFlight = new Map<string, Promise<unknown>>();
+const swrClearListeners = new Set<() => void>();
+
+export function onSwrClear(fn: () => void): () => void {
+  swrClearListeners.add(fn);
+  return () => { swrClearListeners.delete(fn); };
+}
+
+export function buildViewerScopeKey(id?: SwrViewerIdentity | null): string {
+  const uid = id?.userId != null ? String(id.userId).trim() : '';
+  const roles = Array.isArray(id?.roles)
+    ? [...new Set(id.roles.map(r => String(r ?? '').trim()).filter(Boolean))].sort()
+    : [];
+  return `${uid || 'anon'}::${roles.join(',')}`;
+}
+
+export function clearSwrCache(): void {
+  swrEntries.clear();
+  swrInFlight.clear();
+  activeScope = null;
+  for (const fn of swrClearListeners) fn();
+}
+
+function syncScope(scope: string): void {
+  if (activeScope !== null && activeScope !== scope) {
+    swrEntries.clear();
+    swrInFlight.clear();
+    for (const fn of swrClearListeners) fn();
+  }
+  activeScope = scope;
+}
+
+export function clearSwrOnViewerChange(id?: SwrViewerIdentity | null): string {
+  const next = buildViewerScopeKey(id);
+  syncScope(next);
+  return next;
+}
+
+export function useSwrScopeKey(): string {
+  const viewer = useViewer();
+  return viewer
+    ? clearSwrOnViewerChange({ userId: viewer.viewerKey, roles: viewer.roles })
+    : (activeScope ?? clearSwrOnViewerChange(null));
+}
+
+export function getCachedEntry<T>(scope: string, key: string, now = Date.now()): SwrCacheEntry<T> | undefined {
+  syncScope(scope);
+  const e = swrEntries.get(`${scope}::${key}`);
+  return e ? { value: e.value as T, updatedAt: e.updatedAt, ttlMs: e.ttlMs, stale: now - e.updatedAt > e.ttlMs } : undefined;
+}
+
+export const getCached = <T>(scope: string, key: string): T | undefined => getCachedEntry<T>(scope, key)?.value;
+
+export function setCached<T>(scope: string, key: string, value: T, ttlMs = SWR_DEFAULT_TTL_MS, now = Date.now()): T {
+  syncScope(scope);
+  swrEntries.set(`${scope}::${key}`, { value, updatedAt: now, ttlMs });
+  return value;
+}
+
+export function swrFetch<T>(
+  scope: string,
+  key: string,
+  fetcher: (opts: { forceRefresh: boolean }) => Promise<T>,
+  { ttlMs = SWR_DEFAULT_TTL_MS, forceRefresh = false, revalidateFresh = false }: SwrFetchOptions = {},
+): Promise<T> {
+  syncScope(scope);
+  const k = `${scope}::${key}`;
+  if (!forceRefresh) {
+    if (!revalidateFresh) {
+      const c = swrEntries.get(k);
+      if (c && Date.now() - c.updatedAt <= c.ttlMs) return Promise.resolve(c.value as T);
+    }
+    const inflight = swrInFlight.get(k);
+    if (inflight) return inflight as Promise<T>;
+  }
+  const p = Promise.resolve()
+    .then(() => fetcher({ forceRefresh }))
+    .then(v => {
+      if (activeScope === scope) swrEntries.set(k, { value: v, updatedAt: Date.now(), ttlMs });
+      return v;
+    })
+    .catch(err => {
+      const st = (err as { status?: number })?.status;
+      if (st === 401 || st === 403) swrEntries.delete(k);
+      throw err;
+    })
+    .finally(() => {
+      if (swrInFlight.get(k) === p) swrInFlight.delete(k);
+    });
+  swrInFlight.set(k, p);
+  return p;
+}
+
+export function invalidateSwr(prefix?: string): void {
+  if (!prefix) { swrEntries.clear(); swrInFlight.clear(); return; }
+  const m = `::${prefix}`;
+  for (const map of [swrEntries, swrInFlight]) {
+    for (const k of [...map.keys()]) if (k.includes(m)) map.delete(k);
+  }
+}
+
+export function swrWarmAction<T>(
+  scope: string,
+  key: string,
+  client: APIClientLike | null | undefined,
+  action: string,
+  params?: Record<string, unknown>,
+  signal?: AbortSignal,
+): Promise<T | undefined> {
+  const c = getCachedEntry<T>(scope, key);
+  if (c && !c.stale) return Promise.resolve(c.value);
+  return swrFetch<T>(scope, key, async () => (await requestAction<T>({ client, signal, action, params })).data).catch(() => undefined);
+}
+
+type WarmSpec = [key: string, action: string, params?: Record<string, unknown>, fin?: boolean];
+const WARM_MAP: Record<string, WarmSpec[]> = {
+  '/rd': [['biz:overview', 'bizOverviewSummary'], ['biz:gaps:all', 'dataGapRegistryList'], ['product:catalog', 'productCatalogList']],
+  '/rd/biz/overview': [['biz:overview', 'bizOverviewSummary'], ['biz:gaps:all', 'dataGapRegistryList'], ['product:catalog', 'productCatalogList']],
+  '/rd/biz/products': [['product:catalog', 'productCatalogList'], ['product:versions', 'productVersionsList']],
+  '/rd/plan/roadmap': [['product:catalog', 'productCatalogList'], ['product:versions', 'productVersionsList'], ['plan:roadmap-deps', 'roadmapDepsList']],
+  '/rd/plan/business-case': [['plan:business-cases', 'businessCasesList', undefined, true], ['biz:gaps:commercial', 'dataGapRegistryList', { domain: 'commercial' }, true]],
+  '/rd/plan/portfolio': [['product:catalog', 'productCatalogList', undefined, true], ['biz:overview', 'bizOverviewSummary', undefined, true], ['plan:business-cases', 'businessCasesList', undefined, true], ['biz:gaps:commercial', 'dataGapRegistryList', { domain: 'commercial' }, true]],
+  '/rd/ipd/requirements': [['ipd:requirements:all', 'ipdRequirementsList']],
+  '/rd/ipd/risks': [['ipd:risks:all', 'ipdRisksList']],
+  '/rd/ipd/reviews': [['ipd:review-flows', 'ipdReviewFlowsList']],
+  '/rd/ipd/schedule': [['ipd:schedule:member:all', 'ipdScheduleWeeklyLoad', { groupBy: 'member' }]],
+  '/rd/plm/ecn': [['plm:ecns', 'plmEcns'], ['plm:ecrs', 'plmEcrs']],
+  '/rd/eng/reuse': [['eng:cbb-shelf', 'cbbShelf']],
+  '/rd/eng/certs': [['eng:plm-certs', 'plmCerts']],
+};
+
+export async function prefetchSwrRoute(
+  path: string,
+  identity: SwrViewerIdentity,
+  client: APIClientLike | null,
+  options?: { canViewFinancials?: boolean; signal?: AbortSignal },
+): Promise<void> {
+  if (!client) return;
+  const p = path.split(/[?#]/, 1)[0].replace(/\/$/, '');
+  const scope = clearSwrOnViewerChange(identity);
+  const canFin = options?.canViewFinancials ?? false;
+  const sig = options?.signal;
+  if (p === '/rd/biz/growth') {
+    await Promise.all([
+      swrWarmAction(scope, 'gtm:summary', client, 'gtmSummary', undefined, sig),
+      swrWarmAction(scope, `gtm:growth-summary:${canFin ? '1' : '0'}`, client, 'growthSummary', { includeFinancials: canFin ? 'true' : 'false' }, sig),
+    ]);
+    return;
+  }
+  const specs = WARM_MAP[p];
+  if (!specs) return;
+  const jobs = specs.filter(s => !s[3] || canFin).map(([k, a, pr]) => swrWarmAction(scope, k, client, a, pr, sig));
+  if (jobs.length) await Promise.all(jobs);
+}
 
 // Only the default, unfiltered page can be reused on entry. A filtered request
 // must never populate this slot, even if it finishes after a menu change.
 function page<T>(path: string, action: string, params?: (viewer: RdViewer) => Record<string, unknown>) {
   const cache = createViewerCache<T>();
-  function refresh(viewer: RdViewer | undefined, load: (signal?: AbortSignal) => Promise<T>) {
+  const freshUntil = new WeakMap<RdViewer, number>();
+  function refresh(viewer: RdViewer | undefined, load: (signal?: AbortSignal) => Promise<T>, options?: { force?: boolean }) {
     if (!viewer || !viewer.permissions.includes(path)) return load();
-    return cache.refresh(viewer, path, load).catch(error => {
-      if (error?.status === 401 || error?.status === 403) cache.clear(viewer);
+    if (!options?.force) {
+      const existing = cache.get(viewer, path);
+      if (existing !== undefined && (freshUntil.get(viewer) ?? 0) > Date.now()) return Promise.resolve(existing);
+    }
+    return cache.refresh(viewer, path, load).then(value => {
+      if (viewer.isCurrent() && !viewer.signal.aborted) freshUntil.set(viewer, Date.now() + SWR_DEFAULT_TTL_MS);
+      return value;
+    }).catch(error => {
+      if (error?.status === 401 || error?.status === 403) { cache.clear(viewer); freshUntil.delete(viewer); }
       throw error;
     });
   }
   return {
     path, refresh,
+    invalidate: (viewer?: RdViewer) => { if (viewer) { cache.delete(viewer, path); freshUntil.delete(viewer); } },
     get: (viewer?: RdViewer) => viewer?.permissions.includes(path) ? cache.get(viewer, path) : undefined,
-    prefetch: (viewer: RdViewer, client: APIClientLike) => refresh(viewer, async signal =>
-      (await requestAction<T>({ client, signal, action, params: params?.(viewer) })).data),
+    prefetch: (viewer: RdViewer, client: APIClientLike) => refresh(
+      viewer,
+      async signal => (await requestAction<T>({ client, signal, action, params: params?.(viewer) })).data,
+      { force: true },
+    ),
   };
 }
 
@@ -59,20 +249,24 @@ export const bomTree = createViewerCache<PlmBomResponse>();
 export const bomIdentity = ({ productId, bomKey, plant }: ClientPlmBomSelection) =>
   JSON.stringify([productId, bomKey, plant]);
 
-export async function prefetchPage(path: string, viewer: RdViewer, client: APIClientLike) {
-  const target = Object.values(pages).find(entry => entry.path === path);
-  if (!target || !viewer.permissions.includes(path)) return;
-  if (target !== pages.bom) return target.prefetch(viewer, client);
-  const selection = defaultBom(await pages.bom.prefetch(viewer, client));
-  if (!selection || !selection.productId && !selection.bomKey) return;
-  const { productId, bomKey, plant } = selection;
-  await bomTree.refresh(viewer, bomIdentity(selection), async signal => {
-    const { data } = await requestAction<PlmBomResponse>({
-      action: 'plmBom', params: { productId, bomKey, plant, maxDepth: 6 }, client, signal,
+export async function prefetchPage(path: string, viewer: RdViewer, client: APIClientLike, canViewFinancials = false) {
+  const pathname = path.split(/[?#]/, 1)[0].replace(/\/$/, '');
+  const target = Object.values(pages).find(entry => entry.path === pathname);
+  if (target && viewer.permissions.includes(pathname)) {
+    if (target !== pages.bom) { await target.prefetch(viewer, client); return; }
+    const selection = defaultBom(await pages.bom.prefetch(viewer, client));
+    if (!selection || !selection.productId && !selection.bomKey) return;
+    const { productId, bomKey, plant } = selection;
+    await bomTree.refresh(viewer, bomIdentity(selection), async signal => {
+      const { data } = await requestAction<PlmBomResponse>({
+        action: 'plmBom', params: { productId, bomKey, plant, maxDepth: 6 }, client, signal,
+      });
+      if ((bomKey && data.bom.bomKey !== bomKey) || (plant && data.bom.plant !== plant)) {
+        throw new Error('返回的 EBOM 与所选版本或工厂不符');
+      }
+      return data;
     });
-    if ((bomKey && data.bom.bomKey !== bomKey) || (plant && data.bom.plant !== plant)) {
-      throw new Error('返回的 EBOM 与所选版本或工厂不符');
-    }
-    return data;
-  });
+    return;
+  }
+  await prefetchSwrRoute(pathname, { userId: viewer.viewerKey, roles: viewer.roles }, client, { canViewFinancials, signal: viewer.signal });
 }

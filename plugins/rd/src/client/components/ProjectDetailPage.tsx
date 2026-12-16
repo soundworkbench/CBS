@@ -36,6 +36,7 @@ import {
 import { fetchIpdIssues, fetchIpdTimesheets } from '../ipd-ops/ipdOpsApi';
 import { useHorizontalGlide } from '../hooks/useGliding';
 import { errorText } from '../api/feedback';
+import { getCached, invalidateSwr, swrFetch, useSwrScopeKey } from '../api/routeCache';
 import { RdSelect } from '../ui/RdSelect';
 import type { PlmTabKey } from '../plm/PlmView';
 import type { WorkbenchCurrentUser } from './useWorkbenchRouter';
@@ -124,6 +125,18 @@ function readTabQueryFromWindow(): string | null {
   return null;
 }
 
+const apiClientCacheIds = new WeakMap<object, number>();
+let nextApiClientCacheId = 1;
+function getApiClientCacheId(client?: APIClientLike | null): string {
+  if (!client || typeof client !== 'object') return 'default';
+  let id = apiClientCacheIds.get(client);
+  if (!id) {
+    id = nextApiClientCacheId++;
+    apiClientCacheIds.set(client, id);
+  }
+  return String(id);
+}
+
 function ProjectDetail({
   projectId,
   snapshot,
@@ -167,6 +180,25 @@ function ProjectDetail({
       : (PROJECT_DETAIL_STAGES[currentStageIndex]?.key ?? 'concept');
   }, [initialNodeKey, workflowNodes, currentStageIndex]);
 
+  const swrScopeKey = useSwrScopeKey();
+  const apiTag = getApiClientCacheId(apiClient);
+  const detailCacheKey = project ? `project:detail:${apiTag}:${project.id}:${currentUser?.id ?? ''}` : '';
+  const linksCacheKey = project ? `project:links:${apiTag}:${project.id}` : '';
+  const cachedDetailBundle = project
+    ? getCached<{
+        ipdDetail: IpdProjectDetailResponse | null;
+        criticalOpenCount: number | null;
+        totalHours: number | null;
+        hoursScope: 'self' | 'all';
+      }>(swrScopeKey, detailCacheKey)
+    : undefined;
+  const cachedLinksBundle = project
+    ? getCached<{ links: ResolvedProjectProductLink[]; catalogProducts: RdProductRecord[] }>(
+        swrScopeKey,
+        linksCacheKey,
+      )
+    : undefined;
+
   const [selectedStageKey, setSelectedStageKey] = useState<ProjectDetailStageKey>(resolveInitialStageKey);
   const [activeTab, setActiveTab] = useState<ProjectDetailTabKey>(() => {
     if (initialTab) return resolveProjectDetailTab(initialTab, 'overview');
@@ -176,14 +208,26 @@ function ProjectDetail({
     return 'overview';
   });
   const [showAiPrereview, setShowAiPrereview] = useState<boolean>(initialAi);
-  const [linkedProducts, setLinkedProducts] = useState<ResolvedProjectProductLink[]>([]);
-  const [catalogProducts, setCatalogProducts] = useState<RdProductRecord[]>([]);
-  const [linkedProductsLoading, setLinkedProductsLoading] = useState<boolean>(true);
-  const [ipdDetail, setIpdDetail] = useState<IpdProjectDetailResponse | null>(null);
+  const [linkedProducts, setLinkedProducts] = useState<ResolvedProjectProductLink[]>(
+    () => cachedLinksBundle?.links ?? [],
+  );
+  const [catalogProducts, setCatalogProducts] = useState<RdProductRecord[]>(
+    () => cachedLinksBundle?.catalogProducts ?? [],
+  );
+  const [linkedProductsLoading, setLinkedProductsLoading] = useState<boolean>(!cachedLinksBundle);
+  const [ipdDetail, setIpdDetail] = useState<IpdProjectDetailResponse | null>(
+    () => cachedDetailBundle?.ipdDetail ?? null,
+  );
   const [trVerdict, setTrVerdict] = useState<IpdTrGateVerdict | null>(null);
-  const [criticalOpenCount, setCriticalOpenCount] = useState<number | null>();
-  const [totalHours, setTotalHours] = useState<number | null>();
-  const [hoursScope, setHoursScope] = useState<'self' | 'all'>('self');
+  const [criticalOpenCount, setCriticalOpenCount] = useState<number | null | undefined>(
+    () => cachedDetailBundle?.criticalOpenCount,
+  );
+  const [totalHours, setTotalHours] = useState<number | null | undefined>(
+    () => cachedDetailBundle?.totalHours,
+  );
+  const [hoursScope, setHoursScope] = useState<'self' | 'all'>(
+    () => cachedDetailBundle?.hoursScope ?? 'self',
+  );
   const [gateKey, setGateKey] = useState(initialNodeKey);
   const [sheetOpen, setSheetOpen] = useState(Boolean(initialNodeKey));
   const [expandedSteps, setExpandedSteps] = useState<Record<string, boolean>>({});
@@ -206,11 +250,16 @@ function ProjectDetail({
   }, [projectId, resolveInitialStageKey, initialNodeKey, initialAi]);
 
   const loadLinkedProducts = useCallback(
-    async (signal?: AbortSignal) => {
+    async (signal?: AbortSignal, forceRefresh = false) => {
       if (!project) return;
-      setLinkedProductsLoading(true);
+      if (!cachedLinksBundle) setLinkedProductsLoading(true);
       try {
-        const res = await fetchProjectProductLinks(project.id, apiClient, signal);
+        const res = await swrFetch(
+          swrScopeKey,
+          linksCacheKey,
+          () => fetchProjectProductLinks(project.id, apiClient, signal),
+          { forceRefresh },
+        );
         if (!signal?.aborted) {
           setLinkedProducts(res.links);
           setCatalogProducts(res.catalogProducts);
@@ -224,43 +273,44 @@ function ProjectDetail({
         if (!signal?.aborted) setLinkedProductsLoading(false);
       }
     },
-    [apiClient, project],
+    [apiClient, cachedLinksBundle, linksCacheKey, project, swrScopeKey],
   );
 
   const loadProjectDetailData = useCallback(
-    async (signal?: AbortSignal) => {
+    async (signal?: AbortSignal, forceRefresh = false) => {
       if (!project) return;
-      if (project.source === 'native') {
-        try {
-          const detail = await fetchIpdProjectDetail(project.id, signal);
-          if (!signal?.aborted) setIpdDetail(detail?.project?.workItemId === project.id ? detail : null);
-        } catch {
-          if (!signal?.aborted) setIpdDetail(null);
-        }
-      } else {
-        setIpdDetail(null);
-      }
-
-      try {
-        const issuesRes = await fetchIpdIssues({ projectId: project.id, excludeRisk: true });
-        if (!signal?.aborted) {
-          setCriticalOpenCount(Number.isFinite(issuesRes?.criticalOpenCount) ? issuesRes.criticalOpenCount : null);
-        }
-      } catch {
-        if (!signal?.aborted) setCriticalOpenCount(null);
-      }
-
-      try {
-        const tsRes = await fetchIpdTimesheets({ projectId: project.id });
-        if (!signal?.aborted) {
-          setHoursScope(tsRes?.scope === 'all' ? 'all' : 'self');
-          setTotalHours(Number.isFinite(tsRes?.totalHours) ? Math.round(tsRes.totalHours * 10) / 10 : null);
-        }
-      } catch {
-        if (!signal?.aborted) setTotalHours(null);
-      }
+      // Execute all 3 project detail reads concurrently (eliminating 3-step sequential waterfall!)
+      const bundle = await swrFetch(
+        swrScopeKey,
+        detailCacheKey,
+        async () => {
+          const [detailRes, issuesRes, tsRes] = await Promise.all([
+            project.source === 'native'
+              ? fetchIpdProjectDetail(project.id, signal).catch(() => null)
+              : Promise.resolve(null),
+            fetchIpdIssues({ projectId: project.id, excludeRisk: true }).catch(() => null),
+            fetchIpdTimesheets({ projectId: project.id }).catch(() => null),
+          ]);
+          return {
+            ipdDetail: detailRes?.project?.workItemId === project.id ? detailRes : null,
+            criticalOpenCount: Number.isFinite(issuesRes?.criticalOpenCount)
+              ? issuesRes!.criticalOpenCount
+              : null,
+            hoursScope: (tsRes?.scope === 'all' ? 'all' : 'self') as 'self' | 'all',
+            totalHours: Number.isFinite(tsRes?.totalHours)
+              ? Math.round(tsRes!.totalHours * 10) / 10
+              : null,
+          };
+        },
+        { forceRefresh },
+      );
+      if (signal?.aborted) return;
+      setIpdDetail(bundle.ipdDetail);
+      setCriticalOpenCount(bundle.criticalOpenCount);
+      setHoursScope(bundle.hoursScope);
+      setTotalHours(bundle.totalHours);
     },
-    [project],
+    [detailCacheKey, project, swrScopeKey],
   );
 
   useEffect(() => {
@@ -350,7 +400,8 @@ function ProjectDetail({
           isChecked: nextChecked,
           verdict: nextChecked ? 'pass' : 'fail',
         });
-        await loadProjectDetailData();
+        invalidateSwr(`project:detail:${project.id}`);
+        await loadProjectDetailData(undefined, true);
         await onDataChanged?.();
       } catch (err) {
         onToast?.(errorText(err, '更新评审清单状态失败'));

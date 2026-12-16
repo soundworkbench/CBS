@@ -16,6 +16,7 @@ import type {
   PlmSystemBoundaryItem,
 } from '../../shared/plm/index';
 import { errorText } from '../api/feedback';
+import { getCached, swrFetch, useSwrScopeKey } from '../api/routeCache';
 import { deferPanel } from '../deferPanel';
 import {
   fetchPlmEcns,
@@ -40,7 +41,7 @@ const PlmSapBoundary = deferPanel(() =>
   import('../plm/PlmSapBoundary').then((m) => m.PlmSapBoundary),
 );
 
-export type EngCertsTabKey = 'compliance' | 'ex_guard' | 'sap_boundary';
+export type EngCertsTabKey = 'compliance' | 'quality' | 'rtm' | 'ex_guard' | 'sap_boundary';
 
 export interface EngCertsViewProps {
   apiClient?: APIClientLike | null;
@@ -61,7 +62,9 @@ export interface EngCertsViewProps {
 }
 
 const ENG_CERTS_TABS: Array<{ key: EngCertsTabKey; label: string }> = [
-  { key: 'compliance', label: '认证与质量合规' },
+  { key: 'compliance', label: '认证与二供 AVL' },
+  { key: 'quality', label: '质量与 8D' },
+  { key: 'rtm', label: '需求追踪 RTM' },
   { key: 'ex_guard', label: '防爆禁替与替代锁' },
   { key: 'sap_boundary', label: 'SAP 系统边界' },
 ];
@@ -79,47 +82,70 @@ export function EngCertsView({
   onToast,
 }: EngCertsViewProps) {
   useEngineeringExtStyles();
+  const swrScopeKey = useSwrScopeKey();
   const [activeTab, setActiveTab] = useState<EngCertsTabKey>(initialTab);
   const [qualitySubTab, setQualitySubTab] = useState<PlmQualitySubTab>(initialQualitySubTab);
   const [sapSubTab, setSapSubTab] = useState<PlmSapSubTab>(initialSapSubTab);
   const [searchQuery, setSearchQuery] = useState('');
 
+  type SapBundle = {
+    bomSummaries: PlmBomSummaryCard[];
+    systemBoundaries: PlmSystemBoundaryItem[];
+    ecns: PlmEcn[];
+    jobs: PlmSapSyncJob[];
+    syncHealth: PlmSyncHealthResponse | null;
+  };
+  const cachedSap = getCached<SapBundle>(swrScopeKey, 'eng:sap-boundary');
+
   // SAP Boundary live state (loaded on demand when switching to sap_boundary tab)
-  const [sapLoaded, setSapLoaded] = useState(false);
+  const [sapLoaded, setSapLoaded] = useState(Boolean(cachedSap));
   const [sapLoading, setSapLoading] = useState(false);
   const [sapError, setSapError] = useState<string | null>(null);
-  const [bomSummaries, setBomSummaries] = useState<PlmBomSummaryCard[]>([]);
-  const [ecns, setEcns] = useState<PlmEcn[]>([]);
-  const [jobs, setJobs] = useState<PlmSapSyncJob[]>([]);
-  const [systemBoundaries, setSystemBoundaries] = useState<PlmSystemBoundaryItem[]>([]);
-  const [syncHealth, setSyncHealth] = useState<PlmSyncHealthResponse | null>(null);
-  const [latestJob, setLatestJob] = useState<PlmSapSyncJob | null>(null);
+  const [bomSummaries, setBomSummaries] = useState<PlmBomSummaryCard[]>(cachedSap?.bomSummaries ?? []);
+  const [ecns, setEcns] = useState<PlmEcn[]>(cachedSap?.ecns ?? []);
+  const [jobs, setJobs] = useState<PlmSapSyncJob[]>(cachedSap?.jobs ?? []);
+  const [systemBoundaries, setSystemBoundaries] = useState<PlmSystemBoundaryItem[]>(cachedSap?.systemBoundaries ?? []);
+  const [syncHealth, setSyncHealth] = useState<PlmSyncHealthResponse | null>(cachedSap?.syncHealth ?? null);
+  const [latestJob, setLatestJob] = useState<PlmSapSyncJob | null>(cachedSap?.jobs?.[0] ?? null);
   const [runningSync, setRunningSync] = useState(false);
 
-  const loadSapBoundaryData = useCallback(async () => {
-    setSapLoading(true);
+  const loadSapBoundaryData = useCallback(async (forceRefresh = false) => {
+    if (!sapLoaded) setSapLoading(true);
     setSapError(null);
     try {
-      const [overviewRes, ecnsRes, queueRes, healthRes] = await Promise.all([
-        fetchPlmOverview(),
-        fetchPlmEcns({}),
-        fetchPlmSapSyncQueue(),
-        fetchPlmSyncHealth().catch(() => null),
-      ]);
-      setBomSummaries(overviewRes.bomSummaries ?? []);
-      setSystemBoundaries(overviewRes.systemBoundaries ?? queueRes.systemBoundaries ?? []);
-      setEcns(ecnsRes.items ?? []);
-      const queueJobs = queueRes.jobs ?? [];
-      setJobs(queueJobs);
-      setLatestJob(queueJobs[0] ?? null);
-      setSyncHealth(healthRes);
+      const bundle = await swrFetch<SapBundle>(
+        swrScopeKey,
+        'eng:sap-boundary',
+        async () => {
+          const [overviewRes, ecnsRes, queueRes, healthRes] = await Promise.all([
+            fetchPlmOverview(),
+            fetchPlmEcns({}),
+            fetchPlmSapSyncQueue(),
+            fetchPlmSyncHealth().catch(() => null),
+          ]);
+          return {
+            bomSummaries: overviewRes.bomSummaries ?? [],
+            systemBoundaries: overviewRes.systemBoundaries ?? queueRes.systemBoundaries ?? [],
+            ecns: ecnsRes.items ?? [],
+            jobs: queueRes.jobs ?? [],
+            syncHealth: healthRes,
+          };
+        },
+        { forceRefresh },
+      );
+      setBomSummaries(bundle.bomSummaries);
+      setSystemBoundaries(bundle.systemBoundaries);
+      setEcns(bundle.ecns);
+      setJobs(bundle.jobs);
+      setLatestJob(bundle.jobs[0] ?? null);
+      setSyncHealth(bundle.syncHealth);
       setSapLoaded(true);
     } catch (err) {
       setSapError(errorText(err, '加载 SAP 系统边界与同步队列失败'));
     } finally {
       setSapLoading(false);
     }
-  }, []);
+  }, [sapLoaded, swrScopeKey]);
 
   useEffect(() => {
     if (activeTab === 'sap_boundary' && !sapLoaded && !sapLoading) {
@@ -173,7 +199,7 @@ export function EngCertsView({
 
   return (
     <section className="rd-eng-page" data-eng-view="certs">
-      <WorkbenchPageHeader title="合规认证与系统边界" />
+      <WorkbenchPageHeader title="认证" />
 
       <div className="rd-eng-tabs-row">
         <WorkbenchTabs<EngCertsTabKey>
@@ -184,10 +210,19 @@ export function EngCertsView({
         />
       </div>
 
-      {activeTab === 'compliance' && (
-        <div data-eng-certs-panel="compliance">
+      {(activeTab === 'compliance' || activeTab === 'quality' || activeTab === 'rtm') && (
+        <div data-eng-certs-panel={activeTab}>
           <PlmQualityComplianceView
-            subTab={qualitySubTab}
+            subTab={
+              activeTab === 'quality'
+                ? 'quality'
+                : activeTab === 'rtm'
+                  ? 'rtm'
+                  : qualitySubTab === 'quality' || qualitySubTab === 'rtm'
+                    ? qualitySubTab
+                    : 'certs'
+            }
+            hideSubTabs
             active
             defaultMaterial={defaultMaterial}
             initialRequirementNo={initialRequirementNo}

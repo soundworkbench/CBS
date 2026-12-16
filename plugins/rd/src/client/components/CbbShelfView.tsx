@@ -1,8 +1,13 @@
-import { Table } from '@soundworkbench/workbench-kit/patterns';
+import {
+  Checkbox,
+  Table,
+  WorkbenchDataTableToolbar,
+  WorkbenchFacetedFilter,
+} from '@soundworkbench/workbench-kit/patterns';
 import { errorText } from '../api/feedback';
-import { Checkbox } from '@soundworkbench/workbench-kit/patterns';
+import { getCached, invalidateSwr, swrFetch, useSwrScopeKey } from '../api/routeCache';
 import { WorkbenchPage } from './WorkbenchPage';
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CbbShelfItem, CbbShelfResponse } from '../../shared/types';
 import { fetchCbbShelf } from '../api/workbenchApi';
 import { CbbTagActionModal, type CbbTagCandidateItem } from '../draft-ebom/index';
@@ -45,6 +50,7 @@ const CBB_FILTER_OPTIONS: Array<{ key: CbbFilterKey; label: string }> = [
 export interface CbbShelfViewProps {
   scrolled?: boolean;
   inset?: boolean;
+  embedded?: boolean;
   onToggleMobileNav?: () => void;
   onOpenDrawer: (payload: PlmDrawerPayload | null, immediate?: boolean) => void;
   onJumpToBom: (sapCode: string, label?: string, plant?: string) => void;
@@ -61,13 +67,18 @@ function preferredDotClass(status: CbbShelfItem['preferredStatus']): string {
 export function CbbShelfView({
   scrolled = false,
   inset,
+  embedded = false,
   onToggleMobileNav,
   onOpenDrawer,
   onJumpToBom,
   onToast,
 }: CbbShelfViewProps) {
-  const [data, setData] = useState<CbbShelfResponse | null>(null);
-  const [loading, setLoading] = useState<boolean>(true);
+  const swrScopeKey = useSwrScopeKey();
+  const initialCached = getCached<CbbShelfResponse>(swrScopeKey, 'eng:cbb-shelf');
+  const [data, setData] = useState<CbbShelfResponse | null>(initialCached ?? null);
+  const [loading, setLoading] = useState<boolean>(!initialCached);
+  const hasDataRef = useRef(Boolean(initialCached));
+  hasDataRef.current = Boolean(data);
   const [refreshing, setRefreshing] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [filterKey, setFilterKey] = useState<CbbFilterKey>('ALL');
@@ -80,12 +91,17 @@ export function CbbShelfView({
     async (forceRefresh = false) => {
       if (forceRefresh) {
         setRefreshing(true);
-      } else {
+      } else if (!hasDataRef.current) {
         setLoading(true);
       }
       setErrorMsg(null);
       try {
-        const res = await fetchCbbShelf(forceRefresh);
+        const res = await swrFetch(
+          swrScopeKey,
+          'eng:cbb-shelf',
+          ({ forceRefresh: isForce }) => fetchCbbShelf(isForce),
+          { forceRefresh },
+        );
         setData(res);
         if (forceRefresh) {
           onToast?.(`已刷新 CBB 货架数据（共 ${res.summary.totalModules} 项复用模组）`);
@@ -97,7 +113,7 @@ export function CbbShelfView({
         setRefreshing(false);
       }
     },
-    [onToast],
+    [onToast, swrScopeKey],
   );
 
   useEffect(() => {
@@ -302,123 +318,124 @@ export function CbbShelfView({
   );
 
   const summary = data?.summary;
+  const headerActions = (
+    <>
+      <button
+        type="button"
+        className="cs-btn cs-btn--secondary"
+        id="btnBatchTagCbb"
+        data-cbb-batch-tag-btn="true"
+        disabled={loading || taggableFilteredItems.length === 0}
+        onClick={() => {
+          const selected = taggableFilteredItems.filter((it) =>
+            checkedSapCodes.has(it.sapCode),
+          );
+          openTagModalForItems(selected.length > 0 ? selected : taggableFilteredItems.slice(0, 50));
+        }}
+      >
+        {checkedSapCodes.size > 0
+          ? `批量认领打标 (${checkedSapCodes.size})`
+          : '认领打标 / 导出 JSON'}
+      </button>
+      <button
+        type="button"
+        className="cs-btn cs-btn--secondary"
+        id="btnRefreshCbbShelf"
+        disabled={refreshing || loading}
+        onClick={() => void loadShelf(true)}
+      >
+        {refreshing ? '刷新穿透中…' : '刷新穿透'}
+      </button>
+    </>
+  );
 
-  return (
-    <div className="rd-module-root" data-cbb-shelf="true">
-      <WorkbenchPage
-        inset={inset}
-        scrolled={scrolled}
-        onToggleMobileNav={onToggleMobileNav}
-        group="规划"
-        title="CBB 货架"
-        actions={<>
+  const categoryFilterOptions = useMemo(
+    () => CBB_FILTER_OPTIONS.filter((opt) => opt.key !== 'ALL').map((opt) => ({
+      value: opt.key,
+      label: opt.label,
+    })),
+    [],
+  );
+
+  const body = (
+    <>
+      {errorMsg && (
+        <div className="plm-error-bar" role="alert">
+          <span>CBB 货架加载失败：{errorMsg}</span>
           <button
             type="button"
-            className="cs-btn cs-btn--secondary"
-            id="btnBatchTagCbb"
-            data-cbb-batch-tag-btn="true"
-            disabled={loading || taggableFilteredItems.length === 0}
-            onClick={() => {
-              const selected = taggableFilteredItems.filter((it) =>
-                checkedSapCodes.has(it.sapCode),
-              );
-              openTagModalForItems(selected.length > 0 ? selected : taggableFilteredItems.slice(0, 50));
-            }}
-          >
-            {checkedSapCodes.size > 0
-              ? `批量认领打标 (${checkedSapCodes.size})`
-              : '认领打标 / 导出 JSON'}
-          </button>
-          <button
-            type="button"
-            className="cs-btn cs-btn--secondary"
-            id="btnRefreshCbbShelf"
-            disabled={refreshing || loading}
+            className="cs-btn cs-btn--secondary plm-btn-sm"
             onClick={() => void loadShelf(true)}
           >
-            {refreshing ? '刷新穿透中…' : '刷新穿透'}
+            重试
           </button>
-        </>}
-      >
-        {errorMsg && (
-          <div className="plm-error-bar" role="alert">
-            <span>CBB 货架加载失败：{errorMsg}</span>
-            <button
-              type="button"
-              className="cs-btn cs-btn--secondary plm-btn-sm"
-              onClick={() => void loadShelf(false)}
-            >
-              重试
-            </button>
-          </div>
-        )}
+        </div>
+      )}
 
-        {/* Top KPI Summary Strip (uniform 1px borders, zero colored left-border bars) */}
-        <section className="rd-kpi-strip" aria-label="CBB 复用概览">
-          <div className="rd-kpi-card">
-            <span className="rd-kpi-label">已发现 CBB 模组</span>
-            <strong className="rd-kpi-val">{summary?.totalModules ?? 0}</strong>
-            <span className="rd-kpi-sub">
-              结构件 {summary?.structHalbCount ?? 0} · PCBA/半成品 {summary?.pcbaSemiCount ?? 0}
-            </span>
+      {/* Top KPI Summary Strip (uniform 1px borders, zero colored left-border bars) */}
+      <section className="rd-kpi-strip" aria-label="CBB 复用概览">
+        <div className="rd-kpi-card">
+          <span className="rd-kpi-label">已发现 CBB 模组</span>
+          <strong className="rd-kpi-val">{summary?.totalModules ?? 0}</strong>
+          <span className="rd-kpi-sub">
+            结构件 {summary?.structHalbCount ?? 0} · PCBA/半成品 {summary?.pcbaSemiCount ?? 0}
+          </span>
+        </div>
+        <div className="rd-kpi-card">
+          <span className="rd-kpi-label">跨成品复用件</span>
+          <strong className="rd-kpi-val">{summary?.crossProductReusedCount ?? 0}</strong>
+          <span className="rd-kpi-sub">同时被 ≥2 款 FERT 成品引用</span>
+        </div>
+        <div className="rd-kpi-card">
+          <span className="rd-kpi-label">规划中心已纳管 CBB</span>
+          <strong className="rd-kpi-val">{summary?.planningCbbCount ?? 0}</strong>
+          <span className="rd-kpi-sub">自动按 CBB-SAP 料号双源融合</span>
+        </div>
+        <div className="rd-kpi-card">
+          <span className="rd-kpi-label">头部复用硬件平台</span>
+          <div className="rd-kpi-chips">
+            {(summary?.topPlatforms ?? []).slice(0, 3).map((tp) => (
+              <span key={tp.sapCode} className="rd-mini-chip" title={tp.name}>
+                <span className="plm-code">{tp.sapCode}</span>
+                <span>({tp.distinctFinishedCount})</span>
+              </span>
+            ))}
+            {(!summary?.topPlatforms || summary.topPlatforms.length === 0) && (
+              <span className="rd-kpi-sub">等待 SAP BOM 实时数据</span>
+            )}
           </div>
-          <div className="rd-kpi-card">
-            <span className="rd-kpi-label">跨成品复用件</span>
-            <strong className="rd-kpi-val">{summary?.crossProductReusedCount ?? 0}</strong>
-            <span className="rd-kpi-sub">同时被 ≥2 款 FERT 成品引用</span>
-          </div>
-          <div className="rd-kpi-card">
-            <span className="rd-kpi-label">规划中心已纳管 CBB</span>
-            <strong className="rd-kpi-val">{summary?.planningCbbCount ?? 0}</strong>
-            <span className="rd-kpi-sub">自动按 CBB-SAP 料号双源融合</span>
-          </div>
-          <div className="rd-kpi-card">
-            <span className="rd-kpi-label">头部复用硬件平台</span>
-            <div className="rd-kpi-chips">
-              {(summary?.topPlatforms ?? []).slice(0, 3).map((tp) => (
-                <span key={tp.sapCode} className="rd-mini-chip" title={tp.name}>
-                  <span className="plm-code">{tp.sapCode}</span>
-                  <span>({tp.distinctFinishedCount})</span>
-                </span>
-              ))}
-              {(!summary?.topPlatforms || summary.topPlatforms.length === 0) && (
-                <span className="rd-kpi-sub">等待 SAP BOM 实时数据</span>
-              )}
-            </div>
-          </div>
-        </section>
+        </div>
+      </section>
 
-        <section className="cs-sheet-panel cs-enter" data-cbb-panel="true">
-          <div className="plm-bar">
-            <div className="plm-bar-left" style={{ flexWrap: 'wrap', gap: 8 }}>
-              <div className="rd-filter-pills" role="group" aria-label="CBB 分类筛选">
-                {CBB_FILTER_OPTIONS.map((opt) => (
-                  <button
-                    key={opt.key}
-                    type="button"
-                    className={`rd-filter-pill ${filterKey === opt.key ? 'is-active' : ''}`}
-                    data-cbb-filter={opt.key}
-                    aria-pressed={filterKey === opt.key}
-                    onClick={() => setFilterKey(opt.key)}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="plm-bar-right">
-              <input
-                id="cbbSearch"
-                type="search"
-                className="plm-inline-search"
-                placeholder="搜索 SAP 料号、模块名或适用成品…"
-                aria-label="搜索 CBB 货架"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-              />
-            </div>
-          </div>
+      <section className="cs-sheet-panel cs-enter" data-cbb-panel="true">
+        <WorkbenchDataTableToolbar
+          search={{
+            id: 'cbbSearch',
+            placeholder: '搜索 SAP 料号、模块名或适用成品…',
+            'aria-label': '搜索 CBB 货架',
+            value: query,
+            onChange: (e) => setQuery(e.target.value),
+          }}
+          filters={
+            <WorkbenchFacetedFilter
+              title="CBB 分类"
+              options={categoryFilterOptions}
+              value={filterKey === 'ALL' ? [] : [filterKey]}
+              onChange={(next) =>
+                setFilterKey((next[next.length - 1] ?? 'ALL') as CbbFilterKey)
+              }
+            />
+          }
+          actions={embedded ? headerActions : undefined}
+          onReset={
+            filterKey !== 'ALL' || query.trim()
+              ? () => {
+                  setFilterKey('ALL');
+                  setQuery('');
+                }
+              : undefined
+          }
+        />
 
           <Table className="cs-table" data-cbb-table="true">
             <thead>
@@ -542,13 +559,36 @@ export function CbbShelfView({
           onClose={() => setTagModalItems(null)}
           onTagged={() => {
             setCheckedSapCodes(new Set());
+            invalidateSwr('eng:cbb-shelf');
             onToast?.('已完成 CBB 物料认领与复用等级回标');
-            void loadShelf(false);
+            void loadShelf(true);
           }}
           onExported={(payload) => {
             onToast?.(`已导出标准规划 CBB 目录 JSON（共 ${payload.totalCount} 项）`);
           }}
         />
+    </>
+  );
+
+  if (embedded) {
+    return (
+      <div className="rd-module-root" data-cbb-shelf="true">
+        {body}
+      </div>
+    );
+  }
+
+  return (
+    <div className="rd-module-root" data-cbb-shelf="true">
+      <WorkbenchPage
+        inset={inset}
+        scrolled={scrolled}
+        onToggleMobileNav={onToggleMobileNav}
+        group="规划"
+        title="CBB 货架"
+        actions={headerActions}
+      >
+        {body}
       </WorkbenchPage>
     </div>
   );

@@ -104,8 +104,9 @@ export function UnifiedIssuesView({
   useIpdWave2bStyles();
   const [sourceTab, setSourceTab] = useState<IssuesHubSubTab>(initialSubTab);
   const viewer = useViewer();
-  const [data, setData] = useState<IpdIssueListResponse | null>(() => initialData ?? (!projectId && pages.issues.get(viewer) || null));
-  const [loading, setLoading] = useState(!initialData);
+  const warmIssues = !projectId ? pages.issues.get(viewer) : undefined;
+  const [data, setData] = useState<IpdIssueListResponse | null>(() => initialData ?? warmIssues ?? null);
+  const [loading, setLoading] = useState(!initialData && !warmIssues);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [drawerError, setDrawerError] = useState<string | null>(null);
   const [drawerConflict, setDrawerConflict] = useState(false);
@@ -352,7 +353,7 @@ export function UnifiedIssuesView({
   };
 
   return (
-    <section style={CONTAINER_STYLE} data-ipd-ops-view="unified-issues">
+    <section className="rd-ipd-page" style={CONTAINER_STYLE} data-ipd-ops-view="unified-issues">
       {!projectId && (
         <WorkbenchPageHeader
           title="问题"

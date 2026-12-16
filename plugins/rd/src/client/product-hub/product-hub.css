@@ -11,6 +11,8 @@
   display: flex;
   flex-direction: column;
   gap: 16px;
+  padding: 20px 24px 28px;
+  box-sizing: border-box;
   color: var(--foreground);
   min-width: 0;
 }
@@ -27,6 +29,7 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
+  flex: 1 1 320px;
   min-width: 0;
 }
 
@@ -55,9 +58,32 @@
 
 .rd-ph-page-actions {
   display: flex;
+  flex-direction: row;
   align-items: center;
   gap: 8px;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  flex-shrink: 0;
+}
+
+.rd-ph-page-actions [data-slot="select-trigger"],
+.rd-ph-page-actions .sw-select [data-slot="select-trigger"] {
+  width: auto;
+  min-width: 120px;
+  max-width: 220px;
+  white-space: nowrap;
+  border-style: solid;
+}
+
+.rd-ph-page-actions button {
+  white-space: nowrap;
+  flex-shrink: 0;
+  border-style: solid;
+}
+
+@media (max-width: 760px) {
+  .rd-ph-page-actions {
+    flex-wrap: wrap;
+  }
 }
 
 /* Unified 1px Rounded List-Card Surface */
@@ -297,10 +323,12 @@
 }
 
 /* Product Detail Page */
-.rd-ph-detail {
+.rd-ph-detail,
+.rd-ph.rd-ph-detail {
   display: flex;
   flex-direction: column;
   min-height: 100%;
+  padding: 0;
   background: var(--background);
   color: var(--foreground);
   gap: 0;

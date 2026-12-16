@@ -108,7 +108,8 @@ function UserTimesheet({
   const session = useViewer();
   const viewer = !fixedProjectId && session?.viewerKey === currentUserId ? session : undefined;
   const [viewTab, setViewTab] = useState<'daily' | 'monthly'>('daily');
-  const [listData, setListData] = useState<IpdTimesheetListResponse | null>(() => initialList ?? pages.timesheet.get(viewer) ?? null);
+  const warmTimesheet = pages.timesheet.get(viewer);
+  const [listData, setListData] = useState<IpdTimesheetListResponse | null>(() => initialList ?? warmTimesheet ?? null);
   const [period, setPeriod] = useState<'week' | 'month'>('week');
   const [summary, setSummary] = useState<IpdTimesheetSummaryResponse | 'loading' | 'error'>(
     initialSummary?.period === 'week' ? initialSummary : 'loading',
@@ -116,7 +117,7 @@ function UserTimesheet({
   const [summaryRevision, setSummaryRevision] = useState(0);
   const [listRevision, setListRevision] = useState(0);
   const [listFailed, setListFailed] = useState(false);
-  const [loading, setLoading] = useState(!initialList);
+  const [loading, setLoading] = useState(!initialList && !warmTimesheet);
   const [submitting, setSubmitting] = useState(false);
   const [exportingCsv, setExportingCsv] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);

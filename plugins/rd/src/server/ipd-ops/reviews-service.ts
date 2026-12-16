@@ -112,11 +112,15 @@ function normalizeApprovalStatus(raw: unknown): IpdReviewApprovalStatus {
   return 'none';
 }
 
-async function readRowsSafe(db: Database, collectionName: string): Promise<Array<Record<string, any>>> {
+async function readRowsSafe(
+  db: Database,
+  collectionName: string,
+  where?: Record<string, unknown>,
+): Promise<Array<Record<string, any>>> {
   const col = db.getCollection(collectionName);
   if (!col?.model || typeof col.model.findAll !== 'function') return [];
   try {
-    const rows = await col.model.findAll({});
+    const rows = await col.model.findAll(where ? { where } : {});
     return Array.isArray(rows) ? rows.map((r: any) => toPlain(r)) : [];
   } catch {
     return [];
@@ -142,12 +146,14 @@ export async function listIpdReviewFlows(
   db: Database,
   filter: IpdReviewFlowsListFilter = {},
 ): Promise<IpdReviewFlowsListResponse> {
+  const projectFilter = (filter.projectId ?? '').trim();
+  const projectNodeWhere = projectFilter ? { project_work_item_id: projectFilter } : undefined;
   const [nodeRows, projectRows, deliverableRows, checklistRows, approvalCardRows] =
     await Promise.all([
-      readRowsSafe(db, 'rd_workflow_nodes'),
+      readRowsSafe(db, 'rd_workflow_nodes', projectNodeWhere),
       readRowsSafe(db, 'rd_projects'),
-      readRowsSafe(db, 'rd_node_deliverables'),
-      readRowsSafe(db, 'rd_prereview_checklists'),
+      readRowsSafe(db, 'rd_node_deliverables', projectNodeWhere),
+      readRowsSafe(db, 'rd_prereview_checklists', projectNodeWhere),
       readRowsSafe(db, 'rd_feishu_approval_cards'),
     ]);
 
@@ -313,7 +319,6 @@ export async function listIpdReviewFlows(
 
   const stageFilter = (filter.stage ?? '').trim();
   const statusFilter = (filter.status ?? '').trim();
-  const projectFilter = (filter.projectId ?? '').trim();
   const approvalFilter = (filter.approvalStatus ?? '').trim();
   const vetoFilter = (filter.vetoStatus ?? '').trim();
   const keyword = (filter.search ?? filter.q ?? '').trim().toLowerCase();

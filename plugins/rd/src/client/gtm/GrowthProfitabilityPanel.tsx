@@ -1,18 +1,17 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button, StatusPill } from '@soundworkbench/workbench-kit/patterns';
 import {
   AlertTriangle,
   Calculator,
-  FlaskConical,
   Lock,
   Plus,
   RefreshCw,
-  ShieldCheck,
   Trash2,
 } from 'lucide-react';
 import type { PostLaunchReviewRecord } from '../../shared/commercial-loop/index';
 import type { RdCommercialSimulationRecord } from '../../shared/product-workbench/index';
 import { errorText } from '../api/feedback';
+import { getCached, invalidateSwr, swrFetch, useSwrScopeKey } from '../api/routeCache';
 import { RdSelect } from '../ui/RdSelect';
 import type { GtmApiClient } from './gtmApi';
 
@@ -50,10 +49,21 @@ export const GrowthProfitabilityPanel: React.FC<GrowthProfitabilityPanelProps> =
   onDataChanged,
 }) => {
   const numericProductId = parsePositiveInt(productId);
+  const swrScopeKey = useSwrScopeKey();
+  const cacheKey = `gtm:profit:${numericProductId ?? 'all'}`;
+  type ProfitBundle = {
+    plrs: PostLaunchReviewRecord[];
+    simulations: RdCommercialSimulationRecord[];
+  };
+  const initialCached = canViewBusinessFinancials
+    ? getCached<ProfitBundle>(swrScopeKey, cacheKey)
+    : undefined;
 
-  const [plrs, setPlrs] = useState<PostLaunchReviewRecord[]>([]);
-  const [simulations, setSimulations] = useState<RdCommercialSimulationRecord[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [plrs, setPlrs] = useState<PostLaunchReviewRecord[]>(initialCached?.plrs ?? []);
+  const [simulations, setSimulations] = useState<RdCommercialSimulationRecord[]>(initialCached?.simulations ?? []);
+  const [loading, setLoading] = useState(canViewBusinessFinancials && !initialCached);
+  const hasDataRef = useRef(Boolean(initialCached));
+  hasDataRef.current = plrs.length > 0 || simulations.length > 0;
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [noticeMsg, setNoticeMsg] = useState<string | null>(null);
@@ -72,32 +82,40 @@ export const GrowthProfitabilityPanel: React.FC<GrowthProfitabilityPanelProps> =
     if (numericProductId) setSimProductId(String(numericProductId));
   }, [numericProductId]);
 
-  const loadData = useCallback(async () => {
+  const loadData = useCallback(async (forceRefresh = false) => {
     // STRICT RBAC GATE: fire ZERO financial API requests when unauthorized!
     if (!canViewBusinessFinancials) return;
 
-    setLoading(true);
+    if (!hasDataRef.current) setLoading(true);
     setErrorMsg(null);
     try {
-      const [plrRes, simRes] = await Promise.all([
-        api.listPostLaunchReviews
-          ? api.listPostLaunchReviews(numericProductId ? { product_id: numericProductId } : {})
-          : Promise.resolve({ items: [], total: 0 }),
-        api.listCommercialSimulations
-          ? api.listCommercialSimulations(numericProductId ? { product_id: numericProductId } : {})
-          : Promise.resolve({ dataMode: 'simulation' as const, items: [], total: 0 }),
-      ]);
-      setPlrs(plrRes.items);
-      setSimulations(simRes.items);
+      const bundle = await swrFetch<ProfitBundle>(
+        swrScopeKey,
+        cacheKey,
+        async () => {
+          const [plrRes, simRes] = await Promise.all([
+            api.listPostLaunchReviews
+              ? api.listPostLaunchReviews(numericProductId ? { product_id: numericProductId } : {})
+              : Promise.resolve({ items: [], total: 0 }),
+            api.listCommercialSimulations
+              ? api.listCommercialSimulations(numericProductId ? { product_id: numericProductId } : {})
+              : Promise.resolve({ dataMode: 'simulation' as const, items: [], total: 0 }),
+          ]);
+          return { plrs: plrRes.items, simulations: simRes.items };
+        },
+        { forceRefresh },
+      );
+      setPlrs(bundle.plrs);
+      setSimulations(bundle.simulations);
     } catch (err) {
       setErrorMsg(errorText(err, '加载盈利分析与商业测算沙盘失败'));
     } finally {
       setLoading(false);
     }
-  }, [api, canViewBusinessFinancials, numericProductId]);
+  }, [api, cacheKey, canViewBusinessFinancials, numericProductId, swrScopeKey]);
 
   useEffect(() => {
-    void loadData();
+    void loadData(false);
   }, [loadData]);
 
   const baselinePlr = useMemo(() => {
@@ -177,6 +195,7 @@ export const GrowthProfitabilityPanel: React.FC<GrowthProfitabilityPanelProps> =
         simulated_metrics_json: previewMetrics,
       });
       setSimulations((prev) => [created, ...prev]);
+      invalidateSwr('gtm:profit');
       setScenarioName('');
       setFormOpen(false);
       setNoticeMsg(`已保存模拟测算情景「${created.scenario_name}」（隔离存储，不写入实绩库）`);
@@ -231,7 +250,6 @@ export const GrowthProfitabilityPanel: React.FC<GrowthProfitabilityPanelProps> =
         <div className="sw-growth-card-header">
           <div>
             <h2 className="sw-growth-title">
-              <ShieldCheck size={16} />
               实绩基线 · 只读{productName ? ` · ${productName}` : ''}
               <StatusPill tone="ok">实绩基线 · 只读</StatusPill>
             </h2>
@@ -286,7 +304,6 @@ export const GrowthProfitabilityPanel: React.FC<GrowthProfitabilityPanelProps> =
         <div className="sw-growth-card-header">
           <div>
             <h2 className="sw-growth-title">
-              <FlaskConical size={16} />
               测算模拟 · 隔离于实绩，不写入实绩库
               <StatusPill tone="info">模拟测算</StatusPill>
             </h2>

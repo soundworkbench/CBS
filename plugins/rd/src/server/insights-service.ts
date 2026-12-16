@@ -229,62 +229,65 @@ function computeSummary(allItems: InsightIssue[]): InsightsSummaryCounters {
 async function computeLiveAlerts(db: Database): Promise<InsightLiveAlert[]> {
   const alerts: InsightLiveAlert[] = [];
 
-  // 1. Live IPD delayed formal projects from rd_projects
-  try {
-    const projCol = db.getCollection('rd_projects');
-    if (projCol) {
-      const projRows = await projCol.model.findAll();
-      const delayed = projRows
-        .map(toPlain)
-        .filter(
-          (p) =>
-            String(p.status ?? 'open') !== 'done' &&
-            !p.is_test &&
-            Number(p.overdue_days ?? 0) > 0,
-        )
-        .sort((a, b) => Number(b.overdue_days ?? 0) - Number(a.overdue_days ?? 0))
-        .slice(0, 6);
-
-      for (const p of delayed) {
-        const od = Number(p.overdue_days ?? 0);
-        alerts.push({
-          id: `live-ipd-${p.work_item_id}`,
-          kind: 'ipd_schedule',
-          severity: od >= 30 ? 'P0' : 'P1',
-          title: `IPD 延期预警：${String(p.name ?? p.work_item_id)}（已超期 ${od} 天）`,
-          detail: `当前停留在 ${String(p.stage ?? '研发')} 阶段，计划发布日 ${String(p.planned_release_date ?? '未填')}`,
-          refCode: String(p.work_item_id ?? ''),
-          productLine: String(p.line_name ?? ''),
-        });
+  const [projRowsResult, certRowsResult] = await Promise.all([
+    (async () => {
+      try {
+        const projCol = db.getCollection('rd_projects');
+        return projCol ? await projCol.model.findAll() : [];
+      } catch {
+        return [];
       }
-    }
-  } catch {
-    // Non-fatal: live alerts are additive
+    })(),
+    (async () => {
+      try {
+        const certCol = db.getCollection('rd_plm_compliance_certs');
+        return certCol ? await certCol.model.findAll() : [];
+      } catch {
+        return [];
+      }
+    })(),
+  ]);
+
+  // 1. Live IPD delayed formal projects from rd_projects
+  const delayed = projRowsResult
+    .map(toPlain)
+    .filter(
+      (p) =>
+        String(p.status ?? 'open') !== 'done' &&
+        !p.is_test &&
+        Number(p.overdue_days ?? 0) > 0,
+    )
+    .sort((a, b) => Number(b.overdue_days ?? 0) - Number(a.overdue_days ?? 0))
+    .slice(0, 6);
+
+  for (const p of delayed) {
+    const od = Number(p.overdue_days ?? 0);
+    alerts.push({
+      id: `live-ipd-${p.work_item_id}`,
+      kind: 'ipd_schedule',
+      severity: od >= 30 ? 'P0' : 'P1',
+      title: `IPD 延期预警：${String(p.name ?? p.work_item_id)}（已超期 ${od} 天）`,
+      detail: `当前停留在 ${String(p.stage ?? '研发')} 阶段，计划发布日 ${String(p.planned_release_date ?? '未填')}`,
+      refCode: String(p.work_item_id ?? ''),
+      productLine: String(p.line_name ?? ''),
+    });
   }
 
   // 2. Live expiring / expired compliance certs from rd_plm_compliance_certs
-  try {
-    const certCol = db.getCollection('rd_plm_compliance_certs');
-    if (certCol) {
-      const certRows = await certCol.model.findAll();
-      const nowMs = Date.now();
-      for (const raw of certRows) {
-        const c = toPlain(raw);
-        const exp = computeCertExpiryState(c.expires_at, nowMs);
-        if (exp.status === 'expired' || exp.status === 'expiring_soon') {
-          alerts.push({
-            id: `live-cert-${c.cert_no}`,
-            kind: 'cert_expiry',
-            severity: exp.status === 'expired' ? 'P0' : 'P1',
-            title: `认证${exp.status === 'expired' ? '已过期' : '90天临期'}：${String(c.cert_no ?? '')}（${String(c.cert_type ?? '')}）`,
-            detail: `${String(c.product_name ?? c.material ?? '')} · ${exp.status === 'expired' ? `已过期 ${Math.abs(exp.daysRemaining ?? 0)} 天` : `剩余 ${exp.daysRemaining ?? 0} 天`}`,
-            refCode: String(c.cert_no ?? ''),
-          });
-        }
-      }
+  const nowMs = Date.now();
+  for (const raw of certRowsResult) {
+    const c = toPlain(raw);
+    const exp = computeCertExpiryState(c.expires_at, nowMs);
+    if (exp.status === 'expired' || exp.status === 'expiring_soon') {
+      alerts.push({
+        id: `live-cert-${c.cert_no}`,
+        kind: 'cert_expiry',
+        severity: exp.status === 'expired' ? 'P0' : 'P1',
+        title: `认证${exp.status === 'expired' ? '已过期' : '90天临期'}：${String(c.cert_no ?? '')}（${String(c.cert_type ?? '')}）`,
+        detail: `${String(c.product_name ?? c.material ?? '')} · ${exp.status === 'expired' ? `已过期 ${Math.abs(exp.daysRemaining ?? 0)} 天` : `剩余 ${exp.daysRemaining ?? 0} 天`}`,
+        refCode: String(c.cert_no ?? ''),
+      });
     }
-  } catch {
-    // Non-fatal
   }
 
   return alerts.slice(0, 12);
@@ -308,7 +311,10 @@ export async function listInsightsIssues(
     throw new PlmServiceError('COLLECTION_MISSING', 500, '缺少 rd_insights_issues 数据表定义');
   }
 
-  const rawRows = await col.model.findAll();
+  const [rawRows, liveAlerts] = await Promise.all([
+    col.model.findAll(),
+    filter.includeLiveAlerts === false ? Promise.resolve([]) : computeLiveAlerts(db),
+  ]);
   const allItems = rawRows.map(mapRowToInsight).sort((a, b) => {
     const stDiff = STATUS_RANK[a.status] - STATUS_RANK[b.status];
     if (stDiff !== 0) return stDiff;
@@ -343,8 +349,6 @@ export async function listInsightsIssues(
     }
     return true;
   });
-
-  const liveAlerts = filter.includeLiveAlerts === false ? [] : await computeLiveAlerts(db);
 
   return {
     items: filtered,

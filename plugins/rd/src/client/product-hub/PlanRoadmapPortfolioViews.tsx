@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { APIClientLike } from '@nocobase/client';
 import {
   Button,
@@ -6,13 +6,12 @@ import {
   Table,
   WorkbenchEmpty,
   WorkbenchError,
+  WorkbenchFacetedFilter,
   WorkbenchLoading,
+  WorkbenchPageHeader,
 } from '@soundworkbench/workbench-kit/patterns';
 import {
   ArrowUpRight,
-  Briefcase,
-  Calculator,
-  GitBranch,
   Lock,
   RefreshCw,
 } from 'lucide-react';
@@ -32,9 +31,9 @@ import type {
 } from '../../shared/commercial-loop/types';
 import { useWorkbenchCapabilities } from '../access-control/AccessControlContext';
 import { errorText } from '../api/feedback';
+import { getCached, invalidateSwr, swrFetch, useSwrScopeKey } from '../api/routeCache';
 import { BusinessCaseSection } from '../commercial-loop/BusinessCaseSection';
 import { RoadmapDepsSection } from '../commercial-loop/RoadmapDepsSection';
-import { RdSelect } from '../ui/RdSelect';
 import {
   DATA_GAP_STATUS_LABELS,
   formatMoneyKOrGap,
@@ -45,8 +44,18 @@ import {
   useProductHubStyles,
   VERSION_TRACK_LABELS,
   type BizOverviewSummaryResponse,
+  type DataGapRegistryListResponse,
+  type ProductCatalogListResponse,
   type ProductLineSummary,
+  type ProductVersionsListResponse,
 } from './productHubApi';
+
+const VERSION_TRACK_FILTER_OPTIONS: ReadonlyArray<{ value: ProductVersionTrack; label: string }> = [
+  { value: 'on_sale', label: '在售' },
+  { value: 'in_dev', label: '在研' },
+  { value: 'pilot', label: '试产' },
+  { value: 'eol', label: '退市' },
+];
 
 /* ============================================================================
  * 1. PlanRoadmapView (`规划 → 产品路标`)
@@ -65,31 +74,65 @@ export const PlanRoadmapView: React.FC<PlanRoadmapViewProps> = ({
 }) => {
   useProductHubStyles();
   const api = useProductHubApi(apiClient);
+  const swrScopeKey = useSwrScopeKey();
 
-  const [products, setProducts] = useState<RdProductRecord[]>([]);
-  const [productLines, setProductLines] = useState<ProductLineSummary[]>([]);
-  const [versions, setVersions] = useState<RdProductVersionRecord[]>([]);
-  const [deps, setDeps] = useState<RoadmapDependencyRecord[]>([]);
-  const [alerts, setAlerts] = useState<RoadmapDelayPropagationAlert[]>([]);
-  const [selectedLine, setSelectedLine] = useState<string>('ALL');
-  const [selectedTrack, setSelectedTrack] = useState<'ALL' | ProductVersionTrack>('ALL');
-  const [loading, setLoading] = useState(true);
+  const cachedCat = getCached<ProductCatalogListResponse>(swrScopeKey, 'product:catalog');
+  const cachedVer = getCached<ProductVersionsListResponse>(swrScopeKey, 'product:versions');
+  const cachedDeps = getCached<{
+    items: RoadmapDependencyRecord[];
+    alerts: RoadmapDelayPropagationAlert[];
+  }>(swrScopeKey, 'plan:roadmap-deps');
+
+  const [products, setProducts] = useState<RdProductRecord[]>(() => cachedCat?.items ?? []);
+  const [productLines, setProductLines] = useState<ProductLineSummary[]>(
+    () => cachedCat?.productLines ?? [],
+  );
+  const [versions, setVersions] = useState<RdProductVersionRecord[]>(() => cachedVer?.items ?? []);
+  const [deps, setDeps] = useState<RoadmapDependencyRecord[]>(() => cachedDeps?.items ?? []);
+  const [alerts, setAlerts] = useState<RoadmapDelayPropagationAlert[]>(
+    () => cachedDeps?.alerts ?? [],
+  );
+  const [selectedLines, setSelectedLines] = useState<string[]>([]);
+  const [selectedTracks, setSelectedTracks] = useState<string[]>([]);
+  const [loading, setLoading] = useState(!cachedCat);
+  const [refreshing, setRefreshing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const hasDataRef = useRef(Boolean(cachedCat));
+  hasDataRef.current = hasDataRef.current || products.length > 0;
 
-  const loadRoadmap = useCallback(async () => {
-    setLoading(true);
+  const loadRoadmap = useCallback(async (forceRefresh = false) => {
+    if (forceRefresh) setRefreshing(true);
+    else if (!hasDataRef.current) setLoading(true);
     setError(null);
     try {
       const [catRes, verRes, depsRes] = await Promise.all([
-        api.listProductCatalog(),
-        api.listProductVersions().catch(() => ({ items: [], total: 0 })),
-        api.listRoadmapDeps().catch(() => ({
-          items: [],
-          alerts: [],
-          summary: { total: 0, activeCount: 0, redlineCount: 0, maxPropagatedDelayDays: 0 },
-        })),
+        swrFetch(
+          swrScopeKey,
+          'product:catalog',
+          ({ forceRefresh: force }) => api.listProductCatalog(force ? { refresh: '1' } : undefined),
+          { forceRefresh },
+        ),
+        swrFetch(
+          swrScopeKey,
+          'product:versions',
+          ({ forceRefresh: force }) =>
+            api.listProductVersions(force ? { refresh: '1' } : undefined).catch(() => ({ items: [], total: 0 })),
+          { forceRefresh },
+        ),
+        swrFetch(
+          swrScopeKey,
+          'plan:roadmap-deps',
+          ({ forceRefresh: force }) =>
+            api.listRoadmapDeps(force ? { refresh: '1' } : undefined).catch(() => ({
+              items: [],
+              alerts: [],
+              summary: { total: 0, activeCount: 0, redlineCount: 0, maxPropagatedDelayDays: 0 },
+            })),
+          { forceRefresh },
+        ),
       ]);
+      hasDataRef.current = true;
       setProducts(catRes.items ?? []);
       setProductLines(catRes.productLines ?? []);
       setVersions(verRes.items ?? []);
@@ -99,32 +142,57 @@ export const PlanRoadmapView: React.FC<PlanRoadmapViewProps> = ({
       setError(errorText(err, '无法加载产品路标与跨项目依赖'));
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
-  }, [api]);
+  }, [api, swrScopeKey]);
 
   useEffect(() => {
-    void loadRoadmap();
+    void loadRoadmap(false);
   }, [loadRoadmap]);
 
   const versionsByProductId = useMemo(() => {
     const map = new Map<number, RdProductVersionRecord[]>();
     for (const v of versions) {
-      if (selectedTrack !== 'ALL' && v.version_track !== selectedTrack) continue;
+      if (selectedTracks.length > 0 && !selectedTracks.includes(v.version_track)) continue;
       const list = map.get(v.product_id) ?? [];
       list.push(v);
       map.set(v.product_id, list);
     }
     return map;
-  }, [versions, selectedTrack]);
+  }, [versions, selectedTracks]);
 
   const filteredProducts = useMemo(() => {
     return products.filter((p) => {
-      if (selectedLine !== 'ALL' && (p.planning_line_code ?? '__unassigned__') !== selectedLine) {
+      if (
+        selectedLines.length > 0 &&
+        !selectedLines.includes(p.planning_line_code ?? '__unassigned__')
+      ) {
         return false;
       }
       return true;
     });
-  }, [products, selectedLine]);
+  }, [products, selectedLines]);
+
+  const lineFilterOptions = useMemo(
+    () =>
+      productLines.map((l) => ({
+        value: l.lineCode,
+        label: l.displayName,
+        count: products.filter((p) => (p.planning_line_code ?? '__unassigned__') === l.lineCode)
+          .length,
+      })),
+    [productLines, products],
+  );
+
+  const trackFilterOptions = useMemo(
+    () =>
+      VERSION_TRACK_FILTER_OPTIONS.map((opt) => ({
+        value: opt.value,
+        label: opt.label,
+        count: versions.filter((v) => v.version_track === opt.value).length,
+      })),
+    [versions],
+  );
 
   const lineGroups = useMemo(() => {
     const lineNameMap = new Map(productLines.map((l) => [l.lineCode, l.displayName]));
@@ -152,8 +220,9 @@ export const PlanRoadmapView: React.FC<PlanRoadmapViewProps> = ({
     setBusy(true);
     try {
       await api.createRoadmapDep(input);
+      invalidateSwr('plan:roadmap-deps');
       onToast?.('已新增跨项目路标依赖');
-      await loadRoadmap();
+      await loadRoadmap(true);
     } catch (err) {
       onToast?.(errorText(err, '新增跨项目依赖失败'));
       throw err;
@@ -166,8 +235,9 @@ export const PlanRoadmapView: React.FC<PlanRoadmapViewProps> = ({
     setBusy(true);
     try {
       await api.deleteRoadmapDep(id);
+      invalidateSwr('plan:roadmap-deps');
       onToast?.('已移除跨项目依赖');
-      await loadRoadmap();
+      await loadRoadmap(true);
     } catch (err) {
       onToast?.(errorText(err, '移除跨项目依赖失败'));
     } finally {
@@ -177,58 +247,44 @@ export const PlanRoadmapView: React.FC<PlanRoadmapViewProps> = ({
 
   return (
     <section className="rd-ph" data-plan-roadmap-view="true">
-      <div className="rd-ph-page-head">
-        <div className="rd-ph-page-title-block">
-          <div className="rd-ph-page-title-row">
-            <h1 className="rd-ph-page-title">产品路标</h1>
-            <StatusPill tone="info">{products.length} 款产品</StatusPill>
-            <StatusPill tone="neutral">{versions.length} 个版本节点</StatusPill>
+      <WorkbenchPageHeader
+        title="产品路标"
+        actions={
+          <div className="rd-ph-page-actions" data-plan-roadmap-toolbar="true">
+            <WorkbenchFacetedFilter
+              title="产品线"
+              options={lineFilterOptions}
+              value={selectedLines}
+              onChange={setSelectedLines}
+            />
+            <WorkbenchFacetedFilter
+              title="版本轨道"
+              options={trackFilterOptions}
+              value={selectedTracks}
+              onChange={setSelectedTracks}
+            />
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={loading || refreshing}
+              onClick={() => void loadRoadmap(true)}
+            >
+              <RefreshCw size={13} aria-hidden="true" />
+              <span>刷新</span>
+            </Button>
           </div>
-          <p className="rd-ph-page-sub">
-            基于权威产品树展示各产品线版本演进时间轴，并联动多代路标跨项目依赖与延期传导告警。
-          </p>
-        </div>
-        <div className="rd-ph-page-actions">
-          <RdSelect
-            aria-label="筛选产品线"
-            value={selectedLine}
-            onValueChange={setSelectedLine}
-            options={[
-              { value: 'ALL', label: '全部产品线' },
-              ...productLines.map((l) => ({ value: l.lineCode, label: l.displayName })),
-            ]}
-          />
-          <RdSelect
-            aria-label="筛选版本轨道"
-            value={selectedTrack}
-            onValueChange={(next) => setSelectedTrack(next as 'ALL' | ProductVersionTrack)}
-            options={[
-              { value: 'ALL', label: '全部版本轨道' },
-              { value: 'on_sale', label: '在售' },
-              { value: 'in_dev', label: '在研' },
-              { value: 'pilot', label: '试产' },
-              { value: 'eol', label: '退市' },
-            ]}
-          />
-          <Button size="sm" variant="outline" disabled={loading} onClick={() => void loadRoadmap()}>
-            <RefreshCw size={13} aria-hidden="true" />
-            <span>刷新</span>
-          </Button>
-        </div>
-      </div>
+        }
+      />
 
       {loading ? (
         <WorkbenchLoading message="正在加载产品路标时间轴与跨项目依赖…" />
       ) : error ? (
-        <WorkbenchError message={error} retryLabel="重试" onRetry={() => void loadRoadmap()} />
+        <WorkbenchError message={error} retryLabel="重试" onRetry={() => void loadRoadmap(true)} />
       ) : (
         <>
           <div className="rd-ph-sheet" data-roadmap-product-timeline="true">
             <div className="rd-ph-card-head" style={{ padding: '14px 16px' }}>
-              <h2 className="rd-ph-card-title">
-                <GitBranch size={15} aria-hidden="true" />
-                <span>产品线版本演进时间轴</span>
-              </h2>
+              <h2 className="rd-ph-card-title">产品线版本演进时间轴</h2>
               <span className="rd-ph-card-sub">仅展示真实登记的产品版本与排期，未排期项显式标注「待排期」</span>
             </div>
 
@@ -343,34 +399,83 @@ export const PlanPortfolioView: React.FC<PlanPortfolioViewProps> = ({
 }) => {
   useProductHubStyles();
   const api = useProductHubApi(apiClient);
+  const swrScopeKey = useSwrScopeKey();
   const { capabilities } = useWorkbenchCapabilities();
   const canViewBusinessFinancials =
     canViewFinancialsProp ?? capabilities.canViewBusinessFinancials;
 
-  const [loading, setLoading] = useState(canViewBusinessFinancials);
-  const [error, setError] = useState<string | null>(null);
-  const [products, setProducts] = useState<RdProductRecord[]>([]);
-  const [productLines, setProductLines] = useState<ProductLineSummary[]>([]);
-  const [overview, setOverview] = useState<BizOverviewSummaryResponse | null>(null);
-  const [businessCases, setBusinessCases] = useState<BusinessCaseRecord[]>([]);
-  const [dataGaps, setDataGaps] = useState<RdDataGapRegistryItem[]>([]);
+  const cachedCat = canViewBusinessFinancials
+    ? getCached<ProductCatalogListResponse>(swrScopeKey, 'product:catalog')
+    : undefined;
+  const cachedOv = canViewBusinessFinancials
+    ? getCached<BizOverviewSummaryResponse>(swrScopeKey, 'biz:overview')
+    : undefined;
+  const cachedBc = canViewBusinessFinancials
+    ? getCached<{ items: BusinessCaseRecord[]; total: number }>(swrScopeKey, 'plan:business-cases')
+    : undefined;
+  const cachedGaps = canViewBusinessFinancials
+    ? getCached<DataGapRegistryListResponse>(swrScopeKey, 'biz:gaps:commercial')
+    : undefined;
 
-  const loadPortfolio = useCallback(async () => {
+  const [loading, setLoading] = useState(canViewBusinessFinancials && !(cachedCat && cachedOv));
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [products, setProducts] = useState<RdProductRecord[]>(() => cachedCat?.items ?? []);
+  const [productLines, setProductLines] = useState<ProductLineSummary[]>(
+    () => cachedCat?.productLines ?? [],
+  );
+  const [overview, setOverview] = useState<BizOverviewSummaryResponse | null>(() => cachedOv ?? null);
+  const [businessCases, setBusinessCases] = useState<BusinessCaseRecord[]>(
+    () => cachedBc?.items ?? [],
+  );
+  const [dataGaps, setDataGaps] = useState<RdDataGapRegistryItem[]>(
+    () => cachedGaps?.items ?? [],
+  );
+  const hasPortfolioRef = useRef(Boolean(cachedCat && cachedOv));
+  hasPortfolioRef.current = hasPortfolioRef.current || Boolean(overview);
+
+  const loadPortfolio = useCallback(async (forceRefresh = false) => {
     if (!canViewBusinessFinancials) return;
-    setLoading(true);
+    if (forceRefresh) setRefreshing(true);
+    else if (!hasPortfolioRef.current) setLoading(true);
     setError(null);
     try {
       const [catRes, ovRes, bcRes, gapRes] = await Promise.all([
-        api.listProductCatalog(),
-        api.getBizOverviewSummary(),
-        api.listBusinessCases().catch(() => ({ items: [], total: 0 })),
-        api.listDataGapRegistry({ domain: 'commercial' }).catch(() => ({
-          items: [],
-          total: 0,
-          summary: { connected: 0, pending_verify: 0, not_connected: 0 },
-          financialsRestricted: false,
-        })),
+        swrFetch(
+          swrScopeKey,
+          'product:catalog',
+          ({ forceRefresh: force }) => api.listProductCatalog(force ? { refresh: '1' } : undefined),
+          { forceRefresh },
+        ),
+        swrFetch(
+          swrScopeKey,
+          'biz:overview',
+          ({ forceRefresh: force }) => api.getBizOverviewSummary(force ? { refresh: '1' } : undefined),
+          { forceRefresh },
+        ),
+        swrFetch(
+          swrScopeKey,
+          'plan:business-cases',
+          ({ forceRefresh: force }) =>
+            api.listBusinessCases(force ? { refresh: '1' } : undefined).catch(() => ({ items: [], total: 0 })),
+          { forceRefresh },
+        ),
+        swrFetch(
+          swrScopeKey,
+          'biz:gaps:commercial',
+          ({ forceRefresh: force }) =>
+            api
+              .listDataGapRegistry({ domain: 'commercial', ...(force ? { refresh: '1' as const } : {}) })
+              .catch(() => ({
+                items: [],
+                total: 0,
+                summary: { connected: 0, pending_verify: 0, not_connected: 0 },
+                financialsRestricted: false,
+              })),
+          { forceRefresh },
+        ),
       ]);
+      hasPortfolioRef.current = true;
       setProducts(catRes.items ?? []);
       setProductLines(catRes.productLines ?? []);
       setOverview(ovRes);
@@ -380,15 +485,16 @@ export const PlanPortfolioView: React.FC<PlanPortfolioViewProps> = ({
       setError(errorText(err, '无法加载投资组合矩阵'));
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
-  }, [api, canViewBusinessFinancials]);
+  }, [api, canViewBusinessFinancials, swrScopeKey]);
 
   useEffect(() => {
     if (!canViewBusinessFinancials) {
       setLoading(false);
       return;
     }
-    void loadPortfolio();
+    void loadPortfolio(false);
   }, [canViewBusinessFinancials, loadPortfolio]);
 
   const portfolioRows = useMemo(() => {
@@ -442,14 +548,31 @@ export const PlanPortfolioView: React.FC<PlanPortfolioViewProps> = ({
     return Array.from(byLine.values());
   }, [products, productLines, businessCases]);
 
-  if (!canViewBusinessFinancials) {
-    return (
-      <section className="rd-ph" data-plan-portfolio-view="locked">
-        <div className="rd-ph-page-head">
-          <div className="rd-ph-page-title-block">
-            <h1 className="rd-ph-page-title">投资组合</h1>
-          </div>
-        </div>
+  return (
+    <section
+      className="rd-ph"
+      data-plan-portfolio-view={canViewBusinessFinancials ? 'authorized' : 'locked'}
+    >
+      <WorkbenchPageHeader
+        title="投资组合"
+        actions={
+          canViewBusinessFinancials ? (
+            <div className="rd-ph-page-actions">
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={loading || refreshing}
+                onClick={() => void loadPortfolio(true)}
+              >
+                <RefreshCw size={13} aria-hidden="true" />
+                <span>刷新</span>
+              </Button>
+            </div>
+          ) : undefined
+        }
+      />
+
+      {!canViewBusinessFinancials ? (
         <div className="rd-ph-lock-banner" data-financial-locked="true" role="status">
           <h2 className="rd-ph-lock-title">
             <Lock size={16} aria-hidden="true" />
@@ -459,32 +582,10 @@ export const PlanPortfolioView: React.FC<PlanPortfolioViewProps> = ({
             投资组合包含产品线研发投入配比、商业论证汇总与经营实绩口径，遵循财务信息隔离约束。当前账号无权访问，系统已阻断全部财务查询请求。
           </p>
         </div>
-      </section>
-    );
-  }
-
-  return (
-    <section className="rd-ph" data-plan-portfolio-view="authorized">
-      <div className="rd-ph-page-head">
-        <div className="rd-ph-page-title-block">
-          <div className="rd-ph-page-title-row">
-            <h1 className="rd-ph-page-title">投资组合</h1>
-            <StatusPill tone="info">经营实际口径（零模拟混算）</StatusPill>
-          </div>
-          <p className="rd-ph-page-sub">
-            按权威产品线统筹正式/候选产品结构、商业论证研发投入与实际经营表现；未接入财务实绩显式标记「未接入」。
-          </p>
-        </div>
-        <Button size="sm" variant="outline" disabled={loading} onClick={() => void loadPortfolio()}>
-          <RefreshCw size={13} aria-hidden="true" />
-          <span>刷新</span>
-        </Button>
-      </div>
-
-      {loading ? (
+      ) : loading ? (
         <WorkbenchLoading message="正在加载投资组合矩阵与经营实绩…" />
       ) : error ? (
-        <WorkbenchError message={error} retryLabel="重试" onRetry={() => void loadPortfolio()} />
+        <WorkbenchError message={error} retryLabel="重试" onRetry={() => void loadPortfolio(true)} />
       ) : (
         <>
           <div className="rd-ph-kpi-grid">
@@ -524,10 +625,7 @@ export const PlanPortfolioView: React.FC<PlanPortfolioViewProps> = ({
 
           <div className="rd-ph-card">
             <div className="rd-ph-card-head">
-              <h2 className="rd-ph-card-title">
-                <Briefcase size={15} aria-hidden="true" />
-                <span>产品线投资组合矩阵</span>
-              </h2>
+              <h2 className="rd-ph-card-title">产品线投资组合矩阵</h2>
               <span className="rd-ph-card-sub">
                 共 {portfolioRows.length} 条产品线 · {businessCases.length} 份商业论证
               </span>
@@ -640,32 +738,67 @@ export const PlanBusinessCaseView: React.FC<PlanBusinessCaseViewProps> = ({
 }) => {
   useProductHubStyles();
   const api = useProductHubApi(apiClient);
+  const swrScopeKey = useSwrScopeKey();
   const { capabilities } = useWorkbenchCapabilities();
   const canViewBusinessFinancials =
     canViewFinancialsProp ?? capabilities.canViewBusinessFinancials;
 
-  const [items, setItems] = useState<BusinessCaseRecord[]>([]);
-  const [selectedProjectCode, setSelectedProjectCode] = useState('');
-  const [comparison, setComparison] = useState<ScenarioComparisonResult | null>(null);
-  const [commercialGaps, setCommercialGaps] = useState<RdDataGapRegistryItem[]>([]);
-  const [loading, setLoading] = useState(canViewBusinessFinancials);
+  const cachedBc = canViewBusinessFinancials
+    ? getCached<{ items: BusinessCaseRecord[]; total: number }>(swrScopeKey, 'plan:business-cases')
+    : undefined;
+  const cachedGaps = canViewBusinessFinancials
+    ? getCached<DataGapRegistryListResponse>(swrScopeKey, 'biz:gaps:commercial')
+    : undefined;
+  const initialSelectedCode = cachedBc?.items?.[0]?.project_code ?? '';
+  const cachedComparison =
+    canViewBusinessFinancials && initialSelectedCode
+      ? getCached<ScenarioComparisonResult>(swrScopeKey, `plan:bc-compare:${initialSelectedCode}`)
+      : undefined;
+
+  const [items, setItems] = useState<BusinessCaseRecord[]>(() => cachedBc?.items ?? []);
+  const [selectedProjectCode, setSelectedProjectCode] = useState(initialSelectedCode);
+  const [comparison, setComparison] = useState<ScenarioComparisonResult | null>(
+    () => cachedComparison ?? null,
+  );
+  const [commercialGaps, setCommercialGaps] = useState<RdDataGapRegistryItem[]>(
+    () => cachedGaps?.items ?? [],
+  );
+  const [loading, setLoading] = useState(canViewBusinessFinancials && !cachedBc);
+  const [refreshing, setRefreshing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const hasBcRef = useRef(Boolean(cachedBc));
+  hasBcRef.current = hasBcRef.current || items.length > 0;
 
-  const loadBusinessCases = useCallback(async () => {
+  const loadBusinessCases = useCallback(async (forceRefresh = false) => {
     if (!canViewBusinessFinancials) return;
-    setLoading(true);
+    if (forceRefresh) setRefreshing(true);
+    else if (!hasBcRef.current) setLoading(true);
     setError(null);
     try {
       const [bcRes, gapRes] = await Promise.all([
-        api.listBusinessCases(),
-        api.listDataGapRegistry({ domain: 'commercial' }).catch(() => ({
-          items: [],
-          total: 0,
-          summary: { connected: 0, pending_verify: 0, not_connected: 0 },
-          financialsRestricted: false,
-        })),
+        swrFetch(
+          swrScopeKey,
+          'plan:business-cases',
+          ({ forceRefresh: force }) => api.listBusinessCases(force ? { refresh: '1' } : undefined),
+          { forceRefresh },
+        ),
+        swrFetch(
+          swrScopeKey,
+          'biz:gaps:commercial',
+          ({ forceRefresh: force }) =>
+            api
+              .listDataGapRegistry({ domain: 'commercial', ...(force ? { refresh: '1' as const } : {}) })
+              .catch(() => ({
+                items: [],
+                total: 0,
+                summary: { connected: 0, pending_verify: 0, not_connected: 0 },
+                financialsRestricted: false,
+              })),
+          { forceRefresh },
+        ),
       ]);
+      hasBcRef.current = true;
       const nextItems = bcRes.items ?? [];
       setItems(nextItems);
       setCommercialGaps(gapRes.items ?? []);
@@ -675,15 +808,16 @@ export const PlanBusinessCaseView: React.FC<PlanBusinessCaseViewProps> = ({
       setError(errorText(err, '无法加载商业论证台账'));
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
-  }, [api, canViewBusinessFinancials]);
+  }, [api, canViewBusinessFinancials, swrScopeKey]);
 
   useEffect(() => {
     if (!canViewBusinessFinancials) {
       setLoading(false);
       return;
     }
-    void loadBusinessCases();
+    void loadBusinessCases(false);
   }, [canViewBusinessFinancials, loadBusinessCases]);
 
   useEffect(() => {
@@ -692,8 +826,11 @@ export const PlanBusinessCaseView: React.FC<PlanBusinessCaseViewProps> = ({
       return;
     }
     let cancelled = false;
-    api
-      .compareBusinessCases(selectedProjectCode)
+    swrFetch(
+      swrScopeKey,
+      `plan:bc-compare:${selectedProjectCode}`,
+      () => api.compareBusinessCases(selectedProjectCode),
+    )
       .then((res) => {
         if (!cancelled) setComparison(res);
       })
@@ -703,15 +840,16 @@ export const PlanBusinessCaseView: React.FC<PlanBusinessCaseViewProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [api, canViewBusinessFinancials, selectedProjectCode]);
+  }, [api, canViewBusinessFinancials, selectedProjectCode, swrScopeKey]);
 
   const handleCreate = async (input: BusinessCaseCreateInput) => {
     setBusy(true);
     try {
       const created = await api.createBusinessCase(input);
+      invalidateSwr('plan:');
       setSelectedProjectCode(created.project_code);
       onToast?.(`已保存商业论证 ${created.title}`);
-      await loadBusinessCases();
+      await loadBusinessCases(true);
     } catch (err) {
       onToast?.(errorText(err, '保存商业论证失败'));
       throw err;
@@ -724,8 +862,9 @@ export const PlanBusinessCaseView: React.FC<PlanBusinessCaseViewProps> = ({
     setBusy(true);
     try {
       await api.freezeBusinessCase(record.id, { lock_version: record.lock_version });
+      invalidateSwr('plan:');
       onToast?.(`已冻结商业论证基线：${record.project_code}`);
-      await loadBusinessCases();
+      await loadBusinessCases(true);
     } catch (err) {
       onToast?.(errorText(err, '冻结商业论证基线失败'));
     } finally {
@@ -733,14 +872,31 @@ export const PlanBusinessCaseView: React.FC<PlanBusinessCaseViewProps> = ({
     }
   };
 
-  if (!canViewBusinessFinancials) {
-    return (
-      <section className="rd-ph" data-plan-business-case-view="locked">
-        <div className="rd-ph-page-head">
-          <div className="rd-ph-page-title-block">
-            <h1 className="rd-ph-page-title">商业论证</h1>
-          </div>
-        </div>
+  return (
+    <section
+      className="rd-ph"
+      data-plan-business-case-view={canViewBusinessFinancials ? 'authorized' : 'locked'}
+    >
+      <WorkbenchPageHeader
+        title="商业论证"
+        actions={
+          canViewBusinessFinancials ? (
+            <div className="rd-ph-page-actions">
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={loading || refreshing}
+                onClick={() => void loadBusinessCases(true)}
+              >
+                <RefreshCw size={13} aria-hidden="true" />
+                <span>刷新</span>
+              </Button>
+            </div>
+          ) : undefined
+        }
+      />
+
+      {!canViewBusinessFinancials ? (
         <div className="rd-ph-lock-banner" data-financial-locked="true" role="status">
           <h2 className="rd-ph-lock-title">
             <Lock size={16} aria-hidden="true" />
@@ -750,36 +906,9 @@ export const PlanBusinessCaseView: React.FC<PlanBusinessCaseViewProps> = ({
             单页商业论证（Charter P&amp;L / NPV / IRR / 回收期）仅对经营、规划及管理角色开放。研发工程角色默认受锁隔离，系统不发起任何商业财务接口请求。
           </p>
         </div>
-      </section>
-    );
-  }
-
-  return (
-    <section className="rd-ph" data-plan-business-case-view="authorized">
-      <div className="rd-ph-page-head">
-        <div className="rd-ph-page-title-block">
-          <div className="rd-ph-page-title-row">
-            <h1 className="rd-ph-page-title">商业论证</h1>
-            <StatusPill tone="info">
-              <Calculator size={12} aria-hidden="true" /> Charter P&amp;L / NPV / IRR
-            </StatusPill>
-          </div>
-          <p className="rd-ph-page-sub">
-            支持立项期多情景财务测算、基线冻结与敏感性对比，并与上市后财务实绩数据缺口显式隔离展示。
-          </p>
-        </div>
-        <Button
-          size="sm"
-          variant="outline"
-          disabled={loading}
-          onClick={() => void loadBusinessCases()}
-        >
-          <RefreshCw size={13} aria-hidden="true" />
-          <span>刷新</span>
-        </Button>
-      </div>
-
-      {commercialGaps.length > 0 && (
+      ) : (
+        <>
+          {commercialGaps.length > 0 && (
         <div className="rd-ph-card">
           <div className="rd-ph-card-head">
             <span className="rd-ph-card-sub">实绩对账接入状态（未接入项不折算为 0）</span>
@@ -809,15 +938,17 @@ export const PlanBusinessCaseView: React.FC<PlanBusinessCaseViewProps> = ({
           onRetry={() => void loadBusinessCases()}
         />
       ) : (
-        <BusinessCaseSection
-          items={items}
-          comparison={comparison}
-          selectedProjectCode={selectedProjectCode}
-          busy={busy}
-          onSelectProjectCode={setSelectedProjectCode}
-          onCreate={handleCreate}
-          onFreeze={handleFreeze}
-        />
+          <BusinessCaseSection
+            items={items}
+            comparison={comparison}
+            selectedProjectCode={selectedProjectCode}
+            busy={busy}
+            onSelectProjectCode={setSelectedProjectCode}
+            onCreate={handleCreate}
+            onFreeze={handleFreeze}
+          />
+        )}
+        </>
       )}
     </section>
   );

@@ -455,10 +455,7 @@ export function PlmBomTree({
   );
 
   return (
-    <section
-      className="cs-sheet-panel cs-enter border-border"
-      data-plm-panel={viewMode === 'parts' ? 'parts' : 'bom'}
-    >
+    <>
       {viewMode === 'tree' && (
         <PlmEbomModeBar
           ebomSourceMode={ebomSourceMode}
@@ -471,6 +468,10 @@ export function PlmBomTree({
           onChangeMode={setPartsSubMode}
         />
       )}
+      <section
+        className="cs-sheet-panel cs-enter border-border"
+        data-plm-panel={viewMode === 'parts' ? 'parts' : 'bom'}
+      >
 
       {viewMode === 'tree' && ebomSourceMode !== 'sap' ? (
         <PlmEbomAuxPanel
@@ -756,6 +757,7 @@ export function PlmBomTree({
             onNextPage={() => setPartsPage((prev) => Math.min(totalPages, prev + 1))}
           />
       )}
-    </section>
+      </section>
+    </>
   );
 }

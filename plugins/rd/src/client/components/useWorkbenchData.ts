@@ -52,6 +52,8 @@ export function useWorkbenchData({
   const [insightsBadgeCount, setInsightsBadgeCount] = useState(0);
   const [failure, setFailure] = useState<{ key: string; message: string }>();
   const [revision, retry] = useState(0);
+  const lastSnapshotRevisionRef = useRef(0);
+  const lastPlanRevisionRef = useRef(0);
   const loadData = useCallback(() => retry(n => n + 1), []);
   const loadError = failure && (failure.key === view || (wantPlanning && failure.key === 'planning'))
     ? failure.message : null;
@@ -79,9 +81,11 @@ export function useWorkbenchData({
     }
     injectAllWorkbenchApiClients(apiClient);
     if (!view) return;
+    const forceRetry = revision !== lastSnapshotRevisionRef.current;
+    lastSnapshotRevisionRef.current = revision;
     let active = true;
     setFailure(previous => previous?.key === view ? undefined : previous);
-    void refreshSnapshot(viewer, apiClient, false, view).then(next => {
+    void refreshSnapshot(viewer, apiClient, false, view, { force: forceRetry }).then(next => {
       if (!active || viewer?.isCurrent() === false) return;
       if (view === 'projects') {
         setProjects(next);
@@ -96,9 +100,11 @@ export function useWorkbenchData({
 
   useEffect(() => {
     if (!wantPlanning || redirectingAuth) return;
+    const forceRetry = revision !== lastPlanRevisionRef.current;
+    lastPlanRevisionRef.current = revision;
     let active = true;
     setFailure(previous => previous?.key === 'planning' ? undefined : previous);
-    void refreshPlanning(viewer, apiClient).then(next => {
+    void refreshPlanning(viewer, apiClient, forceRetry).then(next => {
       if (active && viewer?.isCurrent() !== false) setPlanning(next);
     }).catch(err => { if (active) failed('planning', err); });
     return () => { active = false; };

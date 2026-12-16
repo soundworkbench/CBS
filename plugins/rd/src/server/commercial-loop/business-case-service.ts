@@ -161,6 +161,7 @@ export async function listBusinessCases(
 
   const rows = await col.model.findAll({
     where,
+    raw: true,
     order: [
       ['updated_at', 'DESC'],
       ['id', 'DESC'],

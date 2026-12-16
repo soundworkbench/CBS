@@ -189,6 +189,16 @@ export const RD_PLM_SCALE_INDEX_STATEMENTS = [
   'CREATE INDEX IF NOT EXISTS idx_rd_plm_file_markups_sap ON rd_plm_file_markups (sap_code)',
 ] as const;
 
+export const RD_PG_SCALE_INDEX_STATEMENTS = [
+  'CREATE INDEX IF NOT EXISTS idx_rd_plm_parts_sap_norm_prefix ON rd_plm_parts (lower(btrim(sap_code)) text_pattern_ops)',
+  'CREATE INDEX IF NOT EXISTS idx_rd_projects_work_item_norm_prefix ON rd_projects (lower(btrim(work_item_id)) text_pattern_ops)',
+  'CREATE INDEX IF NOT EXISTS idx_rd_plm_bom_headers_src_type ON rd_plm_bom_headers (data_source, product_type, item_count DESC)',
+  'CREATE INDEX IF NOT EXISTS idx_rd_wf_nodes_proj_type ON rd_workflow_nodes (project_work_item_id, node_type)',
+  'CREATE INDEX IF NOT EXISTS idx_rd_ipd_ts_user_date ON rd_ipd_timesheets (submitted_by_user_id, entry_date DESC)',
+  'CREATE INDEX IF NOT EXISTS idx_rd_ipd_tasks_proj_status ON rd_ipd_tasks (project_id, status)',
+  'CREATE INDEX IF NOT EXISTS idx_rd_ipd_issues_proj_status ON rd_ipd_issues (project_id, status)',
+] as const;
+
 const RD_PLM_ECN_MIGRATION_STATEMENTS = [
   'ALTER TABLE rd_plm_ecns ADD COLUMN IF NOT EXISTS initiator_user_id VARCHAR(255)',
   "ALTER TABLE rd_plm_ecns ADD COLUMN IF NOT EXISTS ccb_signoffs_json JSONB DEFAULT '[]'::jsonb",
@@ -226,12 +236,7 @@ export async function ensurePlmScaleIndexes(
     }
   }
   const indexes = isPostgresDb(db)
-    ? [
-        ...RD_PLM_SCALE_INDEX_STATEMENTS,
-        // Distinct names let databases with the earlier raw-column indexes build these expression indexes.
-        'CREATE INDEX IF NOT EXISTS idx_rd_plm_parts_sap_norm_prefix ON rd_plm_parts (lower(btrim(sap_code)) text_pattern_ops)',
-        'CREATE INDEX IF NOT EXISTS idx_rd_projects_work_item_norm_prefix ON rd_projects (lower(btrim(work_item_id)) text_pattern_ops)',
-      ]
+    ? [...RD_PLM_SCALE_INDEX_STATEMENTS, ...RD_PG_SCALE_INDEX_STATEMENTS]
     : RD_PLM_SCALE_INDEX_STATEMENTS;
   for (const sql of indexes) {
     try {

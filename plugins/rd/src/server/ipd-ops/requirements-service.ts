@@ -18,6 +18,7 @@ import {
   type IpdSourceSystem,
 } from '../../shared/ipd-ops/wave2a';
 import type { WorkbenchActor } from '../auth-helpers';
+import { isPostgresDb, runPgSelect } from '../sap-plm-service';
 import {
   IpdOpsServiceError,
   isUniqueConstraintError,
@@ -122,41 +123,60 @@ function assertNoReqCycle(
   }
 }
 
+async function loadTaskCountsByRequirementRef(
+  db: Database,
+  projectId: string,
+): Promise<Map<string, number>> {
+  const countsByKey = new Map<string, number>();
+  const taskCol = db.getCollection('rd_ipd_tasks');
+  if (!taskCol?.model) return countsByKey;
+
+  if (isPostgresDb(db)) {
+    try {
+      const sql = projectId
+        ? `SELECT requirement_id, COUNT(*)::int AS cnt
+           FROM rd_ipd_tasks
+           WHERE project_id = $1 AND requirement_id IS NOT NULL AND btrim(requirement_id) <> ''
+           GROUP BY requirement_id`
+        : `SELECT requirement_id, COUNT(*)::int AS cnt
+           FROM rd_ipd_tasks
+           WHERE requirement_id IS NOT NULL AND btrim(requirement_id) <> ''
+           GROUP BY requirement_id`;
+      const rows = await runPgSelect<{ requirement_id: string; cnt: number }>(
+        db,
+        sql,
+        projectId ? [projectId] : [],
+      );
+      for (const r of rows) {
+        const ref = String(r.requirement_id ?? '').trim();
+        if (ref) countsByKey.set(ref, Number(r.cnt ?? 0));
+      }
+      return countsByKey;
+    } catch {
+      // Fall back to ORM scan when running against mock or unmigrated DB
+    }
+  }
+
+  try {
+    const taskRows = await taskCol.model.findAll(
+      projectId ? { where: { project_id: projectId } } : {},
+    );
+    for (const tr of taskRows) {
+      const plain = toPlain(tr);
+      const reqRef = plain.requirement_id ? String(plain.requirement_id).trim() : '';
+      if (!reqRef) continue;
+      countsByKey.set(reqRef, (countsByKey.get(reqRef) ?? 0) + 1);
+    }
+  } catch {
+    // Fall back to persisted linked_task_count
+  }
+  return countsByKey;
+}
+
 export async function listIpdRequirements(
   db: Database,
   filter: IpdRequirementListFilter = {},
 ): Promise<IpdRequirementListResponse> {
-  const col = db.getCollection('rd_ipd_requirements');
-  const rows = col ? await col.model.findAll({ order: [['id', 'DESC']] }) : [];
-  let all = rows.map((r: any) => mapRequirementRow(toPlain(r)));
-
-  // Enrich linkedTaskCount dynamically from rd_ipd_tasks when available
-  const taskCol = db.getCollection('rd_ipd_tasks');
-  if (taskCol?.model && all.length > 0) {
-    try {
-      const taskRows = await taskCol.model.findAll({});
-      const countsByKey = new Map<string, number>();
-      for (const tr of taskRows) {
-        const plain = toPlain(tr);
-        const reqRef = plain.requirement_id ? String(plain.requirement_id).trim() : '';
-        if (!reqRef) continue;
-        countsByKey.set(reqRef, (countsByKey.get(reqRef) ?? 0) + 1);
-      }
-      if (countsByKey.size > 0) {
-        all = all.map((req) => {
-          const byIdCount = countsByKey.get(String(req.id)) ?? 0;
-          const byCodeCount = countsByKey.get(req.reqCode) ?? 0;
-          const dynamicCount = byIdCount + byCodeCount;
-          return dynamicCount > 0
-            ? { ...req, linkedTaskCount: Math.max(req.linkedTaskCount, dynamicCount) }
-            : req;
-        });
-      }
-    } catch {
-      // Fall back to persisted linked_task_count
-    }
-  }
-
   const reqLayer = (filter.reqLayer ?? '').trim();
   const source = (filter.source ?? '').trim();
   const priority = (filter.priority ?? '').trim();
@@ -165,6 +185,29 @@ export async function listIpdRequirements(
   const sourceSystem = (filter.sourceSystem ?? '').trim();
   const parentReqId = filter.parentReqId;
   const keyword = (filter.search ?? filter.q ?? '').trim().toLowerCase();
+
+  const col = db.getCollection('rd_ipd_requirements');
+  const [rows, countsByKey] = await Promise.all([
+    col
+      ? col.model.findAll({
+          ...(projectId ? { where: { project_id: projectId } } : {}),
+          order: [['id', 'DESC']],
+        })
+      : Promise.resolve([]),
+    loadTaskCountsByRequirementRef(db, projectId),
+  ]);
+  let all = rows.map((r: any) => mapRequirementRow(toPlain(r)));
+
+  if (countsByKey.size > 0 && all.length > 0) {
+    all = all.map((req) => {
+      const byIdCount = countsByKey.get(String(req.id)) ?? 0;
+      const byCodeCount = countsByKey.get(req.reqCode) ?? 0;
+      const dynamicCount = byIdCount + byCodeCount;
+      return dynamicCount > 0
+        ? { ...req, linkedTaskCount: Math.max(req.linkedTaskCount, dynamicCount) }
+        : req;
+    });
+  }
 
   const baseScoped = all.filter((item) => {
     if (projectId && item.projectId !== projectId) return false;

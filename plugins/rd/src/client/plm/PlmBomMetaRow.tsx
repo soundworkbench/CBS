@@ -72,30 +72,15 @@ export function PlmBomMetaRow({
               <span>{bom.bomVersionStatus || bom.sapStatus}</span>
             </div>
           ) : (
-            <div className="cs-tabs-pill" ref={cadPill.containerRef} data-plm-cad-filter="true">
-              {cadPill.rect.ready && (
-                <i
-                  className="cs-tab-pill-thumb"
-                  aria-hidden="true"
-                  style={{
-                    transform: `translate3d(${cadPill.rect.left}px, 0, 0) scaleX(${cadPill.rect.width / 100})`,
-                  }}
-                />
-              )}
-              {cadFilterOptions.map((tool) => (
-                <button
-                  key={tool}
-                  type="button"
-                  className="cs-tab-pill"
-                  data-plm-cad-tool={tool}
-                  aria-label={tool === 'ALL' ? '全部工具' : tool}
-                  title={tool === 'ALL' ? undefined : tool}
-                  data-state={cadTool === tool ? 'active' : 'inactive'}
-                  onClick={() => onChangeCadTool(tool)}
-                >
-                  {CAD_FILTER_LABELS[tool]}
-                </button>
-              ))}
+            <div data-plm-cad-filter="true">
+              <SingleFacet
+                title="设计工具"
+                value={cadTool}
+                onChange={(next) => onChangeCadTool(next as keyof typeof CAD_FILTER_LABELS)}
+                options={cadFilterOptions
+                  .filter((tool) => tool !== 'ALL')
+                  .map((tool) => ({ value: tool, label: CAD_FILTER_LABELS[tool] }))}
+              />
             </div>
           )}
         </div>

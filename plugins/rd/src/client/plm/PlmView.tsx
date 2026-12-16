@@ -76,7 +76,7 @@ export interface PlmViewProps {
 
 export const PLM_TAB_LABELS: Record<PlmTabKey, string> = {
   parts: '物料',
-  bom: 'EBOM',
+  bom: 'BOM',
   ecn: '变更',
   cad: '图档',
   quality: '质量与合规',
@@ -305,6 +305,7 @@ export function PlmView({
         contentRef={contentRef}
         actions={<>
           <CommandPaletteTrigger onOpen={onOpenCommandPalette} />
+          {partRequest}
           {canWrite && ws.tab === 'bom' && ws.ebomSourceMode === 'sap' && (
             <button
               type="button"
@@ -340,7 +341,7 @@ export function PlmView({
               + 发起工程变更
             </button>
           )}
-          {ws.vaultView === 'locks' && vaultUpload}
+          {vaultUpload}
           {canWrite && ws.tab === 'cad' && ws.vaultSubTab === 'packages' && (
             <button
               type="button"
@@ -394,27 +395,29 @@ export function PlmView({
         )}
 
         {ws.tab === 'parts' && onShowParts && !partSapCode && (
-          <TabList className="cs-tabs-pill" aria-label="物料视图">
-            {(Object.keys(PLM_PARTS_TAB_LABELS) as (keyof typeof PLM_PARTS_TAB_LABELS)[]).map((mode) => {
-              const active = !partSapCode && mode === (selectorOpen ? 'selector' : partsMode);
-              return (
-                <button key={mode} type="button" role="tab" className="cs-tab-pill"
-                  aria-selected={active} data-state={active ? 'active' : 'inactive'}
-                  onClick={() => {
-                    ws.setActiveDrawer(null);
-                    if (mode === 'selector') {
-                      onShowParts('selector', partSapCode);
-                    } else {
-                      setPartsMode(mode);
-                      onShowParts('ledger');
-                    }
-                  }}
-                >
-                  {PLM_PARTS_TAB_LABELS[mode]}
-                </button>
-              );
-            })}
-          </TabList>
+          <div style={{ marginBottom: 12 }}>
+            <TabList className="sw-tabs" data-variant="pill" aria-label="物料视图">
+              {(Object.keys(PLM_PARTS_TAB_LABELS) as (keyof typeof PLM_PARTS_TAB_LABELS)[]).map((mode) => {
+                const active = !partSapCode && mode === (selectorOpen ? 'selector' : partsMode);
+                return (
+                  <button key={mode} type="button" role="tab"
+                    aria-selected={active} data-state={active ? 'active' : 'inactive'}
+                    onClick={() => {
+                      ws.setActiveDrawer(null);
+                      if (mode === 'selector') {
+                        onShowParts('selector', partSapCode);
+                      } else {
+                        setPartsMode(mode);
+                        onShowParts('ledger');
+                      }
+                    }}
+                  >
+                    {PLM_PARTS_TAB_LABELS[mode]}
+                  </button>
+                );
+              })}
+            </TabList>
+          </div>
         )}
 
         {ws.tab === 'parts' && partSapCode && (
@@ -473,7 +476,6 @@ export function PlmView({
               partsMode={onShowParts ? partsMode : undefined}
               onOpenPartDetail={onOpenPartDetail ? openPartDetail : undefined}
               onSelectPartSap={ws.openPartSapDrawer}
-              partRequest={partRequest}
               onOpenBaselineFreeze={canWrite ? () => ws.setActiveDrawer({ kind: 'baseline', mode: 'freeze' }) : undefined}
               onOpenBaselineDiff={() => ws.setActiveDrawer({ kind: 'baseline', mode: 'diff' })}
               onOpenCadImport={() => ws.setActiveDrawer({ kind: 'cad_import' })}
@@ -502,7 +504,6 @@ export function PlmView({
 
         {ws.tab === 'cad' && (
           <PlmCadVault
-            uploadAction={vaultUpload}
             parts={ws.parts}
             vaultFiles={ws.vaultFiles}
             vaultTotal={ws.vaultTotal}

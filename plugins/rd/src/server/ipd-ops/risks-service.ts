@@ -68,15 +68,20 @@ export async function listIpdRisks(
   db: Database,
   filter: IpdRiskListFilter = {},
 ): Promise<IpdRiskListResponse> {
-  const col = db.getCollection('rd_ipd_risks');
-  const rows = col ? await col.model.findAll({ order: [['id', 'DESC']] }) : [];
-  const all = rows.map((r: any) => mapRiskRow(toPlain(r)));
-
   const riskLevel = (filter.riskLevel ?? '').trim();
   const status = (filter.status ?? '').trim();
   const projectId = (filter.projectId ?? '').trim();
   const sourceSystem = (filter.sourceSystem ?? '').trim();
   const keyword = (filter.search ?? filter.q ?? '').trim().toLowerCase();
+
+  const col = db.getCollection('rd_ipd_risks');
+  const rows = col
+    ? await col.model.findAll({
+        ...(projectId ? { where: { project_id: projectId } } : {}),
+        order: [['id', 'DESC']],
+      })
+    : [];
+  const all = rows.map((r: any) => mapRiskRow(toPlain(r)));
 
   const baseScoped = all.filter((item) => {
     if (projectId && item.projectId !== projectId) return false;

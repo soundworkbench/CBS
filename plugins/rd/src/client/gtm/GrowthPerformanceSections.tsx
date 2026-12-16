@@ -2,10 +2,8 @@ import React, { useState } from 'react';
 import { Button, StatusPill, Table } from '@soundworkbench/workbench-kit/patterns';
 import {
   ArrowUpRight,
-  GitBranch,
   Plus,
   RotateCcw,
-  Share2,
 } from 'lucide-react';
 import type { PostLaunchReviewRecord, PlrReviewWindow } from '../../shared/commercial-loop/index';
 import type {
@@ -120,12 +118,16 @@ export const GrowthLeadAttributionSection: React.FC<GrowthLeadAttributionSection
       <div className="sw-growth-card-header">
         <div>
           <h2 className="sw-growth-title">
-            <Share2 size={16} />
             专业设备导流协同归因
             <StatusPill tone="info">非叠加辅助口径</StatusPill>
           </h2>
           <p className="sw-growth-subtitle" data-growth-non-additive-notice="true">
-            引流协同单独列示，不重复计入产品净收入 · {leadNotice}
+            {(() => {
+              const base = '引流协同单独列示，不重复计入产品净收入';
+              const extra = leadNotice?.trim();
+              if (!extra || extra === base) return base;
+              return `${base} · ${extra}`;
+            })()}
           </p>
         </div>
         {canWrite && onUpsert && (
@@ -322,7 +324,6 @@ export const GrowthGapLoopSection: React.FC<GrowthGapLoopSectionProps> = ({
       <div className="sw-growth-card-header">
         <div>
           <h2 className="sw-growth-title">
-            <GitBranch size={16} />
             实际指标差距 → 改进需求与独立复验闭环
           </h2>
           <p className="sw-growth-subtitle">

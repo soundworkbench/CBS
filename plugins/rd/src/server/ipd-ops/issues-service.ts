@@ -140,10 +140,6 @@ export async function listIpdIssues(
   db: Database,
   filter: IpdIssueListFilter = {},
 ): Promise<IpdIssueListResponse> {
-  const col = db.getCollection('rd_ipd_issues');
-  const rows = col ? await col.model.findAll({ order: [['id', 'DESC']] }) : [];
-  const all = rows.map((r: any) => mapIssueRow(toPlain(r)));
-
   const sourceType = (filter.sourceType ?? '').trim();
   const excludeRisk = filter.excludeRisk === true;
   const sourceSystem = (filter.sourceSystem ?? '').trim();
@@ -153,6 +149,15 @@ export async function listIpdIssues(
   const projectId = (filter.projectId ?? '').trim();
   const productCode = (filter.productCode ?? '').trim().toLowerCase();
   const q = (filter.q ?? '').trim().toLowerCase();
+
+  const col = db.getCollection('rd_ipd_issues');
+  const rows = col
+    ? await col.model.findAll({
+        ...(projectId ? { where: { project_id: projectId } } : {}),
+        order: [['id', 'DESC']],
+      })
+    : [];
+  const all = rows.map((r: any) => mapIssueRow(toPlain(r)));
 
   const baseScoped = all.filter((issue) => {
     if (excludeRisk && issue.sourceType === 'risk') return false;

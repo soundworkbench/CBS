@@ -1,5 +1,5 @@
 import { TabList } from '../ui/TabList';
-import React, { useLayoutEffect, useRef, useState } from 'react';
+import React from 'react';
 import { deferPanel } from '../deferPanel';
 
 const BomRollupPanel = deferPanel(() => import('../bom-rollup/index.js').then(m => m.BomRollupPanel));
@@ -47,72 +47,31 @@ export interface PlmEbomModeBarProps {
 }
 
 export function PlmEbomModeBar({ ebomSourceMode, onChangeMode }: PlmEbomModeBarProps) {
-  const containerRef = useRef<HTMLDivElement | null>(null);
-  const [rect, setRect] = useState({ left: 0, width: 0, ready: false });
-
-  useLayoutEffect(() => {
-    const sync = () => {
-      const box = containerRef.current;
-      if (!box) return;
-      const active = box.querySelector<HTMLElement>('.cs-tab-pill[data-state="active"]');
-      if (!active) return;
-      setRect({ left: active.offsetLeft, width: active.offsetWidth, ready: true });
-    };
-    sync();
-    const raf = requestAnimationFrame(sync);
-    window.addEventListener('resize', sync);
-    return () => {
-      cancelAnimationFrame(raf);
-      window.removeEventListener('resize', sync);
-    };
-  }, [ebomSourceMode]);
-
-  const activeMeta =
-    PLM_EBOM_MODE_OPTIONS.find((opt) => opt.key === ebomSourceMode) ?? PLM_EBOM_MODE_OPTIONS[0]!;
-
   return (
     <div
-      className="plm-bar plm-bar--subhead"
       data-plm-ebom-mode-bar="true"
-      style={{ paddingBottom: 8 }}
+      style={{ marginBottom: 12, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}
     >
-      <div className="plm-bar-left">
-        <TabList
-          className="cs-tabs-pill"
-          ref={containerRef}
-          data-plm-ebom-mode-switch="true"
-          aria-label="EBOM 数据模式切换"
-        >
-          {rect.ready && (
-            <i
-              className="cs-tab-pill-thumb"
-              aria-hidden="true"
-              style={{
-                transform: `translate3d(${rect.left}px, 0, 0) scaleX(${rect.width / 100})`,
-              }}
-            />
-          )}
-          {PLM_EBOM_MODE_OPTIONS.map((opt) => (
-            <button
-              key={opt.key}
-              type="button"
-              role="tab"
-              aria-selected={ebomSourceMode === opt.key}
-              className="cs-tab-pill"
-              data-plm-ebom-mode={opt.key}
-              data-state={ebomSourceMode === opt.key ? 'active' : 'inactive'}
-              onClick={() => onChangeMode(opt.key)}
-            >
-              {opt.label}
-            </button>
-          ))}
-        </TabList>
-      </div>
-      <div className="plm-bar-right">
-        <span className="plm-muted" style={{ fontSize: 12 }}>
-          {activeMeta.hint}
-        </span>
-      </div>
+      <TabList
+        className="sw-tabs"
+        data-variant="pill"
+        data-plm-ebom-mode-switch="true"
+        aria-label="BOM 数据模式切换"
+      >
+        {PLM_EBOM_MODE_OPTIONS.map((opt) => (
+          <button
+            key={opt.key}
+            type="button"
+            role="tab"
+            aria-selected={ebomSourceMode === opt.key}
+            data-plm-ebom-mode={opt.key}
+            data-state={ebomSourceMode === opt.key ? 'active' : 'inactive'}
+            onClick={() => onChangeMode(opt.key)}
+          >
+            {opt.label}
+          </button>
+        ))}
+      </TabList>
     </div>
   );
 }

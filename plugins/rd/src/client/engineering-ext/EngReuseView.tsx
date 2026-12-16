@@ -76,7 +76,7 @@ export function EngReuseView({
 
   return (
     <section className="rd-eng-page" data-eng-view="reuse">
-      <WorkbenchPageHeader title="平台复用与技术成熟度" />
+      <WorkbenchPageHeader title="复用" />
 
       <div className="rd-eng-tabs-row">
         <WorkbenchTabs<EngReuseTabKey>
@@ -91,6 +91,7 @@ export function EngReuseView({
         <div data-eng-reuse-panel="cbb_shelf">
           <CbbShelfView
             inset
+            embedded
             onOpenDrawer={handleOpenDrawer}
             onJumpToBom={handleJumpToBom}
             onToast={onToast}
@@ -103,6 +104,7 @@ export function EngReuseView({
           <CbbTrlScorePanel
             key="bom-reuse"
             apiClient={apiClient}
+            embedded
             defaultSegment="bom-reuse"
             initialProductSapCode={initialProductSapCode}
             initialProjectCode={initialProjectCode}
@@ -115,6 +117,7 @@ export function EngReuseView({
           <CbbTrlScorePanel
             key="tech-trl"
             apiClient={apiClient}
+            embedded
             defaultSegment="tech-trl"
             initialProductSapCode={initialProductSapCode}
             initialProjectCode={initialProjectCode}

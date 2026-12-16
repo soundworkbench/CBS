@@ -1,6 +1,7 @@
+import { WorkbenchDataTableToolbar } from '@soundworkbench/workbench-kit/patterns';
+import { SingleFacet } from '../ui/tableFilters';
 import { TabList } from '../ui/TabList';
-import React from 'react';
-import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import type { PlmEcn, PlmEcnStatus, PlmEcr } from '../../shared/plm/index.js';
 import { deferPanel } from '../deferPanel';
 
@@ -48,45 +49,6 @@ export function PlmEcnBoard({
   onOpenNewEcr,
 }: PlmEcnBoardProps) {
   const [statusFilter, setStatusFilter] = useState<'ALL' | PlmEcnStatus>('ALL');
-  const subPillRef = useRef<HTMLDivElement | null>(null);
-  const [subThumb, setSubThumb] = useState({ left: 0, width: 0, ready: false });
-  const pillRef = useRef<HTMLDivElement | null>(null);
-  const [thumb, setThumb] = useState({ left: 0, width: 0, ready: false });
-
-  useLayoutEffect(() => {
-    const sync = () => {
-      const box = subPillRef.current;
-      if (!box) return;
-      const active = box.querySelector<HTMLElement>('.cs-tab-pill[data-state="active"]');
-      if (!active) return;
-      setSubThumb({ left: active.offsetLeft, width: active.offsetWidth, ready: true });
-    };
-    sync();
-    const raf = requestAnimationFrame(sync);
-    window.addEventListener('resize', sync);
-    return () => {
-      cancelAnimationFrame(raf);
-      window.removeEventListener('resize', sync);
-    };
-  }, [subTab, ecns.length, ecrs.length]);
-
-  useLayoutEffect(() => {
-    if (subTab !== 'ecn') return;
-    const sync = () => {
-      const box = pillRef.current;
-      if (!box) return;
-      const active = box.querySelector<HTMLElement>('.cs-tab-pill[data-state="active"]');
-      if (!active) return;
-      setThumb({ left: active.offsetLeft, width: active.offsetWidth, ready: true });
-    };
-    sync();
-    const raf = requestAnimationFrame(sync);
-    window.addEventListener('resize', sync);
-    return () => {
-      cancelAnimationFrame(raf);
-      window.removeEventListener('resize', sync);
-    };
-  }, [subTab, statusFilter, ecns.length]);
 
   const query = searchQuery.trim().toLowerCase();
 
@@ -107,120 +69,107 @@ export function PlmEcnBoard({
   ).length;
 
   return (
-    <section className="cs-sheet-panel cs-enter" data-plm-panel="ecn">
-      {/* Sub-toggle: ECN Execution | ECR Pre-Evaluation */}
-      <div className="plm-bar plm-bar--subhead">
-        <div className="plm-bar-left">
-          <TabList className="cs-tabs-pill" ref={subPillRef} data-plm-change-subtab="true">
-            {subThumb.ready && (
-              <i
-                className="cs-tab-pill-thumb"
-                aria-hidden="true"
-                style={{
-                  transform: `translate3d(${subThumb.left}px, 0, 0) scaleX(${subThumb.width / 100})`,
+    <>
+      <div style={{ marginBottom: 12, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
+        <TabList className="sw-tabs" data-variant="pill" data-plm-change-subtab="true" aria-label="变更视图">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={subTab === 'ecn'}
+            data-plm-subtab="ecn"
+            data-state={subTab === 'ecn' ? 'active' : 'inactive'}
+            onClick={() => onChangeSubTab('ecn')}
+          >
+            变更执行
+            {ecns.length > 0 && <span className="plm-facet-cnt">{ecns.length}</span>}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={subTab === 'ecr'}
+            data-plm-subtab="ecr"
+            data-state={subTab === 'ecr' ? 'active' : 'inactive'}
+            onClick={() => onChangeSubTab('ecr')}
+          >
+            变更申请
+            {openEcrCount > 0 && <span className="plm-facet-cnt">{openEcrCount}</span>}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={subTab === 'impact'}
+            data-plm-subtab="impact"
+            data-state={subTab === 'impact' ? 'active' : 'inactive'}
+            onClick={() => onChangeSubTab('impact')}
+          >
+            影响与替料
+          </button>
+        </TabList>
+      </div>
+
+      <section className="cs-sheet-panel cs-enter" data-plm-panel="ecn">
+        {subTab === 'impact' ? (
+          <div style={{ padding: '12px 16px 20px' }} data-plm-ecn-impact-mount="true">
+            <EcnImpactPanel />
+          </div>
+        ) : subTab === 'ecr' ? (
+          <>
+            {onSearchChange && (
+              <WorkbenchDataTableToolbar
+                search={{
+                  id: 'plmChangeSearch',
+                  placeholder: '搜索变更单号、ECR、主题或料号…',
+                  'aria-label': '搜索变更单与 ECR',
+                  value: searchQuery,
+                  onChange: (e) => onSearchChange(e.target.value),
                 }}
               />
             )}
-            <button
-              type="button"
-              className="cs-tab-pill"
-              role="tab"
-              aria-selected={subTab === 'ecn'}
-              data-plm-subtab="ecn"
-              data-state={subTab === 'ecn' ? 'active' : 'inactive'}
-              onClick={() => onChangeSubTab('ecn')}
-            >
-              变更执行
-              {ecns.length > 0 && <span className="plm-facet-cnt">{ecns.length}</span>}
-            </button>
-            <button
-              type="button"
-              className="cs-tab-pill"
-              role="tab"
-              aria-selected={subTab === 'ecr'}
-              data-plm-subtab="ecr"
-              data-state={subTab === 'ecr' ? 'active' : 'inactive'}
-              onClick={() => onChangeSubTab('ecr')}
-            >
-              变更申请
-              {openEcrCount > 0 && <span className="plm-facet-cnt">{openEcrCount}</span>}
-            </button>
-            <button
-              type="button"
-              className="cs-tab-pill"
-              role="tab"
-              aria-selected={subTab === 'impact'}
-              data-plm-subtab="impact"
-              data-state={subTab === 'impact' ? 'active' : 'inactive'}
-              onClick={() => onChangeSubTab('impact')}
-            >
-              影响与替料
-            </button>
-          </TabList>
-        </div>
-        <div className="plm-bar-right">
-          {subTab !== 'impact' && onSearchChange && (
-            <input
-              id="plmChangeSearch"
-              type="search"
-              className="plm-inline-search"
-              placeholder="搜索变更单号、ECR、主题或料号…"
-              aria-label="搜索变更单与 ECR"
-              value={searchQuery}
-              onChange={(e) => onSearchChange(e.target.value)}
+            <PlmEcrBoard
+              ecrs={ecrs}
+              searchQuery={searchQuery}
+              selectedEcrNo={selectedEcrNo}
+              loading={loading}
+              onSelectEcr={onSelectEcr}
+              onOpenNewEcr={onOpenNewEcr}
             />
-          )}
-        </div>
-      </div>
-
-      {subTab === 'impact' ? (
-        <div style={{ padding: '12px 16px 20px' }} data-plm-ecn-impact-mount="true">
-          <EcnImpactPanel />
-        </div>
-      ) : subTab === 'ecr' ? (
-        <PlmEcrBoard
-          ecrs={ecrs}
-          searchQuery={searchQuery}
-          selectedEcrNo={selectedEcrNo}
-          loading={loading}
-          onSelectEcr={onSelectEcr}
-          onOpenNewEcr={onOpenNewEcr}
-        />
-      ) : (
-        <>
-          <div className="plm-bar">
-            <div className="plm-bar-left">
-              <div className="cs-tabs-pill" ref={pillRef} data-plm-ecn-filter="true">
-                {thumb.ready && (
-                  <i
-                    className="cs-tab-pill-thumb"
-                    aria-hidden="true"
-                    style={{
-                      transform: `translate3d(${thumb.left}px, 0, 0) scaleX(${thumb.width / 100})`,
-                    }}
+          </>
+        ) : (
+          <>
+            <div data-plm-ecn-filter="true">
+              <WorkbenchDataTableToolbar
+                search={
+                  onSearchChange
+                    ? {
+                        id: 'plmChangeSearch',
+                        placeholder: '搜索变更单号、ECR、主题或料号…',
+                        'aria-label': '搜索变更单与 ECR',
+                        value: searchQuery,
+                        onChange: (e) => onSearchChange(e.target.value),
+                      }
+                    : undefined
+                }
+                filters={
+                  <SingleFacet<PlmEcnStatus>
+                    title="变更状态"
+                    value={statusFilter}
+                    onChange={setStatusFilter}
+                    options={ECN_STATUS_FILTERS.filter((opt) => opt.value !== 'ALL').map((opt) => ({
+                      value: opt.value as PlmEcnStatus,
+                      label: opt.label,
+                    }))}
                   />
-                )}
-                {ECN_STATUS_FILTERS.map((opt) => (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    className="cs-tab-pill"
-                    data-plm-ecn-status={opt.value}
-                    data-state={statusFilter === opt.value ? 'active' : 'inactive'}
-                    onClick={() => setStatusFilter(opt.value)}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
-              </div>
+                }
+                onReset={
+                  statusFilter !== 'ALL' || searchQuery.trim()
+                    ? () => {
+                        setStatusFilter('ALL');
+                        onSearchChange?.('');
+                      }
+                    : undefined
+                }
+              />
             </div>
-
-            <div className="plm-bar-right">
-              <span className="plm-meta-line">
-                共 <strong>{filteredEcns.length}</strong> 条 ECN
-              </span>
-            </div>
-          </div>
 
           {loading && ecns.length === 0 ? (
             <div className="plm-empty">正在加载工程变更单…</div>
@@ -318,6 +267,7 @@ export function PlmEcnBoard({
           )}
         </>
       )}
-    </section>
+      </section>
+    </>
   );
 }

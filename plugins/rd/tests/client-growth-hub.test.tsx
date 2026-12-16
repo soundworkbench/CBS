@@ -3,6 +3,7 @@ import React from 'react';
 import { act } from 'react-dom/test-utils';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { clearSwrCache } from '../src/client/api/routeCache';
 import { fireEvent } from '@testing-library/react';
 import {
   createDefaultReadinessChecklist,
@@ -39,6 +40,7 @@ afterEach(() => {
     root.unmount();
   });
   container.remove();
+  clearSwrCache();
   vi.restoreAllMocks();
 });
 

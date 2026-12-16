@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
   Button,
@@ -30,6 +30,7 @@ import {
   type IpdRiskUpdateInput,
 } from '../../shared/ipd-ops/index';
 import { errorText } from '../api/feedback';
+import { getCached, invalidateSwr, swrFetch, useSwrScopeKey } from '../api/routeCache';
 import { dismissOverlayFromButton } from '../ui/overlayStack';
 import { RdSelect } from '../ui/RdSelect';
 import { useListPage } from '../ui/useListPage';
@@ -95,8 +96,16 @@ export function RisksView({
   onDeleteRisk = deleteIpdRiskApi,
 }: RisksViewProps) {
   useIpdWave2bStyles();
-  const [data, setData] = useState<IpdRiskListResponse | null>(initialData ?? null);
-  const [loading, setLoading] = useState(!initialData);
+  const swrScopeKey = useSwrScopeKey();
+  const useDefaultFetcher = onFetchRisks === fetchIpdRisks;
+  const cacheKey = `ipd:risks:${projectId || 'all'}`;
+  const initialCached = !initialData && useDefaultFetcher
+    ? getCached<IpdRiskListResponse>(swrScopeKey, cacheKey)
+    : undefined;
+  const [data, setData] = useState<IpdRiskListResponse | null>(initialData ?? initialCached ?? null);
+  const [loading, setLoading] = useState(!initialData && !initialCached);
+  const hasDataRef = useRef(Boolean(initialData || initialCached));
+  hasDataRef.current = Boolean(data);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const [levelFilter, setLevelFilter] = useState<string[]>([]);
@@ -122,21 +131,28 @@ export function RisksView({
     [projectOptions],
   );
 
-  const loadList = useCallback(async () => {
-    setLoading(true);
+  const loadList = useCallback(async (forceRefresh = false) => {
+    if (!hasDataRef.current) setLoading(true);
     setErrorMsg(null);
     try {
-      const res = await onFetchRisks(projectId ? { projectId } : {});
+      const res = useDefaultFetcher
+        ? await swrFetch(
+            swrScopeKey,
+            cacheKey,
+            () => onFetchRisks(projectId ? { projectId } : {}),
+            { forceRefresh },
+          )
+        : await onFetchRisks(projectId ? { projectId } : {});
       setData(res);
     } catch (err) {
       setErrorMsg(errorText(err, '加载风险列表失败'));
     } finally {
       setLoading(false);
     }
-  }, [onFetchRisks, projectId]);
+  }, [cacheKey, onFetchRisks, projectId, swrScopeKey, useDefaultFetcher]);
 
   useEffect(() => {
-    if (!initialData) void loadList();
+    if (!initialData) void loadList(false);
   }, [initialData, loadList]);
 
   const allItems = data?.items ?? [];
@@ -255,8 +271,9 @@ export function RisksView({
         });
         setData((prev) => prev ? { ...prev, total: prev.total + 1, items: [created, ...prev.items] } : prev);
       }
+      invalidateSwr('ipd:risks');
       setDrawerOpen(false);
-      if (!initialData) void loadList();
+      if (!initialData) void loadList(true);
     } catch (err) {
       setDrawerError(errorText(err, '保存风险失败'));
     } finally {
@@ -277,8 +294,9 @@ export function RisksView({
         next.delete(editing.id);
         return next;
       });
+      invalidateSwr('ipd:risks');
       setDrawerOpen(false);
-      if (!initialData) void loadList();
+      if (!initialData) void loadList(true);
     } catch (err) {
       setDrawerError(errorText(err, '删除风险失败'));
     } finally {

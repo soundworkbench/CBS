@@ -95,6 +95,7 @@ export interface ProductCatalogFilter {
   lifecycle_kind?: ProductLifecycleKind;
   lifecycle_stage?: ProductLifecycleStage;
   q?: string;
+  refresh?: '1';
 }
 
 export interface ProductCatalogListResponse {
@@ -268,24 +269,26 @@ export interface BomLinkedDocsResponse {
 
 export interface ProductHubApiClient {
   listProductCatalog(filter?: ProductCatalogFilter): Promise<ProductCatalogListResponse>;
-  getProductDetail(lookup: { id?: number; product_code?: string }): Promise<ProductDetailResponse>;
+  getProductDetail(lookup: { id?: number; product_code?: string; refresh?: '1' }): Promise<ProductDetailResponse>;
   createProduct(input: ProductCreateInput): Promise<RdProductRecord>;
   promoteProductFormal(input: ProductPromoteFormalInput): Promise<RdProductRecord>;
   listProductVersions(filter?: {
     product_id?: number;
     version_track?: string;
     status?: string;
+    refresh?: '1';
   }): Promise<ProductVersionsListResponse>;
   upsertProductVersion(input: ProductVersionUpsertInput): Promise<RdProductVersionRecord>;
   createProductProjectLink(
     input: ProductProjectLinkCreateInput,
   ): Promise<RdProductProjectLinkRecord>;
   deleteProductProjectLink(id: number): Promise<{ deleted: true; id: number }>;
-  getBizOverviewSummary(): Promise<BizOverviewSummaryResponse>;
-  getGrowthSummary(options?: { includeFinancials?: boolean }): Promise<GrowthSummaryResponse>;
+  getBizOverviewSummary(options?: { refresh?: '1' }): Promise<BizOverviewSummaryResponse>;
+  getGrowthSummary(options?: { includeFinancials?: boolean; refresh?: '1' }): Promise<GrowthSummaryResponse>;
   listDataGapRegistry(filter?: {
     domain?: string;
     status?: string;
+    refresh?: '1';
   }): Promise<DataGapRegistryListResponse>;
   getPlmBom(params: {
     productId?: string;
@@ -306,15 +309,15 @@ export interface ProductHubApiClient {
     q?: string;
   }): Promise<PlmQualityIssuesListResponse>;
   listPlmCerts(filter?: { material?: string; q?: string }): Promise<PlmCertsListResponse>;
-  listRoadmapDeps(filter?: RoadmapDepsListFilter): Promise<RoadmapDepsListResponse>;
+  listRoadmapDeps(filter?: RoadmapDepsListFilter & { refresh?: '1' }): Promise<RoadmapDepsListResponse>;
   createRoadmapDep(input: RoadmapDependencyCreateInput): Promise<RoadmapDependencyRecord>;
   deleteRoadmapDep(id: number): Promise<{ deleted: boolean; id: number }>;
-  listBusinessCases(filter?: BusinessCaseListFilter): Promise<BusinessCaseListResponse>;
+  listBusinessCases(filter?: BusinessCaseListFilter & { refresh?: '1' }): Promise<BusinessCaseListResponse>;
   createBusinessCase(input: BusinessCaseCreateInput): Promise<BusinessCaseRecord>;
   freezeBusinessCase(id: number, input: BusinessCaseFreezeInput): Promise<BusinessCaseRecord>;
   compareBusinessCases(projectCode: string): Promise<ScenarioComparisonResult>;
   listPostLaunchReviews(
-    filter?: PostLaunchReviewListFilter,
+    filter?: PostLaunchReviewListFilter & { refresh?: '1' },
   ): Promise<PostLaunchReviewListResponse>;
 }
 
@@ -543,18 +546,24 @@ export function createProductHubApi(
         method: 'POST',
         data: { id },
       }),
-    getBizOverviewSummary: () =>
+    getBizOverviewSummary: (options) =>
       request<BizOverviewSummaryResponse>({
         action: 'bizOverviewSummary',
         method: 'GET',
+        params: options?.refresh ? { refresh: '1' } : undefined,
       }),
     getGrowthSummary: (options = {}) =>
       request<GrowthSummaryResponse>({
         action: 'growthSummary',
         method: 'GET',
         params:
-          options.includeFinancials !== undefined
-            ? { includeFinancials: options.includeFinancials ? 'true' : 'false' }
+          options.includeFinancials !== undefined || options.refresh
+            ? {
+                ...(options.includeFinancials !== undefined
+                  ? { includeFinancials: options.includeFinancials ? 'true' : 'false' }
+                  : {}),
+                ...(options.refresh ? { refresh: '1' } : {}),
+              }
             : undefined,
       }),
     listDataGapRegistry: (filter = {}) =>

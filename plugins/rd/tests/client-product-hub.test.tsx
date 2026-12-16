@@ -2,6 +2,7 @@
 import React from 'react';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { clearSwrCache } from '../src/client/api/routeCache';
 import { AccessControlProvider } from '../src/client/access-control/AccessControlContext';
 import { computeWorkbenchCapabilities } from '../src/shared/access-control';
 import {
@@ -738,6 +739,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  clearSwrCache();
   setProductHubApiClient(null);
   mockHost.client = null;
   vi.restoreAllMocks();

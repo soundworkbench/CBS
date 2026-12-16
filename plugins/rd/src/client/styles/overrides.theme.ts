@@ -670,7 +670,7 @@ const baseOverrides = `
 .cry-rd-root .plm-watermark-banner {
   padding: 8px 12px;
   border-radius: var(--r-ctrl, 6px);
-  border: 1px dashed var(--primary);
+  border: 1px solid var(--primary);
   background: var(--accent);
   color: var(--primary);
   font-size: 12px;
@@ -1826,7 +1826,7 @@ const baseOverrides = `
   margin-bottom: 12px;
   padding: 9px 12px;
   border-radius: var(--radius);
-  border: 1px dashed var(--border);
+  border: 1px solid var(--border);
   background: var(--background);
   display: flex;
   flex-direction: column;
@@ -1941,7 +1941,7 @@ const baseOverrides = `
 }
 .cry-rd-root .ipd-matrix [data-status] { white-space: normal; height: auto; max-width: 100%; padding-inline: 6px; }
 .cry-rd-root .ipd-matrix [data-status="延期阻塞"] { background: var(--destructive); color: var(--destructive-foreground); }
-.cry-rd-root .ipd-matrix [data-related=true] { outline: 1px dashed var(--ring); }
+.cry-rd-root .ipd-matrix [data-related=true] { outline: 1px solid var(--ring); }
 .cry-rd-root .ipd-matrix [data-dim=true] { color: var(--muted-foreground); opacity: .65; }
 .cry-rd-root .ipd-matrix [data-status="已通过"] { background: color-mix(in srgb, var(--chart-2) 16%, var(--card)); }
 .cry-rd-root .ipd-matrix [data-status="评审中"] { background: color-mix(in srgb, var(--chart-4) 24%, var(--card)); }

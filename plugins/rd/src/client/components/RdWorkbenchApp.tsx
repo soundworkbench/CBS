@@ -3,6 +3,8 @@ import { Alert, Button, Skeleton, toast, WorkbenchPageShell } from '@soundworkbe
 import type { ProjectsListFilterState } from './ProjectsView';
 import { canceled, errorText } from '../api/feedback';
 import { confirmedViewer, ViewerContext, useShellViewer } from '../viewer';
+import { clearSwrCache, clearSwrOnViewerChange, prefetchSwrRoute } from '../api/routeCache';
+import { prefetchSidebarItem } from '../api/prefetch';
 import { OverlayHostContext } from '../ui/Overlay';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useAPIClient, useCurrentUserContext } from '@nocobase/client';
@@ -126,6 +128,19 @@ function RdWorkbenchView({
   apiClient,
 }: RdWorkbenchAppProps & { apiClient: ReturnType<typeof useAPIClient> | null }) {
   const { capabilities, roles, userId, loading: accessLoading, loaded: accessLoaded } = useWorkbenchCapabilities();
+  const viewer = useShellViewer();
+  const effectiveUserId = userId ?? viewer?.viewerKey ?? null;
+  const effectiveRoles = useMemo(
+    () => (roles.length > 0 ? roles : (viewer?.roles ?? [])),
+    [roles, viewer?.roles],
+  );
+  clearSwrOnViewerChange({ userId: effectiveUserId, roles: effectiveRoles });
+  useEffect(() => {
+    if (!viewer) return;
+    const onAbort = () => clearSwrCache();
+    viewer.signal.addEventListener('abort', onAbort, { once: true });
+    return () => viewer.signal.removeEventListener('abort', onAbort);
+  }, [viewer]);
   const injectedApiRef = useRef<unknown>(undefined);
   if (apiClient && injectedApiRef.current !== apiClient) {
     injectedApiRef.current = apiClient;
@@ -514,6 +529,52 @@ function RdWorkbenchView({
 
   const insightsTab = Object.hasOwn(INSIGHTS_SUB_TAB_LABELS, routeQuery.tab ?? '')
     ? routeQuery.tab as InsightsSubTab : 'recommendations';
+  const handlePrefetchItem = useCallback(
+    (item: Parameters<typeof prefetchSidebarItem>[0]) => {
+      void prefetchSidebarItem(item, {
+        viewer: viewer ?? undefined,
+        userId: effectiveUserId,
+        roles: effectiveRoles,
+        canViewFinancials: capabilities.canViewBusinessFinancials,
+        client: apiClient,
+        preload: preloadRoute,
+      });
+    },
+    [viewer, effectiveUserId, effectiveRoles, capabilities.canViewBusinessFinancials, apiClient],
+  );
+
+  useEffect(() => {
+    if (!apiClient || !accessLoaded) return;
+    const priorityPaths = [
+      '/rd/biz/overview',
+      '/rd/biz/products',
+      '/rd/biz/growth',
+      '/rd/plan/roadmap',
+      ...(capabilities.canViewBusinessFinancials ? ['/rd/plan/portfolio'] : []),
+    ];
+    let cancelled = false;
+    const runWarm = () => {
+      if (cancelled) return;
+      for (const path of priorityPaths) {
+        void prefetchSwrRoute(
+          path,
+          { userId: effectiveUserId, roles: effectiveRoles },
+          apiClient,
+          { canViewFinancials: capabilities.canViewBusinessFinancials, signal: viewer?.signal },
+        ).catch(() => undefined);
+      }
+    };
+    const timer = window.setTimeout(() => {
+      const ric = (window as Window & { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number }).requestIdleCallback;
+      if (typeof ric === 'function') ric(runWarm, { timeout: 2500 });
+      else runWarm();
+    }, 1500);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [apiClient, accessLoaded, effectiveUserId, effectiveRoles, capabilities.canViewBusinessFinancials, viewer]);
+
   const canAccessGovernance = hasRdGovernanceRole(roles);
   const sidebar = (
     <LegacyNavigation
@@ -530,6 +591,7 @@ function RdWorkbenchView({
       onSelectPlmTab={handleSelectPlmTab}
       onSelectGtmTab={handleSelectGtmTab}
       onSelectInsightsTab={handleSelectInsightsTab}
+      onPrefetchItem={handlePrefetchItem}
       onBrandHome={handleBrandHome}
       onToggleSide={handleToggleSide}
     />

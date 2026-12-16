@@ -6,6 +6,7 @@ import { act, fireEvent, waitFor } from '@testing-library/react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WithWorkbenchRole } from './fixtures/workbench-access';
+import { clearSwrCache } from '../src/client/api/routeCache';
 import type { RdProject, WorkflowData, WorkflowNode } from '../src/shared/types.js';
 import type {
   PlmBomEnrichedRow,
@@ -60,6 +61,7 @@ afterEach(() => {
     root.unmount();
   });
   container.remove();
+  clearSwrCache();
   vi.restoreAllMocks();
 });
 
@@ -892,7 +894,7 @@ describe('2. PlmView sidebar-driven 6-module switching, zero duplicate search & 
     expect(topBar.querySelector('[role="tablist"]')).toBeNull();
     expect(topBar.querySelector('.cs-tabs-pill')).toBeNull();
     expect(topBar.querySelector('#plmSearch')).toBeNull();
-    expect(topBar.querySelector('.ops-topbar-title')?.textContent).toBe('EBOM');
+    expect(topBar.querySelector('.ops-topbar-title')?.textContent).toBe('BOM');
     // Inner EBOM/Parts toggle pill is removed (split into separate sidebar entries)
     expect(container.querySelector('[data-plm-bom-view-toggle="true"]')).toBeNull();
     await waitFor(() => expect(container.querySelector('[data-plm-ebom-mode]')).toBeTruthy());
@@ -939,7 +941,7 @@ describe('2. PlmView sidebar-driven 6-module switching, zero duplicate search & 
     // Switch through all 6 PLM sub-menus via left sidebar buttons
     const expectedTitles: Record<PlmTabKey, string> = {
       parts: '物料',
-      bom: 'EBOM',
+      bom: 'BOM',
       ecn: '变更',
       cad: '图档',
       quality: '质量与合规',
@@ -1060,7 +1062,6 @@ describe('2. PlmView sidebar-driven 6-module switching, zero duplicate search & 
     // Open the additional tab groups reachable from the six PLM views.
     const nestedTabGroups = [
       { page: 'ecn', open: '[data-plm-subtab="impact"]', tabs: '[data-plm-ecn-impact-mount] [role="tab"]', labels: ['影响穿透', '库存处置', '批量替料'] },
-      { page: 'cad', open: '[data-plm-subtab="doc_templates"]', tabs: '[data-plm-panel="cad"] [role="tab"]:not([data-plm-subtab])', labels: ['文档领号', '客诉回流', '试制良率'] },
       { page: 'quality', open: '[data-plm-subtab="rma_pilot"]', tabs: '[data-plm-panel="quality"] [role="tab"]:not([data-plm-subtab])', labels: ['文档领号', '客诉回流', '试制良率'] },
       { page: 'quality', open: '[data-plm-subtab="dfmea_lab"]', tabs: '[data-plm-panel="quality"] [role="tab"]:not([data-plm-subtab])', labels: ['风险库', '试验指标'] },
       { page: 'quality', open: '[data-plm-subtab="quality"]', tabs: '[aria-label="批量导入类型"] [role="tab"]', labels: ['认证台账', '二供清单'], modal: '[data-plm-quality-bulk-import-btn]' },
@@ -1153,12 +1154,18 @@ describe('3. PlmBomTree view-mode, tree collapse & filter state', () => {
     expect(container.querySelectorAll('tr[data-plm-bom-row]')).toHaveLength(3);
     expect(container.querySelectorAll('tr[data-plm-bom-match="true"]')).toHaveLength(2);
 
-    // CAD tool filter: Cadence match and its root assembly
-    const cadenceBtn = container.querySelector<HTMLButtonElement>(
-      'button[data-plm-cad-tool="Cadence"]',
+    // CAD tool filter via solid-1px SingleFacet ("设计工具" -> "OrCAD")
+    const cadTrigger = container.querySelector<HTMLButtonElement>('[data-plm-cad-filter="true"] button')!;
+    expect(cadTrigger).toBeTruthy();
+    await act(async () => {
+      cadTrigger.click();
+    });
+    const cadenceOpt = Array.from(document.querySelectorAll<HTMLElement>('[role="option"], [cmdk-item], button')).find(
+      (el) => el.textContent?.trim() === 'OrCAD',
     )!;
-    act(() => {
-      cadenceBtn.click();
+    expect(cadenceOpt).toBeTruthy();
+    await act(async () => {
+      cadenceOpt.click();
     });
     const filteredRows = container.querySelectorAll<HTMLTableRowElement>('tr[data-plm-bom-row]');
     expect(Array.from(filteredRows, (row) => row.dataset.plmBomRow)).toEqual([sample.monitorCode, '301-2730-001']);
@@ -2170,9 +2177,20 @@ describe('7. v2.2.63 CbbShelfView & InsightsView interactive behavior', () => {
     expect(container.querySelectorAll('input[type="search"]')).toHaveLength(1);
     expect(container.textContent).toContain(sample.boardCbb);
 
-    // Filter to Planning Center CBB -> keeps unified CBB-SAP-5013000238
-    act(() => {
-      container.querySelector<HTMLButtonElement>('button[data-cbb-filter="planning_cbb"]')!.click();
+    // Filter to Planning Center CBB via standard WorkbenchFacetedFilter ("CBB 分类") -> keeps unified CBB-SAP-5013000238
+    const cbbFilterBtn = Array.from(container.querySelectorAll<HTMLButtonElement>('button')).find(
+      (btn) => btn.textContent?.includes('CBB 分类'),
+    )!;
+    expect(cbbFilterBtn).toBeTruthy();
+    await act(async () => {
+      cbbFilterBtn.click();
+    });
+    const planningOpt = Array.from(document.querySelectorAll<HTMLElement>('[role="option"], [cmdk-item], button')).find(
+      (el) => el.textContent?.includes('规划中心 CBB'),
+    )!;
+    expect(planningOpt).toBeTruthy();
+    await act(async () => {
+      planningOpt.click();
     });
     expect(container.querySelectorAll('tr[data-cbb-row]')).toHaveLength(1);
 
@@ -2282,7 +2300,7 @@ describe('7. v2.2.63 CbbShelfView & InsightsView interactive behavior', () => {
 
     expect(container.querySelector('.ops-topbar-title')?.textContent).toBe('洞察');
     await expectTabLabels('[aria-label="洞察子视图"] [role="tab"]', ['建议清单', '数据对账']);
-    await expectTabLabels('[aria-label="建议类型筛选"] button', ['全部', '新产品立项', '产品改进', '技术预研', '招标合规'], 'span:first-of-type');
+    expect(container.querySelector('[data-insight-recs-toolbar="true"]')).toBeTruthy();
     await act(async () => {
       container.querySelector<HTMLButtonElement>('[data-insights-subtab="issues"]')!.click();
     });
@@ -2758,9 +2776,21 @@ describe('Vault Server-Side Pagination UI (4,920 synthetic drawings)', () => {
       expect(container.querySelector('[data-plm-vault-page-info]')?.textContent).toContain(sample.pageTwo);
       expect(container.textContent).toContain('受控图纸_0051.pdf');
 
-      // 3. Changing category filter resets to page=1 and updates filtered count while preserving 4,920 tab badge
-      const catSelect = container.querySelector<HTMLButtonElement>('[role="combobox"][aria-label="按文件类别筛选"]')!;
-      await chooseOption(catSelect, 'pdf_2d');
+      // 3. Changing category filter via solid-1px SingleFacet ("文件类别") resets to page=1 and updates filtered count while preserving 4,920 tab badge
+      const catTrigger = Array.from(container.querySelectorAll<HTMLButtonElement>('button')).find(
+        (btn) => btn.textContent?.includes('文件类别'),
+      )!;
+      expect(catTrigger).toBeTruthy();
+      await act(async () => {
+        catTrigger.click();
+      });
+      const pdfOption = Array.from(document.querySelectorAll<HTMLElement>('[role="option"], [cmdk-item], button')).find(
+        (el) => el.textContent?.includes('工程图 PDF'),
+      )!;
+      expect(pdfOption).toBeTruthy();
+      await act(async () => {
+        pdfOption.click();
+      });
       await act(async () => {
         await Promise.resolve();
         await Promise.resolve();

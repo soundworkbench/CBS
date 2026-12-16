@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
   Button,
@@ -27,6 +27,7 @@ import {
   type IpdSixChineseStage,
 } from '../../shared/ipd-ops/index';
 import { errorText } from '../api/feedback';
+import { getCached, swrFetch, useSwrScopeKey } from '../api/routeCache';
 import { useListPage } from '../ui/useListPage';
 import { fetchIpdReviewCriteria, fetchIpdReviewFlows } from './ipdOpsApi';
 import { LedgerFooter, useIpdWave2bStyles } from './ipdWave2bStyles';
@@ -81,11 +82,26 @@ export function ReviewsView({
   onOpenProjectReview,
 }: ReviewsViewProps) {
   useIpdWave2bStyles();
+  const swrScopeKey = useSwrScopeKey();
+  const useDefaultFlows = onFetchFlows === fetchIpdReviewFlows;
+  const useDefaultCriteria = onFetchCriteria === fetchIpdReviewCriteria;
+  const cachedFlows = !initialFlows && useDefaultFlows
+    ? getCached<IpdReviewFlowsListResponse>(swrScopeKey, 'ipd:review-flows')
+    : undefined;
+  const cachedCriteria = !initialCriteria && useDefaultCriteria
+    ? getCached<IpdReviewCriteriaListResponse>(swrScopeKey, 'ipd:review-criteria')
+    : undefined;
   const [tab, setTab] = useState<'flows' | 'criteria'>('flows');
-  const [flows, setFlows] = useState<IpdReviewFlowsListResponse | null>(initialFlows ?? null);
-  const [criteria, setCriteria] = useState<IpdReviewCriteriaListResponse | null>(initialCriteria ?? null);
-  const [loading, setLoading] = useState(!initialFlows);
+  const [flows, setFlows] = useState<IpdReviewFlowsListResponse | null>(initialFlows ?? cachedFlows ?? null);
+  const [criteria, setCriteria] = useState<IpdReviewCriteriaListResponse | null>(
+    initialCriteria ?? cachedCriteria ?? null,
+  );
+  const [loading, setLoading] = useState(!initialFlows && !cachedFlows);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const hasFlowsRef = useRef(Boolean(initialFlows || cachedFlows));
+  hasFlowsRef.current = Boolean(flows);
+  const hasCriteriaRef = useRef(Boolean(initialCriteria || cachedCriteria));
+  hasCriteriaRef.current = Boolean(criteria);
 
   const [query, setQuery] = useState('');
   const [stageFilter, setStageFilter] = useState<string[]>([]);
@@ -98,35 +114,39 @@ export function ReviewsView({
   const [criteriaGateFilter, setCriteriaGateFilter] = useState<string[]>([]);
 
   const loadFlows = useCallback(async () => {
-    setLoading(true);
+    if (!hasFlowsRef.current) setLoading(true);
     setErrorMsg(null);
     try {
-      const res = await onFetchFlows({});
+      const res = useDefaultFlows
+        ? await swrFetch(swrScopeKey, 'ipd:review-flows', () => onFetchFlows({}))
+        : await onFetchFlows({});
       setFlows(res);
     } catch (err) {
       setErrorMsg(errorText(err, '加载评审流程失败'));
     } finally {
       setLoading(false);
     }
-  }, [onFetchFlows]);
+  }, [onFetchFlows, swrScopeKey, useDefaultFlows]);
 
   const loadCriteria = useCallback(async () => {
-    setLoading(true);
+    if (!hasCriteriaRef.current) setLoading(true);
     setErrorMsg(null);
     try {
-      const res = await onFetchCriteria({});
+      const res = useDefaultCriteria
+        ? await swrFetch(swrScopeKey, 'ipd:review-criteria', () => onFetchCriteria({}))
+        : await onFetchCriteria({});
       setCriteria(res);
     } catch (err) {
       setErrorMsg(errorText(err, '加载评审要素标准库失败'));
     } finally {
       setLoading(false);
     }
-  }, [onFetchCriteria]);
+  }, [onFetchCriteria, swrScopeKey, useDefaultCriteria]);
 
   useEffect(() => {
-    if (tab === 'flows' && !initialFlows && !flows) void loadFlows();
-    if (tab === 'criteria' && !initialCriteria && !criteria) void loadCriteria();
-  }, [tab, initialFlows, initialCriteria, flows, criteria, loadFlows, loadCriteria]);
+    if (tab === 'flows' && !initialFlows) void loadFlows();
+    if (tab === 'criteria' && !initialCriteria) void loadCriteria();
+  }, [tab, initialFlows, initialCriteria, loadFlows, loadCriteria]);
 
   const allFlows = flows?.items ?? [];
   const filteredFlows = useMemo(() => {

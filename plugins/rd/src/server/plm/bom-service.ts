@@ -133,30 +133,30 @@ export async function searchBoms(
       }
       const whereSql = `WHERE ${clauses.join(' AND ')}`;
 
-      const countRows = await runPgSelect<{ total: number }>(
-        db,
-        `SELECT COUNT(*)::int AS total FROM rd_plm_bom_headers ${whereSql}`,
-        params,
-      );
-      sapTotal = Number(countRows[0]?.total ?? 0);
+      const orderSql = orderByPreference
+        ? `ORDER BY
+             CASE WHEN UPPER(COALESCE(product_type, '')) = 'FERT' THEN 0 ELSE 1 END ASC,
+             CASE WHEN LOWER(COALESCE(bom_version_status, '')) IN ('active', 'released', '1', '01', '') THEN 0 ELSE 1 END ASC,
+             COALESCE(item_count, 0) DESC,
+             material ASC, plant ASC, bom_no ASC`
+        : `ORDER BY material ASC, plant ASC, bom_no ASC`;
 
-      if (globalOffset < sapTotal) {
-        const orderSql = orderByPreference
-          ? `ORDER BY
-               CASE WHEN UPPER(COALESCE(product_type, '')) = 'FERT' THEN 0 ELSE 1 END ASC,
-               CASE WHEN LOWER(COALESCE(bom_version_status, '')) IN ('active', 'released', '1', '01', '') THEN 0 ELSE 1 END ASC,
-               COALESCE(item_count, 0) DESC,
-               material ASC, plant ASC, bom_no ASC`
-          : `ORDER BY material ASC, plant ASC, bom_no ASC`;
-        const headerRows = await runPgSelect(
+      const [countRows, headerRows] = await Promise.all([
+        runPgSelect<{ total: number }>(
+          db,
+          `SELECT COUNT(*)::int AS total FROM rd_plm_bom_headers ${whereSql}`,
+          params,
+        ),
+        runPgSelect(
           db,
           `SELECT * FROM rd_plm_bom_headers ${whereSql}
            ${orderSql}
            LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
           [...params, pageSize, globalOffset],
-        );
-        sapPageItems = headerRows.map(mapBomHeaderToOption);
-      }
+        ),
+      ]);
+      sapTotal = Number(countRows[0]?.total ?? 0);
+      sapPageItems = globalOffset < sapTotal ? headerRows.map(mapBomHeaderToOption) : [];
     } else {
       const headerCol = db.getCollection('rd_plm_bom_headers');
       const rawHeaders = headerCol ? await headerCol.model.findAll() : [];
