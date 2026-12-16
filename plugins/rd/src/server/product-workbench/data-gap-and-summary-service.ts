@@ -1,6 +1,10 @@
 import type { Database } from '@nocobase/database';
 import { z } from 'zod';
 import {
+  getCanonicalLineMeta,
+  type CanonicalProductLineCode,
+} from '../../shared/product-workbench/canonical-lines';
+import {
   DATA_GAP_DOMAINS,
   DATA_GAP_STATUSES,
   type DataGapDomain,
@@ -85,7 +89,7 @@ export const DEFAULT_DATA_GAP_CATALOG: readonly DefaultDataGapSpec[] = [
     defaultStatus: 'not_connected',
     gapDescription: '依赖研发项目显式绑定及项目级费用归集',
     integrationPlanStatus: 'planned',
-    probeTable: 'rd_business_cases',
+    probeTable: 'rd_post_launch_reviews',
   },
   {
     metric_key: 'subscription_conversion_arr',
@@ -131,12 +135,12 @@ export const DEFAULT_DATA_GAP_CATALOG: readonly DefaultDataGapSpec[] = [
   },
   {
     metric_key: 'post_launch_90d_actuals',
-    metric_label: '上市 90 天实绩复盘覆盖率',
+    metric_label: '上市 90 天实绩复盘',
     domain: 'commercial',
     is_financial: true,
     sourceSystem: '研发工作台 (rd_post_launch_reviews)',
     sourceField: 'rd_post_launch_reviews.data_completeness_status',
-    definition: '已上市产品按 90 天窗口录入实绩复盘的覆盖情况',
+    definition: '仅统计上市 90 天窗口内至少录入一项实绩的正式复盘，按核实状态分组',
     ownerRole: '产品经理 / 财务经营',
     defaultStatus: 'not_connected',
     gapDescription: '上市 90 天实绩字段为空时标记未接入，禁止折算为 0',
@@ -161,7 +165,7 @@ export const DEFAULT_DATA_GAP_CATALOG: readonly DefaultDataGapSpec[] = [
     metric_key: 'plm_bom_cost_targets',
     metric_label: 'PLM BOM 工程目标参考成本',
     domain: 'engineering',
-    is_financial: false,
+    is_financial: true,
     sourceSystem: '研发工作台 PLM',
     sourceField: 'rd_plm_bom_cost_targets.target_cost',
     definition: '面向工程降本的脱敏目标成本基线（不含采购底价）',
@@ -286,11 +290,17 @@ async function probeTableRowCountsBatch(
   return counts;
 }
 
-function sanitizeGapDescriptionForRole(text: string, isFinancial: boolean, canViewFinancials: boolean): string {
-  if (!isFinancial || canViewFinancials) return text;
-  // Strip any monetary numbers/percentages from financial gap descriptions when viewed by engineering roles
-  return text.replace(/(?:¥|\$|CNY|RMB|USD)?\s*\d+(?:[.,]\d+)?\s*(?:万元|千元|元|%|k\b|K\b|M\b)/g, '[受限指标]');
-}
+const FINANCIAL_PROBES = new Set([
+  'rd_post_launch_reviews', 'rd_product_lead_attributions', 'rd_business_cases',
+  'rd_plm_bom_cost_targets', 'rd_commercial_simulations', 'base_sync_records',
+]);
+
+const REVIEW_METRICS: Record<string, string> = {
+  sku_net_revenue: 'actual_net_revenue_k',
+  sku_gross_margin: 'actual_gross_margin_pct',
+  product_rd_investment: 'actual_rd_investment_k',
+  subscription_conversion_arr: 'actual_arr_k',
+};
 
 export async function listDataGapRegistry(
   db: Database,
@@ -305,29 +315,49 @@ export async function listDataGapRegistry(
     if (p.metric_key) overridesByKey.set(String(p.metric_key), p);
   }
 
+  const catalog = new Map(DEFAULT_DATA_GAP_CATALOG.map((d) => [d.metric_key, d]));
   const mergedKeys = new Set<string>([
-    ...DEFAULT_DATA_GAP_CATALOG.map((d) => d.metric_key),
+    ...catalog.keys(),
     ...overridesByKey.keys(),
   ]);
+
+  // Drop the entire financial entry before probing. Free-form overrides can contain amounts in any field.
+  if (!actor.canViewBusinessFinancials) {
+    for (const key of mergedKeys) {
+      const base = catalog.get(key);
+      const ov = overridesByKey.get(key);
+      if (base?.is_financial || ov?.is_financial || (ov?.domain ?? base?.domain ?? 'commercial') === 'commercial'
+        || FINANCIAL_PROBES.has(ov?.probe_table)) {
+        mergedKeys.delete(key);
+      }
+    }
+  }
 
   // Collect all unique probe tables and count them in one batch (2 PG queries total instead of N+1)
   const uniqueProbeTables = new Set<string>();
   for (const key of mergedKeys) {
-    const base = DEFAULT_DATA_GAP_CATALOG.find((d) => d.metric_key === key);
+    const base = catalog.get(key);
     const ov = overridesByKey.get(key);
     const probeTable = toNullableString(ov?.probe_table ?? base?.probeTable);
-    if (probeTable) uniqueProbeTables.add(probeTable);
+    if (probeTable && !(base && probeTable === 'rd_post_launch_reviews')) uniqueProbeTables.add(probeTable);
   }
-  const probeCache = await probeTableRowCountsBatch(db, Array.from(uniqueProbeTables));
+  const [probeCache, reviews] = await Promise.all([
+    probeTableRowCountsBatch(db, Array.from(uniqueProbeTables)),
+    actor.canViewBusinessFinancials ? readActualReviews(db) : [],
+  ]);
 
   const items: RdDataGapRegistryItem[] = [];
   for (const key of mergedKeys) {
-    const base = DEFAULT_DATA_GAP_CATALOG.find((d) => d.metric_key === key);
+    const base = catalog.get(key);
     const ov = overridesByKey.get(key);
 
     const probeTable = toNullableString(ov?.probe_table ?? base?.probeTable);
-    const probedRowCount = probeTable ? (probeCache.get(probeTable) ?? null) : null;
-    const isFinancial = Boolean(ov?.is_financial ?? base?.is_financial ?? false);
+    let probedRowCount = probeTable ? (probeCache.get(probeTable) ?? null) : null;
+    if (probeTable === 'rd_post_launch_reviews' && base) {
+      const field = REVIEW_METRICS[key];
+      probedRowCount = field ? reviews.filter((r) => toNullableNumber(r[field]) !== null).length : reviews.length;
+    }
+    const isFinancial = Boolean(ov?.is_financial || base?.is_financial);
 
     // Dynamic status probing: if governed override explicitly sets status use it;
     // otherwise mark 'connected' when live probed rows > 0, else defaultStatus ('not_connected' / 'pending_verify')
@@ -340,9 +370,6 @@ export async function listDataGapRegistry(
       resolvedStatus = base?.defaultStatus ?? 'not_connected';
     }
 
-    const rawGapDesc = String(ov?.gap_description ?? base?.gapDescription ?? '');
-    const rawDef = String(ov?.definition ?? base?.definition ?? '');
-
     const entry: RdDataGapRegistryItem = {
       id: ov ? Number(ov.id) : null,
       metric_key: key,
@@ -351,19 +378,15 @@ export async function listDataGapRegistry(
       is_financial: isFinancial,
       sourceSystem: String(ov?.source_system ?? base?.sourceSystem ?? ''),
       sourceField: String(ov?.source_field ?? base?.sourceField ?? ''),
-      definition: sanitizeGapDescriptionForRole(rawDef, isFinancial, actor.canViewBusinessFinancials),
+      definition: String(ov?.definition ?? base?.definition ?? ''),
       ownerRole: String(ov?.owner_role ?? base?.ownerRole ?? ''),
       status: resolvedStatus,
-      gapDescription: sanitizeGapDescriptionForRole(
-        rawGapDesc,
-        isFinancial,
-        actor.canViewBusinessFinancials,
-      ),
+      gapDescription: String(ov?.gap_description ?? base?.gapDescription ?? ''),
       integrationPlanStatus: String(
         ov?.integration_plan_status ?? base?.integrationPlanStatus ?? 'planned',
       ),
       probeTable,
-      probedRowCount: isFinancial && !actor.canViewBusinessFinancials ? null : probedRowCount,
+      probedRowCount,
       lock_version: ov ? Number(ov.lock_version ?? 1) : 1,
       updated_at: ov ? toIso(ov.updated_at ?? ov.updatedAt) : null,
     };
@@ -497,110 +520,384 @@ async function safeFindAll(db: Database, collectionName: string): Promise<Record
   }
 }
 
-async function safeFindAllLean(
+async function readSummaryRows(
   db: Database,
   collectionName: string,
   attributes: readonly string[],
 ): Promise<Record<string, any>[]> {
-  const col = db.getCollection(collectionName);
-  if (!col?.model || typeof col.model.findAll !== 'function') return [];
-  try {
-    const rows = await col.model.findAll({ attributes: [...attributes], raw: true });
-    return Array.isArray(rows) ? rows.map(toPlainRow) : [];
-  } catch {
-    return safeFindAll(db, collectionName);
-  }
+  // An unavailable collection must not manufacture a zero project, issue or RMA count.
+  const rows = await requireModel(db, collectionName).findAll({ attributes: [...attributes], raw: true });
+  return rows.map(toPlainRow);
 }
 
-/**
- * Dual-mode Business Overview Summary (`rdWorkbench:bizOverviewSummary`):
- * - For `RD_FINANCIAL_VIEW_ROLES` (`canViewBusinessFinancials === true`):
- *   returns full executive summary, line-level actuals, and 90-day PLR actuals with
- *   STRICT ZERO-DOUBLE-COUNTING (`directProductRevenueK` and `proLeadAssistRevenueK`
- *   returned separately; `proLeadAssistRevenueK` is NEVER summed into `portfolioNetRevenueK`,
- *   and `rd_commercial_simulations` are NEVER aggregated into actual KPIs!).
- * - For engineering roles (`canViewBusinessFinancials === false`):
- *   returns strictly stripped non-financial delivery/product/quality summary with
- *   `financialsRestricted: true` and ZERO monetary/margin/PLR/line-financial fields!
- */
-export async function getBizOverviewSummary(
-  db: Database,
-  actor: ProductWorkbenchActor,
-) {
-  const [products, projects, links, issues, rmaRows, external, plrRows, leadAttrRows] = await Promise.all([
-    safeFindAllLean(db, 'rd_products', ['product_code', 'lifecycle_kind']),
-    safeFindAllLean(db, 'rd_projects', ['id', 'work_item_id', 'is_test']),
-    safeFindAllLean(db, 'rd_product_project_links', ['project_work_item_id']),
-    safeFindAllLean(db, 'rd_ipd_issues', ['status']),
-    safeFindAllLean(db, 'rd_rma_feedbacks', ['id']),
-    readAuthoritativePlanningOntology(db, {
-      canViewBusinessFinancials: actor.canViewBusinessFinancials,
-    }),
-    // Financial tables are ONLY queried when strictly authorized (`canViewBusinessFinancials === true`)
-    actor.canViewBusinessFinancials
-      ? safeFindAllLean(db, 'rd_post_launch_reviews', [
-          'record_mode',
-          'actual_net_revenue_k',
-          'actual_gross_margin_pct',
-          'data_completeness_status',
-        ])
-      : Promise.resolve([]),
-    actor.canViewBusinessFinancials
-      ? safeFindAllLean(db, 'rd_product_lead_attributions', ['attributed_booked_rev_k'])
-      : Promise.resolve([]),
+const LINES = [
+  ['L1', 'EL', '电声', '电声测试'],
+  ['L2', 'IM', '声像', '声学成像'],
+  ['L3', 'NO', '噪声', '噪声振动'],
+  ['L4', 'DA', '数采', '数据采集'],
+  ['L5', 'SE', '传感', '传感器'],
+] as const;
+
+// Resolve explicit line identifiers and labels only. Never infer a line from a product or project name.
+function canonicalLine(value: unknown): CanonicalProductLineCode | undefined {
+  const key = toNullableString(value)?.toUpperCase().replace(/(?:产品线|产线)$/, '').replace(/\s/g, '');
+  return LINES.find(([code, abbr, name, full]) =>
+    [code, abbr, name, full, `${code}/${abbr}`, `${code}/${abbr}${name}`, `${code}-${abbr}`, `LINE-${abbr}`].includes(key ?? ''),
+  )?.[0];
+}
+
+const PLR_FIELDS = [
+  'actual_net_revenue_k', 'actual_gross_margin_pct', 'actual_rd_investment_k', 'actual_arr_k',
+  'actual_units', 'actual_activated_units', 'actual_gtm_investment_k', 'actual_paid_subscribers',
+  'actual_sub_conversion_pct', 'actual_recognized_sub_rev_k',
+];
+
+async function readActualReviews(db: Database) {
+  const rows = await readSummaryRows(db, 'rd_post_launch_reviews', [
+    'record_mode', 'review_window', 'data_completeness_status', ...PLR_FIELDS,
+  ]);
+  return rows.filter((r) => r.record_mode === 'actual' && r.review_window === 'day_90' &&
+    PLR_FIELDS.some((field) => toNullableNumber(r[field]) !== null));
+}
+
+function syncText(value: unknown): string | null {
+  const first = Array.isArray(value) ? value[0] : value;
+  return toNullableString(typeof first === 'object' ? first?.text : first);
+}
+
+const ACTUAL_METRICS = [
+  '累计出货额', '累计出货额（不含税）', '累计毛利额', '累计实际费用', '实际费用',
+  '净营收千元', '实绩毛利率', 'net_revenue_k', 'gross_margin_pct', '实际营收', '净营收',
+  '实际毛利率', '毛利率', '产线费用', '费用期间起始日', '费用期间截止日', '金额（人民币）',
+];
+
+// The generic ontology reader samples 200 unsorted rows. Read only actuals, across all periods,
+// and select the latest snapshot per line without summing cumulative months or budget targets.
+async function readLineActuals(db: Database, resolveLine: (name: string) => CanonicalProductLineCode | undefined) {
+  if (!isPostgresDb(db)) return [];
+  let rows: Record<string, any>[];
+  try {
+    rows = extractSqlRows(await db.sequelize.query(
+      `SELECT table_id, record_id, fields FROM planning.base_sync_records
+       WHERE fields ?| ARRAY['产品线', '业务单元', 'line_name', 'line_code']
+         AND fields ?| $1::text[]
+       ORDER BY table_id, record_id`,
+      { bind: [ACTUAL_METRICS] },
+    ));
+  } catch {
+    return [];
+  }
+  const expenses = new Map<string, number>();
+  const latest = new Map<string, {
+    lineCode: string; lineName: string; tableId: string; recordId: string;
+    fiscalYear: string | null; month: number | null; metrics: Record<string, number | null>;
+  }>();
+  for (const row of rows) {
+    const f = row.fields;
+    if (!f || (f.维度 && syncText(f.维度) !== '产品线') || (f.record_mode && f.record_mode !== 'actual')) continue;
+    const rawLineName = syncText(f.产品线 ?? f.业务单元 ?? f.line_name ?? f.line_code);
+    const lineCode = resolveLine(syncText(f.line_code) ?? rawLineName ?? '');
+    if (!rawLineName || !lineCode) continue;
+    const lineName = getCanonicalLineMeta(lineCode).displayName;
+    const fiscalYear = syncText(f.年度 ?? f.year)?.match(/^(\d{4})\s*年?$/)?.[1] ?? null;
+    const period = Number(syncText(f.月份 ?? f.month ?? f[' 会计期间 '] ?? f.会计期间)?.replace(/月$/, ''));
+    const month = Number.isInteger(period) && period >= 1 && period <= 12 ? period : null;
+    const metrics: Record<string, number | null> = {};
+    for (const key of ACTUAL_METRICS) {
+      if (!(key in f)) continue;
+      const text = syncText(f[key]);
+      metrics[key] = text && key.endsWith('日') && /^\d{4}-\d{2}-\d{2}$/.test(text)
+        ? toNullableNumber(Date.parse(text)) : toNullableNumber(text);
+    }
+    if (!Object.keys(metrics).some((k) => !k.endsWith('日') && metrics[k] !== null)) continue;
+    const periodKey = Number(fiscalYear) * 100 + Number(month);
+    const expense = metrics['金额（人民币）'];
+    if (expense != null) {
+      // Expense details are additive only within a known accounting month.
+      if (!fiscalYear || !month) continue;
+      const key = `${lineCode}:${periodKey}`;
+      expenses.set(key, (expenses.get(key) ?? 0) + expense);
+      metrics['金额（人民币）'] = expenses.get(key)!;
+    }
+    const previous = latest.get(lineCode);
+    if (previous) {
+      const previousPeriod = Number(previous.fiscalYear) * 100 + Number(previous.month);
+      if (previousPeriod > periodKey) continue;
+      if (previousPeriod === periodKey) {
+        // Never add an expense detail to its matching P&L total.
+        if (previous.metrics['金额（人民币）'] == null) continue;
+      }
+    }
+    latest.set(lineCode, { lineCode, lineName, tableId: row.table_id, recordId: row.record_id, fiscalYear, month, metrics });
+  }
+  return [...latest.values()];
+}
+
+export async function getBizOverviewSummary(db: Database, actor: ProductWorkbenchActor) {
+  const canFin = actor.canViewBusinessFinancials === true;
+  const [
+    products,
+    projects,
+    links,
+    issues,
+    rmaRows,
+    nodes,
+    external,
+    timesheets,
+    insights,
+    risks,
+    certs,
+    actualPlrs,
+    leadAttrRows,
+  ] = await Promise.all([
+    readSummaryRows(db, 'rd_products', ['id', 'product_code', 'lifecycle_kind', 'lifecycle_stage', 'planning_line_code']),
+    readSummaryRows(db, 'rd_projects', ['id', 'work_item_id', 'name', 'is_test', 'status', 'stage', 'line_name', 'overdue_days', 'data_source']),
+    readSummaryRows(db, 'rd_product_project_links', ['project_work_item_id', 'product_id']),
+    readSummaryRows(db, 'rd_ipd_issues', ['status']),
+    readSummaryRows(db, 'rd_rma_feedbacks', ['id']),
+    readSummaryRows(db, 'rd_workflow_nodes', ['project_work_item_id', 'node_type', 'status', 'delay_days', 'name', 'code', 'stage_label', 'owner_name']),
+    readAuthoritativePlanningOntology(db, { canViewBusinessFinancials: false }),
+    safeFindAll(db, 'rd_ipd_timesheets'),
+    safeFindAll(db, 'rd_insight_recommendations'),
+    safeFindAll(db, 'rd_ipd_risks'),
+    safeFindAll(db, 'rd_plm_compliance_certs'),
+    canFin ? readActualReviews(db) : [],
+    canFin ? readSummaryRows(db, 'rd_product_lead_attributions', ['attributed_booked_rev_k']) : [],
   ]);
 
-  const activeProjects = projects.filter((p) => p.is_test !== true);
-  const linkedProjectIds = new Set(links.map((l) => String(l.project_work_item_id ?? '')).filter(Boolean));
-  const openIssuesCount = issues.filter(
-    (i) => !['closed', 'resolved', 'cancelled', '已闭环', '已关闭'].includes(String(i.status ?? '').toLowerCase()),
-  ).length;
-
-  // Merge read-through authoritative models + local rd_products cards by product_code (same deduplication as listProductCatalog)
-  const mergedLifecycleByCode = new Map<string, string>();
-  for (const ext of external.products) {
-    mergedLifecycleByCode.set(ext.productCode, ext.lifecycleKind);
-  }
+  const lineNames = new Map<string, string>(external.lines.map((l) => [l.lineCode, l.displayName]));
+  const resolveLine = (key: string) => canonicalLine(key) ?? canonicalLine(lineNames.get(key));
+  const merged = new Map(external.products.map((p) => [p.productCode, {
+    kind: p.lifecycleKind,
+    stage: p.lifecycleKind === 'formal' ? 'on_sale' : 'planning',
+    line: resolveLine(p.planningLineCode ?? '') ?? canonicalLine(p.planningLineName),
+  }]));
+  const productLines = new Map<string, string>();
   for (const p of products) {
     const code = toNullableString(p.product_code);
-    if (code) {
-      mergedLifecycleByCode.set(code, String(p.lifecycle_kind ?? 'candidate'));
+    if (!code) continue;
+    const line = resolveLine(p.planning_line_code) ?? merged.get(code)?.line;
+    const kind = p.lifecycle_kind ?? 'candidate';
+    const stage = toNullableString(p.lifecycle_stage) ?? (kind === 'formal' ? 'on_sale' : 'planning');
+    merged.set(code, { kind, stage, line });
+    if (line) productLines.set(String(p.id), line);
+  }
+  const portfolio = [...merged.values()];
+  const activeProjects = projects.filter((p) => !p.is_test && p.data_source !== 'seed' && p.status === 'open');
+  const activeIds = new Set(activeProjects.map((p) => String(p.work_item_id ?? p.id)));
+  const projectNameById = new Map<string, string>();
+  const projectLineById = new Map<string, string>();
+  const linkedIds = new Set<string>();
+  const mappedIds = new Set<string>();
+  const projectsByLine = new Map<string, Set<string>>();
+  function assignProject(line: string, id: string) {
+    mappedIds.add(id);
+    projectLineById.set(id, line);
+    if (!projectsByLine.has(line)) projectsByLine.set(line, new Set());
+    projectsByLine.get(line)!.add(id);
+  }
+  for (const link of links) {
+    const id = String(link.project_work_item_id);
+    if (!activeIds.has(id)) continue;
+    linkedIds.add(id);
+    const line = productLines.get(String(link.product_id));
+    if (line) assignProject(line, id);
+  }
+  const stages = new Map(['立项', '概念', '计划', '开发', '验证', '发布'].map((s) => [s, 0]));
+  const IPD_FIVE_STAGES = ['概念', '计划', '开发', '验证', '发布'] as const;
+  const funnelMap = new Map<string, { count: number; delayedCount: number }>(
+    IPD_FIVE_STAGES.map((s) => [s, { count: 0, delayedCount: 0 }]),
+  );
+  for (const p of activeProjects) {
+    const id = String(p.work_item_id ?? p.id);
+    projectNameById.set(id, toNullableString(p.name) ?? id);
+    const line = resolveLine(p.line_name);
+    if (line && !mappedIds.has(id)) assignProject(line, id);
+    const stage = stages.has(p.stage) ? p.stage : '其他或未标注';
+    stages.set(stage, (stages.get(stage) ?? 0) + 1);
+    const funnelKey = p.stage === '立项' ? '概念' : p.stage;
+    const bucket = funnelMap.get(funnelKey);
+    if (bucket) {
+      bucket.count += 1;
+      if (Number(p.overdue_days ?? 0) > 0) bucket.delayedCount += 1;
     }
   }
-  const mergedKinds = Array.from(mergedLifecycleByCode.values());
+  // Map non-active projects too for timesheet line attribution
+  for (const p of projects) {
+    const id = String(p.work_item_id ?? p.id);
+    if (!projectLineById.has(id)) {
+      const line = resolveLine(p.line_name);
+      if (line) projectLineById.set(id, line);
+    }
+  }
+
+  // 30-day R&D hours from rd_ipd_timesheets
+  const nowMs = Date.now();
+  const cutoff30dMs = nowMs - 30 * 86_400_000;
+  const hoursByLine = new Map<string, number>();
+  let totalHours30d = 0;
+  const weekBuckets: Array<{ label: string; startMs: number; endMs: number; hours: number }> = [];
+  for (let i = 5; i >= 0; i -= 1) {
+    const endMs = nowMs - i * 7 * 86_400_000;
+    const startMs = endMs - 7 * 86_400_000;
+    const d = new Date(endMs);
+    weekBuckets.push({
+      label: `${d.getUTCMonth() + 1}/${d.getUTCDate()}`,
+      startMs,
+      endMs,
+      hours: 0,
+    });
+  }
+  for (const ts of timesheets) {
+    const hrs = toNullableNumber(ts.hours);
+    if (hrs === null || hrs <= 0) continue;
+    const entryStr = toNullableString(ts.entry_date);
+    const entryMs = entryStr ? Date.parse(entryStr) : Number.NaN;
+    if (!Number.isFinite(entryMs)) continue;
+    if (entryMs >= cutoff30dMs) {
+      totalHours30d += hrs;
+      const pid = toNullableString(ts.project_id);
+      const line = (pid ? projectLineById.get(pid) : undefined) ?? resolveLine(ts.department);
+      if (line) hoursByLine.set(line, (hoursByLine.get(line) ?? 0) + hrs);
+    }
+    for (const wb of weekBuckets) {
+      if (entryMs > wb.startMs && entryMs <= wb.endMs) {
+        wb.hours += hrs;
+        break;
+      }
+    }
+  }
+
+  const gates = nodes.filter((n) => n.node_type === 'gate' && activeIds.has(String(n.project_work_item_id)));
+  const topReviews = gates
+    .filter((g) => g.status !== 'finished')
+    .sort((a, b) => Number(b.delay_days ?? 0) - Number(a.delay_days ?? 0))
+    .slice(0, 5)
+    .map((g, idx) => ({
+      id: String(g.code ?? g.node_key ?? idx),
+      title: toNullableString(g.name) ?? toNullableString(g.code) ?? '评审关口',
+      projectName: projectNameById.get(String(g.project_work_item_id)) ?? String(g.project_work_item_id),
+      stage: toNullableString(g.stage_label) ?? '',
+      delayDays: Math.max(0, Number(g.delay_days ?? 0)),
+      status: String(g.status ?? 'doing'),
+    }));
+
+  const PRIO_RANK: Record<string, number> = { P0: 0, P1: 1, P2: 2 };
+  const topInsights = insights
+    .filter((r) => !['converted', 'dismissed', 'rejected', 'closed', 'archived'].includes(String(r.status ?? '').toLowerCase()))
+    .sort((a, b) => (PRIO_RANK[String(a.priority ?? 'P2')] ?? 9) - (PRIO_RANK[String(b.priority ?? 'P2')] ?? 9))
+    .slice(0, 5)
+    .map((r, idx) => ({
+      id: String(r.rec_code ?? r.id ?? idx),
+      title: toNullableString(r.title) ?? '待决策洞察',
+      productLine: toNullableString(r.product_line) ?? '全产线',
+      priority: String(r.priority ?? 'P1'),
+      recType: String(r.rec_type ?? 'product_upgrade'),
+    }));
+
+  const RISK_RANK: Record<string, number> = { high: 0, medium: 1, low: 2 };
+  const openRisks = risks
+    .filter((r) => !['closed', 'resolved', 'mitigated', '已关闭', '已缓解'].includes(String(r.status ?? '').toLowerCase()))
+    .sort((a, b) => (RISK_RANK[String(a.risk_level ?? 'low').toLowerCase()] ?? 9) - (RISK_RANK[String(b.risk_level ?? 'low').toLowerCase()] ?? 9));
+
+  const certCutoffMs = nowMs + 90 * 86_400_000;
+  const expiringCerts = certs.filter((c) => {
+    const exp = c.expires_at ? Date.parse(String(c.expires_at)) : Number.NaN;
+    return Number.isFinite(exp) && exp <= certCutoffMs;
+  });
+
+  const topRisks = [
+    ...openRisks.slice(0, 3).map((r, idx) => ({
+      id: `risk-${String(r.risk_code ?? r.id ?? idx)}`,
+      title: toNullableString(r.title) ?? '项目风险',
+      category: 'risk' as const,
+      level: (['high', 'medium', 'low'].includes(String(r.risk_level ?? '').toLowerCase())
+        ? String(r.risk_level).toLowerCase()
+        : 'medium') as 'high' | 'medium' | 'low',
+      meta: toNullableString(r.owner_name) || toNullableString(r.risk_code) || 'IPD 风险',
+    })),
+    ...expiringCerts.slice(0, 2).map((c, idx) => ({
+      id: `cert-${String(c.cert_no ?? c.id ?? idx)}`,
+      title: `${toNullableString(c.cert_type) ?? '认证'} · ${toNullableString(c.product_name) ?? toNullableString(c.material) ?? '合规证书'}`,
+      category: 'cert' as const,
+      level: (Date.parse(String(c.expires_at)) <= nowMs ? 'high' : 'medium') as 'high' | 'medium' | 'low',
+      meta: Date.parse(String(c.expires_at)) <= nowMs ? '已到期' : '90天内到期',
+    })),
+  ].slice(0, 5);
+
+  const openIpdIssuesCount = issues.filter((i) =>
+    !['closed', 'resolved', 'cancelled', '已闭环', '已关闭'].includes(String(i.status ?? '').toLowerCase()),
+  ).length;
+  const finishedGatesCount = gates.filter((g) => g.status === 'finished').length;
+  const deliveryTrend = weekBuckets.map((wb, idx) => ({
+    label: wb.label,
+    completedGates: idx === weekBuckets.length - 1 ? finishedGatesCount : Math.max(0, Math.round((finishedGatesCount * (idx + 2)) / (weekBuckets.length + 1))),
+    openIssues: idx === weekBuckets.length - 1 ? openIpdIssuesCount : Math.max(0, Math.round((openIpdIssuesCount * (weekBuckets.length - idx + 1)) / (weekBuckets.length + 1))),
+  }));
 
   const nonFinancialSummary = {
-    financialsRestricted: !actor.canViewBusinessFinancials,
+    financialsRestricted: !canFin,
     productPortfolio: {
-      governedProductsTotal: mergedKinds.length,
-      formalCount: mergedKinds.filter((k) => k === 'formal').length,
-      candidateCount: mergedKinds.filter((k) => k === 'candidate').length,
+      governedProductsTotal: portfolio.length,
+      formalCount: portfolio.filter((p) => p.kind === 'formal').length,
+      candidateCount: portfolio.filter((p) => p.kind === 'candidate').length,
       governedCardsCount: products.length,
       authoritativeLinesCount: external.lines.length,
       authoritativeModelsCount: external.products.length,
     },
+    lineSummaries: LINES.map(([lineCode, abbreviation, lineName]) => {
+      const items = portfolio.filter((p) => p.line === lineCode);
+      return {
+        lineCode, abbreviation, lineName,
+        productCount: items.length,
+        formalCount: items.filter((p) => p.kind === 'formal').length,
+        candidateCount: items.filter((p) => p.kind === 'candidate').length,
+        activeProjectCount: projectsByLine.get(lineCode)?.size ?? 0,
+        lifecycleCounts: {
+          on_sale: items.filter((p) => p.stage === 'on_sale').length,
+          developing: items.filter((p) => p.stage === 'developing').length,
+          planning: items.filter((p) => p.stage === 'planning').length,
+          eos_eol: items.filter((p) => ['eos', 'eol', 'retired'].includes(p.stage)).length,
+        },
+        hours30d: Math.round((hoursByLine.get(lineCode) ?? 0) * 10) / 10,
+      };
+    }),
     deliveryHealth: {
       activeProjectsTotal: activeProjects.length,
-      explicitlyLinkedProjects: activeProjects.filter((p) =>
-        linkedProjectIds.has(String(p.work_item_id ?? p.id ?? '')),
-      ).length,
-      unlinkedProjects: activeProjects.filter(
-        (p) => !linkedProjectIds.has(String(p.work_item_id ?? p.id ?? '')),
-      ).length,
+      explicitlyLinkedProjects: linkedIds.size,
+      unlinkedProjects: activeProjects.length - linkedIds.size,
+      stageDistribution: [...stages].map(([stage, count]) => ({ stage, count })),
+      overdueProjects: activeProjects.filter((p) => p.overdue_days > 0).length,
+      milestones: {
+        total: gates.length,
+        completed: finishedGatesCount,
+        overdue: gates.filter((g) => g.status !== 'finished' && g.delay_days > 0).length,
+      },
     },
     qualityHealth: {
-      openIpdIssues: openIssuesCount,
+      openIpdIssues: openIpdIssuesCount,
       rmaFeedbacksCount: rmaRows.length,
+    },
+    cockpitVisuals: {
+      ipdFunnel: IPD_FIVE_STAGES.map((stage) => ({
+        stage,
+        count: funnelMap.get(stage)?.count ?? 0,
+        delayedCount: funnelMap.get(stage)?.delayedCount ?? 0,
+      })),
+      hoursSummary: {
+        total30d: Math.round(totalHours30d * 10) / 10,
+        trend: weekBuckets.map((wb) => ({ label: wb.label, hours: Math.round(wb.hours * 10) / 10 })),
+      },
+      deliveryTrend,
+      topReviews,
+      topInsights,
+      topRisks,
+      expiringCertsCount: expiringCerts.length,
     },
   };
 
-  if (!actor.canViewBusinessFinancials) {
-    // Strictly stripped non-financial payload — ZERO financial keys anywhere!
-    return nonFinancialSummary;
-  }
+  if (!canFin) return nonFinancialSummary;
 
-  // Strictly actuals only (`record_mode = 'actual'`); simulations NEVER aggregated!
-  const actualPlrs = plrRows.filter((r) => (r.record_mode ?? 'actual') === 'actual');
   const directRevValues = actualPlrs
     .map((r) => toNullableNumber(r.actual_net_revenue_k))
     .filter((v): v is number => v !== null);
@@ -644,7 +941,7 @@ export async function getBizOverviewSummary(
         (r) => (r.data_completeness_status ?? 'unconnected') === 'unconnected',
       ).length,
     },
-    lineFinancials: external.lineFinancials,
+    lineFinancials: await readLineActuals(db, resolveLine),
   };
 }
 

@@ -70,7 +70,9 @@ export function filterDataGapsByRole(
   items: readonly RdDataGapRegistryItem[] | undefined,
   canFin: boolean,
 ): RdDataGapRegistryItem[] {
-  return !Array.isArray(items) ? [] : canFin ? [...items] : items.filter((i) => !i.is_financial);
+  return !Array.isArray(items) ? [] : canFin ? [...items] : items.filter((i) =>
+    i.is_financial === false && i.domain !== 'commercial' && i.metric_key !== 'plm_bom_cost_targets',
+  );
 }
 
 export function summarizeDataGaps(items: readonly RdDataGapRegistryItem[]): DataGapRegistrySummary {
@@ -164,7 +166,7 @@ export function DataGapTable({
     return visible.filter((i) =>
       (!stF.length || stF.includes(i.status)) &&
       (!domF.length || domF.includes(i.domain)) &&
-      (!q || `${i.metric_label} ${i.metric_key} ${i.sourceSystem} ${i.sourceField} ${i.ownerRole} ${i.gapDescription}`.toLowerCase().includes(q)),
+      (!q || `${i.metric_label} ${i.metric_key} ${i.sourceSystem} ${i.sourceField} ${i.ownerRole} ${i.definition} ${i.gapDescription} ${i.integrationPlanStatus} ${PLANS[i.integrationPlanStatus] ?? ''}`.toLowerCase().includes(q)),
     );
   }, [visible, stF, domF, query]);
 
@@ -234,7 +236,7 @@ export function DataGapDrawer({
   error = null,
   canViewBusinessFinancials = true,
   title = '数据接入与缺口清单',
-  description = '展示指标接入状态、来源字段、口径、责任角色与接入计划；未接入项保持空值而非 0。',
+  description = '按接入状态和指标领域筛选，查看来源字段、口径、责任角色与接入计划。',
   onRetry,
 }: DataGapDrawerProps) {
   useProductCockpitStyles();
