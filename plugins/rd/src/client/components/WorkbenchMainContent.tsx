@@ -43,6 +43,7 @@ const RequirementsView = deferPanel(() => import('../ipd-ops/ipdWave2bBundle').t
 const RisksView = deferPanel(() => import('../ipd-ops/ipdWave2bBundle').then(m => m.RisksView));
 const ScheduleView = deferPanel(() => import('../ipd-ops/ipdWave2bBundle').then(m => m.ScheduleView));
 const ReviewsView = deferPanel(() => import('../ipd-ops/ipdWave2bBundle').then(m => m.ReviewsView));
+const TestMgmtView = deferPanel(() => import('../test-mgmt/testMgmtBundle').then(m => m.TestMgmtView));
 const WorkboxView = deferPanel(() => import('../workbox/index').then(m => m.WorkboxView));
 const PlanningDomainContainer = deferPanel(() => import('./PlanningDomainContainer').then(m => m.PlanningDomainContainer));
 const ProductTreeView = deferPanel(() => import('./ProductTreeView').then(m => m.ProductTreeView));
@@ -62,6 +63,7 @@ export const mainPanels = {
   requirements: RequirementsView,
   risks: RisksView,
   issues: UnifiedIssuesView,
+  tests: TestMgmtView,
   timesheet: TimesheetView,
   schedule: ScheduleView,
   reviews: ReviewsView,
@@ -465,6 +467,26 @@ function renderPanel(props: WorkbenchMainContentProps) {
         readOnly={props.canWrite === false}
         projectId={ipdOpsProjectId || undefined}
         projectOptions={ipdOpsProjectOptions}
+      />
+    );
+  }
+
+  if (nav === 'tests') {
+    return (
+      <TestMgmtView
+        apiClient={apiClient}
+        canWrite={props.canWrite !== false}
+        projectId={ipdOpsProjectId || undefined}
+        projectOptions={ipdOpsProjectOptions}
+        initialTab={props.routeQuery?.tab as 'plans' | 'cases' | 'report' | undefined}
+        initialPlanId={props.routeQuery?.planId}
+        onOpenProjectReview={props.onOpenProjectReview}
+        onNavigateToIssues={(pid) =>
+          props.onNavigatePath?.(
+            pid ? `/rd/ipd/issues?projectId=${encodeURIComponent(pid)}` : '/rd/ipd/issues',
+          )
+        }
+        onToast={props.onToast}
       />
     );
   }

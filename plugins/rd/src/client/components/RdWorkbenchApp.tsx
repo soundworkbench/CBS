@@ -316,7 +316,7 @@ function RdWorkbenchView({
   useEffect(() => {
     if (routeQuery.projectId) {
       setProjectId(routeQuery.projectId);
-      if (nav === 'tasks' || nav === 'issues') setIpdOpsProjectId(routeQuery.projectId);
+      if (nav === 'tasks' || nav === 'issues' || nav === 'tests') setIpdOpsProjectId(routeQuery.projectId);
     }
     if (nav === 'projects' && routeQuery.node) setSelectedFlowNodeKey(routeQuery.node);
   }, [nav, routeQuery]);

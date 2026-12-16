@@ -22,6 +22,7 @@ export type NavKey =
   | 'requirements'
   | 'risks'
   | 'issues'
+  | 'tests'
   | 'timesheet'
   | 'schedule'
   | 'reviews'

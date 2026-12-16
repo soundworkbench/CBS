@@ -27,6 +27,7 @@ import {
   PRODUCT_WORKBENCH_COLLECTION_NAMES,
   RD_WORKBENCH_COLLECTIONS,
   READONLY_REST_COLLECTION_NAMES,
+  TEST_MGMT_COLLECTION_NAMES,
   V2272_COLLECTION_NAMES,
 } from './collections';
 import { getCbbShelf } from './cbb-shelf-service';
@@ -95,6 +96,11 @@ import {
   MCP_TOKEN_ACTION_NAMES,
 } from './mcp';
 import {
+  createTestMgmtActions,
+  TEST_MGMT_ACTION_NAMES,
+} from './test-mgmt/actions';
+import { ensureTestMgmtTables } from './test-mgmt/ddl';
+import {
   buildSnapshotFromDb,
   buildZeroPiiHubSummary,
   claimPendingRefreshJobs,
@@ -111,7 +117,8 @@ const BASE_COLLECTIONS = RD_WORKBENCH_COLLECTIONS.filter(
   ({ name }) =>
     !V2272_COLLECTION_NAMES.includes(name) &&
     !IPD_OPS_WAVE2A_COLLECTION_NAMES.includes(name) &&
-    !(PRODUCT_WORKBENCH_COLLECTION_NAMES as readonly string[]).includes(name),
+    !(PRODUCT_WORKBENCH_COLLECTION_NAMES as readonly string[]).includes(name) &&
+    !(TEST_MGMT_COLLECTION_NAMES as readonly string[]).includes(name),
 );
 
 const LOGGED_IN_ACTIONS = [
@@ -159,6 +166,8 @@ const LOGGED_IN_ACTIONS = [
   ...PRODUCT_WORKBENCH_ACTION_NAMES,
   // Personal MCP Self-Service & Team Governance (7 loggedIn browser actions; ZERO public key actions)
   ...MCP_LOGGED_IN_ACTION_NAMES,
+  // Native Test Management (15 actions; ZERO public actions, ZERO hard-delete actions)
+  ...TEST_MGMT_ACTION_NAMES,
 ];
 
 const TOKEN_OR_ROLE_ACTIONS = [
@@ -211,6 +220,7 @@ export class PluginRdWorkbenchServer extends Plugin {
         await ensurePartSelectorSchema(this.db);
         await ensureProductWorkbenchTables(this.db, this.app.log);
         await ensureMcpTables(this.db, this.app.log);
+        await ensureTestMgmtTables(this.db, this.app.log);
       }
       await applyIpdAdditiveSchemaMigration(this.db);
       await applyDrawingPkgAdditiveSchemaMigration(this.db);
@@ -585,6 +595,7 @@ export class PluginRdWorkbenchServer extends Plugin {
         ...createV2272Actions(this.db),
         ...createProductWorkbenchActions(this.db),
         ...createMcpActions(this.db, { readCache: this.readCache }),
+        ...createTestMgmtActions(this.db),
 
         // ---- Strictly Zero-PII Hub Summary ----
         hubSummary: async (ctx, next) => {

@@ -23,7 +23,23 @@ import {
   PMO_PREREVIEW_CRITERIA,
   PMO_PREREVIEW_DELIVERABLES,
 } from '../ipd/pmo-prereview-seed';
+import {
+  buildReviewFlowTestReadiness,
+  type ReviewFlowTestReadiness,
+  type ReviewLinkedTestPlanSummary,
+} from '../test-mgmt/hooks';
 import { toPlain } from './errors';
+
+export type { ReviewFlowTestReadiness, ReviewLinkedTestPlanSummary };
+
+export interface IpdReviewFlowRecordWithTestReadiness extends IpdReviewFlowRecord {
+  testReadiness: ReviewFlowTestReadiness;
+}
+
+export interface IpdReviewFlowsWithTestReadinessResponse
+  extends Omit<IpdReviewFlowsListResponse, 'items'> {
+  items: IpdReviewFlowRecordWithTestReadiness[];
+}
 
 const GATE_STATUSES: readonly IpdReviewGateStatus[] = [
   'not_started',
@@ -145,17 +161,43 @@ function isGateNode(row: Record<string, any>): boolean {
 export async function listIpdReviewFlows(
   db: Database,
   filter: IpdReviewFlowsListFilter = {},
-): Promise<IpdReviewFlowsListResponse> {
+): Promise<IpdReviewFlowsWithTestReadinessResponse> {
   const projectFilter = (filter.projectId ?? '').trim();
   const projectNodeWhere = projectFilter ? { project_work_item_id: projectFilter } : undefined;
-  const [nodeRows, projectRows, deliverableRows, checklistRows, approvalCardRows] =
-    await Promise.all([
-      readRowsSafe(db, 'rd_workflow_nodes', projectNodeWhere),
-      readRowsSafe(db, 'rd_projects'),
-      readRowsSafe(db, 'rd_node_deliverables', projectNodeWhere),
-      readRowsSafe(db, 'rd_prereview_checklists', projectNodeWhere),
-      readRowsSafe(db, 'rd_feishu_approval_cards'),
-    ]);
+  const projectPlanWhere = projectFilter ? { project_id: projectFilter } : undefined;
+  const [
+    nodeRows,
+    projectRows,
+    deliverableRows,
+    checklistRows,
+    approvalCardRows,
+    testPlanRows,
+    testPlanRunRows,
+    issueRows,
+  ] = await Promise.all([
+    readRowsSafe(db, 'rd_workflow_nodes', projectNodeWhere),
+    readRowsSafe(db, 'rd_projects'),
+    readRowsSafe(db, 'rd_node_deliverables', projectNodeWhere),
+    readRowsSafe(db, 'rd_prereview_checklists', projectNodeWhere),
+    readRowsSafe(db, 'rd_feishu_approval_cards'),
+    readRowsSafe(db, 'rd_test_plans', projectPlanWhere),
+    readRowsSafe(db, 'rd_test_plan_runs'),
+    readRowsSafe(db, 'rd_ipd_issues'),
+  ]);
+
+  const runsByPlanId = new Map<number, Array<Record<string, any>>>();
+  for (const run of testPlanRunRows) {
+    const pid = Number(run.plan_id ?? 0);
+    if (!pid) continue;
+    const list = runsByPlanId.get(pid) ?? [];
+    list.push(run);
+    runsByPlanId.set(pid, list);
+  }
+  const issuesById = new Map<number, Record<string, any>>();
+  for (const iss of issueRows) {
+    const iid = Number(iss.id ?? 0);
+    if (iid) issuesById.set(iid, iss);
+  }
 
   const projectById = new Map<string, Record<string, any>>();
   for (const p of projectRows) {
@@ -191,7 +233,7 @@ export async function listIpdReviewFlows(
     approvalCardByTarget.set(targetId, card);
   }
 
-  const allFlows: IpdReviewFlowRecord[] = [];
+  const allFlows: IpdReviewFlowRecordWithTestReadiness[] = [];
   for (const node of nodeRows) {
     if (!isGateNode(node)) continue;
     const projectId = String(node.project_work_item_id ?? '').trim();
@@ -314,6 +356,15 @@ export async function listIpdReviewFlows(
         decidedAt: card?.decided_at ? String(card.decided_at) : null,
         decidedByName: card?.decided_by_name ? String(card.decided_by_name) : null,
       },
+      testReadiness: buildReviewFlowTestReadiness({
+        projectId,
+        nodeKey,
+        nodeCode,
+        stage,
+        testPlans: testPlanRows,
+        runsByPlanId,
+        issuesById,
+      }),
     });
   }
 

@@ -154,6 +154,7 @@ export function DomainPage(props: DomainPageProps) {
     nav === 'requirements' ||
     nav === 'risks' ||
     nav === 'issues' ||
+    nav === 'tests' ||
     nav === 'timesheet' ||
     nav === 'schedule' ||
     nav === 'reviews'
