@@ -14,6 +14,7 @@ export const READONLY_ROLE_NAMES: ReadonlySet<string> = new Set([
 ]);
 
 export interface WorkbenchActor {
+  sourceChannel?: 'workbench' | 'mcp';
   userId: string | null;
   name: string;
 }
@@ -386,7 +387,7 @@ export function getActorFromContext(ctx: ActionContext): WorkbenchActor {
     (typeof user.username === 'string' && user.username.trim()) ||
     (typeof user.email === 'string' && user.email.trim()) ||
     (userId ? `用户#${userId}` : '研发工程师');
-  return { userId, name };
+  return { userId, name, ...(ctx.state.sourceChannel === 'mcp' && { sourceChannel: 'mcp' as const }) };
 }
 
 export function sendError(

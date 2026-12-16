@@ -1,3 +1,4 @@
+import { echoFields } from '../meegle-writeback/schema';
 import { defineCollection } from '@nocobase/database';
 export {
   rdIpdRequirementsCollection,
@@ -225,6 +226,7 @@ export const rdIpdTasksCollection = defineCollection({
       interface: 'datetime',
       uiSchema: { type: 'string', title: '最近同步时间', 'x-component': 'DatePicker' },
     },
+    ...echoFields(),
     {
       type: 'jsonb',
       name: 'local_edited_fields',

@@ -1,3 +1,4 @@
+import { consumeEcho, taskObservation } from '../meegle-writeback/echo';
 import type { Database } from '@nocobase/database';
 import {
   MAX_MEEGLE_WORK_ITEMS_PER_STREAM,
@@ -405,7 +406,24 @@ export async function syncMeegleWorkItemsToDb(
         );
       }
       const taskModel = taskCol.model;
+      const deferredParents = new Set<string>();
+      if (db.sequelize?.getDialect?.() === 'postgres') {
+        const ids = payload.tasks.map(t => t.externalWorkItemId);
+        // Only serialize affected targets, not every native WBS row in the workspace.
+        await db.sequelize.query(`SELECT id FROM rd_ipd_tasks WHERE source_system='meegle'
+          AND (external_work_item_id=ANY($1::text[]) OR external_parent_work_item_id=ANY($1::text[]))
+          ORDER BY id FOR UPDATE`, { ...txOpts, bind: [ids] });
+        if (payload.tasks.some(t => t.externalItemType === '12')) {
+          // A remote create may be observed before its ACK binds the original local child.
+          const [inFlight] = await db.sequelize.query(`SELECT parent_external_id FROM rd_meegle_writeback_outbox
+            WHERE operation='create_subtask' AND status='claimed'`, txOpts);
+          for (const job of inFlight) deferredParents.add(job.parent_external_id);
+        }
+      }
       const existingRaw = (await taskModel.findAll(txOpts)).map((r: any) => toPlain(r));
+      // Keep wire presence through the parent-first sort. Zod defaults are not observations.
+      const rawTasks = (rawBody as { tasks: Record<string, unknown>[] }).tasks;
+      const wire = new Map(payload.tasks.map((item, index) => [item, rawTasks[index]]));
       const byExtId = new Map<string, Record<string, any>>();
       const byCode = new Map<string, Record<string, any>>();
       const byId = new Map<number, { id: number; parentTaskId: number | null; projectId: string }>();
@@ -436,6 +454,12 @@ export async function syncMeegleWorkItemsToDb(
           continue;
         }
         const existingMeegle = byExtId.get(item.externalWorkItemId);
+        if ((!existingMeegle && item.externalItemType === '12' &&
+             deferredParents.has(item.externalParentWorkItemId ?? '')) ||
+            (existingMeegle?.external_item_type && existingMeegle.external_item_type !== item.externalItemType)) {
+          taskCounts.skipped += 1;
+          continue;
+        }
         const taskCode =
           existingMeegle?.task_code ||
           item.taskCode ||
@@ -494,6 +518,8 @@ export async function syncMeegleWorkItemsToDb(
           ...(shouldClearParentInPass1 ? { parent_task_id: null } : {}),
         };
 
+        const echo = existingMeegle && existingMeegle.external_item_type === item.externalItemType
+          ? consumeEcho(existingMeegle, taskObservation(wire.get(item)!, values)) : {};
         if (existingMeegle && editedFields.size > 0) {
           for (const col of editedFields) {
             if (Object.prototype.hasOwnProperty.call(existingMeegle, col)) {
@@ -515,6 +541,7 @@ export async function syncMeegleWorkItemsToDb(
 
         let savedRow: Record<string, any>;
         if (existingMeegle) {
+          Object.assign(values, echo);
           const nextLock = Number(existingMeegle.lock_version ?? 1) + 1;
           await taskModel.update(
             { ...values, lock_version: nextLock },

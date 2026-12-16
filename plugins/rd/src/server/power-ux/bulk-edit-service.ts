@@ -1,3 +1,4 @@
+import { enqueueEdits, type Edit } from '../meegle-writeback/enqueue';
 import type { Database } from '@nocobase/database';
 import {
   IPD_ISSUE_ALLOWED_TRANSITIONS,
@@ -340,6 +341,7 @@ export async function bulkEditWorkItems(
     const txOpts = transaction ? { transaction } : {};
     const lockedMap = await lockRowsAscending(db, tableName, model, sortedIds, transaction);
 
+    const edits: Edit[] = [];
     const updatedIds: number[] = [];
     const skipped: BulkEditItemOutcome[] = [];
     const failed: BulkEditItemOutcome[] = [];
@@ -464,6 +466,7 @@ export async function bulkEditWorkItems(
           });
           continue;
         }
+        if (existing.source_system === 'meegle') edits.push({ kind: 'task', row: existing, patch: updates });
         updatedIds.push(id);
       } else if (entityType === 'issues' && issuePatch) {
         const curStatus = String(existing.status ?? 'open') as IpdIssueStatus;
@@ -545,6 +548,7 @@ export async function bulkEditWorkItems(
       }
     }
 
+    await enqueueEdits(db, transaction, actor, edits);
     return {
       entityType,
       requestedCount: sortedIds.length,
