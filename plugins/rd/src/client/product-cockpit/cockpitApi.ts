@@ -10,6 +10,8 @@ import { canceled } from '../api/feedback';
 import { registerTransport } from '../api/injectAllApiClients';
 
 export interface PlanningLineFinancialSnapshot {
+  lineCode?: string;
+  month?: number | null;
   tableId: string;
   recordId: string;
   lineName: string | null;
@@ -27,7 +29,19 @@ export interface BizOverviewNonFinancialSummary {
     authoritativeLinesCount: number;
     authoritativeModelsCount: number;
   };
+  lineSummaries?: Array<{
+    lineCode: string;
+    abbreviation: string;
+    lineName: string;
+    productCount: number;
+    formalCount: number;
+    candidateCount: number;
+    activeProjectCount: number;
+  }>;
   deliveryHealth: {
+    stageDistribution?: Array<{ stage: string; count: number }>;
+    overdueProjects?: number;
+    milestones?: { total: number; completed: number; overdue: number };
     activeProjectsTotal: number;
     explicitlyLinkedProjects: number;
     unlinkedProjects: number;

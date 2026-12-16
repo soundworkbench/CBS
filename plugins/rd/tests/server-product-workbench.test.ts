@@ -650,6 +650,114 @@ describe('Wave 1B Product Workbench: Lifecycle, Explicit N:M Links, 90d PLR, Non
     }
   });
 
+  it('groups the five canonical lines by code, deduplicates linked projects and excludes test or closed milestones', async () => {
+    const db = createInMemoryWorkbenchDb();
+    db.seedRole('100', 'planning_admin');
+    const seed = async (table: string, rows: object[]) => {
+      for (const row of rows) await db.getCollection(table).model.create(row);
+    };
+    await seed('rd_products', [
+      { id: 1, product_code: 'X1', planning_line_code: 'EL', lifecycle_kind: 'formal' },
+      { id: 2, product_code: 'X2', planning_line_code: 'L1', lifecycle_kind: 'candidate' },
+      { id: 3, product_code: 'X3', planning_line_code: 'L4/DA', lifecycle_kind: 'formal' },
+      { id: 4, product_code: 'X4', planning_line_code: 'unmapped', lifecycle_kind: 'candidate' },
+    ]);
+    await seed('rd_projects', [
+      { work_item_id: 'a', status: 'open', stage: '验证', overdue_days: 2 },
+      { work_item_id: 'b', status: 'open', stage: '开发', line_name: '传感器产品线' },
+      { work_item_id: 'c', status: 'done', stage: '发布', overdue_days: 5 },
+      { work_item_id: 'd', status: 'open', is_test: true },
+      { work_item_id: 'e', status: 'open', data_source: 'seed' },
+    ]);
+    await seed('rd_product_project_links', [
+      { product_id: 1, project_work_item_id: 'a' }, { product_id: 2, project_work_item_id: 'a' },
+      { product_id: 3, project_work_item_id: 'c' },
+    ]);
+    await seed('rd_workflow_nodes', [
+      { project_work_item_id: 'a', node_type: 'gate', status: 'finished', delay_days: 5 },
+      { project_work_item_id: 'a', node_type: 'gate', status: 'doing', delay_days: 1 },
+      { project_work_item_id: 'c', node_type: 'gate', status: 'doing', delay_days: 3 },
+      { project_work_item_id: 'b', node_type: 'activity', status: 'doing', delay_days: 3 },
+    ]);
+    await seed('rd_ipd_issues', [{ status: 'open' }, { status: 'closed' }]);
+    await seed('rd_rma_feedbacks', [{ severity: 'S1' }]);
+    await seed('rd_post_launch_reviews', [
+      { record_mode: 'actual', review_window: 'day_90', actual_net_revenue_k: null },
+      { record_mode: 'simulation', review_window: 'day_90', actual_net_revenue_k: 200 },
+      { record_mode: 'actual', review_window: 'day_180', actual_net_revenue_k: 200 },
+      { record_mode: 'actual', review_window: 'day_90', actual_net_revenue_k: 0, data_completeness_status: 'verified' },
+    ]);
+    const actions = createProductWorkbenchActions(db);
+    const ctx = makeCtx(db, '100');
+    await actions.bizOverviewSummary(ctx, async () => {});
+    const data = ctx.body.data;
+    expect(data.lineSummaries.map((l: any) => [l.lineCode, l.abbreviation, l.lineName, l.productCount, l.activeProjectCount])).toEqual([
+      ['L1', 'EL', '电声', 2, 1], ['L2', 'IM', '声像', 0, 0], ['L3', 'NO', '噪声', 0, 0],
+      ['L4', 'DA', '数采', 1, 0], ['L5', 'SE', '传感', 0, 1],
+    ]);
+    expect(data.deliveryHealth).toMatchObject({
+      activeProjectsTotal: 2, explicitlyLinkedProjects: 1, unlinkedProjects: 1, overdueProjects: 1,
+      milestones: { total: 2, completed: 1, overdue: 1 },
+    });
+    expect(data.deliveryHealth.stageDistribution).toContainEqual({ stage: '开发', count: 1 });
+    expect(data.qualityHealth).toEqual({ openIpdIssues: 1, rmaFeedbacksCount: 1 });
+    expect(data.portfolioNetRevenueK).toBe(0);
+    expect(data.avgActualGrossMarginPct).toBeNull();
+    expect(data.plr90dSummary.totalActualReviews).toBe(1);
+    const gaps = makeCtx(db, '100');
+    await actions.dataGapRegistryList(gaps, async () => {});
+    expect(gaps.body.data.items.find((i: any) => i.metric_key === 'sku_gross_margin').status).toBe('not_connected');
+    expect(gaps.body.data.items.find((i: any) => i.metric_key === 'sku_net_revenue').status).toBe('connected');
+  });
+
+  it('reads only latest line actuals beyond the first 200 rows and never reads them for restricted roles', async () => {
+    const pg = new PGlite();
+    try {
+      await pg.exec(`
+        CREATE SCHEMA planning;
+        CREATE TABLE planning.base_sync_records (table_id TEXT, record_id TEXT, fields JSONB);
+        INSERT INTO planning.base_sync_records SELECT 's', i::text, '{}'::jsonb FROM generate_series(1, 201) i;
+        INSERT INTO planning.base_sync_records VALUES
+          ('s', 'a', '{"产品线":"EL","年度":"2026","月份":"1","累计实际费用":5000}'),
+          ('s', 'b', '{"产品线":[{"text":"电声产品线"}],"年度":"2026年","月份":"2","累计实际费用":"4521","费用期间起始日":1738252800000,"预算":333}'),
+          ('s', 'c', '{"产品线":"EL","年度":"2026","月份":"3","record_mode":"simulation","累计实际费用":9999}'),
+          ('s', 'd', '{"产品线":"其他","净营收千元":123}'),
+          ('s', 'e', '{"业务单元":"IM","年度":2026," 会计期间 ":1,"金额（人民币）":245}'),
+          ('s', 'f', '{"业务单元":"IM","年度":2026," 会计期间 ":2,"金额（人民币）":10}'),
+          ('s', 'g', '{"业务单元":"IM","年度":2026," 会计期间 ":2,"金额（人民币）":8,"费用期间截止日":"2026-02-28"}');`);
+      const db = createInMemoryWorkbenchDb(pg);
+      db.seedRole('fin', 'planning_admin');
+      const actions = createProductWorkbenchActions(db);
+      const ctx = makeCtx(db, 'fin');
+      await actions.bizOverviewSummary(ctx, async () => {});
+      expect(ctx.body.data.lineFinancials).toEqual([{
+        lineCode: 'L1', lineName: '电声产品线', tableId: 's', recordId: 'b', fiscalYear: '2026', month: 2,
+        metrics: { 累计实际费用: 4521, 费用期间起始日: 1738252800000 },
+      }, {
+        lineCode: 'L2', lineName: 'IM', tableId: 's', recordId: 'g', fiscalYear: '2026', month: 2,
+        metrics: { '金额（人民币）': 18, 费用期间截止日: Date.parse('2026-02-28') },
+      }]);
+      db.queryCalls.length = 0;
+      await db.getCollection('rd_data_gap_registry').model.create({
+        metric_key: 'sku_net_revenue', is_financial: false, domain: 'engineering', source_system: '秘密 4521',
+      });
+      for (const roles of [['rd_member'], ['rd_member', 'planning_reader'], ['rd_builder'], ['rd_viewer']]) {
+        const uid = roles.join('-');
+        roles.forEach((role) => db.seedRole(uid, role));
+        for (const action of [actions.bizOverviewSummary, actions.dataGapRegistryList]) {
+          const eng = makeCtx(db, uid);
+          await action(eng, async () => {});
+          expect(eng.status).toBe(200);
+          expect(eng.body.data.financialsRestricted).toBe(true);
+          expect(JSON.stringify(eng.body.data)).not.toMatch(/4521|lineFinancials|Revenue|Margin|plr90d|营收|费用|毛利|归因/);
+        }
+      }
+      expect(db.queryCalls.some((sql: string) => sql.includes('base_sync_records'))).toBe(false);
+    } finally {
+      await pg.close();
+    }
+  });
+
   it('probes live table row counts in dataGapRegistryList and executes single-batch plmBomLinkedDocs with Ex-guard flags', async () => {
     const db = createInMemoryWorkbenchDb();
     db.seedRole('100', 'planning_admin');
@@ -668,14 +776,14 @@ describe('Wave 1B Product Workbench: Lifecycle, Explicit N:M Links, 90d PLR, Non
     expect(rmaEntry.probedRowCount).toBe(1);
     expect(revEntry.status).toBe('not_connected');
 
-    // Engineer view strips probedRowCount on financial gaps while preserving honest readiness status
+    // Restricted responses omit the full financial row, including free text and source metadata.
     const listEng = makeCtx(db, '200');
     await actions.dataGapRegistryList(listEng, async () => {});
     expect(listEng.status).toBe(200);
     expect(listEng.body.data.financialsRestricted).toBe(true);
     const engRevEntry = listEng.body.data.items.find((i: any) => i.metric_key === 'sku_net_revenue');
-    expect(engRevEntry.probedRowCount).toBeNull();
-    expect(engRevEntry.status).toBe('not_connected');
+    expect(engRevEntry).toBeUndefined();
+    expect(listEng.body.data.items.every((i: any) => !i.is_financial)).toBe(true);
 
     // BOM batch linked docs (single batch, zero N+1) + active Ex-guard lock check
     await db.getCollection('rd_plm_files').model.create({
