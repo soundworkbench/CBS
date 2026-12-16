@@ -446,6 +446,30 @@ describe('UnifiedIssuesView', () => {
 });
 
 describe('TimesheetView', () => {
+  function expectBodyPopoverLayout(search: HTMLInputElement) {
+    // Exercise the same markup outside the page, independent of the kit's portal setting.
+    const panel = search.closest('[data-combobox-popover]')!.cloneNode(true) as HTMLElement;
+    document.body.appendChild(panel);
+    try {
+      expect(getComputedStyle(panel).overflow).toBe('hidden');
+      expect(getComputedStyle(panel.querySelector('input')!).height).toBe('36px');
+      const list = getComputedStyle(panel.querySelector('[role="listbox"]')!);
+      expect(list.display).toBe('flex');
+      expect(list.flexDirection).toBe('column');
+      expect(list.maxHeight).toBe('240px');
+      expect(list.overflowY).toBe('auto');
+      const active = panel.querySelector('[role="option"][data-active="true"]')!;
+      expect(getComputedStyle(active).display).toBe('flex');
+      expect(getComputedStyle(active).flexShrink).toBe('0');
+      if (panel.dataset.comboboxPopover === 'department') {
+        const selectedLabel = panel.querySelector('[aria-selected="true"] .rd-combobox-option-label')!;
+        expect(getComputedStyle(selectedLabel).fontWeight).toBe('500');
+      }
+    } finally {
+      panel.remove();
+    }
+  }
+
   beforeEach(() => {
     // jsdom 不提供 Radix Checkbox 用于同步隐藏表单控件尺寸的观察器。
     vi.stubGlobal('ResizeObserver', class {
@@ -844,6 +868,7 @@ describe('TimesheetView', () => {
     await act(async () => { fireEvent.click(projTrigger); });
     const projSearch = document.querySelector<HTMLInputElement>('[data-combobox-search="project"]')!;
     expect(projSearch).toBeTruthy();
+    expectBodyPopoverLayout(projSearch);
 
     // Filter by product line keyword
     await act(async () => { fireEvent.change(projSearch, { target: { value: '红外测温' } }); });
@@ -866,6 +891,7 @@ describe('TimesheetView', () => {
     // 3. Switch department via searchable combobox (also confirm Escape closes & historical dept appears)
     await act(async () => { fireEvent.click(deptTrigger); });
     const deptSearch = document.querySelector<HTMLInputElement>('[data-combobox-search="department"]')!;
+    expectBodyPopoverLayout(deptSearch);
     await act(async () => { fireEvent.change(deptSearch, { target: { value: '老声学' } }); });
     const legacyOpts = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-combobox-popover="department"] [role="option"]'));
     expect(legacyOpts).toHaveLength(1);

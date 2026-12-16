@@ -277,31 +277,32 @@ const IPD_WAVE2B_CSS = `
   flex-shrink: 0;
   color: var(--muted-foreground);
 }
-.sw-rd-root .rd-timesheet .rd-combobox-popover {
+.rd-combobox-popover[data-slot="popover-content"] {
+  box-sizing: border-box;
   z-index: 50;
   width: max(var(--radix-popover-trigger-width, 260px), 280px);
   max-width: min(380px, var(--radix-popover-content-available-width, 92vw));
   padding: 0;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--card);
-  color: var(--foreground);
+  border: 1px solid var(--border, ButtonBorder);
+  border-radius: var(--radius, 10px);
+  background: var(--card, Canvas);
+  color: var(--foreground, CanvasText);
   box-shadow: var(--shadow-card);
   overflow: hidden;
 }
-.sw-rd-root .rd-timesheet .rd-combobox-search {
+.rd-combobox-popover .rd-combobox-search {
   display: flex;
   align-items: center;
   gap: 8px;
   padding: 0 10px;
-  border-bottom: 1px solid var(--border);
-  background: var(--card);
+  border-bottom: 1px solid var(--border, ButtonBorder);
+  background: var(--card, Canvas);
 }
-.sw-rd-root .rd-timesheet .rd-combobox-search-icon {
+.rd-combobox-popover .rd-combobox-search-icon {
   flex-shrink: 0;
   color: var(--muted-foreground);
 }
-.sw-rd-root .rd-timesheet input.rd-combobox-search-input {
+.rd-combobox-popover .rd-combobox-search input.rd-combobox-search-input {
   width: 100%;
   min-width: 0;
   height: 36px;
@@ -309,16 +310,16 @@ const IPD_WAVE2B_CSS = `
   border: 0;
   border-radius: 0;
   background: transparent;
-  color: var(--foreground);
+  color: var(--foreground, CanvasText);
   font-size: 13.5px;
   line-height: 20px;
   outline: none;
   box-shadow: none;
 }
-.sw-rd-root .rd-timesheet input.rd-combobox-search-input::placeholder {
+.rd-combobox-popover .rd-combobox-search input.rd-combobox-search-input::placeholder {
   color: var(--muted-foreground);
 }
-.sw-rd-root .rd-timesheet .rd-combobox-list {
+.rd-combobox-popover .rd-combobox-list {
   max-height: 240px;
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -327,33 +328,31 @@ const IPD_WAVE2B_CSS = `
   flex-direction: column;
   gap: 2px;
 }
-.sw-rd-root .rd-timesheet .rd-combobox-option {
+.rd-combobox-popover .rd-combobox-option {
   display: flex;
+  flex-shrink: 0;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
   width: 100%;
   padding: 7px 8px;
   border: 0;
-  border-radius: calc(var(--radius) - 2px);
+  border-radius: calc(var(--radius, 10px) - 2px);
   background: transparent;
-  color: var(--foreground);
+  color: var(--foreground, CanvasText);
   font: inherit;
   font-size: 13.5px;
   line-height: 19px;
   text-align: left;
   cursor: pointer;
 }
-.sw-rd-root .rd-timesheet .rd-combobox-option:hover,
-.sw-rd-root .rd-timesheet .rd-combobox-option[data-active="true"] {
-  background: var(--accent);
-  color: var(--foreground);
+.rd-combobox-popover .rd-combobox-option:hover,
+.rd-combobox-popover .rd-combobox-option[data-active="true"],
+.rd-combobox-popover .rd-combobox-option[aria-selected="true"] {
+  background: var(--accent, Highlight);
+  color: var(--accent-foreground, HighlightText);
 }
-.sw-rd-root .rd-timesheet .rd-combobox-option[aria-selected="true"] {
-  background: var(--accent);
-  color: var(--foreground);
-}
-.sw-rd-root .rd-timesheet .rd-combobox-option-text {
+.rd-combobox-popover .rd-combobox-option-text {
   flex: 1 1 auto;
   min-width: 0;
   display: flex;
@@ -362,17 +361,17 @@ const IPD_WAVE2B_CSS = `
   gap: 1px;
   text-align: left;
 }
-.sw-rd-root .rd-timesheet .rd-combobox-option-label {
+.rd-combobox-popover .rd-combobox-option-label {
   width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   font-weight: 400;
 }
-.sw-rd-root .rd-timesheet .rd-combobox-option[aria-selected="true"] .rd-combobox-option-label {
+.rd-combobox-popover .rd-combobox-option[aria-selected="true"] .rd-combobox-option-label {
   font-weight: 500;
 }
-.sw-rd-root .rd-timesheet .rd-combobox-option-meta {
+.rd-combobox-popover .rd-combobox-option-meta {
   width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -381,7 +380,7 @@ const IPD_WAVE2B_CSS = `
   line-height: 16px;
   color: var(--muted-foreground);
 }
-.sw-rd-root .rd-timesheet .rd-combobox-check-slot {
+.rd-combobox-popover .rd-combobox-check-slot {
   width: 16px;
   height: 16px;
   flex-shrink: 0;
@@ -389,10 +388,10 @@ const IPD_WAVE2B_CSS = `
   align-items: center;
   justify-content: center;
 }
-.sw-rd-root .rd-timesheet .rd-combobox-check {
+.rd-combobox-popover .rd-combobox-check {
   color: var(--primary);
 }
-.sw-rd-root .rd-timesheet .rd-combobox-empty {
+.rd-combobox-popover .rd-combobox-empty {
   padding: 16px 12px;
   text-align: center;
   font-size: 13px;
