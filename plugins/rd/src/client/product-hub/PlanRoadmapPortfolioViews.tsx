@@ -1,3 +1,4 @@
+import { useProductHubStyles } from './productHubStyles';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { APIClientLike } from '@nocobase/client';
 import {
@@ -9,6 +10,7 @@ import {
   WorkbenchFacetedFilter,
   WorkbenchLoading,
   WorkbenchPageHeader,
+  WorkbenchPage, WorkbenchTabs,
 } from '@soundworkbench/workbench-kit/patterns';
 import {
   ArrowUpRight,
@@ -46,7 +48,6 @@ import {
   LIFECYCLE_KIND_LABELS,
   LIFECYCLE_STAGE_LABELS,
   useProductHubApi,
-  useProductHubStyles,
   VERSION_TRACK_LABELS,
   type BizOverviewSummaryResponse,
   type DataGapRegistryListResponse,
@@ -55,6 +56,17 @@ import {
   type ProductVersionsListResponse,
   type RdProductItem,
 } from './productHubApi';
+
+import { CANONICAL_SPAN_LINES, PlanSpanMatrix, type SpanScoreEntry } from '../plan-span';
+import { COMMERCIAL_FINANCIAL_WRITE_ROLES, COMMERCIAL_LOOP_FREEZE_ROLES } from '../../shared/commercial-loop/types';
+import { BaselineComparison, GenerationTimeline, PlanningRead, ResourceBalance, TechnologyRoadmap, productLine } from './PlanningSchedules';
+import { CaseReview, FinancialSandbox } from './PlanningCases';
+
+function PlanTabs({ labels, value, onChange, title }: {
+  labels: string[]; value: string; onChange: (next: string) => void; title: string;
+}) {
+  return <WorkbenchTabs label={title} items={labels.map(label => ({ key: label, label }))} value={value} onChange={onChange} />;
+}
 
 const VERSION_TRACK_FILTER_OPTIONS: ReadonlyArray<{ value: ProductVersionTrack; label: string }> = [
   { value: 'on_sale', label: '在售' },
@@ -82,6 +94,7 @@ export const PlanRoadmapView: React.FC<PlanRoadmapViewProps> = ({
   const api = useProductHubApi(apiClient);
   const swrScopeKey = useSwrScopeKey();
 
+  const [tab, setTab] = useState('多代路标');
   const cachedCat = getCached<ProductCatalogListResponse>(swrScopeKey, 'product:catalog');
   const cachedVer = getCached<ProductVersionsListResponse>(swrScopeKey, 'product:versions');
   const cachedDeps = getCached<{
@@ -103,6 +116,7 @@ export const PlanRoadmapView: React.FC<PlanRoadmapViewProps> = ({
   const [loading, setLoading] = useState(!cachedCat);
   const [refreshing, setRefreshing] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [revision, refreshPanel] = React.useReducer(n => n + 1, 0);
   const [error, setError] = useState<string | null>(null);
   const hasDataRef = useRef(Boolean(cachedCat));
   hasDataRef.current = hasDataRef.current || products.length > 0;
@@ -171,7 +185,7 @@ export const PlanRoadmapView: React.FC<PlanRoadmapViewProps> = ({
     return products.filter((p) => {
       if (
         selectedLines.length > 0 &&
-        !selectedLines.includes(p.planning_line_code ?? '__unassigned__')
+        !selectedLines.includes(productLine(p) ?? p.planning_line_code ?? '__unassigned__')
       ) {
         return false;
       }
@@ -179,16 +193,16 @@ export const PlanRoadmapView: React.FC<PlanRoadmapViewProps> = ({
     });
   }, [products, selectedLines]);
 
-  const lineFilterOptions = useMemo(
-    () =>
-      productLines.map((l) => ({
-        value: l.lineCode,
-        label: l.displayName,
-        count: products.filter((p) => (p.planning_line_code ?? '__unassigned__') === l.lineCode)
-          .length,
-      })),
-    [productLines, products],
-  );
+  const lineFilterOptions = useMemo(() => {
+    const options = new Map<string, string>(CANONICAL_SPAN_LINES.map(l => [l.code, l.label]));
+    for (const p of products) {
+      const key = productLine(p) ?? p.planning_line_code ?? '__unassigned__';
+      if (!options.has(key)) options.set(key, productLines.find(l => l.lineCode === key)?.displayName ?? p.parent_line_name ?? '待归属');
+    }
+    return Array.from(options, ([value, label]) => ({
+      value, label, count: products.filter(p => (productLine(p) ?? p.planning_line_code ?? '__unassigned__') === value).length,
+    }));
+  }, [products, productLines]);
 
   const trackFilterOptions = useMemo(
     () =>
@@ -252,11 +266,12 @@ export const PlanRoadmapView: React.FC<PlanRoadmapViewProps> = ({
   };
 
   return (
-    <section className="rd-ph" data-plan-roadmap-view="true">
+    <WorkbenchPage as="section" className="rd-ph" data-plan-roadmap-view="true">
       <WorkbenchPageHeader
         title="产品路标"
         actions={
-          <div className="rd-ph-page-actions" data-plan-roadmap-toolbar="true">
+          <div className="rd-ph-page-actions rd-plan-filters" data-plan-roadmap-toolbar="true">
+            {tab === '多代路标' && <>
             <WorkbenchFacetedFilter
               title="产品线"
               options={lineFilterOptions}
@@ -269,11 +284,12 @@ export const PlanRoadmapView: React.FC<PlanRoadmapViewProps> = ({
               value={selectedTracks}
               onChange={setSelectedTracks}
             />
+            </>}
             <Button
               size="sm"
               variant="outline"
               disabled={loading || refreshing}
-              onClick={() => void loadRoadmap(true)}
+              onClick={() => tab === '多代路标' ? void loadRoadmap(true) : refreshPanel()}
             >
               <RefreshCw size={13} aria-hidden="true" />
               <span>刷新</span>
@@ -282,12 +298,15 @@ export const PlanRoadmapView: React.FC<PlanRoadmapViewProps> = ({
         }
       />
 
-      {loading ? (
+      <PlanTabs title="产品路标视图" labels={['多代路标', '技术路标', '基线对比']} value={tab} onChange={setTab} />
+      {tab === '技术路标' ? <TechnologyRoadmap key={revision} api={api} /> :
+        tab === '基线对比' ? <BaselineComparison key={revision} api={api} /> : loading ? (
         <WorkbenchLoading message="正在加载产品路标时间轴与跨项目依赖…" />
       ) : error ? (
         <WorkbenchError message={error} retryLabel="重试" onRetry={() => void loadRoadmap(true)} />
       ) : (
         <>
+          <GenerationTimeline products={filteredProducts} versions={versionsByProductId} selected={selectedLines} />
           <div className="rd-ph-sheet" data-roadmap-product-timeline="true">
             <div className="rd-ph-card-head" style={{ padding: '14px 16px' }}>
               <h2 className="rd-ph-card-title">产品线版本演进时间轴</h2>
@@ -384,7 +403,7 @@ export const PlanRoadmapView: React.FC<PlanRoadmapViewProps> = ({
           />
         </>
       )}
-    </section>
+    </WorkbenchPage>
   );
 };
 
@@ -398,7 +417,13 @@ export interface PlanPortfolioViewProps {
   onOpenProduct?: (productId: string) => void;
 }
 
-export const PlanPortfolioView: React.FC<PlanPortfolioViewProps> = ({
+export function PlanPortfolioView(props: PlanPortfolioViewProps) {
+  const scope = useSwrScopeKey();
+  const { userId, roles } = useWorkbenchCapabilities();
+  return <PlanPortfolioViewContent key={JSON.stringify([scope, userId, roles])} {...props} />;
+}
+
+const PlanPortfolioViewContent: React.FC<PlanPortfolioViewProps> = ({
   apiClient,
   canViewBusinessFinancials: canViewFinancialsProp,
   onOpenProduct,
@@ -406,10 +431,14 @@ export const PlanPortfolioView: React.FC<PlanPortfolioViewProps> = ({
   useProductHubStyles();
   const api = useProductHubApi(apiClient);
   const swrScopeKey = useSwrScopeKey();
-  const { capabilities } = useWorkbenchCapabilities();
+  const { capabilities, roles } = useWorkbenchCapabilities();
   const canViewBusinessFinancials =
-    canViewFinancialsProp ?? capabilities.canViewBusinessFinancials;
+    capabilities.canViewBusinessFinancials && canViewFinancialsProp !== false;
 
+  const [tab, setTab] = useState('组合矩阵');
+  const [scores, setScores] = useState<SpanScoreEntry[]>([]);
+  const [revision, refreshPanel] = React.useReducer(n => n + 1, 0);
+  const canScore = COMMERCIAL_FINANCIAL_WRITE_ROLES.some(role => roles.includes(role));
   const cachedCat = canViewBusinessFinancials
     ? getCached<ProductCatalogListResponse>(swrScopeKey, 'product:catalog')
     : undefined;
@@ -503,6 +532,16 @@ export const PlanPortfolioView: React.FC<PlanPortfolioViewProps> = ({
     void loadPortfolio(false);
   }, [canViewBusinessFinancials, loadPortfolio]);
 
+  const renderSpan = (catalog: Pick<ProductCatalogListResponse, 'items' | 'productLines'>, restricted: boolean) => (
+    <div>
+      {canScore && <p className="rd-ph-card-sub">评分试算仅在当前组合页面有效。</p>}
+      <PlanSpanMatrix products={catalog.items} productLines={catalog.productLines}
+        businessCases={restricted ? [] : businessCases} lineFinancials={restricted ? [] : overview?.lineFinancials}
+        financialsRestricted={restricted} canWrite={canScore} spanScores={scores}
+        onSaveSpanScore={entry => setScores(prev => [...prev.filter(s => s.targetType !== entry.targetType || s.targetKey !== entry.targetKey), entry])}
+        onOpenProduct={onOpenProduct} />
+    </div>
+  );
   const portfolioRows = useMemo(() => {
     const serverLineNameByCode = new Map<string, string>();
     for (const line of productLines) {
@@ -588,20 +627,20 @@ export const PlanPortfolioView: React.FC<PlanPortfolioViewProps> = ({
   }, [products, productLines, businessCases]);
 
   return (
-    <section
+    <WorkbenchPage as="section"
       className="rd-ph"
       data-plan-portfolio-view={canViewBusinessFinancials ? 'authorized' : 'locked'}
     >
       <WorkbenchPageHeader
         title="投资组合"
         actions={
-          canViewBusinessFinancials ? (
+          canViewBusinessFinancials || tab !== '组合矩阵' ? (
             <div className="rd-ph-page-actions">
               <Button
                 size="sm"
                 variant="outline"
                 disabled={loading || refreshing}
-                onClick={() => void loadPortfolio(true)}
+                onClick={() => tab === '资源平衡' || !canViewBusinessFinancials ? refreshPanel() : void loadPortfolio(true)}
               >
                 <RefreshCw size={13} aria-hidden="true" />
                 <span>刷新</span>
@@ -611,7 +650,11 @@ export const PlanPortfolioView: React.FC<PlanPortfolioViewProps> = ({
         }
       />
 
-      {!canViewBusinessFinancials ? (
+      <PlanTabs title="投资组合视图" labels={['组合矩阵', 'SPAN分析', '资源平衡']} value={tab} onChange={setTab} />
+      {tab === '资源平衡' ? <ResourceBalance key={revision} api={api} /> :
+       tab === 'SPAN分析' && !canViewBusinessFinancials ?
+        <PlanningRead key={revision} load={api.listProductCatalog}>{cat => renderSpan(cat, true)}</PlanningRead> :
+       !canViewBusinessFinancials ? (
         <div className="rd-ph-lock-banner" data-financial-locked="true" role="status">
           <h2 className="rd-ph-lock-title">
             <Lock size={16} aria-hidden="true" />
@@ -625,7 +668,7 @@ export const PlanPortfolioView: React.FC<PlanPortfolioViewProps> = ({
         <WorkbenchLoading message="正在加载投资组合矩阵与经营实绩…" />
       ) : error ? (
         <WorkbenchError message={error} retryLabel="重试" onRetry={() => void loadPortfolio(true)} />
-      ) : (
+      ) : tab === 'SPAN分析' ? renderSpan({ items: products, productLines }, overview?.financialsRestricted !== false) : (
         <>
           <div className="rd-ph-kpi-grid">
             <div className="rd-ph-kpi-card">
@@ -764,7 +807,7 @@ export const PlanPortfolioView: React.FC<PlanPortfolioViewProps> = ({
           )}
         </>
       )}
-    </section>
+    </WorkbenchPage>
   );
 };
 
@@ -773,23 +816,34 @@ export const PlanPortfolioView: React.FC<PlanPortfolioViewProps> = ({
  * ============================================================================ */
 
 export interface PlanBusinessCaseViewProps {
+  onOpenProjectReview?: (projectId: string, nodeKey?: string) => void;
   apiClient?: APIClientLike | null;
   canViewBusinessFinancials?: boolean;
   onToast?: (msg: string) => void;
 }
 
-export const PlanBusinessCaseView: React.FC<PlanBusinessCaseViewProps> = ({
+export function PlanBusinessCaseView(props: PlanBusinessCaseViewProps) {
+  const scope = useSwrScopeKey();
+  const { userId, roles } = useWorkbenchCapabilities();
+  return <PlanBusinessCaseViewContent key={JSON.stringify([scope, userId, roles])} {...props} />;
+}
+
+const PlanBusinessCaseViewContent: React.FC<PlanBusinessCaseViewProps> = ({
   apiClient,
   canViewBusinessFinancials: canViewFinancialsProp,
+  onOpenProjectReview,
   onToast,
 }) => {
   useProductHubStyles();
   const api = useProductHubApi(apiClient);
   const swrScopeKey = useSwrScopeKey();
-  const { capabilities } = useWorkbenchCapabilities();
+  const { capabilities, roles } = useWorkbenchCapabilities();
   const canViewBusinessFinancials =
-    canViewFinancialsProp ?? capabilities.canViewBusinessFinancials;
+    capabilities.canViewBusinessFinancials && canViewFinancialsProp !== false;
 
+  const [tab, setTab] = useState('立项清单');
+  const canCreate = COMMERCIAL_FINANCIAL_WRITE_ROLES.some(r => roles.includes(r));
+  const canFreeze = COMMERCIAL_LOOP_FREEZE_ROLES.some(r => roles.includes(r));
   const cachedBc = canViewBusinessFinancials
     ? getCached<{ items: BusinessCaseRecord[]; total: number }>(swrScopeKey, 'plan:business-cases')
     : undefined;
@@ -813,6 +867,7 @@ export const PlanBusinessCaseView: React.FC<PlanBusinessCaseViewProps> = ({
   const [loading, setLoading] = useState(canViewBusinessFinancials && !cachedBc);
   const [refreshing, setRefreshing] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [revision, refreshPanel] = React.useReducer(n => n + 1, 0);
   const [error, setError] = useState<string | null>(null);
   const hasBcRef = useRef(Boolean(cachedBc));
   hasBcRef.current = hasBcRef.current || items.length > 0;
@@ -850,7 +905,7 @@ export const PlanBusinessCaseView: React.FC<PlanBusinessCaseViewProps> = ({
       setItems(nextItems);
       setCommercialGaps(gapRes.items ?? []);
       const firstCode = nextItems[0]?.project_code ?? '';
-      setSelectedProjectCode((prev) => prev || firstCode);
+      setSelectedProjectCode(prev => nextItems.some(i => i.project_code === prev) ? prev : firstCode);
     } catch (err) {
       setError(errorText(err, '无法加载商业论证台账'));
     } finally {
@@ -920,7 +975,7 @@ export const PlanBusinessCaseView: React.FC<PlanBusinessCaseViewProps> = ({
   };
 
   return (
-    <section
+    <WorkbenchPage as="section"
       className="rd-ph"
       data-plan-business-case-view={canViewBusinessFinancials ? 'authorized' : 'locked'}
     >
@@ -933,7 +988,7 @@ export const PlanBusinessCaseView: React.FC<PlanBusinessCaseViewProps> = ({
                 size="sm"
                 variant="outline"
                 disabled={loading || refreshing}
-                onClick={() => void loadBusinessCases(true)}
+                onClick={() => { refreshPanel(); void loadBusinessCases(true); }}
               >
                 <RefreshCw size={13} aria-hidden="true" />
                 <span>刷新</span>
@@ -943,6 +998,7 @@ export const PlanBusinessCaseView: React.FC<PlanBusinessCaseViewProps> = ({
         }
       />
 
+      <PlanTabs title="商业论证视图" labels={['立项清单', '财务测算', '立项评审']} value={tab} onChange={setTab} />
       {!canViewBusinessFinancials ? (
         <div className="rd-ph-lock-banner" data-financial-locked="true" role="status">
           <h2 className="rd-ph-lock-title">
@@ -953,7 +1009,10 @@ export const PlanBusinessCaseView: React.FC<PlanBusinessCaseViewProps> = ({
             单页商业论证（Charter P&amp;L / NPV / IRR / 回收期）仅对经营、规划及管理角色开放。研发工程角色默认受锁隔离，系统不发起任何商业财务接口请求。
           </p>
         </div>
-      ) : (
+      ) : tab !== '立项清单' && loading ? <WorkbenchLoading message="正在加载商业论证…" /> :
+        tab !== '立项清单' && error ? <WorkbenchError message={error} retryLabel="重试" onRetry={() => void loadBusinessCases(true)} /> :
+        tab === '财务测算' ? <FinancialSandbox key={revision} api={api} items={items} selectedCode={selectedProjectCode} reload={() => loadBusinessCases(true)} /> :
+        tab === '立项评审' ? <CaseReview key={revision} api={api} apiClient={apiClient} items={items} onOpenProjectReview={onOpenProjectReview} /> : (
         <>
           {commercialGaps.length > 0 && (
         <div className="rd-ph-card">
@@ -986,6 +1045,8 @@ export const PlanBusinessCaseView: React.FC<PlanBusinessCaseViewProps> = ({
         />
       ) : (
           <BusinessCaseSection
+            canCreate={canCreate}
+            canFreeze={canFreeze}
             items={items}
             comparison={comparison}
             selectedProjectCode={selectedProjectCode}
@@ -997,6 +1058,6 @@ export const PlanBusinessCaseView: React.FC<PlanBusinessCaseViewProps> = ({
         )}
         </>
       )}
-    </section>
+    </WorkbenchPage>
   );
 };

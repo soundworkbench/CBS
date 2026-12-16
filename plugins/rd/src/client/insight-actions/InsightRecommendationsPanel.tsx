@@ -1,3 +1,4 @@
+import { PromoteCase } from './IdeaPool';
 import { errorText } from '../api/feedback';
 import {
   WorkbenchDataTableToolbar,
@@ -441,6 +442,7 @@ export function InsightRecommendationsPanel({
                 projects={projects}
                 onAdopt={handleAdopt}
                 onAdoptToRequirement={canAdoptToRequirement ? handleAdoptToRequirement : undefined}
+                promotion={<PromoteCase apiClient={apiClient} code={'REC-' + rec.id} title={rec.title} line={rec.product_line} />}
                 convertedReqCode={convertedToReqIds[rec.id]}
                 onSnooze={handleSnooze}
                 onDismiss={handleDismiss}

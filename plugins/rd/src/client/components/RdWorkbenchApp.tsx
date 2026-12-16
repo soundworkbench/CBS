@@ -647,7 +647,7 @@ function RdWorkbenchView({
                   inset={inInset}
                   scrolled={scrolled}
                   apiClient={apiClient}
-                  projects={ipdOpsProjectOptions.map(({ projectId, projectName }) => ({ id: projectId, name: projectName }))}
+                  projects={ipdOpsProjectOptions.map(({ projectId, projectName, productLine }) => ({ id: projectId, name: projectName, productLine }))}
                   initialSubTab={insightsTab}
                   navigationInSidebar={inInset}
                   onSubTabChange={handleSelectInsightsTab}
