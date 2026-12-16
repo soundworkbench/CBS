@@ -124,6 +124,23 @@ export function TaskEditDrawer({
     >
       {task ? (
         <>
+        {task.sourceSystem === 'meegle' ? (
+          <div
+            data-meegle-sync-hint="task"
+            style={{
+              padding: '8px 10px',
+              marginBottom: 10,
+              border: NEUTRAL_BORDER,
+              borderRadius: 8,
+              background: IPD_OPS_TOKENS.surfaceMuted,
+              color: IPD_OPS_TOKENS.textSecondary,
+              fontSize: 12,
+              lineHeight: 1.5,
+            }}
+          >
+            来自飞书项目同步：本地修改将在飞书增量同步时自动保留，不被覆盖。
+          </div>
+        ) : null}
         <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           {errorMsg ? (
             <div

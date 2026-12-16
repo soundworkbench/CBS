@@ -50,7 +50,7 @@ export function PlmEbomModeBar({ ebomSourceMode, onChangeMode }: PlmEbomModeBarP
   return (
     <div
       data-plm-ebom-mode-bar="true"
-      style={{ marginBottom: 12, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}
+      style={{ marginBottom: 16, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}
     >
       <TabList
         className="sw-tabs"

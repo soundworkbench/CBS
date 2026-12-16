@@ -9,7 +9,7 @@ import {
   RefreshCw,
   X,
 } from 'lucide-react';
-import type { GtmSubTab, GtmSummaryResponse } from '../../shared/gtm/index';
+import { GTM_WRITE_ROLES, type GtmSubTab, type GtmSummaryResponse } from '../../shared/gtm/index';
 import { getCached, invalidateSwr, swrFetch, useSwrScopeKey } from '../api/routeCache';
 import growthHubCss from './growth-hub.css?raw';
 import { useGtmApi, type GtmApiClient } from './gtmApi';
@@ -79,6 +79,7 @@ function ensureGrowthHubStyles(): void {
 
 export interface GtmHubViewProps {
   canWrite?: boolean;
+  actorRoles?: readonly string[];
   onToggleMobileNav?: () => void;
   activeSubTab?: GtmSubTab | GrowthHubTab;
   navigationInSidebar?: boolean;
@@ -127,7 +128,8 @@ const GROWTH_TAB_META: ReadonlyArray<{
 ];
 
 export const GtmHubView: React.FC<GtmHubViewProps> = ({
-  canWrite = true,
+  canWrite: explicitCanWrite,
+  actorRoles,
   onToggleMobileNav,
   activeSubTab,
   navigationInSidebar = false,
@@ -144,6 +146,12 @@ export const GtmHubView: React.FC<GtmHubViewProps> = ({
   onBack,
   onNavigatePath,
 }) => {
+  const canWrite =
+    explicitCanWrite !== undefined
+      ? explicitCanWrite
+      : actorRoles !== undefined
+        ? GTM_WRITE_ROLES.some((role) => actorRoles.includes(role))
+        : true;
   const hookApi = useGtmApi(apiClient);
   const api = explicitApi ?? hookApi;
   const swrScopeKey = useSwrScopeKey();

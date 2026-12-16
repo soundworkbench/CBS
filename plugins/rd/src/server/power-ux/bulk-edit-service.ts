@@ -23,6 +23,7 @@ import {
   type BulkEditItemOutcome,
   type BulkEditWorkItemsResult,
 } from '../../shared/power-ux/index';
+import { mergeLocalEditedFields } from '../../shared/local-edit-fields';
 import { isPostgresDb } from '../sap-plm-service';
 import {
   assertPowerUxHasRole,
@@ -425,6 +426,29 @@ export async function bulkEditWorkItems(
         };
         if (hasAssigneeUserIdCol && taskPatch.assigneeUserId !== undefined) {
           updates.assignee_user_id = taskPatch.assigneeUserId;
+        }
+        if (existing.source_system === 'meegle') {
+          const editedCols: string[] = [];
+          if (nextStatus !== curStatus) editedCols.push('status');
+          if (nextPriority !== curPriority) editedCols.push('priority');
+          if (nextAssignee !== curAssignee) editedCols.push('assignee_name');
+          if (nextPlannedEnd !== curPlannedEnd) editedCols.push('planned_end');
+          if (nextActualEnd !== curActualEnd) editedCols.push('actual_end');
+          if (
+            hasAssigneeUserIdCol &&
+            taskPatch.assigneeUserId !== undefined &&
+            existing.assignee_user_id !== taskPatch.assigneeUserId
+          ) {
+            editedCols.push('assignee_user_id');
+          }
+          if (editedCols.length > 0) {
+            updates.local_edited_fields = mergeLocalEditedFields(
+              existing.local_edited_fields,
+              editedCols,
+            );
+            updates.local_edited_at = new Date(nowMs);
+            updates.local_edited_by = actor.userId?.trim() || actor.name || 'workbench';
+          }
         }
 
         const res = await model.update(updates, {

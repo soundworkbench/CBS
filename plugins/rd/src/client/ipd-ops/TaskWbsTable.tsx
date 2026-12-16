@@ -93,7 +93,9 @@ const taskColumns: ColumnDef<TaskRow>[] = [
           }}>
             {node.title}
             {node.sourceSystem === 'meegle' && (
-              <span className="rd-ro-badge" style={{ marginLeft: 6 }}>飞书只读</span>
+              <span className="rd-ro-badge" data-task-sync-badge={node.taskCode} style={{ marginLeft: 6 }}>
+                {node.localEditedFields && node.localEditedFields.length > 0 ? '飞书同步 · 已编辑' : '飞书同步'}
+              </span>
             )}
           </div>
           <div
@@ -158,10 +160,6 @@ const taskColumns: ColumnDef<TaskRow>[] = [
   } },
   { id: 'actions', header: '操作', cell: ({ row }) => {
     const { node, onAddSubtask, onEditTask } = row.original;
-    const isMeegle = node.sourceSystem === 'meegle';
-    if (isMeegle) {
-      return <span className="rd-ro-badge">飞书只读</span>;
-    }
     return <div className="rd-inline-actions">
       <Button size="sm" variant="outline" data-add-subtask={node.taskCode} onClick={() => onAddSubtask(node)}>+ 子任务</Button>
       <Button size="sm" variant="outline" data-edit-task={node.taskCode} onClick={() => onEditTask(node)}>编辑</Button>

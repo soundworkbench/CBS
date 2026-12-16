@@ -3,10 +3,24 @@ import { useViewer } from '../viewer';
 import { RD_MENU_LABELS, type InsightsSubTab } from '../../shared/shell-domain';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { useAPIClient } from '@nocobase/client';
-import { GTM_SUB_TAB_LABELS, type GtmSubTab } from '../../shared/gtm';
-import { parsePartDetailHash, partDetailHash } from '../part-selector/partSelectorApi';
+import type { GtmSubTab } from '../../shared/gtm';
 import type { NavKey } from './Sidebar';
 import type { PlmTabKey } from '../plm/PlmView';
+
+function partDetailHash(sapCode: string): string {
+  return `#plm/parts/${encodeURIComponent(sapCode)}`;
+}
+
+function parsePartDetailHash(hash: string): string | null {
+  const match = /^#plm\/parts\/([^/]+)$/.exec(hash);
+  if (!match) return null;
+  try {
+    const code = decodeURIComponent(match[1]);
+    return code.length <= 120 && /^[\p{L}\p{N}][\p{L}\p{N} ._/+()#-]*$/u.test(code) ? code : null;
+  } catch {
+    return null;
+  }
+}
 
 export const VALID_NAVS: readonly NavKey[] = [
   'biz-overview',
@@ -174,7 +188,7 @@ function parseHashRoute(hash: string): InitialRouteState | null {
       nav: 'gtm',
       projTab: 'list',
       flowMode: 'l2',
-      gtmSubTab: Object.hasOwn(GTM_SUB_TAB_LABELS, subTab) ? subTab : 'gtm-launch',
+      gtmSubTab: Object.hasOwn(LEGACY_GTM_TO_GROWTH_TAB, subTab) ? subTab : 'gtm-launch',
     });
   }
   if (baseLower === '#overview') return withQuery({ nav: 'overview', projTab: 'list', flowMode: 'l2' });
