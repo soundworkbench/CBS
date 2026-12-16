@@ -1,0 +1,277 @@
+import type { Database } from '@nocobase/database';
+import type { ActionContext, Plugin } from '@nocobase/server';
+import { getQueryString, getRequestBody, sendError } from '../auth-helpers';
+import { IpdOpsServiceError } from '../ipd-ops/errors';
+import {
+  parseOptionalBoolean,
+  parseOptionalInt,
+  sendJson,
+  type ResourcerActionHandler,
+} from '../plugin-action-helpers';
+import {
+  assertTestMgmtReadAccess,
+  assertTestMgmtWriteAccess,
+  isUniqueConstraintError,
+  resolveTestMgmtActor,
+  TestMgmtError,
+  type TestMgmtActor,
+} from './errors';
+import {
+  addCasesToTestPlan,
+  createIssueFromTestPlanRun,
+  createTestCase,
+  createTestPlan,
+  createTestSuite,
+  getTestCaseHistory,
+  getTestCoverageReport,
+  listTestCases,
+  listTestPlanRuns,
+  listTestPlans,
+  listTestSuites,
+  recordTestPlanRun,
+  updateTestCase,
+  updateTestPlan,
+  updateTestSuite,
+} from './service';
+
+export const TEST_MGMT_READ_ACTION_NAMES = [
+  'testSuitesList',
+  'testCasesList',
+  'testCaseHistory',
+  'testPlansList',
+  'testPlanRunsList',
+  'testCoverageReport',
+] as const;
+
+export const TEST_MGMT_WRITE_ACTION_NAMES = [
+  'testSuiteCreate',
+  'testSuiteUpdate',
+  'testCaseCreate',
+  'testCaseUpdate',
+  'testPlanCreate',
+  'testPlanUpdate',
+  'testPlanAddCases',
+  'testPlanRunRecord',
+  'testPlanRunCreateIssue',
+] as const;
+
+export const TEST_MGMT_ACTION_NAMES = [
+  ...TEST_MGMT_READ_ACTION_NAMES,
+  ...TEST_MGMT_WRITE_ACTION_NAMES,
+] as const;
+
+export type TestMgmtActionName = (typeof TEST_MGMT_ACTION_NAMES)[number];
+export type TestMgmtPluginLike = Plugin | { db: Database } | Database;
+
+function resolveDb(pluginOrDb: TestMgmtPluginLike): Database {
+  if (pluginOrDb && typeof pluginOrDb === 'object' && 'db' in pluginOrDb && pluginOrDb.db) {
+    return pluginOrDb.db;
+  }
+  return pluginOrDb as Database;
+}
+
+function handleTestMgmtError(ctx: ActionContext, error: unknown): void {
+  if (error instanceof TestMgmtError || error instanceof IpdOpsServiceError) {
+    sendError(ctx, error.status, error.code, error.message, error.details);
+    return;
+  }
+  if (isUniqueConstraintError(error)) {
+    sendError(ctx, 409, 'DUPLICATE_RECORD', '测试记录编号或唯一键冲突，请刷新后重试');
+    return;
+  }
+  sendError(ctx, 500, 'TEST_MGMT_INTERNAL_ERROR', '研发测试管理服务内部错误');
+}
+
+function resolveIntParam(
+  ctx: ActionContext,
+  body: Record<string, unknown>,
+  keys: readonly string[],
+): number {
+  for (const key of keys) {
+    const qVal = parseOptionalInt(getQueryString(ctx, key));
+    if (qVal !== undefined) return qVal;
+    const bVal = body[key];
+    if (typeof bVal === 'number' && Number.isSafeInteger(bVal)) return bVal;
+    if (typeof bVal === 'string' && /^\d+$/.test(bVal.trim())) {
+      const parsed = Number.parseInt(bVal.trim(), 10);
+      if (Number.isSafeInteger(parsed)) return parsed;
+    }
+  }
+  return Number.NaN;
+}
+
+function omitKeys(
+  body: Record<string, unknown>,
+  keys: readonly string[],
+): Record<string, unknown> {
+  const drop = new Set(keys);
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(body)) {
+    if (!drop.has(k)) out[k] = v;
+  }
+  return out;
+}
+
+function wrapGuarded(
+  db: Database,
+  access: 'read' | 'write',
+  label: string,
+  fn: (ctx: ActionContext, lookupDb: Database, actor: TestMgmtActor) => Promise<unknown>,
+  successStatus = 200,
+): ResourcerActionHandler {
+  return async (ctx, next) => {
+    try {
+      const lookupDb = (ctx.db as Database | undefined) ?? db;
+      const actor = await resolveTestMgmtActor(ctx, lookupDb);
+      if (access === 'read') assertTestMgmtReadAccess(actor, label);
+      else assertTestMgmtWriteAccess(actor, label);
+
+      const data = await fn(ctx, lookupDb, actor);
+      sendJson(ctx, data, successStatus);
+    } catch (err) {
+      handleTestMgmtError(ctx, err);
+    }
+    await next();
+  };
+}
+
+export function createTestMgmtActions(
+  pluginOrDb: TestMgmtPluginLike,
+): Record<TestMgmtActionName, ResourcerActionHandler> {
+  const db = resolveDb(pluginOrDb);
+
+  return {
+    // ---- Suites ----
+    testSuitesList: wrapGuarded(db, 'read', '查看测试套件列表', (ctx, lookupDb) =>
+      listTestSuites(lookupDb, {
+        productLine: getQueryString(ctx, 'productLine') ?? getQueryString(ctx, 'product_line'),
+        standardTag: getQueryString(ctx, 'standardTag') ?? getQueryString(ctx, 'standard_tag'),
+        parentId:
+          parseOptionalInt(getQueryString(ctx, 'parentId')) ??
+          parseOptionalInt(getQueryString(ctx, 'parent_id')),
+        search: getQueryString(ctx, 'search') ?? getQueryString(ctx, 'q'),
+      }),
+    ),
+
+    testSuiteCreate: wrapGuarded(
+      db,
+      'write',
+      '创建测试套件',
+      (ctx, lookupDb, actor) => createTestSuite(lookupDb, getRequestBody(ctx), actor),
+      201,
+    ),
+
+    testSuiteUpdate: wrapGuarded(db, 'write', '更新测试套件', (ctx, lookupDb, actor) => {
+      const body = getRequestBody(ctx);
+      const id = resolveIntParam(ctx, body, ['id', 'suiteId', 'suite_id']);
+      return updateTestSuite(lookupDb, id, omitKeys(body, ['id', 'suiteId', 'suite_id']), actor);
+    }),
+
+    // ---- Cases ----
+    testCasesList: wrapGuarded(db, 'read', '查看测试用例列表', (ctx, lookupDb) =>
+      listTestCases(lookupDb, {
+        suiteId:
+          parseOptionalInt(getQueryString(ctx, 'suiteId')) ??
+          parseOptionalInt(getQueryString(ctx, 'suite_id')),
+        includeSubSuites: parseOptionalBoolean(getQueryString(ctx, 'includeSubSuites')),
+        search: getQueryString(ctx, 'search') ?? getQueryString(ctx, 'q'),
+        priority: getQueryString(ctx, 'priority'),
+        caseType: getQueryString(ctx, 'caseType') ?? getQueryString(ctx, 'case_type'),
+        status: getQueryString(ctx, 'status'),
+        reqId: getQueryString(ctx, 'reqId') ?? getQueryString(ctx, 'req_id'),
+        page: parseOptionalInt(getQueryString(ctx, 'page')),
+        pageSize:
+          parseOptionalInt(getQueryString(ctx, 'pageSize')) ??
+          parseOptionalInt(getQueryString(ctx, 'page_size')),
+      }),
+    ),
+
+    testCaseCreate: wrapGuarded(
+      db,
+      'write',
+      '创建测试用例',
+      (ctx, lookupDb, actor) => createTestCase(lookupDb, getRequestBody(ctx), actor),
+      201,
+    ),
+
+    testCaseUpdate: wrapGuarded(db, 'write', '更新测试用例', (ctx, lookupDb, actor) => {
+      const body = getRequestBody(ctx);
+      const id = resolveIntParam(ctx, body, ['id', 'caseId', 'case_id']);
+      return updateTestCase(lookupDb, id, omitKeys(body, ['id', 'caseId', 'case_id']), actor);
+    }),
+
+    testCaseHistory: wrapGuarded(db, 'read', '查看测试用例执行历史', (ctx, lookupDb) => {
+      const body = getRequestBody(ctx);
+      const caseId = resolveIntParam(ctx, body, ['caseId', 'case_id', 'id']);
+      return getTestCaseHistory(lookupDb, caseId);
+    }),
+
+    // ---- Plans ----
+    testPlansList: wrapGuarded(db, 'read', '查看测试计划列表', (ctx, lookupDb) =>
+      listTestPlans(lookupDb, {
+        projectId: getQueryString(ctx, 'projectId') ?? getQueryString(ctx, 'project_id'),
+        testType: getQueryString(ctx, 'testType') ?? getQueryString(ctx, 'test_type'),
+        stage: getQueryString(ctx, 'stage'),
+        status: getQueryString(ctx, 'status'),
+        search: getQueryString(ctx, 'search') ?? getQueryString(ctx, 'q'),
+        page: parseOptionalInt(getQueryString(ctx, 'page')),
+        pageSize:
+          parseOptionalInt(getQueryString(ctx, 'pageSize')) ??
+          parseOptionalInt(getQueryString(ctx, 'page_size')),
+      }),
+    ),
+
+    testPlanCreate: wrapGuarded(
+      db,
+      'write',
+      '创建测试计划',
+      (ctx, lookupDb, actor) => createTestPlan(lookupDb, getRequestBody(ctx), actor),
+      201,
+    ),
+
+    testPlanUpdate: wrapGuarded(db, 'write', '更新测试计划', (ctx, lookupDb, actor) => {
+      const body = getRequestBody(ctx);
+      const id = resolveIntParam(ctx, body, ['id', 'planId', 'plan_id']);
+      return updateTestPlan(lookupDb, id, omitKeys(body, ['id', 'planId', 'plan_id']), actor);
+    }),
+
+    testPlanAddCases: wrapGuarded(db, 'write', '批量关联测试用例至测试计划', (ctx, lookupDb, actor) =>
+      addCasesToTestPlan(lookupDb, getRequestBody(ctx), actor),
+    ),
+
+    // ---- Plan Runs & Closed Loop 1 ----
+    testPlanRunsList: wrapGuarded(db, 'read', '查看测试计划执行列表', (ctx, lookupDb) => {
+      const body = getRequestBody(ctx);
+      const planId = resolveIntParam(ctx, body, ['planId', 'plan_id']);
+      return listTestPlanRuns(lookupDb, {
+        planId,
+        suiteName: getQueryString(ctx, 'suiteName') ?? getQueryString(ctx, 'suite_name'),
+        result: getQueryString(ctx, 'result'),
+        search: getQueryString(ctx, 'search') ?? getQueryString(ctx, 'q'),
+      });
+    }),
+
+    testPlanRunRecord: wrapGuarded(db, 'write', '记录测试执行结论', (ctx, lookupDb, actor) =>
+      recordTestPlanRun(lookupDb, getRequestBody(ctx), actor),
+    ),
+
+    testPlanRunCreateIssue: wrapGuarded(
+      db,
+      'write',
+      '从测试执行一键提缺陷',
+      (ctx, lookupDb, actor) => createIssueFromTestPlanRun(lookupDb, getRequestBody(ctx), actor),
+      201,
+    ),
+
+    // ---- Coverage & RTM ----
+    testCoverageReport: wrapGuarded(db, 'read', '查看测试覆盖率与需求追踪矩阵', (ctx, lookupDb) => {
+      const format = (getQueryString(ctx, 'format') ?? '').trim().toLowerCase();
+      const includeCsv =
+        format === 'csv' || parseOptionalBoolean(getQueryString(ctx, 'includeCsv')) === true;
+      return getTestCoverageReport(lookupDb, {
+        projectId: getQueryString(ctx, 'projectId') ?? getQueryString(ctx, 'project_id'),
+        includeCsv,
+      });
+    }),
+  };
+}
