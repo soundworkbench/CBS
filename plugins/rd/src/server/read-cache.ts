@@ -99,6 +99,7 @@ export const CACHED_READ_ACTION_SPECS: Readonly<Record<string, CachedReadActionS
   ipdScheduleWeeklyLoad: { namespaces: ['ipd', 'projects'] },
   ipdTimesheetList: { namespaces: ['ipd'], userScoped: true },
   ipdTimesheetSummary: { namespaces: ['ipd'], userScoped: true },
+  ipdTimesheetDepartmentsList: { namespaces: ['ipd'], userScoped: true },
   ipdTimesheetMonthly: { namespaces: ['ipd'], userScoped: true },
 
   // ---- PLM, BOM, Materials, Docs & Changes ----

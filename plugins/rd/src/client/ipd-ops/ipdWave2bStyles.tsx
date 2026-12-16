@@ -228,6 +228,176 @@ const IPD_WAVE2B_CSS = `
   flex-direction: column;
   gap: 12px;
 }
+.sw-rd-root .rd-timesheet .rd-combobox-field {
+  min-width: 0;
+}
+.sw-rd-root .rd-timesheet .rd-combobox-trigger {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--input);
+  border-radius: var(--radius);
+  background: var(--card);
+  color: var(--foreground);
+  font: inherit;
+  font-size: 14px;
+  line-height: 20px;
+  text-align: left;
+  cursor: pointer;
+}
+.sw-rd-root .rd-timesheet .rd-combobox-trigger:hover:enabled {
+  background: color-mix(in srgb, var(--accent) 45%, var(--card));
+}
+.sw-rd-root .rd-timesheet .rd-combobox-trigger:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+.sw-rd-root .rd-timesheet .rd-combobox-trigger:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.sw-rd-root .rd-timesheet .rd-combobox-value {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+}
+.sw-rd-root .rd-timesheet .rd-combobox-placeholder {
+  color: var(--muted-foreground);
+}
+.sw-rd-root .rd-timesheet .rd-combobox-chevron {
+  flex-shrink: 0;
+  color: var(--muted-foreground);
+}
+.sw-rd-root .rd-timesheet .rd-combobox-popover {
+  z-index: 50;
+  width: max(var(--radix-popover-trigger-width, 260px), 280px);
+  max-width: min(380px, var(--radix-popover-content-available-width, 92vw));
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--card);
+  color: var(--foreground);
+  box-shadow: var(--shadow-card);
+  overflow: hidden;
+}
+.sw-rd-root .rd-timesheet .rd-combobox-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--border);
+  background: var(--card);
+}
+.sw-rd-root .rd-timesheet .rd-combobox-search-icon {
+  flex-shrink: 0;
+  color: var(--muted-foreground);
+}
+.sw-rd-root .rd-timesheet input.rd-combobox-search-input {
+  width: 100%;
+  min-width: 0;
+  height: 36px;
+  padding: 6px 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--foreground);
+  font-size: 13.5px;
+  line-height: 20px;
+  outline: none;
+  box-shadow: none;
+}
+.sw-rd-root .rd-timesheet input.rd-combobox-search-input::placeholder {
+  color: var(--muted-foreground);
+}
+.sw-rd-root .rd-timesheet .rd-combobox-list {
+  max-height: 240px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.sw-rd-root .rd-timesheet .rd-combobox-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  padding: 7px 8px;
+  border: 0;
+  border-radius: calc(var(--radius) - 2px);
+  background: transparent;
+  color: var(--foreground);
+  font: inherit;
+  font-size: 13.5px;
+  line-height: 19px;
+  text-align: left;
+  cursor: pointer;
+}
+.sw-rd-root .rd-timesheet .rd-combobox-option:hover,
+.sw-rd-root .rd-timesheet .rd-combobox-option[data-active="true"] {
+  background: var(--accent);
+  color: var(--foreground);
+}
+.sw-rd-root .rd-timesheet .rd-combobox-option[aria-selected="true"] {
+  background: var(--accent);
+  color: var(--foreground);
+}
+.sw-rd-root .rd-timesheet .rd-combobox-option-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  text-align: left;
+}
+.sw-rd-root .rd-timesheet .rd-combobox-option-label {
+  width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 400;
+}
+.sw-rd-root .rd-timesheet .rd-combobox-option[aria-selected="true"] .rd-combobox-option-label {
+  font-weight: 500;
+}
+.sw-rd-root .rd-timesheet .rd-combobox-option-meta {
+  width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--muted-foreground);
+}
+.sw-rd-root .rd-timesheet .rd-combobox-check-slot {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.sw-rd-root .rd-timesheet .rd-combobox-check {
+  color: var(--primary);
+}
+.sw-rd-root .rd-timesheet .rd-combobox-empty {
+  padding: 16px 12px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--muted-foreground);
+}
 `;
 
 export function ensureIpdWave2bStyles(): void {

@@ -348,7 +348,12 @@ function RdWorkbenchView({
     [currentWorkflow],
   );
   const ipdOpsProjectOptions = useMemo(
-    () => (snapshot?.projects ?? []).map((p) => ({ projectId: p.id, projectName: p.n })),
+    () =>
+      (snapshot?.projects ?? []).map((p) => ({
+        projectId: p.id,
+        projectName: p.n,
+        ...(p.ln ? { productLine: p.ln } : {}),
+      })),
     [snapshot?.projects],
   );
   const planningProductOptions = useMemo<PlanningProductOption[]>(

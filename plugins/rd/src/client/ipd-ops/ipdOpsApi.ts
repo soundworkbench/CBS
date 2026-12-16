@@ -32,6 +32,7 @@ import type {
   IpdTaskRecord,
   IpdTaskUpdateInput,
   IpdTimesheetCreateInput,
+  IpdTimesheetDepartmentsResponse,
   IpdTimesheetListFilter,
   IpdTimesheetListResponse,
   IpdTimesheetRecord,
@@ -330,6 +331,13 @@ export function fetchIpdTimesheetSummary(
     action: 'ipdTimesheetSummary',
     method: 'GET',
     params: filter as Record<string, unknown>,
+  });
+}
+
+export function fetchIpdTimesheetDepartments(): Promise<IpdTimesheetDepartmentsResponse> {
+  return requestIpdOps<IpdTimesheetDepartmentsResponse>({
+    action: 'ipdTimesheetDepartmentsList',
+    method: 'GET',
   });
 }
 

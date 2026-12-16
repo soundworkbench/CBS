@@ -41,6 +41,8 @@ import { createIpdTask, deleteIpdTask, listIpdTasks, updateIpdTask } from './tas
 import {
   createIpdTimesheet,
   deleteIpdTimesheet,
+  extractViewerDepartmentHint,
+  listIpdTimesheetDepartments,
   listIpdTimesheets,
   summarizeIpdTimesheets,
   updateIpdTimesheet,
@@ -453,6 +455,22 @@ export function createIpdOpsActions(
             actor,
             roles,
           ),
+        );
+      } catch (err) {
+        handleIpdOpsActionError(ctx, err);
+      }
+      await next();
+    },
+
+    ipdTimesheetDepartmentsList: async (ctx, next) => {
+      try {
+        const actor = getActorFromContext(ctx);
+        const viewerDepartmentHint = extractViewerDepartmentHint(
+          ctx.state?.currentUser as Record<string, unknown> | undefined,
+        );
+        sendJson(
+          ctx,
+          await listIpdTimesheetDepartments(db, actor, { viewerDepartmentHint }),
         );
       } catch (err) {
         handleIpdOpsActionError(ctx, err);

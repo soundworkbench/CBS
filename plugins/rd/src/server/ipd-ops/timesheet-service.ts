@@ -740,3 +740,9 @@ export async function accountingEntries(db: Database, month: string, owner?: str
   return (rows as unknown[]).map(row => mapTimesheetRow(toPlain(row)))
     .filter(row => dates.includes(row.entryDate) && (!owner || row.submittedByUserId === owner));
 }
+
+export {
+  extractViewerDepartmentHint,
+  listIpdTimesheetDepartments,
+  type ListIpdTimesheetDepartmentsOptions,
+} from './timesheet-departments';
