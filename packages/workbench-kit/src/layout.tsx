@@ -50,7 +50,7 @@ export function WorkbenchPageHeader({
   const hasExtras = eyebrow != null || badge != null
   const actionSlot = actions ?? primaryAction
   return (
-    <header className={headerClass} data-slot="page-header">
+    <header className={headerClass}>
       {hasExtras ? (
         <div className="sw-page-header-main">
           {eyebrow && <div className="sw-page-eyebrow">{eyebrow}</div>}

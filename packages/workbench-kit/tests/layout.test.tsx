@@ -95,7 +95,7 @@ it('renders concise PageHeader with single primary CTA and zero inline pills by 
     />,
   )
   const header = screen.getByRole('banner')
-  expect(header.dataset.slot).toBe('page-header')
+  expect(header.classList.contains('sw-page-header')).toBe(true)
   expect(screen.getByRole('heading', { name: '交付项目' })).toBeTruthy()
   expect(screen.getByText('统一查看所有项目进度')).toBeTruthy()
   expect(screen.getByRole('button', { name: '新建项目' })).toBeTruthy()
