@@ -12,9 +12,8 @@ import {
   setProductCockpitApiClient,
   type BizOverviewSummaryResponse,
   type DataGapRegistryListResponse,
-  type ProductCatalogListResponse,
 } from '../src/client/product-cockpit/productCockpitBundle';
-import type { RdDataGapRegistryItem, RdProductRecord } from '../src/shared/product-workbench/index';
+import type { RdDataGapRegistryItem } from '../src/shared/product-workbench/index';
 
 const SAMPLE_GAPS: RdDataGapRegistryItem[] = [
   {
@@ -91,64 +90,58 @@ const SAMPLE_GAPS: RdDataGapRegistryItem[] = [
   },
 ];
 
-const SAMPLE_PRODUCTS: RdProductRecord[] = [
-  {
-    id: 42,
-    product_code: 'PRD-AUDIO-X1',
-    lifecycle_kind: 'formal',
-    lifecycle_stage: 'on_sale',
-    planning_line_code: 'LINE-PRO',
-    planning_product_id: 'PL-42',
-    ontology_entity_id: 'ONT-42',
-    primary_sap_code: 'SAP-42001',
-    display_name: '旗舰声学监测主机 X1',
-    eol_date: null,
-    eol_replacement_product_id: null,
-    quality_health_override: null,
-    owner_role: '产品经理',
-    lock_version: 1,
-    identity_source: 'merged',
-    parent_line_name: '专业检测产品线',
-    linked_project_count: 3,
-    version_count: 2,
-    created_at: '2026-01-01T00:00:00.000Z',
-    updated_at: '2026-06-01T00:00:00.000Z',
-  },
-  {
-    id: 43,
-    product_code: 'PRD-SENS-C2',
-    lifecycle_kind: 'candidate',
-    lifecycle_stage: 'developing',
-    planning_line_code: 'LINE-CONS',
-    planning_product_id: null,
-    ontology_entity_id: null,
-    primary_sap_code: null,
-    display_name: '便携采集终端 C2',
-    eol_date: null,
-    eol_replacement_product_id: null,
-    quality_health_override: '重点关注',
-    owner_role: '产品经理',
-    lock_version: 1,
-    identity_source: 'rd_products',
-    parent_line_name: '便携设备产品线',
-    linked_project_count: 1,
-    version_count: 1,
-    created_at: '2026-02-01T00:00:00.000Z',
-    updated_at: '2026-06-01T00:00:00.000Z',
-  },
-];
-
 const EXEC_CONNECTED_SUMMARY: BizOverviewSummaryResponse = {
   financialsRestricted: false,
   dataMode: 'actual',
   productPortfolio: {
-    governedProductsTotal: 6,
-    formalCount: 4,
-    candidateCount: 2,
-    authoritativeLinesCount: 3,
-    authoritativeModelsCount: 11,
+    governedProductsTotal: 12,
+    formalCount: 8,
+    candidateCount: 4,
+    authoritativeLinesCount: 5,
+    authoritativeModelsCount: 24,
   },
+  lineSummaries: [
+    {
+      lineCode: 'L1', abbreviation: 'EL', lineName: '电声',
+      productCount: 4, formalCount: 3, candidateCount: 1, activeProjectCount: 3,
+      lifecycleCounts: { on_sale: 2, developing: 1, planning: 1, eos_eol: 0 },
+      hours30d: 320,
+    },
+    {
+      lineCode: 'L2', abbreviation: 'IM', lineName: '声像',
+      productCount: 3, formalCount: 2, candidateCount: 1, activeProjectCount: 2,
+      lifecycleCounts: { on_sale: 2, developing: 1, planning: 0, eos_eol: 0 },
+      hours30d: 240,
+    },
+    {
+      lineCode: 'L3', abbreviation: 'NO', lineName: '噪声',
+      productCount: 2, formalCount: 1, candidateCount: 1, activeProjectCount: 1,
+      lifecycleCounts: { on_sale: 1, developing: 0, planning: 1, eos_eol: 0 },
+      hours30d: 140,
+    },
+    {
+      lineCode: 'L4', abbreviation: 'DA', lineName: '数采',
+      productCount: 2, formalCount: 1, candidateCount: 1, activeProjectCount: 1,
+      lifecycleCounts: { on_sale: 1, developing: 1, planning: 0, eos_eol: 0 },
+      hours30d: 100,
+    },
+    {
+      lineCode: 'L5', abbreviation: 'SE', lineName: '传感',
+      productCount: 1, formalCount: 1, candidateCount: 0, activeProjectCount: 1,
+      lifecycleCounts: { on_sale: 1, developing: 0, planning: 0, eos_eol: 0 },
+      hours30d: 60,
+    },
+  ],
   deliveryHealth: {
+    stageDistribution: [
+      { stage: '概念', count: 1 },
+      { stage: '计划', count: 2 },
+      { stage: '开发', count: 3 },
+      { stage: '验证', count: 1 },
+      { stage: '发布', count: 1 },
+    ],
+    milestones: { total: 13, completed: 8, overdue: 2 },
+    overdueProjects: 2,
     activeProjectsTotal: 8,
     explicitlyLinkedProjects: 6,
     unlinkedProjects: 2,
@@ -157,25 +150,59 @@ const EXEC_CONNECTED_SUMMARY: BizOverviewSummaryResponse = {
     openIpdIssues: 3,
     rmaFeedbacksCount: 5,
   },
-  portfolioNetRevenueK: 8842.5,
-  directProductRevenueK: 8842.5,
-  proLeadAssistRevenueK: 195.2,
-  avgActualGrossMarginPct: 54.2,
+  cockpitVisuals: {
+    ipdFunnel: [
+      { stage: '概念', count: 1, delayedCount: 0 },
+      { stage: '计划', count: 2, delayedCount: 0 },
+      { stage: '开发', count: 3, delayedCount: 2 },
+      { stage: '验证', count: 1, delayedCount: 0 },
+      { stage: '发布', count: 1, delayedCount: 0 },
+    ],
+    productTrend: [{ label: '12/8', newProducts: 3 }, { label: '12/15', newProducts: 1 }],
+    hoursSummary: {
+      total30d: 860,
+      trend: [
+        { label: '11/10', hours: 120 },
+        { label: '11/17', hours: 145 },
+        { label: '11/24', hours: 138 },
+        { label: '12/1', hours: 152 },
+        { label: '12/8', hours: 148 },
+        { label: '12/15', hours: 157 },
+      ],
+    },
+    deliveryTrend: [
+      { label: '11/10', completedGates: 2, openIssues: 6 },
+      { label: '11/17', completedGates: 4, openIssues: 5 },
+      { label: '11/24', completedGates: 5, openIssues: 4 },
+      { label: '12/1', completedGates: 6, openIssues: 4 },
+      { label: '12/8', completedGates: 7, openIssues: 3 },
+      { label: '12/15', completedGates: 8, openIssues: 3 },
+    ],
+    topReviews: [
+      { id: 'TR4A', title: 'TR4A 技术评审', projectName: '旗舰声学监测主机 X1', stage: '开发', delayDays: 5, status: 'doing' },
+      { id: 'PDCP', title: 'PDCP 计划决策评审', projectName: '便携采集终端 C2', stage: '计划', delayDays: 0, status: 'doing' },
+    ],
+    topInsights: [
+      { id: 'REC-01', title: '声像防爆认证补齐建议', productLine: '声像', priority: 'P0', recType: 'tender_compliance' },
+      { id: 'REC-02', title: '电声新一代低功耗模组预研', productLine: '电声', priority: 'P1', recType: 'tech_preresearch' },
+    ],
+    topRisks: [
+      { id: 'risk-1', title: '关键 MEMS 传感器交期波动', category: 'risk', level: 'high', meta: '供应链 PM' },
+      { id: 'cert-1', title: '防爆Ex · 声像仪 S2', category: 'cert', level: 'medium', meta: '90天内到期' },
+    ],
+    expiringCertsCount: 1,
+  },
+  portfolioNetRevenueK: null,
+  directProductRevenueK: null,
+  proLeadAssistRevenueK: null,
+  avgActualGrossMarginPct: null,
   plr90dSummary: {
-    totalActualReviews: 4,
-    verifiedCount: 3,
-    partialCount: 1,
+    totalActualReviews: 0,
+    verifiedCount: 0,
+    partialCount: 0,
     unconnectedCount: 0,
   },
-  lineFinancials: [
-    {
-      tableId: 'tbl_1',
-      recordId: 'rec_1',
-      lineName: '专业检测产品线',
-      fiscalYear: '2026',
-      metrics: { 净营收千元: 6200, 实绩毛利率: null },
-    },
-  ],
+  lineFinancials: [],
 };
 
 beforeEach(() => {
@@ -200,8 +227,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe('Track 2B: product-cockpit (BizOverviewView & DataGapPanel)', () => {
-  it('renders authorized executive overview via injected host transport with separate non-additive attribution and product drill-down', async () => {
+describe('Track 2B: product-cockpit (4-Layer BizOverviewView & DataGapPanel)', () => {
+  it('renders 4-layer executive cockpit wrapped in WorkbenchPage with real hours, honest ERP-pending label, dual-tab trends, IPD funnel drill-down, 5-line charts, and Top-5 action cards', async () => {
     const requestMock = vi.fn(async (cfg: { url?: string }) => {
       if (cfg.url === 'rdWorkbench:bizOverviewSummary') {
         return { data: { data: EXEC_CONNECTED_SUMMARY } };
@@ -215,139 +242,199 @@ describe('Track 2B: product-cockpit (BizOverviewView & DataGapPanel)', () => {
         };
         return { data: { data: res } };
       }
-      if (cfg.url === 'rdWorkbench:productCatalogList') {
-        const res: ProductCatalogListResponse = {
-          items: SAMPLE_PRODUCTS,
-          total: SAMPLE_PRODUCTS.length,
-          productLines: [],
-          ontologyAvailable: true,
-          planningAvailable: true,
-          unlinkedProjects: [],
-          financialsRestricted: false,
-        };
-        return { data: { data: res } };
-      }
       throw new Error(`Unexpected request: ${cfg.url}`);
     });
 
-    // Verifies self-registration via registerTransport in cockpitApi.ts
     injectAllWorkbenchApiClients({ request: requestMock } as any);
 
-    const onNavigateProduct = vi.fn();
-    const onNavigateGrowth = vi.fn();
     const onNavigatePath = vi.fn();
-
-    render(
-      <BizOverviewView
-        canViewBusinessFinancials={true}
-        onNavigateProduct={onNavigateProduct}
-        onNavigateGrowth={onNavigateGrowth}
-        onNavigatePath={onNavigatePath}
-      />,
-    );
+    render(<BizOverviewView canViewBusinessFinancials={true} onNavigatePath={onNavigatePath} />);
 
     await waitFor(() => {
-      expect(screen.getByTestId('kpi-portfolio-revenue')).toBeTruthy();
+      expect(screen.getByTestId('kpi-biz-investment')).toBeTruthy();
     });
 
-    // Pure Chinese page title + single primary CTA (数据缺口清单) + 全部产品 drill-down link
+    const root = screen.getByTestId('rd-biz-overview-view');
+    expect(root.getAttribute('data-slot')).toBe('workbench-page');
+    expect(root.className).toContain('sw-page');
+    expect(within(root).getByRole('heading', { level: 1 }).textContent).toBe('经营总览');
     expect(screen.getByRole('heading', { level: 1, name: '经营总览' })).toBeTruthy();
     expect(screen.getByTestId('rd-cockpit-open-gaps-btn').textContent).toContain('数据缺口清单');
     fireEvent.click(screen.getByRole('button', { name: '全部产品' }));
     expect(onNavigatePath).toHaveBeenLastCalledWith('/rd/biz/products');
 
-    // Real DB figures + non-additive pro-device lead attribution kept strictly separate
-    expect(within(screen.getByTestId('kpi-portfolio-revenue')).getByText('¥8,842.5 千元')).toBeTruthy();
-    expect(within(screen.getByTestId('kpi-portfolio-revenue')).getByText('54.2%')).toBeTruthy();
-    const attrBar = screen.getByTestId('rd-cockpit-lead-attribution');
-    expect(within(attrBar).getByText('¥195.2 千元')).toBeTruthy();
-    expect(attrBar.textContent).toContain('不叠加计入总营收');
+    // Layer 1: 4 North Star KPI cards with inline mini sparklines
+    const layer1 = screen.getByTestId('ck-layer-1');
+    expect(layer1.querySelectorAll('article')).toHaveLength(4);
+    expect(layer1.querySelectorAll('svg.ck-spark')).toHaveLength(4);
+    expect(within(screen.getByTestId('kpi-product-portfolio')).getByText('12')).toBeTruthy();
+    const invCard = screen.getByTestId('kpi-biz-investment');
+    expect(invCard.textContent).toContain('860 h');
+    expect(invCard.textContent).toContain('ERP 财务待接入');
+    expect(invCard.textContent).not.toContain('¥0');
+    expect(screen.getByTestId('kpi-quarter-release').textContent).toContain('8/13');
+    expect(screen.getByTestId('kpi-quality-health').textContent).toContain('3');
 
-    // Line financials table shows real number and 未接入 pill for null metric
-    expect(screen.getByText('6,200')).toBeTruthy();
-    expect(screen.getAllByText('未接入').length).toBeGreaterThan(0);
+    // Layer 2: Dual-tab trend chart (交付与质量趋势 | 工时投入趋势) + IPD 5-stage funnel with drill-down
+    const trendCard = screen.getByTestId('ck-trend-card');
+    expect(within(trendCard).getByRole('tab', { name: '交付与质量趋势', selected: true })).toBeTruthy();
+    fireEvent.click(within(trendCard).getByRole('tab', { name: '工时投入趋势' }));
+    expect(within(trendCard).getByRole('tab', { name: '工时投入趋势', selected: true })).toBeTruthy();
 
-    // Product drill-down navigates cleanly via onNavigateProduct(productId)
-    fireEvent.click(screen.getByRole('button', { name: /旗舰声学监测主机 X1/ }));
-    expect(onNavigateProduct).toHaveBeenCalledWith(42);
+    const funnel = screen.getByTestId('ck-ipd-funnel');
+    expect(funnel.querySelectorAll('button.ck-funnel-row')).toHaveLength(5);
+    const devStageBtn = screen.getByTestId('ck-funnel-开发');
+    expect(devStageBtn.textContent).toContain('延期 2');
+    fireEvent.click(devStageBtn);
+    expect(onNavigatePath).toHaveBeenCalledWith('/rd/ipd/projects?stage=%E5%BC%80%E5%8F%91');
 
-    // Clicking embedded DataGapBanner opens DataGapDrawer with full DataGapTable
-    fireEvent.click(screen.getByTestId('rd-datagap-banner'));
+    // Layer 3: 5 canonical product lines lifecycle stacked bar + 30d R&D hours donut & ranking
+    const linesCard = screen.getByTestId('ck-line-lifecycle');
+    expect(Array.from(linesCard.querySelectorAll('.ck-bar-row strong'), (e) => e.textContent)).toEqual([
+      '电声', '声像', '噪声', '数采', '传感',
+    ]);
+    const donutCard = screen.getByTestId('ck-hours-donut');
+    expect(donutCard.textContent).toContain('860 h');
+    expect(donutCard.textContent).toContain('320 h');
+    expect(donutCard.textContent).toContain('37%');
+
+    // Layer 4: 3 compact Top-5 action cards with 查看全部 drill-down links
+    const reviewsCard = screen.getByTestId('ck-action-reviews');
+    expect(reviewsCard.textContent).toContain('TR4A 技术评审');
+    expect(reviewsCard.textContent).toContain('延期 5 天');
+    fireEvent.click(within(reviewsCard).getByRole('button', { name: /查看全部/ }));
+    expect(onNavigatePath).toHaveBeenLastCalledWith('/rd/ipd/reviews');
+
+    const insightsCard = screen.getByTestId('ck-action-insights');
+    expect(insightsCard.textContent).toContain('声像防爆认证补齐建议');
+    fireEvent.click(within(insightsCard).getByRole('button', { name: /查看全部/ }));
+    expect(onNavigatePath).toHaveBeenLastCalledWith('/rd/insights');
+
+    const risksCard = screen.getByTestId('ck-action-risks');
+    expect(risksCard.textContent).toContain('关键 MEMS 传感器交期波动');
+    fireEvent.click(within(risksCard).getByRole('button', { name: /查看全部/ }));
+    expect(onNavigatePath).toHaveBeenLastCalledWith('/rd/ipd/risks');
+
+    // DataGapDrawer opens from header button
+    fireEvent.click(screen.getByTestId('rd-cockpit-open-gaps-btn'));
     const drawer = await screen.findByTestId('rd-datagap-drawer');
     expect(within(drawer).getByText('ERP / 财务核算系统')).toBeTruthy();
-    expect(within(drawer).getByText('rd_post_launch_reviews.actual_net_revenue_k')).toBeTruthy();
-    expect(within(drawer).getByText('财务经营分析')).toBeTruthy();
-    expect(within(drawer).getByText('方案设计中')).toBeTruthy();
 
-    // Idempotent CSS injection check
+    // Compliance: zero --cs- tokens, zero hardcoded hex colors, zero dashed borders, zero status dots
     const styleEl = document.getElementById('swb-rd-product-cockpit-styles');
     expect(styleEl).toBeTruthy();
     expect(styleEl?.textContent).not.toContain('--cs-');
+    expect(styleEl?.textContent).not.toContain('dashed');
     expect(styleEl?.textContent).not.toMatch(/#[0-9a-f]{3,8}\b/i);
   });
 
-  it('renders explicit 未接入 / 待核实 StatusPill badges when financial actuals are null (NEVER 0)', () => {
-    const nullFinancialsSummary: BizOverviewSummaryResponse = {
-      financialsRestricted: false,
-      dataMode: 'actual',
-      productPortfolio: {
-        governedProductsTotal: 2,
-        formalCount: 1,
-        candidateCount: 1,
-        authoritativeLinesCount: 1,
-        authoritativeModelsCount: 2,
+  it.each([0, 1])('shows honest empty states with %i historical weeks despite nonzero totals', (count) => {
+    const v = EXEC_CONNECTED_SUMMARY.cockpitVisuals!;
+    render(<BizOverviewView canViewBusinessFinancials initialGaps={[]} initialSummary={{
+      ...EXEC_CONNECTED_SUMMARY,
+      cockpitVisuals: {
+        ...v,
+        productTrend: v.productTrend!.slice(0, count),
+        deliveryTrend: v.deliveryTrend.slice(0, count),
+        hoursSummary: { ...v.hoursSummary, trend: v.hoursSummary.trend.slice(0, count) },
       },
-      deliveryHealth: {
-        activeProjectsTotal: 3,
-        explicitlyLinkedProjects: 2,
-        unlinkedProjects: 1,
-      },
-      qualityHealth: {
-        openIpdIssues: 0,
-        rmaFeedbacksCount: 0,
-      },
-      portfolioNetRevenueK: null,
-      directProductRevenueK: null,
-      proLeadAssistRevenueK: null,
-      avgActualGrossMarginPct: null,
-      plr90dSummary: {
-        totalActualReviews: 0,
-        verifiedCount: 0,
-        partialCount: 0,
-        unconnectedCount: 0,
-      },
-      lineFinancials: [],
-    };
-
-    render(
-      <BizOverviewView
-        canViewBusinessFinancials={true}
-        initialSummary={nullFinancialsSummary}
-        initialGaps={SAMPLE_GAPS}
-        initialProducts={SAMPLE_PRODUCTS}
-      />,
-    );
-
-    const revCard = screen.getByTestId('kpi-portfolio-revenue');
-    expect(within(revCard).getAllByText('未接入').length).toBe(2);
-    expect(revCard.textContent).not.toContain('¥0');
-    expect(revCard.textContent).not.toContain('0.0%');
-
-    const plrCard = screen.getByTestId('kpi-plr-90d');
-    expect(within(plrCard).getByText('未接入')).toBeTruthy();
-
-    const attrBar = screen.getByTestId('rd-cockpit-lead-attribution');
-    expect(within(attrBar).getByText('待核实')).toBeTruthy();
-    expect(attrBar.textContent).not.toContain('¥0');
+    }} />);
+    const kpis = screen.getByTestId('ck-layer-1');
+    expect(kpis.querySelectorAll('svg.ck-spark')).toHaveLength(0);
+    expect(within(kpis).getAllByText('历史周数据积累中')).toHaveLength(4);
+    const chart = screen.getByTestId('ck-trend-card');
+    expect(chart.querySelector('svg.ck-chart-svg')).toBeNull();
+    expect(within(chart).getByText('历史周数据积累中')).toBeTruthy();
+    fireEvent.click(within(chart).getByRole('tab', { name: '工时投入趋势' }));
+    expect(chart.querySelector('svg.ck-chart-svg')).toBeNull();
+    expect(within(chart).getByText('历史周数据积累中')).toBeTruthy();
   });
 
-  it('renders engineer-safe non-financial view with exact scope banner, ZERO 403 crash, and ZERO financial leaks in DOM', async () => {
+  it('keeps missing weeks disconnected and never borrows another KPI history', () => {
+    render(<BizOverviewView canViewBusinessFinancials={false} initialGaps={[]} initialSummary={{
+      ...EXEC_CONNECTED_SUMMARY,
+      cockpitVisuals: {
+        ...EXEC_CONNECTED_SUMMARY.cockpitVisuals!,
+        deliveryTrend: [
+          { label: '11/30', weekIndex: 3, completedGates: 3, openIssues: null },
+          { label: '12/14', weekIndex: 5, completedGates: 1, openIssues: 4 },
+        ],
+      },
+    }} />);
+    const spark = screen.getByTestId('kpi-quarter-release').querySelector('svg.ck-spark')!;
+    expect(spark.querySelectorAll('circle')).toHaveLength(2);
+    expect(spark.querySelector('line')).toBeNull();
+    expect(screen.getByTestId('kpi-eng-quality').textContent).toContain('历史周数据积累中');
+    expect(screen.getByTestId('kpi-eng-delivery-rate').textContent).toContain('历史周数据积累中');
+    expect(screen.getByTestId('ck-trend-card').querySelectorAll('circle')).toHaveLength(2);
+  });
+
+  it('shows five line actuals without requiring SKU reviews and removes them on role change', () => {
+    const summary = {
+      ...EXEC_CONNECTED_SUMMARY,
+      lineFinancials: ['L1', 'L2', 'L3', 'L4', 'L5'].map((lineCode, i) => ({
+        lineCode, lineName: null, tableId: 's', recordId: lineCode, fiscalYear: '2026',
+        metrics: { 累计出货额: i ? 9876 + i : 0, gross_margin_pct: 12.5 },
+      })),
+    };
+    const { rerender } = render(<BizOverviewView canViewBusinessFinancials initialSummary={summary} initialGaps={[]} />);
+    const table = screen.getByRole('table', { name: '产品线级实绩表' });
+    expect(within(table).getAllByRole('row')).toHaveLength(6);
+    expect(within(table).getByText('0')).toBeTruthy();
+    expect(within(table).getByText('9,880')).toBeTruthy();
+    expect(table.textContent).toContain('毛利率');
+    expect(document.body.textContent).not.toContain('待接入');
+    rerender(<BizOverviewView canViewBusinessFinancials={false} initialSummary={summary} initialGaps={[]} />);
+    expect(document.body.textContent).not.toMatch(/9,880|出货额|毛利|产线有实绩/);
+  });
+
+  it('shows combined actuals once, keeps real single-line zeros and hides covered placeholders', () => {
+    const summary: BizOverviewSummaryResponse = {
+      ...EXEC_CONNECTED_SUMMARY,
+      lineFinancials: [{
+        tableId: 's', recordId: 'b', fiscalYear: '2026', month: 12, isCombinedGroup: true,
+        lineName: '示例组甲（传感器、声学成像）', coveredLineCodes: ['L2', 'L5'],
+        coveredLineNames: ['声像产品线', '传感产品线'], metrics: { 累计出货额: 8765 },
+      }, {
+        tableId: 's', recordId: 'g', fiscalYear: '2026', month: 11, lineCode: 'L2',
+        lineName: '声像产品线', metrics: { 累计出货额: 0 },
+      }],
+    };
+    const { rerender } = render(<BizOverviewView canViewBusinessFinancials initialSummary={summary} initialGaps={[]} />);
+    expect(screen.getByText('上游合并记账组按原始口径如实列示，不拆分也不虚填')).toBeTruthy();
+    const table = within(screen.getByRole('table', { name: '产品线级实绩表' }));
+    const group = table.getByRole('row', { name: /示例组甲/ });
+    expect(within(group).getByText('合并口径')).toBeTruthy();
+    expect(within(group).getByText('包含声像产品线、传感产品线')).toBeTruthy();
+    expect(within(group).getByText('2026/12')).toBeTruthy();
+    expect(table.getByText('8,765').closest('tr')).toBe(group);
+    expect(table.queryByText('传感产品线')).toBeNull();
+    const single = within(table.getByRole('row', { name: /^声像产品线/ }));
+    expect(single.getByText('2026/11')).toBeTruthy();
+    expect(single.getByText('0')).toBeTruthy();
+    expect(table.getByText('数采产品线')).toBeTruthy();
+    expect(screen.getByText('2 个核算口径有实绩')).toBeTruthy();
+    rerender(<BizOverviewView canViewBusinessFinancials={false} initialSummary={summary} initialGaps={[]} />);
+    expect(document.body.textContent).not.toMatch(/示例组甲|8,765|合并口径|合并记账|核算口径/);
+  });
+
+  it('auto-switches Layer 1 Card 2 to 研发按期交付率 for engineers with ZERO financial leakage in DOM', async () => {
     const calledUrls: string[] = [];
     const requestMock = vi.fn(async (cfg: { url?: string }) => {
       calledUrls.push(String(cfg.url ?? ''));
       if (cfg.url === 'rdWorkbench:bizOverviewSummary') {
         // Even if payload accidentally carried financial keys, UI must strip them when !canViewBusinessFinancials
-        return { data: { data: { ...EXEC_CONNECTED_SUMMARY, financialsRestricted: true } } };
+        return {
+          data: {
+            data: {
+              ...EXEC_CONNECTED_SUMMARY,
+              financialsRestricted: true,
+              portfolioNetRevenueK: 8842.5,
+              avgActualGrossMarginPct: 54.2,
+              proLeadAssistRevenueK: 195.2,
+            },
+          },
+        };
       }
       if (cfg.url === 'rdWorkbench:dataGapRegistryList') {
         return {
@@ -361,21 +448,6 @@ describe('Track 2B: product-cockpit (BizOverviewView & DataGapPanel)', () => {
           },
         };
       }
-      if (cfg.url === 'rdWorkbench:productCatalogList') {
-        return {
-          data: {
-            data: {
-              items: SAMPLE_PRODUCTS,
-              total: SAMPLE_PRODUCTS.length,
-              productLines: [],
-              ontologyAvailable: true,
-              planningAvailable: true,
-              unlinkedProjects: [],
-              financialsRestricted: true,
-            },
-          },
-        };
-      }
       throw new Error(`Forbidden financial endpoint called: ${cfg.url}`);
     });
 
@@ -384,27 +456,23 @@ describe('Track 2B: product-cockpit (BizOverviewView & DataGapPanel)', () => {
     const { container } = render(<BizOverviewView canViewBusinessFinancials={false} />);
 
     await waitFor(() => {
-      expect(screen.getByTestId('kpi-eng-products')).toBeTruthy();
+      expect(screen.getByTestId('kpi-eng-delivery-rate')).toBeTruthy();
     });
 
-    // Exact required Chinese scope banner
     expect(screen.getByTestId('rd-cockpit-engineer-scope-banner').textContent).toContain(
       '当前为研发/工程视角，受限经营与财务指标已按权限隔离，仅展示产品交付与质量态',
     );
-
-    // Non-financial KPIs present
-    expect(within(screen.getByTestId('kpi-eng-products')).getByText('6')).toBeTruthy();
-    expect(within(screen.getByTestId('kpi-eng-delivery')).getByText('8')).toBeTruthy();
-    expect(within(screen.getByTestId('kpi-eng-readiness')).getByText('75%')).toBeTruthy();
+    expect(screen.queryByTestId('kpi-biz-investment')).toBeNull();
+    expect(within(screen.getByTestId('kpi-eng-delivery-rate')).getByText('75%')).toBeTruthy();
+    expect(within(screen.getByTestId('kpi-eng-products')).getByText('12')).toBeTruthy();
     expect(within(screen.getByTestId('kpi-eng-quality')).getByText('3')).toBeTruthy();
 
     // Open DataGapDrawer to verify even the drawer leaks ZERO financial metrics
-    fireEvent.click(screen.getByTestId('rd-datagap-banner'));
+    fireEvent.click(screen.getByTestId('rd-cockpit-open-gaps-btn'));
     const drawer = await screen.findByTestId('rd-datagap-drawer');
     expect(within(drawer).getByText('产品-研发项目显式绑定覆盖率')).toBeTruthy();
     expect(within(drawer).getByText('售后 RMA 质量反馈闭环')).toBeTruthy();
 
-    // STRICT ZERO-FINANCIAL-LEAK ASSERTIONS across entire DOM
     const fullText = container.textContent ?? '';
     expect(fullText).not.toContain('8,842');
     expect(fullText).not.toContain('54.2%');
@@ -414,10 +482,9 @@ describe('Track 2B: product-cockpit (BizOverviewView & DataGapPanel)', () => {
     expect(fullText).not.toContain('ARR');
     expect(fullText).not.toContain('NPV');
     expect(fullText).not.toContain('导流归因');
-    expect(fullText).not.toContain('投资矩阵');
-    expect(fullText).not.toContain('研发投入');
+    expect(fullText).not.toContain('经营与研发投入');
+    expect(fullText).not.toContain('ERP');
 
-    // Verify ZERO financial-only endpoints were fired
     for (const url of calledUrls) {
       expect(url).not.toContain('leadAttributions');
       expect(url).not.toContain('commercialSimulations');
@@ -426,65 +493,37 @@ describe('Track 2B: product-cockpit (BizOverviewView & DataGapPanel)', () => {
     }
   });
 
-  it('supports standalone reusable DataGapBanner, DataGapTable filtering, and DataGapDrawer states', () => {
-    const onOpen = vi.fn();
-    render(
-      <div>
-        <DataGapBanner items={SAMPLE_GAPS} canViewBusinessFinancials={true} onOpenDetail={onOpen} />
-        <DataGapTable items={SAMPLE_GAPS} canViewBusinessFinancials={true} />
-        <DataGapDrawer open={false} onOpenChange={() => {}} items={SAMPLE_GAPS} />
-      </div>,
-    );
-
-    const banner = screen.getByTestId('rd-datagap-banner');
-    expect(banner.textContent).toContain('未接入 2');
-    expect(banner.textContent).toContain('待核实 1');
-    expect(banner.textContent).toContain('已接入 1');
-    fireEvent.click(banner);
-    expect(onOpen).toHaveBeenCalledTimes(1);
-
-    // Search filter narrows DataGapTable cleanly
-    const searchInput = screen.getByLabelText('搜索指标、来源系统或字段');
-    fireEvent.change(searchInput, { target: { value: 'RMA' } });
-    const tableWrap = screen.getByTestId('rd-datagap-table');
-    expect(within(tableWrap).getByText('售后 RMA 质量反馈闭环')).toBeTruthy();
-    expect(within(tableWrap).queryByText('单品净营收（SKU 级）')).toBeNull();
-    expect(within(tableWrap).getByText('共 1 / 4 项指标')).toBeTruthy();
-
-    // Search with zero matches renders clean empty state
-    fireEvent.change(searchInput, { target: { value: 'NO_SUCH_METRIC_XYZ' } });
-    expect(within(tableWrap).getByText('暂无匹配的数据接入项')).toBeTruthy();
-  });
-
   it('immediately strips financial state and DOM when role switches from authorized to engineer', () => {
+    const connectedRevSummary: BizOverviewSummaryResponse = {
+      ...EXEC_CONNECTED_SUMMARY,
+      portfolioNetRevenueK: 8842.5,
+      avgActualGrossMarginPct: 54.2,
+    };
     const { container, rerender } = render(
       <BizOverviewView
         canViewBusinessFinancials={true}
-        initialSummary={EXEC_CONNECTED_SUMMARY}
+        initialSummary={connectedRevSummary}
         initialGaps={SAMPLE_GAPS}
-        initialProducts={SAMPLE_PRODUCTS}
       />,
     );
 
     expect(container.textContent).toContain('¥8,842.5 千元');
-    expect(container.textContent).toContain('54.2%');
+    expect(screen.getByTestId('kpi-biz-investment')).toBeTruthy();
 
     rerender(
       <BizOverviewView
         canViewBusinessFinancials={false}
-        initialSummary={EXEC_CONNECTED_SUMMARY}
+        initialSummary={connectedRevSummary}
         initialGaps={SAMPLE_GAPS}
-        initialProducts={SAMPLE_PRODUCTS}
       />,
     );
 
     expect(screen.getByTestId('rd-cockpit-engineer-scope-banner')).toBeTruthy();
+    expect(screen.getByTestId('kpi-eng-delivery-rate')).toBeTruthy();
     const textAfter = container.textContent ?? '';
     expect(textAfter).not.toContain('8,842');
-    expect(textAfter).not.toContain('54.2%');
-    expect(textAfter).not.toContain('195.2');
     expect(textAfter).not.toContain('净营收');
-    expect(textAfter).not.toContain('毛利率');
+    expect(textAfter).not.toContain('经营与研发投入');
   });
 
   it('recovers from API failure via retry button and supports fallback fetch transport', async () => {
@@ -504,28 +543,12 @@ describe('Track 2B: product-cockpit (BizOverviewView & DataGapPanel)', () => {
           headers: { 'Content-Type': 'application/json' },
         });
       }
-      if (url.includes('rdWorkbench:dataGapRegistryList')) {
-        return new Response(
-          JSON.stringify({
-            data: {
-              items: SAMPLE_GAPS,
-              total: SAMPLE_GAPS.length,
-              summary: { connected: 1, pending_verify: 1, not_connected: 2 },
-              financialsRestricted: false,
-            },
-          }),
-          { status: 200, headers: { 'Content-Type': 'application/json' } },
-        );
-      }
       return new Response(
         JSON.stringify({
           data: {
-            items: SAMPLE_PRODUCTS,
-            total: SAMPLE_PRODUCTS.length,
-            productLines: [],
-            ontologyAvailable: true,
-            planningAvailable: true,
-            unlinkedProjects: [],
+            items: SAMPLE_GAPS,
+            total: SAMPLE_GAPS.length,
+            summary: { connected: 1, pending_verify: 1, not_connected: 2 },
             financialsRestricted: false,
           },
         }),
@@ -544,56 +567,62 @@ describe('Track 2B: product-cockpit (BizOverviewView & DataGapPanel)', () => {
     fireEvent.click(screen.getByRole('button', { name: '重试' }));
 
     await waitFor(() => {
-      expect(screen.getByTestId('kpi-portfolio-revenue')).toBeTruthy();
+      expect(screen.getByTestId('kpi-biz-investment')).toBeTruthy();
     });
-    expect(within(screen.getByTestId('kpi-portfolio-revenue')).getByText('¥8,842.5 千元')).toBeTruthy();
+    expect(screen.getByTestId('kpi-biz-investment').textContent).toContain('860 h');
   });
 
-  it('formats epoch-millisecond date cells in 产品线级实绩 as CST YYYY-MM-DD and displays merged authoritative product totals with governed card subline', () => {
-    const ontologyHeavySummary: BizOverviewSummaryResponse = {
-      ...EXEC_CONNECTED_SUMMARY,
-      productPortfolio: {
-        governedProductsTotal: 592,
-        formalCount: 475,
-        candidateCount: 117,
-        governedCardsCount: 0,
-        authoritativeLinesCount: 8,
-        authoritativeModelsCount: 592,
-      },
-      lineFinancials: [
-        {
-          tableId: 'tbl_sync',
-          recordId: 'rec_sync_1',
-          lineName: '专业检测产品线',
-          fiscalYear: '2025',
-          metrics: {
-            费用期间起始日: 1738252800000,
-            费用期间截止日: 1740758400000,
-            净营收千元: 6200,
-          },
-        },
-      ],
-    };
-
-    const { container } = render(
+  it.each(['summary', 'registry', 'catalog'])('honors %s restriction even with a stale authorized viewer and payload', async (source) => {
+    render(
       <BizOverviewView
-        canViewBusinessFinancials={true}
-        initialSummary={ontologyHeavySummary}
-        initialGaps={SAMPLE_GAPS}
-        initialProducts={SAMPLE_PRODUCTS}
+        canViewBusinessFinancials
+        initialSummary={{
+          ...EXEC_CONNECTED_SUMMARY,
+          portfolioNetRevenueK: 8842.5,
+          financialsRestricted: source === 'summary',
+        }}
+        initialProducts={{
+          items: [], total: 0, productLines: [], ontologyAvailable: true,
+          planningAvailable: true, unlinkedProjects: [], financialsRestricted: source === 'catalog',
+        }}
+        initialGaps={{
+          items: SAMPLE_GAPS, total: 4, summary: { connected: 1, not_connected: 2, pending_verify: 1 },
+          financialsRestricted: source === 'registry',
+        }}
       />,
     );
+    expect(screen.getByTestId('kpi-eng-delivery-rate')).toBeTruthy();
+    expect(screen.getByTestId('kpi-eng-quality')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('rd-cockpit-open-gaps-btn'));
+    await screen.findByTestId('rd-datagap-drawer');
+    expect(document.body.textContent).not.toMatch(/营收|毛利|导流|费用|8,842|ERP|经营与研发投入/);
+  });
 
-    const kpiProd = screen.getByTestId('kpi-product-portfolio');
-    expect(within(kpiProd).getByText('592')).toBeTruthy();
-    expect(within(kpiProd).getByText('正式 475')).toBeTruthy();
-    expect(within(kpiProd).getByText('候选 117')).toBeTruthy();
-    expect(kpiProd.textContent).toContain('权威产品线 8 条 · 已建治理卡 0 款');
+  it('supports standalone reusable DataGapBanner, DataGapTable filtering, and DataGapDrawer states', () => {
+    const onOpen = vi.fn();
+    render(
+      <div>
+        <DataGapBanner items={SAMPLE_GAPS} canViewBusinessFinancials={true} onOpenDetail={onOpen} />
+        <DataGapTable items={SAMPLE_GAPS} canViewBusinessFinancials={true} />
+        <DataGapDrawer open={false} onOpenChange={() => {}} items={SAMPLE_GAPS} />
+      </div>,
+    );
 
-    // Epoch-ms timestamps formatted in UTC+8 (CST) YYYY-MM-DD, never raw comma-grouped ms
-    expect(screen.getByText('2025-01-31')).toBeTruthy();
-    expect(screen.getByText('2025-03-01')).toBeTruthy();
-    expect(screen.getByText('6,200')).toBeTruthy();
-    expect(container.textContent).not.toContain('1,738,252,800,000');
+    const banner = screen.getByTestId('rd-datagap-banner');
+    expect(banner.textContent).toContain('未接入 2');
+    expect(banner.textContent).toContain('待核实 1');
+    expect(banner.textContent).toContain('已接入 1');
+    fireEvent.click(banner);
+    expect(onOpen).toHaveBeenCalledTimes(1);
+
+    const searchInput = screen.getByLabelText('搜索指标、来源系统或字段');
+    fireEvent.change(searchInput, { target: { value: 'RMA' } });
+    const tableWrap = screen.getByTestId('rd-datagap-table');
+    expect(within(tableWrap).getByText('售后 RMA 质量反馈闭环')).toBeTruthy();
+    expect(within(tableWrap).queryByText('单品净营收（SKU 级）')).toBeNull();
+    expect(within(tableWrap).getByText('共 1 / 4 项指标')).toBeTruthy();
+
+    fireEvent.change(searchInput, { target: { value: 'NO_SUCH_METRIC_XYZ' } });
+    expect(within(tableWrap).getByText('暂无匹配的数据接入项')).toBeTruthy();
   });
 });

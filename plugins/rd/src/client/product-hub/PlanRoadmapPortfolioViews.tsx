@@ -765,6 +765,7 @@ const PlanPortfolioViewContent: React.FC<PlanPortfolioViewProps> = ({
                       </td>
                       <td>
                         {overview?.lineFinancials?.some((lf) => {
+                          if (lf.isCombinedGroup) return false;
                           const lfCanonical = resolveClientCanonicalLineCode(
                             lf.lineName,
                             null,
@@ -776,6 +777,8 @@ const PlanPortfolioViewContent: React.FC<PlanPortfolioViewProps> = ({
                           );
                         }) ? (
                           <StatusPill tone="ok">已接入线级实绩</StatusPill>
+                        ) : overview?.lineFinancials?.some((lf) => lf.isCombinedGroup && lf.coveredLineCodes.includes(row.lineCode)) ? (
+                          <StatusPill tone="info">合并口径</StatusPill>
                         ) : (
                           <StatusPill tone="neutral">未接入</StatusPill>
                         )}

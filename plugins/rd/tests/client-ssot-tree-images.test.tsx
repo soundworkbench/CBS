@@ -927,7 +927,14 @@ describe('SSOT Wave 1 Frontend: 5-Line 4-Level Product Tree, 3-Tier Images & Tec
             },
             deliveryHealth: { activeProjectsTotal: 4, explicitlyLinkedProjects: 4, unlinkedProjects: 0 },
             qualityHealth: { openIpdIssues: 0, rmaFeedbacksCount: 0 },
-            lineFinancials: [{ tableId: 't1', recordId: 'r1', lineName: '电声产品线', fiscalYear: '2026', metrics: {} }],
+            lineFinancials: [
+              { tableId: 't1', recordId: 'r1', lineName: '电声产品线', fiscalYear: '2026', metrics: {} },
+              {
+                tableId: 't1', recordId: 'r2', lineName: '示例组（声像、传感）', isCombinedGroup: true,
+                coveredLineCodes: ['L2', 'L5'], coveredLineNames: ['声像产品线', '传感产品线'],
+                fiscalYear: '2026', metrics: { net_revenue_k: 400 },
+              },
+            ],
           },
         };
       }
@@ -956,6 +963,8 @@ describe('SSOT Wave 1 Frontend: 5-Line 4-Level Product Tree, 3-Tier Images & Tec
     });
     const rows = container.querySelectorAll('tbody tr');
     expect(rows.length).toBe(5);
+    expect(screen.getAllByText('合并口径')).toHaveLength(2);
+    expect(screen.getAllByText('已接入线级实绩')).toHaveLength(1);
     expect(container.textContent).toContain('L1/EL');
     expect(container.textContent).toContain('L5/SE');
     expect(container.textContent).not.toContain('电声销售部');

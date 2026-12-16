@@ -2,6 +2,7 @@ import type { APIClientLike } from '@nocobase/client';
 import type {
   DataGapDomain,
   DataGapStatus,
+  PlanningLineFinancialSnapshot,
   RdDataGapRegistryItem,
   RdProductRecord,
   UnlinkedProjectSummary,
@@ -9,13 +10,7 @@ import type {
 import { canceled } from '../api/feedback';
 import { registerTransport } from '../api/injectAllApiClients';
 
-export interface PlanningLineFinancialSnapshot {
-  tableId: string;
-  recordId: string;
-  lineName: string | null;
-  fiscalYear: string | null;
-  metrics: Record<string, number | null>;
-}
+export type { PlanningLineFinancialSnapshot };
 
 export interface BizOverviewNonFinancialSummary {
   financialsRestricted: boolean;
@@ -27,7 +22,26 @@ export interface BizOverviewNonFinancialSummary {
     authoritativeLinesCount: number;
     authoritativeModelsCount: number;
   };
+  lineSummaries?: Array<{
+    lineCode: string;
+    abbreviation: string;
+    lineName: string;
+    productCount: number;
+    formalCount: number;
+    candidateCount: number;
+    activeProjectCount: number;
+    lifecycleCounts?: {
+      on_sale: number;
+      developing: number;
+      planning: number;
+      eos_eol: number;
+    };
+    hours30d?: number;
+  }>;
   deliveryHealth: {
+    stageDistribution?: Array<{ stage: string; count: number }>;
+    overdueProjects?: number;
+    milestones?: { total: number; completed: number; overdue: number };
     activeProjectsTotal: number;
     explicitlyLinkedProjects: number;
     unlinkedProjects: number;
@@ -35,6 +49,40 @@ export interface BizOverviewNonFinancialSummary {
   qualityHealth: {
     openIpdIssues: number;
     rmaFeedbacksCount: number;
+  };
+  cockpitVisuals?: {
+    ipdFunnel: Array<{ stage: string; count: number; delayedCount: number }>;
+    hoursSummary: {
+      total30d: number;
+      hasEnoughHistory?: boolean;
+      trend: Array<{ label: string; weekIndex?: number; hours: number }>;
+    };
+    hasEnoughHistory?: boolean;
+    productTrend?: Array<{ label: string; weekIndex?: number; newProducts: number }>;
+    deliveryTrend: Array<{ label: string; weekIndex?: number; completedGates: number | null; openIssues: number | null }>;
+    topReviews: Array<{
+      id: string;
+      title: string;
+      projectName: string;
+      stage: string;
+      delayDays: number;
+      status: string;
+    }>;
+    topInsights: Array<{
+      id: string;
+      title: string;
+      productLine: string;
+      priority: string;
+      recType: string;
+    }>;
+    topRisks: Array<{
+      id: string;
+      title: string;
+      category: 'risk' | 'cert';
+      level: 'high' | 'medium' | 'low';
+      meta: string;
+    }>;
+    expiringCertsCount: number;
   };
 }
 

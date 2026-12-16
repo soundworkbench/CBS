@@ -1,6 +1,24 @@
 import { RD_FINANCIAL_VIEW_ROLES } from '../access-control/types';
 import type { CanonicalProductLineCode } from './canonical-lines';
 
+export type PlanningLineFinancialSnapshot = {
+  tableId: string;
+  recordId: string;
+  fiscalYear: string | null;
+  month?: number | null;
+  metrics: Record<string, number | null>;
+} & ({
+  isCombinedGroup: true;
+  lineName: string;
+  lineCode?: never;
+  coveredLineCodes: string[];
+  coveredLineNames: string[];
+} | {
+  isCombinedGroup?: false;
+  lineCode?: string;
+  lineName: string | null;
+});
+
 export const PRODUCT_LIFECYCLE_KINDS = ['candidate', 'formal'] as const;
 export type ProductLifecycleKind = (typeof PRODUCT_LIFECYCLE_KINDS)[number];
 
