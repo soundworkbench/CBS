@@ -127,7 +127,7 @@ export interface ShellActorContext {
 
 interface ShellAdapters {
   prefetch?: (path: string) => Promise<void>;
-  searchAdapter?: (query: string, context?: ShellActorContext) => Promise<ShellSearchResult[]>;
+  searchAdapter?: (query: string, signal?: AbortSignal, context?: ShellActorContext) => Promise<ShellSearchResult[]>;
   pendingCountAdapter?: (context?: ShellActorContext) => Promise<ShellPendingSummary>;
 }
 

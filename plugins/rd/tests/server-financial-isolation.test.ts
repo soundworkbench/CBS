@@ -409,8 +409,28 @@ describe('Wave 1B Exhaustive Fail-Closed Financial Isolation Matrix', () => {
     ]);
     try {
       registerRdShellDomain(rm, db);
-      const res = await domain.searchAdapter('商业论证', { userId: 'eng1', roles: ['rd_builder'] });
-      expect(res).toEqual([]);
+      const resNoSignal = await domain.searchAdapter('商业论证', undefined, {
+        userId: 'eng1',
+        roles: ['rd_builder'],
+      });
+      expect(resNoSignal).toEqual([]);
+      const ac = new AbortController();
+      const resWithSignal = await domain.searchAdapter('商业论证', ac.signal, {
+        userId: 'eng1',
+        roles: ['rd_builder'],
+      });
+      expect(resWithSignal).toEqual([]);
+      const resMenuWithSignal = await domain.searchAdapter('IPD', ac.signal, {
+        userId: 'fin1',
+        roles: ['planning_admin'],
+      });
+      expect(resMenuWithSignal).toEqual([{ id: 'rd:ipd', label: 'IPD', path: '/rd/ipd' }]);
+      ac.abort();
+      const resAborted = await domain.searchAdapter('IPD', ac.signal, {
+        userId: 'fin1',
+        roles: ['planning_admin'],
+      });
+      expect(resAborted).toEqual([]);
     } finally {
       if (prev) rt[shellKey] = prev;
       else delete rt[shellKey];

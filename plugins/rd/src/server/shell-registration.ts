@@ -224,7 +224,8 @@ export function registerRdShellDomain(resourceManager: object | undefined, db: D
   // A separate application proxy is passed to each plugin. The shell keys the registry by the shared resource manager.
   const registry = resourceManager && runtime[registryKey]?.get(resourceManager);
   return registerRdNavigation(registry, {
-    async searchAdapter(query, context?: ShellActorContext) {
+    async searchAdapter(query, signal?: AbortSignal, context?: ShellActorContext) {
+      if (signal?.aborted) return [];
       const term = sanitizeEngineeringText(query).toLowerCase();
       if (!term) return [];
       const canViewFinancials = hasFinancialViewRole(context?.roles ?? []);

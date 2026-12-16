@@ -331,7 +331,7 @@ describe('@soundworkbench/plugin-rd Server CJS Runtime', () => {
       listeners.set(event, handler);
     } });
     type Registration = { id: string; shortName: string; requiredRoles: readonly string[];
-      searchAdapter: (query: string, context?: { userId?: string; roles?: readonly string[] }) => Promise<unknown>;
+      searchAdapter: (query: string, signal?: AbortSignal, context?: { userId?: string; roles?: readonly string[] }) => Promise<unknown>;
       pendingCountAdapter: (context?: { userId?: string; roles?: readonly string[] }) => Promise<unknown> };
     let registrations: Registration[] = [];
     const registry = {
