@@ -930,7 +930,10 @@ describe('2. PlmView sidebar-driven 6-module switching, zero duplicate search & 
       await Promise.resolve();
     });
     expect(workspace.dataset.plmActiveTab).toBe('parts');
-    expect(topBar.querySelector('.ops-topbar-title')?.textContent).toBe('物料');
+    expect(topBar.querySelector('.ops-topbar-title')?.textContent).toBe('物料器件');
+    expect(topBar.textContent).toContain('器件选型');
+    expect(topBar.textContent).toContain('参数化选型');
+    expect(container.querySelectorAll('[aria-label="物料视图"] [role="tab"] svg')).toHaveLength(0);
     expect(container.querySelectorAll('input[type="search"]')).toHaveLength(1);
     expect(container.querySelector('#plmPartsSearch')).toBeTruthy();
     expect(container.textContent).not.toContain('发起工程变更');
@@ -940,7 +943,7 @@ describe('2. PlmView sidebar-driven 6-module switching, zero duplicate search & 
 
     // Switch through all 6 PLM sub-menus via left sidebar buttons
     const expectedTitles: Record<PlmTabKey, string> = {
-      parts: '物料',
+      parts: '物料器件',
       bom: 'BOM',
       ecn: '变更',
       cad: '图档',
@@ -964,7 +967,7 @@ describe('2. PlmView sidebar-driven 6-module switching, zero duplicate search & 
       expect(workspace.dataset.plmActiveTab).toBe(tabKey);
       expect(topBar.querySelector('.ops-topbar-title')?.textContent).toBe(expectedTitles[tabKey]);
       const tabGroups = {
-        parts: { selector: '[aria-label="物料视图"] [role="tab"]', labels: ['物料台账', '器件选型', '参数化选型'] },
+        parts: { selector: '[aria-label="物料视图"] [role="tab"]', labels: ['物料台账', '规格清洗', '归一优选', '呆滞治理'] },
         bom: { selector: '[data-plm-ebom-mode]', labels: ['SAP正本', '研发草稿', '替代料管理', '固件清单', '成本与风险'] },
         ecn: { selector: '[data-plm-change-subtab] button', labels: ['变更执行', '变更申请', '影响与替料'] },
         cad: { selector: '[data-plm-vault-subtab] button', labels: ['受控电子仓', '结构图纸包', '外发受控包', 'CAD集成', '图档比对', '受控文档'] },

@@ -1,5 +1,6 @@
+import { RdSelect } from '../ui/RdSelect';
 import React, { useEffect, useState } from 'react';
-import { Button } from '@soundworkbench/workbench-kit/patterns';
+import { Button, Table, TableBody, TableHeader, TableRow, TableCell, TableHead } from '@soundworkbench/workbench-kit/patterns';
 import type { PlmPart } from '../../shared/plm';
 import { requestAction } from '../api/workbenchApi';
 import { Overlay } from '../ui/Overlay';
@@ -28,8 +29,8 @@ function Details({ item }: { item: Item }) {
   return <>
     <strong>{labels[item.cleansing_source]} · 置信度 {Math.round(item.cleansing_confidence * 100)}%</strong>
     {item.conflicts_json.map(conflict => <div key={conflict} role="alert">{conflict}</div>)}
-    <table aria-label="标准字段"><tbody>{fields.map(([label,value],i) =>
-      <tr key={i}><th>{label}</th><td>{value || '—'}</td></tr>)}</tbody></table>
+    <Table aria-label="标准字段"><TableBody>{fields.map(([label,value],i) =>
+      <TableRow key={i}><TableHead>{label}</TableHead><TableCell>{value || '—'}</TableCell></TableRow>)}</TableBody></Table>
   </>;
 }
 export function PartSpecCleansingDrawer({ parts, onClose, onChanged }: {
@@ -104,9 +105,9 @@ export function PartSpecCleansingDrawer({ parts, onClose, onChanged }: {
         <Button variant="ghost" disabled={busy} onClick={onClose}>关闭</Button></header>
       {batch ? <>
         <p>仅核准置信度至少 95% 且无冲突的草稿。任一项未通过时整批撤回。</p>
-        <table><thead><tr><th>料号</th><th>名称</th><th>待核准规格</th><th>置信度</th></tr></thead><tbody>
-          {parts.map(p => <tr key={p.sap}><td>{p.sap}</td><td>{p.name}</td><td>{drafts.find(d => d.sap_code === p.sap)?.spec_normalized}</td>
-            <td>{Math.round((p.specDraft?.confidence ?? 0) * 100)}%</td></tr>)}</tbody></table>
+        <Table><TableHeader><TableRow><TableHead>料号</TableHead><TableHead>名称</TableHead><TableHead>待核准规格</TableHead><TableHead>置信度</TableHead></TableRow></TableHeader><TableBody>
+          {parts.map(p => <TableRow key={p.sap}><TableCell>{p.sap}</TableCell><TableCell>{p.name}</TableCell><TableCell>{drafts.find(d => d.sap_code === p.sap)?.spec_normalized}</TableCell>
+            <TableCell>{Math.round((p.specDraft?.confidence ?? 0) * 100)}%</TableCell></TableRow>)}</TableBody></Table>
         <Button disabled={busy || drafts.length !== parts.length || drafts.some(d => d.own)} onClick={approve}>一键核准 {parts.length} 项</Button>
       </> : <>
         <div>原始名称 · {part.name}<br />原规格 · {part.spec || '—'}<br />当前核准 · {part.specNormalized || '—'}</div>
@@ -121,7 +122,8 @@ export function PartSpecCleansingDrawer({ parts, onClose, onChanged }: {
           <div><input type="checkbox" id="rd-cache-photo" checked={photos} onChange={e => setPhotos(e.target.checked)} /> 仅在唯一精确匹配时缓存官方图片</div>
           {manual ? <form onSubmit={e => { e.preventDefault(); void save(new FormData(e.currentTarget)); }}>
             <div className="rd-part-fields">
-              <label>标准<select name="taxonomy_standard"><option>digikey_v4</option><option>gb_iso_mech</option><option>whole_machine</option></select></label>
+              <label>标准<RdSelect name="taxonomy_standard" aria-label="标准" defaultValue="digikey_v4"
+                options={['digikey_v4','gb_iso_mech','whole_machine'].map(value => ({value,label:value}))} /></label>
               <label>分类路径<input name="category_path" required defaultValue={current?.category_path} /></label>
               <label>制造商<input name="manufacturer" defaultValue={current?.manufacturer} /></label>
               <label>MPN<input name="mpn" defaultValue={current?.mpn} /></label>

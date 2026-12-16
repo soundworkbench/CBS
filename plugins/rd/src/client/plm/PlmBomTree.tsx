@@ -89,6 +89,7 @@ export interface PlmBomTreeProps {
   onSelectBom: (selection: ClientPlmBomSelection) => void;
   onSelectPart: (part: PlmPart, opts?: { hasSubBom?: boolean }) => void;
   partsMode?: PlmPartsSubMode;
+  cleansingMode?: boolean;
   onOpenPartDetail?: (sapCode: string) => void;
   onSelectPartSap?: (sap: string, opts?: { hasSubBom?: boolean }) => void;
   partRequest?: React.ReactNode;
@@ -194,6 +195,7 @@ export function PlmBomTree({
   onSelectPart,
   onSelectPartSap,
   partsMode,
+  cleansingMode,
   onOpenPartDetail,
   partRequest,
   onOpenBaselineFreeze,
@@ -230,7 +232,7 @@ export function PlmBomTree({
   // Scalable Material Master server-paginated state
   const [partsInputQuery, setPartsInputQuery] = useState<string>('');
   const [debouncedPartsQuery, setDebouncedPartsQuery] = useState<string>('');
-  const [cleansing, setCleansing] = useState('');
+  const [cleansing, setCleansing] = useState(cleansingMode ? 'pending' : '');
   const [partFilter, setPartFilter] = useState<PlmPartFilterKey>('ALL');
   const [partsPage, setPartsPage] = useState<number>(1);
   const viewer = useViewer();
@@ -734,6 +736,7 @@ export function PlmBomTree({
           </>
         ) : (
           <PlmPartsMasterTable
+            cleansingMode={cleansingMode}
             cleansing={cleansing}
             onCleansing={value => { setCleansing(value); setPartsPage(1); }}
             searchQuery={partsInputQuery}

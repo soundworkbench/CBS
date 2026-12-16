@@ -17,6 +17,7 @@ import { ensureIntelIntakeTables } from './intel-intake/collections';
 import { ensureIpdOpsWave2aSchema } from './ipd-ops/collections';
 import { ensureTemplatesSeededIfEmpty } from './parametric-lib/parametric-service';
 import { ensurePartMedia } from './plm-media/schema';
+import { ensurePlmOptimization } from './plm-optimization/schema';
 import { ensurePartCatalog } from './part-catalog/schema';
 import { ensureParametricLibTables } from './parametric-lib/schema';
 import { applyPartMasterAdditiveSchemaMigration } from './part-master/schema';
@@ -425,6 +426,7 @@ export async function applyWave4AdditiveSchemaBootstrap(
   const parametricLibRes = await ensureParametricLibTables(db, logger);
   await ensurePartMedia(db);
   await ensurePartCatalog(db);
+  await ensurePlmOptimization(db);
 
   let parametricTemplatesSeeded = false;
   if (db.getCollection('rd_plm_param_templates')?.model?.findAll) {

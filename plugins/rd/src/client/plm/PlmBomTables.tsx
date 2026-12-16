@@ -1,8 +1,8 @@
-import { useVisibleColumns } from '../ui/tableFilters';
+import { SingleFacet, useVisibleColumns } from '../ui/tableFilters';
 import { StatusPill, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@soundworkbench/workbench-kit/patterns';
 import { EbomLevel } from '../ui/EbomTree';
 import { PlmServerTable } from './PlmServerTable';
-import { Button, WorkbenchDataTableToolbar, type WorkbenchColumn } from '@soundworkbench/workbench-kit/patterns';
+import { Button, WorkbenchFacetFilterBar, type WorkbenchColumn } from '@soundworkbench/workbench-kit/patterns';
 import React, { useState } from 'react';
 import type { PlmBomEnrichedRow, PlmPart } from '../../shared/plm/index.js';
 import { RD_PART_MASTER_EDIT_ROLES } from '../../shared/part-master/index.js';
@@ -141,6 +141,7 @@ export function PlmEbomGridTable({
 }
 
 export interface PlmPartsMasterTableProps {
+  cleansingMode?: boolean;
   cleansing?: string;
   onCleansing?: (value: string) => void;
   searchQuery?: string;
@@ -166,7 +167,7 @@ export interface PlmPartsMasterTableProps {
 }
 
 export function PlmPartsMasterTable({
-  cleansing = '', onCleansing,
+  cleansingMode, cleansing = '', onCleansing,
   searchQuery = '',
   onSearchChange,
   filters,
@@ -194,7 +195,7 @@ export function PlmPartsMasterTable({
   const selected = partItems.filter(p => p.specDraft && checked.includes(p.specDraft.id));
   const [bulkImportOpen, setBulkImportOpen] = useState(false);
 
-  const display = useVisibleColumns({ productType: 'SAP 类型', unit: '基本单位', plants: '工厂代码', sapSyncStatus: 'SAP 同步状态' });
+  const display = useVisibleColumns(cleansingMode ? { productType: 'SAP 类型', unit: '基本单位' } : { productType: 'SAP 类型', unit: '基本单位', plants: '工厂代码', sapSyncStatus: 'SAP 同步状态' });
   const selectPart = (part: PlmPart) => onSelectPart(part, { hasSubBom: Boolean(part.hasBom) });
   const columns: WorkbenchColumn<PlmPart>[] = [
     { key: 'image', header: '图片', cell: p => <PartImage part={p} /> },
@@ -240,24 +241,22 @@ export function PlmPartsMasterTable({
 
   return (
     <>
-      <div data-plm-parts-enrich-toolbar="true">
-        <WorkbenchDataTableToolbar
+      <div data-plm-parts-enrich-toolbar="true" style={{padding: 16, borderBottom: '1px solid var(--sw-border)'}}>
+        <WorkbenchFacetFilterBar
           search={onSearchChange && {
             id: 'plmPartsSearch', 'aria-label': '搜索物料主数据', placeholder: '搜索 SAP 料号 / 名称 / 规格…',
             value: searchQuery, onChange: event => onSearchChange(event.target.value),
           }}
-          filters={<>{filters}
-            <div role="group" aria-label="清洗状态" className="cs-tabs-pill">
-              {[['','全部'],['pending','待清洗'],['review','待核准'],['approved','已核准']].map(([key,label]) =>
-                <button type="button" key={key} className="cs-tab-pill" aria-pressed={cleansing === key}
-                  data-state={cleansing === key ? 'active' : 'inactive'} onClick={() => { setChecked([]); onCleansing?.(key); }}>{label}</button>)}
-            </div>
+          children={<>{filters}
+            {cleansingMode && <SingleFacet title="清洗状态" value={cleansing || 'ALL'}
+              options={[{value:'pending',label:'待清洗'},{value:'review',label:'待核准'},{value:'approved',label:'已核准'}]}
+              onChange={value => { setChecked([]); onCleansing?.(value === 'ALL' ? '' : value); }} />}
           </>}
           actions={<>
             {display.toggle}
             {canEditPartMaster && selected.length > 0 && <Button size="sm" disabled={selected.length > 50}
               onClick={() => setReview(selected)}>批量核准 ({selected.length})</Button>}
-            {canEditPartMaster && (
+            {canEditPartMaster && !cleansingMode && (
               <button type="button" className="cs-btn cs-btn--secondary plm-btn-sm"
                 data-plm-open-bulk-enrich="true" onClick={() => setBulkImportOpen(true)}>
                 批量富化导入
@@ -296,7 +295,8 @@ export function PlmPartsMasterTable({
         loading={partsLoading} empty={partsLoading ? '正在检索物料主数据…' : '未找到匹配物料'}
         selected={p => selectedSap === p.sap}
         onSelect={selectPart}
-        columns={columns.filter(c => display.visible(c.key))}
+        columns={columns.filter(c => display.visible(c.key) &&
+          (cleansingMode ? !['plants','sapSyncStatus'].includes(c.key) : c.key !== 'cleansing'))}
       />
 
       <div

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Button } from '@soundworkbench/workbench-kit/patterns';
+import { Button, Table, TableBody, TableHeader, TableRow, TableCell, TableHead } from '@soundworkbench/workbench-kit/patterns';
 import type { PlmPart } from '../../shared/plm';
 import { requestAction } from '../api/workbenchApi';
 import { Overlay } from '../ui/Overlay';
@@ -48,8 +48,8 @@ export function PartImageUploadModal({ part, batch, onClose, onChanged }: {
       <span>{batch ? '以完整 SAP 料号作为文件名，每批最多 25 张、25 MiB。' : part.sap} PNG / JPEG / WebP / AVIF，每张最多 5 MiB。</span>
       <input type="file" accept="image/png,image/jpeg,image/webp,image/avif" multiple={batch} disabled={busy}
         onChange={e => { setFiles(Array.from(e.target.files ?? [])); setMessage(''); e.target.value = ''; }} />
-      {!!files.length && <table><thead><tr><th>文件</th><th>确认料号</th></tr></thead>
-        <tbody>{files.map((f,i) => <tr key={i}><td>{f.name}</td><td>{code(f)}</td></tr>)}</tbody></table>}
+      {!!files.length && <Table><TableHeader><TableRow><TableHead>文件</TableHead><TableHead>确认料号</TableHead></TableRow></TableHeader>
+        <TableBody>{files.map((f,i) => <TableRow key={i}><TableCell>{f.name}</TableCell><TableCell>{code(f)}</TableCell></TableRow>)}</TableBody></Table>}
       {message && <div role="status">{message}</div>}
       <Button disabled={busy || !files.length} onClick={submit}>{busy ? '上传中…' : '确认料号并上传'}</Button>
     </div>
