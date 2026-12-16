@@ -38,7 +38,23 @@ import {
 } from './sharedStyles';
 import { TaskEditDrawer } from './TaskEditDrawer';
 import { TaskInlineCreateForm } from './TaskInlineCreateForm';
+import {
+  buildProjectScheduleModel,
+  TasksScheduleSection,
+  type ProjectScheduleModel,
+  type ProjectSchedulePhaseGroup,
+  type ProjectScheduleTaskBar,
+} from './TasksScheduleSection';
 import { TaskWbsTable } from './TaskWbsTable';
+
+export {
+  buildProjectScheduleModel,
+  type ProjectScheduleModel,
+  type ProjectSchedulePhaseGroup,
+  type ProjectScheduleTaskBar,
+};
+
+export type TasksWbsDisplayMode = 'list' | 'schedule';
 
 export interface TaskProjectOption {
   projectId: string;
@@ -53,6 +69,7 @@ export interface TasksWbsViewProps {
   projectOptions?: TaskProjectOption[];
   initialData?: IpdTaskListResponse;
   initialTaskCode?: string;
+  initialViewMode?: TasksWbsDisplayMode;
   onFetchTasks?: (filter: IpdTaskListFilter) => Promise<IpdTaskListResponse>;
   onCreateTask?: (input: IpdTaskCreateInput) => Promise<IpdTaskRecord>;
   onUpdateTask?: (id: number, input: IpdTaskUpdateInput) => Promise<IpdTaskRecord>;
@@ -118,6 +135,7 @@ export function TasksWbsView({
   projectOptions,
   initialData,
   initialTaskCode,
+  initialViewMode = 'list',
   onFetchTasks = fetchIpdTasks,
   onCreateTask = createIpdTaskApi,
   onUpdateTask = updateIpdTaskApi,
@@ -126,6 +144,8 @@ export function TasksWbsView({
   const viewer = useViewer();
   const effectiveUserId = currentUserId ?? viewer?.viewerKey;
   const [scopeTab, setScopeTab] = useState<'all' | 'mine'>('all');
+  const [viewMode, setViewMode] = useState<TasksWbsDisplayMode>(initialViewMode);
+  const [collapsedPhases, setCollapsedPhases] = useState<Record<string, boolean>>({});
   const [data, setData] = useState<IpdTaskListResponse | null>(() => initialData ?? (!projectId && pages.tasks.get(viewer) || null));
   const [loading, setLoading] = useState(!initialData);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -231,11 +251,19 @@ export function TasksWbsView({
     );
   }, [data, effectiveUserId, initialData, scopeTab]);
 
-  const { filteredTree, matchedCount } = useMemo(() => {
-    if (!data) return { filteredTree: [] as IpdTaskTreeNode[], matchedCount: 0 };
+  const { filteredTree, filteredFlat, matchedCount } = useMemo(() => {
+    if (!data) {
+      return {
+        filteredTree: [] as IpdTaskTreeNode[],
+        filteredFlat: [] as IpdTaskRecord[],
+        matchedCount: 0,
+      };
+    }
     const q = query.trim().toLowerCase();
     const isUnfiltered = !q && !statusFilter.length && !priorityFilter.length && !projectFilter.length && (scopeTab === 'all' || !initialData);
-    if (isUnfiltered) return { filteredTree: data.tree, matchedCount: data.flat.length };
+    if (isUnfiltered) {
+      return { filteredTree: data.tree, filteredFlat: data.flat, matchedCount: data.flat.length };
+    }
 
     const matched = scopeFlat.filter((task) => {
       if (statusFilter.length && !statusFilter.includes(task.status)) return false;
@@ -252,8 +280,13 @@ export function TasksWbsView({
       }
       return true;
     });
-    return { filteredTree: buildClientTree(matched), matchedCount: matched.length };
+    return { filteredTree: buildClientTree(matched), filteredFlat: matched, matchedCount: matched.length };
   }, [data, initialData, priorityFilter, projectFilter, query, scopeFlat, scopeTab, statusFilter]);
+
+  const scheduleModel = useMemo(
+    () => buildProjectScheduleModel(filteredFlat),
+    [filteredFlat],
+  );
 
   const filterKey = JSON.stringify({ scopeTab, statusFilter, priorityFilter, projectFilter, query, projectId });
   const hasActiveFilters = Boolean(query.trim() || statusFilter.length || priorityFilter.length || projectFilter.length);
@@ -415,6 +448,17 @@ export function TasksWbsView({
             { key: 'mine', label: '我的任务' },
           ]}
         />
+        <div data-tasks-view-toggle="true">
+          <WorkbenchTabs<TasksWbsDisplayMode>
+            label="任务视图切换"
+            value={viewMode}
+            onChange={setViewMode}
+            items={[
+              { key: 'list', label: '列表' },
+              { key: 'schedule', label: '项目排期' },
+            ]}
+          />
+        </div>
       </div>
 
       <div className="rd-ledger-card cs-sheet-panel rd-list-card border-border">
@@ -447,7 +491,7 @@ export function TasksWbsView({
           </>}
           hasActiveFilters={hasActiveFilters}
           onReset={resetFilters}
-          actions={columns.toggle}
+          actions={viewMode === 'list' ? columns.toggle : undefined}
         />
 
         {!readOnly && <BulkActionBar
@@ -502,33 +546,55 @@ export function TasksWbsView({
           />
         ) : null}
 
-        <TaskWbsTable
-          readOnly={readOnly}
-          visible={columns.visible}
-          loading={loading}
-          visibleRows={visibleRows}
-          collapsedIds={collapsedIds}
-          selectedIds={selectedIds}
-          projectOptions={availableProjects}
-          onToggleExpand={toggleExpand}
-          onToggleSelect={toggleSelect}
-          onToggleSelectAll={toggleSelectAll}
-          onAddSubtask={(node) => {
-            setInlineParentTask(node);
-            setInlineProjectId(node.projectId);
-            setShowInlineCreate(true);
-          }}
-          onEditTask={(node) => {
-            setEditingTask(node);
-            setDrawerError(null);
-            setDrawerConflict(false);
-          }}
-        />
+        {viewMode === 'list' ? (
+          <>
+            <TaskWbsTable
+              readOnly={readOnly}
+              visible={columns.visible}
+              loading={loading}
+              visibleRows={visibleRows}
+              collapsedIds={collapsedIds}
+              selectedIds={selectedIds}
+              projectOptions={availableProjects}
+              onToggleExpand={toggleExpand}
+              onToggleSelect={toggleSelect}
+              onToggleSelectAll={toggleSelectAll}
+              onAddSubtask={(node) => {
+                setInlineParentTask(node);
+                setInlineProjectId(node.projectId);
+                setShowInlineCreate(true);
+              }}
+              onEditTask={(node) => {
+                setEditingTask(node);
+                setDrawerError(null);
+                setDrawerConflict(false);
+              }}
+            />
 
-        <LedgerFooter
-          summary={`共 ${matchedCount} 项任务（${filteredTree.length} 项顶层）`}
-          pagination={pagination}
-        />
+            <LedgerFooter
+              summary={`共 ${matchedCount} 项任务（${filteredTree.length} 项顶层）`}
+              pagination={pagination}
+            />
+          </>
+        ) : (
+          <TasksScheduleSection
+            scheduleModel={scheduleModel}
+            loading={loading}
+            readOnly={readOnly}
+            collapsedPhases={collapsedPhases}
+            onTogglePhase={(phase) =>
+              setCollapsedPhases((prev) => ({
+                ...prev,
+                [phase]: !prev[phase],
+              }))
+            }
+            onSelectTask={(task) => {
+              setEditingTask(task);
+              setDrawerError(null);
+              setDrawerConflict(false);
+            }}
+          />
+        )}
       </div>
 
       <TaskEditDrawer

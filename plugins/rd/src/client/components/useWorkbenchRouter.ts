@@ -9,6 +9,15 @@ import type { NavKey } from './Sidebar';
 import type { PlmTabKey } from '../plm/PlmView';
 
 export const VALID_NAVS: readonly NavKey[] = [
+  'biz-overview',
+  'biz-products',
+  'biz-growth',
+  'plan-roadmap',
+  'plan-business-case',
+  'plan-portfolio',
+  'eng-prototypes',
+  'eng-certs',
+  'eng-reuse',
   'workbox',
   'insights',
   'projects',
@@ -34,16 +43,25 @@ export const VALID_NAVS: readonly NavKey[] = [
 
 export const VALID_PLM_TABS: readonly PlmTabKey[] = ['parts', 'bom', 'ecn', 'cad', 'quality', 'sap'];
 
+const LEGACY_GTM_TO_GROWTH_TAB: Record<string, string> = {
+  'gtm-launch': 'launch',
+  'gtm-value-prop': 'value-prop',
+  'gtm-sales-kit': 'sales-kit',
+  'gtm-first-orders': 'first-orders',
+};
+
 export interface InitialRouteState {
   nav: NavKey;
   projTab: ProjectTab;
   flowMode: 'l2' | 'l3';
   projectDetailId?: string;
+  productDetailId?: string;
   plmTab?: PlmTabKey;
   plmSubTab?: string;
   plmProductId?: string;
   partSapCode?: string;
   gtmSubTab?: GtmSubTab;
+  growthTab?: string;
   queryParams?: Record<string, string>;
 }
 
@@ -94,6 +112,32 @@ function parseHashRoute(hash: string): InitialRouteState | null {
   const withQuery = (state: InitialRouteState): InitialRouteState =>
     queryParams ? { ...state, queryParams } : state;
 
+  if (baseLower === '#biz-overview') return withQuery({ nav: 'biz-overview', projTab: 'list', flowMode: 'l2' });
+  if (baseLower === '#biz-products') return withQuery({ nav: 'biz-products', projTab: 'list', flowMode: 'l2' });
+  if (baseLower.startsWith('#biz-products/')) {
+    const rawBase = hash.trim().split('?', 1)[0] ?? '';
+    const rawId = rawBase.slice('#biz-products/'.length).replace(/\/+$/, '');
+    if (rawId) {
+      let decodedId = rawId;
+      try { decodedId = decodeURIComponent(rawId); } catch { /* keep raw */ }
+      return withQuery({ nav: 'biz-products', projTab: 'list', flowMode: 'l2', productDetailId: decodedId });
+    }
+    return withQuery({ nav: 'biz-products', projTab: 'list', flowMode: 'l2' });
+  }
+  if (baseLower === '#biz-growth') {
+    return withQuery({
+      nav: 'biz-growth',
+      projTab: 'list',
+      flowMode: 'l2',
+      ...(queryParams?.tab ? { growthTab: queryParams.tab } : {}),
+    });
+  }
+  if (baseLower === '#plan-roadmap') return withQuery({ nav: 'plan-roadmap', projTab: 'list', flowMode: 'l2' });
+  if (baseLower === '#plan-business-case') return withQuery({ nav: 'plan-business-case', projTab: 'list', flowMode: 'l2' });
+  if (baseLower === '#plan-portfolio') return withQuery({ nav: 'plan-portfolio', projTab: 'list', flowMode: 'l2' });
+  if (baseLower === '#eng-prototypes') return withQuery({ nav: 'eng-prototypes', projTab: 'list', flowMode: 'l2' });
+  if (baseLower === '#eng-certs') return withQuery({ nav: 'eng-certs', projTab: 'list', flowMode: 'l2' });
+  if (baseLower === '#eng-reuse') return withQuery({ nav: 'eng-reuse', projTab: 'list', flowMode: 'l2' });
   if (baseLower === '#workbox') return withQuery({ nav: 'workbox', projTab: 'list', flowMode: 'l2' });
   if (baseLower === '#insights') return withQuery({ nav: 'insights', projTab: 'list', flowMode: 'l2' });
   if (baseLower === '#projects') return withQuery({ nav: 'projects', projTab: 'list', flowMode: 'l2' });
@@ -244,6 +288,12 @@ export function legacyRdTarget(pathname: string) {
   if (/^\/rd\/insights\/issues\/?$/i.test(pathname)) return '/rd/insights?tab=issues';
   if (/^\/rd\/insights\/recommendations\/?$/i.test(pathname)) return '/rd/insights';
   if (/^\/rd\/insights\/intel\/?$/i.test(pathname)) return '/rd/insights';
+  const gtmMatch = /^\/rd\/gtm(?:\/([^/]+))?\/?$/i.exec(pathname);
+  if (gtmMatch) {
+    const rawSub = gtmMatch[1]?.toLowerCase();
+    const mapped = rawSub ? (LEGACY_GTM_TO_GROWTH_TAB[rawSub] ?? rawSub) : undefined;
+    return mapped ? `/rd/biz/growth?tab=${encodeURIComponent(mapped)}` : '/rd/biz/growth';
+  }
 }
 
 function subscribeToHistory(listener: () => void) {
@@ -281,6 +331,20 @@ export function readInitialRoute(
     if (legacy === '/rd/escalation') return { nav: 'escalation', projTab: 'list', flowMode: 'l2' };
     if (legacy === '/rd/insights?tab=issues') return { nav: 'insights', projTab: 'list', flowMode: 'l2', queryParams: { tab: 'issues' } };
     if (legacy === '/rd/insights') return { nav: 'insights', projTab: 'list', flowMode: 'l2' };
+    if (legacy && legacy.startsWith('/rd/biz/growth')) {
+      const legacyParams = new URLSearchParams(legacy.includes('?') ? legacy.slice(legacy.indexOf('?') + 1) : '');
+      const searchParams = new URLSearchParams(locationObj.search);
+      const merged: Record<string, string> = {};
+      legacyParams.forEach((v, k) => { merged[k] = v; });
+      searchParams.forEach((v, k) => { merged[k] = v; });
+      return {
+        nav: 'biz-growth',
+        projTab: 'list',
+        flowMode: 'l2',
+        ...(merged.tab ? { growthTab: merged.tab } : {}),
+        ...(Object.keys(merged).length > 0 ? { queryParams: merged } : {}),
+      };
+    }
     if (legacy && !/\/flow\/?$/i.test(locationObj.pathname)) {
       return { nav: 'projects', projTab: 'list', flowMode: 'l2' };
     }
@@ -313,6 +377,94 @@ export function readInitialRoute(
       const segment = rawSegment.toLowerCase();
       const rawParts = rawSegment.split('/');
       const [group, tab, extra] = segment.split('/');
+      const searchEntries = params.size > 0 ? Object.fromEntries(params.entries()) : undefined;
+      if (group === 'biz') {
+        if (!tab || tab === 'overview') {
+          return { nav: 'biz-overview', projTab: 'list', flowMode: 'l2', ...(searchEntries ? { queryParams: searchEntries } : {}) };
+        }
+        if (tab === 'products') {
+          if (extra) {
+            const rawProductId = rawParts.slice(2).join('/');
+            let decodedId = rawProductId;
+            try { decodedId = decodeURIComponent(rawProductId); } catch { /* keep raw */ }
+            return {
+              nav: 'biz-products',
+              projTab: 'list',
+              flowMode: 'l2',
+              productDetailId: decodedId,
+              ...(searchEntries ? { queryParams: searchEntries } : {}),
+            };
+          }
+          return { nav: 'biz-products', projTab: 'list', flowMode: 'l2', ...(searchEntries ? { queryParams: searchEntries } : {}) };
+        }
+        if (tab === 'growth') {
+          const growthTab = params.get('tab') ?? undefined;
+          return {
+            nav: 'biz-growth',
+            projTab: 'list',
+            flowMode: 'l2',
+            ...(growthTab ? { growthTab } : {}),
+            ...(searchEntries ? { queryParams: searchEntries } : {}),
+          };
+        }
+      }
+      if (group === 'products') {
+        if (tab) {
+          const rawProductId = rawParts.slice(1).join('/');
+          let decodedId = rawProductId;
+          try { decodedId = decodeURIComponent(rawProductId); } catch { /* keep raw */ }
+          return {
+            nav: 'biz-products',
+            projTab: 'list',
+            flowMode: 'l2',
+            productDetailId: decodedId,
+            ...(searchEntries ? { queryParams: searchEntries } : {}),
+          };
+        }
+        return {
+          nav: 'biz-products',
+          projTab: 'list',
+          flowMode: 'l2',
+          ...(searchEntries ? { queryParams: searchEntries } : {}),
+        };
+      }
+      if (group === 'growth') {
+        const mappedTab = tab ? (LEGACY_GTM_TO_GROWTH_TAB[tab] ?? tab) : undefined;
+        const growthTab = params.get('tab') ?? mappedTab;
+        return {
+          nav: 'biz-growth',
+          projTab: 'list',
+          flowMode: 'l2',
+          ...(growthTab ? { growthTab } : {}),
+          ...(searchEntries ? { queryParams: searchEntries } : {}),
+        };
+      }
+      if (group === 'plan') {
+        if (!tab || tab === 'roadmap') {
+          return { nav: 'plan-roadmap', projTab: 'list', flowMode: 'l2', ...(searchEntries ? { queryParams: searchEntries } : {}) };
+        }
+        if (tab === 'business-case') {
+          return { nav: 'plan-business-case', projTab: 'list', flowMode: 'l2', ...(searchEntries ? { queryParams: searchEntries } : {}) };
+        }
+        if (tab === 'portfolio') {
+          return { nav: 'plan-portfolio', projTab: 'list', flowMode: 'l2', ...(searchEntries ? { queryParams: searchEntries } : {}) };
+        }
+      }
+      if (group === 'dev' && !tab) {
+        return { nav: 'projects', projTab: 'list', flowMode: 'l2' };
+      }
+      if (group === 'eng') {
+        if (!tab) return { nav: 'plm', projTab: 'list', flowMode: 'l2', plmTab: 'parts' };
+        if (tab === 'prototypes') {
+          return { nav: 'eng-prototypes', projTab: 'list', flowMode: 'l2', ...(searchEntries ? { queryParams: searchEntries } : {}) };
+        }
+        if (tab === 'certs') {
+          return { nav: 'eng-certs', projTab: 'list', flowMode: 'l2', ...(searchEntries ? { queryParams: searchEntries } : {}) };
+        }
+        if (tab === 'reuse') {
+          return { nav: 'eng-reuse', projTab: 'list', flowMode: 'l2', ...(searchEntries ? { queryParams: searchEntries } : {}) };
+        }
+      }
       if (group === 'ipd' && tab === 'projects' && extra) {
         const rawProjectId = rawParts.slice(2).join('/');
         let decodedId = rawProjectId;
@@ -363,7 +515,7 @@ export function readInitialRoute(
       return parseHashRoute(`#${seg}`)!;
     }
   }
-  return { nav: 'projects', projTab: 'list', flowMode: 'l2' };
+  return { nav: 'biz-overview', projTab: 'list', flowMode: 'l2' };
 }
 
 export interface PlmNavTarget {
@@ -379,7 +531,9 @@ export function useWorkbenchRouter(initialNav: NavKey | undefined, closeSheet: (
 
   const [nav, setNavState] = useState<NavKey>(initialRoute.nav);
   const [projectDetailId, setProjectDetailId] = useState<string | undefined>(initialRoute.projectDetailId);
+  const [productDetailId, setProductDetailId] = useState<string | undefined>(initialRoute.productDetailId);
   const [gtmSubTab, setGtmSubTab] = useState<GtmSubTab>(initialRoute.gtmSubTab ?? 'gtm-launch');
+  const [growthTab, setGrowthTab] = useState<string | undefined>(initialRoute.growthTab);
   const [projTab, setProjTab] = useState<ProjectTab>(initialRoute.projTab);
   const [flowMode, setFlowMode] = useState<'l2' | 'l3'>(initialRoute.flowMode);
   const [collapsed, setCollapsed] = useState(false);
@@ -399,13 +553,175 @@ export function useWorkbenchRouter(initialNav: NavKey | undefined, closeSheet: (
   const [routeQuery, setRouteQuery] = useState<Record<string, string>>(
     () => initialRoute.queryParams ?? {},
   );
+  const routeQueryRef = useRef<Record<string, string>>(routeQuery);
+  routeQueryRef.current = routeQuery;
 
   const setNav = useCallback((nextNav: NavKey) => {
     if (nextNav === 'flow') nextNav = 'projects';
     setNavState(nextNav);
     setProjectDetailId(undefined);
+    setProductDetailId(undefined);
     updateLocationHash(buildNavHash(nextNav));
   }, []);
+
+  const openProductDetail = useCallback(
+    (nextProductId: string, tab?: string) => {
+      const trimmed = nextProductId.trim();
+      if (!trimmed) return;
+      setNavState('biz-products');
+      setProjectDetailId(undefined);
+      setProductDetailId(trimmed);
+      setRouteQuery(tab ? { tab } : {});
+      setMobileNavOpen(false);
+      closeSheet(true);
+      if (typeof window !== 'undefined') {
+        try {
+          const suffix = tab ? `?tab=${encodeURIComponent(tab)}` : '';
+          if (/^\/rd(?:\/|$)/i.test(window.location.pathname)) {
+            const nextPath = `/rd/biz/products/${encodeURIComponent(trimmed)}${suffix}`;
+            if (`${window.location.pathname}${window.location.search}` !== nextPath) {
+              window.history.pushState(window.history.state, '', nextPath);
+            }
+          } else {
+            updateLocationHash(`#biz-products/${encodeURIComponent(trimmed)}${suffix}`, 'pushState');
+          }
+        } catch {
+          // ignore history restrictions
+        }
+      }
+    },
+    [closeSheet],
+  );
+
+  const closeProductDetail = useCallback(() => {
+    setProductDetailId(undefined);
+    setNavState('biz-products');
+    setRouteQuery({});
+    closeSheet(true);
+    if (typeof window !== 'undefined') {
+      try {
+        if (/^\/rd(?:\/|$)/i.test(window.location.pathname)) {
+          if (window.location.pathname !== '/rd/biz/products') {
+            window.history.pushState(window.history.state, '', '/rd/biz/products');
+          }
+        } else {
+          updateLocationHash('#biz-products', 'pushState');
+        }
+      } catch {
+        // ignore history restrictions
+      }
+    }
+  }, [closeSheet]);
+
+  const navigateGrowth = useCallback(
+    (productId?: string | number, tab?: string, fromPath?: string) => {
+      const sp = new URLSearchParams();
+      if (tab) sp.set('tab', tab);
+      if (productId !== undefined && productId !== null && String(productId).trim()) {
+        sp.set('productId', String(productId).trim());
+      }
+      if (fromPath) sp.set('from', fromPath);
+      const queryObj = Object.fromEntries(sp.entries());
+      setNavState('biz-growth');
+      setProjectDetailId(undefined);
+      setProductDetailId(undefined);
+      setGrowthTab(tab);
+      setRouteQuery(queryObj);
+      setMobileNavOpen(false);
+      closeSheet(true);
+      if (typeof window !== 'undefined') {
+        try {
+          const qs = sp.toString();
+          if (/^\/rd(?:\/|$)/i.test(window.location.pathname)) {
+            const nextUrl = qs ? `/rd/biz/growth?${qs}` : '/rd/biz/growth';
+            window.history.pushState(window.history.state, '', nextUrl);
+          } else {
+            updateLocationHash(qs ? `#biz-growth?${qs}` : '#biz-growth', 'pushState');
+          }
+        } catch {
+          // ignore history restrictions
+        }
+      }
+    },
+    [closeSheet],
+  );
+
+  const handleSelectGrowthTab = useCallback(
+    (tab: string) => {
+      setNavState('biz-growth');
+      setProjectDetailId(undefined);
+      setProductDetailId(undefined);
+      setGrowthTab(tab);
+      setRouteQuery((prev) => ({ ...prev, tab }));
+      setMobileNavOpen(false);
+      closeSheet(true);
+      if (typeof window !== 'undefined') {
+        try {
+          const sp = new URLSearchParams(window.location.search);
+          const hashParams = splitHashAndQuery(window.location.hash).queryParams;
+          if (hashParams) {
+            for (const [k, v] of Object.entries(hashParams)) {
+              if (!sp.has(k)) sp.set(k, v);
+            }
+          }
+          for (const [k, v] of Object.entries(routeQueryRef.current)) {
+            if (v && !sp.has(k)) sp.set(k, v);
+          }
+          sp.set('tab', tab);
+          if (/^\/rd(?:\/|$)/i.test(window.location.pathname)) {
+            const nextUrl = `/rd/biz/growth?${sp.toString()}`;
+            if (`${window.location.pathname}${window.location.search}${window.location.hash}` !== nextUrl) {
+              window.history.replaceState(window.history.state, '', nextUrl);
+            }
+          } else {
+            updateLocationHash(`#biz-growth?${sp.toString()}`);
+          }
+        } catch {
+          // ignore history restrictions
+        }
+      }
+    },
+    [closeSheet],
+  );
+
+  const navigatePath = useCallback(
+    (rawPath: string) => {
+      const target = rawPath.trim();
+      if (!target) return;
+      if (typeof window !== 'undefined' && target.startsWith('/rd')) {
+        try {
+          window.history.pushState(window.history.state, '', target);
+          window.dispatchEvent(new PopStateEvent('popstate', { state: window.history.state }));
+          return;
+        } catch {
+          // fallback to local route parsing
+        }
+      }
+      const [pathPart, hashPart = ''] = target.split('#', 2);
+      const [pathnamePart, searchPart = ''] = (pathPart ?? '').split('?', 2);
+      const parsed = readInitialRoute(undefined, {
+        pathname: pathnamePart || '/rd/biz/overview',
+        search: searchPart ? `?${searchPart}` : '',
+        hash: hashPart ? `#${hashPart}` : '',
+      });
+      setNavState(parsed.nav);
+      setProjectDetailId(parsed.projectDetailId);
+      setProductDetailId(parsed.productDetailId);
+      setGrowthTab(parsed.growthTab);
+      setRouteQuery(parsed.queryParams ?? {});
+      if (parsed.nav === 'plm' && parsed.plmTab) {
+        setPlmTarget({
+          tab: parsed.plmTab,
+          subTab: parsed.plmSubTab,
+          partSapCode: parsed.partSapCode,
+          productId: parsed.plmProductId,
+        });
+      }
+      setMobileNavOpen(false);
+      closeSheet(true);
+    },
+    [closeSheet],
+  );
 
   const openProjectDetail = useCallback(
     (nextProjectId: string) => {
@@ -461,6 +777,8 @@ export function useWorkbenchRouter(initialNav: NavKey | undefined, closeSheet: (
     setMobileNavOpen(false);
     setNavState(parsed.nav);
     setProjectDetailId(parsed.projectDetailId);
+    setProductDetailId(parsed.productDetailId);
+    setGrowthTab(parsed.growthTab);
     setRouteQuery(parsed.queryParams ?? {});
     if (parsed.nav === 'gtm') setGtmSubTab(parsed.gtmSubTab ?? 'gtm-launch');
     if (parsed.nav === 'flow') setFlowMode(parsed.flowMode);
@@ -476,13 +794,13 @@ export function useWorkbenchRouter(initialNav: NavKey | undefined, closeSheet: (
   }, [closeSheet]);
 
   // 宿主路由可复用 /rd/* 组件，pushState 不触发 popstate。
-  const pathname = typeof window === 'undefined' ? '' : window.location.pathname;
-  const lastPath = useRef(pathname);
+  const locationKey = typeof window === 'undefined' ? '' : `${window.location.pathname}${window.location.search}`;
+  const lastLocation = useRef(locationKey);
   useLayoutEffect(() => {
-    if (lastPath.current === pathname) return;
-    lastPath.current = pathname;
-    if (!initialNav && /^\/rd(?:\/|$)/.test(pathname)) syncRoute();
-  }, [initialNav, pathname, syncRoute]);
+    if (lastLocation.current === locationKey) return;
+    lastLocation.current = locationKey;
+    if (!initialNav && /^\/rd(?:\/|$)/.test(window.location.pathname)) syncRoute();
+  }, [initialNav, locationKey, syncRoute]);
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 4);
@@ -519,6 +837,7 @@ export function useWorkbenchRouter(initialNav: NavKey | undefined, closeSheet: (
       if (nextNav === 'flow') nextNav = 'projects';
       setNavState(nextNav);
       setProjectDetailId(undefined);
+      setProductDetailId(undefined);
       setMobileNavOpen(false);
       closeSheet(true);
       if (nextNav === 'plm') {
@@ -550,12 +869,9 @@ export function useWorkbenchRouter(initialNav: NavKey | undefined, closeSheet: (
   }, [closeSheet]);
 
   const handleSelectGtmTab = useCallback((tab: GtmSubTab) => {
-    setNavState('gtm');
-    setGtmSubTab(tab);
-    setMobileNavOpen(false);
-    closeSheet(true);
-    updateLocationHash(`#gtm/${tab}`);
-  }, [closeSheet]);
+    const mapped = LEGACY_GTM_TO_GROWTH_TAB[tab] ?? 'launch';
+    handleSelectGrowthTab(mapped);
+  }, [handleSelectGrowthTab]);
 
   const handleShowParts = useCallback((view: PartDetailOrigin, sapCode?: string) => {
     const params = new URLSearchParams();
@@ -640,12 +956,21 @@ export function useWorkbenchRouter(initialNav: NavKey | undefined, closeSheet: (
   }, []);
 
   const handleBrandHome = useCallback(() => {
-    setNavState('projects');
+    setNavState('biz-overview');
     setProjectDetailId(undefined);
+    setProductDetailId(undefined);
     setProjTab('list');
     setMobileNavOpen(false);
     closeSheet(true);
-    updateLocationHash('#projects');
+    if (typeof window !== 'undefined' && /^\/rd(?:\/|$)/i.test(window.location.pathname)) {
+      try {
+        window.history.pushState(window.history.state, '', '/rd/biz/overview');
+        return;
+      } catch {
+        // fallback to hash
+      }
+    }
+    updateLocationHash('#biz-overview');
   }, [closeSheet]);
 
   const handleToggleMobileNav = useCallback(() => {
@@ -683,6 +1008,13 @@ export function useWorkbenchRouter(initialNav: NavKey | undefined, closeSheet: (
     projectDetailId,
     openProjectDetail,
     closeProjectDetail,
+    productDetailId,
+    openProductDetail,
+    closeProductDetail,
+    growthTab,
+    navigateGrowth,
+    handleSelectGrowthTab,
+    navigatePath,
     projTab,
     setProjTab,
     flowMode,

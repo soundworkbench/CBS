@@ -1,5 +1,12 @@
 import type { Database } from '@nocobase/database';
-import { RD_SHELL_DOMAIN, registerRdNavigation, type RdShellRegistry } from '../shared/shell-domain';
+import { hasFinancialViewRole } from '../shared/access-control/types';
+import {
+  RD_SHELL_DOMAIN,
+  registerRdNavigation,
+  type RdShellRegistry,
+  type ShellActorContext,
+} from '../shared/shell-domain';
+import { queryCanonicalDbRoles } from './access-control/auth-resolver';
 import { selectRows, type Row } from './part-selector/db';
 import {
   catalogId, CATALOG_ID_MAX_LENGTH, CATALOG_ID_PATTERN, CATALOG_ID_TRIM_CHARS,
@@ -9,6 +16,7 @@ import {
   SENSITIVE_ENGINEERING_NUMERIC_TEXT, SENSITIVE_ENGINEERING_WORD_MARKERS, SENSITIVE_ENGINEERING_WORD_TEXT, SENSITIVE_PERSONAL_TOOL_ID,
 } from './part-selector/projection';
 import { isPostgresDb } from './sap-plm-service';
+import { getWorkboxSummary } from './workbox/workbox-service';
 
 const registryKey = Symbol.for('soundworkbench.shell.registries');
 const runtime = globalThis as typeof globalThis & { [registryKey]?: WeakMap<object, RdShellRegistry> };
@@ -210,17 +218,26 @@ async function findEngineeringResults(db: Database, source: typeof SEARCH_SOURCE
   }
 }
 
+const FINANCIAL_MENU_LABEL_RE = /商业论证|投资组合|盈利分析/;
+
 export function registerRdShellDomain(resourceManager: object | undefined, db: Database): (() => void) | undefined {
   // A separate application proxy is passed to each plugin. The shell keys the registry by the shared resource manager.
   const registry = resourceManager && runtime[registryKey]?.get(resourceManager);
   return registerRdNavigation(registry, {
-    async searchAdapter(query) {
+    async searchAdapter(query, signal?: AbortSignal, context?: ShellActorContext) {
+      if (signal?.aborted) return [];
       const term = sanitizeEngineeringText(query).toLowerCase();
       if (!term) return [];
+      const canViewFinancials = hasFinancialViewRole(context?.roles ?? []);
       const menus = RD_SHELL_DOMAIN.menus
-        .filter(({ label, key }) => label.toLowerCase().includes(term) || key.includes(term))
+        .filter(({ label, key }) => {
+          if (!canViewFinancials && FINANCIAL_MENU_LABEL_RE.test(label)) return false;
+          return label.toLowerCase().includes(term) || key.includes(term);
+        })
         .map(({ key, label, path }) => ({ id: `rd:${key}`, label, path }));
       // The shared shell calls this adapter only for authenticated users with a visible RD domain.
+      // Financial tables (`rd_business_cases`, `rd_post_launch_reviews`, `rd_commercial_simulations`,
+      // `rd_product_lead_attributions`, `rd_gtm_sales_kits`) are NEVER indexed here.
       if (!isPostgresDb(db)) return menus;
       const batches = await Promise.allSettled(
         SEARCH_SOURCES.map((source) => findEngineeringResults(db, source, term)),
@@ -233,13 +250,59 @@ export function registerRdShellDomain(resourceManager: object | undefined, db: D
       const hits = batches.flatMap((batch) => batch.status === 'fulfilled' ? batch.value : []);
       return [...unavailable, ...menus, ...hits].slice(0, 12);
     },
-    async pendingCountAdapter() {
-      const count = await db.getRepository('rd_insight_recommendations').count({ filter: { status: 'open' } });
-      if (!Number.isSafeInteger(count) || count < 1) return { count: 0, items: [] };
-      return {
-        count,
-        items: [{ id: 'rd:recommendations', label: '洞察', path: '/rd/insights?tab=recommendations', count }],
-      };
+    async pendingCountAdapter(context?: ShellActorContext) {
+      // Strictly actionable-only personal inbox: NEVER count unassigned `rd_insight_recommendations`.
+      const rawUserId =
+        context?.userId !== undefined && context?.userId !== null
+          ? String(context.userId).trim()
+          : '';
+      if (!rawUserId || !/^\d+$/.test(rawUserId)) {
+        return { count: 0, items: [] };
+      }
+
+      let roles = Array.isArray(context?.roles) ? [...context.roles] : [];
+      let dbRolesVerified = false;
+      if (roles.length === 0) {
+        try {
+          const canonical = await queryCanonicalDbRoles(db, rawUserId);
+          if (canonical.verifiedFromDb) {
+            roles = canonical.roles;
+            dbRolesVerified = true;
+          }
+        } catch {
+          roles = [];
+        }
+      } else {
+        dbRolesVerified = true;
+      }
+
+      try {
+        const summary = await getWorkboxSummary(db, {
+          userId: rawUserId,
+          name: '',
+          roles,
+          dbRolesVerified,
+        });
+        const taskCount = summary.myTasks.filter((t) => t.source === 'task').length;
+        const issueCount = summary.myTasks.filter((t) => t.source === 'issue').length;
+        const approvalCount = summary.myApprovals.length;
+        const total = taskCount + issueCount + approvalCount;
+        if (total < 1) return { count: 0, items: [] };
+
+        const items: Array<{ id: string; label: string; path: string; count: number }> = [];
+        if (taskCount > 0) {
+          items.push({ id: 'rd:tasks', label: '我的任务', path: '/rd/ipd/tasks', count: taskCount });
+        }
+        if (issueCount > 0) {
+          items.push({ id: 'rd:issues', label: '我的问题', path: '/rd/ipd/issues', count: issueCount });
+        }
+        if (approvalCount > 0) {
+          items.push({ id: 'rd:approvals', label: '待我审批', path: '/rd/workbox', count: approvalCount });
+        }
+        return { count: total, items };
+      } catch {
+        return { count: 0, items: [] };
+      }
     },
   });
 }

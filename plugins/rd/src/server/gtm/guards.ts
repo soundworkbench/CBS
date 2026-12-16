@@ -1,6 +1,9 @@
 import type { Database } from '@nocobase/database';
 import type { ActionContext } from '@nocobase/server';
+import { hasFinancialViewRole } from '../../shared/access-control/types';
 import {
+  GTM_FINANCIAL_READ_ROLES,
+  GTM_FINANCIAL_WRITE_ROLES,
   GTM_READ_ROLES,
   GTM_WRITE_ROLES,
   type GtmAudienceScope,
@@ -26,11 +29,21 @@ export class GtmServiceError extends Error {
 export interface GtmActor {
   userId: string;
   roles: string[];
+  canViewBusinessFinancials: boolean;
 }
 
 const GUEST_IDENTIFIERS = new Set(['anonymous', 'guest']);
-const GTM_READ_ROLE_SET = new Set<string>(GTM_READ_ROLES.map((r) => r.toLowerCase()));
+const GTM_READ_ROLE_SET = new Set<string>([
+  ...GTM_READ_ROLES.map((r) => r.toLowerCase()),
+  ...GTM_FINANCIAL_READ_ROLES.map((r) => r.toLowerCase()),
+]);
 const GTM_WRITE_ROLE_SET = new Set<string>(GTM_WRITE_ROLES.map((r) => r.toLowerCase()));
+const GTM_FINANCIAL_READ_ROLE_SET = new Set<string>(
+  GTM_FINANCIAL_READ_ROLES.map((r) => r.toLowerCase()),
+);
+const GTM_FINANCIAL_WRITE_ROLE_SET = new Set<string>(
+  GTM_FINANCIAL_WRITE_ROLES.map((r) => r.toLowerCase()),
+);
 
 const PII_TEXT_PATTERNS = [
   { reason: '邮箱', pattern: /[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/iu },
@@ -276,7 +289,69 @@ export async function requireGtmActor(
     );
   }
 
-  return { userId: rawId, roles: nonGuestRoles };
+  return {
+    userId: rawId,
+    roles: nonGuestRoles,
+    canViewBusinessFinancials: hasFinancialViewRole(nonGuestRoles),
+  };
+}
+
+/**
+ * Strict fail-closed DB-only RBAC verifier for financial / commercial-deal / restricted sales-kit pricing GTM endpoints.
+ * Engineering roles (`rd_builder`, `rd_member`, `rd_engineer`, `rd_viewer`, `plm_admin`, `doc_control`)
+ * are strictly rejected with `403 FORBIDDEN_FINANCIAL_ACCESS`.
+ */
+export async function requireGtmFinancialActor(
+  ctx: ActionContext,
+  fallbackDb: Database,
+  mode: 'read' | 'write',
+  actionLabel: string,
+): Promise<GtmActor> {
+  const user = await getGtmAuthenticatedUser(ctx);
+  const rawId = user.id !== undefined && user.id !== null ? String(user.id).trim() : '';
+  const rawUsername = String(user.username ?? '').trim().toLowerCase();
+  if (
+    !rawId ||
+    GUEST_IDENTIFIERS.has(rawId.toLowerCase()) ||
+    GUEST_IDENTIFIERS.has(rawUsername) ||
+    user.isGuest === true
+  ) {
+    throw new GtmServiceError('UNAUTHORIZED', 401, '匿名或访客会话无权访问 GTM 商业化工作台');
+  }
+
+  const lookupDb = (ctx.db as Database | undefined) ?? fallbackDb;
+  const roles = await queryGtmDbRoles(lookupDb, rawId);
+  if (!roles) {
+    throw new GtmServiceError(
+      'FORBIDDEN_FINANCIAL_ACCESS',
+      403,
+      '未能通过数据库核验有效内部角色，已拒绝访问经营与商业财务接口',
+    );
+  }
+  const nonGuestRoles = roles.filter((r) => !GUEST_IDENTIFIERS.has(r.toLowerCase()));
+  if (nonGuestRoles.length === 0) {
+    throw new GtmServiceError(
+      'UNAUTHORIZED',
+      401,
+      '当前账号未分配有效内部角色，无权访问 GTM 工作台',
+    );
+  }
+
+  const allowedSet = mode === 'write' ? GTM_FINANCIAL_WRITE_ROLE_SET : GTM_FINANCIAL_READ_ROLE_SET;
+  const matched = nonGuestRoles.some((r) => allowedSet.has(r.toLowerCase()));
+  if (!matched) {
+    throw new GtmServiceError(
+      'FORBIDDEN_FINANCIAL_ACCESS',
+      403,
+      `当前账号无经营与商业财务访问权限，已拒绝执行「${actionLabel}」`,
+      { mode, requiredRoles: mode === 'write' ? [...GTM_FINANCIAL_WRITE_ROLES] : [...GTM_FINANCIAL_READ_ROLES] },
+    );
+  }
+  return {
+    userId: rawId,
+    roles: nonGuestRoles,
+    canViewBusinessFinancials: hasFinancialViewRole(nonGuestRoles),
+  };
 }
 
 function hasGtmPiiText(value: unknown): boolean {

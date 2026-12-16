@@ -146,7 +146,7 @@ export function recordGraph(plugin, modules, name) {
   }
   visit(entry);
   visit(pathOf('application'));
-  visit(pathOf('projects-view'));
+  visit(pathOf('product-cockpit-bundle'));
   const first = [...initial].reduce((n,file) => n + files[file].bytes, 0);
   console.log('RD bytes', { entry:metadata.bytes, first, max:Math.max(...Object.values(files).map(f => f.bytes)), chunks:modules.size });
   if (first > budget.default) throw Error('Initial client budget exceeded');

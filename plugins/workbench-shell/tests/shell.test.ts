@@ -320,7 +320,7 @@ describe('shell resource authorization', () => {
     await define.mock.calls[0]![0].actions.search!(ctx, next);
     expect(query).toHaveBeenCalledWith(expect.stringContaining('ont_product_models'), expect.any(Object));
     expect(query.mock.calls.every(([sql]) => !sql.includes('rd_plm_parts'))).toBe(true);
-    expect(searchAdapter).toHaveBeenCalledExactlyOnceWith('sample');
+    expect(searchAdapter).toHaveBeenCalledExactlyOnceWith('sample', undefined, { userId: '7', roles: ['root'] });
     expect(ctx.body).toEqual({ data: [
       { id: 'model:sample', label: 'ZX-4500', detail: '合同价格审批', path: '/platform/crosswalk?entity=sample' },
       { id: 'clean', label: '传感器 AX-300', path: '/rd/plm?q=AX-300' },

@@ -327,9 +327,9 @@ describe('GTM Hub Client — GtmHubView & 4 Sub-Panels (JSDOM)', () => {
     for (const filter of filters) expect(filter.style.width).not.toBe('100%');
     const tabs = Array.from(container.querySelectorAll<HTMLElement>('[role="tab"]'));
     const labels = tabs.map((tab) => tab.textContent!.trim());
-    expect(labels).toEqual(['上市计划', '卖点与竞争', '销售工具包', '样板与复盘']);
+    expect(labels).toEqual(['产品表现', '盈利分析', '上市计划', '卖点与竞争', '销售工具包', '样板与复盘']);
     for (const label of labels) expect(Array.from(label).length, label).toBeLessThanOrEqual(5);
-    expect(tabs[0].style.background).toBe('var(--cs-brand)');
+    expect(tabs[2].getAttribute('aria-selected')).toBe('true');
     expect(container.querySelector<HTMLElement>('[data-gtm-hub-root]')?.style.display).toBe('flex');
 
     expect(container.textContent).toContain('GTM-LP-2027-01');

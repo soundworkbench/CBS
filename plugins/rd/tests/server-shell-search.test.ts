@@ -237,18 +237,18 @@ describe('Shared shell engineering search', () => {
   it('preserves healthy results when one source throws a database error', async () => {
     const search = adapterFor(async (sql) => {
       if (sql.includes('rd_projects')) throw new Error('database unavailable');
-      return sql.includes('rd_plm_parts') ? [[{ code: 'SAP-QA', name: '工程夹具' }]] : [];
+      return sql.includes('rd_plm_parts') ? [[{ code: 'SAP-QA', name: '夹具组件' }]] : [];
     });
-    await expect(search('工程')).resolves.toMatchObject([
+    await expect(search('夹具')).resolves.toMatchObject([
       { id: 'rd:search-unavailable', label: '研发搜索暂不可用' },
-      { id: 'rd:part:SAP-QA', label: '工程夹具' },
+      { id: 'rd:part:SAP-QA', label: '夹具组件' },
     ]);
   });
 
   it('limits each group and exposes timeout while preserving menu matches', async () => {
-    const rows = Array.from({ length: 8 }, (_, i) => ({ code: `ENGINEER-${i}`, name: '工程夹具' }));
+    const rows = Array.from({ length: 8 }, (_, i) => ({ code: `FIXTURE-${i}`, name: '夹具组件' }));
     const search = adapterFor(async (sql) => isSearchQuery(sql) ? [rows] : []);
-    const results = await search('工程');
+    const results = await search('夹具');
     expect(results).toHaveLength(10);
     expect(results.filter(({ path }) => path.startsWith('/rd/plm'))).toHaveLength(5);
     expect(results.filter(({ path }) => path.startsWith('/rd/ipd'))).toHaveLength(5);
@@ -263,11 +263,11 @@ describe('Shared shell engineering search', () => {
       }
       return [];
     });
-    const pending = degradedSearch('IPD');
+    const pending = degradedSearch('开发');
     await vi.advanceTimersByTimeAsync(300);
     await expect(pending).resolves.toMatchObject([
       { id: 'rd:search-unavailable', label: '研发搜索暂不可用' },
-      { id: 'rd:ipd', label: 'IPD', path: '/rd/ipd' },
+      { id: 'rd:dev', label: '开发', path: '/rd/dev' },
     ]);
     await vi.advanceTimersByTimeAsync(50);
   });

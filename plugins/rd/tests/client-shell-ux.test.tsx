@@ -56,7 +56,9 @@ describe('研发工作台搜索与导航', () => {
         const shortcut = new KeyboardEvent('keydown', { key: 'k', ...modifier, cancelable: true });
         await act(async () => { window.dispatchEvent(shortcut); });
         expect(shortcut.defaultPrevented).toBe(!mounted);
-        expect(Boolean(host.querySelector('[aria-label="全局快捷命令面板"]'))).toBe(!mounted);
+        await vi.waitFor(() => {
+          expect(Boolean(host.querySelector('[aria-label="全局快捷命令面板"]'))).toBe(!mounted);
+        });
         await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); });
       }
     } finally {
@@ -73,10 +75,10 @@ describe('研发工作台搜索与导航', () => {
     try {
       await act(async () => root.render(<RdWorkbenchApp initialNav="projects" />));
       const head = host.querySelector('.ops-sidebar-head')!;
-      expect(head.textContent?.trim()).toBe(mounted ? '研发' : '研发工作台');
+      expect(head.textContent?.trim()).toBe(mounted ? '产品' : '产品工作台');
       expect(host.querySelectorAll('svg.ops-logo-mark')).toHaveLength(mounted ? 0 : 1);
       if (!mounted) {
-        expect(head.querySelector('#brandHome')?.getAttribute('aria-label')).toBe('研发工作台');
+        expect(head.querySelector('#brandHome')?.getAttribute('aria-label')).toBe('产品工作台');
         expect(head.querySelector('svg.ops-logo-mark')?.getAttribute('viewBox')).toBe('0 0 24 24');
       }
       expect(Boolean(head.querySelector('#brandHome'))).toBe(!mounted);
@@ -102,20 +104,20 @@ describe('研发工作台搜索与导航', () => {
       await act(async () => reactRoot.render(<RdWorkbenchApp initialNav="projects" />));
       expect(mount.querySelector('.ops-sidebar')).not.toBeNull();
       expect(mount.querySelector('header#topBar')).not.toBeNull();
-      await act(async () => mount.querySelector<HTMLButtonElement>('[data-nav-group="gtm"]')!.click());
+      await act(async () => mount.querySelector<HTMLButtonElement>('[data-nav-group="eng"]')!.click());
       const sidebar = document.createElement('aside');
       sidebar.className = 'sw-inset-sidebar';
       sidebar.dataset.collapsed = 'false';
       const switcher = sidebar.appendChild(document.createElement('button'));
       switcher.className = 'sw-team-switcher';
-      switcher.innerHTML = '<span class="sw-team-mark"></span>研发工作台';
+      switcher.innerHTML = '<span class="sw-team-mark"></span>产品工作台';
       const slot = sidebar.appendChild(document.createElement('div'));
       slot.id = 'sw-inset-sidebar-slot';
       await act(async () => shell.prepend(sidebar));
       expect(mount.querySelector('.ops-sidebar, #topBar, .ops-topbar')).toBeNull();
       expect(switcher.childElementCount).toBe(1);
       expect(shell.querySelectorAll('.sw-team-mark, .rd-shell-brand, .ops-logo-mark')).toHaveLength(1);
-      expect(slot.querySelectorAll('[data-nav-group][aria-expanded="true"]')).toHaveLength(2);
+      expect(slot.querySelectorAll('[data-nav-group][aria-expanded="true"]')).toHaveLength(4);
       expect(mount.querySelector('main h1')?.textContent).toBe('项目');
       expect(slot.querySelector('#sideNav')?.getAttribute('data-narrow')).toBe('false');
 
@@ -126,22 +128,22 @@ describe('研发工作台搜索与导航', () => {
       expect(slot.querySelector('#sideNav')?.getAttribute('data-narrow')).toBe('true');
       expect(mount.querySelector('.cs-app')?.getAttribute('data-theme')).toBe('dark');
       expect(slot.querySelector('#sideNav')?.getAttribute('data-theme')).toBe('dark');
-      const plm = slot.querySelector<HTMLButtonElement>('[data-nav-group="plm"]')!;
-      await act(async () => plm.click());
+      const eng = slot.querySelector<HTMLButtonElement>('[data-nav-group="eng"]')!;
+      await act(async () => eng.click());
       const first = slot.querySelector<HTMLButtonElement>('[data-nav-id="plm:parts"]')!;
       expect(document.activeElement).toBe(first);
       expect(first.closest('ul')?.hidden).toBe(false);
       await act(async () => { first.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
       expect(first.closest('ul')?.hidden).toBe(true);
-      expect(document.activeElement).toBe(plm);
+      expect(document.activeElement).toBe(eng);
       await act(async () => {
         window.dispatchEvent(new CustomEvent('sw:sidebar-collapse', { detail: { collapsed: false } }));
       });
       expect(slot.querySelector('#sideNav')?.getAttribute('data-narrow')).toBe('false');
       expect([...slot.querySelectorAll<HTMLElement>('[data-nav-group][aria-expanded="true"]')]
-        .map((button) => button.dataset.navGroup)).toEqual(['ipd', 'gtm']);
+        .map((button) => button.dataset.navGroup)).toEqual(['biz', 'plan', 'dev', 'eng']);
       await act(async () => sidebar.remove());
-      expect(mount.querySelectorAll('[data-nav-group][aria-expanded="true"]')).toHaveLength(2);
+      expect(mount.querySelectorAll('[data-nav-group][aria-expanded="true"]')).toHaveLength(4);
       expect(mount.querySelector('.cs-app')?.hasAttribute('data-shell-inset')).toBe(false);
       expect(getComputedStyle(mount.querySelector('.cs-app')!).gridTemplateColumns).toBe('196px minmax(0, 1fr)');
       expect(mount.querySelector('header#topBar .ops-topbar-title')?.textContent).toBe('项目');
@@ -197,7 +199,7 @@ describe('研发工作台搜索与导航', () => {
       expect(host.bootstrap).toHaveBeenCalledOnce();
       expect(host.slot.childNodes).toHaveLength(0);
       await act(async () => reject(new Error('unavailable')));
-      expect(host.slot.querySelectorAll('[data-nav-group]')).toHaveLength(3);
+      expect(host.slot.querySelectorAll('[data-nav-group]')).toHaveLength(4);
       expect(host.slot.querySelector('[data-nav-id="insights"]')).not.toBeNull();
       expect(host.slot.querySelector('[data-nav-id="access"]')).toBeNull();
     } finally {
@@ -214,7 +216,7 @@ describe('研发工作台搜索与导航', () => {
       try {
         await host.render('7', role);
         expect(host.bootstrap).toHaveBeenCalledWith({ url: 'workbenchShell:bootstrap', method: 'GET' });
-        expect(host.slot.querySelectorAll('[data-nav-group]')).toHaveLength(3);
+        expect(host.slot.querySelectorAll('[data-nav-group]')).toHaveLength(4);
         expect(host.slot.querySelector('[data-nav-id="insights"]')).not.toBeNull();
         const expectedAccess = role === 'admin' || role === 'rd_builder';
         const expectedOverview = role !== 'member' && role !== 'insights_viewer';
@@ -315,24 +317,24 @@ describe('研发工作台搜索与导航', () => {
     }
     try {
       render('/rd/plm/ecn');
-      expect(openGroups()).toEqual(['ipd', 'plm']);
+      expect(openGroups()).toEqual(['biz', 'plan', 'eng']);
       expect(host.querySelector('[aria-current="page"]')?.getAttribute('data-nav-id')).toBe('plm:ecn');
-      act(() => { group('gtm').click(); });
-      expect(openGroups()).toEqual(['ipd', 'gtm', 'plm']);
-      act(() => group('plm').click());
-      expect(openGroups()).toEqual(['ipd', 'gtm']);
+      act(() => { group('dev').click(); });
+      expect(openGroups()).toEqual(['biz', 'plan', 'dev', 'eng']);
+      act(() => group('eng').click());
+      expect(openGroups()).toEqual(['biz', 'plan', 'dev']);
       render('/rd/plm/ecn', true);
       expect(openGroups()).toEqual([]);
       render('/rd/plm/ecn');
-      expect(openGroups()).toEqual(['ipd', 'gtm']);
+      expect(openGroups()).toEqual(['biz', 'plan', 'dev']);
       render('/rd/plm/parts');
-      expect(openGroups()).toEqual(['ipd', 'gtm', 'plm']);
-      render('/rd/gtm/gtm-sales-kit');
-      expect(openGroups()).toEqual(['ipd', 'gtm', 'plm']);
+      expect(openGroups()).toEqual(['biz', 'plan', 'dev', 'eng']);
+      render('/rd/biz/growth');
+      expect(openGroups()).toEqual(['biz', 'plan', 'dev', 'eng']);
       expect(host.querySelectorAll('[aria-current="page"]')).toHaveLength(1);
-      expect(host.querySelector('[aria-current="page"]')?.getAttribute('data-nav-id')).toBe('gtm-sales-kit');
-      act(() => group('gtm').click());
-      expect(openGroups()).toEqual(['ipd', 'plm']);
+      expect(host.querySelector('[aria-current="page"]')?.getAttribute('data-nav-id')).toBe('biz-growth');
+      act(() => group('dev').click());
+      expect(openGroups()).toEqual(['biz', 'plan', 'eng']);
     } finally {
       act(() => root.unmount());
       host.remove();
@@ -417,7 +419,7 @@ describe('研发工作台搜索与导航', () => {
       [true, true, ['access', 'overview', 'sunset', 'escalation']],
     ] as const) {
       const { menus, settings } = rdSettingsNavigation({ canManageAccess, canViewBlueprint });
-      expect(menus.map(({ key }) => key)).toEqual(['insights', 'ipd', 'gtm', 'plm']);
+      expect(menus.map(({ key }) => key)).toEqual(['biz', 'plan', 'dev', 'eng']);
       expect(settings.map(({ key }) => key)).toEqual([...expectedKeys]);
       const entries = [...menus, ...menus.flatMap((menu) => ('children' in menu ? menu.children : [])), ...settings];
       for (const { key, path } of entries) {
@@ -462,7 +464,7 @@ describe('研发工作台搜索与导航', () => {
       const access = host.querySelector<HTMLButtonElement>('[data-nav-id="access"]')!;
       act(() => access.click());
       expect(select).toHaveBeenCalledWith('access');
-      act(() => host.querySelector<HTMLButtonElement>('[data-nav-group="gtm"]')!.click());
+      act(() => host.querySelector<HTMLButtonElement>('[data-nav-group="eng"]')!.click());
       for (const role of ['pmo', 'rd_member', 'rd_viewer', 'rd_builder', 'member', 'insights_viewer']) {
         await render(role);
         const canManageAccess = role === 'rd_builder';
@@ -479,7 +481,7 @@ describe('研发工作台搜索与导航', () => {
         );
         expect([...host.querySelectorAll<HTMLElement>('.ops-sidebar-foot [data-nav-id]')].map((btn) => btn.dataset.navId))
           .toEqual(links.map(({ path }) => readInitialRoute(undefined, { pathname: path, hash: '' }).nav));
-        expect(host.querySelectorAll('[data-nav-group][aria-expanded="true"]')).toHaveLength(2);
+        expect(host.querySelectorAll('[data-nav-group][aria-expanded="true"]')).toHaveLength(4);
       }
     } finally {
       act(() => root.unmount());
@@ -492,15 +494,15 @@ describe('研发工作台搜索与导航', () => {
     document.body.append(host);
     const root = createRoot(host);
     try {
-      await act(async () => root.render(<RdWorkbenchApp initialNav="gtm" />));
-      const buttons = [...host.querySelectorAll<HTMLButtonElement>('[data-nav="gtm"]')];
-      expect(buttons.map((button) => button.textContent)).toEqual(['上市计划', '卖点与竞争', '销售工具包', '样板与复盘']);
+      await act(async () => root.render(<RdWorkbenchApp initialNav="biz-growth" />));
+      const group = host.querySelector<HTMLButtonElement>('[data-nav-group="biz"]')!;
+      const buttons = [...group.nextElementSibling!.querySelectorAll<HTMLButtonElement>('button')];
+      expect(buttons.map((button) => button.textContent)).toEqual(['总览', '产品', '增长']);
       expect(host.querySelectorAll('.rd-nav-sublist svg')).toHaveLength(0);
-      expect(host.querySelectorAll('[data-nav-group] svg:not(.rd-nav-chevron), [data-nav-id="insights"] svg')).toHaveLength(4);
+      expect(host.querySelectorAll('[data-nav-group] svg:not(.rd-nav-chevron)')).toHaveLength(4);
       expect(SCOPED_PLUGIN_OVERRIDES_CSS).toContain('--rd-nav-selection: var(--accent)');
       expect(SCOPED_PLUGIN_OVERRIDES_CSS).toMatch(/:is\(\[aria-current="page"\], \[data-active="true"\]\)\s*\{\s*background: var\(--rd-nav-selection\)/);
-      expect(host.querySelector('[aria-current="page"]')?.getAttribute('data-nav-id')).toBe('gtm-launch');
-      const group = host.querySelector<HTMLButtonElement>('[data-nav-group="gtm"]')!;
+      expect(host.querySelector('[aria-current="page"]')?.getAttribute('data-nav-id')).toBe('biz-growth');
       expect(group.getAttribute('aria-expanded')).toBe('true');
       expect(buttons[0].closest('ul')?.hidden).toBe(false);
       await act(async () => group.click());
@@ -553,12 +555,218 @@ describe('研发工作台搜索与导航', () => {
       expect(shell.querySelector('h1')?.textContent).toBe('系统蓝图');
       const backBtn = shell.querySelector<HTMLButtonElement>('button[data-action="blueprint-back"]')!;
       expect(backBtn).not.toBeNull();
-      expect(backBtn.textContent?.trim()).toBe('← 返回研发工作台');
+      expect(backBtn.textContent?.trim()).toBe('← 返回产品工作台');
       await act(async () => backBtn.click());
-      expect(window.location.pathname).toBe('/rd/ipd/projects');
+      expect(window.location.pathname).toBe('/rd/biz/overview');
     } finally {
       act(() => root.unmount());
       shell.remove();
+      window.history.replaceState(null, '', prevPath);
+    }
+  });
+
+  it('resolves shorthand /rd/products and /rd/growth defensively and routes BizOverviewView 产品/全部产品 CTAs to /rd/biz/products', async () => {
+    expect(readInitialRoute(undefined, { pathname: '/rd/products', hash: '' })).toMatchObject({
+      nav: 'biz-products',
+    });
+    expect(readInitialRoute(undefined, { pathname: '/rd/products/42', hash: '' })).toMatchObject({
+      nav: 'biz-products',
+      productDetailId: '42',
+    });
+    expect(
+      readInitialRoute(undefined, {
+        pathname: '/rd/growth',
+        search: '?tab=profitability&productId=42&from=%2Frd%2Fbiz%2Fproducts%2F42',
+        hash: '',
+      }),
+    ).toMatchObject({
+      nav: 'biz-growth',
+      growthTab: 'profitability',
+      queryParams: { tab: 'profitability', productId: '42', from: '/rd/biz/products/42' },
+    });
+
+    const prevPath = window.location.pathname + window.location.search + window.location.hash;
+    const host = document.body.appendChild(document.createElement('div'));
+    const root = createRoot(host);
+    hostContext.userId = '7';
+    hostContext.client = {
+      request: vi.fn(async (config: { url: string }) => {
+        if (config.url === 'auth:check') return { data: { data: { id: '7', roles: ['admin'] } } };
+        if (config.url.includes('accessProfileMe')) {
+          return { data: { data: { userId: '7', roles: ['admin'], ...computeWorkbenchCapabilities(['admin']) } } };
+        }
+        if (config.url.includes('bizOverviewSummary')) {
+          return {
+            data: {
+              data: {
+                financialsRestricted: false,
+                productPortfolio: { governedProductsTotal: 1, formalCount: 1, candidateCount: 0, authoritativeLinesCount: 1, authoritativeModelsCount: 1 },
+                deliveryHealth: { activeProjectsTotal: 1, explicitlyLinkedProjects: 1, unlinkedProjects: 0 },
+                qualityHealth: { openIpdIssues: 0, rmaFeedbacksCount: 0 },
+                dataMode: 'actual',
+                lineFinancials: [],
+              },
+            },
+          };
+        }
+        if (config.url.includes('dataGapRegistryList')) {
+          return { data: { data: { items: [], total: 0, summary: { connected: 0, pending_verify: 0, not_connected: 0 }, financialsRestricted: false } } };
+        }
+        if (config.url.includes('productCatalogList')) {
+          return { data: { data: { items: [], total: 0, productLines: [], ontologyAvailable: false, planningAvailable: false, unlinkedProjects: [], financialsRestricted: false } } };
+        }
+        if (config.url.includes('gtmFirstOrdersList')) {
+          return {
+            data: {
+              data: {
+                items: [],
+                total: 0,
+                funnel_counts: {
+                  target_customer: 0,
+                  validation_proto: 0,
+                  first_three_lighthouse: 0,
+                  scale_replication: 0,
+                },
+                existing_customer_ratio_pct: 0,
+                shelf_promotion_groups: [],
+              },
+            },
+          };
+        }
+        return { data: { data: { items: [], total: 0 } } };
+      }),
+    };
+
+    try {
+      for (const buttonLabel of ['产品', '全部产品'] as const) {
+        window.history.replaceState(null, '', '/rd/biz/overview');
+        await act(async () => root.render(<RdWorkbenchApp />));
+        await vi.waitFor(() => {
+          expect(host.querySelector('[data-testid="rd-biz-overview-view"]')).not.toBeNull();
+          expect(
+            [...host.querySelectorAll<HTMLButtonElement>('[data-testid="rd-biz-overview-view"] button')]
+              .find((b) => b.textContent?.trim() === buttonLabel),
+          ).toBeTruthy();
+        });
+        const cta = [...host.querySelectorAll<HTMLButtonElement>('[data-testid="rd-biz-overview-view"] button')]
+          .find((b) => b.textContent?.trim() === buttonLabel)!;
+        await act(async () => cta.click());
+        await vi.waitFor(() => {
+          expect(window.location.pathname).toBe('/rd/biz/products');
+          expect(host.querySelector('#csApp')?.getAttribute('data-nav-view')).toBe('biz-products');
+        });
+        await act(async () => root.render(<div />));
+      }
+    } finally {
+      act(() => root.unmount());
+      host.remove();
+      window.history.replaceState(null, '', prevPath);
+    }
+  });
+
+  it('keeps nav=biz-growth and preserves ?productId=&from= across all 6 Growth tabs without deadlocking on legacy gtm hash', async () => {
+    const prevPath = window.location.pathname + window.location.search + window.location.hash;
+    window.history.replaceState(
+      null,
+      '',
+      '/rd/biz/growth?tab=performance&productId=42&from=%2Frd%2Fbiz%2Fproducts%2F42',
+    );
+    const host = document.body.appendChild(document.createElement('div'));
+    const root = createRoot(host);
+    hostContext.userId = '7';
+    hostContext.client = {
+      request: vi.fn(async (config: { url: string }) => {
+        if (config.url === 'auth:check') return { data: { data: { id: '7', roles: ['admin'] } } };
+        if (config.url.includes('accessProfileMe')) {
+          return { data: { data: { userId: '7', roles: ['admin'], ...computeWorkbenchCapabilities(['admin']) } } };
+        }
+        if (config.url.includes('gtmSummary')) {
+          return {
+            data: {
+              data: {
+                financials_restricted: false,
+                launch_plans: { total: 0, active: 0, ready_for_ga: 0, launched: 0, avg_readiness_score: 0, total_blocking_items: 0 },
+                value_propositions: { total: 0, verified: 0, appeals_count: 0, ffab_count: 0, battlecard_count: 0 },
+                sales_kits: { total: 0, published: 0, in_review: 0, internal_faq_locked_count: 0 },
+                first_orders: { total: 0, lighthouse_won: 0, win_loss_reviews: 0, existing_customer_ratio_pct: 0, shelf_promotion_ready_groups: [] },
+              },
+            },
+          };
+        }
+        if (config.url.includes('growthSummary')) {
+          return {
+            data: {
+              data: {
+                financialsRestricted: false,
+                launchReadiness: { total: 0, active: 0, ready_for_ga: 0, launched: 0, avg_readiness_score: 0, total_blocking_items: 0 },
+                firstOrders: { total: 0, lighthouse_won: 0, win_loss_reviews: 0, existing_customer_ratio_pct: 0, shelf_promotion_ready_groups: [] },
+                plrReviews: [],
+                attributions: [],
+                simulations: [],
+                dataGaps: [],
+              },
+            },
+          };
+        }
+        if (config.url.includes('gtmFirstOrdersList')) {
+          return {
+            data: {
+              data: {
+                items: [],
+                total: 0,
+                funnel_counts: {
+                  target_customer: 0,
+                  validation_proto: 0,
+                  first_three_lighthouse: 0,
+                  scale_replication: 0,
+                },
+                existing_customer_ratio_pct: 0,
+                shelf_promotion_groups: [],
+              },
+            },
+          };
+        }
+        return { data: { data: { items: [], total: 0 } } };
+      }),
+    };
+
+    try {
+      await act(async () => root.render(<RdWorkbenchApp />));
+      await vi.waitFor(() => {
+        expect(host.querySelector('[data-gtm-hub-root="true"]')).not.toBeNull();
+      });
+
+      const sequence = [
+        { key: 'launch', label: '上市计划' },
+        { key: 'value-prop', label: '卖点与竞争' },
+        { key: 'sales-kit', label: '销售工具包' },
+        { key: 'first-orders', label: '样板与复盘' },
+        { key: 'performance', label: '产品表现' },
+        { key: 'profitability', label: '盈利分析' },
+      ] as const;
+
+      for (const step of sequence) {
+        const tabBtn = [...host.querySelectorAll<HTMLButtonElement>('[data-gtm-hub-root="true"] [role="tab"]')]
+          .find((el) => el.textContent?.includes(step.label))!;
+        expect(tabBtn, `tab ${step.label} should exist`).toBeTruthy();
+        await act(async () => {
+          tabBtn.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
+          tabBtn.click();
+        });
+        await vi.waitFor(() => {
+          expect(host.querySelector('[data-gtm-hub-root="true"]')?.getAttribute('data-growth-active-tab')).toBe(step.key);
+        });
+        expect(host.querySelector('#csApp')?.getAttribute('data-nav-view')).toBe('biz-growth');
+        expect(window.location.pathname).toBe('/rd/biz/growth');
+        expect(window.location.hash).toBe('');
+        const sp = new URLSearchParams(window.location.search);
+        expect(sp.get('tab')).toBe(step.key);
+        expect(sp.get('productId')).toBe('42');
+        expect(sp.get('from')).toBe('/rd/biz/products/42');
+      }
+    } finally {
+      act(() => root.unmount());
+      host.remove();
       window.history.replaceState(null, '', prevPath);
     }
   });

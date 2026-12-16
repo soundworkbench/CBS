@@ -1,3 +1,5 @@
+import type { RdFinancialViewRole } from '../access-control/types';
+
 /**
  * Shared types, domain enums, and RBAC constants for SoundWorkbench R&D Workbench GTM Hub.
  * Zero personal PII: all ownership fields use user IDs or generic role titles.
@@ -39,6 +41,29 @@ export const GTM_WRITE_ROLES = [
   'plm_admin',
   'admin',
 ] as const;
+
+export const GTM_FINANCIAL_READ_ROLES = [
+  'root',
+  'admin',
+  'hub_admin',
+  'hub_viewer',
+  'planning_admin',
+  'planning_approver',
+  'planning_editor',
+  'biz_exec',
+  'finance_viewer',
+  'product_business_viewer',
+] as const satisfies readonly RdFinancialViewRole[];
+
+export const GTM_FINANCIAL_WRITE_ROLES = [
+  'root',
+  'admin',
+  'hub_admin',
+  'planning_admin',
+  'planning_approver',
+  'planning_editor',
+  'biz_exec',
+] as const satisfies readonly RdFinancialViewRole[];
 
 // ==================== 1. Launch Plans & Readiness ====================
 
@@ -477,6 +502,7 @@ export interface GtmFirstOrderListResponse {
 // ==================== 5. Hub Summary ====================
 
 export interface GtmSummaryResponse {
+  financials_restricted?: boolean;
   launch_plans: {
     total: number;
     active: number;

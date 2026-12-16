@@ -253,6 +253,55 @@ function buildDomainMockPayload(pathname) {
       },
     };
   }
+  if (pathname.includes(':bizOverviewSummary')) {
+    return {
+      data: {
+        financialsRestricted: false,
+        productPortfolio: {
+          governedProductsTotal: 2,
+          formalCount: 1,
+          candidateCount: 1,
+          authoritativeLinesCount: 1,
+          authoritativeModelsCount: 1,
+        },
+        deliveryHealth: {
+          activeProjectsTotal: 1,
+          explicitlyLinkedProjects: 1,
+          unlinkedProjects: 0,
+        },
+        qualityHealth: { openIpdIssues: 0, rmaFeedbacksCount: 0 },
+        dataMode: 'actual',
+        portfolioNetRevenueK: null,
+        directProductRevenueK: null,
+        proLeadAssistRevenueK: null,
+        avgActualGrossMarginPct: null,
+        lineFinancials: [],
+      },
+    };
+  }
+  if (pathname.includes(':dataGapRegistryList')) {
+    return {
+      data: {
+        items: [],
+        total: 0,
+        summary: { connected: 0, pending_verify: 0, not_connected: 0 },
+        financialsRestricted: false,
+      },
+    };
+  }
+  if (pathname.includes(':productCatalogList')) {
+    return {
+      data: {
+        items: [],
+        total: 0,
+        productLines: [],
+        ontologyAvailable: false,
+        planningAvailable: false,
+        unlinkedProjects: [],
+        financialsRestricted: false,
+      },
+    };
+  }
   if (pathname.includes(':capabilities') || pathname.includes('access')) {
     return { data: { roles: ['root'], permissions: [], capabilities: {} } };
   }

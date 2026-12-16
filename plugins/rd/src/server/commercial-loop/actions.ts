@@ -1,9 +1,11 @@
 import type { Database } from '@nocobase/database';
 import type { ActionContext, Plugin } from '@nocobase/server';
 import {
+  COMMERCIAL_FINANCIAL_READ_ROLES,
+  COMMERCIAL_FINANCIAL_WRITE_ROLES,
   COMMERCIAL_LOOP_FREEZE_ROLES,
-  COMMERCIAL_LOOP_READ_ROLES,
-  COMMERCIAL_LOOP_WRITE_ROLES,
+  ROADMAP_DEP_READ_ROLES,
+  ROADMAP_DEP_WRITE_ROLES,
   type BusinessCaseScenario,
   type BusinessCaseStatus,
   type PlrReviewWindow,
@@ -211,16 +213,28 @@ function assertHasAllowedRole(
   actor: CommercialLoopActor,
   allowedRoles: readonly string[],
   actionLabel: string,
+  code: 'FORBIDDEN' | 'FORBIDDEN_FINANCIAL_ACCESS' = 'FORBIDDEN',
 ): void {
-  const allowed = actor.roles.some((r) => allowedRoles.includes(r));
+  const allowedLower = new Set(allowedRoles.map((r) => r.toLowerCase()));
+  const allowed = actor.roles.some((r) => allowedLower.has(r.trim().toLowerCase()));
   if (!allowed) {
     throw new CommercialLoopError(
-      'FORBIDDEN',
+      code,
       403,
-      `当前账号角色无权执行「${actionLabel}」（需具备 ${allowedRoles.join(' / ')} 权限）`,
+      code === 'FORBIDDEN_FINANCIAL_ACCESS'
+        ? `当前账号无经营与财务数据访问权限，已拒绝执行「${actionLabel}」`
+        : `当前账号角色无权执行「${actionLabel}」（需具备 ${allowedRoles.join(' / ')} 权限）`,
       { requiredRoles: [...allowedRoles] },
     );
   }
+}
+
+function assertFinancialRole(
+  actor: CommercialLoopActor,
+  allowedRoles: readonly string[],
+  actionLabel: string,
+): void {
+  assertHasAllowedRole(actor, allowedRoles, actionLabel, 'FORBIDDEN_FINANCIAL_ACCESS');
 }
 
 function resolveIntParam(ctx: ActionContext, body: Record<string, unknown>, key: string): number {
@@ -268,7 +282,7 @@ export function createCommercialLoopActions(
     businessCasesList: async (ctx, next) => {
       try {
         const actor = await resolveTrustedActor(ctx, db);
-        assertHasAllowedRole(actor, COMMERCIAL_LOOP_READ_ROLES, '查看商业论证台账');
+        assertFinancialRole(actor, COMMERCIAL_FINANCIAL_READ_ROLES, '查看商业论证台账');
         const result = await listBusinessCases(db, {
           project_id:
             parseOptionalInt(getQueryString(ctx, 'project_id')) ??
@@ -291,7 +305,7 @@ export function createCommercialLoopActions(
     businessCaseGet: async (ctx, next) => {
       try {
         const actor = await resolveTrustedActor(ctx, db);
-        assertHasAllowedRole(actor, COMMERCIAL_LOOP_READ_ROLES, '查看商业论证详情');
+        assertFinancialRole(actor, COMMERCIAL_FINANCIAL_READ_ROLES, '查看商业论证详情');
         const id = resolveIntParam(ctx, getRequestBody(ctx), 'id');
         const result = await getBusinessCase(db, id);
         sendJson(ctx, result);
@@ -304,7 +318,7 @@ export function createCommercialLoopActions(
     businessCaseCreate: async (ctx, next) => {
       try {
         const actor = await resolveTrustedActor(ctx, db);
-        assertHasAllowedRole(actor, COMMERCIAL_LOOP_WRITE_ROLES, '创建商业论证');
+        assertFinancialRole(actor, COMMERCIAL_FINANCIAL_WRITE_ROLES, '创建商业论证');
         const created = await createBusinessCase(db, getRequestBody(ctx), actor);
         sendJson(ctx, created, 201);
       } catch (err) {
@@ -316,7 +330,7 @@ export function createCommercialLoopActions(
     businessCaseUpdate: async (ctx, next) => {
       try {
         const actor = await resolveTrustedActor(ctx, db);
-        assertHasAllowedRole(actor, COMMERCIAL_LOOP_WRITE_ROLES, '更新商业论证');
+        assertFinancialRole(actor, COMMERCIAL_FINANCIAL_WRITE_ROLES, '更新商业论证');
         const body = getRequestBody(ctx);
         const id = resolveIntParam(ctx, body, 'id');
         const { id: _ignored, ...patch } = body;
@@ -331,7 +345,7 @@ export function createCommercialLoopActions(
     businessCaseFreeze: async (ctx, next) => {
       try {
         const actor = await resolveTrustedActor(ctx, db);
-        assertHasAllowedRole(actor, COMMERCIAL_LOOP_FREEZE_ROLES, '冻结商业论证基线');
+        assertFinancialRole(actor, COMMERCIAL_LOOP_FREEZE_ROLES, '冻结商业论证基线');
         const body = getRequestBody(ctx);
         const id = resolveIntParam(ctx, body, 'id');
         const { id: _ignored, ...payload } = body;
@@ -346,7 +360,7 @@ export function createCommercialLoopActions(
     businessCaseCompare: async (ctx, next) => {
       try {
         const actor = await resolveTrustedActor(ctx, db);
-        assertHasAllowedRole(actor, COMMERCIAL_LOOP_READ_ROLES, '查看多情景财务对比');
+        assertFinancialRole(actor, COMMERCIAL_FINANCIAL_READ_ROLES, '查看多情景财务对比');
         const projectCode =
           getQueryString(ctx, 'project_code') ?? getQueryString(ctx, 'projectCode');
         const result = await compareBusinessCaseScenarios(db, projectCode);
@@ -360,7 +374,7 @@ export function createCommercialLoopActions(
     roadmapDepsList: async (ctx, next) => {
       try {
         const actor = await resolveTrustedActor(ctx, db);
-        assertHasAllowedRole(actor, COMMERCIAL_LOOP_READ_ROLES, '查看路标依赖红线');
+        assertHasAllowedRole(actor, ROADMAP_DEP_READ_ROLES, '查看路标依赖红线');
         const result = await listRoadmapDependencies(db, {
           project_id:
             parseOptionalInt(getQueryString(ctx, 'project_id')) ??
@@ -385,7 +399,7 @@ export function createCommercialLoopActions(
     roadmapDepCreate: async (ctx, next) => {
       try {
         const actor = await resolveTrustedActor(ctx, db);
-        assertHasAllowedRole(actor, COMMERCIAL_LOOP_WRITE_ROLES, '新增跨项目路标依赖');
+        assertHasAllowedRole(actor, ROADMAP_DEP_WRITE_ROLES, '新增跨项目路标依赖');
         const created = await createRoadmapDependency(db, getRequestBody(ctx), actor);
         sendJson(ctx, created, 201);
       } catch (err) {
@@ -397,7 +411,7 @@ export function createCommercialLoopActions(
     roadmapDepUpdate: async (ctx, next) => {
       try {
         const actor = await resolveTrustedActor(ctx, db);
-        assertHasAllowedRole(actor, COMMERCIAL_LOOP_WRITE_ROLES, '更新跨项目路标依赖');
+        assertHasAllowedRole(actor, ROADMAP_DEP_WRITE_ROLES, '更新跨项目路标依赖');
         const body = getRequestBody(ctx);
         const id = resolveIntParam(ctx, body, 'id');
         const { id: _ignored, ...patch } = body;
@@ -412,7 +426,7 @@ export function createCommercialLoopActions(
     roadmapDepDelete: async (ctx, next) => {
       try {
         const actor = await resolveTrustedActor(ctx, db);
-        assertHasAllowedRole(actor, COMMERCIAL_LOOP_WRITE_ROLES, '移除跨项目路标依赖');
+        assertHasAllowedRole(actor, ROADMAP_DEP_WRITE_ROLES, '移除跨项目路标依赖');
         const body = getRequestBody(ctx);
         const id = resolveIntParam(ctx, body, 'id');
         const result = await deleteRoadmapDependency(db, id);
@@ -426,11 +440,17 @@ export function createCommercialLoopActions(
     plrList: async (ctx, next) => {
       try {
         const actor = await resolveTrustedActor(ctx, db);
-        assertHasAllowedRole(actor, COMMERCIAL_LOOP_READ_ROLES, '查看上市后商业复盘');
+        assertFinancialRole(actor, COMMERCIAL_FINANCIAL_READ_ROLES, '查看上市后商业复盘');
         const result = await listPostLaunchReviews(db, {
           project_id:
             parseOptionalInt(getQueryString(ctx, 'project_id')) ??
             parseOptionalInt(getQueryString(ctx, 'projectId')),
+          product_id:
+            parseOptionalInt(getQueryString(ctx, 'product_id')) ??
+            parseOptionalInt(getQueryString(ctx, 'productId')),
+          product_version_id:
+            parseOptionalInt(getQueryString(ctx, 'product_version_id')) ??
+            parseOptionalInt(getQueryString(ctx, 'productVersionId')),
           business_case_id:
             parseOptionalInt(getQueryString(ctx, 'business_case_id')) ??
             parseOptionalInt(getQueryString(ctx, 'businessCaseId')),
@@ -448,7 +468,7 @@ export function createCommercialLoopActions(
     plrCreate: async (ctx, next) => {
       try {
         const actor = await resolveTrustedActor(ctx, db);
-        assertHasAllowedRole(actor, COMMERCIAL_LOOP_WRITE_ROLES, '创建上市后商业复盘');
+        assertFinancialRole(actor, COMMERCIAL_FINANCIAL_WRITE_ROLES, '创建上市后商业复盘');
         const created = await createPostLaunchReview(db, getRequestBody(ctx), actor);
         sendJson(ctx, created, 201);
       } catch (err) {
@@ -460,7 +480,7 @@ export function createCommercialLoopActions(
     plrUpdate: async (ctx, next) => {
       try {
         const actor = await resolveTrustedActor(ctx, db);
-        assertHasAllowedRole(actor, COMMERCIAL_LOOP_WRITE_ROLES, '更新上市后商业复盘');
+        assertFinancialRole(actor, COMMERCIAL_FINANCIAL_WRITE_ROLES, '更新上市后商业复盘');
         const body = getRequestBody(ctx);
         const id = resolveIntParam(ctx, body, 'id');
         const { id: _ignored, ...patch } = body;

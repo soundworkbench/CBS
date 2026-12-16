@@ -124,7 +124,7 @@ describe('2.2.72 production wiring', () => {
   it('registers each native collection once and uses scoped DDL on install and upgrade', async () => {
     const host = createHost();
     await host.plugin.load();
-    expect(new Set(RD_WORKBENCH_COLLECTION_NAMES).size).toBe(84);
+    expect(new Set(RD_WORKBENCH_COLLECTION_NAMES).size).toBe(91);
     expect([...host.collections.keys()]).toEqual(RD_WORKBENCH_COLLECTION_NAMES);
     for (const table of newTables) {
       expect(host.collections.has(table)).toBe(true);
@@ -208,15 +208,25 @@ describe('2.2.72 production wiring', () => {
       { key: 'escalation', label: '催办规则', path: '/rd/escalation', scope: 'workbench', requiredRoles: [...RD_GOVERNANCE_ROLES] },
     ]);
     expect(await domain!.searchAdapter!('权限与成员')).toEqual([]);
-    expect(await domain!.searchAdapter!('  ipd  ')).toEqual([{ id: 'rd:ipd', label: 'IPD', path: '/rd/ipd' }]);
+    expect(await domain!.searchAdapter!('  dev  ')).toEqual([{ id: 'rd:dev', label: '开发', path: '/rd/dev' }]);
     expect(await domain!.searchAdapter!('test@example.com')).toEqual([]);
     const allSearchResults = (await Promise.all(RD_SHELL_DOMAIN.menus.map(({ key }) => domain!.searchAdapter!(key)))).flat();
     expect(allSearchResults).toEqual(RD_SHELL_DOMAIN.menus.map(({ key, label, path }) => ({ id: `rd:${key}`, label, path })));
+    // Wave 1B actionable-only inbox: strictly excludes unassigned rd_insight_recommendations
     expect(host.countPending).not.toHaveBeenCalled();
-    expect(await domain!.pendingCountAdapter!()).toEqual({
-      count: 3, items: [{ id: 'rd:recommendations', label: '洞察', path: '/rd/insights?tab=recommendations', count: 3 }],
+    expect(await domain!.pendingCountAdapter!()).toEqual({ count: 0, items: [] });
+    expect(host.countPending).not.toHaveBeenCalled();
+    host.collections.get('rd_ipd_tasks')!.model = {
+      findAll: async () => [
+        { id: 1, task_code: 'T-7', title: 'Assigned task', project_id: 'P1', status: 'todo', assignee_user_id: '7' },
+        { id: 2, task_code: 'T-8', title: 'Other user task', project_id: 'P1', status: 'todo', assignee_user_id: '8' },
+      ],
+    };
+    expect(await domain!.pendingCountAdapter!({ userId: '7', roles: ['rd_member'] })).toEqual({
+      count: 1,
+      items: [{ id: 'rd:tasks', label: '我的任务', path: '/rd/ipd/tasks', count: 1 }],
     });
-    expect(host.countPending).toHaveBeenCalledWith({ filter: { status: 'open' } });
+    expect(host.countPending).not.toHaveBeenCalled();
     await host.plugin.afterDisable();
     expect(unregister).toHaveBeenCalledTimes(1);
     expect(registrations).toHaveLength(0);
@@ -234,14 +244,19 @@ describe('2.2.72 production wiring', () => {
     await host.plugin.load();
     expect(register).toHaveBeenCalledTimes(2);
     const legacy = register.mock.calls[1]![0];
-    expect(await legacy.searchAdapter!('IPD')).toEqual([{ id: 'rd:ipd', label: 'IPD', path: '/rd/ipd' }]);
-    expect((await legacy.pendingCountAdapter!()).count).toBe(3);
+    expect(await legacy.searchAdapter!('DEV')).toEqual([{ id: 'rd:dev', label: '开发', path: '/rd/dev' }]);
+    host.collections.get('rd_ipd_tasks')!.model = {
+      findAll: async () => [
+        { id: 1, task_code: 'T-7', title: 'Assigned task', project_id: 'P1', status: 'todo', assignee_user_id: '7' },
+      ],
+    };
+    expect((await legacy.pendingCountAdapter!({ userId: '7', roles: ['rd_member'] })).count).toBe(1);
     await host.plugin.afterDisable();
     expect(unregister).toHaveBeenCalledOnce();
   });
 
   it('keeps menu labels within five characters and resolves shell, legacy and material deep links', () => {
-    expect(NAV_GROUPS.map(({ label }) => label)).toEqual(['洞察', 'IPD', 'GTM', 'PLM']);
+    expect(NAV_GROUPS.map(({ label }) => label)).toEqual(['经营', '规划', '开发', '工程']);
     expect(INSIGHTS_SUB_TAB_LABELS).toEqual({ recommendations: '建议清单', issues: '数据对账' });
     const labels = [
       ...NAV_GROUPS.flatMap(({ label, items }) => [label, ...items.map((item) => item.label)]),
@@ -260,18 +275,24 @@ describe('2.2.72 production wiring', () => {
     expect(legacyRdTarget('/rd/insights/issues')).toBe('/rd/insights?tab=issues');
     expect(legacyRdTarget('/rd/insights/recommendations')).toBe('/rd/insights');
     expect(legacyRdTarget('/rd/insights/intel')).toBe('/rd/insights');
-    for (const path of ['/planning', '/rd/ipd/projects', '/rd/ipd/workbox-extra', '/rd/insights']) {
+    expect(legacyRdTarget('/rd/gtm')).toBe('/rd/biz/growth');
+    expect(legacyRdTarget('/rd/gtm/gtm-sales-kit')).toBe('/rd/biz/growth?tab=sales-kit');
+    for (const path of ['/planning', '/rd/ipd/projects', '/rd/ipd/workbox-extra', '/rd/insights', '/rd/biz/overview']) {
       expect(legacyRdTarget(path)).toBeUndefined();
     }
     for (const [pathname, nav] of [
-      ['/rd', 'projects'], ['/rd/insights', 'insights'], ['/rd/ipd/workbox', 'projects'],
+      ['/rd', 'biz-overview'], ['/rd/biz/overview', 'biz-overview'], ['/rd/biz/products', 'biz-products'],
+      ['/rd/biz/growth', 'biz-growth'], ['/rd/plan/roadmap', 'plan-roadmap'],
+      ['/rd/plan/business-case', 'plan-business-case'], ['/rd/plan/portfolio', 'plan-portfolio'],
+      ['/rd/eng/prototypes', 'eng-prototypes'], ['/rd/eng/certs', 'eng-certs'], ['/rd/eng/reuse', 'eng-reuse'],
+      ['/rd/insights', 'insights'], ['/rd/ipd/workbox', 'projects'],
       ['/rd/ipd', 'projects'], ['/rd/ipd/requirements', 'requirements'], ['/rd/ipd/risks', 'risks'],
       ['/rd/ipd/schedule', 'schedule'], ['/rd/ipd/reviews', 'reviews'],
       ['/rd/sunset', 'sunset'], ['/rd/escalation', 'escalation'],
-      ['/rd/gtm', 'gtm'], ['/rd/plm', 'plm'],
-      ['/rd/overview', 'overview'], ['/rd-workbench', 'projects'], ['/rd-workbench/flow', 'projects'], ['/rd/ipd/flow', 'projects'],
+      ['/rd/gtm', 'biz-growth'], ['/rd/plm', 'plm'],
+      ['/rd/overview', 'overview'], ['/rd-workbench', 'biz-overview'], ['/rd-workbench/flow', 'projects'], ['/rd/ipd/flow', 'projects'],
     ]) expect(readInitialRoute(undefined, { pathname, hash: '' }).nav).toBe(nav);
-    expect(readInitialRoute(undefined, { pathname: '/rd/gtm/gtm-sales-kit', hash: '' }).gtmSubTab).toBe('gtm-sales-kit');
+    expect(readInitialRoute(undefined, { pathname: '/rd/gtm/gtm-sales-kit', hash: '' }).growthTab).toBe('sales-kit');
     expect(readInitialRoute(undefined, { pathname: '/rd/insights', hash: '', search: '?tab=recommendations' }).queryParams?.tab).toBe('recommendations');
     expect(readInitialRoute(undefined, { pathname: '/rd/ipd', hash: '', search: '?project=NAT-42' }))
       .toMatchObject({ nav: 'projects', queryParams: { project: 'NAT-42' } });

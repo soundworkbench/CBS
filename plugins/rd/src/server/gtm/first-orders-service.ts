@@ -330,19 +330,25 @@ export async function upsertFirstOrder(
   });
 }
 
-export async function getGtmSummary(db: Database): Promise<GtmSummaryResponse> {
+export async function getGtmSummary(
+  db: Database,
+  options: { canViewBusinessFinancials?: boolean } = {},
+): Promise<GtmSummaryResponse> {
+  const canViewFinancials = options.canViewBusinessFinancials === true;
   const [lpRows, vpRows, skRows, foRows] = await Promise.all([
     requireGtmModel(db, 'rd_gtm_launch_plans').findAll(),
     requireGtmModel(db, 'rd_gtm_value_propositions').findAll(),
-    requireGtmModel(db, 'rd_gtm_sales_kits').findAll(),
-    requireGtmModel(db, 'rd_gtm_first_orders').findAll(),
+    canViewFinancials ? requireGtmModel(db, 'rd_gtm_sales_kits').findAll() : Promise.resolve([]),
+    canViewFinancials ? requireGtmModel(db, 'rd_gtm_first_orders').findAll() : Promise.resolve([]),
   ]);
 
   const launchPlans = lpRows.map(mapLaunchPlanRow);
   const valueProps = vpRows.map(mapValuePropRow);
-  const salesKits = skRows.map(mapSalesKitRow);
-  const { wonCountByGroup, groups } = computeShelfPromotionStats(foRows);
-  const firstOrders = foRows.map((r) => mapFirstOrderRow(r, wonCountByGroup));
+  const salesKits = canViewFinancials ? skRows.map(mapSalesKitRow) : [];
+  const { wonCountByGroup, groups } = canViewFinancials
+    ? computeShelfPromotionStats(foRows)
+    : { wonCountByGroup: new Map<string, number>(), groups: [] as GtmShelfPromotionGroup[] };
+  const firstOrders = canViewFinancials ? foRows.map((r) => mapFirstOrderRow(r, wonCountByGroup)) : [];
 
   const avgReadiness =
     launchPlans.length > 0
@@ -351,6 +357,7 @@ export async function getGtmSummary(db: Database): Promise<GtmSummaryResponse> {
   const existingCount = firstOrders.filter((o) => o.is_existing_customer).length;
 
   return sanitizeGtmResponse({
+    financials_restricted: !canViewFinancials,
     launch_plans: {
       total: launchPlans.length,
       active: launchPlans.filter((x) => x.status === 'active').length,
@@ -366,21 +373,36 @@ export async function getGtmSummary(db: Database): Promise<GtmSummaryResponse> {
       ffab_count: valueProps.filter((x) => x.item_type === 'ffab_card').length,
       battlecard_count: valueProps.filter((x) => x.item_type === 'battlecard').length,
     },
-    sales_kits: {
-      total: salesKits.length,
-      published: salesKits.filter((x) => x.approval_status === 'published').length,
-      in_review: salesKits.filter((x) => x.approval_status === 'in_review').length,
-      internal_faq_locked_count: salesKits.filter((x) => x.kit_type === 'internal_faq').length,
-    },
-    first_orders: {
-      total: firstOrders.length,
-      lighthouse_won: firstOrders.filter(
-        (x) => x.record_type === 'lighthouse_order' && x.outcome === 'won',
-      ).length,
-      win_loss_reviews: firstOrders.filter((x) => x.record_type === 'win_loss_review').length,
-      existing_customer_ratio_pct:
-        firstOrders.length > 0 ? Math.round((existingCount / firstOrders.length) * 100) : 0,
-      shelf_promotion_ready_groups: groups.filter((g) => g.recommended),
-    },
+    sales_kits: canViewFinancials
+      ? {
+          total: salesKits.length,
+          published: salesKits.filter((x) => x.approval_status === 'published').length,
+          in_review: salesKits.filter((x) => x.approval_status === 'in_review').length,
+          internal_faq_locked_count: salesKits.filter((x) => x.kit_type === 'internal_faq').length,
+        }
+      : {
+          total: 0,
+          published: 0,
+          in_review: 0,
+          internal_faq_locked_count: 0,
+        },
+    first_orders: canViewFinancials
+      ? {
+          total: firstOrders.length,
+          lighthouse_won: firstOrders.filter(
+            (x) => x.record_type === 'lighthouse_order' && x.outcome === 'won',
+          ).length,
+          win_loss_reviews: firstOrders.filter((x) => x.record_type === 'win_loss_review').length,
+          existing_customer_ratio_pct:
+            firstOrders.length > 0 ? Math.round((existingCount / firstOrders.length) * 100) : 0,
+          shelf_promotion_ready_groups: groups.filter((g) => g.recommended),
+        }
+      : {
+          total: 0,
+          lighthouse_won: 0,
+          win_loss_reviews: 0,
+          existing_customer_ratio_pct: 0,
+          shelf_promotion_ready_groups: [],
+        },
   });
 }

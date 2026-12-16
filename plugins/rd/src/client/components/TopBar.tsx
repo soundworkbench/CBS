@@ -140,7 +140,24 @@ export function DomainPage(props: DomainPageProps) {
 
   if (nav === 'workbox') return page('个人工作台', 'IPD');
   if (nav === 'insights') return page('洞察');
-  if (nav === 'tasks' || nav === 'requirements' || nav === 'risks' || nav === 'issues' || nav === 'timesheet' || nav === 'schedule' || nav === 'reviews') {
+  if (
+    nav === 'biz-overview' ||
+    nav === 'biz-products' ||
+    nav === 'biz-growth' ||
+    nav === 'plan-roadmap' ||
+    nav === 'plan-business-case' ||
+    nav === 'plan-portfolio' ||
+    nav === 'eng-prototypes' ||
+    nav === 'eng-certs' ||
+    nav === 'eng-reuse' ||
+    nav === 'tasks' ||
+    nav === 'requirements' ||
+    nav === 'risks' ||
+    nav === 'issues' ||
+    nav === 'timesheet' ||
+    nav === 'schedule' ||
+    nav === 'reviews'
+  ) {
     return (
       <WorkbenchPage contentHeader onToggleMobileNav={inset ? undefined : onToggleMobileNav}
         actions={!inset && <CommandPaletteTrigger onOpen={onOpenCommandPalette} />}>

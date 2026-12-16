@@ -9,6 +9,8 @@ import { useAPIClient, useCurrentUserContext } from '@nocobase/client';
 import type { PlanningLine, PlanningProduct, RdProject } from '../../shared/types';
 import { AccessControlProvider, useWorkbenchCapabilities } from '../access-control/AccessControlContext';
 import { GTM_WRITE_ROLES } from '../../shared/gtm';
+import type { GrowthHubTab } from '../gtm/GtmHubView';
+import type { ProjectDetailTabAlias } from './projectDetailModel';
 import { injectAllWorkbenchApiClients } from '../api/injectAllApiClients';
 import { useNocoBaseIpdAuth } from '../ipd/useNocoBaseIpdAuth';
 import type { PlanningProductOption } from '../ipd/index';
@@ -56,6 +58,7 @@ const EscalationCenterPanel = deferPanel(() => import('../collab-ops/index').the
 
 const panels = {
   ...mainPanels,
+  'biz-growth': GtmHubView,
   access: AccessControlPanel,
   gtm: GtmHubView,
   plm: PlmView,
@@ -200,6 +203,13 @@ function RdWorkbenchView({
     projectDetailId,
     openProjectDetail,
     closeProjectDetail,
+    productDetailId,
+    openProductDetail,
+    closeProductDetail,
+    growthTab,
+    navigateGrowth,
+    handleSelectGrowthTab,
+    navigatePath,
     projTab,
     setProjTab,
     flowMode,
@@ -246,7 +256,7 @@ function RdWorkbenchView({
     const safePrevNav =
       prev?.nav && prev.nav !== 'overview' && (prev.nav !== 'access' || capabilities.canManageAccess)
         ? prev.nav
-        : 'projects';
+        : 'biz-overview';
     if (typeof window !== 'undefined' && /^\/rd(?:\/|$)/i.test(window.location.pathname)) {
       const canRestorePrevPath =
         prev &&
@@ -255,7 +265,7 @@ function RdWorkbenchView({
         (!/^\/rd\/access(?:\/|$)/i.test(prev.pathname) || capabilities.canManageAccess);
       const targetUrl = canRestorePrevPath
         ? `${prev.pathname}${prev.search}${prev.hash}`
-        : '/rd/ipd/projects';
+        : '/rd/biz/overview';
       try {
         window.history.pushState(window.history.state, '', targetUrl);
         window.dispatchEvent(new PopStateEvent('popstate', { state: window.history.state }));
@@ -485,7 +495,7 @@ function RdWorkbenchView({
       <div className="sw-workbench-root sw-rd-root cry-rd-root" data-theme={shellTheme}>
         <div className="rd-auth-shell">
           <div className="rd-auth-card">
-            <h2 className="rd-auth-title">示例研发工作台</h2>
+            <h2 className="rd-auth-title">示例产品工作台</h2>
             <p className="rd-auth-desc">
               {redirectingAuth
                 ? '正在跳转至登录页面…'
@@ -585,16 +595,25 @@ function RdWorkbenchView({
                   onOpenCommandPalette={openCommandPalette}
                 />
               </>
-            ) : nav === 'gtm' || nav === 'access' ? (
+            ) : nav === 'biz-growth' || nav === 'gtm' || nav === 'access' ? (
               <main className="ops-content" id="mainContent">
-                {nav === 'gtm' ? (
+                {nav === 'biz-growth' || nav === 'gtm' ? (
                   <GtmHubView
                     onToggleMobileNav={inInset ? undefined : handleToggleMobileNav}
                     apiClient={apiClient}
-                    activeSubTab={gtmSubTab}
-                    navigationInSidebar
-                    onSubTabChange={handleSelectGtmTab}
+                    activeSubTab={
+                      nav === 'biz-growth'
+                        ? ((growthTab ?? routeQuery.tab) as GrowthHubTab | undefined)
+                        : ((growthTab ?? gtmSubTab) as GrowthHubTab | typeof gtmSubTab | undefined)
+                    }
+                    navigationInSidebar={false}
+                    onGrowthTabChange={handleSelectGrowthTab}
+                    productId={routeQuery.productId ?? null}
+                    returnPath={routeQuery.from ?? null}
+                    canViewBusinessFinancials={capabilities.canViewBusinessFinancials}
                     canWrite={GTM_WRITE_ROLES.some((role) => roles.includes(role))}
+                    onBack={routeQuery.from ? () => navigatePath(routeQuery.from!) : undefined}
+                    onNavigatePath={navigatePath}
                   />
                 ) : capabilities.canManageAccess === true ? (
                   <AccessControlPanel apiClient={apiClient} onToggleMobileNav={inInset ? undefined : handleToggleMobileNav} />
@@ -642,14 +661,14 @@ function RdWorkbenchView({
                         data-governance-return="true"
                         onClick={() => {
                           if (typeof window !== 'undefined' && /^\/rd(?:\/|$)/i.test(window.location.pathname)) {
-                            window.history.pushState(window.history.state, '', '/rd/ipd/projects');
+                            window.history.pushState(window.history.state, '', '/rd/biz/overview');
                             window.dispatchEvent(new PopStateEvent('popstate', { state: window.history.state }));
                           } else {
-                            handleSelectNav('projects');
+                            handleSelectNav('biz-overview');
                           }
                         }}
                       >
-                        返回项目列表
+                        返回产品工作台
                       </Button>
                     </div>
                   </section>
@@ -668,6 +687,7 @@ function RdWorkbenchView({
                   apiClient={apiClient}
                   currentUser={currentUser ?? (userId ? { id: userId, isAdmin: false } : null)}
                   canWrite={capabilities.canWriteWorkbench}
+                  initialTab={routeQuery.tab as ProjectDetailTabAlias | undefined}
                   initialNodeKey={detailTarget?.id === projectDetailId ? detailTarget.nodeKey : undefined}
                   initialAi={detailTarget?.id === projectDetailId && detailTarget.ai}
                   onBack={() => {
@@ -760,6 +780,23 @@ function RdWorkbenchView({
                   onChangeOvShowTest={setOvShowTest}
                   onClickProjectRow={handleClickProjectRow}
                   canWrite={capabilities.canWriteWorkbench}
+                  canViewBusinessFinancials={capabilities.canViewBusinessFinancials}
+                  productDetailId={productDetailId}
+                  routeQuery={routeQuery}
+                  onNavigateProduct={(id, tab) => openProductDetail(String(id), tab)}
+                  onCloseProductDetail={closeProductDetail}
+                  onNavigateGrowth={(pid, tab) =>
+                    navigateGrowth(
+                      pid,
+                      tab,
+                      productDetailId ? `/rd/biz/products/${encodeURIComponent(productDetailId)}` : undefined,
+                    )
+                  }
+                  onOpenProject={openProjectDetail}
+                  onNavigatePath={navigatePath}
+                  onNavigateToPlm={handleNavigateToPlm}
+                  onOpenPlmDrawer={handlePlmOpenDrawer}
+                  onToast={showToast}
                   ipdOpsProjectId={ipdOpsProjectId}
                   ipdOpsProjectOptions={ipdOpsProjectOptions}
                   currentUser={currentUser ?? (userId ? { id: userId, isAdmin: false } : null)}

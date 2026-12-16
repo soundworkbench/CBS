@@ -1,4 +1,12 @@
+import type { APIClientLike } from '@nocobase/client';
 import type { RdProject, WorkflowNode } from '../../shared/types';
+import type {
+  RdProductProjectLinkRecord,
+  RdProductRecord,
+  RdProductVersionRecord,
+  UnlinkedProjectSummary,
+} from '../../shared/product-workbench/types';
+import { requestAction } from '../api/workbenchApi';
 import type {
   IpdProjectDetailResponse,
   IpdPreReviewCriterion,
@@ -7,7 +15,38 @@ import type {
 } from '../ipd/index';
 
 export type ProjectDetailStageKey = 'concept' | 'plan' | 'develop' | 'verify' | 'pilot' | 'release';
-export type ProjectDetailTabKey = 'review' | 'wbs' | 'issues' | 'bom' | 'timesheet';
+export type ProjectDetailTabKey =
+  | 'overview'
+  | 'requirements'
+  | 'tasks'
+  | 'risks'
+  | 'issues'
+  | 'reviews'
+  | 'timesheet'
+  | 'bom';
+export type ProjectDetailTabAlias = ProjectDetailTabKey | 'wbs' | 'review';
+
+export const PROJECT_DETAIL_TAB_ALIASES: Readonly<Record<string, ProjectDetailTabKey>> = {
+  overview: 'overview',
+  requirements: 'requirements',
+  tasks: 'tasks',
+  wbs: 'tasks',
+  risks: 'risks',
+  issues: 'issues',
+  reviews: 'reviews',
+  review: 'reviews',
+  timesheet: 'timesheet',
+  bom: 'bom',
+};
+
+export function resolveProjectDetailTab(
+  raw?: string | null,
+  fallback: ProjectDetailTabKey = 'overview',
+): ProjectDetailTabKey {
+  if (!raw) return fallback;
+  const normalized = raw.trim().toLowerCase();
+  return PROJECT_DETAIL_TAB_ALIASES[normalized] ?? fallback;
+}
 
 export interface ProjectDetailStageMeta {
   key: ProjectDetailStageKey;
@@ -25,12 +64,145 @@ export const PROJECT_DETAIL_STAGES: readonly ProjectDetailStageMeta[] = [
 ] as const;
 
 export const PROJECT_DETAIL_TABS: ReadonlyArray<{ key: ProjectDetailTabKey; label: string }> = [
-  { key: 'review', label: '流程评审' },
-  { key: 'wbs', label: '研发任务' },
-  { key: 'issues', label: '问题缺陷' },
-  { key: 'bom', label: '物料图档' },
-  { key: 'timesheet', label: '人工工时' },
+  { key: 'overview', label: '概览' },
+  { key: 'requirements', label: '需求' },
+  { key: 'tasks', label: '任务' },
+  { key: 'risks', label: '风险' },
+  { key: 'issues', label: '问题' },
+  { key: 'reviews', label: '评审' },
+  { key: 'timesheet', label: '工时' },
+  { key: 'bom', label: 'BOM' },
 ] as const;
+
+export const PRODUCT_LINK_ROLE_LABELS: Readonly<Record<string, string>> = {
+  primary_delivery: '主交付项目',
+  version_iteration: '版本迭代',
+  cost_down: '降本优化',
+  platform_cbb: '平台 CBB',
+  compliance_upgrade: '合规升级',
+};
+
+export const PRODUCT_VERSION_TRACK_LABELS: Readonly<Record<string, string>> = {
+  on_sale: '在售轨',
+  in_dev: '在研轨',
+  pilot: '试产轨',
+  eol: '退市轨',
+};
+
+export interface ResolvedProjectProductLink {
+  link: RdProductProjectLinkRecord;
+  product: RdProductRecord;
+  targetVersion: RdProductVersionRecord | null;
+  allVersions: RdProductVersionRecord[];
+}
+
+export interface ProjectProductLinksResult {
+  links: ResolvedProjectProductLink[];
+  catalogProducts: RdProductRecord[];
+  financialsRestricted: boolean;
+}
+
+interface ProductCatalogListResponse {
+  items?: RdProductRecord[];
+  unlinkedProjects?: UnlinkedProjectSummary[];
+  financialsRestricted?: boolean;
+}
+
+interface ProductDetailGetResponse {
+  product?: RdProductRecord;
+  versions?: RdProductVersionRecord[];
+  projectLinks?: RdProductProjectLinkRecord[];
+  financialsRestricted?: boolean;
+}
+
+/**
+ * Strictly resolves explicit `rd_product_project_links` -> `rd_product_versions`
+ * for a given `projectId` via guarded Product Workbench actions.
+ * NEVER guesses by project name or code!
+ */
+export async function fetchProjectProductLinks(
+  projectId: string,
+  apiClient?: APIClientLike | null,
+  signal?: AbortSignal,
+): Promise<ProjectProductLinksResult> {
+  const trimmedProjectId = projectId.trim();
+  if (!trimmedProjectId) {
+    return { links: [], catalogProducts: [], financialsRestricted: true };
+  }
+
+  const catalogRes = await requestAction<ProductCatalogListResponse>({
+    action: 'productCatalogList',
+    method: 'GET',
+    client: apiClient,
+    signal,
+  });
+
+  const catalogItems = Array.isArray(catalogRes.data?.items) ? catalogRes.data.items : [];
+  const governedProducts = catalogItems.filter(
+    (item): item is RdProductRecord & { id: number } => typeof item.id === 'number' && item.id > 0,
+  );
+  const financialsRestricted = catalogRes.data?.financialsRestricted !== false;
+
+  const explicitlyUnlinked = Array.isArray(catalogRes.data?.unlinkedProjects)
+    ? catalogRes.data.unlinkedProjects.some((p) => p.work_item_id === trimmedProjectId)
+    : false;
+  if (explicitlyUnlinked) {
+    return { links: [], catalogProducts: governedProducts, financialsRestricted };
+  }
+
+  const candidateProducts = governedProducts.filter(
+    (item) => item.linked_project_count === undefined || item.linked_project_count > 0,
+  );
+  if (candidateProducts.length === 0) {
+    return { links: [], catalogProducts: governedProducts, financialsRestricted };
+  }
+
+  const detailResults = await Promise.allSettled(
+    candidateProducts.map((prod) =>
+      requestAction<ProductDetailGetResponse>({
+        action: 'productDetailGet',
+        method: 'GET',
+        params: { id: prod.id },
+        client: apiClient,
+        signal,
+      }).then((res) => ({ prod, detail: res.data })),
+    ),
+  );
+
+  const resolved: ResolvedProjectProductLink[] = [];
+  for (const settled of detailResults) {
+    if (settled.status !== 'fulfilled') continue;
+    const { prod, detail } = settled.value;
+    const product = detail?.product ?? prod;
+    const versions = Array.isArray(detail?.versions) ? detail.versions : [];
+    const projectLinks = Array.isArray(detail?.projectLinks) ? detail.projectLinks : [];
+
+    for (const link of projectLinks) {
+      if (link.project_work_item_id !== trimmedProjectId) continue;
+      const targetVersion =
+        link.target_version_id != null
+          ? versions.find((v) => v.id === link.target_version_id) ?? null
+          : null;
+      resolved.push({
+        link,
+        product,
+        targetVersion,
+        allVersions: versions,
+      });
+    }
+  }
+
+  resolved.sort((a, b) => {
+    if (a.link.is_primary !== b.link.is_primary) return a.link.is_primary ? -1 : 1;
+    return a.link.id - b.link.id;
+  });
+
+  return {
+    links: resolved,
+    catalogProducts: governedProducts,
+    financialsRestricted,
+  };
+}
 
 export function mapTextToDetailStageKey(text: string): ProjectDetailStageKey {
   if (/发布|上市|量产|结项|生命周期|\bGA\b|\bMP\b/i.test(text)) return 'release';

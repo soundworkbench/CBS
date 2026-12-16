@@ -136,8 +136,8 @@ export function OverviewView({
     }
     if (typeof window !== 'undefined') {
       try {
-        if (window.location.pathname !== '/rd/ipd/projects') {
-          window.history.pushState(window.history.state, '', '/rd/ipd/projects');
+        if (window.location.pathname !== '/rd/biz/overview') {
+          window.history.pushState(window.history.state, '', '/rd/biz/overview');
           window.dispatchEvent(new PopStateEvent('popstate', { state: window.history.state }));
         }
       } catch {
@@ -231,7 +231,7 @@ export function OverviewView({
               data-action="blueprint-back"
               onClick={handleBack}
             >
-              ← 返回研发工作台
+              ← 返回产品工作台
             </button>
             {onToggleMobileNav && (
               <button type="button" className="cs-btn cs-btn--ghost" onClick={onToggleMobileNav}>
@@ -255,7 +255,7 @@ export function OverviewView({
       ) : markup ? (
         <iframe
           className="rd-blueprint-frame"
-          title="研发工作台系统蓝图"
+          title="产品工作台系统蓝图"
           sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"
           referrerPolicy="no-referrer"
           srcDoc={markup}

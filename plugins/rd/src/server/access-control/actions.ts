@@ -78,7 +78,9 @@ export function createAccessControlActions(
         if (!actor.rolesVerifiedFromDb) {
           throw new AccessControlError('AUTH_ROLE_VERIFICATION_FAILED', 503, '无法核验当前账号的数据库角色');
         }
-        const computed = computeWorkbenchCapabilities(actor.effectiveRoles);
+        const computed = computeWorkbenchCapabilities(actor.effectiveRoles, {
+          rolesVerifiedFromDb: actor.rolesVerifiedFromDb,
+        });
         const payload: AccessProfileMeResponse = {
           userId: actor.userId,
           roles: actor.effectiveRoles,

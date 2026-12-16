@@ -28,6 +28,7 @@ import { gtmStyles as styles, gtmButton, gtmChip, gtmGrid, gtmNotice, type GtmTo
 export interface GtmValuePropPanelProps {
   api: GtmApiClient;
   canWrite?: boolean;
+  productId?: string | number | null;
   onDataChanged?: () => void;
 }
 
@@ -37,7 +38,16 @@ const VP_STATUS_TONES: Record<GtmValuePropStatus, GtmTone> = {
   archived: 'neutral',
 };
 
-export const GtmValuePropPanel: React.FC<GtmValuePropPanelProps> = ({ api, canWrite = true, onDataChanged }) => {
+export const GtmValuePropPanel: React.FC<GtmValuePropPanelProps> = ({
+  api,
+  canWrite = true,
+  productId,
+  onDataChanged,
+}) => {
+  const productScopeId =
+    productId !== undefined && productId !== null && String(productId).trim()
+      ? String(productId).trim()
+      : undefined;
   const [items, setItems] = useState<GtmValuePropRecord[]>([]);
   const [loading, setLoading] = useState(false);
   const [busyId, setBusyId] = useState<number | null>(null);
@@ -65,6 +75,7 @@ export const GtmValuePropPanel: React.FC<GtmValuePropPanelProps> = ({ api, canWr
       const res = await api.listValuePropositions({
         item_type: typeFilter || undefined,
         q: searchQ.trim() || undefined,
+        ...(productScopeId ? { product_tree_node_id: productScopeId } : {}),
       });
       setItems(res.items);
     } catch (err) {
@@ -72,7 +83,7 @@ export const GtmValuePropPanel: React.FC<GtmValuePropPanelProps> = ({ api, canWr
     } finally {
       setLoading(false);
     }
-  }, [api, typeFilter, searchQ]);
+  }, [api, typeFilter, searchQ, productScopeId]);
 
   useEffect(() => {
     void loadItems();
@@ -90,6 +101,7 @@ export const GtmValuePropPanel: React.FC<GtmValuePropPanelProps> = ({ api, canWr
       const payload =
         itemType === 'appeals_profile'
           ? {
+              ...(productScopeId ? { product_tree_node_id: productScopeId } : {}),
               item_type: 'appeals_profile' as const,
               title: title.trim(),
               target_segment: targetSegment.trim(),
@@ -97,6 +109,7 @@ export const GtmValuePropPanel: React.FC<GtmValuePropPanelProps> = ({ api, canWr
             }
           : itemType === 'ffab_card'
             ? {
+                ...(productScopeId ? { product_tree_node_id: productScopeId } : {}),
                 item_type: 'ffab_card' as const,
                 title: title.trim(),
                 target_segment: targetSegment.trim(),
@@ -108,6 +121,7 @@ export const GtmValuePropPanel: React.FC<GtmValuePropPanelProps> = ({ api, canWr
                 },
               }
             : {
+                ...(productScopeId ? { product_tree_node_id: productScopeId } : {}),
                 item_type: 'battlecard' as const,
                 title: title.trim(),
                 target_segment: targetSegment.trim(),

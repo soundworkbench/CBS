@@ -15,8 +15,11 @@ const viewers = new WeakMap<WorkbenchViewer, ViewerWork>();
 function activeMenu(domain: WorkbenchDomain, location: string) {
   const paths = menuLinks(domain.menus).map(link => link.path);
   const pathname = location.split(/[?#]/)[0].replace(/\/$/, '');
-  return [location, location.split('#')[0], pathname,
-    pathname === '/rd' && !location.includes('#') ? '/rd/ipd/projects' : undefined,
+  return [
+    location,
+    location.split('#')[0],
+    pathname,
+    ...(pathname === '/rd' && !location.includes('#') ? ['/rd/biz/overview', '/rd/ipd/projects'] : []),
   ].find(path => path && paths.includes(path));
 }
 

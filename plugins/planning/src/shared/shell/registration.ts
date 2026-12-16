@@ -42,15 +42,28 @@ export const shellSearchResultSchema = z.object({
 }).strict().refine(({ id, label, detail }) =>
   ![id, label, detail ?? ''].some(hasContactData), 'Use business identifiers and labels');
 
+export const shellPendingItemSchema = z.object({
+  id: z.string().min(1).max(100),
+  label,
+  path: shellPath,
+  count: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER),
+  dedupeKey: z.string().min(1).max(160).optional(),
+  round: z.number().int().min(1).max(999).optional(),
+  actionableByUserId: z.string().min(1).max(64).optional(),
+}).strict();
+
 export const shellPendingSummarySchema = z.object({
   count: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
-  items: z.array(z.object({
-    id: z.string().min(1).max(100),
-    label,
-    path: shellPath,
-    count: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER),
-  }).strict()).max(30),
+  items: z.array(shellPendingItemSchema).max(30),
 }).strict();
+
+export const shellAdapterActorSchema = z.object({
+  userId: z.string().min(1).max(64).optional(),
+  roles: z.array(role).max(50).readonly().optional(),
+}).strict();
+
+export type ShellAdapterActor = z.infer<typeof shellAdapterActorSchema>;
+export type ShellPendingItem = z.infer<typeof shellPendingItemSchema>;
 
 const link = z.object({
   key: identifier,
@@ -102,11 +115,66 @@ function validRoutes(domain: z.infer<typeof baseRegistration>) {
     links.every(({ path }) => pathWithin(path, domain.basePath));
 }
 
+type SearchAdapter = (query: string, signal?: AbortSignal, context?: ShellAdapterActor | Record<string, unknown>) => Promise<ShellSearchResult[]>;
+type PendingCountAdapter = (actor?: ShellAdapterActor) => Promise<ShellPendingSummary>;
+
+function isAbortSignal(value: unknown): value is AbortSignal {
+  if (!value || typeof value !== 'object') return false;
+  if (typeof AbortSignal !== 'undefined' && value instanceof AbortSignal) return true;
+  const candidate = value as Record<string, unknown>;
+  return typeof candidate.aborted === 'boolean' &&
+    typeof candidate.addEventListener === 'function' &&
+    typeof candidate.removeEventListener === 'function';
+}
+
+const abortSignalSchema = z.custom<AbortSignal>(isAbortSignal);
+const telemetrySearchContextSchema = z.custom<Record<string, unknown>>((value) => {
+  if (!value || typeof value !== 'object') return false;
+  const record = value as Record<string, unknown>;
+  return isAbortSignal(record.signal) &&
+    Number.isSafeInteger(record.deadlineAtMs) &&
+    Number.isSafeInteger(record.limit) &&
+    (record.limit as number) >= 0 &&
+    typeof record.reportCategory === 'function';
+});
+const searchContextSchema = z.union([shellAdapterActorSchema, telemetrySearchContextSchema]);
+
+const searchArgsSchema = z.union([
+  z.tuple([z.string()]),
+  z.tuple([z.string(), abortSignalSchema.optional()]),
+  z.tuple([z.string(), abortSignalSchema.optional(), searchContextSchema.optional()]),
+]).transform(([query, signal, context]): [string] | [string, AbortSignal | undefined] | [string, AbortSignal | undefined, ShellAdapterActor | Record<string, unknown>] => {
+  if (context !== undefined) return [query, signal, context];
+  if (signal !== undefined) return [query, signal];
+  return [query];
+});
+
+const pendingArgsSchema = z.union([
+  z.tuple([]),
+  z.tuple([shellAdapterActorSchema.optional()]),
+]).transform(([actor]): [] | [ShellAdapterActor] => (actor === undefined ? [] : [actor]));
+
+const searchAdapterSchema = z.custom<SearchAdapter>((value) => typeof value === 'function').transform((fn): SearchAdapter =>
+  async (...args) => {
+    const parsed = await searchArgsSchema.parseAsync(args);
+    const result = await (parsed.length === 3
+      ? fn(parsed[0], parsed[1], parsed[2])
+      : parsed.length === 2 ? fn(parsed[0], parsed[1]) : fn(parsed[0]));
+    return z.array(shellSearchResultSchema).max(30).parseAsync(result);
+  });
+
+const pendingCountAdapterSchema = z.custom<PendingCountAdapter>((value) => typeof value === 'function').transform((fn): PendingCountAdapter =>
+  async (...args) => {
+    const parsed = await pendingArgsSchema.parseAsync(args);
+    const result = await (parsed.length === 1 ? fn(parsed[0]) : fn());
+    return shellPendingSummarySchema.parseAsync(result);
+  });
+
 export const workbenchDomainSchema = baseRegistration.refine(validRoutes, 'Menus and aliases must use unique routes in their workbench');
 export const workbenchRegistrationSchema = baseRegistration.extend({
   prefetch: z.function().args(shellPath).returns(z.promise(z.void())).optional(),
-  searchAdapter: z.function().args(z.string()).returns(z.promise(z.array(shellSearchResultSchema).max(30))).optional(),
-  pendingCountAdapter: z.function().args().returns(z.promise(shellPendingSummarySchema)).optional(),
+  searchAdapter: searchAdapterSchema.optional(),
+  pendingCountAdapter: pendingCountAdapterSchema.optional(),
 }).refine(validRoutes, 'Menus and aliases must use unique routes in their workbench');
 
 export type WorkbenchDomain = z.infer<typeof workbenchDomainSchema>;

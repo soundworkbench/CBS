@@ -45,7 +45,7 @@ describe('@soundworkbench/plugin-rd Client UMD + Named AMD Bundle', () => {
     }
     visit(entry, false);
     visit('dist/client/chunks/application.js', false);
-    visit('dist/client/chunks/projects-view.js', false);
+    visit('dist/client/chunks/product-cockpit-bundle.js', false);
     expect([...seen].sort()).toEqual([...meta.initial].sort());
     expect([...seen].reduce((sum, k) => sum + meta.files[k].bytes, 0)).toBeLessThanOrEqual(384 * 1024);
     expect([...seen].flatMap(k => meta.files[k].external)).not.toContain('three');

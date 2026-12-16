@@ -363,3 +363,48 @@ export function sortDeliverables(items: WorkboxDeliverableItem[]): WorkboxDelive
     return a.deliverableName.localeCompare(b.deliverableName);
   });
 }
+
+export function extractRoundNumber(rawRound: unknown, codeFallback?: string): number {
+  const num = Number(rawRound);
+  if (Number.isInteger(num) && num >= 1) return num;
+  if (codeFallback) {
+    const match = /-R(\d+)(?:-|$)/i.exec(codeFallback);
+    if (match) {
+      const parsed = Number.parseInt(match[1]!, 10);
+      if (Number.isInteger(parsed) && parsed >= 1) return parsed;
+    }
+  }
+  return 1;
+}
+
+/**
+ * Collapses duplicate Workbox tasks/issues sharing the same deterministic `dedupeKey`,
+ * while preserving distinct verification rounds as separate items.
+ */
+export function dedupeWorkboxTasks(items: WorkboxTaskItem[]): WorkboxTaskItem[] {
+  const seen = new Map<string, WorkboxTaskItem>();
+  for (const item of items) {
+    const key = item.dedupeKey ?? item.id;
+    if (!seen.has(key)) seen.set(key, item);
+  }
+  return Array.from(seen.values());
+}
+
+/**
+ * Collapses duplicate approval references to the same approval round (e.g. direct vs delegated)
+ * into a single actionable entry (preferring direct `!isDelegated` over delegated), while
+ * keeping distinct approval rounds (`r1`, `r2`, ...) separate.
+ */
+export function dedupeWorkboxApprovals(items: WorkboxApprovalItem[]): WorkboxApprovalItem[] {
+  const seen = new Map<string, WorkboxApprovalItem>();
+  for (const item of items) {
+    const key = item.dedupeKey ?? item.id;
+    const existing = seen.get(key);
+    if (!existing) {
+      seen.set(key, item);
+    } else if (existing.isDelegated && !item.isDelegated) {
+      seen.set(key, item);
+    }
+  }
+  return Array.from(seen.values());
+}

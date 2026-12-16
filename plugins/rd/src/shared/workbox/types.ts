@@ -50,6 +50,8 @@ export interface WorkboxNavigateTarget {
 
 export interface WorkboxTaskItem {
   id: string;
+  dedupeKey?: string;
+  round?: number;
   source: 'task' | 'issue';
   code: string;
   title: string;
@@ -67,6 +69,8 @@ export interface WorkboxTaskItem {
 
 export interface WorkboxApprovalItem {
   id: string;
+  dedupeKey?: string;
+  round?: number;
   category: WorkboxApprovalCategory;
   refCode: string;
   title: string;
@@ -88,6 +92,8 @@ export interface WorkboxApprovalItem {
 
 export interface WorkboxDeliverableItem {
   id: string;
+  dedupeKey?: string;
+  round?: number;
   projectId: string;
   projectName: string;
   nodeKey: string;

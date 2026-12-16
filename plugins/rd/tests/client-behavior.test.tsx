@@ -393,63 +393,71 @@ describe('1. 4-group sidebar routing, CBB Shelf, Insights, 6 PLM sub-menus & ove
       root.render(<Harness />);
     });
 
-    // Keep the standalone 洞察 leaf + 3 collapsible process groups in their expected order.
+    // Keep the 4 collapsible Product Workbench groups in their expected order.
     const leafBtn = container.querySelector<HTMLButtonElement>('button[data-nav-id="insights"]');
     expect(leafBtn?.querySelector('.rd-nav-label')?.textContent?.trim()).toBe('洞察');
     const groupEls = Array.from(
       container.querySelectorAll<HTMLElement>('.rd-nav-toggle'),
     );
     const groupLabels = groupEls.map((el) => el.querySelector('.rd-nav-label')?.textContent?.trim());
-    expect(groupLabels).toEqual(['IPD', 'GTM', 'PLM']);
+    expect(groupLabels).toEqual(['经营', '规划', '开发', '工程']);
 
-    // Verify the routes within the three collapsible process groups (8 IPD + 4 GTM + 6 PLM = 18).
+    // Verify the routes within the four collapsible process groups (3 biz + 5 plan + 7 dev + 7 eng = 22).
     const mainButtons = Array.from(
       container.querySelectorAll<HTMLButtonElement>('nav#sideNav .rd-nav-sublist button.ops-nav-btn'),
     );
-    expect(mainButtons).toHaveLength(18);
+    expect(mainButtons).toHaveLength(22);
     expect(container.querySelector('[data-nav-id="flow"]')).toBeNull();
     expect(container.querySelector('[data-nav-id="insights:intel"]')).toBeNull();
     expect(mainButtons.map((b) => b.dataset.navId)).toEqual([
+      'biz-overview',
+      'biz-products',
+      'biz-growth',
+      'insights',
+      'plan-roadmap',
+      'requirements',
+      'plan-business-case',
+      'plan-portfolio',
       'projects',
       'tasks',
-      'requirements',
       'risks',
       'issues',
-      'timesheet',
-      'schedule',
       'reviews',
-      'gtm-launch',
-      'gtm-value-prop',
-      'gtm-sales-kit',
-      'gtm-first-orders',
+      'schedule',
+      'timesheet',
       'plm:parts',
       'plm:bom',
-      'plm:ecn',
       'plm:cad',
-      'plm:quality',
-      'plm:sap',
+      'plm:ecn',
+      'eng-prototypes',
+      'eng-certs',
+      'eng-reuse',
     ]);
     expect(
       mainButtons.map((b) => b.querySelector('.rd-nav-label')?.textContent?.trim()),
     ).toEqual([
+      '总览',
+      '产品',
+      '增长',
+      '洞察',
+      '产品路标',
+      '需求',
+      '商业论证',
+      '投资组合',
       '项目',
       '任务',
-      '需求',
       '风险',
       '问题',
-      '工时',
-      '排期',
       '评审',
-      '上市计划',
-      '卖点与竞争',
-      '销售工具包',
-      '样板与复盘',
+      '排期',
+      '工时',
       '物料',
-      'EBOM',
-      '变更',
+      'BOM',
       '图档',
-      '质量与合规',
-      'SAP边界',
+      '变更',
+      '样机',
+      '认证',
+      '复用',
     ]);
     // Open badge displayed on standalone 洞察 leaf
     expect(container.querySelector('[data-insights-badge="true"]')?.textContent?.trim()).toBe('12');
@@ -465,21 +473,28 @@ describe('1. 4-group sidebar routing, CBB Shelf, Insights, 6 PLM sub-menus & ove
 
     // A selection expands its parent (when in a group) and marks a single current page.
     const sequenceIds = [
+      'biz-overview',
+      'biz-products',
+      'biz-growth',
+      'insights',
+      'plan-roadmap',
+      'requirements',
+      'plan-business-case',
+      'plan-portfolio',
       'projects',
       'tasks',
-      'requirements',
       'risks',
       'issues',
-      'timesheet',
-      'schedule',
       'reviews',
+      'schedule',
+      'timesheet',
       'plm:parts',
       'plm:bom',
-      'plm:ecn',
       'plm:cad',
-      'plm:quality',
-      'plm:sap',
-      'insights',
+      'plm:ecn',
+      'eng-prototypes',
+      'eng-certs',
+      'eng-reuse',
     ];
     for (const id of sequenceIds) {
       const btn = container.querySelector<HTMLButtonElement>(`button[data-nav-id="${id}"]`)!;
@@ -500,21 +515,28 @@ describe('1. 4-group sidebar routing, CBB Shelf, Insights, 6 PLM sub-menus & ove
     expect(container.querySelectorAll('button.ops-nav-btn[aria-current="page"]')).toHaveLength(1);
 
     expect(selectedLog).toEqual([
+      'biz-overview',
+      'biz-products',
+      'biz-growth',
+      'insights',
+      'plan-roadmap',
+      'requirements',
+      'plan-business-case',
+      'plan-portfolio',
       'projects',
       'tasks',
-      'requirements',
       'risks',
       'issues',
-      'timesheet',
-      'schedule',
       'reviews',
+      'schedule',
+      'timesheet',
       'plm:parts',
       'plm:bom',
-      'plm:ecn',
       'plm:cad',
-      'plm:quality',
-      'plm:sap',
-      'insights',
+      'plm:ecn',
+      'eng-prototypes',
+      'eng-certs',
+      'eng-reuse',
       'overview',
     ]);
   });
@@ -630,7 +652,7 @@ describe('1. 4-group sidebar routing, CBB Shelf, Insights, 6 PLM sub-menus & ove
     });
 
     expect(container.querySelector('h1')?.textContent).toBe('系统蓝图');
-    const iframe = container.querySelector<HTMLIFrameElement>('iframe[title="研发工作台系统蓝图"]')!;
+    const iframe = container.querySelector<HTMLIFrameElement>('iframe[title="产品工作台系统蓝图"]')!;
     expect(iframe).toBeTruthy();
     expect(iframe.className).toContain('rd-blueprint-frame');
     expect(iframe.getAttribute('sandbox')).toBe(
@@ -642,7 +664,7 @@ describe('1. 4-group sidebar routing, CBB Shelf, Insights, 6 PLM sub-menus & ove
     expect(fetchMock).toHaveBeenCalledTimes(1);
 
     const backBtn = container.querySelector<HTMLButtonElement>('button[data-action="blueprint-back"]')!;
-    expect(backBtn.textContent?.trim()).toBe('← 返回研发工作台');
+    expect(backBtn.textContent?.trim()).toBe('← 返回产品工作台');
     await act(async () => {
       backBtn.click();
     });
@@ -816,9 +838,11 @@ describe('2. PlmView sidebar-driven 6-module switching, zero duplicate search & 
 
     const onShowParts = vi.fn();
 
+    let setHarnessPlmTab!: (next: PlmTabKey) => void;
     function PlmSidebarHarness() {
       const [activeNav, setActiveNav] = React.useState<NavKey>('plm');
       const [activePlmTab, setActivePlmTab] = React.useState<PlmTabKey>('bom');
+      setHarnessPlmTab = setActivePlmTab;
       const [drawer, setDrawer] = React.useState<PlmDrawerPayload | null>(null);
       const handleDrawer = React.useCallback((payload: PlmDrawerPayload | null) => {
         onOpenDrawer(payload);
@@ -924,12 +948,18 @@ describe('2. PlmView sidebar-driven 6-module switching, zero duplicate search & 
     for (const tabKey of ['ecn', 'cad', 'quality', 'sap', 'parts', 'bom'] as const) {
       const sideBtn = container.querySelector<HTMLButtonElement>(
         `nav#sideNav button[data-nav-id="plm:${tabKey}"]`,
-      )!;
-      await act(async () => {
-        sideBtn.click();
-      });
+      );
+      if (sideBtn) {
+        await act(async () => {
+          sideBtn.click();
+        });
+        expect(sideBtn.getAttribute('aria-current')).toBe('page');
+      } else {
+        await act(async () => {
+          setHarnessPlmTab(tabKey);
+        });
+      }
       expect(workspace.dataset.plmActiveTab).toBe(tabKey);
-      expect(sideBtn.getAttribute('aria-current')).toBe('page');
       expect(topBar.querySelector('.ops-topbar-title')?.textContent).toBe(expectedTitles[tabKey]);
       const tabGroups = {
         parts: { selector: '[aria-label="物料视图"] [role="tab"]', labels: ['物料台账', '器件选型', '参数化选型'] },
@@ -998,11 +1028,8 @@ describe('2. PlmView sidebar-driven 6-module switching, zero duplicate search & 
     expect(drawerPayloads.at(-1)?.swapKey).toBe('plm-new-ecn');
 
     // Internal PLM jump: click Quality issue row -> click linked ECR cross-link -> syncs to ECN & sidebar highlight
-    const qualitySideBtn = container.querySelector<HTMLButtonElement>(
-      'nav#sideNav button[data-nav-id="plm:quality"]',
-    )!;
     await act(async () => {
-      qualitySideBtn.click();
+      setHarnessPlmTab('quality');
     });
     await act(async () => {
       await Promise.resolve();
@@ -1042,8 +1069,10 @@ describe('2. PlmView sidebar-driven 6-module switching, zero duplicate search & 
       { page: 'bom', open: '[data-plm-ebom-mode="firmware"]', tabs: '[data-plm-panel="bom"] [role="tab"]:not([data-plm-ebom-mode])', labels: ['固件归档', '配套矩阵'] },
     ];
     for (const { page, open, tabs, labels, modal } of nestedTabGroups) {
+      const sideBtn = container.querySelector<HTMLButtonElement>(`button[data-nav-id="plm:${page}"]`);
       await act(async () => {
-        container.querySelector<HTMLButtonElement>(`button[data-nav-id="plm:${page}"]`)!.click();
+        if (sideBtn) sideBtn.click();
+        else setHarnessPlmTab(page as PlmTabKey);
       });
       await act(async () => {
         container.querySelector<HTMLButtonElement>(open)!.click();
@@ -2321,8 +2350,8 @@ describe('7. v2.2.63 CbbShelfView & InsightsView interactive behavior', () => {
     const projectsBtn = container.querySelector<HTMLButtonElement>('button[data-nav="projects"]');
     expect(projectsBtn).toBeTruthy();
     expect(projectsBtn?.textContent).toContain('项目');
-    const ipdGroupLabel = container.querySelector('[data-nav-group="ipd"]');
-    expect(ipdGroupLabel?.nextElementSibling?.querySelector('button')).toBe(projectsBtn);
+    const devGroupLabel = container.querySelector('[data-nav-group="dev"]');
+    expect(devGroupLabel?.nextElementSibling?.querySelector('button')).toBe(projectsBtn);
     act(() => {
       projectsBtn!.click();
     });

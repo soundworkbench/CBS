@@ -1,0 +1,813 @@
+import { PGlite } from '@electric-sql/pglite';
+import { describe, expect, it, vi } from 'vitest';
+
+vi.mock('@nocobase/database', () => ({
+  defineCollection: (c: any) => c,
+}));
+
+import { ensureCommercialLoopTables } from '../src/server/commercial-loop/ddl';
+import { createCommercialLoopActions } from '../src/server/commercial-loop/actions';
+import { getBomLinkedDocsBatch } from '../src/server/plm/bom-linked-docs-service';
+import { createProductWorkbenchActions } from '../src/server/product-workbench/actions';
+import {
+  PRODUCT_WORKBENCH_COLLECTION_NAMES,
+  PRODUCT_WORKBENCH_COLLECTIONS,
+  PRODUCT_WORKBENCH_RESTRICTED_REST_COLLECTION_NAMES,
+  registerProductWorkbenchCollections,
+} from '../src/server/product-workbench/collections';
+import {
+  ensureProductWorkbenchTables,
+  PRODUCT_WORKBENCH_INDEX_NAMES,
+} from '../src/server/product-workbench/ddl';
+import { readAuthoritativePlanningOntology } from '../src/server/product-workbench/planning-ontology-reader';
+import { registerRdShellDomain } from '../src/server/shell-registration';
+import { getWorkboxSummary } from '../src/server/workbox/workbox-service';
+
+function matchesWhere(row: Record<string, any>, where?: Record<string, any>): boolean {
+  if (!where) return true;
+  for (const [k, v] of Object.entries(where)) {
+    if (v === null) {
+      if (row[k] !== null && row[k] !== undefined) return false;
+    } else if (Array.isArray(v)) {
+      if (!v.includes(row[k])) return false;
+    } else if (row[k] !== v) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function createInMemoryWorkbenchDb(pg?: PGlite) {
+  const tables = new Map<string, Array<Record<string, any>>>();
+  const collections = new Map<string, any>();
+  let seqId = 1;
+
+  function ensureTable(name: string): Array<Record<string, any>> {
+    if (!tables.has(name)) tables.set(name, []);
+    return tables.get(name)!;
+  }
+
+  function makeModel(name: string) {
+    const wrap = (row: Record<string, any>) => ({
+      ...row,
+      toJSON: () => structuredClone(row),
+    });
+    return {
+      async findAll(opts: Record<string, any> = {}) {
+        return ensureTable(name).filter((r) => matchesWhere(r, opts.where)).map(wrap);
+      },
+      async findOne(opts: Record<string, any> = {}) {
+        const found = ensureTable(name).find((r) => matchesWhere(r, opts.where));
+        return found ? wrap(found) : null;
+      },
+      async create(values: Record<string, any>) {
+        const now = new Date('2026-12-15T00:00:00.000Z');
+        const row: Record<string, any> = {
+          id: values.id ?? seqId++,
+          ...structuredClone(values),
+          created_at: values.created_at ?? now,
+          updated_at: values.updated_at ?? now,
+        };
+        if (name === 'rd_products' && ensureTable(name).some((r) => r.product_code === row.product_code)) {
+          const err: any = new Error('duplicate product_code');
+          err.code = '23505';
+          throw err;
+        }
+        if (name === 'rd_metric_gap_actions' && ensureTable(name).some((r) => r.idempotency_key === row.idempotency_key)) {
+          const err: any = new Error('duplicate idempotency_key');
+          err.code = '23505';
+          throw err;
+        }
+        ensureTable(name).push(row);
+        return wrap(row);
+      },
+      async update(values: Record<string, any>, opts: Record<string, any> = {}) {
+        let affected = 0;
+        for (const row of ensureTable(name)) {
+          if (matchesWhere(row, opts.where)) {
+            Object.assign(row, structuredClone(values));
+            affected += 1;
+          }
+        }
+        return [affected];
+      },
+      async destroy(opts: Record<string, any> = {}) {
+        const rows = ensureTable(name);
+        const kept = rows.filter((r) => !matchesWhere(r, opts.where));
+        const removed = rows.length - kept.length;
+        tables.set(name, kept);
+        return removed;
+      },
+    };
+  }
+
+  const queryCalls: string[] = [];
+  const db: any = {
+    tables,
+    queryCalls,
+    sequelize: {
+      getDialect: () => (pg ? 'postgres' : 'sqlite'),
+      query: async (sql: string, opts?: { bind?: unknown[] }) => {
+        queryCalls.push(sql);
+        if (pg) {
+          const res = await pg.query(sql, opts?.bind);
+          return [res.rows, res];
+        }
+        return [[], {}];
+      },
+      transaction: async <T>(cb: (tx: unknown) => Promise<T>) => cb({ txId: Date.now() }),
+    },
+    collection(def: { name: string }) {
+      const col = { name: def.name, model: makeModel(def.name) };
+      collections.set(def.name, col);
+      return col;
+    },
+    getCollection(name: string) {
+      if (!collections.has(name)) {
+        collections.set(name, { name, model: makeModel(name) });
+      }
+      return collections.get(name);
+    },
+    getRepository(name: string) {
+      const model = db.getCollection(name).model;
+      return {
+        find: async ({ filter }: { filter?: Record<string, any> } = {}) => model.findAll({ where: filter }),
+        findOne: async ({ filter }: { filter?: Record<string, any> } = {}) => model.findOne({ where: filter }),
+        count: async ({ filter }: { filter?: Record<string, any> } = {}) =>
+          (await model.findAll({ where: filter })).length,
+      };
+    },
+    seedRole(userId: string | number, roleName: string) {
+      ensureTable('rolesUsers').push({ userId: String(userId), roleName });
+    },
+  };
+
+  registerProductWorkbenchCollections(db);
+  for (const name of [
+    'rd_projects',
+    'rd_business_cases',
+    'rd_post_launch_reviews',
+    'rd_ipd_requirements',
+    'rd_ipd_tasks',
+    'rd_ipd_issues',
+    'rd_workflow_nodes',
+    'rd_node_deliverables',
+    'rd_plm_files',
+    'rd_plm_drawing_packages',
+    'rd_plm_package_signoffs',
+    'rd_plm_ecrs',
+    'rd_plm_ecns',
+    'rd_plm_ex_guard_locks',
+    'rd_approval_delegations',
+    'rd_workbox_audit_logs',
+    'rd_gtm_launch_plans',
+    'rd_gtm_value_propositions',
+    'rd_gtm_sales_kits',
+    'rd_gtm_first_orders',
+    'rd_rma_feedbacks',
+    'rd_insight_recommendations',
+  ]) {
+    db.getCollection(name);
+  }
+  return db;
+}
+
+function makeCtx(
+  db: any,
+  userId: string | null,
+  body: Record<string, any> = {},
+  query: Record<string, any> = {},
+): any {
+  return {
+    db,
+    status: 200,
+    body: undefined as any,
+    headers: {},
+    state: userId ? { currentUser: { id: userId, username: `u_${userId}` } } : {},
+    request: { method: 'POST', headers: {}, body, query },
+    action: { params: { ...query, values: body } },
+  };
+}
+
+describe('Wave 1B Product Workbench: PG16 Idempotent DDL & Read-Through Identity', () => {
+  it('bootstraps all 7 new tables + commercial-loop additive columns idempotently on PGlite PG16 with <=60B indexes', async () => {
+    for (const idx of PRODUCT_WORKBENCH_INDEX_NAMES) {
+      expect(Buffer.byteLength(idx, 'utf8')).toBeLessThanOrEqual(60);
+    }
+    expect(PRODUCT_WORKBENCH_COLLECTION_NAMES).toHaveLength(7);
+    expect(PRODUCT_WORKBENCH_COLLECTIONS).toHaveLength(7);
+    expect(PRODUCT_WORKBENCH_RESTRICTED_REST_COLLECTION_NAMES).toEqual(
+      PRODUCT_WORKBENCH_COLLECTION_NAMES,
+    );
+
+    const pg = new PGlite();
+    try {
+      const db = createInMemoryWorkbenchDb(pg);
+      const firstProd = await ensureProductWorkbenchTables(db);
+      const secondProd = await ensureProductWorkbenchTables(db);
+      expect(firstProd.executed).toBeGreaterThan(20);
+      expect(secondProd.executed).toBe(firstProd.executed);
+
+      const firstComm = await ensureCommercialLoopTables(db);
+      const secondComm = await ensureCommercialLoopTables(db);
+      expect(firstComm.executed).toBeGreaterThan(20);
+      expect(secondComm.executed).toBe(firstComm.executed);
+
+      for (const table of PRODUCT_WORKBENCH_COLLECTION_NAMES) {
+        const reg = await pg.query(`SELECT to_regclass($1) AS rel`, [table]);
+        expect((reg.rows[0] as any).rel).toBe(table);
+      }
+
+      // Verify additive columns on rd_post_launch_reviews & rd_business_cases
+      const plrCols = await pg.query(
+        `SELECT column_name FROM information_schema.columns WHERE table_name = 'rd_post_launch_reviews'`,
+      );
+      const colNames = plrCols.rows.map((r: any) => r.column_name);
+      expect(colNames).toEqual(
+        expect.arrayContaining([
+          'record_mode',
+          'product_id',
+          'product_version_id',
+          'actual_net_revenue_k',
+          'actual_arr_k',
+          'data_completeness_status',
+          'evidence_source_json',
+        ]),
+      );
+    } finally {
+      await pg.close();
+    }
+  });
+
+  it('reads authoritative ont_entities tree & planning tables read-only and gates planning.base_sync_records by canViewBusinessFinancials', async () => {
+    const pg = new PGlite();
+    try {
+      await pg.exec(`
+        CREATE TABLE public.ont_entities (
+          id UUID PRIMARY KEY,
+          entity_id UUID NOT NULL,
+          entity_type TEXT NOT NULL,
+          canonical_code TEXT NOT NULL,
+          display_name TEXT NOT NULL,
+          owner_line TEXT,
+          status TEXT NOT NULL,
+          attrs_json JSONB DEFAULT '{}'::jsonb,
+          expired_at TIMESTAMPTZ
+        );
+        CREATE TABLE public.ont_entity_relations (
+          id UUID PRIMARY KEY,
+          from_entity_id UUID NOT NULL,
+          relation_type TEXT NOT NULL,
+          to_entity_id UUID NOT NULL,
+          expired_at TIMESTAMPTZ
+        );
+        CREATE SCHEMA planning;
+        CREATE TABLE planning.planning_lines (
+          line_id TEXT PRIMARY KEY,
+          record_id TEXT NOT NULL,
+          product_line_id TEXT,
+          name TEXT NOT NULL,
+          status TEXT NOT NULL,
+          is_active BOOLEAN DEFAULT TRUE
+        );
+        CREATE TABLE planning.plan_catalog_versions (
+          line_id TEXT NOT NULL,
+          product_line TEXT NOT NULL,
+          baseline JSONB,
+          ops JSONB DEFAULT '[]'::jsonb
+        );
+        CREATE TABLE planning.plan_items (
+          record_id TEXT NOT NULL,
+          kind TEXT NOT NULL,
+          business_key TEXT NOT NULL,
+          body JSONB DEFAULT '{}'::jsonb
+        );
+        CREATE TABLE planning.base_sync_records (
+          table_id TEXT NOT NULL,
+          record_id TEXT NOT NULL,
+          fields JSONB NOT NULL
+        );
+
+        INSERT INTO public.ont_entities (id, entity_id, entity_type, canonical_code, display_name, status, attrs_json)
+        VALUES
+          ('00000000-0000-0000-0000-000000000001', '10000000-0000-0000-0000-000000000001', 'product_line', 'LINE-ACOUSTIC', '声学成像产品线', 'active', '{}'),
+          ('00000000-0000-0000-0000-000000000002', '10000000-0000-0000-0000-000000000002', 'product_model', 'DEMO-PRO-X1', '专业声像仪 X1', 'active', '{"primary_sap_code":"SAP-X1-001"}'),
+          ('00000000-0000-0000-0000-000000000003', '10000000-0000-0000-0000-000000000003', 'product_model', 'DEMO-CAND-Y2', '候选原型 Y2', 'draft', '{}');
+
+        INSERT INTO public.ont_entity_relations (id, from_entity_id, relation_type, to_entity_id)
+        VALUES
+          ('20000000-0000-0000-0000-000000000001', '10000000-0000-0000-0000-000000000002', 'BELONGS_TO_LINE', '10000000-0000-0000-0000-000000000001');
+
+        INSERT INTO planning.planning_lines (line_id, record_id, product_line_id, name, status, is_active)
+        VALUES ('line-1', 'rec-1', 'LINE-ACOUSTIC', '声学成像产品线', 'active', TRUE);
+
+        INSERT INTO planning.base_sync_records (table_id, record_id, fields)
+        VALUES ('tbl-fin', 'row-1', '{"产品线":"声学成像产品线","年度":"2026","net_revenue_k":12500}');
+      `);
+
+      const db = createInMemoryWorkbenchDb(pg);
+      const engSnap = await readAuthoritativePlanningOntology(db, {
+        canViewBusinessFinancials: false,
+      });
+      expect(engSnap.ontologyAvailable).toBe(true);
+      expect(engSnap.planningAvailable).toBe(true);
+      expect(engSnap.lineFinancials).toEqual([]);
+      const x1 = engSnap.products.find((p) => p.productCode === 'DEMO-PRO-X1');
+      const y2 = engSnap.products.find((p) => p.productCode === 'DEMO-CAND-Y2');
+      expect(x1?.lifecycleKind).toBe('formal');
+      expect(x1?.planningLineCode).toBe('LINE-ACOUSTIC');
+      expect(x1?.planningLineName).toBe('声学成像产品线');
+      expect(y2?.lifecycleKind).toBe('candidate');
+
+      const finSnap = await readAuthoritativePlanningOntology(db, {
+        canViewBusinessFinancials: true,
+      });
+      expect(finSnap.lineFinancials).toHaveLength(1);
+      expect(finSnap.lineFinancials[0]!.metrics.net_revenue_k).toBe(12500);
+    } finally {
+      await pg.close();
+    }
+  });
+});
+
+describe('Wave 1B Product Workbench: Lifecycle, Explicit N:M Links, 90d PLR, Non-Additive Attribution, Simulations & Idempotent Closed Loop', () => {
+  it('enforces candidate->formal anchor requirement and strict anti-heuristic explicit N:M project links', async () => {
+    const db = createInMemoryWorkbenchDb();
+    db.seedRole('100', 'planning_admin');
+    const actions = createProductWorkbenchActions(db);
+
+    // Seed an IPD project whose name & work_item_id match the product code identically!
+    await db.getCollection('rd_projects').model.create({
+      id: 1,
+      work_item_id: 'DEMO-PRO-X1',
+      name: 'DEMO-PRO-X1',
+      stage: '开发',
+      status: 'in_progress',
+      is_test: false,
+    });
+
+    // Create candidate product
+    const createCtx = makeCtx(db, '100', {
+      product_code: 'DEMO-PRO-X1',
+      display_name: 'DEMO-PRO-X1',
+      lifecycle_kind: 'candidate',
+      lifecycle_stage: 'planning',
+    });
+    await actions.productCreate(createCtx, async () => {});
+    expect(createCtx.status).toBe(201);
+    const product = createCtx.body.data;
+
+    // Anti-heuristic invariant: identical name/code project MUST remain unlinked until explicitly linked!
+    const catBefore = makeCtx(db, '100');
+    await actions.productCatalogList(catBefore, async () => {});
+    expect(catBefore.status).toBe(200);
+    expect(catBefore.body.data.unlinkedProjects).toEqual([
+      expect.objectContaining({ work_item_id: 'DEMO-PRO-X1', unlinked: true }),
+    ]);
+
+    // Promote candidate -> formal WITHOUT anchor fails 400
+    const badPromote = makeCtx(db, '100', {
+      id: product.id,
+      expected_lock_version: 1,
+    });
+    await actions.productPromoteFormal(badPromote, async () => {});
+    expect(badPromote.status).toBe(400);
+    expect(badPromote.body.error.code).toBe('FORMAL_ANCHOR_REQUIRED');
+
+    // Promote candidate -> formal WITH ontology_entity_id succeeds under CAS
+    const okPromote = makeCtx(db, '100', {
+      id: product.id,
+      expected_lock_version: 1,
+      ontology_entity_id: '10000000-0000-0000-0000-000000000002',
+    });
+    await actions.productPromoteFormal(okPromote, async () => {});
+    expect(okPromote.status).toBe(200);
+    expect(okPromote.body.data.lifecycle_kind).toBe('formal');
+    expect(okPromote.body.data.lock_version).toBe(2);
+
+    // Create version + explicit N:M link
+    const verCtx = makeCtx(db, '100', {
+      product_id: product.id,
+      version_code: 'V2.0',
+      version_track: 'in_dev',
+      status: 'active',
+    });
+    await actions.productVersionUpsert(verCtx, async () => {});
+    expect(verCtx.status).toBe(200);
+    const ver = verCtx.body.data;
+
+    const linkCtx = makeCtx(db, '100', {
+      product_id: product.id,
+      project_work_item_id: 'DEMO-PRO-X1',
+      target_version_id: ver.id,
+      link_role: 'primary_delivery',
+      is_primary: true,
+    });
+    await actions.productProjectLinkCreate(linkCtx, async () => {});
+    expect(linkCtx.status).toBe(201);
+
+    const catAfter = makeCtx(db, '100');
+    await actions.productCatalogList(catAfter, async () => {});
+    expect(catAfter.body.data.unlinkedProjects).toEqual([]);
+  });
+
+  it('preserves NULL != 0 in 90d PLR, never sums proLeadAssistRevenueK into portfolioNetRevenueK, and physically isolates simulations', async () => {
+    const db = createInMemoryWorkbenchDb();
+    db.seedRole('100', 'planning_admin');
+    await db.getCollection('rd_projects').model.create({
+      id: 501,
+      work_item_id: 'WI-501',
+      name: '示例研发项目 501',
+      status: 'open',
+    });
+    const commActions = createCommercialLoopActions(db);
+    const prodActions = createProductWorkbenchActions(db);
+
+    // Create two products (consumer entry + pro device)
+    const p1Ctx = makeCtx(db, '100', {
+      product_code: 'DEMO-ENTRY-1',
+      display_name: '入门消费机型',
+      lifecycle_kind: 'candidate',
+    });
+    await prodActions.productCreate(p1Ctx, async () => {});
+    const p1 = p1Ctx.body.data;
+
+    const p2Ctx = makeCtx(db, '100', {
+      product_code: 'DEMO-PRO-1',
+      display_name: '专业高端机型',
+      lifecycle_kind: 'candidate',
+    });
+    await prodActions.productCreate(p2Ctx, async () => {});
+    const p2 = p2Ctx.body.data;
+
+    // 1. Create 90d PLR with actual_net_revenue_k = 500, leaving actual_arr_k & actual_units as NULL (未接入)
+    const plrCtx = makeCtx(db, '100', {
+      project_id: 501,
+      product_id: p1.id,
+      review_window: 'day_90',
+      planned_revenue_k: 600,
+      actual_revenue_k: 500,
+      planned_margin_pct: 55,
+      actual_margin_pct: 52,
+      actual_net_revenue_k: 500,
+      actual_gross_margin_pct: 52,
+      actual_arr_k: null,
+      actual_units: null,
+      data_completeness_status: 'partial',
+    });
+    await commActions.plrCreate(plrCtx, async () => {});
+    expect(plrCtx.status).toBe(201);
+    const plr = plrCtx.body.data;
+    expect(plr.record_mode).toBe('actual');
+    expect(plr.actual_arr_k).toBeNull();
+    expect(plr.actual_units).toBeNull();
+    expect(plr.actual_net_revenue_k).toBe(500);
+
+    // 2. Create non-additive Pro-Device Lead Attribution (300k booked rev)
+    const attrCtx = makeCtx(db, '100', {
+      source_product_id: p1.id,
+      target_pro_product_id: p2.id,
+      review_window: 'day_90',
+      qualified_leads_count: 40,
+      converted_orders_count: 5,
+      attributed_pipeline_k: 800,
+      attributed_booked_rev_k: 300,
+      verification_status: 'verified',
+    });
+    await prodActions.leadAttributionUpsert(attrCtx, async () => {});
+    expect(attrCtx.status).toBe(200);
+    expect(attrCtx.body.data.attribution_rule).toBe('assist_non_additive');
+
+    // 3. Create isolated Commercial Simulation (99999k simulated rev)
+    const simCtx = makeCtx(db, '100', {
+      product_id: p1.id,
+      base_plr_id: plr.id,
+      scenario_name: '激进提价沙盘',
+      assumptions_json: { priceMultiplier: 1.5 },
+      simulated_metrics_json: { actual_net_revenue_k: 99999 },
+    });
+    await prodActions.commercialSimulationCreate(simCtx, async () => {});
+    expect(simCtx.status).toBe(201);
+    expect(simCtx.body.data.dataMode).toBe('simulation');
+
+    // 4. Verify bizOverviewSummary & growthSummary:
+    //    - directProductRevenueK === 500
+    //    - proLeadAssistRevenueK === 300 (separate!)
+    //    - portfolioNetRevenueK === 500 (NEVER 800, NEVER polluted by 99999 simulation!)
+    const bizCtx = makeCtx(db, '100');
+    await prodActions.bizOverviewSummary(bizCtx, async () => {});
+    expect(bizCtx.status).toBe(200);
+    expect(bizCtx.body.data.directProductRevenueK).toBe(500);
+    expect(bizCtx.body.data.proLeadAssistRevenueK).toBe(300);
+    expect(bizCtx.body.data.portfolioNetRevenueK).toBe(500);
+
+    const growthCtx = makeCtx(db, '100');
+    await prodActions.growthSummary(growthCtx, async () => {});
+    expect(growthCtx.status).toBe(200);
+    expect(growthCtx.body.data.commercialPerformance.directProductRevenueK).toBe(500);
+    expect(growthCtx.body.data.commercialPerformance.proLeadAssistRevenueK).toBe(300);
+    expect(growthCtx.body.data.commercialPerformance.portfolioNetRevenueK).toBe(500);
+    expect(growthCtx.body.data.simulationsIsolated).toEqual({ dataMode: 'simulation', count: 1 });
+  });
+
+  it('executes idempotent plrConvertGapToAction and separate-round plrReopenGapVerification with Workbox/Inbox deduplication', async () => {
+    const db = createInMemoryWorkbenchDb();
+    db.seedRole('100', 'planning_admin');
+    db.seedRole('2001', 'rd_member');
+    await db.getCollection('rd_post_launch_reviews').model.create({
+      id: 77,
+      project_id: 501,
+      review_window: 'day_90',
+      planned_revenue_k: 600,
+      actual_revenue_k: 420,
+      planned_margin_pct: 55,
+      actual_margin_pct: 48,
+      variance_pct: -30,
+      verdict: 'pivot_needed',
+    });
+
+    const actions = createProductWorkbenchActions(db);
+    const payload = {
+      idempotency_key: 'plr-77-gross-margin-gap',
+      plr_id: 77,
+      metric_key: 'sku_gross_margin',
+      target_value: 55,
+      actual_value: 48,
+      gap_summary: 'BOM 关键传感器成本偏高导致毛利偏差 7pp',
+      assignee_user_id: '2001',
+      project_id: 'WI-501',
+    };
+
+    const first = makeCtx(db, '100', payload);
+    await actions.plrConvertGapToAction(first, async () => {});
+    expect(first.status).toBe(200);
+    expect(first.body.data.idempotentHit).toBe(false);
+    expect(first.body.data.requirement.source).toBe('复盘纠偏');
+    expect(first.body.data.task.assignee_user_id).toBe('2001');
+
+    // Repeat call with same idempotency_key -> idempotentHit: true, ZERO duplicates!
+    const repeat = makeCtx(db, '100', payload);
+    await actions.plrConvertGapToAction(repeat, async () => {});
+    expect(repeat.status).toBe(200);
+    expect(repeat.body.data.idempotentHit).toBe(true);
+    expect(repeat.body.data.gapAction.id).toBe(first.body.data.gapAction.id);
+    expect((await db.getCollection('rd_ipd_requirements').model.findAll()).length).toBe(1);
+    expect((await db.getCollection('rd_ipd_tasks').model.findAll()).length).toBe(1);
+
+    // Reopen verification round -> round increments to 2 & creates distinct R2 task
+    const reopen = makeCtx(db, '100', {
+      gap_action_id: first.body.data.gapAction.id,
+      expected_lock_version: 1,
+      reason: '二供切换成本复测未达标，需二轮复验',
+    });
+    await actions.plrReopenGapVerification(reopen, async () => {});
+    expect(reopen.status).toBe(200);
+    expect(reopen.body.data.verificationRound).toBe(2);
+    expect(reopen.body.data.task.task_code).toContain('-R2-');
+
+    // Workbox / Unified Inbox verification:
+    // 1. Round 1 and Round 2 verification tasks are counted SEPARATELY (2 distinct dedupeKeys/rounds!)
+    // 2. Duplicate approval reference (direct + delegated for same drawing package & same round) collapses to 1!
+    // 3. Unassigned rd_insight_recommendations are STRICTLY excluded from pendingCountAdapter!
+    await db.getCollection('rd_plm_drawing_packages').model.create({
+      id: 901,
+      package_code: 'PKG-DEDUPE-1',
+      package_name: '结构总装图包',
+      status: 'in_signoff',
+      signoff_round: 1,
+      created_by_user_id: '9999',
+      owner_user_id: '9999',
+    });
+    await db.getCollection('rd_plm_package_signoffs').model.create({
+      id: 91,
+      package_id: 'PKG-DEDUPE-1',
+      round: 1,
+      decision: 'pending',
+      signer_user_id: '2001',
+      signer_role: '结构评审',
+    });
+    await db.getCollection('rd_plm_package_signoffs').model.create({
+      id: 92,
+      package_id: 'PKG-DEDUPE-1',
+      round: 1,
+      decision: 'pending',
+      signer_user_id: '2002',
+      signer_role: '结构复核',
+    });
+    await db.getCollection('rd_approval_delegations').model.create({
+      id: 10,
+      delegator_user_id: '2002',
+      delegator_name: '结构工程师',
+      delegate_user_id: '2001',
+      delegate_name: '研发工程师',
+      scope: 'drawing_signoff',
+      valid_from: '2026-12-01T00:00:00.000Z',
+      valid_to: '2026-12-30T00:00:00.000Z',
+      reason: '出差',
+      status: 'active',
+      lock_version: 1,
+    });
+    // Seed 5 unassigned insight recommendations that MUST NOT inflate pendingCountAdapter!
+    for (let i = 0; i < 5; i++) {
+      await db.getCollection('rd_insight_recommendations').model.create({
+        id: 800 + i,
+        status: 'open',
+        title: `Unassigned Rec ${i}`,
+      });
+    }
+
+    const workbox = await getWorkboxSummary(
+      db,
+      { userId: '2001', name: '研发工程师', roles: ['rd_member'], dbRolesVerified: true },
+      { now: new Date('2026-12-15T12:00:00.000Z') },
+    );
+    // 2 separate verification rounds for gap action tasks
+    expect(workbox.myTasks).toHaveLength(2);
+    expect(new Set(workbox.myTasks.map((t) => t.round))).toEqual(new Set([1, 2]));
+    expect(new Set(workbox.myTasks.map((t) => t.dedupeKey)).size).toBe(2);
+    // Duplicate same-round drawing signoff (direct + delegated) collapses into 1 preferring direct!
+    expect(workbox.myApprovals).toHaveLength(1);
+    expect(workbox.myApprovals[0]!.dedupeKey).toBe('rd:drawing_signoff:PKG-DEDUPE-1:r1');
+    expect(workbox.myApprovals[0]!.isDelegated).toBe(false);
+
+    // Shell pendingCountAdapter returns 2 tasks + 1 approval = 3 (ZERO unassigned insights!)
+    const shellKey = Symbol.for('soundworkbench.shell.registries');
+    const rt = globalThis as any;
+    const prev = rt[shellKey];
+    const rm = {};
+    let regDomain: any;
+    rt[shellKey] = new WeakMap([
+      [rm, { getSnapshot: () => [], register: (d: any) => { regDomain = d; return () => {}; } }],
+    ]);
+    try {
+      registerRdShellDomain(rm, db);
+      const pending = await regDomain.pendingCountAdapter({ userId: '2001', roles: ['rd_member'] });
+      expect(pending.count).toBe(3);
+      expect(pending.items.some((i: any) => i.id === 'rd:recommendations')).toBe(false);
+    } finally {
+      if (prev) rt[shellKey] = prev;
+      else delete rt[shellKey];
+    }
+  });
+
+  it('probes live table row counts in dataGapRegistryList and executes single-batch plmBomLinkedDocs with Ex-guard flags', async () => {
+    const db = createInMemoryWorkbenchDb();
+    db.seedRole('100', 'planning_admin');
+    db.seedRole('200', 'rd_member');
+
+    // Seed 1 row in rd_rma_feedbacks so rma_quality_feedbacks probes as 'connected'
+    await db.getCollection('rd_rma_feedbacks').model.create({ id: 1, severity: 'S1' });
+
+    const actions = createProductWorkbenchActions(db);
+    const listFin = makeCtx(db, '100');
+    await actions.dataGapRegistryList(listFin, async () => {});
+    expect(listFin.status).toBe(200);
+    const rmaEntry = listFin.body.data.items.find((i: any) => i.metric_key === 'rma_quality_feedbacks');
+    const revEntry = listFin.body.data.items.find((i: any) => i.metric_key === 'sku_net_revenue');
+    expect(rmaEntry.status).toBe('connected');
+    expect(rmaEntry.probedRowCount).toBe(1);
+    expect(revEntry.status).toBe('not_connected');
+
+    // Engineer view strips probedRowCount on financial gaps while preserving honest readiness status
+    const listEng = makeCtx(db, '200');
+    await actions.dataGapRegistryList(listEng, async () => {});
+    expect(listEng.status).toBe(200);
+    expect(listEng.body.data.financialsRestricted).toBe(true);
+    const engRevEntry = listEng.body.data.items.find((i: any) => i.metric_key === 'sku_net_revenue');
+    expect(engRevEntry.probedRowCount).toBeNull();
+    expect(engRevEntry.status).toBe('not_connected');
+
+    // BOM batch linked docs (single batch, zero N+1) + active Ex-guard lock check
+    await db.getCollection('rd_plm_files').model.create({
+      file_id: 'F-001',
+      sap_code: 'SAP-EX-100',
+      file_name: 'ex-housing.pdf',
+      file_category: 'pdf_2d',
+      version: 'B.1',
+      lifecycle: '已发布',
+      drawing_package_id: 'PKG-EX-1',
+      signoff_locked: false,
+    });
+    await db.getCollection('rd_plm_drawing_packages').model.create({
+      package_code: 'PKG-EX-1',
+      package_name: '防爆外壳受控图包',
+      product_code: 'SAP-EX-100',
+      version: 'V1.0',
+      stage_stamp: 'formal',
+      status: 'released',
+      signoff_round: 1,
+      sign_before_download: true,
+    });
+    await db.getCollection('rd_plm_ex_guard_locks').model.create({
+      id: 301,
+      part_sap_code: 'SAP-EX-100',
+      parent_sap_code: null,
+      guard_type: 'ex_proof',
+      status: 'active',
+      cert_no: 'EX-2026-001',
+      reason: '本安关键件禁替',
+    });
+
+    const batch = await getBomLinkedDocsBatch(db, ['SAP-EX-100', 'SAP-CLEAN-200']);
+    expect(batch.requestedCount).toBe(2);
+    expect(batch.bySapCode['SAP-EX-100']!.hasActiveExLock).toBe(true);
+    expect(batch.bySapCode['SAP-EX-100']!.files).toHaveLength(1);
+    expect(batch.bySapCode['SAP-EX-100']!.drawingPackages).toHaveLength(1);
+    expect(batch.bySapCode['SAP-EX-100']!.signoffSummary.releasedCount).toBe(1);
+    expect(batch.bySapCode['SAP-CLEAN-200']!.hasActiveExLock).toBe(false);
+
+    // Reject > 500 sapCodes
+    const tooMany = Array.from({ length: 501 }, (_, i) => `SAP-${i}`);
+    await expect(getBomLinkedDocsBatch(db, tooMany)).rejects.toMatchObject({
+      code: 'SAP_CODES_LIMIT_EXCEEDED',
+      status: 400,
+    });
+  });
+
+  it('falls back to authoritative ont_entities in productDetailGet (200 by code/entityId, 404 for unknown) and counts merged authoritative models in bizOverviewSummary', async () => {
+    const pg = new PGlite();
+    try {
+      await pg.exec(`
+        CREATE TABLE public.ont_entities (
+          entity_id TEXT PRIMARY KEY,
+          entity_type TEXT NOT NULL,
+          canonical_code TEXT NOT NULL,
+          display_name TEXT NOT NULL,
+          owner_line TEXT,
+          status TEXT,
+          attrs_json JSONB,
+          expired_at TIMESTAMPTZ
+        );
+        CREATE TABLE public.ont_entity_relations (
+          from_entity_id TEXT NOT NULL,
+          to_entity_id TEXT NOT NULL,
+          relation_type TEXT NOT NULL,
+          expired_at TIMESTAMPTZ
+        );
+        INSERT INTO public.ont_entities (entity_id, entity_type, canonical_code, display_name, owner_line, status, attrs_json)
+        VALUES
+          ('ent_line_ac', 'product_line', 'LINE-AC', '示例声学产品线', NULL, 'active', '{}'::jsonb),
+          ('ent_model_3015', 'product_model', 'SYN-3015', '合成声学分析仪 3015', 'LINE-AC', 'active', '{"sap_code":"SAP-3015"}'::jsonb),
+          ('ent_model_3016', 'product_model', 'SYN-3016', '合成候选原型 3016', 'LINE-AC', 'candidate', '{}'::jsonb);
+        INSERT INTO public.ont_entity_relations (from_entity_id, to_entity_id, relation_type)
+        VALUES
+          ('ent_model_3015', 'ent_line_ac', 'BELONGS_TO_LINE'),
+          ('ent_model_3016', 'ent_line_ac', 'BELONGS_TO_LINE');
+      `);
+
+      const db = createInMemoryWorkbenchDb(pg);
+      db.seedRole('100', 'rd_member');
+      const actions = createProductWorkbenchActions(db);
+
+      // 1. Lookup authoritative ontology model not in rd_products by product_code -> HTTP 200
+      const byCode = makeCtx(db, '100', {}, { product_code: 'SYN-3015' });
+      await actions.productDetailGet(byCode, async () => {});
+      expect(byCode.status).toBe(200);
+      expect(byCode.body.data.source).toBe('ontology');
+      expect(byCode.body.data.product.id).toBeNull();
+      expect(byCode.body.data.product.product_code).toBe('SYN-3015');
+      expect(byCode.body.data.product.display_name).toBe('合成声学分析仪 3015');
+      expect(byCode.body.data.product.identity_source).toBe('ontology');
+      expect(byCode.body.data.product.parent_line_name).toBe('示例声学产品线');
+      expect(byCode.body.data.product.lifecycle_kind).toBe('formal');
+      expect(byCode.body.data.bomStatus).toBe('sap_code_bound');
+      expect(byCode.body.data.versions).toEqual([]);
+      expect(byCode.body.data.projectLinks).toEqual([]);
+      expect(byCode.body.data.dataGaps).toContain('governance_card_not_materialized');
+
+      // 2. Lookup by ontology entity_id via ?id=ent_model_3016 -> HTTP 200
+      const byEntityId = makeCtx(db, '100', {}, { id: 'ent_model_3016' });
+      await actions.productDetailGet(byEntityId, async () => {});
+      expect(byEntityId.status).toBe(200);
+      expect(byEntityId.body.data.source).toBe('ontology');
+      expect(byEntityId.body.data.product.product_code).toBe('SYN-3016');
+      expect(byEntityId.body.data.product.lifecycle_kind).toBe('candidate');
+      expect(byEntityId.body.data.bomStatus).toBe('not_connected');
+      expect(byEntityId.body.data.dataGaps).toEqual([
+        'governance_card_not_materialized',
+        'sap_bom_not_bound',
+      ]);
+
+      // 3. Truly unknown code STILL returns 404 PRODUCT_NOT_FOUND
+      const unknown = makeCtx(db, '100', {}, { product_code: 'UNKNOWN-9999' });
+      await actions.productDetailGet(unknown, async () => {});
+      expect(unknown.status).toBe(404);
+      expect(unknown.body?.error?.code).toBe('PRODUCT_NOT_FOUND');
+
+      // 4. bizOverviewSummary counts merged authoritative products (2 total: 1 formal + 1 candidate) even with 0 rd_products rows!
+      const biz = makeCtx(db, '100');
+      await actions.bizOverviewSummary(biz, async () => {});
+      expect(biz.status).toBe(200);
+      expect(biz.body.data.productPortfolio).toEqual({
+        governedProductsTotal: 2,
+        formalCount: 1,
+        candidateCount: 1,
+        governedCardsCount: 0,
+        authoritativeLinesCount: 1,
+        authoritativeModelsCount: 2,
+      });
+    } finally {
+      await pg.close();
+    }
+  });
+});
