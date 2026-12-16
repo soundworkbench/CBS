@@ -38,6 +38,7 @@ import { gtmStyles as styles, gtmButton, gtmChip, gtmGrid, gtmNotice, type GtmTo
 export interface GtmLaunchPanelProps {
   api: GtmApiClient;
   canWrite?: boolean;
+  productId?: string | number | null;
   onDataChanged?: () => void;
 }
 
@@ -56,9 +57,18 @@ const ITEM_STATUS_TONES: Record<GtmReadinessItemStatus, GtmTone> = {
   blocked: 'danger',
 };
 
-export const GtmLaunchPanel: React.FC<GtmLaunchPanelProps> = ({ api, canWrite = true, onDataChanged }) => {
+export const GtmLaunchPanel: React.FC<GtmLaunchPanelProps> = ({
+  api,
+  canWrite = true,
+  productId,
+  onDataChanged,
+}) => {
+  const productScopeId =
+    productId !== undefined && productId !== null && String(productId).trim()
+      ? String(productId).trim()
+      : undefined;
   const viewer = useViewer();
-  const warm = pages.launch.get(viewer);
+  const warm = productScopeId ? undefined : pages.launch.get(viewer);
   const [plans, setPlans] = useState<GtmLaunchPlanRecord[]>(warm?.items ?? []);
   const [avgScore, setAvgScore] = useState(warm?.avg_readiness_score ?? 0);
   const [totalBlocking, setTotalBlocking] = useState(warm?.total_blocking_count ?? 0);
@@ -85,11 +95,12 @@ export const GtmLaunchPanel: React.FC<GtmLaunchPanelProps> = ({ api, canWrite = 
     setLoading(true);
     setErrorMsg(null);
     try {
-      const filters = gateFilter || statusFilter || searchQ.trim();
+      const filters = gateFilter || statusFilter || searchQ.trim() || productScopeId;
       const res = await pages.launch.refresh(filters ? undefined : viewer, () => api.listLaunchPlans({
         ipd_gate_anchor: gateFilter || undefined,
         status: statusFilter || undefined,
         q: searchQ.trim() || undefined,
+        ...(productScopeId ? { product_tree_node_id: productScopeId } : {}),
       }));
       setPlans(res.items);
       setAvgScore(res.avg_readiness_score);
@@ -99,7 +110,7 @@ export const GtmLaunchPanel: React.FC<GtmLaunchPanelProps> = ({ api, canWrite = 
     } finally {
       setLoading(false);
     }
-  }, [api, gateFilter, statusFilter, searchQ, viewer]);
+  }, [api, gateFilter, statusFilter, searchQ, productScopeId, viewer]);
 
   useEffect(() => {
     void loadPlans();
@@ -115,6 +126,7 @@ export const GtmLaunchPanel: React.FC<GtmLaunchPanelProps> = ({ api, canWrite = 
     setErrorMsg(null);
     try {
       await api.upsertLaunchPlan({
+        ...(productScopeId ? { product_tree_node_id: productScopeId } : {}),
         plan_code: planCode.trim(),
         title: title.trim(),
         product_line: productLine.trim() || '示例光学设备',

@@ -29,12 +29,18 @@ import {
   type GtmShelfPromotionGroup,
   type GtmWinLossReasonTag,
 } from '../../shared/gtm/index';
+import type { PostLaunchReviewCreateInput, PostLaunchReviewRecord } from '../../shared/commercial-loop/index';
+import type { RdMetricGapActionRecord } from '../../shared/product-workbench/index';
+import { PostLaunchReviewSection } from '../commercial-loop/PostLaunchReviewSection';
 import type { GtmApiClient } from './gtmApi';
 import { gtmStyles as styles, gtmButton, gtmChip, gtmGrid, gtmNotice, type GtmTone } from './gtmStyles';
 
 export interface GtmFirstOrdersPanelProps {
   api: GtmApiClient;
   canWrite?: boolean;
+  canViewBusinessFinancials?: boolean;
+  productId?: string | number | null;
+  onNavigatePath?: (path: string) => void;
   onDataChanged?: () => void;
 }
 
@@ -45,10 +51,25 @@ const OUTCOME_BADGE_TONES: Record<GtmOrderOutcome, GtmTone> = {
 };
 
 export const GtmFirstOrdersPanel: React.FC<GtmFirstOrdersPanelProps> = ({
-  api, canWrite = true,
+  api,
+  canWrite = true,
+  canViewBusinessFinancials = false,
+  productId,
+  onNavigatePath,
   onDataChanged,
 }) => {
+  const productScopeId =
+    productId !== undefined && productId !== null && String(productId).trim()
+      ? String(productId).trim()
+      : undefined;
+  const numericProductId =
+    productScopeId && Number.isSafeInteger(Number(productScopeId)) && Number(productScopeId) > 0
+      ? Number(productScopeId)
+      : undefined;
   const [items, setItems] = useState<GtmFirstOrderRecord[]>([]);
+  const [plrs, setPlrs] = useState<PostLaunchReviewRecord[]>([]);
+  const [gapActions, setGapActions] = useState<RdMetricGapActionRecord[]>([]);
+  const [plrBusy, setPlrBusy] = useState(false);
   const [funnelCounts, setFunnelCounts] = useState<Record<GtmFunnelStage, number>>({
     target_customer: 0,
     validation_proto: 0,
@@ -79,6 +100,7 @@ export const GtmFirstOrdersPanel: React.FC<GtmFirstOrdersPanelProps> = ({
     try {
       const res = await api.listFirstOrders({
         record_type: typeFilter || undefined,
+        ...(productScopeId ? { product_tree_node_id: productScopeId } : {}),
       });
       setItems(res.items);
       setFunnelCounts(res.funnel_counts);
@@ -89,11 +111,49 @@ export const GtmFirstOrdersPanel: React.FC<GtmFirstOrdersPanelProps> = ({
     } finally {
       setLoading(false);
     }
-  }, [api, typeFilter]);
+  }, [api, typeFilter, productScopeId]);
+
+  const loadCommercialPlrs = useCallback(async () => {
+    if (!canViewBusinessFinancials) {
+      setPlrs([]);
+      setGapActions([]);
+      return;
+    }
+    try {
+      const [plrRes, gapRes] = await Promise.all([
+        api.listPostLaunchReviews
+          ? api.listPostLaunchReviews(numericProductId ? { product_id: numericProductId } : {})
+          : Promise.resolve({ items: [], total: 0 }),
+        api.listPlrGapActions
+          ? api.listPlrGapActions(numericProductId ? { product_id: numericProductId } : {})
+          : Promise.resolve({ items: [], total: 0 }),
+      ]);
+      setPlrs(plrRes.items);
+      setGapActions(gapRes.items);
+    } catch (err) {
+      setErrorMsg(errorText(err, '加载上市后商业复盘台账失败'));
+    }
+  }, [api, canViewBusinessFinancials, numericProductId]);
 
   useEffect(() => {
     void loadOrders();
   }, [loadOrders]);
+
+  useEffect(() => {
+    void loadCommercialPlrs();
+  }, [loadCommercialPlrs]);
+
+  const handleCreatePlr = async (input: PostLaunchReviewCreateInput) => {
+    if (!api.createPostLaunchReview) return;
+    setPlrBusy(true);
+    try {
+      await api.createPostLaunchReview(input);
+      await loadCommercialPlrs();
+      onDataChanged?.();
+    } finally {
+      setPlrBusy(false);
+    }
+  };
 
   const toggleTag = (tag: GtmWinLossReasonTag) => {
     setSelectedTags((prev) =>
@@ -111,6 +171,7 @@ export const GtmFirstOrdersPanel: React.FC<GtmFirstOrdersPanelProps> = ({
     setErrorMsg(null);
     try {
       await api.upsertFirstOrder({
+        ...(productScopeId ? { product_tree_node_id: productScopeId } : {}),
         record_type: recordType,
         order_slot: recordType === 'lighthouse_order' ? orderSlot : null,
         customer_segment_label: customerSegmentLabel.trim(),
@@ -420,6 +481,20 @@ export const GtmFirstOrdersPanel: React.FC<GtmFirstOrdersPanelProps> = ({
           ))}
         </div>
       )}
+
+      <PostLaunchReviewSection
+        items={plrs}
+        businessCases={[]}
+        busy={plrBusy}
+        canWrite={canWrite && Boolean(api.createPostLaunchReview)}
+        canViewBusinessFinancials={canViewBusinessFinancials}
+        gapActions={gapActions}
+        defaultProductId={numericProductId ?? null}
+        onCreate={handleCreatePlr}
+        onConvertGap={api.convertPlrGapToAction}
+        onReopenGap={api.reopenPlrGapVerification}
+        onNavigatePath={onNavigatePath}
+      />
     </div>
   );
 };

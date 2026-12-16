@@ -36,6 +36,7 @@ import { gtmStyles as styles, gtmButton, gtmChip, gtmGrid, gtmNotice, type GtmTo
 export interface GtmSalesKitPanelProps {
   api: GtmApiClient;
   canWrite?: boolean;
+  productId?: string | number | null;
   onDataChanged?: () => void;
 }
 
@@ -46,7 +47,16 @@ const APPROVAL_BADGE_TONES: Record<GtmSalesKitApprovalStatus, GtmTone> = {
   superseded: 'neutral',
 };
 
-export const GtmSalesKitPanel: React.FC<GtmSalesKitPanelProps> = ({ api, canWrite = true, onDataChanged }) => {
+export const GtmSalesKitPanel: React.FC<GtmSalesKitPanelProps> = ({
+  api,
+  canWrite = true,
+  productId,
+  onDataChanged,
+}) => {
+  const productScopeId =
+    productId !== undefined && productId !== null && String(productId).trim()
+      ? String(productId).trim()
+      : undefined;
   const [kits, setKits] = useState<GtmSalesKitRecord[]>([]);
   const [internalFaqLockedCount, setInternalFaqLockedCount] = useState(0);
   const [loading, setLoading] = useState(false);
@@ -94,7 +104,10 @@ export const GtmSalesKitPanel: React.FC<GtmSalesKitPanelProps> = ({ api, canWrit
     setLoading(true);
     setErrorMsg(null);
     try {
-      const res = await api.listSalesKits({ kit_type: typeFilter || undefined });
+      const res = await api.listSalesKits({
+        kit_type: typeFilter || undefined,
+        ...(productScopeId ? { product_tree_node_id: productScopeId } : {}),
+      });
       setKits(res.items);
       setInternalFaqLockedCount(res.internal_faq_locked_count);
     } catch (err) {
@@ -102,7 +115,7 @@ export const GtmSalesKitPanel: React.FC<GtmSalesKitPanelProps> = ({ api, canWrit
     } finally {
       setLoading(false);
     }
-  }, [api, typeFilter]);
+  }, [api, typeFilter, productScopeId]);
 
   useEffect(() => {
     void loadKits();
