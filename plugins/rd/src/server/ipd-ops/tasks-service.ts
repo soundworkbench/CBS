@@ -1,3 +1,4 @@
+import { enqueueEdits } from '../meegle-writeback/enqueue';
 import type { Database } from '@nocobase/database';
 import { z } from 'zod';
 import {
@@ -486,7 +487,14 @@ export async function createIpdTask(
           },
           txOpts,
         );
-        return mapTaskRow(toPlain(created));
+        const saved = toPlain(created);
+        const parent = data.parentTaskId ? byId.get(data.parentTaskId) : undefined;
+        if (parent?.sourceSystem === 'meegle' && parent.externalItemType === '04' && parent.externalWorkItemId) {
+          await enqueueEdits(db, transaction, actor, [{
+            kind: 'create_subtask', row: saved, patch: saved, parentExternalId: parent.externalWorkItemId,
+          }]);
+        }
+        return mapTaskRow(saved);
       });
     } catch (err) {
       const isCodeConflict =
@@ -676,6 +684,9 @@ export async function updateIpdTask(
       );
     }
 
+    if (existing.sourceSystem === 'meegle') {
+      await enqueueEdits(db, transaction, actor, [{ kind: 'task', row: existingPlain, patch: updates }]);
+    }
     const refreshed = await model.findOne({ where: { id }, ...txOpts });
     return refreshed ? mapTaskRow(toPlain(refreshed)) : mapTaskRow({ ...toPlain(row), ...updates });
   });
