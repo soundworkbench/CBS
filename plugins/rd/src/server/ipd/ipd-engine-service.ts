@@ -1,3 +1,4 @@
+import { channelOf, enqueueEdits } from '../meegle-writeback/enqueue';
 import { randomUUID } from 'node:crypto';
 import type { Database } from '@nocobase/database';
 import {
@@ -404,7 +405,7 @@ export interface UpdateIpdProjectResult {
 export async function updateIpdProject(
   db: Database,
   rawInput: UpdateIpdProjectInput,
-  actor: IpdActor,
+  actor: IpdActor & { sourceChannel?: 'mcp' | 'workbench' },
   nowMs = Date.now(),
 ): Promise<UpdateIpdProjectResult> {
   const parsed = UpdateIpdProjectInputSchema.safeParse(rawInput);
@@ -575,7 +576,7 @@ export async function updateIpdProject(
         action: 'project_updated',
         actor_user_id: actorUserId,
         actor_role: actor.role,
-        source_channel: 'workbench',
+        source_channel: channelOf(actor),
         before_json: { ...beforeSnapshot, lock_version: currentLockVersion },
         after_json: {
           ...afterSnapshot,
@@ -588,6 +589,7 @@ export async function updateIpdProject(
       txOpts,
     );
 
+    if (isSynced) await enqueueEdits(db, transaction, actor, [{ kind: 'project', row: existing, patch }]);
     const refreshed = await projCol.model.findOne({
       where: { work_item_id: input.projectId },
       ...txOpts,

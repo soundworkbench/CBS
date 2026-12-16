@@ -435,6 +435,24 @@ describe('@soundworkbench/plugin-rd Server CJS Runtime', () => {
     }
   });
 
+  it('keeps planning, test management and writeback actions on their respective host ACLs', async () => {
+    const rules = app._aclRules.filter((rule: any) => rule.resource === 'rdWorkbench');
+    const conditions = (name: string) => rules
+      .filter((rule: any) => rule.actions.includes(name))
+      .map((rule: any) => rule.condition);
+
+    for (const name of ['planningBundle', 'testCasesList', 'testPlanRunRecord',
+      'meegleWritebackStatus', 'meegleWritebackToggle']) {
+      expect(conditions(name), name).toEqual(['loggedIn']);
+      expect((await app.invokeAction(name)).status, name).toBe(401);
+    }
+    for (const name of ['meegleWritebackClaim', 'meegleWritebackAck']) {
+      expect(conditions(name), name).toEqual(['public']);
+      const anonymous = await app.invokeAction(name, { method: 'POST' });
+      expect(anonymous.status, name).toBe(403);
+    }
+  });
+
   it('mounts the engineering modules in the built plugin under logged-in ACL only', async () => {
     const representatives = [
       ['rd_ipd_templates', 'ipdTemplates'],
