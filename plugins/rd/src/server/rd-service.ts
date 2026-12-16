@@ -1,3 +1,4 @@
+import { consumeEcho, projectObservation } from './meegle-writeback/echo';
 import type { SunsetState } from '../shared/wave4-readiness/sunset';
 import { randomUUID } from 'node:crypto';
 import type { Database } from '@nocobase/database';
@@ -132,6 +133,7 @@ export const RdProjectSchema = z
     tpl: z.string().trim().min(1).max(80),
     st: z.string().trim().min(1).max(60),
     fin: z.number().int().min(0).max(1),
+    lpdtRoleCode: z.string().trim().max(80).nullable().optional(),
     ln: z.string().trim().min(1).max(60),
     lv: z.string().trim().min(1).max(40),
     rt: z.number().finite().min(0).max(100),
@@ -633,6 +635,7 @@ export async function syncMeegleToDb(
       const txOpts = { transaction };
       const existingRaw = await projModel.findOne({
         where: { work_item_id: payload.workItemId },
+        lock: true,
         ...txOpts,
       });
       const existing = existingRaw ? toPlain(existingRaw) : null;
@@ -701,7 +704,10 @@ export async function syncMeegleToDb(
       };
 
       if (existing) {
+        const observed = projectObservation(payload.projectPatch, payload.roadmapPatch);
+        if (Object.hasOwn(observed, 'lpdt_role_code')) Object.assign(projectRow, { lpdt_role_code: observed.lpdt_role_code });
         const mergedProjectRow = applyProjectLocalEditMerge(existing, projectRow);
+        Object.assign(mergedProjectRow, consumeEcho(existing, observed));
         await projModel.update(mergedProjectRow, {
           where: { work_item_id: payload.workItemId },
           ...txOpts,
@@ -755,7 +761,7 @@ export async function syncMeegleToDb(
 
   await db.sequelize.transaction(async (transaction: unknown) => {
     const txOpts = { transaction };
-    const existingRowsRaw = await projModel.findAll({ ...txOpts });
+    const existingRowsRaw = await projModel.findAll({ ...txOpts, lock: true, order: [['work_item_id', 'ASC']] });
     const existingById = new Map<string, Record<string, any>>();
     for (const r of existingRowsRaw) {
       const plain = toPlain(r);
@@ -814,6 +820,7 @@ export async function syncMeegleToDb(
       const row = {
         work_item_id: item.id,
         name: p?.n ?? rm?.n ?? item.id,
+        ...(p?.lpdtRoleCode !== undefined && { lpdt_role_code: p.lpdtRoleCode }),
         line_name: p?.ln ?? rm?.ln ?? '',
         template_name: p?.tpl ?? '产品开发流程',
         stage: p?.st ?? rm?.st ?? '开发',
@@ -838,8 +845,9 @@ export async function syncMeegleToDb(
         synced_at: syncedAt,
       };
 
-      if (existingById.has(item.id)) {
+      if (existingRow) {
         const mergedRow = applyProjectLocalEditMerge(existingRow, row);
+        Object.assign(mergedRow, consumeEcho(existingRow, projectObservation(p, rm)));
         await projModel.update(mergedRow, { where: { work_item_id: item.id }, ...txOpts });
       } else {
         await projModel.create({ ...row, lock_version: 1 }, txOpts);

@@ -474,7 +474,9 @@ export function createIpdEngineActions(
         }
         const body = getRequestBody(ctx);
         const actor = await resolveIpdActorFromContext(ctx, db);
-        const result = await updateIpdProject(db, body as any, actor);
+        const result = await updateIpdProject(db, body as any, {
+          ...actor, sourceChannel: ctx.state.sourceChannel === 'mcp' ? 'mcp' : 'workbench',
+        });
         sendJson(ctx, result);
       } catch (err) {
         handleActionError(ctx, err);
