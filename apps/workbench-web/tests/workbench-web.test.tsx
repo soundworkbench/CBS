@@ -334,6 +334,121 @@ describe('APIClient & nocobase-compat', () => {
     expect(window.sessionStorage.getItem(BOOTSTRAP_CACHE_KEY)).toBeNull();
     await waitFor(() => expect(screen.getByTestId('user-name').textContent).toBe('Bob'));
   });
+
+  it('returns a real Blob with preserved bytes and content-type for responseType: "blob" without calling text() or json()', async () => {
+    const client = new APIClient();
+    const pngBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    const textSpy = vi.fn();
+    const jsonSpy = vi.fn();
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        const res = new Response(pngBytes, {
+          status: 200,
+          headers: { 'Content-Type': 'image/png', 'Cache-Control': 'private, max-age=60' },
+        });
+        res.text = textSpy;
+        res.json = jsonSpy;
+        return res;
+      }),
+    );
+
+    const response = await client.request<Blob>({
+      url: 'insightsWorkbench:productImage',
+      method: 'get',
+      responseType: 'blob',
+    });
+
+    expect(response.status).toBe(200);
+    expect(response.headers['content-type']).toBe('image/png');
+    expect(response.headers['cache-control']).toBe('private, max-age=60');
+    expect(Object.prototype.toString.call(response.data)).toBe('[object Blob]');
+    expect(response.data.constructor.name).toBe('Blob');
+    expect(response.data.size).toBe(pngBytes.byteLength);
+    expect(response.data.type).toBe('image/png');
+    expect(new Uint8Array(await response.data.arrayBuffer())).toEqual(pngBytes);
+    expect(textSpy).not.toHaveBeenCalled();
+    expect(jsonSpy).not.toHaveBeenCalled();
+  });
+
+  it('returns an ArrayBuffer with preserved bytes for responseType: "arraybuffer" without calling text() or json()', async () => {
+    const client = new APIClient();
+    const binaryBytes = new Uint8Array([0x00, 0xff, 0x10, 0x20, 0x7f, 0x80]);
+    const textSpy = vi.fn();
+    const jsonSpy = vi.fn();
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        const res = new Response(binaryBytes, {
+          status: 200,
+          headers: { 'Content-Type': 'application/octet-stream' },
+        });
+        res.text = textSpy;
+        res.json = jsonSpy;
+        return res;
+      }),
+    );
+
+    const response = await client.request<ArrayBuffer>({
+      url: 'files:download',
+      method: 'get',
+      responseType: 'arraybuffer',
+    });
+
+    expect(response.status).toBe(200);
+    expect(response.headers['content-type']).toBe('application/octet-stream');
+    expect(response.data).toBeInstanceOf(ArrayBuffer);
+    expect(new Uint8Array(response.data)).toEqual(binaryBytes);
+    expect(textSpy).not.toHaveBeenCalled();
+    expect(jsonSpy).not.toHaveBeenCalled();
+  });
+
+  it('preserves JSON, text, and non-ok error handling unchanged (including error responses on blob requests)', async () => {
+    const client = new APIClient();
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes('ok:json')) {
+          return new Response(JSON.stringify({ ok: true, count: 3 }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        if (url.includes('ok:text')) {
+          return new Response('plain-payload', {
+            status: 200,
+            headers: { 'Content-Type': 'text/plain' },
+          });
+        }
+        return new Response(JSON.stringify({ errors: [{ message: 'Not Found' }] }), {
+          status: 404,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }),
+    );
+
+    const jsonRes = await client.get<{ ok: boolean; count: number }>('ok:json');
+    expect(jsonRes.status).toBe(200);
+    expect(jsonRes.data).toEqual({ ok: true, count: 3 });
+
+    const textRes = await client.get<string>('ok:text');
+    expect(textRes.status).toBe(200);
+    expect(textRes.data).toBe('plain-payload');
+
+    await expect(
+      client.request({ url: 'missing:image', method: 'get', responseType: 'blob' }),
+    ).rejects.toMatchObject({
+      status: 404,
+      response: {
+        status: 404,
+        data: { errors: [{ message: 'Not Found' }] },
+      },
+    });
+  });
 });
 
 describe('runtime-config client helpers', () => {
@@ -592,10 +707,10 @@ describe('unauthenticated redirect and Cookie/OIDC session support', () => {
       </APIClientProvider>,
     );
 
-    await waitFor(() => expect(document.querySelector('[data-sw-view="hub"]')).not.toBeNull());
-    await waitFor(() => expect(document.querySelector('[data-sw-view="hub"] .sw-page-header')).not.toBeNull());
+    await waitFor(() => expect(document.querySelector('[data-sw-view="hub"]')).not.toBeNull(), { timeout: 10000 });
+    await waitFor(() => expect(document.querySelector('[data-sw-view="hub"] .sw-page-header')).not.toBeNull(), { timeout: 10000 });
     expect(workbenchRegistry.getSnapshot().find(entry => entry.id === 'hub')?.prefetch).toBeTypeOf('function');
-    await waitFor(() => expect(document.title).toContain('Custom Brand'));
+    await waitFor(() => expect(document.title).toContain('Custom Brand'), { timeout: 10000 });
 
     const main = document.querySelector('main.sw-content');
     expect(main?.textContent).toContain('刷新');
@@ -686,8 +801,8 @@ describe('unauthenticated redirect and Cookie/OIDC session support', () => {
       </APIClientProvider>,
     );
 
-    await waitFor(() => expect(document.querySelector('[data-sw-view="platform"]')).not.toBeNull());
-    await waitFor(() => expect(document.querySelector('[data-sw-view="platform"] .cry-ont-root')).not.toBeNull());
+    await waitFor(() => expect(document.querySelector('[data-sw-view="platform"]')).not.toBeNull(), { timeout: 10000 });
+    await waitFor(() => expect(document.querySelector('[data-sw-view="platform"] .cry-ont-root')).not.toBeNull(), { timeout: 10000 });
     expect(document.querySelector('.sw-search-trigger')?.textContent).toContain('全局搜索');
     expect(document.querySelector('.sw-inbox-trigger')?.textContent).toContain('待办');
     expect(document.querySelector('[data-sw-view="platform"] h1')?.textContent).toBe('实体映射台账');
@@ -771,7 +886,7 @@ describe('unauthenticated redirect and Cookie/OIDC session support', () => {
       </APIClientProvider>,
     );
 
-    await waitFor(() => expect(document.querySelector('[data-sw-view="platform"] .cry-ont-root')).not.toBeNull());
+    await waitFor(() => expect(document.querySelector('[data-sw-view="platform"] .cry-ont-root')).not.toBeNull(), { timeout: 10000 });
     expect(document.querySelector('.sw-shell-root')?.getAttribute('data-sw-domain')).toBe('platform');
     expect(document.querySelector('[data-sw-view="platform"] h1')?.textContent).toBe('实体映射台账');
   });

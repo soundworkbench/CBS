@@ -26,6 +26,7 @@ export interface RequestConfig {
   params?: Record<string, unknown>;
   data?: unknown;
   headers?: Record<string, string>;
+  responseType?: 'json' | 'text' | 'blob' | 'arraybuffer';
   signal?: AbortSignal;
   skipAuth?: boolean;
   skipNotify?: boolean;
@@ -243,7 +244,25 @@ export class APIClient {
     const contentType = responseHeaders['content-type'] ?? '';
     let parsed: unknown = null;
     if (res.status !== 204) {
-      if (contentType.includes('application/json')) {
+      if (res.ok && config.responseType === 'blob') {
+        try {
+          parsed = await res.blob();
+        } catch (err) {
+          if (config.signal?.aborted || isAbortError(err)) {
+            throw toAbortError(config.signal, err);
+          }
+          throw err;
+        }
+      } else if (res.ok && config.responseType === 'arraybuffer') {
+        try {
+          parsed = await res.arrayBuffer();
+        } catch (err) {
+          if (config.signal?.aborted || isAbortError(err)) {
+            throw toAbortError(config.signal, err);
+          }
+          throw err;
+        }
+      } else if (contentType.includes('application/json')) {
         try {
           parsed = await res.json();
         } catch (err) {
