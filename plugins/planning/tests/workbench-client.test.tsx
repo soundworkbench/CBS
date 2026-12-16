@@ -119,21 +119,15 @@ it('switches architecture versions, filters nodes and links a catalog model to i
       counts: { added: 0, changed: 1, removed: 0 }, baseline: { families, series: [], products: [model] } },
     productReference: { ontologyAvailable: true, rdAvailable: true, models: [{ code: 'TX-1', sap: 'SAP001', status: '现售' }], rdNodes: [] },
   });
-  fireEvent.click(await screen.findByRole('button', { name: /测试型号/ }));
-  const productDrawer = await screen.findByRole('dialog', { name: '测试型号' });
+  fireEvent.click(await screen.findByRole('button', { name: /负责人型号/ }));
+  const productDrawer = await screen.findByRole('dialog', { name: '负责人型号' });
   expect(within(productDrawer).getByText('测试族')).toBeTruthy();
   expect(await within(productDrawer).findByText('SAP001')).toBeTruthy();
+  expect(within(productDrawer).getByRole('link', { name: '查看产品详情' }).getAttribute('href')).toBe('/rd/biz/products/TX-1');
   fireEvent.click(within(productDrawer).getByRole('button', { name: '关闭型号详情' }));
-  expect(screen.getByText(/共 1 处改动/)).toBeTruthy();
-  expect(screen.getByRole('combobox', { name: '版本' }).textContent).toContain('基线');
+  expect(screen.getByRole('link', { name: /前往产品工作台编辑/ }).getAttribute('href')).toBe('/rd/biz/products');
+  expect(screen.queryByRole('combobox', { name: '版本' })).toBeNull();
   expect(screen.queryByRole('tablist')).toBeNull();
-  await chooseOption('版本', '对照');
-  expect(screen.getByRole('combobox', { name: '版本' }).textContent).toContain('对照');
-  expect(screen.getByRole('button', { name: /负责人型号/ }).getAttribute('data-change')).toBe('changed');
-  fireEvent.click(screen.getByRole('button', { name: /负责人型号/ }));
-  const changedDrawer = await screen.findByRole('dialog', { name: '负责人型号' });
-  expect(within(changedDrawer).getByText('测试型号')).toBeTruthy();
-  fireEvent.click(within(changedDrawer).getByRole('button', { name: '关闭型号详情' }));
   expect(screen.queryByRole('dialog')).toBeNull();
   productBoundary.remove();
   expect(request).toHaveBeenCalledWith(expect.objectContaining({ url: 'planningWorkbench:catalog', params: { productLine: 'L2' } }));

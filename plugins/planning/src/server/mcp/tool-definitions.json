@@ -95,8 +95,8 @@
   },
   {
     "name": "planning_get_architecture",
-    "title": "读取细腰架构：基线或负责人版本",
-    "description": "读取产品线细腰架构，覆盖细腰图从上到下全部层：一级/二级行业、一级/二级应用、产品族、系统、配套、产品平台、CBB、技术平台、核心技术。version=baseline 返回事实库生成的基线节点（带归属 parent、配套所在平台 platforms、关联 links），这是只读的，改动要在基线节点 id 上叠加。links 是“种类:id”列表：行业、应用的基线关联是本线市场里登记的系统；产品平台关联技术平台，技术平台关联核心技术。version=owner 返回该单元负责人的版本：revision、本人能否编辑、改动清单 ops、叠加后的节点（change 标明 added 新增、changed 改动并给出基线原值 was；行业、应用节点可带负责人估算 estimate）、失效改动 stale（目标、归属或关联对象不存在）。写之前先读 owner 版本拿 revision。基线节点表随生成数据更新而更新，kind 可只取某一类。任何有效凭证都能读全部单元的基线和负责人版本；can_edit 只对该单元负责人为真。负责人估算只在这里出现，不进市场总览和市场格工具。",
+    "title": "只读查看细腰架构",
+    "description": "按规划单元读取基线或负责人视图。产品和技术节点采用产品工作台的名称与关联产品数，保留行业、应用、关联和规划估算。可按 kind 筛选。",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -178,8 +178,8 @@
   },
   {
     "name": "planning_get_catalog",
-    "title": "读取产品目录：基线或负责人版本",
-    "description": "读取一条产品线的产品目录。version=baseline 返回产品目录页现有的基线：产品类 families（code 产品类编号、name）、系列 series（id、name、family 所属产品类）、产品 products（id、name、code、family 产品类、series 系列、status 状态、origin 来源类型），这是只读的，改动要在基线的 id 上叠加。version=owner 返回该单元负责人的版本：revision、本人能否编辑、改动清单 ops、叠加后的产品类 families、系列 series 和产品 products（含负责人新增的产品类和系列；tags 标签和 maturity 成熟度（M1–M4，负责人打的，没有时不出现）；change 标明 added 新增、changed 改动并给出基线原值 was；标删除的不列出）、对照汇总 family_changes、series_changes、changes（产品）和失效改动 stale（目标已不存在，或删除的产品类、系列下还有产品）。statuses 是可用的状态值。写之前先读 owner 版本拿 revision。family 可只取某一个产品类（owner 版本可取负责人新增的产品类）。任何有效凭证都能读全部产品线的基线和负责人版本；can_edit 只对该单元负责人为真。",
+    "title": "只读查看产品目录",
+    "description": "按产品线读取产品工作台的产品类、系列和型号，可用 family 筛选。为兼容旧客户端，baseline 和 owner 都返回当前只读目录。产品工作台未安装或无数据时读取规划存档。",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -221,8 +221,8 @@
   },
   {
     "name": "planning_diff_catalog",
-    "title": "对照产品目录负责人版本和基线的差异",
-    "description": "列出该产品线负责人版本相对基线的全部差异：新增、标删除、改名或改备注的产品类 family_changes 和系列 series_changes，新增、标删除、改动的产品 changes（改动带基线原值 was；打了标签或成熟度也算改动，基线原值为空），汇总 counts（added、removed、changed、stale、total，含产品类、系列和产品），以及失效改动 stale（目标产品、产品类或系列已不存在或已被本版本删除，或删除的产品类、系列下还有产品，不生效）。网页产品目录对照视图顶部的“N 处改动，M 处失效”与这里一致。任何有效凭证都能读。",
+    "title": "查看产品目录归口说明",
+    "description": "规划工作台已停止维护独立目录版本。返回空差异和归口说明，供旧客户端兼容读取。",
     "inputSchema": {
       "type": "object",
       "properties": {

@@ -40,7 +40,7 @@ export async function searchPlanning(query: Query, references: PlanningReference
     return units.map(({ id, name }) => ({ id: 'unit:' + id, label: name, path: annualLink(id), detail: '规划单元' }));
   });
   await collect(12, async (take) => {
-    const products = await searchCatalog(query, pattern, take);
+    const products = await searchCatalog(query, pattern, take, references);
     return products.map(({ line, id, name, code }) => ({
       id: 'model:' + line + ':' + id, label: name, path: withQuery('/products/catalog', { line, model: id }), detail: code || '产品型号',
     }));

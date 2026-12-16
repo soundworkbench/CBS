@@ -1,3 +1,4 @@
+import { directPlanningReferences } from '../ontology';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 import { CallToolRequestSchema, ListToolsRequestSchema, isJSONRPCErrorResponse, type JSONRPCMessage } from '@modelcontextprotocol/sdk/types.js';
@@ -84,6 +85,7 @@ async function readJson(request: Request) {
 
 export function createMcpHandler(db: Database, {
   member = isPlanningMember,
+  references = directPlanningReferences(db.query),
   trustedOrigins = (process.env.PLANNING_MCP_ALLOWED_ORIGINS ?? '').split(',').map((origin) => origin.trim()).filter(Boolean),
   enableJsonResponse = true,
 } = {}) {
@@ -150,7 +152,7 @@ export function createMcpHandler(db: Database, {
     server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: toolDefinitions }));
     server.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
       try {
-        const result = await invokeTool(db.query, identity, params.name, params.arguments ?? {});
+        const result = await invokeTool(db.query, identity, params.name, params.arguments ?? {}, references);
         return { content: [{ type: 'text', text: JSON.stringify(result) }], structuredContent: { result } };
       } catch (error) {
         toolFault = error instanceof McpFault ? error : new McpFault('INTERNAL_ERROR', '调用失败', 503);

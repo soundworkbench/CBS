@@ -179,11 +179,11 @@ describe('legacy streamable HTTP MCP contract', () => {
       });
       expect(await call('planning_list_markets', { industry_root_name: null })).toMatchObject({ total: 0 });
       expect(await call('planning_get_architecture', { line_id: 'P1', version: 'baseline' })).toMatchObject({ nodes: [{ name: '测试产品族' }] });
-      expect(await call('planning_get_architecture', { line_id: 'P1', version: 'owner' })).toMatchObject({ can_edit: true, revision: 1, nodes: [{ name: '新产品族' }] });
+      expect(await call('planning_get_architecture', { line_id: 'P1', version: 'owner' })).toMatchObject({ can_edit: false, ops: [], revision: 1, nodes: [{ name: '新产品族' }] });
       expect(await call('planning_diff_architecture', { line_id: 'P1' })).toMatchObject({ counts: { changed: 1 }, changes: [{ was: { name: '测试产品族' } }] });
-      expect(await call('planning_get_catalog', { line_id: 'P1', version: 'baseline', family: 'P1.01' })).toMatchObject({ version: 'baseline', products: [{ id: 'p1' }] });
-      expect(await call('planning_get_catalog', { line_id: 'L1', version: 'owner' })).toMatchObject({ version: 'owner', products: [{ tags: ['样例'], maturity: 'M2' }] });
-      expect(await call('planning_diff_catalog', { line_id: 'P1' })).toMatchObject({ revision: 2, counts: { changed: 1 } });
+      expect(await call('planning_get_catalog', { line_id: 'P1', version: 'baseline', family: 'P1.01' })).toMatchObject({ version: 'ssot', source: 'planning_archive', products: [{ id: 'p1' }] });
+      expect(await call('planning_get_catalog', { line_id: 'L1', version: 'owner' })).toMatchObject({ version: 'ssot', can_edit: false, ops: [], products: [{ tags: ['样例'], maturity: 'M2' }] });
+      expect(await call('planning_diff_catalog', { line_id: 'P1' })).toMatchObject({ changes: [], counts: { changed: 0 }, deprecated_notice: expect.any(String) });
       expect(await call('planning_list_market_cells', { application: '旧应用名', line_id: 'L1', limit: 1 })).toMatchObject({
         total: 2, nextOffset: 1, rows: [{ cell_key: 'A1|CI-qa' }], units: { money: '亿元人民币' },
       });

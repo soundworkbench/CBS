@@ -215,8 +215,8 @@ it('skips 64 rejected additions in one catalog query when only one model slot re
     expect(hits.map(({ id }) => id)).toEqual([
       ...Array.from({ length: 11 }, (_, i) => 'model:L1:P' + (i + 1)), 'model:L1:A65',
     ]);
-    // Units, catalog, SAP probe, architecture fallback and chapters.
-    expect(stats()).toEqual({ calls: 5, catalogCalls: 1, peak: 1 });
+    // Units, RD availability, archived catalog, SAP probe, architecture fallback and chapters.
+    expect(stats()).toEqual({ calls: 6, catalogCalls: 1, peak: 1 });
     if (process.env.PLANNING_CI_POSTGRES_PORT) expect(elapsed).toBeLessThan(200);
   } finally { await close(); }
 }, 30_000);

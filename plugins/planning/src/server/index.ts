@@ -80,7 +80,7 @@ export class PluginPlanningWorkbenchServer extends Plugin {
       searchAdapter: (input) => searchPlanning(db.query, this.references, input),
       pendingCountAdapter: (actor) => pendingPlanning(db.query, actor),
     }));
-    this.app.use(planningMcpMiddleware(createMcpHandler(db)), {
+    this.app.use(planningMcpMiddleware(createMcpHandler(db, { references: this.references })), {
       tag: 'planning-mcp',
       before: ['logger', 'bodyParser', 'dataWrapping'],
     });
