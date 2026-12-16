@@ -1,53 +1,29 @@
 import type { Database } from '@nocobase/database';
 import { z } from 'zod';
 import {
-  IPD_TASK_STATUS_LABELS,
-  IpdTaskCreateSchema,
-  IpdTaskUpdateSchema,
-  type IpdTaskListFilter,
-  type IpdTaskListResponse,
-  type IpdTaskPriority,
-  type IpdTaskRecord,
-  type IpdTaskRollupHint,
-  type IpdTaskStatus,
-  type IpdTaskSummary,
-  type IpdTaskTreeNode,
-  type IpdTaskType,
+  IPD_TASK_STATUS_LABELS, IpdTaskCreateSchema, IpdTaskUpdateSchema,
+  type IpdTaskListFilter, type IpdTaskListResponse, type IpdTaskPriority, type IpdTaskRecord,
+  type IpdTaskRollupHint, type IpdTaskStatus, type IpdTaskSummary, type IpdTaskTreeNode, type IpdTaskType,
 } from '../../shared/ipd-ops/index';
+import type { WorkbenchActor } from '../auth-helpers';
+import { buildLocalEditTrackingPatch, parseLocalEditedFields, RD_TASK_EDITABLE_COLUMNS } from '../../shared/local-edit-fields';
+import { IpdOpsServiceError, isAdminRoles, isUniqueConstraintError, nextSeqNumber, runInIpdOpsTransaction, toIso, toPlain } from './errors';
+import { assertZeroPiiWorkItemPayload } from './pii-check';
 
-const OptionalTaskIdStrSchema = z
-  .union([z.string().trim().max(64), z.null()])
-  .optional()
+const OptionalTaskIdStrSchema = z.union([z.string().trim().max(64), z.null()]).optional()
   .transform((v) => (v === '' || v === undefined ? null : v));
-
-const PartialTaskIdStrSchema = z
-  .union([z.string().trim().max(64), z.null()])
-  .optional()
+const PartialTaskIdStrSchema = z.union([z.string().trim().max(64), z.null()]).optional()
   .transform((v) => (v === undefined ? undefined : v === '' ? null : v));
+const OptionalHoursSchema = z.number().finite().min(0).max(10000).nullable().optional();
 
 const IpdTaskCreateServerSchema = IpdTaskCreateSchema.extend({
-  estimatedHours: z.number().finite().min(0).max(10000).nullable().optional(),
-  loggedHours: z.number().finite().min(0).max(10000).nullable().optional(),
-  assigneeUserId: OptionalTaskIdStrSchema,
-  requirementId: OptionalTaskIdStrSchema,
+  estimatedHours: OptionalHoursSchema, loggedHours: OptionalHoursSchema,
+  assigneeUserId: OptionalTaskIdStrSchema, requirementId: OptionalTaskIdStrSchema,
 }).strict();
-
 const IpdTaskUpdateServerSchema = IpdTaskUpdateSchema.extend({
-  estimatedHours: z.number().finite().min(0).max(10000).nullable().optional(),
-  loggedHours: z.number().finite().min(0).max(10000).nullable().optional(),
-  assigneeUserId: PartialTaskIdStrSchema,
-  requirementId: PartialTaskIdStrSchema,
+  estimatedHours: OptionalHoursSchema, loggedHours: OptionalHoursSchema,
+  assigneeUserId: PartialTaskIdStrSchema, requirementId: PartialTaskIdStrSchema,
 }).strict();
-import type { WorkbenchActor } from '../auth-helpers';
-import {
-  IpdOpsServiceError,
-  isAdminRoles,
-  isUniqueConstraintError,
-  nextSeqNumber,
-  runInIpdOpsTransaction,
-  toIso,
-  toPlain,
-} from './errors';
 
 export const MAX_WBS_DEPTH = 16;
 
@@ -64,6 +40,7 @@ function getTasksModel(db: Database) {
 }
 
 export function mapTaskRow(raw: Record<string, any>): IpdTaskRecord {
+  const localEditedFields = Array.from(parseLocalEditedFields(raw.local_edited_fields)).sort();
   return {
     id: Number(raw.id ?? 0),
     taskCode: String(raw.task_code ?? ''),
@@ -99,6 +76,9 @@ export function mapTaskRow(raw: Record<string, any>): IpdTaskRecord {
       : null,
     externalItemType: raw.external_item_type ? String(raw.external_item_type) : null,
     syncedAt: raw.synced_at ? toIso(raw.synced_at) : null,
+    ...(localEditedFields.length > 0 ? { localEditedFields } : {}),
+    localEditedAt: raw.local_edited_at ? toIso(raw.local_edited_at) : null,
+    localEditedBy: raw.local_edited_by ? String(raw.local_edited_by) : null,
     lockVersion: Number(raw.lock_version ?? 1),
     createdAt: toIso(raw.createdAt ?? raw.created_at),
     updatedAt: toIso(raw.updatedAt ?? raw.updated_at),
@@ -534,12 +514,13 @@ export async function updateIpdTask(
   db: Database,
   id: number,
   input: unknown,
-  _actor: WorkbenchActor,
+  actor: WorkbenchActor,
   nowMs = Date.now(),
 ): Promise<IpdTaskRecord> {
   if (!Number.isInteger(id) || id <= 0) {
     throw new IpdOpsServiceError('INVALID_TASK_ID', 400, '任务 ID 无效');
   }
+  assertZeroPiiWorkItemPayload(input, '研发任务更新');
 
   const parsed = IpdTaskUpdateServerSchema.safeParse(input);
   if (!parsed.success) {
@@ -564,16 +545,8 @@ export async function updateIpdTask(
     if (!row) {
       throw new IpdOpsServiceError('TASK_NOT_FOUND', 404, `未找到研发任务 #${id}`);
     }
-    const existing = mapTaskRow(toPlain(row));
-
-    if (existing.sourceSystem === 'meegle') {
-      throw new IpdOpsServiceError(
-        'MEEGLE_RECORD_READONLY',
-        409,
-        `任务 ${existing.taskCode} 来自飞书项目只读同步，禁止直接修改`,
-        { taskId: id, taskCode: existing.taskCode, sourceSystem: existing.sourceSystem },
-      );
-    }
+    const existingPlain = toPlain(row);
+    const existing = mapTaskRow(existingPlain);
 
     if (existing.lockVersion !== data.lockVersion) {
       throw new IpdOpsServiceError(
@@ -652,7 +625,7 @@ export async function updateIpdTask(
     }
 
     const nextVersion = existing.lockVersion + 1;
-    const updates = {
+    const updates: Record<string, unknown> = {
       parent_task_id: nextParentId,
       project_id: nextProjectId,
       phase: data.phase ?? existing.phase,
@@ -675,6 +648,19 @@ export async function updateIpdTask(
         data.requirementId !== undefined ? data.requirementId : (existing.requirementId ?? null),
       lock_version: nextVersion,
     };
+
+    if (existing.sourceSystem === 'meegle') {
+      Object.assign(
+        updates,
+        buildLocalEditTrackingPatch(
+          existingPlain,
+          updates,
+          RD_TASK_EDITABLE_COLUMNS,
+          actor.userId?.trim() || actor.name || 'workbench',
+          nowMs,
+        ),
+      );
+    }
 
     const updateRes = await model.update(updates, {
       where: { id, lock_version: data.lockVersion },

@@ -56,6 +56,9 @@ export interface IpdTaskRecord {
   externalParentWorkItemId?: string | null;
   externalItemType?: string | null;
   syncedAt?: string | null;
+  localEditedFields?: string[];
+  localEditedAt?: string | null;
+  localEditedBy?: string | null;
   lockVersion: number;
   createdAt: string;
   updatedAt: string;
@@ -120,6 +123,11 @@ const OptionalDateStringSchema = z
   .optional()
   .transform((val) => (val === '' || val === undefined ? null : val));
 
+const PartialDateStringSchema = z
+  .union([IsoDateStringSchema, z.literal(''), z.null()])
+  .optional()
+  .transform((val) => (val === undefined ? undefined : val === '' ? null : val));
+
 export const IpdTaskCreateSchema = z
   .object({
     taskCode: z.string().trim().min(2).max(64).optional(),
@@ -151,9 +159,9 @@ export const IpdTaskUpdateSchema = z
     status: z.enum(IPD_TASK_STATUSES).optional(),
     ownerRole: z.string().trim().max(80).optional(),
     assigneeName: z.string().trim().max(80).optional(),
-    plannedStart: OptionalDateStringSchema,
-    plannedEnd: OptionalDateStringSchema,
-    actualEnd: OptionalDateStringSchema,
+    plannedStart: PartialDateStringSchema,
+    plannedEnd: PartialDateStringSchema,
+    actualEnd: PartialDateStringSchema,
     lockVersion: z.number().int().positive(),
   })
   .strict();
@@ -237,6 +245,9 @@ export interface IpdIssueRecord {
   externalWorkItemId?: string | null;
   externalItemType?: string | null;
   syncedAt?: string | null;
+  localEditedFields?: string[];
+  localEditedAt?: string | null;
+  localEditedBy?: string | null;
   lockVersion: number;
   createdAt: string;
   updatedAt: string;

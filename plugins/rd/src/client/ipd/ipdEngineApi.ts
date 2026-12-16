@@ -6,6 +6,7 @@
 
 import { useEffect } from 'react';
 import type { APIClientLike } from '@nocobase/client';
+import { registerTransport } from '../api/injectAllApiClients';
 import type {
   AddNodeCommentInput,
   AddNodeCommentResult,
@@ -26,6 +27,8 @@ import type {
   SendFeishuCardResult,
   TogglePreReviewItemInput,
   TogglePreReviewItemResult,
+  UpdateIpdProjectInput,
+  UpdateIpdProjectResult,
   UpdateWorkflowNodeInput,
   UpdateWorkflowNodeResult,
 } from './ipdClientTypes.js';
@@ -315,6 +318,16 @@ export async function createIpdProject(
   });
 }
 
+export async function updateIpdProject(
+  input: UpdateIpdProjectInput,
+): Promise<UpdateIpdProjectResult> {
+  return requestIpdAction<UpdateIpdProjectResult>({
+    action: 'ipdProjectUpdate',
+    method: 'POST',
+    data: input,
+  });
+}
+
 export async function updateIpdNode(
   input: UpdateWorkflowNodeInput,
 ): Promise<UpdateWorkflowNodeResult> {
@@ -406,3 +419,5 @@ export async function sendIpdFeishuCard(
     data: input,
   });
 }
+
+registerTransport(setIpdApiClient);

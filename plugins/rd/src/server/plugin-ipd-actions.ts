@@ -52,6 +52,7 @@ import {
   resolveServerActorFromDb,
   togglePreReviewItem,
   toPlainRow,
+  updateIpdProject,
   updateWorkflowNode,
   verifyCardAction,
   verifyFeishuWebhookSignature,
@@ -66,6 +67,7 @@ import { isPostgresDb } from './sap-plm-service';
 export const IPD_LOGGED_IN_ACTION_NAMES = [
   'ipdTemplates',
   'ipdProjectCreate',
+  'ipdProjectUpdate',
   'ipdProjectSchedule',
   'ipdProjectDetail',
   'ipdNodeUpdate',
@@ -459,6 +461,21 @@ export function createIpdEngineActions(
         const actor = await resolveIpdActorFromContext(ctx, db);
         const result = await createNativeProject(db, body as any, actor);
         sendJson(ctx, result, 201);
+      } catch (err) {
+        handleActionError(ctx, err);
+      }
+      await next();
+    },
+
+    ipdProjectUpdate: async (ctx, next) => {
+      try {
+        if (ctx.request.method !== 'POST') {
+          throw new IpdServiceError('METHOD_NOT_ALLOWED', 405, '请使用 POST');
+        }
+        const body = getRequestBody(ctx);
+        const actor = await resolveIpdActorFromContext(ctx, db);
+        const result = await updateIpdProject(db, body as any, actor);
+        sendJson(ctx, result);
       } catch (err) {
         handleActionError(ctx, err);
       }

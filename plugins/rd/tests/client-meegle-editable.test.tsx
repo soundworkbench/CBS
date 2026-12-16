@@ -1,0 +1,295 @@
+// @vitest-environment jsdom
+import React from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import type { IpdTaskListResponse } from '../src/shared/ipd-ops/index';
+import type { RdProject, RdSnapshotResponse } from '../src/shared/types';
+import { ProjectDetailPage } from '../src/client/components/ProjectDetailPage';
+import { TasksWbsView } from '../src/client/ipd-ops/TasksWbsView';
+import { setIpdApiClient } from '../src/client/ipd/ipdEngineApi';
+import { setIpdOpsApiClient } from '../src/client/ipd-ops/ipdOpsApi';
+import { clearSwrCache } from '../src/client/api/routeCache';
+
+afterEach(() => {
+  cleanup();
+  clearSwrCache();
+  setIpdApiClient(null);
+  setIpdOpsApiClient(null);
+  vi.restoreAllMocks();
+});
+
+const syncedProject: RdProject = {
+  id: 'MG-PRJ-88',
+  n: '存量同步整机项目',
+  tpl: '产品开发流程',
+  st: '开发',
+  fin: 0,
+  ln: '光测产品线',
+  lv: '产品线级',
+  rt: 45,
+  up: '2026-12-16',
+  tst: 0,
+  hasWf: 1,
+  ws: { total: 2, done: 1, doing: 1, delay: 0, suspect: 0, req_t: 1, req_f: 1 },
+  rel: '2027-07-01',
+  od: 0,
+  source: 'meegle',
+  status: 'open',
+  lockVersion: 3,
+  localEditedFields: ['stage'],
+};
+
+const snapshot: RdSnapshotResponse = {
+  today: '2026-12-16',
+  fetchedAt: '2026-12-16T01:00:00.000Z',
+  sourceStatus: 'live',
+  projects: [syncedProject],
+  roadmap: [
+    {
+      id: 'MG-PRJ-88',
+      n: syncedProject.n,
+      sn: '存量整机',
+      ln: syncedProject.ln,
+      lv: syncedProject.lv,
+      st: syncedProject.st,
+      rt: 45,
+      doing: ['原理图设计'],
+      rel: syncedProject.rel,
+      pvt: '2027-05-20',
+      dvt: null,
+      dlv: null,
+      od: 0,
+      left: 197,
+      hasWf: 1,
+      lockVersion: 3,
+      localEditedFields: ['stage'],
+    },
+  ],
+  workflows: {
+    'MG-PRJ-88': {
+      stages: ['立项', '概念', '计划', '开发', '验证', '发布'],
+      hidden_dummy: 0,
+      nodes: [
+        {
+          k: 'n1',
+          n: '原理图设计',
+          pk: '硬件设计',
+          st: '开发',
+          bd: 'eng',
+          s: 'doing',
+          g: 0,
+          t: 'DEV1',
+          rl: '硬件工程师',
+          ow: ['硬件甲'],
+          es: '2026-12-01',
+          ef: '2027-02-01',
+          as: null,
+          af: null,
+          du: 60,
+          dl: 0,
+          sp: 0,
+          rc: 0,
+          rf: 0,
+          dv: [],
+          pr: [],
+          nx: [],
+        },
+      ],
+    },
+  },
+};
+
+const syncedTasksResponse: IpdTaskListResponse = {
+  total: 1,
+  summary: { total: 1, todo: 1, inProgress: 0, blocked: 0, done: 0, cancelled: 0 },
+  flat: [
+    {
+      id: 901,
+      taskCode: 'TSK-MG04-901',
+      parentTaskId: null,
+      projectId: 'MG-PRJ-88',
+      phase: '开发',
+      title: '同步研发任务项',
+      taskType: 'dev',
+      priority: 'P1',
+      status: 'todo',
+      ownerRole: '硬件工程师',
+      assigneeName: '硬件甲',
+      plannedStart: '2026-12-20',
+      plannedEnd: '2027-01-20',
+      actualEnd: null,
+      sourceSystem: 'meegle',
+      externalWorkItemId: 'EXT-901',
+      localEditedFields: ['priority'],
+      lockVersion: 2,
+      createdAt: '2026-12-16T00:00:00.000Z',
+      updatedAt: '2026-12-16T00:00:00.000Z',
+    },
+  ],
+  tree: [
+    {
+      id: 901,
+      taskCode: 'TSK-MG04-901',
+      parentTaskId: null,
+      projectId: 'MG-PRJ-88',
+      phase: '开发',
+      title: '同步研发任务项',
+      taskType: 'dev',
+      priority: 'P1',
+      status: 'todo',
+      ownerRole: '硬件工程师',
+      assigneeName: '硬件甲',
+      plannedStart: '2026-12-20',
+      plannedEnd: '2027-01-20',
+      actualEnd: null,
+      sourceSystem: 'meegle',
+      externalWorkItemId: 'EXT-901',
+      localEditedFields: ['priority'],
+      lockVersion: 2,
+      createdAt: '2026-12-16T00:00:00.000Z',
+      updatedAt: '2026-12-16T00:00:00.000Z',
+      depth: 0,
+      children: [],
+      rollupHint: null,
+    },
+  ],
+};
+
+function makeApiClient() {
+  const request = vi.fn(async (cfg: { url: string; method?: string; data?: any }) => {
+    if (cfg.url.includes('ipdProjectUpdate')) {
+      return {
+        data: {
+          project: {
+            workItemId: 'MG-PRJ-88',
+            name: cfg.data?.name ?? syncedProject.n,
+            stage: cfg.data?.stage ?? syncedProject.st,
+            lockVersion: 4,
+            localEditedFields: ['name', 'stage'],
+          },
+          auditLog: { id: 1, action: 'project_updated' },
+          changedFields: ['name'],
+        },
+      };
+    }
+    if (cfg.url.includes('ipdIssuesList')) return { data: { total: 0, criticalOpenCount: 0, items: [] } };
+    if (cfg.url.includes('ipdTimesheetList')) return { data: { scope: 'self', totalHours: 0, items: [] } };
+    if (cfg.url.includes('productProjectLinksList')) return { data: { items: [] } };
+    if (cfg.url.includes('productCatalogList')) return { data: { items: [] } };
+    if (cfg.url.includes('snapshot')) return { data: snapshot };
+    return { data: {} };
+  });
+  return { request };
+}
+
+describe('Client UI: Editable Feishu-Synced Projects & Tasks', () => {
+  it('shows 编辑项目 & 新建任务 & 飞书同步 · 已本地修改 when canWrite=true, submits changed fields via ipdProjectUpdate, and hides actions when canWrite=false', async () => {
+    const api = makeApiClient();
+    setIpdApiClient(api as any);
+    setIpdOpsApiClient(api as any);
+    const onDataChanged = vi.fn();
+
+    const { container, unmount } = render(
+      <div className="sw-workbench-root sw-rd-root">
+        <ProjectDetailPage
+          projectId={syncedProject.id}
+          snapshot={snapshot}
+          apiClient={api as any}
+          currentUser={{ id: '101', isAdmin: false }}
+          canWrite
+          onBack={vi.fn()}
+          onSwitchProject={vi.fn()}
+          onNavigateToPlm={vi.fn()}
+          onDataChanged={onDataChanged}
+        />
+      </div>,
+    );
+
+    expect(screen.getByText('飞书同步 · 已本地修改')).toBeTruthy();
+    const editBtn = container.querySelector<HTMLButtonElement>('[data-project-edit="true"]');
+    expect(editBtn).toBeTruthy();
+    expect(container.querySelector('[data-project-create-task="true"]')).toBeTruthy();
+
+    fireEvent.click(editBtn!);
+    const nameInput = await screen.findByLabelText('项目名称');
+    expect(screen.getByText(/本地修改字段将在后续增量或全量同步时自动保留/)).toBeTruthy();
+
+    fireEvent.change(nameInput, { target: { value: '存量同步整机项目（已修订）' } });
+    fireEvent.click(screen.getByRole('button', { name: '保存变更' }));
+
+    await waitFor(() => {
+      const updateCall = api.request.mock.calls.find(([c]) => c.url.includes('ipdProjectUpdate'));
+      expect(updateCall).toBeTruthy();
+      expect(updateCall![0].data).toEqual({
+        projectId: 'MG-PRJ-88',
+        expectedLockVersion: 3,
+        name: '存量同步整机项目（已修订）',
+      });
+    });
+    expect(onDataChanged).toHaveBeenCalled();
+
+    unmount();
+
+    // Viewer mode (canWrite=false) hides all project edit/create buttons
+    const viewerView = render(
+      <div className="sw-workbench-root sw-rd-root">
+        <ProjectDetailPage
+          projectId={syncedProject.id}
+          snapshot={snapshot}
+          apiClient={api as any}
+          currentUser={{ id: '102', isAdmin: false }}
+          canWrite={false}
+          onBack={vi.fn()}
+          onSwitchProject={vi.fn()}
+          onNavigateToPlm={vi.fn()}
+        />
+      </div>,
+    );
+    expect(viewerView.container.querySelector('[data-project-edit="true"]')).toBeNull();
+    expect(viewerView.container.querySelector('[data-project-create-task="true"]')).toBeNull();
+  });
+
+  it('shows 编辑/+ 子任务 & 飞书同步 · 已编辑 badge on synced tasks when readOnly=false, shows sync hint in TaskEditDrawer, and hides actions when readOnly=true', async () => {
+    const onUpdateTask = vi.fn(async (id, input) => ({
+      ...syncedTasksResponse.flat[0]!,
+      ...input,
+      id,
+      lockVersion: 3,
+    }));
+
+    const { container, unmount } = render(
+      <div className="sw-workbench-root sw-rd-root">
+        <TasksWbsView
+          readOnly={false}
+          projectId="MG-PRJ-88"
+          initialData={syncedTasksResponse}
+          onUpdateTask={onUpdateTask}
+        />
+      </div>,
+    );
+
+    expect(screen.getByText('飞书同步 · 已编辑')).toBeTruthy();
+    const editBtn = container.querySelector<HTMLButtonElement>('[data-edit-task="TSK-MG04-901"]');
+    const addSubBtn = container.querySelector<HTMLButtonElement>('[data-add-subtask="TSK-MG04-901"]');
+    expect(editBtn).toBeTruthy();
+    expect(addSubBtn).toBeTruthy();
+
+    fireEvent.click(editBtn!);
+    expect(await screen.findByText(/本地修改将在飞书增量同步时自动保留/)).toBeTruthy();
+
+    unmount();
+
+    const roView = render(
+      <div className="sw-workbench-root sw-rd-root">
+        <TasksWbsView
+          readOnly
+          projectId="MG-PRJ-88"
+          initialData={syncedTasksResponse}
+          onUpdateTask={onUpdateTask}
+        />
+      </div>,
+    );
+    expect(roView.container.querySelector('[data-edit-task="TSK-MG04-901"]')).toBeNull();
+    expect(roView.container.querySelector('[data-add-subtask="TSK-MG04-901"]')).toBeNull();
+  });
+});

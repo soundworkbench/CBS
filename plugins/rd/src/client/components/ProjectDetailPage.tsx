@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import projectDetailCss from '../styles/project-detail.css?raw';
 import type { APIClientLike } from '@nocobase/client';
+import { Checkbox, Input, Sheet, SheetContent, SheetDescription, SheetTitle } from '@soundworkbench/workbench-kit';
 import { Button, StatusPill } from '@soundworkbench/workbench-kit/patterns';
 import {
   AlertCircle,
@@ -17,26 +18,32 @@ import {
   Layers,
   Link2,
   Lock,
+  Pencil,
   Plus,
+  RefreshCw,
   Send,
   ShieldCheck,
   Sparkles,
 } from 'lucide-react';
-import type { RdProject, RdSnapshotResponse, WorkflowNode } from '../../shared/types';
+import type { RdProject, RdSnapshotResponse, RoadmapItem, WorkflowNode } from '../../shared/types';
 import type { RdProductRecord } from '../../shared/product-workbench/types';
 import {
   evaluateIpdTr,
   fetchIpdProjectDetail,
   sendIpdFeishuCard,
   toggleIpdPreReview,
+  updateIpdProject,
   type IpdProjectDetailResponse,
+  type IpdProjectGrade,
   type IpdTrGateVerdict,
   type SendFeishuCardResult,
 } from '../ipd/index';
 import { fetchIpdIssues, fetchIpdTimesheets } from '../ipd-ops/ipdOpsApi';
 import { useHorizontalGlide } from '../hooks/useGliding';
 import { errorText } from '../api/feedback';
-import { getCached, invalidateSwr, swrFetch, useSwrScopeKey } from '../api/routeCache';
+import { refreshSnapshot } from '../api/overviewCache';
+import { getCached, invalidateSwr, pages, swrFetch, useSwrScopeKey } from '../api/routeCache';
+import { useViewer } from '../viewer';
 import { RdSelect } from '../ui/RdSelect';
 import type { PlmTabKey } from '../plm/PlmView';
 import type { WorkbenchCurrentUser } from './useWorkbenchRouter';
@@ -166,7 +173,10 @@ function ProjectDetail({
   );
 
   const isNative = project?.source === 'native';
+  const canEditProject = canWrite;
   const isReadOnly = !isNative || !canWrite;
+  const viewer = useViewer();
+  const [editDrawerOpen, setEditDrawerOpen] = useState(false);
 
   const currentStageIndex = useMemo(
     () => (project ? resolveCurrentStageIndex(project, workflowNodes) : 0),
@@ -481,12 +491,15 @@ function ProjectDetail({
   }
 
   const pdtManager =
+    (project.localEditedFields?.includes('lpdt_role_code') ? project.lpdtRoleCode : null) ||
     roadmapItem?.owner ||
+    project.lpdtRoleCode ||
     ipdDetail?.project.lpdtRoleCode ||
     workflowNodes.find((n) => /项目经理|LPDT|PDT/i.test(n.rl) && n.ow.length > 0)?.ow.join('、') ||
     '待分配';
-  const linkedPartCode = ipdDetail?.project.planningProductCode?.trim() || undefined;
-  const releaseDate = roadmapItem?.rel || project.rel || ipdDetail?.project.plannedReleaseDate || '待排期';
+  const linkedPartCode =
+    project.planningProductCode?.trim() || ipdDetail?.project.planningProductCode?.trim() || undefined;
+  const releaseDate = project.rel || roadmapItem?.rel || ipdDetail?.project.plannedReleaseDate || '待排期';
 
   const progressRatio =
     checklist.totalCount > 0 ? checklist.passedCount / checklist.totalCount : 0;
@@ -592,16 +605,27 @@ function ProjectDetail({
           </div>
         </div>
         <div className="rd-pd-topbar-right">
-          {!isReadOnly && (
-            <Button
-              size="sm"
-              className="rd-pd-press"
-              data-project-create-task="true"
-              onClick={() => { setActiveTab('tasks'); setCreateRequest(n => n + 1); }}
-            >
-              <Plus size={14} aria-hidden="true" />
-              <span>新建任务</span>
-            </Button>
+          {canEditProject && (
+            <>
+              <Button
+                size="sm"
+                variant="outline"
+                data-project-edit="true"
+                onClick={() => setEditDrawerOpen(true)}
+              >
+                <Pencil size={13} aria-hidden="true" />
+                <span>编辑项目</span>
+              </Button>
+              <Button
+                size="sm"
+                className="rd-pd-press"
+                data-project-create-task="true"
+                onClick={() => { setActiveTab('tasks'); setCreateRequest(n => n + 1); }}
+              >
+                <Plus size={14} aria-hidden="true" />
+                <span>新建任务</span>
+              </Button>
+            </>
           )}
         </div>
       </header>
@@ -614,13 +638,20 @@ function ProjectDetail({
             <span
               className="rd-pd-source-pill"
               data-project-source={isNative ? 'native' : 'meegle'}
+              data-project-local-edited={project.localEditedFields?.length ? 'true' : 'false'}
             >
               {isNative ? (
                 <ShieldCheck size={12} aria-hidden="true" />
               ) : (
-                <Lock size={12} aria-hidden="true" />
+                <RefreshCw size={12} aria-hidden="true" />
               )}
-              <span>{isNative ? '原生项目' : '飞书存量只读'}</span>
+              <span>
+                {isNative
+                  ? '原生项目'
+                  : project.localEditedFields && project.localEditedFields.length > 0
+                    ? '飞书同步 · 已本地修改'
+                    : '飞书同步'}
+              </span>
             </span>
           </div>
           <div className="rd-pd-meta-line">
@@ -1039,14 +1070,8 @@ function ProjectDetail({
 
         {activeTab === 'tasks' && (
           <div className="rd-pd-subview-pad" data-project-subview="tasks">
-            {!isNative && (
-              <div className="rd-pd-readonly-box" style={{ marginBottom: 14 }}>
-                <Lock size={14} aria-hidden="true" style={{ flexShrink: 0, marginTop: 2 }} />
-                <span>飞书存量只读项目：WBS 任务视图按当前项目自动过滤。</span>
-              </div>
-            )}
             <TasksWbsView
-              readOnly={isReadOnly}
+              readOnly={!canEditProject}
               createRequest={createRequest}
               projectId={project.id}
               currentUserId={currentUser?.id}
@@ -1399,6 +1424,353 @@ function ProjectDetail({
         }}
         onToast={onToast}
       />
+
+      {canEditProject && (
+        <ProjectEditDrawer
+          open={editDrawerOpen}
+          project={project}
+          roadmapItem={roadmapItem}
+          ipdDetail={ipdDetail}
+          onClose={() => setEditDrawerOpen(false)}
+          onReloadLatest={async () => {
+            invalidateSwr('project:');
+            pages.tasks.invalidate(viewer);
+            if (apiClient) {
+              await refreshSnapshot(viewer, apiClient, true).catch(() => undefined);
+            }
+            await loadProjectDetailData(undefined, true);
+            await onDataChanged?.();
+          }}
+          onSaved={async () => {
+            setEditDrawerOpen(false);
+            invalidateSwr('project:');
+            pages.tasks.invalidate(viewer);
+            if (apiClient) {
+              await refreshSnapshot(viewer, apiClient, true).catch(() => undefined);
+            }
+            await loadProjectDetailData(undefined, true);
+            await onDataChanged?.();
+            onToast?.('项目信息已保存');
+          }}
+        />
+      )}
     </section>
+  );
+}
+
+const PROJECT_STAGE_OPTIONS = ['立项', '概念', '计划', '开发', '验证', '发布'].map((v) => ({
+  value: v,
+  label: v,
+}));
+
+const PROJECT_STATUS_OPTIONS: Array<{ value: 'open' | 'done' | 'archived'; label: string }> = [
+  { value: 'open', label: '进行中' },
+  { value: 'done', label: '已完成' },
+  { value: 'archived', label: '已归档' },
+];
+
+const PROJECT_GRADE_OPTIONS: Array<{ value: IpdProjectGrade; label: string }> = [
+  { value: 'S', label: 'S 级（全新平台/重点）' },
+  { value: 'A', label: 'A 级（标准整机）' },
+  { value: 'B', label: 'B 级（衍生/快迭代）' },
+];
+
+function ProjectEditDrawer({
+  open,
+  project,
+  roadmapItem,
+  ipdDetail,
+  onClose,
+  onReloadLatest,
+  onSaved,
+}: {
+  open: boolean;
+  project: RdProject;
+  roadmapItem?: RoadmapItem;
+  ipdDetail: IpdProjectDetailResponse | null;
+  onClose: () => void;
+  onReloadLatest: () => Promise<void>;
+  onSaved: () => Promise<void>;
+}) {
+  const isNative = project.source === 'native';
+  const currentLockVersion =
+    project.lockVersion ?? roadmapItem?.lockVersion ?? ipdDetail?.project.lockVersion ?? 1;
+  const initialStatus: 'open' | 'done' | 'archived' =
+    project.status ?? ipdDetail?.project.status ?? (project.fin ? 'done' : 'open');
+
+  const initialRel = project.rel ?? roadmapItem?.rel ?? ipdDetail?.project.plannedReleaseDate ?? '';
+  const initialPvt = project.pvt ?? roadmapItem?.pvt ?? ipdDetail?.project.pvtDate ?? '';
+  const initialLpdt = project.lpdtRoleCode ?? ipdDetail?.project.lpdtRoleCode ?? '';
+  const initialProdCode =
+    project.planningProductCode ?? ipdDetail?.project.planningProductCode ?? '';
+  const initialGrade: IpdProjectGrade = project.grade ?? ipdDetail?.project.grade ?? 'A';
+  const initialIsKey = project.lv === '公司级';
+
+  const [name, setName] = useState(project.n);
+  const [lineName, setLineName] = useState(project.ln);
+  const [stage, setStage] = useState(project.st || '开发');
+  const [status, setStatus] = useState<'open' | 'done' | 'archived'>(initialStatus);
+  const [plannedReleaseDate, setPlannedReleaseDate] = useState(initialRel);
+  const [pvtDate, setPvtDate] = useState(initialPvt);
+  const [lpdtRoleCode, setLpdtRoleCode] = useState(initialLpdt);
+  const [planningProductCode, setPlanningProductCode] = useState(initialProdCode);
+  const [grade, setGrade] = useState<IpdProjectGrade>(initialGrade);
+  const [isKeyProject, setIsKeyProject] = useState(initialIsKey);
+  const [saving, setSaving] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [isConflict, setIsConflict] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    setName(project.n);
+    setLineName(project.ln);
+    setStage(project.st || '开发');
+    setStatus(initialStatus);
+    setPlannedReleaseDate(initialRel);
+    setPvtDate(initialPvt);
+    setLpdtRoleCode(initialLpdt);
+    setPlanningProductCode(initialProdCode);
+    setGrade(initialGrade);
+    setIsKeyProject(initialIsKey);
+    setErrorMsg(null);
+    setIsConflict(false);
+  }, [
+    open,
+    project.n,
+    project.ln,
+    project.st,
+    initialStatus,
+    initialRel,
+    initialPvt,
+    initialLpdt,
+    initialProdCode,
+    initialGrade,
+    initialIsKey,
+  ]);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (saving) return;
+    const payload: Parameters<typeof updateIpdProject>[0] = {
+      projectId: project.id,
+      expectedLockVersion: currentLockVersion,
+    };
+    const nextName = name.trim();
+    const nextLine = lineName.trim();
+    const nextRel = plannedReleaseDate.trim() || null;
+    const nextPvt = pvtDate.trim() || null;
+    const nextLpdt = lpdtRoleCode.trim() || null;
+    const nextProdCode = planningProductCode.trim() || null;
+
+    if (nextName && nextName !== project.n) payload.name = nextName;
+    if (nextLine && nextLine !== project.ln) payload.lineName = nextLine;
+    if (stage !== (project.st || '开发')) payload.stage = stage;
+    if (status !== initialStatus) payload.status = status;
+    if (nextRel !== (initialRel || null)) payload.plannedReleaseDate = nextRel;
+    if (nextPvt !== (initialPvt || null)) payload.pvtDate = nextPvt;
+    if (nextLpdt !== (initialLpdt || null)) payload.lpdtRoleCode = nextLpdt;
+    if (nextProdCode !== (initialProdCode || null)) payload.planningProductCode = nextProdCode;
+    if (grade !== initialGrade) payload.grade = grade;
+    if (isKeyProject !== initialIsKey) payload.isKeyProject = isKeyProject;
+
+    if (Object.keys(payload).length <= 2) {
+      setErrorMsg('未检测到任何字段变更');
+      return;
+    }
+
+    setSaving(true);
+    setErrorMsg(null);
+    setIsConflict(false);
+    try {
+      await updateIpdProject(payload);
+      await onSaved();
+    } catch (err: any) {
+      setErrorMsg(errorText(err, '保存项目信息失败'));
+      setIsConflict(err?.code === 'VERSION_CONFLICT' || err?.status === 409);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Sheet open={open} onOpenChange={(nextOpen) => { if (!nextOpen) onClose(); }}>
+      <SheetContent side="right" data-project-edit-drawer="true" style={{ width: 'min(480px, 94vw)', overflowY: 'auto' }}>
+        <SheetTitle>编辑项目 · {project.id}</SheetTitle>
+        <SheetDescription>
+          乐观锁版本 v{currentLockVersion}
+          {!isNative && project.localEditedFields?.length
+            ? ` · 已本地保留 ${project.localEditedFields.length} 项字段`
+            : ''}
+        </SheetDescription>
+
+        {!isNative && (
+          <div
+            data-meegle-sync-hint="project"
+            style={{
+              marginTop: 12,
+              padding: '8px 10px',
+              border: '1px solid var(--border)',
+              borderRadius: 'var(--radius)',
+              background: 'var(--muted)',
+              color: 'var(--muted-foreground)',
+              fontSize: 12,
+              lineHeight: 1.5,
+            }}
+          >
+            来自飞书项目同步：本地修改字段将在后续增量或全量同步时自动保留，不被覆盖。
+          </div>
+        )}
+
+        {errorMsg && (
+          <div
+            role="alert"
+            data-project-edit-error="true"
+            style={{
+              marginTop: 12,
+              padding: '8px 10px',
+              borderRadius: 'var(--radius)',
+              border: '1px solid var(--destructive)',
+              color: 'var(--destructive)',
+              fontSize: 12.5,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 8,
+            }}
+          >
+            <span>{errorMsg}</span>
+            {isConflict && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                data-action="reload-latest-project"
+                onClick={() => void onReloadLatest()}
+              >
+                刷新最新
+              </Button>
+            )}
+          </div>
+        )}
+
+        <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 12, marginTop: 14 }}>
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+            <span style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>项目名称</span>
+            <Input
+              aria-label="项目名称"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              required
+              minLength={2}
+              maxLength={160}
+            />
+          </label>
+
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <span style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>IPD 阶段</span>
+              <RdSelect
+                aria-label="IPD 阶段"
+                value={stage}
+                onValueChange={setStage}
+                options={PROJECT_STAGE_OPTIONS}
+              />
+            </label>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <span style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>项目状态</span>
+              <RdSelect
+                aria-label="项目状态"
+                value={status}
+                onValueChange={(v) => setStatus(v as 'open' | 'done' | 'archived')}
+                options={PROJECT_STATUS_OPTIONS}
+              />
+            </label>
+          </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <span style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>产品线</span>
+              <Input
+                aria-label="产品线"
+                value={lineName}
+                onChange={(e) => setLineName(e.target.value)}
+                maxLength={80}
+              />
+            </label>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <span style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>PDT 经理 / 负责人</span>
+              <Input
+                aria-label="PDT 经理"
+                value={lpdtRoleCode}
+                onChange={(e) => setLpdtRoleCode(e.target.value)}
+                placeholder="例如：PDT经理"
+                maxLength={80}
+              />
+            </label>
+          </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <span style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>计划发布日</span>
+              <Input
+                type="date"
+                aria-label="计划发布日"
+                value={plannedReleaseDate}
+                onChange={(e) => setPlannedReleaseDate(e.target.value)}
+              />
+            </label>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <span style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>PVT 试产日</span>
+              <Input
+                type="date"
+                aria-label="PVT 试产日"
+                value={pvtDate}
+                onChange={(e) => setPvtDate(e.target.value)}
+              />
+            </label>
+          </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <span style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>项目等级</span>
+              <RdSelect
+                aria-label="项目等级"
+                value={grade}
+                onValueChange={(v) => setGrade(v as IpdProjectGrade)}
+                options={PROJECT_GRADE_OPTIONS}
+              />
+            </label>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <span style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>规划产品编码</span>
+              <Input
+                aria-label="规划产品编码"
+                value={planningProductCode}
+                onChange={(e) => setPlanningProductCode(e.target.value)}
+                placeholder="例如：PRD-001"
+                maxLength={120}
+              />
+            </label>
+          </div>
+
+          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 13 }}>
+            <Checkbox
+              aria-label="公司级重点项目"
+              checked={isKeyProject}
+              onCheckedChange={(checked) => setIsKeyProject(checked === true)}
+            />
+            <span>设为公司级重点项目</span>
+          </label>
+
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 8 }}>
+            <Button type="button" variant="outline" onClick={onClose} disabled={saving}>
+              取消
+            </Button>
+            <Button type="submit" data-project-edit-submit="true" disabled={saving}>
+              {saving ? '保存中…' : '保存变更'}
+            </Button>
+          </div>
+        </form>
+      </SheetContent>
+    </Sheet>
   );
 }

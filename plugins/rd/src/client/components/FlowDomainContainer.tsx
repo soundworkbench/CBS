@@ -3,6 +3,7 @@ import type { APIClientLike } from '@nocobase/client';
 import { Sheet, SheetContent, SheetTitle, SheetDescription, Tabs, TabsContent, TabsList, TabsTrigger,
   Button, Input } from '@soundworkbench/workbench-kit';
 import { scheduleProject } from '../api/workbenchApi';
+import { updateIpdProject } from '../ipd/ipdEngineApi';
 import { errorText } from '../api/feedback';
 import type { RdSnapshotResponse, RoadmapItem } from '../../shared/types';
 import type { DetailTab } from './projectModel';
@@ -15,7 +16,15 @@ const EntityCommentThread = deferPanel(() => import('../collab-ops/index').then(
 const IpdFlowNodeDrawers = deferPanel(() => import('./IpdFlowNodeDrawers').then(m => m.IpdFlowNodeDrawers));
 const AiPrereviewPanel = deferPanel(() => import('../ai-prereview/index').then(m => m.AiPrereviewPanel));
 
-export function ReleaseSchedule({ item, onSaved }: { item: RoadmapItem; onSaved: () => void }) {
+export function ReleaseSchedule({
+  item,
+  native = true,
+  onSaved,
+}: {
+  item: RoadmapItem;
+  native?: boolean;
+  onSaved: () => void;
+}) {
   const [date, setDate] = React.useState('');
   const [saving, setSaving] = React.useState(false);
   const [error, setError] = React.useState('');
@@ -24,7 +33,15 @@ export function ReleaseSchedule({ item, onSaved }: { item: RoadmapItem; onSaved:
     if (!item.lockVersion || saving) return;
     setSaving(true);
     try {
-      await scheduleProject(item.id, date, item.lockVersion);
+      if (native) {
+        await scheduleProject(item.id, date, item.lockVersion);
+      } else {
+        await updateIpdProject({
+          projectId: item.id,
+          expectedLockVersion: item.lockVersion,
+          plannedReleaseDate: date,
+        });
+      }
       onSaved();
     } catch (err) {
       setError(errorText(err, '排期保存失败'));
@@ -79,9 +96,9 @@ export function ProjectSheet({ snapshot, projectId, tab, nodeKey, apiClient, onC
           <TabsContent value="overview">
             <p>负责人 {x.owner || '待分配'} · 开始日期 {x.start || '待排期'}</p>
           {!x.rel ? (
-            native && onScheduled && x.lockVersion
-              ? <ReleaseSchedule key={x.id} item={x} onSaved={onScheduled} />
-              : <p>{native ? '尚未排期，请联系项目基线管理员。' : '外部同步项目只读，请在飞书原单编辑发布评审日期。'}</p>
+            onScheduled && x.lockVersion
+              ? <ReleaseSchedule key={x.id} item={x} native={native} onSaved={onScheduled} />
+              : <p>尚未排期，请联系项目基线管理员。</p>
           ) : x.od > 0 ? (
             <div className="cs-alert cs-alert--danger">
               计划发布日为 <strong>{x.rel}</strong>，截至今日已超期 <strong>{x.od} 天</strong>

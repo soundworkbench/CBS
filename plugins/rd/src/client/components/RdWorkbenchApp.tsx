@@ -10,11 +10,9 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import { useAPIClient, useCurrentUserContext } from '@nocobase/client';
 import type { PlanningLine, PlanningProduct, RdProject } from '../../shared/types';
 import { AccessControlProvider, useWorkbenchCapabilities } from '../access-control/AccessControlContext';
-import { GTM_WRITE_ROLES } from '../../shared/gtm';
 import type { GrowthHubTab } from '../gtm/GtmHubView';
 import type { ProjectDetailTabAlias } from './projectDetailModel';
 import { injectAllWorkbenchApiClients } from '../api/injectAllApiClients';
-import { useNocoBaseIpdAuth } from '../ipd/useNocoBaseIpdAuth';
 import type { PlanningProductOption } from '../ipd/index';
 import {
   buildPackages,
@@ -146,7 +144,6 @@ function RdWorkbenchView({
     injectedApiRef.current = apiClient;
     injectAllWorkbenchApiClients(apiClient);
   }
-  useNocoBaseIpdAuth(apiClient);
   useEffect(() => { injectAllWorkbenchApiClients(apiClient); }, [apiClient]);
 
   const currentUser = useWorkbenchCurrentUser(apiClient);
@@ -673,7 +670,7 @@ function RdWorkbenchView({
                     productId={routeQuery.productId ?? null}
                     returnPath={routeQuery.from ?? null}
                     canViewBusinessFinancials={capabilities.canViewBusinessFinancials}
-                    canWrite={GTM_WRITE_ROLES.some((role) => roles.includes(role))}
+                    actorRoles={roles}
                     onBack={routeQuery.from ? () => navigatePath(routeQuery.from!) : undefined}
                     onNavigatePath={navigatePath}
                   />

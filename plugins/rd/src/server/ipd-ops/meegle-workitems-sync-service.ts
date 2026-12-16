@@ -6,6 +6,7 @@ import {
   type MeegleStreamSyncCounts,
   type MeegleWorkItemsSyncResponse,
 } from '../../shared/ipd-ops/wave2a';
+import { parseLocalEditedFields } from '../../shared/local-edit-fields';
 import { IpdOpsServiceError, runInIpdOpsTransaction, toPlain } from './errors';
 import { assertZeroPiiWorkItemPayload } from './pii-check';
 import { assertNoTaskCycle, mapTaskRow } from './tasks-service';
@@ -458,14 +459,17 @@ export async function syncMeegleWorkItemsToDb(
           continue;
         }
 
+        const editedFields = parseLocalEditedFields(existingMeegle?.local_edited_fields);
         const nextExtParentId = item.externalParentWorkItemId ?? null;
         const shouldClearParentInPass1 =
           Boolean(existingMeegle) &&
+          !editedFields.has('parent_task_id') &&
+          !editedFields.has('project_id') &&
           existingMeegle?.parent_task_id !== null &&
           existingMeegle?.parent_task_id !== undefined &&
           (!nextExtParentId || String(existingMeegle?.project_id ?? '') !== item.projectId);
 
-        const values = {
+        const values: Record<string, unknown> = {
           task_code: taskCode,
           project_id: item.projectId,
           phase: item.phase,
@@ -489,6 +493,25 @@ export async function syncMeegleWorkItemsToDb(
           synced_at: syncedAt,
           ...(shouldClearParentInPass1 ? { parent_task_id: null } : {}),
         };
+
+        if (existingMeegle && editedFields.size > 0) {
+          for (const col of editedFields) {
+            if (Object.prototype.hasOwnProperty.call(existingMeegle, col)) {
+              values[col] = existingMeegle[col];
+            }
+          }
+          // If status was locally edited, also preserve actual_end so sync doesn't clobber local completion date
+          if (
+            editedFields.has('status') &&
+            Object.prototype.hasOwnProperty.call(existingMeegle, 'actual_end')
+          ) {
+            values.actual_end = existingMeegle.actual_end;
+          }
+          // Never overwrite local edit tracking metadata during sync
+          delete values.local_edited_fields;
+          delete values.local_edited_at;
+          delete values.local_edited_by;
+        }
 
         let savedRow: Record<string, any>;
         if (existingMeegle) {
@@ -540,6 +563,8 @@ export async function syncMeegleWorkItemsToDb(
 
       // Pass 2: Cross-batch parent-child resolution with stale/cross-project cleanup & cycle prevention
       for (const childRow of candidateLinkRows) {
+        const childEdited = parseLocalEditedFields(childRow.local_edited_fields);
+        if (childEdited.has('parent_task_id')) continue;
         const childId = Number(childRow.id);
         const parentExtId = String(childRow.external_parent_work_item_id ?? '').trim();
         if (!parentExtId) continue;
