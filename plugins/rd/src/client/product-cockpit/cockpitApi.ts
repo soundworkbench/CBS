@@ -10,6 +10,8 @@ import { canceled } from '../api/feedback';
 import { registerTransport } from '../api/injectAllApiClients';
 
 export interface PlanningLineFinancialSnapshot {
+  lineCode?: string;
+  month?: number | null;
   tableId: string;
   recordId: string;
   lineName: string | null;
@@ -27,7 +29,26 @@ export interface BizOverviewNonFinancialSummary {
     authoritativeLinesCount: number;
     authoritativeModelsCount: number;
   };
+  lineSummaries?: Array<{
+    lineCode: string;
+    abbreviation: string;
+    lineName: string;
+    productCount: number;
+    formalCount: number;
+    candidateCount: number;
+    activeProjectCount: number;
+    lifecycleCounts?: {
+      on_sale: number;
+      developing: number;
+      planning: number;
+      eos_eol: number;
+    };
+    hours30d?: number;
+  }>;
   deliveryHealth: {
+    stageDistribution?: Array<{ stage: string; count: number }>;
+    overdueProjects?: number;
+    milestones?: { total: number; completed: number; overdue: number };
     activeProjectsTotal: number;
     explicitlyLinkedProjects: number;
     unlinkedProjects: number;
@@ -35,6 +56,37 @@ export interface BizOverviewNonFinancialSummary {
   qualityHealth: {
     openIpdIssues: number;
     rmaFeedbacksCount: number;
+  };
+  cockpitVisuals?: {
+    ipdFunnel: Array<{ stage: string; count: number; delayedCount: number }>;
+    hoursSummary: {
+      total30d: number;
+      trend: Array<{ label: string; hours: number }>;
+    };
+    deliveryTrend: Array<{ label: string; completedGates: number; openIssues: number }>;
+    topReviews: Array<{
+      id: string;
+      title: string;
+      projectName: string;
+      stage: string;
+      delayDays: number;
+      status: string;
+    }>;
+    topInsights: Array<{
+      id: string;
+      title: string;
+      productLine: string;
+      priority: string;
+      recType: string;
+    }>;
+    topRisks: Array<{
+      id: string;
+      title: string;
+      category: 'risk' | 'cert';
+      level: 'high' | 'medium' | 'low';
+      meta: string;
+    }>;
+    expiringCertsCount: number;
   };
 }
 
