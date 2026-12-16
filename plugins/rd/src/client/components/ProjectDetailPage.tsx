@@ -1594,174 +1594,219 @@ function ProjectEditDrawer({
 
   return (
     <Sheet open={open} onOpenChange={(nextOpen) => { if (!nextOpen) onClose(); }}>
-      <SheetContent side="right" data-project-edit-drawer="true" style={{ width: 'min(480px, 94vw)', overflowY: 'auto' }}>
-        <SheetTitle>编辑项目 · {project.id}</SheetTitle>
-        <SheetDescription>
-          乐观锁版本 v{currentLockVersion}
-          {!isNative && project.localEditedFields?.length
-            ? ` · 已本地保留 ${project.localEditedFields.length} 项字段`
-            : ''}
-        </SheetDescription>
+      <SheetContent
+        side="right"
+        className="rd-pd-node-sheet"
+        data-project-edit-drawer="true"
+        style={{
+          width: 'min(520px, 94vw)',
+          padding: 0,
+          display: 'flex',
+          flexDirection: 'column',
+          overflow: 'hidden',
+          boxSizing: 'border-box',
+        }}
+      >
+        <div
+          data-project-edit-header="true"
+          style={{
+            padding: '20px 48px 16px 24px',
+            borderBottom: '1px solid var(--border)',
+            flexShrink: 0,
+          }}
+        >
+          <SheetTitle>编辑项目 · {project.id}</SheetTitle>
+          <SheetDescription style={{ marginTop: 4 }}>
+            乐观锁版本 v{currentLockVersion}
+            {!isNative && project.localEditedFields?.length
+              ? ` · 已本地保留 ${project.localEditedFields.length} 项字段`
+              : ''}
+          </SheetDescription>
+        </div>
 
-        {!isNative && (
+        <form
+          onSubmit={handleSubmit}
+          style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, overflow: 'hidden' }}
+        >
           <div
-            data-meegle-sync-hint="project"
+            data-project-edit-body="true"
             style={{
-              marginTop: 12,
-              padding: '8px 10px',
-              border: '1px solid var(--border)',
-              borderRadius: 'var(--radius)',
-              background: 'var(--muted)',
-              color: 'var(--muted-foreground)',
-              fontSize: 12,
-              lineHeight: 1.5,
-            }}
-          >
-            来自飞书项目同步：本地修改字段将在后续增量或全量同步时自动保留，不被覆盖。
-          </div>
-        )}
-
-        {errorMsg && (
-          <div
-            role="alert"
-            data-project-edit-error="true"
-            style={{
-              marginTop: 12,
-              padding: '8px 10px',
-              borderRadius: 'var(--radius)',
-              border: '1px solid var(--destructive)',
-              color: 'var(--destructive)',
-              fontSize: 12.5,
+              flex: 1,
+              overflowY: 'auto',
+              padding: '20px 24px',
               display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: 8,
+              flexDirection: 'column',
+              gap: 14,
             }}
           >
-            <span>{errorMsg}</span>
-            {isConflict && (
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                data-action="reload-latest-project"
-                onClick={() => void onReloadLatest()}
+            {!isNative && (
+              <div
+                data-meegle-sync-hint="project"
+                style={{
+                  padding: '8px 10px',
+                  border: '1px solid var(--border)',
+                  borderRadius: 'var(--radius)',
+                  background: 'var(--muted)',
+                  color: 'var(--muted-foreground)',
+                  fontSize: 12,
+                  lineHeight: 1.5,
+                }}
               >
-                刷新最新
-              </Button>
+                来自飞书项目同步：本地修改字段将在后续增量或全量同步时自动保留，不被覆盖。
+              </div>
             )}
-          </div>
-        )}
 
-        <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 12, marginTop: 14 }}>
-          <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-            <span style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>项目名称</span>
-            <Input
-              aria-label="项目名称"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              required
-              minLength={2}
-              maxLength={160}
-            />
-          </label>
+            {errorMsg && (
+              <div
+                role="alert"
+                data-project-edit-error="true"
+                style={{
+                  padding: '8px 10px',
+                  borderRadius: 'var(--radius)',
+                  border: '1px solid var(--destructive)',
+                  color: 'var(--destructive)',
+                  fontSize: 12.5,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 8,
+                }}
+              >
+                <span>{errorMsg}</span>
+                {isConflict && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    data-action="reload-latest-project"
+                    onClick={() => void onReloadLatest()}
+                  >
+                    刷新最新
+                  </Button>
+                )}
+              </div>
+            )}
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
             <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-              <span style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>IPD 阶段</span>
-              <RdSelect
-                aria-label="IPD 阶段"
-                value={stage}
-                onValueChange={setStage}
-                options={PROJECT_STAGE_OPTIONS}
-              />
-            </label>
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-              <span style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>项目状态</span>
-              <RdSelect
-                aria-label="项目状态"
-                value={status}
-                onValueChange={(v) => setStatus(v as 'open' | 'done' | 'archived')}
-                options={PROJECT_STATUS_OPTIONS}
-              />
-            </label>
-          </div>
-
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-              <span style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>产品线</span>
+              <span style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>项目名称</span>
               <Input
-                aria-label="产品线"
-                value={lineName}
-                onChange={(e) => setLineName(e.target.value)}
-                maxLength={80}
+                aria-label="项目名称"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                required
+                minLength={2}
+                maxLength={160}
               />
             </label>
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-              <span style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>PDT 经理 / 负责人</span>
-              <Input
-                aria-label="PDT 经理"
-                value={lpdtRoleCode}
-                onChange={(e) => setLpdtRoleCode(e.target.value)}
-                placeholder="例如：PDT经理"
-                maxLength={80}
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+              <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                <span style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>IPD 阶段</span>
+                <RdSelect
+                  aria-label="IPD 阶段"
+                  value={stage}
+                  onValueChange={setStage}
+                  options={PROJECT_STAGE_OPTIONS}
+                />
+              </label>
+              <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                <span style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>项目状态</span>
+                <RdSelect
+                  aria-label="项目状态"
+                  value={status}
+                  onValueChange={(v) => setStatus(v as 'open' | 'done' | 'archived')}
+                  options={PROJECT_STATUS_OPTIONS}
+                />
+              </label>
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+              <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                <span style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>产品线</span>
+                <Input
+                  aria-label="产品线"
+                  value={lineName}
+                  onChange={(e) => setLineName(e.target.value)}
+                  maxLength={80}
+                />
+              </label>
+              <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                <span style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>PDT 经理 / 负责人</span>
+                <Input
+                  aria-label="PDT 经理"
+                  value={lpdtRoleCode}
+                  onChange={(e) => setLpdtRoleCode(e.target.value)}
+                  placeholder="例如：PDT经理"
+                  maxLength={80}
+                />
+              </label>
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+              <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                <span style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>计划发布日</span>
+                <Input
+                  type="date"
+                  aria-label="计划发布日"
+                  value={plannedReleaseDate}
+                  onChange={(e) => setPlannedReleaseDate(e.target.value)}
+                />
+              </label>
+              <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                <span style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>PVT 试产日</span>
+                <Input
+                  type="date"
+                  aria-label="PVT 试产日"
+                  value={pvtDate}
+                  onChange={(e) => setPvtDate(e.target.value)}
+                />
+              </label>
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+              <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                <span style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>项目等级</span>
+                <RdSelect
+                  aria-label="项目等级"
+                  value={grade}
+                  onValueChange={(v) => setGrade(v as IpdProjectGrade)}
+                  options={PROJECT_GRADE_OPTIONS}
+                />
+              </label>
+              <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                <span style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>规划产品编码</span>
+                <Input
+                  aria-label="规划产品编码"
+                  value={planningProductCode}
+                  onChange={(e) => setPlanningProductCode(e.target.value)}
+                  placeholder="例如：PRD-001"
+                  maxLength={120}
+                />
+              </label>
+            </div>
+
+            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 13 }}>
+              <Checkbox
+                aria-label="公司级重点项目"
+                checked={isKeyProject}
+                onCheckedChange={(checked) => setIsKeyProject(checked === true)}
               />
+              <span>设为公司级重点项目</span>
             </label>
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-              <span style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>计划发布日</span>
-              <Input
-                type="date"
-                aria-label="计划发布日"
-                value={plannedReleaseDate}
-                onChange={(e) => setPlannedReleaseDate(e.target.value)}
-              />
-            </label>
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-              <span style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>PVT 试产日</span>
-              <Input
-                type="date"
-                aria-label="PVT 试产日"
-                value={pvtDate}
-                onChange={(e) => setPvtDate(e.target.value)}
-              />
-            </label>
-          </div>
-
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-              <span style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>项目等级</span>
-              <RdSelect
-                aria-label="项目等级"
-                value={grade}
-                onValueChange={(v) => setGrade(v as IpdProjectGrade)}
-                options={PROJECT_GRADE_OPTIONS}
-              />
-            </label>
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-              <span style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>规划产品编码</span>
-              <Input
-                aria-label="规划产品编码"
-                value={planningProductCode}
-                onChange={(e) => setPlanningProductCode(e.target.value)}
-                placeholder="例如：PRD-001"
-                maxLength={120}
-              />
-            </label>
-          </div>
-
-          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 13 }}>
-            <Checkbox
-              aria-label="公司级重点项目"
-              checked={isKeyProject}
-              onCheckedChange={(checked) => setIsKeyProject(checked === true)}
-            />
-            <span>设为公司级重点项目</span>
-          </label>
-
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 8 }}>
+          <div
+            data-project-edit-footer="true"
+            style={{
+              padding: '16px 24px 20px',
+              borderTop: '1px solid var(--border)',
+              display: 'flex',
+              justifyContent: 'flex-end',
+              gap: 8,
+              flexShrink: 0,
+              background: 'var(--card)',
+            }}
+          >
             <Button type="button" variant="outline" onClick={onClose} disabled={saving}>
               取消
             </Button>

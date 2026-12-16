@@ -214,6 +214,15 @@ describe('Client UI: Editable Feishu-Synced Projects & Tasks', () => {
     const nameInput = await screen.findByLabelText('项目名称');
     expect(screen.getByText(/本地修改字段将在后续增量或全量同步时自动保留/)).toBeTruthy();
 
+    // Verify ProjectEditDrawer header/body/footer have generous 24px horizontal padding (zero flush edges)
+    const drawerHeader = document.querySelector<HTMLElement>('[data-project-edit-header="true"]');
+    const drawerBody = document.querySelector<HTMLElement>('[data-project-edit-body="true"]');
+    const drawerFooter = document.querySelector<HTMLElement>('[data-project-edit-footer="true"]');
+    expect(drawerHeader?.style.paddingLeft).toBe('24px');
+    expect(drawerBody?.style.padding).toBe('20px 24px');
+    expect(drawerFooter?.style.paddingLeft).toBe('24px');
+    expect(drawerFooter?.style.paddingRight).toBe('24px');
+
     fireEvent.change(nameInput, { target: { value: '存量同步整机项目（已修订）' } });
     fireEvent.click(screen.getByRole('button', { name: '保存变更' }));
 
