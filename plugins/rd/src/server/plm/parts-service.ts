@@ -288,12 +288,14 @@ export async function getPartDetail(
   options: GetWhereUsedOptions = {},
 ): Promise<PlmPartDetailResponse> {
   const cleanSap = sap.trim();
-  const partsMap = await loadPartsBySapCodes(db, [cleanSap]);
+  const [partsMap, whereUsed] = await Promise.all([
+    loadPartsBySapCodes(db, [cleanSap]),
+    getWhereUsed(db, cleanSap, options),
+  ]);
   const part = partsMap.get(cleanSap);
   if (!part) {
     throw new PlmServiceError('PART_NOT_FOUND', 404, `未找到 SAP 料号：${cleanSap}`);
   }
-  const whereUsed = await getWhereUsed(db, cleanSap, options);
   return { part, whereUsed };
 }
 

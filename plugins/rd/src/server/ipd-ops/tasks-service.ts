@@ -267,12 +267,19 @@ export function buildWbsTaskTree(tasks: IpdTaskRecord[]): IpdTaskTreeNode[] {
     }
   }
 
-  const buildNode = (task: IpdTaskRecord, depth: number, ancestry: Set<number>): IpdTaskTreeNode => {
-    const nextAncestry = new Set(ancestry);
-    nextAncestry.add(task.id);
-    const children = (childrenMap.get(task.id) ?? [])
-      .filter((c) => !nextAncestry.has(c.id))
-      .map((c) => buildNode(c, depth + 1, nextAncestry));
+  const ancestry = new Set<number>();
+  const buildNode = (task: IpdTaskRecord, depth: number): IpdTaskTreeNode => {
+    ancestry.add(task.id);
+    const rawKids = childrenMap.get(task.id);
+    const children: IpdTaskTreeNode[] = [];
+    if (rawKids) {
+      for (const c of rawKids) {
+        if (!ancestry.has(c.id)) {
+          children.push(buildNode(c, depth + 1));
+        }
+      }
+    }
+    ancestry.delete(task.id);
 
     return {
       ...task,
@@ -282,7 +289,7 @@ export function buildWbsTaskTree(tasks: IpdTaskRecord[]): IpdTaskTreeNode[] {
     };
   };
 
-  return roots.map((r) => buildNode(r, 0, new Set()));
+  return roots.map((r) => buildNode(r, 0));
 }
 
 function summarizeTasks(tasks: IpdTaskRecord[]): IpdTaskSummary {
@@ -320,10 +327,6 @@ export async function listIpdTasks(
   filter: IpdTaskListFilter = {},
   actor?: WorkbenchActor,
 ): Promise<IpdTaskListResponse> {
-  const col = db.getCollection('rd_ipd_tasks');
-  const rows = col ? await col.model.findAll({ order: [['id', 'ASC']] }) : [];
-  const all = rows.map((r: any) => mapTaskRow(toPlain(r)));
-
   const projectId = (filter.projectId ?? '').trim();
   const phase = (filter.phase ?? '').trim();
   const taskType = (filter.taskType ?? '').trim();
@@ -335,6 +338,27 @@ export async function listIpdTasks(
   const externalItemType = (filter.externalItemType ?? '').trim();
   const mine = filter.mine === true;
   const q = (filter.q ?? '').trim().toLowerCase();
+
+  const col = db.getCollection('rd_ipd_tasks');
+  const where: Record<string, unknown> = {};
+  if (projectId) where.project_id = projectId;
+  if (phase) where.phase = phase;
+  if (taskType && taskType !== 'ALL') where.task_type = taskType;
+  if (priority && priority !== 'ALL') where.priority = priority;
+  if (status && status !== 'ALL') where.status = status;
+  if (assigneeUserId) where.assignee_user_id = assigneeUserId;
+  if (requirementId) where.requirement_id = requirementId;
+  if (externalItemType) where.external_item_type = externalItemType;
+
+  // `raw: true` skips Sequelize model hydration on Postgres (5x+ faster on large WBS tables)
+  const rows = col
+    ? await col.model.findAll({
+        ...(Object.keys(where).length > 0 ? { where } : {}),
+        raw: true,
+        order: [['id', 'ASC']],
+      })
+    : [];
+  const all = rows.map((r: any) => mapTaskRow(toPlain(r)));
 
   const filtered = all.filter((task) => {
     if (projectId && task.projectId !== projectId) return false;
