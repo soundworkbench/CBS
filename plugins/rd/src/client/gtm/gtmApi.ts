@@ -178,13 +178,13 @@ export interface DataGapRegistryListResponse {
 }
 
 export interface GrowthHubApiMethods {
-  getGrowthSummary(options?: { includeFinancials?: boolean }): Promise<GrowthSummaryResponse>;
-  listPostLaunchReviews(filter?: PostLaunchReviewListFilter): Promise<PostLaunchReviewListResponse>;
+  getGrowthSummary(options?: { includeFinancials?: boolean; refresh?: '1' }): Promise<GrowthSummaryResponse>;
+  listPostLaunchReviews(filter?: PostLaunchReviewListFilter & { refresh?: '1' }): Promise<PostLaunchReviewListResponse>;
   createPostLaunchReview(input: PostLaunchReviewCreateInput): Promise<PostLaunchReviewRecord>;
-  listLeadAttributions(filter?: LeadAttributionListFilter): Promise<LeadAttributionListResponse>;
+  listLeadAttributions(filter?: LeadAttributionListFilter & { refresh?: '1' }): Promise<LeadAttributionListResponse>;
   upsertLeadAttribution(input: LeadAttributionUpsertInput): Promise<RdProductLeadAttributionRecord>;
   listCommercialSimulations(
-    filter?: CommercialSimulationListFilter,
+    filter?: CommercialSimulationListFilter & { refresh?: '1' },
   ): Promise<CommercialSimulationListResponse>;
   createCommercialSimulation(
     input: CommercialSimulationCreateInput,
@@ -192,7 +192,7 @@ export interface GrowthHubApiMethods {
   deleteCommercialSimulation(
     id: number,
   ): Promise<{ deleted: true; id: number; dataMode: 'simulation' }>;
-  listPlrGapActions(filter?: PlrGapActionListFilter): Promise<PlrGapActionListResponse>;
+  listPlrGapActions(filter?: PlrGapActionListFilter & { refresh?: '1' }): Promise<PlrGapActionListResponse>;
   convertPlrGapToAction(input: PlrConvertGapToActionInput): Promise<PlrConvertGapToActionResult>;
   reopenPlrGapVerification(
     input: PlrReopenGapVerificationInput,
@@ -200,11 +200,12 @@ export interface GrowthHubApiMethods {
   listDataGapRegistry(filter?: {
     domain?: string;
     status?: string;
+    refresh?: '1';
   }): Promise<DataGapRegistryListResponse>;
 }
 
 export interface GtmApiClient extends Partial<GrowthHubApiMethods> {
-  getSummary(): Promise<GtmSummaryResponse>;
+  getSummary(options?: { refresh?: '1' }): Promise<GtmSummaryResponse>;
   listLaunchPlans(filter?: GtmLaunchPlanListFilter): Promise<GtmLaunchPlanListResponse>;
   upsertLaunchPlan(input: GtmLaunchPlanUpsertInput): Promise<GtmLaunchPlanRecord>;
   updateLaunchPlanStatus(input: GtmLaunchPlanStatusUpdateInput): Promise<GtmLaunchPlanRecord>;
@@ -390,7 +391,12 @@ export function createGtmApi(hostClient: APIClientLike | null = activeHostClient
   }
 
   return {
-    getSummary: () => request<GtmSummaryResponse>({ action: 'gtmSummary', method: 'GET' }),
+    getSummary: (options) =>
+      request<GtmSummaryResponse>({
+        action: 'gtmSummary',
+        method: 'GET',
+        params: options?.refresh ? { refresh: '1' } : undefined,
+      }),
     listLaunchPlans: (filter = {}) =>
       request<GtmLaunchPlanListResponse>({
         action: 'gtmLaunchList',
@@ -447,7 +453,13 @@ export function createGtmApi(hostClient: APIClientLike | null = activeHostClient
       request<GrowthSummaryResponse>({
         action: 'growthSummary',
         method: 'GET',
-        params: options.includeFinancials ? { includeFinancials: 'true' } : undefined,
+        params:
+          options.includeFinancials || options.refresh
+            ? {
+                ...(options.includeFinancials ? { includeFinancials: 'true' } : {}),
+                ...(options.refresh ? { refresh: '1' } : {}),
+              }
+            : undefined,
       }),
     listPostLaunchReviews: (filter = {}) =>
       request<PostLaunchReviewListResponse>({

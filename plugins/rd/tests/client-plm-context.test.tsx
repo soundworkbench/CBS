@@ -3,6 +3,7 @@ import { chooseOption } from './rd-select';
 import React from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { clearSwrCache } from '../src/client/api/routeCache';
 import { useWorkbenchRouter } from '../src/client/components/useWorkbenchRouter';
 import { PlmBaselineDiffDrawer } from '../src/client/plm/PlmBaselineDiffDrawer';
 import { PlmView } from '../src/client/plm/PlmView';
@@ -107,7 +108,7 @@ beforeEach(() => {
   });
 });
 
-afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+afterEach(() => { cleanup(); clearSwrCache(); vi.restoreAllMocks(); });
 
 describe('EBOM request ownership', () => {
   it('loads only BOM dependencies and keeps matched branch ancestry across search, tool and redline filters', async () => {
@@ -144,7 +145,8 @@ describe('EBOM request ownership', () => {
     expect(keys()).toEqual(['ASM-A', 'TARGET']);
     expect(container.querySelector('[data-plm-bom-match="true"]')?.textContent).toContain('A.1');
     fireEvent.change(searchInput, { target: { value: '' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Cadence' }));
+    fireEvent.click(container.querySelector<HTMLButtonElement>('[data-plm-cad-filter="true"] button')!);
+    fireEvent.click(screen.getByText('OrCAD'));
     expect(keys()).toEqual(['ASM-A', 'TARGET']);
     expect(screen.queryByRole('button', { name: '全部展开' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /红线/ }));

@@ -1,7 +1,7 @@
 import { errorText } from '../api/feedback';
 import { TabList } from '../ui/TabList';
 import React, { useCallback, useEffect, useState } from 'react';
-import { Activity, FileText, RefreshCw, ShieldAlert } from 'lucide-react';
+import { RefreshCw } from 'lucide-react';
 import type { APIClientLike } from '@nocobase/client';
 import type {
   AllocateDocNoResult,
@@ -40,6 +40,7 @@ export interface DocRmaPilotPanelProps {
   apiClient?: APIClientLike | null;
   api?: DocRmaPilotApiClient;
   initialTab?: DocRmaPilotTabKey;
+  embedded?: boolean;
   onToast?: (msg: string) => void;
 }
 
@@ -94,12 +95,16 @@ export function DocRmaPilotPanel({
   apiClient,
   api: explicitApi,
   initialTab = 'doc_templates',
+  embedded = false,
   onToast,
 }: DocRmaPilotPanelProps) {
   const hookApi = useDocRmaPilotApi(apiClient);
   const api = explicitApi ?? hookApi;
 
   const [activeTab, setActiveTab] = useState<DocRmaPilotTabKey>(initialTab);
+  useEffect(() => {
+    setActiveTab(initialTab);
+  }, [initialTab]);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -287,85 +292,89 @@ export function DocRmaPilotPanel({
       data-testid="doc-rma-pilot-panel"
       style={{ display: 'flex', flexDirection: 'column', gap: 14, color: TEXT_PRIMARY }}
     >
-      <header
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          flexWrap: 'wrap',
-          gap: 10,
-        }}
-      >
-        <div>
-          <h2 style={{ margin: 0, fontSize: 17, fontWeight: 600 }}>
-            受控文档领号 · RMA 质量回流 · 样机试制良率
-          </h2>
-          <p style={{ margin: '3px 0 0', fontSize: 12, color: TEXT_MUTED }}>
-            测试设备受控文档原子编号、售后客诉闭环转研发缺陷与 EVT/DVT/PVT 试制直通率爬坡追踪
-          </p>
-        </div>
+      {!embedded && (
+        <header
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: 10,
+          }}
+        >
+          <div>
+            <h2 style={{ margin: 0, fontSize: 17, fontWeight: 600 }}>
+              受控文档领号 · RMA 质量回流 · 样机试制良率
+            </h2>
+            <p style={{ margin: '3px 0 0', fontSize: 12, color: TEXT_MUTED }}>
+              测试设备受控文档原子编号、售后客诉闭环转研发缺陷与 EVT/DVT/PVT 试制直通率爬坡追踪
+            </p>
+          </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-          <TabList
-            aria-label="文档与质量回流分段视图"
-            style={{
-              display: 'inline-flex',
-              padding: 3,
-              borderRadius: 10,
-              border: BORDER_SUBTLE,
-              backgroundColor: SURFACE_MUTED,
-              gap: 2,
-            }}
-          >
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === 'doc_templates'}
-              data-testid="tab-doc-templates"
-              style={tabButtonStyle(activeTab === 'doc_templates')}
-              onClick={() => setActiveTab('doc_templates')}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <TabList
+              aria-label="文档与质量回流分段视图"
+              className="sw-tabs"
+              data-variant="pill"
+              style={{
+                display: 'inline-flex',
+                padding: 3,
+                borderRadius: 10,
+                border: BORDER_SUBTLE,
+                backgroundColor: SURFACE_MUTED,
+                gap: 2,
+              }}
             >
-              <FileText size={14} />
-              文档领号
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === 'rma_feedback'}
-              data-testid="tab-rma-feedback"
-              style={tabButtonStyle(activeTab === 'rma_feedback')}
-              onClick={() => setActiveTab('rma_feedback')}
-            >
-              <ShieldAlert size={14} />
-              客诉回流
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === 'pilot_batches'}
-              data-testid="tab-pilot-batches"
-              style={tabButtonStyle(activeTab === 'pilot_batches')}
-              onClick={() => setActiveTab('pilot_batches')}
-            >
-              <Activity size={14} />
-              试制良率
-            </button>
-          </TabList>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === 'doc_templates'}
+                data-state={activeTab === 'doc_templates' ? 'active' : 'inactive'}
+                data-testid="tab-doc-templates"
+                style={tabButtonStyle(activeTab === 'doc_templates')}
+                onClick={() => setActiveTab('doc_templates')}
+              >
+                文档领号
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === 'rma_feedback'}
+                data-state={activeTab === 'rma_feedback' ? 'active' : 'inactive'}
+                data-testid="tab-rma-feedback"
+                style={tabButtonStyle(activeTab === 'rma_feedback')}
+                onClick={() => setActiveTab('rma_feedback')}
+              >
+                客诉回流
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === 'pilot_batches'}
+                data-state={activeTab === 'pilot_batches' ? 'active' : 'inactive'}
+                data-testid="tab-pilot-batches"
+                style={tabButtonStyle(activeTab === 'pilot_batches')}
+                onClick={() => setActiveTab('pilot_batches')}
+              >
+                试制良率
+              </button>
+            </TabList>
 
-          <button
-            type="button"
-            style={BTN_SECONDARY_STYLE}
-            onClick={() => {
-              if (activeTab === 'doc_templates') void loadDocs();
-              else if (activeTab === 'rma_feedback') void loadRma();
-              else void loadPilot();
-            }}
-          >
-            <RefreshCw size={13} />
-            刷新
-          </button>
-        </div>
-      </header>
+            <button
+              type="button"
+              style={BTN_SECONDARY_STYLE}
+              onClick={() => {
+                if (activeTab === 'doc_templates') void loadDocs();
+                else if (activeTab === 'rma_feedback') void loadRma();
+                else void loadPilot();
+              }}
+            >
+              <RefreshCw size={13} />
+              刷新
+            </button>
+          </div>
+        </header>
+      )}
 
       {errorBanner && (
         <div

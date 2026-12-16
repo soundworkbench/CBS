@@ -237,38 +237,6 @@ export function PlmPartsMasterTable({
             )}
             {actions}
           </>}
-          summary={<>
-            <span data-plm-parts-total="true">
-              {partsLoading && '检索中…'}共 <strong>{formatCount(totalParts)}</strong> 条物料
-              {totalParts > 0 && ` · 当前第 ${formatCount(pageStart)}–${formatCount(pageEnd)} 条`}
-            </span>
-            <span>SAP 骨干字段只读同步 · PLM 工程主数据支持在线维护与批量富化</span>
-          </>}
-          pagination={
-            <div className="plm-pagination-controls" data-plm-parts-pagination="true">
-              <button
-                type="button"
-                className="cs-btn cs-btn--secondary plm-btn-sm"
-                data-plm-page-prev="true"
-                disabled={currentPage <= 1 || partsLoading}
-                onClick={onPrevPage}
-              >
-                上一页
-              </button>
-              <span className="plm-pagination-page">
-                第 {formatCount(currentPage)} / {formatCount(totalPages)} 页
-              </span>
-              <button
-                type="button"
-                className="cs-btn cs-btn--secondary plm-btn-sm"
-                data-plm-page-next="true"
-                disabled={currentPage >= totalPages || partsLoading}
-                onClick={onNextPage}
-              >
-                下一页
-              </button>
-            </div>
-          }
         />
       </div>
 
@@ -300,6 +268,45 @@ export function PlmPartsMasterTable({
         onSelect={selectPart}
         columns={columns.filter(c => display.visible(c.key))}
       />
+
+      <div
+        className="plm-table-footer"
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'flex-end',
+          gap: 12,
+          padding: '10px 16px',
+          borderTop: '1px solid var(--border)',
+        }}
+      >
+        <div className="plm-pagination-controls" data-plm-parts-pagination="true">
+          <span className="plm-muted" style={{ fontSize: 12 }} data-plm-parts-total="true">
+            {totalParts > 0 ? `第 ${formatCount(pageStart)}–${formatCount(pageEnd)} / ${formatCount(totalParts)} 条` : `共 ${formatCount(totalParts)} 条`}
+          </span>
+          <button
+            type="button"
+            className="cs-btn cs-btn--secondary plm-btn-sm"
+            data-plm-page-prev="true"
+            disabled={currentPage <= 1 || partsLoading}
+            onClick={onPrevPage}
+          >
+            上一页
+          </button>
+          <span className="plm-pagination-page">
+            第 {formatCount(currentPage)} / {formatCount(totalPages)} 页
+          </span>
+          <button
+            type="button"
+            className="cs-btn cs-btn--secondary plm-btn-sm"
+            data-plm-page-next="true"
+            disabled={currentPage >= totalPages || partsLoading}
+            onClick={onNextPage}
+          >
+            下一页
+          </button>
+        </div>
+      </div>
     </>
   );
 }

@@ -1,5 +1,4 @@
-import { Table } from '@soundworkbench/workbench-kit/patterns';
-import { RdSelect } from '../../ui/RdSelect';
+import { Table, WorkbenchFacetedFilter } from '@soundworkbench/workbench-kit/patterns';
 import React from 'react';
 import type { PlmComplianceCert, PlmRequirementRecord } from '../../../shared/plm/index.js';
 import { renderCertExpiryBadge, TEST_RESULT_LABELS } from './qualityShared.js';
@@ -56,19 +55,19 @@ export function CertsAvlTab({
       <div className="plm-bar">
         <div className="plm-bar-left" style={{ gap: 8, flexWrap: 'wrap' }}>
           <strong style={{ fontSize: 13.5 }}>产品与关键件合规认证</strong>
-          <RdSelect
-            className="cs-select"
-            aria-label="按证书状态筛选"
-            value={certStatusFilter}
-            onValueChange={(nextValue) => onCertStatusFilterChange(
-                nextValue as 'ALL' | 'expiring_soon' | 'expired' | 'valid',
-              )}
+          <WorkbenchFacetedFilter
+            title="证书状态"
             options={[
-              { value: 'ALL', label: '全部证书' },
               { value: 'expiring_soon', label: '90 天临期预警' },
               { value: 'expired', label: '已过期' },
               { value: 'valid', label: '有效' },
             ]}
+            value={certStatusFilter === 'ALL' ? [] : [certStatusFilter]}
+            onChange={(next) =>
+              onCertStatusFilterChange(
+                (next[next.length - 1] ?? 'ALL') as 'ALL' | 'expiring_soon' | 'expired' | 'valid',
+              )
+            }
           />
           {certAlertTotal > 0 && (
             <span className="cs-badge cs-badge--warning">

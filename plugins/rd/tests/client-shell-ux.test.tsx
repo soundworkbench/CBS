@@ -3,6 +3,7 @@ import React from 'react';
 import { act } from 'react-dom/test-utils';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { clearSwrCache } from '../src/client/api/routeCache';
 import { WithWorkbenchRole } from './fixtures/workbench-access';
 import { Sidebar } from '../src/client/components/Sidebar';
 import { RD_SHELL_DOMAIN, rdSettingsNavigation } from '../src/shared/shell-domain';
@@ -38,6 +39,7 @@ describe('研发工作台搜索与导航', () => {
     })));
   });
   afterEach(() => {
+    clearSwrCache();
     hostContext.client = null;
     hostContext.userId = '';
     setAccessControlApiClient(null);
@@ -638,7 +640,7 @@ describe('研发工作台搜索与导航', () => {
     };
 
     try {
-      for (const buttonLabel of ['产品', '全部产品'] as const) {
+      for (const buttonLabel of ['全部产品'] as const) {
         window.history.replaceState(null, '', '/rd/biz/overview');
         await act(async () => root.render(<RdWorkbenchApp />));
         await vi.waitFor(() => {

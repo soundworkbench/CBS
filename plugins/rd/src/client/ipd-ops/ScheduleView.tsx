@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { APIClientLike } from '@nocobase/client';
 import {
   Alert,
@@ -24,6 +24,7 @@ import {
   type IpdScheduleWeeklyLoadResponse,
 } from '../../shared/ipd-ops/index';
 import { errorText } from '../api/feedback';
+import { getCached, swrFetch, useSwrScopeKey } from '../api/routeCache';
 import { deferPanel } from '../deferPanel';
 import { useListPage } from '../ui/useListPage';
 import { fetchIpdScheduleWeeklyLoad } from './ipdOpsApi';
@@ -59,31 +60,42 @@ export function ScheduleView({
   onFetchSchedule = fetchIpdScheduleWeeklyLoad,
 }: ScheduleViewProps) {
   useIpdWave2bStyles();
+  const swrScopeKey = useSwrScopeKey();
+  const useDefaultFetcher = onFetchSchedule === fetchIpdScheduleWeeklyLoad;
   const [tab, setTab] = useState<'weekly' | 'baseline'>('weekly');
   const [groupBy, setGroupBy] = useState<'member' | 'team'>('member');
   const [projectFilter, setProjectFilter] = useState<string[]>([]);
   const [loadFilter, setLoadFilter] = useState<string[]>([]);
   const [query, setQuery] = useState('');
-  const [data, setData] = useState<IpdScheduleWeeklyLoadResponse | null>(initialData ?? null);
-  const [loading, setLoading] = useState(!initialData);
+  const cacheKey = `ipd:schedule:${groupBy}:${projectFilter.length === 1 ? projectFilter[0] : 'all'}`;
+  const initialCached = !initialData && useDefaultFetcher
+    ? getCached<IpdScheduleWeeklyLoadResponse>(swrScopeKey, cacheKey)
+    : undefined;
+  const [data, setData] = useState<IpdScheduleWeeklyLoadResponse | null>(initialData ?? initialCached ?? null);
+  const [loading, setLoading] = useState(!initialData && !initialCached);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [selectedCell, setSelectedCell] = useState<{ row: IpdScheduleRow; cell: IpdScheduleWeeklyCell; weekLabel: string } | null>(null);
+  const hasDataRef = useRef(Boolean(initialData || initialCached));
+  hasDataRef.current = Boolean(data);
 
   const loadSchedule = useCallback(async () => {
-    setLoading(true);
+    if (!hasDataRef.current) setLoading(true);
     setErrorMsg(null);
     try {
-      const res = await onFetchSchedule({
+      const filter = {
         groupBy,
         projectId: projectFilter.length === 1 ? projectFilter[0] : undefined,
-      });
+      };
+      const res = useDefaultFetcher
+        ? await swrFetch(swrScopeKey, cacheKey, () => onFetchSchedule(filter))
+        : await onFetchSchedule(filter);
       setData(res);
     } catch (err) {
       setErrorMsg(errorText(err, '加载排期负载失败'));
     } finally {
       setLoading(false);
     }
-  }, [groupBy, onFetchSchedule, projectFilter]);
+  }, [cacheKey, groupBy, onFetchSchedule, projectFilter, swrScopeKey, useDefaultFetcher]);
 
   useEffect(() => {
     if (!initialData && tab === 'weekly') void loadSchedule();

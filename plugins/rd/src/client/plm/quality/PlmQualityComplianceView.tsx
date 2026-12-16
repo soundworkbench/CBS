@@ -51,6 +51,7 @@ export type { PlmQualitySubTab };
 export interface PlmQualityComplianceViewProps {
   subTab: PlmQualitySubTab;
   active?: boolean;
+  hideSubTabs?: boolean;
   defaultMaterial: string;
   initialRequirementNo?: string;
   searchQuery: string;
@@ -65,6 +66,7 @@ export interface PlmQualityComplianceViewProps {
 export function PlmQualityComplianceView({
   subTab,
   active = true,
+  hideSubTabs = false,
   defaultMaterial,
   initialRequirementNo,
   searchQuery,
@@ -396,52 +398,72 @@ export function PlmQualityComplianceView({
 
   return (
     <section className="cs-sheet-panel cs-enter" data-plm-panel="quality">
-      {/* 3-Way Sub-Pill */}
-      <div className="plm-bar plm-bar--subhead">
-        <div className="plm-bar-left">
-          <TabList className="cs-tabs-pill" ref={subPillRef} data-plm-quality-subtab="true">
-            {subThumb.ready && (
-              <i
-                className="cs-tab-pill-thumb"
-                aria-hidden="true"
-                style={{
-                  transform: `translate3d(${subThumb.left}px, 0, 0) scaleX(${subThumb.width / 100})`,
-                }}
-              />
+      {/* Sub-Pill bar (hidden when flattened into parent single-level tabs) */}
+      {!hideSubTabs ? (
+        <div className="plm-bar plm-bar--subhead">
+          <div className="plm-bar-left">
+            <TabList className="cs-tabs-pill" ref={subPillRef} data-plm-quality-subtab="true">
+              {subThumb.ready && (
+                <i
+                  className="cs-tab-pill-thumb"
+                  aria-hidden="true"
+                  style={{
+                    transform: `translate3d(${subThumb.left}px, 0, 0) scaleX(${subThumb.width / 100})`,
+                  }}
+                />
+              )}
+              {QUALITY_SUBTABS.map((t) => (
+                <button
+                  key={t.key}
+                  type="button"
+                  className="cs-tab-pill"
+                  role="tab"
+                  aria-selected={subTab === t.key}
+                  data-plm-subtab={t.key}
+                  data-state={subTab === t.key ? 'active' : 'inactive'}
+                  onClick={() => onChangeSubTab(t.key)}
+                >
+                  {t.label}
+                  {t.key === 'quality' && criticalOpenCount > 0 && (
+                    <span className="plm-facet-cnt plm-facet-cnt--danger">{criticalOpenCount}</span>
+                  )}
+                  {t.key === 'certs' && certAlertTotal > 0 && (
+                    <span className="plm-facet-cnt plm-facet-cnt--warn">{certAlertTotal}</span>
+                  )}
+                </button>
+              ))}
+            </TabList>
+          </div>
+          <div className="plm-bar-right" style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+            {subTab !== 'rma_pilot' && subTab !== 'dfmea_lab' && (
+              <>
+                <button
+                  type="button"
+                  className="cs-btn cs-btn--secondary"
+                  data-plm-quality-bulk-import-btn="true"
+                  onClick={() => setBulkImportOpen(true)}
+                >
+                  批量导入（认证 / AVL）
+                </button>
+                {onSearchChange && (
+                  <input
+                    id="plmQualitySearch"
+                    type="search"
+                    className="plm-inline-search"
+                    placeholder="搜索缺陷单号、需求、认证或二供…"
+                    aria-label="搜索质量与合规记录"
+                    value={searchQuery}
+                    onChange={(e) => onSearchChange(e.target.value)}
+                  />
+                )}
+              </>
             )}
-            {QUALITY_SUBTABS.map((t) => (
-              <button
-                key={t.key}
-                type="button"
-                className="cs-tab-pill"
-                role="tab"
-                aria-selected={subTab === t.key}
-                data-plm-subtab={t.key}
-                data-state={subTab === t.key ? 'active' : 'inactive'}
-                onClick={() => onChangeSubTab(t.key)}
-              >
-                {t.label}
-                {t.key === 'quality' && criticalOpenCount > 0 && (
-                  <span className="plm-facet-cnt plm-facet-cnt--danger">{criticalOpenCount}</span>
-                )}
-                {t.key === 'certs' && certAlertTotal > 0 && (
-                  <span className="plm-facet-cnt plm-facet-cnt--warn">{certAlertTotal}</span>
-                )}
-              </button>
-            ))}
-          </TabList>
+          </div>
         </div>
-        <div className="plm-bar-right" style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-          {subTab !== 'rma_pilot' && subTab !== 'dfmea_lab' && (
-            <>
-              <button
-                type="button"
-                className="cs-btn cs-btn--secondary"
-                data-plm-quality-bulk-import-btn="true"
-                onClick={() => setBulkImportOpen(true)}
-              >
-                批量导入（认证 / AVL）
-              </button>
+      ) : (
+        subTab !== 'rma_pilot' && subTab !== 'dfmea_lab' && (
+          <div className="plm-bar plm-bar--subhead">
+            <div className="plm-bar-left" style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
               {onSearchChange && (
                 <input
                   id="plmQualitySearch"
@@ -453,10 +475,20 @@ export function PlmQualityComplianceView({
                   onChange={(e) => onSearchChange(e.target.value)}
                 />
               )}
-            </>
-          )}
-        </div>
-      </div>
+            </div>
+            <div className="plm-bar-right" style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+              <button
+                type="button"
+                className="cs-btn cs-btn--secondary"
+                data-plm-quality-bulk-import-btn="true"
+                onClick={() => setBulkImportOpen(true)}
+              >
+                批量导入（认证 / AVL）
+              </button>
+            </div>
+          </div>
+        )
+      )}
 
       {subTab === 'quality' && (
         <QualityIssuesTab

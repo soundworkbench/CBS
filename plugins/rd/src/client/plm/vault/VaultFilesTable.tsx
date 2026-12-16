@@ -1,7 +1,6 @@
 import { SingleFacet, useVisibleColumns } from '../../ui/tableFilters';
 import { PlmServerTable } from '../PlmServerTable';
 import { WorkbenchDataTableToolbar, type WorkbenchColumn } from '@soundworkbench/workbench-kit/patterns';
-import { RdSelect } from '../../ui/RdSelect';
 import React from 'react';
 import { is3dViewableFileName } from '../viewer3d/fileTypes';
 import type {
@@ -114,15 +113,11 @@ export function VaultFilesTable({
           value: searchQuery, onChange: event => onSearchChange(event.target.value),
         }}
         filters={<>
-          <RdSelect
-            className="cs-select"
-            aria-label="按文件类别筛选"
+          <SingleFacet<PlmVaultFileCategory>
+            title="文件类别"
             value={catFilter}
-            onValueChange={(nextValue) => onCatFilterChange(nextValue as 'ALL' | PlmVaultFileCategory)}
-            options={[
-              { value: 'ALL', label: '全部类别' },
-              ...VAULT_CATEGORIES.map((c) => ({ value: c, label: VAULT_CATEGORY_LABELS[c] })),
-            ]}
+            onChange={onCatFilterChange}
+            options={VAULT_CATEGORIES.map((c) => ({ value: c, label: VAULT_CATEGORY_LABELS[c] }))}
           />
           <SingleFacet<PlmVaultFileLifecycle> title="受控状态" value={lcFilter} onChange={onLcFilterChange}
             options={[
@@ -132,36 +127,6 @@ export function VaultFilesTable({
             ]} />
         </>}
         actions={<>{display.toggle}{actions}</>}
-        summary={<span data-plm-vault-total-count="true">
-          共 <strong>{formatCount(resolvedTotal)}</strong> 份受控文件
-          {resolvedTotal > 0 && ` · 当前第 ${formatCount(pageStart)}–${formatCount(pageEnd)} 条`}
-        </span>}
-        pagination={
-          <div className="plm-pagination-controls" data-plm-vault-pagination="true">
-            <span>每页 {pageSize} 条</span>
-            <button
-              type="button"
-              className="cs-btn cs-btn--secondary plm-btn-sm"
-              data-plm-vault-page-prev="true"
-              disabled={currentPage <= 1 || loading || !onPrevPage}
-              onClick={onPrevPage}
-            >
-              上一页
-            </button>
-            <span className="plm-pagination-page" data-plm-vault-page-info="true">
-              第 {formatCount(currentPage)} / {formatCount(resolvedTotalPages)} 页
-            </span>
-            <button
-              type="button"
-              className="cs-btn cs-btn--secondary plm-btn-sm"
-              data-plm-vault-page-next="true"
-              disabled={currentPage >= resolvedTotalPages || loading || !onNextPage}
-              onClick={onNextPage}
-            >
-              下一页
-            </button>
-          </div>
-        }
       />
 
       {errorMsg && (
@@ -421,6 +386,47 @@ export function VaultFilesTable({
           );
         }}
       />
+      <div
+        className="plm-table-footer"
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'flex-end',
+          gap: 12,
+          padding: '10px 16px',
+          borderTop: '1px solid var(--border)',
+        }}
+      >
+        <div className="plm-pagination-controls" data-plm-vault-pagination="true">
+          <span className="plm-muted" style={{ fontSize: 12 }} data-plm-vault-total-count="true">
+            {resolvedTotal > 0
+              ? `第 ${formatCount(pageStart)}–${formatCount(pageEnd)} / ${formatCount(resolvedTotal)} 份`
+              : `共 ${formatCount(resolvedTotal)} 份`}
+          </span>
+          <span>每页 {pageSize} 条</span>
+          <button
+            type="button"
+            className="cs-btn cs-btn--secondary plm-btn-sm"
+            data-plm-vault-page-prev="true"
+            disabled={currentPage <= 1 || loading || !onPrevPage}
+            onClick={onPrevPage}
+          >
+            上一页
+          </button>
+          <span className="plm-pagination-page" data-plm-vault-page-info="true">
+            第 {formatCount(currentPage)} / {formatCount(resolvedTotalPages)} 页
+          </span>
+          <button
+            type="button"
+            className="cs-btn cs-btn--secondary plm-btn-sm"
+            data-plm-vault-page-next="true"
+            disabled={currentPage >= resolvedTotalPages || loading || !onNextPage}
+            onClick={onNextPage}
+          >
+            下一页
+          </button>
+        </div>
+      </div>
     </div>
   );
 }

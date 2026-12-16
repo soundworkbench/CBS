@@ -15,7 +15,7 @@ const DfmeaLabPanel = deferPanel(() =>
   import('../dfmea-lab/index').then((m) => m.DfmeaLabPanel),
 );
 
-export type EngPrototypesTabKey = 'pilot' | 'dfmea' | 'lab';
+export type EngPrototypesTabKey = 'pilot' | 'dfmea' | 'lab' | 'rma' | 'docs';
 
 export interface EngPrototypesViewProps {
   apiClient?: APIClientLike | null;
@@ -26,9 +26,11 @@ export interface EngPrototypesViewProps {
 }
 
 const ENG_PROTOTYPES_TABS: Array<{ key: EngPrototypesTabKey; label: string }> = [
-  { key: 'pilot', label: '试产批次与样机' },
+  { key: 'pilot', label: '试制良率' },
   { key: 'dfmea', label: 'DFMEA 失效分析' },
   { key: 'lab', label: '实验室验证' },
+  { key: 'rma', label: '客诉回流' },
+  { key: 'docs', label: '文档领号' },
 ];
 
 export function EngPrototypesView({
@@ -43,7 +45,7 @@ export function EngPrototypesView({
 
   return (
     <section className="rd-eng-page" data-eng-view="prototypes">
-      <WorkbenchPageHeader title="样机与试产验证" />
+      <WorkbenchPageHeader title="样机" />
 
       <div className="rd-eng-tabs-row">
         <WorkbenchTabs<EngPrototypesTabKey>
@@ -54,11 +56,18 @@ export function EngPrototypesView({
         />
       </div>
 
-      {activeTab === 'pilot' && (
-        <div data-eng-prototypes-panel="pilot">
+      {(activeTab === 'pilot' || activeTab === 'rma' || activeTab === 'docs') && (
+        <div data-eng-prototypes-panel={activeTab}>
           <DocRmaPilotPanel
             apiClient={apiClient}
-            initialTab="pilot_batches"
+            embedded
+            initialTab={
+              activeTab === 'rma'
+                ? 'rma_feedback'
+                : activeTab === 'docs'
+                  ? 'doc_templates'
+                  : 'pilot_batches'
+            }
             onToast={onToast}
           />
         </div>
@@ -69,6 +78,7 @@ export function EngPrototypesView({
           <DfmeaLabPanel
             key="dfmea"
             nbApiClient={apiClient}
+            embedded
             defaultSegment="dfmea"
             defaultProductSapCode={defaultProductSapCode}
             projectOptions={projectOptions}
@@ -81,6 +91,7 @@ export function EngPrototypesView({
           <DfmeaLabPanel
             key="lab"
             nbApiClient={apiClient}
+            embedded
             defaultSegment="lab"
             defaultProductSapCode={defaultProductSapCode}
             projectOptions={projectOptions}

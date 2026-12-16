@@ -1,5 +1,5 @@
 import { useViewer } from '../viewer';
-import { pages, defaultBom, bomTree, bomIdentity } from '../api/routeCache';
+import { pages, defaultBom, bomTree, bomIdentity, getCached, invalidateSwr, swrFetch, useSwrScopeKey } from '../api/routeCache';
 import { errorText } from '../api/feedback';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type {
@@ -138,14 +138,20 @@ export function usePlmWorkspaceState({
     () => PLM_EBOM_MODE_OPTIONS.find(({ key }) => key === initialSubTab)?.key ?? 'sap',
   );
   const viewer = useViewer();
+  const swrScopeKey = useSwrScopeKey();
   const warmVault = pages.vault.get(viewer);
   const warmBom = pages.bom.get(viewer);
+  const cachedEcns = getCached<{ items: PlmEcn[] }>(swrScopeKey, 'plm:ecns');
+  const cachedEcrs = getCached<{ items: PlmEcr[] }>(swrScopeKey, 'plm:ecrs');
+  const cachedPkgs = getCached<{ items: PlmReleasePackage[] }>(swrScopeKey, 'plm:packages');
+  const cachedBomOverview = getCached<PlmBomOverviewResponse>(swrScopeKey, 'plm:bom-overview');
+  const initialBomOverview = warmBom ?? cachedBomOverview ?? null;
   const [selected, setBomSelection] = useState<ClientPlmBomSelection>({ productId: initialProductId?.trim() ?? '' });
-  const bomSelection = selected.productId || selected.bomKey ? selected : defaultBom(warmBom) ?? selected;
+  const bomSelection = selected.productId || selected.bomKey ? selected : defaultBom(initialBomOverview ?? undefined) ?? selected;
   const [searchQuery, setSearchQuery] = useState<string>('');
 
   // Domain state
-  const [overview, setOverview] = useState<PlmBomOverviewResponse | null>(null);
+  const [overview, setOverview] = useState<PlmBomOverviewResponse | null>(initialBomOverview);
   const [parts, setParts] = useState<PlmPart[]>([]);
   const [bomLoad, setBomLoad] = useState<BomLoad | null>(null);
   const [bomRetry, setBomRetry] = useState(0);
@@ -160,12 +166,12 @@ export function usePlmWorkspaceState({
   const hasBomTarget = Boolean(productId.trim() || bomKey?.trim());
   const bomLoading = !bomResponse && hasBomTarget && (!currentBom || currentBom.status === 'loading');
   const retryBom = useCallback(() => setBomRetry((attempt) => attempt + 1), []);
-  const [ecns, setEcns] = useState<PlmEcn[]>([]);
-  const [ecrs, setEcrs] = useState<PlmEcr[]>([]);
-  const [vaultFiles, setVaultFiles] = useState<PlmVaultFile[]>([]);
-  const [vaultTotal, setVaultTotal] = useState<number>(0);
+  const [ecns, setEcns] = useState<PlmEcn[]>(cachedEcns?.items ?? []);
+  const [ecrs, setEcrs] = useState<PlmEcr[]>(cachedEcrs?.items ?? []);
+  const [vaultFiles, setVaultFiles] = useState<PlmVaultFile[]>(warmVault?.items ?? warmVault?.files ?? []);
+  const [vaultTotal, setVaultTotal] = useState<number>(warmVault?.totalAll ?? warmVault?.total ?? warmVault?.items?.length ?? 0);
   const [vaultRefreshVersion, setVaultRefreshVersion] = useState<number>(0);
-  const [releasePkgs, setReleasePkgs] = useState<PlmReleasePackage[]>([]);
+  const [releasePkgs, setReleasePkgs] = useState<PlmReleasePackage[]>(cachedPkgs?.items ?? []);
   const [sapJobs, setSapJobs] = useState<PlmSapSyncJob[]>([]);
   const [boundaries, setBoundaries] = useState<PlmSystemBoundaryItem[]>([]);
   const [syncHealth, setSyncHealth] = useState<PlmSyncHealthResponse | null>(null);
@@ -226,18 +232,22 @@ export function usePlmWorkspaceState({
   const loadWorkspaceData = useCallback((key: WorkspaceData, refresh: boolean) => {
     switch (key) {
       case 'bom-overview':
-        return load(key, () => pages.bom.refresh(viewer, fetchPlmBomOverview), (overviewData) => {
+        return load(key, () => (
+          viewer
+            ? pages.bom.refresh(viewer, fetchPlmBomOverview, { force: refresh })
+            : swrFetch(swrScopeKey, 'plm:bom-overview', () => fetchPlmBomOverview(), { forceRefresh: refresh })
+        ), (overviewData) => {
           setOverview(overviewData);
           if (userSelectedBomRef.current) return;
           const selection = defaultBom(overviewData);
           if (selection) setBomSelection((prev) => prev.productId || prev.bomKey ? prev : selection);
         }, refresh);
       case 'ecn':
-        return load(key, fetchPlmEcns, (data) => setEcns(data.items ?? []), refresh);
+        return load(key, () => swrFetch(swrScopeKey, 'plm:ecns', () => fetchPlmEcns(), { forceRefresh: refresh }), (data) => setEcns(data.items ?? []), refresh);
       case 'ecr':
-        return load(key, fetchPlmEcrs, (data) => setEcrs(data.items ?? []), refresh);
+        return load(key, () => swrFetch(swrScopeKey, 'plm:ecrs', () => fetchPlmEcrs(), { forceRefresh: refresh }), (data) => setEcrs(data.items ?? []), refresh);
       case 'vault-files':
-        return load(key, () => pages.vault.refresh(viewer, () => fetchPlmVaultFiles({ page: 1, pageSize: 50 })), (data) => {
+        return load(key, () => pages.vault.refresh(viewer, () => fetchPlmVaultFiles({ page: 1, pageSize: 50 }), { force: refresh }), (data) => {
           const items = data.items ?? data.files ?? [];
           setVaultFiles(items);
           setVaultTotal(data.totalAll ?? data.total ?? items.length);
@@ -246,7 +256,7 @@ export function usePlmWorkspaceState({
       case 'cad-locks':
         return load(key, () => fetchPlmParts({ page: 1, pageSize: 100 }), (data) => setParts(data.items ?? []), refresh);
       case 'packages':
-        return load(key, fetchPlmReleasePkgs, (data) => setReleasePkgs(data.items ?? []), refresh);
+        return load(key, () => swrFetch(swrScopeKey, 'plm:packages', () => fetchPlmReleasePkgs(), { forceRefresh: refresh }), (data) => setReleasePkgs(data.items ?? []), refresh);
       case 'sap-queue':
         return load(key, fetchPlmSapSyncQueue, (data) => {
           setSapJobs(data.jobs ?? []);
@@ -255,7 +265,7 @@ export function usePlmWorkspaceState({
       case 'sync-health':
         return load(key, fetchPlmSyncHealth, setSyncHealth, refresh);
     }
-  }, [load, viewer]);
+  }, [load, swrScopeKey, viewer]);
 
   const pageResources = useMemo<WorkspaceData[]>(() => {
     if (tab === 'bom') return ['bom-overview'];
@@ -273,11 +283,19 @@ export function usePlmWorkspaceState({
   }, [pageResources, loadWorkspaceData]);
 
   const loadAll = useCallback(async () => {
+    invalidateSwr('plm:');
     await Promise.all(pageResources.map((key) => loadWorkspaceData(key, true)));
   }, [pageResources, loadWorkspaceData]);
-  const loadVaultData = useCallback(() => loadWorkspaceData('vault-files', true), [loadWorkspaceData]);
+  const loadVaultData = useCallback(() => {
+    pages.vault.invalidate(viewer);
+    return loadWorkspaceData('vault-files', true);
+  }, [loadWorkspaceData, viewer]);
   const loading = pageResources.some(key => {
-    if (key === 'vault-files' && warmVault || key === 'bom-overview' && warmBom) return false;
+    if (key === 'vault-files' && warmVault) return false;
+    if (key === 'bom-overview' && initialBomOverview) return false;
+    if (key === 'ecn' && cachedEcns) return false;
+    if (key === 'ecr' && cachedEcrs) return false;
+    if (key === 'packages' && cachedPkgs) return false;
     return !states[key] || states[key]?.status === 'loading';
   });
   const error = pageResources.map((key) => states[key]).find((state) => state?.status === 'error');

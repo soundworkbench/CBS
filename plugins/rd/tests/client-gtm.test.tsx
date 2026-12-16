@@ -6,6 +6,7 @@ import React from 'react';
 import { act } from 'react-dom/test-utils';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { clearSwrCache } from '../src/client/api/routeCache';
 import {
   createDefaultAppealsScores,
   createDefaultReadinessChecklist,
@@ -35,6 +36,7 @@ afterEach(() => {
     root.unmount();
   });
   container.remove();
+  clearSwrCache();
   vi.restoreAllMocks();
 });
 
@@ -320,7 +322,7 @@ describe('GTM Hub Client — GtmHubView & 4 Sub-Panels (JSDOM)', () => {
     await act(async () => {
       root.render(<GtmHubView api={api} activeSubTab="gtm-launch" />);
     });
-    expect(container.textContent).toContain('GTM 商业化与上市协同中心');
+    expect(container.querySelector('.sw-page-header h1')?.textContent).toBe('增长');
     expect(container.querySelectorAll('.sw-page-header h1')).toHaveLength(1);
     const filters = container.querySelectorAll<HTMLElement>('.sw-table-toolbar [role="combobox"]');
     expect(filters).toHaveLength(2);

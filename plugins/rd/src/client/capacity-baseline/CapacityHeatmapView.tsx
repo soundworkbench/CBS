@@ -238,7 +238,7 @@ export const CapacityHeatmapView: React.FC<CapacityHeatmapViewProps> = ({
                           borderRadius: 8,
                           border: cell.budgetConfigured
                             ? `1px solid ${isSelected ? CB_TOKENS.brand : palette.border}`
-                            : `1px dashed ${isSelected ? CB_TOKENS.brand : CB_TOKENS.borderStrong}`,
+                            : `1px solid ${isSelected ? CB_TOKENS.brand : CB_TOKENS.borderStrong}`,
                           background: cell.budgetConfigured ? palette.bg : CB_TOKENS.surfaceMuted,
                           color: cell.budgetConfigured ? palette.text : CB_TOKENS.textSecondary,
                           cursor: 'pointer',

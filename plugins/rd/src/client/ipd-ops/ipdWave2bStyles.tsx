@@ -7,7 +7,12 @@ const IPD_WAVE2B_CSS = `
   display: flex;
   flex-direction: column;
   gap: 14px;
+  padding: 20px 24px 28px;
+  box-sizing: border-box;
   min-width: 0;
+}
+.sw-rd-root .rd-pd-subview-pad .rd-ipd-page {
+  padding: 0;
 }
 .sw-rd-root .rd-seg-row {
   display: flex;

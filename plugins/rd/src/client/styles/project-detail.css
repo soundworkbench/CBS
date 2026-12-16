@@ -391,6 +391,11 @@
   padding: 20px 24px;
 }
 
+.sw-rd-root .rd-pd-subview-pad .rd-ipd-page,
+.sw-rd-root .rd-pd-subview-pad .rd-eng-page {
+  padding: 0;
+}
+
 /* Dual-Column Cockpit (Left Pure Card, Right Subtle Muted, 1px Left Border) */
 .sw-rd-root .rd-pd-cockpit {
   display: grid;
@@ -960,7 +965,7 @@
 .sw-rd-root .rd-pd-empty {
   padding: 28px 16px;
   text-align: center;
-  border: 1px dashed var(--border);
+  border: 1px solid var(--border);
   border-radius: var(--radius);
   color: var(--muted-foreground);
   font-size: 13px;

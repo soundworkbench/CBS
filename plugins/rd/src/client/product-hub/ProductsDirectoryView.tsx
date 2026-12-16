@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { APIClientLike } from '@nocobase/client';
 import {
   Button,
@@ -13,6 +13,7 @@ import {
   WorkbenchError,
   WorkbenchFacetedFilter,
   WorkbenchLoading,
+  WorkbenchPageHeader,
   type WorkbenchColumn,
 } from '@soundworkbench/workbench-kit/patterns';
 import {
@@ -34,6 +35,7 @@ import {
 } from '../../shared/product-workbench/types';
 import { useWorkbenchCapabilities } from '../access-control/AccessControlContext';
 import { errorText } from '../api/feedback';
+import { getCached, invalidateSwr, swrFetch, useSwrScopeKey } from '../api/routeCache';
 import { Overlay } from '../ui/Overlay';
 import { RdSelect } from '../ui/RdSelect';
 import {
@@ -122,14 +124,24 @@ export const ProductsDirectoryView: React.FC<ProductsDirectoryViewProps> = ({
 }) => {
   useProductHubStyles();
   const api = useProductHubApi(apiClient);
+  const swrScopeKey = useSwrScopeKey();
   const { capabilities } = useWorkbenchCapabilities();
   const canWrite = canWriteProp ?? capabilities.canWriteWorkbench;
 
+  const cachedCatalog = getCached<ProductCatalogListResponse>(swrScopeKey, 'product:catalog');
+  const cachedVersions = getCached<{ items: RdProductVersionRecord[]; total: number }>(
+    swrScopeKey,
+    'product:versions',
+  );
+
   const [viewMode, setViewMode] = useState<ProductsDirectoryViewMode>(initialViewMode);
-  const [catalog, setCatalog] = useState<ProductCatalogListResponse | null>(null);
-  const [versions, setVersions] = useState<RdProductVersionRecord[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [catalog, setCatalog] = useState<ProductCatalogListResponse | null>(() => cachedCatalog ?? null);
+  const [versions, setVersions] = useState<RdProductVersionRecord[]>(() => cachedVersions?.items ?? []);
+  const [loading, setLoading] = useState(!cachedCatalog);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const hasCatalogRef = useRef(Boolean(cachedCatalog));
+  hasCatalogRef.current = Boolean(catalog);
 
   const [query, setQuery] = useState('');
   const [selectedLines, setSelectedLines] = useState<string[]>([]);
@@ -156,13 +168,25 @@ export const ProductsDirectoryView: React.FC<ProductsDirectoryViewProps> = ({
   const [promoteBusy, setPromoteBusy] = useState(false);
   const [promoteError, setPromoteError] = useState<string | null>(null);
 
-  const loadData = useCallback(async () => {
-    setLoading(true);
+  const loadData = useCallback(async (forceRefresh = false) => {
+    if (forceRefresh) setRefreshing(true);
+    else if (!hasCatalogRef.current) setLoading(true);
     setError(null);
     try {
       const [catRes, verRes] = await Promise.all([
-        api.listProductCatalog(),
-        api.listProductVersions().catch(() => ({ items: [], total: 0 })),
+        swrFetch(
+          swrScopeKey,
+          'product:catalog',
+          ({ forceRefresh: force }) => api.listProductCatalog(force ? { refresh: '1' } : undefined),
+          { forceRefresh },
+        ),
+        swrFetch(
+          swrScopeKey,
+          'product:versions',
+          ({ forceRefresh: force }) =>
+            api.listProductVersions(force ? { refresh: '1' } : undefined).catch(() => ({ items: [], total: 0 })),
+          { forceRefresh },
+        ),
       ]);
       setCatalog(catRes);
       setVersions(verRes.items ?? []);
@@ -170,11 +194,12 @@ export const ProductsDirectoryView: React.FC<ProductsDirectoryViewProps> = ({
       setError(errorText(err, '无法加载产品目录数据'));
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
-  }, [api]);
+  }, [api, swrScopeKey]);
 
   useEffect(() => {
-    void loadData();
+    void loadData(false);
   }, [loadData]);
 
   const versionTrackStats = useMemo(() => {
@@ -345,8 +370,10 @@ export const ProductsDirectoryView: React.FC<ProductsDirectoryViewProps> = ({
       setCreateCode('');
       setCreateName('');
       setCreateSapCode('');
+      invalidateSwr('product:');
+      invalidateSwr('biz:');
       onToast?.(`已创建候选产品 ${createName.trim()}`);
-      await loadData();
+      await loadData(true);
     } catch (err) {
       setCreateError(errorText(err, '创建候选产品失败'));
     } finally {
@@ -377,8 +404,10 @@ export const ProductsDirectoryView: React.FC<ProductsDirectoryViewProps> = ({
         lifecycle_stage: promoteStage,
       });
       setPromoteTarget(null);
+      invalidateSwr('product:');
+      invalidateSwr('biz:');
       onToast?.(`产品 ${promoteTarget.display_name} 已转正为正式产品`);
-      await loadData();
+      await loadData(true);
     } catch (err) {
       setPromoteError(errorText(err, '候选产品转正失败'));
     } finally {
@@ -525,47 +554,35 @@ export const ProductsDirectoryView: React.FC<ProductsDirectoryViewProps> = ({
 
   return (
     <section className="rd-ph" data-product-hub-directory="true">
-      <div className="rd-ph-page-head">
-        <div className="rd-ph-page-title-block">
-          <div className="rd-ph-page-title-row">
-            <h1 className="rd-ph-page-title">产品</h1>
-            <StatusPill tone="ok">正式 {summaryCounts.formal}</StatusPill>
-            <StatusPill tone="warn">候选 {summaryCounts.candidate}</StatusPill>
-            {summaryCounts.unlinkedCount > 0 && (
-              <StatusPill tone="warn">
-                {summaryCounts.unlinkedCount} 个项目未显式绑定
-              </StatusPill>
-            )}
-          </div>
-          <p className="rd-ph-page-sub">
-            复用本体与规划权威产品树，统一承接候选/正式产品身份、在售与在研版本、显式项目关联、质量健康与退市治理。
-          </p>
-        </div>
-        <div className="rd-ph-page-actions">
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => void loadData()}
-            disabled={loading}
-          >
-            <RefreshCw size={13} aria-hidden="true" />
-            <span>刷新</span>
-          </Button>
-          {canWrite && (
+      <WorkbenchPageHeader
+        title="产品"
+        actions={
+          <div className="rd-ph-page-actions">
             <Button
               size="sm"
-              data-create-candidate-product="true"
-              onClick={() => {
-                setCreateError(null);
-                setCreateOpen(true);
-              }}
+              variant="outline"
+              onClick={() => void loadData(true)}
+              disabled={loading || refreshing}
             >
-              <Plus size={14} aria-hidden="true" />
-              <span>新建候选产品</span>
+              <RefreshCw size={13} aria-hidden="true" />
+              <span>刷新</span>
             </Button>
-          )}
-        </div>
-      </div>
+            {canWrite && (
+              <Button
+                size="sm"
+                data-create-candidate-product="true"
+                onClick={() => {
+                  setCreateError(null);
+                  setCreateOpen(true);
+                }}
+              >
+                <Plus size={14} aria-hidden="true" />
+                <span>新建候选产品</span>
+              </Button>
+            )}
+          </div>
+        }
+      />
 
       <Tabs
         value={viewMode}

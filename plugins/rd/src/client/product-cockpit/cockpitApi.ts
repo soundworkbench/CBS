@@ -153,13 +153,15 @@ async function getAction<T>(action: string, params?: Record<string, unknown>): P
   return unwrap<T>(raw);
 }
 
-export const fetchBizOverviewSummary = () => getAction<BizOverviewSummaryResponse>('bizOverviewSummary');
-export const fetchDataGapRegistry = (filter?: DataGapListFilter) =>
+export const fetchBizOverviewSummary = (opts?: { refresh?: '1' }) =>
+  getAction<BizOverviewSummaryResponse>('bizOverviewSummary', opts?.refresh ? { refresh: '1' } : undefined);
+export const fetchDataGapRegistry = (filter?: DataGapListFilter & { refresh?: '1' }) =>
   getAction<DataGapRegistryListResponse>('dataGapRegistryList', filter as Record<string, unknown>);
 export const fetchProductCatalogForCockpit = (filter?: {
   planning_line_code?: string;
   lifecycle_kind?: string;
   q?: string;
+  refresh?: '1';
 }) => getAction<ProductCatalogListResponse>('productCatalogList', filter);
 
 registerTransport(setProductCockpitApiClient);

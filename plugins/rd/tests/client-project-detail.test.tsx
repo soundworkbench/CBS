@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { clearSwrCache } from '../src/client/api/routeCache';
 import { readInitialRoute, useWorkbenchRouter } from '../src/client/components/useWorkbenchRouter';
 import { ProjectDetailPage } from '../src/client/components/ProjectDetailPage';
 import { DEFAULT_PROJECTS_LIST_FILTERS, ProjectsView, type ProjectsListFilterState } from '../src/client/components/ProjectsView';
@@ -375,6 +376,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  clearSwrCache();
   injectAllWorkbenchApiClients(null);
   window.history.replaceState(null, '', '/');
   setIpdApiClient(null);

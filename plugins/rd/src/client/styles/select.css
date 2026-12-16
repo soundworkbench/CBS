@@ -95,7 +95,16 @@
   font-weight: 600;
   color: var(--foreground);
 }
-.sw-rd-root .sw-page-actions { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+.sw-rd-root .sw-page-actions { display: flex; flex-wrap: nowrap; gap: .5rem; align-items: center; flex-shrink: 0; }
+.sw-rd-root :is(.sw-page-actions, .rd-project-tools, .rd-seg-row) [data-slot="select-trigger"] {
+  width: auto;
+  white-space: nowrap;
+  border-style: solid;
+}
+.sw-rd-root .sw-page-actions button { white-space: nowrap; flex-shrink: 0; }
+@media (max-width: 760px) {
+  .sw-rd-root .sw-page-actions { flex-wrap: wrap; }
+}
 .sw-rd-root .rd-overview-loading { display: grid; gap: 1rem; }
 .sw-rd-root .rd-overview-loading > [data-slot], .sw-rd-root [data-rd-panel-loading] {
   min-height: 3rem;

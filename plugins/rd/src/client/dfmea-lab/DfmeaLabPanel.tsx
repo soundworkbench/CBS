@@ -37,6 +37,7 @@ export interface DfmeaLabPanelProps {
   projectOptions?: DfmeaProjectOption[];
   defaultSegment?: DfmeaLabSegment;
   defaultProductSapCode?: string;
+  embedded?: boolean;
 }
 
 const EMPTY_DFMEA_SUMMARY: DfmeaListSummary = {
@@ -63,6 +64,7 @@ export const DfmeaLabPanel: React.FC<DfmeaLabPanelProps> = ({
   projectOptions: propProjectOptions,
   defaultSegment = 'dfmea',
   defaultProductSapCode,
+  embedded = false,
 }) => {
   const hookApi = useDfmeaLabApi(nbApiClient);
   const api = apiClient ?? hookApi;
@@ -241,69 +243,71 @@ export const DfmeaLabPanel: React.FC<DfmeaLabPanelProps> = ({
         color: TEXT_PRIMARY,
       }}
     >
-      {/* Header + 2-Segment Switcher */}
-      <div
-        style={{
-          ...CARD_STYLE,
-          flexDirection: 'row',
-          flexWrap: 'wrap',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          padding: '12px 16px',
-        }}
-      >
-        <div>
-          <h2 style={{ margin: 0, fontSize: 16, fontWeight: 700, color: TEXT_PRIMARY }}>
-            DFMEA 风险措施库与型式试验指标库
-          </h2>
-          <div style={{ fontSize: 12, color: TEXT_MUTED, marginTop: 2 }}>
-            硬件研发工程质量核心资产 · 初始/残余 RPN 闭环与测量/EMC/防爆/IP 结构化试验余量追踪
-          </div>
-        </div>
-
-        <TabList
-          aria-label="质量资产视图切换"
+      {/* Header + 2-Segment Switcher (hidden when embedded under single-level parent tabs) */}
+      {!embedded && (
+        <div
           style={{
-            display: 'inline-flex',
-            padding: 3,
-            borderRadius: 10,
-            border: BORDER_SUBTLE,
-            backgroundColor: SURFACE_MUTED,
-            gap: 4,
+            ...CARD_STYLE,
+            flexDirection: 'row',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            padding: '12px 16px',
           }}
         >
-          <button
-            type="button"
-            role="tab"
-            aria-selected={segment === 'dfmea'}
-            data-testid="segment-tab-dfmea"
-            onClick={() => setSegment('dfmea')}
+          <div>
+            <h2 style={{ margin: 0, fontSize: 16, fontWeight: 700, color: TEXT_PRIMARY }}>
+              DFMEA 风险措施库与型式试验指标库
+            </h2>
+            <div style={{ fontSize: 12, color: TEXT_MUTED, marginTop: 2 }}>
+              硬件研发工程质量核心资产 · 初始/残余 RPN 闭环与测量/EMC/防爆/IP 结构化试验余量追踪
+            </div>
+          </div>
+
+          <TabList
+            aria-label="质量资产视图切换"
             style={{
-              ...BTN_SECONDARY_STYLE,
-              border: 'none',
-              backgroundColor: segment === 'dfmea' ? TEXT_PRIMARY : 'transparent',
-              color: segment === 'dfmea' ? 'var(--primary-foreground)' : TEXT_SECONDARY,
+              display: 'inline-flex',
+              padding: 3,
+              borderRadius: 10,
+              border: BORDER_SUBTLE,
+              backgroundColor: SURFACE_MUTED,
+              gap: 4,
             }}
           >
-            风险库 <span>({dfmeaSummary.total})</span>
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={segment === 'lab'}
-            data-testid="segment-tab-lab"
-            onClick={() => setSegment('lab')}
-            style={{
-              ...BTN_SECONDARY_STYLE,
-              border: 'none',
-              backgroundColor: segment === 'lab' ? TEXT_PRIMARY : 'transparent',
-              color: segment === 'lab' ? 'var(--primary-foreground)' : TEXT_SECONDARY,
-            }}
-          >
-            试验指标 <span>({labTotal})</span>
-          </button>
-        </TabList>
-      </div>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={segment === 'dfmea'}
+              data-testid="segment-tab-dfmea"
+              onClick={() => setSegment('dfmea')}
+              style={{
+                ...BTN_SECONDARY_STYLE,
+                border: 'none',
+                backgroundColor: segment === 'dfmea' ? TEXT_PRIMARY : 'transparent',
+                color: segment === 'dfmea' ? 'var(--primary-foreground)' : TEXT_SECONDARY,
+              }}
+            >
+              风险库 <span>({dfmeaSummary.total})</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={segment === 'lab'}
+              data-testid="segment-tab-lab"
+              onClick={() => setSegment('lab')}
+              style={{
+                ...BTN_SECONDARY_STYLE,
+                border: 'none',
+                backgroundColor: segment === 'lab' ? TEXT_PRIMARY : 'transparent',
+                color: segment === 'lab' ? 'var(--primary-foreground)' : TEXT_SECONDARY,
+              }}
+            >
+              试验指标 <span>({labTotal})</span>
+            </button>
+          </TabList>
+        </div>
+      )}
 
       {/* Compact KPI Strip */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 10 }}>

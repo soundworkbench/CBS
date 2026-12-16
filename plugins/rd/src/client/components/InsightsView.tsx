@@ -1,5 +1,5 @@
 import { useViewer } from '../viewer';
-import { pages } from '../api/routeCache';
+import { getCached, invalidateSwr, pages, swrFetch, useSwrScopeKey } from '../api/routeCache';
 import {
   Alert, Badge, Button, WorkbenchDataTable, WorkbenchDataTableToolbar, WorkbenchStatCard, WorkbenchStatGrid,
 } from '@soundworkbench/workbench-kit/patterns';
@@ -85,11 +85,13 @@ export function InsightsView({
   onOpenCommandPalette,
 }: InsightsViewProps) {
   const { capabilities, roles } = useWorkbenchCapabilities();
+  const swrScopeKey = useSwrScopeKey();
   const canWrite = capabilities.canWriteWorkbench;
   const [subTab, setSubTab] = useState<InsightsSubTab>(initialSubTab);
   const viewer = useViewer();
-  const [data, setData] = useState<InsightsListResponse | null>(() => pages.insights.get(viewer) ?? null);
-  const [loading, setLoading] = useState<boolean>(true);
+  const initialCached = pages.insights.get(viewer) ?? getCached<InsightsListResponse>(swrScopeKey, 'insights:list') ?? null;
+  const [data, setData] = useState<InsightsListResponse | null>(() => initialCached);
+  const [loading, setLoading] = useState<boolean>(() => !initialCached);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const [statusFilter, setStatusFilter] = useState<'ACTIVE' | 'ALL' | InsightStatus>('ACTIVE');
@@ -102,11 +104,16 @@ export function InsightsView({
     setSubTab(initialSubTab);
   }, [initialSubTab]);
 
-  const loadIssues = useCallback(async () => {
-    setLoading(true);
+  const loadIssues = useCallback(async (forceRefresh = false) => {
+    if (!data) setLoading(true);
     setErrorMsg(null);
     try {
-      const res = await pages.insights.refresh(viewer, () => fetchInsightsList());
+      const res = await swrFetch(
+        swrScopeKey,
+        'insights:list',
+        () => pages.insights.refresh(viewer, () => fetchInsightsList()),
+        { forceRefresh },
+      );
       setData(res);
       onSummaryChange?.(res.summary);
     } catch (err) {
@@ -114,10 +121,10 @@ export function InsightsView({
     } finally {
       setLoading(false);
     }
-  }, [onSummaryChange, viewer]);
+  }, [onSummaryChange, swrScopeKey, viewer]);
 
   useEffect(() => {
-    void loadIssues();
+    void loadIssues(false);
   }, [loadIssues]);
 
   const filteredIssues = useMemo(() => {
@@ -160,6 +167,7 @@ export function InsightsView({
             }
             onSave={canWrite ? async (input) => {
               const res = await updateInsightIssueApi(input);
+              invalidateSwr('insights:');
               onToast?.(
                 `已更新 ${res.issue.issueCode}（${INSIGHT_STATUS_LABELS[res.issue.status]} · ${res.issue.assigneeName || '未分派'}）`,
               );
@@ -188,6 +196,7 @@ export function InsightsView({
           onCancel={() => onOpenDrawer(null)}
           onCreate={async (input) => {
             const res = await createInsightIssueApi(input);
+            invalidateSwr('insights:');
             onToast?.(`已登记问题 ${res.issue.issueCode}`);
             const refreshed = await fetchInsightsList();
             setData(refreshed);
@@ -234,14 +243,13 @@ export function InsightsView({
             flexWrap: 'wrap',
           }}
         >
-          <TabList className="cs-tabs-pill" aria-label="洞察子视图">
+          <TabList className="sw-tabs" data-variant="pill" aria-label="洞察子视图">
             {(Object.keys(INSIGHTS_SUB_TAB_LABELS) as InsightsSubTab[]).map((tab) => (
               <button
                 key={tab}
                 type="button"
                 role="tab"
                 aria-selected={subTab === tab}
-                className="cs-tab-pill"
                 data-insights-subtab={tab}
                 data-state={subTab === tab ? 'active' : 'inactive'}
                 onClick={() => {

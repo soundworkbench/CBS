@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { APIClientLike } from '@nocobase/client';
 import {
   Button,
@@ -40,6 +40,7 @@ import type {
 } from '../../shared/plm/index';
 import { useWorkbenchCapabilities } from '../access-control/AccessControlContext';
 import { errorText } from '../api/feedback';
+import { getCached, invalidateSwr, swrFetch, useSwrScopeKey } from '../api/routeCache';
 import { RdSelect } from '../ui/RdSelect';
 import {
   DATA_GAP_STATUS_LABELS,
@@ -50,7 +51,9 @@ import {
   useProductHubApi,
   useProductHubStyles,
   VERSION_TRACK_LABELS,
+  type DataGapRegistryListResponse,
   type GrowthSummaryResponse,
+  type ProductCatalogListResponse,
   type ProductDetailResponse,
 } from './productHubApi';
 import {
@@ -138,19 +141,30 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
 }) => {
   useProductHubStyles();
   const api = useProductHubApi(apiClient);
+  const swrScopeKey = useSwrScopeKey();
   const { capabilities } = useWorkbenchCapabilities();
   const canWrite = canWriteProp ?? capabilities.canWriteWorkbench;
   const canViewBusinessFinancials =
     canViewFinancialsProp ?? capabilities.canViewBusinessFinancials;
 
+  const trimmedProductId = String(productId).trim();
+  const detailCacheKey = `product:detail:${trimmedProductId}`;
+  const cachedDetail = getCached<ProductDetailResponse>(swrScopeKey, detailCacheKey);
+  const cachedCatalog = getCached<ProductCatalogListResponse>(swrScopeKey, 'product:catalog');
+  const cachedGaps = getCached<DataGapRegistryListResponse>(swrScopeKey, 'biz:gaps:all');
+
   const [activeTab, setActiveTab] = useState<ProductDetailTabKey>(initialTab);
-  const [detail, setDetail] = useState<ProductDetailResponse | null>(null);
-  const [unlinkedProjects, setUnlinkedProjects] = useState<UnlinkedProjectSummary[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [detail, setDetail] = useState<ProductDetailResponse | null>(() => cachedDetail ?? null);
+  const [unlinkedProjects, setUnlinkedProjects] = useState<UnlinkedProjectSummary[]>(
+    () => cachedCatalog?.unlinkedProjects ?? [],
+  );
+  const [loading, setLoading] = useState(!cachedDetail);
   const [error, setError] = useState<string | null>(null);
+  const hasDetailRef = useRef(Boolean(cachedDetail));
+  hasDetailRef.current = Boolean(detail);
 
   // Overview data gaps
-  const [dataGaps, setDataGaps] = useState<RdDataGapRegistryItem[]>([]);
+  const [dataGaps, setDataGaps] = useState<RdDataGapRegistryItem[]>(() => cachedGaps?.items ?? []);
 
   // Business Case + PLR (strictly gated by canViewBusinessFinancials!)
   const [bcLoading, setBcLoading] = useState(false);
@@ -187,8 +201,8 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
     setActiveTab(initialTab);
   }, [productId, initialTab]);
 
-  const loadDetail = useCallback(async () => {
-    setLoading(true);
+  const loadDetail = useCallback(async (forceRefresh = false) => {
+    if (!hasDetailRef.current) setLoading(true);
     setError(null);
     try {
       const trimmed = String(productId).trim();
@@ -196,28 +210,54 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
         ? { id: Number.parseInt(trimmed, 10) }
         : { product_code: trimmed };
 
+      // Run detail, catalog, and data-gap fetches in parallel (zero sequential waterfall!)
+      const [detailOutcome, catRes, gapsRes] = await Promise.all([
+        swrFetch(
+          swrScopeKey,
+          `product:detail:${trimmed}`,
+          ({ forceRefresh: force }) =>
+            api.getProductDetail({ ...lookup, ...(force ? { refresh: '1' as const } : {}) }),
+          { forceRefresh },
+        )
+          .then((value) => ({ ok: true as const, value }))
+          .catch((err) => ({ ok: false as const, err })),
+        swrFetch(
+          swrScopeKey,
+          'product:catalog',
+          ({ forceRefresh: force }) => api.listProductCatalog(force ? { refresh: '1' } : undefined),
+          { forceRefresh },
+        ).catch(() => null),
+        swrFetch(
+          swrScopeKey,
+          'biz:gaps:all',
+          ({ forceRefresh: force }) => api.listDataGapRegistry(force ? { refresh: '1' } : undefined),
+          { forceRefresh },
+        ).catch(() => null),
+      ]);
+
       let resolvedDetail: ProductDetailResponse | null = null;
-      try {
-        resolvedDetail = await api.getProductDetail(lookup);
-      } catch (primaryErr) {
+      if (detailOutcome.ok) {
+        resolvedDetail = detailOutcome.value;
+      } else {
         // Fallback for read-through ontology/planning product not yet materialized in rd_products
-        const cat = await api.listProductCatalog().catch(() => null);
-        const match = cat?.items.find(
+        const match = catRes?.items.find(
           (item) =>
             (item.id !== null && String(item.id) === trimmed) || item.product_code === trimmed,
         );
-        if (!match) throw primaryErr;
+        if (!match) throw detailOutcome.err;
         resolvedDetail = {
           product: match,
           versions: [],
           projectLinks: [],
           linkedProjects: [],
-          financialsRestricted: cat?.financialsRestricted ?? !canViewBusinessFinancials,
+          financialsRestricted: catRes?.financialsRestricted ?? !canViewBusinessFinancials,
         };
-        setUnlinkedProjects(cat?.unlinkedProjects ?? []);
       }
 
+      hasDetailRef.current = true;
       setDetail(resolvedDetail);
+      if (catRes) setUnlinkedProjects(catRes.unlinkedProjects ?? []);
+      if (gapsRes) setDataGaps(gapsRes.items ?? []);
       if (resolvedDetail.versions.length > 0) {
         setSelectedVersionId((prev) => {
           if (prev && resolvedDetail!.versions.some((v) => String(v.id) === prev)) return prev;
@@ -229,23 +269,21 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
       } else {
         setSelectedVersionId('');
       }
-
-      // Load non-financial catalog unlinkedProjects & data gap status in parallel
-      const [catRes, gapsRes] = await Promise.all([
-        api.listProductCatalog().catch(() => null),
-        api.listDataGapRegistry().catch(() => null),
-      ]);
-      if (catRes) setUnlinkedProjects(catRes.unlinkedProjects ?? []);
-      if (gapsRes) setDataGaps(gapsRes.items ?? []);
     } catch (err) {
       setError(errorText(err, '无法加载产品详情'));
     } finally {
       setLoading(false);
     }
-  }, [api, productId, canViewBusinessFinancials]);
+  }, [api, productId, canViewBusinessFinancials, swrScopeKey]);
+
+  const invalidateAndReload = useCallback(async () => {
+    invalidateSwr('product:');
+    invalidateSwr('biz:');
+    await loadDetail(true);
+  }, [loadDetail]);
 
   useEffect(() => {
-    void loadDetail();
+    void loadDetail(false);
   }, [loadDetail]);
 
   const product: RdProductRecord | null = detail?.product ?? null;
@@ -1023,7 +1061,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
             unlinkedProjects={unlinkedProjects}
             api={api}
             canWrite={canWrite}
-            onRefresh={loadDetail}
+            onRefresh={invalidateAndReload}
             onOpenProject={onOpenProject}
             onToast={onToast}
           />
@@ -1036,7 +1074,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
             versions={versions}
             api={api}
             canWrite={canWrite}
-            onRefresh={loadDetail}
+            onRefresh={invalidateAndReload}
             onInspectVersionBom={(ver) => {
               setSelectedVersionId(String(ver.id));
               setActiveTab('bom');

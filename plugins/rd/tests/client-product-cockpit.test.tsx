@@ -3,6 +3,7 @@ import React from 'react';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { injectAllWorkbenchApiClients } from '../src/client/api/injectAllApiClients';
+import { clearSwrCache } from '../src/client/api/routeCache';
 import {
   BizOverviewView,
   DataGapBanner,
@@ -191,6 +192,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  clearSwrCache();
   setProductCockpitApiClient(null);
   injectAllWorkbenchApiClients(null);
   document.getElementById('swb-rd-product-cockpit-styles')?.remove();
@@ -248,14 +250,11 @@ describe('Track 2B: product-cockpit (BizOverviewView & DataGapPanel)', () => {
       expect(screen.getByTestId('kpi-portfolio-revenue')).toBeTruthy();
     });
 
-    // Pure Chinese page title + canonical /rd/biz/* CTAs
+    // Pure Chinese page title + single primary CTA (数据缺口清单) + 全部产品 drill-down link
     expect(screen.getByRole('heading', { level: 1, name: '总览' })).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: '产品' }));
-    expect(onNavigatePath).toHaveBeenCalledWith('/rd/biz/products');
+    expect(screen.getByTestId('rd-cockpit-open-gaps-btn').textContent).toContain('数据缺口清单');
     fireEvent.click(screen.getByRole('button', { name: '全部产品' }));
     expect(onNavigatePath).toHaveBeenLastCalledWith('/rd/biz/products');
-    fireEvent.click(screen.getByRole('button', { name: '增长' }));
-    expect(onNavigateGrowth).toHaveBeenCalledTimes(1);
 
     // Real DB figures + non-additive pro-device lead attribution kept strictly separate
     expect(within(screen.getByTestId('kpi-portfolio-revenue')).getByText('¥8,842.5 千元')).toBeTruthy();
