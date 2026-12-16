@@ -1,3 +1,4 @@
+import { activeRoute } from './meegle-writeback/enqueue';
 import { consumeEcho, projectObservation } from './meegle-writeback/echo';
 import type { SunsetState } from '../shared/wave4-readiness/sunset';
 import { randomUUID } from 'node:crypto';
@@ -448,6 +449,21 @@ function projectRowToRecord(
   return { project, roadmap, workflow };
 }
 
+// Only release local overrides when the upstream payload actually supplied the derived field.
+function mergeSyncedProject(existing: Record<string, any>, incoming: Record<string, any>,
+  observed: Record<string, any>, writeback: boolean) {
+  const echo = consumeEcho(existing, observed);
+  const edited = parseLocalEditedFields(echo.local_edited_fields ?? existing.local_edited_fields);
+  const count = edited.size;
+  if (writeback) {
+    for (const key of ['stage', 'status', 'planned_release_date', 'pvt_date', 'lpdt_role_code']) {
+      if (observed[key] !== undefined) edited.delete(key);
+    }
+  }
+  const merged = applyProjectLocalEditMerge({ ...existing, local_edited_fields: edited }, incoming);
+  return { ...merged, ...echo, ...(count !== edited.size && { local_edited_fields: [...edited].sort() }) };
+}
+
 function applyProjectLocalEditMerge<T extends Record<string, any>>(
   existing: Record<string, any> | null | undefined,
   incomingRow: T,
@@ -706,8 +722,7 @@ export async function syncMeegleToDb(
       if (existing) {
         const observed = projectObservation(payload.projectPatch, payload.roadmapPatch);
         if (Object.hasOwn(observed, 'lpdt_role_code')) Object.assign(projectRow, { lpdt_role_code: observed.lpdt_role_code });
-        const mergedProjectRow = applyProjectLocalEditMerge(existing, projectRow);
-        Object.assign(mergedProjectRow, consumeEcho(existing, observed));
+        const mergedProjectRow = mergeSyncedProject(existing, projectRow, observed, !!await activeRoute(db, transaction));
         await projModel.update(mergedProjectRow, {
           where: { work_item_id: payload.workItemId },
           ...txOpts,
@@ -761,6 +776,7 @@ export async function syncMeegleToDb(
 
   await db.sequelize.transaction(async (transaction: unknown) => {
     const txOpts = { transaction };
+    const writeback = !!await activeRoute(db, transaction);
     const existingRowsRaw = await projModel.findAll({ ...txOpts, lock: true, order: [['work_item_id', 'ASC']] });
     const existingById = new Map<string, Record<string, any>>();
     for (const r of existingRowsRaw) {
@@ -846,8 +862,7 @@ export async function syncMeegleToDb(
       };
 
       if (existingRow) {
-        const mergedRow = applyProjectLocalEditMerge(existingRow, row);
-        Object.assign(mergedRow, consumeEcho(existingRow, projectObservation(p, rm)));
+        const mergedRow = mergeSyncedProject(existingRow, row, projectObservation(p, rm), writeback);
         await projModel.update(mergedRow, { where: { work_item_id: item.id }, ...txOpts });
       } else {
         await projModel.create({ ...row, lock_version: 1 }, txOpts);

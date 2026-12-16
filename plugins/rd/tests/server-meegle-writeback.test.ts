@@ -24,6 +24,7 @@ function configureRoute() {
   vi.stubEnv('RD_MEEGLE_WRITEBACK_PROJECT_TYPE_KEY', TYPES.project);
   vi.stubEnv('RD_MEEGLE_WRITEBACK_TASK_TYPE_KEY', TYPES.task);
   vi.stubEnv('RD_MEEGLE_WRITEBACK_SUBTASK_TYPE_KEY', TYPES.subtask);
+  vi.stubEnv('RD_MEEGLE_WRITEBACK_SUBTASK_RELATION_KEY', 'demo_link');
 }
 const actor = { userId: '23', role: 'PMO', name: 'test', ownerUserId: 23, roles: ['rd_member'] };
 const project = { id: 'P1', n: 'Initial', tpl: 'Test', st: 'A', fin: 0, ln: 'L', lv: 'L',
@@ -142,7 +143,7 @@ describe('Path A server outbox', () => {
     expect((await invoke('meegleWritebackToggle', 1, { enabled: true, version: 0, reason: 'test' })).status).toBe(200);
     const status = (await invoke('meegleWritebackStatus', 1)).body.data;
     expect(status.effective).toBe(true);
-    expect(status.contractVersion).toBe('2026-12-path-a-v1');
+    expect(status.contractVersion).toBe('2026-12-path-a-v2');
     vi.stubEnv('RD_SYNC_TOKEN', 'synthetic-test');
     const authorized = await invoke('meegleWritebackClaim', undefined, {}, { authorization: 'Bearer synthetic-test' });
     expect(authorized.body.data).toEqual([]);
@@ -280,6 +281,91 @@ describe('Path A server outbox', () => {
       name: 'Newer', local_edited_fields: ['name'], last_pushed_fields_json: {},
     });
     expect((await claimWriteback(db, {}))[0].after_json).toEqual({ name: 'Newer' });
+  });
+
+  it('checks the administrator switch before examining a legacy value', async () => {
+    await pg.query('UPDATE rd_projects SET name=$1', ['x'.repeat(241)]);
+    await edit();
+    expect((await rows('SELECT name FROM rd_projects'))[0].name).toBe('Changed');
+    expect(await jobs()).toEqual([]);
+    await enable();
+    await pg.query('UPDATE rd_projects SET name=$1', ['x'.repeat(241)]);
+    await expect(edit('Second', 2)).rejects.toThrow('INVALID_WRITEBACK_ENVELOPE');
+  });
+
+  it('publishes only the project name and consumes upstream workflow fields when active', async () => {
+    await enable();
+    await updateIpdProject(db, { projectId: 'P1', expectedLockVersion: 1, name: 'Local', stage: 'B',
+      status: 'done', plannedReleaseDate: '2027-03-03', pvtDate: '2027-02-02', lpdtRoleCode: 'local' }, actor);
+    const [job] = await claimWriteback(db, {});
+    expect(job.type_key).toBe(TYPES.project);
+    expect(job.after_json).toEqual({ name: 'Local' });
+    expect(job.before_json).toEqual({ name: 'Initial' });
+    expect(job.changed_fields_json).toEqual(['name']);
+    await syncMeegleToDb(db, full('Upstream'));
+    expect((await rows('SELECT * FROM rd_projects'))[0]).toMatchObject({
+      name: 'Local', stage: 'A', status: 'open', planned_release_date: null,
+    });
+    expect(await jobs()).toHaveLength(1);
+  });
+
+  it('sends a single configured schedule and mapped P3 while keeping local echo values', async () => {
+    vi.stubEnv('RD_MEEGLE_WRITEBACK_TASK_PRIORITY_FIELD_KEY', 'rank');
+    vi.stubEnv('RD_MEEGLE_WRITEBACK_TASK_PRIORITY_P3_KEY', 'demo_low');
+    vi.stubEnv('RD_MEEGLE_WRITEBACK_TASK_SCHEDULE_FIELD_KEY', 'span');
+    await enable();
+    const start = '2027-01-01';
+    const end = '2027-01-15';
+    await syncMeegleWorkItemsToDb(db, { tasks: [{ ...task, plannedStart: start }] });
+    await updateIpdTask(db, 1, { status: 'done', ownerRole: 'test', actualEnd: end, lockVersion: 1 }, actor);
+    expect(await jobs()).toEqual([]);
+    await bulkEditWorkItems(db, { entityType: 'tasks', ids: [1], patch: { priority: 'P3', plannedEnd: end } }, actor);
+    const [job] = await claimWriteback(db, {});
+    expect(job.changed_fields_json).toEqual(['rank', 'span']);
+    expect(job.before_json).toEqual({ rank: 'P1', span: { start_time: start, end_time: null } });
+    expect(job.after_json).toEqual({ rank: 'demo_low', span: { start_time: start, end_time: end } });
+    expect((await claimWriteback(db, receipt(job)))[0].after_json).toEqual(job.after_json);
+    await push(job);
+    const get = async () => (await rows('SELECT * FROM rd_ipd_tasks'))[0];
+    expect((await get()).last_pushed_fields_json).toEqual({ priority: 'P3', planned_start: start, planned_end: end });
+    await syncMeegleWorkItemsToDb(db, { tasks: [{ ...task, priority: 'P3', plannedStart: start, plannedEnd: end }] });
+    expect((await get()).last_pushed_fields_json).toEqual({});
+    vi.stubEnv('RD_MEEGLE_WRITEBACK_TASK_SCHEDULE_FIELD_KEY', undefined);
+    await updateIpdTask(db, 1, { title: 'Changed', plannedStart: null, lockVersion: (await get()).lock_version }, actor);
+    expect((await claimWriteback(db, {}))[0].after_json).toEqual({
+      name: 'Changed', schedule: { start_time: null, end_time: end },
+    });
+  });
+
+  it('uses a separate child option map and single date, and only creates with a relation key', async () => {
+    vi.stubEnv('RD_MEEGLE_WRITEBACK_SUBTASK_PRIORITY_FIELD_KEY', 'child_rank');
+    vi.stubEnv('RD_MEEGLE_WRITEBACK_SUBTASK_PRIORITY_P2_KEY', 'demo_normal');
+    vi.stubEnv('RD_MEEGLE_WRITEBACK_SUBTASK_PLANNED_END_FIELD_KEY', 'due');
+    vi.stubEnv('RD_MEEGLE_WRITEBACK_SUBTASK_RELATION_KEY', undefined);
+    await enable();
+    await syncMeegleWorkItemsToDb(db, { tasks: [task] });
+    const input = { title: 'Child', parentTaskId: 1, projectId: 'P1', priority: 'P2',
+      plannedStart: '2027-01-01', plannedEnd: '2027-01-02' };
+    await createIpdTask(db, input, actor);
+    expect(await jobs()).toEqual([]);
+    vi.stubEnv('RD_MEEGLE_WRITEBACK_SUBTASK_RELATION_KEY', 'demo_child_link');
+    const child = await createIpdTask(db, input, actor);
+    const [job] = await claimWriteback(db, {});
+    expect(job).toMatchObject({ type_key: TYPES.subtask, relation_key: 'demo_child_link', relation_type: 1,
+      parent_external_id: 'T1', operation: 'create_subtask' });
+    expect(job.after_json).toEqual({ name: 'Child', child_rank: 'demo_normal', due: '2027-01-02' });
+    expect(job.before_json).toEqual({});
+    await push(job, 'T2');
+    await expect(updateIpdTask(db, child.id, { priority: 'P3', lockVersion: 2 }, actor))
+      .rejects.toMatchObject({ code: 'INVALID_IPD_TASK_UPDATE' });
+    await updateIpdTask(db, child.id, { plannedStart: null, status: 'done', lockVersion: 2 }, actor);
+    expect(await jobs()).toHaveLength(1);
+    await updateIpdTask(db, child.id, { plannedEnd: null, lockVersion: 3 }, actor);
+    const [update] = await claimWriteback(db, {});
+    expect(update.after_json).toEqual({ due: null });
+    expect(update).not.toHaveProperty('relation_key');
+    await expect(pg.exec("UPDATE rd_meegle_writeback_outbox SET changed_fields_json='[\"planned_start\"]'"))
+      .rejects.toThrow();
   });
 
   it('routes 04 and 12 separately for single, bulk and child create and binds the returned ID', async () => {

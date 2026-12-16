@@ -2,7 +2,7 @@ import { enqueueEdits } from '../meegle-writeback/enqueue';
 import type { Database } from '@nocobase/database';
 import { z } from 'zod';
 import {
-  IPD_TASK_STATUS_LABELS, IpdTaskCreateSchema, IpdTaskUpdateSchema,
+  IPD_TASK_STATUS_LABELS, MEEGLE_TASK_PRIORITIES, IpdTaskCreateSchema, IpdTaskUpdateSchema,
   type IpdTaskListFilter, type IpdTaskListResponse, type IpdTaskPriority, type IpdTaskRecord,
   type IpdTaskRollupHint, type IpdTaskStatus, type IpdTaskSummary, type IpdTaskTreeNode, type IpdTaskType,
 } from '../../shared/ipd-ops/index';
@@ -22,6 +22,7 @@ const IpdTaskCreateServerSchema = IpdTaskCreateSchema.extend({
   assigneeUserId: OptionalTaskIdStrSchema, requirementId: OptionalTaskIdStrSchema,
 }).strict();
 const IpdTaskUpdateServerSchema = IpdTaskUpdateSchema.extend({
+  priority: z.enum(MEEGLE_TASK_PRIORITIES).optional(),
   estimatedHours: OptionalHoursSchema, loggedHours: OptionalHoursSchema,
   assigneeUserId: PartialTaskIdStrSchema, requirementId: PartialTaskIdStrSchema,
 }).strict();
@@ -570,6 +571,9 @@ export async function updateIpdTask(
       );
     }
 
+    if (data.priority === 'P3' && (existing.sourceSystem !== 'meegle' || existing.externalItemType !== '04')) {
+      throw new IpdOpsServiceError('INVALID_IPD_TASK_UPDATE', 400, '此任务类型不支持 P3');
+    }
     const nextProjectId = data.projectId ?? existing.projectId;
     const nextParentId =
       data.parentTaskId !== undefined ? data.parentTaskId : existing.parentTaskId;

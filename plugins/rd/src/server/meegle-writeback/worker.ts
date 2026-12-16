@@ -1,7 +1,7 @@
 import type { Database } from '@nocobase/database';
 import { z } from 'zod';
 import { scanZeroPiiStrict } from '../pii-guard';
-import { fingerprint, identifier, MEEGLE_WRITEBACK_CONTRACT_VERSION, TASK_FIELDS, validateEnvelope, type Row } from './contract';
+import { fingerprint, identifier, MEEGLE_WRITEBACK_CONTRACT_VERSION, dispatchFields, localFields, validateEnvelope, type Row } from './contract';
 import { enabledRoute } from './enqueue';
 
 const table = 'rd_meegle_writeback_outbox';
@@ -94,7 +94,8 @@ const bound = `EXISTS (SELECT 1 FROM rd_projects p WHERE p.work_item_id=o.projec
 
 export async function claimWriteback(db: Database, input: unknown) {
   const request = claim.parse(input);
-  if (!enabledRoute()) return [];
+  const route = enabledRoute();
+  if (!route) return [];
   return db.sequelize.transaction(async tx => {
     const query = queryFor(db, tx);
     if (!(await query(`SELECT id FROM ${config} WHERE id=1 AND enabled FOR SHARE`)).length) return [];
@@ -112,19 +113,19 @@ export async function claimWriteback(db: Database, input: unknown) {
         SELECT o.id FROM ${table} o WHERE o.status IN ('pending','failed') AND o.next_retry_at<=now()
           AND NOT EXISTS (SELECT 1 FROM ${table} prior WHERE prior.entity_type=o.entity_type
             AND prior.local_id=o.local_id AND prior.id<o.id AND prior.status IN ('pending','failed','claimed'))
-          AND ${bound}
+          AND ($2::boolean OR o.operation='update') AND ${bound}
         ORDER BY o.next_retry_at,o.id LIMIT $1 FOR UPDATE SKIP LOCKED)
         UPDATE ${table} o SET status='claimed',claim_token=gen_random_uuid(),permitted_at=NULL,
           lease_until=now()+interval '60 seconds',updated_at=now()
-        FROM due WHERE o.id=due.id RETURNING o.*`, request.limit);
+        FROM due WHERE o.id=due.id RETURNING o.*`, request.limit, !!route.relationKey);
     }
     return jobs.map(job => {
-      validateEnvelope(job);
+      validateEnvelope(job, route);
       return {
         id: job.id, idempotency_key: job.idempotency_key, space_key: job.space_key,
         project_id: job.project_id, entity_type: job.entity_type, meegle_type_key: job.meegle_type_key,
         external_id: job.external_id, parent_external_id: job.parent_external_id, operation: job.operation,
-        changed_fields_json: job.changed_fields_json, before_json: job.before_json, after_json: job.after_json,
+        ...dispatchFields(job, route),
         echo_fingerprint: job.echo_fingerprint, source_channel: job.source_channel, retry_count: job.retry_count,
         claim_token: job.claim_token, lease_until: job.lease_until, permit_ms: 'claimToken' in request ? 500 : 0,
       };
@@ -149,7 +150,7 @@ async function recordPush(query: Query, job: Row, externalId: string) {
   let binding = '';
   if (create) {
     // Persist the returned ID on the original local child. Protect edits made during dispatch.
-    const dirty = TASK_FIELDS.filter(k => Object.hasOwn(job.after_json, k));
+    const dirty = localFields.subtask.filter(k => Object.hasOwn(job.after_json, k));
     binding = `,source_system='meegle',external_item_type='12',external_work_item_id=$4,
       external_parent_work_item_id=$5,local_edited_fields=$6::jsonb,lock_version=lock_version+1`;
     bind.push(externalId, job.parent_external_id, JSON.stringify(dirty));
