@@ -148,7 +148,17 @@ const EXEC_CONNECTED_SUMMARY: BizOverviewSummaryResponse = {
     authoritativeLinesCount: 3,
     authoritativeModelsCount: 11,
   },
+  lineSummaries: [
+    { lineCode: 'L1', abbreviation: 'EL', lineName: '电声', productCount: 2, formalCount: 1, candidateCount: 1, activeProjectCount: 2 },
+    { lineCode: 'L2', abbreviation: 'IM', lineName: '声像', productCount: 1, formalCount: 1, candidateCount: 0, activeProjectCount: 2 },
+    { lineCode: 'L3', abbreviation: 'NO', lineName: '噪声', productCount: 1, formalCount: 0, candidateCount: 1, activeProjectCount: 1 },
+    { lineCode: 'L4', abbreviation: 'DA', lineName: '数采', productCount: 1, formalCount: 1, candidateCount: 0, activeProjectCount: 0 },
+    { lineCode: 'L5', abbreviation: 'SE', lineName: '传感', productCount: 1, formalCount: 1, candidateCount: 0, activeProjectCount: 1 },
+  ],
   deliveryHealth: {
+    stageDistribution: [{ stage: '开发', count: 5 }, { stage: '验证', count: 3 }],
+    milestones: { total: 13, completed: 8, overdue: 2 },
+    overdueProjects: 1,
     activeProjectsTotal: 8,
     explicitlyLinkedProjects: 6,
     unlinkedProjects: 2,
@@ -171,7 +181,7 @@ const EXEC_CONNECTED_SUMMARY: BizOverviewSummaryResponse = {
     {
       tableId: 'tbl_1',
       recordId: 'rec_1',
-      lineName: '专业检测产品线',
+      lineName: '电声产品线', lineCode: 'L1',
       fiscalYear: '2026',
       metrics: { 净营收千元: 6200, 实绩毛利率: null },
     },
@@ -268,7 +278,8 @@ describe('Track 2B: product-cockpit (BizOverviewView & DataGapPanel)', () => {
     expect(screen.getAllByText('未接入').length).toBeGreaterThan(0);
 
     // Product drill-down navigates cleanly via onNavigateProduct(productId)
-    fireEvent.click(screen.getByRole('button', { name: /旗舰声学监测主机 X1/ }));
+    fireEvent.click(screen.getByText(/产品组合下钻/));
+    fireEvent.click(await screen.findByRole('button', { name: /旗舰声学监测主机 X1/ }));
     expect(onNavigateProduct).toHaveBeenCalledWith(42);
 
     // Clicking embedded DataGapBanner opens DataGapDrawer with full DataGapTable
@@ -549,7 +560,46 @@ describe('Track 2B: product-cockpit (BizOverviewView & DataGapPanel)', () => {
     expect(within(screen.getByTestId('kpi-portfolio-revenue')).getByText('¥8,842.5 千元')).toBeTruthy();
   });
 
-  it('formats epoch-millisecond date cells in 产品线级实绩 as CST YYYY-MM-DD and displays merged authoritative product totals with governed card subline', () => {
+  it('renders four ordered layers, filters the inline registry and keeps actual zero distinct from missing', () => {
+    const { container } = render(
+      <BizOverviewView canViewBusinessFinancials initialGaps={SAMPLE_GAPS} initialProducts={[]}
+        initialSummary={{ ...EXEC_CONNECTED_SUMMARY, portfolioNetRevenueK: 0, avgActualGrossMarginPct: 0 }} />,
+    );
+    expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual([
+      '经营战略总览', '5 线产线经营透视', '研发交付与上市健康', '数据缺口与实数接入全景',
+    ]);
+    expect(container.querySelectorAll('.ck-g article')).toHaveLength(4);
+    expect(container.querySelectorAll('.ck-lines article')).toHaveLength(5);
+    expect(Array.from(container.querySelectorAll('.ck-lines h3'), (e) => e.textContent)).toEqual([
+      'L1/EL 电声', 'L2/IM 声像', 'L3/NO 噪声', 'L4/DA 数采', 'L5/SE 传感',
+    ]);
+    expect(screen.getByTestId('kpi-portfolio-revenue').textContent).toContain('¥0 千元');
+    expect(screen.getByTestId('ck-line-L1').textContent).toContain('6,200');
+    expect(screen.getByTestId('ck-line-L2').textContent).toContain('未接入');
+    expect(screen.getByRole('region', { name: '研发交付与上市健康' }).textContent).toContain('逾期里程碑2');
+    expect(screen.getByRole('region', { name: '研发交付与上市健康' }).textContent).toContain('开发5');
+    const table = within(screen.getByTestId('rd-datagap-table'));
+    fireEvent.change(table.getByLabelText('搜索指标、来源系统或字段'), { target: { value: '方案设计中' } });
+    expect(table.getByText('共 1 / 4 项指标')).toBeTruthy();
+    expect(table.getByText('财务经营分析')).toBeTruthy();
+    expect(table.queryByText('营销与销售运营')).toBeNull();
+  });
+
+  it.each(['summary', 'registry', 'catalog'])('honors %s restriction even with a stale authorized viewer and payload', async (source) => {
+    render(<BizOverviewView canViewBusinessFinancials
+      initialSummary={{ ...EXEC_CONNECTED_SUMMARY, financialsRestricted: source === 'summary' }}
+      initialProducts={{ items: SAMPLE_PRODUCTS, total: 2, productLines: [], ontologyAvailable: true,
+        planningAvailable: true, unlinkedProjects: [], financialsRestricted: source === 'catalog' }}
+      initialGaps={{ items: SAMPLE_GAPS, total: 4, summary: { connected: 1, not_connected: 2, pending_verify: 1 },
+        financialsRestricted: source === 'registry' }} />);
+    expect(screen.getByTestId('kpi-eng-quality')).toBeTruthy();
+    expect(screen.getByTestId('ck-line-L1').textContent).toContain('在研项目');
+    fireEvent.click(screen.getByTestId('rd-cockpit-open-gaps-btn'));
+    await screen.findByTestId('rd-datagap-drawer');
+    expect(document.body.textContent).not.toMatch(/营收|毛利|导流|费用|6,200|8,842|195\.2|54\.2|base_sync_records/);
+  });
+
+  it('formats epoch-millisecond date cells in 产品线级实绩 as CST YYYY-MM-DD and counts only the five mapped lines', () => {
     const ontologyHeavySummary: BizOverviewSummaryResponse = {
       ...EXEC_CONNECTED_SUMMARY,
       productPortfolio: {
@@ -564,7 +614,7 @@ describe('Track 2B: product-cockpit (BizOverviewView & DataGapPanel)', () => {
         {
           tableId: 'tbl_sync',
           recordId: 'rec_sync_1',
-          lineName: '专业检测产品线',
+          lineName: '电声产品线', lineCode: 'L1',
           fiscalYear: '2025',
           metrics: {
             费用期间起始日: 1738252800000,
@@ -585,10 +635,10 @@ describe('Track 2B: product-cockpit (BizOverviewView & DataGapPanel)', () => {
     );
 
     const kpiProd = screen.getByTestId('kpi-product-portfolio');
-    expect(within(kpiProd).getByText('592')).toBeTruthy();
-    expect(within(kpiProd).getByText('正式 475')).toBeTruthy();
-    expect(within(kpiProd).getByText('候选 117')).toBeTruthy();
-    expect(kpiProd.textContent).toContain('权威产品线 8 条 · 已建治理卡 0 款');
+    expect(within(kpiProd).getByText('6')).toBeTruthy();
+    expect(within(kpiProd).getByText('正式 4')).toBeTruthy();
+    expect(within(kpiProd).getByText('候选 2')).toBeTruthy();
+    expect(kpiProd.textContent).toContain('五线外 586 款');
 
     // Epoch-ms timestamps formatted in UTC+8 (CST) YYYY-MM-DD, never raw comma-grouped ms
     expect(screen.getByText('2025-01-31')).toBeTruthy();
