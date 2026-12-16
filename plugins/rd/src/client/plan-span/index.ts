@@ -1,0 +1,47 @@
+export {
+  ensurePlanSpanStyles,
+  PLAN_SPAN_STYLE_ID,
+  PlanSpanMatrix,
+  usePlanSpanStyles,
+  type PlanSpanMatrixProps,
+} from './PlanSpanMatrix';
+
+export {
+  classifySpanQuadrant,
+  computeBubbleRadius,
+  computeSpanPoints,
+  getCanonicalLineMeta,
+  isValidSpanScore,
+  normalizeCanonicalLineCode,
+  SPAN_AXIS_MIDPOINT,
+  SPAN_DEFAULT_BUBBLE_RADIUS,
+  SPAN_MAX_BUBBLE_RADIUS,
+  SPAN_MAX_SCORE,
+  SPAN_MIN_BUBBLE_RADIUS,
+  SPAN_MIN_SCORE,
+  toValidSpanScore,
+} from './spanModel';
+
+export {
+  CANONICAL_SPAN_LINE_CODES,
+  CANONICAL_SPAN_LINES,
+  SPAN_QUADRANT_IDS,
+  SPAN_QUADRANTS,
+  type CanonicalSpanLineCode,
+  type CanonicalSpanLineMeta,
+  type ComputeSpanPointsInput,
+  type ComputeSpanPointsResult,
+  type SpanBubbleSizeBasis,
+  type SpanBusinessCaseInput,
+  type SpanLineFinancialInput,
+  type SpanLineInput,
+  type SpanPendingItem,
+  type SpanPlottedPoint,
+  type SpanProductInput,
+  type SpanQuadrantId,
+  type SpanQuadrantMeta,
+  type SpanScoreDimension,
+  type SpanScoreEntry,
+  type SpanScoreSavePayload,
+  type SpanViewMode,
+} from './types';
