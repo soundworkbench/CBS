@@ -552,9 +552,10 @@ export const EngTechTreeTab: React.FC<EngTechTreeTabProps> = ({
       {/* Main Tech Tree Sheet Card with >= 16px Toolbar Padding */}
       <section className="rd-eng-sheet" data-tech-tree-sheet="true">
         <WorkbenchDataTableToolbar
+          className="rd-tt-toolbar"
           search={{
             'aria-label': '搜索技术树',
-            placeholder: '搜索技术领域、核心技术、子技术、CBB 料号或平台',
+            placeholder: '搜索领域、技术、CBB 或平台',
             value: query,
             onChange: (e) => setQuery(e.target.value),
           }}
@@ -573,7 +574,7 @@ export const EngTechTreeTab: React.FC<EngTechTreeTabProps> = ({
                 onChange={setSelectedStatuses}
               />
               <WorkbenchFacetedFilter
-                title="TRL / CBB 联动"
+                title="联动状态"
                 options={linkageFilterOptions}
                 value={selectedLinkages}
                 onChange={setSelectedLinkages}
@@ -581,15 +582,16 @@ export const EngTechTreeTab: React.FC<EngTechTreeTabProps> = ({
             </>
           }
           actions={
-            <div className="rd-eng-meta-group">
+            <div className="rd-tt-toolbar-actions">
               <Button
                 size="sm"
                 variant="outline"
+                aria-label="刷新技术树"
+                title="刷新"
                 disabled={loading || refreshing}
                 onClick={() => void loadTree(true)}
               >
                 <RefreshCw size={13} aria-hidden="true" />
-                <span>刷新</span>
               </Button>
               {canWrite && (
                 <>
@@ -600,7 +602,7 @@ export const EngTechTreeTab: React.FC<EngTechTreeTabProps> = ({
                     data-tech-tree-sync-planning="true"
                     onClick={() => void handleSyncFromPlanning()}
                   >
-                    <span>从规划同步</span>
+                    <span>规划同步</span>
                   </Button>
                   <Button
                     size="sm"
@@ -609,7 +611,7 @@ export const EngTechTreeTab: React.FC<EngTechTreeTabProps> = ({
                     onClick={() => openPlatformDrawer()}
                   >
                     <Cpu size={13} aria-hidden="true" />
-                    <span>新增技术平台</span>
+                    <span>新增平台</span>
                   </Button>
                   <Button
                     size="sm"

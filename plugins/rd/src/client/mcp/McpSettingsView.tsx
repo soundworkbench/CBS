@@ -13,6 +13,7 @@ import {
   TableHead,
   TableHeader,
   TableRow,
+  WorkbenchFacetedFilter,
   WorkbenchPage,
   WorkbenchPageHeader,
 } from '@soundworkbench/workbench-kit/patterns';
@@ -287,7 +288,7 @@ export function McpSettingsView({
   const [teamLoading, setTeamLoading] = useState<boolean>(false);
   const [teamError, setTeamError] = useState<string | null>(null);
   const [teamSearch, setTeamSearch] = useState<string>('');
-  const [teamStatusFilter, setTeamStatusFilter] = useState<string>('all');
+  const [teamStatusFilter, setTeamStatusFilter] = useState<string[]>([]);
 
   const reqGenRef = useRef(0);
 
@@ -606,10 +607,19 @@ export function McpSettingsView({
     });
   }, [auditItems, auditSearch, auditStatusFilter, auditToolFilter]);
 
+  const teamStatusFacetOptions = useMemo(
+    () => [
+      { value: 'active', label: '生效中', count: teamKeys.filter((k) => k.status === 'active').length },
+      { value: 'expired', label: '已过期', count: teamKeys.filter((k) => k.status === 'expired').length },
+      { value: 'revoked', label: '已吊销', count: teamKeys.filter((k) => k.status === 'revoked').length },
+    ],
+    [teamKeys],
+  );
+
   const filteredTeamKeys = useMemo(() => {
     const q = teamSearch.trim().toLowerCase();
     return teamKeys.filter((k) => {
-      if (teamStatusFilter !== 'all' && k.status !== teamStatusFilter) return false;
+      if (teamStatusFilter.length > 0 && !teamStatusFilter.includes(k.status)) return false;
       if (q) {
         const rolesStr = (k.userRoles ?? k.roles ?? []).join(' ');
         const hay = `${k.userDisplayName ?? ''} ${String(k.userId)} ${rolesStr} ${k.name} ${k.keyPrefix}`.toLowerCase();
@@ -1329,7 +1339,7 @@ export function McpSettingsView({
                   仅展示脱敏前缀与实时角色标签，支持对异常或离职账号密钥一键强制吊销
                 </p>
               </div>
-              <div className="rd-mcp-filters">
+              <div className="rd-mcp-filters rd-mcp-filters--inline" data-testid="mcp-team-filters">
                 <Input
                   type="search"
                   className="rd-mcp-search-input"
@@ -1339,16 +1349,11 @@ export function McpSettingsView({
                   aria-label="搜索团队密钥"
                   data-testid="mcp-team-search"
                 />
-                <RdSelect
-                  aria-label="按密钥状态筛选"
+                <WorkbenchFacetedFilter
+                  title="密钥状态"
+                  options={teamStatusFacetOptions}
                   value={teamStatusFilter}
-                  onValueChange={setTeamStatusFilter}
-                  options={[
-                    { value: 'all', label: '全部状态' },
-                    { value: 'active', label: '仅生效中' },
-                    { value: 'expired', label: '已过期' },
-                    { value: 'revoked', label: '已吊销' },
-                  ]}
+                  onChange={setTeamStatusFilter}
                 />
               </div>
             </div>

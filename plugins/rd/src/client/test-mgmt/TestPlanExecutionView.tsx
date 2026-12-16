@@ -19,10 +19,9 @@ import { useListPage } from '../ui/useListPage';
 import { TestDrawer } from './TestDrawer';
 import {
   computeRunsStats,
+  formatTestPlanTypeLabel,
   PRIORITY_TONE,
   RUN_RESULT_LABELS,
-  TEST_CASE_TYPE_LABELS,
-  type TestCaseTypeCode,
   type TestMgmtApiClient,
   type TestPlanRecord,
   type TestPlanRunRecord,
@@ -323,7 +322,7 @@ export function TestPlanExecutionView({
             </StatusPill>
           )}
           <StatusPill tone="neutral">
-            {TEST_CASE_TYPE_LABELS[plan.testType as TestCaseTypeCode] ?? plan.testType}
+            {formatTestPlanTypeLabel(plan.testType)}
           </StatusPill>
         </div>
         {canWrite && (

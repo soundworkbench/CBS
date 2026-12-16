@@ -473,6 +473,15 @@ describe('MCP Self-Service Settings View (#85 Track 2)', () => {
     expect(screen.getByTestId('mcp-team-key-row-1122334455667788').textContent).toContain('rd_member');
     expect(screen.getByTestId('mcp-team-audit-card').textContent).toContain('非财务角色拦截');
 
+    // Single-line standard faceted status filter in team governance header
+    const teamFilters = screen.getByTestId('mcp-team-filters');
+    expect(teamFilters.className).toContain('rd-mcp-filters--inline');
+    fireEvent.click(within(teamFilters).getByRole('button', { name: '密钥状态' }));
+    fireEvent.click(await screen.findByRole('option', { name: /已吊销/ }));
+    expect(screen.queryByTestId('mcp-team-key-row-1122334455667788')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '清空已选' }));
+    expect(screen.getByTestId('mcp-team-key-row-1122334455667788')).toBeTruthy();
+
     // Force-revoke with reason
     fireEvent.click(screen.getByTestId('mcp-force-revoke-btn-1122334455667788'));
     fireEvent.change(screen.getByTestId('mcp-revoke-reason-input'), {

@@ -369,6 +369,31 @@
   border-bottom: 1px solid var(--border);
 }
 
+.sw-rd-root .rd-eng-sheet .rd-tt-toolbar .sw-table-toolbar {
+  gap: 6px;
+  align-items: center;
+}
+
+.sw-rd-root .rd-eng-sheet .rd-tt-toolbar .sw-table-toolbar [data-slot="input"] {
+  width: 196px;
+  min-width: 150px;
+  max-width: 210px;
+  flex: 0 1 196px;
+}
+
+.sw-rd-root .rd-eng-sheet .rd-tt-toolbar .sw-table-actions {
+  margin-inline-start: auto;
+  flex-shrink: 0;
+}
+
+.sw-rd-root .rd-tt-toolbar-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: nowrap;
+  white-space: nowrap;
+}
+
 .sw-rd-root .rd-tt-domain-row td {
   background: color-mix(in srgb, var(--muted) 65%, var(--card));
   font-weight: 600;
