@@ -9,6 +9,7 @@ import { resolveNavItemPath } from '../src/client/api/prefetch';
 import { NAV_GROUPS } from '../src/client/components/workbenchNavigation';
 import { legacyRdTarget, readInitialRoute } from '../src/client/components/useWorkbenchRouter';
 import { RdWorkbenchApp } from '../src/client/components/RdWorkbenchApp';
+import { ProductsDirectoryView } from '../src/client/product-hub/ProductsDirectoryView';
 import { InsightsView } from '../src/client/components/InsightsView';
 import { ProjectDetailPage } from '../src/client/components/ProjectDetailPage';
 import { ProjectsView } from '../src/client/components/ProjectsView';
@@ -28,7 +29,8 @@ import {
   TimesheetView,
   UnifiedIssuesView,
 } from '../src/client/ipd-ops/index';
-import { setIpdOpsApiClient } from '../src/client/ipd-ops/ipdOpsApi';
+import { injectAllWorkbenchApiClients } from '../src/client/api/injectAllApiClients';
+import { clearSwrCache } from '../src/client/api/routeCache';
 import { WithWorkbenchRole } from './fixtures/workbench-access';
 import { computeWorkbenchCapabilities } from '../src/shared/access-control';
 import type { WorkflowBand, WorkflowNode } from '../src/shared/types';
@@ -51,6 +53,7 @@ vi.mock('@nocobase/client', () => ({
 }));
 
 beforeEach(() => {
+  clearSwrCache();
   vi.stubGlobal('ResizeObserver', class {
     observe() {}
     unobserve() {}
@@ -61,7 +64,8 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
-  setIpdOpsApiClient(null);
+  injectAllWorkbenchApiClients(null);
+  clearSwrCache();
   mockHost.client = null;
   window.localStorage.removeItem('NOCOBASE_TOKEN');
   vi.restoreAllMocks();
@@ -178,7 +182,7 @@ describe('Product Workbench navigation, governance and IPD modules', () => {
     expect(legacy).toEqual(readInitialRoute(undefined, { pathname: '/rd/plm/docs', hash: '' }));
   });
 
-  it('defaults 机会洞察 to 行动建议 with 采纳转需求 calling ipdRequirementsCreate, supports 创意需求 tab without duplicate h1, and switches to 数据对账', async () => {
+  it('opens 机会洞察 with 行动建议, adopts a requirement, manages ideas and reconciles in 产品目录', async () => {
     const reqCreateSpy = vi.fn(async (_data?: any) => ({
       data: {
         data: {
@@ -228,6 +232,12 @@ describe('Product Workbench navigation, governance and IPD modules', () => {
         if (cfg.url.includes('insightSyncStatus')) {
           return { data: { data: { watermarks: [], pendingRecsCount: 1 } } };
         }
+        if (cfg.url.includes('productCatalogList')) {
+          return { data: { data: {
+            items: [], total: 0, productLines: [], unlinkedProjects: [],
+            ontologyAvailable: false, planningAvailable: false, financialsRestricted: true,
+          } } };
+        }
         if (cfg.url.includes('insightsReconcileStatus')) {
           return { data: { data: { inFlight: false, cooldownRemainingSec: 0, lastRun: null } } };
         }
@@ -235,7 +245,7 @@ describe('Product Workbench navigation, governance and IPD modules', () => {
           return {
             data: {
               data: {
-                summary: { total: 0, openTotal: 0, openP0: 0, openP1: 0, inProgress: 0, verifying: 0, closed: 0, ignored: 0 },
+                summary: { total: 0, openTotal: 0, openP0: 0, openP1: 0, openP0P1: 0, inProgress: 0, verifying: 0, closed: 0, ignored: 0 },
                 items: [],
                 liveAlerts: [],
               },
@@ -245,13 +255,14 @@ describe('Product Workbench navigation, governance and IPD modules', () => {
         return { data: { data: { items: [], rows: [] } } };
       }),
     };
-    setIpdOpsApiClient(apiClient as any);
+    mockHost.client = apiClient;
+    injectAllWorkbenchApiClients(apiClient as any);
     vi.stubGlobal('fetch', vi.fn(async (url: string) => {
       const res = await apiClient.request({ url: String(url) });
       return Response.json(res.data);
     }));
 
-    const { container } = render(
+    const { container, rerender } = render(
       <WithWorkbenchRole role="rd_pmo">
         <InsightsView apiClient={apiClient as any} onOpenDrawer={vi.fn()} />
       </WithWorkbenchRole>,
@@ -260,7 +271,6 @@ describe('Product Workbench navigation, governance and IPD modules', () => {
     expect(container.querySelector('.ops-topbar-title')?.textContent).toBe('机会洞察');
     expect(screen.getByRole('tab', { name: '行动建议' }).getAttribute('aria-selected')).toBe('true');
     expect(screen.getByRole('tab', { name: '创意需求' })).toBeTruthy();
-    expect(screen.getByRole('tab', { name: '数据对账' })).toBeTruthy();
     const adoptBtn = await screen.findByTestId('btn-adopt-req-501');
     expect(adoptBtn.textContent).toContain('采纳转需求');
     await act(async () => {
@@ -274,16 +284,28 @@ describe('Product Workbench navigation, governance and IPD modules', () => {
     await act(async () => {
       fireEvent.click(screen.getByRole('tab', { name: '创意需求' }));
     });
+    expect(await screen.findByLabelText('创意需求池')).toBeTruthy();
+    expect(screen.queryByRole('tab', { name: '数据对账' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '管理需求' }));
     await waitFor(() => {
       expect(container.querySelector('[data-ipd-view="requirements"]')).toBeTruthy();
     });
     expect(container.querySelectorAll('h1').length).toBeLessThanOrEqual(1);
     expect(container.querySelector('[data-action="new-requirement"]')).toBeTruthy();
 
+    fireEvent.click(screen.getByRole('button', { name: '返回需求池' }));
+    expect(await screen.findByLabelText('创意需求池')).toBeTruthy();
+    rerender(<WithWorkbenchRole role="rd_pmo">
+      <ProductsDirectoryView apiClient={apiClient as any} onOpenProduct={vi.fn()} />
+    </WithWorkbenchRole>);
     await act(async () => {
+      fireEvent.mouseDown(screen.getByRole('tab', { name: '数据对账' }), { button: 0 });
       fireEvent.click(screen.getByRole('tab', { name: '数据对账' }));
     });
-    expect(await waitFor(() => container.querySelector('[data-insights-reconcile-mount="true"]'))).toBeTruthy();
+    await waitFor(() => {
+      expect(container.querySelector('[data-insights-reconcile-mount="true"]')).toBeTruthy();
+    });
+    expect(apiClient.request).toHaveBeenCalledWith(expect.objectContaining({ url: 'rdWorkbench:productCatalogList' }));
   });
 
   it('blocks rd_member from /rd/sunset and /rd/escalation with Chinese 403/无权限 state and safe return button', async () => {
@@ -1076,7 +1098,8 @@ describe('Product Workbench navigation, governance and IPD modules', () => {
         return { data: { data: { watermarks: [], pendingRecsCount: 1, items: [], rows: [] } } };
       }),
     };
-    setIpdOpsApiClient(apiClient as any);
+    mockHost.client = apiClient;
+    injectAllWorkbenchApiClients(apiClient as any);
 
     // rd_member has canWriteWorkbench=true -> sees 采纳转需求, cannot click twice after conversion
     const memberView = render(

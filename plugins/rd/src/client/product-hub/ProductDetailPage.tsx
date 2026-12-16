@@ -1,3 +1,4 @@
+import { useProductHubStyles } from './productHubStyles';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { APIClientLike } from '@nocobase/client';
 import {
@@ -57,7 +58,6 @@ import {
   LIFECYCLE_STAGE_LABELS,
   PRODUCT_MATURITY_LABELS,
   useProductHubApi,
-  useProductHubStyles,
   VERSION_TRACK_LABELS,
   type DataGapRegistryListResponse,
   type GrowthSummaryResponse,
