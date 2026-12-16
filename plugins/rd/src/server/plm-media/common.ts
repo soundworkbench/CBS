@@ -30,8 +30,8 @@ export async function audit(db: Database, tx: unknown, actor: Actor, sap: string
   const diff = fields.map(field => ({ field, before: before[field] ?? null, after: after[field] }));
   await runPgSelect(db, `INSERT INTO rd_plm_part_audit_logs
     (sap_code, source, actor_user_id, actor_name, reason, before_json, after_json, changed_fields_json,
-     diff_json, lock_version_before, lock_version_after)
-    VALUES ($1,'manual',$2,$3,$4,$5::jsonb,$6::jsonb,$7::jsonb,$8::jsonb,$9,$10)`,
+     diff_json, lock_version_before, lock_version_after, "createdAt", "updatedAt", changed_at)
+    VALUES ($1,'manual',$2,$3,$4,$5::jsonb,$6::jsonb,$7::jsonb,$8::jsonb,$9,$10,now(),now(),now())`,
   [sap, actor.userId, actor.name, reason, JSON.stringify(before), JSON.stringify(after),
     JSON.stringify(fields), JSON.stringify(diff), before.lock_version ?? 0, after.lock_version ?? 1], tx);
 }

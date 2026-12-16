@@ -33,15 +33,15 @@ export async function summary(db: Database, financial: boolean) {
   return counts;
 }
 
-export async function deadstock(db: Database, { q, page, pageSize, filter }: Page, financial: boolean) {
+export async function deadstock(db: Database, { q, page, pageSize }: Page, financial: boolean, deadstockScope: string[]) {
   const rows = await runPgSelect(db, `SELECT i.sap_code,p.name,i.aging_days,i.aging_bucket,i.bom_usage_count,
     i.total_stock_qty,i.unrestricted_qty,i.quality_qty,i.lock_version,i.last_movement_date
     ${financial ? ',i.unit_cost,i.stock_value,i.currency' : ''},count(*) OVER()::int AS total
     FROM rd_plm_part_inventory i LEFT JOIN rd_plm_parts p ON p.sap_code=i.sap_code
     WHERE ${dead} AND concat_ws(' ',i.sap_code,p.name) ILIKE '%' || $1 || '%'
-      AND ($2='' OR ($2='180d' AND i.aging_days>=180) OR ($2='365d' AND i.aging_days>=365)
-        OR ($2='zero_bom' AND i.bom_usage_count=0))
-    ORDER BY aging_days DESC NULLS LAST,i.sap_code LIMIT $3 OFFSET $4`, [q,filter,pageSize,(page-1)*pageSize]);
+      AND (cardinality($2::text[])=0 OR ('180d'=ANY($2) AND i.aging_days>=180)
+        OR ('365d'=ANY($2) AND i.aging_days>=365) OR ('zero_bom'=ANY($2) AND i.bom_usage_count=0))
+    ORDER BY aging_days DESC NULLS LAST,i.sap_code LIMIT $3 OFFSET $4`, [q,deadstockScope,pageSize,(page-1)*pageSize]);
   return { items: rows, total: rows[0]?.total ?? 0 };
 }
 

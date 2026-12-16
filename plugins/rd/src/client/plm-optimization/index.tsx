@@ -126,7 +126,8 @@ function Panel({ mode,client,canView }: Props & { canView: boolean }) {
   const stock = mode==='deadstock';
   const [query,setQuery] = useState('');
   const [q,setQ] = useState('');
-  const [filter,setFilter] = useState('');
+  const facetKey = stock ? 'deadstockScope' : 'decisionStatus';
+  const [selectedValues,setSelectedValues] = useState<string[]>([]);
   const [page,setPage] = useState(1);
   const [revision,refresh] = useState(0);
   const [selected,open] = useState<Stock | Cluster>();
@@ -138,7 +139,7 @@ function Panel({ mode,client,canView }: Props & { canView: boolean }) {
   },[query]);
   const summary = useData<Summary>(client,stock ? 'plmOptimizationSummary' : '',{},revision);
   const list = useData<List<Stock> | List<Cluster>>(client,stock ? 'plmDeadstockList' : 'plmNormalizationClusters',
-    { page,pageSize,filter,q },revision);
+    { page,pageSize,[facetKey]:selectedValues.join(','),q },revision);
   const financial = canView && list.data?.canViewFinancials === true;
   const counts = summary.data;
   const stockColumns: WorkbenchColumn<Stock>[] = [
@@ -170,9 +171,9 @@ function Panel({ mode,client,canView }: Props & { canView: boolean }) {
   const table = { loading:list.loading, error:list.error, onRetry:reload, pagination:null };
   return <WorkbenchDataCard toolbar={<WorkbenchFacetFilterBar
     search={{'aria-label':'搜索物料',placeholder:'搜索料号或名称',maxLength:100,value:query,onChange:e => setQuery(e.target.value)}}
-    facets={[{ key:'filter',title:stock ? '呆滞条件' : '优选状态',options:choices.map(([value,label]) => ({value,label})),
-      value:filter ? [filter] : [], onChange:values => { setFilter(values.at(-1) ?? ''); setPage(1); } }]}
-    onReset={() => { setFilter(''); setQuery(''); setPage(1); }}
+    facets={[{ key:facetKey,title:stock ? '呆滞条件' : '优选状态',options:choices.map(([value,label]) => ({value,label})),
+      value:selectedValues, onChange:values => { setSelectedValues(values); setPage(1); } }]}
+    onReset={() => { setSelectedValues([]); setQuery(''); setQ(''); setPage(1); }}
     actions={<Button size="sm" variant="outline" onClick={reload}>刷新</Button>}
   />} pagination={<Pager total={list.data?.total ?? 0} page={page} change={setPage} />}
     footerSummary={counts && <span>全部呆滞 {counts.total} · 满 180 天 {counts.aged180} · 满 365 天 {counts.aged365} · 零 BOM {counts.zeroBom}

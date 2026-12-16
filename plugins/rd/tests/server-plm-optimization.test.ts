@@ -7,6 +7,7 @@ import { createOptimizationActions } from '../src/server/plm-optimization/action
 import { PART_MASTER_ADDITIVE_MIGRATION_SQL } from '../src/server/part-master/schema';
 import { BOM_SUBSTITUTE_DDL_STATEMENTS } from '../src/server/bom-substitute/collections';
 import { RdReadCache } from '../src/server/read-cache';
+import { strictPartAudit } from './fixtures/part-audit';
 
 vi.mock('@nocobase/database', () => ({ defineCollection: (definition: unknown) => definition }));
 const pg = new PGlite();
@@ -61,6 +62,7 @@ beforeAll(async () => {
       (3,'K','A','A','del',1),(4,'K','C','C','same',1),(5,'K',NULL,'B','same',1);
   `);
   for (const sql of [...PART_MASTER_ADDITIVE_MIGRATION_SQL,...BOM_SUBSTITUTE_DDL_STATEMENTS]) await pg.exec(sql);
+  await pg.exec(strictPartAudit);
   await ensurePartCatalog(db);
   await ensurePlmOptimization(db);
   await ensurePlmOptimization(db);
@@ -87,6 +89,27 @@ it('rejects forged sync roles, unlisted fields and partial or duplicate batches 
     {...batch,items:[{...a,plant_summary_json:[{plant:'0010',total_stock_qty:10,Supplier:'x'}]}]},
     {...batch,items:[{...a,unrestricted_qty:11}]}]) expect((await sync(bad)).status).toBe(400);
   expect(await rows('SELECT * FROM rd_plm_part_inventory')).toEqual([]);
+});
+
+it('syncSapInventory writes required audit timestamps without defaults',async () => {
+  expect(await sync()).toMatchObject({status:200,data:{received:5,updated:5}});
+  expect(await rows(`SELECT sap_code FROM rd_plm_part_audit_logs
+    WHERE "createdAt"=changed_at AND "updatedAt"=changed_at`)).toHaveLength(5);
+});
+
+it('uses named multi-value facets before pagination and prefers them to legacy filters',async () => {
+  await sync();
+  const stocks = (params: object) => call('plmDeadstockList','rd_engineer',params);
+  const groups = (params: object) => call('plmNormalizationClusters','rd_engineer',params);
+  expect((await stocks({deadstockScope:'365d',filter:'zero_bom'})).data.total).toBe(1);
+  expect((await stocks({deadstockScope:'180d,zero_bom',pageSize:1,page:3})).data)
+    .toMatchObject({total:3,items:[{sap_code:'D'}]});
+  expect((await stocks({deadstockScope:'180d,invalid'})).status).toBe(400);
+  expect((await groups({filter:'preferred'})).data.total).toBe(0);
+  expect((await groups({decisionStatus:'pending',filter:'preferred'})).data.total).toBe(1);
+  expect((await groups({decisionStatus:'preferred'})).data.total).toBe(0);
+  expect((await groups({decisionStatus:'pending,preferred'})).data.total).toBe(1);
+  expect((await groups({decisionStatus:'invalid'})).status).toBe(400);
 });
 
 it('upserts once, recomputes distinct active BOMs, rejects stale snapshots and expires cached pages',async () => {

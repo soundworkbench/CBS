@@ -24,10 +24,27 @@ function setup(roles: string[], mode: 'deadstock' | 'normalization' = 'deadstock
   return request;
 }
 
+it.each([
+  ['normalization','plmNormalizationClusters','优选状态','待优选','已优选','decisionStatus','pending,preferred'],
+  ['deadstock','plmDeadstockList','呆滞条件','≥ 365 天','零 BOM','deadstockScope','365d,zero_bom'],
+] as const)('sends multiple %s choices without the reserved filter parameter',async (mode,action,title,first,second,key,expected) => {
+  HTMLElement.prototype.scrollIntoView ??= vi.fn();
+  const request = setup(['rd_engineer'],mode);
+  const calls = () => request.mock.calls.filter(([req]) => req.url === 'rdWorkbench:' + action);
+  fireEvent.click(await screen.findByRole('button',{name:title}));
+  fireEvent.click(await screen.findByRole('option',{name:first}));
+  fireEvent.click(screen.getByRole('option',{name:second}));
+  await waitFor(() => expect(calls().at(-1)?.[0].params).toMatchObject({page:1,[key]:expected}));
+  fireEvent.click(screen.getByRole('button',{name:'清空已选'}));
+  await waitFor(() => expect(calls().at(-1)?.[0].params?.[key]).toBe(''));
+  for (const [req] of calls()) expect(req.params).not.toHaveProperty('filter');
+});
+
 it('keeps financial fields out of the engineering table and drawer even on overcomplete responses',async () => {
   const request = setup(['rd_engineer']);
   fireEvent.click(await screen.findByRole('button',{name:'BOM 替代'}));
   fireEvent.click(await screen.findByRole('radio'));
+  expect(request.mock.calls.find(([req]) => req.params?.sap_code === 'A')?.[0].params).not.toHaveProperty('filter');
   expect(document.body.textContent).not.toMatch(/单位成本|金额|呆滞总额|节省|CNY|192|144|72/);
   fireEvent.click(screen.getByRole('button',{name:'确认替代'}));
   await screen.findByText('已建立局部替代关系');

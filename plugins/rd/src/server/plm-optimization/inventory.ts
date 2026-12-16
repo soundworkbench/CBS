@@ -75,9 +75,9 @@ export async function syncInventory(db: Database, actor: Actor, input: unknown) 
         RETURNING sap_code,lock_version
       ), logged AS (
         INSERT INTO rd_plm_part_audit_logs (sap_code,source,actor_user_id,actor_name,reason,
-          lock_version_before,lock_version_after,after_json)
+          lock_version_before,lock_version_after,after_json,"createdAt","updatedAt",changed_at)
         SELECT sap_code,'manual',$3,'库存同步','SAP 只读库存快照',lock_version-1,lock_version,
-          jsonb_build_object('inventory_synced_at',$2::timestamptz) FROM changed RETURNING id
+          jsonb_build_object('inventory_synced_at',$2::timestamptz),now(),now(),now() FROM changed RETURNING id
       ) SELECT count(*)::int AS updated FROM logged`, [JSON.stringify(items), synced_at, actor.userId], tx);
     return { received: items.length, updated: result.updated };
   });

@@ -16,10 +16,11 @@ import { Catalog } from '../src/server/part-catalog/lookup';
 import { DigiKeyV4Provider, MouserProvider, LcscProvider } from '../src/server/part-catalog/providers';
 import { extractLookupCandidate, evaluate, ruleProposal } from '../src/server/part-catalog/candidates';
 import { isPublicProviderAddress } from '../src/server/part-selector/provider-transport';
+import { strictPartAudit } from './fixtures/part-audit';
 
 vi.mock('@nocobase/database', () => ({ defineCollection: (definition: unknown) => definition }));
 const pg = new PGlite();
-const db = {
+const testDb = {
   sequelize: {
     getDialect: () => 'postgres',
     query: async (sql: string, opts?: { transaction?: Transaction; bind?: unknown[] }) =>
@@ -27,7 +28,8 @@ const db = {
     transaction: (cb: (t: Transaction) => Promise<unknown>) => pg.transaction(cb),
   },
   getRepository: () => ({ find: async () => [{ roleName: 'rd_engineer' },{ roleName: 'rd_viewer' }] }),
-} as unknown as Database;
+};
+const db = testDb as unknown as Database;
 const images = new PartImages(db);
 const actor = { userId: '1', roles: ['rd_engineer'], name: '工程师' };
 const png = Buffer.from('89504e470d0a1a0a00000000','hex');
@@ -73,6 +75,7 @@ beforeAll(async () => {
     CREATE TABLE rd_plm_files (file_id text,sap_code text,file_category text,version text,sha256 text,drawing_package_id text,
       stamped_storage_path text,storage_key text,lifecycle text,is_latest boolean,signoff_locked boolean);`);
   for (const sql of [...PART_MASTER_ADDITIVE_MIGRATION_SQL, ...PARAMETRIC_LIB_DDL_STATEMENTS]) await pg.exec(sql);
+  await pg.exec(strictPartAudit);
   for (const t of PARAM_TEMPLATE_SEEDS.filter(t => ['capacitor_mlcc','fastener_mech'].includes(t.category_code))) {
     await pg.query(`INSERT INTO rd_plm_param_templates(category_code,category_name,param_key,param_label,data_type,base_unit,enum_options_json)
       VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb)`,[t.category_code,t.category_name,t.param_key,t.param_label,t.data_type,t.base_unit,JSON.stringify(t.enum_options_json)]);
@@ -154,6 +157,38 @@ it('handles absent credentials with zero requests and extracts only technical lo
   expect(evaluate(ruleProposal(candidate,'9005')!,candidate,raw).conflicts_json.length).toBeGreaterThan(0);
 });
 
+it('rolls back new vault blobs while preserving existing shared images', async () => {
+  const file = raster(Buffer.concat([png,Buffer.from('rollback')]),'image/png');
+  const vault = storage();
+  const attach = (sap_code: string) => images.attach(actor,{sap_code,source:'manual'},file);
+  const rollback = async (sap: string) => {
+    const tx = vi.spyOn(testDb.sequelize,'transaction').mockImplementationOnce(
+      async callback => pg.transaction(async transaction => {
+        await callback(transaction);
+        expect(await vault.exists(file.key)).toBe(true);
+        throw new Error('forced rollback');
+      }));
+    try {
+      await expect(attach(sap)).rejects.toThrow('forced rollback');
+    } finally { tx.mockRestore(); }
+    expect((await images.list(actor,sap)).items).toEqual([]);
+  };
+  await rollback('A');
+  expect(await vault.exists(file.key)).toBe(false);
+  await attach('A');
+  await rollback('B');
+  expect((await images.serve(actor,{sap_code:'A'})).bytes).toEqual(file.bytes);
+});
+
+it('persists cachePhoto=true with required audit timestamps and no column defaults', async () => {
+  const lookup = new Catalog(db,images,env,http);
+  const result = await lookup.preview(actor,{sap_code:'A',provider:'digikey_v4',cachePhoto:true});
+  expect(result.photoStatus).toBe('created');
+  expect((await images.serve(actor,{sap_code:'A'})).bytes).toEqual(jpeg);
+  expect((await pg.query(`SELECT sap_code FROM rd_plm_part_audit_logs WHERE reason='image.attach'
+    AND "createdAt"=changed_at AND "updatedAt"=changed_at`)).rows).toEqual([{sap_code:'A'}]);
+});
+
 it('maps v4 taxonomy, single-flights identical misses, revalidates ETags and preserves manual primary', async () => {
   await images.upload(actor,input);
   const query = {sap_code:'A',provider:'digikey_v4'};
@@ -226,6 +261,11 @@ it('enforces version, conflict and reviewer checks and rolls back an entire batc
   const listed = await listParts(db,{cleansingStatus:'approved',q:'100nF'});
   expect(listed.items[0]).toMatchObject({sap:'A',spec:'',specNormalized:expect.stringContaining('100nF')});
   expect((await listParts(db,{cleansingStatus:'review'})).items.map(p=>p.sap)).toEqual(['C']);
+  const multi = await listParts(db,{cleansingStatus:'review,approved',productType:'9005,ROH',pageSize:1,page:2});
+  expect(multi.total).toBe(2);
+  expect(multi.items.map(p=>p.sap)).toEqual(['C']);
+  expect((await listParts(db,{productType:'9005,9006',cleansingStatus:'pending,approved'})).total).toBe(2);
+  await expect(listParts(db,{cleansingStatus:'pending,invalid'})).rejects.toThrow('清洗状态无效');
   expect(await snapshot()).toEqual(original);
 });
 

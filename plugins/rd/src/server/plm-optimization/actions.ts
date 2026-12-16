@@ -20,14 +20,18 @@ export const OPTIMIZATION_ACTIONS = [
   'plmNormalizationApply','plmDeadstockList','plmDeadstockSubstitute',
 ] as const;
 
-function paging(ctx: ActionContext, stock: boolean) {
+function paging(ctx: ActionContext) {
   return {
     page: z.coerce.number().int().min(1).max(1000000).parse(getQueryString(ctx,'page') ?? 1),
     pageSize: z.coerce.number().int().min(1).max(100).parse(getQueryString(ctx,'pageSize') ?? 20),
     q: z.string().trim().max(100).parse(getQueryString(ctx,'q') ?? ''),
-    filter: (stock ? z.enum(['','180d','365d','zero_bom']) : z.enum(['','pending','preferred']))
-      .parse(getQueryString(ctx,'filter') ?? ''),
   };
+}
+
+function facet(ctx: ActionContext, key: string, choices: [string, ...string[]]) {
+  const legacy = getQueryString(ctx,'filter');
+  const raw = getQueryString(ctx,key) ?? (legacy && choices.includes(legacy) ? legacy : '');
+  return raw ? z.array(z.enum(choices)).max(choices.length).parse(raw.split(',')) : [];
 }
 
 function wantsFinancials(ctx: ActionContext) {
@@ -65,12 +69,14 @@ export function createOptimizationActions(db: Database) {
     syncSapInventory: action(['rd_meegle_sync','root'], (actor,body) => syncInventory(db,actor,body)),
     plmOptimizationSummary: action(null, async (_,body,ctx,financial) =>
       ({ canViewFinancials:financial, ...await summary(db,financial) })),
-    plmNormalizationClusters: action(null, (_,body,ctx) => clusters(db,paging(ctx,false))),
+    plmNormalizationClusters: action(null, (_,body,ctx) => clusters(db, paging(ctx),
+      facet(ctx,'decisionStatus',['pending','preferred']))),
     plmNormalizationApply: action(RD_PART_MASTER_EDIT_ROLES, (actor,body) => applyDecision(db,actor,body)),
     plmDeadstockList: action(null, async (actor,body,ctx,financial) => {
-      const page = paging(ctx,true);
+      const page = paging(ctx);
       const sap = getQueryString(ctx,'sap_code');
-      const data = sap ? await options(db,sap,financial,page) : await deadstock(db,page,financial);
+      const data = sap ? await options(db,sap,financial,page) : await deadstock(db,page,financial,
+        facet(ctx,'deadstockScope',['180d','365d','zero_bom']));
       return { ...data,canViewFinancials:financial };
     }),
     plmDeadstockSubstitute: action(BOM_SUBSTITUTE_WRITE_ROLES, (actor,body) => substitute(db,actor,body)),

@@ -106,7 +106,11 @@ export class PartImages {
   }
 
   async attach(actor: Actor, item: Attachment, file: ReturnType<typeof raster>) {
-    return this.db.sequelize.transaction(async (tx: unknown) => {
+    // Identical bytes can belong to different parts. Serialize creation and rollback cleanup by key.
+    const lockBlob = (tx: unknown) => runPgSelect(this.db,
+      'SELECT pg_advisory_xact_lock(hashtext($1))', [file.key], tx);
+    let staged = false;
+    const attach = async (tx: unknown) => {
       await readPart(this.db, item.sap_code, tx);
       if (!await eligible(this.db, actor, item, tx)) fail(409, 'STALE_SOURCE', '图档已失效');
       const rows = await siblings(this.db, item.sap_code, tx);
@@ -119,7 +123,6 @@ export class PartImages {
       const primary = !prior || (item.source === 'manual' && prior.source !== 'manual')
         || (prior.source === 'vault_drawing' && !(await eligible(this.db, actor, prior, tx)));
       if (primary && prior) await this.primary(prior, false, tx, actor);
-      if (!await this.store.exists(file.key)) await this.store.putObject(file.key, file.bytes);
       const [row] = await runPgSelect<Image>(this.db, `INSERT INTO rd_plm_part_images
         (sap_code,image_role,is_primary,sort_order,alt_text,storage_key,sha256,mime_type,byte_size,
          width_px,height_px,source,source_file_id,source_version,source_sha256,renderer_version,actor_id)
@@ -129,8 +132,26 @@ export class PartImages {
         item.source, item.source_file_id ?? null, item.source_version ?? null, item.source_sha256 ?? null,
         item.renderer_version ?? null, actor.userId], tx);
       await audit(this.db, tx, actor, item.sap_code, 'image.attach', {}, summary(row));
+      await lockBlob(tx);
+      if (!await this.store.exists(file.key)) {
+        staged = true;
+        await this.store.putObject(file.key, file.bytes);
+      }
       return { status: 'created', image: summary(row) };
-    });
+    };
+    try {
+      return await this.db.sequelize.transaction(attach);
+    } catch (error) {
+      if (staged) {
+        await this.db.sequelize.transaction(async (tx: unknown) => {
+          await lockBlob(tx);
+          const [reference] = await runPgSelect(this.db,
+            'SELECT 1 FROM rd_plm_part_images WHERE storage_key=$1 LIMIT 1', [file.key], tx);
+          if (!reference) await this.store.deleteObject(file.key);
+        });
+      }
+      throw error;
+    }
   }
 
   upload(actor: Actor, body: unknown) {

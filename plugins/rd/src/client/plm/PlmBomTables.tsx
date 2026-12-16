@@ -1,8 +1,8 @@
-import { SingleFacet, useVisibleColumns } from '../ui/tableFilters';
+import { useVisibleColumns } from '../ui/tableFilters';
 import { StatusPill, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@soundworkbench/workbench-kit/patterns';
 import { EbomLevel } from '../ui/EbomTree';
 import { PlmServerTable } from './PlmServerTable';
-import { Button, WorkbenchFacetFilterBar, type WorkbenchColumn } from '@soundworkbench/workbench-kit/patterns';
+import { Button, WorkbenchFacetedFilter, WorkbenchFacetFilterBar, type WorkbenchColumn } from '@soundworkbench/workbench-kit/patterns';
 import React, { useState } from 'react';
 import type { PlmBomEnrichedRow, PlmPart } from '../../shared/plm/index.js';
 import { RD_PART_MASTER_EDIT_ROLES } from '../../shared/part-master/index.js';
@@ -142,8 +142,10 @@ export function PlmEbomGridTable({
 
 export interface PlmPartsMasterTableProps {
   cleansingMode?: boolean;
-  cleansing?: string;
-  onCleansing?: (value: string) => void;
+  cleansing?: string[];
+  onCleansing?: (values: string[]) => void;
+  hasActiveFilters?: boolean;
+  onReset?: () => void;
   searchQuery?: string;
   onSearchChange?: (query: string) => void;
   filters?: React.ReactNode;
@@ -167,7 +169,7 @@ export interface PlmPartsMasterTableProps {
 }
 
 export function PlmPartsMasterTable({
-  cleansingMode, cleansing = '', onCleansing,
+  cleansingMode, cleansing = [], onCleansing, hasActiveFilters, onReset,
   searchQuery = '',
   onSearchChange,
   filters,
@@ -243,14 +245,16 @@ export function PlmPartsMasterTable({
     <>
       <div data-plm-parts-enrich-toolbar="true" style={{padding: 16, borderBottom: '1px solid var(--sw-border)'}}>
         <WorkbenchFacetFilterBar
+          hasActiveFilters={hasActiveFilters}
+          onReset={onReset && (() => { setChecked([]); onReset(); })}
           search={onSearchChange && {
             id: 'plmPartsSearch', 'aria-label': '搜索物料主数据', placeholder: '搜索 SAP 料号 / 名称 / 规格…',
             value: searchQuery, onChange: event => onSearchChange(event.target.value),
           }}
           children={<>{filters}
-            {cleansingMode && <SingleFacet title="清洗状态" value={cleansing || 'ALL'}
+            {cleansingMode && <WorkbenchFacetedFilter title="清洗状态" value={cleansing}
               options={[{value:'pending',label:'待清洗'},{value:'review',label:'待核准'},{value:'approved',label:'已核准'}]}
-              onChange={value => { setChecked([]); onCleansing?.(value === 'ALL' ? '' : value); }} />}
+              onChange={value => { setChecked([]); onCleansing?.(value); }} />}
           </>}
           actions={<>
             {display.toggle}

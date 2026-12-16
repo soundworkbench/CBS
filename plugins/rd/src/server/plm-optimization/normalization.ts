@@ -22,16 +22,16 @@ const grouped = `SELECT cluster_key,min(spec_normalized) AS spec,min(category_pa
     ORDER BY sap_code) AS members
   FROM parts GROUP BY cluster_key HAVING count(*)>1`;
 
-export type Page = { q: string; page: number; pageSize: number; filter: string };
-export async function clusters(db: Database, { q, page, pageSize, filter }: Page) {
+export type Page = { q: string; page: number; pageSize: number };
+export async function clusters(db: Database, { q, page, pageSize }: Page, decisionStatus: string[]) {
   const rows = await runPgSelect(db, `
     WITH parts AS (${approvedParts}), groups AS (${grouped})
     SELECT g.*,count(*) OVER()::int AS total FROM groups g
     WHERE EXISTS (SELECT 1 FROM parts p WHERE p.cluster_key=g.cluster_key AND
       concat_ws(' ',p.sap_code,p.name,p.spec_normalized,p.category_path) ILIKE '%' || $1 || '%')
-    AND ($2='' OR ($2='pending' AND NOT members @> '[{"decision":"Preferred"}]')
-      OR ($2='preferred' AND members @> '[{"decision":"Preferred"}]'))
-    ORDER BY spec,cluster_key LIMIT $3 OFFSET $4`, [q,filter,pageSize,(page-1)*pageSize]);
+    AND (cardinality($2::text[])=0 OR
+      CASE WHEN members @> '[{"decision":"Preferred"}]' THEN 'preferred' ELSE 'pending' END = ANY($2))
+    ORDER BY spec,cluster_key LIMIT $3 OFFSET $4`, [q,decisionStatus,pageSize,(page-1)*pageSize]);
   return { items: rows, total: rows[0]?.total ?? 0 };
 }
 
