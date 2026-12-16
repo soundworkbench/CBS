@@ -205,10 +205,10 @@ describe('computeSpanPoints & pure IPD SPAN model', () => {
     expect(classifySpanQuadrant(49.9, 49.9)).toBe('avoid_exit');
     expect(classifySpanQuadrant(0, 0)).toBe('avoid_exit');
 
-    expect(SPAN_QUADRANTS.grow_invest.label).toBe('增长/投资（明星）');
-    expect(SPAN_QUADRANTS.acquire_skills.label).toBe('技能获取（机会）');
-    expect(SPAN_QUADRANTS.harvest_cash.label).toBe('收获/现金牛');
-    expect(SPAN_QUADRANTS.avoid_exit.label).toBe('避免/退出');
+    expect(SPAN_QUADRANTS.grow_invest.label).toBe('增长投资');
+    expect(SPAN_QUADRANTS.acquire_skills.label).toBe('技能培育');
+    expect(SPAN_QUADRANTS.harvest_cash.label).toBe('获利维护');
+    expect(SPAN_QUADRANTS.avoid_exit.label).toBe('回避退出');
   });
 
   it('normalizes canonical 5 product line aliases deterministically', () => {
@@ -372,10 +372,10 @@ describe('PlanSpanMatrix interactive UI component', () => {
     );
 
     // All 4 standard IPD SPAN quadrant labels present on SVG & summary
-    expect(container.textContent).toContain('增长/投资（明星）');
-    expect(container.textContent).toContain('技能获取（机会）');
-    expect(container.textContent).toContain('收获/现金牛');
-    expect(container.textContent).toContain('避免/退出');
+    expect(container.textContent).toContain('增长投资');
+    expect(container.textContent).toContain('技能培育');
+    expect(container.textContent).toContain('获利维护');
+    expect(container.textContent).toContain('回避退出');
     expect(container.textContent).toContain('市场吸引力（0–100）');
     expect(container.textContent).toContain('竞争地位（0–100）');
 
@@ -425,7 +425,7 @@ describe('PlanSpanMatrix interactive UI component', () => {
     const detail = container.querySelector('[data-span-detail-card="L1"]')!;
     expect(detail).toBeTruthy();
     expect(detail.textContent).toContain('L1/EL 电声');
-    expect(detail.textContent).toContain('增长/投资（明星）');
+    expect(detail.textContent).toContain('增长投资');
     expect(detail.textContent).toContain('82 / 100');
     expect(detail.textContent).toContain('78 / 100');
     expect(detail.textContent).toContain('重点投入');
@@ -502,7 +502,7 @@ describe('PlanSpanMatrix interactive UI component', () => {
     fireEvent.change(attrInput, { target: { value: '76' } });
     fireEvent.change(compInput, { target: { value: '62' } });
     fireEvent.change(noteInput, { target: { value: '高通道数采订单增长快' } });
-    expect(container.textContent).toContain('象限预览：增长/投资（明星）');
+    expect(container.textContent).toContain('象限预览：增长投资');
 
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: '保存评分' }));
@@ -622,7 +622,7 @@ describe('PlanSpanMatrix interactive UI component', () => {
 
     const detail = container.querySelector('[data-span-detail-card="L5"]')!;
     expect(detail).toBeTruthy();
-    expect(detail.textContent).toContain('避免/退出');
+    expect(detail.textContent).toContain('回避退出');
 
     fireEvent.click(screen.getByRole('button', { name: /调整评分/ }));
     fireEvent.change(screen.getByLabelText('市场吸引力评分'), { target: { value: '68' } });

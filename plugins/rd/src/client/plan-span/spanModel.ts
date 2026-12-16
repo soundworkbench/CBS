@@ -103,10 +103,10 @@ export function toValidSpanScore(value: number | null | undefined): number | nul
  * Classifies a valid (X = competitivePosition, Y = marketAttractiveness) coordinate
  * into one of the 4 standard IPD SPAN quadrants.
  *
- * - Top-Right (X >= 50, Y >= 50): `grow_invest`    -> 增长/投资（明星）
- * - Top-Left  (X <  50, Y >= 50): `acquire_skills` -> 技能获取（机会）
- * - Bottom-Right (X >= 50, Y < 50): `harvest_cash` -> 收获/现金牛
- * - Bottom-Left  (X <  50, Y < 50): `avoid_exit`   -> 避免/退出
+ * - Top-Right (X >= 50, Y >= 50): `grow_invest`    -> 增长投资
+ * - Top-Left  (X <  50, Y >= 50): `acquire_skills` -> 技能培育
+ * - Bottom-Right (X >= 50, Y < 50): `harvest_cash` -> 获利维护
+ * - Bottom-Left  (X <  50, Y < 50): `avoid_exit`   -> 回避退出
  */
 export function classifySpanQuadrant(
   competitivePosition: number,

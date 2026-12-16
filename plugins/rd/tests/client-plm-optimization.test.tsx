@@ -75,3 +75,23 @@ it('prevents NRND selection and submits only the chosen code and original group 
   await waitFor(() => expect(request).toHaveBeenCalledWith(expect.objectContaining({url:'rdWorkbench:plmNormalizationApply',
     data:{cluster_key:'abc',version:'s1',preferred_sap_code:'B'}})));
 });
+
+it('formats deadstock summary valuations to at most 2 decimals with thousands separators for financial roles and hides them for engineers',async () => {
+  const request = vi.fn(async () => ({
+    status:200,
+    data:{data:{canViewFinancials:true,total:3,aged180:2,aged365:1,zeroBom:1,items:[],
+      valuations:[{currency:'CNY',totalDeadstockValue:10431032.15678,substitutableValue:234567.89123}]}},
+  }));
+  render(<AccessControlProvider initialProfile={{userId:'8',roles:['finance_viewer'],...computeWorkbenchCapabilities(['finance_viewer'],{rolesVerifiedFromDb:true})}}>
+    <OptimizationPanel mode="deadstock" client={{request} as any} />
+  </AccessControlProvider>);
+  expect(await screen.findByText(/呆滞总额 CNY 10,431,032\.16 · 可替代金额 CNY 234,567\.89/)).toBeTruthy();
+  expect(document.body.textContent).not.toContain('10,431,032.15678');
+
+  cleanup();
+  render(<AccessControlProvider initialProfile={{userId:'9',roles:['rd_engineer'],...computeWorkbenchCapabilities(['rd_engineer'],{rolesVerifiedFromDb:true})}}>
+    <OptimizationPanel mode="deadstock" client={{request} as any} />
+  </AccessControlProvider>);
+  await screen.findByText(/全部呆滞 3/);
+  expect(document.body.textContent).not.toMatch(/呆滞总额|可替代金额|10,431,032|CNY/);
+});

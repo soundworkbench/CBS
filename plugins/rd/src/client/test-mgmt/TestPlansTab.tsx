@@ -19,6 +19,7 @@ import { TestDrawer } from './TestDrawer';
 import {
   DEFAULT_STAGES,
   DEFAULT_TEST_TYPES,
+  formatTestPlanTypeLabel,
   PLAN_STATUS_LABELS,
   type TestMgmtApiClient,
   type TestPlanRecord,
@@ -99,7 +100,7 @@ export function TestPlansTab({
     const types = Array.from(new Set(plans.map((p) => p.testType).filter(Boolean)));
     return types.map((value) => ({
       value,
-      label: value,
+      label: formatTestPlanTypeLabel(value),
       count: plans.filter((p) => p.testType === value).length,
     }));
   }, [plans]);
@@ -354,7 +355,7 @@ export function TestPlansTab({
                         <div className="rd-tm-cell-sub">{plan.stage} 阶段</div>
                       </TableCell>
                       <TableCell>
-                        <StatusPill tone="neutral">{plan.testType}</StatusPill>
+                        <StatusPill tone="neutral">{formatTestPlanTypeLabel(plan.testType)}</StatusPill>
                       </TableCell>
                       <TableCell>{plan.ownerName || '—'}</TableCell>
                       <TableCell className="rd-tm-prog-cell">

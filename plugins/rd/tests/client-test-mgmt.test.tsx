@@ -848,4 +848,49 @@ describe('Track 2: Native Test Management (开发 → 测试)', () => {
       coverageStatus: 'open_loop',
     });
   });
+
+  it('maps English test plan type enums to Chinese labels in TestPlanExecutionView badge', async () => {
+    const { formatTestPlanTypeLabel } = await import('../src/client/test-mgmt/testMgmtApi');
+    const { TestPlanExecutionView } = await import('../src/client/test-mgmt/TestPlanExecutionView');
+    expect(formatTestPlanTypeLabel('hardware')).toBe('硬件功能');
+    expect(formatTestPlanTypeLabel('firmware')).toBe('固件软件');
+    expect(formatTestPlanTypeLabel('reliability')).toBe('环境可靠性');
+    expect(formatTestPlanTypeLabel('certification')).toBe('型式认证');
+    expect(formatTestPlanTypeLabel('HARDWARE')).toBe('硬件功能');
+    expect(formatTestPlanTypeLabel('硬件型式试验')).toBe('硬件型式试验');
+
+    const stubApi = {
+      listPlanRuns: vi.fn(async () => ({ items: [], total: 0 })),
+      updatePlan: vi.fn(),
+      recordPlanRun: vi.fn(),
+      createIssueFromRun: vi.fn(),
+    } as any;
+    const { container } = render(
+      <TestPlanExecutionView
+        api={stubApi}
+        canWrite={false}
+        onBack={vi.fn()}
+        plan={{
+          id: 99,
+          planCode: 'TP-99',
+          name: '声学固件与型式认证计划',
+          projectId: 'PRJ-01',
+          projectName: '声像仪',
+          stage: 'DVT',
+          testType: 'certification',
+          status: 'in_progress',
+          ownerName: '测试负责人',
+          targetReviewNode: 'TR4A',
+          reviewBound: false,
+          stats: { total: 0, executed: 0, pass: 0, fail: 0, block: 0, untested: 0, retest: 0, passRate: 0 },
+          updatedAt: '2026-12-16T00:00:00Z',
+          lockVersion: 1,
+        }}
+      />,
+    );
+    await waitFor(() => {
+      const titleRow = container.querySelector('.rd-tm-exec-title-row');
+      expect(titleRow?.textContent).toContain('型式认证');
+    });
+  });
 });

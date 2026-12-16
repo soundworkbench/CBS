@@ -362,6 +362,33 @@ export const TEST_CASE_TYPE_OPTIONS: ReadonlyArray<{ value: TestCaseTypeCode; la
   { value: 'reliability', label: '环境可靠性' },
 ];
 
+export const TEST_PLAN_TYPE_LABELS: Readonly<Record<string, string>> = {
+  hardware: '硬件功能',
+  firmware: '固件软件',
+  software: '软件测试',
+  reliability: '环境可靠性',
+  certification: '型式认证',
+  functional: '功能测试',
+  regression: '软件回归',
+  emc: 'EMC 认证',
+  exproof: '防爆与安规',
+  integration: '集成测试',
+  system: '系统测试',
+  acceptance: '验收测试',
+  performance: '性能测试',
+  acoustic: '声学测试',
+  safety: '安规测试',
+  pilot: '量产准出',
+  production: '量产准出',
+};
+
+export function formatTestPlanTypeLabel(testType?: string | null): string {
+  const raw = (testType ?? '').trim();
+  if (!raw) return '—';
+  const mapped = TEST_PLAN_TYPE_LABELS[raw.toLowerCase()];
+  return mapped ?? TEST_CASE_TYPE_LABELS[raw as TestCaseTypeCode] ?? raw;
+}
+
 export const PLAN_STATUS_LABELS: Record<TestPlanStatus, { label: string; tone: 'quiet' | 'info' | 'warn' | 'ok' }> = {
   draft: { label: '草稿', tone: 'quiet' },
   in_progress: { label: '进行中', tone: 'info' },

@@ -31,8 +31,12 @@ type Summary = {
 };
 type List<T> = { items: T[]; total: number; canViewFinancials: boolean };
 const pageSize = 20;
-const money = (value?: string | number, currency?: string) => value == null || !currency
-  ? '—' : currency + ' ' + Number(value).toLocaleString('zh-CN',{ maximumFractionDigits: 6 });
+const money = (value?: string | number, currency?: string, maxFractionDigits = 2) => {
+  if (value == null || !currency) return '—';
+  const num = Number(value);
+  if (!Number.isFinite(num)) return '—';
+  return currency + ' ' + num.toLocaleString('zh-CN', { maximumFractionDigits: maxFractionDigits });
+};
 
 function useData<T>(client: Props['client'], action: string, params: Record<string, unknown>, revision: number) {
   const [data, setData] = useState<T>();
@@ -152,7 +156,7 @@ function Panel({ mode,client,canView }: Props & { canView: boolean }) {
     { key:'usage',header:'在用 BOM',cell:r => r.bom_usage_count || '零 BOM' },
   ];
   if (financial) stockColumns.push(
-    { key:'unit_cost',header:'单位成本',cell:r => money(r.unit_cost,r.currency) },
+    { key:'unit_cost',header:'单位成本',cell:r => money(r.unit_cost,r.currency,6) },
     { key:'stock_value',header:'库存金额',cell:r => money(r.stock_value,r.currency) },
   );
   stockColumns.push({ key:'action',header:'操作',cell:r =>
