@@ -1,3 +1,4 @@
+import { WRITEBACK_TABLES } from '../meegle-writeback/schema';
 import rdProjects from './rd_projects';
 import rdWorkflowNodes from './rd_workflow_nodes';
 import rdRefreshRequests from './rd_refresh_requests';
@@ -226,6 +227,7 @@ export const RD_WORKBENCH_COLLECTION_NAMES = RD_WORKBENCH_COLLECTIONS.map((c) =>
  */
 export const RESTRICTED_REST_COLLECTION_NAMES: readonly string[] = Array.from(
   new Set<string>([
+    ...WRITEBACK_TABLES,
     ...IPD_OPS_RESTRICTED_REST_COLLECTION_NAMES,
     'rd_saved_views',
     'rd_approval_delegations',

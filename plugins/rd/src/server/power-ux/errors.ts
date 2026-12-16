@@ -22,6 +22,7 @@ export class PowerUxServiceError extends Error {
 }
 
 export interface PowerUxActor {
+  sourceChannel?: 'workbench' | 'mcp';
   userId: string;
   ownerUserId: number;
   name: string;

@@ -213,6 +213,7 @@ const NON_CACHED_READ_ONLY_ACTIONS: ReadonlySet<string> = new Set([
   'engineeringCatalog',
   'hubSummary',
   'refreshStatus',
+  'meegleWritebackStatus',
   'plmVaultDownload',
   'productImageServe',
   'plmReleasePkgDownload',
@@ -471,6 +472,9 @@ export const WRITE_INVALIDATION_NAMESPACES: Readonly<Record<string, readonly RdC
   accessAllowlistToggle: ['access'],
 
   // ---- Full-scope external syncs ----
+  meegleWritebackClaim: [], // Polling only changes private queue state.
+  meegleWritebackToggle: [],
+  meegleWritebackAck: ['ipd', 'projects', 'overview'],
   syncMeegle: RD_CACHE_NAMESPACES,
   syncMeegleWorkItems: RD_CACHE_NAMESPACES,
   syncSapPlm: RD_CACHE_NAMESPACES,

@@ -1,0 +1,182 @@
+import type { Database } from '@nocobase/database';
+import { z } from 'zod';
+import { scanZeroPiiStrict } from '../pii-guard';
+import { fingerprint, identifier, TASK_FIELDS, validateEnvelope, type Row } from './contract';
+import { enabledRoute } from './enqueue';
+
+const table = 'rd_meegle_writeback_outbox';
+const config = 'rd_meegle_writeback_config';
+const receipt = z.object({
+  id: z.union([z.string().regex(/^[1-9]\d{0,17}$/), z.number().int().positive().safe()]),
+  claimToken: z.string().uuid(),
+}).strict();
+const claim = z.union([receipt, z.object({ limit: z.number().int().min(1).max(50).default(10) }).strict()]);
+const ack = receipt.extend({
+  success: z.boolean(), durationMs: z.number().int().min(0).max(86400000),
+  externalId: identifier.optional(),
+  errorCode: z.enum(['RATE_LIMIT', 'TIMEOUT', 'REMOTE_ERROR', 'REJECTED', 'UNKNOWN_RESULT']).optional(),
+}).strict();
+const toggle = z.object({
+  enabled: z.boolean(), version: z.number().int().nonnegative(),
+  reason: z.string().trim().min(1).max(200).refine(s => !scanZeroPiiStrict(s).length),
+}).strict();
+
+export class WritebackConflict extends Error {}
+function queryFor(db: Database, transaction: unknown) {
+  return async (sql: string, ...bind: unknown[]): Promise<Row[]> => {
+    const [rows] = await db.sequelize.query(sql, { bind, transaction });
+    return rows;
+  };
+}
+type Query = ReturnType<typeof queryFor>;
+
+export async function toggleWriteback(db: Database, input: unknown, actor: string) {
+  const { enabled, version, reason } = toggle.parse(input);
+  return db.sequelize.transaction(async tx => {
+    const query = queryFor(db, tx);
+    const [state] = await query(`UPDATE ${config} SET enabled=$1, version=version+1, updated_by=$2,
+      reason=$3, updated_at=now() WHERE id=1 AND version=$4 AND enabled<>$1
+      RETURNING enabled,version`, enabled, identifier.parse(actor), reason, version);
+    if (!state) throw new WritebackConflict();
+    if (!enabled) {
+      await query(`UPDATE ${table} SET status='cancelled',updated_at=now()
+        WHERE status IN ('pending','failed','claimed')`);
+    }
+    return { ...state, effective: !!enabledRoute() && enabled };
+  });
+}
+
+export async function writebackStatus(db: Database) {
+  return db.sequelize.transaction(async tx => {
+    const query = queryFor(db, tx);
+    const [state] = await query(`SELECT enabled,version,updated_at FROM ${config} WHERE id=1`);
+    const counts = await query(`SELECT status,count(*)::int AS count FROM ${table} GROUP BY status`);
+    const deadLetters = await query(`SELECT id,entity_type,local_id,external_id,operation,retry_count,
+      last_error,updated_at FROM ${table} WHERE status='dead_letter' ORDER BY updated_at DESC LIMIT 50`);
+    return { ...state, effective: !!enabledRoute() && !!state?.enabled, counts, deadLetters };
+  });
+}
+
+async function audit(query: Query, row: Row, status: string, duration: number) {
+  await query(`INSERT INTO rd_meegle_writeback_audit
+    (outbox_id,actor_user_id,source_channel,entity_type,external_id,diff_json,meegle_status,duration_ms)
+    VALUES ($1,$2,$3,$4,$5,$6::jsonb,$7,$8)`, row.id, row.actor_user_id, row.source_channel,
+    row.entity_type, row.external_id, JSON.stringify({ before: row.before_json, after: row.after_json }),
+    status, duration);
+}
+
+async function fail(query: Query, row: Row, error: string, duration: number) {
+  const count = row.retry_count + 1;
+  const terminal = count >= 5 || error === 'UNKNOWN_RESULT' ||
+    (row.operation === 'create_subtask' && ['TIMEOUT', 'LEASE_EXPIRED'].includes(error));
+  const status = terminal ? 'dead_letter' : 'failed';
+  await query(`UPDATE ${table} SET retry_count=$2,status=$3,last_error=$4,
+    next_retry_at=now()+($5::integer * interval '1 second'),updated_at=now()
+    WHERE id=$1`, row.id, count, status, error, 2 ** (count - 1));
+  await audit(query, row, error, duration);
+  return { status, retryCount: count };
+}
+
+// Recheck the persisted target, including the two separate task types. No host-supplied routing.
+const bound = `EXISTS (SELECT 1 FROM rd_projects p WHERE p.work_item_id=o.project_id
+  AND p.source='meegle' AND p.data_source='live')
+  AND (o.entity_type='project' OR EXISTS (SELECT 1 FROM rd_ipd_tasks t
+    WHERE t.id::text=o.local_id AND t.project_id=o.project_id AND (
+      (o.operation='update' AND t.source_system='meegle' AND t.external_work_item_id=o.external_id
+        AND t.external_item_type=CASE WHEN o.entity_type='task' THEN '04' ELSE '12' END)
+      OR (o.operation='create_subtask' AND t.source_system='native' AND t.external_work_item_id IS NULL
+        AND EXISTS (SELECT 1 FROM rd_ipd_tasks parent WHERE parent.id=t.parent_task_id
+          AND parent.source_system='meegle' AND parent.external_item_type='04'
+          AND parent.project_id=t.project_id AND parent.external_work_item_id=o.parent_external_id)))))`;
+
+export async function claimWriteback(db: Database, input: unknown) {
+  const request = claim.parse(input);
+  if (!enabledRoute()) return [];
+  return db.sequelize.transaction(async tx => {
+    const query = queryFor(db, tx);
+    if (!(await query(`SELECT id FROM ${config} WHERE id=1 AND enabled FOR SHARE`)).length) return [];
+    let jobs: Row[];
+    if ('claimToken' in request) {
+      // A lease reserves work, not dispatch authority. Require a fresh preflight per HTTP attempt.
+      jobs = await query(`UPDATE ${table} o SET permitted_at=clock_timestamp()
+        WHERE id=$1 AND claim_token=$2 AND status='claimed' AND permitted_at IS NULL
+          AND lease_until>clock_timestamp()+interval '500 milliseconds' AND ${bound} RETURNING o.*`, request.id, request.claimToken);
+    } else {
+      const expired = await query(`SELECT * FROM ${table} WHERE status='claimed' AND lease_until<=now()
+        ORDER BY id LIMIT 50 FOR UPDATE SKIP LOCKED`);
+      for (const job of expired) await fail(query, job, 'LEASE_EXPIRED', 0);
+      jobs = await query(`WITH due AS (
+        SELECT o.id FROM ${table} o WHERE o.status IN ('pending','failed') AND o.next_retry_at<=now()
+          AND NOT EXISTS (SELECT 1 FROM ${table} prior WHERE prior.entity_type=o.entity_type
+            AND prior.local_id=o.local_id AND prior.id<o.id AND prior.status IN ('pending','failed','claimed'))
+          AND ${bound}
+        ORDER BY o.next_retry_at,o.id LIMIT $1 FOR UPDATE SKIP LOCKED)
+        UPDATE ${table} o SET status='claimed',claim_token=gen_random_uuid(),permitted_at=NULL,
+          lease_until=now()+interval '60 seconds',updated_at=now()
+        FROM due WHERE o.id=due.id RETURNING o.*`, request.limit);
+    }
+    return jobs.map(job => {
+      validateEnvelope(job);
+      return {
+        id: job.id, idempotency_key: job.idempotency_key, space_key: job.space_key,
+        project_id: job.project_id, entity_type: job.entity_type, meegle_type_key: job.meegle_type_key,
+        external_id: job.external_id, parent_external_id: job.parent_external_id, operation: job.operation,
+        changed_fields_json: job.changed_fields_json, before_json: job.before_json, after_json: job.after_json,
+        echo_fingerprint: job.echo_fingerprint, source_channel: job.source_channel, retry_count: job.retry_count,
+        claim_token: job.claim_token, lease_until: job.lease_until, permit_ms: 'claimToken' in request ? 500 : 0,
+      };
+    });
+  });
+}
+
+async function recordPush(query: Query, job: Row, externalId: string) {
+  const project = job.entity_type === 'project';
+  const create = job.operation === 'create_subtask';
+  const target = project ? 'rd_projects' : 'rd_ipd_tasks';
+  const key = project ? 'work_item_id' : 'id';
+  const [row] = await query(`SELECT * FROM ${target} WHERE ${key}=$1 FOR UPDATE`, job.local_id);
+  if (!row || (project ? row.source !== 'meegle' || row.data_source !== 'live'
+    : row.project_id !== job.project_id || (create ? row.source_system !== 'native' || row.external_work_item_id
+      : row.source_system !== 'meegle' || row.external_work_item_id !== externalId ||
+        row.external_item_type !== (job.entity_type === 'task' ? '04' : '12')))) {
+    throw new WritebackConflict();
+  }
+  const pending = { ...row.last_pushed_fields_json, ...job.after_json };
+  const bind: unknown[] = [job.local_id, JSON.stringify(pending), fingerprint(pending)];
+  let binding = '';
+  if (create) {
+    // Persist the returned ID on the original local child. Protect edits made during dispatch.
+    const dirty = TASK_FIELDS.filter(k => Object.hasOwn(job.after_json, k));
+    binding = `,source_system='meegle',external_item_type='12',external_work_item_id=$4,
+      external_parent_work_item_id=$5,local_edited_fields=$6::jsonb,lock_version=lock_version+1`;
+    bind.push(externalId, job.parent_external_id, JSON.stringify(dirty));
+  }
+  await query(`UPDATE ${target} SET last_pushed_fields_json=$2::jsonb,last_pushed_at=now(),
+    last_echo_fingerprint=$3${binding} WHERE ${key}=$1`, ...bind);
+}
+
+// A completed external attempt still needs accounting when dispatch has been switched off.
+export async function ackWriteback(db: Database, input: unknown) {
+  const request = ack.parse(input);
+  return db.sequelize.transaction(async tx => {
+    const query = queryFor(db, tx);
+    const [job] = await query(`SELECT * FROM ${table} WHERE id=$1 AND claim_token=$2 FOR UPDATE`,
+      request.id, request.claimToken);
+    if (!job) throw new WritebackConflict();
+    if (job.status !== 'claimed' && job.status !== 'cancelled') return { status: job.status };
+    validateEnvelope(job);
+    if (job.status === 'cancelled' && !request.success) {
+      await audit(query, job, 'CANCELLED', request.durationMs);
+      await query(`UPDATE ${table} SET claim_token=NULL WHERE id=$1`, job.id);
+      return { status: job.status };
+    }
+    if (!request.success) return fail(query, job, request.errorCode ?? 'REMOTE_ERROR', request.durationMs);
+    const externalId = request.externalId ?? job.external_id;
+    if (!externalId || (job.external_id && externalId !== job.external_id)) throw new WritebackConflict();
+    await recordPush(query, job, externalId);
+    await query(`UPDATE ${table} SET status='succeeded',external_id=$2,updated_at=now(),last_error=NULL
+      WHERE id=$1`, job.id, externalId);
+    await audit(query, { ...job, external_id: externalId }, 'SUCCEEDED', request.durationMs);
+    return { status: 'succeeded' };
+  });
+}
