@@ -488,11 +488,11 @@ describe('SSOT Wave 1 Frontend: 5-Line 4-Level Product Tree, 3-Tier Images & Tec
     expect(container.textContent).not.toContain('工业销售部');
     expect(container.textContent).not.toContain('公研中心');
 
-    // Text-only 4 Segmented Tabs: 产品树 | 列表 | 卡片 | 生命周期
+    // Text-only 5 Segmented Tabs: 产品树 | 列表 | 卡片 | 生命周期 | 数据对账
     const tabLabels = Array.from(container.querySelectorAll('[data-products-tab]')).map((el) =>
       el.textContent?.trim(),
     );
-    expect(tabLabels).toEqual(['产品树', '列表', '卡片', '生命周期']);
+    expect(tabLabels).toEqual(['产品树', '列表', '卡片', '生命周期', '数据对账']);
 
     // 4-level hierarchy: EL.1 has Series (SER-EL-FREEFIELD -> depth="series");
     // IM.1 has NO series -> model renders directly under Family (depth="family")!

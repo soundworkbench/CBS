@@ -12,8 +12,7 @@ export function hasRdGovernanceRole(roles?: readonly string[]): boolean {
 
 export const INSIGHTS_SUB_TAB_LABELS = {
   recommendations: '行动建议',
-  requirements: '创意需求',
-  issues: '数据对账',
+  ideas: '创意需求',
 } as const;
 
 export type InsightsSubTab = keyof typeof INSIGHTS_SUB_TAB_LABELS;

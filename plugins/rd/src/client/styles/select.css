@@ -177,8 +177,8 @@
 .sw-rd-root [data-ipd-ops-table="tasks"] th:nth-child(2) { width: 36%; }
 .sw-rd-root [data-insights-panel] tr[data-insight-row] { cursor: pointer; }
 .sw-rd-root [data-insights-panel] th:nth-child(5) { width: 32%; }
-.sw-rd-root [data-insights-view] .sw-stat-grid {
+.sw-rd-root [data-product-reconciliation] .sw-stat-grid {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
 }
-.sw-rd-root [data-insights-view] [data-slot="alert"] button { white-space: normal; height: auto; }
+.sw-rd-root [data-product-reconciliation] [data-slot="alert"] button { white-space: normal; height: auto; }
 .sw-rd-root [data-gtm-panel="gtm-launch"] .sw-table-toolbar { margin-top: .75rem; }

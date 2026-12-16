@@ -1,3 +1,4 @@
+export { ensureProductHubStyles } from './productHubStyles';
 export {
   ProductsDirectoryView,
   type ProductsDirectoryViewMode,
@@ -41,7 +42,6 @@ export {
 } from './ProductThumbImage';
 export {
   createProductHubApi,
-  ensureProductHubStyles,
   PRODUCT_MATURITY_LABELS,
   ProductHubApiError,
   setProductHubApiClient,

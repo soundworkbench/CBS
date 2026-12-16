@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { WithWorkbenchRole } from './fixtures/workbench-access';
 import { CbbShelfView } from '../src/client/components/CbbShelfView';
-import { InsightsView } from '../src/client/components/InsightsView';
+import { ProductsDirectoryView } from '../src/client/product-hub/ProductsDirectoryView';
 import { PlmPartsMasterTable } from '../src/client/plm/PlmBomTables';
 import { PlmBomTree } from '../src/client/plm/PlmBomTree';
 import { PlmPartDetailContent } from '../src/client/plm/PlmPartDetailContent';
@@ -545,7 +545,7 @@ describe('v2.2.67 Wave 2 Frontend Unified Mounting & Anti-AI-Slop Guardrails', (
     });
   });
 
-  it('mounts InsightsReconcileBar at top of InsightsView (secondary button) and 批量导入（认证 / AVL） in PlmQualityComplianceView', async () => {
+  it('mounts InsightsReconcileBar at top of product catalog reconciliation (secondary button) and 批量导入（认证 / AVL） in PlmQualityComplianceView', async () => {
     globalThis.fetch = vi.fn(async (input) => {
       const url = String(input);
       if (url.includes('rdWorkbench:insightsReconcileStatus')) {
@@ -575,13 +575,13 @@ describe('v2.2.67 Wave 2 Frontend Unified Mounting & Anti-AI-Slop Guardrails', (
     }) as typeof fetch;
 
     const { container: insightsContainer } = render(
-      <WithWorkbenchRole><InsightsView initialSubTab="issues" onOpenDrawer={vi.fn()} /></WithWorkbenchRole>,
+      <WithWorkbenchRole><ProductsDirectoryView initialViewMode="issues" onOpenProduct={vi.fn()} /></WithWorkbenchRole>,
     );
     await waitFor(() => {
       expect(insightsContainer.querySelector('[data-insights-reconcile-mount="true"]')).toBeTruthy();
       expect(insightsContainer.querySelector('[data-testid="reconcile-trigger-btn"]')).toBeTruthy();
     });
-    // Single dark primary CTA in InsightsView: topbar "+ 登记新问题" only
+    // Single primary remediation CTA in product catalog: topbar "+ 登记新问题" only
     expect(insightsContainer.querySelectorAll('.cs-btn--primary')).toHaveLength(1);
 
     cleanup();
@@ -621,6 +621,7 @@ describe('v2.2.67 Wave 2 Frontend Unified Mounting & Anti-AI-Slop Guardrails', (
       'src/client/plm/PlmBomTree.tsx',
       'src/client/components/CbbShelfView.tsx',
       'src/client/components/InsightsView.tsx',
+      'src/client/components/ProductReconciliation.tsx',
       'src/client/plm/quality/PlmQualityComplianceView.tsx',
       'src/client/part-master/PartEngineeringEditor.tsx',
       'src/client/part-master/PartBulkImportModal.tsx',

@@ -142,6 +142,7 @@ export interface FinancialModelOutput {
 }
 
 export interface BusinessCaseRecord {
+  project_work_item_id?: string;
   id: number;
   project_id: number | null;
   product_id?: number | null;

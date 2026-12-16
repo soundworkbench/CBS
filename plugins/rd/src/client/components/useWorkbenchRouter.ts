@@ -1,6 +1,7 @@
 import type { ProjectTab } from './projectModel';
 import { useViewer } from '../viewer';
-import { RD_MENU_LABELS, type InsightsSubTab } from '../../shared/shell-domain';
+import { RD_MENU_LABELS } from '../../shared/shell-domain';
+import type { InsightsRouteTab } from './insightNavigation';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { useAPIClient } from '@nocobase/client';
 import type { GtmSubTab } from '../../shared/gtm';
@@ -131,10 +132,19 @@ function buildNavHash(nextNav: NavKey, plmTab: PlmTabKey = 'bom'): string {
 
 const SIMPLE_HASH_NAVS = new Set<string>([
   'biz-overview', 'biz-products', 'plan-roadmap', 'plan-business-case', 'plan-portfolio',
-  'eng-prototypes', 'eng-certs', 'eng-reuse', 'workbox', 'insights', 'projects',
+  'eng-prototypes', 'eng-certs', 'eng-reuse', 'workbox', 'projects',
   'tasks', 'requirements', 'risks', 'issues', 'tests', 'timesheet', 'schedule',
   'reviews', 'sunset', 'escalation', 'waist', 'ptree', 'ttree', 'cbb', 'access', 'overview',
 ]);
+
+function insightsRoute(queryParams?: Record<string, string>): InitialRouteState {
+  return {
+    nav: queryParams?.tab === 'issues' ? 'biz-products' : 'insights',
+    projTab: 'list',
+    flowMode: 'l2',
+    ...(queryParams ? { queryParams } : {}),
+  };
+}
 
 function parseHashRoute(hash: string): InitialRouteState | null {
   const { baseLower, queryParams } = splitHashAndQuery(hash);
@@ -142,6 +152,7 @@ function parseHashRoute(hash: string): InitialRouteState | null {
   const withQuery = (state: InitialRouteState): InitialRouteState =>
     queryParams ? { ...state, queryParams } : state;
   const key = baseLower.startsWith('#') ? baseLower.slice(1) : '';
+  if (key === 'insights') return insightsRoute(queryParams);
   if (SIMPLE_HASH_NAVS.has(key)) {
     return withQuery({ nav: key as NavKey, projTab: 'list', flowMode: 'l2' });
   }
@@ -340,9 +351,9 @@ export function readInitialRoute(
     const legacy = legacyRdTarget(locationObj.pathname);
     if (legacy === '/rd/sunset') return { nav: 'sunset', projTab: 'list', flowMode: 'l2' };
     if (legacy === '/rd/escalation') return { nav: 'escalation', projTab: 'list', flowMode: 'l2' };
-    if (legacy === '/rd/plan/insights?tab=issues') return { nav: 'insights', projTab: 'list', flowMode: 'l2', queryParams: { tab: 'issues' } };
-    if (legacy === '/rd/plan/insights?tab=requirements') return { nav: 'insights', projTab: 'list', flowMode: 'l2', queryParams: { tab: 'requirements' } };
-    if (legacy === '/rd/plan/insights') return { nav: 'insights', projTab: 'list', flowMode: 'l2' };
+    if (legacy === '/rd/plan/insights?tab=issues') return insightsRoute({ tab: 'issues' });
+    if (legacy === '/rd/plan/insights?tab=requirements') return insightsRoute({ tab: 'requirements' });
+    if (legacy === '/rd/plan/insights') return insightsRoute();
     if (legacy && legacy.startsWith('/rd/biz/growth')) {
       const legacyParams = new URLSearchParams(legacy.includes('?') ? legacy.slice(legacy.indexOf('?') + 1) : '');
       const searchParams = new URLSearchParams(locationObj.search);
@@ -377,8 +388,6 @@ export function readInitialRoute(
   }
 
   if (locationObj) {
-    const shellTab = params.get('tab');
-    const shellQuery = shellTab && Object.hasOwn(RD_MENU_LABELS.insights, shellTab) ? `?tab=${shellTab}` : '';
     // P2-1: Evaluate explicit #hash before /rd-workbench/<seg> so mixed /rd-workbench/<seg>#<nav> reloads preserve the hash
     if (hashRoute) return hashRoute;
     if (partRoute) return partRoute;
@@ -390,6 +399,13 @@ export function readInitialRoute(
       const rawParts = rawSegment.split('/');
       const [group, tab, extra] = segment.split('/');
       const searchEntries = params.size > 0 ? Object.fromEntries(params.entries()) : undefined;
+      if (group === 'insights' || (group === 'plan' && tab === 'insights')) {
+        const subTab = group === 'plan' ? extra : tab;
+        if (subTab && (subTab === 'requirements' || subTab === 'issues' || Object.hasOwn(RD_MENU_LABELS.insights, subTab))) {
+          return insightsRoute({ ...searchEntries, tab: subTab });
+        }
+        return insightsRoute(searchEntries);
+      }
       if (group === 'biz') {
         if (!tab || tab === 'overview') {
           return { nav: 'biz-overview', projTab: 'list', flowMode: 'l2', ...(searchEntries ? { queryParams: searchEntries } : {}) };
@@ -452,13 +468,6 @@ export function readInitialRoute(
         };
       }
       if (group === 'plan') {
-        if (tab === 'insights') {
-          const subTab = extra && Object.hasOwn(RD_MENU_LABELS.insights, extra) ? extra : undefined;
-          const mergedQuery = subTab
-            ? { ...(searchEntries ?? {}), tab: subTab }
-            : searchEntries;
-          return { nav: 'insights', projTab: 'list', flowMode: 'l2', ...(mergedQuery ? { queryParams: mergedQuery } : {}) };
-        }
         if (!tab || tab === 'roadmap') {
           return { nav: 'plan-roadmap', projTab: 'list', flowMode: 'l2', ...(searchEntries ? { queryParams: searchEntries } : {}) };
         }
@@ -505,9 +514,6 @@ export function readInitialRoute(
           return project ? { nav: 'projects', projTab: 'list', flowMode: 'l2', queryParams: { project } }
             : parseHashRoute('#projects')!;
         }
-        if (group === 'insights' && Object.hasOwn(RD_MENU_LABELS.insights, tab)) {
-          return { nav: 'insights', projTab: 'list', flowMode: 'l2', queryParams: { tab } };
-        }
         if (group === 'ipd' && Object.hasOwn(RD_MENU_LABELS[group], tab)) {
           const parsed = parseHashRoute(`#${tab}`)!;
           return searchEntries ? { ...parsed, queryParams: searchEntries } : parsed;
@@ -522,7 +528,7 @@ export function readInitialRoute(
         if (parsedPlm) return parsedPlm;
       }
       const route = segment === 'ipd' ? 'projects' : segment;
-      const parsed = parseHashRoute(`#${route}${shellQuery}`);
+      const parsed = parseHashRoute(`#${route}`);
       if (parsed) return parsed;
     }
 
@@ -538,6 +544,7 @@ export function readInitialRoute(
         plmTab: parsePlmHashTab(hash) ?? 'bom',
       };
     }
+    if (seg === 'insights') return insightsRoute(params.size ? Object.fromEntries(params) : undefined);
     if (seg && VALID_NAVS.includes(seg as NavKey)) {
       return parseHashRoute(`#${seg}`)!;
     }
@@ -876,7 +883,7 @@ export function useWorkbenchRouter(initialNav: NavKey | undefined, closeSheet: (
     [closeSheet, plmTarget.tab],
   );
 
-  const handleSelectInsightsTab = useCallback((tab: InsightsSubTab) => {
+  const handleSelectInsightsTab = useCallback((tab: InsightsRouteTab) => {
     setNavState('insights');
     setRouteQuery({ tab });
     setMobileNavOpen(false);

@@ -1,0 +1,561 @@
+/* Portfolio SPAN Matrix styles (scoped under .rd-span, semantic theme tokens only, crisp 1px solid gridlines) */
+
+.rd-span {
+  --rd-span-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --rd-span-ok: var(--sw-success, var(--chart-2));
+  --rd-span-warn: var(--sw-warning, var(--chart-4));
+  --rd-span-danger: var(--destructive);
+  --rd-span-info: var(--primary);
+  --rd-span-q-grow: color-mix(in srgb, var(--rd-span-ok) 8%, transparent);
+  --rd-span-q-skills: color-mix(in srgb, var(--rd-span-info) 7%, transparent);
+  --rd-span-q-harvest: color-mix(in srgb, var(--rd-span-warn) 8%, transparent);
+  --rd-span-q-avoid: color-mix(in srgb, var(--rd-span-danger) 6%, transparent);
+  --rd-span-grid-minor: color-mix(in srgb, var(--border) 62%, transparent);
+  --rd-span-grid-major: color-mix(in srgb, var(--foreground) 22%, var(--border));
+
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--card);
+  color: var(--foreground);
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+:is([data-theme="dark"], .dark) .rd-span,
+.rd-span[data-theme="dark"] {
+  --rd-span-q-grow: color-mix(in srgb, var(--rd-span-ok) 14%, transparent);
+  --rd-span-q-skills: color-mix(in srgb, var(--rd-span-info) 13%, transparent);
+  --rd-span-q-harvest: color-mix(in srgb, var(--rd-span-warn) 14%, transparent);
+  --rd-span-q-avoid: color-mix(in srgb, var(--rd-span-danger) 12%, transparent);
+  --rd-span-grid-minor: color-mix(in srgb, var(--border) 75%, transparent);
+  --rd-span-grid-major: color-mix(in srgb, var(--foreground) 28%, var(--border));
+}
+
+/* Header & Toolbar */
+.rd-span-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.rd-span-title-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  flex: 1 1 280px;
+}
+
+.rd-span-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.rd-span-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: -0.01em;
+  color: var(--foreground);
+}
+
+.rd-span-subtitle {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--muted-foreground);
+}
+
+.rd-span-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+
+/* Quadrant Summary Strip */
+.rd-span-summary-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--muted);
+}
+
+.rd-span-summary-pills {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.rd-span-basis-note {
+  font-size: 12px;
+  color: var(--muted-foreground);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Main Split Workspace: Matrix (left) + Pending Tray (right) */
+.rd-span-workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1.65fr) minmax(300px, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+@media (max-width: 1040px) {
+  .rd-span-workspace {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.rd-span-matrix-col {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.rd-span-canvas-frame {
+  position: relative;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--background);
+  padding: 10px 12px 12px;
+  overflow: hidden;
+}
+
+.rd-span-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 460px;
+  user-select: none;
+}
+
+/* SVG Quadrant Fills & Crisp 1px Solid Gridlines */
+.rd-span-quad-grow {
+  fill: var(--rd-span-q-grow);
+}
+
+.rd-span-quad-skills {
+  fill: var(--rd-span-q-skills);
+}
+
+.rd-span-quad-harvest {
+  fill: var(--rd-span-q-harvest);
+}
+
+.rd-span-quad-avoid {
+  fill: var(--rd-span-q-avoid);
+}
+
+.rd-span-grid-line {
+  stroke: var(--rd-span-grid-minor);
+  stroke-width: 1;
+  shape-rendering: crispEdges;
+}
+
+.rd-span-mid-line {
+  stroke: var(--rd-span-grid-major);
+  stroke-width: 1;
+  shape-rendering: crispEdges;
+}
+
+.rd-span-axis-border {
+  fill: none;
+  stroke: var(--border);
+  stroke-width: 1;
+  shape-rendering: crispEdges;
+}
+
+.rd-span-tick-label {
+  fill: var(--muted-foreground);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.rd-span-axis-title {
+  fill: var(--foreground);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.rd-span-quad-label {
+  fill: var(--muted-foreground);
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
+.rd-span-quad-label-grow {
+  fill: var(--rd-span-ok);
+}
+
+.rd-span-quad-label-skills {
+  fill: var(--rd-span-info);
+}
+
+.rd-span-quad-label-harvest {
+  fill: var(--rd-span-warn);
+}
+
+.rd-span-quad-label-avoid {
+  fill: var(--rd-span-danger);
+}
+
+/* Interactive Bubbles */
+.rd-span-bubble {
+  cursor: pointer;
+  outline: none;
+}
+
+.rd-span-bubble-circle {
+  fill-opacity: 0.24;
+  stroke-width: 1.75;
+  transition: fill-opacity 160ms var(--rd-span-ease), stroke-width 160ms var(--rd-span-ease);
+}
+
+.rd-span-bubble:hover .rd-span-bubble-circle,
+.rd-span-bubble:focus-visible .rd-span-bubble-circle {
+  fill-opacity: 0.38;
+  stroke-width: 2.25;
+}
+
+.rd-span-bubble[data-selected="true"] .rd-span-bubble-circle {
+  fill-opacity: 0.44;
+  stroke-width: 2.5;
+}
+
+.rd-span-bubble-ring {
+  fill: none;
+  stroke: var(--primary);
+  stroke-width: 2;
+  opacity: 0;
+  transition: opacity 160ms var(--rd-span-ease);
+}
+
+.rd-span-bubble[data-selected="true"] .rd-span-bubble-ring,
+.rd-span-bubble:focus-visible .rd-span-bubble-ring {
+  opacity: 1;
+}
+
+.rd-span-bubble-label {
+  fill: var(--foreground);
+  font-size: 11px;
+  font-weight: 600;
+  pointer-events: none;
+}
+
+/* Honest Empty Overlay (when 0 plotted points) */
+.rd-span-empty-overlay {
+  margin-top: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--muted);
+  font-size: 12.5px;
+  color: var(--muted-foreground);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+/* Line Legend */
+.rd-span-legend {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 2px 2px 0;
+}
+
+.rd-span-legend-items {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.rd-span-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+
+.rd-span-legend-swatch {
+  width: 9px;
+  height: 9px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+/* Bubble Detail Summary Card */
+.rd-span-detail-card {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--background);
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.rd-span-detail-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.rd-span-detail-title-col {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.rd-span-detail-name {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--foreground);
+}
+
+.rd-span-detail-sub {
+  font-size: 12px;
+  color: var(--muted-foreground);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+.rd-span-detail-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.rd-span-detail-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(125px, 1fr));
+  gap: 10px;
+}
+
+.rd-span-metric-cell {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--card);
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.rd-span-metric-label {
+  font-size: 11.5px;
+  color: var(--muted-foreground);
+}
+
+.rd-span-metric-val {
+  font-size: 14px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--foreground);
+}
+
+.rd-span-recommendation {
+  border-left: 2px solid var(--primary);
+  background: var(--muted);
+  border-radius: var(--radius-sm);
+  padding: 9px 12px;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--foreground);
+}
+
+.rd-span-detail-placeholder {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--muted);
+  padding: 12px 14px;
+  font-size: 12.5px;
+  color: var(--muted-foreground);
+}
+
+/* Pending Tray ("待评估（未接入 SPAN 评分）") */
+.rd-span-tray {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--background);
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.rd-span-tray-head {
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--border);
+  background: var(--muted);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.rd-span-tray-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--foreground);
+}
+
+.rd-span-tray-desc {
+  margin: 0;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--muted-foreground);
+}
+
+.rd-span-tray-list {
+  display: flex;
+  flex-direction: column;
+  max-height: 440px;
+  overflow-y: auto;
+}
+
+.rd-span-tray-empty {
+  padding: 20px 14px;
+  text-align: center;
+  font-size: 12.5px;
+  color: var(--muted-foreground);
+}
+
+.rd-span-tray-item {
+  padding: 11px 14px;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.rd-span-tray-item:last-child {
+  border-bottom: 0;
+}
+
+.rd-span-tray-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.rd-span-tray-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.rd-span-tray-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--foreground);
+  word-break: break-word;
+}
+
+.rd-span-tray-sub {
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+
+.rd-span-tray-readonly {
+  font-size: 11.5px;
+  color: var(--muted-foreground);
+  white-space: nowrap;
+}
+
+/* Inline 1-Click Score Entry Form */
+.rd-span-inline-form {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--card);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.rd-span-inline-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.rd-span-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--foreground);
+}
+
+.rd-span-input {
+  width: 100%;
+  min-height: 30px;
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--background);
+  color: var(--foreground);
+  font-size: 12.5px;
+  font-family: inherit;
+  font-variant-numeric: tabular-nums;
+  box-sizing: border-box;
+}
+
+.rd-span-input:focus {
+  outline: 2px solid var(--ring);
+  outline-offset: -1px;
+}
+
+.rd-span-inline-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.rd-span-inline-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.rd-span-form-error {
+  font-size: 12px;
+  color: var(--destructive);
+}

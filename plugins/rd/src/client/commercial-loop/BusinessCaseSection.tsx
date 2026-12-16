@@ -34,6 +34,8 @@ export interface BusinessCaseSectionProps {
   comparison: ScenarioComparisonResult | null;
   selectedProjectCode: string;
   busy: boolean;
+  canCreate?: boolean;
+  canFreeze?: boolean;
   onSelectProjectCode: (code: string) => void;
   onCreate: (input: BusinessCaseCreateInput) => Promise<void>;
   onFreeze: (record: BusinessCaseRecord) => Promise<void>;
@@ -50,6 +52,8 @@ export const BusinessCaseSection: React.FC<BusinessCaseSectionProps> = ({
   comparison,
   selectedProjectCode,
   busy,
+  canCreate = true,
+  canFreeze = true,
   onSelectProjectCode,
   onCreate,
   onFreeze,
@@ -122,7 +126,7 @@ export const BusinessCaseSection: React.FC<BusinessCaseSectionProps> = ({
                 options={uniqueCodes.map((code) => ({ value: code, label: `情景对比：${code}` }))}
               />
             )}
-            <button
+            {canCreate && <button
               type="button"
               style={primaryBtnStyle(busy)}
               disabled={busy}
@@ -130,11 +134,11 @@ export const BusinessCaseSection: React.FC<BusinessCaseSectionProps> = ({
             >
               <Plus size={14} />
               {formOpen ? '收起测算器' : '新建商业论证'}
-            </button>
+            </button>}
           </div>
         </div>
 
-        {formOpen && (
+        {canCreate && formOpen && (
           <form onSubmit={handleSubmit} style={{ ...mutedBoxStyle, display: 'flex', flexDirection: 'column', gap: 12 }}>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 10 }}>
               <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
@@ -278,7 +282,7 @@ export const BusinessCaseSection: React.FC<BusinessCaseSectionProps> = ({
                         <span style={{ fontSize: 11.5, color: CL_TOKENS.textSecondary, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                           <Lock size={12} /> 不可篡改
                         </span>
-                      ) : (
+                      ) : !canFreeze || item.title.startsWith('【待测算】') ? '—' : (
                         <button
                           type="button"
                           style={secondaryBtnStyle(busy)}

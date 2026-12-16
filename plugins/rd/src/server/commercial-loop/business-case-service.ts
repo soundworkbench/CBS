@@ -179,6 +179,21 @@ export async function listBusinessCases(
     );
   }
 
+  // Project detail and review routes use the work item key, never the database id.
+  const ids = [...new Set(items.flatMap(item => item.project_id ? [item.project_id] : []))];
+  if (ids.length) {
+    const projects = await requireCommercialCollection(db, 'rd_projects').model.findAll({
+      where: { id: ids }, attributes: ['id', 'work_item_id'], raw: true,
+    });
+    const keys = new Map(projects.map(row => {
+      const project = toPlainRow(row);
+      return [String(project.id), String(project.work_item_id ?? '')] as const;
+    }));
+    for (const item of items) {
+      const key = keys.get(String(item.project_id));
+      if (key) item.project_work_item_id = key;
+    }
+  }
   return { items, total: items.length };
 }
 

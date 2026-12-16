@@ -531,8 +531,9 @@ function RdWorkbenchView({
     );
   }
 
-  const insightsTab = Object.hasOwn(INSIGHTS_SUB_TAB_LABELS, routeQuery.tab ?? '')
-    ? routeQuery.tab as InsightsSubTab : 'recommendations';
+  const insightsTab = routeQuery.tab === 'requirements' ? 'ideas'
+    : Object.hasOwn(INSIGHTS_SUB_TAB_LABELS, routeQuery.tab ?? '')
+      ? routeQuery.tab as InsightsSubTab : 'recommendations';
   const handlePrefetchItem = useCallback(
     (item: Parameters<typeof prefetchSidebarItem>[0]) => {
       void prefetchSidebarItem(item, {
@@ -647,16 +648,12 @@ function RdWorkbenchView({
                   inset={inInset}
                   scrolled={scrolled}
                   apiClient={apiClient}
-                  projects={ipdOpsProjectOptions.map(({ projectId, projectName }) => ({ id: projectId, name: projectName }))}
-                  initialSubTab={insightsTab}
+                  projects={ipdOpsProjectOptions.map(({ projectId, projectName, productLine }) => ({ id: projectId, name: projectName, productLine }))}
+                  initialSubTab={routeQuery.tab === 'requirements' ? 'requirements' : insightsTab}
                   navigationInSidebar={inInset}
                   onSubTabChange={handleSelectInsightsTab}
                   onToggleMobileNav={inInset ? undefined : handleToggleMobileNav}
                   onOpenDrawer={handlePlmOpenDrawer}
-                  onSummaryChange={updateBadge}
-                  onJumpToBom={(sap) => handleNavigateToPlm({ tab: 'bom', productId: sap })}
-                  onJumpToFlow={handlePlmJumpToFlow}
-                  onJumpToQualityCerts={() => handleNavigateToPlm({ tab: 'quality', subTab: 'certs' })}
                   onToast={showToast}
                   onOpenCommandPalette={openCommandPalette}
                 />
@@ -857,6 +854,7 @@ function RdWorkbenchView({
                   canViewBusinessFinancials={capabilities.canViewBusinessFinancials}
                   productDetailId={productDetailId}
                   routeQuery={routeQuery}
+                  onInsightsSummaryChange={updateBadge}
                   onNavigateProduct={(id, tab) => openProductDetail(String(id), tab)}
                   onCloseProductDetail={closeProductDetail}
                   onNavigateGrowth={(pid, tab) =>
