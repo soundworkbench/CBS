@@ -117,6 +117,7 @@ describe('Wave 2B: Navigation IA, Governance Migration & 8 Two-Char IPD Modules'
     expect(RD_SHELL_DOMAIN.settings.map((s) => [s.key, s.label, s.path])).toEqual([
       ['access', '权限与成员', '/rd/access'],
       ['overview', '系统蓝图', '/rd/overview'],
+      ['mcp', 'MCP 接入', '/rd/settings/mcp'],
       ['sunset', '退场指挥', '/rd/sunset'],
       ['escalation', '催办规则', '/rd/escalation'],
     ]);

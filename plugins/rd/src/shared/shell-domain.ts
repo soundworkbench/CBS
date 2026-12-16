@@ -150,6 +150,7 @@ export const RD_SHELL_DOMAIN = {
   settings: [
     { key: 'access', label: '权限与成员', path: '/rd/access', scope: 'workbench', requiredRoles: ['rd_builder', 'admin'] },
     { key: 'overview', label: '系统蓝图', path: '/rd/overview', scope: 'workbench', requiredRoles: [...RD_BLUEPRINT_ROLES] },
+    { key: 'mcp', label: 'MCP 接入', path: '/rd/settings/mcp', scope: 'workbench', requiredRoles: [...RD_BLUEPRINT_ROLES] },
     { key: 'sunset', label: '退场指挥', path: '/rd/sunset', scope: 'workbench', requiredRoles: [...RD_GOVERNANCE_ROLES] },
     { key: 'escalation', label: '催办规则', path: '/rd/escalation', scope: 'workbench', requiredRoles: [...RD_GOVERNANCE_ROLES] },
   ],
@@ -171,7 +172,7 @@ export function rdSettingsNavigation({
     menus: RD_SHELL_DOMAIN.menus,
     settings: RD_SHELL_DOMAIN.settings.filter(({ key }) => {
       if (key === 'access') return canManageAccess === true;
-      if (key === 'overview') return canViewBlueprint === true;
+      if (key === 'overview' || key === 'mcp') return canViewBlueprint === true;
       if (key === 'sunset' || key === 'escalation') return allowGovernance;
       return true;
     }),
