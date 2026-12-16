@@ -502,6 +502,8 @@ export const MeegleRiskSyncItemSchema = z
   })
   .strict();
 
+export const MEEGLE_TASK_PRIORITIES = [...IPD_TASK_PRIORITIES, 'P3'] as const;
+
 export const MeegleTaskSyncItemSchema = z
   .object({
     externalWorkItemId: z.string().trim().min(1).max(128),
@@ -512,7 +514,7 @@ export const MeegleTaskSyncItemSchema = z
     phase: z.string().trim().min(1).max(64).default('开发'),
     title: z.string().trim().min(1).max(240),
     taskType: z.enum(IPD_TASK_TYPES).default('dev'),
-    priority: z.enum(IPD_TASK_PRIORITIES).default('P1'),
+    priority: z.enum(MEEGLE_TASK_PRIORITIES).default('P1'),
     status: z.enum(IPD_TASK_STATUSES).default('todo'),
     ownerRole: z.string().trim().max(80).default('研发工程师'),
     assigneeName: z.string().trim().max(80).default(''),
@@ -524,7 +526,8 @@ export const MeegleTaskSyncItemSchema = z
     estimatedHours: z.number().finite().min(0).max(10000).nullable().optional(),
     loggedHours: z.number().finite().min(0).max(10000).nullable().optional(),
   })
-  .strict();
+  .strict()
+  .refine(item => item.externalItemType === '04' || item.priority !== 'P3', { path: ['priority'] });
 
 export const MeegleIssueSyncItemSchema = z
   .object({

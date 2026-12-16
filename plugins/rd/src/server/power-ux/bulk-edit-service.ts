@@ -5,7 +5,7 @@ import {
   IPD_ISSUE_SEVERITIES,
   IPD_ISSUE_STATUS_LABELS,
   IPD_ISSUE_STATUSES,
-  IPD_TASK_PRIORITIES,
+  MEEGLE_TASK_PRIORITIES,
   IPD_TASK_STATUSES,
   type IpdIssueSeverity,
   type IpdIssueStatus,
@@ -42,7 +42,7 @@ const TABLE_BY_ENTITY: Record<BulkEditEntityType, 'rd_ipd_tasks' | 'rd_ipd_issue
 
 interface NormalizedTaskPatch {
   status?: IpdTaskStatus;
-  priority?: IpdTaskPriority;
+  priority?: (typeof MEEGLE_TASK_PRIORITIES)[number];
   assigneeName?: string;
   assigneeUserId?: string | number | null;
   plannedEnd?: string | null;
@@ -82,12 +82,12 @@ function validateAndNormalizeTaskPatch(
     out.status = rawPatch.status;
   }
   if (rawPatch.priority !== undefined) {
-    if (!isValidTaskPriority(rawPatch.priority)) {
+    if (rawPatch.priority !== 'P3' && !isValidTaskPriority(rawPatch.priority)) {
       throw new PowerUxServiceError(
         'INVALID_PRIORITY_ENUM',
         400,
         `非法任务优先级枚举：${rawPatch.priority}`,
-        { allowed: [...IPD_TASK_PRIORITIES] },
+        { allowed: [...MEEGLE_TASK_PRIORITIES] },
       );
     }
     out.priority = rawPatch.priority;
@@ -369,6 +369,10 @@ export async function bulkEditWorkItems(
       }
 
       if (entityType === 'tasks' && taskPatch) {
+        if (taskPatch.priority === 'P3' && (existing.source_system !== 'meegle' || existing.external_item_type !== '04')) {
+          failed.push({ id, code: 'INVALID_PRIORITY_ENUM', reason: '此任务类型不支持 P3' });
+          continue;
+        }
         const curStatus = String(existing.status ?? 'todo') as IpdTaskStatus;
         const curPriority = String(existing.priority ?? 'P1') as IpdTaskPriority;
         const curAssignee = String(existing.assignee_name ?? '');

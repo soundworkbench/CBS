@@ -136,3 +136,23 @@ SoundWorkbench 研发工作台（IPD + PLM）原生 NocoBase `2.2.57` 插件。
 | `RD_ACCESS_MODE` | 否 | `pilot` | 当 `NODE_ENV=production` 且 `RD_ACCESS_MODE=all_company` 时，SoD 职责分离始终严格返回 `403` 无任何绕过 |
 
 ---
+
+### Meegle 回写契约 `2026-12-path-a-v2`
+
+宿主机按 `meegleWritebackStatus.contractVersion` 核对版本。首次领取和发送前复核均返回配置的 `type_key`（与 `meegle_type_key` 一致）。`changed_fields_json`、`before_json` 和 `after_json` 使用目标字段键。只将 `after_json` 作为写入字段。数据库审计、回读指纹保留本地字段和优先级值，回读时由宿主机将选项键还原为 P 级。
+
+- 项目只发送 `name`。回写生效期间，上游明确提供的阶段、状态、计划上市日、PVT 日期和角色代码以回读为准。
+- 任务发送 `name`、`priority` 和 `schedule`。修改任一端时发送完整的 `{ start_time, end_time }`，日期使用 `YYYY-MM-DD`，空值为 `null`。
+- 子任务发送 `name`、`priority` 和单日期 `planned_end`。仅 `create_subtask` 返回 `relation_key` 和数值 `relation_type: 1`。宿主机创建后用返回的 ID 与 `parent_external_id` 调关系接口绑定，完成后才确认成功。已创建但绑定结果不明时按 `UNKNOWN_RESULT` 处理，避免重复创建。
+
+以下环境变量均以 `RD_MEEGLE_WRITEBACK_` 开头。键的字符和长度限制同空间键。每类的字段键须互异且不能占用 `name`，各级选项键在同类内须互异。
+
+| 变量后缀 | 未配置时的行为 |
+| --- | --- |
+| `TASK_PRIORITY_FIELD_KEY`、`SUBTASK_PRIORITY_FIELD_KEY` | 使用 `priority` |
+| `TASK_SCHEDULE_FIELD_KEY`、`SUBTASK_PLANNED_END_FIELD_KEY` | 分别使用 `schedule`、`planned_end` |
+| `TASK_PRIORITY_P0_KEY` 至 `TASK_PRIORITY_P3_KEY` | 使用对应的 P0 至 P3 |
+| `SUBTASK_PRIORITY_P0_KEY` 至 `SUBTASK_PRIORITY_P2_KEY` | 使用对应的 P0 至 P2 |
+| `SUBTASK_RELATION_KEY` | 只在本地创建子任务 |
+
+升级前先停止领取并完成在途确认。启动时旧队列中超出白名单或排期不完整的未完成记录转入死信，标记为 `LEGACY_FIELDS`，保留原始差异供核对。变更映射前先处理完待发记录，避免按新配置发送旧变更。
