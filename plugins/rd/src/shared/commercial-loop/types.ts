@@ -1,28 +1,74 @@
+import type { RdFinancialViewRole } from '../access-control/types';
+
 /**
  * Shared types and RBAC role constants for Planning × R&D Commercial Loop (Business Case P&L/NPV + Multi-Gen Roadmap Dependencies + Post-Launch Review).
+ *
+ * Strict Fail-Closed Financial Isolation:
+ * - Financial endpoints (`businessCases*`, `plr*`) are restricted exclusively to `RD_FINANCIAL_VIEW_ROLES`
+ *   (and financial write/freeze subsets). Engineering roles (`rd_builder`, `rd_member`, `rd_engineer`,
+ *   `rd_viewer`, `plm_admin`, `doc_control`) MUST receive `403 FORBIDDEN_FINANCIAL_ACCESS`.
+ * - Non-financial roadmap dependency endpoints (`roadmapDeps*`) remain accessible to engineering roles.
  */
 
-export const COMMERCIAL_LOOP_READ_ROLES = [
+export const COMMERCIAL_FINANCIAL_READ_ROLES = [
+  'root',
+  'admin',
+  'hub_admin',
+  'hub_viewer',
+  'planning_admin',
+  'planning_approver',
+  'planning_editor',
+  'planning_reader',
+  'biz_exec',
+  'finance_viewer',
+  'product_business_viewer',
+] as const satisfies readonly RdFinancialViewRole[];
+
+export const COMMERCIAL_FINANCIAL_WRITE_ROLES = [
+  'root',
+  'admin',
+  'hub_admin',
+  'planning_admin',
+  'planning_approver',
+  'planning_editor',
+  'biz_exec',
+] as const satisfies readonly RdFinancialViewRole[];
+
+export const ROADMAP_DEP_READ_ROLES = [
   'rd_viewer',
   'rd_member',
+  'rd_pmo',
+  'plm_admin',
+  'doc_control',
   'rd_builder',
-  'admin',
-  'root',
+  ...COMMERCIAL_FINANCIAL_READ_ROLES,
 ] as const;
 
-export const COMMERCIAL_LOOP_WRITE_ROLES = [
+export const ROADMAP_DEP_WRITE_ROLES = [
   'rd_member',
+  'rd_pmo',
+  'plm_admin',
   'rd_builder',
-  'admin',
   'root',
+  'admin',
+  'hub_admin',
+  'planning_admin',
+  'planning_approver',
+  'planning_editor',
 ] as const;
+
+export const COMMERCIAL_LOOP_READ_ROLES = COMMERCIAL_FINANCIAL_READ_ROLES;
+
+export const COMMERCIAL_LOOP_WRITE_ROLES = COMMERCIAL_FINANCIAL_WRITE_ROLES;
 
 /**
- * Strictly restricted to `rd_builder` and `admin` (no implicit root bypass).
+ * Strictly restricted to executive/planning financial freeze governance roles (no `rd_builder`, no implicit `root` bypass).
  */
 export const COMMERCIAL_LOOP_FREEZE_ROLES = [
-  'rd_builder',
   'admin',
+  'hub_admin',
+  'planning_admin',
+  'planning_approver',
 ] as const;
 
 export const BUSINESS_CASE_SCENARIOS = ['base', 'bull', 'bear'] as const;
@@ -98,6 +144,8 @@ export interface FinancialModelOutput {
 export interface BusinessCaseRecord {
   id: number;
   project_id: number | null;
+  product_id?: number | null;
+  product_version_id?: number | null;
   project_code: string;
   product_line: string;
   title: string;
@@ -119,6 +167,8 @@ export interface BusinessCaseRecord {
 
 export interface BusinessCaseCreateInput {
   project_id?: number | null;
+  product_id?: number | null;
+  product_version_id?: number | null;
   project_code: string;
   product_line: string;
   title: string;
@@ -132,6 +182,8 @@ export interface BusinessCaseCreateInput {
 
 export interface BusinessCaseUpdateInput {
   project_id?: number | null;
+  product_id?: number | null;
+  product_version_id?: number | null;
   product_line?: string;
   title?: string;
   discount_rate_pct?: number;
@@ -267,9 +319,19 @@ export interface PlrActionItem {
   status: 'open' | 'in_progress' | 'done';
 }
 
+export const PLR_DATA_COMPLETENESS_STATUSES = [
+  'verified',
+  'partial',
+  'unconnected',
+] as const;
+export type PlrDataCompletenessStatus = (typeof PLR_DATA_COMPLETENESS_STATUSES)[number];
+
 export interface PostLaunchReviewRecord {
   id: number;
+  record_mode?: 'actual';
   project_id: number;
+  product_id?: number | null;
+  product_version_id?: number | null;
   business_case_id: number | null;
   review_window: PlrReviewWindow;
   planned_revenue_k: number;
@@ -277,6 +339,20 @@ export interface PostLaunchReviewRecord {
   planned_margin_pct: number;
   actual_margin_pct: number;
   variance_pct: number;
+  planned_units?: number | null;
+  actual_units?: number | null;
+  actual_activated_units?: number | null;
+  actual_net_revenue_k?: number | null;
+  actual_gross_margin_pct?: number | null;
+  actual_rd_investment_k?: number | null;
+  actual_gtm_investment_k?: number | null;
+  planned_sub_conversion_pct?: number | null;
+  actual_paid_subscribers?: number | null;
+  actual_sub_conversion_pct?: number | null;
+  actual_recognized_sub_rev_k?: number | null;
+  actual_arr_k?: number | null;
+  data_completeness_status?: PlrDataCompletenessStatus;
+  evidence_source_json?: Record<string, unknown>;
   verdict: PlrVerdict;
   lessons_learned_md: string;
   action_items_json: PlrActionItem[];
@@ -288,23 +364,55 @@ export interface PostLaunchReviewRecord {
 
 export interface PostLaunchReviewCreateInput {
   project_id: number;
+  product_id?: number | null;
+  product_version_id?: number | null;
   business_case_id?: number | null;
   review_window: PlrReviewWindow;
   planned_revenue_k?: number | null;
   actual_revenue_k: number;
   planned_margin_pct?: number | null;
   actual_margin_pct: number;
+  planned_units?: number | null;
+  actual_units?: number | null;
+  actual_activated_units?: number | null;
+  actual_net_revenue_k?: number | null;
+  actual_gross_margin_pct?: number | null;
+  actual_rd_investment_k?: number | null;
+  actual_gtm_investment_k?: number | null;
+  planned_sub_conversion_pct?: number | null;
+  actual_paid_subscribers?: number | null;
+  actual_sub_conversion_pct?: number | null;
+  actual_recognized_sub_rev_k?: number | null;
+  actual_arr_k?: number | null;
+  data_completeness_status?: PlrDataCompletenessStatus;
+  evidence_source_json?: Record<string, unknown>;
   verdict?: PlrVerdict;
   lessons_learned_md?: string;
   action_items_json?: PlrActionItem[];
 }
 
 export interface PostLaunchReviewUpdateInput {
+  product_id?: number | null;
+  product_version_id?: number | null;
   business_case_id?: number | null;
   planned_revenue_k?: number;
   actual_revenue_k?: number;
   planned_margin_pct?: number;
   actual_margin_pct?: number;
+  planned_units?: number | null;
+  actual_units?: number | null;
+  actual_activated_units?: number | null;
+  actual_net_revenue_k?: number | null;
+  actual_gross_margin_pct?: number | null;
+  actual_rd_investment_k?: number | null;
+  actual_gtm_investment_k?: number | null;
+  planned_sub_conversion_pct?: number | null;
+  actual_paid_subscribers?: number | null;
+  actual_sub_conversion_pct?: number | null;
+  actual_recognized_sub_rev_k?: number | null;
+  actual_arr_k?: number | null;
+  data_completeness_status?: PlrDataCompletenessStatus;
+  evidence_source_json?: Record<string, unknown>;
   verdict?: PlrVerdict;
   lessons_learned_md?: string;
   action_items_json?: PlrActionItem[];
@@ -313,6 +421,8 @@ export interface PostLaunchReviewUpdateInput {
 
 export interface PostLaunchReviewListFilter {
   project_id?: number;
+  product_id?: number;
+  product_version_id?: number;
   business_case_id?: number;
   review_window?: PlrReviewWindow;
   verdict?: PlrVerdict;

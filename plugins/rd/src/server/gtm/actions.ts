@@ -25,7 +25,14 @@ import {
   registerGtmCollections,
   RESTRICTED_REST_COLLECTION_NAMES,
 } from './collections';
-import { GtmServiceError, isUniqueConstraintError, requireGtmActor, sanitizeGtmResponse, sanitizeGtmString } from './guards';
+import {
+  GtmServiceError,
+  isUniqueConstraintError,
+  requireGtmActor,
+  requireGtmFinancialActor,
+  sanitizeGtmResponse,
+  sanitizeGtmString,
+} from './guards';
 import {
   listLaunchPlans,
   listValuePropositions,
@@ -109,15 +116,37 @@ function wrapAction(
   };
 }
 
+function wrapFinancialAction(
+  db: Database,
+  mode: 'read' | 'write',
+  label: string,
+  fn: (ctx: ActionContext, lookupDb: Database, actor: Awaited<ReturnType<typeof requireGtmFinancialActor>>) => Promise<unknown>,
+): ResourcerActionHandler {
+  return async (ctx, next) => {
+    try {
+      const lookupDb = (ctx.db as Database | undefined) ?? db;
+      const actor = await requireGtmFinancialActor(ctx, db, mode, label);
+      const data = await fn(ctx, lookupDb, actor);
+      sendJson(ctx, data);
+    } catch (error) {
+      handleGtmError(ctx, error);
+    }
+    await next();
+  };
+}
+
 /**
  * Returns all 13 GTM Hub NocoBase `rdWorkbench:*` action handlers with strict DB-only fail-closed RBAC.
+ * - Non-financial launch readiness (`gtmLaunch*`) & product value propositions (`gtmValueProp*`) remain readable by engineering roles.
+ * - Commercial deal / first-orders (`gtmFirstOrder*`) & restricted sales-kit pricing (`gtmSalesKit*`) fail closed with `403 FORBIDDEN_FINANCIAL_ACCESS` unless caller holds `RD_FINANCIAL_VIEW_ROLES`.
+ * - `gtmSummary` strips commercial deal & sales-kit data server-side when `!canViewBusinessFinancials`.
  */
 export function getGtmActions(pluginOrDb: GtmPluginOrDb): Record<GtmActionName, ResourcerActionHandler> {
   const db = resolveDb(pluginOrDb);
 
   return {
-    gtmSummary: wrapAction(db, 'read', 'GTM 总览指标', async (_ctx, lookupDb) => {
-      return getGtmSummary(lookupDb);
+    gtmSummary: wrapAction(db, 'read', 'GTM 总览指标', async (_ctx, lookupDb, actor) => {
+      return getGtmSummary(lookupDb, { canViewBusinessFinancials: actor.canViewBusinessFinancials });
     }),
 
     gtmLaunchList: wrapAction(db, 'read', '上市计划列表', async (ctx, lookupDb) => {
@@ -159,7 +188,7 @@ export function getGtmActions(pluginOrDb: GtmPluginOrDb): Record<GtmActionName, 
       return updateValuePropositionStatus(lookupDb, getRequestBody(ctx), actor);
     }),
 
-    gtmSalesKitList: wrapAction(db, 'read', '销售工具包列表', async (ctx, lookupDb) => {
+    gtmSalesKitList: wrapFinancialAction(db, 'read', '销售工具包列表', async (ctx, lookupDb) => {
       return listSalesKits(lookupDb, {
         project_id: parseOptionalInt(getQueryString(ctx, 'project_id')),
         product_tree_node_id: getQueryString(ctx, 'product_tree_node_id'),
@@ -172,15 +201,15 @@ export function getGtmActions(pluginOrDb: GtmPluginOrDb): Record<GtmActionName, 
       });
     }),
 
-    gtmSalesKitUpsert: wrapAction(db, 'write', '保存销售工具包', async (ctx, lookupDb, actor) => {
+    gtmSalesKitUpsert: wrapFinancialAction(db, 'write', '保存销售工具包', async (ctx, lookupDb, actor) => {
       return upsertSalesKit(lookupDb, getRequestBody(ctx), actor);
     }),
 
-    gtmSalesKitPublish: wrapAction(db, 'write', '审批发布销售工具包', async (ctx, lookupDb, actor) => {
+    gtmSalesKitPublish: wrapFinancialAction(db, 'write', '审批发布销售工具包', async (ctx, lookupDb, actor) => {
       return publishOrTransitionSalesKit(lookupDb, getRequestBody(ctx), actor);
     }),
 
-    gtmSalesKitExportCheck: wrapAction(db, 'read', '工具包外发合规核验', async (ctx, lookupDb) => {
+    gtmSalesKitExportCheck: wrapFinancialAction(db, 'read', '工具包外发合规核验', async (ctx, lookupDb) => {
       const body = getRequestBody(ctx);
       const idFromQuery = parseOptionalInt(getQueryString(ctx, 'id'));
       const idFromBody =
@@ -192,7 +221,7 @@ export function getGtmActions(pluginOrDb: GtmPluginOrDb): Record<GtmActionName, 
       return verifySalesKitExternalShare(lookupDb, idFromQuery ?? idFromBody ?? Number.NaN);
     }),
 
-    gtmFirstOrdersList: wrapAction(db, 'read', '前三单样板点与复盘列表', async (ctx, lookupDb) => {
+    gtmFirstOrdersList: wrapFinancialAction(db, 'read', '前三单样板点与复盘列表', async (ctx, lookupDb) => {
       return listFirstOrders(lookupDb, {
         project_id: parseOptionalInt(getQueryString(ctx, 'project_id')),
         product_tree_node_id: getQueryString(ctx, 'product_tree_node_id'),
@@ -205,7 +234,7 @@ export function getGtmActions(pluginOrDb: GtmPluginOrDb): Record<GtmActionName, 
       });
     }),
 
-    gtmFirstOrderUpsert: wrapAction(db, 'write', '保存前三单样板点或复盘', async (ctx, lookupDb, actor) => {
+    gtmFirstOrderUpsert: wrapFinancialAction(db, 'write', '保存前三单样板点或复盘', async (ctx, lookupDb, actor) => {
       return upsertFirstOrder(lookupDb, getRequestBody(ctx), actor);
     }),
   };

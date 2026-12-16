@@ -86,6 +86,11 @@ import { ACCESS_CONTROL_COLLECTIONS } from '../access-control/collections';
 import { GTM_COLLECTIONS } from '../gtm/collections';
 import { INSIGHT_ACTIONS_COLLECTIONS } from '../insight-actions/collections';
 import { externalPartCacheCollection } from '../part-selector/collections';
+import {
+  PRODUCT_WORKBENCH_COLLECTION_NAMES,
+  PRODUCT_WORKBENCH_COLLECTIONS,
+  PRODUCT_WORKBENCH_RESTRICTED_REST_COLLECTION_NAMES,
+} from '../product-workbench/collections';
 
 export const V2272_COLLECTIONS = [
   ...ACCESS_CONTROL_COLLECTIONS,
@@ -172,9 +177,15 @@ export const RD_WORKBENCH_COLLECTIONS = [
   ...V2272_COLLECTIONS,
   // 2 Wave 2A IPD-8 collections (Requirements, Risks)
   ...IPD_OPS_WAVE2A_COLLECTIONS,
+  // 7 Wave 1B Product Workbench collections (strictly REST-restricted)
+  ...PRODUCT_WORKBENCH_COLLECTIONS,
 ] as const;
 
-export { IPD_OPS_WAVE2A_COLLECTION_NAMES };
+export {
+  IPD_OPS_WAVE2A_COLLECTION_NAMES,
+  PRODUCT_WORKBENCH_COLLECTION_NAMES,
+  PRODUCT_WORKBENCH_RESTRICTED_REST_COLLECTION_NAMES,
+};
 
 export const RD_WORKBENCH_COLLECTION_NAMES = RD_WORKBENCH_COLLECTIONS.map((c) => c.name);
 
@@ -213,6 +224,7 @@ export const RESTRICTED_REST_COLLECTION_NAMES: readonly string[] = Array.from(
     ...CBB_TRL_SCORE_RESTRICTED_REST_COLLECTION_NAMES,
     ...WAVE4_COLLECTION_NAMES,
     ...V2272_COLLECTION_NAMES,
+    ...PRODUCT_WORKBENCH_RESTRICTED_REST_COLLECTION_NAMES,
   ]),
 );
 

@@ -85,6 +85,15 @@ export function resolveSafeCommercialActorName(
   _fallbackUserId?: string | null,
 ): string {
   if (roles.includes('admin') || roles.includes('root')) return '研发管理员';
+  if (
+    roles.includes('planning_admin') ||
+    roles.includes('planning_approver') ||
+    roles.includes('planning_editor') ||
+    roles.includes('hub_admin') ||
+    roles.includes('biz_exec')
+  ) {
+    return 'PDT经理';
+  }
   if (roles.includes('rd_builder')) return '研发配置员';
   if (roles.includes('rd_member')) return 'PDT经理';
   if (roles.includes('rd_viewer')) return '研发只读成员';

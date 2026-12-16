@@ -119,8 +119,8 @@ function makeCtx(
 describe('GTM Hub Server — 656 Sales Kits Compliance/SoD & First-Three Orders Shelf Promotion', () => {
   it('enforces internal_faq redline (internal_only + no external share) and blocks export check with 403', async () => {
     const db = createMockDb();
-    db.seedRole('u-author', 'rd_builder');
-    db.seedRole('u-reviewer', 'rd_pmo');
+    db.seedRole('u-author', 'planning_editor');
+    db.seedRole('u-reviewer', 'planning_admin');
     const actions = getGtmActions(db);
 
     // Attempt 1: create internal_faq with audience_scope = customer -> 403
@@ -207,7 +207,7 @@ describe('GTM Hub Server — 656 Sales Kits Compliance/SoD & First-Three Orders 
 
   it('blocks procurement cost-floor leaks in config_quote and computes 300-500 word guidance for one_pager + SoD', async () => {
     const db = createMockDb();
-    db.seedRole('u-creator', 'rd_builder');
+    db.seedRole('u-creator', 'planning_editor');
     db.seedRole('u-approver', 'admin');
     const actions = getGtmActions(db);
 
@@ -323,8 +323,8 @@ describe('GTM Hub Server — 656 Sales Kits Compliance/SoD & First-Three Orders 
     ['目录价：1280 元，渠道折扣 5%', 'CONFIG_QUOTE_CONTENT_INVALID'],
   ])('blocks non-catalog quote content across write, review, list and export (%s)', async (dirtyBody, code) => {
     const db = createMockDb();
-    db.seedRole('u-reviewer', 'rd_pmo');
-    db.seedRole('u-reader', 'rd_viewer');
+    db.seedRole('u-reviewer', 'planning_admin');
+    db.seedRole('u-reader', 'finance_viewer');
     const actions = getGtmActions(db);
     const model = db.getCollection('rd_gtm_sales_kits').model;
     const kit = {
@@ -402,8 +402,8 @@ describe('GTM Hub Server — 656 Sales Kits Compliance/SoD & First-Three Orders 
     '标准配置包括 16 通道阵列。公开目录价区间：2,000 至 3,000 元。',
   ])('accepts explicit catalog prices and non-price specifications (%s)', async (summary_content) => {
     const db = createMockDb();
-    db.seedRole('u-writer', 'rd_builder');
-    db.seedRole('u-reader', 'rd_viewer');
+    db.seedRole('u-writer', 'planning_editor');
+    db.seedRole('u-reader', 'finance_viewer');
     const actions = getGtmActions(db);
     const ctx = makeCtx(db, 'u-writer', {
       kit_code: 'KIT-QUOTE',
@@ -436,7 +436,7 @@ describe('GTM Hub Server — 656 Sales Kits Compliance/SoD & First-Three Orders 
 
   it('rejects a procurement field even when the visible catalog summary is valid', async () => {
     const db = createMockDb();
-    db.seedRole('u-writer', 'rd_builder');
+    db.seedRole('u-writer', 'planning_editor');
     const ctx = makeCtx(db, 'u-writer', {
       kit_code: 'KIT-QUOTE',
       kit_type: 'config_quote',
@@ -471,8 +471,8 @@ describe('GTM Hub Server — 656 Sales Kits Compliance/SoD & First-Three Orders 
     ['attn jane doe', 'jane doe', '已脱敏联系人姓名'],
   ])('rejects and redacts local contact data in order segments and shelf groups (%s)', async (contact, fragment, mask) => {
     const db = createMockDb();
-    db.seedRole('u-writer', 'rd_pmo');
-    db.seedRole('u-reader', 'rd_viewer');
+    db.seedRole('u-writer', 'planning_editor');
+    db.seedRole('u-reader', 'finance_viewer');
     const actions = getGtmActions(db);
     const order = {
       record_type: 'lighthouse_order',
@@ -517,8 +517,8 @@ describe('GTM Hub Server — 656 Sales Kits Compliance/SoD & First-Three Orders 
     '0571 88888888',
   ])('rejects and redacts dialling formats in win/loss reason details (%s)', async (phone) => {
     const db = createMockDb();
-    db.seedRole('u-writer', 'rd_pmo');
-    db.seedRole('u-reader', 'rd_viewer');
+    db.seedRole('u-writer', 'planning_editor');
+    db.seedRole('u-reader', 'finance_viewer');
     const actions = getGtmActions(db);
     const order = {
       record_type: 'win_loss_review',
@@ -544,8 +544,8 @@ describe('GTM Hub Server — 656 Sales Kits Compliance/SoD & First-Three Orders 
 
   it('redacts historical sales and first-order rows, groups and error bodies', async () => {
     const db = createMockDb();
-    db.seedRole('u-reader', 'rd_viewer');
-    db.seedRole('u-writer', 'rd_pmo');
+    db.seedRole('u-reader', 'finance_viewer');
+    db.seedRole('u-writer', 'planning_editor');
     const actions = getGtmActions(db);
     const email = 'fixture@example.org';
     const contact = '负责人姓名：测试甲乙';
@@ -565,7 +565,7 @@ describe('GTM Hub Server — 656 Sales Kits Compliance/SoD & First-Three Orders 
       created_by_user_id: email,
       lock_version: 1,
     });
-    db.seedRole(email, 'rd_pmo');
+    db.seedRole(email, 'planning_admin');
     const selfApproval = makeCtx(db, email, { id: kit.id, expected_lock_version: 1, target_status: 'published' });
     await actions.gtmSalesKitPublish(selfApproval, async () => {});
     expect(selfApproval.status).toBe(403);
@@ -622,7 +622,7 @@ describe('GTM Hub Server — 656 Sales Kits Compliance/SoD & First-Three Orders 
 
   it('recalculates both groups after moving, changing status or reclassifying won orders', async () => {
     const db = createMockDb();
-    db.seedRole('u-pmo', 'rd_pmo');
+    db.seedRole('u-pmo', 'planning_admin');
     const actions = getGtmActions(db);
     const model = db.getCollection('rd_gtm_first_orders').model;
     const oldGroup = {
@@ -675,7 +675,7 @@ describe('GTM Hub Server — 656 Sales Kits Compliance/SoD & First-Three Orders 
 
   it('rejects PII in first orders, validates order_slot, and triggers public shelf promotion at >= 3 won lighthouse orders', async () => {
     const db = createMockDb();
-    db.seedRole('u-pmo', 'rd_pmo');
+    db.seedRole('u-pmo', 'planning_admin');
     const actions = getGtmActions(db);
 
     // 1. PII rejection: phone / ID card / Feishu ID / personal contact name -> 400

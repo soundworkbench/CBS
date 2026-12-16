@@ -57,6 +57,7 @@ export const IPD_REQ_SOURCES = [
   '合规标准',
   '内部优化',
   '洞察转化',
+  '复盘纠偏',
 ] as const;
 export type IpdReqSource = (typeof IPD_REQ_SOURCES)[number];
 

@@ -124,7 +124,7 @@ describe('2.2.72 production wiring', () => {
   it('registers each native collection once and uses scoped DDL on install and upgrade', async () => {
     const host = createHost();
     await host.plugin.load();
-    expect(new Set(RD_WORKBENCH_COLLECTION_NAMES).size).toBe(84);
+    expect(new Set(RD_WORKBENCH_COLLECTION_NAMES).size).toBe(91);
     expect([...host.collections.keys()]).toEqual(RD_WORKBENCH_COLLECTION_NAMES);
     for (const table of newTables) {
       expect(host.collections.has(table)).toBe(true);
@@ -212,11 +212,21 @@ describe('2.2.72 production wiring', () => {
     expect(await domain!.searchAdapter!('test@example.com')).toEqual([]);
     const allSearchResults = (await Promise.all(RD_SHELL_DOMAIN.menus.map(({ key }) => domain!.searchAdapter!(key)))).flat();
     expect(allSearchResults).toEqual(RD_SHELL_DOMAIN.menus.map(({ key, label, path }) => ({ id: `rd:${key}`, label, path })));
+    // Wave 1B actionable-only inbox: strictly excludes unassigned rd_insight_recommendations
     expect(host.countPending).not.toHaveBeenCalled();
-    expect(await domain!.pendingCountAdapter!()).toEqual({
-      count: 3, items: [{ id: 'rd:recommendations', label: '洞察', path: '/rd/insights?tab=recommendations', count: 3 }],
+    expect(await domain!.pendingCountAdapter!()).toEqual({ count: 0, items: [] });
+    expect(host.countPending).not.toHaveBeenCalled();
+    host.collections.get('rd_ipd_tasks')!.model = {
+      findAll: async () => [
+        { id: 1, task_code: 'T-7', title: 'Assigned task', project_id: 'P1', status: 'todo', assignee_user_id: '7' },
+        { id: 2, task_code: 'T-8', title: 'Other user task', project_id: 'P1', status: 'todo', assignee_user_id: '8' },
+      ],
+    };
+    expect(await domain!.pendingCountAdapter!({ userId: '7', roles: ['rd_member'] })).toEqual({
+      count: 1,
+      items: [{ id: 'rd:tasks', label: '我的任务', path: '/rd/ipd/tasks', count: 1 }],
     });
-    expect(host.countPending).toHaveBeenCalledWith({ filter: { status: 'open' } });
+    expect(host.countPending).not.toHaveBeenCalled();
     await host.plugin.afterDisable();
     expect(unregister).toHaveBeenCalledTimes(1);
     expect(registrations).toHaveLength(0);
@@ -235,7 +245,12 @@ describe('2.2.72 production wiring', () => {
     expect(register).toHaveBeenCalledTimes(2);
     const legacy = register.mock.calls[1]![0];
     expect(await legacy.searchAdapter!('IPD')).toEqual([{ id: 'rd:ipd', label: 'IPD', path: '/rd/ipd' }]);
-    expect((await legacy.pendingCountAdapter!()).count).toBe(3);
+    host.collections.get('rd_ipd_tasks')!.model = {
+      findAll: async () => [
+        { id: 1, task_code: 'T-7', title: 'Assigned task', project_id: 'P1', status: 'todo', assignee_user_id: '7' },
+      ],
+    };
+    expect((await legacy.pendingCountAdapter!({ userId: '7', roles: ['rd_member'] })).count).toBe(1);
     await host.plugin.afterDisable();
     expect(unregister).toHaveBeenCalledOnce();
   });

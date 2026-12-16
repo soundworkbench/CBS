@@ -120,10 +120,15 @@ export interface RdViewer extends ViewerScope {
   readonly bootstrap: { viewerKey?: string; domains: readonly { id: string }[] };
 }
 
+export interface ShellActorContext {
+  userId?: string | number | null;
+  roles?: readonly string[];
+}
+
 interface ShellAdapters {
   prefetch?: (path: string) => Promise<void>;
-  searchAdapter?: (query: string) => Promise<ShellSearchResult[]>;
-  pendingCountAdapter?: () => Promise<ShellPendingSummary>;
+  searchAdapter?: (query: string, context?: ShellActorContext) => Promise<ShellSearchResult[]>;
+  pendingCountAdapter?: (context?: ShellActorContext) => Promise<ShellPendingSummary>;
 }
 
 const legacyDomain = {

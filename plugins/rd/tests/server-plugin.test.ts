@@ -331,8 +331,8 @@ describe('@soundworkbench/plugin-rd Server CJS Runtime', () => {
       listeners.set(event, handler);
     } });
     type Registration = { id: string; shortName: string; requiredRoles: readonly string[];
-      searchAdapter: (query: string) => Promise<unknown>;
-      pendingCountAdapter: () => Promise<unknown> };
+      searchAdapter: (query: string, context?: { userId?: string; roles?: readonly string[] }) => Promise<unknown>;
+      pendingCountAdapter: (context?: { userId?: string; roles?: readonly string[] }) => Promise<unknown> };
     let registrations: Registration[] = [];
     const registry = {
       register(domain: Registration) {
@@ -373,7 +373,15 @@ describe('@soundworkbench/plugin-rd Server CJS Runtime', () => {
       ]);
       await expect(domain.searchAdapter('规划')).resolves.toEqual([]);
       await expect(domain.searchAdapter('异常监控')).resolves.toEqual([]);
-      await expect(domain.pendingCountAdapter()).resolves.toMatchObject({ count: 2 });
+      // Wave 1B: strictly actionable-only inbox (unassigned rd_insight_recommendations excluded)
+      await expect(domain.pendingCountAdapter()).resolves.toMatchObject({ count: 0, items: [] });
+      await db.getCollection('rd_ipd_tasks').model.create({
+        task_code: 'T-INBOX-1', project_id: 'P-1', title: 'Actionable Task 1', status: 'todo', assignee_user_id: '7',
+      });
+      await db.getCollection('rd_ipd_tasks').model.create({
+        task_code: 'T-INBOX-2', project_id: 'P-1', title: 'Actionable Task 2', status: 'in_progress', assignee_user_id: '7',
+      });
+      await expect(domain.pendingCountAdapter({ userId: '7', roles: ['rd_member'] })).resolves.toMatchObject({ count: 2 });
 
       await rd.afterDisable();
       await listeners.get('afterLoad')?.();
@@ -568,8 +576,16 @@ describe('@soundworkbench/plugin-rd Server CJS Runtime', () => {
       'rd_plm_ext_part_cache',
       'rd_ipd_requirements',
       'rd_ipd_risks',
+      // Wave 1B Product Workbench (7 additive governed collections)
+      'rd_products',
+      'rd_product_versions',
+      'rd_product_project_links',
+      'rd_product_lead_attributions',
+      'rd_commercial_simulations',
+      'rd_metric_gap_actions',
+      'rd_data_gap_registry',
     ];
-    expect(expectedCollections).toHaveLength(84);
+    expect(expectedCollections).toHaveLength(91);
     expect(Array.from(db._collections.keys())).toEqual(expectedCollections);
     expect(db._executedSqls.filter((s: string) => s.startsWith('CREATE INDEX IF NOT EXISTS')).length).toBe(15);
 
@@ -1314,8 +1330,8 @@ describe('@soundworkbench/plugin-rd Server CJS Runtime', () => {
     process.env.RD_GOVERNED_READS = 'true';
     app = createMockNocoBaseApp(db);
     await new serverMod.default(app).load();
-    expect(serverMod.RD_WORKBENCH_COLLECTION_NAMES).toHaveLength(84);
-    expect(db._collections.size).toBe(84);
+    expect(serverMod.RD_WORKBENCH_COLLECTION_NAMES).toHaveLength(91);
+    expect(db._collections.size).toBe(91);
 
     // 1. All 47 tables have index names strictly <= 60 bytes (PostgreSQL 63-byte NAMELEN-1 safe)
     for (const col of serverMod.RD_WORKBENCH_COLLECTIONS) {

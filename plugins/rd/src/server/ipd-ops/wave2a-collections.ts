@@ -84,6 +84,7 @@ export const rdIpdRequirementsCollection = defineCollection({
           { value: '合规标准', label: '合规标准' },
           { value: '内部优化', label: '内部优化' },
           { value: '洞察转化', label: '洞察转化' },
+          { value: '复盘纠偏', label: '复盘纠偏' },
         ],
       },
     },

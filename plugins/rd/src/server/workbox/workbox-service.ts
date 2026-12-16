@@ -20,6 +20,9 @@ import {
   buildDelegationFields,
   buildIdentityMatchTokens,
   computeDueMeta,
+  dedupeWorkboxApprovals,
+  dedupeWorkboxTasks,
+  extractRoundNumber,
   findMatchingReviewer,
   hasPlmEcrReviewRole,
   matchesCcbDepartment,
@@ -196,8 +199,11 @@ export async function getWorkboxSummary(
     const proj = projectMap.get(projectId);
     const due = computeDueMeta(row.planned_end ?? row.due_date, nowMs, dueSoonDays);
     const code = normalizeStr(row.task_code) || `TASK-${row.id}`;
+    const round = extractRoundNumber(row.verification_round ?? row.round, code);
     myTasksRaw.push({
       id: `task:${row.id ?? code}`,
+      dedupeKey: `rd:task:${code}:r${round}`,
+      round,
       source: 'task',
       code,
       title: normalizeStr(row.title) || code,
@@ -235,8 +241,11 @@ export async function getWorkboxSummary(
     const severity = normalizeStr(row.severity) || 'S1';
     const due = computeDueMeta(row.due_date ?? row.planned_end, nowMs, dueSoonDays, severity === 'S0');
     const code = normalizeStr(row.issue_code) || `ISS-${row.id}`;
+    const round = extractRoundNumber(row.verification_round ?? row.round, code);
     myTasksRaw.push({
       id: `issue:${row.id ?? code}`,
+      dedupeKey: `rd:issue:${code}:r${round}`,
+      round,
       source: 'issue',
       code,
       title: normalizeStr(row.title) || code,
@@ -291,9 +300,12 @@ export async function getWorkboxSummary(
       node.planned_end ?? node.raw_json?.planned_end ?? node.due_date ?? proj?.plannedReleaseDate;
     const due = computeDueMeta(rawPlanned, nowMs, dueSoonDays, delayDays > 0);
     const refCode = normalizeStr(node.code) || nodeKey;
+    const round = extractRoundNumber(node.review_round ?? node.round);
 
     myApprovalsRaw.push({
       id: `ipd_review:${projectId}:${nodeKey}:${matched.userId}`,
+      dedupeKey: `rd:ipd_gate:${projectId}:${nodeKey}:r${round}`,
+      round,
       category: 'ipd_review',
       refCode,
       title: normalizeStr(node.name) || refCode,
@@ -347,8 +359,11 @@ export async function getWorkboxSummary(
 
     const pkgLabel = pkg?.package_name ? `${pkgId} ${normalizeStr(pkg.package_name)}` : pkgId;
     const due = computeDueMeta(signoff.due_date, nowMs, dueSoonDays);
+    const round = extractRoundNumber(signoff.round ?? pkg?.signoff_round);
     myApprovalsRaw.push({
       id: `drawing_signoff:${signoff.id ?? pkgId}:${matched.userId}`,
+      dedupeKey: `rd:drawing_signoff:${pkgId}:r${round}`,
+      round,
       category: 'drawing_signoff',
       refCode: pkgId,
       title: `${pkgLabel}（${normalizeStr(signoff.signer_role) || '会签'}）`,
@@ -399,8 +414,11 @@ export async function getWorkboxSummary(
 
     const ecrNo = normalizeStr(ecr.ecr_no) || `ECR-${ecr.id}`;
     const due = computeDueMeta(ecr.due_date, nowMs, dueSoonDays);
+    const round = extractRoundNumber(ecr.review_round ?? ecr.round);
     myApprovalsRaw.push({
       id: `plm_ecr:${ecrNo}:${matched.userId}`,
+      dedupeKey: `rd:ecr:${ecrNo}:r${round}`,
+      round,
       category: 'plm_change',
       refCode: ecrNo,
       title: normalizeStr(ecr.title) || ecrNo,
@@ -458,8 +476,11 @@ export async function getWorkboxSummary(
 
       const ecnNo = normalizeStr(ecn.ecn_no) || `ECN-${ecn.id}`;
       const due = computeDueMeta(ecn.due_date, nowMs, dueSoonDays);
+      const round = extractRoundNumber(step.round ?? ecn.review_round ?? ecn.round);
       myApprovalsRaw.push({
         id: `plm_ecn:${ecnNo}:${dept || 'ccb'}:${matched.userId}`,
+        dedupeKey: dept ? `rd:ecn:${ecnNo}:${dept}:r${round}` : `rd:ecn:${ecnNo}:r${round}`,
+        round,
         category: 'plm_change',
         refCode: ecnNo,
         title: `${normalizeStr(ecn.title) || ecnNo}（${dept || 'CCB 会签'}）`,
@@ -534,8 +555,8 @@ export async function getWorkboxSummary(
     });
   }
 
-  const myTasks = sortTasks(myTasksRaw);
-  const myApprovals = sortApprovals(myApprovalsRaw);
+  const myTasks = sortTasks(dedupeWorkboxTasks(myTasksRaw));
+  const myApprovals = sortApprovals(dedupeWorkboxApprovals(myApprovalsRaw));
   const dueDeliverables = sortDeliverables(dueDeliverablesRaw);
 
   const allItems = [...myTasks, ...myApprovals, ...dueDeliverables];
