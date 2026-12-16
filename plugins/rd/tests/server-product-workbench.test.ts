@@ -806,6 +806,54 @@ describe('Wave 1B Product Workbench: Lifecycle, Explicit N:M Links, 90d PLR, Non
     }
   });
 
+  it('keeps combined actuals at their original scope and compares normalized fiscal periods', async () => {
+    const pg = new PGlite();
+    try {
+      await pg.exec(`
+        CREATE SCHEMA planning;
+        CREATE TABLE planning.base_sync_records (table_id TEXT, record_id TEXT, fields JSONB);
+        INSERT INTO planning.base_sync_records VALUES
+          ('s','a','{"产品线":"示例组甲（传感器、声学成像、声像）","年度":"2026","月份":11,"累计出货额":123}'),
+          ('s','b','{"产品线":"示例组甲（传感器、声学成像、声像）","line_code":"IM","年度":"2026年度","月份":"12月","累计出货额":8765}'),
+          ('s','c','{"产品线":"示例组甲（传感器、声学成像、声像）","年度":"FY2026","月份":12,"毛利额":210}'),
+          ('s','d','{"业务单元":"示例组乙 L1/EL + NO + DA","年度":"2026年","会计期间":12,"金额（人民币）":8}'),
+          ('s','e','{"业务单元":"示例组乙 L1/EL + NO + DA","年度":"FY2026","会计期间":12,"金额（人民币）":7}'),
+          ('s','f','{"产品线名称":"NOISE 噪声监测","年度":"2026FY","月份":12,"金额（人民币）":5}'),
+          ('s','g','{"产品线":"声像产品线","年度":"2026年度","月份":12,"累计出货额":0}'),
+          ('s','h','{"产品线":"电声、数采销售部","年度":"2026年度","月份":12,"营收":99}');`);
+      const db = createInMemoryWorkbenchDb(pg);
+      db.seedRole('fin', 'admin');
+      db.seedRole('eng', 'rd_member');
+      const actions = createProductWorkbenchActions(db);
+      const admin = makeCtx(db, 'fin');
+      await actions.bizOverviewSummary(admin, async () => {});
+      const rows = admin.body.data.lineFinancials;
+      expect(rows).toHaveLength(4);
+      expect(rows).toEqual(expect.arrayContaining([
+        {
+          tableId: 's', recordId: 'b', fiscalYear: '2026', month: 12, isCombinedGroup: true,
+          lineName: '示例组甲（传感器、声学成像、声像）', coveredLineCodes: ['L2', 'L5'],
+          coveredLineNames: ['声像产品线', '传感产品线'], metrics: { 累计出货额: 8765, 毛利额: 210 },
+        },
+        {
+          tableId: 's', recordId: 'e', fiscalYear: '2026', month: 12, isCombinedGroup: true,
+          lineName: '示例组乙 L1/EL + NO + DA', coveredLineCodes: ['L1', 'L3', 'L4'],
+          coveredLineNames: ['电声产品线', '噪声产品线', '数采产品线'], metrics: { '金额（人民币）': 15 },
+        },
+        expect.objectContaining({ lineCode: 'L3', fiscalYear: '2026', metrics: { '金额（人民币）': 5 } }),
+        expect.objectContaining({ lineCode: 'L2', fiscalYear: '2026', metrics: { 累计出货额: 0 } }),
+      ]));
+      db.queryCalls.length = 0;
+      const eng = makeCtx(db, 'eng');
+      await actions.bizOverviewSummary(eng, async () => {});
+      expect(eng.body.data.financialsRestricted).toBe(true);
+      expect(JSON.stringify(eng.body.data)).not.toMatch(/lineFinancials|isCombinedGroup|coveredLine|示例组|8765/);
+      expect(db.queryCalls.some((sql: string) => sql.includes('base_sync_records'))).toBe(false);
+    } finally {
+      await pg.close();
+    }
+  });
+
   it('reads only latest line actuals beyond the first 200 rows and never reads them for restricted roles', async () => {
     const pg = new PGlite();
     try {

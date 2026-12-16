@@ -270,6 +270,22 @@ describe('computeSpanPoints & pure IPD SPAN model', () => {
     expect(allNull.pending).toHaveLength(5);
   });
 
+  it('does not assign combined revenue to a matching line in SPAN', () => {
+    const result = computeSpanPoints({
+      viewMode: 'line',
+      products: SAMPLE_PRODUCTS,
+      productLines: SAMPLE_LINES,
+      lineFinancials: [
+        ...SAMPLE_LINE_FINANCIALS,
+        { isCombinedGroup: true, lineName: '示例组（电声、传感）', metrics: { net_revenue_k: 9000 } },
+      ],
+      spanScores: SAMPLE_LINE_SCORES,
+      financialsRestricted: false,
+    });
+    expect(result.plotted.find((p) => p.targetKey === 'L1')?.revenueK).toBe(18500);
+    expect(result.plotted.find((p) => p.targetKey === 'L5')?.revenueK).toBe(1800);
+  });
+
   it('masks revenue/investment and switches bubble sizing when financialsRestricted=true', () => {
     const authorized = computeSpanPoints({
       viewMode: 'line',

@@ -1,6 +1,7 @@
 import type { Database } from '@nocobase/database';
 import { z } from 'zod';
 import {
+  CANONICAL_PRODUCT_LINES,
   getCanonicalLineMeta,
   isExcludedPlanningUnit,
   resolveCanonicalLineCode,
@@ -11,6 +12,7 @@ import {
   DATA_GAP_STATUSES,
   type DataGapDomain,
   type DataGapStatus,
+  type PlanningLineFinancialSnapshot,
   type RdDataGapRegistryItem,
 } from '../../shared/product-workbench/types';
 import { getGtmSummary } from '../gtm/first-orders-service';
@@ -567,6 +569,29 @@ function syncText(value: unknown): string | null {
   return toNullableString(typeof first === 'object' ? first?.text ?? first?.name ?? first?.value : first);
 }
 
+function financialLineIdentity(
+  code: string | null, name: string | null, resolveLine: (key: string) => CanonicalProductLineCode | undefined,
+) {
+  if (isExcludedPlanningUnit(code, name)) return null;
+  if (name) {
+    // Match ASCII aliases as whole tokens so e.g. NOISE doesn't also match SE.
+    const tokens = new Set(name.toUpperCase().split(/[^A-Z0-9]+/));
+    const covered = CANONICAL_PRODUCT_LINES.filter(({ aliases }) =>
+      aliases.some((alias) => /^[A-Z0-9]+$/.test(alias) ? tokens.has(alias) : name.includes(alias)));
+    if (covered.length >= 2) {
+      return {
+        isCombinedGroup: true as const,
+        lineName: name,
+        coveredLineCodes: covered.map((line) => line.code),
+        coveredLineNames: covered.map((line) => line.displayName),
+      };
+    }
+  }
+  const lineCode = resolveCanonicalLineCode({ lineCode: code, lineName: name })
+    ?? resolveLine(code ?? '') ?? resolveLine(name ?? '');
+  return lineCode ? { lineCode, lineName: getCanonicalLineMeta(lineCode).displayName } : null;
+}
+
 const LINE_PERFORMANCE = [
   '累计出货额', '累计出货额（不含税）', '累计出货额（元）', '累计出货额（万元）',
   '营收', '累计营收', '营业收入', '实际营收', '净营收', '净营收千元', 'net_revenue_k', 'actual_net_revenue_k',
@@ -593,10 +618,7 @@ async function readLineActuals(db: Database, resolveLine: (name: string) => Cano
     return [];
   }
   const expenses = new Map<string, number>();
-  const latest = new Map<string, {
-    lineCode: string; lineName: string; tableId: string; recordId: string;
-    fiscalYear: string | null; month: number | null; metrics: Record<string, number | null>;
-  }>();
+  const latest = new Map<string, PlanningLineFinancialSnapshot>();
   for (const row of rows) {
     const f = row.fields;
     if (!f || typeof f !== 'object' || (f.record_mode && syncText(f.record_mode) !== 'actual')) continue;
@@ -606,12 +628,10 @@ async function readLineActuals(db: Database, resolveLine: (name: string) => Cano
     const name = syncText(f.产品线) ?? syncText(f.产品线名称) ?? syncText(f.line_name)
       ?? (dimension === '产品线' ? syncText(f.规范名称 ?? f.维度名称 ?? f.名称) : null)
       ?? syncText(f.业务单元);
-    if (isExcludedPlanningUnit(code, name)) continue;
-    const lineCode = resolveCanonicalLineCode({ lineCode: code, lineName: name })
-      ?? resolveLine(code ?? '') ?? resolveLine(name ?? '');
-    if (!lineCode) continue;
-    const lineName = getCanonicalLineMeta(lineCode).displayName;
-    const fiscalYear = syncText(f.年度 ?? f.year)?.match(/^(\d{4})\s*年?$/)?.[1] ?? null;
+    const identity = financialLineIdentity(code, name, resolveLine);
+    if (!identity) continue;
+    const scopeKey = identity.isCombinedGroup ? `group:${identity.lineName}` : identity.lineCode;
+    const fiscalYear = syncText(f.年度 ?? f.year)?.match(/^(?:(?:FY|年度)\s*)?(\d{4})(?:\s*(?:年度?|FY))?$/i)?.[1] ?? null;
     const period = Number(syncText(f.月份 ?? f.month ?? f[' 会计期间 '] ?? f.会计期间)?.replace(/月$/, ''));
     const month = Number.isInteger(period) && period >= 1 && period <= 12 ? period : null;
     const metrics: Record<string, number | null> = {};
@@ -627,11 +647,11 @@ async function readLineActuals(db: Database, resolveLine: (name: string) => Cano
     if (expense != null) {
       // Expense details are additive only within a known accounting month.
       if (!fiscalYear || !month) continue;
-      const key = `${lineCode}:${periodKey}`;
+      const key = `${scopeKey}:${periodKey}`;
       expenses.set(key, (expenses.get(key) ?? 0) + expense);
       metrics['金额（人民币）'] = expenses.get(key)!;
     }
-    const previous = latest.get(lineCode);
+    const previous = latest.get(scopeKey);
     if (previous) {
       const previousPeriod = Number(previous.fiscalYear) * 100 + Number(previous.month);
       // Expense-only rows must not displace a revenue snapshot. Never sum
@@ -648,9 +668,9 @@ async function readLineActuals(db: Database, resolveLine: (name: string) => Cano
         continue;
       }
     }
-    latest.set(lineCode, { lineCode, lineName, tableId: row.table_id, recordId: row.record_id, fiscalYear, month, metrics });
+    latest.set(scopeKey, { ...identity, tableId: row.table_id, recordId: row.record_id, fiscalYear, month, metrics });
   }
-  return [...latest.values()].sort((a, b) => a.lineCode.localeCompare(b.lineCode));
+  return [...latest.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([, row]) => row);
 }
 
 export async function getBizOverviewSummary(db: Database, actor: ProductWorkbenchActor) {

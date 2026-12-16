@@ -2,6 +2,7 @@ import type { APIClientLike } from '@nocobase/client';
 import type {
   DataGapDomain,
   DataGapStatus,
+  PlanningLineFinancialSnapshot,
   RdDataGapRegistryItem,
   RdProductRecord,
   UnlinkedProjectSummary,
@@ -9,15 +10,7 @@ import type {
 import { canceled } from '../api/feedback';
 import { registerTransport } from '../api/injectAllApiClients';
 
-export interface PlanningLineFinancialSnapshot {
-  lineCode?: string;
-  month?: number | null;
-  tableId: string;
-  recordId: string;
-  lineName: string | null;
-  fiscalYear: string | null;
-  metrics: Record<string, number | null>;
-}
+export type { PlanningLineFinancialSnapshot };
 
 export interface BizOverviewNonFinancialSummary {
   financialsRestricted: boolean;

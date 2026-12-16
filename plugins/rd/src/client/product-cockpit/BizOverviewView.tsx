@@ -456,11 +456,19 @@ const LINE_METRIC_LABELS: Record<string, string> = {
 };
 
 function LineActuals({ rows }: { rows: PlanningLineFinancialSnapshot[] }) {
-  const byCode = new Map(rows.map((row) => [row.lineCode, row]));
+  const groups = rows.filter((row) => row.isCombinedGroup === true);
+  const covered = new Set(groups.flatMap((row) => row.coveredLineCodes));
+  const byCode = new Map(rows.filter((row) => !row.isCombinedGroup).map((row) => [row.lineCode, row]));
+  const displayRows = [
+    ...CANONICAL_LINES.filter(({ lineCode }) => byCode.has(lineCode) || !covered.has(lineCode))
+      .map(({ lineCode, lineName }) => ({ key: lineCode, label: `${lineName}产品线`, row: byCode.get(lineCode) })),
+    ...groups.map((row) => ({ key: `group:${row.lineName}`, label: row.lineName, row })),
+  ];
   const columns = [...new Set(rows.flatMap((row) => Object.keys(row.metrics).filter((key) => !key.endsWith('日'))))];
   return (
     <section className="ck-card ck-line-actuals" aria-label="产品线实绩同步">
       <h2 className="ck-t">产品线级实绩（规划底座只读同步）</h2>
+      <div className="ck-m">上游合并记账组按原始口径如实列示，不拆分也不虚填</div>
       <Table aria-label="产品线级实绩表">
         <TableHeader>
           <TableRow>
@@ -468,20 +476,24 @@ function LineActuals({ rows }: { rows: PlanningLineFinancialSnapshot[] }) {
           </TableRow>
         </TableHeader>
         <TableBody>
-          {CANONICAL_LINES.map(({ lineCode, lineName }) => {
-            const row = byCode.get(lineCode);
-            return (
-              <TableRow key={lineCode}>
-                <TableCell>{lineName}产品线</TableCell>
-                <TableCell className="ck-num">{row?.fiscalYear ?? '—'}{row?.month ? `/${row.month}` : ''}</TableCell>
-                {columns.map((key) => (
-                  <TableCell key={key} className="ck-num">
-                    {row?.metrics[key]?.toLocaleString('zh-CN', { maximumFractionDigits: 2 }) ?? '—'}
-                  </TableCell>
-                ))}
-              </TableRow>
-            );
-          })}
+          {displayRows.map(({ key: rowKey, label, row }) => (
+            <TableRow key={rowKey}>
+              <TableCell>
+                {row?.isCombinedGroup ? (
+                  <>
+                    <div className="ck-v"><span>{label}</span>{pill('info', '合并口径')}</div>
+                    <div className="ck-m">包含{row.coveredLineNames.join('、')}</div>
+                  </>
+                ) : label}
+              </TableCell>
+              <TableCell className="ck-num">{row?.fiscalYear ?? '—'}{row?.month ? `/${row.month}` : ''}</TableCell>
+              {columns.map((key) => (
+                <TableCell key={key} className="ck-num">
+                  {row?.metrics[key]?.toLocaleString('zh-CN', { maximumFractionDigits: 2 }) ?? '—'}
+                </TableCell>
+              ))}
+            </TableRow>
+          ))}
         </TableBody>
       </Table>
     </section>
@@ -580,10 +592,12 @@ function Cockpit({
   const revText = canFin ? fmtK(summary?.portfolioNetRevenueK) : null;
 
   const lineRows = useMemo(() => canFin ? (summary?.lineFinancials ?? []).filter((row) =>
-    CANONICAL_LINES.some((l) => l.lineCode === row.lineCode) &&
+    (row.isCombinedGroup || CANONICAL_LINES.some((l) => l.lineCode === row.lineCode)) &&
     Object.entries(row.metrics).some(([key, value]) => !key.endsWith('日') && Number.isFinite(value))) : [],
   [canFin, summary]);
   const lineCount = lineRows.length;
+  const actualsLabel = lineRows.some((row) => row.isCombinedGroup)
+    ? `${lineCount} 个核算口径有实绩` : `${lineCount} 条产线有实绩`;
   const kpiCards = useMemo(() => {
     if (!summary) return [];
     const lines = summary.lineSummaries;
@@ -632,7 +646,7 @@ function Cockpit({
           value: (
             <>
               <span className="ck-n">{`${totalHours30d.toLocaleString('zh-CN')} h`}</span>
-              {revText ? pill('ok', revText) : lineCount ? pill('ok', `${lineCount} 条产线有实绩`) : pill('warn', 'ERP 财务待接入')}
+              {revText ? pill('ok', revText) : lineCount ? pill('ok', actualsLabel) : pill('warn', 'ERP 财务待接入')}
             </>
           ),
           caption: revText ? '近 30 天实记研发工时 · 已接实绩净营收' : lineCount ? '近 30 天实记研发工时 · 详见产品线级实绩' : '近 30 天实记研发工时 · 财务数据待接入',
@@ -687,7 +701,7 @@ function Cockpit({
     };
 
     return [card1, card2, card3, card4];
-  }, [summary, canFin, d, q, visuals, revText, lineCount]);
+  }, [summary, canFin, d, q, visuals, revText, lineCount, actualsLabel]);
 
   const topReviews = visuals?.topReviews ?? [];
   const topInsights = visuals?.topInsights ?? [];

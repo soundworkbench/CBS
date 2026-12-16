@@ -193,6 +193,7 @@ export interface SpanBusinessCaseInput {
  * Structurally compatible with `PlanningLineFinancialSnapshot`.
  */
 export interface SpanLineFinancialInput {
+  isCombinedGroup?: boolean;
   lineName: string | null;
   lineCode?: string | null;
   metrics: Record<string, number | null>;

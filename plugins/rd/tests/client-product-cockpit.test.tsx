@@ -388,6 +388,36 @@ describe('Track 2B: product-cockpit (4-Layer BizOverviewView & DataGapPanel)', (
     expect(document.body.textContent).not.toMatch(/9,880|出货额|毛利|产线有实绩/);
   });
 
+  it('shows combined actuals once, keeps real single-line zeros and hides covered placeholders', () => {
+    const summary: BizOverviewSummaryResponse = {
+      ...EXEC_CONNECTED_SUMMARY,
+      lineFinancials: [{
+        tableId: 's', recordId: 'b', fiscalYear: '2026', month: 12, isCombinedGroup: true,
+        lineName: '示例组甲（传感器、声学成像）', coveredLineCodes: ['L2', 'L5'],
+        coveredLineNames: ['声像产品线', '传感产品线'], metrics: { 累计出货额: 8765 },
+      }, {
+        tableId: 's', recordId: 'g', fiscalYear: '2026', month: 11, lineCode: 'L2',
+        lineName: '声像产品线', metrics: { 累计出货额: 0 },
+      }],
+    };
+    const { rerender } = render(<BizOverviewView canViewBusinessFinancials initialSummary={summary} initialGaps={[]} />);
+    expect(screen.getByText('上游合并记账组按原始口径如实列示，不拆分也不虚填')).toBeTruthy();
+    const table = within(screen.getByRole('table', { name: '产品线级实绩表' }));
+    const group = table.getByRole('row', { name: /示例组甲/ });
+    expect(within(group).getByText('合并口径')).toBeTruthy();
+    expect(within(group).getByText('包含声像产品线、传感产品线')).toBeTruthy();
+    expect(within(group).getByText('2026/12')).toBeTruthy();
+    expect(table.getByText('8,765').closest('tr')).toBe(group);
+    expect(table.queryByText('传感产品线')).toBeNull();
+    const single = within(table.getByRole('row', { name: /^声像产品线/ }));
+    expect(single.getByText('2026/11')).toBeTruthy();
+    expect(single.getByText('0')).toBeTruthy();
+    expect(table.getByText('数采产品线')).toBeTruthy();
+    expect(screen.getByText('2 个核算口径有实绩')).toBeTruthy();
+    rerender(<BizOverviewView canViewBusinessFinancials={false} initialSummary={summary} initialGaps={[]} />);
+    expect(document.body.textContent).not.toMatch(/示例组甲|8,765|合并口径|合并记账|核算口径/);
+  });
+
   it('auto-switches Layer 1 Card 2 to 研发按期交付率 for engineers with ZERO financial leakage in DOM', async () => {
     const calledUrls: string[] = [];
     const requestMock = vi.fn(async (cfg: { url?: string }) => {

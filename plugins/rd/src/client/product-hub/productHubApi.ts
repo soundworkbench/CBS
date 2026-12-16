@@ -7,6 +7,7 @@ import { canceled } from '../api/feedback';
 import { registerTransport } from '../api/injectAllApiClients';
 import type {
   BomLinkedDocsEntry,
+  PlanningLineFinancialSnapshot,
   ProductLifecycleKind,
   ProductLifecycleStage,
   ProductProjectLinkRole,
@@ -376,13 +377,7 @@ export interface DataGapRegistryListResponse {
   financialsRestricted: boolean;
 }
 
-export interface PlanningLineFinancialSnapshot {
-  tableId: string;
-  recordId: string;
-  lineName: string | null;
-  fiscalYear: string | null;
-  metrics: Record<string, number | null>;
-}
+export type { PlanningLineFinancialSnapshot };
 
 export interface BizOverviewSummaryResponse {
   financialsRestricted: boolean;

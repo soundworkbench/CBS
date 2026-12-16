@@ -253,6 +253,7 @@ function buildLineCandidates(
   const revenueByCode = new Map<CanonicalSpanLineCode, number>();
   if (!financialsRestricted) {
     for (const lf of lineFinancials) {
+      if (lf.isCombinedGroup) continue;
       const code =
         normalizeCanonicalLineCode(lf.lineCode) ?? normalizeCanonicalLineCode(lf.lineName);
       if (!code) continue;
