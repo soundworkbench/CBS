@@ -548,10 +548,31 @@ export const PlanPortfolioView: React.FC<PlanPortfolioViewProps> = ({
     return Array.from(byLine.values());
   }, [products, productLines, businessCases]);
 
-  if (!canViewBusinessFinancials) {
-    return (
-      <section className="rd-ph" data-plan-portfolio-view="locked">
-        <WorkbenchPageHeader title="投资组合" />
+  return (
+    <section
+      className="rd-ph"
+      data-plan-portfolio-view={canViewBusinessFinancials ? 'authorized' : 'locked'}
+    >
+      <WorkbenchPageHeader
+        title="投资组合"
+        actions={
+          canViewBusinessFinancials ? (
+            <div className="rd-ph-page-actions">
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={loading || refreshing}
+                onClick={() => void loadPortfolio(true)}
+              >
+                <RefreshCw size={13} aria-hidden="true" />
+                <span>刷新</span>
+              </Button>
+            </div>
+          ) : undefined
+        }
+      />
+
+      {!canViewBusinessFinancials ? (
         <div className="rd-ph-lock-banner" data-financial-locked="true" role="status">
           <h2 className="rd-ph-lock-title">
             <Lock size={16} aria-hidden="true" />
@@ -561,30 +582,7 @@ export const PlanPortfolioView: React.FC<PlanPortfolioViewProps> = ({
             投资组合包含产品线研发投入配比、商业论证汇总与经营实绩口径，遵循财务信息隔离约束。当前账号无权访问，系统已阻断全部财务查询请求。
           </p>
         </div>
-      </section>
-    );
-  }
-
-  return (
-    <section className="rd-ph" data-plan-portfolio-view="authorized">
-      <WorkbenchPageHeader
-        title="投资组合"
-        actions={
-          <div className="rd-ph-page-actions">
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={loading || refreshing}
-              onClick={() => void loadPortfolio(true)}
-            >
-              <RefreshCw size={13} aria-hidden="true" />
-              <span>刷新</span>
-            </Button>
-          </div>
-        }
-      />
-
-      {loading ? (
+      ) : loading ? (
         <WorkbenchLoading message="正在加载投资组合矩阵与经营实绩…" />
       ) : error ? (
         <WorkbenchError message={error} retryLabel="重试" onRetry={() => void loadPortfolio(true)} />
@@ -874,10 +872,31 @@ export const PlanBusinessCaseView: React.FC<PlanBusinessCaseViewProps> = ({
     }
   };
 
-  if (!canViewBusinessFinancials) {
-    return (
-      <section className="rd-ph" data-plan-business-case-view="locked">
-        <WorkbenchPageHeader title="商业论证" />
+  return (
+    <section
+      className="rd-ph"
+      data-plan-business-case-view={canViewBusinessFinancials ? 'authorized' : 'locked'}
+    >
+      <WorkbenchPageHeader
+        title="商业论证"
+        actions={
+          canViewBusinessFinancials ? (
+            <div className="rd-ph-page-actions">
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={loading || refreshing}
+                onClick={() => void loadBusinessCases(true)}
+              >
+                <RefreshCw size={13} aria-hidden="true" />
+                <span>刷新</span>
+              </Button>
+            </div>
+          ) : undefined
+        }
+      />
+
+      {!canViewBusinessFinancials ? (
         <div className="rd-ph-lock-banner" data-financial-locked="true" role="status">
           <h2 className="rd-ph-lock-title">
             <Lock size={16} aria-hidden="true" />
@@ -887,30 +906,9 @@ export const PlanBusinessCaseView: React.FC<PlanBusinessCaseViewProps> = ({
             单页商业论证（Charter P&amp;L / NPV / IRR / 回收期）仅对经营、规划及管理角色开放。研发工程角色默认受锁隔离，系统不发起任何商业财务接口请求。
           </p>
         </div>
-      </section>
-    );
-  }
-
-  return (
-    <section className="rd-ph" data-plan-business-case-view="authorized">
-      <WorkbenchPageHeader
-        title="商业论证"
-        actions={
-          <div className="rd-ph-page-actions">
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={loading || refreshing}
-              onClick={() => void loadBusinessCases(true)}
-            >
-              <RefreshCw size={13} aria-hidden="true" />
-              <span>刷新</span>
-            </Button>
-          </div>
-        }
-      />
-
-      {commercialGaps.length > 0 && (
+      ) : (
+        <>
+          {commercialGaps.length > 0 && (
         <div className="rd-ph-card">
           <div className="rd-ph-card-head">
             <span className="rd-ph-card-sub">实绩对账接入状态（未接入项不折算为 0）</span>
@@ -940,15 +938,17 @@ export const PlanBusinessCaseView: React.FC<PlanBusinessCaseViewProps> = ({
           onRetry={() => void loadBusinessCases()}
         />
       ) : (
-        <BusinessCaseSection
-          items={items}
-          comparison={comparison}
-          selectedProjectCode={selectedProjectCode}
-          busy={busy}
-          onSelectProjectCode={setSelectedProjectCode}
-          onCreate={handleCreate}
-          onFreeze={handleFreeze}
-        />
+          <BusinessCaseSection
+            items={items}
+            comparison={comparison}
+            selectedProjectCode={selectedProjectCode}
+            busy={busy}
+            onSelectProjectCode={setSelectedProjectCode}
+            onCreate={handleCreate}
+            onFreeze={handleFreeze}
+          />
+        )}
+        </>
       )}
     </section>
   );
