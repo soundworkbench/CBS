@@ -356,7 +356,7 @@ export function UnifiedIssuesView({
     <section className="rd-ipd-page" style={CONTAINER_STYLE} data-ipd-ops-view="unified-issues">
       {!projectId && (
         <WorkbenchPageHeader
-          title="问题"
+          title="问题缺陷"
           actions={!readOnly && (
             <Button
               className="cs-btn--primary"

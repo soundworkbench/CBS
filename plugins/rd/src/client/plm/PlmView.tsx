@@ -75,10 +75,10 @@ export interface PlmViewProps {
 }
 
 export const PLM_TAB_LABELS: Record<PlmTabKey, string> = {
-  parts: '物料',
-  bom: 'BOM',
-  ecn: '变更',
-  cad: '图档',
+  parts: '物料器件',
+  bom: '工程BOM',
+  ecn: '工程变更',
+  cad: '受控图档',
   quality: '质量与合规',
   sap: 'SAP边界',
 };

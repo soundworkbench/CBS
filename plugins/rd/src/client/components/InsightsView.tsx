@@ -40,6 +40,7 @@ import { CommandPaletteTrigger } from './TopBar';
 import { deferPanel } from '../deferPanel';
 
 const InsightRecommendationsPanel = deferPanel(() => import('../insight-actions').then(m => m.InsightRecommendationsPanel));
+const RequirementsView = deferPanel(() => import('../ipd-ops/ipdWave2bBundle').then(m => m.RequirementsView));
 
 const STATUS_FILTER_PILLS: Array<{ key: 'ACTIVE' | 'ALL' | InsightStatus; label: string }> = [
   { key: 'ACTIVE', label: '待整改' },
@@ -218,7 +219,7 @@ export function InsightsView({
         inset={inset}
         scrolled={scrolled}
         onToggleMobileNav={onToggleMobileNav}
-        title="洞察"
+        title="机会洞察"
         actions={<>
           <CommandPaletteTrigger onOpen={onOpenCommandPalette} />
           {subTab === 'issues' && canWrite && (
@@ -274,6 +275,12 @@ export function InsightsView({
             onToast={onToast}
             canWrite={INSIGHT_ACTIONS_WRITE_ROLES.some((role) => roles.includes(role))}
             canAdoptToRequirement={capabilities.canWriteWorkbench}
+          />
+        ) : subTab === 'requirements' ? (
+          <RequirementsView
+            embedded
+            readOnly={!canWrite}
+            projectOptions={(projects ?? []).map(({ id, name }) => ({ projectId: id, projectName: name }))}
           />
         ) : (
           <>

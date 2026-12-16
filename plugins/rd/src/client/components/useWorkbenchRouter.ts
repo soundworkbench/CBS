@@ -104,13 +104,19 @@ function splitHashAndQuery(hash: string): {
   return { baseLower: basePart.toLowerCase(), queryParams };
 }
 
+const PLM_TAB_ALIASES: Record<string, PlmTabKey> = {
+  docs: 'cad',
+  changes: 'ecn',
+};
+
 function parsePlmHashTab(hash: string): PlmTabKey | undefined {
   const { baseLower } = splitHashAndQuery(hash);
   const raw = baseLower.replace(/^#/, '');
   if (raw === 'plm') return 'bom';
   if (raw.startsWith('plm/')) {
-    const sub = raw.split('/')[1];
-    return VALID_PLM_TABS.includes(sub as PlmTabKey) ? (sub as PlmTabKey) : 'bom';
+    const sub = raw.split('/')[1] ?? '';
+    const mapped = PLM_TAB_ALIASES[sub] ?? sub;
+    return VALID_PLM_TABS.includes(mapped as PlmTabKey) ? (mapped as PlmTabKey) : 'bom';
   }
   return undefined;
 }
@@ -288,9 +294,10 @@ export function legacyRdTarget(pathname: string) {
   if (/^\/rd\/ipd\/workbox\/?$/i.test(pathname)) return '/rd/ipd/projects';
   if (/^\/rd\/insights\/sunset\/?$/i.test(pathname)) return '/rd/sunset';
   if (/^\/rd\/insights\/escalation\/?$/i.test(pathname)) return '/rd/escalation';
-  if (/^\/rd\/insights\/issues\/?$/i.test(pathname)) return '/rd/insights?tab=issues';
-  if (/^\/rd\/insights\/recommendations\/?$/i.test(pathname)) return '/rd/insights';
-  if (/^\/rd\/insights\/intel\/?$/i.test(pathname)) return '/rd/insights';
+  if (/^\/rd\/insights\/issues\/?$/i.test(pathname)) return '/rd/plan/insights?tab=issues';
+  if (/^\/rd\/insights\/requirements\/?$/i.test(pathname)) return '/rd/plan/insights?tab=requirements';
+  if (/^\/rd\/insights\/recommendations\/?$/i.test(pathname)) return '/rd/plan/insights';
+  if (/^\/rd\/insights\/intel\/?$/i.test(pathname)) return '/rd/plan/insights';
   const gtmMatch = /^\/rd\/gtm(?:\/([^/]+))?\/?$/i.exec(pathname);
   if (gtmMatch) {
     const rawSub = gtmMatch[1]?.toLowerCase();
@@ -332,8 +339,9 @@ export function readInitialRoute(
     const legacy = legacyRdTarget(locationObj.pathname);
     if (legacy === '/rd/sunset') return { nav: 'sunset', projTab: 'list', flowMode: 'l2' };
     if (legacy === '/rd/escalation') return { nav: 'escalation', projTab: 'list', flowMode: 'l2' };
-    if (legacy === '/rd/insights?tab=issues') return { nav: 'insights', projTab: 'list', flowMode: 'l2', queryParams: { tab: 'issues' } };
-    if (legacy === '/rd/insights') return { nav: 'insights', projTab: 'list', flowMode: 'l2' };
+    if (legacy === '/rd/plan/insights?tab=issues') return { nav: 'insights', projTab: 'list', flowMode: 'l2', queryParams: { tab: 'issues' } };
+    if (legacy === '/rd/plan/insights?tab=requirements') return { nav: 'insights', projTab: 'list', flowMode: 'l2', queryParams: { tab: 'requirements' } };
+    if (legacy === '/rd/plan/insights') return { nav: 'insights', projTab: 'list', flowMode: 'l2' };
     if (legacy && legacy.startsWith('/rd/biz/growth')) {
       const legacyParams = new URLSearchParams(legacy.includes('?') ? legacy.slice(legacy.indexOf('?') + 1) : '');
       const searchParams = new URLSearchParams(locationObj.search);
@@ -369,7 +377,7 @@ export function readInitialRoute(
 
   if (locationObj) {
     const shellTab = params.get('tab');
-    const shellQuery = shellTab === 'recommendations' || shellTab === 'issues' ? `?tab=${shellTab}` : '';
+    const shellQuery = shellTab && Object.hasOwn(RD_MENU_LABELS.insights, shellTab) ? `?tab=${shellTab}` : '';
     // P2-1: Evaluate explicit #hash before /rd-workbench/<seg> so mixed /rd-workbench/<seg>#<nav> reloads preserve the hash
     if (hashRoute) return hashRoute;
     if (partRoute) return partRoute;
@@ -443,7 +451,14 @@ export function readInitialRoute(
         };
       }
       if (group === 'plan') {
-        if (!tab || tab === 'roadmap') {
+        if (!tab || tab === 'insights') {
+          const subTab = extra && Object.hasOwn(RD_MENU_LABELS.insights, extra) ? extra : undefined;
+          const mergedQuery = subTab
+            ? { ...(searchEntries ?? {}), tab: subTab }
+            : searchEntries;
+          return { nav: 'insights', projTab: 'list', flowMode: 'l2', ...(mergedQuery ? { queryParams: mergedQuery } : {}) };
+        }
+        if (tab === 'roadmap') {
           return { nav: 'plan-roadmap', projTab: 'list', flowMode: 'l2', ...(searchEntries ? { queryParams: searchEntries } : {}) };
         }
         if (tab === 'business-case') {
@@ -500,6 +515,10 @@ export function readInitialRoute(
       const project = params.get('project');
       if (segment === 'ipd' && project) {
         return { nav: 'projects', projTab: 'list', flowMode: 'l2', queryParams: { project } };
+      }
+      if (group === 'plm' && tab) {
+        const parsedPlm = parseHashRoute(`#${segment}${locationObj.search ?? ''}`);
+        if (parsedPlm) return parsedPlm;
       }
       const route = segment === 'ipd' ? 'projects' : segment;
       const parsed = parseHashRoute(`#${route}${shellQuery}`);
@@ -861,9 +880,12 @@ export function useWorkbenchRouter(initialNav: NavKey | undefined, closeSheet: (
     setRouteQuery({ tab });
     setMobileNavOpen(false);
     closeSheet(true);
-    if (typeof window !== 'undefined' && /^\/rd\/insights(?:\/|$)/i.test(window.location.pathname)) {
+    if (typeof window !== 'undefined' && /^\/rd\/(?:plan\/)?insights(?:\/|$)/i.test(window.location.pathname)) {
       try {
-        const nextUrl = tab === 'recommendations' ? '/rd/insights' : `/rd/insights?tab=${tab}`;
+        const basePath = /^\/rd\/plan\/insights(?:\/|$)/i.test(window.location.pathname)
+          ? '/rd/plan/insights'
+          : '/rd/insights';
+        const nextUrl = tab === 'recommendations' ? basePath : `${basePath}?tab=${tab}`;
         if (`${window.location.pathname}${window.location.search}` !== nextUrl) {
           window.history.replaceState(window.history.state, '', nextUrl);
         }

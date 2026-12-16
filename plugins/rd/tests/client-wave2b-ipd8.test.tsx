@@ -71,10 +71,10 @@ describe('Wave 2B: Navigation IA, Governance Migration & 8 Two-Char IPD Modules'
   it('enforces 4-group Product Workbench navigation (biz/plan expanded, dev/eng defaultCollapsed) and governance settings', () => {
     expect(RD_SHELL_DOMAIN.menus).toHaveLength(4);
     expect(RD_SHELL_DOMAIN.menus.map((m) => [m.key, m.label])).toEqual([
-      ['biz', '经营'],
-      ['plan', '规划'],
-      ['dev', '开发'],
-      ['eng', '工程'],
+      ['biz', '经营增长'],
+      ['plan', '产品规划'],
+      ['dev', '研发项目'],
+      ['eng', '产品数据'],
     ]);
     const [bizMenu, planMenu, devMenu, engMenu] = RD_SHELL_DOMAIN.menus;
     expect('defaultCollapsed' in bizMenu!).toBe(false);
@@ -83,35 +83,34 @@ describe('Wave 2B: Navigation IA, Governance Migration & 8 Two-Char IPD Modules'
     expect(engMenu!.defaultCollapsed).toBe(true);
 
     expect(bizMenu!.children.map((c) => [c.key, c.label, c.path])).toEqual([
-      ['biz-overview', '总览', '/rd/biz/overview'],
-      ['biz-products', '产品', '/rd/biz/products'],
-      ['biz-growth', '增长', '/rd/biz/growth'],
+      ['biz-overview', '经营总览', '/rd/biz/overview'],
+      ['biz-products', '产品目录', '/rd/biz/products'],
+      ['biz-growth', '上市增长', '/rd/biz/growth'],
     ]);
     expect(planMenu!.children.map((c) => [c.key, c.label, c.path])).toEqual([
-      ['insights', '洞察', '/rd/insights'],
-      ['plan-roadmap', '产品路标', '/rd/plan/roadmap'],
-      ['requirements', '需求', '/rd/ipd/requirements'],
-      ['plan-business-case', '商业论证', '/rd/plan/business-case'],
+      ['insights', '机会洞察', '/rd/plan/insights'],
       ['plan-portfolio', '投资组合', '/rd/plan/portfolio'],
+      ['plan-roadmap', '产品路标', '/rd/plan/roadmap'],
+      ['plan-business-case', '商业论证', '/rd/plan/business-case'],
     ]);
     expect(devMenu!.children.map((c) => [c.key, c.label, c.path])).toEqual([
-      ['projects', '项目', '/rd/ipd/projects'],
-      ['tasks', '任务', '/rd/ipd/tasks'],
-      ['risks', '风险', '/rd/ipd/risks'],
-      ['issues', '问题', '/rd/ipd/issues'],
-      ['tests', '测试', '/rd/ipd/tests'],
-      ['reviews', '评审', '/rd/ipd/reviews'],
-      ['schedule', '排期', '/rd/ipd/schedule'],
-      ['timesheet', '工时', '/rd/ipd/timesheet'],
+      ['projects', '项目清单', '/rd/ipd/projects'],
+      ['tasks', '研发任务', '/rd/ipd/tasks'],
+      ['risks', '项目风险', '/rd/ipd/risks'],
+      ['issues', '问题缺陷', '/rd/ipd/issues'],
+      ['tests', '测试验证', '/rd/ipd/tests'],
+      ['reviews', '阶段评审', '/rd/ipd/reviews'],
+      ['schedule', '人员排期', '/rd/ipd/schedule'],
+      ['timesheet', '研发工时', '/rd/ipd/timesheet'],
     ]);
     expect(engMenu!.children.map((c) => [c.key, c.label, c.path])).toEqual([
-      ['plm-parts', '物料', '/rd/plm/parts'],
-      ['plm-bom', 'BOM', '/rd/plm/bom'],
-      ['plm-cad', '图档', '/rd/plm/cad'],
-      ['plm-ecn', '变更', '/rd/plm/ecn'],
-      ['eng-prototypes', '样机', '/rd/eng/prototypes'],
-      ['eng-certs', '认证', '/rd/eng/certs'],
-      ['eng-reuse', '复用', '/rd/eng/reuse'],
+      ['plm-parts', '物料器件', '/rd/plm/parts'],
+      ['plm-bom', '工程BOM', '/rd/plm/bom'],
+      ['plm-cad', '受控图档', '/rd/plm/docs'],
+      ['plm-ecn', '工程变更', '/rd/plm/changes'],
+      ['eng-prototypes', '样机试制', '/rd/eng/prototypes'],
+      ['eng-certs', '合规认证', '/rd/eng/certs'],
+      ['eng-reuse', '平台复用', '/rd/eng/reuse'],
     ]);
 
     // 退场指挥 & 催办规则 in settings with exact governance roles
@@ -127,18 +126,29 @@ describe('Wave 2B: Navigation IA, Governance Migration & 8 Two-Char IPD Modules'
     expect(sunset.requiredRoles).toEqual([...RD_GOVERNANCE_ROLES]);
     expect(escalation.requiredRoles).toEqual([...RD_GOVERNANCE_ROLES]);
 
-    // Legacy zero-404 redirects
+    // Legacy zero-404 redirects & canonical v5.3 routes
     expect(legacyRdTarget('/rd/insights/sunset')).toBe('/rd/sunset');
     expect(legacyRdTarget('/rd/insights/escalation')).toBe('/rd/escalation');
-    expect(legacyRdTarget('/rd/insights/issues')).toBe('/rd/insights?tab=issues');
-    expect(legacyRdTarget('/rd/insights/recommendations')).toBe('/rd/insights');
-    expect(legacyRdTarget('/rd/insights/intel')).toBe('/rd/insights');
+    expect(legacyRdTarget('/rd/insights/issues')).toBe('/rd/plan/insights?tab=issues');
+    expect(legacyRdTarget('/rd/insights/requirements')).toBe('/rd/plan/insights?tab=requirements');
+    expect(legacyRdTarget('/rd/insights/recommendations')).toBe('/rd/plan/insights');
+    expect(legacyRdTarget('/rd/insights/intel')).toBe('/rd/plan/insights');
     expect(legacyRdTarget('/rd/gtm')).toBe('/rd/biz/growth');
     expect(legacyRdTarget('/rd/gtm/gtm-launch')).toBe('/rd/biz/growth?tab=launch');
     expect(readInitialRoute(undefined, { pathname: '/rd/insights/intel', hash: '' }).nav).toBe('insights');
+    expect(readInitialRoute(undefined, { pathname: '/rd/plan/insights', hash: '' }).nav).toBe('insights');
+    expect(readInitialRoute(undefined, { pathname: '/rd/plan/insights', hash: '', search: '?tab=requirements' })).toMatchObject({
+      nav: 'insights',
+      queryParams: { tab: 'requirements' },
+    });
+    expect(readInitialRoute(undefined, { pathname: '/rd/ipd/requirements', hash: '' }).nav).toBe('requirements');
+    expect(readInitialRoute(undefined, { pathname: '/rd/plm/docs', hash: '' })).toMatchObject({ nav: 'plm', plmTab: 'cad' });
+    expect(readInitialRoute(undefined, { pathname: '/rd/plm/cad', hash: '' })).toMatchObject({ nav: 'plm', plmTab: 'cad' });
+    expect(readInitialRoute(undefined, { pathname: '/rd/plm/changes', hash: '' })).toMatchObject({ nav: 'plm', plmTab: 'ecn' });
+    expect(readInitialRoute(undefined, { pathname: '/rd/plm/ecn', hash: '' })).toMatchObject({ nav: 'plm', plmTab: 'ecn' });
   });
 
-  it('defaults 洞察 to 建议清单 with 采纳转需求 calling ipdRequirementsCreate, and switches to 数据对账', async () => {
+  it('defaults 机会洞察 to 行动建议 with 采纳转需求 calling ipdRequirementsCreate, supports 创意需求 tab without duplicate h1, and switches to 数据对账', async () => {
     const reqCreateSpy = vi.fn(async (_data?: any) => ({
       data: {
         data: {
@@ -217,8 +227,10 @@ describe('Wave 2B: Navigation IA, Governance Migration & 8 Two-Char IPD Modules'
       </WithWorkbenchRole>,
     );
 
-    expect(container.querySelector('.ops-topbar-title')?.textContent).toBe('洞察');
-    expect(screen.getByRole('tab', { name: '建议清单' }).getAttribute('aria-selected')).toBe('true');
+    expect(container.querySelector('.ops-topbar-title')?.textContent).toBe('机会洞察');
+    expect(screen.getByRole('tab', { name: '行动建议' }).getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByRole('tab', { name: '创意需求' })).toBeTruthy();
+    expect(screen.getByRole('tab', { name: '数据对账' })).toBeTruthy();
     const adoptBtn = await screen.findByTestId('btn-adopt-req-501');
     expect(adoptBtn.textContent).toContain('采纳转需求');
     await act(async () => {
@@ -228,6 +240,15 @@ describe('Wave 2B: Navigation IA, Governance Migration & 8 Two-Char IPD Modules'
       title: '提升抗噪性能',
       source: '洞察转化',
     }));
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('tab', { name: '创意需求' }));
+    });
+    await waitFor(() => {
+      expect(container.querySelector('[data-ipd-view="requirements"]')).toBeTruthy();
+    });
+    expect(container.querySelectorAll('h1').length).toBeLessThanOrEqual(1);
+    expect(container.querySelector('[data-action="new-requirement"]')).toBeTruthy();
 
     await act(async () => {
       fireEvent.click(screen.getByRole('tab', { name: '数据对账' }));
@@ -338,7 +359,7 @@ describe('Wave 2B: Navigation IA, Governance Migration & 8 Two-Char IPD Modules'
       />,
     );
 
-    expect(container.querySelector('h1')?.textContent).toBe('需求');
+    expect(container.querySelector('h1')?.textContent).toBe('创意需求');
     expect(container.textContent).not.toContain('保存当前筛选');
     expect(container.querySelector('.sw-status-dot, .rd-status-dot')).toBeNull();
     expect(container.querySelector('[data-ledger-footer="true"]')?.textContent).toContain('共 2 条需求');
@@ -416,7 +437,7 @@ describe('Wave 2B: Navigation IA, Governance Migration & 8 Two-Char IPD Modules'
       />,
     );
 
-    expect(container.querySelector('h1')?.textContent).toBe('风险');
+    expect(container.querySelector('h1')?.textContent).toBe('项目风险');
     expect(container.textContent).toContain('导入二供替代料并预留安全库存');
     expect(container.textContent).toContain('2031-05-15');
     expect(container.querySelector('.sw-status-dot, .rd-status-dot')).toBeNull();
@@ -482,7 +503,7 @@ describe('Wave 2B: Navigation IA, Governance Migration & 8 Two-Char IPD Modules'
 
     const { container } = render(<UnifiedIssuesView onFetchIssues={fetchSpy} />);
     await waitFor(() => expect(fetchSpy).toHaveBeenCalledWith(expect.objectContaining({ excludeRisk: true })));
-    expect(container.querySelector('h1')?.textContent).toBe('问题');
+    expect(container.querySelector('h1')?.textContent).toBe('问题缺陷');
     expect(screen.getAllByRole('tab').map((t) => t.textContent?.trim())).toEqual([
       '全部', '软研缺陷', '研发问题', '客户投诉',
     ]);
@@ -539,7 +560,7 @@ describe('Wave 2B: Navigation IA, Governance Migration & 8 Two-Char IPD Modules'
       />,
     );
 
-    expect(container.querySelector('h1')?.textContent).toBe('任务');
+    expect(container.querySelector('h1')?.textContent).toBe('研发任务');
     expect(container.textContent).toContain('8h / 16h');
     expect(container.querySelector('[data-task-sync-badge="TSK-2"]')?.textContent).toBe('飞书同步');
     expect(container.querySelector('[data-edit-task="TSK-2"]')).toBeTruthy();
@@ -610,7 +631,7 @@ describe('Wave 2B: Navigation IA, Governance Migration & 8 Two-Char IPD Modules'
     ));
 
     const { container } = render(<ScheduleView initialData={weeklyLoad} />);
-    expect(container.querySelector('h1')?.textContent).toBe('排期');
+    expect(container.querySelector('h1')?.textContent).toBe('人员排期');
     expect(container.textContent).toContain('声学系统工程师');
     expect(container.textContent).toContain('超载');
 
@@ -700,7 +721,7 @@ describe('Wave 2B: Navigation IA, Governance Migration & 8 Two-Char IPD Modules'
         onOpenProjectReview={onOpenProjectReview}
       />,
     );
-    expect(container.querySelector('h1')?.textContent).toBe('评审');
+    expect(container.querySelector('h1')?.textContent).toBe('阶段评审');
     expect(screen.getAllByRole('tab').map((t) => t.textContent?.trim())).toEqual(['评审流程', '评审要素']);
 
     const jumpBtn = container.querySelector<HTMLButtonElement>('[data-open-review-detail="PRJ-A:gate_dev"]')!;

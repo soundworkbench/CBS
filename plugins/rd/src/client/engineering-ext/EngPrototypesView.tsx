@@ -45,7 +45,7 @@ export function EngPrototypesView({
 
   return (
     <section className="rd-eng-page" data-eng-view="prototypes">
-      <WorkbenchPageHeader title="样机" />
+      <WorkbenchPageHeader title="样机试制" />
 
       <div className="rd-eng-tabs-row">
         <WorkbenchTabs<EngPrototypesTabKey>

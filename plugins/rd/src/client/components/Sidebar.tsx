@@ -82,6 +82,7 @@ export function LegacyNavigation({
     plm: `plm:${activePlmTab}`,
     gtm: 'biz-growth',
     insights: 'insights',
+    requirements: 'insights',
   };
   const activeNavId = activeTabs[activeNav] ?? activeNav;
   const activeGroup = NAV_GROUPS.find((group) => group.items.some((item) => item.id === activeNavId))?.key;

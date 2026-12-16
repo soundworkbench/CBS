@@ -322,7 +322,7 @@ describe('GTM Hub Client — GtmHubView & 4 Sub-Panels (JSDOM)', () => {
     await act(async () => {
       root.render(<GtmHubView api={api} activeSubTab="gtm-launch" />);
     });
-    expect(container.querySelector('.sw-page-header h1')?.textContent).toBe('增长');
+    expect(container.querySelector('.sw-page-header h1')?.textContent).toBe('上市增长');
     expect(container.querySelectorAll('.sw-page-header h1')).toHaveLength(1);
     const filters = container.querySelectorAll<HTMLElement>('.sw-table-toolbar [role="combobox"]');
     expect(filters).toHaveLength(2);

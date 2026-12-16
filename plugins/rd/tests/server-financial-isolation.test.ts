@@ -421,13 +421,13 @@ describe('Wave 1B Exhaustive Fail-Closed Financial Isolation Matrix', () => {
         roles: ['rd_builder'],
       });
       expect(resWithSignal).toEqual([]);
-      const resMenuWithSignal = await domain.searchAdapter('开发', ac.signal, {
+      const resMenuWithSignal = await domain.searchAdapter('研发项目', ac.signal, {
         userId: 'fin1',
         roles: ['planning_admin'],
       });
-      expect(resMenuWithSignal).toEqual([{ id: 'rd:dev', label: '开发', path: '/rd/dev' }]);
+      expect(resMenuWithSignal).toEqual([{ id: 'rd:dev', label: '研发项目', path: '/rd/dev' }]);
       ac.abort();
-      const resAborted = await domain.searchAdapter('开发', ac.signal, {
+      const resAborted = await domain.searchAdapter('研发项目', ac.signal, {
         userId: 'fin1',
         roles: ['planning_admin'],
       });

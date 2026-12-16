@@ -86,6 +86,7 @@ export interface RequirementsViewProps {
   projectId?: string;
   projectOptions?: IpdProjectOption[];
   readOnly?: boolean;
+  embedded?: boolean;
   initialData?: IpdRequirementListResponse;
   onFetchRequirements?: (filter: IpdRequirementListFilter) => Promise<IpdRequirementListResponse>;
   onCreateRequirement?: (input: IpdRequirementCreateInput) => Promise<IpdRequirementRecord>;
@@ -102,6 +103,7 @@ export function RequirementsView({
   projectId,
   projectOptions = [],
   readOnly = false,
+  embedded = false,
   initialData,
   onFetchRequirements = fetchIpdRequirements,
   onCreateRequirement = createIpdRequirementApi,
@@ -369,16 +371,18 @@ export function RequirementsView({
   }, [allItems, projectMap, projectOptions]);
 
   return (
-    <section className="rd-ipd-page" data-ipd-view="requirements">
-      <WorkbenchPageHeader
-        title="需求"
-        actions={!readOnly && (
-          <Button className="cs-btn--primary" data-action="new-requirement" onClick={openCreate}>
-            <Plus size={14} aria-hidden />
-            新建需求
-          </Button>
-        )}
-      />
+    <section className={embedded ? 'rd-ipd-embedded' : 'rd-ipd-page'} data-ipd-view="requirements">
+      {!embedded && (
+        <WorkbenchPageHeader
+          title="创意需求"
+          actions={!readOnly && (
+            <Button className="cs-btn--primary" data-action="new-requirement" onClick={openCreate}>
+              <Plus size={14} aria-hidden />
+              新建需求
+            </Button>
+          )}
+        />
+      )}
 
       {errorMsg && <Alert variant="destructive" onRetry={loadList}>{errorMsg}</Alert>}
 
@@ -390,6 +394,12 @@ export function RequirementsView({
             value: query,
             onChange: (e) => setQuery(e.target.value),
           }}
+          actions={embedded && !readOnly ? (
+            <Button className="cs-btn--primary" data-action="new-requirement" onClick={openCreate}>
+              <Plus size={14} aria-hidden />
+              新建需求
+            </Button>
+          ) : undefined}
           filters={
             <>
               <WorkbenchFacetedFilter
