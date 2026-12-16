@@ -20,6 +20,7 @@ import { ensureParametricLibTables } from './parametric-lib/schema';
 import { applyPartMasterAdditiveSchemaMigration } from './part-master/schema';
 import { ensurePowerUxTables } from './power-ux/collections';
 import { ensureProductWorkbenchTables } from './product-workbench/ddl';
+import { ensureTechTreeTables } from './tech-tree/ddl';
 import { isPostgresDb } from './sap-plm-service';
 import { ensureWave4ReadinessTables } from './wave4-readiness/schema';
 import { ensureWorkboxTables } from './workbox/collections';
@@ -438,6 +439,7 @@ export async function applyWave4AdditiveSchemaBootstrap(
   const dfmeaLabRes = await ensureDfmeaLabTables(db, logger);
   const cbbTrlScoreRes = await ensureCbbTrlScoreTables(db, logger);
   await ensureProductWorkbenchTables(db, logger);
+  await ensureTechTreeTables(db, logger);
 
   return {
     docRmaPilotStatements: docRmaPilotRes.executed,

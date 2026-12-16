@@ -189,8 +189,104 @@ export const PRODUCT_WORKBENCH_DDL_STATEMENTS: readonly string[] = [
   `CREATE INDEX IF NOT EXISTS "idx_rd_data_gap_domain" ON "rd_data_gap_registry" ("domain", "status")`,
 ];
 
+export const SSOT_TREE_IMAGE_INDEX_NAMES = [
+  'idx_rd_prod_fam_ser',
+  'uq_rd_prod_fam_code',
+  'idx_rd_prod_fam_line',
+  'uq_rd_prod_ser_key',
+  'idx_rd_prod_ser_fam',
+  'idx_rd_prod_img_code',
+  'uq_rd_prod_img_primary',
+  'idx_rd_prod_img_sha',
+] as const;
+
+export const SSOT_TREE_IMAGE_DDL_STATEMENTS: readonly string[] = [
+  // Additive 4-level Product Tree & metadata columns on rd_products
+  `ALTER TABLE "rd_products" ADD COLUMN IF NOT EXISTS "family_code" VARCHAR(64)`,
+  `ALTER TABLE "rd_products" ADD COLUMN IF NOT EXISTS "series_key" VARCHAR(128)`,
+  `ALTER TABLE "rd_products" ADD COLUMN IF NOT EXISTS "maturity_code" VARCHAR(16)`,
+  `ALTER TABLE "rd_products" ADD COLUMN IF NOT EXISTS "tags_json" JSONB NOT NULL DEFAULT '[]'::jsonb`,
+  `ALTER TABLE "rd_products" ADD COLUMN IF NOT EXISTS "note" TEXT NOT NULL DEFAULT ''`,
+  `ALTER TABLE "rd_products" ADD COLUMN IF NOT EXISTS "specs_json" JSONB NOT NULL DEFAULT '[]'::jsonb`,
+  `ALTER TABLE "rd_products" ADD COLUMN IF NOT EXISTS "counterparts_json" JSONB NOT NULL DEFAULT '[]'::jsonb`,
+  `ALTER TABLE "rd_products" ADD COLUMN IF NOT EXISTS "sort_order" INTEGER NOT NULL DEFAULT 0`,
+  `CREATE INDEX IF NOT EXISTS "idx_rd_prod_fam_ser" ON "rd_products" ("planning_line_code", "family_code", "series_key")`,
+
+  // 8. rd_product_families (Level 2: Canonical Line -> Family)
+  `CREATE TABLE IF NOT EXISTS "rd_product_families" (
+  "id" BIGSERIAL PRIMARY KEY,
+  "canonical_line_code" VARCHAR(16) NOT NULL CHECK ("canonical_line_code" IN ('L1','L2','L3','L4','L5')),
+  "family_code" VARCHAR(64) NOT NULL,
+  "display_name" VARCHAR(200) NOT NULL,
+  "status" VARCHAR(32) NOT NULL DEFAULT 'active',
+  "note" TEXT NOT NULL DEFAULT '',
+  "sort_order" INTEGER NOT NULL DEFAULT 0,
+  "source_origin" VARCHAR(32) NOT NULL DEFAULT 'rd_ssot',
+  "lock_version" INTEGER NOT NULL DEFAULT 1,
+  "created_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  "updated_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  "createdAt" TIMESTAMPTZ DEFAULT NOW(),
+  "updatedAt" TIMESTAMPTZ DEFAULT NOW()
+)`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS "uq_rd_prod_fam_code" ON "rd_product_families" ("family_code")`,
+  `CREATE INDEX IF NOT EXISTS "idx_rd_prod_fam_line" ON "rd_product_families" ("canonical_line_code", "sort_order")`,
+
+  // 9. rd_product_series (Level 3 optional: Family -> Series?)
+  `CREATE TABLE IF NOT EXISTS "rd_product_series" (
+  "id" BIGSERIAL PRIMARY KEY,
+  "canonical_line_code" VARCHAR(16) NOT NULL CHECK ("canonical_line_code" IN ('L1','L2','L3','L4','L5')),
+  "family_code" VARCHAR(64) NOT NULL,
+  "series_key" VARCHAR(128) NOT NULL,
+  "display_name" VARCHAR(200) NOT NULL,
+  "status" VARCHAR(32) NOT NULL DEFAULT 'active',
+  "in_research" BOOLEAN NOT NULL DEFAULT FALSE,
+  "note" TEXT NOT NULL DEFAULT '',
+  "sort_order" INTEGER NOT NULL DEFAULT 0,
+  "source_origin" VARCHAR(32) NOT NULL DEFAULT 'rd_ssot',
+  "lock_version" INTEGER NOT NULL DEFAULT 1,
+  "created_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  "updated_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  "createdAt" TIMESTAMPTZ DEFAULT NOW(),
+  "updatedAt" TIMESTAMPTZ DEFAULT NOW()
+)`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS "uq_rd_prod_ser_key" ON "rd_product_series" ("series_key")`,
+  `CREATE INDEX IF NOT EXISTS "idx_rd_prod_ser_fam" ON "rd_product_series" ("family_code", "sort_order")`,
+
+  // 10. rd_product_images (Controlled Product Image Storage — ZERO external URLs, strict MIME/magic-byte)
+  `CREATE TABLE IF NOT EXISTS "rd_product_images" (
+  "id" BIGSERIAL PRIMARY KEY,
+  "product_code" VARCHAR(128) NOT NULL,
+  "product_id" BIGINT,
+  "image_role" VARCHAR(24) NOT NULL DEFAULT 'primary' CHECK ("image_role" IN ('primary', 'gallery', 'diagram')),
+  "is_primary" BOOLEAN NOT NULL DEFAULT FALSE,
+  "storage_key" VARCHAR(255) NOT NULL,
+  "sha256" VARCHAR(64) NOT NULL,
+  "mime_type" VARCHAR(32) NOT NULL CHECK ("mime_type" IN ('image/png', 'image/jpeg', 'image/webp', 'image/avif')),
+  "byte_size" INTEGER NOT NULL CHECK ("byte_size" > 0 AND "byte_size" <= 5242880),
+  "width_px" INTEGER,
+  "height_px" INTEGER,
+  "alt_text" VARCHAR(200) NOT NULL DEFAULT '',
+  "sort_order" INTEGER NOT NULL DEFAULT 0,
+  "uploaded_by_user_id" VARCHAR(128) NOT NULL DEFAULT '',
+  "uploaded_by_role" VARCHAR(128) NOT NULL DEFAULT '',
+  "lock_version" INTEGER NOT NULL DEFAULT 1,
+  "deleted_at" TIMESTAMPTZ,
+  "created_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  "updated_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  "createdAt" TIMESTAMPTZ DEFAULT NOW(),
+  "updatedAt" TIMESTAMPTZ DEFAULT NOW()
+)`,
+  `CREATE INDEX IF NOT EXISTS "idx_rd_prod_img_code" ON "rd_product_images" ("product_code", "sort_order") WHERE "deleted_at" IS NULL`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS "uq_rd_prod_img_primary" ON "rd_product_images" ("product_code") WHERE "is_primary" = TRUE AND "deleted_at" IS NULL`,
+  `CREATE INDEX IF NOT EXISTS "idx_rd_prod_img_sha" ON "rd_product_images" ("sha256")`,
+];
+
 export function buildProductWorkbenchDdlStatements(): string[] {
-  return [...PRODUCT_WORKBENCH_DDL_STATEMENTS];
+  return [...PRODUCT_WORKBENCH_DDL_STATEMENTS, ...SSOT_TREE_IMAGE_DDL_STATEMENTS];
+}
+
+export function buildSsotTreeImageDdlStatements(): string[] {
+  return [...SSOT_TREE_IMAGE_DDL_STATEMENTS];
 }
 
 export async function ensureProductWorkbenchTables(

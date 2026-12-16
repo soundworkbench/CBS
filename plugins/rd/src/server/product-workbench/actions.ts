@@ -1,6 +1,6 @@
 import type { Database } from '@nocobase/database';
 import type { ActionContext, Plugin } from '@nocobase/server';
-import { getQueryString, getRequestBody, sendError } from '../auth-helpers';
+import { getHeaderValue, getQueryString, getRequestBody, sendError } from '../auth-helpers';
 import {
   parseOptionalBoolean,
   parseOptionalInt,
@@ -11,6 +11,9 @@ import {
   PRODUCT_WORKBENCH_COLLECTION_NAMES,
   PRODUCT_WORKBENCH_COLLECTIONS,
   PRODUCT_WORKBENCH_RESTRICTED_REST_COLLECTION_NAMES,
+  SSOT_TREE_IMAGE_COLLECTION_NAMES,
+  SSOT_TREE_IMAGE_COLLECTIONS,
+  SSOT_TREE_IMAGE_RESTRICTED_REST_COLLECTION_NAMES,
 } from './collections';
 import {
   convertPlrGapToAction,
@@ -49,15 +52,29 @@ import {
   updateProduct,
   upsertProductVersion,
 } from './product-catalog-service';
+import {
+  batchImportProductImages,
+  deleteProductImage,
+  listProductImages,
+  serveProductImage,
+  setPrimaryProductImage,
+  uploadProductImage,
+} from './product-image-service';
+import { listProductTree, upsertProductTreeNode } from './product-tree-service';
 
 export {
   PRODUCT_WORKBENCH_COLLECTION_NAMES,
   PRODUCT_WORKBENCH_COLLECTIONS,
   PRODUCT_WORKBENCH_RESTRICTED_REST_COLLECTION_NAMES,
+  SSOT_TREE_IMAGE_COLLECTION_NAMES,
+  SSOT_TREE_IMAGE_COLLECTIONS,
+  SSOT_TREE_IMAGE_RESTRICTED_REST_COLLECTION_NAMES,
 };
 
 export const PRODUCT_WORKBENCH_ACTION_NAMES = [
   'productCatalogList',
+  'productTreeList',
+  'productTreeNodeUpsert',
   'productDetailGet',
   'productCreate',
   'productUpdate',
@@ -66,6 +83,12 @@ export const PRODUCT_WORKBENCH_ACTION_NAMES = [
   'productVersionUpsert',
   'productProjectLinkCreate',
   'productProjectLinkDelete',
+  'productImageUpload',
+  'productImageServe',
+  'productImageList',
+  'productImageSetPrimary',
+  'productImageDelete',
+  'productImageBatchImport',
   'bizOverviewSummary',
   'growthSummary',
   'leadAttributionsList',
@@ -151,12 +174,33 @@ export function createProductWorkbenchActions(
       listProductCatalog(lookupDb, actor, {
         planning_line_code:
           getQueryString(ctx, 'planning_line_code') ?? getQueryString(ctx, 'planningLineCode'),
+        family_code: getQueryString(ctx, 'family_code') ?? getQueryString(ctx, 'familyCode'),
         lifecycle_kind:
           getQueryString(ctx, 'lifecycle_kind') ?? getQueryString(ctx, 'lifecycleKind'),
         lifecycle_stage:
           getQueryString(ctx, 'lifecycle_stage') ?? getQueryString(ctx, 'lifecycleStage'),
         q: getQueryString(ctx, 'q'),
       }),
+    ),
+
+    productTreeList: wrapGuarded(db, 'product_read', '查看四级产品树', (ctx, lookupDb, actor) =>
+      listProductTree(lookupDb, actor, {
+        planning_line_code:
+          getQueryString(ctx, 'planning_line_code') ?? getQueryString(ctx, 'planningLineCode'),
+        family_code: getQueryString(ctx, 'family_code') ?? getQueryString(ctx, 'familyCode'),
+        lifecycle_kind:
+          getQueryString(ctx, 'lifecycle_kind') ?? getQueryString(ctx, 'lifecycleKind'),
+        lifecycle_stage:
+          getQueryString(ctx, 'lifecycle_stage') ?? getQueryString(ctx, 'lifecycleStage'),
+        q: getQueryString(ctx, 'q'),
+      }),
+    ),
+
+    productTreeNodeUpsert: wrapGuarded(
+      db,
+      'product_write',
+      '维护产品树节点',
+      (ctx, lookupDb, actor) => upsertProductTreeNode(lookupDb, getRequestBody(ctx), actor),
     ),
 
     productDetailGet: wrapGuarded(db, 'product_read', '查看产品详情', (ctx, lookupDb, actor) => {
@@ -230,6 +274,93 @@ export function createProductWorkbenchActions(
         const id = resolveIntId(ctx, getRequestBody(ctx), 'id');
         return deleteProductProjectLink(lookupDb, id);
       },
+    ),
+
+    productImageUpload: wrapGuarded(
+      db,
+      'product_write',
+      '上传受控产品图片',
+      (ctx, lookupDb, actor) => uploadProductImage(lookupDb, getRequestBody(ctx), actor),
+      201,
+    ),
+
+    productImageServe: async (ctx, next) => {
+      try {
+        const lookupDb = (ctx.db as Database | undefined) ?? db;
+        const actor = await resolveProductWorkbenchActor(ctx, lookupDb);
+        assertProductReadAccess(actor, '读取受控产品图片');
+
+        const body = getRequestBody(ctx);
+        const id = resolveIntId(ctx, body, 'id');
+        const productCode =
+          getQueryString(ctx, 'product_code') ??
+          getQueryString(ctx, 'productCode') ??
+          (typeof body.product_code === 'string' ? body.product_code : undefined);
+
+        const served = await serveProductImage(lookupDb, {
+          id: Number.isSafeInteger(id) ? id : undefined,
+          product_code: productCode,
+        });
+
+        ctx.withoutDataWrapping = true;
+        for (const [headerName, headerVal] of Object.entries(served.headers)) {
+          if (typeof ctx.set === 'function') {
+            ctx.set(headerName, headerVal);
+          } else {
+            ctx.responseHeaders = ctx.responseHeaders ?? {};
+            ctx.responseHeaders[headerName] = headerVal;
+          }
+        }
+
+        const ifNoneMatch = getHeaderValue(ctx, 'if-none-match').trim();
+        if (ifNoneMatch && ifNoneMatch === served.headers.ETag) {
+          ctx.status = 304;
+          ctx.body = null;
+        } else {
+          ctx.status = 200;
+          ctx.body = served.buffer;
+        }
+      } catch (err) {
+        handleProductWorkbenchError(ctx, err);
+      }
+      await next();
+    },
+
+    productImageList: wrapGuarded(db, 'product_read', '查看产品受控图片列表', (ctx, lookupDb) => {
+      const code =
+        getQueryString(ctx, 'product_code') ??
+        getQueryString(ctx, 'productCode') ??
+        '';
+      return listProductImages(lookupDb, code);
+    }),
+
+    productImageSetPrimary: wrapGuarded(
+      db,
+      'product_write',
+      '设置产品主图',
+      (ctx, lookupDb, actor) => setPrimaryProductImage(lookupDb, getRequestBody(ctx), actor),
+    ),
+
+    productImageDelete: wrapGuarded(
+      db,
+      'product_write',
+      '删除产品图片附件',
+      (ctx, lookupDb, actor) => {
+        const body = getRequestBody(ctx);
+        const id = resolveIntId(ctx, body, 'id');
+        return deleteProductImage(
+          lookupDb,
+          { id, expected_lock_version: body.expected_lock_version },
+          actor,
+        );
+      },
+    ),
+
+    productImageBatchImport: wrapGuarded(
+      db,
+      'product_write',
+      '批量导入受控产品图片',
+      (ctx, lookupDb, actor) => batchImportProductImages(lookupDb, getRequestBody(ctx), actor),
     ),
 
     bizOverviewSummary: wrapGuarded(

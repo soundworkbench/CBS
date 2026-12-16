@@ -6,3 +6,5 @@ export * from './ddl';
 export * from './errors';
 export * from './planning-ontology-reader';
 export * from './product-catalog-service';
+export * from './product-image-service';
+export * from './product-tree-service';

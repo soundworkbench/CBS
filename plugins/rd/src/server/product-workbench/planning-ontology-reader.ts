@@ -1,31 +1,71 @@
 import type { Database } from '@nocobase/database';
-import type { ProductLifecycleKind } from '../../shared/product-workbench/types';
+import {
+  getCanonicalLineMeta,
+  isExcludedPlanningUnit,
+  PRODUCT_MATURITY_CODES,
+  resolveCanonicalLineCode,
+  type CanonicalProductLineCode,
+  type ProductCounterpartItem,
+  type ProductLifecycleKind,
+  type ProductMaturityCode,
+  type ProductSpecItem,
+} from '../../shared/product-workbench/index';
 import { isPostgresDb } from '../sap-plm-service';
 import { extractSqlRows, toNullableString, toPlainRow } from './errors';
 
 export interface AuthoritativeProductLine {
-  lineCode: string;
+  lineCode: CanonicalProductLineCode;
+  prefix: 'EL' | 'IM' | 'NO' | 'DA' | 'SE';
+  shortLabel: string;
   displayName: string;
   source: 'ontology' | 'planning' | 'merged';
   ontologyEntityId: string | null;
   status: string;
 }
 
+export interface AuthoritativeProductFamily {
+  canonicalLineCode: CanonicalProductLineCode;
+  familyCode: string;
+  displayName: string;
+  status: string;
+  note: string;
+  source: 'planning' | 'ontology';
+}
+
+export interface AuthoritativeProductSeries {
+  canonicalLineCode: CanonicalProductLineCode;
+  familyCode: string;
+  seriesKey: string;
+  displayName: string;
+  status: string;
+  inResearch: boolean;
+  note: string;
+  source: 'planning' | 'ontology';
+}
+
 export interface AuthoritativeProductIdentity {
   productCode: string;
   displayName: string;
   lifecycleKind: ProductLifecycleKind;
-  planningLineCode: string | null;
+  planningLineCode: CanonicalProductLineCode | null;
   planningLineName: string | null;
+  familyCode: string | null;
+  seriesKey: string | null;
   planningProductId: string | null;
   ontologyEntityId: string | null;
   primarySapCode: string | null;
+  maturityCode: ProductMaturityCode | null;
+  tags: string[];
+  note: string;
+  specs: ProductSpecItem[];
+  counterparts: ProductCounterpartItem[];
   source: 'ontology' | 'planning' | 'merged';
 }
 
 export interface PlanningLineFinancialSnapshot {
   tableId: string;
   recordId: string;
+  lineCode: CanonicalProductLineCode | null;
   lineName: string | null;
   fiscalYear: string | null;
   metrics: Record<string, number | null>;
@@ -35,6 +75,8 @@ export interface PlanningOntologySnapshot {
   ontologyAvailable: boolean;
   planningAvailable: boolean;
   lines: AuthoritativeProductLine[];
+  families: AuthoritativeProductFamily[];
+  series: AuthoritativeProductSeries[];
   products: AuthoritativeProductIdentity[];
   lineFinancials: PlanningLineFinancialSnapshot[];
 }
@@ -86,22 +128,168 @@ function parseJsonArray(value: unknown): unknown[] {
 }
 
 function mapOntologyStatusToLifecycleKind(rawStatus: unknown): ProductLifecycleKind {
-  const s = String(rawStatus ?? '').trim().toLowerCase();
-  return s === 'active' ? 'formal' : 'candidate';
+  const s = String(rawStatus ?? '')
+    .trim()
+    .toLowerCase();
+  return s === 'active' || s === 'formal' || s === '现售' || s === '在售' ? 'formal' : 'candidate';
+}
+
+function normalizeMaturity(raw: unknown): ProductMaturityCode | null {
+  const s = String(raw ?? '')
+    .trim()
+    .toUpperCase();
+  return (PRODUCT_MATURITY_CODES as readonly string[]).includes(s)
+    ? (s as ProductMaturityCode)
+    : null;
+}
+
+function normalizeTags(raw: unknown): string[] {
+  const list = parseJsonArray(raw);
+  const out = new Set<string>();
+  for (const item of list) {
+    const t = toNullableString(item);
+    if (t) out.add(t);
+  }
+  return Array.from(out);
+}
+
+function normalizeSpecs(raw: unknown): ProductSpecItem[] {
+  const out: ProductSpecItem[] = [];
+  for (const item of parseJsonArray(raw)) {
+    const p = toPlainRow(item);
+    const key = toNullableString(p.key);
+    const label = toNullableString(p.label ?? key);
+    if (!key || !label) continue;
+    const values = parseJsonArray(p.values)
+      .map((v) => toNullableString(v))
+      .filter((v): v is string => v !== null);
+    out.push({ key, label, values });
+  }
+  return out;
+}
+
+function normalizeCounterparts(raw: unknown): ProductCounterpartItem[] {
+  const out: ProductCounterpartItem[] = [];
+  for (const item of parseJsonArray(raw)) {
+    const p = toPlainRow(item);
+    const id = toNullableString(p.id);
+    if (!id) continue;
+    out.push({
+      id,
+      company: String(p.company ?? '').trim(),
+      model: String(p.model ?? '').trim(),
+      strength: String(p.strength ?? '').trim(),
+      position: String(p.position ?? '').trim(),
+      status: String(p.status ?? '').trim(),
+    });
+  }
+  return out;
+}
+
+export interface ResolvedPlanningCatalogResult {
+  families: AuthoritativeProductFamily[];
+  series: AuthoritativeProductSeries[];
+  products: Array<{
+    id: string;
+    code: string;
+    name: string;
+    canonicalLineCode: CanonicalProductLineCode;
+    familyCode: string | null;
+    seriesKey: string | null;
+    status: string;
+    note: string;
+    primarySapCode: string | null;
+    maturityCode: ProductMaturityCode | null;
+    tags: string[];
+    specs: ProductSpecItem[];
+    counterparts: ProductCounterpartItem[];
+  }>;
 }
 
 /**
- * Safely resolves catalog items from `planning.plan_catalog_versions` (`baseline` + `ops`),
- * handling missing or empty baseline gracefully without duplicating planning tables.
+ * Faithfully replays `planning.plan_catalog_versions` (`baseline` + `ops`) in full parity with
+ * `resolveCatalog()`:
+ * - Preserves Level-2 `families` and Level-3 `series` (never flattening or leaking them as products!).
+ * - Branches strictly on `op.kind` (`'family' | 'series' | undefined`) so family/series `add` ops
+ *   are NEVER ingested as fake products.
+ * - Applies `add | remove | delete | rename | status | note | move | tags | upsert | update`.
+ * - Enforces delete-non-empty guards for families and series with surviving live products.
+ * - Maps every item strictly into a canonical line code (`L1`–`L5`).
  */
-function extractCatalogProducts(
-  lineId: string,
-  productLineCode: string,
+export function resolvePlanningCatalogSnapshot(
+  rawLineId: string,
+  rawProductLine: string,
   baselineRaw: unknown,
   opsRaw: unknown,
-): Array<{ id: string; code: string; name: string; lineCode: string }> {
+): ResolvedPlanningCatalogResult | null {
   const baseline = parseJsonObject(baselineRaw);
-  const items = new Map<string, { id: string; code: string; name: string; lineCode: string }>();
+  const canonicalLine = resolveCanonicalLineCode({
+    lineCode: rawProductLine || rawLineId,
+  });
+  if (!canonicalLine) return null;
+
+  interface FamilyState {
+    code: string;
+    name: string;
+    note: string;
+    removed: boolean;
+  }
+  interface SeriesState {
+    id: string;
+    name: string;
+    family: string;
+    inResearch: boolean;
+    note: string;
+    removed: boolean;
+  }
+  interface ProductState {
+    id: string;
+    code: string;
+    name: string;
+    family: string | null;
+    series: string | null;
+    status: string;
+    note: string;
+    sap: string | null;
+    maturity: ProductMaturityCode | null;
+    tags: string[];
+    specs: ProductSpecItem[];
+    counterparts: ProductCounterpartItem[];
+    removed: boolean;
+  }
+
+  const families = new Map<string, FamilyState>();
+  const series = new Map<string, SeriesState>();
+  const products = new Map<string, ProductState>();
+
+  for (const rawFam of parseJsonArray(baseline.families)) {
+    const f = toPlainRow(rawFam);
+    const code = toNullableString(f.code ?? f.id);
+    const name = toNullableString(f.name ?? f.display_name ?? code);
+    if (!code || !name) continue;
+    families.set(code, {
+      code,
+      name,
+      note: String(f.note ?? '').trim(),
+      removed: false,
+    });
+  }
+
+  for (const rawSer of parseJsonArray(baseline.series)) {
+    const s = toPlainRow(rawSer);
+    const id = toNullableString(s.id ?? s.code);
+    const family = toNullableString(s.family ?? s.familyCode ?? s.fc);
+    const name = toNullableString(s.name ?? s.display_name ?? id);
+    if (!id || !family || !name) continue;
+    series.set(id, {
+      id,
+      name,
+      family,
+      inResearch: Boolean(s.inResearch ?? s.res ?? s.status === '在研'),
+      note: String(s.note ?? '').trim(),
+      removed: false,
+    });
+  }
 
   const candidateLists: unknown[] = [
     baseline.products,
@@ -116,44 +304,262 @@ function extractCatalogProducts(
       const code = toNullableString(entry.code ?? entry.model_code ?? entry.product_code ?? id);
       const name = toNullableString(entry.name ?? entry.display_name ?? entry.title ?? code);
       if (!code || !name) continue;
-      items.set(id ?? code, {
-        id: id ?? `${lineId}:${code}`,
+      const key = id ?? code;
+      products.set(key, {
+        id: key,
         code,
         name,
-        lineCode: productLineCode || lineId,
+        family: toNullableString(entry.family ?? entry.familyCode ?? entry.fc),
+        series: toNullableString(entry.series ?? entry.seriesId ?? entry.sr),
+        status: String(entry.status ?? '').trim(),
+        note: String(entry.note ?? '').trim(),
+        sap: toNullableString(entry.sap ?? entry.sap_code ?? entry.primary_sap_code),
+        maturity: normalizeMaturity(entry.maturity),
+        tags: normalizeTags(entry.tags),
+        specs: normalizeSpecs(entry.specs),
+        counterparts: normalizeCounterparts(entry.counterparts),
+        removed: false,
       });
     }
   }
 
   for (const rawOp of parseJsonArray(opsRaw)) {
     const op = toPlainRow(rawOp);
-    const kind = String(op.op ?? op.type ?? '').toLowerCase();
+    const opType = String(op.op ?? op.type ?? '')
+      .trim()
+      .toLowerCase();
+    const nodeKind = toNullableString(op.kind)?.toLowerCase() ?? null;
     const key = toNullableString(op.id ?? op.key ?? op.code);
-    if (!key) continue;
-    if (kind === 'delete' || kind === 'remove') {
-      items.delete(key);
-    } else if (kind === 'add' || kind === 'upsert' || kind === 'update') {
+    if (!key || opType === 'clear') continue;
+
+    // 1. Family node ops — NEVER leak into products!
+    if (nodeKind === 'family') {
+      const existing = families.get(key);
+      if (opType === 'add') {
+        if (!existing) {
+          families.set(key, {
+            code: key,
+            name: toNullableString(op.name ?? key) ?? key,
+            note: String(op.note ?? '').trim(),
+            removed: false,
+          });
+        }
+      } else if (existing) {
+        if (opType === 'remove' || opType === 'delete') existing.removed = true;
+        else if (opType === 'rename' && toNullableString(op.name)) existing.name = String(op.name).trim();
+        else if (opType === 'note') existing.note = String(op.note ?? '').trim();
+      }
+      continue;
+    }
+
+    // 2. Series node ops — NEVER leak into products!
+    if (nodeKind === 'series') {
+      const existing = series.get(key);
+      if (opType === 'add') {
+        const fam = toNullableString(op.family);
+        const famState = fam ? families.get(fam) : undefined;
+        if (!existing && fam && famState && !famState.removed) {
+          series.set(key, {
+            id: key,
+            name: toNullableString(op.name ?? key) ?? key,
+            family: fam,
+            inResearch: Boolean(op.inResearch ?? op.res ?? op.status === '在研'),
+            note: String(op.note ?? '').trim(),
+            removed: false,
+          });
+        }
+      } else if (existing) {
+        if (opType === 'remove' || opType === 'delete') existing.removed = true;
+        else if (opType === 'rename' && toNullableString(op.name)) existing.name = String(op.name).trim();
+        else if (opType === 'note') existing.note = String(op.note ?? '').trim();
+      }
+      continue;
+    }
+
+    // 3. Unknown non-product kind -> ignore safely
+    if (nodeKind && nodeKind !== 'product') continue;
+
+    // 4. Product ops
+    const target = products.get(key);
+    if (opType === 'add' || opType === 'upsert' || opType === 'update') {
       const payload = toPlainRow(op.value ?? op.item ?? op);
-      const code = toNullableString(payload.code ?? payload.model_code ?? key);
-      const name = toNullableString(payload.name ?? payload.display_name ?? code);
-      if (code && name) {
-        items.set(key, {
-          id: key,
-          code,
-          name,
-          lineCode: productLineCode || lineId,
-        });
+      if (opType === 'add' && target) continue;
+      const fam = toNullableString(payload.family ?? payload.familyCode ?? target?.family);
+      const ser = toNullableString(payload.series ?? payload.seriesId ?? target?.series);
+      if (opType === 'add' && fam && families.size > 0) {
+        const famState = families.get(fam);
+        if (!famState || famState.removed) continue;
+        if (ser) {
+          const serState = series.get(ser);
+          if (!serState || serState.removed || serState.family !== fam) continue;
+        }
+      }
+      const code = toNullableString(payload.code ?? payload.model_code ?? target?.code ?? key);
+      const name = toNullableString(payload.name ?? payload.display_name ?? target?.name ?? code);
+      if (!code || !name) continue;
+      products.set(key, {
+        id: key,
+        code,
+        name,
+        family: fam,
+        series: ser,
+        status: String(payload.status ?? target?.status ?? '').trim(),
+        note: String(payload.note ?? target?.note ?? '').trim(),
+        sap: toNullableString(payload.sap ?? payload.sap_code ?? target?.sap),
+        maturity: normalizeMaturity(payload.maturity) ?? target?.maturity ?? null,
+        tags: payload.tags !== undefined ? normalizeTags(payload.tags) : (target?.tags ?? []),
+        specs: payload.specs !== undefined ? normalizeSpecs(payload.specs) : (target?.specs ?? []),
+        counterparts:
+          payload.counterparts !== undefined
+            ? normalizeCounterparts(payload.counterparts)
+            : (target?.counterparts ?? []),
+        removed: false,
+      });
+      continue;
+    }
+
+    if (!target) continue;
+    if (opType === 'remove' || opType === 'delete') {
+      target.removed = true;
+    } else if (opType === 'rename') {
+      const nextName = toNullableString(op.name);
+      if (nextName) target.name = nextName;
+    } else if (opType === 'status') {
+      target.status = String(op.status ?? '').trim();
+    } else if (opType === 'note') {
+      target.note = String(op.note ?? '').trim();
+    } else if (opType === 'tags') {
+      target.tags = normalizeTags(op.tags);
+      if (op.maturity !== undefined) {
+        target.maturity = normalizeMaturity(op.maturity);
+      }
+    } else if (opType === 'move') {
+      const nextFam = toNullableString(op.family);
+      const nextSer = toNullableString(op.series);
+      if (nextFam) {
+        const famState = families.get(nextFam);
+        if (!famState || famState.removed) continue;
+        if (nextSer) {
+          const serState = series.get(nextSer);
+          if (!serState || serState.removed || serState.family !== nextFam) continue;
+        }
+        target.family = nextFam;
+        target.series = nextSer;
       }
     }
   }
 
-  return Array.from(items.values());
+  // Guard: do not remove series or families that still contain live products
+  const liveProducts = Array.from(products.values()).filter((p) => !p.removed);
+  for (const s of series.values()) {
+    if (s.removed && liveProducts.some((p) => p.series === s.id)) {
+      s.removed = false;
+    }
+  }
+  for (const f of families.values()) {
+    if (f.removed && liveProducts.some((p) => p.family === f.code)) {
+      f.removed = false;
+    }
+  }
+
+  const resolvedFamilies: AuthoritativeProductFamily[] = Array.from(families.values())
+    .filter((f) => !f.removed)
+    .map((f) => ({
+      canonicalLineCode: resolveCanonicalLineCode({ familyCode: f.code, lineCode: canonicalLine }) ?? canonicalLine,
+      familyCode: f.code,
+      displayName: f.name,
+      status: 'active',
+      note: f.note,
+      source: 'planning',
+    }));
+
+  const resolvedSeries: AuthoritativeProductSeries[] = Array.from(series.values())
+    .filter((s) => {
+      if (s.removed) return false;
+      const fam = families.get(s.family);
+      return !fam || !fam.removed;
+    })
+    .map((s) => ({
+      canonicalLineCode:
+        resolveCanonicalLineCode({ familyCode: s.family, lineCode: canonicalLine }) ?? canonicalLine,
+      familyCode: s.family,
+      seriesKey: s.id,
+      displayName: s.name,
+      status: s.inResearch ? 'in_research' : 'active',
+      inResearch: s.inResearch,
+      note: s.note,
+      source: 'planning',
+    }));
+
+  const resolvedProducts = liveProducts.map((p) => {
+    const resolvedLine =
+      resolveCanonicalLineCode({
+        familyCode: p.family,
+        lineCode: canonicalLine,
+        modelCode: p.code,
+      }) ?? canonicalLine;
+    return {
+      id: p.id,
+      code: p.code,
+      name: p.name,
+      canonicalLineCode: resolvedLine,
+      familyCode: p.family,
+      seriesKey: p.series,
+      status: p.status,
+      note: p.note,
+      primarySapCode: p.sap,
+      maturityCode: p.maturity,
+      tags: p.tags,
+      specs: p.specs,
+      counterparts: p.counterparts,
+    };
+  });
+
+  return {
+    families: resolvedFamilies,
+    series: resolvedSeries,
+    products: resolvedProducts,
+  };
+}
+
+function upsertCanonicalLine(
+  lineMap: Map<CanonicalProductLineCode, AuthoritativeProductLine>,
+  code: CanonicalProductLineCode,
+  source: 'ontology' | 'planning',
+  ontologyEntityId: string | null = null,
+): AuthoritativeProductLine {
+  const meta = getCanonicalLineMeta(code);
+  const existing = lineMap.get(code);
+  if (existing) {
+    if (existing.source !== source) existing.source = 'merged';
+    if (!existing.ontologyEntityId && ontologyEntityId) {
+      existing.ontologyEntityId = ontologyEntityId;
+    }
+    return existing;
+  }
+  const created: AuthoritativeProductLine = {
+    lineCode: code,
+    prefix: meta.prefix,
+    shortLabel: meta.shortLabel,
+    displayName: meta.displayName,
+    source,
+    ontologyEntityId,
+    status: 'active',
+  };
+  lineMap.set(code, created);
+  return created;
 }
 
 /**
  * Safe read-only identity & line-level resolver across `public.ont_entities`,
  * `public.ont_entity_relations` (`BELONGS_TO_LINE`), `planning.planning_lines`,
  * `planning.plan_catalog_versions`, `planning.plan_items`, and `planning.base_sync_records`.
+ *
+ * Canonical 5-Line Invariant:
+ * - Strictly filters `planning.planning_lines` to `is_active = TRUE AND status = 'active' AND product_line_id IS NOT NULL`.
+ * - Hard-excludes company (`CO`), sales departments (`ES/IS/OS/EC`), research (`RD`), function (`FN`), and archived units.
+ * - Deterministically collapses ALL line codes/aliases (`L1–L5`, `EL/IM/NO/DA/SE`) into the 5 canonical lines (`L1–L5`).
+ * - Preserves full 4-level catalog hierarchy (`Line -> Family -> Series? -> Model`) from `plan_catalog_versions`.
  *
  * Security & Isolation:
  * - Read-only (`SELECT` only); NEVER writes to `public.ont_*` or `planning.*`.
@@ -165,14 +571,15 @@ export async function readAuthoritativePlanningOntology(
   db: Database,
   options: { canViewBusinessFinancials: boolean },
 ): Promise<PlanningOntologySnapshot> {
-  const lineMap = new Map<string, AuthoritativeProductLine>();
+  const lineMap = new Map<CanonicalProductLineCode, AuthoritativeProductLine>();
+  const familyMap = new Map<string, AuthoritativeProductFamily>();
+  const seriesMap = new Map<string, AuthoritativeProductSeries>();
   const productByCode = new Map<string, AuthoritativeProductIdentity>();
-  const entityIdToLine = new Map<string, { lineCode: string; displayName: string }>();
+  const entityIdToLine = new Map<string, CanonicalProductLineCode>();
 
   let ontologyAvailable = false;
   let planningAvailable = false;
 
-  // Parallelize all independent read-only SELECTs across public.ont_* and planning.*
   const [ontEntities, ontRelations, planningLines, catalogRows, planItems, syncRows] =
     await Promise.all([
       safePgQuery(
@@ -189,17 +596,24 @@ export async function readAuthoritativePlanningOntology(
          WHERE "relation_type" = 'BELONGS_TO_LINE'
            AND "expired_at" IS NULL`,
       ),
+      // Strictly active product lines ONLY — excludes company/sales/research/function/archived!
       safePgQuery(
         db,
         `SELECT "line_id", "record_id", "product_line_id", "name", "status", "is_active"
          FROM "planning"."planning_lines"
-         WHERE COALESCE("is_active", TRUE) = TRUE`,
+         WHERE COALESCE("is_active", TRUE) = TRUE
+           AND "status" = 'active'
+           AND "product_line_id" IS NOT NULL`,
       ),
+      // Prefer active planning_lines join when present, deduplicated deterministically per product_line
       safePgQuery(
         db,
-        `SELECT "line_id", "product_line", "baseline", "ops"
-         FROM "planning"."plan_catalog_versions"
-         WHERE "baseline" IS NOT NULL`,
+        `SELECT DISTINCT ON (v."product_line") v."line_id", v."product_line", v."baseline", v."ops"
+         FROM "planning"."plan_catalog_versions" v
+         LEFT JOIN "planning"."planning_lines" l ON l."line_id" = v."line_id"
+         WHERE v."baseline" IS NOT NULL
+           AND (l."line_id" IS NULL OR (COALESCE(l."is_active", TRUE) = TRUE AND l."status" = 'active'))
+         ORDER BY v."product_line", v."line_id"`,
       ),
       safePgQuery(
         db,
@@ -207,7 +621,6 @@ export async function readAuthoritativePlanningOntology(
          FROM "planning"."plan_items"
          WHERE "kind" IN ('product', 'product_model', 'roadmap_product')`,
       ),
-      // Line-level financials ONLY when strictly authorized (`canViewBusinessFinancials === true`)
       options.canViewBusinessFinancials
         ? safePgQuery(
             db,
@@ -234,19 +647,18 @@ export async function readAuthoritativePlanningOntology(
     for (const row of ontEntities) {
       if (String(row.entity_type) !== 'product_line') continue;
       const entityId = toNullableString(row.entity_id);
-      const code = toNullableString(row.canonical_code);
-      const name = toNullableString(row.display_name) ?? code;
-      if (!code || !name) continue;
-      if (entityId) {
-        entityIdToLine.set(entityId, { lineCode: code, displayName: name });
-      }
-      lineMap.set(code, {
-        lineCode: code,
-        displayName: name,
-        source: 'ontology',
-        ontologyEntityId: entityId,
-        status: String(row.status ?? 'active'),
+      const rawCode = toNullableString(row.canonical_code);
+      const rawName = toNullableString(row.display_name);
+      const canonical = resolveCanonicalLineCode({
+        lineCode: rawCode,
+        lineName: rawName,
+        status: toNullableString(row.status),
       });
+      if (!canonical) continue;
+      if (entityId) {
+        entityIdToLine.set(entityId, canonical);
+      }
+      upsertCanonicalLine(lineMap, canonical, 'ontology', entityId);
     }
 
     for (const row of ontEntities) {
@@ -256,69 +668,123 @@ export async function readAuthoritativePlanningOntology(
       const name = toNullableString(row.display_name) ?? code;
       if (!code || !name) continue;
       const attrs = parseJsonObject(row.attrs_json);
+      const familyCode = toNullableString(attrs.family_code ?? attrs.family ?? attrs.familyCode);
+      const seriesKey = toNullableString(attrs.series_key ?? attrs.series ?? attrs.seriesId);
       const relLineEntityId = entityId ? modelToLineEntityId.get(entityId) : undefined;
-      const relLine = relLineEntityId ? entityIdToLine.get(relLineEntityId) : undefined;
-      const lineCode = relLine?.lineCode ?? toNullableString(row.owner_line);
-      const lineName = relLine?.displayName ?? (lineCode ? lineMap.get(lineCode)?.displayName ?? null : null);
+      const relCanonical = relLineEntityId ? entityIdToLine.get(relLineEntityId) : undefined;
+      const canonicalLine =
+        resolveCanonicalLineCode({
+          familyCode,
+          lineCode: relCanonical ?? toNullableString(attrs.product_line ?? attrs.catalog_line ?? row.owner_line),
+          modelCode: code,
+        }) ?? null;
+      if (canonicalLine) {
+        upsertCanonicalLine(lineMap, canonicalLine, 'ontology');
+      }
 
       productByCode.set(code, {
         productCode: code,
         displayName: name,
         lifecycleKind: mapOntologyStatusToLifecycleKind(row.status),
-        planningLineCode: lineCode,
-        planningLineName: lineName,
+        planningLineCode: canonicalLine,
+        planningLineName: canonicalLine ? getCanonicalLineMeta(canonicalLine).displayName : null,
+        familyCode,
+        seriesKey,
         planningProductId: toNullableString(attrs.planning_product_id ?? attrs.planning_node_key),
         ontologyEntityId: entityId,
         primarySapCode: toNullableString(attrs.primary_sap_code ?? attrs.sap_code),
+        maturityCode: normalizeMaturity(attrs.maturity_code ?? attrs.maturity),
+        tags: normalizeTags(attrs.tags),
+        note: String(attrs.note ?? '').trim(),
+        specs: normalizeSpecs(attrs.specs),
+        counterparts: normalizeCounterparts(attrs.counterparts),
         source: 'ontology',
       });
     }
   }
 
   // 2. Assemble planning.planning_lines + planning.plan_catalog_versions + planning.plan_items
-  if (planningLines !== null) {
+  if (planningLines !== null || catalogRows !== null) {
     planningAvailable = true;
-    const recordIdToLineCode = new Map<string, string>();
-    for (const row of planningLines) {
-      const lineCode = toNullableString(row.product_line_id ?? row.line_id);
+    const recordIdToCanonicalLine = new Map<string, CanonicalProductLineCode>();
+
+    for (const row of planningLines ?? []) {
+      const rawLineCode = toNullableString(row.product_line_id ?? row.line_id);
+      const rawName = toNullableString(row.name);
+      const rawStatus = toNullableString(row.status);
+      if (isExcludedPlanningUnit(rawLineCode, rawName, rawStatus)) continue;
+      const canonical = resolveCanonicalLineCode({
+        lineCode: rawLineCode,
+        lineName: rawName,
+        status: rawStatus,
+      });
+      if (!canonical) continue;
       const recordId = toNullableString(row.record_id);
-      const name = toNullableString(row.name) ?? lineCode;
-      if (!lineCode || !name) continue;
-      if (recordId) recordIdToLineCode.set(recordId, lineCode);
-      const existing = lineMap.get(lineCode);
-      if (existing) {
-        existing.source = 'merged';
-      } else {
-        lineMap.set(lineCode, {
-          lineCode,
-          displayName: name,
-          source: 'planning',
-          ontologyEntityId: null,
-          status: String(row.status ?? 'active'),
-        });
-      }
+      if (recordId) recordIdToCanonicalLine.set(recordId, canonical);
+      upsertCanonicalLine(lineMap, canonical, 'planning');
     }
 
     for (const cat of catalogRows ?? []) {
       const lineId = String(cat.line_id ?? '');
       const productLineCode = String(cat.product_line ?? lineId);
-      const extracted = extractCatalogProducts(lineId, productLineCode, cat.baseline, cat.ops);
-      for (const item of extracted) {
+      const resolved = resolvePlanningCatalogSnapshot(lineId, productLineCode, cat.baseline, cat.ops);
+      if (!resolved) continue;
+
+      const catCanonical = resolveCanonicalLineCode({ lineCode: productLineCode || lineId });
+      if (catCanonical) {
+        upsertCanonicalLine(lineMap, catCanonical, 'planning');
+      }
+
+      for (const fam of resolved.families) {
+        upsertCanonicalLine(lineMap, fam.canonicalLineCode, 'planning');
+        if (!familyMap.has(fam.familyCode)) {
+          familyMap.set(fam.familyCode, fam);
+        }
+      }
+
+      for (const ser of resolved.series) {
+        upsertCanonicalLine(lineMap, ser.canonicalLineCode, 'planning');
+        if (!seriesMap.has(ser.seriesKey)) {
+          seriesMap.set(ser.seriesKey, ser);
+        }
+      }
+
+      for (const item of resolved.products) {
+        upsertCanonicalLine(lineMap, item.canonicalLineCode, 'planning');
         const existing = productByCode.get(item.code);
         if (existing) {
+          // Catalog provides exact canonical L1..L5 line + family/series disambiguation over division-level ontology owner_line
+          existing.planningLineCode = item.canonicalLineCode;
+          existing.planningLineName = getCanonicalLineMeta(item.canonicalLineCode).displayName;
+          existing.familyCode = existing.familyCode ?? item.familyCode;
+          existing.seriesKey = existing.seriesKey ?? item.seriesKey;
           existing.planningProductId = existing.planningProductId ?? item.id;
-          existing.planningLineCode = existing.planningLineCode ?? item.lineCode;
+          existing.primarySapCode = existing.primarySapCode ?? item.primarySapCode;
+          existing.maturityCode = existing.maturityCode ?? item.maturityCode;
+          if (existing.tags.length === 0 && item.tags.length > 0) existing.tags = item.tags;
+          if (!existing.note && item.note) existing.note = item.note;
+          if (existing.specs.length === 0 && item.specs.length > 0) existing.specs = item.specs;
+          if (existing.counterparts.length === 0 && item.counterparts.length > 0) {
+            existing.counterparts = item.counterparts;
+          }
           existing.source = 'merged';
         } else {
           productByCode.set(item.code, {
             productCode: item.code,
             displayName: item.name,
             lifecycleKind: 'formal',
-            planningLineCode: item.lineCode,
-            planningLineName: lineMap.get(item.lineCode)?.displayName ?? null,
+            planningLineCode: item.canonicalLineCode,
+            planningLineName: getCanonicalLineMeta(item.canonicalLineCode).displayName,
+            familyCode: item.familyCode,
+            seriesKey: item.seriesKey,
             planningProductId: item.id,
             ontologyEntityId: null,
-            primarySapCode: null,
+            primarySapCode: item.primarySapCode,
+            maturityCode: item.maturityCode,
+            tags: item.tags,
+            note: item.note,
+            specs: item.specs,
+            counterparts: item.counterparts,
             source: 'planning',
           });
         }
@@ -330,22 +796,53 @@ export async function readAuthoritativePlanningOntology(
       const code = toNullableString(body.product_code ?? body.model_code ?? pi.business_key);
       const name = toNullableString(body.display_name ?? body.name ?? body.title ?? code);
       if (!code || !name) continue;
-      const lineCode = recordIdToLineCode.get(String(pi.record_id ?? '')) ?? null;
+      const familyCode = toNullableString(body.family_code ?? body.family);
+      const seriesKey = toNullableString(body.series_key ?? body.series);
+      const recLine = recordIdToCanonicalLine.get(String(pi.record_id ?? '')) ?? null;
+      const canonicalLine =
+        resolveCanonicalLineCode({
+          familyCode,
+          lineCode: toNullableString(body.product_line ?? body.line_code) ?? recLine,
+          lineName: toNullableString(body.line_name),
+          modelCode: code,
+        }) ?? null;
+
+      // Skip plan_items belonging solely to excluded department records without valid product line
+      if (!canonicalLine && isExcludedPlanningUnit(toNullableString(pi.record_id))) {
+        continue;
+      }
+
+      if (canonicalLine) {
+        upsertCanonicalLine(lineMap, canonicalLine, 'planning');
+      }
+
       const existing = productByCode.get(code);
       if (existing) {
         existing.planningProductId = existing.planningProductId ?? String(pi.business_key);
-        existing.planningLineCode = existing.planningLineCode ?? lineCode;
+        existing.planningLineCode = existing.planningLineCode ?? canonicalLine;
+        existing.planningLineName =
+          existing.planningLineCode ? getCanonicalLineMeta(existing.planningLineCode).displayName : null;
+        existing.familyCode = existing.familyCode ?? familyCode;
+        existing.seriesKey = existing.seriesKey ?? seriesKey;
+        existing.primarySapCode = existing.primarySapCode ?? toNullableString(body.sap_code);
         existing.source = 'merged';
       } else {
         productByCode.set(code, {
           productCode: code,
           displayName: name,
           lifecycleKind: 'candidate',
-          planningLineCode: lineCode,
-          planningLineName: lineCode ? lineMap.get(lineCode)?.displayName ?? null : null,
+          planningLineCode: canonicalLine,
+          planningLineName: canonicalLine ? getCanonicalLineMeta(canonicalLine).displayName : null,
+          familyCode,
+          seriesKey,
           planningProductId: String(pi.business_key),
           ontologyEntityId: null,
           primarySapCode: toNullableString(body.sap_code),
+          maturityCode: normalizeMaturity(body.maturity),
+          tags: normalizeTags(body.tags),
+          note: String(body.note ?? '').trim(),
+          specs: normalizeSpecs(body.specs),
+          counterparts: normalizeCounterparts(body.counterparts),
           source: 'planning',
         });
       }
@@ -363,20 +860,30 @@ export async function readAuthoritativePlanningOntology(
           metrics[k] = v;
         }
       }
+      const rawLineName = toNullableString(fields['产品线'] ?? fields['业务单元'] ?? fields.line_name);
+      const canonicalLine = resolveCanonicalLineCode({ lineName: rawLineName });
       lineFinancials.push({
         tableId: String(row.table_id ?? ''),
         recordId: String(row.record_id ?? ''),
-        lineName: toNullableString(fields['产品线'] ?? fields['业务单元'] ?? fields.line_name),
+        lineCode: canonicalLine,
+        lineName: canonicalLine ? getCanonicalLineMeta(canonicalLine).displayName : rawLineName,
         fiscalYear: toNullableString(fields['年度'] ?? fields.year),
         metrics,
       });
     }
   }
 
+  // Deterministic L1 -> L5 order
+  const orderedLines = Array.from(lineMap.values()).sort(
+    (a, b) => getCanonicalLineMeta(a.lineCode).sortOrder - getCanonicalLineMeta(b.lineCode).sortOrder,
+  );
+
   return {
     ontologyAvailable,
     planningAvailable,
-    lines: Array.from(lineMap.values()),
+    lines: orderedLines,
+    families: Array.from(familyMap.values()),
+    series: Array.from(seriesMap.values()),
     products: Array.from(productByCode.values()),
     lineFinancials,
   };
@@ -384,9 +891,7 @@ export async function readAuthoritativePlanningOntology(
 
 /**
  * Fast targeted single-product lookup against `public.ont_entities` (+ `BELONGS_TO_LINE`)
- * so `productDetailGet` avoids scanning all ~592 ontology models + planning tables when
- * resolving a single authoritative product by `canonical_code` or `entity_id`.
- * Strictly non-financial and read-only; returns `undefined` when not found so callers can fall back.
+ * returning a strictly canonicalized 5-line identity.
  */
 export async function findAuthoritativeOntologyProductDirect(
   db: Database,
@@ -445,18 +950,31 @@ export async function findAuthoritativeOntologyProductDirect(
   if (!code || !name) return undefined;
 
   const attrs = parseJsonObject(row.attrs_json);
-  const lineCode = toNullableString(row.rel_line_code) ?? toNullableString(row.owner_line);
-  const lineName = toNullableString(row.rel_line_name) ?? toNullableString(row.owner_line_name);
+  const familyCode = toNullableString(attrs.family_code ?? attrs.family ?? attrs.familyCode);
+  const seriesKey = toNullableString(attrs.series_key ?? attrs.series ?? attrs.seriesId);
+  const canonicalLine = resolveCanonicalLineCode({
+    familyCode,
+    lineCode: toNullableString(row.rel_line_code) ?? toNullableString(row.owner_line),
+    lineName: toNullableString(row.rel_line_name) ?? toNullableString(row.owner_line_name),
+    modelCode: code,
+  });
 
   return {
     productCode: code,
     displayName: name,
     lifecycleKind: mapOntologyStatusToLifecycleKind(row.status),
-    planningLineCode: lineCode,
-    planningLineName: lineName,
+    planningLineCode: canonicalLine,
+    planningLineName: canonicalLine ? getCanonicalLineMeta(canonicalLine).displayName : null,
+    familyCode,
+    seriesKey,
     planningProductId: toNullableString(attrs.planning_product_id ?? attrs.planning_node_key),
     ontologyEntityId: toNullableString(row.entity_id),
     primarySapCode: toNullableString(attrs.primary_sap_code ?? attrs.sap_code),
+    maturityCode: normalizeMaturity(attrs.maturity_code ?? attrs.maturity),
+    tags: normalizeTags(attrs.tags),
+    note: String(attrs.note ?? '').trim(),
+    specs: normalizeSpecs(attrs.specs),
+    counterparts: normalizeCounterparts(attrs.counterparts),
     source: 'ontology',
   };
 }
