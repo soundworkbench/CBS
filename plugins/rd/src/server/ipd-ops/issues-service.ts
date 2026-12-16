@@ -28,6 +28,10 @@ import {
   toPlain,
 } from './errors';
 import { assertZeroPiiWorkItemPayload } from './pii-check';
+import {
+  isClosedRetestTriggerStatus,
+  markLinkedTestRunsRetestNeeded,
+} from '../test-mgmt/hooks';
 
 const ECR_CLAIM_SENTINEL = 'PENDING';
 
@@ -221,6 +225,7 @@ export async function createIpdIssue(
   input: unknown,
   actor: WorkbenchActor,
   nowMs = Date.now(),
+  transaction?: unknown,
 ): Promise<IpdIssueRecord> {
   assertZeroPiiWorkItemPayload(input, '研发问题/客诉');
   const parsed = IpdIssueCreateSchema.safeParse(input);
@@ -232,9 +237,10 @@ export async function createIpdIssue(
   const data = parsed.data;
   const model = getIssuesModel(db);
   const year = new Date(nowMs).toISOString().slice(0, 4);
+  const txOpts = transaction ? { transaction } : {};
 
   for (let attempt = 0; attempt < 3; attempt++) {
-    const existing = (await model.findAll()).map(toPlain);
+    const existing = (await model.findAll(txOpts)).map(toPlain);
     const issueCode =
       data.issueCode ??
       `ISS-${year}-${String(
@@ -254,21 +260,24 @@ export async function createIpdIssue(
     }
 
     try {
-      const created = await model.create({
-        issue_code: issueCode,
-        source_type: data.sourceType,
-        severity: data.severity,
-        project_id: data.projectId,
-        product_code: data.productCode,
-        title: data.title,
-        repro_steps: data.reproSteps,
-        root_cause: data.rootCause,
-        status: 'open',
-        owner_name: data.ownerName?.trim() || actor.name,
-        linked_ecr_no: null,
-        source_system: 'native',
-        lock_version: 1,
-      });
+      const created = await model.create(
+        {
+          issue_code: issueCode,
+          source_type: data.sourceType,
+          severity: data.severity,
+          project_id: data.projectId,
+          product_code: data.productCode,
+          title: data.title,
+          repro_steps: data.reproSteps,
+          root_cause: data.rootCause,
+          status: 'open',
+          owner_name: data.ownerName?.trim() || actor.name,
+          linked_ecr_no: null,
+          source_system: 'native',
+          lock_version: 1,
+        },
+        txOpts,
+      );
       return mapIssueRow(toPlain(created));
     } catch (err) {
       if (!data.issueCode && isUniqueConstraintError(err) && attempt < 2) {
@@ -378,6 +387,15 @@ export async function updateIpdIssue(
       `问题 ${existing.issueCode} 发生并发更新冲突，请刷新后重试`,
       { issueId: id, expectedLockVersion: data.lockVersion },
     );
+  }
+
+  // Closed Loop 1 Auto-Retest: when an issue transitions to closed/resolved/done/verified,
+  // automatically mark any linked failing/blocked test runs as `retest_needed`.
+  if (
+    isClosedRetestTriggerStatus(nextStatus) &&
+    !isClosedRetestTriggerStatus(existing.status)
+  ) {
+    await markLinkedTestRunsRetestNeeded(db, id);
   }
 
   const refreshed = await model.findOne({ where: { id } });

@@ -99,6 +99,7 @@ describe('Wave 2B: Navigation IA, Governance Migration & 8 Two-Char IPD Modules'
       ['tasks', '任务', '/rd/ipd/tasks'],
       ['risks', '风险', '/rd/ipd/risks'],
       ['issues', '问题', '/rd/ipd/issues'],
+      ['tests', '测试', '/rd/ipd/tests'],
       ['reviews', '评审', '/rd/ipd/reviews'],
       ['schedule', '排期', '/rd/ipd/schedule'],
       ['timesheet', '工时', '/rd/ipd/timesheet'],

@@ -156,6 +156,7 @@ const WARM_MAP: Record<string, WarmSpec[]> = {
   '/rd/plan/portfolio': [['product:catalog', 'productCatalogList', undefined, true], ['biz:overview', 'bizOverviewSummary', undefined, true], ['plan:business-cases', 'businessCasesList', undefined, true], ['biz:gaps:commercial', 'dataGapRegistryList', { domain: 'commercial' }, true]],
   '/rd/ipd/requirements': [['ipd:requirements:all', 'ipdRequirementsList']],
   '/rd/ipd/risks': [['ipd:risks:all', 'ipdRisksList']],
+  '/rd/ipd/tests': [['test-mgmt:plans:all', 'testPlansList'], ['test-mgmt:suites', 'testSuitesList']],
   '/rd/ipd/reviews': [['ipd:review-flows', 'ipdReviewFlowsList']],
   '/rd/ipd/schedule': [['ipd:schedule:member:all', 'ipdScheduleWeeklyLoad', { groupBy: 'member' }]],
   '/rd/plm/ecn': [['plm:ecns', 'plmEcns'], ['plm:ecrs', 'plmEcrs']],
