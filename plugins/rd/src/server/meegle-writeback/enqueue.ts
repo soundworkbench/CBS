@@ -2,8 +2,8 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import type { ActionHandler } from '@nocobase/server';
 import type { Database } from '@nocobase/database';
 import {
-  digest, fingerprint, identifier, PROJECT_FIELDS, SPACE, TASK_FIELDS, TYPES, validateEnvelope,
-  type Editor, type Entity, type Fields, type Row,
+  digest, fingerprint, identifier, PROJECT_FIELDS, TASK_FIELDS, validateEnvelope, writebackRoute,
+  type Editor, type Entity, type Fields, type Row, type WritebackRoute,
 } from './contract';
 
 // The optional MCP endpoint calls domain services directly without an HTTP action actor.
@@ -13,7 +13,7 @@ export function tagMcpAction(handler: ActionHandler): ActionHandler {
 }
 export const channelOf = (actor: Editor) => mcp.getStore() ? 'mcp' : actor.sourceChannel ?? 'workbench';
 
-export const envEnabled = () => process.env.MEEGLE_WRITEBACK_ENABLED === 'true';
+export const enabledRoute = () => process.env.MEEGLE_WRITEBACK_ENABLED === 'true' ? writebackRoute() : undefined;
 
 export type Edit = {
   kind: 'project' | 'task' | 'create_subtask';
@@ -22,7 +22,7 @@ export type Edit = {
   parentExternalId?: string | null;
 };
 
-function envelope({ kind, row, patch, parentExternalId }: Edit, actor: Editor) {
+function envelope({ kind, row, patch, parentExternalId }: Edit, actor: Editor, route: WritebackRoute) {
   if (!['project', 'task', 'create_subtask'].includes(kind)) throw new Error('INVALID_WRITEBACK_OPERATION');
   const create = kind === 'create_subtask';
   const isProject = kind === 'project';
@@ -42,14 +42,14 @@ function envelope({ kind, row, patch, parentExternalId }: Edit, actor: Editor) {
   const before: Fields = create ? {} : Object.fromEntries(keys.map(k => [k, row[k] ?? null]));
   const externalId = isProject ? projectId : create ? null : row.external_work_item_id;
   const event = {
-    space_key: SPACE, entity_type: entity, meegle_type_key: TYPES[entity],
+    space_key: route.space, entity_type: entity, meegle_type_key: route.types[entity],
     local_id: localId, external_id: externalId, project_id: projectId,
     parent_external_id: parentExternalId ?? null, local_version: patch.lock_version,
     operation: create ? 'create_subtask' : 'update',
     changed_fields_json: keys, before_json: before, after_json: after,
     actor_user_id: identifier.parse(actor.userId), source_channel: channelOf(actor),
     echo_fingerprint: fingerprint(after),
-    idempotency_key: digest([SPACE, entity, localId, externalId, kind, patch.lock_version]),
+    idempotency_key: digest([route.space, entity, localId, externalId, kind, patch.lock_version]),
   };
   validateEnvelope(event);
   return event;
@@ -57,9 +57,10 @@ function envelope({ kind, row, patch, parentExternalId }: Edit, actor: Editor) {
 
 // One bound INSERT for the whole successful batch. SHARE serializes enable/disable with commit.
 export async function enqueueEdits(db: Database, transaction: unknown, actor: Editor, edits: Edit[]) {
-  if (!envEnabled() || edits.length === 0) return;
+  const route = enabledRoute();
+  if (!route || edits.length === 0) return;
   if (!transaction) throw new Error('WRITEBACK_REQUIRES_TRANSACTION');
-  const events = edits.map(edit => envelope(edit, actor)).filter(Boolean);
+  const events = edits.map(edit => envelope(edit, actor, route)).filter(Boolean);
   if (!events.length) return;
   await db.sequelize.query(`
     WITH gate AS (SELECT id FROM rd_meegle_writeback_config WHERE id=1 AND enabled FOR SHARE)

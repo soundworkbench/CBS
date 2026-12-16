@@ -1,5 +1,5 @@
 import type { Database, CollectionFieldOptions } from '@nocobase/database';
-import { PROJECT_FIELDS, SPACE, TASK_FIELDS, TYPES } from './contract';
+import { PROJECT_FIELDS, TASK_FIELDS, writebackRoute } from './contract';
 
 export const WRITEBACK_TABLES = [
   'rd_meegle_writeback_config', 'rd_meegle_writeback_outbox', 'rd_meegle_writeback_audit',
@@ -26,11 +26,8 @@ export const WRITEBACK_DDL = [
   'INSERT INTO rd_meegle_writeback_config(id) VALUES (1) ON CONFLICT DO NOTHING',
   `CREATE TABLE IF NOT EXISTS rd_meegle_writeback_outbox (
     id bigserial PRIMARY KEY, idempotency_key varchar(128) NOT NULL UNIQUE,
-    space_key text NOT NULL CHECK (space_key='${SPACE}'),
+    space_key text NOT NULL,
     entity_type text NOT NULL, meegle_type_key text NOT NULL,
-    CHECK ((entity_type='project' AND meegle_type_key='${TYPES.project}') OR
-      (entity_type='task' AND meegle_type_key='${TYPES.task}') OR
-      (entity_type='subtask' AND meegle_type_key='${TYPES.subtask}')),
     local_id varchar(128) NOT NULL, external_id varchar(128), project_id varchar(128) NOT NULL,
     parent_external_id varchar(128), local_version integer NOT NULL,
     operation text NOT NULL CHECK (
@@ -49,6 +46,14 @@ export const WRITEBACK_DDL = [
     retry_count integer NOT NULL DEFAULT 0, next_retry_at timestamptz NOT NULL DEFAULT now(),
     last_error varchar(64), claim_token uuid, lease_until timestamptz, permitted_at timestamptz,
     created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now())`,
+  `CREATE OR REPLACE FUNCTION rd_wb_check_route() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN
+      IF TG_NARGS <> 4 OR NEW.space_key IS DISTINCT FROM TG_ARGV[0]
+        OR NEW.meegle_type_key IS DISTINCT FROM (CASE NEW.entity_type
+          WHEN 'project' THEN TG_ARGV[1] WHEN 'task' THEN TG_ARGV[2] WHEN 'subtask' THEN TG_ARGV[3] END)
+      THEN RAISE EXCEPTION 'invalid writeback route'; END IF;
+      RETURN NEW;
+    END; $$`,
   `CREATE INDEX IF NOT EXISTS rd_wb_due ON rd_meegle_writeback_outbox(next_retry_at,id)
     WHERE status IN ('pending','failed')`,
   `CREATE INDEX IF NOT EXISTS rd_wb_child_claim ON rd_meegle_writeback_outbox(parent_external_id)
@@ -71,7 +76,14 @@ export const WRITEBACK_DDL = [
 ];
 
 export async function ensureWritebackSchema(db: Database): Promise<void> {
+  // Refresh on bootstrap even if the table was first created with writeback disabled.
+  // With no valid route, zero trigger arguments deny all inserts and route changes.
+  const route = writebackRoute();
+  const keys = route ? [route.space, route.types.project, route.types.task, route.types.subtask] : [];
   await db.sequelize.transaction(async transaction => {
     for (const sql of WRITEBACK_DDL) await db.sequelize.query(sql, { transaction });
+    await db.sequelize.query(`CREATE OR REPLACE TRIGGER rd_wb_check_route
+      BEFORE INSERT OR UPDATE OF space_key, entity_type, meegle_type_key ON rd_meegle_writeback_outbox
+      FOR EACH ROW EXECUTE FUNCTION rd_wb_check_route(${keys.map(key => `'${key}'`).join(',')})`, { transaction });
   });
 }

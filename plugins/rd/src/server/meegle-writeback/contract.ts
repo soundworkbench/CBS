@@ -3,13 +3,28 @@ import { z } from 'zod';
 import { IPD_TASK_PRIORITIES, IPD_TASK_STATUSES } from '../../shared/ipd-ops/types';
 import { scanZeroPiiStrict } from '../pii-guard';
 
-export const SPACE = '6a97e102659a1eb56318a311';
-export const TYPES = {
-  project: '01',
-  task: '681dac0c1681b171b71d19e2',
-  subtask: '6acdfe2a64b232a6cc50a589',
-} as const;
-export type Entity = keyof typeof TYPES;
+// Only these validated keys may be used as PostgreSQL trigger arguments.
+const routeKey = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/);
+const routeSchema = z.object({
+  space: routeKey,
+  types: z.object({ project: routeKey, task: routeKey, subtask: routeKey })
+    .refine(types => new Set(Object.values(types)).size === 3),
+});
+export type WritebackRoute = z.infer<typeof routeSchema>;
+export type Entity = keyof WritebackRoute['types'];
+
+export function writebackRoute(): WritebackRoute | undefined {
+  const route = routeSchema.safeParse({
+    space: process.env.RD_MEEGLE_WRITEBACK_SPACE_KEY,
+    types: {
+      project: process.env.RD_MEEGLE_WRITEBACK_PROJECT_TYPE_KEY,
+      task: process.env.RD_MEEGLE_WRITEBACK_TASK_TYPE_KEY,
+      subtask: process.env.RD_MEEGLE_WRITEBACK_SUBTASK_TYPE_KEY,
+    },
+  });
+  return route.success ? route.data : undefined;
+}
+
 export type Fields = Record<string, string | null>;
 export type Row = Record<string, any>;
 export type Editor = { userId?: string | null; sourceChannel?: 'workbench' | 'mcp' };
@@ -48,8 +63,9 @@ export function validateEnvelope(row: Row): void {
   const create = operation === 'create_subtask';
   const schema = entity === 'project' ? project : task;
   const allowed = entity === 'project' ? PROJECT_FIELDS : TASK_FIELDS;
-  if (row.space_key !== SPACE || !Object.hasOwn(TYPES, entity) ||
-      row.meegle_type_key !== TYPES[entity as Entity] ||
+  const route = writebackRoute();
+  if (!route || row.space_key !== route.space || !Object.hasOwn(route.types, entity) ||
+      row.meegle_type_key !== route.types[entity as Entity] ||
       !identifier.safeParse(row.local_id).success || !identifier.safeParse(row.project_id).success ||
       /^NAT-/i.test(row.project_id) ||
       (entity === 'project' && (row.local_id !== row.project_id || row.external_id !== row.project_id)) ||

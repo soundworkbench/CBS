@@ -2,7 +2,7 @@ import type { Database } from '@nocobase/database';
 import { z } from 'zod';
 import { scanZeroPiiStrict } from '../pii-guard';
 import { fingerprint, identifier, TASK_FIELDS, validateEnvelope, type Row } from './contract';
-import { envEnabled } from './enqueue';
+import { enabledRoute } from './enqueue';
 
 const table = 'rd_meegle_writeback_outbox';
 const config = 'rd_meegle_writeback_config';
@@ -42,7 +42,7 @@ export async function toggleWriteback(db: Database, input: unknown, actor: strin
       await query(`UPDATE ${table} SET status='cancelled',updated_at=now()
         WHERE status IN ('pending','failed','claimed')`);
     }
-    return { ...state, effective: envEnabled() && enabled };
+    return { ...state, effective: !!enabledRoute() && enabled };
   });
 }
 
@@ -53,7 +53,7 @@ export async function writebackStatus(db: Database) {
     const counts = await query(`SELECT status,count(*)::int AS count FROM ${table} GROUP BY status`);
     const deadLetters = await query(`SELECT id,entity_type,local_id,external_id,operation,retry_count,
       last_error,updated_at FROM ${table} WHERE status='dead_letter' ORDER BY updated_at DESC LIMIT 50`);
-    return { ...state, effective: envEnabled() && !!state?.enabled, counts, deadLetters };
+    return { ...state, effective: !!enabledRoute() && !!state?.enabled, counts, deadLetters };
   });
 }
 
@@ -91,7 +91,7 @@ const bound = `EXISTS (SELECT 1 FROM rd_projects p WHERE p.work_item_id=o.projec
 
 export async function claimWriteback(db: Database, input: unknown) {
   const request = claim.parse(input);
-  if (!envEnabled()) return [];
+  if (!enabledRoute()) return [];
   return db.sequelize.transaction(async tx => {
     const query = queryFor(db, tx);
     if (!(await query(`SELECT id FROM ${config} WHERE id=1 AND enabled FOR SHARE`)).length) return [];

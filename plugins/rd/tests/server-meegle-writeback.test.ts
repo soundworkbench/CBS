@@ -11,12 +11,20 @@ import { bulkEditWorkItems } from '../src/server/power-ux/bulk-edit-service';
 import { syncMeegleToDb } from '../src/server/rd-service';
 import { syncMeegleWorkItemsToDb } from '../src/server/ipd-ops/meegle-workitems-sync-service';
 import { ensureWritebackSchema, WRITEBACK_TABLES } from '../src/server/meegle-writeback/schema';
-import { SPACE, TYPES, validateEnvelope, fingerprint, type Row } from '../src/server/meegle-writeback/contract';
+import { validateEnvelope, fingerprint, type Row } from '../src/server/meegle-writeback/contract';
 import { enqueueEdits, tagMcpAction } from '../src/server/meegle-writeback/enqueue';
 import { writebackActions } from '../src/server/meegle-writeback/actions';
 import { ackWriteback, claimWriteback, toggleWriteback, writebackStatus } from '../src/server/meegle-writeback/worker';
 
 const pg = new PGlite();
+const SPACE = 'space_demo_test_01';
+const TYPES = { project: 'type_demo_01', task: 'type_demo_04', subtask: 'type_demo_12' };
+function configureRoute() {
+  vi.stubEnv('RD_MEEGLE_WRITEBACK_SPACE_KEY', SPACE);
+  vi.stubEnv('RD_MEEGLE_WRITEBACK_PROJECT_TYPE_KEY', TYPES.project);
+  vi.stubEnv('RD_MEEGLE_WRITEBACK_TASK_TYPE_KEY', TYPES.task);
+  vi.stubEnv('RD_MEEGLE_WRITEBACK_SUBTASK_TYPE_KEY', TYPES.subtask);
+}
 const actor = { userId: '23', role: 'PMO', name: 'test', ownerUserId: 23, roles: ['rd_member'] };
 const project = { id: 'P1', n: 'Initial', tpl: 'Test', st: 'A', fin: 0, ln: 'L', lv: 'L',
   rt: 0, up: '2026-12-16', tst: 0, hasWf: 0, ws: null, rel: null, od: 0 };
@@ -90,10 +98,15 @@ beforeAll(async () => {
       local_edited_fields jsonb DEFAULT '[]',local_edited_at timestamptz,local_edited_by text);
     CREATE TABLE "rolesUsers" ("userId" text,"roleName" text);
     INSERT INTO "rolesUsers" VALUES ('23','rd_member'),('1','admin');`);
+  vi.stubEnv('RD_MEEGLE_WRITEBACK_SPACE_KEY', undefined);
   await ensureWritebackSchema(db);
+  await expect(pg.exec('INSERT INTO rd_meegle_writeback_outbox DEFAULT VALUES'))
+    .rejects.toThrow('invalid writeback route');
+  configureRoute();
   await ensureWritebackSchema(db);
 }, 90000);
 beforeEach(async () => {
+  configureRoute();
   vi.stubEnv('MEEGLE_WRITEBACK_ENABLED', 'true');
   vi.stubGlobal('fetch', vi.fn(() => { throw new Error('network forbidden'); }));
   await pg.exec(`
@@ -133,7 +146,7 @@ describe('Path A server outbox', () => {
     expect(authorized.body.data).toEqual([]);
   });
 
-  it('blocks enqueue and claim under either switch and revokes leased work without replay', async () => {
+  it('requires both switches and a valid route and revokes leased work without replay', async () => {
     await edit();
     expect(await jobs()).toHaveLength(0);
     await enable();
@@ -142,6 +155,24 @@ describe('Path A server outbox', () => {
     expect(await jobs()).toHaveLength(0);
     vi.stubEnv('MEEGLE_WRITEBACK_ENABLED', 'true');
     await edit('Enabled', 3);
+    const [pending] = await jobs();
+    let version = 4;
+    for (const [key, value] of [
+      ['RD_MEEGLE_WRITEBACK_SPACE_KEY', undefined],
+      ['RD_MEEGLE_WRITEBACK_SPACE_KEY', ' '],
+      ['RD_MEEGLE_WRITEBACK_PROJECT_TYPE_KEY', undefined],
+      ['RD_MEEGLE_WRITEBACK_TASK_TYPE_KEY', "invalid'key"],
+      ['RD_MEEGLE_WRITEBACK_SUBTASK_TYPE_KEY', TYPES.task],
+    ] as const) {
+      vi.stubEnv(key, value);
+      expect((await writebackStatus(db)).effective).toBe(false);
+      await edit(`Local ${version}`, version);
+      version += 1;
+      expect(await jobs()).toHaveLength(1);
+      expect(await claimWriteback(db, {})).toEqual([]);
+      expect(() => validateEnvelope(pending)).toThrow('INVALID_WRITEBACK_ENVELOPE');
+      configureRoute();
+    }
     vi.stubEnv('MEEGLE_WRITEBACK_ENABLED', 'false');
     expect(await claimWriteback(db, {})).toEqual([]);
     vi.stubEnv('MEEGLE_WRITEBACK_ENABLED', 'true');
@@ -178,7 +209,7 @@ describe('Path A server outbox', () => {
     await enable();
     await updateIpdProject(db, { projectId: 'P1', expectedLockVersion: 1, name: 'New', grade: 'S' }, actor);
     const [job] = await jobs();
-    expect(job).toMatchObject({ space_key: SPACE, entity_type: 'project', meegle_type_key: '01', after_json: { name: 'New' } });
+    expect(job).toMatchObject({ space_key: SPACE, entity_type: 'project', meegle_type_key: TYPES.project, after_json: { name: 'New' } });
     expect(job.changed_fields_json).toEqual(['name']);
     for (const patch of [{ space_key: 'other' }, { meegle_type_key: TYPES.task }, { operation: 'delete' },
       { entity_type: 'workflow' }, { after_json: { permissions: 'write' } }, { changed_fields_json: ['members'] }]) {
