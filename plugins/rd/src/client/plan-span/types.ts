@@ -80,7 +80,7 @@ export interface SpanQuadrantMeta {
 export const SPAN_QUADRANTS: Record<SpanQuadrantId, SpanQuadrantMeta> = {
   grow_invest: {
     id: 'grow_invest',
-    label: '增长/投资（明星）',
+    label: '增长投资',
     shortLabel: '增长投资',
     tone: 'ok',
     recommendation:
@@ -89,7 +89,7 @@ export const SPAN_QUADRANTS: Record<SpanQuadrantId, SpanQuadrantMeta> = {
   },
   acquire_skills: {
     id: 'acquire_skills',
-    label: '技能获取（机会）',
+    label: '技能培育',
     shortLabel: '技能培育',
     tone: 'info',
     recommendation:
@@ -98,7 +98,7 @@ export const SPAN_QUADRANTS: Record<SpanQuadrantId, SpanQuadrantMeta> = {
   },
   harvest_cash: {
     id: 'harvest_cash',
-    label: '收获/现金牛',
+    label: '获利维护',
     shortLabel: '获利维护',
     tone: 'warn',
     recommendation:
@@ -107,7 +107,7 @@ export const SPAN_QUADRANTS: Record<SpanQuadrantId, SpanQuadrantMeta> = {
   },
   avoid_exit: {
     id: 'avoid_exit',
-    label: '避免/退出',
+    label: '回避退出',
     shortLabel: '回避退出',
     tone: 'danger',
     recommendation:
