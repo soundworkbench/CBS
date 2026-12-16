@@ -78,7 +78,7 @@ export class PluginPlanningWorkbenchServer extends Plugin {
     this.unregisterWorkbench?.();
     this.unregisterWorkbench = registerPlanning(serverWorkbenchRegistry(this.app), planningRegistration({
       searchAdapter: (input) => searchPlanning(db.query, this.references, input),
-      pendingCountAdapter: () => pendingPlanning(db.query),
+      pendingCountAdapter: (actor) => pendingPlanning(db.query, actor),
     }));
     this.app.use(planningMcpMiddleware(createMcpHandler(db)), {
       tag: 'planning-mcp',

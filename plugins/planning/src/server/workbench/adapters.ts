@@ -1,5 +1,5 @@
-import { annualLink, planningPath } from '../../shared/workbench';
-import { shellSearchResultSchema, type ShellPendingSummary, type ShellSearchResult } from '../../shared/shell/registration';
+import { annualLink, planningApproverRoles, planningPath } from '../../shared/workbench';
+import { shellSearchResultSchema, type ShellAdapterActor, type ShellPendingItem, type ShellPendingSummary, type ShellSearchResult } from '../../shared/shell/registration';
 import type { Query } from '../database';
 import { sectionConfirmed } from '../section-confirmation';
 import type { PlanningReferences } from '../ontology';
@@ -67,19 +67,44 @@ export async function searchPlanning(query: Query, references: PlanningReference
   return results;
 }
 
-export async function pendingPlanning(query: Query): Promise<ShellPendingSummary> {
-  const reviews = await annualQueue(query);
-  const [sections] = await query<{ total: string }>(`SELECT count(*)::text AS total FROM planning.plan_sections s
-    JOIN planning.planning_lines l ON s.scope = ${scopeExpression}
-    LEFT JOIN planning.plan_line_owner_state owner ON owner.product_line_id = coalesce(l.product_line_id, l.line_id)
-    LEFT JOIN planning.plan_section_statuses status ON status.product_line_id = coalesce(l.product_line_id, l.line_id)
-      AND s.section_number = status.section_number AND s.scope = status.scope
-    WHERE ${liveLines} AND NOT ${sectionConfirmed}
-      AND (coalesce(status.status, s.status) IN ('待确认','待审','待审核','待处理','已预填','已有数据') OR
-        ${assistantCellsPending('l.line_id')})`);
-  const items = [
-    { id: 'draft-review', label: '规划草稿待审核', path: planningPath + '/budget?status=review', count: reviews.length },
-    { id: 'section-confirmation', label: '填报板块待确认', path: planningPath + '/budget?status=confirmation', count: Number(sections?.total ?? 0) },
-  ].filter(({ count }) => count > 0);
+const planningEditorRoles = ['root', 'planning_admin', 'planning_editor'];
+
+export async function pendingPlanning(query: Query, actor?: ShellAdapterActor): Promise<ShellPendingSummary> {
+  const roles = actor?.roles;
+  const canReview = !roles || roles.some((role) => planningApproverRoles.includes(role));
+  const canConfirm = !roles || roles.some((role) => planningEditorRoles.includes(role));
+
+  const reviews = canReview ? await annualQueue(query) : [];
+  const sections = canConfirm
+    ? await query<{ total: string }>(`SELECT count(*)::text AS total FROM planning.plan_sections s
+      JOIN planning.planning_lines l ON s.scope = ${scopeExpression}
+      LEFT JOIN planning.plan_line_owner_state owner ON owner.product_line_id = coalesce(l.product_line_id, l.line_id)
+      LEFT JOIN planning.plan_section_statuses status ON status.product_line_id = coalesce(l.product_line_id, l.line_id)
+        AND s.section_number = status.section_number AND s.scope = status.scope
+      WHERE ${liveLines} AND NOT ${sectionConfirmed}
+        AND (coalesce(status.status, s.status) IN ('待确认','待审','待审核','待处理','已预填','已有数据') OR
+          ${assistantCellsPending('l.line_id')})`)
+    : [];
+
+  const scopedUser = actor?.userId ? { actionableByUserId: actor.userId } : {};
+  const candidates: ShellPendingItem[] = [
+    {
+      id: 'draft-review',
+      label: '规划草稿待审核',
+      path: planningPath + '/budget?status=review',
+      count: reviews.length,
+      dedupeKey: 'planning:draft-review',
+      ...scopedUser,
+    },
+    {
+      id: 'section-confirmation',
+      label: '填报板块待确认',
+      path: planningPath + '/budget?status=confirmation',
+      count: Number(sections[0]?.total ?? 0),
+      dedupeKey: 'planning:section-confirmation',
+      ...scopedUser,
+    },
+  ];
+  const items = candidates.filter(({ count }) => count > 0);
   return { count: items.reduce((sum, item) => sum + item.count, 0), items };
 }

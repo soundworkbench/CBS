@@ -365,7 +365,7 @@ describe('runtime-config client helpers', () => {
     const cfg: RuntimeConfig = {
       ...DEFAULT_RUNTIME_CONFIG,
       domains: {
-        rd: { displayTitle: '研发工作台', displayName: 'Fallback RD', shortName: '研发', order: 0, enabled: true },
+        rd: { displayTitle: '产品工作台', displayName: 'Fallback RD', shortName: '产品', order: 0, enabled: true },
         hub: { displayName: 'Operations', shortName: 'Ops', order: 1, enabled: true },
       },
       landingByRole: {
@@ -374,8 +374,8 @@ describe('runtime-config client helpers', () => {
     };
     const next = applyRuntimeConfigToBootstrap(sampleBootstrap, cfg);
     expect(next.domains.map((d) => d.id)).toEqual(['rd', 'hub']);
-    expect(next.domains[0]?.displayTitle).toBe('研发工作台');
-    expect(next.domains[0]?.shortName).toBe('研发');
+    expect(next.domains[0]?.displayTitle).toBe('产品工作台');
+    expect(next.domains[0]?.shortName).toBe('产品');
     expect(next.domains[1]?.displayTitle).toBe('Operations');
     expect(next.defaultLandingPath).toBe('/rd');
   });

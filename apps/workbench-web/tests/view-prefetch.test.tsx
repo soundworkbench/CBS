@@ -201,3 +201,64 @@ it('does not resume the fallback queue when an in-flight batch settles after sig
   await advance(1000);
   expect(prefetch).toHaveBeenCalledTimes(2);
 });
+
+it('treats /rd/biz/overview as active RD root when present and falls back to /rd/ipd/projects', async () => {
+  const runRdRoot = async (rdMenus: WorkbenchDomain['menus']) => {
+    cleanup();
+    for (const unregister of dispose.splice(0)) unregister();
+    const rdDomain: WorkbenchDomain = {
+      id: 'rd', shortName: '产品', group: 'core-process', basePath: '/rd', menus: rdMenus,
+    };
+    const rdPrefetch = vi.fn(async (_path: string) => {});
+    dispose.push(workbenchRegistry.register({ ...rdDomain, prefetch: rdPrefetch }));
+    const rdSession: ShellBootstrap = {
+      viewerKey: 'member-a', domains: [rdDomain], defaultLandingPath: '/rd',
+      preferences: { favorites: [], theme: 'light', defaultHome: null },
+      pending: { count: 0, items: [] },
+    };
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      const data = url.endsWith('auth:check') ? { id: 'member-a' } : rdSession;
+      return Response.json({ data });
+    }));
+    const client = new APIClient({ onUnauthorized: vi.fn() });
+    render(
+      <APIClientProvider client={client}>
+        <CurrentUserProvider>
+          <MemoryRouter initialEntries={['/rd']}>
+            <WorkbenchAppShell />
+          </MemoryRouter>
+        </CurrentUserProvider>
+      </APIClientProvider>,
+    );
+    await advance(0);
+    await advance(300);
+    await advance(10);
+    await advance(10);
+    return rdPrefetch.mock.calls.map(([path]) => path);
+  };
+
+  const withOverview = await runRdRoot([
+    {
+      key: 'biz', label: '经营', path: '/rd/biz',
+      children: [{ key: 'overview', label: '总览', path: '/rd/biz/overview' }],
+    },
+    {
+      key: 'dev', label: '开发', path: '/rd/ipd',
+      children: [{ key: 'projects', label: '项目', path: '/rd/ipd/projects' }],
+    },
+  ]);
+  expect(withOverview).not.toContain('/rd/biz/overview');
+  expect(withOverview).toContain('/rd/ipd/projects');
+
+  const legacyOnly = await runRdRoot([
+    {
+      key: 'dev', label: '开发', path: '/rd/ipd',
+      children: [
+        { key: 'projects', label: '项目', path: '/rd/ipd/projects' },
+        { key: 'tasks', label: '任务', path: '/rd/ipd/tasks' },
+      ],
+    },
+  ]);
+  expect(legacyOnly).not.toContain('/rd/ipd/projects');
+  expect(legacyOnly).toContain('/rd/ipd/tasks');
+});

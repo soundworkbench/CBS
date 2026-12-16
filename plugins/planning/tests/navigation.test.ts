@@ -1,4 +1,6 @@
 import { expect, it, vi } from 'vitest';
+import type { Query } from '../src/server/database';
+import { pendingPlanning } from '../src/server/workbench/adapters';
 import { menuLinks, workbenchDomainSchema, workbenchRegistrationSchema } from '../src/shared/shell/registration';
 import { createWorkbenchRegistry } from '../src/shared/shell/registry';
 import { mcpSettingsPath, planningDestination, planningDomain, planningRoles, registerPlanning } from '../src/shared/workbench';
@@ -85,4 +87,34 @@ it('canonicalizes the settings aliases without dropping unrelated query or hash 
   expect(planningDestination('/legacy-12/mcp-guide', '?line=P1', '#help')).toBe(mcpSettingsPath + '?line=P1#help');
   expect(planningDestination('/planning', '?credentials=1&line=P1')).toBe(mcpSettingsPath + '?line=P1');
   expect(planningDestination(mcpSettingsPath)).toBe(mcpSettingsPath);
+});
+
+it('scopes pendingPlanning items by actor roles and emits deterministic dedupeKeys', async () => {
+  const query: Query = (async (sql: string) => {
+    if (sql.includes('plan_working_versions')) return [{ line: 'P1', name: '甲线' }, { line: 'P2', name: '乙线' }];
+    return [{ total: '3' }];
+  }) as Query;
+
+  const reader = await pendingPlanning(query, { userId: 'u-r', roles: ['planning_reader'] });
+  expect(reader).toEqual({ count: 0, items: [] });
+
+  const approver = await pendingPlanning(query, { userId: 'u-a', roles: ['planning_approver'] });
+  expect(approver).toEqual({
+    count: 2,
+    items: [expect.objectContaining({ id: 'draft-review', count: 2, dedupeKey: 'planning:draft-review', actionableByUserId: 'u-a' })],
+  });
+
+  const editor = await pendingPlanning(query, { userId: 'u-e', roles: ['planning_editor'] });
+  expect(editor).toEqual({
+    count: 3,
+    items: [expect.objectContaining({ id: 'section-confirmation', count: 3, dedupeKey: 'planning:section-confirmation', actionableByUserId: 'u-e' })],
+  });
+
+  const admin = await pendingPlanning(query, { userId: 'u-admin', roles: ['planning_admin'] });
+  expect(admin.count).toBe(5);
+  expect(admin.items.map((item) => item.dedupeKey)).toEqual(['planning:draft-review', 'planning:section-confirmation']);
+
+  const legacy = await pendingPlanning(query);
+  expect(legacy.count).toBe(5);
+  expect(legacy.items.map((item) => item.dedupeKey)).toEqual(['planning:draft-review', 'planning:section-confirmation']);
 });

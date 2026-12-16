@@ -1,7 +1,7 @@
 import { hasContactData, pathWithin, shellPendingSummarySchema, shellSearchResultSchema,
-  type ShellSearchResult, type WorkbenchDomain, type WorkbenchRegistration } from '../shared/registration';
+  type ShellAdapterActor, type ShellPendingItem, type ShellSearchResult, type WorkbenchDomain, type WorkbenchRegistration } from '../shared/registration';
 import { inChinese } from '../shared/catalog';
-import { hasSensitivePriceData, isPriceFreeSearchResult } from '../shared/search-privacy';
+import { hasSensitiveFinancialData, hasSensitivePriceData, isFinancialCaller, isPriceFreeSearchResult } from '../shared/search-privacy';
 
 type Query = (sql: string, options: { bind?: readonly string[]; type: 'SELECT' }) => Promise<Record<string, unknown>[]>;
 type Transaction = { query: Query };
@@ -36,6 +36,11 @@ const PLATFORM_ROLES = ['root', 'ontology_reader', 'ontology_reviewer', 'ontolog
 function missingTable(error: unknown) {
   const e = error as { code?: string; original?: { code?: string }; parent?: { code?: string } } | null;
   return (e?.code ?? e?.original?.code ?? e?.parent?.code) === '42P01';
+}
+
+function missingColumn(error: unknown) {
+  const e = error as { code?: string; original?: { code?: string }; parent?: { code?: string } } | null;
+  return (e?.code ?? e?.original?.code ?? e?.parent?.code) === '42703';
 }
 
 async function select(db: SearchDatabase, sql: string, bind: readonly string[] = []) {
@@ -120,18 +125,20 @@ export async function searchTables(
         if (!missingTable(error)) failures.push(error);
         rows = [];
       }
+      const financial = isFinancialCaller(roles);
       batches[index] = rows.flatMap((row): ShellSearchResult[] => {
         const term = String(row[source.key] ?? row.label ?? '');
         const title = String(row.label ?? row.detail ?? '');
         const detail = typeof row.detail === 'string' ? row.detail : undefined;
-        if ([String(row.id), term, title, detail ?? ''].some((text) => hasContactData(text) || hasSensitivePriceData(text))) {
+        if ([String(row.id), term, title, detail ?? ''].some((text) =>
+          hasContactData(text) || hasSensitivePriceData(text) || (!financial && hasSensitiveFinancialData(text)))) {
           return [];
         }
         const path = domain.basePath + source.route + '?' + new URLSearchParams({ [source.param]: term }).toString();
         const value = shellSearchResultSchema.safeParse({
           id: source.type + ':' + String(row.id), label: title.slice(0, 100), path, detail: detail?.slice(0, 300),
         });
-        return value.success && isPriceFreeSearchResult(value.data) ? [value.data] : [];
+        return value.success && isPriceFreeSearchResult(value.data, { roles }) ? [value.data] : [];
       });
     }
   };
@@ -140,21 +147,45 @@ export async function searchTables(
   return batches.flat();
 }
 
-export async function pendingTables(db: SearchDatabase, domains: readonly WorkbenchDomain[], roles: string[]) {
+export async function pendingTables(
+  db: SearchDatabase, domains: readonly WorkbenchDomain[], roles: string[], userId?: string,
+): Promise<ShellPendingItem[]> {
   const domain = domains.find(({ id }) => id === 'platform');
   if (!domain || !roles.some((role) => PLATFORM_ROLES.includes(role))) return [];
-  const [row] = await select(db, `SELECT COUNT(*)::text AS count FROM ont_entity_conflict_queue
-    WHERE state IN ('new', 'ack', 'assigned')`);
+  const unscopedSql = `SELECT COUNT(*)::text AS count FROM ont_entity_conflict_queue
+    WHERE state IN ('new', 'ack', 'assigned')`;
+  const scopedUserId = userId?.trim();
+  let rows: Record<string, unknown>[];
+  if (scopedUserId) {
+    try {
+      rows = await db.sequelize.query(
+        `SELECT COUNT(*)::text AS count FROM ont_entity_conflict_queue
+          WHERE state IN ('new', 'ack', 'assigned')
+            AND (assignee_user_id IS NULL OR assignee_user_id = '' OR assignee_user_id = $1)`,
+        { type: 'SELECT', bind: [scopedUserId] },
+      );
+    } catch (error) {
+      if (missingTable(error)) return [];
+      if (!missingColumn(error)) throw error;
+      rows = await select(db, unscopedSql);
+    }
+  } else {
+    rows = await select(db, unscopedSql);
+  }
+  const [row] = rows;
   const count = Number(row?.count ?? 0);
   return count > 0 ? [{
-    id: 'ontology-conflicts', label: inChinese ? '实体冲突待处理' : 'Entity conflicts',
-    path: domain.basePath + '/conflicts', count,
+    id: 'ontology-conflicts',
+    label: inChinese ? '实体冲突待处理' : 'Entity conflicts',
+    path: domain.basePath + '/conflicts',
+    count,
+    dedupeKey: 'platform:ontology-conflicts',
   }] : [];
 }
 
 export async function adapterResults(
   domains: readonly WorkbenchRegistration[], query: string,
-  options: { timeoutMs?: number; concurrency?: number } = {},
+  options: { timeoutMs?: number; concurrency?: number; actor?: ShellAdapterActor } = {},
 ) {
   const timeoutMs = options.timeoutMs ?? DEFAULT_ADAPTER_TIMEOUT_MS;
   const concurrency = Math.max(1, options.concurrency ?? DEFAULT_ADAPTER_CONCURRENCY);
@@ -167,9 +198,14 @@ export async function adapterResults(
       if (!domain) return;
       const adapter = domain.searchAdapter;
       try {
-        const value = await withTimeout(adapter ? adapter(query) : Promise.resolve([]), timeoutMs);
+        const value = await withTimeout(
+          adapter ? (options.actor ? adapter(query, options.actor) : adapter(query)) : Promise.resolve([]),
+          timeoutMs,
+        );
         const filtered = value.filter((result) =>
-          pathWithin(result.path, domain.basePath) && !hasContactData(JSON.stringify(result)) && isPriceFreeSearchResult(result));
+          pathWithin(result.path, domain.basePath) &&
+          !hasContactData(JSON.stringify(result)) &&
+          isPriceFreeSearchResult(result, { roles: options.actor?.roles }));
         results[index] = { status: 'fulfilled', value: filtered };
       } catch (reason) {
         results[index] = { status: 'rejected', reason };
@@ -180,10 +216,10 @@ export async function adapterResults(
   return results.flatMap((result) => result.status === 'fulfilled' ? result.value : []);
 }
 
-export async function adapterPending(domains: readonly WorkbenchRegistration[]) {
+export async function adapterPending(domains: readonly WorkbenchRegistration[], actor?: ShellAdapterActor) {
   const results = await Promise.allSettled(domains.map(async (domain) => {
     const adapter = domain.pendingCountAdapter;
-    const value = shellPendingSummarySchema.safeParse(await adapter?.());
+    const value = shellPendingSummarySchema.safeParse(await (actor ? adapter?.(actor) : adapter?.()));
     if (!value.success) return { count: 0, items: [] };
     const items = value.data.items.filter(({ path }) => pathWithin(path, domain.basePath))
       .map((item) => ({ ...item, id: domain.id + ':' + item.id }));

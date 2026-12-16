@@ -12,7 +12,7 @@ vi.mock('../src/shared/catalog', async (importOriginal) => ({
 afterEach(() => vi.unstubAllGlobals());
 
 it.each([
-  ['my', '我的'], ['hub', '经营工作台'], ['rd', '研发工作台'],
+  ['my', '我的'], ['hub', '经营工作台'], ['rd', '产品工作台'],
   ['planning', '规划工作台'], ['insights', '洞察工作台'], ['platform', '数智底座'],
 ])('uses the localized title of %s independently of the menu label', (id, label) => {
   expect(workbenchTitle({ ...personalWorkbench, id }, true)).toBe(label + ' - ' + shellOrganization.brandName);

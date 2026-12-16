@@ -193,3 +193,18 @@ it('respects defaultCollapsed: true unless a child is active and auto-expands on
   expect(screen.getByRole('button', { name: 'GTM' }).getAttribute('aria-expanded')).toBe('true')
   expect(screen.getByRole('link', { current: 'page' }).textContent).toBe('Launch')
 })
+
+it('prefers /rd/biz/overview at the bare /rd root when registered and falls back to /rd/ipd/projects', () => {
+  const fourGroupMenus = [
+    {
+      key: 'biz', label: '经营', path: '/rd/biz',
+      children: [{ key: 'overview', label: '总览', path: '/rd/biz/overview' }],
+    },
+    ...items,
+  ]
+  const { rerender } = render(<WorkbenchSidebarNav items={fourGroupMenus} location="/rd" label="Navigation" />)
+  expect(screen.getByRole('link', { current: 'page' }).getAttribute('href')).toBe('/rd/biz/overview')
+
+  rerender(<WorkbenchSidebarNav items={items} location="/rd" label="Navigation" />)
+  expect(screen.getByRole('link', { current: 'page' }).getAttribute('href')).toBe('/rd/ipd/projects')
+})

@@ -19,6 +19,34 @@ const priceField = new RegExp('^(?:(?:供应商)?' + priceLabel +
 const amountField = /^(?:amount|value|money|金额|数值)$/iu;
 const startsWithPriceValue = new RegExp('^' + separator + priceValue, 'iu');
 
+export const FINANCIAL_SEARCH_ROLES = [
+  'root', 'finance', 'finance_admin', 'finance_reader', 'cfo',
+  'executive', 'hub_executive', 'hub-system-owner', 'planning_admin', 'planning_approver',
+] as const;
+
+const financialLabel =
+  '(?:净收入|毛利率|毛利额|净利润|年化经常性收入|订阅收入|研发投入|(?<![A-Za-z0-9_])(?:ARR|NPV|IRR)(?![A-Za-z0-9_]))';
+const paybackLabel = '回本周期';
+const financialScale = '(?:[万千亿][元块]?|[KMB](?![A-Za-z0-9_]))';
+const financialPercent = '(?:%|‰|个百分点|百分点)';
+const financialNumber = '(?:' + monetaryAmount + '|' +
+  amount + '\\s*(?:' + financialPercent + '|' + financialScale + ')|' + completeAmount + ')';
+const paybackDuration = '(?:(?!20\\d{2}\\s*年)' + amount +
+  '\\s*(?:个?月|年|months?(?![A-Za-z0-9_])|years?(?![A-Za-z0-9_]))|' + completeAmount + ')';
+const financialPrefixUnit = '(?:(?:' + currency + '|[万千亿]?元)(?:/\\s*(?:年|月|人))?)';
+const sensitiveFinancial = new RegExp(
+  '(?:' + financialLabel + separator + '(?:' + financialPrefixUnit + '[' + spacing + ']*)?' + financialNumber +
+  '|' + paybackLabel + separator + paybackDuration + ')', 'iu');
+const financialField = new RegExp(
+  '^(?:净收入|毛利率|毛利额|净利润|回本周期|年化经常性收入|订阅收入|研发投入|' +
+  'net[ _-]*revenue|gross[ _-]*margin|gross[ _-]*profit|net[ _-]*profit|' +
+  'payback(?:[ _-]*period)?|arr|npv|irr|subscription[ _-]*revenue|rd[ _-]*(?:spend|investment))$', 'iu');
+const startsWithFinancialValue = new RegExp('^' + separator + '(?:' + financialNumber + '|' + paybackDuration + ')', 'iu');
+
+export function isFinancialCaller(roles?: readonly string[]): boolean {
+  return Array.isArray(roles) && roles.some((r) => (FINANCIAL_SEARCH_ROLES as readonly string[]).includes(r));
+}
+
 function normalizePriceText(text: string): string {
   return text.normalize('NFKC').replace(/\p{Cf}/gu, '')
     .replace(/(?<=\p{Script=Han})\s+(?=\p{Script=Han})/gu, '');
@@ -40,15 +68,40 @@ export function hasSensitivePriceData(text: string): boolean {
   return sensitivePrice.test(normalizePriceText(text));
 }
 
-export function isPriceFreeSearchResult({ id, label, detail, path }: ShellSearchResult): boolean {
-  if ([id, label, detail ?? '', label + ' ' + (detail ?? '')].some(hasSensitivePriceData)) return false;
+export function hasSensitiveFinancialData(text: string): boolean {
+  return sensitiveFinancial.test(normalizePriceText(text));
+}
+
+export interface SearchPrivacyOptions {
+  allowFinancial?: boolean;
+  roles?: readonly string[];
+}
+
+export function isPriceFreeSearchResult(
+  { id, label, detail, path }: ShellSearchResult,
+  options?: SearchPrivacyOptions,
+): boolean {
+  const allowFinancial = options?.allowFinancial === true || isFinancialCaller(options?.roles);
+  const texts = [id, label, detail ?? '', label + ' ' + (detail ?? '')];
+  if (texts.some(hasSensitivePriceData)) return false;
+  if (!allowFinancial && texts.some(hasSensitiveFinancialData)) return false;
   try {
     const url = new URL(path, 'https://example.invalid');
-    if (sensitivePrice.test(decodeSearchText(url.hash))) return false;
+    const hash = decodeSearchText(url.hash);
+    if (sensitivePrice.test(hash)) return false;
+    if (!allowFinancial && sensitiveFinancial.test(hash)) return false;
     const params = [...url.searchParams].map(([key, value]) => [decodeSearchText(key), decodeSearchText(value)] as const);
     const hasPriceField = params.some(([key, value]) => priceField.test(key) || priceField.test(value));
-    return params.every(([key, value]) => !sensitivePrice.test(key + '=' + value) &&
-      !((priceField.test(key) || (hasPriceField && amountField.test(key))) && startsWithPriceValue.test(value)));
+    const hasFinancialField = !allowFinancial && params.some(([key, value]) => financialField.test(key) || financialField.test(value));
+    return params.every(([key, value]) => {
+      if (sensitivePrice.test(key + '=' + value)) return false;
+      if ((priceField.test(key) || (hasPriceField && amountField.test(key))) && startsWithPriceValue.test(value)) return false;
+      if (!allowFinancial) {
+        if (sensitiveFinancial.test(key + '=' + value)) return false;
+        if ((financialField.test(key) || (hasFinancialField && amountField.test(key))) && startsWithFinancialValue.test(value)) return false;
+      }
+      return true;
+    });
   } catch {
     return false;
   }

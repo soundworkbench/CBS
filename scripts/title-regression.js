@@ -118,7 +118,7 @@ for (const { id } of domains.slice(2)) {
 for (const source of ['/platform', '/platform/audit']) {
   for (const [target, expected, count] of [
     ['/admin/native', 'Admin', 0], ['/admin/delayed', 'Delayed admin', 0],
-    ['/rd', (zh ? '研发工作台' : 'Research') + ' - ' + brand, 1],
+    ['/rd', (zh ? '产品工作台' : 'Research') + ' - ' + brand, 1],
     ['/signin', (zh ? '登录' : 'Sign in') + ' - ' + brand, 1],
   ]) {
     callbacks = capped = 0;

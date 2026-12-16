@@ -19,8 +19,9 @@ import { useCurrentUserContext } from '@nocobase/client';
 import { suspendRuntimeTheme } from './runtime-theme';
 import { inChinese, isBusinessDomain, workbenchScope } from '../shared/catalog';
 import { workbenchRegistry } from '../shared/browser-registry';
+import { summarizePendingItems } from '../shared/pending-dedupe';
 import { isPriceFreeSearchResult } from '../shared/search-privacy';
-import { menuLinks, invokePrefetch, invokePending, invokeSearch, pathWithin, shellPath, shellSearchResultSchema, type ShellBootstrap, type ShellPendingSummary, type ShellPreferences,
+import { menuLinks, invokePrefetch, invokePending, invokeSearch, pathWithin, shellPath, shellSearchResultSchema, type ShellAdapterActor, type ShellBootstrap, type ShellPendingSummary, type ShellPreferences,
   type ShellSearchResult, type WorkbenchDomain, type WorkbenchRegistration } from '../shared/registration';
 
 function isChineseLocale(locale?: string): boolean {
@@ -191,8 +192,8 @@ function TeamSwitcherMenu({ domains, current, prefetch, words }: {
   );
 }
 
-function SearchDialog({ domains, registrations, api, close, change, shortcut, go, words }: {
-  domains: WorkbenchDomain[]; registrations: readonly WorkbenchRegistration[]; api: ShellApi;
+function SearchDialog({ domains, registrations, api, actor, close, change, shortcut, go, words }: {
+  domains: WorkbenchDomain[]; registrations: readonly WorkbenchRegistration[]; api: ShellApi; actor?: ShellAdapterActor;
   close: () => void; change: (panel: Overlay) => void; shortcut: string; go(path: string): void; words: ShellWords;
 }) {
   const [input, setInput] = useState('');
@@ -215,9 +216,12 @@ function SearchDialog({ domains, registrations, api, close, change, shortcut, go
             domains.some(({ basePath }) => pathWithin(item.path, basePath)))),
         ...browserAdapters.map(async (domain) => {
           if (api.current?.() === false) return [];
-          return (await invokeSearch(domain, domain.searchAdapter!, () =>
+          const valid = () =>
             !controller.signal.aborted && workbenchRegistry.getSnapshot().includes(domain) &&
-            (api.canInvoke ?? api.current)?.() !== false, query))
+            (api.canInvoke ?? api.current)?.() !== false;
+          return (await (actor
+            ? invokeSearch(domain, domain.searchAdapter!, valid, query, actor)
+            : invokeSearch(domain, domain.searchAdapter!, valid, query)))
             .filter(({ path }) => pathWithin(path, domain.basePath));
         }),
       ]);
@@ -232,7 +236,7 @@ function SearchDialog({ domains, registrations, api, close, change, shortcut, go
       controller.abort();
       window.clearTimeout(timer);
     };
-  }, [api, domains, query, registrations]);
+  }, [api, actor, domains, query, registrations]);
   if (!useLiveFrame(api)) return null;
   const staticItems: DisplayResult[] = domains.flatMap((domain) => menuLinks(domain.menus).map((menu) => ({
     id: domain.id + ':' + menu.key, label: menu.label, path: menu.path, detail: domain.shortName, icon: 'folder' as const,
@@ -244,7 +248,8 @@ function SearchDialog({ domains, registrations, api, close, change, shortcut, go
     : quick;
   const settingsPaths = domains.flatMap(domain => domain.settings?.map(item => item.path) ?? []);
   const results = [...new Map(allResults.filter(item => item.action ||
-    !settingsPaths.some(path => item.path === path || pathWithin(item.path, path))).filter(isPriceFreeSearchResult)
+    !settingsPaths.some(path => item.path === path || pathWithin(item.path, path)))
+    .filter(item => isPriceFreeSearchResult(item, { roles: actor?.roles }))
     .map((entry) => [entry.action ?? entry.path, entry])).values()].slice(0, 16);
   function choose(entry: DisplayResult) {
     if (entry.action) change(entry.action);
@@ -572,7 +577,14 @@ function ShellFrame({ session, api, location, navigate, verified = true, brandNa
     writeStorage('sw.shell.sidebar.collapsed', String(collapsed));
     window.dispatchEvent?.(new CustomEvent('sw:sidebar-collapse', { detail: { collapsed } }));
   }, [collapsed, api]);
-  const pending = usePending(domains, session.pending, registrations, location, api);
+  const actor = useMemo<ShellAdapterActor | undefined>(() => {
+    if (!session.viewerKey && !session.roles?.length) return undefined;
+    return {
+      ...(session.viewerKey ? { userId: session.viewerKey } : {}),
+      ...(session.roles?.length ? { roles: session.roles } : {}),
+    };
+  }, [session.viewerKey, session.roles]);
+  const pending = usePending(domains, session.pending, registrations, location, api, actor);
   const close = React.useCallback(() => setPanel(null), []);
   const toggle = (section: Overlay) => setPanel(previous => previous === section ? null : section);
   const saving = useRef<AbortController>();
@@ -704,13 +716,16 @@ function ShellFrame({ session, api, location, navigate, verified = true, brandNa
       </main>
     </SidebarInset>
     {error && <div className="sw-toast" role="alert">{words.saveFailed}</div>}
-    {panel === 'search' && <SearchDialog domains={domains} registrations={registrations} api={api}
+    {panel === 'search' && <SearchDialog domains={domains} registrations={registrations} api={api} actor={actor}
       close={close} change={setPanel} shortcut={shortcut} go={go} words={words} />}
     {panel === 'inbox' && <Inbox pending={pending} domains={domains} close={close} words={words} />}
   </div>;
 }
 
-function usePending(domains: WorkbenchDomain[], pending: ShellPendingSummary, registrations: readonly WorkbenchRegistration[], location: string, api: ShellApi) {
+function usePending(
+  domains: WorkbenchDomain[], pending: ShellPendingSummary, registrations: readonly WorkbenchRegistration[],
+  location: string, api: ShellApi, actor?: ShellAdapterActor,
+) {
   const [local, setLocal] = useState<ShellPendingSummary[]>([]);
   useBrowserEffect(() => {
     if (api.current?.() === false) return;
@@ -721,8 +736,11 @@ function usePending(domains: WorkbenchDomain[], pending: ShellPendingSummary, re
         domains.some((domain) => domain.id === entry.id && domain.basePath === entry.basePath));
       const results = await Promise.allSettled(adapters.map(async (domain) => {
         if (api.current?.() === false) return { count: 0, items: [] };
-        const summary = await invokePending(domain, domain.pendingCountAdapter!, () =>
-          live && workbenchRegistry.getSnapshot().includes(domain) && (api.canInvoke ?? api.current)?.() !== false);
+        const valid = () =>
+          live && workbenchRegistry.getSnapshot().includes(domain) && (api.canInvoke ?? api.current)?.() !== false;
+        const summary = await (actor
+          ? invokePending(domain, domain.pendingCountAdapter!, valid, actor)
+          : invokePending(domain, domain.pendingCountAdapter!, valid));
         const items = summary.items.filter(({ path }) => pathWithin(path, domain.basePath))
           .map((item) => ({ ...item, id: domain.id + ':' + item.id }));
         return { count: items.length === summary.items.length ? summary.count : items.reduce((sum, item) => sum + item.count, 0), items };
@@ -731,15 +749,17 @@ function usePending(domains: WorkbenchDomain[], pending: ShellPendingSummary, re
     };
     void refresh();
     return () => { live = false; };
-  }, [registrations, domains, location, api]);
+  }, [registrations, domains, location, api, actor]);
   return useMemo(() => {
-    const items = pending.items.filter(({ path }) => shellPath.safeParse(path).success &&
+    const serverItems = pending.items.filter(({ path }) => shellPath.safeParse(path).success &&
       domains.some(domain => pathWithin(path, domain.basePath)));
-    const count = items.length === pending.items.length ? pending.count :
-      items.reduce((sum, item) => sum + item.count, 0);
+    const localItems = local.flatMap(entry => entry.items);
+    const deduped = summarizePendingItems([...serverItems, ...localItems], { userId: actor?.userId });
+    const serverCountOnly = pending.items.length === 0 ? pending.count : 0;
+    const localCountOnly = local.reduce((sum, entry) => sum + (entry.items.length === 0 ? entry.count : 0), 0);
     return {
-      count: local.reduce((sum, entry) => sum + entry.count, count),
-      items: [...items, ...local.flatMap(entry => entry.items)],
+      count: deduped.count + serverCountOnly + localCountOnly,
+      items: deduped.items,
     };
-  }, [local, domains, pending]);
+  }, [local, domains, pending, actor?.userId]);
 }

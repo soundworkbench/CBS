@@ -42,15 +42,28 @@ export const shellSearchResultSchema = z.object({
 }).strict().refine(({ id, label, detail }) =>
   ![id, label, detail ?? ''].some(hasContactData), 'Use business identifiers and labels');
 
+export const shellPendingItemSchema = z.object({
+  id: z.string().min(1).max(100),
+  label,
+  path: shellPath,
+  count: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER),
+  dedupeKey: z.string().min(1).max(160).optional(),
+  round: z.number().int().min(1).max(999).optional(),
+  actionableByUserId: z.string().min(1).max(64).optional(),
+}).strict();
+
 export const shellPendingSummarySchema = z.object({
   count: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
-  items: z.array(z.object({
-    id: z.string().min(1).max(100),
-    label,
-    path: shellPath,
-    count: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER),
-  }).strict()).max(30),
+  items: z.array(shellPendingItemSchema).max(30),
 }).strict();
+
+export const shellAdapterActorSchema = z.object({
+  userId: z.string().min(1).max(64).optional(),
+  roles: z.array(role).max(50).readonly().optional(),
+}).strict();
+
+export type ShellAdapterActor = z.infer<typeof shellAdapterActorSchema>;
+export type ShellPendingItem = z.infer<typeof shellPendingItemSchema>;
 
 const link = z.object({
   key: identifier,
@@ -107,19 +120,29 @@ export const workbenchDomainSchema = baseRegistration.refine(validRoutes, 'Menus
 // The browser registry may come from a separately bundled domain. Preserve
 // guarded dispatch across bundles and repeated parsing without exposing raw callbacks.
 const dispatch = Symbol.for('soundworkbench.adapter.dispatch');
-function adapter<A extends unknown[], R>(schema: z.ZodType<(...args: A) => Promise<R>>) {
+function adapter<A extends unknown[], R>(argsSchema: z.ZodType<A, z.ZodTypeDef, unknown>, returnSchema: z.ZodType<R>) {
   type Callback = (...args: A) => Promise<R>;
   type Checked = Callback & { [dispatch]?: (owner: object, current: () => boolean, ...args: A) => Promise<R> };
+  function wrap(fn: Callback, guard?: () => void): Callback {
+    return async (...values: A) => {
+      const parsedArgs = await argsSchema.parseAsync(values);
+      guard?.();
+      const result = await fn(...parsedArgs);
+      return returnSchema.parseAsync(result);
+    };
+  }
   function invoke(owner: object, callback: Checked, current: () => boolean, ...args: A) {
-    const guarded = schema.parse((...values: A) => {
-      if (!current()) throw new Error('Expired workbench adapter');
-      const forward = callback[dispatch];
-      return forward ? forward(owner, current, ...values) : callback.apply(owner, values);
-    });
+    const guarded = wrap(
+      (...values: A) => {
+        const forward = callback[dispatch];
+        return forward ? forward(owner, current, ...values) : callback.apply(owner, values);
+      },
+      () => { if (!current()) throw new Error('Expired workbench adapter'); },
+    );
     return guarded(...args);
   }
   const field = z.custom<Callback>(value => typeof value === 'function').transform(value => {
-    const validated = schema.parse(value);
+    const validated = wrap(value);
     Object.defineProperty(validated, dispatch, {
       value: (owner: object, current: () => boolean, ...args: A) => invoke(owner, value, current, ...args),
     });
@@ -128,10 +151,23 @@ function adapter<A extends unknown[], R>(schema: z.ZodType<(...args: A) => Promi
   return { field, invoke };
 }
 
-const prefetch = adapter(z.function().args(shellPath).returns(z.promise(z.void())));
+type SearchArgs = [query: string, actor?: ShellAdapterActor];
+type PendingArgs = [actor?: ShellAdapterActor];
+
+const searchArgsSchema: z.ZodType<SearchArgs, z.ZodTypeDef, unknown> = z.union([
+  z.tuple([z.string()]),
+  z.tuple([z.string(), shellAdapterActorSchema.optional()]),
+]).transform(([query, actor]): SearchArgs => (actor === undefined ? [query] : [query, actor]));
+
+const pendingArgsSchema: z.ZodType<PendingArgs, z.ZodTypeDef, unknown> = z.union([
+  z.tuple([]),
+  z.tuple([shellAdapterActorSchema.optional()]),
+]).transform(([actor]): PendingArgs => (actor === undefined ? [] : [actor]));
+
+const prefetch = adapter(z.tuple([shellPath]), z.void());
 export const invokePrefetch = prefetch.invoke;
-const search = adapter(z.function().args(z.string()).returns(z.promise(z.array(shellSearchResultSchema).max(30))));
-const pending = adapter(z.function().args().returns(z.promise(shellPendingSummarySchema)));
+const search = adapter(searchArgsSchema, z.array(shellSearchResultSchema).max(30));
+const pending = adapter(pendingArgsSchema, shellPendingSummarySchema);
 export const invokeSearch = search.invoke;
 export const invokePending = pending.invoke;
 

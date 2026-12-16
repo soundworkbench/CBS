@@ -332,7 +332,7 @@ describe('runtimeConfig loader & endpoint', () => {
         hub: { displayTitle: '经营工作台', shortName: '经营', order: 0, enabled: true },
         planning: { displayTitle: '规划工作台', shortName: '规划', order: 1, enabled: true },
         insights: { displayTitle: '洞察工作台', shortName: '洞察', order: 2, enabled: true },
-        rd: { displayTitle: '研发工作台', shortName: '研发', order: 3, enabled: true },
+        rd: { displayTitle: '产品工作台', shortName: '产品', order: 3, enabled: true },
         platform: { displayTitle: '数智底座', shortName: '数智底座', order: 4, enabled: true },
       },
       landingByRole: { root: '/hub' },

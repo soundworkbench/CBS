@@ -159,9 +159,10 @@ export function WorkbenchSidebarNav({
     links.find((link) => link.path === location) ??
     links.find((link) => link.path === location.split('#')[0]) ??
     links.find((link) => link.path === pathname) ??
-    // The RD root opens Projects without redirecting to its registered child URL.
+    // The Product Workbench root lands on Overview when registered, falling back to Projects.
     (pathname === '/rd' && !location.includes('#')
-      ? links.find((link) => link.path === '/rd/ipd/projects')
+      ? links.find((link) => link.path === '/rd/biz/overview') ??
+        links.find((link) => link.path === '/rd/ipd/projects')
       : undefined)
   const parent = items.find((item) => item.children?.some((link) => link === active))?.key
   const activeKey = active?.key

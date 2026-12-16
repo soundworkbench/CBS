@@ -1,6 +1,7 @@
 import { Plugin } from '@nocobase/server';
 import { z } from 'zod';
 import { isBusinessDomain, shellOrganization } from '../shared/catalog';
+import { summarizePendingItems } from '../shared/pending-dedupe';
 import { menuLinks, pathWithin, shellPath, type ShellBootstrap, type ShellPendingSummary, type ShellPreferences, type WorkbenchDomain,
   type WorkbenchRegistration } from '../shared/registration';
 import { serverWorkbenchRegistry } from '../shared/server-registry';
@@ -161,15 +162,24 @@ export class WorkbenchShellPlugin extends Plugin {
     };
     const actions = {
       bootstrap: action('GET', async (_ctx, id, roles, domains): Promise<ShellBootstrap> => {
+        const actor = { userId: id, roles };
         const [row, tableItems, adapterSummaries] = await Promise.all([
           preferences.findByPk(id, { raw: true }),
-          pendingTables(this.db, domains, roles),
-          adapterPending(domains),
+          pendingTables(this.db, domains, roles, id),
+          adapterPending(domains, actor),
         ]);
         const prefs = resolvePreferences(row, domains);
+        const deduped = summarizePendingItems(
+          [...tableItems, ...adapterSummaries.flatMap(({ items }) => items)],
+          { userId: id },
+        );
+        const countOnly = adapterSummaries.reduce(
+          (sum, entry) => sum + (entry.items.length === 0 ? entry.count : 0),
+          0,
+        );
         const pending: ShellPendingSummary = {
-          count: [...tableItems, ...adapterSummaries].reduce((sum, entry) => sum + entry.count, 0),
-          items: [...tableItems, ...adapterSummaries.flatMap(({ items }) => items)],
+          count: deduped.count + countOnly,
+          items: deduped.items,
         };
         return {
           viewerKey: id, roles,
@@ -179,13 +189,14 @@ export class WorkbenchShellPlugin extends Plugin {
           preferences: prefs, pending,
         };
       }),
-      search: action('GET', async (ctx, _id, roles, domains) => {
+      search: action('GET', async (ctx, id, roles, domains) => {
         const input = z.string().trim().max(100).safeParse(ctx.query?.q ?? '');
         if (!input.success) ctx.throw(400, 'Invalid search query');
         if (!input.data) return [];
+        const actor = { userId: id, roles };
         // Start adapters first so their short, independent budgets receive pool slots
         // before any table scans begin. Both helpers isolate per-source failures.
-        const adaptersPromise = adapterResults(domains, input.data);
+        const adaptersPromise = adapterResults(domains, input.data, { actor });
         const tablesPromise = searchTables(this.db, domains, roles, input.data);
         const [adapterOutcome, tableOutcome] = await Promise.allSettled([adaptersPromise, tablesPromise]);
         const adapters = adapterOutcome.status === 'fulfilled' ? adapterOutcome.value : [];
