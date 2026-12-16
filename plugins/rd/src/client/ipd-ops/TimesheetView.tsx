@@ -587,7 +587,7 @@ function UserTimesheet({
   return (
     <section className="rd-timesheet rd-ipd-page" data-ipd-ops-view="timesheet">
       {!fixedProjectId && (
-        <TimesheetHeading title="工时" description="">
+        <TimesheetHeading title="研发工时" description="">
           {apiClient && currentUserId && (
             <Button
               variant="secondary"

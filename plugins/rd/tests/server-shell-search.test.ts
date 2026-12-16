@@ -263,11 +263,11 @@ describe('Shared shell engineering search', () => {
       }
       return [];
     });
-    const pending = degradedSearch('开发');
+    const pending = degradedSearch('研发项目');
     await vi.advanceTimersByTimeAsync(300);
     await expect(pending).resolves.toMatchObject([
       { id: 'rd:search-unavailable', label: '研发搜索暂不可用' },
-      { id: 'rd:dev', label: '开发', path: '/rd/dev' },
+      { id: 'rd:dev', label: '研发项目', path: '/rd/dev' },
     ]);
     await vi.advanceTimersByTimeAsync(50);
   });

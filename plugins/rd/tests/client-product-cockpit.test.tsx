@@ -251,7 +251,7 @@ describe('Track 2B: product-cockpit (BizOverviewView & DataGapPanel)', () => {
     });
 
     // Pure Chinese page title + single primary CTA (数据缺口清单) + 全部产品 drill-down link
-    expect(screen.getByRole('heading', { level: 1, name: '总览' })).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 1, name: '经营总览' })).toBeTruthy();
     expect(screen.getByTestId('rd-cockpit-open-gaps-btn').textContent).toContain('数据缺口清单');
     fireEvent.click(screen.getByRole('button', { name: '全部产品' }));
     expect(onNavigatePath).toHaveBeenLastCalledWith('/rd/biz/products');

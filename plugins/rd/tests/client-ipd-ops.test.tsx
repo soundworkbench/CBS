@@ -502,7 +502,7 @@ describe('TimesheetView', () => {
       </DomainPage>,
     ));
     expect(container.querySelectorAll('h1, .ops-topbar-title')).toHaveLength(1);
-    expect(container.querySelector('h1')?.textContent).toBe('工时');
+    expect(container.querySelector('h1')?.textContent).toBe('研发工时');
     expect(container.textContent).toContain('工时快捷填报');
     expect(container.textContent).not.toContain('轻量研发日工时填报');
     expect(Boolean(container.querySelector('#btnMobileNav'))).toBe(!inset);

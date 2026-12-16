@@ -317,7 +317,7 @@ export function RisksView({
   return (
     <section className="rd-ipd-page" data-ipd-view="risks">
       <WorkbenchPageHeader
-        title="风险"
+        title="项目风险"
         actions={!readOnly && (
           <Button className="cs-btn--primary" data-action="new-risk" onClick={openCreate}>
             <Plus size={14} aria-hidden />
