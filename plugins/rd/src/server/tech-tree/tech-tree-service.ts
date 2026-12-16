@@ -74,7 +74,7 @@ const TechTreePlatformMutationSchema = z.object({
 const TechTreeUpsertSchema = z.discriminatedUnion('node_kind', [
   TechTreeNodeMutationSchema.extend({ node_kind: z.literal('domain') }),
   TechTreeNodeMutationSchema.extend({ node_kind: z.literal('technology') }),
-  TechTreeNodeMutationSchema.extend({ node_kind: z.literal('subtechnology') }),
+  TechTreeNodeMutationSchema.extend({ node_kind: z.literal('subtechnology'), parent_code: CodeSchema }),
   TechTreePlatformMutationSchema,
 ]);
 
@@ -125,6 +125,7 @@ const PlanningTechTreeImportSchema = z.object({
     .default([]),
 });
 
+type PlanningSource = 'explicit_payload' | 'planning_assets' | 'seed_file';
 type PlanningTechTreePayload = z.infer<typeof PlanningTechTreeImportSchema>;
 
 function parseNumericActorId(userId: string): number | null {
@@ -169,13 +170,14 @@ async function safeFindAllRows(db: Database, collectionName: string): Promise<Re
   }
 }
 
-async function readPlanningTechTreeAsset(db: Database): Promise<PlanningTechTreePayload | null> {
+async function readPlanningTechTreeAsset(db: Database, tx?: unknown): Promise<PlanningTechTreePayload | null> {
   if (!isPostgresDb(db) || !db.sequelize || typeof db.sequelize.query !== 'function') {
     return null;
   }
   try {
     const raw = await db.sequelize.query(
       `SELECT "projection" FROM "planning"."plan_assets" WHERE "kind" = 'compatibility' AND "legacy_key" = 'tech-tree' LIMIT 1`,
+      txOpts(tx),
     );
     const rows = extractSqlRows(raw);
     const proj = rows[0]?.projection;
@@ -185,7 +187,8 @@ async function readPlanningTechTreeAsset(db: Database): Promise<PlanningTechTree
     return parsed.success && (parsed.data.domains.length > 0 || parsed.data.platforms.length > 0)
       ? parsed.data
       : null;
-  } catch {
+  } catch (err) {
+    if (tx) throw err;
     return null;
   }
 }
@@ -671,6 +674,31 @@ export async function getTechTree(
   };
 }
 
+async function runTechTreeWrite<T>(
+  db: Database,
+  actor: ProductWorkbenchActor,
+  write: (tx: unknown) => Promise<T>,
+): Promise<T> {
+  return runInTx(db, async (tx) => {
+    const nodes = requireModel(db, 'rd_tech_tree_nodes');
+    const hasNodes = async () => Boolean(await nodes.findOne({ attributes: ['id'], ...txOpts(tx) }));
+    if (isPostgresDb(db) && !(await hasNodes())) {
+      // Serialize first writers, then recheck after any concurrent import commits.
+      // Probing the optional planning table avoids aborting a standalone RD transaction.
+      const probe = await db.sequelize.query(
+        `SELECT pg_advisory_xact_lock(hashtext('rd_tech_tree_nodes')),
+                to_regclass('planning.plan_assets') IS NULL AS missing`,
+        txOpts(tx),
+      );
+      if (!extractSqlRows(probe)[0]?.missing && !(await hasNodes())) {
+        const baseline = await readPlanningTechTreeAsset(db, tx);
+        if (baseline) await importPlanningTree(db, tx, baseline, actor, 'planning_assets');
+      }
+    }
+    return write(tx);
+  });
+}
+
 export async function upsertTechTreeNode(
   db: Database,
   rawInput: unknown,
@@ -694,7 +722,7 @@ export async function upsertTechTreeNode(
     const platModel = requireModel(db, 'rd_tech_tree_platforms');
     const linkModel = requireModel(db, 'rd_tech_tree_links');
     try {
-      return await runInTx(db, async (tx) => {
+      return await runTechTreeWrite(db, actor, async (tx) => {
         const existingRow = input.id
           ? await platModel.findOne({ where: { id: input.id }, ...txOpts(tx) })
           : await platModel.findOne({ where: { platform_code: input.platform_code }, ...txOpts(tx) });
@@ -810,24 +838,28 @@ export async function upsertTechTreeNode(
 
   // domain | technology | subtechnology
   const nodeModel = requireModel(db, 'rd_tech_tree_nodes');
-  const domainCode =
-    input.node_kind === 'domain'
-      ? input.node_code
-      : (input.domain_code ?? input.parent_code ?? '');
-  const parentCode =
-    input.node_kind === 'domain'
-      ? null
-      : (input.parent_code ?? (input.node_kind === 'technology' ? domainCode : null));
-
-  if (!domainCode) {
-    throw new ProductWorkbenchError('INVALID_INPUT', 400, '非领域节点必须指定所属 domain_code');
-  }
-  if (input.node_kind === 'subtechnology' && !parentCode) {
-    throw new ProductWorkbenchError('INVALID_INPUT', 400, '子技术节点必须指定父技术编码 parent_code');
-  }
-
   try {
-    return await runInTx(db, async (tx) => {
+    return await runTechTreeWrite(db, actor, async (tx) => {
+      let domainCode = input.node_kind === 'domain' ? input.node_code : input.domain_code ?? input.parent_code;
+      if (input.node_kind === 'subtechnology') {
+        const parent = toPlainRow(await nodeModel.findOne({
+          where: { node_code: input.parent_code, node_kind: 'technology', archived_at: null },
+          ...txOpts(tx),
+        }));
+        if (
+          !parent.domain_code ||
+          parent.node_code === input.node_code ||
+          (input.id && Number(parent.id) === input.id) ||
+          (input.domain_code && input.domain_code !== parent.domain_code)
+        ) {
+          throw new ProductWorkbenchError('INVALID_INPUT', 400, '子技术的 parent_code 必须是所属领域下的有效核心技术编码');
+        }
+        domainCode = parent.domain_code;
+      }
+      if (!domainCode) {
+        throw new ProductWorkbenchError('INVALID_INPUT', 400, '非领域节点必须指定所属 domain_code');
+      }
+      const parentCode = input.node_kind === 'domain' ? null : input.parent_code ?? domainCode;
       const existingRow = input.id
         ? await nodeModel.findOne({ where: { id: input.id }, ...txOpts(tx) })
         : await nodeModel.findOne({ where: { node_code: input.node_code }, ...txOpts(tx) });
@@ -962,7 +994,7 @@ export async function linkTechTreeCbb(
   const platModel = requireModel(db, 'rd_tech_tree_platforms');
   const actorNumericId = parseNumericActorId(actor.userId);
 
-  return runInTx(db, async (tx) => {
+  return runTechTreeWrite(db, actor, async (tx) => {
     // Verify source exists in tech tree nodes or platforms
     const srcNode = await nodeModel.findOne({ where: { node_code: input.source_code }, ...txOpts(tx) });
     const srcPlat = !srcNode
@@ -1087,7 +1119,7 @@ export async function syncTechTreeFromPlanning(
   const overwriteManaged = obj.overwriteManaged === true;
 
   let payload: PlanningTechTreePayload | null = null;
-  let importedFrom: 'explicit_payload' | 'planning_assets' | 'seed_file' = 'planning_assets';
+  let importedFrom: PlanningSource = 'planning_assets';
 
   if (obj.payload !== undefined) {
     const checked = PlanningTechTreeImportSchema.safeParse(obj.payload);
@@ -1117,59 +1149,134 @@ export async function syncTechTreeFromPlanning(
     );
   }
 
+  return runInTx(db, (tx) => importPlanningTree(db, tx, payload, actor, importedFrom, overwriteManaged));
+}
+
+async function importPlanningTree(
+  db: Database,
+  tx: unknown,
+  payload: PlanningTechTreePayload,
+  actor: ProductWorkbenchActor,
+  importedFrom: PlanningSource,
+  overwriteManaged = false,
+) {
   const nodeModel = requireModel(db, 'rd_tech_tree_nodes');
   const platModel = requireModel(db, 'rd_tech_tree_platforms');
   const linkModel = requireModel(db, 'rd_tech_tree_links');
   const actorNumericId = parseNumericActorId(actor.userId);
 
-  return runInTx(db, async (tx) => {
-    const now = new Date();
-    let nodesCreated = 0;
-    let nodesUpdated = 0;
-    let platformsCreated = 0;
-    let linksCreated = 0;
+  const now = new Date();
+  let nodesCreated = 0;
+  let nodesUpdated = 0;
+  let platformsCreated = 0;
+  let linksCreated = 0;
 
-    const techNameToCode = new Map<string, string | null>();
+  const techNameToCode = new Map<string, string | null>();
 
-    const upsertNode = async (spec: {
-      node_code: string;
-      node_kind: TechTreeNodeKind;
-      parent_code: string | null;
-      domain_code: string;
-      display_name: string;
-      statuses_json: TechTreeStatus[];
-      sort_order: number;
-    }) => {
-      const existingRow = await nodeModel.findOne({ where: { node_code: spec.node_code }, ...txOpts(tx) });
-      if (existingRow) {
-        const existing = toPlainRow(existingRow);
-        if (existing.source_origin === 'rd_ssot' && !overwriteManaged) {
-          return;
-        }
-        await nodeModel.update(
-          {
-            parent_code: spec.parent_code,
-            domain_code: spec.domain_code,
-            display_name: spec.display_name,
-            statuses_json: spec.statuses_json,
-            sort_order: spec.sort_order,
-            archived_at: null,
-            lock_version: Number(existing.lock_version ?? 1) + 1,
-            updated_by_user_id: actorNumericId,
-            updated_at: now,
-          },
-          { where: { id: existing.id }, ...txOpts(tx) },
-        );
-        nodesUpdated += 1;
+  const upsertNode = async (spec: {
+    node_code: string;
+    node_kind: TechTreeNodeKind;
+    parent_code: string | null;
+    domain_code: string;
+    display_name: string;
+    statuses_json: TechTreeStatus[];
+    sort_order: number;
+  }) => {
+    const existingRow = await nodeModel.findOne({ where: { node_code: spec.node_code }, ...txOpts(tx) });
+    if (existingRow) {
+      const existing = toPlainRow(existingRow);
+      if (existing.source_origin === 'rd_ssot' && !overwriteManaged) {
         return;
       }
-
-      await nodeModel.create(
+      await nodeModel.update(
         {
-          ...spec,
-          trl_tech_code: null,
-          owner_role: '研发架构师',
-          summary: '',
+          parent_code: spec.parent_code,
+          domain_code: spec.domain_code,
+          display_name: spec.display_name,
+          statuses_json: spec.statuses_json,
+          sort_order: spec.sort_order,
+          archived_at: null,
+          lock_version: Number(existing.lock_version ?? 1) + 1,
+          updated_by_user_id: actorNumericId,
+          updated_at: now,
+        },
+        { where: { id: existing.id }, ...txOpts(tx) },
+      );
+      nodesUpdated += 1;
+      return;
+    }
+
+    await nodeModel.create(
+      {
+        ...spec,
+        trl_tech_code: null,
+        owner_role: '研发架构师',
+        summary: '',
+        source_origin: 'planning_import',
+        archived_at: null,
+        lock_version: 1,
+        updated_by_user_id: actorNumericId,
+        created_at: now,
+        updated_at: now,
+      },
+      txOpts(tx),
+    );
+    nodesCreated += 1;
+  };
+
+  for (let dIdx = 0; dIdx < payload.domains.length; dIdx++) {
+    const d = payload.domains[dIdx]!;
+    await upsertNode({
+      node_code: d.id,
+      node_kind: 'domain',
+      parent_code: null,
+      domain_code: d.id,
+      display_name: d.name,
+      statuses_json: [],
+      sort_order: dIdx + 1,
+    });
+
+    for (let tIdx = 0; tIdx < d.technologies.length; tIdx++) {
+      const t = d.technologies[tIdx]!;
+      techNameToCode.set(t.name, techNameToCode.has(t.name) ? null : t.id);
+      techNameToCode.set(t.id, t.id);
+
+      await upsertNode({
+        node_code: t.id,
+        node_kind: 'technology',
+        parent_code: d.id,
+        domain_code: d.id,
+        display_name: t.name,
+        statuses_json: normalizeStatuses(t.statuses ?? []),
+        sort_order: tIdx + 1,
+      });
+
+      for (let sIdx = 0; sIdx < (t.subtechnologies ?? []).length; sIdx++) {
+        const s = t.subtechnologies![sIdx]!;
+        await upsertNode({
+          node_code: s.id,
+          node_kind: 'subtechnology',
+          parent_code: t.id,
+          domain_code: d.id,
+          display_name: s.name,
+          statuses_json: [],
+          sort_order: sIdx + 1,
+        });
+      }
+    }
+  }
+
+  for (let pIdx = 0; pIdx < payload.platforms.length; pIdx++) {
+    const pl = payload.platforms[pIdx]!;
+    const existingPlat = await platModel.findOne({ where: { platform_code: pl.id }, ...txOpts(tx) });
+    if (!existingPlat) {
+      await platModel.create(
+        {
+          platform_code: pl.id,
+          display_name: pl.name,
+          technical_scope: pl.scope ?? '',
+          owner_role: '系统架构师',
+          sort_order: pIdx + 1,
           source_origin: 'planning_import',
           archived_at: null,
           lock_version: 1,
@@ -1179,117 +1286,51 @@ export async function syncTechTreeFromPlanning(
         },
         txOpts(tx),
       );
-      nodesCreated += 1;
-    };
-
-    for (let dIdx = 0; dIdx < payload.domains.length; dIdx++) {
-      const d = payload.domains[dIdx]!;
-      await upsertNode({
-        node_code: d.id,
-        node_kind: 'domain',
-        parent_code: null,
-        domain_code: d.id,
-        display_name: d.name,
-        statuses_json: [],
-        sort_order: dIdx + 1,
-      });
-
-      for (let tIdx = 0; tIdx < d.technologies.length; tIdx++) {
-        const t = d.technologies[tIdx]!;
-        techNameToCode.set(t.name, techNameToCode.has(t.name) ? null : t.id);
-        techNameToCode.set(t.id, t.id);
-
-        await upsertNode({
-          node_code: t.id,
-          node_kind: 'technology',
-          parent_code: d.id,
-          domain_code: d.id,
-          display_name: t.name,
-          statuses_json: normalizeStatuses(t.statuses ?? []),
-          sort_order: tIdx + 1,
-        });
-
-        for (let sIdx = 0; sIdx < (t.subtechnologies ?? []).length; sIdx++) {
-          const s = t.subtechnologies![sIdx]!;
-          await upsertNode({
-            node_code: s.id,
-            node_kind: 'subtechnology',
-            parent_code: t.id,
-            domain_code: d.id,
-            display_name: s.name,
-            statuses_json: [],
-            sort_order: sIdx + 1,
-          });
-        }
-      }
+      platformsCreated += 1;
     }
 
-    for (let pIdx = 0; pIdx < payload.platforms.length; pIdx++) {
-      const pl = payload.platforms[pIdx]!;
-      const existingPlat = await platModel.findOne({ where: { platform_code: pl.id }, ...txOpts(tx) });
-      if (!existingPlat) {
-        await platModel.create(
+    for (const techRef of pl.technologies) {
+      const resolvedTechCode = techNameToCode.get(techRef);
+      if (!resolvedTechCode) continue;
+      const existingLink = await linkModel.findOne({
+        where: {
+          link_type: 'platform_tech',
+          source_code: pl.id,
+          target_code: resolvedTechCode,
+        },
+        ...txOpts(tx),
+      });
+      if (!existingLink) {
+        await linkModel.create(
           {
-            platform_code: pl.id,
-            display_name: pl.name,
-            technical_scope: pl.scope ?? '',
-            owner_role: '系统架构师',
-            sort_order: pIdx + 1,
-            source_origin: 'planning_import',
-            archived_at: null,
-            lock_version: 1,
-            updated_by_user_id: actorNumericId,
-            created_at: now,
-            updated_at: now,
-          },
-          txOpts(tx),
-        );
-        platformsCreated += 1;
-      }
-
-      for (const techRef of pl.technologies) {
-        const resolvedTechCode = techNameToCode.get(techRef);
-        if (!resolvedTechCode) continue;
-        const existingLink = await linkModel.findOne({
-          where: {
             link_type: 'platform_tech',
             source_code: pl.id,
             target_code: resolvedTechCode,
+            note: '',
+            created_by_user_id: actorNumericId,
+            created_at: now,
           },
-          ...txOpts(tx),
-        });
-        if (!existingLink) {
-          await linkModel.create(
-            {
-              link_type: 'platform_tech',
-              source_code: pl.id,
-              target_code: resolvedTechCode,
-              note: '',
-              created_by_user_id: actorNumericId,
-              created_at: now,
-            },
-            txOpts(tx),
-          );
-          linksCreated += 1;
-        }
+          txOpts(tx),
+        );
+        linksCreated += 1;
       }
     }
+  }
 
-    await recordTechTreeAudit(db, tx, {
-      entityType: 'sync',
-      entityCode: importedFrom,
-      actionType: 'import',
-      beforeJson: null,
-      afterJson: { nodesCreated, nodesUpdated, platformsCreated, linksCreated },
-      actor,
-    });
-
-    return {
-      importedFrom,
-      nodesCreated,
-      nodesUpdated,
-      platformsCreated,
-      linksCreated,
-    };
+  await recordTechTreeAudit(db, tx, {
+    entityType: 'sync',
+    entityCode: importedFrom,
+    actionType: 'import',
+    beforeJson: null,
+    afterJson: { nodesCreated, nodesUpdated, platformsCreated, linksCreated },
+    actor,
   });
+
+  return {
+    importedFrom,
+    nodesCreated,
+    nodesUpdated,
+    platformsCreated,
+    linksCreated,
+  };
 }

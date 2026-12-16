@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { chooseOption, inspectOptions } from './rd-select';
 import { clearSwrCache } from '../src/client/api/routeCache';
 import { AccessControlProvider } from '../src/client/access-control/AccessControlContext';
 import { computeWorkbenchCapabilities } from '../src/shared/access-control';
@@ -761,6 +762,41 @@ describe('SSOT Wave 1 Frontend: 5-Line 4-Level Product Tree, 3-Tier Images & Tec
     fireEvent.click(container.querySelector<HTMLButtonElement>('[data-tech-trl-badge="T-MEMS-ARRAY"]')!);
     await waitFor(() => {
       expect(container.querySelector('[data-eng-reuse-panel="tech_trl"]')).toBeTruthy();
+    });
+  });
+
+  it('requires a core technology in the selected domain when switching a top-level add to subtechnology', async () => {
+    const request = vi.fn(async ({ url }: { url: string; data?: unknown }) => ({
+      data: url === 'rdWorkbench:techTreeGet' ? TECH_TREE_4D_11T_7P : { ok: true },
+    }));
+    mockHost.client = { request };
+    const { container } = renderWithRole(
+      'rd_pmo',
+      <EngReuseView apiClient={mockHost.client as any} initialTab="tech_tree" />,
+    );
+    await waitFor(() => expect(container.querySelector('[data-tech-node="T-MEMS-ARRAY"]')).toBeTruthy());
+    fireEvent.click(screen.getByText('新增技术节点'));
+    const select = (name: string) => screen.getByRole('combobox', { name });
+    await chooseOption(select('技术节点层级'), 'subtechnology');
+    fireEvent.change(screen.getByLabelText('技术节点编码'), { target: { value: 'ST-NEW' } });
+    fireEvent.change(screen.getByLabelText('技术节点名称'), { target: { value: '新增校准技术' } });
+    const save = screen.getByRole('button', { name: '保存节点' });
+    const writes = () => request.mock.calls.filter(([req]) => req.url === 'rdWorkbench:techTreeNodeUpsert');
+    expect(select('所属核心技术').getAttribute('data-value')).toBe('');
+    fireEvent.click(save);
+    expect(writes()).toHaveLength(0);
+    await chooseOption(select('所属核心技术'), 'T-MEMS-ARRAY');
+    await chooseOption(select('所属技术领域'), 'DOM-DSP');
+    expect(select('所属核心技术').getAttribute('data-value')).toBe('');
+    fireEvent.click(save);
+    expect(writes()).toHaveLength(0);
+    const options = await inspectOptions(select('所属核心技术'));
+    expect(options.map((option) => option.value)).toEqual(['', 'T-BEAMFORM', 'T-PD-CLASSIFY', 'T-OCTAVE-RT']);
+    await chooseOption(select('所属核心技术'), 'T-BEAMFORM');
+    fireEvent.click(save);
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    expect(writes()[0][0].data).toMatchObject({
+      node_kind: 'subtechnology', node_code: 'ST-NEW', domain_code: 'DOM-DSP', parent_code: 'T-BEAMFORM',
     });
   });
 

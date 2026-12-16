@@ -74,7 +74,7 @@ type DrawerState =
       mode: 'node';
       nodeKind: TechTreeNodeKind;
       domainCode: string;
-      parentCode: string | null;
+      parentCode?: string;
       existing?: {
         nodeCode: string;
         displayName: string;
@@ -176,6 +176,7 @@ export const EngTechTreeTab: React.FC<EngTechTreeTabProps> = ({
   }, [loadTree]);
 
   const domains = useMemo(() => tree?.domains ?? [], [tree]);
+  const parentTechnologies = domains.find((d) => d.nodeCode === nodeDomainInput)?.technologies ?? [];
   const platforms = useMemo(() => tree?.platforms ?? [], [tree]);
 
   const domainFilterOptions = useMemo(
@@ -336,6 +337,11 @@ export const EngTechTreeTab: React.FC<EngTechTreeTabProps> = ({
       setDrawerError('节点编码、名称与所属技术领域均为必填项。');
       return;
     }
+    if (nodeKindInput === 'subtechnology' &&
+        !parentTechnologies.some((tech) => tech.nodeCode === nodeParentInput)) {
+      setDrawerError('请选择所属技术领域下的核心技术。');
+      return;
+    }
     setDrawerBusy(true);
     setDrawerError(null);
     try {
@@ -343,7 +349,7 @@ export const EngTechTreeTab: React.FC<EngTechTreeTabProps> = ({
         node_code: code,
         node_kind: nodeKindInput,
         domain_code: domainCode,
-        parent_code: nodeKindInput === 'domain' ? null : nodeParentInput.trim() || domainCode,
+        parent_code: nodeKindInput === 'domain' ? null : nodeKindInput === 'technology' ? domainCode : nodeParentInput,
         display_name: name,
         statuses: nodeStatusesInput,
         trl_tech_code: nodeKindInput === 'technology' ? nodeTrlCodeInput.trim() || null : null,
@@ -613,7 +619,6 @@ export const EngTechTreeTab: React.FC<EngTechTreeTabProps> = ({
                         mode: 'node',
                         nodeKind: domains.length > 0 ? 'technology' : 'domain',
                         domainCode: domains[0]?.nodeCode ?? '',
-                        parentCode: domains[0]?.nodeCode ?? null,
                       })
                     }
                   >
@@ -693,7 +698,6 @@ export const EngTechTreeTab: React.FC<EngTechTreeTabProps> = ({
                                   mode: 'node',
                                   nodeKind: 'technology',
                                   domainCode: domain.nodeCode,
-                                  parentCode: domain.nodeCode,
                                 })
                               }
                             >
@@ -709,7 +713,6 @@ export const EngTechTreeTab: React.FC<EngTechTreeTabProps> = ({
                                   mode: 'node',
                                   nodeKind: 'domain',
                                   domainCode: domain.nodeCode,
-                                  parentCode: null,
                                   existing: {
                                     nodeCode: domain.nodeCode,
                                     displayName: domain.displayName,
@@ -826,7 +829,6 @@ export const EngTechTreeTab: React.FC<EngTechTreeTabProps> = ({
                                           mode: 'node',
                                           nodeKind: 'technology',
                                           domainCode: domain.nodeCode,
-                                          parentCode: domain.nodeCode,
                                           existing: {
                                             nodeCode: tech.nodeCode,
                                             displayName: tech.displayName,
@@ -1042,7 +1044,10 @@ export const EngTechTreeTab: React.FC<EngTechTreeTabProps> = ({
                     aria-label="技术节点层级"
                     value={nodeKindInput}
                     disabled={Boolean(drawer.existing)}
-                    onValueChange={(next) => setNodeKindInput(next as TechTreeNodeKind)}
+                    onValueChange={(next) => {
+                      setNodeKindInput(next as TechTreeNodeKind);
+                      setNodeParentInput('');
+                    }}
                     options={[
                       { value: 'domain', label: '技术领域（Domain）' },
                       { value: 'technology', label: '核心技术（Technology）' },
@@ -1059,13 +1064,32 @@ export const EngTechTreeTab: React.FC<EngTechTreeTabProps> = ({
                       value={nodeDomainInput}
                       onValueChange={(next) => {
                         setNodeDomainInput(next);
-                        if (nodeKindInput === 'technology') setNodeParentInput(next);
+                        setNodeParentInput('');
                       }}
                       options={[
                         { value: '', label: '请选择技术领域' },
                         ...domains.map((d) => ({
                           value: d.nodeCode,
                           label: `${d.displayName} (${d.nodeCode})`,
+                        })),
+                      ]}
+                    />
+                  </label>
+                )}
+
+                {nodeKindInput === 'subtechnology' && (
+                  <label className="rd-eng-field">
+                    <span className="rd-eng-field-label">所属核心技术 *</span>
+                    <RdSelect
+                      aria-label="所属核心技术"
+                      required
+                      value={nodeParentInput}
+                      onValueChange={setNodeParentInput}
+                      options={[
+                        { value: '', label: parentTechnologies.length ? '请选择核心技术' : '请先在该领域新增核心技术' },
+                        ...parentTechnologies.map((tech) => ({
+                          value: tech.nodeCode,
+                          label: `${tech.displayName} (${tech.nodeCode})`,
                         })),
                       ]}
                     />

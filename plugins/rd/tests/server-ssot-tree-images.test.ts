@@ -575,34 +575,121 @@ describe('Wave 1 SSOT Backend (#88): 5 Canonical Lines Cleansing & 4-Level Produ
 });
 
 describe('Wave 1 SSOT Backend (#88): Tech Tree SSOT + CBB Shelf & TRL 1–9 Linkage', () => {
+  async function seedPlanningAsset(pg: PGlite) {
+    await pg.exec(`
+      CREATE SCHEMA planning;
+      CREATE TABLE planning.plan_assets (
+        kind TEXT NOT NULL,
+        legacy_key TEXT NOT NULL,
+        projection JSONB
+      );
+      INSERT INTO planning.plan_assets (kind, legacy_key, projection)
+      VALUES (
+        'compatibility',
+        'tech-tree',
+        '{
+          "domains": [
+            {"id":"TD-ACOUSTICS","name":"声学","technologies":[{"id":"T-ARRAY","name":"麦克风阵列设计","statuses":["已成熟"],"subtechnologies":[{"id":"ST-MEMS-ARR","name":"高密度 MEMS 阵列"}]}]},
+            {"id":"TD-ALGORITHM","name":"算法","technologies":[{"id":"T-BF","name":"波束形成算法","statuses":["需迭代"],"subtechnologies":[]}]},
+            {"id":"TD-CHIP","name":"芯片","technologies":[{"id":"T-FPGA","name":"FPGA 实时信号处理","statuses":["已成熟"],"subtechnologies":[]}]},
+            {"id":"TD-OTHER","name":"其他","technologies":[{"id":"T-EX","name":"本质安全防爆结构","statuses":["规划方向"],"subtechnologies":[]}]}
+          ],
+          "platforms": [
+            {"id":"TP-CORE-1","name":"声学成像技术平台","scope":"工业声像核心引擎","technologies":["麦克风阵列设计","波束形成算法"]}
+          ]
+        }'::jsonb
+      );
+    `);
+  }
+
+  it('materializes the full planning tree before a first node or CBB write in the same transaction', async () => {
+    const pg = new PGlite();
+    try {
+      await seedPlanningAsset(pg);
+      for (const firstWrite of ['node', 'link']) {
+        const db = createTestDb(pg);
+        db.seedRole('100', 'rd_pmo');
+        const actions = createTechTreeActions(db);
+        const read = async () => {
+          const ctx = makeCtx(db, '100');
+          await actions.techTreeGet(ctx, async () => {});
+          expect(ctx.status).toBe(200);
+          return ctx.body.data;
+        };
+        expect((await read()).source).toBe('planning_fallback');
+        const tx = { id: firstWrite };
+        db.sequelize.transaction = vi.fn((cb: (transaction: unknown) => Promise<unknown>) => cb(tx));
+        const creates = ['nodes', 'platforms', 'links', 'audits'].map((table) =>
+          vi.spyOn(db.getCollection('rd_tech_tree_' + table).model, 'create'),
+        );
+        const add = makeCtx(db, '100', {
+          node_kind: 'subtechnology', node_code: 'ST-NEW', display_name: '新增校准技术',
+          domain_code: 'TD-ACOUSTICS', parent_code: 'T-ARRAY',
+        });
+        const link = makeCtx(db, '100', { source_code: 'T-ARRAY', target_code: 'CBB-NEW' });
+        if (firstWrite === 'node') {
+          await actions.techTreeNodeUpsert(add, async () => {});
+          expect(add.status).toBe(200);
+        } else {
+          await actions.techTreeLinkCbb(link, async () => {});
+          expect(link.status).toBe(200);
+        }
+        expect(db.sequelize.transaction).toHaveBeenCalledTimes(1);
+        for (const create of creates) {
+          expect(create).toHaveBeenCalled();
+          for (const [, options] of create.mock.calls) expect(options).toEqual({ transaction: tx });
+        }
+        const tree = await read();
+        expect(tree.source).toBe('rd_ssot');
+        expect(tree.summary).toMatchObject({
+          domainCount: 4, technologyCount: 4, subtechnologyCount: firstWrite === 'node' ? 2 : 1, platformCount: 1,
+        });
+        expect(tree.platforms[0].technologyCodes.sort()).toEqual(['T-ARRAY', 'T-BF']);
+        const tech = tree.domains[0].technologies[0];
+        expect(tech.nodeCode).toBe('T-ARRAY');
+        expect(tech.subtechnologies).toContainEqual(expect.objectContaining({ nodeCode: 'ST-MEMS-ARR' }));
+        if (firstWrite === 'node') {
+          expect(tech.subtechnologies).toContainEqual(expect.objectContaining({ nodeCode: 'ST-NEW' }));
+          await actions.techTreeLinkCbb(link, async () => {});
+          expect(link.status).toBe(200);
+        } else {
+          expect(tech.linkedCbbs[0].sapCode).toBe('CBB-NEW');
+          await actions.techTreeNodeUpsert(add, async () => {});
+          expect(add.status).toBe(200);
+        }
+        expect(db.tables.get('rd_tech_tree_audits').map((row: any) => row.action_type)).toEqual(
+          firstWrite === 'node' ? ['import', 'create', 'link'] : ['import', 'link', 'create'],
+        );
+      }
+    } finally {
+      await pg.close();
+    }
+  });
+
+  it('rejects missing, unknown, domain, archived and out-of-domain subtechnology parents without writing', async () => {
+    const db = createTestDb();
+    db.seedRole('100', 'rd_pmo');
+    const actions = createTechTreeActions(db);
+    const nodes = db.getCollection('rd_tech_tree_nodes').model;
+    await nodes.create({ node_kind: 'domain', node_code: 'D1', domain_code: 'D1' });
+    await nodes.create({ node_kind: 'technology', node_code: 'T1', domain_code: 'D1', archived_at: new Date() });
+    await nodes.create({ node_kind: 'technology', node_code: 'T2', domain_code: 'D2' });
+    for (const parent_code of [undefined, null, 'UNKNOWN', 'D1', 'T1', 'T2']) {
+      const ctx = makeCtx(db, '100', {
+        node_kind: 'subtechnology', node_code: 'ST-NEW', display_name: '新增校准技术', domain_code: 'D1', parent_code,
+      });
+      await actions.techTreeNodeUpsert(ctx, async () => {});
+      expect(ctx.status).toBe(400);
+      expect(ctx.body.code).toBe('INVALID_INPUT');
+    }
+    expect(await nodes.findOne({ where: { node_code: 'ST-NEW' } })).toBeNull();
+    expect(await db.getCollection('rd_tech_tree_audits').model.findAll()).toEqual([]);
+  });
+
   it('syncs idempotently from Planning tech-tree asset, supports CRUD + CAS + RBAC, and links CBB Shelf & TRL 1–9', async () => {
     const pg = new PGlite();
     try {
-      await pg.exec(`
-        CREATE SCHEMA planning;
-        CREATE TABLE planning.plan_assets (
-          kind TEXT NOT NULL,
-          legacy_key TEXT NOT NULL,
-          projection JSONB
-        );
-        INSERT INTO planning.plan_assets (kind, legacy_key, projection)
-        VALUES (
-          'compatibility',
-          'tech-tree',
-          '{
-            "domains": [
-              {"id":"TD-ACOUSTICS","name":"声学","technologies":[{"id":"T-ARRAY","name":"麦克风阵列设计","statuses":["已成熟"],"subtechnologies":[{"id":"ST-MEMS-ARR","name":"高密度 MEMS 阵列"}]}]},
-              {"id":"TD-ALGORITHM","name":"算法","technologies":[{"id":"T-BF","name":"波束形成算法","statuses":["需迭代"],"subtechnologies":[]}]},
-              {"id":"TD-CHIP","name":"芯片","technologies":[{"id":"T-FPGA","name":"FPGA 实时信号处理","statuses":["已成熟"],"subtechnologies":[]}]},
-              {"id":"TD-OTHER","name":"其他","technologies":[{"id":"T-EX","name":"本质安全防爆结构","statuses":["规划方向"],"subtechnologies":[]}]}
-            ],
-            "platforms": [
-              {"id":"TP-CORE-1","name":"声学成像技术平台","scope":"工业声像核心引擎","technologies":["麦克风阵列设计","波束形成算法"]}
-            ]
-          }'::jsonb
-        );
-      `);
-
+      await seedPlanningAsset(pg);
       const db = createTestDb(pg);
       db.seedRole('100', 'rd_pmo');
       db.seedRole('200', 'rd_viewer');

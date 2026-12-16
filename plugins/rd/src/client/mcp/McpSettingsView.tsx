@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { APIClientLike } from '@nocobase/client';
+import { WorkbenchPage } from '@soundworkbench/workbench-kit';
 import {
   Alert,
   Button,
@@ -642,7 +643,7 @@ export function McpSettingsView({
   }, [teamKeys, teamAudits]);
 
   return (
-    <div
+    <WorkbenchPage
       className="rd-mcp-page"
       data-testid="rd-mcp-settings-view"
       data-mcp-settings-view="true"
@@ -1698,6 +1699,6 @@ export function McpSettingsView({
           </div>
         </Overlay>
       )}
-    </div>
+    </WorkbenchPage>
   );
 }
