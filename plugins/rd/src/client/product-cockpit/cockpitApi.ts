@@ -61,9 +61,12 @@ export interface BizOverviewNonFinancialSummary {
     ipdFunnel: Array<{ stage: string; count: number; delayedCount: number }>;
     hoursSummary: {
       total30d: number;
-      trend: Array<{ label: string; hours: number }>;
+      hasEnoughHistory?: boolean;
+      trend: Array<{ label: string; weekIndex?: number; hours: number }>;
     };
-    deliveryTrend: Array<{ label: string; completedGates: number; openIssues: number }>;
+    hasEnoughHistory?: boolean;
+    productTrend?: Array<{ label: string; weekIndex?: number; newProducts: number }>;
+    deliveryTrend: Array<{ label: string; weekIndex?: number; completedGates: number | null; openIssues: number | null }>;
     topReviews: Array<{
       id: string;
       title: string;

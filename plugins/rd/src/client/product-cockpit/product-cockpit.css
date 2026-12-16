@@ -9,13 +9,14 @@
 .ck-l1{grid-template-columns:repeat(4,minmax(0,1fr))}
 .ck-l2{grid-template-columns:minmax(0,7fr) minmax(0,5fr)}
 .ck-l3{grid-template-columns:repeat(2,minmax(0,1fr))}
+.ck-line-actuals{grid-column:1/-1;overflow-x:auto}
 .ck-l4{grid-template-columns:repeat(3,minmax(0,1fr))}
 .ck-card,.ck-kpi{border-radius:var(--radius-lg);border:1px solid var(--border);background:var(--card);box-shadow:var(--shadow-card);min-width:0;padding:16px;gap:12px}
 .ck-kpi{gap:10px;justify-content:space-between}
 .ck-h,.ck-v,.dg-l{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .ck-h,.dg-b{justify-content:space-between}
 .ck-kh{font-size:13px;font-weight:500;color:var(--muted-foreground)}
-.ck-v-row{display:flex;align-items:flex-end;justify-content:space-between;gap:10px;min-height:38px}
+.ck-v-row{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:10px;min-height:38px}
 .ck-n{font-size:24px;font-weight:600;letter-spacing:-.02em;font-variant-numeric:tabular-nums;line-height:1.15}
 .ck-m{font-size:12px;color:var(--muted-foreground);line-height:1.45}
 .ck-t{margin:0;font-size:15px;font-weight:600;line-height:1.35}

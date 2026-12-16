@@ -710,6 +710,102 @@ describe('Wave 1B Product Workbench: Lifecycle, Explicit N:M Links, 90d PLR, Non
     expect(gaps.body.data.items.find((i: any) => i.metric_key === 'sku_net_revenue').status).toBe('connected');
   });
 
+  it('never backfills historical weeks from current totals, including a single observed week', async () => {
+    const db = createInMemoryWorkbenchDb();
+    db.seedRole('eng', 'rd_member');
+    const now = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-12-16T12:00:00Z'));
+    try {
+      const read = async () => {
+        const ctx = makeCtx(db, 'eng');
+        await createProductWorkbenchActions(db).bizOverviewSummary(ctx, async () => {});
+        expect(ctx.status).toBe(200);
+        return ctx.body.data;
+      };
+      const seed = (table: string, values: object) => db.getCollection(table).model.create(values);
+      await seed('rd_projects', { work_item_id: 'a', status: 'open' });
+      const gate = { project_work_item_id: 'a', node_type: 'gate', status: 'finished' };
+      await seed('rd_workflow_nodes', gate);
+      await seed('rd_ipd_issues', { status: 'open', createdAt: 'invalid' });
+      await seed('rd_ipd_timesheets', { hours: 12, entry_date: '2026-12-17' });
+      const empty = await read();
+      expect(empty.deliveryHealth.milestones.completed).toBe(1);
+      expect(empty.qualityHealth.openIpdIssues).toBe(1);
+      expect(empty.cockpitVisuals).toMatchObject({
+        deliveryTrend: [], hasEnoughHistory: false, productTrend: [],
+        hoursSummary: { total30d: 0, trend: [], hasEnoughHistory: false },
+      });
+
+      await seed('rd_workflow_nodes', { ...gate, actual_end: '2026-12-14' });
+      await seed('rd_workflow_nodes', { ...gate, status: 'done', actual_end: '2026-12-15' });
+      await seed('rd_ipd_issues', { status: 'open', createdAt: new Date('2026-12-14T00:00:00Z') });
+      await seed('rd_ipd_issues', { status: 'closed', createdAt: '2026-12-09' });
+      await seed('rd_ipd_timesheets', { hours: 2.5, entry_date: '2026-12-15' });
+      await seed('rd_ipd_timesheets', { hours: 1, entry_date: '2026-12-14' });
+      await seed('rd_products', { product_code: 'X1', planning_line_code: 'EL', created_at: '2026-12-15' });
+      const single = (await read()).cockpitVisuals;
+      expect(single.hasEnoughHistory).toBe(false);
+      expect(single.deliveryTrend).toEqual([{ label: '12/14', weekIndex: 5, completedGates: 2, openIssues: 1 }]);
+      expect(single.productTrend).toEqual([{ label: '12/14', weekIndex: 5, newProducts: 1 }]);
+      expect(single.hoursSummary).toEqual({
+        total30d: 3.5, hasEnoughHistory: false, trend: [{ label: '12/14', weekIndex: 5, hours: 3.5 }],
+      });
+
+      await seed('rd_workflow_nodes', { ...gate, actual_end: '2026-12-06' });
+      await seed('rd_ipd_timesheets', { hours: 7, entry_date: '2026-12-02' });
+      const sparse = (await read()).cockpitVisuals;
+      expect(sparse.hasEnoughHistory).toBe(true);
+      expect(sparse.deliveryTrend).toEqual([
+        { label: '11/30', weekIndex: 3, completedGates: 1, openIssues: null }, ...single.deliveryTrend,
+      ]);
+      expect(sparse.hoursSummary.hasEnoughHistory).toBe(true);
+      expect(sparse.hoursSummary.trend).toEqual([{ label: '11/30', weekIndex: 3, hours: 7 }, ...single.hoursSummary.trend]);
+    } finally {
+      now.mockRestore();
+    }
+  });
+
+  it('maps five actual product lines from JSON sync records without mixing periods, budgets or roles', async () => {
+    const pg = new PGlite();
+    try {
+      await pg.exec(`
+        CREATE SCHEMA planning;
+        CREATE TABLE planning.base_sync_records (table_id TEXT, record_id TEXT, fields JSON);
+        INSERT INTO planning.base_sync_records VALUES
+          ('s','1','{"维度":"产品线","产品线":"电声产品线","年度":2026,"月份":1,"累计出货额":800}'),
+          ('s','2','{"维度":"产品线","产品线":"电声产品线","年度":2026,"月份":2,"累计出货额":1234,"预算":9}'),
+          ('s','3','{"维度":"产品线","产品线":"电声产品线","年度":2026,"月份":2,"累计毛利额":321}'),
+          ('s','4','{"维度":"产品线","规范名称":"声学成像产品线","营收":0}'),
+          ('s','5','{"维度":"产品线","产品线名称":"噪声监测产品线","net_revenue_k":336,"gross_margin_pct":13}'),
+          ('s','6','{"维度":"产品线","line_code":"legacy","业务单元":"数据采集产品线","实际营收":447}'),
+          ('s','7','{"维度":"产品线","名称":"传感器产品线","累计出货额（不含税）":558}'),
+          ('s','8','{"维度":"销售部","产品线":"声像产品线","年度":2027,"营收":999}'),
+          ('s','9','{"维度":"产品线","产品线":"电声产品线","年度":2027,"实际费用":22}');`);
+      const db = createInMemoryWorkbenchDb(pg);
+      db.seedRole('fin', 'admin');
+      db.seedRole('eng', 'rd_member');
+      const actions = createProductWorkbenchActions(db);
+      const admin = makeCtx(db, 'fin');
+      await actions.bizOverviewSummary(admin, async () => {});
+      expect(admin.status).toBe(200);
+      expect(admin.body.data.lineFinancials.map((r: any) => [r.lineCode, r.lineName, r.metrics])).toEqual([
+        ['L1', '电声产品线', { 累计出货额: 1234, 累计毛利额: 321 }],
+        ['L2', '声像产品线', { 营收: 0 }],
+        ['L3', '噪声产品线', { net_revenue_k: 336, gross_margin_pct: 13 }],
+        ['L4', '数采产品线', { 实际营收: 447 }],
+        ['L5', '传感产品线', { '累计出货额（不含税）': 558 }],
+      ]);
+      expect(admin.body.data.directProductRevenueK).toBeNull();
+      db.queryCalls.length = 0;
+      const eng = makeCtx(db, 'eng');
+      await actions.bizOverviewSummary(eng, async () => {});
+      expect(eng.body.data.financialsRestricted).toBe(true);
+      expect(JSON.stringify(eng.body.data)).not.toMatch(/lineFinancials|1234|Revenue|Margin|营收|毛利|出货额|预算|金额/);
+      expect(db.queryCalls.some((sql: string) => sql.includes('base_sync_records'))).toBe(false);
+    } finally {
+      await pg.close();
+    }
+  });
+
   it('reads only latest line actuals beyond the first 200 rows and never reads them for restricted roles', async () => {
     const pg = new PGlite();
     try {

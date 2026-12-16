@@ -158,6 +158,7 @@ const EXEC_CONNECTED_SUMMARY: BizOverviewSummaryResponse = {
       { stage: '验证', count: 1, delayedCount: 0 },
       { stage: '发布', count: 1, delayedCount: 0 },
     ],
+    productTrend: [{ label: '12/8', newProducts: 3 }, { label: '12/15', newProducts: 1 }],
     hoursSummary: {
       total30d: 860,
       trend: [
@@ -325,6 +326,66 @@ describe('Track 2B: product-cockpit (4-Layer BizOverviewView & DataGapPanel)', (
     expect(styleEl?.textContent).not.toContain('--cs-');
     expect(styleEl?.textContent).not.toContain('dashed');
     expect(styleEl?.textContent).not.toMatch(/#[0-9a-f]{3,8}\b/i);
+  });
+
+  it.each([0, 1])('shows honest empty states with %i historical weeks despite nonzero totals', (count) => {
+    const v = EXEC_CONNECTED_SUMMARY.cockpitVisuals!;
+    render(<BizOverviewView canViewBusinessFinancials initialGaps={[]} initialSummary={{
+      ...EXEC_CONNECTED_SUMMARY,
+      cockpitVisuals: {
+        ...v,
+        productTrend: v.productTrend!.slice(0, count),
+        deliveryTrend: v.deliveryTrend.slice(0, count),
+        hoursSummary: { ...v.hoursSummary, trend: v.hoursSummary.trend.slice(0, count) },
+      },
+    }} />);
+    const kpis = screen.getByTestId('ck-layer-1');
+    expect(kpis.querySelectorAll('svg.ck-spark')).toHaveLength(0);
+    expect(within(kpis).getAllByText('历史周数据积累中')).toHaveLength(4);
+    const chart = screen.getByTestId('ck-trend-card');
+    expect(chart.querySelector('svg.ck-chart-svg')).toBeNull();
+    expect(within(chart).getByText('历史周数据积累中')).toBeTruthy();
+    fireEvent.click(within(chart).getByRole('tab', { name: '工时投入趋势' }));
+    expect(chart.querySelector('svg.ck-chart-svg')).toBeNull();
+    expect(within(chart).getByText('历史周数据积累中')).toBeTruthy();
+  });
+
+  it('keeps missing weeks disconnected and never borrows another KPI history', () => {
+    render(<BizOverviewView canViewBusinessFinancials={false} initialGaps={[]} initialSummary={{
+      ...EXEC_CONNECTED_SUMMARY,
+      cockpitVisuals: {
+        ...EXEC_CONNECTED_SUMMARY.cockpitVisuals!,
+        deliveryTrend: [
+          { label: '11/30', weekIndex: 3, completedGates: 3, openIssues: null },
+          { label: '12/14', weekIndex: 5, completedGates: 1, openIssues: 4 },
+        ],
+      },
+    }} />);
+    const spark = screen.getByTestId('kpi-quarter-release').querySelector('svg.ck-spark')!;
+    expect(spark.querySelectorAll('circle')).toHaveLength(2);
+    expect(spark.querySelector('line')).toBeNull();
+    expect(screen.getByTestId('kpi-eng-quality').textContent).toContain('历史周数据积累中');
+    expect(screen.getByTestId('kpi-eng-delivery-rate').textContent).toContain('历史周数据积累中');
+    expect(screen.getByTestId('ck-trend-card').querySelectorAll('circle')).toHaveLength(2);
+  });
+
+  it('shows five line actuals without requiring SKU reviews and removes them on role change', () => {
+    const summary = {
+      ...EXEC_CONNECTED_SUMMARY,
+      lineFinancials: ['L1', 'L2', 'L3', 'L4', 'L5'].map((lineCode, i) => ({
+        lineCode, lineName: null, tableId: 's', recordId: lineCode, fiscalYear: '2026',
+        metrics: { 累计出货额: i ? 9876 + i : 0, gross_margin_pct: 12.5 },
+      })),
+    };
+    const { rerender } = render(<BizOverviewView canViewBusinessFinancials initialSummary={summary} initialGaps={[]} />);
+    const table = screen.getByRole('table', { name: '产品线级实绩表' });
+    expect(within(table).getAllByRole('row')).toHaveLength(6);
+    expect(within(table).getByText('0')).toBeTruthy();
+    expect(within(table).getByText('9,880')).toBeTruthy();
+    expect(table.textContent).toContain('毛利率');
+    expect(document.body.textContent).not.toContain('待接入');
+    rerender(<BizOverviewView canViewBusinessFinancials={false} initialSummary={summary} initialGaps={[]} />);
+    expect(document.body.textContent).not.toMatch(/9,880|出货额|毛利|产线有实绩/);
   });
 
   it('auto-switches Layer 1 Card 2 to 研发按期交付率 for engineers with ZERO financial leakage in DOM', async () => {

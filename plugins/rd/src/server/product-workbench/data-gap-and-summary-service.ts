@@ -2,6 +2,8 @@ import type { Database } from '@nocobase/database';
 import { z } from 'zod';
 import {
   getCanonicalLineMeta,
+  isExcludedPlanningUnit,
+  resolveCanonicalLineCode,
   type CanonicalProductLineCode,
 } from '../../shared/product-workbench/canonical-lines';
 import {
@@ -562,14 +564,18 @@ async function readActualReviews(db: Database) {
 
 function syncText(value: unknown): string | null {
   const first = Array.isArray(value) ? value[0] : value;
-  return toNullableString(typeof first === 'object' ? first?.text : first);
+  return toNullableString(typeof first === 'object' ? first?.text ?? first?.name ?? first?.value : first);
 }
 
-const ACTUAL_METRICS = [
-  '累计出货额', '累计出货额（不含税）', '累计毛利额', '累计实际费用', '实际费用',
-  '净营收千元', '实绩毛利率', 'net_revenue_k', 'gross_margin_pct', '实际营收', '净营收',
-  '实际毛利率', '毛利率', '产线费用', '费用期间起始日', '费用期间截止日', '金额（人民币）',
+const LINE_PERFORMANCE = [
+  '累计出货额', '累计出货额（不含税）', '累计出货额（元）', '累计出货额（万元）',
+  '营收', '累计营收', '营业收入', '实际营收', '净营收', '净营收千元', 'net_revenue_k', 'actual_net_revenue_k',
+  '累计毛利额', '毛利额', '实绩毛利率', '实际毛利率', '毛利率', 'gross_margin_pct', 'actual_gross_margin_pct',
 ];
+const ACTUAL_METRICS = [
+  ...LINE_PERFORMANCE, '累计实际费用', '实际费用', '产线费用', '费用期间起始日', '费用期间截止日', '金额（人民币）',
+];
+const hasPerformance = (metrics: Record<string, number | null>) => LINE_PERFORMANCE.some((k) => metrics[k] != null);
 
 // The generic ontology reader samples 200 unsorted rows. Read only actuals, across all periods,
 // and select the latest snapshot per line without summing cumulative months or budget targets.
@@ -578,10 +584,9 @@ async function readLineActuals(db: Database, resolveLine: (name: string) => Cano
   let rows: Record<string, any>[];
   try {
     rows = extractSqlRows(await db.sequelize.query(
-      `SELECT table_id, record_id, fields FROM planning.base_sync_records
-       WHERE fields ?| ARRAY['产品线', '业务单元', 'line_name', 'line_code']
-         AND fields ?| $1::text[]
-       ORDER BY table_id, record_id`,
+      `SELECT "table_id", "record_id", "fields"::jsonb AS fields FROM "planning"."base_sync_records"
+       WHERE jsonb_exists_any("fields"::jsonb, $1::text[])
+       ORDER BY "table_id", "record_id"`,
       { bind: [ACTUAL_METRICS] },
     ));
   } catch {
@@ -594,10 +599,17 @@ async function readLineActuals(db: Database, resolveLine: (name: string) => Cano
   }>();
   for (const row of rows) {
     const f = row.fields;
-    if (!f || (f.维度 && syncText(f.维度) !== '产品线') || (f.record_mode && f.record_mode !== 'actual')) continue;
-    const rawLineName = syncText(f.产品线 ?? f.业务单元 ?? f.line_name ?? f.line_code);
-    const lineCode = resolveLine(syncText(f.line_code) ?? rawLineName ?? '');
-    if (!rawLineName || !lineCode) continue;
+    if (!f || typeof f !== 'object' || (f.record_mode && syncText(f.record_mode) !== 'actual')) continue;
+    const dimension = syncText(f.维度);
+    if (dimension && dimension !== '产品线') continue;
+    const code = syncText(f.line_code ?? f.产品线编码);
+    const name = syncText(f.产品线) ?? syncText(f.产品线名称) ?? syncText(f.line_name)
+      ?? (dimension === '产品线' ? syncText(f.规范名称 ?? f.维度名称 ?? f.名称) : null)
+      ?? syncText(f.业务单元);
+    if (isExcludedPlanningUnit(code, name)) continue;
+    const lineCode = resolveCanonicalLineCode({ lineCode: code, lineName: name })
+      ?? resolveLine(code ?? '') ?? resolveLine(name ?? '');
+    if (!lineCode) continue;
     const lineName = getCanonicalLineMeta(lineCode).displayName;
     const fiscalYear = syncText(f.年度 ?? f.year)?.match(/^(\d{4})\s*年?$/)?.[1] ?? null;
     const period = Number(syncText(f.月份 ?? f.month ?? f[' 会计期间 '] ?? f.会计期间)?.replace(/月$/, ''));
@@ -622,15 +634,23 @@ async function readLineActuals(db: Database, resolveLine: (name: string) => Cano
     const previous = latest.get(lineCode);
     if (previous) {
       const previousPeriod = Number(previous.fiscalYear) * 100 + Number(previous.month);
-      if (previousPeriod > periodKey) continue;
-      if (previousPeriod === periodKey) {
-        // Never add an expense detail to its matching P&L total.
-        if (previous.metrics['金额（人民币）'] == null) continue;
+      // Expense-only rows must not displace a revenue snapshot. Never sum
+      // cumulative periods, or add details to their matching P&L total.
+      const priorPerformance = hasPerformance(previous.metrics);
+      const performance = hasPerformance(metrics);
+      if (priorPerformance && !performance) continue;
+      if (priorPerformance === performance && previousPeriod > periodKey) continue;
+      if (previousPeriod === periodKey && previous.metrics['金额（人民币）'] == null) {
+        if (expense != null) continue;
+        for (const [key, value] of Object.entries(metrics)) {
+          if (previous.metrics[key] == null && value != null) previous.metrics[key] = value;
+        }
+        continue;
       }
     }
     latest.set(lineCode, { lineCode, lineName, tableId: row.table_id, recordId: row.record_id, fiscalYear, month, metrics });
   }
-  return [...latest.values()];
+  return [...latest.values()].sort((a, b) => a.lineCode.localeCompare(b.lineCode));
 }
 
 export async function getBizOverviewSummary(db: Database, actor: ProductWorkbenchActor) {
@@ -650,12 +670,12 @@ export async function getBizOverviewSummary(db: Database, actor: ProductWorkbenc
     actualPlrs,
     leadAttrRows,
   ] = await Promise.all([
-    readSummaryRows(db, 'rd_products', ['id', 'product_code', 'lifecycle_kind', 'lifecycle_stage', 'planning_line_code']),
+    readSummaryRows(db, 'rd_products', ['id', 'created_at', 'product_code', 'lifecycle_kind', 'lifecycle_stage', 'planning_line_code']),
     readSummaryRows(db, 'rd_projects', ['id', 'work_item_id', 'name', 'is_test', 'status', 'stage', 'line_name', 'overdue_days', 'data_source']),
     readSummaryRows(db, 'rd_product_project_links', ['project_work_item_id', 'product_id']),
-    readSummaryRows(db, 'rd_ipd_issues', ['status']),
+    readSummaryRows(db, 'rd_ipd_issues', ['status', 'createdAt']),
     readSummaryRows(db, 'rd_rma_feedbacks', ['id']),
-    readSummaryRows(db, 'rd_workflow_nodes', ['project_work_item_id', 'node_type', 'status', 'delay_days', 'name', 'code', 'stage_label', 'owner_name']),
+    readSummaryRows(db, 'rd_workflow_nodes', ['project_work_item_id', 'node_type', 'status', 'actual_end', 'delay_days', 'name', 'code', 'stage_label', 'owner_name']),
     readAuthoritativePlanningOntology(db, { canViewBusinessFinancials: false }),
     safeFindAll(db, 'rd_ipd_timesheets'),
     safeFindAll(db, 'rd_insight_recommendations'),
@@ -736,41 +756,49 @@ export async function getBizOverviewSummary(db: Database, actor: ProductWorkbenc
   const cutoff30dMs = nowMs - 30 * 86_400_000;
   const hoursByLine = new Map<string, number>();
   let totalHours30d = 0;
-  const weekBuckets: Array<{ label: string; startMs: number; endMs: number; hours: number }> = [];
-  for (let i = 5; i >= 0; i -= 1) {
-    const endMs = nowMs - i * 7 * 86_400_000;
-    const startMs = endMs - 7 * 86_400_000;
-    const d = new Date(endMs);
-    weekBuckets.push({
-      label: `${d.getUTCMonth() + 1}/${d.getUTCDate()}`,
-      startMs,
-      endMs,
-      hours: 0,
-    });
+  // Monday-start UTC weeks. Missing observations stay null, even in a week
+  // where another series has data. A current total is never a historical point.
+  const dayMs = 86_400_000;
+  const weekMs = 7 * dayMs;
+  const monday = Math.floor(nowMs / dayMs) * dayMs - ((new Date(nowMs).getUTCDay() + 6) % 7) * dayMs;
+  const startMs = monday - 5 * weekMs;
+  const weekBuckets = Array.from({ length: 6 }, (_, weekIndex) => {
+    const d = new Date(startMs + weekIndex * weekMs);
+    return {
+      weekIndex, label: `${d.getUTCMonth() + 1}/${d.getUTCDate()}`,
+      hours: null as number | null,
+      completedGates: null as number | null,
+      openIssues: null as number | null,
+      newProducts: null as number | null,
+    };
+  });
+  function recordWeek(date: unknown, key: 'hours' | 'completedGates' | 'openIssues' | 'newProducts', value = 1) {
+    const ms = date instanceof Date ? date.getTime()
+      : typeof date === 'string' && /^\d{4}-\d{2}-\d{2}(?:[T ]|$)/.test(date) ? Date.parse(date) : NaN;
+    if (!Number.isFinite(ms) || ms > nowMs) return NaN;
+    const bucket = weekBuckets[Math.floor((ms - startMs) / weekMs)];
+    if (bucket) bucket[key] = (bucket[key] ?? 0) + value;
+    return ms;
+  }
+  for (const product of products) {
+    if (productLines.has(String(product.id))) recordWeek(product.created_at ?? product.createdAt, 'newProducts');
   }
   for (const ts of timesheets) {
     const hrs = toNullableNumber(ts.hours);
     if (hrs === null || hrs <= 0) continue;
-    const entryStr = toNullableString(ts.entry_date);
-    const entryMs = entryStr ? Date.parse(entryStr) : Number.NaN;
-    if (!Number.isFinite(entryMs)) continue;
+    const entryMs = recordWeek(ts.entry_date, 'hours', hrs);
     if (entryMs >= cutoff30dMs) {
       totalHours30d += hrs;
       const pid = toNullableString(ts.project_id);
       const line = (pid ? projectLineById.get(pid) : undefined) ?? resolveLine(ts.department);
       if (line) hoursByLine.set(line, (hoursByLine.get(line) ?? 0) + hrs);
     }
-    for (const wb of weekBuckets) {
-      if (entryMs > wb.startMs && entryMs <= wb.endMs) {
-        wb.hours += hrs;
-        break;
-      }
-    }
   }
 
   const gates = nodes.filter((n) => n.node_type === 'gate' && activeIds.has(String(n.project_work_item_id)));
+  const isFinished = (gate: Record<string, any>) => gate.status === 'finished' || gate.status === 'done';
   const topReviews = gates
-    .filter((g) => g.status !== 'finished')
+    .filter((g) => !isFinished(g))
     .sort((a, b) => Number(b.delay_days ?? 0) - Number(a.delay_days ?? 0))
     .slice(0, 5)
     .map((g, idx) => ({
@@ -825,15 +853,20 @@ export async function getBizOverviewSummary(db: Database, actor: ProductWorkbenc
     })),
   ].slice(0, 5);
 
-  const openIpdIssuesCount = issues.filter((i) =>
+  const openIssues = issues.filter((i) =>
     !['closed', 'resolved', 'cancelled', '已闭环', '已关闭'].includes(String(i.status ?? '').toLowerCase()),
-  ).length;
-  const finishedGatesCount = gates.filter((g) => g.status === 'finished').length;
-  const deliveryTrend = weekBuckets.map((wb, idx) => ({
-    label: wb.label,
-    completedGates: idx === weekBuckets.length - 1 ? finishedGatesCount : Math.max(0, Math.round((finishedGatesCount * (idx + 2)) / (weekBuckets.length + 1))),
-    openIssues: idx === weekBuckets.length - 1 ? openIpdIssuesCount : Math.max(0, Math.round((openIpdIssuesCount * (weekBuckets.length - idx + 1)) / (weekBuckets.length + 1))),
-  }));
+  );
+  const finishedGates = gates.filter(isFinished);
+  // The issue collection has no closure timestamp. Group today's outstanding
+  // issues by creation week, without claiming to know historical balances.
+  for (const issue of openIssues) recordWeek(issue.createdAt ?? issue.created_at, 'openIssues');
+  for (const gate of finishedGates) recordWeek(gate.actual_end, 'completedGates');
+  const deliveryTrend = weekBuckets.flatMap(({ label, weekIndex, completedGates, openIssues }) =>
+    completedGates === null && openIssues === null ? [] : [{ label, weekIndex, completedGates, openIssues }]);
+  const hoursTrend = weekBuckets.flatMap(({ label, weekIndex, hours }) =>
+    hours === null ? [] : [{ label, weekIndex, hours: Math.round(hours * 10) / 10 }]);
+  const productTrend = weekBuckets.flatMap(({ label, weekIndex, newProducts }) =>
+    newProducts === null ? [] : [{ label, weekIndex, newProducts }]);
 
   const nonFinancialSummary = {
     financialsRestricted: !canFin,
@@ -870,12 +903,12 @@ export async function getBizOverviewSummary(db: Database, actor: ProductWorkbenc
       overdueProjects: activeProjects.filter((p) => p.overdue_days > 0).length,
       milestones: {
         total: gates.length,
-        completed: finishedGatesCount,
-        overdue: gates.filter((g) => g.status !== 'finished' && g.delay_days > 0).length,
+        completed: finishedGates.length,
+        overdue: gates.filter((g) => !isFinished(g) && g.delay_days > 0).length,
       },
     },
     qualityHealth: {
-      openIpdIssues: openIpdIssuesCount,
+      openIpdIssues: openIssues.length,
       rmaFeedbacksCount: rmaRows.length,
     },
     cockpitVisuals: {
@@ -886,9 +919,13 @@ export async function getBizOverviewSummary(db: Database, actor: ProductWorkbenc
       })),
       hoursSummary: {
         total30d: Math.round(totalHours30d * 10) / 10,
-        trend: weekBuckets.map((wb) => ({ label: wb.label, hours: Math.round(wb.hours * 10) / 10 })),
+        trend: hoursTrend,
+        hasEnoughHistory: hoursTrend.length >= 2,
       },
+      productTrend,
       deliveryTrend,
+      hasEnoughHistory: deliveryTrend.filter((p) => p.completedGates !== null).length >= 2 ||
+        deliveryTrend.filter((p) => p.openIssues !== null).length >= 2,
       topReviews,
       topInsights,
       topRisks,

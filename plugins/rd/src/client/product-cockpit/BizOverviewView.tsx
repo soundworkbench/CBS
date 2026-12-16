@@ -4,6 +4,12 @@ import {
   Button,
   Skeleton,
   StatusPill,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
   WorkbenchPage,
   WorkbenchPageHeader,
 } from '@soundworkbench/workbench-kit/patterns';
@@ -25,6 +31,7 @@ import {
   fetchDataGapRegistry,
   type BizOverviewSummaryResponse,
   type DataGapRegistryListResponse,
+  type PlanningLineFinancialSnapshot,
   type ProductCatalogListResponse,
 } from './cockpitApi';
 import {
@@ -61,24 +68,47 @@ const fmtK = (v: number | null | undefined) =>
     ? `¥${v.toLocaleString('zh-CN', { maximumFractionDigits: 2 })} 千元`
     : null;
 
-function MiniSparkline({ points, stroke }: { points: readonly number[]; stroke: string }) {
-  const safe = points.length >= 2 ? points : [0, 0];
-  const min = Math.min(...safe);
-  const max = Math.max(...safe);
-  const span = max - min || 1;
-  const w = 88;
-  const h = 30;
-  const pad = 3;
-  const coords = safe.map((v, i) => {
-    const x = pad + (i / (safe.length - 1)) * (w - pad * 2);
-    const y = h - pad - ((v - min) / span) * (h - pad * 2);
-    return `${x.toFixed(1)},${y.toFixed(1)}`;
+type WeekPoint = { week: number; label: string; value: number };
+
+function weeklySeries<T extends { label: string; weekIndex?: number }>(
+  rows: readonly T[] | undefined, read: (row: T) => number | null,
+): WeekPoint[] {
+  const points = (rows ?? []).flatMap((row, index) => {
+    const value = read(row);
+    return value !== null && Number.isFinite(value) ? [{ week: row.weekIndex ?? index, label: row.label, value }] : [];
   });
-  const area = `${pad},${h - pad} ${coords.join(' ')} ${w - pad},${h - pad}`;
+  return points.length >= 2 ? points : [];
+}
+
+function TrendLine({ points, stroke, xAt, yAt }: {
+  points: WeekPoint[]; stroke: string; xAt: (week: number) => number; yAt: (value: number) => number;
+}) {
+  return <g stroke={stroke} fill={stroke}>
+    {points.map(({ week, value }, i) => {
+      const previous = points[i - 1];
+      return (
+        <g key={week}>
+          {previous && previous.week + 1 === week && (
+            <line x1={xAt(previous.week)} y1={yAt(previous.value)} x2={xAt(week)} y2={yAt(value)} strokeWidth={2} />
+          )}
+          <circle cx={xAt(week)} cy={yAt(value)} r={2} />
+        </g>
+      );
+    })}
+  </g>;
+}
+
+function MiniSparkline({ points, stroke, label }: { points: WeekPoint[]; stroke: string; label: string }) {
+  if (points.length < 2) return <span className="ck-m">历史周数据积累中</span>;
+  const values = points.map((p) => p.value);
+  const min = Math.min(...values);
+  const span = Math.max(...values) - min || 1;
+  const first = points[0].week;
+  const width = points[points.length - 1].week - first || 1;
   return (
-    <svg className="ck-spark" viewBox={`0 0 ${w} ${h}`} aria-hidden="true">
-      <polygon points={area} fill={stroke} opacity={0.12} />
-      <polyline points={coords.join(' ')} fill="none" stroke={stroke} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" />
+    <svg className="ck-spark" viewBox="0 0 88 30" role="img" aria-label={label}>
+      <title>{label}</title>
+      <TrendLine points={points} stroke={stroke} xAt={(w) => 3 + 82 * (w - first) / width} yAt={(v) => 27 - 24 * (v - min) / span} />
     </svg>
   );
 }
@@ -91,16 +121,12 @@ function DualTabTrendChart({
   onNavigatePath?: (path: string) => void;
 }) {
   const [tab, setTab] = useState<'delivery' | 'hours'>('delivery');
-  const deliveryTrend = summary.cockpitVisuals?.deliveryTrend ?? [];
-  const hoursTrend = summary.cockpitVisuals?.hoursSummary?.trend ?? [];
-
-  const points = tab === 'delivery'
-    ? (deliveryTrend.length
-      ? deliveryTrend
-      : [{ label: '本期', completedGates: summary.deliveryHealth.milestones?.completed ?? 0, openIssues: summary.qualityHealth.openIpdIssues }])
-    : (hoursTrend.length
-      ? hoursTrend
-      : [{ label: '近30天', hours: summary.cockpitVisuals?.hoursSummary?.total30d ?? 0 }]);
+  const visuals = summary.cockpitVisuals;
+  const gates = weeklySeries(visuals?.deliveryTrend, (p) => p.completedGates);
+  const issues = weeklySeries(visuals?.deliveryTrend, (p) => p.openIssues);
+  const hours = weeklySeries(visuals?.hoursSummary?.trend, (p) => p.hours);
+  const points = tab === 'delivery' ? [...gates, ...issues] : hours;
+  const weeks = new Map(points.map(({ week, label }) => [week, label]));
 
   const w = 520;
   const h = 190;
@@ -111,12 +137,10 @@ function DualTabTrendChart({
   const plotW = w - padL - padR;
   const plotH = h - padT - padB;
 
-  const maxVal = tab === 'delivery'
-    ? Math.max(1, ...points.map((p: any) => Math.max(Number(p.completedGates ?? 0), Number(p.openIssues ?? 0))))
-    : Math.max(1, ...points.map((p: any) => Number(p.hours ?? 0)));
-
-  const xAt = (idx: number) =>
-    points.length <= 1 ? padL + plotW / 2 : padL + (idx / (points.length - 1)) * plotW;
+  const maxVal = Math.max(1, ...points.map((p) => p.value));
+  const first = Math.min(...weeks.keys());
+  const span = Math.max(...weeks.keys()) - first || 1;
+  const xAt = (week: number) => padL + ((week - first) / span) * plotW;
   const yAt = (val: number) => padT + plotH - (val / maxVal) * plotH;
 
   return (
@@ -153,80 +177,57 @@ function DualTabTrendChart({
         )}
       </div>
 
-      <div className="ck-chart-wrap">
-        <svg className="ck-chart-svg" viewBox={`0 0 ${w} ${h}`} role="img" aria-label={tab === 'delivery' ? '交付与质量趋势图' : '工时投入趋势图'}>
-          {[0, 0.5, 1].map((ratio) => {
-            const y = padT + plotH * (1 - ratio);
-            const labelVal = Math.round(maxVal * ratio);
-            return (
-              <g key={ratio}>
-                <line x1={padL} y1={y} x2={w - padR} y2={y} stroke="var(--border)" strokeWidth={1} />
-                <text x={padL - 6} y={y + 4} textAnchor="end" fontSize={10} fill="var(--muted-foreground)">
-                  {labelVal}
-                </text>
-              </g>
-            );
-          })}
+      {weeks.size < 2 ? <div className="ck-empty-compact">历史周数据积累中</div> : (
+        <div className="ck-chart-wrap">
+          <svg className="ck-chart-svg" viewBox={`0 0 ${w} ${h}`} role="img" aria-label={tab === 'delivery' ? '交付与质量趋势图' : '工时投入趋势图'}>
+            {[0, 0.5, 1].map((ratio) => {
+              const y = padT + plotH * (1 - ratio);
+              const labelVal = Math.round(maxVal * ratio);
+              return (
+                <g key={ratio}>
+                  <line x1={padL} y1={y} x2={w - padR} y2={y} stroke="var(--border)" strokeWidth={1} />
+                  <text x={padL - 6} y={y + 4} textAnchor="end" fontSize={10} fill="var(--muted-foreground)">
+                    {labelVal}
+                  </text>
+                </g>
+              );
+            })}
 
-          {tab === 'delivery' ? (
-            <>
-              <polyline
-                fill="none"
-                stroke="var(--primary)"
-                strokeWidth={2.2}
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                points={points.map((p: any, i) => `${xAt(i)},${yAt(Number(p.completedGates ?? 0))}`).join(' ')}
-              />
-              <polyline
-                fill="none"
-                stroke="var(--destructive)"
-                strokeWidth={2}
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                points={points.map((p: any, i) => `${xAt(i)},${yAt(Number(p.openIssues ?? 0))}`).join(' ')}
-              />
-              {points.map((p: any, i) => (
-                <text key={p.label + i} x={xAt(i)} y={h - 6} textAnchor="middle" fontSize={11} fill="var(--muted-foreground)">
-                  {p.label}
-                </text>
-              ))}
-            </>
-          ) : (
-            <>
-              {points.map((p: any, i) => {
-                const barW = Math.min(36, Math.max(16, plotW / Math.max(points.length * 2, 1)));
-                const val = Number(p.hours ?? 0);
-                const x = xAt(i) - barW / 2;
-                const y = yAt(val);
-                const barH = Math.max(2, padT + plotH - y);
-                return (
-                  <g key={p.label + i}>
-                    <rect x={x} y={y} width={barW} height={barH} rx={4} fill="var(--primary)" opacity={0.88} />
-                    <text x={xAt(i)} y={Math.max(12, y - 5)} textAnchor="middle" fontSize={10} fill="var(--foreground)">
-                      {val > 0 ? `${val}h` : '0'}
-                    </text>
-                    <text x={xAt(i)} y={h - 6} textAnchor="middle" fontSize={11} fill="var(--muted-foreground)">
-                      {p.label}
-                    </text>
-                  </g>
-                );
-              })}
-            </>
-          )}
-        </svg>
+            {tab === 'delivery' ? (
+              <>
+                <TrendLine points={gates} stroke="var(--primary)" xAt={xAt} yAt={yAt} />
+                <TrendLine points={issues} stroke="var(--destructive)" xAt={xAt} yAt={yAt} />
+              </>
+            ) : hours.map(({ week, value }) => {
+              const y = yAt(value);
+              return (
+                <g key={week}>
+                  <rect x={xAt(week) - 15} y={y} width={30} height={padT + plotH - y} rx={4} fill="var(--primary)" opacity={0.88} />
+                  <text x={xAt(week)} y={Math.max(12, y - 5)} textAnchor="middle" fontSize={10} fill="var(--foreground)">
+                    {value}h
+                  </text>
+                </g>
+              );
+            })}
+            {[...weeks].map(([week, label]) => (
+              <text key={week} x={xAt(week)} y={h - 6} textAnchor="middle" fontSize={11} fill="var(--muted-foreground)">
+                {label}
+              </text>
+            ))}
+          </svg>
 
-        <div className="ck-legend">
-          {tab === 'delivery' ? (
-            <>
-              <span className="ck-leg-item"><span className="ck-leg-bar ck-leg-p" aria-hidden />已完成评审关口</span>
-              <span className="ck-leg-item"><span className="ck-leg-bar ck-leg-d" aria-hidden />待闭环质量问题</span>
-            </>
-          ) : (
-            <span className="ck-leg-item"><span className="ck-leg-bar ck-leg-p" aria-hidden />周度实记研发工时（小时）</span>
-          )}
+          <div className="ck-legend">
+            {tab === 'delivery' ? (
+              <>
+                <span className="ck-leg-item"><span className="ck-leg-bar ck-leg-p" aria-hidden />每周完成评审关口{!gates.length && ' · 历史周数据积累中'}</span>
+                <span className="ck-leg-item"><span className="ck-leg-bar ck-leg-d" aria-hidden />当前待闭环问题（按创建周）{!issues.length && ' · 历史周数据积累中'}</span>
+              </>
+            ) : (
+              <span className="ck-leg-item"><span className="ck-leg-bar ck-leg-p" aria-hidden />周度实记研发工时（小时）</span>
+            )}
+          </div>
         </div>
-      </div>
+      )}
     </section>
   );
 }
@@ -449,6 +450,44 @@ function HoursDonutAndRanking({
   );
 }
 
+const LINE_METRIC_LABELS: Record<string, string> = {
+  net_revenue_k: '净营收（千元）', actual_net_revenue_k: '实际净营收（千元）',
+  gross_margin_pct: '毛利率（%）', actual_gross_margin_pct: '实际毛利率（%）',
+};
+
+function LineActuals({ rows }: { rows: PlanningLineFinancialSnapshot[] }) {
+  const byCode = new Map(rows.map((row) => [row.lineCode, row]));
+  const columns = [...new Set(rows.flatMap((row) => Object.keys(row.metrics).filter((key) => !key.endsWith('日'))))];
+  return (
+    <section className="ck-card ck-line-actuals" aria-label="产品线实绩同步">
+      <h2 className="ck-t">产品线级实绩（规划底座只读同步）</h2>
+      <Table aria-label="产品线级实绩表">
+        <TableHeader>
+          <TableRow>
+            {['产品线', '期间', ...columns].map((key) => <TableHead scope="col" key={key}>{LINE_METRIC_LABELS[key] ?? key}</TableHead>)}
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {CANONICAL_LINES.map(({ lineCode, lineName }) => {
+            const row = byCode.get(lineCode);
+            return (
+              <TableRow key={lineCode}>
+                <TableCell>{lineName}产品线</TableCell>
+                <TableCell className="ck-num">{row?.fiscalYear ?? '—'}{row?.month ? `/${row.month}` : ''}</TableCell>
+                {columns.map((key) => (
+                  <TableCell key={key} className="ck-num">
+                    {row?.metrics[key]?.toLocaleString('zh-CN', { maximumFractionDigits: 2 }) ?? '—'}
+                  </TableCell>
+                ))}
+              </TableRow>
+            );
+          })}
+        </TableBody>
+      </Table>
+    </section>
+  );
+}
+
 export function BizOverviewView(props: BizOverviewViewProps) {
   const scope = useSwrScopeKey();
   const restricted = !props.canViewBusinessFinancials || props.initialSummary?.financialsRestricted ||
@@ -540,6 +579,11 @@ function Cockpit({
   const visuals = summary?.cockpitVisuals;
   const revText = canFin ? fmtK(summary?.portfolioNetRevenueK) : null;
 
+  const lineRows = useMemo(() => canFin ? (summary?.lineFinancials ?? []).filter((row) =>
+    CANONICAL_LINES.some((l) => l.lineCode === row.lineCode) &&
+    Object.entries(row.metrics).some(([key, value]) => !key.endsWith('日') && Number.isFinite(value))) : [],
+  [canFin, summary]);
+  const lineCount = lineRows.length;
   const kpiCards = useMemo(() => {
     if (!summary) return [];
     const lines = summary.lineSummaries;
@@ -556,10 +600,10 @@ function Cockpit({
     const linkPct = activeTotal > 0 ? Math.round(((d?.explicitlyLinkedProjects ?? 0) / activeTotal) * 100) : 0;
 
     const totalHours30d = visuals?.hoursSummary?.total30d ?? 0;
-    const hoursSpark = visuals?.hoursSummary?.trend?.map((t) => t.hours) ?? [0, totalHours30d];
-    const prodSpark = (lines?.length ? lines.map((l) => l.productCount) : [formalTotal, candTotal]);
-    const gateSpark = visuals?.deliveryTrend?.map((t) => t.completedGates) ?? [0, d?.milestones?.completed ?? 0];
-    const issueSpark = visuals?.deliveryTrend?.map((t) => t.openIssues) ?? [0, q?.openIpdIssues ?? 0];
+    const hoursSpark = weeklySeries(visuals?.hoursSummary?.trend, (t) => t.hours);
+    const prodSpark = weeklySeries(visuals?.productTrend, (t) => t.newProducts);
+    const gateSpark = weeklySeries(visuals?.deliveryTrend, (t) => t.completedGates);
+    const issueSpark = weeklySeries(visuals?.deliveryTrend, (t) => t.openIssues);
 
     const m = d?.milestones;
     const passPct = m && m.total > 0 ? Math.round((m.completed / m.total) * 100) : 0;
@@ -576,7 +620,7 @@ function Cockpit({
         </>
       ),
       caption: extraCount > 0 ? `5 线产品去重 · 含五线外 ${extraCount} 款` : `覆盖 5 大规范产品线 · 权威机型 ${summary.productPortfolio.authoritativeModelsCount} 款`,
-      spark: prodSpark,
+      spark: prodSpark, sparkLabel: '每周新增在管产品主档',
       stroke: 'var(--primary)',
     };
 
@@ -588,11 +632,11 @@ function Cockpit({
           value: (
             <>
               <span className="ck-n">{`${totalHours30d.toLocaleString('zh-CN')} h`}</span>
-              {revText ? pill('ok', revText) : pill('warn', 'ERP 财务待接入')}
+              {revText ? pill('ok', revText) : lineCount ? pill('ok', `${lineCount} 条产线有实绩`) : pill('warn', 'ERP 财务待接入')}
             </>
           ),
-          caption: revText ? '近 30 天实记研发工时 · 已接实绩净营收' : '近 30 天实记研发工时 · 财务核算待 ERP 接入',
-          spark: hoursSpark,
+          caption: revText ? '近 30 天实记研发工时 · 已接实绩净营收' : lineCount ? '近 30 天实记研发工时 · 详见产品线级实绩' : '近 30 天实记研发工时 · 财务数据待接入',
+          spark: hoursSpark, sparkLabel: '周度实记研发工时',
           stroke: 'var(--primary)',
         }
       : {
@@ -608,7 +652,7 @@ function Cockpit({
             pill('neutral', '暂无在研')
           ),
           caption: `延期项目 ${overdueProj} 个 · 显式绑定率 ${linkPct}%`,
-          spark: gateSpark,
+          spark: [], sparkLabel: '按期交付率',
           stroke: 'var(--chart-2)',
         };
 
@@ -623,7 +667,7 @@ function Cockpit({
         </>
       ),
       caption: `在研项目 ${activeTotal} 个 · 关口达成率 ${passPct}%`,
-      spark: gateSpark,
+      spark: gateSpark, sparkLabel: '每周完成评审关口',
       stroke: 'var(--chart-2)',
     };
 
@@ -638,12 +682,12 @@ function Cockpit({
         </>
       ),
       caption: `售后 RMA ${q?.rmaFeedbacksCount ?? 0} 条 · 临期认证 ${visuals?.expiringCertsCount ?? 0} 项`,
-      spark: issueSpark,
+      spark: issueSpark, sparkLabel: '当前待闭环问题（按创建周）',
       stroke: q?.openIpdIssues ? 'var(--destructive)' : 'var(--chart-2)',
     };
 
     return [card1, card2, card3, card4];
-  }, [summary, canFin, d, q, visuals, revText]);
+  }, [summary, canFin, d, q, visuals, revText, lineCount]);
 
   const topReviews = visuals?.topReviews ?? [];
   const topInsights = visuals?.topInsights ?? [];
@@ -691,7 +735,7 @@ function Cockpit({
                 </div>
                 <div className="ck-v-row">
                   <div className="ck-v">{c.value}</div>
-                  <MiniSparkline points={c.spark} stroke={c.stroke} />
+                  <MiniSparkline points={c.spark} stroke={c.stroke} label={c.sparkLabel} />
                 </div>
                 <div className="ck-m">{c.caption}</div>
               </article>
@@ -708,6 +752,7 @@ function Cockpit({
           <div className="ck-l3" data-testid="ck-layer-3">
             <ProductLinesLifecycleChart summary={summary} onNavigatePath={onNavigatePath} />
             <HoursDonutAndRanking summary={summary} onNavigatePath={onNavigatePath} />
+            {canFin && lineCount > 0 && <LineActuals rows={lineRows} />}
           </div>
 
           {/* Layer 4 (3 equal columns): 3 compact Top-5 action cards with 查看全部 links */}
