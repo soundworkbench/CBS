@@ -544,7 +544,7 @@ describe('SSOT Wave 1 Frontend: 5-Line 4-Level Product Tree, 3-Tier Images & Tec
       expect(container.querySelector('[data-products-view="cards"]')).toBeTruthy();
     });
 
-    // Card with image loads 4:3 card image; card without image collapses to compact placeholder (data-enabled="false")
+    // Missing and failed images keep the same 4:3 frame as a loaded image.
     const imgCardBox = container.querySelector(
       '[data-product-card-tile="EL-MIC-01"] [data-product-image-box="card"]',
     );
@@ -555,6 +555,15 @@ describe('SSOT Wave 1 Frontend: 5-Line 4-Level Product Tree, 3-Tier Images & Tec
     expect(emptyCardBox?.getAttribute('data-enabled')).toBe('false');
     expect(emptyCardBox?.querySelector('img')).toBeNull();
     expect(emptyCardBox?.querySelector('.rd-ph-img-placeholder')).toBeTruthy();
+    await waitFor(() => expect(imgCardBox?.querySelector('img')).toBeTruthy());
+    fireEvent.error(imgCardBox!.querySelector('img')!);
+    expect(imgCardBox?.getAttribute('data-enabled')).toBe('false');
+    expect(imgCardBox?.getAttribute('data-loaded')).toBe('false');
+    expect(imgCardBox?.querySelector('img')).toBeNull();
+    for (const frame of [imgCardBox, emptyCardBox]) {
+      expect(frame?.matches('.rd-ph-img[data-size="card"]')).toBe(true);
+      expect(frame?.querySelector('[aria-label="暂无产品图片"] svg')?.getAttribute('width')).toBe('24');
+    }
 
     // Authorized SSOT drawer allows creating a Family under L1
     fireEvent.click(container.querySelector<HTMLButtonElement>('[data-open-tree-ssot-drawer="true"]')!);
@@ -936,7 +945,10 @@ describe('SSOT Wave 1 Frontend: 5-Line 4-Level Product Tree, 3-Tier Images & Tec
     // 3-tier controlled product image geometry & object-fit: contain
     expect(productHubCss).toMatch(/\.rd-ph-img\[data-size="thumb"\]\s*\{[\s\S]*?width:\s*48px;[\s\S]*?height:\s*36px/);
     expect(productHubCss).toMatch(/\.rd-ph-img\[data-size="card"\]\s*\{[\s\S]*?aspect-ratio:\s*4\s*\/\s*3/);
-    expect(productHubCss).toMatch(/\.rd-ph-img\[data-size="card"\]\[data-enabled="false"\]\s*\{[\s\S]*?height:\s*52px/);
+    expect(productHubCss).not.toMatch(/\.rd-ph-img\[data-size="card"\]\[data-enabled="false"\]\s*\{[\s\S]*?height:\s*52px/);
+    expect(productHubCss).toMatch(/\.rd-ph-img\[data-size="card"\]\s*\{[^}]*min-height:\s*144px/);
+    expect(productHubCss).not.toMatch(/\.rd-ph-img\[data-size="card"\][^{]*\{[^}]*aspect-ratio:\s*auto/);
+    expect(productHubCss).toMatch(/\.rd-ph-img\[data-size="card"\] img\s*\{[^}]*object-fit:\s*contain/);
     expect(productHubCss).toMatch(/\.rd-ph-img\[data-size="detail"\]\s*\{[\s\S]*?height:\s*210px/);
     expect(productHubCss).toMatch(/object-fit:\s*contain/);
 

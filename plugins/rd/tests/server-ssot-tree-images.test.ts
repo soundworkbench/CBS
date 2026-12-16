@@ -414,7 +414,14 @@ describe('Wave 1 SSOT Backend (#88): 5 Canonical Lines Cleansing & 4-Level Produ
 
         -- Financial sync record (must be hidden from non-financial roles!)
         INSERT INTO planning.base_sync_records (table_id, record_id, fields)
-        VALUES ('tbl-fin', 'row-l1', '{"产品线":"电声产品线","年度":"2026","net_revenue_k":8800}');
+        VALUES
+          ('tbl-fin', 'row-l1', '{"产品线":"电声产品线","年度":"2026","net_revenue_k":8800}'),
+          ('tbl-fin', 'row-l3', '{"业务单元":"NO","net_revenue_k":300}'),
+          ('tbl-fin', 'sales', '{"产品线":"电声销售部","net_revenue_k":91}'),
+          ('tbl-fin', 'function', '{"业务单元":"职能管理","net_revenue_k":92}'),
+          ('tbl-fin', 'company', '{"line_name":"CO","net_revenue_k":93}'),
+          ('tbl-fin', 'unknown', '{"产品线":"其他部门","net_revenue_k":94}'),
+          ('tbl-fin', 'missing', '{"net_revenue_k":95}');
       `);
 
       const db = createTestDb(pg);
@@ -462,9 +469,63 @@ describe('Wave 1 SSOT Backend (#88): 5 Canonical Lines Cleansing & 4-Level Produ
       expect(adminBiz.status).toBe(200);
       expect(adminBiz.body.data.financialsRestricted).toBe(false);
       expect(adminBiz.body.data.lineFinancials[0].lineCode).toBe('L1');
+      expect(adminBiz.body.data.lineFinancials).toEqual([
+        expect.objectContaining({ recordId: 'row-l1', lineCode: 'L1', lineName: '电声产品线' }),
+        expect.objectContaining({ recordId: 'row-l3', lineCode: 'L3', lineName: '噪声产品线', metrics: { net_revenue_k: 300 } }),
+      ]);
     } finally {
       await pg.close();
     }
+  });
+
+  it('keeps an IM-owned exposure meter under NO in the tree, filtered catalog and details before and after governance', async () => {
+    const db = createTestDb();
+    db.seedRole('200', 'rd_viewer');
+    db.sequelize.getDialect = () => 'postgres';
+    db.sequelize.query = vi.fn(async (sql: string) => {
+      if (sql.includes('FROM "public"."ont_entities"')) {
+        return [[{
+          entity_type: 'product_model', entity_id: 'model-2730', canonical_code: 'SYN-2730',
+          display_name: '声暴露计', owner_line: 'IM', attrs_json: { family_code: 'IM.01' },
+        }], {}];
+      }
+      if (sql.includes('FROM "planning"."plan_catalog_versions"')) {
+        return [[{
+          line_id: 'IM', product_line: 'L3', ops: [],
+          baseline: {
+            families: [{ code: 'NO.01', name: '噪声测量' }],
+            products: [{ id: 'plan-2730', code: 'SYN-2730', name: '声暴露计', family: 'NO.01' }],
+          },
+        }], {}];
+      }
+      return [[], {}];
+    });
+    const actions = createProductWorkbenchActions(db);
+    const expected = {
+      product_code: 'SYN-2730', family_code: 'NO.01', planning_line_code: 'L3', parent_line_name: '噪声产品线',
+    };
+    for (const governed of [false, true]) {
+      if (governed) {
+        await db.getCollection('rd_products').model.create({
+          id: 73, product_code: 'SYN-2730', display_name: '声暴露计', planning_line_code: 'L2', family_code: 'IM.01',
+        });
+      }
+      const tree = makeCtx(db, '200');
+      await actions.productTreeList(tree, async () => {});
+      expect(tree.body.data.lines.find((line: any) => line.lineCode === 'L2').productCount).toBe(0);
+      const noise = tree.body.data.lines.find((line: any) => line.lineCode === 'L3');
+      expect(noise.families[0].directProducts).toMatchObject([expected]);
+      const catalog = makeCtx(db, '200', {}, { planning_line_code: 'NO' });
+      await actions.productCatalogList(catalog, async () => {});
+      expect(catalog.body.data.items).toMatchObject([expected]);
+      for (const query of [{ product_code: 'SYN-2730' }, { id: governed ? '73' : 'model-2730' }]) {
+        const detail = makeCtx(db, '200', {}, query);
+        await actions.productDetailGet(detail, async () => {});
+        expect(detail.status).toBe(200);
+        expect(detail.body.data.product).toMatchObject({ ...expected, id: governed ? 73 : null });
+      }
+    }
+    expect(db.sequelize.query.mock.calls.some(([sql]: [string]) => sql.includes('base_sync_records'))).toBe(false);
   });
 
   it('supports 4-level Product Tree CRUD with canonical 5-line enforcement, CAS lock, Zero-PII, and strict RBAC (viewer 403 / anon 401)', async () => {

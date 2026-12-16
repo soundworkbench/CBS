@@ -195,7 +195,7 @@ export const ProductThumbImage: React.FC<ProductThumbImageProps> = ({
     };
   }, [api, enabled, imageId, productCode, cacheBustKey]);
 
-  const iconSize = size === 'thumb' ? 14 : size === 'card' ? 18 : 24;
+  const iconSize = size === 'thumb' ? 14 : 24;
 
   return (
     <span

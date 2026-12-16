@@ -49,6 +49,7 @@ export interface AuthoritativeProductIdentity {
   lifecycleKind: ProductLifecycleKind;
   planningLineCode: CanonicalProductLineCode | null;
   planningLineName: string | null;
+  catalogLineCode?: CanonicalProductLineCode;
   familyCode: string | null;
   seriesKey: string | null;
   planningProductId: string | null;
@@ -65,8 +66,8 @@ export interface AuthoritativeProductIdentity {
 export interface PlanningLineFinancialSnapshot {
   tableId: string;
   recordId: string;
-  lineCode: CanonicalProductLineCode | null;
-  lineName: string | null;
+  lineCode: CanonicalProductLineCode;
+  lineName: string;
   fiscalYear: string | null;
   metrics: Record<string, number | null>;
 }
@@ -754,10 +755,11 @@ export async function readAuthoritativePlanningOntology(
         const existing = productByCode.get(item.code);
         if (existing) {
           // Catalog provides exact canonical L1..L5 line + family/series disambiguation over division-level ontology owner_line
+          existing.catalogLineCode = item.canonicalLineCode;
           existing.planningLineCode = item.canonicalLineCode;
           existing.planningLineName = getCanonicalLineMeta(item.canonicalLineCode).displayName;
-          existing.familyCode = existing.familyCode ?? item.familyCode;
-          existing.seriesKey = existing.seriesKey ?? item.seriesKey;
+          existing.familyCode = item.familyCode ?? existing.familyCode;
+          existing.seriesKey = item.seriesKey ?? existing.seriesKey;
           existing.planningProductId = existing.planningProductId ?? item.id;
           existing.primarySapCode = existing.primarySapCode ?? item.primarySapCode;
           existing.maturityCode = existing.maturityCode ?? item.maturityCode;
@@ -773,6 +775,7 @@ export async function readAuthoritativePlanningOntology(
             productCode: item.code,
             displayName: item.name,
             lifecycleKind: 'formal',
+            catalogLineCode: item.canonicalLineCode,
             planningLineCode: item.canonicalLineCode,
             planningLineName: getCanonicalLineMeta(item.canonicalLineCode).displayName,
             familyCode: item.familyCode,
@@ -854,19 +857,20 @@ export async function readAuthoritativePlanningOntology(
   if (options.canViewBusinessFinancials) {
     for (const row of syncRows ?? []) {
       const fields = parseJsonObject(row.fields);
+      const rawLineName = toNullableString(fields['产品线'] ?? fields['业务单元'] ?? fields.line_name);
+      const canonicalLine = resolveCanonicalLineCode({ lineName: rawLineName });
+      if (!canonicalLine) continue;
       const metrics: Record<string, number | null> = {};
       for (const [k, v] of Object.entries(fields)) {
         if (typeof v === 'number' && Number.isFinite(v)) {
           metrics[k] = v;
         }
       }
-      const rawLineName = toNullableString(fields['产品线'] ?? fields['业务单元'] ?? fields.line_name);
-      const canonicalLine = resolveCanonicalLineCode({ lineName: rawLineName });
       lineFinancials.push({
         tableId: String(row.table_id ?? ''),
         recordId: String(row.record_id ?? ''),
         lineCode: canonicalLine,
-        lineName: canonicalLine ? getCanonicalLineMeta(canonicalLine).displayName : rawLineName,
+        lineName: getCanonicalLineMeta(canonicalLine).displayName,
         fiscalYear: toNullableString(fields['年度'] ?? fields.year),
         metrics,
       });

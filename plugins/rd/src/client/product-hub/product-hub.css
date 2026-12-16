@@ -377,15 +377,14 @@
 .rd-ph-img[data-size="card"] {
   position: relative;
   width: 100%;
+  min-height: 144px;
   aspect-ratio: 4 / 3;
 }
 
-.rd-ph-img[data-size="card"][data-enabled="false"] {
-  aspect-ratio: auto;
-  height: 52px;
-}
-
 .rd-ph-img[data-size="card"] img {
+  position: absolute;
+  inset: 0;
+  box-sizing: border-box;
   width: 100%;
   height: 100%;
   padding: 10px;
