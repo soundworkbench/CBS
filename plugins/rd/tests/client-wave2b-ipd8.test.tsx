@@ -172,6 +172,12 @@ describe('Product Workbench navigation, governance and IPD modules', () => {
     expect(readInitialRoute(undefined, { pathname: '/rd/plm/ecn', hash: '' })).toMatchObject({ nav: 'plm', plmTab: 'ecn' });
   });
 
+  it('routes legacy /rd/plm/documents directly to 受控图档 (/rd/plm/docs)', () => {
+    const legacy = readInitialRoute(undefined, { pathname: '/rd/plm/documents', hash: '' });
+    expect(legacy).toMatchObject({ nav: 'plm', plmTab: 'cad' });
+    expect(legacy).toEqual(readInitialRoute(undefined, { pathname: '/rd/plm/docs', hash: '' }));
+  });
+
   it('defaults 机会洞察 to 行动建议 with 采纳转需求 calling ipdRequirementsCreate, supports 创意需求 tab without duplicate h1, and switches to 数据对账', async () => {
     const reqCreateSpy = vi.fn(async (_data?: any) => ({
       data: {

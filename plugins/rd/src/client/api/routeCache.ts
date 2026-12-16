@@ -237,7 +237,7 @@ export const pages = {
     viewer => ({ submittedByUserId: viewer.viewerKey })),
   launch: page<GtmLaunchPlanListResponse>('/rd/gtm/gtm-launch', 'gtmLaunchList'),
   parts: page<PlmPartsListResponse>('/rd/plm/parts', 'plmParts', firstPage),
-  vault: page<PlmVaultFilesListResponse>('/rd/plm/docs', 'plmVaultFiles', firstPage, ['/rd/plm/cad']),
+  vault: page<PlmVaultFilesListResponse>('/rd/plm/docs', 'plmVaultFiles', firstPage, ['/rd/plm/cad', '/rd/plm/documents']),
   bom: page<PlmBomOverviewResponse>('/rd/plm/bom', 'plmOverview', () => ({ scope: 'bom' })),
 };
 

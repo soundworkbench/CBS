@@ -106,6 +106,7 @@ function splitHashAndQuery(hash: string): {
 
 const PLM_TAB_ALIASES: Record<string, PlmTabKey> = {
   docs: 'cad',
+  documents: 'cad',
   changes: 'ecn',
 };
 
