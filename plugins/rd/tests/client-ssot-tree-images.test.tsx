@@ -461,8 +461,8 @@ describe('SSOT Wave 1 Frontend: 5-Line 4-Level Product Tree, 3-Tier Images & Tec
       const action = req.url.replace(/^rdWorkbench:/, '');
       if (action === 'productCatalogList') return { data: CATALOG_WITH_4_LEVELS_AND_POLLUTION };
       if (action === 'productVersionsList') return { data: { items: [], total: 0 } };
-      if (action === 'productImageGet') return { data: pngBlob };
-      if (action === 'productFamilyUpsert') return { data: { id: 9, ...req.data } };
+      if (action === 'productImageServe') return { data: pngBlob };
+      if (action === 'productTreeNodeUpsert') return { data: { node_kind: req.data.node_kind, node: { id: 9, ...req.data } } };
       return { data: {} };
     });
     mockHost.client = { request };
@@ -511,7 +511,7 @@ describe('SSOT Wave 1 Frontend: 5-Line 4-Level Product Tree, 3-Tier Images & Tec
     expect(container.textContent).toContain('20Hz–20kHz · 灵敏度 50mV/Pa');
     expect(container.textContent).toContain('1/2英寸');
 
-    // Tree row renders 48x36 thumb via authenticated proxy (rdWorkbench:productImageGet)
+    // Tree row renders 48x36 thumb via authenticated proxy (rdWorkbench:productImageServe)
     await waitFor(() => {
       const thumbBox = container.querySelector(
         '[data-product-card="EL-MIC-01"] [data-product-image-box="thumb"]',
@@ -521,7 +521,7 @@ describe('SSOT Wave 1 Frontend: 5-Line 4-Level Product Tree, 3-Tier Images & Tec
     });
     expect(
       request.mock.calls.some(
-        ([cfg]) => cfg.url === 'rdWorkbench:productImageGet' && cfg.params?.id === 501,
+        ([cfg]) => cfg.url === 'rdWorkbench:productImageServe' && cfg.params?.id === 501,
       ),
     ).toBe(true);
 
@@ -566,9 +566,10 @@ describe('SSOT Wave 1 Frontend: 5-Line 4-Level Product Tree, 3-Tier Images & Tec
     await waitFor(() => {
       expect(request).toHaveBeenCalledWith(
         expect.objectContaining({
-          url: 'rdWorkbench:productFamilyUpsert',
+          url: 'rdWorkbench:productTreeNodeUpsert',
           method: 'post',
           data: expect.objectContaining({
+            node_kind: 'family',
             canonical_line_code: 'L1',
             family_code: 'EL.9',
             display_name: '声学校准器',
@@ -609,7 +610,7 @@ describe('SSOT Wave 1 Frontend: 5-Line 4-Level Product Tree, 3-Tier Images & Tec
         };
       }
       if (action === 'productImageList') return { data: { items: SAMPLE_IMAGES, total: 2 } };
-      if (action === 'productImageGet') return { data: pngBlob };
+      if (action === 'productImageServe') return { data: pngBlob };
       if (action === 'productImageUpload') {
         return { data: { ...SAMPLE_IMAGES[0], id: 503 } };
       }

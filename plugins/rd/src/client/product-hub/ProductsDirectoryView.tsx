@@ -139,9 +139,16 @@ function resolveProductTags(p: RdProductItem): string[] {
 
 function resolveProductSpecSummary(p: RdProductItem): string {
   if (typeof p.spec_summary === 'string' && p.spec_summary.trim()) return p.spec_summary.trim();
-  if (typeof p.specs === 'string' && p.specs.trim()) return p.specs.trim();
-  if (p.specs && typeof p.specs === 'object') {
-    const parts = Object.entries(p.specs)
+  const rawSpecs: unknown = p.specs;
+  if (typeof rawSpecs === 'string' && rawSpecs.trim()) return rawSpecs.trim();
+  if (Array.isArray(rawSpecs) && rawSpecs.length > 0) {
+    const parts = rawSpecs
+      .filter((item) => item && item.label && Array.isArray(item.values) && item.values.length > 0)
+      .slice(0, 3)
+      .map((item) => `${item.label}: ${item.values.join('/')}`);
+    if (parts.length > 0) return parts.join(' · ');
+  } else if (rawSpecs && typeof rawSpecs === 'object') {
+    const parts = Object.entries(rawSpecs as Record<string, unknown>)
       .filter(([, v]) => v !== null && v !== undefined && String(v).trim() !== '')
       .slice(0, 3)
       .map(([k, v]) => `${k}: ${String(v)}`);
@@ -179,11 +186,34 @@ function resolveQualityHealthPill(product: RdProductItem): {
   return { label: product.quality_health_override!, tone: 'warn' };
 }
 
+interface TreeSeriesNode {
+  seriesKey: string;
+  displayName: string;
+  familyCode: string;
+  canonicalLineCode: string;
+  status?: string;
+  inResearch?: boolean;
+  note?: string;
+  lockVersion?: number;
+  models: RdProductItem[];
+}
+
+interface TreeFamilyNode {
+  familyCode: string;
+  displayName: string;
+  canonicalLineCode: string;
+  status?: string;
+  note?: string;
+  lockVersion?: number;
+  series: TreeSeriesNode[];
+  directProducts: RdProductItem[];
+}
+
 interface TreeLineNode {
   lineCode: CanonicalLineCode | '__unassigned__';
   label: string;
   sourceLabel: string;
-  families: CanonicalProductFamilyTree[];
+  families: TreeFamilyNode[];
   directProducts: RdProductItem[];
   totalCount: number;
 }
@@ -321,27 +351,33 @@ export const ProductsDirectoryView: React.FC<ProductsDirectoryViewProps> = ({
       const lineCode = resolveClientCanonicalLineCode(lineTree.lineCode, null, lineTree.displayName);
       if (!lineCode) continue;
       for (const fam of lineTree.families ?? []) {
-        if (fam.familyCode && !famMap.has(fam.familyCode)) {
-          famMap.set(fam.familyCode, {
+        const famCode = (fam.familyCode ?? fam.family_code ?? '').trim();
+        const famName = (fam.displayName ?? fam.display_name ?? famCode).trim();
+        if (famCode && !famMap.has(famCode)) {
+          famMap.set(famCode, {
+            id: fam.id ?? null,
             canonical_line_code: lineCode,
-            family_code: fam.familyCode,
-            display_name: fam.displayName || fam.familyCode,
+            family_code: famCode,
+            display_name: famName || famCode,
             status: fam.status ?? 'active',
             note: fam.note,
-            lock_version: fam.lockVersion,
+            lock_version: fam.lockVersion ?? fam.lock_version,
           });
         }
         for (const ser of fam.series ?? []) {
-          if (ser.seriesKey && !serMap.has(ser.seriesKey)) {
-            serMap.set(ser.seriesKey, {
+          const serKey = (ser.seriesKey ?? ser.series_key ?? '').trim();
+          const serName = (ser.displayName ?? ser.display_name ?? serKey).trim();
+          if (serKey && !serMap.has(serKey)) {
+            serMap.set(serKey, {
+              id: ser.id ?? null,
               canonical_line_code: lineCode,
-              family_code: fam.familyCode,
-              series_key: ser.seriesKey,
-              display_name: ser.displayName || ser.seriesKey,
+              family_code: famCode,
+              series_key: serKey,
+              display_name: serName || serKey,
               status: ser.status ?? 'active',
-              in_research: ser.inResearch,
+              in_research: ser.inResearch ?? ser.in_research,
               note: ser.note,
-              lock_version: ser.lockVersion,
+              lock_version: ser.lockVersion ?? ser.lock_version,
             });
           }
         }
@@ -532,7 +568,7 @@ export const ProductsDirectoryView: React.FC<ProductsDirectoryViewProps> = ({
         continue;
       }
 
-      const famBuckets = new Map<string, CanonicalProductFamilyTree>();
+      const famBuckets = new Map<string, TreeFamilyNode>();
       const directProducts: RdProductItem[] = [];
 
       // Seed families from registry when no active filter narrows them out

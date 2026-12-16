@@ -67,6 +67,8 @@ export {
   type ProductProjectLinkCreateInput,
   type ProductPromoteFormalInput,
   type ProductSeriesUpsertInput,
+  type ProductTreeListResponse,
+  type ProductTreeNodeUpsertInput,
   type ProductUpdateInput,
   type ProductVersionsListResponse,
   type ProductVersionUpsertInput,

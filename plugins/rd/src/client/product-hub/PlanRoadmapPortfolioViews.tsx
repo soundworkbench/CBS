@@ -89,7 +89,7 @@ export const PlanRoadmapView: React.FC<PlanRoadmapViewProps> = ({
     alerts: RoadmapDelayPropagationAlert[];
   }>(swrScopeKey, 'plan:roadmap-deps');
 
-  const [products, setProducts] = useState<RdProductRecord[]>(() => cachedCat?.items ?? []);
+  const [products, setProducts] = useState<RdProductItem[]>(() => cachedCat?.items ?? []);
   const [productLines, setProductLines] = useState<ProductLineSummary[]>(
     () => cachedCat?.productLines ?? [],
   );
@@ -426,7 +426,7 @@ export const PlanPortfolioView: React.FC<PlanPortfolioViewProps> = ({
   const [loading, setLoading] = useState(canViewBusinessFinancials && !(cachedCat && cachedOv));
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [products, setProducts] = useState<RdProductRecord[]>(() => cachedCat?.items ?? []);
+  const [products, setProducts] = useState<RdProductItem[]>(() => cachedCat?.items ?? []);
   const [productLines, setProductLines] = useState<ProductLineSummary[]>(
     () => cachedCat?.productLines ?? [],
   );

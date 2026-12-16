@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { Button } from '@soundworkbench/workbench-kit/patterns';
-import { Trash2, X } from 'lucide-react';
+import { Archive, X } from 'lucide-react';
 import {
   PRODUCT_LIFECYCLE_STAGES,
   type ProductLifecycleStage,
@@ -175,7 +175,7 @@ export const ProductTreeSsotDrawer: React.FC<ProductTreeSsotDrawerProps> = ({
     setError(null);
     try {
       await api.upsertProductFamily({
-        ...(initialFamily?.id !== undefined ? { id: initialFamily.id } : {}),
+        ...(typeof initialFamily?.id === 'number' ? { id: initialFamily.id } : {}),
         ...(initialFamily?.lock_version !== undefined
           ? { expected_lock_version: initialFamily.lock_version }
           : {}),
@@ -194,20 +194,26 @@ export const ProductTreeSsotDrawer: React.FC<ProductTreeSsotDrawerProps> = ({
     }
   };
 
-  const handleFamilyDelete = async () => {
+  const handleFamilyArchive = async () => {
     if (!initialFamily) return;
     setBusy(true);
     setError(null);
     try {
-      await api.deleteProductFamily({
-        id: initialFamily.id,
+      await api.upsertProductFamily({
+        ...(typeof initialFamily.id === 'number' ? { id: initialFamily.id } : {}),
+        ...(initialFamily.lock_version !== undefined
+          ? { expected_lock_version: initialFamily.lock_version }
+          : {}),
+        canonical_line_code: initialFamily.canonical_line_code,
         family_code: initialFamily.family_code,
-        expected_lock_version: initialFamily.lock_version,
+        display_name: initialFamily.display_name,
+        status: 'archived',
+        note: famNote.trim() || initialFamily.note || '',
       });
-      await onSaved(`已删除产品类 ${initialFamily.display_name}`);
+      await onSaved(`已归档产品类 ${initialFamily.display_name}`);
       onClose();
     } catch (err) {
-      setError(errorText(err, '删除产品类失败（存在下级系列或型号时禁止删除）'));
+      setError(errorText(err, '归档产品类失败'));
     } finally {
       setBusy(false);
     }
@@ -223,7 +229,7 @@ export const ProductTreeSsotDrawer: React.FC<ProductTreeSsotDrawerProps> = ({
     setError(null);
     try {
       await api.upsertProductSeries({
-        ...(initialSeries?.id !== undefined ? { id: initialSeries.id } : {}),
+        ...(typeof initialSeries?.id === 'number' ? { id: initialSeries.id } : {}),
         ...(initialSeries?.lock_version !== undefined
           ? { expected_lock_version: initialSeries.lock_version }
           : {}),
@@ -244,20 +250,28 @@ export const ProductTreeSsotDrawer: React.FC<ProductTreeSsotDrawerProps> = ({
     }
   };
 
-  const handleSeriesDelete = async () => {
+  const handleSeriesArchive = async () => {
     if (!initialSeries) return;
     setBusy(true);
     setError(null);
     try {
-      await api.deleteProductSeries({
-        id: initialSeries.id,
+      await api.upsertProductSeries({
+        ...(typeof initialSeries.id === 'number' ? { id: initialSeries.id } : {}),
+        ...(initialSeries.lock_version !== undefined
+          ? { expected_lock_version: initialSeries.lock_version }
+          : {}),
+        canonical_line_code: initialSeries.canonical_line_code,
+        family_code: initialSeries.family_code,
         series_key: initialSeries.series_key,
-        expected_lock_version: initialSeries.lock_version,
+        display_name: initialSeries.display_name,
+        status: 'archived',
+        in_research: Boolean(initialSeries.in_research),
+        note: serNote.trim() || initialSeries.note || '',
       });
-      await onSaved(`已删除产品系列 ${initialSeries.display_name}`);
+      await onSaved(`已归档产品系列 ${initialSeries.display_name}`);
       onClose();
     } catch (err) {
-      setError(errorText(err, '删除产品系列失败（存在下级产品型号时禁止删除）'));
+      setError(errorText(err, '归档产品系列失败'));
     } finally {
       setBusy(false);
     }
@@ -288,7 +302,7 @@ export const ProductTreeSsotDrawer: React.FC<ProductTreeSsotDrawerProps> = ({
           lifecycle_stage: prodStage,
           maturity_code: (prodMaturity || null) as ProductMaturityCode | null,
           primary_sap_code: prodSap.trim() || null,
-          tags_json: parsedTags,
+          tags: parsedTags,
           note: prodNote.trim(),
           owner_role: prodOwnerRole.trim() || '产品经理',
         });
@@ -303,7 +317,7 @@ export const ProductTreeSsotDrawer: React.FC<ProductTreeSsotDrawerProps> = ({
           series_key: prodSeriesKey || null,
           maturity_code: (prodMaturity || null) as ProductMaturityCode | null,
           primary_sap_code: prodSap.trim() || null,
-          tags_json: parsedTags,
+          tags: parsedTags,
           note: prodNote.trim(),
           owner_role: prodOwnerRole.trim() || '产品经理',
         });
@@ -437,11 +451,11 @@ export const ProductTreeSsotDrawer: React.FC<ProductTreeSsotDrawerProps> = ({
                   type="button"
                   variant="outline"
                   disabled={busy}
-                  data-delete-family-node="true"
-                  onClick={() => void handleFamilyDelete()}
+                  data-archive-family-node="true"
+                  onClick={() => void handleFamilyArchive()}
                 >
-                  <Trash2 size={13} aria-hidden="true" />
-                  <span>删除产品类</span>
+                  <Archive size={13} aria-hidden="true" />
+                  <span>归档产品类</span>
                 </Button>
               )}
               <Button type="button" variant="outline" disabled={busy} onClick={onClose}>
@@ -534,11 +548,11 @@ export const ProductTreeSsotDrawer: React.FC<ProductTreeSsotDrawerProps> = ({
                   type="button"
                   variant="outline"
                   disabled={busy}
-                  data-delete-series-node="true"
-                  onClick={() => void handleSeriesDelete()}
+                  data-archive-series-node="true"
+                  onClick={() => void handleSeriesArchive()}
                 >
-                  <Trash2 size={13} aria-hidden="true" />
-                  <span>删除系列</span>
+                  <Archive size={13} aria-hidden="true" />
+                  <span>归档系列</span>
                 </Button>
               )}
               <Button type="button" variant="outline" disabled={busy} onClick={onClose}>

@@ -97,7 +97,7 @@ export interface ProductLineSummary {
 }
 
 export interface RdProductFamilyRecord {
-  id?: number;
+  id?: number | null;
   canonical_line_code: string;
   family_code: string;
   display_name: string;
@@ -111,7 +111,7 @@ export interface RdProductFamilyRecord {
 }
 
 export interface RdProductSeriesRecord {
-  id?: number;
+  id?: number | null;
   canonical_line_code: string;
   family_code: string;
   series_key: string;
@@ -127,43 +127,46 @@ export interface RdProductSeriesRecord {
 }
 
 export interface RdProductItem extends RdProductRecord {
-  family_code?: string | null;
-  family_name?: string | null;
-  series_key?: string | null;
-  series_name?: string | null;
-  maturity_code?: ProductMaturityCode | string | null;
   tags_json?: string[];
-  tags?: string[];
-  specs?: Record<string, string | number | null> | string | null;
   spec_summary?: string | null;
-  note?: string;
   sort_order?: number;
-  primary_image_id?: number | null;
   primaryImageId?: number | null;
-  has_image?: boolean;
   hasImage?: boolean;
   image_count?: number;
 }
 
 export interface CanonicalProductSeriesTree {
-  seriesKey: string;
-  displayName: string;
-  familyCode: string;
-  canonicalLineCode: string;
+  id?: number | null;
+  seriesKey?: string;
+  series_key?: string;
+  displayName?: string;
+  display_name?: string;
+  familyCode?: string;
+  family_code?: string;
+  canonicalLineCode?: string;
+  canonical_line_code?: string;
   status?: string;
   inResearch?: boolean;
+  in_research?: boolean;
   note?: string;
   lockVersion?: number;
-  models: RdProductItem[];
+  lock_version?: number;
+  models?: RdProductItem[];
+  products?: RdProductItem[];
 }
 
 export interface CanonicalProductFamilyTree {
-  familyCode: string;
-  displayName: string;
-  canonicalLineCode: string;
+  id?: number | null;
+  familyCode?: string;
+  family_code?: string;
+  displayName?: string;
+  display_name?: string;
+  canonicalLineCode?: string;
+  canonical_line_code?: string;
   status?: string;
   note?: string;
   lockVersion?: number;
+  lock_version?: number;
   series: CanonicalProductSeriesTree[];
   directProducts: RdProductItem[];
 }
@@ -171,6 +174,7 @@ export interface CanonicalProductFamilyTree {
 export interface CanonicalProductLineTree {
   lineCode: string;
   shortPrefix?: string;
+  prefix?: string;
   displayName: string;
   source?: string;
   ontologyEntityId?: string | null;
@@ -179,6 +183,20 @@ export interface CanonicalProductLineTree {
   productCount?: number;
   families: CanonicalProductFamilyTree[];
   directProducts?: RdProductItem[];
+  ungroupedProducts?: RdProductItem[];
+}
+
+export interface ProductTreeListResponse {
+  lines: CanonicalProductLineTree[];
+  totalLines: number;
+  totalFamilies: number;
+  totalSeries: number;
+  totalProducts: number;
+  unassignedProducts: RdProductItem[];
+  unlinkedProjects: UnlinkedProjectSummary[];
+  ontologyAvailable: boolean;
+  planningAvailable: boolean;
+  financialsRestricted: boolean;
 }
 
 export interface RdProductImageRecord {
@@ -266,7 +284,7 @@ export interface ProductCreateInput {
   family_code?: string | null;
   series_key?: string | null;
   maturity_code?: ProductMaturityCode | null;
-  tags_json?: string[];
+  tags?: string[];
   note?: string;
   planning_product_id?: string | null;
   ontology_entity_id?: string | null;
@@ -286,7 +304,7 @@ export interface ProductUpdateInput {
   family_code?: string | null;
   series_key?: string | null;
   maturity_code?: ProductMaturityCode | null;
-  tags_json?: string[];
+  tags?: string[];
   note?: string;
   primary_sap_code?: string | null;
   eol_date?: string | null;
@@ -317,6 +335,16 @@ export interface ProductSeriesUpsertInput {
   note?: string;
   sort_order?: number;
 }
+
+export type ProductTreeNodeUpsertInput =
+  | ({ node_kind: 'family' } & ProductFamilyUpsertInput)
+  | ({ node_kind: 'series' } & ProductSeriesUpsertInput)
+  | ({
+      node_kind: 'product';
+      id?: number;
+      expected_lock_version?: number;
+      canonical_line_code?: string | null;
+    } & ProductCreateInput);
 
 export interface ProductPromoteFormalInput {
   id: number;
@@ -444,34 +472,26 @@ export interface BomLinkedDocsResponse {
 
 export interface ProductHubApiClient {
   listProductCatalog(filter?: ProductCatalogFilter): Promise<ProductCatalogListResponse>;
+  listProductTree(filter?: ProductCatalogFilter): Promise<ProductTreeListResponse>;
   getProductDetail(lookup: { id?: number; product_code?: string; refresh?: '1' }): Promise<ProductDetailResponse>;
   createProduct(input: ProductCreateInput): Promise<RdProductItem>;
   updateProduct(input: ProductUpdateInput): Promise<RdProductItem>;
   promoteProductFormal(input: ProductPromoteFormalInput): Promise<RdProductItem>;
+  upsertProductTreeNode(input: ProductTreeNodeUpsertInput): Promise<unknown>;
   upsertProductFamily(input: ProductFamilyUpsertInput): Promise<RdProductFamilyRecord>;
-  deleteProductFamily(input: {
-    id?: number;
-    family_code?: string;
-    expected_lock_version?: number;
-  }): Promise<{ deleted: true }>;
   upsertProductSeries(input: ProductSeriesUpsertInput): Promise<RdProductSeriesRecord>;
-  deleteProductSeries(input: {
-    id?: number;
-    series_key?: string;
-    expected_lock_version?: number;
-  }): Promise<{ deleted: true }>;
   listProductImages(productCode: string): Promise<ProductImageListResponse>;
   uploadProductImage(input: ProductImageUploadInput): Promise<RdProductImageRecord>;
   setPrimaryProductImage(input: {
     id: number;
-    expected_lock_version: number;
+    expected_lock_version?: number;
   }): Promise<RdProductImageRecord>;
   deleteProductImage(input: {
     id: number;
-    expected_lock_version: number;
+    expected_lock_version?: number;
   }): Promise<{ deleted: true; id: number }>;
   fetchProductImageBlob(
-    lookup: { id?: number; product_code?: string; variant?: 'primary' },
+    lookup: { id?: number; product_code?: string },
     signal?: AbortSignal,
   ): Promise<Blob | null>;
   listProductVersions(filter?: {
@@ -706,6 +726,12 @@ export function createProductHubApi(
         method: 'GET',
         params: filter as Record<string, unknown>,
       }),
+    listProductTree: (filter = {}) =>
+      request<ProductTreeListResponse>({
+        action: 'productTreeList',
+        method: 'GET',
+        params: filter as Record<string, unknown>,
+      }),
     getProductDetail: (lookup) =>
       request<ProductDetailResponse>({
         action: 'productDetailGet',
@@ -730,30 +756,28 @@ export function createProductHubApi(
         method: 'POST',
         data: input,
       }),
-    upsertProductFamily: (input) =>
-      request<RdProductFamilyRecord>({
-        action: 'productFamilyUpsert',
+    upsertProductTreeNode: (input) =>
+      request<unknown>({
+        action: 'productTreeNodeUpsert',
         method: 'POST',
         data: input,
       }),
-    deleteProductFamily: (input) =>
-      request<{ deleted: true }>({
-        action: 'productFamilyDelete',
+    upsertProductFamily: async (input) => {
+      const res = await request<{ node?: RdProductFamilyRecord } | RdProductFamilyRecord>({
+        action: 'productTreeNodeUpsert',
         method: 'POST',
-        data: input,
-      }),
-    upsertProductSeries: (input) =>
-      request<RdProductSeriesRecord>({
-        action: 'productSeriesUpsert',
+        data: { node_kind: 'family', ...input },
+      });
+      return (res && typeof res === 'object' && 'node' in res && res.node ? res.node : res) as RdProductFamilyRecord;
+    },
+    upsertProductSeries: async (input) => {
+      const res = await request<{ node?: RdProductSeriesRecord } | RdProductSeriesRecord>({
+        action: 'productTreeNodeUpsert',
         method: 'POST',
-        data: input,
-      }),
-    deleteProductSeries: (input) =>
-      request<{ deleted: true }>({
-        action: 'productSeriesDelete',
-        method: 'POST',
-        data: input,
-      }),
+        data: { node_kind: 'series', ...input },
+      });
+      return (res && typeof res === 'object' && 'node' in res && res.node ? res.node : res) as RdProductSeriesRecord;
+    },
     listProductImages: (productCode) =>
       request<ProductImageListResponse>({
         action: 'productImageList',
@@ -783,12 +807,11 @@ export function createProductHubApi(
       const params: Record<string, unknown> = {};
       if (lookup.id !== undefined) params.id = lookup.id;
       if (lookup.product_code) params.product_code = lookup.product_code;
-      if (lookup.variant) params.variant = lookup.variant;
 
       if (client && typeof client.request === 'function') {
         try {
           const res = await client.request({
-            url: 'rdWorkbench:productImageGet',
+            url: 'rdWorkbench:productImageServe',
             method: 'get',
             params,
             responseType: 'blob',
@@ -808,7 +831,7 @@ export function createProductHubApi(
       for (const [k, v] of Object.entries(params)) {
         if (v !== undefined && v !== null && v !== '') search.set(k, String(v));
       }
-      const endpoint = `/api/rdWorkbench:productImageGet${search.toString() ? `?${search.toString()}` : ''}`;
+      const endpoint = `/api/rdWorkbench:productImageServe${search.toString() ? `?${search.toString()}` : ''}`;
       try {
         const response = await fetch(endpoint, {
           method: 'GET',

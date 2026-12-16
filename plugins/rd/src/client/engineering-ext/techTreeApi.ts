@@ -94,7 +94,7 @@ export interface TechTreeNodeUpsertInput {
   parent_code?: string | null;
   domain_code: string;
   display_name: string;
-  statuses_json?: string[];
+  statuses?: string[];
   trl_tech_code?: string | null;
   owner_role?: string;
   summary?: string;
@@ -108,23 +108,25 @@ export interface TechTreePlatformUpsertInput {
   technical_scope?: string;
   owner_role?: string;
   sort_order?: number;
+  technology_codes?: string[];
   expected_lock_version?: number;
 }
 
 export interface TechTreeLinkMutateInput {
-  operation: 'add' | 'remove';
+  operation: 'link' | 'unlink';
   link_type: TechTreeLinkType;
   source_code: string;
   target_code: string;
   note?: string;
+  trl_tech_code?: string | null;
 }
 
 export interface TechTreeApiClient {
   getTechTree(options?: { refresh?: '1' }): Promise<TechTreeNormalizedData>;
   upsertNode(input: TechTreeNodeUpsertInput): Promise<unknown>;
-  archiveNode(input: { node_code: string; expected_lock_version?: number }): Promise<unknown>;
   upsertPlatform(input: TechTreePlatformUpsertInput): Promise<unknown>;
-  mutateLink(input: TechTreeLinkMutateInput): Promise<unknown>;
+  linkCbb(input: TechTreeLinkMutateInput): Promise<unknown>;
+  syncFromPlanning(input?: Record<string, unknown>): Promise<unknown>;
 }
 
 export class TechTreeApiError extends Error {
@@ -272,7 +274,9 @@ export function normalizeTechTreeResponse(raw: unknown): TechTreeNormalizedData 
         if (!mergedCbbs.some((x) => x.sapCode === lc.sapCode)) mergedCbbs.push(lc);
       }
 
-      const inlineProducts = asStringArray(tech.linkedProducts ?? tech.linked_products);
+      const inlineProducts = asStringArray(
+        tech.linkedProductCodes ?? tech.linked_product_codes ?? tech.linkedProducts ?? tech.linked_products,
+      );
       const linkProducts = productLinksByTech.get(techCode) ?? [];
       const mergedProducts = Array.from(new Set([...inlineProducts, ...linkProducts]));
       const productCount = Math.max(
@@ -351,7 +355,9 @@ export function normalizeTechTreeResponse(raw: unknown): TechTreeNormalizedData 
     const inlineTechCodes = asStringArray(plat.technologyCodes ?? plat.technology_codes);
     const linkTechCodes = techCodesByPlatform.get(platformCode) ?? [];
     const technologyCodes = Array.from(new Set([...inlineTechCodes, ...linkTechCodes]));
-    const inlineTechLabels = asStringArray(plat.technologies);
+    const inlineTechLabels = asStringArray(
+      plat.technologyNames ?? plat.technology_names ?? plat.technologies,
+    );
     const resolvedLabels =
       inlineTechLabels.length > 0
         ? inlineTechLabels
@@ -507,21 +513,21 @@ export function createTechTreeApi(
         method: 'POST',
         data: input,
       }),
-    archiveNode: (input) =>
-      request({
-        action: 'techTreeNodeArchive',
-        method: 'POST',
-        data: input,
-      }),
     upsertPlatform: (input) =>
       request({
-        action: 'techTreePlatformUpsert',
+        action: 'techTreeNodeUpsert',
+        method: 'POST',
+        data: { node_kind: 'platform', ...input },
+      }),
+    linkCbb: (input) =>
+      request({
+        action: 'techTreeLinkCbb',
         method: 'POST',
         data: input,
       }),
-    mutateLink: (input) =>
+    syncFromPlanning: (input = {}) =>
       request({
-        action: 'techTreeLinkMutate',
+        action: 'techTreeSyncFromPlanning',
         method: 'POST',
         data: input,
       }),

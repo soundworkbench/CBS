@@ -11,7 +11,6 @@ import {
   WorkbenchLoading,
 } from '@soundworkbench/workbench-kit/patterns';
 import {
-  Archive,
   ChevronDown,
   ChevronRight,
   Cpu,
@@ -346,7 +345,7 @@ export const EngTechTreeTab: React.FC<EngTechTreeTabProps> = ({
         domain_code: domainCode,
         parent_code: nodeKindInput === 'domain' ? null : nodeParentInput.trim() || domainCode,
         display_name: name,
-        statuses_json: nodeStatusesInput,
+        statuses: nodeStatusesInput,
         trl_tech_code: nodeKindInput === 'technology' ? nodeTrlCodeInput.trim() || null : null,
         owner_role: nodeOwnerInput.trim() || '研发架构师',
         summary: nodeSummaryInput.trim(),
@@ -361,21 +360,16 @@ export const EngTechTreeTab: React.FC<EngTechTreeTabProps> = ({
     }
   };
 
-  const handleNodeArchive = async () => {
-    if (!drawer || drawer.mode !== 'node' || !drawer.existing) return;
-    setDrawerBusy(true);
-    setDrawerError(null);
+  const handleSyncFromPlanning = async () => {
+    setRefreshing(true);
+    setError(null);
     try {
-      await api.archiveNode({
-        node_code: drawer.existing.nodeCode,
-        expected_lock_version: drawer.existing.lockVersion,
-      });
-      setDrawer(null);
-      await refreshAfterMutation(`已归档节点 ${drawer.existing.displayName}`);
+      await api.syncFromPlanning();
+      await refreshAfterMutation('已从规划基线同步技术树');
     } catch (err) {
-      setDrawerError(errorText(err, '归档技术树节点失败'));
+      setError(errorText(err, '从规划基线同步技术树失败'));
     } finally {
-      setDrawerBusy(false);
+      setRefreshing(false);
     }
   };
 
@@ -415,8 +409,8 @@ export const EngTechTreeTab: React.FC<EngTechTreeTabProps> = ({
     setDrawerBusy(true);
     setDrawerError(null);
     try {
-      await api.mutateLink({
-        operation: 'add',
+      await api.linkCbb({
+        operation: 'link',
         link_type: linkTypeInput,
         source_code: linkTypeInput === 'platform_tech' ? linkTargetInput.trim() : drawer.tech.nodeCode,
         target_code: linkTypeInput === 'platform_tech' ? drawer.tech.nodeCode : linkTargetInput.trim(),
@@ -441,8 +435,8 @@ export const EngTechTreeTab: React.FC<EngTechTreeTabProps> = ({
     setDrawerBusy(true);
     setDrawerError(null);
     try {
-      await api.mutateLink({
-        operation: 'remove',
+      await api.linkCbb({
+        operation: 'unlink',
         link_type: linkType,
         source_code: sourceCode,
         target_code: targetCode,
@@ -593,6 +587,15 @@ export const EngTechTreeTab: React.FC<EngTechTreeTabProps> = ({
               </Button>
               {canWrite && (
                 <>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={loading || refreshing}
+                    data-tech-tree-sync-planning="true"
+                    onClick={() => void handleSyncFromPlanning()}
+                  >
+                    <span>从规划同步</span>
+                  </Button>
                   <Button
                     size="sm"
                     variant="outline"
@@ -1151,18 +1154,6 @@ export const EngTechTreeTab: React.FC<EngTechTreeTabProps> = ({
                 </label>
 
                 <div className="rd-tt-form-actions">
-                  {drawer.existing && (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      disabled={drawerBusy}
-                      data-archive-tech-node="true"
-                      onClick={() => void handleNodeArchive()}
-                    >
-                      <Archive size={13} aria-hidden="true" />
-                      <span>归档</span>
-                    </Button>
-                  )}
                   <Button
                     type="button"
                     variant="outline"

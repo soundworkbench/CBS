@@ -116,7 +116,7 @@ export interface ProductThumbImageProps {
 
 /**
  * 3-Tier Controlled Product Image loader.
- * Always fetches via authenticated `rdWorkbench:productImageGet` binary proxy
+ * Always fetches via authenticated `rdWorkbench:productImageServe` binary proxy
  * with IntersectionObserver lazy loading and ObjectURL cleanup. Zero external hotlinks.
  */
 export const ProductThumbImage: React.FC<ProductThumbImageProps> = ({
@@ -148,7 +148,7 @@ export const ProductThumbImage: React.FC<ProductThumbImageProps> = ({
       started = true;
       const lookup = imageId
         ? { id: imageId }
-        : { product_code: productCode!, variant: 'primary' as const };
+        : { product_code: productCode! };
       void api
         .fetchProductImageBlob(lookup, controller.signal)
         .then((blob) => {
