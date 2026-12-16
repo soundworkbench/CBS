@@ -51,6 +51,8 @@ const YearlyPlanInputSchema = z.object({
 
 const CreateBusinessCaseSchema = z.object({
   project_id: SafePositiveIdSchema.nullable().optional(),
+  product_id: SafePositiveIdSchema.nullable().optional(),
+  product_version_id: SafePositiveIdSchema.nullable().optional(),
   project_code: z.string().trim().min(1, '项目代号 project_code 不能为空').max(64),
   product_line: z.string().trim().min(1, '产品线 product_line 不能为空').max(128),
   title: z.string().trim().min(1, '商业论证标题 title 不能为空').max(255),
@@ -64,6 +66,8 @@ const CreateBusinessCaseSchema = z.object({
 
 const UpdateBusinessCaseSchema = z.object({
   project_id: SafePositiveIdSchema.nullable().optional(),
+  product_id: SafePositiveIdSchema.nullable().optional(),
+  product_version_id: SafePositiveIdSchema.nullable().optional(),
   product_line: z.string().trim().min(1).max(128).optional(),
   title: z.string().trim().min(1).max(255).optional(),
   discount_rate_pct: z.coerce.number().finite().min(0).max(100).optional(),
@@ -99,6 +103,11 @@ export function mapBusinessCaseRecord(row: unknown): BusinessCaseRecord {
   return {
     id: Number(p.id),
     project_id: p.project_id === null || p.project_id === undefined ? null : Number(p.project_id),
+    product_id: p.product_id === null || p.product_id === undefined ? null : Number(p.product_id),
+    product_version_id:
+      p.product_version_id === null || p.product_version_id === undefined
+        ? null
+        : Number(p.product_version_id),
     project_code: String(p.project_code ?? ''),
     product_line: String(p.product_line ?? ''),
     title: String(p.title ?? ''),
@@ -239,6 +248,8 @@ export async function createBusinessCase(
       const created = await col.model.create(
         {
           project_id: input.project_id ?? null,
+          product_id: input.product_id ?? null,
+          product_version_id: input.product_version_id ?? null,
           project_code: projectCode,
           product_line: productLine,
           title,
@@ -396,6 +407,12 @@ export async function updateBusinessCase(
     const updateRes = await col.model.update(
       {
         project_id: nextProjectId,
+        product_id:
+          patch.product_id !== undefined ? patch.product_id : (existing.product_id ?? null),
+        product_version_id:
+          patch.product_version_id !== undefined
+            ? patch.product_version_id
+            : (existing.product_version_id ?? null),
         product_line:
           patch.product_line !== undefined
             ? sanitizePlainText(patch.product_line)

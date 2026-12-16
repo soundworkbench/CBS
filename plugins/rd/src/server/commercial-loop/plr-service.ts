@@ -1,9 +1,11 @@
 import type { Database } from '@nocobase/database';
 import { z } from 'zod';
 import {
+  PLR_DATA_COMPLETENESS_STATUSES,
   PLR_REVIEW_WINDOWS,
   PLR_VERDICTS,
   type PlrActionItem,
+  type PlrDataCompletenessStatus,
   type PlrReviewWindow,
   type PlrVerdict,
   type PostLaunchReviewListFilter,
@@ -77,25 +79,59 @@ const PlrActionItemSchema = z.object({
   status: z.enum(['open', 'in_progress', 'done']).default('open'),
 });
 
+const OptionalNullableMetric = z.coerce.number().finite().nullable().optional();
+
 const CreatePlrSchema = z.object({
   project_id: SafePositiveIdSchema,
+  product_id: SafePositiveIdSchema.nullable().optional(),
+  product_version_id: SafePositiveIdSchema.nullable().optional(),
   business_case_id: SafePositiveIdSchema.nullable().optional(),
   review_window: z.enum(PLR_REVIEW_WINDOWS),
   planned_revenue_k: z.coerce.number().finite().min(0).max(FINANCIAL_MAX_CASHFLOW_K).nullable().optional(),
   actual_revenue_k: z.coerce.number().finite().min(0).max(FINANCIAL_MAX_CASHFLOW_K),
   planned_margin_pct: z.coerce.number().finite().min(-100).max(100).nullable().optional(),
   actual_margin_pct: z.coerce.number().finite().min(-100).max(100),
+  planned_units: OptionalNullableMetric,
+  actual_units: OptionalNullableMetric,
+  actual_activated_units: OptionalNullableMetric,
+  actual_net_revenue_k: OptionalNullableMetric,
+  actual_gross_margin_pct: OptionalNullableMetric,
+  actual_rd_investment_k: OptionalNullableMetric,
+  actual_gtm_investment_k: OptionalNullableMetric,
+  planned_sub_conversion_pct: OptionalNullableMetric,
+  actual_paid_subscribers: OptionalNullableMetric,
+  actual_sub_conversion_pct: OptionalNullableMetric,
+  actual_recognized_sub_rev_k: OptionalNullableMetric,
+  actual_arr_k: OptionalNullableMetric,
+  data_completeness_status: z.enum(PLR_DATA_COMPLETENESS_STATUSES).optional(),
+  evidence_source_json: z.record(z.string(), z.unknown()).optional(),
   verdict: z.enum(PLR_VERDICTS).optional(),
   lessons_learned_md: z.string().max(8000).default(''),
   action_items_json: z.array(PlrActionItemSchema).max(50).default([]),
 });
 
 const UpdatePlrSchema = z.object({
+  product_id: SafePositiveIdSchema.nullable().optional(),
+  product_version_id: SafePositiveIdSchema.nullable().optional(),
   business_case_id: SafePositiveIdSchema.nullable().optional(),
   planned_revenue_k: z.coerce.number().finite().min(0).max(FINANCIAL_MAX_CASHFLOW_K).optional(),
   actual_revenue_k: z.coerce.number().finite().min(0).max(FINANCIAL_MAX_CASHFLOW_K).optional(),
   planned_margin_pct: z.coerce.number().finite().min(-100).max(100).optional(),
   actual_margin_pct: z.coerce.number().finite().min(-100).max(100).optional(),
+  planned_units: OptionalNullableMetric,
+  actual_units: OptionalNullableMetric,
+  actual_activated_units: OptionalNullableMetric,
+  actual_net_revenue_k: OptionalNullableMetric,
+  actual_gross_margin_pct: OptionalNullableMetric,
+  actual_rd_investment_k: OptionalNullableMetric,
+  actual_gtm_investment_k: OptionalNullableMetric,
+  planned_sub_conversion_pct: OptionalNullableMetric,
+  actual_paid_subscribers: OptionalNullableMetric,
+  actual_sub_conversion_pct: OptionalNullableMetric,
+  actual_recognized_sub_rev_k: OptionalNullableMetric,
+  actual_arr_k: OptionalNullableMetric,
+  data_completeness_status: z.enum(PLR_DATA_COMPLETENESS_STATUSES).optional(),
+  evidence_source_json: z.record(z.string(), z.unknown()).optional(),
   verdict: z.enum(PLR_VERDICTS).optional(),
   lessons_learned_md: z.string().max(8000).optional(),
   action_items_json: z.array(PlrActionItemSchema).max(50).optional(),
@@ -120,11 +156,60 @@ function normalizeActionItems(raw: unknown): PlrActionItem[] {
     });
 }
 
+const PLR_NULLABLE_METRIC_KEYS = [
+  'planned_units',
+  'actual_units',
+  'actual_activated_units',
+  'actual_net_revenue_k',
+  'actual_gross_margin_pct',
+  'actual_rd_investment_k',
+  'actual_gtm_investment_k',
+  'planned_sub_conversion_pct',
+  'actual_paid_subscribers',
+  'actual_sub_conversion_pct',
+  'actual_recognized_sub_rev_k',
+  'actual_arr_k',
+] as const;
+
+function pickNullableMetrics(
+  source: Record<string, unknown>,
+  fallback?: Record<string, unknown>,
+): Record<string, number | null> {
+  const out: Record<string, number | null> = {};
+  for (const key of PLR_NULLABLE_METRIC_KEYS) {
+    const val = source[key] !== undefined ? source[key] : fallback?.[key];
+    out[key] = toNullableMetric(val);
+  }
+  return out;
+}
+
+function toNullableMetric(value: unknown): number | null {
+  if (value === null || value === undefined || value === '') return null;
+  const num = Number(value);
+  return Number.isFinite(num) ? num : null;
+}
+
 export function mapPostLaunchReviewRecord(row: unknown): PostLaunchReviewRecord {
   const p = toPlainRow(row);
+  const rawCompleteness = String(p.data_completeness_status ?? 'unconnected');
+  const completeness = (
+    PLR_DATA_COMPLETENESS_STATUSES.includes(rawCompleteness as PlrDataCompletenessStatus)
+      ? rawCompleteness
+      : 'unconnected'
+  ) as PlrDataCompletenessStatus;
+  const rawEvidence =
+    p.evidence_source_json && typeof p.evidence_source_json === 'object' && !Array.isArray(p.evidence_source_json)
+      ? (p.evidence_source_json as Record<string, unknown>)
+      : {};
   return {
     id: Number(p.id),
+    record_mode: 'actual',
     project_id: Number(p.project_id),
+    product_id: p.product_id === null || p.product_id === undefined ? null : Number(p.product_id),
+    product_version_id:
+      p.product_version_id === null || p.product_version_id === undefined
+        ? null
+        : Number(p.product_version_id),
     business_case_id:
       p.business_case_id === null || p.business_case_id === undefined
         ? null
@@ -135,6 +220,9 @@ export function mapPostLaunchReviewRecord(row: unknown): PostLaunchReviewRecord 
     planned_margin_pct: Number(p.planned_margin_pct ?? 0),
     actual_margin_pct: Number(p.actual_margin_pct ?? 0),
     variance_pct: Number(p.variance_pct ?? 0),
+    ...pickNullableMetrics(p),
+    data_completeness_status: completeness,
+    evidence_source_json: rawEvidence,
     verdict: (p.verdict ?? 'on_track') as PlrVerdict,
     lessons_learned_md: String(p.lessons_learned_md ?? ''),
     action_items_json: normalizeActionItems(p.action_items_json),
@@ -152,6 +240,8 @@ export async function listPostLaunchReviews(
   const col = requireCommercialCollection(db, 'rd_post_launch_reviews');
   const where: Record<string, unknown> = {};
   if (filter.project_id !== undefined) where.project_id = filter.project_id;
+  if (filter.product_id !== undefined) where.product_id = filter.product_id;
+  if (filter.product_version_id !== undefined) where.product_version_id = filter.product_version_id;
   if (filter.business_case_id !== undefined) where.business_case_id = filter.business_case_id;
   if (filter.review_window) where.review_window = filter.review_window;
   if (filter.verdict) where.verdict = filter.verdict;
@@ -328,7 +418,10 @@ export async function createPostLaunchReview(
       const now = new Date();
       const created = await col.model.create(
         {
+          record_mode: 'actual',
           project_id: input.project_id,
+          product_id: input.product_id ?? null,
+          product_version_id: input.product_version_id ?? null,
           business_case_id: linkedBizCase?.id ?? input.business_case_id ?? null,
           review_window: input.review_window,
           planned_revenue_k: plannedRevenueK,
@@ -336,6 +429,9 @@ export async function createPostLaunchReview(
           planned_margin_pct: plannedMarginPct,
           actual_margin_pct: actualMarginPct,
           variance_pct: variancePct,
+          ...pickNullableMetrics(input as Record<string, unknown>),
+          data_completeness_status: input.data_completeness_status ?? 'unconnected',
+          evidence_source_json: input.evidence_source_json ?? {},
           verdict,
           lessons_learned_md: lessons,
           action_items_json: actionItems,
@@ -460,6 +556,12 @@ export async function updatePostLaunchReview(
 
     const updateRes = await col.model.update(
       {
+        record_mode: 'actual',
+        product_id: patch.product_id !== undefined ? patch.product_id : existing.product_id,
+        product_version_id:
+          patch.product_version_id !== undefined
+            ? patch.product_version_id
+            : existing.product_version_id,
         business_case_id:
           patch.business_case_id !== undefined ? patch.business_case_id : existing.business_case_id,
         planned_revenue_k: plannedRev,
@@ -467,6 +569,13 @@ export async function updatePostLaunchReview(
         planned_margin_pct: plannedMargin,
         actual_margin_pct: actualMargin,
         variance_pct: variancePct,
+        ...pickNullableMetrics(
+          patch as Record<string, unknown>,
+          existing as unknown as Record<string, unknown>,
+        ),
+        data_completeness_status:
+          patch.data_completeness_status ?? existing.data_completeness_status,
+        evidence_source_json: patch.evidence_source_json ?? existing.evidence_source_json,
         verdict,
         lessons_learned_md:
           patch.lessons_learned_md !== undefined

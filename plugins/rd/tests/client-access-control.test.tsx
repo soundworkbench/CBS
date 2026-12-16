@@ -87,6 +87,7 @@ function makeAdminProfile(): AccessProfileMeResponse {
     capabilities: {
       canManageAccess: true,
       canViewBlueprint: true,
+      canViewBusinessFinancials: false,
       canFreezeBaseline: true,
       canManageCapacity: true,
       canManageTrl: true,
@@ -110,6 +111,7 @@ function makeMemberProfile(): AccessProfileMeResponse {
     capabilities: {
       canManageAccess: false,
       canViewBlueprint: true,
+      canViewBusinessFinancials: false,
       canFreezeBaseline: false,
       canManageCapacity: false,
       canManageTrl: false,

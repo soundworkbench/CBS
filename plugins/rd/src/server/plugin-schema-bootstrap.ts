@@ -19,6 +19,7 @@ import { ensureTemplatesSeededIfEmpty } from './parametric-lib/parametric-servic
 import { ensureParametricLibTables } from './parametric-lib/schema';
 import { applyPartMasterAdditiveSchemaMigration } from './part-master/schema';
 import { ensurePowerUxTables } from './power-ux/collections';
+import { ensureProductWorkbenchTables } from './product-workbench/ddl';
 import { isPostgresDb } from './sap-plm-service';
 import { ensureWave4ReadinessTables } from './wave4-readiness/schema';
 import { ensureWorkboxTables } from './workbox/collections';
@@ -214,6 +215,13 @@ export async function ensureMissingNativeTablesExist(
     'rd_plm_lab_test_metrics',
     'rd_tech_trl_assessments',
     'rd_bom_reuse_snapshots',
+    'rd_products',
+    'rd_product_versions',
+    'rd_product_project_links',
+    'rd_product_lead_attributions',
+    'rd_commercial_simulations',
+    'rd_metric_gap_actions',
+    'rd_data_gap_registry',
   ]);
 
   const syncMissingDef = async (def: CollectionOptions): Promise<void> => {
@@ -429,6 +437,7 @@ export async function applyWave4AdditiveSchemaBootstrap(
   const capacityBaselineRes = await ensureCapacityBaselineTables(db, logger);
   const dfmeaLabRes = await ensureDfmeaLabTables(db, logger);
   const cbbTrlScoreRes = await ensureCbbTrlScoreTables(db, logger);
+  await ensureProductWorkbenchTables(db, logger);
 
   return {
     docRmaPilotStatements: docRmaPilotRes.executed,

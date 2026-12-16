@@ -8,6 +8,7 @@ export const COMMERCIAL_LOOP_INDEX_NAMES = [
   'uq_rd_bizcase_proj_scen',
   'idx_rd_bizcase_proj_id',
   'idx_rd_bizcase_status',
+  'idx_rd_bizcase_prod_id',
   'uq_rd_rm_dep_pair',
   'idx_rd_rm_dep_upstream',
   'idx_rd_rm_dep_downstream',
@@ -15,6 +16,7 @@ export const COMMERCIAL_LOOP_INDEX_NAMES = [
   'uq_rd_plr_proj_win',
   'idx_rd_plr_bizcase',
   'idx_rd_plr_verdict',
+  'idx_rd_plr_prod_id',
 ] as const;
 
 export const COMMERCIAL_LOOP_DDL_STATEMENTS: readonly string[] = [
@@ -91,6 +93,30 @@ export const COMMERCIAL_LOOP_DDL_STATEMENTS: readonly string[] = [
   `CREATE UNIQUE INDEX IF NOT EXISTS "uq_rd_plr_proj_win" ON "rd_post_launch_reviews" ("project_id", "review_window")`,
   `CREATE INDEX IF NOT EXISTS "idx_rd_plr_bizcase" ON "rd_post_launch_reviews" ("business_case_id")`,
   `CREATE INDEX IF NOT EXISTS "idx_rd_plr_verdict" ON "rd_post_launch_reviews" ("verdict")`,
+
+  // Wave 1B additive nullable product links & 90-day actuals columns (NULL = 未接入, NEVER coerce NULL to 0)
+  `ALTER TABLE IF EXISTS "rd_business_cases" ADD COLUMN IF NOT EXISTS "product_id" BIGINT`,
+  `ALTER TABLE IF EXISTS "rd_business_cases" ADD COLUMN IF NOT EXISTS "product_version_id" BIGINT`,
+  `CREATE INDEX IF NOT EXISTS "idx_rd_bizcase_prod_id" ON "rd_business_cases" ("product_id", "product_version_id")`,
+
+  `ALTER TABLE IF EXISTS "rd_post_launch_reviews" ADD COLUMN IF NOT EXISTS "record_mode" VARCHAR(24) NOT NULL DEFAULT 'actual'`,
+  `ALTER TABLE IF EXISTS "rd_post_launch_reviews" ADD COLUMN IF NOT EXISTS "product_id" BIGINT`,
+  `ALTER TABLE IF EXISTS "rd_post_launch_reviews" ADD COLUMN IF NOT EXISTS "product_version_id" BIGINT`,
+  `ALTER TABLE IF EXISTS "rd_post_launch_reviews" ADD COLUMN IF NOT EXISTS "planned_units" DOUBLE PRECISION`,
+  `ALTER TABLE IF EXISTS "rd_post_launch_reviews" ADD COLUMN IF NOT EXISTS "actual_units" DOUBLE PRECISION`,
+  `ALTER TABLE IF EXISTS "rd_post_launch_reviews" ADD COLUMN IF NOT EXISTS "actual_activated_units" DOUBLE PRECISION`,
+  `ALTER TABLE IF EXISTS "rd_post_launch_reviews" ADD COLUMN IF NOT EXISTS "actual_net_revenue_k" DOUBLE PRECISION`,
+  `ALTER TABLE IF EXISTS "rd_post_launch_reviews" ADD COLUMN IF NOT EXISTS "actual_gross_margin_pct" DOUBLE PRECISION`,
+  `ALTER TABLE IF EXISTS "rd_post_launch_reviews" ADD COLUMN IF NOT EXISTS "actual_rd_investment_k" DOUBLE PRECISION`,
+  `ALTER TABLE IF EXISTS "rd_post_launch_reviews" ADD COLUMN IF NOT EXISTS "actual_gtm_investment_k" DOUBLE PRECISION`,
+  `ALTER TABLE IF EXISTS "rd_post_launch_reviews" ADD COLUMN IF NOT EXISTS "planned_sub_conversion_pct" DOUBLE PRECISION`,
+  `ALTER TABLE IF EXISTS "rd_post_launch_reviews" ADD COLUMN IF NOT EXISTS "actual_paid_subscribers" DOUBLE PRECISION`,
+  `ALTER TABLE IF EXISTS "rd_post_launch_reviews" ADD COLUMN IF NOT EXISTS "actual_sub_conversion_pct" DOUBLE PRECISION`,
+  `ALTER TABLE IF EXISTS "rd_post_launch_reviews" ADD COLUMN IF NOT EXISTS "actual_recognized_sub_rev_k" DOUBLE PRECISION`,
+  `ALTER TABLE IF EXISTS "rd_post_launch_reviews" ADD COLUMN IF NOT EXISTS "actual_arr_k" DOUBLE PRECISION`,
+  `ALTER TABLE IF EXISTS "rd_post_launch_reviews" ADD COLUMN IF NOT EXISTS "data_completeness_status" VARCHAR(24) NOT NULL DEFAULT 'unconnected'`,
+  `ALTER TABLE IF EXISTS "rd_post_launch_reviews" ADD COLUMN IF NOT EXISTS "evidence_source_json" JSONB NOT NULL DEFAULT '{}'::jsonb`,
+  `CREATE INDEX IF NOT EXISTS "idx_rd_plr_prod_id" ON "rd_post_launch_reviews" ("product_id", "product_version_id")`,
 ];
 
 export function buildCommercialLoopDdlStatements(): string[] {

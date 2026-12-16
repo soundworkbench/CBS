@@ -451,12 +451,15 @@ describe('Financial Engine Precision, Bounds, Sparse Years & Edge Cases (P1-3/P1
 });
 
 describe('Fail-Closed 401/403 Read+Write RBAC, De-identified Audit & Freeze Guard (P1-4/P1-6/P2-2)', () => {
-  it('blocks roleless users and DB-lookup errors on ALL read endpoints (403) and enforces rd_builder/admin freeze without root bypass', async () => {
+  it('blocks roleless users, DB-lookup errors, and engineering roles on financial endpoints (403 FORBIDDEN_FINANCIAL_ACCESS) while enforcing strict financial freeze without root/rd_builder bypass', async () => {
     const db = createMockDb();
-    await db.getCollection('rolesUsers').model.create({ userId: 10, roleName: 'rd_member' });
-    await db.getCollection('rolesUsers').model.create({ userId: 11, roleName: 'rd_viewer' });
+    await db.getCollection('rolesUsers').model.create({ userId: 10, roleName: 'planning_editor' });
+    await db.getCollection('rolesUsers').model.create({ userId: 11, roleName: 'finance_viewer' });
+    await db.getCollection('rolesUsers').model.create({ userId: 12, roleName: 'rd_member' });
+    await db.getCollection('rolesUsers').model.create({ userId: 13, roleName: 'rd_viewer' });
     await db.getCollection('rolesUsers').model.create({ userId: 15, roleName: 'root' });
-    await db.getCollection('rolesUsers').model.create({ userId: 20, roleName: 'rd_builder' });
+    await db.getCollection('rolesUsers').model.create({ userId: 20, roleName: 'planning_admin' });
+    await db.getCollection('rolesUsers').model.create({ userId: 21, roleName: 'rd_builder' });
     await db.getCollection('rd_projects').model.create({ id: 101, work_item_id: 'WI-101', name: '测量成像项目', status: 'open' });
     const actions = createCommercialLoopActions(db as any);
 
@@ -483,6 +486,24 @@ describe('Fail-Closed 401/403 Read+Write RBAC, De-identified Audit & Freeze Guar
       expect(ctx.status, `${readAction} must reject roleless user with 403`).toBe(403);
     }
 
+    // Wave 1B: Engineering roles (rd_member, rd_viewer, rd_builder) MUST get 403 FORBIDDEN_FINANCIAL_ACCESS on financial endpoints,
+    // while non-financial roadmapDepsList stays 200!
+    for (const engUid of [12, 13, 21]) {
+      const bcCtx = makeCtx({ user: { id: engUid } });
+      await actions.businessCasesList(bcCtx, async () => {});
+      expect(bcCtx.status).toBe(403);
+      expect(bcCtx.body.error.code).toBe('FORBIDDEN_FINANCIAL_ACCESS');
+
+      const plrCtx = makeCtx({ user: { id: engUid } });
+      await actions.plrList(plrCtx, async () => {});
+      expect(plrCtx.status).toBe(403);
+      expect(plrCtx.body.error.code).toBe('FORBIDDEN_FINANCIAL_ACCESS');
+
+      const rmCtx = makeCtx({ user: { id: engUid } });
+      await actions.roadmapDepsList(rmCtx, async () => {});
+      expect(rmCtx.status).toBe(200);
+    }
+
     // P1-6: DB role lookup error fails closed with 403 on read endpoints
     const failingDb = createMockDb({ failRoleLookup: true });
     const failingActions = createCommercialLoopActions(failingDb as any);
@@ -490,7 +511,7 @@ describe('Fail-Closed 401/403 Read+Write RBAC, De-identified Audit & Freeze Guar
     await failingActions.businessCasesList(errReadCtx, async () => {});
     expect(errReadCtx.status).toBe(403);
 
-    // rd_viewer can read (200) but cannot write (403)
+    // finance_viewer can read (200) but cannot write (403)
     const viewerRead = makeCtx({ user: { id: 11, nickname: '观察者' } });
     await actions.businessCasesList(viewerRead, async () => {});
     expect(viewerRead.status).toBe(200);
@@ -526,22 +547,25 @@ describe('Fail-Closed 401/403 Read+Write RBAC, De-identified Audit & Freeze Guar
     expect(titleUpdateCtx.body.data.yearly_plan_json[0].revenueK).toBe(999.4);
     expect(titleUpdateCtx.body.data.npv_k).toBe(created.npv_k);
 
-    // P2-2: Strict freeze guard — `root` without `rd_builder`/`admin` gets 403 (no implicit root bypass)
-    const rootFreezeCtx = makeCtx({
-      user: { id: 15 },
-      body: { id: created.id, lock_version: 2 },
-    });
-    await actions.businessCaseFreeze(rootFreezeCtx, async () => {});
-    expect(rootFreezeCtx.status).toBe(403);
+    // P2-2: Strict freeze guard — `root` and `rd_builder` without freeze governance role get 403
+    for (const deniedFreezeUid of [15, 21]) {
+      const denyCtx = makeCtx({
+        user: { id: deniedFreezeUid },
+        body: { id: created.id, lock_version: 2 },
+      });
+      await actions.businessCaseFreeze(denyCtx, async () => {});
+      expect(denyCtx.status).toBe(403);
+      expect(denyCtx.body.error.code).toBe('FORBIDDEN_FINANCIAL_ACCESS');
+    }
 
-    // rd_builder freezes cleanly => 200, then update rejected => 409 BUSINESS_CASE_FROZEN
-    const builderFreezeCtx = makeCtx({
+    // planning_admin freezes cleanly => 200, then update rejected => 409 BUSINESS_CASE_FROZEN
+    const adminFreezeCtx = makeCtx({
       user: { id: 20 },
       body: { id: created.id, lock_version: 2 },
     });
-    await actions.businessCaseFreeze(builderFreezeCtx, async () => {});
-    expect(builderFreezeCtx.status).toBe(200);
-    expect(builderFreezeCtx.body.data.status).toBe('baseline_frozen');
+    await actions.businessCaseFreeze(adminFreezeCtx, async () => {});
+    expect(adminFreezeCtx.status).toBe(200);
+    expect(adminFreezeCtx.body.data.status).toBe('baseline_frozen');
 
     const tamperCtx = makeCtx({
       user: { id: 20 },
@@ -557,7 +581,7 @@ describe('Concurrent DAG Lock, Canonical FK & Lag/Type Propagation (P1-1/P1-2/P2
   it('serializes concurrent opposite edge inserts on an empty graph via pg_advisory_xact_lock and rejects orphan edges on empty rd_projects', async () => {
     // Gap 2: Empty rd_projects table MUST reject orphan dependency edges, business cases & PLRs with 404!
     const emptyProjDb = createMockDb();
-    await emptyProjDb.getCollection('rolesUsers').model.create({ userId: 10, roleName: 'rd_member' });
+    await emptyProjDb.getCollection('rolesUsers').model.create({ userId: 10, roleName: 'planning_editor' });
     const emptyActions = createCommercialLoopActions(emptyProjDb as any);
 
     const orphanDepCtx = makeCtx({
@@ -604,7 +628,7 @@ describe('Concurrent DAG Lock, Canonical FK & Lag/Type Propagation (P1-1/P1-2/P2
 
     // Concurrent empty-edge-table DAG serialization with valid projects
     const db = createMockDb({ dialect: 'postgres', yieldBeforeDepReadMs: 15 });
-    await db.getCollection('rolesUsers').model.create({ userId: 10, roleName: 'rd_member' });
+    await db.getCollection('rolesUsers').model.create({ userId: 10, roleName: 'planning_editor' });
     await db.getCollection('rd_projects').model.create({ id: 101, work_item_id: 'WI-101', name: 'P101', status: 'open' });
     await db.getCollection('rd_projects').model.create({ id: 102, work_item_id: 'WI-102', name: 'P102', status: 'open' });
     const actions = createCommercialLoopActions(db as any);
@@ -646,7 +670,7 @@ describe('Concurrent DAG Lock, Canonical FK & Lag/Type Propagation (P1-1/P1-2/P2
 
   it('prevents PK vs work_item_id cross-project collision, honors dependency_type, lag_days, and milestone rank', async () => {
     const db = createMockDb();
-    await db.getCollection('rolesUsers').model.create({ userId: 10, roleName: 'rd_member' });
+    await db.getCollection('rolesUsers').model.create({ userId: 10, roleName: 'planning_editor' });
     const actions = createCommercialLoopActions(db as any);
 
     // P1-2: Project 1 has work_item_id = '2' (collides with Project 2's numeric PK!)
@@ -810,7 +834,7 @@ describe('Concurrent DAG Lock, Canonical FK & Lag/Type Propagation (P1-1/P1-2/P2
 
   it('blocks inherited delay across already-started start_to_start nodes and enforces cbb_ready/cert_ready per hop (Gap 3)', async () => {
     const db = createMockDb();
-    await db.getCollection('rolesUsers').model.create({ userId: 10, roleName: 'rd_member' });
+    await db.getCollection('rolesUsers').model.create({ userId: 10, roleName: 'planning_editor' });
     const actions = createCommercialLoopActions(db as any);
 
     await db.getCollection('rd_projects').model.create({ id: 10, work_item_id: 'WI-A', name: '项目A', status: 'open' });
@@ -929,7 +953,7 @@ describe('Concurrent DAG Lock, Canonical FK & Lag/Type Propagation (P1-1/P1-2/P2
 
   it('recognizes native IPD node statuses (in_progress, pre_review, done, actual_start) so native projects do not false-alarm (P1-1)', async () => {
     const db = createMockDb();
-    await db.getCollection('rolesUsers').model.create({ userId: 10, roleName: 'rd_member' });
+    await db.getCollection('rolesUsers').model.create({ userId: 10, roleName: 'planning_editor' });
     const actions = createCommercialLoopActions(db as any);
 
     await db.getCollection('rd_projects').model.create({ id: 50, work_item_id: 'NAT-A', name: '原生项目A', status: 'open' });
@@ -1039,7 +1063,7 @@ describe('Concurrent DAG Lock, Canonical FK & Lag/Type Propagation (P1-1/P1-2/P2
 
   it('gives explicit non-completed status strict precedence over leftover historical actual_end on reopened nodes (Round-4 P1)', async () => {
     const db = createMockDb();
-    await db.getCollection('rolesUsers').model.create({ userId: 10, roleName: 'rd_member' });
+    await db.getCollection('rolesUsers').model.create({ userId: 10, roleName: 'planning_editor' });
     const actions = createCommercialLoopActions(db as any);
 
     await db.getCollection('rd_projects').model.create({ id: 80, work_item_id: 'REOPEN-A', name: '重开上游A', status: 'open' });
@@ -1123,7 +1147,7 @@ describe('Concurrent DAG Lock, Canonical FK & Lag/Type Propagation (P1-1/P1-2/P2
 
   it('distinguishes post-start blocked (has actual_start -> SS=0) from pre-start blocked (no actual_start -> SS propagates) (Round-5 P1)', async () => {
     const db = createMockDb();
-    await db.getCollection('rolesUsers').model.create({ userId: 10, roleName: 'rd_member' });
+    await db.getCollection('rolesUsers').model.create({ userId: 10, roleName: 'planning_editor' });
     const actions = createCommercialLoopActions(db as any);
 
     await db.getCollection('rd_projects').model.create({ id: 90, work_item_id: 'BLK-A', name: '阻塞上游A', status: 'open' });
@@ -1208,7 +1232,7 @@ describe('Concurrent DAG Lock, Canonical FK & Lag/Type Propagation (P1-1/P1-2/P2
 describe('PLR Project Ownership, Rebind Refresh & Strict Action Item Validation (P1-5/P1-6)', () => {
   it('blocks cross-project/missing business_case_id, blocks BC reassignment when referenced by PLR, refreshes snapshot on rebind, and strips PII in action item id', async () => {
     const db = createMockDb();
-    await db.getCollection('rolesUsers').model.create({ userId: 10, roleName: 'rd_member' });
+    await db.getCollection('rolesUsers').model.create({ userId: 10, roleName: 'planning_editor' });
     await db.getCollection('rd_projects').model.create({ id: 301, work_item_id: 'WI-301', name: '测量301', status: 'open' });
     await db.getCollection('rd_projects').model.create({ id: 302, work_item_id: 'WI-302', name: '气体302', status: 'open' });
     const actions = createCommercialLoopActions(db as any);
@@ -1377,7 +1401,7 @@ describe('PLR Project Ownership, Rebind Refresh & Strict Action Item Validation 
 
   it('serializes concurrent plrCreate and businessCaseUpdate project_id reassignment via shared FOR UPDATE lock (P1-2)', async () => {
     const db = createMockDb({ yieldBeforePlrCreateMs: 20 });
-    await db.getCollection('rolesUsers').model.create({ userId: 10, roleName: 'rd_member' });
+    await db.getCollection('rolesUsers').model.create({ userId: 10, roleName: 'planning_editor' });
     await db.getCollection('rd_projects').model.create({ id: 401, work_item_id: 'WI-401', name: 'P401', status: 'open' });
     await db.getCollection('rd_projects').model.create({ id: 402, work_item_id: 'WI-402', name: 'P402', status: 'open' });
     const actions = createCommercialLoopActions(db as any);

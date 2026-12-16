@@ -22,6 +22,28 @@ export const RD_BLUEPRINT_ROLES = [
 
 export type RdBlueprintRole = (typeof RD_BLUEPRINT_ROLES)[number];
 
+/**
+ * Single Source of Truth for business financial & commercial visibility across `/rd`.
+ * Strictly aligned with `HUB_ALLOWED_ROLES` (ZERO privilege escalation for OIDC default
+ * `rd_builder`, `rd_member`, `rd_engineer`, `rd_viewer`, `plm_admin`, `doc_control`,
+ * `member`, `mcp_readonly`, `ontology_*`, or unmapped roles).
+ */
+export const RD_FINANCIAL_VIEW_ROLES = [
+  'root',
+  'admin',
+  'hub_admin',
+  'hub_viewer',
+  'planning_admin',
+  'planning_approver',
+  'planning_editor',
+  'planning_reader',
+  'biz_exec',
+  'finance_viewer',
+  'product_business_viewer',
+] as const;
+
+export type RdFinancialViewRole = (typeof RD_FINANCIAL_VIEW_ROLES)[number];
+
 export const FORBIDDEN_PRIVILEGED_ROLES = ['root', 'admin'] as const;
 
 export const LEGACY_ROLE_ALIASES: Readonly<Record<string, StandardWorkbenchRole>> = {
@@ -161,6 +183,8 @@ export interface RolePermissionMatrixRow {
   permissions: Readonly<Record<StandardWorkbenchRole, RoleMatrixCell>>;
 }
 
+const CELL_READ_BLUEPRINT: RoleMatrixCell = { level: 'read', label: '蓝图只读' };
+
 export const ROLE_PERMISSION_MATRIX: readonly RolePermissionMatrixRow[] = [
   {
     moduleKey: 'insights',
@@ -246,11 +270,11 @@ export const ROLE_PERMISSION_MATRIX: readonly RolePermissionMatrixRow[] = [
     scopeDesc: '6 角色分配、飞书试用白名单、不可变审计与系统蓝图',
     permissions: {
       rd_builder: { level: 'manage', label: '治理台全权' },
-      rd_pmo: { level: 'read', label: '蓝图只读' },
-      plm_admin: { level: 'read', label: '蓝图只读' },
-      doc_control: { level: 'read', label: '蓝图只读' },
-      rd_member: { level: 'read', label: '蓝图只读' },
-      rd_viewer: { level: 'read', label: '蓝图只读' },
+      rd_pmo: CELL_READ_BLUEPRINT,
+      plm_admin: CELL_READ_BLUEPRINT,
+      doc_control: CELL_READ_BLUEPRINT,
+      rd_member: CELL_READ_BLUEPRINT,
+      rd_viewer: CELL_READ_BLUEPRINT,
     },
   },
 ] as const;
@@ -258,6 +282,7 @@ export const ROLE_PERMISSION_MATRIX: readonly RolePermissionMatrixRow[] = [
 export interface WorkbenchCapabilities {
   canManageAccess: boolean;
   canViewBlueprint: boolean;
+  canViewBusinessFinancials: boolean;
   canFreezeBaseline: boolean;
   canManageCapacity: boolean;
   canManageTrl: boolean;
@@ -271,6 +296,7 @@ export interface WorkbenchCapabilities {
 export const DEFAULT_READONLY_CAPABILITIES: Readonly<WorkbenchCapabilities> = Object.freeze({
   canManageAccess: false,
   canViewBlueprint: false,
+  canViewBusinessFinancials: false,
   canFreezeBaseline: false,
   canManageCapacity: false,
   canManageTrl: false,
@@ -340,7 +366,20 @@ export function hasBlueprintReadRole(rawRoles: readonly string[]): boolean {
   return false;
 }
 
-export function computeWorkbenchCapabilities(rawRoles: readonly string[]): {
+export function hasFinancialViewRole(rawRoles: readonly string[]): boolean {
+  for (const r of rawRoles) {
+    const trimmed = String(r ?? '').trim().toLowerCase();
+    if (trimmed && (RD_FINANCIAL_VIEW_ROLES as readonly string[]).includes(trimmed)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function computeWorkbenchCapabilities(
+  rawRoles: readonly string[],
+  options?: { rolesVerifiedFromDb?: boolean },
+): {
   standardRoles: StandardWorkbenchRole[];
   primaryRole: PrimaryWorkbenchRole;
   primaryRoleLabel: string;
@@ -366,10 +405,13 @@ export function computeWorkbenchCapabilities(rawRoles: readonly string[]): {
   const canViewBlueprint = RD_BLUEPRINT_ROLES.some(
     (role) => rawSet.has(role) || stdSet.has(role as StandardWorkbenchRole),
   );
+  const canViewBusinessFinancials =
+    options?.rolesVerifiedFromDb === true && hasFinancialViewRole(rawRoles);
 
   const capabilities: WorkbenchCapabilities = {
     canManageAccess: isAdmin,
     canViewBlueprint,
+    canViewBusinessFinancials,
     canFreezeBaseline: isAdmin || isPmo,
     canManageCapacity: isAdmin || isPmo,
     canManageTrl: isAdmin || isPmo || isPlmAdmin,

@@ -1,4 +1,5 @@
 import type { Database } from '@nocobase/database';
+import { hasFinancialViewRole, RD_FINANCIAL_VIEW_ROLES } from '../../shared/access-control/types';
 import {
   IPD_ISSUE_SEVERITY_LABELS,
   IPD_ISSUE_STATUS_LABELS,
@@ -141,7 +142,43 @@ export const COMMAND_PALETTE_QUICK_ACTIONS: readonly CommandSearchItem[] = [
     actionKey: 'create:issue',
     keywords: ['new issue', 'create bug', '新建问题', '提缺陷'],
   },
+  {
+    id: 'action:nav:business-case',
+    group: 'actions',
+    title: '前往 · 商业论证',
+    subtitle: '商业论证与 3 年财务模型（仅限经营财务角色）',
+    badge: '经营',
+    navKey: 'commercial',
+    keywords: ['商业论证', 'business case', 'npv', 'irr'],
+  },
+  {
+    id: 'action:nav:portfolio',
+    group: 'actions',
+    title: '前往 · 投资组合',
+    subtitle: '产品线投资组合与经营总览（仅限经营财务角色）',
+    badge: '经营',
+    navKey: 'biz-overview',
+    keywords: ['投资组合', 'portfolio', '经营总览'],
+  },
+  {
+    id: 'action:nav:profitability',
+    group: 'actions',
+    title: '前往 · 盈利分析',
+    subtitle: '上市 90 天实际盈利复盘分析（仅限经营财务角色）',
+    badge: '经营',
+    navKey: 'growth',
+    keywords: ['盈利分析', 'profitability', '复盘', '毛利率'],
+  },
 ];
+
+const FINANCIAL_QUICK_ACTION_RE = /商业论证|投资组合|盈利分析|business\s*case|portfolio|profitability/i;
+
+export function isFinancialQuickAction(item: CommandSearchItem): boolean {
+  if (FINANCIAL_QUICK_ACTION_RE.test(item.title) || FINANCIAL_QUICK_ACTION_RE.test(item.subtitle ?? '')) {
+    return true;
+  }
+  return (item.keywords ?? []).some((kw) => FINANCIAL_QUICK_ACTION_RE.test(kw));
+}
 
 /**
  * Escapes PostgreSQL LIKE/ILIKE wildcards (`\`, `%`, `_`) so user input is matched literally.
@@ -158,13 +195,20 @@ function extractQueryRows(raw: unknown): Record<string, any>[] {
   return raw as Record<string, any>[];
 }
 
-function matchQuickActions(q: string, limit: number): CommandSearchItem[] {
+function matchQuickActions(
+  q: string,
+  limit: number,
+  canViewBusinessFinancials: boolean,
+): CommandSearchItem[] {
+  const allowedActions = canViewBusinessFinancials
+    ? COMMAND_PALETTE_QUICK_ACTIONS
+    : COMMAND_PALETTE_QUICK_ACTIONS.filter((item) => !isFinancialQuickAction(item));
   const lower = q.toLowerCase();
   if (!lower) {
-    return COMMAND_PALETTE_QUICK_ACTIONS.slice(0, limit);
+    return allowedActions.slice(0, limit);
   }
   const scored: Array<{ item: CommandSearchItem; rank: number }> = [];
-  for (const item of COMMAND_PALETTE_QUICK_ACTIONS) {
+  for (const item of allowedActions) {
     const titleLower = item.title.toLowerCase();
     const subLower = (item.subtitle ?? '').toLowerCase();
     const kwHit = (item.keywords ?? []).some((k) => k.toLowerCase().includes(lower));
@@ -440,7 +484,11 @@ export async function searchCommandPalette(
   input: unknown,
   actor: PowerUxActor,
 ): Promise<CommandPaletteSearchResponse> {
-  assertPowerUxHasRole(actor, COMMAND_SEARCH_READ_ROLES, '全局快捷检索');
+  assertPowerUxHasRole(
+    actor,
+    [...COMMAND_SEARCH_READ_ROLES, ...RD_FINANCIAL_VIEW_ROLES],
+    '全局快捷检索',
+  );
 
   const parsed = CommandPaletteSearchSchema.safeParse(input ?? {});
   if (!parsed.success) {
@@ -459,6 +507,7 @@ export async function searchCommandPalette(
       : COMMAND_SEARCH_GROUPS,
   );
   const includeTestProjects = isAdminRoleSet(actor.roles);
+  const canViewBusinessFinancials = hasFinancialViewRole(actor.roles);
 
   const [projects, tasks, issues, parts] = await Promise.all([
     enabledGroups.has('projects')
@@ -469,7 +518,9 @@ export async function searchCommandPalette(
     enabledGroups.has('parts') ? searchParts(db, q, limit) : Promise.resolve([]),
   ]);
 
-  const actions = enabledGroups.has('actions') ? matchQuickActions(q, limit) : [];
+  const actions = enabledGroups.has('actions')
+    ? matchQuickActions(q, limit, canViewBusinessFinancials)
+    : [];
 
   const groups: Record<CommandSearchGroup, CommandSearchItem[]> = {
     actions,

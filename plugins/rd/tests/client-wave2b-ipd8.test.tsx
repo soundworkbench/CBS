@@ -263,7 +263,7 @@ describe('Wave 2B: Navigation IA, Governance Migration & 8 Two-Char IPD Modules'
       total: 2,
       facets: {
         byLayer: { customer: 0, product: 1, system: 1 },
-        bySource: { 客户需求: 1, 市场规划: 0, 合规标准: 0, 内部优化: 1, 洞察转化: 0 },
+        bySource: { 客户需求: 1, 市场规划: 0, 合规标准: 0, 内部优化: 1, 洞察转化: 0, 复盘纠偏: 0 },
         byPriority: { P0: 1, P1: 1, P2: 0 },
         byStatus: { 待评审: 0, 已规划: 1, 开发中: 1, 已验证: 0, 已发布: 0 },
         bySourceSystem: { native: 1, meegle: 1 },
@@ -836,7 +836,7 @@ describe('Wave 2B: Navigation IA, Governance Migration & 8 Two-Char IPD Modules'
           total: manyReqs.length,
           facets: {
             byLayer: { customer: 0, product: manyReqs.length, system: 0 },
-            bySource: { 客户需求: manyReqs.length, 市场规划: 0, 合规标准: 0, 内部优化: 0, 洞察转化: 0 },
+            bySource: { 客户需求: manyReqs.length, 市场规划: 0, 合规标准: 0, 内部优化: 0, 洞察转化: 0, 复盘纠偏: 0 },
             byPriority: { P0: 0, P1: manyReqs.length, P2: 0 },
             byStatus: { 待评审: manyReqs.length, 已规划: 0, 开发中: 0, 已验证: 0, 已发布: 0 },
             bySourceSystem: { native: manyReqs.length, meegle: 0 },

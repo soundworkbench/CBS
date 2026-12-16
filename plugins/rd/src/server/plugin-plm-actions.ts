@@ -38,6 +38,12 @@ import {
   transitionEcn,
   updatePart,
 } from './plm-service';
+import { getBomLinkedDocsBatch } from './plm/bom-linked-docs-service';
+import {
+  assertProductReadAccess,
+  ProductWorkbenchError,
+  resolveProductWorkbenchActor,
+} from './product-workbench/errors';
 import {
   handleActionError,
   parseOptionalBoolean,
@@ -197,6 +203,29 @@ export function createPlmCoreActions(db: Database): Record<string, ResourcerActi
             sendJson(ctx, await computeBomDiff(db, productId, { plant, bomKey, maxDepth }));
           } catch (err) {
             handleActionError(ctx, err);
+          }
+          await next();
+        },
+
+        plmBomLinkedDocs: async (ctx, next) => {
+          try {
+            const lookupDb = (ctx.db as Database | undefined) ?? db;
+            const actor = await resolveProductWorkbenchActor(ctx, lookupDb);
+            assertProductReadAccess(actor, '批量查询 BOM 关联受控图档与合规锁');
+            const body = getRequestBody(ctx);
+            const rawSapCodes =
+              body.sapCodes ??
+              body.sap_codes ??
+              getQueryString(ctx, 'sapCodes') ??
+              getQueryString(ctx, 'sap_codes') ??
+              [];
+            sendJson(ctx, await getBomLinkedDocsBatch(lookupDb, rawSapCodes));
+          } catch (err) {
+            if (err instanceof ProductWorkbenchError) {
+              sendError(ctx, err.status, err.code, err.message, err.details);
+            } else {
+              handleActionError(ctx, err);
+            }
           }
           await next();
         },

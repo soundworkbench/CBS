@@ -199,6 +199,7 @@ describe('Access Control auth, RBAC fail-closed & capabilities', () => {
     expect((pmoCtx.body as any).data.capabilities).toEqual({
       canManageAccess: false,
       canViewBlueprint: true,
+      canViewBusinessFinancials: false,
       canFreezeBaseline: true,
       canManageCapacity: true,
       canManageTrl: true,
