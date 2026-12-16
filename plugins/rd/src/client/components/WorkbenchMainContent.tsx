@@ -204,7 +204,7 @@ export interface WorkbenchMainContentProps {
   onOpenPlmDrawer?: (payload: PlmDrawerPayload | null, immediate?: boolean) => void;
   onToast?: (msg: string) => void;
   ipdOpsProjectId: string;
-  ipdOpsProjectOptions: Array<{ projectId: string; projectName: string }>;
+  ipdOpsProjectOptions: Array<{ projectId: string; projectName: string; productLine?: string }>;
   currentUser: WorkbenchCurrentUser | null;
   onOpenProjectReview?: (projectId: string, nodeKey?: string) => void;
   // Planning

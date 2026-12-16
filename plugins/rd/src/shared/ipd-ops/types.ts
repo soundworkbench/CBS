@@ -546,3 +546,34 @@ export interface ReminderResult {
   dryRun: number;
   skipped: number;
 }
+
+export type IpdTimesheetDepartmentSource =
+  | 'ontology'
+  | 'profile'
+  | 'timesheet_history'
+  | 'default';
+
+export interface IpdTimesheetDepartmentOption {
+  code: string;
+  name: string;
+  parentName?: string;
+  source: IpdTimesheetDepartmentSource;
+}
+
+export interface IpdTimesheetDepartmentsResponse {
+  departments: IpdTimesheetDepartmentOption[];
+  defaultDepartment: string | null;
+}
+
+export const DEFAULT_TIMESHEET_DEPARTMENTS: readonly IpdTimesheetDepartmentOption[] = [
+  { code: 'rd_hardware', name: '硬件研发部', parentName: '研发中心', source: 'default' },
+  { code: 'rd_embedded', name: '嵌入式研发部', parentName: '研发中心', source: 'default' },
+  { code: 'rd_software', name: '软件研发部', parentName: '研发中心', source: 'default' },
+  { code: 'rd_mechanical', name: '结构设计部', parentName: '研发中心', source: 'default' },
+  { code: 'rd_measurement', name: '测量与算法部', parentName: '研发中心', source: 'default' },
+  { code: 'rd_test_qa', name: '测试与质量部', parentName: '研发中心', source: 'default' },
+  { code: 'rd_pmo', name: '项目管理部 (PMO)', parentName: '研发中心', source: 'default' },
+  { code: 'product_mgmt', name: '产品管理部', parentName: '产品中心', source: 'default' },
+  { code: 'mfg_engineering', name: '工艺与试产部', parentName: '制造中心', source: 'default' },
+  { code: 'field_support', name: '技术支持与交付部', parentName: '客户服务', source: 'default' },
+];
