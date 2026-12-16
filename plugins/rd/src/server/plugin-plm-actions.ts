@@ -1,3 +1,4 @@
+import { createPartGovernanceActions } from './plm-media/actions';
 import type { Database } from '@nocobase/database';
 import {
   getQueryString,
@@ -54,6 +55,7 @@ import {
 
 export function createPlmCoreActions(db: Database): Record<string, ResourcerActionHandler> {
   return {
+        ...createPartGovernanceActions(db),
         // ---- PLM Actions ----
         plmOverview: async (ctx, next) => {
           try {
@@ -74,6 +76,7 @@ export function createPlmCoreActions(db: Database): Record<string, ResourcerActi
               await listParts(db, {
                 q: getQueryString(ctx, 'q'),
                 productType: getQueryString(ctx, 'productType'),
+                cleansingStatus: getQueryString(ctx, 'cleansingStatus'),
                 productGroup: getQueryString(ctx, 'productGroup'),
                 dataSource: getQueryString(ctx, 'dataSource') as any,
                 tool: getQueryString(ctx, 'tool'),

@@ -1,3 +1,4 @@
+import { approvedSearch, projectPage, statusClause } from '../part-catalog/projection';
 import type { Database } from '@nocobase/database';
 import type {
   PlmAvlSupplier,
@@ -41,6 +42,12 @@ export async function listParts(
 
   const q = (filter.q ?? '').trim();
   const productType = (filter.productType ?? '').trim().toUpperCase();
+  const types = productType && productType !== 'ALL' ? productType.split(',') : [];
+  const statuses = filter.cleansingStatus ? filter.cleansingStatus.split(',') : [];
+  if (types.length > 100 || types.some(type => !type || type.length > 80) || statuses.length > 3) {
+    throw new PlmServiceError('INVALID_INPUT', 400, '物料筛选条件无效');
+  }
+  const statusClauses = statuses.map(statusClause);
   const productGroup = (filter.productGroup ?? '').trim();
   const dataSource = filter.dataSource && filter.dataSource !== 'all' ? filter.dataSource : undefined;
   const tool = (filter.tool ?? '').trim();
@@ -54,16 +61,17 @@ export async function listParts(
     const clauses: string[] = [];
     const params: unknown[] = [];
 
+    if (statusClauses.length) clauses.push('(' + statusClauses.join(' OR ') + ')');
     if (q) {
       params.push(`%${q}%`);
       const idx = params.length;
       clauses.push(
-        `(sap_code ILIKE $${idx} OR name ILIKE $${idx} OR COALESCE(spec, '') ILIKE $${idx} OR COALESCE(category, '') ILIKE $${idx} OR COALESCE(product_group, '') ILIKE $${idx})`,
+        `(sap_code ILIKE $${idx} OR name ILIKE $${idx} OR COALESCE(spec, '') ILIKE $${idx} OR ${approvedSearch}$${idx}) OR COALESCE(category, '') ILIKE $${idx} OR COALESCE(product_group, '') ILIKE $${idx})`,
       );
     }
-    if (productType && productType !== 'ALL') {
-      params.push(productType);
-      clauses.push(`UPPER(COALESCE(product_type, '')) = $${params.length}`);
+    if (types.length) {
+      params.push(types);
+      clauses.push(`UPPER(COALESCE(product_type, '')) = ANY($${params.length}::text[])`);
     }
     if (productGroup) {
       params.push(productGroup);
@@ -165,6 +173,7 @@ export async function listParts(
     const totalPages = Math.max(1, Math.ceil(total / pageSize));
     const items = pageRows.map((r) => mapPartRow(r, filesBySap.get(String(r.sap_code)) ?? []));
 
+    await projectPage(db, items);
     const facets: PlmPartsFacets = {
       productTypes: formatProductTypeFacets(typeFacetRows),
       sapLiveParts: Number(sourceFacetRows[0]?.sap_live_parts ?? 0),
@@ -220,9 +229,7 @@ export async function listParts(
 
   const qLower = q.toLowerCase();
   const filtered = allParts.filter((part) => {
-    if (productType && productType !== 'ALL') {
-      if ((part.productType ?? '').toUpperCase() !== productType) return false;
-    }
+    if (types.length && !types.includes((part.productType ?? '').toUpperCase())) return false;
     if (productGroup && (part.productGroup ?? '') !== productGroup) return false;
     if (dataSource && part.dataSource !== dataSource) return false;
     if (tool && tool !== 'ALL') {
@@ -243,6 +250,7 @@ export async function listParts(
     if (category && part.category !== category) return false;
     if (hasBom !== undefined && Boolean(part.hasBom) !== hasBom) return false;
     if (lockedOnly && !part.files.some((f) => f.lockState === 'checked_out')) return false;
+    if (statuses.length && !statuses.includes('pending')) return false;
     if (qLower) {
       const hit =
         part.sap.toLowerCase().includes(qLower) ||
@@ -296,6 +304,7 @@ export async function getPartDetail(
   if (!part) {
     throw new PlmServiceError('PART_NOT_FOUND', 404, `未找到 SAP 料号：${cleanSap}`);
   }
+  if (isPostgresDb(db)) await projectPage(db, [part]);
   return { part, whereUsed };
 }
 

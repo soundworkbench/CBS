@@ -1,3 +1,4 @@
+import { WorkbenchFacetedFilter } from '@soundworkbench/workbench-kit/patterns';
 import { SingleFacet } from '../ui/tableFilters';
 import React from 'react';
 import type { PlmBomResponse } from '../../shared/plm/index.js';
@@ -18,10 +19,10 @@ export interface PlmBomMetaRowProps {
     rect: { left: number; width: number; ready: boolean };
   };
   onChangeCadTool: (tool: keyof typeof CAD_FILTER_LABELS) => void;
-  partFilter: string;
+  partFacets: { types: string[]; bom: string[]; sources: string[] };
   visiblePartFilterOptions: ReadonlyArray<{ key: string; label: string }>;
   facetCounts: Record<string, number>;
-  onChangePartFilter: (key: any) => void;
+  changeFacet: (key: 'types' | 'bom' | 'sources') => (values: string[]) => void;
 }
 
 const CAD_FILTER_LABELS = { ALL: '全部', SolidWorks: 'SW', UG: 'UG', Cadence: 'OrCAD', Altium: 'AD' } as const;
@@ -37,10 +38,10 @@ export function PlmBomMetaRow({
   cadFilterOptions,
   cadPill,
   onChangeCadTool,
-  partFilter,
+  partFacets,
   visiblePartFilterOptions,
   facetCounts,
-  onChangePartFilter,
+  changeFacet,
 }: PlmBomMetaRowProps) {
   const activeBomType = getSapTypeMeta(bom?.productType);
 
@@ -118,11 +119,16 @@ export function PlmBomMetaRow({
   }
 
   return (
-    <div data-plm-part-type-filter="true">
-      <SingleFacet title="物料类型" value={partFilter} onChange={onChangePartFilter}
-        options={visiblePartFilterOptions.filter(opt => opt.key !== 'ALL').map(({key, label}) => ({
-          value: key, label, count: facetCounts[key],
-        }))} />
-    </div>
+    <>
+      <div data-plm-part-type-filter="true">
+        <WorkbenchFacetedFilter title="物料类型" value={partFacets.types} onChange={changeFacet('types')}
+          options={visiblePartFilterOptions.map(({key, label}) => ({ value: key, label, count: facetCounts[key] }))} />
+      </div>
+      <WorkbenchFacetedFilter title="BOM" value={partFacets.bom} onChange={changeFacet('bom')}
+        options={[{value:'yes',label:'含 BOM'}, {value:'no',label:'无 BOM'}]} />
+      {(facetCounts.SEED > 0 || partFacets.sources.length > 0) &&
+        <WorkbenchFacetedFilter title="数据来源" value={partFacets.sources} onChange={changeFacet('sources')}
+          options={[{value:'sap_live',label:'SAP',count:facetCounts.SAP}, {value:'seed',label:'PLM 样机',count:facetCounts.SEED}]} />}
+    </>
   );
 }

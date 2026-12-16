@@ -300,6 +300,27 @@ describe('baseline drawer scope and response order', () => {
 });
 
 describe('part detail history', () => {
+  it('keeps multiple material types and cleansing states and resets pagination', async () => {
+    window.history.replaceState(null, '', '/rd/plm#plm/parts');
+    render(<RoutedPlm />);
+    fireEvent.click(await screen.findByRole('button', { name: '物料类型' }));
+    fireEvent.click(screen.getByRole('option', { name: /ROH/ }));
+    fireEvent.click(screen.getByRole('option', { name: /FERT/ }));
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    await waitFor(() => expect(api.fetchPlmParts).toHaveBeenLastCalledWith(expect.objectContaining({
+      productType: 'ROH,FERT', page: 1,
+    })));
+    fireEvent.click(screen.getByRole('tab', { name: '规格清洗' }));
+    fireEvent.click(await screen.findByRole('button', { name: /清洗状态/ }));
+    fireEvent.click(screen.getByRole('option', { name: '待核准' }));
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    await waitFor(() => expect(api.fetchPlmParts).toHaveBeenLastCalledWith(expect.objectContaining({
+      cleansingStatus: 'pending,review', page: 1,
+    })));
+    fireEvent.click(screen.getByRole('button', { name: '重置' }));
+    await waitFor(() => expect(api.fetchPlmParts).toHaveBeenLastCalledWith({ page: 1, pageSize: 50 }));
+  });
+
   it('restores ledger query, type, page and scroll without fetching again', async () => {
     window.history.replaceState(null, '', '/rd/plm#plm/parts');
     render(<RoutedPlm />);
