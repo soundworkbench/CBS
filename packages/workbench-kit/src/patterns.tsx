@@ -9,38 +9,7 @@ export { WorkbenchFacetedFilter, type WorkbenchFacetedFilterProps } from './tabl
 export * from './status-pill'
 export * from './hover-card'
 export * from './content'
-
-export interface WorkbenchPageHeaderProps {
-  title: string
-  description?: React.ReactNode
-  actions?: React.ReactNode
-  badge?: React.ReactNode
-  eyebrow?: React.ReactNode
-  className?: string
-}
-
-export function WorkbenchPageHeader({
-  title,
-  description,
-  actions,
-  badge,
-  eyebrow,
-  className,
-}: WorkbenchPageHeaderProps) {
-  const headerClass = className ? `sw-page-header ${className}` : 'sw-page-header'
-  const hasExtras = eyebrow != null || badge != null
-  return <header className={headerClass}>
-    {hasExtras ? <div className="sw-page-header-main">
-      {eyebrow && <div className="sw-page-eyebrow">{eyebrow}</div>}
-      <div className="sw-page-title-row">
-        <h1>{title}</h1>
-        {badge}
-      </div>
-      {description && <p>{description}</p>}
-    </div> : <div><h1>{title}</h1>{description && <p>{description}</p>}</div>}
-    {actions && <div className="sw-page-actions">{actions}</div>}
-  </header>
-}
+export * from './layout'
 
 export function WorkbenchTabs<Key extends string>({ label, items, value, onChange, disabled }: {
   label: string; items: readonly { key: Key; label: string }[]; value: Key

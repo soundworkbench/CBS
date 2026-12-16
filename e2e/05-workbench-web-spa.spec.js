@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { assertStructuralSpacing } = require('./helpers/layout-probe');
 
 let serverHandle;
 let spaAccounts;
@@ -295,5 +296,28 @@ test.describe('Phase 4A: Standalone Vite workbench-web SPA', () => {
     await page.waitForSelector('.sw-shell-root[data-sw-domain="hub"]');
     expect(new URL(page.url()).pathname).toBe('/hub');
     expect(pageErrors).toEqual([]);
+  });
+
+  test('enforces structural spacing hard assertions across rendered workbench-web SPA routes', async ({ page }) => {
+    await seedAccount(page, spaAccounts.admin);
+
+    const routes = [
+      { path: '/hub', waitFor: '[data-sw-view="hub"] h1', requireTablist: false },
+      { path: '/planning', waitFor: '[data-sw-view="planning"] h1', requireTablist: false },
+      { path: '/insights', waitFor: '[data-sw-view="insights"] h1', requireTablist: false },
+      { path: '/insights/news', waitFor: '[data-sw-view="insights"] [role="tablist"]', requireTablist: true },
+      { path: '/rd', waitFor: '[data-sw-view="rd"] h1', requireTablist: false },
+      { path: '/rd/plm', waitFor: '[data-sw-view="rd"] [role="tablist"]', requireTablist: true },
+      { path: '/platform', waitFor: '[data-sw-view="platform"] .cry-ont-root h1', requireTablist: false },
+      { path: '/platform/crosswalk', waitFor: '[data-sw-view="platform"] .cry-ont-root h1', requireTablist: false },
+    ];
+
+    for (const route of routes) {
+      await page.goto(`${serverHandle.baseUrl}${route.path}`, { waitUntil: 'networkidle' });
+      await page.waitForSelector(route.waitFor);
+      await assertStructuralSpacing(page, expect, `workbench-web:${route.path}`, {
+        requireTablist: route.requireTablist,
+      });
+    }
   });
 });

@@ -1,5 +1,5 @@
 const { test, expect } = require('@playwright/test');
-const { probeWorkbenchLayout } = require('./helpers/layout-probe');
+const { probeWorkbenchLayout, assertStructuralSpacing } = require('./helpers/layout-probe');
 
 test.describe('Layer 1.1: Layout, Theme Tokens, and Visual Baselines', () => {
   const workbenches = [
@@ -23,7 +23,28 @@ test.describe('Layer 1.1: Layout, Theme Tokens, and Visual Baselines', () => {
       expect(probe.rdNavCount, `${wb.path} must have zero legacy .rd-nav-list`).toBe(0);
       expect(probe.bulletViolations, `${wb.path} must have zero list bullets`).toEqual([]);
       expect(probe.horizontalOverflowPx, `${wb.path} horizontal overflow must be 0px`).toBe(0);
+      await assertStructuralSpacing(page, expect, wb.path);
     }
+  });
+
+  test('enforces structural spacing hard assertions on canonical @soundworkbench/workbench-kit layout primitives', async ({ page }) => {
+    await page.goto('/platform/primitives', { waitUntil: 'networkidle' });
+    await expect(page.getByRole('heading', { name: 'Layout Primitives Reference' })).toBeVisible();
+
+    const spacing = await assertStructuralSpacing(page, expect, '/platform/primitives', {
+      requireTablist: true,
+      requireDataCardToolbar: true,
+    });
+    expect(spacing.headingLeftGap).toBeGreaterThanOrEqual(20);
+    expect(spacing.headingTopGap).toBeGreaterThanOrEqual(16);
+    expect(spacing.tabGaps[0].gapPx).toBeGreaterThanOrEqual(12);
+    expect(spacing.dataCardToolbars[0].paddingTop).toBeGreaterThanOrEqual(12);
+    expect(spacing.dataCardToolbars[0].paddingLeft).toBeGreaterThanOrEqual(12);
+
+    // Zero icons in text-only PageTabs and zero bare <select> in FacetFilterBar
+    await expect(page.locator('[data-slot="page-tabs"] [role="tablist"] svg')).toHaveCount(0);
+    await expect(page.locator('[data-slot="facet-filter-bar"] select')).toHaveCount(0);
+    await expect(page.locator('[data-slot="data-card-pagination"] nav')).toBeVisible();
   });
 
   test('switches light/dark theme via SidebarFooter user menu with brand primary token active and matches visual baselines', async ({ page }) => {

@@ -16,10 +16,16 @@ import {
   type ShellPreferences,
 } from '../../plugins/workbench-shell/src/shared/registration';
 import {
+  Button,
+  WorkbenchDataCard,
+  WorkbenchFacetFilterBar,
   WorkbenchFormCard,
   WorkbenchForbidden,
+  WorkbenchPage,
   WorkbenchPageHeader,
   WorkbenchPageShell,
+  WorkbenchPageTabs,
+  WorkbenchPagination,
   createViewerDraftStore,
   type ViewerScope,
 } from '../../packages/workbench-kit/src';
@@ -121,6 +127,79 @@ const DOMAIN_SUMMARIES: Record<string, { title: string; subtitle: string; kpis: 
     ],
   },
 };
+
+function KitPrimitivesShowcase({ location }: { location: string }) {
+  const [tab, setTab] = useState<'overview' | 'records'>('overview');
+  const [query, setQuery] = useState('');
+  const [status, setStatus] = useState<string[]>(['active']);
+  const [offset, setOffset] = useState(0);
+
+  return (
+    <div className="sw-workbench-root platform-main" data-sw-view="platform" style={{ width: '100%' }}>
+      <WorkbenchPage>
+        <WorkbenchPageHeader
+          title="Layout Primitives Reference"
+          description={`Canonical kit primitives showcase (${location})`}
+          primaryAction={<Button>Create Record</Button>}
+        />
+        <WorkbenchPageTabs
+          label="Showcase Sections"
+          value={tab}
+          onChange={setTab}
+          items={[
+            { key: 'overview', label: 'Overview', count: 24 },
+            { key: 'records', label: 'Records', count: 12 },
+          ]}
+        >
+          <WorkbenchDataCard
+            toolbar={
+              <WorkbenchFacetFilterBar
+                aria-label="Reference Filters"
+                search={{
+                  'aria-label': 'Search records',
+                  placeholder: 'Search records…',
+                  value: query,
+                  onChange: (event) => setQuery(event.target.value),
+                }}
+                facets={[
+                  {
+                    key: 'status',
+                    title: 'Status',
+                    value: status,
+                    onChange: setStatus,
+                    options: [
+                      { value: 'active', label: 'Active', count: 16 },
+                      { value: 'archived', label: 'Archived', count: 8 },
+                    ],
+                  },
+                ]}
+                onReset={() => {
+                  setQuery('');
+                  setStatus([]);
+                }}
+              />
+            }
+            footerSummary={<span>Showing 1–10 of 24 items</span>}
+            pagination={
+              <WorkbenchPagination
+                label="Records pagination"
+                previous="Prev"
+                next="Next"
+                offset={offset}
+                nextOffset={offset + 10 < 24 ? offset + 10 : null}
+                pageSize={10}
+                total={24}
+                onChange={setOffset}
+              />
+            }
+          >
+            <div style={{ padding: '16px' }}>Active tab: {tab}</div>
+          </WorkbenchDataCard>
+        </WorkbenchPageTabs>
+      </WorkbenchPage>
+    </div>
+  );
+}
 
 function DomainContent({
   domainId,
@@ -378,12 +457,16 @@ function E2EApp() {
       }}
     >
       <WorkbenchShell session={session} api={api} location={location} navigate={navigate}>
-        <DomainContent
-          domainId={currentDomain.id}
-          location={location}
-          viewer={viewerScope}
-          profileNickname={activeProfile.nickname}
-        />
+        {location.startsWith('/platform/primitives') ? (
+          <KitPrimitivesShowcase location={location} />
+        ) : (
+          <DomainContent
+            domainId={currentDomain.id}
+            location={location}
+            viewer={viewerScope}
+            profileNickname={activeProfile.nickname}
+          />
+        )}
       </WorkbenchShell>
     </MockUserContext.Provider>
   );
