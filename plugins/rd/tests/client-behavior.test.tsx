@@ -404,11 +404,11 @@ describe('1. 4-group sidebar routing, CBB Shelf, Insights, 6 PLM sub-menus & ove
     const groupLabels = groupEls.map((el) => el.querySelector('.rd-nav-label')?.textContent?.trim());
     expect(groupLabels).toEqual(['经营', '规划', '开发', '工程']);
 
-    // Verify the routes within the four collapsible process groups (3 biz + 5 plan + 7 dev + 7 eng = 22).
+    // Verify the routes within the four collapsible process groups (3 biz + 5 plan + 8 dev + 7 eng = 23).
     const mainButtons = Array.from(
       container.querySelectorAll<HTMLButtonElement>('nav#sideNav .rd-nav-sublist button.ops-nav-btn'),
     );
-    expect(mainButtons).toHaveLength(22);
+    expect(mainButtons).toHaveLength(23);
     expect(container.querySelector('[data-nav-id="flow"]')).toBeNull();
     expect(container.querySelector('[data-nav-id="insights:intel"]')).toBeNull();
     expect(mainButtons.map((b) => b.dataset.navId)).toEqual([
@@ -424,6 +424,7 @@ describe('1. 4-group sidebar routing, CBB Shelf, Insights, 6 PLM sub-menus & ove
       'tasks',
       'risks',
       'issues',
+      'tests',
       'reviews',
       'schedule',
       'timesheet',
@@ -450,6 +451,7 @@ describe('1. 4-group sidebar routing, CBB Shelf, Insights, 6 PLM sub-menus & ove
       '任务',
       '风险',
       '问题',
+      '测试',
       '评审',
       '排期',
       '工时',
@@ -487,6 +489,7 @@ describe('1. 4-group sidebar routing, CBB Shelf, Insights, 6 PLM sub-menus & ove
       'tasks',
       'risks',
       'issues',
+      'tests',
       'reviews',
       'schedule',
       'timesheet',
@@ -529,6 +532,7 @@ describe('1. 4-group sidebar routing, CBB Shelf, Insights, 6 PLM sub-menus & ove
       'tasks',
       'risks',
       'issues',
+      'tests',
       'reviews',
       'schedule',
       'timesheet',
