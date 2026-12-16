@@ -1,16 +1,22 @@
 import { defineCollection, type CollectionFieldOptions, type CollectionOptions, type Database } from '@nocobase/database';
 import {
   buildProductWorkbenchDdlStatements,
+  buildSsotTreeImageDdlStatements,
   ensureProductWorkbenchTables,
   PRODUCT_WORKBENCH_DDL_STATEMENTS,
   PRODUCT_WORKBENCH_INDEX_NAMES,
+  SSOT_TREE_IMAGE_DDL_STATEMENTS,
+  SSOT_TREE_IMAGE_INDEX_NAMES,
 } from './ddl';
 
 export {
   buildProductWorkbenchDdlStatements,
+  buildSsotTreeImageDdlStatements,
   ensureProductWorkbenchTables,
   PRODUCT_WORKBENCH_DDL_STATEMENTS,
   PRODUCT_WORKBENCH_INDEX_NAMES,
+  SSOT_TREE_IMAGE_DDL_STATEMENTS,
+  SSOT_TREE_IMAGE_INDEX_NAMES,
 };
 
 const fStr = (name: string, title: string, extra: Partial<CollectionFieldOptions> = {}): CollectionFieldOptions => ({
@@ -89,6 +95,14 @@ export const rdProductsCollection = defineCollection({
     fStr('ontology_entity_id', '本体实体锚点 ID', { allowNull: true }),
     fStr('primary_sap_code', '主整机 SAP 料号', { allowNull: true }),
     fStr('display_name', '产品名称', { allowNull: false }),
+    fStr('family_code', '所属产品族编码', { allowNull: true }),
+    fStr('series_key', '所属系列键', { allowNull: true }),
+    fStr('maturity_code', '产品成熟度 (M1-M4)', { allowNull: true }),
+    fJson('tags_json', '产品标签', { allowNull: false, defaultValue: [] }),
+    fText('note', '产品备注', { allowNull: false, defaultValue: '' }),
+    fJson('specs_json', '核心规格参数', { allowNull: false, defaultValue: [] }),
+    fJson('counterparts_json', '竞品对标列表', { allowNull: false, defaultValue: [] }),
+    fInt('sort_order', '排序序号', { allowNull: false, defaultValue: 0 }),
     fStr('eol_date', '退市日期', { allowNull: true }),
     fBigInt('eol_replacement_product_id', '替代产品 ID', { allowNull: true }),
     fStr('quality_health_override', '质量健康度覆写', { allowNull: true }),
@@ -283,8 +297,101 @@ export const PRODUCT_WORKBENCH_COLLECTION_NAMES = [
 export const PRODUCT_WORKBENCH_RESTRICTED_REST_COLLECTION_NAMES =
   PRODUCT_WORKBENCH_COLLECTION_NAMES;
 
+export const rdProductFamiliesCollection = defineCollection({
+  name: 'rd_product_families',
+  title: '产品树 SSOT 产品族主档（5条权威产品线）',
+  createdAt: true,
+  updatedAt: true,
+  indexes: [
+    { name: 'uq_rd_prod_fam_code', fields: ['family_code'], unique: true },
+    { name: 'idx_rd_prod_fam_line', fields: ['canonical_line_code', 'sort_order'] },
+  ],
+  fields: [
+    fStr('canonical_line_code', '规范产品线编码 (L1-L5)', { allowNull: false }),
+    fStr('family_code', '产品族编码', { allowNull: false, unique: true }),
+    fStr('display_name', '产品族名称', { allowNull: false }),
+    fStr('status', '状态', { allowNull: false, defaultValue: 'active' }),
+    fText('note', '备注', { allowNull: false, defaultValue: '' }),
+    fInt('sort_order', '排序序号', { allowNull: false, defaultValue: 0 }),
+    fStr('source_origin', '数据来源', { allowNull: false, defaultValue: 'rd_ssot' }),
+    fInt('lock_version', '乐观锁版本', { allowNull: false, defaultValue: 1 }),
+    fDate('created_at', '创建时间', { allowNull: false }),
+    fDate('updated_at', '更新时间', { allowNull: false }),
+  ],
+});
+
+export const rdProductSeriesCollection = defineCollection({
+  name: 'rd_product_series',
+  title: '产品树 SSOT 产品系列主档',
+  createdAt: true,
+  updatedAt: true,
+  indexes: [
+    { name: 'uq_rd_prod_ser_key', fields: ['series_key'], unique: true },
+    { name: 'idx_rd_prod_ser_fam', fields: ['family_code', 'sort_order'] },
+  ],
+  fields: [
+    fStr('canonical_line_code', '规范产品线编码 (L1-L5)', { allowNull: false }),
+    fStr('family_code', '所属产品族编码', { allowNull: false }),
+    fStr('series_key', '系列唯一键', { allowNull: false, unique: true }),
+    fStr('display_name', '系列名称', { allowNull: false }),
+    fStr('status', '状态', { allowNull: false, defaultValue: 'active' }),
+    fBool('in_research', '是否在研系列', { allowNull: false, defaultValue: false }),
+    fText('note', '备注', { allowNull: false, defaultValue: '' }),
+    fInt('sort_order', '排序序号', { allowNull: false, defaultValue: 0 }),
+    fStr('source_origin', '数据来源', { allowNull: false, defaultValue: 'rd_ssot' }),
+    fInt('lock_version', '乐观锁版本', { allowNull: false, defaultValue: 1 }),
+    fDate('created_at', '创建时间', { allowNull: false }),
+    fDate('updated_at', '更新时间', { allowNull: false }),
+  ],
+});
+
+export const rdProductImagesCollection = defineCollection({
+  name: 'rd_product_images',
+  title: '产品受控图片台账（零外链・魔数校验）',
+  createdAt: true,
+  updatedAt: true,
+  indexes: [
+    { name: 'idx_rd_prod_img_sha', fields: ['sha256'] },
+  ],
+  fields: [
+    fStr('product_code', '产品编码', { allowNull: false }),
+    fBigInt('product_id', '产品记录 ID', { allowNull: true }),
+    fStr('image_role', '图片角色', { allowNull: false, defaultValue: 'primary' }),
+    fBool('is_primary', '是否主图', { allowNull: false, defaultValue: false }),
+    fStr('storage_key', '受控存储路径键', { allowNull: false }),
+    fStr('sha256', '内容 SHA-256 摘要', { allowNull: false }),
+    fStr('mime_type', '受控 MIME 类型', { allowNull: false }),
+    fInt('byte_size', '字节大小', { allowNull: false }),
+    fInt('width_px', '宽度像素', { allowNull: true }),
+    fInt('height_px', '高度像素', { allowNull: true }),
+    fStr('alt_text', '图片说明', { allowNull: false, defaultValue: '' }),
+    fInt('sort_order', '排序序号', { allowNull: false, defaultValue: 0 }),
+    fStr('uploaded_by_user_id', '上传人 ID', { allowNull: false, defaultValue: '' }),
+    fStr('uploaded_by_role', '上传角色', { allowNull: false, defaultValue: '' }),
+    fInt('lock_version', '乐观锁版本', { allowNull: false, defaultValue: 1 }),
+    fDate('deleted_at', '软删除时间', { allowNull: true }),
+    fDate('created_at', '创建时间', { allowNull: false }),
+    fDate('updated_at', '更新时间', { allowNull: false }),
+  ],
+});
+
+export const SSOT_TREE_IMAGE_COLLECTIONS: readonly CollectionOptions[] = [
+  rdProductFamiliesCollection,
+  rdProductSeriesCollection,
+  rdProductImagesCollection,
+];
+
+export const SSOT_TREE_IMAGE_COLLECTION_NAMES = [
+  'rd_product_families',
+  'rd_product_series',
+  'rd_product_images',
+] as const;
+
+export const SSOT_TREE_IMAGE_RESTRICTED_REST_COLLECTION_NAMES =
+  SSOT_TREE_IMAGE_COLLECTION_NAMES;
+
 export function registerProductWorkbenchCollections(db: Database): void {
-  for (const def of PRODUCT_WORKBENCH_COLLECTIONS) {
+  for (const def of [...PRODUCT_WORKBENCH_COLLECTIONS, ...SSOT_TREE_IMAGE_COLLECTIONS]) {
     if (!db.getCollection(def.name)) {
       db.collection(def);
     }

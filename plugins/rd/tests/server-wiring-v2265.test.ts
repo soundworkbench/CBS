@@ -337,9 +337,9 @@ describe('v2.2.65 E2E Backend Wiring — 30 Collections, Read-Only REST ACLs & A
     rmSync(tempVaultDir, { recursive: true, force: true });
   });
 
-  it('registers all 73 native collections, additive fields, PMO Pre-Review V2.0 seed, and strictly read-only REST ACL on all governed tables + rd_insights_issues', async () => {
-    expect(RD_WORKBENCH_COLLECTION_NAMES).toHaveLength(95);
-    expect(db._collections.size).toBe(95);
+  it('registers all native collections, additive fields, PMO Pre-Review V2.0 seed, and strictly read-only REST ACL on all governed tables + rd_insights_issues', async () => {
+    expect(RD_WORKBENCH_COLLECTION_NAMES).toHaveLength(102);
+    expect(db._collections.size).toBe(102);
 
     const projFields = db.getCollection('rd_projects').def.fields.map((f: any) => f.name);
     expect(projFields).toEqual(

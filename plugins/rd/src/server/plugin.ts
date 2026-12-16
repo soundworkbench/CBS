@@ -28,6 +28,8 @@ import {
   RD_WORKBENCH_COLLECTIONS,
   READONLY_REST_COLLECTION_NAMES,
   TEST_MGMT_COLLECTION_NAMES,
+  SSOT_TREE_IMAGE_COLLECTION_NAMES,
+  TECH_TREE_COLLECTION_NAMES,
   V2272_COLLECTION_NAMES,
 } from './collections';
 import { getCbbShelf } from './cbb-shelf-service';
@@ -88,6 +90,8 @@ import {
   PRODUCT_WORKBENCH_ACTION_NAMES,
 } from './product-workbench/actions';
 import { ensureProductWorkbenchTables } from './product-workbench/ddl';
+import { createTechTreeActions, TECH_TREE_ACTION_NAMES } from './tech-tree/actions';
+import { ensureTechTreeTables } from './tech-tree/ddl';
 import {
   createMcpActions,
   ensureMcpTables,
@@ -118,7 +122,9 @@ const BASE_COLLECTIONS = RD_WORKBENCH_COLLECTIONS.filter(
     !V2272_COLLECTION_NAMES.includes(name) &&
     !IPD_OPS_WAVE2A_COLLECTION_NAMES.includes(name) &&
     !(PRODUCT_WORKBENCH_COLLECTION_NAMES as readonly string[]).includes(name) &&
-    !(TEST_MGMT_COLLECTION_NAMES as readonly string[]).includes(name),
+    !(TEST_MGMT_COLLECTION_NAMES as readonly string[]).includes(name) &&
+    !(SSOT_TREE_IMAGE_COLLECTION_NAMES as readonly string[]).includes(name) &&
+    !(TECH_TREE_COLLECTION_NAMES as readonly string[]).includes(name),
 );
 
 const LOGGED_IN_ACTIONS = [
@@ -162,8 +168,10 @@ const LOGGED_IN_ACTIONS = [
   // Wave 3C + Wave 4 + Wave 4B (12 modules, 104 actions; ZERO public actions)
   ...WAVE4_LOGGED_IN_ACTION_NAMES,
   ...V2272_LOGGED_IN_ACTION_NAMES,
-  // Wave 1B Product Workbench (21 actions; ZERO public actions, fail-closed financial RBAC)
+  // Wave 1B Product Workbench + SSOT Tree & Controlled Product Images (ZERO public actions)
   ...PRODUCT_WORKBENCH_ACTION_NAMES,
+  // Tech Tree SSOT + CBB/TRL linkage (ZERO public actions)
+  ...TECH_TREE_ACTION_NAMES,
   // Personal MCP Self-Service & Team Governance (7 loggedIn browser actions; ZERO public key actions)
   ...MCP_LOGGED_IN_ACTION_NAMES,
   // Native Test Management (15 actions; ZERO public actions, ZERO hard-delete actions)
@@ -219,6 +227,7 @@ export class PluginRdWorkbenchServer extends Plugin {
         await ensureGtmTables(this.db, this.app.log);
         await ensurePartSelectorSchema(this.db);
         await ensureProductWorkbenchTables(this.db, this.app.log);
+        await ensureTechTreeTables(this.db, this.app.log);
         await ensureMcpTables(this.db, this.app.log);
         await ensureTestMgmtTables(this.db, this.app.log);
       }
@@ -247,7 +256,7 @@ export class PluginRdWorkbenchServer extends Plugin {
 
   async load(): Promise<void> {
     this.disabled = false;
-    // 1. Register all 82 native NocoBase collections (visible in native Table/Kanban/Workflow/MCP)
+    // 1. Register all native NocoBase collections (visible in native Table/Kanban/Workflow/MCP)
     for (const collectionDef of RD_WORKBENCH_COLLECTIONS) {
       this.db.collection(collectionDef);
     }
@@ -594,6 +603,7 @@ export class PluginRdWorkbenchServer extends Plugin {
         ...createWave4Actions(this),
         ...createV2272Actions(this.db),
         ...createProductWorkbenchActions(this.db),
+        ...createTechTreeActions(this.db),
         ...createMcpActions(this.db, { readCache: this.readCache }),
         ...createTestMgmtActions(this.db),
 

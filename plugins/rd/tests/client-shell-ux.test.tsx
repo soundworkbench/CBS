@@ -736,6 +736,7 @@ describe('研发工作台搜索与导航', () => {
 
     try {
       await act(async () => root.render(<RdWorkbenchApp />));
+      await act(async () => { await vi.dynamicImportSettled(); });
       await vi.waitFor(() => {
         expect(host.querySelector('[data-gtm-hub-root="true"]')).not.toBeNull();
       });

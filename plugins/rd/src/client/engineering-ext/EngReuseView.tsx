@@ -5,8 +5,10 @@ import {
   WorkbenchTabs,
 } from '@soundworkbench/workbench-kit/patterns';
 import { deferPanel } from '../deferPanel';
+import { useWorkbenchCapabilities } from '../access-control/AccessControlContext';
 import type { PlmDrawerPayload } from '../plm/PlmDetailContent';
 import type { PlmTabKey } from '../plm/PlmView';
+import { EngTechTreeTab } from './EngTechTreeTab';
 import { useEngineeringExtStyles } from './ProjectBomWorkspace';
 
 const CbbShelfView = deferPanel(() =>
@@ -16,10 +18,11 @@ const CbbTrlScorePanel = deferPanel(() =>
   import('../cbb-trl-score/index').then((m) => m.CbbTrlScorePanel),
 );
 
-export type EngReuseTabKey = 'cbb_shelf' | 'bom_reuse' | 'tech_trl';
+export type EngReuseTabKey = 'cbb_shelf' | 'tech_tree' | 'bom_reuse' | 'tech_trl';
 
 export interface EngReuseViewProps {
   apiClient?: APIClientLike | null;
+  canWrite?: boolean;
   initialTab?: EngReuseTabKey;
   initialProductSapCode?: string;
   initialProjectCode?: string;
@@ -35,12 +38,14 @@ export interface EngReuseViewProps {
 
 const ENG_REUSE_TABS: Array<{ key: EngReuseTabKey; label: string }> = [
   { key: 'cbb_shelf', label: 'CBB 平台货架' },
+  { key: 'tech_tree', label: '技术树' },
   { key: 'bom_reuse', label: 'BOM 复用度评分' },
   { key: 'tech_trl', label: '技术成熟度 TRL' },
 ];
 
 export function EngReuseView({
   apiClient,
+  canWrite: canWriteProp,
   initialTab = 'cbb_shelf',
   initialProductSapCode = '',
   initialProjectCode = '',
@@ -50,6 +55,8 @@ export function EngReuseView({
   onToast,
 }: EngReuseViewProps) {
   useEngineeringExtStyles();
+  const { capabilities } = useWorkbenchCapabilities();
+  const canWrite = canWriteProp ?? capabilities.canWriteWorkbench;
   const [activeTab, setActiveTab] = useState<EngReuseTabKey>(initialTab);
 
   const handleOpenDrawer = useCallback(
@@ -94,6 +101,21 @@ export function EngReuseView({
             embedded
             onOpenDrawer={handleOpenDrawer}
             onJumpToBom={handleJumpToBom}
+            onToast={onToast}
+          />
+        </div>
+      )}
+
+      {activeTab === 'tech_tree' && (
+        <div data-eng-reuse-panel="tech_tree">
+          <EngTechTreeTab
+            apiClient={apiClient}
+            canWrite={canWrite}
+            onJumpToCbb={(sapCode) => {
+              setActiveTab('cbb_shelf');
+              onToast?.(`已切换至 CBB 平台货架（关联料号 ${sapCode}）`);
+            }}
+            onJumpToTrl={() => setActiveTab('tech_trl')}
             onToast={onToast}
           />
         </div>
