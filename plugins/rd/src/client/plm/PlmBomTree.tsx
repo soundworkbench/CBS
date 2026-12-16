@@ -55,18 +55,15 @@ export type { PlmEbomSourceMode };
 
 export type PlmBomViewMode = 'tree' | 'parts';
 export type PlmRedlineFilter = 'all' | 'changed';
-export type PlmPartFilterKey = 'ALL' | 'FERT' | 'HALB' | 'HAWA' | 'ROH' | '9001' | '9002' | 'HAS_BOM' | 'SEED';
+const emptyFacets = { types: [] as string[], bom: [] as string[], sources: [] as string[], cleansing: [] as string[] };
 
 const CAD_FILTER_OPTIONS = ['ALL', 'SolidWorks', 'UG', 'Cadence', 'Altium'] as const;
 
-const PART_FILTER_OPTIONS: Array<{ key: PlmPartFilterKey; label: string }> = [
-  { key: 'ALL', label: '全部' },
+const PART_FILTER_OPTIONS = [
   { key: 'FERT', label: 'FERT 整机成品' },
   { key: 'HALB', label: 'HALB 自制半成品' },
   { key: 'HAWA', label: 'HAWA 外购组件' },
   { key: 'ROH', label: 'ROH 原料器件' },
-  { key: 'HAS_BOM', label: '含 BOM' },
-  { key: 'SEED', label: 'PLM 样机' },
 ];
 
 const PARTS_PAGE_SIZE = 50;
@@ -89,6 +86,7 @@ export interface PlmBomTreeProps {
   onSelectBom: (selection: ClientPlmBomSelection) => void;
   onSelectPart: (part: PlmPart, opts?: { hasSubBom?: boolean }) => void;
   partsMode?: PlmPartsSubMode;
+  cleansingMode?: boolean;
   onOpenPartDetail?: (sapCode: string) => void;
   onSelectPartSap?: (sap: string, opts?: { hasSubBom?: boolean }) => void;
   partRequest?: React.ReactNode;
@@ -194,6 +192,7 @@ export function PlmBomTree({
   onSelectPart,
   onSelectPartSap,
   partsMode,
+  cleansingMode,
   onOpenPartDetail,
   partRequest,
   onOpenBaselineFreeze,
@@ -230,7 +229,13 @@ export function PlmBomTree({
   // Scalable Material Master server-paginated state
   const [partsInputQuery, setPartsInputQuery] = useState<string>('');
   const [debouncedPartsQuery, setDebouncedPartsQuery] = useState<string>('');
-  const [partFilter, setPartFilter] = useState<PlmPartFilterKey>('ALL');
+  const [partFacets, setPartFacets] = useState(() =>
+    cleansingMode ? { ...emptyFacets, cleansing: ['pending'] } : emptyFacets);
+  const hasPartFacets = Object.values(partFacets).some(values => values.length > 0);
+  const changeFacet = (key: keyof typeof partFacets) => (values: string[]) => {
+    setPartFacets(prev => ({ ...prev, [key]: values }));
+    setPartsPage(1);
+  };
   const [partsPage, setPartsPage] = useState<number>(1);
   const viewer = useViewer();
   const [partsData, setPartsData] = useState<PlmPartsListResponse | null>(() => pages.parts.get(viewer) ?? null);
@@ -269,21 +274,14 @@ export function PlmBomTree({
       page: partsPage,
       pageSize: PARTS_PAGE_SIZE,
     };
+    const { types, bom, sources, cleansing } = partFacets;
+    if (cleansing.length) filter.cleansingStatus = cleansing.join(',');
     if (debouncedPartsQuery) filter.q = debouncedPartsQuery;
-    if (
-      partFilter === 'FERT' ||
-      partFilter === 'HALB' ||
-      partFilter === 'HAWA' ||
-      partFilter === 'ROH' || partFilter === '9001' || partFilter === '9002'
-    ) {
-      filter.productType = partFilter;
-    } else if (partFilter === 'HAS_BOM') {
-      filter.hasBom = true;
-    } else if (partFilter === 'SEED') {
-      filter.dataSource = 'seed';
-    }
+    if (types.length) filter.productType = types.join(',');
+    if (bom.length === 1) filter.hasBom = bom[0] === 'yes';
+    if (sources.length === 1) filter.dataSource = sources[0] === 'seed' ? 'seed' : 'sap_live';
     try {
-      const first = !debouncedPartsQuery && partFilter === 'ALL' && partsPage === 1;
+      const first = !hasPartFacets && !debouncedPartsQuery && partsPage === 1;
       const res = await pages.parts.refresh(first ? viewer : undefined, () => fetchPlmParts(filter));
       if (seq !== partsReqSeqRef.current) return;
       setPartsData(res);
@@ -295,7 +293,7 @@ export function PlmBomTree({
         setPartsLoading(false);
       }
     }
-  }, [debouncedPartsQuery, partFilter, partsPage, viewer]);
+  }, [debouncedPartsQuery, partFacets, hasPartFacets, partsPage, viewer]);
 
   useEffect(() => {
     if (viewMode !== 'parts' || partsSubMode === 'parametric') return;
@@ -385,9 +383,8 @@ export function PlmBomTree({
       for (const ft of facets.productTypes ?? []) {
         map[ft.code.toUpperCase()] = ft.count;
       }
-      map.HAS_BOM = facets.totalBomHeaders;
       map.SEED = facets.seedParts;
-      map.ALL = (facets.sapLiveParts ?? 0) + (facets.seedParts ?? 0);
+      map.SAP = facets.sapLiveParts;
     }
     return map;
   }, [partsData]);
@@ -396,15 +393,14 @@ export function PlmBomTree({
     (partsData?.facets?.productTypes ?? []).map(ft => [ft.code.toUpperCase(), ft.label]),
   ), [partsData]);
   const visiblePartFilterOptions = useMemo(() => {
-    const options = PART_FILTER_OPTIONS.filter(opt =>
-      opt.key !== 'SEED' || (facetCounts.SEED ?? 0) > 0 || partFilter === 'SEED');
+    const options = [...PART_FILTER_OPTIONS];
     for (const key of ['9001', '9002'] as const) {
-      if (facetCounts[key] || partFilter === key) {
+      if (facetCounts[key] || partFacets.types.includes(key)) {
         options.push({ key, label: getSapTypeMeta(key, typeLabels[key])!.label });
       }
     }
     return options;
-  }, [facetCounts, partFilter, typeLabels]);
+  }, [facetCounts, partFacets.types, typeLabels]);
 
   // Never finish a delayed download for a different page, BOM or session.
   const exportRevision = useRef(0);
@@ -444,13 +440,10 @@ export function PlmBomTree({
       cadFilterOptions={CAD_FILTER_OPTIONS}
       cadPill={cadPill}
       onChangeCadTool={setCadTool}
-      partFilter={partFilter}
+      partFacets={partFacets}
       visiblePartFilterOptions={visiblePartFilterOptions}
       facetCounts={facetCounts}
-      onChangePartFilter={(key) => {
-        setPartFilter(key);
-        setPartsPage(1);
-      }}
+      changeFacet={changeFacet}
     />
   );
 
@@ -732,6 +725,16 @@ export function PlmBomTree({
           </>
         ) : (
           <PlmPartsMasterTable
+            cleansingMode={cleansingMode}
+            cleansing={partFacets.cleansing}
+            onCleansing={changeFacet('cleansing')}
+            hasActiveFilters={hasPartFacets || !!partsInputQuery}
+            onReset={() => {
+              setPartFacets(emptyFacets);
+              setPartsInputQuery('');
+              setDebouncedPartsQuery('');
+              setPartsPage(1);
+            }}
             searchQuery={partsInputQuery}
             onSearchChange={setPartsInputQuery}
             filters={filters}

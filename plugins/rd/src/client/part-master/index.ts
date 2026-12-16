@@ -5,3 +5,6 @@ export * from './PartAuditHistorySection.js';
 export * from './PartEngineeringAvlAndTags.js';
 export * from './PartEngineeringEditor.js';
 export * from './PartBulkImportModal.js';
+export { PartImageUploadModal } from '../plm-media/PartImageUploadModal';
+export { PartSpecCleansingDrawer } from '../plm-media/PartSpecCleansingDrawer';
+export { PartImage } from '../plm-media/frame';

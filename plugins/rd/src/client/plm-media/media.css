@@ -1,0 +1,33 @@
+.rd-part-panel, .rd-part-gallery {
+  --part-bg: var(--sw-surface, var(--surface));
+  --part-fg: var(--sw-text, var(--text));
+  --part-edge: var(--sw-border, var(--border));
+  padding: 20px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  color: var(--part-fg);
+  background: var(--part-bg);
+  box-sizing: border-box;
+}
+:is([data-theme="dark"], .dark) :is(.rd-part-panel, .rd-part-gallery) {
+  --part-bg: var(--sw-surface);
+  --part-fg: var(--sw-text);
+  --part-edge: var(--sw-border);
+  color-scheme: dark;
+}
+.rd-part-overlay { position: fixed; inset: 0; display: flex; justify-content: center; align-items: center; background: rgb(12 20 34 / 38%); }
+.rd-part-overlay[data-rd-overlay="drawer"] { justify-content: flex-end; }
+.rd-part-panel { width: min(720px, 100%); max-height: 90vh; overflow: auto; border-radius: 12px; }
+.rd-part-overlay[data-rd-overlay="drawer"] .rd-part-panel { height: 100%; max-height: 100%; border-radius: 0; }
+.rd-part-gallery { align-items: center; border: 1px solid var(--part-edge); border-radius: 10px; }
+.rd-part-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.rd-part-panel header { display: flex; align-items: center; justify-content: space-between; }
+.rd-part-panel table { width: 100%; font-size: 13px; border-collapse: collapse; text-align: left; }
+.rd-part-panel th, .rd-part-panel td { padding: 8px 4px; border-bottom: 1px solid var(--part-edge); overflow-wrap: anywhere; }
+.rd-part-panel th { font-weight: 500; color: var(--sw-muted-text); }
+.rd-part-panel :is(input,select,textarea) { border: 1px solid var(--part-edge); border-radius: 6px; background: var(--part-bg); color: inherit; padding: 7px; max-width: 100%; }
+.rd-part-panel [role="alert"], .rd-part-gallery [role="alert"] { color: var(--danger); }
+.rd-part-gallery button[aria-pressed="true"] { outline: 2px solid var(--sw-accent); border-radius: 6px; }
+.rd-part-panel label { display: grid; gap: 5px; font-size: 13px; }
+.rd-part-panel .rd-part-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(155px,1fr)); gap: 12px; }

@@ -1,3 +1,4 @@
+import { Gallery } from '../plm-media/Gallery';
 import React, { useEffect, useMemo, useState } from 'react';
 import { RD_PART_MASTER_EDIT_ROLES, type PartMasterEnrichedRecord } from '../../shared/part-master/index.js';
 import type {
@@ -157,7 +158,7 @@ export function PlmPartDetailContent({
   }, [part.sap, initialWhereUsed, engineeringOnly]);
 
   const displayLifecycle = activeEnrichedPart.lifecycle || part.lifecycle;
-  const displaySpec = activeEnrichedPart.spec || part.spec;
+  const displaySpec = part.specNormalized || activeEnrichedPart.spec?.trim() || part.spec?.trim() || '未清洗';
   const displayOwner =
     activeEnrichedPart.owner_name ??
     (part.owner && part.owner !== 'SAP S/4HANA' ? part.owner : null);
@@ -254,6 +255,7 @@ export function PlmPartDetailContent({
 
   return (
     <div data-plm-part-detail={part.sap}>
+      <Gallery key={part.sap} part={part} canEdit={canEditPartMaster} onChanged={() => onPartDataChanged?.(part.sap)} />
       <PlmPart3dCard
         part={part}
         attached3dFiles={attached3dFiles}
@@ -297,7 +299,7 @@ export function PlmPartDetailContent({
             <strong className="plm-code">{part.plants.join(' / ')}</strong>
           </div>
         )}
-        {displaySpec && displaySpec !== part.name && (
+        {displaySpec && (
           <div className="cs-deliv-row">
             <span className="plm-muted">规格描述</span>
             <span style={{ textAlign: 'right' }}>{displaySpec}</span>
