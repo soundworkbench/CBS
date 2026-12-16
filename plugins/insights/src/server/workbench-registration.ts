@@ -1,6 +1,6 @@
 import { AsyncResource } from 'node:async_hooks';
 import {
-  insightsWorkbench, pathWithin, shellPendingSummarySchema, shellSearchResultSchema, workbenchRoutes, type ShellSearchResult,
+  insightsWorkbench, pathWithin, shellAdapterActorSchema, shellPendingSummarySchema, shellSearchResultSchema, workbenchRoutes, type ShellSearchResult,
   searchContextSchema, type CategoryReport, type WorkbenchRegistration,
 } from '../shared/workbench-registration';
 import { createWorkbenchRegistry, type WorkbenchRegistry } from '../shared/workbench-registry';
@@ -261,7 +261,8 @@ export function workbenchRegistration(data: InsightsData): WorkbenchRegistration
   return {
     ...insightsWorkbench,
     async searchAdapter(query, caller, context) {
-      const ctx = searchContextSchema.optional().parse(context);
+      const actorOnly = context !== undefined && shellAdapterActorSchema.safeParse(context).success;
+      const ctx = actorOnly ? undefined : searchContextSchema.optional().parse(context);
       if (ctx && ctx.signal !== caller) throw new Error('invalid_search_signal');
       const available = ctx ? ctx.deadlineAtMs - Date.now() : Infinity;
       const budget = Math.min(1100, available);

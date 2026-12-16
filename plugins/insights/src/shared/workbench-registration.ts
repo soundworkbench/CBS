@@ -42,17 +42,31 @@ export const shellSearchResultSchema = z.object({
   detail: z.string().max(300).optional(),
 }).strict().refine((item) => ![item.id, item.label, item.detail ?? ''].some(hasContactData));
 
-export const shellPendingSummarySchema = z.object({
-  count: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
-  items: z.array(z.object({
-    id: z.string().min(1).max(100),
-    label,
-    path: localPath,
-    count: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER),
-  }).strict()).max(30),
+export const shellPendingItemSchema = z.object({
+  id: z.string().min(1).max(100),
+  label,
+  path: localPath,
+  count: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER),
+  dedupeKey: z.string().min(1).max(160).optional(),
+  round: z.number().int().min(1).max(999).optional(),
+  actionableByUserId: z.string().min(1).max(64).optional(),
 }).strict();
 
-const roles = z.array(z.string().regex(/^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,79}$/)).max(50);
+export const shellPendingSummarySchema = z.object({
+  count: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
+  items: z.array(shellPendingItemSchema).max(30),
+}).strict();
+
+const role = z.string().regex(/^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,79}$/);
+const roles = z.array(role).max(50);
+
+export const shellAdapterActorSchema = z.object({
+  userId: z.string().min(1).max(64).optional(),
+  roles: z.array(role).max(50).readonly().optional(),
+}).strict();
+
+export type ShellAdapterActor = z.infer<typeof shellAdapterActorSchema>;
+export type ShellPendingItem = z.infer<typeof shellPendingItemSchema>;
 const menuLink = z.object({
   key: identifier,
   label,
@@ -113,13 +127,6 @@ function validRoutes(domain: Domain): boolean {
     paths.every((path) => pathWithin(path, basePath));
 }
 
-export const workbenchDomainSchema = domainSchema.refine(validRoutes);
-export const workbenchRegistrationSchema = domainSchema.extend({
-  prefetch: z.function().args(localPath).returns(z.promise(z.void())).optional(),
-  searchAdapter: z.function().args(z.string()).returns(z.promise(z.array(shellSearchResultSchema).max(30))).optional(),
-  pendingCountAdapter: z.function().args().returns(z.promise(shellPendingSummarySchema)).optional(),
-}).refine(validRoutes);
-
 export type CategoryReport = {
   category: 'news' | 'tenders' | 'companies' | 'products' | 'markets';
   elapsedMs: number;
@@ -137,14 +144,67 @@ export type SearchContext = Readonly<{
   reportCategory: (event: CategoryReport) => void;
 }>;
 
-// Zod 3's variadic wrapper preserves optional arguments by reference. A tuple
-// with optional members would still require all three slots from legacy shells.
-export const searchContextSchema = z.custom<SearchContext>((value) => value?.signal instanceof AbortSignal &&
+export type SearchAdapterContext = SearchContext | ShellAdapterActor;
+
+function isAbortSignal(value: unknown): value is AbortSignal {
+  if (!value || typeof value !== 'object') return false;
+  if (typeof AbortSignal !== 'undefined' && value instanceof AbortSignal) return true;
+  const candidate = value as Record<string, unknown>;
+  return typeof candidate.aborted === 'boolean' &&
+    typeof candidate.addEventListener === 'function' &&
+    typeof candidate.removeEventListener === 'function';
+}
+
+export const searchContextSchema = z.custom<SearchContext>((value) => isAbortSignal(value?.signal) &&
   Number.isSafeInteger(value.deadlineAtMs) && Number.isSafeInteger(value.limit) && value.limit >= 0 &&
   typeof value.reportCategory === 'function');
 
+type SearchAdapterFn = (query: string, signal?: AbortSignal, ctx?: SearchAdapterContext) => Promise<ShellSearchResult[]>;
+type PendingCountAdapterFn = (actor?: ShellAdapterActor) => Promise<ShellPendingSummary>;
+
+const abortSignalSchema = z.custom<AbortSignal>(isAbortSignal);
+const searchAdapterContextSchema = z.union([shellAdapterActorSchema, searchContextSchema]);
+
+const searchArgsSchema = z.union([
+  z.tuple([z.string()]),
+  z.tuple([z.string(), abortSignalSchema.optional()]),
+  z.tuple([z.string(), abortSignalSchema.optional(), searchAdapterContextSchema.optional()]),
+]).transform(([query, signal, ctx]): [string] | [string, AbortSignal | undefined] | [string, AbortSignal | undefined, SearchAdapterContext] => {
+  if (ctx !== undefined) return [query, signal, ctx];
+  if (signal !== undefined) return [query, signal];
+  return [query];
+});
+
+const pendingArgsSchema = z.union([
+  z.tuple([]),
+  z.tuple([shellAdapterActorSchema.optional()]),
+]).transform(([actor]): [] | [ShellAdapterActor] => (actor === undefined ? [] : [actor]));
+
+const searchAdapterSchema = z.custom<SearchAdapterFn>((value) => typeof value === 'function').transform((fn): SearchAdapterFn =>
+  async (...args) => {
+    const parsed = await searchArgsSchema.parseAsync(args);
+    const result = await (parsed.length === 3
+      ? fn(parsed[0], parsed[1], parsed[2])
+      : parsed.length === 2 ? fn(parsed[0], parsed[1]) : fn(parsed[0]));
+    return z.array(shellSearchResultSchema).max(30).parseAsync(result);
+  });
+
+const pendingCountAdapterSchema = z.custom<PendingCountAdapterFn>((value) => typeof value === 'function').transform((fn): PendingCountAdapterFn =>
+  async (...args) => {
+    const parsed = await pendingArgsSchema.parseAsync(args);
+    const result = await (parsed.length === 1 ? fn(parsed[0]) : fn());
+    return shellPendingSummarySchema.parseAsync(result);
+  });
+
+export const workbenchDomainSchema = domainSchema.refine(validRoutes);
+export const workbenchRegistrationSchema = domainSchema.extend({
+  prefetch: z.function().args(localPath).returns(z.promise(z.void())).optional(),
+  searchAdapter: searchAdapterSchema.optional(),
+  pendingCountAdapter: pendingCountAdapterSchema.optional(),
+}).refine(validRoutes);
+
 export type WorkbenchRegistration = Omit<z.infer<typeof workbenchRegistrationSchema>, 'searchAdapter'> & {
-  searchAdapter?: (query: string, signal?: AbortSignal, ctx?: SearchContext) => Promise<ShellSearchResult[]>;
+  searchAdapter?: SearchAdapterFn;
 };
 export type ShellSearchResult = z.infer<typeof shellSearchResultSchema>;
 export type ShellPendingSummary = z.infer<typeof shellPendingSummarySchema>;

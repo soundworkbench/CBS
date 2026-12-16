@@ -65,6 +65,47 @@ export const shellAdapterActorSchema = z.object({
 export type ShellAdapterActor = z.infer<typeof shellAdapterActorSchema>;
 export type ShellPendingItem = z.infer<typeof shellPendingItemSchema>;
 
+export interface ShellTelemetrySearchContext {
+  readonly signal: AbortSignal;
+  readonly deadlineAtMs: number;
+  readonly limit: number;
+  readonly reportCategoryStart?: (category: string) => void;
+  readonly reportCategory: (event: unknown) => void;
+  readonly userId?: string;
+  readonly roles?: readonly string[];
+}
+
+export type ShellSearchContext = ShellAdapterActor | ShellTelemetrySearchContext;
+
+function isAbortSignal(value: unknown): value is AbortSignal {
+  if (!value || typeof value !== 'object') return false;
+  if (typeof AbortSignal !== 'undefined' && value instanceof AbortSignal) return true;
+  const candidate = value as Record<string, unknown>;
+  return typeof candidate.aborted === 'boolean' &&
+    typeof candidate.addEventListener === 'function' &&
+    typeof candidate.removeEventListener === 'function';
+}
+
+const shellSearchSignalSchema = z.custom<AbortSignal>(isAbortSignal, 'Expected AbortSignal');
+
+const telemetrySearchContextSchema = z.custom<ShellTelemetrySearchContext>((value) => {
+  if (!value || typeof value !== 'object') return false;
+  const record = value as Record<string, unknown>;
+  return isAbortSignal(record.signal) &&
+    Number.isSafeInteger(record.deadlineAtMs) &&
+    Number.isSafeInteger(record.limit) &&
+    (record.limit as number) >= 0 &&
+    typeof record.reportCategory === 'function' &&
+    (record.reportCategoryStart === undefined || typeof record.reportCategoryStart === 'function') &&
+    (record.userId === undefined || (typeof record.userId === 'string' && record.userId.length >= 1 && record.userId.length <= 64)) &&
+    (record.roles === undefined || z.array(role).max(50).safeParse(record.roles).success);
+});
+
+export const shellSearchContextSchema: z.ZodType<ShellSearchContext> = z.union([
+  shellAdapterActorSchema,
+  telemetrySearchContextSchema,
+]);
+
 const link = z.object({
   key: identifier,
   label,
@@ -151,13 +192,18 @@ function adapter<A extends unknown[], R>(argsSchema: z.ZodType<A, z.ZodTypeDef, 
   return { field, invoke };
 }
 
-type SearchArgs = [query: string, actor?: ShellAdapterActor];
+type SearchArgs = [query: string, signal?: AbortSignal, context?: ShellSearchContext];
 type PendingArgs = [actor?: ShellAdapterActor];
 
 const searchArgsSchema: z.ZodType<SearchArgs, z.ZodTypeDef, unknown> = z.union([
   z.tuple([z.string()]),
-  z.tuple([z.string(), shellAdapterActorSchema.optional()]),
-]).transform(([query, actor]): SearchArgs => (actor === undefined ? [query] : [query, actor]));
+  z.tuple([z.string(), shellSearchSignalSchema.optional()]),
+  z.tuple([z.string(), shellSearchSignalSchema.optional(), shellSearchContextSchema.optional()]),
+]).transform(([query, signal, context]): SearchArgs => {
+  if (context !== undefined) return [query, signal, context];
+  if (signal !== undefined) return [query, signal];
+  return [query];
+});
 
 const pendingArgsSchema: z.ZodType<PendingArgs, z.ZodTypeDef, unknown> = z.union([
   z.tuple([]),

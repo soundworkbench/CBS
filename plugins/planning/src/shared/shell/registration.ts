@@ -115,13 +115,39 @@ function validRoutes(domain: z.infer<typeof baseRegistration>) {
     links.every(({ path }) => pathWithin(path, domain.basePath));
 }
 
-type SearchAdapter = (query: string, actor?: ShellAdapterActor) => Promise<ShellSearchResult[]>;
+type SearchAdapter = (query: string, signal?: AbortSignal, context?: ShellAdapterActor | Record<string, unknown>) => Promise<ShellSearchResult[]>;
 type PendingCountAdapter = (actor?: ShellAdapterActor) => Promise<ShellPendingSummary>;
+
+function isAbortSignal(value: unknown): value is AbortSignal {
+  if (!value || typeof value !== 'object') return false;
+  if (typeof AbortSignal !== 'undefined' && value instanceof AbortSignal) return true;
+  const candidate = value as Record<string, unknown>;
+  return typeof candidate.aborted === 'boolean' &&
+    typeof candidate.addEventListener === 'function' &&
+    typeof candidate.removeEventListener === 'function';
+}
+
+const abortSignalSchema = z.custom<AbortSignal>(isAbortSignal);
+const telemetrySearchContextSchema = z.custom<Record<string, unknown>>((value) => {
+  if (!value || typeof value !== 'object') return false;
+  const record = value as Record<string, unknown>;
+  return isAbortSignal(record.signal) &&
+    Number.isSafeInteger(record.deadlineAtMs) &&
+    Number.isSafeInteger(record.limit) &&
+    (record.limit as number) >= 0 &&
+    typeof record.reportCategory === 'function';
+});
+const searchContextSchema = z.union([shellAdapterActorSchema, telemetrySearchContextSchema]);
 
 const searchArgsSchema = z.union([
   z.tuple([z.string()]),
-  z.tuple([z.string(), shellAdapterActorSchema.optional()]),
-]).transform(([query, actor]): [string] | [string, ShellAdapterActor] => (actor === undefined ? [query] : [query, actor]));
+  z.tuple([z.string(), abortSignalSchema.optional()]),
+  z.tuple([z.string(), abortSignalSchema.optional(), searchContextSchema.optional()]),
+]).transform(([query, signal, context]): [string] | [string, AbortSignal | undefined] | [string, AbortSignal | undefined, ShellAdapterActor | Record<string, unknown>] => {
+  if (context !== undefined) return [query, signal, context];
+  if (signal !== undefined) return [query, signal];
+  return [query];
+});
 
 const pendingArgsSchema = z.union([
   z.tuple([]),
@@ -131,7 +157,9 @@ const pendingArgsSchema = z.union([
 const searchAdapterSchema = z.custom<SearchAdapter>((value) => typeof value === 'function').transform((fn): SearchAdapter =>
   async (...args) => {
     const parsed = await searchArgsSchema.parseAsync(args);
-    const result = await (parsed.length === 2 ? fn(parsed[0], parsed[1]) : fn(parsed[0]));
+    const result = await (parsed.length === 3
+      ? fn(parsed[0], parsed[1], parsed[2])
+      : parsed.length === 2 ? fn(parsed[0], parsed[1]) : fn(parsed[0]));
     return z.array(shellSearchResultSchema).max(30).parseAsync(result);
   });
 

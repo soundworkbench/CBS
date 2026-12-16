@@ -185,7 +185,7 @@ export async function pendingTables(
 
 export async function adapterResults(
   domains: readonly WorkbenchRegistration[], query: string,
-  options: { timeoutMs?: number; concurrency?: number; actor?: ShellAdapterActor } = {},
+  options: { timeoutMs?: number; concurrency?: number; signal?: AbortSignal; actor?: ShellAdapterActor } = {},
 ) {
   const timeoutMs = options.timeoutMs ?? DEFAULT_ADAPTER_TIMEOUT_MS;
   const concurrency = Math.max(1, options.concurrency ?? DEFAULT_ADAPTER_CONCURRENCY);
@@ -198,10 +198,13 @@ export async function adapterResults(
       if (!domain) return;
       const adapter = domain.searchAdapter;
       try {
-        const value = await withTimeout(
-          adapter ? (options.actor ? adapter(query, options.actor) : adapter(query)) : Promise.resolve([]),
-          timeoutMs,
-        );
+        const invoke = () => {
+          if (!adapter) return Promise.resolve([]);
+          if (options.actor) return adapter(query, options.signal, options.actor);
+          if (options.signal) return adapter(query, options.signal);
+          return adapter(query);
+        };
+        const value = await withTimeout(invoke(), timeoutMs);
         const filtered = value.filter((result) =>
           pathWithin(result.path, domain.basePath) &&
           !hasContactData(JSON.stringify(result)) &&

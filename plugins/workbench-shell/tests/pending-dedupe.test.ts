@@ -276,11 +276,16 @@ describe('actor-scoped adapters and platform conflict scoping', () => {
       }],
     }));
     const legacyPending = vi.fn(async () => ({ count: 0, items: [] }));
-    const actorSearch = vi.fn(async (query: string, actor?: { userId?: string; roles?: readonly string[] }) => [{
-      id: 'hit-1',
-      label: `${query}-${actor?.userId ?? 'anon'}`,
-      path: '/rd/tasks',
-    }]);
+    const actorSearch = vi.fn(async (query: string, caller?: AbortSignal, context?: { userId?: string; roles?: readonly string[] }) => {
+      const timer = AbortSignal.timeout(500);
+      const combined = caller ? AbortSignal.any([caller, timer]) : timer;
+      expect(combined.aborted).toBe(false);
+      return [{
+        id: 'hit-1',
+        label: `${query}-${context?.userId ?? 'anon'}`,
+        path: '/rd/tasks',
+      }];
+    });
 
     const parsed = workbenchRegistrationSchema.parse({
       ...rd,
@@ -305,10 +310,22 @@ describe('actor-scoped adapters and platform conflict scoping', () => {
     });
     expect(actorPending).toHaveBeenLastCalledWith(actor);
 
-    await expect(invokeSearch(parsed, parsed.searchAdapter!, () => true, 'bom', actor)).resolves.toEqual([
+    await expect(invokeSearch(parsed, parsed.searchAdapter!, () => true, 'bom', undefined, actor)).resolves.toEqual([
       { id: 'hit-1', label: 'bom-u-99', path: '/rd/tasks' },
     ]);
-    expect(actorSearch).toHaveBeenLastCalledWith('bom', actor);
+    expect(actorSearch).toHaveBeenLastCalledWith('bom', undefined, actor);
+
+    // Passing AbortSignal as arg 2 + actor context as arg 3 works cleanly with AbortSignal.any
+    const controller = new AbortController();
+    await expect(invokeSearch(parsed, parsed.searchAdapter!, () => true, 'bom', controller.signal, actor)).resolves.toEqual([
+      { id: 'hit-1', label: 'bom-u-99', path: '/rd/tasks' },
+    ]);
+    expect(actorSearch).toHaveBeenLastCalledWith('bom', controller.signal, actor);
+
+    // Passing a non-AbortSignal object as arg 2 is rejected at the schema boundary
+    await expect(
+      invokeSearch(parsed, parsed.searchAdapter!, () => true, 'bom', actor as unknown as AbortSignal),
+    ).rejects.toThrow();
 
     // Invalid actor rejected at boundary
     await expect(
@@ -394,7 +411,7 @@ describe('actor-scoped adapters and platform conflict scoping', () => {
     ]);
 
     await actions.search!(ctx, async () => undefined);
-    expect(rdSearch).toHaveBeenCalledWith('bom', { userId: '42', roles: ['ontology_reviewer', 'rd_member'] });
+    expect(rdSearch).toHaveBeenCalledWith('bom', undefined, { userId: '42', roles: ['ontology_reviewer', 'rd_member'] });
     expect((ctx.body as { data: unknown[] }).data).toEqual([
       { id: 'safe', label: 'BOM 结构树', path: '/rd/plm/bom' },
     ]);
@@ -423,16 +440,27 @@ describe('actor-scoped adapters and platform conflict scoping', () => {
     ]);
   });
 
-  it('adapterPending and adapterResults forward actor context cleanly', async () => {
+  it('adapterPending and adapterResults preserve AbortSignal in arg 2 and pass actor context in arg 3', async () => {
     const pendingSpy = vi.fn(async () => ({ count: 0, items: [] }));
-    const searchSpy = vi.fn(async () => [{ id: 'x', label: 'Clean', path: '/rd/biz/overview' }]);
+    const searchSpy = vi.fn(async (_q: string, caller?: AbortSignal, context?: { userId?: string; roles?: readonly string[] }) => {
+      const timer = AbortSignal.timeout(500);
+      const signal = caller ? AbortSignal.any([caller, timer]) : timer;
+      expect(signal.aborted).toBe(false);
+      return [{ id: 'x', label: `Clean-${context?.userId ?? 'anon'}`, path: '/rd/biz/overview' }];
+    });
     const reg: WorkbenchRegistration = { ...rd, pendingCountAdapter: pendingSpy, searchAdapter: searchSpy };
     const actor = { userId: 'u-1', roles: ['rd_member'] };
     await adapterPending([reg], actor);
     expect(pendingSpy).toHaveBeenCalledWith(actor);
-    const hits = await adapterResults([reg], 'clean', { actor });
-    expect(searchSpy).toHaveBeenCalledWith('clean', actor);
-    expect(hits).toHaveLength(1);
+
+    const hitsWithoutSignal = await adapterResults([reg], 'clean', { actor });
+    expect(searchSpy).toHaveBeenLastCalledWith('clean', undefined, actor);
+    expect(hitsWithoutSignal).toEqual([{ id: 'x', label: 'Clean-u-1', path: '/rd/biz/overview' }]);
+
+    const controller = new AbortController();
+    const hitsWithSignal = await adapterResults([reg], 'clean', { signal: controller.signal, actor });
+    expect(searchSpy).toHaveBeenLastCalledWith('clean', controller.signal, actor);
+    expect(hitsWithSignal).toEqual([{ id: 'x', label: 'Clean-u-1', path: '/rd/biz/overview' }]);
   });
 });
 
@@ -440,6 +468,8 @@ describe('commercial financial KPI privacy guard', () => {
   it('screens all 11 commercial financial KPI markers in text snippets', () => {
     const sensitiveSnippets = [
       '净收入 ¥1,200万',
+      '净收入(万元): 500',
+      '净收入（万元）：880',
       '毛利率 42.5%',
       '毛利率：38%',
       '毛利额 320万',
@@ -478,6 +508,7 @@ describe('commercial financial KPI privacy guard', () => {
     }
     // Linear time guard against long separator runs
     expect(hasSensitiveFinancialData('毛利率' + ':'.repeat(32_000) + '分析')).toBe(false);
+    expect(hasSensitiveFinancialData('净收入(万元)' + ':'.repeat(32_000) + '分析')).toBe(false);
   });
 
   it('blocks financial KPI search results for non-financial callers while preserving price blocks for everyone', async () => {

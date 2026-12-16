@@ -220,8 +220,8 @@ function SearchDialog({ domains, registrations, api, actor, close, change, short
             !controller.signal.aborted && workbenchRegistry.getSnapshot().includes(domain) &&
             (api.canInvoke ?? api.current)?.() !== false;
           return (await (actor
-            ? invokeSearch(domain, domain.searchAdapter!, valid, query, actor)
-            : invokeSearch(domain, domain.searchAdapter!, valid, query)))
+            ? invokeSearch(domain, domain.searchAdapter!, valid, query, controller.signal, actor)
+            : invokeSearch(domain, domain.searchAdapter!, valid, query, controller.signal)))
             .filter(({ path }) => pathWithin(path, domain.basePath));
         }),
       ]);

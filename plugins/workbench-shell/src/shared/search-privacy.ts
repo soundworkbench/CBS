@@ -35,7 +35,7 @@ const paybackDuration = '(?:(?!20\\d{2}\\s*年)' + amount +
   '\\s*(?:个?月|年|months?(?![A-Za-z0-9_])|years?(?![A-Za-z0-9_]))|' + completeAmount + ')';
 const financialPrefixUnit = '(?:(?:' + currency + '|[万千亿]?元)(?:/\\s*(?:年|月|人))?)';
 const sensitiveFinancial = new RegExp(
-  '(?:' + financialLabel + separator + '(?:' + financialPrefixUnit + '[' + spacing + ']*)?' + financialNumber +
+  '(?:' + financialLabel + separator + '(?:' + financialPrefixUnit + separator + ')?' + financialNumber +
   '|' + paybackLabel + separator + paybackDuration + ')', 'iu');
 const financialField = new RegExp(
   '^(?:净收入|毛利率|毛利额|净利润|回本周期|年化经常性收入|订阅收入|研发投入|' +
