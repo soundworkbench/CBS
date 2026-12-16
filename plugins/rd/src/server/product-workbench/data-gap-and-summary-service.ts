@@ -233,6 +233,59 @@ async function probeTableRowCount(db: Database, tableName: string | null): Promi
   return null;
 }
 
+async function probeTableRowCountsBatch(
+  db: Database,
+  tableNames: readonly string[],
+): Promise<Map<string, number | null>> {
+  const counts = new Map<string, number | null>();
+  const validTables = Array.from(
+    new Set(tableNames.filter((t) => Boolean(t) && SAFE_TABLE_IDENT_RE.test(t))),
+  );
+  if (validTables.length === 0) return counts;
+
+  if (isPostgresDb(db) && db.sequelize && typeof db.sequelize.query === 'function') {
+    try {
+      // Single round-trip to check existence of all candidate probe tables at once
+      const reg = await db.sequelize.query(
+        'SELECT t AS tbl, to_regclass(t) AS rel FROM unnest($1::text[]) AS t',
+        { bind: [validTables] },
+      );
+      const regRows = extractSqlRows(reg);
+      const existingTables: string[] = [];
+      for (const r of regRows) {
+        const tbl = String(r.tbl ?? '');
+        if (!tbl) continue;
+        if (r.rel) {
+          existingTables.push(tbl);
+        } else {
+          counts.set(tbl, 0);
+        }
+      }
+      if (existingTables.length > 0) {
+        // Single UNION ALL query across all existing tables (identifiers strictly validated by SAFE_TABLE_IDENT_RE)
+        const unionSql = existingTables
+          .map((tbl) => `SELECT '${tbl}'::text AS tbl, COUNT(*)::int AS cnt FROM "${tbl}"`)
+          .join(' UNION ALL ');
+        const cntRes = await db.sequelize.query(unionSql);
+        for (const r of extractSqlRows(cntRes)) {
+          counts.set(String(r.tbl), Number(r.cnt ?? 0));
+        }
+      }
+      return counts;
+    } catch {
+      // Fall through to parallel per-table fallback
+    }
+  }
+
+  const entries = await Promise.all(
+    validTables.map(async (table) => [table, await probeTableRowCount(db, table)] as const),
+  );
+  for (const [table, count] of entries) {
+    counts.set(table, count);
+  }
+  return counts;
+}
+
 function sanitizeGapDescriptionForRole(text: string, isFinancial: boolean, canViewFinancials: boolean): string {
   if (!isFinancial || canViewFinancials) return text;
   // Strip any monetary numbers/percentages from financial gap descriptions when viewed by engineering roles
@@ -257,14 +310,15 @@ export async function listDataGapRegistry(
     ...overridesByKey.keys(),
   ]);
 
-  const probeCache = new Map<string, number | null>();
-  const getProbeCount = async (table: string | null): Promise<number | null> => {
-    if (!table) return null;
-    if (!probeCache.has(table)) {
-      probeCache.set(table, await probeTableRowCount(db, table));
-    }
-    return probeCache.get(table) ?? null;
-  };
+  // Collect all unique probe tables and count them in one batch (2 PG queries total instead of N+1)
+  const uniqueProbeTables = new Set<string>();
+  for (const key of mergedKeys) {
+    const base = DEFAULT_DATA_GAP_CATALOG.find((d) => d.metric_key === key);
+    const ov = overridesByKey.get(key);
+    const probeTable = toNullableString(ov?.probe_table ?? base?.probeTable);
+    if (probeTable) uniqueProbeTables.add(probeTable);
+  }
+  const probeCache = await probeTableRowCountsBatch(db, Array.from(uniqueProbeTables));
 
   const items: RdDataGapRegistryItem[] = [];
   for (const key of mergedKeys) {
@@ -272,7 +326,7 @@ export async function listDataGapRegistry(
     const ov = overridesByKey.get(key);
 
     const probeTable = toNullableString(ov?.probe_table ?? base?.probeTable);
-    const probedRowCount = await getProbeCount(probeTable);
+    const probedRowCount = probeTable ? (probeCache.get(probeTable) ?? null) : null;
     const isFinancial = Boolean(ov?.is_financial ?? base?.is_financial ?? false);
 
     // Dynamic status probing: if governed override explicitly sets status use it;
@@ -443,6 +497,21 @@ async function safeFindAll(db: Database, collectionName: string): Promise<Record
   }
 }
 
+async function safeFindAllLean(
+  db: Database,
+  collectionName: string,
+  attributes: readonly string[],
+): Promise<Record<string, any>[]> {
+  const col = db.getCollection(collectionName);
+  if (!col?.model || typeof col.model.findAll !== 'function') return [];
+  try {
+    const rows = await col.model.findAll({ attributes: [...attributes], raw: true });
+    return Array.isArray(rows) ? rows.map(toPlainRow) : [];
+  } catch {
+    return safeFindAll(db, collectionName);
+  }
+}
+
 /**
  * Dual-mode Business Overview Summary (`rdWorkbench:bizOverviewSummary`):
  * - For `RD_FINANCIAL_VIEW_ROLES` (`canViewBusinessFinancials === true`):
@@ -458,15 +527,27 @@ export async function getBizOverviewSummary(
   db: Database,
   actor: ProductWorkbenchActor,
 ) {
-  const [products, projects, links, issues, rmaRows, external] = await Promise.all([
-    safeFindAll(db, 'rd_products'),
-    safeFindAll(db, 'rd_projects'),
-    safeFindAll(db, 'rd_product_project_links'),
-    safeFindAll(db, 'rd_ipd_issues'),
-    safeFindAll(db, 'rd_rma_feedbacks'),
+  const [products, projects, links, issues, rmaRows, external, plrRows, leadAttrRows] = await Promise.all([
+    safeFindAllLean(db, 'rd_products', ['product_code', 'lifecycle_kind']),
+    safeFindAllLean(db, 'rd_projects', ['id', 'work_item_id', 'is_test']),
+    safeFindAllLean(db, 'rd_product_project_links', ['project_work_item_id']),
+    safeFindAllLean(db, 'rd_ipd_issues', ['status']),
+    safeFindAllLean(db, 'rd_rma_feedbacks', ['id']),
     readAuthoritativePlanningOntology(db, {
       canViewBusinessFinancials: actor.canViewBusinessFinancials,
     }),
+    // Financial tables are ONLY queried when strictly authorized (`canViewBusinessFinancials === true`)
+    actor.canViewBusinessFinancials
+      ? safeFindAllLean(db, 'rd_post_launch_reviews', [
+          'record_mode',
+          'actual_net_revenue_k',
+          'actual_gross_margin_pct',
+          'data_completeness_status',
+        ])
+      : Promise.resolve([]),
+    actor.canViewBusinessFinancials
+      ? safeFindAllLean(db, 'rd_product_lead_attributions', ['attributed_booked_rev_k'])
+      : Promise.resolve([]),
   ]);
 
   const activeProjects = projects.filter((p) => p.is_test !== true);
@@ -519,11 +600,6 @@ export async function getBizOverviewSummary(
   }
 
   // Strictly actuals only (`record_mode = 'actual'`); simulations NEVER aggregated!
-  const [plrRows, leadAttrRows] = await Promise.all([
-    safeFindAll(db, 'rd_post_launch_reviews'),
-    safeFindAll(db, 'rd_product_lead_attributions'),
-  ]);
-
   const actualPlrs = plrRows.filter((r) => (r.record_mode ?? 'actual') === 'actual');
   const directRevValues = actualPlrs
     .map((r) => toNullableNumber(r.actual_net_revenue_k))
@@ -608,12 +684,15 @@ export async function getGrowthSummary(
     ffab_count: 0,
     battlecard_count: 0,
   };
-  try {
-    const gtm = await getGtmSummary(db, { canViewBusinessFinancials: false });
-    launchReadiness = gtm.launch_plans;
-    valuePropositions = gtm.value_propositions;
-  } catch {
-    // Graceful degradation when GTM collections are absent in isolated unit DBs
+  const [gtmResult, plrRows, leadAttrRows, simRows] = await Promise.all([
+    getGtmSummary(db, { canViewBusinessFinancials: false }).catch(() => null),
+    actor.canViewBusinessFinancials ? safeFindAll(db, 'rd_post_launch_reviews') : Promise.resolve([]),
+    actor.canViewBusinessFinancials ? safeFindAll(db, 'rd_product_lead_attributions') : Promise.resolve([]),
+    actor.canViewBusinessFinancials ? safeFindAll(db, 'rd_commercial_simulations') : Promise.resolve([]),
+  ]);
+  if (gtmResult) {
+    launchReadiness = gtmResult.launch_plans;
+    valuePropositions = gtmResult.value_propositions;
   }
 
   const basePayload = {
@@ -625,12 +704,6 @@ export async function getGrowthSummary(
   if (!actor.canViewBusinessFinancials) {
     return basePayload;
   }
-
-  const [plrRows, leadAttrRows, simRows] = await Promise.all([
-    safeFindAll(db, 'rd_post_launch_reviews'),
-    safeFindAll(db, 'rd_product_lead_attributions'),
-    safeFindAll(db, 'rd_commercial_simulations'),
-  ]);
 
   const actualPlrs = plrRows.filter((r) => (r.record_mode ?? 'actual') === 'actual');
   const directRevVals = actualPlrs

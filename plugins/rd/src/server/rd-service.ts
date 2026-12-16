@@ -440,8 +440,10 @@ export async function buildSnapshotFromDb(
 ): Promise<RdSnapshotResponse> {
   const projModel = db.getCollection('rd_projects')!.model;
   const [projRowsRaw, nodeRowsRaw] = await Promise.all([
-    projModel.findAll({ order: [['id', 'ASC']] }),
-    view === 'projects' ? [] : db.getCollection('rd_workflow_nodes')!.model.findAll({ order: [['id', 'ASC']] }),
+    projModel.findAll({ order: [['id', 'ASC']], raw: true }),
+    view === 'projects'
+      ? []
+      : db.getCollection('rd_workflow_nodes')!.model.findAll({ order: [['id', 'ASC']], raw: true }),
   ]);
 
   const nodesByProj = new Map<string, WorkflowNode[]>();

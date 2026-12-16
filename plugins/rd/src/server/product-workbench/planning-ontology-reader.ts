@@ -172,24 +172,55 @@ export async function readAuthoritativePlanningOntology(
   let ontologyAvailable = false;
   let planningAvailable = false;
 
-  // 1. Read public.ont_entities + public.ont_entity_relations (BELONGS_TO_LINE)
-  const ontEntities = await safePgQuery(
-    db,
-    `SELECT "entity_id", "entity_type", "canonical_code", "display_name", "owner_line", "status", "attrs_json"
-     FROM "public"."ont_entities"
-     WHERE "entity_type" IN ('product_line', 'product_model')
-       AND "expired_at" IS NULL`,
-  );
+  // Parallelize all independent read-only SELECTs across public.ont_* and planning.*
+  const [ontEntities, ontRelations, planningLines, catalogRows, planItems, syncRows] =
+    await Promise.all([
+      safePgQuery(
+        db,
+        `SELECT "entity_id", "entity_type", "canonical_code", "display_name", "owner_line", "status", "attrs_json"
+         FROM "public"."ont_entities"
+         WHERE "entity_type" IN ('product_line', 'product_model')
+           AND "expired_at" IS NULL`,
+      ),
+      safePgQuery(
+        db,
+        `SELECT "from_entity_id", "to_entity_id"
+         FROM "public"."ont_entity_relations"
+         WHERE "relation_type" = 'BELONGS_TO_LINE'
+           AND "expired_at" IS NULL`,
+      ),
+      safePgQuery(
+        db,
+        `SELECT "line_id", "record_id", "product_line_id", "name", "status", "is_active"
+         FROM "planning"."planning_lines"
+         WHERE COALESCE("is_active", TRUE) = TRUE`,
+      ),
+      safePgQuery(
+        db,
+        `SELECT "line_id", "product_line", "baseline", "ops"
+         FROM "planning"."plan_catalog_versions"
+         WHERE "baseline" IS NOT NULL`,
+      ),
+      safePgQuery(
+        db,
+        `SELECT "record_id", "kind", "business_key", "body"
+         FROM "planning"."plan_items"
+         WHERE "kind" IN ('product', 'product_model', 'roadmap_product')`,
+      ),
+      // Line-level financials ONLY when strictly authorized (`canViewBusinessFinancials === true`)
+      options.canViewBusinessFinancials
+        ? safePgQuery(
+            db,
+            `SELECT "table_id", "record_id", "fields"
+             FROM "planning"."base_sync_records"
+             LIMIT 200`,
+          )
+        : Promise.resolve(null),
+    ]);
 
+  // 1. Assemble public.ont_entities + public.ont_entity_relations (BELONGS_TO_LINE)
   if (ontEntities !== null) {
     ontologyAvailable = true;
-    const ontRelations = await safePgQuery(
-      db,
-      `SELECT "from_entity_id", "to_entity_id"
-       FROM "public"."ont_entity_relations"
-       WHERE "relation_type" = 'BELONGS_TO_LINE'
-         AND "expired_at" IS NULL`,
-    );
 
     const modelToLineEntityId = new Map<string, string>();
     for (const rel of ontRelations ?? []) {
@@ -244,14 +275,7 @@ export async function readAuthoritativePlanningOntology(
     }
   }
 
-  // 2. Read planning.planning_lines + planning.plan_catalog_versions + planning.plan_items
-  const planningLines = await safePgQuery(
-    db,
-    `SELECT "line_id", "record_id", "product_line_id", "name", "status", "is_active"
-     FROM "planning"."planning_lines"
-     WHERE COALESCE("is_active", TRUE) = TRUE`,
-  );
-
+  // 2. Assemble planning.planning_lines + planning.plan_catalog_versions + planning.plan_items
   if (planningLines !== null) {
     planningAvailable = true;
     const recordIdToLineCode = new Map<string, string>();
@@ -275,12 +299,6 @@ export async function readAuthoritativePlanningOntology(
       }
     }
 
-    const catalogRows = await safePgQuery(
-      db,
-      `SELECT "line_id", "product_line", "baseline", "ops"
-       FROM "planning"."plan_catalog_versions"
-       WHERE "baseline" IS NOT NULL`,
-    );
     for (const cat of catalogRows ?? []) {
       const lineId = String(cat.line_id ?? '');
       const productLineCode = String(cat.product_line ?? lineId);
@@ -307,12 +325,6 @@ export async function readAuthoritativePlanningOntology(
       }
     }
 
-    const planItems = await safePgQuery(
-      db,
-      `SELECT "record_id", "kind", "business_key", "body"
-       FROM "planning"."plan_items"
-       WHERE "kind" IN ('product', 'product_model', 'roadmap_product')`,
-    );
     for (const pi of planItems ?? []) {
       const body = parseJsonObject(pi.body);
       const code = toNullableString(body.product_code ?? body.model_code ?? pi.business_key);
@@ -340,15 +352,9 @@ export async function readAuthoritativePlanningOntology(
     }
   }
 
-  // 3. Line-level financials ONLY when strictly authorized (`canViewBusinessFinancials === true`)
+  // 3. Assemble line-level financials ONLY when strictly authorized
   const lineFinancials: PlanningLineFinancialSnapshot[] = [];
   if (options.canViewBusinessFinancials) {
-    const syncRows = await safePgQuery(
-      db,
-      `SELECT "table_id", "record_id", "fields"
-       FROM "planning"."base_sync_records"
-       LIMIT 200`,
-    );
     for (const row of syncRows ?? []) {
       const fields = parseJsonObject(row.fields);
       const metrics: Record<string, number | null> = {};
@@ -373,5 +379,84 @@ export async function readAuthoritativePlanningOntology(
     lines: Array.from(lineMap.values()),
     products: Array.from(productByCode.values()),
     lineFinancials,
+  };
+}
+
+/**
+ * Fast targeted single-product lookup against `public.ont_entities` (+ `BELONGS_TO_LINE`)
+ * so `productDetailGet` avoids scanning all ~592 ontology models + planning tables when
+ * resolving a single authoritative product by `canonical_code` or `entity_id`.
+ * Strictly non-financial and read-only; returns `undefined` when not found so callers can fall back.
+ */
+export async function findAuthoritativeOntologyProductDirect(
+  db: Database,
+  rawLookup: string,
+): Promise<AuthoritativeProductIdentity | undefined> {
+  const needle = rawLookup.trim();
+  if (!needle) return undefined;
+
+  const rows = await safePgQuery(
+    db,
+    `SELECT
+       m."entity_id",
+       m."canonical_code",
+       m."display_name",
+       m."owner_line",
+       m."status",
+       m."attrs_json",
+       l."canonical_code" AS "rel_line_code",
+       l."display_name" AS "rel_line_name",
+       ol."display_name" AS "owner_line_name"
+     FROM "public"."ont_entities" m
+     LEFT JOIN "public"."ont_entity_relations" r
+       ON r."from_entity_id" = m."entity_id"
+      AND r."relation_type" = 'BELONGS_TO_LINE'
+      AND r."expired_at" IS NULL
+     LEFT JOIN "public"."ont_entities" l
+       ON l."entity_id" = r."to_entity_id"
+      AND l."entity_type" = 'product_line'
+      AND l."expired_at" IS NULL
+     LEFT JOIN "public"."ont_entities" ol
+       ON ol."canonical_code" = m."owner_line"
+      AND ol."entity_type" = 'product_line'
+      AND ol."expired_at" IS NULL
+     WHERE m."entity_type" = 'product_model'
+       AND m."expired_at" IS NULL
+       AND (
+         m."canonical_code" = $1
+         OR m."entity_id"::text = $1
+         OR LOWER(m."canonical_code") = LOWER($1)
+         OR LOWER(m."entity_id"::text) = LOWER($1)
+       )
+     ORDER BY
+       CASE
+         WHEN m."canonical_code" = $1 OR m."entity_id"::text = $1 THEN 0
+         ELSE 1
+       END ASC
+     LIMIT 1`,
+    [needle],
+  );
+
+  const row = rows?.[0];
+  if (!row) return undefined;
+
+  const code = toNullableString(row.canonical_code);
+  const name = toNullableString(row.display_name) ?? code;
+  if (!code || !name) return undefined;
+
+  const attrs = parseJsonObject(row.attrs_json);
+  const lineCode = toNullableString(row.rel_line_code) ?? toNullableString(row.owner_line);
+  const lineName = toNullableString(row.rel_line_name) ?? toNullableString(row.owner_line_name);
+
+  return {
+    productCode: code,
+    displayName: name,
+    lifecycleKind: mapOntologyStatusToLifecycleKind(row.status),
+    planningLineCode: lineCode,
+    planningLineName: lineName,
+    planningProductId: toNullableString(attrs.planning_product_id ?? attrs.planning_node_key),
+    ontologyEntityId: toNullableString(row.entity_id),
+    primarySapCode: toNullableString(attrs.primary_sap_code ?? attrs.sap_code),
+    source: 'ontology',
   };
 }

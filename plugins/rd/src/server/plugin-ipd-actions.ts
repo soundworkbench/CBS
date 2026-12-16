@@ -210,108 +210,108 @@ async function listAvailablePlmArtifacts(db: Database, productCode: string | nul
   };
 
   const baselinesCol = db.getCollection('rd_plm_bom_baselines');
-  if (baselinesCol && eligibleList.length > 0) {
-    let rows: Array<Record<string, any>>;
-    if (usePgSql) {
-      const res = await db.sequelize.query(
-        `SELECT id, baseline_no, material, product_id, name, stage_tag
-         FROM rd_plm_bom_baselines
-         WHERE material = ANY($1::text[])
-            OR UPPER(COALESCE(product_id, '')) = UPPER($2)
-         ORDER BY id DESC
-         LIMIT 50`,
-        { bind: [eligibleList, cleanCode] },
-      );
-      rows = extractRows(res);
-    } else {
-      rows = (await baselinesCol.model.findAll({ order: [['id', 'DESC']] })).map(toPlainRow);
-    }
-    for (const row of rows) {
-      const refId = String(row.baseline_no ?? row.id ?? '').trim();
-      if (!refId) continue;
-      const mat = String(row.material ?? '').trim();
-      const pid = String(row.product_id ?? '').trim();
-      const belongs =
-        eligibleCodes.has(mat) || (pid && pid.toUpperCase() === cleanCode.toUpperCase());
-      if (!belongs) continue;
-      candidates.push({
-        deliverableName: `${String(row.stage_tag ?? 'EBOM')} 基线 · ${String(row.name ?? refId)}`,
-        artifactKind: 'ebom_baseline',
-        artifactRefId: refId,
-        autoCheckRule: 'ebom_frozen',
-        note: mat ? `关联料号 ${mat}` : pid ? `产品 ${pid}` : null,
-        // All records persisted in rd_plm_bom_baselines are frozen EBOM baselines
-        previewStatus: 'pass',
-      });
-    }
-  }
-
   const filesCol = db.getCollection('rd_plm_files');
-  if (filesCol && eligibleList.length > 0) {
-    let rows: Array<Record<string, any>>;
-    if (usePgSql) {
-      const res = await db.sequelize.query(
-        `SELECT file_id, sap_code, file_name, file_category, version, lifecycle, signoff_locked
-         FROM rd_plm_files
-         WHERE sap_code = ANY($1::text[])
-           AND COALESCE(lifecycle, '') <> '已作废'
-           AND COALESCE(signoff_locked, FALSE) = FALSE
-         ORDER BY id DESC
-         LIMIT 50`,
-        { bind: [eligibleList] },
-      );
-      rows = extractRows(res);
-    } else {
-      rows = (
-        await filesCol.model.findAll({
-          where: { sap_code: eligibleList },
-          order: [['id', 'DESC']],
-          limit: 50,
-        })
-      ).map(toPlainRow);
-    }
-    for (const row of rows) {
-      const refId = String(row.file_id ?? '').trim();
-      if (!refId) continue;
-      const sap = String(row.sap_code ?? '').trim();
-      if (!eligibleCodes.has(sap)) continue;
-      const lifecycle = String(row.lifecycle ?? '');
-      if (lifecycle === '已作废' || row.signoff_locked === true) continue;
-      const cat = String(row.file_category ?? '');
-      candidates.push({
-        deliverableName: String(row.file_name ?? refId),
-        artifactKind: cat === 'step_3d' ? 'vault_file_3d' : 'dvt_report',
-        artifactRefId: refId,
-        autoCheckRule: cat === 'step_3d' ? 'markups_closed' : 'vault_released',
-        note: `${sap} · ${String(row.version ?? 'A.1')}`.trim(),
-        previewStatus: lifecycle === '已发布' ? 'pass' : 'pending',
-      });
-    }
+  const pkgCol = db.getCollection('rd_plm_release_packages');
+
+  const [baselineRows, fileRows, pkgRows] = await Promise.all([
+    baselinesCol && eligibleList.length > 0
+      ? usePgSql
+        ? db.sequelize
+            .query(
+              `SELECT id, baseline_no, material, product_id, name, stage_tag
+               FROM rd_plm_bom_baselines
+               WHERE material = ANY($1::text[])
+                  OR UPPER(COALESCE(product_id, '')) = UPPER($2)
+               ORDER BY id DESC
+               LIMIT 50`,
+              { bind: [eligibleList, cleanCode] },
+            )
+            .then(extractRows)
+        : baselinesCol.model.findAll({ order: [['id', 'DESC']] }).then((r) => r.map(toPlainRow))
+      : Promise.resolve<Array<Record<string, any>>>([]),
+    filesCol && eligibleList.length > 0
+      ? usePgSql
+        ? db.sequelize
+            .query(
+              `SELECT file_id, sap_code, file_name, file_category, version, lifecycle, signoff_locked
+               FROM rd_plm_files
+               WHERE sap_code = ANY($1::text[])
+                 AND COALESCE(lifecycle, '') <> '已作废'
+                 AND COALESCE(signoff_locked, FALSE) = FALSE
+               ORDER BY id DESC
+               LIMIT 50`,
+              { bind: [eligibleList] },
+            )
+            .then(extractRows)
+        : filesCol.model
+            .findAll({
+              where: { sap_code: eligibleList },
+              order: [['id', 'DESC']],
+              limit: 50,
+            })
+            .then((r) => r.map(toPlainRow))
+      : Promise.resolve<Array<Record<string, any>>>([]),
+    pkgCol
+      ? pkgCol.model
+          .findAll({
+            where: { status: 'active' },
+            order: [['id', 'DESC']],
+            limit: 100,
+          })
+          .then((r) => r.map(toPlainRow))
+      : Promise.resolve<Array<Record<string, any>>>([]),
+  ]);
+
+  for (const row of baselineRows) {
+    const refId = String(row.baseline_no ?? row.id ?? '').trim();
+    if (!refId) continue;
+    const mat = String(row.material ?? '').trim();
+    const pid = String(row.product_id ?? '').trim();
+    const belongs =
+      eligibleCodes.has(mat) || (pid && pid.toUpperCase() === cleanCode.toUpperCase());
+    if (!belongs) continue;
+    candidates.push({
+      deliverableName: `${String(row.stage_tag ?? 'EBOM')} 基线 · ${String(row.name ?? refId)}`,
+      artifactKind: 'ebom_baseline',
+      artifactRefId: refId,
+      autoCheckRule: 'ebom_frozen',
+      note: mat ? `关联料号 ${mat}` : pid ? `产品 ${pid}` : null,
+      // All records persisted in rd_plm_bom_baselines are frozen EBOM baselines
+      previewStatus: 'pass',
+    });
   }
 
-  const pkgCol = db.getCollection('rd_plm_release_packages');
-  if (pkgCol) {
-    const rows = (
-      await pkgCol.model.findAll({
-        where: { status: 'active' },
-        order: [['id', 'DESC']],
-        limit: 100,
-      })
-    ).map(toPlainRow);
-    for (const row of rows) {
-      const refId = String(row.pkg_no ?? '').trim();
-      if (!refId) continue;
-      const sapCodes = parseJsonArray<string>(row.sap_codes_json).map((s) => String(s).trim());
-      if (!sapCodes.some((s) => eligibleCodes.has(s))) continue;
-      candidates.push({
-        deliverableName: `受控外发包 · ${String(row.supplier_name ?? refId)}`,
-        artifactKind: 'release_package',
-        artifactRefId: refId,
-        autoCheckRule: 'vault_released',
-        note: sapCodes.join(', ') || null,
-        previewStatus: String(row.status ?? '') === 'active' ? 'pass' : 'block',
-      });
-    }
+  for (const row of fileRows) {
+    const refId = String(row.file_id ?? '').trim();
+    if (!refId) continue;
+    const sap = String(row.sap_code ?? '').trim();
+    if (!eligibleCodes.has(sap)) continue;
+    const lifecycle = String(row.lifecycle ?? '');
+    if (lifecycle === '已作废' || row.signoff_locked === true) continue;
+    const cat = String(row.file_category ?? '');
+    candidates.push({
+      deliverableName: String(row.file_name ?? refId),
+      artifactKind: cat === 'step_3d' ? 'vault_file_3d' : 'dvt_report',
+      artifactRefId: refId,
+      autoCheckRule: cat === 'step_3d' ? 'markups_closed' : 'vault_released',
+      note: `${sap} · ${String(row.version ?? 'A.1')}`.trim(),
+      previewStatus: lifecycle === '已发布' ? 'pass' : 'pending',
+    });
+  }
+
+  for (const row of pkgRows) {
+    const refId = String(row.pkg_no ?? '').trim();
+    if (!refId) continue;
+    const sapCodes = parseJsonArray<string>(row.sap_codes_json).map((s) => String(s).trim());
+    if (!sapCodes.some((s) => eligibleCodes.has(s))) continue;
+    candidates.push({
+      deliverableName: `受控外发包 · ${String(row.supplier_name ?? refId)}`,
+      artifactKind: 'release_package',
+      artifactRefId: refId,
+      autoCheckRule: 'vault_released',
+      note: sapCodes.join(', ') || null,
+      previewStatus: String(row.status ?? '') === 'active' ? 'pass' : 'block',
+    });
   }
 
   return candidates.slice(0, 50);

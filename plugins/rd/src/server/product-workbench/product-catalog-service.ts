@@ -31,6 +31,7 @@ import {
   type ProductWorkbenchActor,
 } from './errors';
 import {
+  findAuthoritativeOntologyProductDirect,
   readAuthoritativePlanningOntology,
   type AuthoritativeProductIdentity,
 } from './planning-ontology-reader';
@@ -167,18 +168,29 @@ export function mapProductProjectLinkRow(row: unknown): RdProductProjectLinkReco
   };
 }
 
-async function listUnlinkedProjects(
+async function loadLeanProjects(
   db: Database,
-  linkedWorkItemIds: Set<string>,
-): Promise<UnlinkedProjectSummary[]> {
+  workItemIds?: readonly string[],
+): Promise<Array<Record<string, any>>> {
+  if (workItemIds && workItemIds.length === 0) return [];
   const projCol = db.getCollection('rd_projects');
   if (!projCol?.model || typeof projCol.model.findAll !== 'function') {
     return [];
   }
-  const rows = await projCol.model.findAll();
+  const rows = await projCol.model.findAll({
+    ...(workItemIds ? { where: { work_item_id: [...workItemIds] } } : {}),
+    attributes: ['id', 'work_item_id', 'name', 'stage', 'status', 'is_test'],
+    raw: true,
+  });
+  return Array.isArray(rows) ? rows.map(toPlainRow) : [];
+}
+
+function extractUnlinkedProjects(
+  projectRows: readonly Record<string, any>[],
+  linkedWorkItemIds: Set<string>,
+): UnlinkedProjectSummary[] {
   const unlinked: UnlinkedProjectSummary[] = [];
-  for (const row of rows) {
-    const p = toPlainRow(row);
+  for (const p of projectRows) {
     if (p.is_test === true) continue;
     const wid = toNullableString(p.work_item_id ?? p.id);
     if (!wid || linkedWorkItemIds.has(wid)) continue;
@@ -259,13 +271,17 @@ export async function listProductCatalog(
   const verCol = db.getCollection('rd_product_versions');
   const linkCol = db.getCollection('rd_product_project_links');
 
-  const [govRows, verRows, linkRows, external] = await Promise.all([
-    prodModel.findAll({ order: [['id', 'ASC']] }),
-    verCol?.model?.findAll ? verCol.model.findAll() : Promise.resolve([]),
-    linkCol?.model?.findAll ? linkCol.model.findAll() : Promise.resolve([]),
-    readAuthoritativePlanningOntology(db, {
-      canViewBusinessFinancials: actor.canViewBusinessFinancials,
-    }),
+  const [govRows, verRows, linkRows, external, projectRows] = await Promise.all([
+    prodModel.findAll({ order: [['id', 'ASC']], raw: true }),
+    verCol?.model?.findAll
+      ? verCol.model.findAll({ attributes: ['product_id'], raw: true })
+      : Promise.resolve([]),
+    linkCol?.model?.findAll
+      ? linkCol.model.findAll({ attributes: ['product_id', 'project_work_item_id'], raw: true })
+      : Promise.resolve([]),
+    // Product catalog never exposes lineFinancials; avoid scanning planning.base_sync_records
+    readAuthoritativePlanningOntology(db, { canViewBusinessFinancials: false }),
+    loadLeanProjects(db),
   ]);
 
   const versionCounts = new Map<number, number>();
@@ -324,7 +340,7 @@ export async function listProductCatalog(
     return true;
   });
 
-  const unlinkedProjects = await listUnlinkedProjects(db, linkedWorkItemIds);
+  const unlinkedProjects = extractUnlinkedProjects(projectRows, linkedWorkItemIds);
 
   return {
     items,
@@ -356,11 +372,15 @@ export async function getProductDetail(
   let matchedExternal: AuthoritativeProductIdentity | undefined;
   let lineNameByCode = new Map<string, string>();
   if (!row && codeNeedle) {
-    const external = await readAuthoritativePlanningOntology(db, {
-      canViewBusinessFinancials: actor.canViewBusinessFinancials,
-    });
-    lineNameByCode = new Map(external.lines.map((l) => [l.lineCode, l.displayName]));
-    matchedExternal = findAuthoritativeProduct(external.products, codeNeedle);
+    // Fast targeted single-row lookup in public.ont_entities before full ontology/planning fallback
+    matchedExternal = await findAuthoritativeOntologyProductDirect(db, codeNeedle);
+    if (!matchedExternal) {
+      const external = await readAuthoritativePlanningOntology(db, {
+        canViewBusinessFinancials: false,
+      });
+      lineNameByCode = new Map(external.lines.map((l) => [l.lineCode, l.displayName]));
+      matchedExternal = findAuthoritativeProduct(external.products, codeNeedle);
+    }
     if (matchedExternal) {
       // Handle lookup by ontologyEntityId / planningProductId / case-variant when a governance row exists
       row = await prodModel.findOne({ where: { product_code: matchedExternal.productCode } });
@@ -415,21 +435,21 @@ export async function getProductDetail(
   const projectLinks: RdProductProjectLinkRecord[] = linkRows.map(mapProductProjectLinkRow);
 
   // Strict explicit-only project resolution (NEVER guess by name/code!)
-  const linkedWorkItemIds = new Set(projectLinks.map((l) => l.project_work_item_id));
-  const projCol = db.getCollection('rd_projects');
-  const allProjects = projCol?.model?.findAll ? await projCol.model.findAll() : [];
+  const linkedWorkItemIds = new Set(projectLinks.map((l) => l.project_work_item_id).filter(Boolean));
   const linkedProjects: Array<Record<string, unknown>> = [];
-  for (const pRow of allProjects) {
-    const p = toPlainRow(pRow);
-    const wid = toNullableString(p.work_item_id ?? p.id);
-    if (wid && linkedWorkItemIds.has(wid)) {
-      linkedProjects.push({
-        work_item_id: wid,
-        name: String(p.name ?? wid),
-        stage: String(p.stage ?? ''),
-        status: String(p.status ?? ''),
-        unlinked: false,
-      });
+  if (linkedWorkItemIds.size > 0) {
+    const matchedProjects = await loadLeanProjects(db, Array.from(linkedWorkItemIds));
+    for (const p of matchedProjects) {
+      const wid = toNullableString(p.work_item_id ?? p.id);
+      if (wid && linkedWorkItemIds.has(wid)) {
+        linkedProjects.push({
+          work_item_id: wid,
+          name: String(p.name ?? wid),
+          stage: String(p.stage ?? ''),
+          status: String(p.status ?? ''),
+          unlinked: false,
+        });
+      }
     }
   }
 

@@ -108,11 +108,35 @@ export async function getWorkboxSummary(
 
   let activeDelegationsIn: WorkboxDelegationRecord[] = [];
   let activeDelegationsOut: WorkboxDelegationRecord[] = [];
-  try {
-    const listed = await readWorkboxDelegations(db, actor, now);
-    activeDelegationsOut = listed.items.filter((d) => d.effective_status === 'active');
-    activeDelegationsIn = listed.incoming;
-  } catch {
+
+  const [
+    delegationsResult,
+    projectRows,
+    taskRows,
+    issueRows,
+    nodeRows,
+    deliverableRows,
+    drawingPkgRows,
+    signoffRows,
+    ecrRows,
+    ecnRows,
+  ] = await Promise.all([
+    readWorkboxDelegations(db, actor, now).catch(() => null),
+    safeReadTable(db, 'rd_projects', WORKBOX_TABLES['rd_projects'], degradedSources),
+    safeReadTable(db, 'rd_tasks', WORKBOX_TABLES['rd_tasks'], degradedSources),
+    safeReadTable(db, 'rd_issues', WORKBOX_TABLES['rd_issues'], degradedSources),
+    safeReadTable(db, 'rd_workflow_nodes', WORKBOX_TABLES['rd_workflow_nodes'], degradedSources),
+    safeReadTable(db, 'rd_node_deliverables', WORKBOX_TABLES['rd_node_deliverables'], degradedSources),
+    safeReadTable(db, 'rd_plm_drawing_packages', WORKBOX_TABLES['rd_plm_drawing_packages'], degradedSources),
+    safeReadTable(db, 'rd_plm_drawing_signoffs', WORKBOX_TABLES.rd_plm_drawing_signoffs, degradedSources),
+    safeReadTable(db, 'rd_plm_ecrs', WORKBOX_TABLES['rd_plm_ecrs'], degradedSources),
+    safeReadTable(db, 'rd_plm_ecns', WORKBOX_TABLES['rd_plm_ecns'], degradedSources),
+  ]);
+
+  if (delegationsResult) {
+    activeDelegationsOut = delegationsResult.items.filter((d) => d.effective_status === 'active');
+    activeDelegationsIn = delegationsResult.incoming;
+  } else {
     degradedSources.push('rd_approval_delegations');
   }
 
@@ -134,28 +158,6 @@ export async function getWorkboxSummary(
       delegation,
     })),
   ];
-
-  const [
-    projectRows,
-    taskRows,
-    issueRows,
-    nodeRows,
-    deliverableRows,
-    drawingPkgRows,
-    signoffRows,
-    ecrRows,
-    ecnRows,
-  ] = await Promise.all([
-    safeReadTable(db, 'rd_projects', WORKBOX_TABLES['rd_projects'], degradedSources),
-    safeReadTable(db, 'rd_tasks', WORKBOX_TABLES['rd_tasks'], degradedSources),
-    safeReadTable(db, 'rd_issues', WORKBOX_TABLES['rd_issues'], degradedSources),
-    safeReadTable(db, 'rd_workflow_nodes', WORKBOX_TABLES['rd_workflow_nodes'], degradedSources),
-    safeReadTable(db, 'rd_node_deliverables', WORKBOX_TABLES['rd_node_deliverables'], degradedSources),
-    safeReadTable(db, 'rd_plm_drawing_packages', WORKBOX_TABLES['rd_plm_drawing_packages'], degradedSources),
-    safeReadTable(db, 'rd_plm_drawing_signoffs', WORKBOX_TABLES.rd_plm_drawing_signoffs, degradedSources),
-    safeReadTable(db, 'rd_plm_ecrs', WORKBOX_TABLES['rd_plm_ecrs'], degradedSources),
-    safeReadTable(db, 'rd_plm_ecns', WORKBOX_TABLES['rd_plm_ecns'], degradedSources),
-  ]);
 
   const projectMap = new Map<string, ProjectMeta>();
   for (const p of projectRows) {

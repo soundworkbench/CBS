@@ -105,68 +105,104 @@ interface WorkflowNodeMeta {
   cert_ready: boolean | null;
 }
 
-async function loadProjectsAndNodes(db: Database): Promise<{
+async function loadProjectsAndNodes(
+  db: Database,
+  referencedProjectIds: readonly number[],
+): Promise<{
   projectsById: Map<number, ProjectMeta>;
   nodesByWorkItemId: Map<string, WorkflowNodeMeta[]>;
 }> {
   const projectsById = new Map<number, ProjectMeta>();
   const nodesByWorkItemId = new Map<string, WorkflowNodeMeta[]>();
+  const uniqueProjectIds = Array.from(
+    new Set(referencedProjectIds.filter((id) => Number.isSafeInteger(id))),
+  );
 
   const projCol = db.getCollection('rd_projects');
-  if (projCol?.model && typeof projCol.model.findAll === 'function') {
-    const projRows = await projCol.model.findAll({});
-    for (const r of projRows) {
-      const p = toPlainRow(r);
-      const id = Number(p.id);
-      if (!Number.isSafeInteger(id)) continue;
-      const workItemId = String(p.work_item_id ?? '').trim();
-      projectsById.set(id, {
-        id,
-        work_item_id: workItemId,
-        name: String(p.name ?? `项目#${id}`),
-        overdue_days: Math.max(0, Number(p.overdue_days ?? 0) || 0),
-        status: String(p.status ?? 'open'),
-      });
-    }
+  const nodeCol = db.getCollection('rd_workflow_nodes');
+
+  // Scope rd_projects to ONLY referenced IDs with lean raw projection (skips huge raw_json blobs)
+  const projRows =
+    projCol?.model && typeof projCol.model.findAll === 'function'
+      ? await projCol.model.findAll({
+          ...(uniqueProjectIds.length > 0 ? { where: { id: uniqueProjectIds } } : {}),
+          attributes: ['id', 'work_item_id', 'name', 'overdue_days', 'status'],
+          raw: true,
+        })
+      : [];
+
+  const workItemIds: string[] = [];
+  for (const r of projRows) {
+    const p = toPlainRow(r);
+    const id = Number(p.id);
+    if (!Number.isSafeInteger(id)) continue;
+    const workItemId = String(p.work_item_id ?? '').trim();
+    if (workItemId) workItemIds.push(workItemId);
+    projectsById.set(id, {
+      id,
+      work_item_id: workItemId,
+      name: String(p.name ?? `项目#${id}`),
+      overdue_days: Math.max(0, Number(p.overdue_days ?? 0) || 0),
+      status: String(p.status ?? 'open'),
+    });
   }
 
-  const nodeCol = db.getCollection('rd_workflow_nodes');
-  if (nodeCol?.model && typeof nodeCol.model.findAll === 'function') {
-    const nodeRows = await nodeCol.model.findAll({});
-    for (const r of nodeRows) {
-      const p = toPlainRow(r);
-      const key = String(p.project_work_item_id ?? '').trim();
-      if (!key) continue;
-      const list = nodesByWorkItemId.get(key) ?? [];
-      const rawObj =
-        p.raw_json && typeof p.raw_json === 'object'
-          ? (p.raw_json as Record<string, unknown>)
-          : null;
-      const actualStart =
-        typeof p.actual_start === 'string' && p.actual_start.trim()
-          ? p.actual_start.trim()
-          : null;
-      const actualEnd =
-        typeof p.actual_end === 'string' && p.actual_end.trim()
-          ? p.actual_end.trim()
-          : null;
-      list.push({
-        project_work_item_id: key,
-        node_key: String(p.node_key ?? ''),
-        code: String(p.code ?? ''),
-        name: String(p.name ?? ''),
-        stage_label: String(p.stage_label ?? ''),
-        status: String(p.status ?? 'doing').trim().toLowerCase(),
-        delay_days: Math.max(0, Number(p.delay_days ?? 0) || 0),
-        progress_done: Math.max(0, Number(p.progress_done ?? 0) || 0),
-        progress_total: Math.max(0, Number(p.progress_total ?? 0) || 0),
-        actual_start: actualStart,
-        actual_end: actualEnd,
-        cbb_ready: typeof rawObj?.cbb_ready === 'boolean' ? rawObj.cbb_ready : null,
-        cert_ready: typeof rawObj?.cert_ready === 'boolean' ? rawObj.cert_ready : null,
-      });
-      nodesByWorkItemId.set(key, list);
-    }
+  // Scope rd_workflow_nodes to ONLY the referenced projects' work_item_ids
+  const nodeRows =
+    workItemIds.length > 0 && nodeCol?.model && typeof nodeCol.model.findAll === 'function'
+      ? await nodeCol.model.findAll({
+          where: { project_work_item_id: workItemIds },
+          attributes: [
+            'project_work_item_id',
+            'node_key',
+            'code',
+            'name',
+            'stage_label',
+            'status',
+            'delay_days',
+            'progress_done',
+            'progress_total',
+            'actual_start',
+            'actual_end',
+            'raw_json',
+          ],
+          raw: true,
+        })
+      : [];
+
+  for (const r of nodeRows) {
+    const p = toPlainRow(r);
+    const key = String(p.project_work_item_id ?? '').trim();
+    if (!key) continue;
+    const list = nodesByWorkItemId.get(key) ?? [];
+    const rawObj =
+      p.raw_json && typeof p.raw_json === 'object'
+        ? (p.raw_json as Record<string, unknown>)
+        : null;
+    const actualStart =
+      typeof p.actual_start === 'string' && p.actual_start.trim()
+        ? p.actual_start.trim()
+        : null;
+    const actualEnd =
+      typeof p.actual_end === 'string' && p.actual_end.trim()
+        ? p.actual_end.trim()
+        : null;
+    list.push({
+      project_work_item_id: key,
+      node_key: String(p.node_key ?? ''),
+      code: String(p.code ?? ''),
+      name: String(p.name ?? ''),
+      stage_label: String(p.stage_label ?? ''),
+      status: String(p.status ?? 'doing').trim().toLowerCase(),
+      delay_days: Math.max(0, Number(p.delay_days ?? 0) || 0),
+      progress_done: Math.max(0, Number(p.progress_done ?? 0) || 0),
+      progress_total: Math.max(0, Number(p.progress_total ?? 0) || 0),
+      actual_start: actualStart,
+      actual_end: actualEnd,
+      cbb_ready: typeof rawObj?.cbb_ready === 'boolean' ? rawObj.cbb_ready : null,
+      cert_ready: typeof rawObj?.cert_ready === 'boolean' ? rawObj.cert_ready : null,
+    });
+    nodesByWorkItemId.set(key, list);
   }
 
   return { projectsById, nodesByWorkItemId };
@@ -395,7 +431,12 @@ export async function computeRoadmapDelayPropagation(
   db: Database,
   allDeps: readonly RoadmapDependencyRecord[],
 ): Promise<RoadmapDelayPropagationAlert[]> {
-  const { projectsById, nodesByWorkItemId } = await loadProjectsAndNodes(db);
+  if (allDeps.length === 0) return [];
+  const referencedProjectIds: number[] = [];
+  for (const dep of allDeps) {
+    referencedProjectIds.push(dep.upstream_project_id, dep.downstream_project_id);
+  }
+  const { projectsById, nodesByWorkItemId } = await loadProjectsAndNodes(db, referencedProjectIds);
 
   const gateStateByDepId = new Map<number, UpstreamGateState>();
   for (const dep of allDeps) {

@@ -22,7 +22,12 @@ export class SnapshotCache {
     this.entries.clear();
   }
 
-  read(ctx: ActionContext, view: string, load: () => Promise<RdSnapshotResponse>) {
+  read(
+    ctx: ActionContext,
+    view: string,
+    load: () => Promise<RdSnapshotResponse>,
+    options: { forceRefresh?: boolean } = {},
+  ) {
     const { state } = ctx;
     const user = state.currentUser;
     if (!user?.id || user.isGuest) return load();
@@ -35,8 +40,12 @@ export class SnapshotCache {
       return load();
     }
     const now = Date.now();
-    const hit = this.entries.get(key);
-    if (hit && hit.expires > now) return hit.result;
+    if (!options.forceRefresh) {
+      const hit = this.entries.get(key);
+      if (hit && hit.expires > now) return hit.result;
+    } else {
+      this.entries.delete(key);
+    }
     for (const [id, entry] of this.entries) {
       if (entry.expires <= now) this.entries.delete(id);
     }

@@ -1,5 +1,6 @@
 import { readSunsetState } from './wave4-readiness/sunset-controls';
 import { computeWorkbenchCapabilities, hasBlueprintReadRole } from '../shared/access-control';
+import { isRefreshRequested, RdReadCache } from './read-cache';
 import { SnapshotCache } from './snapshot-cache';
 import { catalogActions } from './part-selector/catalog';
 import { Plugin, type ActionHandler } from '@nocobase/server';
@@ -169,6 +170,13 @@ const PUBLIC_CALLBACK_ACTIONS = [
 
 export class PluginRdWorkbenchServer extends Plugin {
   private readonly snapshots = new SnapshotCache();
+  private readonly readCache = new RdReadCache({
+    onInvalidate: (namespaces) => {
+      if (namespaces.includes('projects') || namespaces.includes('ipd')) {
+        this.snapshots.clear();
+      }
+    },
+  });
   private bootstrapInFlight: Promise<void> | null = null;
   private unregisterShell?: () => void;
   private lifecycleHooksRegistered = false;
@@ -198,6 +206,7 @@ export class PluginRdWorkbenchServer extends Plugin {
       await ensurePlmScaleIndexes(this.db, this.app.log);
       await ensureRdPmoRoleExists(this.db, this.app.log);
       await seedWorkbenchCollections(this.db, this.app.log);
+      this.readCache.clear();
       this.snapshots.clear();
     })();
     this.bootstrapInFlight = run;
@@ -232,7 +241,16 @@ export class PluginRdWorkbenchServer extends Plugin {
           try {
             const requested = getQueryString(ctx, 'view');
             const view = requested === 'projects' || requested === 'roadmap' ? requested : 'full';
-            sendJson(ctx, await this.snapshots.read(ctx, view, () => buildSnapshotFromDb(this.db, Date.now(), view)));
+            const forceRefresh = isRefreshRequested(ctx);
+            sendJson(
+              ctx,
+              await this.snapshots.read(
+                ctx,
+                view,
+                () => buildSnapshotFromDb(this.db, Date.now(), view),
+                { forceRefresh },
+              ),
+            );
           } catch (err) {
             handleActionError(ctx, err);
           }
@@ -589,12 +607,16 @@ export class PluginRdWorkbenchServer extends Plugin {
       'ipdTasksList', 'ipdIssuesList', 'ipdTimesheetList', 'ipdTimesheetSummary', 'ipdTimesheetMonthly', 'ipdTimesheetExport',
       'ipdRequirementsList', 'ipdRisksList', 'ipdReviewFlowsList', 'ipdReviewCriteriaList', 'ipdScheduleWeeklyLoad']);
     for (const [name, handler] of Object.entries(actions)) {
-      if (!enabled.has(name)) continue;
+      if (!enabled.has(name)) {
+        actions[name] = this.readCache.wrap(name, handler, this.db);
+        continue;
+      }
       if (name.startsWith('access') && name !== 'accessProfileMe' &&
           process.env.RD_ACCESS_ADMIN_ENABLED !== 'true') {
         delete actions[name];
         continue;
       }
+      const guardedHandler = this.readCache.wrap(name, handler, this.db);
       actions[name] = async (ctx, next) => {
         const user = ctx.state?.currentUser;
         if (name === 'plmVaultUploadChunk' && user && !user.isGuest && !user.id) {
@@ -616,11 +638,8 @@ export class PluginRdWorkbenchServer extends Plugin {
             return sendError(ctx, 403, 'FORBIDDEN_WRITE_ROLE', '无法核验当前角色');
           }
         }
-        return handler(ctx, next);
+        return guardedHandler(ctx, next);
       };
-    }
-    for (const [name, handler] of Object.entries(actions)) {
-      actions[name] = this.snapshots.guard(name, handler);
     }
     this.app.resourcer.define({ name: 'rdWorkbench', actions });
     this.app.acl.allow('rdWorkbench', [...enabled].filter(name => Object.hasOwn(actions, name)), 'loggedIn');
@@ -690,6 +709,7 @@ export class PluginRdWorkbenchServer extends Plugin {
 
   async afterDisable(): Promise<void> {
     this.disabled = true;
+    this.readCache.clear();
     this.snapshots.clear();
     this.unregisterShell?.();
     this.unregisterShell = undefined;

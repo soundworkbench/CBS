@@ -215,12 +215,6 @@ export async function listIpdTimesheets(
 ): Promise<IpdTimesheetListResponse> {
   const scopedUserId = resolveReadScopedUserId(filter.submittedByUserId, actor, actorRoles);
 
-  const col = db.getCollection('rd_ipd_timesheets');
-  const rows = col
-    ? await col.model.findAll({ order: [['entry_date', 'DESC'], ['id', 'DESC']] })
-    : [];
-  const all = rows.map((r: any) => mapTimesheetRow(toPlain(r)));
-
   const startDate = (filter.startDate ?? '').trim();
   const endDate = (filter.endDate ?? '').trim();
   const projectId = (filter.projectId ?? '').trim();
@@ -229,6 +223,19 @@ export async function listIpdTimesheets(
   const category = (filter.category ?? '').trim();
   const onsiteType = (filter.onsiteType ?? '').trim();
   const q = (filter.q ?? '').trim().toLowerCase();
+
+  const where: Record<string, unknown> = {};
+  if (scopedUserId) where.submitted_by_user_id = scopedUserId;
+  if (projectId) where.project_id = projectId;
+
+  const col = db.getCollection('rd_ipd_timesheets');
+  const rows = col
+    ? await col.model.findAll({
+        ...(Object.keys(where).length > 0 ? { where } : {}),
+        order: [['entry_date', 'DESC'], ['id', 'DESC']],
+      })
+    : [];
+  const all = rows.map((r: any) => mapTimesheetRow(toPlain(r)));
 
   const items = all.filter((entry) => {
     if (startDate && entry.entryDate < startDate) return false;
