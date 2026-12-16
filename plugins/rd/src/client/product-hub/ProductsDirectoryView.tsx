@@ -21,6 +21,8 @@ import {
   ChevronDown,
   ChevronRight,
   FolderTree,
+  Layers,
+  Pencil,
   Plus,
   RefreshCw,
   ShieldCheck,
@@ -28,7 +30,6 @@ import {
 } from 'lucide-react';
 import {
   PRODUCT_LIFECYCLE_STAGES,
-  type ProductLifecycleKind,
   type ProductLifecycleStage,
   type RdProductRecord,
   type RdProductVersionRecord,
@@ -39,15 +40,33 @@ import { getCached, invalidateSwr, swrFetch, useSwrScopeKey } from '../api/route
 import { Overlay } from '../ui/Overlay';
 import { RdSelect } from '../ui/RdSelect';
 import {
+  CANONICAL_LINE_CODES,
+  CANONICAL_LINE_MAP,
+  CANONICAL_PRODUCT_LINES,
+  formatCanonicalLineLabel,
+  resolveClientCanonicalLineCode,
+  type CanonicalLineCode,
+} from './canonicalLines';
+import {
   LIFECYCLE_KIND_LABELS,
   LIFECYCLE_STAGE_LABELS,
+  PRODUCT_MATURITY_LABELS,
   useProductHubApi,
   useProductHubStyles,
+  type CanonicalProductFamilyTree,
+  type CanonicalProductLineTree,
+  type CanonicalProductSeriesTree,
   type ProductCatalogListResponse,
   type ProductLineSummary,
+  type ProductMaturityCode,
+  type RdProductFamilyRecord,
+  type RdProductItem,
+  type RdProductSeriesRecord,
 } from './productHubApi';
+import { ProductThumbImage } from './ProductThumbImage';
+import { ProductTreeSsotDrawer, type TreeSsotDrawerTarget } from './ProductTreeSsotDrawer';
 
-export type ProductsDirectoryViewMode = 'tree' | 'list' | 'lifecycle';
+export type ProductsDirectoryViewMode = 'tree' | 'list' | 'cards' | 'lifecycle';
 
 export interface ProductsDirectoryViewProps {
   apiClient?: APIClientLike | null;
@@ -65,6 +84,13 @@ const STAGE_FILTER_OPTIONS = [
   { value: 'eos_eol', label: '停产过渡' },
   { value: 'retired', label: '退市' },
 ] as const;
+
+const MATURITY_FILTER_OPTIONS: ReadonlyArray<{ value: ProductMaturityCode; label: string }> = [
+  { value: 'M1', label: 'M1 概念' },
+  { value: 'M2', label: 'M2 样机' },
+  { value: 'M3', label: 'M3 试产' },
+  { value: 'M4', label: 'M4 量产' },
+];
 
 const LIFECYCLE_LANES: readonly {
   key: string;
@@ -92,11 +118,57 @@ function matchesStageFilter(stage: ProductLifecycleStage, selected: string[]): b
   return false;
 }
 
-function resolveProductKey(p: RdProductRecord): string {
+function resolveProductKey(p: RdProductItem): string {
   return p.id !== null ? String(p.id) : p.product_code;
 }
 
-function resolveQualityHealthPill(product: RdProductRecord): {
+function resolvePrimaryImageId(p: RdProductItem): number | null {
+  if (typeof p.primary_image_id === 'number' && p.primary_image_id > 0) return p.primary_image_id;
+  if (typeof p.primaryImageId === 'number' && p.primaryImageId > 0) return p.primaryImageId;
+  return null;
+}
+
+function resolveHasImage(p: RdProductItem): boolean {
+  return Boolean(resolvePrimaryImageId(p) || p.has_image || p.hasImage);
+}
+
+function resolveProductTags(p: RdProductItem): string[] {
+  const raw = Array.isArray(p.tags_json) ? p.tags_json : Array.isArray(p.tags) ? p.tags : [];
+  return raw.map((t) => String(t).trim()).filter(Boolean);
+}
+
+function resolveProductSpecSummary(p: RdProductItem): string {
+  if (typeof p.spec_summary === 'string' && p.spec_summary.trim()) return p.spec_summary.trim();
+  const rawSpecs: unknown = p.specs;
+  if (typeof rawSpecs === 'string' && rawSpecs.trim()) return rawSpecs.trim();
+  if (Array.isArray(rawSpecs) && rawSpecs.length > 0) {
+    const parts = rawSpecs
+      .filter((item) => item && item.label && Array.isArray(item.values) && item.values.length > 0)
+      .slice(0, 3)
+      .map((item) => `${item.label}: ${item.values.join('/')}`);
+    if (parts.length > 0) return parts.join(' · ');
+  } else if (rawSpecs && typeof rawSpecs === 'object') {
+    const parts = Object.entries(rawSpecs as Record<string, unknown>)
+      .filter(([, v]) => v !== null && v !== undefined && String(v).trim() !== '')
+      .slice(0, 3)
+      .map(([k, v]) => `${k}: ${String(v)}`);
+    if (parts.length > 0) return parts.join(' · ');
+  }
+  if (typeof p.note === 'string' && p.note.trim()) return p.note.trim();
+  return '';
+}
+
+function resolveMaturityCode(p: RdProductItem): ProductMaturityCode | null {
+  const raw = (p.maturity_code ?? '').trim().toUpperCase();
+  if (raw === 'M1' || raw === 'M2' || raw === 'M3' || raw === 'M4') return raw;
+  return null;
+}
+
+function resolveProductCanonicalLine(p: RdProductItem): CanonicalLineCode | null {
+  return resolveClientCanonicalLineCode(p.planning_line_code, p.family_code, p.parent_line_name);
+}
+
+function resolveQualityHealthPill(product: RdProductItem): {
   label: string;
   tone: 'ok' | 'warn' | 'danger' | 'neutral';
 } {
@@ -112,6 +184,38 @@ function resolveQualityHealthPill(product: RdProductRecord): {
     return { label: '质量告警', tone: 'danger' };
   }
   return { label: product.quality_health_override!, tone: 'warn' };
+}
+
+interface TreeSeriesNode {
+  seriesKey: string;
+  displayName: string;
+  familyCode: string;
+  canonicalLineCode: string;
+  status?: string;
+  inResearch?: boolean;
+  note?: string;
+  lockVersion?: number;
+  models: RdProductItem[];
+}
+
+interface TreeFamilyNode {
+  familyCode: string;
+  displayName: string;
+  canonicalLineCode: string;
+  status?: string;
+  note?: string;
+  lockVersion?: number;
+  series: TreeSeriesNode[];
+  directProducts: RdProductItem[];
+}
+
+interface TreeLineNode {
+  lineCode: CanonicalLineCode | '__unassigned__';
+  label: string;
+  sourceLabel: string;
+  families: TreeFamilyNode[];
+  directProducts: RdProductItem[];
+  totalCount: number;
 }
 
 export const ProductsDirectoryView: React.FC<ProductsDirectoryViewProps> = ({
@@ -147,13 +251,22 @@ export const ProductsDirectoryView: React.FC<ProductsDirectoryViewProps> = ({
   const [selectedLines, setSelectedLines] = useState<string[]>([]);
   const [selectedKinds, setSelectedKinds] = useState<string[]>([]);
   const [selectedStages, setSelectedStages] = useState<string[]>([]);
+  const [selectedMaturities, setSelectedMaturities] = useState<string[]>([]);
+
   const [collapsedLines, setCollapsedLines] = useState<Record<string, boolean>>({});
+  const [collapsedFamilies, setCollapsedFamilies] = useState<Record<string, boolean>>({});
+  const [collapsedSeries, setCollapsedSeries] = useState<Record<string, boolean>>({});
+
+  // SSOT Tree & Product Metadata Maintenance Drawer
+  const [drawerTarget, setDrawerTarget] = useState<TreeSsotDrawerTarget | null>(null);
 
   // Create candidate product modal state
   const [createOpen, setCreateOpen] = useState(false);
   const [createCode, setCreateCode] = useState('');
   const [createName, setCreateName] = useState('');
   const [createLineCode, setCreateLineCode] = useState('');
+  const [createFamilyCode, setCreateFamilyCode] = useState('');
+  const [createMaturity, setCreateMaturity] = useState('');
   const [createStage, setCreateStage] = useState<ProductLifecycleStage>('planning');
   const [createSapCode, setCreateSapCode] = useState('');
   const [createOwnerRole, setCreateOwnerRole] = useState('产品经理');
@@ -161,7 +274,7 @@ export const ProductsDirectoryView: React.FC<ProductsDirectoryViewProps> = ({
   const [createError, setCreateError] = useState<string | null>(null);
 
   // Promote candidate -> formal modal state
-  const [promoteTarget, setPromoteTarget] = useState<RdProductRecord | null>(null);
+  const [promoteTarget, setPromoteTarget] = useState<RdProductItem | null>(null);
   const [promotePlanningId, setPromotePlanningId] = useState('');
   const [promoteOntologyId, setPromoteOntologyId] = useState('');
   const [promoteStage, setPromoteStage] = useState<ProductLifecycleStage>('developing');
@@ -214,26 +327,125 @@ export const ProductsDirectoryView: React.FC<ProductsDirectoryViewProps> = ({
     return map;
   }, [versions]);
 
-  const allProducts = catalog?.items ?? [];
-  const productLines = catalog?.productLines ?? [];
+  const allProducts = useMemo(() => catalog?.items ?? [], [catalog]);
+  const rawProductLines = useMemo(() => catalog?.productLines ?? [], [catalog]);
 
-  const lineOptions = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const line of productLines) {
-      map.set(line.lineCode, line.displayName);
-    }
-    for (const p of allProducts) {
-      const code = p.planning_line_code || '__unassigned__';
-      if (!map.has(code)) {
-        map.set(code, p.parent_line_name || (code === '__unassigned__' ? '未归属产品线' : code));
+  // Extract canonical family & series registries from both explicit lists and server tree payload
+  const { allFamilies, allSeries } = useMemo(() => {
+    const famMap = new Map<string, RdProductFamilyRecord>();
+    const serMap = new Map<string, RdProductSeriesRecord>();
+
+    for (const f of catalog?.families ?? []) {
+      const lineCode = resolveClientCanonicalLineCode(f.canonical_line_code, f.family_code);
+      if (lineCode && f.family_code) {
+        famMap.set(f.family_code, { ...f, canonical_line_code: lineCode });
       }
     }
-    return Array.from(map.entries()).map(([value, label]) => ({
-      value,
-      label,
-      count: allProducts.filter((p) => (p.planning_line_code || '__unassigned__') === value).length,
-    }));
-  }, [productLines, allProducts]);
+    for (const s of catalog?.series ?? []) {
+      const lineCode = resolveClientCanonicalLineCode(s.canonical_line_code, s.family_code);
+      if (lineCode && s.series_key) {
+        serMap.set(s.series_key, { ...s, canonical_line_code: lineCode });
+      }
+    }
+    for (const lineTree of catalog?.tree ?? []) {
+      const lineCode = resolveClientCanonicalLineCode(lineTree.lineCode, null, lineTree.displayName);
+      if (!lineCode) continue;
+      for (const fam of lineTree.families ?? []) {
+        const famCode = (fam.familyCode ?? fam.family_code ?? '').trim();
+        const famName = (fam.displayName ?? fam.display_name ?? famCode).trim();
+        if (famCode && !famMap.has(famCode)) {
+          famMap.set(famCode, {
+            id: fam.id ?? null,
+            canonical_line_code: lineCode,
+            family_code: famCode,
+            display_name: famName || famCode,
+            status: fam.status ?? 'active',
+            note: fam.note,
+            lock_version: fam.lockVersion ?? fam.lock_version,
+          });
+        }
+        for (const ser of fam.series ?? []) {
+          const serKey = (ser.seriesKey ?? ser.series_key ?? '').trim();
+          const serName = (ser.displayName ?? ser.display_name ?? serKey).trim();
+          if (serKey && !serMap.has(serKey)) {
+            serMap.set(serKey, {
+              id: ser.id ?? null,
+              canonical_line_code: lineCode,
+              family_code: famCode,
+              series_key: serKey,
+              display_name: serName || serKey,
+              status: ser.status ?? 'active',
+              in_research: ser.inResearch ?? ser.in_research,
+              note: ser.note,
+              lock_version: ser.lockVersion ?? ser.lock_version,
+            });
+          }
+        }
+      }
+    }
+
+    for (const p of allProducts) {
+      const lineCode = resolveProductCanonicalLine(p);
+      if (lineCode && p.family_code && !famMap.has(p.family_code)) {
+        famMap.set(p.family_code, {
+          canonical_line_code: lineCode,
+          family_code: p.family_code,
+          display_name: p.family_name || p.family_code,
+          status: 'active',
+        });
+      }
+      if (lineCode && p.family_code && p.series_key && !serMap.has(p.series_key)) {
+        serMap.set(p.series_key, {
+          canonical_line_code: lineCode,
+          family_code: p.family_code,
+          series_key: p.series_key,
+          display_name: p.series_name || p.series_key,
+          status: 'active',
+        });
+      }
+    }
+
+    return {
+      allFamilies: Array.from(famMap.values()),
+      allSeries: Array.from(serMap.values()),
+    };
+  }, [catalog, allProducts]);
+
+  // Map canonical server line metadata (strictly rejecting non-product departments)
+  const canonicalLineMeta = useMemo(() => {
+    const map = new Map<CanonicalLineCode, ProductLineSummary>();
+    for (const line of rawProductLines) {
+      const canonical = resolveClientCanonicalLineCode(line.lineCode, null, line.displayName);
+      if (canonical && !map.has(canonical)) {
+        map.set(canonical, line);
+      }
+    }
+    return map;
+  }, [rawProductLines]);
+
+  const unassignedCount = useMemo(
+    () => allProducts.filter((p) => resolveProductCanonicalLine(p) === null).length,
+    [allProducts],
+  );
+
+  // Strict 5 canonical product line filter options (zero department pollution!)
+  const lineOptions = useMemo(() => {
+    const opts: Array<{ value: string; label: string; count: number }> = CANONICAL_PRODUCT_LINES.map(
+      (spec) => ({
+        value: spec.lineCode,
+        label: `${spec.lineCode}/${spec.shortPrefix} ${spec.shortName}`,
+        count: allProducts.filter((p) => resolveProductCanonicalLine(p) === spec.lineCode).length,
+      }),
+    );
+    if (unassignedCount > 0) {
+      opts.push({
+        value: '__unassigned__',
+        label: '待归属候选',
+        count: unassignedCount,
+      });
+    }
+    return opts;
+  }, [allProducts, unassignedCount]);
 
   const kindOptions = useMemo(
     () =>
@@ -255,20 +467,45 @@ export const ProductsDirectoryView: React.FC<ProductsDirectoryViewProps> = ({
     [allProducts],
   );
 
+  const maturityOptions = useMemo(
+    () =>
+      MATURITY_FILTER_OPTIONS.map((opt) => ({
+        value: opt.value,
+        label: opt.label,
+        count: allProducts.filter((p) => resolveMaturityCode(p) === opt.value).length,
+      })),
+    [allProducts],
+  );
+
   const filteredProducts = useMemo(() => {
     const term = query.trim().toLowerCase();
     return allProducts.filter((item) => {
-      const lineKey = item.planning_line_code || '__unassigned__';
+      const canonicalLine = resolveProductCanonicalLine(item);
+      const lineKey = canonicalLine ?? '__unassigned__';
       if (selectedLines.length > 0 && !selectedLines.includes(lineKey)) return false;
       if (selectedKinds.length > 0 && !selectedKinds.includes(item.lifecycle_kind)) return false;
       if (!matchesStageFilter(item.lifecycle_stage, selectedStages)) return false;
+      if (selectedMaturities.length > 0) {
+        const m = resolveMaturityCode(item);
+        if (!m || !selectedMaturities.includes(m)) return false;
+      }
       if (term) {
+        const lineSpec = canonicalLine ? CANONICAL_LINE_MAP[canonicalLine] : null;
         const hay = [
           item.product_code,
           item.display_name,
-          item.planning_line_code ?? '',
-          item.parent_line_name ?? '',
+          canonicalLine ?? '',
+          lineSpec?.shortPrefix ?? '',
+          lineSpec?.shortName ?? '',
+          lineSpec?.displayName ?? '',
+          item.family_code ?? '',
+          item.family_name ?? '',
+          item.series_key ?? '',
+          item.series_name ?? '',
           item.primary_sap_code ?? '',
+          resolveMaturityCode(item) ?? '',
+          resolveProductTags(item).join(' '),
+          resolveProductSpecSummary(item),
         ]
           .join(' ')
           .toLowerCase();
@@ -276,10 +513,14 @@ export const ProductsDirectoryView: React.FC<ProductsDirectoryViewProps> = ({
       }
       return true;
     });
-  }, [allProducts, query, selectedLines, selectedKinds, selectedStages]);
+  }, [allProducts, query, selectedLines, selectedKinds, selectedStages, selectedMaturities]);
 
   const hasActiveFilters = Boolean(
-    query.trim() || selectedLines.length || selectedKinds.length || selectedStages.length,
+    query.trim() ||
+      selectedLines.length ||
+      selectedKinds.length ||
+      selectedStages.length ||
+      selectedMaturities.length,
   );
 
   const resetFilters = () => {
@@ -287,58 +528,172 @@ export const ProductsDirectoryView: React.FC<ProductsDirectoryViewProps> = ({
     setSelectedLines([]);
     setSelectedKinds([]);
     setSelectedStages([]);
+    setSelectedMaturities([]);
   };
 
-  // Group products by product line for Tree view
-  const treeGroups = useMemo(() => {
-    const lineMetaByCode = new Map<string, ProductLineSummary>(
-      productLines.map((l) => [l.lineCode, l]),
+  // Build strict 5-line 4-level collapsible hierarchy: Line -> Family -> Series? -> Model
+  const treeLines = useMemo<TreeLineNode[]>(() => {
+    const familyRecordMap = new Map<string, RdProductFamilyRecord>(
+      allFamilies.map((f) => [f.family_code, f]),
     );
-    const grouped = new Map<
-      string,
-      {
-        lineCode: string;
-        displayName: string;
-        sourceLabel: string;
-        products: RdProductRecord[];
-      }
-    >();
+    const seriesRecordMap = new Map<string, RdProductSeriesRecord>(
+      allSeries.map((s) => [s.series_key, s]),
+    );
+
+    const serverTreeByLine = new Map<CanonicalLineCode, CanonicalProductLineTree>();
+    for (const node of catalog?.tree ?? []) {
+      const c = resolveClientCanonicalLineCode(node.lineCode, null, node.displayName);
+      if (c && !serverTreeByLine.has(c)) serverTreeByLine.set(c, node);
+    }
+
+    const byLineProducts = new Map<CanonicalLineCode | '__unassigned__', RdProductItem[]>();
+    for (const code of CANONICAL_LINE_CODES) byLineProducts.set(code, []);
+    byLineProducts.set('__unassigned__', []);
 
     for (const p of filteredProducts) {
-      const code = p.planning_line_code || '__unassigned__';
-      const existing = grouped.get(code);
-      if (existing) {
-        existing.products.push(p);
-      } else {
-        const meta = lineMetaByCode.get(code);
-        grouped.set(code, {
-          lineCode: code,
-          displayName:
-            meta?.displayName ||
-            p.parent_line_name ||
-            (code === '__unassigned__' ? '未归属产品线' : code),
-          sourceLabel: meta
-            ? meta.source === 'merged'
-              ? '本体/规划融合'
-              : meta.source === 'ontology'
-                ? '本体权威'
-                : '规划权威'
-            : '待归属',
-          products: [p],
-        });
-      }
+      const c = resolveProductCanonicalLine(p) ?? '__unassigned__';
+      byLineProducts.get(c)!.push(p);
     }
-    return Array.from(grouped.values());
-  }, [filteredProducts, productLines]);
 
-  const summaryCounts = useMemo(() => {
-    const formal = allProducts.filter((p) => p.lifecycle_kind === 'formal').length;
-    const candidate = allProducts.filter((p) => p.lifecycle_kind === 'candidate').length;
-    const unlinkedCount = catalog?.unlinkedProjects?.length ?? 0;
-    return { formal, candidate, unlinkedCount };
-  }, [allProducts, catalog]);
+    const result: TreeLineNode[] = [];
 
-  const openPromoteModal = (product: RdProductRecord) => {
+    for (const code of CANONICAL_LINE_CODES) {
+      const spec = CANONICAL_LINE_MAP[code];
+      const meta = canonicalLineMeta.get(code);
+      const serverNode = serverTreeByLine.get(code);
+      const productsInLine = byLineProducts.get(code) ?? [];
+
+      // When filtering, only keep lines with matches (or explicitly selected)
+      if (hasActiveFilters && productsInLine.length === 0 && !selectedLines.includes(code)) {
+        continue;
+      }
+
+      const famBuckets = new Map<string, TreeFamilyNode>();
+      const directProducts: RdProductItem[] = [];
+
+      // Seed families from registry when no active filter narrows them out
+      if (!hasActiveFilters) {
+        const lineFamilies = allFamilies.filter((f) => f.canonical_line_code === code);
+        for (const f of lineFamilies) {
+          famBuckets.set(f.family_code, {
+            familyCode: f.family_code,
+            displayName: f.display_name,
+            canonicalLineCode: code,
+            status: f.status,
+            note: f.note,
+            lockVersion: f.lock_version,
+            series: [],
+            directProducts: [],
+          });
+        }
+        for (const s of allSeries.filter((sr) => sr.canonical_line_code === code)) {
+          const fam = famBuckets.get(s.family_code);
+          if (fam && !fam.series.some((existing) => existing.seriesKey === s.series_key)) {
+            fam.series.push({
+              seriesKey: s.series_key,
+              displayName: s.display_name,
+              familyCode: s.family_code,
+              canonicalLineCode: code,
+              status: s.status,
+              inResearch: s.in_research,
+              note: s.note,
+              lockVersion: s.lock_version,
+              models: [],
+            });
+          }
+        }
+      }
+
+      for (const product of productsInLine) {
+        const fc = (product.family_code ?? '').trim();
+        if (!fc) {
+          directProducts.push(product);
+          continue;
+        }
+        let famNode = famBuckets.get(fc);
+        if (!famNode) {
+          const famRec = familyRecordMap.get(fc);
+          famNode = {
+            familyCode: fc,
+            displayName: famRec?.display_name || product.family_name || fc,
+            canonicalLineCode: code,
+            status: famRec?.status ?? 'active',
+            note: famRec?.note,
+            lockVersion: famRec?.lock_version,
+            series: [],
+            directProducts: [],
+          };
+          famBuckets.set(fc, famNode);
+        }
+
+        const sk = (product.series_key ?? '').trim();
+        if (!sk) {
+          famNode.directProducts.push(product);
+        } else {
+          let serNode = famNode.series.find((s) => s.seriesKey === sk);
+          if (!serNode) {
+            const serRec = seriesRecordMap.get(sk);
+            serNode = {
+              seriesKey: sk,
+              displayName: serRec?.display_name || product.series_name || sk,
+              familyCode: fc,
+              canonicalLineCode: code,
+              status: serRec?.status ?? 'active',
+              inResearch: serRec?.in_research,
+              note: serRec?.note,
+              lockVersion: serRec?.lock_version,
+              models: [],
+            };
+            famNode.series.push(serNode);
+          }
+          serNode.models.push(product);
+        }
+      }
+
+      const sourceRaw = meta?.source ?? serverNode?.source;
+      const sourceLabel =
+        sourceRaw === 'merged'
+          ? '本体/规划融合'
+          : sourceRaw === 'ontology'
+            ? '本体权威'
+            : sourceRaw === 'planning'
+              ? '规划权威'
+              : '权威目录';
+
+      result.push({
+        lineCode: code,
+        label: formatCanonicalLineLabel(code, meta?.displayName ?? serverNode?.displayName ?? spec.shortName),
+        sourceLabel,
+        families: Array.from(famBuckets.values()),
+        directProducts,
+        totalCount: productsInLine.length,
+      });
+    }
+
+    const unassignedProducts = byLineProducts.get('__unassigned__') ?? [];
+    if (unassignedProducts.length > 0) {
+      result.push({
+        lineCode: '__unassigned__',
+        label: '待归属候选',
+        sourceLabel: '待归属',
+        families: [],
+        directProducts: unassignedProducts,
+        totalCount: unassignedProducts.length,
+      });
+    }
+
+    return result;
+  }, [
+    allFamilies,
+    allSeries,
+    canonicalLineMeta,
+    catalog,
+    filteredProducts,
+    hasActiveFilters,
+    selectedLines,
+  ]);
+
+  const openPromoteModal = (product: RdProductItem) => {
     setPromoteTarget(product);
     setPromotePlanningId(product.planning_product_id ?? '');
     setPromoteOntologyId(product.ontology_entity_id ?? '');
@@ -347,6 +702,16 @@ export const ProductsDirectoryView: React.FC<ProductsDirectoryViewProps> = ({
     );
     setPromoteError(null);
   };
+
+  const handleSsotSaved = useCallback(
+    async (message: string) => {
+      invalidateSwr('product:');
+      invalidateSwr('biz:');
+      onToast?.(message);
+      await loadData(true);
+    },
+    [loadData, onToast],
+  );
 
   const handleCreateSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -363,17 +728,18 @@ export const ProductsDirectoryView: React.FC<ProductsDirectoryViewProps> = ({
         lifecycle_kind: 'candidate',
         lifecycle_stage: createStage,
         planning_line_code: createLineCode.trim() || null,
+        family_code: createFamilyCode.trim() || null,
+        maturity_code: (createMaturity || null) as ProductMaturityCode | null,
         primary_sap_code: createSapCode.trim() || null,
         owner_role: createOwnerRole.trim() || '产品经理',
       });
       setCreateOpen(false);
       setCreateCode('');
       setCreateName('');
+      setCreateFamilyCode('');
+      setCreateMaturity('');
       setCreateSapCode('');
-      invalidateSwr('product:');
-      invalidateSwr('biz:');
-      onToast?.(`已创建候选产品 ${createName.trim()}`);
-      await loadData(true);
+      await handleSsotSaved(`已创建候选产品 ${createName.trim()}`);
     } catch (err) {
       setCreateError(errorText(err, '创建候选产品失败'));
     } finally {
@@ -404,10 +770,7 @@ export const ProductsDirectoryView: React.FC<ProductsDirectoryViewProps> = ({
         lifecycle_stage: promoteStage,
       });
       setPromoteTarget(null);
-      invalidateSwr('product:');
-      invalidateSwr('biz:');
-      onToast?.(`产品 ${promoteTarget.display_name} 已转正为正式产品`);
-      await loadData(true);
+      await handleSsotSaved(`产品 ${promoteTarget.display_name} 已转正为正式产品`);
     } catch (err) {
       setPromoteError(errorText(err, '候选产品转正失败'));
     } finally {
@@ -415,7 +778,7 @@ export const ProductsDirectoryView: React.FC<ProductsDirectoryViewProps> = ({
     }
   };
 
-  const renderVersionBadges = (product: RdProductRecord) => {
+  const renderVersionBadges = (product: RdProductItem) => {
     const stats = product.id !== null ? versionTrackStats.get(product.id) : undefined;
     const onSale = stats?.onSale ?? 0;
     const inDev = stats?.inDev ?? 0;
@@ -427,7 +790,7 @@ export const ProductsDirectoryView: React.FC<ProductsDirectoryViewProps> = ({
     );
   };
 
-  const renderProjectLinkBadge = (product: RdProductRecord) => {
+  const renderProjectLinkBadge = (product: RdProductItem) => {
     const count = product.linked_project_count ?? 0;
     if (count === 0) {
       return <StatusPill tone="warn">未绑定项目</StatusPill>;
@@ -435,7 +798,7 @@ export const ProductsDirectoryView: React.FC<ProductsDirectoryViewProps> = ({
     return <StatusPill tone="info">{count} 个绑定项目</StatusPill>;
   };
 
-  const renderQualityAndEol = (product: RdProductRecord) => {
+  const renderQualityAndEol = (product: RdProductItem) => {
     const qPill = resolveQualityHealthPill(product);
     const isEol =
       product.lifecycle_stage === 'eos' ||
@@ -454,57 +817,178 @@ export const ProductsDirectoryView: React.FC<ProductsDirectoryViewProps> = ({
     );
   };
 
-  const tableColumns: WorkbenchColumn<RdProductRecord>[] = useMemo(
+  const renderMaturityPill = (product: RdProductItem) => {
+    const m = resolveMaturityCode(product);
+    if (!m) return null;
+    const meta = PRODUCT_MATURITY_LABELS[m];
+    return (
+      <span data-product-maturity={m}>
+        <StatusPill tone={meta.tone}>{m}</StatusPill>
+      </span>
+    );
+  };
+
+  const renderTreeModelRow = (product: RdProductItem, depth: 'line' | 'family' | 'series') => {
+    const key = resolveProductKey(product);
+    const kindMeta = LIFECYCLE_KIND_LABELS[product.lifecycle_kind];
+    const stageMeta = LIFECYCLE_STAGE_LABELS[product.lifecycle_stage];
+    const tags = resolveProductTags(product);
+    const specSummary = resolveProductSpecSummary(product);
+    const primaryImageId = resolvePrimaryImageId(product);
+    const hasImage = resolveHasImage(product);
+
+    return (
+      <div
+        key={key}
+        className="rd-ph-tree-row"
+        data-depth={depth}
+        data-product-card={product.product_code}
+      >
+        <ProductThumbImage
+          api={api}
+          imageId={primaryImageId}
+          productCode={product.product_code}
+          hasImage={hasImage}
+          size="thumb"
+          alt={product.display_name}
+        />
+        <div style={{ minWidth: 0 }}>
+          <div className="rd-ph-meta-chips">
+            <button
+              type="button"
+              className="rd-ph-row-link"
+              data-open-product={key}
+              onClick={() => onOpenProduct(key)}
+            >
+              <span>{product.display_name}</span>
+              <ArrowUpRight size={13} aria-hidden="true" />
+            </button>
+            <StatusPill tone={kindMeta.tone}>{kindMeta.label}</StatusPill>
+            <StatusPill tone={stageMeta.tone}>{stageMeta.label}</StatusPill>
+            {renderMaturityPill(product)}
+            {tags.slice(0, 3).map((tag) => (
+              <span key={tag} className="rd-ph-tag-chip">
+                {tag}
+              </span>
+            ))}
+          </div>
+          <div className="rd-ph-code-mono">
+            {product.product_code} · {IDENTITY_SOURCE_LABELS[product.identity_source]}
+            {product.primary_sap_code ? ` · SAP ${product.primary_sap_code}` : ''}
+          </div>
+          {specSummary && (
+            <div className="rd-ph-spec-line" data-product-spec-summary="true" title={specSummary}>
+              {specSummary}
+            </div>
+          )}
+        </div>
+        <div>{renderVersionBadges(product)}</div>
+        <div>{renderProjectLinkBadge(product)}</div>
+        <div>{renderQualityAndEol(product)}</div>
+        <div className="rd-ph-meta-chips">
+          {canWrite && (
+            <Button
+              size="sm"
+              variant="ghost"
+              data-edit-product={product.product_code}
+              onClick={() => setDrawerTarget({ kind: 'product', product })}
+            >
+              <Pencil size={12} aria-hidden="true" />
+              <span>编辑</span>
+            </Button>
+          )}
+          {canWrite && product.lifecycle_kind === 'candidate' && product.id !== null && (
+            <Button
+              size="sm"
+              variant="outline"
+              data-promote-product={product.product_code}
+              onClick={() => openPromoteModal(product)}
+            >
+              <ShieldCheck size={13} aria-hidden="true" />
+              <span>转正绑定</span>
+            </Button>
+          )}
+          <Button size="sm" variant="ghost" onClick={() => onOpenProduct(key)}>
+            查看详情
+          </Button>
+        </div>
+      </div>
+    );
+  };
+
+  const tableColumns: WorkbenchColumn<RdProductItem>[] = useMemo(
     () => [
       {
         key: 'product',
         header: '产品名称与编码',
         accessor: (row) => row.display_name,
         cell: (row) => (
-          <div>
-            <button
-              type="button"
-              className="rd-ph-row-link"
-              data-open-product={resolveProductKey(row)}
-              onClick={() => onOpenProduct(resolveProductKey(row))}
-            >
-              <span>{row.display_name}</span>
-              <ArrowUpRight size={13} aria-hidden="true" />
-            </button>
-            <div className="rd-ph-code-mono">
-              {row.product_code}
-              {row.primary_sap_code ? ` · SAP ${row.primary_sap_code}` : ''}
+          <div className="rd-ph-list-product-cell">
+            <ProductThumbImage
+              api={api}
+              imageId={resolvePrimaryImageId(row)}
+              productCode={row.product_code}
+              hasImage={resolveHasImage(row)}
+              size="thumb"
+              alt={row.display_name}
+            />
+            <div style={{ minWidth: 0 }}>
+              <button
+                type="button"
+                className="rd-ph-row-link"
+                data-open-product={resolveProductKey(row)}
+                onClick={() => onOpenProduct(resolveProductKey(row))}
+              >
+                <span>{row.display_name}</span>
+                <ArrowUpRight size={13} aria-hidden="true" />
+              </button>
+              <div className="rd-ph-code-mono">
+                {row.product_code}
+                {row.primary_sap_code ? ` · SAP ${row.primary_sap_code}` : ''}
+              </div>
             </div>
           </div>
         ),
       },
       {
         key: 'line',
-        header: '产品线 / 权威来源',
-        accessor: (row) => row.parent_line_name || row.planning_line_code || '未归属',
-        cell: (row) => (
-          <div>
-            <div>{row.parent_line_name || row.planning_line_code || '未归属产品线'}</div>
-            <div className="rd-ph-card-sub">{IDENTITY_SOURCE_LABELS[row.identity_source]}</div>
-          </div>
-        ),
-      },
-      {
-        key: 'kind',
-        header: '主档类型',
-        accessor: (row) => row.lifecycle_kind,
+        header: '产品线 / 分类层级',
+        accessor: (row) => {
+          const c = resolveProductCanonicalLine(row);
+          return c ? `${c}/${CANONICAL_LINE_MAP[c].shortPrefix} ${CANONICAL_LINE_MAP[c].shortName}` : '待归属候选';
+        },
         cell: (row) => {
-          const meta = LIFECYCLE_KIND_LABELS[row.lifecycle_kind];
-          return <StatusPill tone={meta.tone}>{meta.label}</StatusPill>;
+          const c = resolveProductCanonicalLine(row);
+          const lineLabel = c
+            ? `${c}/${CANONICAL_LINE_MAP[c].shortPrefix} ${CANONICAL_LINE_MAP[c].shortName}`
+            : '待归属候选';
+          const pathParts = [row.family_name || row.family_code, row.series_name || row.series_key]
+            .filter(Boolean)
+            .join(' / ');
+          return (
+            <div>
+              <div>{lineLabel}</div>
+              <div className="rd-ph-card-sub">
+                {pathParts || IDENTITY_SOURCE_LABELS[row.identity_source]}
+              </div>
+            </div>
+          );
         },
       },
       {
         key: 'stage',
-        header: '生命周期',
+        header: '生命周期与成熟度',
         accessor: (row) => row.lifecycle_stage,
         cell: (row) => {
-          const meta = LIFECYCLE_STAGE_LABELS[row.lifecycle_stage];
-          return <StatusPill tone={meta.tone}>{meta.label}</StatusPill>;
+          const kindMeta = LIFECYCLE_KIND_LABELS[row.lifecycle_kind];
+          const stageMeta = LIFECYCLE_STAGE_LABELS[row.lifecycle_stage];
+          return (
+            <div className="rd-ph-meta-chips">
+              <StatusPill tone={kindMeta.tone}>{kindMeta.label}</StatusPill>
+              <StatusPill tone={stageMeta.tone}>{stageMeta.label}</StatusPill>
+              {renderMaturityPill(row)}
+            </div>
+          );
         },
       },
       {
@@ -534,6 +1018,16 @@ export const ProductsDirectoryView: React.FC<ProductsDirectoryViewProps> = ({
             >
               详情
             </Button>
+            {canWrite && (
+              <Button
+                size="sm"
+                variant="ghost"
+                data-edit-product={row.product_code}
+                onClick={() => setDrawerTarget({ kind: 'product', product: row })}
+              >
+                编辑
+              </Button>
+            )}
             {canWrite && row.lifecycle_kind === 'candidate' && row.id !== null && (
               <Button
                 size="sm"
@@ -549,8 +1043,21 @@ export const ProductsDirectoryView: React.FC<ProductsDirectoryViewProps> = ({
         ),
       },
     ],
-    [canWrite, onOpenProduct, versionTrackStats],
+    [api, canWrite, onOpenProduct, versionTrackStats],
   );
+
+  const createFamilyOptions = useMemo(() => {
+    const scoped = allFamilies.filter(
+      (f) => !createLineCode || f.canonical_line_code === createLineCode,
+    );
+    return [
+      { value: '', label: '暂不指定产品类' },
+      ...scoped.map((f) => ({
+        value: f.family_code,
+        label: `${f.display_name} (${f.family_code})`,
+      })),
+    ];
+  }, [allFamilies, createLineCode]);
 
   return (
     <section className="rd-ph" data-product-hub-directory="true">
@@ -568,17 +1075,28 @@ export const ProductsDirectoryView: React.FC<ProductsDirectoryViewProps> = ({
               <span>刷新</span>
             </Button>
             {canWrite && (
-              <Button
-                size="sm"
-                data-create-candidate-product="true"
-                onClick={() => {
-                  setCreateError(null);
-                  setCreateOpen(true);
-                }}
-              >
-                <Plus size={14} aria-hidden="true" />
-                <span>新建候选产品</span>
-              </Button>
+              <>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  data-open-tree-ssot-drawer="true"
+                  onClick={() => setDrawerTarget({ kind: 'family', lineCode: 'L1' })}
+                >
+                  <Layers size={13} aria-hidden="true" />
+                  <span>维护目录节点</span>
+                </Button>
+                <Button
+                  size="sm"
+                  data-create-candidate-product="true"
+                  onClick={() => {
+                    setCreateError(null);
+                    setCreateOpen(true);
+                  }}
+                >
+                  <Plus size={14} aria-hidden="true" />
+                  <span>新建候选产品</span>
+                </Button>
+              </>
             )}
           </div>
         }
@@ -596,6 +1114,9 @@ export const ProductsDirectoryView: React.FC<ProductsDirectoryViewProps> = ({
           <TabsTrigger value="list" data-products-tab="list">
             列表
           </TabsTrigger>
+          <TabsTrigger value="cards" data-products-tab="cards">
+            卡片
+          </TabsTrigger>
           <TabsTrigger value="lifecycle" data-products-tab="lifecycle">
             生命周期
           </TabsTrigger>
@@ -605,7 +1126,7 @@ export const ProductsDirectoryView: React.FC<ProductsDirectoryViewProps> = ({
           <WorkbenchDataTableToolbar
             search={{
               'aria-label': '搜索产品',
-              placeholder: '搜索产品名称、编码、产品线或 SAP 料号',
+              placeholder: '搜索产品名称、编码、产品类、系列、标签或 SAP 料号',
               value: query,
               onChange: (e) => setQuery(e.target.value),
             }}
@@ -629,6 +1150,12 @@ export const ProductsDirectoryView: React.FC<ProductsDirectoryViewProps> = ({
                   value={selectedStages}
                   onChange={setSelectedStages}
                 />
+                <WorkbenchFacetedFilter
+                  title="成熟度"
+                  options={maturityOptions}
+                  value={selectedMaturities}
+                  onChange={setSelectedMaturities}
+                />
               </>
             }
             hasActiveFilters={hasActiveFilters}
@@ -641,107 +1168,285 @@ export const ProductsDirectoryView: React.FC<ProductsDirectoryViewProps> = ({
             <WorkbenchError message={error} retryLabel="重试" onRetry={() => void loadData()} />
           ) : (
             <>
+              {/* 1. 4-Level 5-Line Collapsible Product Tree */}
               <TabsContent value="tree">
                 <div className="rd-ph-tree" data-products-view="tree">
-                  {treeGroups.length === 0 ? (
+                  {hasActiveFilters && filteredProducts.length === 0 ? (
                     <WorkbenchEmpty message="当前筛选条件下暂无产品记录" />
                   ) : (
-                    treeGroups.map((group) => {
-                      const collapsed = Boolean(collapsedLines[group.lineCode]);
+                    treeLines.map((lineNode) => {
+                      const lineCollapsed = Boolean(collapsedLines[lineNode.lineCode]);
+                      const isCanonical = lineNode.lineCode !== '__unassigned__';
                       return (
                         <div
-                          key={group.lineCode}
+                          key={lineNode.lineCode}
                           className="rd-ph-line-group"
-                          data-product-line-group={group.lineCode}
+                          data-product-line-group={lineNode.lineCode}
                         >
-                          <button
-                            type="button"
-                            className="rd-ph-line-header"
-                            aria-expanded={!collapsed}
-                            onClick={() =>
-                              setCollapsedLines((prev) => ({
-                                ...prev,
-                                [group.lineCode]: !collapsed,
-                              }))
-                            }
-                          >
-                            <span className="rd-ph-line-header-left">
-                              {collapsed ? (
+                          <div className="rd-ph-line-header">
+                            <button
+                              type="button"
+                              className="rd-ph-family-toggle"
+                              aria-expanded={!lineCollapsed}
+                              onClick={() =>
+                                setCollapsedLines((prev) => ({
+                                  ...prev,
+                                  [lineNode.lineCode]: !lineCollapsed,
+                                }))
+                              }
+                            >
+                              {lineCollapsed ? (
                                 <ChevronRight size={15} aria-hidden="true" />
                               ) : (
                                 <ChevronDown size={15} aria-hidden="true" />
                               )}
                               <FolderTree size={14} aria-hidden="true" />
-                              <span>{group.displayName}</span>
-                              {group.lineCode !== '__unassigned__' && (
-                                <span className="rd-ph-code-mono">{group.lineCode}</span>
+                              <span>{lineNode.label}</span>
+                            </button>
+                            <span className="rd-ph-line-header-right">
+                              <StatusPill tone="neutral">{lineNode.sourceLabel}</StatusPill>
+                              {lineNode.families.length > 0 && (
+                                <StatusPill tone="neutral">
+                                  {lineNode.families.length} 个产品类
+                                </StatusPill>
+                              )}
+                              <StatusPill tone="info">{lineNode.totalCount} 款产品</StatusPill>
+                              {canWrite && isCanonical && (
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="ghost"
+                                  data-add-family-for={lineNode.lineCode}
+                                  onClick={() =>
+                                    setDrawerTarget({
+                                      kind: 'family',
+                                      lineCode: lineNode.lineCode as CanonicalLineCode,
+                                    })
+                                  }
+                                >
+                                  <Plus size={12} aria-hidden="true" />
+                                  <span>产品类</span>
+                                </Button>
                               )}
                             </span>
-                            <span className="rd-ph-line-header-right">
-                              <StatusPill tone="neutral">{group.sourceLabel}</StatusPill>
-                              <StatusPill tone="info">{group.products.length} 款产品</StatusPill>
-                            </span>
-                          </button>
+                          </div>
 
-                          {!collapsed && (
-                            <div className="rd-ph-tree-rows">
-                              {group.products.map((product) => {
-                                const key = resolveProductKey(product);
-                                const kindMeta = LIFECYCLE_KIND_LABELS[product.lifecycle_kind];
-                                const stageMeta = LIFECYCLE_STAGE_LABELS[product.lifecycle_stage];
+                          {!lineCollapsed && (
+                            <div className="rd-ph-tree-children">
+                              {lineNode.families.map((family) => {
+                                const famKey = `${lineNode.lineCode}:${family.familyCode}`;
+                                const famCollapsed = Boolean(collapsedFamilies[famKey]);
+                                const famModelCount =
+                                  family.directProducts.length +
+                                  family.series.reduce((sum, s) => sum + s.models.length, 0);
                                 return (
                                   <div
-                                    key={key}
-                                    className="rd-ph-tree-row"
-                                    data-product-card={product.product_code}
+                                    key={famKey}
+                                    className="rd-ph-family-group"
+                                    data-product-family-group={family.familyCode}
                                   >
-                                    <div>
-                                      <div className="rd-ph-meta-chips">
-                                        <button
-                                          type="button"
-                                          className="rd-ph-row-link"
-                                          data-open-product={key}
-                                          onClick={() => onOpenProduct(key)}
-                                        >
-                                          <span>{product.display_name}</span>
-                                          <ArrowUpRight size={13} aria-hidden="true" />
-                                        </button>
-                                        <StatusPill tone={kindMeta.tone}>{kindMeta.label}</StatusPill>
-                                        <StatusPill tone={stageMeta.tone}>{stageMeta.label}</StatusPill>
-                                      </div>
-                                      <div className="rd-ph-code-mono">
-                                        {product.product_code} · {IDENTITY_SOURCE_LABELS[product.identity_source]}
-                                        {product.primary_sap_code ? ` · SAP ${product.primary_sap_code}` : ''}
-                                      </div>
-                                    </div>
-                                    <div>{renderVersionBadges(product)}</div>
-                                    <div>{renderProjectLinkBadge(product)}</div>
-                                    <div>{renderQualityAndEol(product)}</div>
-                                    <div className="rd-ph-meta-chips">
-                                      {canWrite &&
-                                        product.lifecycle_kind === 'candidate' &&
-                                        product.id !== null && (
-                                          <Button
-                                            size="sm"
-                                            variant="outline"
-                                            data-promote-product={product.product_code}
-                                            onClick={() => openPromoteModal(product)}
-                                          >
-                                            <ShieldCheck size={13} aria-hidden="true" />
-                                            <span>转正绑定</span>
-                                          </Button>
-                                        )}
-                                      <Button
-                                        size="sm"
-                                        variant="ghost"
-                                        onClick={() => onOpenProduct(key)}
+                                    <div className="rd-ph-family-header">
+                                      <button
+                                        type="button"
+                                        className="rd-ph-family-toggle"
+                                        aria-expanded={!famCollapsed}
+                                        onClick={() =>
+                                          setCollapsedFamilies((prev) => ({
+                                            ...prev,
+                                            [famKey]: !famCollapsed,
+                                          }))
+                                        }
                                       >
-                                        查看详情
-                                      </Button>
+                                        {famCollapsed ? (
+                                          <ChevronRight size={14} aria-hidden="true" />
+                                        ) : (
+                                          <ChevronDown size={14} aria-hidden="true" />
+                                        )}
+                                        <span>{family.displayName}</span>
+                                        <span className="rd-ph-code-mono">{family.familyCode}</span>
+                                      </button>
+                                      <div className="rd-ph-node-actions">
+                                        {family.series.length > 0 && (
+                                          <StatusPill tone="neutral">
+                                            {family.series.length} 个系列
+                                          </StatusPill>
+                                        )}
+                                        <StatusPill tone="neutral">{famModelCount} 款</StatusPill>
+                                        {canWrite && isCanonical && (
+                                          <>
+                                            <Button
+                                              type="button"
+                                              size="sm"
+                                              variant="ghost"
+                                              data-add-series-for={family.familyCode}
+                                              onClick={() =>
+                                                setDrawerTarget({
+                                                  kind: 'series',
+                                                  lineCode: lineNode.lineCode as CanonicalLineCode,
+                                                  familyCode: family.familyCode,
+                                                })
+                                              }
+                                            >
+                                              <Plus size={12} aria-hidden="true" />
+                                              <span>系列</span>
+                                            </Button>
+                                            <Button
+                                              type="button"
+                                              size="sm"
+                                              variant="ghost"
+                                              data-edit-family={family.familyCode}
+                                              onClick={() =>
+                                                setDrawerTarget({
+                                                  kind: 'family',
+                                                  lineCode: lineNode.lineCode as CanonicalLineCode,
+                                                  family:
+                                                    allFamilies.find(
+                                                      (f) => f.family_code === family.familyCode,
+                                                    ) ?? {
+                                                      canonical_line_code: lineNode.lineCode,
+                                                      family_code: family.familyCode,
+                                                      display_name: family.displayName,
+                                                      status: family.status ?? 'active',
+                                                      note: family.note,
+                                                      lock_version: family.lockVersion,
+                                                    },
+                                                })
+                                              }
+                                            >
+                                              <Pencil size={12} aria-hidden="true" />
+                                            </Button>
+                                          </>
+                                        )}
+                                      </div>
                                     </div>
+
+                                    {!famCollapsed && (
+                                      <div className="rd-ph-tree-children">
+                                        {/* Level 3: Optional Series (only rendered when present) */}
+                                        {family.series.map((ser) => {
+                                          const serKey = `${famKey}:${ser.seriesKey}`;
+                                          const serCollapsed = Boolean(collapsedSeries[serKey]);
+                                          return (
+                                            <div
+                                              key={serKey}
+                                              className="rd-ph-series-group"
+                                              data-product-series-group={ser.seriesKey}
+                                            >
+                                              <div className="rd-ph-series-header">
+                                                <button
+                                                  type="button"
+                                                  className="rd-ph-series-toggle"
+                                                  aria-expanded={!serCollapsed}
+                                                  onClick={() =>
+                                                    setCollapsedSeries((prev) => ({
+                                                      ...prev,
+                                                      [serKey]: !serCollapsed,
+                                                    }))
+                                                  }
+                                                >
+                                                  {serCollapsed ? (
+                                                    <ChevronRight size={13} aria-hidden="true" />
+                                                  ) : (
+                                                    <ChevronDown size={13} aria-hidden="true" />
+                                                  )}
+                                                  <span>{ser.displayName}</span>
+                                                  <span className="rd-ph-code-mono">
+                                                    {ser.seriesKey}
+                                                  </span>
+                                                  {ser.inResearch && (
+                                                    <StatusPill tone="info">在研系列</StatusPill>
+                                                  )}
+                                                </button>
+                                                <div className="rd-ph-node-actions">
+                                                  <StatusPill tone="neutral">
+                                                    {ser.models.length} 款
+                                                  </StatusPill>
+                                                  {canWrite && isCanonical && (
+                                                    <Button
+                                                      type="button"
+                                                      size="sm"
+                                                      variant="ghost"
+                                                      data-edit-series={ser.seriesKey}
+                                                      onClick={() =>
+                                                        setDrawerTarget({
+                                                          kind: 'series',
+                                                          lineCode:
+                                                            lineNode.lineCode as CanonicalLineCode,
+                                                          familyCode: family.familyCode,
+                                                          series:
+                                                            allSeries.find(
+                                                              (s) => s.series_key === ser.seriesKey,
+                                                            ) ?? {
+                                                              canonical_line_code: lineNode.lineCode,
+                                                              family_code: family.familyCode,
+                                                              series_key: ser.seriesKey,
+                                                              display_name: ser.displayName,
+                                                              status: ser.status ?? 'active',
+                                                              in_research: ser.inResearch,
+                                                              note: ser.note,
+                                                              lock_version: ser.lockVersion,
+                                                            },
+                                                        })
+                                                      }
+                                                    >
+                                                      <Pencil size={12} aria-hidden="true" />
+                                                    </Button>
+                                                  )}
+                                                </div>
+                                              </div>
+                                              {!serCollapsed && (
+                                                <div className="rd-ph-tree-rows">
+                                                  {ser.models.length === 0 ? (
+                                                    <div className="rd-ph-empty-inline">
+                                                      该系列下暂无产品型号
+                                                    </div>
+                                                  ) : (
+                                                    ser.models.map((m) =>
+                                                      renderTreeModelRow(m, 'series'),
+                                                    )
+                                                  )}
+                                                </div>
+                                              )}
+                                            </div>
+                                          );
+                                        })}
+
+                                        {/* Models directly under Family (without series) */}
+                                        {family.directProducts.length > 0 && (
+                                          <div className="rd-ph-tree-rows">
+                                            {family.directProducts.map((m) =>
+                                              renderTreeModelRow(m, 'family'),
+                                            )}
+                                          </div>
+                                        )}
+
+                                        {family.series.length === 0 &&
+                                          family.directProducts.length === 0 && (
+                                            <div className="rd-ph-empty-inline">
+                                              该产品类下暂无型号
+                                            </div>
+                                          )}
+                                      </div>
+                                    )}
                                   </div>
                                 );
                               })}
+
+                              {/* Models directly under Line (without family) */}
+                              {lineNode.directProducts.length > 0 && (
+                                <div className="rd-ph-tree-rows">
+                                  {lineNode.directProducts.map((m) =>
+                                    renderTreeModelRow(m, 'line'),
+                                  )}
+                                </div>
+                              )}
+
+                              {lineNode.families.length === 0 &&
+                                lineNode.directProducts.length === 0 && (
+                                  <div className="rd-ph-empty-inline">
+                                    该产品线暂未录入产品类或型号
+                                  </div>
+                                )}
                             </div>
                           )}
                         </div>
@@ -750,7 +1455,11 @@ export const ProductsDirectoryView: React.FC<ProductsDirectoryViewProps> = ({
                   )}
 
                   {catalog && catalog.unlinkedProjects.length > 0 && (
-                    <div className="rd-ph-callout" data-tone="warn" data-unlinked-projects-callout="true">
+                    <div
+                      className="rd-ph-callout"
+                      data-tone="warn"
+                      data-unlinked-projects-callout="true"
+                    >
                       <div className="rd-ph-card-head">
                         <strong>
                           待显式归属研发项目（{catalog.unlinkedProjects.length} 个未绑定项目）
@@ -774,9 +1483,10 @@ export const ProductsDirectoryView: React.FC<ProductsDirectoryViewProps> = ({
                 </div>
               </TabsContent>
 
+              {/* 2. Standardized List Table View */}
               <TabsContent value="list">
                 <div data-products-view="list">
-                  <WorkbenchDataTable<RdProductRecord>
+                  <WorkbenchDataTable<RdProductItem>
                     label="产品主档清单"
                     rows={filteredProducts}
                     rowKey={(row) => resolveProductKey(row)}
@@ -787,6 +1497,105 @@ export const ProductsDirectoryView: React.FC<ProductsDirectoryViewProps> = ({
                 </div>
               </TabsContent>
 
+              {/* 3. Responsive 4:3 Controlled-Image Card View */}
+              <TabsContent value="cards">
+                <div data-products-view="cards">
+                  {filteredProducts.length === 0 ? (
+                    <WorkbenchEmpty message="当前筛选条件下暂无产品记录" />
+                  ) : (
+                    <div className="rd-ph-card-grid">
+                      {filteredProducts.map((product) => {
+                        const key = resolveProductKey(product);
+                        const stageMeta = LIFECYCLE_STAGE_LABELS[product.lifecycle_stage];
+                        const canonical = resolveProductCanonicalLine(product);
+                        const lineText = canonical
+                          ? `${canonical}/${CANONICAL_LINE_MAP[canonical].shortPrefix} ${CANONICAL_LINE_MAP[canonical].shortName}`
+                          : '待归属候选';
+                        const pathText = [
+                          lineText,
+                          product.family_name || product.family_code,
+                          product.series_name || product.series_key,
+                        ]
+                          .filter(Boolean)
+                          .join(' · ');
+                        const tags = resolveProductTags(product);
+                        const specSummary = resolveProductSpecSummary(product);
+
+                        return (
+                          <article
+                            key={key}
+                            className="rd-ph-product-tile"
+                            data-product-card-tile={product.product_code}
+                          >
+                            <ProductThumbImage
+                              api={api}
+                              imageId={resolvePrimaryImageId(product)}
+                              productCode={product.product_code}
+                              hasImage={resolveHasImage(product)}
+                              size="card"
+                              alt={product.display_name}
+                            />
+                            <div className="rd-ph-product-tile-body">
+                              <button
+                                type="button"
+                                className="rd-ph-row-link"
+                                data-open-product={key}
+                                onClick={() => onOpenProduct(key)}
+                              >
+                                <span>{product.display_name}</span>
+                                <ArrowUpRight size={13} aria-hidden="true" />
+                              </button>
+                              <div className="rd-ph-code-mono">
+                                {product.product_code}
+                                {product.primary_sap_code ? ` · SAP ${product.primary_sap_code}` : ''}
+                              </div>
+                              <div className="rd-ph-card-sub">{pathText}</div>
+                              <div className="rd-ph-meta-chips">
+                                <StatusPill tone={stageMeta.tone}>{stageMeta.label}</StatusPill>
+                                {renderMaturityPill(product)}
+                                {tags.slice(0, 2).map((tag) => (
+                                  <span key={tag} className="rd-ph-tag-chip">
+                                    {tag}
+                                  </span>
+                                ))}
+                              </div>
+                              {specSummary && (
+                                <div className="rd-ph-spec-line" title={specSummary}>
+                                  {specSummary}
+                                </div>
+                              )}
+                            </div>
+                            <div className="rd-ph-product-tile-foot">
+                              {renderVersionBadges(product)}
+                              <div className="rd-ph-meta-chips">
+                                {canWrite && (
+                                  <Button
+                                    size="sm"
+                                    variant="ghost"
+                                    data-edit-product={product.product_code}
+                                    onClick={() => setDrawerTarget({ kind: 'product', product })}
+                                  >
+                                    编辑
+                                  </Button>
+                                )}
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  onClick={() => onOpenProduct(key)}
+                                >
+                                  详情
+                                </Button>
+                              </div>
+                            </div>
+                          </article>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              </TabsContent>
+
+              {/* 4. Lifecycle Board */}
               <TabsContent value="lifecycle">
                 <div className="rd-ph-lifecycle-board" data-products-view="lifecycle">
                   {LIFECYCLE_LANES.map((lane) => {
@@ -810,6 +1619,10 @@ export const ProductsDirectoryView: React.FC<ProductsDirectoryViewProps> = ({
                           laneItems.map((product) => {
                             const key = resolveProductKey(product);
                             const kindMeta = LIFECYCLE_KIND_LABELS[product.lifecycle_kind];
+                            const canonical = resolveProductCanonicalLine(product);
+                            const lineLabel = canonical
+                              ? `${canonical}/${CANONICAL_LINE_MAP[canonical].shortPrefix} ${CANONICAL_LINE_MAP[canonical].shortName}`
+                              : '待归属候选';
                             return (
                               <button
                                 key={key}
@@ -820,10 +1633,10 @@ export const ProductsDirectoryView: React.FC<ProductsDirectoryViewProps> = ({
                                 <div className="rd-ph-meta-chips">
                                   <strong>{product.display_name}</strong>
                                   <StatusPill tone={kindMeta.tone}>{kindMeta.label}</StatusPill>
+                                  {renderMaturityPill(product)}
                                 </div>
                                 <div className="rd-ph-code-mono">
-                                  {product.product_code} ·{' '}
-                                  {product.parent_line_name || product.planning_line_code || '未归属'}
+                                  {product.product_code} · {lineLabel}
                                 </div>
                                 {renderVersionBadges(product)}
                                 <div className="rd-ph-meta-chips">
@@ -842,7 +1655,7 @@ export const ProductsDirectoryView: React.FC<ProductsDirectoryViewProps> = ({
 
               <div className="rd-ph-toolbar-footer">
                 <span>
-                  共 {filteredProducts.length} / {allProducts.length} 款产品
+                  共 {filteredProducts.length} / {allProducts.length} 款产品 · 5 条权威产品线
                   {catalog?.ontologyAvailable ? ' · 本体权威已连接' : ''}
                   {catalog?.planningAvailable ? ' · 规划权威已连接' : ''}
                 </span>
@@ -852,6 +1665,18 @@ export const ProductsDirectoryView: React.FC<ProductsDirectoryViewProps> = ({
           )}
         </section>
       </Tabs>
+
+      {/* SSOT Tree Node & Product Metadata Maintenance Drawer */}
+      {canWrite && drawerTarget && (
+        <ProductTreeSsotDrawer
+          api={api}
+          target={drawerTarget}
+          families={allFamilies}
+          series={allSeries}
+          onClose={() => setDrawerTarget(null)}
+          onSaved={handleSsotSaved}
+        />
+      )}
 
       {/* Create Candidate Product Modal */}
       {createOpen && (
@@ -912,14 +1737,26 @@ export const ProductsDirectoryView: React.FC<ProductsDirectoryViewProps> = ({
                 <RdSelect
                   aria-label="归属产品线"
                   value={createLineCode}
-                  onValueChange={(next) => setCreateLineCode(next)}
+                  onValueChange={(next) => {
+                    setCreateLineCode(next);
+                    setCreateFamilyCode('');
+                  }}
                   options={[
                     { value: '', label: '暂未指定产品线' },
-                    ...productLines.map((l) => ({
+                    ...CANONICAL_PRODUCT_LINES.map((l) => ({
                       value: l.lineCode,
-                      label: `${l.displayName} (${l.lineCode})`,
+                      label: `${l.lineCode}/${l.shortPrefix} ${l.shortName}（${l.displayName}）`,
                     })),
                   ]}
+                />
+              </label>
+              <label className="rd-ph-field">
+                <span>归属产品类（可选）</span>
+                <RdSelect
+                  aria-label="归属产品类"
+                  value={createFamilyCode}
+                  onValueChange={setCreateFamilyCode}
+                  options={createFamilyOptions}
                 />
               </label>
               <label className="rd-ph-field">
@@ -932,6 +1769,18 @@ export const ProductsDirectoryView: React.FC<ProductsDirectoryViewProps> = ({
                     value: st,
                     label: LIFECYCLE_STAGE_LABELS[st].label,
                   }))}
+                />
+              </label>
+              <label className="rd-ph-field">
+                <span>成熟度（M1–M4）</span>
+                <RdSelect
+                  aria-label="成熟度"
+                  value={createMaturity}
+                  onValueChange={setCreateMaturity}
+                  options={[
+                    { value: '', label: '暂未评定' },
+                    ...MATURITY_FILTER_OPTIONS,
+                  ]}
                 />
               </label>
               <label className="rd-ph-field">

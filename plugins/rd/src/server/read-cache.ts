@@ -62,8 +62,11 @@ export const CACHED_READ_ACTION_SPECS: Readonly<Record<string, CachedReadActionS
 
   // ---- Products Hub ----
   productCatalogList: { namespaces: ['products', 'projects'] },
+  productTreeList: { namespaces: ['products', 'projects'] },
   productDetailGet: { namespaces: ['products', 'projects'], includeBodyKeys: ['id', 'product_code', 'productCode'] },
   productVersionsList: { namespaces: ['products'] },
+  productImageList: { namespaces: ['products'] },
+  techTreeGet: { namespaces: ['products', 'plm'] },
 
   // ---- Growth, Commercial Loop & GTM ----
   growthSummary: { namespaces: ['growth'] },
@@ -202,6 +205,7 @@ const NON_CACHED_READ_ONLY_ACTIONS: ReadonlySet<string> = new Set([
   'hubSummary',
   'refreshStatus',
   'plmVaultDownload',
+  'productImageServe',
   'plmReleasePkgDownload',
   'plmReleasePkgFileDownload',
   'drawingPkgDownload',
@@ -242,9 +246,17 @@ export const WRITE_INVALIDATION_NAMESPACES: Readonly<Record<string, readonly RdC
   productCreate: ['products', 'overview', 'growth'],
   productUpdate: ['products', 'overview', 'growth'],
   productPromoteFormal: ['products', 'overview', 'growth'],
+  productTreeNodeUpsert: ['products', 'overview', 'growth'],
   productVersionUpsert: ['products', 'overview', 'growth'],
   productProjectLinkCreate: ['products', 'overview', 'projects'],
   productProjectLinkDelete: ['products', 'overview', 'projects'],
+  productImageUpload: ['products'],
+  productImageSetPrimary: ['products'],
+  productImageDelete: ['products'],
+  productImageBatchImport: ['products'],
+  techTreeNodeUpsert: ['products', 'plm', 'overview'],
+  techTreeLinkCbb: ['products', 'plm', 'overview'],
+  techTreeSyncFromPlanning: ['products', 'plm', 'overview'],
   leadAttributionUpsert: ['growth', 'overview'],
   commercialSimulationCreate: ['growth', 'overview'],
   commercialSimulationDelete: ['growth', 'overview'],
