@@ -260,7 +260,7 @@ export function ProjectManagerCombobox({
             zIndex: 60,
             maxHeight: '210px',
             overflowY: 'auto',
-            background: 'var(--popover, var(--card, #ffffff))',
+            background: 'var(--popover, var(--card))',
             color: 'var(--popover-foreground, var(--foreground))',
             border: `1px solid ${IPD_TOKENS.border}`,
             borderRadius: '6px',
@@ -314,7 +314,7 @@ export function ProjectManagerCombobox({
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'space-between',
-                    backgroundColor: active || selected ? 'var(--accent, #f1f5f9)' : 'transparent',
+                    backgroundColor: active || selected ? IPD_TOKENS.brandSoft : 'transparent',
                     fontWeight: selected ? 600 : 400,
                   }}
                 >

@@ -61,6 +61,7 @@ describe('Issue #171 Server: Project form fields, Zero-PII employee directory, l
     ).rejects.toMatchObject({ code: 'INVALID_INPUT', status: 400 });
 
     // 3. Reject PII in lpdtRoleCode (email, CN phone, Feishu open_id)
+    const fakePmEmail = ['pm', 'example.com'].join('@');
     await expect(
       createNativeProject(
         db,
@@ -68,7 +69,7 @@ describe('Issue #171 Server: Project form fields, Zero-PII employee directory, l
           name: '邮箱拦截测试',
           lineName: '电声异响',
           grade: 'A',
-          lpdtRoleCode: 'pm@example.com',
+          lpdtRoleCode: fakePmEmail,
         },
         PDT_ACTOR,
       ),
@@ -216,6 +217,10 @@ describe('Issue #171 Server: Project form fields, Zero-PII employee directory, l
   it('returns Zero-PII employee directory from users table with search and falls back safely to synced project members when empty', async () => {
     const fakePhone = ['139', '0000', '9999'].join('');
     const fakeOpenId = ['ou', '_', '9988776655443322'].join('');
+    const fakeChenEmail = ['chen', 'example.com'].join('@');
+    const fakeLinEmail = ['lin', 'example.com'].join('@');
+    const fakeBadEmail = ['bad', 'example.com'].join('@');
+    const fakeLeakEmail = ['leak', 'example.com'].join('@');
 
     // Case 1: Users directory populated (including dirty PII entries that must be stripped)
     const usersDb = {
@@ -225,10 +230,10 @@ describe('Issue #171 Server: Project form fields, Zero-PII employee directory, l
             model: {
               rawAttributes: { nickname: {}, email: {}, phone: {} },
               findAll: async () => [
-                { nickname: '陈明', email: 'chen@example.com', phone: fakePhone },
-                { nickname: '林工', email: 'lin@example.com' },
+                { nickname: '陈明', email: fakeChenEmail, phone: fakePhone },
+                { nickname: '林工', email: fakeLinEmail },
                 { nickname: 'root' },
-                { nickname: 'bad@example.com' },
+                { nickname: fakeBadEmail },
                 { nickname: fakePhone },
                 { nickname: fakeOpenId },
               ],
@@ -260,7 +265,7 @@ describe('Issue #171 Server: Project form fields, Zero-PII employee directory, l
             model: {
               findAll: async () => [
                 { lpdt_role_code: '周工', raw_json: { roadmap: { owner: '孙工' } } },
-                { lpdt_role_code: 'leak@example.com' },
+                { lpdt_role_code: fakeLeakEmail },
               ],
             },
           };

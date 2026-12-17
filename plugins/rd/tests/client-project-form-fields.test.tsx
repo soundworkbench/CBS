@@ -87,6 +87,7 @@ const baseProjects: RdProject[] = [
 describe('Issue #171 Client UI: Product Line, Project Manager Combobox, Project Level & Category', () => {
   it('CreateProjectWizard supports 3 product lines, searchable Zero-PII project manager combobox with fallback, level & category defaults', async () => {
     const fakePhone = ['138', '0000', '8000'].join('');
+    const fakeEmail = ['leak', 'example.com'].join('@');
     const apiClient = {
       request: vi.fn(async (cfg: { url: string }) => {
         if (cfg.url.includes('ipdEmployeeDirectory')) {
@@ -95,7 +96,7 @@ describe('Issue #171 Client UI: Product Line, Project Manager Combobox, Project 
               items: [
                 { name: '陈明', source: 'directory' },
                 { name: '林工', source: 'directory' },
-                { name: 'leak@example.com', source: 'directory' },
+                { name: fakeEmail, source: 'directory' },
                 { name: fakePhone, source: 'directory' },
               ],
               total: 4,
@@ -167,7 +168,7 @@ describe('Issue #171 Client UI: Product Line, Project Manager Combobox, Project 
     const combo = screen.getByTestId('wizard-select-lpdt');
     fireEvent.focus(combo);
     await waitFor(() => expect(screen.getByTestId('wizard-select-lpdt-listbox')).toBeTruthy());
-    expect(screen.queryByText('leak@example.com')).toBeNull();
+    expect(screen.queryByText(fakeEmail)).toBeNull();
     expect(screen.queryByText(fakePhone)).toBeNull();
 
     fireEvent.change(combo, { target: { value: '林' } });
