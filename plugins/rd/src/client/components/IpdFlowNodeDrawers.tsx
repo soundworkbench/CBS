@@ -49,6 +49,7 @@ const STAGE_TO_PHASE_KEY: Record<string, IpdPhaseKey> = {
 function mapWorkflowStatusToIpd(status: WorkflowNode['s']): IpdNodeStatus {
   if (status === 'finished') return 'done';
   if (status === 'doing') return 'in_progress';
+  if (status === 'skipped') return 'skipped';
   return 'not_started';
 }
 

@@ -31,6 +31,7 @@ import {
   approveTrGate,
   bindNodeDeliverable,
   buildIpdFeishuCard,
+  BUILTIN_IPD_TEMPLATES,
   createNativeProject,
   DEFAULT_IPD_PDP_TEMPLATE,
   DEFAULT_IPD_TEMPLATE_KEY,
@@ -53,8 +54,11 @@ import {
   PMO_DEV_GUARDRAILS,
   PMO_PREREVIEW_CRITERIA,
   PMO_PREREVIEW_DELIVERABLES,
+  PRODUCT_DEV_FLOW_TEMPLATE_KEY,
+  rematchLegacyProjectsToTemplate,
   resolveProjectEligibleMaterialCodes,
   resolveServerActorFromDb,
+  rollbackProjectTemplateRematch,
   togglePreReviewItem,
   toPlainRow,
   updateIpdProject,
@@ -76,6 +80,8 @@ export const IPD_LOGGED_IN_ACTION_NAMES = [
   'ipdProjectUpdate',
   'ipdProjectSchedule',
   'ipdProjectDetail',
+  'ipdProjectRematch',
+  'ipdProjectRematchRollback',
   'ipdWeeklyHistory',
   'ipdNodeUpdate',
   'ipdDeliverableBind',
@@ -411,21 +417,23 @@ async function loadIpdProjectDetail(db: Database, projectId: string) {
     auditsByNode.set(mapped.nodeKey, list);
   }
 
-  const nodes = nodeRows.map((r) => {
-    const plain = toPlainRow(r);
-    const base = mapWorkflowNodeRow(plain);
-    const rawMeta = parseJsonObject<Record<string, unknown>>(plain.raw_json);
-    return {
-      ...base,
-      projectName: project.name,
-      laneLabel: LANE_LABELS[base.laneKey] ?? base.laneKey,
-      foolproofTip: typeof rawMeta?.foolproofTip === 'string' ? rawMeta.foolproofTip : null,
-      deliverables: delivsByNode.get(base.nodeKey) ?? [],
-      criteria: critsByNode.get(base.nodeKey) ?? [],
-      comments: commentsByNode.get(base.nodeKey) ?? [],
-      auditLogs: auditsByNode.get(base.nodeKey) ?? [],
-    };
-  });
+  const nodes = nodeRows
+    .map((r) => toPlainRow(r))
+    .filter((plain) => plain.archived !== true)
+    .map((plain) => {
+      const base = mapWorkflowNodeRow(plain);
+      const rawMeta = parseJsonObject<Record<string, unknown>>(plain.raw_json);
+      return {
+        ...base,
+        projectName: project.name,
+        laneLabel: LANE_LABELS[base.laneKey] ?? base.laneKey,
+        foolproofTip: typeof rawMeta?.foolproofTip === 'string' ? rawMeta.foolproofTip : null,
+        deliverables: delivsByNode.get(base.nodeKey) ?? [],
+        criteria: critsByNode.get(base.nodeKey) ?? [],
+        comments: commentsByNode.get(base.nodeKey) ?? [],
+        auditLogs: auditsByNode.get(base.nodeKey) ?? [],
+      };
+    });
 
   const release = (await projectSchedules(db, [projectRow], nodeRows)).get(cleanId)!;
   return {
@@ -451,13 +459,24 @@ export function createIpdEngineActions(
         const rows = tplCol
           ? await tplCol.model.findAll({ where: { is_active: true }, order: [['id', 'ASC']] })
           : [];
-        const templates =
+        const rawTemplates =
           rows.length > 0
             ? rows.map((r) => mapTemplateRow(toPlainRow(r)))
-            : [DEFAULT_IPD_PDP_TEMPLATE];
+            : [...BUILTIN_IPD_TEMPLATES];
+        // Ensure the new standard template is always ordered first as default when present
+        const templates = rawTemplates.slice().sort((a, b) => {
+          if (a.templateKey === PRODUCT_DEV_FLOW_TEMPLATE_KEY) return -1;
+          if (b.templateKey === PRODUCT_DEV_FLOW_TEMPLATE_KEY) return 1;
+          return 0;
+        });
+        const defaultTemplateKey = templates.some(
+          (t) => t.templateKey === PRODUCT_DEV_FLOW_TEMPLATE_KEY,
+        )
+          ? PRODUCT_DEV_FLOW_TEMPLATE_KEY
+          : (templates[0]?.templateKey ?? PRODUCT_DEV_FLOW_TEMPLATE_KEY);
         sendJson(ctx, {
           templates,
-          defaultTemplateKey: templates[0]?.templateKey ?? DEFAULT_IPD_TEMPLATE_KEY,
+          defaultTemplateKey,
         });
       } catch (err) {
         handleActionError(ctx, err);
@@ -576,6 +595,34 @@ export function createIpdEngineActions(
             '',
         );
         sendJson(ctx, await loadIpdProjectDetail(db, projectId));
+      } catch (err) {
+        handleActionError(ctx, err);
+      }
+      await next();
+    },
+
+    ipdProjectRematch: async (ctx, next) => {
+      try {
+        if (ctx.request.method !== 'POST') {
+          throw new IpdServiceError('METHOD_NOT_ALLOWED', 405, '请使用 POST');
+        }
+        const body = getRequestBody(ctx);
+        const actor = await resolveIpdActorFromContext(ctx, db);
+        sendJson(ctx, await rematchLegacyProjectsToTemplate(db, body as any, actor));
+      } catch (err) {
+        handleActionError(ctx, err);
+      }
+      await next();
+    },
+
+    ipdProjectRematchRollback: async (ctx, next) => {
+      try {
+        if (ctx.request.method !== 'POST') {
+          throw new IpdServiceError('METHOD_NOT_ALLOWED', 405, '请使用 POST');
+        }
+        const body = getRequestBody(ctx);
+        const actor = await resolveIpdActorFromContext(ctx, db);
+        sendJson(ctx, await rollbackProjectTemplateRematch(db, body as any, actor));
       } catch (err) {
         handleActionError(ctx, err);
       }

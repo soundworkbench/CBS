@@ -9,8 +9,26 @@ export const PROJECT_STAGES = [
   { key: 'pilot', label: '试产PVT', shortLabel: '试产' },
   { key: 'release', label: '发布MP', shortLabel: '发布' },
 ] as const;
-export type ProjectStage = typeof PROJECT_STAGES[number];
-export type ProjectStageKey = ProjectStage['key'];
+
+export const PRODUCT_DEV_FLOW_STAGES = [
+  { key: 'charter', label: '立项', shortLabel: '立项' },
+  { key: 'concept', label: '概念', shortLabel: '概念' },
+  { key: 'plan', label: '计划', shortLabel: '计划' },
+  { key: 'develop', label: '开发', shortLabel: '开发' },
+  { key: 'verify', label: '验证', shortLabel: '验证' },
+  { key: 'release', label: '发布', shortLabel: '发布' },
+] as const;
+
+export type ProjectStage = (typeof PROJECT_STAGES)[number] | (typeof PRODUCT_DEV_FLOW_STAGES)[number];
+export type ProjectStageKey = (typeof PROJECT_STAGES)[number]['key'];
+
+export function isSixStageTemplate(templateKey?: string | null): boolean {
+  return String(templateKey ?? '').trim() === 'ipd_product_dev_flow_20260923';
+}
+
+export function getProjectStagesForTemplate(templateKey?: string | null): readonly ProjectStage[] {
+  return isSixStageTemplate(templateKey) ? PRODUCT_DEV_FLOW_STAGES : PROJECT_STAGES;
+}
 
 const aliases: Record<ProjectStageKey, RegExp> = {
   charter: /立项|启动|\b(?:charter|initiation|dcp0)\b/i,
@@ -22,8 +40,15 @@ const aliases: Record<ProjectStageKey, RegExp> = {
   release: /发布|上市|量产|结项|生命周期|\b(?:mp|ga|adcp|release|launch|lifecycle)\b/i,
 };
 
-function matchStage(raw: string) {
+function matchStage(raw: string, sixStage = false): ProjectStage | undefined {
+  const stages: readonly ProjectStage[] = sixStage ? PRODUCT_DEV_FLOW_STAGES : PROJECT_STAGES;
   const text = String(raw ?? '').replace(/_/g, ' ').trim();
+  if (sixStage) {
+    if (/\bpvt\b|试产|小批|\b(?:ga|mp)\b|量产|上市|发布/i.test(text)) return PRODUCT_DEV_FLOW_STAGES[5];
+    if (/\bdvt\b/i.test(text)) return PRODUCT_DEV_FLOW_STAGES[4];
+    if (/\bevt\b/i.test(text)) return PRODUCT_DEV_FLOW_STAGES[3];
+    return stages.find(stage => aliases[stage.key].test(text));
+  }
   // Explicit industry codes disambiguate legacy labels such as “PVT 验证”.
   if (/\bpvt\b|试产|小批/i.test(text)) return PROJECT_STAGES[5];
   if (/\b(?:ga|mp)\b|量产|上市/i.test(text)) return PROJECT_STAGES[6];
@@ -34,22 +59,25 @@ function matchStage(raw: string) {
 
 // Old workflows put pilot activities under verification. Other explicit phases
 // take precedence over incidental words in the task name (e.g. 设计验证).
-export function normalizeProjectStage(raw: string, code = '', name = ''): ProjectStage {
-  const stage = matchStage(raw);
-  if (stage?.key === 'verify' && /^(验证(阶段)?|verify)$/i.test(raw.trim())
+export function normalizeProjectStage(raw: string, code = '', name = '', templateKey?: string | null): ProjectStage {
+  const sixStage = isSixStageTemplate(templateKey);
+  const stage = matchStage(raw, sixStage);
+  if (!sixStage && stage?.key === 'verify' && /^(验证(阶段)?|verify)$/i.test(raw.trim())
     && /试产|小批|试生产|\bpvt\b/i.test(code + ' ' + name)) return PROJECT_STAGES[5];
-  return stage ?? matchStage(code) ?? matchStage(name) ?? PROJECT_STAGES[1];
+  return stage ?? matchStage(code, sixStage) ?? matchStage(name, sixStage)
+    ?? (sixStage ? PRODUCT_DEV_FLOW_STAGES[1] : PROJECT_STAGES[1]);
 }
 
-export function nodeStage(node: Pick<WorkflowNode, 'st' | 't' | 'n'>) {
-  return normalizeProjectStage(node.st, node.t, node.n);
+export function nodeStage(node: Pick<WorkflowNode, 'st' | 't' | 'n'>, templateKey?: string | null): ProjectStage {
+  return normalizeProjectStage(node.st, node.t, node.n, templateKey);
 }
 
-export function currentProjectStage(project: RdProject, nodes: WorkflowNode[]) {
-  if (project.fin) return PROJECT_STAGES[6];
+export function currentProjectStage(project: RdProject, nodes: WorkflowNode[]): ProjectStage {
+  const sixStage = isSixStageTemplate(project.templateKey);
+  if (project.fin) return sixStage ? PRODUCT_DEV_FLOW_STAGES[5] : PROJECT_STAGES[6];
   const active = nodes.find(node => node.s === 'doing');
   return active && !project.localEditedFields?.includes('stage')
-    ? nodeStage(active) : normalizeProjectStage(project.st);
+    ? nodeStage(active, project.templateKey) : normalizeProjectStage(project.st, '', '', project.templateKey);
 }
 
 export function workflowStatus(status: string): Pick<WorkflowNode, 's' | 'reviewStatus'> {
@@ -57,6 +85,8 @@ export function workflowStatus(status: string): Pick<WorkflowNode, 's' | 'review
     case 'finished':
     case 'completed':
     case 'done': return { s: 'finished' };
+    case 'skipped':
+    case 'not_applicable': return { s: 'skipped' };
     case 'blocked':
     case 'pre_review': return { s: 'doing', reviewStatus: status };
     case 'doing':
@@ -82,12 +112,13 @@ export function reviewEvidence(
 export type ProgressNode = Pick<WorkflowNode, 's' | 'reviewStatus' | 'dl' | 'sp' | 'rc' | 'rf'>;
 
 export function reviewState(nodes: ProgressNode[]) {
-  if (nodes.some(n => n.reviewStatus === 'blocked' || (n.s !== 'finished' && n.dl > 0)))
+  const active = nodes.filter(n => n.s !== 'skipped');
+  if (active.some(n => n.reviewStatus === 'blocked' || (n.s !== 'finished' && n.dl > 0)))
     return { tone: 'danger', label: '有卡点' } as const;
-  if (nodes.some(n => n.reviewStatus === 'pre_review' || n.sp || (n.s === 'finished' && n.rf < n.rc)))
+  if (active.some(n => n.reviewStatus === 'pre_review' || n.sp || (n.s === 'finished' && n.rf < n.rc)))
     return { tone: 'warn', label: '待核验' } as const;
-  if (nodes.length && nodes.every(n => n.s === 'finished')) return { tone: 'ok', label: '已通过' } as const;
-  if (nodes.some(n => n.s !== 'not_started' || n.rf > 0)) return { tone: 'info', label: '进行中' } as const;
+  if (active.length && active.every(n => n.s === 'finished')) return { tone: 'ok', label: '已通过' } as const;
+  if (active.some(n => n.s !== 'not_started' || n.rf > 0)) return { tone: 'info', label: '进行中' } as const;
   return { tone: 'quiet', label: '未开始' } as const;
 }
 
@@ -98,15 +129,20 @@ export type ProjectStageSummary = ReturnType<typeof reviewState> & {
   total: number;
 };
 
-export function summarizeStages(nodes: (ProgressNode & Pick<WorkflowNode, 'st' | 't' | 'n'>)[]): ProjectStageSummary[] {
+export function summarizeStages(
+  nodes: (ProgressNode & Pick<WorkflowNode, 'st' | 't' | 'n'>)[],
+  templateKey?: string | null,
+): ProjectStageSummary[] {
+  const stages = getProjectStagesForTemplate(templateKey);
   const groups = new Map<ProjectStageKey, ProgressNode[]>();
   for (const node of nodes) {
-    const { key } = nodeStage(node);
+    if (node.s === 'skipped') continue;
+    const { key } = nodeStage(node, templateKey);
     const group = groups.get(key) ?? [];
     group.push(node);
     groups.set(key, group);
   }
-  return PROJECT_STAGES.map(({ key, label }) => {
+  return stages.map(({ key, label }) => {
     const group = groups.get(key) ?? [];
     return { key, stage: label, ...reviewState(group), total: group.length,
       done: group.filter(n => n.s === 'finished').length };

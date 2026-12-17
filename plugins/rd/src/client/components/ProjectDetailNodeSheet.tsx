@@ -37,6 +37,7 @@ const NODE_STATUS_LABELS: Record<WorkflowNode['s'], { label: string; tone: 'ok' 
   finished: { label: '已完成', tone: 'ok' },
   doing: { label: '进行中', tone: 'warn' },
   not_started: { label: '未开始', tone: 'quiet' },
+  skipped: { label: '不适用（跳过）', tone: 'quiet' },
 };
 
 export function ProjectDetailNodeSheet({
