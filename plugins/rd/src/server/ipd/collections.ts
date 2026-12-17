@@ -1,3 +1,4 @@
+import { weeklyFields } from '../../shared/weekly';
 import { echoFields } from '../meegle-writeback/schema';
 import {
   defineCollection,
@@ -11,6 +12,13 @@ import { isPostgresDb } from '../sap-plm-service';
 
 export const RD_PROJECTS_ADDITIVE_FIELDS: CollectionFieldOptions[] = [
   ...echoFields(),
+  ...weeklyFields.map(({ key, column, label }): CollectionFieldOptions => key === 'required'
+    ? { name: column, type: 'boolean', allowNull: true, interface: 'checkbox',
+        uiSchema: { title: label, type: 'boolean', 'x-component': 'Checkbox' } }
+    : { name: column, type: 'text', allowNull: true, interface: 'textarea',
+        uiSchema: { title: label, type: 'string', 'x-component': 'Input.TextArea' } }),
+  { name: 'weekly_synced_at', type: 'date', allowNull: true, interface: 'datetime',
+    uiSchema: { title: '周会字段同步时间', type: 'string', readOnly: true } },
   {
     type: 'string',
     name: 'source',

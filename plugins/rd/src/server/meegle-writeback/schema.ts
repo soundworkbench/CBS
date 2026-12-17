@@ -1,4 +1,5 @@
 import { itemKinds, workItems } from './work-items';
+import { weeklyDdl } from '../weekly';
 import type { Database, CollectionFieldOptions } from '@nocobase/database';
 import { localFields, writebackRoute } from './contract';
 
@@ -44,6 +45,7 @@ const compatible = `(${allowed} IS NOT NULL AND (after_json - ${allowed})='{}'::
   AND (entity_type NOT IN ('subtask','issue','complaint') OR after_json->>'priority' IS DISTINCT FROM 'P3'))`;
 
 export const WRITEBACK_DDL = [
+  ...weeklyDdl,
   `CREATE TABLE IF NOT EXISTS rd_meegle_writeback_config (
     id smallint PRIMARY KEY CHECK (id=1), enabled boolean NOT NULL DEFAULT false,
     version integer NOT NULL DEFAULT 0, updated_by varchar(128), reason varchar(200),
@@ -57,7 +59,7 @@ export const WRITEBACK_DDL = [
     parent_external_id varchar(128), local_version integer NOT NULL,
     operation text NOT NULL CONSTRAINT rd_wb_operation_v3 CHECK ${operationCheck},
     changed_fields_json jsonb NOT NULL, before_json jsonb NOT NULL, after_json jsonb NOT NULL,
-    CONSTRAINT rd_wb_fields_v3 CHECK (jsonb_typeof(after_json)='object' AND after_json <> '{}'::jsonb
+    CONSTRAINT rd_wb_fields_v4 CHECK (jsonb_typeof(after_json)='object' AND after_json <> '{}'::jsonb
       AND jsonb_typeof(before_json)='object' AND jsonb_typeof(changed_fields_json)='array'
       AND jsonb_array_length(changed_fields_json)>0
       AND ${compatible}),
@@ -77,12 +79,15 @@ export const WRITEBACK_DDL = [
         DROP CONSTRAINT IF EXISTS rd_meegle_writeback_outbox_operation_check,
         ADD CONSTRAINT rd_wb_operation_v3 CHECK ${operationCheck};
     END IF;
+    -- Both previous v3 variants allowed only one of work items and weekly fields.
     IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='rd_meegle_writeback_outbox'::regclass
-      AND conname='rd_wb_fields_v3') THEN
-      ALTER TABLE rd_meegle_writeback_outbox DROP CONSTRAINT IF EXISTS rd_wb_fields_v2;
+      AND conname='rd_wb_fields_v4') THEN
+      ALTER TABLE rd_meegle_writeback_outbox
+        DROP CONSTRAINT IF EXISTS rd_wb_fields_v2,
+        DROP CONSTRAINT IF EXISTS rd_wb_fields_v3;
       UPDATE rd_meegle_writeback_outbox SET status='dead_letter',last_error='LEGACY_FIELDS',updated_at=now()
         WHERE status IN ('pending','failed','claimed') AND NOT ${compatible};
-      ALTER TABLE rd_meegle_writeback_outbox ADD CONSTRAINT rd_wb_fields_v3
+      ALTER TABLE rd_meegle_writeback_outbox ADD CONSTRAINT rd_wb_fields_v4
         CHECK (jsonb_typeof(after_json)='object' AND after_json <> '{}'::jsonb
           AND jsonb_typeof(before_json)='object' AND jsonb_typeof(changed_fields_json)='array'
           AND jsonb_array_length(changed_fields_json)>0

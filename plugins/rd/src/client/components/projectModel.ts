@@ -2,7 +2,7 @@ import { currentProjectStage, nodeStage, normalizeProjectStage, PROJECT_STAGES, 
 import type { RdProject, RoadmapItem, WorkflowData, WorkflowNode } from '../../shared/types';
 import { parseRoadmapDate } from '../lib/ipd';
 
-export type ProjectTab = 'list' | 'gantt' | 'board';
+export type ProjectTab = 'list' | 'gantt' | 'board' | 'weekly';
 export type DetailTab = 'overview' | 'review' | 'ai';
 export type OpenProject = (project: RdProject, tab?: DetailTab, nodeKey?: string) => void;
 export const stages = PROJECT_STAGES.map(s => s.label);

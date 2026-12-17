@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import React from 'react';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import type { ProjectTab } from '../src/client/components/projectModel';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SCOPED_WORKBENCH_CSS } from '../src/client/styles/base.theme';
 import { SCOPED_PLUGIN_OVERRIDES_CSS } from '../src/client/styles/overrides.theme';
@@ -30,7 +31,7 @@ function viewProps() {
   return {
     roadmap: [card],
     projects: [project],
-    projTab: 'list' as 'list' | 'gantt' | 'board',
+    projTab: 'list' as ProjectTab,
     rmLevel: 'ALL' as 'ALL' | '公司级',
     ovLine: 'ALL',
     ovTpl: 'PDP' as const,
@@ -65,7 +66,7 @@ describe('project roadmap and list', () => {
     expect(container.querySelector('.cs-tab-line-ink, .cs-tab-line, .cs-tabs-line')).toBeNull();
     expect(SCOPED_WORKBENCH_CSS + SCOPED_PLUGIN_OVERRIDES_CSS).not.toMatch(/cs-tabs?-line/);
     const triggers = screen.getAllByRole('tab');
-    expect(triggers.map(tab => tab.textContent)).toEqual(['列表', '甘特图', '看板']);
+    expect(triggers.map(tab => tab.textContent)).toEqual(['列表', '甘特图', '看板', '周会看板']);
     const panel = screen.getByRole('tabpanel', { name: '列表' });
     expect(panel.contains(container.querySelector('table[aria-label="项目清单"]'))).toBe(true);
     for (const trigger of triggers) {
@@ -185,6 +186,8 @@ it('renders one clickable review pill, batch actions and the matching embedded n
   render(<ProjectSheet snapshot={{projects:[{...project, source:'meegle'}], roadmap:[card], workflows,
     today:'2031-02-17', fetchedAt:'', sourceStatus:'dev-fallback'}}
     projectId={project.id} tab="review" nodeKey="task" onClose={vi.fn()} onDataChanged={vi.fn()} />);
+  // ProjectSheet loads the embedded editor through React.lazy.
+  await act(async () => { await vi.dynamicImportSettled(); });
   expect(await screen.findByTestId('drawer-readonly-banner')).toBeTruthy();
   const sheet = screen.getByRole('dialog');
   expect(sheet.dataset.slot).toBe('sheet-content');

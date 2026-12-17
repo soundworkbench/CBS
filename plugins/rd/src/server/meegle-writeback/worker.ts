@@ -5,7 +5,8 @@ import type { Database } from '@nocobase/database';
 import { z } from 'zod';
 import { scanZeroPiiStrict } from '../pii-guard';
 import { ITEM_CONTRACT_VERSION, fingerprint, identifier, MEEGLE_WRITEBACK_CONTRACT_VERSION, dispatchFields, localFields, validateEnvelope, type Row } from './contract';
-import { enabledRoute } from './enqueue';
+import { weeklyColumns } from '../weekly';
+import { enabledRoute, weeklyWritebackEnabled } from './enqueue';
 
 const table = 'rd_meegle_writeback_outbox';
 const config = 'rd_meegle_writeback_config';
@@ -14,7 +15,11 @@ const receipt = z.object({
   claimToken: z.string().uuid(),
 }).strict();
 const contractVersion = z.enum([MEEGLE_WRITEBACK_CONTRACT_VERSION, ITEM_CONTRACT_VERSION]).optional();
-const claim = z.union([receipt.extend({ contractVersion }), z.object({ contractVersion, limit: z.number().int().min(1).max(50).default(10) }).strict()]);
+const capabilities = { contractVersion, supportsWeekly: z.boolean().optional() };
+const claim = z.union([
+  receipt.extend(capabilities),
+  z.object({ ...capabilities, limit: z.number().int().min(1).max(50).default(10) }).strict(),
+]);
 const ack = receipt.extend({
   success: z.boolean(), durationMs: z.number().int().min(0).max(86400000),
   externalId: identifier.optional(),
@@ -156,7 +161,13 @@ export async function claimWriteback(db: Database, input: unknown) {
   const route = enabledRoute();
   if (!route) return [];
   const extended = request.contractVersion === ITEM_CONTRACT_VERSION;
-  const bound = bindingCheck(route, extended);
+  // Apply the same capability check before reserving, permitting or expiring a lease.
+  const columns = `ARRAY['${weeklyColumns.join("','")}']`;
+  const eligible = request.supportsWeekly && weeklyWritebackEnabled() ? 'TRUE' :
+    `(o.entity_type <> 'project' OR NOT (
+      jsonb_exists_any(o.changed_fields_json, ${columns}) OR
+      jsonb_exists_any(o.before_json, ${columns}) OR jsonb_exists_any(o.after_json, ${columns})))`;
+  const bound = `${eligible} AND ${bindingCheck(route, extended)}`;
   const batch = `entity_type ${extended ? 'NOT IN' : 'IN'} ('project','task','subtask')`;
   return db.sequelize.transaction(async tx => {
     const query = queryFor(db, tx);
@@ -168,7 +179,7 @@ export async function claimWriteback(db: Database, input: unknown) {
         WHERE id=$1 AND claim_token=$2 AND status='claimed' AND permitted_at IS NULL
           AND lease_until>clock_timestamp()+interval '500 milliseconds' AND ${bound} RETURNING o.*`, request.id, request.claimToken);
     } else {
-      const expired = await query(`SELECT * FROM ${table} WHERE ${batch} AND status='claimed' AND lease_until<=now()
+      const expired = await query(`SELECT * FROM ${table} o WHERE ${batch} AND ${eligible} AND status='claimed' AND lease_until<=now()
         ORDER BY id LIMIT 50 FOR UPDATE SKIP LOCKED`);
       for (const job of expired) await fail(query, job, 'LEASE_EXPIRED', 0);
       jobs = await query(`WITH due AS (

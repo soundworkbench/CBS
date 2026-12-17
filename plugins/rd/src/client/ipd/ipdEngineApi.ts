@@ -439,3 +439,22 @@ export async function sendIpdFeishuCard(
 }
 
 registerTransport(setIpdApiClient);
+
+export async function fetchWeeklyBoard(weekStart: string, ids: string[], signal: AbortSignal) {
+  type Item = import('../../shared/weekly').Weekly & { projectId: string };
+  const snapshots = new Map<string, Item>();
+  for (let start = 0; start < ids.length && !signal.aborted; start += 40) {
+    const projectIds = JSON.stringify(ids.slice(start, start + 40));
+    const { items } = await requestIpdAction<{ items: Item[] }>({
+      action: 'ipdWeeklyHistory', params: { weekStart, projectIds }, signal,
+    });
+    for (const item of items) snapshots.set(item.projectId, item);
+  }
+  return snapshots;
+}
+
+export function fetchWeeklyHistory(projectId: string, signal: AbortSignal) {
+  return requestIpdAction<{ items: import('../../shared/weekly').WeeklySnapshot[] }>({
+    action: 'ipdWeeklyHistory', params: { projectId }, signal,
+  });
+}

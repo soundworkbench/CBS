@@ -13,6 +13,7 @@ export function tagMcpAction(handler: ActionHandler): ActionHandler {
 }
 export const channelOf = (actor: Editor) => mcp.getStore() ? 'mcp' : actor.sourceChannel ?? 'workbench';
 
+export const weeklyWritebackEnabled = () => process.env.RD_MEEGLE_WRITEBACK_WEEKLY_ENABLED === 'true';
 export const enabledRoute = () => process.env.MEEGLE_WRITEBACK_ENABLED === 'true' ? writebackRoute() : undefined;
 
 export async function activeRoute(db: Database, transaction: unknown) {
@@ -46,7 +47,9 @@ function envelope({ kind, row, patch, parentExternalId }: Edit, actor: Editor, r
   const changed = (k: string) => patch[k] !== undefined && (create || (row[k] ?? null) !== patch[k]);
   // Snapshot the whole schedule here, including an unchanged endpoint from a partial bulk edit.
   const schedule = entity === 'task' && (changed('planned_start') || changed('planned_end'));
-  const keys = localFields[entity].filter(k => changed(k) ||
+  // Keep v2 name edits independent of local-only weekly changes in the same patch.
+  const allowed = isProject && !weeklyWritebackEnabled() ? ['name'] : localFields[entity];
+  const keys = allowed.filter(k => changed(k) ||
     (schedule && (k === 'planned_start' || k === 'planned_end')));
   if (!keys.length) return;
 
