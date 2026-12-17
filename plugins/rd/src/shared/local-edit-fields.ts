@@ -1,3 +1,4 @@
+import { weeklyFields } from './weekly';
 /**
  * Shared helpers for tracking locally edited database columns on externally synced
  * (`source === 'meegle'` / `source_system === 'meegle'`) projects and tasks so
@@ -6,6 +7,7 @@
  */
 
 export const RD_PROJECT_EDITABLE_COLUMNS = [
+  ...weeklyFields.map(field => field.column),
   'name',
   'stage',
   'status',

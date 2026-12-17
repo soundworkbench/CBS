@@ -1,3 +1,4 @@
+import { weeklyFromRow } from '../weekly';
 import type {
   IpdAutoCheckRule,
   IpdNodeAuditLog,
@@ -36,6 +37,7 @@ export function mapProjectRow(row: Record<string, unknown>): IpdProjectRecord {
   const localEditedFields = Array.from(parseLocalEditedFields(row.local_edited_fields)).sort();
   return {
     id: row.id as number | string | undefined,
+    weekly: weeklyFromRow(row),
     workItemId: String(row.work_item_id ?? ''),
     name: String(row.name ?? ''),
     lineName: String(row.line_name ?? ''),

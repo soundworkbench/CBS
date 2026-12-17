@@ -1,3 +1,4 @@
+import { weeklyHistory } from './weekly';
 import { projectSchedules } from './project-release';
 import { randomUUID } from 'node:crypto';
 import type { Database } from '@nocobase/database';
@@ -71,6 +72,7 @@ export const IPD_LOGGED_IN_ACTION_NAMES = [
   'ipdProjectUpdate',
   'ipdProjectSchedule',
   'ipdProjectDetail',
+  'ipdWeeklyHistory',
   'ipdNodeUpdate',
   'ipdDeliverableBind',
   'ipdPreReviewToggle',
@@ -514,6 +516,18 @@ export function createIpdEngineActions(
           }, { transaction });
         });
         sendJson(ctx, { ok: true });
+      } catch (err) {
+        handleActionError(ctx, err);
+      }
+      await next();
+    },
+
+    ipdWeeklyHistory: async (ctx, next) => {
+      try {
+        if (ctx.request.method !== 'GET') throw new IpdServiceError('METHOD_NOT_ALLOWED', 405, '请使用 GET');
+        const id = z.string().trim().min(1).max(120).safeParse(getQueryString(ctx, 'projectId'));
+        if (!id.success) throw new IpdServiceError('INVALID_INPUT', 400, '请指定项目');
+        sendJson(ctx, { items: await weeklyHistory(db, id.data) });
       } catch (err) {
         handleActionError(ctx, err);
       }

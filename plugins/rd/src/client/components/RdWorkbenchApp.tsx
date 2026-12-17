@@ -782,6 +782,7 @@ function RdWorkbenchView({
                 onOpenCommandPalette={openCommandPalette}
               >
                 <WorkbenchMainContent
+                  onWeeklySaved={refreshSnapshotOnly}
                   initialTaskCode={nav === 'tasks' ? routeQuery.taskCode : undefined}
                   nav={nav}
                   apiClient={apiClient}

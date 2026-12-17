@@ -103,6 +103,7 @@ export interface RoadmapItem {
 }
 
 export interface RdProject {
+  weekly?: Partial<import('./weekly').Weekly>;
   activeTasks?: string[];
   stageSummaries?: import('./projectStages').ProjectStageSummary[];
   id: string;

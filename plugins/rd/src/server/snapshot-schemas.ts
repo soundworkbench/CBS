@@ -1,3 +1,4 @@
+import { parseWeeklyWire, wireFields } from './weekly';
 import { z } from 'zod';
 
 // ==================== Strict Zod Schemas ====================
@@ -101,6 +102,11 @@ export const RoadmapItemSchema = z
 
 export const RdProjectSchema = z
   .object({
+    fields: wireFields.optional(),
+    field_90147d: z.unknown().optional(),
+    field_e73934: z.unknown().optional(),
+    field_ec94b9: z.unknown().optional(),
+    field_9385be: z.unknown().optional(),
     role_owners: z.array(ProjectRole).max(100).nullish(),
     owner: DisplayName.nullish(),
     pm: DisplayName.nullish(),
@@ -121,7 +127,9 @@ export const RdProjectSchema = z
     od: z.number().int().min(0).max(10000),
   })
   .strict()
-  .transform(({ role_owners, owner, pm, ...project }, ctx) => {
+  .transform(({ role_owners, owner, pm, fields, field_90147d, field_e73934, field_ec94b9, field_9385be, ...base }, ctx) => {
+    const weekly = parseWeeklyWire({ fields, field_90147d, field_e73934, field_ec94b9, field_9385be }, ctx);
+    const project = { ...base, ...(Object.keys(weekly).length ? { weekly } : {}) };
     const managers = (role_owners ?? [])
       .filter(role => role.role_id === 'role_ce644c' || role.role_name === '项目经理')
       .flatMap(role => role.owner_names ?? role.names ?? role.owners ?? [])

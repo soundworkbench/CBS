@@ -1,3 +1,4 @@
+import { WeeklyBoard } from './WeeklyBoard';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Button, StatusPill, Switch, Tabs, TabsContent, TabsList, TabsTrigger, WorkbenchDataTableToolbar, WorkbenchFacetedFilter,
@@ -10,7 +11,7 @@ import { phase, projectRows, stages, type OpenProject, type ProjectTab } from '.
 import { deferPanel } from '../deferPanel';
 
 const ProjectGantt = deferPanel(() => import('./ProjectGantt').then(m => m.ProjectGantt));
-const views = { list: '列表', gantt: '甘特图', board: '看板' };
+const views = { list: '列表', gantt: '甘特图', board: '看板', weekly: '周会看板' };
 
 export interface ProjectsListFilterState {
   query: string;
@@ -36,6 +37,8 @@ export const DEFAULT_PROJECTS_LIST_FILTERS: ProjectsListFilterState = {
 
 interface ProjectsViewProps {
   today?: string;
+  canWrite?: boolean;
+  onWeeklySaved?: () => void;
   roadmap: RoadmapItem[];
   projects: RdProject[];
   workflows?: Record<string, WorkflowData>;
@@ -59,7 +62,7 @@ const states = [
 ];
 
 export function ProjectsView({
-  projects, roadmap, workflows, projTab, rmLevel, ovTpl, ovShowTest, listFilters, onListFiltersChange,
+  canWrite, onWeeklySaved, projects, roadmap, workflows, projTab, rmLevel, ovTpl, ovShowTest, listFilters, onListFiltersChange,
   onChangeProjTab, onChangeRmLevel, onChangeOvTpl, onChangeOvShowTest, onClickProjectRow: open, onOpenCreateProject, today,
 }: ProjectsViewProps) {
   const [localFilters, setLocalFilters] = useState<ProjectsListFilterState>(DEFAULT_PROJECTS_LIST_FILTERS);
@@ -184,6 +187,10 @@ export function ProjectsView({
         <TabsContent value="gantt">
           <ProjectGantt rows={visible} today={today} level={level} quarter={quarter} open={open}
             expansion={expansion} setExpansion={next => patchFilters({ expansion: next })} locate={locate} />
+        </TabsContent>
+        <TabsContent value="weekly">
+          {projTab === 'weekly' && <WeeklyBoard rows={visible} filterKey={filterKey} open={open}
+            canWrite={canWrite} refresh={onWeeklySaved} />}
         </TabsContent>
         <TabsContent value="board">
           <div className="rm-board" role="region" aria-label="阶段看板" style={{ gridTemplateColumns: `repeat(${stages.length}, minmax(11rem, 1fr))` }}>

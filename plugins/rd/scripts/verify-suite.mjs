@@ -47,6 +47,8 @@ const required = [
   'client-prereview-stage.test.tsx',
   'client-project-detail.test.tsx',
   'client-project-roadmap.test.tsx',
+  'client-weekly.test.tsx',
+  'server-meegle-writeback.test.ts',
   'client-shell-ux.test.tsx',
   'client-viewer-config.test.tsx',
   'client-wave2-ops.test.tsx',

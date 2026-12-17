@@ -141,9 +141,24 @@ SoundWorkbench 研发工作台（IPD + PLM）原生 NocoBase `2.2.57` 插件。
 
 宿主机按 `meegleWritebackStatus.contractVersion` 核对版本。首次领取和发送前复核均返回配置的 `type_key`（与 `meegle_type_key` 一致）。`changed_fields_json`、`before_json` 和 `after_json` 使用目标字段键。只将 `after_json` 作为写入字段。数据库审计、回读指纹保留本地字段和优先级值，回读时由宿主机将选项键还原为 P 级。
 
-- 项目只发送 `name`。回写生效期间，上游明确提供的阶段、状态、计划上市日、PVT 日期和角色代码以回读为准。
+- 项目发送名称 `name` 和周会看板中实际变更的四项白名单字段。回写生效期间，上游明确提供的阶段、状态、计划上市日、PVT 日期和角色代码以回读为准。
 - 任务发送 `name`、`priority` 和 `schedule`。修改任一端时发送完整的 `{ start_time, end_time }`，日期使用 `YYYY-MM-DD`，空值为 `null`。
 - 子任务发送 `name`、`priority` 和单日期 `planned_end`。仅 `create_subtask` 返回 `relation_key` 和数值 `relation_type: 1`。宿主机创建后用返回的 ID 与 `parent_external_id` 调关系接口绑定，完成后才确认成功。已创建但绑定结果不明时按 `UNKNOWN_RESULT` 处理，避免重复创建。
+
+#### 项目清单 → 周会看板
+
+通过 `ipdProjectUpdate` 提交项目编号、`expectedLockVersion` 和局部 `weekly` 对象。文本最多 4000 字，传 `null` 清空，省略保留原值。原生项目仅本地保存。飞书项目沿用双开关和逐字段回读保护。
+
+| 项目字段 | weekly 属性 | 飞书 field_key |
+| --- | --- | --- |
+| 本周完成情况 | completed | field_90147d |
+| 下周计划 | nextPlan | field_e73934 |
+| 风险及进展 | risks | field_ec94b9 |
+| 是否需要周会 | required（布尔值） | field_9385be |
+
+全量 `projects[]` 和增量 `projectPatch` 均可提供 `fields: [{field_key, field_value}]` 或直接以表中键传值。同名字段按键区分，重复键拒收。周会开关还可接收数字 1 / 0 或“是” / “否”。入站按采集时间排除旧周会数据。
+
+本地编辑和收到周会字段时，在同一事务内按北京时间周一和项目编号更新 `rd_project_weekly_snapshots`。同周重复数据不产生新行，跨周保留历史。通过 `ipdWeeklyHistory` 按 `projectId` 读取最近 52 条记录。
 
 以下环境变量均以 `RD_MEEGLE_WRITEBACK_` 开头。键的字符和长度限制同空间键。每类的字段键须互异且不能占用 `name`，各级选项键在同类内须互异。
 
