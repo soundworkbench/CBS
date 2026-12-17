@@ -1,0 +1,114 @@
+import type { RdProject, WorkflowNode } from './types';
+
+export const PROJECT_STAGES = [
+  { key: 'charter', label: '立项', shortLabel: '立项' },
+  { key: 'concept', label: '概念', shortLabel: '概念' },
+  { key: 'plan', label: '计划', shortLabel: '计划' },
+  { key: 'develop', label: '开发EVT', shortLabel: '开发' },
+  { key: 'verify', label: '验证DVT', shortLabel: '验证' },
+  { key: 'pilot', label: '试产PVT', shortLabel: '试产' },
+  { key: 'release', label: '发布MP', shortLabel: '发布' },
+] as const;
+export type ProjectStage = typeof PROJECT_STAGES[number];
+export type ProjectStageKey = ProjectStage['key'];
+
+const aliases: Record<ProjectStageKey, RegExp> = {
+  charter: /立项|启动|\b(?:charter|initiation|dcp0)\b/i,
+  concept: /概念|需求|\b(?:concept|cdcp|dcp1|tr1)\b/i,
+  plan: /计划|规划|总设计|总体设计|\b(?:plan|planning|pdcp|tr2|dcp2)\b/i,
+  develop: /开发|研制|研发评审|设计|\b(?:develop|development|evt|tr[34])\b/i,
+  verify: /验证|测试|\b(?:verify|verification|validation|dvt|tr4a|tr5)\b/i,
+  pilot: /试产|小批|试生产|\b(?:pvt|pilot|tr6)\b/i,
+  release: /发布|上市|量产|结项|生命周期|\b(?:mp|ga|adcp|release|launch|lifecycle)\b/i,
+};
+
+function matchStage(raw: string) {
+  const text = String(raw ?? '').replace(/_/g, ' ').trim();
+  // Explicit industry codes disambiguate legacy labels such as “PVT 验证”.
+  if (/\bpvt\b|试产|小批/i.test(text)) return PROJECT_STAGES[5];
+  if (/\b(?:ga|mp)\b|量产|上市/i.test(text)) return PROJECT_STAGES[6];
+  if (/\bdvt\b/i.test(text)) return PROJECT_STAGES[4];
+  if (/\bevt\b/i.test(text)) return PROJECT_STAGES[3];
+  return PROJECT_STAGES.find(stage => aliases[stage.key].test(text));
+}
+
+// Old workflows put pilot activities under verification. Other explicit phases
+// take precedence over incidental words in the task name (e.g. 设计验证).
+export function normalizeProjectStage(raw: string, code = '', name = ''): ProjectStage {
+  const stage = matchStage(raw);
+  if (stage?.key === 'verify' && /^(验证(阶段)?|verify)$/i.test(raw.trim())
+    && /试产|小批|试生产|\bpvt\b/i.test(code + ' ' + name)) return PROJECT_STAGES[5];
+  return stage ?? matchStage(code) ?? matchStage(name) ?? PROJECT_STAGES[1];
+}
+
+export function nodeStage(node: Pick<WorkflowNode, 'st' | 't' | 'n'>) {
+  return normalizeProjectStage(node.st, node.t, node.n);
+}
+
+export function currentProjectStage(project: RdProject, nodes: WorkflowNode[]) {
+  if (project.fin) return PROJECT_STAGES[6];
+  const active = nodes.find(node => node.s === 'doing');
+  return active && !project.localEditedFields?.includes('stage')
+    ? nodeStage(active) : normalizeProjectStage(project.st);
+}
+
+export function workflowStatus(status: string): Pick<WorkflowNode, 's' | 'reviewStatus'> {
+  switch (status) {
+    case 'finished':
+    case 'completed':
+    case 'done': return { s: 'finished' };
+    case 'blocked':
+    case 'pre_review': return { s: 'doing', reviewStatus: status };
+    case 'doing':
+    case 'in_progress': return { s: 'doing' };
+    default: return { s: 'not_started' };
+  }
+}
+
+export function reviewEvidence(
+  status: Pick<WorkflowNode, 's' | 'reviewStatus'>,
+  criteria: { verdict: string; isVeto: boolean }[],
+  deliverables: { isRequired: boolean; lastVerifiedStatus: string }[],
+): WorkflowNode['reviewStatus'] {
+  const required = deliverables.filter(d => d.isRequired);
+  if (criteria.some(c => c.verdict === 'fail') || required.some(d => d.lastVerifiedStatus === 'block'))
+    return 'blocked';
+  if (status.s === 'finished' && (required.some(d => d.lastVerifiedStatus !== 'pass')
+    || criteria.some(c => c.verdict === 'pending' || (c.isVeto && c.verdict !== 'pass'))))
+    return 'pre_review';
+  return status.reviewStatus;
+}
+
+export type ProgressNode = Pick<WorkflowNode, 's' | 'reviewStatus' | 'dl' | 'sp' | 'rc' | 'rf'>;
+
+export function reviewState(nodes: ProgressNode[]) {
+  if (nodes.some(n => n.reviewStatus === 'blocked' || (n.s !== 'finished' && n.dl > 0)))
+    return { tone: 'danger', label: '有卡点' } as const;
+  if (nodes.some(n => n.reviewStatus === 'pre_review' || n.sp || (n.s === 'finished' && n.rf < n.rc)))
+    return { tone: 'warn', label: '待核验' } as const;
+  if (nodes.length && nodes.every(n => n.s === 'finished')) return { tone: 'ok', label: '已通过' } as const;
+  if (nodes.some(n => n.s !== 'not_started' || n.rf > 0)) return { tone: 'info', label: '进行中' } as const;
+  return { tone: 'quiet', label: '未开始' } as const;
+}
+
+export type ProjectStageSummary = ReturnType<typeof reviewState> & {
+  key: ProjectStageKey;
+  stage: ProjectStage['label'];
+  done: number;
+  total: number;
+};
+
+export function summarizeStages(nodes: (ProgressNode & Pick<WorkflowNode, 'st' | 't' | 'n'>)[]): ProjectStageSummary[] {
+  const groups = new Map<ProjectStageKey, ProgressNode[]>();
+  for (const node of nodes) {
+    const { key } = nodeStage(node);
+    const group = groups.get(key) ?? [];
+    group.push(node);
+    groups.set(key, group);
+  }
+  return PROJECT_STAGES.map(({ key, label }) => {
+    const group = groups.get(key) ?? [];
+    return { key, stage: label, ...reviewState(group), total: group.length,
+      done: group.filter(n => n.s === 'finished').length };
+  });
+}

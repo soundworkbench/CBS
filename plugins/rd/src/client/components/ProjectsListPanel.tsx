@@ -3,31 +3,30 @@ import { Star } from 'lucide-react';
 import {
   Button, Checkbox, StatusPill, WorkbenchColumnToggle, WorkbenchDataTable, type WorkbenchColumn,
 } from '@soundworkbench/workbench-kit/patterns';
-import { reviewCode, reviewState, stages, type OpenProject, type ProjectRow } from './projectModel';
+import { reviewState, stages, type OpenProject, type ProjectRow } from './projectModel';
 
-function reviewColumns(rows: ProjectRow[], open: OpenProject) {
-  return stages.flatMap(stage => {
-    const codes = new Set(rows.flatMap(row => row.groups.find(group => group.stage === stage)?.gates.map(reviewCode) ?? []));
-    return Array.from(codes).sort((a,b) => a.localeCompare(b, 'en', { numeric: true })).map(code => ({
-      key: stage + ':' + code,
-      header: (stage === stages[0] ? '概念' : stage) + (code === '评审' ? '' : '·' + code),
-      cell(row: ProjectRow) {
-        const nodes = row.groups.find(group => group.stage === stage)?.gates.filter(n => reviewCode(n) === code);
-        if (!nodes?.length) return <span className="text-muted-foreground">—</span>;
-        const { tone, label } = reviewState(nodes);
-        const target = nodes.find(n => reviewState([n]).tone === tone) ?? nodes.find(n => n.s !== 'finished') ?? nodes[0];
-        return <StatusPill minWidth={72} className="rd-review" tone={tone}
-          title={target.n} onClick={() => open(row.project, 'review', target.k)}>{label}</StatusPill>;
-      },
-    }));
-  });
+function reviewColumns(open: OpenProject) {
+  return stages.map((stage, index) => ({
+    key: 'stage:' + stage,
+    header: stage,
+    cell(row: ProjectRow) {
+      const { children, gates, summary } = row.groups[index]!;
+      const { label, tone, done, total } = summary;
+      const matches = (node: ProjectRow['nodes'][number]) => reviewState([node]).tone === tone;
+      const target = gates.find(matches) ?? children.find(matches)
+        ?? gates.find(n => n.s !== 'finished') ?? children.find(n => n.s !== 'finished') ?? gates[0] ?? children[0];
+      const title = [stage, '已完成 ' + done + '/' + total, target?.n].filter(Boolean).join(' · ');
+      return <StatusPill minWidth={72} className="rd-review" tone={tone} title={title}
+        onClick={target ? () => open(row.project, 'review', target.k) : undefined}>{label}</StatusPill>;
+    },
+  }));
 }
 
 export function useProjectColumns(
   all: ProjectRow[], open: OpenProject, visibility: Record<string, boolean>,
   onChange: (next: Record<string, boolean>) => void,
 ) {
-  const reviews = React.useMemo(() => reviewColumns(all, open), [all, open]);
+  const reviews = React.useMemo(() => reviewColumns(open), [open]);
   const productLine = ({ project }: ProjectRow) => project.ln || '未分线';
   const core: WorkbenchColumn<ProjectRow>[] = [
     { key: 'project', header: '项目', accessor: row => row.project.n, cell: ({ project: p }) =>
@@ -51,8 +50,8 @@ export function useProjectColumns(
     key: c.key, label: String(c.header), locked: c.key === 'project',
   }))} visibility={visibility} onChange={onChange} presets={[
     { id: 'all', label: '全部列', visibility: {} },
-    { id: 'compact', label: '精简评审', visibility: Object.fromEntries(reviews.map(c =>
-      [c.key, /DCP|TR[45]\b/i.test(c.header)])) },
+    { id: 'compact', label: '精简评审', visibility: Object.fromEntries(reviews.map((c, i) =>
+      [c.key, all.some(row => row.groups[i]!.gates.length > 0)])) },
     { id: 'core', label: '核心台账', visibility: Object.fromEntries(reviews.map(c => [c.key, false])) },
   ]} />;
   return { toggle, columns: columns.filter(c => visibility[c.key] !== false) };

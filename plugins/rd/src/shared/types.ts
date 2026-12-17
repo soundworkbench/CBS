@@ -45,6 +45,7 @@ export interface WorkflowNode {
   st: string;
   bd: WorkflowBand;
   s: WorkflowNodeStatus;
+  reviewStatus?: 'blocked' | 'pre_review';
   g: number; // 1 = review gate, 0 = activity
   t: string; // e.g. "DCP0", "TR1·DCP1"
   rl: string; // role name
@@ -103,6 +104,7 @@ export interface RoadmapItem {
 
 export interface RdProject {
   activeTasks?: string[];
+  stageSummaries?: import('./projectStages').ProjectStageSummary[];
   id: string;
   n: string;
   tpl: string;

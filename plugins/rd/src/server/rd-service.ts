@@ -1,29 +1,30 @@
-import { projectSchedules, type ReleaseSchedule } from './project-release';
 import { activeRoute } from './meegle-writeback/enqueue';
 import { consumeEcho, projectObservation } from './meegle-writeback/echo';
 import type { SunsetState } from '../shared/wave4-readiness/sunset';
 import { randomUUID } from 'node:crypto';
 import type { Database } from '@nocobase/database';
-import { z } from 'zod';
 import type { PlmHubSummaryCounters } from '../shared/plm/index';
 import type {
   HubRdSummary,
   RdProject,
   RdSnapshotPayload,
-  RdSnapshotResponse,
   RefreshRequestRecord,
   RefreshRequestStatus,
   RoadmapItem,
-  WorkflowData,
-  WorkflowNode,
 } from '../shared/types';
 import { parseLocalEditedFields } from '../shared/local-edit-fields';
 import { scanMeegleSyncPii, scanZeroPiiStrict } from './pii-guard';
 import { findProjectDownstreamReference } from './rd-project-archive-guard';
 import { buildFeishuProjectUrl } from './seed';
 
+import { PROJECT_STAGES, normalizeProjectStage } from '../shared/projectStages';
+import { MeegleSyncBodySchema, RefreshCompleteBodySchema } from './snapshot-schemas';
+import { computeWorkflowSummary, deriveTodayIso, toIso, toPlain } from './project-snapshot';
+
+export * from './snapshot-schemas';
+export { buildSnapshotFromDb, computeWorkflowSummary } from './project-snapshot';
+
 export const REFRESH_DEBOUNCE_SECONDS = 60;
-const CANONICAL_PDP_STAGES = ['立项', '概念', '计划', '开发', '验证', '发布'];
 
 export class RdServiceError extends Error {
   readonly code: string;
@@ -42,441 +43,6 @@ export class RdServiceError extends Error {
     this.status = status;
     this.details = details;
   }
-}
-
-// ==================== Strict Zod Schemas ====================
-
-const DeliverableFileSchema = z
-  .object({
-    name: z.string().trim().min(1).max(240),
-    url: z.string().trim().max(512).optional(),
-  })
-  .strict();
-
-const DeliverableItemSchema = z
-  .object({
-    n: z.string().trim().min(1).max(200),
-    r: z.number().int().min(0).max(1),
-    f: z.array(DeliverableFileSchema).max(50),
-  })
-  .strict();
-
-export const WorkflowNodeSchema = z
-  .object({
-    k: z.string().trim().min(1).max(64),
-    n: z.string().trim().min(1).max(200),
-    pk: z.string().trim().min(1).max(160),
-    st: z.string().trim().min(1).max(60),
-    bd: z.enum(['gate', 'biz', 'eng', 'mfg']),
-    s: z.enum(['finished', 'doing', 'not_started']),
-    g: z.number().int().min(0).max(1),
-    t: z.string().trim().max(40),
-    rl: z.string().trim().min(1).max(80),
-    ow: z.array(z.string().trim().min(1).max(60)).max(20),
-    es: z.string().trim().max(32).nullable(),
-    ef: z.string().trim().max(32).nullable(),
-    as: z.string().trim().max(32).nullable(),
-    af: z.string().trim().max(32).nullable(),
-    du: z.number().finite().min(0).max(10000).nullable(),
-    dl: z.number().int().min(0).max(10000),
-    sp: z.number().int().min(0).max(1),
-    rc: z.number().int().min(0).max(500),
-    rf: z.number().int().min(0).max(500),
-    dv: z.array(DeliverableItemSchema).max(80),
-    pr: z.array(z.string().trim().min(1).max(64)).max(50),
-    nx: z.array(z.string().trim().min(1).max(64)).max(50),
-  })
-  .strict();
-
-export const WorkflowDataSchema = z
-  .object({
-    stages: z.array(z.string().trim().min(1).max(60)).min(1).max(20),
-    hidden_dummy: z.number().int().min(0).max(200).default(0),
-    nodes: z.array(WorkflowNodeSchema).max(500),
-  })
-  .strict();
-
-const WorkflowSummarySchema = z
-  .object({
-    total: z.number().int().min(0).max(1000),
-    done: z.number().int().min(0).max(1000),
-    doing: z.number().int().min(0).max(1000),
-    delay: z.number().int().min(0).max(1000),
-    suspect: z.number().int().min(0).max(1000),
-    req_t: z.number().int().min(0).max(5000),
-    req_f: z.number().int().min(0).max(5000),
-  })
-  .strict();
-
-// The upstream adapter resolves users. Only display names may enter the project snapshot.
-const DisplayName = z.string().trim().max(80).regex(/^[\p{L}\p{M} .·'’、,，-]*$/u);
-const RoleNames = z.array(z.union([
-  DisplayName,
-  z.object({ name: DisplayName }).strict().transform(person => person.name),
-])).max(20);
-const ProjectRole = z.object({
-  role_id: z.string().trim().max(80).optional(),
-  role_name: z.string().trim().max(80).optional(),
-  owners: RoleNames.optional(),
-  owner_names: RoleNames.optional(),
-  names: RoleNames.optional(),
-}).strict();
-
-export const RoadmapItemSchema = z
-  .object({
-    owner: DisplayName.optional(),
-    id: z.string().trim().min(1).max(64),
-    n: z.string().trim().min(1).max(200),
-    sn: z.string().trim().min(1).max(160),
-    ln: z.string().trim().min(1).max(60),
-    lv: z.string().trim().min(1).max(40),
-    st: z.string().trim().min(1).max(40),
-    rt: z.number().finite().min(0).max(100),
-    doing: z.array(z.string().trim().min(1).max(160)).max(20),
-    rel: z.string().trim().max(32).nullable(),
-    pvt: z.string().trim().max(32).nullable(),
-    dvt: z.string().trim().max(32).nullable(),
-    dlv: z.string().trim().max(32).nullable(),
-    od: z.number().int().min(0).max(10000),
-    left: z.number().int().min(0).max(10000).nullable(),
-    hasWf: z.number().int().min(0).max(1),
-  })
-  .strict();
-
-export const RdProjectSchema = z
-  .object({
-    role_owners: z.array(ProjectRole).max(100).nullish(),
-    owner: DisplayName.nullish(),
-    pm: DisplayName.nullish(),
-    id: z.string().trim().min(1).max(64),
-    n: z.string().trim().min(1).max(200),
-    tpl: z.string().trim().min(1).max(80),
-    st: z.string().trim().min(1).max(60),
-    fin: z.number().int().min(0).max(1),
-    lpdtRoleCode: z.string().trim().max(80).nullable().optional(),
-    ln: z.string().trim().min(1).max(60),
-    lv: z.string().trim().min(1).max(40),
-    rt: z.number().finite().min(0).max(100),
-    up: z.string().trim().min(4).max(40),
-    tst: z.number().int().min(0).max(1),
-    hasWf: z.number().int().min(0).max(1),
-    ws: WorkflowSummarySchema.nullable(),
-    rel: z.string().trim().max(32).nullable(),
-    od: z.number().int().min(0).max(10000),
-  })
-  .strict()
-  .transform(({ role_owners, owner, pm, ...project }, ctx) => {
-    const managers = (role_owners ?? [])
-      .filter(role => role.role_id === 'role_ce644c' || role.role_name === '项目经理')
-      .flatMap(role => role.owner_names ?? role.names ?? role.owners ?? [])
-      .filter(Boolean);
-    const resolved = [...new Set(managers)].join('、') || owner || pm;
-    if (!resolved) return project;
-    if (resolved.length > 80) {
-      ctx.addIssue({ code: 'too_big', type: 'string', maximum: 80, inclusive: true, path: ['role_owners'] });
-      return z.NEVER;
-    }
-    return { ...project, lpdtRoleCode: resolved };
-  });
-
-export const FullSnapshotPushSchema = z
-  .object({
-    mode: z.literal('full').optional(),
-    today: z.string().trim().min(8).max(32).optional(),
-    fetchedAt: z.string().trim().min(8).max(64),
-    roadmap: z.array(RoadmapItemSchema).max(500),
-    projects: z.array(RdProjectSchema).min(1).max(1000),
-    workflows: z.record(z.string().trim().min(1).max(64), WorkflowDataSchema),
-  })
-  .strict();
-
-export const SingleProjectWorkflowPatchSchema = z
-  .object({
-    mode: z.literal('workflow_patch'),
-    fetchedAt: z.string().trim().min(8).max(64),
-    workItemId: z.string().trim().min(1).max(64),
-    workflow: WorkflowDataSchema,
-    projectPatch: RdProjectSchema.optional(),
-    roadmapPatch: RoadmapItemSchema.optional(),
-  })
-  .strict();
-
-export const MeegleSyncBodySchema = z.union([
-  SingleProjectWorkflowPatchSchema,
-  FullSnapshotPushSchema,
-]);
-
-export const RefreshCompleteBodySchema = z
-  .object({
-    status: z.enum(['done', 'failed']),
-    fetchedAt: z.string().trim().min(8).max(64).optional(),
-    workflow: WorkflowDataSchema.optional(),
-    projectPatch: RdProjectSchema.optional(),
-    roadmapPatch: RoadmapItemSchema.optional(),
-    errorMessage: z.string().trim().max(500).optional(),
-  })
-  .strict();
-
-// ==================== Helpers ====================
-
-function toPlain<T = Record<string, any>>(row: any): T {
-  if (!row) return row;
-  return typeof row.toJSON === 'function' ? row.toJSON() : row;
-}
-
-function toIso(val: unknown): string {
-  if (val instanceof Date) return val.toISOString();
-  if (typeof val === 'string' && val.trim()) return val;
-  return new Date().toISOString();
-}
-
-function deriveTodayIso(nowMs: number): string {
-  const d = new Date(nowMs);
-  const y = d.getUTCFullYear();
-  const m = String(d.getUTCMonth() + 1).padStart(2, '0');
-  const day = String(d.getUTCDate()).padStart(2, '0');
-  return `${y}-${m}-${day}`;
-}
-
-export function computeWorkflowSummary(wf: WorkflowData): RdProject['ws'] {
-  let done = 0;
-  let doing = 0;
-  let delay = 0;
-  let suspect = 0;
-  let reqT = 0;
-  let reqF = 0;
-  for (const n of wf.nodes) {
-    if (n.s === 'finished') done++;
-    else if (n.s === 'doing') doing++;
-    if (n.dl > 0) delay++;
-    if (n.sp === 1) suspect++;
-    reqT += n.rc;
-    reqF += n.rf;
-  }
-  return {
-    total: wf.nodes.length,
-    done,
-    doing,
-    delay,
-    suspect,
-    req_t: reqT,
-    req_f: reqF,
-  };
-}
-
-function mapNodeStatusForWorkflow(rawStatus: unknown): WorkflowNode['s'] {
-  const s = String(rawStatus ?? 'not_started').trim();
-  if (s === 'done' || s === 'finished') return 'finished';
-  if (s === 'doing' || s === 'in_progress' || s === 'pre_review' || s === 'blocked') return 'doing';
-  return 'not_started';
-}
-
-function nodeRowToWorkflowNode(rawRow: Record<string, any>): WorkflowNode {
-  const rawJson = rawRow.raw_json as Partial<WorkflowNode> & Record<string, any> | null | undefined;
-  if (rawJson && typeof rawJson === 'object' && rawJson.k) {
-    return {
-      k: rawRow.node_key || rawJson.k,
-      n: rawRow.name || rawJson.n || rawRow.node_key,
-      pk: rawJson.pk || rawRow.name || rawRow.node_key,
-      st: rawRow.stage_label || rawRow.stage_key || rawJson.st || '开发',
-      bd: (rawRow.lane_key || rawJson.bd || 'eng') as WorkflowNode['bd'],
-      s: mapNodeStatusForWorkflow(rawRow.status || rawJson.s || 'not_started'),
-      g: rawRow.node_type === 'gate' ? 1 : (rawJson.g ?? 0),
-      t: rawRow.code ?? rawJson.t ?? '',
-      rl: rawRow.owner_role || rawJson.rl || 'PDT',
-      ow:
-        typeof rawRow.owner_name === 'string' && rawRow.owner_name.trim()
-          ? rawRow.owner_name.split('、').filter(Boolean)
-          : (rawJson.ow ?? []),
-      es: rawRow.planned_start ?? rawJson.es ?? null,
-      ef: rawRow.planned_end ?? rawJson.ef ?? null,
-      as: rawRow.actual_start ?? rawJson.as ?? null,
-      af: rawRow.actual_end ?? rawJson.af ?? null,
-      du: rawJson.du ?? null,
-      dl: Number(rawRow.delay_days ?? rawJson.dl ?? 0),
-      sp: Number(rawJson.sp ?? 0),
-      rc: Number(rawRow.progress_total ?? rawJson.rc ?? 0),
-      rf: Number(rawRow.progress_done ?? rawJson.rf ?? 0),
-      dv: Array.isArray(rawJson.dv) ? rawJson.dv : [],
-      pr: Array.isArray(rawJson.pr) ? rawJson.pr : [],
-      nx: Array.isArray(rawJson.nx) ? rawJson.nx : [],
-    };
-  }
-  const meta = rawJson && typeof rawJson === 'object' ? rawJson : {};
-  return {
-    k: String(rawRow.node_key),
-    n: String(rawRow.name ?? rawRow.node_key),
-    pk: String(rawRow.name ?? rawRow.node_key),
-    st: String(rawRow.stage_label ?? rawRow.stage_key ?? '开发'),
-    bd: (rawRow.lane_key || 'eng') as WorkflowNode['bd'],
-    s: mapNodeStatusForWorkflow(rawRow.status || 'not_started'),
-    g: rawRow.node_type === 'gate' ? 1 : 0,
-    t: String(rawRow.code ?? ''),
-    rl: String(rawRow.owner_role ?? 'PDT'),
-    ow:
-      typeof rawRow.owner_name === 'string' && rawRow.owner_name.trim()
-        ? rawRow.owner_name.split('、').filter(Boolean)
-        : [],
-    es: rawRow.planned_start ?? null,
-    ef: rawRow.planned_end ?? null,
-    as: rawRow.actual_start ?? null,
-    af: rawRow.actual_end ?? null,
-    du: null,
-    dl: Number(rawRow.delay_days ?? 0),
-    sp: 0,
-    rc: Number(rawRow.progress_total ?? 0),
-    rf: Number(rawRow.progress_done ?? 0),
-    dv: [],
-    pr: Array.isArray(meta.predecessors) ? meta.predecessors.map(String) : [],
-    nx: Array.isArray(meta.successors) ? meta.successors.map(String) : [],
-  };
-}
-
-function projectRowToRecord(
-  rawRow: Record<string, any>,
-  nodes: WorkflowNode[],
-  release: ReleaseSchedule,
-): { project: RdProject | null; roadmap: RoadmapItem | null; workflow: WorkflowData | null } {
-  const raw = (rawRow.raw_json ?? {}) as {
-    project?: RdProject | null;
-    roadmap?: RoadmapItem | null;
-    workflowMeta?: { stages?: string[]; hidden_dummy?: number } | null;
-    phases?: Array<{ label?: string }>;
-  };
-  const workItemId = String(rawRow.work_item_id);
-  const projectSource: 'native' | 'meegle' =
-    rawRow.source === 'native' || rawRow.data_source === 'native' ? 'native' : 'meegle';
-  const projectGrade: 'S' | 'A' | 'B' | undefined =
-    rawRow.grade === 'S' || rawRow.grade === 'A' || rawRow.grade === 'B'
-      ? rawRow.grade
-      : undefined;
-  const localEditedSet = parseLocalEditedFields(rawRow.local_edited_fields);
-  const localEditedFields = Array.from(localEditedSet).sort();
-  const lockVersion = Number(rawRow.lock_version ?? 1);
-
-  let workflow: WorkflowData | null = null;
-  if (nodes.length > 0) {
-    const stagesFromMeta = raw.workflowMeta?.stages;
-    const stagesFromPhases = Array.isArray(raw.phases)
-      ? raw.phases.map((p) => String(p.label ?? '').trim()).filter(Boolean)
-      : [];
-    const derivedStages = Array.from(new Set(nodes.map((n) => n.st)));
-    workflow = {
-      stages:
-        Array.isArray(stagesFromMeta) && stagesFromMeta.length > 0
-          ? stagesFromMeta
-          : stagesFromPhases.length > 0
-            ? stagesFromPhases
-            : derivedStages.length > 0
-              ? derivedStages
-              : CANONICAL_PDP_STAGES,
-      hidden_dummy: Number(raw.workflowMeta?.hidden_dummy ?? 0),
-      nodes,
-    };
-  }
-
-  const ws = workflow ? computeWorkflowSummary(workflow) : (raw.project?.ws ?? null);
-
-  let project: RdProject | null = null;
-  if (raw.project !== null) {
-    const base = raw.project;
-    const computedRt =
-      base?.rt !== undefined
-        ? Number(base.rt)
-        : ws && ws.total > 0
-          ? Math.round((ws.done / ws.total) * 100)
-          : 0;
-    project = {
-      id: workItemId,
-      n: String(rawRow.name ?? base?.n ?? workItemId),
-      tpl: String(rawRow.template_name ?? base?.tpl ?? '产品开发流程'),
-      st: String(rawRow.stage ?? base?.st ?? '开发'),
-      fin:
-        rawRow.status === 'done' || rawRow.status === 'archived'
-          ? 1
-          : rawRow.status === 'open'
-            ? 0
-            : (base?.fin ?? 0),
-      ln: String(rawRow.line_name ?? base?.ln ?? '光测产品线'),
-      lv: rawRow.is_key_project
-        ? '公司级'
-        : localEditedSet.has('is_key_project')
-          ? '产品线级'
-          : (base?.lv ?? '产品线级'),
-      rt: computedRt,
-      up: String(base?.up ?? toIso(rawRow.synced_at).slice(0, 10)),
-      tst: rawRow.is_test ? 1 : 0,
-      hasWf: workflow ? 1 : (base?.hasWf ?? 0),
-      ws,
-      rel: release.rel,
-      releaseSource: !release.rel ? undefined
-        : projectSource === 'native' || (localEditedSet.has('planned_release_date') && rawRow.planned_release_date)
-          ? 'manual' : 'review',
-      od: release.od,
-      source: projectSource,
-      ...(projectGrade ? { grade: projectGrade } : {}),
-      status:
-        rawRow.status === 'done'
-          ? 'done'
-          : rawRow.status === 'archived'
-            ? 'archived'
-            : 'open',
-      pvt: (rawRow.pvt_date ?? raw.roadmap?.pvt ?? null) as string | null,
-      lpdtRoleCode: typeof rawRow.lpdt_role_code === 'string' ? rawRow.lpdt_role_code : null,
-      planningProductCode:
-        typeof rawRow.planning_product_code === 'string' ? rawRow.planning_product_code : null,
-      lockVersion,
-      ...(localEditedFields.length > 0 ? { localEditedFields } : {}),
-    };
-  }
-
-  let roadmap: RoadmapItem | null = null;
-  if (raw.roadmap) {
-    roadmap = {
-      ...raw.roadmap,
-      id: workItemId,
-      n: String(rawRow.name ?? raw.roadmap.n),
-      ln: String(rawRow.line_name ?? raw.roadmap.ln),
-      st: String(rawRow.stage ?? raw.roadmap.st),
-      ...release,
-      pvt: (rawRow.pvt_date ?? raw.roadmap.pvt ?? null) as string | null,
-      hasWf: workflow ? 1 : raw.roadmap.hasWf,
-    };
-  } else if (projectSource === 'native' && (rawRow.planned_release_date || (project && !project.fin && !project.tst))) {
-    const doingNames = (workflow?.nodes ?? [])
-      .filter((n) => n.s === 'doing')
-      .slice(0, 3)
-      .map((n) => n.n);
-    roadmap = {
-      id: workItemId,
-      n: String(rawRow.name ?? workItemId),
-      sn: String(rawRow.name ?? workItemId).slice(0, 18),
-      ln: String(rawRow.line_name ?? '便携仪器'),
-      lv: rawRow.is_key_project ? '公司级' : '产品线级',
-      st: String(rawRow.stage ?? '立项'),
-      rt: project?.rt ?? 0,
-      doing: doingNames,
-      ...release,
-      pvt: (rawRow.pvt_date ?? null) as string | null,
-      dvt: null,
-      dlv: null,
-      hasWf: workflow ? 1 : 0,
-    };
-  }
-
-  if (roadmap) {
-    const lead = nodes.find(node => /PDT经理|项目经理|LPDT/i.test(node.rl) && node.ow.length);
-    const syncedOwner = projectSource === 'meegle' ? rawRow.lpdt_role_code : undefined;
-    const owner = localEditedSet.has('lpdt_role_code')
-      ? rawRow.lpdt_role_code
-      : syncedOwner || lead?.ow.join('、') || roadmap.owner || rawRow.lpdt_role_code;
-    roadmap.owner = owner || undefined;
-    const start = nodes.map(node => node.es).filter((date): date is string => !!date).sort()[0];
-    if (start) roadmap.start = start;
-    roadmap.lockVersion = lockVersion;
-    if (localEditedFields.length > 0) roadmap.localEditedFields = localEditedFields;
-  }
-  return { project, roadmap, workflow };
 }
 
 function mapProjectOwner(
@@ -572,80 +138,6 @@ function mapRefreshRow(rawRow: Record<string, any>): RefreshRequestRecord {
     requestedAt: toIso(rawRow.requested_at),
     completedAt: rawRow.completed_at ? toIso(rawRow.completed_at) : null,
     errorMessage: rawRow.error_message ? String(rawRow.error_message) : null,
-  };
-}
-
-// ==================== Snapshot Read ====================
-
-export async function buildSnapshotFromDb(
-  db: Database,
-  nowMs = Date.now(),
-  view: 'full' | 'roadmap' | 'projects' = 'full',
-): Promise<RdSnapshotResponse> {
-  const projModel = db.getCollection('rd_projects')!.model;
-  const [projRowsRaw, nodeRowsRaw] = await Promise.all([
-    projModel.findAll({ order: [['id', 'ASC']], raw: true }),
-    view === 'projects'
-      ? []
-      : db.getCollection('rd_workflow_nodes')!.model.findAll({ order: [['id', 'ASC']], raw: true }),
-  ]);
-
-  const projectRows = projRowsRaw.map(row => toPlain(row));
-  const schedules = await projectSchedules(db, projectRows, view === 'projects' ? undefined : nodeRowsRaw, nowMs);
-  const nodesByProj = new Map<string, WorkflowNode[]>();
-  for (const r of nodeRowsRaw) {
-    const plain = toPlain(r);
-    // P2-2: Exclude tailored-out nodes of native A/B grade projects from swimlane & completion denominator
-    if (plain.is_tailored_out === true) continue;
-    const pid = String(plain.project_work_item_id);
-    const list = nodesByProj.get(pid) ?? [];
-    list.push(nodeRowToWorkflowNode(plain));
-    nodesByProj.set(pid, list);
-  }
-
-  const projects: RdProject[] = [];
-  const roadmap: RoadmapItem[] = [];
-  const workflows: Record<string, WorkflowData> = {};
-  let hasLive = false;
-  let latestSyncedMs = 0;
-  let snapshotToday: string | null = null;
-
-  for (const plain of projectRows) {
-    if (plain.data_source === 'live') hasLive = true;
-    const syncedMs = plain.synced_at ? Date.parse(toIso(plain.synced_at)) : 0;
-    if (!Number.isNaN(syncedMs) && syncedMs > latestSyncedMs) {
-      latestSyncedMs = syncedMs;
-    }
-    const rawToday = plain.raw_json?.snapshotToday;
-    if (typeof rawToday === 'string' && rawToday && !snapshotToday) {
-      snapshotToday = rawToday;
-    }
-
-    const pid = String(plain.work_item_id);
-    const { project, roadmap: rm, workflow } = projectRowToRecord(
-      plain,
-      nodesByProj.get(pid) ?? [],
-      schedules.get(pid)!,
-    );
-    if (project) {
-      if (view === 'roadmap' && !rm && workflow) {
-        project.activeTasks = workflow.nodes.filter(node => node.s === 'doing').map(node => node.n);
-      }
-      projects.push(project);
-    }
-    if (view !== 'projects' && rm) roadmap.push(rm);
-    // Flow owns the deep dependency graph and deliverables. The roadmap uses
-    // project summaries, milestone dates and active task names only.
-    if (view === 'full' && workflow) workflows[pid] = workflow;
-  }
-
-  return {
-    today: snapshotToday || deriveTodayIso(nowMs),
-    fetchedAt: latestSyncedMs > 0 ? new Date(latestSyncedMs).toISOString() : new Date(nowMs).toISOString(),
-    roadmap,
-    projects,
-    workflows,
-    sourceStatus: hasLive ? 'live' : 'dev-fallback',
   };
 }
 
@@ -1170,11 +662,12 @@ export function buildZeroPiiHubSummary(
   );
 
   const stageCounts = new Map<string, number>();
-  for (const st of CANONICAL_PDP_STAGES) {
+  for (const { label: st } of PROJECT_STAGES) {
     stageCounts.set(st, 0);
   }
   for (const p of formalPdpOpen) {
-    stageCounts.set(p.st, (stageCounts.get(p.st) ?? 0) + 1);
+    const stage = normalizeProjectStage(p.st).label;
+    stageCounts.set(stage, (stageCounts.get(stage) ?? 0) + 1);
   }
 
   const stageDistribution = Array.from(stageCounts.entries()).map(([stage, count]) => ({
