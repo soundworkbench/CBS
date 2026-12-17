@@ -202,13 +202,13 @@ describe('2.2.72 production wiring', () => {
     const [domain] = registrations;
     expect(domain).toMatchObject(RD_SHELL_DOMAIN);
     expect(domain).toHaveProperty('settings', [
-      { key: 'access', label: '权限与成员', path: '/rd/access', scope: 'workbench', requiredRoles: ['rd_builder', 'admin'] },
-      { key: 'overview', label: '系统蓝图', path: '/rd/overview', scope: 'workbench', requiredRoles: [...RD_BLUEPRINT_ROLES] },
-      { key: 'mcp', label: 'MCP 接入', path: '/rd/settings/mcp', scope: 'workbench', requiredRoles: [...RD_BLUEPRINT_ROLES] },
-      { key: 'sunset', label: '退场指挥', path: '/rd/sunset', scope: 'workbench', requiredRoles: [...RD_GOVERNANCE_ROLES] },
-      { key: 'escalation', label: '催办规则', path: '/rd/escalation', scope: 'workbench', requiredRoles: [...RD_GOVERNANCE_ROLES] },
+      { key: 'mcp', label: 'MCP 接入', path: '/rd/settings/mcp', scope: 'workbench', section: 'tools', icon: 'key', requiredRoles: [...RD_BLUEPRINT_ROLES] },
+      { key: 'overview', label: '系统蓝图', path: '/rd/overview', scope: 'workbench', section: 'tools', icon: 'map', requiredRoles: [...RD_BLUEPRINT_ROLES] },
+      { key: 'admin', label: '工作台管理', path: '/rd/admin', scope: 'workbench', section: 'admin', icon: 'shield',
+        meta: '4 项', consolidatesSystemKeys: ['audit'], requiredRoles: [...RD_GOVERNANCE_ROLES] },
     ]);
     expect(await domain!.searchAdapter!('权限与成员')).toEqual([]);
+    expect(await domain!.searchAdapter!('工作台管理')).toEqual([]);
     expect(await domain!.searchAdapter!('  dev  ')).toEqual([{ id: 'rd:dev', label: '研发项目', path: '/rd/dev' }]);
     expect(await domain!.searchAdapter!('test@example.com')).toEqual([]);
     const allSearchResults = (await Promise.all(RD_SHELL_DOMAIN.menus.map(({ key }) => domain!.searchAdapter!(key)))).flat();
@@ -264,15 +264,15 @@ describe('2.2.72 production wiring', () => {
       ...RD_SHELL_DOMAIN.menus.map(({ label }) => label),
       ...ACCESS_CONTROL_TABS.map(({ label }) => label),
       ...Object.values(INSIGHTS_SUB_TAB_LABELS), ...Object.values(PLM_TAB_LABELS),
-      ...Object.values(PLM_PARTS_TAB_LABELS), '系统蓝图', '权限与成员', '退场指挥', '催办规则',
+      ...Object.values(PLM_PARTS_TAB_LABELS), '系统蓝图', '工作台管理', '权限成员', '安全审计', '同步退场', '催办规则',
     ];
     for (const label of labels) expect(Array.from(label).length, label).toBeLessThanOrEqual(5);
     for (const suffix of ['', '/', '/waist', '/ptree', '/ttree', '/cbb', '/ptree/detail']) {
       expect(legacyRdTarget('/rd/planning' + suffix)).toBe('/planning');
     }
     expect(legacyRdTarget('/rd/ipd/workbox/')).toBe('/rd/ipd/projects');
-    expect(legacyRdTarget('/rd/insights/sunset')).toBe('/rd/sunset');
-    expect(legacyRdTarget('/rd/insights/escalation')).toBe('/rd/escalation');
+    expect(legacyRdTarget('/rd/insights/sunset')).toBe('/rd/admin?tab=sunset');
+    expect(legacyRdTarget('/rd/insights/escalation')).toBe('/rd/admin?tab=escalation');
     expect(legacyRdTarget('/rd/insights/issues')).toBe('/rd/plan/insights?tab=issues');
     expect(legacyRdTarget('/rd/insights/requirements')).toBe('/rd/plan/insights?tab=requirements');
     expect(legacyRdTarget('/rd/insights/recommendations')).toBe('/rd/plan/insights');
@@ -290,7 +290,7 @@ describe('2.2.72 production wiring', () => {
       ['/rd/insights', 'insights'], ['/rd/ipd/workbox', 'projects'],
       ['/rd/ipd', 'projects'], ['/rd/ipd/requirements', 'requirements'], ['/rd/ipd/risks', 'risks'],
       ['/rd/ipd/schedule', 'schedule'], ['/rd/ipd/reviews', 'reviews'],
-      ['/rd/sunset', 'sunset'], ['/rd/escalation', 'escalation'],
+      ['/rd/sunset', 'admin'], ['/rd/escalation', 'admin'], ['/rd/access', 'admin'], ['/rd/audit', 'admin'], ['/rd/admin', 'admin'],
       ['/rd/gtm', 'biz-growth'], ['/rd/plm', 'plm'], ['/rd/plm/docs', 'plm'], ['/rd/plm/changes', 'plm'],
       ['/rd/overview', 'overview'], ['/rd-workbench', 'biz-overview'], ['/rd-workbench/flow', 'projects'], ['/rd/ipd/flow', 'projects'],
     ]) expect(readInitialRoute(undefined, { pathname, hash: '' }).nav).toBe(nav);

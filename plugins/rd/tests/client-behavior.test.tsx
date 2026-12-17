@@ -643,7 +643,7 @@ describe('1. 4-group sidebar routing, CBB Shelf, Insights, 6 PLM sub-menus & ove
       root.render(<OverviewHarness />);
     });
     expect(container.querySelector('iframe')).toBeNull();
-    expect(container.querySelector('button[data-nav="access"]')).toBeNull();
+    expect(container.querySelector('button[data-nav="access"], button[data-nav="admin"]')).toBeNull();
 
     const overviewBtn = container.querySelector<HTMLButtonElement>('button[data-nav="overview"]')!;
     expect(overviewBtn.textContent?.trim()).toBe('系统蓝图');

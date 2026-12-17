@@ -11,7 +11,6 @@ import {
 } from './AccessControlContext';
 import { useAccessControlAuth } from './accessControlApi';
 import {
-  AC_TOKENS,
   bannerStyle,
   panelRootStyle,
   pillStyle,
@@ -27,6 +26,7 @@ export type AccessControlTabKey = 'members' | 'allowlist' | 'matrix' | 'audit';
 export interface AccessControlPanelProps {
   apiClient?: APIClientLike | null;
   initialTab?: AccessControlTabKey;
+  section?: 'access' | 'audit';
   onToggleMobileNav?: () => void;
   initialProfile?: AccessProfileMeResponse | null;
 }
@@ -41,23 +41,29 @@ export const ACCESS_CONTROL_TABS: ReadonlyArray<{ key: AccessControlTabKey; labe
 const AccessControlPanelInner: React.FC<{
   apiClient?: APIClientLike | null;
   initialTab: AccessControlTabKey;
+  section?: AccessControlPanelProps['section'];
   onToggleMobileNav?: () => void;
-}> = ({ apiClient, initialTab, onToggleMobileNav }) => {
+}> = ({ apiClient, initialTab, section, onToggleMobileNav }) => {
   useAccessControlAuth(apiClient);
   const { loading, userId, primaryRoleLabel, isAdmin, capabilities, error } =
     useWorkbenchCapabilities();
 
   const tabsId = useId();
-  const [activeTab, setActiveTab] = useState<AccessControlTabKey>(initialTab);
+  const [activeTab, setActiveTab] = useState<AccessControlTabKey>(section ? 'members' : initialTab);
   const [auditRefreshSignal, setAuditRefreshSignal] = useState(0);
 
   const handleMutated = () => {
     setAuditRefreshSignal((n) => n + 1);
   };
 
+  if (section === 'audit') {
+    return <AccessAuditLogsView canManageAccess={capabilities.canManageAccess} />;
+  }
+
+  const tabs = section ? ACCESS_CONTROL_TABS.filter(tab => tab.key !== 'audit') : ACCESS_CONTROL_TABS;
   return (
-    <section style={panelRootStyle} data-testid="access-control-panel">
-      <WorkbenchPageHeader title="权限与成员治理台"
+    <section style={section ? undefined : panelRootStyle} className={section ? 'grid gap-4' : undefined} data-testid="access-control-panel">
+      {!section && <WorkbenchPageHeader title="权限与成员治理台"
         description="管理成员角色、试用白名单和权限审计记录。"
         actions={<>
           {onToggleMobileNav && <button type="button" className="ops-icon-btn ops-mobile-toggle"
@@ -69,7 +75,7 @@ const AccessControlPanelInner: React.FC<{
             <span style={pillStyle('warning')}>只读保护态</span>
           )}
         </>}
-      />
+      />}
 
       {error && (
         <div style={bannerStyle('warning')}>
@@ -79,7 +85,7 @@ const AccessControlPanelInner: React.FC<{
 
       <nav aria-label="权限治理子页签" style={{ display: 'flex' }}>
         <TabList aria-label="权限治理视图" style={segmentedBarStyle}>
-          {ACCESS_CONTROL_TABS.map((tab) => {
+          {tabs.map((tab) => {
             const active = activeTab === tab.key;
             return (
               <button
@@ -129,15 +135,15 @@ const AccessControlPanelInner: React.FC<{
 export const AccessControlPanel: React.FC<AccessControlPanelProps> = ({
   apiClient,
   initialTab = 'members',
-  initialProfile, onToggleMobileNav,
+  initialProfile, onToggleMobileNav, section,
 }) => {
   const hasProvider = useHasAccessControlProvider();
   if (hasProvider && !initialProfile) {
-    return <AccessControlPanelInner apiClient={apiClient} initialTab={initialTab} onToggleMobileNav={onToggleMobileNav} />;
+    return <AccessControlPanelInner apiClient={apiClient} initialTab={initialTab} section={section} onToggleMobileNav={onToggleMobileNav} />;
   }
   return (
     <AccessControlProvider apiClient={apiClient} initialProfile={initialProfile ?? null}>
-      <AccessControlPanelInner apiClient={apiClient} initialTab={initialTab} onToggleMobileNav={onToggleMobileNav} />
+      <AccessControlPanelInner apiClient={apiClient} initialTab={initialTab} section={section} onToggleMobileNav={onToggleMobileNav} />
     </AccessControlProvider>
   );
 };

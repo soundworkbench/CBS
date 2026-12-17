@@ -429,6 +429,8 @@ describe('Track 1: Personal MCP Self-Service Server, Keys & Immutable Audit (#85
         label: 'MCP 接入',
         path: '/rd/settings/mcp',
         scope: 'workbench',
+        section: 'tools',
+        icon: 'key',
         requiredRoles: [...RD_BLUEPRINT_ROLES],
       });
       const viewerNav = rdSettingsNavigation({

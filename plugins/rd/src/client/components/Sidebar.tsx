@@ -1,6 +1,6 @@
 import React, { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
-import { BellRing, Boxes, ChevronRight, Compass, Link2, PanelLeftIcon, ShieldAlert, ShieldCheck, type LucideIcon } from 'lucide-react';
+import { Boxes, ChevronRight, Compass, Link2, PanelLeftIcon, ShieldCheck, type LucideIcon } from 'lucide-react';
 import { resolveWorkbenchNavIcon } from '@soundworkbench/workbench-kit';
 import type { GtmSubTab } from '../../shared/gtm';
 import { useWorkbenchCapabilities } from '../access-control/AccessControlContext';
@@ -12,11 +12,9 @@ import { governanceItems, NAV_GROUPS, type NavGroupKey, type NavItem, type NavKe
 export { NAV_GROUPS, type NavKey } from './workbenchNavigation';
 
 const governanceIcons: Record<string, LucideIcon> = {
-  access: ShieldCheck,
+  admin: ShieldCheck,
   overview: Compass,
   mcp: Link2,
-  sunset: ShieldAlert,
-  escalation: BellRing,
 };
 
 export function WorkbenchBrandMark({ className = 'ops-logo-mark' }: { className?: string }) {
@@ -87,12 +85,7 @@ export function LegacyNavigation({
   const activeNavId = activeTabs[activeNav] ?? activeNav;
   const activeGroup = NAV_GROUPS.find((group) => group.items.some((item) => item.id === activeNavId))?.key;
   const [expanded, setExpanded] = useState<ReadonlySet<NavGroupKey>>(
-    () =>
-      new Set(
-        NAV_GROUPS.filter((group) => group.items.length > 0 && (!group.defaultCollapsed || group.key === activeGroup)).map(
-          (group) => group.key,
-        ),
-      ),
+    () => new Set(NAV_GROUPS.map((group) => group.key)),
   );
   const [flyout, setFlyout] = useState<{ group: NavGroupKey; anchor: HTMLButtonElement; style: CSSProperties } | null>(null);
   const navRef = useRef<HTMLElement>(null);

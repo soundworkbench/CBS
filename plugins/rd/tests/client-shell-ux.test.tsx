@@ -106,7 +106,7 @@ describe('研发工作台搜索与导航', () => {
       await act(async () => reactRoot.render(<RdWorkbenchApp initialNav="projects" />));
       expect(mount.querySelector('.ops-sidebar')).not.toBeNull();
       expect(mount.querySelector('header#topBar')).not.toBeNull();
-      await act(async () => mount.querySelector<HTMLButtonElement>('[data-nav-group="eng"]')!.click());
+      expect(mount.querySelectorAll('[data-nav-group][aria-expanded="true"]')).toHaveLength(4);
       const sidebar = document.createElement('aside');
       sidebar.className = 'sw-inset-sidebar';
       sidebar.dataset.collapsed = 'false';
@@ -203,7 +203,7 @@ describe('研发工作台搜索与导航', () => {
       await act(async () => reject(new Error('unavailable')));
       expect(host.slot.querySelectorAll('[data-nav-group]')).toHaveLength(4);
       expect(host.slot.querySelector('[data-nav-id="insights"]')).not.toBeNull();
-      expect(host.slot.querySelector('[data-nav-id="access"]')).toBeNull();
+      expect(host.slot.querySelector('[data-nav-id="admin"]')).toBeNull();
     } finally {
       host.close();
     }
@@ -222,7 +222,7 @@ describe('研发工作台搜索与导航', () => {
         expect(host.slot.querySelector('[data-nav-id="insights"]')).not.toBeNull();
         const expectedAccess = role === 'admin' || role === 'rd_builder';
         const expectedOverview = role !== 'member' && role !== 'insights_viewer';
-        expect(Boolean(host.slot.querySelector('[data-nav-id="access"]'))).toBe(expectedAccess);
+        expect(Boolean(host.slot.querySelector('[data-nav-id="admin"]'))).toBe(expectedAccess);
         expect(Boolean(host.slot.querySelector('[data-nav-id="overview"]'))).toBe(expectedOverview);
         await act(async () => finish(responseFor(role)));
         expect(host.slot.childNodes).toHaveLength(0);
@@ -249,18 +249,18 @@ describe('研发工作台搜索与导航', () => {
       await host.render('7', 'admin');
       await host.render('8', 'rd_member');
       await act(async () => finish(responseFor('admin')));
-      expect(host.slot.querySelector('[data-nav-id="access"]')).toBeNull();
+      expect(host.slot.querySelector('[data-nav-id="admin"]')).toBeNull();
       expect(host.slot.querySelector('[data-nav-id="overview"]')).not.toBeNull();
       for (const id of ['9', '10', '11']) {
         await host.render(id, 'rd_builder');
-        expect(host.slot.querySelector('[data-nav-id="access"]')).not.toBeNull();
+        expect(host.slot.querySelector('[data-nav-id="admin"]')).not.toBeNull();
       }
       await host.render('12', 'admin');
       expect(host.slot.childNodes).toHaveLength(0);
       const replacement = host.slot.cloneNode(false) as HTMLElement;
       host.bootstrap.mockResolvedValueOnce(responseFor('rd_member'));
       await act(async () => host.slot.replaceWith(replacement));
-      expect(replacement.querySelector('[data-nav-id="access"]')).not.toBeNull();
+      expect(replacement.querySelector('[data-nav-id="admin"]')).not.toBeNull();
       expect(host.bootstrap).toHaveBeenCalledTimes(7);
     } finally {
       host.close();
@@ -319,6 +319,8 @@ describe('研发工作台搜索与导航', () => {
     }
     try {
       render('/rd/plm/ecn');
+      expect(openGroups()).toEqual(['biz', 'plan', 'dev', 'eng']);
+      act(() => group('dev').click());
       expect(openGroups()).toEqual(['biz', 'plan', 'eng']);
       expect(host.querySelector('[aria-current="page"]')?.getAttribute('data-nav-id')).toBe('plm:ecn');
       act(() => { group('dev').click(); });
@@ -366,7 +368,7 @@ describe('研发工作台搜索与导航', () => {
     const host = document.body.appendChild(document.createElement('div'));
     const root = createRoot(host);
     try {
-      for (const [path, nav] of [['/rd/ipd/tasks', 'tasks'], ['/rd/access', 'access'], ['/rd/ipd/workbox?old=1#workbox', 'projects'], ['/rd/ipd/flow', 'projects'], ['/rd-workbench/flow', 'projects']]) {
+      for (const [path, nav] of [['/rd/ipd/tasks', 'tasks'], ['/rd/access', 'admin'], ['/rd/ipd/workbox?old=1#workbox', 'projects'], ['/rd/ipd/flow', 'projects'], ['/rd-workbench/flow', 'projects']]) {
         window.history.replaceState(null, '', path);
         await act(async () => root.render(<RdWorkbenchApp />));
         expect(host.querySelector('.cs-app')?.getAttribute('data-nav-view')).toBe(nav);
@@ -376,7 +378,7 @@ describe('研发工作台搜索与导航', () => {
           expect(host.querySelector('[data-workbox-mount]')).toBeNull();
           expect(host.querySelector('[aria-current="page"]')?.getAttribute('data-nav-id')).toBe('projects');
         }
-        if (nav === 'access') expect(host.querySelector('[data-testid="access-control-panel"]')).toBeNull();
+        if (nav === 'admin') expect(host.querySelector('[data-testid="access-control-panel"]')).toBeNull();
       }
     } finally {
       act(() => root.unmount());
@@ -390,8 +392,8 @@ describe('研发工作台搜索与导航', () => {
     const root = createRoot(host);
     try {
       await act(async () => root.render(<RdWorkbenchApp initialNav="access" />));
-      expect(host.querySelector('[data-nav-id="access"], [data-testid="access-control-panel"]')).toBeNull();
-      expect(host.querySelector('main [role="status"]')?.textContent).toBe('仅权限管理员可访问。');
+      expect(host.querySelector('[data-nav-id="admin"], [data-testid="access-control-panel"]')).toBeNull();
+      expect(host.querySelector('main [role="alert"]')?.textContent).toContain('无权限访问');
       expect(host.querySelector('[data-nav-id="overview"]')).not.toBeNull();
     } finally {
       act(() => root.unmount());
@@ -417,8 +419,8 @@ describe('研发工作台搜索与导航', () => {
     }
     for (const [canManageAccess, canViewBlueprint, expectedKeys] of [
       [false, false, []],
-      [false, true, ['overview', 'mcp']],
-      [true, true, ['access', 'overview', 'mcp', 'sunset', 'escalation']],
+      [false, true, ['mcp', 'overview']],
+      [true, true, ['mcp', 'overview', 'admin']],
     ] as const) {
       const { menus, settings } = rdSettingsNavigation({ canManageAccess, canViewBlueprint });
       expect(menus.map(({ key }) => key)).toEqual(['biz', 'plan', 'dev', 'eng']);
@@ -441,15 +443,13 @@ describe('研发工作台搜索与导航', () => {
     }
     // Backward compatibility when canViewBlueprint is omitted
     expect(rdSettingsNavigation({ canManageAccess: false }).settings.map(({ key, label }) => [key, label])).toEqual([
-      ['overview', '系统蓝图'],
       ['mcp', 'MCP 接入'],
+      ['overview', '系统蓝图'],
     ]);
     expect(rdSettingsNavigation({ canManageAccess: true }).settings.map(({ key, label }) => [key, label])).toEqual([
-      ['access', '权限与成员'],
-      ['overview', '系统蓝图'],
       ['mcp', 'MCP 接入'],
-      ['sunset', '退场指挥'],
-      ['escalation', '催办规则'],
+      ['overview', '系统蓝图'],
+      ['admin', '工作台管理'],
     ]);
   });
 
@@ -465,9 +465,12 @@ describe('研发工作台搜索与导航', () => {
     ));
     try {
       await render('admin');
-      const access = host.querySelector<HTMLButtonElement>('[data-nav-id="access"]')!;
+      const access = host.querySelector<HTMLButtonElement>('[data-nav-id="admin"]')!;
       act(() => access.click());
-      expect(select).toHaveBeenCalledWith('access');
+      expect(select).toHaveBeenCalledWith('admin');
+      expect(host.querySelectorAll('[data-nav-group][aria-expanded="true"]')).toHaveLength(4);
+      act(() => host.querySelector<HTMLButtonElement>('[data-nav-group="eng"]')!.click());
+      expect(host.querySelectorAll('[data-nav-group][aria-expanded="true"]')).toHaveLength(3);
       act(() => host.querySelector<HTMLButtonElement>('[data-nav-group="eng"]')!.click());
       for (const role of ['pmo', 'rd_member', 'rd_viewer', 'rd_builder', 'member', 'insights_viewer']) {
         await render(role);
@@ -475,13 +478,9 @@ describe('研发工作台搜索与导航', () => {
         const canViewBlueprint = role !== 'member' && role !== 'insights_viewer';
         const links = governanceItems({ canManageAccess, canViewBlueprint, roles: [role] });
         expect(links.map(({ path }) => path)).toEqual(
-          canManageAccess
-            ? ['/rd/access', '/rd/overview', '/rd/settings/mcp', '/rd/sunset', '/rd/escalation']
-            : role === 'pmo'
-              ? ['/rd/overview', '/rd/settings/mcp', '/rd/sunset', '/rd/escalation']
-              : canViewBlueprint
-                ? ['/rd/overview', '/rd/settings/mcp']
-                : [],
+          canManageAccess || role === 'pmo'
+            ? ['/rd/settings/mcp', '/rd/overview', '/rd/admin']
+            : canViewBlueprint ? ['/rd/settings/mcp', '/rd/overview'] : [],
         );
         expect([...host.querySelectorAll<HTMLElement>('.ops-sidebar-foot [data-nav-id]')].map((btn) => btn.dataset.navId))
           .toEqual(links.map(({ path }) => readInitialRoute(undefined, { pathname: path, hash: '' }).nav));
