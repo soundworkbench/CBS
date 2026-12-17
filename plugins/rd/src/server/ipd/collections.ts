@@ -99,8 +99,8 @@ export const RD_PROJECTS_ADDITIVE_FIELDS: CollectionFieldOptions[] = [
 ];
 
 export const RD_WORKFLOW_NODES_ADDITIVE_FIELDS: CollectionFieldOptions[] = [
-  ...echoFields(),
-  { type: 'jsonb', name: 'local_edited_fields', allowNull: false, defaultValue: [],
+  ...echoFields({ allowNull: true }),
+  { type: 'jsonb', name: 'local_edited_fields', allowNull: true, defaultValue: [],
     interface: 'json', uiSchema: { title: '节点本地编辑字段', type: 'array', readOnly: true } },
   { type: 'text', name: 'note', allowNull: true,
     interface: 'textarea', uiSchema: { title: '进展备注', type: 'string', readOnly: true } },
@@ -923,7 +923,7 @@ export const IPD_ADDITIVE_MIGRATION_SQL: readonly string[] = [
   `ALTER TABLE IF EXISTS rd_projects ADD COLUMN IF NOT EXISTS local_edited_at TIMESTAMPTZ`,
   `ALTER TABLE IF EXISTS rd_projects ADD COLUMN IF NOT EXISTS local_edited_by VARCHAR(128)`,
   `DO $$ BEGIN IF to_regclass('rd_projects') IS NOT NULL THEN CREATE INDEX IF NOT EXISTS idx_rd_projects_source ON rd_projects (source); END IF; END $$`,
-  `ALTER TABLE IF EXISTS rd_workflow_nodes ADD COLUMN IF NOT EXISTS local_edited_fields JSONB NOT NULL DEFAULT '[]'::jsonb,
+  `ALTER TABLE IF EXISTS rd_workflow_nodes ADD COLUMN IF NOT EXISTS local_edited_fields JSONB DEFAULT '[]'::jsonb,
      ADD COLUMN IF NOT EXISTS note TEXT, ADD COLUMN IF NOT EXISTS sync_order INTEGER`,
   `ALTER TABLE IF EXISTS rd_workflow_nodes ADD COLUMN IF NOT EXISTS source VARCHAR(32) NOT NULL DEFAULT 'meegle'`,
   `ALTER TABLE IF EXISTS rd_workflow_nodes ADD COLUMN IF NOT EXISTS lock_version INTEGER NOT NULL DEFAULT 1`,

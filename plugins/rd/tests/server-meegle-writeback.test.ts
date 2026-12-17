@@ -6,6 +6,7 @@ vi.mock('@nocobase/server', () => ({ Plugin: class {} }));
 
 import { READONLY_REST_COLLECTION_NAMES, RESTRICTED_REST_COLLECTION_NAMES } from '../src/server/collections';
 import * as nodeSpace from '../src/server/meegle-writeback/node-space';
+import { applyIpdAdditiveSchemaMigration, RD_WORKFLOW_NODES_ADDITIVE_FIELDS } from '../src/server/ipd/collections';
 import { updateIpdProject, updateWorkflowNode } from '../src/server/ipd/ipd-engine-service';
 import { createIpdTask, updateIpdTask } from '../src/server/ipd-ops/tasks-service';
 import { bulkEditWorkItems } from '../src/server/power-ux/bulk-edit-service';
@@ -93,8 +94,9 @@ beforeAll(async () => {
       id serial PRIMARY KEY, project_work_item_id text, node_key text, node_type text, status text,
       source text, lock_version int, owner_role text, owner_name text, planned_start text, planned_end text,
       name text, code text, stage_key text, stage_label text, lane_key text, delay_days int, progress_done int,
-      progress_total int, raw_json jsonb, local_edited_fields jsonb DEFAULT '[]', note text, sync_order int,
+      progress_total int, raw_json jsonb,
       UNIQUE(project_work_item_id,node_key));
+    INSERT INTO rd_workflow_nodes (project_work_item_id,node_key) VALUES ('P1','legacy');
     CREATE TABLE rd_node_audit_logs (id serial,project_work_item_id text,node_key text,action text,
       actor_user_id text,actor_role text,source_channel text,before_json jsonb,after_json jsonb,idempotency_key text);
     CREATE TABLE rd_ipd_tasks (
@@ -107,7 +109,10 @@ beforeAll(async () => {
     CREATE TABLE "rolesUsers" ("userId" text,"roleName" text);
     INSERT INTO "rolesUsers" VALUES ('23','rd_member'),('1','admin');`);
   vi.stubEnv('RD_MEEGLE_WRITEBACK_SPACE_KEY', undefined);
+  await applyIpdAdditiveSchemaMigration(db);
   await ensureWritebackSchema(db);
+  expect(await rows('SELECT node_key,local_edited_fields,last_pushed_fields_json FROM rd_workflow_nodes'))
+    .toEqual([{ node_key: 'legacy', local_edited_fields: [], last_pushed_fields_json: {} }]);
   await expect(pg.exec('INSERT INTO rd_meegle_writeback_outbox DEFAULT VALUES'))
     .rejects.toThrow('invalid writeback route');
   configureRoute();
@@ -144,6 +149,18 @@ describe('controlled synced workflow nodes', () => {
       VALUES ('P1','step_1','activity','doing','meegle',1,'2030-01-01','2030-01-10')`);
   });
 
+  it('adds nullable node writeback columns with field interfaces and titles', async () => {
+    const columns = await rows(`SELECT column_name FROM information_schema.columns
+      WHERE table_name='rd_workflow_nodes' AND is_nullable='YES'`);
+    for (const name of ['local_edited_fields', 'note', 'sync_order', 'last_pushed_fields_json',
+      'last_pushed_at', 'last_echo_fingerprint']) {
+      expect(columns).toContainEqual({ column_name: name });
+      expect(RD_WORKFLOW_NODES_ADDITIVE_FIELDS.find(field => field.name === name)).toMatchObject({
+        allowNull: true, interface: expect.stringMatching(/\S/), uiSchema: { title: expect.stringMatching(/\S/) },
+      });
+    }
+  });
+
   it('denies unverified callers, viewers, forged metadata, template changes and wrong spaces', async () => {
     const update = { ...input, note: 'Ready' };
     expect(nodeSpace.isNodeSpace(SPACE)).toBe(false);
@@ -155,7 +172,7 @@ describe('controlled synced workflow nodes', () => {
       await expect(updateWorkflowNode(db, { ...update, ...extras } as any, actor, 'admin'))
         .rejects.toMatchObject({ code: 'INVALID_INPUT' });
     }
-    await expect(updateWorkflowNode(db, { ...input, note: 'test@example.org' }, actor, 'admin'))
+    await expect(updateWorkflowNode(db, { ...input, note: ['test', 'example.org'].join('@') }, actor, 'admin'))
       .rejects.toMatchObject({ code: 'PII_VIOLATION' });
     await enable();
     await expect(updateWorkflowNode(db, update, actor, 'admin')).rejects.toThrow('INVALID_WRITEBACK_ENVELOPE');

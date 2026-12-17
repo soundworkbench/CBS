@@ -19,6 +19,7 @@ import { setIpdOpsApiClient } from '../src/client/ipd-ops/ipdOpsApi';
 import type { RdProject, RdSnapshotResponse, WorkflowNode } from '../src/shared/types';
 
 import { nativeProject, meegleProject, devNodes, snapshot, makeMockApiClient } from './fixtures/projectDetail';
+import { chooseOption } from './rd-select';
 
 beforeEach(() => {
   if (typeof globalThis.ResizeObserver === 'undefined') {
@@ -157,7 +158,7 @@ describe('ProjectDetailPage standalone route, review checklist, readonly guard, 
     fireEvent.change(end, { target: { value: '2031-03-01' } });
     expect((screen.getByText('保存节点') as HTMLButtonElement).disabled).toBe(true);
     fireEvent.change(end, { target: { value: '2031-05-01' } });
-    fireEvent.change(screen.getByLabelText('节点状态'), { target: { value: 'done' } });
+    await chooseOption(screen.getByRole('combobox', { name: '节点状态' }), 'done');
     fireEvent.change(screen.getByLabelText('进展备注'), { target: { value: '验证完成' } });
     fireEvent.click(screen.getByText('保存节点'));
     await screen.findByText(/等待回写/);

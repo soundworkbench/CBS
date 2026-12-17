@@ -691,7 +691,7 @@
   gap: 6px;
   min-width: 0;
 }
-.cry-rd-root .rd-pd-sync-editor :is(input, select, textarea) {
+.cry-rd-root .rd-pd-sync-editor :is(input, textarea) {
   width: 100%;
   min-width: 0;
   box-sizing: border-box;

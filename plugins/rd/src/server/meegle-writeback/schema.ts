@@ -5,9 +5,9 @@ import { localFields, writebackRoute } from './contract';
 export const WRITEBACK_TABLES = [
   'rd_meegle_writeback_config', 'rd_meegle_writeback_outbox', 'rd_meegle_writeback_audit',
 ] as const;
-export function echoFields(): CollectionFieldOptions[] {
+export function echoFields({ allowNull = false } = {}): CollectionFieldOptions[] {
   return [
-    { name: 'last_pushed_fields_json', type: 'jsonb', defaultValue: {}, allowNull: false,
+    { name: 'last_pushed_fields_json', type: 'jsonb', defaultValue: {}, allowNull,
       interface: 'json', uiSchema: { title: '待回读字段', type: 'object', readOnly: true } },
     { name: 'last_pushed_at', type: 'date', allowNull: true,
       interface: 'datetime', uiSchema: { title: '最近回写时间', type: 'string', readOnly: true } },
@@ -107,7 +107,7 @@ export const WRITEBACK_DDL = [
       FOR EACH ROW EXECUTE FUNCTION rd_wb_immutable();
   END IF; END $$`,
   ...['rd_projects', 'rd_ipd_tasks', 'rd_workflow_nodes'].map(table => `ALTER TABLE IF EXISTS ${table}
-    ADD COLUMN IF NOT EXISTS last_pushed_fields_json jsonb NOT NULL DEFAULT '{}'::jsonb,
+    ADD COLUMN IF NOT EXISTS last_pushed_fields_json jsonb ${table === 'rd_workflow_nodes' ? '' : 'NOT NULL '}DEFAULT '{}'::jsonb,
     ADD COLUMN IF NOT EXISTS last_pushed_at timestamptz,
     ADD COLUMN IF NOT EXISTS last_echo_fingerprint varchar(128)`),
 ];

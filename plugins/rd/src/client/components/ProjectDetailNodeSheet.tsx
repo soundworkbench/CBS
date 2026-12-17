@@ -17,6 +17,7 @@ import {
 } from '../ipd/index';
 import { errorText } from '../api/feedback';
 import { deferPanel } from '../deferPanel';
+import { RdSelect } from '../ui/RdSelect';
 
 const EntityCommentThread = deferPanel(() =>
   import('../collab-ops/index').then((m) => m.EntityCommentThread),
@@ -82,13 +83,14 @@ function SyncedNodeEditor({ detail, onUpdated, onToast }: {
       <label>计划开始<input type="date" value={start} onChange={e => setStart(e.target.value)} /></label>
       <label>计划结束<input type="date" value={end} onChange={e => setEnd(e.target.value)} /></label>
       <label>节点状态
-        <select value={status} onChange={e => setStatus(e.target.value as IpdNodeStatus)}
-          disabled={detail.nodeType === 'gate' && detail.status === 'done'}>
-          {detail.status === 'not_started' && <option value="not_started">未开始</option>}
-          <option value="in_progress">进行中</option>
-          {(detail.nodeType !== 'gate' || detail.status === 'done') &&
-            <option value="done" disabled={detail.status === 'not_started'}>已完成</option>}
-        </select>
+        <RdSelect aria-label="节点状态" value={status} onValueChange={value => setStatus(value as IpdNodeStatus)}
+          disabled={saving || (detail.nodeType === 'gate' && detail.status === 'done')}
+          options={[
+            ...(detail.status === 'not_started' ? [{ value: 'not_started', label: '未开始' }] : []),
+            { value: 'in_progress', label: '进行中' },
+            ...(detail.nodeType !== 'gate' || detail.status === 'done'
+              ? [{ value: 'done', label: '已完成', disabled: detail.status === 'not_started' }] : []),
+          ]} />
       </label>
       <label>进展备注<textarea rows={3} maxLength={500} value={note}
         placeholder="记录业务进展，请勿填写个人信息" onChange={e => setNote(e.target.value)} /></label>
