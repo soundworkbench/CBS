@@ -14,16 +14,20 @@ import { Check, ChevronLeft, ChevronRight, Lock, X } from 'lucide-react';
 import {
   computeRecommendedNodeKeys,
   DEFAULT_IPD_TEMPLATES,
-  IPD_LPDT_ROLES,
   IPD_PRODUCT_LINES,
+  IPD_PROJECT_CATEGORIES,
+  IPD_PROJECT_LEVELS,
   isNodeLockedForGrade,
   type CreateNativeProjectInput,
   type CreateNativeProjectResult,
+  type IpdProjectCategory,
   type IpdProjectGrade,
+  type IpdProjectLevel,
   type IpdTemplate,
   type IpdTemplateCategory,
 } from './ipdClientTypes.js';
 import { createIpdProject, fetchIpdTemplates } from './ipdEngineApi.js';
+import { ProjectManagerCombobox } from './ProjectManagerCombobox.js';
 import { useNocoBaseIpdAuth } from './useNocoBaseIpdAuth.js';
 import {
   alertRowStyle,
@@ -57,6 +61,7 @@ export interface CreateProjectWizardProps {
   apiClient?: APIClientLike | null;
   templates?: IpdTemplate[];
   planningProducts?: PlanningProductOption[];
+  fallbackMembers?: readonly string[];
   defaultName?: string;
   onClose: () => void;
   onSubmit?: (input: CreateNativeProjectInput) => Promise<CreateNativeProjectResult>;
@@ -71,12 +76,8 @@ const GRADE_OPTIONS: ReadonlyArray<{ key: IpdProjectGrade; title: string; sub: s
   { key: 'A', title: 'A 级 · 迭代升级', sub: '标准研发节点，按需裁剪专项' },
   { key: 'B', title: 'B 级 · 衍生改型', sub: '轻量敏捷节点，保留必选评审' },
 ];
-
-const STEP_LABELS = [
-  { step: 1, title: '基础信息' },
-  { step: 2, title: '流程模板与节点裁剪' },
-  { step: 3, title: '目标里程碑排期' },
-] as const;
+const STEP_LABELS = [{ step: 1, title: '基础信息' }, { step: 2, title: '流程模板与节点裁剪' }, { step: 3, title: '目标里程碑排期' }] as const;
+const EMPTY_PLANNING_PRODUCTS: PlanningProductOption[] = [];
 
 function addDaysIso(base: Date, days: number): string {
   const next = new Date(base.getTime() + days * 86_400_000);
@@ -84,34 +85,29 @@ function addDaysIso(base: Date, days: number): string {
   return `${next.getFullYear()}-${pad(next.getMonth() + 1)}-${pad(next.getDate())}`;
 }
 
-function buildDefaultMilestones(
-  category: IpdTemplateCategory,
-  now = new Date(),
-): Array<{ key: string; label: string; date: string }> {
-  if (category === 'TDP') {
-    return [
-      { key: 'Charter', label: '立项评审 Charter', date: addDaysIso(now, 14) },
-      { key: 'TR2', label: '总体方案 TR2', date: addDaysIso(now, 45) },
-      { key: 'PDCP', label: '研发决策 PDCP', date: addDaysIso(now, 75) },
-      { key: 'TR5', label: '技术货架固化 TR5', date: addDaysIso(now, 120) },
-    ];
-  }
-  return [
-    { key: 'CDCP', label: '需求评审 CDCP', date: addDaysIso(now, 21) },
-    { key: 'PDCP', label: '研发决策 PDCP', date: addDaysIso(now, 50) },
-    { key: 'TR4', label: 'EVT 原型评审 TR4', date: addDaysIso(now, 95) },
-    { key: 'TR5', label: 'DVT 交付评审 TR5', date: addDaysIso(now, 130) },
-    { key: 'GA', label: '量产发布 GA', date: addDaysIso(now, 165) },
-  ];
+function buildDefaultMilestones(category: IpdTemplateCategory, now = new Date()): Array<{ key: string; label: string; date: string }> {
+  return category === 'TDP'
+    ? [
+        { key: 'Charter', label: '立项评审 Charter', date: addDaysIso(now, 14) },
+        { key: 'TR2', label: '总体方案 TR2', date: addDaysIso(now, 45) },
+        { key: 'PDCP', label: '研发决策 PDCP', date: addDaysIso(now, 75) },
+        { key: 'TR5', label: '技术货架固化 TR5', date: addDaysIso(now, 120) },
+      ]
+    : [
+        { key: 'CDCP', label: '需求评审 CDCP', date: addDaysIso(now, 21) },
+        { key: 'PDCP', label: '研发决策 PDCP', date: addDaysIso(now, 50) },
+        { key: 'TR4', label: 'EVT 原型评审 TR4', date: addDaysIso(now, 95) },
+        { key: 'TR5', label: 'DVT 交付评审 TR5', date: addDaysIso(now, 130) },
+        { key: 'GA', label: '量产发布 GA', date: addDaysIso(now, 165) },
+      ];
 }
-
-const EMPTY_PLANNING_PRODUCTS: PlanningProductOption[] = [];
 
 export function CreateProjectWizard({
   open,
   apiClient,
   templates: providedTemplates,
   planningProducts = EMPTY_PLANNING_PRODUCTS,
+  fallbackMembers,
   defaultName = '',
   onClose,
   onSubmit,
@@ -127,7 +123,9 @@ export function CreateProjectWizard({
   const [name, setName] = useState(defaultName);
   const [lineName, setLineName] = useState<string>(IPD_PRODUCT_LINES[0]);
   const [planningProductCode, setPlanningProductCode] = useState<string>('');
-  const [lpdtRoleCode, setLpdtRoleCode] = useState<string>(IPD_LPDT_ROLES[0].code);
+  const [lpdtRoleCode, setLpdtRoleCode] = useState<string>('');
+  const [projectTier, setProjectTier] = useState<IpdProjectLevel>('部门级');
+  const [projectCategory, setProjectCategory] = useState<IpdProjectCategory>('进行中');
   const [grade, setGrade] = useState<IpdProjectGrade>('S');
   const [templateKey, setTemplateKey] = useState<string>(initialTemplate.templateKey);
   const [enabledNodeKeys, setEnabledNodeKeys] = useState<string[]>(() =>
@@ -165,7 +163,9 @@ export function CreateProjectWizard({
     setName(defaultName);
     setLineName(IPD_PRODUCT_LINES[0]);
     setPlanningProductCode('');
-    setLpdtRoleCode(IPD_LPDT_ROLES[0].code);
+    setLpdtRoleCode('');
+    setProjectTier('部门级');
+    setProjectCategory('进行中');
     setGrade('S');
     setTemplateKey(baseTpl.templateKey);
     setEnabledNodeKeys(computeRecommendedNodeKeys(baseTpl, 'S'));
@@ -287,7 +287,9 @@ export function CreateProjectWizard({
       grade,
       templateKey: activeTemplate.templateKey,
       planningProductCode: planningProductCode || null,
-      lpdtRoleCode: lpdtRoleCode || null,
+      lpdtRoleCode: lpdtRoleCode.trim() || null,
+      isKeyProject: projectTier === '公司级',
+      projectCategory,
       plannedReleaseDate,
       ...(tailoredOutNodeKeys.length > 0 ? { tailoredOutNodeKeys } : {}),
     };
@@ -304,7 +306,7 @@ export function CreateProjectWizard({
     }
   }, [
     step, validateStep, enabledNodeKeys, activeTemplate, grade, milestones,
-    name, lineName, planningProductCode, lpdtRoleCode, onSubmit, onCreated, onClose,
+    name, lineName, planningProductCode, lpdtRoleCode, projectTier, projectCategory, onSubmit, onCreated, onClose,
   ]);
 
   if (!open) return null;
@@ -333,16 +335,8 @@ export function CreateProjectWizard({
         style={modalDialogStyle}
       >
         <div style={{ ...panelHeaderStyle, alignItems: 'center', padding: '14px 20px' }}>
-          <h2 id="ipd-wizard-title" style={{ margin: 0, fontSize: '15px', fontWeight: 600 }}>
-            新建原生 IPD 项目
-          </h2>
-          <button
-            type="button"
-            aria-label="关闭向导"
-            disabled={isSubmitting}
-            onClick={dismissOverlayFromButton}
-            style={iconCloseButtonStyle}
-          >
+          <h2 id="ipd-wizard-title" style={{ margin: 0, fontSize: '15px', fontWeight: 600 }}>新建原生 IPD 项目</h2>
+          <button type="button" aria-label="关闭向导" disabled={isSubmitting} onClick={dismissOverlayFromButton} style={iconCloseButtonStyle}>
             <X size={16} />
           </button>
         </div>
@@ -353,11 +347,8 @@ export function CreateProjectWizard({
             const isDone = step > item.step;
             return (
               <React.Fragment key={item.step}>
-                <div
-                  data-testid={`wizard-step-indicator-${item.step}`}
-                  data-active={isActive ? 'true' : 'false'}
-                  style={{ display: 'inline-flex', alignItems: 'center', gap: '7px', fontSize: '12.5px', fontWeight: isActive ? 600 : 500, color: isActive ? IPD_TOKENS.brand : isDone ? IPD_TOKENS.okText : IPD_TOKENS.textMuted }}
-                >
+                <div data-testid={`wizard-step-indicator-${item.step}`} data-active={isActive ? 'true' : 'false'}
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: '7px', fontSize: '12.5px', fontWeight: isActive ? 600 : 500, color: isActive ? IPD_TOKENS.brand : isDone ? IPD_TOKENS.okText : IPD_TOKENS.textMuted }}>
                   <span style={{ width: '20px', height: '20px', borderRadius: '50%', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: '11px', fontWeight: 600, border: `1px solid ${isActive ? IPD_TOKENS.brand : isDone ? IPD_TOKENS.okDot : IPD_TOKENS.borderStrong}`, backgroundColor: isActive ? IPD_TOKENS.brand : 'var(--card)', color: isActive ? 'var(--primary-foreground)' : isDone ? IPD_TOKENS.okText : IPD_TOKENS.textMuted }}>
                     {isDone ? <Check size={11} /> : item.step}
                   </span>
@@ -382,61 +373,51 @@ export function CreateProjectWizard({
               <div style={twoColGridStyle}>
                 <label style={{ ...fieldGroupStyle, gridColumn: 'span 2' }}>
                   <span style={fieldLabelStyle}>项目名称 *</span>
-                  <input
-                    data-testid="wizard-input-name"
-                    type="text"
-                    value={name}
-                    placeholder="例如：GRID8811 便携防护监视器"
-                    onChange={(e) => {
-                      setName(e.target.value);
-                      if (validationError) setValidationError(null);
-                    }}
-                    style={fieldControlStyle}
-                  />
+                  <input data-testid="wizard-input-name" type="text" value={name} placeholder="例如：GRID8811 便携防护监视器"
+                    onChange={(e) => { setName(e.target.value); if (validationError) setValidationError(null); }} style={fieldControlStyle} />
                 </label>
 
                 <label style={fieldGroupStyle}>
-                  <span style={fieldLabelStyle}>所属产品线</span>
-                  <RdSelect data-testid="wizard-select-line" value={lineName} onValueChange={(nextValue) => setLineName(nextValue)} style={fieldControlStyle}
-                    options={IPD_PRODUCT_LINES.map((line) => ({ value: line, label: line }))}
-                  />
+                  <span style={fieldLabelStyle}>产品线</span>
+                  <RdSelect aria-label="产品线" data-testid="wizard-select-line" value={lineName} onValueChange={setLineName} style={fieldControlStyle}
+                    options={IPD_PRODUCT_LINES.map((line) => ({ value: line, label: line }))} />
                 </label>
 
                 <label style={fieldGroupStyle}>
                   <span style={fieldLabelStyle}>关联规划中心产品（可选）</span>
-                  <RdSelect data-testid="wizard-select-planning-product" value={planningProductCode} onValueChange={(nextValue) => setPlanningProductCode(nextValue)} style={fieldControlStyle}
-                    options={[
-                      { value: '', label: '不关联' },
-                      ...planningProducts.map((opt) => ({ value: opt.code, label: opt.label })),
-                    ]}
-                  />
+                  <RdSelect data-testid="wizard-select-planning-product" value={planningProductCode} onValueChange={setPlanningProductCode} style={fieldControlStyle}
+                    options={[{ value: '', label: '不关联' }, ...planningProducts.map((opt) => ({ value: opt.code, label: opt.label }))]} />
                 </label>
 
-                <label style={{ ...fieldGroupStyle, gridColumn: 'span 2' }}>
-                  <span style={fieldLabelStyle}>PDT 责任角色</span>
-                  <RdSelect data-testid="wizard-select-lpdt" value={lpdtRoleCode} onValueChange={(nextValue) => setLpdtRoleCode(nextValue)} style={fieldControlStyle}
-                    options={IPD_LPDT_ROLES.map((role) => ({ value: role.code, label: role.label }))}
-                  />
+                <div style={{ ...fieldGroupStyle, gridColumn: 'span 2' }}>
+                  <span style={fieldLabelStyle}>项目经理</span>
+                  <ProjectManagerCombobox aria-label="项目经理" data-testid="wizard-select-lpdt" value={lpdtRoleCode} onChange={setLpdtRoleCode} fallbackMembers={fallbackMembers} />
+                </div>
+
+                <label style={fieldGroupStyle}>
+                  <span style={fieldLabelStyle}>项目等级</span>
+                  <RdSelect aria-label="项目等级" data-testid="wizard-select-level" value={projectTier}
+                    onValueChange={(nextValue) => setProjectTier(nextValue as IpdProjectLevel)} style={fieldControlStyle}
+                    options={IPD_PROJECT_LEVELS.map((lv) => ({ value: lv, label: lv }))} />
+                </label>
+
+                <label style={fieldGroupStyle}>
+                  <span style={fieldLabelStyle}>项目类别</span>
+                  <RdSelect aria-label="项目类别" data-testid="wizard-select-category" value={projectCategory}
+                    onValueChange={(nextValue) => setProjectCategory(nextValue as IpdProjectCategory)} style={fieldControlStyle}
+                    options={IPD_PROJECT_CATEGORIES.map((cat) => ({ value: cat, label: cat }))} />
                 </label>
               </div>
 
               <div style={fieldGroupStyle}>
-                <span style={fieldLabelStyle}>项目等级（自动推荐节点裁剪基线）</span>
+                <span style={fieldLabelStyle}>流程裁剪等级（自动推荐节点裁剪基线）</span>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '10px' }}>
                   {GRADE_OPTIONS.map((opt) => {
                     const selected = grade === opt.key;
                     return (
-                      <button
-                        key={opt.key}
-                        type="button"
-                        data-testid={`wizard-grade-${opt.key}`}
-                        aria-pressed={selected}
-                        onClick={() => handleSelectGrade(opt.key)}
-                        style={selectableCardStyle(selected)}
-                      >
-                        <div style={{ fontSize: '13px', fontWeight: 600, color: selected ? IPD_TOKENS.brand : IPD_TOKENS.textPrimary, marginBottom: '2px' }}>
-                          {opt.title}
-                        </div>
+                      <button key={opt.key} type="button" data-testid={`wizard-grade-${opt.key}`} aria-pressed={selected}
+                        onClick={() => handleSelectGrade(opt.key)} style={selectableCardStyle(selected)}>
+                        <div style={{ fontSize: '13px', fontWeight: 600, color: selected ? IPD_TOKENS.brand : IPD_TOKENS.textPrimary, marginBottom: '2px' }}>{opt.title}</div>
                         <div style={{ fontSize: '11.5px', color: IPD_TOKENS.textMuted }}>{opt.sub}</div>
                       </button>
                     );
@@ -533,7 +514,8 @@ export function CreateProjectWizard({
                   <div>
                     项目名称：<strong style={{ color: IPD_TOKENS.textPrimary }}>{name.trim()}</strong>（{grade} 级 · {activeTemplate.name} · {enabledNodeKeys.length} 节点）
                   </div>
-                  <div>关联规划产品：{selectedProductLabel} · 产线：{lineName}</div>
+                  <div>关联规划产品：{selectedProductLabel} · 产线：{lineName} · 项目等级：{projectTier} · 项目类别：{projectCategory}</div>
+                  <div>项目经理：{lpdtRoleCode.trim() || '待分配'}</div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: '4px' }}>
                     <span style={mutedPillStyle}><span style={statusDotStyle(IPD_TOKENS.okDot)} />原生运行</span>
                     <span>自动启用同库 PLM 准出核验与飞书交互卡片协同</span>

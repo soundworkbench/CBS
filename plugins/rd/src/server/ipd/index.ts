@@ -1,4 +1,5 @@
 export * from './collections';
+export * from './employee-directory-service';
 export * from './feishu-card-service';
 export * from './ipd-engine-service';
 export * from './ipd-error';

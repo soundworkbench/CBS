@@ -37,6 +37,7 @@ import {
   IPD_STANDARD_PDP_NODES,
   IPD_STANDARD_PHASES,
   IpdServiceError,
+  listIpdEmployeeDirectory,
   mapAuditRow,
   mapCommentRow,
   mapCriterionRow,
@@ -67,6 +68,7 @@ import { isPostgresDb } from './sap-plm-service';
 
 export const IPD_LOGGED_IN_ACTION_NAMES = [
   'ipdTemplates',
+  'ipdEmployeeDirectory',
   'ipdProjectCreate',
   'ipdProjectUpdate',
   'ipdProjectSchedule',
@@ -452,6 +454,18 @@ export function createIpdEngineActions(
           templates,
           defaultTemplateKey: templates[0]?.templateKey ?? DEFAULT_IPD_TEMPLATE_KEY,
         });
+      } catch (err) {
+        handleActionError(ctx, err);
+      }
+      await next();
+    },
+
+    ipdEmployeeDirectory: async (ctx, next) => {
+      try {
+        const search = getQueryString(ctx, 'q') ?? getQueryString(ctx, 'search');
+        const limitRaw = getQueryString(ctx, 'limit');
+        const limit = limitRaw ? Number(limitRaw) : undefined;
+        sendJson(ctx, await listIpdEmployeeDirectory(db, { search, limit }));
       } catch (err) {
         handleActionError(ctx, err);
       }

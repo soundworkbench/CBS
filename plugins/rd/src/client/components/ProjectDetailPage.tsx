@@ -2,12 +2,13 @@ import React, { useLayoutEffect, useMemo } from 'react';
 import projectHeaderCss from '../styles/project-header.css?raw';
 import projectPanelCss from '../styles/project-detail.css?raw';
 import type { RdSnapshotResponse } from '../../shared/types';
-import { AtSign, Calendar, Check, ChevronLeft, Layers, Pencil, Plus, RefreshCw, ShieldCheck } from 'lucide-react';
+import { AtSign, Calendar, Check, ChevronLeft, Layers, Pencil, Plus, RefreshCw, ShieldCheck, Star } from 'lucide-react';
 import { invalidateSwr, pages } from '../api/routeCache';
 import { PROJECT_DETAIL_STAGES, PROJECT_DETAIL_TABS, detailStageSummaries, type ProjectDetailTabAlias } from './projectDetailModel';
 import { useProjectDetail } from './useProjectDetail';
 import { ProjectDetailPanel } from './ProjectDetailPanel';
 import { ProjectEditDrawer } from './ProjectEditDrawer';
+import { extractSnapshotMemberNames } from './projectMemberNames';
 import type { APIClientLike } from '@nocobase/client';
 import { Button, StatusPill } from '@soundworkbench/workbench-kit/patterns';
 import { refreshSnapshot } from '../api/overviewCache';
@@ -100,6 +101,19 @@ function ProjectDetail(props: ProjectDetailPageProps) {
   const linkedPartCode =
     project.planningProductCode?.trim() || ipdDetail?.project.planningProductCode?.trim() || undefined;
   const releaseDate = project.rel || '待排期';
+  const projectCategory =
+    project.category ??
+    ipdDetail?.project.projectCategory ??
+    (project.fin ? '已结项' : '进行中');
+  const categoryTone: 'ok' | 'info' | 'warn' | 'quiet' =
+    projectCategory === '已结项'
+      ? 'ok'
+      : projectCategory === '已暂停'
+        ? 'warn'
+        : projectCategory === '维护中'
+          ? 'quiet'
+          : 'info';
+  const fallbackMembers = useMemo(() => extractSnapshotMemberNames(snapshot), [snapshot]);
 
   const projectOptions = snapshot.projects
     .filter((p) => !p.tst || p.id === project.id)
@@ -184,11 +198,20 @@ function ProjectDetail(props: ProjectDetailPageProps) {
                     : '飞书同步'}
               </span>
             </span>
+            {project.lv === '公司级' && (
+              <StatusPill tone="warn" data-project-company-priority="true">
+                <Star size={11} fill="currentColor" aria-hidden="true" style={{ marginRight: 3 }} />
+                公司级重点
+              </StatusPill>
+            )}
+            <StatusPill tone={categoryTone} data-project-category={projectCategory}>
+              {projectCategory}
+            </StatusPill>
           </div>
           <div className="rd-pd-meta-line">
             <span className="rd-pd-meta-item">
               <AtSign size={13} aria-hidden="true" />
-              <span>PDT 经理</span>
+              <span>项目经理</span>
               <strong>{pdtManager}</strong>
             </span>
             <span className="rd-pd-meta-item">
@@ -200,7 +223,7 @@ function ProjectDetail(props: ProjectDetailPageProps) {
               <Calendar size={13} aria-hidden="true" />
               <span>计划发布日</span>
               <strong>{releaseDate}</strong>
-              {project.rel && !project.fin && project.od > 0 && (
+              {project.rel && !project.fin && projectCategory !== '已结项' && project.od > 0 && (
                 <StatusPill tone="danger">延期 {project.od} 天</StatusPill>
               )}
             </span>
@@ -326,6 +349,7 @@ function ProjectDetail(props: ProjectDetailPageProps) {
           project={project}
           roadmapItem={roadmapItem}
           ipdDetail={ipdDetail}
+          fallbackMembers={fallbackMembers}
           onClose={() => setEditDrawerOpen(false)}
           onReloadLatest={async () => {
             invalidateSwr('project:');
