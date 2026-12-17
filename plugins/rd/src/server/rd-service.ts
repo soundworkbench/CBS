@@ -107,8 +107,23 @@ const WorkflowSummarySchema = z
   })
   .strict();
 
+// The upstream adapter resolves users. Only display names may enter the project snapshot.
+const DisplayName = z.string().trim().max(80).regex(/^[\p{L}\p{M} .·'’、,，-]*$/u);
+const RoleNames = z.array(z.union([
+  DisplayName,
+  z.object({ name: DisplayName }).strict().transform(person => person.name),
+])).max(20);
+const ProjectRole = z.object({
+  role_id: z.string().trim().max(80).optional(),
+  role_name: z.string().trim().max(80).optional(),
+  owners: RoleNames.optional(),
+  owner_names: RoleNames.optional(),
+  names: RoleNames.optional(),
+}).strict();
+
 export const RoadmapItemSchema = z
   .object({
+    owner: DisplayName.optional(),
     id: z.string().trim().min(1).max(64),
     n: z.string().trim().min(1).max(200),
     sn: z.string().trim().min(1).max(160),
@@ -129,6 +144,9 @@ export const RoadmapItemSchema = z
 
 export const RdProjectSchema = z
   .object({
+    role_owners: z.array(ProjectRole).max(100).nullish(),
+    owner: DisplayName.nullish(),
+    pm: DisplayName.nullish(),
     id: z.string().trim().min(1).max(64),
     n: z.string().trim().min(1).max(200),
     tpl: z.string().trim().min(1).max(80),
@@ -145,7 +163,20 @@ export const RdProjectSchema = z
     rel: z.string().trim().max(32).nullable(),
     od: z.number().int().min(0).max(10000),
   })
-  .strict();
+  .strict()
+  .transform(({ role_owners, owner, pm, ...project }, ctx) => {
+    const managers = (role_owners ?? [])
+      .filter(role => role.role_id === 'role_ce644c' || role.role_name === '项目经理')
+      .flatMap(role => role.owner_names ?? role.names ?? role.owners ?? [])
+      .filter(Boolean);
+    const resolved = [...new Set(managers)].join('、') || owner || pm;
+    if (!resolved) return project;
+    if (resolved.length > 80) {
+      ctx.addIssue({ code: 'too_big', type: 'string', maximum: 80, inclusive: true, path: ['role_owners'] });
+      return z.NEVER;
+    }
+    return { ...project, lpdtRoleCode: resolved };
+  });
 
 export const FullSnapshotPushSchema = z
   .object({
@@ -438,15 +469,30 @@ function projectRowToRecord(
 
   if (roadmap) {
     const lead = nodes.find(node => /PDT经理|项目经理|LPDT/i.test(node.rl) && node.ow.length);
-    const localOwner = localEditedSet.has('lpdt_role_code') ? rawRow.lpdt_role_code : undefined;
-    const owner = localOwner || lead?.ow.join('、') || roadmap.owner || rawRow.lpdt_role_code;
-    if (owner) roadmap.owner = String(owner);
+    const syncedOwner = projectSource === 'meegle' ? rawRow.lpdt_role_code : undefined;
+    const owner = localEditedSet.has('lpdt_role_code')
+      ? rawRow.lpdt_role_code
+      : syncedOwner || lead?.ow.join('、') || roadmap.owner || rawRow.lpdt_role_code;
+    roadmap.owner = owner || undefined;
     const start = nodes.map(node => node.es).filter((date): date is string => !!date).sort()[0];
     if (start) roadmap.start = start;
     roadmap.lockVersion = lockVersion;
     if (localEditedFields.length > 0) roadmap.localEditedFields = localEditedFields;
   }
   return { project, roadmap, workflow };
+}
+
+function mapProjectOwner(
+  project: RdProject | null, roadmap: RoadmapItem | null,
+  projectOwner: string | null | undefined, roadmapOwner: string | undefined,
+) {
+  const owner = projectOwner || (roadmapOwner ?? projectOwner);
+  if (owner === undefined) return { columns: {}, project, roadmap };
+  return {
+    columns: { lpdt_role_code: owner },
+    project: project && { ...project, lpdtRoleCode: owner },
+    roadmap: roadmap && { ...roadmap, owner: owner || undefined },
+  };
 }
 
 // Only release local overrides when the upstream payload actually supplied the derived field.
@@ -456,7 +502,7 @@ function mergeSyncedProject(existing: Record<string, any>, incoming: Record<stri
   const edited = parseLocalEditedFields(echo.local_edited_fields ?? existing.local_edited_fields);
   const count = edited.size;
   if (writeback) {
-    for (const key of ['stage', 'status', 'planned_release_date', 'pvt_date', 'lpdt_role_code']) {
+    for (const key of ['stage', 'status', 'planned_release_date', 'pvt_date']) {
       if (observed[key] !== undefined) edited.delete(key);
     }
   }
@@ -498,6 +544,7 @@ function applyProjectLocalEditMerge<T extends Record<string, any>>(
         nextProj.lv = merged.is_key_project ? '公司级' : '产品线级';
       }
       if (edited.has('planned_release_date')) nextProj.rel = merged.planned_release_date;
+      if (edited.has('lpdt_role_code')) nextProj.lpdtRoleCode = merged.lpdt_role_code;
       nextRawJson.project = nextProj;
     }
     if (nextRawJson.roadmap && typeof nextRawJson.roadmap === 'object') {
@@ -691,9 +738,12 @@ export async function syncMeegleToDb(
         ws: summary,
       };
       const nextRoadmap = payload.roadmapPatch ?? existingJson.roadmap ?? null;
+      const mapped = mapProjectOwner(nextProject, nextRoadmap,
+        payload.projectPatch?.lpdtRoleCode, payload.roadmapPatch?.owner);
 
       const projectRow = {
         work_item_id: payload.workItemId,
+        ...mapped.columns,
         name: nextProject.n,
         line_name: nextProject.ln,
         template_name: nextProject.tpl,
@@ -708,8 +758,8 @@ export async function syncMeegleToDb(
         feishu_url: buildFeishuProjectUrl(payload.workItemId),
         data_source: 'live',
         raw_json: {
-          project: nextProject,
-          roadmap: nextRoadmap,
+          project: mapped.project,
+          roadmap: mapped.roadmap,
           workflowMeta: {
             stages: payload.workflow.stages,
             hidden_dummy: payload.workflow.hidden_dummy ?? 0,
@@ -721,7 +771,6 @@ export async function syncMeegleToDb(
 
       if (existing) {
         const observed = projectObservation(payload.projectPatch, payload.roadmapPatch);
-        if (Object.hasOwn(observed, 'lpdt_role_code')) Object.assign(projectRow, { lpdt_role_code: observed.lpdt_role_code });
         const mergedProjectRow = mergeSyncedProject(existing, projectRow, observed, !!await activeRoute(db, transaction));
         await projModel.update(mergedProjectRow, {
           where: { work_item_id: payload.workItemId },
@@ -829,6 +878,7 @@ export async function syncMeegleToDb(
       }
       const p = item.project;
       const rm = item.roadmap;
+      const mapped = mapProjectOwner(p, rm, p?.lpdtRoleCode, rm?.owner);
       const wf = payload.workflows[item.id] ?? null;
       const ws = wf ? computeWorkflowSummary(wf) : (p?.ws ?? null);
       const missingDeliverables = ws ? Math.max(0, ws.req_t - ws.req_f) : 0;
@@ -836,7 +886,7 @@ export async function syncMeegleToDb(
       const row = {
         work_item_id: item.id,
         name: p?.n ?? rm?.n ?? item.id,
-        ...(p?.lpdtRoleCode !== undefined && { lpdt_role_code: p.lpdtRoleCode }),
+        ...mapped.columns,
         line_name: p?.ln ?? rm?.ln ?? '',
         template_name: p?.tpl ?? '产品开发流程',
         stage: p?.st ?? rm?.st ?? '开发',
@@ -851,8 +901,8 @@ export async function syncMeegleToDb(
         data_source: 'live',
         source: 'meegle',
         raw_json: {
-          project: p,
-          roadmap: rm,
+          project: mapped.project,
+          roadmap: mapped.roadmap,
           workflowMeta: wf
             ? { stages: wf.stages, hidden_dummy: wf.hidden_dummy ?? 0 }
             : null,
