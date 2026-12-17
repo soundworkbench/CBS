@@ -1,3 +1,4 @@
+import { enqueueItem, trackItem, markWritable } from '../meegle-writeback/item-edits';
 import type { Database } from '@nocobase/database';
 import {
   IPD_RISK_LEVELS,
@@ -82,6 +83,7 @@ export async function listIpdRisks(
       })
     : [];
   const all = rows.map((r: any) => mapRiskRow(toPlain(r)));
+  await markWritable(db, all);
 
   const baseScoped = all.filter((item) => {
     if (projectId && item.projectId !== projectId) return false;
@@ -187,6 +189,7 @@ export async function createIpdRisk(
           },
           txOpts,
         );
+        await enqueueItem(db, transaction, actor, 'risk', toPlain(created));
         return mapRiskRow(toPlain(created));
       });
     } catch (err) {
@@ -212,7 +215,7 @@ export async function updateIpdRisk(
   db: Database,
   id: number,
   input: unknown,
-  _actor: WorkbenchActor,
+  actor: WorkbenchActor,
   nowMs = Date.now(),
 ): Promise<IpdRiskRecord> {
   if (!Number.isInteger(id) || id <= 0) {
@@ -231,20 +234,11 @@ export async function updateIpdRisk(
 
   return runInIpdOpsTransaction(db, `rd_ipd_risks:${id}`, async (transaction) => {
     const txOpts = transaction ? { transaction } : {};
-    const row = await model.findOne({ where: { id }, ...txOpts });
+    const row = await model.findOne({ where: { id }, ...txOpts, lock: !!transaction });
     if (!row) {
       throw new IpdOpsServiceError('RISK_NOT_FOUND', 404, `未找到项目风险 #${id}`);
     }
     const existing = mapRiskRow(toPlain(row));
-
-    if (existing.sourceSystem === 'meegle') {
-      throw new IpdOpsServiceError(
-        'MEEGLE_RECORD_READONLY',
-        409,
-        `风险 ${existing.riskCode} 来自飞书项目只读同步，禁止直接修改`,
-        { riskId: id, riskCode: existing.riskCode, sourceSystem: existing.sourceSystem },
-      );
-    }
 
     if (existing.lockVersion !== data.lockVersion) {
       throw new IpdOpsServiceError(
@@ -274,6 +268,8 @@ export async function updateIpdRisk(
       updated_at: now,
     };
 
+    trackItem('risk', toPlain(row), updates, actor);
+    await enqueueItem(db, transaction, actor, 'risk', toPlain(row), updates);
     const updateRes = await model.update(updates, {
       where: { id, lock_version: data.lockVersion },
       ...txOpts,

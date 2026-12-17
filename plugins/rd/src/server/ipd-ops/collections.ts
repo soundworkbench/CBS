@@ -1,4 +1,4 @@
-import { echoFields } from '../meegle-writeback/schema';
+import { echoFields, workItemTrackingFields } from '../meegle-writeback/schema';
 import { defineCollection } from '@nocobase/database';
 export {
   rdIpdRequirementsCollection,
@@ -275,6 +275,8 @@ export const rdIpdIssuesCollection = defineCollection({
     { name: 'idx_rd_ipd_iss_ext_type', fields: ['external_item_type'] },
   ],
   fields: [
+    ...workItemTrackingFields(),
+    { name: 'priority', type: 'string', defaultValue: 'P1', allowNull: false },
     {
       type: 'string',
       name: 'issue_code',
@@ -452,6 +454,11 @@ export const rdIpdTimesheetsCollection = defineCollection({
     { name: 'idx_rd_ipd_ts_task_id', fields: ['task_id'] },
   ],
   fields: [
+    ...workItemTrackingFields(),
+    { name: 'source_system', type: 'string', defaultValue: 'native', allowNull: false },
+    { name: 'external_work_item_id', type: 'string', allowNull: true },
+    { name: 'external_item_type', type: 'string', allowNull: true },
+    { name: 'synced_at', type: 'date', allowNull: true },
     {
       type: 'string',
       name: 'entry_date',

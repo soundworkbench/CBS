@@ -156,3 +156,20 @@ SoundWorkbench 研发工作台（IPD + PLM）原生 NocoBase `2.2.57` 插件。
 | `SUBTASK_RELATION_KEY` | 只在本地创建子任务 |
 
 升级前先停止领取并完成在途确认。启动时旧队列中超出白名单或排期不完整的未完成记录转入死信，标记为 `LEGACY_FIELDS`，保留原始差异供核对。变更映射前先处理完待发记录，避免按新配置发送旧变更。
+
+### 第二批回写契约 `2026-12-path-a-v3`
+
+在原有空间、三种类型和双开关基础上，按需配置以下类型键。每个变量均以 `RD_MEEGLE_WRITEBACK_` 开头，未配置的类型不参与回写。开启任一新类型后，宿主机须支持 v3 再领取。配置只由部署端提供，所有类型键须互异。变更后重新初始化插件。
+
+| 类型键后缀 | 来源 | 允许操作 | 本地列 |
+| --- | --- | --- | --- |
+| `TIMESHEET_TYPE_KEY` | 05 工时 gongshi | 新建、更新 | entry_date, hours, work_type, category, summary, project_id |
+| `ISSUE_TYPE_KEY` | 10 问题 hardware_dvt | 新建、更新 | title, priority, severity, status, repro_steps |
+| `DEFECT_TYPE_KEY` | 06 软研缺陷 software_bug | 新建、更新 | 同问题 |
+| `COMPLAINT_TYPE_KEY` | 11 客诉 customer_complaint | 新建、更新 | 同问题 |
+| `REQUIREMENT_TYPE_KEY` | 02 需求 charter | 更新 | title, priority, description, target_version |
+| `RISK_TYPE_KEY` | 03 风险 wentifankui | 新建、更新 | title, risk_level, mitigation_plan, status |
+
+标题固定发送为 `name`。复现步骤默认发送为 `description`，其他列默认使用列名。除标题外，可用类型前缀、列名大写及 `_FIELD_KEY` 指定实际键，如 `RD_MEEGLE_WRITEBACK_RISK_RISK_LEVEL_FIELD_KEY`。宿主机负责枚举值和项目关联的转换。根因仅本地保存，人员、部门、补贴及删除均不出站。
+
+新建事件使用 `operation=create` 和 `project_id`，宿主机发送前须用同一领取凭据再次复核。成功时回传 `externalId` 绑定原记录，结果不明时报告 `UNKNOWN_RESULT`，禁止重复创建。回读接口沿用原来的驼峰字段，新增需求 `targetVersion`、问题 `priority` 和 `timesheets` 数组。工时项须携带 `externalItemType` 为 `05` 及 `externalWorkItemId`，只更新已绑定的工时，保留本地填报人和在途工时。回读省略字段不会核销该字段。

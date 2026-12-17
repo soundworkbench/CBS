@@ -1,3 +1,4 @@
+import { workItemTrackingFields } from '../meegle-writeback/schema';
 import { defineCollection, type Database } from '@nocobase/database';
 import { isPostgresDb } from '../sap-plm-service';
 
@@ -14,6 +15,8 @@ export const rdIpdRequirementsCollection = defineCollection({
     { name: 'idx_rd_ipd_req_layer_prio', fields: ['req_layer', 'priority'] },
   ],
   fields: [
+    ...workItemTrackingFields(),
+    { name: 'target_version', type: 'string', defaultValue: '', allowNull: false },
     {
       type: 'string',
       name: 'req_code',
@@ -214,6 +217,7 @@ export const rdIpdRisksCollection = defineCollection({
     { name: 'idx_rd_ipd_risk_lvl_st', fields: ['risk_level', 'status'] },
   ],
   fields: [
+    ...workItemTrackingFields(),
     {
       type: 'string',
       name: 'risk_code',

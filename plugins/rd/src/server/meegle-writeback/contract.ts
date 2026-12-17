@@ -1,3 +1,4 @@
+import { configuredItemFields, configuredItemTypes, isWorkItem, itemColumns, itemKinds, workItems, type WorkItem } from './work-items';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { MEEGLE_TASK_PRIORITIES } from '../../shared/ipd-ops/wave2a';
@@ -27,13 +28,19 @@ function taskMapping(entity: 'TASK' | 'SUBTASK') {
   };
 }
 
+const itemTypeKeys = Object.fromEntries(itemKinds.map(kind => [kind, routeKey.optional()])) as
+  Record<WorkItem, z.ZodOptional<typeof routeKey>>;
+const itemMapping = z.record(routeKey).refine(map =>
+  new Set(Object.values(map)).size === Object.keys(map).length &&
+  Object.entries(map).every(([column, key]) => column === 'title' ? key === 'name' : fieldKey.safeParse(key).success));
 const routeSchema = z.object({
   space: routeKey,
   task: mapping,
   subtask: mapping,
   relationKey: routeKey.optional(),
-  types: z.object({ project: routeKey, task: routeKey, subtask: routeKey })
-    .refine(types => new Set(Object.values(types)).size === 3),
+  fields: z.record(itemMapping),
+  types: z.object({ project: routeKey, task: routeKey, subtask: routeKey, ...itemTypeKeys })
+    .refine(types => new Set(Object.values(types)).size === Object.keys(types).length),
 });
 export type WritebackRoute = z.infer<typeof routeSchema>;
 export type Entity = keyof WritebackRoute['types'];
@@ -44,7 +51,9 @@ export function writebackRoute(): WritebackRoute | undefined {
     task: taskMapping('TASK'),
     subtask: taskMapping('SUBTASK'),
     relationKey: process.env.RD_MEEGLE_WRITEBACK_SUBTASK_RELATION_KEY,
+    fields: Object.fromEntries(itemKinds.map(kind => [kind, configuredItemFields(kind)])),
     types: {
+      ...configuredItemTypes(),
       project: process.env.RD_MEEGLE_WRITEBACK_PROJECT_TYPE_KEY,
       task: process.env.RD_MEEGLE_WRITEBACK_TASK_TYPE_KEY,
       subtask: process.env.RD_MEEGLE_WRITEBACK_SUBTASK_TYPE_KEY,
@@ -53,7 +62,7 @@ export function writebackRoute(): WritebackRoute | undefined {
   return route.success ? route.data : undefined;
 }
 
-export type Fields = Record<string, string | null>;
+export type Fields = Record<string, string | number | null>;
 export type Row = Record<string, any>;
 export type Editor = { userId?: string | null; sourceChannel?: 'workbench' | 'mcp' };
 export const identifier = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/)
@@ -76,6 +85,7 @@ const subtask = z.object({
 }).strict().partial();
 const schemas = { project, task, subtask };
 export const localFields = {
+  ...itemColumns,
   project: Object.keys(project.shape),
   task: Object.keys(task.shape),
   subtask: Object.keys(subtask.shape),
@@ -84,6 +94,9 @@ export const localFields = {
 // Only project the local snapshots at dispatch. Echoes and audit use the original column values.
 function remoteFields(route: WritebackRoute, entity: Entity, values: Fields) {
   if (entity === 'project') return values;
+  if (isWorkItem(entity)) {
+    return Object.fromEntries(Object.entries(values).map(([column, value]) => [route.fields[entity][column], value]));
+  }
   const { priority, date, options } = route[entity];
   const fields: Record<string, unknown> = {};
   if ('title' in values) fields.name = values.title;
@@ -120,23 +133,28 @@ export function fingerprint(fields: Fields): string {
 
 export function validateEnvelope(row: Row, route = writebackRoute()): void {
   const { entity_type: entity, operation, changed_fields_json: keys, after_json: after } = row;
-  const create = operation === 'create_subtask';
-  const schema = schemas[entity as Entity];
+  const item = isWorkItem(entity) ? workItems[entity] : undefined;
+  const create = operation === 'create_subtask' || operation === 'create';
+  const validCreate = operation === 'create_subtask'
+    ? entity === 'subtask' && route?.relationKey && identifier.safeParse(row.parent_external_id).success && after?.title
+    : item && entity !== 'requirement' && !row.parent_external_id && item.schema.safeParse(after).success;
+  const schema = item ? item.schema.partial() : schemas[entity as keyof typeof schemas];
   const allowed = localFields[entity as Entity];
-  if (!route || row.space_key !== route.space || !Object.hasOwn(route.types, entity) ||
+  if (!route || row.space_key !== route.space || !Object.hasOwn(route.types, entity) || !route.types[entity as Entity] ||
       row.meegle_type_key !== route.types[entity as Entity] ||
       !identifier.safeParse(row.local_id).success || !identifier.safeParse(row.project_id).success ||
       /^NAT-/i.test(row.project_id) ||
       (entity === 'project' && (row.local_id !== row.project_id || row.external_id !== row.project_id)) ||
-      (create ? entity !== 'subtask' || !route.relationKey || row.external_id !== null ||
-        !identifier.safeParse(row.parent_external_id).success || !after?.title
+      (item && (row.parent_external_id != null || (after?.project_id !== undefined && after.project_id !== row.project_id))) ||
+      (create ? !validCreate || row.external_id !== null
         : operation !== 'update' || !identifier.safeParse(row.external_id).success) ||
       !Array.isArray(keys) || !keys.length || new Set(keys).size !== keys.length ||
       !schema.safeParse(after).success || keys.length !== Object.keys(after).length ||
       (entity === 'task' && (keys.includes('planned_start') !== keys.includes('planned_end') ||
         (after.planned_start && after.planned_end && after.planned_start > after.planned_end))) ||
       keys.some(k => !allowed.includes(k) || !Object.hasOwn(after, k)) ||
-      !z.record(z.string().max(240).nullable()).safeParse(row.before_json).success ||
+      !(item ? item.schema.partial() : z.record(z.string().max(240).nullable())).safeParse(row.before_json).success ||
+      (item && (create ? Object.keys(row.before_json).length !== 0 : Object.keys(row.before_json).length !== keys.length)) ||
       Object.keys(row.before_json).some(k => !keys.includes(k)) ||
       scanZeroPiiStrict([after, row.before_json]).length ||
       row.echo_fingerprint !== fingerprint(after)) {
