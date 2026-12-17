@@ -1063,6 +1063,12 @@ END $$`,
   `ALTER TABLE IF EXISTS rd_workflow_nodes ADD COLUMN IF NOT EXISTS plan_level VARCHAR(64)`,
   `ALTER TABLE IF EXISTS rd_workflow_nodes ADD COLUMN IF NOT EXISTS archived BOOLEAN`,
   `ALTER TABLE IF EXISTS rd_workflow_nodes ADD COLUMN IF NOT EXISTS legacy_snapshot_id VARCHAR(120)`,
+  `DO $$ BEGIN
+    IF EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = to_regclass('rd_workflow_nodes')
+      AND attname = 'status' AND NOT attisdropped) THEN
+      CREATE INDEX IF NOT EXISTS idx_rd_workflow_nodes_archived_status ON rd_workflow_nodes (archived, status);
+    END IF;
+  END $$`,
   `DO $$ BEGIN IF to_regclass('rd_workflow_nodes') IS NOT NULL THEN CREATE INDEX IF NOT EXISTS idx_rd_workflow_nodes_source ON rd_workflow_nodes (source); END IF; END $$`,
 ];
 

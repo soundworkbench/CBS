@@ -1,4 +1,5 @@
 import type { Database } from '@nocobase/database';
+import { openNodes, unarchivedNodes } from './workflow-node-query';
 import { parseReviewNodeCommentId } from '../shared/collab-ops/reviewNode';
 import { IpdOpsServiceError, toPlain } from './ipd-ops/errors';
 
@@ -8,6 +9,7 @@ export interface ProjectViewer {
   displayName?: string;
   loadDisplayName?: () => Promise<string>;
   roles: readonly string[];
+  pendingOnly?: boolean;
 }
 
 const fullRoles = new Set(['root', 'admin', 'rd_builder', 'rd_pmo']);
@@ -35,6 +37,13 @@ const str = (value: unknown) => String(value ?? '').trim();
 const array = (value: unknown): unknown[] => Array.isArray(value) ? value : [];
 const complaint = (row: Row) => row.source_type === 'customer_complaint';
 
+const assignments = ['owner', 'assignee', 'manager', 'project_manager', 'product_manager', 'tester'];
+const legacyIdentityKeys = [
+  ...assignments.flatMap(field => [field, field + '_user_id', field + '_name']),
+  'pm', 'lpdt_role_code', 'lpdtRoleCode', 'executed_by', 'owner_id', 'project_members',
+  'managerNames', 'ow', 'collaborator_names', 'collaborator_user_ids', 'collaborators',
+];
+
 function participates(row: Row, viewer: ProjectViewer) {
   const id = viewer.userId;
   const display = str(viewer.displayName);
@@ -44,7 +53,7 @@ function participates(row: Row, viewer: ProjectViewer) {
   const person = (v: any) => v && typeof v === 'object'
     ? str(v.userId ?? v.user_id) ? str(v.userId ?? v.user_id) === id : named(v.name)
     : named(v);
-  for (const field of ['owner', 'assignee', 'manager', 'project_manager', 'product_manager', 'tester']) {
+  for (const field of assignments) {
     const uid = str(row[field + '_user_id']);
     if (uid ? uid === id : named(row[field + '_name']) || named(row[field])) return true;
   }
@@ -68,8 +77,20 @@ async function readMembership(db: Database, viewer: ProjectViewer) {
     const model = db.getCollection?.(table)?.model;
     if (!model?.findAll) return [];
     const attributes = (model as any).rawAttributes;
-    const projection = attributes ? fields.filter(key => Object.hasOwn(attributes, key)) : fields;
-    return (await model.findAll({ raw: true, attributes: projection })).map(toPlain);
+    const projection: (string | [unknown, string])[] = attributes
+      ? fields.filter(key => Object.hasOwn(attributes, key)) : fields;
+    const query: Row = { raw: true, attributes: projection };
+    if (table === 'rd_workflow_nodes') {
+      query.where = viewer.pendingOnly ? openNodes() : unarchivedNodes();
+      // Legacy unassigned rows can carry owners in the snapshot. Extract only
+      // the keys consumed by participates, never the full node document.
+      if (attributes?.raw_json && db.sequelize?.literal && db.sequelize.getDialect?.() === 'postgres') {
+        const pairs = legacyIdentityKeys.map(key => `'${key}', raw_json->'${key}'`).join(', ');
+        const identity = `CASE WHEN COALESCE(owner_name, '') = '' THEN jsonb_strip_nulls(jsonb_build_object(${pairs})) END`;
+        projection.push([db.sequelize.literal(identity), 'legacy_identity']);
+      }
+    }
+    return (await model.findAll(query)).map(toPlain);
   }
   const identities = ['owner_user_id', 'owner_id', 'owner_name', 'assignee_user_id', 'assignee_name',
     'collaborators', 'collaborator_names', 'collaborator_user_ids', 'tester_name', 'tester_user_id'];
@@ -77,7 +98,7 @@ async function readMembership(db: Database, viewer: ProjectViewer) {
     rows('rd_projects', ['id', 'work_item_id', 'lpdt_role_code', 'project_members', 'raw_json',
       'project_manager', 'product_manager', 'project_manager_name', 'product_manager_name',
       'project_manager_user_id', 'product_manager_user_id', 'owner', 'pm', ...identities]),
-    rows('rd_workflow_nodes', ['project_work_item_id', 'archived', 'owner_role', 'raw_json', ...identities]),
+    rows('rd_workflow_nodes', ['project_work_item_id', 'archived', 'owner_role', ...identities]),
     rows('rd_ipd_tasks', ['project_id', ...identities]),
     rows('rd_ipd_risks', ['project_id', ...identities]),
     rows('rd_ipd_issues', ['project_id', 'source_type', ...identities]),
@@ -86,11 +107,11 @@ async function readMembership(db: Database, viewer: ProjectViewer) {
     rows('rd_test_plan_runs', ['plan_id', 'executed_by', ...identities]),
   ]);
   for (const plan of tests) plans.set(str(plan.id), str(plan.project_id));
-  for (const row of [...tasks, ...risks, ...issues, ...nodes.filter(node => node.archived !== true), ...defects, ...tests]) {
+  for (const row of [...tasks, ...risks, ...issues, ...nodes.filter(node => !node.archived), ...defects, ...tests]) {
     if (complaint(row)) continue;
     // Template-generated nodes copy the role label into owner_name before assignment.
     const assigned = row.owner_role && row.owner_name === row.owner_role ? { ...row, owner_name: '' } : row;
-    if (participates(assigned, viewer) || (!row.owner_name && participates(row.raw_json ?? {}, viewer))
+    if (participates(assigned, viewer) || (!row.owner_name && participates(row.legacy_identity ?? row.raw_json ?? {}, viewer))
         || (row.plan_code && row.owner_role !== '测试负责人' && participates({ owner: row.owner_role }, viewer))) {
       codes.add(str(row.project_id ?? row.project_work_item_id));
     }

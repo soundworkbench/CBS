@@ -10,6 +10,7 @@ import {
   type WorkboxUrgency,
 } from '../../shared/workbox/index.js';
 import { isPostgresDb } from '../sap-plm-service.js';
+import { CLOSED_NODE_STATUSES, openNodes } from '../workflow-node-query';
 import { toPlain } from './errors.js';
 
 const MS_PER_DAY = 86_400_000;
@@ -239,6 +240,33 @@ function isMissingTableError(err: unknown): boolean {
   );
 }
 
+const nodeFields = ['id', 'project_work_item_id', 'node_key', 'code', 'archived', 'status',
+  'is_tailored_out', 'node_type', 'lane_key', 'owner_name', 'owner_role'];
+const nodeDetails = ['name', 'stage_label', 'delay_days', 'planned_end'];
+const optionalFields = ['reviewer_user_id', 'owner_user_id', 'review_round', 'round', 'due_date'];
+
+function nodeQuery(db: Database, model: any, pendingOnly: boolean, probe: boolean) {
+  const attributes: (string | [unknown, string])[] = probe ? ['id'] : [
+    ...nodeFields, ...(pendingOnly ? [] : nodeDetails),
+    ...optionalFields.filter(key => model.rawAttributes?.[key]),
+  ];
+  if (!probe && !pendingOnly && isPostgresDb(db) && db.sequelize.literal && model.rawAttributes?.raw_json) {
+    attributes.push([db.sequelize.literal("raw_json->>'planned_end'"), 'legacy_planned_end']);
+  }
+  return { raw: true, attributes, where: openNodes(pendingOnly), ...(probe && { limit: 1 }) };
+}
+
+function nodeSelectSql(pendingOnly: boolean, probe: boolean) {
+  const columns = probe ? ['id'] : [...nodeFields, ...(pendingOnly ? [] : nodeDetails)];
+  const excluded = pendingOnly ? [...CLOSED_NODE_STATUSES, 'not_started'] : CLOSED_NODE_STATUSES;
+  return `SELECT ${columns.join(', ')} FROM "rd_workflow_nodes"
+    WHERE (archived = FALSE OR archived IS NULL)
+      AND (is_tailored_out = FALSE OR is_tailored_out IS NULL)
+      AND (status IS NULL OR status NOT IN ('${excluded.join("', '")}'))
+      ${pendingOnly ? "AND (node_type = 'gate' OR lane_key = 'gate')" : ''}
+      ${probe ? 'LIMIT 1' : ''}`;
+}
+
 /**
  * Gracefully queries the first available table among `candidateNames` (breaks on first hit).
  * Appends `logicalSource` to `degradedSources` and returns `[]` if missing.
@@ -249,12 +277,16 @@ export async function safeReadTable(
   candidateNames: readonly string[],
   degradedSources: string[],
   probe = false,
+  pendingOnly = false,
 ): Promise<Record<string, any>[]> {
   for (const name of candidateNames) {
     const col = db.getCollection?.(name);
     if (col?.model && typeof col.model.findAll === 'function') {
       try {
-        const rows = await col.model.findAll(probe ? { limit: 1 } : {});
+        const options = name === 'rd_workflow_nodes'
+          ? nodeQuery(db, col.model, pendingOnly, probe)
+          : probe ? { limit: 1 } : {};
+        const rows = await col.model.findAll(options);
         return rows.map((r: unknown) => toPlain(r));
       } catch (err) {
         if (!isMissingTableError(err)) {
@@ -284,7 +316,9 @@ export async function safeReadTable(
           const checkRows = Array.isArray(check?.[0]) ? check[0] : check;
           if (!checkRows?.length) continue;
         }
-        const res = await seq.query(`SELECT * FROM "${name}" LIMIT ${probe ? 1 : 1000}`);
+        const res = await seq.query(name === 'rd_workflow_nodes'
+          ? nodeSelectSql(pendingOnly, probe)
+          : `SELECT * FROM "${name}" LIMIT ${probe ? 1 : 1000}`);
         const rows = Array.isArray(res?.[0]) ? res[0] : res;
         return Array.isArray(rows) ? rows.map((r: unknown) => toPlain(r)) : [];
       } catch {

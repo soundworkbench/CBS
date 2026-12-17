@@ -6,6 +6,8 @@ vi.mock('@nocobase/database', () => ({
 }));
 import {
   DEFAULT_IPD_TEMPLATE_KEY,
+  DEFAULT_IPD_PDP_TEMPLATE,
+  loadIpdTemplate,
   IPD_ADDITIVE_MIGRATION_SQL,
   PRODUCT_DEV_FLOW_DELIVERABLES,
   PRODUCT_DEV_FLOW_NODES,
@@ -21,11 +23,12 @@ import {
   seedIpdTemplatesAndPreReview,
   updateWorkflowNode,
 } from '../src/server/ipd/index';
-import { PRODUCT_DEV_FLOW_ROLES } from '../src/shared/ipd/index';
+import { createIpdEngineActions } from '../src/server/plugin-ipd-actions';
+import { IpdPhaseKeySchema, PRODUCT_DEV_FLOW_ROLES } from '../src/shared/ipd/index';
 import { scanZeroPiiStrict } from '../src/server/pii-guard';
 import { buildSnapshotFromDb } from '../src/server/project-snapshot';
 import { forProjectViewer, projectScope } from '../src/server/project-scope';
-import { summarizeStages } from '../src/shared/projectStages';
+import { PROJECT_STAGES, summarizeStages } from '../src/shared/projectStages';
 import {
   PDT_ACTOR,
   createSchemaEnforcingMockDb,
@@ -79,6 +82,27 @@ describe('IPD Product Dev Flow (6 stages / 148 nodes / 21 reviews / 193 delivera
       expect(node417?.deliverables?.some((d) => d.includes('销售一纸禅'))).toBe(true);
       expect(node612?.predecessors).toContain('node_5_24');
       expect(node524?.successors).toContain('node_6_12');
+    });
+
+    it('serves all seven legacy phases for fresh and previously seeded templates', async () => {
+      const expected = PROJECT_STAGES.map(({ key, label }, i) => ({ key, label, order: i + 1 }));
+      expect(expected.map(p => IpdPhaseKeySchema.parse(p.key))).toEqual([
+        'charter', 'concept', 'plan', 'develop', 'verify', 'pilot', 'release',
+      ]);
+      expect(DEFAULT_IPD_PDP_TEMPLATE.phases).toEqual(expected);
+      expect(DEFAULT_IPD_PDP_TEMPLATE.nodes.at(-1)?.phaseKey).toBe('release');
+      await seedIpdTemplatesAndPreReview(db);
+      const stored = mock._tables.get('rd_ipd_templates')!.find(r => r.template_key === DEFAULT_IPD_TEMPLATE_KEY)!;
+      expect(stored.phases_json).toEqual(expected);
+      stored.phases_json = [...PRODUCT_DEV_FLOW_PHASES];
+      const ctx: any = {};
+      await createIpdEngineActions(db, {}).ipdTemplates(ctx, async () => {});
+      const { templates, defaultTemplateKey } = ctx.body.data;
+      expect(defaultTemplateKey).toBe(PRODUCT_DEV_FLOW_TEMPLATE_KEY);
+      expect(templates[0].phases).toEqual(PRODUCT_DEV_FLOW_PHASES);
+      expect(templates[1].phases).toEqual(expected);
+      expect((await loadIpdTemplate(db, DEFAULT_IPD_TEMPLATE_KEY))?.phases).toEqual(expected);
+      expect(stored.phases_json).toHaveLength(6);
     });
 
     it('defaults createNativeProject to ipd_product_dev_flow_20260923 while preserving legacy pdp_demo_v1', async () => {

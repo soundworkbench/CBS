@@ -23,6 +23,7 @@ export type IpdPhaseKey =
   | 'plan'
   | 'develop'
   | 'verify'
+  | 'pilot'
   | 'release';
 
 export type IpdSwimlaneKey = 'gate' | 'biz' | 'eng' | 'mfg';

@@ -43,7 +43,11 @@ const STAGE_TO_PHASE_KEY: Record<string, IpdPhaseKey> = {
   计划: 'plan',
   开发: 'develop',
   验证: 'verify',
+  验证DVT: 'verify',
+  试产: 'pilot',
+  试产PVT: 'pilot',
   发布: 'release',
+  发布MP: 'release',
 };
 
 function mapWorkflowStatusToIpd(status: WorkflowNode['s']): IpdNodeStatus {

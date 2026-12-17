@@ -30,6 +30,7 @@ const PHASE_ORDER: Record<IpdPhaseKey, number> = {
   plan: 3,
   develop: 4,
   verify: 5,
+  pilot: 6, // PVT maps to the first half of release in the six-stage flow.
   release: 6,
 };
 
@@ -164,7 +165,7 @@ export function resolveLegacyStageMapping(
       activeNodeRange: 'all_done',
     };
   }
-  if (/\bpvt\b|试产|小批/i.test(text)) {
+  if (/\b(?:pvt|pilot)\b|试产|小批/i.test(text)) {
     return {
       legacyStage: text,
       isClosed: false,

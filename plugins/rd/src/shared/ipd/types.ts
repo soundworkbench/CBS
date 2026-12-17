@@ -25,6 +25,7 @@ export const IpdPhaseKeySchema = z.enum([
   'plan',
   'develop',
   'verify',
+  'pilot',
   'release',
 ]);
 export type IpdPhaseKey = z.infer<typeof IpdPhaseKeySchema>;

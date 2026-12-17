@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto';
 import type { Database } from '@nocobase/database';
 import type { ActionContext } from '@nocobase/server';
 import { z } from 'zod';
-import type { IpdActor, IpdFeishuCardKind, IpdTemplate } from '../shared/ipd/index';
+import type { IpdActor, IpdFeishuCardKind } from '../shared/ipd/index';
 import {
   extractRoleNames,
   getActorFromContext,
@@ -38,9 +38,7 @@ import {
   DEFAULT_IPD_TEMPLATE_KEY,
   evaluateTrGateReadiness,
   handleFeishuCardCallback,
-  IPD_STANDARD_LANES,
-  IPD_STANDARD_PDP_NODES,
-  IPD_STANDARD_PHASES,
+  mapTemplateRow,
   IpdServiceError,
   listIpdEmployeeDirectory,
   mapAuditRow,
@@ -52,9 +50,6 @@ import {
   normalizeIpdDomainRoles,
   parseJsonArray,
   parseJsonObject,
-  PMO_DEV_GUARDRAILS,
-  PMO_PREREVIEW_CRITERIA,
-  PMO_PREREVIEW_DELIVERABLES,
   PRODUCT_DEV_FLOW_TEMPLATE_KEY,
   rematchLegacyProjectsToTemplate,
   resolveProjectEligibleMaterialCodes,
@@ -184,25 +179,6 @@ function rematchActor(ctx: ActionContext): IpdActor {
     throw new IpdServiceError('ACTOR_UNAUTHORIZED', 403, '无法核验流程管理员角色');
   }
   return { userId: getActorFromContext(ctx).userId, role };
-}
-
-function mapTemplateRow(plain: Record<string, unknown>): IpdTemplate {
-  return {
-    templateKey: String(plain.template_key ?? DEFAULT_IPD_TEMPLATE_KEY),
-    name: String(plain.name ?? DEFAULT_IPD_PDP_TEMPLATE.name),
-    category: plain.category === 'TDP' ? 'TDP' : 'PDP',
-    version: String(plain.version ?? '2.0'),
-    isActive: plain.is_active !== false,
-    phases: (plain.phases_json as IpdTemplate['phases']) ?? [...IPD_STANDARD_PHASES],
-    lanes: (plain.lanes_json as IpdTemplate['lanes']) ?? [...IPD_STANDARD_LANES],
-    nodes: (plain.nodes_schema_json as IpdTemplate['nodes']) ?? [...IPD_STANDARD_PDP_NODES],
-    deliverables:
-      (plain.deliverables_schema_json as IpdTemplate['deliverables']) ??
-      [...PMO_PREREVIEW_DELIVERABLES],
-    criteria:
-      (plain.criteria_schema_json as IpdTemplate['criteria']) ?? [...PMO_PREREVIEW_CRITERIA],
-    guardrails: (plain.guardrails_json as IpdTemplate['guardrails']) ?? [...PMO_DEV_GUARDRAILS],
-  };
 }
 
 async function listAvailablePlmArtifacts(db: Database, productCode: string | null) {

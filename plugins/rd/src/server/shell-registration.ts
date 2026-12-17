@@ -294,13 +294,13 @@ export function registerRdShellDomain(resourceManager: object | undefined, db: D
 
       try {
         const displayName = await resolveSafeUserDisplayName(db, rawUserId);
-        const scoped = forProjectViewer(db, { userId: rawUserId, roles, displayName });
+        const scoped = forProjectViewer(db, { userId: rawUserId, roles, displayName, pendingOnly: true });
         const summary = await getWorkboxSummary(scoped, {
           userId: rawUserId,
           name: displayName,
           roles,
           dbRolesVerified,
-        });
+        }, { pendingOnly: true });
         const taskCount = summary.myTasks.filter((t) => t.source === 'task').length;
         const issueCount = summary.myTasks.filter((t) => t.source === 'issue').length;
         const approvalCount = summary.myApprovals.length;

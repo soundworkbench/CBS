@@ -1,3 +1,4 @@
+import { PROJECT_STAGES } from '../projectStages';
 import type { IpdTemplatePhase, IpdTemplateLane, IpdTemplateNode, IpdPreReviewStage } from './types';
 
 // Generated example with uniform cardinalities. No imported workflow or checklist.
@@ -7,14 +8,9 @@ export const PMO_ACTIVE_PREREVIEW_GATES: readonly IpdPreReviewStage[] = [
 
 export const DEFAULT_IPD_TEMPLATE_KEY = 'pdp_demo_v1';
 
-export const IPD_STANDARD_PHASES: readonly IpdTemplatePhase[] = [
-  { key: 'charter', label: '立项', order: 1 },
-  { key: 'concept', label: '概念', order: 2 },
-  { key: 'plan', label: '计划', order: 3 },
-  { key: 'develop', label: '开发', order: 4 },
-  { key: 'verify', label: '验证', order: 5 },
-  { key: 'release', label: '发布', order: 6 },
-];
+export const IPD_STANDARD_PHASES: readonly IpdTemplatePhase[] = PROJECT_STAGES.map(
+  ({ key, label }, index) => ({ key, label, order: index + 1 }),
+);
 
 export const IPD_STANDARD_LANES: readonly IpdTemplateLane[] = [
   { key: 'gate', label: '评审关口', order: 1 },
@@ -23,10 +19,11 @@ export const IPD_STANDARD_LANES: readonly IpdTemplateLane[] = [
   { key: 'mfg', label: '制造与供应链', order: 4 },
 ];
 
-// Each example phase has two work items and a review. The final pair runs concurrently.
+// Keep the original 24 nodes in their existing groups, including the MP release gate.
+const groupPhases = ['charter', 'charter', 'concept', 'plan', 'develop', 'develop', 'verify', 'release'] as const;
 export const IPD_STANDARD_PDP_NODES: readonly IpdTemplateNode[] = PMO_ACTIVE_PREREVIEW_GATES.flatMap(
   (stage, group) => {
-    const phase = IPD_STANDARD_PHASES[Math.min(5, Math.floor(group * 6 / 8))];
+    const phase = IPD_STANDARD_PHASES.find(p => p.key === groupPhases[group])!;
     const review = (n: number) => n === 0 ? 'gate_charter' : n === 6 ? 'gate_tr5' : n === 7 ? 'gate_tr6' : 'review_' + n;
     const work = (n: number) => n === 7 ? ['release_early_sales', 'release_mfg_pack'] :
       [n === 0 ? 'charter_biz_brief' : n === 5 ? 'dev_evt_proto' : n === 6 ? 'verify_dvt_test' : 'prepare_' + n,
