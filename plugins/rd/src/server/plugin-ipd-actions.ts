@@ -471,10 +471,15 @@ export function createIpdEngineActions(
           rows.length > 0
             ? rows.map((r) => mapTemplateRow(toPlainRow(r)))
             : [...BUILTIN_IPD_TEMPLATES];
+        if (!rawTemplates.some((t) => t.templateKey === DEFAULT_IPD_TEMPLATE_KEY)) {
+          rawTemplates.push(DEFAULT_IPD_PDP_TEMPLATE);
+        }
         // Ensure the new standard template is always ordered first as default when present
         const templates = rawTemplates.slice().sort((a, b) => {
           if (a.templateKey === PRODUCT_DEV_FLOW_TEMPLATE_KEY) return -1;
           if (b.templateKey === PRODUCT_DEV_FLOW_TEMPLATE_KEY) return 1;
+          if (a.templateKey === DEFAULT_IPD_TEMPLATE_KEY) return -1;
+          if (b.templateKey === DEFAULT_IPD_TEMPLATE_KEY) return 1;
           return 0;
         });
         const defaultTemplateKey = templates.some(

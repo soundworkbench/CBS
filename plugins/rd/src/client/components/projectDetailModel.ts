@@ -227,7 +227,7 @@ export function resolveCurrentStageIndex(project: RdProject, nodes: WorkflowNode
 // within the selected project only, retaining snapshot-only activities.
 export function detailStageSummaries(project: RdProject, nodes: WorkflowNode[], detail: IpdProjectDetailResponse | null) {
   const templateKey = project.templateKey ?? detail?.project?.templateKey;
-  if (!detail || !detail.project || detail.project.workItemId !== project.id || project.source !== 'native') {
+  if (!detail || !detail.project || detail.project.workItemId !== project.id || (project.source !== 'native' && !isSixStageTemplate(templateKey))) {
     const stages = getProjectStagesForTemplate(templateKey);
     if (project.stageSummaries && project.stageSummaries.length === stages.length) {
       return project.stageSummaries;
@@ -274,6 +274,76 @@ const SEMANTIC_CATEGORY_ORDER = [
   { key: 'gate', title: '阶段评审与准出' },
 ] as const;
 
+function normalizeWbsCode(code?: string | null): string {
+  return String(code ?? '').trim();
+}
+
+export function resolveStageNodeParentKey(
+  node: WorkflowNode,
+  byKey: ReadonlyMap<string, WorkflowNode>,
+  byWbsCode?: ReadonlyMap<string, WorkflowNode>,
+): string | null {
+  const direct = node.parentKey?.trim();
+  if (direct && direct !== node.k && byKey.has(direct)) {
+    return direct;
+  }
+  if (byWbsCode) {
+    let code = normalizeWbsCode(node.t);
+    while (code.includes('.')) {
+      code = code.slice(0, code.lastIndexOf('.'));
+      const parent = byWbsCode.get(code);
+      if (parent && parent.k !== node.k) return parent.k;
+    }
+  }
+  return null;
+}
+
+export function buildNodeHierarchy(nodes: readonly WorkflowNode[]): {
+  topLevelNodes: WorkflowNode[];
+  childrenByParent: Map<string, WorkflowNode[]>;
+} {
+  const byKey = new Map<string, WorkflowNode>();
+  const byWbsCode = new Map<string, WorkflowNode>();
+  for (const n of nodes) {
+    byKey.set(n.k, n);
+    const code = normalizeWbsCode(n.t);
+    if (code && /^\d+(?:\.\d+)+$/.test(code) && !byWbsCode.has(code)) {
+      byWbsCode.set(code, n);
+    }
+  }
+
+  const parentOf = new Map<string, string | null>();
+  for (const n of nodes) {
+    parentOf.set(n.k, resolveStageNodeParentKey(n, byKey, byWbsCode));
+  }
+
+  const createsCycle = (nodeKey: string, parentKey: string): boolean => {
+    let curr: string | null | undefined = parentKey;
+    const seen = new Set<string>([nodeKey]);
+    while (curr) {
+      if (seen.has(curr)) return true;
+      seen.add(curr);
+      curr = parentOf.get(curr);
+    }
+    return false;
+  };
+
+  const childrenByParent = new Map<string, WorkflowNode[]>();
+  const topLevelNodes: WorkflowNode[] = [];
+  for (const n of nodes) {
+    const pKey = parentOf.get(n.k);
+    if (pKey && !createsCycle(n.k, pKey)) {
+      const list = childrenByParent.get(pKey) ?? [];
+      list.push(n);
+      childrenByParent.set(pKey, list);
+    } else {
+      topLevelNodes.push(n);
+    }
+  }
+
+  return { topLevelNodes, childrenByParent };
+}
+
 export function buildStageSteps(
   stageKey: ProjectDetailStageKey,
   allNodes: WorkflowNode[],
@@ -282,18 +352,31 @@ export function buildStageSteps(
   const stageNodes = allNodes.filter((n) => mapNodeToDetailStageKey(n, templateKey) === stageKey);
   if (stageNodes.length === 0) return [];
 
+  // Build complete parent-child hierarchy within the stage first, then bucket by root node's swimlane
+  const { topLevelNodes, childrenByParent } = buildNodeHierarchy(stageNodes);
+
+  const collectSubtree = (root: WorkflowNode, out: WorkflowNode[], visited: Set<string>) => {
+    if (visited.has(root.k)) return;
+    visited.add(root.k);
+    out.push(root);
+    for (const child of childrenByParent.get(root.k) ?? []) {
+      collectSubtree(child, out, visited);
+    }
+  };
+
   const buckets = new Map<string, WorkflowNode[]>();
-  for (const node of stageNodes) {
-    const isGate = node.g === 1 || node.bd === 'gate';
+  const visited = new Set<string>();
+  for (const root of topLevelNodes) {
+    const isGate = root.g === 1 || root.bd === 'gate';
     const categoryKey = isGate
       ? 'gate'
-      : node.bd === 'biz'
+      : root.bd === 'biz'
         ? 'biz'
-        : node.bd === 'mfg'
+        : root.bd === 'mfg'
           ? 'mfg'
           : 'eng';
     const list = buckets.get(categoryKey) ?? [];
-    list.push(node);
+    collectSubtree(root, list, visited);
     buckets.set(categoryKey, list);
   }
 

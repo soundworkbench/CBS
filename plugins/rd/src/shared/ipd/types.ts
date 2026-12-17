@@ -596,16 +596,22 @@ export const RematchProjectsInputSchema = z
     targetTemplateKey: z.string().trim().min(1).max(80).default('ipd_product_dev_flow_20260923'),
     dryRun: z.boolean().default(true),
     reason: z.string().trim().max(500).optional(),
+    requireTemplateName: z.string().trim().min(1).max(120).optional(),
+    excludeTest: z.boolean().default(true),
   })
   .strict();
 export type RematchProjectsInput = z.input<typeof RematchProjectsInputSchema>;
 
 export const RollbackProjectRematchInputSchema = z
   .object({
-    projectId: z.string().trim().min(1).max(120),
+    projectId: z.string().trim().min(1).max(120).optional(),
+    projectIds: z.array(z.string().trim().min(1).max(120)).min(1).max(100).optional(),
     legacySnapshotId: z.string().trim().min(1).max(120).optional(),
     dryRun: z.boolean().default(false),
     reason: z.string().trim().max(500).optional(),
   })
-  .strict();
+  .strict()
+  .refine((v) => Boolean(v.projectId) !== Boolean(v.projectIds?.length), {
+    message: '请提供单个 projectId 或批量 projectIds（二者选其一）',
+  });
 export type RollbackProjectRematchInput = z.input<typeof RollbackProjectRematchInputSchema>;

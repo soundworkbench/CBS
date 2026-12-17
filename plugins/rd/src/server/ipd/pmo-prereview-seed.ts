@@ -55,7 +55,7 @@ export const PRODUCT_DEV_FLOW_TEMPLATE: IpdTemplate = {
 
 export const DEFAULT_IPD_PDP_TEMPLATE: IpdTemplate = {
   templateKey: DEFAULT_IPD_TEMPLATE_KEY,
-  name: '示例流程',
+  name: '标准研发流程（旧7阶段）',
   category: 'PDP',
   version: '2.0',
   isActive: true,

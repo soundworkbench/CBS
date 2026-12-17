@@ -98,6 +98,12 @@ export interface RollbackProjectRematchResult {
   businessDataIntact: boolean;
 }
 
+export interface BatchRollbackProjectRematchResult {
+  dryRun: boolean;
+  processedCount: number;
+  items: RollbackProjectRematchResult[];
+}
+
 interface RollbackMetadata {
   legacySnapshotId: string;
   rematchedAt: string;
@@ -438,6 +444,40 @@ export async function rematchLegacyProjectsToTemplate(
       const project = toPlainRow(projRow);
       const currentTemplateKey = String(project.template_key ?? '').trim();
       const prevRawJson = parseJsonObject<Record<string, unknown>>(project.raw_json) ?? {};
+
+      // Guard 1: Exclude test projects when excludeTest !== false (default true)
+      const isTestProject =
+        project.is_test === true ||
+        project.is_test === 1 ||
+        prevRawJson.tst === 1 ||
+        prevRawJson.tst === true ||
+        prevRawJson.isTest === true ||
+        prevRawJson.is_test === true;
+      if (input.excludeTest !== false && isTestProject) {
+        throw new IpdServiceError(
+          'PROJECT_TEST_EXCLUDED',
+          409,
+          `项目 ${projectId} 为测试项目，已触发 excludeTest 守卫拒绝重匹配`,
+          { projectId, isTest: true },
+        );
+      }
+
+      // Guard 2: Optional requireTemplateName check to prevent accidentally rematching wrong legacy flow
+      if (input.requireTemplateName) {
+        const currentTemplateName = String(project.template_name ?? prevRawJson.tpl ?? '').trim();
+        if (currentTemplateName !== input.requireTemplateName) {
+          throw new IpdServiceError(
+            'PROJECT_TEMPLATE_NAME_MISMATCH',
+            409,
+            `项目 ${projectId} 当前模板名称「${currentTemplateName || '未设置'}」与守卫要求「${input.requireTemplateName}」不一致，已拒绝重匹配`,
+            {
+              projectId,
+              currentTemplateName,
+              requireTemplateName: input.requireTemplateName,
+            },
+          );
+        }
+      }
       const existingRollbackMeta = (parseJsonObject<Record<string, unknown>>(
         project.rematch_rollback_json,
       ) ?? parseJsonObject<Record<string, unknown>>(prevRawJson.rematchRollback)) as
@@ -721,26 +761,18 @@ export async function rematchLegacyProjectsToTemplate(
   };
 }
 
-/**
- * Safely rolls back a previously rematched project using its stored rollback metadata.
- * Soft-archives the rematched nodes and restores the archived legacy nodes — zero physical DELETE.
- */
-export async function rollbackProjectTemplateRematch(
+async function rollbackSingleProjectTemplateRematch(
   db: Database,
-  rawInput: RollbackProjectRematchInput,
-  actor: IpdActor,
+  params: {
+    projectId: string;
+    legacySnapshotId?: string;
+    dryRun: boolean;
+    reason?: string;
+  },
+  actor: { userId: string; role: string },
 ): Promise<RollbackProjectRematchResult> {
-  const { userId: actorUserId, role: actorRole } = assertRematchAdmin(actor);
-  const parsed = RollbackProjectRematchInputSchema.safeParse(rawInput);
-  if (!parsed.success) {
-    throw new IpdServiceError(
-      'INVALID_INPUT',
-      400,
-      `重匹配回滚参数校验失败：${parsed.error.issues[0]?.message ?? '格式错误'}`,
-      { issues: parsed.error.issues },
-    );
-  }
-  const input = parsed.data;
+  const { userId: actorUserId, role: actorRole } = actor;
+  const input = params;
 
   return runInTransaction(db, async (transaction) => {
     const txOpts = { transaction };
@@ -881,11 +913,15 @@ export async function rollbackProjectTemplateRematch(
           : currKey.startsWith(archivePrefix)
             ? currKey.slice(archivePrefix.length)
             : currKey;
+      const cleanedRaw = { ...prevRaw };
+      delete cleanedRaw.archivedOriginalNodeKey;
+      delete cleanedRaw.legacySnapshotId;
       await nodeCol.model.update(
         {
           node_key: restoredKey,
           archived: false,
           legacy_snapshot_id: null,
+          raw_json: cleanedRaw,
         },
         {
           where:
@@ -976,4 +1012,84 @@ export async function rollbackProjectTemplateRematch(
       businessDataIntact,
     };
   });
+}
+
+/**
+ * Safely rolls back one (`projectId`) or multiple (`projectIds`) previously rematched projects
+ * using their stored rollback metadata.
+ * Soft-archives the rematched nodes, restores the archived legacy nodes (cleaning residual archive
+ * metadata from `raw_json`), and performs zero physical DELETE.
+ */
+export async function rollbackProjectTemplateRematch(
+  db: Database,
+  rawInput: RollbackProjectRematchInput & { projectId: string; projectIds?: never },
+  actor: IpdActor,
+): Promise<RollbackProjectRematchResult>;
+export async function rollbackProjectTemplateRematch(
+  db: Database,
+  rawInput: RollbackProjectRematchInput & { projectIds: string[]; projectId?: never },
+  actor: IpdActor,
+): Promise<BatchRollbackProjectRematchResult>;
+export async function rollbackProjectTemplateRematch(
+  db: Database,
+  rawInput: RollbackProjectRematchInput,
+  actor: IpdActor,
+): Promise<RollbackProjectRematchResult | BatchRollbackProjectRematchResult>;
+export async function rollbackProjectTemplateRematch(
+  db: Database,
+  rawInput: RollbackProjectRematchInput,
+  actor: IpdActor,
+): Promise<RollbackProjectRematchResult | BatchRollbackProjectRematchResult> {
+  const admin = assertRematchAdmin(actor);
+  const parsed = RollbackProjectRematchInputSchema.safeParse(rawInput);
+  if (!parsed.success) {
+    throw new IpdServiceError(
+      'INVALID_INPUT',
+      400,
+      `重匹配回滚参数校验失败：${parsed.error.issues[0]?.message ?? '格式错误'}`,
+      { issues: parsed.error.issues },
+    );
+  }
+  const input = parsed.data;
+
+  if (input.projectIds && input.projectIds.length > 0) {
+    const uniqueProjectIds = Array.from(new Set(input.projectIds.map((id) => id.trim()).filter(Boolean)));
+    if (uniqueProjectIds.length > 1 && input.legacySnapshotId) {
+      throw new IpdServiceError(
+        'INVALID_INPUT',
+        400,
+        '批量回滚多个项目时不支持指定单个 legacySnapshotId，请省略该参数按各项目元数据回滚',
+      );
+    }
+    const items: RollbackProjectRematchResult[] = [];
+    for (const pid of uniqueProjectIds) {
+      const res = await rollbackSingleProjectTemplateRematch(
+        db,
+        {
+          projectId: pid,
+          legacySnapshotId: uniqueProjectIds.length === 1 ? input.legacySnapshotId : undefined,
+          dryRun: input.dryRun,
+          reason: input.reason,
+        },
+        admin,
+      );
+      items.push(res);
+    }
+    return {
+      dryRun: input.dryRun,
+      processedCount: items.length,
+      items,
+    };
+  }
+
+  return rollbackSingleProjectTemplateRematch(
+    db,
+    {
+      projectId: input.projectId!,
+      legacySnapshotId: input.legacySnapshotId,
+      dryRun: input.dryRun,
+      reason: input.reason,
+    },
+    admin,
+  );
 }

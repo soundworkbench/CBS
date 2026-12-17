@@ -1,7 +1,7 @@
 import React from 'react';
 import type { RdProject, WorkflowNode } from '../../shared/types';
 import type { useProjectDetail } from './useProjectDetail';
-import { PRODUCT_LINK_ROLE_LABELS, PRODUCT_VERSION_TRACK_LABELS, PROJECT_DETAIL_TABS, type StageChecklistItem } from './projectDetailModel';
+import { buildNodeHierarchy, PRODUCT_LINK_ROLE_LABELS, PRODUCT_VERSION_TRACK_LABELS, PROJECT_DETAIL_TABS, type StageChecklistItem } from './projectDetailModel';
 import { AlertCircle, AlertTriangle, ArrowRight, Check, CheckCircle2, ChevronDown, ChevronRight,
   Clock, Link2, Lock, Send, Sparkles } from 'lucide-react';
 import { Button, StatusPill } from '@soundworkbench/workbench-kit/patterns';
@@ -28,7 +28,7 @@ export function ProjectDetailPanel({ model, project, linkedPartCode }: {
   linkedPartCode?: string;
 }) {
   const {
-    isNative, canEditProject, isReadOnly, activeTab, setActiveTab, showAiPrereview, setShowAiPrereview,
+    isNative, canEditProject, canEditNodes, isReadOnly, activeTab, setActiveTab, showAiPrereview, setShowAiPrereview,
     linkedProducts, catalogProducts, linkedProductsLoading, trVerdict, criticalOpenCount, totalHours,
     hoursScope, setGateKey, setSheetOpen, createRequest, togglingId, skippingNodeKey, sendingFeishu, feishuReceipt,
     setFeishuReceipt, feishuError, setFeishuError, setSelectedNodeKey, loadLinkedProducts,
@@ -123,18 +123,7 @@ export function ProjectDetailPanel({ model, project, linkedPartCode }: {
             const unwrapped = step.nodes.length === 1 || stageSteps.length === 1;
             const expanded = unwrapped || isStepExpanded(step.id, step.state, idx, hasActiveStep);
             const taskRows = (() => {
-              const nodeSet = new Set(step.nodes.map((n) => n.k));
-              const childrenByParent = new Map<string, WorkflowNode[]>();
-              const topLevelNodes: WorkflowNode[] = [];
-              for (const n of step.nodes) {
-                if (n.parentKey && nodeSet.has(n.parentKey)) {
-                  const list = childrenByParent.get(n.parentKey) ?? [];
-                  list.push(n);
-                  childrenByParent.set(n.parentKey, list);
-                } else {
-                  topLevelNodes.push(n);
-                }
-              }
+              const { topLevelNodes, childrenByParent } = buildNodeHierarchy(step.nodes);
 
               const renderNodeItem = (node: WorkflowNode, depth: number): React.ReactNode => {
                 const ownerText = node.ow[0] || node.rl || '待分配';
@@ -145,7 +134,7 @@ export function ProjectDetailPanel({ model, project, linkedPartCode }: {
                 const applicableChildren = children.filter((c) => c.s !== 'skipped');
                 const doneChildren = applicableChildren.filter((c) => c.s === 'finished').length;
                 const isSkipped = node.s === 'skipped';
-                const canQuickSkip = canEditProject && isNative && !node.isSummary && !hasChildren;
+                const canQuickSkip = canEditNodes && !node.isSummary && !hasChildren;
 
                 return (
                   <React.Fragment key={node.k}>

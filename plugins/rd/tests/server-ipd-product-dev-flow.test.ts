@@ -24,6 +24,7 @@ import {
 import { PRODUCT_DEV_FLOW_ROLES } from '../src/shared/ipd/index';
 import { scanZeroPiiStrict } from '../src/server/pii-guard';
 import { buildSnapshotFromDb } from '../src/server/project-snapshot';
+import { forProjectViewer, projectScope } from '../src/server/project-scope';
 import { summarizeStages } from '../src/shared/projectStages';
 import {
   PDT_ACTOR,
@@ -469,6 +470,174 @@ describe('IPD Product Dev Flow (6 stages / 148 nodes / 21 reviews / 193 delivera
       expect(validRb.restoredLegacyNodes).toBe(24);
       expect(validRb.restoredStage).toBe('试产PVT');
       expect(validRb.restoredTemplateKey).toBe(DEFAULT_IPD_TEMPLATE_KEY);
+
+      // Restored legacy nodes must have residual archivedOriginalNodeKey / legacySnapshotId stripped from raw_json
+      const restoredNodes = mock._tables
+        .get('rd_workflow_nodes')!
+        .filter((r) => r.project_work_item_id === 'NAT-REMATCH-GUARD' && r.archived !== true);
+      expect(restoredNodes).toHaveLength(24);
+      for (const row of restoredNodes) {
+        const raw = (row.raw_json ?? {}) as Record<string, unknown>;
+        expect(raw).not.toHaveProperty('archivedOriginalNodeKey');
+        expect(raw).not.toHaveProperty('legacySnapshotId');
+      }
+    });
+
+    it('allows node skip/status transitions on rematched meegle projects while preserving PR #194 row-level ACL and blocking non-rematched meegle projects', async () => {
+      await seedIpdTemplatesAndPreReview(db);
+      registerBusinessTables(mock);
+
+      // Seed a meegle project on legacy template + a rematched meegle project on new template
+      await createNativeProject(
+        db,
+        {
+          workItemId: 'NAT-MEE-SKIP-01',
+          name: '重匹配飞书项目',
+          lineName: '数采传感',
+          grade: 'S',
+          templateKey: DEFAULT_IPD_TEMPLATE_KEY,
+        },
+        PDT_ACTOR,
+      );
+      await db.getCollection('rd_projects')!.model.update(
+        { source: 'meegle', project_members: ['项目经理甲'] },
+        { where: { work_item_id: 'NAT-MEE-SKIP-01' } },
+      );
+
+      // Before rematch: meegle project is still readonly (409 PROJECT_READONLY_MEEGLE)
+      await expect(
+        updateWorkflowNode(
+          db,
+          { projectId: 'NAT-MEE-SKIP-01', nodeKey: 'charter_biz_brief', expectedLockVersion: 1, status: 'skipped' },
+          PROJECT_MANAGER_ACTOR,
+        ),
+      ).rejects.toMatchObject({ code: 'PROJECT_READONLY_MEEGLE', status: 409 });
+
+      // Rematch to new workbench template (source remains 'meegle')
+      await rematchLegacyProjectsToTemplate(
+        db,
+        { projectIds: ['NAT-MEE-SKIP-01'], dryRun: false },
+        ADMIN_ACTOR,
+      );
+
+      // Now skip, restore, and status transition succeed on the rematched meegle project
+      const skipped = await updateWorkflowNode(
+        db,
+        { projectId: 'NAT-MEE-SKIP-01', nodeKey: 'node_6_1_4', expectedLockVersion: 1, status: 'skipped' },
+        PROJECT_MANAGER_ACTOR,
+      );
+      expect(skipped.node.status).toBe('skipped');
+
+      const restored = await updateWorkflowNode(
+        db,
+        { projectId: 'NAT-MEE-SKIP-01', nodeKey: 'node_6_1_4', expectedLockVersion: 2, status: 'not_started' },
+        PROJECT_MANAGER_ACTOR,
+      );
+      expect(restored.node.status).toBe('not_started');
+
+      const started = await updateWorkflowNode(
+        db,
+        { projectId: 'NAT-MEE-SKIP-01', nodeKey: 'node_6_1_4', expectedLockVersion: 3, status: 'in_progress' },
+        PROJECT_MANAGER_ACTOR,
+      );
+      expect(started.node.status).toBe('in_progress');
+
+      // PR #194 row-level ACL: non-member scoped DB denies access to NAT-MEE-SKIP-01 with 403 PROJECT_FORBIDDEN
+      const outsiderDb = forProjectViewer(db, { userId: 'u_outsider', displayName: '非成员乙', roles: ['rd_member'] });
+      await expect(
+        updateWorkflowNode(
+          outsiderDb,
+          { projectId: 'NAT-MEE-SKIP-01', nodeKey: 'node_6_1_4', expectedLockVersion: 4, status: 'done' },
+          PROJECT_MANAGER_ACTOR,
+        ),
+      ).rejects.toMatchObject({ code: 'PROJECT_FORBIDDEN', status: 403 });
+      expect(projectScope(outsiderDb)?.denied).toBe(true);
+    });
+
+    it('enforces requireTemplateName & excludeTest rematch guards and supports batch projectIds rollback', async () => {
+      await seedIpdTemplatesAndPreReview(db);
+      registerBusinessTables(mock);
+
+      for (const id of ['NAT-BATCH-A', 'NAT-BATCH-B', 'NAT-BATCH-TEST']) {
+        await createNativeProject(
+          db,
+          {
+            workItemId: id,
+            name: `批量合成项目-${id}`,
+            lineName: '数采传感',
+            grade: 'S',
+            templateKey: DEFAULT_IPD_TEMPLATE_KEY,
+          },
+          PDT_ACTOR,
+        );
+      }
+      await db.getCollection('rd_projects')!.model.update(
+        { template_name: '产品开发流程' },
+        { where: { work_item_id: 'NAT-BATCH-A' } },
+      );
+      await db.getCollection('rd_projects')!.model.update(
+        { template_name: '产品开发流程' },
+        { where: { work_item_id: 'NAT-BATCH-B' } },
+      );
+      await db.getCollection('rd_projects')!.model.update(
+        { template_name: '产品开发流程', raw_json: { tst: 1 } },
+        { where: { work_item_id: 'NAT-BATCH-TEST' } },
+      );
+
+      // Guard 1: excludeTest defaults to true and rejects test project
+      await expect(
+        rematchLegacyProjectsToTemplate(
+          db,
+          { projectIds: ['NAT-BATCH-TEST'], dryRun: true },
+          ADMIN_ACTOR,
+        ),
+      ).rejects.toMatchObject({ code: 'PROJECT_TEST_EXCLUDED', status: 409 });
+
+      // Explicit excludeTest: false allows dryRun on test project
+      const testAllowed = await rematchLegacyProjectsToTemplate(
+        db,
+        { projectIds: ['NAT-BATCH-TEST'], dryRun: true, excludeTest: false },
+        ADMIN_ACTOR,
+      );
+      expect(testAllowed.processedCount).toBe(1);
+
+      // Guard 2: requireTemplateName rejects mismatched template_name
+      await expect(
+        rematchLegacyProjectsToTemplate(
+          db,
+          { projectIds: ['NAT-BATCH-A'], dryRun: true, requireTemplateName: '其他模板' },
+          ADMIN_ACTOR,
+        ),
+      ).rejects.toMatchObject({ code: 'PROJECT_TEMPLATE_NAME_MISMATCH', status: 409 });
+
+      // Matching requireTemplateName succeeds for batch rematch
+      const batchRematch = await rematchLegacyProjectsToTemplate(
+        db,
+        { projectIds: ['NAT-BATCH-A', 'NAT-BATCH-B'], dryRun: false, requireTemplateName: '产品开发流程', excludeTest: true },
+        ADMIN_ACTOR,
+      );
+      expect(batchRematch.processedCount).toBe(2);
+
+      // Batch rollback via projectIds restores both projects and cleans raw_json metadata
+      const batchRb = await rollbackProjectTemplateRematch(
+        db,
+        { projectIds: ['NAT-BATCH-A', 'NAT-BATCH-B'], reason: '批量回滚验收' },
+        ADMIN_ACTOR,
+      );
+      expect(batchRb.dryRun).toBe(false);
+      expect(batchRb.processedCount).toBe(2);
+      expect(batchRb.items.map((i) => i.projectId)).toEqual(['NAT-BATCH-A', 'NAT-BATCH-B']);
+      for (const pid of ['NAT-BATCH-A', 'NAT-BATCH-B']) {
+        const activeNodes = mock._tables
+          .get('rd_workflow_nodes')!
+          .filter((r) => r.project_work_item_id === pid && r.archived !== true);
+        expect(activeNodes).toHaveLength(24);
+        for (const row of activeNodes) {
+          const raw = (row.raw_json ?? {}) as Record<string, unknown>;
+          expect(raw).not.toHaveProperty('archivedOriginalNodeKey');
+          expect(raw).not.toHaveProperty('legacySnapshotId');
+        }
+      }
     });
   });
 

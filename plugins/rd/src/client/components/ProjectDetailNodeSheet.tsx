@@ -28,6 +28,7 @@ export interface ProjectDetailNodeSheetProps {
   node: WorkflowNode | null;
   nodeDetail?: IpdWorkflowNodeDetail | null;
   isReadOnly: boolean;
+  canEditNode?: boolean;
   onClose: () => void;
   onUpdated?: () => void | Promise<void>;
   onToast?: (msg: string) => void;
@@ -46,11 +47,13 @@ export function ProjectDetailNodeSheet({
   node,
   nodeDetail,
   isReadOnly,
+  canEditNode,
   onClose,
   onUpdated,
   onToast,
 }: ProjectDetailNodeSheetProps) {
   const [saving, setSaving] = useState(false);
+  const nodeEditable = canEditNode ?? !isReadOnly;
 
   if (!node) return null;
 
@@ -74,7 +77,7 @@ export function ProjectDetailNodeSheet({
   const schedule = node.es || node.ef ? `${node.es || '待定'} 至 ${node.ef || '待定'}` : '未排期';
 
   const handleStatusChange = async (nextStatus: IpdNodeStatus) => {
-    if (isReadOnly || !nodeDetail || saving) return;
+    if (!nodeEditable || !nodeDetail || saving) return;
     setSaving(true);
     try {
       await updateIpdNode({
@@ -115,7 +118,7 @@ export function ProjectDetailNodeSheet({
             </SheetDescription>
           </div>
 
-          {isReadOnly && (
+          {isReadOnly && !nodeEditable && (
             <div className="rd-pd-readonly-box" data-node-sheet-readonly="true">
               <Lock size={14} aria-hidden="true" style={{ flexShrink: 0, marginTop: 2 }} />
               <span>当前项目只读，仅可查看节点进度与讨论记录。</span>
@@ -158,7 +161,7 @@ export function ProjectDetailNodeSheet({
             </div>
           </div>
 
-          {!isReadOnly && nodeDetail && (
+          {nodeEditable && nodeDetail && (
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
               <Button
                 size="sm"
@@ -176,6 +179,17 @@ export function ProjectDetailNodeSheet({
               >
                 标记已完成
               </Button>
+              {!node.isSummary && (
+                <Button
+                  size="sm"
+                  variant={nodeDetail.status === 'skipped' ? 'default' : 'outline'}
+                  data-node-sheet-skip="true"
+                  disabled={saving}
+                  onClick={() => void handleStatusChange(nodeDetail.status === 'skipped' ? 'not_started' : 'skipped')}
+                >
+                  {nodeDetail.status === 'skipped' ? '恢复待开始' : '不适用（跳过）'}
+                </Button>
+              )}
             </div>
           )}
 

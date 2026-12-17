@@ -115,6 +115,7 @@ export function useProjectDetail({
   );
   const templateKey = project?.templateKey ?? ipdDetail?.project?.templateKey;
   const isSixStage = isSixStageTemplate(templateKey);
+  const canEditNodes = Boolean(canWrite && (isNative || isSixStage));
   const detailStages = useMemo(
     () => getDetailStages(isSixStage ? 'ipd_product_dev_flow_20260923' : undefined),
     [isSixStage],
@@ -219,7 +220,7 @@ export function useProjectDetail({
         detailCacheKey,
         async () => {
           const [detailRes, issuesRes, tsRes] = await Promise.all([
-            project.source === 'native'
+            project.source === 'native' || isSixStageTemplate(project.templateKey)
               ? fetchIpdProjectDetail(project.id, signal).catch(() => null)
               : Promise.resolve(null),
             fetchIpdIssues({ projectId: project.id, excludeRisk: true }).catch(() => null),
@@ -323,7 +324,7 @@ export function useProjectDetail({
 
   const handleToggleSkipNode = useCallback(
     async (nodeKey: string, currentlySkipped: boolean) => {
-      if (isReadOnly || !project || skippingNodeKey) return;
+      if (!canEditNodes || !project || skippingNodeKey) return;
       const detailNode = ipdDetail?.nodes.find((n) => n.nodeKey === nodeKey);
       const expectedLockVersion = detailNode?.lockVersion ?? 1;
       setSkippingNodeKey(nodeKey);
@@ -344,7 +345,7 @@ export function useProjectDetail({
         setSkippingNodeKey(null);
       }
     },
-    [isReadOnly, project, ipdDetail, skippingNodeKey, loadProjectDetailData, onDataChanged, onToast],
+    [canEditNodes, project, ipdDetail, skippingNodeKey, loadProjectDetailData, onDataChanged, onToast],
   );
 
   const handleToggleChecklistItem = useCallback(
@@ -425,7 +426,7 @@ export function useProjectDetail({
   );
 
   return {
-    project, roadmapItem, workflowNodes, isNative, canEditProject, isReadOnly, viewer, editDrawerOpen,
+    project, roadmapItem, workflowNodes, isNative, canEditProject, canEditNodes, isReadOnly, viewer, editDrawerOpen,
     setEditDrawerOpen, templateKey, detailStages, isSixStage, currentStageIndex, activeStageMeta,
     setSelectedStageKey, activeTab, setActiveTab,
     ipdDetail, criticalOpenCount, totalHours, hoursScope, setGateKey, sheetOpen, setSheetOpen,

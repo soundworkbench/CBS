@@ -37,6 +37,7 @@ import {
   normalizeProjectCategory,
 } from './ipd-mappers';
 import {
+  PRODUCT_DEV_FLOW_TEMPLATE_KEY,
   canTailorOutNode,
   loadIpdTemplate,
   tailorTemplateNodesForGrade,
@@ -124,14 +125,15 @@ export function validateNodeStatusTransition(
   }
 }
 
-function assertNativeWritableProject(project: Record<string, unknown>, projectId: string): void {
+function assertNodeWritableProject(project: Record<string, unknown>, projectId: string): void {
   const source = String(project.source ?? 'meegle');
-  if (source !== 'native') {
+  const templateKey = String(project.template_key ?? '').trim();
+  if (source !== 'native' && templateKey !== PRODUCT_DEV_FLOW_TEMPLATE_KEY) {
     throw new IpdServiceError(
       'PROJECT_READONLY_MEEGLE',
       409,
       `项目 ${projectId} 为飞书项目（Meegle）只读同步轨道，禁止直接编辑`,
-      { projectId, source },
+      { projectId, source, templateKey },
     );
   }
 }
@@ -817,7 +819,7 @@ export async function updateWorkflowNode(
       });
     }
     const project = toPlainRow(projRow);
-    assertNativeWritableProject(project, input.projectId);
+    assertNodeWritableProject(project, input.projectId);
 
     const nodeRow = await nodeCol.model.findOne({
       where: { project_work_item_id: input.projectId, node_key: input.nodeKey },

@@ -3,14 +3,19 @@ import { Star } from 'lucide-react';
 import {
   Button, Checkbox, StatusPill, WorkbenchColumnToggle, WorkbenchDataTable, type WorkbenchColumn,
 } from '@soundworkbench/workbench-kit/patterns';
-import { reviewState, stages, type OpenProject, type ProjectRow } from './projectModel';
+import { PROJECT_STAGES, reviewState, type OpenProject, type ProjectRow } from './projectModel';
 
 function reviewColumns(open: OpenProject) {
-  return stages.map((stage, index) => ({
+  return PROJECT_STAGES.map(({ key: stageKey, label: stage }) => ({
     key: 'stage:' + stage,
+    stageKey,
     header: stage,
     cell(row: ProjectRow) {
-      const { children, gates, summary } = row.groups[index]!;
+      const group = row.groupsByKey.get(stageKey);
+      if (!group) {
+        return <span className="rd-review-empty" data-stage-na={stageKey} style={{ color: 'var(--muted-foreground)' }}>—</span>;
+      }
+      const { children, gates, summary } = group;
       const { label, tone, done, total } = summary;
       const matches = (node: ProjectRow['nodes'][number]) => reviewState([node]).tone === tone;
       const target = gates.find(matches) ?? children.find(matches)
@@ -60,8 +65,8 @@ export function useProjectColumns(
     key: c.key, label: String(c.header), locked: c.key === 'project',
   }))} visibility={visibility} onChange={onChange} presets={[
     { id: 'all', label: '全部列', visibility: {} },
-    { id: 'compact', label: '精简评审', visibility: Object.fromEntries(reviews.map((c, i) =>
-      [c.key, all.some(row => row.groups[i]!.gates.length > 0)])) },
+    { id: 'compact', label: '精简评审', visibility: Object.fromEntries(reviews.map(c =>
+      [c.key, all.some(row => (row.groupsByKey.get(c.stageKey)?.gates.length ?? 0) > 0)])) },
     { id: 'core', label: '核心台账', visibility: Object.fromEntries(reviews.map(c => [c.key, false])) },
   ]} />;
   return { toggle, columns: columns.filter(c => visibility[c.key] !== false) };

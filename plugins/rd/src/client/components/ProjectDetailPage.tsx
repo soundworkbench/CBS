@@ -59,7 +59,7 @@ export function ProjectDetailPage(props: ProjectDetailPageProps) {
 function ProjectDetail(props: ProjectDetailPageProps) {
   const model = useProjectDetail(props);
   const {
-    project, roadmapItem, workflowNodes, isNative, canEditProject, isReadOnly, viewer,
+    project, roadmapItem, workflowNodes, isNative, canEditProject, canEditNodes, isReadOnly, viewer,
     editDrawerOpen, setEditDrawerOpen, detailStages, isSixStage, currentStageIndex, activeStageMeta, setSelectedStageKey,
     activeTab, setActiveTab, ipdDetail, criticalOpenCount, totalHours, hoursScope, setGateKey,
     sheetOpen, setSheetOpen, setCreateRequest, togglingId, sendingFeishu, setFeishuReceipt,
@@ -340,6 +340,7 @@ function ProjectDetail(props: ProjectDetailPageProps) {
         node={selectedNode}
         nodeDetail={selectedNodeDetail}
         isReadOnly={isReadOnly}
+        canEditNode={canEditNodes}
         onClose={() => setSheetOpen(false)}
         onUpdated={async () => {
           await loadProjectDetailData(undefined, true);
