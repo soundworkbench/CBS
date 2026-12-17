@@ -1,6 +1,6 @@
 import React, { useLayoutEffect, useRef } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
-import { Button, Collapsible, CollapsibleContent, CollapsibleTrigger, WorkbenchHoverCard } from '@soundworkbench/workbench-kit/patterns';
+import { Button, StatusPill, Collapsible, CollapsibleContent, CollapsibleTrigger, WorkbenchHoverCard } from '@soundworkbench/workbench-kit/patterns';
 import type { WorkflowNode } from '../../shared/types';
 import { attachDragPan, createRoadmapTimeline } from '../lib/ipd';
 import { period, reviewCode, reviewState, validDate, type OpenProject, type ProjectRow } from './projectModel';
@@ -79,7 +79,7 @@ export function ProjectGantt({ rows, today, level, quarter, expansion, setExpans
               </button>}>
               <strong>{g.n}</strong><p>{g.ef || '待排期'} · {reviewState([g]).label}</p>交付件 {g.rf}/{g.rc}
             </WorkbenchHoverCard>)}
-            <span>{label}</span>{delay > 0 && <span className="rd-ai-alert">延期 {delay} 天</span>}
+            <span>{label}</span>{delay > 0 && <StatusPill tone="danger">延期 {delay} 天</StatusPill>}
           </div> : <Button size="sm" variant="ghost" onClick={click}>待排期</Button>}
         </div>
       </div>

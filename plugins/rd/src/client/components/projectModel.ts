@@ -43,7 +43,7 @@ export function projectRows(projects: RdProject[], roadmap: RoadmapItem[], workf
   return projects.map(project => {
     const item = items.get(project.id);
     const nodes = workflows[project.id]?.nodes ?? [];
-    const delay = Math.max(project.od, item?.od ?? 0);
+    const delay = project.rel && !project.fin ? project.od : 0;
     const risk = (!project.fin && delay > 0) || project.ws?.delay || reviewState(nodes).tone === 'danger'
       ? '延期阻塞' : project.ws?.suspect || nodes.some(n => n.sp || (n.s === 'finished' && n.rf < n.rc)) ? '待核验' : '正常';
     const groups = stages.map(stage => {
@@ -53,7 +53,7 @@ export function projectRows(projects: RdProject[], roadmap: RoadmapItem[], workf
     }).filter(group => group.children.length);
     const span = period(nodes);
     const start = validDate(item?.start) ? item.start : span.start;
-    const end = item?.rel ?? project.rel;
+    const end = project.rel;
     const owner = project.localEditedFields?.includes('lpdt_role_code')
       ? project.lpdtRoleCode
       : (project.source === 'meegle' && project.lpdtRoleCode) || item?.owner ||

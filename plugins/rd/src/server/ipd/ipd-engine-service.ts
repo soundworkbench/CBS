@@ -15,7 +15,7 @@ import {
   type UpdateIpdProjectInput,
   type UpdateWorkflowNodeInput,
 } from '../../shared/ipd/index';
-import { mergeLocalEditedFields } from '../../shared/local-edit-fields';
+import { mergeLocalEditedFields, parseLocalEditedFields } from '../../shared/local-edit-fields';
 import {
   IpdServiceError,
   assertZeroPiiPayload,
@@ -472,12 +472,16 @@ export async function updateIpdProject(
     const patch: Record<string, unknown> = {};
     const beforeSnapshot: Record<string, unknown> = {};
     const afterSnapshot: Record<string, unknown> = {};
+    const isSynced = String(existing.source ?? 'meegle') !== 'native' && existing.data_source !== 'native';
     const changedFields: string[] = [];
 
     const applyField = (col: string, nextVal: unknown, currentVal: unknown) => {
       if (nextVal === undefined) return;
       const curNorm = currentVal === undefined ? null : currentVal;
-      if (nextVal === curNorm) return;
+      // Pinning the upstream value is itself a change, even when the dates coincide.
+      const pinDate = col === 'planned_release_date' && isSynced && nextVal !== null
+        && !parseLocalEditedFields(existing.local_edited_fields).has(col);
+      if (nextVal === curNorm && !pinDate) return;
       patch[col] = nextVal;
       beforeSnapshot[col] = curNorm;
       afterSnapshot[col] = nextVal;
@@ -507,7 +511,6 @@ export async function updateIpdProject(
       throw new IpdServiceError('NO_CHANGES', 400, '未检测到任何字段变更');
     }
 
-    const isSynced = String(existing.source ?? 'meegle') !== 'native' && existing.data_source !== 'native';
     const nowDate = new Date(nowMs);
     if (isSynced) {
       patch.local_edited_fields = mergeLocalEditedFields(existing.local_edited_fields, changedFields);

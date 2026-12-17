@@ -1,3 +1,4 @@
+import { shanghaiDay } from './project-release';
 import type { ActionContext, ActionHandler } from '@nocobase/server';
 import { extractRoleNames } from './auth-helpers';
 import type { RdSnapshotResponse } from '../shared/types';
@@ -31,15 +32,15 @@ export class SnapshotCache {
     const { state } = ctx;
     const user = state.currentUser;
     if (!user?.id || user.isGuest) return load();
+    const now = Date.now();
     let key: string;
     try {
-      key = JSON.stringify([view, user.id, state.currentRole, extractRoleNames(ctx).sort(),
+      key = JSON.stringify([shanghaiDay(now), view, user.id, state.currentRole, extractRoleNames(ctx).sort(),
         state.currentRoles, user.roles, state.permissions, user.permissions, state.tenantId]);
     } catch {
       // Some hosts expose circular ORM metadata. Never share a fallback key.
       return load();
     }
-    const now = Date.now();
     if (!options.forceRefresh) {
       const hit = this.entries.get(key);
       if (hit && hit.expires > now) return hit.result;

@@ -103,7 +103,7 @@ describe('project roadmap and list', () => {
     rerender(<ProjectsView {...props} rmLevel="公司级" />);
     expect(scroll.scrollLeft).toBe(215);
     const older = { ...card, id: 'QA-OLDER', rel: '2030-01-03' };
-    rerender(<ProjectsView {...props} projects={[project, {...project,id:older.id}]} roadmap={[card, older]} />);
+    rerender(<ProjectsView {...props} projects={[project, { ...project, id: older.id, rel: older.rel }]} roadmap={[card, older]} />);
     expect(scroll.scrollLeft).toBeGreaterThan(215);
     const button = screen.getByRole('button', { name: '今天' });
     button.focus();
@@ -194,14 +194,19 @@ it('renders one clickable review pill, batch actions and the matching embedded n
 
 it('expands three WBS levels and keeps the same project across five stages and filters', async () => {
   const props = viewProps();
-  const release = { ...card, ln: '新产研线', start: '2030-12-09', owner: '示例负责人', od: 3 };
+  const release = { ...card, ln: '新产研线', start: '2030-12-09', owner: '示例负责人', od: 19 };
+  const delayed = { ...project, od: 3 };
   const pending = { ...project, id: 'pending', n: '计划项目', st: '计划', rel: null };
   function Host() {
     const [tab, change] = React.useState(props.projTab);
     return <ProjectsView {...props} projTab={tab} onChangeProjTab={change} workflows={workflows}
-      projects={[project, pending]} roadmap={[release]} today="2031-02-17" />;
+      projects={[delayed, pending]} roadmap={[release]} today="2031-02-17" />;
   }
   const {container} = render(<Host />);
+  const pill = screen.getByText('延期 3 天');
+  expect(pill.dataset.tone).toBe('danger');
+  expect(pill.childElementCount).toBe(0);
+  expect(screen.getByText('待排期')).toBeTruthy();
   const switchTo = (name:string) => fireEvent.keyDown(screen.getByRole('tab',{name}), {key:'Enter'});
   fireEvent.click(screen.getByRole('button', { name: '阶段' }));
   fireEvent.click(screen.getByRole('option', { name: /开发/ }));
@@ -218,15 +223,15 @@ it('expands three WBS levels and keeps the same project across five stages and f
   fireEvent.click(screen.getByRole('button', { name: '月' }));
   expect(container.querySelector('.rm-month.is-now')?.textContent).toBe('2031/02');
   fireEvent.click(container.querySelector('.rd-wbs-bar')!);
-  expect(props.onClickProjectRow).toHaveBeenCalledWith(project);
+  expect(props.onClickProjectRow).toHaveBeenCalledWith(delayed);
   fireEvent.click(screen.getByText('L2 阶段'));
   expect(container.querySelectorAll('.rd-wbs-row')).toHaveLength(2);
   fireEvent.click(screen.getByRole('button', { name: '评审 ' + gate.n }));
-  expect(props.onClickProjectRow).toHaveBeenLastCalledWith(project,'review','gate');
+  expect(props.onClickProjectRow).toHaveBeenLastCalledWith(delayed,'review','gate');
   fireEvent.click(screen.getByText('L3 明细'));
   expect(container.querySelectorAll('.rd-wbs-row')).toHaveLength(3);
   fireEvent.click(screen.getByText(task.n));
-  expect(props.onClickProjectRow).toHaveBeenLastCalledWith(project,'review','task');
+  expect(props.onClickProjectRow).toHaveBeenLastCalledWith(delayed,'review','task');
   fireEvent.click(screen.getByRole('button',{name:'折叠 验证'}));
   expect(container.querySelectorAll('.rd-wbs-row')).toHaveLength(2);
   switchTo('看板');

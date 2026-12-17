@@ -116,6 +116,7 @@ export interface RdProject {
   hasWf: number;
   ws: WorkflowSummary | null;
   rel: string | null;
+  releaseSource?: 'manual' | 'review';
   od: number;
   source?: 'native' | 'meegle';
   grade?: 'S' | 'A' | 'B';

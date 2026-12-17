@@ -1,3 +1,4 @@
+import { shanghaiDay } from './project-release';
 import type { Database } from '@nocobase/database';
 import type { ActionContext, ActionHandler } from '@nocobase/server';
 import { hasFinancialViewRole } from '../shared/access-control/types';
@@ -879,17 +880,18 @@ export class RdReadCache {
         return;
       }
 
+      const now = this.nowFn();
       let cacheKey: string;
       try {
         const paramsKey = canonicalizeActionParams(ctx, spec.includeBodyKeys);
         cacheKey = `${actionName}|${scope.keyPrefix}|${paramsKey}`;
+        if (actionName === 'ipdProjectDetail') cacheKey += `|${shanghaiDay(now)}`;
       } catch {
         await handler(ctx, next);
         return;
       }
 
       const bypass = isRefreshRequested(ctx);
-      const now = this.nowFn();
 
       if (!bypass) {
         const hit = this.entries.get(cacheKey);
