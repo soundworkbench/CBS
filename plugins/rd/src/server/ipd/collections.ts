@@ -128,6 +128,13 @@ export const RD_PROJECTS_ADDITIVE_FIELDS: CollectionFieldOptions[] = [
     interface: 'input',
     uiSchema: { type: 'string', title: '最近本地编辑人', 'x-component': 'Input' },
   },
+  {
+    type: 'jsonb',
+    name: 'rematch_rollback_json',
+    allowNull: true,
+    interface: 'json',
+    uiSchema: { type: 'object', title: '流程重匹配回滚元数据', 'x-component': 'Input.JSON' },
+  },
 ];
 
 export const RD_WORKFLOW_NODES_ADDITIVE_FIELDS: CollectionFieldOptions[] = [
@@ -205,6 +212,41 @@ export const RD_WORKFLOW_NODES_ADDITIVE_FIELDS: CollectionFieldOptions[] = [
     allowNull: true,
     interface: 'input',
     uiSchema: { type: 'string', title: '实际完成日期', 'x-component': 'Input' },
+  },
+  {
+    type: 'string',
+    name: 'parent_node_key',
+    allowNull: true,
+    interface: 'input',
+    uiSchema: { type: 'string', title: '父级节点键', 'x-component': 'Input' },
+  },
+  {
+    type: 'boolean',
+    name: 'is_summary',
+    allowNull: true,
+    interface: 'checkbox',
+    uiSchema: { type: 'boolean', title: '是否汇总节点', 'x-component': 'Checkbox' },
+  },
+  {
+    type: 'string',
+    name: 'plan_level',
+    allowNull: true,
+    interface: 'input',
+    uiSchema: { type: 'string', title: '计划层级', 'x-component': 'Input' },
+  },
+  {
+    type: 'boolean',
+    name: 'archived',
+    allowNull: true,
+    interface: 'checkbox',
+    uiSchema: { type: 'boolean', title: '是否已软归档', 'x-component': 'Checkbox' },
+  },
+  {
+    type: 'string',
+    name: 'legacy_snapshot_id',
+    allowNull: true,
+    interface: 'input',
+    uiSchema: { type: 'string', title: '归档快照批次号', 'x-component': 'Input' },
   },
 ];
 
@@ -937,6 +979,7 @@ export const RD_WORKFLOW_NODE_STATUS_ENUM = [
   { value: 'pre_review', label: '预评审中', color: 'purple' },
   { value: 'done', label: '已完成', color: 'success' },
   { value: 'blocked', label: '已阻塞', color: 'error' },
+  { value: 'skipped', label: '不适用（跳过）', color: 'default' },
   { value: 'doing', label: '进行中（飞书只读）', color: 'processing' },
   { value: 'finished', label: '已完成（飞书只读）', color: 'success' },
 ] as const;
@@ -958,6 +1001,7 @@ export const IPD_ADDITIVE_MIGRATION_SQL: readonly string[] = [
   `ALTER TABLE IF EXISTS rd_projects ADD COLUMN IF NOT EXISTS local_edited_fields JSONB NOT NULL DEFAULT '[]'::jsonb`,
   `ALTER TABLE IF EXISTS rd_projects ADD COLUMN IF NOT EXISTS local_edited_at TIMESTAMPTZ`,
   `ALTER TABLE IF EXISTS rd_projects ADD COLUMN IF NOT EXISTS local_edited_by VARCHAR(128)`,
+  `ALTER TABLE IF EXISTS rd_projects ADD COLUMN IF NOT EXISTS rematch_rollback_json JSONB`,
   `DO $$
 DECLARE
   rel regclass := to_regclass('rd_projects');
@@ -1014,6 +1058,11 @@ END $$`,
   `ALTER TABLE IF EXISTS rd_workflow_nodes ADD COLUMN IF NOT EXISTS planned_end VARCHAR(40)`,
   `ALTER TABLE IF EXISTS rd_workflow_nodes ADD COLUMN IF NOT EXISTS actual_start VARCHAR(40)`,
   `ALTER TABLE IF EXISTS rd_workflow_nodes ADD COLUMN IF NOT EXISTS actual_end VARCHAR(40)`,
+  `ALTER TABLE IF EXISTS rd_workflow_nodes ADD COLUMN IF NOT EXISTS parent_node_key VARCHAR(120)`,
+  `ALTER TABLE IF EXISTS rd_workflow_nodes ADD COLUMN IF NOT EXISTS is_summary BOOLEAN`,
+  `ALTER TABLE IF EXISTS rd_workflow_nodes ADD COLUMN IF NOT EXISTS plan_level VARCHAR(64)`,
+  `ALTER TABLE IF EXISTS rd_workflow_nodes ADD COLUMN IF NOT EXISTS archived BOOLEAN`,
+  `ALTER TABLE IF EXISTS rd_workflow_nodes ADD COLUMN IF NOT EXISTS legacy_snapshot_id VARCHAR(120)`,
   `DO $$ BEGIN IF to_regclass('rd_workflow_nodes') IS NOT NULL THEN CREATE INDEX IF NOT EXISTS idx_rd_workflow_nodes_source ON rd_workflow_nodes (source); END IF; END $$`,
 ];
 

@@ -7,7 +7,7 @@ import type { RdProject, RoadmapItem, WorkflowData } from '../../shared/types';
 import { useListPage, type ListPage } from '../ui/useListPage';
 import { StandaloneHeading } from './WorkbenchPage';
 import { ProjectsListPanel, useProjectColumns } from './ProjectsListPanel';
-import { phase, projectRows, stages, type OpenProject, type ProjectTab } from './projectModel';
+import { PROJECT_STAGES, phase, projectRows, stages, type OpenProject, type ProjectTab } from './projectModel';
 import { deferPanel } from '../deferPanel';
 
 const ProjectGantt = deferPanel(() => import('./ProjectGantt').then(m => m.ProjectGantt));
@@ -140,11 +140,12 @@ export function ProjectsView({
     && (!categories.length || categories.includes(category))
     && (!status.length || status.includes(p.fin || category === '已结项' ? 'done' : 'open') || status.includes(risk))
     && [p.id, p.n, p.ln, owner, category].some(v => v?.toLowerCase().includes(term)));
-  const visible = filtered.filter(row => !stage || row.stage === stage);
-  const stageOptions = stages.map(s => ({
-    value: s,
-    label: s,
-    count: filtered.filter(row => row.stage === s).length,
+  const selectedStageKey = stage ? PROJECT_STAGES.find(s => s.label === stage)?.key : undefined;
+  const visible = filtered.filter(row => !selectedStageKey || row.stageKey === selectedStageKey);
+  const stageOptions = PROJECT_STAGES.map(s => ({
+    value: s.label,
+    label: s.label,
+    count: filtered.filter(row => row.stageKey === s.key).length,
   }));
   const filterKey = JSON.stringify({ query, lines, categories, status, stage, rmLevel, ovShowTest, ovTpl });
   const { rows, pagination } = useListPage(visible, '项目清单分页', filterKey, 20, {
@@ -211,9 +212,9 @@ export function ProjectsView({
         </TabsContent>
         <TabsContent value="board">
           <div className="rm-board" role="region" aria-label="阶段看板" style={{ gridTemplateColumns: `repeat(${stages.length}, minmax(11rem, 1fr))` }}>
-            {stages.map(s => {
-              const cards = visible.filter(row => row.stage === s);
-              return <section key={s} aria-label={s}><h3>{s} · {cards.length}</h3>
+            {PROJECT_STAGES.map(s => {
+              const cards = visible.filter(row => row.stageKey === s.key);
+              return <section key={s.key} aria-label={s.label}><h3>{s.label} · {cards.length}</h3>
                 {cards.map(({project:p, owner, delay, end}) => <Button variant="outline" key={p.id}
                   className="rm-card bg-card" onClick={() => open(p)}>
                   <strong>{p.n}</strong><span>{p.ln} · {p.rt}%</span><span>负责人 {owner}</span>

@@ -1,4 +1,4 @@
-import { currentProjectStage, nodeStage, normalizeProjectStage, PROJECT_STAGES, summarizeStages,
+import { currentProjectStage, getProjectStagesForTemplate, isSixStageTemplate, nodeStage, normalizeProjectStage, PROJECT_STAGES, summarizeStages,
   reviewEvidence, workflowStatus, type ProjectStageKey } from '../../shared/projectStages';
 import type { APIClientLike } from '@nocobase/client';
 import type { RdProject, WorkflowNode } from '../../shared/types';
@@ -57,6 +57,12 @@ export interface ProjectDetailStageMeta {
 }
 
 export const PROJECT_DETAIL_STAGES = PROJECT_STAGES;
+
+export function getDetailStages(templateKey?: string | null): readonly ProjectDetailStageMeta[] {
+  return getProjectStagesForTemplate(templateKey);
+}
+
+export { isSixStageTemplate };
 
 export const PROJECT_DETAIL_TABS: ReadonlyArray<{ key: ProjectDetailTabKey; label: string }> = [
   { key: 'overview', label: '概览' },
@@ -199,23 +205,34 @@ export async function fetchProjectProductLinks(
   };
 }
 
-export function mapTextToDetailStageKey(text: string): ProjectDetailStageKey {
-  return normalizeProjectStage(text).key;
+export function mapTextToDetailStageKey(text: string, templateKey?: string | null): ProjectDetailStageKey {
+  return normalizeProjectStage(text, '', '', templateKey).key;
 }
 
-export function mapNodeToDetailStageKey(node: Pick<WorkflowNode, 'st' | 't' | 'n'>): ProjectDetailStageKey {
-  return nodeStage(node).key;
+export function mapNodeToDetailStageKey(
+  node: Pick<WorkflowNode, 'st' | 't' | 'n'>,
+  templateKey?: string | null,
+): ProjectDetailStageKey {
+  return nodeStage(node, templateKey).key;
 }
 
 export function resolveCurrentStageIndex(project: RdProject, nodes: WorkflowNode[]): number {
-  return PROJECT_STAGES.indexOf(currentProjectStage(project, nodes));
+  const stages = getProjectStagesForTemplate(project.templateKey);
+  const current = currentProjectStage(project, nodes);
+  const idx = stages.findIndex((s) => s.key === current.key);
+  return idx >= 0 ? idx : 0;
 }
 
 // The native detail response may be newer than the snapshot. Merge by node
 // within the selected project only, retaining snapshot-only activities.
 export function detailStageSummaries(project: RdProject, nodes: WorkflowNode[], detail: IpdProjectDetailResponse | null) {
-  if (!detail || detail.project.workItemId !== project.id || project.source !== 'native') {
-    return project.stageSummaries ?? summarizeStages(nodes);
+  const templateKey = project.templateKey ?? detail?.project?.templateKey;
+  if (!detail || !detail.project || detail.project.workItemId !== project.id || (project.source !== 'native' && !isSixStageTemplate(templateKey))) {
+    const stages = getProjectStagesForTemplate(templateKey);
+    if (project.stageSummaries && project.stageSummaries.length === stages.length) {
+      return project.stageSummaries;
+    }
+    return summarizeStages(nodes, templateKey);
   }
   type Progress = Parameters<typeof summarizeStages>[0][number];
   const progress = new Map<string, Progress>(nodes.map(n => [n.k, n]));
@@ -235,7 +252,7 @@ export function detailStageSummaries(project: RdProject, nodes: WorkflowNode[], 
       rc: node.progressTotal ?? prev?.rc ?? 0, rf: node.progressDone ?? prev?.rf ?? 0,
     });
   }
-  return summarizeStages([...progress.values()]);
+  return summarizeStages([...progress.values()], templateKey);
 }
 
 export type StepState = 'done' | 'active' | 'pending';
@@ -257,25 +274,109 @@ const SEMANTIC_CATEGORY_ORDER = [
   { key: 'gate', title: '阶段评审与准出' },
 ] as const;
 
+function normalizeWbsCode(code?: string | null): string {
+  return String(code ?? '').trim();
+}
+
+export function resolveStageNodeParentKey(
+  node: WorkflowNode,
+  byKey: ReadonlyMap<string, WorkflowNode>,
+  byWbsCode?: ReadonlyMap<string, WorkflowNode>,
+): string | null {
+  const direct = node.parentKey?.trim();
+  if (direct && direct !== node.k && byKey.has(direct)) {
+    return direct;
+  }
+  if (byWbsCode) {
+    let code = normalizeWbsCode(node.t);
+    while (code.includes('.')) {
+      code = code.slice(0, code.lastIndexOf('.'));
+      const parent = byWbsCode.get(code);
+      if (parent && parent.k !== node.k) return parent.k;
+    }
+  }
+  return null;
+}
+
+export function buildNodeHierarchy(nodes: readonly WorkflowNode[]): {
+  topLevelNodes: WorkflowNode[];
+  childrenByParent: Map<string, WorkflowNode[]>;
+} {
+  const byKey = new Map<string, WorkflowNode>();
+  const byWbsCode = new Map<string, WorkflowNode>();
+  for (const n of nodes) {
+    byKey.set(n.k, n);
+    const code = normalizeWbsCode(n.t);
+    if (code && /^\d+(?:\.\d+)+$/.test(code) && !byWbsCode.has(code)) {
+      byWbsCode.set(code, n);
+    }
+  }
+
+  const parentOf = new Map<string, string | null>();
+  for (const n of nodes) {
+    parentOf.set(n.k, resolveStageNodeParentKey(n, byKey, byWbsCode));
+  }
+
+  const createsCycle = (nodeKey: string, parentKey: string): boolean => {
+    let curr: string | null | undefined = parentKey;
+    const seen = new Set<string>([nodeKey]);
+    while (curr) {
+      if (seen.has(curr)) return true;
+      seen.add(curr);
+      curr = parentOf.get(curr);
+    }
+    return false;
+  };
+
+  const childrenByParent = new Map<string, WorkflowNode[]>();
+  const topLevelNodes: WorkflowNode[] = [];
+  for (const n of nodes) {
+    const pKey = parentOf.get(n.k);
+    if (pKey && !createsCycle(n.k, pKey)) {
+      const list = childrenByParent.get(pKey) ?? [];
+      list.push(n);
+      childrenByParent.set(pKey, list);
+    } else {
+      topLevelNodes.push(n);
+    }
+  }
+
+  return { topLevelNodes, childrenByParent };
+}
+
 export function buildStageSteps(
   stageKey: ProjectDetailStageKey,
   allNodes: WorkflowNode[],
+  templateKey?: string | null,
 ): StageStepGroup[] {
-  const stageNodes = allNodes.filter((n) => mapNodeToDetailStageKey(n) === stageKey);
+  const stageNodes = allNodes.filter((n) => mapNodeToDetailStageKey(n, templateKey) === stageKey);
   if (stageNodes.length === 0) return [];
 
+  // Build complete parent-child hierarchy within the stage first, then bucket by root node's swimlane
+  const { topLevelNodes, childrenByParent } = buildNodeHierarchy(stageNodes);
+
+  const collectSubtree = (root: WorkflowNode, out: WorkflowNode[], visited: Set<string>) => {
+    if (visited.has(root.k)) return;
+    visited.add(root.k);
+    out.push(root);
+    for (const child of childrenByParent.get(root.k) ?? []) {
+      collectSubtree(child, out, visited);
+    }
+  };
+
   const buckets = new Map<string, WorkflowNode[]>();
-  for (const node of stageNodes) {
-    const isGate = node.g === 1 || node.bd === 'gate';
+  const visited = new Set<string>();
+  for (const root of topLevelNodes) {
+    const isGate = root.g === 1 || root.bd === 'gate';
     const categoryKey = isGate
       ? 'gate'
-      : node.bd === 'biz'
+      : root.bd === 'biz'
         ? 'biz'
-        : node.bd === 'mfg'
+        : root.bd === 'mfg'
           ? 'mfg'
           : 'eng';
     const list = buckets.get(categoryKey) ?? [];
-    list.push(node);
+    collectSubtree(root, list, visited);
     buckets.set(categoryKey, list);
   }
 
@@ -285,10 +386,11 @@ export function buildStageSteps(
 
   let activeAssigned = false;
   return ordered.map((bucket, idx) => {
-    const doneCount = bucket.nodes.filter((n) => n.s === 'finished').length;
-    const totalCount = bucket.nodes.length;
+    const applicable = bucket.nodes.filter((n) => n.s !== 'skipped');
+    const doneCount = applicable.filter((n) => n.s === 'finished').length;
+    const totalCount = applicable.length;
     const allDone = doneCount === totalCount && totalCount > 0;
-    const hasDoing = bucket.nodes.some((n) => n.s === 'doing');
+    const hasDoing = applicable.some((n) => n.s === 'doing');
     let state: StepState = 'pending';
     if (allDone) {
       state = 'done';
@@ -334,8 +436,14 @@ export interface StageChecklistSummary {
   canLaunchFeishu: boolean;
 }
 
-export function mapDetailNodeStage(node: IpdWorkflowNodeDetail): ProjectDetailStageKey {
-  return mapNodeToDetailStageKey({ st: node.stageLabel || node.stageKey, t: node.code, n: node.name });
+export function mapDetailNodeStage(
+  node: IpdWorkflowNodeDetail,
+  templateKey?: string | null,
+): ProjectDetailStageKey {
+  return mapNodeToDetailStageKey(
+    { st: node.stageLabel || node.stageKey, t: node.code, n: node.name },
+    templateKey,
+  );
 }
 
 export function buildStageChecklist(
@@ -344,9 +452,11 @@ export function buildStageChecklist(
   ipdDetail: IpdProjectDetailResponse | null,
   trVerdict: IpdTrGateVerdict | null,
   selectedGateKey?: string,
+  templateKey?: string | null,
 ): StageChecklistSummary {
-  const stageWfNodes = allNodes.filter((n) => mapNodeToDetailStageKey(n) === stage.key);
-  const stageDetailNodes = (ipdDetail?.nodes ?? []).filter((n) => mapDetailNodeStage(n) === stage.key);
+  const effectiveTplKey = templateKey ?? ipdDetail?.project?.templateKey;
+  const stageWfNodes = allNodes.filter((n) => mapNodeToDetailStageKey(n, effectiveTplKey) === stage.key);
+  const stageDetailNodes = (ipdDetail?.nodes ?? []).filter((n) => mapDetailNodeStage(n, effectiveTplKey) === stage.key);
   const gates = ipdDetail
     ? stageDetailNodes.filter(n => n.nodeType === 'gate' && !n.isTailoredOut)
       .map(n => ({ key: n.nodeKey, name: n.name }))

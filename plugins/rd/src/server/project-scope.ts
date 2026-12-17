@@ -77,7 +77,7 @@ async function readMembership(db: Database, viewer: ProjectViewer) {
     rows('rd_projects', ['id', 'work_item_id', 'lpdt_role_code', 'project_members', 'raw_json',
       'project_manager', 'product_manager', 'project_manager_name', 'product_manager_name',
       'project_manager_user_id', 'product_manager_user_id', 'owner', 'pm', ...identities]),
-    rows('rd_workflow_nodes', ['project_work_item_id', 'owner_role', 'raw_json', ...identities]),
+    rows('rd_workflow_nodes', ['project_work_item_id', 'archived', 'owner_role', 'raw_json', ...identities]),
     rows('rd_ipd_tasks', ['project_id', ...identities]),
     rows('rd_ipd_risks', ['project_id', ...identities]),
     rows('rd_ipd_issues', ['project_id', 'source_type', ...identities]),
@@ -86,7 +86,7 @@ async function readMembership(db: Database, viewer: ProjectViewer) {
     rows('rd_test_plan_runs', ['plan_id', 'executed_by', ...identities]),
   ]);
   for (const plan of tests) plans.set(str(plan.id), str(plan.project_id));
-  for (const row of [...tasks, ...risks, ...issues, ...nodes, ...defects, ...tests]) {
+  for (const row of [...tasks, ...risks, ...issues, ...nodes.filter(node => node.archived !== true), ...defects, ...tests]) {
     if (complaint(row)) continue;
     // Template-generated nodes copy the role label into owner_name before assignment.
     const assigned = row.owner_role && row.owner_name === row.owner_role ? { ...row, owner_name: '' } : row;
@@ -152,6 +152,7 @@ export class ProjectScope {
   }
 
   async allows(table: string, row: Row): Promise<boolean> {
+    if (table === 'rd_workflow_nodes' && row.archived === true) return false;
     // Complaints have their own product-line, owner and collaborator policy.
     if (table === 'rd_ipd_issues' && complaint(row)) return true;
     const { codes, internal, plans } = await this.visible();
@@ -207,7 +208,8 @@ export class ProjectScope {
       const value = key && query.where?.[key];
       if (typeof value === 'string' && table !== 'rd_projects') await this.requireProject(value);
       if (Array.isArray(attributes) && key) {
-        query.attributes = [...new Set([...attributes, key, ...(table === 'rd_ipd_issues' ? ['source_type'] : [])])];
+        query.attributes = [...new Set([...attributes, key, ...(table === 'rd_ipd_issues' ? ['source_type'] : []),
+          ...(table === 'rd_workflow_nodes' ? ['archived'] : [])])];
       }
       const targeted = single || (query.where?.id != null && typeof query.where.id !== 'object');
       // Push the allow-list down for ordinary Sequelize lists. Keep direct lookups

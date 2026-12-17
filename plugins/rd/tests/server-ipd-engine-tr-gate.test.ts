@@ -37,7 +37,7 @@ describe('IPD Native Engine — TR Gate Readiness, SoD, Concurrency Locks & BFS 
     // Project WITHOUT planningProductCode (unlinked PLM -> must fail closed!)
     const unlinked = await createNativeProject(
       db,
-      { name: 'CRY-UNLINKED 测试机', lineName: '光学成像', grade: 'A' },
+      { name: 'CRY-UNLINKED 测试机', lineName: '光学成像', grade: 'A', templateKey: 'pdp_demo_v1' },
       PDT_ACTOR,
     );
     const pid = unlinked.project.workItemId;
@@ -90,6 +90,7 @@ describe('IPD Native Engine — TR Gate Readiness, SoD, Concurrency Locks & BFS 
         name: 'CRY-MISSING-COL',
         lineName: '光学成像',
         grade: 'A',
+        templateKey: 'pdp_demo_v1',
         planningProductCode: '5016005555',
       },
       PDT_ACTOR,
@@ -101,7 +102,7 @@ describe('IPD Native Engine — TR Gate Readiness, SoD, Concurrency Locks & BFS 
     // Cross-project isolation on real schema DB (no project_work_item_id on markups/packages!)
     const projA = await createNativeProject(
       db,
-      { name: 'CRY-ISO-A', lineName: '光学成像', grade: 'A', planningProductCode: '5016001111' },
+      { name: 'CRY-ISO-A', lineName: '光学成像', grade: 'A', templateKey: 'pdp_demo_v1', planningProductCode: '5016001111' },
       PDT_ACTOR,
     );
     await db.getCollection('rd_plm_file_markups')!.model.create({
@@ -138,6 +139,7 @@ describe('IPD Native Engine — TR Gate Readiness, SoD, Concurrency Locks & BFS 
         name: 'GRID7511 光学检测仪',
         lineName: '光学成像',
         grade: 'B',
+        templateKey: 'pdp_demo_v1',
         planningProductCode: '5016007300',
       },
       PDT_ACTOR,
@@ -338,6 +340,7 @@ describe('IPD Native Engine — TR Gate Readiness, SoD, Concurrency Locks & BFS 
         name: 'GRID9011 量产发布验证',
         lineName: '光学成像',
         grade: 'S',
+        templateKey: 'pdp_demo_v1',
         planningProductCode: '5016008800',
       },
       PDT_ACTOR,

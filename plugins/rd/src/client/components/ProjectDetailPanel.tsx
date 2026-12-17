@@ -1,7 +1,7 @@
 import React from 'react';
 import type { RdProject, WorkflowNode } from '../../shared/types';
 import type { useProjectDetail } from './useProjectDetail';
-import { PRODUCT_LINK_ROLE_LABELS, PRODUCT_VERSION_TRACK_LABELS, PROJECT_DETAIL_TABS, type StageChecklistItem } from './projectDetailModel';
+import { buildNodeHierarchy, PRODUCT_LINK_ROLE_LABELS, PRODUCT_VERSION_TRACK_LABELS, PROJECT_DETAIL_TABS, type StageChecklistItem } from './projectDetailModel';
 import { AlertCircle, AlertTriangle, ArrowRight, Check, CheckCircle2, ChevronDown, ChevronRight,
   Clock, Link2, Lock, Send, Sparkles } from 'lucide-react';
 import { Button, StatusPill } from '@soundworkbench/workbench-kit/patterns';
@@ -28,11 +28,12 @@ export function ProjectDetailPanel({ model, project, linkedPartCode }: {
   linkedPartCode?: string;
 }) {
   const {
-    isNative, canEditProject, isReadOnly, activeTab, setActiveTab, showAiPrereview, setShowAiPrereview,
+    isNative, canEditProject, canEditNodes, isReadOnly, activeTab, setActiveTab, showAiPrereview, setShowAiPrereview,
     linkedProducts, catalogProducts, linkedProductsLoading, trVerdict, criticalOpenCount, totalHours,
-    hoursScope, setGateKey, setSheetOpen, createRequest, togglingId, sendingFeishu, feishuReceipt,
+    hoursScope, setGateKey, setSheetOpen, createRequest, togglingId, skippingNodeKey, sendingFeishu, feishuReceipt,
     setFeishuReceipt, feishuError, setFeishuError, setSelectedNodeKey, loadLinkedProducts,
     loadProjectDetailData, activeStageMeta, stageSteps, checklist, isStepExpanded, handleToggleStep,
+    expandedParents, handleToggleParent, handleToggleSkipNode,
     handleToggleChecklistItem, handleLaunchFeishuReview, apiClient, currentUser, onNavigateToPlm, onDataChanged, onToast,
   } = model;
   const progressRatio =
@@ -58,6 +59,7 @@ export function ProjectDetailPanel({ model, project, linkedPartCode }: {
   };
 
   const renderNodeStatusText = (node: WorkflowNode) => {
+    if (node.s === 'skipped') return { label: '不适用（跳过）', tone: 'quiet' as const };
     if (node.reviewStatus === 'blocked') return { label: '有卡点', tone: 'danger' as const };
     if (node.reviewStatus === 'pre_review') return { label: '待核验', tone: 'active' as const };
     if (node.s === 'finished') return { label: '已完成', tone: 'ok' as const };
@@ -120,32 +122,123 @@ export function ProjectDetailPanel({ model, project, linkedPartCode }: {
           {stageSteps.map((step, idx) => {
             const unwrapped = step.nodes.length === 1 || stageSteps.length === 1;
             const expanded = unwrapped || isStepExpanded(step.id, step.state, idx, hasActiveStep);
-            const taskRows = (
-              <div className={`rd-pd-task-list${unwrapped ? ' rd-pd-task-list--unwrapped' : ''}`}>
-                {step.nodes.map((node) => {
-                  const ownerText = node.ow[0] || node.rl || '待分配';
-                  const statusText = renderNodeStatusText(node);
-                  return (
-                    <button
-                      key={node.k}
-                      type="button"
-                      className="rd-pd-task-row"
-                      data-task-node={node.k}
-                      tabIndex={expanded ? 0 : -1}
-                      onClick={() => { setSelectedNodeKey(node.k); setSheetOpen(true); }}
+            const taskRows = (() => {
+              const { topLevelNodes, childrenByParent } = buildNodeHierarchy(step.nodes);
+
+              const renderNodeItem = (node: WorkflowNode, depth: number): React.ReactNode => {
+                const ownerText = node.ow[0] || node.rl || '待分配';
+                const statusText = renderNodeStatusText(node);
+                const children = childrenByParent.get(node.k) ?? [];
+                const hasChildren = children.length > 0;
+                const isChildrenExpanded = Boolean(expandedParents[node.k]);
+                const applicableChildren = children.filter((c) => c.s !== 'skipped');
+                const doneChildren = applicableChildren.filter((c) => c.s === 'finished').length;
+                const isSkipped = node.s === 'skipped';
+                const canQuickSkip = canEditNodes && !node.isSummary && !hasChildren;
+
+                return (
+                  <React.Fragment key={node.k}>
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 4,
+                        paddingLeft: depth > 0 ? depth * 20 : 0,
+                      }}
                     >
-                      {renderNodeStatusIcon(node)}
-                      <span className="rd-pd-task-name">{node.n}</span>
-                      <span className="rd-pd-owner">{ownerText}</span>
-                      <span className="rd-pd-due">{node.ef || '待排期'}</span>
-                      <span className="rd-pd-status-text" data-tone={statusText.tone}>
-                        {statusText.label}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            );
+                      {hasChildren && (
+                        <button
+                          type="button"
+                          aria-label={isChildrenExpanded ? `收起 ${node.n} 子任务` : `展开 ${node.n} 子任务`}
+                          aria-expanded={isChildrenExpanded}
+                          data-expand-children={node.k}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleToggleParent(node.k);
+                          }}
+                          style={{
+                            border: 'none',
+                            background: 'transparent',
+                            padding: '4px',
+                            cursor: 'pointer',
+                            color: 'var(--muted-foreground)',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                          }}
+                        >
+                          {isChildrenExpanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="rd-pd-task-row"
+                        data-task-node={node.k}
+                        data-node-skipped={isSkipped ? 'true' : 'false'}
+                        data-node-depth={depth}
+                        tabIndex={expanded ? 0 : -1}
+                        style={{ flex: 1, opacity: isSkipped ? 0.58 : 1 }}
+                        onClick={() => { setSelectedNodeKey(node.k); setSheetOpen(true); }}
+                      >
+                        {renderNodeStatusIcon(node)}
+                        <span
+                          className="rd-pd-task-name"
+                          style={isSkipped ? { textDecoration: 'line-through' } : undefined}
+                        >
+                          {node.t ? `${node.t} ` : ''}{node.n}
+                        </span>
+                        {hasChildren && (
+                          <span
+                            data-summary-progress={node.k}
+                            style={{ fontSize: '11px', color: 'var(--muted-foreground)', whiteSpace: 'nowrap' }}
+                          >
+                            子任务 {doneChildren}/{applicableChildren.length}
+                          </span>
+                        )}
+                        <span className="rd-pd-owner">{ownerText}</span>
+                        <span className="rd-pd-due">{node.ef || '待排期'}</span>
+                        <span className="rd-pd-status-text" data-tone={statusText.tone}>
+                          {statusText.label}
+                        </span>
+                      </button>
+                      {canQuickSkip && (
+                        <button
+                          type="button"
+                          data-skip-node={node.k}
+                          disabled={skippingNodeKey === node.k}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void handleToggleSkipNode(node.k, isSkipped);
+                          }}
+                          style={{
+                            border: '1px solid var(--border)',
+                            background: 'var(--card)',
+                            color: 'var(--muted-foreground)',
+                            borderRadius: '6px',
+                            padding: '3px 7px',
+                            fontSize: '11px',
+                            cursor: 'pointer',
+                            whiteSpace: 'nowrap',
+                          }}
+                        >
+                          {isSkipped ? '恢复' : '不适用'}
+                        </button>
+                      )}
+                    </div>
+                    {hasChildren && isChildrenExpanded && (
+                      <div data-children-group={node.k}>
+                        {children.map((child) => renderNodeItem(child, depth + 1))}
+                      </div>
+                    )}
+                  </React.Fragment>
+                );
+              };
+
+              return (
+                <div className={`rd-pd-task-list${unwrapped ? ' rd-pd-task-list--unwrapped' : ''}`}>
+                  {topLevelNodes.map((node) => renderNodeItem(node, 0))}
+                </div>
+              );
+            })();
             return (
               <div
                 key={step.id}

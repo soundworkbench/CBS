@@ -35,7 +35,7 @@ export interface DeliverableItem {
   f: DeliverableFile[];
 }
 
-export type WorkflowNodeStatus = 'finished' | 'doing' | 'not_started';
+export type WorkflowNodeStatus = 'finished' | 'doing' | 'not_started' | 'skipped';
 export type WorkflowBand = 'gate' | 'biz' | 'eng' | 'mfg';
 
 export interface WorkflowNode {
@@ -63,6 +63,11 @@ export interface WorkflowNode {
   dv: DeliverableItem[];
   pr: string[];
   nx: string[];
+  parentKey?: string | null;
+  isSummary?: boolean;
+  planLevel?: string;
+  wbsLevel?: number;
+  reviewType?: string | null;
 }
 
 export interface WorkflowData {
@@ -107,6 +112,7 @@ export interface RdProject {
   weekly?: Partial<import('./weekly').Weekly>;
   activeTasks?: string[];
   stageSummaries?: import('./projectStages').ProjectStageSummary[];
+  templateKey?: string;
   id: string;
   n: string;
   tpl: string;

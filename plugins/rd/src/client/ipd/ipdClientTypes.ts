@@ -1,4 +1,11 @@
 import { DEFAULT_IPD_TEMPLATE_KEY, IPD_STANDARD_PHASES, IPD_STANDARD_LANES, IPD_STANDARD_PDP_NODES } from '../../shared/ipd/demo';
+import {
+  PRODUCT_DEV_FLOW_NODES,
+  PRODUCT_DEV_FLOW_PHASES,
+  PRODUCT_DEV_FLOW_TEMPLATE_KEY,
+  PRODUCT_DEV_FLOW_TEMPLATE_NAME,
+  PRODUCT_DEV_FLOW_TEMPLATE_VERSION,
+} from '../../shared/ipd/productDevFlowTemplate';
 /**
  * Frontend domain types & canonical metadata aligned 100% with Track A (`src/shared/ipd/types.ts`).
  * Zero PII: all actor/owner fields represent organizational roles or internal user IDs only.
@@ -26,7 +33,8 @@ export type IpdNodeStatus =
   | 'in_progress'
   | 'pre_review'
   | 'done'
-  | 'blocked';
+  | 'blocked'
+  | 'skipped';
 
 export type IpdPreReviewStage =
   | '立项'
@@ -70,7 +78,9 @@ export type IpdAuditAction =
   | 'tr_approved'
   | 'tr_rejected'
   | 'tr_reopened'
-  | 'feishu_callback';
+  | 'feishu_callback'
+  | 'template_rematched'
+  | 'template_rematch_rolled_back';
 
 export type IpdFeishuCardKind =
   | 'tr_review'
@@ -339,6 +349,7 @@ export interface IpdTrGateVerdict {
 
 export interface IpdTemplatesResponse {
   templates: IpdTemplate[];
+  defaultTemplateKey?: string;
 }
 
 export interface IpdEmployeeDirectoryItem {
@@ -497,6 +508,7 @@ export const IPD_STATUS_META: Record<
   pre_review: { label: '待预评审', dotColor: 'var(--cs-warning-fg)' },
   done: { label: '已完成', dotColor: 'var(--cs-success-fg)' },
   blocked: { label: '延期阻塞', dotColor: 'var(--cs-danger-fg)' },
+  skipped: { label: '不适用（跳过）', dotColor: 'var(--muted-foreground)' },
 };
 
 export const IPD_DELIVERABLE_STATUS_META: Record<
@@ -594,17 +606,33 @@ export const IPD_LPDT_ROLES: ReadonlyArray<{ code: string; label: string }> = [
   { code: 'LPDT_GAMMA', label: 'PDT经理（示例丙 PDT）' },
 ];
 
-export { DEFAULT_IPD_TEMPLATE_KEY, IPD_STANDARD_PHASES, IPD_STANDARD_LANES };
+export {
+  DEFAULT_IPD_TEMPLATE_KEY,
+  PRODUCT_DEV_FLOW_TEMPLATE_KEY,
+  IPD_STANDARD_PHASES,
+  IPD_STANDARD_LANES,
+};
 export const DEFAULT_PDP_TEMPLATE_NODES: readonly IpdTemplateNode[] = IPD_STANDARD_PDP_NODES;
 
 export const DEFAULT_IPD_TEMPLATES: readonly IpdTemplate[] = [
   {
+    templateKey: PRODUCT_DEV_FLOW_TEMPLATE_KEY,
+    name: PRODUCT_DEV_FLOW_TEMPLATE_NAME,
+    category: 'PDP',
+    version: PRODUCT_DEV_FLOW_TEMPLATE_VERSION,
+    isActive: true,
+    description: '产品开发流程（6阶段·148节点）· 21 阶段评审 · 193 交付物',
+    phases: [...PRODUCT_DEV_FLOW_PHASES],
+    lanes: [...IPD_STANDARD_LANES],
+    nodes: [...PRODUCT_DEV_FLOW_NODES],
+  },
+  {
     templateKey: DEFAULT_IPD_TEMPLATE_KEY,
-    name: 'IPD 产品开发标准流程 PDP',
+    name: '标准研发流程（旧7阶段）',
     category: 'PDP',
     version: '2.0',
     isActive: true,
-    description: '6 阶段 · 4 泳道 · 24 节点 · 绑定 PLM 准出核验',
+    description: '保留旧 7 阶段模板 · 4 泳道 · 24 管控节点',
     phases: [...IPD_STANDARD_PHASES],
     lanes: [...IPD_STANDARD_LANES],
     nodes: [...DEFAULT_PDP_TEMPLATE_NODES],
