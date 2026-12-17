@@ -1,3 +1,4 @@
+import { complaintDdl } from './complaint-schema';
 import { defineCollection, type Database } from '@nocobase/database';
 import { isPostgresDb } from '../sap-plm-service';
 
@@ -374,6 +375,7 @@ export const IPD_OPS_WAVE2A_COLLECTION_NAMES = IPD_OPS_WAVE2A_COLLECTIONS.map((c
 );
 
 export const IPD_OPS_RESTRICTED_REST_COLLECTION_NAMES = [
+  'rd_ipd_issues',
   'rd_ipd_timesheets',
   'rd_ipd_requirements',
   'rd_ipd_risks',
@@ -457,6 +459,7 @@ export const IPD_OPS_WAVE2A_DDL_STATEMENTS: readonly string[] = [
   `DO $$ BEGIN IF to_regclass('rd_ipd_tasks') IS NOT NULL THEN CREATE INDEX IF NOT EXISTS "idx_rd_ipd_task_assignee" ON "rd_ipd_tasks" ("assignee_user_id"); END IF; END $$`,
   `DO $$ BEGIN IF to_regclass('rd_ipd_tasks') IS NOT NULL THEN CREATE INDEX IF NOT EXISTS "idx_rd_ipd_task_req_id" ON "rd_ipd_tasks" ("requirement_id"); END IF; END $$`,
 
+  ...complaintDdl,
   // Additive nullable columns on rd_ipd_issues
   `ALTER TABLE IF EXISTS "rd_ipd_issues" ADD COLUMN IF NOT EXISTS "source_system" VARCHAR(32) NOT NULL DEFAULT 'native'`,
   `ALTER TABLE IF EXISTS "rd_ipd_issues" ADD COLUMN IF NOT EXISTS "external_work_item_id" VARCHAR(128)`,

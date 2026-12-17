@@ -1,3 +1,4 @@
+import { maskCustomer } from '../../shared/ipd-ops/complaints';
 import type { Database } from '@nocobase/database';
 import {
   IPD_ISSUE_ALLOWED_TRANSITIONS,
@@ -58,6 +59,9 @@ function getIssuesModel(db: Database) {
 export function mapIssueRow(raw: Record<string, any>): IpdIssueRecord {
   return {
     id: Number(raw.id ?? 0),
+    ...(raw.source_type === 'customer_complaint' && {
+      productLine: String(raw.product_line ?? ''), maskedCustomer: maskCustomer(raw.customer_alias),
+    }),
     issueCode: String(raw.issue_code ?? ''),
     sourceType: (raw.source_type || 'hardware_dvt') as IpdIssueSourceType,
     severity: (raw.severity || 'S1') as IpdIssueSeverity,
@@ -264,6 +268,7 @@ export async function createIpdIssue(
         {
           issue_code: issueCode,
           source_type: data.sourceType,
+          ...(data.sourceType === 'customer_complaint' && { owner_user_id: actor.userId }),
           severity: data.severity,
           project_id: data.projectId,
           product_code: data.productCode,
@@ -343,6 +348,9 @@ export async function updateIpdIssue(
     );
   }
 
+  if (existing.sourceType === 'customer_complaint' || data.sourceType === 'customer_complaint') {
+    throw new IpdOpsServiceError('COMPLAINT_REQUIRED', 409, '请在客诉 8D 详情中修改');
+  }
   const nextStatus = data.status ?? existing.status;
   const nextSeverity = data.severity ?? existing.severity;
   const nextRootCause = data.rootCause ?? existing.rootCause;
@@ -434,6 +442,7 @@ export async function escalateIpdIssueToEcr(
   actor: WorkbenchActor,
   _nowMs = Date.now(),
   createEcrHook?: IpdIssueEcrCreateHook,
+  verifyComplaint?: () => Promise<{ userId: string; admin: boolean; writer: boolean }>,
 ): Promise<IpdIssueEscalateEcrResponse> {
   if (!Number.isInteger(id) || id <= 0) {
     throw new IpdOpsServiceError('INVALID_ISSUE_ID', 400, '问题 ID 无效');
@@ -496,6 +505,13 @@ export async function escalateIpdIssueToEcr(
       );
     }
 
+    const complaint = issue.sourceType === 'customer_complaint' ? toPlain(row) : null;
+    if (complaint) {
+      const editor = await verifyComplaint?.();
+      if (!transaction || !editor?.writer || (!editor.admin && editor.userId !== complaint.owner_user_id)) {
+        throw new IpdOpsServiceError('FORBIDDEN', 403, '仅责任人或管理员可转客诉变更');
+      }
+    }
     if (issue.linkedEcrNo) {
       throw new IpdOpsServiceError(
         'ISSUE_ALREADY_LINKED_ECR',
@@ -567,10 +583,17 @@ export async function escalateIpdIssueToEcr(
         issue.status === 'open' || issue.status === 'triaged' ? 'fixing' : issue.status;
 
       await model.update(
-        { linked_ecr_no: ecrNo, status: nextStatus },
+        { linked_ecr_no: ecrNo, status: nextStatus,
+          ...(complaint?.product_line && nextStatus !== issue.status && {
+            local_edited_fields: [...new Set([...(complaint.local_edited_fields ?? []), 'status'])],
+          }) },
         { where: { id, linked_ecr_no: ECR_CLAIM_SENTINEL }, ...txOpts },
       );
 
+      if (complaint) {
+        await db.sequelize.query("INSERT INTO rd_complaint_audit(event,actor,issue_id,detail) VALUES('ecr',$1,$2,$3::jsonb)",
+          { transaction, bind: [actor.userId, id, JSON.stringify({ version: claimedVersion, status: nextStatus })] });
+      }
       const refreshed = await model.findOne({ where: { id }, ...txOpts });
       const updatedIssue = refreshed
         ? mapIssueRow(toPlain(refreshed))

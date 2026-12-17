@@ -357,6 +357,10 @@ export async function bulkEditWorkItems(
         continue;
       }
 
+      if (entityType === 'issues' && existing.source_type === 'customer_complaint') {
+        skipped.push({ id, code: 'COMPLAINT_REQUIRED', reason: '请在客诉 8D 详情中修改' });
+        continue;
+      }
       const currentLockVersion = Number(existing.lock_version ?? 1);
       const expectedVer = expectedVersions?.[String(id)];
       if (expectedVer !== undefined && expectedVer !== currentLockVersion) {
