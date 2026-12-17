@@ -65,3 +65,22 @@ export function maskCustomer(alias?: string) {
   const chars = Array.from(alias?.trim() || '');
   return chars.length > 1 ? chars[0] + '＊＊＊' : '＊＊＊';
 }
+
+// Only the host's internal people field can supply names. Never infer them from team or owner_name.
+export function isFollowUpName(value: unknown): value is string {
+  return typeof value === 'string' && /^\p{Script=Han}{2,12}$/u.test(value)
+    && !/(?:部门|岗位|中心|团队|工程师|主管|经理|专员|负责人|总监|部|组|岗)$/.test(value);
+}
+
+export function complaintPeople(issue: IpdIssueRecord) {
+  if (issue.followUpNames !== undefined) {
+    const names = issue.followUpNames;
+    if (!Array.isArray(names) || !names.every(isFollowUpName)) return { owner: '待分配', others: [] };
+    return { owner: names[0] || '待分配', others: names.slice(1) };
+  }
+  // Local registrations have workbench IDs only.
+  return {
+    owner: /^成员 #[1-9]\d{0,15}$/.test(issue.ownerName) ? issue.ownerName : '待分配',
+    others: (issue.collaborators ?? []).map(id => '成员 #' + id),
+  };
+}

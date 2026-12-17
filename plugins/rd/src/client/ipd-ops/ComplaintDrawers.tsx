@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Button, Checkbox, Input, Textarea } from '@soundworkbench/workbench-kit/patterns';
 import { Plus, X } from 'lucide-react';
 import {
-  complaintExtras, complaintKeys, complaintLabels, complaintLines, lineExtensions, normalizeComplaintLine,
+  complaintExtras, complaintKeys, complaintLabels, complaintLines, complaintPeople, lineExtensions, maskCustomer, normalizeComplaintLine,
   type ComplaintDetail, type ComplaintFields,
   type ComplaintCard, type ComplaintRule, type ComplaintKey,
 } from '../../shared/ipd-ops/complaints';
@@ -56,7 +56,8 @@ export function ComplaintDrawer({ id, projectId, projects, readOnly, onClose, on
     let active = true;
     complaintRequest<ComplaintDetail>('complaintGet', { id }).then(data => {
       if (!active) return;
-      const fields = { ...data.fields, productLine: normalizeComplaintLine(data.fields.productLine) };
+      const fields = { ...data.fields, productLine: normalizeComplaintLine(data.fields.productLine),
+        customerAlias: maskCustomer(data.fields.customerAlias) };
       setDetail({ ...data, fields });
       setFields(fields);
       setOwner(data.ownerUserId);
@@ -119,6 +120,7 @@ export function ComplaintDrawer({ id, projectId, projects, readOnly, onClose, on
   const savedExtras = detail && fields.productLine === detail.fields.productLine
     ? { ...detail.customFields, ...activeExtras } : activeExtras;
   const projectListId = React.useId();
+  const followUp = detail && complaintPeople(detail.issue);
   const extraNames = [...new Set([...Object.keys(extension), ...Object.keys(activeExtras)])];
   return <RightDrawer open drawerKey="complaint" title={creating ? '登记客户投诉' : '客户投诉 · 8D 详情'}
     subtitle={detail ? detail.issue.issueCode : '仅填写客户代称，请勿录入个人联系方式'} onClose={onClose}>
@@ -141,27 +143,34 @@ export function ComplaintDrawer({ id, projectId, projects, readOnly, onClose, on
               options={statuses.map(value => ({ value, label: IPD_ISSUE_STATUS_LABELS[value as IpdIssueStatus] }))}
               onValueChange={value => change('status', value)} />
           </label>
+          {followUp && <>
+            <div style={fieldStyle}><strong>责任人</strong><span>{followUp.owner}</span></div>
+            <div style={fieldStyle}><strong>协同人员</strong><span>{followUp.others.join('、') || '—'}</span></div>
+          </>}
+        </div>
+        {(creating || (detail?.canEdit && !readOnly)) && <details open={creating || detail?.issue.followUpNames === undefined}>
+          <summary>工作台成员设置</summary>
           <label style={fieldStyle}>责任人 ID
             <Input value={owner} disabled={disabled} onChange={e => setOwner(e.target.value)}
-              placeholder={detail?.issue.ownerName || '默认由我负责'} inputMode="numeric" />
+              placeholder="默认由我负责" inputMode="numeric" />
           </label>
-        </div>
-        <div style={fieldStyle}>
-          <strong>协同人员</strong>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-            {people.map(uid => <Button key={uid} type="button" variant="outline" size="sm"
-              aria-label={'移除协同人员 ' + uid} disabled={disabled}
-              onClick={() => setPeople(people.filter(item => item !== uid))}>
-              成员 #{uid} {!disabled && <X size={14} />}
-            </Button>)}
-            {!people.length && <span>暂未添加</span>}
+          <div style={fieldStyle}>
+            <strong>协同人员 ID</strong>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+              {people.map(uid => <Button key={uid} type="button" variant="outline" size="sm"
+                aria-label={'移除协同人员 ' + uid} disabled={disabled}
+                onClick={() => setPeople(people.filter(item => item !== uid))}>
+                成员 #{uid} {!disabled && <X size={14} />}
+              </Button>)}
+              {!people.length && <span>暂未添加</span>}
+            </div>
+            {!disabled && <div style={{ display: 'flex', gap: 8 }}>
+              <Input aria-label="协同人员 ID" placeholder="输入工作台成员 ID" inputMode="numeric"
+                value={candidate} onChange={e => setCandidate(e.target.value)} />
+              <Button type="button" variant="outline" onClick={add}><Plus size={14} /> 添加</Button>
+            </div>}
           </div>
-          {!disabled && <div style={{ display: 'flex', gap: 8 }}>
-            <Input aria-label="协同人员 ID" placeholder="输入工作台成员 ID" inputMode="numeric"
-              value={candidate} onChange={e => setCandidate(e.target.value)} />
-            <Button type="button" variant="outline" onClick={add}><Plus size={14} /> 添加</Button>
-          </div>}
-        </div>
+        </details>}
         <datalist id={projectListId}>{projects.map(p =>
           <option key={p.projectId} value={p.projectId}>{p.projectName}</option>)}</datalist>
         {sections.map(([name, keys], index) => <React.Fragment key={name}>

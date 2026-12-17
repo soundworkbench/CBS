@@ -148,3 +148,26 @@ it('uses the server total only in the footer, numbers consecutive pages and keep
   fireEvent.click(filtered);
   await waitFor(() => expect(api).toHaveBeenCalledWith('complaintGet', { id: 42 }));
 });
+
+it.each([
+  { names: ['示例甲'], owner: '示例甲', summary: '示例甲', others: '—' },
+  { names: ['示例乙', '示例甲', '示例丙'], owner: '示例乙', summary: '示例乙 +2 协同', others: '示例甲、示例丙' },
+  { names: [], owner: '待分配', summary: '待分配', others: '—' },
+  { names: ['示例甲', 'ou_' + 'x'.repeat(16)], owner: '待分配', summary: '待分配', others: '—' },
+])('shows ordered follow-ups in the complaint ledger and drawer for $summary', async ({ names, owner, summary, others }) => {
+  const item = { ...issue, followUpNames: names, ownerName: '硬件工程师', maskedCustomer: '样＊＊＊' };
+  api.mockResolvedValue({ ...detail, issue: item });
+  render(<UnifiedIssuesView readOnly initialSubTab="customer_complaint" initialData={{ ...initial, items: [item] }} />);
+  const button = screen.getByRole('button', { name: issue.title });
+  const row = button.closest('tr')!;
+  expect(row.cells[7].textContent).toBe(summary);
+  expect(row.cells[8].textContent).toBe(others);
+  expect(row.textContent).toContain('样＊＊＊');
+  fireEvent.click(button);
+  const alias = await screen.findByLabelText('客户代称') as HTMLInputElement;
+  expect(alias.value).toBe('样＊＊＊');
+  const form = alias.closest('form')!;
+  expect(form.textContent).toContain('责任人' + owner);
+  expect(form.textContent).toContain('协同人员' + others);
+  expect(document.body.textContent).not.toMatch(/成员 #|硬件工程师|示＊＊＊|ou_|样例甲/);
+});

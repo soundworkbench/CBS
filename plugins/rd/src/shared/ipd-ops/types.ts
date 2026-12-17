@@ -243,6 +243,7 @@ export interface IpdIssueRecord extends WritebackCapabilities {
   productModel?: string;
   faultCategory?: string;
   collaborators?: string[];
+  followUpNames?: string[];
   reportedOn?: string;
   temporarilyClosed?: boolean;
   id: number;

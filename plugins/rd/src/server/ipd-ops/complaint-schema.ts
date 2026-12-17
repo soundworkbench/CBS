@@ -9,6 +9,7 @@ const additions: Record<string, string> = {
   external_revision: '外部修订号',
 };
 const json = {
+  follow_up_names: '多维表跟进人姓名',
   remote_collaborators: '远端协同人员快照',
   custom_fields: '产线扩展字段', collaborators: '协同人员',
 };
