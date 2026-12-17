@@ -1,3 +1,6 @@
+import { mergeLocalEditedFields } from '../../shared/local-edit-fields';
+import { isWorkItem, itemKinds, workItems } from './work-items';
+import type { WritebackRoute } from './contract';
 import type { Database } from '@nocobase/database';
 import { z } from 'zod';
 import { scanZeroPiiStrict } from '../pii-guard';
@@ -53,9 +56,11 @@ export async function writebackStatus(db: Database) {
     const counts = await query(`SELECT status,count(*)::int AS count FROM ${table} GROUP BY status`);
     const deadLetters = await query(`SELECT id,entity_type,local_id,external_id,operation,retry_count,
       last_error,updated_at FROM ${table} WHERE status='dead_letter' ORDER BY updated_at DESC LIMIT 50`);
+    const route = enabledRoute();
+    const extended = itemKinds.some(kind => route?.types[kind]);
     return {
-      ...state, contractVersion: MEEGLE_WRITEBACK_CONTRACT_VERSION,
-      effective: !!enabledRoute() && !!state?.enabled, counts, deadLetters,
+      ...state, contractVersion: extended ? '2026-12-path-a-v3' : MEEGLE_WRITEBACK_CONTRACT_VERSION,
+      effective: !!route && !!state?.enabled, counts, deadLetters,
     };
   });
 }
@@ -71,7 +76,7 @@ async function audit(query: Query, row: Row, status: string, duration: number) {
 async function fail(query: Query, row: Row, error: string, duration: number) {
   const count = row.retry_count + 1;
   const terminal = count >= 5 || error === 'UNKNOWN_RESULT' ||
-    (row.operation === 'create_subtask' && ['TIMEOUT', 'LEASE_EXPIRED'].includes(error));
+    (row.operation !== 'update' && ['TIMEOUT', 'LEASE_EXPIRED'].includes(error));
   const status = terminal ? 'dead_letter' : 'failed';
   await query(`UPDATE ${table} SET retry_count=$2,status=$3,last_error=$4,
     next_retry_at=now()+($5::integer * interval '1 second'),updated_at=now()
@@ -81,21 +86,33 @@ async function fail(query: Query, row: Row, error: string, duration: number) {
 }
 
 // Recheck the persisted target, including the two separate task types. No host-supplied routing.
-const bound = `EXISTS (SELECT 1 FROM rd_projects p WHERE p.work_item_id=o.project_id
+function bindingCheck(route: WritebackRoute) {
+  const items = itemKinds.filter(kind => route.types[kind]).map(kind => {
+    const spec = workItems[kind];
+    const source = 'source' in spec ? `AND t.source_type='${spec.source}'` : '';
+    return `OR (o.entity_type='${kind}' AND EXISTS (SELECT 1 FROM ${spec.table} t
+      WHERE t.id::text=o.local_id AND t.project_id=o.project_id ${source} AND (
+        (o.operation='update' AND t.source_system='meegle' AND t.external_item_type='${spec.code}'
+          AND t.external_work_item_id=o.external_id)
+        OR (o.operation='create' AND t.source_system='native' AND t.external_work_item_id IS NULL))))`;
+  });
+  return `EXISTS (SELECT 1 FROM rd_projects p WHERE p.work_item_id=o.project_id
   AND p.source='meegle' AND p.data_source='live')
-  AND (o.entity_type='project' OR EXISTS (SELECT 1 FROM rd_ipd_tasks t
+  AND (o.entity_type='project' ${items.join(' ')} OR (o.entity_type IN ('task','subtask') AND EXISTS (SELECT 1 FROM rd_ipd_tasks t
     WHERE t.id::text=o.local_id AND t.project_id=o.project_id AND (
       (o.operation='update' AND t.source_system='meegle' AND t.external_work_item_id=o.external_id
         AND t.external_item_type=CASE WHEN o.entity_type='task' THEN '04' ELSE '12' END)
       OR (o.operation='create_subtask' AND t.source_system='native' AND t.external_work_item_id IS NULL
         AND EXISTS (SELECT 1 FROM rd_ipd_tasks parent WHERE parent.id=t.parent_task_id
           AND parent.source_system='meegle' AND parent.external_item_type='04'
-          AND parent.project_id=t.project_id AND parent.external_work_item_id=o.parent_external_id)))))`;
+          AND parent.project_id=t.project_id AND parent.external_work_item_id=o.parent_external_id))))))`;
+}
 
 export async function claimWriteback(db: Database, input: unknown) {
   const request = claim.parse(input);
   const route = enabledRoute();
   if (!route) return [];
+  const bound = bindingCheck(route);
   return db.sequelize.transaction(async tx => {
     const query = queryFor(db, tx);
     if (!(await query(`SELECT id FROM ${config} WHERE id=1 AND enabled FOR SHARE`)).length) return [];
@@ -113,7 +130,7 @@ export async function claimWriteback(db: Database, input: unknown) {
         SELECT o.id FROM ${table} o WHERE o.status IN ('pending','failed') AND o.next_retry_at<=now()
           AND NOT EXISTS (SELECT 1 FROM ${table} prior WHERE prior.entity_type=o.entity_type
             AND prior.local_id=o.local_id AND prior.id<o.id AND prior.status IN ('pending','failed','claimed'))
-          AND ($2::boolean OR o.operation='update') AND ${bound}
+          AND ($2::boolean OR o.operation<>'create_subtask') AND ${bound}
         ORDER BY o.next_retry_at,o.id LIMIT $1 FOR UPDATE SKIP LOCKED)
         UPDATE ${table} o SET status='claimed',claim_token=gen_random_uuid(),permitted_at=NULL,
           lease_until=now()+interval '60 seconds',updated_at=now()
@@ -135,20 +152,25 @@ export async function claimWriteback(db: Database, input: unknown) {
 
 async function recordPush(query: Query, job: Row, externalId: string) {
   const project = job.entity_type === 'project';
-  const create = job.operation === 'create_subtask';
-  const target = project ? 'rd_projects' : 'rd_ipd_tasks';
+  const create = job.operation !== 'update';
+  const item = isWorkItem(job.entity_type) ? workItems[job.entity_type] : undefined;
+  const target = project ? 'rd_projects' : item?.table ?? 'rd_ipd_tasks';
   const key = project ? 'work_item_id' : 'id';
   const [row] = await query(`SELECT * FROM ${target} WHERE ${key}=$1 FOR UPDATE`, job.local_id);
   if (!row || (project ? row.source !== 'meegle' || row.data_source !== 'live'
-    : row.project_id !== job.project_id || (create ? row.source_system !== 'native' || row.external_work_item_id
+    : row.project_id !== job.project_id || (item && 'source' in item && row.source_type !== item.source) || (create ? row.source_system !== 'native' || row.external_work_item_id
       : row.source_system !== 'meegle' || row.external_work_item_id !== externalId ||
-        row.external_item_type !== (job.entity_type === 'task' ? '04' : '12')))) {
+        row.external_item_type !== (item?.code ?? (job.entity_type === 'task' ? '04' : '12'))))) {
     throw new WritebackConflict();
   }
   const pending = { ...row.last_pushed_fields_json, ...job.after_json };
   const bind: unknown[] = [job.local_id, JSON.stringify(pending), fingerprint(pending)];
   let binding = '';
-  if (create) {
+  if (create && item) {
+    binding = `,source_system='meegle',external_item_type=$4,external_work_item_id=$5,
+      local_edited_fields=$6::jsonb,local_edited_at=now(),local_edited_by=$7,lock_version=lock_version+1`;
+    bind.push(item.code, externalId, JSON.stringify(mergeLocalEditedFields(row.local_edited_fields, Object.keys(pending))), job.actor_user_id);
+  } else if (create) {
     // Persist the returned ID on the original local child. Protect edits made during dispatch.
     const dirty = localFields.subtask.filter(k => Object.hasOwn(job.after_json, k));
     binding = `,source_system='meegle',external_item_type='12',external_work_item_id=$4,

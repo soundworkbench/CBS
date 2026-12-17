@@ -24,6 +24,7 @@ import {
   type IpdIssueListResponse,
   type IpdIssueRecord,
   type IpdIssueSeverity,
+  type IpdIssuePriority,
   type IpdIssueSourceType,
   type IpdIssueStatus,
   type IpdIssueUpdateInput,
@@ -123,6 +124,9 @@ export function UnifiedIssuesView({
   const [newProjectId, setNewProjectId] = useState(projectId ?? '');
   const [newTitle, setNewTitle] = useState('');
   const [newSource, setNewSource] = useState<IpdIssueSourceType>('hardware_dvt');
+  const [newPriority, setNewPriority] = useState<IpdIssuePriority>('P1');
+  const [detailPriority, setDetailPriority] = useState<IpdIssuePriority>('P1');
+  const [detailTitle, setDetailTitle] = useState('');
   const [newSeverity, setNewSeverity] = useState<IpdIssueSeverity>('S1');
   const [newProductCode, setNewProductCode] = useState('');
   const [newReproSteps, setNewReproSteps] = useState('');
@@ -249,6 +253,8 @@ export function UnifiedIssuesView({
     setSelectedIssue(issue);
     setDetailRootCause(issue.rootCause);
     setDetailReproSteps(issue.reproSteps);
+    setDetailTitle(issue.title);
+    setDetailPriority(issue.priority ?? 'P1');
     setDetailSeverity(issue.severity);
     setDetailOwner(issue.ownerName);
     setDrawerError(null);
@@ -259,6 +265,8 @@ export function UnifiedIssuesView({
     setSelectedIssue(updated);
     setDetailRootCause(updated.rootCause);
     setDetailReproSteps(updated.reproSteps);
+    setDetailTitle(updated.title);
+    setDetailPriority(updated.priority ?? 'P1');
     setDetailSeverity(updated.severity);
     setDetailOwner(updated.ownerName);
     setData((prev) => {
@@ -282,6 +290,7 @@ export function UnifiedIssuesView({
       const created = await onCreateIssue({
         projectId: targetProjectId,
         sourceType: newSource,
+        priority: newPriority,
         severity: newSeverity,
         productCode: newProductCode.trim(),
         title: newTitle.trim(),
@@ -305,7 +314,7 @@ export function UnifiedIssuesView({
   };
 
   const handleSaveDetail = async (nextStatus?: IpdIssueStatus) => {
-    if (readOnly || !selectedIssue || selectedIssue.sourceSystem === 'meegle') return;
+    if (readOnly || !selectedIssue || (selectedIssue.sourceSystem === 'meegle' && !selectedIssue.writebackEnabled)) return;
     setBusy(true);
     setDrawerError(null);
     setDrawerConflict(false);
@@ -313,6 +322,8 @@ export function UnifiedIssuesView({
       const updated = await onUpdateIssue(selectedIssue.id, {
         rootCause: detailRootCause,
         reproSteps: detailReproSteps,
+        title: detailTitle.trim(),
+        priority: detailPriority,
         severity: detailSeverity,
         ownerName: detailOwner,
         ...(nextStatus ? { status: nextStatus } : {}),
@@ -496,6 +507,7 @@ export function UnifiedIssuesView({
         projectId={newProjectId}
         title={newTitle}
         sourceType={newSource}
+        priority={newPriority} onPriorityChange={setNewPriority}
         severity={newSeverity}
         productCode={newProductCode}
         reproSteps={newReproSteps}
@@ -518,6 +530,8 @@ export function UnifiedIssuesView({
         issue={selectedIssue}
         rootCause={detailRootCause}
         reproSteps={detailReproSteps}
+        title={detailTitle} onTitleChange={setDetailTitle}
+        priority={detailPriority} onPriorityChange={setDetailPriority}
         severity={detailSeverity}
         ownerName={detailOwner}
         busy={busy}

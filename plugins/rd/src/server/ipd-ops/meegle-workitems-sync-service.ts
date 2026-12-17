@@ -1,3 +1,4 @@
+import { lockIncoming, mergeIncoming, skipIncoming, syncTimesheets } from '../meegle-writeback/item-sync';
 import { consumeEcho, taskObservation } from '../meegle-writeback/echo';
 import type { Database } from '@nocobase/database';
 import {
@@ -80,8 +81,8 @@ function hasReqCycle(
 
 /**
  * Zero-PII, non-destructive, incremental batched external work-item sync receiver.
- * Upserts 4 Meegle work-item streams (`02` requirements, `03` risks, `04`+`12` parent/child tasks,
- * `06`/`10`/`11` 3-in-1 issues) strictly read-only toward upstream with hard native protection.
+ * Upserts Meegle work-item streams (`02` requirements, `03` risks, `04`+`12` parent/child tasks,
+ * `06`/`10`/`11` 3-in-1 issues, `05` bound timesheets) strictly read-only toward upstream with hard native protection.
  */
 export async function syncMeegleWorkItemsToDb(
   db: Database,
@@ -97,11 +98,13 @@ export async function syncMeegleWorkItemsToDb(
     const reqLen = Array.isArray(raw.requirements) ? raw.requirements.length : 0;
     const riskLen = Array.isArray(raw.risks) ? raw.risks.length : 0;
     const taskLen = Array.isArray(raw.tasks) ? raw.tasks.length : 0;
+    const sheetLen = Array.isArray(raw.timesheets) ? raw.timesheets.length : 0;
     const issueLen = Array.isArray(raw.issues) ? raw.issues.length : 0;
     if (
       reqLen > MAX_MEEGLE_WORK_ITEMS_PER_STREAM ||
       riskLen > MAX_MEEGLE_WORK_ITEMS_PER_STREAM ||
       taskLen > MAX_MEEGLE_WORK_ITEMS_PER_STREAM ||
+      sheetLen > MAX_MEEGLE_WORK_ITEMS_PER_STREAM ||
       issueLen > MAX_MEEGLE_WORK_ITEMS_PER_STREAM
     ) {
       throw new IpdOpsServiceError(
@@ -110,11 +113,11 @@ export async function syncMeegleWorkItemsToDb(
         `单流单次同步条数不能超过 ${MAX_MEEGLE_WORK_ITEMS_PER_STREAM} 条`,
         {
           maxPerStream: MAX_MEEGLE_WORK_ITEMS_PER_STREAM,
-          counts: { requirements: reqLen, risks: riskLen, tasks: taskLen, issues: issueLen },
+          counts: { requirements: reqLen, risks: riskLen, tasks: taskLen, issues: issueLen, timesheets: sheetLen },
         },
       );
     }
-    const totalLen = reqLen + riskLen + taskLen + issueLen;
+    const totalLen = reqLen + riskLen + taskLen + issueLen + sheetLen;
     if (totalLen > MAX_MEEGLE_WORK_ITEMS_TOTAL) {
       throw new IpdOpsServiceError(
         'BATCH_LIMIT_EXCEEDED',
@@ -150,6 +153,7 @@ export async function syncMeegleWorkItemsToDb(
     skipped: 0,
     linkedParents: 0,
   };
+  let sheetCounts = { inserted: 0, updated: 0, skipped: 0 };
   const issueCounts: MeegleStreamSyncCounts = { inserted: 0, updated: 0, skipped: 0 };
 
   await runInIpdOpsTransaction(db, 'sync_meegle_work_items', async (transaction) => {
@@ -167,6 +171,7 @@ export async function syncMeegleWorkItemsToDb(
         );
       }
       const reqModel = reqCol.model;
+      const deferred = await lockIncoming(db, transaction, 'requirements', payload.requirements);
       const existingRaw = (await reqModel.findAll(txOpts)).map((r: any) => toPlain(r));
       const byExtId = new Map<string, Record<string, any>>();
       const byCode = new Map<string, Record<string, any>>();
@@ -187,7 +192,7 @@ export async function syncMeegleWorkItemsToDb(
         parentExtId: string;
       }> = [];
 
-      for (const item of payload.requirements) {
+      for (const [index, item] of payload.requirements.entries()) {
         if (isNativeProjectId(item.projectId, nativeProjectIds) || isNativeCode(item.reqCode)) {
           reqCounts.skipped += 1;
           continue;
@@ -212,7 +217,7 @@ export async function syncMeegleWorkItemsToDb(
           reqCounts.skipped += 1;
           continue;
         }
-        if (existingMeegle && existingMeegle.source_system === 'native') {
+        if (skipIncoming(existingMeegle, item, deferred)) {
           reqCounts.skipped += 1;
           continue;
         }
@@ -228,6 +233,7 @@ export async function syncMeegleWorkItemsToDb(
           project_id: item.projectId ?? null,
           title: item.title,
           description: item.description,
+          target_version: item.targetVersion ?? '',
           req_layer: item.reqLayer,
           source: item.source,
           priority: item.priority,
@@ -244,6 +250,7 @@ export async function syncMeegleWorkItemsToDb(
 
         let savedRow: Record<string, any>;
         if (existingMeegle) {
+          mergeIncoming(existingMeegle, values, (rawBody as { requirements: Record<string, unknown>[] }).requirements[index]);
           const nextLock = Number(existingMeegle.lock_version ?? 1) + 1;
           await reqModel.update(
             { ...values, lock_version: nextLock },
@@ -317,6 +324,7 @@ export async function syncMeegleWorkItemsToDb(
         );
       }
       const riskModel = riskCol.model;
+      const deferred = await lockIncoming(db, transaction, 'risks', payload.risks);
       const existingRaw = (await riskModel.findAll(txOpts)).map((r: any) => toPlain(r));
       const byExtId = new Map<string, Record<string, any>>();
       const byCode = new Map<string, Record<string, any>>();
@@ -327,7 +335,7 @@ export async function syncMeegleWorkItemsToDb(
         }
       }
 
-      for (const item of payload.risks) {
+      for (const [index, item] of payload.risks.entries()) {
         if (isNativeProjectId(item.projectId, nativeProjectIds) || isNativeCode(item.riskCode)) {
           riskCounts.skipped += 1;
           continue;
@@ -351,7 +359,7 @@ export async function syncMeegleWorkItemsToDb(
           riskCounts.skipped += 1;
           continue;
         }
-        if (existingMeegle && existingMeegle.source_system === 'native') {
+        if (skipIncoming(existingMeegle, item, deferred)) {
           riskCounts.skipped += 1;
           continue;
         }
@@ -375,6 +383,7 @@ export async function syncMeegleWorkItemsToDb(
 
         let savedRow: Record<string, any>;
         if (existingMeegle) {
+          mergeIncoming(existingMeegle, values, (rawBody as { risks: Record<string, unknown>[] }).risks[index]);
           const nextLock = Number(existingMeegle.lock_version ?? 1) + 1;
           await riskModel.update(
             { ...values, lock_version: nextLock },
@@ -650,6 +659,7 @@ export async function syncMeegleWorkItemsToDb(
         );
       }
       const issueModel = issueCol.model;
+      const deferred = await lockIncoming(db, transaction, 'issues', payload.issues);
       const existingRaw = (await issueModel.findAll(txOpts)).map((r: any) => toPlain(r));
       const byExtId = new Map<string, Record<string, any>>();
       const byCode = new Map<string, Record<string, any>>();
@@ -660,7 +670,7 @@ export async function syncMeegleWorkItemsToDb(
         }
       }
 
-      for (const item of payload.issues) {
+      for (const [index, item] of payload.issues.entries()) {
         if (isNativeProjectId(item.projectId, nativeProjectIds) || isNativeCode(item.issueCode)) {
           issueCounts.skipped += 1;
           continue;
@@ -684,7 +694,7 @@ export async function syncMeegleWorkItemsToDb(
           issueCounts.skipped += 1;
           continue;
         }
-        if (existingMeegle && existingMeegle.source_system === 'native') {
+        if (skipIncoming(existingMeegle, item, deferred)) {
           issueCounts.skipped += 1;
           continue;
         }
@@ -694,6 +704,7 @@ export async function syncMeegleWorkItemsToDb(
           issue_code: issueCode,
           source_type: mappedSourceType,
           severity: item.severity,
+          priority: item.priority,
           project_id: item.projectId,
           product_code: item.productCode,
           title: item.title,
@@ -709,6 +720,7 @@ export async function syncMeegleWorkItemsToDb(
 
         let savedRow: Record<string, any>;
         if (existingMeegle) {
+          mergeIncoming(existingMeegle, values, (rawBody as { issues: Record<string, unknown>[] }).issues[index]);
           const nextLock = Number(existingMeegle.lock_version ?? 1) + 1;
           await issueModel.update(
             { ...values, lock_version: nextLock },
@@ -728,6 +740,9 @@ export async function syncMeegleWorkItemsToDb(
         byCode.set(issueCode, savedRow);
       }
     }
+    if (payload.timesheets?.length) {
+      sheetCounts = await syncTimesheets(db, transaction, payload.timesheets, syncedAt);
+    }
   });
 
   return {
@@ -740,11 +755,12 @@ export async function syncMeegleWorkItemsToDb(
       risks: riskCounts,
       tasks: taskCounts,
       issues: issueCounts,
+      ...(payload.timesheets && { timesheets: sheetCounts }),
     },
     totals: {
-      inserted: reqCounts.inserted + riskCounts.inserted + taskCounts.inserted + issueCounts.inserted,
-      updated: reqCounts.updated + riskCounts.updated + taskCounts.updated + issueCounts.updated,
-      skipped: reqCounts.skipped + riskCounts.skipped + taskCounts.skipped + issueCounts.skipped,
+      inserted: reqCounts.inserted + riskCounts.inserted + taskCounts.inserted + issueCounts.inserted + sheetCounts.inserted,
+      updated: reqCounts.updated + riskCounts.updated + taskCounts.updated + issueCounts.updated + sheetCounts.updated,
+      skipped: reqCounts.skipped + riskCounts.skipped + taskCounts.skipped + issueCounts.skipped + sheetCounts.skipped,
     },
   };
 }

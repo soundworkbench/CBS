@@ -134,6 +134,7 @@ export function RequirementsView({
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [editing, setEditing] = useState<IpdRequirementRecord | null>(null);
   const [formTitle, setFormTitle] = useState('');
+  const [targetVersion, setTargetVersion] = useState('');
   const [formDesc, setFormDesc] = useState('');
   const [formProjectId, setFormProjectId] = useState(projectId ?? '');
   const [formParentId, setFormParentId] = useState('');
@@ -264,6 +265,7 @@ export function RequirementsView({
   const openCreate = () => {
     setEditing(null);
     setFormTitle('');
+    setTargetVersion('');
     setFormDesc('');
     setFormProjectId(projectId ?? projectOptions[0]?.projectId ?? '');
     setFormParentId('');
@@ -279,6 +281,7 @@ export function RequirementsView({
   const openEdit = (item: IpdRequirementRecord) => {
     setEditing(item);
     setFormTitle(item.title);
+    setTargetVersion(item.targetVersion ?? '');
     setFormDesc(item.description);
     setFormProjectId(item.projectId ?? '');
     setFormParentId(item.parentReqId ? String(item.parentReqId) : '');
@@ -291,7 +294,8 @@ export function RequirementsView({
     setDrawerOpen(true);
   };
 
-  const isDrawerReadOnly = readOnly || editing?.sourceSystem === 'meegle';
+  const synced = editing?.sourceSystem === 'meegle';
+  const isDrawerReadOnly = readOnly || (synced && !editing.writebackEnabled);
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -303,6 +307,7 @@ export function RequirementsView({
         const updated = await onUpdateRequirement(editing.id, {
           title: formTitle.trim(),
           description: formDesc.trim(),
+          targetVersion: targetVersion.trim(),
           projectId: formProjectId.trim() || null,
           parentReqId: formParentId ? Number(formParentId) : null,
           reqLayer: formLayer,
@@ -317,6 +322,7 @@ export function RequirementsView({
         const created = await onCreateRequirement({
           title: formTitle.trim(),
           description: formDesc.trim(),
+          targetVersion: targetVersion.trim(),
           projectId: formProjectId.trim() || null,
           parentReqId: formParentId ? Number(formParentId) : null,
           reqLayer: formLayer,
@@ -338,7 +344,7 @@ export function RequirementsView({
   };
 
   const handleDelete = async () => {
-    if (isDrawerReadOnly || !editing) return;
+    if (isDrawerReadOnly || synced || !editing) return;
     setBusy(true);
     setDrawerError(null);
     try {
@@ -526,7 +532,7 @@ export function RequirementsView({
                           <div style={{ minWidth: 0 }}>
                             <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                               <span style={{ fontWeight: 500 }}>{item.title}</span>
-                              {isMeegle && <span className="rd-ro-badge">飞书只读</span>}
+                              {isMeegle && <span className="rd-ro-badge">{item.writebackEnabled ? '飞书同步' : '飞书只读'}</span>}
                             </div>
                             <div style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>
                               {item.reqCode}
@@ -564,7 +570,7 @@ export function RequirementsView({
         onClose={() => setDrawerOpen(false)}
       >
         <form onSubmit={handleSave} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-          {editing?.sourceSystem === 'meegle' && (
+          {synced && isDrawerReadOnly && (
             <div style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '8px 10px', borderRadius: 6, border: NEUTRAL_BORDER, background: IPD_OPS_TOKENS.surfaceMuted, fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>
               <Lock size={13} aria-hidden />
               <span>该需求同步自飞书项目，当前仅支持只读查看。</span>
@@ -588,7 +594,7 @@ export function RequirementsView({
               <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>需求层级</span>
               <RdSelect
                 aria-label="需求层级"
-                disabled={isDrawerReadOnly}
+                disabled={synced || isDrawerReadOnly}
                 value={formLayer}
                 onValueChange={(v) => setFormLayer(v as IpdReqLayer)}
                 style={{ ...INPUT_STYLE, width: '100%' }}
@@ -599,7 +605,7 @@ export function RequirementsView({
               <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>需求来源</span>
               <RdSelect
                 aria-label="需求来源"
-                disabled={isDrawerReadOnly}
+                disabled={synced || isDrawerReadOnly}
                 value={formSource}
                 onValueChange={(v) => setFormSource(v as IpdReqSource)}
                 style={{ ...INPUT_STYLE, width: '100%' }}
@@ -623,7 +629,7 @@ export function RequirementsView({
               <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>状态</span>
               <RdSelect
                 aria-label="需求状态"
-                disabled={isDrawerReadOnly}
+                disabled={synced || isDrawerReadOnly}
                 value={formStatus}
                 onValueChange={(v) => setFormStatus(v as IpdReqStatus)}
                 style={{ ...INPUT_STYLE, width: '100%' }}
@@ -636,7 +642,7 @@ export function RequirementsView({
               <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>关联项目</span>
               <RdSelect
                 aria-label="需求关联项目"
-                disabled={isDrawerReadOnly || Boolean(projectId)}
+                disabled={synced || isDrawerReadOnly || Boolean(projectId)}
                 value={formProjectId}
                 onValueChange={setFormProjectId}
                 style={{ ...INPUT_STYLE, width: '100%' }}
@@ -651,7 +657,7 @@ export function RequirementsView({
               <input
                 type="text"
                 aria-label="需求负责人"
-                disabled={isDrawerReadOnly}
+                disabled={synced || isDrawerReadOnly}
                 value={formOwner}
                 onChange={(e) => setFormOwner(e.target.value)}
                 style={{ ...INPUT_STYLE, width: '100%' }}
@@ -662,7 +668,7 @@ export function RequirementsView({
             <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>上级父需求（可选）</span>
             <RdSelect
               aria-label="上级父需求"
-              disabled={isDrawerReadOnly}
+              disabled={synced || isDrawerReadOnly}
               value={formParentId}
               onValueChange={setFormParentId}
               style={{ ...INPUT_STYLE, width: '100%' }}
@@ -673,6 +679,11 @@ export function RequirementsView({
                   .map((r) => ({ value: String(r.id), label: `${r.reqCode} · ${r.title}` })),
               ]}
             />
+          </label>
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+            <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>目标版本</span>
+            <input aria-label="需求目标版本" value={targetVersion} maxLength={120} disabled={isDrawerReadOnly}
+              onChange={e => setTargetVersion(e.target.value)} style={{ ...INPUT_STYLE, width: '100%' }} />
           </label>
           <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
             <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>需求描述</span>
@@ -687,7 +698,7 @@ export function RequirementsView({
           </label>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginTop: 4 }}>
             <div>
-              {editing && !isDrawerReadOnly && (
+              {editing && !synced && !isDrawerReadOnly && (
                 <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => void handleDelete()}>
                   <Trash2 size={14} aria-hidden /> 删除
                 </Button>
