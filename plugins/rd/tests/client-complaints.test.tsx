@@ -84,7 +84,7 @@ it('isolates the complaint ledger and opens a legacy line in the matching templa
     { ...issue, id: 44, sourceSystem: 'meegle', issueCode: 'CC-44' }] };
   api.mockResolvedValue({ ...detail, customFields: { abnormalSound: '共振', extraNote: '说明' } });
   render(<UnifiedIssuesView initialSubTab="customer_complaint" initialData={data} />);
-  for (const name of ['客诉编号', '产品线', '产品型号', '故障分类', '严重度', '脱敏客户', '责任人', '协同人员', '反馈日期', '状态']) {
+  for (const name of ['序号', '客诉内容', '产品线', '产品型号', '故障分类', '严重度', '脱敏客户', '责任人', '协同人员', '反馈日期', '状态']) {
     expect(screen.getByRole('columnheader', { name })).toBeTruthy();
   }
   expect(screen.queryByText('来源分类')).toBeNull();
@@ -92,7 +92,13 @@ it('isolates the complaint ledger and opens a legacy line in the matching templa
   for (const text of ['电声', '样机甲', '信号异常', '成员 #2', '成员 #3', '样＊＊＊', '2026-01-02']) {
     expect(screen.getByText(text)).toBeTruthy();
   }
-  fireEvent.click(screen.getByText('CC-42'));
+  expect(screen.queryByText('客诉编号')).toBeNull();
+  expect(screen.queryByText('CC-42')).toBeNull();
+  const content = screen.getByRole('button', { name: issue.title });
+  expect(content.getAttribute('data-issue-row')).toBe('CC-42');
+  expect(content.closest('tr')?.cells[0].textContent).toBe('1');
+  fireEvent.click(content);
+  await waitFor(() => expect(api).toHaveBeenCalledWith('complaintGet', { id: 42 }));
   expect(await screen.findByDisplayValue('共振')).toBeTruthy();
   await chooseOption(screen.getByRole('combobox', { name: '产品线' }), '数采传感');
   expect(screen.queryByLabelText('异响特征')).toBeNull();
@@ -100,4 +106,45 @@ it('isolates the complaint ledger and opens a legacy line in the matching templa
   expect(screen.getByDisplayValue('说明')).toBeTruthy();
   await chooseOption(screen.getByRole('combobox', { name: '产品线' }), '电声');
   expect(screen.getByDisplayValue('共振')).toBeTruthy();
+});
+
+it('uses the server total only in the footer, numbers consecutive pages and keeps the original detail id', async () => {
+  const first = Array.from({ length: 20 }, (_, index) => ({
+    ...issue, id: index + 1, issueCode: 'CC-' + (index + 1), title: '样例 ' + (index + 1),
+  }));
+  const last = [
+    { ...issue, title: 'CC-42：模拟故障' },
+    { ...issue, id: 43, issueCode: 'CC-43', title: '【CC-2026-003】 延迟' },
+    { ...issue, id: 44, issueCode: 'CC-44', title: 'CC-44', reproSteps: '重启后信号中断' },
+    { ...issue, id: 45, issueCode: 'ISS-45', title: 'ISS-45 | 按键失效' },
+  ];
+  const load = vi.fn().mockResolvedValueOnce({ total: 24, items: first })
+    .mockResolvedValueOnce({ total: 24, items: last })
+    .mockResolvedValueOnce({ total: 1, items: [last[0]] });
+  api.mockResolvedValue(detail);
+  render(<UnifiedIssuesView initialSubTab="customer_complaint" onFetchIssues={load} />);
+  const footer = (await screen.findByText('共 2 页')).closest('[data-ledger-footer]');
+  expect(load).toHaveBeenCalledWith(expect.objectContaining({ sourceType: 'customer_complaint', page: 1, pageSize: 20 }));
+  expect(footer?.contains(screen.getByRole('navigation', { name: '问题分页' }))).toBe(true);
+  expect(screen.getByText('样例 20').closest('tr')?.cells[0].textContent).toBe('20');
+  fireEvent.click(screen.getByRole('button', { name: '下一页' }));
+  const content = await screen.findByRole('button', { name: '模拟故障' });
+  expect(load).toHaveBeenLastCalledWith(expect.objectContaining({ page: 2, pageSize: 20 }));
+  const table = screen.getByRole('table', { name: '客诉列表' });
+  expect(table.textContent).not.toMatch(/CC-|ISS-/);
+  expect(Array.from(table.querySelectorAll('tbody tr'), row => row.firstElementChild?.textContent))
+    .toEqual(['21', '22', '23', '24']);
+  for (const title of ['延迟', '重启后信号中断', '按键失效']) expect(screen.getByText(title)).toBeTruthy();
+  expect(footer?.textContent).toContain('共 24 条客诉');
+  expect(footer?.textContent).toContain('共 2 页');
+  fireEvent.change(screen.getByLabelText('搜索问题'), { target: { value: '模拟' } });
+  await screen.findByText('共 1 条客诉');
+  expect(load).toHaveBeenLastCalledWith(expect.objectContaining({ page: 1, q: '模拟' }));
+  expect(screen.getByText('共 1 页')).toBeTruthy();
+  expect(screen.queryByText('下一页')).toBeNull();
+  expect(content.getAttribute('data-issue-row')).toBe('CC-42');
+  const filtered = screen.getByRole('button', { name: '模拟故障' });
+  expect(filtered.closest('tr')?.cells[0].textContent).toBe('1');
+  fireEvent.click(filtered);
+  await waitFor(() => expect(api).toHaveBeenCalledWith('complaintGet', { id: 42 }));
 });

@@ -253,9 +253,14 @@ export function createIpdOpsActions(
     // ---- Unified Issues / Defects / Complaints ----
     ipdIssuesList: async (ctx, next) => {
       try {
+        const page = getQueryString(ctx, 'page');
+        const pageSize = getQueryString(ctx, 'pageSize');
         sendJson(
           ctx,
           await listIpdIssues(db, {
+            page: page === undefined ? undefined : Number(page),
+            pageSize: pageSize === undefined ? undefined : Number(pageSize),
+            complaintSelection: getQueryString(ctx, 'complaintSelection'),
             productLine: getQueryString(ctx, 'productLine'),
             sourceType: getQueryString(ctx, 'sourceType') as any,
             excludeRisk: parseOptionalBoolean(getQueryString(ctx, 'excludeRisk')) === true,

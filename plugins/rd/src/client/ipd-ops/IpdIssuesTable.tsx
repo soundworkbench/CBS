@@ -39,11 +39,25 @@ export const complaintColumns = {
   maskedCustomer: '脱敏客户', ownerName: '责任人', collaborators: '协同人员', reportedOn: '反馈日期', status: '状态',
 };
 
-function complaintTableColumns(open: (issue: IpdIssueRecord) => void): WorkbenchColumn<IpdIssueRecord>[] {
+function complaintContent(issue: IpdIssueRecord) {
+  function summary(text: string) {
+    const title = text.trim();
+    const code = issue.issueCode.trim();
+    const prefix = code && title.startsWith(code) && !/^[\w]/.test(title.slice(code.length))
+      ? code : title.match(/^[【[]?CC-[a-z0-9_-]+[】\]]?/i)?.[0];
+    return prefix ? title.slice(prefix.length).replace(/^[\s:：|｜/—–-]+/, '') : title;
+  }
+  return summary(issue.title) || summary(issue.reproSteps) || '查看客诉详情';
+}
+
+function complaintTableColumns(items: IpdIssueRecord[], offset: number,
+  open: (issue: IpdIssueRecord) => void): WorkbenchColumn<IpdIssueRecord>[] {
+  const numbers = new Map(items.map((issue, index) => [issue.id, offset + index + 1]));
   return [
-    { key: 'issueCode', header: '客诉编号', cell: issue => (
+    { key: 'sequence', header: '序号', cell: issue => numbers.get(issue.id) },
+    { key: 'title', header: '客诉内容', cell: issue => (
       <button type="button" className="rd-row-link" data-issue-row={issue.issueCode} onClick={() => open(issue)}>
-        <span>{issue.issueCode}</span><small>{issue.title}</small>
+        {complaintContent(issue)}
       </button>
     ) },
     { key: 'productLine', header: complaintColumns.productLine, cell: issue => issue.productLine || '未分类' },
@@ -63,6 +77,7 @@ function complaintTableColumns(open: (issue: IpdIssueRecord) => void): Workbench
 }
 
 export interface IpdIssuesTableProps {
+  offset?: number;
   complaints?: boolean;
   readOnly?: boolean;
   visible: (key: string) => boolean;
@@ -75,6 +90,7 @@ export interface IpdIssuesTableProps {
 }
 
 export function IpdIssuesTable({
+  offset = 0,
   complaints,
   visible,
   readOnly,
@@ -97,7 +113,7 @@ export function IpdIssuesTable({
         label={complaints ? '客诉列表' : '问题列表'} rows={items} rowKey={issue => issue.id} pagination={null}
         loading={loading && !items.length} empty="当前筛选条件下暂无匹配问题记录"
         selected={issue => selectedIds.has(issue.id)}
-        columns={complaints ? complaintTableColumns(onOpenDetail).filter(c => visible(c.key)) : ([
+        columns={complaints ? complaintTableColumns(items, offset, onOpenDetail).filter(c => visible(c.key)) : ([
           {
             key: 'select',
             header: <span onClick={e => e.stopPropagation()}><Checkbox aria-label="全选问题" checked={allSelected} onCheckedChange={onToggleSelectAll} /></span>,
