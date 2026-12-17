@@ -165,7 +165,7 @@ SoundWorkbench 研发工作台（IPD + PLM）原生 NocoBase `2.2.57` 插件。
 
 - `complaintGet` 接收 `{id}`，返回 issue、fields、customFields、ownerUserId、collaborators 与 canEdit。成员用 `complaintSave` 登记，提交 fields、customFields、collaborators 和可选 ownerUserId（默认本人）。修改仅限责任人或管理员，另传 id、lockVersion。成员 ID 使用宿主数字字符串。协同不自动授予修改权。
 - fields 为 22 项完整字符串快照，未填的可选项传空串。通用信息为 productLine、projectId、productCode、customerAlias、reportedOn、dueOn、severity、status。D1 到 D8 为 team、title、reproSteps、batch、quantity、serialNumber、containment、rootCause、escapeCause、correctiveAction、implementation、validation、prevention、closure。日期采用 YYYY-MM-DD，等级 S0 至 S3，登记状态 open。customFields 为扩展键到文本的映射，界面按硬件、软件、系统集成提供模板，其他键原样保留。
-- `complaintInbound` 在登记快照上必传 ownerUserId、tableKey、recordId、revision（单条严格递增正整数）。按表和记录联合键幂等处理。只覆盖未被本地修改的字段，扩展键单独比较。写回租约尚未确认时返回冲突，先处理确认再同步。
+- `complaintInbound` 在登记快照上必传 ownerUserId、tableKey、recordId、revision（单条严格递增正整数）。按表和记录联合键幂等处理。只覆盖未被本地修改的字段，扩展键单独比较。存在未过期写回租约时返回冲突，租约过期后入站同步会清理过期租约，后续出队按最新外部版本（baseRevision）重建快照。
 - `complaintDequeue` 接收 `{limit}`（默认 10，上限 50）。仅当宿主环境 RD_COMPLAINT_WRITEBACK_ENABLED 为 true 且规则 writeback 为 true 才可出队和确认。两者默认关闭。宿主按 items 的 operation 执行 create 或 update。新建按 productLine 路由并用 idempotencyKey 去重，更新核对 baseRevision 后仅应用 changed 列出的键（custom. 前缀为扩展字段）。禁止物理删除。租约五分钟，失败后以相同幂等键和快照重新领取，先核对外部结果，避免重复创建。
 - `complaintConfirm` 由同一调用身份提交 id、claimId、tableKey、recordId 和写入后的 revision。成功后仅清除已确认且未再次变化的本地标记。业务写入、出队、确认和审计同事务提交，审计表禁止修改、删除或清空。
 - `complaintRule` 接收空对象。`complaintConfigure` 提交读取的 version、enabled、dryRun、hour（北京时间 0 到 23）与 writeback。默认禁用且仅干跑。`complaintScan` 默认干跑，返回脱敏客户代称、责任人与协同 ID、等级及单条详情 href。仅开启规则、关闭规则干跑并显式传入 `{"dryRun":false}` 时，每天到点后首次扫描返回可发送的卡片。宿主只发送响应中 dryRun 为 false 的 cards，并负责持久化与投递重试。

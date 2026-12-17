@@ -122,7 +122,7 @@ export class Complaints {
     if (remote) {
       prev = await this.find({ external_table_key: remote.tableKey, external_record_id: remote.recordId });
       if (prev && Number(prev.external_revision) >= remote.revision) return { id: Number(prev.id), stale: true };
-      if (prev && (await this.sql('SELECT issue_id FROM rd_complaint_claims WHERE issue_id=$1', [prev.id])).length) {
+      if (prev && (await this.sql('SELECT issue_id FROM rd_complaint_claims WHERE issue_id=$1 AND expires_at>now()', [prev.id])).length) {
         fail('该记录存在未确认的写回，请先完成确认', 409);
       }
     } else if ('id' in data && data.id) {
@@ -175,11 +175,14 @@ export class Complaints {
       ...next, issue_code: 'CC-' + randomUUID(), source_type: 'customer_complaint', source_system: 'native', lock_version: 1,
     }, { transaction: this.tx }));
     const issueId = Number(saved.id);
+    const clearedLease = Boolean(prev && remote && (await this.sql(
+      'DELETE FROM rd_complaint_claims WHERE issue_id=$1 AND expires_at<=now() RETURNING issue_id', [issueId],
+    )).length);
     if (prev && prev.status !== 'closed' && next.status === 'closed') {
       await markLinkedTestRunsRetestNeeded(this.db, issueId, this.tx);
     }
     await this.audit(remote ? 'inbound' : prev ? 'update' : 'create', issueId,
-      { changed, version: saved.lock_version, revision: remote?.revision });
+      { changed, version: saved.lock_version, revision: remote?.revision, ...(clearedLease ? { clearedLease } : {}) });
     return remote ? { id: issueId, stale: false } : this.detail(saved);
   }
 
@@ -245,11 +248,13 @@ export class Complaints {
     for (const row of rows) {
       const issueId = Number(row.id);
       const claimId = randomUUID();
-      const snapshot = row.leased ?? {
+      const baseRevision = Number(row.external_revision ?? 0);
+      const reusable = row.leased && Number(row.leased.baseRevision ?? 0) === baseRevision ? row.leased : null;
+      const snapshot = reusable ?? {
         id: issueId, operation: row.external_record_id ? 'update' : 'create',
         idempotencyKey: 'complaint-' + issueId + '-' + row.lock_version,
         tableKey: row.external_table_key ?? null, recordId: row.external_record_id ?? null,
-        baseRevision: Number(row.external_revision ?? 0), changed: [...dirty(row)],
+        baseRevision, changed: [...dirty(row)],
         ...payload.parse({ fields: fieldsOf(row), customFields: row.custom_fields ?? {},
           collaborators: row.collaborators ?? [], ownerUserId: row.owner_user_id }),
       };
@@ -257,7 +262,7 @@ export class Complaints {
       assertZeroPiiWorkItemPayload(snapshot.customFields);
       await this.sql(`INSERT INTO rd_complaint_claims(issue_id,claim_id,expires_at,payload,worker)
         VALUES($1,$2,now()+interval '5 minutes',$3::jsonb,$4)
-        ON CONFLICT(issue_id) DO UPDATE SET claim_id=excluded.claim_id,expires_at=excluded.expires_at,worker=excluded.worker`,
+        ON CONFLICT(issue_id) DO UPDATE SET claim_id=excluded.claim_id,expires_at=excluded.expires_at,payload=excluded.payload,worker=excluded.worker`,
         [issueId, claimId, JSON.stringify(snapshot), this.actor.userId]);
       await this.audit('claim', issueId, { idempotencyKey: snapshot.idempotencyKey });
       items.push({ ...snapshot, claimId });

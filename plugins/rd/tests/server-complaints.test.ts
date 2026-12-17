@@ -95,6 +95,45 @@ it('persists 8D, isolates editors, merges per field, leases changes and scans on
     expect((await scan()).cards).toHaveLength(0);
     await run(admin, c => c.save({ ...remote, revision: 4, fields: { ...remote.fields, status: 'closed' } }, true));
     expect((await run(admin, c => c.scan({}))).cards).toHaveLength(0);
+
+    // Bidirectional sync recovery when external advances while a writeback lease is held:
+    // 1. Create a second record linked at external revision 1.
+    const linked = await run(admin, c => c.save({ ...input, tableKey: 'demo', recordId: 'case2', revision: 1 }, true));
+    expect(linked).toEqual({ id: 2, stale: false });
+    const beforeEdit = await run(member, c => c.get({ id: 2 }));
+    await run(member, c => c.save({
+      ...input, id: 2, lockVersion: beforeEdit.issue.lockVersion,
+      fields: { ...fields, rootCause: '本地新根因' },
+    }));
+    const leased1 = (await run(admin, c => c.dequeue({}))).items[0];
+    expect(leased1).toMatchObject({ id: 2, operation: 'update', baseRevision: 1 });
+    // Active lease blocks inbound update with 409.
+    const remoteV2 = {
+      ...input, tableKey: 'demo', recordId: 'case2', revision: 2,
+      fields: { ...fields, title: '外部版本二标题', rootCause: '外部旧根因' },
+    };
+    await expect(run(admin, c => c.save(remoteV2, true))).rejects.toMatchObject({ status: 409 });
+    // Expiring lease without inbound revision advance still reuses the same idempotencyKey on retry.
+    await pg.query("UPDATE rd_complaint_claims SET expires_at = now() - interval '1 second' WHERE issue_id = 2");
+    const retried = (await run(admin, c => c.dequeue({}))).items[0];
+    expect(retried.idempotencyKey).toBe(leased1.idempotencyKey);
+    expect(retried.baseRevision).toBe(1);
+    // Once lease expires, inbound revision 2 succeeds, clears the expired lease, and preserves local edits.
+    await pg.query("UPDATE rd_complaint_claims SET expires_at = now() - interval '1 second' WHERE issue_id = 2");
+    expect(await run(admin, c => c.save(remoteV2, true))).toEqual({ id: 2, stale: false });
+    expect((await pg.query('SELECT * FROM rd_complaint_claims WHERE issue_id = 2')).rows).toHaveLength(0);
+    // Next dequeue rebuilds a fresh snapshot at baseRevision 2 with merged remote + local fields.
+    const leased2 = (await run(admin, c => c.dequeue({}))).items[0];
+    expect(leased2).toMatchObject({
+      id: 2, operation: 'update', baseRevision: 2, changed: ['rootCause'],
+      fields: { title: '外部版本二标题', rootCause: '本地新根因' },
+    });
+    expect(leased2.idempotencyKey).not.toBe(leased1.idempotencyKey);
+    expect(await run(admin, c => c.confirm({
+      id: 2, claimId: leased2.claimId, tableKey: 'demo', recordId: 'case2', revision: 3,
+    }))).toEqual({ ok: true, pending: false });
+    expect((await run(admin, c => c.dequeue({}))).items).toHaveLength(0);
+
     await expect(pg.exec('DELETE FROM rd_complaint_audit')).rejects.toThrow('immutable');
     expect((await pg.query('SELECT * FROM rd_complaint_audit')).rows.length).toBeGreaterThan(8);
   } finally {
