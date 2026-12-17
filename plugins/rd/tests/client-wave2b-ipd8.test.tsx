@@ -102,7 +102,7 @@ describe('Product Workbench navigation, governance and IPD modules', () => {
       ['biz', '经营增长'],
       ['plan', '产品规划'],
       ['dev', '研发项目'],
-      ['eng', '产品数据'],
+      ['eng', '工程数据'],
     ]);
     const [bizMenu, planMenu, devMenu, engMenu] = RD_SHELL_DOMAIN.menus;
     expect('defaultCollapsed' in bizMenu!).toBe(false);

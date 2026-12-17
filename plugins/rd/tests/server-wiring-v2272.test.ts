@@ -257,7 +257,7 @@ describe('2.2.72 production wiring', () => {
   });
 
   it('keeps menu labels within five characters and resolves shell, legacy and material deep links', () => {
-    expect(NAV_GROUPS.map(({ label }) => label)).toEqual(['经营增长', '产品规划', '研发项目', '产品数据']);
+    expect(NAV_GROUPS.map(({ label }) => label)).toEqual(['经营增长', '产品规划', '研发项目', '工程数据']);
     expect(INSIGHTS_SUB_TAB_LABELS).toEqual({ recommendations: '行动建议', ideas: '创意需求' });
     const labels = [
       ...NAV_GROUPS.flatMap(({ label, items }) => [label, ...items.map((item) => item.label)]),

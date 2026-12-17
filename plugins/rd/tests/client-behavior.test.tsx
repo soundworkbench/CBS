@@ -403,7 +403,7 @@ describe('1. 4-group sidebar routing, CBB Shelf, Insights, 6 PLM sub-menus & ove
       container.querySelectorAll<HTMLElement>('.rd-nav-toggle'),
     );
     const groupLabels = groupEls.map((el) => el.querySelector('.rd-nav-label')?.textContent?.trim());
-    expect(groupLabels).toEqual(['经营增长', '产品规划', '研发项目', '产品数据']);
+    expect(groupLabels).toEqual(['经营增长', '产品规划', '研发项目', '工程数据']);
 
     // Verify the routes within the four collapsible process groups (3 biz + 4 plan + 8 dev + 7 eng = 22).
     const mainButtons = Array.from(

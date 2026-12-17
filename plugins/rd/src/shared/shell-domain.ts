@@ -133,7 +133,7 @@ export const RD_SHELL_DOMAIN = {
     },
     {
       key: 'eng',
-      label: '产品数据',
+      label: '工程数据',
       path: '/rd/eng',
       icon: 'plm',
       defaultCollapsed: true,
