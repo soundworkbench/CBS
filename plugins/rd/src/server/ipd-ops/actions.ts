@@ -1,3 +1,4 @@
+import { complaintActor, createComplaintActions } from './complaint-actions';
 import { resolveTrustedAccessActor } from '../access-control/auth-resolver';
 import { AccessControlError } from '../access-control/errors';
 import { resolveTrustedWave4Actor } from '../wave4-readiness/actions';
@@ -171,6 +172,7 @@ export function createIpdOpsActions(
   options: CreateIpdOpsActionsOptions = {},
 ): Record<string, ResourcerActionHandler> {
   return {
+    ...createComplaintActions(db, handleIpdOpsActionError),
     // ---- Unified WBS Tasks ----
     ipdTasksList: async (ctx, next) => {
       try {
@@ -254,6 +256,7 @@ export function createIpdOpsActions(
         sendJson(
           ctx,
           await listIpdIssues(db, {
+            productLine: getQueryString(ctx, 'productLine'),
             sourceType: getQueryString(ctx, 'sourceType') as any,
             excludeRisk: parseOptionalBoolean(getQueryString(ctx, 'excludeRisk')) === true,
             sourceSystem: getQueryString(ctx, 'sourceSystem') as any,
@@ -320,6 +323,7 @@ export function createIpdOpsActions(
           actor,
           Date.now(),
           options.createEcrHook,
+          () => complaintActor(ctx, db),
         );
         sendJson(ctx, result);
       } catch (err) {

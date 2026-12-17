@@ -475,7 +475,10 @@ function renderPanel(props: WorkbenchMainContentProps) {
     return (
       <UnifiedIssuesView
         readOnly={props.canWrite === false}
-        projectId={ipdOpsProjectId || undefined}
+        complaintAdmin={currentUser?.isAdmin}
+        initialSubTab={props.routeQuery?.tab === 'complaints' ? 'customer_complaint' : 'ALL'}
+        complaintId={props.routeQuery?.complaintId}
+        projectId={props.routeQuery?.complaintId ? undefined : ipdOpsProjectId || undefined}
         projectOptions={ipdOpsProjectOptions}
       />
     );
