@@ -937,6 +937,15 @@ async function rollbackSingleProjectTemplateRematch(
     // 3. Restore project metadata
     const nextRawJson = { ...rawJson };
     delete nextRawJson.rematchRollback;
+    // A workflow-only refresh uses the cached project when projectPatch is absent.
+    // Restore its flow fields without reverting members or owners synced since rematch.
+    if (project.source === 'meegle') {
+      const cachedProject = parseJsonObject(rawJson.project);
+      const cachedRoadmap = parseJsonObject(rawJson.roadmap);
+      const st = rollbackMeta.previousStage || '立项';
+      if (cachedProject) nextRawJson.project = { ...cachedProject, st, tpl: rollbackMeta.previousTemplateName };
+      if (cachedRoadmap) nextRawJson.roadmap = { ...cachedRoadmap, st };
+    }
     for (const key of ['templateVersion', 'phases', 'lanes', 'workflowMeta'] as const) {
       const previous = rollbackMeta.previousFlow?.[key];
       if (previous === undefined) delete nextRawJson[key];
