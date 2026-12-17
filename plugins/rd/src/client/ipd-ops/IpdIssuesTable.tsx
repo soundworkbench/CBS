@@ -79,7 +79,7 @@ export function IpdIssuesTable({
               onClick={() => onOpenDetail(issue)}>
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                 <span>{issue.title}</span>
-                {issue.sourceSystem === 'meegle' && <span className="rd-ro-badge">飞书只读</span>}
+                {issue.sourceSystem === 'meegle' && <span className="rd-ro-badge">{issue.writebackEnabled ? '飞书同步' : '飞书只读'}</span>}
               </span>
               <small>{issue.issueCode}</small>
             </button>

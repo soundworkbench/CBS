@@ -1,4 +1,4 @@
-import { echoFields } from '../meegle-writeback/schema';
+import { echoFields, workItemTrackingFields } from '../meegle-writeback/schema';
 import { defineCollection } from '@nocobase/database';
 export {
   rdIpdRequirementsCollection,
@@ -275,6 +275,9 @@ export const rdIpdIssuesCollection = defineCollection({
     { name: 'idx_rd_ipd_iss_ext_type', fields: ['external_item_type'] },
   ],
   fields: [
+    ...workItemTrackingFields(),
+    { name: 'priority', type: 'string', defaultValue: 'P1', allowNull: false,
+      interface: 'input', uiSchema: { title: '优先级', type: 'string', readOnly: true } },
     {
       type: 'string',
       name: 'issue_code',
@@ -452,6 +455,15 @@ export const rdIpdTimesheetsCollection = defineCollection({
     { name: 'idx_rd_ipd_ts_task_id', fields: ['task_id'] },
   ],
   fields: [
+    ...workItemTrackingFields(),
+    { name: 'source_system', type: 'string', defaultValue: 'native', allowNull: false,
+      interface: 'input', uiSchema: { title: '来源系统', type: 'string', readOnly: true } },
+    { name: 'external_work_item_id', type: 'string', allowNull: true,
+      interface: 'input', uiSchema: { title: '外部工作项编号', type: 'string', readOnly: true } },
+    { name: 'external_item_type', type: 'string', allowNull: true,
+      interface: 'input', uiSchema: { title: '外部工作项类型', type: 'string', readOnly: true } },
+    { name: 'synced_at', type: 'date', allowNull: true,
+      interface: 'datetime', uiSchema: { title: '同步时间', type: 'string', readOnly: true } },
     {
       type: 'string',
       name: 'entry_date',

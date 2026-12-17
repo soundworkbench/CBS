@@ -1,3 +1,4 @@
+import { enqueueItem, trackItem, markWritable } from '../meegle-writeback/item-edits';
 import type { Database } from '@nocobase/database';
 import {
   IPD_REQ_LAYERS,
@@ -54,6 +55,7 @@ export function mapRequirementRow(raw: Record<string, any>): IpdRequirementRecor
     projectId: raw.project_id ? String(raw.project_id) : null,
     title: String(raw.title ?? ''),
     description: String(raw.description ?? ''),
+    targetVersion: String(raw.target_version ?? ''),
     reqLayer: (raw.req_layer || 'product') as IpdReqLayer,
     source: (raw.source || '内部优化') as IpdReqSource,
     priority: (raw.priority || 'P1') as IpdReqPriority,
@@ -197,6 +199,7 @@ export async function listIpdRequirements(
     loadTaskCountsByRequirementRef(db, projectId),
   ]);
   let all = rows.map((r: any) => mapRequirementRow(toPlain(r)));
+  await markWritable(db, all);
 
   if (countsByKey.size > 0 && all.length > 0) {
     all = all.map((req) => {
@@ -312,6 +315,7 @@ export async function createIpdRequirement(
             project_id: data.projectId ?? null,
             title: data.title,
             description: data.description,
+            target_version: data.targetVersion ?? '',
             req_layer: data.reqLayer,
             source: data.source,
             priority: data.priority,
@@ -353,7 +357,7 @@ export async function updateIpdRequirement(
   db: Database,
   id: number,
   input: unknown,
-  _actor: WorkbenchActor,
+  actor: WorkbenchActor,
   nowMs = Date.now(),
 ): Promise<IpdRequirementRecord> {
   if (!Number.isInteger(id) || id <= 0) {
@@ -372,20 +376,11 @@ export async function updateIpdRequirement(
 
   return runInIpdOpsTransaction(db, `rd_ipd_requirements:${id}`, async (transaction) => {
     const txOpts = transaction ? { transaction } : {};
-    const row = await model.findOne({ where: { id }, ...txOpts });
+    const row = await model.findOne({ where: { id }, ...txOpts, lock: !!transaction });
     if (!row) {
       throw new IpdOpsServiceError('REQUIREMENT_NOT_FOUND', 404, `未找到研发需求 #${id}`);
     }
     const existing = mapRequirementRow(toPlain(row));
-
-    if (existing.sourceSystem === 'meegle') {
-      throw new IpdOpsServiceError(
-        'MEEGLE_RECORD_READONLY',
-        409,
-        `需求 ${existing.reqCode} 来自飞书项目只读同步，禁止直接修改`,
-        { reqId: id, reqCode: existing.reqCode, sourceSystem: existing.sourceSystem },
-      );
-    }
 
     if (existing.lockVersion !== data.lockVersion) {
       throw new IpdOpsServiceError(
@@ -423,6 +418,7 @@ export async function updateIpdRequirement(
       project_id: data.projectId !== undefined ? data.projectId : existing.projectId,
       title: data.title ?? existing.title,
       description: data.description ?? existing.description,
+      target_version: data.targetVersion ?? existing.targetVersion,
       req_layer: data.reqLayer ?? existing.reqLayer,
       source: data.source ?? existing.source,
       priority: data.priority ?? existing.priority,
@@ -433,6 +429,8 @@ export async function updateIpdRequirement(
       updated_at: now,
     };
 
+    trackItem('requirement', toPlain(row), updates, actor);
+    await enqueueItem(db, transaction, actor, 'requirement', toPlain(row), updates);
     const updateRes = await model.update(updates, {
       where: { id, lock_version: data.lockVersion },
       ...txOpts,

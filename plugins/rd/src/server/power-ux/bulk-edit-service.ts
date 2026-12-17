@@ -1,3 +1,4 @@
+import { enqueueItem, trackItem } from '../meegle-writeback/item-edits';
 import { enqueueEdits, type Edit } from '../meegle-writeback/enqueue';
 import type { Database } from '@nocobase/database';
 import {
@@ -535,6 +536,7 @@ export async function bulkEditWorkItems(
           updates.assignee_user_id = issuePatch.assigneeUserId;
         }
 
+        trackItem('issue', existing, updates, actor);
         const res = await model.update(updates, {
           where: { id, lock_version: currentLockVersion },
           ...txOpts,
@@ -548,6 +550,7 @@ export async function bulkEditWorkItems(
           });
           continue;
         }
+        await enqueueItem(db, transaction, actor, 'issue', existing, updates);
         updatedIds.push(id);
       }
     }

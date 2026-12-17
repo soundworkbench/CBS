@@ -192,6 +192,8 @@ export const IPD_ISSUE_SOURCE_TYPES = [
 ] as const;
 export type IpdIssueSourceType = (typeof IPD_ISSUE_SOURCE_TYPES)[number];
 
+export const IPD_ISSUE_PRIORITIES = [...IPD_TASK_PRIORITIES, 'P3'] as const;
+export type IpdIssuePriority = (typeof IPD_ISSUE_PRIORITIES)[number];
 export const IPD_ISSUE_SEVERITIES = ['S0', 'S1', 'S2', 'S3'] as const;
 export type IpdIssueSeverity = (typeof IPD_ISSUE_SEVERITIES)[number];
 
@@ -229,6 +231,8 @@ export const IPD_ISSUE_ALLOWED_TRANSITIONS: Record<IpdIssueStatus, readonly IpdI
 };
 
 export interface IpdIssueRecord {
+  priority?: IpdIssuePriority;
+  writebackEnabled?: boolean;
   id: number;
   issueCode: string;
   sourceType: IpdIssueSourceType;
@@ -289,6 +293,7 @@ export const IpdIssueCreateSchema = z
   .object({
     issueCode: z.string().trim().min(2).max(64).optional(),
     sourceType: z.enum(IPD_ISSUE_SOURCE_TYPES).default('hardware_dvt'),
+    priority: z.enum(IPD_ISSUE_PRIORITIES).default('P1'),
     severity: z.enum(IPD_ISSUE_SEVERITIES).default('S1'),
     projectId: z.string().trim().min(1).max(120),
     productCode: z.string().trim().max(80).default(''),
@@ -304,6 +309,7 @@ export type IpdIssueCreateInput = z.input<typeof IpdIssueCreateSchema>;
 export const IpdIssueUpdateSchema = z
   .object({
     sourceType: z.enum(IPD_ISSUE_SOURCE_TYPES).optional(),
+    priority: z.enum(IPD_ISSUE_PRIORITIES).optional(),
     severity: z.enum(IPD_ISSUE_SEVERITIES).optional(),
     projectId: z.string().trim().min(1).max(120).optional(),
     productCode: z.string().trim().max(80).optional(),
@@ -392,6 +398,10 @@ export const IPD_TIMESHEET_ONSITE_LABELS: Record<IpdTimesheetOnsiteType, string>
 };
 
 export interface IpdTimesheetRecord {
+  sourceSystem?: 'native' | 'meegle';
+  externalItemType?: string;
+  externalWorkItemId?: string;
+  writebackEnabled?: boolean;
   id: number;
   entryDate: string;
   projectId: string;
