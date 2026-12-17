@@ -15,6 +15,7 @@ const views = { list: '列表', gantt: '甘特图', board: '看板' };
 export interface ProjectsListFilterState {
   query: string;
   lines: string[];
+  categories?: string[];
   status: string[];
   stage: string;
   savedId: number | null;
@@ -29,6 +30,7 @@ export interface ProjectsListFilterState {
 export const DEFAULT_PROJECTS_LIST_FILTERS: ProjectsListFilterState = {
   query: '',
   lines: [],
+  categories: [],
   status: [],
   stage: '',
   savedId: null,
@@ -53,6 +55,8 @@ interface ProjectsViewProps {
   onOpenCreateProject?: () => void;
 }
 
+const PROJECT_CATEGORIES = ['进行中', '维护中', '已结项', '已暂停'] as const;
+
 const states = [
   { value: 'open', label: '在研中' }, { value: 'done', label: '已完结' },
   ...['延期阻塞', '待核验', '正常'].map(value => ({ value, label: value })),
@@ -70,9 +74,11 @@ export function ProjectsView({
     else setLocalFilters(next);
   };
   const { query, lines, status } = currentFilters;
+  const categories = currentFilters.categories ?? [];
   const stage = currentFilters.stage ? phase(currentFilters.stage) : '';
   const setQuery = (v: string) => patchFilters({ query: v, selected: new Set() });
   const setLines = (v: string[]) => patchFilters({ lines: v, selected: new Set() });
+  const setCategories = (v: string[]) => patchFilters({ categories: v, selected: new Set() });
   const setStatus = (v: string[]) => patchFilters({ status: v, selected: new Set() });
   const setStage = (v: string) => patchFilters({ stage: v, selected: new Set() });
   const extFilterSig = JSON.stringify({ rmLevel, ovTpl, ovShowTest });
@@ -96,10 +102,19 @@ export function ProjectsView({
     label: value,
     count: baseRows.filter(({ project: p }) => (p.ln || '未分线') === value).length,
   }));
+  const categoryOptions = PROJECT_CATEGORIES.map(value => ({
+    value,
+    label: value,
+    count: baseRows.filter(row => row.category === value).length,
+  }));
   const stateOptions = states.map(opt => ({
     ...opt,
-    count: baseRows.filter(({ project: p, risk }) =>
-      opt.value === 'done' ? Boolean(p.fin) : opt.value === 'open' ? !p.fin : risk === opt.value,
+    count: baseRows.filter(({ project: p, risk, category }) =>
+      opt.value === 'done'
+        ? Boolean(p.fin) || category === '已结项'
+        : opt.value === 'open'
+          ? !p.fin && category !== '已结项'
+          : risk === opt.value,
     ).length,
   }));
   const scopeOptions = [
@@ -107,27 +122,28 @@ export function ProjectsView({
     { value: 'test', label: '含测试项目', count: all.filter(({ project: p }) => Boolean(p.tst)).length },
   ];
   const resetAll = () => {
-    patchFilters({ savedId: null, query: '', lines: [], status: [], stage: '', selected: new Set() });
+    patchFilters({ savedId: null, query: '', lines: [], categories: [], status: [], stage: '', selected: new Set() });
     onChangeRmLevel('ALL');
     onChangeOvShowTest(false);
     onChangeOvTpl('ALL');
   };
   const hasActiveFilters = Boolean(
-    query.trim() || lines.length || status.length || stage || rmLevel === '公司级' || ovTpl === 'PDP' || ovShowTest,
+    query.trim() || lines.length || categories.length || status.length || stage || rmLevel === '公司级' || ovTpl === 'PDP' || ovShowTest,
   );
   const term = query.trim().toLowerCase();
-  const filtered = all.filter(({ project: p, risk, owner }) =>
+  const filtered = all.filter(({ project: p, risk, owner, category }) =>
     (ovShowTest || !p.tst) && (ovTpl === 'ALL' || /产品开发|PDP/i.test(p.tpl))
     && (!lines.length || lines.includes(p.ln || '未分线')) && (rmLevel === 'ALL' || p.lv === rmLevel)
-    && (!status.length || status.includes(p.fin ? 'done' : 'open') || status.includes(risk))
-    && [p.id, p.n, p.ln, owner].some(v => v?.toLowerCase().includes(term)));
+    && (!categories.length || categories.includes(category))
+    && (!status.length || status.includes(p.fin || category === '已结项' ? 'done' : 'open') || status.includes(risk))
+    && [p.id, p.n, p.ln, owner, category].some(v => v?.toLowerCase().includes(term)));
   const visible = filtered.filter(row => !stage || row.stage === stage);
   const stageOptions = stages.map(s => ({
     value: s,
     label: s,
     count: filtered.filter(row => row.stage === s).length,
   }));
-  const filterKey = JSON.stringify({ query, lines, status, stage, rmLevel, ovShowTest, ovTpl });
+  const filterKey = JSON.stringify({ query, lines, categories, status, stage, rmLevel, ovShowTest, ovTpl });
   const { rows, pagination } = useListPage(visible, '项目清单分页', filterKey, 20, {
     page: currentFilters.page, onChange: page => patchFilters({ page, selected: new Set() }),
   });
@@ -145,6 +161,7 @@ export function ProjectsView({
           value: query, onChange: e => setQuery(e.target.value) }}
           filters={<>
             <WorkbenchFacetedFilter title="产研线" options={lineOptions} value={lines} onChange={setLines} />
+            <WorkbenchFacetedFilter title="项目类别" options={categoryOptions} value={categories} onChange={setCategories} />
             <WorkbenchFacetedFilter title="阶段" options={stageOptions} value={stage ? [stage] : []}
               onChange={next => setStage(next[next.length - 1] ?? '')} />
             <WorkbenchFacetedFilter title="状态/风险" options={stateOptions} value={status} onChange={setStatus} />

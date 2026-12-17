@@ -22,6 +22,13 @@ function reviewColumns(open: OpenProject) {
   }));
 }
 
+function categoryTone(category: ProjectRow['category']): 'ok' | 'info' | 'warn' | 'quiet' {
+  if (category === '已结项') return 'ok';
+  if (category === '已暂停') return 'warn';
+  if (category === '维护中') return 'quiet';
+  return 'info';
+}
+
 export function useProjectColumns(
   all: ProjectRow[], open: OpenProject, visibility: Record<string, boolean>,
   onChange: (next: Record<string, boolean>) => void,
@@ -30,10 +37,13 @@ export function useProjectColumns(
   const productLine = ({ project }: ProjectRow) => project.ln || '未分线';
   const core: WorkbenchColumn<ProjectRow>[] = [
     { key: 'project', header: '项目', accessor: row => row.project.n, cell: ({ project: p }) =>
-      <button type="button" className="rd-row-link" data-open-proj={p.id} onClick={() => open(p)}>
+      <button type="button" className="rd-row-link" data-open-proj={p.id}
+        data-company-priority={p.lv === '公司级' ? 'true' : undefined} onClick={() => open(p)}>
         {p.lv === '公司级' && <Star size={13} fill="currentColor" aria-hidden="true" />}{p.n}
       </button> },
     { key: 'productLine', header: '产品线', accessor: productLine, cell: productLine },
+    { key: 'category', header: '项目类别', accessor: row => row.category, cell: row =>
+      <StatusPill tone={categoryTone(row.category)}>{row.category}</StatusPill> },
     { key: 'stage', header: '阶段', accessor: row => row.stage, cell: row => <StatusPill tone="info">{row.stage}</StatusPill> },
     { key: 'owner', header: '负责人', cell: row => row.owner },
     { key: 'date', header: '计划发布与延期', cell: row => <>

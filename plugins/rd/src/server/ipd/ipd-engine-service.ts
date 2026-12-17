@@ -227,6 +227,8 @@ export async function createNativeProject(
       .reduce((sum, n) => sum + (deliverablesByStage.get(n.preReviewStage!) ?? 0), 0);
 
     const nowDate = new Date();
+    const isKeyProject = input.isKeyProject ?? (input.grade === 'S');
+    const projectCategory = input.projectCategory ?? '进行中';
     let createdProj: unknown;
     try {
       createdProj = await projCol.model.create(
@@ -242,7 +244,8 @@ export async function createNativeProject(
           lpdt_role_code: input.lpdtRoleCode ?? 'PDT经理',
           stage: template.phases[0]?.label ?? '立项',
           status: 'open',
-          is_key_project: input.grade === 'S',
+          project_category: projectCategory,
+          is_key_project: isKeyProject,
           is_test: false,
           planned_release_date: input.plannedReleaseDate ?? null,
           overdue_days: 0,
@@ -254,6 +257,8 @@ export async function createNativeProject(
             templateKey: template.templateKey,
             templateVersion: template.version,
             grade: input.grade,
+            isKeyProject,
+            projectCategory,
             phases: template.phases,
             lanes: template.lanes,
           },
@@ -368,6 +373,8 @@ export async function createNativeProject(
           workItemId,
           name: input.name,
           grade: input.grade,
+          isKeyProject,
+          projectCategory,
           templateKey: template.templateKey,
           activeNodeCount,
           tailoredOutNodeCount,
@@ -500,6 +507,13 @@ export async function updateIpdProject(
     applyField('pvt_date', input.pvtDate, existing.pvt_date ?? null);
     applyField('lpdt_role_code', input.lpdtRoleCode, existing.lpdt_role_code ?? null);
     applyField('is_key_project', input.isKeyProject, Boolean(existing.is_key_project));
+    const currentCategory =
+      typeof existing.project_category === 'string' && existing.project_category.trim()
+        ? existing.project_category.trim()
+        : existing.status === 'done' || existing.status === 'archived'
+          ? '已结项'
+          : '进行中';
+    applyField('project_category', input.projectCategory, currentCategory);
     applyField('grade', input.grade, existing.grade ?? 'A');
     applyField(
       'planning_product_code',
@@ -528,7 +542,8 @@ export async function updateIpdProject(
       if ('stage' in patch) nextProj.st = patch.stage;
       if ('status' in patch) nextProj.fin = patch.status === 'done' || patch.status === 'archived' ? 1 : 0;
       if ('line_name' in patch) nextProj.ln = patch.line_name;
-      if ('is_key_project' in patch) nextProj.lv = patch.is_key_project ? '公司级' : '产品线级';
+      if ('is_key_project' in patch) nextProj.lv = patch.is_key_project ? '公司级' : '部门级';
+      if ('project_category' in patch) nextProj.category = patch.project_category;
       if ('planned_release_date' in patch) nextProj.rel = patch.planned_release_date;
       if ('lpdt_role_code' in patch) nextProj.lpdtRoleCode = patch.lpdt_role_code;
       nextRawJson.project = nextProj;
@@ -539,7 +554,7 @@ export async function updateIpdProject(
       if ('name' in patch) nextRm.n = patch.name;
       if ('stage' in patch) nextRm.st = patch.stage;
       if ('line_name' in patch) nextRm.ln = patch.line_name;
-      if ('is_key_project' in patch) nextRm.lv = patch.is_key_project ? '公司级' : '产品线级';
+      if ('is_key_project' in patch) nextRm.lv = patch.is_key_project ? '公司级' : '部门级';
       if ('planned_release_date' in patch) nextRm.rel = patch.planned_release_date;
       if ('pvt_date' in patch) nextRm.pvt = patch.pvt_date;
       if ('lpdt_role_code' in patch) nextRm.owner = patch.lpdt_role_code ?? undefined;

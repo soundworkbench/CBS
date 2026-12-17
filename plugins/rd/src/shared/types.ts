@@ -123,6 +123,7 @@ export interface RdProject {
   source?: 'native' | 'meegle';
   grade?: 'S' | 'A' | 'B';
   status?: 'open' | 'done' | 'archived';
+  category?: '进行中' | '维护中' | '已结项' | '已暂停';
   pvt?: string | null;
   lpdtRoleCode?: string | null;
   planningProductCode?: string | null;

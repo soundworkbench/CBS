@@ -93,6 +93,7 @@ export const CACHED_READ_ACTION_SPECS: Readonly<Record<string, CachedReadActionS
 
   // ---- Projects & IPD Engine ----
   ipdTemplates: { namespaces: ['projects', 'ipd'] },
+  ipdEmployeeDirectory: { namespaces: ['projects', 'ipd'] },
   ipdProjectDetail: { namespaces: ['projects', 'ipd', 'plm'] },
   scheduleBaselinesList: { namespaces: ['projects', 'ipd'] },
   scheduleBaselineCompare: { namespaces: ['projects', 'ipd'] },
