@@ -83,6 +83,7 @@ const db: any = {
 beforeAll(async () => {
   await pg.exec(`
     CREATE TABLE rd_projects (
+      project_members jsonb NOT NULL DEFAULT '[]',
       work_item_id text PRIMARY KEY, name text, source text, data_source text, lock_version int,
       stage text, status text, grade text, line_name text, planned_release_date text, pvt_date text,
       is_key_project boolean, lpdt_role_code text, template_name text, is_test boolean, overdue_days int,

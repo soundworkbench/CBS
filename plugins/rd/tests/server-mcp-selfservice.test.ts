@@ -948,7 +948,7 @@ describe('Track 1: Personal MCP Self-Service Server, Keys & Immutable Audit (#85
         fetchedAt: '2026-12-16T01:00:00.000Z',
         projects: [
           {
-            id: 'SYNC-PRJ-85',
+            id: 'SYNC-PRJ-85', project_members: ['研发工程师'],
             n: overrides.name,
             tpl: '产品开发流程',
             st: overrides.stage,
@@ -1131,6 +1131,22 @@ describe('Track 1: Personal MCP Self-Service Server, Keys & Immutable Audit (#85
         expect.arrayContaining(['mcp_project_updated', 'mcp_task_updated']),
       );
 
+      await h.db.getCollection('rd_projects').model.create({
+        work_item_id: 'PRIVATE', name: '隔离项目', project_members: ['其他成员'], lock_version: 1,
+      });
+      const other = await h.db.getCollection('rd_ipd_tasks').model.create({
+        project_id: 'PRIVATE', task_code: 'PRIVATE-TASK', title: '其他任务', lock_version: 1,
+      });
+      const call = (name: string, args: object) => h.callMcp(token, {
+        jsonrpc: '2.0', id: 19, method: 'tools/call', params: { name, arguments: args },
+      });
+      const list = await call('ipd_projects_list', {});
+      expect(list.body.result.structuredContent.items.map((p: any) => p.id)).toEqual(['SYNC-PRJ-85']);
+      expect(JSON.stringify((await call('ipd_tasks_list', {})).body)).not.toContain('PRIVATE-TASK');
+      expect((await call('ipd_project_detail', { projectId: 'PRIVATE' })).status).toBe(403);
+      expect((await call('ipd_task_update', { id: other.id, title: '拒绝修改', lockVersion: 1 })).status).toBe(403);
+      expect((await h.db.getCollection('rd_ipd_tasks').model.findOne({ where: { id: other.id } })).title).toBe('其他任务');
+
       // 6. Subsequent inbound Meegle sync MUST preserve MCP-edited fields verbatim while updating unedited fields!
       await syncMeegleToDb(
         h.db,
@@ -1213,6 +1229,9 @@ describe('Track 1: Personal MCP Self-Service Server, Keys & Immutable Audit (#85
         })
       ).body.token as string;
 
+      await h.db.getCollection('rd_projects').model.create({
+        work_item_id: 'NAT-TS-01', project_members: ['工程师甲'],
+      });
       // User 501 logs own timesheet via MCP
       const logRes = await h.callMcp(key501, {
         jsonrpc: '2.0',

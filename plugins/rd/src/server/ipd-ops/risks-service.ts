@@ -1,3 +1,4 @@
+import { allocationCodes, projectScope } from '../project-scope';
 import type { Database } from '@nocobase/database';
 import {
   IPD_RISK_LEVELS,
@@ -153,7 +154,7 @@ export async function createIpdRisk(
           data.riskCode ??
           `RSK-${year}-${String(
             nextSeqNumber(
-              existingRows.map((r) => r.riskCode),
+              projectScope(db) ? await allocationCodes(db, 'rd_ipd_risks', 'risk_code', txOpts) : existingRows.map((r) => r.riskCode),
               /^RSK-\d{4}-(\d+)$/,
             ),
           ).padStart(3, '0')}`;

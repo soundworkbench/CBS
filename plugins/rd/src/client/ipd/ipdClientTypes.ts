@@ -132,6 +132,7 @@ export interface IpdProjectRecord {
   source: IpdProjectSource;
   grade: IpdProjectGrade;
   planningProductCode: string | null;
+  projectMembers?: string[];
   lpdtRoleCode: string | null;
   stage: string;
   status: 'open' | 'done' | 'archived';
@@ -155,6 +156,7 @@ export interface UpdateIpdProjectInput {
   lineName?: string;
   plannedReleaseDate?: string | null;
   pvtDate?: string | null;
+  projectMembers?: string[];
   lpdtRoleCode?: string | null;
   isKeyProject?: boolean;
   grade?: IpdProjectGrade;

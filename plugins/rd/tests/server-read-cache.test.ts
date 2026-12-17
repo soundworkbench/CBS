@@ -328,6 +328,24 @@ describe('Server Role- & Financial-Isolated Short-TTL Read Cache', () => {
     },
   );
 
+  it('never coalesces or shares general project queries between equal-role users', async () => {
+    const db = createTestDb();
+    const cache = new RdReadCache();
+    for (const id of ['viewer_a', 'viewer_b']) db.seedRole(id, 'rd_member');
+    const handler = cache.wrap('ipdTasksList', async (ctx, next) => {
+      ctx.body = { data: ctx.state.currentUser!.id };
+      await next();
+    }, db);
+    const read = async (id: string) => {
+      const ctx = makeCtx(db, id);
+      await handler(ctx, async () => {});
+      return ctx.body.data;
+    };
+    expect(await Promise.all([read('viewer_a'), read('viewer_b')])).toEqual(['viewer_a', 'viewer_b']);
+    expect(await read('viewer_b')).toBe('viewer_b');
+    expect(cache.getStats().hits).toBe(1);
+  });
+
   it('uses 45s default TTL and 500 max entries, caches repeated reads, clones snapshots, and coalesces concurrent singleflight requests', async () => {
     expect(DEFAULT_READ_CACHE_TTL_MS).toBe(45_000);
     expect(DEFAULT_READ_CACHE_MAX_ENTRIES).toBe(500);
@@ -366,7 +384,7 @@ describe('Server Role- & Financial-Isolated Short-TTL Read Cache', () => {
 
     // 1. Concurrent identical requests coalesce via singleflight into ONE execution
     const ctxA = makeCtx(db, 'u_admin_1', { query: { q: 'SYN', lifecycle_kind: 'formal' } });
-    const ctxB = makeCtx(db, 'u_admin_2', { query: { lifecycle_kind: 'formal', q: 'SYN' } });
+    const ctxB = makeCtx(db, 'u_admin_1', { query: { lifecycle_kind: 'formal', q: 'SYN' } });
     const pA = slowRead(ctxA, async () => {});
     const pB = slowRead(ctxB, async () => {});
     releaseLeader();
@@ -379,7 +397,7 @@ describe('Server Role- & Financial-Isolated Short-TTL Read Cache', () => {
 
     // 2. Snapshot isolation: mutating caller response NEVER corrupts cached payload
     ctxA.body.data.items.push({ code: 'MUTATED', count: 999 });
-    const ctxC = makeCtx(db, 'u_admin_2', { query: { q: 'SYN', lifecycle_kind: 'formal' } });
+    const ctxC = makeCtx(db, 'u_admin_1', { query: { q: 'SYN', lifecycle_kind: 'formal' } });
     await slowRead(ctxC, async () => {});
     expect(execCount).toBe(1);
     expect(ctxC.body.data.items).toHaveLength(1);
@@ -392,6 +410,9 @@ describe('Server Role- & Financial-Isolated Short-TTL Read Cache', () => {
     await slowRead(ctxD, async () => {});
     expect(execCount).toBe(2);
     expect(ctxD.body.data.items[0].count).toBe(2);
+    const other = makeCtx(db, 'u_admin_2', { query: { q: 'SYN', lifecycle_kind: 'formal' } });
+    await slowRead(other, async () => {});
+    expect(execCount).toBe(3);
   });
 
   it('enforces bounded LRU eviction when maxEntries is exceeded', async () => {

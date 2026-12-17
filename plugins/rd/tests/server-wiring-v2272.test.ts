@@ -79,13 +79,13 @@ function createHost(mode: 'admin' | 'default' | 'reads' | 'both' = 'admin') {
   const resourceManager = {};
   const app = {
     db, resourceManager, acl: { allow: acl },
-    resourcer: { define: (definition: { actions: Record<string, ActionHandler> }) => Object.assign(actions, definition.actions) },
+    resourcer: { use: vi.fn(), define: (definition: { actions: Record<string, ActionHandler> }) => Object.assign(actions, definition.actions) },
   } as unknown as Application;
 
-  async function invoke(name: string, user?: ActionContext['state']['currentUser'], body = {}) {
+  async function invoke(name: string, user?: ActionContext['state']['currentUser'], body = {}, currentRole = 'rd_builder') {
     const ctx = {
-      db, state: { currentUser: user, currentRole: 'rd_builder' },
-      status: 200, request: { method: 'POST', body, query: {}, headers: { 'x-role': 'rd_builder' } },
+      db, state: { currentUser: user, currentRole },
+      status: 200, request: { method: 'POST', body, query: {}, headers: { 'x-role': currentRole } },
       action: { params: { values: body } },
     } as unknown as ActionContext;
     await actions[name]!(ctx, async () => {});
@@ -181,7 +181,7 @@ describe('2.2.72 production wiring', () => {
       findAll: async () => [],
       create: async (record: object) => ({ id: 1, ...record }),
     };
-    const result = await host.invoke('scheduleBaselineFreeze', { id: 7 }, { projectId: 10, gateCode: 'PDCP' });
+    const result = await host.invoke('scheduleBaselineFreeze', { id: 7 }, { projectId: 10, gateCode: 'PDCP' }, 'rd_pmo');
     expect(result.status, JSON.stringify(result.body)).toBe(201);
     expect(result.body).toMatchObject({ data: { baselineTag: 'PDCP-BL1', frozenByUserId: '7' } });
   });
@@ -217,6 +217,7 @@ describe('2.2.72 production wiring', () => {
     expect(host.countPending).not.toHaveBeenCalled();
     expect(await domain!.pendingCountAdapter!()).toEqual({ count: 0, items: [] });
     expect(host.countPending).not.toHaveBeenCalled();
+    host.collections.get('rd_projects')!.model = { findAll: async () => [{ work_item_id: 'P1' }] };
     host.collections.get('rd_ipd_tasks')!.model = {
       findAll: async () => [
         { id: 1, task_code: 'T-7', title: 'Assigned task', project_id: 'P1', status: 'todo', assignee_user_id: '7' },
@@ -246,6 +247,7 @@ describe('2.2.72 production wiring', () => {
     expect(register).toHaveBeenCalledTimes(2);
     const legacy = register.mock.calls[1]![0];
     expect(await legacy.searchAdapter!('DEV')).toEqual([{ id: 'rd:dev', label: '研发项目', path: '/rd/dev' }]);
+    host.collections.get('rd_projects')!.model = { findAll: async () => [{ work_item_id: 'P1' }] };
     host.collections.get('rd_ipd_tasks')!.model = {
       findAll: async () => [
         { id: 1, task_code: 'T-7', title: 'Assigned task', project_id: 'P1', status: 'todo', assignee_user_id: '7' },

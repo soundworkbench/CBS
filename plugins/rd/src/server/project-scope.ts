@@ -1,0 +1,301 @@
+import type { Database } from '@nocobase/database';
+import { parseReviewNodeCommentId } from '../shared/collab-ops/reviewNode';
+import { IpdOpsServiceError, toPlain } from './ipd-ops/errors';
+
+type Row = Record<string, any>;
+export interface ProjectViewer {
+  userId: string;
+  displayName?: string;
+  loadDisplayName?: () => Promise<string>;
+  roles: readonly string[];
+}
+
+const fullRoles = new Set(['root', 'admin', 'rd_builder', 'rd_pmo']);
+export const allProjects = (viewer: ProjectViewer) =>
+  !!viewer.userId && viewer.roles.some(role => fullRoles.has(role));
+
+const projectKeys = new Map<string, string>([
+  ['rd_projects', 'work_item_id'], ['rd_refresh_requests', 'work_item_id'],
+  ...['rd_workflow_nodes', 'rd_node_deliverables', 'rd_node_comments', 'rd_node_audit_logs',
+    'rd_prereview_checklists', 'rd_prereview_runs', 'rd_product_project_links',
+    'rd_plm_quality_issues'].map(name => [name, 'project_work_item_id'] as const),
+  ...['rd_ipd_tasks', 'rd_ipd_issues', 'rd_ipd_requirements', 'rd_ipd_risks', 'rd_ipd_timesheets',
+    'rd_tasks', 'rd_issues', 'rd_test_plans'].map(name => [name, 'project_id'] as const),
+]);
+const internalKeys = new Set(['rd_project_schedule_baselines', 'rd_ai_prereview_runs',
+  'rd_pilot_batches', 'rd_plm_dfmea_items', 'rd_plm_lab_test_metrics']);
+const related = new Set(['rd_test_plan_runs', 'rd_defect_bridge_links', 'rd_comments',
+  'rd_escalation_logs', 'rd_feishu_approval_cards', 'rd_roadmap_dependencies']);
+
+export function projectCollection(name: string) {
+  return projectKeys.has(name) || internalKeys.has(name) || related.has(name);
+}
+
+const str = (value: unknown) => String(value ?? '').trim();
+const array = (value: unknown): unknown[] => Array.isArray(value) ? value : [];
+const complaint = (row: Row) => row.source_type === 'customer_complaint';
+
+function participates(row: Row, viewer: ProjectViewer) {
+  const id = viewer.userId;
+  const display = str(viewer.displayName);
+  const name = /^[\p{L}\p{M} .·'’-]{1,80}$/u.test(display) ? display : '';
+  const named = (v: unknown): boolean => !!name && typeof v === 'string'
+    && v.split(/[、,，;；]/).some(part => part.trim() === name);
+  const person = (v: any) => v && typeof v === 'object'
+    ? str(v.userId ?? v.user_id) ? str(v.userId ?? v.user_id) === id : named(v.name)
+    : named(v);
+  for (const field of ['owner', 'assignee', 'manager', 'project_manager', 'product_manager', 'tester']) {
+    const uid = str(row[field + '_user_id']);
+    if (uid ? uid === id : named(row[field + '_name']) || named(row[field])) return true;
+  }
+  return named(row.pm) || named(row.lpdt_role_code) || named(row.lpdtRoleCode)
+    || str(row.executed_by) === id || str(row.owner_id) === id
+    || [...array(row.project_members), ...array(row.managerNames), ...array(row.ow), ...array(row.collaborator_names)].some(person)
+    || array(row.collaborator_user_ids).some(v => str(v) === id)
+    || array(row.collaborators).some(v => str(v) === id || person(v));
+}
+
+async function readMembership(db: Database, viewer: ProjectViewer) {
+  const codes = new Set<string>();
+  const internal = new Set<string>();
+  const plans = new Map<string, string>();
+  if (!viewer.userId) return { codes, internal, plans };
+  if (!viewer.displayName && viewer.loadDisplayName) {
+    viewer = { ...viewer, displayName: await viewer.loadDisplayName() };
+  }
+  // Select only identity and relation columns present on the host model.
+  async function rows(table: string, fields: string[]) {
+    const model = db.getCollection?.(table)?.model;
+    if (!model?.findAll) return [];
+    const attributes = (model as any).rawAttributes;
+    const projection = attributes ? fields.filter(key => Object.hasOwn(attributes, key)) : fields;
+    return (await model.findAll({ raw: true, attributes: projection })).map(toPlain);
+  }
+  const identities = ['owner_user_id', 'owner_id', 'owner_name', 'assignee_user_id', 'assignee_name',
+    'collaborators', 'collaborator_names', 'collaborator_user_ids', 'tester_name', 'tester_user_id'];
+  const [projects, nodes, tasks, risks, issues, defects, tests, runs] = await Promise.all([
+    rows('rd_projects', ['id', 'work_item_id', 'lpdt_role_code', 'project_members', 'raw_json',
+      'project_manager', 'product_manager', 'project_manager_name', 'product_manager_name',
+      'project_manager_user_id', 'product_manager_user_id', 'owner', 'pm', ...identities]),
+    rows('rd_workflow_nodes', ['project_work_item_id', 'owner_role', 'raw_json', ...identities]),
+    rows('rd_ipd_tasks', ['project_id', ...identities]),
+    rows('rd_ipd_risks', ['project_id', ...identities]),
+    rows('rd_ipd_issues', ['project_id', 'source_type', ...identities]),
+    rows('rd_plm_quality_issues', ['project_work_item_id', ...identities]),
+    rows('rd_test_plans', ['id', 'project_id', 'plan_code', 'owner_role', ...identities]),
+    rows('rd_test_plan_runs', ['plan_id', 'executed_by', ...identities]),
+  ]);
+  for (const plan of tests) plans.set(str(plan.id), str(plan.project_id));
+  for (const row of [...tasks, ...risks, ...issues, ...nodes, ...defects, ...tests]) {
+    if (complaint(row)) continue;
+    // Template-generated nodes copy the role label into owner_name before assignment.
+    const assigned = row.owner_role && row.owner_name === row.owner_role ? { ...row, owner_name: '' } : row;
+    if (participates(assigned, viewer) || (!row.owner_name && participates(row.raw_json ?? {}, viewer))
+        || (row.plan_code && row.owner_role !== '测试负责人' && participates({ owner: row.owner_role }, viewer))) {
+      codes.add(str(row.project_id ?? row.project_work_item_id));
+    }
+  }
+  for (const run of runs) {
+    if (participates(run, viewer)) codes.add(plans.get(str(run.plan_id)) ?? '');
+  }
+  const existing = new Set<string>();
+  for (const project of projects) {
+    const code = str(project.work_item_id);
+    if (!code) continue;
+    existing.add(code);
+    const raw = project.raw_json ?? {};
+    const snapshot = raw.project ?? {};
+    if (participates(project, viewer) || participates(raw, viewer) || participates({
+      ...snapshot, project_members: project.project_members ?? snapshot.projectMembers ?? snapshot.project_members,
+      lpdtRoleCode: project.lpdt_role_code ?? snapshot.lpdtRoleCode ?? raw.roadmap?.owner,
+    }, viewer)) codes.add(code);
+    if (codes.has(code) && project.id != null) internal.add(str(project.id));
+  }
+  for (const code of codes) if (!existing.has(code)) codes.delete(code);
+  return { codes, internal, plans };
+}
+
+const scopes = new WeakMap<Database, ProjectScope>();
+export const projectScope = (db: Database) => scopes.get(db);
+
+// A request owns one lazy membership snapshot. Shared host models are never mutated.
+export class ProjectScope {
+  private membership?: ReturnType<typeof readMembership>;
+  private references = new Map<string, Promise<Set<string>>>();
+  denied = false;
+  constructor(readonly source: Database, private viewer: ProjectViewer) {}
+
+  visible() {
+    return this.membership ??= readMembership(this.source, this.viewer);
+  }
+
+  deny(): never {
+    this.denied = true;
+    throw new IpdOpsServiceError('PROJECT_FORBIDDEN', 403, '无权访问该研发项目或关联记录');
+  }
+
+  private async linked(table: string, id: unknown) {
+    if (!str(id)) return false;
+    let ids = this.references.get(table);
+    if (!ids) {
+      ids = (async () => {
+        const rows = await this.source.getCollection(table)?.model.findAll({ raw: true }) ?? [];
+        const allowed = new Set<string>();
+        for (const row of rows.map(toPlain)) {
+          if (await this.allows(table, row)) allowed.add(str(row.id));
+        }
+        return allowed;
+      })();
+      this.references.set(table, ids);
+    }
+    return (await ids).has(str(id));
+  }
+
+  async allows(table: string, row: Row): Promise<boolean> {
+    // Complaints have their own product-line, owner and collaborator policy.
+    if (table === 'rd_ipd_issues' && complaint(row)) return true;
+    const { codes, internal, plans } = await this.visible();
+    if (internalKeys.has(table)) return row.project_id == null || internal.has(str(row.project_id));
+    if (table === 'rd_roadmap_dependencies') {
+      return internal.has(str(row.upstream_project_id)) && internal.has(str(row.downstream_project_id));
+    }
+    if (table === 'rd_test_plan_runs') return codes.has(plans.get(str(row.plan_id)) ?? '');
+    if (table === 'rd_defect_bridge_links') {
+      return (row.ipd_issue_id == null || await this.linked('rd_ipd_issues', row.ipd_issue_id))
+        && (row.plm_defect_id == null || await this.linked('rd_plm_quality_issues', row.plm_defect_id));
+    }
+    if (table === 'rd_comments' || table === 'rd_escalation_logs') {
+      const key = str(row.entity_id);
+      switch (row.entity_type) {
+        case 'project': return codes.has(key);
+        case 'task': return this.linked('rd_ipd_tasks', key);
+        case 'issue': return this.linked('rd_ipd_issues', key);
+        case 'timesheet': return this.linked('rd_ipd_timesheets', key);
+        case 'review_node': return codes.has(str(row.project_id ?? parseReviewNodeCommentId(key)?.[0]));
+        default: return true;
+      }
+    }
+    if (table === 'rd_feishu_approval_cards') {
+      if (row.target_type !== 'ipd_review') return true;
+      const target = str(row.target_id);
+      const separator = target.search(/[:/]/);
+      return separator > 0 ? codes.has(target.slice(0, separator)) : this.linked('rd_workflow_nodes', target);
+    }
+    const code = str(row[projectKeys.get(table)!]);
+    return codes.has(code) || (table === 'rd_plm_quality_issues' && !code);
+  }
+
+  async requireProject(code: unknown) {
+    if (str(code) && !(await this.visible()).codes.has(str(code))) this.deny();
+  }
+
+  async requireRecord(table: string, id: unknown) {
+    if (str(id) && !await this.linked(table, id)) this.deny();
+  }
+
+  private async assertWrite(table: string, row: Row) {
+    if (!await this.allows(table, row)) this.deny();
+    if (table === 'rd_ipd_timesheets' && row.task_id != null && !await this.linked('rd_ipd_tasks', row.task_id)) this.deny();
+    if (table === 'rd_ipd_tasks' && row.parent_task_id != null && !await this.linked(table, row.parent_task_id)) this.deny();
+    if (table === 'rd_ipd_requirements' && row.parent_req_id != null && !await this.linked(table, row.parent_req_id)) this.deny();
+  }
+
+  model(table: string, model: any) {
+    const select = async (options: Row = {}, single = false) => {
+      const { attributes, limit, offset, ...query } = options;
+      const key = projectKeys.get(table);
+      const value = key && query.where?.[key];
+      if (value && typeof value === 'string' && table !== 'rd_ipd_issues' && table !== 'rd_projects'
+          && !(await this.visible()).codes.has(value)) this.deny();
+      if (Array.isArray(attributes) && key) {
+        query.attributes = [...new Set([...attributes, key, ...(table === 'rd_ipd_issues' ? ['source_type'] : [])])];
+      }
+      const targeted = single || (query.where?.id != null && typeof query.where.id !== 'object');
+      // Push the allow-list down for ordinary Sequelize lists. Keep direct lookups
+      // intact so access to a known foreign record returns 403, not a false 404.
+      if (!targeted && key && !value && model.rawAttributes?.[key]
+          && table !== 'rd_ipd_issues' && table !== 'rd_plm_quality_issues') {
+        query.where = { ...query.where, [key]: [...(await this.visible()).codes] };
+      }
+      const rows = single ? [await model.findOne(query)].filter(Boolean) : await model.findAll(query);
+      const visible = [];
+      for (const record of rows) {
+        const row = toPlain(record);
+        if (await this.allows(table, row)) {
+          visible.push(record);
+        } else if (targeted) this.deny();
+      }
+      const start = offset ?? 0;
+      return visible.slice(start, limit == null ? undefined : start + limit);
+    };
+    const mutate = async (method: 'update' | 'destroy', patch: Row, options: Row) => {
+      const rows = await model.findAll({ where: options.where, transaction: options.transaction,
+        ...(options.transaction && { lock: true }) });
+      for (const record of rows) {
+        const row = toPlain(record);
+        if (!await this.allows(table, row)) this.deny();
+        if (method === 'update') await this.assertWrite(table, { ...row, ...patch });
+      }
+      if (!rows.length) return method === 'update' ? [0] : 0;
+      // Bind the mutation to the rows checked above, preserving the caller's optimistic lock.
+      const ids = rows.map((row: any) => toPlain(row).id);
+      const where = { ...options.where, id: ids.length === 1 ? ids[0] : ids };
+      const key = projectKeys.get(table);
+      if (key && ids.length === 1) where[key] = toPlain(rows[0])[key];
+      return method === 'update' ? model.update(patch, { ...options, where }) : model.destroy({ ...options, where });
+    };
+    return new Proxy(model, {
+      get: (target, prop) => {
+        switch (prop) {
+          case 'findAll': return select;
+          case 'findOne': return async (options: Row) => (await select(options, true))[0] ?? null;
+          case 'findByPk': return async (id: unknown, options: Row) => (await select({ ...options, where: { id } }, true))[0] ?? null;
+          case 'count': return async (options: Row) => (await select(options)).length;
+          case 'update': return (patch: Row, opts: Row) => mutate('update', patch, opts);
+          case 'destroy': return (opts: Row) => mutate('destroy', {}, opts);
+          case 'create': return async (row: Row, options: Row) => {
+            if (table === 'rd_projects' && row.source === 'native') {
+              const created = await model.create(row, options);
+              (await this.visible()).codes.add(str(row.work_item_id));
+              return created;
+            }
+            await this.assertWrite(table, row);
+            return model.create(row, options);
+          };
+          case 'bulkCreate': return async (rows: Row[], options: Row) => {
+            for (const row of rows) await this.assertWrite(table, row);
+            return model.bulkCreate(rows, options);
+          };
+          default: return Reflect.get(target, prop);
+        }
+      },
+    });
+  }
+}
+
+export function forProjectViewer(db: Database, viewer: ProjectViewer): Database {
+  if (allProjects(viewer)) return db;
+  const scope = new ProjectScope(db, viewer);
+  const scoped = new Proxy(db, {
+    get(target, prop) {
+      if (prop === 'getCollection') return (table: string) => {
+        const collection = target.getCollection(table);
+        if (!collection?.model || !projectCollection(table)) return collection;
+        const model = scope.model(table, collection.model);
+        return new Proxy(collection, { get: (obj, key) => key === 'model' ? model : Reflect.get(obj, key) });
+      };
+      if (prop === 'getRepository') return (table: string) =>
+        projectCollection(table) ? undefined : target.getRepository?.(table);
+      return Reflect.get(target, prop);
+    },
+  });
+  scopes.set(scoped, scope);
+  return scoped;
+}
+
+// Business numbers have global unique constraints. Read only the code column for allocation.
+export async function allocationCodes(db: Database, table: string, column: string, options = {}) {
+  const rows = await (projectScope(db)?.source ?? db).getCollection(table)!.model
+    .findAll({ ...options, attributes: [column], raw: true });
+  return rows.map(row => str(toPlain(row)[column]));
+}

@@ -251,6 +251,7 @@ export async function createNativeProject(
           lock_version: 1,
           synced_at: nowDate,
           raw_json: {
+            owner_user_id: actor.userId,
             templateKey: template.templateKey,
             templateVersion: template.version,
             grade: input.grade,
@@ -499,6 +500,9 @@ export async function updateIpdProject(
     );
     applyField('pvt_date', input.pvtDate, existing.pvt_date ?? null);
     applyField('lpdt_role_code', input.lpdtRoleCode, existing.lpdt_role_code ?? null);
+    if (input.projectMembers && JSON.stringify(input.projectMembers) !== JSON.stringify(existing.project_members ?? [])) {
+      applyField('project_members', input.projectMembers, existing.project_members ?? []);
+    }
     applyField('is_key_project', input.isKeyProject, Boolean(existing.is_key_project));
     applyField('grade', input.grade, existing.grade ?? 'A');
     applyField(
@@ -524,6 +528,7 @@ export async function updateIpdProject(
     const nextRawJson: Record<string, any> = { ...rawJson };
     if (rawJson.project && typeof rawJson.project === 'object') {
       const nextProj = { ...rawJson.project };
+      if ('project_members' in patch) nextProj.projectMembers = patch.project_members;
       if ('name' in patch) nextProj.n = patch.name;
       if ('stage' in patch) nextProj.st = patch.stage;
       if ('status' in patch) nextProj.fin = patch.status === 'done' || patch.status === 'archived' ? 1 : 0;

@@ -13,6 +13,7 @@ export const RD_PROJECT_EDITABLE_COLUMNS = [
   'planned_release_date',
   'pvt_date',
   'lpdt_role_code',
+  'project_members',
   'is_key_project',
   'grade',
   'planning_product_code',

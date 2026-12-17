@@ -1,4 +1,5 @@
 import type { Database } from '@nocobase/database';
+import { projectScope } from '../project-scope';
 import {
   BASELINE_GATE_CODES,
   normalizeIsoDate,
@@ -300,6 +301,7 @@ export async function resolveProjectOrThrow(
   });
 
   if (!match) {
+    if (targetIdStr || targetCode) projectScope(db)?.deny();
     throw new CapacityBaselineError(
       'PROJECT_NOT_FOUND',
       404,

@@ -1,3 +1,4 @@
+import { allocationCodes, projectScope } from '../project-scope';
 import { maskCustomer, normalizeComplaintLine } from '../../shared/ipd-ops/complaints';
 import type { Database } from '@nocobase/database';
 import { z } from 'zod';
@@ -327,7 +328,7 @@ export async function createIpdIssue(
       data.issueCode ??
       `ISS-${year}-${String(
         nextSeqNumber(
-          existing.map((r: any) => String(r.issue_code ?? '')),
+          projectScope(db) ? await allocationCodes(db, 'rd_ipd_issues', 'issue_code', txOpts) : existing.map((r: any) => String(r.issue_code ?? '')),
           /^ISS-\d{4}-(\d+)$/,
         ),
       ).padStart(3, '0')}`;
