@@ -29,7 +29,6 @@ export function projectObservation(project?: Row | null, roadmap?: Row | null): 
     ...(project && { status: project.fin === 1 ? 'done' : 'open' }),
     planned_release_date: source.rel,
     ...(roadmap && { pvt_date: roadmap.pvt }),
-    ...(project && Object.hasOwn(project, 'lpdtRoleCode') && { lpdt_role_code: project.lpdtRoleCode }),
   };
 }
 

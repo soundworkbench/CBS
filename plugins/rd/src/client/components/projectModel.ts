@@ -54,7 +54,10 @@ export function projectRows(projects: RdProject[], roadmap: RoadmapItem[], workf
     const span = period(nodes);
     const start = validDate(item?.start) ? item.start : span.start;
     const end = item?.rel ?? project.rel;
-    const owner = item?.owner || nodes.find(n => /项目经理|LPDT|PDT经理/i.test(n.rl) && n.ow?.length)?.ow.join('、');
+    const owner = project.localEditedFields?.includes('lpdt_role_code')
+      ? project.lpdtRoleCode
+      : (project.source === 'meegle' && project.lpdtRoleCode) || item?.owner ||
+        nodes.find(n => /项目经理|LPDT|PDT经理/i.test(n.rl) && n.ow?.length)?.ow.join('、');
     return { project, nodes, groups, risk, start, end, delay, owner: owner || '待分配',
       stage: project.fin ? stages[5] : phase(project.st) };
   });

@@ -491,7 +491,7 @@ function ProjectDetail({
   }
 
   const pdtManager =
-    (project.localEditedFields?.includes('lpdt_role_code') ? project.lpdtRoleCode : null) ||
+    (project.localEditedFields?.includes('lpdt_role_code') ? project.lpdtRoleCode || '待分配' : null) ||
     roadmapItem?.owner ||
     project.lpdtRoleCode ||
     ipdDetail?.project.lpdtRoleCode ||
