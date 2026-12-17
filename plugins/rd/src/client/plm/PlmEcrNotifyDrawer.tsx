@@ -79,7 +79,15 @@ export function PlmEcrNotifyPreviewDrawer({
 
   return (
     <div
-      style={{ padding: 24, display: 'flex', flexDirection: 'column', gap: 16 }}
+      className="w-full max-w-[640px] overflow-x-hidden"
+      style={{
+        padding: 24,
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 16,
+        boxSizing: 'border-box',
+        overflowX: 'hidden',
+      }}
       data-plm-ecr-notify-drawer={ecr.ecrNo}
     >
       {loading ? (
@@ -89,24 +97,24 @@ export function PlmEcrNotifyPreviewDrawer({
       ) : preview ? (
         <>
           <div style={CARD_STYLE} data-plm-notify-governance="true">
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 8 }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>
               <strong style={{ fontSize: 14 }}>治理与安全开关提示</strong>
               <span
                 className={
                   preview.autoNotifyEnabled
-                    ? 'cs-badge cs-badge--success'
-                    : 'cs-badge cs-badge--warning'
+                    ? 'cs-badge cs-badge--success shrink-0 whitespace-nowrap'
+                    : 'cs-badge cs-badge--warning shrink-0 whitespace-nowrap'
                 }
+                style={{ flexShrink: 0, whiteSpace: 'nowrap' }}
               >
-                <i className="cs-dot" />
                 {preview.autoNotifyEnabled ? '自动发信已开启' : '自动发信已关闭（默认安全态）'}
               </span>
             </div>
             <div style={{ fontSize: 13, color: 'var(--sw-muted-text)', lineHeight: 1.6 }}>
               {preview.safetyNotice}
             </div>
-            <div style={{ marginTop: 8, fontSize: 12, color: 'var(--sw-muted-text)' }}>
-              直达详情深链接：<code className="plm-code">{preview.deepLink}</code>
+            <div style={{ marginTop: 8, fontSize: 12, color: 'var(--sw-muted-text)', wordBreak: 'break-all' }}>
+              直达详情深链接：<code className="plm-code" style={{ wordBreak: 'break-all' }}>{preview.deepLink}</code>
             </div>
           </div>
 
@@ -129,13 +137,13 @@ export function PlmEcrNotifyPreviewDrawer({
                     fontSize: 13,
                   }}
                 >
-                  <div>
+                  <div className="min-w-0 flex-1" style={{ minWidth: 0, flex: '1 1 0%' }}>
                     <div style={{ fontWeight: 500 }}>{m.department}</div>
-                    <div style={{ fontSize: 12, color: 'var(--sw-muted-text)' }}>
+                    <div style={{ fontSize: 12, color: 'var(--sw-muted-text)', overflowWrap: 'anywhere' }}>
                       接收组：{m.groupName} · 通道标签 {m.channelTag}
                     </div>
                   </div>
-                  <span className="cs-badge">
+                  <span className="cs-badge shrink-0 whitespace-nowrap" style={{ flexShrink: 0, whiteSpace: 'nowrap' }}>
                     {m.deliveryMode === 'live_enabled'
                       ? '受控可发'
                       : m.deliveryMode === 'live_disabled'
@@ -176,29 +184,41 @@ export function PlmEcrNotifyPreviewDrawer({
                     key={f.label}
                     style={{
                       display: 'grid',
-                      gridTemplateColumns: '120px 1fr',
+                      gridTemplateColumns: '110px minmax(0, 1fr)',
                       gap: 8,
                       fontSize: 13,
                       lineHeight: 1.5,
                     }}
                   >
                     <span style={{ color: 'var(--sw-muted-text)' }}>{f.label}</span>
-                    <span>{f.value}</span>
+                    <span style={{ minWidth: 0, overflowWrap: 'anywhere' }}>{f.value}</span>
                   </div>
                 ))}
                 <div
+                  data-plm-feishu-card-footer="true"
                   style={{
                     marginTop: 6,
                     paddingTop: 10,
                     borderTop: '1px solid var(--sw-border)',
                     display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
+                    flexDirection: 'column',
+                    alignItems: 'flex-start',
+                    gap: 8,
                     fontSize: 12,
                   }}
                 >
-                  <span style={{ color: 'var(--sw-muted-text)' }}>{preview.feishuCard.deepLink}</span>
-                  <span className="cs-badge cs-badge--info">{preview.feishuCard.buttonText}</span>
+                  <span
+                    className="min-w-0 max-w-full"
+                    style={{ color: 'var(--sw-muted-text)', wordBreak: 'break-all', maxWidth: '100%' }}
+                  >
+                    {preview.feishuCard.deepLink}
+                  </span>
+                  <span
+                    className="cs-badge cs-badge--info shrink-0 whitespace-nowrap"
+                    style={{ flexShrink: 0, whiteSpace: 'nowrap' }}
+                  >
+                    {preview.feishuCard.buttonText}
+                  </span>
                 </div>
               </div>
             </div>

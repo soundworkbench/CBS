@@ -344,6 +344,7 @@ export function buildPlmDrawerPayload(args: BuildPlmDrawerArgs): PlmDrawerPayloa
       swapKey: `plm-ecr:${ecr.ecrNo}`,
       title: `会签详情 · ${ecr.ecrNo}`,
       subtitle: ecr.title,
+      width: 640,
       body: (
         <PlmEcrDetailContent
           ecr={ecr}
@@ -370,6 +371,7 @@ export function buildPlmDrawerPayload(args: BuildPlmDrawerArgs): PlmDrawerPayloa
       swapKey: `plm-ecr-notify:${ecr.ecrNo}`,
       title: `部门通告预览 · ${ecr.ecrNo}`,
       subtitle: ecr.title,
+      width: 640,
       body: (
         <PlmEcrNotifyPreviewDrawer
           ecr={ecr}
@@ -388,6 +390,7 @@ export function buildPlmDrawerPayload(args: BuildPlmDrawerArgs): PlmDrawerPayloa
       swapKey: 'plm-new-ecr',
       title: '发起设计变更评审单 (JL-QA-005 V1.5)',
       subtitle: '质量人员 (DQE) 强制必复核 · 涉及认证变更自动锁定三角色加签',
+      width: 640,
       body: (
         <PlmNewEcrFormContent
           parts={parts}

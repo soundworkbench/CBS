@@ -7,6 +7,7 @@ export interface PlmDrawerPayload {
   headerAction?: ReactNode;
   body: ReactNode;
   footer?: ReactNode;
+  width?: number;
 }
 
 export {

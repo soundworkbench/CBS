@@ -212,5 +212,78 @@ describe('JL-QA-005 V1.5 ECR Frontend Components', () => {
       expect(container.querySelector('[data-plm-feishu-card-preview]')).not.toBeNull();
     });
     expect(container.querySelector('[data-plm-notify-governance]')?.textContent).toContain('自动发信已关闭');
+    expect(container.querySelectorAll('.cs-dot').length).toBe(0);
+
+    const drawerRoot = container.querySelector('[data-plm-ecr-notify-drawer]') as HTMLElement;
+    expect(drawerRoot.className).toContain('max-w-[640px]');
+    expect(drawerRoot.className).toContain('overflow-x-hidden');
+
+    const footer = container.querySelector('[data-plm-feishu-card-footer]') as HTMLElement;
+    expect(footer.style.flexDirection).toBe('column');
+    const actionBadge = footer.querySelector('.cs-badge--info') as HTMLElement;
+    expect(actionBadge.textContent).toBe('查看单条变更评审详情');
+    expect(actionBadge.className).toContain('shrink-0');
+    expect(actionBadge.className).toContain('whitespace-nowrap');
+  });
+
+  it('enforces single-row compact toolbar, zero status dots, 640px drawer width and non-overflowing signoff badge', () => {
+    const { container: boardContainer } = render(
+      <PlmEcrBoard
+        ecrs={[SAMPLE_ECR]}
+        searchQuery=""
+        selectedEcrNo={null}
+        autoNotifyEnabled={false}
+        onSelectEcr={vi.fn()}
+        onOpenNewEcr={vi.fn()}
+        onOpenNotifyPreview={vi.fn()}
+      />,
+    );
+
+    expect(boardContainer.querySelectorAll('.cs-dot').length).toBe(0);
+    const toolbar = boardContainer.querySelector('[data-plm-ecr-toolbar]') as HTMLElement;
+    expect(toolbar.className).toContain('flex');
+    expect(toolbar.className).toContain('flex-wrap');
+    const searchInput = toolbar.querySelector('input[type="search"]') as HTMLElement;
+    expect(searchInput.className).toContain('flex-1');
+    expect(searchInput.className).toContain('min-w-[220px]');
+    const triggers = Array.from(toolbar.querySelectorAll<HTMLElement>('[data-rd-select-trigger]'));
+    expect(triggers).toHaveLength(3);
+    for (const trigger of triggers) {
+      const w = parseInt(trigger.style.width, 10);
+      expect(w).toBeGreaterThanOrEqual(130);
+      expect(w).toBeLessThanOrEqual(150);
+    }
+
+    const { container: detailContainer } = render(
+      <PlmEcrDetailContent
+        ecr={SAMPLE_ECR}
+        onTransition={vi.fn().mockResolvedValue(undefined)}
+        onSignoffNode={vi.fn().mockResolvedValue(undefined)}
+      />,
+    );
+    expect(detailContainer.querySelectorAll('.cs-dot').length).toBe(0);
+    const detailRoot = detailContainer.querySelector('[data-plm-ecr-detail]') as HTMLElement;
+    expect(detailRoot.className).toContain('max-w-[640px]');
+    expect(detailRoot.className).toContain('overflow-x-hidden');
+    const nodeCard = detailContainer.querySelector('[data-plm-review-node="n_dqe"]') as HTMLElement;
+    const nodeHeader = nodeCard.firstElementChild as HTMLElement;
+    expect(nodeHeader.className).toContain('flex');
+    expect(nodeHeader.className).toContain('items-start');
+    expect(nodeHeader.className).toContain('justify-between');
+    expect(nodeHeader.className).toContain('gap-3');
+    const leftBlock = nodeHeader.firstElementChild as HTMLElement;
+    expect(leftBlock.className).toContain('min-w-0');
+    expect(leftBlock.className).toContain('flex-1');
+    const statusBadge = nodeHeader.lastElementChild as HTMLElement;
+    expect(statusBadge.textContent).toBe('待复核');
+    expect(statusBadge.className).toContain('shrink-0');
+    expect(statusBadge.className).toContain('whitespace-nowrap');
+
+    const { container: formContainer } = render(
+      <PlmNewEcrFormContent parts={[]} onSubmit={vi.fn().mockResolvedValue(undefined)} onCancel={vi.fn()} />,
+    );
+    const formRoot = formContainer.querySelector('[data-plm-new-ecr-form]') as HTMLElement;
+    expect(formRoot.className).toContain('max-w-[640px]');
+    expect(formRoot.className).toContain('overflow-x-hidden');
   });
 });

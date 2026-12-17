@@ -333,17 +333,6 @@ export function PlmView({
               导入 CAD BOM
             </button>
           )}
-          {canWrite && ws.tab === 'ecn' && ws.changeSubTab === 'ecr' && (
-            <button
-              type="button"
-              className="cs-btn cs-btn--primary"
-              data-plm-drawer-trigger="true"
-              data-plm-new-ecr="true"
-              onClick={ws.openNewEcrDrawer}
-            >
-              + 发起 ECR
-            </button>
-          )}
           {canWrite && ws.tab === 'ecn' && ws.changeSubTab === 'ecn' && (
             <button
               type="button"

@@ -247,13 +247,14 @@ export function PlmEcrBoard({
             className={autoNotifyEnabled ? 'cs-badge cs-badge--success' : 'cs-badge cs-badge--warning'}
             data-plm-auto-notify-badge="true"
           >
-            <i className="cs-dot" />
             {autoNotifyEnabled ? '自动发信：已开启' : '自动发信：已关闭'}
           </span>
           {canWrite && (
             <button
               type="button"
               className="cs-btn cs-btn--primary"
+              data-plm-drawer-trigger="true"
+              data-plm-new-ecr="true"
               data-plm-new-ecr-inline="true"
               onClick={onOpenNewEcr}
             >
@@ -265,6 +266,7 @@ export function PlmEcrBoard({
 
       {/* Filter Toolbar */}
       <div
+        className="flex flex-wrap items-center gap-2"
         style={{
           display: 'flex',
           alignItems: 'center',
@@ -279,7 +281,7 @@ export function PlmEcrBoard({
       >
         <input
           type="search"
-          className="plm-input"
+          className="plm-input flex-1 min-w-[220px]"
           style={{ minWidth: 220, flex: '1 1 220px' }}
           placeholder="搜索变更单号 / 标题 / 产品型号 / 料号…"
           aria-label="搜索变更申请"
@@ -289,6 +291,7 @@ export function PlmEcrBoard({
         <RdSelect
           aria-label="筛选评审状态"
           className="cs-select"
+          style={{ width: 140, flex: '0 0 auto' }}
           value={statusFilter}
           onValueChange={(v) => {
             setStatusFilter(v);
@@ -299,6 +302,7 @@ export function PlmEcrBoard({
         <RdSelect
           aria-label="筛选涉及认证"
           className="cs-select"
+          style={{ width: 140, flex: '0 0 auto' }}
           value={certFilter}
           onValueChange={(v) => {
             setCertFilter(v);
@@ -309,6 +313,7 @@ export function PlmEcrBoard({
         <RdSelect
           aria-label="筛选通知状态"
           className="cs-select"
+          style={{ width: 136, flex: '0 0 auto' }}
           value={notifyFilter}
           onValueChange={(v) => {
             setNotifyFilter(v);
@@ -432,7 +437,6 @@ export function PlmEcrBoard({
 
                   <div role="cell">
                     <span className={st.badgeClass}>
-                      <i className="cs-dot" />
                       {st.label}
                     </span>
                   </div>
@@ -484,6 +488,7 @@ export function PlmEcrBoard({
                     <button
                       type="button"
                       className="cs-btn cs-btn--secondary plm-btn-xs"
+                      data-plm-drawer-trigger="true"
                       data-plm-ecr-open-detail={ecr.ecrNo}
                       onClick={() => onSelectEcr(ecr)}
                     >
@@ -493,6 +498,7 @@ export function PlmEcrBoard({
                       <button
                         type="button"
                         className="cs-btn cs-btn--secondary plm-btn-xs"
+                        data-plm-drawer-trigger="true"
                         data-plm-ecr-open-notify={ecr.ecrNo}
                         onClick={() => onOpenNotifyPreview(ecr)}
                       >
@@ -646,14 +652,21 @@ export function PlmEcrDetailContent({
 
   return (
     <div
-      style={{ padding: 24, display: 'flex', flexDirection: 'column', gap: 16 }}
+      className="w-full max-w-[640px] overflow-x-hidden"
+      style={{
+        padding: 24,
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 16,
+        boxSizing: 'border-box',
+        overflowX: 'hidden',
+      }}
       data-plm-ecr-detail={ecr.ecrNo}
     >
       {/* Header status strip */}
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
           <span className={st.badgeClass}>
-            <i className="cs-dot" />
             {st.label}
           </span>
           {ecr.involvesCertification && (
@@ -698,7 +711,7 @@ export function PlmEcrDetailContent({
                   ? '同意变更'
                   : node.status === 'rejected'
                     ? '不予变更'
-                    : '待签批';
+                    : '待复核';
               return (
                 <div
                   key={node.nodeId}
@@ -709,18 +722,52 @@ export function PlmEcrDetailContent({
                     padding: '10px 12px',
                     display: 'flex',
                     flexDirection: 'column',
-                    gap: 4,
+                    gap: 6,
+                    overflow: 'hidden',
                   }}
                 >
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                  <div
+                    className="flex items-start justify-between gap-3"
+                    style={{
+                      display: 'flex',
+                      alignItems: 'flex-start',
+                      justifyContent: 'space-between',
+                      gap: 12,
+                    }}
+                  >
+                    <div
+                      className="min-w-0 flex-1"
+                      style={{
+                        minWidth: 0,
+                        flex: '1 1 0%',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 6,
+                        flexWrap: 'wrap',
+                      }}
+                    >
                       <strong style={{ fontSize: 13 }}>{node.roleLabel}</strong>
                       <span style={{ fontSize: 13 }}>{node.assigneeName}</span>
                       {node.lockedReason && (
-                        <span className="cs-badge">{node.lockedReason}</span>
+                        <span
+                          className="cs-badge"
+                          style={{
+                            whiteSpace: 'normal',
+                            overflowWrap: 'anywhere',
+                            maxWidth: '100%',
+                            flexShrink: 1,
+                          }}
+                        >
+                          {node.lockedReason}
+                        </span>
                       )}
                     </div>
-                    <span className={badgeCls}>{statusTxt}</span>
+                    <span
+                      className={`${badgeCls} shrink-0 whitespace-nowrap`}
+                      style={{ flexShrink: 0, whiteSpace: 'nowrap' }}
+                    >
+                      {statusTxt}
+                    </span>
                   </div>
                   {(node.signedAt || node.comment) && (
                     <div style={{ fontSize: 12, color: 'var(--sw-muted-text)', display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
@@ -828,19 +875,19 @@ export function PlmEcrDetailContent({
           </div>
           <div>
             <div style={{ color: 'var(--sw-muted-text)', marginBottom: 4 }}>变更前描述</div>
-            <div style={{ whiteSpace: 'pre-wrap' }}>{ecr.beforeChangeDesc || '—'}</div>
+            <div style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{ecr.beforeChangeDesc || '—'}</div>
           </div>
           <div>
             <div style={{ color: 'var(--sw-muted-text)', marginBottom: 4 }}>变更后方案</div>
-            <div style={{ whiteSpace: 'pre-wrap' }}>{ecr.afterChangePlan || '—'}</div>
+            <div style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{ecr.afterChangePlan || '—'}</div>
           </div>
           <div>
             <div style={{ color: 'var(--sw-muted-text)', marginBottom: 4 }}>研发测试内容及结果</div>
-            <div style={{ whiteSpace: 'pre-wrap' }}>{ecr.rdTestResult || '—'}</div>
+            <div style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{ecr.rdTestResult || '—'}</div>
           </div>
           <div>
             <div style={{ color: 'var(--sw-muted-text)', marginBottom: 4 }}>测试组测试内容及结果</div>
-            <div style={{ whiteSpace: 'pre-wrap' }}>{ecr.qaTestResult || '—'}</div>
+            <div style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{ecr.qaTestResult || '—'}</div>
           </div>
           <div>
             <div style={{ color: 'var(--sw-muted-text)', marginBottom: 4 }}>库存与在途处理方案</div>
@@ -1247,7 +1294,15 @@ export function PlmNewEcrFormContent({
     <form
       onSubmit={handleFormSubmit}
       data-plm-new-ecr-form="true"
-      style={{ padding: 24, display: 'flex', flexDirection: 'column', gap: 16 }}
+      className="w-full max-w-[640px] overflow-x-hidden"
+      style={{
+        padding: 24,
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 16,
+        boxSizing: 'border-box',
+        overflowX: 'hidden',
+      }}
     >
       {errorMsg && <div className="cs-alert cs-alert--danger">{errorMsg}</div>}
 
@@ -1344,6 +1399,7 @@ export function PlmNewEcrFormContent({
             <input
               id="plmNewEcrSapSearch"
               className="plm-input"
+              style={{ minWidth: 0, flex: '1 1 0%' }}
               type="text"
               placeholder="输入 SAP 料号（可逗号分隔多个）…"
               value={sapQuery}
@@ -1352,6 +1408,7 @@ export function PlmNewEcrFormContent({
             <button
               type="button"
               className="cs-btn cs-btn--secondary plm-btn-sm"
+              style={{ flexShrink: 0, whiteSpace: 'nowrap' }}
               disabled={!sapQuery.trim()}
               onClick={() => addMaterials(sapQuery)}
             >
@@ -1520,15 +1577,15 @@ export function PlmNewEcrFormContent({
                 data-plm-draft-node-role={node.role}
                 style={{
                   display: 'grid',
-                  gridTemplateColumns: '140px 1fr auto',
-                  gap: 8,
+                  gridTemplateColumns: 'minmax(120px, 148px) minmax(180px, 1fr) auto',
+                  gap: 10,
                   alignItems: 'center',
                   padding: '8px 10px',
                   border: '1px solid var(--sw-border)',
                   borderRadius: 8,
                 }}
               >
-                <div style={{ fontSize: 13, fontWeight: 500 }}>
+                <div style={{ fontSize: 13, fontWeight: 500, minWidth: 0 }}>
                   {node.roleLabel}
                   {locked && (
                     <div style={{ fontSize: 12, color: 'var(--sw-muted-text)' }}>
@@ -1539,17 +1596,21 @@ export function PlmNewEcrFormContent({
                 <input
                   type="text"
                   className="plm-input"
+                  style={{ minWidth: 0, width: '100%' }}
                   list="plm-emp-dir-datalist"
                   placeholder={`输入或选择${node.roleLabel}姓名`}
                   value={node.assigneeName}
                   onChange={(e) => updateNodeAssignee(node.localId, e.target.value)}
                 />
                 {locked ? (
-                  <span className="cs-badge">锁定</span>
+                  <span className="cs-badge shrink-0 whitespace-nowrap" style={{ flexShrink: 0, whiteSpace: 'nowrap' }}>
+                    锁定
+                  </span>
                 ) : (
                   <button
                     type="button"
                     className="cs-btn cs-btn--secondary plm-btn-xs"
+                    style={{ flexShrink: 0, whiteSpace: 'nowrap' }}
                     onClick={() => removeNode(node.localId, node.role)}
                   >
                     移除
@@ -1565,10 +1626,11 @@ export function PlmNewEcrFormContent({
           ))}
         </datalist>
 
-        <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap', alignItems: 'center' }}>
           <RdSelect
             aria-label="新增会签角色"
             className="cs-select"
+            style={{ width: 156, flex: '0 0 auto' }}
             value={newNodeRole}
             onValueChange={(v) => setNewNodeRole(v as PlmEcrReviewRole)}
             options={REVIEW_ROLE_OPTIONS}
@@ -1576,7 +1638,7 @@ export function PlmNewEcrFormContent({
           <input
             type="text"
             className="plm-input"
-            style={{ flex: '1 1 160px' }}
+            style={{ flex: '1 1 160px', minWidth: 160 }}
             list="plm-emp-dir-datalist"
             placeholder="输入确认人姓名"
             value={newNodeName}
@@ -1585,6 +1647,7 @@ export function PlmNewEcrFormContent({
           <button
             type="button"
             className="cs-btn cs-btn--secondary plm-btn-sm"
+            style={{ flexShrink: 0, whiteSpace: 'nowrap' }}
             disabled={!newNodeName.trim()}
             onClick={addCustomNode}
           >
