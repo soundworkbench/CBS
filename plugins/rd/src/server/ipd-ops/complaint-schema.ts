@@ -10,7 +10,7 @@ const additions: Record<string, string> = {
 };
 const json = {
   remote_collaborators: '远端协同人员快照',
-  custom_fields: '产线扩展字段', collaborators: '协同人员', local_edited_fields: '本地编辑字段',
+  custom_fields: '产线扩展字段', collaborators: '协同人员',
 };
 export const complaintColumns: CollectionFieldOptions[] = [
   ...Object.entries(additions).map(([name, title]) => ({
@@ -26,6 +26,10 @@ export const complaintColumns: CollectionFieldOptions[] = [
 // The issue itself is the coalesced queue. Only a lease and its immutable snapshot
 // live outside it. No worker, rule or audit table is exposed through native REST.
 export const complaintDdl = [
+  // The issue collection registers this shared field through workItemTrackingFields.
+  // Older 8D installations already have the column without a default.
+  `ALTER TABLE IF EXISTS rd_ipd_issues ADD COLUMN IF NOT EXISTS local_edited_fields jsonb DEFAULT '[]'::jsonb`,
+  `ALTER TABLE IF EXISTS rd_ipd_issues ALTER COLUMN local_edited_fields SET DEFAULT '[]'::jsonb`,
   'ALTER TABLE IF EXISTS rd_ipd_issues ' + complaintColumns.map(f =>
     'ADD COLUMN IF NOT EXISTS "' + f.name + '" ' + f.type).join(', '),
   `DO $$ BEGIN IF to_regclass('rd_ipd_issues') IS NOT NULL THEN
