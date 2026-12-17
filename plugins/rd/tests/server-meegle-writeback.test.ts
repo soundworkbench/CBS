@@ -1,3 +1,5 @@
+import { weeklyHistory } from '../src/server/weekly';
+import { RD_PROJECTS_ADDITIVE_FIELDS } from '../src/server/ipd/collections';
 import { PGlite } from '@electric-sql/pglite';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -111,7 +113,7 @@ beforeEach(async () => {
   vi.stubEnv('MEEGLE_WRITEBACK_ENABLED', 'true');
   vi.stubGlobal('fetch', vi.fn(() => { throw new Error('network forbidden'); }));
   await pg.exec(`
-    TRUNCATE rd_projects,rd_ipd_tasks,rd_node_audit_logs,rd_meegle_writeback_outbox,rd_meegle_writeback_audit RESTART IDENTITY;
+    TRUNCATE rd_project_weekly_snapshots,rd_projects,rd_ipd_tasks,rd_node_audit_logs,rd_meegle_writeback_outbox,rd_meegle_writeback_audit RESTART IDENTITY;
     UPDATE rd_meegle_writeback_config SET enabled=false,version=0;
     INSERT INTO rd_projects (work_item_id,name,source,data_source,lock_version,stage,status)
       VALUES ('P1','Initial','meegle','live',1,'A','open');`);
@@ -451,5 +453,103 @@ describe('Path A server outbox', () => {
     expect(await claimWriteback(db, {})).toEqual([]);
     expect((await writebackStatus(db)).deadLetters).toHaveLength(1);
     expect(await rows('SELECT * FROM rd_meegle_writeback_audit')).toHaveLength(5);
+  });
+});
+
+describe('项目周会同步', () => {
+  const at = Date.parse(fetchedAt);
+  const weekly = { completed: '评审完成', nextPlan: '开始验证', risks: '延期', required: false };
+  const wire = { field_90147d: '评审完成', field_e73934: '开始验证', field_ec94b9: '延期', field_9385be: false };
+  const sync = (fields: Row, time = fetchedAt) => syncMeegleToDb(db, {
+    ...full('Initial'), fetchedAt: time, projects: [{ ...project, ...fields }],
+  });
+  const save = (changes: Row, expectedLockVersion = 1, time = at) =>
+    updateIpdProject(db, { projectId: 'P1', expectedLockVersion, weekly: changes }, actor, time);
+  const get = async () => (await rows('SELECT * FROM rd_projects'))[0];
+
+  it('新列均可空且具备原生控件和标题，历史表隔离 REST', async () => {
+    const added = RD_PROJECTS_ADDITIVE_FIELDS.filter(f => f.name.startsWith('weekly_'));
+    expect(added).toHaveLength(5);
+    for (const field of added) {
+      expect(field.allowNull).toBe(true);
+      expect(field.interface).toBeTruthy();
+      expect(field.uiSchema?.title).toBeTruthy();
+      expect((await get())[field.name]).toBeNull();
+    }
+    expect(RESTRICTED_REST_COLLECTION_NAMES).toContain('rd_project_weekly_snapshots');
+    expect(READONLY_REST_COLLECTION_NAMES).not.toContain('rd_project_weekly_snapshots');
+  });
+
+  it('全量只认键，冲突同名不串号，同周幂等，跨周保留，旧包不回滚', async () => {
+    const fields = [
+      { field_key: 'field_a2baac', field_name: '下周计划', field_value: '同名干扰' },
+      ...Object.entries(wire).map(([field_key, field_value]) => ({ field_key, field_value })),
+    ];
+    await sync({ fields });
+    await sync({ fields });
+    expect(await get()).toMatchObject({ weekly_next_plan: '开始验证', lock_version: 2, weekly_required: false });
+    expect(await weeklyHistory(db, 'P1')).toEqual([{ ...weekly, weekStart: '2026-12-14' }]);
+    await sync({ field_e73934: '试产' }, '2026-12-17T01:00:00Z');
+    await sync({ field_9385be: '是', field_ec94b9: null }, '2026-12-20T16:00:00Z');
+    await sync({ fields });
+    expect(await weeklyHistory(db, 'P1')).toEqual([
+      { ...weekly, nextPlan: '试产', required: true, risks: null, weekStart: '2026-12-21' },
+      { ...weekly, nextPlan: '试产', weekStart: '2026-12-14' },
+    ]);
+    expect(await weeklyHistory(db, 'P2')).toEqual([]);
+    expect(await get()).toMatchObject({ weekly_required: true, weekly_next_plan: '试产', weekly_risks: null });
+    expect(await jobs()).toEqual([]);
+  });
+
+  it('回写只发白名单，增量只释放匹配回声，新本地修改保持保护', async () => {
+    await enable();
+    const result = await save(weekly);
+    expect(result.project.weekly).toEqual(weekly);
+    const [job] = await claimWriteback(db, {});
+    expect(job.after_json).toEqual(wire);
+    expect(job.changed_fields_json).toEqual(Object.keys(wire));
+    expect(job.before_json).toEqual(Object.fromEntries(Object.keys(wire).map(key => [key, null])));
+    await push(job);
+    await save({ nextPlan: '复核' }, 2);
+    await syncMeegleToDb(db, { mode: 'workflow_patch', fetchedAt, workItemId: 'P1',
+      workflow: { stages: ['A'], nodes: [] }, projectPatch: { ...project, field_9385be: 0, field_e73934: '开始验证' } });
+    expect(await get()).toMatchObject({
+      weekly_next_plan: '复核', weekly_required: false,
+      local_edited_fields: ['weekly_completed', 'weekly_next_plan', 'weekly_risks'],
+      last_pushed_fields_json: { weekly_completed: weekly.completed, weekly_risks: weekly.risks },
+    });
+    expect(await weeklyHistory(db, 'P1')).toEqual([{ ...weekly, nextPlan: '复核', weekStart: '2026-12-14' }]);
+    const [second] = await claimWriteback(db, {});
+    expect(second.after_json).toEqual({ field_e73934: '复核' });
+    await push(second);
+    await sync({ ...wire, field_e73934: '复核' });
+    expect((await get()).local_edited_fields).toEqual([]);
+    expect(await jobs()).toHaveLength(2);
+  });
+
+  it('拒绝非法输入、重复键、越界与过期版本，不写审计和快照', async () => {
+    for (const change of [{ field_a2baac: '禁止' }, { required: 'false' }, { risks: 'x'.repeat(4001) }]) {
+      await expect(save(change)).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+    }
+    await expect(sync({ ...wire, fields: [{ field_key: 'field_e73934', field_value: '重复' }] }))
+      .rejects.toMatchObject({ code: 'INVALID_SYNC_PAYLOAD' });
+    await expect(save(weekly, 2)).rejects.toMatchObject({ code: 'VERSION_CONFLICT' });
+    expect(await rows('SELECT * FROM rd_node_audit_logs')).toEqual([]);
+    expect(await weeklyHistory(db, 'P1')).toEqual([]);
+  });
+
+  it('本地项目与关闭回写时正常留存长文本和清空记录', async () => {
+    await save({ completed: '周'.repeat(300) });
+    expect(await jobs()).toEqual([]);
+    await enable();
+    await save({ completed: null }, 2);
+    const [job] = await claimWriteback(db, {});
+    expect(job.before_json).toEqual({ field_90147d: '周'.repeat(300) });
+    expect(job.after_json).toEqual({ field_90147d: null });
+    await pg.exec("UPDATE rd_projects SET source='native',data_source='native'");
+    await save(weekly, 3);
+    expect(await jobs()).toHaveLength(1);
+    expect(await weeklyHistory(db, 'P1')).toEqual([{ ...weekly, weekStart: '2026-12-14' }]);
+    expect(await rows('SELECT * FROM rd_node_audit_logs')).toHaveLength(3);
   });
 });

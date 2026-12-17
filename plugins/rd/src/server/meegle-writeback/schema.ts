@@ -1,3 +1,4 @@
+import { weeklyDdl } from '../weekly';
 import type { Database, CollectionFieldOptions } from '@nocobase/database';
 import { localFields, writebackRoute } from './contract';
 
@@ -25,6 +26,7 @@ const compatible = `((after_json - ${allowed})='{}'::jsonb AND (before_json - ${
   AND (entity_type <> 'subtask' OR after_json->>'priority' IS DISTINCT FROM 'P3'))`;
 
 export const WRITEBACK_DDL = [
+  ...weeklyDdl,
   `CREATE TABLE IF NOT EXISTS rd_meegle_writeback_config (
     id smallint PRIMARY KEY CHECK (id=1), enabled boolean NOT NULL DEFAULT false,
     version integer NOT NULL DEFAULT 0, updated_by varchar(128), reason varchar(200),
@@ -40,7 +42,7 @@ export const WRITEBACK_DDL = [
       (operation='update' AND external_id IS NOT NULL AND length(external_id)>0) OR
       (operation='create_subtask' AND entity_type='subtask' AND parent_external_id IS NOT NULL)),
     changed_fields_json jsonb NOT NULL, before_json jsonb NOT NULL, after_json jsonb NOT NULL,
-    CONSTRAINT rd_wb_fields_v2 CHECK (jsonb_typeof(after_json)='object' AND after_json <> '{}'::jsonb
+    CONSTRAINT rd_wb_fields_v3 CHECK (jsonb_typeof(after_json)='object' AND after_json <> '{}'::jsonb
       AND jsonb_typeof(before_json)='object' AND jsonb_typeof(changed_fields_json)='array'
       AND jsonb_array_length(changed_fields_json)>0
       AND ${compatible}),
@@ -54,11 +56,15 @@ export const WRITEBACK_DDL = [
   // Upgrade existing queues as well. Preserve historical diffs, never dispatch a partial legacy schedule.
   `DO $$ BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='rd_meegle_writeback_outbox'::regclass
-      AND conname='rd_wb_fields_v2') THEN
+      AND conname='rd_wb_fields_v3') THEN
+      ALTER TABLE rd_meegle_writeback_outbox DROP CONSTRAINT IF EXISTS rd_wb_fields_v2;
       UPDATE rd_meegle_writeback_outbox SET status='dead_letter',last_error='LEGACY_FIELDS',updated_at=now()
         WHERE status IN ('pending','failed','claimed') AND NOT ${compatible};
-      ALTER TABLE rd_meegle_writeback_outbox ADD CONSTRAINT rd_wb_fields_v2
-        CHECK (status IN ('succeeded','cancelled','dead_letter') OR ${compatible}) NOT VALID;
+      ALTER TABLE rd_meegle_writeback_outbox ADD CONSTRAINT rd_wb_fields_v3
+        CHECK (jsonb_typeof(after_json)='object' AND after_json <> '{}'::jsonb
+          AND jsonb_typeof(before_json)='object' AND jsonb_typeof(changed_fields_json)='array'
+          AND jsonb_array_length(changed_fields_json)>0
+          AND (status IN ('succeeded','cancelled','dead_letter') OR ${compatible})) NOT VALID;
     END IF;
   END; $$`,
   `CREATE OR REPLACE FUNCTION rd_wb_check_route() RETURNS trigger LANGUAGE plpgsql AS $$

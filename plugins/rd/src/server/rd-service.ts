@@ -1,3 +1,4 @@
+import { captureWeekly, weeklyColumns, weeklyObservation } from './weekly';
 import { activeRoute } from './meegle-writeback/enqueue';
 import { consumeEcho, projectObservation } from './meegle-writeback/echo';
 import type { SunsetState } from '../shared/wave4-readiness/sunset';
@@ -50,12 +51,24 @@ function mapProjectOwner(
   projectOwner: string | null | undefined, roadmapOwner: string | undefined,
 ) {
   const owner = projectOwner || (roadmapOwner ?? projectOwner);
+  // Keep weekly data in the dedicated columns only, including when local edits win a merge.
+  if (project?.weekly) {
+    const { weekly, ...base } = project;
+    project = base;
+  }
   if (owner === undefined) return { columns: {}, project, roadmap };
   return {
     columns: { lpdt_role_code: owner },
     project: project && { ...project, lpdtRoleCode: owner },
     roadmap: roadmap && { ...roadmap, owner: owner || undefined },
   };
+}
+
+function observedWeekly(project: RdProject | null | undefined, existing: Record<string, any> | null | undefined, at: Date): Record<string, unknown> {
+  if (!project?.weekly) return {};
+  if (!Number.isFinite(at.getTime())) throw new RdServiceError('INVALID_SYNC_PAYLOAD', 400, '周会同步时间无效');
+  if (existing?.weekly_synced_at && new Date(existing.weekly_synced_at) > at) return {};
+  return { ...weeklyObservation(project.weekly), weekly_synced_at: at };
 }
 
 // Only release local overrides when the upstream payload actually supplied the derived field.
@@ -70,6 +83,9 @@ function mergeSyncedProject(existing: Record<string, any>, incoming: Record<stri
     }
   }
   const merged = applyProjectLocalEditMerge({ ...existing, local_edited_fields: edited }, incoming);
+  if (weeklyColumns.some(k => Object.hasOwn(merged, k) && merged[k] !== (existing[k] ?? null))) {
+    merged.lock_version = Number(existing.lock_version ?? 1) + 1;
+  }
   return { ...merged, ...echo, ...(count !== edited.size && { local_edited_fields: [...edited].sort() }) };
 }
 
@@ -232,7 +248,12 @@ export async function syncMeegleToDb(
       const mapped = mapProjectOwner(nextProject, nextRoadmap,
         payload.projectPatch?.lpdtRoleCode, payload.roadmapPatch?.owner);
 
+      if (payload.projectPatch?.weekly && payload.projectPatch.id !== payload.workItemId) {
+        throw new RdServiceError('INVALID_SYNC_PAYLOAD', 400, '周会项目编号不匹配');
+      }
+      const weekly = observedWeekly(payload.projectPatch, existing, syncedAt);
       const projectRow = {
+        ...weekly,
         work_item_id: payload.workItemId,
         ...mapped.columns,
         name: nextProject.n,
@@ -261,7 +282,7 @@ export async function syncMeegleToDb(
       };
 
       if (existing) {
-        const observed = projectObservation(payload.projectPatch, payload.roadmapPatch);
+        const observed = { ...projectObservation(payload.projectPatch, payload.roadmapPatch), ...weekly };
         const mergedProjectRow = mergeSyncedProject(existing, projectRow, observed, !!await activeRoute(db, transaction));
         await projModel.update(mergedProjectRow, {
           where: { work_item_id: payload.workItemId },
@@ -270,6 +291,8 @@ export async function syncMeegleToDb(
       } else {
         await projModel.create({ ...projectRow, source: 'meegle', lock_version: 1 }, txOpts);
       }
+
+      if (weekly.weekly_synced_at) await captureWeekly(db, transaction, payload.workItemId, syncedAt);
 
       await nodeModel.destroy({
         where: { project_work_item_id: payload.workItemId },
@@ -345,7 +368,8 @@ export async function syncMeegleToDb(
     for (const [oldId, oldRow] of existingById.entries()) {
       if (oldRow?.source === 'native' || oldRow?.data_source === 'native') continue;
       if (!incomingIds.has(oldId)) {
-        const hasLocalEdits = parseLocalEditedFields(oldRow?.local_edited_fields).size > 0;
+        const hasLocalEdits = parseLocalEditedFields(oldRow?.local_edited_fields).size > 0 || !!oldRow.weekly_synced_at
+          || weeklyColumns.some(column => oldRow[column] != null);
         const refCheck = hasLocalEdits
           ? { referenced: true, table: 'local_edited_fields' }
           : await findProjectDownstreamReference(db, oldId, oldRow, txOpts);
@@ -374,7 +398,9 @@ export async function syncMeegleToDb(
       const ws = wf ? computeWorkflowSummary(wf) : (p?.ws ?? null);
       const missingDeliverables = ws ? Math.max(0, ws.req_t - ws.req_f) : 0;
 
+      const weekly = observedWeekly(p, existingRow, syncedAt);
       const row = {
+        ...weekly,
         work_item_id: item.id,
         name: p?.n ?? rm?.n ?? item.id,
         ...mapped.columns,
@@ -403,11 +429,12 @@ export async function syncMeegleToDb(
       };
 
       if (existingRow) {
-        const mergedRow = mergeSyncedProject(existingRow, row, projectObservation(p, rm), writeback);
+        const mergedRow = mergeSyncedProject(existingRow, row, { ...projectObservation(p, rm), ...weekly }, writeback);
         await projModel.update(mergedRow, { where: { work_item_id: item.id }, ...txOpts });
       } else {
         await projModel.create({ ...row, lock_version: 1 }, txOpts);
       }
+      if (weekly.weekly_synced_at) await captureWeekly(db, transaction, item.id, syncedAt);
     }
 
     // Replace workflow nodes cleanly for synced Meegle projects only (NEVER wipe native IPD nodes!)
@@ -621,7 +648,8 @@ export async function completeRefreshJob(
         fetchedAt: input.fetchedAt ?? completedAt.toISOString(),
         workItemId: String(existing.work_item_id),
         workflow: input.workflow,
-        ...(input.projectPatch ? { projectPatch: input.projectPatch } : {}),
+        // syncMeegleToDb validates the original wire keys again.
+        ...(input.projectPatch ? { projectPatch: (body as Record<string, unknown>).projectPatch } : {}),
         ...(input.roadmapPatch ? { roadmapPatch: input.roadmapPatch } : {}),
       },
       nowMs, policy,

@@ -421,3 +421,9 @@ export async function sendIpdFeishuCard(
 }
 
 registerTransport(setIpdApiClient);
+
+export function fetchWeeklyHistory(projectId: string, signal: AbortSignal) {
+  return requestIpdAction<{ items: import('../../shared/weekly').WeeklySnapshot[] }>({
+    action: 'ipdWeeklyHistory', params: { projectId }, signal,
+  });
+}
