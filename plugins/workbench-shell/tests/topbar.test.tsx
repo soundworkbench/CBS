@@ -63,53 +63,117 @@ it('unifies governance links, theme, default home, and sign-out inside the Sideb
   await user.click(trigger);
   expect(trigger.getAttribute('aria-expanded')).toBe('true');
   const menu = el('[role="dialog"].sw-user-menu');
-  expect(menu.querySelector('.sw-user-menu-section-label')?.textContent).toBe('System & governance');
+  expect(menu.querySelector('[data-section="admin"]')?.getAttribute('aria-label')).toBe('System & governance');
+  expect(menu.querySelector('.sw-user-menu-role')?.textContent).toBe('Admin');
+  expect(menu.querySelector('.sw-user-menu-identity span')?.textContent).toBe('Engineering');
+  expect(menu.querySelectorAll('[role="separator"]')).toHaveLength(4);
   const items = Array.from(menu.querySelectorAll('[data-slot="settings-list-item"]'));
-  expect(items.map(node => node.textContent)).toEqual(['System logs', 'Rules']);
+  expect(items.map(node => node.textContent)).toEqual(['PreferencesDefault home', 'Rules', 'System logs']);
   for (const item of items) {
     expect(item.querySelectorAll('svg')).toHaveLength(2);
   }
-  expect(Array.from(menu.querySelectorAll('a'), node => node.textContent)).toEqual(['System logs', 'Rules']);
-  expect(document.querySelector('.sw-user-menu select, .sw-sidebar-nav a[href="/rd/rules"]')).toBeNull();
-  await user.click(el('.sw-user-menu [role="combobox"]'));
-  expect(document.querySelector('.sw-user-menu [role="option"][data-value="/my"]')).toBeNull();
-  await user.click(el('.sw-user-menu [role="option"][data-value="/rd"]'));
+  expect(menu.querySelector('[data-section="tools"] .lucide-settings')).toBeTruthy();
+  expect(menu.querySelector('[data-section="tools"] a .lucide-sliders-horizontal')).toBeTruthy();
+  expect(menu.querySelector('[data-section="admin"] a .lucide-shield-check')).toBeTruthy();
+  expect(Array.from(menu.querySelectorAll('a'), node => node.textContent)).toEqual(['Rules', 'System logs']);
+  expect(document.querySelector('.sw-user-menu select, .sw-user-menu [role="combobox"], .sw-sidebar-nav a[href="/rd/rules"]')).toBeNull();
+  await user.click(el('.sw-user-menu button[aria-haspopup="dialog"]'));
+  expect(document.querySelector('.sw-user-menu')).toBeNull();
+  expect(el('.sw-preferences[role="dialog"] h2').textContent).toBe('Preferences');
+  expect(document.querySelector('.sw-preferences input[value="/my"]')).toBeNull();
+  expect(document.activeElement).toBe(el('.sw-preferences input[value=""]'));
+  await user.click(el('.sw-preferences input[value="/rd"]'));
   expect(api.save).toHaveBeenCalledWith({ defaultHome: '/rd' }, expect.any(AbortSignal));
-  await user.click(el('.sw-user-menu [role="tab"][data-value="dark"]'));
+  expect(el('.sw-preferences input:checked').getAttribute('value')).toBe('/rd');
+  await user.keyboard('{Escape}');
+  await waitFor(() => expect(document.activeElement).toBe(trigger));
+  await user.click(trigger);
+  await user.click(el('.sw-user-menu button[aria-pressed][data-value="dark"]'));
   expect(api.save).toHaveBeenLastCalledWith({ theme: 'dark' }, expect.any(AbortSignal));
-  el('.sw-user-menu .sw-signout');
+  el('.sw-user-menu .sw-signout .lucide-log-out');
 });
 
-it('supports full keyboard Tab traversal across governance links, theme tabs, default home, and sign-out confirm', async () => {
-  const { user } = renderShell('/rd');
+it('keeps the previous home on save failure, retries automatic selection and closes on backdrop click', async () => {
+  const { api, user } = renderShell('/rd');
   const trigger = el('.sw-nav-user');
   await user.click(trigger);
-  const firstLink = el('.sw-user-menu a[href="/hub/logs"]');
-  const secondLink = el('.sw-user-menu a[href="/rd/rules"]');
-  const activeTab = el('.sw-user-menu [role="tab"][aria-selected="true"]');
-  const homeCombo = el('.sw-user-menu [role="combobox"]');
+  await user.click(el('.sw-user-menu button[aria-haspopup="dialog"]'));
+  await user.click(el('.sw-preferences input[value="/hub"]'));
+  api.save.mockRejectedValueOnce(new Error('failed'));
+  await user.click(el('.sw-preferences input[value=""]'));
+  expect(el('.sw-preferences [role="alert"]').textContent).toBe('Could not save preferences');
+  expect(el('.sw-preferences input:checked').getAttribute('value')).toBe('/hub');
+  await user.click(el('.sw-preferences input[value=""]'));
+  expect(api.save).toHaveBeenLastCalledWith({ defaultHome: null }, expect.any(AbortSignal));
+  expect(el('.sw-preferences input:checked').getAttribute('value')).toBe('');
+  expect(document.querySelector('.sw-preferences [role="alert"]')).toBeNull();
+  await user.click(el('[data-slot="dialog-overlay"]'));
+  await waitFor(() => expect(document.activeElement).toBe(trigger));
+  expect(document.querySelector('.sw-preferences')).toBeNull();
+});
+
+it('scopes consolidation to the current visible settings and renders semantic icons and metadata', async () => {
+  const icons = { settings: 'settings', key: 'key-round', map: 'map', shield: 'shield-check', users: 'users',
+    bell: 'bell', refresh: 'refresh-cw', sliders: 'sliders-horizontal', 'file-text': 'file-text', lock: 'lock' };
+  const settings = Object.keys(icons).map(icon => ({ key: icon, icon, label: icon, path: '/rd/' + icon, section: 'tools' as const }));
+  const manage = { key: 'manage', label: 'Manage', path: '/rd/manage', icon: 'unknown', section: 'admin' as const,
+    meta: '4 items', consolidatesSystemKeys: ['system'] };
+  const api = { search: vi.fn(), signOut: vi.fn(), save: vi.fn() };
+  const shell = (location: string, granted: boolean) => <WorkbenchShell location={location} api={api}
+    session={{ ...session, domains: [session.domains[1]!, { ...session.domains[2]!,
+      settings: granted ? [...settings, manage] : settings }] }} />;
+  const { rerender } = render(shell('/rd', true));
+  const user = userEvent.setup();
+  await user.click(el('.sw-nav-user'));
+  for (const [icon, glyph] of Object.entries(icons)) {
+    expect(el('[data-section="tools"] a[href="/rd/' + icon + '"] .lucide-' + glyph)).toBeTruthy();
+  }
+  expect(document.querySelector('a[href="/hub/logs"]')).toBeNull();
+  const link = el('[data-section="admin"] a[href="/rd/manage"]');
+  expect(link.querySelector('.lucide-shield-check')).toBeTruthy();
+  expect(link.querySelector('.sw-user-menu-meta')?.textContent).toBe('4 items');
+  expect(link.lastElementChild?.classList.contains('lucide-chevron-right')).toBe(true);
+  rerender(shell('/hub', true));
+  await user.click(el('.sw-nav-user'));
+  expect(el('[data-section="admin"] a').getAttribute('href')).toBe('/hub/logs');
+  expect(document.querySelector('a[href="/rd/manage"]')).toBeNull();
+  rerender(shell('/rd', false));
+  await user.click(el('.sw-nav-user'));
+  expect(el('[data-section="admin"] a').getAttribute('href')).toBe('/hub/logs');
+});
+
+it('supports full keyboard Tab traversal across preferences, tools, governance, theme and sign-out confirm', async () => {
+  const { user, api } = renderShell('/rd');
+  const trigger = el('.sw-nav-user');
+  await user.click(trigger);
+  const firstLink = el('.sw-user-menu a[href="/rd/rules"]');
+  const secondLink = el('.sw-user-menu a[href="/hub/logs"]');
+  const preferences = el('.sw-user-menu button[aria-haspopup="dialog"]');
   const signOutBtn = el('.sw-user-menu .sw-signout');
 
-  // Radix FocusScope skips links on initial auto-focus and lands on the first non-link control.
-  expect(document.activeElement).toBe(activeTab);
-  await user.tab({ shift: true });
+  expect(document.activeElement).toBe(preferences);
+  await user.tab();
+  expect(document.activeElement).toBe(firstLink);
+  await user.tab();
   expect(document.activeElement).toBe(secondLink);
   await user.tab({ shift: true });
   expect(document.activeElement).toBe(firstLink);
-
-  // Full forward Tab traversal across every control inside the popover.
+  await user.tab({ shift: true });
+  expect(document.activeElement).toBe(preferences);
+  await user.tab();
   await user.tab();
   expect(document.activeElement).toBe(secondLink);
-  await user.tab();
-  expect(document.activeElement).toBe(activeTab);
-  await user.tab();
-  expect(document.activeElement).toBe(homeCombo);
+  for (const theme of ['system', 'light', 'dark']) {
+    await user.tab();
+    expect(document.activeElement).toBe(el('.sw-user-menu button[data-value="' + theme + '"]'));
+  }
   await user.tab();
   expect(document.activeElement).toBe(signOutBtn);
 
   await user.keyboard('{Enter}');
   const cancelBtn = el('.sw-confirm button');
   const confirmBtn = el('.sw-confirm .sw-confirm-danger');
+  expect(api.signOut).not.toHaveBeenCalled();
   expect(document.activeElement).toBe(cancelBtn);
   await user.tab();
   expect(document.activeElement).toBe(confirmBtn);

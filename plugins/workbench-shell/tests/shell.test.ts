@@ -1,4 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
+import { parseBootstrap } from '../src/client/recovery';
+import { workbenchRegistry } from '../src/shared/browser-registry';
 import { personalWorkbench } from './legacy';
 import { canonicalLocation, shellDestination } from '../src/shared/catalog';
 import { shellSearchResultSchema, workbenchDomainSchema, workbenchRegistrationSchema, type ShellBootstrap, type WorkbenchRegistration } from '../src/shared/registration';
@@ -52,6 +54,35 @@ describe('default landing', () => {
 });
 
 describe('workbench registrations', () => {
+  it('preserves legacy and extended settings through the browser registry, grants and bootstrap JSON', () => {
+    const legacy = { key: 'tools', label: 'Tools', path: '/rd/tools' };
+    const management = { key: 'manage', label: 'Manage', path: '/rd/manage', requiredRoles: ['admin'],
+      section: 'admin' as const, icon: 'file-text', meta: '4 items', consolidatesSystemKeys: ['audit'] };
+    const remove = workbenchRegistry.register({ ...research, settings: [legacy, { ...management, meta: ' 4 items ' }] });
+    try {
+      const registrations = workbenchRegistry.getSnapshot();
+      expect(registrations[0]?.settings).toEqual([legacy, management]);
+      expect(visibleDomains(registrations, ['rd_viewer'])[0]?.settings).toEqual([legacy]);
+      const domains = visibleDomains(registrations, ['rd_viewer', 'admin']);
+      const wire = JSON.stringify({ viewerKey: '1', domains, defaultLandingPath: '/rd',
+        preferences: { defaultHome: null, favorites: [], theme: 'system' }, pending: { count: 0, items: [] } });
+      expect(parseBootstrap(JSON.parse(wire)).domains[0]?.settings).toEqual([legacy, management]);
+    } finally { remove(); }
+  });
+
+  it('keeps both setting schemas strict and validates identifier, section, meta and key list bounds', () => {
+    const registration = (fields: object) => ({ ...research,
+      settings: [{ key: 'tools', label: 'Tools', path: '/rd/tools', ...fields }] });
+    for (const schema of [workbenchDomainSchema, workbenchRegistrationSchema]) {
+      expect(schema.safeParse(registration({ section: 'tools', icon: 'key', meta: 'x'.repeat(32),
+        consolidatesSystemKeys: Array(20).fill('audit') })).success).toBe(true);
+      for (const invalid of [{ section: 'system' }, { icon: 'Bad' }, { meta: ' ' }, { meta: 'x'.repeat(33) },
+        { consolidatesSystemKeys: ['!'] }, { consolidatesSystemKeys: Array(21).fill('audit') }, { extra: true }]) {
+        expect(schema.safeParse(registration(invalid)).success).toBe(false);
+      }
+    }
+  });
+
   it('accepts optional inset fields in browser/server registrations and preserves them in visible bootstrap domains', () => {
     const registration = { ...research, layoutMode: 'inset', displayTitle: ' Research Workbench ' };
     const parsed = workbenchRegistrationSchema.parse(registration);

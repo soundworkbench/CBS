@@ -1,6 +1,7 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
-  Boxes, Calculator, Check, ChevronDown, ChevronRight, ChevronsUpDown, Compass, Cpu, Database, Layers,
+  Bell, Boxes, Calculator, Check, ChevronRight, ChevronsUpDown, Compass, Cpu, Database, FileText,
+  KeyRound, Layers, Lock, LogOut, Map as MapIcon, Monitor, Moon, RefreshCw, Settings, Sun, SunMoon, X,
   LayoutDashboard, LayoutGrid, Radar, Rocket, ShieldCheck, SlidersHorizontal, Users, type LucideIcon,
 } from 'lucide-react';
 import {
@@ -9,7 +10,7 @@ import {
   DropdownMenuLabel, DropdownMenuSeparator,
   Popover, PopoverTrigger, PopoverContent,
   Command, CommandDialog, CommandInput, CommandList, Sheet, SheetContent, SheetHeader,
-  WorkbenchTabs, Badge, Button,
+  Dialog, DialogContent, DialogHeader, DialogTitle, DialogClose, Badge, Button,
   WorkbenchSidebarNav, WorkbenchPendingCard, WorkbenchSearchResultCard, WorkbenchEmpty,
 } from '@soundworkbench/workbench-kit';
 import { maintainWorkbenchTitle } from './document-title';
@@ -33,7 +34,7 @@ function isChineseLocale(locale?: string): boolean {
 export function shellWords(chinese: boolean) {
   return chinese ? {
     workspace: '切换工作台', settings: '设置', systemSettings: '系统设置', systemGovernance: '系统与治理',
-    appearance: '深浅色主题', search: '全局搜索', placeholder: '搜索菜单、产品型号、物料或实体编号',
+    preferences: '偏好设置', admin: '管理员', member: '成员', appearance: '外观主题', search: '全局搜索', placeholder: '搜索菜单、产品型号、物料或实体编号',
     start: '快捷操作', noResults: '未找到匹配结果', searchFailed: '部分搜索结果暂不可用', loading: '正在搜索…', result: '搜索结果',
     pending: '待办', inbox: '待办收件箱', noPending: '暂无待办', all: '全部', filterByWorkbench: '按工作台筛选待办', close: '关闭', profile: '个人信息', defaultHome: '默认首页',
     description: '管理首页、主题和已授权的设置。', roleDefault: '按岗位自动选择', theme: '主题', system: '跟随系统', light: '浅色', dark: '深色',
@@ -44,7 +45,7 @@ export function shellWords(chinese: boolean) {
     collapse: '折叠侧栏', expand: '展开侧栏',
   } : {
     workspace: 'Switch workbench', settings: 'Settings', systemSettings: 'System settings', systemGovernance: 'System & governance',
-    appearance: 'Theme', search: 'Global search',
+    preferences: 'Preferences', admin: 'Admin', member: 'Member', appearance: 'Appearance', search: 'Global search',
     placeholder: 'Search menus, models, parts or entity IDs',
     start: 'Quick actions', noResults: 'No matching results', searchFailed: 'Some search results are unavailable', loading: 'Searching…',
     result: 'Search results', pending: 'Inbox', inbox: 'Pending inbox', noPending: 'No pending items', all: 'All', filterByWorkbench: 'Filter pending items by workbench', close: 'Close',
@@ -85,7 +86,7 @@ export interface ShellApi {
   signOut(): Promise<void>;
 }
 
-type Overlay = 'switcher' | 'search' | 'inbox' | 'profile';
+type Overlay = 'switcher' | 'search' | 'inbox' | 'profile' | 'preferences';
 type DisplayResult = ShellSearchResult & { action?: Overlay; icon?: IconName };
 const EMPTY_RESULTS: DisplayResult[] = [];
 const useBrowserEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
@@ -370,80 +371,126 @@ function useVerifiedDisplayName(viewerKey?: string): string {
   return name || '';
 }
 
+type Setting = NonNullable<WorkbenchDomain['settings']>[number];
+
+const settingIcons = new Map<string, LucideIcon>([
+  ['settings', Settings], ['key', KeyRound], ['map', MapIcon], ['shield', ShieldCheck],
+  ['users', Users], ['bell', Bell], ['refresh', RefreshCw], ['sliders', SlidersHorizontal],
+  ['file-text', FileText], ['lock', Lock],
+]);
+const themeIcons = { system: Monitor, light: Sun, dark: Moon } as const;
+
+function menuSections(domains: WorkbenchDomain[], current?: WorkbenchDomain) {
+  // Only bootstrap settings have passed the server's visibility checks.
+  const local = current?.settings ?? [];
+  const consolidated = new Set(local.flatMap(item => item.consolidatesSystemKeys ?? []));
+  const system = domains.flatMap(domain => domain.settings?.filter(item =>
+    item.scope === 'system' && !consolidated.has(item.key)) ?? []);
+  const sections: Record<'tools' | 'admin', Setting[]> = { tools: [], admin: [] };
+  for (const item of [...local.filter(item => item.scope !== 'system'), ...system]) {
+    const section = item.section ?? (item.scope === 'system' ? 'admin' : 'tools');
+    sections[section].push(item);
+  }
+  return sections;
+}
+
+function SettingLabel({ label, meta, icon, scope, section }: Pick<Setting, 'label' | 'meta' | 'icon' | 'scope' | 'section'>) {
+  const Glyph = settingIcons.get(icon ?? '') ??
+    (section === 'admin' || scope === 'system' ? ShieldCheck : SlidersHorizontal);
+  return <>
+    <Glyph size={15} strokeWidth={1.75} className="sw-user-menu-link-icon" aria-hidden />
+    <span className="flex-1 truncate">{label}</span>
+    {meta && <span className="sw-user-menu-meta truncate" title={meta}>{meta}</span>}
+    <ChevronRight size={14} strokeWidth={1.75} className="sw-user-menu-link-chevron" aria-hidden />
+  </>;
+}
+
+function PreferencesDialog({ domains, defaultHome, busy, error, save, close, trigger, words }: {
+  domains: WorkbenchDomain[]; defaultHome: string | null; busy: boolean; error: boolean;
+  save: (changes: Partial<ShellPreferences>) => void; close: () => void;
+  trigger: React.RefObject<HTMLButtonElement>; words: ShellWords;
+}) {
+  const group = React.useId();
+  const selected = domains.find(domain => domain.basePath === defaultHome)?.basePath ?? '';
+  return <Dialog open onOpenChange={open => { if (!open) close(); }}>
+    <DialogContent className="sw-preferences" showCloseButton={false} aria-describedby={undefined}
+      onOpenAutoFocus={event => {
+        const checked = (event.target as HTMLElement).querySelector<HTMLInputElement>('input:checked:enabled');
+        if (checked) { event.preventDefault(); checked.focus(); }
+      }}
+      onCloseAutoFocus={event => { event.preventDefault(); trigger.current?.focus(); }}>
+      <DialogHeader><DialogTitle>{words.preferences}</DialogTitle></DialogHeader>
+      <fieldset disabled={busy}>
+        <legend>{words.defaultHome}</legend>
+        {[{ basePath: '', shortName: words.roleDefault }, ...domains].map(({ basePath, shortName }) =>
+          <label key={basePath}>
+            <input type="radio" name={group} value={basePath} checked={selected === basePath}
+              onChange={() => save({ defaultHome: basePath || null })} />
+            <span>{shortName}</span>
+          </label>)}
+      </fieldset>
+      {error && <p role="alert">{words.saveFailed}</p>}
+      <DialogClose className="sw-modal-close" aria-label={words.close}><X size={16} aria-hidden /></DialogClose>
+    </DialogContent>
+  </Dialog>;
+}
+
 function SidebarUserMenuBody({
-  domains, current, preferences, api, displayName, avatar, busy, save, close, words,
+  domains, current, preferences, api, displayName, avatar, busy, save, close, openPreferences, words,
 }: {
   domains: WorkbenchDomain[]; current?: WorkbenchDomain; preferences: ShellPreferences; api: ShellApi;
-  displayName: string; avatar: React.ReactNode; busy: boolean;
+  displayName: string; avatar: React.ReactNode; busy: boolean; openPreferences: () => void;
   save: (changes: Partial<ShellPreferences>) => void; close: () => void; words: ShellWords;
 }) {
   const [confirm, setConfirm] = useState(false);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState(false);
-  const [homeOpen, setHomeOpen] = useState(false);
   const cancelButton = useRef<HTMLButtonElement>(null);
-  const homeListId = React.useId();
   useEffect(() => {
     if (confirm) cancelButton.current?.focus();
   }, [confirm]);
   if (!useLiveFrame(api)) return null;
-  const system = domains.flatMap(domain => domain.settings?.filter(item => item.scope === 'system') ?? []);
-  const local = current?.settings?.filter(item => item.scope !== 'system') ?? [];
-  const governanceItems = [
-    ...system.map(item => ({ ...item, isSystem: true })),
-    ...local.map(item => ({ ...item, isSystem: false })),
-  ];
-  const home = domains.find(domain => domain.basePath === preferences.defaultHome);
+  const { tools, admin } = menuSections(domains, current);
+  const link = ({ key, path, ...item }: Setting) =>
+    <a key={path} href={path} className="sw-user-menu-link" data-slot="settings-list-item" onClick={close}>
+      <SettingLabel {...item} />
+    </a>;
   return <>
     <div className="sw-user-menu-header">
       {avatar}
-      <strong className="sw-user-menu-name">{displayName}</strong>
+      <div className="sw-user-menu-identity">
+        <strong className="sw-user-menu-name truncate">{displayName}</strong>
+        <span className="truncate">{current?.displayTitle ?? current?.shortName}</span>
+      </div>
+      <span className="sw-user-menu-role">{admin.length ? words.admin : words.member}</span>
     </div>
     <div role="separator" className="sw-user-menu-sep" />
-    {governanceItems.length > 0 && <>
-      <div className="sw-user-menu-section-label">{words.systemGovernance}</div>
-      <div className="sw-user-menu-governance" data-slot="settings-group">
-        {governanceItems.map(item => (
-          <a key={item.path} href={item.path} className="sw-user-menu-link" data-slot="settings-list-item" onClick={close}>
-            <span className="sw-user-menu-link-icon" aria-hidden="true">
-              {item.isSystem
-                ? <ShieldCheck size={14} strokeWidth={1.75} aria-hidden />
-                : <SlidersHorizontal size={14} strokeWidth={1.75} aria-hidden />}
-            </span>
-            <span className="flex-1 truncate">{item.label}</span>
-            <ChevronRight size={14} strokeWidth={1.75} className="sw-user-menu-link-chevron" aria-hidden />
-          </a>
-        ))}
-      </div>
+    <div data-slot="settings-group" data-section="tools" role="group" aria-label={words.settings}>
+      <button type="button" className="sw-user-menu-link" data-slot="settings-list-item"
+        aria-haspopup="dialog" onClick={openPreferences}>
+        <SettingLabel icon="settings" label={words.preferences} meta={words.defaultHome} />
+      </button>
+      {tools.map(link)}
+    </div>
+    {admin.length > 0 && <>
       <div role="separator" className="sw-user-menu-sep" />
-    </>}
-    <div className="sw-user-menu-prefs">
-      <div className="sw-user-menu-pref-block">
-        <span className="sw-user-menu-pref-label">{words.appearance}</span>
-        <WorkbenchTabs<ShellPreferences['theme']> label={words.appearance} value={preferences.theme} disabled={busy}
-          onChange={theme => save({ theme })} items={[
-            { key: 'system', label: words.system }, { key: 'light', label: words.light }, { key: 'dark', label: words.dark },
-          ]} />
+      <div data-slot="settings-group" data-section="admin" role="group" aria-label={words.systemGovernance}>
+        {admin.map(link)}
       </div>
-      <div className="sw-user-menu-pref-block">
-        <button type="button" role="combobox" aria-expanded={homeOpen} aria-controls={homeListId}
-          aria-label={words.defaultHome} className="sw-user-menu-home-trigger" disabled={busy}
-          onClick={() => setHomeOpen(previous => !previous)}>
-          <span className="sw-user-menu-home-label">{words.defaultHome}</span>
-          <span className="sw-user-menu-home-value">{home?.shortName ?? words.roleDefault}</span>
-          <ChevronDown size={14} strokeWidth={1.75} className={cn('sw-user-menu-home-chevron', homeOpen && 'is-open')} aria-hidden />
-        </button>
-        {homeOpen && <div id={homeListId} role="listbox" aria-label={words.defaultHome} className="sw-user-menu-home-list">
-          {[{ value: '', label: words.roleDefault }, ...domains.map(domain => ({ value: domain.basePath, label: domain.shortName }))].map(option => {
-            const selected = (home?.basePath ?? '') === option.value;
-            return <button key={option.value || '__role__'} type="button" role="option" aria-selected={selected}
-              data-value={option.value} disabled={busy} className="sw-user-menu-home-option"
-              onClick={() => { save({ defaultHome: option.value || null }); setHomeOpen(false); }}>
-              <span className="truncate">{option.label}</span>
-              {selected && <Check size={14} strokeWidth={2} className="shrink-0" aria-hidden />}
-            </button>;
-          })}
-        </div>}
+    </>}
+    <div role="separator" className="sw-user-menu-sep" />
+    <div className="sw-user-menu-appearance">
+      <SunMoon size={15} strokeWidth={1.75} aria-hidden />
+      <span className="flex-1 truncate">{words.appearance}</span>
+      <div role="group" aria-label={words.appearance}>
+        {(['system', 'light', 'dark'] as const).map(theme => {
+          const Glyph = themeIcons[theme];
+          return <button key={theme} type="button" data-value={theme} disabled={busy}
+            aria-pressed={preferences.theme === theme} aria-label={words[theme]} title={words[theme]}
+            onClick={() => save({ theme })}>
+            <Glyph size={15} strokeWidth={1.75} aria-hidden />
+          </button>;
+        })}
       </div>
     </div>
     <div role="separator" className="sw-user-menu-sep" />
@@ -458,17 +505,21 @@ function SidebarUserMenuBody({
         }}>{words.logout}</button>
       </div>
       {error && <p role="alert">{words.signOutFailed}</p>}
-    </div> : <button type="button" className="sw-signout" onClick={() => setConfirm(true)}>{words.logout}</button>}
+    </div> : <button type="button" className="sw-signout" onClick={() => setConfirm(true)}>
+      <LogOut size={15} strokeWidth={1.75} aria-hidden />{words.logout}
+    </button>}
   </>;
 }
 
 function SidebarUserMenu({
-  domains, current, preferences, api, viewerKey, busy, save, open, onOpenChange, words,
+  domains, current, preferences, api, viewerKey, busy, save, open, onOpenChange, trigger, openPreferences, words,
 }: {
   domains: WorkbenchDomain[]; current?: WorkbenchDomain; preferences: ShellPreferences; api: ShellApi;
   viewerKey?: string; busy: boolean; save: (changes: Partial<ShellPreferences>) => void;
   open: boolean; onOpenChange: (open: boolean) => void; words: ShellWords;
+  trigger: React.RefObject<HTMLButtonElement>; openPreferences: () => void;
 }) {
+  const openingDialog = useRef(false);
   const verifiedName = useVerifiedDisplayName(viewerKey);
   const displayName = verifiedName || words.profile;
   const initial = verifiedName ? Array.from(verifiedName)[0]?.toUpperCase() : '';
@@ -478,14 +529,19 @@ function SidebarUserMenu({
   return <div className="sw-user-anchor">
     <Popover open={open} onOpenChange={onOpenChange}>
       <PopoverTrigger asChild>
-        <button type="button" className="sw-nav-user" aria-label={displayName} aria-haspopup="dialog" title={displayName}>
+        <button ref={trigger} type="button" className="sw-nav-user" aria-label={displayName} aria-haspopup="dialog" title={displayName}>
           {avatar}
           <span className="sw-nav-user-name">{displayName}</span>
           <ChevronsUpDown size={14} strokeWidth={1.75} className="sw-nav-user-chevron" aria-hidden />
         </button>
       </PopoverTrigger>
-      <PopoverContent side="top" align="start" sideOffset={6} collisionPadding={12} aria-label={words.profile} className="sw-user-menu">
+      <PopoverContent side="top" align="start" sideOffset={6} collisionPadding={12} aria-label={words.profile} className="sw-user-menu"
+        onCloseAutoFocus={event => {
+          if (openingDialog.current) event.preventDefault();
+          openingDialog.current = false;
+        }}>
         <SidebarUserMenuBody domains={domains} current={current} preferences={preferences} api={api}
+          openPreferences={() => { openingDialog.current = true; openPreferences(); }}
           displayName={displayName} avatar={avatar} busy={busy} save={save} close={() => onOpenChange(false)} words={words} />
       </PopoverContent>
     </Popover>
@@ -516,6 +572,7 @@ function ShellFrame({ session, api, location, navigate, verified = true, brandNa
   const words = useMemo(() => shellWords(chinese), [chinese]);
   const { open, isMobile, openMobile, setOpenMobile } = useSidebar();
   const collapsed = !open;
+  const userButton = useRef<HTMLButtonElement>(null);
   const searchButton = useRef<HTMLButtonElement>(null);
   const [panel, setPanel] = useState<Overlay | null>(null);
   const [preferences, setPreferences] = useState(session.preferences);
@@ -678,6 +735,8 @@ function ShellFrame({ session, api, location, navigate, verified = true, brandNa
     viewerKey={verified ? session.viewerKey : undefined}
     busy={busy || !verified}
     save={save}
+    trigger={userButton}
+    openPreferences={() => { setError(false); setPanel('preferences'); }}
     open={panel === 'profile'}
     onOpenChange={open => setPanel(open ? 'profile' : null)}
     words={words}
@@ -715,7 +774,9 @@ function ShellFrame({ session, api, location, navigate, verified = true, brandNa
         </React.Suspense>
       </main>
     </SidebarInset>
-    {error && <div className="sw-toast" role="alert">{words.saveFailed}</div>}
+    {panel === 'preferences' && <PreferencesDialog domains={domains} defaultHome={preferences.defaultHome}
+      busy={busy || !verified} error={error} save={save} close={close} trigger={userButton} words={words} />}
+    {error && panel !== 'preferences' && <div className="sw-toast" role="alert">{words.saveFailed}</div>}
     {panel === 'search' && <SearchDialog domains={domains} registrations={registrations} api={api} actor={actor}
       close={close} change={setPanel} shortcut={shortcut} go={go} words={words} />}
     {panel === 'inbox' && <Inbox pending={pending} domains={domains} close={close} words={words} />}
