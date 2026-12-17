@@ -13,7 +13,7 @@ it('changes the expiry warning at business midnight', () => {
 
 it('upgrades the old table twice and enforces external identity and manual uniqueness', async () => {
   const pg = new PGlite();
-  const db = { sequelize: {
+  const db = { getCollection: () => undefined, sequelize: {
     transaction: (run: () => Promise<void>) => pg.transaction(run),
     query: (sql: string, options: { transaction: PGlite }) => options.transaction.query(sql),
   } };

@@ -1,6 +1,8 @@
 import Module from 'node:module';
 import path from 'node:path';
+import { PGlite } from '@electric-sql/pglite';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ensureComplianceSyncSchema } from '../src/server/plm/compliance-sync';
 
 const PLUGIN_ROOT = path.resolve(__dirname, '..');
 const SERVER_ENTRY = path.join(PLUGIN_ROOT, 'server.js');
@@ -428,6 +430,64 @@ describe('@soundworkbench/plugin-rd Server CJS Runtime', () => {
       method: 'POST', user, body: { ...source, items },
     });
     const certs = () => db.getCollection('rd_plm_compliance_certs').model;
+
+    it('upgrades stale NocoBase nullability and replays reports without touching manual certificates', async () => {
+      const pg = new PGlite();
+      const model = certs();
+      model.rawAttributes = {
+        cert_no: { allowNull: false }, material: { allowNull: false }, cert_type: { allowNull: false },
+      };
+      const manual = await model.create({ cert_no: 'MANUAL-1', material: 'M' });
+      try {
+        await pg.exec(`CREATE TABLE rd_plm_compliance_certs (cert_no TEXT UNIQUE, material TEXT);
+          CREATE TABLE fields ("collectionName" TEXT, name TEXT, options JSONB);
+          INSERT INTO fields VALUES
+            ('rd_plm_compliance_certs', 'cert_no', '{"allowNull":false,"unique":true}'),
+            ('rd_plm_compliance_certs', 'material', '{"allowNull":false}'),
+            ('rd_plm_compliance_certs', 'cert_type', '{"allowNull":false}'),
+            ('other', 'material', '{"allowNull":false}')`);
+        const upgradeDb = { ...db, sequelize: {
+          transaction: pg.transaction.bind(pg),
+          query: (sql: string, options: { transaction: PGlite }) => options.transaction.query(sql),
+        } };
+        await ensureComplianceSyncSchema(upgradeDb);
+        await ensureComplianceSyncSchema(upgradeDb);
+        expect((await pg.query('SELECT options FROM fields ORDER BY "collectionName", name')).rows).toEqual([
+          { options: { allowNull: false } }, { options: { allowNull: true, unique: true } },
+          { options: { allowNull: false } }, { options: { allowNull: true } },
+        ]);
+        expect(model.rawAttributes).toEqual({
+          cert_no: { allowNull: true }, material: { allowNull: true }, cert_type: { allowNull: false },
+        });
+      } finally {
+        await pg.close();
+      }
+
+      const update = model.update.bind(model);
+      model.update = vi.fn(async (values: Record<string, unknown>, options: unknown) => {
+        for (const [field, value] of Object.entries(values)) {
+          if (value === null && model.rawAttributes[field]?.allowNull === false) {
+            throw new Error('SequelizeValidationError');
+          }
+        }
+        return update(values, options);
+      });
+      const items = [{ ...declaration, certNo: manual.cert_no }];
+      expect(await sync(items)).toMatchObject({ status: 200, body: { inserted: 1, updated: 0 } });
+      const where = { external_record_id: declaration.externalRecordId };
+      const first = await model.findOne({ where });
+      expect(await sync(items)).toMatchObject({ status: 200, body: { inserted: 0, updated: 1 } });
+      expect(model.update.mock.calls[0][0]).not.toHaveProperty('cert_no');
+      expect(model.update.mock.calls[0][0]).not.toHaveProperty('material');
+      expect(await sync([{ ...items[0], material: 'M2' }])).toMatchObject({ status: 200, body: { updated: 1 } });
+      expect((await model.findOne({ where })).material).toBe('M2');
+      expect(await sync(items)).toMatchObject({ status: 200, body: { updated: 1 } });
+      expect(await model.findOne({ where })).toMatchObject({
+        id: first.id, cert_no: null, external_cert_no: manual.cert_no, material: null,
+      });
+      expect(await model.count()).toBe(2);
+      expect((await model.findOne({ where: { id: manual.id } })).toJSON()).toEqual(manual.toJSON());
+    });
 
     it('requires host sync authorization and POST, rejects ambiguous batches before writing', async () => {
       const body = { ...scope, items: [declaration] };

@@ -25,7 +25,23 @@ export async function ensureComplianceSyncSchema(db: Database) {
       ADD COLUMN IF NOT EXISTS attachments_json JSONB`, { transaction });
     await db.sequelize.query(`CREATE UNIQUE INDEX IF NOT EXISTS uq_rd_certs_source_record
       ON rd_plm_compliance_certs (source_system, external_table_id, external_record_id)`, { transaction });
+    // NocoBase can reload the old field options even after the columns become nullable.
+    await db.sequelize.query(`DO $$
+      BEGIN
+        IF to_regclass('fields') IS NOT NULL THEN
+          UPDATE "fields"
+          SET "options" = jsonb_set(COALESCE("options"::jsonb, '{}'), '{allowNull}', 'true')
+          WHERE "collectionName" = 'rd_plm_compliance_certs'
+            AND "name" IN ('cert_no', 'material')
+            AND "options"::jsonb -> 'allowNull' IS DISTINCT FROM 'true'::jsonb;
+        END IF;
+      END $$`, { transaction });
   });
+  // Refresh the already loaded model only after the schema transaction commits.
+  const attributes = db.getCollection('rd_plm_compliance_certs')?.model.rawAttributes;
+  for (const field of ['cert_no', 'material']) {
+    if (attributes?.[field]) attributes[field].allowNull = true;
+  }
 }
 
 const text = z.string().trim().max(255).regex(/^[^\u0000-\u001f]*$/);
@@ -96,17 +112,18 @@ export async function syncComplianceCerts(db: Database, input: unknown, actorId:
     };
     for (const item of items) {
       const key = { ...scope, external_record_id: item.externalRecordId };
-      const exists = prior.delete(item.externalRecordId);
+      const existing = prior.get(item.externalRecordId);
+      prior.delete(item.externalRecordId);
       const { status } = reportExpiry(item.expiresAt, now.getTime());
       if (status === 'expired') {
         summary.expired++;
-        if (exists) await remove(item.externalRecordId);
+        if (existing) await remove(item.externalRecordId);
         continue;
       }
       const values = {
         // Manual edits and CSV imports address cert_no. External numbers can repeat across tables.
-        cert_no: null, external_cert_no: item.certNo || null, cert_type: item.certType,
-        material: item.material || null, product_name: item.productName || null, authority: item.authority || null,
+        external_cert_no: item.certNo || null, cert_type: item.certType,
+        product_name: item.productName || null, authority: item.authority || null,
         report_name: item.reportName, report_subtype: item.reportSubtype || null,
         object_category: item.objectCategory, supplier_or_client: item.supplierOrClient || null,
         source_channel: item.sourceChannel || null, external_url: item.externalUrl || null,
@@ -114,11 +131,17 @@ export async function syncComplianceCerts(db: Database, input: unknown, actorId:
         issued_at: item.issuedAt ? new Date(item.issuedAt) : null,
         expires_at: item.expiresAt ? new Date(item.expiresAt) : null,
       };
-      if (exists) {
-        await certs.update(values, { where: key, transaction });
+      const material = item.material || null;
+      if (existing) {
+        // Avoid revalidating unchanged nulls on replay, but still clear obsolete values.
+        await certs.update({
+          ...values,
+          ...(existing.cert_no != null && { cert_no: null }),
+          ...(existing.material !== material && { material }),
+        }, { where: key, transaction });
         summary.updated++;
       } else {
-        additions.push({ ...key, ...values });
+        additions.push({ ...key, ...values, cert_no: null, material });
       }
     }
     if (additions.length) await certs.bulkCreate(additions, { transaction });
