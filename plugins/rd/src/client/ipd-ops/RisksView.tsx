@@ -1,3 +1,4 @@
+import { canEdit, fieldOptions } from './writeback';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
@@ -248,14 +249,16 @@ export function RisksView({
     try {
       if (editing) {
         const updated = await onUpdateRisk(editing.id, {
-          title: formTitle.trim(),
-          description: formDesc.trim(),
-          projectId: formProjectId.trim() || null,
-          riskLevel: formLevel,
-          status: formStatus,
-          mitigationPlan: formMitigation.trim(),
-          ownerName: formOwner.trim(),
-          dueDate: formDueDate || null,
+          ...(canEdit(editing, 'title') && { title: formTitle.trim() }),
+          ...(canEdit(editing, 'risk_level') && { riskLevel: formLevel }),
+          ...(canEdit(editing, 'mitigation_plan') && { mitigationPlan: formMitigation.trim() }),
+          ...(!synced && {
+            description: formDesc.trim(),
+            projectId: formProjectId.trim() || null,
+            status: formStatus,
+            ownerName: formOwner.trim(),
+            dueDate: formDueDate || null,
+          }),
           lockVersion: editing.lockVersion,
         });
         setData((prev) => prev ? { ...prev, items: prev.items.map((x) => (x.id === updated.id ? updated : x)) } : prev);
@@ -463,7 +466,7 @@ export function RisksView({
               type="text"
               aria-label="风险标题"
               required
-              disabled={isDrawerReadOnly}
+              disabled={isDrawerReadOnly || !canEdit(editing, 'title')}
               value={formTitle}
               onChange={(e) => setFormTitle(e.target.value)}
               style={{ ...INPUT_STYLE, width: '100%' }}
@@ -474,11 +477,11 @@ export function RisksView({
               <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>风险等级</span>
               <RdSelect
                 aria-label="风险等级"
-                disabled={isDrawerReadOnly}
+                disabled={isDrawerReadOnly || !canEdit(editing, 'risk_level')}
                 value={formLevel}
                 onValueChange={(v) => setFormLevel(v as IpdRiskLevel)}
                 style={{ ...INPUT_STYLE, width: '100%' }}
-                options={IPD_RISK_LEVELS.map((k) => ({ value: k, label: IPD_RISK_LEVEL_LABELS[k] }))}
+                options={fieldOptions(editing, 'risk_level', IPD_RISK_LEVELS, formLevel, IPD_RISK_LEVEL_LABELS)}
               />
             </label>
             <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
@@ -536,7 +539,7 @@ export function RisksView({
             <Textarea
               rows={3}
               aria-label="缓解措施"
-              disabled={isDrawerReadOnly}
+              disabled={isDrawerReadOnly || !canEdit(editing, 'mitigation_plan')}
               value={formMitigation}
               onChange={(e) => setFormMitigation(e.target.value)}
               style={TEXTAREA_STYLE}

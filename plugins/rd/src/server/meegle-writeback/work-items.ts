@@ -56,18 +56,20 @@ export function configuredItem(kind: WorkItem) {
   const setting = (key: string) => process.env[prefix(kind) + key];
   const type = setting('TYPE_KEY');
   if (!type || (setting('UPDATE_ENABLED') ?? 'true') !== 'true') return;
-  const columns = setting('FIELDS')?.split(',').map(key => key.trim()) ?? itemColumns[kind];
-  if (!columns.every(key => itemColumns[kind].includes(key))) return;
+  const columns = setting('FIELDS')?.split(',').map(key => key.trim());
+  if (!columns?.length || !columns.every(key => itemColumns[kind].includes(key))) return;
   const fields: Record<string, string> = {};
   const options: Record<string, string[]> = {};
   for (const column of columns) {
     const key = column.toUpperCase();
     const allowed = setting(key + '_OPTIONS')?.split(',').map(value => value.trim());
+    const shape: z.ZodRawShape = workItems[kind].schema.shape;
+    const field = shape[column];
     if (allowed) {
-      const shape: z.ZodRawShape = workItems[kind].schema.shape;
-      const field = shape[column];
       if (!(field instanceof z.ZodEnum) || !allowed.every(value => field.safeParse(value).success)) continue;
       options[column] = allowed;
+    } else if (field instanceof z.ZodEnum) {
+      options[column] = [...field.options];
     }
     fields[column] = column === 'title' ? 'name' :
       setting(key + '_FIELD_KEY') ?? (column === 'repro_steps' ? 'description' : column);

@@ -8,6 +8,7 @@ import {
   IPD_TASK_STATUSES,
   IPD_TASK_TYPES,
   isValidCalendarDate,
+  type WritebackCapabilities,
 } from './types';
 
 // ==================== Common Wave 2A Types ====================
@@ -75,7 +76,7 @@ export const IPD_REQ_STATUSES = [
 ] as const;
 export type IpdReqStatus = (typeof IPD_REQ_STATUSES)[number];
 
-export interface IpdRequirementRecord {
+export interface IpdRequirementRecord extends WritebackCapabilities {
   id: number;
   reqCode: string;
   parentReqId: number | null;
@@ -90,7 +91,6 @@ export interface IpdRequirementRecord {
   ownerName: string;
   linkedTaskCount: number;
   sourceSystem: IpdSourceSystem;
-  writebackEnabled?: boolean;
   externalWorkItemId: string | null;
   externalItemType: string | null;
   lockVersion: number;
@@ -184,7 +184,7 @@ export const IPD_RISK_STATUS_LABELS: Record<IpdRiskStatus, string> = {
   closed: '已关闭',
 };
 
-export interface IpdRiskRecord {
+export interface IpdRiskRecord extends WritebackCapabilities {
   id: number;
   riskCode: string;
   projectId: string | null;
@@ -196,7 +196,6 @@ export interface IpdRiskRecord {
   dueDate: string | null;
   status: IpdRiskStatus;
   sourceSystem: IpdSourceSystem;
-  writebackEnabled?: boolean;
   externalWorkItemId: string | null;
   externalItemType: string | null;
   lockVersion: number;
@@ -480,8 +479,8 @@ export const MeegleRequirementSyncItemSchema = z
     externalWorkItemId: z.string().trim().min(1).max(128),
     externalItemType: z.literal('02').default('02'),
     reqCode: z.string().trim().min(2).max(64).optional(),
-    parentExternalWorkItemId: OptionalNullableString(128),
-    projectId: OptionalNullableString(120),
+    parentExternalWorkItemId: PartialNullableString(128),
+    projectId: PartialNullableString(120),
     title: z.string().trim().min(1).max(240),
     targetVersion: z.string().trim().max(120).optional(),
     description: z.string().trim().max(4000).default(''),
@@ -499,7 +498,7 @@ export const MeegleRiskSyncItemSchema = z
     externalWorkItemId: z.string().trim().min(1).max(128),
     externalItemType: z.literal('03').default('03'),
     riskCode: z.string().trim().min(2).max(64).optional(),
-    projectId: OptionalNullableString(120),
+    projectId: PartialNullableString(120),
     title: z.string().trim().min(1).max(240),
     description: z.string().trim().max(4000).default(''),
     riskLevel: z.enum(IPD_RISK_LEVELS).default('medium'),
@@ -583,6 +582,7 @@ export type MeegleIssueSyncItem = z.infer<typeof MeegleIssueSyncItemSchema>;
 export type MeegleWorkItemsSyncPayload = z.infer<typeof MeegleWorkItemsSyncPayloadSchema>;
 
 export interface MeegleStreamSyncCounts {
+  deferredExternalWorkItemIds?: string[];
   inserted: number;
   updated: number;
   skipped: number;

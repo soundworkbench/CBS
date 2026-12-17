@@ -1,7 +1,7 @@
 import type { Database } from '@nocobase/database';
 import { mergeLocalEditedFields } from '../../shared/local-edit-fields';
 import { IpdOpsServiceError, isAdminRoles, toPlain } from '../ipd-ops/errors';
-import { digest, fingerprint, identifier, validateEnvelope, type Editor, type Row } from './contract';
+import { digest, fingerprint, identifier, validateEnvelope, type Editor, type Row, type WritebackRoute } from './contract';
 import { activeRoute, channelOf, enabledRoute, insertEvents } from './enqueue';
 import { issueKind, itemColumns, itemForCode, workItems } from './work-items';
 
@@ -58,16 +58,21 @@ export async function guardNativeCreate(db: Database, transaction: unknown, fami
   if (pending.length) throw new IpdOpsServiceError('WRITEBACK_PENDING', 409, '正在创建飞书工作项，请稍后刷新');
 }
 
+function capabilities(config: WritebackRoute['items'][string]) {
+  return { writebackEnabled: true, writebackFields: Object.keys(config.fields), writebackOptions: config.options };
+}
+
 // The list hint is advisory. Every mutation checks both switches and the persisted binding in its transaction.
 export async function markWritable(db: Database, records: Array<{
   externalItemType?: string | null; externalWorkItemId?: string | null; projectId: string | null;
-  sourceSystem?: string; writebackEnabled?: boolean;
+  sourceSystem?: string; sourceType?: string; writebackEnabled?: boolean;
 }>) {
   const route = enabledRoute();
   if (!route) return;
   const eligible = records.filter(record => {
     const kind = itemForCode(record.externalItemType ?? '');
-    return kind && route.types[kind] && record.sourceSystem === 'meegle' && record.externalWorkItemId && record.projectId;
+    return kind && route.types[kind] && (!record.sourceType || issueKind(record.sourceType) === kind)
+      && record.sourceSystem === 'meegle' && record.externalWorkItemId && record.projectId;
   });
   if (!eligible.length) return;
   const [projects] = await db.sequelize.query(`SELECT work_item_id FROM rd_projects
@@ -75,7 +80,21 @@ export async function markWritable(db: Database, records: Array<{
     AND EXISTS(SELECT 1 FROM rd_meegle_writeback_config WHERE id=1 AND enabled)`,
   { bind: [eligible.map(record => record.projectId)] });
   const live = new Set(projects.map((row: Row) => row.work_item_id));
-  for (const record of eligible) record.writebackEnabled = live.has(record.projectId);
+  for (const record of eligible) {
+    const kind = itemForCode(record.externalItemType!);
+    if (kind && live.has(record.projectId)) Object.assign(record, capabilities(route.items[kind]));
+    else record.writebackEnabled = false;
+  }
+}
+
+export async function issueCreateOptions(db: Database, projectId: string) {
+  const route = enabledRoute();
+  const kinds = (['issue', 'defect'] as const).filter(kind => route?.items[kind]?.create);
+  if (!route || !kinds.length || /^NAT-/i.test(projectId)) return;
+  const [active] = await db.sequelize.query(`SELECT id FROM rd_meegle_writeback_config WHERE id=1 AND enabled
+    AND ($1::text='' OR EXISTS (SELECT 1 FROM rd_projects WHERE work_item_id=$1
+      AND source='meegle' AND data_source='live'))`, { bind: [projectId] });
+  if (active.length) return Object.fromEntries(kinds.map(kind => [workItems[kind].source, route.items[kind].options]));
 }
 
 export async function enqueueItem(db: Database, transaction: unknown, actor: Editor, family: Family,
@@ -84,7 +103,10 @@ export async function enqueueItem(db: Database, transaction: unknown, actor: Edi
   const kind = kindFor(family, row);
   const synced = row.source_system === 'meegle';
   const localId = String(row.id);
-  if (!create && !synced) return guardNativeCreate(db, transaction, family, localId);
+  if (!create && !synced) {
+    await guardNativeCreate(db, transaction, family, localId);
+    return;
+  }
   const config = kind && enabledRoute()?.items[kind];
   if (!kind || !config || (create && !config.create)) {
     if (synced) readOnly();
@@ -118,7 +140,8 @@ export async function enqueueItem(db: Database, transaction: unknown, actor: Edi
   const keys = create
     ? itemColumns[kind].filter(key => next[key] != null && String(next[key]).trim())
     : changedKeys(kind, row, next);
-  if (!keys.length) return;
+  const hint = synced ? capabilities(route.items[kind]) : undefined;
+  if (!keys.length) return hint;
   if (family === 'timesheet' && !create && keys.includes('project_id')) {
     const [pending] = await db.sequelize.query(`SELECT id FROM rd_meegle_writeback_outbox
       WHERE entity_type='timesheet' AND local_id=$1 AND status IN ('pending','failed','claimed')`,
@@ -137,4 +160,5 @@ export async function enqueueItem(db: Database, transaction: unknown, actor: Edi
   };
   validateEnvelope(event, route);
   await insertEvents(db, transaction, [event]);
+  return hint;
 }

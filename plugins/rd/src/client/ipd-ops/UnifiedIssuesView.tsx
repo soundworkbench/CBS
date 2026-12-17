@@ -1,3 +1,4 @@
+import { canEdit } from './writeback';
 import { useVisibleColumns } from '../ui/tableFilters';
 import { useViewer } from '../viewer';
 import { pages } from '../api/routeCache';
@@ -39,6 +40,7 @@ import {
 import { IpdIssuesTable } from './IpdIssuesTable';
 import { LedgerFooter, useIpdWave2bStyles } from './ipdWave2bStyles';
 import {
+  issueChoices,
   IssueCreateDrawer,
   IssueDetailDrawer,
   type IssueProjectOption,
@@ -67,9 +69,10 @@ export interface UnifiedIssuesViewProps {
   ) => Promise<IpdIssueEscalateEcrResponse>;
 }
 
-function rebuildIssueListResponse(items: IpdIssueRecord[]): IpdIssueListResponse {
+function rebuildIssueListResponse(items: IpdIssueRecord[], createOptions: IpdIssueListResponse['createOptions']): IpdIssueListResponse {
   const nonRisk = items.filter((i) => i.sourceType !== 'risk');
   return {
+    createOptions,
     total: nonRisk.length,
     openCount: nonRisk.filter((i) => i.status !== 'closed').length,
     criticalOpenCount: nonRisk.filter(
@@ -271,10 +274,14 @@ export function UnifiedIssuesView({
     setDetailOwner(updated.ownerName);
     setData((prev) => {
       if (!prev) return prev;
-      return rebuildIssueListResponse(prev.items.map((it) => (it.id === updated.id ? updated : it)));
+      return rebuildIssueListResponse(prev.items.map((it) => (it.id === updated.id ? updated : it)), prev.createOptions);
     });
   };
 
+  const choices = issueChoices(newSource, /^NAT-/i.test(projectId || newProjectId)
+    ? undefined : data?.createOptions?.[newSource]);
+  const createPriority = choices.priorities.find(value => value === newPriority) ?? choices.priorities[0];
+  const createSeverity = choices.severities.find(value => value === newSeverity) ?? choices.severities[0];
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (readOnly || !newTitle.trim()) return;
@@ -290,8 +297,8 @@ export function UnifiedIssuesView({
       const created = await onCreateIssue({
         projectId: targetProjectId,
         sourceType: newSource,
-        priority: newPriority,
-        severity: newSeverity,
+        priority: createPriority,
+        severity: createSeverity,
         productCode: newProductCode.trim(),
         title: newTitle.trim(),
         reproSteps: newReproSteps.trim(),
@@ -302,7 +309,7 @@ export function UnifiedIssuesView({
       setNewProductCode('');
       setNewReproSteps('');
       if (initialData) {
-        setData((prev) => rebuildIssueListResponse([created, ...(prev?.items ?? [])]));
+        setData((prev) => rebuildIssueListResponse([created, ...(prev?.items ?? [])], prev?.createOptions));
       } else {
         await loadIssues();
       }
@@ -323,11 +330,11 @@ export function UnifiedIssuesView({
       const updated = await onUpdateIssue(selectedIssue.id, {
         ...(!synced || selectedIssue.externalItemType !== '11' ? {
           rootCause: detailRootCause,
-          reproSteps: detailReproSteps,
-          title: detailTitle.trim(),
-          severity: detailSeverity,
+          ...(canEdit(selectedIssue, 'repro_steps') && { reproSteps: detailReproSteps }),
+          ...(canEdit(selectedIssue, 'title') && { title: detailTitle.trim() }),
+          ...(canEdit(selectedIssue, 'severity') && { severity: detailSeverity }),
         } : {}),
-        priority: detailPriority,
+        ...(canEdit(selectedIssue, 'priority') && { priority: detailPriority }),
         ...(!synced && { ownerName: detailOwner }),
         ...(!synced && nextStatus ? { status: nextStatus } : {}),
         lockVersion: selectedIssue.lockVersion,
@@ -510,8 +517,9 @@ export function UnifiedIssuesView({
         projectId={newProjectId}
         title={newTitle}
         sourceType={newSource}
-        priority={newPriority} onPriorityChange={setNewPriority}
-        severity={newSeverity}
+        choices={choices}
+        priority={createPriority} onPriorityChange={setNewPriority}
+        severity={createSeverity}
         productCode={newProductCode}
         reproSteps={newReproSteps}
         ownerName={newOwner}

@@ -230,9 +230,14 @@ export const IPD_ISSUE_ALLOWED_TRANSITIONS: Record<IpdIssueStatus, readonly IpdI
   closed: ['open'],
 };
 
-export interface IpdIssueRecord {
-  priority?: IpdIssuePriority;
+export interface WritebackCapabilities {
   writebackEnabled?: boolean;
+  writebackFields?: string[];
+  writebackOptions?: Record<string, string[]>;
+}
+
+export interface IpdIssueRecord extends WritebackCapabilities {
+  priority?: IpdIssuePriority;
   id: number;
   issueCode: string;
   sourceType: IpdIssueSourceType;
@@ -274,6 +279,7 @@ export interface IpdIssueEcrEscalationMetadata {
 }
 
 export interface IpdIssueListResponse {
+  createOptions?: Partial<Record<IpdIssueSourceType, Record<string, string[]>>>;
   total: number;
   openCount: number;
   criticalOpenCount: number;
@@ -397,11 +403,10 @@ export const IPD_TIMESHEET_ONSITE_LABELS: Record<IpdTimesheetOnsiteType, string>
   overseas: '海外驻场',
 };
 
-export interface IpdTimesheetRecord {
+export interface IpdTimesheetRecord extends WritebackCapabilities {
   sourceSystem?: 'native' | 'meegle';
   externalItemType?: string;
   externalWorkItemId?: string;
-  writebackEnabled?: boolean;
   id: number;
   entryDate: string;
   projectId: string;

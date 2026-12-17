@@ -430,7 +430,7 @@ export async function updateIpdRequirement(
     };
 
     trackItem('requirement', toPlain(row), updates, actor);
-    await enqueueItem(db, transaction, actor, 'requirement', toPlain(row), updates);
+    const hint = await enqueueItem(db, transaction, actor, 'requirement', toPlain(row), updates);
     const updateRes = await model.update(updates, {
       where: { id, lock_version: data.lockVersion },
       ...txOpts,
@@ -446,9 +446,8 @@ export async function updateIpdRequirement(
     }
 
     const refreshed = await model.findOne({ where: { id }, ...txOpts });
-    return refreshed
-      ? mapRequirementRow(toPlain(refreshed))
-      : mapRequirementRow({ ...toPlain(row), ...updates });
+    const result = mapRequirementRow(refreshed ? toPlain(refreshed) : { ...toPlain(row), ...updates });
+    return { ...result, ...hint };
   });
 }
 

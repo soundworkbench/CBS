@@ -1,3 +1,4 @@
+import { canEdit, fieldOptions } from './writeback';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
@@ -305,16 +306,18 @@ export function RequirementsView({
     try {
       if (editing) {
         const updated = await onUpdateRequirement(editing.id, {
-          title: formTitle.trim(),
-          description: formDesc.trim(),
-          targetVersion: targetVersion.trim(),
-          projectId: formProjectId.trim() || null,
-          parentReqId: formParentId ? Number(formParentId) : null,
-          reqLayer: formLayer,
-          source: formSource,
-          priority: formPriority,
-          status: formStatus,
-          ownerName: formOwner.trim(),
+          ...(canEdit(editing, 'title') && { title: formTitle.trim() }),
+          ...(canEdit(editing, 'description') && { description: formDesc.trim() }),
+          ...(canEdit(editing, 'priority') && { priority: formPriority }),
+          ...(!synced && {
+            targetVersion: targetVersion.trim(),
+            projectId: formProjectId.trim() || null,
+            parentReqId: formParentId ? Number(formParentId) : null,
+            reqLayer: formLayer,
+            source: formSource,
+            status: formStatus,
+            ownerName: formOwner.trim(),
+          }),
           lockVersion: editing.lockVersion,
         });
         setData((prev) => prev ? { ...prev, items: prev.items.map((x) => (x.id === updated.id ? updated : x)) } : prev);
@@ -583,7 +586,7 @@ export function RequirementsView({
               type="text"
               aria-label="需求标题"
               required
-              disabled={isDrawerReadOnly}
+              disabled={isDrawerReadOnly || !canEdit(editing, 'title')}
               value={formTitle}
               onChange={(e) => setFormTitle(e.target.value)}
               style={{ ...INPUT_STYLE, width: '100%' }}
@@ -618,11 +621,11 @@ export function RequirementsView({
               <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>优先级</span>
               <RdSelect
                 aria-label="需求优先级"
-                disabled={isDrawerReadOnly}
+                disabled={isDrawerReadOnly || !canEdit(editing, 'priority')}
                 value={formPriority}
                 onValueChange={(v) => setFormPriority(v as IpdReqPriority)}
                 style={{ ...INPUT_STYLE, width: '100%' }}
-                options={IPD_REQ_PRIORITIES.map((k) => ({ value: k, label: k }))}
+                options={fieldOptions(editing, 'priority', IPD_REQ_PRIORITIES, formPriority)}
               />
             </label>
             <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
@@ -690,7 +693,7 @@ export function RequirementsView({
             <Textarea
               rows={4}
               aria-label="需求描述"
-              disabled={isDrawerReadOnly}
+              disabled={isDrawerReadOnly || !canEdit(editing, 'description')}
               value={formDesc}
               onChange={(e) => setFormDesc(e.target.value)}
               style={TEXTAREA_STYLE}

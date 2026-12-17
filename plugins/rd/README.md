@@ -163,7 +163,7 @@ SoundWorkbench 研发工作台（IPD + PLM）原生 NocoBase `2.2.57` 插件。
 
 在原有空间、三种类型和双开关基础上，部署端按需配置下列类型键。变量均以 `RD_MEEGLE_WRITEBACK_` 开头。未配置、无效或冲突的新类型不参与回写，第一批继续工作。变更后重新初始化插件。
 
-| 类型键后缀 | 来源 | 默认可更新的本地列 |
+| 类型键后缀 | 来源 | 可核实的本地列范围 |
 | --- | --- | --- |
 | `TIMESHEET_TYPE_KEY` | 05 工时 | entry_date, hours, work_type, category, summary, project_id |
 | `ISSUE_TYPE_KEY` | 10 问题 | title, priority（P0–P2）, severity, repro_steps |
@@ -174,8 +174,12 @@ SoundWorkbench 研发工作台（IPD + PLM）原生 NocoBase `2.2.57` 插件。
 
 标题固定发送为 `name`。复现步骤默认发送为 `description`，其他列默认使用列名。除标题外，可用类型前缀、列名大写及 `_FIELD_KEY` 指定实际键，如 `RD_MEEGLE_WRITEBACK_RISK_RISK_LEVEL_FIELD_KEY`。宿主机负责枚举值和项目关联的转换。流程状态只从上游回读。根因、人员、部门、补贴及删除均不出站。
 
-按类型再收窄权限，例如 `ISSUE_UPDATE_ENABLED=false` 停用问题回写，`ISSUE_FIELDS=title,priority` 只允许标题和优先级，`ISSUE_PRIORITY_OPTIONS=P0,P1` 只允许这两个目标值。配置不能扩展表中范围。
+每种类型默认关闭。须在对应的 `_FIELDS` 中明确列出已核实的本地列，缺失、空白或包含未知列时整类关闭。例如 `ISSUE_UPDATE_ENABLED=false` 停用问题回写，`ISSUE_FIELDS=title,priority` 只允许标题和优先级，`ISSUE_PRIORITY_OPTIONS=P0,P1` 只允许这两个目标值。配置不能扩展表中范围。
 
 所有第二批原生新建默认只写本地。02 和 11 不支持远端新建。其余类型仅在部署端已验证远端必填字段、枚举双向映射、可靠回读及 v3 宿主机后，才可显式设置对应的 `_CREATE_VERIFIED=true`，且须启用该类型所有字段。新建确认须回传 `externalId`，结果不明时报告 `UNKNOWN_RESULT`，禁止重复创建。
 
 回读接口沿用驼峰字段。宿主机应省略未实际读到的字段，不能用默认值填充。省略字段、空文本和客诉合成标题均不核销。工时项须携带 `externalItemType` 为 `05` 及 `externalWorkItemId`，只更新已绑定的工时，保留本地填报人和在途工时。
+
+列表和更新结果通过 `writebackFields` 和 `writebackOptions` 返回已开放的列和允许的目标值。v3 成功确认须有本次领取的发送前复核记录。终止失败后，下一次回读可恢复失败字段，后续本地修改仍受保护。
+
+02 需求回读时，省略项目或父级会保留原值，显式传入 `null` 或空字符串会清空对应关联。跨项目移动时解除旧的父级关系。遇到在途创建、待核销的项目冲突或父级未到达时，按流返回 `deferredExternalWorkItemIds`。读取方应保留这些 ID 并在后续批次补读。

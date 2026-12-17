@@ -1,4 +1,4 @@
-import { lockIncoming, mergeIncoming, skipIncoming, syncTimesheets } from '../meegle-writeback/item-sync';
+import { deferRead, lockIncoming, mergeIncoming, skipIncoming, syncTimesheets } from '../meegle-writeback/item-sync';
 import { consumeEcho, taskObservation } from '../meegle-writeback/echo';
 import type { Database } from '@nocobase/database';
 import {
@@ -190,6 +190,7 @@ export async function syncMeegleWorkItemsToDb(
         id: number;
         projectId: string | null;
         parentExtId: string;
+        childExtId: string;
       }> = [];
 
       for (const [index, item] of payload.requirements.entries()) {
@@ -217,16 +218,14 @@ export async function syncMeegleWorkItemsToDb(
           reqCounts.skipped += 1;
           continue;
         }
-        if (skipIncoming(existingMeegle, item, deferred)) {
+        if (skipIncoming(existingMeegle, item, deferred, reqCounts)) {
           reqCounts.skipped += 1;
           continue;
         }
 
-        const shouldClearParent =
-          Boolean(existingMeegle) &&
-          existingMeegle?.parent_req_id !== null &&
-          existingMeegle?.parent_req_id !== undefined &&
-          !item.parentExternalWorkItemId;
+        const shouldClearParent = existingMeegle?.parent_req_id != null &&
+          (item.parentExternalWorkItemId === null ||
+            (item.projectId !== undefined && item.projectId !== existingMeegle.project_id));
 
         const values = {
           req_code: reqCode,
@@ -279,6 +278,7 @@ export async function syncMeegleWorkItemsToDb(
             id: Number(savedRow.id),
             projectId: savedRow.project_id ? String(savedRow.project_id) : null,
             parentExtId: item.parentExternalWorkItemId,
+            childExtId: item.externalWorkItemId,
           });
         }
       }
@@ -287,8 +287,11 @@ export async function syncMeegleWorkItemsToDb(
       for (const link of pendingParentLinks) {
         const parentRow = byExtId.get(link.parentExtId);
         const parentProjectId = parentRow?.project_id ? String(parentRow.project_id) : null;
+        if (!parentRow) {
+          deferRead(reqCounts, link.childExtId);
+          continue;
+        }
         const invalidOrCrossProject =
-          !parentRow ||
           parentRow.source_system === 'native' ||
           parentProjectId !== link.projectId;
         if (invalidOrCrossProject) {
@@ -359,7 +362,7 @@ export async function syncMeegleWorkItemsToDb(
           riskCounts.skipped += 1;
           continue;
         }
-        if (skipIncoming(existingMeegle, item, deferred)) {
+        if (skipIncoming(existingMeegle, item, deferred, riskCounts)) {
           riskCounts.skipped += 1;
           continue;
         }
@@ -463,9 +466,13 @@ export async function syncMeegleWorkItemsToDb(
           continue;
         }
         const existingMeegle = byExtId.get(item.externalWorkItemId);
-        if ((!existingMeegle && item.externalItemType === '12' &&
-             deferredParents.has(item.externalParentWorkItemId ?? '')) ||
-            (existingMeegle?.external_item_type && existingMeegle.external_item_type !== item.externalItemType)) {
+        if (!existingMeegle && item.externalItemType === '12' &&
+            deferredParents.has(item.externalParentWorkItemId ?? '')) {
+          deferRead(taskCounts, item.externalWorkItemId);
+          taskCounts.skipped += 1;
+          continue;
+        }
+        if (existingMeegle?.external_item_type && existingMeegle.external_item_type !== item.externalItemType) {
           taskCounts.skipped += 1;
           continue;
         }
@@ -694,7 +701,7 @@ export async function syncMeegleWorkItemsToDb(
           issueCounts.skipped += 1;
           continue;
         }
-        if (skipIncoming(existingMeegle, item, deferred)) {
+        if (skipIncoming(existingMeegle, item, deferred, issueCounts)) {
           issueCounts.skipped += 1;
           continue;
         }

@@ -1,3 +1,4 @@
+import { canEdit, fieldOptions } from './writeback';
 import { Textarea } from '@soundworkbench/workbench-kit/patterns';
 import { RdSelect } from '../ui/RdSelect';
 import { dismissOverlayFromButton } from '../ui/overlayStack';
@@ -7,6 +8,7 @@ import {
   IPD_ISSUE_ALLOWED_TRANSITIONS,
   IPD_ISSUE_SEVERITIES,
   IPD_ISSUE_PRIORITIES,
+  IPD_TASK_PRIORITIES,
   type IpdIssuePriority,
   IPD_ISSUE_SEVERITY_LABELS,
   IPD_ISSUE_SOURCE_LABELS,
@@ -50,7 +52,16 @@ const ISSUE_STATUS_TONE: Record<IpdIssueStatus, SemanticTone> = {
   closed: 'success',
 };
 
+export function issueChoices(source: IpdIssueSourceType, options?: Record<string, string[]>) {
+  const priorities = source === 'hardware_dvt' ? IPD_TASK_PRIORITIES : IPD_ISSUE_PRIORITIES;
+  return {
+    priorities: priorities.filter(value => !options?.priority || options.priority.includes(value)),
+    severities: IPD_ISSUE_SEVERITIES.filter(value => !options?.severity || options.severity.includes(value)),
+  };
+}
+
 export interface IssueCreateDrawerProps {
+  choices?: ReturnType<typeof issueChoices>;
   open: boolean;
   fixedProjectId?: string;
   availableProjects: IssueProjectOption[];
@@ -83,6 +94,7 @@ export function IssueCreateDrawer({
   projectId,
   title,
   sourceType,
+  choices = issueChoices(sourceType),
   priority, onPriorityChange,
   severity,
   productCode,
@@ -171,7 +183,7 @@ export function IssueCreateDrawer({
         <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
           优先级
           <RdSelect aria-label="问题优先级" value={priority}
-            options={IPD_ISSUE_PRIORITIES.map(value => ({ value, label: value }))}
+            options={choices.priorities.map(value => ({ value, label: value }))}
             onValueChange={v => onPriorityChange(v as IpdIssuePriority)} style={INPUT_STYLE} />
         </label>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
@@ -195,7 +207,7 @@ export function IssueCreateDrawer({
               value={severity}
               onValueChange={(nextValue) => onSeverityChange(nextValue as IpdIssueSeverity)}
               style={{ ...INPUT_STYLE, width: '100%' }}
-              options={IPD_ISSUE_SEVERITIES.map((sev) => ({ value: sev, label: IPD_ISSUE_SEVERITY_LABELS[sev] }))}
+              options={choices.severities.map((sev) => ({ value: sev, label: IPD_ISSUE_SEVERITY_LABELS[sev] }))}
             />
           </label>
         </div>
@@ -407,13 +419,13 @@ export function IssueDetailDrawer({
 
           <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
             问题标题
-            <input aria-label="详情标题" style={INPUT_STYLE} disabled={locked || complaint} value={title}
+            <input aria-label="详情标题" style={INPUT_STYLE} disabled={locked || complaint || !canEdit(issue, 'title')} value={title}
               maxLength={240} onChange={e => onTitleChange(e.target.value)} />
           </label>
           <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
             优先级
-            <RdSelect aria-label="问题优先级" value={priority} disabled={locked}
-              options={IPD_ISSUE_PRIORITIES.filter(value => allowP3 || value !== 'P3').map(value => ({ value, label: value }))}
+            <RdSelect aria-label="问题优先级" value={priority} disabled={locked || !canEdit(issue, 'priority')}
+              options={fieldOptions(issue, 'priority', allowP3 ? IPD_ISSUE_PRIORITIES : IPD_TASK_PRIORITIES, priority)}
               onValueChange={v => onPriorityChange(v as IpdIssuePriority)} style={INPUT_STYLE} />
           </label>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
@@ -421,11 +433,11 @@ export function IssueDetailDrawer({
               <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>严重等级</span>
               <RdSelect
                 aria-label="详情严重等级"
-                disabled={locked || complaint}
+                disabled={locked || complaint || !canEdit(issue, 'severity')}
                 value={severity}
                 onValueChange={(nextValue) => onSeverityChange(nextValue as IpdIssueSeverity)}
                 style={{ ...INPUT_STYLE, width: '100%' }}
-                options={IPD_ISSUE_SEVERITIES.map((sev) => ({ value: sev, label: IPD_ISSUE_SEVERITY_LABELS[sev] }))}
+                options={fieldOptions(issue, 'severity', IPD_ISSUE_SEVERITIES, severity, IPD_ISSUE_SEVERITY_LABELS)}
               />
             </label>
             <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
@@ -445,7 +457,7 @@ export function IssueDetailDrawer({
             <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>复现步骤</span>
             <Textarea
               aria-label="详情复现步骤"
-              disabled={locked || complaint}
+              disabled={locked || complaint || !canEdit(issue, 'repro_steps')}
               rows={3}
               value={reproSteps}
               onChange={(e) => onReproStepsChange(e.target.value)}

@@ -269,7 +269,7 @@ export async function updateIpdRisk(
     };
 
     trackItem('risk', toPlain(row), updates, actor);
-    await enqueueItem(db, transaction, actor, 'risk', toPlain(row), updates);
+    const hint = await enqueueItem(db, transaction, actor, 'risk', toPlain(row), updates);
     const updateRes = await model.update(updates, {
       where: { id, lock_version: data.lockVersion },
       ...txOpts,
@@ -285,9 +285,8 @@ export async function updateIpdRisk(
     }
 
     const refreshed = await model.findOne({ where: { id }, ...txOpts });
-    return refreshed
-      ? mapRiskRow(toPlain(refreshed))
-      : mapRiskRow({ ...toPlain(row), ...updates });
+    const result = mapRiskRow(refreshed ? toPlain(refreshed) : { ...toPlain(row), ...updates });
+    return { ...result, ...hint };
   });
 }
 

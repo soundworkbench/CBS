@@ -1,5 +1,5 @@
 import type { Database } from '@nocobase/database';
-import type { MeegleTimesheetSyncItem } from '../../shared/ipd-ops/wave2a';
+import type { MeegleStreamSyncCounts, MeegleTimesheetSyncItem } from '../../shared/ipd-ops/wave2a';
 import { parseLocalEditedFields } from '../../shared/local-edit-fields';
 import { roundHours, toPlain } from '../ipd-ops/errors';
 import type { Row } from './contract';
@@ -23,16 +23,24 @@ export async function lockIncoming(db: Database, transaction: unknown,
   return deferred;
 }
 
-export function skipIncoming(existing: Row | undefined, item: Row, deferred: Set<string>) {
+export function deferRead(counts: MeegleStreamSyncCounts, id: string) {
+  const ids = counts.deferredExternalWorkItemIds ??= [];
+  if (!ids.includes(id)) ids.push(id);
+}
+
+export function skipIncoming(existing: Row | undefined, item: Row, deferred: Set<string>, counts: MeegleStreamSyncCounts) {
   const kind = itemForCode(item.externalItemType);
   if (!kind) return true;
   const spec = workItems[kind];
   if ('source' in spec && item.sourceType && item.sourceType !== spec.source) return true;
-  if (!existing) return deferred.has(kind + ':' + item.projectId);
-  return existing.source_system !== 'meegle' ||
-    (existing.external_item_type && existing.external_item_type !== spec.code) ||
-    (existing.project_id && item.projectId !== undefined && existing.project_id !== item.projectId &&
-      parseLocalEditedFields(existing.local_edited_fields).size > 0);
+  if (existing && (existing.source_system !== 'meegle' ||
+      (existing.external_item_type && existing.external_item_type !== spec.code))) return true;
+  const wait = existing
+    ? existing.project_id && item.projectId !== undefined && existing.project_id !== item.projectId &&
+      parseLocalEditedFields(existing.local_edited_fields).size > 0
+    : deferred.has(kind + ':' + item.projectId);
+  if (wait) deferRead(counts, item.externalWorkItemId);
+  return !!wait;
 }
 
 // Defaults are useful on import but cannot acknowledge a field omitted by the upstream reader.
@@ -59,23 +67,27 @@ export function mergeIncoming(existing: Row, values: Row, wire: Row) {
     delete values.root_cause;
   }
   for (const [key, input] of Object.entries({
-    status: 'status', severity: 'severity', target_version: 'targetVersion',
+    req_layer: 'reqLayer', source: 'source', status: 'status', severity: 'severity', target_version: 'targetVersion',
     owner_name: 'ownerName', due_date: 'dueDate', product_code: 'productCode', description: 'description',
   })) {
     if (!Object.hasOwn(wire, input) || wire[input] === undefined) delete values[key];
   }
-  if (kind !== 'timesheet' && !Object.hasOwn(wire, 'projectId')) delete values.project_id;
+  if (kind !== 'timesheet' && wire.projectId === undefined) delete values.project_id;
   Object.assign(values, consumeEcho(existing, observed));
 }
 
 // An inbound sheet can only update an ID already bound to a local submitter. The wire never sets ownership.
 export async function syncTimesheets(db: Database, transaction: unknown, items: MeegleTimesheetSyncItem[], syncedAt: Date) {
-  const counts = { inserted: 0, updated: 0, skipped: 0 };
+  const counts: MeegleStreamSyncCounts = { inserted: 0, updated: 0, skipped: 0 };
   const model = db.getCollection('rd_ipd_timesheets')!.model;
   for (const item of items) {
     const where = { source_system: 'meegle', external_item_type: '05', external_work_item_id: item.externalWorkItemId };
     const initial = toPlain(await model.findOne({ where, transaction }));
-    if (!initial.submitted_by_user_id) { counts.skipped++; continue; }
+    if (!initial.submitted_by_user_id) {
+      deferRead(counts, item.externalWorkItemId);
+      counts.skipped++;
+      continue;
+    }
     const targetDate = parseLocalEditedFields(initial.local_edited_fields).has('entry_date')
       ? initial.entry_date : item.entryDate ?? initial.entry_date;
     if (db.sequelize?.getDialect?.() === 'postgres') {

@@ -1,4 +1,4 @@
-import { enqueueItem, trackItem, markWritable } from '../meegle-writeback/item-edits';
+import { issueCreateOptions, enqueueItem, trackItem, markWritable } from '../meegle-writeback/item-edits';
 import type { Database } from '@nocobase/database';
 import {
   IPD_ISSUE_ALLOWED_TRANSITIONS,
@@ -213,7 +213,9 @@ export async function listIpdIssues(
     (i) => i.status !== 'closed' && (i.severity === 'S0' || i.severity === 'S1'),
   ).length;
 
+  const createOptions = await issueCreateOptions(db, projectId);
   return {
+    ...(createOptions && { createOptions }),
     total: items.length,
     openCount,
     criticalOpenCount,
@@ -383,7 +385,7 @@ export async function updateIpdIssue(
     };
 
     trackItem('issue', toPlain(row), updates, actor);
-    await enqueueItem(db, transaction, actor, 'issue', toPlain(row), updates);
+    const hint = await enqueueItem(db, transaction, actor, 'issue', toPlain(row), updates);
     const updateRes = await model.update(updates, {
       where: { id, lock_version: data.lockVersion }, ...txOpts,
     });
@@ -408,8 +410,7 @@ export async function updateIpdIssue(
 
     const refreshed = await model.findOne({ where: { id }, ...txOpts });
     const result = mapIssueRow(refreshed ? toPlain(refreshed) : { ...toPlain(row), ...updates });
-    if (existing.sourceSystem === 'meegle') result.writebackEnabled = true;
-    return result;
+    return { ...result, ...hint };
   });
 }
 

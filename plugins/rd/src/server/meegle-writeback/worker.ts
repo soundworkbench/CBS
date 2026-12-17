@@ -1,4 +1,4 @@
-import { mergeLocalEditedFields } from '../../shared/local-edit-fields';
+import { mergeLocalEditedFields, parseLocalEditedFields } from '../../shared/local-edit-fields';
 import { isWorkItem, itemKinds, workItems } from './work-items';
 import type { WritebackRoute } from './contract';
 import type { Database } from '@nocobase/database';
@@ -43,8 +43,13 @@ export async function toggleWriteback(db: Database, input: unknown, actor: strin
       RETURNING enabled,version`, enabled, identifier.parse(actor), reason, version);
     if (!state) throw new WritebackConflict();
     if (!enabled) {
-      await query(`UPDATE ${table} SET status='cancelled',updated_at=now()
-        WHERE status IN ('pending','failed','claimed')`);
+      const cancelled = await query(`UPDATE ${table} SET status='cancelled',updated_at=now(),
+        claim_token=CASE WHEN entity_type NOT IN ('project','task','subtask') AND
+          (status<>'claimed' OR permitted_at IS NULL) THEN NULL ELSE claim_token END
+        WHERE status IN ('pending','failed','claimed') RETURNING *`);
+      for (const job of cancelled) {
+        if (isWorkItem(job.entity_type) && !job.claim_token) await releaseFailedFields(query, job);
+      }
     }
     return { ...state, effective: !!enabledRoute() && enabled };
   });
@@ -75,6 +80,39 @@ async function audit(query: Query, row: Row, status: string, duration: number) {
     status, duration);
 }
 
+// Reconcile only the failed snapshot. A newer edit can return to the same value.
+async function releaseFailedFields(query: Query, job: Row) {
+  if (job.operation !== 'update') return;
+  const kind = job.entity_type;
+  const item = isWorkItem(kind) ? workItems[kind] : undefined;
+  const project = kind === 'project';
+  const target = project ? 'rd_projects' : item?.table ?? 'rd_ipd_tasks';
+  const key = project ? 'work_item_id' : 'id';
+  const [row] = await query(`SELECT * FROM ${target} WHERE ${key}=$1 FOR UPDATE`, job.local_id);
+  if (!row || (project ? row.source !== 'meegle' || row.data_source !== 'live' :
+    row.source_system !== 'meegle' || row.external_work_item_id !== job.external_id ||
+    row.external_item_type !== (item?.code ?? (kind === 'task' ? '04' : '12')) ||
+    (item && 'source' in item && row.source_type !== item.source))) return;
+  const dirty = parseLocalEditedFields(row.local_edited_fields);
+  const newer = await query(`SELECT changed_fields_json FROM ${table}
+    WHERE entity_type=$1 AND local_id=$2 AND id>$3 AND status IN ('pending','failed','claimed','succeeded')`,
+    kind, job.local_id, job.id);
+  const protectedKeys = new Set(newer.flatMap(event => event.changed_fields_json));
+  const pending = { ...row.last_pushed_fields_json };
+  let changed = false;
+  for (const column of job.changed_fields_json) {
+    const value = column === 'hours' ? Number(row[column]) : row[column];
+    if (protectedKeys.has(column) || value !== job.after_json[column] || !dirty.delete(column)) continue;
+    delete pending[column];
+    changed = true;
+  }
+  if (changed) {
+    await query(`UPDATE ${target} SET local_edited_fields=$2::jsonb, last_pushed_fields_json=$3::jsonb,
+      last_echo_fingerprint=$4 WHERE ${key}=$1`, job.local_id, JSON.stringify([...dirty].sort()),
+      JSON.stringify(pending), Object.keys(pending).length ? fingerprint(pending) : null);
+  }
+}
+
 async function fail(query: Query, row: Row, error: string, duration: number) {
   const count = row.retry_count + 1;
   const terminal = count >= 5 || error === 'UNKNOWN_RESULT' ||
@@ -83,6 +121,7 @@ async function fail(query: Query, row: Row, error: string, duration: number) {
   await query(`UPDATE ${table} SET retry_count=$2,status=$3,last_error=$4,
     next_retry_at=now()+($5::integer * interval '1 second'),updated_at=now()
     WHERE id=$1`, row.id, count, status, error, 2 ** (count - 1));
+  if (terminal) await releaseFailedFields(query, row);
   await audit(query, row, error, duration);
   return { status, retryCount: count };
 }
@@ -150,6 +189,7 @@ export async function claimWriteback(db: Database, input: unknown) {
         if (!extended || !(error instanceof Error) || error.message !== 'INVALID_WRITEBACK_ENVELOPE') throw error;
         await query(`UPDATE ${table} SET status='dead_letter',last_error='INVALID_ENVELOPE',updated_at=now()
           WHERE id=$1`, job.id);
+        await releaseFailedFields(query, job);
         continue;
       }
       result.push({
@@ -205,8 +245,10 @@ export async function ackWriteback(db: Database, input: unknown) {
       request.id, request.claimToken);
     if (!job) throw new WritebackConflict();
     if (job.status !== 'claimed' && job.status !== 'cancelled') return { status: job.status };
+    if (request.success && isWorkItem(job.entity_type) && !job.permitted_at) throw new WritebackConflict();
     validateEnvelope(job);
     if (job.status === 'cancelled' && !request.success) {
+      await releaseFailedFields(query, job);
       await audit(query, job, 'CANCELLED', request.durationMs);
       await query(`UPDATE ${table} SET claim_token=NULL WHERE id=$1`, job.id);
       return { status: job.status };

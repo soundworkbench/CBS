@@ -513,7 +513,7 @@ export async function updateIpdTimesheet(
       };
 
       trackItem('timesheet', toPlain(row), updates, actor);
-      await enqueueItem(db, transaction, actor, 'timesheet', toPlain(row), updates);
+      const hint = await enqueueItem(db, transaction, actor, 'timesheet', toPlain(row), updates);
       const updateRes = await model.update(updates, {
         where: { id, lock_version: expectedLock },
         ...txOpts,
@@ -529,9 +529,8 @@ export async function updateIpdTimesheet(
       }
 
       const refreshed = await model.findOne({ where: { id }, ...txOpts });
-      return refreshed
-        ? mapTimesheetRow(toPlain(refreshed))
-        : mapTimesheetRow({ ...toPlain(row), ...updates });
+      const result = mapTimesheetRow(refreshed ? toPlain(refreshed) : { ...toPlain(row), ...updates });
+      return { ...result, ...hint };
     },
   );
 }
