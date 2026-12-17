@@ -186,8 +186,11 @@ export function CreateProjectWizard({
         if (Array.isArray(res?.templates) && res.templates.length > 0) {
           setLoadedTemplates(res.templates);
           setTemplateKey((prevKey) => {
+            const preferred = res.defaultTemplateKey
+              ? res.templates.find((t) => t.templateKey === res.defaultTemplateKey)
+              : undefined;
             const matched = res.templates.find((t) => t.templateKey === prevKey);
-            const chosen = matched ?? res.templates[0];
+            const chosen = matched ?? preferred ?? res.templates[0];
             setEnabledNodeKeys(computeRecommendedNodeKeys(chosen, gradeRef.current));
             setMilestones(buildDefaultMilestones(chosen.category));
             return chosen.templateKey;
@@ -438,9 +441,10 @@ export function CreateProjectWizard({
                       <button key={tpl.templateKey} type="button" data-testid={`wizard-template-${tpl.templateKey}`} aria-pressed={selected} onClick={() => handleSelectTemplate(tpl.templateKey)} style={selectableCardStyle(selected)}>
                         <div style={{ fontSize: '13px', fontWeight: 600, color: selected ? IPD_TOKENS.brand : IPD_TOKENS.textPrimary, marginBottom: '2px' }}>
                           {tpl.name}
+                          {tpl.templateKey === 'ipd_product_dev_flow_20260923' ? '（6阶段·148节点）' : ''}
                         </div>
                         <div style={{ fontSize: '11.5px', color: IPD_TOKENS.textMuted }}>
-                          {tpl.description ?? `${tpl.category} · ${tpl.nodes.length} 管控节点`}
+                          {tpl.description ?? `${tpl.phases?.length ?? 6} 阶段 · ${tpl.nodes.length} 管控节点`}
                         </div>
                       </button>
                     );

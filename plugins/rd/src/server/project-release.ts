@@ -69,7 +69,7 @@ export async function projectSchedules(db: Database, projects: Row[], nodes?: un
     nodes ?? db.getCollection('rd_workflow_nodes')!.model.findAll({
       where: { project_work_item_id: ids }, order: [['id', 'ASC']], raw: true,
       attributes: ['project_work_item_id', 'name', 'stage_label', 'stage_key', 'code', 'node_type',
-        'lane_key', 'planned_end', 'is_tailored_out', 'raw_json'],
+        'lane_key', 'planned_end', 'is_tailored_out', 'archived', 'raw_json'],
     }),
     db.getCollection('rd_ipd_tasks')?.model.findAll({
       where: { project_id: ids, source_system: 'meegle' }, order: [['id', 'ASC']], raw: true,
@@ -84,7 +84,7 @@ export async function projectSchedules(db: Database, projects: Row[], nodes?: un
   }
   for (const node of workflow) {
     const row = toPlainRow(node);
-    if (row.is_tailored_out) continue;
+    if (row.is_tailored_out || row.archived === true) continue;
     const raw = parseJsonObject<Row>(row.raw_json);
     const rank = reviewRank(String(row.name || raw?.n || '').trim(),
       String(row.stage_label || row.stage_key || raw?.st || '').trim(), String(row.code || raw?.t || ''),
