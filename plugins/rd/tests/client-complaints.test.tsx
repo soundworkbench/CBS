@@ -65,6 +65,7 @@ it('shows a masked card in dry run and saves a versioned reminder rule', async (
   render(<UnifiedIssuesView complaintAdmin initialSubTab="customer_complaint" initialData={initial} />);
   fireEvent.click(screen.getByText('每日提醒规则'));
   expect(await screen.findByText(/样＊＊＊/)).toBeTruthy();
+  expect(screen.getByRole('combobox', { name: '每日提醒时间' }).textContent).toContain('09:30');
   expect(api).toHaveBeenCalledWith('complaintScan', { dryRun: true });
   expect(screen.getByText('查看投诉详情')).toBeTruthy();
   fireEvent.click(screen.getByLabelText('启用每日提醒'));

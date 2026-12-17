@@ -232,7 +232,8 @@ export class Complaints {
     const preview = dryRun || config.dryRun || !config.enabled;
     const day = new Date(now.getTime() + 8 * 3600000).toISOString();
     if (!preview) {
-      if (Number(day.slice(11, 13)) < config.hour) return { dryRun: false, cards: [] };
+      const reminderTime = String(config.hour).padStart(2, '0') + ':30';
+      if (day.slice(11, 16) < reminderTime) return { dryRun: false, cards: [] };
       const due = await this.sql(`UPDATE rd_complaint_policy SET last_day=$1::date WHERE id=1
         AND (last_day IS NULL OR last_day<$1::date) RETURNING id`, [day.slice(0, 10)]);
       if (!due.length) return { dryRun: false, cards: [] };

@@ -149,6 +149,10 @@ it('persists 8D, isolates editors, merges per field, leases changes and scans on
     const scan = () => run(admin, c => c.scan({ dryRun: false }, new Date('2026-01-01T02:00:00Z')));
     expect((await scan()).cards).toHaveLength(1);
     expect((await scan()).cards).toHaveLength(0);
+    const nextDay = (time: string) => run(admin, c => c.scan({ dryRun: false }, new Date('2026-01-02T' + time + '+08:00')));
+    expect((await nextDay('09:29:59')).cards).toHaveLength(0);
+    expect((await nextDay('09:30:00')).cards).toHaveLength(1);
+    expect((await nextDay('09:30:01')).cards).toHaveLength(0);
     await run(admin, c => c.save({ ...remote, revision: 4, fields: { ...remote.fields, status: 'closed' } }, true));
     expect((await run(admin, c => c.scan({}))).cards).toHaveLength(0);
 

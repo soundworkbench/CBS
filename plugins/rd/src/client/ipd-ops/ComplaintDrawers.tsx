@@ -246,7 +246,7 @@ export function ComplaintRuleDrawer({ onClose }: { onClose: () => void }) {
         })}
         <label style={fieldStyle}>每日提醒时间（北京时间）
           <RdSelect aria-label="每日提醒时间" value={rule.hour}
-            options={Array.from({ length: 24 }, (_, value) => ({ value, label: String(value).padStart(2, '0') + ':00' }))}
+            options={Array.from({ length: 24 }, (_, value) => ({ value, label: String(value).padStart(2, '0') + ':30' }))}
             onValueChange={v => setRule({ ...rule, hour: Number(v) })} />
         </label>
         <small>由宿主机定时扫描与发送。写回还需启用宿主环境开关。</small>
