@@ -160,7 +160,19 @@ export class Complaints {
       const pending = await this.pendingCreate(remote);
       prev = await this.find({ external_table_key: remote.tableKey, external_record_id: remote.recordId });
       if (!prev && pending) return { deferred: true };
-      if (prev && Number(prev.external_revision) >= remote.revision) return { id: Number(prev.id), stale: true };
+      if (prev && Number(prev.external_revision) >= remote.revision) {
+        const existingFollowUps = Array.isArray(prev.follow_up_names) ? prev.follow_up_names : [];
+        if (Number(prev.external_revision) === remote.revision && existingFollowUps.length === 0 && remote.followUpNames.length > 0) {
+          if (prev.source_system === 'meegle') fail('飞书项目记录只读', 409);
+          const saved = await this.update(prev, { follow_up_names: remote.followUpNames });
+          const issueId = Number(saved.id);
+          await this.audit('inbound_backfill_follow_up_names', issueId, {
+            changed: ['followUpNames'], version: saved.lock_version, revision: remote.revision,
+          });
+          return { id: issueId, stale: false };
+        }
+        return { id: Number(prev.id), stale: true };
+      }
       if (prev && (await this.sql('SELECT issue_id FROM rd_complaint_claims WHERE issue_id=$1 AND expires_at>now()', [prev.id])).length) {
         fail('该记录存在未确认的写回，请先完成确认', 409);
       }

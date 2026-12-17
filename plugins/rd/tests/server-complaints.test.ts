@@ -362,3 +362,76 @@ it('keeps ordered internal follow-ups separate from workbench permissions, masks
     expect((await get()).issue.followUpNames).toEqual([]);
   });
 });
+
+it('idempotently backfills empty follow_up_names on same-revision inbound without overwriting local 8D fields', async () => {
+  await withComplaints(async (pg, run) => {
+    const remote = { ...input, ...ref, revision: 1 };
+    expect(await run(admin, c => c.save(remote, true))).toEqual({ id: 1, stale: false });
+    // Simulate legacy pre-upgrade row with NULL follow_up_names and local 8D edits.
+    await pg.query('UPDATE rd_ipd_issues SET follow_up_names=NULL WHERE id=1');
+    const localEdit = {
+      ...input, id: 1, lockVersion: 1,
+      fields: {
+        ...fields,
+        status: 'fixing',
+        containment: '本地遏制措施',
+        rootCause: '本地根因分析',
+        correctiveAction: '本地纠正对策',
+        closure: '本地结案备注',
+      },
+      customFields: { arrayModel: '本地阵列型号' },
+    };
+    await run(member, c => c.save(localEdit));
+
+    // Same revision without followUpNames (omitted / null / empty array) stays stale and does not mutate.
+    const lockBefore = (await run(member, c => c.get({ id: 1 }))).issue.lockVersion;
+    expect(await run(admin, c => c.save(remote, true))).toEqual({ id: 1, stale: true });
+    expect(await run(admin, c => c.save({ ...remote, followUpNames: null }, true))).toEqual({ id: 1, stale: true });
+    expect(await run(admin, c => c.save({ ...remote, followUpNames: [] }, true))).toEqual({ id: 1, stale: true });
+    expect((await run(member, c => c.get({ id: 1 }))).issue.lockVersion).toBe(lockBefore);
+
+    // Same revision with valid non-empty followUpNames backfills only follow_up_names and preserves all 8D fields.
+    const backfillPayload = {
+      ...remote,
+      fields: {
+        ...fields,
+        status: 'open',
+        title: '外部试图覆盖标题',
+        containment: '外部遏制',
+        rootCause: '外部根因',
+        correctiveAction: '外部对策',
+        closure: '外部备注',
+      },
+      customFields: { arrayModel: '外部阵列' },
+      followUpNames: [' 示例甲 ', '示例乙'],
+    };
+    expect(await run(admin, c => c.save(backfillPayload, true))).toEqual({ id: 1, stale: false });
+    const afterBackfill = await run(member, c => c.get({ id: 1 }));
+    expect(afterBackfill.issue).toMatchObject({ ownerName: '示例甲', followUpNames: ['示例甲', '示例乙'] });
+    expect(afterBackfill.fields).toMatchObject({
+      title: fields.title,
+      status: 'fixing',
+      containment: '本地遏制措施',
+      rootCause: '本地根因分析',
+      correctiveAction: '本地纠正对策',
+      closure: '本地结案备注',
+    });
+    expect(afterBackfill.customFields).toEqual({ arrayModel: '本地阵列型号' });
+
+    // Replaying same revision once follow_up_names is non-empty returns stale and stays strictly idempotent.
+    const lockAfter = afterBackfill.issue.lockVersion;
+    expect(await run(admin, c => c.save({ ...backfillPayload, followUpNames: ['示例丙'] }, true)))
+      .toEqual({ id: 1, stale: true });
+    const afterReplay = await run(member, c => c.get({ id: 1 }));
+    expect(afterReplay.issue.followUpNames).toEqual(['示例甲', '示例乙']);
+    expect(afterReplay.issue.lockVersion).toBe(lockAfter);
+
+    // Also verify backfill works when existing follow_up_names is an empty JSON array [].
+    const remote2 = { ...input, tableKey: 'demo', recordId: 'case2', revision: 3 };
+    expect(await run(admin, c => c.save({ ...remote2, followUpNames: [] }, true))).toEqual({ id: 2, stale: false });
+    expect(await run(admin, c => c.save({ ...remote2, followUpNames: ['示例丁'] }, true))).toEqual({ id: 2, stale: false });
+    expect((await run(member, c => c.get({ id: 2 }))).issue.followUpNames).toEqual(['示例丁']);
+    expect(await run(admin, c => c.save({ ...remote2, followUpNames: ['示例戊'] }, true))).toEqual({ id: 2, stale: true });
+    expect((await run(member, c => c.get({ id: 2 }))).issue.followUpNames).toEqual(['示例丁']);
+  });
+});
