@@ -1,3 +1,4 @@
+import { weeklyFromRow } from './weekly';
 import type { Database } from '@nocobase/database';
 import { projectSchedules, type ReleaseSchedule } from './project-release';
 import type { RdProject, RdSnapshotResponse, RoadmapItem, WorkflowData, WorkflowNode } from '../shared/types';
@@ -170,6 +171,7 @@ function projectRowToRecord(
           ? Math.round((ws.done / ws.total) * 100)
           : 0;
     project = {
+      weekly: weeklyFromRow(rawRow),
       id: workItemId,
       n: String(rawRow.name ?? base?.n ?? workItemId),
       tpl: String(rawRow.template_name ?? base?.tpl ?? '产品开发流程'),

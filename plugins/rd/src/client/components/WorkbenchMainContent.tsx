@@ -191,6 +191,7 @@ export interface WorkbenchMainContentProps {
   onChangeOvTpl: (tpl: 'PDP' | 'ALL') => void;
   onChangeOvShowTest: (show: boolean) => void;
   onClickProjectRow: OpenProject;
+  onWeeklySaved?: () => void;
   onOpenCreateProject?: () => void;
   // IPD Ops
   canWrite?: boolean;
@@ -419,6 +420,7 @@ function renderPanel(props: WorkbenchMainContentProps) {
     if (!snapshot) return loading;
     return (
       <ProjectsView
+        canWrite={props.canWrite} onWeeklySaved={props.onWeeklySaved}
         today={snapshot.today}
         workflows={snapshot.workflows}
         roadmap={snapshot.roadmap}

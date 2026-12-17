@@ -1,4 +1,5 @@
 import { configuredItem, isWorkItem, itemColumns, itemKinds, workItems, type WorkItem } from './work-items';
+import { weeklyFields, weeklyTextLimit } from '../../shared/weekly';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { MEEGLE_TASK_PRIORITIES } from '../../shared/ipd-ops/wave2a';
@@ -9,7 +10,7 @@ export const MEEGLE_WRITEBACK_CONTRACT_VERSION = "2026-12-path-a-v2";
 
 // Only these validated keys may be used as PostgreSQL trigger arguments.
 const routeKey = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/);
-const fieldKey = routeKey.refine(key => !['__proto__', 'constructor', 'prototype', 'name'].includes(key));
+const fieldKey = routeKey.refine(key => !['__proto__', 'constructor', 'prototype', 'name', 'field_a2baac'].includes(key));
 const mapping = z.object({
   priority: fieldKey,
   date: fieldKey,
@@ -77,13 +78,20 @@ export function writebackRoute(): WritebackRoute | undefined {
   return route.data;
 }
 
-export type Fields = Record<string, string | number | null>;
+export type Fields = Record<string, string | number | boolean | null>;
 export type Row = Record<string, any>;
 export type Editor = { userId?: string | null; sourceChannel?: 'workbench' | 'mcp' };
 export const identifier = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/)
   .refine(value => !scanZeroPiiStrict(value).length);
 const date = z.string().date().nullable();
+const text = z.string().max(weeklyTextLimit).nullable();
+const projectWeekly = {
+  weekly_completed: text, weekly_next_plan: text, weekly_risks: text,
+  weekly_required: z.boolean().nullable(),
+};
+const beforeProject = z.object({ name: z.string().max(240).nullable(), ...projectWeekly }).strict().partial();
 const project = z.object({
+  ...projectWeekly,
   name: z.string().min(2).max(160),
 }).strict().partial();
 const title = z.string().min(1).max(240);
@@ -108,7 +116,14 @@ export const localFields = {
 
 // Only project the local snapshots at dispatch. Echoes and audit use the original column values.
 function remoteFields(route: WritebackRoute, entity: Entity, values: Fields) {
-  if (entity === 'project') return values;
+  if (entity === 'project') {
+    const fields: Record<string, unknown> = {};
+    if (Object.hasOwn(values, 'name')) fields.name = values.name;
+    for (const { column, remote } of weeklyFields) {
+      if (Object.hasOwn(values, column)) fields[remote] = values[column];
+    }
+    return fields;
+  }
   if (isWorkItem(entity)) {
     return Object.fromEntries(Object.entries(values).map(([column, value]) => [route.items[entity].fields[column], value]));
   }
@@ -117,7 +132,7 @@ function remoteFields(route: WritebackRoute, entity: Entity, values: Fields) {
   if ('title' in values) fields.name = values.title;
   if ('priority' in values) {
     const value = values.priority;
-    fields[priority] = value && Object.hasOwn(options, value) ? options[value] : value;
+    fields[priority] = typeof value === 'string' && Object.hasOwn(options, value) ? options[value] : value;
   }
   if ('planned_end' in values) {
     fields[date] = entity === 'task'
@@ -155,6 +170,8 @@ export function validateEnvelope(row: Row, route = writebackRoute()): void {
     : operation === 'create' && item && route?.items[entity]?.create &&
       !row.parent_external_id && item.schema.safeParse(after).success;
   const schema = item ? item.schema.partial() : schemas[entity as keyof typeof schemas];
+  const beforeSchema = entity === 'project' ? beforeProject
+    : item ? schema : z.record(z.string().max(240).nullable());
   const allowed = localFields[entity as Entity];
   if (!route || row.space_key !== route.space || !Object.hasOwn(route.types, entity) || !route.types[entity as Entity] ||
       row.meegle_type_key !== route.types[entity as Entity] ||
@@ -172,7 +189,7 @@ export function validateEnvelope(row: Row, route = writebackRoute()): void {
       (item && keys.some(k => !Object.hasOwn(route.items[entity].fields, k) ||
         (typeof after[k] === 'string' && !after[k].trim()) ||
         (route.items[entity].options[k] && !route.items[entity].options[k].includes(after[k])))) ||
-      !(item ? item.schema.partial() : z.record(z.string().max(240).nullable())).safeParse(row.before_json).success ||
+      !beforeSchema.safeParse(row.before_json).success ||
       (item && (create ? Object.keys(row.before_json).length !== 0 : Object.keys(row.before_json).length !== keys.length)) ||
       Object.keys(row.before_json).some(k => !keys.includes(k)) ||
       scanZeroPiiStrict([after, row.before_json]).length ||

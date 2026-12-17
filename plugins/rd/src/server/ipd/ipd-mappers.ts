@@ -1,3 +1,4 @@
+import { weeklyFromRow } from '../weekly';
 import {
   RD_PROJECT_CATEGORY_OPTIONS,
   type IpdAutoCheckRule,
@@ -62,6 +63,7 @@ export function mapProjectRow(row: Record<string, unknown>): IpdProjectRecord {
   const raw = parseJsonObject<{ project?: { category?: unknown; fin?: unknown } }>(row.raw_json);
   return {
     id: row.id as number | string | undefined,
+    weekly: weeklyFromRow(row),
     workItemId: String(row.work_item_id ?? ''),
     name: String(row.name ?? ''),
     lineName: String(row.line_name ?? ''),

@@ -125,6 +125,7 @@ export interface IpdTemplate {
 }
 
 export interface IpdProjectRecord {
+  weekly?: Partial<import('../../shared/weekly').Weekly>;
   id?: number | string;
   workItemId: string;
   name: string;
@@ -150,6 +151,7 @@ export interface IpdProjectRecord {
 }
 
 export interface UpdateIpdProjectInput {
+  weekly?: Partial<import('../../shared/weekly').Weekly>;
   projectId: string;
   expectedLockVersion: number;
   name?: string;

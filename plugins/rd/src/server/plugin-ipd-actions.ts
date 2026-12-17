@@ -1,3 +1,4 @@
+import { weeklyBoardSnapshots, weeklyHistory } from './weekly';
 import { projectSchedules } from './project-release';
 import { randomUUID } from 'node:crypto';
 import type { Database } from '@nocobase/database';
@@ -73,6 +74,7 @@ export const IPD_LOGGED_IN_ACTION_NAMES = [
   'ipdProjectUpdate',
   'ipdProjectSchedule',
   'ipdProjectDetail',
+  'ipdWeeklyHistory',
   'ipdNodeUpdate',
   'ipdDeliverableBind',
   'ipdPreReviewToggle',
@@ -528,6 +530,34 @@ export function createIpdEngineActions(
           }, { transaction });
         });
         sendJson(ctx, { ok: true });
+      } catch (err) {
+        handleActionError(ctx, err);
+      }
+      await next();
+    },
+
+    ipdWeeklyHistory: async (ctx, next) => {
+      try {
+        if (ctx.request.method !== 'GET') throw new IpdServiceError('METHOD_NOT_ALLOWED', 405, '请使用 GET');
+        const projectId = z.string().trim().min(1).max(120);
+        const weekStart = getQueryString(ctx, 'weekStart');
+        if (weekStart !== undefined) {
+          const monday = z.string().date().refine(date => new Date(date).getUTCDay() === 1).safeParse(weekStart);
+          const raw = getQueryString(ctx, 'projectIds');
+          let ids: unknown;
+          try {
+            if (raw && raw.length <= 5000) ids = JSON.parse(raw);
+          } catch {
+            throw new IpdServiceError('INVALID_INPUT', 400, '项目列表格式错误');
+          }
+          const parsed = z.array(projectId).min(1).max(40).safeParse(ids);
+          if (!monday.success || !parsed.success) throw new IpdServiceError('INVALID_INPUT', 400, '请指定周一和项目列表');
+          sendJson(ctx, { items: await weeklyBoardSnapshots(db, monday.data, parsed.data) });
+        } else {
+          const id = projectId.safeParse(getQueryString(ctx, 'projectId'));
+          if (!id.success) throw new IpdServiceError('INVALID_INPUT', 400, '请指定项目');
+          sendJson(ctx, { items: await weeklyHistory(db, id.data) });
+        }
       } catch (err) {
         handleActionError(ctx, err);
       }
