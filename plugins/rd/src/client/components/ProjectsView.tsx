@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Button, Switch, Tabs, TabsContent, TabsList, TabsTrigger, WorkbenchDataTableToolbar, WorkbenchFacetedFilter,
+  Button, StatusPill, Switch, Tabs, TabsContent, TabsList, TabsTrigger, WorkbenchDataTableToolbar, WorkbenchFacetedFilter,
 } from '@soundworkbench/workbench-kit/patterns';
 import type { RdProject, RoadmapItem, WorkflowData } from '../../shared/types';
 import { useListPage, type ListPage } from '../ui/useListPage';
@@ -192,7 +192,7 @@ export function ProjectsView({
                 {cards.map(({project:p, owner, delay, end}) => <Button variant="outline" key={p.id}
                   className="rm-card bg-card" onClick={() => open(p)}>
                   <strong>{p.n}</strong><span>{p.ln} · {p.rt}%</span><span>负责人 {owner}</span>
-                  <span>{end || '待排期'}</span>{delay > 0 && <span className="rd-ai-alert">延期 {delay} 天</span>}
+                  <span>{end || '待排期'}</span>{delay > 0 && <StatusPill tone="danger">延期 {delay} 天</StatusPill>}
                 </Button>)}
               </section>;
             })}

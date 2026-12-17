@@ -293,7 +293,7 @@ describe('Path A server outbox', () => {
     await expect(edit('Second', 2)).rejects.toThrow('INVALID_WRITEBACK_ENVELOPE');
   });
 
-  it('publishes only the project name and consumes upstream workflow fields when active', async () => {
+  it('publishes only the project name and protects the local release date while consuming upstream workflow fields', async () => {
     await enable();
     await updateIpdProject(db, { projectId: 'P1', expectedLockVersion: 1, name: 'Local', stage: 'B',
       status: 'done', plannedReleaseDate: '2027-03-03', pvtDate: '2027-02-02', lpdtRoleCode: 'local' }, actor);
@@ -306,8 +306,8 @@ describe('Path A server outbox', () => {
     await syncMeegleToDb(db, { ...incoming, projects: [{ ...incoming.projects[0],
       role_owners: [{ role_id: 'role_ce644c', owners: ['远端经理'] }] }] });
     expect((await rows('SELECT * FROM rd_projects'))[0]).toMatchObject({
-      name: 'Local', stage: 'A', status: 'open', planned_release_date: null,
-      lpdt_role_code: 'local', local_edited_fields: expect.arrayContaining(['lpdt_role_code']),
+      name: 'Local', stage: 'A', status: 'open', planned_release_date: '2027-03-03',
+      lpdt_role_code: 'local', local_edited_fields: expect.arrayContaining(['lpdt_role_code', 'planned_release_date']),
     });
     expect(await jobs()).toHaveLength(1);
   });

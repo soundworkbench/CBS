@@ -27,7 +27,6 @@ export function projectObservation(project?: Row | null, roadmap?: Row | null): 
   return {
     name: source.n, stage: source.st,
     ...(project && { status: project.fin === 1 ? 'done' : 'open' }),
-    planned_release_date: source.rel,
     ...(roadmap && { pvt_date: roadmap.pvt }),
   };
 }

@@ -1,3 +1,4 @@
+import { projectSchedules, type ReleaseSchedule } from './project-release';
 import { activeRoute } from './meegle-writeback/enqueue';
 import { consumeEcho, projectObservation } from './meegle-writeback/echo';
 import type { SunsetState } from '../shared/wave4-readiness/sunset';
@@ -334,6 +335,7 @@ function nodeRowToWorkflowNode(rawRow: Record<string, any>): WorkflowNode {
 function projectRowToRecord(
   rawRow: Record<string, any>,
   nodes: WorkflowNode[],
+  release: ReleaseSchedule,
 ): { project: RdProject | null; roadmap: RoadmapItem | null; workflow: WorkflowData | null } {
   const raw = (rawRow.raw_json ?? {}) as {
     project?: RdProject | null;
@@ -406,8 +408,11 @@ function projectRowToRecord(
       tst: rawRow.is_test ? 1 : 0,
       hasWf: workflow ? 1 : (base?.hasWf ?? 0),
       ws,
-      rel: (rawRow.planned_release_date ?? base?.rel ?? null) as string | null,
-      od: Number(rawRow.overdue_days ?? base?.od ?? 0),
+      rel: release.rel,
+      releaseSource: !release.rel ? undefined
+        : projectSource === 'native' || (localEditedSet.has('planned_release_date') && rawRow.planned_release_date)
+          ? 'manual' : 'review',
+      od: release.od,
       source: projectSource,
       ...(projectGrade ? { grade: projectGrade } : {}),
       status:
@@ -433,17 +438,11 @@ function projectRowToRecord(
       n: String(rawRow.name ?? raw.roadmap.n),
       ln: String(rawRow.line_name ?? raw.roadmap.ln),
       st: String(rawRow.stage ?? raw.roadmap.st),
-      rel: (rawRow.planned_release_date ?? raw.roadmap.rel ?? null) as string | null,
+      ...release,
       pvt: (rawRow.pvt_date ?? raw.roadmap.pvt ?? null) as string | null,
-      od: Number(rawRow.overdue_days ?? raw.roadmap.od ?? 0),
       hasWf: workflow ? 1 : raw.roadmap.hasWf,
     };
   } else if (projectSource === 'native' && (rawRow.planned_release_date || (project && !project.fin && !project.tst))) {
-    const relDate = project?.rel ?? rawRow.planned_release_date ?? null;
-    const relMs = Date.parse(relDate ?? '');
-    const leftDays = Number.isFinite(relMs)
-      ? Math.ceil((relMs - Date.now()) / (24 * 60 * 60 * 1000))
-      : null;
     const doingNames = (workflow?.nodes ?? [])
       .filter((n) => n.s === 'doing')
       .slice(0, 3)
@@ -457,12 +456,10 @@ function projectRowToRecord(
       st: String(rawRow.stage ?? '立项'),
       rt: project?.rt ?? 0,
       doing: doingNames,
-      rel: relDate,
+      ...release,
       pvt: (rawRow.pvt_date ?? null) as string | null,
       dvt: null,
       dlv: null,
-      od: Number(rawRow.overdue_days ?? 0),
-      left: leftDays,
       hasWf: workflow ? 1 : 0,
     };
   }
@@ -502,7 +499,7 @@ function mergeSyncedProject(existing: Record<string, any>, incoming: Record<stri
   const edited = parseLocalEditedFields(echo.local_edited_fields ?? existing.local_edited_fields);
   const count = edited.size;
   if (writeback) {
-    for (const key of ['stage', 'status', 'planned_release_date', 'pvt_date']) {
+    for (const key of ['stage', 'status', 'pvt_date']) {
       if (observed[key] !== undefined) edited.delete(key);
     }
   }
@@ -593,6 +590,8 @@ export async function buildSnapshotFromDb(
       : db.getCollection('rd_workflow_nodes')!.model.findAll({ order: [['id', 'ASC']], raw: true }),
   ]);
 
+  const projectRows = projRowsRaw.map(row => toPlain(row));
+  const schedules = await projectSchedules(db, projectRows, view === 'projects' ? undefined : nodeRowsRaw, nowMs);
   const nodesByProj = new Map<string, WorkflowNode[]>();
   for (const r of nodeRowsRaw) {
     const plain = toPlain(r);
@@ -611,8 +610,7 @@ export async function buildSnapshotFromDb(
   let latestSyncedMs = 0;
   let snapshotToday: string | null = null;
 
-  for (const r of projRowsRaw) {
-    const plain = toPlain(r);
+  for (const plain of projectRows) {
     if (plain.data_source === 'live') hasLive = true;
     const syncedMs = plain.synced_at ? Date.parse(toIso(plain.synced_at)) : 0;
     if (!Number.isNaN(syncedMs) && syncedMs > latestSyncedMs) {
@@ -627,6 +625,7 @@ export async function buildSnapshotFromDb(
     const { project, roadmap: rm, workflow } = projectRowToRecord(
       plain,
       nodesByProj.get(pid) ?? [],
+      schedules.get(pid)!,
     );
     if (project) {
       if (view === 'roadmap' && !rm && workflow) {

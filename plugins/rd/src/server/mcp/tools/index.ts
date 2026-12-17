@@ -1,3 +1,4 @@
+import { projectSchedules } from '../../project-release';
 import type { Database } from '@nocobase/database';
 import type { IpdActor } from '../../../shared/ipd/index';
 import type { WorkbenchActor } from '../../auth-helpers';
@@ -192,7 +193,8 @@ async function loadProjectDetailForMcp(db: Database, projectId: string) {
       projectId: cleanId,
     });
   }
-  const project = mapProjectRow(toPlainRow(projRow));
+  const projectRow = toPlainRow(projRow);
+  const project = mapProjectRow(projectRow);
   const delivCol = db.getCollection('rd_node_deliverables');
   const critCol = db.getCollection('rd_prereview_checklists');
   const commentCol = db.getCollection('rd_node_comments');
@@ -214,8 +216,9 @@ async function loadProjectDetailForMcp(db: Database, projectId: string) {
       : Promise.resolve([]),
   ]);
 
+  const release = (await projectSchedules(db, [projectRow], nodeRows)).get(cleanId)!;
   return {
-    project,
+    project: { ...project, plannedReleaseDate: release.rel, od: release.od },
     nodes: nodeRows.map((r: unknown) => mapWorkflowNodeRow(toPlainRow(r))),
     deliverables: delivRows.map((r: unknown) => mapDeliverableRow(toPlainRow(r))),
     criteria: critRows.map((r: unknown) => mapCriterionRow(toPlainRow(r))),

@@ -187,6 +187,7 @@ export interface IpdProjectRecord {
   status: 'open' | 'done' | 'archived';
   isKeyProject?: boolean;
   plannedReleaseDate: string | null;
+  od?: number;
   pvtDate?: string | null;
   lockVersion: number;
   localEditedFields?: string[];

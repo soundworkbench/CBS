@@ -217,6 +217,63 @@ describe('Meegle project manager mapping', () => {
     return { db, projects };
   }
 
+  it('resolves review dates per project across synced WBS and workflow in all snapshot views', async () => {
+    const { db, projects } = setup();
+    const nodes = db.getCollection('rd_workflow_nodes').model;
+    const tasks = db.collection({ name: 'rd_ipd_tasks' }).model;
+    for (const id of ['A', 'B', 'C', 'D']) {
+      await projects.create({
+        work_item_id: id, source: 'meegle', status: 'open', stage: '发布',
+        planned_release_date: '2021-01-01', overdue_days: 123,
+        raw_json: { project: { rel: '2021-01-01' }, roadmap: { rel: '2021-01-01', od: 123 } },
+      });
+    }
+    const gate = { stage_label: '发布', node_type: 'gate', name: 'MP 发布评审', planned_end: '2028-02-28' };
+    await nodes.bulkCreate([
+      { ...gate, project_work_item_id: 'A' },
+      { ...gate, project_work_item_id: 'B', name: '评审', code: 'TR6·GA' },
+      { ...gate, project_work_item_id: 'C', name: '样机发布评审', stage_label: '验证' },
+      { ...gate, project_work_item_id: 'C', name: '发布评审', is_tailored_out: true },
+      { ...gate, project_work_item_id: 'C', name: '发布评审', planned_end: null, actual_end: '2028-02-22' },
+      { ...gate, project_work_item_id: 'D', name: '发布评审', planned_end: null, raw_json: { ef: '2028-03-02' } },
+    ]);
+    const review = { title: '发布评审', source_system: 'meegle', planned_end: '2028-02-29' };
+    await tasks.bulkCreate([
+      { ...review, project_id: 'A' },
+      { ...review, project_id: 'B', planned_end: '2028-02-30' },
+      { ...review, project_id: 'C', source_system: 'native' },
+      { ...review, project_id: 'C', status: 'cancelled' },
+    ]);
+    const midnight = Date.parse('2028-02-29T16:00:00Z');
+    expect((await buildSnapshotFromDb(db, midnight - 1)).projects[0]).toMatchObject({ rel: '2028-02-29', od: 0 });
+    const expected = [
+      { id: 'A', rel: '2028-02-29', od: 1 }, { id: 'B', rel: '2028-02-28', od: 2 },
+      { id: 'C', rel: null, od: 0 }, { id: 'D', rel: '2028-03-02', od: 0 },
+    ];
+    for (const view of ['projects', 'roadmap', 'full'] as const) {
+      const snap = await buildSnapshotFromDb(db, midnight, view);
+      expect(snap.projects).toMatchObject(expected);
+      if (view !== 'projects') expect(snap.roadmap).toMatchObject(expected);
+      if (view !== 'full') expect(snap.workflows).toEqual({});
+    }
+  });
+
+  it('keeps manual dates and suppresses delay on closed projects', async () => {
+    const { db, projects } = setup();
+    const statuses = ['done', 'archived', 'released', 'cancelled', '已完成', '已结项', '已发布', '已取消'];
+    for (const status of statuses) {
+      await projects.create({ work_item_id: status, status, local_edited_fields: ['planned_release_date'],
+        planned_release_date: '2027-01-01', overdue_days: 90 });
+    }
+    await projects.create({ work_item_id: 'native', source: 'native', status: 'open',
+      planned_release_date: '2027-01-01T16:30:00Z' });
+    const snap = await buildSnapshotFromDb(db, Date.parse('2027-01-03T16:00:00Z'));
+    expect(snap.projects).toMatchObject([
+      ...statuses.map(id => ({ id, rel: '2027-01-01', od: 0 })),
+      { id: 'native', rel: '2027-01-02', od: 2 },
+    ]);
+  });
+
   it('prefers resolved managers by ID or exact name and shows them without a roadmap', async () => {
     const { db, projects } = setup();
     await syncMeegleToDb(db, full([
@@ -474,6 +531,11 @@ describe('Meegle Editable Projects & Tasks + Field-Level Sync Protection', () =>
               hidden_dummy: 0,
               nodes: [
                 {
+                  k: 'node_ga', n: '发布评审', pk: 'GA', st: '发布', bd: 'gate', s: 'not_started',
+                  g: 1, t: 'GA', rl: 'PDT经理', ow: [], es: null, ef: overrides.rel ?? '2027-06-30',
+                  as: null, af: null, du: null, dl: 0, sp: 0, rc: 0, rf: 0, dv: [], pr: [], nx: [],
+                },
+                {
                   k: 'node_dev_1',
                   n: '硬件原理图设计',
                   pk: '硬件设计',
@@ -608,11 +670,15 @@ describe('Meegle Editable Projects & Tasks + Field-Level Sync Protection', () =>
       }),
     );
 
-    const snapAfterFullSync = await invokeAction('snapshot', { user: editor, query: { refresh: '1' } });
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2027-08-16T16:00:00Z'));
+    const snapAfterFullSync = await invokeAction('snapshot', { user: editor, query: { refresh: '1' } })
+      .finally(() => clock.mockRestore());
+    expect((await db.getCollection('rd_projects').model.findOne()).overdue_days).toBe(21);
     const projAfterFull = snapAfterFullSync.body.projects.find((p: any) => p.id === 'MG-PRJ-100');
     expect(projAfterFull).toMatchObject({
       n: '飞书存量整机 A（第二次远端改名）', // untouched -> updated from Meegle
-      od: 21, // untouched -> updated from Meegle
+      od: 2, // Beijing calendar days since the local release date
+      releaseSource: 'manual',
       st: '验证', // locally edited -> preserved!
       rel: '2027-08-15', // locally edited -> preserved!
       lv: '公司级', // locally edited -> preserved!
@@ -657,6 +723,21 @@ describe('Meegle Editable Projects & Tasks + Field-Level Sync Protection', () =>
       lv: '公司级', // preserved
       lpdtRoleCode: 'LPDT-整机A', // preserved
     });
+
+    const clear = await invokeAction('ipdProjectUpdate', {
+      method: 'POST', user: editor,
+      body: { projectId: 'MG-PRJ-100', expectedLockVersion: 2, plannedReleaseDate: null },
+    });
+    expect(clear.status).toBe(200);
+    expect(clear.body.project).toMatchObject({ plannedReleaseDate: null, lockVersion: 3 });
+    await syncMeegleToDb(db, makeFullPayload({ rel: '2027-04-20' }));
+    expect(await db.getCollection('rd_projects').model.findOne()).toMatchObject({
+      planned_release_date: null, local_edited_fields: expect.arrayContaining(['planned_release_date']),
+    });
+    const afterClear = await buildSnapshotFromDb(db, Date.parse('2027-04-20T16:00:00Z'), 'projects');
+    expect(afterClear.projects[0]).toMatchObject({ rel: '2027-04-20', releaseSource: 'review', od: 1 });
+    const detail = await invokeAction('ipdProjectDetail', { user: editor, query: { projectId: 'MG-PRJ-100' } });
+    expect(detail.body.project).toMatchObject({ plannedReleaseDate: '2027-04-20', od: expect.any(Number) });
 
     // 8. Full sync omitting locally-edited project soft-archives it instead of hard-deleting
     const archiveSync = await syncMeegleToDb(db, makeFullPayload({ omitProject: true }));

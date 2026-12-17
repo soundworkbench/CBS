@@ -183,6 +183,38 @@ function makeApiClient() {
 }
 
 describe('Client UI: Editable Feishu-Synced Projects & Tasks', () => {
+  it.each([
+    ['review', '', '2027-07-01', '2027-07-01'],
+    ['manual', '2027-07-01', '', null],
+  ] as const)('edits the %s release schedule with optimistic locking', async (releaseSource, initial, value, expected) => {
+    const api = makeApiClient();
+    setIpdApiClient(api as any);
+    setIpdOpsApiClient(api as any);
+    const project = { ...syncedProject, releaseSource, od: 5 };
+    render(<ProjectDetailPage projectId={project.id} snapshot={{ ...snapshot, projects: [project] }}
+      apiClient={api as any} currentUser={{ id: '101', isAdmin: false }} canWrite
+      onBack={vi.fn()} onSwitchProject={vi.fn()} onNavigateToPlm={vi.fn()} />);
+    const pill = screen.getByText('延期 5 天');
+    expect(pill.dataset.tone).toBe('danger');
+    expect(pill.childElementCount).toBe(0);
+    fireEvent.click(screen.getByText('编辑项目'));
+    const input = await screen.findByLabelText('计划发布日');
+    expect((input as HTMLInputElement).value).toBe(initial);
+    fireEvent.change(input, { target: { value } });
+    fireEvent.click(screen.getByRole('button', { name: '保存变更' }));
+    await waitFor(() => expect(api.request.mock.calls.find(([c]) => c.url.includes('ipdProjectUpdate'))?.[0].data)
+      .toEqual({ projectId: project.id, expectedLockVersion: 3, plannedReleaseDate: expected }));
+  });
+
+  it('keeps an empty release pending even with an outdated roadmap date', () => {
+    const project = { ...syncedProject, rel: null };
+    render(<ProjectDetailPage projectId={project.id} snapshot={{ ...snapshot, projects: [project] }}
+      apiClient={null} currentUser={{ id: '101', isAdmin: false }} canWrite={false}
+      onBack={vi.fn()} onSwitchProject={vi.fn()} onNavigateToPlm={vi.fn()} />);
+    expect(screen.getByText('计划发布日').parentElement?.textContent).toContain('待排期');
+    expect(screen.queryByText(/^延期 [0-9]+ 天$/)).toBeNull();
+  });
+
   it('shows 编辑项目 & 新建任务 & 飞书同步 · 已本地修改 when canWrite=true, submits changed fields via ipdProjectUpdate, and hides actions when canWrite=false', async () => {
     const api = makeApiClient();
     setIpdApiClient(api as any);

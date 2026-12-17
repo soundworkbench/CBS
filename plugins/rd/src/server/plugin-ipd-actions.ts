@@ -1,3 +1,4 @@
+import { projectSchedules } from './project-release';
 import { randomUUID } from 'node:crypto';
 import type { Database } from '@nocobase/database';
 import type { ActionContext } from '@nocobase/server';
@@ -336,7 +337,8 @@ async function loadIpdProjectDetail(db: Database, projectId: string) {
       projectId: cleanId,
     });
   }
-  const project = mapProjectRow(toPlainRow(projRow));
+  const projectRow = toPlainRow(projRow);
+  const project = mapProjectRow(projectRow);
 
   const delivCol = db.getCollection('rd_node_deliverables');
   const critCol = db.getCollection('rd_prereview_checklists');
@@ -418,8 +420,9 @@ async function loadIpdProjectDetail(db: Database, projectId: string) {
     };
   });
 
+  const release = (await projectSchedules(db, [projectRow], nodeRows)).get(cleanId)!;
   return {
-    project,
+    project: { ...project, plannedReleaseDate: release.rel, od: release.od },
     nodes,
     availableArtifacts,
   };

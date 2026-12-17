@@ -499,7 +499,7 @@ function ProjectDetail({
     '待分配';
   const linkedPartCode =
     project.planningProductCode?.trim() || ipdDetail?.project.planningProductCode?.trim() || undefined;
-  const releaseDate = project.rel || roadmapItem?.rel || ipdDetail?.project.plannedReleaseDate || '待排期';
+  const releaseDate = project.rel || '待排期';
 
   const progressRatio =
     checklist.totalCount > 0 ? checklist.passedCount / checklist.totalCount : 0;
@@ -671,6 +671,9 @@ function ProjectDetail({
               <Calendar size={13} aria-hidden="true" />
               <span>计划发布日</span>
               <strong>{releaseDate}</strong>
+              {project.rel && !project.fin && project.od > 0 && (
+                <StatusPill tone="danger">延期 {project.od} 天</StatusPill>
+              )}
             </span>
           </div>
         </div>
@@ -1500,7 +1503,8 @@ function ProjectEditDrawer({
   const initialStatus: 'open' | 'done' | 'archived' =
     project.status ?? ipdDetail?.project.status ?? (project.fin ? 'done' : 'open');
 
-  const initialRel = project.rel ?? roadmapItem?.rel ?? ipdDetail?.project.plannedReleaseDate ?? '';
+  const manualRelease = isNative || project.releaseSource === 'manual';
+  const initialRel = manualRelease ? project.rel ?? '' : '';
   const initialPvt = project.pvt ?? roadmapItem?.pvt ?? ipdDetail?.project.pvtDate ?? '';
   const initialLpdt = project.lpdtRoleCode ?? ipdDetail?.project.lpdtRoleCode ?? '';
   const initialProdCode =
@@ -1753,6 +1757,9 @@ function ProjectEditDrawer({
                   value={plannedReleaseDate}
                   onChange={(e) => setPlannedReleaseDate(e.target.value)}
                 />
+                {!isNative && (
+                  <small>{initialRel ? '清空后跟随发布评审排期' : `自动排期 · ${project.rel || '待排期'}，填写后优先使用手动日期`}</small>
+                )}
               </label>
               <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
                 <span style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>PVT 试产日</span>
