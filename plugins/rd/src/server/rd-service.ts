@@ -1,3 +1,5 @@
+import { isNodeSpace } from './meegle-writeback/node-space';
+import { localFields, type Row } from './meegle-writeback/contract';
 import { activeRoute } from './meegle-writeback/enqueue';
 import { consumeEcho, projectObservation } from './meegle-writeback/echo';
 import type { SunsetState } from '../shared/wave4-readiness/sunset';
@@ -11,6 +13,7 @@ import type {
   RefreshRequestRecord,
   RefreshRequestStatus,
   RoadmapItem,
+  WorkflowNode,
 } from '../shared/types';
 import { parseLocalEditedFields } from '../shared/local-edit-fields';
 import { scanMeegleSyncPii, scanZeroPiiStrict } from './pii-guard';
@@ -141,6 +144,59 @@ function mapRefreshRow(rawRow: Record<string, any>): RefreshRequestRecord {
   };
 }
 
+// Preserve the local row identity used by queued writes. Both snapshot paths lock
+// the parent first, then these rows, in the same order as the node editor.
+async function mergeWorkflow(
+  db: Database, transaction: unknown, projectId: string, nodes: WorkflowNode[], echoEnabled: boolean,
+) {
+  const model = db.getCollection('rd_workflow_nodes')!.model;
+  const where = { project_work_item_id: projectId };
+  const current = await model.findAll({ where, transaction, lock: true });
+  const remaining = new Map<string, Row>();
+  for (const record of current) {
+    const row = toPlain(record);
+    remaining.set(row.node_key, row);
+  }
+  const additions: Row[] = [];
+  for (const [index, node] of nodes.entries()) {
+    const old = remaining.get(node.k);
+    remaining.delete(node.k);
+    if (old?.source === 'native') continue;
+    const observed: Row = {
+      planned_start: node.es, planned_end: node.ef, status: node.s,
+      ...(node.note !== undefined && { note: node.note }),
+    };
+    const echo = old && echoEnabled ? consumeEcho(old, observed) : {};
+    const dirty = parseLocalEditedFields(echo.local_edited_fields ?? old?.local_edited_fields);
+    const values: Row = { note: old?.note ?? null, ...observed };
+    for (const key of localFields.node) {
+      if (dirty.has(key)) values[key] = old?.[key] ?? null;
+    }
+    const raw = { ...node, es: values.planned_start, ef: values.planned_end, s: values.status,
+      ...(values.note != null && { note: values.note }) };
+    const fields: Row = {
+      ...where, node_key: node.k, stage_key: node.st, stage_label: node.st,
+      lane_key: node.bd, node_type: node.g === 1 ? 'gate' : 'activity',
+      name: node.n, code: node.t || '', source: 'meegle', owner_role: node.rl,
+      owner_name: node.ow.join('、'), delay_days: node.dl, sync_order: index,
+      progress_done: node.rf, progress_total: node.rc, raw_json: raw, ...values, ...echo,
+    };
+    if (!old) {
+      additions.push({ ...fields, lock_version: 1 });
+    } else {
+      const changed = [...localFields.node, 'node_type'].some(k => (old[k] ?? null) !== fields[k]);
+      fields.lock_version = Number(old.lock_version ?? 1) + Number(changed);
+      await model.update(fields, { where: { ...where, node_key: node.k }, transaction });
+    }
+  }
+  for (const [node_key, row] of remaining) {
+    if (row.source !== 'native' && !parseLocalEditedFields(row.local_edited_fields).size) {
+      await model.destroy({ where: { ...where, node_key }, transaction });
+    }
+  }
+  if (additions.length) await model.bulkCreate(additions, { transaction });
+}
+
 // ==================== Meegle Sync (Zero-PII + Atomic Tx) ====================
 
 export async function syncMeegleToDb(
@@ -260,9 +316,10 @@ export async function syncMeegleToDb(
         synced_at: syncedAt,
       };
 
+      const route = await activeRoute(db, transaction);
       if (existing) {
         const observed = projectObservation(payload.projectPatch, payload.roadmapPatch);
-        const mergedProjectRow = mergeSyncedProject(existing, projectRow, observed, !!await activeRoute(db, transaction));
+        const mergedProjectRow = mergeSyncedProject(existing, projectRow, observed, !!route);
         await projModel.update(mergedProjectRow, {
           where: { work_item_id: payload.workItemId },
           ...txOpts,
@@ -271,31 +328,8 @@ export async function syncMeegleToDb(
         await projModel.create({ ...projectRow, source: 'meegle', lock_version: 1 }, txOpts);
       }
 
-      await nodeModel.destroy({
-        where: { project_work_item_id: payload.workItemId },
-        ...txOpts,
-      });
-
-      const nodeRows = payload.workflow.nodes.map((node) => ({
-        project_work_item_id: payload.workItemId,
-        node_key: node.k,
-        stage_key: node.st,
-        stage_label: node.st,
-        lane_key: node.bd,
-        node_type: node.g === 1 ? 'gate' : 'activity',
-        name: node.n,
-        code: node.t || '',
-        status: node.s,
-        owner_role: node.rl,
-        owner_name: (node.ow ?? []).join('、'),
-        delay_days: node.dl ?? 0,
-        progress_done: node.rf ?? 0,
-        progress_total: node.rc ?? 0,
-        raw_json: node,
-      }));
-      if (nodeRows.length > 0) {
-        await nodeModel.bulkCreate(nodeRows, txOpts);
-      }
+      await mergeWorkflow(db, transaction, payload.workItemId, payload.workflow.nodes,
+        !!route && isNodeSpace(route.space));
     });
 
     return {
@@ -316,7 +350,8 @@ export async function syncMeegleToDb(
 
   await db.sequelize.transaction(async (transaction: unknown) => {
     const txOpts = { transaction };
-    const writeback = !!await activeRoute(db, transaction);
+    const route = await activeRoute(db, transaction);
+    const writeback = !!route;
     const existingRowsRaw = await projModel.findAll({ ...txOpts, lock: true, order: [['work_item_id', 'ASC']] });
     const existingById = new Map<string, Record<string, any>>();
     for (const r of existingRowsRaw) {
@@ -345,7 +380,9 @@ export async function syncMeegleToDb(
     for (const [oldId, oldRow] of existingById.entries()) {
       if (oldRow?.source === 'native' || oldRow?.data_source === 'native') continue;
       if (!incomingIds.has(oldId)) {
-        const hasLocalEdits = parseLocalEditedFields(oldRow?.local_edited_fields).size > 0;
+        const hasLocalEdits = parseLocalEditedFields(oldRow?.local_edited_fields).size > 0 ||
+          (await nodeModel.findAll({ where: { project_work_item_id: oldId }, ...txOpts, lock: true }))
+            .some(row => parseLocalEditedFields(toPlain(row).local_edited_fields).size > 0);
         const refCheck = hasLocalEdits
           ? { referenced: true, table: 'local_edited_fields' }
           : await findProjectDownstreamReference(db, oldId, oldRow, txOpts);
@@ -410,41 +447,12 @@ export async function syncMeegleToDb(
       }
     }
 
-    // Replace workflow nodes cleanly for synced Meegle projects only (NEVER wipe native IPD nodes!)
-    for (const projId of Object.keys(payload.workflows)) {
-      const existingRow = existingById.get(projId);
-      if (existingRow?.source === 'native' || existingRow?.data_source === 'native') continue;
-      await nodeModel.destroy({ where: { project_work_item_id: projId }, ...txOpts });
-    }
-    const allNodeRows: Array<Record<string, unknown>> = [];
     for (const [projId, wf] of Object.entries(payload.workflows)) {
       const existingRow = existingById.get(projId);
       if (existingRow?.source === 'native' || existingRow?.data_source === 'native') continue;
-      for (const node of wf.nodes) {
-        allNodeRows.push({
-          project_work_item_id: projId,
-          node_key: node.k,
-          stage_key: node.st,
-          stage_label: node.st,
-          lane_key: node.bd,
-          node_type: node.g === 1 ? 'gate' : 'activity',
-          name: node.n,
-          code: node.t || '',
-          status: node.s,
-          source: 'meegle',
-          owner_role: node.rl,
-          owner_name: (node.ow ?? []).join('、'),
-          delay_days: node.dl ?? 0,
-          progress_done: node.rf ?? 0,
-          progress_total: node.rc ?? 0,
-          raw_json: node,
-        });
-      }
+      await mergeWorkflow(db, transaction, projId, wf.nodes, !!route && isNodeSpace(route.space));
+      totalNodes += wf.nodes.length;
     }
-    if (allNodeRows.length > 0) {
-      await nodeModel.bulkCreate(allNodeRows, txOpts);
-    }
-    totalNodes = allNodeRows.length;
   });
 
   return {

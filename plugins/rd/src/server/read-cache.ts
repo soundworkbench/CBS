@@ -496,7 +496,7 @@ export const WRITE_INVALIDATION_NAMESPACES: Readonly<Record<string, readonly RdC
 
   // ---- Full-scope external syncs ----
   meegleWritebackClaim: [], // Polling only changes private queue state.
-  meegleWritebackToggle: [],
+  meegleWritebackToggle: ['ipd'],
   meegleWritebackAck: ['ipd', 'projects', 'overview'],
   syncMeegle: RD_CACHE_NAMESPACES,
   syncMeegleWorkItems: RD_CACHE_NAMESPACES,

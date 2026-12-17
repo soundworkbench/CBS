@@ -39,6 +39,7 @@ export type WorkflowNodeStatus = 'finished' | 'doing' | 'not_started';
 export type WorkflowBand = 'gate' | 'biz' | 'eng' | 'mfg';
 
 export interface WorkflowNode {
+  note?: string;
   k: string;
   n: string;
   pk: string;
