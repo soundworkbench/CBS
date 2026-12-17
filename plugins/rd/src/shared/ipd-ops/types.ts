@@ -277,6 +277,7 @@ export interface IpdIssueEcrEscalationMetadata {
 }
 
 export interface IpdIssueListResponse {
+  complaintFacets?: Record<'lines' | 'projects' | 'statuses' | 'severities', Record<string, number>>;
   total: number;
   openCount: number;
   criticalOpenCount: number;
@@ -346,6 +347,9 @@ export const IpdIssueEscalateEcrSchema = z
 export type IpdIssueEscalateEcrInput = z.input<typeof IpdIssueEscalateEcrSchema>;
 
 export interface IpdIssueListFilter {
+  page?: number;
+  pageSize?: number;
+  complaintSelection?: string;
   productLine?: string;
   sourceType?: IpdIssueSourceType | 'rd_issue' | 'ALL';
   excludeRisk?: boolean;

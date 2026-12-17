@@ -1,10 +1,12 @@
 import { maskCustomer, normalizeComplaintLine } from '../../shared/ipd-ops/complaints';
 import type { Database } from '@nocobase/database';
+import { z } from 'zod';
 import {
   IPD_ISSUE_ALLOWED_TRANSITIONS,
   IPD_ISSUE_SEVERITIES,
   IPD_ISSUE_SOURCE_LABELS,
   IPD_ISSUE_SOURCE_TYPES,
+  IPD_ISSUE_STATUSES,
   IPD_ISSUE_STATUS_LABELS,
   IpdIssueCreateSchema,
   IpdIssueEscalateEcrSchema,
@@ -82,7 +84,8 @@ export function mapIssueRow(raw: Record<string, any>): IpdIssueRecord {
     title: String(raw.title ?? ''),
     reproSteps: String(raw.repro_steps ?? ''),
     rootCause: String(raw.root_cause ?? ''),
-    status: (raw.status || 'open') as IpdIssueStatus,
+    status: raw.source_type === 'customer_complaint' && raw.status === '已关闭'
+      ? 'closed' : (raw.status || 'open') as IpdIssueStatus,
     ownerName: String(raw.owner_name ?? ''),
     linkedEcrNo: raw.linked_ecr_no ? String(raw.linked_ecr_no) : null,
     sourceSystem: raw.source_system === 'meegle' ? 'meegle' : 'native',
@@ -90,7 +93,8 @@ export function mapIssueRow(raw: Record<string, any>): IpdIssueRecord {
     externalItemType: raw.external_item_type ? String(raw.external_item_type) : null,
     syncedAt: raw.synced_at ? toIso(raw.synced_at) : null,
     lockVersion: Number(raw.lock_version ?? 1),
-    createdAt: toIso(raw.createdAt ?? raw.created_at),
+    createdAt: raw.source_type === 'customer_complaint' && !raw.createdAt && !raw.created_at
+      ? '' : toIso(raw.createdAt ?? raw.created_at),
     updatedAt: toIso(raw.updatedAt ?? raw.updated_at),
   };
 }
@@ -156,6 +160,28 @@ function createZeroSeverityCounts(): Record<IpdIssueSeverity, number> {
   return counts;
 }
 
+const complaintSelection = z.object({
+  projects: z.array(z.string().min(1).max(120)).max(200),
+  statuses: z.array(z.enum(IPD_ISSUE_STATUSES)).max(IPD_ISSUE_STATUSES.length),
+  severities: z.array(z.enum(IPD_ISSUE_SEVERITIES)).max(IPD_ISSUE_SEVERITIES.length),
+}).strict();
+
+function parseComplaintSelection(value: string) {
+  try {
+    return complaintSelection.parse(JSON.parse(value));
+  } catch {
+    throw new IpdOpsServiceError('INVALID_COMPLAINT_FILTER', 400, '客诉筛选条件无效');
+  }
+}
+
+function complaintOrder(a: IpdIssueRecord, b: IpdIssueRecord) {
+  const closed = (i: IpdIssueRecord) => Number(i.status === 'closed' || !!i.temporarilyClosed);
+  return closed(a) - closed(b)
+    || (b.reportedOn ?? '').localeCompare(a.reportedOn ?? '')
+    || b.createdAt.localeCompare(a.createdAt)
+    || b.id - a.id;
+}
+
 export async function listIpdIssues(
   db: Database,
   filter: IpdIssueListFilter = {},
@@ -169,27 +195,57 @@ export async function listIpdIssues(
   const projectId = (filter.projectId ?? '').trim();
   const lines = new Set((filter.productLine ?? '').split(',').map(normalizeComplaintLine).filter(Boolean));
   const complaintView = sourceType === 'customer_complaint' || lines.size > 0;
+  const paged = complaintView && (filter.page !== undefined || filter.pageSize !== undefined);
+  const page = filter.page ?? 1;
+  const pageSize = filter.pageSize ?? 20;
+  if (paged && (!Number.isSafeInteger(page) || page < 1 || !Number.isSafeInteger(pageSize)
+    || pageSize < 1 || pageSize > 200 || !Number.isSafeInteger(page * pageSize))) {
+    throw new IpdOpsServiceError('INVALID_COMPLAINT_PAGE', 400, '客诉分页参数无效');
+  }
+  const selection = complaintView && filter.complaintSelection
+    ? parseComplaintSelection(filter.complaintSelection) : undefined;
   const productCode = (filter.productCode ?? '').trim().toLowerCase();
   const q = (filter.q ?? '').trim().toLowerCase();
 
   const col = db.getCollection('rd_ipd_issues');
   const rows = col
     ? await col.model.findAll({
-        ...(projectId ? { where: { project_id: projectId } } : {}),
+        where: {
+          ...(projectId && { project_id: projectId }),
+          ...(paged && { source_type: 'customer_complaint' }),
+        },
         order: [['id', 'DESC']],
       })
     : [];
-  const all = rows.map((r: any) => mapIssueRow(toPlain(r)));
+  const all: IpdIssueRecord[] = rows.map((r: any) => mapIssueRow(toPlain(r)));
+  // Facet options describe the entire ledger, independent of search, selection and page.
+  const facets = paged ? {
+    lines: Object.create(null), projects: Object.create(null),
+    statuses: Object.create(null), severities: Object.create(null),
+  } : undefined;
+  function count(group: Record<string, number>, value: string) {
+    group[value] = (group[value] ?? 0) + 1;
+  }
 
   const baseScoped = all.filter((issue) => {
     if (complaintView && !sourceSystem && issue.sourceSystem === 'meegle') return false;
-    if (lines.size && !lines.has(issue.productLine ?? '')) return false;
     if (excludeRisk && issue.sourceType === 'risk') return false;
     if (sourceSystem && sourceSystem !== 'ALL' && (issue.sourceSystem ?? 'native') !== sourceSystem) {
       return false;
     }
     if (externalItemType && issue.externalItemType !== externalItemType) return false;
     if (projectId && issue.projectId !== projectId) return false;
+    if (facets) {
+      if (issue.sourceType !== 'customer_complaint') return false;
+      count(facets.lines, issue.productLine || '未分类');
+      count(facets.projects, issue.projectId);
+      count(facets.statuses, issue.status);
+      count(facets.severities, issue.severity);
+    }
+    if (lines.size && !lines.has(issue.productLine || '未分类')) return false;
+    if (selection?.projects.length && !selection.projects.includes(issue.projectId)) return false;
+    if (selection?.statuses.length && !selection.statuses.includes(issue.status)) return false;
+    if (selection?.severities.length && !selection.severities.includes(issue.severity)) return false;
     if (productCode && issue.productCode.toLowerCase() !== productCode) return false;
     if (status && status !== 'ALL' && issue.status !== status) return false;
     if (q) {
@@ -229,6 +285,7 @@ export async function listIpdIssues(
     return true;
   });
 
+  if (complaintView) items.sort(complaintOrder);
   const openCount = items.filter((i) => i.status !== 'closed' && !i.temporarilyClosed).length;
   const criticalOpenCount = items.filter(
     (i) => i.status !== 'closed' && !i.temporarilyClosed && (i.severity === 'S0' || i.severity === 'S1'),
@@ -240,7 +297,8 @@ export async function listIpdIssues(
     criticalOpenCount,
     countsBySource,
     countsBySeverity,
-    items,
+    ...(facets && { complaintFacets: facets }),
+    items: paged ? items.slice((page - 1) * pageSize, page * pageSize) : items,
   };
 }
 

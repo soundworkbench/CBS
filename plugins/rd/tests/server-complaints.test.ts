@@ -282,3 +282,37 @@ it('clears reverted collaborator edits against inbound and acknowledged snapshot
     expect((await run(admin, c => c.dequeue({}))).items).toEqual([]);
   });
 });
+
+it('orders the complete filtered ledger before paging by closure, report day, creation time and id', async () => {
+  const base = { source_type: 'customer_complaint', source_system: 'native', severity: 'S1', status: 'open',
+    project_id: 'DEMO', product_line: '电声异响', reported_on: '2026-01-02', created_at: '2026-01-03T10:00:00Z' };
+  const rows = [
+    { ...base, id: 99, source_system: 'meegle' },
+    { ...base, id: 98, project_id: 'OTHER' },
+    { ...base, id: 97, source_type: 'software_bug' },
+    { ...base, id: 9, status: 'closed', reported_on: '2026-01-09' },
+    { ...base, id: 8, reported_on: '', created_at: '2026-02-01T10:00:00Z' },
+    { ...base, id: 7, custom_fields: { sourceStatus: '暂时关闭' }, reported_on: '2026-01-10' },
+    { ...base, id: 6, status: 'temporarily_closed', reported_on: '2026-01-09', created_at: '2026-01-03T11:00:00Z' },
+    { ...base, id: 5, status: '已关闭' },
+    { ...base, id: 4, status: 'fixing' },
+    { ...base, id: 3 },
+    { ...base, id: 2, created_at: '2026-01-03T11:00:00Z' },
+    { ...base, id: 1, reported_on: '2026-01-03' },
+  ];
+  const actions = createIpdOpsActions({ getCollection: () => ({ model: { findAll: async () => rows } }) } as any);
+  const ids = [];
+  for (const page of ['1', '2', '3']) {
+    const ctx: any = { request: { query: {
+      sourceType: 'customer_complaint', page, pageSize: '3', productLine: '电声',
+      complaintSelection: JSON.stringify({ projects: ['DEMO'], statuses: [], severities: ['S0', 'S1'] }),
+    } } };
+    await actions.ipdIssuesList(ctx, async () => {});
+    const result = ctx.body.data;
+    expect(result).toMatchObject({ total: 9, openCount: 5, criticalOpenCount: 5,
+      complaintFacets: { projects: { DEMO: 9, OTHER: 1 }, lines: { 电声: 10 } } });
+    expect(result.items).toHaveLength(3);
+    ids.push(...result.items.map((row: { id: number }) => row.id));
+  }
+  expect(ids).toEqual([1, 2, 4, 3, 8, 7, 6, 9, 5]);
+});

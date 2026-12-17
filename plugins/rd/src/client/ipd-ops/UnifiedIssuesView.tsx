@@ -50,6 +50,8 @@ import {
   NEUTRAL_BORDER,
 } from './sharedStyles';
 
+const pageSize = 20;
+
 export type { IssueProjectOption };
 export type IssuesHubSubTab = 'ALL' | 'software_bug' | 'hardware_dvt' | 'customer_complaint';
 
@@ -147,6 +149,14 @@ export function UnifiedIssuesView({
   const [query, setQuery] = useState('');
   const [selectedIds, setSelectedIds] = useState<Set<number>>(() => new Set());
 
+  const filterKey = JSON.stringify({ sourceTab, lines, severityFilter, statusFilter, projectFilter, query, projectId });
+  const remote = complaints && !initialData;
+  const [complaintPage, setComplaintPage] = useState<{
+    key: string; offset: number; result: IpdIssueListResponse;
+  }>();
+  const currentPage = remote && complaintPage?.key === filterKey ? complaintPage : undefined;
+  const facets = remote ? complaintPage?.result.complaintFacets : undefined;
+
   const [createOpen, setCreateOpen] = useState(false);
   const [newProjectId, setNewProjectId] = useState(projectId ?? '');
   const [newTitle, setNewTitle] = useState('');
@@ -165,8 +175,8 @@ export function UnifiedIssuesView({
   const requestIdRef = useRef(0);
 
   const nonRiskItems = useMemo(
-    () => (data?.items ?? []).filter((item) => item.sourceType !== 'risk'),
-    [data],
+    () => ((remote ? currentPage?.result : data)?.items ?? []).filter((item) => item.sourceType !== 'risk'),
+    [remote, currentPage, data],
   );
 
   const availableProjects = useMemo<IssueProjectOption[]>(() => {
@@ -175,13 +185,16 @@ export function UnifiedIssuesView({
     for (const opt of projectOptions ?? []) {
       if (opt.projectId.trim()) map.set(opt.projectId.trim(), opt);
     }
+    for (const id of Object.keys(facets?.projects ?? {})) {
+      if (id && !map.has(id)) map.set(id, { projectId: id, projectName: id });
+    }
     for (const item of nonRiskItems) {
       if (item.projectId && !map.has(item.projectId)) {
         map.set(item.projectId, { projectId: item.projectId, projectName: item.projectId });
       }
     }
     return Array.from(map.values());
-  }, [nonRiskItems, projectId, projectOptions]);
+  }, [nonRiskItems, projectId, projectOptions, facets]);
 
   useEffect(() => {
     if (projectId) setNewProjectId(projectId);
@@ -189,28 +202,6 @@ export function UnifiedIssuesView({
       setNewProjectId(availableProjects[0]!.projectId);
     }
   }, [availableProjects, newProjectId, projectId]);
-
-  const loadIssues = useCallback(async () => {
-    const reqId = ++requestIdRef.current;
-    setLoading(true);
-    setErrorMsg(null);
-    try {
-      const res = await pages.issues.refresh(projectId ? undefined : viewer, () =>
-        onFetchIssues({ projectId, excludeRisk: true }),
-      );
-      if (reqId !== requestIdRef.current) return;
-      setData(res);
-    } catch (err: any) {
-      if (reqId !== requestIdRef.current) return;
-      setErrorMsg(errorText(err, '加载问题列表失败'));
-    } finally {
-      if (reqId === requestIdRef.current) setLoading(false);
-    }
-  }, [onFetchIssues, projectId, viewer]);
-
-  useEffect(() => {
-    if (!initialData) void loadIssues();
-  }, [initialData, loadIssues]);
 
   const tabItems = useMemo(
     () => {
@@ -224,6 +215,7 @@ export function UnifiedIssuesView({
   );
 
   const filteredItems = useMemo(() => {
+    if (remote) return tabItems;
     const q = query.trim().toLowerCase();
     return tabItems.filter((issue) => {
       if (lines.length && !lines.includes(issue.productLine || '未分类')) return false;
@@ -247,9 +239,8 @@ export function UnifiedIssuesView({
       }
       return true;
     });
-  }, [tabItems, lines, severityFilter, statusFilter, projectFilter, query]);
+  }, [remote, tabItems, lines, severityFilter, statusFilter, projectFilter, query]);
 
-  const filterKey = JSON.stringify({ sourceTab, lines, severityFilter, statusFilter, projectFilter, query, projectId });
   const hasActiveFilters = Boolean(lines.length || query.trim() || severityFilter.length || statusFilter.length || projectFilter.length);
   const resetFilters = () => {
     setLines([]);
@@ -269,7 +260,45 @@ export function UnifiedIssuesView({
     });
   };
 
-  const { rows, offset, pagination } = useListPage(filteredItems, '问题分页', filterKey);
+  const total = remote ? currentPage?.result.total ?? 0 : filteredItems.length;
+  const { rows, offset, pagination } = useListPage(filteredItems, '问题分页', filterKey, pageSize,
+    undefined, remote ? total : undefined);
+  const complaintQuery = useMemo(() => remote ? {
+    key: filterKey, offset,
+    filter: {
+      sourceType: 'customer_complaint' as const, projectId, excludeRisk: true,
+      page: offset / pageSize + 1, pageSize, productLine: lines.join(','), q: query.trim(),
+      complaintSelection: JSON.stringify({ projects: projectFilter, statuses: statusFilter, severities: severityFilter }),
+    },
+  } : undefined, [remote, filterKey, offset, projectId, lines, query, projectFilter, statusFilter, severityFilter]);
+
+  const loadIssues = useCallback(async () => {
+    const reqId = ++requestIdRef.current;
+    setLoading(true);
+    setErrorMsg(null);
+    try {
+      if (complaintQuery) {
+        const { key, offset, filter } = complaintQuery;
+        const result = await onFetchIssues(filter);
+        if (reqId === requestIdRef.current) setComplaintPage({ key, offset, result });
+      } else {
+        const res = await pages.issues.refresh(projectId ? undefined : viewer, () =>
+          onFetchIssues({ projectId, excludeRisk: true }),
+        );
+        if (reqId === requestIdRef.current) setData(res);
+      }
+    } catch (err: any) {
+      if (reqId !== requestIdRef.current) return;
+      setErrorMsg(errorText(err, '加载问题列表失败'));
+    } finally {
+      if (reqId === requestIdRef.current) setLoading(false);
+    }
+  }, [complaintQuery, onFetchIssues, projectId, viewer]);
+
+  useEffect(() => {
+    if (!initialData) void loadIssues();
+    return () => { requestIdRef.current++; };
+  }, [initialData, loadIssues]);
 
   useEffect(() => {
     setSelectedIds(new Set());
@@ -459,7 +488,8 @@ export function UnifiedIssuesView({
           }}
           filters={<>
             {complaints && <WorkbenchFacetedFilter title="产品线" value={lines} onChange={setLines}
-              options={Array.from(new Set(tabItems.map(i => i.productLine || '未分类')), value => ({
+              options={facets ? Object.entries(facets.lines).map(([value, count]) => ({ value, label: value, count }))
+                : Array.from(new Set(tabItems.map(i => i.productLine || '未分类')), value => ({
                 value, label: value, count: tabItems.filter(i => (i.productLine || '未分类') === value).length,
               }))} />}
             <WorkbenchFacetedFilter
@@ -469,7 +499,7 @@ export function UnifiedIssuesView({
               options={IPD_ISSUE_SEVERITIES.map(value => ({
                 value,
                 label: IPD_ISSUE_SEVERITY_LABELS[value],
-                count: tabItems.filter(i => i.severity === value).length,
+                count: facets ? facets.severities[value] ?? 0 : tabItems.filter(i => i.severity === value).length,
               }))}
             />
             <WorkbenchFacetedFilter
@@ -479,7 +509,7 @@ export function UnifiedIssuesView({
               options={IPD_ISSUE_STATUSES.map(value => ({
                 value,
                 label: IPD_ISSUE_STATUS_LABELS[value],
-                count: tabItems.filter(i => i.status === value).length,
+                count: facets ? facets.statuses[value] ?? 0 : tabItems.filter(i => i.status === value).length,
               }))}
             />
             {!projectId && availableProjects.length > 0 && (
@@ -490,7 +520,7 @@ export function UnifiedIssuesView({
                 options={availableProjects.map(p => ({
                   value: p.projectId,
                   label: p.projectName || p.projectId,
-                  count: tabItems.filter(i => i.projectId === p.projectId).length,
+                  count: facets ? facets.projects[p.projectId] ?? 0 : tabItems.filter(i => i.projectId === p.projectId).length,
                 }))}
               />
             )}
@@ -531,7 +561,8 @@ export function UnifiedIssuesView({
           readOnly={readOnly || complaints}
           visible={columns.visible}
           loading={loading}
-          items={rows}
+          offset={offset}
+          items={remote && currentPage?.offset !== offset ? [] : rows}
           selectedIds={selectedIds}
           onToggleSelect={toggleSelect}
           onToggleSelectAll={toggleSelectAll}
@@ -539,8 +570,11 @@ export function UnifiedIssuesView({
         />
 
         <LedgerFooter
-          summary={`共 ${filteredItems.length} 条${complaints ? '客诉' : '问题'}${selectedIds.size > 0 ? ` · 已选 ${selectedIds.size} 条` : ''}`}
-          pagination={pagination}
+          summary={`共 ${total} 条${complaints ? '客诉' : '问题'}${selectedIds.size > 0 ? ` · 已选 ${selectedIds.size} 条` : ''}`}
+          pagination={<>
+            {complaints && <span>共 {Math.max(1, Math.ceil(total / pageSize))} 页</span>}
+            {pagination}
+          </>}
         />
       </div>
 
@@ -548,8 +582,12 @@ export function UnifiedIssuesView({
       {complaint && <ComplaintDrawer key={complaint} id={complaint} projectId={projectId} projects={availableProjects}
         readOnly={readOnly} onClose={closeComplaint} onSaved={issue => {
           closeComplaint();
-          setData(prev => rebuildIssueListResponse([issue, ...(prev?.items ?? []).filter(i => i.id !== issue.id)]));
-          if (!initialData) void loadIssues();
+          if (initialData) {
+            setData(prev => rebuildIssueListResponse([issue, ...(prev?.items ?? []).filter(i => i.id !== issue.id)]));
+          } else {
+            pages.issues.invalidate(viewer);
+            void loadIssues();
+          }
         }} />}
       {!readOnly && <IssueCreateDrawer
         open={createOpen}
