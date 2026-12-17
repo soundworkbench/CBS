@@ -44,7 +44,14 @@ export function normalizeProjectCategory(
   if (typeof rawCategory === 'string' && VALID_PROJECT_CATEGORIES.has(rawCategory.trim())) {
     return rawCategory.trim() as RdProjectCategory;
   }
-  if (rawStatus === 'done' || rawStatus === 'archived' || rawFin === 1 || rawFin === true) {
+  if (
+    rawStatus === 'done' ||
+    rawStatus === 'archived' ||
+    rawFin === 1 ||
+    rawFin === true ||
+    rawFin === '1' ||
+    rawFin === 'true'
+  ) {
     return '已结项';
   }
   return '进行中';
@@ -68,7 +75,8 @@ export function mapProjectRow(row: Record<string, unknown>): IpdProjectRecord {
     stage: String(row.stage ?? '立项'),
     status: row.status === 'done' ? 'done' : row.status === 'archived' ? 'archived' : 'open',
     projectCategory: normalizeProjectCategory(
-      row.project_category ?? raw?.project?.category,
+      (typeof row.project_category === 'string' && row.project_category.trim()) ||
+        raw?.project?.category,
       row.status,
       raw?.project?.fin,
     ),

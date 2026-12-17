@@ -1,3 +1,4 @@
+import { PGlite } from '@electric-sql/pglite';
 import type { Database } from '@nocobase/database';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -6,8 +7,12 @@ vi.mock('@nocobase/database', () => ({
 }));
 
 import {
+  RD_PROJECTS_ADDITIVE_FIELDS,
+  applyIpdAdditiveSchemaMigration,
   createNativeProject,
   listIpdEmployeeDirectory,
+  mapProjectRow,
+  normalizeProjectCategory,
   seedIpdTemplatesAndPreReview,
   updateIpdProject,
 } from '../src/server/ipd/index';
@@ -289,4 +294,138 @@ describe('Issue #171 Server: Project form fields, Zero-PII employee directory, l
     expect(JSON.stringify(fallback)).not.toContain('@');
     expect(JSON.stringify(fallback)).not.toContain(fakeOpenId);
   });
+
+  it('defines project_category as nullable without default and derives category from status/raw_json.project.fin when empty', () => {
+    const field = RD_PROJECTS_ADDITIVE_FIELDS.find((f) => f.name === 'project_category');
+    expect(field).toBeTruthy();
+    expect(field?.allowNull).toBe(true);
+    expect(field?.defaultValue).toBeUndefined();
+
+    expect(normalizeProjectCategory(null, 'done', 1)).toBe('已结项');
+    expect(normalizeProjectCategory(undefined, 'archived', 0)).toBe('已结项');
+    expect(normalizeProjectCategory('', 'open', 1)).toBe('已结项');
+    expect(normalizeProjectCategory('   ', 'open', '1')).toBe('已结项');
+    expect(normalizeProjectCategory(null, 'open', 0)).toBe('进行中');
+    expect(normalizeProjectCategory('维护中', 'done', 1)).toBe('维护中');
+
+    const mappedDone = mapProjectRow({
+      work_item_id: 'MG-DONE-NULL',
+      name: '历史完结项目',
+      status: 'done',
+      project_category: null,
+      raw_json: { project: { fin: 1 } },
+    });
+    expect(mappedDone.projectCategory).toBe('已结项');
+
+    const mappedOpen = mapProjectRow({
+      work_item_id: 'MG-OPEN-NULL',
+      name: '历史在研项目',
+      status: 'open',
+      project_category: null,
+      raw_json: { project: { fin: 0 } },
+    });
+    expect(mappedOpen.projectCategory).toBe('进行中');
+  });
+
+  it('backfills legacy finished projects on first migration, stays idempotent on repeated startups, and preserves manual category edits', async () => {
+    const pg = new PGlite();
+    try {
+      // 1. Legacy database without project_category column (initial upgrade scenario)
+      await pg.exec(`
+        CREATE TABLE rd_projects (
+          id BIGSERIAL PRIMARY KEY,
+          work_item_id VARCHAR(120) NOT NULL UNIQUE,
+          name VARCHAR(255) NOT NULL,
+          status VARCHAR(32) NOT NULL DEFAULT 'open',
+          raw_json JSONB
+        );
+        CREATE TABLE rd_workflow_nodes (
+          id BIGSERIAL PRIMARY KEY,
+          project_work_item_id VARCHAR(120) NOT NULL,
+          node_key VARCHAR(120) NOT NULL
+        );
+        INSERT INTO rd_projects (work_item_id, name, status, raw_json) VALUES
+          ('MG-DONE-1', '已完结同步项目 A', 'done', '{"project":{"fin":1}}'::jsonb),
+          ('MG-DONE-2', '已完结同步项目 B', 'done', '{"project":{"fin":1}}'::jsonb),
+          ('MG-ARCH-1', '已归档项目', 'archived', '{"project":{"fin":0}}'::jsonb),
+          ('MG-FIN-ONLY', '仅 fin=1 项目', 'open', '{"project":{"fin":1}}'::jsonb),
+          ('MG-OPEN-1', '在研同步项目', 'open', '{"project":{"fin":0}}'::jsonb);
+      `);
+
+      const pgAdapter = {
+        sequelize: {
+          getDialect: () => 'postgres',
+          async query(sql: string) {
+            const res = await pg.query(sql);
+            return [res.rows, res];
+          },
+        },
+      } as unknown as Database;
+
+      // State 1: Initial legacy migration
+      await applyIpdAdditiveSchemaMigration(pgAdapter);
+
+      const queryCategories = async () => {
+        const res = await pg.query<{ work_item_id: string; project_category: string | null }>(
+          `SELECT work_item_id, project_category FROM rd_projects ORDER BY work_item_id`,
+        );
+        return Object.fromEntries(res.rows.map((r) => [r.work_item_id, r.project_category]));
+      };
+
+      expect(await queryCategories()).toEqual({
+        'MG-ARCH-1': '已结项',
+        'MG-DONE-1': '已结项',
+        'MG-DONE-2': '已结项',
+        'MG-FIN-ONLY': '已结项',
+        'MG-OPEN-1': null,
+      });
+
+      // State 2: Repeated startup idempotency
+      await applyIpdAdditiveSchemaMigration(pgAdapter);
+      await applyIpdAdditiveSchemaMigration(pgAdapter);
+
+      expect(await queryCategories()).toEqual({
+        'MG-ARCH-1': '已结项',
+        'MG-DONE-1': '已结项',
+        'MG-DONE-2': '已结项',
+        'MG-FIN-ONLY': '已结项',
+        'MG-OPEN-1': null,
+      });
+
+      // State 3: Manual edits are preserved, while unedited legacy-defaulted rows are repaired
+      await pg.exec(`
+        -- User manually changed a finished project back to 进行中
+        UPDATE rd_projects
+        SET project_category = '进行中',
+            local_edited_fields = '["project_category"]'::jsonb
+        WHERE work_item_id = 'MG-DONE-1';
+
+        -- User manually changed a finished project to 维护中
+        UPDATE rd_projects
+        SET project_category = '维护中',
+            local_edited_fields = '["project_category"]'::jsonb
+        WHERE work_item_id = 'MG-DONE-2';
+
+        -- Simulate a row previously hit by NOT NULL DEFAULT '进行中' where only name was edited
+        INSERT INTO rd_projects (work_item_id, name, status, raw_json, project_category, local_edited_fields)
+        VALUES
+          ('MG-LEGACY-DEFAULT-UNEDITED', '旧默认误填项目', 'done', '{"project":{"fin":1}}'::jsonb, '进行中', '["name"]'::jsonb),
+          ('MG-MANUAL-PAUSED', '手工暂停归档项目', 'archived', '{"project":{"fin":1}}'::jsonb, '已暂停', '[]'::jsonb);
+      `);
+
+      await applyIpdAdditiveSchemaMigration(pgAdapter);
+
+      expect(await queryCategories()).toEqual({
+        'MG-ARCH-1': '已结项',
+        'MG-DONE-1': '进行中',
+        'MG-DONE-2': '维护中',
+        'MG-FIN-ONLY': '已结项',
+        'MG-LEGACY-DEFAULT-UNEDITED': '已结项',
+        'MG-MANUAL-PAUSED': '已暂停',
+        'MG-OPEN-1': null,
+      });
+    } finally {
+      await pg.close();
+    }
+  }, 20_000);
 });

@@ -31,6 +31,7 @@ import {
   mapProjectRow,
   mapWorkflowNodeRow,
   normalizeIpdNodeStatus,
+  normalizeProjectCategory,
 } from './ipd-mappers';
 import {
   canTailorOutNode,
@@ -507,12 +508,13 @@ export async function updateIpdProject(
     applyField('pvt_date', input.pvtDate, existing.pvt_date ?? null);
     applyField('lpdt_role_code', input.lpdtRoleCode, existing.lpdt_role_code ?? null);
     applyField('is_key_project', input.isKeyProject, Boolean(existing.is_key_project));
-    const currentCategory =
-      typeof existing.project_category === 'string' && existing.project_category.trim()
-        ? existing.project_category.trim()
-        : existing.status === 'done' || existing.status === 'archived'
-          ? '已结项'
-          : '进行中';
+    const rawJson = parseJsonObject<Record<string, any>>(existing.raw_json) ?? {};
+    const currentCategory = normalizeProjectCategory(
+      (typeof existing.project_category === 'string' && existing.project_category.trim()) ||
+        rawJson.project?.category,
+      existing.status,
+      rawJson.project?.fin,
+    );
     applyField('project_category', input.projectCategory, currentCategory);
     applyField('grade', input.grade, existing.grade ?? 'A');
     applyField(
@@ -533,7 +535,6 @@ export async function updateIpdProject(
     }
 
     // Mirror edited metadata into raw_json.project & raw_json.roadmap so snapshot projection stays 100% consistent
-    const rawJson = parseJsonObject<Record<string, any>>(existing.raw_json) ?? {};
     let rawJsonTouched = false;
     const nextRawJson: Record<string, any> = { ...rawJson };
     if (rawJson.project && typeof rawJson.project === 'object') {
