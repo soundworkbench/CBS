@@ -5,10 +5,14 @@ import React, { useState } from 'react';
 import { Plus, Send, Upload, X } from 'lucide-react';
 import {
   DEFAULT_CRAFT_FOLDERS,
+  DRAWING_PACKAGE_TEMPLATE_FOLDERS,
+  DRAWING_PACKAGE_TEMPLATE_LABELS,
+  DRAWING_PACKAGE_TEMPLATES,
   STAGE_STAMP_LABELS,
   type AttachDrawingFileInput,
   type CreateDrawingPackageInput,
   type DrawingPackage,
+  type DrawingPackageTemplate,
   type PackageSignerAssignment,
   type StageStamp,
 } from '../../shared/drawing-pkg/index.js';
@@ -55,8 +59,14 @@ export function CreateDrawingPackageModal({
   const [packageName, setPackageName] = useState('');
   const [stageStamp, setStageStamp] = useState<StageStamp>('sample');
   const [version, setVersion] = useState('V1.0');
+  const [folderTemplate, setFolderTemplate] = useState<DrawingPackageTemplate>('structural');
   const [foldersText, setFoldersText] = useState(DEFAULT_CRAFT_FOLDERS.slice(0, 3).join(', '));
   const [localError, setLocalError] = useState<string | null>(null);
+
+  const handleTemplateChange = (nextTemplate: DrawingPackageTemplate) => {
+    setFolderTemplate(nextTemplate);
+    setFoldersText(DRAWING_PACKAGE_TEMPLATE_FOLDERS[nextTemplate].join(', '));
+  };
 
   if (!open) return null;
 
@@ -91,6 +101,8 @@ export function CreateDrawingPackageModal({
       setProductName('');
       setPackageName('');
       setVersion('V1.0');
+      setFolderTemplate('structural');
+      setFoldersText(DEFAULT_CRAFT_FOLDERS.slice(0, 3).join(', '));
       onClose();
     }
   };
@@ -232,6 +244,25 @@ export function CreateDrawingPackageModal({
           />
         </div>
 
+        <div>
+          <label htmlFor="dp-create-template" style={LABEL_STYLE}>
+            图档目录模板
+          </label>
+          <RdSelect
+            id="dp-create-template"
+            data-dp-input="folder_template"
+            style={INPUT_STYLE}
+            value={folderTemplate}
+            onValueChange={(nextValue) =>
+              handleTemplateChange(nextValue as DrawingPackageTemplate)
+            }
+            options={DRAWING_PACKAGE_TEMPLATES.map((tpl) => ({
+              value: tpl,
+              label: DRAWING_PACKAGE_TEMPLATE_LABELS[tpl],
+            }))}
+          />
+        </div>
+
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
           <div>
             <label htmlFor="dp-create-stage" style={LABEL_STYLE}>
@@ -248,7 +279,7 @@ export function CreateDrawingPackageModal({
           </div>
           <div>
             <label htmlFor="dp-create-folders" style={LABEL_STYLE}>
-              工艺子目录（逗号分隔）
+              工艺 / 专业子目录（逗号分隔）
             </label>
             <input
               id="dp-create-folders"
@@ -443,7 +474,7 @@ export function DraftPackageActionsPanel({
             <input
               type="file"
               data-draft-attach-file-input="true"
-              accept=".pdf,.step,.stp,.dxf,.dwg,.xlsx"
+              accept=".pdf,.step,.stp,.iges,.igs,.brep,.stl,.obj,.dxf,.dwg,.zip,.rar,.7z,.gerber,.gbr,.pho,.rep,.drl,.lst,.gtl,.gbl,.png,.jpg,.jpeg,.svg,.csv,.xlsx,.xls,.docx,.pptx,.txt,.log,.sldprt,.sldasm,.prt,.dsn,.brd,.pcb,.pcbdoc,.schdoc,.cry"
               onChange={(e) => setSelectedFile(e.target.files?.[0] ?? null)}
               style={{ flex: '1 1 200px', fontSize: 12 }}
             />

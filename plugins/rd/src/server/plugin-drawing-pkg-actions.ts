@@ -1,4 +1,5 @@
-import { createReadStream, existsSync, statSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import type { Database } from '@nocobase/database';
 import type { ActionContext } from '@nocobase/server';
@@ -21,9 +22,11 @@ import {
   organizeCraftFolders,
   releaseDrawingPackage,
   submitPackageForSignoff,
+  verifyReadOnlyLock,
   type DrawingPkgActor,
   type DrawingPkgStorageIO,
 } from './drawing-pkg/index';
+import { mustForceAttachment, SAFE_EXTENSION_MIME } from './plm/vault-common';
 import {
   handleActionError,
   parseOptionalBoolean,
@@ -58,14 +61,13 @@ async function resolveDrawingPkgActor(
 }
 
 function inferDownloadMimeType(fileName: string, storagePath: string): string {
-  const lower = (storagePath || fileName).toLowerCase();
-  if (lower.endsWith('.pdf')) return 'application/pdf';
-  if (lower.endsWith('.step') || lower.endsWith('.stp')) return 'application/step';
-  if (lower.endsWith('.dxf')) return 'application/dxf';
-  if (lower.endsWith('.dwg')) return 'application/acad';
-  if (lower.endsWith('.xlsx')) {
-    return 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
-  }
+  const target = (storagePath || fileName).trim().toLowerCase();
+  const ext = path.extname(target);
+  if (ext === '.pdf') return 'application/pdf';
+  if (ext === '.step' || ext === '.stp') return 'application/step';
+  if (ext === '.dxf') return 'application/dxf';
+  if (ext === '.dwg') return 'application/acad';
+  if (ext && SAFE_EXTENSION_MIME[ext]) return SAFE_EXTENSION_MIME[ext];
   return 'application/octet-stream';
 }
 
@@ -99,6 +101,14 @@ export function createDrawingPkgActions(
       await storage.putObject(suggestedStoragePath, Buffer.from(stampedBytes));
       await storage.lockReadOnly(suggestedStoragePath);
       return suggestedStoragePath;
+    },
+    async lockNonPdfSource(file) {
+      if (!file.storage_key) return false;
+      const present = await storage.exists(file.storage_key);
+      if (!present) return false;
+      const locked = await storage.lockReadOnly(file.storage_key);
+      verifyReadOnlyLock(storage, file.storage_key, locked);
+      return true;
     },
   });
 
@@ -304,16 +314,10 @@ export function createDrawingPkgActions(
         const storage = getStorage();
         const mimeType = inferDownloadMimeType(authz.file.file_name, authz.preferredStoragePath);
         const baseName = path.basename(authz.file.file_name || `${fileId}.pdf`);
-        const disposition = `${inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(baseName)}`;
+        const effectiveInline = inline && !mustForceAttachment(baseName);
+        const disposition = `${effectiveInline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(baseName)}`;
 
-        ctx.withoutDataWrapping = true;
-        setResponseHeader(ctx, 'Content-Type', mimeType);
-        setResponseHeader(ctx, 'Content-Disposition', disposition);
-        setResponseHeader(ctx, 'X-Content-Type-Options', 'nosniff');
-        setResponseHeader(ctx, 'Cache-Control', 'private, no-store');
-        setResponseHeader(ctx, 'X-Drawing-Package', authz.package.package_code);
-        setResponseHeader(ctx, 'X-Stamp-Level', authz.file.stamp_level);
-
+        let buffer: Buffer;
         if (typeof storage.resolveLocalPath === 'function') {
           const localPath = storage.resolveLocalPath(authz.preferredStoragePath);
           if (!existsSync(localPath)) {
@@ -323,16 +327,48 @@ export function createDrawingPkgActions(
               `受控图纸实体缺失（${authz.preferredStoragePath}）`,
             );
           }
-          const fileStat = statSync(localPath);
-          setResponseHeader(ctx, 'Content-Length', String(fileStat.size));
-          ctx.status = 200;
-          ctx.body = createReadStream(localPath);
+          buffer = readFileSync(localPath);
         } else {
-          const buffer = await storage.getObject(authz.preferredStoragePath);
-          setResponseHeader(ctx, 'Content-Length', String(buffer.byteLength));
-          ctx.status = 200;
-          ctx.body = buffer;
+          buffer = await storage.getObject(authz.preferredStoragePath);
         }
+
+        // On-read SHA-256 integrity verification (consistent with generic vault download)
+        const isServingStamped = Boolean(
+          authz.file.stamped_storage_path &&
+            authz.preferredStoragePath === authz.file.stamped_storage_path,
+        );
+        const expectedSha256 = (
+          isServingStamped ? (authz.file.stamped_sha256 ?? '') : (authz.file.sha256 ?? '')
+        )
+          .trim()
+          .toLowerCase();
+        const actualSha256 = createHash('sha256').update(buffer).digest('hex');
+        if (expectedSha256 && actualSha256 !== expectedSha256) {
+          throw new DrawingPkgError(
+            'VAULT_INTEGRITY_MISMATCH',
+            500,
+            '受控文件完整性校验失败（SHA-256 不一致），已阻断下载',
+            {
+              package_code: authz.package.package_code,
+              file_id: authz.file.file_id,
+              expectedSha256,
+              actualSha256,
+            },
+          );
+        }
+
+        ctx.withoutDataWrapping = true;
+        setResponseHeader(ctx, 'Content-Type', mimeType);
+        setResponseHeader(ctx, 'Content-Disposition', disposition);
+        setResponseHeader(ctx, 'X-Content-Type-Options', 'nosniff');
+        setResponseHeader(ctx, 'Content-Security-Policy', 'sandbox');
+        setResponseHeader(ctx, 'Cache-Control', 'private, no-store');
+        setResponseHeader(ctx, 'X-Drawing-Package', authz.package.package_code);
+        setResponseHeader(ctx, 'X-Stamp-Level', authz.file.stamp_level);
+        setResponseHeader(ctx, 'X-PLM-File-SHA256', actualSha256);
+        setResponseHeader(ctx, 'Content-Length', String(buffer.byteLength));
+        ctx.status = 200;
+        ctx.body = buffer;
       } catch (err) {
         handleActionError(ctx, err);
       }

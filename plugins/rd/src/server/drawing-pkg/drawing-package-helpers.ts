@@ -201,6 +201,8 @@ export function mapDrawingFileRow(
     file_id: fileId,
     file_name: String(raw.file_name ?? ''),
     sap_code: String(raw.sap_code ?? ''),
+    file_category: raw.file_category != null ? String(raw.file_category) : undefined,
+    mime_type: raw.mime_type != null ? String(raw.mime_type) : undefined,
     version: String(raw.version ?? 'R0.1'),
     size_bytes: Number(raw.size_bytes ?? 0),
     sha256: String(raw.sha256 ?? ''),

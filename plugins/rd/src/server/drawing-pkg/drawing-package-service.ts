@@ -1,5 +1,9 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { statSync } from 'node:fs';
+import path from 'node:path';
 import type { Database } from '@nocobase/database';
+import type { PlmVaultFileCategory } from '../../shared/plm/index.js';
+import { ALLOWED_VAULT_EXTENSIONS, SAFE_EXTENSION_MIME } from '../plm/vault-common.js';
 import type { VaultStorageAdapter } from '../vault-storage-adapter';
 import {
   AttachDrawingFileInputSchema,
@@ -319,12 +323,286 @@ export async function organizeCraftFolders(
   });
 }
 
-const MAX_DRAWING_UPLOAD_BYTES = 25 * 1024 * 1024;
+export const MAX_DRAWING_UPLOAD_BYTES = 50 * 1024 * 1024;
+
+export interface DrawingFileClassification {
+  file_category: PlmVaultFileCategory;
+  cad_format: string;
+  mime_type: string;
+  cad_tool: string;
+  discipline: 'structural' | 'hardware';
+}
+
+const ECAD_SCH_EXTS = new Set(['.dsn', '.schdoc']);
+const ECAD_PCB_EXTS = new Set(['.brd', '.pcb', '.pcbdoc']);
+const ECAD_GERBER_EXTS = new Set([
+  '.gerber',
+  '.gbr',
+  '.pho',
+  '.rep',
+  '.drl',
+  '.lst',
+  '.gtl',
+  '.gbl',
+]);
+const ARCHIVE_EXTS = new Set(['.rar', '.7z', '.zip', '.cry']);
+const STRUCTURAL_3D_EXTS = new Set(['.step', '.stp']);
+const STRUCTURAL_NATIVE_EXTS = new Set([
+  '.sldprt',
+  '.sldasm',
+  '.prt',
+  '.iges',
+  '.igs',
+  '.brep',
+  '.stl',
+  '.obj',
+  '.dxf',
+  '.dwg',
+]);
+
+const SCH_HINT_RE = /原理图|schematic|(?:^|[^a-z])sch(?:[^a-z]|$)/i;
+const PCB_HINT_RE = /版图|layout|(?:^|[^a-z])pcb(?:[^a-z]|$)/i;
+const GERBER_HINT_RE = /gerber|光绘|制板文件/i;
+const ASSEMBLY_HINT_RE = /装配与坐标|坐标|位号|贴片|钢网|(?:^|[^a-z])(?:cpl|pnp|smt)(?:[^a-z]|$)|pick.?and.?place/i;
+const FAB_SPEC_HINT_RE = /制板要求|制板说明|工艺要求|阻抗|叠层|stackup|fab.?spec/i;
+const BOM_HINT_RE = /物料清单|(?:^|[^a-z])bom(?:[^a-z]|$)/i;
+
+export function inferDrawingFileClassification(
+  fileName: string,
+  options: { explicitCadFormat?: string | null; craftSubfolder?: string | null } = {},
+): DrawingFileClassification {
+  const trimmedName = fileName.trim();
+  const ext = path.extname(trimmedName).toLowerCase();
+  const cadFormat = inferCadFormat(trimmedName, options.explicitCadFormat);
+  const mimeType = SAFE_EXTENSION_MIME[ext] ?? 'application/octet-stream';
+  const subfolder = (options.craftSubfolder ?? '').trim();
+  const hintText = `${trimmedName} ${subfolder}`;
+
+  let cadTool = 'CAD';
+  if (ext === '.dsn' || ext === '.brd' || ext === '.pho' || ext === '.drl' || ext === '.rep' || ext === '.lst') {
+    cadTool = 'Cadence';
+  } else if (ext === '.schdoc' || ext === '.pcbdoc' || ext === '.pcb' || ext === '.gtl' || ext === '.gbl' || ext === '.gerber' || ext === '.gbr') {
+    cadTool = 'Altium';
+  } else if (STRUCTURAL_3D_EXTS.has(ext) || ext === '.sldprt' || ext === '.sldasm') {
+    cadTool = 'SolidWorks';
+  } else if (ext === '.prt') {
+    cadTool = 'Creo';
+  } else if (ext === '.dxf' || ext === '.dwg') {
+    cadTool = 'AutoCAD';
+  } else if (
+    ARCHIVE_EXTS.has(ext) ||
+    ext === '.docx' ||
+    ext === '.pptx' ||
+    ext === '.xlsx' ||
+    ext === '.xls' ||
+    ext === '.csv' ||
+    ext === '.txt' ||
+    ext === '.log'
+  ) {
+    cadTool = '通用文档';
+  }
+
+  // 1. Deterministic hardware ECAD extensions
+  if (ECAD_SCH_EXTS.has(ext)) {
+    return {
+      file_category: 'ecad_sch',
+      cad_format: cadFormat,
+      mime_type: mimeType,
+      cad_tool: cadTool,
+      discipline: 'hardware',
+    };
+  }
+  if (ECAD_PCB_EXTS.has(ext)) {
+    return {
+      file_category: 'ecad_pcb',
+      cad_format: cadFormat,
+      mime_type: mimeType,
+      cad_tool: cadTool,
+      discipline: 'hardware',
+    };
+  }
+  if (ECAD_GERBER_EXTS.has(ext)) {
+    return {
+      file_category: 'ecad_gerber',
+      cad_format: cadFormat,
+      mime_type: mimeType,
+      cad_tool: cadTool,
+      discipline: 'hardware',
+    };
+  }
+
+  // 2. Structural 3D / CAD extensions (100% backward compatible with existing structural drawings)
+  if (STRUCTURAL_3D_EXTS.has(ext) || cadFormat === 'step') {
+    return {
+      file_category: 'step_3d',
+      cad_format: cadFormat,
+      mime_type: mimeType,
+      cad_tool: cadTool,
+      discipline: 'structural',
+    };
+  }
+  if (STRUCTURAL_NATIVE_EXTS.has(ext)) {
+    return {
+      file_category: 'native_cad',
+      cad_format: cadFormat,
+      mime_type: mimeType,
+      cad_tool: cadTool,
+      discipline: 'structural',
+    };
+  }
+
+  // 3. Hardware purpose inference by filename & subfolder (assembly / fab spec / gerber / sch / pcb)
+  if (ASSEMBLY_HINT_RE.test(hintText)) {
+    return {
+      file_category: 'ecad_assembly',
+      cad_format: cadFormat,
+      mime_type: mimeType,
+      cad_tool: cadTool,
+      discipline: 'hardware',
+    };
+  }
+  if (FAB_SPEC_HINT_RE.test(hintText)) {
+    return {
+      file_category: 'ecad_fab_spec',
+      cad_format: cadFormat,
+      mime_type: mimeType,
+      cad_tool: cadTool,
+      discipline: 'hardware',
+    };
+  }
+  if (GERBER_HINT_RE.test(hintText)) {
+    return {
+      file_category: 'ecad_gerber',
+      cad_format: cadFormat,
+      mime_type: mimeType,
+      cad_tool: cadTool,
+      discipline: 'hardware',
+    };
+  }
+  if (SCH_HINT_RE.test(hintText)) {
+    return {
+      file_category: 'ecad_sch',
+      cad_format: cadFormat,
+      mime_type: mimeType,
+      cad_tool: cadTool,
+      discipline: 'hardware',
+    };
+  }
+  if (PCB_HINT_RE.test(hintText)) {
+    return {
+      file_category: 'ecad_pcb',
+      cad_format: cadFormat,
+      mime_type: mimeType,
+      cad_tool: cadTool,
+      discipline: 'hardware',
+    };
+  }
+
+  // 4. Archives & encrypted packages (.rar / .7z / .cry / .zip)
+  if (ARCHIVE_EXTS.has(ext)) {
+    return {
+      file_category: 'ecad_archive',
+      cad_format: cadFormat,
+      mime_type: mimeType,
+      cad_tool: cadTool,
+      discipline: 'hardware',
+    };
+  }
+
+  // 5. Spreadsheets & BOM sheets
+  if ((ext === '.xlsx' || ext === '.xls' || ext === '.csv') && BOM_HINT_RE.test(hintText)) {
+    return {
+      file_category: 'bom_sheet',
+      cad_format: cadFormat,
+      mime_type: mimeType,
+      cad_tool: cadTool,
+      discipline: 'structural',
+    };
+  }
+
+  // 6. Standard 2D PDF drawings (100% backward compatible with existing structural drawings)
+  if (cadFormat === 'pdf' || ext === '.pdf') {
+    return {
+      file_category: 'pdf_2d',
+      cad_format: cadFormat,
+      mime_type: mimeType,
+      cad_tool: cadTool,
+      discipline: 'structural',
+    };
+  }
+
+  // 7. Office / text / image general documents
+  if (
+    ext === '.docx' ||
+    ext === '.pptx' ||
+    ext === '.xlsx' ||
+    ext === '.xls' ||
+    ext === '.csv' ||
+    ext === '.txt' ||
+    ext === '.log' ||
+    ext === '.png' ||
+    ext === '.jpg' ||
+    ext === '.jpeg' ||
+    ext === '.svg'
+  ) {
+    return {
+      file_category: 'doc_other',
+      cad_format: cadFormat,
+      mime_type: mimeType,
+      cad_tool: cadTool,
+      discipline: 'structural',
+    };
+  }
+
+  return {
+    file_category: 'native_cad',
+    cad_format: cadFormat,
+    mime_type: mimeType,
+    cad_tool: cadTool,
+    discipline: 'structural',
+  };
+}
+
+export function verifyReadOnlyLock(
+  storage: VaultStorageAdapter,
+  storageKey: string,
+  lockResult: boolean,
+): void {
+  if (!lockResult) {
+    throw new DrawingPkgError(
+      'VAULT_LOCK_VERIFICATION_FAILED',
+      500,
+      `受控非 PDF 源文件只读锁盘（0444）失败：${storageKey}`,
+      { storageKey },
+    );
+  }
+  if (typeof storage.resolveLocalPath === 'function' && process.platform !== 'win32') {
+    const localPath = storage.resolveLocalPath(storageKey);
+    const mode = statSync(localPath).mode & 0o777;
+    if ((mode & 0o222) !== 0) {
+      throw new DrawingPkgError(
+        'VAULT_LOCK_VERIFICATION_FAILED',
+        500,
+        `受控非 PDF 源文件只读锁盘核查未通过（期望 0444，实际 0${mode.toString(8)}）：${storageKey}`,
+        { storageKey, mode },
+      );
+    }
+  }
+}
 
 function decodeDrawingBase64Payload(rawBase64: string, cadFormat: string): Buffer {
   const cleaned = rawBase64.replace(/^data:[^;]+;base64,/i, '').replace(/\s+/g, '');
   if (!cleaned) {
     throw new DrawingPkgError('INVALID_FILE_CONTENT', 400, '上传的图档内容为空');
+  }
+  const estBytes = Math.floor((cleaned.length * 3) / 4);
+  if (estBytes > MAX_DRAWING_UPLOAD_BYTES + 1024) {
+    throw new DrawingPkgError(
+      'FILE_TOO_LARGE',
+      413,
+      `图档文件大小超出 50MB 单文件上限`,
+      { maxBytes: MAX_DRAWING_UPLOAD_BYTES },
+    );
   }
   const buf = Buffer.from(cleaned, 'base64');
   if (buf.length === 0) {
@@ -334,7 +612,8 @@ function decodeDrawingBase64Payload(rawBase64: string, cadFormat: string): Buffe
     throw new DrawingPkgError(
       'FILE_TOO_LARGE',
       413,
-      `图档文件大小 ${buf.length} 字节，超出 25MB 单文件上限`,
+      `图档文件大小 ${buf.length} 字节，超出 50MB 单文件上限`,
+      { maxBytes: MAX_DRAWING_UPLOAD_BYTES, actualBytes: buf.length },
     );
   }
   if (cadFormat === 'pdf' && buf.subarray(0, 5).toString('ascii') !== '%PDF-') {
@@ -367,7 +646,20 @@ export async function attachDrawingFile(
   const fileCol = requireCollection(db, 'rd_plm_files');
 
   const input = parsed.data;
-  const cadFormat = inferCadFormat(input.file_name, input.cad_format);
+  const fileExt = path.extname(input.file_name.trim()).toLowerCase();
+  if (!fileExt || !ALLOWED_VAULT_EXTENSIONS.has(fileExt)) {
+    throw new DrawingPkgError(
+      'INVALID_FILE_EXTENSION',
+      400,
+      `不支持的图档文件扩展名：${fileExt || '(无扩展名)'}`,
+      { allowedExtensions: Array.from(ALLOWED_VAULT_EXTENSIONS) },
+    );
+  }
+  const classification = inferDrawingFileClassification(input.file_name, {
+    explicitCadFormat: input.cad_format,
+    craftSubfolder: input.craft_subfolder,
+  });
+  const cadFormat = classification.cad_format;
   let decodedBuffer: Buffer | null = null;
   let effectiveSizeBytes = input.size_bytes;
   let effectiveSha256 = input.sha256;
@@ -423,6 +715,7 @@ export async function attachDrawingFile(
     }
 
     // P1-2: Persist real binary bytes to vault storage so downstream pdf-lib stamping never hits 422 SOURCE_PDF_MISSING
+    // For non-PDF source files, enforce immediate 0444 read-only disk lock + verification.
     if (decodedBuffer) {
       if (!storage) {
         throw new DrawingPkgError(
@@ -432,6 +725,10 @@ export async function attachDrawingFile(
         );
       }
       await storage.putObject(canonicalStorageKey, decodedBuffer);
+      if (cadFormat !== 'pdf') {
+        const locked = await storage.lockReadOnly(canonicalStorageKey);
+        verifyReadOnlyLock(storage, canonicalStorageKey, locked);
+      }
     }
 
     const created = await fileCol.model.create(
@@ -439,9 +736,9 @@ export async function attachDrawingFile(
         file_id: fileId,
         sap_code: input.sap_code ?? pkg.product_code,
         file_name: input.file_name,
-        file_category:
-          cadFormat === 'pdf' ? 'pdf_2d' : cadFormat === 'step' ? 'step_3d' : 'native_cad',
-        cad_tool: cadFormat === 'step' ? 'SolidWorks' : 'CAD',
+        file_category: classification.file_category,
+        cad_tool: classification.cad_tool,
+        mime_type: classification.mime_type,
         version: input.version,
         size_bytes: effectiveSizeBytes,
         sha256: effectiveSha256,

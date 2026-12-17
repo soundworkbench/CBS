@@ -1,4 +1,5 @@
 import { Table } from '@soundworkbench/workbench-kit/patterns';
+import { RdSelect } from '../ui/RdSelect';
 import { TabList } from '../ui/TabList';
 import React from 'react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -31,6 +32,23 @@ const VAULT_SUBTABS: Array<{ key: PlmVaultSubTab; label: string }> = [
 ];
 
 const CAD_TOOLS = ['ALL', 'SolidWorks', 'UG', 'Cadence', 'Altium'] as const;
+const CAD_DISCIPLINE_OPTIONS = [
+  { value: 'ALL', label: '全部专业' },
+  { value: 'structural', label: '结构 CAD' },
+  { value: 'hardware', label: '硬件 ECAD' },
+] as const;
+type CadDisciplineFilter = (typeof CAD_DISCIPLINE_OPTIONS)[number]['value'];
+const CAD_PURPOSE_OPTIONS = [
+  { value: 'ALL', label: '全部用途' },
+  { value: 'ecad_sch', label: '原理图' },
+  { value: 'ecad_pcb', label: 'PCB 版图' },
+  { value: 'ecad_gerber', label: 'Gerber 制板' },
+  { value: 'ecad_assembly', label: '装配与坐标' },
+  { value: 'ecad_fab_spec', label: '制板要求' },
+  { value: 'structural_3d', label: '结构三维' },
+  { value: 'drawing_2d', label: '二维工程图' },
+] as const;
+type CadPurposeFilter = (typeof CAD_PURPOSE_OPTIONS)[number]['value'];
 const LOCK_FILTERS = [
   { value: 'ALL', label: '全部' },
   { value: 'checked_out', label: '已检出' },
@@ -100,7 +118,48 @@ function usePillThumb(depKey: string) {
 
 function isNativeCadFile(file: PlmCadFile): boolean {
   if (file.category === 'native') return true;
-  return /\.(sldasm|sldprt|prt|dsn|brd|schdoc|pcbdoc|olb|intlib)$/i.test(file.fileName);
+  return /\.(sldasm|sldprt|prt|dsn|brd|pcb|schdoc|pcbdoc|olb|intlib|pho|drl|gtl|gbl|cry)$/i.test(
+    file.fileName,
+  );
+}
+
+function inferCadFileDiscipline(file: PlmCadFile): 'structural' | 'hardware' {
+  const text = `${file.fileName} ${file.fileType} ${file.tool}`.toLowerCase();
+  if (
+    /\.(dsn|brd|pcb|schdoc|pcbdoc|pho|rep|drl|lst|gtl|gbl|gerber|gbr|cry)$/i.test(file.fileName) ||
+    /cadence|altium|gerber|原理图|pcb|坐标|制板/.test(text)
+  ) {
+    return 'hardware';
+  }
+  return 'structural';
+}
+
+function matchesCadFilePurpose(file: PlmCadFile, purpose: CadPurposeFilter): boolean {
+  if (purpose === 'ALL') return true;
+  const name = file.fileName.toLowerCase();
+  const type = file.fileType.toLowerCase();
+  if (purpose === 'ecad_sch') {
+    return /\.(dsn|schdoc)$/i.test(name) || /原理图|schematic|\bsch\b/.test(`${name} ${type}`);
+  }
+  if (purpose === 'ecad_pcb') {
+    return /\.(brd|pcb|pcbdoc)$/i.test(name) || /\bpcb\b|版图|layout/.test(`${name} ${type}`);
+  }
+  if (purpose === 'ecad_gerber') {
+    return /\.(gerber|gbr|pho|rep|drl|lst|gtl|gbl)$/i.test(name) || /gerber|光绘/.test(`${name} ${type}`);
+  }
+  if (purpose === 'ecad_assembly') {
+    return /坐标|位号|贴片|\bcpl\b|\bpnp\b|\bsmt\b|装配与坐标/.test(`${name} ${type}`);
+  }
+  if (purpose === 'ecad_fab_spec') {
+    return /制板要求|工艺要求|阻抗|叠层|fab/.test(`${name} ${type}`);
+  }
+  if (purpose === 'structural_3d') {
+    return /\.(step|stp|sldprt|sldasm|prt|iges|igs|stl|obj|brep)$/i.test(name);
+  }
+  if (purpose === 'drawing_2d') {
+    return /\.(pdf|dxf|dwg)$/i.test(name);
+  }
+  return true;
 }
 
 export function PlmCadVault({
@@ -135,6 +194,8 @@ export function PlmCadVault({
   const vaultView = controlledVaultView ?? localVaultView;
   const setVaultView = onVaultViewChange ?? setLocalVaultView;
   const [toolFilter, setToolFilter] = useState<(typeof CAD_TOOLS)[number]>('ALL');
+  const [disciplineFilter, setDisciplineFilter] = useState<CadDisciplineFilter>('ALL');
+  const [purposeFilter, setPurposeFilter] = useState<CadPurposeFilter>('ALL');
   const [lockFilter, setLockFilter] = useState<'ALL' | 'checked_out' | 'controlled'>('ALL');
 
   const [localVaultTotal, setLocalVaultTotal] = useState<number | null>(null);
@@ -164,6 +225,12 @@ export function PlmCadVault({
         if (toolFilter !== 'ALL' && file.tool !== toolFilter && part.tool !== toolFilter) {
           continue;
         }
+        if (disciplineFilter !== 'ALL' && inferCadFileDiscipline(file) !== disciplineFilter) {
+          continue;
+        }
+        if (purposeFilter !== 'ALL' && !matchesCadFilePurpose(file, purposeFilter)) {
+          continue;
+        }
         if (lockFilter !== 'ALL' && file.lockState !== lockFilter) {
           continue;
         }
@@ -180,7 +247,7 @@ export function PlmCadVault({
       }
     }
     return list;
-  }, [parts, toolFilter, lockFilter, query]);
+  }, [parts, toolFilter, disciplineFilter, purposeFilter, lockFilter, query]);
 
   const checkedOutCount = useMemo(
     () =>
@@ -302,7 +369,31 @@ export function PlmCadVault({
               </div>
             </div>
 
-            <div className="plm-bar-right">
+            <div className="plm-bar-right" style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <RdSelect
+                aria-label="按专业筛选图档"
+                data-plm-cad-discipline-filter="true"
+                className="cs-select"
+                style={{ minWidth: 110, fontSize: 12 }}
+                value={disciplineFilter}
+                onValueChange={(nextValue) => setDisciplineFilter(nextValue as CadDisciplineFilter)}
+                options={CAD_DISCIPLINE_OPTIONS.map((opt) => ({
+                  value: opt.value,
+                  label: opt.label,
+                }))}
+              />
+              <RdSelect
+                aria-label="按用途筛选图档"
+                data-plm-cad-purpose-filter="true"
+                className="cs-select"
+                style={{ minWidth: 118, fontSize: 12 }}
+                value={purposeFilter}
+                onValueChange={(nextValue) => setPurposeFilter(nextValue as CadPurposeFilter)}
+                options={CAD_PURPOSE_OPTIONS.map((opt) => ({
+                  value: opt.value,
+                  label: opt.label,
+                }))}
+              />
               <div className="cs-tabs-pill" ref={lockPill.containerRef} data-plm-vault-lock="true">
                 {lockPill.rect.ready && (
                   <i
