@@ -20,17 +20,7 @@ export const ECR_REVIEW_ROLE_LABELS: Readonly<Record<PlmEcrReviewRole, string>> 
   custom: '确认人员',
 });
 
-export const ECR_DEFAULT_NOTIFY_DEPARTMENTS: readonly string[] = Object.freeze([
-  '研发部',
-  '质量部 (DQE/SQE)',
-  '测试部',
-  '生产制造部',
-  '供应链/采购部',
-  '计划物控部 (PMC)',
-  '产品管理部',
-  '项目管理部 (PMO)',
-  '售后与客户服务部',
-]);
+export { ECR_DEFAULT_NOTIFY_DEPARTMENTS } from '../../shared/plm/ecr-departments';
 
 const DEPT_GROUP_MAP: Readonly<Record<string, { groupName: string; channelTag: string }>> = Object.freeze({
   研发部: { groupName: '研发工程变更通告群', channelTag: 'ecn-notify-rd' },
@@ -239,12 +229,13 @@ export function buildEcrNotifyPreview(
     ? `现有库存 ${inv.currentStock ?? 0} / 在途 PO ${inv.inTransitPo ?? 0} / 供应商投产 ${inv.supplierWip ?? 0} · ${inv.disposition || '按评审方案处理'}`
     : '未填写库存与在途处理方案';
 
+  const displayNo = ecr.originalEcrNo ?? ecr.ecrNo;
   const feishuCard: PlmEcrFeishuCard = {
     template: ecr.involvesCertification ? 'orange' : 'purple',
-    title: `[设计变更通告] ${ecr.ecrNo} · ${ecr.title}`,
+    title: `[设计变更通告] ${displayNo} · ${ecr.title}`,
     subtitle: `《设计变更评审单 (JL-QA-005 V1.5)》${ecr.involvesCertification ? ' · 涉及认证变更' : ''}`,
     fields: [
-      { label: '变更编号', value: ecr.ecrNo },
+      { label: '变更编号', value: displayNo },
       { label: '申请人 / 日期', value: `${ecr.applicant || '未填写'} · ${ecr.applyDate || ecr.createdAt.slice(0, 10)}` },
       { label: '项目 / 产品型号', value: `${ecr.projectName || '—'} / ${ecr.productModel || '—'}` },
       { label: '关联料号', value: ecr.targetMaterials.join(', ') || '—' },

@@ -142,6 +142,24 @@ describe('JL-QA-005 V1.5 ECR Frontend Components', () => {
     expect(onOpenNotifyPreview).toHaveBeenCalledWith(SAMPLE_ECR);
   });
 
+  it('shows both original numbers and opens the matching archive by model text in the description', () => {
+    const onSelectEcr = vi.fn();
+    const entries = ['26000001', '26000001-H2'].map((ecrNo, i): PlmEcr => ({
+      ...SAMPLE_ECR, id: i + 1, ecrNo, originalEcrNo: '26000001', isHistoricalImport: true,
+      status: 'notified_archived', productModel: null, beforeChangeDesc: '变更前型号 DEMO-' + i,
+    }));
+    const board = (searchQuery: string) => (
+      <PlmEcrBoard ecrs={entries} searchQuery={searchQuery} onSearchChange={vi.fn()}
+        selectedEcrNo={null} onSelectEcr={onSelectEcr} onOpenNewEcr={vi.fn()} />
+    );
+    const { container, getAllByText, rerender } = render(board('26000001'));
+    expect(getAllByText('26000001')).toHaveLength(2);
+    rerender(board('demo-1'));
+    expect(container.querySelectorAll('[data-plm-ecr-card]')).toHaveLength(1);
+    fireEvent.click(container.querySelector('[data-plm-ecr-open-detail="26000001-H2"]')!);
+    expect(onSelectEcr).toHaveBeenCalledWith(entries[1]);
+  });
+
   it('renders PlmNewEcrFormContent with locked DQE and auto-locks PM + PjM when involvesCertification is checked', () => {
     const onSubmit = vi.fn().mockResolvedValue(undefined);
     const { container } = render(
@@ -151,6 +169,9 @@ describe('JL-QA-005 V1.5 ECR Frontend Components', () => {
     expect(container.querySelectorAll('select:not([aria-hidden="true"])').length).toBe(0);
     expect(container.querySelector('[data-plm-draft-node-role="dqe"]')).not.toBeNull();
     expect(container.querySelector('[data-plm-draft-node-role="product_manager"]')).toBeNull();
+    for (const dept of ['质量工程', '采购计划', '生产中心', '销售', '声像噪声产品线', '数采产品线', '电声产品线']) {
+      expect(container.textContent).toContain(dept);
+    }
 
     const certCheckbox = container.querySelector('[data-plm-cert-switch] button[role="checkbox"]')!;
     fireEvent.click(certCheckbox);

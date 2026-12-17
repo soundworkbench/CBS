@@ -11,6 +11,7 @@ export default defineCollection({
     { fields: ['reason_type'] },
     { fields: ['notify_status'] },
     { fields: ['external_record_id'] },
+    { fields: ['external_table_key', 'external_record_id'], unique: true },
     { fields: ['is_historical_import'] },
   ],
   fields: [
@@ -256,10 +257,24 @@ export default defineCollection({
     },
     {
       type: 'string',
+      name: 'original_ecr_no',
+      allowNull: true,
+      interface: 'input',
+      uiSchema: { type: 'string', title: '原始 ECR 变更单号', 'x-component': 'Input' },
+    },
+    {
+      type: 'string',
+      name: 'external_table_key',
+      allowNull: true,
+      interface: 'input',
+      uiSchema: { type: 'string', title: '外部来源表键', 'x-component': 'Input' },
+    },
+    {
+      type: 'string',
       name: 'external_record_id',
       allowNull: true,
       interface: 'input',
-      uiSchema: { type: 'string', title: '外部历史导入主键', 'x-component': 'Input' },
+      uiSchema: { type: 'string', title: '外部历史记录 ID', 'x-component': 'Input' },
     },
     {
       type: 'boolean',

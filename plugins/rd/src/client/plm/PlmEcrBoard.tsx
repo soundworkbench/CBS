@@ -1,3 +1,4 @@
+import { ECR_DEFAULT_NOTIFY_DEPARTMENTS } from '../../shared/plm/ecr-departments.js';
 import { errorText } from '../api/feedback';
 import { Checkbox, Textarea } from '@soundworkbench/workbench-kit/patterns';
 import { RdSelect } from '../ui/RdSelect';
@@ -73,18 +74,6 @@ const REVIEW_ROLE_OPTIONS: Array<{ value: PlmEcrReviewRole; label: string }> = [
   { value: 'mfg_eng', label: '工程/工艺' },
   { value: 'qa_test', label: '测试组' },
   { value: 'custom', label: '其他确认人' },
-];
-
-const NOTIFY_DEPARTMENTS = [
-  '研发部',
-  '质量部 (DQE/SQE)',
-  '测试部',
-  '生产制造部',
-  '供应链/采购部',
-  '计划物控部 (PMC)',
-  '产品管理部',
-  '项目管理部 (PMO)',
-  '售后与客户服务部',
 ];
 
 const ECR_STATUS_META: Record<PlmEcrStatus, { label: string; badgeClass: string }> = {
@@ -204,8 +193,10 @@ export function PlmEcrBoard({
       const nStatus = e.notifyStatus ?? 'unnotified';
       if (notifyFilter !== 'ALL' && nStatus !== notifyFilter) return false;
       if (query) {
-        const hay =
-          `${e.ecrNo} ${e.title} ${e.productModel ?? ''} ${e.projectName ?? ''} ${e.reasonType} ${e.applicant} ${e.targetMaterials.join(' ')} ${e.convertedEcnNo ?? ''}`.toLowerCase();
+        const hay = [
+          e.ecrNo, e.originalEcrNo, e.title, e.productModel, e.projectName, e.reasonType,
+          e.applicant, ...e.targetMaterials, e.convertedEcnNo, e.beforeChangeDesc, e.afterChangePlan,
+        ].join(' ').toLowerCase();
         if (!hay.includes(query)) return false;
       }
       return true;
@@ -342,7 +333,6 @@ export function PlmEcrBoard({
         )}
       </div>
 
-      {/* Structured 1px thin-border List Grid (zero raw <table>) */}
       {loading && ecrs.length === 0 ? (
         <div className="plm-empty">正在加载设计变更评审单（JL-QA-005 V1.5）…</div>
       ) : pagedItems.length === 0 ? (
@@ -413,7 +403,7 @@ export function PlmEcrBoard({
                 >
                   <div role="cell" style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
                     <span className="plm-code" style={{ fontWeight: 600 }}>
-                      {ecr.ecrNo}
+                      {ecr.originalEcrNo ?? ecr.ecrNo}
                     </span>
                     {ecr.isHistoricalImport && (
                       <span className="cs-badge" style={{ width: 'fit-content' }}>
@@ -810,7 +800,7 @@ export function PlmEcrDetailContent({
           《设计变更评审单 (JL-QA-005 V1.5)》电子表单
         </div>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 10, fontSize: 13 }}>
-          <div><span style={{ color: 'var(--sw-muted-text)' }}>变更编号：</span><strong className="plm-code">{ecr.ecrNo}</strong></div>
+          <div><span style={{ color: 'var(--sw-muted-text)' }}>变更编号：</span><strong className="plm-code">{ecr.originalEcrNo ?? ecr.ecrNo}</strong></div>
           <div><span style={{ color: 'var(--sw-muted-text)' }}>申请日期：</span>{ecr.applyDate || ecr.createdAt.slice(0, 10)}</div>
           <div><span style={{ color: 'var(--sw-muted-text)' }}>申请人：</span>{ecr.applicant || '—'}</div>
           <div><span style={{ color: 'var(--sw-muted-text)' }}>变更动因：</span>{ecr.reasonType}</div>
@@ -1607,7 +1597,7 @@ export function PlmNewEcrFormContent({
       <div style={CARD_BOX_STYLE}>
         <div style={{ fontWeight: 600, fontSize: 14, marginBottom: 10 }}>6. 通告部门多选</div>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-          {NOTIFY_DEPARTMENTS.map((dept) => {
+          {ECR_DEFAULT_NOTIFY_DEPARTMENTS.map((dept) => {
             const active = notifyDepartments.includes(dept);
             return (
               <button

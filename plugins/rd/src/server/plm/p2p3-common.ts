@@ -139,8 +139,11 @@ export const EcrNotifyDispatchSchema = z
   })
   .strict();
 
+const ExternalTableKeySchema = z.string().trim().min(1).max(120).optional();
+
 export const EcrHistoricalImportItemSchema = z
   .object({
+    externalTableKey: ExternalTableKeySchema,
     externalRecordId: z.string().trim().min(1).max(120),
     ecrNo: z.string().trim().min(1).max(64).optional(),
     title: z.string().trim().min(1).max(200),
@@ -167,6 +170,7 @@ export const EcrHistoricalImportItemSchema = z
 
 export const EcrHistoricalImportSchema = z
   .object({
+    externalTableKey: ExternalTableKeySchema,
     records: z.array(EcrHistoricalImportItemSchema).min(1).max(500),
   })
   .strict();

@@ -209,6 +209,8 @@ export interface PlmEcr {
   involvesCertification?: boolean;
   notifyDepartments?: string[];
   notifyStatus?: PlmEcrNotifyStatus;
+  originalEcrNo?: string | null;
+  externalTableKey?: string | null;
   externalRecordId?: string | null;
   isHistoricalImport?: boolean;
   reviewNodes?: PlmEcrReviewNode[];
@@ -338,6 +340,7 @@ export interface PlmEcrNotifyDispatchResponse {
 }
 
 export interface PlmEcrHistoricalImportItem {
+  externalTableKey?: string;
   externalRecordId: string;
   ecrNo?: string;
   title: string;
@@ -362,6 +365,8 @@ export interface PlmEcrHistoricalImportItem {
 }
 
 export interface PlmEcrHistoricalImportInput {
+  /** Default source table ID for records without an individual table key. */
+  externalTableKey?: string;
   records: PlmEcrHistoricalImportItem[];
 }
 

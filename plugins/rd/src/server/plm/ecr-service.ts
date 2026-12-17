@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import type { Database } from '@nocobase/database';
 import type {
   PlmCcbDepartment,
@@ -19,6 +20,7 @@ import type {
   PlmEcrsListResponse,
 } from '../../shared/plm/index';
 import type { WorkbenchActor } from '../auth-helpers';
+import { isPostgresDb } from '../sap-plm-service';
 import { getWhereUsed } from './bom-where-used-service';
 import {
   mapEcnRow,
@@ -100,6 +102,8 @@ function mapEcrRow(raw: Record<string, any>): PlmEcr {
     involvesCertification: involvesCert,
     notifyDepartments: parseJsonArray<string>(raw.notify_departments_json).map(String),
     notifyStatus,
+    originalEcrNo: raw.original_ecr_no ? String(raw.original_ecr_no) : null,
+    externalTableKey: raw.external_table_key ? String(raw.external_table_key) : null,
     externalRecordId: raw.external_record_id ? String(raw.external_record_id) : null,
     isHistoricalImport: Boolean(raw.is_historical_import),
     reviewNodes: parseJsonArray<PlmEcrReviewNode>(raw.review_nodes_json),
@@ -147,7 +151,10 @@ export async function listEcrs(
       if (q) {
         const hit =
           e.ecrNo.toLowerCase().includes(q) ||
+          (e.originalEcrNo ?? '').toLowerCase().includes(q) ||
           e.title.toLowerCase().includes(q) ||
+          (e.beforeChangeDesc ?? '').toLowerCase().includes(q) ||
+          (e.afterChangePlan ?? '').toLowerCase().includes(q) ||
           (e.productModel ?? '').toLowerCase().includes(q) ||
           (e.projectName ?? '').toLowerCase().includes(q) ||
           e.applicant.toLowerCase().includes(q) ||
@@ -861,7 +868,7 @@ export async function dispatchEcrNotification(
         mode,
         autoNotifyEnabled,
         externalSent: false,
-        blockedBySafetySwitch: !autoNotifyEnabled,
+        blockedBySafetySwitch: Boolean(ecr.isHistoricalImport) || !autoNotifyEnabled,
         preview,
       };
     }
@@ -937,6 +944,21 @@ export async function dispatchEcrNotification(
   });
 }
 
+// Legacy imports without a table ID occupy a separate namespace. Explicit keys are non-empty.
+function historicalSourceKey(tableKey: string, recordId: string): string {
+  return JSON.stringify([tableKey, recordId]);
+}
+
+// ecr_no remains the unique action/deep-link key. Keep the full source number separately.
+function availableHistoricalNo(base: string, taken: ReadonlyMap<string, unknown>): string {
+  let candidate = base;
+  for (let n = 2; taken.has(candidate); n++) {
+    const suffix = '-H' + n;
+    candidate = base.slice(0, 64 - suffix.length) + suffix;
+  }
+  return candidate;
+}
+
 export async function importHistoricalEcrs(
   db: Database,
   input: unknown,
@@ -955,42 +977,45 @@ export async function importHistoricalEcrs(
 
   return db.sequelize.transaction(async (transaction: any) => {
     const ecrModel = db.getCollection('rd_plm_ecrs')!.model;
+    // Concurrent batches can compete for the same number even across different tables.
+    if (isPostgresDb(db)) {
+      await db.sequelize.query("SELECT pg_advisory_xact_lock(hashtext('rd_plm_ecrs:history'))", { transaction });
+    }
     const existingRows = (await ecrModel.findAll({ transaction })).map(toPlain);
-
-    const byExtId = new Map<string, Record<string, any>>();
+    const bySource = new Map<string, Record<string, any>>();
     const byEcrNo = new Map<string, Record<string, any>>();
-    const existingEcrNos: string[] = [];
 
     for (const r of existingRows) {
-      if (r.external_record_id) byExtId.set(String(r.external_record_id), r);
-      if (r.ecr_no) {
-        const code = String(r.ecr_no);
-        byEcrNo.set(code, r);
-        existingEcrNos.push(code);
+      if (r.external_record_id) {
+        bySource.set(historicalSourceKey(r.external_table_key ?? '', r.external_record_id), r);
       }
+      if (r.ecr_no) byEcrNo.set(String(r.ecr_no), r);
     }
 
-    let seq = nextSequenceNumber(existingEcrNos, /^ECR-\d{4}-(\d+)$/);
+    let seq = nextSequenceNumber([...byEcrNo.keys()], /^ECR-\d{4}-(\d+)$/);
     let createdCount = 0;
     let updatedCount = 0;
+    let skippedCount = 0;
     const items: PlmEcr[] = [];
 
     for (const rec of parsed.data.records) {
-      const extId = rec.externalRecordId.trim();
-      const requestedEcrNo = rec.ecrNo?.trim() || '';
-      const matchedByExt = byExtId.get(extId);
+      const tableKey = rec.externalTableKey ?? parsed.data.externalTableKey ?? '';
+      const extId = rec.externalRecordId;
+      const sourceKey = historicalSourceKey(tableKey, extId);
+      const matched = bySource.get(sourceKey);
+      const requestedEcrNo = rec.ecrNo;
       const matchedByNo = requestedEcrNo ? byEcrNo.get(requestedEcrNo) : undefined;
 
-      if (matchedByExt && !Boolean(matchedByExt.is_historical_import)) {
+      if (matched && !matched.is_historical_import) {
         throw new PlmServiceError(
           'HISTORICAL_IMPORT_CONFLICT',
           409,
-          `外部记录 ${extId} 命中非历史现网变更单 ${String(matchedByExt.ecr_no)}，禁止通过历史导入覆盖`,
-          { externalRecordId: extId, ecrNo: String(matchedByExt.ecr_no) },
+          `外部记录 ${extId} 命中非历史现网变更单 ${String(matched.ecr_no)}，禁止通过历史导入覆盖`,
+          { externalRecordId: extId, ecrNo: String(matched.ecr_no) },
         );
       }
 
-      if (!matchedByExt && matchedByNo && !Boolean(matchedByNo.is_historical_import)) {
+      if (!matched && matchedByNo && !matchedByNo.is_historical_import) {
         throw new PlmServiceError(
           'HISTORICAL_IMPORT_CONFLICT',
           409,
@@ -999,25 +1024,22 @@ export async function importHistoricalEcrs(
         );
       }
 
-      const matched =
-        matchedByExt ??
-        (matchedByNo && Boolean(matchedByNo.is_historical_import) ? matchedByNo : undefined);
-
       const materials = normalizeTargetMaterials(rec.targetMaterials);
       const safeStatus: PlmEcrStatus = rec.status === 'rejected' ? 'rejected' : 'notified_archived';
       const ecrNo = matched
         ? String(matched.ecr_no)
-        : rec.ecrNo?.trim() || `ECR-${year}-${String(seq++).padStart(4, '0')}`;
+        : availableHistoricalNo(requestedEcrNo ?? `ECR-${year}-${String(seq++).padStart(4, '0')}`, byEcrNo);
 
       const payload: Record<string, unknown> = {
         ecr_no: ecrNo,
+        original_ecr_no: requestedEcrNo ?? matched?.original_ecr_no ?? null,
         title: rec.title,
         reason_type: rec.reasonType ?? '品质整改',
         target_materials_json: materials,
         safety_impact_flag: Boolean(rec.involvesCertification),
         status: safeStatus,
-        applicant: rec.applicant?.trim() || actor.name,
-        apply_date: rec.applyDate?.trim() || nowIso.slice(0, 10),
+        applicant: rec.applicant || matched?.applicant || actor.name,
+        apply_date: rec.applyDate || matched?.apply_date || nowIso.slice(0, 10),
         project_name: rec.projectName?.trim() || null,
         product_model: rec.productModel?.trim() || null,
         before_change_desc: rec.beforeChangeDesc?.trim() || null,
@@ -1030,18 +1052,24 @@ export async function importHistoricalEcrs(
         involves_certification: Boolean(rec.involvesCertification),
         notify_departments_json: rec.notifyDepartments ?? [],
         notify_status: 'notified',
+        external_table_key: tableKey,
         external_record_id: extId,
         is_historical_import: true,
         review_nodes_json: Array.isArray(rec.reviewNodes) ? rec.reviewNodes : [],
         eval_note: rec.evalNote?.trim() || '2026 历史变更评审单只读归档导入',
-        notified_at: new Date(nowMs),
-        notified_by: actor.name,
+        notified_at: matched?.notified_at ?? new Date(nowMs),
+        notified_by: matched?.notified_by ?? actor.name,
       };
 
       if (matched) {
-        await ecrModel.update(payload, { where: { ecr_no: ecrNo }, transaction });
+        if (Object.entries(payload).every(([field, value]) => isDeepStrictEqual(matched[field], value))) {
+          skippedCount++;
+          items.push(mapEcrRow(matched));
+          continue;
+        }
+        await ecrModel.update(payload, { where: { id: matched.id, is_historical_import: true }, transaction });
         const merged = { ...matched, ...payload, updatedAt: nowIso };
-        byExtId.set(extId, merged);
+        bySource.set(sourceKey, merged);
         byEcrNo.set(ecrNo, merged);
         updatedCount++;
         items.push(mapEcrRow(merged));
@@ -1062,7 +1090,7 @@ export async function importHistoricalEcrs(
           { transaction },
         );
         const plainCreated = toPlain(created);
-        byExtId.set(extId, plainCreated);
+        bySource.set(sourceKey, plainCreated);
         byEcrNo.set(ecrNo, plainCreated);
         createdCount++;
         items.push(mapEcrRow(plainCreated));
@@ -1073,7 +1101,7 @@ export async function importHistoricalEcrs(
       ok: true as const,
       created: createdCount,
       updated: updatedCount,
-      skipped: 0,
+      skipped: skippedCount,
       externalNotificationsSent: 0 as const,
       items,
     };
