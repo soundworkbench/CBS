@@ -2,7 +2,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import type { ActionHandler } from '@nocobase/server';
 import type { Database } from '@nocobase/database';
 import {
-  digest, fingerprint, identifier, localFields, validateEnvelope, writebackRoute,
+  digest, fingerprint, identifier, localFields, typeKey, validateEnvelope, writebackRoute,
   type Editor, type Entity, type Fields, type Row, type WritebackRoute,
 } from './contract';
 
@@ -14,6 +14,13 @@ export function tagMcpAction(handler: ActionHandler): ActionHandler {
 export const channelOf = (actor: Editor) => mcp.getStore() ? 'mcp' : actor.sourceChannel ?? 'workbench';
 
 export const weeklyWritebackEnabled = () => process.env.RD_MEEGLE_WRITEBACK_WEEKLY_ENABLED === 'true';
+// Only an unset list permits every project. An empty configured list denies all.
+export function nodeWritebackProjects(): string[] | null {
+  if (process.env.RD_MEEGLE_WRITEBACK_NODE_ENABLED !== 'true') return [];
+  const ids = process.env.RD_MEEGLE_WRITEBACK_NODE_PROJECT_IDS;
+  return ids === undefined ? null : ids.split(',').map(id => id.trim()).filter(Boolean);
+}
+
 export const enabledRoute = () => process.env.MEEGLE_WRITEBACK_ENABLED === 'true' ? writebackRoute() : undefined;
 
 export async function activeRoute(db: Database, transaction: unknown) {
@@ -26,27 +33,29 @@ export async function activeRoute(db: Database, transaction: unknown) {
 }
 
 export type Edit = {
-  kind: 'project' | 'task' | 'create_subtask';
+  kind: 'node' | 'project' | 'task' | 'create_subtask';
   row: Row;
   patch: Row;
   parentExternalId?: string | null;
 };
 
 function envelope({ kind, row, patch, parentExternalId }: Edit, actor: Editor, route: WritebackRoute) {
-  if (!['project', 'task', 'create_subtask'].includes(kind)) throw new Error('INVALID_WRITEBACK_OPERATION');
+  if (!['node', 'project', 'task', 'create_subtask'].includes(kind)) throw new Error('INVALID_WRITEBACK_OPERATION');
   const create = kind === 'create_subtask';
   if (create && !route.relationKey) return;
   const isProject = kind === 'project';
+  const isNode = kind === 'node';
+  if (isNode && row.source !== 'meegle') return;
   if (isProject && (row.source !== 'meegle' || row.data_source !== 'live')) return;
-  if (!isProject && !create && (row.source_system !== 'meegle' || !row.external_work_item_id ||
+  if (!isNode && !isProject && !create && (row.source_system !== 'meegle' || !row.external_work_item_id ||
       !['04', '12'].includes(row.external_item_type) ||
       (patch.project_id !== undefined && patch.project_id !== row.project_id))) return;
-  const entity: Entity = isProject ? 'project' : create || row.external_item_type === '12' ? 'subtask' : 'task';
-  const projectId = isProject ? row.work_item_id : row.project_id;
+  const entity: Entity = isNode ? 'node' : isProject ? 'project' : create || row.external_item_type === '12' ? 'subtask' : 'task';
+  const projectId = isNode ? row.project_work_item_id : isProject ? row.work_item_id : row.project_id;
   if (!projectId || /^NAT-/i.test(projectId)) return;
   const changed = (k: string) => patch[k] !== undefined && (create || (row[k] ?? null) !== patch[k]);
   // Snapshot the whole schedule here, including an unchanged endpoint from a partial bulk edit.
-  const schedule = entity === 'task' && (changed('planned_start') || changed('planned_end'));
+  const schedule = (isNode || entity === 'task') && (changed('planned_start') || changed('planned_end'));
   // Keep v2 name edits independent of local-only weekly changes in the same patch.
   const allowed = isProject && !weeklyWritebackEnabled() ? ['name'] : localFields[entity];
   const keys = allowed.filter(k => changed(k) ||
@@ -56,12 +65,12 @@ function envelope({ kind, row, patch, parentExternalId }: Edit, actor: Editor, r
   const localId = String(isProject ? row.work_item_id : row.id);
   const after: Fields = Object.fromEntries(keys.map(k => [k, patch[k] === undefined ? row[k] ?? null : patch[k]]));
   const before: Fields = create ? {} : Object.fromEntries(keys.map(k => [k, row[k] ?? null]));
-  const externalId = isProject ? projectId : create ? null : row.external_work_item_id;
+  const externalId = isNode ? row.node_key : isProject ? projectId : create ? null : row.external_work_item_id;
   const event = {
-    space_key: route.space, entity_type: entity, meegle_type_key: route.types[entity],
+    space_key: route.space, entity_type: entity, meegle_type_key: typeKey(route, entity),
     local_id: localId, external_id: externalId, project_id: projectId,
-    parent_external_id: parentExternalId ?? null, local_version: patch.lock_version,
-    operation: create ? 'create_subtask' : 'update',
+    parent_external_id: isNode ? projectId : parentExternalId ?? null, local_version: patch.lock_version,
+    operation: isNode ? 'update_node' : create ? 'create_subtask' : 'update',
     changed_fields_json: keys, before_json: before, after_json: after,
     actor_user_id: identifier.parse(actor.userId), source_channel: channelOf(actor),
     echo_fingerprint: fingerprint(after),
@@ -73,10 +82,13 @@ function envelope({ kind, row, patch, parentExternalId }: Edit, actor: Editor, r
 
 // One bound INSERT for the whole successful batch. SHARE serializes enable/disable with commit.
 export async function enqueueEdits(db: Database, transaction: unknown, actor: Editor, edits: Edit[]) {
-  if (edits.length === 0) return;
+  const projects = nodeWritebackProjects();
+  const eligible = edits.filter(edit => edit.kind !== 'node' || projects === null ||
+    projects.includes(edit.row.project_work_item_id));
+  if (!eligible.length) return;
   const route = await activeRoute(db, transaction);
   if (!route) return;
-  const events = edits.map(edit => envelope(edit, actor, route)).filter(Boolean);
+  const events = eligible.map(edit => envelope(edit, actor, route)).filter(Boolean);
   await insertEvents(db, transaction, events);
 }
 
@@ -92,7 +104,7 @@ export async function insertEvents(db: Database, transaction: unknown, events: (
       e.actor_user_id,e.source_channel,e.echo_fingerprint,e.idempotency_key
     FROM jsonb_populate_recordset(NULL::rd_meegle_writeback_outbox,$1::jsonb) e
     JOIN rd_projects p ON p.work_item_id=e.project_id AND p.source='meegle' AND p.data_source='live'
-    WHERE e.operation IN ('update','create') OR EXISTS (
+    WHERE e.operation IN ('update','create','update_node') OR EXISTS (
       SELECT 1 FROM rd_ipd_tasks t WHERE t.source_system='meegle' AND t.external_item_type='04'
         AND t.project_id=e.project_id AND t.external_work_item_id=e.parent_external_id)
     ON CONFLICT (idempotency_key) DO NOTHING`, { transaction, bind: [JSON.stringify(events)] });

@@ -1,6 +1,8 @@
 import { projectScope } from '../project-scope';
 import { weeklyFields } from '../../shared/weekly';
 import { captureWeekly, weeklyColumns } from '../weekly';
+import { WORKBENCH_WRITE_ALLOWED_ROLES } from '../../shared/access-control/roles';
+import { identifier, localFields, nodeFields } from '../meegle-writeback/contract';
 import { channelOf, enqueueEdits } from '../meegle-writeback/enqueue';
 import { randomUUID } from 'node:crypto';
 import type { Database } from '@nocobase/database';
@@ -646,7 +648,7 @@ export interface UpdateWorkflowNodeResult {
 }
 
 /**
- * Updates a workflow node on a native IPD project with Meegle read-only protection,
+ * Updates native IPD nodes or a restricted set of live synced node fields with
  * row-level LOCK.UPDATE, optimistic CAS (`expectedLockVersion`), scoped idempotency,
  * symmetric tailoring policy, and immutable audit logging.
  */
@@ -654,6 +656,7 @@ export async function updateWorkflowNode(
   db: Database,
   rawInput: UpdateWorkflowNodeInput,
   actor: IpdActor,
+  verifiedWriteRole?: string,
 ): Promise<UpdateWorkflowNodeResult> {
   const parsed = UpdateWorkflowNodeInputSchema.safeParse(rawInput);
   if (!parsed.success) {
@@ -665,6 +668,7 @@ export async function updateWorkflowNode(
     );
   }
   const input = parsed.data;
+  await projectScope(db)?.requireProject(input.projectId);
   if (input.ownerRole || input.note) {
     assertZeroPiiPayload({ ownerRole: input.ownerRole, note: input.note }, '节点更新内容');
   }
@@ -678,7 +682,7 @@ export async function updateWorkflowNode(
 
     const projRow = await projCol.model.findOne({
       where: { work_item_id: input.projectId },
-      ...txOpts,
+      ...lockOpts,
     });
     if (!projRow) {
       throw new IpdServiceError('PROJECT_NOT_FOUND', 404, `未找到研发项目 ${input.projectId}`, {
@@ -686,7 +690,9 @@ export async function updateWorkflowNode(
       });
     }
     const project = toPlainRow(projRow);
-    assertNativeWritableProject(project, input.projectId);
+    const synced = project.source === 'meegle' && project.data_source === 'live' &&
+      project.status !== 'archived' && !/^NAT-/i.test(input.projectId);
+    if (!synced) assertNativeWritableProject(project, input.projectId);
 
     const nodeRow = await nodeCol.model.findOne({
       where: { project_work_item_id: input.projectId, node_key: input.nodeKey },
@@ -702,11 +708,24 @@ export async function updateWorkflowNode(
     }
     const node = toPlainRow(nodeRow);
 
-    // [P2-3] Require authenticated userId + authorized role (owner role or PMO/PDT/TR, no 'root')
-    const { userId: actorUserId, cleanRoles } = assertAuthenticatedNodeUpdater(
-      actor,
-      String(node.owner_role ?? ''),
-    );
+    // Only the named HTTP action passes the active role intersected with host membership.
+    // MCP and callback callers retain their native-only permissions.
+    if (synced) {
+      if (!actor.userId || !identifier.safeParse(actor.userId).success ||
+          !WORKBENCH_WRITE_ALLOWED_ROLES.some(role => role === verifiedWriteRole)) {
+        throw new IpdServiceError('ACTOR_UNAUTHORIZED', 403, '需要已核验的工作台编辑权限');
+      }
+      if (node.source !== 'meegle' || !identifier.safeParse(input.nodeKey).success ||
+          !identifier.safeParse(input.projectId).success || node.is_tailored_out ||
+          Object.keys(input).some(key => !['projectId', 'nodeKey', 'expectedLockVersion',
+            'plannedStart', 'plannedEnd', 'status', 'note', 'idempotencyKey'].includes(key))) {
+        throw new IpdServiceError('INVALID_INPUT', 400, '同步节点仅允许更新排期、状态和进展备注');
+      }
+      assertZeroPiiPayload(input, '节点更新内容');
+    }
+    const { userId: actorUserId, cleanRoles } = synced
+      ? { userId: actor.userId!, cleanRoles: new Set<string>() }
+      : assertAuthenticatedNodeUpdater(actor, String(node.owner_role ?? ''));
 
     if (input.idempotencyKey) {
       const existingAudit = await auditCol.model.findOne({
@@ -716,6 +735,7 @@ export async function updateWorkflowNode(
       if (existingAudit) {
         const ex = toPlainRow(existingAudit);
         const sameScope =
+          (!synced || String(ex.actor_user_id) === actorUserId) &&
           String(ex.project_work_item_id ?? '') === input.projectId &&
           String(ex.node_key ?? '') === input.nodeKey &&
           (String(ex.action ?? '') === 'status_changed' ||
@@ -814,6 +834,31 @@ export async function updateWorkflowNode(
     if (input.actualEnd !== undefined) patch.actual_end = input.actualEnd;
     if (input.isTailoredOut !== undefined) patch.is_tailored_out = input.isTailoredOut;
 
+    if (synced) {
+      const raw = parseJsonObject<Record<string, unknown>>(node.raw_json) ?? {};
+      node.planned_start ??= raw.es ?? null;
+      node.planned_end ??= raw.ef ?? null;
+      if (input.note !== undefined) patch.note = input.note;
+      if (input.status !== undefined) {
+        patch.status = input.status === 'done' ? 'finished' :
+          input.status === 'in_progress' ? 'doing' : input.status;
+      }
+      const fields = Object.fromEntries(localFields.node.filter(k => k in patch).map(k => [k, patch[k]]));
+      const start = input.plannedStart === undefined ? node.planned_start : input.plannedStart;
+      const end = input.plannedEnd === undefined ? node.planned_end : input.plannedEnd;
+      const changed = Object.keys(fields).filter(k => (node[k] ?? null) !== fields[k]);
+      if (!changed.length || !nodeFields.safeParse(fields).success ||
+          ((input.plannedStart !== undefined || input.plannedEnd !== undefined) &&
+            (!nodeFields.safeParse({ planned_start: start, planned_end: end }).success ||
+             (typeof start === 'string' && typeof end === 'string' && start > end)))) {
+        throw new IpdServiceError('INVALID_INPUT', 400, '请检查节点排期、状态及变更内容');
+      }
+      patch.local_edited_fields = mergeLocalEditedFields(node.local_edited_fields, changed);
+      patch.raw_json = { ...raw, es: start, ef: end, s: patch.status ?? node.status,
+        ...(input.note !== undefined && { note: input.note }) };
+      await enqueueEdits(db, transaction, { userId: actorUserId }, [{ kind: 'node', row: node, patch }]);
+    }
+
     const updateRes = await nodeCol.model.update(patch, {
       where: {
         project_work_item_id: input.projectId,
@@ -832,7 +877,10 @@ export async function updateWorkflowNode(
       );
     }
 
-    const beforeSnapshot = {
+    const beforeSnapshot = synced ? {
+      status: node.status, planned_start: node.planned_start, planned_end: node.planned_end,
+      note: node.note ?? null, lock_version: currentLockVersion,
+    } : {
       status: currentStatus,
       owner_role: node.owner_role,
       planned_start: node.planned_start ?? null,
@@ -842,7 +890,10 @@ export async function updateWorkflowNode(
       is_tailored_out: Boolean(node.is_tailored_out),
       lock_version: currentLockVersion,
     };
-    const afterSnapshot = {
+    const afterSnapshot = synced ? {
+      ...beforeSnapshot, lock_version: nextLockVersion,
+      ...Object.fromEntries(localFields.node.filter(k => k in patch).map(k => [k, patch[k]])),
+    } : {
       ...beforeSnapshot,
       ...patch,
       ...(input.note ? { note: input.note } : {}),
@@ -860,7 +911,7 @@ export async function updateWorkflowNode(
         node_key: input.nodeKey,
         action,
         actor_user_id: actorUserId,
-        actor_role: actor.role,
+        actor_role: synced ? verifiedWriteRole : actor.role,
         source_channel: input.sourceChannel ?? 'workbench',
         before_json: beforeSnapshot,
         after_json: afterSnapshot,
