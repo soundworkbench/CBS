@@ -140,7 +140,7 @@ describe('v2.2.65 Frontend Wiring — Routes, Sidebar, ProjectsView, FlowView Dr
     });
   });
 
-  it('mounts DrawingPackagesView under PlmCadVault "结构图纸包" sub-tab with at most 1 search input', async () => {
+  it('mounts DrawingPackagesView under PlmCadVault "受控图纸包" sub-tab with at most 1 search input', async () => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
       new Response(
         JSON.stringify({
@@ -200,7 +200,7 @@ describe('v2.2.65 Frontend Wiring — Routes, Sidebar, ProjectsView, FlowView Dr
       'button[data-plm-subtab="drawing_packages"]',
     );
     expect(drawingTabBtn).toBeTruthy();
-    expect(drawingTabBtn!.textContent?.trim()).toBe('结构图纸包');
+    expect(drawingTabBtn!.textContent?.trim()).toBe('受控图纸包');
 
     act(() => {
       drawingTabBtn!.click();

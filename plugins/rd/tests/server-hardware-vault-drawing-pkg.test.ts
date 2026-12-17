@@ -24,7 +24,7 @@ import {
   SAFE_EXTENSION_MIME,
   VaultUploadInputSchema,
 } from '../src/server/plm/vault-common.js';
-import { uploadVaultFile } from '../src/server/plm/vault-upload-service.js';
+import { uploadVaultFile, initVaultChunkedUpload, uploadVaultChunk, completeVaultChunkedUpload } from '../src/server/plm/vault-upload-service.js';
 import { downloadVaultFile } from '../src/server/plm/vault-version-service.js';
 import { LocalVaultStorageAdapter } from '../src/server/vault-storage-adapter.js';
 import {
@@ -164,6 +164,8 @@ describe('Hardware Vault & Drawing Package Capabilities', () => {
     }
 
     const forcedAttachmentExts = [
+      '.txt',
+      '.log',
       '.rar',
       '.7z',
       '.dsn',
@@ -191,6 +193,8 @@ describe('Hardware Vault & Drawing Package Capabilities', () => {
     const db = createInMemoryDb();
     const env = { RD_PLM_VAULT_DIR: tmpVaultDir };
     const samples: Array<{ name: string; category: any }> = [
+      { name: 'REPORT.TXT', category: 'doc_other' },
+      { name: 'build.log', category: 'doc_other' },
       { name: 'MAIN_BOARD.dsn', category: 'ecad_sch' },
       { name: 'GERBER_PKG.rar', category: 'ecad_archive' },
       { name: 'MAIN_BOARD.brd', category: 'ecad_pcb' },
@@ -394,6 +398,66 @@ describe('Hardware Vault & Drawing Package Capabilities', () => {
     ).rejects.toMatchObject({ code: 'FILE_TOO_LARGE', status: 413 });
   });
 
+  it.each([26, 50])('streams %i MiB into a single controlled package file', async (mib) => {
+    const db = createInMemoryDb();
+    const env = { RD_PLM_VAULT_DIR: tmpVaultDir };
+    const pkg = await createDrawingPackage(db, {
+      package_code: 'DP-STREAM', product_code: 'HW-01', product_name: '样机', package_name: '主板',
+    }, ownerActor);
+    const input = {
+      sapCode: pkg.product_code, fileName: 'design.brd', fileCategory: 'native_cad',
+      totalSize: mib * 1024 * 1024, totalChunks: mib / 2,
+      drawing: { drawing_package_id: pkg.package_code, expected_lock_version: 1,
+        craft_subfolder: 'PCB', drawing_no: 'D-01' },
+    };
+    const init = (totalSize: number) => initVaultChunkedUpload(db, { ...input, totalSize }, ownerActor, Date.now(), env);
+    await expect(init(MAX_DRAWING_UPLOAD_BYTES + 1)).rejects.toMatchObject({ code: 'FILE_TOO_LARGE' });
+    const { uploadId, chunkSize } = await init(input.totalSize);
+    const digest = createHash('sha256');
+    for (let chunkIndex = 0; chunkIndex < input.totalChunks; chunkIndex++) {
+      const bytes = Buffer.alloc(chunkSize, chunkIndex);
+      digest.update(bytes);
+      await uploadVaultChunk({ uploadId, chunkIndex, chunkBase64: bytes.toString('base64') }, ownerActor, env);
+    }
+    const file = await completeVaultChunkedUpload(db, { uploadId }, ownerActor, Date.now(), env);
+    const rows = await db.getCollection('rd_plm_files').model.findAll();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      file_id: file.fileId, file_category: 'ecad_pcb', drawing_package_id: pkg.package_code,
+      craft_subfolder: 'PCB', drawing_no: 'D-01', size_bytes: input.totalSize,
+      sha256: digest.digest('hex'), signoff_locked: true,
+    });
+    const stat = fs.statSync(storage.resolveLocalPath(rows[0].storage_key));
+    expect(stat.size).toBe(input.totalSize);
+    expect(stat.mode & 0o222).toBe(0);
+    expect(await db.getCollection('rd_plm_drawing_packages').model.findOne({})).toMatchObject({
+      file_count: 1, lock_version: 2,
+    });
+  });
+
+  it('rechecks the package version at completion and rejects invalid PDF bytes', async () => {
+    const db = createInMemoryDb();
+    const env = { RD_PLM_VAULT_DIR: tmpVaultDir };
+    const pkg = await createDrawingPackage(db, {
+      package_code: 'DP-RACE', product_code: 'HW-01', product_name: '样机', package_name: '主板',
+    }, ownerActor);
+    const complete = async (fileName: string) => {
+      const { uploadId } = await initVaultChunkedUpload(db, {
+        sapCode: pkg.product_code, fileName, fileCategory: 'native_cad', totalSize: 5, totalChunks: 1,
+        drawing: { drawing_package_id: pkg.package_code, expected_lock_version: 1, craft_subfolder: 'PCB' },
+      }, ownerActor, Date.now(), env);
+      await uploadVaultChunk({ uploadId, chunkIndex: 0, chunkBase64: Buffer.from('hello').toString('base64') }, ownerActor, env);
+      if (fileName.endsWith('.brd')) {
+        await db.getCollection('rd_plm_drawing_packages').model.update({ lock_version: 2 });
+      }
+      return completeVaultChunkedUpload(db, { uploadId }, ownerActor, Date.now(), env);
+    };
+    await expect(complete('invalid.pdf')).rejects.toMatchObject({ code: 'INVALID_PDF_CONTENT' });
+    await expect(complete('board.brd')).rejects.toMatchObject({ code: 'LOCK_VERSION_CONFLICT' });
+    expect(await db.getCollection('rd_plm_files').model.findAll()).toHaveLength(0);
+    expect(fs.readdirSync(path.join(tmpVaultDir, 'drawing-packages', pkg.package_code))).toEqual([]);
+  });
+
   it('locks non-PDF drawing package sources to 0444 on disk, enforces attachment download header, and blocks SHA-256 tampering', async () => {
     const db = createInMemoryDb();
     const pkg = await createDrawingPackage(
@@ -454,6 +518,15 @@ describe('Hardware Vault & Drawing Package Capabilities', () => {
       } as any;
     };
 
+    for (const file_name of ['report.txt', 'board.LOG']) {
+      const textFile = await attachDrawingFile(db, pkg.package_code, {
+        file_name, craft_subfolder: '原理图', content_base64: Buffer.from('demo').toString('base64'),
+      }, ownerActor, storage);
+      const ctx = makeCtx({ package_code: pkg.package_code, file_id: textFile.file_id, inline: 'true' });
+      await actions.drawingPkgDownload(ctx, async () => {});
+      expect(ctx.status).toBe(200);
+      expect(ctx.responseHeaders['Content-Disposition']).toMatch(/^attachment;/);
+    }
     const okCtx = makeCtx({
       package_code: pkg.package_code,
       file_id: attached.file_id,

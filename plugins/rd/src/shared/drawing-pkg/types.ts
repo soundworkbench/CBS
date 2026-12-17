@@ -108,29 +108,31 @@ export const DRAWING_PURPOSE_LABELS: Record<DrawingPurpose, string> = {
   structural_cad: '结构件 / 装配图',
 };
 
+const STRUCTURAL_FOLDER_RE = /板框|机加|注塑|钣金/;
 const HARDWARE_FOLDER_RE = /原理图|pcb|gerber|坐标|制板|ecad|硬件|贴片|光绘/i;
 
 export function inferPackageDiscipline(
-  pkg: Pick<DrawingPackage, 'craft_folders' | 'package_name'>,
+  pkg: Pick<DrawingPackage, 'craft_folders' | 'package_name' | 'discipline'>,
 ): 'structural' | 'hardware' {
-  if (
-    pkg.craft_folders.some((folder) => HARDWARE_FOLDER_RE.test(folder)) ||
-    HARDWARE_FOLDER_RE.test(pkg.package_name)
-  ) {
-    return 'hardware';
-  }
-  return 'structural';
+  if (pkg.discipline === 'hardware' || pkg.discipline === 'structural') return pkg.discipline;
+  const hardwareHint = (text: string) =>
+    !STRUCTURAL_FOLDER_RE.test(text) && HARDWARE_FOLDER_RE.test(text);
+  return pkg.craft_folders.some(hardwareHint) || hardwareHint(pkg.package_name)
+    ? 'hardware'
+    : 'structural';
 }
 
 export function matchesPackagePurpose(
-  pkg: Pick<DrawingPackage, 'craft_folders' | 'package_name'>,
+  pkg: Pick<DrawingPackage, 'craft_folders' | 'package_name' | 'discipline'>,
   purpose: DrawingPurpose,
 ): boolean {
   if (purpose === 'all') return true;
   if (purpose === 'structural_cad') {
     return inferPackageDiscipline(pkg) === 'structural';
   }
-  const haystack = `${pkg.package_name} ${pkg.craft_folders.join(' ')}`;
+  if (pkg.discipline === 'structural') return false;
+  const haystack = [pkg.package_name, ...pkg.craft_folders]
+    .filter((text) => !STRUCTURAL_FOLDER_RE.test(text)).join(' ');
   if (purpose === 'ecad_sch') return /原理图|schematic|\bsch\b/i.test(haystack);
   if (purpose === 'ecad_pcb') return /\bpcb\b|版图|layout/i.test(haystack);
   if (purpose === 'ecad_gerber') return /gerber|光绘/i.test(haystack);
@@ -220,6 +222,7 @@ export const DrawingPackageSchema = z.object({
   product_code: z.string().trim().min(1).max(64),
   product_name: z.string().trim().min(1).max(160),
   package_name: z.string().trim().min(1).max(200),
+  discipline: z.enum(DRAWING_PACKAGE_TEMPLATES).nullable().optional(),
   version: z.string().trim().min(1).max(32).default('V0.1'),
   stage_stamp: StageStampSchema,
   status: DrawingPackageStatusSchema.default('draft'),
@@ -297,6 +300,7 @@ export const CreateDrawingPackageInputSchema = z.object({
   product_code: z.string().trim().min(1).max(64),
   product_name: z.string().trim().min(1).max(160),
   package_name: z.string().trim().min(1).max(200),
+  discipline: z.enum(DRAWING_PACKAGE_TEMPLATES).nullable().optional(),
   version: z.string().trim().min(1).max(32).default('V0.1'),
   stage_stamp: StageStampSchema.optional(),
   craft_folders: z.array(SafeCraftFolderSchema).min(1).optional(),
@@ -318,6 +322,15 @@ export type OrganizeCraftFoldersInput = z.infer<typeof OrganizeCraftFoldersInput
  * Client-supplied file attachment input.
  * Deliberately excludes `storage_key` so callers can never inject arbitrary vault paths.
  */
+export const DrawingUploadTargetSchema = z.object({
+  drawing_package_id: SafePackageCodeSchema,
+  craft_subfolder: SafeCraftFolderSchema,
+  drawing_no: z.string().trim().max(120).nullable().optional(),
+  expected_lock_version: z.number().int().positive(),
+}).strict();
+
+export type DrawingUploadTarget = z.infer<typeof DrawingUploadTargetSchema>;
+
 export const AttachDrawingFileInputSchema = z
   .object({
     file_id: SafeFileIdSchema.optional(),
@@ -401,6 +414,8 @@ export interface DrawingPackagesListResponse {
   limit: number;
   offset: number;
   counters: DrawingPackageSummaryCounters;
+  productCounts: Array<{ code: string; name: string; count: number }>;
+  craftFolders: string[];
 }
 
 export interface DrawingPackageDetailResponse {

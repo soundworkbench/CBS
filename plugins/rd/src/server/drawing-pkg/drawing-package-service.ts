@@ -1,3 +1,5 @@
+import { drawingPackagePage, type ListDrawingPackagesFilter } from '../../shared/drawing-pkg/list.js';
+import { DRAWING_PURPOSES, DRAWING_DISCIPLINES } from '../../shared/drawing-pkg/types.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { statSync } from 'node:fs';
 import path from 'node:path';
@@ -63,73 +65,31 @@ export {
   type ReleasePackageOptions,
 };
 
-export interface ListDrawingPackagesFilter {
-  product_code?: string;
-  status?: string;
-  stage_stamp?: string;
-  q?: string;
-  limit?: number;
-  offset?: number;
-}
+export type { ListDrawingPackagesFilter } from '../../shared/drawing-pkg/list.js';
 
 export async function listDrawingPackages(
   db: Database,
   filter: ListDrawingPackagesFilter = {},
 ): Promise<DrawingPackagesListResponse> {
   const pkgCol = db.getCollection('rd_plm_drawing_packages');
-  const limit = Math.min(200, Math.max(1, Number(filter.limit ?? 50)));
-  const offset = Math.max(0, Number(filter.offset ?? 0));
-
-  const rows = pkgCol ? await pkgCol.model.findAll({ order: [['id', 'DESC']] }) : [];
-  const all = rows.map((r: unknown) => mapPackageRow(toPlainRow(r)));
-
-  const productFilter = (filter.product_code ?? '').trim().toLowerCase();
-  const statusFilter = (filter.status ?? '').trim();
-  const stampFilter = (filter.stage_stamp ?? '').trim();
-  const query = (filter.q ?? '').trim().toLowerCase();
-
-  const matched = all.filter((pkg) => {
-    if (productFilter && productFilter !== 'all' && pkg.product_code.toLowerCase() !== productFilter) {
-      return false;
+  if ((filter.purpose && !DRAWING_PURPOSES.some((p) => p === filter.purpose?.trim().toLowerCase())) ||
+      (filter.discipline && !DRAWING_DISCIPLINES.some((d) => d === filter.discipline?.trim().toLowerCase()))) {
+    throw new DrawingPkgError('INVALID_INPUT', 400, '图档专业或用途无效');
+  }
+  const page = drawingPackagePage(filter);
+  if (pkgCol) {
+    // Legacy folder inference needs the same rules on every supported database.
+    const batchSize = 500;
+    for (let offset = 0; ; offset += batchSize) {
+      const rows = await pkgCol.model.findAll({
+        order: [['id', 'DESC']], limit: batchSize, offset,
+        attributes: { exclude: ['stamped_digests_json'] },
+      });
+      for (const row of rows) page.add(mapPackageRow(toPlainRow(row)));
+      if (rows.length !== batchSize) break;
     }
-    if (statusFilter && statusFilter !== 'ALL' && pkg.status !== statusFilter) {
-      return false;
-    }
-    if (stampFilter && stampFilter !== 'ALL' && pkg.stage_stamp !== stampFilter) {
-      return false;
-    }
-    if (query) {
-      const hit =
-        pkg.package_code.toLowerCase().includes(query) ||
-        pkg.product_code.toLowerCase().includes(query) ||
-        pkg.product_name.toLowerCase().includes(query) ||
-        pkg.package_name.toLowerCase().includes(query) ||
-        pkg.owner_name.toLowerCase().includes(query) ||
-        pkg.craft_folders.some((f) => f.toLowerCase().includes(query));
-      if (!hit) return false;
-    }
-    return true;
-  });
-
-  const counters = {
-    total: all.length,
-    draft: all.filter((p) => p.status === 'draft').length,
-    in_signoff: all.filter((p) => p.status === 'in_signoff').length,
-    approved: all.filter((p) => p.status === 'approved').length,
-    released: all.filter((p) => p.status === 'released').length,
-    superseded: all.filter((p) => p.status === 'superseded').length,
-    locked_count: all.filter(
-      (p) => p.sign_before_download && p.status !== 'approved' && p.status !== 'released',
-    ).length,
-  };
-
-  return {
-    items: matched.slice(offset, offset + limit),
-    total: matched.length,
-    limit,
-    offset,
-    counters,
-  };
+  }
+  return page.result();
 }
 
 export async function getDrawingPackageDetail(
@@ -236,6 +196,7 @@ export async function createDrawingPackage(
         product_code: input.product_code,
         product_name: input.product_name,
         package_name: input.package_name,
+        discipline: input.discipline ?? null,
         version: input.version,
         stage_stamp: stageStamp,
         status: 'draft',
@@ -626,6 +587,30 @@ function decodeDrawingBase64Payload(rawBase64: string, cadFormat: string): Buffe
   return buf;
 }
 
+export function assertDrawingUploadAllowed(
+  pkg: DrawingPackage, actor: DrawingPkgActor, expectedVersion?: number,
+): void {
+  assertCanManagePackage(pkg, actor, requireActorUserId(actor), '追加结构图档');
+
+  if (pkg.status !== 'draft') {
+    throw new DrawingPkgError(
+      'PACKAGE_NOT_DRAFT',
+      409,
+      `图纸包离开草稿状态后禁止追加文件（当前状态：${pkg.status}）`,
+    );
+  }
+  if (
+    expectedVersion !== undefined &&
+    expectedVersion !== pkg.lock_version
+  ) {
+    throw new DrawingPkgError(
+      'LOCK_VERSION_CONFLICT',
+      409,
+      `图纸包版本冲突：期望 lock_version=${expectedVersion}，实际为 ${pkg.lock_version}`,
+    );
+  }
+}
+
 export async function attachDrawingFile(
   db: Database,
   packageCode: string,
@@ -679,25 +664,7 @@ export async function attachDrawingFile(
       throw new DrawingPkgError('PACKAGE_NOT_FOUND', 404, `未找到结构图纸发布包：${packageCode}`);
     }
     const pkg = mapPackageRow(toPlainRow(pkgRow));
-    assertCanManagePackage(pkg, actor, actorUid, '追加结构图档');
-
-    if (pkg.status !== 'draft') {
-      throw new DrawingPkgError(
-        'PACKAGE_NOT_DRAFT',
-        409,
-        `图纸包离开草稿状态后禁止追加文件（当前状态：${pkg.status}）`,
-      );
-    }
-    if (
-      parsed.data.expected_lock_version !== undefined &&
-      parsed.data.expected_lock_version !== pkg.lock_version
-    ) {
-      throw new DrawingPkgError(
-        'LOCK_VERSION_CONFLICT',
-        409,
-        `图纸包版本冲突：期望 lock_version=${parsed.data.expected_lock_version}，实际为 ${pkg.lock_version}`,
-      );
-    }
+    assertDrawingUploadAllowed(pkg, actor, input.expected_lock_version);
 
     const fileId = input.file_id ?? `DRW-${randomUUID().slice(0, 12).toUpperCase()}`;
     const canonicalStorageKey = buildCanonicalSourceStorageKey(

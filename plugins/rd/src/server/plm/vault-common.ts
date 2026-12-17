@@ -3,6 +3,7 @@ import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { Database } from '@nocobase/database';
 import { z } from 'zod';
+import { DrawingUploadTargetSchema } from '../../shared/drawing-pkg/types';
 import type {
   PlmReleasePackage,
   PlmReleasePackageAuditEntry,
@@ -128,6 +129,8 @@ export const SAFE_EXTENSION_MIME: Record<string, string> = {
  * `Content-Disposition: attachment` (never `inline`) to prevent XSS / active content rendering.
  */
 export const FORCE_ATTACHMENT_EXTENSIONS = new Set<string>([
+  '.txt',
+  '.log',
   '.zip',
   '.rar',
   '.7z',
@@ -411,6 +414,7 @@ export const VaultUploadInitInputSchema = z
     fileCategory: VaultFileCategorySchema,
     totalSize: z.number().int().min(1).max(MAX_CHUNKED_VAULT_UPLOAD_BYTES),
     totalChunks: z.number().int().min(1).max(512),
+    drawing: DrawingUploadTargetSchema.optional(),
     cadTool: z.string().trim().max(64).optional(),
     version: z.string().trim().min(1).max(32).optional(),
     mimeType: z.string().trim().max(120).optional(),

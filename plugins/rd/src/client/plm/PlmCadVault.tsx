@@ -24,7 +24,7 @@ export type PlmVaultSubTab =
 
 const VAULT_SUBTABS: Array<{ key: PlmVaultSubTab; label: string }> = [
   { key: 'vault', label: '受控电子仓' },
-  { key: 'drawing_packages', label: '结构图纸包' },
+  { key: 'drawing_packages', label: '受控图纸包' },
   { key: 'packages', label: '外发受控包' },
   { key: 'bridge', label: 'CAD集成' },
   { key: 'drawing_diff', label: '图档比对' },

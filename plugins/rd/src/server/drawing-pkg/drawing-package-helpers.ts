@@ -155,6 +155,7 @@ export function mapPackageRow(raw: Record<string, any>): DrawingPackage {
     product_code: String(raw.product_code ?? ''),
     product_name: String(raw.product_name ?? ''),
     package_name: String(raw.package_name ?? ''),
+    discipline: raw.discipline === 'hardware' || raw.discipline === 'structural' ? raw.discipline : null,
     version: String(raw.version ?? 'V0.1'),
     stage_stamp: (raw.stage_stamp ?? 'trial') as StageStamp,
     status: (raw.status ?? 'draft') as DrawingPackageStatus,

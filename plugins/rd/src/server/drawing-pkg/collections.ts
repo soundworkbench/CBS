@@ -53,6 +53,21 @@ export const rdPlmDrawingPackagesCollection = defineCollection({
     },
     {
       type: 'string',
+      name: 'discipline',
+      allowNull: true,
+      interface: 'select',
+      uiSchema: {
+        type: 'string',
+        title: '图档专业',
+        'x-component': 'Select',
+        enum: [
+          { value: 'structural', label: '结构图档' },
+          { value: 'hardware', label: '硬件图档' },
+        ],
+      },
+    },
+    {
+      type: 'string',
       name: 'version',
       allowNull: false,
       defaultValue: 'V0.1',
@@ -369,6 +384,7 @@ export const DRAWING_PKG_COLLECTION_NAMES: readonly string[] = DRAWING_PKG_COLLE
  * extension fields on `rd_plm_files`. Guarded by `isPostgresDb(db)`.
  */
 export const DRAWING_PKG_ADDITIVE_MIGRATION_SQL: readonly string[] = [
+  `ALTER TABLE IF EXISTS rd_plm_drawing_packages ADD COLUMN IF NOT EXISTS discipline VARCHAR(32)`,
   `ALTER TABLE IF EXISTS rd_plm_files ADD COLUMN IF NOT EXISTS drawing_package_id VARCHAR(120)`,
   `ALTER TABLE IF EXISTS rd_plm_files ADD COLUMN IF NOT EXISTS craft_subfolder VARCHAR(120)`,
   `ALTER TABLE IF EXISTS rd_plm_files ADD COLUMN IF NOT EXISTS drawing_no VARCHAR(120)`,

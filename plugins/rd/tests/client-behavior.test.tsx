@@ -971,7 +971,7 @@ describe('2. PlmView sidebar-driven 6-module switching, zero duplicate search & 
         parts: { selector: '[aria-label="物料视图"] [role="tab"]', labels: ['物料台账', '规格清洗', '归一优选', '呆滞治理'] },
         bom: { selector: '[data-plm-ebom-mode]', labels: ['SAP正本', '研发草稿', '替代料管理', '固件清单', '成本与风险'] },
         ecn: { selector: '[data-plm-change-subtab] button', labels: ['变更执行', '变更申请', '影响与替料'] },
-        cad: { selector: '[data-plm-vault-subtab] button', labels: ['受控电子仓', '结构图纸包', '外发受控包', 'CAD集成', '图档比对', '受控文档'] },
+        cad: { selector: '[data-plm-vault-subtab] button', labels: ['受控电子仓', '受控图纸包', '外发受控包', 'CAD集成', '图档比对', '受控文档'] },
         quality: { selector: '[data-plm-quality-subtab] button', labels: ['质量整改', '需求追踪', '认证与二供', 'RMA试制', 'DFMEA'] },
         sap: { selector: '[data-plm-sap-subtab]', labels: ['抛转预检', '写回与退场'] },
       };

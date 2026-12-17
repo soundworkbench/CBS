@@ -1,3 +1,4 @@
+import { drawingPackagePage, type ListDrawingPackagesFilter } from '../../shared/drawing-pkg/list';
 import { errorText } from '../api/feedback';
 import { RdSelect } from '../ui/RdSelect';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -16,21 +17,17 @@ import {
   DRAWING_PACKAGE_STATUS_LABELS,
   DRAWING_PURPOSE_LABELS,
   DRAWING_PURPOSES,
-  inferPackageDiscipline,
-  matchesPackagePurpose,
   STAGE_STAMP_SHORT_LABELS,
-  type AttachDrawingFileInput,
+  type DrawingPackagesListResponse,
   type CreateDrawingPackageInput,
-  type DrawingDiscipline,
   type DrawingPackage,
   type DrawingPackageDetailResponse,
   type DrawingPackageFile,
-  type DrawingPurpose,
   type PackageSignerAssignment,
-  type StageStamp,
 } from '../../shared/drawing-pkg/index.js';
 import {
-  attachDrawingFileApi,
+  uploadDrawingFile,
+  type DrawingFileUpload,
   createDrawingPackageApi,
   decideDrawingPkgSignoffApi,
   type DrawingPkgApiClientConfig,
@@ -77,6 +74,8 @@ function getLockBadgeMeta(pkg: DrawingPackage): {
   return { label: '已解锁可下载', kind: 'unlocked' };
 }
 
+const PAGE_SIZE = 50;
+
 export function DrawingPackagesView({
   initialPackages,
   apiConfig,
@@ -85,14 +84,15 @@ export function DrawingPackagesView({
   onReleasePackage,
   onPreviewOrDownloadFile,
 }: DrawingPackagesViewProps) {
-  const [packages, setPackages] = useState<DrawingPackage[]>(initialPackages ?? []);
-  const [loadingList, setLoadingList] = useState<boolean>(!initialPackages);
+  const [seed, setSeed] = useState(initialPackages);
+  const [response, setResponse] = useState<DrawingPackagesListResponse | null>(null);
+  const [loadingList, setLoadingList] = useState(!initialPackages);
   const [listError, setListError] = useState<string | null>(null);
-  const [searchQuery, setSearchQuery] = useState<string>('');
-  const [selectedProduct, setSelectedProduct] = useState<string>('ALL');
-  const [selectedStage, setSelectedStage] = useState<'ALL' | StageStamp>('ALL');
-  const [selectedDiscipline, setSelectedDiscipline] = useState<DrawingDiscipline>('all');
-  const [selectedPurpose, setSelectedPurpose] = useState<DrawingPurpose>('all');
+  const [filter, setFilter] = useState<ListDrawingPackagesFilter>({ limit: PAGE_SIZE, offset: 0 });
+  const changeFilter = (changes: ListDrawingPackagesFilter) =>
+    setFilter((prev) => ({ ...prev, ...changes, offset: 0 }));
+  const selectedProduct = filter.product_code || 'ALL';
+  const offset = filter.offset ?? 0;
 
   const [drawerOpen, setDrawerOpen] = useState<boolean>(false);
   const [drawerLoading, setDrawerLoading] = useState<boolean>(false);
@@ -104,78 +104,51 @@ export function DrawingPackagesView({
   const [createError, setCreateError] = useState<string | null>(null);
   const loadRequestIdRef = useRef<number>(0);
 
+  useEffect(() => setSeed(initialPackages), [initialPackages]);
+
   useEffect(() => {
-    if (initialPackages) {
-      setPackages(initialPackages);
-      setLoadingList(false);
-      setListError(null);
-      return;
-    }
+    if (initialPackages) return;
     let cancelled = false;
     setLoadingList(true);
     setListError(null);
-    fetchDrawingPackages({}, apiConfig)
+    fetchDrawingPackages(filter, apiConfig)
       .then((res) => {
-        if (!cancelled) setPackages(res.items);
+        if (cancelled) return;
+        if (offset > 0 && offset >= res.total) {
+          setFilter((prev) => ({ ...prev, offset: 0 }));
+          return;
+        }
+        setResponse(res);
       })
       .catch((err) => {
-        if (!cancelled) {
-          setPackages([]);
-          setListError(errorText(err, '加载结构图纸发布包列表失败'));
-        }
+        if (cancelled) return;
+        setResponse(null);
+        setListError(errorText(err, '加载受控图纸包列表失败'));
       })
       .finally(() => {
         if (!cancelled) setLoadingList(false);
       });
-    return () => {
-      cancelled = true;
-    };
-  }, [initialPackages, apiConfig]);
+    return () => { cancelled = true; };
+  }, [initialPackages, apiConfig, filter, offset]);
 
-  const productGroups = useMemo(() => {
-    const map = new Map<string, { code: string; name: string; count: number }>();
-    for (const pkg of packages) {
-      const existing = map.get(pkg.product_code);
-      if (existing) {
-        existing.count += 1;
-      } else {
-        map.set(pkg.product_code, {
-          code: pkg.product_code,
-          name: pkg.product_name,
-          count: 1,
-        });
-      }
-    }
-    return Array.from(map.values()).sort((a, b) => a.code.localeCompare(b.code));
-  }, [packages]);
-
-  const filteredPackages = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return packages.filter((pkg) => {
-      if (selectedProduct !== 'ALL' && pkg.product_code !== selectedProduct) return false;
-      if (selectedStage !== 'ALL' && pkg.stage_stamp !== selectedStage) return false;
-      if (selectedDiscipline !== 'all' && inferPackageDiscipline(pkg) !== selectedDiscipline) {
-        return false;
-      }
-      if (selectedPurpose !== 'all' && !matchesPackagePurpose(pkg, selectedPurpose)) {
-        return false;
-      }
-      if (!q) return true;
-      return (
-        pkg.package_code.toLowerCase().includes(q) ||
-        pkg.product_code.toLowerCase().includes(q) ||
-        pkg.product_name.toLowerCase().includes(q) ||
-        pkg.package_name.toLowerCase().includes(q) ||
-        pkg.owner_name.toLowerCase().includes(q) ||
-        pkg.craft_folders.some((f) => f.toLowerCase().includes(q))
-      );
-    });
-  }, [packages, searchQuery, selectedProduct, selectedStage, selectedDiscipline, selectedPurpose]);
+  // Embedded views can supply a complete fixture instead of using the network.
+  const page = useMemo(() => {
+    if (!seed) return response;
+    const local = drawingPackagePage(filter);
+    seed.forEach(local.add);
+    return local.result();
+  }, [seed, filter, response]);
+  const packages = page?.items ?? [];
+  const productGroups = page?.productCounts ?? [];
+  const total = page?.total ?? 0;
+  const pageNumber = Math.floor(offset / PAGE_SIZE) + 1;
+  const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
   const syncPackageRow = useCallback((updatedPkg: DrawingPackage) => {
-    setPackages((prev) =>
-      prev.map((p) => (p.package_code === updatedPkg.package_code ? updatedPkg : p)),
-    );
+    const update = (pkg: DrawingPackage) =>
+      pkg.package_code === updatedPkg.package_code ? updatedPkg : pkg;
+    setSeed((prev) => prev?.map(update));
+    setResponse((prev) => prev && { ...prev, items: prev.items.map(update) });
   }, []);
 
   const loadDetail = useCallback(
@@ -245,14 +218,12 @@ export function DrawingPackagesView({
       setCreateError(null);
       try {
         const created = await createDrawingPackageApi(input, apiConfig);
-        setPackages((prev) => [
-          created,
-          ...prev.filter((p) => p.package_code !== created.package_code),
-        ]);
+        setSeed((prev) => prev && [created, ...prev.filter((p) => p.package_code !== created.package_code)]);
+        setFilter((prev) => ({ ...prev, offset: 0 }));
         await loadDetail(created.package_code);
         return true;
       } catch (err) {
-        setCreateError(errorText(err, '新建结构图纸发布包失败'));
+        setCreateError(errorText(err, '新建受控图纸包失败'));
         return false;
       } finally {
         setCreateSubmitting(false);
@@ -262,12 +233,13 @@ export function DrawingPackagesView({
   );
 
   const handleAttachFile = useCallback(
-    async (packageCode: string, input: AttachDrawingFileInput): Promise<boolean> => {
+    async (input: DrawingFileUpload): Promise<boolean> => {
       setDrawerSubmitting(true);
       setDrawerError(null);
       try {
-        await attachDrawingFileApi(packageCode, input, apiConfig);
-        await loadDetail(packageCode);
+        await uploadDrawingFile(input, apiConfig);
+        await loadDetail(input.drawing.drawing_package_id);
+        setFilter((prev) => ({ ...prev }));
         return true;
       } catch (err) {
         setDrawerError(errorText(err, '上传挂接图档失败'));
@@ -381,9 +353,9 @@ export function DrawingPackagesView({
           <input
             type="search"
             data-drawing-pkg-search="true"
-            aria-label="搜索结构图纸发布包"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
+            aria-label="搜索受控图纸包"
+            value={filter.q ?? ''}
+            onChange={(e) => changeFilter({ q: e.target.value })}
             placeholder="搜索产品型号、包编号、工艺子目录或负责人…"
             style={{
               border: 'none',
@@ -396,14 +368,14 @@ export function DrawingPackagesView({
           />
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'nowrap', overflowX: 'auto', whiteSpace: 'nowrap' }}>
           <RdSelect
             aria-label="按专业筛选"
             data-drawing-pkg-discipline-filter="true"
             className="cs-select"
-            style={{ minWidth: 112, fontSize: 12 }}
-            value={selectedDiscipline}
-            onValueChange={(nextValue) => setSelectedDiscipline(nextValue as DrawingDiscipline)}
+            style={{ width: 104, fontSize: 12 }}
+            value={filter.discipline ?? 'all'}
+            onValueChange={(nextValue) => changeFilter({ discipline: nextValue })}
             options={DRAWING_DISCIPLINES.map((d) => ({
               value: d,
               label: DRAWING_DISCIPLINE_LABELS[d],
@@ -413,41 +385,37 @@ export function DrawingPackagesView({
             aria-label="按用途筛选"
             data-drawing-pkg-purpose-filter="true"
             className="cs-select"
-            style={{ minWidth: 124, fontSize: 12 }}
-            value={selectedPurpose}
-            onValueChange={(nextValue) => setSelectedPurpose(nextValue as DrawingPurpose)}
+            style={{ width: 134, fontSize: 12 }}
+            value={filter.purpose ?? 'all'}
+            onValueChange={(nextValue) => changeFilter({ purpose: nextValue })}
             options={DRAWING_PURPOSES.map((p) => ({
               value: p,
               label: DRAWING_PURPOSE_LABELS[p],
             }))}
           />
-          {(['ALL', 'sample', 'trial', 'formal'] as const).map((stage) => {
-            const active = selectedStage === stage;
-            const label = stage === 'ALL' ? '全部章型' : STAGE_STAMP_SHORT_LABELS[stage];
-            return (
-              <button
-                key={stage}
-                type="button"
-                onClick={() => setSelectedStage(stage)}
-                style={{
-                  padding: '5px 10px',
-                  borderRadius: 6,
-                  border: BORDER_SUBTLE,
-                  fontSize: 12,
-                  cursor: 'pointer',
-                  fontWeight: active ? 600 : 400,
-                  backgroundColor: active
-                    ? 'var(--muted)'
-                    : 'var(--card)',
-                  color: active
-                    ? 'var(--foreground)'
-                    : 'var(--foreground)',
-                }}
-              >
-                {label}
-              </button>
-            );
-          })}
+          <RdSelect
+            aria-label="按工艺目录筛选"
+            data-drawing-pkg-folder-filter="true"
+            className="cs-select"
+            style={{ width: 116, fontSize: 12 }}
+            value={filter.craft_folder ?? ''}
+            onValueChange={(craft_folder) => changeFilter({ craft_folder })}
+            options={[
+              { value: '', label: '全部目录' },
+              ...(page?.craftFolders ?? []).map((name) => ({ value: name, label: name })),
+            ]}
+          />
+          <RdSelect
+            aria-label="按章型筛选"
+            data-drawing-pkg-stage-filter="true"
+            className="cs-select"
+            style={{ width: 104, fontSize: 12 }}
+            value={filter.stage_stamp ?? 'ALL'}
+            onValueChange={(stage_stamp) => changeFilter({ stage_stamp })}
+            options={(['ALL', 'sample', 'trial', 'formal'] as const).map((stage) => ({
+              value: stage, label: stage === 'ALL' ? '全部章型' : STAGE_STAMP_SHORT_LABELS[stage],
+            }))}
+          />
           <button
             type="button"
             data-drawing-pkg-new-btn="true"
@@ -536,7 +504,7 @@ export function DrawingPackagesView({
           <button
             type="button"
             data-product-filter="ALL"
-            onClick={() => setSelectedProduct('ALL')}
+            onClick={() => changeFilter({ product_code: undefined })}
             style={{
               display: 'flex',
               alignItems: 'center',
@@ -555,7 +523,7 @@ export function DrawingPackagesView({
             }}
           >
             <span>全部产品</span>
-            <span style={{ color: 'var(--muted-foreground)' }}>{packages.length}</span>
+            <span style={{ color: 'var(--muted-foreground)' }}>{productGroups.reduce((sum, group) => sum + group.count, 0)}</span>
           </button>
           {productGroups.map((prod) => {
             const active = selectedProduct === prod.code;
@@ -564,7 +532,7 @@ export function DrawingPackagesView({
                 key={prod.code}
                 type="button"
                 data-product-filter={prod.code}
-                onClick={() => setSelectedProduct(prod.code)}
+                onClick={() => changeFilter({ product_code: prod.code })}
                 style={{
                   display: 'flex',
                   alignItems: 'center',
@@ -622,17 +590,17 @@ export function DrawingPackagesView({
               {loadingList ? (
                 <tr>
                   <td colSpan={6} style={{ padding: 28, textAlign: 'center', color: 'var(--muted-foreground)' }}>
-                    正在加载结构图纸发布包…
+                    正在加载受控图纸包…
                   </td>
                 </tr>
-              ) : filteredPackages.length === 0 ? (
+              ) : packages.length === 0 ? (
                 <tr>
                   <td colSpan={6} style={{ padding: 28, textAlign: 'center', color: 'var(--muted-foreground)' }}>
-                    当前筛选条件下暂无匹配的结构图纸发布包
+                    当前筛选条件下暂无匹配的受控图纸包
                   </td>
                 </tr>
               ) : (
-                filteredPackages.map((pkg) => {
+                packages.map((pkg) => {
                   const lockBadge = getLockBadgeMeta(pkg);
                   return (
                     <tr
@@ -768,6 +736,14 @@ export function DrawingPackagesView({
               )}
             </tbody>
           </table>
+          <nav aria-label="图纸包分页" data-drawing-pkg-pagination="true"
+            style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 12, padding: 12, fontSize: 12 }}>
+            <span aria-live="polite">共 {total} 条 · 第 {pageNumber} / {pageCount} 页</span>
+            <button type="button" disabled={loadingList || offset === 0}
+              onClick={() => setFilter({ ...filter, offset: offset - PAGE_SIZE })}>上一页</button>
+            <button type="button" disabled={loadingList || pageNumber >= pageCount}
+              onClick={() => setFilter({ ...filter, offset: offset + PAGE_SIZE })}>下一页</button>
+          </nav>
         </div>
       </div>
 

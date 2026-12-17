@@ -105,6 +105,7 @@ export interface PlmVaultUploadInput {
 }
 
 export interface PlmVaultUploadInitInput {
+  drawing?: import('../drawing-pkg/types').DrawingUploadTarget;
   sapCode: string;
   fileName: string;
   fileCategory: PlmVaultFileCategory;

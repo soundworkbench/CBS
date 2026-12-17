@@ -1,6 +1,7 @@
 import { errorText } from '../api/feedback';
 import { RdSelect } from '../ui/RdSelect';
 import { Overlay } from '../ui/Overlay';
+import type { DrawingFileUpload } from './drawingPkgApi.js';
 import React, { useState } from 'react';
 import { Plus, Send, Upload, X } from 'lucide-react';
 import {
@@ -9,7 +10,6 @@ import {
   DRAWING_PACKAGE_TEMPLATE_LABELS,
   DRAWING_PACKAGE_TEMPLATES,
   STAGE_STAMP_LABELS,
-  type AttachDrawingFileInput,
   type CreateDrawingPackageInput,
   type DrawingPackage,
   type DrawingPackageTemplate,
@@ -91,6 +91,7 @@ export function CreateDrawingPackageModal({
       product_name: cleanProdName,
       package_name: cleanPkgName,
       stage_stamp: stageStamp,
+      discipline: folderTemplate,
       version: version.trim() || 'V1.0',
       craft_folders: craftFolders.length > 0 ? craftFolders : undefined,
       sign_before_download: true,
@@ -338,25 +339,12 @@ export interface DraftPackageActionsPanelProps {
   pkg: DrawingPackage;
   fileCount: number;
   submitting: boolean;
-  onAttachFile?: (packageCode: string, input: AttachDrawingFileInput) => Promise<boolean>;
+  onAttachFile?: (input: DrawingFileUpload) => Promise<boolean>;
   onSubmitSignoff?: (
     packageCode: string,
     signers: PackageSignerAssignment[],
     expectedLockVersion: number,
   ) => Promise<boolean>;
-}
-
-function readFileAsBase64(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      const result = typeof reader.result === 'string' ? reader.result : '';
-      const commaIdx = result.indexOf(',');
-      resolve(commaIdx >= 0 ? result.slice(commaIdx + 1) : result);
-    };
-    reader.onerror = () => reject(new Error('读取本地图纸文件失败'));
-    reader.readAsDataURL(file);
-  });
 }
 
 export function DraftPackageActionsPanel({
@@ -382,14 +370,15 @@ export function DraftPackageActionsPanel({
     }
     setPanelError(null);
     try {
-      const contentBase64 = await readFileAsBase64(selectedFile);
-      const ok = await onAttachFile(pkg.package_code, {
-        file_name: selectedFile.name,
-        craft_subfolder: craftSubfolder || defaultFolder,
-        drawing_no: drawingNo.trim() || null,
-        size_bytes: selectedFile.size,
-        content_base64: contentBase64,
-        expected_lock_version: pkg.lock_version,
+      const ok = await onAttachFile({
+        file: selectedFile,
+        productCode: pkg.product_code,
+        drawing: {
+          drawing_package_id: pkg.package_code,
+          craft_subfolder: craftSubfolder || defaultFolder,
+          drawing_no: drawingNo.trim() || null,
+          expected_lock_version: pkg.lock_version,
+        },
       });
       if (ok) {
         setSelectedFile(null);
