@@ -123,6 +123,10 @@ const menu = link.extend({
 const setting = z.object({
   key: identifier, label, path: shellPath,
   scope: z.enum(['system', 'workbench']).optional(),
+  section: z.enum(['tools', 'admin']).optional(),
+  icon: identifier.optional(),
+  meta: z.string().trim().min(1).max(32).optional(),
+  consolidatesSystemKeys: z.array(identifier).max(20).optional(),
   requiredRoles: z.array(role).max(50).optional(),
 }).strict();
 
