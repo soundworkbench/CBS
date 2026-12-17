@@ -177,6 +177,14 @@ async function resolveIpdActorFromContext(ctx: ActionContext, db: Database): Pro
   };
 }
 
+function rematchActor(ctx: ActionContext): IpdActor {
+  const role = ctx.state.rematchRole;
+  if (typeof role !== 'string') {
+    throw new IpdServiceError('ACTOR_UNAUTHORIZED', 403, '无法核验流程管理员角色');
+  }
+  return { userId: getActorFromContext(ctx).userId, role };
+}
+
 function mapTemplateRow(plain: Record<string, unknown>): IpdTemplate {
   return {
     templateKey: String(plain.template_key ?? DEFAULT_IPD_TEMPLATE_KEY),
@@ -607,8 +615,7 @@ export function createIpdEngineActions(
           throw new IpdServiceError('METHOD_NOT_ALLOWED', 405, '请使用 POST');
         }
         const body = getRequestBody(ctx);
-        const actor = await resolveIpdActorFromContext(ctx, db);
-        sendJson(ctx, await rematchLegacyProjectsToTemplate(db, body as any, actor));
+        sendJson(ctx, await rematchLegacyProjectsToTemplate(db, body as any, rematchActor(ctx)));
       } catch (err) {
         handleActionError(ctx, err);
       }
@@ -621,8 +628,7 @@ export function createIpdEngineActions(
           throw new IpdServiceError('METHOD_NOT_ALLOWED', 405, '请使用 POST');
         }
         const body = getRequestBody(ctx);
-        const actor = await resolveIpdActorFromContext(ctx, db);
-        sendJson(ctx, await rollbackProjectTemplateRematch(db, body as any, actor));
+        sendJson(ctx, await rollbackProjectTemplateRematch(db, body as any, rematchActor(ctx)));
       } catch (err) {
         handleActionError(ctx, err);
       }

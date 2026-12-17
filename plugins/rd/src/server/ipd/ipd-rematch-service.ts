@@ -12,7 +12,9 @@ import {
   type RematchProjectsInput,
   type RollbackProjectRematchInput,
 } from '../../shared/ipd/index';
+import { ACCESS_CONTROL_ADMIN_ROLES } from '../access-control/errors';
 import {
+  buildLockTxOpts,
   IpdServiceError,
   parseJsonObject,
   requireCollection,
@@ -21,15 +23,6 @@ import {
 } from './ipd-error';
 import { recomputeSummaryParentProgress } from './ipd-engine-service';
 import { loadIpdTemplate } from './pmo-prereview-seed';
-
-const REMATCH_ADMIN_ROLES = new Set([
-  'root',
-  'admin',
-  'rd_admin',
-  'PMO',
-  'PDT经理',
-  'LPDT',
-]);
 
 const PHASE_ORDER: Record<IpdPhaseKey, number> = {
   charter: 1,
@@ -112,6 +105,12 @@ interface RollbackMetadata {
   previousTemplateName: string;
   previousStage: string;
   previousStatus: string;
+  previousFlow?: {
+    templateVersion?: unknown;
+    phases?: unknown;
+    lanes?: unknown;
+    workflowMeta?: unknown;
+  };
   targetTemplateKey: string;
   legacyArchivedCount: number;
   newNodesCreated: number;
@@ -127,11 +126,7 @@ function assertRematchAdmin(actor: IpdActor): { userId: string; role: string } {
       '存量项目模板重匹配需要有效的已认证管理员标识',
     );
   }
-  const roles = [actor.role, ...(actor.authorizedRoles ?? [])]
-    .map((r) => String(r ?? '').trim())
-    .filter(Boolean);
-  const authorized = roles.some((r) => REMATCH_ADMIN_ROLES.has(r));
-  if (!authorized) {
+  if (!ACCESS_CONTROL_ADMIN_ROLES.some(role => role === actor.role)) {
     throw new IpdServiceError(
       'ACTOR_UNAUTHORIZED',
       403,
@@ -433,7 +428,7 @@ export async function rematchLegacyProjectsToTemplate(
 
       const projRow = await projCol.model.findOne({
         where: { work_item_id: projectId },
-        ...txOpts,
+        ...buildLockTxOpts(transaction),
       });
       if (!projRow) {
         throw new IpdServiceError('PROJECT_NOT_FOUND', 404, `未找到研发项目 ${projectId}`, {
@@ -619,6 +614,12 @@ export async function rematchLegacyProjectsToTemplate(
         previousTemplateName: String(project.template_name ?? ''),
         previousStage: String(project.stage ?? ''),
         previousStatus: String(project.status ?? 'open'),
+        previousFlow: {
+          templateVersion: prevRawJson.templateVersion,
+          phases: prevRawJson.phases,
+          lanes: prevRawJson.lanes,
+          workflowMeta: prevRawJson.workflowMeta,
+        },
         targetTemplateKey: template.templateKey,
         legacyArchivedCount: activeLegacyRows.length,
         newNodesCreated: newNodePayloads.length,
@@ -626,7 +627,7 @@ export async function rematchLegacyProjectsToTemplate(
       };
       const nextLockVersion = Number(project.lock_version ?? 1) + 1;
 
-      await projCol.model.update(
+      const [updated] = await projCol.model.update(
         {
           template_key: template.templateKey,
           template_name: template.name,
@@ -637,16 +638,20 @@ export async function rematchLegacyProjectsToTemplate(
             ...prevRawJson,
             templateKey: template.templateKey,
             templateVersion: template.version,
+            workflowMeta: { stages: template.phases.map(phase => phase.label) },
             phases: template.phases,
             lanes: template.lanes,
             rematchRollback: rollbackMeta,
           },
         },
         {
-          where: { work_item_id: projectId },
+          where: { work_item_id: projectId, lock_version: project.lock_version ?? null },
           ...txOpts,
         },
       );
+      if (updated !== 1) {
+        throw new IpdServiceError('VERSION_CONFLICT', 409, '项目版本已变化，请刷新后重试');
+      }
 
       // 4. Reconcile all 8 non-workflow business tables after migration
       const businessCountsAfter = await collectProjectBusinessDataCounts(
@@ -745,7 +750,7 @@ export async function rollbackProjectTemplateRematch(
 
     const projRow = await projCol.model.findOne({
       where: { work_item_id: input.projectId },
-      ...txOpts,
+      ...buildLockTxOpts(transaction),
     });
     if (!projRow) {
       throw new IpdServiceError('PROJECT_NOT_FOUND', 404, `未找到研发项目 ${input.projectId}`, {
@@ -808,19 +813,12 @@ export async function rollbackProjectTemplateRematch(
     );
     const currentActiveNodes = allNodes.filter((n) => n.archived !== true);
 
-    const expectedLegacyCount =
-      typeof rollbackMeta.legacyArchivedCount === 'number' &&
-      Number.isFinite(rollbackMeta.legacyArchivedCount)
-        ? rollbackMeta.legacyArchivedCount
-        : null;
-    if (
-      (expectedLegacyCount !== null && legacyArchivedNodes.length !== expectedLegacyCount) ||
-      (expectedLegacyCount === null && legacyArchivedNodes.length === 0)
-    ) {
+    const expectedLegacyCount = rollbackMeta.legacyArchivedCount;
+    if (!Number.isSafeInteger(expectedLegacyCount) || legacyArchivedNodes.length !== expectedLegacyCount) {
       throw new IpdServiceError(
         'ROLLBACK_SNAPSHOT_NODES_MISMATCH',
         409,
-        `项目 ${input.projectId} 快照 ${snapshotId} 待恢复节点数量与回滚元数据不一致（预期 ${expectedLegacyCount ?? '大于 0'}，实际 ${legacyArchivedNodes.length}），已中止回滚以防止流程数据损坏`,
+        `项目 ${input.projectId} 快照 ${snapshotId} 待恢复节点数量与回滚元数据不一致（预期 ${expectedLegacyCount ?? '未知'}，实际 ${legacyArchivedNodes.length}），已中止回滚以防止流程数据损坏`,
         {
           projectId: input.projectId,
           legacySnapshotId: snapshotId,
@@ -902,12 +900,17 @@ export async function rollbackProjectTemplateRematch(
     // 3. Restore project metadata
     const nextRawJson = { ...rawJson };
     delete nextRawJson.rematchRollback;
+    for (const key of ['templateVersion', 'phases', 'lanes', 'workflowMeta'] as const) {
+      const previous = rollbackMeta.previousFlow?.[key];
+      if (previous === undefined) delete nextRawJson[key];
+      else nextRawJson[key] = previous;
+    }
     if (rollbackMeta.previousTemplateKey) {
       nextRawJson.templateKey = rollbackMeta.previousTemplateKey;
     } else {
       delete nextRawJson.templateKey;
     }
-    await projCol.model.update(
+    const [updated] = await projCol.model.update(
       {
         template_key: rollbackMeta.previousTemplateKey || null,
         template_name: rollbackMeta.previousTemplateName || null,
@@ -917,10 +920,13 @@ export async function rollbackProjectTemplateRematch(
         raw_json: nextRawJson,
       },
       {
-        where: { work_item_id: input.projectId },
+        where: { work_item_id: input.projectId, lock_version: project.lock_version ?? null },
         ...txOpts,
       },
     );
+    if (updated !== 1) {
+      throw new IpdServiceError('VERSION_CONFLICT', 409, '项目版本已变化，请刷新后重试');
+    }
 
     const businessCountsAfter = await collectProjectBusinessDataCounts(
       db,

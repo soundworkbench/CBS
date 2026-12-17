@@ -27,10 +27,10 @@ import { buildSnapshotFromDb } from '../src/server/project-snapshot';
 import { summarizeStages } from '../src/shared/projectStages';
 import {
   PDT_ACTOR,
-  PMO_APPROVER_ACTOR,
   createSchemaEnforcingMockDb,
 } from './server-ipd-engine-test-helpers';
 
+const ADMIN_ACTOR = { userId: 'u_admin_01', role: 'admin' };
 const PROJECT_MANAGER_ACTOR = { userId: 'u_proj_mgr_01', role: '项目经理' };
 
 describe('IPD Product Dev Flow (6 stages / 148 nodes / 21 reviews / 193 deliverables)', () => {
@@ -217,6 +217,15 @@ describe('IPD Product Dev Flow (6 stages / 148 nodes / 21 reviews / 193 delivera
       }
     }
 
+    it.each(['rd_member', 'PMO', 'PDT经理', 'LPDT'])('denies %s both operations before project lookup', async role => {
+      const actor = { userId: 'u_member', role, authorizedRoles: ['admin'] };
+      const denied = { code: 'ACTOR_UNAUTHORIZED', status: 403 };
+      await expect(rematchLegacyProjectsToTemplate(db, { projectIds: ['UNKNOWN'] }, actor))
+        .rejects.toMatchObject(denied);
+      await expect(rollbackProjectTemplateRematch(db, { projectId: 'UNKNOWN' }, actor))
+        .rejects.toMatchObject(denied);
+    });
+
     it('maps all legacy stages accurately according to the 6-stage rule matrix', () => {
       expect(resolveLegacyStageMapping('立项').mappingRule).toBe('charter_to_stage1');
       expect(resolveLegacyStageMapping('概念').mappingRule).toBe('concept_to_stage2');
@@ -272,11 +281,15 @@ describe('IPD Product Dev Flow (6 stages / 148 nodes / 21 reviews / 193 delivera
       await db.getCollection('rd_product_project_links')!.model.create({ project_work_item_id: 'NAT-REMATCH-PVT', title: 'LINK-1' });
       await db.getCollection('rd_project_weekly_snapshots')!.model.create({ project_id: 'NAT-REMATCH-PVT', title: 'WK-1' });
 
+      const projectRaw = () => mock._tables.get('rd_projects')!
+        .find(row => row.work_item_id === pvtProj.project.workItemId)!.raw_json;
+      const originalRaw = structuredClone(projectRaw());
+
       // 1. Default dryRun=true makes zero mutations
       const dryRes = await rematchLegacyProjectsToTemplate(
         db,
         { projectIds: ['NAT-REMATCH-PVT'] },
-        PMO_APPROVER_ACTOR,
+        ADMIN_ACTOR,
       );
       expect(dryRes.dryRun).toBe(true);
       expect(dryRes.items[0]?.legacyNodesArchived).toBe(24);
@@ -297,9 +310,15 @@ describe('IPD Product Dev Flow (6 stages / 148 nodes / 21 reviews / 193 delivera
       const execRes = await rematchLegacyProjectsToTemplate(
         db,
         { projectIds: ['NAT-REMATCH-PVT'], dryRun: false, reason: '标准流程升级' },
-        PMO_APPROVER_ACTOR,
+        ADMIN_ACTOR,
       );
       expect(execRes.dryRun).toBe(false);
+      expect(mock._locksAcquired).toContainEqual({
+        table: 'rd_projects', where: { work_item_id: pvtProj.project.workItemId },
+      });
+      expect(projectRaw()).toMatchObject({
+        workflowMeta: { stages: PRODUCT_DEV_FLOW_PHASES.map(phase => phase.label) },
+      });
       expect(execRes.items[0]?.businessDataIntact).toBe(true);
       expect(execRes.items[0]?.businessCountsAfter).toEqual(execRes.items[0]?.businessCountsBefore);
 
@@ -322,13 +341,14 @@ describe('IPD Product Dev Flow (6 stages / 148 nodes / 21 reviews / 193 delivera
       const rbRes = await rollbackProjectTemplateRematch(
         db,
         { projectId: 'NAT-REMATCH-PVT', reason: '验收回滚测试' },
-        PMO_APPROVER_ACTOR,
+        ADMIN_ACTOR,
       );
       expect(rbRes.restoredTemplateKey).toBe(DEFAULT_IPD_TEMPLATE_KEY);
       expect(rbRes.restoredStage).toBe('试产PVT');
       expect(rbRes.restoredLegacyNodes).toBe(24);
       expect(rbRes.archivedRematchedNodes).toBe(148);
       expect(rbRes.businessDataIntact).toBe(true);
+      expect(projectRaw()).toEqual(originalRaw);
 
       const activeAfterRb = mock._tables
         .get('rd_workflow_nodes')!
@@ -360,7 +380,7 @@ describe('IPD Product Dev Flow (6 stages / 148 nodes / 21 reviews / 193 delivera
       const dryRes = await rematchLegacyProjectsToTemplate(
         db,
         { projectIds: ['NAT-REMATCH-GUARD'], dryRun: true },
-        PMO_APPROVER_ACTOR,
+        ADMIN_ACTOR,
       );
       const snapshotA = dryRes.items[0]!.legacySnapshotId;
 
@@ -368,7 +388,7 @@ describe('IPD Product Dev Flow (6 stages / 148 nodes / 21 reviews / 193 delivera
       const execRes = await rematchLegacyProjectsToTemplate(
         db,
         { projectIds: ['NAT-REMATCH-GUARD'], dryRun: false },
-        PMO_APPROVER_ACTOR,
+        ADMIN_ACTOR,
       );
       const snapshotB = execRes.items[0]!.legacySnapshotId;
       expect(snapshotB).not.toBe(snapshotA);
@@ -378,7 +398,7 @@ describe('IPD Product Dev Flow (6 stages / 148 nodes / 21 reviews / 193 delivera
         rollbackProjectTemplateRematch(
           db,
           { projectId: 'NAT-REMATCH-GUARD', legacySnapshotId: snapshotA },
-          PMO_APPROVER_ACTOR,
+          ADMIN_ACTOR,
         ),
       ).rejects.toMatchObject({ code: 'ROLLBACK_SNAPSHOT_MISMATCH', status: 409 });
 
@@ -397,7 +417,7 @@ describe('IPD Product Dev Flow (6 stages / 148 nodes / 21 reviews / 193 delivera
         rematchLegacyProjectsToTemplate(
           db,
           { projectIds: ['NAT-REMATCH-GUARD'], dryRun: false },
-          PMO_APPROVER_ACTOR,
+          ADMIN_ACTOR,
         ),
       ).rejects.toMatchObject({ code: 'PROJECT_ALREADY_ON_TARGET_TEMPLATE', status: 409 });
 
@@ -425,7 +445,7 @@ describe('IPD Product Dev Flow (6 stages / 148 nodes / 21 reviews / 193 delivera
         rollbackProjectTemplateRematch(
           db,
           { projectId: 'NAT-REMATCH-GUARD', legacySnapshotId: snapshotB },
-          PMO_APPROVER_ACTOR,
+          ADMIN_ACTOR,
         ),
       ).rejects.toMatchObject({ code: 'ROLLBACK_SNAPSHOT_NODES_MISMATCH', status: 409 });
 
@@ -444,7 +464,7 @@ describe('IPD Product Dev Flow (6 stages / 148 nodes / 21 reviews / 193 delivera
       const validRb = await rollbackProjectTemplateRematch(
         db,
         { projectId: 'NAT-REMATCH-GUARD', legacySnapshotId: snapshotB },
-        PMO_APPROVER_ACTOR,
+        ADMIN_ACTOR,
       );
       expect(validRb.restoredLegacyNodes).toBe(24);
       expect(validRb.restoredStage).toBe('试产PVT');
