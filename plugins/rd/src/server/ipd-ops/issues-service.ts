@@ -1,3 +1,4 @@
+import { maskCustomer, normalizeComplaintLine } from '../../shared/ipd-ops/complaints';
 import type { Database } from '@nocobase/database';
 import {
   IPD_ISSUE_ALLOWED_TRANSITIONS,
@@ -55,9 +56,24 @@ function getIssuesModel(db: Database) {
   return col.model;
 }
 
+export function temporarilyClosed(row: Record<string, any>) {
+  const extra = row.custom_fields;
+  return [row.status, extra?.sourceStatus, extra?.status, extra?.statusLabel, extra?.originalStatus]
+    .some(value => value === '暂时关闭' || value === 'temporarily_closed');
+}
+
 export function mapIssueRow(raw: Record<string, any>): IpdIssueRecord {
   return {
     id: Number(raw.id ?? 0),
+    ...(raw.source_type === 'customer_complaint' && {
+      productLine: normalizeComplaintLine(raw.product_line ?? ''),
+      maskedCustomer: maskCustomer(raw.customer_alias),
+      productModel: String(raw.custom_fields?.productModel || raw.custom_fields?.model || raw.product_code || ''),
+      faultCategory: String(raw.custom_fields?.faultCategory || raw.custom_fields?.faultType || ''),
+      collaborators: raw.collaborators ?? [],
+      reportedOn: String(raw.reported_on ?? ''),
+      temporarilyClosed: temporarilyClosed(raw),
+    }),
     issueCode: String(raw.issue_code ?? ''),
     sourceType: (raw.source_type || 'hardware_dvt') as IpdIssueSourceType,
     severity: (raw.severity || 'S1') as IpdIssueSeverity,
@@ -151,6 +167,8 @@ export async function listIpdIssues(
   const severity = (filter.severity ?? '').trim();
   const status = (filter.status ?? '').trim();
   const projectId = (filter.projectId ?? '').trim();
+  const lines = new Set((filter.productLine ?? '').split(',').map(normalizeComplaintLine).filter(Boolean));
+  const complaintView = sourceType === 'customer_complaint' || lines.size > 0;
   const productCode = (filter.productCode ?? '').trim().toLowerCase();
   const q = (filter.q ?? '').trim().toLowerCase();
 
@@ -164,6 +182,8 @@ export async function listIpdIssues(
   const all = rows.map((r: any) => mapIssueRow(toPlain(r)));
 
   const baseScoped = all.filter((issue) => {
+    if (complaintView && !sourceSystem && issue.sourceSystem === 'meegle') return false;
+    if (lines.size && !lines.has(issue.productLine ?? '')) return false;
     if (excludeRisk && issue.sourceType === 'risk') return false;
     if (sourceSystem && sourceSystem !== 'ALL' && (issue.sourceSystem ?? 'native') !== sourceSystem) {
       return false;
@@ -174,6 +194,10 @@ export async function listIpdIssues(
     if (status && status !== 'ALL' && issue.status !== status) return false;
     if (q) {
       const hit =
+        issue.productLine?.toLowerCase().includes(q) ||
+        issue.productModel?.toLowerCase().includes(q) ||
+        issue.faultCategory?.toLowerCase().includes(q) ||
+        issue.maskedCustomer?.toLowerCase().includes(q) ||
         issue.issueCode.toLowerCase().includes(q) ||
         issue.title.toLowerCase().includes(q) ||
         issue.productCode.toLowerCase().includes(q) ||
@@ -205,9 +229,9 @@ export async function listIpdIssues(
     return true;
   });
 
-  const openCount = items.filter((i) => i.status !== 'closed').length;
+  const openCount = items.filter((i) => i.status !== 'closed' && !i.temporarilyClosed).length;
   const criticalOpenCount = items.filter(
-    (i) => i.status !== 'closed' && (i.severity === 'S0' || i.severity === 'S1'),
+    (i) => i.status !== 'closed' && !i.temporarilyClosed && (i.severity === 'S0' || i.severity === 'S1'),
   ).length;
 
   return {
@@ -264,6 +288,7 @@ export async function createIpdIssue(
         {
           issue_code: issueCode,
           source_type: data.sourceType,
+          ...(data.sourceType === 'customer_complaint' && { owner_user_id: actor.userId }),
           severity: data.severity,
           project_id: data.projectId,
           product_code: data.productCode,
@@ -343,6 +368,9 @@ export async function updateIpdIssue(
     );
   }
 
+  if (existing.sourceType === 'customer_complaint' || data.sourceType === 'customer_complaint') {
+    throw new IpdOpsServiceError('COMPLAINT_REQUIRED', 409, '请在客诉 8D 详情中修改');
+  }
   const nextStatus = data.status ?? existing.status;
   const nextSeverity = data.severity ?? existing.severity;
   const nextRootCause = data.rootCause ?? existing.rootCause;
@@ -434,6 +462,7 @@ export async function escalateIpdIssueToEcr(
   actor: WorkbenchActor,
   _nowMs = Date.now(),
   createEcrHook?: IpdIssueEcrCreateHook,
+  verifyComplaint?: () => Promise<{ userId: string; admin: boolean; writer: boolean }>,
 ): Promise<IpdIssueEscalateEcrResponse> {
   if (!Number.isInteger(id) || id <= 0) {
     throw new IpdOpsServiceError('INVALID_ISSUE_ID', 400, '问题 ID 无效');
@@ -496,6 +525,13 @@ export async function escalateIpdIssueToEcr(
       );
     }
 
+    const complaint = issue.sourceType === 'customer_complaint' ? toPlain(row) : null;
+    if (complaint) {
+      const editor = await verifyComplaint?.();
+      if (!transaction || !editor?.writer || (!editor.admin && editor.userId !== complaint.owner_user_id)) {
+        throw new IpdOpsServiceError('FORBIDDEN', 403, '仅责任人或管理员可转客诉变更');
+      }
+    }
     if (issue.linkedEcrNo) {
       throw new IpdOpsServiceError(
         'ISSUE_ALREADY_LINKED_ECR',
@@ -567,10 +603,17 @@ export async function escalateIpdIssueToEcr(
         issue.status === 'open' || issue.status === 'triaged' ? 'fixing' : issue.status;
 
       await model.update(
-        { linked_ecr_no: ecrNo, status: nextStatus },
+        { linked_ecr_no: ecrNo, status: nextStatus,
+          ...(complaint?.product_line && nextStatus !== issue.status && {
+            local_edited_fields: [...new Set([...(complaint.local_edited_fields ?? []), 'status'])],
+          }) },
         { where: { id, linked_ecr_no: ECR_CLAIM_SENTINEL }, ...txOpts },
       );
 
+      if (complaint) {
+        await db.sequelize.query("INSERT INTO rd_complaint_audit(event,actor,issue_id,detail) VALUES('ecr',$1,$2,$3::jsonb)",
+          { transaction, bind: [actor.userId, id, JSON.stringify({ version: claimedVersion, status: nextStatus })] });
+      }
       const refreshed = await model.findOne({ where: { id }, ...txOpts });
       const updatedIssue = refreshed
         ? mapIssueRow(toPlain(refreshed))

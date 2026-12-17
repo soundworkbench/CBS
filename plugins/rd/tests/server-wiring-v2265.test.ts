@@ -378,11 +378,12 @@ describe('v2.2.65 E2E Backend Wiring — 30 Collections, Read-Only REST ACLs & A
       ]),
     );
 
-    // Security redline: 22 non-sensitive governed collections strictly ['list', 'get'] for loggedIn ONLY;
-    // 7 sensitive/personal/soft-deleted/audit collections have ZERO loggedIn native REST rules.
-    expect(READONLY_REST_COLLECTION_NAMES).toHaveLength(26);
+    // Only 25 collections allow loggedIn list/get. rd_ipd_issues now holds complaint
+    // details and collaborators, so even governed reads must use workbench actions.
+    expect(READONLY_REST_COLLECTION_NAMES).toHaveLength(25);
     expect(RESTRICTED_REST_COLLECTION_NAMES).toEqual(
       expect.arrayContaining([
+        'rd_ipd_issues',
         'rd_ipd_timesheets',
         'rd_saved_views',
         'rd_approval_delegations',
@@ -393,6 +394,8 @@ describe('v2.2.65 E2E Backend Wiring — 30 Collections, Read-Only REST ACLs & A
       ]),
     );
     expect(READONLY_REST_COLLECTION_NAMES).not.toContain('rd_ipd_timesheets');
+    expect(READONLY_REST_COLLECTION_NAMES).not.toContain('rd_ipd_issues');
+    expect(app._aclRules.filter((r: any) => r.resource === 'rd_ipd_issues')).toHaveLength(0);
     for (const colName of READONLY_REST_COLLECTION_NAMES) {
       const matchingRules = app._aclRules.filter((r: any) => r.resource === colName);
       expect(matchingRules.length).toBeGreaterThanOrEqual(1);

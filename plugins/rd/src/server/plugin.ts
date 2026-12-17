@@ -46,6 +46,7 @@ import {
   updateInsightIssue,
 } from './insights-service';
 import { applyIpdAdditiveSchemaMigration, registerIpdCollections } from './ipd/collections';
+import { complaintActions } from './ipd-ops/complaint-actions';
 import { createIpdOpsActions } from './ipd-ops/actions';
 import { IpdOpsServiceError } from './ipd-ops/errors';
 import { syncMeegleWorkItemsToDb } from './ipd-ops/meegle-workitems-sync-service';
@@ -133,6 +134,7 @@ const BASE_COLLECTIONS = RD_WORKBENCH_COLLECTIONS.filter(
 );
 
 const LOGGED_IN_ACTIONS = [
+  ...complaintActions,
   'meegleWritebackStatus', 'meegleWritebackToggle',
   'engineeringCatalog', 'snapshot', 'planningBundle', 'cbbShelf',
   'insightsList', 'insightsCreate', 'insightsUpdate',

@@ -446,6 +446,7 @@ export async function convertRmaToIssue(
         const issuePayload = {
           issue_code: issueCode,
           source_type: 'customer_complaint',
+          owner_user_id: actor.userId,
           severity: mappedSeverity,
           project_id: projectId,
           product_code: safeProductSap.slice(0, 80),

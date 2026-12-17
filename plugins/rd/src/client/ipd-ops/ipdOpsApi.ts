@@ -458,3 +458,10 @@ export function fetchIpdScheduleWeeklyLoad(
 }
 
 registerTransport(setIpdOpsApiClient);
+
+export function complaintRequest<T>(
+  action: 'complaintGet' | 'complaintSave' | 'complaintRule' | 'complaintConfigure' | 'complaintScan',
+  data: unknown = {},
+) {
+  return requestIpdOps<T>({ action, method: 'POST', data });
+}
