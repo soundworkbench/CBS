@@ -288,6 +288,8 @@ export function IssueDetailDrawer({
   onClose,
 }: IssueDetailDrawerProps) {
   const isMeegle = issue?.sourceSystem === 'meegle';
+  const complaint = isMeegle && issue.externalItemType === '11';
+  const allowP3 = !isMeegle || issue.externalItemType === '06';
   const locked = readOnly || (isMeegle && !issue.writebackEnabled);
   return (
     <RightDrawer
@@ -405,13 +407,13 @@ export function IssueDetailDrawer({
 
           <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
             问题标题
-            <input aria-label="详情标题" style={INPUT_STYLE} disabled={locked} value={title}
+            <input aria-label="详情标题" style={INPUT_STYLE} disabled={locked || complaint} value={title}
               maxLength={240} onChange={e => onTitleChange(e.target.value)} />
           </label>
           <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
             优先级
             <RdSelect aria-label="问题优先级" value={priority} disabled={locked}
-              options={IPD_ISSUE_PRIORITIES.map(value => ({ value, label: value }))}
+              options={IPD_ISSUE_PRIORITIES.filter(value => allowP3 || value !== 'P3').map(value => ({ value, label: value }))}
               onValueChange={v => onPriorityChange(v as IpdIssuePriority)} style={INPUT_STYLE} />
           </label>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
@@ -419,7 +421,7 @@ export function IssueDetailDrawer({
               <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>严重等级</span>
               <RdSelect
                 aria-label="详情严重等级"
-                disabled={locked}
+                disabled={locked || complaint}
                 value={severity}
                 onValueChange={(nextValue) => onSeverityChange(nextValue as IpdIssueSeverity)}
                 style={{ ...INPUT_STYLE, width: '100%' }}
@@ -443,7 +445,7 @@ export function IssueDetailDrawer({
             <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>复现步骤</span>
             <Textarea
               aria-label="详情复现步骤"
-              disabled={locked}
+              disabled={locked || complaint}
               rows={3}
               value={reproSteps}
               onChange={(e) => onReproStepsChange(e.target.value)}
@@ -457,7 +459,7 @@ export function IssueDetailDrawer({
             </span>
             <Textarea
               aria-label="详情根因分析"
-              disabled={locked}
+              disabled={locked || complaint}
               rows={4}
               placeholder="填写 8D 根因分析与定位结论…"
               value={rootCause}
@@ -466,7 +468,7 @@ export function IssueDetailDrawer({
             />
           </label>
 
-          {!locked && (
+          {!locked && !isMeegle && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
               <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>流转至下一状态</span>
               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>

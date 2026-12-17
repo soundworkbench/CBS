@@ -485,7 +485,7 @@ export function RisksView({
               <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>状态</span>
               <RdSelect
                 aria-label="风险状态"
-                disabled={isDrawerReadOnly}
+                disabled={synced || isDrawerReadOnly}
                 value={formStatus}
                 onValueChange={(v) => setFormStatus(v as IpdRiskStatus)}
                 style={{ ...INPUT_STYLE, width: '100%' }}

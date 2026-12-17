@@ -1,4 +1,4 @@
-import { enqueueItem, trackItem, markWritable } from '../meegle-writeback/item-edits';
+import { guardNativeCreate, enqueueItem, trackItem, markWritable } from '../meegle-writeback/item-edits';
 import type { Database } from '@nocobase/database';
 import {
   IPD_RISK_LEVELS,
@@ -303,7 +303,7 @@ export async function deleteIpdRisk(
 
   return runInIpdOpsTransaction(db, `rd_ipd_risks:${id}`, async (transaction) => {
     const txOpts = transaction ? { transaction } : {};
-    const row = await model.findOne({ where: { id }, ...txOpts });
+    const row = await model.findOne({ where: { id }, ...txOpts, lock: !!transaction });
     if (!row) {
       throw new IpdOpsServiceError('RISK_NOT_FOUND', 404, `未找到项目风险 #${id}`);
     }
@@ -334,6 +334,7 @@ export async function deleteIpdRisk(
       );
     }
 
+    await guardNativeCreate(db, transaction, 'risk', String(id));
     const destroyWhere: Record<string, unknown> = {
       id,
       source_system: 'native',

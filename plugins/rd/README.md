@@ -159,17 +159,23 @@ SoundWorkbench 研发工作台（IPD + PLM）原生 NocoBase `2.2.57` 插件。
 
 ### 第二批回写契约 `2026-12-path-a-v3`
 
-在原有空间、三种类型和双开关基础上，按需配置以下类型键。每个变量均以 `RD_MEEGLE_WRITEBACK_` 开头，未配置的类型不参与回写。开启任一新类型后，宿主机须支持 v3 再领取。配置只由部署端提供，所有类型键须互异。变更后重新初始化插件。
+状态接口的 `contractVersion` 固定为 `2026-12-path-a-v2`。省略版本或声明 v2 的领取和发送前复核只处理 01、04、12。配置有效的第二批实体时，状态接口另返回 `itemContractVersion`。领取第二批及使用领取凭据复核时均须在请求体传入 `"contractVersion": "2026-12-path-a-v3"`。两批独立领取，确认格式不变。
 
-| 类型键后缀 | 来源 | 允许操作 | 本地列 |
-| --- | --- | --- | --- |
-| `TIMESHEET_TYPE_KEY` | 05 工时 gongshi | 新建、更新 | entry_date, hours, work_type, category, summary, project_id |
-| `ISSUE_TYPE_KEY` | 10 问题 hardware_dvt | 新建、更新 | title, priority, severity, status, repro_steps |
-| `DEFECT_TYPE_KEY` | 06 软研缺陷 software_bug | 新建、更新 | 同问题 |
-| `COMPLAINT_TYPE_KEY` | 11 客诉 customer_complaint | 新建、更新 | 同问题 |
-| `REQUIREMENT_TYPE_KEY` | 02 需求 charter | 更新 | title, priority, description, target_version |
-| `RISK_TYPE_KEY` | 03 风险 wentifankui | 新建、更新 | title, risk_level, mitigation_plan, status |
+在原有空间、三种类型和双开关基础上，部署端按需配置下列类型键。变量均以 `RD_MEEGLE_WRITEBACK_` 开头。未配置、无效或冲突的新类型不参与回写，第一批继续工作。变更后重新初始化插件。
 
-标题固定发送为 `name`。复现步骤默认发送为 `description`，其他列默认使用列名。除标题外，可用类型前缀、列名大写及 `_FIELD_KEY` 指定实际键，如 `RD_MEEGLE_WRITEBACK_RISK_RISK_LEVEL_FIELD_KEY`。宿主机负责枚举值和项目关联的转换。根因仅本地保存，人员、部门、补贴及删除均不出站。
+| 类型键后缀 | 来源 | 默认可更新的本地列 |
+| --- | --- | --- |
+| `TIMESHEET_TYPE_KEY` | 05 工时 | entry_date, hours, work_type, category, summary, project_id |
+| `ISSUE_TYPE_KEY` | 10 问题 | title, priority（P0–P2）, severity, repro_steps |
+| `DEFECT_TYPE_KEY` | 06 软研缺陷 | title, priority（P0–P3）, severity, repro_steps |
+| `COMPLAINT_TYPE_KEY` | 11 客诉 | priority（P0–P2） |
+| `REQUIREMENT_TYPE_KEY` | 02 需求 | title, priority, description |
+| `RISK_TYPE_KEY` | 03 风险 | title, risk_level, mitigation_plan |
 
-新建事件使用 `operation=create` 和 `project_id`，宿主机发送前须用同一领取凭据再次复核。成功时回传 `externalId` 绑定原记录，结果不明时报告 `UNKNOWN_RESULT`，禁止重复创建。回读接口沿用原来的驼峰字段，新增需求 `targetVersion`、问题 `priority` 和 `timesheets` 数组。工时项须携带 `externalItemType` 为 `05` 及 `externalWorkItemId`，只更新已绑定的工时，保留本地填报人和在途工时。回读省略字段不会核销该字段。
+标题固定发送为 `name`。复现步骤默认发送为 `description`，其他列默认使用列名。除标题外，可用类型前缀、列名大写及 `_FIELD_KEY` 指定实际键，如 `RD_MEEGLE_WRITEBACK_RISK_RISK_LEVEL_FIELD_KEY`。宿主机负责枚举值和项目关联的转换。流程状态只从上游回读。根因、人员、部门、补贴及删除均不出站。
+
+按类型再收窄权限，例如 `ISSUE_UPDATE_ENABLED=false` 停用问题回写，`ISSUE_FIELDS=title,priority` 只允许标题和优先级，`ISSUE_PRIORITY_OPTIONS=P0,P1` 只允许这两个目标值。配置不能扩展表中范围。
+
+所有第二批原生新建默认只写本地。02 和 11 不支持远端新建。其余类型仅在部署端已验证远端必填字段、枚举双向映射、可靠回读及 v3 宿主机后，才可显式设置对应的 `_CREATE_VERIFIED=true`，且须启用该类型所有字段。新建确认须回传 `externalId`，结果不明时报告 `UNKNOWN_RESULT`，禁止重复创建。
+
+回读接口沿用驼峰字段。宿主机应省略未实际读到的字段，不能用默认值填充。省略字段、空文本和客诉合成标题均不核销。工时项须携带 `externalItemType` 为 `05` 及 `externalWorkItemId`，只更新已绑定的工时，保留本地填报人和在途工时。

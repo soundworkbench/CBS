@@ -19,9 +19,12 @@ export function echoFields(): CollectionFieldOptions[] {
 export function workItemTrackingFields(): CollectionFieldOptions[] {
   return [
     ...echoFields(),
-    { name: 'local_edited_fields', type: 'jsonb', defaultValue: [], allowNull: false },
-    { name: 'local_edited_at', type: 'date', allowNull: true },
-    { name: 'local_edited_by', type: 'string', allowNull: true },
+    { name: 'local_edited_fields', type: 'jsonb', defaultValue: [], allowNull: false,
+      interface: 'json', uiSchema: { title: '本地修改字段', type: 'array', readOnly: true } },
+    { name: 'local_edited_at', type: 'date', allowNull: true,
+      interface: 'datetime', uiSchema: { title: '本地修改时间', type: 'string', readOnly: true } },
+    { name: 'local_edited_by', type: 'string', allowNull: true,
+      interface: 'input', uiSchema: { title: '本地修改人', type: 'string', readOnly: true } },
   ];
 }
 
@@ -31,12 +34,12 @@ const allowed = `(CASE entity_type
 const operationCheck = `(
   (operation='update' AND external_id IS NOT NULL AND length(external_id)>0) OR
   (operation='create_subtask' AND entity_type='subtask' AND parent_external_id IS NOT NULL) OR
-  (operation='create' AND entity_type IN ('timesheet','issue','defect','complaint','risk')
+  (operation='create' AND entity_type IN ('timesheet','issue','defect','risk')
     AND parent_external_id IS NULL AND (external_id IS NULL OR status='succeeded')))`;
 const compatible = `(${allowed} IS NOT NULL AND (after_json - ${allowed})='{}'::jsonb AND (before_json - ${allowed})='{}'::jsonb
   AND changed_fields_json <@ to_jsonb(${allowed})
   AND (entity_type <> 'task' OR jsonb_exists(after_json,'planned_start') = jsonb_exists(after_json,'planned_end'))
-  AND (entity_type <> 'subtask' OR after_json->>'priority' IS DISTINCT FROM 'P3'))`;
+  AND (entity_type NOT IN ('subtask','issue','complaint') OR after_json->>'priority' IS DISTINCT FROM 'P3'))`;
 
 export const WRITEBACK_DDL = [
   `CREATE TABLE IF NOT EXISTS rd_meegle_writeback_config (

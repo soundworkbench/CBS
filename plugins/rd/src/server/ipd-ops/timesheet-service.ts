@@ -1,4 +1,4 @@
-import { enqueueItem, markWritable, trackItem } from '../meegle-writeback/item-edits';
+import { guardNativeCreate, enqueueItem, markWritable, trackItem } from '../meegle-writeback/item-edits';
 import type { Database } from '@nocobase/database';
 import { z } from 'zod';
 import {
@@ -546,19 +546,22 @@ export async function deleteIpdTimesheet(
     throw new IpdOpsServiceError('INVALID_TIMESHEET_ID', 400, '工时记录 ID 无效');
   }
   const model = getTimesheetsModel(db);
-  const row = await model.findOne({ where: { id } });
-  if (!row) {
-    throw new IpdOpsServiceError('TIMESHEET_NOT_FOUND', 404, `未找到工时记录 #${id}`);
-  }
-  const existing = mapTimesheetRow(toPlain(row));
-  assertOwnerOrAdmin(existing, actor, actorRoles, '删除');
+  return runInIpdOpsTransaction(db, `rd_ipd_timesheets:delete:${id}`, async transaction => {
+    const row = await model.findOne({ where: { id }, transaction, lock: !!transaction });
+    if (!row) {
+      throw new IpdOpsServiceError('TIMESHEET_NOT_FOUND', 404, `未找到工时记录 #${id}`);
+    }
+    const existing = mapTimesheetRow(toPlain(row));
+    assertOwnerOrAdmin(existing, actor, actorRoles, '删除');
 
-  if (existing.sourceSystem === 'meegle') {
-    throw new IpdOpsServiceError('MEEGLE_RECORD_READONLY', 409, '已绑定的飞书工时不可删除');
-  }
-  const affected = await model.destroy({ where: { id, lock_version: existing.lockVersion } });
-  if (!affected) throw new IpdOpsServiceError('VERSION_CONFLICT', 409, '工时记录已变更，请刷新后重试');
-  return { deletedId: id };
+    if (existing.sourceSystem === 'meegle') {
+      throw new IpdOpsServiceError('MEEGLE_RECORD_READONLY', 409, '已绑定的飞书工时不可删除');
+    }
+    await guardNativeCreate(db, transaction, 'timesheet', String(id));
+    const affected = await model.destroy({ transaction, where: { id, lock_version: existing.lockVersion } });
+    if (!affected) throw new IpdOpsServiceError('VERSION_CONFLICT', 409, '工时记录已变更，请刷新后重试');
+    return { deletedId: id };
+  });
 }
 
 function formatDateUtc(d: Date): string {

@@ -682,7 +682,7 @@ export function RequirementsView({
           </label>
           <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
             <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>目标版本</span>
-            <input aria-label="需求目标版本" value={targetVersion} maxLength={120} disabled={isDrawerReadOnly}
+            <input aria-label="需求目标版本" value={targetVersion} maxLength={120} disabled={synced || isDrawerReadOnly}
               onChange={e => setTargetVersion(e.target.value)} style={{ ...INPUT_STYLE, width: '100%' }} />
           </label>
           <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>

@@ -43,15 +43,26 @@ export function mergeIncoming(existing: Row, values: Row, wire: Row) {
   const observed: Row = {};
   for (const key of itemColumns[kind]) {
     const camel = key.replace(/_([a-z])/g, (_, c) => c.toUpperCase());
-    if (Object.hasOwn(wire, camel)) observed[key] = values[key];
-    else delete values[key];
+    const raw = wire[camel];
+    if (!Object.hasOwn(wire, camel) || raw == null || (typeof raw === 'string' && !raw.trim())) {
+      delete values[key];
+    } else if (raw === values[key]) {
+      observed[key] = raw;
+    }
     if (dirty.has(key)) delete values[key];
   }
-  if (dirty.has('root_cause') || !Object.hasOwn(wire, 'rootCause')) delete values.root_cause;
+  // Root cause stays local. Complaint titles and free text are never echo inputs.
+  if (existing.root_cause || !Object.hasOwn(wire, 'rootCause')) delete values.root_cause;
+  if (kind === 'complaint') {
+    delete values.title;
+    delete values.repro_steps;
+    delete values.root_cause;
+  }
   for (const [key, input] of Object.entries({
+    status: 'status', severity: 'severity', target_version: 'targetVersion',
     owner_name: 'ownerName', due_date: 'dueDate', product_code: 'productCode', description: 'description',
   })) {
-    if (!Object.hasOwn(wire, input)) delete values[key];
+    if (!Object.hasOwn(wire, input) || wire[input] === undefined) delete values[key];
   }
   if (kind !== 'timesheet' && !Object.hasOwn(wire, 'projectId')) delete values.project_id;
   Object.assign(values, consumeEcho(existing, observed));

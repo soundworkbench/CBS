@@ -16,7 +16,8 @@ export const rdIpdRequirementsCollection = defineCollection({
   ],
   fields: [
     ...workItemTrackingFields(),
-    { name: 'target_version', type: 'string', defaultValue: '', allowNull: false },
+    { name: 'target_version', type: 'string', defaultValue: '', allowNull: false,
+      interface: 'input', uiSchema: { title: '目标版本', type: 'string', readOnly: true } },
     {
       type: 'string',
       name: 'req_code',

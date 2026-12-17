@@ -319,14 +319,17 @@ export function UnifiedIssuesView({
     setDrawerError(null);
     setDrawerConflict(false);
     try {
+      const synced = selectedIssue.sourceSystem === 'meegle';
       const updated = await onUpdateIssue(selectedIssue.id, {
-        rootCause: detailRootCause,
-        reproSteps: detailReproSteps,
-        title: detailTitle.trim(),
+        ...(!synced || selectedIssue.externalItemType !== '11' ? {
+          rootCause: detailRootCause,
+          reproSteps: detailReproSteps,
+          title: detailTitle.trim(),
+          severity: detailSeverity,
+        } : {}),
         priority: detailPriority,
-        severity: detailSeverity,
-        ownerName: detailOwner,
-        ...(nextStatus ? { status: nextStatus } : {}),
+        ...(!synced && { ownerName: detailOwner }),
+        ...(!synced && nextStatus ? { status: nextStatus } : {}),
         lockVersion: selectedIssue.lockVersion,
       });
       applyLocalIssueUpdate(updated);

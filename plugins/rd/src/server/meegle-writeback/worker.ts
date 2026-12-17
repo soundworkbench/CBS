@@ -4,7 +4,7 @@ import type { WritebackRoute } from './contract';
 import type { Database } from '@nocobase/database';
 import { z } from 'zod';
 import { scanZeroPiiStrict } from '../pii-guard';
-import { fingerprint, identifier, MEEGLE_WRITEBACK_CONTRACT_VERSION, dispatchFields, localFields, validateEnvelope, type Row } from './contract';
+import { ITEM_CONTRACT_VERSION, fingerprint, identifier, MEEGLE_WRITEBACK_CONTRACT_VERSION, dispatchFields, localFields, validateEnvelope, type Row } from './contract';
 import { enabledRoute } from './enqueue';
 
 const table = 'rd_meegle_writeback_outbox';
@@ -13,7 +13,8 @@ const receipt = z.object({
   id: z.union([z.string().regex(/^[1-9]\d{0,17}$/), z.number().int().positive().safe()]),
   claimToken: z.string().uuid(),
 }).strict();
-const claim = z.union([receipt, z.object({ limit: z.number().int().min(1).max(50).default(10) }).strict()]);
+const contractVersion = z.enum([MEEGLE_WRITEBACK_CONTRACT_VERSION, ITEM_CONTRACT_VERSION]).optional();
+const claim = z.union([receipt.extend({ contractVersion }), z.object({ contractVersion, limit: z.number().int().min(1).max(50).default(10) }).strict()]);
 const ack = receipt.extend({
   success: z.boolean(), durationMs: z.number().int().min(0).max(86400000),
   externalId: identifier.optional(),
@@ -59,7 +60,8 @@ export async function writebackStatus(db: Database) {
     const route = enabledRoute();
     const extended = itemKinds.some(kind => route?.types[kind]);
     return {
-      ...state, contractVersion: extended ? '2026-12-path-a-v3' : MEEGLE_WRITEBACK_CONTRACT_VERSION,
+      ...state, contractVersion: MEEGLE_WRITEBACK_CONTRACT_VERSION,
+      ...(extended && { itemContractVersion: ITEM_CONTRACT_VERSION }),
       effective: !!route && !!state?.enabled, counts, deadLetters,
     };
   });
@@ -86,19 +88,21 @@ async function fail(query: Query, row: Row, error: string, duration: number) {
 }
 
 // Recheck the persisted target, including the two separate task types. No host-supplied routing.
-function bindingCheck(route: WritebackRoute) {
-  const items = itemKinds.filter(kind => route.types[kind]).map(kind => {
+function bindingCheck(route: WritebackRoute, extended: boolean) {
+  const items = itemKinds.filter(kind => extended && route.types[kind]).map(kind => {
     const spec = workItems[kind];
     const source = 'source' in spec ? `AND t.source_type='${spec.source}'` : '';
-    return `OR (o.entity_type='${kind}' AND EXISTS (SELECT 1 FROM ${spec.table} t
+    return `(o.entity_type='${kind}' AND EXISTS (SELECT 1 FROM ${spec.table} t
       WHERE t.id::text=o.local_id AND t.project_id=o.project_id ${source} AND (
         (o.operation='update' AND t.source_system='meegle' AND t.external_item_type='${spec.code}'
           AND t.external_work_item_id=o.external_id)
-        OR (o.operation='create' AND t.source_system='native' AND t.external_work_item_id IS NULL))))`;
+        OR (${route.items[kind].create ? 'TRUE' : 'FALSE'} AND o.operation='create'
+          AND t.source_system='native' AND t.external_work_item_id IS NULL))))`;
   });
-  return `EXISTS (SELECT 1 FROM rd_projects p WHERE p.work_item_id=o.project_id
-  AND p.source='meegle' AND p.data_source='live')
-  AND (o.entity_type='project' ${items.join(' ')} OR (o.entity_type IN ('task','subtask') AND EXISTS (SELECT 1 FROM rd_ipd_tasks t
+  const live = `EXISTS (SELECT 1 FROM rd_projects p WHERE p.work_item_id=o.project_id
+  AND p.source='meegle' AND p.data_source='live')`;
+  if (extended) return items.length ? `${live} AND (${items.join(' OR ')})` : 'FALSE';
+  return `${live} AND (o.entity_type='project' OR (o.entity_type IN ('task','subtask') AND EXISTS (SELECT 1 FROM rd_ipd_tasks t
     WHERE t.id::text=o.local_id AND t.project_id=o.project_id AND (
       (o.operation='update' AND t.source_system='meegle' AND t.external_work_item_id=o.external_id
         AND t.external_item_type=CASE WHEN o.entity_type='task' THEN '04' ELSE '12' END)
@@ -112,7 +116,9 @@ export async function claimWriteback(db: Database, input: unknown) {
   const request = claim.parse(input);
   const route = enabledRoute();
   if (!route) return [];
-  const bound = bindingCheck(route);
+  const extended = request.contractVersion === ITEM_CONTRACT_VERSION;
+  const bound = bindingCheck(route, extended);
+  const batch = `entity_type ${extended ? 'NOT IN' : 'IN'} ('project','task','subtask')`;
   return db.sequelize.transaction(async tx => {
     const query = queryFor(db, tx);
     if (!(await query(`SELECT id FROM ${config} WHERE id=1 AND enabled FOR SHARE`)).length) return [];
@@ -123,7 +129,7 @@ export async function claimWriteback(db: Database, input: unknown) {
         WHERE id=$1 AND claim_token=$2 AND status='claimed' AND permitted_at IS NULL
           AND lease_until>clock_timestamp()+interval '500 milliseconds' AND ${bound} RETURNING o.*`, request.id, request.claimToken);
     } else {
-      const expired = await query(`SELECT * FROM ${table} WHERE status='claimed' AND lease_until<=now()
+      const expired = await query(`SELECT * FROM ${table} WHERE ${batch} AND status='claimed' AND lease_until<=now()
         ORDER BY id LIMIT 50 FOR UPDATE SKIP LOCKED`);
       for (const job of expired) await fail(query, job, 'LEASE_EXPIRED', 0);
       jobs = await query(`WITH due AS (
@@ -136,17 +142,26 @@ export async function claimWriteback(db: Database, input: unknown) {
           lease_until=now()+interval '60 seconds',updated_at=now()
         FROM due WHERE o.id=due.id RETURNING o.*`, request.limit, !!route.relationKey);
     }
-    return jobs.map(job => {
-      validateEnvelope(job, route);
-      return {
+    const result = [];
+    for (const job of jobs) {
+      try {
+        validateEnvelope(job, route);
+      } catch (error) {
+        if (!extended || !(error instanceof Error) || error.message !== 'INVALID_WRITEBACK_ENVELOPE') throw error;
+        await query(`UPDATE ${table} SET status='dead_letter',last_error='INVALID_ENVELOPE',updated_at=now()
+          WHERE id=$1`, job.id);
+        continue;
+      }
+      result.push({
         id: job.id, idempotency_key: job.idempotency_key, space_key: job.space_key,
         project_id: job.project_id, entity_type: job.entity_type, meegle_type_key: job.meegle_type_key,
         external_id: job.external_id, parent_external_id: job.parent_external_id, operation: job.operation,
         ...dispatchFields(job, route),
         echo_fingerprint: job.echo_fingerprint, source_channel: job.source_channel, retry_count: job.retry_count,
         claim_token: job.claim_token, lease_until: job.lease_until, permit_ms: 'claimToken' in request ? 500 : 0,
-      };
-    });
+      });
+    }
+    return result;
   });
 }
 

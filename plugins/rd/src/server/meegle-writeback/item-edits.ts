@@ -1,5 +1,5 @@
 import type { Database } from '@nocobase/database';
-import { buildLocalEditTrackingPatch } from '../../shared/local-edit-fields';
+import { mergeLocalEditedFields } from '../../shared/local-edit-fields';
 import { IpdOpsServiceError, isAdminRoles, toPlain } from '../ipd-ops/errors';
 import { digest, fingerprint, identifier, validateEnvelope, type Editor, type Row } from './contract';
 import { activeRoute, channelOf, enabledRoute, insertEvents } from './enqueue';
@@ -17,16 +17,45 @@ export function trackItem(family: Family, row: Row, patch: Row, actor: Editor) {
   if (row.source_system !== 'meegle') return;
   const kind = kindFor(family, row);
   if (!kind || row.external_item_type !== workItems[kind].code || !row.external_work_item_id) readOnly();
+  const config = enabledRoute()?.items[kind];
+  if (!config) readOnly();
   if (family !== 'timesheet') {
     for (const [column, value] of Object.entries(patch)) {
-      if (family === 'issue' && column === 'root_cause') continue;
+      if (family === 'issue' && kind !== 'complaint' && column === 'root_cause') continue;
       if (itemColumns[kind].includes(column) || ['updated_at', 'lock_version'].includes(column)) continue;
       if (column === 'parent_req_id' && row[column] != null && Number(row[column]) === value) continue;
       if ((row[column] ?? '') !== (value ?? '')) readOnly();
     }
   }
-  const tracked = family === 'issue' ? [...itemColumns[kind], 'root_cause'] : itemColumns[kind];
-  Object.assign(patch, buildLocalEditTrackingPatch(row, patch, tracked, actor.userId ?? '', Date.now()));
+  const keys = changedKeys(kind, row, patch);
+  if (!keys.length) return;
+  const shape: Record<string, { safeParse(value: unknown): { success: boolean } }> = workItems[kind].schema.shape;
+  for (const key of keys) {
+    const value = patch[key];
+    if (!Object.hasOwn(config.fields, key) || !shape[key].safeParse(value).success ||
+        (typeof value === 'string' && !value.trim()) ||
+        (config.options[key] && !config.options[key].includes(value))) readOnly();
+  }
+  Object.assign(patch, {
+    local_edited_fields: mergeLocalEditedFields(row.local_edited_fields, keys),
+    local_edited_at: new Date(), local_edited_by: actor.userId ?? 'workbench',
+  });
+}
+
+const value = (record: Row, key: string) => key === 'hours' ? Number(record[key]) : record[key];
+function changedKeys(kind: keyof typeof workItems, row: Row, next: Row) {
+  return itemColumns[kind].filter(key => next[key] !== undefined && value(next, key) !== value(row, key));
+}
+
+// A stopped route may still have a dispatched create awaiting its receipt.
+export async function guardNativeCreate(db: Database, transaction: unknown, family: Family, id: string) {
+  if (family === 'requirement' || db.sequelize?.getDialect?.() !== 'postgres') return;
+  const kinds = family === 'issue' ? ['issue', 'defect', 'complaint'] : [family];
+  const [pending] = await db.sequelize.query(`SELECT id FROM rd_meegle_writeback_outbox
+    WHERE operation='create' AND entity_type=ANY($1::text[]) AND local_id=$2
+      AND (status IN ('pending','failed','claimed') OR (status='cancelled' AND claim_token IS NOT NULL))`,
+  { transaction, bind: [kinds, id] });
+  if (pending.length) throw new IpdOpsServiceError('WRITEBACK_PENDING', 409, '正在创建飞书工作项，请稍后刷新');
 }
 
 // The list hint is advisory. Every mutation checks both switches and the persisted binding in its transaction.
@@ -54,22 +83,16 @@ export async function enqueueItem(db: Database, transaction: unknown, actor: Edi
   const create = !patch;
   const kind = kindFor(family, row);
   const synced = row.source_system === 'meegle';
-  if (!kind || !enabledRoute()?.types[kind]) {
+  const localId = String(row.id);
+  if (!create && !synced) return guardNativeCreate(db, transaction, family, localId);
+  const config = kind && enabledRoute()?.items[kind];
+  if (!kind || !config || (create && !config.create)) {
     if (synced) readOnly();
     return;
   }
   const route = await activeRoute(db, transaction);
   if (!route) {
     if (synced) readOnly();
-    return;
-  }
-  const localId = String(row.id);
-  if (!create && !synced) {
-    // Avoid changing the target or losing edits between remote creation and its ID receipt.
-    const [pending] = await db.sequelize.query(`SELECT id FROM rd_meegle_writeback_outbox
-      WHERE operation='create' AND entity_type=$1 AND local_id=$2 AND status IN ('pending','failed','claimed')`,
-    { transaction, bind: [kind, localId] });
-    if (pending.length) throw new IpdOpsServiceError('WRITEBACK_PENDING', 409, '正在创建飞书工作项，请稍后刷新');
     return;
   }
   const projectId = patch?.project_id ?? row.project_id;
@@ -92,9 +115,9 @@ export async function enqueueItem(db: Database, transaction: unknown, actor: Edi
     throw new IpdOpsServiceError('FORBIDDEN_WRITE_ROLE', 403, '当前成员无权回写该工作项');
   }
   const next = patch ?? row;
-  const value = (record: Row, key: string) => key === 'hours' ? Number(record[key]) : record[key];
-  const keys = itemColumns[kind].filter(key => create ||
-    (next[key] !== undefined && value(next, key) !== value(row, key)));
+  const keys = create
+    ? itemColumns[kind].filter(key => next[key] != null && String(next[key]).trim())
+    : changedKeys(kind, row, next);
   if (!keys.length) return;
   if (family === 'timesheet' && !create && keys.includes('project_id')) {
     const [pending] = await db.sequelize.query(`SELECT id FROM rd_meegle_writeback_outbox
