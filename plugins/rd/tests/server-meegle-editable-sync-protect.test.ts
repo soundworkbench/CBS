@@ -20,7 +20,8 @@ import { applyIpdAdditiveSchemaMigration } from '../src/server/ipd/collections';
 import { ensureIpdOpsWave2aSchema } from '../src/server/ipd-ops/collections';
 import { syncMeegleWorkItemsToDb } from '../src/server/ipd-ops/meegle-workitems-sync-service';
 import { PluginRdWorkbenchServer } from '../src/server/plugin';
-import { syncMeegleToDb } from '../src/server/rd-service';
+import { buildSnapshotFromDb, completeRefreshJob, enqueueProjectRefresh, syncMeegleToDb } from '../src/server/rd-service';
+import { projectRows } from '../src/client/components/projectModel';
 
 function matchesWhere(row: Record<string, any>, where?: Record<string, any>): boolean {
   if (!where) return true;
@@ -198,6 +199,97 @@ function createHarness() {
   return { db, app, rolesUsers, invokeAction };
 }
 
+describe('Meegle project manager mapping', () => {
+  const project = {
+    id: 'MG-A', n: '示例项目', tpl: '产品开发流程', st: '开发', fin: 0, ln: '示例线', lv: '产品线级',
+    rt: 0, up: '2026-12-16', tst: 0, hasWf: 0, ws: null, rel: null, od: 0, owner: '创建者',
+  };
+  const fetchedAt = '2026-12-16T01:00:00Z';
+  const workflow = { stages: ['开发'], nodes: [] };
+  const full = (role_owners?: unknown) => ({
+    mode: 'full', fetchedAt, projects: [{ ...project, role_owners }], roadmap: [], workflows: {},
+  });
+  function setup() {
+    const { db } = createHarness();
+    const projects = db.collection({ name: 'rd_projects' }).model;
+    db.collection({ name: 'rd_workflow_nodes' });
+    db.collection({ name: 'rd_refresh_requests' });
+    return { db, projects };
+  }
+
+  it('prefers resolved managers by ID or exact name and shows them without a roadmap', async () => {
+    const { db, projects } = setup();
+    await syncMeegleToDb(db, full([
+      { role_name: '副项目经理', owners: ['旁观者'] },
+      { role_id: 'role_ce644c', owners: [{ name: ' 经理甲 ' }, '经理乙'] },
+      { role_name: '项目经理', owner_names: ['经理乙', ' ', '经理丙'] },
+    ]));
+    const owner = '经理甲、经理乙、经理丙';
+    const row = await projects.findOne();
+    expect(row.lpdt_role_code).toBe(owner);
+    expect(row.raw_json.project.lpdtRoleCode).toBe(owner);
+    expect(row.raw_json.project).not.toHaveProperty('role_owners');
+    expect(row.raw_json.project).not.toHaveProperty('owner');
+    const snap = await buildSnapshotFromDb(db, Date.now(), 'projects');
+    expect(projectRows(snap.projects, snap.roadmap, snap.workflows)[0].owner).toBe(owner);
+  });
+
+  it('matches managers by project ID when roadmap entries arrive in reverse order', async () => {
+    const { db } = setup();
+    const projects = [
+      { ...project, id: 'MG-0', role_owners: [{ role_id: 'role_ce644c', owners: ['经理甲'] }] },
+      { ...project, id: 'MG-1', owner: null },
+    ];
+    const roadmap = projects.map(({ id, n, ln, lv, st, rt, rel, od, hasWf }) => ({
+      id, n, sn: n, ln, lv, st, rt, rel, od, hasWf, owner: id === 'MG-0' ? '原负责人' : '经理乙',
+      doing: [], pvt: null, dvt: null, dlv: null, left: null,
+    })).reverse();
+    await syncMeegleToDb(db, { ...full(), projects, roadmap });
+    const snap = await buildSnapshotFromDb(db);
+    const expected = { 'MG-0': '经理甲', 'MG-1': '经理乙' };
+    expect(Object.fromEntries(snap.projects.map(p => [p.id, p.lpdtRoleCode]))).toEqual(expected);
+    expect(Object.fromEntries(snap.roadmap.map(r => [r.id, r.owner]))).toEqual(expected);
+  });
+
+  it('falls back to the creator for missing, unrelated or empty manager roles', async () => {
+    const { db, projects } = setup();
+    for (const roles of [undefined, [], [{ role_name: '产品经理', owners: ['其他'] }],
+      [{ role_id: 'role_ce644c', owners: [' '] }]]) {
+      await syncMeegleToDb(db, full(roles));
+      expect((await projects.findOne()).lpdt_role_code).toBe('创建者');
+    }
+  });
+
+  it('maps both initial patch and refresh completion and preserves a local clear', async () => {
+    const { db, projects } = setup();
+    const patch = { mode: 'workflow_patch', workItemId: project.id, fetchedAt, workflow };
+    await syncMeegleToDb(db, { ...patch, projectPatch: project });
+    expect((await projects.findOne()).lpdt_role_code).toBe('创建者');
+    const job = await enqueueProjectRefresh(db, project.id, 'test');
+    const projectPatch = { ...project, role_owners: [{ role_name: '项目经理', names: ['经理丁'] }] };
+    await completeRefreshJob(db, job.id, { status: 'done', workflow, projectPatch });
+    await syncMeegleToDb(db, patch);
+    expect((await projects.findOne()).lpdt_role_code).toBe('经理丁');
+    await projects.update({ lpdt_role_code: null, local_edited_fields: ['lpdt_role_code'] });
+    await syncMeegleToDb(db, { ...patch, projectPatch });
+    expect(await projects.findOne()).toMatchObject({
+      lpdt_role_code: null, local_edited_fields: ['lpdt_role_code'], raw_json: { project: { lpdtRoleCode: null } },
+    });
+    const snap = await buildSnapshotFromDb(db);
+    expect(projectRows(snap.projects, [], snap.workflows)[0].owner).toBe('待分配');
+  });
+
+  it('rejects contact data and personal identifiers before writing any role data', async () => {
+    const { db, projects } = setup();
+    for (const person of [{ name: '示例', open_id: 'demo' }, 'ou_' + 'x'.repeat(16),
+      'demo' + '@example.invalid', '13' + '0'.repeat(9)]) {
+      await expect(syncMeegleToDb(db, full([{ role_name: '项目经理', owners: [person] }])))
+        .rejects.toMatchObject({ code: 'PII_DETECTED' });
+    }
+    expect(await projects.count()).toBe(0);
+  });
+});
+
 describe('Meegle Editable Projects & Tasks + Field-Level Sync Protection', () => {
   it('idempotently adds local_edited_fields/at/by columns on legacy PG16 rd_projects and rd_ipd_tasks via PGlite', async () => {
     const pg = new PGlite();
@@ -359,6 +451,8 @@ describe('Meegle Editable Projects & Tasks + Field-Level Sync Protection', () =>
               id: 'MG-PRJ-100',
               n: overrides.name ?? '飞书存量整机 A',
               tpl: '产品开发流程',
+              owner: '创建者',
+              role_owners: [{ role_id: 'role_ce644c', owners: ['远端经理'] }],
               st: overrides.stage ?? '开发',
               fin: 0,
               ln: overrides.line ?? '光测产品线',
@@ -415,6 +509,7 @@ describe('Meegle Editable Projects & Tasks + Field-Level Sync Protection', () =>
     const snapBefore = await invokeAction('snapshot', { user: editor });
     expect(snapBefore.status).toBe(200);
     const projBefore = snapBefore.body.projects.find((p: any) => p.id === 'MG-PRJ-100');
+    expect(snapBefore.body.roadmap[0].owner).toBe('远端经理');
     expect(projBefore).toMatchObject({
       id: 'MG-PRJ-100',
       source: 'meegle',
@@ -535,6 +630,7 @@ describe('Meegle Editable Projects & Tasks + Field-Level Sync Protection', () =>
       projectPatch: {
         id: 'MG-PRJ-100',
         n: '飞书存量整机 A（单项目刷新）',
+        role_owners: [{ role_name: '项目经理', owners: ['新经理'] }],
         tpl: '产品开发流程',
         st: '立项',
         fin: 0,
@@ -552,6 +648,7 @@ describe('Meegle Editable Projects & Tasks + Field-Level Sync Protection', () =>
 
     const snapAfterPatch = await invokeAction('snapshot', { user: editor, query: { refresh: '1' } });
     const projAfterPatch = snapAfterPatch.body.projects.find((p: any) => p.id === 'MG-PRJ-100');
+    expect(snapAfterPatch.body.roadmap[0].owner).toBe('LPDT-整机A');
     expect(projAfterPatch).toMatchObject({
       n: '飞书存量整机 A（单项目刷新）', // untouched -> updated
       ln: '射频产品线', // untouched -> updated

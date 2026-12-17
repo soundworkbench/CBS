@@ -302,9 +302,12 @@ describe('Path A server outbox', () => {
     expect(job.after_json).toEqual({ name: 'Local' });
     expect(job.before_json).toEqual({ name: 'Initial' });
     expect(job.changed_fields_json).toEqual(['name']);
-    await syncMeegleToDb(db, full('Upstream'));
+    const incoming = full('Upstream');
+    await syncMeegleToDb(db, { ...incoming, projects: [{ ...incoming.projects[0],
+      role_owners: [{ role_id: 'role_ce644c', owners: ['远端经理'] }] }] });
     expect((await rows('SELECT * FROM rd_projects'))[0]).toMatchObject({
       name: 'Local', stage: 'A', status: 'open', planned_release_date: null,
+      lpdt_role_code: 'local', local_edited_fields: expect.arrayContaining(['lpdt_role_code']),
     });
     expect(await jobs()).toHaveLength(1);
   });

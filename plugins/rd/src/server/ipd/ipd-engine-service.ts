@@ -527,6 +527,7 @@ export async function updateIpdProject(
       if ('line_name' in patch) nextProj.ln = patch.line_name;
       if ('is_key_project' in patch) nextProj.lv = patch.is_key_project ? '公司级' : '产品线级';
       if ('planned_release_date' in patch) nextProj.rel = patch.planned_release_date;
+      if ('lpdt_role_code' in patch) nextProj.lpdtRoleCode = patch.lpdt_role_code;
       nextRawJson.project = nextProj;
       rawJsonTouched = true;
     }
