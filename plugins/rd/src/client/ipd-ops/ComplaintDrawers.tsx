@@ -2,7 +2,8 @@ import React, { useEffect, useState } from 'react';
 import { Button, Checkbox, Input, Textarea } from '@soundworkbench/workbench-kit/patterns';
 import { Plus, X } from 'lucide-react';
 import {
-  complaintKeys, complaintLabels, lineExtensions, type ComplaintDetail, type ComplaintFields,
+  complaintExtras, complaintKeys, complaintLabels, complaintLines, lineExtensions, normalizeComplaintLine,
+  type ComplaintDetail, type ComplaintFields,
   type ComplaintCard, type ComplaintRule, type ComplaintKey,
 } from '../../shared/ipd-ops/complaints';
 import {
@@ -29,7 +30,7 @@ const sections: [string, ComplaintKey[]][] = [
 function blank(projectId?: string) {
   return {
     ...Object.fromEntries(complaintKeys.map(key => [key, ''])), projectId: projectId ?? '',
-    severity: 'S1', status: 'open', productLine: '硬件',
+    severity: 'S1', status: 'open', productLine: complaintLines[0],
   } as ComplaintFields;
 }
 
@@ -38,9 +39,10 @@ export function ComplaintDrawer({ id, projectId, projects, readOnly, onClose, on
   onClose: () => void; onSaved: (issue: IpdIssueRecord) => void;
 }) {
   const [detail, setDetail] = useState<ComplaintDetail>();
-  const [fields, setFields] = useState(() => ({
-    ...blank(projectId), productLine: projects.find(p => p.projectId === projectId)?.productLine || '硬件',
-  }));
+  const [fields, setFields] = useState(() => {
+    const line = normalizeComplaintLine(projects.find(p => p.projectId === projectId)?.productLine);
+    return { ...blank(projectId), productLine: Object.hasOwn(lineExtensions, line) ? line : complaintLines[0] };
+  });
   const [extras, setExtras] = useState<Record<string, string>>({});
   const [people, setPeople] = useState<string[]>([]);
   const [owner, setOwner] = useState('');
@@ -54,8 +56,9 @@ export function ComplaintDrawer({ id, projectId, projects, readOnly, onClose, on
     let active = true;
     complaintRequest<ComplaintDetail>('complaintGet', { id }).then(data => {
       if (!active) return;
-      setDetail(data);
-      setFields(data.fields);
+      const fields = { ...data.fields, productLine: normalizeComplaintLine(data.fields.productLine) };
+      setDetail({ ...data, fields });
+      setFields(fields);
       setOwner(data.ownerUserId);
       setExtras(data.customFields);
       setPeople(data.collaborators);
@@ -87,7 +90,7 @@ export function ComplaintDrawer({ id, projectId, projects, readOnly, onClose, on
     try {
       const result = await complaintRequest<ComplaintDetail>('complaintSave', {
         ...(detail && { id, lockVersion: detail.issue.lockVersion }),
-        fields, customFields: extras, collaborators: people, ownerUserId: owner.trim() || undefined,
+        fields, customFields: savedExtras, collaborators: people, ownerUserId: owner.trim() || undefined,
       });
       onSaved(result.issue);
     } catch (err) {
@@ -110,12 +113,13 @@ export function ComplaintDrawer({ id, projectId, projects, readOnly, onClose, on
     }
   }
 
-  const statuses = [detail?.issue.status ?? 'open', ...(detail ? IPD_ISSUE_ALLOWED_TRANSITIONS[detail.issue.status] : [])];
-  const lines = [...new Set([...Object.keys(lineExtensions), ...projects.map(p => p.productLine || ''), fields.productLine].filter(Boolean))];
-  const extension = Object.hasOwn(lineExtensions, fields.productLine) ? lineExtensions[fields.productLine] :
-    { model: '产品型号', environment: '运行环境' } as Record<string, string>;
+  const statuses = [detail?.issue.status ?? 'open', ...(detail ? IPD_ISSUE_ALLOWED_TRANSITIONS[detail.issue.status] ?? [] : [])];
+  const extension: Record<string, string> = Object.hasOwn(lineExtensions, fields.productLine) ? lineExtensions[fields.productLine] : {};
+  const activeExtras = complaintExtras(fields.productLine, extras);
+  const savedExtras = detail && fields.productLine === detail.fields.productLine
+    ? { ...detail.customFields, ...activeExtras } : activeExtras;
   const projectListId = React.useId();
-  const extraNames = [...new Set([...Object.keys(extension), ...Object.keys(extras)])];
+  const extraNames = [...new Set([...Object.keys(extension), ...Object.keys(activeExtras)])];
   return <RightDrawer open drawerKey="complaint" title={creating ? '登记客户投诉' : '客户投诉 · 8D 详情'}
     subtitle={detail ? detail.issue.issueCode : '仅填写客户代称，请勿录入个人联系方式'} onClose={onClose}>
     {!creating && !detail ? (error ? <p role="alert">{error}</p> : <p>正在加载投诉…</p>) : <>
@@ -124,11 +128,8 @@ export function ComplaintDrawer({ id, projectId, projects, readOnly, onClose, on
         <div style={grid}>
           <label style={fieldStyle}>产品线
             <RdSelect aria-label="产品线" disabled={disabled} value={fields.productLine}
-              options={[{ value: '', label: '选择产品线' }, ...lines.map(value => ({ value, label: value }))]}
-              onValueChange={value => {
-                change('productLine', value);
-                if (creating) setExtras({});
-              }} />
+              options={complaintLines.map(value => ({ value, label: value }))}
+              onValueChange={value => change('productLine', value)} />
           </label>
           <label style={fieldStyle}>严重等级
             <RdSelect aria-label="严重等级" disabled={disabled} value={fields.severity}
@@ -196,7 +197,7 @@ export function ComplaintDrawer({ id, projectId, projects, readOnly, onClose, on
         {(!readOnly && (creating || detail?.canEdit)) && <div style={{ display: 'flex', gap: 8 }}>
           <Button type="submit" disabled={busy || !fields.productLine}>{creating ? '提交投诉' : '保存 8D 进展'}</Button>
           {detail && !detail.issue.linkedEcrNo && detail.issue.status !== 'closed' &&
-            <Button type="button" variant="outline" disabled={busy || JSON.stringify([fields, extras, people, owner]) !==
+            <Button type="button" variant="outline" disabled={busy || JSON.stringify([fields, savedExtras, people, owner]) !==
               JSON.stringify([detail.fields, detail.customFields, detail.collaborators, detail.ownerUserId])}
               onClick={escalate}>转 ECR</Button>}
         </div>}
@@ -232,7 +233,7 @@ export function ComplaintRuleDrawer({ onClose }: { onClose: () => void }) {
       setBusy(false);
     }
   }
-  return <RightDrawer open drawerKey="complaint-rule" title="每日提醒规则" subtitle="仅提醒未关闭的客户投诉" onClose={onClose}>
+  return <RightDrawer open drawerKey="complaint-rule" title="每日提醒规则" subtitle="北京时间周一至周五提醒未关闭的多维表及网页客诉" onClose={onClose}>
     <div style={CONTAINER_STYLE}>
       {error && <p role="alert">{error}</p>}
       {!rule && !error && <p>正在读取提醒规则…</p>}

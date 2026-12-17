@@ -34,7 +34,36 @@ const ISSUE_3IN1_SOURCE_LABELS: Record<IpdIssueSourceType, string> = {
   hardware_dvt: '研发问题',
 };
 
+export const complaintColumns = {
+  productLine: '产品线', productModel: '产品型号', faultCategory: '故障分类', severity: '严重度',
+  maskedCustomer: '脱敏客户', ownerName: '责任人', collaborators: '协同人员', reportedOn: '反馈日期', status: '状态',
+};
+
+function complaintTableColumns(open: (issue: IpdIssueRecord) => void): WorkbenchColumn<IpdIssueRecord>[] {
+  return [
+    { key: 'issueCode', header: '客诉编号', cell: issue => (
+      <button type="button" className="rd-row-link" data-issue-row={issue.issueCode} onClick={() => open(issue)}>
+        <span>{issue.issueCode}</span><small>{issue.title}</small>
+      </button>
+    ) },
+    { key: 'productLine', header: complaintColumns.productLine, cell: issue => issue.productLine || '未分类' },
+    { key: 'productModel', header: complaintColumns.productModel, cell: issue => issue.productModel || issue.productCode || '—' },
+    { key: 'faultCategory', header: complaintColumns.faultCategory, cell: issue => issue.faultCategory || '—' },
+    { key: 'severity', header: complaintColumns.severity, cell: issue =>
+      <SemanticPill label={IPD_ISSUE_SEVERITY_LABELS[issue.severity]} tone={SEVERITY_TONE[issue.severity]} /> },
+    { key: 'maskedCustomer', header: complaintColumns.maskedCustomer, cell: issue => issue.maskedCustomer || '＊＊＊' },
+    { key: 'ownerName', header: complaintColumns.ownerName, cell: issue => issue.ownerName || '—' },
+    { key: 'collaborators', header: complaintColumns.collaborators, cell: issue =>
+      issue.collaborators?.map(id => '成员 #' + id).join('、') || '—' },
+    { key: 'reportedOn', header: complaintColumns.reportedOn, cell: issue => issue.reportedOn || '—' },
+    { key: 'status', header: complaintColumns.status, cell: issue => issue.temporarilyClosed
+      ? <SemanticPill label="暂时关闭" tone="neutral" />
+      : <SemanticPill label={IPD_ISSUE_STATUS_LABELS[issue.status]} tone={ISSUE_STATUS_TONE[issue.status]} /> },
+  ];
+}
+
 export interface IpdIssuesTableProps {
+  complaints?: boolean;
   readOnly?: boolean;
   visible: (key: string) => boolean;
   loading: boolean;
@@ -46,6 +75,7 @@ export interface IpdIssuesTableProps {
 }
 
 export function IpdIssuesTable({
+  complaints,
   visible,
   readOnly,
   loading,
@@ -64,10 +94,10 @@ export function IpdIssuesTable({
       target.closest('tr')?.querySelector<HTMLButtonElement>('[data-issue-row]')?.click();
     }}>
       <WorkbenchDataTable<IpdIssueRecord>
-        label="问题列表" rows={items} rowKey={issue => issue.id} pagination={null}
+        label={complaints ? '客诉列表' : '问题列表'} rows={items} rowKey={issue => issue.id} pagination={null}
         loading={loading && !items.length} empty="当前筛选条件下暂无匹配问题记录"
         selected={issue => selectedIds.has(issue.id)}
-        columns={([
+        columns={complaints ? complaintTableColumns(onOpenDetail).filter(c => visible(c.key)) : ([
           {
             key: 'select',
             header: <span onClick={e => e.stopPropagation()}><Checkbox aria-label="全选问题" checked={allSelected} onCheckedChange={onToggleSelectAll} /></span>,

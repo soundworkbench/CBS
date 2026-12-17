@@ -2,7 +2,8 @@ import { randomUUID } from 'node:crypto';
 import type { Database } from '@nocobase/database';
 import { z } from 'zod';
 import {
-  complaintKeys, complaintLink, maskCustomer, type ComplaintFields, type ComplaintDetail, type ComplaintRule,
+  complaintKeys, complaintLines, complaintLink, maskCustomer, normalizeComplaintLine,
+  type ComplaintFields, type ComplaintDetail, type ComplaintRule,
 } from '../../shared/ipd-ops/complaints';
 import { IPD_ISSUE_SEVERITIES, IPD_ISSUE_STATUSES } from '../../shared/ipd-ops/types';
 import { queryCanonicalDbRoles } from '../access-control/auth-resolver';
@@ -10,7 +11,7 @@ import { WORKBENCH_WRITE_ALLOWED_ROLES } from '../auth-helpers';
 import { markLinkedTestRunsRetestNeeded } from '../test-mgmt/hooks';
 import { column } from './complaint-schema';
 import { IpdOpsServiceError, toPlain } from './errors';
-import { assertValidIssueTransition, mapIssueRow } from './issues-service';
+import { assertValidIssueTransition, mapIssueRow, temporarilyClosed } from './issues-service';
 import { assertZeroPiiWorkItemPayload } from './pii-check';
 
 const id = z.number().int().positive().safe();
@@ -19,7 +20,8 @@ const external = z.string().regex(/^[A-Za-z0-9_-]{1,100}$/);
 const text = z.string().trim().max(4000);
 const day = z.union([z.literal(''), z.string().date()]);
 const fieldsSchema = z.object({
-  productLine: text.max(80).min(1), projectId: text.max(120).min(1), productCode: text.max(80),
+  productLine: text.max(80).transform(normalizeComplaintLine).pipe(z.enum(complaintLines)),
+  projectId: text.max(120).min(1), productCode: text.max(80),
   customerAlias: text.max(80).min(1), reportedOn: day, dueOn: day, severity: z.enum(IPD_ISSUE_SEVERITIES),
   status: z.enum(IPD_ISSUE_STATUSES), title: text.max(240).min(1), team: text, reproSteps: text,
   batch: text.max(120), quantity: z.string().regex(/^\d{0,9}$/), serialNumber: text.max(120),
@@ -35,9 +37,20 @@ const payload = z.object({
 }).strict();
 const local = payload.extend({ id: id.optional(), lockVersion: id.optional() }).strict();
 const inbound = payload.extend({
+  fields: fieldsSchema.extend({
+    rootCause: text.nullish(),
+    status: z.union([z.enum(IPD_ISSUE_STATUSES), z.literal('暂时关闭')]),
+  }).refine(f => f.rootCause != null || f.status === 'closed' || f.status === '暂时关闭'),
   tableKey: external, recordId: external, revision: id, ownerUserId: member,
   complaint_code: external.optional(),
-}).strict();
+}).strict().transform(data => {
+  const { status, rootCause } = data.fields;
+  return {
+    ...data,
+    fields: { ...data.fields, rootCause: rootCause ?? '', status: status === '暂时关闭' ? 'closed' as const : status },
+    customFields: status === '暂时关闭' ? { ...data.customFields, sourceStatus: status } : data.customFields,
+  };
+});
 const ack = z.object({ id, claimId: z.string().uuid(), tableKey: external, recordId: external, revision: id }).strict();
 const rule = z.object({
   enabled: z.boolean(), dryRun: z.boolean(), hour: z.number().int().min(0).max(23),
@@ -50,7 +63,9 @@ function fail(message: string, status = 400): never {
   throw new IpdOpsServiceError(status === 409 ? 'VERSION_CONFLICT' : 'COMPLAINT_REJECTED', status, message);
 }
 function fieldsOf(row: Row): ComplaintFields {
-  return Object.fromEntries(complaintKeys.map(k => [k, String(row[column(k)] ?? '')])) as ComplaintFields;
+  const fields = Object.fromEntries(complaintKeys.map(k => [k, String(row[column(k)] ?? '')])) as ComplaintFields;
+  fields.productLine = normalizeComplaintLine(fields.productLine);
+  return fields;
 }
 function flat(row: Row): Row {
   const data: Row = { ...fieldsOf(row), ownerUserId: row.owner_user_id, collaborators: row.collaborators ?? [] };
@@ -58,6 +73,7 @@ function flat(row: Row): Row {
   return data;
 }
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+const sameMembers = (a: string[], b: string[]) => same([...a].sort(), [...b].sort());
 const dirty = (row: Row) => new Set<string>(row.local_edited_fields ?? []);
 
 export class Complaints {
@@ -119,7 +135,8 @@ export class Complaints {
     const rows = await this.sql(`SELECT 1 FROM rd_complaint_claims c
       JOIN rd_ipd_issues i ON i.id=c.issue_id
       WHERE c.payload->>'operation'='create' AND i.external_record_id IS NULL
-        AND c.payload->'fields'->>'productLine'=$1
+        AND (c.payload->'fields'->>'productLine'=$1
+          OR ($1='电声' AND c.payload->'fields'->>'productLine'='电声异响'))
         AND COALESCE(c.payload->>'tableKey', i.external_table_key, $2)=$2
       UNION ALL
       SELECT 1 FROM rd_ipd_issues
@@ -165,11 +182,16 @@ export class Complaints {
         fail('请选择有效的工作台成员 ID');
       }
     }
-    const extras = { ...data.customFields };
+    const extras: Record<string, string> = { ...data.customFields };
     for (const key of edited) {
       if (!remote || !key.startsWith('custom.')) continue;
       if (before[key] === undefined) delete extras[key.slice(7)];
       else extras[key.slice(7)] = before[key];
+    }
+    if (prev && !remote && prev.status !== data.fields.status && temporarilyClosed(prev)) {
+      for (const key of ['sourceStatus', 'status', 'statusLabel', 'originalStatus']) {
+        if (extras[key] === '暂时关闭' || extras[key] === 'temporarily_closed') delete extras[key];
+      }
     }
     const next: Row = {
       owner_user_id: owner, owner_name: '成员 #' + owner, collaborators, custom_fields: custom.parse(extras),
@@ -178,7 +200,7 @@ export class Complaints {
     const after = flat(next);
     assertZeroPiiWorkItemPayload({ fields: fieldsOf(next), customFields: extras, ownerUserId: owner, collaborators });
     if (prev && !remote) assertValidIssueTransition(prev.status, next.status);
-    if (next.status === 'closed' && ['S0', 'S1'].includes(next.severity) && !next.root_cause) {
+    if (!remote && next.status === 'closed' && ['S0', 'S1'].includes(next.severity) && !next.root_cause) {
       fail('高危投诉关闭前必须填写根因');
     }
     const changed = [...new Set([...Object.keys(before), ...Object.keys(after)])]
@@ -188,6 +210,13 @@ export class Complaints {
         external_revision: String(remote.revision), synced_at: new Date() });
     } else {
       for (const key of changed) edited.add(key);
+    }
+    // Only a clean bound row can supply a baseline before its first post-upgrade sync.
+    const baseline = remote?.collaborators ?? prev?.remote_collaborators ??
+      (prev?.external_record_id && !dirty(prev).has('collaborators') ? before.collaborators : undefined);
+    if (baseline) {
+      next.remote_collaborators = baseline;
+      if (sameMembers(collaborators, baseline)) edited.delete('collaborators');
     }
     next.local_edited_fields = [...edited].sort();
     const saved = prev ? await this.update(prev, next) : toPlain(await this.model.create({
@@ -230,8 +259,10 @@ export class Complaints {
     const { dryRun } = z.object({ dryRun: z.boolean().default(true) }).strict().parse(input);
     const config = await this.policy();
     const preview = dryRun || config.dryRun || !config.enabled;
-    const day = new Date(now.getTime() + 8 * 3600000).toISOString();
+    const beijing = new Date(now.getTime() + 8 * 3600000);
     if (!preview) {
+      if ([0, 6].includes(beijing.getUTCDay())) return { dryRun: false, skippedWeekend: true, cards: [] };
+      const day = beijing.toISOString();
       const reminderTime = String(config.hour).padStart(2, '0') + ':30';
       if (day.slice(11, 16) < reminderTime) return { dryRun: false, cards: [] };
       const due = await this.sql(`UPDATE rd_complaint_policy SET last_day=$1::date WHERE id=1
@@ -239,10 +270,10 @@ export class Complaints {
       if (!due.length) return { dryRun: false, cards: [] };
     }
     const rows = await this.model.findAll({
-      where: { source_type: 'customer_complaint' }, transaction: this.tx, order: [['id', 'DESC']],
-      attributes: ['id', 'severity', 'status', 'owner_user_id', 'customer_alias', 'collaborators'],
+      where: { source_type: 'customer_complaint', source_system: 'native' }, transaction: this.tx, order: [['id', 'DESC']],
+      attributes: ['id', 'severity', 'status', 'custom_fields', 'owner_user_id', 'customer_alias', 'collaborators'],
     });
-    const cards = rows.map(toPlain).filter(row => row.status !== 'closed').map(row => ({
+    const cards = rows.map(toPlain).filter(row => row.status !== 'closed' && !temporarilyClosed(row)).map(row => ({
       id: Number(row.id), customer: maskCustomer(row.customer_alias), severity: row.severity,
       href: complaintLink(Number(row.id)), ownerUserId: row.owner_user_id ?? '', collaborators: row.collaborators ?? [],
     }));
@@ -306,9 +337,14 @@ export class Complaints {
     for (const key of snapshot.changed) {
       const value = key.startsWith('custom.') ? snapshot.customFields[key.slice(7)] :
         key in snapshot.fields ? snapshot.fields[key] : snapshot[key];
-      if (same(current[key], value)) edited.delete(key);
+      if (key === 'collaborators') {
+        // A local revert may race a worker that already wrote the leased membership.
+        if (sameMembers(current.collaborators, snapshot.collaborators)) edited.delete(key);
+        else edited.add(key);
+      } else if (same(current[key], value)) edited.delete(key);
     }
     await this.update(row, {
+      ...(snapshot.changed.includes('collaborators') && { remote_collaborators: snapshot.collaborators }),
       local_edited_fields: [...edited], external_record_id: data.recordId, external_table_key: data.tableKey,
       external_revision: String(data.revision), synced_at: new Date(),
     });

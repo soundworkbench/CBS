@@ -256,6 +256,7 @@ export function createIpdOpsActions(
         sendJson(
           ctx,
           await listIpdIssues(db, {
+            productLine: getQueryString(ctx, 'productLine'),
             sourceType: getQueryString(ctx, 'sourceType') as any,
             excludeRisk: parseOptionalBoolean(getQueryString(ctx, 'excludeRisk')) === true,
             sourceSystem: getQueryString(ctx, 'sourceSystem') as any,

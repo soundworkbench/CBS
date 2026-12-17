@@ -3,6 +3,7 @@ import { expect, it, vi } from 'vitest';
 import { complaintKeys } from '../src/shared/ipd-ops/complaints';
 import { complaintDdl } from '../src/server/ipd-ops/complaint-schema';
 import { Complaints } from '../src/server/ipd-ops/complaints';
+import { createIpdOpsActions } from '../src/server/ipd-ops/actions';
 import { complaintActor } from '../src/server/ipd-ops/complaint-actions';
 
 vi.mock('@nocobase/database', () => ({ defineCollection: (c: unknown) => c }));
@@ -13,9 +14,9 @@ const roles = { model: { findAll: async ({ where }: any) => ['1', '2', '3'].incl
   ? [{ roleName: String(where.userId) === '1' ? 'admin' : 'rd_member' }] : [] } };
 const fields = {
   ...Object.fromEntries(complaintKeys.map(k => [k, ''])), title: '样例故障', status: 'open', projectId: 'DEMO',
-  productLine: '软件', customerAlias: '样例甲', severity: 'S1',
+  productLine: '声像噪声', customerAlias: '样例甲', severity: 'S1',
 };
-const input = { fields, ownerUserId: '2', collaborators: ['3'], customFields: { platform: '平台甲' } };
+const input = { fields, ownerUserId: '2', collaborators: ['3'], customFields: { arrayModel: '阵列甲' } };
 const ref = { tableKey: 'demo', recordId: 'case1' };
 
 it('derives authority from host membership, never from asserted admin roles', async () => {
@@ -43,7 +44,8 @@ async function withComplaints(test: (pg: PGlite, run: Run) => Promise<void>) {
         const model = {
           findOne: async ({ where }: any) => (await query('SELECT * FROM rd_ipd_issues WHERE ' +
             bindKeys(where).join(' AND ') + ' FOR UPDATE', values(where)))[0],
-          findAll: async () => query('SELECT * FROM rd_ipd_issues'),
+          findAll: async ({ where }: any) => query('SELECT * FROM rd_ipd_issues WHERE ' +
+            bindKeys(where).join(' AND ') + ' ORDER BY id DESC', values(where)),
           create: async (data: any) => (await query('INSERT INTO rd_ipd_issues (' + Object.keys(data).join(',') +
             ') VALUES (' + Object.keys(data).map((_, i) => '$' + (i + 1)).join(',') + ') RETURNING *', values(data)))[0],
           update: async (data: any, { where }: any) => [(await query('UPDATE rd_ipd_issues SET ' +
@@ -68,7 +70,7 @@ it('defers inbound before create confirmation and replays against the original c
     await run(member, c => c.save(input));
     const { issue } = await run(member, c => c.get({ id: 1 }));
     const remote = { ...input, ...ref, revision: 1 };
-    const otherLine = { ...remote, fields: { ...fields, productLine: '硬件' } };
+    const otherLine = { ...remote, fields: { ...fields, productLine: '电声' } };
     // A returned local code protects the row even before dequeue and across routes.
     expect(await run(admin, c => c.save({ ...otherLine, complaint_code: issue.issueCode }, true)))
       .toEqual({ deferred: true });
@@ -94,13 +96,13 @@ it('protects the leased route through expiry without blocking other lines or bou
     await run(member, c => c.save(input));
     await run(admin, async c => c.configure({ ...await c.policy(), writeback: true }));
     const [claim] = (await run(admin, c => c.dequeue({}))).items;
-    await run(member, c => c.save({ ...input, id: 2, lockVersion: 1, fields: { ...fields, productLine: '硬件' } }));
+    await run(member, c => c.save({ ...input, id: 2, lockVersion: 1, fields: { ...fields, productLine: '电声' } }));
     await pg.query("UPDATE rd_complaint_claims SET expires_at=now()-interval '1 second' WHERE issue_id=2");
     const early = { ...remote, recordId: 'case2' };
     expect(await run(admin, c => c.save(early, true))).toEqual({ deferred: true });
     expect(await run(admin, c => c.save({ ...remote, revision: 2 }, true))).toEqual({ id: 1, stale: false });
     expect(await run(admin, c => c.save({ ...remote, recordId: 'case3',
-      fields: { ...fields, productLine: '系统集成' } }, true))).toEqual({ id: 3, stale: false });
+      fields: { ...fields, productLine: '数采传感' } }, true))).toEqual({ id: 3, stale: false });
     const [retry] = (await run(admin, c => c.dequeue({}))).items;
     expect(retry.idempotencyKey).toBe(claim.idempotencyKey);
     expect(await run(admin, c => c.confirm({ id: 2, claimId: retry.claimId,
@@ -196,5 +198,87 @@ it('persists 8D, isolates editors, merges per field, leases changes and scans on
 
     await expect(pg.exec('DELETE FROM rd_complaint_audit')).rejects.toThrow('immutable');
     expect((await pg.query('SELECT * FROM rd_complaint_audit')).rows.length).toBeGreaterThan(8);
+  });
+});
+
+it('filters the complaint action by normalized single and multiple lines before counting and masks list data', async () => {
+  const base = { source_type: 'customer_complaint', source_system: 'native', severity: 'S1', status: 'open',
+    customer_alias: '样例甲', collaborators: ['3'], owner_name: '成员 #2', reported_on: '2026-01-02',
+    custom_fields: { productModel: '样机甲', faultCategory: '信号异常', other: '扩展备注' } };
+  const rows = [
+    { ...base, id: 1, product_line: '电声异响' },
+    { ...base, id: 2, product_line: '声像噪声', custom_fields: { sourceStatus: '暂时关闭' } },
+    { ...base, id: 3, product_line: '数采传感' },
+    { ...base, id: 4, product_line: '电声', source_system: 'meegle' },
+  ];
+  const actions = createIpdOpsActions({ getCollection: () => ({ model: { findAll: async () => rows } }) } as any);
+  const list = async (query: Record<string, string>) => {
+    const ctx: any = { request: { query: { sourceType: 'customer_complaint', ...query } } };
+    await actions.ipdIssuesList(ctx, async () => {});
+    return ctx.body.data;
+  };
+  const single = await list({ productLine: '电声' });
+  expect(single).toMatchObject({ total: 1, items: [{ id: 1, productLine: '电声', productModel: '样机甲',
+    faultCategory: '信号异常', maskedCustomer: '样＊＊＊', ownerName: '成员 #2', collaborators: ['3'], reportedOn: '2026-01-02' }] });
+  expect(JSON.stringify(single)).not.toContain(base.customer_alias);
+  expect(JSON.stringify(single)).not.toContain('扩展备注');
+  expect(await list({ productLine: ' 电声异响 , 声像噪声, ' })).toMatchObject({
+    total: 2, openCount: 1, criticalOpenCount: 1, countsBySource: { customer_complaint: 2 },
+    countsBySeverity: { S1: 2 }, items: [{ id: 1 }, { id: 2, temporarilyClosed: true }],
+  });
+  expect(await list({})).toMatchObject({ total: 3 });
+  expect(await list({ sourceSystem: 'meegle' })).toMatchObject({ total: 1, items: [{ id: 4 }] });
+});
+
+it('accepts historical closures and scans only active native complaints on Beijing weekdays', async () => {
+  await withComplaints(async (pg, run) => {
+    const remote = { ...input, ...ref, revision: 1, fields: { ...fields, productLine: '电声异响' } };
+    await run(admin, c => c.save(remote, true));
+    expect((await run(member, c => c.get({ id: 1 }))).fields.productLine).toBe('电声');
+    await run(member, c => c.save(input));
+    await expect(run(member, c => c.save({ ...input, id: 2, lockVersion: 1,
+      fields: { ...fields, status: 'closed' } }))).rejects.toThrow('根因');
+    for (const status of ['closed', '暂时关闭']) {
+      await run(admin, c => c.save({ ...remote, recordId: status === 'closed' ? 'old' : 'held',
+        fields: { ...fields, status, rootCause: undefined } }, true));
+    }
+    await run(admin, c => c.save({ ...remote, recordId: 'paused', customFields: { sourceStatus: '暂时关闭' } }, true));
+    await pg.exec("INSERT INTO rd_ipd_issues(source_type,source_system,status) VALUES('customer_complaint','meegle','open')");
+    await run(admin, async c => c.configure({ ...await c.policy(), enabled: true, dryRun: false, hour: 0 }));
+    const scan = (iso: string, dryRun = false) => run(admin, c => c.scan({ dryRun }, new Date(iso)));
+    for (const iso of ['2026-01-02T16:00:00Z', '2026-01-04T15:59:59Z']) {
+      expect(await scan(iso)).toEqual({ dryRun: false, skippedWeekend: true, cards: [] });
+      expect(await scan(iso, true)).toMatchObject({ dryRun: true, cards: [{ id: 2 }, { id: 1 }] });
+    }
+    expect((await pg.query('SELECT last_day FROM rd_complaint_policy')).rows).toEqual([{ last_day: null }]);
+    expect(await scan('2026-01-04T16:30:00Z')).toMatchObject({ dryRun: false, cards: [{ id: 2 }, { id: 1 }] });
+    expect((await scan('2026-01-04T16:31:00Z')).cards).toHaveLength(0);
+  });
+});
+
+it('clears reverted collaborator edits against inbound and acknowledged snapshots, preserving other edits', async () => {
+  await withComplaints(async (pg, run) => {
+    const remote = { ...input, ...ref, revision: 1 };
+    await run(admin, c => c.save(remote, true));
+    await run(admin, async c => c.configure({ ...await c.policy(), writeback: true }));
+    const edit = (lockVersion: number, collaborators: string[], title = fields.title) =>
+      run(member, c => c.save({ ...input, id: 1, lockVersion, collaborators, fields: { ...fields, title } }));
+    const dirty = async () => (await pg.query('SELECT local_edited_fields FROM rd_ipd_issues')).rows;
+    await edit(1, []);
+    expect(await dirty()).toEqual([{ local_edited_fields: ['collaborators'] }]);
+    await edit(2, ['3']);
+    expect(await dirty()).toEqual([{ local_edited_fields: [] }]);
+    expect((await run(admin, c => c.dequeue({}))).items).toEqual([]);
+    await edit(3, [], '本地修改');
+    await run(admin, c => c.save({ ...remote, revision: 2, collaborators: [] }, true));
+    expect(await dirty()).toEqual([{ local_edited_fields: ['title'] }]);
+    await edit(5, ['1'], '本地修改');
+    const [claim] = (await run(admin, c => c.dequeue({}))).items;
+    await edit(6, [], '本地修改');
+    expect(await run(admin, c => c.confirm({ ...ref, id: 1, claimId: claim.claimId, revision: 3 })))
+      .toEqual({ ok: true, pending: true });
+    expect(await dirty()).toEqual([{ local_edited_fields: ['collaborators'] }]);
+    await edit(8, ['1'], '本地修改');
+    expect((await run(admin, c => c.dequeue({}))).items).toEqual([]);
   });
 });

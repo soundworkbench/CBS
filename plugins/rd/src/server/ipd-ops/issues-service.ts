@@ -1,4 +1,4 @@
-import { maskCustomer } from '../../shared/ipd-ops/complaints';
+import { maskCustomer, normalizeComplaintLine } from '../../shared/ipd-ops/complaints';
 import type { Database } from '@nocobase/database';
 import {
   IPD_ISSUE_ALLOWED_TRANSITIONS,
@@ -56,11 +56,23 @@ function getIssuesModel(db: Database) {
   return col.model;
 }
 
+export function temporarilyClosed(row: Record<string, any>) {
+  const extra = row.custom_fields;
+  return [row.status, extra?.sourceStatus, extra?.status, extra?.statusLabel, extra?.originalStatus]
+    .some(value => value === '暂时关闭' || value === 'temporarily_closed');
+}
+
 export function mapIssueRow(raw: Record<string, any>): IpdIssueRecord {
   return {
     id: Number(raw.id ?? 0),
     ...(raw.source_type === 'customer_complaint' && {
-      productLine: String(raw.product_line ?? ''), maskedCustomer: maskCustomer(raw.customer_alias),
+      productLine: normalizeComplaintLine(raw.product_line ?? ''),
+      maskedCustomer: maskCustomer(raw.customer_alias),
+      productModel: String(raw.custom_fields?.productModel || raw.custom_fields?.model || raw.product_code || ''),
+      faultCategory: String(raw.custom_fields?.faultCategory || raw.custom_fields?.faultType || ''),
+      collaborators: raw.collaborators ?? [],
+      reportedOn: String(raw.reported_on ?? ''),
+      temporarilyClosed: temporarilyClosed(raw),
     }),
     issueCode: String(raw.issue_code ?? ''),
     sourceType: (raw.source_type || 'hardware_dvt') as IpdIssueSourceType,
@@ -155,6 +167,8 @@ export async function listIpdIssues(
   const severity = (filter.severity ?? '').trim();
   const status = (filter.status ?? '').trim();
   const projectId = (filter.projectId ?? '').trim();
+  const lines = new Set((filter.productLine ?? '').split(',').map(normalizeComplaintLine).filter(Boolean));
+  const complaintView = sourceType === 'customer_complaint' || lines.size > 0;
   const productCode = (filter.productCode ?? '').trim().toLowerCase();
   const q = (filter.q ?? '').trim().toLowerCase();
 
@@ -168,6 +182,8 @@ export async function listIpdIssues(
   const all = rows.map((r: any) => mapIssueRow(toPlain(r)));
 
   const baseScoped = all.filter((issue) => {
+    if (complaintView && !sourceSystem && issue.sourceSystem === 'meegle') return false;
+    if (lines.size && !lines.has(issue.productLine ?? '')) return false;
     if (excludeRisk && issue.sourceType === 'risk') return false;
     if (sourceSystem && sourceSystem !== 'ALL' && (issue.sourceSystem ?? 'native') !== sourceSystem) {
       return false;
@@ -178,6 +194,10 @@ export async function listIpdIssues(
     if (status && status !== 'ALL' && issue.status !== status) return false;
     if (q) {
       const hit =
+        issue.productLine?.toLowerCase().includes(q) ||
+        issue.productModel?.toLowerCase().includes(q) ||
+        issue.faultCategory?.toLowerCase().includes(q) ||
+        issue.maskedCustomer?.toLowerCase().includes(q) ||
         issue.issueCode.toLowerCase().includes(q) ||
         issue.title.toLowerCase().includes(q) ||
         issue.productCode.toLowerCase().includes(q) ||
@@ -209,9 +229,9 @@ export async function listIpdIssues(
     return true;
   });
 
-  const openCount = items.filter((i) => i.status !== 'closed').length;
+  const openCount = items.filter((i) => i.status !== 'closed' && !i.temporarilyClosed).length;
   const criticalOpenCount = items.filter(
-    (i) => i.status !== 'closed' && (i.severity === 'S0' || i.severity === 'S1'),
+    (i) => i.status !== 'closed' && !i.temporarilyClosed && (i.severity === 'S0' || i.severity === 'S1'),
   ).length;
 
   return {

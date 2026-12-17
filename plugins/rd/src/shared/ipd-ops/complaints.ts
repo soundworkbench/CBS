@@ -12,11 +12,28 @@ export const complaintLabels = {
 export type ComplaintKey = keyof typeof complaintLabels;
 export const complaintKeys = Object.keys(complaintLabels) as ComplaintKey[];
 export type ComplaintFields = Record<ComplaintKey, string>;
+export const complaintLines = ['电声', '声像噪声', '数采传感'] as const;
+export function normalizeComplaintLine(value = '') {
+  const line = value.trim();
+  return line === '电声异响' ? '电声' : line;
+}
+
+const commonExtensions = { productModel: '产品型号', faultCategory: '故障分类' };
 export const lineExtensions: Record<string, Record<string, string>> = {
-  '硬件': { hardwareRevision: '硬件版本', station: '生产工位' },
-  '软件': { softwareVersion: '软件版本', platform: '运行平台' },
-  '系统集成': { configuration: '系统配置', scenario: '使用场景' },
+  电声: { ...commonExtensions, transducerType: '换能器类型', testStation: '测试工位',
+    excitation: '激励信号', testFrequency: '测试频率（Hz）', distortion: '失真率（%）', abnormalSound: '异响特征' },
+  声像噪声: { ...commonExtensions, arrayModel: '阵列型号', frequencyBand: '分析频段（Hz）',
+    measurementDistance: '测量距离（m）', noiseSource: '噪声源' },
+  数采传感: { ...commonExtensions, sensorModel: '传感器型号', channelCount: '通道数',
+    samplingRate: '采样率（Hz）', inputRange: '输入量程' },
 };
+const templateKeys = new Set(Object.values(lineExtensions).flatMap(Object.keys));
+export function complaintExtras(line: string, extras: Record<string, string>) {
+  const template = Object.hasOwn(lineExtensions, line) ? lineExtensions[line] : commonExtensions;
+  return Object.fromEntries(Object.entries(extras).filter(([key]) =>
+    !templateKeys.has(key) || Object.hasOwn(template, key)));
+}
+
 export interface ComplaintDetail {
   issue: IpdIssueRecord;
   fields: ComplaintFields;

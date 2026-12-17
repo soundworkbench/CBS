@@ -36,7 +36,8 @@ import {
   updateIpdIssueApi,
 } from './ipdOpsApi';
 import { ComplaintDrawer, ComplaintRuleDrawer } from './ComplaintDrawers';
-import { IpdIssuesTable } from './IpdIssuesTable';
+import { normalizeComplaintLine } from '../../shared/ipd-ops/complaints';
+import { complaintColumns, IpdIssuesTable } from './IpdIssuesTable';
 import { LedgerFooter, useIpdWave2bStyles } from './ipdWave2bStyles';
 import {
   IssueCreateDrawer,
@@ -73,9 +74,9 @@ function rebuildIssueListResponse(items: IpdIssueRecord[]): IpdIssueListResponse
   const nonRisk = items.filter((i) => i.sourceType !== 'risk');
   return {
     total: nonRisk.length,
-    openCount: nonRisk.filter((i) => i.status !== 'closed').length,
+    openCount: nonRisk.filter((i) => i.status !== 'closed' && !i.temporarilyClosed).length,
     criticalOpenCount: nonRisk.filter(
-      (i) => i.status !== 'closed' && (i.severity === 'S0' || i.severity === 'S1'),
+      (i) => i.status !== 'closed' && !i.temporarilyClosed && (i.severity === 'S0' || i.severity === 'S1'),
     ).length,
     countsBySource: {
       hardware_dvt: nonRisk.filter((i) => i.sourceType === 'hardware_dvt').length,
@@ -136,8 +137,10 @@ export function UnifiedIssuesView({
   const [drawerError, setDrawerError] = useState<string | null>(null);
   const [drawerConflict, setDrawerConflict] = useState(false);
 
-  const columns = useVisibleColumns({ sourceType: '来源分类', severity: '严重等级', status: '状态',
+  const issueVisibility = useVisibleColumns({ sourceType: '来源分类', severity: '严重等级', status: '状态',
     productCode: '产品 / 项目', ownerName: '责任角色', linkedEcrNo: 'ECR 变更' });
+  const complaintVisibility = useVisibleColumns(complaintColumns);
+  const columns = complaints ? complaintVisibility : issueVisibility;
   const [severityFilter, setSeverityFilter] = useState<string[]>([]);
   const [statusFilter, setStatusFilter] = useState<string[]>([]);
   const [projectFilter, setProjectFilter] = useState<string[]>([]);
@@ -210,7 +213,13 @@ export function UnifiedIssuesView({
   }, [initialData, loadIssues]);
 
   const tabItems = useMemo(
-    () => (sourceTab === 'ALL' ? nonRiskItems : nonRiskItems.filter((i) => i.sourceType === sourceTab)),
+    () => {
+      if (sourceTab === 'ALL') return nonRiskItems;
+      const items = nonRiskItems.filter(i => i.sourceType === sourceTab);
+      if (sourceTab !== 'customer_complaint') return items;
+      return items.filter(i => i.sourceSystem !== 'meegle')
+        .map(i => ({ ...i, productLine: normalizeComplaintLine(i.productLine) }));
+    },
     [nonRiskItems, sourceTab],
   );
 
@@ -224,6 +233,8 @@ export function UnifiedIssuesView({
       if (q) {
         const hit =
           issue.productLine?.toLowerCase().includes(q) ||
+          issue.productModel?.toLowerCase().includes(q) ||
+          issue.faultCategory?.toLowerCase().includes(q) ||
           issue.maskedCustomer?.toLowerCase().includes(q) ||
           issue.projectId.toLowerCase().includes(q) ||
           issue.reproSteps.toLowerCase().includes(q) ||
@@ -516,6 +527,7 @@ export function UnifiedIssuesView({
         ) : null}
 
         <IpdIssuesTable
+          complaints={complaints}
           readOnly={readOnly || complaints}
           visible={columns.visible}
           loading={loading}
@@ -527,7 +539,7 @@ export function UnifiedIssuesView({
         />
 
         <LedgerFooter
-          summary={`共 ${filteredItems.length} 条问题${selectedIds.size > 0 ? ` · 已选 ${selectedIds.size} 条` : ''}`}
+          summary={`共 ${filteredItems.length} 条${complaints ? '客诉' : '问题'}${selectedIds.size > 0 ? ` · 已选 ${selectedIds.size} 条` : ''}`}
           pagination={pagination}
         />
       </div>

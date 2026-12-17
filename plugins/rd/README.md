@@ -164,9 +164,13 @@ SoundWorkbench 研发工作台（IPD + PLM）原生 NocoBase `2.2.57` 插件。
 所有接口为宿主登录后的 `POST /api/rdWorkbench:<action>`，返回 `data`。宿主机负责外部鉴权、表键路由、字段映射、定时调用与发送。插件不保存多维表凭据。同步、规则和扫描限经数据库核验的管理员使用。
 
 - `complaintGet` 接收 `{id}`，返回 issue、fields、customFields、ownerUserId、collaborators 与 canEdit。成员用 `complaintSave` 登记，提交 fields、customFields、collaborators 和可选 ownerUserId（默认本人）。修改仅限责任人或管理员，另传 id、lockVersion。成员 ID 使用宿主数字字符串。协同不自动授予修改权。
-- fields 为 22 项完整字符串快照，未填的可选项传空串。通用信息为 productLine、projectId、productCode、customerAlias、reportedOn、dueOn、severity、status。D1 到 D8 为 team、title、reproSteps、batch、quantity、serialNumber、containment、rootCause、escapeCause、correctiveAction、implementation、validation、prevention、closure。日期采用 YYYY-MM-DD，等级 S0 至 S3，登记状态 open。customFields 为扩展键到文本的映射，界面按硬件、软件、系统集成提供模板，其他键原样保留。
-- `complaintInbound` 在登记快照上必传 ownerUserId、tableKey、recordId、revision（单条严格递增正整数），可在顶层传入本地编号 complaint_code（即 issue.issueCode）。已按表和记录联合键绑定的投诉只覆盖未被本地修改的字段，扩展键单独比较。存在未过期写回租约时返回冲突，租约过期后入站同步会清理过期租约，后续出队按最新外部版本（baseRevision）重建快照。
+- fields 为 22 项完整字符串快照，未填的可选项传空串。通用信息为 productLine、projectId、productCode、customerAlias、reportedOn、dueOn、severity、status。D1 到 D8 为 team、title、reproSteps、batch、quantity、serialNumber、containment、rootCause、escapeCause、correctiveAction、implementation、validation、prevention、closure。日期采用 YYYY-MM-DD，等级 S0 至 S3，登记状态 open。customFields 为扩展键到文本的映射。三条产品线共用 productModel（产品型号）、faultCategory（故障分类），其他自定义键原样保留。
+  - 电声（兼容旧值「电声异响」）使用 transducerType、testStation、excitation、testFrequency、distortion、abnormalSound。
+  - 声像噪声使用 arrayModel、frequencyBand、measurementDistance、noiseSource。
+  - 数采传感使用 sensorModel、channelCount、samplingRate、inputRange。
+- 客诉页签与 `ipdIssuesList` 的 `sourceType=customer_complaint` 默认仅显示多维表同步和网页登记记录。productLine 可传单值或以英文逗号分隔多值。旧项目只读记录仍可通过统一问题池或显式指定 sourceSystem=meegle 查询。
+- `complaintInbound` 在登记快照上必传 ownerUserId、tableKey、recordId、revision（单条严格递增正整数），可在顶层传入本地编号 complaint_code（即 issue.issueCode）。历史已关闭记录允许省略 rootCause，网页端高危投诉关闭仍须填写根因。暂时关闭可传 fields.status 为「暂时关闭」，入库时标为 closed 并在 customFields.sourceStatus 保留原状态。已按表和记录联合键绑定的投诉只覆盖未被本地修改的字段，扩展键单独比较。存在未过期写回租约时返回冲突，租约过期后入站同步会清理过期租约，后续出队按最新外部版本（baseRevision）重建快照。
 - 联合键未命中时，若编号匹配未绑定的本地投诉，或同产品线有未确认的新建快照（已知表键时还须同表），返回 `{"deferred":true}`，不新增记录。租约过期后仍保留新建快照。宿主须保留该记录的重读位置，完成 `complaintConfirm` 后在下一轮重读。
 - `complaintDequeue` 接收 `{limit}`（默认 10，上限 50）。仅当宿主环境 RD_COMPLAINT_WRITEBACK_ENABLED 为 true 且规则 writeback 为 true 才可出队和确认。两者默认关闭。宿主按 items 的 operation 执行 create 或 update。新建按 productLine 路由并用 idempotencyKey 去重，更新核对 baseRevision 后仅应用 changed 列出的键（custom. 前缀为扩展字段）。禁止物理删除。租约五分钟，失败后以相同幂等键和快照重新领取，先核对外部结果，避免重复创建。
-- `complaintConfirm` 由同一调用身份提交 id、claimId、tableKey、recordId 和写入后的 revision。成功后仅清除已确认且未再次变化的本地标记。业务写入、出队、确认和审计同事务提交，审计表禁止修改、删除或清空。
-- `complaintRule` 接收空对象。`complaintConfigure` 提交读取的 version、enabled、dryRun、hour（北京时间 0 到 23，固定在所选小时的第 30 分钟，默认 09:30）与 writeback。默认禁用且仅干跑。`complaintScan` 默认干跑，返回脱敏客户代称、责任人与协同 ID、等级及单条详情 href。仅开启规则、关闭规则干跑并显式传入 `{"dryRun":false}` 时，每天到点后首次扫描返回可发送的卡片。宿主只发送响应中 dryRun 为 false 的 cards，并负责持久化与投递重试。
+- `complaintConfirm` 由同一调用身份提交 id、claimId、tableKey、recordId 和写入后的 revision。成功后仅清除已确认且未再次变化的本地标记。协同人员恢复至最近入站或写回确认的成员集合时，自动清除该字段的本地编辑标记。业务写入、出队、确认和审计同事务提交，审计表禁止修改、删除或清空。
+- `complaintRule` 接收空对象。`complaintConfigure` 提交读取的 version、enabled、dryRun、hour（北京时间 0 到 23，固定在所选小时的第 30 分钟，默认 09:30）与 writeback。默认禁用且仅干跑。`complaintScan` 默认干跑，返回脱敏客户代称、责任人与协同 ID、等级及单条详情 href。仅开启规则、关闭规则干跑并显式传入 `{"dryRun":false}` 时，北京时间周一至周五到点后首次扫描返回可发送的卡片。周末返回 skippedWeekend 为 true 和空卡片，不占用发送日期。干跑不限时间。扫描仅包含多维表同步和网页登记的未关闭投诉，排除暂时关闭。宿主只发送响应中 dryRun 为 false 的 cards，并负责持久化与投递重试。

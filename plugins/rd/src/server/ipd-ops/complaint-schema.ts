@@ -9,6 +9,7 @@ const additions: Record<string, string> = {
   external_revision: '外部修订号',
 };
 const json = {
+  remote_collaborators: '远端协同人员快照',
   custom_fields: '产线扩展字段', collaborators: '协同人员', local_edited_fields: '本地编辑字段',
 };
 export const complaintColumns: CollectionFieldOptions[] = [

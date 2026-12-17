@@ -231,6 +231,11 @@ export const IPD_ISSUE_ALLOWED_TRANSITIONS: Record<IpdIssueStatus, readonly IpdI
 export interface IpdIssueRecord {
   productLine?: string;
   maskedCustomer?: string;
+  productModel?: string;
+  faultCategory?: string;
+  collaborators?: string[];
+  reportedOn?: string;
+  temporarilyClosed?: boolean;
   id: number;
   issueCode: string;
   sourceType: IpdIssueSourceType;
@@ -341,6 +346,7 @@ export const IpdIssueEscalateEcrSchema = z
 export type IpdIssueEscalateEcrInput = z.input<typeof IpdIssueEscalateEcrSchema>;
 
 export interface IpdIssueListFilter {
+  productLine?: string;
   sourceType?: IpdIssueSourceType | 'rd_issue' | 'ALL';
   excludeRisk?: boolean;
   sourceSystem?: 'native' | 'meegle' | 'ALL';
