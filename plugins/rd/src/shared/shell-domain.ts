@@ -84,7 +84,6 @@ export interface RdShellMenuLink {
 export interface RdShellMenuGroup extends RdShellMenuLink {
   readonly key: 'biz' | 'plan' | 'dev' | 'eng';
   readonly icon: string;
-  readonly defaultCollapsed?: true;
   readonly children: readonly RdShellMenuLink[];
 }
 
@@ -119,7 +118,6 @@ export const RD_SHELL_DOMAIN = {
       label: '研发项目',
       path: '/rd/dev',
       icon: 'ipd',
-      defaultCollapsed: true,
       children: [
         { key: 'projects', label: '项目清单', path: '/rd/ipd/projects' },
         { key: 'tasks', label: '研发任务', path: '/rd/ipd/tasks' },
@@ -136,7 +134,6 @@ export const RD_SHELL_DOMAIN = {
       label: '工程数据',
       path: '/rd/eng',
       icon: 'plm',
-      defaultCollapsed: true,
       children: [
         { key: 'plm-parts', label: '物料器件', path: '/rd/plm/parts' },
         { key: 'plm-bom', label: '工程BOM', path: '/rd/plm/bom' },
@@ -149,11 +146,12 @@ export const RD_SHELL_DOMAIN = {
     },
   ] as readonly RdShellMenuGroup[],
   settings: [
-    { key: 'access', label: '权限与成员', path: '/rd/access', scope: 'workbench', requiredRoles: ['rd_builder', 'admin'] },
-    { key: 'overview', label: '系统蓝图', path: '/rd/overview', scope: 'workbench', requiredRoles: [...RD_BLUEPRINT_ROLES] },
-    { key: 'mcp', label: 'MCP 接入', path: '/rd/settings/mcp', scope: 'workbench', requiredRoles: [...RD_BLUEPRINT_ROLES] },
-    { key: 'sunset', label: '退场指挥', path: '/rd/sunset', scope: 'workbench', requiredRoles: [...RD_GOVERNANCE_ROLES] },
-    { key: 'escalation', label: '催办规则', path: '/rd/escalation', scope: 'workbench', requiredRoles: [...RD_GOVERNANCE_ROLES] },
+    { key: 'mcp', label: 'MCP 接入', path: '/rd/settings/mcp', scope: 'workbench', section: 'tools', icon: 'key', requiredRoles: [...RD_BLUEPRINT_ROLES] },
+    { key: 'overview', label: '系统蓝图', path: '/rd/overview', scope: 'workbench', section: 'tools', icon: 'map', requiredRoles: [...RD_BLUEPRINT_ROLES] },
+    {
+      key: 'admin', label: '工作台管理', path: '/rd/admin', scope: 'workbench', section: 'admin', icon: 'shield',
+      meta: '4 项', consolidatesSystemKeys: ['audit'], requiredRoles: [...RD_GOVERNANCE_ROLES],
+    },
   ],
 } as const;
 
@@ -171,12 +169,7 @@ export function rdSettingsNavigation({
   const allowGovernance = canManageGovernance === true || hasRdGovernanceRole(roles) || canManageAccess === true;
   return {
     menus: RD_SHELL_DOMAIN.menus,
-    settings: RD_SHELL_DOMAIN.settings.filter(({ key }) => {
-      if (key === 'access') return canManageAccess === true;
-      if (key === 'overview' || key === 'mcp') return canViewBlueprint === true;
-      if (key === 'sunset' || key === 'escalation') return allowGovernance;
-      return true;
-    }),
+    settings: RD_SHELL_DOMAIN.settings.filter(({ key }) => key === 'admin' ? allowGovernance : canViewBlueprint === true),
   };
 }
 

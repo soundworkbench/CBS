@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import React from 'react';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RD_GOVERNANCE_ROLES, RD_SHELL_DOMAIN } from '../src/shared/shell-domain';
 import { resolveNavItemPath } from '../src/client/api/prefetch';
@@ -96,7 +96,7 @@ describe('Product Workbench navigation, governance and IPD modules', () => {
     expect(route('/rd/plm/parts/Sap-001%2B').partSapCode).toBe('Sap-001+');
   });
 
-  it('enforces 4-group Product Workbench navigation (biz/plan expanded, dev/eng defaultCollapsed) and governance settings', () => {
+  it('enforces 4-group Product Workbench navigation (all groups expanded) and governance settings', () => {
     expect(RD_SHELL_DOMAIN.menus).toHaveLength(4);
     expect(RD_SHELL_DOMAIN.menus.map((m) => [m.key, m.label])).toEqual([
       ['biz', '经营增长'],
@@ -107,8 +107,8 @@ describe('Product Workbench navigation, governance and IPD modules', () => {
     const [bizMenu, planMenu, devMenu, engMenu] = RD_SHELL_DOMAIN.menus;
     expect('defaultCollapsed' in bizMenu!).toBe(false);
     expect('defaultCollapsed' in planMenu!).toBe(false);
-    expect(devMenu!.defaultCollapsed).toBe(true);
-    expect(engMenu!.defaultCollapsed).toBe(true);
+    expect('defaultCollapsed' in devMenu!).toBe(false);
+    expect('defaultCollapsed' in engMenu!).toBe(false);
 
     expect(bizMenu!.children.map((c) => [c.key, c.label, c.path])).toEqual([
       ['biz-overview', '经营总览', '/rd/biz/overview'],
@@ -141,22 +141,20 @@ describe('Product Workbench navigation, governance and IPD modules', () => {
       ['eng-reuse', '平台复用', '/rd/eng/reuse'],
     ]);
 
-    // 退场指挥 & 催办规则 in settings with exact governance roles
-    expect(RD_SHELL_DOMAIN.settings.map((s) => [s.key, s.label, s.path])).toEqual([
-      ['access', '权限与成员', '/rd/access'],
-      ['overview', '系统蓝图', '/rd/overview'],
-      ['mcp', 'MCP 接入', '/rd/settings/mcp'],
-      ['sunset', '退场指挥', '/rd/sunset'],
-      ['escalation', '催办规则', '/rd/escalation'],
+    expect(RD_SHELL_DOMAIN.settings.map((s) => [s.key, s.label, s.path, s.section, s.icon])).toEqual([
+      ['mcp', 'MCP 接入', '/rd/settings/mcp', 'tools', 'key'],
+      ['overview', '系统蓝图', '/rd/overview', 'tools', 'map'],
+      ['admin', '工作台管理', '/rd/admin', 'admin', 'shield'],
     ]);
-    const sunset = RD_SHELL_DOMAIN.settings.find((s) => s.key === 'sunset')!;
-    const escalation = RD_SHELL_DOMAIN.settings.find((s) => s.key === 'escalation')!;
-    expect(sunset.requiredRoles).toEqual([...RD_GOVERNANCE_ROLES]);
-    expect(escalation.requiredRoles).toEqual([...RD_GOVERNANCE_ROLES]);
+    expect(RD_SHELL_DOMAIN.settings[2]).toMatchObject({
+      meta: '4 项', consolidatesSystemKeys: ['audit'], requiredRoles: [...RD_GOVERNANCE_ROLES],
+    });
+    expect(RD_SHELL_DOMAIN.settings.map(s => resolveNavItemPath({ ...s, id: s.key, navKey: s.key })))
+      .toEqual(RD_SHELL_DOMAIN.settings.map(s => s.path));
 
     // Legacy zero-404 redirects & canonical v5.3 routes
-    expect(legacyRdTarget('/rd/insights/sunset')).toBe('/rd/sunset');
-    expect(legacyRdTarget('/rd/insights/escalation')).toBe('/rd/escalation');
+    expect(legacyRdTarget('/rd/insights/sunset')).toBe('/rd/admin?tab=sunset');
+    expect(legacyRdTarget('/rd/insights/escalation')).toBe('/rd/admin?tab=escalation');
     expect(legacyRdTarget('/rd/insights/issues')).toBe('/rd/plan/insights?tab=issues');
     expect(legacyRdTarget('/rd/insights/requirements')).toBe('/rd/plan/insights?tab=requirements');
     expect(legacyRdTarget('/rd/insights/recommendations')).toBe('/rd/plan/insights');
@@ -308,21 +306,35 @@ describe('Product Workbench navigation, governance and IPD modules', () => {
     expect(apiClient.request).toHaveBeenCalledWith(expect.objectContaining({ url: 'rdWorkbench:productCatalogList' }));
   });
 
-  it('blocks rd_member from /rd/sunset and /rd/escalation with Chinese 403/无权限 state and safe return button', async () => {
+  function mockGovernanceUser(role: string) {
     window.localStorage.setItem('NOCOBASE_TOKEN', 'test-token');
     mockHost.client = {
       auth: { token: 'test-token', getToken: () => 'test-token' },
       request: vi.fn(async (cfg: { url: string }) => {
         if (cfg.url.includes('auth:check')) {
-          return { data: { data: { id: '101', roles: ['rd_member'] } } };
+          return { data: { data: { id: '101', roles: [role] } } };
         }
         if (cfg.url.includes('accessProfileMe')) {
-          return { data: { data: { userId: '101', roles: ['rd_member'], ...computeWorkbenchCapabilities(['rd_member']) } } };
+          return { data: { data: { userId: '101', roles: [role], ...computeWorkbenchCapabilities([role]) } } };
         }
         if (cfg.url.includes('snapshot')) {
           return { data: { data: { projects: [], workflows: {}, roadmap: [], today: '2031-04-12' } } };
         }
-        return { data: { data: { items: [] } } };
+        if (cfg.url.includes('bizOverviewSummary')) {
+          return { data: { data: {
+            financialsRestricted: true,
+            productPortfolio: { governedProductsTotal: 1, formalCount: 1, candidateCount: 0, authoritativeLinesCount: 1, authoritativeModelsCount: 1 },
+            deliveryHealth: { activeProjectsTotal: 1, explicitlyLinkedProjects: 1, unlinkedProjects: 0 },
+            qualityHealth: { openIpdIssues: 0, rmaFeedbacksCount: 0 },
+          } } };
+        }
+        if (cfg.url.includes('dataGapRegistryList')) {
+          return { data: { data: { items: [], total: 0, summary: { connected: 0, pending_verify: 0, not_connected: 0 }, financialsRestricted: true } } };
+        }
+        if (cfg.url.includes('feishuSunsetReadiness')) {
+          return { data: { checks: [], blockingReasons: [], overallScore: 64, computedAt: '2031-04-12' } };
+        }
+        return { data: { data: { items: [], total: 0, roleCounts: {}, policySnapshot: { safeDefaultActive: true } } } };
       }),
     } as any;
     vi.stubGlobal('fetch', vi.fn(async (url: string) => {
@@ -330,20 +342,74 @@ describe('Product Workbench navigation, governance and IPD modules', () => {
       return Response.json(res.data);
     }));
 
-    for (const target of ['sunset', 'escalation'] as const) {
+    return mockHost.client!.request;
+  }
+
+  const adminTabs = [
+    ['access', '权限成员'], ['audit', '安全审计'], ['sunset', '同步退场'], ['escalation', '催办规则'],
+  ] as const;
+
+  it.each(adminTabs)('redirects /rd/%s to its selected admin tab', async (tab, label) => {
+    mockGovernanceUser('admin');
+    window.history.replaceState(null, '', `/rd/${tab}`);
+    render(<RdWorkbenchApp />);
+    expect(await screen.findByRole('tab', { name: label, selected: true })).toBeTruthy();
+    expect(window.location.pathname + window.location.search).toBe(`/rd/admin?tab=${tab}`);
+    expect(readInitialRoute(undefined, { pathname: '/rd-workbench', hash: '#' + tab }))
+      .toMatchObject({ nav: 'admin', queryParams: { tab } });
+  });
+
+  it('switches all four panels and keeps the active tab in the URL', async () => {
+    const request = mockGovernanceUser('rd_builder');
+    window.history.replaceState(null, '', '/rd/admin');
+    render(<RdWorkbenchApp />);
+    const tabs = within(await screen.findByRole('tablist', { name: '工作台管理' }));
+    expect(tabs.getAllByRole('tab').map(t => t.textContent)).toEqual(adminTabs.map(([, label]) => label));
+    expect(await screen.findByTestId('access-control-panel')).toBeTruthy();
+    expect(screen.queryByTestId('access-tab-audit')).toBeNull();
+    for (const [key, label] of [...adminTabs.slice(1), adminTabs[0]]) {
+      fireEvent.mouseDown(tabs.getByRole('tab', { name: label }), { button: 0 });
+      expect(tabs.getByRole('tab', { name: label, selected: true })).toBeTruthy();
+      expect(window.location.pathname + window.location.search).toBe(`/rd/admin?tab=${key}`);
+      if (key === 'audit') expect(await screen.findByPlaceholderText(/搜索目标标识/)).toBeTruthy();
+      if (key === 'sunset') expect(await screen.findByTestId('feishu-sunset-score')).toBeTruthy();
+      if (key === 'escalation') expect(await screen.findByTestId('escalation-center-panel')).toBeTruthy();
+      if (key === 'access') expect(await screen.findByTestId('access-control-panel')).toBeTruthy();
+    }
+    expect(request).toHaveBeenCalledWith(expect.objectContaining({ url: 'rdWorkbench:accessAuditLogsList' }));
+  });
+
+  it('allows PMO governance without granting member or audit data', async () => {
+    const request = mockGovernanceUser('rd_pmo');
+    window.history.replaceState(null, '', '/rd/admin');
+    render(<RdWorkbenchApp />);
+    expect(await screen.findByTestId('feishu-sunset-score')).toBeTruthy();
+    for (const name of ['权限成员', '安全审计']) {
+      fireEvent.mouseDown(screen.getByRole('tab', { name }), { button: 0 });
+      expect(screen.getByText('仅权限管理员可访问。')).toBeTruthy();
+    }
+    expect(request).not.toHaveBeenCalledWith(expect.objectContaining({ url: expect.stringMatching(/accessMembersList|accessAuditLogsList/) }));
+  });
+
+  it('blocks rd_member on the unified page and all four legacy paths with a safe return button', async () => {
+    const request = mockGovernanceUser('rd_member');
+    for (const target of ['admin', 'access', 'audit', 'sunset', 'escalation']) {
       window.history.replaceState(null, '', `/rd/${target}`);
-      const { container, unmount } = render(<RdWorkbenchApp initialNav={target} />);
-      await waitFor(() => {
-        expect(container.querySelector(`[data-governance-forbidden="${target}"]`)).toBeTruthy();
-      });
-      const blocked = container.querySelector(`[data-governance-forbidden="${target}"]`);
-      expect(blocked?.textContent).toContain('无权限访问');
+      const { container, unmount } = render(<RdWorkbenchApp />);
+      const blocked = await screen.findByRole('alert');
+      expect(blocked.textContent).toContain('无权限访问（403）');
+      expect(container.querySelector('[data-governance-forbidden="admin"]')).toBeTruthy();
+      expect(container.querySelector('[data-nav-id="admin"], [role="tablist"]')).toBeNull();
+      expect(request).not.toHaveBeenCalledWith(expect.objectContaining({
+        url: expect.stringMatching(/accessMembersList|accessAuditLogsList|feishuSunset|escalation/i),
+      }));
       const returnBtn = container.querySelector<HTMLButtonElement>('[data-governance-return="true"]')!;
       expect(returnBtn).toBeTruthy();
       await act(async () => {
         fireEvent.click(returnBtn);
       });
       expect(window.location.pathname).toBe('/rd/biz/overview');
+      expect(await screen.findByTestId('ck-layer-1')).toBeTruthy();
       unmount();
     }
   });

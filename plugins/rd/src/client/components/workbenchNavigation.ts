@@ -4,6 +4,19 @@ import { RD_SHELL_DOMAIN, rdSettingsNavigation } from '../../shared/shell-domain
 import type { PlmTabKey } from '../plm/usePlmWorkspaceState';
 import type { InsightsSubTab } from './insightNavigation';
 
+export const ADMIN_TABS = {
+  access: '权限成员',
+  audit: '安全审计',
+  sunset: '同步退场',
+  escalation: '催办规则',
+} as const;
+
+export type AdminTab = keyof typeof ADMIN_TABS;
+
+export function isAdminTab(key?: string): key is AdminTab {
+  return !!key && Object.hasOwn(ADMIN_TABS, key);
+}
+
 export type NavKey =
   | 'biz-overview'
   | 'biz-products'
@@ -31,12 +44,11 @@ export type NavKey =
   | 'ttree'
   | 'cbb'
   | 'gtm'
-  | 'access'
+  | 'admin'
+  | AdminTab
   | 'plm'
   | 'overview'
-  | 'mcp'
-  | 'sunset'
-  | 'escalation';
+  | 'mcp';
 
 export interface NavItem {
   id: string;
@@ -59,7 +71,6 @@ function toNavItem(child: { readonly key: string; readonly label: string }): Nav
 
 export const NAV_GROUPS = RD_SHELL_DOMAIN.menus.map((menu) => ({
   ...menu,
-  defaultCollapsed: 'defaultCollapsed' in menu ? menu.defaultCollapsed : undefined,
   items: menu.children.map(toNavItem),
 }));
 

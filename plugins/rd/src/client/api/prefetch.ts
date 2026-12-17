@@ -15,7 +15,7 @@ const NAV_SUFFIX: Record<string, string> = {
   tests: 'ipd/tests', reviews: 'ipd/reviews', schedule: 'ipd/schedule', timesheet: 'ipd/timesheet',
   'plm:parts': 'plm/parts', 'plm:bom': 'plm/bom', 'plm:cad': 'plm/docs', 'plm:ecn': 'plm/changes',
   'eng-prototypes': 'eng/prototypes', 'eng-certs': 'eng/certs', 'eng-reuse': 'eng/reuse',
-  access: 'access', overview: 'overview', mcp: 'settings/mcp', sunset: 'sunset', escalation: 'escalation',
+  admin: 'admin', overview: 'overview', mcp: 'settings/mcp',
 };
 
 export function resolveNavItemPath(item: NavItem): string | undefined {

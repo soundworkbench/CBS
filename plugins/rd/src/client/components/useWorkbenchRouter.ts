@@ -5,7 +5,7 @@ import type { InsightsRouteTab } from './insightNavigation';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { useAPIClient } from '@nocobase/client';
 import type { GtmSubTab } from '../../shared/gtm';
-import type { NavKey } from './Sidebar';
+import { ADMIN_TABS, isAdminTab, type AdminTab, type NavKey } from './workbenchNavigation';
 import type { PlmTabKey } from '../plm/PlmView';
 
 function partDetailHash(sapCode: string): string {
@@ -51,11 +51,10 @@ export const VALID_NAVS: readonly NavKey[] = [
   'cbb',
   'plm',
   'gtm',
-  'access',
+  'admin',
+  ...Object.keys(ADMIN_TABS) as AdminTab[],
   'overview',
   'mcp',
-  'sunset',
-  'escalation',
 ];
 
 export const VALID_PLM_TABS: readonly PlmTabKey[] = ['parts', 'bom', 'ecn', 'cad', 'quality', 'sap'];
@@ -134,8 +133,15 @@ const SIMPLE_HASH_NAVS = new Set<string>([
   'biz-overview', 'biz-products', 'plan-roadmap', 'plan-business-case', 'plan-portfolio',
   'eng-prototypes', 'eng-certs', 'eng-reuse', 'workbox', 'projects',
   'tasks', 'requirements', 'risks', 'issues', 'tests', 'timesheet', 'schedule',
-  'reviews', 'sunset', 'escalation', 'waist', 'ptree', 'ttree', 'cbb', 'access', 'overview',
+  'reviews', 'waist', 'ptree', 'ttree', 'cbb', 'overview',
 ]);
+
+function adminRoute(tab?: string): InitialRouteState {
+  return {
+    nav: 'admin', projTab: 'list', flowMode: 'l2',
+    ...(isAdminTab(tab) ? { queryParams: { tab } } : {}),
+  };
+}
 
 function insightsRoute(queryParams?: Record<string, string>): InitialRouteState {
   return {
@@ -152,6 +158,8 @@ function parseHashRoute(hash: string): InitialRouteState | null {
   const withQuery = (state: InitialRouteState): InitialRouteState =>
     queryParams ? { ...state, queryParams } : state;
   const key = baseLower.startsWith('#') ? baseLower.slice(1) : '';
+  if (key === 'admin') return adminRoute(queryParams?.tab);
+  if (isAdminTab(key)) return adminRoute(key);
   if (key === 'insights') return insightsRoute(queryParams);
   if (SIMPLE_HASH_NAVS.has(key)) {
     return withQuery({ nav: key as NavKey, projTab: 'list', flowMode: 'l2' });
@@ -300,12 +308,18 @@ export function buildSigninRedirectUrl(): string {
   return `/signin?redirect=${encodeURIComponent(current || '/rd-workbench')}`;
 }
 
+function legacyAdminTab(pathname: string) {
+  const key = /^\/rd\/(?:insights\/(sunset|escalation)|([^/]+))\/?$/i.exec(pathname);
+  const tab = (key?.[1] ?? key?.[2])?.toLowerCase();
+  return isAdminTab(tab) ? tab : undefined;
+}
+
 export function legacyRdTarget(pathname: string) {
   if (/^\/rd\/planning(?:\/|$)/i.test(pathname)) return '/planning';
   if (/^\/(?:rd\/ipd|rd-workbench)\/flow\/?$/i.test(pathname)) return '/rd/ipd/projects';
   if (/^\/rd\/ipd\/workbox\/?$/i.test(pathname)) return '/rd/ipd/projects';
-  if (/^\/rd\/insights\/sunset\/?$/i.test(pathname)) return '/rd/sunset';
-  if (/^\/rd\/insights\/escalation\/?$/i.test(pathname)) return '/rd/escalation';
+  const adminTab = legacyAdminTab(pathname);
+  if (adminTab) return `/rd/admin?tab=${adminTab}`;
   if (/^\/rd\/insights\/issues\/?$/i.test(pathname)) return '/rd/plan/insights?tab=issues';
   if (/^\/rd\/insights\/requirements\/?$/i.test(pathname)) return '/rd/plan/insights?tab=requirements';
   if (/^\/rd\/insights\/recommendations\/?$/i.test(pathname)) return '/rd/plan/insights';
@@ -348,9 +362,9 @@ export function readInitialRoute(
     loc ?? (typeof window !== 'undefined' ? window.location : null);
 
   if (!initialNav && locationObj) {
+    const adminTab = legacyAdminTab(locationObj.pathname);
+    if (adminTab) return adminRoute(adminTab);
     const legacy = legacyRdTarget(locationObj.pathname);
-    if (legacy === '/rd/sunset') return { nav: 'sunset', projTab: 'list', flowMode: 'l2' };
-    if (legacy === '/rd/escalation') return { nav: 'escalation', projTab: 'list', flowMode: 'l2' };
     if (legacy === '/rd/plan/insights?tab=issues') return insightsRoute({ tab: 'issues' });
     if (legacy === '/rd/plan/insights?tab=requirements') return insightsRoute({ tab: 'requirements' });
     if (legacy === '/rd/plan/insights') return insightsRoute();
@@ -380,6 +394,8 @@ export function readInitialRoute(
   const partRoute = searchPartRoute?.partSapCode ? searchPartRoute : null;
 
   if (initialNav && VALID_NAVS.includes(initialNav)) {
+    if (isAdminTab(initialNav)) return adminRoute(initialNav);
+    if (initialNav === 'admin') return adminRoute(params.get('tab') ?? undefined);
     if (initialNav === 'plm') {
       if (hashRoute?.nav === 'plm') return hashRoute;
       return partRoute ?? { nav: 'plm', projTab: 'list', flowMode: 'l2', plmTab: 'bom' };
@@ -399,6 +415,7 @@ export function readInitialRoute(
       const rawParts = rawSegment.split('/');
       const [group, tab, extra] = segment.split('/');
       const searchEntries = params.size > 0 ? Object.fromEntries(params.entries()) : undefined;
+      if (segment === 'admin') return adminRoute(searchEntries?.tab);
       if (group === 'insights' || (group === 'plan' && tab === 'insights')) {
         const subTab = group === 'plan' ? extra : tab;
         if (subTab && (subTab === 'requirements' || subTab === 'issues' || Object.hasOwn(RD_MENU_LABELS.insights, subTab))) {
@@ -544,6 +561,7 @@ export function readInitialRoute(
         plmTab: parsePlmHashTab(hash) ?? 'bom',
       };
     }
+    if (seg === 'admin') return adminRoute(params.get('tab') ?? undefined);
     if (seg === 'insights') return insightsRoute(params.size ? Object.fromEntries(params) : undefined);
     if (seg && VALID_NAVS.includes(seg as NavKey)) {
       return parseHashRoute(`#${seg}`)!;
@@ -868,6 +886,10 @@ export function useWorkbenchRouter(initialNav: NavKey | undefined, closeSheet: (
 
   const handleSelectNav = useCallback(
     (nextNav: NavKey) => {
+      if (nextNav === 'admin' || isAdminTab(nextNav)) {
+        navigatePath(nextNav === 'admin' ? '/rd/admin' : `/rd/admin?tab=${nextNav}`);
+        return;
+      }
       if (nextNav === 'flow') nextNav = 'projects';
       setNavState(nextNav);
       setProjectDetailId(undefined);
@@ -880,7 +902,7 @@ export function useWorkbenchRouter(initialNav: NavKey | undefined, closeSheet: (
         updateLocationHash(buildNavHash(nextNav));
       }
     },
-    [closeSheet, plmTarget.tab],
+    [closeSheet, navigatePath, plmTarget.tab],
   );
 
   const handleSelectInsightsTab = useCallback((tab: InsightsRouteTab) => {

@@ -1,5 +1,5 @@
 import type { OpenProject } from './projectModel';
-import { Alert, Button, Skeleton, toast, WorkbenchPageShell } from '@soundworkbench/workbench-kit/patterns';
+import { Alert, Skeleton, toast, WorkbenchPageShell } from '@soundworkbench/workbench-kit/patterns';
 import type { ProjectsListFilterState } from './ProjectsView';
 import { canceled, errorText } from '../api/feedback';
 import { confirmedViewer, ViewerContext, useShellViewer } from '../viewer';
@@ -26,7 +26,7 @@ import type { PlmDrawerPayload } from '../plm/PlmDetailContent';
 import { injectWorkbenchStyles } from '../styles/injectStyles';
 import { hasRdGovernanceRole } from '../../shared/shell-domain';
 import { INSIGHTS_SUB_TAB_LABELS, type InsightsSubTab } from './insightNavigation';
-import { WorkbenchPage } from './WorkbenchPage';
+import { AdminPage, adminPanels } from './AdminPage';
 import { useInsetShell, useShellNavigation } from './useInsetShell';
 import { LegacyNavigation, type NavKey } from './Sidebar';
 import { DomainPage } from './TopBar';
@@ -46,28 +46,23 @@ import {
 import { WorkbenchOverlays } from './WorkbenchOverlays';
 import { deferPanel } from '../deferPanel';
 
-const AccessControlPanel = deferPanel(() => import('../access-control/AccessControlPanel').then(m => m.AccessControlPanel));
 const GtmHubView = deferPanel(() => import('../gtm').then(m => m.GtmHubView));
 const PlmView = deferPanel(() => import('../plm/PlmView').then(m => m.PlmView));
 const OverviewView = deferPanel(() => import('./OverviewView').then(m => m.OverviewView));
 const CbbShelfView = deferPanel(() => import('./CbbShelfView').then(m => m.CbbShelfView));
 const InsightsView = deferPanel(() => import('./InsightsView').then(m => m.InsightsView));
 const ProjectDetailPage = deferPanel(() => import('./ProjectDetailPage').then(m => m.ProjectDetailPage));
-const SunsetCommand = deferPanel(() => import('../wave4-readiness/index').then(m => m.SunsetCommand));
-const EscalationCenterPanel = deferPanel(() => import('../collab-ops/index').then(m => m.EscalationCenterPanel));
 const McpSettingsView = deferPanel(() => import('../mcp/McpSettingsView').then(m => m.McpSettingsView));
 
 const panels = {
   ...mainPanels,
   'biz-growth': GtmHubView,
-  access: AccessControlPanel,
+  ...adminPanels,
   gtm: GtmHubView,
   plm: PlmView,
   overview: OverviewView,
   cbb: CbbShelfView,
   insights: InsightsView,
-  sunset: SunsetCommand,
-  escalation: EscalationCenterPanel,
   mcp: McpSettingsView,
 };
 
@@ -127,7 +122,7 @@ function RdWorkbenchView({
   embedded,
   apiClient,
 }: RdWorkbenchAppProps & { apiClient: ReturnType<typeof useAPIClient> | null }) {
-  const { capabilities, roles, userId, loading: accessLoading, loaded: accessLoaded } = useWorkbenchCapabilities();
+  const { capabilities, roles, userId, loaded: accessLoaded } = useWorkbenchCapabilities();
   const viewer = useShellViewer();
   const effectiveUserId = userId ?? viewer?.viewerKey ?? null;
   const effectiveRoles = useMemo(
@@ -250,6 +245,7 @@ function RdWorkbenchView({
     handleNavigateToPlm,
   } = useWorkbenchRouter(initialNav, closeSheet);
 
+  const canAccessGovernance = hasRdGovernanceRole(roles) || capabilities.canManageAccess === true;
   const lastRdRouteRef = useRef<{ nav: NavKey; pathname: string; search: string; hash: string } | null>(null);
   useEffect(() => {
     if (nav !== 'overview') {
@@ -268,7 +264,7 @@ function RdWorkbenchView({
   const handleBackFromOverview = useCallback(() => {
     const prev = lastRdRouteRef.current;
     const safePrevNav =
-      prev?.nav && prev.nav !== 'overview' && (prev.nav !== 'access' || capabilities.canManageAccess)
+      prev?.nav && prev.nav !== 'overview' && (prev.nav !== 'admin' || canAccessGovernance)
         ? prev.nav
         : 'biz-overview';
     if (typeof window !== 'undefined' && /^\/rd(?:\/|$)/i.test(window.location.pathname)) {
@@ -276,7 +272,7 @@ function RdWorkbenchView({
         prev &&
         /^\/rd(?:\/|$)/i.test(prev.pathname) &&
         !/^\/rd\/overview(?:\/|$)/i.test(prev.pathname) &&
-        (!/^\/rd\/access(?:\/|$)/i.test(prev.pathname) || capabilities.canManageAccess);
+        (prev.nav !== 'admin' || canAccessGovernance);
       const targetUrl = canRestorePrevPath
         ? `${prev.pathname}${prev.search}${prev.hash}`
         : '/rd/biz/overview';
@@ -289,7 +285,7 @@ function RdWorkbenchView({
       return;
     }
     handleSelectNav(safePrevNav);
-  }, [capabilities.canManageAccess, handleSelectNav]);
+  }, [canAccessGovernance, handleSelectNav]);
 
   const selectDefaultProject = useCallback((id: string) => {
     setProjectId(current => current === '7000538562' ? id : current);
@@ -580,7 +576,6 @@ function RdWorkbenchView({
     };
   }, [apiClient, accessLoaded, effectiveUserId, effectiveRoles, capabilities.canViewBusinessFinancials, viewer]);
 
-  const canAccessGovernance = hasRdGovernanceRole(roles);
   const sidebar = (
     <LegacyNavigation
       slot={slot}
@@ -658,31 +653,25 @@ function RdWorkbenchView({
                   onOpenCommandPalette={openCommandPalette}
                 />
               </>
-            ) : nav === 'biz-growth' || nav === 'gtm' || nav === 'access' ? (
+            ) : nav === 'biz-growth' || nav === 'gtm' ? (
               <main className="ops-content" id="mainContent">
-                {nav === 'biz-growth' || nav === 'gtm' ? (
-                  <GtmHubView
-                    onToggleMobileNav={inInset ? undefined : handleToggleMobileNav}
-                    apiClient={apiClient}
-                    activeSubTab={
-                      nav === 'biz-growth'
-                        ? ((growthTab ?? routeQuery.tab) as GrowthHubTab | undefined)
-                        : ((growthTab ?? gtmSubTab) as GrowthHubTab | typeof gtmSubTab | undefined)
-                    }
-                    navigationInSidebar={false}
-                    onGrowthTabChange={handleSelectGrowthTab}
-                    productId={routeQuery.productId ?? null}
-                    returnPath={routeQuery.from ?? null}
-                    canViewBusinessFinancials={capabilities.canViewBusinessFinancials}
-                    actorRoles={roles}
-                    onBack={routeQuery.from ? () => navigatePath(routeQuery.from!) : undefined}
-                    onNavigatePath={navigatePath}
-                  />
-                ) : capabilities.canManageAccess === true ? (
-                  <AccessControlPanel apiClient={apiClient} onToggleMobileNav={inInset ? undefined : handleToggleMobileNav} />
-                ) : (
-                  <p role="status">仅权限管理员可访问。</p>
-                )}
+                <GtmHubView
+                  onToggleMobileNav={inInset ? undefined : handleToggleMobileNav}
+                  apiClient={apiClient}
+                  activeSubTab={
+                    nav === 'biz-growth'
+                      ? ((growthTab ?? routeQuery.tab) as GrowthHubTab | undefined)
+                      : ((growthTab ?? gtmSubTab) as GrowthHubTab | typeof gtmSubTab | undefined)
+                  }
+                  navigationInSidebar={false}
+                  onGrowthTabChange={handleSelectGrowthTab}
+                  productId={routeQuery.productId ?? null}
+                  returnPath={routeQuery.from ?? null}
+                  canViewBusinessFinancials={capabilities.canViewBusinessFinancials}
+                  actorRoles={roles}
+                  onBack={routeQuery.from ? () => navigatePath(routeQuery.from!) : undefined}
+                  onNavigatePath={navigatePath}
+                />
               </main>
             ) : nav === 'mcp' ? (
               <main className="ops-content" id="mainContent">
@@ -701,50 +690,15 @@ function RdWorkbenchView({
                 onJumpToBom={(sap) => handleNavigateToPlm({ tab: 'bom', productId: sap })}
                 onToast={showToast}
               />
-            ) : nav === 'sunset' || nav === 'escalation' ? (
-              <WorkbenchPage
+            ) : nav === 'admin' ? (
+              <AdminPage
                 inset={inInset}
                 scrolled={scrolled}
                 onToggleMobileNav={inInset ? undefined : handleToggleMobileNav}
-                title={nav === 'sunset' ? '退场指挥' : '催办规则'}
-              >
-                {accessLoading && !accessLoaded ? (
-                  <section className="rd-overview-loading" aria-busy="true" aria-label="正在核验治理访问权限">
-                    <Skeleton /><Skeleton />
-                  </section>
-                ) : canAccessGovernance ? (
-                  nav === 'sunset' ? (
-                    <SunsetCommand key={currentUser?.id ?? userId ?? ''} apiClient={apiClient} />
-                  ) : (
-                    <div data-governance-escalation-mount="true">
-                      <EscalationCenterPanel />
-                    </div>
-                  )
-                ) : (
-                  <section className="rd-forbidden-card" role="alert" data-governance-forbidden={nav}>
-                    <h2 style={{ margin: 0, fontSize: 16, fontWeight: 600 }}>无权限访问（403）</h2>
-                    <p style={{ margin: 0, fontSize: 13.5, color: 'var(--muted-foreground)' }}>
-                      「{nav === 'sunset' ? '退场指挥' : '催办规则'}」仅向管理员与 PMO 角色开放，当前账号无访问权限。
-                    </p>
-                    <div>
-                      <Button
-                        variant="outline"
-                        data-governance-return="true"
-                        onClick={() => {
-                          if (typeof window !== 'undefined' && /^\/rd(?:\/|$)/i.test(window.location.pathname)) {
-                            window.history.pushState(window.history.state, '', '/rd/biz/overview');
-                            window.dispatchEvent(new PopStateEvent('popstate', { state: window.history.state }));
-                          } else {
-                            handleSelectNav('biz-overview');
-                          }
-                        }}
-                      >
-                        返回产品工作台
-                      </Button>
-                    </div>
-                  </section>
-                )}
-              </WorkbenchPage>
+                apiClient={apiClient}
+                tab={routeQuery.tab}
+                navigatePath={navigatePath}
+              />
             ) : nav === 'overview' ? (
               <OverviewView onToggleMobileNav={inInset ? undefined : handleToggleMobileNav} onBack={handleBackFromOverview} />
             ) : nav === 'projects' && projectDetailId ? (
