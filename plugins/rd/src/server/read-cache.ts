@@ -1,3 +1,4 @@
+import { projectScope } from './project-scope';
 import { shanghaiDay } from './project-release';
 import type { Database } from '@nocobase/database';
 import type { ActionContext, ActionHandler } from '@nocobase/server';
@@ -55,7 +56,7 @@ const isMineTaskQuery = (ctx: ActionContext): boolean =>
 /**
  * Exhaustive allowlist of cacheable JSON read actions and their dependency namespaces.
  * Every cached entry is strictly keyed by DB-verified actor roles + `canViewFinancials`
- * (+ `userId` for viewer-scoped endpoints) + action name + canonicalized params.
+ * + `userId` + action name + canonicalized params.
  */
 const optimizationRead = {
   namespaces: ['plm'], userScoped: true,
@@ -682,9 +683,8 @@ async function resolveActorScopePrefix(
       ? String(ctx.state.tenantId)
       : '';
 
-  // When DB roles cannot be verified (e.g. minimal unit-test mock DB), always pin to userId
-  // and force canViewFinancials=false so unverified contexts can never collide with verified ones.
-  const scopeUserId = userScoped || !verifiedFromDb ? rawId : '';
+  // Members with identical active roles can have disjoint project assignments.
+  const scopeUserId = rawId;
   const actorName = userScoped ? getActorFromContext(ctx).name : '';
 
   const keyPrefix = JSON.stringify([
@@ -866,6 +866,12 @@ export class RdReadCache {
         return;
       }
 
+      // A task reassignment or inbound sync may revoke project access between reads.
+      if (projectScope(db) && (spec.namespaces.some(ns => ['projects', 'ipd', 'tests'].includes(ns))
+          || ['plmQualityIssues', 'plmSyncHealth'].includes(actionName))) {
+        await handler(ctx, next);
+        return;
+      }
       const userScoped =
         typeof spec.userScoped === 'function' ? spec.userScoped(ctx) : spec.userScoped === true;
 

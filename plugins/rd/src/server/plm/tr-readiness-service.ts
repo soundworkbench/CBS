@@ -1,3 +1,4 @@
+import { projectScope } from '../project-scope';
 import type { Database } from '@nocobase/database';
 import type {
   PlmSyncHealthResponse,
@@ -210,13 +211,15 @@ export async function getSyncHealth(
   let vaultLastUploadedAt: string | null = null;
 
   if (isPostgresDb(db)) {
+    const scope = projectScope(db);
     const [projStat, partStat, bomStat, vaultStat] = await Promise.all([
       runPgSelect<{ total: number; live: number; last_sync: string | null }>(
         db,
         `SELECT COUNT(*)::int AS total,
                 COUNT(*) FILTER (WHERE data_source = 'live')::int AS live,
                 MAX(synced_at) AS last_sync
-         FROM rd_projects`,
+         FROM rd_projects ${scope ? 'WHERE work_item_id = ANY($1::text[])' : ''}`,
+        scope ? [[...(await scope.visible()).codes]] : [],
       ),
       runPgSelect<{ total: number; live: number; last_sync: string | null }>(
         db,

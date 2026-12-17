@@ -1,4 +1,5 @@
 import { guardNativeCreate, enqueueItem, markWritable, trackItem } from '../meegle-writeback/item-edits';
+import { projectScope } from '../project-scope';
 import type { Database } from '@nocobase/database';
 import { z } from 'zod';
 import {
@@ -328,7 +329,9 @@ export async function createIpdTimesheet(
     async (transaction) => {
       const txOpts = transaction ? { transaction } : {};
       const sameDayRows = (
-        await model.findAll({
+        // The daily cap includes the caller's historical hours even after a project revokes access.
+        await getTimesheetsModel(projectScope(db)?.source ?? db).findAll({
+          attributes: ['id', 'hours', 'transit_hours', 'total_hours'],
           where: {
             submitted_by_user_id: userId,
             entry_date: data.entryDate,
@@ -471,7 +474,9 @@ export async function updateIpdTimesheet(
       );
 
       const sameDayRows = (
-        await model.findAll({
+        // The daily cap includes the caller's historical hours even after a project revokes access.
+        await getTimesheetsModel(projectScope(db)?.source ?? db).findAll({
+          attributes: ['id', 'hours', 'transit_hours', 'total_hours'],
           where: {
             submitted_by_user_id: existing.submittedByUserId,
             entry_date: nextEntryDate,

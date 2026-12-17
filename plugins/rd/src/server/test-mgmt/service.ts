@@ -1,3 +1,4 @@
+import { allocationCodes, projectScope } from '../project-scope';
 import type { Database } from '@nocobase/database';
 import type { IpdIssueRecord } from '../../shared/ipd-ops/types';
 import { createIpdIssue } from '../ipd-ops/issues-service';
@@ -861,6 +862,8 @@ export async function listTestPlans(
   db: Database,
   filter: TestPlansListFilter = {},
 ): Promise<TestPlansListResponse> {
+  const projectId = (filter.projectId ?? '').trim();
+  await projectScope(db)?.requireProject(projectId);
   const [planRows, runRows, issueRows] = await Promise.all([
     readCollectionRowsSafe(db, 'rd_test_plans'),
     readCollectionRowsSafe(db, 'rd_test_plan_runs'),
@@ -878,7 +881,6 @@ export async function listTestPlans(
     runsByPlan.set(pid, list);
   }
 
-  const projectId = (filter.projectId ?? '').trim();
   const testType = (filter.testType ?? '').trim().toLowerCase();
   const stage = (filter.stage ?? '').trim();
   const status = (filter.status ?? '').trim();
@@ -959,7 +961,7 @@ export async function createTestPlan(
       data.planCode ??
       `TP-${String(
         nextSeqNumber(
-          existing.map((r: any) => String(r.plan_code ?? '')),
+          projectScope(db) ? await allocationCodes(db, 'rd_test_plans', 'plan_code') : existing.map((r: any) => String(r.plan_code ?? '')),
           /^TP-(\d+)$/,
         ),
       ).padStart(4, '0')}`;

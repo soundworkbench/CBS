@@ -126,6 +126,7 @@ export interface RdProject {
   status?: 'open' | 'done' | 'archived';
   category?: '进行中' | '维护中' | '已结项' | '已暂停';
   pvt?: string | null;
+  projectMembers?: string[];
   lpdtRoleCode?: string | null;
   planningProductCode?: string | null;
   lockVersion?: number;

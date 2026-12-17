@@ -217,6 +217,20 @@ describe('Meegle project manager mapping', () => {
     return { db, projects };
   }
 
+  it('preserves locally edited project members during subsequent full and workflow syncs', async () => {
+    const { db, projects } = setup();
+    const remote = { ...project, project_members: ['成员甲'] };
+    await syncMeegleToDb(db, { ...full(), projects: [remote] });
+    expect((await projects.findOne()).project_members).toEqual(['成员甲']);
+    await projects.update({ project_members: ['成员乙'], local_edited_fields: ['project_members'] },
+      { where: { work_item_id: project.id } });
+    await syncMeegleToDb(db, { ...full(), projects: [remote] });
+    await syncMeegleToDb(db, { mode: 'workflow_patch', fetchedAt, workItemId: project.id, workflow, projectPatch: remote });
+    const current = await projects.findOne();
+    expect(current.project_members).toEqual(['成员乙']);
+    expect(current.raw_json.project.projectMembers).toEqual(['成员乙']);
+  });
+
   it('resolves review dates per project across synced WBS and workflow in all snapshot views', async () => {
     const { db, projects } = setup();
     const nodes = db.getCollection('rd_workflow_nodes').model;
@@ -508,7 +522,7 @@ describe('Meegle Editable Projects & Tasks + Field-Level Sync Protection', () =>
               id: 'MG-PRJ-100',
               n: overrides.name ?? '飞书存量整机 A',
               tpl: '产品开发流程',
-              owner: '创建者',
+              owner: '创建者', project_members: [editor.nickname],
               role_owners: [{ role_id: 'role_ce644c', owners: ['远端经理'] }],
               st: overrides.stage ?? '开发',
               fin: 0,
@@ -760,6 +774,9 @@ describe('Meegle Editable Projects & Tasks + Field-Level Sync Protection', () =>
     rolesUsers.push({ userId: 201, roleName: 'rd_member' });
     rolesUsers.push({ userId: 202, roleName: 'rd_viewer' });
 
+    await db.getCollection('rd_projects').model.create({
+      work_item_id: 'MG-PRJ-200', project_members: [editor.nickname],
+    });
     // 1. Initial sync of parent task (04) + child task (12)
     await syncMeegleWorkItemsToDb(db, {
       fetchedAt: '2026-12-16T01:00:00.000Z',

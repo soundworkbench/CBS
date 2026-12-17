@@ -240,6 +240,7 @@ function createWiringMockApp(db: any) {
     db,
     log: { info: () => {}, warn: () => {}, error: () => {} },
     resourcer: {
+      use: vi.fn(),
       define(def: { name: string; actions: Record<string, any> }) {
         resources.set(def.name, def.actions);
       },
@@ -567,6 +568,9 @@ describe('v2.2.65 E2E Backend Wiring — 30 Collections, Read-Only REST ACLs & A
   });
 
   it('wires IPD-Ops actions with REAL PLM ECR escalation hook and enforces PR #31 P2 fixes (required lockVersion + retry outside tx)', async () => {
+    await db.getCollection('rd_projects').model.create({
+      work_item_id: 'PRJ-UNIT8337', project_members: ['测试负责人'],
+    });
     expect(IpdTimesheetUpdateSchema.safeParse({ hours: 6 }).success).toBe(false);
     expect(IpdTimesheetUpdateSchema.safeParse({ hours: 6, lockVersion: 1 }).success).toBe(true);
 
@@ -907,6 +911,9 @@ describe('v2.2.65 E2E Backend Wiring — 30 Collections, Read-Only REST ACLs & A
     expect(hub.formalPdpInProgress).toBeGreaterThanOrEqual(1);
 
     // P2-1: Concurrent ipdIssuesEscalateEcr serializes ECR numbers cleanly AND 4xx PlmServiceError is preserved (not 500)
+    await db.getCollection('rd_projects').model.update(
+      { project_members: ['测试负责人'] }, { where: { work_item_id: projectId } },
+    );
     const i1 = await app.invokeAction('ipdIssuesCreate', {
       user: { id: 'u-qa-1', nickname: '测试负责人', roles: ['qa_lead'] },
       body: {

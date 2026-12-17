@@ -1,6 +1,6 @@
 import type { Database } from '@nocobase/database';
 import type { ActionContext, Plugin } from '@nocobase/server';
-import { getQueryString, getRequestBody, sendError } from '../auth-helpers';
+import { getProjectQuery, getQueryString, getRequestBody, sendError } from '../auth-helpers';
 import { IpdOpsServiceError } from '../ipd-ops/errors';
 import {
   parseOptionalBoolean,
@@ -209,7 +209,7 @@ export function createTestMgmtActions(
     // ---- Plans ----
     testPlansList: wrapGuarded(db, 'read', '查看测试计划列表', (ctx, lookupDb) =>
       listTestPlans(lookupDb, {
-        projectId: getQueryString(ctx, 'projectId') ?? getQueryString(ctx, 'project_id'),
+        projectId: getProjectQuery(ctx),
         testType: getQueryString(ctx, 'testType') ?? getQueryString(ctx, 'test_type'),
         stage: getQueryString(ctx, 'stage'),
         status: getQueryString(ctx, 'status'),

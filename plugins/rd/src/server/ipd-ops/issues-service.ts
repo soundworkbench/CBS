@@ -1,4 +1,5 @@
 import { isFollowUpName, maskCustomer, normalizeComplaintLine } from '../../shared/ipd-ops/complaints';
+import { allocationCodes, projectScope } from '../project-scope';
 import { guardNativeCreate, issueCreateOptions, enqueueItem, trackItem, markWritable } from '../meegle-writeback/item-edits';
 import type { Database } from '@nocobase/database';
 import { z } from 'zod';
@@ -200,6 +201,7 @@ export async function listIpdIssues(
   const severity = (filter.severity ?? '').trim();
   const status = (filter.status ?? '').trim();
   const projectId = (filter.projectId ?? '').trim();
+  await projectScope(db)?.requireProject(projectId);
   const lines = new Set((filter.productLine ?? '').split(',').map(normalizeComplaintLine).filter(Boolean));
   const complaintView = sourceType === 'customer_complaint' || lines.size > 0;
   const paged = complaintView && (filter.page !== undefined || filter.pageSize !== undefined);
@@ -344,7 +346,7 @@ async function createIssueInTransaction(db: Database, input: unknown, actor: Wor
       data.issueCode ??
       `ISS-${year}-${String(
         nextSeqNumber(
-          existing.map((r: any) => String(r.issue_code ?? '')),
+          projectScope(db) ? await allocationCodes(db, 'rd_ipd_issues', 'issue_code', txOpts) : existing.map((r: any) => String(r.issue_code ?? '')),
           /^ISS-\d{4}-(\d+)$/,
         ),
       ).padStart(3, '0')}`;

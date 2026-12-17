@@ -1,3 +1,4 @@
+import { projectScope } from './project-scope';
 import { weeklyBoardSnapshots, weeklyHistory } from './weekly';
 import { projectSchedules } from './project-release';
 import { randomUUID } from 'node:crypto';
@@ -9,6 +10,7 @@ import {
   extractRoleNames,
   getActorFromContext,
   getHeaderValue,
+  getProjectQuery,
   getQueryString,
   getRequestBody,
   hydrateNocoBaseAuthIfNeeded,
@@ -329,6 +331,7 @@ async function loadIpdProjectDetail(db: Database, projectId: string) {
   if (!cleanId) {
     throw new IpdServiceError('INVALID_INPUT', 400, '缺少有效的项目编号（projectId）');
   }
+  await projectScope(db)?.requireProject(cleanId);
   const projCol = db.getCollection('rd_projects');
   const nodeCol = db.getCollection('rd_workflow_nodes');
   if (!projCol || !nodeCol) {
@@ -543,7 +546,7 @@ export function createIpdEngineActions(
         const weekStart = getQueryString(ctx, 'weekStart');
         if (weekStart !== undefined) {
           const monday = z.string().date().refine(date => new Date(date).getUTCDay() === 1).safeParse(weekStart);
-          const raw = getQueryString(ctx, 'projectIds');
+          const raw = getQueryString(ctx, 'projectIds') ?? getQueryString(ctx, 'project_ids');
           let ids: unknown;
           try {
             if (raw && raw.length <= 5000) ids = JSON.parse(raw);
@@ -554,7 +557,7 @@ export function createIpdEngineActions(
           if (!monday.success || !parsed.success) throw new IpdServiceError('INVALID_INPUT', 400, '请指定周一和项目列表');
           sendJson(ctx, { items: await weeklyBoardSnapshots(db, monday.data, parsed.data) });
         } else {
-          const id = projectId.safeParse(getQueryString(ctx, 'projectId'));
+          const id = projectId.safeParse(getProjectQuery(ctx));
           if (!id.success) throw new IpdServiceError('INVALID_INPUT', 400, '请指定项目');
           sendJson(ctx, { items: await weeklyHistory(db, id.data) });
         }
@@ -567,7 +570,7 @@ export function createIpdEngineActions(
     ipdProjectDetail: async (ctx, next) => {
       try {
         const projectId = String(
-          getQueryString(ctx, 'projectId') ??
+          getProjectQuery(ctx) ??
             getQueryString(ctx, 'workItemId') ??
             ctx.action?.params?.filterByTk ??
             '',
