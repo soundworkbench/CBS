@@ -39,6 +39,7 @@ import {
   normalizeProjectCategory,
 } from './ipd-mappers';
 import {
+  PRODUCT_DEV_FLOW_TEMPLATE_KEY,
   canTailorOutNode,
   loadIpdTemplate,
   tailorTemplateNodesForGrade,
@@ -54,11 +55,12 @@ export {
 } from './ipd-node-collab-service';
 
 const ALLOWED_STATUS_TRANSITIONS: Record<IpdNodeStatus, readonly IpdNodeStatus[]> = {
-  not_started: ['in_progress', 'blocked'],
-  in_progress: ['pre_review', 'done', 'blocked'],
-  pre_review: ['done', 'in_progress', 'blocked'],
-  blocked: ['in_progress', 'pre_review'],
-  done: ['in_progress'],
+  not_started: ['in_progress', 'blocked', 'skipped'],
+  in_progress: ['pre_review', 'done', 'blocked', 'skipped'],
+  pre_review: ['done', 'in_progress', 'blocked', 'skipped'],
+  blocked: ['in_progress', 'pre_review', 'skipped'],
+  done: ['in_progress', 'skipped'],
+  skipped: ['not_started', 'in_progress'],
 };
 
 const NODE_PRIVILEGED_ROLES: ReadonlySet<string> = new Set([
@@ -66,6 +68,7 @@ const NODE_PRIVILEGED_ROLES: ReadonlySet<string> = new Set([
   'PDT经理',
   'LPDT',
   'TR评审专家',
+  '项目经理',
 ]);
 
 function assertAuthenticatedNodeUpdater(actor: IpdActor, nodeOwnerRole: string): {
@@ -124,16 +127,132 @@ export function validateNodeStatusTransition(
   }
 }
 
-function assertNativeWritableProject(project: Record<string, unknown>, projectId: string): void {
-  const source = String(project.source ?? 'meegle');
-  if (source !== 'native') {
-    throw new IpdServiceError(
-      'PROJECT_READONLY_MEEGLE',
-      409,
-      `项目 ${projectId} 为飞书项目（Meegle）只读同步轨道，禁止直接编辑`,
-      { projectId, source },
-    );
+function nodeWriteMode(
+  project: Record<string, unknown>,
+  node: Record<string, unknown>,
+  projectId: string,
+): 'native' | 'synced' {
+  if (project.source === 'native') return 'native';
+  const templateKey = String(project.template_key ?? '').trim();
+  if (project.source === 'meegle' && project.status !== 'archived') {
+    // Rematching keeps the project source but creates native workflow nodes.
+    if (templateKey === PRODUCT_DEV_FLOW_TEMPLATE_KEY && node.source === 'native') return 'native';
+    if (project.data_source === 'live' && !/^NAT-/i.test(projectId)) return 'synced';
   }
+  throw new IpdServiceError(
+    'PROJECT_READONLY_MEEGLE',
+    409,
+    `项目 ${projectId} 为飞书项目（Meegle）只读同步轨道，禁止直接编辑`,
+    { projectId, source: project.source, templateKey },
+  );
+}
+
+export async function recomputeSummaryParentProgress(
+  db: Database,
+  projectId: string,
+  txOpts: { transaction?: unknown } = {},
+): Promise<Array<{ nodeKey: string; progressDone: number; progressTotal: number; status: IpdNodeStatus }>> {
+  const nodeCol = requireCollection(db, 'rd_workflow_nodes');
+  const allRows = await nodeCol.model.findAll({
+    where: { project_work_item_id: projectId },
+    ...txOpts,
+  });
+
+  const activeNodes = allRows
+    .map((r) => toPlainRow(r))
+    .filter((r) => r.archived !== true);
+
+  const byKey = new Map<string, Record<string, unknown>>();
+  const childrenByParent = new Map<string, Record<string, unknown>[]>();
+  const summaryNodes: Record<string, unknown>[] = [];
+
+  for (const row of activeNodes) {
+    const key = String(row.node_key ?? '');
+    if (!key) continue;
+    byKey.set(key, row);
+    const rawMeta = parseJsonObject<Record<string, unknown>>(row.raw_json);
+    const parentKey =
+      typeof row.parent_node_key === 'string' && row.parent_node_key.trim()
+        ? row.parent_node_key.trim()
+        : typeof rawMeta?.parentNodeKey === 'string' && rawMeta.parentNodeKey.trim()
+          ? rawMeta.parentNodeKey.trim()
+          : null;
+    if (parentKey) {
+      const list = childrenByParent.get(parentKey) ?? [];
+      list.push(row);
+      childrenByParent.set(parentKey, list);
+    }
+    const isSummary = row.is_summary === true || rawMeta?.isSummary === true;
+    if (isSummary) {
+      summaryNodes.push(row);
+    }
+  }
+
+  if (summaryNodes.length === 0) return [];
+
+  // Process deepest summary nodes first (e.g. 5.9.1 before 5.9) so parent rollups reflect updated child summaries
+  summaryNodes.sort((a, b) => {
+    const depthA = String(a.code ?? '').split('.').length;
+    const depthB = String(b.code ?? '').split('.').length;
+    return depthB - depthA;
+  });
+
+  const updated: Array<{ nodeKey: string; progressDone: number; progressTotal: number; status: IpdNodeStatus }> = [];
+
+  for (const summary of summaryNodes) {
+    const key = String(summary.node_key ?? '');
+    const children = childrenByParent.get(key) ?? [];
+    if (children.length === 0) continue;
+
+    const applicable = children.filter(
+      (c) => c.is_tailored_out !== true && normalizeIpdNodeStatus(c.status) !== 'skipped',
+    );
+    const total = applicable.length;
+    const done = applicable.filter((c) => normalizeIpdNodeStatus(c.status) === 'done').length;
+
+    let nextStatus: IpdNodeStatus;
+    if (total === 0) {
+      nextStatus = 'skipped';
+    } else if (done === total) {
+      nextStatus = 'done';
+    } else if (applicable.some((c) => normalizeIpdNodeStatus(c.status) === 'blocked')) {
+      nextStatus = 'blocked';
+    } else if (
+      done > 0 ||
+      applicable.some((c) => {
+        const s = normalizeIpdNodeStatus(c.status);
+        return s === 'in_progress' || s === 'pre_review';
+      })
+    ) {
+      nextStatus = 'in_progress';
+    } else {
+      nextStatus = 'not_started';
+    }
+
+    const prevStatus = normalizeIpdNodeStatus(summary.status);
+    const prevDone = Number(summary.progress_done ?? 0);
+    const prevTotal = Number(summary.progress_total ?? 0);
+
+    if (prevStatus !== nextStatus || prevDone !== done || prevTotal !== total) {
+      summary.status = nextStatus;
+      summary.progress_done = done;
+      summary.progress_total = total;
+      await nodeCol.model.update(
+        {
+          status: nextStatus,
+          progress_done: done,
+          progress_total: total,
+        },
+        {
+          where: { project_work_item_id: projectId, node_key: key },
+          ...txOpts,
+        },
+      );
+      updated.push({ nodeKey: key, progressDone: done, progressTotal: total, status: nextStatus });
+    }
+  }
+
+  return updated;
 }
 
 export interface CreateNativeProjectResult {
@@ -311,6 +430,11 @@ export async function createNativeProject(
         progress_done: 0,
         progress_total: reqTotal,
         lock_version: 1,
+        parent_node_key: n.parentNodeKey ?? null,
+        is_summary: Boolean(n.isSummary),
+        plan_level: n.planLevel ?? null,
+        archived: false,
+        legacy_snapshot_id: null,
         raw_json: {
           order: n.order,
           mandatoryGrades: n.mandatoryGrades,
@@ -319,11 +443,21 @@ export async function createNativeProject(
           predecessors: n.predecessors,
           successors: n.successors,
           foolproofTip: n.foolproofTip ?? null,
+          parentNodeKey: n.parentNodeKey ?? null,
+          isSummary: Boolean(n.isSummary),
+          planLevel: n.planLevel ?? null,
+          wbsLevel: n.wbsLevel ?? null,
+          isCritical: Boolean(n.isCritical),
+          reviewType: n.reviewType ?? null,
+          durationDays: n.durationDays ?? null,
+          deliverables: n.deliverables ?? [],
         },
       };
     });
 
     const createdNodes = await nodeCol.model.bulkCreate(nodePayloads, txOpts);
+    const summaryUpdates = await recomputeSummaryParentProgress(db, workItemId, txOpts);
+    const summaryMap = new Map(summaryUpdates.map((u) => [u.nodeKey, u]));
 
     const criteriaByStage = new Map<string, typeof template.criteria>();
     for (const c of template.criteria) {
@@ -394,7 +528,13 @@ export async function createNativeProject(
 
     return {
       project: mapProjectRow(toPlainRow(createdProj)),
-      nodes: createdNodes.map((r) => mapWorkflowNodeRow(toPlainRow(r))),
+      nodes: createdNodes.map((r) => {
+        const mapped = mapWorkflowNodeRow(toPlainRow(r));
+        const su = summaryMap.get(mapped.nodeKey);
+        return su
+          ? { ...mapped, status: su.status, progressDone: su.progressDone, progressTotal: su.progressTotal }
+          : mapped;
+      }),
       activeNodeCount,
       tailoredOutNodeCount,
       checklistItemCount: checklistPayloads.length,
@@ -690,10 +830,6 @@ export async function updateWorkflowNode(
       });
     }
     const project = toPlainRow(projRow);
-    const synced = project.source === 'meegle' && project.data_source === 'live' &&
-      project.status !== 'archived' && !/^NAT-/i.test(input.projectId);
-    if (!synced) assertNativeWritableProject(project, input.projectId);
-
     const nodeRow = await nodeCol.model.findOne({
       where: { project_work_item_id: input.projectId, node_key: input.nodeKey },
       ...lockOpts,
@@ -707,7 +843,16 @@ export async function updateWorkflowNode(
       );
     }
     const node = toPlainRow(nodeRow);
+    if (node.archived === true) {
+      throw new IpdServiceError(
+        'NODE_ARCHIVED',
+        409,
+        `节点 ${input.nodeKey} 已被软归档，禁止直接更新`,
+        { projectId: input.projectId, nodeKey: input.nodeKey },
+      );
+    }
 
+    const synced = nodeWriteMode(project, node, input.projectId) === 'synced';
     // Only the named HTTP action passes the active role intersected with host membership.
     // MCP and callback callers retain their native-only permissions.
     if (synced) {
@@ -919,6 +1064,10 @@ export async function updateWorkflowNode(
       },
       txOpts,
     );
+
+    if (!synced && (input.status !== undefined || input.isTailoredOut !== undefined)) {
+      await recomputeSummaryParentProgress(db, input.projectId, txOpts);
+    }
 
     const refreshed = await nodeCol.model.findOne({
       where: { project_work_item_id: input.projectId, node_key: input.nodeKey },

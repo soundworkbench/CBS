@@ -1,4 +1,4 @@
-import { currentProjectStage, nodeStage, normalizeProjectStage, PROJECT_STAGES, reviewState, summarizeStages } from '../../shared/projectStages';
+import { currentProjectStage, nodeStage, normalizeProjectStage, PROJECT_STAGES, reviewState, summarizeStages, type ProjectStageKey } from '../../shared/projectStages';
 import type { RdProject, RoadmapItem, WorkflowData, WorkflowNode } from '../../shared/types';
 import { parseRoadmapDate } from '../lib/ipd';
 
@@ -7,7 +7,7 @@ export type DetailTab = 'overview' | 'review' | 'ai';
 export type OpenProject = (project: RdProject, tab?: DetailTab, nodeKey?: string) => void;
 export const stages = PROJECT_STAGES.map(s => s.label);
 export const phase = (label: string) => normalizeProjectStage(label).label;
-export { reviewState };
+export { PROJECT_STAGES, reviewState };
 
 export function reviewCode(node: WorkflowNode) {
   if (!node.g && node.bd !== 'gate') return '';
@@ -28,25 +28,28 @@ export function projectRows(projects: RdProject[], roadmap: RoadmapItem[], workf
   return projects.map(project => {
     const item = items.get(project.id);
     const nodes = workflows[project.id]?.nodes ?? [];
-    const summaries = project.stageSummaries ?? summarizeStages(nodes);
+    const summaries = project.stageSummaries ?? summarizeStages(nodes, project.templateKey);
     const category = project.category ?? (project.fin ? '已结项' : '进行中');
     const isClosed = Boolean(project.fin) || category === '已结项';
     const delay = project.rel && !isClosed ? project.od : 0;
     const risk = (!isClosed && delay > 0) || project.ws?.delay || summaries.some(s => s.tone === 'danger')
       ? '延期阻塞' : project.ws?.suspect || summaries.some(s => s.tone === 'warn') ? '待核验' : '正常';
-    const childrenByStage = new Map<string, WorkflowNode[]>();
+    const childrenByStageKey = new Map<ProjectStageKey, WorkflowNode[]>();
     for (const node of nodes) {
-      const stage = nodeStage(node).label;
-      const group = childrenByStage.get(stage) ?? [];
+      const stageKey = nodeStage(node, project.templateKey).key;
+      const group = childrenByStageKey.get(stageKey) ?? [];
       group.push(node);
-      childrenByStage.set(stage, group);
+      childrenByStageKey.set(stageKey, group);
     }
     const groups = summaries.map(summary => {
-      const { stage } = summary;
-      const children = childrenByStage.get(stage) ?? [];
+      const { key, stage } = summary;
+      const children = childrenByStageKey.get(key) ?? [];
       const gates = children.filter(reviewCode);
-      return { stage, summary, children, gates, ...period(children) };
+      return { key, stage, summary, children, gates, ...period(children) };
     });
+    const groupsByKey = new Map<ProjectStageKey, (typeof groups)[number]>(
+      groups.map(group => [group.key, group]),
+    );
     const span = period(nodes);
     const start = validDate(item?.start) ? item.start : span.start;
     const end = project.rel;
@@ -54,8 +57,9 @@ export function projectRows(projects: RdProject[], roadmap: RoadmapItem[], workf
       ? project.lpdtRoleCode
       : (project.source === 'meegle' && project.lpdtRoleCode) || item?.owner || project.lpdtRoleCode ||
         nodes.find(n => /项目经理|LPDT|PDT经理/i.test(n.rl) && n.ow?.length)?.ow.join('、');
-    return { project, nodes, groups, risk, category, start, end, delay, owner: owner || '待分配',
-      stage: currentProjectStage(project, nodes).label };
+    const currentStage = currentProjectStage(project, nodes);
+    return { project, nodes, groups, groupsByKey, risk, category, start, end, delay, owner: owner || '待分配',
+      stage: currentStage.label, stageKey: currentStage.key };
   });
 }
 export type ProjectRow = ReturnType<typeof projectRows>[number];

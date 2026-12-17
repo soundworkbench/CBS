@@ -13,6 +13,7 @@ import type { APIClientLike } from '@nocobase/client';
 import { Check, ChevronLeft, ChevronRight, Lock, X } from 'lucide-react';
 import {
   computeRecommendedNodeKeys,
+  DEFAULT_IPD_TEMPLATE_KEY,
   DEFAULT_IPD_TEMPLATES,
   IPD_PRODUCT_LINES,
   IPD_PROJECT_CATEGORIES,
@@ -184,10 +185,18 @@ export function CreateProjectWizard({
       .then((res) => {
         if (controller.signal.aborted) return;
         if (Array.isArray(res?.templates) && res.templates.length > 0) {
-          setLoadedTemplates(res.templates);
+          const merged = [...res.templates];
+          if (!merged.some((t) => t.templateKey === DEFAULT_IPD_TEMPLATE_KEY)) {
+            const legacyFallback = DEFAULT_IPD_TEMPLATES.find((t) => t.templateKey === DEFAULT_IPD_TEMPLATE_KEY);
+            if (legacyFallback) merged.push(legacyFallback);
+          }
+          setLoadedTemplates(merged);
           setTemplateKey((prevKey) => {
-            const matched = res.templates.find((t) => t.templateKey === prevKey);
-            const chosen = matched ?? res.templates[0];
+            const preferred = res.defaultTemplateKey
+              ? merged.find((t) => t.templateKey === res.defaultTemplateKey)
+              : undefined;
+            const matched = merged.find((t) => t.templateKey === prevKey);
+            const chosen = matched ?? preferred ?? merged[0];
             setEnabledNodeKeys(computeRecommendedNodeKeys(chosen, gradeRef.current));
             setMilestones(buildDefaultMilestones(chosen.category));
             return chosen.templateKey;
@@ -434,13 +443,26 @@ export function CreateProjectWizard({
                 <div style={twoColGridStyle}>
                   {templates.map((tpl) => {
                     const selected = tpl.templateKey === activeTemplate.templateKey;
+                    const isSixStageTpl = tpl.templateKey === 'ipd_product_dev_flow_20260923';
+                    const isLegacySevenStageTpl = tpl.templateKey === DEFAULT_IPD_TEMPLATE_KEY;
+                    const suffix = isSixStageTpl
+                      ? '（6阶段·148节点）'
+                      : isLegacySevenStageTpl && !/7\s*阶段/.test(tpl.name)
+                        ? '（旧7阶段）'
+                        : '';
+                    const desc =
+                      tpl.description ??
+                      (isLegacySevenStageTpl
+                        ? `旧 7 阶段标准模板（立项至发布MP） · ${tpl.nodes.length} 管控节点`
+                        : `${tpl.phases?.length ?? 6} 阶段 · ${tpl.nodes.length} 管控节点`);
                     return (
                       <button key={tpl.templateKey} type="button" data-testid={`wizard-template-${tpl.templateKey}`} aria-pressed={selected} onClick={() => handleSelectTemplate(tpl.templateKey)} style={selectableCardStyle(selected)}>
                         <div style={{ fontSize: '13px', fontWeight: 600, color: selected ? IPD_TOKENS.brand : IPD_TOKENS.textPrimary, marginBottom: '2px' }}>
                           {tpl.name}
+                          {suffix}
                         </div>
                         <div style={{ fontSize: '11.5px', color: IPD_TOKENS.textMuted }}>
-                          {tpl.description ?? `${tpl.category} · ${tpl.nodes.length} 管控节点`}
+                          {desc}
                         </div>
                       </button>
                     );

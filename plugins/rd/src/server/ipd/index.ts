@@ -5,6 +5,7 @@ export * from './ipd-engine-service';
 export * from './ipd-error';
 export * from './ipd-mappers';
 export * from './ipd-node-collab-service';
+export * from './ipd-rematch-service';
 export * from './plm-link-verifier';
 export * from './pmo-prereview-data';
 export * from './pmo-prereview-seed';
