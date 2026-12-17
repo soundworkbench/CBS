@@ -2,6 +2,7 @@ import type { Database } from '@nocobase/database';
 import { z } from 'zod';
 import { scanZeroPiiStrict } from '../pii-guard';
 import { fingerprint, identifier, MEEGLE_WRITEBACK_CONTRACT_VERSION, dispatchFields, localFields, validateEnvelope, type Row } from './contract';
+import { isNodeSpace } from './node-space';
 import { enabledRoute } from './enqueue';
 
 const table = 'rd_meegle_writeback_outbox';
@@ -83,14 +84,18 @@ async function fail(query: Query, row: Row, error: string, duration: number) {
 // Recheck the persisted target, including the two separate task types. No host-supplied routing.
 const bound = `EXISTS (SELECT 1 FROM rd_projects p WHERE p.work_item_id=o.project_id
   AND p.source='meegle' AND p.data_source='live')
-  AND (o.entity_type='project' OR EXISTS (SELECT 1 FROM rd_ipd_tasks t
+  AND (o.entity_type='project' OR
+    (o.entity_type='node' AND EXISTS (SELECT 1 FROM rd_workflow_nodes n
+      WHERE n.id::text=o.local_id AND n.project_work_item_id=o.project_id AND n.source='meegle'
+        AND n.node_key=o.external_id AND n.lock_version>=o.local_version))
+    OR (o.entity_type IN ('task','subtask') AND EXISTS (SELECT 1 FROM rd_ipd_tasks t
     WHERE t.id::text=o.local_id AND t.project_id=o.project_id AND (
       (o.operation='update' AND t.source_system='meegle' AND t.external_work_item_id=o.external_id
         AND t.external_item_type=CASE WHEN o.entity_type='task' THEN '04' ELSE '12' END)
       OR (o.operation='create_subtask' AND t.source_system='native' AND t.external_work_item_id IS NULL
         AND EXISTS (SELECT 1 FROM rd_ipd_tasks parent WHERE parent.id=t.parent_task_id
           AND parent.source_system='meegle' AND parent.external_item_type='04'
-          AND parent.project_id=t.project_id AND parent.external_work_item_id=o.parent_external_id)))))`;
+          AND parent.project_id=t.project_id AND parent.external_work_item_id=o.parent_external_id))))))`;
 
 export async function claimWriteback(db: Database, input: unknown) {
   const request = claim.parse(input);
@@ -113,11 +118,12 @@ export async function claimWriteback(db: Database, input: unknown) {
         SELECT o.id FROM ${table} o WHERE o.status IN ('pending','failed') AND o.next_retry_at<=now()
           AND NOT EXISTS (SELECT 1 FROM ${table} prior WHERE prior.entity_type=o.entity_type
             AND prior.local_id=o.local_id AND prior.id<o.id AND prior.status IN ('pending','failed','claimed'))
-          AND ($2::boolean OR o.operation='update') AND ${bound}
+          AND ($2::boolean OR o.operation<>'create_subtask')
+          AND ($3::boolean OR o.entity_type<>'node') AND ${bound}
         ORDER BY o.next_retry_at,o.id LIMIT $1 FOR UPDATE SKIP LOCKED)
         UPDATE ${table} o SET status='claimed',claim_token=gen_random_uuid(),permitted_at=NULL,
           lease_until=now()+interval '60 seconds',updated_at=now()
-        FROM due WHERE o.id=due.id RETURNING o.*`, request.limit, !!route.relationKey);
+        FROM due WHERE o.id=due.id RETURNING o.*`, request.limit, !!route.relationKey, isNodeSpace(route.space));
     }
     return jobs.map(job => {
       validateEnvelope(job, route);
@@ -136,10 +142,13 @@ export async function claimWriteback(db: Database, input: unknown) {
 async function recordPush(query: Query, job: Row, externalId: string) {
   const project = job.entity_type === 'project';
   const create = job.operation === 'create_subtask';
-  const target = project ? 'rd_projects' : 'rd_ipd_tasks';
+  const node = job.entity_type === 'node';
+  const target = node ? 'rd_workflow_nodes' : project ? 'rd_projects' : 'rd_ipd_tasks';
   const key = project ? 'work_item_id' : 'id';
   const [row] = await query(`SELECT * FROM ${target} WHERE ${key}=$1 FOR UPDATE`, job.local_id);
-  if (!row || (project ? row.source !== 'meegle' || row.data_source !== 'live'
+  if (!row || (node ? row.source !== 'meegle' || row.node_key !== externalId ||
+    row.project_work_item_id !== job.project_id || row.lock_version < job.local_version
+    : project ? row.source !== 'meegle' || row.data_source !== 'live'
     : row.project_id !== job.project_id || (create ? row.source_system !== 'native' || row.external_work_item_id
       : row.source_system !== 'meegle' || row.external_work_item_id !== externalId ||
         row.external_item_type !== (job.entity_type === 'task' ? '04' : '12')))) {

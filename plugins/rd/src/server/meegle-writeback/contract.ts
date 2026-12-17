@@ -1,3 +1,4 @@
+import { isNodeSpace } from './node-space';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { MEEGLE_TASK_PRIORITIES } from '../../shared/ipd-ops/wave2a';
@@ -36,7 +37,9 @@ const routeSchema = z.object({
     .refine(types => new Set(Object.values(types)).size === 3),
 });
 export type WritebackRoute = z.infer<typeof routeSchema>;
-export type Entity = keyof WritebackRoute['types'];
+export type Entity = keyof WritebackRoute['types'] | 'node';
+export const typeKey = (route: WritebackRoute, entity: Entity) =>
+  route.types[entity === 'node' ? 'project' : entity];
 
 export function writebackRoute(): WritebackRoute | undefined {
   const route = routeSchema.safeParse({
@@ -74,9 +77,16 @@ const subtask = z.object({
   priority: z.enum(IPD_TASK_PRIORITIES),
   planned_end: date,
 }).strict().partial();
-const schemas = { project, task, subtask };
+export const nodeFields = z.object({
+  planned_start: date,
+  planned_end: date,
+  status: z.enum(['not_started', 'doing', 'finished']),
+  note: z.string().max(500),
+}).strict().partial();
+const schemas = { project, task, subtask, node: nodeFields };
 export const localFields = {
   project: Object.keys(project.shape),
+  node: Object.keys(nodeFields.shape),
   task: Object.keys(task.shape),
   subtask: Object.keys(subtask.shape),
 };
@@ -84,6 +94,13 @@ export const localFields = {
 // Only project the local snapshots at dispatch. Echoes and audit use the original column values.
 function remoteFields(route: WritebackRoute, entity: Entity, values: Fields) {
   if (entity === 'project') return values;
+  if (entity === 'node') {
+    return {
+      ...('planned_start' in values && { schedule: { start_time: values.planned_start, end_time: values.planned_end } }),
+      ...('status' in values && { status: values.status, is_completed: values.status === 'finished' }),
+      ...('note' in values && { remark: values.note }),
+    };
+  }
   const { priority, date, options } = route[entity];
   const fields: Record<string, unknown> = {};
   if ('title' in values) fields.name = values.title;
@@ -103,7 +120,8 @@ export function dispatchFields(row: Row, route: WritebackRoute) {
   const entity: Entity = row.entity_type;
   const after = remoteFields(route, entity, row.after_json);
   return {
-    type_key: route.types[entity],
+    type_key: typeKey(route, entity),
+    ...(entity === 'node' && { work_item_id: row.project_id, node_id: row.external_id }),
     changed_fields_json: Object.keys(after),
     before_json: remoteFields(route, entity, row.before_json),
     after_json: after,
@@ -123,20 +141,23 @@ export function validateEnvelope(row: Row, route = writebackRoute()): void {
   const create = operation === 'create_subtask';
   const schema = schemas[entity as Entity];
   const allowed = localFields[entity as Entity];
-  if (!route || row.space_key !== route.space || !Object.hasOwn(route.types, entity) ||
-      row.meegle_type_key !== route.types[entity as Entity] ||
+  if (!route || row.space_key !== route.space || !Object.hasOwn(schemas, entity) ||
+      row.meegle_type_key !== typeKey(route, entity) ||
+      (entity === 'node' && (!isNodeSpace(route.space) || row.parent_external_id !== row.project_id ||
+        !/^[1-9]\d*$/.test(row.local_id) || !Number.isSafeInteger(row.local_version) ||
+        row.local_version < 2 || Object.keys(row.before_json ?? {}).length !== keys?.length)) ||
       !identifier.safeParse(row.local_id).success || !identifier.safeParse(row.project_id).success ||
       /^NAT-/i.test(row.project_id) ||
       (entity === 'project' && (row.local_id !== row.project_id || row.external_id !== row.project_id)) ||
       (create ? entity !== 'subtask' || !route.relationKey || row.external_id !== null ||
         !identifier.safeParse(row.parent_external_id).success || !after?.title
-        : operation !== 'update' || !identifier.safeParse(row.external_id).success) ||
+        : operation !== (entity === 'node' ? 'update_node' : 'update') || !identifier.safeParse(row.external_id).success) ||
       !Array.isArray(keys) || !keys.length || new Set(keys).size !== keys.length ||
       !schema.safeParse(after).success || keys.length !== Object.keys(after).length ||
-      (entity === 'task' && (keys.includes('planned_start') !== keys.includes('planned_end') ||
+      ((entity === 'task' || entity === 'node') && (keys.includes('planned_start') !== keys.includes('planned_end') ||
         (after.planned_start && after.planned_end && after.planned_start > after.planned_end))) ||
       keys.some(k => !allowed.includes(k) || !Object.hasOwn(after, k)) ||
-      !z.record(z.string().max(240).nullable()).safeParse(row.before_json).success ||
+      !z.record(z.string().max(entity === 'node' ? 500 : 240).nullable()).safeParse(row.before_json).success ||
       Object.keys(row.before_json).some(k => !keys.includes(k)) ||
       scanZeroPiiStrict([after, row.before_json]).length ||
       row.echo_fingerprint !== fingerprint(after)) {

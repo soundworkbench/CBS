@@ -44,7 +44,7 @@ afterEach(() => {
 });
 
 describe('ProjectDetailPage standalone route, review checklist, readonly guard, node drawer & motion CSS', () => {
-  function renderProject(options: Parameters<typeof makeMockApiClient>[1] = {}, project = nativeProject, initialAi = false) {
+  function renderProject(options: Parameters<typeof makeMockApiClient>[1] = {}, project = nativeProject, initialAi = false, canWrite = true) {
     const api = makeMockApiClient(vi.fn(), options);
     injectAllWorkbenchApiClients(api as any);
     setIpdApiClient(api as any);
@@ -52,7 +52,7 @@ describe('ProjectDetailPage standalone route, review checklist, readonly guard, 
     const page = (id: string) => (
       <div className="sw-workbench-root sw-rd-root cry-rd-root">
         <ProjectDetailPage projectId={id} initialAi={initialAi} snapshot={snapshot} apiClient={api as any}
-          currentUser={{ id: '101', isAdmin: true }} canWrite onBack={vi.fn()}
+          currentUser={{ id: '101', isAdmin: canWrite }} canWrite={canWrite} onBack={vi.fn()}
           onSwitchProject={vi.fn()} onNavigateToPlm={vi.fn()} />
       </div>
     );
@@ -146,6 +146,33 @@ describe('ProjectDetailPage standalone route, review checklist, readonly guard, 
     expect(api.request.mock.calls.filter(([c]) => c.url.includes('commentsCreate'))).toHaveLength(1);
     expect(api.request.mock.calls.filter(([c]) => c.url.includes('commentsList')).map(([c]) => c.params?.entityId))
       .toEqual([nativeProject, meegleProject].map(p => reviewNodeCommentId(p.id, 'n_dev_doing')));
+  });
+
+  it('edits only changed synced node fields and reloads the queue state', async () => {
+    const { api, click } = renderProject({}, meegleProject);
+    click('[data-task-node="n_dev_doing"]');
+    const end = await screen.findByLabelText('计划结束');
+    expect(screen.queryByText(/当前项目只读/)).toBeNull();
+    expect(screen.getByDisplayValue('已有进展')).toBeTruthy();
+    fireEvent.change(end, { target: { value: '2031-03-01' } });
+    expect((screen.getByText('保存节点') as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(end, { target: { value: '2031-05-01' } });
+    fireEvent.change(screen.getByLabelText('节点状态'), { target: { value: 'done' } });
+    fireEvent.change(screen.getByLabelText('进展备注'), { target: { value: '验证完成' } });
+    fireEvent.click(screen.getByText('保存节点'));
+    await screen.findByText(/等待回写/);
+    expect(api.request.mock.calls.filter(([c]) => c.url.includes('ipdNodeUpdate')).map(([c]) => c.data))
+      .toEqual([{ projectId: meegleProject.id, nodeKey: 'n_dev_doing', expectedLockVersion: 4,
+        status: 'done', note: '验证完成', plannedEnd: '2031-05-01' }]);
+  });
+
+  it('keeps the synced node and discussion read-only for viewers', async () => {
+    const { click } = renderProject({}, meegleProject, false, false);
+    click('[data-task-node="n_dev_doing"]');
+    await screen.findByText(/已有进展/);
+    expect(screen.getByText(/当前项目只读/)).toBeTruthy();
+    expect(screen.queryByLabelText('计划开始')).toBeNull();
+    expect(screen.queryByText('保存节点')).toBeNull();
   });
 
   it('distinguishes self-scoped hours, project totals and failed statistics', async () => {
