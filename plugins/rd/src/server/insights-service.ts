@@ -13,7 +13,7 @@ import type {
   InsightStatus,
   InsightUpdateInput,
 } from '../shared/types';
-import { computeCertExpiryState } from './plm/compliance-service';
+import { computeCertExpiryState, reportExpiry } from './plm/compliance-service';
 import { PlmServiceError } from './plm/common';
 
 export interface InsightActor {
@@ -277,15 +277,16 @@ async function computeLiveAlerts(db: Database): Promise<InsightLiveAlert[]> {
   const nowMs = Date.now();
   for (const raw of certRowsResult) {
     const c = toPlain(raw);
-    const exp = computeCertExpiryState(c.expires_at, nowMs);
+    const exp = c.source_system ? reportExpiry(c.expires_at, nowMs) : computeCertExpiryState(c.expires_at, nowMs);
+    const ref = c.cert_no ?? c.external_cert_no ?? c.report_name ?? '';
     if (exp.status === 'expired' || exp.status === 'expiring_soon') {
       alerts.push({
-        id: `live-cert-${c.cert_no}`,
+        id: `live-cert-${c.cert_no ?? 'sync-' + c.id}`,
         kind: 'cert_expiry',
         severity: exp.status === 'expired' ? 'P0' : 'P1',
-        title: `认证${exp.status === 'expired' ? '已过期' : '90天临期'}：${String(c.cert_no ?? '')}（${String(c.cert_type ?? '')}）`,
+        title: `认证${exp.status === 'expired' ? '已过期' : '90天临期'}：${String(ref)}（${String(c.cert_type ?? '')}）`,
         detail: `${String(c.product_name ?? c.material ?? '')} · ${exp.status === 'expired' ? `已过期 ${Math.abs(exp.daysRemaining ?? 0)} 天` : `剩余 ${exp.daysRemaining ?? 0} 天`}`,
-        refCode: String(c.cert_no ?? ''),
+        refCode: String(ref),
       });
     }
   }
