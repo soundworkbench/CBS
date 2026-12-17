@@ -442,6 +442,30 @@ describe('Meegle Editable Projects & Tasks + Field-Level Sync Protection', () =>
     }
   }, 20_000);
 
+  it('restricts synced node writes to the active DB-backed writer and returns the saved detail', async () => {
+    const { db, app, rolesUsers, invokeAction } = createHarness();
+    await new PluginRdWorkbenchServer(app).load();
+    await db.getCollection('rd_projects').model.create({
+      work_item_id: 'P-173', name: 'Sample', source: 'meegle', data_source: 'live', status: 'open',
+    });
+    await db.getCollection('rd_workflow_nodes').model.create({
+      project_work_item_id: 'P-173', node_key: 'A', source: 'meegle', lock_version: 1,
+      status: 'doing', node_type: 'activity', raw_json: { es: '2031-02-01', ef: '2031-02-14' },
+    });
+    const user = { id: 71, roles: ['rd_member', 'rd_viewer'] };
+    rolesUsers.push({ userId: 71, roleName: 'rd_viewer' }, { userId: 71, roleName: 'rd_member' });
+    const body = { projectId: 'P-173', nodeKey: 'A', expectedLockVersion: 1, note: 'Sample progress' };
+    const write = (currentRole: string, identity = user) => invokeAction('ipdNodeUpdate', {
+      method: 'POST', user: identity, currentRole, body,
+    });
+    expect((await write('rd_viewer')).status).toBe(403);
+    expect((await write('admin', { id: 72, roles: ['admin'] })).status).toBe(403);
+    expect((await write('rd_member')).status).toBe(200);
+    const detail = await invokeAction('ipdProjectDetail', { user, query: { projectId: body.projectId } });
+    expect(detail.body.nodes[0]).toMatchObject({ syncedEditable: true, lockVersion: 2,
+      plannedStart: '2031-02-01', plannedEnd: '2031-02-14', note: 'Sample progress', syncState: 'local' });
+  });
+
   it('allows authorized edits on synced projects, enforces RBAC/financial isolation/CAS, invalidates caches, and preserves local edits across repeated full & workflow_patch syncs', async () => {
     const { db, app, rolesUsers, invokeAction } = createHarness();
     const plugin = new PluginRdWorkbenchServer(app);

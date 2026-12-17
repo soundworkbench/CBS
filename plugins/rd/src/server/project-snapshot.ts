@@ -321,7 +321,7 @@ export async function buildSnapshotFromDb(
     projModel.findAll({ order: [['id', 'ASC']], raw: true }),
     view === 'projects'
       ? []
-      : db.getCollection('rd_workflow_nodes')!.model.findAll({ order: [['id', 'ASC']], raw: true }),
+      : db.getCollection('rd_workflow_nodes')!.model.findAll({ order: [['sync_order', 'ASC'], ['id', 'ASC']], raw: true }),
   ]);
 
   const nodesByProj = new Map<string, WorkflowNode[]>();

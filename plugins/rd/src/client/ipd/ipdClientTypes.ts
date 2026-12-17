@@ -173,7 +173,9 @@ export interface UpdateIpdProjectResult {
   changedFields: string[];
 }
 
-export interface IpdWorkflowNodeRecord {
+export interface IpdWorkflowNodeRecord extends Pick<
+  import('../../shared/ipd/types').IpdWorkflowNodeRecord, 'note' | 'syncState' | 'syncedEditable'
+> {
   id?: number | string;
   projectWorkItemId: string;
   nodeKey: string;

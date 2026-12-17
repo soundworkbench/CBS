@@ -1,5 +1,6 @@
 import { configuredItem, isWorkItem, itemColumns, itemKinds, workItems, type WorkItem } from './work-items';
 import { weeklyFields, weeklyTextLimit } from '../../shared/weekly';
+import { isNodeSpace } from './node-space';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { MEEGLE_TASK_PRIORITIES } from '../../shared/ipd-ops/wave2a';
@@ -49,7 +50,9 @@ const routeSchema = z.object({
     .refine(types => new Set(Object.values(types)).size === Object.keys(types).length),
 });
 export type WritebackRoute = z.infer<typeof routeSchema>;
-export type Entity = keyof WritebackRoute['types'];
+export type Entity = keyof WritebackRoute['types'] | 'node';
+export const typeKey = (route: WritebackRoute, entity: Entity) =>
+  route.types[entity === 'node' ? 'project' : entity];
 
 export function writebackRoute(): WritebackRoute | undefined {
   const route = routeSchema.safeParse({
@@ -106,10 +109,17 @@ const subtask = z.object({
   priority: z.enum(IPD_TASK_PRIORITIES),
   planned_end: date,
 }).strict().partial();
-const schemas = { project, task, subtask };
+export const nodeFields = z.object({
+  planned_start: date,
+  planned_end: date,
+  status: z.enum(['not_started', 'doing', 'finished']),
+  note: z.string().max(500),
+}).strict().partial();
+const schemas = { project, task, subtask, node: nodeFields };
 export const localFields = {
   ...itemColumns,
   project: Object.keys(project.shape),
+  node: Object.keys(nodeFields.shape),
   task: Object.keys(task.shape),
   subtask: Object.keys(subtask.shape),
 };
@@ -126,6 +136,13 @@ function remoteFields(route: WritebackRoute, entity: Entity, values: Fields) {
   }
   if (isWorkItem(entity)) {
     return Object.fromEntries(Object.entries(values).map(([column, value]) => [route.items[entity].fields[column], value]));
+  }
+  if (entity === 'node') {
+    return {
+      ...('planned_start' in values && { schedule: { start_time: values.planned_start, end_time: values.planned_end } }),
+      ...('status' in values && { status: values.status, is_completed: values.status === 'finished' }),
+      ...('note' in values && { remark: values.note }),
+    };
   }
   const { priority, date, options } = route[entity];
   const fields: Record<string, unknown> = {};
@@ -146,7 +163,8 @@ export function dispatchFields(row: Row, route: WritebackRoute) {
   const entity: Entity = row.entity_type;
   const after = remoteFields(route, entity, row.after_json);
   return {
-    type_key: route.types[entity],
+    type_key: typeKey(route, entity),
+    ...(entity === 'node' && { work_item_id: row.project_id, node_id: row.external_id }),
     changed_fields_json: Object.keys(after),
     before_json: remoteFields(route, entity, row.before_json),
     after_json: after,
@@ -171,19 +189,22 @@ export function validateEnvelope(row: Row, route = writebackRoute()): void {
       !row.parent_external_id && item.schema.safeParse(after).success;
   const schema = item ? item.schema.partial() : schemas[entity as keyof typeof schemas];
   const beforeSchema = entity === 'project' ? beforeProject
-    : item ? schema : z.record(z.string().max(240).nullable());
+    : item ? schema : z.record(z.string().max(entity === 'node' ? 500 : 240).nullable());
   const allowed = localFields[entity as Entity];
-  if (!route || row.space_key !== route.space || !Object.hasOwn(route.types, entity) || !route.types[entity as Entity] ||
-      row.meegle_type_key !== route.types[entity as Entity] ||
+  if (!route || row.space_key !== route.space || (!item && !Object.hasOwn(schemas, entity)) ||
+      !typeKey(route, entity) || row.meegle_type_key !== typeKey(route, entity) ||
+      (entity === 'node' && (!isNodeSpace(route.space) || row.parent_external_id !== row.project_id ||
+        !/^[1-9]\d*$/.test(row.local_id) || !Number.isSafeInteger(row.local_version) ||
+        row.local_version < 2 || Object.keys(row.before_json ?? {}).length !== keys?.length)) ||
       !identifier.safeParse(row.local_id).success || !identifier.safeParse(row.project_id).success ||
       /^NAT-/i.test(row.project_id) ||
       (entity === 'project' && (row.local_id !== row.project_id || row.external_id !== row.project_id)) ||
       (item && (row.parent_external_id != null || (after?.project_id !== undefined && after.project_id !== row.project_id))) ||
       (create ? !validCreate || row.external_id !== null
-        : operation !== 'update' || !identifier.safeParse(row.external_id).success) ||
+        : operation !== (entity === 'node' ? 'update_node' : 'update') || !identifier.safeParse(row.external_id).success) ||
       !Array.isArray(keys) || !keys.length || new Set(keys).size !== keys.length ||
       !schema.safeParse(after).success || keys.length !== Object.keys(after).length ||
-      (entity === 'task' && (keys.includes('planned_start') !== keys.includes('planned_end') ||
+      ((entity === 'task' || entity === 'node') && (keys.includes('planned_start') !== keys.includes('planned_end') ||
         (after.planned_start && after.planned_end && after.planned_start > after.planned_end))) ||
       keys.some(k => !allowed.includes(k) || !Object.hasOwn(after, k)) ||
       (item && keys.some(k => !Object.hasOwn(route.items[entity].fields, k) ||

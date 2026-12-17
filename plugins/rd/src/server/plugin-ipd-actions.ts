@@ -1,4 +1,5 @@
 import { weeklyBoardSnapshots, weeklyHistory } from './weekly';
+import { identifier } from './meegle-writeback/contract';
 import { projectSchedules } from './project-release';
 import { randomUUID } from 'node:crypto';
 import type { Database } from '@nocobase/database';
@@ -408,9 +409,25 @@ async function loadIpdProjectDetail(db: Database, projectId: string) {
     auditsByNode.set(mapped.nodeKey, list);
   }
 
+  const latest = new Map<string, string>();
+  if (project.source === 'meegle' && isPostgresDb(db) &&
+      nodeRows.some(row => (toPlainRow(row).local_edited_fields as unknown[])?.length)) {
+    const [states] = await db.sequelize.query(`
+      SELECT DISTINCT ON (local_id) local_id,status FROM rd_meegle_writeback_outbox
+      WHERE entity_type='node' AND project_id=$1 ORDER BY local_id,id DESC`, { bind: [cleanId] });
+    for (const state of states) latest.set(state.local_id, state.status);
+  }
   const nodes = nodeRows.map((r) => {
     const plain = toPlainRow(r);
     const base = mapWorkflowNodeRow(plain);
+    if (base.source === 'meegle') {
+      base.syncedEditable = projectRow.source === 'meegle' && projectRow.data_source === 'live' &&
+        project.status !== 'archived' && !/^NAT-/i.test(cleanId) && !base.isTailoredOut &&
+        identifier.safeParse(base.nodeKey).success && identifier.safeParse(cleanId).success;
+      const status = latest.get(String(base.id));
+      if (status === 'dead_letter' || status === 'failed') base.syncState = 'failed';
+      if (status === 'pending' || status === 'claimed') base.syncState = 'queued';
+    }
     const rawMeta = parseJsonObject<Record<string, unknown>>(plain.raw_json);
     return {
       ...base,
@@ -583,7 +600,9 @@ export function createIpdEngineActions(
       try {
         const body = getRequestBody(ctx);
         const actor = await resolveIpdActorFromContext(ctx, db);
-        sendJson(ctx, await updateWorkflowNode(db, body as any, actor));
+        sendJson(ctx, await updateWorkflowNode(db, body as any, actor,
+          ctx.request.method === 'POST' && typeof ctx.state.nodeEditRole === 'string'
+            ? ctx.state.nodeEditRole : undefined));
       } catch (err) {
         handleActionError(ctx, err);
       }

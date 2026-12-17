@@ -6,7 +6,8 @@ import { z } from 'zod';
 import { scanZeroPiiStrict } from '../pii-guard';
 import { ITEM_CONTRACT_VERSION, fingerprint, identifier, MEEGLE_WRITEBACK_CONTRACT_VERSION, dispatchFields, localFields, validateEnvelope, type Row } from './contract';
 import { weeklyColumns } from '../weekly';
-import { enabledRoute, weeklyWritebackEnabled } from './enqueue';
+import { enabledRoute, nodeWritebackProjects, weeklyWritebackEnabled } from './enqueue';
+import { isNodeSpace } from './node-space';
 
 const table = 'rd_meegle_writeback_outbox';
 const config = 'rd_meegle_writeback_config';
@@ -15,7 +16,7 @@ const receipt = z.object({
   claimToken: z.string().uuid(),
 }).strict();
 const contractVersion = z.enum([MEEGLE_WRITEBACK_CONTRACT_VERSION, ITEM_CONTRACT_VERSION]).optional();
-const capabilities = { contractVersion, supportsWeekly: z.boolean().optional() };
+const capabilities = { contractVersion, supportsWeekly: z.boolean().optional(), supportsNode: z.boolean().optional() };
 const claim = z.union([
   receipt.extend(capabilities),
   z.object({ ...capabilities, limit: z.number().int().min(1).max(50).default(10) }).strict(),
@@ -121,7 +122,7 @@ async function releaseFailedFields(query: Query, job: Row) {
 async function fail(query: Query, row: Row, error: string, duration: number) {
   const count = row.retry_count + 1;
   const terminal = count >= 5 || error === 'UNKNOWN_RESULT' ||
-    (row.operation !== 'update' && ['TIMEOUT', 'LEASE_EXPIRED'].includes(error));
+    (['create', 'create_subtask'].includes(row.operation) && ['TIMEOUT', 'LEASE_EXPIRED'].includes(error));
   const status = terminal ? 'dead_letter' : 'failed';
   await query(`UPDATE ${table} SET retry_count=$2,status=$3,last_error=$4,
     next_retry_at=now()+($5::integer * interval '1 second'),updated_at=now()
@@ -146,7 +147,11 @@ function bindingCheck(route: WritebackRoute, extended: boolean) {
   const live = `EXISTS (SELECT 1 FROM rd_projects p WHERE p.work_item_id=o.project_id
   AND p.source='meegle' AND p.data_source='live')`;
   if (extended) return items.length ? `${live} AND (${items.join(' OR ')})` : 'FALSE';
-  return `${live} AND (o.entity_type='project' OR (o.entity_type IN ('task','subtask') AND EXISTS (SELECT 1 FROM rd_ipd_tasks t
+  return `${live} AND (o.entity_type='project' OR
+    (o.entity_type='node' AND EXISTS (SELECT 1 FROM rd_workflow_nodes n
+      WHERE n.id::text=o.local_id AND n.project_work_item_id=o.project_id AND n.source='meegle'
+        AND n.node_key=o.external_id AND n.lock_version>=o.local_version))
+    OR (o.entity_type IN ('task','subtask') AND EXISTS (SELECT 1 FROM rd_ipd_tasks t
     WHERE t.id::text=o.local_id AND t.project_id=o.project_id AND (
       (o.operation='update' AND t.source_system='meegle' AND t.external_work_item_id=o.external_id
         AND t.external_item_type=CASE WHEN o.entity_type='task' THEN '04' ELSE '12' END)
@@ -163,12 +168,16 @@ export async function claimWriteback(db: Database, input: unknown) {
   const extended = request.contractVersion === ITEM_CONTRACT_VERSION;
   // Apply the same capability check before reserving, permitting or expiring a lease.
   const columns = `ARRAY['${weeklyColumns.join("','")}']`;
-  const eligible = request.supportsWeekly && weeklyWritebackEnabled() ? 'TRUE' :
+  const weeklyEligible = request.supportsWeekly && weeklyWritebackEnabled() ? 'TRUE' :
     `(o.entity_type <> 'project' OR NOT (
       jsonb_exists_any(o.changed_fields_json, ${columns}) OR
       jsonb_exists_any(o.before_json, ${columns}) OR jsonb_exists_any(o.after_json, ${columns})))`;
+  const projects = !extended && request.supportsNode && isNodeSpace(route.space) ? nodeWritebackProjects() : [];
+  const scope = projects === null ? null : JSON.stringify(projects);
+  const eligible = `${weeklyEligible} AND (o.entity_type <> 'node' OR
+    (o.operation='update_node' AND ($1::jsonb IS NULL OR jsonb_exists($1::jsonb, o.project_id))))`;
   const bound = `${eligible} AND ${bindingCheck(route, extended)}`;
-  const batch = `entity_type ${extended ? 'NOT IN' : 'IN'} ('project','task','subtask')`;
+  const batch = `entity_type ${extended ? 'NOT IN' : 'IN'} ('project','task','subtask','node')`;
   return db.sequelize.transaction(async tx => {
     const query = queryFor(db, tx);
     if (!(await query(`SELECT id FROM ${config} WHERE id=1 AND enabled FOR SHARE`)).length) return [];
@@ -176,21 +185,21 @@ export async function claimWriteback(db: Database, input: unknown) {
     if ('claimToken' in request) {
       // A lease reserves work, not dispatch authority. Require a fresh preflight per HTTP attempt.
       jobs = await query(`UPDATE ${table} o SET permitted_at=clock_timestamp()
-        WHERE id=$1 AND claim_token=$2 AND status='claimed' AND permitted_at IS NULL
-          AND lease_until>clock_timestamp()+interval '500 milliseconds' AND ${bound} RETURNING o.*`, request.id, request.claimToken);
+        WHERE id=$2 AND claim_token=$3 AND status='claimed' AND permitted_at IS NULL
+          AND lease_until>clock_timestamp()+interval '500 milliseconds' AND ${bound} RETURNING o.*`, scope, request.id, request.claimToken);
     } else {
       const expired = await query(`SELECT * FROM ${table} o WHERE ${batch} AND ${eligible} AND status='claimed' AND lease_until<=now()
-        ORDER BY id LIMIT 50 FOR UPDATE SKIP LOCKED`);
+        ORDER BY id LIMIT 50 FOR UPDATE SKIP LOCKED`, scope);
       for (const job of expired) await fail(query, job, 'LEASE_EXPIRED', 0);
       jobs = await query(`WITH due AS (
         SELECT o.id FROM ${table} o WHERE o.status IN ('pending','failed') AND o.next_retry_at<=now()
           AND NOT EXISTS (SELECT 1 FROM ${table} prior WHERE prior.entity_type=o.entity_type
             AND prior.local_id=o.local_id AND prior.id<o.id AND prior.status IN ('pending','failed','claimed'))
-          AND ($2::boolean OR o.operation<>'create_subtask') AND ${bound}
-        ORDER BY o.next_retry_at,o.id LIMIT $1 FOR UPDATE SKIP LOCKED)
+          AND ($3::boolean OR o.operation<>'create_subtask') AND ${bound}
+        ORDER BY o.next_retry_at,o.id LIMIT $2 FOR UPDATE SKIP LOCKED)
         UPDATE ${table} o SET status='claimed',claim_token=gen_random_uuid(),permitted_at=NULL,
           lease_until=now()+interval '60 seconds',updated_at=now()
-        FROM due WHERE o.id=due.id RETURNING o.*`, request.limit, !!route.relationKey);
+        FROM due WHERE o.id=due.id RETURNING o.*`, scope, request.limit, !!route.relationKey);
     }
     const result = [];
     for (const job of jobs) {
@@ -218,12 +227,15 @@ export async function claimWriteback(db: Database, input: unknown) {
 
 async function recordPush(query: Query, job: Row, externalId: string) {
   const project = job.entity_type === 'project';
-  const create = job.operation !== 'update';
+  const create = job.operation === 'create' || job.operation === 'create_subtask';
   const item = isWorkItem(job.entity_type) ? workItems[job.entity_type] : undefined;
-  const target = project ? 'rd_projects' : item?.table ?? 'rd_ipd_tasks';
+  const node = job.entity_type === 'node';
+  const target = node ? 'rd_workflow_nodes' : project ? 'rd_projects' : item?.table ?? 'rd_ipd_tasks';
   const key = project ? 'work_item_id' : 'id';
   const [row] = await query(`SELECT * FROM ${target} WHERE ${key}=$1 FOR UPDATE`, job.local_id);
-  if (!row || (project ? row.source !== 'meegle' || row.data_source !== 'live'
+  if (!row || (node ? row.source !== 'meegle' || row.node_key !== externalId ||
+    row.project_work_item_id !== job.project_id || row.lock_version < job.local_version
+    : project ? row.source !== 'meegle' || row.data_source !== 'live'
     : row.project_id !== job.project_id || (item && 'source' in item && row.source_type !== item.source) || (create ? row.source_system !== 'native' || row.external_work_item_id
       : row.source_system !== 'meegle' || row.external_work_item_id !== externalId ||
         row.external_item_type !== (item?.code ?? (job.entity_type === 'task' ? '04' : '12'))))) {
@@ -256,7 +268,7 @@ export async function ackWriteback(db: Database, input: unknown) {
       request.id, request.claimToken);
     if (!job) throw new WritebackConflict();
     if (job.status !== 'claimed' && job.status !== 'cancelled') return { status: job.status };
-    if (request.success && isWorkItem(job.entity_type) && !job.permitted_at) throw new WritebackConflict();
+    if (request.success && (job.entity_type === 'node' || isWorkItem(job.entity_type)) && !job.permitted_at) throw new WritebackConflict();
     validateEnvelope(job);
     if (job.status === 'cancelled' && !request.success) {
       await releaseFailedFields(query, job);
