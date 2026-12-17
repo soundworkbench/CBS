@@ -1,3 +1,4 @@
+import { complaintColumns } from './complaint-schema';
 import { echoFields } from '../meegle-writeback/schema';
 import { defineCollection } from '@nocobase/database';
 export {
@@ -275,6 +276,7 @@ export const rdIpdIssuesCollection = defineCollection({
     { name: 'idx_rd_ipd_iss_ext_type', fields: ['external_item_type'] },
   ],
   fields: [
+    ...complaintColumns,
     {
       type: 'string',
       name: 'issue_code',

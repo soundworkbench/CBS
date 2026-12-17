@@ -390,6 +390,9 @@ export async function syncUnifiedDefect(
           throw new DefectFeishuError('DEFECT_NOT_FOUND', 404, '未找到指定的 IPD 问题或 PLM 缺陷记录');
         }
 
+        if (ipd?.source_type === 'customer_complaint') {
+          throw new DefectFeishuError('COMPLAINT_REQUIRED', 409, '请在客诉 8D 详情中修改');
+        }
         const beforeIpdStatus = ipd ? String(ipd.status) : null;
         const beforePlmStatus = plm ? String(plm.status) : null;
         let auditComment: string | null = null;

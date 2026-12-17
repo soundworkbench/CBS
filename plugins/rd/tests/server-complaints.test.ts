@@ -1,0 +1,142 @@
+import { PGlite } from '@electric-sql/pglite';
+import { expect, it, vi } from 'vitest';
+import { complaintKeys } from '../src/shared/ipd-ops/complaints';
+import { complaintDdl } from '../src/server/ipd-ops/complaint-schema';
+import { Complaints } from '../src/server/ipd-ops/complaints';
+import { complaintActor } from '../src/server/ipd-ops/complaint-actions';
+
+vi.mock('@nocobase/database', () => ({ defineCollection: (c: unknown) => c }));
+
+const admin = { userId: '1', admin: true, writer: true };
+const member = { userId: '2', admin: false, writer: true };
+const roles = { model: { findAll: async ({ where }: any) => ['1', '2', '3'].includes(String(where.userId))
+  ? [{ roleName: String(where.userId) === '1' ? 'admin' : 'rd_member' }] : [] } };
+const fields = {
+  ...Object.fromEntries(complaintKeys.map(k => [k, ''])), title: '样例故障', status: 'open', projectId: 'DEMO',
+  productLine: '软件', customerAlias: '样例甲', severity: 'S1',
+};
+const input = { fields, ownerUserId: '2', collaborators: ['3'], customFields: { platform: '平台甲' } };
+const ref = { tableKey: 'demo', recordId: 'case1' };
+
+it('derives authority from host membership, never from asserted admin roles', async () => {
+  const db = { getCollection: () => roles } as any;
+  const ctx = { state: { currentUser: { id: 2, roles: ['admin'] } }, headers: {} } as any;
+  expect(await complaintActor(ctx, db)).toEqual(member);
+  ctx.state.currentUser.id = 99;
+  await expect(complaintActor(ctx, db)).rejects.toMatchObject({ status: 403 });
+});
+
+it('persists 8D, isolates editors, merges per field, leases changes and scans once per day', async () => {
+  expect(complaintKeys).toHaveLength(22);
+  const pg = new PGlite();
+  try {
+    await pg.exec(`CREATE TABLE rd_ipd_issues(id serial PRIMARY KEY, source_type text, issue_code text,
+      title text, severity text, status text, root_cause text, repro_steps text, product_code text,
+      project_id text, owner_name text, source_system text, lock_version int, synced_at timestamptz)`);
+    for (const ddl of complaintDdl) await pg.query(ddl);
+    function run<T>(actor: typeof admin, fn: (c: Complaints) => Promise<T>, host = true) {
+      return pg.transaction(async tx => {
+        const query = async (sql: string, bind: unknown[] = []) => (await tx.query(sql, bind)).rows;
+        const values = (data: any) => Object.values(data).map(v => typeof v === 'object' ? JSON.stringify(v) : v);
+        const bindKeys = (data: any, offset = 0) => Object.keys(data).map((k, i) => k + '=$' + (i + offset + 1));
+        const model = {
+          findOne: async ({ where }: any) => (await query('SELECT * FROM rd_ipd_issues WHERE ' +
+            bindKeys(where).join(' AND ') + ' FOR UPDATE', values(where)))[0],
+          findAll: async () => query('SELECT * FROM rd_ipd_issues'),
+          create: async (data: any) => (await query('INSERT INTO rd_ipd_issues (' + Object.keys(data).join(',') +
+            ') VALUES (' + Object.keys(data).map((_, i) => '$' + (i + 1)).join(',') + ') RETURNING *', values(data)))[0],
+          update: async (data: any, { where }: any) => [(await query('UPDATE rd_ipd_issues SET ' +
+            bindKeys(data).join(',') + ' WHERE ' + bindKeys(where, Object.keys(data).length).join(' AND ') +
+            ' RETURNING id', [...values(data), ...values(where)])).length],
+        };
+        const db = {
+          getCollection: (name: string) => name === 'rolesUsers' ? roles : name === 'rd_ipd_issues' ? { model } : undefined,
+          sequelize: { query: async (sql: string, { bind }: any) => [await query(sql, bind)] },
+        };
+        return fn(new Complaints(db as any, tx, actor, host));
+      });
+    }
+    await expect(run(member, c => c.save({ ...input, collaborators: ['99'] }))).rejects.toThrow('有效');
+    await expect(run(member, c => c.save({ ...input, customFields: { phone: 'x' } }))).rejects.toThrow('敏感');
+    await expect(run(member, c => c.save({ ...input, operation: 'delete' }))).rejects.toThrow();
+    await expect(run(member, c => c.save(input, true))).rejects.toMatchObject({ status: 403 });
+    const saved = await run(member, c => c.save(input));
+    expect(saved).toMatchObject({ issue: { id: 1, lockVersion: 1 }, fields, canEdit: true });
+    const edit = { ...input, id: 1, lockVersion: 1, fields: { ...fields, rootCause: '本地原因' }, collaborators: [] };
+    await expect(run({ ...member, userId: '3' }, c => c.save(edit))).rejects.toMatchObject({ status: 403 });
+    await expect(run(admin, c => c.dequeue({}))).rejects.toThrow('开关');
+    const config = await run(admin, c => c.policy());
+    expect(config).toEqual({ enabled: false, dryRun: true, hour: 9, writeback: false, version: 0 });
+    const preview = await run(admin, c => c.scan({ dryRun: false }));
+    expect(preview).toMatchObject({ dryRun: true, cards: [{ customer: '样＊＊＊', href: '/rd/issues?tab=complaints&complaintId=1' }] });
+    expect(JSON.stringify(preview)).not.toContain(fields.customerAlias);
+    const settings = { ...config, enabled: true, dryRun: false, writeback: true };
+    await run(admin, c => c.configure(settings));
+    await expect(run(admin, c => c.configure(settings))).rejects.toMatchObject({ status: 409 });
+    await expect(run(admin, c => c.dequeue({}), false)).rejects.toThrow('开关');
+    const first = (await run(admin, c => c.dequeue({}))).items[0];
+    expect(first.operation).toBe('create');
+    expect((await run(admin, c => c.dequeue({}))).items).toEqual([]);
+    await run(member, c => c.save(edit));
+    await expect(run(member, c => c.save(edit))).rejects.toMatchObject({ status: 409 });
+    const receipt = { id: 1, claimId: first.claimId, ...ref, revision: 1 };
+    expect(await run(admin, c => c.confirm(receipt))).toEqual({ ok: true, pending: true });
+    await expect(run(admin, c => c.confirm(receipt))).rejects.toMatchObject({ status: 409 });
+    const remote = { ...input, ...ref, revision: 2, fields: { ...fields, title: '新标题', rootCause: '外部原因' } };
+    await run(admin, c => c.save(remote, true));
+    expect(await run(admin, c => c.save(remote, true))).toEqual({ id: 1, stale: true });
+    const second = (await run(admin, c => c.dequeue({}))).items[0];
+    expect(second).toMatchObject({ operation: 'update', changed: ['collaborators', 'rootCause'],
+      collaborators: [], fields: { title: '新标题', rootCause: '本地原因' } });
+    await run(admin, c => c.confirm({ ...receipt, claimId: second.claimId, revision: 3 }));
+    expect((await run(admin, c => c.dequeue({}))).items).toHaveLength(0);
+    const scan = () => run(admin, c => c.scan({ dryRun: false }, new Date('2026-01-01T02:00:00Z')));
+    expect((await scan()).cards).toHaveLength(1);
+    expect((await scan()).cards).toHaveLength(0);
+    await run(admin, c => c.save({ ...remote, revision: 4, fields: { ...remote.fields, status: 'closed' } }, true));
+    expect((await run(admin, c => c.scan({}))).cards).toHaveLength(0);
+
+    // Bidirectional sync recovery when external advances while a writeback lease is held:
+    // 1. Create a second record linked at external revision 1.
+    const linked = await run(admin, c => c.save({ ...input, tableKey: 'demo', recordId: 'case2', revision: 1 }, true));
+    expect(linked).toEqual({ id: 2, stale: false });
+    const beforeEdit = await run(member, c => c.get({ id: 2 }));
+    await run(member, c => c.save({
+      ...input, id: 2, lockVersion: beforeEdit.issue.lockVersion,
+      fields: { ...fields, rootCause: '本地新根因' },
+    }));
+    const leased1 = (await run(admin, c => c.dequeue({}))).items[0];
+    expect(leased1).toMatchObject({ id: 2, operation: 'update', baseRevision: 1 });
+    // Active lease blocks inbound update with 409.
+    const remoteV2 = {
+      ...input, tableKey: 'demo', recordId: 'case2', revision: 2,
+      fields: { ...fields, title: '外部版本二标题', rootCause: '外部旧根因' },
+    };
+    await expect(run(admin, c => c.save(remoteV2, true))).rejects.toMatchObject({ status: 409 });
+    // Expiring lease without inbound revision advance still reuses the same idempotencyKey on retry.
+    await pg.query("UPDATE rd_complaint_claims SET expires_at = now() - interval '1 second' WHERE issue_id = 2");
+    const retried = (await run(admin, c => c.dequeue({}))).items[0];
+    expect(retried.idempotencyKey).toBe(leased1.idempotencyKey);
+    expect(retried.baseRevision).toBe(1);
+    // Once lease expires, inbound revision 2 succeeds, clears the expired lease, and preserves local edits.
+    await pg.query("UPDATE rd_complaint_claims SET expires_at = now() - interval '1 second' WHERE issue_id = 2");
+    expect(await run(admin, c => c.save(remoteV2, true))).toEqual({ id: 2, stale: false });
+    expect((await pg.query('SELECT * FROM rd_complaint_claims WHERE issue_id = 2')).rows).toHaveLength(0);
+    // Next dequeue rebuilds a fresh snapshot at baseRevision 2 with merged remote + local fields.
+    const leased2 = (await run(admin, c => c.dequeue({}))).items[0];
+    expect(leased2).toMatchObject({
+      id: 2, operation: 'update', baseRevision: 2, changed: ['rootCause'],
+      fields: { title: '外部版本二标题', rootCause: '本地新根因' },
+    });
+    expect(leased2.idempotencyKey).not.toBe(leased1.idempotencyKey);
+    expect(await run(admin, c => c.confirm({
+      id: 2, claimId: leased2.claimId, tableKey: 'demo', recordId: 'case2', revision: 3,
+    }))).toEqual({ ok: true, pending: false });
+    expect((await run(admin, c => c.dequeue({}))).items).toHaveLength(0);
+
+    await expect(pg.exec('DELETE FROM rd_complaint_audit')).rejects.toThrow('immutable');
+    expect((await pg.query('SELECT * FROM rd_complaint_audit')).rows.length).toBeGreaterThan(8);
+  } finally {
+    await pg.close();
+  }
+});

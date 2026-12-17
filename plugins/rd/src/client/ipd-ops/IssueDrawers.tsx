@@ -29,6 +29,7 @@ import {
 } from './sharedStyles';
 
 export interface IssueProjectOption {
+  productLine?: string;
   projectId: string;
   projectName?: string;
 }
