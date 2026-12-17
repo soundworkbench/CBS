@@ -1,4 +1,5 @@
 import type { Database } from '@nocobase/database';
+import { projectCollection, projectScope } from '../project-scope';
 import {
   scopeCoversCategory,
   type WorkboxApprovalCategory,
@@ -267,6 +268,8 @@ export async function safeReadTable(
   const seq = db?.sequelize as any;
   if (seq && typeof seq.query === 'function') {
     for (const name of candidateNames) {
+      // A missing model must never fall back to unrestricted project SQL.
+      if (projectScope(db) && projectCollection(name)) continue;
       if (!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(name)) continue;
       try {
         if (isPostgresDb(db)) {

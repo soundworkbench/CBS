@@ -1,3 +1,4 @@
+import { projectScope } from '../project-scope';
 import type { Database } from '@nocobase/database';
 import { z } from 'zod';
 import {
@@ -216,7 +217,7 @@ const DataGapUpsertSchema = z.object({
 async function probeTableRowCount(db: Database, tableName: string | null): Promise<number | null> {
   if (!tableName || !SAFE_TABLE_IDENT_RE.test(tableName)) return null;
 
-  if (isPostgresDb(db) && db.sequelize && typeof db.sequelize.query === 'function') {
+  if (!projectScope(db) && isPostgresDb(db) && db.sequelize && typeof db.sequelize.query === 'function') {
     try {
       const reg = await db.sequelize.query('SELECT to_regclass($1) AS rel', { bind: [tableName] });
       const regRows = extractSqlRows(reg);
@@ -251,7 +252,7 @@ async function probeTableRowCountsBatch(
   );
   if (validTables.length === 0) return counts;
 
-  if (isPostgresDb(db) && db.sequelize && typeof db.sequelize.query === 'function') {
+  if (!projectScope(db) && isPostgresDb(db) && db.sequelize && typeof db.sequelize.query === 'function') {
     try {
       // Single round-trip to check existence of all candidate probe tables at once
       const reg = await db.sequelize.query(

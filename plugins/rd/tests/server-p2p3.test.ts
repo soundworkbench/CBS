@@ -289,6 +289,9 @@ describe('PLM P2 + P3 Backend, Collections, Governance, Electronic Vault & CAD B
     plugin = new PluginRdWorkbenchServer(app as any);
     await plugin.load();
     await plugin.afterEnable();
+    await db.getCollection('rd_projects').model.update(
+      { project_members: ['研发测试员'] }, { where: { work_item_id: 'EXAMPLE-1' } },
+    );
   });
 
   afterEach(() => {

@@ -182,6 +182,7 @@ export interface IpdProjectRecord {
   source: IpdProjectSource;
   grade: IpdProjectGrade;
   planningProductCode: string | null;
+  projectMembers?: string[];
   lpdtRoleCode: string | null;
   stage: string;
   status: 'open' | 'done' | 'archived';
@@ -445,6 +446,10 @@ const OptionalProjectTextSchema = (maxLen: number) =>
 export const IpdProjectStatusSchema = z.enum(['open', 'done', 'archived']);
 export type IpdProjectStatus = z.infer<typeof IpdProjectStatusSchema>;
 
+export const ProjectMembersSchema = z.array(
+  z.string().trim().min(1).max(80).regex(/^[\p{L}\p{M} .·'’-]+$/u, '请使用成员显示名'),
+).max(200).transform(names => [...new Set(names)]);
+
 export const UpdateIpdProjectInputSchema = z
   .object({
     projectId: z.string().trim().min(1).max(120),
@@ -456,6 +461,7 @@ export const UpdateIpdProjectInputSchema = z
     plannedReleaseDate: OptionalProjectDateSchema,
     pvtDate: OptionalProjectDateSchema,
     lpdtRoleCode: OptionalProjectTextSchema(80),
+    projectMembers: ProjectMembersSchema.optional(),
     isKeyProject: z.boolean().optional(),
     grade: IpdProjectGradeSchema.optional(),
     planningProductCode: OptionalProjectTextSchema(120),

@@ -97,6 +97,7 @@ function applyProjectLocalEditMerge<T extends Record<string, any>>(
     const nextRawJson: Record<string, any> = { ...merged.raw_json };
     if (nextRawJson.project && typeof nextRawJson.project === 'object') {
       const nextProj = { ...nextRawJson.project };
+      if (edited.has('project_members')) nextProj.projectMembers = merged.project_members;
       if (edited.has('name')) nextProj.n = merged.name;
       if (edited.has('stage')) nextProj.st = merged.stage;
       if (edited.has('status')) {
@@ -235,6 +236,7 @@ export async function syncMeegleToDb(
       const projectRow = {
         work_item_id: payload.workItemId,
         ...mapped.columns,
+        ...(nextProject.projectMembers && { project_members: nextProject.projectMembers }),
         name: nextProject.n,
         line_name: nextProject.ln,
         template_name: nextProject.tpl,
@@ -376,6 +378,7 @@ export async function syncMeegleToDb(
 
       const row = {
         work_item_id: item.id,
+        project_members: p?.projectMembers ?? [],
         name: p?.n ?? rm?.n ?? item.id,
         ...mapped.columns,
         line_name: p?.ln ?? rm?.ln ?? '',
@@ -621,7 +624,9 @@ export async function completeRefreshJob(
         fetchedAt: input.fetchedAt ?? completedAt.toISOString(),
         workItemId: String(existing.work_item_id),
         workflow: input.workflow,
-        ...(input.projectPatch ? { projectPatch: input.projectPatch } : {}),
+        // The sync schema transforms owner/member fields. Pass the validated wire
+        // input so the second parse sees the same strict schema.
+        ...(input.projectPatch ? { projectPatch: (body as Record<string, unknown>).projectPatch } : {}),
         ...(input.roadmapPatch ? { roadmapPatch: input.roadmapPatch } : {}),
       },
       nowMs, policy,

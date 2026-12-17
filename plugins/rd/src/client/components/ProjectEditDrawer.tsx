@@ -47,6 +47,8 @@ export function ProjectEditDrawer({
   const manualRelease = isNative || project.releaseSource === 'manual';
   const initialRel = manualRelease ? project.rel ?? '' : '';
   const initialPvt = project.pvt ?? roadmapItem?.pvt ?? ipdDetail?.project.pvtDate ?? '';
+  const initialMembers = (project.projectMembers ?? ipdDetail?.project.projectMembers ?? []).join('、');
+  const [members, setMembers] = useState(initialMembers);
   const initialLpdt = project.lpdtRoleCode ?? ipdDetail?.project.lpdtRoleCode ?? '';
   const initialProdCode =
     project.planningProductCode ?? ipdDetail?.project.planningProductCode ?? '';
@@ -75,6 +77,7 @@ export function ProjectEditDrawer({
     setStatus(initialStatus);
     setPlannedReleaseDate(initialRel);
     setPvtDate(initialPvt);
+    setMembers(initialMembers);
     setLpdtRoleCode(initialLpdt);
     setPlanningProductCode(initialProdCode);
     setGrade(initialGrade);
@@ -89,6 +92,7 @@ export function ProjectEditDrawer({
     initialStatus,
     initialRel,
     initialPvt,
+    initialMembers,
     initialLpdt,
     initialProdCode,
     initialGrade,
@@ -115,6 +119,8 @@ export function ProjectEditDrawer({
     if (status !== initialStatus) payload.status = status;
     if (nextRel !== (initialRel || null)) payload.plannedReleaseDate = nextRel;
     if (nextPvt !== (initialPvt || null)) payload.pvtDate = nextPvt;
+    const names = [...new Set(members.split(/[、，,;；]/).map(name => name.trim()).filter(Boolean))];
+    if (names.join('、') !== initialMembers) payload.projectMembers = names;
     if (nextLpdt !== (initialLpdt || null)) payload.lpdtRoleCode = nextLpdt;
     if (nextProdCode !== (initialProdCode || null)) payload.planningProductCode = nextProdCode;
     if (grade !== initialGrade) payload.grade = grade;
@@ -288,6 +294,13 @@ export function ProjectEditDrawer({
                 />
               </label>
             </div>
+
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <span style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>项目成员</span>
+              <Input aria-label="项目成员" value={members} onChange={e => setMembers(e.target.value)}
+                placeholder="填写显示名，多人用顿号分隔" />
+              <small>成员可访问本项目及关联数据。负责人和协作者也会自动获得项目访问权。</small>
+            </label>
 
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
               <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>

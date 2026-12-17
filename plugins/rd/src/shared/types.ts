@@ -124,6 +124,7 @@ export interface RdProject {
   grade?: 'S' | 'A' | 'B';
   status?: 'open' | 'done' | 'archived';
   pvt?: string | null;
+  projectMembers?: string[];
   lpdtRoleCode?: string | null;
   planningProductCode?: string | null;
   lockVersion?: number;

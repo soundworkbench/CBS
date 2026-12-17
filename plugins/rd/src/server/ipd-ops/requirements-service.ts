@@ -1,4 +1,5 @@
 import { enqueueItem, trackItem, markWritable } from '../meegle-writeback/item-edits';
+import { allocationCodes, projectScope } from '../project-scope';
 import type { Database } from '@nocobase/database';
 import {
   IPD_REQ_LAYERS,
@@ -133,7 +134,7 @@ async function loadTaskCountsByRequirementRef(
   const taskCol = db.getCollection('rd_ipd_tasks');
   if (!taskCol?.model) return countsByKey;
 
-  if (isPostgresDb(db)) {
+  if (!projectScope(db) && isPostgresDb(db)) {
     try {
       const sql = projectId
         ? `SELECT requirement_id, COUNT(*)::int AS cnt
@@ -280,6 +281,7 @@ export async function createIpdRequirement(
         );
 
         if (data.parentReqId !== null && data.parentReqId !== undefined) {
+          await projectScope(db)?.requireRecord('rd_ipd_requirements', data.parentReqId);
           const parent = existingRows.find((r) => r.id === data.parentReqId);
           if (!parent) {
             throw new IpdOpsServiceError(
@@ -295,7 +297,7 @@ export async function createIpdRequirement(
           data.reqCode ??
           `REQ-${year}-${String(
             nextSeqNumber(
-              existingRows.map((r) => r.reqCode),
+              projectScope(db) ? await allocationCodes(db, 'rd_ipd_requirements', 'req_code', txOpts) : existingRows.map((r) => r.reqCode),
               /^REQ-\d{4}-(\d+)$/,
             ),
           ).padStart(3, '0')}`;
@@ -401,6 +403,7 @@ export async function updateIpdRequirement(
     if (nextParentReqId !== existing.parentReqId && nextParentReqId !== null) {
       const allRows = (await model.findAll(txOpts)).map((r: any) => mapRequirementRow(toPlain(r)));
       const byId = new Map<number, IpdRequirementRecord>(allRows.map((r) => [r.id, r]));
+      await projectScope(db)?.requireRecord('rd_ipd_requirements', nextParentReqId);
       if (!byId.has(nextParentReqId)) {
         throw new IpdOpsServiceError(
           'REQ_PARENT_NOT_FOUND',
@@ -464,6 +467,7 @@ export async function deleteIpdRequirement(
   return runInIpdOpsTransaction(db, `rd_ipd_requirements:${id}`, async (transaction) => {
     const txOpts = transaction ? { transaction } : {};
     const allRows = (await model.findAll(txOpts)).map((r: any) => mapRequirementRow(toPlain(r)));
+    await projectScope(db)?.requireRecord('rd_ipd_requirements', id);
     const existing = allRows.find((r) => r.id === id);
     if (!existing) {
       throw new IpdOpsServiceError('REQUIREMENT_NOT_FOUND', 404, `未找到研发需求 #${id}`);

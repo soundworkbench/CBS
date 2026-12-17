@@ -1,3 +1,4 @@
+import { allocationCodes, projectScope } from '../project-scope';
 import type { Database } from '@nocobase/database';
 import type { IpdIssueRecord } from '../../shared/ipd-ops/types';
 import { createIpdIssue } from '../ipd-ops/issues-service';
@@ -959,7 +960,7 @@ export async function createTestPlan(
       data.planCode ??
       `TP-${String(
         nextSeqNumber(
-          existing.map((r: any) => String(r.plan_code ?? '')),
+          projectScope(db) ? await allocationCodes(db, 'rd_test_plans', 'plan_code') : existing.map((r: any) => String(r.plan_code ?? '')),
           /^TP-(\d+)$/,
         ),
       ).padStart(4, '0')}`;

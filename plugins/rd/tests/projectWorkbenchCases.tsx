@@ -132,6 +132,8 @@ export function projectWorkbenchCases() {
       Response.json({ data: { departments: [], months: [], summary: { overloadedCells: 0, configuredCells: 0, totalCells: 0 } } }),
     ));
 
+    // Finish the cold module transform before exercising the tab and its real content.
+    await import('../src/client/capacity-baseline/index');
     const { container } = render(<ScheduleView initialData={weeklyLoad} />);
     expect(container.querySelector('h1')?.textContent).toBe('人员排期');
     expect(container.textContent).toContain('声学系统工程师');

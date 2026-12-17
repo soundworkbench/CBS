@@ -1,3 +1,4 @@
+import { allocationCodes, projectScope } from '../project-scope';
 import type { Database } from '@nocobase/database';
 import type {
   PlmQualityIssue,
@@ -109,7 +110,7 @@ export async function createQualityIssue(
   const existing = (await model.findAll(txOpts)).map(toPlain);
   const year = new Date(nowMs).toISOString().slice(0, 4);
   const seq = nextSequenceNumber(
-    existing.map((r) => String(r.issue_no ?? '')),
+    projectScope(db) ? await allocationCodes(db, 'rd_plm_quality_issues', 'issue_no', txOpts) : existing.map((r) => String(r.issue_no ?? '')),
     /^QIS-\d{4}-(\d+)$/,
   );
   const issueNo = `QIS-${year}-${String(seq).padStart(3, '0')}`;

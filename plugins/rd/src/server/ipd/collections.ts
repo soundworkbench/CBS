@@ -76,6 +76,13 @@ export const RD_PROJECTS_ADDITIVE_FIELDS: CollectionFieldOptions[] = [
   },
   {
     type: 'jsonb',
+    name: 'project_members',
+    allowNull: true,
+    interface: 'json',
+    uiSchema: { type: 'array', title: '项目成员', 'x-component': 'Input.JSON' },
+  },
+  {
+    type: 'jsonb',
     name: 'local_edited_fields',
     allowNull: false,
     defaultValue: [],
@@ -910,6 +917,7 @@ export const IPD_ADDITIVE_MIGRATION_SQL: readonly string[] = [
   `ALTER TABLE IF EXISTS rd_projects ADD COLUMN IF NOT EXISTS grade VARCHAR(16) NOT NULL DEFAULT 'A'`,
   `ALTER TABLE IF EXISTS rd_projects ADD COLUMN IF NOT EXISTS planning_product_code VARCHAR(120)`,
   `ALTER TABLE IF EXISTS rd_projects ADD COLUMN IF NOT EXISTS template_key VARCHAR(120)`,
+  `ALTER TABLE IF EXISTS rd_projects ADD COLUMN IF NOT EXISTS project_members JSONB`,
   `ALTER TABLE IF EXISTS rd_projects ADD COLUMN IF NOT EXISTS lpdt_role_code VARCHAR(80)`,
   `ALTER TABLE IF EXISTS rd_projects ADD COLUMN IF NOT EXISTS lock_version INTEGER NOT NULL DEFAULT 1`,
   `ALTER TABLE IF EXISTS rd_projects ADD COLUMN IF NOT EXISTS local_edited_fields JSONB NOT NULL DEFAULT '[]'::jsonb`,
