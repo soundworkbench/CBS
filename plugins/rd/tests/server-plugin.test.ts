@@ -411,6 +411,81 @@ describe('@soundworkbench/plugin-rd Server CJS Runtime', () => {
     expect(serverMod.resolveBundledSampleStep('', 'other.step', specs[0].fileName)).toBeNull();
   });
 
+  describe('plmComplianceSync', () => {
+    const user = { id: 41, roles: ['rd_meegle_sync'] };
+    const scope = { sourceSystem: 'sample', externalTableId: 'reports' };
+    const report = {
+      externalRecordId: 'cable', reportName: '线材限制物质检测', objectCategory: '线材',
+      certType: 'RoHS', reportSubtype: '十项', supplierOrClient: '样例委托方',
+      sourceChannel: '检测', externalUrl: 'https://example.org/report',
+      attachments: [{ name: '检测.pdf', size: 512, mimeType: 'application/pdf' }],
+    };
+    const declaration = {
+      externalRecordId: 'product', reportName: '产品声明', objectCategory: '成品',
+      certType: '厂商声明', expiresAt: null,
+    };
+    const sync = (items: unknown[], source = scope) => app.invokeAction('plmComplianceSync', {
+      method: 'POST', user, body: { ...source, items },
+    });
+    const certs = () => db.getCollection('rd_plm_compliance_certs').model;
+
+    it('requires host sync authorization and POST, rejects ambiguous batches before writing', async () => {
+      const body = { ...scope, items: [declaration] };
+      expect((await app.invokeAction('plmComplianceSync', { user, body })).status).toBe(405);
+      for (const caller of [undefined, { id: 43, roles: ['rd_engineer'] }]) {
+        expect((await app.invokeAction('plmComplianceSync', { method: 'POST', body, user: caller })).status).toBe(403);
+      }
+      for (const invalid of [
+        report, { ...report, expiresAt: '2032-02-31' }, declaration,
+        { ...report, longTerm: true, externalUrl: 'javascript:void(0)' },
+        { ...report, longTerm: true, attachments: [{ name: 'a', token: 'invalid' }] },
+      ]) expect((await sync([declaration, invalid])).status).toBe(400);
+      expect(await certs().count()).toBe(0);
+      const result = await app.invokeAction('plmComplianceSync', {
+        method: 'POST', headers: { Authorization: 'Bearer test-sync-secret-12345' }, body,
+      });
+      expect(result.body).toMatchObject({ ok: true, inserted: 1 });
+    });
+
+    it('keeps today and permanent reports, isolates tables and never targets manual numbers', async () => {
+      const day = (offset: number) => new Date(Date.now() + 8 * 3600000 + offset * 86400000).toISOString().slice(0, 10);
+      const manual = await certs().create({ cert_no: 'SAMPLE-1', material: 'M', expires_at: new Date(day(-1)) });
+      const today = { ...report, certNo: 'SAMPLE-1', expiresAt: day(0) };
+      const old = { ...report, externalRecordId: 'old', expiresAt: day(-1) };
+      expect((await sync([today, declaration, old])).body).toMatchObject({ inserted: 2, expired: 1 });
+      const read = (q: string) => app.invokeAction('plmCerts', { user, query: { q } });
+      const first = (await read('十项')).body.items[0];
+      expect(first).toMatchObject({
+        certType: 'RoHS', reportSubtype: '十项', status: 'expiring_soon', daysRemaining: 0,
+        certNo: 'SAMPLE-1', material: '', issuedAt: '', attachments: report.attachments,
+      });
+      expect((await read('产品声明')).body.items[0]).toMatchObject({
+        certNo: '', material: '', status: 'valid', daysRemaining: null, expiresAt: '',
+      });
+      expect((await sync([{ ...today, reportName: '更新报告', certType: 'REACH' }])).body).toMatchObject({ updated: 1 });
+      expect((await read('更新报告')).body.items[0]).toMatchObject({ id: first.id, certType: 'REACH' });
+      for (const other of [{ ...scope, externalTableId: 'other' }, { ...scope, sourceSystem: 'other' }]) {
+        expect((await sync([today], other)).body).toMatchObject({ inserted: 1 });
+      }
+      expect((await sync([{ ...declaration, expiresAt: day(-1) }])).body.removed).toBe(1);
+      await certs().update({ expires_at: new Date(day(-1)) }, { where: { id: first.id } });
+      expect((await sync([])).body.removed).toBe(1);
+      expect((await sync([])).body.removed).toBe(0);
+      expect(await certs().count()).toBe(3);
+      expect((await certs().findOne({ where: { id: manual.id } })).toJSON()).toEqual(manual.toJSON());
+    });
+
+    it('rolls back writes when the transaction cannot record its audit', async () => {
+      const audit = db.getCollection('rd_workbox_audit_logs').model;
+      const spy = vi.spyOn(audit, 'create').mockRejectedValueOnce(new Error('sample'));
+      const result = await sync([declaration]);
+      expect(result.status).toBe(500);
+      expect(spy).toHaveBeenCalledWith(expect.objectContaining({ action: 'plmComplianceSync' }),
+        expect.objectContaining({ transaction: expect.anything() }));
+      expect(await certs().count()).toBe(0);
+    });
+  });
+
   it('mounts part governance alongside test management, SSOT and timesheets without exposing private tables', async () => {
     const actions = [
       'testCasesList', 'productTreeList', 'productImageServe', 'techTreeGet', 'ipdTimesheetDepartmentsList',

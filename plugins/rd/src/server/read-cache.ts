@@ -407,6 +407,7 @@ export const WRITE_INVALIDATION_NAMESPACES: Readonly<Record<string, readonly RdC
   draftBomsImportCsv: ['plm'],
   cbbTagMaterial: ['plm', 'products'],
   cbbBatchTagMaterials: ['plm', 'products'],
+  plmComplianceSync: ['plm', 'insights', 'overview'],
   plmComplianceBulkImport: ['plm', 'insights', 'overview'],
   plmAvlBulkImport: ['plm'],
   bomSubstituteAdd: ['plm'],

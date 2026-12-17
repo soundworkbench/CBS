@@ -222,6 +222,7 @@ export function EngCertsView({
                     ? qualitySubTab
                     : 'certs'
             }
+            readOnly={readOnly}
             hideSubTabs
             active
             defaultMaterial={defaultMaterial}

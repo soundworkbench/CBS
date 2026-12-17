@@ -1,7 +1,7 @@
-import { Table, WorkbenchFacetedFilter } from '@soundworkbench/workbench-kit/patterns';
+import { Button, StatusPill, Table, WorkbenchFacetedFilter } from '@soundworkbench/workbench-kit/patterns';
 import React from 'react';
 import type { PlmComplianceCert, PlmRequirementRecord } from '../../../shared/plm/index.js';
-import { renderCertExpiryBadge, TEST_RESULT_LABELS } from './qualityShared.js';
+import { CertResources, renderCertExpiryBadge, TEST_RESULT_LABELS } from './qualityShared.js';
 
 export interface AvlGovernancePromptState {
   rec: PlmRequirementRecord;
@@ -10,6 +10,7 @@ export interface AvlGovernancePromptState {
 }
 
 export interface CertsAvlTabProps {
+  readOnly?: boolean;
   filteredCerts: PlmComplianceCert[];
   filteredAvl: PlmRequirementRecord[];
   certStatusFilter: 'ALL' | 'expiring_soon' | 'expired' | 'valid';
@@ -32,6 +33,7 @@ export interface CertsAvlTabProps {
 }
 
 export function CertsAvlTab({
+  readOnly,
   filteredCerts,
   filteredAvl,
   certStatusFilter,
@@ -70,13 +72,12 @@ export function CertsAvlTab({
             }
           />
           {certAlertTotal > 0 && (
-            <span className="cs-badge cs-badge--warning">
-              <i className="cs-dot" />
+            <StatusPill tone="warn">
               {certStats.expiringSoonCount} 临期 · {certStats.expiredCount} 过期
-            </span>
+            </StatusPill>
           )}
         </div>
-        <div className="plm-bar-right">
+        {!readOnly && <div className="plm-bar-right">
           <button
             type="button"
             className="cs-btn cs-btn--primary"
@@ -85,56 +86,61 @@ export function CertsAvlTab({
           >
             + 登记认证
           </button>
-        </div>
+        </div>}
       </div>
 
       <Table className="cs-table" data-plm-table="certs">
         <thead>
           <tr>
-            <th>证书编号 / 类型</th>
-            <th>适用产品与料号</th>
-            <th>发证机构</th>
-            <th>有效期</th>
-            <th>90 天预警 / 安规</th>
+            <th>报告名称 / 编号</th>
+            <th>报告类型 / 细分类型</th>
+            <th>对象 / 料号</th>
+            <th>供应商或委托方 / 发证机构</th>
+            <th>签发 / 到期日期</th>
+            <th>有效期预警</th>
+            <th>原报告与附件</th>
           </tr>
         </thead>
         <tbody>
           {filteredCerts.length === 0 ? (
             <tr>
-              <td colSpan={5} className="plm-empty">
-                暂无合规认证记录，点击右上角「+ 登记认证」登记防爆 / CE / 计量 / RoHS 证书
-              </td>
+              <td colSpan={7} className="plm-empty">暂无合规认证记录</td>
             </tr>
           ) : (
             filteredCerts.map((c) => (
               <tr
-                key={c.certNo}
+                key={c.id}
                 className="is-click"
-                data-plm-cert-row={c.certNo}
+                data-plm-cert-row={c.sourceSystem ? c.id : c.certNo}
                 onClick={() => onOpenCertDrawer(c)}
               >
-                <td>
-                  <div className="plm-compact-title">
-                    <span className="plm-code">{c.certNo}</span>
-                    <span className="plm-tool">{c.certType}</span>
-                  </div>
+                <td style={{ maxWidth: 260, whiteSpace: 'normal', overflowWrap: 'anywhere' }}>
+                  <Button type="button" variant="link" size="sm" style={{ whiteSpace: 'normal', height: 'auto' }}>
+                    {c.reportName || c.certNo || c.certType}
+                  </Button>
+                  {c.reportName && c.certNo && <small className="plm-code">{c.certNo}</small>}
                 </td>
                 <td>
-                  <strong>{c.productName}</strong>
-                  <small className="plm-code">{c.material}</small>
-                </td>
-                <td className="plm-muted">{c.authority}</td>
-                <td className="plm-muted">
-                  {c.issuedAt.slice(0, 10)} ~ {c.expiresAt.slice(0, 10)}
+                  {c.certType}
+                  {c.reportSubtype && <small className="plm-muted">{c.reportSubtype}</small>}
                 </td>
                 <td>
-                  <div className="plm-row-actions">
-                    {renderCertExpiryBadge(c)}
-                    {c.safetyCritical && (
-                      <span className="cs-badge cs-badge--danger">安规关键件</span>
-                    )}
-                  </div>
+                  {[c.objectCategory, c.productName].filter(Boolean).join(' / ') || '—'}
+                  {c.material && <small className="plm-code">{c.material}</small>}
                 </td>
+                <td>
+                  {c.supplierOrClient || c.authority || '—'}
+                  {c.supplierOrClient && c.authority && <small className="plm-muted">{c.authority}</small>}
+                </td>
+                <td>
+                  <div>{c.issuedAt?.slice(0, 10) || '—'}</div>
+                  <div>{c.expiresAt?.slice(0, 10) || '—'}</div>
+                </td>
+                <td>
+                  {renderCertExpiryBadge(c)}
+                  {c.safetyCritical && <StatusPill tone="danger">安规关键件</StatusPill>}
+                </td>
+                <td style={{ maxWidth: 220 }}><CertResources cert={c} compact /></td>
               </tr>
             ))
           )}
@@ -146,7 +152,7 @@ export function CertsAvlTab({
         <div className="plm-bar-left">
           <strong style={{ fontSize: 13.5 }}>二供替代料认证队列（AVL Qualification）</strong>
         </div>
-        <div className="plm-bar-right">
+        {!readOnly && <div className="plm-bar-right">
           <button
             type="button"
             className="cs-btn cs-btn--secondary"
@@ -155,7 +161,7 @@ export function CertsAvlTab({
           >
             + 登记二供认证
           </button>
-        </div>
+        </div>}
       </div>
 
       {avlGovernancePrompt && (
@@ -235,7 +241,7 @@ export function CertsAvlTab({
                   key={r.reqNo}
                   className="is-click"
                   data-plm-req-row={r.reqNo}
-                  onClick={() => onOpenAvlDrawer(r)}
+                  onClick={readOnly ? undefined : () => onOpenAvlDrawer(r)}
                 >
                   <td>
                     <strong>{r.title}</strong>
@@ -249,25 +255,9 @@ export function CertsAvlTab({
                     {r.mpn && <small className="plm-code">{r.mpn}</small>}
                   </td>
                   <td>
-                    {isApproved ? (
-                      <span className="cs-badge cs-badge--success">
-                        <i className="cs-dot" />
-                        已入库 AVL
-                      </span>
-                    ) : (
-                      <span
-                        className={`cs-badge ${
-                          r.testResult === 'pass'
-                            ? 'cs-badge--info'
-                            : r.testResult === 'fail'
-                              ? 'cs-badge--danger'
-                              : 'cs-badge--warning'
-                        }`}
-                      >
-                        <i className="cs-dot" />
-                        {TEST_RESULT_LABELS[r.testResult] ?? r.status}
-                      </span>
-                    )}
+                    <StatusPill tone={isApproved ? 'ok' : r.testResult === 'pass' ? 'info' : r.testResult === 'fail' ? 'danger' : 'warn'}>
+                      {isApproved ? '已入库 AVL' : TEST_RESULT_LABELS[r.testResult] ?? r.status}
+                    </StatusPill>
                   </td>
                   <td onClick={(e) => e.stopPropagation()}>
                     {isApproved ? (
@@ -277,7 +267,7 @@ export function CertsAvlTab({
                         type="button"
                         className="cs-btn cs-btn--primary plm-btn-xs"
                         data-plm-avl-approve={r.reqNo}
-                        disabled={isBusy || r.testResult !== 'pass'}
+                        disabled={readOnly || isBusy || r.testResult !== 'pass'}
                         title={
                           r.testResult !== 'pass'
                             ? '需先完成二供测试并将验证结果置为「通过」'
