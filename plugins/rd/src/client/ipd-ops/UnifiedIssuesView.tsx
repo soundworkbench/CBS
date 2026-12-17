@@ -1,3 +1,4 @@
+import { canEdit } from './writeback';
 import { useVisibleColumns } from '../ui/tableFilters';
 import { useViewer } from '../viewer';
 import { pages } from '../api/routeCache';
@@ -24,6 +25,7 @@ import {
   type IpdIssueListResponse,
   type IpdIssueRecord,
   type IpdIssueSeverity,
+  type IpdIssuePriority,
   type IpdIssueSourceType,
   type IpdIssueStatus,
   type IpdIssueUpdateInput,
@@ -40,6 +42,7 @@ import { normalizeComplaintLine } from '../../shared/ipd-ops/complaints';
 import { complaintColumns, IpdIssuesTable } from './IpdIssuesTable';
 import { LedgerFooter, useIpdWave2bStyles } from './ipdWave2bStyles';
 import {
+  issueChoices,
   IssueCreateDrawer,
   IssueDetailDrawer,
   type IssueProjectOption,
@@ -72,9 +75,10 @@ export interface UnifiedIssuesViewProps {
   ) => Promise<IpdIssueEscalateEcrResponse>;
 }
 
-function rebuildIssueListResponse(items: IpdIssueRecord[]): IpdIssueListResponse {
+function rebuildIssueListResponse(items: IpdIssueRecord[], createOptions: IpdIssueListResponse['createOptions']): IpdIssueListResponse {
   const nonRisk = items.filter((i) => i.sourceType !== 'risk');
   return {
+    createOptions,
     total: nonRisk.length,
     openCount: nonRisk.filter((i) => i.status !== 'closed' && !i.temporarilyClosed).length,
     criticalOpenCount: nonRisk.filter(
@@ -161,6 +165,9 @@ export function UnifiedIssuesView({
   const [newProjectId, setNewProjectId] = useState(projectId ?? '');
   const [newTitle, setNewTitle] = useState('');
   const [newSource, setNewSource] = useState<IpdIssueSourceType>('hardware_dvt');
+  const [newPriority, setNewPriority] = useState<IpdIssuePriority>('P1');
+  const [detailPriority, setDetailPriority] = useState<IpdIssuePriority>('P1');
+  const [detailTitle, setDetailTitle] = useState('');
   const [newSeverity, setNewSeverity] = useState<IpdIssueSeverity>('S1');
   const [newProductCode, setNewProductCode] = useState('');
   const [newReproSteps, setNewReproSteps] = useState('');
@@ -317,13 +324,17 @@ export function UnifiedIssuesView({
   };
 
   const openDetail = (issue: IpdIssueRecord) => {
-    if (issue.sourceType === 'customer_complaint') {
+    const priorityWriteback = issue.sourceSystem === 'meegle' && issue.externalItemType === '11'
+      && canEdit(issue, 'priority');
+    if (issue.sourceType === 'customer_complaint' && !priorityWriteback) {
       setComplaint(issue.id);
       return;
     }
     setSelectedIssue(issue);
     setDetailRootCause(issue.rootCause);
     setDetailReproSteps(issue.reproSteps);
+    setDetailTitle(issue.title);
+    setDetailPriority(issue.priority ?? 'P1');
     setDetailSeverity(issue.severity);
     setDetailOwner(issue.ownerName);
     setDrawerError(null);
@@ -334,14 +345,20 @@ export function UnifiedIssuesView({
     setSelectedIssue(updated);
     setDetailRootCause(updated.rootCause);
     setDetailReproSteps(updated.reproSteps);
+    setDetailTitle(updated.title);
+    setDetailPriority(updated.priority ?? 'P1');
     setDetailSeverity(updated.severity);
     setDetailOwner(updated.ownerName);
     setData((prev) => {
       if (!prev) return prev;
-      return rebuildIssueListResponse(prev.items.map((it) => (it.id === updated.id ? updated : it)));
+      return rebuildIssueListResponse(prev.items.map((it) => (it.id === updated.id ? updated : it)), prev.createOptions);
     });
   };
 
+  const choices = issueChoices(newSource, /^NAT-/i.test(projectId || newProjectId)
+    ? undefined : data?.createOptions?.[newSource]);
+  const createPriority = choices.priorities.find(value => value === newPriority) ?? choices.priorities[0];
+  const createSeverity = choices.severities.find(value => value === newSeverity) ?? choices.severities[0];
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (readOnly || !newTitle.trim()) return;
@@ -357,7 +374,8 @@ export function UnifiedIssuesView({
       const created = await onCreateIssue({
         projectId: targetProjectId,
         sourceType: newSource,
-        severity: newSeverity,
+        priority: createPriority,
+        severity: createSeverity,
         productCode: newProductCode.trim(),
         title: newTitle.trim(),
         reproSteps: newReproSteps.trim(),
@@ -368,7 +386,7 @@ export function UnifiedIssuesView({
       setNewProductCode('');
       setNewReproSteps('');
       if (initialData) {
-        setData((prev) => rebuildIssueListResponse([created, ...(prev?.items ?? [])]));
+        setData((prev) => rebuildIssueListResponse([created, ...(prev?.items ?? [])], prev?.createOptions));
       } else {
         await loadIssues();
       }
@@ -380,17 +398,22 @@ export function UnifiedIssuesView({
   };
 
   const handleSaveDetail = async (nextStatus?: IpdIssueStatus) => {
-    if (readOnly || !selectedIssue || selectedIssue.sourceSystem === 'meegle') return;
+    if (readOnly || !selectedIssue || (selectedIssue.sourceSystem === 'meegle' && !selectedIssue.writebackEnabled)) return;
     setBusy(true);
     setDrawerError(null);
     setDrawerConflict(false);
     try {
+      const synced = selectedIssue.sourceSystem === 'meegle';
       const updated = await onUpdateIssue(selectedIssue.id, {
-        rootCause: detailRootCause,
-        reproSteps: detailReproSteps,
-        severity: detailSeverity,
-        ownerName: detailOwner,
-        ...(nextStatus ? { status: nextStatus } : {}),
+        ...(!synced || selectedIssue.externalItemType !== '11' ? {
+          rootCause: detailRootCause,
+          ...(canEdit(selectedIssue, 'repro_steps') && { reproSteps: detailReproSteps }),
+          ...(canEdit(selectedIssue, 'title') && { title: detailTitle.trim() }),
+          ...(canEdit(selectedIssue, 'severity') && { severity: detailSeverity }),
+        } : {}),
+        ...(canEdit(selectedIssue, 'priority') && { priority: detailPriority }),
+        ...(!synced && { ownerName: detailOwner }),
+        ...(!synced && nextStatus ? { status: nextStatus } : {}),
         lockVersion: selectedIssue.lockVersion,
       });
       applyLocalIssueUpdate(updated);
@@ -583,7 +606,9 @@ export function UnifiedIssuesView({
         readOnly={readOnly} onClose={closeComplaint} onSaved={issue => {
           closeComplaint();
           if (initialData) {
-            setData(prev => rebuildIssueListResponse([issue, ...(prev?.items ?? []).filter(i => i.id !== issue.id)]));
+            setData(prev => rebuildIssueListResponse(
+              [issue, ...(prev?.items ?? []).filter(i => i.id !== issue.id)], prev?.createOptions,
+            ));
           } else {
             pages.issues.invalidate(viewer);
             void loadIssues();
@@ -596,7 +621,9 @@ export function UnifiedIssuesView({
         projectId={newProjectId}
         title={newTitle}
         sourceType={newSource}
-        severity={newSeverity}
+        choices={choices}
+        priority={createPriority} onPriorityChange={setNewPriority}
+        severity={createSeverity}
         productCode={newProductCode}
         reproSteps={newReproSteps}
         ownerName={newOwner}
@@ -623,6 +650,8 @@ export function UnifiedIssuesView({
         issue={selectedIssue}
         rootCause={detailRootCause}
         reproSteps={detailReproSteps}
+        title={detailTitle} onTitleChange={setDetailTitle}
+        priority={detailPriority} onPriorityChange={setDetailPriority}
         severity={detailSeverity}
         ownerName={detailOwner}
         busy={busy}

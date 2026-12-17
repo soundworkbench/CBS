@@ -1,11 +1,14 @@
 import { z } from 'zod';
 import {
   IPD_ISSUE_SEVERITIES,
+  IPD_ISSUE_PRIORITIES,
+  IpdTimesheetCreateSchema,
   IPD_ISSUE_STATUSES,
   IPD_TASK_PRIORITIES,
   IPD_TASK_STATUSES,
   IPD_TASK_TYPES,
   isValidCalendarDate,
+  type WritebackCapabilities,
 } from './types';
 
 // ==================== Common Wave 2A Types ====================
@@ -73,13 +76,14 @@ export const IPD_REQ_STATUSES = [
 ] as const;
 export type IpdReqStatus = (typeof IPD_REQ_STATUSES)[number];
 
-export interface IpdRequirementRecord {
+export interface IpdRequirementRecord extends WritebackCapabilities {
   id: number;
   reqCode: string;
   parentReqId: number | null;
   projectId: string | null;
   title: string;
   description: string;
+  targetVersion?: string;
   reqLayer: IpdReqLayer;
   source: IpdReqSource;
   priority: IpdReqPriority;
@@ -127,6 +131,7 @@ export const IpdRequirementCreateSchema = z
     parentReqId: z.number().int().positive().nullable().optional(),
     projectId: OptionalNullableString(120),
     title: z.string().trim().min(1).max(240),
+    targetVersion: z.string().trim().max(120).optional(),
     description: z.string().trim().max(4000).default(''),
     reqLayer: z.enum(IPD_REQ_LAYERS).default('product'),
     source: z.enum(IPD_REQ_SOURCES).default('内部优化'),
@@ -144,6 +149,7 @@ export const IpdRequirementUpdateSchema = z
     parentReqId: z.number().int().positive().nullable().optional(),
     projectId: PartialNullableString(120),
     title: z.string().trim().min(1).max(240).optional(),
+    targetVersion: z.string().trim().max(120).optional(),
     description: z.string().trim().max(4000).optional(),
     reqLayer: z.enum(IPD_REQ_LAYERS).optional(),
     source: z.enum(IPD_REQ_SOURCES).optional(),
@@ -178,7 +184,7 @@ export const IPD_RISK_STATUS_LABELS: Record<IpdRiskStatus, string> = {
   closed: '已关闭',
 };
 
-export interface IpdRiskRecord {
+export interface IpdRiskRecord extends WritebackCapabilities {
   id: number;
   riskCode: string;
   projectId: string | null;
@@ -473,9 +479,10 @@ export const MeegleRequirementSyncItemSchema = z
     externalWorkItemId: z.string().trim().min(1).max(128),
     externalItemType: z.literal('02').default('02'),
     reqCode: z.string().trim().min(2).max(64).optional(),
-    parentExternalWorkItemId: OptionalNullableString(128),
-    projectId: OptionalNullableString(120),
+    parentExternalWorkItemId: PartialNullableString(128),
+    projectId: PartialNullableString(120),
     title: z.string().trim().min(1).max(240),
+    targetVersion: z.string().trim().max(120).optional(),
     description: z.string().trim().max(4000).default(''),
     reqLayer: z.enum(IPD_REQ_LAYERS).default('product'),
     source: z.enum(IPD_REQ_SOURCES).default('客户需求'),
@@ -491,7 +498,7 @@ export const MeegleRiskSyncItemSchema = z
     externalWorkItemId: z.string().trim().min(1).max(128),
     externalItemType: z.literal('03').default('03'),
     riskCode: z.string().trim().min(2).max(64).optional(),
-    projectId: OptionalNullableString(120),
+    projectId: PartialNullableString(120),
     title: z.string().trim().min(1).max(240),
     description: z.string().trim().max(4000).default(''),
     riskLevel: z.enum(IPD_RISK_LEVELS).default('medium'),
@@ -535,6 +542,7 @@ export const MeegleIssueSyncItemSchema = z
     externalItemType: z.enum(['06', '10', '11']),
     issueCode: z.string().trim().min(2).max(64).optional(),
     sourceType: z.enum(['software_bug', 'hardware_dvt', 'customer_complaint']).optional(),
+    priority: z.enum(IPD_ISSUE_PRIORITIES).default('P1'),
     severity: z.enum(IPD_ISSUE_SEVERITIES).default('S1'),
     projectId: z.string().trim().min(1).max(120),
     productCode: z.string().trim().max(80).default(''),
@@ -546,6 +554,14 @@ export const MeegleIssueSyncItemSchema = z
   })
   .strict();
 
+export const MeegleTimesheetSyncItemSchema = IpdTimesheetCreateSchema.pick({
+  entryDate: true, hours: true, workType: true, category: true, summary: true, projectId: true,
+}).partial().extend({
+  externalWorkItemId: z.string().trim().min(1).max(128),
+  externalItemType: z.literal('05'),
+}).strict();
+export type MeegleTimesheetSyncItem = z.infer<typeof MeegleTimesheetSyncItemSchema>;
+
 export const MeegleWorkItemsSyncPayloadSchema = z
   .object({
     fetchedAt: z.string().trim().min(8).max(64).optional(),
@@ -554,6 +570,7 @@ export const MeegleWorkItemsSyncPayloadSchema = z
     requirements: z.array(MeegleRequirementSyncItemSchema).max(MAX_MEEGLE_WORK_ITEMS_PER_STREAM).optional(),
     risks: z.array(MeegleRiskSyncItemSchema).max(MAX_MEEGLE_WORK_ITEMS_PER_STREAM).optional(),
     tasks: z.array(MeegleTaskSyncItemSchema).max(MAX_MEEGLE_WORK_ITEMS_PER_STREAM).optional(),
+    timesheets: z.array(MeegleTimesheetSyncItemSchema).max(MAX_MEEGLE_WORK_ITEMS_PER_STREAM).optional(),
     issues: z.array(MeegleIssueSyncItemSchema).max(MAX_MEEGLE_WORK_ITEMS_PER_STREAM).optional(),
   })
   .strict();
@@ -565,6 +582,7 @@ export type MeegleIssueSyncItem = z.infer<typeof MeegleIssueSyncItemSchema>;
 export type MeegleWorkItemsSyncPayload = z.infer<typeof MeegleWorkItemsSyncPayloadSchema>;
 
 export interface MeegleStreamSyncCounts {
+  deferredExternalWorkItemIds?: string[];
   inserted: number;
   updated: number;
   skipped: number;
@@ -580,6 +598,7 @@ export interface MeegleWorkItemsSyncResponse {
     risks: MeegleStreamSyncCounts;
     tasks: MeegleStreamSyncCounts & { linkedParents: number };
     issues: MeegleStreamSyncCounts;
+    timesheets?: MeegleStreamSyncCounts;
   };
   totals: MeegleStreamSyncCounts;
 }

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-// ==================== 1. Unified WBS Tasks (rd_ipd_tasks) ====================
+// 1. Unified WBS Tasks (rd_ipd_tasks)
 
 export const IPD_TASK_TYPES = ['dev', 'test_submit', 'review_action', 'milestone_sub'] as const;
 export type IpdTaskType = (typeof IPD_TASK_TYPES)[number];
@@ -182,7 +182,7 @@ export interface IpdTaskListFilter {
   q?: string;
 }
 
-// ==================== 2. Unified Issues / Defects / Complaints (rd_ipd_issues) ====================
+// 2. Unified Issues / Defects / Complaints (rd_ipd_issues)
 
 export const IPD_ISSUE_SOURCE_TYPES = [
   'hardware_dvt',
@@ -192,6 +192,8 @@ export const IPD_ISSUE_SOURCE_TYPES = [
 ] as const;
 export type IpdIssueSourceType = (typeof IPD_ISSUE_SOURCE_TYPES)[number];
 
+export const IPD_ISSUE_PRIORITIES = [...IPD_TASK_PRIORITIES, 'P3'] as const;
+export type IpdIssuePriority = (typeof IPD_ISSUE_PRIORITIES)[number];
 export const IPD_ISSUE_SEVERITIES = ['S0', 'S1', 'S2', 'S3'] as const;
 export type IpdIssueSeverity = (typeof IPD_ISSUE_SEVERITIES)[number];
 
@@ -228,7 +230,14 @@ export const IPD_ISSUE_ALLOWED_TRANSITIONS: Record<IpdIssueStatus, readonly IpdI
   closed: ['open'],
 };
 
-export interface IpdIssueRecord {
+export interface WritebackCapabilities {
+  writebackEnabled?: boolean;
+  writebackFields?: string[];
+  writebackOptions?: Record<string, string[]>;
+}
+
+export interface IpdIssueRecord extends WritebackCapabilities {
+  priority?: IpdIssuePriority;
   productLine?: string;
   maskedCustomer?: string;
   productModel?: string;
@@ -278,6 +287,7 @@ export interface IpdIssueEcrEscalationMetadata {
 
 export interface IpdIssueListResponse {
   complaintFacets?: Record<'lines' | 'projects' | 'statuses' | 'severities', Record<string, number>>;
+  createOptions?: Partial<Record<IpdIssueSourceType, Record<string, string[]>>>;
   total: number;
   openCount: number;
   criticalOpenCount: number;
@@ -297,6 +307,7 @@ export const IpdIssueCreateSchema = z
   .object({
     issueCode: z.string().trim().min(2).max(64).optional(),
     sourceType: z.enum(IPD_ISSUE_SOURCE_TYPES).default('hardware_dvt'),
+    priority: z.enum(IPD_ISSUE_PRIORITIES).default('P1'),
     severity: z.enum(IPD_ISSUE_SEVERITIES).default('S1'),
     projectId: z.string().trim().min(1).max(120),
     productCode: z.string().trim().max(80).default(''),
@@ -312,6 +323,7 @@ export type IpdIssueCreateInput = z.input<typeof IpdIssueCreateSchema>;
 export const IpdIssueUpdateSchema = z
   .object({
     sourceType: z.enum(IPD_ISSUE_SOURCE_TYPES).optional(),
+    priority: z.enum(IPD_ISSUE_PRIORITIES).optional(),
     severity: z.enum(IPD_ISSUE_SEVERITIES).optional(),
     projectId: z.string().trim().min(1).max(120).optional(),
     productCode: z.string().trim().max(80).optional(),
@@ -362,7 +374,7 @@ export interface IpdIssueListFilter {
   q?: string;
 }
 
-// ==================== 3. Lightweight Daily Timesheet (rd_ipd_timesheets) ====================
+// 3. Lightweight Daily Timesheet (rd_ipd_timesheets)
 
 export const IPD_TIMESHEET_WORK_TYPES = [
   'design',
@@ -403,7 +415,10 @@ export const IPD_TIMESHEET_ONSITE_LABELS: Record<IpdTimesheetOnsiteType, string>
   overseas: '海外驻场',
 };
 
-export interface IpdTimesheetRecord {
+export interface IpdTimesheetRecord extends WritebackCapabilities {
+  sourceSystem?: 'native' | 'meegle';
+  externalItemType?: string;
+  externalWorkItemId?: string;
   id: number;
   entryDate: string;
   projectId: string;

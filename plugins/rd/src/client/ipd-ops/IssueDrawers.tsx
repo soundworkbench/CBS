@@ -1,3 +1,4 @@
+import { canEdit, fieldOptions } from './writeback';
 import { Textarea } from '@soundworkbench/workbench-kit/patterns';
 import { RdSelect } from '../ui/RdSelect';
 import { dismissOverlayFromButton } from '../ui/overlayStack';
@@ -6,6 +7,9 @@ import { ArrowUpRight, Lock } from 'lucide-react';
 import {
   IPD_ISSUE_ALLOWED_TRANSITIONS,
   IPD_ISSUE_SEVERITIES,
+  IPD_ISSUE_PRIORITIES,
+  IPD_TASK_PRIORITIES,
+  type IpdIssuePriority,
   IPD_ISSUE_SEVERITY_LABELS,
   IPD_ISSUE_SOURCE_LABELS,
   IPD_ISSUE_SOURCE_TYPES,
@@ -49,13 +53,24 @@ const ISSUE_STATUS_TONE: Record<IpdIssueStatus, SemanticTone> = {
   closed: 'success',
 };
 
+export function issueChoices(source: IpdIssueSourceType, options?: Record<string, string[]>) {
+  const priorities = source === 'hardware_dvt' ? IPD_TASK_PRIORITIES : IPD_ISSUE_PRIORITIES;
+  return {
+    priorities: priorities.filter(value => !options?.priority || options.priority.includes(value)),
+    severities: IPD_ISSUE_SEVERITIES.filter(value => !options?.severity || options.severity.includes(value)),
+  };
+}
+
 export interface IssueCreateDrawerProps {
+  choices?: ReturnType<typeof issueChoices>;
   open: boolean;
   fixedProjectId?: string;
   availableProjects: IssueProjectOption[];
   projectId: string;
   title: string;
   sourceType: IpdIssueSourceType;
+  priority: IpdIssuePriority;
+  onPriorityChange: (value: IpdIssuePriority) => void;
   severity: IpdIssueSeverity;
   productCode: string;
   reproSteps: string;
@@ -80,6 +95,8 @@ export function IssueCreateDrawer({
   projectId,
   title,
   sourceType,
+  choices = issueChoices(sourceType),
+  priority, onPriorityChange,
   severity,
   productCode,
   reproSteps,
@@ -164,6 +181,12 @@ export function IssueCreateDrawer({
             required
           />
         </label>
+        <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+          优先级
+          <RdSelect aria-label="问题优先级" value={priority}
+            options={choices.priorities.map(value => ({ value, label: value }))}
+            onValueChange={v => onPriorityChange(v as IpdIssuePriority)} style={INPUT_STYLE} />
+        </label>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
           <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
             <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>来源分类</span>
@@ -185,7 +208,7 @@ export function IssueCreateDrawer({
               value={severity}
               onValueChange={(nextValue) => onSeverityChange(nextValue as IpdIssueSeverity)}
               style={{ ...INPUT_STYLE, width: '100%' }}
-              options={IPD_ISSUE_SEVERITIES.map((sev) => ({ value: sev, label: IPD_ISSUE_SEVERITY_LABELS[sev] }))}
+              options={choices.severities.map((sev) => ({ value: sev, label: IPD_ISSUE_SEVERITY_LABELS[sev] }))}
             />
           </label>
         </div>
@@ -233,10 +256,14 @@ export function IssueCreateDrawer({
 }
 
 export interface IssueDetailDrawerProps {
+  title: string;
+  onTitleChange: (value: string) => void;
   readOnly?: boolean;
   issue: IpdIssueRecord | null;
   rootCause: string;
   reproSteps: string;
+  priority: IpdIssuePriority;
+  onPriorityChange: (value: IpdIssuePriority) => void;
   severity: IpdIssueSeverity;
   ownerName: string;
   busy: boolean;
@@ -253,10 +280,12 @@ export interface IssueDetailDrawerProps {
 }
 
 export function IssueDetailDrawer({
+  title, onTitleChange,
   readOnly = false,
   issue,
   rootCause,
   reproSteps,
+  priority, onPriorityChange,
   severity,
   ownerName,
   busy,
@@ -272,7 +301,9 @@ export function IssueDetailDrawer({
   onClose,
 }: IssueDetailDrawerProps) {
   const isMeegle = issue?.sourceSystem === 'meegle';
-  const locked = readOnly || isMeegle;
+  const complaint = isMeegle && issue.externalItemType === '11';
+  const allowP3 = !isMeegle || issue.externalItemType === '06';
+  const locked = readOnly || (isMeegle && !issue.writebackEnabled);
   return (
     <RightDrawer
       open={Boolean(issue)}
@@ -318,7 +349,7 @@ export function IssueDetailDrawer({
             </div>
           ) : null}
 
-          {isMeegle ? (
+          {isMeegle && locked ? (
             <div
               data-meegle-readonly-notice="true"
               style={{
@@ -375,11 +406,11 @@ export function IssueDetailDrawer({
             <button
               type="button"
               data-action="escalate-ecr"
-              disabled={locked || busy || Boolean(issue.linkedEcrNo) || issue.status === 'closed'}
+              disabled={isMeegle || locked || busy || Boolean(issue.linkedEcrNo) || issue.status === 'closed'}
               onClick={onEscalateEcr}
               style={{
                 ...SECONDARY_BTN_STYLE,
-                opacity: locked || busy || Boolean(issue.linkedEcrNo) || issue.status === 'closed' ? 0.5 : 1,
+                opacity: isMeegle || locked || busy || Boolean(issue.linkedEcrNo) || issue.status === 'closed' ? 0.5 : 1,
               }}
             >
               <ArrowUpRight size={14} />
@@ -387,16 +418,27 @@ export function IssueDetailDrawer({
             </button>
           </div>
 
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+            问题标题
+            <input aria-label="详情标题" style={INPUT_STYLE} disabled={locked || complaint || !canEdit(issue, 'title')} value={title}
+              maxLength={240} onChange={e => onTitleChange(e.target.value)} />
+          </label>
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+            优先级
+            <RdSelect aria-label="问题优先级" value={priority} disabled={locked || !canEdit(issue, 'priority')}
+              options={fieldOptions(issue, 'priority', allowP3 ? IPD_ISSUE_PRIORITIES : IPD_TASK_PRIORITIES, priority)}
+              onValueChange={v => onPriorityChange(v as IpdIssuePriority)} style={INPUT_STYLE} />
+          </label>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
             <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
               <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>严重等级</span>
               <RdSelect
                 aria-label="详情严重等级"
-                disabled={locked}
+                disabled={locked || complaint || !canEdit(issue, 'severity')}
                 value={severity}
                 onValueChange={(nextValue) => onSeverityChange(nextValue as IpdIssueSeverity)}
                 style={{ ...INPUT_STYLE, width: '100%' }}
-                options={IPD_ISSUE_SEVERITIES.map((sev) => ({ value: sev, label: IPD_ISSUE_SEVERITY_LABELS[sev] }))}
+                options={fieldOptions(issue, 'severity', IPD_ISSUE_SEVERITIES, severity, IPD_ISSUE_SEVERITY_LABELS)}
               />
             </label>
             <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
@@ -404,7 +446,7 @@ export function IssueDetailDrawer({
               <input
                 type="text"
                 aria-label="详情责任角色"
-                disabled={locked}
+                disabled={locked || isMeegle}
                 value={ownerName}
                 onChange={(e) => onOwnerNameChange(e.target.value)}
                 style={{ ...INPUT_STYLE, width: '100%' }}
@@ -416,7 +458,7 @@ export function IssueDetailDrawer({
             <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>复现步骤</span>
             <Textarea
               aria-label="详情复现步骤"
-              disabled={locked}
+              disabled={locked || complaint || !canEdit(issue, 'repro_steps')}
               rows={3}
               value={reproSteps}
               onChange={(e) => onReproStepsChange(e.target.value)}
@@ -430,7 +472,7 @@ export function IssueDetailDrawer({
             </span>
             <Textarea
               aria-label="详情根因分析"
-              disabled={locked}
+              disabled={locked || complaint}
               rows={4}
               placeholder="填写 8D 根因分析与定位结论…"
               value={rootCause}
@@ -439,7 +481,7 @@ export function IssueDetailDrawer({
             />
           </label>
 
-          {!locked && (
+          {!locked && !isMeegle && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
               <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>流转至下一状态</span>
               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
