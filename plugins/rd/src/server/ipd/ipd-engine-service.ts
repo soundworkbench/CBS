@@ -1,3 +1,5 @@
+import { weeklyFields } from '../../shared/weekly';
+import { captureWeekly, weeklyColumns } from '../weekly';
 import { channelOf, enqueueEdits } from '../meegle-writeback/enqueue';
 import { randomUUID } from 'node:crypto';
 import type { Database } from '@nocobase/database';
@@ -442,6 +444,7 @@ export async function updateIpdProject(
       lineName: input.lineName,
       lpdtRoleCode: input.lpdtRoleCode,
       planningProductCode: input.planningProductCode,
+      weekly: input.weekly,
     },
     '研发项目更新内容',
   );
@@ -496,6 +499,9 @@ export async function updateIpdProject(
       changedFields.push(col);
     };
 
+    for (const { key, column } of weeklyFields) {
+      applyField(column, input.weekly?.[key], existing[column]);
+    }
     applyField('name', input.name, existing.name ?? '');
     applyField('stage', input.stage, existing.stage ?? '');
     applyField('status', input.status, existing.status ?? 'open');
@@ -609,6 +615,9 @@ export async function updateIpdProject(
       txOpts,
     );
 
+    if (weeklyColumns.some(column => column in patch)) {
+      await captureWeekly(db, transaction, input.projectId, nowDate);
+    }
     if (isSynced) await enqueueEdits(db, transaction, actor, [{ kind: 'project', row: existing, patch }]);
     const refreshed = await projCol.model.findOne({
       where: { work_item_id: input.projectId },

@@ -1,3 +1,4 @@
+import { weeklySchema } from '../weekly-schema';
 import { z } from 'zod';
 
 // ==================== Core IPD Enumerations & Schemas ====================
@@ -183,6 +184,7 @@ export interface IpdTemplate {
 // ==================== Domain Entity Interfaces ====================
 
 export interface IpdProjectRecord {
+  weekly?: Partial<import('../weekly').Weekly>;
   id?: number | string;
   workItemId: string;
   name: string;
@@ -460,6 +462,7 @@ export type IpdProjectStatus = z.infer<typeof IpdProjectStatusSchema>;
 
 export const UpdateIpdProjectInputSchema = z
   .object({
+    weekly: weeklySchema.optional(),
     projectId: z.string().trim().min(1).max(120),
     expectedLockVersion: z.number().int().min(1),
     name: z.string().trim().min(2).max(160).optional(),

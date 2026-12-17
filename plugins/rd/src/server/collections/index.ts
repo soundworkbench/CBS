@@ -228,6 +228,7 @@ export const RD_WORKBENCH_COLLECTION_NAMES = RD_WORKBENCH_COLLECTIONS.map((c) =>
 export const RESTRICTED_REST_COLLECTION_NAMES: readonly string[] = Array.from(
   new Set<string>([
     ...WRITEBACK_TABLES,
+    'rd_project_weekly_snapshots',
     ...IPD_OPS_RESTRICTED_REST_COLLECTION_NAMES,
     'rd_saved_views',
     'rd_approval_delegations',
