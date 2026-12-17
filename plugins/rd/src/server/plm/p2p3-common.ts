@@ -46,27 +46,132 @@ export const BaselineFreezeSchema = z
   })
   .strict();
 
+const EcrReviewRoleSchema = z.enum([
+  'dqe',
+  'product_manager',
+  'project_manager',
+  'rd_lead',
+  'sqe',
+  'mfg_eng',
+  'qa_test',
+  'custom',
+]);
+
+const EcrReviewNodeInputSchema = z
+  .object({
+    nodeId: z.string().trim().max(64).optional(),
+    role: EcrReviewRoleSchema,
+    roleLabel: z.string().trim().max(64).optional(),
+    assigneeName: z.string().trim().max(80),
+    assigneeUserId: z.string().trim().max(80).nullable().optional(),
+    required: z.boolean().optional(),
+  })
+  .strict();
+
+const EcrInventoryPlanSchema = z
+  .object({
+    currentStock: z.number().finite().min(0).max(1e9).nullable().optional(),
+    inTransitPo: z.number().finite().min(0).max(1e9).nullable().optional(),
+    supplierWip: z.number().finite().min(0).max(1e9).nullable().optional(),
+    disposition: z.string().trim().max(600).nullable().optional(),
+  })
+  .strict();
+
+const TargetMaterialsSchema = z.union([
+  z.array(z.string().trim().min(1).max(80)).min(1).max(50),
+  z.string().trim().min(1).max(2000),
+]);
+
 export const EcrCreateSchema = z
   .object({
     title: z.string().trim().min(2).max(200),
-    reasonType: EcrReasonTypeSchema,
-    targetMaterials: z.array(z.string().trim().min(1).max(80)).min(1).max(30),
+    reasonType: EcrReasonTypeSchema.optional(),
+    targetMaterials: TargetMaterialsSchema,
     moldCostEst: z.number().finite().min(0).max(1e9).optional(),
     obsoleteStockEst: z.number().finite().min(0).max(1e9).optional(),
     cycleDaysEst: z.number().int().min(0).max(1000).optional(),
-    evalNote: z.string().trim().max(600).optional(),
+    evalNote: z.string().trim().max(1000).optional(),
     submitImmediately: z.boolean().optional(),
+    applyDate: z.string().trim().max(40).optional(),
+    projectName: z.string().trim().max(160).optional(),
+    productModel: z.string().trim().max(160).optional(),
+    beforeChangeDesc: z.string().trim().max(4000).optional(),
+    afterChangePlan: z.string().trim().max(4000).optional(),
+    rohsCompliant: z.boolean().optional(),
+    rdTestResult: z.string().trim().max(4000).optional(),
+    qaTestResult: z.string().trim().max(4000).optional(),
+    pilotRunQty: z.number().int().min(0).max(1e7).optional(),
+    inventoryPlan: EcrInventoryPlanSchema.optional(),
+    involvesCertification: z.boolean().optional(),
+    notifyDepartments: z.array(z.string().trim().min(1).max(80)).max(30).optional(),
+    reviewNodes: z.array(EcrReviewNodeInputSchema).max(30).optional(),
+    formMode: z.enum(['jl_qa_005', 'legacy']).optional(),
   })
   .strict();
 
 export const EcrTransitionSchema = z
   .object({
     ecrNo: z.string().trim().min(1).max(64),
-    action: z.enum(['submit', 'approve', 'reject', 'convert_to_ecn']),
-    evalNote: z.string().trim().max(600).optional(),
+    action: z.enum(['submit', 'submit_review', 'approve', 'reject', 'convert_to_ecn']),
+    evalNote: z.string().trim().max(1000).optional(),
     switchMode: z.string().trim().max(120).optional(),
     tool: z.string().trim().max(80).optional(),
     overrideReason: z.string().trim().max(300).optional(),
+    reviewNodes: z.array(EcrReviewNodeInputSchema).max(30).optional(),
+  })
+  .strict();
+
+export const EcrNodeSignoffSchema = z
+  .object({
+    ecrNo: z.string().trim().min(1).max(64),
+    nodeId: z.string().trim().min(1).max(64),
+    decision: z.enum(['approved', 'rejected']),
+    comment: z.string().trim().max(1000).optional(),
+  })
+  .strict();
+
+export const EcrNotifyDispatchSchema = z
+  .object({
+    ecrNo: z.string().trim().min(1).max(64),
+    mode: z.enum(['dry_run', 'mark_notified']).optional(),
+    departments: z.array(z.string().trim().min(1).max(80)).max(30).optional(),
+    note: z.string().trim().max(600).optional(),
+  })
+  .strict();
+
+const ExternalTableKeySchema = z.string().trim().min(1).max(120).optional();
+
+export const EcrHistoricalImportItemSchema = z
+  .object({
+    externalTableKey: ExternalTableKeySchema,
+    externalRecordId: z.string().trim().min(1).max(120),
+    ecrNo: z.string().trim().min(1).max(64).optional(),
+    title: z.string().trim().min(1).max(200),
+    applicant: z.string().trim().max(80).optional(),
+    applyDate: z.string().trim().max(40).optional(),
+    projectName: z.string().trim().max(160).optional(),
+    productModel: z.string().trim().max(160).optional(),
+    reasonType: EcrReasonTypeSchema.optional(),
+    beforeChangeDesc: z.string().trim().max(4000).optional(),
+    afterChangePlan: z.string().trim().max(4000).optional(),
+    targetMaterials: z.union([z.array(z.string().trim().max(80)).max(50), z.string().trim().max(2000)]).optional(),
+    rohsCompliant: z.boolean().optional(),
+    rdTestResult: z.string().trim().max(4000).optional(),
+    qaTestResult: z.string().trim().max(4000).optional(),
+    pilotRunQty: z.number().int().min(0).max(1e7).optional(),
+    inventoryPlan: EcrInventoryPlanSchema.optional(),
+    involvesCertification: z.boolean().optional(),
+    notifyDepartments: z.array(z.string().trim().min(1).max(80)).max(30).optional(),
+    status: z.enum(['notified_archived', 'rejected']).optional(),
+    evalNote: z.string().trim().max(1000).optional(),
+    reviewNodes: z.array(z.any()).max(30).optional(),
+  })
+  .strict();
+
+export const EcrHistoricalImportSchema = z
+  .object({
+    externalTableKey: ExternalTableKeySchema,
+    records: z.array(EcrHistoricalImportItemSchema).min(1).max(500),
   })
   .strict();
 

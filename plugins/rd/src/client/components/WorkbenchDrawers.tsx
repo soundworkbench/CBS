@@ -51,6 +51,7 @@ export interface WorkbenchSheetProps {
   headerAction?: React.ReactNode;
   body: React.ReactNode;
   footer: React.ReactNode;
+  width?: number;
   focusNodeKey: string | null;
 }
 
@@ -104,6 +105,7 @@ export function buildWorkbenchSheetProps(args: BuildWorkbenchSheetArgs): Workben
       headerAction: sheet.payload.headerAction,
       body: sheet.payload.body,
       footer: sheet.payload.footer ?? null,
+      width: sheet.payload.width,
       focusNodeKey: null,
     };
   }

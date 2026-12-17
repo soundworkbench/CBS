@@ -20,6 +20,7 @@ export interface DetailSheetProps {
   headerAction?: ReactNode;
   body: ReactNode;
   footer: ReactNode;
+  width?: number;
   focusNodeKey?: string | null;
   onRequestClose: (velocity?: number) => void;
 }
@@ -33,6 +34,7 @@ export function DetailSheet({
   headerAction,
   body,
   footer,
+  width,
   focusNodeKey,
   onRequestClose,
 }: DetailSheetProps) {
@@ -50,7 +52,7 @@ export function DetailSheet({
   const wasOpenBeforeSwapRef = useRef(false);
 
   const [reducedMotion, setReducedMotion] = useState(prefersReducedMotion);
-  const widthRef = useRef(420);
+  const widthRef = useRef(width ?? 420);
   const dragCleanup = useRef<(() => void) | null>(null);
   useLayoutEffect(() => {
     const sheet = sheetRef.current;
@@ -67,15 +69,15 @@ export function DetailSheet({
   useLayoutEffect(() => {
     const sheet = sheetRef.current;
     if (!sheet) return;
-    widthRef.current = sheet.getBoundingClientRect().width || 420;
+    widthRef.current = sheet.getBoundingClientRect().width || width || 420;
     const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(([size]) => {
       if (!size) return;
-      const width = size.borderBoxSize?.[0]?.inlineSize ?? size.contentRect.width;
-      if (width > 0) widthRef.current = width;
+      const measured = size.borderBoxSize?.[0]?.inlineSize ?? size.contentRect.width;
+      if (measured > 0) widthRef.current = measured;
     }) : null;
     observer?.observe(sheet);
     return () => observer?.disconnect();
-  }, []);
+  }, [width]);
 
   useEffect(() => {
     const query = window.matchMedia?.('(prefers-reduced-motion: reduce)');
@@ -276,9 +278,19 @@ export function DetailSheet({
     window.addEventListener('pointercancel', onEnd);
   };
 
+  const sheetClassName = width === 640
+    ? 'cs-sheet w-full max-w-[640px]'
+    : width
+      ? 'cs-sheet w-full'
+      : 'cs-sheet';
+
   return (
-    <aside className="cs-sheet" id="detailSheet" ref={sheetRef} role="dialog" aria-label="详情抽屉"
-      aria-hidden={!open} data-open={open} tabIndex={-1} style={{ zIndex: OVERLAY_LAYER }}>
+    <aside className={sheetClassName} id="detailSheet" ref={sheetRef} role="dialog" aria-label="详情抽屉"
+      aria-hidden={!open} data-open={open} data-sheet-width={width ?? undefined} tabIndex={-1}
+      style={{
+        zIndex: OVERLAY_LAYER,
+        ...(width ? { width: '100%', maxWidth: `min(${width}px, 92vw)` } : undefined),
+      }}>
       <div
         className="cs-sheet-grab"
         title="向右拖动关闭"
@@ -312,7 +324,8 @@ export function DetailSheet({
       </div>
       <div
         key={swapKey}
-        className={`cs-sheet-body ${wasOpenBeforeSwapRef.current ? 'is-swap' : ''}`}
+        className={`cs-sheet-body ${wasOpenBeforeSwapRef.current ? 'is-swap' : ''}${width ? ' overflow-x-hidden' : ''}`}
+        style={width ? { overflowX: 'hidden' } : undefined}
       >
         {body}
       </div>

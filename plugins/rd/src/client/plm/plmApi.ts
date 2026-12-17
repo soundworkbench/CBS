@@ -27,6 +27,11 @@ export {
   fetchPlmEcrs,
   createPlmEcr,
   transitionPlmEcr,
+  signoffPlmEcrNode,
+  fetchPlmEcrNotifyPreview,
+  dispatchPlmEcrNotify,
+  importPlmHistoricalEcrs,
+  searchPlmEmployeeDirectory,
   signoffPlmEcn,
   verifyClosePlmEcn,
   // P2-F

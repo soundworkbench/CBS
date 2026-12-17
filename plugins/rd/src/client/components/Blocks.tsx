@@ -266,6 +266,7 @@ export function RdPlmBlock() {
           headerAction={drawer?.headerAction}
           body={drawer?.body ?? null}
           footer={drawer?.footer ?? null}
+          width={drawer?.width}
           focusNodeKey={null}
           onRequestClose={() => setDrawer(null)}
         />
