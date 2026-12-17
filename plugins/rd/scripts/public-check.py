@@ -5,6 +5,7 @@ import re
 import subprocess
 import sys
 import tarfile
+import zlib
 
 RULES = {
     'phone': rb'(?<![a-zA-Z0-9])1[3-9][0-9]{9}(?![a-zA-Z0-9])',
@@ -17,26 +18,66 @@ compiled = [(label, re.compile(expr, re.I)) for label, expr in RULES.items()]
 failed = False
 count = 0
 
-def scan(data, key, depth=0):
-    global failed, count
-    count += 1
+def scan_text(data, key):
+    global failed
     for label, rule in compiled:
         match = rule.search(data)
         if match:
             print(label, key, 'line', data.count(b'\n', 0, match.start()) + 1)
             failed = True
-    if data.startswith(b'\x1f\x8b'):
-        if depth >= 2:
-            raise ValueError('nested archive')
-        with tarfile.open(fileobj=io.BytesIO(data), mode='r:gz') as archive:
+
+def scan_gzip_header(data, key):
+    # zlib has already validated the lengths, terminators and optional FHCRC.
+    flags = data[3]
+    pos = 10
+    if flags & 4:  # FEXTRA
+        size = int.from_bytes(data[pos:pos+2], 'little')
+        pos += 2
+        scan_text(data[pos:pos+size], key + '/extra')
+        pos += size
+    for flag, field in ((8, '/filename'), (16, '/comment')):
+        if flags & flag:
+            end = data.index(b'\0', pos)
+            scan_text(data[pos:end], key + field)
+            pos = end + 1
+
+def scan(data, key, depth=0):
+    global count
+    count += 1
+    if not data.startswith(b'\x1f\x8b'):
+        scan_text(data, key)
+        return
+    if depth >= 2:
+        raise ValueError('nested archive')
+
+    stream = zlib.decompressobj(16 + zlib.MAX_WBITS)
+    try:
+        tar_bytes = stream.decompress(data)
+        if not stream.eof:
+            raise zlib.error('incomplete gzip stream')
+        scan_gzip_header(data, key)
+        with tarfile.open(fileobj=io.BytesIO(tar_bytes), mode='r:') as archive:
+            offset = 0
             for n, member in enumerate(archive):
-                if member.isfile():
-                    if member.size > 64 << 20:
-                        raise ValueError('oversized archive member')
-                    scan(member.name.encode(), key + '/path-' + str(n), depth+1)
-                    scan(archive.extractfile(member).read(), key + '/' + str(n), depth+1)
-                elif not member.isdir():
+                if not (member.isfile() or member.isdir()):
                     raise ValueError('unsupported archive member')
+                if not 0 <= member.size <= 64 << 20:
+                    raise ValueError('oversized archive member')
+                scan(member.name.encode(), key + '/path-' + str(n), depth+1)
+                # Include padding and extended tar headers, but never rescan
+                # a nested gzip payload as plaintext.
+                scan_text(tar_bytes[offset:member.offset_data], key + '/header-' + str(n))
+                offset = member.offset_data
+                if member.isfile():
+                    scan(archive.extractfile(member).read(), key + '/' + str(n), depth+1)
+                    offset += member.size
+            scan_text(tar_bytes[offset:], key + '/tar-trailing')
+    except (zlib.error, tarfile.TarError, EOFError):
+        # Check disguised plaintext and still reject unverifiable archives.
+        scan_text(data, key)
+        raise
+    if stream.unused_data:
+        scan(stream.unused_data, key + '/trailing', depth+1)
 
 def git(*args, data=None):
     return subprocess.check_output(['git', '--no-replace-objects', *args], input=data)
