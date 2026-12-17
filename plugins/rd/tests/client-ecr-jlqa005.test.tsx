@@ -2,6 +2,7 @@
 import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
+import { chooseOption } from './rd-select';
 import type { PlmEcr } from '../src/shared/plm/index';
 
 vi.mock('../src/client/plm/plmApi.js', () => ({
@@ -13,11 +14,12 @@ vi.mock('../src/client/plm/plmApi.js', () => ({
   fetchPlmWhereUsed: vi.fn().mockResolvedValue({ topLevelProducts: [], bomRefs: [], usedInProducts: [] }),
   searchPlmEmployeeDirectory: vi.fn().mockResolvedValue({
     items: [
-      { name: '李质量', source: 'directory' },
-      { name: '王产品', source: 'directory' },
-      { name: '赵项目', source: 'directory' },
+      { userId: 'u_dqe', name: '李质量', source: 'directory' },
+      { userId: 'u_dqe_2', name: '李质量', source: 'directory' },
+      { userId: 'u_pm', name: '王产品', source: 'directory' },
+      { userId: 'u_pjm', name: '赵项目', source: 'directory' },
     ],
-    total: 3,
+    total: 4,
   }),
   fetchPlmEcrNotifyPreview: vi.fn().mockResolvedValue({
     ok: true,
@@ -285,5 +287,46 @@ describe('JL-QA-005 V1.5 ECR Frontend Components', () => {
     const formRoot = formContainer.querySelector('[data-plm-new-ecr-form]') as HTMLElement;
     expect(formRoot.className).toContain('max-w-[640px]');
     expect(formRoot.className).toContain('overflow-x-hidden');
+  });
+
+  it('binds reviewer assigneeUserId from directory selection and disambiguates duplicate names', async () => {
+    const onSubmit = vi.fn().mockResolvedValue(undefined);
+    const { container } = render(
+      <PlmNewEcrFormContent
+        parts={[{ sap: '5021000088', name: '测试料号' } as any]}
+        onSubmit={onSubmit}
+        onCancel={vi.fn()}
+      />,
+    );
+
+    const titleInput = container.querySelector('#plmNewEcrTitle') as HTMLInputElement;
+    fireEvent.change(titleInput, { target: { value: '绑定账号防代签测试变更单' } });
+
+    // Submitting without choosing a bound DQE user must be blocked client-side
+    fireEvent.click(container.querySelector('[data-plm-submit-ecr]')!);
+    expect(onSubmit).not.toHaveBeenCalled();
+
+    // Wait for employee directory to load (200ms debounce)
+    const dqeRow = container.querySelector('[data-plm-draft-node-role="dqe"]') as HTMLElement;
+    const dqeTrigger = dqeRow.querySelector('[role="combobox"]') as HTMLElement;
+    await waitFor(
+      async () => {
+        await chooseOption(dqeTrigger, 'u_dqe_2');
+      },
+      { timeout: 2000 },
+    );
+
+    fireEvent.click(container.querySelector('[data-plm-submit-ecr]')!);
+    await waitFor(() => {
+      expect(onSubmit).toHaveBeenCalledTimes(1);
+    });
+    const submittedPayload = onSubmit.mock.calls[0]![0];
+    expect(submittedPayload.reviewNodes).toEqual([
+      expect.objectContaining({
+        role: 'dqe',
+        assigneeName: '李质量',
+        assigneeUserId: 'u_dqe_2',
+      }),
+    ]);
   });
 });

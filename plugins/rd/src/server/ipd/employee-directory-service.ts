@@ -6,6 +6,7 @@ import { parseJsonArray, parseJsonObject, toPlainRow } from './ipd-error';
 export type EmployeeDirectorySource = 'directory' | 'project_fallback';
 
 export interface EmployeeDirectoryItem {
+  userId?: string | null;
   name: string;
   source: EmployeeDirectorySource;
 }
@@ -50,8 +51,10 @@ function splitOwnerTokens(raw: unknown): string[] {
     .filter(Boolean);
 }
 
-async function readUsersDirectoryNames(db: Database): Promise<string[]> {
-  const names: string[] = [];
+async function readUsersDirectoryEntries(
+  db: Database,
+): Promise<Array<{ userId: string | null; name: string }>> {
+  const entries: Array<{ userId: string | null; name: string }> = [];
 
   if (isPostgresDb(db)) {
     try {
@@ -60,24 +63,41 @@ async function readUsersDirectoryNames(db: Database): Promise<string[]> {
            FROM information_schema.columns
           WHERE table_schema = 'public'
             AND table_name = 'users'
-            AND column_name = 'nickname'`,
+            AND column_name IN ('id', 'nickname')`,
       )) as [Array<{ column_name?: string }>, unknown];
-      const cols = Array.isArray(colCheck?.[0]) ? colCheck[0] : [];
-      if (cols.length > 0) {
-        const res = (await db.sequelize.query(
-          `SELECT DISTINCT "nickname"
-             FROM "public"."users"
-            WHERE "nickname" IS NOT NULL
-              AND BTRIM("nickname") <> ''
-            ORDER BY "nickname" ASC
-            LIMIT 500`,
-        )) as [Array<{ nickname?: unknown }>, unknown];
+      const colNames = new Set(
+        (Array.isArray(colCheck?.[0]) ? colCheck[0] : [])
+          .map((c) => c?.column_name)
+          .filter(Boolean),
+      );
+      if (colNames.has('nickname')) {
+        const hasId = colNames.has('id');
+        const sql = hasId
+          ? `SELECT "id", "nickname"
+               FROM "public"."users"
+              WHERE "nickname" IS NOT NULL
+                AND BTRIM("nickname") <> ''
+              ORDER BY "nickname" ASC, "id" ASC
+              LIMIT 500`
+          : `SELECT DISTINCT "nickname"
+               FROM "public"."users"
+              WHERE "nickname" IS NOT NULL
+                AND BTRIM("nickname") <> ''
+              ORDER BY "nickname" ASC
+              LIMIT 500`;
+        const res = (await db.sequelize.query(sql)) as [
+          Array<{ id?: unknown; nickname?: unknown }>,
+          unknown,
+        ];
         const rows = Array.isArray(res?.[0]) ? res[0] : [];
         for (const row of rows) {
           const clean = sanitizeEmployeeDisplayName(row?.nickname);
-          if (clean) names.push(clean);
+          if (!clean) continue;
+          const uid =
+            hasId && row?.id != null && String(row.id).trim() ? String(row.id).trim() : null;
+          entries.push({ userId: uid, name: clean });
         }
-        return names;
+        return entries;
       }
     } catch {
       // Fall through to ORM lookup
@@ -88,21 +108,28 @@ async function readUsersDirectoryNames(db: Database): Promise<string[]> {
   if (usersCol?.model && typeof usersCol.model.findAll === 'function') {
     try {
       const attrs = usersCol.model.rawAttributes;
-      const queryAttrs = attrs && 'nickname' in attrs ? ['nickname'] : undefined;
+      const queryAttrs =
+        attrs && 'nickname' in attrs
+          ? 'id' in attrs
+            ? ['id', 'nickname']
+            : ['nickname']
+          : undefined;
       const rows = (await usersCol.model.findAll(
         queryAttrs ? { attributes: queryAttrs } : undefined,
       )) as unknown[];
       for (const item of rows) {
         const plain = toPlainRow(item);
         const clean = sanitizeEmployeeDisplayName(plain.nickname);
-        if (clean) names.push(clean);
+        if (!clean) continue;
+        const uid = plain.id != null && String(plain.id).trim() ? String(plain.id).trim() : null;
+        entries.push({ userId: uid, name: clean });
       }
     } catch {
       // Ignore unavailable users collection
     }
   }
 
-  return names;
+  return entries;
 }
 
 async function readSyncedProjectMemberFallbackNames(db: Database): Promise<string[]> {
@@ -170,15 +197,22 @@ export async function listIpdEmployeeDirectory(
   const search = typeof options.search === 'string' ? options.search.trim().toLowerCase() : '';
   const limit = Math.max(1, Math.min(200, Number(options.limit ?? 100) || 100));
 
-  const dirNames = await readUsersDirectoryNames(db);
+  const dirEntries = await readUsersDirectoryEntries(db);
   const seen = new Map<string, EmployeeDirectoryItem>();
   let source: EmployeeDirectoryResponse['source'] = 'empty';
 
-  if (dirNames.length > 0) {
+  if (dirEntries.length > 0) {
     source = 'directory';
-    for (const name of dirNames) {
-      const key = name.toLowerCase();
-      if (!seen.has(key)) seen.set(key, { name, source: 'directory' });
+    for (const entry of dirEntries) {
+      const key = entry.userId ? `uid:${entry.userId}` : `name:${entry.name.toLowerCase()}`;
+      if (!seen.has(key)) {
+        seen.set(
+          key,
+          entry.userId
+            ? { userId: entry.userId, name: entry.name, source: 'directory' }
+            : { name: entry.name, source: 'directory' },
+        );
+      }
     }
   } else {
     const fallbackNames = await readSyncedProjectMemberFallbackNames(db);

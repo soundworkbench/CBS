@@ -205,6 +205,7 @@ export async function createEcr(
     ? normalizeAndValidateReviewNodes(data.reviewNodes, {
         involvesCertification,
         requireDqeAssignee: data.submitImmediately !== false,
+        applicantUserId: actor.userId,
       })
     : [];
 
@@ -415,6 +416,7 @@ export async function transitionEcr(
       const validatedNodes = normalizeAndValidateReviewNodes(sourceNodes, {
         involvesCertification: Boolean(ecr.involvesCertification),
         requireDqeAssignee: true,
+        applicantUserId: ecr.applicantUserId ?? actor.userId,
       });
       await ecrModel.update(
         {
@@ -725,7 +727,7 @@ export async function signoffEcrReviewNode(
       );
     }
 
-    // Strict node ownership & permission validation
+    // Strict node ownership & user-ID binding validation (no name-only fallback!)
     if (!isValidAssigneeName(targetNode.assigneeName)) {
       throw new PlmServiceError(
         'REVIEW_NODE_UNASSIGNED',
@@ -734,15 +736,21 @@ export async function signoffEcrReviewNode(
         { nodeId, role: targetNode.role },
       );
     }
-    const matchesUserId = Boolean(
-      targetNode.assigneeUserId && actor.userId && targetNode.assigneeUserId === actor.userId,
-    );
-    const matchesName = Boolean(
-      !targetNode.assigneeUserId &&
-        targetNode.assigneeName.trim() &&
-        actor.name.trim() === targetNode.assigneeName.trim(),
-    );
-    const allowed = Boolean(options.isAdmin || matchesUserId || matchesName);
+
+    const expectedUserId = targetNode.assigneeUserId?.trim() || null;
+    const actorUserId = actor.userId?.trim() || null;
+
+    if (!expectedUserId && !options.isAdmin) {
+      throw new PlmServiceError(
+        'REVIEW_NODE_UNBOUND_USER',
+        403,
+        `会签节点「${targetNode.roleLabel}」未绑定系统用户 ID，禁止凭姓名代签，请重新指派绑定账号`,
+        { nodeId, role: targetNode.role, expectedAssignee: targetNode.assigneeName },
+      );
+    }
+
+    const matchesUserId = Boolean(expectedUserId && actorUserId && expectedUserId === actorUserId);
+    const allowed = Boolean(options.isAdmin || matchesUserId);
     if (!allowed) {
       throw new PlmServiceError(
         'REVIEW_NODE_FORBIDDEN',
@@ -751,7 +759,30 @@ export async function signoffEcrReviewNode(
         {
           nodeId,
           expectedAssignee: targetNode.assigneeName,
+          expectedAssigneeUserId: expectedUserId,
           actorName: actor.name,
+          actorUserId,
+        },
+      );
+    }
+
+    // Separation of Duties (SoD): applicant MUST NOT sign off their own ECR
+    const applicantId = ecr.applicantUserId?.trim() || null;
+    const applicantName = ecr.applicant?.trim() || null;
+    const isSameApplicantById = Boolean(applicantId && actorUserId && applicantId === actorUserId);
+    const isSameApplicantByLegacyName = Boolean(
+      !applicantId && applicantName && actor.name.trim() && applicantName === actor.name.trim(),
+    );
+    if (isSameApplicantById || isSameApplicantByLegacyName) {
+      throw new PlmServiceError(
+        'SOD_VIOLATION',
+        403,
+        `变更申请 ${ecrNo} 触发职责分离（SoD）约束：申请人（${actor.name}）严禁自行签批会签节点「${targetNode.roleLabel}」`,
+        {
+          ecrNo,
+          nodeId,
+          applicantUserId: applicantId,
+          actorUserId,
         },
       );
     }

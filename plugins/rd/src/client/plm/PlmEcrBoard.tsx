@@ -1051,6 +1051,11 @@ interface DraftReviewNode extends PlmEcrReviewNodeInput {
   localId: string;
 }
 
+interface DirectoryUserOption {
+  userId: string;
+  name: string;
+}
+
 export function PlmNewEcrFormContent({
   parts,
   submitting = false,
@@ -1083,12 +1088,20 @@ export function PlmNewEcrFormContent({
 
   // Countersignature nodes: DQE always locked!
   const [reviewNodes, setReviewNodes] = useState<DraftReviewNode[]>([
-    { localId: 'dqe_locked', role: 'dqe', roleLabel: '质量人员 (DQE)', assigneeName: '', required: true },
+    {
+      localId: 'dqe_locked',
+      role: 'dqe',
+      roleLabel: '质量人员 (DQE)',
+      assigneeName: '',
+      assigneeUserId: null,
+      required: true,
+    },
   ]);
   const [empQuery, setEmpQuery] = useState('');
-  const [empOptions, setEmpOptions] = useState<string[]>([]);
+  const [empOptions, setEmpOptions] = useState<DirectoryUserOption[]>([]);
+  const [knownUsers, setKnownUsers] = useState<Record<string, DirectoryUserOption>>({});
   const [newNodeRole, setNewNodeRole] = useState<PlmEcrReviewRole>('rd_lead');
-  const [newNodeName, setNewNodeName] = useState('');
+  const [newNodeUserId, setNewNodeUserId] = useState('');
 
   const [notifyDepartments, setNotifyDepartments] = useState<string[]>([
     '研发部',
@@ -1108,6 +1121,7 @@ export function PlmNewEcrFormContent({
           role: 'product_manager',
           roleLabel: '产品经理',
           assigneeName: '',
+          assigneeUserId: null,
           required: true,
         });
       }
@@ -1117,6 +1131,7 @@ export function PlmNewEcrFormContent({
           role: 'project_manager',
           roleLabel: '项目经理',
           assigneeName: '',
+          assigneeUserId: null,
           required: true,
         });
       }
@@ -1124,13 +1139,24 @@ export function PlmNewEcrFormContent({
     });
   }, [involvesCertification]);
 
-  // Sanitized Zero-PII employee directory search
+  // Sanitized Zero-PII employee directory search (must include bound userId)
   useEffect(() => {
     let cancelled = false;
     const timer = window.setTimeout(() => {
-      searchPlmEmployeeDirectory(empQuery, 12)
+      searchPlmEmployeeDirectory(empQuery, 20)
         .then((res) => {
-          if (!cancelled) setEmpOptions((res.items ?? []).map((x) => x.name));
+          if (cancelled) return;
+          const bound: DirectoryUserOption[] = (res.items ?? [])
+            .filter((x) => typeof x.userId === 'string' && x.userId.trim().length > 0 && x.name.trim().length > 0)
+            .map((x) => ({ userId: String(x.userId).trim(), name: x.name.trim() }));
+          setEmpOptions(bound);
+          if (bound.length > 0) {
+            setKnownUsers((prev) => {
+              const next = { ...prev };
+              for (const u of bound) next[u.userId] = u;
+              return next;
+            });
+          }
         })
         .catch(() => {
           if (!cancelled) setEmpOptions([]);
@@ -1196,9 +1222,19 @@ export function PlmNewEcrFormContent({
     role === 'dqe' ||
     (involvesCertification && (role === 'product_manager' || role === 'project_manager'));
 
-  const updateNodeAssignee = (localId: string, name: string) => {
+  const updateNodeAssigneeByUserId = (localId: string, userId: string) => {
+    const cleanId = userId.trim();
+    const user = cleanId ? knownUsers[cleanId] : undefined;
     setReviewNodes((prev) =>
-      prev.map((n) => (n.localId === localId ? { ...n, assigneeName: name } : n)),
+      prev.map((n) =>
+        n.localId === localId
+          ? {
+              ...n,
+              assigneeUserId: user ? user.userId : null,
+              assigneeName: user ? user.name : '',
+            }
+          : n,
+      ),
     );
   };
 
@@ -1208,8 +1244,9 @@ export function PlmNewEcrFormContent({
   };
 
   const addCustomNode = () => {
-    const clean = newNodeName.trim();
-    if (!clean) return;
+    const cleanId = newNodeUserId.trim();
+    const user = cleanId ? knownUsers[cleanId] : undefined;
+    if (!user) return;
     const roleLabel =
       REVIEW_ROLE_OPTIONS.find((r) => r.value === newNodeRole)?.label ?? '确认人员';
     setReviewNodes((prev) => [
@@ -1218,11 +1255,29 @@ export function PlmNewEcrFormContent({
         localId: `node_${Date.now()}_${prev.length}`,
         role: newNodeRole,
         roleLabel,
-        assigneeName: clean,
+        assigneeName: user.name,
+        assigneeUserId: user.userId,
         required: true,
       },
     ]);
-    setNewNodeName('');
+    setNewNodeUserId('');
+  };
+
+  const formatUserLabel = (user: DirectoryUserOption, pool: DirectoryUserOption[]) => {
+    const sameNameCount = pool.filter((u) => u.name === user.name).length;
+    return sameNameCount > 1 ? `${user.name} (ID: ${user.userId})` : user.name;
+  };
+
+  const getUserSelectOptions = (selectedUserId: string | null | undefined, placeholder: string) => {
+    const pool: DirectoryUserOption[] = [...empOptions];
+    const cleanSelected = selectedUserId?.trim();
+    if (cleanSelected && !pool.some((u) => u.userId === cleanSelected) && knownUsers[cleanSelected]) {
+      pool.unshift(knownUsers[cleanSelected]!);
+    }
+    return [
+      { value: '', label: pool.length > 0 ? placeholder : '暂无可选系统账号' },
+      ...pool.map((u) => ({ value: u.userId, label: formatUserLabel(u, pool) })),
+    ];
   };
 
   const toggleNotifyDept = (dept: string) => {
@@ -1241,17 +1296,26 @@ export function PlmNewEcrFormContent({
       return;
     }
     const dqeNode = reviewNodes.find((n) => n.role === 'dqe');
-    if (submitImmediately && (!dqeNode || !dqeNode.assigneeName.trim())) {
-      setErrorMsg('质量人员 (DQE) 为强制必复核节点，请填写 DQE 确认人姓名后再提交发起会签');
+    if (submitImmediately && (!dqeNode || !dqeNode.assigneeName.trim() || !dqeNode.assigneeUserId?.trim())) {
+      setErrorMsg('质量人员 (DQE) 为强制必复核节点，请从员工目录选择绑定账号后再提交发起会签');
       return;
     }
     if (submitImmediately && involvesCertification) {
       const pmNode = reviewNodes.find((n) => n.role === 'product_manager');
       const pjmNode = reviewNodes.find((n) => n.role === 'project_manager');
-      if (!pmNode?.assigneeName.trim() || !pjmNode?.assigneeName.trim()) {
-        setErrorMsg('涉及认证变更时必须指定产品经理与项目经理确认人后再提交发起会签');
+      if (
+        !pmNode?.assigneeName.trim() ||
+        !pmNode?.assigneeUserId?.trim() ||
+        !pjmNode?.assigneeName.trim() ||
+        !pjmNode?.assigneeUserId?.trim()
+      ) {
+        setErrorMsg('涉及认证变更时必须从员工目录选择产品经理与项目经理确认人后再提交发起会签');
         return;
       }
+    }
+    if (submitImmediately && reviewNodes.some((n) => !n.assigneeUserId?.trim())) {
+      setErrorMsg('所有会签确认人必须从员工目录中选择以绑定系统账号，不支持仅手填姓名');
+      return;
     }
     setErrorMsg(null);
     try {
@@ -1593,14 +1657,16 @@ export function PlmNewEcrFormContent({
                     </div>
                   )}
                 </div>
-                <input
-                  type="text"
-                  className="plm-input"
+                <RdSelect
+                  aria-label={`选择${node.roleLabel}确认人`}
+                  className="cs-select"
                   style={{ minWidth: 0, width: '100%' }}
-                  list="plm-emp-dir-datalist"
-                  placeholder={`输入或选择${node.roleLabel}姓名`}
-                  value={node.assigneeName}
-                  onChange={(e) => updateNodeAssignee(node.localId, e.target.value)}
+                  value={node.assigneeUserId ?? ''}
+                  onValueChange={(uid) => updateNodeAssigneeByUserId(node.localId, uid)}
+                  options={getUserSelectOptions(
+                    node.assigneeUserId,
+                    `请选择${node.roleLabel}（绑定账号）`,
+                  )}
                 />
                 {locked ? (
                   <span className="cs-badge shrink-0 whitespace-nowrap" style={{ flexShrink: 0, whiteSpace: 'nowrap' }}>
@@ -1620,11 +1686,6 @@ export function PlmNewEcrFormContent({
             );
           })}
         </div>
-        <datalist id="plm-emp-dir-datalist">
-          {empOptions.map((name) => (
-            <option key={name} value={name} />
-          ))}
-        </datalist>
 
         <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap', alignItems: 'center' }}>
           <RdSelect
@@ -1635,20 +1696,19 @@ export function PlmNewEcrFormContent({
             onValueChange={(v) => setNewNodeRole(v as PlmEcrReviewRole)}
             options={REVIEW_ROLE_OPTIONS}
           />
-          <input
-            type="text"
-            className="plm-input"
+          <RdSelect
+            aria-label="选择新增确认人"
+            className="cs-select"
             style={{ flex: '1 1 160px', minWidth: 160 }}
-            list="plm-emp-dir-datalist"
-            placeholder="输入确认人姓名"
-            value={newNodeName}
-            onChange={(e) => setNewNodeName(e.target.value)}
+            value={newNodeUserId}
+            onValueChange={setNewNodeUserId}
+            options={getUserSelectOptions(newNodeUserId, '选择确认人（绑定账号）')}
           />
           <button
             type="button"
             className="cs-btn cs-btn--secondary plm-btn-sm"
             style={{ flexShrink: 0, whiteSpace: 'nowrap' }}
-            disabled={!newNodeName.trim()}
+            disabled={!newNodeUserId.trim()}
             onClick={addCustomNode}
           >
             + 添加确认人

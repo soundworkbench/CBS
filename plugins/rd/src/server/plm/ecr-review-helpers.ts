@@ -45,6 +45,10 @@ export function isValidAssigneeName(name: string | null | undefined): boolean {
   return trimmed.length > 0 && !trimmed.startsWith(PLACEHOLDER_ASSIGNEE_PREFIX);
 }
 
+export function isValidAssigneeUserId(userId: string | null | undefined): boolean {
+  return typeof userId === 'string' && userId.trim().length > 0;
+}
+
 export function normalizeTargetMaterials(raw: string[] | string | undefined | null): string[] {
   if (!raw) return [];
   const pieces = Array.isArray(raw)
@@ -59,10 +63,11 @@ export function normalizeAndValidateReviewNodes(
   options: {
     involvesCertification: boolean;
     requireDqeAssignee: boolean;
+    applicantUserId?: string | null;
     existingNodes?: PlmEcrReviewNode[];
   },
 ): PlmEcrReviewNode[] {
-  const { involvesCertification, requireDqeAssignee } = options;
+  const { involvesCertification, requireDqeAssignee, applicantUserId } = options;
   const rawList = Array.isArray(inputNodes) ? inputNodes : [];
 
   const normalized: PlmEcrReviewNode[] = [];
@@ -169,6 +174,42 @@ export function normalizeAndValidateReviewNodes(
       } else {
         existing.required = true;
         existing.lockedReason = lockedReason;
+      }
+    }
+  }
+
+  if (requireDqeAssignee) {
+    // Hard rule 3: Every submitted review node must bind a real system user ID (prevent name-only impersonation)
+    const unboundNodes = normalized.filter(
+      (n) => !isValidAssigneeName(n.assigneeName) || !isValidAssigneeUserId(n.assigneeUserId),
+    );
+    if (unboundNodes.length > 0) {
+      const missingLabels = unboundNodes.map((n) => n.roleLabel).join('、');
+      throw new PlmServiceError(
+        'REVIEW_NODE_USER_ID_REQUIRED',
+        422,
+        `会签确认人必须绑定有效系统用户 ID（请从员工目录中选择），以下节点未绑定账号：${missingLabels}`,
+        { nodeIds: unboundNodes.map((n) => n.nodeId) },
+      );
+    }
+
+    // Hard rule 4: Separation of Duties (SoD) - applicant cannot assign themselves as reviewer
+    const cleanApplicantId = applicantUserId?.trim();
+    if (cleanApplicantId) {
+      const selfAssigned = normalized.find(
+        (n) => n.assigneeUserId?.trim() === cleanApplicantId,
+      );
+      if (selfAssigned) {
+        throw new PlmServiceError(
+          'SOD_VIOLATION',
+          403,
+          `职责分离（SoD）约束：申请人不可将自己指定为会签节点「${selfAssigned.roleLabel}」的确认人`,
+          {
+            nodeId: selfAssigned.nodeId,
+            role: selfAssigned.role,
+            applicantUserId: cleanApplicantId,
+          },
+        );
       }
     }
   }

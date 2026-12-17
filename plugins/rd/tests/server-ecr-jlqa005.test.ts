@@ -659,4 +659,121 @@ describe('JL-QA-005 V1.5 Design Change Review (ECR) Backend', () => {
     expect(afterCollision!.reviewNodes?.length).toBe(1);
     expect(afterCollision!.reviewNodes?.[0]?.nodeId).toBe('live_dqe');
   });
+
+  it('blocks name-only impersonation, unbound review nodes, and applicant self-signoff (SoD)', async () => {
+    const db = createEcrMockDb();
+
+    // 1. Submitting a review node with name only (missing assigneeUserId) must be hard-blocked (422)
+    await expect(
+      createEcr(
+        db,
+        {
+          formMode: 'jl_qa_005',
+          title: '未绑定用户 ID 的会签单',
+          targetMaterials: ['5021000088'],
+          reviewNodes: [{ role: 'dqe', assigneeName: ACTOR_DQE.name }],
+          submitImmediately: true,
+        },
+        ACTOR_INIT,
+      ),
+    ).rejects.toMatchObject({ status: 422, code: 'REVIEW_NODE_USER_ID_REQUIRED' });
+
+    // 2. Applicant assigning themselves as DQE must be hard-blocked (403 SOD_VIOLATION)
+    await expect(
+      createEcr(
+        db,
+        {
+          formMode: 'jl_qa_005',
+          title: '申请人自填 DQE 尝试自批',
+          targetMaterials: ['5021000088'],
+          reviewNodes: [{ role: 'dqe', assigneeName: ACTOR_INIT.name, assigneeUserId: ACTOR_INIT.userId }],
+          submitImmediately: true,
+        },
+        ACTOR_INIT,
+      ),
+    ).rejects.toMatchObject({ status: 403, code: 'SOD_VIOLATION' });
+
+    // 3. Same-name different-account user cannot impersonate bound DQE (403 REVIEW_NODE_FORBIDDEN)
+    const boundEcr = await createEcr(
+      db,
+      {
+        formMode: 'jl_qa_005',
+        title: '同名不同账号防代签测试',
+        targetMaterials: ['5021000088'],
+        reviewNodes: [
+          { nodeId: 'n_dqe_bound', role: 'dqe', assigneeName: ACTOR_DQE.name, assigneeUserId: ACTOR_DQE.userId },
+        ],
+        submitImmediately: true,
+      },
+      ACTOR_INIT,
+    );
+    const sameNameImpostor = { userId: 'u_dqe_impostor', name: ACTOR_DQE.name };
+    await expect(
+      signoffEcrReviewNode(
+        db,
+        { ecrNo: boundEcr.ecrNo, nodeId: 'n_dqe_bound', decision: 'approved', comment: '同名代签' },
+        sameNameImpostor,
+      ),
+    ).rejects.toMatchObject({ status: 403, code: 'REVIEW_NODE_FORBIDDEN' });
+
+    // 4. Legacy DB row with assigneeUserId=null cannot be signed off by name match (403 REVIEW_NODE_UNBOUND_USER)
+    await db.getCollection('rd_plm_ecrs').model.create({
+      ecr_no: 'ECR-2026-9902',
+      title: '未绑定 ID 的遗留会签单',
+      reason_type: '品质整改',
+      target_materials_json: ['5016000010'],
+      status: 'in_review',
+      applicant: ACTOR_INIT.name,
+      applicant_user_id: ACTOR_INIT.userId,
+      is_historical_import: false,
+      review_nodes_json: [
+        {
+          nodeId: 'n_unbound',
+          role: 'dqe',
+          roleLabel: '质量人员 (DQE)',
+          assigneeName: ACTOR_DQE.name,
+          assigneeUserId: null,
+          required: true,
+          status: 'pending',
+        },
+      ],
+    });
+    await expect(
+      signoffEcrReviewNode(
+        db,
+        { ecrNo: 'ECR-2026-9902', nodeId: 'n_unbound', decision: 'approved', comment: '凭姓名代签' },
+        ACTOR_DQE,
+      ),
+    ).rejects.toMatchObject({ status: 403, code: 'REVIEW_NODE_UNBOUND_USER' });
+
+    // 5. Defense-in-depth: even if DB row has applicant assigned to a node, applicant self-signoff is blocked (403 SOD_VIOLATION)
+    await db.getCollection('rd_plm_ecrs').model.create({
+      ecr_no: 'ECR-2026-9903',
+      title: '申请人自签防线测试',
+      reason_type: '品质整改',
+      target_materials_json: ['5016000010'],
+      status: 'in_review',
+      applicant: ACTOR_INIT.name,
+      applicant_user_id: ACTOR_INIT.userId,
+      is_historical_import: false,
+      review_nodes_json: [
+        {
+          nodeId: 'n_self',
+          role: 'dqe',
+          roleLabel: '质量人员 (DQE)',
+          assigneeName: ACTOR_INIT.name,
+          assigneeUserId: ACTOR_INIT.userId,
+          required: true,
+          status: 'pending',
+        },
+      ],
+    });
+    await expect(
+      signoffEcrReviewNode(
+        db,
+        { ecrNo: 'ECR-2026-9903', nodeId: 'n_self', decision: 'approved', comment: '自签自批' },
+        ACTOR_INIT,
+      ),
+    ).rejects.toMatchObject({ status: 403, code: 'SOD_VIOLATION' });
+  });
 });

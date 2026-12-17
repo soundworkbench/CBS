@@ -758,9 +758,9 @@ export async function importPlmHistoricalEcrs(
 export async function searchPlmEmployeeDirectory(
   q: string,
   limit = 12,
-): Promise<{ items: Array<{ name: string; source: string }>; total: number }> {
+): Promise<{ items: Array<{ userId?: string | null; name: string; source: string }>; total: number }> {
   const { data } = await requestAction<{
-    items: Array<{ name: string; source: string }>;
+    items: Array<{ userId?: string | null; name: string; source: string }>;
     total: number;
   }>({
     action: 'ipdEmployeeDirectory',
