@@ -26,6 +26,7 @@ import type {
 import {
   createPlmEcn,
   createPlmEcr,
+  dispatchPlmEcrNotify,
   fetchPlmBom,
   fetchPlmEcns,
   fetchPlmEcrs,
@@ -39,6 +40,7 @@ import {
   PlmApiError,
   runPlmSapSync,
   signoffPlmEcn,
+  signoffPlmEcrNode,
   togglePlmCadLock,
   transitionPlmEcn,
   transitionPlmEcr,
@@ -86,6 +88,7 @@ export type ActiveDrawerKind =
   | { kind: 'ecn'; id: string }
   | { kind: 'new_ecn' }
   | { kind: 'ecr'; ecrNo: string }
+  | { kind: 'ecr_notify'; ecrNo: string }
   | { kind: 'new_ecr' }
   | { kind: 'part_request' }
   | { kind: 'baseline'; mode: 'freeze' | 'diff' }
@@ -168,6 +171,7 @@ export function usePlmWorkspaceState({
   const retryBom = useCallback(() => setBomRetry((attempt) => attempt + 1), []);
   const [ecns, setEcns] = useState<PlmEcn[]>(cachedEcns?.items ?? []);
   const [ecrs, setEcrs] = useState<PlmEcr[]>(cachedEcrs?.items ?? []);
+  const [autoNotifyEnabled, setAutoNotifyEnabled] = useState<boolean>(false);
   const [vaultFiles, setVaultFiles] = useState<PlmVaultFile[]>(warmVault?.items ?? warmVault?.files ?? []);
   const [vaultTotal, setVaultTotal] = useState<number>(warmVault?.totalAll ?? warmVault?.total ?? warmVault?.items?.length ?? 0);
   const [vaultRefreshVersion, setVaultRefreshVersion] = useState<number>(0);
@@ -185,6 +189,8 @@ export function usePlmWorkspaceState({
   const [verifyingClose, setVerifyingClose] = useState<boolean>(false);
   const [creatingEcn, setCreatingEcn] = useState<boolean>(false);
   const [transitioningEcr, setTransitioningEcr] = useState<boolean>(false);
+  const [signingEcrNode, setSigningEcrNode] = useState<boolean>(false);
+  const [dispatchingEcrNotify, setDispatchingEcrNotify] = useState<boolean>(false);
   const [creatingEcr, setCreatingEcr] = useState<boolean>(false);
   const [runningSapSync, setRunningSapSync] = useState<boolean>(false);
   const [activeDrawer, setActiveDrawer] = useState<ActiveDrawerKind>(null);
@@ -245,7 +251,12 @@ export function usePlmWorkspaceState({
       case 'ecn':
         return load(key, () => swrFetch(swrScopeKey, 'plm:ecns', () => fetchPlmEcns(), { forceRefresh: refresh }), (data) => setEcns(data.items ?? []), refresh);
       case 'ecr':
-        return load(key, () => swrFetch(swrScopeKey, 'plm:ecrs', () => fetchPlmEcrs(), { forceRefresh: refresh }), (data) => setEcrs(data.items ?? []), refresh);
+        return load(key, () => swrFetch(swrScopeKey, 'plm:ecrs', () => fetchPlmEcrs(), { forceRefresh: refresh }), (data) => {
+          setEcrs(data.items ?? []);
+          if (typeof data.autoNotifyEnabled === 'boolean') {
+            setAutoNotifyEnabled(data.autoNotifyEnabled);
+          }
+        }, refresh);
       case 'vault-files':
         return load(key, () => pages.vault.refresh(viewer, () => fetchPlmVaultFiles({ page: 1, pageSize: 50 }), { force: refresh }), (data) => {
           const items = data.items ?? data.files ?? [];
@@ -576,6 +587,55 @@ export function usePlmWorkspaceState({
     [onToast],
   );
 
+  const handleSignoffEcrNode = useCallback(
+    async (
+      ecr: PlmEcr,
+      nodeId: string,
+      decision: 'approved' | 'rejected',
+      comment?: string,
+    ) => {
+      setSigningEcrNode(true);
+      try {
+        const res = await signoffPlmEcrNode({
+          ecrNo: ecr.ecrNo,
+          nodeId,
+          decision,
+          comment,
+        });
+        setEcrs((prev) => prev.map((x) => (x.ecrNo === res.ecr.ecrNo ? res.ecr : x)));
+        onToast?.(
+          decision === 'rejected'
+            ? `${res.ecr.ecrNo} 已签批「不予变更」`
+            : res.allRequiredApproved
+              ? `${res.ecr.ecrNo} 全部必签节点已通过，流转至「评审通过待通告」`
+              : `${res.ecr.ecrNo} 节点「${res.signedNode.roleLabel}」已同意变更`,
+        );
+      } finally {
+        setSigningEcrNode(false);
+      }
+    },
+    [onToast],
+  );
+
+  const handleDispatchEcrNotify = useCallback(
+    async (ecr: PlmEcr, mode: 'dry_run' | 'mark_notified', note?: string) => {
+      setDispatchingEcrNotify(true);
+      try {
+        const res = await dispatchPlmEcrNotify({ ecrNo: ecr.ecrNo, mode, note });
+        setEcrs((prev) => prev.map((x) => (x.ecrNo === res.ecr.ecrNo ? res.ecr : x)));
+        onToast?.(
+          mode === 'mark_notified'
+            ? `${res.ecr.ecrNo} 已标记通知并归档`
+            : `${res.ecr.ecrNo} 通告干跑预演完成`,
+        );
+        return res;
+      } finally {
+        setDispatchingEcrNotify(false);
+      }
+    },
+    [onToast],
+  );
+
   const handleRunSapSync = useCallback(
     async (
       targetType: PlmSapSyncTargetType,
@@ -694,6 +754,18 @@ export function usePlmWorkspaceState({
     [drawerOpen, activeDrawer, onOpenDrawer],
   );
 
+  const openEcrNotifyDrawer = useCallback(
+    (ecr: PlmEcr) => {
+      if (drawerOpen !== false && activeDrawer?.kind === 'ecr_notify' && activeDrawer.ecrNo === ecr.ecrNo) {
+        setActiveDrawer(null);
+        onOpenDrawer(null);
+        return;
+      }
+      setActiveDrawer({ kind: 'ecr_notify', ecrNo: ecr.ecrNo });
+    },
+    [drawerOpen, activeDrawer, onOpenDrawer],
+  );
+
   const openNewEcnDrawer = useCallback(() => {
     setActiveDrawer({ kind: 'new_ecn' });
   }, []);
@@ -737,6 +809,7 @@ export function usePlmWorkspaceState({
     ecns,
     ecrs,
     setEcrs,
+    autoNotifyEnabled,
     vaultFiles: states['vault-files']?.status === 'loaded' ? vaultFiles : warmVault?.items ?? warmVault?.files ?? vaultFiles,
     setVaultFiles,
     vaultTotal: states['vault-files']?.status === 'loaded' ? vaultTotal : warmVault?.totalAll ?? warmVault?.total ?? vaultTotal,
@@ -759,6 +832,8 @@ export function usePlmWorkspaceState({
     verifyingClose,
     creatingEcn,
     transitioningEcr,
+    signingEcrNode,
+    dispatchingEcrNotify,
     creatingEcr,
     runningSapSync,
     activeDrawer,
@@ -776,11 +851,14 @@ export function usePlmWorkspaceState({
     handleCreateEcn,
     handleCreateEcr,
     handleTransitionEcr,
+    handleSignoffEcrNode,
+    handleDispatchEcrNotify,
     handleRunSapSync,
     openPartDrawer,
     openPartSapDrawer,
     openEcnDrawer,
     openEcrDrawer,
+    openEcrNotifyDrawer,
     openNewEcnDrawer,
     openNewEcrDrawer,
     handleSelectTab,

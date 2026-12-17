@@ -10,6 +10,7 @@ import type {
   PlmEcr,
   PlmEcrAction,
   PlmEcrCreateInput,
+  PlmEcrNotifyDispatchResponse,
   PlmBomOverviewResponse,
   PlmPart,
   PlmReleasePackage,
@@ -30,6 +31,7 @@ const PlmNewEcnFormContent = deferPanel(() => import('./PlmEcnDetailDrawers.js')
 const PlmPartDetailContent = deferPanel(() => import('./PlmPartDetailContent.js').then(m => m.PlmPartDetailContent));
 const PlmEcrDetailContent = deferPanel(() => import('./PlmEcrBoard.js').then(m => m.PlmEcrDetailContent));
 const PlmNewEcrFormContent = deferPanel(() => import('./PlmEcrBoard.js').then(m => m.PlmNewEcrFormContent));
+const PlmEcrNotifyPreviewDrawer = deferPanel(() => import('./PlmEcrBoard.js').then(m => m.PlmEcrNotifyPreviewDrawer));
 const PlmPartRequestDrawer = deferPanel(() => import('./PlmPartRequestDrawer.js').then(m => m.PlmPartRequestDrawer));
 const PlmReleasePkgCreateDrawer = deferPanel(() => import('./vault/ReleasePackagesPanel.js').then(m => m.PlmReleasePkgCreateDrawer));
 const PlmReleasePkgDetailDrawer = deferPanel(() => import('./vault/ReleasePackagesPanel.js').then(m => m.PlmReleasePkgDetailDrawer));
@@ -53,6 +55,8 @@ export interface BuildPlmDrawerArgs {
   verifyingClose: boolean;
   creatingEcn: boolean;
   transitioningEcr: boolean;
+  signingEcrNode?: boolean;
+  dispatchingEcrNotify?: boolean;
   creatingEcr: boolean;
   setTab: (tab: PlmTabKey) => void;
   setChangeSubTab: (sub: PlmChangeSubTab) => void;
@@ -87,6 +91,17 @@ export interface BuildPlmDrawerArgs {
     action: PlmEcrAction,
     opts?: { evalNote?: string; switchMode?: string; overrideReason?: string },
   ) => Promise<void>;
+  handleSignoffEcrNode?: (
+    ecr: PlmEcr,
+    nodeId: string,
+    decision: 'approved' | 'rejected',
+    comment?: string,
+  ) => Promise<void>;
+  handleDispatchEcrNotify?: (
+    ecr: PlmEcr,
+    mode: 'dry_run' | 'mark_notified',
+    note?: string,
+  ) => Promise<PlmEcrNotifyDispatchResponse | undefined>;
   handleSelectBom: (sel: ClientPlmBomSelection) => void;
   loadVaultData: () => Promise<void>;
 }
@@ -109,6 +124,8 @@ export function buildPlmDrawerPayload(args: BuildPlmDrawerArgs): PlmDrawerPayloa
     verifyingClose,
     creatingEcn,
     transitioningEcr,
+    signingEcrNode,
+    dispatchingEcrNotify,
     creatingEcr,
     setTab,
     setChangeSubTab,
@@ -129,6 +146,8 @@ export function buildPlmDrawerPayload(args: BuildPlmDrawerArgs): PlmDrawerPayloa
     handleCreateEcn,
     handleCreateEcr,
     handleTransitionEcr,
+    handleSignoffEcrNode,
+    handleDispatchEcrNotify,
     handleSelectBom,
     loadVaultData,
   } = args;
@@ -323,13 +342,16 @@ export function buildPlmDrawerPayload(args: BuildPlmDrawerArgs): PlmDrawerPayloa
     if (!ecr) return null;
     return {
       swapKey: `plm-ecr:${ecr.ecrNo}`,
-      title: ecr.ecrNo,
+      title: `会签详情 · ${ecr.ecrNo}`,
       subtitle: ecr.title,
       body: (
         <PlmEcrDetailContent
           ecr={ecr}
           transitioning={transitioningEcr}
+          signingNode={signingEcrNode}
           onTransition={handleTransitionEcr}
+          onSignoffNode={handleSignoffEcrNode}
+          onOpenNotifyPreview={(target) => setActiveDrawer({ kind: 'ecr_notify', ecrNo: target.ecrNo })}
           onSelectPartSap={(sap) => setActiveDrawer({ kind: 'part', sap })}
           onJumpToEcn={(ecnId) => {
             setChangeSubTab('ecn');
@@ -341,11 +363,31 @@ export function buildPlmDrawerPayload(args: BuildPlmDrawerArgs): PlmDrawerPayloa
     };
   }
 
+  if (activeDrawer.kind === 'ecr_notify') {
+    const ecr = ecrs.find((e) => e.ecrNo === activeDrawer.ecrNo);
+    if (!ecr) return null;
+    return {
+      swapKey: `plm-ecr-notify:${ecr.ecrNo}`,
+      title: `部门通告预览 · ${ecr.ecrNo}`,
+      subtitle: ecr.title,
+      body: (
+        <PlmEcrNotifyPreviewDrawer
+          ecr={ecr}
+          dispatching={dispatchingEcrNotify}
+          onDispatch={async (target, mode, note) =>
+            handleDispatchEcrNotify ? handleDispatchEcrNotify(target, mode, note) : undefined
+          }
+        />
+      ),
+      footer: null,
+    };
+  }
+
   if (activeDrawer.kind === 'new_ecr') {
     return {
       swapKey: 'plm-new-ecr',
-      title: '发起工程变更申请（ECR）',
-      subtitle: '选择目标物料自动反查 Where-Used 影响与安规提示',
+      title: '发起设计变更评审单 (JL-QA-005 V1.5)',
+      subtitle: '质量人员 (DQE) 强制必复核 · 涉及认证变更自动锁定三角色加签',
       body: (
         <PlmNewEcrFormContent
           parts={parts}
