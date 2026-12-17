@@ -709,7 +709,7 @@ describe('Server 2D/ECAD Drawing Diff, Security & Review Hardening', () => {
     expect(ctxEcr.status).toBe(200);
     expect(ctxEcr.body.data.safety_impact_flag).toBe(true);
     expect(ctxEcr.body.data.affected_products_count).toBeGreaterThanOrEqual(1);
-    expect(ctxEcr.body.data.ecr_no).toMatch(/^ECR-\d{4}-\d{3}$/);
+    expect(ctxEcr.body.data.ecr_no).toMatch(/^ECR-\d{4}-\d{4}$/);
 
     const savedEcr = tables.get('rd_plm_ecrs')![0]!;
     expect(savedEcr.safety_impact_flag).toBe(true);

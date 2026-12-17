@@ -48,6 +48,13 @@ export function isEcnAutoNotifyEnabled(env: Record<string, string | undefined> =
   return String(env.RD_ECN_AUTO_NOTIFY_ENABLED ?? '').trim().toLowerCase() === 'true';
 }
 
+const PLACEHOLDER_ASSIGNEE_PREFIX = '待指派';
+
+export function isValidAssigneeName(name: string | null | undefined): boolean {
+  const trimmed = (name ?? '').trim();
+  return trimmed.length > 0 && !trimmed.startsWith(PLACEHOLDER_ASSIGNEE_PREFIX);
+}
+
 export function normalizeTargetMaterials(raw: string[] | string | undefined | null): string[] {
   if (!raw) return [];
   const pieces = Array.isArray(raw)
@@ -113,43 +120,56 @@ export function normalizeAndValidateReviewNodes(
 
   // Hard rule 1: DQE mandatory review cannot be removed
   const dqeNodes = normalized.filter((n) => n.role === 'dqe');
-  const hasValidDqe = dqeNodes.some((n) => n.assigneeName.length > 0);
+  const hasValidDqe = dqeNodes.some((n) => isValidAssigneeName(n.assigneeName));
   if (requireDqeAssignee && !hasValidDqe) {
     throw new PlmServiceError(
       'DQE_REVIEWER_REQUIRED',
       422,
-      '质量人员 (DQE) 为强制必复核节点，不可移除且必须指定确认人',
+      '质量人员 (DQE) 为强制必复核节点，不可移除且必须指定真实确认人',
       { requiredRole: 'dqe' },
     );
   }
 
   // Hard rule 2: involvesCertification enforces DQE + Product Manager + Project Manager
   if (involvesCertification) {
-    const mandatoryCertRoles: Array<{ role: PlmEcrReviewRole; defaultName: string }> = [
-      { role: 'dqe', defaultName: '待指派质量人员 (DQE)' },
-      { role: 'product_manager', defaultName: '待指派产品经理' },
-      { role: 'project_manager', defaultName: '待指派项目经理' },
-    ];
-    for (const req of mandatoryCertRoles) {
-      const existing = normalized.find((n) => n.role === req.role);
+    const mandatoryCertRoles: PlmEcrReviewRole[] = ['dqe', 'product_manager', 'project_manager'];
+
+    if (requireDqeAssignee) {
+      const missingRoles = mandatoryCertRoles.filter(
+        (role) => !normalized.some((n) => n.role === role && isValidAssigneeName(n.assigneeName)),
+      );
+      if (missingRoles.length > 0) {
+        const missingLabels = missingRoles.map((r) => ECR_REVIEW_ROLE_LABELS[r]);
+        throw new PlmServiceError(
+          'CERT_REVIEWER_REQUIRED',
+          422,
+          `涉及认证变更必须同时指定质量人员 (DQE)、产品经理和项目经理真实确认人，缺失：${missingLabels.join('、')}`,
+          { missingRoles },
+        );
+      }
+    }
+
+    for (const role of mandatoryCertRoles) {
+      const existing = normalized.find((n) => n.role === role);
+      const lockedReason =
+        role === 'dqe'
+          ? '质量人员 (DQE) 强制必复核 · 涉及认证变更'
+          : '涉及认证变更强制加签';
       if (!existing) {
-        let nodeId = `node_${req.role}_cert`;
+        let nodeId = `node_${role}_cert`;
         let suffix = 2;
         while (usedIds.has(nodeId)) {
-          nodeId = `node_${req.role}_cert_${suffix++}`;
+          nodeId = `node_${role}_cert_${suffix++}`;
         }
         usedIds.add(nodeId);
         normalized.push({
           nodeId,
-          role: req.role,
-          roleLabel: ECR_REVIEW_ROLE_LABELS[req.role],
-          assigneeName: req.defaultName,
+          role,
+          roleLabel: ECR_REVIEW_ROLE_LABELS[role],
+          assigneeName: '',
           assigneeUserId: null,
           required: true,
-          lockedReason:
-            req.role === 'dqe'
-              ? '质量人员 (DQE) 强制必复核 · 涉及认证变更'
-              : '涉及认证变更强制加签',
+          lockedReason,
           status: 'pending',
           comment: null,
           signedAt: null,
@@ -158,13 +178,7 @@ export function normalizeAndValidateReviewNodes(
         });
       } else {
         existing.required = true;
-        existing.lockedReason =
-          req.role === 'dqe'
-            ? '质量人员 (DQE) 强制必复核 · 涉及认证变更'
-            : '涉及认证变更强制加签';
-        if (!existing.assigneeName) {
-          existing.assigneeName = req.defaultName;
-        }
+        existing.lockedReason = lockedReason;
       }
     }
   }

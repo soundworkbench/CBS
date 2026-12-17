@@ -33,6 +33,7 @@ import { createEcn } from './ecn-service';
 import {
   buildEcrNotifyPreview,
   isEcnAutoNotifyEnabled,
+  isValidAssigneeName,
   normalizeAndValidateReviewNodes,
   normalizeTargetMaterials,
 } from './ecr-review-helpers';
@@ -718,17 +719,23 @@ export async function signoffEcrReviewNode(
     }
 
     // Strict node ownership & permission validation
-    const isPlaceholderAssignee = targetNode.assigneeName.startsWith('待指派');
+    if (!isValidAssigneeName(targetNode.assigneeName)) {
+      throw new PlmServiceError(
+        'REVIEW_NODE_UNASSIGNED',
+        403,
+        `会签节点「${targetNode.roleLabel}」尚未指定具体确认人，禁止任意用户代签`,
+        { nodeId, role: targetNode.role },
+      );
+    }
     const matchesUserId = Boolean(
       targetNode.assigneeUserId && actor.userId && targetNode.assigneeUserId === actor.userId,
     );
     const matchesName = Boolean(
       !targetNode.assigneeUserId &&
-        !isPlaceholderAssignee &&
         targetNode.assigneeName.trim() &&
         actor.name.trim() === targetNode.assigneeName.trim(),
     );
-    const allowed = Boolean(options.isAdmin || matchesUserId || matchesName || isPlaceholderAssignee);
+    const allowed = Boolean(options.isAdmin || matchesUserId || matchesName);
     if (!allowed) {
       throw new PlmServiceError(
         'REVIEW_NODE_FORBIDDEN',
@@ -744,7 +751,6 @@ export async function signoffEcrReviewNode(
 
     const signedNode: PlmEcrReviewNode = {
       ...targetNode,
-      assigneeName: isPlaceholderAssignee ? actor.name : targetNode.assigneeName,
       status: decision,
       comment: comment?.trim() || (decision === 'approved' ? '同意变更' : '不予变更'),
       signedAt: nowIso,
@@ -971,8 +977,31 @@ export async function importHistoricalEcrs(
 
     for (const rec of parsed.data.records) {
       const extId = rec.externalRecordId.trim();
+      const requestedEcrNo = rec.ecrNo?.trim() || '';
+      const matchedByExt = byExtId.get(extId);
+      const matchedByNo = requestedEcrNo ? byEcrNo.get(requestedEcrNo) : undefined;
+
+      if (matchedByExt && !Boolean(matchedByExt.is_historical_import)) {
+        throw new PlmServiceError(
+          'HISTORICAL_IMPORT_CONFLICT',
+          409,
+          `外部记录 ${extId} 命中非历史现网变更单 ${String(matchedByExt.ecr_no)}，禁止通过历史导入覆盖`,
+          { externalRecordId: extId, ecrNo: String(matchedByExt.ecr_no) },
+        );
+      }
+
+      if (!matchedByExt && matchedByNo && !Boolean(matchedByNo.is_historical_import)) {
+        throw new PlmServiceError(
+          'HISTORICAL_IMPORT_CONFLICT',
+          409,
+          `变更单号 ${requestedEcrNo} 已被非历史现网变更单占用（状态：${String(matchedByNo.status ?? '')}），禁止通过历史导入覆盖`,
+          { externalRecordId: extId, ecrNo: requestedEcrNo, existingStatus: matchedByNo.status ?? null },
+        );
+      }
+
       const matched =
-        byExtId.get(extId) ?? (rec.ecrNo ? byEcrNo.get(rec.ecrNo.trim()) : undefined);
+        matchedByExt ??
+        (matchedByNo && Boolean(matchedByNo.is_historical_import) ? matchedByNo : undefined);
 
       const materials = normalizeTargetMaterials(rec.targetMaterials);
       const safeStatus: PlmEcrStatus = rec.status === 'rejected' ? 'rejected' : 'notified_archived';

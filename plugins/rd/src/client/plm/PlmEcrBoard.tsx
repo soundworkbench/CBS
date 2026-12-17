@@ -1208,6 +1208,14 @@ export function PlmNewEcrFormContent({
       setErrorMsg('质量人员 (DQE) 为强制必复核节点，请填写 DQE 确认人姓名后再提交发起会签');
       return;
     }
+    if (submitImmediately && involvesCertification) {
+      const pmNode = reviewNodes.find((n) => n.role === 'product_manager');
+      const pjmNode = reviewNodes.find((n) => n.role === 'project_manager');
+      if (!pmNode?.assigneeName.trim() || !pjmNode?.assigneeName.trim()) {
+        setErrorMsg('涉及认证变更时必须指定产品经理与项目经理确认人后再提交发起会签');
+        return;
+      }
+    }
     setErrorMsg(null);
     try {
       await onSubmit({

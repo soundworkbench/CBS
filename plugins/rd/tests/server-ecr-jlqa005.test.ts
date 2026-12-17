@@ -178,9 +178,75 @@ describe('JL-QA-005 V1.5 Design Change Review (ECR) Backend', () => {
     ).rejects.toMatchObject({ status: 422, code: 'DQE_REVIEWER_REQUIRED' });
   });
 
-  it('auto-enforces DQE + Product Manager + Project Manager when involvesCertification is true', async () => {
+  it('auto-enforces DQE + Product Manager + Project Manager when involvesCertification is true and blocks unassigned placeholders', async () => {
     const db = createEcrMockDb();
 
+    // 1. Submitting immediately without Product Manager / Project Manager must be hard-blocked (422 CERT_REVIEWER_REQUIRED)
+    await expect(
+      createEcr(
+        db,
+        {
+          formMode: 'jl_qa_005',
+          title: '防爆外壳改型涉及认证变更（缺少产品/项目经理）',
+          productModel: 'SW-EX-300',
+          targetMaterials: '5016000010,5016000020',
+          involvesCertification: true,
+          reviewNodes: [
+            { role: 'dqe', assigneeName: ACTOR_DQE.name, assigneeUserId: ACTOR_DQE.userId },
+          ],
+          submitImmediately: true,
+        },
+        ACTOR_INIT,
+      ),
+    ).rejects.toMatchObject({ status: 422, code: 'CERT_REVIEWER_REQUIRED' });
+
+    // 2. Placeholder names ("待指派...") must also be rejected on submission
+    await expect(
+      createEcr(
+        db,
+        {
+          formMode: 'jl_qa_005',
+          title: '防爆外壳改型涉及认证变更（待指派占位符）',
+          targetMaterials: '5016000010',
+          involvesCertification: true,
+          reviewNodes: [
+            { role: 'dqe', assigneeName: ACTOR_DQE.name, assigneeUserId: ACTOR_DQE.userId },
+            { role: 'product_manager', assigneeName: '待指派产品经理' },
+            { role: 'project_manager', assigneeName: '待指派项目经理' },
+          ],
+          submitImmediately: true,
+        },
+        ACTOR_INIT,
+      ),
+    ).rejects.toMatchObject({ status: 422, code: 'CERT_REVIEWER_REQUIRED' });
+
+    // 3. Draft mode auto-populates locked mandatory roles, and submit_review still blocks until real assignees are set
+    const certDraft = await createEcr(
+      db,
+      {
+        formMode: 'jl_qa_005',
+        title: '防爆外壳改型涉及认证变更（草稿）',
+        productModel: 'SW-EX-300',
+        targetMaterials: '5016000010,5016000020',
+        involvesCertification: true,
+        reviewNodes: [
+          { role: 'dqe', assigneeName: ACTOR_DQE.name, assigneeUserId: ACTOR_DQE.userId },
+        ],
+        submitImmediately: false,
+      },
+      ACTOR_INIT,
+    );
+    expect(certDraft.status).toBe('draft');
+    const draftRoles = (certDraft.reviewNodes ?? []).map((n) => n.role);
+    expect(draftRoles).toContain('dqe');
+    expect(draftRoles).toContain('product_manager');
+    expect(draftRoles).toContain('project_manager');
+
+    await expect(
+      transitionEcr(db, { ecrNo: certDraft.ecrNo, action: 'submit_review' }, ACTOR_INIT),
+    ).rejects.toMatchObject({ status: 422, code: 'CERT_REVIEWER_REQUIRED' });
+
+    // 4. Providing real assignees for all three mandatory certification roles succeeds
     const created = await createEcr(
       db,
       {
@@ -199,6 +265,8 @@ describe('JL-QA-005 V1.5 Design Change Review (ECR) Backend', () => {
         },
         reviewNodes: [
           { role: 'dqe', assigneeName: ACTOR_DQE.name, assigneeUserId: ACTOR_DQE.userId },
+          { role: 'product_manager', assigneeName: ACTOR_PM.name, assigneeUserId: ACTOR_PM.userId },
+          { role: 'project_manager', assigneeName: ACTOR_PJM.name, assigneeUserId: ACTOR_PJM.userId },
         ],
         submitImmediately: true,
       },
@@ -218,6 +286,40 @@ describe('JL-QA-005 V1.5 Design Change Review (ECR) Backend', () => {
       expect(node.required).toBe(true);
       expect(node.lockedReason).toBeTruthy();
     }
+
+    // 5. Defense-in-depth: even if a legacy DB row contains an unassigned/placeholder node, nobody can sign it off
+    await db.getCollection('rd_plm_ecrs').model.create({
+      ecr_no: 'ECR-2026-9901',
+      title: '遗留待指派节点测试单',
+      reason_type: '品质整改',
+      target_materials_json: ['5016000010'],
+      status: 'in_review',
+      applicant: ACTOR_INIT.name,
+      is_historical_import: false,
+      review_nodes_json: [
+        {
+          nodeId: 'n_placeholder',
+          role: 'product_manager',
+          roleLabel: '产品经理',
+          assigneeName: '待指派产品经理',
+          assigneeUserId: null,
+          required: true,
+          lockedReason: '涉及认证变更强制加签',
+          status: 'pending',
+          comment: null,
+          signedAt: null,
+          signedBy: null,
+          signedByUserId: null,
+        },
+      ],
+    });
+    await expect(
+      signoffEcrReviewNode(
+        db,
+        { ecrNo: 'ECR-2026-9901', nodeId: 'n_placeholder', decision: 'approved', comment: '越权代签' },
+        ACTOR_OTHER,
+      ),
+    ).rejects.toMatchObject({ status: 403, code: 'REVIEW_NODE_UNASSIGNED' });
   });
 
   it('runs full state machine: draft -> in_review -> electronic signoff -> approved_pending_notify -> notified_archived, and supports rejection', async () => {
@@ -257,6 +359,11 @@ describe('JL-QA-005 V1.5 Design Change Review (ECR) Backend', () => {
       ACTOR_INIT,
     );
     expect(submitted.ecr.status).toBe('in_review');
+
+    // 1b. Generic approve action MUST NOT bypass required review nodes while in_review
+    await expect(
+      transitionEcr(db, { ecrNo: draft.ecrNo, action: 'approve', evalNote: '尝试跳过会签' }, ACTOR_DQE),
+    ).rejects.toMatchObject({ status: 409, code: 'INVALID_ECR_TRANSITION' });
 
     // 2. Unauthorized user cannot sign someone else's node (403 REVIEW_NODE_FORBIDDEN)
     await expect(
@@ -397,5 +504,45 @@ describe('JL-QA-005 V1.5 Design Change Review (ECR) Backend', () => {
         ACTOR_DQE,
       ),
     ).rejects.toMatchObject({ status: 409, code: 'HISTORICAL_IMPORT_READONLY' });
+
+    // Importing a new external record with the same ecrNo as a live in_review ECR MUST be rejected (409) and leave live ECR intact
+    const liveEcr = await createEcr(
+      db,
+      {
+        formMode: 'jl_qa_005',
+        title: '在审现网变更单（禁止被历史导入覆盖）',
+        targetMaterials: ['5021000088'],
+        reviewNodes: [
+          { nodeId: 'live_dqe', role: 'dqe', assigneeName: ACTOR_DQE.name, assigneeUserId: ACTOR_DQE.userId },
+        ],
+        submitImmediately: true,
+      },
+      ACTOR_INIT,
+    );
+    expect(liveEcr.status).toBe('in_review');
+
+    await expect(
+      importHistoricalEcrs(
+        db,
+        {
+          records: [
+            {
+              externalRecordId: 'HIST-2026-COLLISION',
+              ecrNo: liveEcr.ecrNo,
+              title: '恶意撞号历史记录',
+              targetMaterials: '5010000099',
+            },
+          ],
+        },
+        ACTOR_INIT,
+      ),
+    ).rejects.toMatchObject({ status: 409, code: 'HISTORICAL_IMPORT_CONFLICT' });
+
+    const afterCollision = (await listEcrs(db)).items.find((item) => item.ecrNo === liveEcr.ecrNo);
+    expect(afterCollision).toBeDefined();
+    expect(afterCollision!.status).toBe('in_review');
+    expect(afterCollision!.isHistoricalImport).toBe(false);
+    expect(afterCollision!.reviewNodes?.length).toBe(1);
+    expect(afterCollision!.reviewNodes?.[0]?.nodeId).toBe('live_dqe');
   });
 });
