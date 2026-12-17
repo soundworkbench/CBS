@@ -35,6 +35,7 @@ import {
   fetchIpdIssues,
   updateIpdIssueApi,
 } from './ipdOpsApi';
+import { ComplaintDrawer, ComplaintRuleDrawer } from './ComplaintDrawers';
 import { IpdIssuesTable } from './IpdIssuesTable';
 import { LedgerFooter, useIpdWave2bStyles } from './ipdWave2bStyles';
 import {
@@ -55,6 +56,8 @@ export interface UnifiedIssuesViewProps {
   projectId?: string;
   readOnly?: boolean;
   projectOptions?: IssueProjectOption[];
+  complaintAdmin?: boolean;
+  complaintId?: string;
   initialSubTab?: IssuesHubSubTab;
   initialData?: IpdIssueListResponse;
   onFetchIssues?: (filter: IpdIssueListFilter) => Promise<IpdIssueListResponse>;
@@ -94,6 +97,8 @@ export function UnifiedIssuesView({
   projectId,
   readOnly = false,
   projectOptions,
+  complaintAdmin = false,
+  complaintId,
   initialSubTab = 'ALL',
   initialData,
   onFetchIssues = fetchIpdIssues,
@@ -103,7 +108,27 @@ export function UnifiedIssuesView({
 }: UnifiedIssuesViewProps) {
   useIpdWave2bStyles();
   const [sourceTab, setSourceTab] = useState<IssuesHubSubTab>(initialSubTab);
+  const [complaint, setComplaint] = useState<number | 'new' | null>(null);
+  const [rules, setRules] = useState(false);
+  const [lines, setLines] = useState<string[]>([]);
+  const complaints = sourceTab === 'customer_complaint';
+  useEffect(() => {
+    if (complaintId && /^[1-9]\d*$/.test(complaintId) && Number.isSafeInteger(Number(complaintId))) {
+      setSourceTab('customer_complaint');
+      setComplaint(Number(complaintId));
+    }
+  }, [complaintId]);
+  function closeComplaint() {
+    setComplaint(null);
+    if (typeof window === 'undefined') return;
+    const url = new URL(window.location.href);
+    if (url.searchParams.has('complaintId')) {
+      url.searchParams.delete('complaintId');
+      window.history.replaceState(window.history.state, '', url);
+    }
+  }
   const viewer = useViewer();
+  const showRule = complaintAdmin || viewer?.roles.includes('rd_builder');
   const warmIssues = !projectId ? pages.issues.get(viewer) : undefined;
   const [data, setData] = useState<IpdIssueListResponse | null>(() => initialData ?? warmIssues ?? null);
   const [loading, setLoading] = useState(!initialData && !warmIssues);
@@ -192,11 +217,16 @@ export function UnifiedIssuesView({
   const filteredItems = useMemo(() => {
     const q = query.trim().toLowerCase();
     return tabItems.filter((issue) => {
+      if (lines.length && !lines.includes(issue.productLine || '未分类')) return false;
       if (severityFilter.length && !severityFilter.includes(issue.severity)) return false;
       if (statusFilter.length && !statusFilter.includes(issue.status)) return false;
       if (projectFilter.length && !projectFilter.includes(issue.projectId)) return false;
       if (q) {
         const hit =
+          issue.productLine?.toLowerCase().includes(q) ||
+          issue.maskedCustomer?.toLowerCase().includes(q) ||
+          issue.projectId.toLowerCase().includes(q) ||
+          issue.reproSteps.toLowerCase().includes(q) ||
           issue.issueCode.toLowerCase().includes(q) ||
           issue.title.toLowerCase().includes(q) ||
           issue.productCode.toLowerCase().includes(q) ||
@@ -206,11 +236,12 @@ export function UnifiedIssuesView({
       }
       return true;
     });
-  }, [tabItems, severityFilter, statusFilter, projectFilter, query]);
+  }, [tabItems, lines, severityFilter, statusFilter, projectFilter, query]);
 
-  const filterKey = JSON.stringify({ sourceTab, severityFilter, statusFilter, projectFilter, query, projectId });
-  const hasActiveFilters = Boolean(query.trim() || severityFilter.length || statusFilter.length || projectFilter.length);
+  const filterKey = JSON.stringify({ sourceTab, lines, severityFilter, statusFilter, projectFilter, query, projectId });
+  const hasActiveFilters = Boolean(lines.length || query.trim() || severityFilter.length || statusFilter.length || projectFilter.length);
   const resetFilters = () => {
+    setLines([]);
     setQuery('');
     setSeverityFilter([]);
     setStatusFilter([]);
@@ -246,6 +277,10 @@ export function UnifiedIssuesView({
   };
 
   const openDetail = (issue: IpdIssueRecord) => {
+    if (issue.sourceType === 'customer_complaint') {
+      setComplaint(issue.id);
+      return;
+    }
     setSelectedIssue(issue);
     setDetailRootCause(issue.rootCause);
     setDetailReproSteps(issue.reproSteps);
@@ -357,7 +392,7 @@ export function UnifiedIssuesView({
       {!projectId && (
         <WorkbenchPageHeader
           title="问题缺陷"
-          actions={!readOnly && (
+          actions={!readOnly && !complaints && (
             <Button
               className="cs-btn--primary"
               data-action="open-new-issue"
@@ -377,7 +412,7 @@ export function UnifiedIssuesView({
         <WorkbenchTabs<IssuesHubSubTab>
           label="问题来源分类"
           value={sourceTab}
-          onChange={setSourceTab}
+          onChange={tab => { setLines([]); setSourceTab(tab); }}
           items={[
             { key: 'ALL', label: '全部' },
             { key: 'software_bug', label: '软研缺陷' },
@@ -385,7 +420,11 @@ export function UnifiedIssuesView({
             { key: 'customer_complaint', label: '客户投诉' },
           ]}
         />
-        {projectId && !readOnly && (
+        {complaints && !readOnly && <>
+          {showRule && <Button variant="outline" size="sm" onClick={() => setRules(true)}>每日提醒规则</Button>}
+          <Button size="sm" onClick={() => setComplaint('new')}><Plus size={14} />登记客户投诉</Button>
+        </>}
+        {!complaints && projectId && !readOnly && (
           <Button
             className="cs-btn--primary"
             size="sm"
@@ -408,6 +447,10 @@ export function UnifiedIssuesView({
             value: query, onChange: event => setQuery(event.target.value),
           }}
           filters={<>
+            {complaints && <WorkbenchFacetedFilter title="产品线" value={lines} onChange={setLines}
+              options={Array.from(new Set(tabItems.map(i => i.productLine || '未分类')), value => ({
+                value, label: value, count: tabItems.filter(i => (i.productLine || '未分类') === value).length,
+              }))} />}
             <WorkbenchFacetedFilter
               title="严重等级"
               value={severityFilter}
@@ -446,7 +489,7 @@ export function UnifiedIssuesView({
           actions={columns.toggle}
         />
 
-        {!readOnly && <BulkActionBar
+        {!readOnly && !complaints && <BulkActionBar
           entityType="issues"
           selectedIds={Array.from(selectedIds)}
           onClearSelection={() => setSelectedIds(new Set())}
@@ -473,7 +516,7 @@ export function UnifiedIssuesView({
         ) : null}
 
         <IpdIssuesTable
-          readOnly={readOnly}
+          readOnly={readOnly || complaints}
           visible={columns.visible}
           loading={loading}
           items={rows}
@@ -489,6 +532,13 @@ export function UnifiedIssuesView({
         />
       </div>
 
+      {rules && showRule && !readOnly && <ComplaintRuleDrawer onClose={() => setRules(false)} />}
+      {complaint && <ComplaintDrawer key={complaint} id={complaint} projectId={projectId} projects={availableProjects}
+        readOnly={readOnly} onClose={closeComplaint} onSaved={issue => {
+          closeComplaint();
+          setData(prev => rebuildIssueListResponse([issue, ...(prev?.items ?? []).filter(i => i.id !== issue.id)]));
+          if (!initialData) void loadIssues();
+        }} />}
       {!readOnly && <IssueCreateDrawer
         open={createOpen}
         fixedProjectId={projectId}
@@ -504,7 +554,12 @@ export function UnifiedIssuesView({
         errorMsg={drawerError}
         onProjectIdChange={setNewProjectId}
         onTitleChange={setNewTitle}
-        onSourceTypeChange={setNewSource}
+        onSourceTypeChange={value => {
+          if (value !== 'customer_complaint') return setNewSource(value);
+          setCreateOpen(false);
+          setSourceTab(value);
+          setComplaint('new');
+        }}
         onSeverityChange={setNewSeverity}
         onProductCodeChange={setNewProductCode}
         onReproStepsChange={setNewReproSteps}
