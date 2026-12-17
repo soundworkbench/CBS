@@ -1,9 +1,18 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Button } from '@soundworkbench/workbench-kit/patterns';
 import { normalizeProjectStage, PROJECT_STAGES } from '../../shared/projectStages';
 import type { RdProject, RoadmapItem } from '../../shared/types';
-import { updateIpdProject, type IpdProjectDetailResponse, type IpdProjectGrade } from '../ipd/index';
-import { Checkbox, Input, Sheet, SheetContent, SheetDescription, SheetTitle } from '@soundworkbench/workbench-kit';
+import {
+  IPD_PRODUCT_LINES,
+  IPD_PROJECT_CATEGORIES,
+  IPD_PROJECT_LEVELS,
+  type IpdProjectCategory,
+  type IpdProjectGrade,
+  type IpdProjectLevel,
+} from '../ipd/ipdClientTypes';
+import { updateIpdProject, type IpdProjectDetailResponse } from '../ipd/ipdEngineApi';
+import { ProjectManagerCombobox } from '../ipd/ProjectManagerCombobox';
+import { Input, Sheet, SheetContent, SheetDescription, SheetTitle } from '@soundworkbench/workbench-kit';
 import { errorText } from '../api/feedback';
 import { RdSelect } from '../ui/RdSelect';
 
@@ -26,6 +35,7 @@ export function ProjectEditDrawer({
   project,
   roadmapItem,
   ipdDetail,
+  fallbackMembers,
   onClose,
   onReloadLatest,
   onSaved,
@@ -34,6 +44,7 @@ export function ProjectEditDrawer({
   project: RdProject;
   roadmapItem?: RoadmapItem;
   ipdDetail: IpdProjectDetailResponse | null;
+  fallbackMembers?: readonly string[];
   onClose: () => void;
   onReloadLatest: () => Promise<void>;
   onSaved: () => Promise<void>;
@@ -51,7 +62,11 @@ export function ProjectEditDrawer({
   const initialProdCode =
     project.planningProductCode ?? ipdDetail?.project.planningProductCode ?? '';
   const initialGrade: IpdProjectGrade = project.grade ?? ipdDetail?.project.grade ?? 'A';
-  const initialIsKey = project.lv === '公司级';
+  const initialTier: IpdProjectLevel = project.lv === '公司级' ? '公司级' : '部门级';
+  const initialCategory: IpdProjectCategory =
+    project.category ??
+    ipdDetail?.project.projectCategory ??
+    (project.fin || initialStatus === 'done' || initialStatus === 'archived' ? '已结项' : '进行中');
 
   const [name, setName] = useState(project.n);
   const [lineName, setLineName] = useState(project.ln);
@@ -62,10 +77,20 @@ export function ProjectEditDrawer({
   const [lpdtRoleCode, setLpdtRoleCode] = useState(initialLpdt);
   const [planningProductCode, setPlanningProductCode] = useState(initialProdCode);
   const [grade, setGrade] = useState<IpdProjectGrade>(initialGrade);
-  const [isKeyProject, setIsKeyProject] = useState(initialIsKey);
+  const [projectTier, setProjectTier] = useState<IpdProjectLevel>(initialTier);
+  const [projectCategory, setProjectCategory] = useState<IpdProjectCategory>(initialCategory);
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [isConflict, setIsConflict] = useState(false);
+
+  const productLineOptions = useMemo(() => {
+    const base = IPD_PRODUCT_LINES.map((line) => ({ value: line, label: line }));
+    const legacy = project.ln?.trim();
+    if (legacy && !IPD_PRODUCT_LINES.includes(legacy)) {
+      return [{ value: legacy, label: `${legacy}（历史值）` }, ...base];
+    }
+    return base;
+  }, [project.ln]);
 
   useEffect(() => {
     if (!open) return;
@@ -78,7 +103,8 @@ export function ProjectEditDrawer({
     setLpdtRoleCode(initialLpdt);
     setPlanningProductCode(initialProdCode);
     setGrade(initialGrade);
-    setIsKeyProject(initialIsKey);
+    setProjectTier(initialTier);
+    setProjectCategory(initialCategory);
     setErrorMsg(null);
     setIsConflict(false);
   }, [
@@ -92,7 +118,8 @@ export function ProjectEditDrawer({
     initialLpdt,
     initialProdCode,
     initialGrade,
-    initialIsKey,
+    initialTier,
+    initialCategory,
   ]);
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -118,7 +145,8 @@ export function ProjectEditDrawer({
     if (nextLpdt !== (initialLpdt || null)) payload.lpdtRoleCode = nextLpdt;
     if (nextProdCode !== (initialProdCode || null)) payload.planningProductCode = nextProdCode;
     if (grade !== initialGrade) payload.grade = grade;
-    if (isKeyProject !== initialIsKey) payload.isKeyProject = isKeyProject;
+    if (projectTier !== initialTier) payload.isKeyProject = projectTier === '公司级';
+    if (projectCategory !== initialCategory) payload.projectCategory = projectCategory;
 
     if (Object.keys(payload).length <= 2) {
       setErrorMsg('未检测到任何字段变更');
@@ -270,21 +298,41 @@ export function ProjectEditDrawer({
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
               <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
                 <span style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>产品线</span>
-                <Input
+                <RdSelect
                   aria-label="产品线"
                   value={lineName}
-                  onChange={(e) => setLineName(e.target.value)}
-                  maxLength={80}
+                  onValueChange={setLineName}
+                  options={productLineOptions}
+                />
+              </label>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                <span style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>项目经理</span>
+                <ProjectManagerCombobox
+                  aria-label="项目经理"
+                  value={lpdtRoleCode}
+                  onChange={setLpdtRoleCode}
+                  fallbackMembers={fallbackMembers}
+                />
+              </div>
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+              <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                <span style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>项目等级</span>
+                <RdSelect
+                  aria-label="项目等级"
+                  value={projectTier}
+                  onValueChange={(v) => setProjectTier(v as IpdProjectLevel)}
+                  options={IPD_PROJECT_LEVELS.map((lv) => ({ value: lv, label: lv }))}
                 />
               </label>
               <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                <span style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>PDT 经理 / 负责人</span>
-                <Input
-                  aria-label="PDT 经理"
-                  value={lpdtRoleCode}
-                  onChange={(e) => setLpdtRoleCode(e.target.value)}
-                  placeholder="例如：PDT经理"
-                  maxLength={80}
+                <span style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>项目类别</span>
+                <RdSelect
+                  aria-label="项目类别"
+                  value={projectCategory}
+                  onValueChange={(v) => setProjectCategory(v as IpdProjectCategory)}
+                  options={IPD_PROJECT_CATEGORIES.map((cat) => ({ value: cat, label: cat }))}
                 />
               </label>
             </div>
@@ -315,9 +363,9 @@ export function ProjectEditDrawer({
 
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
               <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                <span style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>项目等级</span>
+                <span style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>流程裁剪等级</span>
                 <RdSelect
-                  aria-label="项目等级"
+                  aria-label="流程裁剪等级"
                   value={grade}
                   onValueChange={(v) => setGrade(v as IpdProjectGrade)}
                   options={PROJECT_GRADE_OPTIONS}
@@ -334,15 +382,6 @@ export function ProjectEditDrawer({
                 />
               </label>
             </div>
-
-            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 13 }}>
-              <Checkbox
-                aria-label="公司级重点项目"
-                checked={isKeyProject}
-                onCheckedChange={(checked) => setIsKeyProject(checked === true)}
-              />
-              <span>设为公司级重点项目</span>
-            </label>
           </div>
 
           <div

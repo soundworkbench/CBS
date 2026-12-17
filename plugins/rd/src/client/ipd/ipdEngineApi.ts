@@ -16,6 +16,7 @@ import type {
   BindNodeDeliverableResult,
   CreateNativeProjectInput,
   CreateNativeProjectResult,
+  IpdEmployeeDirectoryResponse,
   IpdPlmCandidateArtifact,
   IpdProjectRecord,
   IpdTemplatesResponse,
@@ -304,6 +305,23 @@ export async function fetchIpdTemplates(
   return requestIpdAction<IpdTemplatesResponse>({
     action: 'ipdTemplates',
     method: 'GET',
+    signal,
+  });
+}
+
+export async function fetchIpdEmployeeDirectory(
+  params?: { search?: string; limit?: number },
+  signal?: AbortSignal,
+): Promise<IpdEmployeeDirectoryResponse> {
+  return requestIpdAction<IpdEmployeeDirectoryResponse>({
+    action: 'ipdEmployeeDirectory',
+    method: 'GET',
+    params: params?.search || params?.limit
+      ? {
+          ...(params.search ? { q: params.search } : {}),
+          ...(params.limit ? { limit: params.limit } : {}),
+        }
+      : undefined,
     signal,
   });
 }

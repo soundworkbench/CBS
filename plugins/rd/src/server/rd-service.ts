@@ -104,8 +104,9 @@ function applyProjectLocalEditMerge<T extends Record<string, any>>(
       }
       if (edited.has('line_name')) nextProj.ln = merged.line_name;
       if (edited.has('is_key_project')) {
-        nextProj.lv = merged.is_key_project ? '公司级' : '产品线级';
+        nextProj.lv = merged.is_key_project ? '公司级' : '部门级';
       }
+      if (edited.has('project_category')) nextProj.category = merged.project_category;
       if (edited.has('planned_release_date')) nextProj.rel = merged.planned_release_date;
       if (edited.has('lpdt_role_code')) nextProj.lpdtRoleCode = merged.lpdt_role_code;
       nextRawJson.project = nextProj;
@@ -116,7 +117,7 @@ function applyProjectLocalEditMerge<T extends Record<string, any>>(
       if (edited.has('stage')) nextRm.st = merged.stage;
       if (edited.has('line_name')) nextRm.ln = merged.line_name;
       if (edited.has('is_key_project')) {
-        nextRm.lv = merged.is_key_project ? '公司级' : '产品线级';
+        nextRm.lv = merged.is_key_project ? '公司级' : '部门级';
       }
       if (edited.has('planned_release_date')) nextRm.rel = merged.planned_release_date;
       if (edited.has('pvt_date')) nextRm.pvt = merged.pvt_date;

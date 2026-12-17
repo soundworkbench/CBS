@@ -3,6 +3,7 @@ import React from 'react';
 import type { APIClientLike } from '@nocobase/client';
 import type { CommandSearchItem } from '../../shared/power-ux/index';
 import { type PlanningProductOption } from '../ipd/index';
+import { extractSnapshotMemberNames } from './projectMemberNames';
 import type { NavKey } from './Sidebar';
 import type { BuildWorkbenchSheetArgs } from './WorkbenchDrawers';
 import { deferPanel } from '../deferPanel';
@@ -51,6 +52,7 @@ export function WorkbenchOverlays({
   toasterId, theme,
 }: WorkbenchOverlaysProps) {
   const { sheet, snapshot } = sheetArgs;
+  const fallbackMembers = React.useMemo(() => extractSnapshotMemberNames(snapshot), [snapshot]);
   const showSheet = sheet.type !== 'none' && sheet.type !== 'roadmap';
   const [sheetMounted, setSheetMounted] = React.useState(false);
   const [wizardMounted, setWizardMounted] = React.useState(false);
@@ -83,6 +85,7 @@ export function WorkbenchOverlays({
         open={createWizardOpen}
         apiClient={apiClient}
         planningProducts={planningProductOptions}
+        fallbackMembers={fallbackMembers}
         onClose={onCloseCreateWizard}
         onCreated={(created) => onProjectCreated(created.project.workItemId, created.project.name)}
       />}
