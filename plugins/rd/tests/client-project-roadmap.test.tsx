@@ -166,8 +166,9 @@ const workflows = { [project.id]: { stages:['验证'], hidden_dummy:0, nodes:[ta
 it('renders one clickable review pill, batch actions and the matching embedded node editor', async () => {
   const props = viewProps();
   const { container } = render(<ProjectsView {...props} workflows={workflows} />);
-  expect(screen.getByText('验证·TR4')).toBeTruthy();
+  expect(screen.getByText('验证DVT')).toBeTruthy();
   const pill = screen.getByRole('button', {name:'未开始'});
+  expect(pill.title).toBe('验证DVT · 已完成 0/2 · 验证评审');
   expect(pill.dataset.slot).toBe('status-pill');
   expect(pill.dataset.tone).toBe('quiet');
   expect(pill.style.minWidth).toBe('72px');
@@ -192,7 +193,7 @@ it('renders one clickable review pill, batch actions and the matching embedded n
     .toEqual(['概览与排期','阶段评审与交付件','AI 预审']);
 });
 
-it('expands three WBS levels and keeps the same project across five stages and filters', async () => {
+it('expands three WBS levels and keeps the same project across seven stages and filters', async () => {
   const props = viewProps();
   const release = { ...card, ln: '新产研线', start: '2030-12-09', owner: '示例负责人', od: 3 };
   const pending = { ...project, id: 'pending', n: '计划项目', st: '计划', rel: null };
@@ -212,7 +213,7 @@ it('expands three WBS levels and keeps the same project across five stages and f
   switchTo('甘特图');
   await screen.findByRole('region', {name:'项目甘特图'});
   expect(container.querySelectorAll('.rd-wbs-row')).toHaveLength(1);
-  expect(container.querySelector('.rd-wbs-bar')?.getAttribute('title')).toContain('2030-12-09 至 2031-03-01 · 开发阶段 · 负责人 示例负责人');
+  expect(container.querySelector('.rd-wbs-bar')?.getAttribute('title')).toContain('2030-12-09 至 2031-03-01 · 开发EVT阶段 · 负责人 示例负责人');
   fireEvent.click(screen.getByRole('button', { name: '季' }));
   expect(container.querySelector('.rm-month.is-now')?.textContent).toBe('2031 Q1');
   fireEvent.click(screen.getByRole('button', { name: '月' }));
@@ -227,10 +228,10 @@ it('expands three WBS levels and keeps the same project across five stages and f
   expect(container.querySelectorAll('.rd-wbs-row')).toHaveLength(3);
   fireEvent.click(screen.getByText(task.n));
   expect(props.onClickProjectRow).toHaveBeenLastCalledWith(project,'review','task');
-  fireEvent.click(screen.getByRole('button',{name:'折叠 验证'}));
+  fireEvent.click(screen.getByRole('button',{name:'折叠 验证DVT'}));
   expect(container.querySelectorAll('.rd-wbs-row')).toHaveLength(2);
   switchTo('看板');
-  expect(container.querySelectorAll('.rm-board section')).toHaveLength(6);
+  expect(container.querySelectorAll('.rm-board section')).toHaveLength(7);
   expect(screen.getByText('延期 3 天')).toBeTruthy();
   expect(screen.getByText('负责人 示例负责人')).toBeTruthy();
   expect(container.querySelector('[aria-label="计划"]')?.textContent).not.toContain(pending.n);
@@ -434,7 +435,7 @@ it('keeps ProjectSheet content strictly above its backdrop and shell chrome even
   }
 });
 
-it('separates product line and shortens only generic review headers across presets', async () => {
+it('keeps seven stage summaries across presets and folds old PVT gates into pilot', async () => {
   const gates = ['概念', '计划', '开发', '验证', '发布', '验证', '验证'].map((st, index) => ({
     ...gate, k: 'review-' + index, st, t: ['', '', '', '', '', 'PVT', 'DVT'][index]!,
   }));
@@ -444,7 +445,7 @@ it('separates product line and shortens only generic review headers across prese
     workflows={{ [project.id]: { ...workflows[project.id], nodes: gates } }} />);
   const headers = () => Array.from(container.querySelectorAll('thead th'), th => th.textContent).slice(1);
   const core = ['项目', '产品线', '阶段', '负责人', '计划发布与延期'];
-  expect(headers()).toEqual([...core, '概念', '计划', '开发', '验证·DVT', '验证·PVT', '验证', '发布', '预审']);
+  expect(headers()).toEqual([...core, '立项', '概念', '计划', '开发EVT', '验证DVT', '试产PVT', '发布MP', '预审']);
   const [first, second] = container.querySelectorAll('tbody tr');
   expect(first!.children[1]!.textContent).toBe(project.n);
   expect(first!.children[2]!.textContent).toBe(project.ln);
@@ -462,5 +463,8 @@ it('separates product line and shortens only generic review headers across prese
   expect(headers()).toEqual([...core, '预审']);
   openMenu();
   fireEvent.click(await screen.findByRole('menuitem', { name: '全部列' }));
-  expect(headers()).toContain('验证·PVT');
+  expect(headers()).toContain('试产PVT');
+  expect(first!.querySelector('[title^="试产PVT"]')?.getAttribute('title')).toContain('已完成 0/1');
+  expect(first!.querySelector('[title^="验证DVT"]')?.getAttribute('title')).toContain('已完成 0/2');
+  expect(Array.from(second!.querySelectorAll('.rd-review'), cell => cell.textContent)).toEqual(Array(7).fill('未开始'));
 });

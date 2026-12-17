@@ -1,3 +1,4 @@
+import { PROJECT_STAGES } from '../../shared/projectStages';
 import defaults from '../../../../../org/default/organization.json';
 import type {
   PlanningBundleData,
@@ -12,7 +13,7 @@ export const PDT_LANES: ReadonlyArray<{ id: Exclude<WorkflowBand, 'gate'>; name:
   { id: 'mfg', name: '采购与制造' },
 ];
 
-export const PDP_STAGES = ['立项', '概念', '计划', '开发', '验证', '发布'] as const;
+export const PDP_STAGES = PROJECT_STAGES.map(s => s.label);
 export const LINES = ['便携仪器', '阵列成像', '数采平台'] as const;
 
 export function feishuProjectUrl(workItemId: string, config: unknown = defaults): string {

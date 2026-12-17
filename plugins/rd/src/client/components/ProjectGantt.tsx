@@ -52,7 +52,7 @@ export function ProjectGantt({ rows, today, level, quarter, expansion, setExpans
     const delay = depth === 1 ? row.delay : nodes.reduce((days,n) => n.s === 'finished' ? days : Math.max(days,n.dl),0);
     const label = [start, start === end ? null : end].filter(Boolean).join(' 至 ') || '待排期';
     const progress = depth === 1 ? row.project.rt : Math.round(nodes.filter(n => n.s === 'finished').length * 100 / nodes.length);
-    const details = [name, label, row.project.st + '阶段', '负责人 ' + (depth === 1 ? row.owner : focus?.rl || row.owner)].join(' · ');
+    const details = [name, label, row.stage + '阶段', '负责人 ' + (depth === 1 ? row.owner : focus?.rl || row.owner)].join(' · ');
     return <React.Fragment key={key}>
       <div className="rd-wbs-row" data-depth={depth}>
         <div className="rd-wbs-name" style={{ paddingInlineStart: 8 + (depth - 1) * 16 }}>
@@ -100,7 +100,7 @@ export function ProjectGantt({ rows, today, level, quarter, expansion, setExpans
         {timeline.months.map(m => <i key={m.label} className="rm-gridline" style={{ left: treeWidth + m.left }} />)}
         <i className="rm-gridline" style={{ left: treeWidth + todayLeft, borderColor: 'var(--primary)' }} />
         {scheduled.map(row => line(row, 1, JSON.stringify([row.project.id]), row.project.n, row.nodes, row.start, row.end,
-          row.groups.length ? row.groups.map(group => {
+          row.groups.some(g => g.children.length) ? row.groups.filter(g => g.children.length).map(group => {
             const tasks = group.children.filter(node => !reviewCode(node));
             return line(row, 2, JSON.stringify([row.project.id, group.stage]), group.stage, group.children, group.start, group.end,
               tasks.length ? tasks.map(n => {
