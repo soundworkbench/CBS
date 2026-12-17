@@ -26,8 +26,9 @@ it('derives authority from host membership, never from asserted admin roles', as
   await expect(complaintActor(ctx, db)).rejects.toMatchObject({ status: 403 });
 });
 
-it('persists 8D, isolates editors, merges per field, leases changes and scans once per day', async () => {
-  expect(complaintKeys).toHaveLength(22);
+type Run = <T>(actor: typeof admin, fn: (c: Complaints) => Promise<T>, host?: boolean) => Promise<T>;
+
+async function withComplaints(test: (pg: PGlite, run: Run) => Promise<void>) {
   const pg = new PGlite();
   try {
     await pg.exec(`CREATE TABLE rd_ipd_issues(id serial PRIMARY KEY, source_type text, issue_code text,
@@ -56,6 +57,61 @@ it('persists 8D, isolates editors, merges per field, leases changes and scans on
         return fn(new Complaints(db as any, tx, actor, host));
       });
     }
+    await test(pg, run);
+  } finally {
+    await pg.close();
+  }
+}
+
+it('defers inbound before create confirmation and replays against the original complaint', async () => {
+  await withComplaints(async (pg, run) => {
+    await run(member, c => c.save(input));
+    const { issue } = await run(member, c => c.get({ id: 1 }));
+    const remote = { ...input, ...ref, revision: 1 };
+    const otherLine = { ...remote, fields: { ...fields, productLine: '硬件' } };
+    // A returned local code protects the row even before dequeue and across routes.
+    expect(await run(admin, c => c.save({ ...otherLine, complaint_code: issue.issueCode }, true)))
+      .toEqual({ deferred: true });
+    await run(admin, async c => c.configure({ ...await c.policy(), writeback: true }));
+    const [claim] = (await run(admin, c => c.dequeue({}))).items;
+    expect(claim).toMatchObject({ id: 1, operation: 'create', tableKey: null });
+    expect(await run(admin, c => c.save(remote, true))).toEqual({ deferred: true });
+    expect((await pg.query('SELECT id,external_record_id FROM rd_ipd_issues')).rows)
+      .toEqual([{ id: 1, external_record_id: null }]);
+    expect(await run(admin, c => c.confirm({ id: 1, claimId: claim.claimId, ...ref, revision: 1 })))
+      .toEqual({ ok: true, pending: false });
+    expect(await run(admin, c => c.save(remote, true))).toEqual({ id: 1, stale: true });
+    expect(await run(admin, c => c.save({ ...remote, revision: 2 }, true))).toEqual({ id: 1, stale: false });
+    expect((await pg.query('SELECT id,external_table_key,external_record_id FROM rd_ipd_issues')).rows)
+      .toEqual([{ id: 1, external_table_key: ref.tableKey, external_record_id: ref.recordId }]);
+  });
+});
+
+it('protects the leased route through expiry without blocking other lines or bound records', async () => {
+  await withComplaints(async (pg, run) => {
+    const remote = { ...input, ...ref, revision: 1 };
+    await run(admin, c => c.save(remote, true));
+    await run(member, c => c.save(input));
+    await run(admin, async c => c.configure({ ...await c.policy(), writeback: true }));
+    const [claim] = (await run(admin, c => c.dequeue({}))).items;
+    await run(member, c => c.save({ ...input, id: 2, lockVersion: 1, fields: { ...fields, productLine: '硬件' } }));
+    await pg.query("UPDATE rd_complaint_claims SET expires_at=now()-interval '1 second' WHERE issue_id=2");
+    const early = { ...remote, recordId: 'case2' };
+    expect(await run(admin, c => c.save(early, true))).toEqual({ deferred: true });
+    expect(await run(admin, c => c.save({ ...remote, revision: 2 }, true))).toEqual({ id: 1, stale: false });
+    expect(await run(admin, c => c.save({ ...remote, recordId: 'case3',
+      fields: { ...fields, productLine: '系统集成' } }, true))).toEqual({ id: 3, stale: false });
+    const [retry] = (await run(admin, c => c.dequeue({}))).items;
+    expect(retry.idempotencyKey).toBe(claim.idempotencyKey);
+    expect(await run(admin, c => c.confirm({ id: 2, claimId: retry.claimId,
+      tableKey: early.tableKey, recordId: early.recordId, revision: 1 }))).toEqual({ ok: true, pending: true });
+    expect(await run(admin, c => c.save(early, true))).toEqual({ id: 2, stale: true });
+  });
+});
+
+it('persists 8D, isolates editors, merges per field, leases changes and scans once per day', async () => {
+  expect(complaintKeys).toHaveLength(22);
+  await withComplaints(async (pg, run) => {
     await expect(run(member, c => c.save({ ...input, collaborators: ['99'] }))).rejects.toThrow('有效');
     await expect(run(member, c => c.save({ ...input, customFields: { phone: 'x' } }))).rejects.toThrow('敏感');
     await expect(run(member, c => c.save({ ...input, operation: 'delete' }))).rejects.toThrow();
@@ -136,7 +192,5 @@ it('persists 8D, isolates editors, merges per field, leases changes and scans on
 
     await expect(pg.exec('DELETE FROM rd_complaint_audit')).rejects.toThrow('immutable');
     expect((await pg.query('SELECT * FROM rd_complaint_audit')).rows.length).toBeGreaterThan(8);
-  } finally {
-    await pg.close();
-  }
+  });
 });

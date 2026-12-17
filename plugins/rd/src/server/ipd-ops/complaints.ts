@@ -36,6 +36,7 @@ const payload = z.object({
 const local = payload.extend({ id: id.optional(), lockVersion: id.optional() }).strict();
 const inbound = payload.extend({
   tableKey: external, recordId: external, revision: id, ownerUserId: member,
+  complaint_code: external.optional(),
 }).strict();
 const ack = z.object({ id, claimId: z.string().uuid(), tableKey: external, recordId: external, revision: id }).strict();
 const rule = z.object({
@@ -113,6 +114,20 @@ export class Complaints {
     return { ...row, ...changes };
   }
 
+  private async pendingCreate(remote: z.infer<typeof inbound>) {
+    // An expired create is still retried from its original routing snapshot until confirmed.
+    const rows = await this.sql(`SELECT 1 FROM rd_complaint_claims c
+      JOIN rd_ipd_issues i ON i.id=c.issue_id
+      WHERE c.payload->>'operation'='create' AND i.external_record_id IS NULL
+        AND c.payload->'fields'->>'productLine'=$1
+        AND COALESCE(c.payload->>'tableKey', i.external_table_key, $2)=$2
+      UNION ALL
+      SELECT 1 FROM rd_ipd_issues
+      WHERE source_type='customer_complaint' AND external_record_id IS NULL AND issue_code=$3
+      LIMIT 1`, [remote.fields.productLine, remote.tableKey, remote.complaint_code ?? null]);
+    return rows.length > 0;
+  }
+
   async save(input: unknown, sync = false) {
     if (!this.actor.writer || (sync && !this.actor.admin)) fail('无权保存投诉', 403);
     const data = sync ? inbound.parse(input) : local.parse(input);
@@ -120,7 +135,11 @@ export class Complaints {
     const remote = 'recordId' in data ? data : undefined;
     let prev: Row | undefined;
     if (remote) {
+      // Confirm binds the key and deletes the claim atomically. Read the claim first
+      // so a concurrent confirm cannot make both lookups miss.
+      const pending = await this.pendingCreate(remote);
       prev = await this.find({ external_table_key: remote.tableKey, external_record_id: remote.recordId });
+      if (!prev && pending) return { deferred: true };
       if (prev && Number(prev.external_revision) >= remote.revision) return { id: Number(prev.id), stale: true };
       if (prev && (await this.sql('SELECT issue_id FROM rd_complaint_claims WHERE issue_id=$1 AND expires_at>now()', [prev.id])).length) {
         fail('该记录存在未确认的写回，请先完成确认', 409);
