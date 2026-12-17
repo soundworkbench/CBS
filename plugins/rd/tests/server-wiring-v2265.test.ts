@@ -615,7 +615,7 @@ describe('v2.2.65 E2E Backend Wiring — 30 Collections, Read-Only REST ACLs & A
       body: { id: issueRes.body.id, lockVersion: 1, note: '需结构改模加固' },
     });
     expect(escRes.status).toBe(200);
-    expect(escRes.body.ecrNo).toMatch(/^ECR-\d{4}-\d{3}$/);
+    expect(escRes.body.ecrNo).toMatch(/^ECR-\d{4}-\d{4}$/);
     expect(escRes.body.issue.linkedEcrNo).toBe(escRes.body.ecrNo);
 
     const ecrsRes = await app.invokeAction('plmEcrs');
