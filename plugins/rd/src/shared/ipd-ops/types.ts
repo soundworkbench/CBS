@@ -229,6 +229,8 @@ export const IPD_ISSUE_ALLOWED_TRANSITIONS: Record<IpdIssueStatus, readonly IpdI
 };
 
 export interface IpdIssueRecord {
+  productLine?: string;
+  maskedCustomer?: string;
   id: number;
   issueCode: string;
   sourceType: IpdIssueSourceType;

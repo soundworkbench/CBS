@@ -60,7 +60,7 @@ export function IpdIssuesTable({
   return (
     <div data-ipd-ops-table="issues" onClick={event => {
       const target = event.target as Element;
-      if (target.closest('button, input, [role="checkbox"], td:first-child')) return;
+      if (target.closest('button, input, [role="checkbox"]') || (!readOnly && target.closest('td:first-child'))) return;
       target.closest('tr')?.querySelector<HTMLButtonElement>('[data-issue-row]')?.click();
     }}>
       <WorkbenchDataTable<IpdIssueRecord>
@@ -84,7 +84,9 @@ export function IpdIssuesTable({
               <small>{issue.issueCode}</small>
             </button>
           ) },
-          { key: 'sourceType', header: '来源分类', cell: issue => ISSUE_3IN1_SOURCE_LABELS[issue.sourceType] },
+          { key: 'sourceType', header: '来源分类', cell: issue => issue.sourceType === 'customer_complaint'
+            ? <>客户投诉<small>{issue.productLine || '未分类'} · {issue.maskedCustomer || '＊＊＊'}</small></>
+            : ISSUE_3IN1_SOURCE_LABELS[issue.sourceType] },
           { key: 'severity', header: '严重等级', cell: issue =>
             <SemanticPill label={IPD_ISSUE_SEVERITY_LABELS[issue.severity]} tone={SEVERITY_TONE[issue.severity]} /> },
           { key: 'status', header: '状态', cell: issue =>
