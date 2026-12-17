@@ -359,11 +359,13 @@ describe('CreateProjectWizard (Track A .strict() DTO, Server Template Resync, No
     expect(payload).toEqual(
       expect.objectContaining({
         name: 'GRID8811 便携防护监视器',
-        lineName: '示例甲',
+        lineName: '数采传感',
         grade: 'B',
         templateKey: 'pdp_demo_v1',
         planningProductCode: null,
         plannedReleaseDate: originalGa,
+        isKeyProject: false,
+        projectCategory: '进行中',
       }),
     );
     expect(payload.tailoredOutNodeKeys).toContain('verify_3');

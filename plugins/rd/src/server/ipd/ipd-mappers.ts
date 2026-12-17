@@ -1,14 +1,16 @@
-import type {
-  IpdAutoCheckRule,
-  IpdNodeAuditLog,
-  IpdNodeComment,
-  IpdNodeDeliverable,
-  IpdNodeStatus,
-  IpdPreReviewCriterion,
-  IpdPreReviewStage,
-  IpdPreReviewVerdict,
-  IpdProjectRecord,
-  IpdWorkflowNodeRecord,
+import {
+  RD_PROJECT_CATEGORY_OPTIONS,
+  type IpdAutoCheckRule,
+  type IpdNodeAuditLog,
+  type IpdNodeComment,
+  type IpdNodeDeliverable,
+  type IpdNodeStatus,
+  type IpdPreReviewCriterion,
+  type IpdPreReviewStage,
+  type IpdPreReviewVerdict,
+  type IpdProjectRecord,
+  type IpdWorkflowNodeRecord,
+  type RdProjectCategory,
 } from '../../shared/ipd/index';
 import { parseLocalEditedFields } from '../../shared/local-edit-fields';
 import { parseJsonArray, parseJsonObject, toIsoString } from './ipd-error';
@@ -32,8 +34,25 @@ export function extractNodeAutoRules(node: Record<string, unknown>): IpdAutoChec
   return Array.from(out);
 }
 
+const VALID_PROJECT_CATEGORIES = new Set<string>(RD_PROJECT_CATEGORY_OPTIONS);
+
+export function normalizeProjectCategory(
+  rawCategory: unknown,
+  rawStatus?: unknown,
+  rawFin?: unknown,
+): RdProjectCategory {
+  if (typeof rawCategory === 'string' && VALID_PROJECT_CATEGORIES.has(rawCategory.trim())) {
+    return rawCategory.trim() as RdProjectCategory;
+  }
+  if (rawStatus === 'done' || rawStatus === 'archived' || rawFin === 1 || rawFin === true) {
+    return '已结项';
+  }
+  return '进行中';
+}
+
 export function mapProjectRow(row: Record<string, unknown>): IpdProjectRecord {
   const localEditedFields = Array.from(parseLocalEditedFields(row.local_edited_fields)).sort();
+  const raw = parseJsonObject<{ project?: { category?: unknown; fin?: unknown } }>(row.raw_json);
   return {
     id: row.id as number | string | undefined,
     workItemId: String(row.work_item_id ?? ''),
@@ -48,6 +67,11 @@ export function mapProjectRow(row: Record<string, unknown>): IpdProjectRecord {
     lpdtRoleCode: typeof row.lpdt_role_code === 'string' ? row.lpdt_role_code : null,
     stage: String(row.stage ?? '立项'),
     status: row.status === 'done' ? 'done' : row.status === 'archived' ? 'archived' : 'open',
+    projectCategory: normalizeProjectCategory(
+      row.project_category ?? raw?.project?.category,
+      row.status,
+      raw?.project?.fin,
+    ),
     isKeyProject: Boolean(row.is_key_project),
     plannedReleaseDate:
       typeof row.planned_release_date === 'string' ? row.planned_release_date : null,

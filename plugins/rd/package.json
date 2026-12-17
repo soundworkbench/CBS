@@ -197,6 +197,7 @@
     "shared-post-launch-review-section": "src/client/compiled/shared-post-launch-review-section.js",
     "shared-product-hub-api": "src/client/compiled/shared-product-hub-api.js",
     "shared-project-detail-model": "src/client/compiled/shared-project-detail-model.js",
+    "shared-project-member-names": "src/client/compiled/shared-project-member-names.js",
     "shared-project-model": "src/client/compiled/shared-project-model.js",
     "shared-project-stages": "src/client/compiled/shared-project-stages.js",
     "shared-quality-bulk-import-modal": "src/client/compiled/shared-quality-bulk-import-modal.js",

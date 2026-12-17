@@ -3,6 +3,7 @@ import { projectSchedules, type ReleaseSchedule } from './project-release';
 import type { RdProject, RdSnapshotResponse, RoadmapItem, WorkflowData, WorkflowNode } from '../shared/types';
 import { parseLocalEditedFields } from '../shared/local-edit-fields';
 import { PROJECT_STAGES, reviewEvidence, summarizeStages, workflowStatus } from '../shared/projectStages';
+import { normalizeProjectCategory } from './ipd/ipd-mappers';
 
 // ==================== Helpers ====================
 
@@ -121,6 +122,7 @@ function projectRowToRecord(
   const raw = (rawRow.raw_json ?? {}) as {
     project?: RdProject | null;
     roadmap?: RoadmapItem | null;
+    projectCategory?: string | null;
     workflowMeta?: { stages?: string[]; hidden_dummy?: number } | null;
     phases?: Array<{ label?: string }>;
   };
@@ -181,9 +183,9 @@ function projectRowToRecord(
       ln: String(rawRow.line_name ?? base?.ln ?? '光测产品线'),
       lv: rawRow.is_key_project
         ? '公司级'
-        : localEditedSet.has('is_key_project')
-          ? '产品线级'
-          : (base?.lv ?? '产品线级'),
+        : localEditedSet.has('is_key_project') || projectSource === 'native'
+          ? '部门级'
+          : (base?.lv ?? '部门级'),
       rt: computedRt,
       up: String(base?.up ?? toIso(rawRow.synced_at).slice(0, 10)),
       tst: rawRow.is_test ? 1 : 0,
@@ -202,6 +204,11 @@ function projectRowToRecord(
           : rawRow.status === 'archived'
             ? 'archived'
             : 'open',
+      category: normalizeProjectCategory(
+        rawRow.project_category ?? base?.category ?? raw.projectCategory,
+        rawRow.status,
+        base?.fin,
+      ),
       pvt: (rawRow.pvt_date ?? raw.roadmap?.pvt ?? null) as string | null,
       lpdtRoleCode: typeof rawRow.lpdt_role_code === 'string' ? rawRow.lpdt_role_code : null,
       planningProductCode:
@@ -232,8 +239,8 @@ function projectRowToRecord(
       id: workItemId,
       n: String(rawRow.name ?? workItemId),
       sn: String(rawRow.name ?? workItemId).slice(0, 18),
-      ln: String(rawRow.line_name ?? '便携仪器'),
-      lv: rawRow.is_key_project ? '公司级' : '产品线级',
+      ln: String(rawRow.line_name ?? '数采传感'),
+      lv: rawRow.is_key_project ? '公司级' : '部门级',
       st: String(rawRow.stage ?? '立项'),
       rt: project?.rt ?? 0,
       doing: doingNames,

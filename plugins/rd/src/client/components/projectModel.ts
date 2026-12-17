@@ -29,8 +29,10 @@ export function projectRows(projects: RdProject[], roadmap: RoadmapItem[], workf
     const item = items.get(project.id);
     const nodes = workflows[project.id]?.nodes ?? [];
     const summaries = project.stageSummaries ?? summarizeStages(nodes);
-    const delay = project.rel && !project.fin ? project.od : 0;
-    const risk = (!project.fin && delay > 0) || project.ws?.delay || summaries.some(s => s.tone === 'danger')
+    const category = project.category ?? (project.fin ? '已结项' : '进行中');
+    const isClosed = Boolean(project.fin) || category === '已结项';
+    const delay = project.rel && !isClosed ? project.od : 0;
+    const risk = (!isClosed && delay > 0) || project.ws?.delay || summaries.some(s => s.tone === 'danger')
       ? '延期阻塞' : project.ws?.suspect || summaries.some(s => s.tone === 'warn') ? '待核验' : '正常';
     const childrenByStage = new Map<string, WorkflowNode[]>();
     for (const node of nodes) {
@@ -50,9 +52,9 @@ export function projectRows(projects: RdProject[], roadmap: RoadmapItem[], workf
     const end = project.rel;
     const owner = project.localEditedFields?.includes('lpdt_role_code')
       ? project.lpdtRoleCode
-      : (project.source === 'meegle' && project.lpdtRoleCode) || item?.owner ||
+      : (project.source === 'meegle' && project.lpdtRoleCode) || item?.owner || project.lpdtRoleCode ||
         nodes.find(n => /项目经理|LPDT|PDT经理/i.test(n.rl) && n.ow?.length)?.ow.join('、');
-    return { project, nodes, groups, risk, start, end, delay, owner: owner || '待分配',
+    return { project, nodes, groups, risk, category, start, end, delay, owner: owner || '待分配',
       stage: currentProjectStage(project, nodes).label };
   });
 }
