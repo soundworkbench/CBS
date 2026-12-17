@@ -335,6 +335,121 @@ describe('IPD Product Dev Flow (6 stages / 148 nodes / 21 reviews / 193 delivera
         .filter((r) => r.project_work_item_id === 'NAT-REMATCH-PVT' && r.archived !== true);
       expect(activeAfterRb).toHaveLength(24);
     });
+
+    it('rejects mismatched rollback snapshot, incomplete legacy node snapshots, and duplicate PVT rematch without corrupting data', async () => {
+      await seedIpdTemplatesAndPreReview(db);
+      registerBusinessTables(mock);
+
+      const pvtProj = await createNativeProject(
+        db,
+        {
+          workItemId: 'NAT-REMATCH-GUARD',
+          name: '重匹配防呆与回滚校验项目',
+          lineName: '数采传感',
+          grade: 'S',
+          templateKey: DEFAULT_IPD_TEMPLATE_KEY,
+        },
+        PDT_ACTOR,
+      );
+      await db.getCollection('rd_projects')!.model.update(
+        { stage: '试产PVT' },
+        { where: { work_item_id: pvtProj.project.workItemId } },
+      );
+
+      // Step 1: dryRun generates preview snapshot A
+      const dryRes = await rematchLegacyProjectsToTemplate(
+        db,
+        { projectIds: ['NAT-REMATCH-GUARD'], dryRun: true },
+        PMO_APPROVER_ACTOR,
+      );
+      const snapshotA = dryRes.items[0]!.legacySnapshotId;
+
+      // Step 2: real execution generates snapshot B
+      const execRes = await rematchLegacyProjectsToTemplate(
+        db,
+        { projectIds: ['NAT-REMATCH-GUARD'], dryRun: false },
+        PMO_APPROVER_ACTOR,
+      );
+      const snapshotB = execRes.items[0]!.legacySnapshotId;
+      expect(snapshotB).not.toBe(snapshotA);
+
+      // Step 3: rollback with dryRun snapshot A must fail with 409 ROLLBACK_SNAPSHOT_MISMATCH and mutate nothing
+      await expect(
+        rollbackProjectTemplateRematch(
+          db,
+          { projectId: 'NAT-REMATCH-GUARD', legacySnapshotId: snapshotA },
+          PMO_APPROVER_ACTOR,
+        ),
+      ).rejects.toMatchObject({ code: 'ROLLBACK_SNAPSHOT_MISMATCH', status: 409 });
+
+      const activeAfterBadRb = mock._tables
+        .get('rd_workflow_nodes')!
+        .filter((r) => r.project_work_item_id === 'NAT-REMATCH-GUARD' && r.archived !== true);
+      expect(activeAfterBadRb).toHaveLength(148);
+      const projAfterBadRb = mock._tables
+        .get('rd_projects')!
+        .find((r) => r.work_item_id === 'NAT-REMATCH-GUARD') as any;
+      expect(projAfterBadRb.rematch_rollback_json?.legacySnapshotId).toBe(snapshotB);
+
+      // Step 4: duplicate rematch on already-rematched PVT project (stage='发布') must fail with 409
+      // and must NOT mark 6.1..6.9 as done or overwrite original rollback metadata
+      await expect(
+        rematchLegacyProjectsToTemplate(
+          db,
+          { projectIds: ['NAT-REMATCH-GUARD'], dryRun: false },
+          PMO_APPROVER_ACTOR,
+        ),
+      ).rejects.toMatchObject({ code: 'PROJECT_ALREADY_ON_TARGET_TEMPLATE', status: 409 });
+
+      const activeAfterDup = mock._tables
+        .get('rd_workflow_nodes')!
+        .filter((r) => r.project_work_item_id === 'NAT-REMATCH-GUARD' && r.archived !== true);
+      expect(activeAfterDup).toHaveLength(148);
+      expect(activeAfterDup.find((r) => r.node_key === 'node_6_1_1')?.status).toBe('in_progress');
+      expect(activeAfterDup.find((r) => r.node_key === 'node_6_9')?.status).toBe('not_started');
+      expect(activeAfterDup.find((r) => r.node_key === 'node_6_10')?.status).toBe('not_started');
+      const projAfterDup = mock._tables
+        .get('rd_projects')!
+        .find((r) => r.work_item_id === 'NAT-REMATCH-GUARD') as any;
+      expect(projAfterDup.rematch_rollback_json?.legacySnapshotId).toBe(snapshotB);
+      expect(projAfterDup.rematch_rollback_json?.previousStage).toBe('试产PVT');
+
+      // Step 5: if archived legacy snapshot rows are incomplete, rollback must abort without archiving active nodes
+      const archivedRows = mock._tables
+        .get('rd_workflow_nodes')!
+        .filter((r) => r.project_work_item_id === 'NAT-REMATCH-GUARD' && r.legacy_snapshot_id === snapshotB);
+      const originalFirstSnapshotId = archivedRows[0]!.legacy_snapshot_id;
+      archivedRows[0]!.legacy_snapshot_id = 'corrupted_snapshot_id';
+
+      await expect(
+        rollbackProjectTemplateRematch(
+          db,
+          { projectId: 'NAT-REMATCH-GUARD', legacySnapshotId: snapshotB },
+          PMO_APPROVER_ACTOR,
+        ),
+      ).rejects.toMatchObject({ code: 'ROLLBACK_SNAPSHOT_NODES_MISMATCH', status: 409 });
+
+      expect(
+        mock._tables
+          .get('rd_workflow_nodes')!
+          .filter((r) => r.project_work_item_id === 'NAT-REMATCH-GUARD' && r.archived !== true),
+      ).toHaveLength(148);
+
+      // Restore corrupted row and verify genuine rollback with snapshot B succeeds cleanly
+      const corruptedRow = mock._tables
+        .get('rd_workflow_nodes')!
+        .find((r) => r.project_work_item_id === 'NAT-REMATCH-GUARD' && r.legacy_snapshot_id === 'corrupted_snapshot_id');
+      expect(corruptedRow).toBeDefined();
+      corruptedRow!.legacy_snapshot_id = originalFirstSnapshotId;
+      const validRb = await rollbackProjectTemplateRematch(
+        db,
+        { projectId: 'NAT-REMATCH-GUARD', legacySnapshotId: snapshotB },
+        PMO_APPROVER_ACTOR,
+      );
+      expect(validRb.restoredLegacyNodes).toBe(24);
+      expect(validRb.restoredStage).toBe('试产PVT');
+      expect(validRb.restoredTemplateKey).toBe(DEFAULT_IPD_TEMPLATE_KEY);
+    });
   });
 
   describe('4. Old DB Upgrade Safety (Zero SQLSTATE 23502)', () => {

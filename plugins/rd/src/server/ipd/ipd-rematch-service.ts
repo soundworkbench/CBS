@@ -441,6 +441,42 @@ export async function rematchLegacyProjectsToTemplate(
         });
       }
       const project = toPlainRow(projRow);
+      const currentTemplateKey = String(project.template_key ?? '').trim();
+      const prevRawJson = parseJsonObject<Record<string, unknown>>(project.raw_json) ?? {};
+      const existingRollbackMeta = (parseJsonObject<Record<string, unknown>>(
+        project.rematch_rollback_json,
+      ) ?? parseJsonObject<Record<string, unknown>>(prevRawJson.rematchRollback)) as
+        | RollbackMetadata
+        | null;
+
+      if (currentTemplateKey === template.templateKey) {
+        throw new IpdServiceError(
+          'PROJECT_ALREADY_ON_TARGET_TEMPLATE',
+          409,
+          `项目 ${projectId} 已处于目标流程模板 ${template.templateKey}，严禁重复重匹配；如需重新匹配请先执行回滚`,
+          {
+            projectId,
+            currentTemplateKey,
+            targetTemplateKey: template.templateKey,
+            existingLegacySnapshotId: existingRollbackMeta?.legacySnapshotId ?? null,
+          },
+        );
+      }
+
+      if (existingRollbackMeta?.legacySnapshotId) {
+        throw new IpdServiceError(
+          'PROJECT_ALREADY_REMATCHED',
+          409,
+          `项目 ${projectId} 存在未清理的重匹配回滚快照 ${existingRollbackMeta.legacySnapshotId}，请先回滚后再执行新的模板重匹配`,
+          {
+            projectId,
+            currentTemplateKey,
+            targetTemplateKey: template.templateKey,
+            existingLegacySnapshotId: existingRollbackMeta.legacySnapshotId,
+          },
+        );
+      }
+
       const planningProductCode =
         typeof project.planning_product_code === 'string' && project.planning_product_code.trim()
           ? project.planning_product_code.trim()
@@ -588,7 +624,6 @@ export async function rematchLegacyProjectsToTemplate(
         newNodesCreated: newNodePayloads.length,
         businessCountsBefore,
       };
-      const prevRawJson = parseJsonObject<Record<string, unknown>>(project.raw_json) ?? {};
       const nextLockVersion = Number(project.lock_version ?? 1) + 1;
 
       await projCol.model.update(
@@ -722,8 +757,7 @@ export async function rollbackProjectTemplateRematch(
     const rollbackMeta = (parseJsonObject<Record<string, unknown>>(project.rematch_rollback_json) ??
       parseJsonObject<Record<string, unknown>>(rawJson.rematchRollback)) as RollbackMetadata | null;
 
-    const snapshotId = input.legacySnapshotId || rollbackMeta?.legacySnapshotId;
-    if (!snapshotId || !rollbackMeta) {
+    if (!rollbackMeta || !rollbackMeta.legacySnapshotId) {
       throw new IpdServiceError(
         'ROLLBACK_METADATA_MISSING',
         409,
@@ -731,6 +765,25 @@ export async function rollbackProjectTemplateRematch(
         { projectId: input.projectId },
       );
     }
+
+    const requestedSnapshotId =
+      typeof input.legacySnapshotId === 'string' && input.legacySnapshotId.trim()
+        ? input.legacySnapshotId.trim()
+        : null;
+    if (requestedSnapshotId && requestedSnapshotId !== rollbackMeta.legacySnapshotId) {
+      throw new IpdServiceError(
+        'ROLLBACK_SNAPSHOT_MISMATCH',
+        409,
+        `项目 ${input.projectId} 请求回滚的快照 ${requestedSnapshotId} 与当前回滚元数据快照 ${rollbackMeta.legacySnapshotId} 不一致，已中止回滚`,
+        {
+          projectId: input.projectId,
+          requestedSnapshotId,
+          expectedSnapshotId: rollbackMeta.legacySnapshotId,
+        },
+      );
+    }
+
+    const snapshotId = rollbackMeta.legacySnapshotId;
 
     const planningProductCode =
       typeof project.planning_product_code === 'string' && project.planning_product_code.trim()
@@ -754,6 +807,28 @@ export async function rollbackProjectTemplateRematch(
       (n) => n.archived === true && String(n.legacy_snapshot_id ?? '') === snapshotId,
     );
     const currentActiveNodes = allNodes.filter((n) => n.archived !== true);
+
+    const expectedLegacyCount =
+      typeof rollbackMeta.legacyArchivedCount === 'number' &&
+      Number.isFinite(rollbackMeta.legacyArchivedCount)
+        ? rollbackMeta.legacyArchivedCount
+        : null;
+    if (
+      (expectedLegacyCount !== null && legacyArchivedNodes.length !== expectedLegacyCount) ||
+      (expectedLegacyCount === null && legacyArchivedNodes.length === 0)
+    ) {
+      throw new IpdServiceError(
+        'ROLLBACK_SNAPSHOT_NODES_MISMATCH',
+        409,
+        `项目 ${input.projectId} 快照 ${snapshotId} 待恢复节点数量与回滚元数据不一致（预期 ${expectedLegacyCount ?? '大于 0'}，实际 ${legacyArchivedNodes.length}），已中止回滚以防止流程数据损坏`,
+        {
+          projectId: input.projectId,
+          legacySnapshotId: snapshotId,
+          expectedLegacyNodes: expectedLegacyCount,
+          foundLegacyNodes: legacyArchivedNodes.length,
+        },
+      );
+    }
 
     if (input.dryRun) {
       return {
@@ -801,10 +876,13 @@ export async function rollbackProjectTemplateRematch(
     for (const legacyRow of legacyArchivedNodes) {
       const prevRaw = parseJsonObject<Record<string, unknown>>(legacyRow.raw_json) ?? {};
       const currKey = String(legacyRow.node_key ?? '');
+      const archivePrefix = `archived::${snapshotId}::`;
       const restoredKey =
         typeof prevRaw.archivedOriginalNodeKey === 'string' && prevRaw.archivedOriginalNodeKey.trim()
           ? prevRaw.archivedOriginalNodeKey.trim()
-          : currKey.replace(new RegExp(`^archived::${snapshotId}::`), '');
+          : currKey.startsWith(archivePrefix)
+            ? currKey.slice(archivePrefix.length)
+            : currKey;
       await nodeCol.model.update(
         {
           node_key: restoredKey,
@@ -824,6 +902,11 @@ export async function rollbackProjectTemplateRematch(
     // 3. Restore project metadata
     const nextRawJson = { ...rawJson };
     delete nextRawJson.rematchRollback;
+    if (rollbackMeta.previousTemplateKey) {
+      nextRawJson.templateKey = rollbackMeta.previousTemplateKey;
+    } else {
+      delete nextRawJson.templateKey;
+    }
     await projCol.model.update(
       {
         template_key: rollbackMeta.previousTemplateKey || null,
