@@ -1,6 +1,8 @@
+import { StatusPill } from '@soundworkbench/workbench-kit/patterns';
+import { PLM_CERT_TYPES, safeReportLink } from '../../../shared/plm/certReports.js';
+export { certMatchesQuery } from '../../../shared/plm/certReports.js';
 import React from 'react';
 import type {
-  PlmCertType,
   PlmComplianceCert,
   PlmQualitySeverity,
   PlmQualityStage,
@@ -28,15 +30,7 @@ export const QUALITY_STATUS_LABELS: Record<PlmQualityStatus, string> = {
   closed: '已闭环',
 };
 
-export const CERT_TYPES: PlmCertType[] = [
-  '防爆Ex',
-  'CE',
-  'FCC',
-  '计量型式批准',
-  'EMC',
-  'RoHS',
-  'REACH',
-];
+export const CERT_TYPES = PLM_CERT_TYPES;
 
 export const TEST_RESULT_LABELS: Record<PlmRequirementTestResult, string> = {
   pending: '待验证',
@@ -90,26 +84,74 @@ export function renderQualityStatusBadge(st: PlmQualityStatus) {
 }
 
 export function renderCertExpiryBadge(cert: PlmComplianceCert) {
-  if (cert.status === 'expired' || cert.daysRemaining < 0) {
-    return (
-      <span className="cs-badge cs-badge--danger">
-        <i className="cs-dot" />
-        已过期 {Math.abs(cert.daysRemaining)} 天
-      </span>
-    );
+  const days = cert.daysRemaining;
+  if (!cert.expiresAt || days == null) {
+    return cert.sourceSystem
+      ? <StatusPill tone="ok">长期有效（无到期日）</StatusPill>
+      : <StatusPill tone="quiet">未登记到期日</StatusPill>;
   }
-  if (cert.status === 'expiring_soon' || cert.daysRemaining <= 90) {
-    return (
-      <span className="cs-badge cs-badge--warning">
-        <i className="cs-dot" />
-        临期 · 剩 {cert.daysRemaining} 天
-      </span>
-    );
-  }
+  if (days < 0) return <StatusPill tone="danger">已过期 {Math.abs(days)} 天</StatusPill>;
+  if (days === 0) return <StatusPill tone="warn">今日到期 · 剩 0 天</StatusPill>;
+  if (days <= 90) return <StatusPill tone="warn">临期 · 剩 {days} 天</StatusPill>;
+  return <StatusPill tone="ok">有效 · 剩 {days} 天</StatusPill>;
+}
+
+function ReportLink({ href, label }: { href?: string; label: string }) {
+  if (!safeReportLink(href)) return <>{label}</>;
   return (
-    <span className="cs-badge cs-badge--success">
-      <i className="cs-dot" />
-      有效 · 剩 {cert.daysRemaining} 天
-    </span>
+    <a href={href} target="_blank" rel="noopener noreferrer" onClick={event => event.stopPropagation()}>
+      {label}
+    </a>
+  );
+}
+
+export function CertResources({ cert, compact }: { cert: PlmComplianceCert; compact?: boolean }) {
+  const files = cert.attachments ?? [];
+  const hasLink = safeReportLink(cert.externalUrl);
+  if (!hasLink && !files.length) return <>—</>;
+  return (
+    <div style={{ overflowWrap: 'anywhere', whiteSpace: 'normal' }}>
+      {hasLink && <ReportLink href={cert.externalUrl} label="查看原报告" />}
+      {(compact ? files.slice(0, 1) : files).map((file, index) => (
+        <div key={index}>
+          <ReportLink href={file.url} label={file.name} />
+          <small className="plm-muted">
+            {[file.mimeType, file.size != null ? String(file.size) + ' B' : ''].filter(Boolean).join(' · ')}
+          </small>
+        </div>
+      ))}
+      {compact && files.length > 1 && <small>共 {files.length} 个附件</small>}
+    </div>
+  );
+}
+
+export function CertDetails({ cert }: { cert: PlmComplianceCert }) {
+  const fields = [
+    ['报告名称', cert.reportName], ['证书编号', cert.certNo],
+    ['报告类型', cert.certType], ['细分类型', cert.reportSubtype],
+    ['对象类别', cert.objectCategory], ['产品与料号', [cert.productName, cert.material].filter(Boolean).join(' / ')],
+    ['供应商或委托方', cert.supplierOrClient], ['发证机构', cert.authority],
+    ['签发日期', cert.issuedAt?.slice(0, 10)], ['到期日期', cert.expiresAt?.slice(0, 10)],
+    ['来源渠道', cert.sourceChannel || cert.sourceSystem], ['同步日期', cert.syncedAt?.slice(0, 10)],
+  ];
+  return (
+    <section className="plm-drawer-stack" style={{ overflowWrap: 'anywhere' }}>
+      <div className="plm-row-actions">
+        {renderCertExpiryBadge(cert)}
+        {cert.sourceSystem && <StatusPill tone="info">外部同步 · 只读</StatusPill>}
+        {cert.safetyCritical && <StatusPill tone="danger">安规关键件</StatusPill>}
+      </div>
+      <dl className="plm-grid-2">
+        {fields.map(([label, value]) => (
+          <div key={label} style={{ minWidth: 0 }}>
+            <dt className="plm-muted">{label}</dt>
+            <dd style={{ margin: 0 }}>{value || '—'}</dd>
+          </div>
+        ))}
+      </dl>
+      <strong>原报告与附件</strong>
+      <CertResources cert={cert} />
+      {cert.note && <p>{cert.note}</p>}
+    </section>
   );
 }

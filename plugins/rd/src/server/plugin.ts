@@ -53,6 +53,8 @@ import { syncMeegleWorkItemsToDb } from './ipd-ops/meegle-workitems-sync-service
 import { getOrgConfig } from './org-config';
 import { registerPartMasterCollections } from './part-master/schema';
 import { getPlanningBundle } from './planning-service';
+import { ensureComplianceSyncSchema, syncComplianceCerts } from './plm/compliance-sync';
+import { PlmServiceError } from './plm/common';
 import { createEcr } from './plm/ecr-service';
 import { getPlmHubSummaryCounters } from './plm-service';
 import { handleActionError, sendJson } from './plugin-action-helpers';
@@ -192,7 +194,7 @@ const TOKEN_OR_ROLE_ACTIONS = [
   'meegleWritebackClaim', 'meegleWritebackAck',
   'syncMeegle',
   'syncMeegleWorkItems',
-  'syncSapPlm',
+  'syncSapPlm', 'plmComplianceSync',
   'syncRefreshQueue',
   'syncRefreshComplete',
   'hubSummary',
@@ -233,6 +235,7 @@ export class PluginRdWorkbenchServer extends Plugin {
       await applyWave3AdditiveSchemaBootstrap(this.db, this.app.log);
       await ensureMissingNativeTablesExist(this.db, BASE_COLLECTIONS, this.app.log);
       if (isPostgresDb(this.db)) {
+        await ensureComplianceSyncSchema(this.db);
         await ensureAccessControlTables(this.db, this.app.log);
         await ensureInsightActionsTables(this.db, this.app.log);
         await ensureGtmTables(this.db, this.app.log);
@@ -518,6 +521,23 @@ export class PluginRdWorkbenchServer extends Plugin {
             sendJson(ctx, await syncSapPlmBatch(this.db, body));
           } catch (err) {
             handleActionError(ctx, err);
+          }
+          await next();
+        },
+
+        plmComplianceSync: async (ctx, next) => {
+          try {
+            if (ctx.request.method.toUpperCase() !== 'POST') {
+              ctx.set?.('Allow', 'POST');
+              sendError(ctx, 405, 'METHOD_NOT_ALLOWED', '仅支持 POST');
+            } else if (!(await isAuthorizedForSync(ctx))) {
+              sendError(ctx, 403, 'SYNC_FORBIDDEN', '需要同步权限');
+            } else {
+              sendJson(ctx, await syncComplianceCerts(this.db, getRequestBody(ctx), ctx.state.currentUser?.id));
+            }
+          } catch (error) {
+            if (error instanceof PlmServiceError) handleActionError(ctx, error);
+            else sendError(ctx, 500, 'COMPLIANCE_SYNC_FAILED', '报告同步失败');
           }
           await next();
         },

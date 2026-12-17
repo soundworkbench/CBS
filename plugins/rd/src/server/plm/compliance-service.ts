@@ -1,3 +1,4 @@
+import { certMatchesQuery } from '../../shared/plm/certReports';
 import type { Database } from '@nocobase/database';
 import type {
   PlmAvlQualApproveResponse,
@@ -50,15 +51,32 @@ export function computeCertExpiryState(
   return { status: 'valid', daysRemaining };
 }
 
+// Inbound dates are calendar days. Compare with the host's business day (UTC+8).
+export function reportExpiry(value: string | Date | null | undefined, nowMs: number) {
+  if (!value) return { status: 'valid' as const, daysRemaining: null };
+  const today = new Date(nowMs + 8 * 3600_000).toISOString().slice(0, 10);
+  return computeCertExpiryState(toIso(value).slice(0, 10), Date.parse(today));
+}
+
 function mapCertRow(raw: Record<string, any>, nowMs = Date.now()): PlmComplianceCert {
-  const issuedAt = toIso(raw.issued_at ?? new Date(nowMs));
-  const expiresAt = toIso(raw.expires_at ?? new Date(nowMs));
-  const { status, daysRemaining } = computeCertExpiryState(expiresAt, nowMs);
+  const issuedAt = raw.issued_at ? toIso(raw.issued_at) : '';
+  const expiresAt = raw.expires_at ? toIso(raw.expires_at) : '';
+  const { status, daysRemaining } = raw.source_system || !expiresAt
+    ? reportExpiry(expiresAt, nowMs) : computeCertExpiryState(expiresAt, nowMs);
   return {
     id: Number(raw.id ?? 0),
-    certNo: String(raw.cert_no),
+    certNo: String(raw.external_cert_no ?? raw.cert_no ?? ''),
     certType: (raw.cert_type || 'CE') as PlmCertType,
-    material: String(raw.material),
+    material: String(raw.material ?? ''),
+    sourceSystem: raw.source_system ?? undefined,
+    syncedAt: raw.synced_at ? toIso(raw.synced_at) : undefined,
+    reportName: raw.report_name ?? undefined,
+    reportSubtype: raw.report_subtype ?? undefined,
+    objectCategory: raw.object_category ?? undefined,
+    supplierOrClient: raw.supplier_or_client ?? undefined,
+    sourceChannel: raw.source_channel ?? undefined,
+    externalUrl: raw.external_url ?? undefined,
+    attachments: parseJsonArray(raw.attachments_json),
     productName: String(raw.product_name ?? ''),
     authority: String(raw.authority ?? ''),
     issuedAt,
@@ -98,15 +116,7 @@ export async function listComplianceCerts(
       if (typeof filter.safetyCritical === 'boolean' && c.safetyCritical !== filter.safetyCritical) {
         return false;
       }
-      if (q) {
-        const hit =
-          c.certNo.toLowerCase().includes(q) ||
-          c.material.toLowerCase().includes(q) ||
-          c.productName.toLowerCase().includes(q) ||
-          c.authority.toLowerCase().includes(q) ||
-          c.certType.toLowerCase().includes(q);
-        if (!hit) return false;
-      }
+      if (q && !certMatchesQuery(c, q)) return false;
       return true;
     });
 
@@ -176,6 +186,7 @@ export async function updateComplianceCert(
     throw new PlmServiceError('CERT_NOT_FOUND', 404, `未找到合规认证证书：${data.certNo}`);
   }
   const plain = toPlain(row);
+  if (plain.source_system) throw new PlmServiceError('READ_ONLY_REPORT', 409, '外部报告仅可通过同步更新');
   const nextExpires = data.expiresAt ? new Date(data.expiresAt) : plain.expires_at;
   const { status } = computeCertExpiryState(toIso(nextExpires), nowMs);
 
