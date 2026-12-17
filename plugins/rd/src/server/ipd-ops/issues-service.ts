@@ -1,4 +1,5 @@
 import { maskCustomer, normalizeComplaintLine } from '../../shared/ipd-ops/complaints';
+import { guardNativeCreate, issueCreateOptions, enqueueItem, trackItem, markWritable } from '../meegle-writeback/item-edits';
 import type { Database } from '@nocobase/database';
 import {
   IPD_ISSUE_ALLOWED_TRANSITIONS,
@@ -76,6 +77,7 @@ export function mapIssueRow(raw: Record<string, any>): IpdIssueRecord {
     }),
     issueCode: String(raw.issue_code ?? ''),
     sourceType: (raw.source_type || 'hardware_dvt') as IpdIssueSourceType,
+    priority: raw.priority ?? 'P1',
     severity: (raw.severity || 'S1') as IpdIssueSeverity,
     projectId: String(raw.project_id ?? ''),
     productCode: String(raw.product_code ?? ''),
@@ -180,6 +182,7 @@ export async function listIpdIssues(
       })
     : [];
   const all = rows.map((r: any) => mapIssueRow(toPlain(r)));
+  await markWritable(db, all);
 
   const baseScoped = all.filter((issue) => {
     if (complaintView && !sourceSystem && issue.sourceSystem === 'meegle') return false;
@@ -234,7 +237,9 @@ export async function listIpdIssues(
     (i) => i.status !== 'closed' && !i.temporarilyClosed && (i.severity === 'S0' || i.severity === 'S1'),
   ).length;
 
+  const createOptions = await issueCreateOptions(db, projectId);
   return {
+    ...(createOptions && { createOptions }),
     total: items.length,
     openCount,
     criticalOpenCount,
@@ -251,6 +256,13 @@ export async function createIpdIssue(
   nowMs = Date.now(),
   transaction?: unknown,
 ): Promise<IpdIssueRecord> {
+  if (transaction) return createIssueInTransaction(db, input, actor, nowMs, transaction);
+  return runInIpdOpsTransaction(db, 'rd_ipd_issues:create', tx =>
+    createIssueInTransaction(db, input, actor, nowMs, tx));
+}
+
+async function createIssueInTransaction(db: Database, input: unknown, actor: WorkbenchActor,
+  nowMs: number, transaction?: unknown): Promise<IpdIssueRecord> {
   assertZeroPiiWorkItemPayload(input, '研发问题/客诉');
   const parsed = IpdIssueCreateSchema.safeParse(input);
   if (!parsed.success) {
@@ -290,6 +302,7 @@ export async function createIpdIssue(
           source_type: data.sourceType,
           ...(data.sourceType === 'customer_complaint' && { owner_user_id: actor.userId }),
           severity: data.severity,
+          priority: data.priority,
           project_id: data.projectId,
           product_code: data.productCode,
           title: data.title,
@@ -303,6 +316,7 @@ export async function createIpdIssue(
         },
         txOpts,
       );
+      await enqueueItem(db, transaction, actor, 'issue', toPlain(created));
       return mapIssueRow(toPlain(created));
     } catch (err) {
       if (!data.issueCode && isUniqueConstraintError(err) && attempt < 2) {
@@ -324,7 +338,7 @@ export async function updateIpdIssue(
   db: Database,
   id: number,
   input: unknown,
-  _actor: WorkbenchActor,
+  actor: WorkbenchActor,
 ): Promise<IpdIssueRecord> {
   if (!Number.isInteger(id) || id <= 0) {
     throw new IpdOpsServiceError('INVALID_ISSUE_ID', 400, '问题 ID 无效');
@@ -339,95 +353,99 @@ export async function updateIpdIssue(
   const data = parsed.data;
   const model = getIssuesModel(db);
 
-  const row = await model.findOne({ where: { id } });
-  if (!row) {
-    throw new IpdOpsServiceError('ISSUE_NOT_FOUND', 404, `未找到研发问题 #${id}`);
-  }
-  const existing = mapIssueRow(toPlain(row));
+  return runInIpdOpsTransaction(db, `rd_ipd_issues:${id}`, async transaction => {
+    const txOpts = transaction ? { transaction } : {};
+    const row = await model.findOne({ where: { id }, ...txOpts, lock: !!transaction });
+    if (!row) {
+      throw new IpdOpsServiceError('ISSUE_NOT_FOUND', 404, `未找到研发问题 #${id}`);
+    }
+    const existing = mapIssueRow(toPlain(row));
 
-  if (existing.sourceSystem === 'meegle') {
-    throw new IpdOpsServiceError(
-      'MEEGLE_RECORD_READONLY',
-      409,
-      `问题 ${existing.issueCode} 来自飞书项目只读同步，禁止直接修改`,
-      { issueId: id, issueCode: existing.issueCode, sourceSystem: existing.sourceSystem },
-    );
-  }
+    if (existing.lockVersion !== data.lockVersion) {
+      throw new IpdOpsServiceError(
+        'VERSION_CONFLICT',
+        409,
+        `问题 ${existing.issueCode} 已被其他成员更新（当前版本 v${existing.lockVersion}，提交版本 v${data.lockVersion}）`,
+        {
+          issueId: id,
+          issueCode: existing.issueCode,
+          currentLockVersion: existing.lockVersion,
+          expectedLockVersion: data.lockVersion,
+        },
+      );
+    }
 
-  if (existing.lockVersion !== data.lockVersion) {
-    throw new IpdOpsServiceError(
-      'VERSION_CONFLICT',
-      409,
-      `问题 ${existing.issueCode} 已被其他成员更新（当前版本 v${existing.lockVersion}，提交版本 v${data.lockVersion}）`,
-      {
-        issueId: id,
-        issueCode: existing.issueCode,
-        currentLockVersion: existing.lockVersion,
-        expectedLockVersion: data.lockVersion,
-      },
-    );
-  }
+    // Native complaints belong to the 8D workflow. Meegle 11 uses its own field allowlist.
+    if (existing.sourceSystem !== 'meegle' &&
+        (existing.sourceType === 'customer_complaint' || data.sourceType === 'customer_complaint')) {
+      if (existing.sourceType !== 'customer_complaint') {
+        await guardNativeCreate(db, transaction, 'issue', String(id));
+      }
+      throw new IpdOpsServiceError('COMPLAINT_REQUIRED', 409, '请在客诉 8D 详情中修改');
+    }
 
-  if (existing.sourceType === 'customer_complaint' || data.sourceType === 'customer_complaint') {
-    throw new IpdOpsServiceError('COMPLAINT_REQUIRED', 409, '请在客诉 8D 详情中修改');
-  }
-  const nextStatus = data.status ?? existing.status;
-  const nextSeverity = data.severity ?? existing.severity;
-  const nextRootCause = data.rootCause ?? existing.rootCause;
-  assertValidIssueTransition(existing.status, nextStatus);
+    const nextStatus = data.status ?? existing.status;
+    const nextSeverity = data.severity ?? existing.severity;
+    const nextRootCause = data.rootCause ?? existing.rootCause;
+    assertValidIssueTransition(existing.status, nextStatus);
 
-  if (
-    nextStatus === 'closed' &&
-    existing.status !== 'closed' &&
-    (nextSeverity === 'S0' || nextSeverity === 'S1') &&
-    !nextRootCause.trim()
-  ) {
-    throw new IpdOpsServiceError(
-      'ROOT_CAUSE_REQUIRED',
-      400,
-      `关闭 ${nextSeverity} 高危问题前必须填写根因分析（Root Cause）`,
-      { issueId: id, severity: nextSeverity },
-    );
-  }
+    if (
+      nextStatus === 'closed' &&
+      existing.status !== 'closed' &&
+      (nextSeverity === 'S0' || nextSeverity === 'S1') &&
+      !nextRootCause.trim()
+    ) {
+      throw new IpdOpsServiceError(
+        'ROOT_CAUSE_REQUIRED',
+        400,
+        `关闭 ${nextSeverity} 高危问题前必须填写根因分析（Root Cause）`,
+        { issueId: id, severity: nextSeverity },
+      );
+    }
 
-  // Note: linked_ecr_no is intentionally excluded here (P1-5) — only escalateIpdIssueToEcr sets it.
-  const updates = {
-    source_type: data.sourceType ?? existing.sourceType,
-    severity: nextSeverity,
-    project_id: data.projectId ?? existing.projectId,
-    product_code: data.productCode ?? existing.productCode,
-    title: data.title ?? existing.title,
-    repro_steps: data.reproSteps ?? existing.reproSteps,
-    root_cause: nextRootCause,
-    status: nextStatus,
-    owner_name: data.ownerName ?? existing.ownerName,
-    lock_version: existing.lockVersion + 1,
-  };
+    // Note: linked_ecr_no is intentionally excluded here (P1-5) — only escalateIpdIssueToEcr sets it.
+    const updates = {
+      source_type: data.sourceType ?? existing.sourceType,
+      severity: nextSeverity,
+      priority: data.priority ?? existing.priority,
+      project_id: data.projectId ?? existing.projectId,
+      product_code: data.productCode ?? existing.productCode,
+      title: data.title ?? existing.title,
+      repro_steps: data.reproSteps ?? existing.reproSteps,
+      root_cause: nextRootCause,
+      status: nextStatus,
+      owner_name: data.ownerName ?? existing.ownerName,
+      lock_version: existing.lockVersion + 1,
+    };
 
-  const updateRes = await model.update(updates, {
-    where: { id, lock_version: data.lockVersion },
+    trackItem('issue', toPlain(row), updates, actor);
+    const hint = await enqueueItem(db, transaction, actor, 'issue', toPlain(row), updates);
+    const updateRes = await model.update(updates, {
+      where: { id, lock_version: data.lockVersion }, ...txOpts,
+    });
+    const affected = Array.isArray(updateRes) ? Number(updateRes[0]) : Number(updateRes ?? 0);
+    if (affected === 0) {
+      throw new IpdOpsServiceError(
+        'VERSION_CONFLICT',
+        409,
+        `问题 ${existing.issueCode} 发生并发更新冲突，请刷新后重试`,
+        { issueId: id, expectedLockVersion: data.lockVersion },
+      );
+    }
+
+    // Closed Loop 1 Auto-Retest: when an issue transitions to closed/resolved/done/verified,
+    // automatically mark any linked failing/blocked test runs as `retest_needed`.
+    if (
+      isClosedRetestTriggerStatus(nextStatus) &&
+      !isClosedRetestTriggerStatus(existing.status)
+    ) {
+      await markLinkedTestRunsRetestNeeded(db, id, transaction);
+    }
+
+    const refreshed = await model.findOne({ where: { id }, ...txOpts });
+    const result = mapIssueRow(refreshed ? toPlain(refreshed) : { ...toPlain(row), ...updates });
+    return { ...result, ...hint };
   });
-  const affected = Array.isArray(updateRes) ? Number(updateRes[0]) : Number(updateRes ?? 0);
-  if (affected === 0) {
-    throw new IpdOpsServiceError(
-      'VERSION_CONFLICT',
-      409,
-      `问题 ${existing.issueCode} 发生并发更新冲突，请刷新后重试`,
-      { issueId: id, expectedLockVersion: data.lockVersion },
-    );
-  }
-
-  // Closed Loop 1 Auto-Retest: when an issue transitions to closed/resolved/done/verified,
-  // automatically mark any linked failing/blocked test runs as `retest_needed`.
-  if (
-    isClosedRetestTriggerStatus(nextStatus) &&
-    !isClosedRetestTriggerStatus(existing.status)
-  ) {
-    await markLinkedTestRunsRetestNeeded(db, id);
-  }
-
-  const refreshed = await model.findOne({ where: { id } });
-  return refreshed ? mapIssueRow(toPlain(refreshed)) : mapIssueRow({ ...toPlain(row), ...updates });
 }
 
 export async function transitionIpdIssue(
