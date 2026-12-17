@@ -1,3 +1,4 @@
+import { projectScope } from '../project-scope';
 import type { Database } from '@nocobase/database';
 import { hasFinancialViewRole, RD_FINANCIAL_VIEW_ROLES } from '../../shared/access-control/types';
 import {
@@ -309,7 +310,7 @@ async function searchProjects(
   includeTestProjects: boolean,
 ): Promise<CommandSearchItem[]> {
   const seq = (db as any)?.sequelize;
-  if (isPostgresDb(db) && seq && typeof seq.query === 'function') {
+  if (!projectScope(db) && isPostgresDb(db) && seq && typeof seq.query === 'function') {
     const escaped = escapeLikePattern(q);
     const pattern = `%${escaped}%`;
     const testClause = includeTestProjects ? '' : 'AND COALESCE("is_test", FALSE) = FALSE';
@@ -358,7 +359,7 @@ async function searchTasks(
   limit: number,
 ): Promise<CommandSearchItem[]> {
   const seq = (db as any)?.sequelize;
-  if (isPostgresDb(db) && seq && typeof seq.query === 'function') {
+  if (!projectScope(db) && isPostgresDb(db) && seq && typeof seq.query === 'function') {
     const pattern = `%${escapeLikePattern(q)}%`;
     const sql = q
       ? `SELECT "id", "task_code", "project_id", "phase", "title", "priority", "status", "owner_role"
@@ -397,7 +398,7 @@ async function searchIssues(
   limit: number,
 ): Promise<CommandSearchItem[]> {
   const seq = (db as any)?.sequelize;
-  if (isPostgresDb(db) && seq && typeof seq.query === 'function') {
+  if (!projectScope(db) && isPostgresDb(db) && seq && typeof seq.query === 'function') {
     const pattern = `%${escapeLikePattern(q)}%`;
     const sql = q
       ? `SELECT "id", "issue_code", "project_id", "product_code", "title", "source_type", "severity", "status"

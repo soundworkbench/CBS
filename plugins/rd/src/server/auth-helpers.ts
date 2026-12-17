@@ -60,6 +60,13 @@ export function getQueryString(ctx: ActionContext, key: string): string | undefi
   return undefined;
 }
 
+export function getProjectQuery(ctx: ActionContext): string | undefined {
+  for (const key of ['projectId', 'project_id', 'projectWorkItemId', 'project_work_item_id']) {
+    const id = getQueryString(ctx, key)?.trim();
+    if (id) return id;
+  }
+}
+
 function normalizeRoleEntry(r: unknown): string {
   if (typeof r === 'string') return r.trim();
   if (r && typeof r === 'object') {

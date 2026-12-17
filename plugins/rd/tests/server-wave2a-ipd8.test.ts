@@ -370,6 +370,11 @@ describe('Wave 2A IPD-8 Server: Requirements, Risks, Reviews, Schedule & Sync', 
       { userId: 105, roleName: 'admin' },
     );
 
+    for (const code of ['NAT-2026-001', 'PRJ-X']) {
+      await db.getCollection('rd_projects').model.create({
+        work_item_id: code, project_members: ['只读观察者', '软件工程师'],
+      });
+    }
     const viewer = { id: 101, nickname: '只读观察者', roles: ['rd_viewer'] };
     const member = { id: 102, nickname: '软件工程师', roles: ['rd_member'] };
     const pmo = { id: 103, nickname: 'PMO治理专员', roles: ['rd_pmo'] };
@@ -513,7 +518,7 @@ describe('Wave 2A IPD-8 Server: Requirements, Risks, Reviews, Schedule & Sync', 
 
     // Meegle-sourced requirement & risk reject updates/deletes with 409 MEEGLE_RECORD_READONLY
     const meegleReq = await db.getCollection('rd_ipd_requirements').model.create({
-      req_code: 'REQ-MG-9001',
+      req_code: 'REQ-MG-9001', project_id: 'NAT-2026-001',
       title: '外部同步需求',
       req_layer: 'product',
       source: '客户需求',
@@ -596,7 +601,7 @@ describe('Wave 2A IPD-8 Server: Requirements, Risks, Reviews, Schedule & Sync', 
     expect(riskDeleted.body.deletedId).toBe(riskCreated.body.id);
 
     const meegleRisk = await db.getCollection('rd_ipd_risks').model.create({
-      risk_code: 'RSK-MG-8001',
+      risk_code: 'RSK-MG-8001', project_id: 'NAT-2026-001',
       title: '飞书只读风险',
       risk_level: 'medium',
       status: 'monitoring',
@@ -717,7 +722,7 @@ describe('Wave 2A IPD-8 Server: Requirements, Risks, Reviews, Schedule & Sync', 
     const { db, app, viewer } = await setupPlugin();
 
     await db.getCollection('rd_projects').model.create({
-      work_item_id: 'NAT-2026-010',
+      work_item_id: 'NAT-2026-010', project_members: ['只读观察者'],
       name: '便携声学仪 Pro',
       line_name: '便携仪器',
       source: 'native',
@@ -810,7 +815,7 @@ describe('Wave 2A IPD-8 Server: Requirements, Risks, Reviews, Schedule & Sync', 
     const { db, app, viewer } = await setupPlugin();
 
     await db.getCollection('rd_projects').model.create({
-      work_item_id: 'PRJ-SCH-1',
+      work_item_id: 'PRJ-SCH-1', project_members: ['只读观察者'],
       name: '声呐主机迭代',
       source: 'native',
     });
@@ -1295,12 +1300,12 @@ describe('Wave 2A IPD-8 Server: Requirements, Risks, Reviews, Schedule & Sync', 
     // P2-1: Unscoped nodeKey approval card must NOT bleed across projects
     const { db, app, viewer } = await setupPlugin();
     await db.getCollection('rd_projects').model.create({
-      work_item_id: 'NAT-P1',
+      work_item_id: 'NAT-P1', project_members: ['只读观察者'],
       name: '项目一',
       source: 'native',
     });
     await db.getCollection('rd_projects').model.create({
-      work_item_id: 'NAT-P2',
+      work_item_id: 'NAT-P2', project_members: ['只读观察者'],
       name: '项目二',
       source: 'native',
     });
@@ -1618,14 +1623,16 @@ describe('Wave 2A IPD-8 Server: Requirements, Risks, Reviews, Schedule & Sync', 
       method: 'POST',
       user: member,
       currentRole: 'rd_member',
-      body: { title: '可删需求' },
+      body: { title: '可删需求', projectId: 'NAT-2026-001' },
     });
     const risk = await app.invokeAction('ipdRisksCreate', {
       method: 'POST',
       user: member,
       currentRole: 'rd_member',
-      body: { title: '可删风险' },
+      body: { title: '可删风险', projectId: 'NAT-2026-001' },
     });
+    expect(req.status).toBe(201);
+    expect(risk.status).toBe(201);
 
     // Invalid / non-positive lockVersion => 400 INVALID_LOCK_VERSION
     for (const badLock of ['abc', '0', '-2', 0]) {

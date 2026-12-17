@@ -1,5 +1,4 @@
 import { weeklyBoardSnapshots, weeklyHistory } from '../src/server/weekly';
-import { RD_PROJECTS_ADDITIVE_FIELDS } from '../src/server/ipd/collections';
 import { PGlite } from '@electric-sql/pglite';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -8,6 +7,7 @@ vi.mock('@nocobase/server', () => ({ Plugin: class {} }));
 
 import { READONLY_REST_COLLECTION_NAMES, RESTRICTED_REST_COLLECTION_NAMES } from '../src/server/collections';
 import { updateIpdProject } from '../src/server/ipd/ipd-engine-service';
+import { applyIpdAdditiveSchemaMigration, RD_PROJECTS_ADDITIVE_FIELDS } from '../src/server/ipd/collections';
 import { createIpdIssue, listIpdIssues, updateIpdIssue } from '../src/server/ipd-ops/issues-service';
 import { createIpdTimesheet, updateIpdTimesheet, deleteIpdTimesheet } from '../src/server/ipd-ops/timesheet-service';
 import { createIpdRisk, updateIpdRisk, deleteIpdRisk } from '../src/server/ipd-ops/risks-service';
@@ -117,6 +117,7 @@ beforeAll(async () => {
       total_hours numeric, summary text, submitted_by_user_id text, lock_version int);
     CREATE TABLE "rolesUsers" ("userId" text,"roleName" text);
     INSERT INTO "rolesUsers" VALUES ('23','rd_member'),('1','admin');`);
+  await applyIpdAdditiveSchemaMigration(db);
   for (const statement of IPD_OPS_WAVE2A_DDL_STATEMENTS) await pg.exec(statement);
   vi.stubEnv('RD_MEEGLE_WRITEBACK_SPACE_KEY', undefined);
   await ensureWritebackSchema(db);
@@ -143,6 +144,19 @@ afterEach(() => {
 afterAll(async () => { await pg.close(); });
 
 describe('Path A server outbox', () => {
+  it('keeps project membership nullable and preserves existing assignments on repeated migration', async () => {
+    expect(RD_PROJECTS_ADDITIVE_FIELDS.find(field => field.name === 'project_members')).toMatchObject({
+      allowNull: true, interface: 'json', uiSchema: { title: '项目成员' },
+    });
+    await pg.exec(`UPDATE rd_projects SET project_members = '["成员甲"]' WHERE work_item_id = 'P1';
+      INSERT INTO rd_projects (work_item_id, project_members) VALUES ('P2', NULL)`);
+    await applyIpdAdditiveSchemaMigration(db);
+    expect(await rows('SELECT work_item_id, project_members FROM rd_projects ORDER BY work_item_id')).toEqual([
+      { work_item_id: 'P1', project_members: ['成员甲'] },
+      { work_item_id: 'P2', project_members: null },
+    ]);
+  });
+
   it('upgrades four populated work item tables without tracking columns and preserves edits on restart', async () => {
     const collections = [rdIpdIssuesCollection, rdIpdTimesheetsCollection, rdIpdRequirementsCollection, rdIpdRisksCollection];
     // Temporary tables shadow the migrated fixtures on this connection.

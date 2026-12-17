@@ -1,3 +1,4 @@
+import { projectScope } from '../project-scope';
 import type { Database } from '@nocobase/database';
 import { isPostgresDb } from '../sap-plm-service';
 import { readCollectionRowsSafe, txOpts } from './errors';
@@ -82,7 +83,7 @@ export async function markLinkedTestRunsRetestNeeded(
     return { updatedCount };
   }
 
-  if (isPostgresDb(db) && db.sequelize && typeof db.sequelize.query === 'function') {
+  if (!projectScope(db) && isPostgresDb(db) && db.sequelize && typeof db.sequelize.query === 'function') {
     try {
       const [rows] = await db.sequelize.query(
         `UPDATE "rd_test_plan_runs"

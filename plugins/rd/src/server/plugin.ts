@@ -1,3 +1,7 @@
+import type { Database } from '@nocobase/database';
+import type { ActionContext } from '@nocobase/server';
+import { forProjectViewer, projectScope, projectCollection } from './project-scope';
+import { resolveSafeUserDisplayName } from './mcp/key-service';
 import { tagMcpAction } from './meegle-writeback/enqueue';
 import { ensureWritebackSchema } from './meegle-writeback/schema';
 import { writebackActions } from './meegle-writeback/actions';
@@ -16,6 +20,7 @@ import { ensurePartSelectorSchema } from './part-selector/ddl';
 import {
   getActorFromContext,
   getBearerToken,
+  getProjectQuery,
   getQueryString,
   getRequestBody,
   isAuthorizedForHubSummary,
@@ -209,6 +214,17 @@ const PUBLIC_CALLBACK_ACTIONS = [
   ...WAVE3_CALLBACK_ACTION_NAMES,
 ];
 
+async function viewerDatabase(ctx: ActionContext, db: Database) {
+  const actor = await resolveTrustedAccessActor(ctx, db);
+  const user = ctx.state.currentUser;
+  return forProjectViewer(db, {
+    userId: actor.userId,
+    roles: actor.effectiveRoles,
+    displayName: user?.nickname || user?.username,
+    loadDisplayName: () => resolveSafeUserDisplayName(db, actor.userId),
+  });
+}
+
 export class PluginRdWorkbenchServer extends Plugin {
   private readonly snapshots = new SnapshotCache();
   private readonly readCache = new RdReadCache({
@@ -281,20 +297,21 @@ export class PluginRdWorkbenchServer extends Plugin {
     this.registerShell();
 
     // 2. Define resourcer resource `rdWorkbench` with all IPD + Planning + PLM + Sync + Hub actions
-    const actions: Record<string, ActionHandler> = {
-        ...writebackActions(this.db),
+    const createActions = (db: Database): Record<string, ActionHandler> => ({
+        ...writebackActions(db),
         // ---- RD Snapshot ----
         snapshot: async (ctx, next) => {
           try {
+            await projectScope(db)?.requireProject(getProjectQuery(ctx));
             const requested = getQueryString(ctx, 'view');
             const view = requested === 'projects' || requested === 'roadmap' ? requested : 'full';
             const forceRefresh = isRefreshRequested(ctx);
             sendJson(
               ctx,
-              await this.snapshots.read(
+              projectScope(db) ? await buildSnapshotFromDb(db, Date.now(), view) : await this.snapshots.read(
                 ctx,
                 view,
-                () => buildSnapshotFromDb(this.db, Date.now(), view),
+                () => buildSnapshotFromDb(db, Date.now(), view),
                 { forceRefresh },
               ),
             );
@@ -321,7 +338,7 @@ export class PluginRdWorkbenchServer extends Plugin {
           try {
             const refreshParam = getQueryString(ctx, 'refresh');
             const forceRefresh = refreshParam === '1' || refreshParam === 'true';
-            sendJson(ctx, await getCbbShelf(this.db, { forceRefresh }));
+            sendJson(ctx, await getCbbShelf(db, { forceRefresh }));
           } catch (err) {
             handleActionError(ctx, err);
           }
@@ -334,7 +351,7 @@ export class PluginRdWorkbenchServer extends Plugin {
             const includeLiveParam = getQueryString(ctx, 'includeLiveAlerts');
             sendJson(
               ctx,
-              await listInsightsIssues(this.db, {
+              await listInsightsIssues(db, {
                 category: getQueryString(ctx, 'category'),
                 severity: getQueryString(ctx, 'severity'),
                 status: getQueryString(ctx, 'status'),
@@ -353,7 +370,7 @@ export class PluginRdWorkbenchServer extends Plugin {
           try {
             const body = getRequestBody(ctx);
             const actor = getActorFromContext(ctx);
-            const issue = await createInsightIssue(this.db, body, actor);
+            const issue = await createInsightIssue(db, body, actor);
             sendJson(ctx, { ok: true, issue }, 201);
           } catch (err) {
             handleActionError(ctx, err);
@@ -365,7 +382,7 @@ export class PluginRdWorkbenchServer extends Plugin {
           try {
             const body = getRequestBody(ctx);
             const actor = getActorFromContext(ctx);
-            const issue = await updateInsightIssue(this.db, body, actor);
+            const issue = await updateInsightIssue(db, body, actor);
             sendJson(ctx, { ok: true, issue });
           } catch (err) {
             handleActionError(ctx, err);
@@ -381,7 +398,7 @@ export class PluginRdWorkbenchServer extends Plugin {
               await next();
               return;
             }
-            const actor = await resolveTrustedAccessActor(ctx, this.db);
+            const actor = await resolveTrustedAccessActor(ctx, db);
             const hasBlueprintRole =
               actor.rolesVerifiedFromDb && hasBlueprintReadRole(actor.effectiveRoles);
             if (!hasBlueprintRole) {
@@ -411,7 +428,7 @@ export class PluginRdWorkbenchServer extends Plugin {
                 '',
             );
             const actor = getActorFromContext(ctx);
-            const request = await enqueueProjectRefresh(this.db, workItemId, actor.name);
+            const request = await enqueueProjectRefresh(db, workItemId, actor.name);
             sendJson(ctx, { ok: true, request });
           } catch (err) {
             handleActionError(ctx, err);
@@ -427,7 +444,7 @@ export class PluginRdWorkbenchServer extends Plugin {
                 ctx.action?.params?.filterByTk ??
                 '',
             );
-            const request = await getLatestProjectRefreshStatus(this.db, workItemId);
+            const request = await getLatestProjectRefreshStatus(db, workItemId);
             sendJson(ctx, { ok: true, workItemId, request });
           } catch (err) {
             handleActionError(ctx, err);
@@ -449,7 +466,7 @@ export class PluginRdWorkbenchServer extends Plugin {
               return;
             }
             const body = getRequestBody(ctx);
-            sendJson(ctx, await syncMeegleToDb(this.db, body, Date.now(), (await readSunsetState(this.db)).flags));
+            sendJson(ctx, await syncMeegleToDb(db, body, Date.now(), (await readSunsetState(db)).flags));
           } catch (err) {
             handleActionError(ctx, err);
           }
@@ -475,7 +492,7 @@ export class PluginRdWorkbenchServer extends Plugin {
               expectedToken && bearer && constantTimeTokenEqual(expectedToken, bearer),
             );
             if (!tokenAuthorized) {
-              const trusted = await resolveTrustedAccessActor(ctx, this.db);
+              const trusted = await resolveTrustedAccessActor(ctx, db);
               const hasSyncRole =
                 trusted.rolesVerifiedFromDb &&
                 trusted.effectiveRoles.some((role) =>
@@ -493,7 +510,7 @@ export class PluginRdWorkbenchServer extends Plugin {
               }
             }
             const body = getRequestBody(ctx);
-            sendJson(ctx, await syncMeegleWorkItemsToDb(this.db, body, Date.now()));
+            sendJson(ctx, await syncMeegleWorkItemsToDb(db, body, Date.now()));
           } catch (err) {
             if (err instanceof AccessControlError || err instanceof IpdOpsServiceError) {
               sendError(ctx, err.status, err.code, err.message, err.details);
@@ -518,7 +535,7 @@ export class PluginRdWorkbenchServer extends Plugin {
               return;
             }
             const body = getRequestBody(ctx);
-            sendJson(ctx, await syncSapPlmBatch(this.db, body));
+            sendJson(ctx, await syncSapPlmBatch(db, body));
           } catch (err) {
             handleActionError(ctx, err);
           }
@@ -533,7 +550,7 @@ export class PluginRdWorkbenchServer extends Plugin {
             } else if (!(await isAuthorizedForSync(ctx))) {
               sendError(ctx, 403, 'SYNC_FORBIDDEN', '需要同步权限');
             } else {
-              sendJson(ctx, await syncComplianceCerts(this.db, getRequestBody(ctx), ctx.state.currentUser?.id));
+              sendJson(ctx, await syncComplianceCerts(db, getRequestBody(ctx), ctx.state.currentUser?.id));
             }
           } catch (error) {
             if (error instanceof PlmServiceError) handleActionError(ctx, error);
@@ -558,7 +575,7 @@ export class PluginRdWorkbenchServer extends Plugin {
             const claimRaw = getQueryString(ctx, 'claim');
             const limit = limitRaw ? Number.parseInt(limitRaw, 10) || 10 : 10;
             const claim = claimRaw !== '0' && claimRaw !== 'false';
-            const jobs = await claimPendingRefreshJobs(this.db, limit, claim);
+            const jobs = await claimPendingRefreshJobs(db, limit, claim);
             sendJson(ctx, { ok: true, count: jobs.length, jobs });
           } catch (err) {
             handleActionError(ctx, err);
@@ -587,7 +604,7 @@ export class PluginRdWorkbenchServer extends Plugin {
                 '',
             );
             const { requestId: _r, id: _i, ...rest } = body;
-            const updated = await completeRefreshJob(this.db, requestId, rest, Date.now(), (await readSunsetState(this.db)).flags);
+            const updated = await completeRefreshJob(db, requestId, rest, Date.now(), (await readSunsetState(db)).flags);
             if (!updated) {
               sendError(ctx, 404, 'REFRESH_REQUEST_NOT_FOUND', `未找到刷新任务：${requestId}`);
             } else {
@@ -599,11 +616,11 @@ export class PluginRdWorkbenchServer extends Plugin {
           await next();
         },
 
-        ...catalogActions(this.db),
-        ...createPlmCoreActions(this.db),
-        ...createPlmVaultAndP3Actions(this.db),
-        ...createIpdEngineActions(this.db),
-        ...createIpdOpsActions(this.db, {
+        ...catalogActions(db),
+        ...createPlmCoreActions(db),
+        ...createPlmVaultAndP3Actions(db),
+        ...createIpdEngineActions(db),
+        ...createIpdOpsActions(db, {
           createEcrHook: async ({ issue, metadata, actor, note, transaction }) => {
             const targetMaterial = (
               metadata.suggestedEcrPayload.productCode ||
@@ -615,7 +632,7 @@ export class PluginRdWorkbenchServer extends Plugin {
               .join(' | ')
               .slice(0, 600);
             const createdEcr = await createEcr(
-              this.db,
+              db,
               {
                 title: metadata.suggestedEcrPayload.title.slice(0, 200),
                 reasonType: metadata.suggestedEcrPayload.reasonType,
@@ -630,16 +647,16 @@ export class PluginRdWorkbenchServer extends Plugin {
             return { ecrNo: createdEcr.ecrNo };
           },
         }),
-        ...createOptimizationActions(this.db),
-        ...createDrawingPkgActions(this.db),
-        ...createWave2Actions(this.db),
-        ...createWave3Actions(this),
-        ...createWave4Actions(this),
-        ...createV2272Actions(this.db),
-        ...createProductWorkbenchActions(this.db),
-        ...createTechTreeActions(this.db),
-        ...createMcpActions(this.db, { readCache: this.readCache }),
-        ...createTestMgmtActions(this.db),
+        ...createOptimizationActions(db),
+        ...createDrawingPkgActions(db),
+        ...createWave2Actions(db),
+        ...createWave3Actions(db),
+        ...createWave4Actions(db),
+        ...createV2272Actions(db),
+        ...createProductWorkbenchActions(db),
+        ...createTechTreeActions(db),
+        ...createMcpActions(db, { readCache: this.readCache }),
+        ...createTestMgmtActions(db),
 
         // ---- Strictly Zero-PII Hub Summary ----
         hubSummary: async (ctx, next) => {
@@ -655,8 +672,8 @@ export class PluginRdWorkbenchServer extends Plugin {
               return;
             }
             const [snapshot, plm] = await Promise.all([
-              buildSnapshotFromDb(this.db),
-              getPlmHubSummaryCounters(this.db),
+              buildSnapshotFromDb(ctx.state.currentUser?.id ? await viewerDatabase(ctx, db) : db),
+              getPlmHubSummaryCounters(db),
             ]);
             const appBaseUrl = (
               process.env.RD_APP_BASE_URL ??
@@ -669,7 +686,8 @@ export class PluginRdWorkbenchServer extends Plugin {
           }
           await next();
         },
-    };
+    });
+    const actions = createActions(this.db);
     const enabled = new Set<string>(LOGGED_IN_ACTIONS);
     const mcpDirectActions = new Set<string>(MCP_ALL_ACTION_NAMES);
     const ipdQueries = new Set(['ipdTemplates', 'ipdEmployeeDirectory', 'ipdWeeklyHistory', 'ipdProjectDetail', 'ipdTrEvaluate',
@@ -711,7 +729,32 @@ export class PluginRdWorkbenchServer extends Plugin {
             return sendError(ctx, 403, 'FORBIDDEN_WRITE_ROLE', '无法核验当前角色');
           }
         }
-        return guardedHandler(ctx, next);
+        // The static blueprint has its own verified role check and reads no project data.
+        if (mcpDirectActions.has(name) || name === 'systemOverview') return guardedHandler(ctx, next);
+        let db: Database;
+        try {
+          db = await viewerDatabase(ctx, this.db);
+        } catch (err) {
+          if (err instanceof AccessControlError) return sendError(ctx, err.status, err.code, err.message);
+          throw err;
+        }
+        const scope = projectScope(db);
+        if (!scope) return guardedHandler(ctx, next);
+        // Some action families prefer ctx.db over the injected database. Keep both
+        // references request-local, without changing the host's downstream context.
+        const scopedContext = new Proxy(ctx, {
+          get: (target, key) => key === 'db' ? db : Reflect.get(target, key),
+        });
+        const run = this.readCache.wrap(name, createActions(db)[name], db);
+        const deny = () => sendError(ctx, 403, 'PROJECT_FORBIDDEN', '无权访问该研发项目或关联记录');
+        try {
+          await run(scopedContext, async () => {
+            if (scope.denied) deny();
+            await next();
+          });
+        } finally {
+          if (scope.denied) deny();
+        }
       };
     }
     if (Object.hasOwn(actions, 'mcp')) actions.mcp = tagMcpAction(actions.mcp);
@@ -724,7 +767,31 @@ export class PluginRdWorkbenchServer extends Plugin {
     // rd_approval_delegations, rd_feishu_approval_cards, rd_comments, rd_workbox_audit_logs,
     // rd_escalation_logs) are excluded from loggedIn REST.
     // All writes MUST go through Zod-validated, role/SoD/lock-guarded `rdWorkbench:*` actions.
+    // Native list/get bypass the custom action handlers. Scope the host query before
+    // counting or paging, and never grant this optional route without middleware.
+    const resourcer = this.app.resourcer;
+    if (typeof resourcer.use === 'function') {
+      resourcer.use(async (ctx: ActionContext, next: () => Promise<void>) => {
+        const table = ctx.action?.resourceName;
+        if (!projectCollection(table) || !['list', 'get'].includes(ctx.action.actionName)) return next();
+        if (!ctx.state.currentUser?.id || ctx.state.currentUser.isGuest) {
+          return sendError(ctx, 401, 'UNAUTHENTICATED', '请先登录');
+        }
+        const db = await viewerDatabase(ctx, this.db);
+        if (projectScope(db)) {
+          const rows = await db.getCollection(table)!.model.findAll({ attributes: ['id'], raw: true });
+          const ids = rows.map(row => row.id);
+          const params = ctx.action.params;
+          if (params.filterByTk != null && !ids.some(id => String(id) === String(params.filterByTk))) {
+            return sendError(ctx, 403, 'PROJECT_FORBIDDEN', '无权访问该研发项目或关联记录');
+          }
+          params.filter = { $and: [params.filter ?? {}, { id: { $in: ids } }] };
+        }
+        await next();
+      });
+    }
     for (const readonlyCol of READONLY_REST_COLLECTION_NAMES) {
+      if (projectCollection(readonlyCol) && typeof resourcer.use !== 'function') continue;
       if (readonlyCol !== 'rd_insights_issues' && process.env.RD_GOVERNED_READS !== 'true') continue;
       this.app.acl.allow(readonlyCol, ['list', 'get'], 'loggedIn');
     }

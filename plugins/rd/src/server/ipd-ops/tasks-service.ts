@@ -1,3 +1,4 @@
+import { allocationCodes, projectScope } from '../project-scope';
 import { enqueueEdits } from '../meegle-writeback/enqueue';
 import type { Database } from '@nocobase/database';
 import { z } from 'zod';
@@ -397,6 +398,7 @@ export async function createIpdTask(
   }
   const data = parsed.data;
   validateTaskDates(data.plannedStart ?? null, data.plannedEnd ?? null);
+  await projectScope(db)?.requireProject(data.projectId);
 
   const model = getTasksModel(db);
   const year = new Date(nowMs).toISOString().slice(0, 4);
@@ -416,6 +418,7 @@ export async function createIpdTask(
         );
 
         if (data.parentTaskId !== null && data.parentTaskId !== undefined) {
+          await projectScope(db)?.requireRecord('rd_ipd_tasks', data.parentTaskId);
           const parent = byId.get(data.parentTaskId);
           if (!parent) {
             throw new IpdOpsServiceError(
@@ -452,7 +455,7 @@ export async function createIpdTask(
           data.taskCode ??
           `TSK-${year}-${String(
             nextSeqNumber(
-              existingRows.map((r: IpdTaskRecord) => r.taskCode),
+              projectScope(db) ? await allocationCodes(db, 'rd_ipd_tasks', 'task_code', txOpts) : existingRows.map((r: IpdTaskRecord) => r.taskCode),
               /^TSK-\d{4}-(\d+)$/,
             ),
           ).padStart(3, '0')}`;
@@ -580,6 +583,8 @@ export async function updateIpdTask(
     const projectChanged = nextProjectId !== existing.projectId;
     const parentChanged = nextParentId !== existing.parentTaskId;
 
+    if (projectChanged) await projectScope(db)?.requireProject(nextProjectId);
+    if (parentChanged) await projectScope(db)?.requireRecord('rd_ipd_tasks', nextParentId);
     if (projectChanged || parentChanged) {
       const allRows = (await model.findAll(txOpts)).map((r: any) => mapTaskRow(toPlain(r)));
       const byId = new Map<number, IpdTaskRecord>(allRows.map((t: IpdTaskRecord) => [t.id, t]));

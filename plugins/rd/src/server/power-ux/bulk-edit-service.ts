@@ -1,4 +1,5 @@
 import { enqueueItem, trackItem } from '../meegle-writeback/item-edits';
+import { projectScope } from '../project-scope';
 import { enqueueEdits, type Edit } from '../meegle-writeback/enqueue';
 import type { Database } from '@nocobase/database';
 import {
@@ -234,7 +235,7 @@ async function lockRowsAscending(
   const byId = new Map<number, Record<string, any>>();
   const seq = (db as any)?.sequelize;
 
-  if (isPostgresDb(db) && seq && typeof seq.query === 'function') {
+  if (!projectScope(db) && isPostgresDb(db) && seq && typeof seq.query === 'function') {
     // Strictly parameterized lock acquisition ordered by id ASC to prevent cross-tx deadlocks
     const sql =
       tableName === 'rd_ipd_tasks'

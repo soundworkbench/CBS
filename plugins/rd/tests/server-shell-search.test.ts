@@ -24,6 +24,26 @@ afterEach(() => {
 });
 
 describe('Shared shell engineering search', () => {
+  it('scopes candidate SQL before ranking and still filters unexpected rows while keeping public parts', async () => {
+    const query = vi.fn(async (sql: string, options: Record<string, unknown>) => {
+      if (sql.includes('FROM rd_projects AS src')) {
+        expect(sql).toContain('src.work_item_id = ANY($allowedProjects::text[])');
+        expect(options.bind).toMatchObject({ allowedProjects: ['OWN'] });
+        return [[{ code: 'OWN', name: '夹具甲' }, { code: 'PRIVATE', name: '夹具乙' }]];
+      }
+      if (sql.includes('FROM rd_plm_parts AS src')) return [[{ code: 'SAP-A', name: '夹具物料' }]];
+      return [[]];
+    });
+    const search = adapterFor(query, undefined, {
+      rd_projects: [{ work_item_id: 'OWN' }, { work_item_id: 'PRIVATE' }],
+      rd_ipd_tasks: [{ project_id: 'OWN', assignee_user_id: '27' }],
+    });
+    const hits = await search('夹具', undefined, { userId: '27', roles: ['rd_member'] });
+    expect(hits.map(hit => hit.id)).toEqual(['rd:part:SAP-A', 'rd:project:OWN']);
+    const other = await search('夹具', undefined, { userId: '28', roles: ['member'] });
+    expect(other.map(hit => hit.id)).toEqual(['rd:part:SAP-A']);
+  });
+
   it('binds a PostgreSQL predicate that excludes generic amounts from both candidate sources', async () => {
     const checked: Array<{ sql: string; matches: boolean[] }> = [];
     const search = adapterFor(async (sql, options) => {

@@ -175,6 +175,7 @@ function createMockNocoBaseApp(db: any) {
   const app = {
     db,
     resourcer: {
+      use: vi.fn(),
       define(def: { name: string; actions: Record<string, any> }) {
         resources.set(def.name, def.actions);
       },
@@ -377,6 +378,7 @@ describe('@soundworkbench/plugin-rd Server CJS Runtime', () => {
         { id: 'rd:plan', label: '产品规划', path: '/rd/plan' },
       ]);
       await expect(domain.searchAdapter('异常监控')).resolves.toEqual([]);
+      await db.getCollection('rd_projects').model.create({ work_item_id: 'P-1', name: '待办项目' });
       // Wave 1B: strictly actionable-only inbox (unassigned rd_insight_recommendations excluded)
       await expect(domain.pendingCountAdapter()).resolves.toMatchObject({ count: 0, items: [] });
       await db.getCollection('rd_ipd_tasks').model.create({
@@ -385,7 +387,12 @@ describe('@soundworkbench/plugin-rd Server CJS Runtime', () => {
       await db.getCollection('rd_ipd_tasks').model.create({
         task_code: 'T-INBOX-2', project_id: 'P-1', title: 'Actionable Task 2', status: 'in_progress', assignee_user_id: '7',
       });
+      await db.getCollection('rd_projects').model.create({ work_item_id: 'P-2', name: '其他项目' });
+      await db.getCollection('rd_ipd_tasks').model.create({
+        task_code: 'T-INBOX-3', project_id: 'P-2', title: 'Role-only task', status: 'todo', owner_role: '研发工程师',
+      });
       await expect(domain.pendingCountAdapter({ userId: '7', roles: ['rd_member'] })).resolves.toMatchObject({ count: 2 });
+      await expect(domain.pendingCountAdapter({ userId: '7', roles: ['rd_engineer'] })).resolves.toMatchObject({ count: 2 });
 
       await rd.afterDisable();
       await listeners.get('afterLoad')?.();
@@ -839,10 +846,123 @@ describe('@soundworkbench/plugin-rd Server CJS Runtime', () => {
     expect(preserved.toJSON().data_source).toBe('live');
   });
 
+  it('isolates project lists, details, writes, nested tasks and native reads by verified membership', async () => {
+    const alice = { id: 501, nickname: '成员甲', roles: ['rd_member'] };
+    const bob = { id: 502, nickname: '成员乙', roles: ['rd_member'] };
+    for (const user of [alice, bob]) db._rolesUsers.push({ userId: user.id, roleName: 'rd_member' });
+    const projects = db.getCollection('rd_projects').model;
+    const tasks = db.getCollection('rd_ipd_tasks').model;
+    const nodes = db.getCollection('rd_workflow_nodes').model;
+    for (const [code, member] of [['OWN', alice.nickname], ['OTHER', bob.nickname]]) {
+      await projects.create({ work_item_id: code, project_members: [member], name: code, source: 'native', lock_version: 1 });
+      await nodes.create({ project_work_item_id: code, node_key: 'gate', name: code });
+    }
+    const parent = await tasks.create({ project_id: 'OWN', title: '父任务', task_code: 'WBS-A', lock_version: 1 });
+    await tasks.create({ project_id: 'OWN', title: '子任务', parent_task_id: parent.id, task_code: 'WBS-B' });
+    const hidden = await tasks.create({ project_id: 'OTHER', title: '隔离任务', task_code: 'WBS-C', lock_version: 1 });
+    const read = async (user: typeof alice) => (await app.invokeAction('snapshot', { user })).body;
+    const snapshot = await read(alice);
+    expect(snapshot.projects.map((p: any) => p.id)).toEqual(['OWN']);
+    expect(snapshot.roadmap.map((p: any) => p.id)).toEqual(['OWN']);
+    expect(Object.keys(snapshot.workflows)).toEqual(['OWN']);
+    expect((await read({ ...alice, roles: ['root'] })).projects.map((p: any) => p.id)).toEqual(['OWN']);
+    expect((await app.invokeAction('ipdTasksList', { user: alice })).body.flat.map((t: any) => t.taskCode)).toEqual(['WBS-A', 'WBS-B']);
+    expect((await app.invokeAction('ipdTasksList', { user: bob })).body.flat.map((t: any) => t.taskCode)).toEqual(['WBS-C']);
+    expect((await app.invokeAction('ipdProjectDetail', { user: alice, query: { projectId: 'OTHER' } })).status).toBe(403);
+    const post = (name: string, body: object) => app.invokeAction(name, { method: 'POST', user: alice, body });
+    expect((await post('ipdProjectUpdate', { projectId: 'OTHER', name: '拒绝改名', expectedLockVersion: 1 })).status).toBe(403);
+    expect((await post('ipdTasksUpdate', { id: hidden.id, title: '拒绝修改', lockVersion: 1 })).status).toBe(403);
+    expect((await post('ipdTasksUpdate', { id: parent.id, projectId: 'OTHER', lockVersion: 1 })).status).toBe(403);
+    expect((await post('ipdTasksCreate', { projectId: 'OTHER', title: '不可自行加入' })).status).toBe(403);
+    expect((await tasks.findOne({ where: { id: hidden.id } })).title).toBe('隔离任务');
+    const edit = (projectMembers: string[], expectedLockVersion: number) =>
+      post('ipdProjectUpdate', { projectId: 'OWN', projectMembers, expectedLockVersion });
+    expect((await edit(['成员甲', '成员乙'], 1)).status).toBe(200);
+    expect((await read(bob)).projects.map((p: any) => p.id)).toEqual(['OWN', 'OTHER']);
+    expect((await edit(['成员甲'], 2)).status).toBe(200);
+    expect((await read(bob)).projects.map((p: any) => p.id)).toEqual(['OTHER']);
+    const native = app.resourcer.use.mock.calls[0][0];
+    const ctx = { db, state: { currentUser: alice }, action: { resourceName: 'rd_ipd_tasks',
+      actionName: 'get', params: { filterByTk: hidden.id } }, status: 200 };
+    const next = vi.fn();
+    await native(ctx, next);
+    expect(ctx.status).toBe(403);
+    expect(next).not.toHaveBeenCalled();
+    for (const [i, roleName] of ['admin', 'root', 'rd_builder', 'rd_pmo'].entries()) {
+      db._rolesUsers.push({ userId: 600 + i, roleName });
+      const all = await read({ ...alice, id: 600 + i, roles: [roleName] });
+      expect(all.projects.map((p: any) => p.id)).toEqual(expect.arrayContaining(['OWN', 'OTHER']));
+    }
+  });
+
+  it.each(['rd_member', 'rd_viewer'])('checks explicit project filters and weekly access for %s', async roleName => {
+    const user = { id: 701, nickname: '成员甲', roles: [roleName] };
+    db._rolesUsers.push({ userId: user.id, roleName });
+    const projects = db.getCollection('rd_projects').model;
+    const seededIds = (await projects.findAll())
+      .filter((row: any) => row.raw_json?.project !== null)
+      .map((row: any) => row.work_item_id);
+    for (const code of ['OWN', 'OTHER']) {
+      await projects.create({ work_item_id: code, project_members: code === 'OWN' ? [user.nickname] : [],
+        source: 'native', lock_version: 1, weekly_completed: code });
+      await db.getCollection('rd_test_plans').model.create({ project_id: code });
+      await db.getCollection('rd_plm_quality_issues').model.create({ project_work_item_id: code });
+      await db.getCollection('rd_ipd_issues').model.create({ project_id: code, source_type: 'hardware_dvt' });
+    }
+    await projects.create({ work_item_id: 'LEAD', lpdt_role_code: user.nickname, weekly_completed: '负责' });
+    await db.getCollection('rd_ipd_issues').model.create({ project_id: 'OTHER', source_type: 'customer_complaint',
+      customer_alias: '示例客户', follow_up_names: ['成员乙'] });
+    const read = (name: string, query = {}) => app.invokeAction(name, { user, query });
+    const forbidden = { status: 403, body: { code: 'PROJECT_FORBIDDEN' } };
+    for (const name of ['ipdIssuesList', 'testPlansList', 'plmQualityIssues']) {
+      for (const key of ['projectId', 'project_id', 'projectWorkItemId', 'project_work_item_id']) {
+        expect(await read(name, { [key]: ' OTHER ' }), name + '/' + key).toMatchObject(forbidden);
+      }
+      expect(await read(name, { project_id: 'OWN' })).toMatchObject({ status: 200, body: { total: 1 } });
+    }
+    expect(await read('ipdIssuesList', { sourceType: 'customer_complaint', projectId: 'OTHER' })).toMatchObject(forbidden);
+    expect((await read('ipdIssuesList')).body.items).toEqual(expect.arrayContaining([
+      expect.objectContaining({ projectId: 'OWN', sourceType: 'hardware_dvt' }),
+      expect.objectContaining({ maskedCustomer: '示＊＊＊', followUpNames: ['成员乙'] }),
+    ]));
+    expect((await read('ipdIssuesList')).body.total).toBe(2);
+    expect((await read('testPlansList')).body.items).toMatchObject([{ projectId: 'OWN' }]);
+    expect((await read('plmQualityIssues')).body.items).toMatchObject([{ projectWorkItemId: 'OWN' }]);
+
+    expect((await read('snapshot', { view: 'projects' })).body.projects).toMatchObject([
+      { id: 'OWN', weekly: { completed: 'OWN' } }, { id: 'LEAD', weekly: { completed: '负责' } },
+    ]);
+    for (const name of ['snapshot', 'ipdProjectDetail', 'ipdWeeklyHistory']) {
+      expect(await read(name, { projectId: 'OTHER' }), name).toMatchObject(forbidden);
+    }
+    const weekStart = '2026-12-14';
+    const mixed = { weekStart, projectIds: JSON.stringify(['OWN', 'OTHER']) };
+    expect(await read('ipdWeeklyHistory', mixed)).toMatchObject(forbidden);
+    const update = (projectId: string) => app.invokeAction('ipdProjectUpdate', { user, method: 'POST',
+      body: { projectId, expectedLockVersion: 1, weekly: { completed: '更新周报' } } });
+    expect((await update('OTHER')).status).toBe(403);
+    expect(await projects.findOne({ where: { work_item_id: 'OTHER' } }))
+      .toMatchObject({ weekly_completed: 'OTHER', lock_version: 1 });
+    expect(db._executedSqls.some((sql: string) => /(?:FROM|INSERT INTO) rd_project_weekly_snapshots/i.test(sql))).toBe(false);
+    expect((await read('ipdWeeklyHistory', { project_id: 'OWN' })).status).toBe(200);
+    expect((await read('ipdWeeklyHistory', { weekStart, projectIds: JSON.stringify(['OWN', 'LEAD']) })).status).toBe(200);
+    expect((await update('OWN')).status).toBe(roleName === 'rd_member' ? 200 : 403);
+    for (const [i, role] of ['admin', 'rd_pmo'].entries()) {
+      const elevated = { id: 710 + i, roles: [role] };
+      db._rolesUsers.push({ userId: elevated.id, roleName: role });
+      expect((await app.invokeAction('ipdWeeklyHistory', { user: elevated, query: mixed })).status).toBe(200);
+      const board = await app.invokeAction('snapshot', { user: elevated, query: { view: 'projects' } });
+      expect(board.body.projects.map((p: any) => p.id)).toEqual([...seededIds, 'OWN', 'OTHER', 'LEAD']);
+    }
+  });
+
   it('coalesces snapshot reads per viewer, role and view for 30s, invalidating on writes', async () => {
     const query = vi.spyOn(db.getCollection('rd_projects').model, 'findAll');
     const now = vi.spyOn(Date, 'now').mockReturnValue(1_900_000_000_000);
-    const user = { id: 12, roles: ['rd_member', 'rd_viewer'] };
+    const user = { id: 12, roles: ['rd_pmo', 'rd_builder'] };
+    for (const userId of [12, 13]) {
+      for (const roleName of user.roles) db._rolesUsers.push({ userId, roleName });
+    }
     const read = () => app.invokeAction('snapshot', { user });
     try {
       const [a, b] = await Promise.all([read(), read()]);
@@ -854,7 +974,7 @@ describe('@soundworkbench/plugin-rd Server CJS Runtime', () => {
       expect(query).toHaveBeenCalledTimes(1);
       now.mockReturnValue(1_900_000_030_000);
       await read();
-      await app.invokeAction('snapshot', { user, role: 'rd_viewer' });
+      await app.invokeAction('snapshot', { user, role: 'rd_builder' });
       await app.invokeAction('snapshot', { user: { ...user, id: 13 } });
       expect(query).toHaveBeenCalledTimes(4);
       const compact = await app.invokeAction('snapshot', { user, query: { view: 'roadmap' } });
@@ -898,8 +1018,9 @@ describe('@soundworkbench/plugin-rd Server CJS Runtime', () => {
   });
 
   it('serves snapshot from rd_projects + rd_workflow_nodes and enforces syncMeegle auth + zero-PII guard', async () => {
+    db._rolesUsers.push({ userId: 1, roleName: 'rd_pmo' });
     const snapRes = await app.invokeAction('snapshot', {
-      user: { id: 1, nickname: '示例工程师' },
+      user: { id: 1, nickname: '示例工程师', roles: ['rd_pmo'] },
     });
     expect(snapRes.status).toBe(200);
     expect(snapRes.body.projects.length).toBeGreaterThan(50);
@@ -985,12 +1106,13 @@ describe('@soundworkbench/plugin-rd Server CJS Runtime', () => {
     });
     expect(validSync.status).toBe(200);
     expect(validSync.body.ok).toBe(true);
-    const updatedSnap = await app.invokeAction('snapshot', { user: { id: 1 } });
+    const updatedSnap = await app.invokeAction('snapshot', { user: { id: 1, roles: ['rd_pmo'] } });
     expect(updatedSnap.body.sourceStatus).toBe('live');
     expect(updatedSnap.body.workflows['EXAMPLE-1'].nodes[0].k).toBe('n_live_1');
   });
 
   it('handles 60s-debounced refresh queue & poller claim/complete', async () => {
+    await db.getCollection('rd_projects').model.update({ project_members: ['示例工程师'] }, { where: { work_item_id: 'EXAMPLE-1' } });
     const first = await app.invokeAction('requestRefresh', {
       method: 'POST',
       body: { workItemId: 'EXAMPLE-1' },
@@ -1250,6 +1372,7 @@ describe('@soundworkbench/plugin-rd Server CJS Runtime', () => {
     expect(serverMod.scanZeroPiiStrict(res.body)).toEqual([]);
 
     // P2-7: public ACL action hydrates currentUser via ctx.auth.check() for NocoBase JWT callers
+    db._rolesUsers.push({ userId: 42, roleName: 'rd_builder' });
     const jwtRes = await app.invokeAction('hubSummary', {
       headers: { Authorization: 'Bearer nb-user-jwt-token' },
       authCheck: async () => ({ id: 42, nickname: '示例工程师', roles: ['rd_builder'] }),
@@ -1385,6 +1508,7 @@ describe('@soundworkbench/plugin-rd Server CJS Runtime', () => {
     ).toBe(true);
 
     // P2-9: completeRefreshJob rejects already-done job with 409
+    await db.getCollection('rd_projects').model.update({ project_members: ['示例工程师'] }, { where: { work_item_id: 'EXAMPLE-1' } });
     const enq = await app.invokeAction('requestRefresh', {
       method: 'POST',
       body: { workItemId: 'EXAMPLE-1' },

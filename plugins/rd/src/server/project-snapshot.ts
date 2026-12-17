@@ -212,6 +212,7 @@ function projectRowToRecord(
         base?.fin,
       ),
       pvt: (rawRow.pvt_date ?? raw.roadmap?.pvt ?? null) as string | null,
+      projectMembers: Array.isArray(rawRow.project_members) ? rawRow.project_members : [],
       lpdtRoleCode: typeof rawRow.lpdt_role_code === 'string' ? rawRow.lpdt_role_code : null,
       planningProductCode:
         typeof rawRow.planning_product_code === 'string' ? rawRow.planning_product_code : null,

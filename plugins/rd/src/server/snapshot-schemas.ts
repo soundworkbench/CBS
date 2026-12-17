@@ -1,4 +1,5 @@
 import { parseWeeklyWire, wireFields } from './weekly';
+import { ProjectMembersSchema } from '../shared/ipd/types';
 import { z } from 'zod';
 
 // ==================== Strict Zod Schemas ====================
@@ -107,6 +108,9 @@ export const RdProjectSchema = z
     field_e73934: z.unknown().optional(),
     field_ec94b9: z.unknown().optional(),
     field_9385be: z.unknown().optional(),
+    project_members: ProjectMembersSchema.optional(),
+    product_manager: DisplayName.nullish(),
+    project_manager: DisplayName.nullish(),
     role_owners: z.array(ProjectRole).max(100).nullish(),
     owner: DisplayName.nullish(),
     pm: DisplayName.nullish(),
@@ -127,14 +131,22 @@ export const RdProjectSchema = z
     od: z.number().int().min(0).max(10000),
   })
   .strict()
-  .transform(({ role_owners, owner, pm, fields, field_90147d, field_e73934, field_ec94b9, field_9385be, ...base }, ctx) => {
+  .transform(({ role_owners, owner, pm, project_members, fields, field_90147d, field_e73934, field_ec94b9, field_9385be, ...base }, ctx) => {
     const weekly = parseWeeklyWire({ fields, field_90147d, field_e73934, field_ec94b9, field_9385be }, ctx);
-    const project = { ...base, ...(Object.keys(weekly).length ? { weekly } : {}) };
+    const productManagers = (role_owners ?? [])
+      .filter(role => role.role_name === '产品经理' || role.role_name === '项目负责人')
+      .flatMap(role => role.owner_names ?? role.names ?? role.owners ?? []);
+    const project = {
+      ...base,
+      ...(Object.keys(weekly).length ? { weekly } : {}),
+      ...(project_members && { projectMembers: project_members }),
+      managerNames: [...new Set([...productManagers, owner, pm].filter(Boolean))],
+    };
     const managers = (role_owners ?? [])
       .filter(role => role.role_id === 'role_ce644c' || role.role_name === '项目经理')
       .flatMap(role => role.owner_names ?? role.names ?? role.owners ?? [])
       .filter(Boolean);
-    const resolved = [...new Set(managers)].join('、') || owner || pm;
+    const resolved = [...new Set(managers)].join('、') || base.project_manager || owner || pm;
     if (!resolved) return project;
     if (resolved.length > 80) {
       ctx.addIssue({ code: 'too_big', type: 'string', maximum: 80, inclusive: true, path: ['role_owners'] });

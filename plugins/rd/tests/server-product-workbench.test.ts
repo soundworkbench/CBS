@@ -514,6 +514,7 @@ describe('Wave 1B Product Workbench: Lifecycle, Explicit N:M Links, 90d PLR, Non
     const db = createInMemoryWorkbenchDb();
     db.seedRole('100', 'planning_admin');
     db.seedRole('2001', 'rd_member');
+    await db.getCollection('rd_projects').model.create({ id: 501, work_item_id: 'WI-501' });
     await db.getCollection('rd_post_launch_reviews').model.create({
       id: 77,
       project_id: 501,

@@ -1,3 +1,4 @@
+import { projectScope } from './project-scope';
 import type { Database } from '@nocobase/database';
 import { z } from 'zod';
 import { weeklyFields, weeklyMonday, type Weekly } from '../shared/weekly';
@@ -75,6 +76,7 @@ export async function captureWeekly(db: Database, transaction: unknown, projectI
 }
 
 export async function weeklyHistory(db: Database, projectId: string) {
+  await projectScope(db)?.requireProject(projectId);
   const [rows] = await db.sequelize.query(`
     SELECT to_char(s.week_start,'YYYY-MM-DD') AS monday, s.weekly_completed, s.weekly_next_plan,
       s.weekly_risks, s.weekly_required
@@ -84,6 +86,10 @@ export async function weeklyHistory(db: Database, projectId: string) {
 }
 
 export async function weeklyBoardSnapshots(db: Database, weekStart: string, projectIds: string[]) {
+  const scope = projectScope(db);
+  if (scope) {
+    for (const id of projectIds) await scope.requireProject(id);
+  }
   const [rows] = await db.sequelize.query(`
     SELECT s.project_id, s.weekly_completed, s.weekly_next_plan, s.weekly_risks, s.weekly_required
     FROM rd_project_weekly_snapshots s JOIN rd_projects p ON p.work_item_id=s.project_id

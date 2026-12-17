@@ -73,6 +73,7 @@ export function mapProjectRow(row: Record<string, unknown>): IpdProjectRecord {
     grade: row.grade === 'S' || row.grade === 'B' ? row.grade : 'A',
     planningProductCode:
       typeof row.planning_product_code === 'string' ? row.planning_product_code : null,
+    projectMembers: Array.isArray(row.project_members) ? row.project_members : [],
     lpdtRoleCode: typeof row.lpdt_role_code === 'string' ? row.lpdt_role_code : null,
     stage: String(row.stage ?? '立项'),
     status: row.status === 'done' ? 'done' : row.status === 'archived' ? 'archived' : 'open',

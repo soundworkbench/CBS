@@ -9,6 +9,7 @@ import type { ActionContext } from '@nocobase/server';
 import {
   extractRoleNames,
   getActorFromContext,
+  getProjectQuery,
   getQueryString,
   getRequestBody,
   sendError,
@@ -268,7 +269,7 @@ export function createIpdOpsActions(
             externalItemType: getQueryString(ctx, 'externalItemType'),
             severity: getQueryString(ctx, 'severity') as any,
             status: getQueryString(ctx, 'status') as any,
-            projectId: getQueryString(ctx, 'projectId'),
+            projectId: getProjectQuery(ctx),
             productCode: getQueryString(ctx, 'productCode'),
             q: getQueryString(ctx, 'q'),
           }),

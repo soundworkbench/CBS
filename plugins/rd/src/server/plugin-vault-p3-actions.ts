@@ -2,6 +2,7 @@ import type { Database } from '@nocobase/database';
 import {
   getActorFromContext,
   getHeaderValue,
+  getProjectQuery,
   getQueryString,
   getRequestBody,
   requireWorkbenchWriteAccess,
@@ -308,7 +309,7 @@ export function createPlmVaultAndP3Actions(db: Database): Record<string, Resourc
                 status: getQueryString(ctx, 'status'),
                 stage: getQueryString(ctx, 'stage'),
                 material: getQueryString(ctx, 'material'),
-                projectWorkItemId: getQueryString(ctx, 'projectWorkItemId'),
+                projectWorkItemId: getProjectQuery(ctx),
                 q: getQueryString(ctx, 'q'),
               }),
             );

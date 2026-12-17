@@ -1,3 +1,4 @@
+import { forProjectViewer, projectScope } from '../../project-scope';
 import { projectSchedules } from '../../project-release';
 import type { Database } from '@nocobase/database';
 import type { IpdActor } from '../../../shared/ipd/index';
@@ -235,7 +236,7 @@ async function loadProjectDetailForMcp(db: Database, projectId: string) {
  * - ZERO system-config / sunset-command tools
  * - ZERO MCP key creation/revocation tools
  */
-export const MCP_TOOLS: readonly McpToolDefinition[] = [
+const definitions: readonly McpToolDefinition[] = [
   // ==================== 1. IPD Projects & Nodes (Read) ====================
   {
     name: 'ipd_projects_list',
@@ -734,6 +735,7 @@ export const MCP_TOOLS: readonly McpToolDefinition[] = [
         plannedReleaseDate: { type: ['string', 'null'] },
         pvtDate: { type: ['string', 'null'] },
         lpdtRoleCode: { type: ['string', 'null'] },
+        projectMembers: { type: 'array', items: { type: 'string' }, maxItems: 200 },
         isKeyProject: { type: 'boolean' },
         projectCategory: { type: 'string', enum: ['进行中', '维护中', '已结项', '已暂停'] },
         grade: { type: 'string', enum: ['S', 'A', 'B'] },
@@ -1206,6 +1208,17 @@ export const MCP_TOOLS: readonly McpToolDefinition[] = [
     },
   },
 ];
+
+export const MCP_TOOLS: readonly McpToolDefinition[] = definitions.map(tool => ({
+  ...tool,
+  async execute(db, args, auth, signal) {
+    const scoped = forProjectViewer(db, auth);
+    const scope = projectScope(scoped);
+    const result = await tool.execute(scoped, args, auth, signal);
+    if (scope?.denied) scope.deny();
+    return result;
+  },
+}));
 
 const TOOL_BY_NAME = new Map<string, McpToolDefinition>(
   MCP_TOOLS.map((tool) => [tool.name, tool]),

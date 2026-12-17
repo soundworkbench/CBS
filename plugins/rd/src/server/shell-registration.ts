@@ -1,3 +1,5 @@
+import { allProjects, forProjectViewer, projectScope } from './project-scope';
+import { resolveSafeUserDisplayName } from './mcp/key-service';
 import type { Database } from '@nocobase/database';
 import { hasFinancialViewRole } from '../shared/access-control/types';
 import {
@@ -121,7 +123,14 @@ function searchResult(source: typeof SEARCH_SOURCES[number], row: Row) {
   };
 }
 
-async function findEngineeringResults(db: Database, source: typeof SEARCH_SOURCES[number], term: string) {
+async function shellViewer(db: Database, context?: ShellActorContext) {
+  const userId = String(context?.userId ?? '').trim();
+  const roles = context?.roles?.length ? context.roles
+    : userId ? (await queryCanonicalDbRoles(db, userId)).roles : [];
+  return { userId, roles, displayName: userId && !allProjects({ userId, roles }) ? await resolveSafeUserDisplayName(db, userId) : '' };
+}
+
+async function findEngineeringResults(db: Database, source: typeof SEARCH_SOURCES[number], term: string, context?: ShellActorContext) {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let expired = false;
   const deadline = new Promise<never>((_resolve, reject) => {
@@ -134,6 +143,10 @@ async function findEngineeringResults(db: Database, source: typeof SEARCH_SOURCE
   const trimmedCode = `btrim(${rawCode}, $catalogIdTrimChars)`;
   const prefix = term.replace(/[\\%_]/g, '\\$&') + '%';
   try {
+    const scope = source.kind === 'project'
+      ? projectScope(forProjectViewer(db, await Promise.race([deadline, shellViewer(db, context)]))) : undefined;
+    const allowed = scope ? (await Promise.race([deadline, scope.visible()])).codes : undefined;
+    if (allowed && !allowed.size) return [];
     return await Promise.race([deadline, db.sequelize.transaction(async (transaction) => {
       if (expired) return [];
       await db.sequelize.query(`SET LOCAL statement_timeout = ${SEARCH_TIMEOUT_MS}`, { transaction });
@@ -166,6 +179,7 @@ async function findEngineeringResults(db: Database, source: typeof SEARCH_SOURCE
             LIMIT 1
           ) AS clean
           WHERE ${source.scope}
+            ${allowed ? 'AND src.work_item_id = ANY($allowedProjects::text[])' : ''}
             AND CASE
               WHEN candidate.rank IS NULL THEN FALSE
               WHEN src.name COLLATE "C" !~ $amountLeads THEN TRUE
@@ -185,6 +199,7 @@ async function findEngineeringResults(db: Database, source: typeof SEARCH_SOURCE
         ORDER BY best.hit[1], best.hit[2], best.hit[3]
         LIMIT ${CANDIDATE_LIMIT}`, {
         term,
+        ...(allowed && { allowedProjects: [...allowed] }),
         commonAmountLead: COMMON_AMOUNT_LEAD,
         commonAmountTails: COMMON_AMOUNT_TAILS,
         amounts: AMOUNT_PATTERN,
@@ -207,6 +222,7 @@ async function findEngineeringResults(db: Database, source: typeof SEARCH_SOURCE
       }, transaction);
       const hits = new Map<string, NonNullable<ReturnType<typeof searchResult>>>();
       for (const row of rows) {
+        if (allowed && !allowed.has(String(row.code))) continue;
         const result = searchResult(source, row);
         if (result && !hits.has(result.id)) hits.set(result.id, result);
         if (hits.size >= SEARCH_LIMIT) break;
@@ -240,7 +256,7 @@ export function registerRdShellDomain(resourceManager: object | undefined, db: D
       // `rd_product_lead_attributions`, `rd_gtm_sales_kits`) are NEVER indexed here.
       if (!isPostgresDb(db)) return menus;
       const batches = await Promise.allSettled(
-        SEARCH_SOURCES.map((source) => findEngineeringResults(db, source, term)),
+        SEARCH_SOURCES.map((source) => findEngineeringResults(db, source, term, context)),
       );
       // The shell drops rejected adapters. Report a safe, scoped result so the
       // failure remains visible alongside successful results from either source.
@@ -277,9 +293,11 @@ export function registerRdShellDomain(resourceManager: object | undefined, db: D
       }
 
       try {
-        const summary = await getWorkboxSummary(db, {
+        const displayName = await resolveSafeUserDisplayName(db, rawUserId);
+        const scoped = forProjectViewer(db, { userId: rawUserId, roles, displayName });
+        const summary = await getWorkboxSummary(scoped, {
           userId: rawUserId,
-          name: '',
+          name: displayName,
           roles,
           dbRolesVerified,
         });
