@@ -1,3 +1,4 @@
+import { PLM_CERT_TYPES as CERT_TYPE_VALUES } from '../../shared/plm/certReports';
 import type { Database } from '@nocobase/database';
 import { z } from 'zod';
 import type { PlmAvlSupplier, PlmCertType, PlmRevisionEntry } from '../../shared/plm/index';
@@ -29,16 +30,6 @@ export { parseRfc4180Csv } from './import-guards';
 export const MAX_CERT_IMPORT_ROWS = 500;
 export const MAX_AVL_IMPORT_ROWS = 1000;
 export const MAX_CSV_TEXT_BYTES = 2 * 1024 * 1024; // 2 MB
-
-const CERT_TYPE_VALUES = [
-  '防爆Ex',
-  'CE',
-  'FCC',
-  '计量型式批准',
-  'EMC',
-  'RoHS',
-  'REACH',
-] as const;
 
 const AVL_ROLE_VALUES = ['主', '备', '优选', '内部'] as const;
 const AVL_STATUS_VALUES = ['approved', 'pending_ecn', 'restricted'] as const;

@@ -1,3 +1,4 @@
+import type { PLM_CERT_TYPES } from './certReports';
 import type { PlmEcr } from './change.js';
 import type { PlmPart } from './parts.js';
 
@@ -75,14 +76,14 @@ export interface PlmQualityToEcrResponse {
 
 // ==================== P3-B: Compliance Certs + 90-Day Expiry Alert ====================
 
-export type PlmCertType =
-  | '防爆Ex'
-  | 'CE'
-  | 'FCC'
-  | '计量型式批准'
-  | 'EMC'
-  | 'RoHS'
-  | 'REACH';
+export type PlmCertType = typeof PLM_CERT_TYPES[number];
+
+export interface PlmCertAttachment {
+  name: string;
+  size?: number;
+  mimeType?: string;
+  url?: string;
+}
 
 export type PlmCertStatus = 'valid' | 'expiring_soon' | 'expired';
 
@@ -97,7 +98,16 @@ export interface PlmComplianceCert {
   expiresAt: string;
   safetyCritical: boolean;
   status: PlmCertStatus;
-  daysRemaining: number;
+  daysRemaining: number | null;
+  sourceSystem?: string;
+  syncedAt?: string;
+  reportName?: string;
+  reportSubtype?: string;
+  objectCategory?: string;
+  supplierOrClient?: string;
+  sourceChannel?: string;
+  externalUrl?: string;
+  attachments?: PlmCertAttachment[];
   fileId: string | null;
   note: string;
 }

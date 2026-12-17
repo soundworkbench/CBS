@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { PLM_CERT_TYPES } from '../../shared/plm/certReports';
 
 // ==================== Zod Schemas ====================
 
@@ -10,7 +11,7 @@ const CcbDeptSchema = z.enum(['研发', '结构', '硬件', '品质采购']);
 const QualityStageSchema = z.enum(['EVT', 'DVT', 'PVT', '量产']);
 const QualitySeveritySchema = z.enum(['S0致命', 'S1严重', 'S2一般']);
 const QualityStatusSchema = z.enum(['open', 'analyzing', 'capa_pending', 'verifying', 'closed']);
-const CertTypeSchema = z.enum(['防爆Ex', 'CE', 'FCC', '计量型式批准', 'EMC', 'RoHS', 'REACH']);
+const CertTypeSchema = z.enum(PLM_CERT_TYPES);
 const ReqRecordTypeSchema = z.enum(['rtm', 'avl_qual']);
 const ReqTestResultSchema = z.enum(['pending', 'pass', 'fail']);
 

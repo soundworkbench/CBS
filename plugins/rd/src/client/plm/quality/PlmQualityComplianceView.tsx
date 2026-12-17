@@ -21,6 +21,8 @@ import type {
 } from '../../../shared/plm/index.js';
 import type { PlmDrawerPayload } from '../PlmDetailContent.js';
 import {
+  CertDetails,
+  certMatchesQuery,
   QUALITY_SUBTABS,
   TEST_RESULT_LABELS,
   type PlmQualitySubTab,
@@ -51,6 +53,7 @@ export type { PlmQualitySubTab };
 export interface PlmQualityComplianceViewProps {
   subTab: PlmQualitySubTab;
   active?: boolean;
+  readOnly?: boolean;
   hideSubTabs?: boolean;
   defaultMaterial: string;
   initialRequirementNo?: string;
@@ -66,6 +69,7 @@ export interface PlmQualityComplianceViewProps {
 export function PlmQualityComplianceView({
   subTab,
   active = true,
+  readOnly = false,
   hideSubTabs = false,
   defaultMaterial,
   initialRequirementNo,
@@ -200,12 +204,7 @@ export function PlmQualityComplianceView({
     () =>
       certs.filter((c) => {
         if (certStatusFilter !== 'ALL' && c.status !== certStatusFilter) return false;
-        if (query) {
-          const hay =
-            `${c.certNo} ${c.certType} ${c.material} ${c.productName} ${c.authority}`.toLowerCase();
-          if (!hay.includes(query)) return false;
-        }
-        return true;
+        return !query || certMatchesQuery(c, query);
       }),
     [certs, certStatusFilter, query],
   );
@@ -269,6 +268,16 @@ export function PlmQualityComplianceView({
   };
 
   const openCertDrawer = (existing?: PlmComplianceCert | null) => {
+    if (existing && (existing.sourceSystem || readOnly)) {
+      onOpenDrawer({
+        swapKey: `plm-report:${existing.id}`,
+        title: existing.reportName || existing.certNo || existing.certType,
+        subtitle: [existing.certType, existing.reportSubtype, existing.objectCategory].filter(Boolean).join(' · '),
+        body: <CertDetails cert={existing} />,
+        footer: null,
+      });
+      return;
+    }
     onOpenDrawer({
       swapKey: existing ? `plm-cert:${existing.certNo}` : 'plm-cert-create',
       title: existing ? existing.certNo : '登记合规认证证书',
@@ -281,7 +290,7 @@ export function PlmQualityComplianceView({
           defaultMaterial={defaultMaterial}
           onSaved={(saved, isNew) => {
             setCerts((prev) =>
-              isNew ? [saved, ...prev] : prev.map((c) => (c.certNo === saved.certNo ? saved : c)),
+              isNew ? [saved, ...prev] : prev.map((c) => (c.id === saved.id ? saved : c)),
             );
             void loadTab('certs', true);
             onOpenDrawer(null);
@@ -440,7 +449,7 @@ export function PlmQualityComplianceView({
                 <button
                   type="button"
                   className="cs-btn cs-btn--secondary"
-                  data-plm-quality-bulk-import-btn="true"
+                  data-plm-quality-bulk-import-btn="true" disabled={readOnly}
                   onClick={() => setBulkImportOpen(true)}
                 >
                   批量导入（认证 / AVL）
@@ -480,7 +489,7 @@ export function PlmQualityComplianceView({
               <button
                 type="button"
                 className="cs-btn cs-btn--secondary"
-                data-plm-quality-bulk-import-btn="true"
+                data-plm-quality-bulk-import-btn="true" disabled={readOnly}
                 onClick={() => setBulkImportOpen(true)}
               >
                 批量导入（认证 / AVL）
@@ -521,6 +530,7 @@ export function PlmQualityComplianceView({
 
       {subTab === 'certs' && (
         <CertsAvlTab
+          readOnly={readOnly}
           filteredCerts={filteredCerts}
           filteredAvl={filteredAvl}
           certStatusFilter={certStatusFilter}
