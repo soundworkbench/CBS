@@ -413,8 +413,12 @@ describe('v2.2.65 E2E Backend Wiring — 30 Collections, Read-Only REST ACLs & A
     // Verify PMO Pre-Review V2.0 seed populated idempotently (8 gates / 56 deliverables / 99 criteria / 9 vetoes / 9 guardrails)
     const tplRes = await app.invokeAction('ipdTemplates');
     expect(tplRes.status).toBe(200);
-    expect(tplRes.body.templates).toHaveLength(1);
-    const tpl = tplRes.body.templates[0];
+    expect(tplRes.body.templates).toHaveLength(2);
+    expect(tplRes.body.defaultTemplateKey).toBe('ipd_product_dev_flow_20260923');
+    const newTpl = tplRes.body.templates.find((t: any) => t.templateKey === 'ipd_product_dev_flow_20260923');
+    expect(newTpl.nodes).toHaveLength(148);
+    expect(newTpl.deliverables).toHaveLength(193);
+    const tpl = tplRes.body.templates.find((t: any) => t.templateKey === 'pdp_demo_v1');
     expect(tpl.deliverables).toHaveLength(64);
     expect(tpl.criteria).toHaveLength(104);
     expect(tpl.criteria.filter((c: any) => c.isVeto)).toHaveLength(16);

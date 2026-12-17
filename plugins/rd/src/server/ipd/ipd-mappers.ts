@@ -99,12 +99,14 @@ export function normalizeIpdNodeStatus(raw: unknown): IpdNodeStatus {
   const value = String(raw ?? 'not_started').trim();
   if (value === 'doing') return 'in_progress';
   if (value === 'finished') return 'done';
+  if (value === 'not_applicable') return 'skipped';
   if (
     value === 'not_started' ||
     value === 'in_progress' ||
     value === 'pre_review' ||
     value === 'done' ||
-    value === 'blocked'
+    value === 'blocked' ||
+    value === 'skipped'
   ) {
     return value;
   }
@@ -113,6 +115,30 @@ export function normalizeIpdNodeStatus(raw: unknown): IpdNodeStatus {
 
 export function mapWorkflowNodeRow(row: Record<string, unknown>): IpdWorkflowNodeRecord {
   const rawMeta = parseJsonObject<Record<string, unknown>>(row.raw_json);
+  const parentNodeKey =
+    typeof row.parent_node_key === 'string' && row.parent_node_key.trim()
+      ? row.parent_node_key.trim()
+      : typeof rawMeta?.parentNodeKey === 'string' && rawMeta.parentNodeKey.trim()
+        ? rawMeta.parentNodeKey.trim()
+        : null;
+  const isSummary =
+    typeof row.is_summary === 'boolean'
+      ? row.is_summary
+      : Boolean(rawMeta?.isSummary);
+  const planLevel =
+    typeof row.plan_level === 'string' && row.plan_level.trim()
+      ? row.plan_level.trim()
+      : typeof rawMeta?.planLevel === 'string' && rawMeta.planLevel.trim()
+        ? rawMeta.planLevel.trim()
+        : null;
+  const wbsLevel =
+    typeof rawMeta?.wbsLevel === 'number' && Number.isFinite(rawMeta.wbsLevel)
+      ? rawMeta.wbsLevel
+      : undefined;
+  const reviewType =
+    typeof rawMeta?.reviewType === 'string' && rawMeta.reviewType.trim()
+      ? rawMeta.reviewType.trim()
+      : null;
   return {
     id: row.id as number | string | undefined,
     projectWorkItemId: String(row.project_work_item_id ?? ''),
@@ -136,6 +162,15 @@ export function mapWorkflowNodeRow(row: Record<string, unknown>): IpdWorkflowNod
     lockVersion: Number(row.lock_version ?? 1),
     preReviewStage: (rawMeta?.preReviewStage as IpdPreReviewStage | undefined) ?? null,
     autoRules: extractNodeAutoRules(row),
+    ...(parentNodeKey !== null ? { parentNodeKey } : {}),
+    ...(isSummary ? { isSummary: true } : {}),
+    ...(planLevel !== null ? { planLevel } : {}),
+    ...(wbsLevel !== undefined ? { wbsLevel } : {}),
+    ...(reviewType !== null ? { reviewType } : {}),
+    ...(row.archived === true ? { archived: true } : {}),
+    ...(typeof row.legacy_snapshot_id === 'string' && row.legacy_snapshot_id.trim()
+      ? { legacySnapshotId: row.legacy_snapshot_id.trim() }
+      : {}),
   };
 }
 

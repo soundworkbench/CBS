@@ -4,7 +4,7 @@ import projectPanelCss from '../styles/project-detail.css?raw';
 import type { RdSnapshotResponse } from '../../shared/types';
 import { AtSign, Calendar, Check, ChevronLeft, Layers, Pencil, Plus, RefreshCw, ShieldCheck, Star } from 'lucide-react';
 import { invalidateSwr, pages } from '../api/routeCache';
-import { PROJECT_DETAIL_STAGES, PROJECT_DETAIL_TABS, detailStageSummaries, type ProjectDetailTabAlias } from './projectDetailModel';
+import { PROJECT_DETAIL_TABS, detailStageSummaries, type ProjectDetailTabAlias } from './projectDetailModel';
 import { useProjectDetail } from './useProjectDetail';
 import { ProjectDetailPanel } from './ProjectDetailPanel';
 import { ProjectEditDrawer } from './ProjectEditDrawer';
@@ -60,7 +60,7 @@ function ProjectDetail(props: ProjectDetailPageProps) {
   const model = useProjectDetail(props);
   const {
     project, roadmapItem, workflowNodes, isNative, canEditProject, isReadOnly, viewer,
-    editDrawerOpen, setEditDrawerOpen, currentStageIndex, activeStageMeta, setSelectedStageKey,
+    editDrawerOpen, setEditDrawerOpen, detailStages, isSixStage, currentStageIndex, activeStageMeta, setSelectedStageKey,
     activeTab, setActiveTab, ipdDetail, criticalOpenCount, totalHours, hoursScope, setGateKey,
     sheetOpen, setSheetOpen, setCreateRequest, togglingId, sendingFeishu, setFeishuReceipt,
     setFeishuError, loadProjectDetailData, tabGlide, selectedNode, selectedNodeDetail,
@@ -248,15 +248,20 @@ function ProjectDetail(props: ProjectDetailPageProps) {
       </div>
 
       <div className="rd-pd-ruler-wrap">
-        <div className="rd-pd-ruler" role="group" aria-label="IPD 7阶段推进标尺">
-          {PROJECT_DETAIL_STAGES.map((stage, idx) => {
-            const summary = summaries[idx]!;
+        <div
+          className="rd-pd-ruler"
+          role="group"
+          aria-label={isSixStage ? 'IPD 6阶段推进标尺' : 'IPD 7阶段推进标尺'}
+          data-stage-count={detailStages.length}
+        >
+          {detailStages.map((stage, idx) => {
+            const summary = summaries[idx] ?? { key: stage.key, stage: stage.label, tone: 'quiet' as const, label: '未开始', done: 0, total: 0 };
             const stageState = summary.tone === 'ok' ? 'done' : idx === currentStageIndex ? 'current' : 'upcoming';
             const connectorState = stageState === 'current' ? 'probing' : stageState;
             const isSelected = stage.key === activeStageMeta.key;
             return (
               <div className="rd-pd-stage-cell" key={stage.key}>
-                {idx < PROJECT_DETAIL_STAGES.length - 1 && (
+                {idx < detailStages.length - 1 && (
                   <span
                     className="rd-pd-stage-connector"
                     data-state={connectorState}
