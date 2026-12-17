@@ -206,9 +206,7 @@ export function useProjectDetail({
         detailCacheKey,
         async () => {
           const [detailRes, issuesRes, tsRes] = await Promise.all([
-            project.source === 'native'
-              ? fetchIpdProjectDetail(project.id, signal).catch(() => null)
-              : Promise.resolve(null),
+            fetchIpdProjectDetail(project.id, signal).catch(() => null),
             fetchIpdIssues({ projectId: project.id, excludeRisk: true }).catch(() => null),
             fetchIpdTimesheets({ projectId: project.id }).catch(() => null),
           ]);
@@ -259,8 +257,8 @@ export function useProjectDetail({
   );
 
   const checklist = useMemo(
-    () => buildStageChecklist(activeStageMeta, workflowNodes, ipdDetail, trVerdict, gateKey),
-    [activeStageMeta, workflowNodes, ipdDetail, trVerdict, gateKey],
+    () => buildStageChecklist(activeStageMeta, workflowNodes, isNative ? ipdDetail : null, trVerdict, gateKey),
+    [activeStageMeta, workflowNodes, isNative, ipdDetail, trVerdict, gateKey],
   );
 
   useEffect(() => {
@@ -375,10 +373,10 @@ export function useProjectDetail({
   );
   const selectedNodeDetail = useMemo(
     () =>
-      selectedNodeKey && ipdDetail
+      selectedNodeKey && ipdDetail?.project.workItemId === projectId
         ? ipdDetail.nodes.find((n) => n.nodeKey === selectedNodeKey) ?? null
         : null,
-    [selectedNodeKey, ipdDetail],
+    [selectedNodeKey, ipdDetail, projectId],
   );
 
   return {

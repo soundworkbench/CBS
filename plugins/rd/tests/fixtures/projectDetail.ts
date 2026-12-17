@@ -139,6 +139,9 @@ export function makeMockApiClient(feishuSpy: ReturnType<typeof vi.fn>, options: 
   failStats?: boolean; multiGate?: boolean; scope?: 'self' | 'all';
 } = {}) {
   let passed = false;
+  let syncedNode = { projectWorkItemId: meegleProject.id, nodeKey: 'n_dev_doing', nodeType: 'activity',
+    status: 'in_progress', source: 'meegle', syncedEditable: true, syncState: 'synced', lockVersion: 4,
+    plannedStart: '2031-04-01', plannedEnd: '2031-04-15', note: '已有进展', deliverables: [] };
   return {
     request: vi.fn(async (cfg: { url: string; method?: string; params?: Record<string, unknown>; data?: any }) => {
       const url = String(cfg.url ?? '');
@@ -180,6 +183,14 @@ export function makeMockApiClient(feishuSpy: ReturnType<typeof vi.fn>, options: 
       if (url.includes('ipdRequirementsList')) return { data: { data: { items: [], total: 0 } } };
       if (url.includes('ipdRisksList')) return { data: { data: { items: [], total: 0 } } };
       if (url.includes('ipdTasksList')) return { data: { data: { items: [], tree: [], flat: [], summary: { total: 0 } } } };
+      if (url.includes('ipdNodeUpdate') && cfg.data.projectId === meegleProject.id) {
+        syncedNode = { ...syncedNode, ...cfg.data, lockVersion: 5, syncState: 'queued' };
+        return { data: { data: { node: syncedNode } } };
+      }
+      if (url.includes('ipdProjectDetail') && cfg.params?.projectId === meegleProject.id) {
+        return { data: { data: { project: { workItemId: meegleProject.id, source: 'meegle' },
+          nodes: [syncedNode], availableArtifacts: [] } } };
+      }
       if (url.includes('ipdProjectDetail')) {
         return {
           data: {

@@ -31,6 +31,7 @@ export const WorkflowNodeSchema = z
     t: z.string().trim().max(40),
     rl: z.string().trim().min(1).max(80),
     ow: z.array(z.string().trim().min(1).max(60)).max(20),
+    note: z.string().trim().max(500).optional(),
     es: z.string().trim().max(32).nullable(),
     ef: z.string().trim().max(32).nullable(),
     as: z.string().trim().max(32).nullable(),

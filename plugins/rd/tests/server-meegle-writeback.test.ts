@@ -6,8 +6,6 @@ vi.mock('@nocobase/database', () => ({ defineCollection: (spec: unknown) => spec
 vi.mock('@nocobase/server', () => ({ Plugin: class {} }));
 
 import { READONLY_REST_COLLECTION_NAMES, RESTRICTED_REST_COLLECTION_NAMES } from '../src/server/collections';
-import { updateIpdProject } from '../src/server/ipd/ipd-engine-service';
-import { applyIpdAdditiveSchemaMigration, RD_PROJECTS_ADDITIVE_FIELDS } from '../src/server/ipd/collections';
 import { createIpdIssue, listIpdIssues, updateIpdIssue } from '../src/server/ipd-ops/issues-service';
 import { createIpdTimesheet, updateIpdTimesheet, deleteIpdTimesheet } from '../src/server/ipd-ops/timesheet-service';
 import { createIpdRisk, updateIpdRisk, deleteIpdRisk } from '../src/server/ipd-ops/risks-service';
@@ -16,6 +14,9 @@ import {
   IPD_OPS_WAVE2A_DDL_STATEMENTS, rdIpdIssuesCollection, rdIpdTimesheetsCollection,
   rdIpdRequirementsCollection, rdIpdRisksCollection,
 } from '../src/server/ipd-ops/collections';
+import * as nodeSpace from '../src/server/meegle-writeback/node-space';
+import { applyIpdAdditiveSchemaMigration, RD_PROJECTS_ADDITIVE_FIELDS, RD_WORKFLOW_NODES_ADDITIVE_FIELDS } from '../src/server/ipd/collections';
+import { updateIpdProject, updateWorkflowNode } from '../src/server/ipd/ipd-engine-service';
 import { createIpdTask, updateIpdTask } from '../src/server/ipd-ops/tasks-service';
 import { bulkEditWorkItems } from '../src/server/power-ux/bulk-edit-service';
 import { syncMeegleToDb } from '../src/server/rd-service';
@@ -98,6 +99,13 @@ beforeAll(async () => {
       is_key_project boolean, lpdt_role_code text, template_name text, is_test boolean, overdue_days int,
       missing_deliverables_count int, feishu_url text, synced_at timestamptz, raw_json jsonb,
       local_edited_fields jsonb DEFAULT '[]',local_edited_at timestamptz,local_edited_by text);
+    CREATE TABLE rd_workflow_nodes (
+      id serial PRIMARY KEY, project_work_item_id text, node_key text, node_type text, status text,
+      source text, lock_version int, owner_role text, owner_name text, planned_start text, planned_end text,
+      name text, code text, stage_key text, stage_label text, lane_key text, delay_days int, progress_done int,
+      progress_total int, raw_json jsonb,
+      UNIQUE(project_work_item_id,node_key));
+    INSERT INTO rd_workflow_nodes (project_work_item_id,node_key) VALUES ('P1','legacy');
     CREATE TABLE rd_node_audit_logs (id serial,project_work_item_id text,node_key text,action text,
       actor_user_id text,actor_role text,source_channel text,before_json jsonb,after_json jsonb,idempotency_key text);
     CREATE TABLE rd_ipd_tasks (
@@ -120,7 +128,10 @@ beforeAll(async () => {
   await applyIpdAdditiveSchemaMigration(db);
   for (const statement of IPD_OPS_WAVE2A_DDL_STATEMENTS) await pg.exec(statement);
   vi.stubEnv('RD_MEEGLE_WRITEBACK_SPACE_KEY', undefined);
+  await applyIpdAdditiveSchemaMigration(db);
   await ensureWritebackSchema(db);
+  expect(await rows('SELECT node_key,local_edited_fields,last_pushed_fields_json FROM rd_workflow_nodes'))
+    .toEqual([{ node_key: 'legacy', local_edited_fields: [], last_pushed_fields_json: {} }]);
   await expect(pg.exec('INSERT INTO rd_meegle_writeback_outbox DEFAULT VALUES'))
     .rejects.toThrow('invalid writeback route');
   configureRoute();
@@ -131,7 +142,7 @@ beforeEach(async () => {
   vi.stubEnv('MEEGLE_WRITEBACK_ENABLED', 'true');
   vi.stubGlobal('fetch', vi.fn(() => { throw new Error('network forbidden'); }));
   await pg.exec(`
-    TRUNCATE rd_ipd_requirements,rd_ipd_risks,rd_ipd_issues,rd_ipd_timesheets,rd_project_weekly_snapshots,rd_projects,rd_ipd_tasks,rd_node_audit_logs,rd_meegle_writeback_outbox,rd_meegle_writeback_audit RESTART IDENTITY;
+    TRUNCATE rd_ipd_requirements,rd_ipd_risks,rd_ipd_issues,rd_ipd_timesheets,rd_project_weekly_snapshots,rd_projects,rd_workflow_nodes,rd_ipd_tasks,rd_node_audit_logs,rd_meegle_writeback_outbox,rd_meegle_writeback_audit RESTART IDENTITY;
     UPDATE rd_meegle_writeback_config SET enabled=false,version=0;
     INSERT INTO rd_projects (work_item_id,name,source,data_source,lock_version,stage,status)
       VALUES ('P1','Initial','meegle','live',1,'A','open');`);
@@ -142,6 +153,259 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 afterAll(async () => { await pg.close(); });
+
+describe('controlled synced workflow nodes', () => {
+  const nodeSwitch = 'RD_MEEGLE_WRITEBACK_NODE_ENABLED';
+  const projectList = 'RD_MEEGLE_WRITEBACK_NODE_PROJECT_IDS';
+  const v2 = { contractVersion: '2026-12-path-a-v2' };
+  const capable = { ...v2, supportsNode: true };
+  const input = { projectId: 'P1', nodeKey: 'step_1', expectedLockVersion: 1 };
+  const node = { k: 'step_1', n: 'Activity', pk: 'DEV', st: 'A', bd: 'eng', s: 'doing',
+    g: 0, t: 'DEV', rl: 'PMO', ow: [], es: '2030-01-01', ef: '2030-01-10', as: null, af: null,
+    du: null, dl: 0, sp: 0, rc: 0, rf: 0, dv: [], pr: [], nx: [] };
+  const patch = (changes: Row) => syncMeegleToDb(db, { mode: 'workflow_patch', workItemId: 'P1',
+    fetchedAt, workflow: { stages: ['A'], nodes: [{ ...node, ...changes }] } });
+  const read = async () => (await rows('SELECT * FROM rd_workflow_nodes'))[0];
+  beforeEach(async () => {
+    vi.stubEnv(nodeSwitch, undefined);
+    vi.stubEnv(projectList, undefined);
+    await pg.exec(`INSERT INTO rd_workflow_nodes
+      (project_work_item_id,node_key,node_type,status,source,lock_version,planned_start,planned_end)
+      VALUES ('P1','step_1','activity','doing','meegle',1,'2030-01-01','2030-01-10')`);
+  });
+
+  it('adds nullable node writeback columns with field interfaces and titles', async () => {
+    const columns = await rows(`SELECT column_name FROM information_schema.columns
+      WHERE table_name='rd_workflow_nodes' AND is_nullable='YES'`);
+    for (const name of ['local_edited_fields', 'note', 'sync_order', 'last_pushed_fields_json',
+      'last_pushed_at', 'last_echo_fingerprint']) {
+      expect(columns).toContainEqual({ column_name: name });
+      expect(RD_WORKFLOW_NODES_ADDITIVE_FIELDS.find(field => field.name === name)).toMatchObject({
+        allowNull: true, interface: expect.stringMatching(/\S/), uiSchema: { title: expect.stringMatching(/\S/) },
+      });
+    }
+  });
+
+  it('denies unverified callers, viewers, forged metadata, template changes and wrong spaces', async () => {
+    const update = { ...input, note: 'Ready' };
+    expect(nodeSpace.isNodeSpace(SPACE)).toBe(false);
+    for (const role of [undefined, 'rd_viewer']) {
+      await expect(updateWorkflowNode(db, update, actor, role)).rejects.toMatchObject({ code: 'ACTOR_UNAUTHORIZED' });
+    }
+    for (const extras of [{ ownerRole: 'PMO' }, { isTailoredOut: true }, { actualEnd: null },
+      { template: 'new' }, { delete: true }, { plannedStart: '2030-02-01' }, { sourceChannel: 'mcp' }]) {
+      await expect(updateWorkflowNode(db, { ...update, ...extras } as any, actor, 'admin'))
+        .rejects.toMatchObject({ code: 'INVALID_INPUT' });
+    }
+    await expect(updateWorkflowNode(db, { ...input, note: ['test', 'example.org'].join('@') }, actor, 'admin'))
+      .rejects.toMatchObject({ code: 'PII_VIOLATION' });
+    await enable();
+    vi.stubEnv(nodeSwitch, 'true');
+    await expect(updateWorkflowNode(db, update, actor, 'admin')).rejects.toThrow('INVALID_WRITEBACK_ENVELOPE');
+    expect(await read()).toMatchObject({ lock_version: 1, note: null });
+    expect(await jobs()).toEqual([]);
+    expect(await rows('SELECT * FROM rd_node_audit_logs')).toEqual([]);
+  });
+
+  it('protects local edits with either switch off and preserves the gate approval rule', async () => {
+    await updateWorkflowNode(db, { ...input, note: 'First' }, actor, 'admin');
+    await enable();
+    vi.stubEnv('MEEGLE_WRITEBACK_ENABLED', 'false');
+    await updateWorkflowNode(db, { ...input, expectedLockVersion: 2, plannedEnd: null }, actor, 'rd_member');
+    await patch({ note: 'Stale' });
+    expect(await read()).toMatchObject({ planned_end: null, note: 'First', raw_json: { ef: null, note: 'First' } });
+    expect(await jobs()).toEqual([]);
+    await pg.exec("UPDATE rd_workflow_nodes SET node_type='gate'");
+    await expect(updateWorkflowNode(db, { ...input, expectedLockVersion: 3, status: 'done' }, actor, 'admin'))
+      .rejects.toMatchObject({ code: 'TR_GATE_REQUIRES_APPROVAL' });
+  });
+
+  it.each([
+    [undefined, undefined], ['false', 'P1'], ['TRUE', undefined], ['1', undefined],
+    ['true', 'P10, P2'], ['true', ' , '],
+  ])('keeps edits local with both global switches on, node switch %s and list %s', async (enabled, ids) => {
+    await enable();
+    vi.stubEnv(nodeSwitch, enabled);
+    vi.stubEnv(projectList, ids);
+    await updateWorkflowNode(db, { ...input, plannedEnd: '2030-01-15', status: 'done', note: 'Local' }, actor, 'rd_member');
+    expect(await read()).toMatchObject({ planned_end: '2030-01-15', status: 'finished', note: 'Local', lock_version: 2 });
+    expect(await rows('SELECT * FROM rd_node_audit_logs')).toHaveLength(1);
+    expect(await jobs()).toEqual([]);
+    expect(await claimWriteback(db, v2)).toEqual([]);
+    expect(await claimWriteback(db, capable)).toEqual([]);
+  });
+
+  it('removes the original anonymous check1 blocking node notes and all four weekly fields', async () => {
+    const pin = vi.spyOn(nodeSpace, 'isNodeSpace').mockImplementation(space => space === SPACE);
+    vi.stubEnv(nodeSwitch, 'true');
+    vi.stubEnv(projectList, 'P1');
+    vi.stubEnv('RD_MEEGLE_WRITEBACK_WEEKLY_ENABLED', 'true');
+    const allowed = `(CASE WHEN entity_type='project'
+      THEN ARRAY['name','stage','status','planned_release_date','pvt_date','lpdt_role_code']
+      ELSE ARRAY['title','status','priority','owner_role','planned_start','planned_end','actual_end'] END)`;
+    const checks = () => rows(`SELECT conname FROM pg_constraint
+      WHERE conrelid='rd_meegle_writeback_outbox'::regclass AND contype='c'
+        AND conname ~ '^rd_meegle_writeback_outbox_check[0-9]*$' ORDER BY conname`);
+    const saveNode = () => updateWorkflowNode(db, { ...input, note: 'Ready' }, actor, 'rd_member');
+    const saveWeekly = () => updateIpdProject(db, { projectId: 'P1', expectedLockVersion: 1,
+      weekly: { completed: 'Done', nextPlan: 'Plan', risks: 'None', required: false } }, actor);
+    try {
+      await ensureWritebackSchema(db);
+      await enable();
+      // Let PostgreSQL choose the suffix. The first anonymous check is unrelated.
+      await pg.exec(`ALTER TABLE rd_meegle_writeback_outbox
+        ADD CHECK (retry_count >= 0 AND local_version > 0),
+        ADD CHECK (jsonb_typeof(after_json)='object' AND after_json <> '{}'::jsonb
+          AND jsonb_typeof(before_json)='object' AND jsonb_typeof(changed_fields_json)='array'
+          AND jsonb_array_length(changed_fields_json)>0
+          AND (after_json - ${allowed})='{}'::jsonb AND (before_json - ${allowed})='{}'::jsonb
+          AND changed_fields_json <@ to_jsonb(${allowed}))`);
+      const unrelated = { conname: 'rd_meegle_writeback_outbox_check' };
+      const constraint = 'rd_meegle_writeback_outbox_check1';
+      expect(await checks()).toEqual([unrelated, { conname: constraint }]);
+      for (const save of [saveNode, saveWeekly]) {
+        await expect(save()).rejects.toMatchObject({ code: '23514', constraint });
+      }
+      expect(await jobs()).toEqual([]);
+      await pg.exec(`ALTER TABLE rd_meegle_writeback_outbox ADD CHECK (
+        (operation='update' AND external_id IS NOT NULL AND length(external_id)>0) OR
+        (operation='create_subtask' AND entity_type='subtask' AND parent_external_id IS NOT NULL))`);
+      await ensureWritebackSchema(db);
+      expect(await checks()).toEqual([unrelated]);
+      await saveNode();
+      await saveWeekly();
+      const pending = await jobs();
+      expect(pending).toMatchObject([
+        { operation: 'update_node', after_json: { note: 'Ready' } },
+        { operation: 'update', after_json: { weekly_completed: 'Done', weekly_next_plan: 'Plan',
+          weekly_risks: 'None', weekly_required: false } },
+      ]);
+      await ensureWritebackSchema(db);
+      expect(await jobs()).toEqual(pending);
+      expect(await checks()).toEqual([unrelated]);
+    } finally {
+      pin.mockRestore();
+      await pg.exec('ALTER TABLE rd_meegle_writeback_outbox DROP CONSTRAINT IF EXISTS rd_meegle_writeback_outbox_check');
+      await ensureWritebackSchema(db);
+    }
+  });
+
+  it.each(['v3', 'v4', 'v3+v4', 'fresh', 'restart'])('installs both v5 checks on %s queues', async state => {
+    const pin = vi.spyOn(nodeSpace, 'isNodeSpace').mockImplementation(space => space === SPACE);
+    vi.stubEnv(nodeSwitch, 'true');
+    vi.stubEnv('RD_MEEGLE_WRITEBACK_WEEKLY_ENABLED', 'true');
+    try {
+      await enable();
+      if (state === 'fresh') {
+        await pg.exec('DROP TABLE rd_meegle_writeback_audit, rd_meegle_writeback_outbox');
+      } else {
+        await edit('Keep');
+        if (state !== 'restart') {
+          await pg.exec(`ALTER TABLE rd_meegle_writeback_outbox
+            DROP CONSTRAINT rd_wb_operation_v5, DROP CONSTRAINT rd_wb_fields_v5,
+            ADD CONSTRAINT rd_wb_operation_v3 CHECK (operation IN ('update','create_subtask','create'))`);
+          for (const version of state.split('+')) {
+            await pg.exec(`ALTER TABLE rd_meegle_writeback_outbox ADD CONSTRAINT rd_wb_fields_${version}
+              CHECK (entity_type <> 'node' AND (entity_type <> 'project' OR (after_json - 'name') = '{}'::jsonb))`);
+          }
+        }
+        await pg.exec('CREATE TEMP TABLE rd_meegle_writeback_jobs (LIKE rd_meegle_writeback_outbox INCLUDING CONSTRAINTS)');
+      }
+      await ensureWritebackSchema(db);
+      await updateWorkflowNode(db, { ...input, plannedEnd: '2030-01-15', status: 'done', note: 'Ready' }, actor, 'rd_member');
+      await updateIpdProject(db, { projectId: 'P1', expectedLockVersion: state === 'fresh' ? 1 : 2,
+        weekly: { completed: 'Done', nextPlan: 'Plan', risks: 'None', required: false } }, actor);
+      const pending = await jobs();
+      expect(pending).toHaveLength(state === 'fresh' ? 2 : 3);
+      expect(pending.slice(-2)).toMatchObject([
+        { operation: 'update_node', after_json: { planned_start: node.es, planned_end: '2030-01-15', status: 'finished', note: 'Ready' } },
+        { operation: 'update', after_json: { weekly_completed: 'Done', weekly_next_plan: 'Plan', weekly_risks: 'None', weekly_required: false } },
+      ]);
+      if (state !== 'fresh') await pg.exec('INSERT INTO rd_meegle_writeback_jobs SELECT * FROM rd_meegle_writeback_outbox');
+      await ensureWritebackSchema(db);
+      expect(await jobs()).toEqual(pending);
+      for (const table of state === 'fresh' ? ['rd_meegle_writeback_outbox'] :
+        ['rd_meegle_writeback_outbox', 'rd_meegle_writeback_jobs']) {
+        expect(await rows(`SELECT conname FROM pg_constraint WHERE conrelid='${table}'::regclass
+          AND conname ~ '^rd_wb_(operation|fields)_' ORDER BY conname`))
+          .toEqual([{ conname: 'rd_wb_fields_v5' }, { conname: 'rd_wb_operation_v5' }]);
+      }
+      await expect(pg.exec("UPDATE rd_meegle_writeback_outbox SET operation='update' WHERE entity_type='node'"))
+        .rejects.toThrow('rd_wb_operation_v5');
+      await expect(pg.exec("UPDATE rd_meegle_writeback_outbox SET after_json='{}' WHERE entity_type='node'"))
+        .rejects.toThrow('rd_wb_fields_v5');
+    } finally {
+      pin.mockRestore();
+      await pg.exec('DROP TABLE IF EXISTS pg_temp.rd_meegle_writeback_jobs');
+      await ensureWritebackSchema(db);
+    }
+  });
+
+  it('queues a scoped update_node, protects newer edits and consumes only observed matching echoes', async () => {
+    // Substitute a synthetic tenant at the isolation boundary only.
+    const pin = vi.spyOn(nodeSpace, 'isNodeSpace').mockImplementation(space => space === SPACE);
+    try {
+      vi.stubEnv(nodeSwitch, 'true');
+      await ensureWritebackSchema(db);
+      await enable();
+      const update = { ...input, plannedEnd: '2030-01-15', note: 'Ready', status: 'done' as const };
+      await updateWorkflowNode(db, update, actor, 'rd_member');
+      await expect(updateWorkflowNode(db, update, actor, 'admin')).rejects.toMatchObject({ code: 'VERSION_CONFLICT' });
+      expect(await jobs()).toHaveLength(1);
+      expect(await claimWriteback(db, {})).toEqual([]);
+      expect(await claimWriteback(db, v2)).toEqual([]);
+      expect(await claimWriteback(db, { ...v2, supportsWeekly: true })).toEqual([]);
+      expect(await claimWriteback(db, { contractVersion: '2026-12-path-a-v3', supportsNode: true })).toEqual([]);
+      vi.stubEnv(projectList, 'P10');
+      expect(await claimWriteback(db, capable)).toEqual([]);
+      vi.stubEnv(projectList, 'P2, P1');
+      vi.stubEnv(nodeSwitch, 'false');
+      expect(await claimWriteback(db, capable)).toEqual([]);
+      vi.stubEnv(nodeSwitch, 'true');
+      const [job] = await claimWriteback(db, capable);
+      expect(job).toMatchObject({ operation: 'update_node', entity_type: 'node', node_id: 'step_1',
+        type_key: TYPES.project, work_item_id: 'P1', permit_ms: 0 });
+      expect(job.after_json).toEqual({ status: 'finished', is_completed: true,
+        schedule: { start_time: node.es, end_time: update.plannedEnd }, remark: 'Ready' });
+      expect(job).not.toHaveProperty('actor_user_id');
+      const [event] = await jobs();
+      for (const tamper of [{ operation: 'delete' }, { project_id: 'P2' }, { space_key: 'other' },
+        { after_json: { template: 'test' } }]) {
+        expect(() => validateEnvelope({ ...event, ...tamper })).toThrow();
+      }
+      expect(await claimWriteback(db, { ...v2, ...receipt(job) })).toEqual([]);
+      await expect(push(job)).rejects.toThrow();
+      const permit = { ...capable, ...receipt(job) };
+      vi.stubEnv(nodeSwitch, 'false');
+      expect(await claimWriteback(db, permit)).toEqual([]);
+      vi.stubEnv(nodeSwitch, 'true');
+      vi.stubEnv(projectList, 'P2');
+      expect(await claimWriteback(db, permit)).toEqual([]);
+      vi.stubEnv(projectList, 'P1');
+      expect(await claimWriteback(db, permit)).toMatchObject([{ permit_ms: 500 }]);
+      await push(job);
+      await updateWorkflowNode(db, { ...input, expectedLockVersion: 2, note: 'Newer' }, actor, 'admin');
+      await patch({ s: 'finished', note: 'Ready' });
+      expect(await read()).toMatchObject({ id: 1, status: 'finished', planned_end: '2030-01-15',
+        note: 'Newer', local_edited_fields: ['note', 'planned_end'],
+        last_pushed_fields_json: { planned_end: '2030-01-15' } });
+      const [second] = await claimWriteback(db, capable);
+      await claimWriteback(db, { ...capable, ...receipt(second) });
+      await push(second);
+      await syncMeegleToDb(db, { ...full('Initial'), workflows: { P1: { stages: ['A'],
+        nodes: [{ ...node, ef: update.plannedEnd, note: 'Newer' }] } } });
+      const row = await read();
+      expect(row).toMatchObject({ id: 1, status: 'doing', local_edited_fields: [], last_echo_fingerprint: null });
+      expect(row.last_pushed_fields_json).toEqual({});
+      expect(await jobs()).toHaveLength(2);
+      await expect(pg.exec('DELETE FROM rd_node_audit_logs')).rejects.toThrow('immutable');
+      await expect(pg.exec('DELETE FROM rd_meegle_writeback_audit')).rejects.toThrow('immutable');
+    } finally {
+      pin.mockRestore();
+      await ensureWritebackSchema(db);
+    }
+  });
+});
 
 describe('Path A server outbox', () => {
   it('keeps project membership nullable and preserves existing assignments on repeated migration', async () => {
@@ -889,10 +1153,10 @@ describe('second batch of controlled work items', () => {
 
   it('upgrades a v2 operation check in place and retains the field and type fences', async () => {
     await edit('Keep');
-    await pg.exec(`ALTER TABLE rd_meegle_writeback_outbox DROP CONSTRAINT rd_wb_operation_v3,
+    await pg.exec(`ALTER TABLE rd_meegle_writeback_outbox DROP CONSTRAINT rd_wb_operation_v5,
       ADD CHECK ((operation='update' AND external_id IS NOT NULL) OR
         (operation='create_subtask' AND entity_type='subtask' AND parent_external_id IS NOT NULL));
-      ALTER TABLE rd_meegle_writeback_outbox RENAME CONSTRAINT rd_wb_fields_v4 TO rd_wb_fields_v2`);
+      ALTER TABLE rd_meegle_writeback_outbox RENAME CONSTRAINT rd_wb_fields_v5 TO rd_wb_fields_v2`);
     await ensureWritebackSchema(db);
     await ensureWritebackSchema(db);
     expect((await writebackStatus(db)).contractVersion).toBe('2026-12-path-a-v2');
@@ -989,7 +1253,7 @@ describe('项目周会同步', () => {
     await enable();
     await edit('Keep');
     await pg.exec(`ALTER TABLE rd_meegle_writeback_outbox
-      DROP CONSTRAINT rd_wb_fields_v4,
+      DROP CONSTRAINT rd_wb_fields_v5,
       ADD CONSTRAINT rd_wb_fields_v3 CHECK (entity_type <> 'project' OR (after_json - 'name') = '{}'::jsonb)`);
     await ensureWritebackSchema(db);
     await ensureWritebackSchema(db);
@@ -1002,7 +1266,7 @@ describe('项目周会同步', () => {
       } },
     ]);
     await expect(pg.exec(`UPDATE rd_meegle_writeback_outbox SET after_json='{"field_a2baac":"bad"}' WHERE id=2`))
-      .rejects.toThrow('rd_wb_fields_v4');
+      .rejects.toThrow('rd_wb_fields_v5');
   });
 
   it('新列均可空且具备原生控件和标题，历史表隔离 REST', async () => {

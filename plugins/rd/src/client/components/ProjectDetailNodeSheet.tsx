@@ -17,6 +17,7 @@ import {
 } from '../ipd/index';
 import { errorText } from '../api/feedback';
 import { deferPanel } from '../deferPanel';
+import { RdSelect } from '../ui/RdSelect';
 
 const EntityCommentThread = deferPanel(() =>
   import('../collab-ops/index').then((m) => m.EntityCommentThread),
@@ -39,6 +40,67 @@ const NODE_STATUS_LABELS: Record<WorkflowNode['s'], { label: string; tone: 'ok' 
   not_started: { label: '未开始', tone: 'quiet' },
 };
 
+const syncLabels = {
+  synced: '已同步', local: '仅保存在本地', queued: '等待回写', awaiting_echo: '已回写，等待同步确认', failed: '回写失败',
+};
+
+function SyncedNodeEditor({ detail, onUpdated, onToast }: {
+  detail: IpdWorkflowNodeDetail;
+} & Pick<ProjectDetailNodeSheetProps, 'onToast' | 'onUpdated'>) {
+  const [start, setStart] = useState(detail.plannedStart ?? '');
+  const [end, setEnd] = useState(detail.plannedEnd ?? '');
+  const [status, setStatus] = useState(detail.status);
+  const [note, setNote] = useState(detail.note ?? '');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const invalid = !!start && !!end && start > end;
+  const changes = {
+    ...((start || null) !== detail.plannedStart && { plannedStart: start || null }),
+    ...((end || null) !== detail.plannedEnd && { plannedEnd: end || null }),
+    ...(status !== detail.status && { status }),
+    ...(note.trim() !== (detail.note ?? '') && { note: note.trim() }),
+  };
+  const disabled = invalid || saving || !Object.keys(changes).length;
+
+  async function save() {
+    if (disabled) return;
+    setSaving(true);
+    setError('');
+    try {
+      await updateIpdNode({ projectId: detail.projectWorkItemId, nodeKey: detail.nodeKey,
+        expectedLockVersion: detail.lockVersion, ...changes });
+      onToast?.('节点进展已保存');
+      await onUpdated?.();
+    } catch (err) {
+      setError(errorText(err, '更新节点失败，请刷新后重试'));
+    } finally {
+      setSaving(false);
+    }
+  }
+  return (
+    <fieldset className="rd-pd-sync-editor" disabled={saving}>
+      <legend>节点进展</legend>
+      <label>计划开始<input type="date" value={start} onChange={e => setStart(e.target.value)} /></label>
+      <label>计划结束<input type="date" value={end} onChange={e => setEnd(e.target.value)} /></label>
+      <label>节点状态
+        <RdSelect aria-label="节点状态" value={status} onValueChange={value => setStatus(value as IpdNodeStatus)}
+          disabled={saving || (detail.nodeType === 'gate' && detail.status === 'done')}
+          options={[
+            ...(detail.status === 'not_started' ? [{ value: 'not_started', label: '未开始' }] : []),
+            { value: 'in_progress', label: '进行中' },
+            ...(detail.nodeType !== 'gate' || detail.status === 'done'
+              ? [{ value: 'done', label: '已完成', disabled: detail.status === 'not_started' }] : []),
+          ]} />
+      </label>
+      <label>进展备注<textarea rows={3} maxLength={500} value={note}
+        placeholder="记录业务进展，请勿填写个人信息" onChange={e => setNote(e.target.value)} /></label>
+      {invalid && <span role="alert">计划结束不能早于计划开始</span>}
+      {error && <span role="alert">{error}</span>}
+      <Button size="sm" disabled={disabled} onClick={() => void save()}>{saving ? '保存中…' : '保存节点'}</Button>
+    </fieldset>
+  );
+}
+
 export function ProjectDetailNodeSheet({
   open,
   project,
@@ -53,7 +115,8 @@ export function ProjectDetailNodeSheet({
 
   if (!node) return null;
 
-  const records = nodeDetail?.deliverables;
+  const synced = project.source === 'meegle';
+  const records = synced ? undefined : nodeDetail?.deliverables;
   const required = records?.filter(d => d.isRequired);
   const deliverables = records?.map(d => ({
     name: d.deliverableName,
@@ -65,12 +128,17 @@ export function ProjectDetailNodeSheet({
     blocked: d.r === 1 && !d.f.length,
   }));
 
+  const current = synced && nodeDetail
+    ? nodeDetail.status === 'done' ? 'finished' : nodeDetail.status === 'not_started' ? 'not_started' : 'doing'
+    : node.s;
   const statusMeta =
-    node.s !== 'finished' && node.dl > 0
+    current !== 'finished' && node.dl > 0
       ? { label: `延期 ${node.dl} 天`, tone: 'danger' as const }
-      : NODE_STATUS_LABELS[node.s];
+      : NODE_STATUS_LABELS[current];
   const owners = node.ow.length > 0 ? node.ow.join('、') : nodeDetail?.ownerRole || node.rl || '待分配';
-  const schedule = node.es || node.ef ? `${node.es || '待定'} 至 ${node.ef || '待定'}` : '未排期';
+  const start = synced && nodeDetail ? nodeDetail.plannedStart : node.es;
+  const end = synced && nodeDetail ? nodeDetail.plannedEnd : node.ef;
+  const schedule = start || end ? `${start || '待定'} 至 ${end || '待定'}` : '未排期';
 
   const handleStatusChange = async (nextStatus: IpdNodeStatus) => {
     if (isReadOnly || !nodeDetail || saving) return;
@@ -110,7 +178,7 @@ export function ProjectDetailNodeSheet({
             </div>
             <SheetTitle>{node.n}</SheetTitle>
             <SheetDescription>
-              {project.n} · {isReadOnly ? '节点明细与讨论记录' : '节点明细与 @同事 协同讨论'}
+              {project.n} · {isReadOnly || synced ? '节点明细与讨论记录' : '节点明细与 @同事 协同讨论'}
             </SheetDescription>
           </div>
 
@@ -157,7 +225,15 @@ export function ProjectDetailNodeSheet({
             </div>
           </div>
 
-          {!isReadOnly && nodeDetail && (
+          {synced && nodeDetail?.syncState && (
+            <div role="status">飞书同步状态 · {syncLabels[nodeDetail.syncState]}</div>
+          )}
+          {synced && isReadOnly && nodeDetail?.note && <p>进展备注 · {nodeDetail.note}</p>}
+          {synced && !isReadOnly && nodeDetail?.syncedEditable && open && (
+            <SyncedNodeEditor key={JSON.stringify([project.id, node.k, nodeDetail.lockVersion])}
+              detail={nodeDetail} onUpdated={onUpdated} onToast={onToast} />
+          )}
+          {!synced && !isReadOnly && nodeDetail && (
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
               <Button
                 size="sm"
@@ -222,7 +298,7 @@ export function ProjectDetailNodeSheet({
 
           <div data-drawer-comments="review_node">
             <EntityCommentThread
-              readOnly={isReadOnly}
+              readOnly={isReadOnly || synced}
               entityType="review_node"
               key={reviewNodeCommentId(project.id, node.k)}
               entityId={reviewNodeCommentId(project.id, node.k)}

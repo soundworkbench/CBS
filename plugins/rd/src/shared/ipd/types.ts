@@ -212,6 +212,9 @@ export interface IpdProjectRecord {
 }
 
 export interface IpdWorkflowNodeRecord {
+  note?: string;
+  syncState?: 'synced' | 'local' | 'queued' | 'awaiting_echo' | 'failed';
+  syncedEditable?: boolean;
   id?: number | string;
   projectWorkItemId: string;
   nodeKey: string;

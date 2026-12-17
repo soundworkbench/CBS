@@ -334,7 +334,7 @@ function ProjectDetail(props: ProjectDetailPageProps) {
         project={project}
         node={selectedNode}
         nodeDetail={selectedNodeDetail}
-        isReadOnly={isReadOnly}
+        isReadOnly={isReadOnly && !(canEditProject && selectedNodeDetail?.syncedEditable)}
         onClose={() => setSheetOpen(false)}
         onUpdated={async () => {
           await loadProjectDetailData(undefined, true);

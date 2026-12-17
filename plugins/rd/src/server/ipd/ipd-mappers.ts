@@ -128,8 +128,15 @@ export function mapWorkflowNodeRow(row: Record<string, unknown>): IpdWorkflowNod
     source: row.source === 'native' ? 'native' : 'meegle',
     ownerRole: String(row.owner_role ?? ''),
     isTailoredOut: Boolean(row.is_tailored_out),
-    plannedStart: typeof row.planned_start === 'string' ? row.planned_start : null,
-    plannedEnd: typeof row.planned_end === 'string' ? row.planned_end : null,
+    plannedStart: typeof row.planned_start === 'string' ? row.planned_start :
+      row.source === 'meegle' && typeof rawMeta?.es === 'string' ? rawMeta.es : null,
+    plannedEnd: typeof row.planned_end === 'string' ? row.planned_end :
+      row.source === 'meegle' && typeof rawMeta?.ef === 'string' ? rawMeta.ef : null,
+    ...(row.source === 'meegle' && {
+      note: typeof row.note === 'string' ? row.note : '',
+      syncState: !parseLocalEditedFields(row.local_edited_fields).size ? 'synced' as const :
+        Object.keys(parseJsonObject(row.last_pushed_fields_json) ?? {}).length ? 'awaiting_echo' as const : 'local' as const,
+    }),
     actualStart: typeof row.actual_start === 'string' ? row.actual_start : null,
     actualEnd: typeof row.actual_end === 'string' ? row.actual_end : null,
     progressDone: Number(row.progress_done ?? 0),

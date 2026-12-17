@@ -26,6 +26,7 @@ import {
   isAuthorizedForHubSummary,
   isAuthorizedForSync,
   requireWorkbenchWriteAccess,
+  WORKBENCH_WRITE_ALLOWED_ROLES,
   loadUserRolesFromDb,
   sendError,
 } from './auth-helpers';
@@ -721,6 +722,9 @@ export class PluginRdWorkbenchServer extends Plugin {
           if (!access.ok) return;
           const assigned = await loadUserRolesFromDb(ctx, user.id);
           const verified = access.roles.filter(role => assigned.includes(role));
+          if (name === 'ipdNodeUpdate') {
+            ctx.state.nodeEditRole = verified.find(role => WORKBENCH_WRITE_ALLOWED_ROLES.some(r => r === role));
+          }
           if (name === 'ipdProjectSchedule') {
             ctx.state.scheduleRole = verified.find(role => computeWorkbenchCapabilities([role]).capabilities.canFreezeBaseline);
             if (!ctx.state.scheduleRole) return sendError(ctx, 403, 'FORBIDDEN_WRITE_ROLE', '需要项目基线管理权限');
