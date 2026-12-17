@@ -735,6 +735,7 @@ export const MCP_TOOLS: readonly McpToolDefinition[] = [
         pvtDate: { type: ['string', 'null'] },
         lpdtRoleCode: { type: ['string', 'null'] },
         isKeyProject: { type: 'boolean' },
+        projectCategory: { type: 'string', enum: ['进行中', '维护中', '已结项', '已暂停'] },
         grade: { type: 'string', enum: ['S', 'A', 'B'] },
         planningProductCode: { type: ['string', 'null'] },
       },

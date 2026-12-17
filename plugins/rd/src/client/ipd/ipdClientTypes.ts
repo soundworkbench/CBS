@@ -6,6 +6,8 @@ import { DEFAULT_IPD_TEMPLATE_KEY, IPD_STANDARD_PHASES, IPD_STANDARD_LANES, IPD_
 
 export type IpdProjectSource = 'native' | 'meegle';
 export type IpdProjectGrade = 'S' | 'A' | 'B';
+export type IpdProjectLevel = '公司级' | '部门级';
+export type IpdProjectCategory = '进行中' | '维护中' | '已结项' | '已暂停';
 export type IpdTemplateCategory = 'PDP' | 'TDP';
 
 export type IpdPhaseKey =
@@ -135,6 +137,7 @@ export interface IpdProjectRecord {
   lpdtRoleCode: string | null;
   stage: string;
   status: 'open' | 'done' | 'archived';
+  projectCategory?: IpdProjectCategory;
   isKeyProject?: boolean;
   plannedReleaseDate: string | null;
   pvtDate?: string | null;
@@ -157,6 +160,7 @@ export interface UpdateIpdProjectInput {
   pvtDate?: string | null;
   lpdtRoleCode?: string | null;
   isKeyProject?: boolean;
+  projectCategory?: IpdProjectCategory;
   grade?: IpdProjectGrade;
   planningProductCode?: string | null;
 }
@@ -331,6 +335,17 @@ export interface IpdTemplatesResponse {
   templates: IpdTemplate[];
 }
 
+export interface IpdEmployeeDirectoryItem {
+  name: string;
+  source: 'directory' | 'project_fallback';
+}
+
+export interface IpdEmployeeDirectoryResponse {
+  items: IpdEmployeeDirectoryItem[];
+  total: number;
+  source: 'directory' | 'project_fallback' | 'empty';
+}
+
 export interface CreateNativeProjectInput {
   name: string;
   lineName: string;
@@ -338,6 +353,8 @@ export interface CreateNativeProjectInput {
   templateKey: string;
   planningProductCode?: string | null;
   lpdtRoleCode?: string | null;
+  isKeyProject?: boolean;
+  projectCategory?: IpdProjectCategory;
   plannedReleaseDate?: string | null;
   tailoredOutNodeKeys?: string[];
   workItemId?: string;
@@ -548,9 +565,21 @@ export const IPD_MENTION_CHIPS: ReadonlyArray<{ label: string; role: string }> =
 ];
 
 export const IPD_PRODUCT_LINES: readonly string[] = [
-  '示例甲',
-  '示例乙',
-  '示例丙',
+  '数采传感',
+  '声像噪声',
+  '电声异响',
+];
+
+export const IPD_PROJECT_LEVELS: readonly IpdProjectLevel[] = [
+  '公司级',
+  '部门级',
+];
+
+export const IPD_PROJECT_CATEGORIES: readonly IpdProjectCategory[] = [
+  '进行中',
+  '维护中',
+  '已结项',
+  '已暂停',
 ];
 
 export const IPD_LPDT_ROLES: ReadonlyArray<{ code: string; label: string }> = [

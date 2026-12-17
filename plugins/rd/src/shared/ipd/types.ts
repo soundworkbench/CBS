@@ -8,6 +8,16 @@ export type IpdProjectSource = z.infer<typeof IpdProjectSourceSchema>;
 export const IpdProjectGradeSchema = z.enum(['S', 'A', 'B']);
 export type IpdProjectGrade = z.infer<typeof IpdProjectGradeSchema>;
 
+export const RD_PRODUCT_LINE_OPTIONS = ['数采传感', '声像噪声', '电声异响'] as const;
+export type RdProductLine = (typeof RD_PRODUCT_LINE_OPTIONS)[number];
+
+export const RD_PROJECT_LEVEL_OPTIONS = ['公司级', '部门级'] as const;
+export type RdProjectLevel = (typeof RD_PROJECT_LEVEL_OPTIONS)[number];
+
+export const RD_PROJECT_CATEGORY_OPTIONS = ['进行中', '维护中', '已结项', '已暂停'] as const;
+export type RdProjectCategory = (typeof RD_PROJECT_CATEGORY_OPTIONS)[number];
+export const IpdProjectCategorySchema = z.enum(RD_PROJECT_CATEGORY_OPTIONS);
+
 export const IpdPhaseKeySchema = z.enum([
   'charter',
   'concept',
@@ -185,6 +195,7 @@ export interface IpdProjectRecord {
   lpdtRoleCode: string | null;
   stage: string;
   status: 'open' | 'done' | 'archived';
+  projectCategory?: RdProjectCategory;
   isKeyProject?: boolean;
   plannedReleaseDate: string | null;
   od?: number;
@@ -419,7 +430,9 @@ export const CreateNativeProjectInputSchema = z
     grade: IpdProjectGradeSchema.default('A'),
     templateKey: z.string().trim().min(1).max(80).default('pdp_demo_v1'),
     planningProductCode: z.string().trim().min(1).max(80).nullable().optional(),
-    lpdtRoleCode: z.string().trim().min(1).max(60).nullable().optional(),
+    lpdtRoleCode: z.string().trim().min(1).max(80).nullable().optional(),
+    isKeyProject: z.boolean().optional(),
+    projectCategory: IpdProjectCategorySchema.optional(),
     plannedReleaseDate: IsoDateStringSchema.nullable().optional(),
     tailoredOutNodeKeys: z.array(z.string().trim().min(1).max(64)).max(40).optional(),
     workItemId: z
@@ -457,6 +470,7 @@ export const UpdateIpdProjectInputSchema = z
     pvtDate: OptionalProjectDateSchema,
     lpdtRoleCode: OptionalProjectTextSchema(80),
     isKeyProject: z.boolean().optional(),
+    projectCategory: IpdProjectCategorySchema.optional(),
     grade: IpdProjectGradeSchema.optional(),
     planningProductCode: OptionalProjectTextSchema(120),
   })

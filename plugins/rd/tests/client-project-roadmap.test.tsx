@@ -449,7 +449,7 @@ it('keeps seven stage summaries across presets and folds old PVT gates into pilo
     projects={[project, { ...project, id: 'other', ln: '', source: 'meegle' }]}
     workflows={{ [project.id]: { ...workflows[project.id], nodes: gates } }} />);
   const headers = () => Array.from(container.querySelectorAll('thead th'), th => th.textContent).slice(1);
-  const core = ['项目', '产品线', '阶段', '负责人', '计划发布与延期'];
+  const core = ['项目', '产品线', '项目类别', '阶段', '负责人', '计划发布与延期'];
   expect(headers()).toEqual([...core, '立项', '概念', '计划', '开发EVT', '验证DVT', '试产PVT', '发布MP', '预审']);
   const [first, second] = container.querySelectorAll('tbody tr');
   expect(first!.children[1]!.textContent).toBe(project.n);

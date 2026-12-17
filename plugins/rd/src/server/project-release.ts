@@ -32,8 +32,10 @@ const closed = /^(?:done|archived|finished|completed|closed|released|published|c
 function schedule(row: Row, rel: string | null, today: string): ReleaseSchedule {
   if (!rel) return { rel, od: 0, left: null };
   const remaining = (Date.parse(rel) - Date.parse(today)) / 86400000;
-  const raw = parseJsonObject<{ project?: { fin?: number } }>(row.raw_json);
+  const raw = parseJsonObject<{ project?: { fin?: number; category?: string }; projectCategory?: string }>(row.raw_json);
+  const category = String(row.project_category ?? raw?.project?.category ?? raw?.projectCategory ?? '').trim();
   const finished = closed.test(String(row.status).trim()) || closed.test(String(row.stage).trim())
+    || closed.test(category)
     || raw?.project?.fin === 1;
   return { rel, od: !finished && remaining < 0 ? -remaining : 0, left: remaining < 0 ? null : remaining };
 }

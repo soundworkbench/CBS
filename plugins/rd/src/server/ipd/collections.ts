@@ -64,7 +64,24 @@ export const RD_PROJECTS_ADDITIVE_FIELDS: CollectionFieldOptions[] = [
     name: 'lpdt_role_code',
     allowNull: true,
     interface: 'input',
-    uiSchema: { type: 'string', title: 'LPDT 责任角色代码', 'x-component': 'Input' },
+    uiSchema: { type: 'string', title: '项目经理', 'x-component': 'Input' },
+  },
+  {
+    type: 'string',
+    name: 'project_category',
+    allowNull: true,
+    interface: 'select',
+    uiSchema: {
+      type: 'string',
+      title: '项目类别',
+      'x-component': 'Select',
+      enum: [
+        { value: '进行中', label: '进行中', color: 'processing' },
+        { value: '维护中', label: '维护中', color: 'blue' },
+        { value: '已结项', label: '已结项', color: 'success' },
+        { value: '已暂停', label: '已暂停', color: 'warning' },
+      ],
+    },
   },
   {
     type: 'integer',
@@ -911,10 +928,58 @@ export const IPD_ADDITIVE_MIGRATION_SQL: readonly string[] = [
   `ALTER TABLE IF EXISTS rd_projects ADD COLUMN IF NOT EXISTS planning_product_code VARCHAR(120)`,
   `ALTER TABLE IF EXISTS rd_projects ADD COLUMN IF NOT EXISTS template_key VARCHAR(120)`,
   `ALTER TABLE IF EXISTS rd_projects ADD COLUMN IF NOT EXISTS lpdt_role_code VARCHAR(80)`,
+  `ALTER TABLE IF EXISTS rd_projects ADD COLUMN IF NOT EXISTS project_category VARCHAR(32)`,
+  `ALTER TABLE IF EXISTS rd_projects ALTER COLUMN project_category DROP NOT NULL`,
+  `ALTER TABLE IF EXISTS rd_projects ALTER COLUMN project_category DROP DEFAULT`,
   `ALTER TABLE IF EXISTS rd_projects ADD COLUMN IF NOT EXISTS lock_version INTEGER NOT NULL DEFAULT 1`,
   `ALTER TABLE IF EXISTS rd_projects ADD COLUMN IF NOT EXISTS local_edited_fields JSONB NOT NULL DEFAULT '[]'::jsonb`,
   `ALTER TABLE IF EXISTS rd_projects ADD COLUMN IF NOT EXISTS local_edited_at TIMESTAMPTZ`,
   `ALTER TABLE IF EXISTS rd_projects ADD COLUMN IF NOT EXISTS local_edited_by VARCHAR(128)`,
+  `DO $$
+DECLARE
+  rel regclass := to_regclass('rd_projects');
+  has_status boolean := false;
+  has_raw_json boolean := false;
+  finished_cond text := '';
+BEGIN
+  IF rel IS NULL THEN
+    RETURN;
+  END IF;
+  SELECT EXISTS (
+    SELECT 1 FROM pg_attribute
+    WHERE attrelid = rel AND attname = 'status' AND attnum > 0 AND NOT attisdropped
+  ) INTO has_status;
+  SELECT EXISTS (
+    SELECT 1 FROM pg_attribute
+    WHERE attrelid = rel AND attname = 'raw_json' AND attnum > 0 AND NOT attisdropped
+  ) INTO has_raw_json;
+  IF has_status AND has_raw_json THEN
+    finished_cond := $c$(status IN ('done', 'archived') OR COALESCE(raw_json->'project'->>'fin', '') IN ('1', 'true'))$c$;
+  ELSIF has_status THEN
+    finished_cond := $c$(status IN ('done', 'archived'))$c$;
+  ELSIF has_raw_json THEN
+    finished_cond := $c$(COALESCE(raw_json->'project'->>'fin', '') IN ('1', 'true'))$c$;
+  ELSE
+    RETURN;
+  END IF;
+  EXECUTE format(
+    $q$UPDATE rd_projects
+       SET project_category = '已结项'
+       WHERE (%s)
+         AND (
+           project_category IS NULL
+           OR btrim(project_category) = ''
+           OR (
+             project_category = '进行中'
+             AND NOT (
+               jsonb_typeof(COALESCE(local_edited_fields, '[]'::jsonb)) = 'array'
+               AND COALESCE(local_edited_fields, '[]'::jsonb) ? 'project_category'
+             )
+           )
+         )$q$,
+    finished_cond
+  );
+END $$`,
   `DO $$ BEGIN IF to_regclass('rd_projects') IS NOT NULL THEN CREATE INDEX IF NOT EXISTS idx_rd_projects_source ON rd_projects (source); END IF; END $$`,
   `ALTER TABLE IF EXISTS rd_workflow_nodes ADD COLUMN IF NOT EXISTS source VARCHAR(32) NOT NULL DEFAULT 'meegle'`,
   `ALTER TABLE IF EXISTS rd_workflow_nodes ADD COLUMN IF NOT EXISTS lock_version INTEGER NOT NULL DEFAULT 1`,

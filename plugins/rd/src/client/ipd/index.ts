@@ -12,6 +12,12 @@ export {
   type PlanningProductOption,
 } from './CreateProjectWizard.js';
 export {
+  ProjectManagerCombobox,
+  extractSnapshotMemberNames,
+  sanitizeManagerName,
+  type ProjectManagerComboboxProps,
+} from './ProjectManagerCombobox.js';
+export {
   EditableNodeDrawer,
   type EditableNodeDrawerApi,
   type EditableNodeDrawerProps,
