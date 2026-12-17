@@ -316,3 +316,122 @@ it('orders the complete filtered ledger before paging by closure, report day, cr
   }
   expect(ids).toEqual([1, 2, 4, 3, 8, 7, 6, 9, 5]);
 });
+
+it('keeps ordered internal follow-ups separate from workbench permissions, masks aliases and clears empty snapshots', async () => {
+  await withComplaints(async (pg, run) => {
+    const remote = { ...input, ...ref, fields: { ...fields, team: '质量部' } };
+    const sync = (revision: number, followUpNames?: unknown) =>
+      run(admin, c => c.save({ ...remote, revision, followUpNames }, true));
+    const get = () => run(member, c => c.get({ id: 1 }));
+    await sync(1, [' 示例甲 ']);
+    expect((await get()).issue).toMatchObject({ ownerName: '示例甲', followUpNames: ['示例甲'] });
+    const names = ['示例乙', '示例甲', '示例丙'];
+    await sync(2, names);
+    await pg.query("UPDATE rd_ipd_issues SET owner_name='质量工程师' WHERE id=1");
+    const detail = await get();
+    expect(detail).toMatchObject({
+      issue: { ownerName: names[0], followUpNames: names, maskedCustomer: '样＊＊＊' },
+      fields: { customerAlias: '样＊＊＊' }, ownerUserId: '2', collaborators: ['3'], canEdit: true,
+    });
+    expect(JSON.stringify(detail)).not.toContain(fields.customerAlias);
+    expect((await run({ ...member, userId: '3' }, c => c.get({ id: 1 }))).canEdit).toBe(false);
+    const rows = (await pg.query('SELECT * FROM rd_ipd_issues')).rows;
+    const actions = createIpdOpsActions({ getCollection: () => ({ model: { findAll: async () => rows } }) } as any);
+    const ctx: any = { request: { query: { sourceType: 'customer_complaint', q: '示例乙' } } };
+    await actions.ipdIssuesList(ctx, async () => {});
+    expect(ctx.body.data.items).toMatchObject([{ ownerName: names[0], followUpNames: names, maskedCustomer: '样＊＊＊' }]);
+    expect(JSON.stringify(ctx.body)).not.toMatch(/质量工程师|样例甲/);
+    const edit = { ...input, id: 1, lockVersion: detail.issue.lockVersion, fields: { ...detail.fields, rootCause: '示例原因' } };
+    await expect(run(member, c => c.save({ ...edit, followUpNames: names }))).rejects.toThrow();
+    await run(member, c => c.save(edit));
+    expect((await get()).issue.followUpNames).toEqual(names);
+    await run(admin, async c => c.configure({ ...await c.policy(), writeback: true }));
+    const [claim] = (await run(admin, c => c.dequeue({}))).items;
+    expect(claim).toMatchObject({ changed: ['rootCause'], fields: { customerAlias: fields.customerAlias } });
+    expect(JSON.stringify(claim)).not.toContain(names[0]);
+    await run(admin, c => c.confirm({ ...ref, id: 1, claimId: claim.claimId, revision: 3 }));
+    await sync(4, []);
+    await sync(2, names);
+    expect((await get()).issue).toMatchObject({ ownerName: '', followUpNames: [] });
+    await sync(5);
+    expect((await get()).issue).toMatchObject({ ownerName: '', followUpNames: [] });
+    for (const bad of ['质量部', '硬件工程师', '示＊＊＊', '13' + '0'.repeat(9), 'x@example.com',
+      'ou_' + 'x'.repeat(16), { name: '示例甲', open_id: 'x' }]) {
+      await expect(sync(6, ['示例甲', bad])).rejects.toThrow();
+    }
+    expect((await get()).issue.followUpNames).toEqual([]);
+  });
+});
+
+it('idempotently backfills empty follow_up_names on same-revision inbound without overwriting local 8D fields', async () => {
+  await withComplaints(async (pg, run) => {
+    const remote = { ...input, ...ref, revision: 1 };
+    expect(await run(admin, c => c.save(remote, true))).toEqual({ id: 1, stale: false });
+    // Simulate legacy pre-upgrade row with NULL follow_up_names and local 8D edits.
+    await pg.query('UPDATE rd_ipd_issues SET follow_up_names=NULL WHERE id=1');
+    const localEdit = {
+      ...input, id: 1, lockVersion: 1,
+      fields: {
+        ...fields,
+        status: 'fixing',
+        containment: '本地遏制措施',
+        rootCause: '本地根因分析',
+        correctiveAction: '本地纠正对策',
+        closure: '本地结案备注',
+      },
+      customFields: { arrayModel: '本地阵列型号' },
+    };
+    await run(member, c => c.save(localEdit));
+
+    // Same revision without followUpNames (omitted / null / empty array) stays stale and does not mutate.
+    const lockBefore = (await run(member, c => c.get({ id: 1 }))).issue.lockVersion;
+    expect(await run(admin, c => c.save(remote, true))).toEqual({ id: 1, stale: true });
+    expect(await run(admin, c => c.save({ ...remote, followUpNames: null }, true))).toEqual({ id: 1, stale: true });
+    expect(await run(admin, c => c.save({ ...remote, followUpNames: [] }, true))).toEqual({ id: 1, stale: true });
+    expect((await run(member, c => c.get({ id: 1 }))).issue.lockVersion).toBe(lockBefore);
+
+    // Same revision with valid non-empty followUpNames backfills only follow_up_names and preserves all 8D fields.
+    const backfillPayload = {
+      ...remote,
+      fields: {
+        ...fields,
+        status: 'open',
+        title: '外部试图覆盖标题',
+        containment: '外部遏制',
+        rootCause: '外部根因',
+        correctiveAction: '外部对策',
+        closure: '外部备注',
+      },
+      customFields: { arrayModel: '外部阵列' },
+      followUpNames: [' 示例甲 ', '示例乙'],
+    };
+    expect(await run(admin, c => c.save(backfillPayload, true))).toEqual({ id: 1, stale: false });
+    const afterBackfill = await run(member, c => c.get({ id: 1 }));
+    expect(afterBackfill.issue).toMatchObject({ ownerName: '示例甲', followUpNames: ['示例甲', '示例乙'] });
+    expect(afterBackfill.fields).toMatchObject({
+      title: fields.title,
+      status: 'fixing',
+      containment: '本地遏制措施',
+      rootCause: '本地根因分析',
+      correctiveAction: '本地纠正对策',
+      closure: '本地结案备注',
+    });
+    expect(afterBackfill.customFields).toEqual({ arrayModel: '本地阵列型号' });
+
+    // Replaying same revision once follow_up_names is non-empty returns stale and stays strictly idempotent.
+    const lockAfter = afterBackfill.issue.lockVersion;
+    expect(await run(admin, c => c.save({ ...backfillPayload, followUpNames: ['示例丙'] }, true)))
+      .toEqual({ id: 1, stale: true });
+    const afterReplay = await run(member, c => c.get({ id: 1 }));
+    expect(afterReplay.issue.followUpNames).toEqual(['示例甲', '示例乙']);
+    expect(afterReplay.issue.lockVersion).toBe(lockAfter);
+
+    // Also verify backfill works when existing follow_up_names is an empty JSON array [].
+    const remote2 = { ...input, tableKey: 'demo', recordId: 'case2', revision: 3 };
+    expect(await run(admin, c => c.save({ ...remote2, followUpNames: [] }, true))).toEqual({ id: 2, stale: false });
+    expect(await run(admin, c => c.save({ ...remote2, followUpNames: ['示例丁'] }, true))).toEqual({ id: 2, stale: false });
+    expect((await run(member, c => c.get({ id: 2 }))).issue.followUpNames).toEqual(['示例丁']);
+    expect(await run(admin, c => c.save({ ...remote2, followUpNames: ['示例戊'] }, true))).toEqual({ id: 2, stale: true });
+    expect((await run(member, c => c.get({ id: 2 }))).issue.followUpNames).toEqual(['示例丁']);
+  });
+});

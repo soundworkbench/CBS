@@ -1,4 +1,4 @@
-import { maskCustomer, normalizeComplaintLine } from '../../shared/ipd-ops/complaints';
+import { isFollowUpName, maskCustomer, normalizeComplaintLine } from '../../shared/ipd-ops/complaints';
 import { guardNativeCreate, issueCreateOptions, enqueueItem, trackItem, markWritable } from '../meegle-writeback/item-edits';
 import type { Database } from '@nocobase/database';
 import { z } from 'zod';
@@ -66,6 +66,10 @@ export function temporarilyClosed(row: Record<string, any>) {
 }
 
 export function mapIssueRow(raw: Record<string, any>): IpdIssueRecord {
+  const boundComplaint = raw.source_type === 'customer_complaint' && (raw.external_record_id || raw.follow_up_names != null);
+  const names: string[] | undefined = boundComplaint
+    ? Array.isArray(raw.follow_up_names) && raw.follow_up_names.every(isFollowUpName) ? raw.follow_up_names : []
+    : undefined;
   return {
     id: Number(raw.id ?? 0),
     ...(raw.source_type === 'customer_complaint' && {
@@ -74,6 +78,7 @@ export function mapIssueRow(raw: Record<string, any>): IpdIssueRecord {
       productModel: String(raw.custom_fields?.productModel || raw.custom_fields?.model || raw.product_code || ''),
       faultCategory: String(raw.custom_fields?.faultCategory || raw.custom_fields?.faultType || ''),
       collaborators: raw.collaborators ?? [],
+      followUpNames: names,
       reportedOn: String(raw.reported_on ?? ''),
       temporarilyClosed: temporarilyClosed(raw),
     }),
@@ -88,7 +93,7 @@ export function mapIssueRow(raw: Record<string, any>): IpdIssueRecord {
     rootCause: String(raw.root_cause ?? ''),
     status: raw.source_type === 'customer_complaint' && raw.status === '已关闭'
       ? 'closed' : (raw.status || 'open') as IpdIssueStatus,
-    ownerName: String(raw.owner_name ?? ''),
+    ownerName: names ? names[0] ?? '' : String(raw.owner_name ?? ''),
     linkedEcrNo: raw.linked_ecr_no ? String(raw.linked_ecr_no) : null,
     sourceSystem: raw.source_system === 'meegle' ? 'meegle' : 'native',
     externalWorkItemId: raw.external_work_item_id ? String(raw.external_work_item_id) : null,

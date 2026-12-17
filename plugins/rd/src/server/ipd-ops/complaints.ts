@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { Database } from '@nocobase/database';
 import { z } from 'zod';
 import {
-  complaintKeys, complaintLines, complaintLink, maskCustomer, normalizeComplaintLine,
+  complaintKeys, complaintLines, complaintLink, isFollowUpName, maskCustomer, normalizeComplaintLine,
   type ComplaintFields, type ComplaintDetail, type ComplaintRule,
 } from '../../shared/ipd-ops/complaints';
 import { IPD_ISSUE_SEVERITIES, IPD_ISSUE_STATUSES } from '../../shared/ipd-ops/types';
@@ -42,6 +42,7 @@ const inbound = payload.extend({
     status: z.union([z.enum(IPD_ISSUE_STATUSES), z.literal('暂时关闭')]),
   }).refine(f => f.rootCause != null || f.status === 'closed' || f.status === '暂时关闭'),
   tableKey: external, recordId: external, revision: id, ownerUserId: member,
+  followUpNames: z.array(z.string().trim().refine(isFollowUpName)).max(21).nullish().transform(names => names ?? []),
   complaint_code: external.optional(),
 }).strict().transform(data => {
   const { status, rootCause } = data.fields;
@@ -107,10 +108,12 @@ export class Complaints {
     return (await this.find({ id })) || fail('未找到该投诉', 404);
   }
 
-  private detail(row: Row): ComplaintDetail {
+  private detail(row: Row, maskAlias = true): ComplaintDetail {
     const { admin, writer, userId } = this.actor;
+    const fields = fieldsOf(row);
+    if (maskAlias) fields.customerAlias = maskCustomer(fields.customerAlias);
     return {
-      issue: mapIssueRow(row), fields: fieldsOf(row), customFields: row.custom_fields ?? {},
+      issue: mapIssueRow(row), fields, customFields: row.custom_fields ?? {},
       ownerUserId: row.owner_user_id ?? '', collaborators: row.collaborators ?? [], admin,
       canEdit: writer && row.source_system !== 'meegle' && (admin || userId === row.owner_user_id),
     };
@@ -157,7 +160,19 @@ export class Complaints {
       const pending = await this.pendingCreate(remote);
       prev = await this.find({ external_table_key: remote.tableKey, external_record_id: remote.recordId });
       if (!prev && pending) return { deferred: true };
-      if (prev && Number(prev.external_revision) >= remote.revision) return { id: Number(prev.id), stale: true };
+      if (prev && Number(prev.external_revision) >= remote.revision) {
+        const existingFollowUps = Array.isArray(prev.follow_up_names) ? prev.follow_up_names : [];
+        if (Number(prev.external_revision) === remote.revision && existingFollowUps.length === 0 && remote.followUpNames.length > 0) {
+          if (prev.source_system === 'meegle') fail('飞书项目记录只读', 409);
+          const saved = await this.update(prev, { follow_up_names: remote.followUpNames });
+          const issueId = Number(saved.id);
+          await this.audit('inbound_backfill_follow_up_names', issueId, {
+            changed: ['followUpNames'], version: saved.lock_version, revision: remote.revision,
+          });
+          return { id: issueId, stale: false };
+        }
+        return { id: Number(prev.id), stale: true };
+      }
       if (prev && (await this.sql('SELECT issue_id FROM rd_complaint_claims WHERE issue_id=$1 AND expires_at>now()', [prev.id])).length) {
         fail('该记录存在未确认的写回，请先完成确认', 409);
       }
@@ -197,6 +212,10 @@ export class Complaints {
       owner_user_id: owner, owner_name: '成员 #' + owner, collaborators, custom_fields: custom.parse(extras),
     };
     for (const key of complaintKeys) next[column(key)] = keep(key) ? before[key] : data.fields[key];
+    // A detail edit echoes the masked alias unless the editor supplies a replacement.
+    if (prev && !remote && data.fields.customerAlias === maskCustomer(before.customerAlias)) {
+      next.customer_alias = before.customerAlias;
+    }
     const after = flat(next);
     assertZeroPiiWorkItemPayload({ fields: fieldsOf(next), customFields: extras, ownerUserId: owner, collaborators });
     if (prev && !remote) assertValidIssueTransition(prev.status, next.status);
@@ -207,7 +226,7 @@ export class Complaints {
       .filter(k => !prev || !same(before[k], after[k]));
     if (remote) {
       Object.assign(next, { external_table_key: remote.tableKey, external_record_id: remote.recordId,
-        external_revision: String(remote.revision), synced_at: new Date() });
+        follow_up_names: remote.followUpNames, external_revision: String(remote.revision), synced_at: new Date() });
     } else {
       for (const key of changed) edited.add(key);
     }
@@ -231,7 +250,7 @@ export class Complaints {
     }
     await this.audit(remote ? 'inbound' : prev ? 'update' : 'create', issueId,
       { changed, version: saved.lock_version, revision: remote?.revision, ...(clearedLease ? { clearedLease } : {}) });
-    return remote ? { id: issueId, stale: false } : this.detail(saved);
+    return remote ? { id: issueId, stale: false } : this.detail(saved, !!prev);
   }
 
   private requireAdmin() {
