@@ -846,6 +846,55 @@ describe('@soundworkbench/plugin-rd Server CJS Runtime', () => {
     expect(preserved.toJSON().data_source).toBe('live');
   });
 
+  it('restricts both template operations to active, assigned administrators and preserves project scope', async () => {
+    const projectId = 'NAT-FLOW-ACL';
+    const projects = db.getCollection('rd_projects').model;
+    const nodes = db.getCollection('rd_workflow_nodes').model;
+    await projects.create({ work_item_id: projectId, name: '流程权限测试', source: 'native',
+      stage: '试产PVT', project_members: ['成员甲'], lock_version: 1, template_key: 'pdp_demo_v1' });
+    await nodes.create({ project_work_item_id: projectId, node_key: 'legacy', owner_name: '成员乙' });
+    const member = { id: 801, nickname: '成员甲', roles: ['rd_member'] };
+    const previousOwner = { id: 802, nickname: '成员乙', roles: ['rd_member'] };
+    const pmo = { id: 803, roles: ['rd_pmo'] };
+    const builder = { id: 804, roles: ['rd_builder', 'rd_member'] };
+    const admin = { id: 805, roles: ['admin'] };
+    for (const user of [member, previousOwner, pmo, builder, admin]) {
+      for (const roleName of user.roles) db._rolesUsers.push({ userId: user.id, roleName });
+    }
+    const post = (action: string, user: typeof admin, body: object, role?: string) =>
+      app.invokeAction(action, { method: 'POST', user, body, role });
+    const detail = (user: typeof admin) => app.invokeAction('ipdProjectDetail', { user, query: { projectId } });
+    const migrate = { projectIds: [projectId], dryRun: false };
+    for (const [action, body] of [
+      ['ipdProjectRematch', migrate], ['ipdProjectRematchRollback', { projectId }],
+    ] as const) {
+      for (const user of [member, pmo, { ...member, roles: ['admin', 'rd_member'] }]) {
+        expect((await post(action, user, body)).status).toBe(403);
+      }
+      expect((await post(action, builder, body, 'rd_member')).status).toBe(403);
+      expect((await post(action, { ...member, roles: ['rd_member', 'admin'] }, body, '__union__')).status).toBe(403);
+    }
+    expect((await detail(previousOwner)).status).toBe(200);
+    const result = await post('ipdProjectRematch', builder, migrate);
+    expect(result.status).toBe(200);
+    expect((await detail(member)).body.nodes).toHaveLength(148);
+    expect((await detail(previousOwner)).status).toBe(403);
+    expect(await post('ipdProjectRematch', builder, migrate)).toMatchObject({
+      status: 409, body: { code: 'PROJECT_ALREADY_ON_TARGET_TEMPLATE' },
+    });
+    expect(await post('ipdProjectRematchRollback', admin, { projectId, legacySnapshotId: 'wrong' }))
+      .toMatchObject({ status: 409, body: { code: 'ROLLBACK_SNAPSHOT_MISMATCH' } });
+    const { legacySnapshotId } = result.body.items[0];
+    const where = { project_work_item_id: projectId, archived: true };
+    await nodes.update({ legacy_snapshot_id: null }, { where });
+    expect(await post('ipdProjectRematchRollback', admin, { projectId, legacySnapshotId }))
+      .toMatchObject({ status: 409, body: { code: 'ROLLBACK_SNAPSHOT_NODES_MISMATCH' } });
+    await nodes.update({ legacy_snapshot_id: legacySnapshotId }, { where });
+    expect((await post('ipdProjectRematchRollback', member, { projectId, legacySnapshotId })).status).toBe(403);
+    expect((await post('ipdProjectRematchRollback', admin, { projectId, legacySnapshotId })).status).toBe(200);
+    expect((await detail(previousOwner)).body.nodes).toHaveLength(1);
+  });
+
   it('isolates project lists, details, writes, nested tasks and native reads by verified membership', async () => {
     const alice = { id: 501, nickname: '成员甲', roles: ['rd_member'] };
     const bob = { id: 502, nickname: '成员乙', roles: ['rd_member'] };

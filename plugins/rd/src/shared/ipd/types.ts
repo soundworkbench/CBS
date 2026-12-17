@@ -25,6 +25,7 @@ export const IpdPhaseKeySchema = z.enum([
   'plan',
   'develop',
   'verify',
+  'pilot',
   'release',
 ]);
 export type IpdPhaseKey = z.infer<typeof IpdPhaseKeySchema>;
@@ -41,6 +42,7 @@ export const IpdNodeStatusSchema = z.enum([
   'pre_review',
   'done',
   'blocked',
+  'skipped',
 ]);
 export type IpdNodeStatus = z.infer<typeof IpdNodeStatusSchema>;
 
@@ -103,6 +105,8 @@ export const IpdAuditActionSchema = z.enum([
   'tr_rejected',
   'tr_reopened',
   'feishu_callback',
+  'template_rematched',
+  'template_rematch_rolled_back',
 ]);
 export type IpdAuditAction = z.infer<typeof IpdAuditActionSchema>;
 
@@ -156,6 +160,14 @@ export interface IpdTemplateNode {
   predecessors: string[];
   successors: string[];
   foolproofTip?: string;
+  parentNodeKey?: string | null;
+  isSummary?: boolean;
+  planLevel?: string;
+  wbsLevel?: number;
+  isCritical?: boolean;
+  reviewType?: 'DCP' | 'TR' | 'PEER_REVIEW' | 'PRE_REVIEW' | null;
+  durationDays?: number;
+  deliverables?: string[];
 }
 
 export interface IpdDevGuardrail {
@@ -237,6 +249,13 @@ export interface IpdWorkflowNodeRecord {
   lockVersion: number;
   preReviewStage?: IpdPreReviewStage | null;
   autoRules?: IpdAutoCheckRule[];
+  parentNodeKey?: string | null;
+  isSummary?: boolean;
+  planLevel?: string | null;
+  wbsLevel?: number;
+  reviewType?: string | null;
+  archived?: boolean;
+  legacySnapshotId?: string | null;
 }
 
 export interface IpdNodeDeliverable {
@@ -434,13 +453,13 @@ export const CreateNativeProjectInputSchema = z
     name: z.string().trim().min(2).max(160),
     lineName: z.string().trim().min(1).max(80),
     grade: IpdProjectGradeSchema.default('A'),
-    templateKey: z.string().trim().min(1).max(80).default('pdp_demo_v1'),
+    templateKey: z.string().trim().min(1).max(80).default('ipd_product_dev_flow_20260923'),
     planningProductCode: z.string().trim().min(1).max(80).nullable().optional(),
     lpdtRoleCode: z.string().trim().min(1).max(80).nullable().optional(),
     isKeyProject: z.boolean().optional(),
     projectCategory: IpdProjectCategorySchema.optional(),
     plannedReleaseDate: IsoDateStringSchema.nullable().optional(),
-    tailoredOutNodeKeys: z.array(z.string().trim().min(1).max(64)).max(40).optional(),
+    tailoredOutNodeKeys: z.array(z.string().trim().min(1).max(64)).max(200).optional(),
     workItemId: z
       .string()
       .trim()
@@ -574,3 +593,29 @@ export const FeishuCardCallbackInputSchema = z
   })
   .strict();
 export type FeishuCardCallbackInput = z.infer<typeof FeishuCardCallbackInputSchema>;
+
+export const RematchProjectsInputSchema = z
+  .object({
+    projectIds: z.array(z.string().trim().min(1).max(120)).min(1).max(100),
+    targetTemplateKey: z.string().trim().min(1).max(80).default('ipd_product_dev_flow_20260923'),
+    dryRun: z.boolean().default(true),
+    reason: z.string().trim().max(500).optional(),
+    requireTemplateName: z.string().trim().min(1).max(120).optional(),
+    excludeTest: z.boolean().default(true),
+  })
+  .strict();
+export type RematchProjectsInput = z.input<typeof RematchProjectsInputSchema>;
+
+export const RollbackProjectRematchInputSchema = z
+  .object({
+    projectId: z.string().trim().min(1).max(120).optional(),
+    projectIds: z.array(z.string().trim().min(1).max(120)).min(1).max(100).optional(),
+    legacySnapshotId: z.string().trim().min(1).max(120).optional(),
+    dryRun: z.boolean().default(false),
+    reason: z.string().trim().max(500).optional(),
+  })
+  .strict()
+  .refine((v) => Boolean(v.projectId) !== Boolean(v.projectIds?.length), {
+    message: '请提供单个 projectId 或批量 projectIds（二者选其一）',
+  });
+export type RollbackProjectRematchInput = z.input<typeof RollbackProjectRematchInputSchema>;

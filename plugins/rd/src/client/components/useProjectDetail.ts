@@ -9,6 +9,7 @@ import {
   fetchIpdProjectDetail,
   sendIpdFeishuCard,
   toggleIpdPreReview,
+  updateIpdNode,
   type IpdProjectDetailResponse,
   type IpdTrGateVerdict,
   type SendFeishuCardResult,
@@ -21,8 +22,9 @@ import {
   buildStageChecklist,
   buildStageSteps,
   fetchProjectProductLinks,
+  getDetailStages,
+  isSixStageTemplate,
   mapNodeToDetailStageKey,
-  PROJECT_DETAIL_STAGES,
   resolveCurrentStageIndex,
   resolveProjectDetailTab,
   type ProjectDetailStageKey,
@@ -89,18 +91,6 @@ export function useProjectDetail({
   const viewer = useViewer();
   const [editDrawerOpen, setEditDrawerOpen] = useState(false);
 
-  const currentStageIndex = useMemo(
-    () => (project ? resolveCurrentStageIndex(project, workflowNodes) : 0),
-    [project, workflowNodes],
-  );
-
-  const resolveInitialStageKey = useCallback((): ProjectDetailStageKey => {
-    const initialNode = initialNodeKey ? workflowNodes.find((n) => n.k === initialNodeKey) : undefined;
-    return initialNode
-      ? mapNodeToDetailStageKey(initialNode)
-      : (PROJECT_DETAIL_STAGES[currentStageIndex]?.key ?? 'concept');
-  }, [initialNodeKey, workflowNodes, currentStageIndex]);
-
   const swrScopeKey = useSwrScopeKey();
   const apiTag = getApiClientCacheId(apiClient);
   const detailCacheKey = project ? `project:detail:${apiTag}:${project.id}:${currentUser?.id ?? ''}` : '';
@@ -120,6 +110,30 @@ export function useProjectDetail({
       )
     : undefined;
 
+  const [ipdDetail, setIpdDetail] = useState<IpdProjectDetailResponse | null>(
+    () => cachedDetailBundle?.ipdDetail ?? null,
+  );
+  const templateKey = project?.templateKey ?? ipdDetail?.project?.templateKey;
+  const isSixStage = isSixStageTemplate(templateKey);
+  const canEditNodes = Boolean(canWrite && (isNative || isSixStage));
+  const detailStages = useMemo(
+    () => getDetailStages(isSixStage ? 'ipd_product_dev_flow_20260923' : undefined),
+    [isSixStage],
+  );
+
+  const currentStageIndex = useMemo(
+    () => (project ? resolveCurrentStageIndex(project, workflowNodes) : 0),
+    [project, workflowNodes],
+  );
+
+  const resolveInitialStageKey = useCallback((): ProjectDetailStageKey => {
+    const initialNode = initialNodeKey ? workflowNodes.find((n) => n.k === initialNodeKey) : undefined;
+    const stableTplKey = isSixStage ? 'ipd_product_dev_flow_20260923' : undefined;
+    return initialNode
+      ? mapNodeToDetailStageKey(initialNode, stableTplKey)
+      : (detailStages[currentStageIndex]?.key ?? 'concept');
+  }, [initialNodeKey, workflowNodes, isSixStage, detailStages, currentStageIndex]);
+
   const [selectedStageKey, setSelectedStageKey] = useState<ProjectDetailStageKey>(resolveInitialStageKey);
   const [activeTab, setActiveTab] = useState<ProjectDetailTabKey>(() => {
     if (initialTab) return resolveProjectDetailTab(initialTab, 'overview');
@@ -136,9 +150,6 @@ export function useProjectDetail({
     () => cachedLinksBundle?.catalogProducts ?? [],
   );
   const [linkedProductsLoading, setLinkedProductsLoading] = useState<boolean>(!cachedLinksBundle);
-  const [ipdDetail, setIpdDetail] = useState<IpdProjectDetailResponse | null>(
-    () => cachedDetailBundle?.ipdDetail ?? null,
-  );
   const [trVerdict, setTrVerdict] = useState<IpdTrGateVerdict | null>(null);
   const [criticalOpenCount, setCriticalOpenCount] = useState<number | null | undefined>(
     () => cachedDetailBundle?.criticalOpenCount,
@@ -152,6 +163,8 @@ export function useProjectDetail({
   const [gateKey, setGateKey] = useState(initialNodeKey);
   const [sheetOpen, setSheetOpen] = useState(Boolean(initialNodeKey));
   const [expandedSteps, setExpandedSteps] = useState<Record<string, boolean>>({});
+  const [expandedParents, setExpandedParents] = useState<Record<string, boolean>>({});
+  const [skippingNodeKey, setSkippingNodeKey] = useState<string | null>(null);
   const [createRequest, setCreateRequest] = useState(0);
   const [togglingId, setTogglingId] = useState<string | null>(null);
   const [sendingFeishu, setSendingFeishu] = useState(false);
@@ -162,6 +175,7 @@ export function useProjectDetail({
   useEffect(() => {
     setSelectedStageKey(resolveInitialStageKey());
     setExpandedSteps({});
+    setExpandedParents({});
     setFeishuReceipt(null);
     setFeishuError(null);
     setSelectedNodeKey(initialNodeKey ?? null);
@@ -241,14 +255,14 @@ export function useProjectDetail({
 
   const activeStageMeta = useMemo(
     () =>
-      PROJECT_DETAIL_STAGES.find((s) => s.key === selectedStageKey) ??
-      PROJECT_DETAIL_STAGES[0]!,
-    [selectedStageKey],
+      detailStages.find((s) => s.key === selectedStageKey) ??
+      detailStages[0]!,
+    [detailStages, selectedStageKey],
   );
 
   const stageSteps = useMemo(
-    () => buildStageSteps(activeStageMeta.key, workflowNodes),
-    [activeStageMeta.key, workflowNodes],
+    () => buildStageSteps(activeStageMeta.key, workflowNodes, templateKey),
+    [activeStageMeta.key, workflowNodes, templateKey],
   );
 
   const totalStageNodes = useMemo(
@@ -257,8 +271,8 @@ export function useProjectDetail({
   );
 
   const checklist = useMemo(
-    () => buildStageChecklist(activeStageMeta, workflowNodes, isNative ? ipdDetail : null, trVerdict, gateKey),
-    [activeStageMeta, workflowNodes, isNative, ipdDetail, trVerdict, gateKey],
+    () => buildStageChecklist(activeStageMeta, workflowNodes, (isNative || isSixStage) ? ipdDetail : null, trVerdict, gateKey, templateKey),
+    [activeStageMeta, workflowNodes, isNative, isSixStage, ipdDetail, trVerdict, gateKey, templateKey],
   );
 
   useEffect(() => {
@@ -300,6 +314,36 @@ export function useProjectDetail({
       setExpandedSteps((prev) => ({ ...prev, [stepId]: !currentlyExpanded }));
     },
     [],
+  );
+
+  const handleToggleParent = useCallback((nodeKey: string) => {
+    setExpandedParents((prev) => ({ ...prev, [nodeKey]: !prev[nodeKey] }));
+  }, []);
+
+  const handleToggleSkipNode = useCallback(
+    async (nodeKey: string, currentlySkipped: boolean) => {
+      if (!canEditNodes || !project || skippingNodeKey) return;
+      const detailNode = ipdDetail?.nodes.find((n) => n.nodeKey === nodeKey);
+      const expectedLockVersion = detailNode?.lockVersion ?? 1;
+      setSkippingNodeKey(nodeKey);
+      try {
+        await updateIpdNode({
+          projectId: project.id,
+          nodeKey,
+          expectedLockVersion,
+          status: currentlySkipped ? 'not_started' : 'skipped',
+        });
+        invalidateSwr(`project:detail:${project.id}`);
+        await loadProjectDetailData(undefined, true);
+        await onDataChanged?.();
+        onToast?.(currentlySkipped ? '已恢复节点为待开始' : '已标记节点为不适用（跳过）');
+      } catch (err) {
+        onToast?.(errorText(err, '更新节点状态失败'));
+      } finally {
+        setSkippingNodeKey(null);
+      }
+    },
+    [canEditNodes, project, ipdDetail, skippingNodeKey, loadProjectDetailData, onDataChanged, onToast],
   );
 
   const handleToggleChecklistItem = useCallback(
@@ -380,14 +424,16 @@ export function useProjectDetail({
   );
 
   return {
-    project, roadmapItem, workflowNodes, isNative, canEditProject, isReadOnly, viewer, editDrawerOpen,
-    setEditDrawerOpen, currentStageIndex, activeStageMeta, setSelectedStageKey, activeTab, setActiveTab,
+    project, roadmapItem, workflowNodes, isNative, canEditProject, canEditNodes, isReadOnly, viewer, editDrawerOpen,
+    setEditDrawerOpen, templateKey, detailStages, isSixStage, currentStageIndex, activeStageMeta,
+    setSelectedStageKey, activeTab, setActiveTab,
     ipdDetail, criticalOpenCount, totalHours, hoursScope, setGateKey, sheetOpen, setSheetOpen,
-    setCreateRequest, togglingId, sendingFeishu, setFeishuReceipt, setFeishuError, loadProjectDetailData,
-    tabGlide, selectedNode, selectedNodeDetail, projectId, snapshot, apiClient, onBack, onSwitchProject,
-    onDataChanged, onToast, showAiPrereview, setShowAiPrereview, linkedProducts, catalogProducts,
-    linkedProductsLoading, trVerdict, createRequest, feishuReceipt, feishuError, setSelectedNodeKey,
-    loadLinkedProducts, stageSteps, checklist, isStepExpanded, handleToggleStep, handleToggleChecklistItem,
-    handleLaunchFeishuReview, currentUser, onNavigateToPlm,
+    setCreateRequest, togglingId, skippingNodeKey, sendingFeishu, setFeishuReceipt, setFeishuError,
+    loadProjectDetailData, tabGlide, selectedNode, selectedNodeDetail, projectId, snapshot, apiClient,
+    onBack, onSwitchProject, onDataChanged, onToast, showAiPrereview, setShowAiPrereview, linkedProducts,
+    catalogProducts, linkedProductsLoading, trVerdict, createRequest, feishuReceipt, feishuError,
+    setSelectedNodeKey, loadLinkedProducts, stageSteps, checklist, isStepExpanded, handleToggleStep,
+    expandedParents, handleToggleParent, handleToggleSkipNode,
+    handleToggleChecklistItem, handleLaunchFeishuReview, currentUser, onNavigateToPlm,
   };
 }

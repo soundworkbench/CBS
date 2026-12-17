@@ -28,6 +28,7 @@ export function deriveTodayIso(nowMs: number): string {
 }
 
 export function computeWorkflowSummary(wf: WorkflowData): RdProject['ws'] {
+  let total = 0;
   let done = 0;
   let doing = 0;
   let delay = 0;
@@ -35,6 +36,8 @@ export function computeWorkflowSummary(wf: WorkflowData): RdProject['ws'] {
   let reqT = 0;
   let reqF = 0;
   for (const n of wf.nodes) {
+    if (n.s === 'skipped') continue;
+    total++;
     if (n.s === 'finished') done++;
     else if (n.s === 'doing') doing++;
     if (n.dl > 0) delay++;
@@ -43,7 +46,7 @@ export function computeWorkflowSummary(wf: WorkflowData): RdProject['ws'] {
     reqF += n.rf;
   }
   return {
-    total: wf.nodes.length,
+    total,
     done,
     doing,
     delay,
@@ -86,6 +89,27 @@ function nodeRowToWorkflowNode(rawRow: Record<string, any>): WorkflowNode {
     };
   }
   const meta = rawJson && typeof rawJson === 'object' ? rawJson : {};
+  const parentKey =
+    typeof rawRow.parent_node_key === 'string' && rawRow.parent_node_key.trim()
+      ? rawRow.parent_node_key.trim()
+      : typeof meta.parentNodeKey === 'string' && meta.parentNodeKey.trim()
+        ? meta.parentNodeKey.trim()
+        : null;
+  const isSummary = rawRow.is_summary === true || meta.isSummary === true;
+  const planLevel =
+    typeof rawRow.plan_level === 'string' && rawRow.plan_level.trim()
+      ? rawRow.plan_level.trim()
+      : typeof meta.planLevel === 'string' && meta.planLevel.trim()
+        ? meta.planLevel.trim()
+        : undefined;
+  const wbsLevel =
+    typeof meta.wbsLevel === 'number' && Number.isFinite(meta.wbsLevel)
+      ? meta.wbsLevel
+      : undefined;
+  const reviewType =
+    typeof meta.reviewType === 'string' && meta.reviewType.trim()
+      ? meta.reviewType.trim()
+      : null;
   return {
     k: String(rawRow.node_key),
     n: String(rawRow.name ?? rawRow.node_key),
@@ -112,6 +136,11 @@ function nodeRowToWorkflowNode(rawRow: Record<string, any>): WorkflowNode {
     dv: [],
     pr: Array.isArray(meta.predecessors) ? meta.predecessors.map(String) : [],
     nx: Array.isArray(meta.successors) ? meta.successors.map(String) : [],
+    ...(parentKey !== null ? { parentKey } : {}),
+    ...(isSummary ? { isSummary: true } : {}),
+    ...(planLevel ? { planLevel } : {}),
+    ...(wbsLevel !== undefined ? { wbsLevel } : {}),
+    ...(reviewType !== null ? { reviewType } : {}),
   };
 }
 
@@ -172,6 +201,9 @@ function projectRowToRecord(
           : 0;
     project = {
       weekly: weeklyFromRow(rawRow),
+      ...(typeof rawRow.template_key === 'string' && rawRow.template_key.trim()
+        ? { templateKey: rawRow.template_key.trim() }
+        : {}),
       id: workItemId,
       n: String(rawRow.name ?? base?.n ?? workItemId),
       tpl: String(rawRow.template_name ?? base?.tpl ?? '产品开发流程'),
@@ -328,8 +360,8 @@ export async function buildSnapshotFromDb(
   const nodesByProj = new Map<string, WorkflowNode[]>();
   for (const r of nodeRowsRaw) {
     const plain = toPlain(r);
-    // P2-2: Exclude tailored-out nodes of native A/B grade projects from swimlane & completion denominator
-    if (plain.is_tailored_out === true) continue;
+    // P2-2: Exclude tailored-out or soft-archived nodes from swimlane & completion denominator
+    if (plain.is_tailored_out === true || plain.archived === true) continue;
     const pid = String(plain.project_work_item_id);
     const list = nodesByProj.get(pid) ?? [];
     list.push(nodeRowToWorkflowNode(plain));
@@ -368,7 +400,7 @@ export async function buildSnapshotFromDb(
       if (view === 'roadmap' && !rm && workflow) {
         project.activeTasks = workflow.nodes.filter(node => node.s === 'doing').map(node => node.n);
       }
-      if (view === 'full') project.stageSummaries = summarizeStages(workflow?.nodes ?? []);
+      if (view === 'full') project.stageSummaries = summarizeStages(workflow?.nodes ?? [], project.templateKey);
       projects.push(project);
     }
     if (view !== 'projects' && rm) roadmap.push(rm);

@@ -13,7 +13,7 @@ import { catalogActions } from './part-selector/catalog';
 import { Plugin, type ActionHandler } from '@nocobase/server';
 import { resolveTrustedAccessActor } from './access-control/auth-resolver';
 import { ensureAccessControlTables } from './access-control/collections';
-import { AccessControlError } from './access-control/errors';
+import { ACCESS_CONTROL_ADMIN_ROLES, AccessControlError } from './access-control/errors';
 import { ensureInsightActionsTables } from './insight-actions/collections';
 import { ensureGtmTables } from './gtm/ddl';
 import { ensurePartSelectorSchema } from './part-selector/ddl';
@@ -725,6 +725,10 @@ export class PluginRdWorkbenchServer extends Plugin {
           const verified = access.roles.filter(role => assigned.includes(role));
           if (name === 'ipdNodeUpdate') {
             ctx.state.nodeEditRole = verified.find(role => WORKBENCH_WRITE_ALLOWED_ROLES.some(r => r === role));
+          }
+          if (name === 'ipdProjectRematch' || name === 'ipdProjectRematchRollback') {
+            ctx.state.rematchRole = ACCESS_CONTROL_ADMIN_ROLES.find(role => verified.includes(role));
+            if (!ctx.state.rematchRole) return sendError(ctx, 403, 'FORBIDDEN_WRITE_ROLE', '仅管理员可重匹配或回滚项目流程');
           }
           if (name === 'ipdProjectSchedule') {
             ctx.state.scheduleRole = verified.find(role => computeWorkbenchCapabilities([role]).capabilities.canFreezeBaseline);

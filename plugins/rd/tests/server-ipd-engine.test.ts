@@ -152,13 +152,13 @@ describe('IPD Native Engine — Core Schema, Seeding, Project Lifecycle & Artifa
 
     it('seeds Example review template idempotently', async () => {
       const first = await seedIpdTemplatesAndPreReview(db);
-      expect(first.insertedTemplates).toBe(1);
+      expect(first.insertedTemplates).toBe(2);
       expect(first.skippedTemplates).toBe(0);
 
       const second = await seedIpdTemplatesAndPreReview(db);
       expect(second.insertedTemplates).toBe(0);
-      expect(second.skippedTemplates).toBe(1);
-      expect(await db.getCollection('rd_ipd_templates')!.model.count()).toBe(1);
+      expect(second.skippedTemplates).toBe(2);
+      expect(await db.getCollection('rd_ipd_templates')!.model.count()).toBe(2);
     });
   });
 
@@ -246,6 +246,7 @@ describe('IPD Native Engine — Core Schema, Seeding, Project Lifecycle & Artifa
           name: 'GRID512 衍生升级款',
           lineName: '光学仪器',
           grade: 'B',
+          templateKey: DEFAULT_IPD_TEMPLATE_KEY,
           tailoredOutNodeKeys: ['gate_tr5', 'dev_evt_proto'],
         },
         PDT_ACTOR,
@@ -257,7 +258,7 @@ describe('IPD Native Engine — Core Schema, Seeding, Project Lifecycle & Artifa
     it('rejects post-creation tailoring of mandatory S/A activities and gates (P2-8)', async () => {
       const gradeA = await createNativeProject(
         db,
-        { name: 'GRID721 标准仪', lineName: '光学仪器', grade: 'A' },
+        { name: 'GRID721 标准仪', lineName: '光学仪器', grade: 'A', templateKey: DEFAULT_IPD_TEMPLATE_KEY },
         PDT_ACTOR,
       );
       const pid = gradeA.project.workItemId;
@@ -383,6 +384,7 @@ describe('IPD Native Engine — Core Schema, Seeding, Project Lifecycle & Artifa
           name: 'GRID831 工业光学相机',
           lineName: '光学成像',
           grade: 'A',
+          templateKey: DEFAULT_IPD_TEMPLATE_KEY,
           planningProductCode: '5016008888',
         },
         PDT_ACTOR,
@@ -528,6 +530,7 @@ describe('IPD Native Engine — Core Schema, Seeding, Project Lifecycle & Artifa
           name: 'GRID841 光学检测仪',
           lineName: '光学成像',
           grade: 'A',
+          templateKey: DEFAULT_IPD_TEMPLATE_KEY,
           planningProductCode: '5016006300',
         },
         PDT_ACTOR,
@@ -620,7 +623,7 @@ describe('IPD Native Engine — Core Schema, Seeding, Project Lifecycle & Artifa
       await seedIpdTemplatesAndPreReview(db);
       const unlinkedProj = await createNativeProject(
         db,
-        { name: 'CRY-NO-CODE 试探项目', lineName: '光学成像', grade: 'A' },
+        { name: 'CRY-NO-CODE 试探项目', lineName: '光学成像', grade: 'A', templateKey: DEFAULT_IPD_TEMPLATE_KEY },
         PDT_ACTOR,
       );
       const pid = unlinkedProj.project.workItemId;

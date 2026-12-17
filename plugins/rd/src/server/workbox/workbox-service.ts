@@ -9,6 +9,7 @@ import {
   type WorkboxSource,
   type WorkboxTaskItem,
 } from '../../shared/workbox/index.js';
+import { CLOSED_NODE_STATUSES } from '../workflow-node-query';
 import { listDelegations } from './delegation-service.js';
 import {
   parseBigIntUserId,
@@ -94,7 +95,7 @@ interface ProjectMeta {
 export async function getWorkboxSummary(
   db: Database,
   actor: WorkboxActor,
-  options: { now?: Date; dueSoonDays?: number } = {},
+  options: { now?: Date; dueSoonDays?: number; pendingOnly?: boolean } = {},
 ): Promise<WorkboxSummaryResponse> {
   if (!actor.userId || !actor.userId.trim()) {
     throw new WorkboxServiceError('UNAUTHENTICATED', 401, '请先登录研发工作台后再访问个人工作台');
@@ -122,11 +123,11 @@ export async function getWorkboxSummary(
     ecnRows,
   ] = await Promise.all([
     readWorkboxDelegations(db, actor, now).catch(() => null),
-    safeReadTable(db, 'rd_projects', WORKBOX_TABLES['rd_projects'], degradedSources),
+    options.pendingOnly ? [] : safeReadTable(db, 'rd_projects', WORKBOX_TABLES['rd_projects'], degradedSources),
     safeReadTable(db, 'rd_tasks', WORKBOX_TABLES['rd_tasks'], degradedSources),
     safeReadTable(db, 'rd_issues', WORKBOX_TABLES['rd_issues'], degradedSources),
-    safeReadTable(db, 'rd_workflow_nodes', WORKBOX_TABLES['rd_workflow_nodes'], degradedSources),
-    safeReadTable(db, 'rd_node_deliverables', WORKBOX_TABLES['rd_node_deliverables'], degradedSources),
+    safeReadTable(db, 'rd_workflow_nodes', WORKBOX_TABLES['rd_workflow_nodes'], degradedSources, false, options.pendingOnly),
+    options.pendingOnly ? [] : safeReadTable(db, 'rd_node_deliverables', WORKBOX_TABLES['rd_node_deliverables'], degradedSources),
     safeReadTable(db, 'rd_plm_drawing_packages', WORKBOX_TABLES['rd_plm_drawing_packages'], degradedSources),
     safeReadTable(db, 'rd_plm_drawing_signoffs', WORKBOX_TABLES.rd_plm_drawing_signoffs, degradedSources),
     safeReadTable(db, 'rd_plm_ecrs', WORKBOX_TABLES['rd_plm_ecrs'], degradedSources),
@@ -272,17 +273,15 @@ export async function getWorkboxSummary(
   const nodeMap = new Map<string, Record<string, any>>();
 
   for (const node of nodeRows) {
+    const status = normalizeStr(node.status);
+    if (node.archived || node.is_tailored_out || CLOSED_NODE_STATUSES.includes(status)) continue;
     const projectId = normalizeStr(node.project_work_item_id ?? node.project_id);
     const nodeKey = normalizeStr(node.node_key ?? node.code ?? node.id);
-    if (projectId && nodeKey) nodeMap.set(`${projectId}::${nodeKey}`, node);
+    if (!options.pendingOnly && projectId && nodeKey) nodeMap.set(`${projectId}::${nodeKey}`, node);
 
-    // P1-3: Exclude tailored-out nodes (B/A-tier project tailoring)
-    if (Boolean(node.is_tailored_out)) continue;
-
-    const status = normalizeStr(node.status);
     const isGate =
       normalizeStr(node.node_type) === 'gate' || normalizeStr(node.lane_key) === 'gate';
-    if (!isGate || status === 'finished' || status === 'done' || status === 'not_started') {
+    if (!isGate || status === 'not_started') {
       continue;
     }
 
@@ -299,7 +298,7 @@ export async function getWorkboxSummary(
     const delayDays = Number(node.delay_days ?? 0);
     // P1-3: Prefer top-level `node.planned_end` before `raw_json.planned_end` / project fallback
     const rawPlanned =
-      node.planned_end ?? node.raw_json?.planned_end ?? node.due_date ?? proj?.plannedReleaseDate;
+      node.planned_end ?? node.legacy_planned_end ?? node.raw_json?.planned_end ?? node.due_date ?? proj?.plannedReleaseDate;
     const due = computeDueMeta(rawPlanned, nowMs, dueSoonDays, delayDays > 0);
     const refCode = normalizeStr(node.code) || nodeKey;
     const round = extractRoundNumber(node.review_round ?? node.round);
@@ -509,7 +508,8 @@ export async function getWorkboxSummary(
     const projectId = normalizeStr(deliv.project_work_item_id ?? deliv.project_id);
     const nodeKey = normalizeStr(deliv.node_key);
     const parentNode = nodeMap.get(`${projectId}::${nodeKey}`);
-    if (parentNode && Boolean(parentNode.is_tailored_out)) continue;
+    // An explicit binding must not resurrect an archived or skipped parent.
+    if (nodeKey && !parentNode && !degradedSources.includes('rd_workflow_nodes')) continue;
 
     const explicitDelivUserId = normalizeStr(deliv.bound_by_user_id ?? deliv.owner_user_id);
     const ownsDeliverable = explicitDelivUserId
@@ -530,6 +530,7 @@ export async function getWorkboxSummary(
     const dueRaw =
       deliv.due_date ??
       parentNode?.planned_end ??
+      parentNode?.legacy_planned_end ??
       parentNode?.raw_json?.planned_end ??
       proj?.plannedReleaseDate;
     const due = computeDueMeta(dueRaw, nowMs, dueSoonDays, verified === 'block' || delayDays > 0);

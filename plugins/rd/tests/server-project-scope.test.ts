@@ -11,7 +11,11 @@ function fixture() {
       { work_item_id: 'C', raw_json: { project: { product_manager: '成员甲' } } },
       ...['D', 'E', 'F', 'G', 'H', 'X'].map(work_item_id => ({ work_item_id })),
     ],
-    rd_workflow_nodes: [{ project_work_item_id: 'D', owner_name: '成员甲' }],
+    rd_workflow_nodes: [
+      { project_work_item_id: 'D', owner_name: '成员甲' },
+      { project_work_item_id: 'X', owner_name: '成员甲', archived: true },
+      { project_work_item_id: 'D', owner_name: '成员乙', archived: true },
+    ],
     rd_ipd_tasks: [{ project_id: 'E', assignee_user_id: '17' },
       { project_id: 'X', assignee_user_id: '18', assignee_name: '成员甲' }],
     rd_ipd_risks: [{ project_id: 'F', owner_name: '成员甲' }],
@@ -58,6 +62,9 @@ describe('Project row authorization', () => {
   it('uses exact assignments and ignores complaint links, partial names and conflicting assignee IDs', async () => {
     const db = fixture();
     const visible = await projectScope(db)!.visible();
+    expect(await db.getCollection('rd_workflow_nodes')!.model.findAll()).toEqual([
+      { project_work_item_id: 'D', owner_name: '成员甲' },
+    ]);
     expect([...visible.codes].sort()).toEqual(['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H']);
     expect(await db.getCollection('rd_ipd_issues')!.model.findAll()).toHaveLength(3);
     await expect(db.getCollection('rd_ipd_issues')!.model.findAll({ where: { project_id: 'X' } }))
