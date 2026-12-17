@@ -234,6 +234,23 @@ describe('Meegle project manager mapping', () => {
     expect(projectRows(snap.projects, snap.roadmap, snap.workflows)[0].owner).toBe(owner);
   });
 
+  it('matches managers by project ID when roadmap entries arrive in reverse order', async () => {
+    const { db } = setup();
+    const projects = [
+      { ...project, id: 'MG-0', role_owners: [{ role_id: 'role_ce644c', owners: ['经理甲'] }] },
+      { ...project, id: 'MG-1', owner: null },
+    ];
+    const roadmap = projects.map(({ id, n, ln, lv, st, rt, rel, od, hasWf }) => ({
+      id, n, sn: n, ln, lv, st, rt, rel, od, hasWf, owner: id === 'MG-0' ? '原负责人' : '经理乙',
+      doing: [], pvt: null, dvt: null, dlv: null, left: null,
+    })).reverse();
+    await syncMeegleToDb(db, { ...full(), projects, roadmap });
+    const snap = await buildSnapshotFromDb(db);
+    const expected = { 'MG-0': '经理甲', 'MG-1': '经理乙' };
+    expect(Object.fromEntries(snap.projects.map(p => [p.id, p.lpdtRoleCode]))).toEqual(expected);
+    expect(Object.fromEntries(snap.roadmap.map(r => [r.id, r.owner]))).toEqual(expected);
+  });
+
   it('falls back to the creator for missing, unrelated or empty manager roles', async () => {
     const { db, projects } = setup();
     for (const roles of [undefined, [], [{ role_name: '产品经理', owners: ['其他'] }],
