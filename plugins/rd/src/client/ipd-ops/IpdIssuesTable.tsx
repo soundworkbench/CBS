@@ -1,5 +1,6 @@
 import { Checkbox, WorkbenchDataTable, type WorkbenchColumn } from '@soundworkbench/workbench-kit/patterns';
 import React from 'react';
+import { complaintPeople } from '../../shared/ipd-ops/complaints';
 import {
   IPD_ISSUE_SEVERITY_LABELS,
   IPD_ISSUE_SOURCE_LABELS,
@@ -66,9 +67,12 @@ function complaintTableColumns(items: IpdIssueRecord[], offset: number,
     { key: 'severity', header: complaintColumns.severity, cell: issue =>
       <SemanticPill label={IPD_ISSUE_SEVERITY_LABELS[issue.severity]} tone={SEVERITY_TONE[issue.severity]} /> },
     { key: 'maskedCustomer', header: complaintColumns.maskedCustomer, cell: issue => issue.maskedCustomer || '＊＊＊' },
-    { key: 'ownerName', header: complaintColumns.ownerName, cell: issue => issue.ownerName || '—' },
+    { key: 'ownerName', header: complaintColumns.ownerName, cell: issue => {
+      const { owner, others } = complaintPeople(issue);
+      return issue.followUpNames && others.length ? owner + ' +' + others.length + ' 协同' : owner;
+    } },
     { key: 'collaborators', header: complaintColumns.collaborators, cell: issue =>
-      issue.collaborators?.map(id => '成员 #' + id).join('、') || '—' },
+      complaintPeople(issue).others.join('、') || '—' },
     { key: 'reportedOn', header: complaintColumns.reportedOn, cell: issue => issue.reportedOn || '—' },
     { key: 'status', header: complaintColumns.status, cell: issue => issue.temporarilyClosed
       ? <SemanticPill label="暂时关闭" tone="neutral" />

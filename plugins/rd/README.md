@@ -196,6 +196,7 @@ SoundWorkbench 研发工作台（IPD + PLM）原生 NocoBase `2.2.57` 插件。
   - 声像噪声使用 arrayModel、frequencyBand、measurementDistance、noiseSource。
   - 数采传感使用 sensorModel、channelCount、samplingRate、inputRange。
 - 客诉页签与 `ipdIssuesList` 的 `sourceType=customer_complaint` 默认仅显示多维表同步和网页登记记录。productLine 可传单值或以英文逗号分隔多值。旧项目只读记录仍可通过统一问题池或显式指定 sourceSystem=meegle 查询。
+- 宿主将多维表「跟进人」中已确认的企业内部员工按原顺序映射为 `complaintInbound` 顶层的 `followUpNames`，例如 `["示例甲","示例乙"]`。仅传纯中文姓名，最多 21 人，不传人员对象、联系方式、外部标识、部门或岗位。空数组、null 或缺省均表示待分配。存量记录需用更高 revision 补传姓名。列表和详情的 issue.followUpNames 首位为责任人，其余为协同人员。该字段只读，不参与授权、提醒路由或写回。工作台成员 ID 仍按原规则独立校验。详情中的客户代称已脱敏，原样提交会保留原值。
 - `complaintInbound` 在登记快照上必传 ownerUserId、tableKey、recordId、revision（单条严格递增正整数），可在顶层传入本地编号 complaint_code（即 issue.issueCode）。历史已关闭记录允许省略 rootCause，网页端高危投诉关闭仍须填写根因。暂时关闭可传 fields.status 为「暂时关闭」，入库时标为 closed 并在 customFields.sourceStatus 保留原状态。已按表和记录联合键绑定的投诉只覆盖未被本地修改的字段，扩展键单独比较。存在未过期写回租约时返回冲突，租约过期后入站同步会清理过期租约，后续出队按最新外部版本（baseRevision）重建快照。
 - 联合键未命中时，若编号匹配未绑定的本地投诉，或同产品线有未确认的新建快照（已知表键时还须同表），返回 `{"deferred":true}`，不新增记录。租约过期后仍保留新建快照。宿主须保留该记录的重读位置，完成 `complaintConfirm` 后在下一轮重读。
 - `complaintDequeue` 接收 `{limit}`（默认 10，上限 50）。仅当宿主环境 RD_COMPLAINT_WRITEBACK_ENABLED 为 true 且规则 writeback 为 true 才可出队和确认。两者默认关闭。宿主按 items 的 operation 执行 create 或 update。新建按 productLine 路由并用 idempotencyKey 去重，更新核对 baseRevision 后仅应用 changed 列出的键（custom. 前缀为扩展字段）。禁止物理删除。租约五分钟，失败后以相同幂等键和快照重新领取，先核对外部结果，避免重复创建。

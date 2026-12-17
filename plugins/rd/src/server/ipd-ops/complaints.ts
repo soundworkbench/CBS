@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { Database } from '@nocobase/database';
 import { z } from 'zod';
 import {
-  complaintKeys, complaintLines, complaintLink, maskCustomer, normalizeComplaintLine,
+  complaintKeys, complaintLines, complaintLink, isFollowUpName, maskCustomer, normalizeComplaintLine,
   type ComplaintFields, type ComplaintDetail, type ComplaintRule,
 } from '../../shared/ipd-ops/complaints';
 import { IPD_ISSUE_SEVERITIES, IPD_ISSUE_STATUSES } from '../../shared/ipd-ops/types';
@@ -42,6 +42,7 @@ const inbound = payload.extend({
     status: z.union([z.enum(IPD_ISSUE_STATUSES), z.literal('暂时关闭')]),
   }).refine(f => f.rootCause != null || f.status === 'closed' || f.status === '暂时关闭'),
   tableKey: external, recordId: external, revision: id, ownerUserId: member,
+  followUpNames: z.array(z.string().trim().refine(isFollowUpName)).max(21).nullish().transform(names => names ?? []),
   complaint_code: external.optional(),
 }).strict().transform(data => {
   const { status, rootCause } = data.fields;
@@ -107,10 +108,12 @@ export class Complaints {
     return (await this.find({ id })) || fail('未找到该投诉', 404);
   }
 
-  private detail(row: Row): ComplaintDetail {
+  private detail(row: Row, maskAlias = true): ComplaintDetail {
     const { admin, writer, userId } = this.actor;
+    const fields = fieldsOf(row);
+    if (maskAlias) fields.customerAlias = maskCustomer(fields.customerAlias);
     return {
-      issue: mapIssueRow(row), fields: fieldsOf(row), customFields: row.custom_fields ?? {},
+      issue: mapIssueRow(row), fields, customFields: row.custom_fields ?? {},
       ownerUserId: row.owner_user_id ?? '', collaborators: row.collaborators ?? [], admin,
       canEdit: writer && row.source_system !== 'meegle' && (admin || userId === row.owner_user_id),
     };
@@ -197,6 +200,10 @@ export class Complaints {
       owner_user_id: owner, owner_name: '成员 #' + owner, collaborators, custom_fields: custom.parse(extras),
     };
     for (const key of complaintKeys) next[column(key)] = keep(key) ? before[key] : data.fields[key];
+    // A detail edit echoes the masked alias unless the editor supplies a replacement.
+    if (prev && !remote && data.fields.customerAlias === maskCustomer(before.customerAlias)) {
+      next.customer_alias = before.customerAlias;
+    }
     const after = flat(next);
     assertZeroPiiWorkItemPayload({ fields: fieldsOf(next), customFields: extras, ownerUserId: owner, collaborators });
     if (prev && !remote) assertValidIssueTransition(prev.status, next.status);
@@ -207,7 +214,7 @@ export class Complaints {
       .filter(k => !prev || !same(before[k], after[k]));
     if (remote) {
       Object.assign(next, { external_table_key: remote.tableKey, external_record_id: remote.recordId,
-        external_revision: String(remote.revision), synced_at: new Date() });
+        follow_up_names: remote.followUpNames, external_revision: String(remote.revision), synced_at: new Date() });
     } else {
       for (const key of changed) edited.add(key);
     }
@@ -231,7 +238,7 @@ export class Complaints {
     }
     await this.audit(remote ? 'inbound' : prev ? 'update' : 'create', issueId,
       { changed, version: saved.lock_version, revision: remote?.revision, ...(clearedLease ? { clearedLease } : {}) });
-    return remote ? { id: issueId, stale: false } : this.detail(saved);
+    return remote ? { id: issueId, stale: false } : this.detail(saved, !!prev);
   }
 
   private requireAdmin() {
