@@ -28,7 +28,7 @@ export const complaintColumns: CollectionFieldOptions[] = [
 export const complaintDdl = [
   // The issue collection registers this shared field through workItemTrackingFields.
   // Older 8D installations already have the column without a default.
-  `ALTER TABLE IF EXISTS rd_ipd_issues ADD COLUMN IF NOT EXISTS local_edited_fields jsonb NOT NULL DEFAULT '[]'::jsonb`,
+  `ALTER TABLE IF EXISTS rd_ipd_issues ADD COLUMN IF NOT EXISTS local_edited_fields jsonb DEFAULT '[]'::jsonb`,
   `ALTER TABLE IF EXISTS rd_ipd_issues ALTER COLUMN local_edited_fields SET DEFAULT '[]'::jsonb`,
   'ALTER TABLE IF EXISTS rd_ipd_issues ' + complaintColumns.map(f =>
     'ADD COLUMN IF NOT EXISTS "' + f.name + '" ' + f.type).join(', '),

@@ -19,7 +19,8 @@ export function echoFields(): CollectionFieldOptions[] {
 export function workItemTrackingFields(): CollectionFieldOptions[] {
   return [
     ...echoFields(),
-    { name: 'local_edited_fields', type: 'jsonb', defaultValue: [], allowNull: false,
+    // Host db.sync runs before the plugin can backfill legacy rows.
+    { name: 'local_edited_fields', type: 'jsonb', defaultValue: [], allowNull: true,
       interface: 'json', uiSchema: { title: '本地修改字段', type: 'array', readOnly: true } },
     { name: 'local_edited_at', type: 'date', allowNull: true,
       interface: 'datetime', uiSchema: { title: '本地修改时间', type: 'string', readOnly: true } },
@@ -29,6 +30,7 @@ export function workItemTrackingFields(): CollectionFieldOptions[] {
 }
 
 const entities = ['project', 'task', 'subtask', ...itemKinds] as const;
+const workItemTables = [...new Set(itemKinds.map(kind => workItems[kind].table))];
 const allowed = `(CASE entity_type
   ${entities.map(kind => `WHEN '${kind}' THEN ARRAY['${localFields[kind].join("','")}']`).join(' ')} END)`;
 const operationCheck = `(
@@ -120,11 +122,17 @@ export const WRITEBACK_DDL = [
   END IF; END $$`,
   `ALTER TABLE IF EXISTS rd_ipd_issues ADD COLUMN IF NOT EXISTS priority varchar(16) NOT NULL DEFAULT 'P1'`,
   `ALTER TABLE IF EXISTS rd_ipd_requirements ADD COLUMN IF NOT EXISTS target_version varchar(120) NOT NULL DEFAULT ''`,
-  ...[...new Set(itemKinds.map(kind => workItems[kind].table))].map(table => `ALTER TABLE IF EXISTS ${table}
-    ADD COLUMN IF NOT EXISTS local_edited_fields jsonb NOT NULL DEFAULT '[]'::jsonb,
-    ADD COLUMN IF NOT EXISTS local_edited_at timestamptz,
-    ADD COLUMN IF NOT EXISTS local_edited_by varchar(128)`),
-  ...[...new Set(['rd_projects', 'rd_ipd_tasks', ...itemKinds.map(kind => workItems[kind].table)])].map(table => `ALTER TABLE IF EXISTS ${table}
+  ...workItemTables.flatMap(table => [
+    `ALTER TABLE IF EXISTS ${table}
+      ADD COLUMN IF NOT EXISTS local_edited_fields jsonb DEFAULT '[]'::jsonb,
+      ALTER COLUMN local_edited_fields SET DEFAULT '[]'::jsonb,
+      ADD COLUMN IF NOT EXISTS local_edited_at timestamptz,
+      ADD COLUMN IF NOT EXISTS local_edited_by varchar(128)`,
+    `DO $$ BEGIN IF to_regclass('${table}') IS NOT NULL THEN
+      UPDATE ${table} SET local_edited_fields = '[]'::jsonb WHERE local_edited_fields IS NULL;
+    END IF; END $$`,
+  ]),
+  ...['rd_projects', 'rd_ipd_tasks', ...workItemTables].map(table => `ALTER TABLE IF EXISTS ${table}
     ADD COLUMN IF NOT EXISTS last_pushed_fields_json jsonb NOT NULL DEFAULT '{}'::jsonb,
     ADD COLUMN IF NOT EXISTS last_pushed_at timestamptz,
     ADD COLUMN IF NOT EXISTS last_echo_fingerprint varchar(128)`),

@@ -10,7 +10,10 @@ import { createIpdIssue, listIpdIssues, updateIpdIssue } from '../src/server/ipd
 import { createIpdTimesheet, updateIpdTimesheet, deleteIpdTimesheet } from '../src/server/ipd-ops/timesheet-service';
 import { createIpdRisk, updateIpdRisk, deleteIpdRisk } from '../src/server/ipd-ops/risks-service';
 import { createIpdRequirement, listIpdRequirements, updateIpdRequirement } from '../src/server/ipd-ops/requirements-service';
-import { IPD_OPS_WAVE2A_DDL_STATEMENTS } from '../src/server/ipd-ops/wave2a-collections';
+import {
+  IPD_OPS_WAVE2A_DDL_STATEMENTS, rdIpdIssuesCollection, rdIpdTimesheetsCollection,
+  rdIpdRequirementsCollection, rdIpdRisksCollection,
+} from '../src/server/ipd-ops/collections';
 import { createIpdTask, updateIpdTask } from '../src/server/ipd-ops/tasks-service';
 import { bulkEditWorkItems } from '../src/server/power-ux/bulk-edit-service';
 import { syncMeegleToDb } from '../src/server/rd-service';
@@ -138,6 +141,41 @@ afterEach(() => {
 afterAll(async () => { await pg.close(); });
 
 describe('Path A server outbox', () => {
+  it('upgrades four populated work item tables without tracking columns and preserves edits on restart', async () => {
+    const collections = [rdIpdIssuesCollection, rdIpdTimesheetsCollection, rdIpdRequirementsCollection, rdIpdRisksCollection];
+    // Temporary tables shadow the migrated fixtures on this connection.
+    try {
+      for (const { name, fields } of collections) {
+        await pg.exec(`CREATE TEMP TABLE ${name} (id int PRIMARY KEY);
+          INSERT INTO ${name} VALUES (1), (2);`);
+        // db.sync must tolerate old rows before the writeback migration runs.
+        expect(fields.filter(field => field.name === 'local_edited_fields')).toEqual([
+          expect.objectContaining({ type: 'jsonb', allowNull: true, defaultValue: [] }),
+        ]);
+      }
+      await ensureWritebackSchema(db);
+      for (const { name } of collections) {
+        expect(await rows(`SELECT local_edited_fields FROM ${name}`)).toEqual([
+          { local_edited_fields: [] }, { local_edited_fields: [] },
+        ]);
+        await pg.exec(`ALTER TABLE ${name} ALTER COLUMN local_edited_fields DROP DEFAULT;
+          UPDATE ${name} SET local_edited_fields = NULL WHERE id = 1;
+          UPDATE ${name} SET local_edited_fields = '["priority"]' WHERE id = 2;`);
+      }
+      await ensureWritebackSchema(db);
+      for (const { name } of collections) {
+        await pg.exec(`INSERT INTO ${name} (id) VALUES (3)`);
+        expect(await rows(`SELECT id, local_edited_fields FROM ${name} ORDER BY id`)).toEqual([
+          { id: 1, local_edited_fields: [] },
+          { id: 2, local_edited_fields: ['priority'] },
+          { id: 3, local_edited_fields: [] },
+        ]);
+      }
+    } finally {
+      for (const { name } of collections) await pg.exec(`DROP TABLE IF EXISTS pg_temp.${name}`);
+    }
+  });
+
   it('restricts every queue table and denies unverified administrators and anonymous workers', async () => {
     for (const table of WRITEBACK_TABLES) {
       expect(RESTRICTED_REST_COLLECTION_NAMES).toContain(table);
