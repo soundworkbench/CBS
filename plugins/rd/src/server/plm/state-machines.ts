@@ -206,11 +206,14 @@ export function evaluateEcnVerifyClose(params: {
 export const ECR_TRANSITION_TABLE: Readonly<
   Record<PlmEcrStatus, Readonly<Partial<Record<PlmEcrAction, PlmEcrStatus>>>>
 > = Object.freeze({
-  draft: Object.freeze({ submit: 'evaluating' }),
+  draft: Object.freeze({ submit: 'evaluating', submit_review: 'in_review' }),
   evaluating: Object.freeze({ approve: 'approved', reject: 'rejected' }),
   approved: Object.freeze({ convert_to_ecn: 'converted' }),
-  rejected: Object.freeze({ submit: 'evaluating' }),
+  rejected: Object.freeze({ submit: 'evaluating', submit_review: 'in_review' }),
   converted: Object.freeze({}),
+  in_review: Object.freeze({ approve: 'approved_pending_notify', reject: 'rejected' }),
+  approved_pending_notify: Object.freeze({ convert_to_ecn: 'converted' }),
+  notified_archived: Object.freeze({}),
 });
 
 export interface EcrTransitionGuardInput {
@@ -253,8 +256,9 @@ export function evaluateEcrTransition(
   if (!nextStatus) {
     const reasonByAction: Record<PlmEcrAction, string> = {
       submit: `ECR ${input.ecrNo} 当前状态不可提交评估`,
-      approve: `ECR ${input.ecrNo} 当前状态为 ${input.currentStatus}，仅影响评估中状态可批准或驳回`,
-      reject: `ECR ${input.ecrNo} 当前状态为 ${input.currentStatus}，仅影响评估中状态可批准或驳回`,
+      submit_review: `ECR ${input.ecrNo} 当前状态为 ${input.currentStatus}，仅草稿或已驳回状态可提交发起会签`,
+      approve: `ECR ${input.ecrNo} 当前状态为 ${input.currentStatus}，仅评审/评估中状态可批准或驳回`,
+      reject: `ECR ${input.ecrNo} 当前状态为 ${input.currentStatus}，仅评审/评估中状态可批准或驳回`,
       convert_to_ecn: `ECR ${input.ecrNo} 当前状态为「${input.currentStatus}」，必须先经独立评估批准（approved）后才可转为正式 ECN`,
     };
     return smErr('INVALID_ECR_TRANSITION', illegalStatus, reasonByAction[input.action], {

@@ -6,7 +6,14 @@ import type {
   PlmEcnVerifyCloseResponse,
   PlmEcr,
   PlmEcrAffectedProduct,
+  PlmEcrHistoricalImportResponse,
+  PlmEcrInventoryPlan,
+  PlmEcrNodeSignoffResponse,
+  PlmEcrNotifyDispatchResponse,
+  PlmEcrNotifyPreviewResponse,
+  PlmEcrNotifyStatus,
   PlmEcrReasonType,
+  PlmEcrReviewNode,
   PlmEcrStatus,
   PlmEcrTransitionResponse,
   PlmEcrsListResponse,
@@ -14,7 +21,6 @@ import type {
 import type { WorkbenchActor } from '../auth-helpers';
 import { getWhereUsed } from './bom-where-used-service';
 import {
-  loadPartsBySapCodes,
   mapEcnRow,
   normalizeCcbSignoffs,
   parseJsonArray,
@@ -25,17 +31,43 @@ import {
 } from './common';
 import { createEcn } from './ecn-service';
 import {
+  buildEcrNotifyPreview,
+  isEcnAutoNotifyEnabled,
+  normalizeAndValidateReviewNodes,
+  normalizeTargetMaterials,
+} from './ecr-review-helpers';
+import {
   EcnSignoffSchema,
   EcnVerifyCloseSchema,
   EcrCreateSchema,
+  EcrHistoricalImportSchema,
+  EcrNodeSignoffSchema,
+  EcrNotifyDispatchSchema,
   EcrTransitionSchema,
   nextSequenceNumber,
 } from './p2p3-common';
 import { evaluateEcnVerifyClose, evaluateEcrTransition } from './state-machines';
 
-// ==================== P2-E: ECR Pre-Evaluation + ECN CCB Signoff + Switch-Over Close ====================
+// ==================== P2-E: ECR Pre-Evaluation + JL-QA-005 V1.5 + ECN CCB Signoff ====================
+
+function parseInventoryPlan(raw: unknown): PlmEcrInventoryPlan | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const obj = raw as Record<string, unknown>;
+  return {
+    currentStock: obj.currentStock != null ? Number(obj.currentStock) : null,
+    inTransitPo: obj.inTransitPo != null ? Number(obj.inTransitPo) : null,
+    supplierWip: obj.supplierWip != null ? Number(obj.supplierWip) : null,
+    disposition: obj.disposition != null ? String(obj.disposition) : null,
+  };
+}
 
 function mapEcrRow(raw: Record<string, any>): PlmEcr {
+  const involvesCert = Boolean(raw.involves_certification ?? raw.safety_impact_flag);
+  const notifyStatus: PlmEcrNotifyStatus =
+    raw.notify_status === 'notified' || raw.status === 'notified_archived'
+      ? 'notified'
+      : 'unnotified';
+
   return {
     id: Number(raw.id ?? 0),
     ecrNo: String(raw.ecr_no),
@@ -54,6 +86,24 @@ function mapEcrRow(raw: Record<string, any>): PlmEcr {
     evaluator: raw.evaluator ? String(raw.evaluator) : null,
     evaluatorUserId: raw.evaluator_user_id ? String(raw.evaluator_user_id) : null,
     evalNote: raw.eval_note ? String(raw.eval_note) : null,
+    applyDate: raw.apply_date ? String(raw.apply_date) : toIso(raw.created_at ?? raw.createdAt ?? new Date()).slice(0, 10),
+    projectName: raw.project_name ? String(raw.project_name) : null,
+    productModel: raw.product_model ? String(raw.product_model) : null,
+    beforeChangeDesc: raw.before_change_desc ? String(raw.before_change_desc) : null,
+    afterChangePlan: raw.after_change_plan ? String(raw.after_change_plan) : null,
+    rohsCompliant: Boolean(raw.rohs_compliant),
+    rdTestResult: raw.rd_test_result ? String(raw.rd_test_result) : null,
+    qaTestResult: raw.qa_test_result ? String(raw.qa_test_result) : null,
+    pilotRunQty: raw.pilot_run_qty != null ? Number(raw.pilot_run_qty) : null,
+    inventoryPlan: parseInventoryPlan(raw.inventory_plan_json),
+    involvesCertification: involvesCert,
+    notifyDepartments: parseJsonArray<string>(raw.notify_departments_json).map(String),
+    notifyStatus,
+    externalRecordId: raw.external_record_id ? String(raw.external_record_id) : null,
+    isHistoricalImport: Boolean(raw.is_historical_import),
+    reviewNodes: parseJsonArray<PlmEcrReviewNode>(raw.review_nodes_json),
+    notifiedAt: raw.notified_at ? toIso(raw.notified_at) : null,
+    notifiedBy: raw.notified_by ? String(raw.notified_by) : null,
     createdAt: toIso(raw.created_at ?? raw.createdAt ?? new Date()),
     updatedAt: toIso(raw.updatedAt ?? raw.updated_at ?? new Date()),
   };
@@ -61,23 +111,45 @@ function mapEcrRow(raw: Record<string, any>): PlmEcr {
 
 export async function listEcrs(
   db: Database,
-  filter: { status?: string; reasonType?: string; q?: string } = {},
+  filter: {
+    status?: string;
+    reasonType?: string;
+    involvesCertification?: boolean;
+    notifyStatus?: string;
+    q?: string;
+    page?: number;
+    pageSize?: number;
+  } = {},
+  env: Record<string, string | undefined> = process.env,
 ): Promise<PlmEcrsListResponse> {
   const status = (filter.status ?? '').trim();
   const reasonType = (filter.reasonType ?? '').trim();
+  const notifyStatus = (filter.notifyStatus ?? '').trim();
   const q = (filter.q ?? '').trim().toLowerCase();
 
   const col = db.getCollection('rd_plm_ecrs');
   const rows = col ? await col.model.findAll({ order: [['id', 'DESC']] }) : [];
-  const items = rows
+  const filtered = rows
     .map((r) => mapEcrRow(toPlain(r)))
     .filter((e) => {
       if (status && status !== 'ALL' && e.status !== status) return false;
       if (reasonType && reasonType !== 'ALL' && e.reasonType !== reasonType) return false;
+      if (
+        typeof filter.involvesCertification === 'boolean' &&
+        Boolean(e.involvesCertification) !== filter.involvesCertification
+      ) {
+        return false;
+      }
+      if (notifyStatus && notifyStatus !== 'ALL' && (e.notifyStatus ?? 'unnotified') !== notifyStatus) {
+        return false;
+      }
       if (q) {
         const hit =
           e.ecrNo.toLowerCase().includes(q) ||
           e.title.toLowerCase().includes(q) ||
+          (e.productModel ?? '').toLowerCase().includes(q) ||
+          (e.projectName ?? '').toLowerCase().includes(q) ||
+          e.applicant.toLowerCase().includes(q) ||
           e.targetMaterials.some((m) => m.toLowerCase().includes(q)) ||
           (e.evalNote ?? '').toLowerCase().includes(q);
         if (!hit) return false;
@@ -85,7 +157,19 @@ export async function listEcrs(
       return true;
     });
 
-  return { total: items.length, items };
+  const total = filtered.length;
+  const page = filter.page && filter.page > 0 ? filter.page : undefined;
+  const pageSize = filter.pageSize && filter.pageSize > 0 ? Math.min(200, filter.pageSize) : undefined;
+  const items =
+    page && pageSize ? filtered.slice((page - 1) * pageSize, page * pageSize) : filtered;
+
+  return {
+    total,
+    items,
+    ...(page ? { page } : {}),
+    ...(pageSize ? { pageSize } : {}),
+    autoNotifyEnabled: isEcnAutoNotifyEnabled(env),
+  };
 }
 
 export async function createEcr(
@@ -102,7 +186,20 @@ export async function createEcr(
     });
   }
   const data = parsed.data;
-  const targetMaterials = Array.from(new Set(data.targetMaterials));
+  const targetMaterials = normalizeTargetMaterials(data.targetMaterials);
+  if (targetMaterials.length === 0) {
+    throw new PlmServiceError('INVALID_ECR_INPUT', 400, '请至少提供 1 个关联料号');
+  }
+
+  const isJlQa005 = data.formMode === 'jl_qa_005' || data.reviewNodes !== undefined;
+  const involvesCertification = Boolean(data.involvesCertification);
+  const reviewNodes = isJlQa005
+    ? normalizeAndValidateReviewNodes(data.reviewNodes, {
+        involvesCertification,
+        requireDqeAssignee: data.submitImmediately !== false,
+      })
+    : [];
+
   const txOpts = outerTransaction ? { transaction: outerTransaction } : {};
 
   // Auto-run multi-level Where-Used for every target material + check safety-critical compliance certs!
@@ -153,7 +250,7 @@ export async function createEcr(
   // Check safety_critical compliance certs across all target & affected materials
   const certCol = db.getCollection('rd_plm_compliance_certs');
   const certRows = certCol ? (await certCol.model.findAll(txOpts)).map(toPlain) : [];
-  let safetyImpactFlag = false;
+  let safetyImpactFlag = involvesCertification;
   const safetyCertsByMat = new Map<string, string[]>();
 
   for (const cert of certRows) {
@@ -182,19 +279,21 @@ export async function createEcr(
 
   const model = db.getCollection('rd_plm_ecrs')!.model;
   const existing = (await model.findAll(txOpts)).map(toPlain);
-  const year = new Date(nowMs).toISOString().slice(0, 4);
+  const nowIso = new Date(nowMs).toISOString();
+  const year = nowIso.slice(0, 4);
   const seq = nextSequenceNumber(
     existing.map((r) => String(r.ecr_no ?? '')),
     /^ECR-\d{4}-(\d+)$/,
   );
-  const ecrNo = `ECR-${year}-${String(seq).padStart(3, '0')}`;
-  const status: PlmEcrStatus = data.submitImmediately === false ? 'draft' : 'evaluating';
+  const ecrNo = `ECR-${year}-${String(seq).padStart(4, '0')}`;
+  const status: PlmEcrStatus =
+    data.submitImmediately === false ? 'draft' : isJlQa005 ? 'in_review' : 'evaluating';
 
   const created = await model.create(
     {
       ecr_no: ecrNo,
       title: data.title,
-      reason_type: data.reasonType,
+      reason_type: data.reasonType ?? '品质整改',
       target_materials_json: targetMaterials,
       affected_products_json: affectedProducts,
       safety_impact_flag: safetyImpactFlag,
@@ -208,6 +307,24 @@ export async function createEcr(
       evaluator: null,
       evaluator_user_id: null,
       eval_note: data.evalNote?.trim() || null,
+      apply_date: data.applyDate?.trim() || nowIso.slice(0, 10),
+      project_name: data.projectName?.trim() || null,
+      product_model: data.productModel?.trim() || null,
+      before_change_desc: data.beforeChangeDesc?.trim() || null,
+      after_change_plan: data.afterChangePlan?.trim() || null,
+      rohs_compliant: Boolean(data.rohsCompliant),
+      rd_test_result: data.rdTestResult?.trim() || null,
+      qa_test_result: data.qaTestResult?.trim() || null,
+      pilot_run_qty: data.pilotRunQty ?? null,
+      inventory_plan_json: data.inventoryPlan ?? null,
+      involves_certification: involvesCertification,
+      notify_departments_json: data.notifyDepartments ?? [],
+      notify_status: 'unnotified',
+      external_record_id: null,
+      is_historical_import: false,
+      review_nodes_json: reviewNodes,
+      notified_at: null,
+      notified_by: null,
       created_at: new Date(nowMs),
     },
     txOpts,
@@ -228,7 +345,7 @@ export async function transitionEcr(
       issues: parsed.error.issues.slice(0, 8),
     });
   }
-  const { ecrNo, action, evalNote, switchMode, tool, overrideReason } = parsed.data;
+  const { ecrNo, action, evalNote, switchMode, tool, overrideReason, reviewNodes: inputReviewNodes } = parsed.data;
 
   // P1-2: Atomic transaction + FOR UPDATE lock prevents double-convert races and enforces SoD on approve!
   return db.sequelize.transaction(async (transaction: any) => {
@@ -266,6 +383,47 @@ export async function transitionEcr(
       return {
         ok: true as const,
         ecr: { ...ecr, status: transitionPlan.nextStatus, evalNote: evalNote ?? ecr.evalNote },
+      };
+    }
+
+    if (action === 'submit_review') {
+      if (ecr.isHistoricalImport) {
+        throw new PlmServiceError(
+          'HISTORICAL_IMPORT_READONLY',
+          409,
+          `历史导入记录 ${ecrNo} 不进入会签流程`,
+        );
+      }
+      const sourceNodes =
+        inputReviewNodes ??
+        (ecr.reviewNodes ?? []).map((n) => ({
+          nodeId: n.nodeId,
+          role: n.role,
+          roleLabel: n.roleLabel,
+          assigneeName: n.assigneeName,
+          assigneeUserId: n.assigneeUserId ?? null,
+          required: n.required,
+        }));
+      const validatedNodes = normalizeAndValidateReviewNodes(sourceNodes, {
+        involvesCertification: Boolean(ecr.involvesCertification),
+        requireDqeAssignee: true,
+      });
+      await ecrModel.update(
+        {
+          status: 'in_review',
+          review_nodes_json: validatedNodes,
+          eval_note: evalNote ?? plain.eval_note,
+        },
+        { where: { ecr_no: ecrNo }, transaction },
+      );
+      return {
+        ok: true as const,
+        ecr: {
+          ...ecr,
+          status: 'in_review',
+          reviewNodes: validatedNodes,
+          evalNote: evalNote ?? ecr.evalNote,
+        },
       };
     }
 
@@ -496,5 +654,399 @@ export async function verifyCloseEcn(
     });
 
     return { ok: true as const, ecn: updatedEcn };
+  });
+}
+
+// ==================== JL-QA-005 V1.5 Electronic Signoff, Notify Preview & Historical Import ====================
+
+export async function signoffEcrReviewNode(
+  db: Database,
+  input: unknown,
+  actor: WorkbenchActor,
+  options: { nowMs?: number; isAdmin?: boolean } = {},
+): Promise<PlmEcrNodeSignoffResponse> {
+  const parsed = EcrNodeSignoffSchema.safeParse(input);
+  if (!parsed.success) {
+    throw new PlmServiceError('INVALID_ECR_SIGNOFF', 400, '会签电子签批参数无效', {
+      issues: parsed.error.issues.slice(0, 6),
+    });
+  }
+  const { ecrNo, nodeId, decision, comment } = parsed.data;
+  const nowMs = options.nowMs ?? Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+
+  return db.sequelize.transaction(async (transaction: any) => {
+    const ecrModel = db.getCollection('rd_plm_ecrs')!.model;
+    const row = await ecrModel.findOne({
+      where: { ecr_no: ecrNo },
+      transaction,
+      lock: transaction?.LOCK?.UPDATE ?? 'UPDATE',
+    });
+    if (!row) {
+      throw new PlmServiceError('ECR_NOT_FOUND', 404, `未找到变更申请单：${ecrNo}`);
+    }
+    const plain = toPlain(row);
+    const ecr = mapEcrRow(plain);
+
+    if (ecr.isHistoricalImport) {
+      throw new PlmServiceError(
+        'HISTORICAL_IMPORT_READONLY',
+        409,
+        `历史导入记录 ${ecrNo} 为只读归档，不允许执行会签签批`,
+      );
+    }
+    if (ecr.status !== 'in_review') {
+      throw new PlmServiceError(
+        'INVALID_ECR_STATE',
+        409,
+        `变更申请 ${ecrNo} 当前状态为「${ecr.status}」，仅会签评审中（in_review）可执行电子签批`,
+      );
+    }
+
+    const nodes = [...(ecr.reviewNodes ?? [])];
+    const targetIdx = nodes.findIndex((n) => n.nodeId === nodeId);
+    if (targetIdx < 0) {
+      throw new PlmServiceError('REVIEW_NODE_NOT_FOUND', 404, `未找到会签节点：${nodeId}`);
+    }
+    const targetNode = nodes[targetIdx]!;
+    if (targetNode.status !== 'pending') {
+      throw new PlmServiceError(
+        'NODE_ALREADY_SIGNED',
+        409,
+        `会签节点「${targetNode.roleLabel}」已由 ${targetNode.signedBy ?? targetNode.assigneeName} 签批，不可重复签署`,
+      );
+    }
+
+    // Strict node ownership & permission validation
+    const isPlaceholderAssignee = targetNode.assigneeName.startsWith('待指派');
+    const matchesUserId = Boolean(
+      targetNode.assigneeUserId && actor.userId && targetNode.assigneeUserId === actor.userId,
+    );
+    const matchesName = Boolean(
+      !targetNode.assigneeUserId &&
+        !isPlaceholderAssignee &&
+        targetNode.assigneeName.trim() &&
+        actor.name.trim() === targetNode.assigneeName.trim(),
+    );
+    const allowed = Boolean(options.isAdmin || matchesUserId || matchesName || isPlaceholderAssignee);
+    if (!allowed) {
+      throw new PlmServiceError(
+        'REVIEW_NODE_FORBIDDEN',
+        403,
+        `节点归属校验失败：会签节点「${targetNode.roleLabel}」指定确认人为 ${targetNode.assigneeName}，当前操作人 ${actor.name} 无权代签`,
+        {
+          nodeId,
+          expectedAssignee: targetNode.assigneeName,
+          actorName: actor.name,
+        },
+      );
+    }
+
+    const signedNode: PlmEcrReviewNode = {
+      ...targetNode,
+      assigneeName: isPlaceholderAssignee ? actor.name : targetNode.assigneeName,
+      status: decision,
+      comment: comment?.trim() || (decision === 'approved' ? '同意变更' : '不予变更'),
+      signedAt: nowIso,
+      signedBy: actor.name,
+      signedByUserId: actor.userId,
+    };
+    nodes[targetIdx] = signedNode;
+
+    const requiredNodes = nodes.filter((n) => n.required !== false);
+    const allRequiredApproved =
+      requiredNodes.length > 0 && requiredNodes.every((n) => n.status === 'approved');
+
+    let nextStatus: PlmEcrStatus = ecr.status;
+    if (decision === 'rejected') {
+      nextStatus = 'rejected';
+    } else if (allRequiredApproved) {
+      nextStatus = 'approved_pending_notify';
+    }
+
+    const updatePayload: Record<string, unknown> = {
+      review_nodes_json: nodes,
+      status: nextStatus,
+    };
+    if (nextStatus !== 'in_review') {
+      updatePayload.evaluator = actor.name;
+      updatePayload.evaluator_user_id = actor.userId;
+      updatePayload.eval_note = signedNode.comment;
+    }
+
+    await ecrModel.update(updatePayload, { where: { ecr_no: ecrNo }, transaction });
+
+    const updatedEcr: PlmEcr = {
+      ...ecr,
+      status: nextStatus,
+      reviewNodes: nodes,
+      evaluator: nextStatus !== 'in_review' ? actor.name : ecr.evaluator,
+      evaluatorUserId: nextStatus !== 'in_review' ? actor.userId : ecr.evaluatorUserId,
+      evalNote: nextStatus !== 'in_review' ? signedNode.comment ?? ecr.evalNote : ecr.evalNote,
+      updatedAt: nowIso,
+    };
+
+    return {
+      ok: true as const,
+      ecr: updatedEcr,
+      signedNode,
+      allRequiredApproved,
+    };
+  });
+}
+
+export async function previewEcrNotification(
+  db: Database,
+  ecrNo: string,
+  options: { departments?: string[]; env?: Record<string, string | undefined> } = {},
+): Promise<PlmEcrNotifyPreviewResponse> {
+  const cleanNo = ecrNo.trim();
+  const col = db.getCollection('rd_plm_ecrs');
+  const row = col ? await col.model.findOne({ where: { ecr_no: cleanNo } }) : null;
+  if (!row) {
+    throw new PlmServiceError('ECR_NOT_FOUND', 404, `未找到变更申请单：${cleanNo}`);
+  }
+  const ecr = mapEcrRow(toPlain(row));
+  return buildEcrNotifyPreview(ecr, options);
+}
+
+export async function dispatchEcrNotification(
+  db: Database,
+  input: unknown,
+  actor: WorkbenchActor,
+  options: { nowMs?: number; env?: Record<string, string | undefined> } = {},
+): Promise<PlmEcrNotifyDispatchResponse> {
+  const parsed = EcrNotifyDispatchSchema.safeParse(input);
+  if (!parsed.success) {
+    throw new PlmServiceError('INVALID_NOTIFY_INPUT', 400, '通告分发参数无效', {
+      issues: parsed.error.issues.slice(0, 6),
+    });
+  }
+  const { ecrNo, departments, note } = parsed.data;
+  const mode = parsed.data.mode ?? 'dry_run';
+  const nowMs = options.nowMs ?? Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+  const autoNotifyEnabled = isEcnAutoNotifyEnabled(options.env);
+
+  return db.sequelize.transaction(async (transaction: any) => {
+    const ecrModel = db.getCollection('rd_plm_ecrs')!.model;
+    const row = await ecrModel.findOne({
+      where: { ecr_no: ecrNo },
+      transaction,
+      lock: transaction?.LOCK?.UPDATE ?? 'UPDATE',
+    });
+    if (!row) {
+      throw new PlmServiceError('ECR_NOT_FOUND', 404, `未找到变更申请单：${ecrNo}`);
+    }
+    const plain = toPlain(row);
+    const ecr = mapEcrRow(plain);
+    const effectiveDepts =
+      departments && departments.length > 0 ? departments : ecr.notifyDepartments ?? [];
+
+    const preview = buildEcrNotifyPreview(
+      { ...ecr, notifyDepartments: effectiveDepts },
+      { departments: effectiveDepts, env: options.env },
+    );
+
+    if (mode === 'dry_run') {
+      return {
+        ok: true as const,
+        ecr,
+        mode,
+        autoNotifyEnabled,
+        externalSent: false,
+        blockedBySafetySwitch: !autoNotifyEnabled,
+        preview,
+      };
+    }
+
+    // mode === 'mark_notified'
+    if (ecr.isHistoricalImport) {
+      return {
+        ok: true as const,
+        ecr,
+        mode,
+        autoNotifyEnabled,
+        externalSent: false,
+        blockedBySafetySwitch: true,
+        preview,
+      };
+    }
+    if (
+      ecr.status !== 'approved_pending_notify' &&
+      ecr.status !== 'approved' &&
+      ecr.status !== 'notified_archived'
+    ) {
+      throw new PlmServiceError(
+        'INVALID_ECR_NOTIFY_STATE',
+        409,
+        `变更申请 ${ecrNo} 当前状态为「${ecr.status}」，仅评审通过待通告（approved_pending_notify）可执行通告归档`,
+      );
+    }
+
+    await ecrModel.update(
+      {
+        status: 'notified_archived',
+        notify_status: 'notified',
+        notify_departments_json: effectiveDepts,
+        notified_at: new Date(nowMs),
+        notified_by: actor.name,
+        notify_payload_json: {
+          mode,
+          autoNotifyEnabled,
+          externalSent: false,
+          note: note?.trim() || null,
+          deepLink: preview.deepLink,
+          departmentMappings: preview.departmentMappings,
+          archivedAt: nowIso,
+          archivedBy: actor.name,
+        },
+      },
+      { where: { ecr_no: ecrNo }, transaction },
+    );
+
+    const updatedEcr: PlmEcr = {
+      ...ecr,
+      status: 'notified_archived',
+      notifyStatus: 'notified',
+      notifyDepartments: effectiveDepts,
+      notifiedAt: nowIso,
+      notifiedBy: actor.name,
+      updatedAt: nowIso,
+    };
+
+    return {
+      ok: true as const,
+      ecr: updatedEcr,
+      mode,
+      autoNotifyEnabled,
+      externalSent: false,
+      blockedBySafetySwitch: !autoNotifyEnabled,
+      preview: {
+        ...preview,
+        status: 'notified_archived',
+        notifyStatus: 'notified',
+      },
+    };
+  });
+}
+
+export async function importHistoricalEcrs(
+  db: Database,
+  input: unknown,
+  actor: WorkbenchActor,
+  nowMs = Date.now(),
+): Promise<PlmEcrHistoricalImportResponse> {
+  const parsed = EcrHistoricalImportSchema.safeParse(input);
+  if (!parsed.success) {
+    throw new PlmServiceError('INVALID_HISTORICAL_IMPORT', 400, '历史 ECR 导入参数校验失败', {
+      issues: parsed.error.issues.slice(0, 8),
+    });
+  }
+
+  const nowIso = new Date(nowMs).toISOString();
+  const year = nowIso.slice(0, 4);
+
+  return db.sequelize.transaction(async (transaction: any) => {
+    const ecrModel = db.getCollection('rd_plm_ecrs')!.model;
+    const existingRows = (await ecrModel.findAll({ transaction })).map(toPlain);
+
+    const byExtId = new Map<string, Record<string, any>>();
+    const byEcrNo = new Map<string, Record<string, any>>();
+    const existingEcrNos: string[] = [];
+
+    for (const r of existingRows) {
+      if (r.external_record_id) byExtId.set(String(r.external_record_id), r);
+      if (r.ecr_no) {
+        const code = String(r.ecr_no);
+        byEcrNo.set(code, r);
+        existingEcrNos.push(code);
+      }
+    }
+
+    let seq = nextSequenceNumber(existingEcrNos, /^ECR-\d{4}-(\d+)$/);
+    let createdCount = 0;
+    let updatedCount = 0;
+    const items: PlmEcr[] = [];
+
+    for (const rec of parsed.data.records) {
+      const extId = rec.externalRecordId.trim();
+      const matched =
+        byExtId.get(extId) ?? (rec.ecrNo ? byEcrNo.get(rec.ecrNo.trim()) : undefined);
+
+      const materials = normalizeTargetMaterials(rec.targetMaterials);
+      const safeStatus: PlmEcrStatus = rec.status === 'rejected' ? 'rejected' : 'notified_archived';
+      const ecrNo = matched
+        ? String(matched.ecr_no)
+        : rec.ecrNo?.trim() || `ECR-${year}-${String(seq++).padStart(4, '0')}`;
+
+      const payload: Record<string, unknown> = {
+        ecr_no: ecrNo,
+        title: rec.title,
+        reason_type: rec.reasonType ?? '品质整改',
+        target_materials_json: materials,
+        safety_impact_flag: Boolean(rec.involvesCertification),
+        status: safeStatus,
+        applicant: rec.applicant?.trim() || actor.name,
+        apply_date: rec.applyDate?.trim() || nowIso.slice(0, 10),
+        project_name: rec.projectName?.trim() || null,
+        product_model: rec.productModel?.trim() || null,
+        before_change_desc: rec.beforeChangeDesc?.trim() || null,
+        after_change_plan: rec.afterChangePlan?.trim() || null,
+        rohs_compliant: Boolean(rec.rohsCompliant),
+        rd_test_result: rec.rdTestResult?.trim() || null,
+        qa_test_result: rec.qaTestResult?.trim() || null,
+        pilot_run_qty: rec.pilotRunQty ?? null,
+        inventory_plan_json: rec.inventoryPlan ?? null,
+        involves_certification: Boolean(rec.involvesCertification),
+        notify_departments_json: rec.notifyDepartments ?? [],
+        notify_status: 'notified',
+        external_record_id: extId,
+        is_historical_import: true,
+        review_nodes_json: Array.isArray(rec.reviewNodes) ? rec.reviewNodes : [],
+        eval_note: rec.evalNote?.trim() || '2026 历史变更评审单只读归档导入',
+        notified_at: new Date(nowMs),
+        notified_by: actor.name,
+      };
+
+      if (matched) {
+        await ecrModel.update(payload, { where: { ecr_no: ecrNo }, transaction });
+        const merged = { ...matched, ...payload, updatedAt: nowIso };
+        byExtId.set(extId, merged);
+        byEcrNo.set(ecrNo, merged);
+        updatedCount++;
+        items.push(mapEcrRow(merged));
+      } else {
+        const created = await ecrModel.create(
+          {
+            ...payload,
+            affected_products_json: [],
+            mold_cost_est: 0,
+            obsolete_stock_est: 0,
+            cycle_days_est: 0,
+            converted_ecn_no: null,
+            applicant_user_id: actor.userId,
+            evaluator: '历史归档',
+            evaluator_user_id: null,
+            created_at: new Date(nowMs),
+          },
+          { transaction },
+        );
+        const plainCreated = toPlain(created);
+        byExtId.set(extId, plainCreated);
+        byEcrNo.set(ecrNo, plainCreated);
+        createdCount++;
+        items.push(mapEcrRow(plainCreated));
+      }
+    }
+
+    return {
+      ok: true as const,
+      created: createdCount,
+      updated: updatedCount,
+      skipped: 0,
+      externalNotificationsSent: 0 as const,
+      items,
+    };
   });
 }

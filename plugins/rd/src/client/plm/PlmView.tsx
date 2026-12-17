@@ -197,6 +197,8 @@ export function PlmView({
       verifyingClose: ws.verifyingClose,
       creatingEcn: ws.creatingEcn,
       transitioningEcr: ws.transitioningEcr,
+      signingEcrNode: ws.signingEcrNode,
+      dispatchingEcrNotify: ws.dispatchingEcrNotify,
       creatingEcr: ws.creatingEcr,
       setTab: ws.setTab,
       setChangeSubTab: ws.setChangeSubTab,
@@ -217,6 +219,8 @@ export function PlmView({
       handleCreateEcn: ws.handleCreateEcn,
       handleCreateEcr: ws.handleCreateEcr,
       handleTransitionEcr: ws.handleTransitionEcr,
+      handleSignoffEcrNode: ws.handleSignoffEcrNode,
+      handleDispatchEcrNotify: ws.handleDispatchEcrNotify,
       handleSelectBom: ws.handleSelectBom,
       loadVaultData: ws.loadVaultData,
     });
@@ -245,6 +249,8 @@ export function PlmView({
     ws.verifyingClose,
     ws.creatingEcn,
     ws.transitioningEcr,
+    ws.signingEcrNode,
+    ws.dispatchingEcrNotify,
     ws.creatingEcr,
     ws.setTab,
     ws.setChangeSubTab,
@@ -266,6 +272,8 @@ export function PlmView({
     ws.handleCreateEcn,
     ws.handleCreateEcr,
     ws.handleTransitionEcr,
+    ws.handleSignoffEcrNode,
+    ws.handleDispatchEcrNotify,
     ws.handleSelectBom,
     ws.loadVaultData,
   ]);
@@ -501,11 +509,14 @@ export function PlmView({
             selectedEcnId={selectedEcnId}
             selectedEcrNo={selectedEcrNo}
             loading={ws.loading}
+            autoNotifyEnabled={ws.autoNotifyEnabled}
+            canWrite={canWrite}
             onChangeSubTab={ws.setChangeSubTab}
             onSelectEcn={ws.openEcnDrawer}
             onOpenNewEcn={ws.openNewEcnDrawer}
             onSelectEcr={ws.openEcrDrawer}
             onOpenNewEcr={ws.openNewEcrDrawer}
+            onOpenEcrNotify={ws.openEcrNotifyDrawer}
           />
         )}
 

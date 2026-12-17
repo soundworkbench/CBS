@@ -36,6 +36,10 @@ export {
   listEcrs,
   createEcr,
   transitionEcr,
+  signoffEcrReviewNode,
+  previewEcrNotification,
+  dispatchEcrNotification,
+  importHistoricalEcrs,
   signoffEcnCcb,
   verifyCloseEcn,
 } from './plm/ecr-service';
