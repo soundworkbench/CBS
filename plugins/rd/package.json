@@ -198,6 +198,7 @@
     "shared-product-hub-api": "src/client/compiled/shared-product-hub-api.js",
     "shared-project-detail-model": "src/client/compiled/shared-project-detail-model.js",
     "shared-project-model": "src/client/compiled/shared-project-model.js",
+    "shared-project-stages": "src/client/compiled/shared-project-stages.js",
     "shared-quality-bulk-import-modal": "src/client/compiled/shared-quality-bulk-import-modal.js",
     "shared-quality-shared": "src/client/compiled/shared-quality-shared.js",
     "shared-rd-select": "src/client/compiled/shared-rd-select.js",

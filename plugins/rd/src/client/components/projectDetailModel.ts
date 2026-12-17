@@ -1,3 +1,5 @@
+import { currentProjectStage, nodeStage, normalizeProjectStage, PROJECT_STAGES, summarizeStages,
+  reviewEvidence, workflowStatus, type ProjectStageKey } from '../../shared/projectStages';
 import type { APIClientLike } from '@nocobase/client';
 import type { RdProject, WorkflowNode } from '../../shared/types';
 import type {
@@ -14,7 +16,7 @@ import type {
   IpdWorkflowNodeDetail,
 } from '../ipd/index';
 
-export type ProjectDetailStageKey = 'concept' | 'plan' | 'develop' | 'verify' | 'pilot' | 'release';
+export type ProjectDetailStageKey = ProjectStageKey;
 export type ProjectDetailTabKey =
   | 'overview'
   | 'requirements'
@@ -54,14 +56,7 @@ export interface ProjectDetailStageMeta {
   shortLabel: string;
 }
 
-export const PROJECT_DETAIL_STAGES: readonly ProjectDetailStageMeta[] = [
-  { key: 'concept', label: '概念', shortLabel: '概念' },
-  { key: 'plan', label: '计划', shortLabel: '计划' },
-  { key: 'develop', label: '开发', shortLabel: '开发' },
-  { key: 'verify', label: '验证', shortLabel: '验证' },
-  { key: 'pilot', label: '试产', shortLabel: '试产' },
-  { key: 'release', label: '发布', shortLabel: '发布' },
-] as const;
+export const PROJECT_DETAIL_STAGES = PROJECT_STAGES;
 
 export const PROJECT_DETAIL_TABS: ReadonlyArray<{ key: ProjectDetailTabKey; label: string }> = [
   { key: 'overview', label: '概览' },
@@ -205,32 +200,42 @@ export async function fetchProjectProductLinks(
 }
 
 export function mapTextToDetailStageKey(text: string): ProjectDetailStageKey {
-  if (/发布|上市|量产|结项|生命周期|\bGA\b|\bMP\b/i.test(text)) return 'release';
-  if (/试产|小批|\bPVT\b/i.test(text)) return 'pilot';
-  if (/验证|测试|\bDVT\b|\bTR5\b/i.test(text)) return 'verify';
-  if (/开发|设计|研制|\bEVT\b|\bTR4\b/i.test(text)) return 'develop';
-  if (/计划|规划|\bTR2\b|\bTR3\b|PDCP/i.test(text)) return 'plan';
-  return 'concept';
+  return normalizeProjectStage(text).key;
 }
 
 export function mapNodeToDetailStageKey(node: Pick<WorkflowNode, 'st' | 't' | 'n'>): ProjectDetailStageKey {
-  // A phase is authoritative. Activity names often contain another phase's vocabulary.
-  const phase = node.st.trim().toLowerCase();
-  if (['charter', 'concept', '立项', '概念'].includes(phase)) return 'concept';
-  if (['plan', '计划'].includes(phase)) return 'plan';
-  if (['develop', '开发'].includes(phase)) return 'develop';
-  if (['verify', '验证'].includes(phase)) return /试产|小批|PVT/i.test(`${node.t} ${node.n}`) ? 'pilot' : 'verify';
-  if (['pilot', '试产'].includes(phase)) return 'pilot';
-  if (['release', '发布'].includes(phase)) return 'release';
-  return mapTextToDetailStageKey(`${node.st} ${node.t} ${node.n}`);
+  return nodeStage(node).key;
 }
 
 export function resolveCurrentStageIndex(project: RdProject, nodes: WorkflowNode[]): number {
-  if (project.fin) return PROJECT_DETAIL_STAGES.length - 1;
-  const doingNode = nodes.find((n) => n.s === 'doing');
-  const key = doingNode ? mapNodeToDetailStageKey(doingNode) : mapTextToDetailStageKey(project.st);
-  const idx = PROJECT_DETAIL_STAGES.findIndex((s) => s.key === key);
-  return idx >= 0 ? idx : 0;
+  return PROJECT_STAGES.indexOf(currentProjectStage(project, nodes));
+}
+
+// The native detail response may be newer than the snapshot. Merge by node
+// within the selected project only, retaining snapshot-only activities.
+export function detailStageSummaries(project: RdProject, nodes: WorkflowNode[], detail: IpdProjectDetailResponse | null) {
+  if (!detail || detail.project.workItemId !== project.id || project.source !== 'native') {
+    return project.stageSummaries ?? summarizeStages(nodes);
+  }
+  type Progress = Parameters<typeof summarizeStages>[0][number];
+  const progress = new Map<string, Progress>(nodes.map(n => [n.k, n]));
+  for (const node of detail.nodes) {
+    if (node.projectWorkItemId && node.projectWorkItemId !== project.id) continue;
+    if (node.isTailoredOut) {
+      progress.delete(node.nodeKey);
+      continue;
+    }
+    const prev = progress.get(node.nodeKey);
+    const status = node.status ? workflowStatus(node.status) : prev ?? workflowStatus('not_started');
+    progress.set(node.nodeKey, {
+      st: node.stageLabel || node.stageKey || prev?.st || '',
+      t: node.code || prev?.t || '', n: node.name || prev?.n || '',
+      s: status.s, reviewStatus: reviewEvidence(status, node.criteria ?? [], node.deliverables ?? []),
+      sp: prev?.sp ?? 0, dl: prev?.dl ?? 0,
+      rc: node.progressTotal ?? prev?.rc ?? 0, rf: node.progressDone ?? prev?.rf ?? 0,
+    });
+  }
+  return summarizeStages([...progress.values()]);
 }
 
 export type StepState = 'done' | 'active' | 'pending';
@@ -330,7 +335,7 @@ export interface StageChecklistSummary {
 }
 
 export function mapDetailNodeStage(node: IpdWorkflowNodeDetail): ProjectDetailStageKey {
-  return mapNodeToDetailStageKey({ st: node.stageKey || node.stageLabel, t: `${node.stageLabel} ${node.code}`, n: node.name });
+  return mapNodeToDetailStageKey({ st: node.stageLabel || node.stageKey, t: node.code, n: node.name });
 }
 
 export function buildStageChecklist(

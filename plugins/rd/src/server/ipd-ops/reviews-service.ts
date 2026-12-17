@@ -1,3 +1,4 @@
+import { normalizeProjectStage } from '../../shared/projectStages';
 import type { Database } from '@nocobase/database';
 import type {
   IpdPreReviewCriterionTemplate,
@@ -60,49 +61,10 @@ const APPROVAL_STATUSES: readonly IpdReviewApprovalStatus[] = [
 
 const VETO_STATUSES: readonly IpdReviewVetoStatus[] = ['pass', 'veto_blocked', 'pending'];
 
-function matchSixChineseStage(text: string): IpdSixChineseStage | null {
-  if (!text) return null;
-  if (/试产/.test(text) || /(?:^|[^a-z0-9])(?:pvt|pilot|tr6)(?:$|[^a-z0-9])/i.test(text)) {
-    return '试产';
-  }
-  if (
-    /发布|量产/.test(text) ||
-    /(?:^|[^a-z0-9])(?:mp|ga|adcp|release)(?:$|[^a-z0-9])/i.test(text)
-  ) {
-    return '发布';
-  }
-  if (/验证/.test(text) || /(?:^|[^a-z0-9])(?:dvt|verify|tr5|tr4a)(?:$|[^a-z0-9])/i.test(text)) {
-    return '验证';
-  }
-  if (
-    /开发|详细设计|研发评审/.test(text) ||
-    /(?:^|[^a-z0-9])(?:evt|develop|tr2|tr3|tr4)(?:$|[^a-z0-9])/i.test(text)
-  ) {
-    return '开发';
-  }
-  if (/计划|总设计/.test(text) || /(?:^|[^a-z0-9])(?:plan|pdcp|tr1)(?:$|[^a-z0-9])/i.test(text)) {
-    return '计划';
-  }
-  if (
-    /概念|立项|需求/.test(text) ||
-    /(?:^|[^a-z0-9])(?:charter|concept|cdcp)(?:$|[^a-z0-9])/i.test(text)
-  ) {
-    return '概念';
-  }
-  return null;
-}
-
-/**
- * Normalizes any raw IPD stage / gate / phase label into the 6 pure Chinese stages:
- * `概念 / 计划 / 开发 / 验证 / 试产 / 发布`.
- * Evaluates `raw` first and only consults `nodeCode` fallback when `raw` matches no stage.
- */
+// The separate review library still exposes six legacy filter values.
 export function normalizeToSixChineseStage(raw: unknown, nodeCode = ''): IpdSixChineseStage {
-  const fromRaw = matchSixChineseStage(String(raw ?? '').trim());
-  if (fromRaw) return fromRaw;
-  const fromFallback = matchSixChineseStage(String(nodeCode ?? '').trim());
-  if (fromFallback) return fromFallback;
-  return '概念';
+  const { shortLabel } = normalizeProjectStage(String(raw ?? ''), nodeCode);
+  return shortLabel === '立项' ? '概念' : shortLabel;
 }
 
 function normalizeGateStatus(raw: unknown): IpdReviewGateStatus {

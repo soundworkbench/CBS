@@ -6,7 +6,7 @@ import type { RdProject, RoadmapItem, WorkflowData } from '../../shared/types';
 import { useListPage, type ListPage } from '../ui/useListPage';
 import { StandaloneHeading } from './WorkbenchPage';
 import { ProjectsListPanel, useProjectColumns } from './ProjectsListPanel';
-import { projectRows, stages, type OpenProject, type ProjectTab } from './projectModel';
+import { phase, projectRows, stages, type OpenProject, type ProjectTab } from './projectModel';
 import { deferPanel } from '../deferPanel';
 
 const ProjectGantt = deferPanel(() => import('./ProjectGantt').then(m => m.ProjectGantt));
@@ -69,7 +69,8 @@ export function ProjectsView({
     if (onListFiltersChange) onListFiltersChange(next);
     else setLocalFilters(next);
   };
-  const { query, lines, status, stage } = currentFilters;
+  const { query, lines, status } = currentFilters;
+  const stage = currentFilters.stage ? phase(currentFilters.stage) : '';
   const setQuery = (v: string) => patchFilters({ query: v, selected: new Set() });
   const setLines = (v: string[]) => patchFilters({ lines: v, selected: new Set() });
   const setStatus = (v: string[]) => patchFilters({ status: v, selected: new Set() });
@@ -185,7 +186,7 @@ export function ProjectsView({
             expansion={expansion} setExpansion={next => patchFilters({ expansion: next })} locate={locate} />
         </TabsContent>
         <TabsContent value="board">
-          <div className="rm-board" role="region" aria-label="阶段看板" style={{ gridTemplateColumns: 'repeat(6, minmax(11rem, 1fr))' }}>
+          <div className="rm-board" role="region" aria-label="阶段看板" style={{ gridTemplateColumns: `repeat(${stages.length}, minmax(11rem, 1fr))` }}>
             {stages.map(s => {
               const cards = visible.filter(row => row.stage === s);
               return <section key={s} aria-label={s}><h3>{s} · {cards.length}</h3>
