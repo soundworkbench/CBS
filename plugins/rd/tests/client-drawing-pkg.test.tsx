@@ -337,7 +337,55 @@ describe('PLM Drawing Packages Client UI (soundworkbench 2.0 + P2-14/15/16 Harde
       expect(content).not.toMatch(/border-left\s*:\s*[234]px/i);
       expect(content).not.toMatch(/borderLeft\s*:\s*['"`][234]px/i);
       expect(content).not.toMatch(/from\s+['"]antd['"]/);
+      expect(content).not.toMatch(/<select[\s>]/i);
       expect(content).not.toContain(FORBIDDEN_TERM);
     }
+  });
+
+  it('supports hardware drawing package template and discipline/purpose RdSelect filters with zero bare select elements', async () => {
+    const mixedPackages: DrawingPackage[] = [
+      ...SAMPLE_PACKAGES,
+      {
+        id: 4,
+        package_code: 'DP-HW-DEMO-V0.1',
+        product_code: 'HW9001',
+        product_name: 'HW9001 采集主板',
+        package_name: 'HW9001 硬件图档包',
+        version: 'V0.1',
+        stage_stamp: 'sample',
+        status: 'draft',
+        craft_folders: ['原理图', 'PCB', 'Gerber', '装配与坐标', '制板要求'],
+        file_count: 5,
+        owner_user_id: 'uid-hw-01',
+        owner_name: '硬件工程师',
+        created_by_user_id: 'uid-hw-01',
+        signoff_round: 0,
+        sign_before_download: true,
+        lock_version: 1,
+      },
+    ];
+
+    await act(async () => {
+      root.render(<DrawingPackagesView initialPackages={mixedPackages} />);
+    });
+
+    // Zero bare <select> elements
+    expect(container.querySelectorAll('select').length).toBe(0);
+
+    // Discipline & purpose RdSelect triggers exist
+    expect(container.querySelector('[data-drawing-pkg-discipline-filter="true"]')).not.toBeNull();
+    expect(container.querySelector('[data-drawing-pkg-purpose-filter="true"]')).not.toBeNull();
+
+    // Open create modal and verify template selector exists with zero bare <select>
+    const newBtn = container.querySelector<HTMLButtonElement>('[data-drawing-pkg-new-btn="true"]');
+    expect(newBtn).not.toBeNull();
+    await act(async () => {
+      newBtn?.click();
+    });
+    const tplTrigger = container.querySelector('[data-dp-input="folder_template"]');
+    expect(tplTrigger).not.toBeNull();
+    expect(tplTrigger?.getAttribute('role')).toBe('combobox');
+    // Radix Select inside <form> renders aria-hidden bubble <select>; zero visible/bare <select>
+    expect(container.querySelectorAll('select:not([aria-hidden="true"])').length).toBe(0);
   });
 });

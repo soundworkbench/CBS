@@ -1,4 +1,5 @@
 import { errorText } from '../api/feedback';
+import { RdSelect } from '../ui/RdSelect';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   CheckCircle2,
@@ -10,13 +11,21 @@ import {
   Stamp,
 } from 'lucide-react';
 import {
+  DRAWING_DISCIPLINE_LABELS,
+  DRAWING_DISCIPLINES,
   DRAWING_PACKAGE_STATUS_LABELS,
+  DRAWING_PURPOSE_LABELS,
+  DRAWING_PURPOSES,
+  inferPackageDiscipline,
+  matchesPackagePurpose,
   STAGE_STAMP_SHORT_LABELS,
   type AttachDrawingFileInput,
   type CreateDrawingPackageInput,
+  type DrawingDiscipline,
   type DrawingPackage,
   type DrawingPackageDetailResponse,
   type DrawingPackageFile,
+  type DrawingPurpose,
   type PackageSignerAssignment,
   type StageStamp,
 } from '../../shared/drawing-pkg/index.js';
@@ -82,6 +91,8 @@ export function DrawingPackagesView({
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [selectedProduct, setSelectedProduct] = useState<string>('ALL');
   const [selectedStage, setSelectedStage] = useState<'ALL' | StageStamp>('ALL');
+  const [selectedDiscipline, setSelectedDiscipline] = useState<DrawingDiscipline>('all');
+  const [selectedPurpose, setSelectedPurpose] = useState<DrawingPurpose>('all');
 
   const [drawerOpen, setDrawerOpen] = useState<boolean>(false);
   const [drawerLoading, setDrawerLoading] = useState<boolean>(false);
@@ -143,6 +154,12 @@ export function DrawingPackagesView({
     return packages.filter((pkg) => {
       if (selectedProduct !== 'ALL' && pkg.product_code !== selectedProduct) return false;
       if (selectedStage !== 'ALL' && pkg.stage_stamp !== selectedStage) return false;
+      if (selectedDiscipline !== 'all' && inferPackageDiscipline(pkg) !== selectedDiscipline) {
+        return false;
+      }
+      if (selectedPurpose !== 'all' && !matchesPackagePurpose(pkg, selectedPurpose)) {
+        return false;
+      }
       if (!q) return true;
       return (
         pkg.package_code.toLowerCase().includes(q) ||
@@ -153,7 +170,7 @@ export function DrawingPackagesView({
         pkg.craft_folders.some((f) => f.toLowerCase().includes(q))
       );
     });
-  }, [packages, searchQuery, selectedProduct, selectedStage]);
+  }, [packages, searchQuery, selectedProduct, selectedStage, selectedDiscipline, selectedPurpose]);
 
   const syncPackageRow = useCallback((updatedPkg: DrawingPackage) => {
     setPackages((prev) =>
@@ -380,6 +397,30 @@ export function DrawingPackagesView({
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+          <RdSelect
+            aria-label="按专业筛选"
+            data-drawing-pkg-discipline-filter="true"
+            className="cs-select"
+            style={{ minWidth: 112, fontSize: 12 }}
+            value={selectedDiscipline}
+            onValueChange={(nextValue) => setSelectedDiscipline(nextValue as DrawingDiscipline)}
+            options={DRAWING_DISCIPLINES.map((d) => ({
+              value: d,
+              label: DRAWING_DISCIPLINE_LABELS[d],
+            }))}
+          />
+          <RdSelect
+            aria-label="按用途筛选"
+            data-drawing-pkg-purpose-filter="true"
+            className="cs-select"
+            style={{ minWidth: 124, fontSize: 12 }}
+            value={selectedPurpose}
+            onValueChange={(nextValue) => setSelectedPurpose(nextValue as DrawingPurpose)}
+            options={DRAWING_PURPOSES.map((p) => ({
+              value: p,
+              label: DRAWING_PURPOSE_LABELS[p],
+            }))}
+          />
           {(['ALL', 'sample', 'trial', 'formal'] as const).map((stage) => {
             const active = selectedStage === stage;
             const label = stage === 'ALL' ? '全部章型' : STAGE_STAMP_SHORT_LABELS[stage];
