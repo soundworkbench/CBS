@@ -1,3 +1,4 @@
+import { TimesheetEditDrawer } from './TimesheetEditDrawer';
 import { MonthlyCard } from './MonthlyCard';
 import type { APIClientLike } from '@nocobase/client';
 import { useViewer } from '../viewer';
@@ -135,6 +136,7 @@ function UserTimesheet({
   const [exportingCsv, setExportingCsv] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [editing, setEditing] = useState<IpdTimesheetRecord | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
   const [projectTasks, setProjectTasks] = useState<IpdTaskRecord[]>([]);
   const [departmentsData, setDepartmentsData] = useState<IpdTimesheetDepartmentsResponse | null>(
@@ -559,6 +561,11 @@ function UserTimesheet({
       cell: (row: IpdTimesheetRecord) => {
         const canDelete = isAdmin || (Boolean(currentUserId) && row.submittedByUserId === currentUserId);
         if (!canDelete) return <span className="cs-muted">只读</span>;
+        if (row.sourceSystem === 'meegle') {
+          return row.writebackEnabled
+            ? <Button size="sm" variant="ghost" onClick={() => setEditing(row)}>编辑</Button>
+            : <span>飞书只读</span>;
+        }
         if (confirmDeleteId === row.id) {
           return (
             <AlertDialog open onOpenChange={open => { if (!open && !deleting) setConfirmDeleteId(null); }}>
@@ -586,6 +593,14 @@ function UserTimesheet({
 
   return (
     <section className="rd-timesheet rd-ipd-page" data-ipd-ops-view="timesheet">
+      {!readOnly && editing && <TimesheetEditDrawer row={editing} fixed={!!fixedProjectId} projects={derivedProjects}
+        onClose={() => setEditing(null)} onSaved={saved => {
+          setEditing(null);
+          setListData(prev => prev && ({ ...prev, items: prev.items.map(item =>
+            item.id === saved.id ? { ...item, ...saved } : item) }));
+          setListRevision(revision => revision + 1);
+          refreshSummary();
+        }} />}
       {!fixedProjectId && (
         <TimesheetHeading title="研发工时" description="">
           {apiClient && currentUserId && (

@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { inspectOptions } from './rd-select';
 import React from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -398,7 +399,7 @@ describe('Product Workbench navigation, governance and IPD modules', () => {
     }
   });
 
-  it('renders RequirementsView (需求) with L1/L2 hierarchy, leading checkbox stopPropagation, faceted counts, and meegle read-only lock', () => {
+  it('renders RequirementsView (需求) with L1/L2 hierarchy, leading checkbox stopPropagation, faceted counts, and meegle read-only lock', async () => {
     const reqList: IpdRequirementListResponse = {
       total: 2,
       facets: {
@@ -454,7 +455,7 @@ describe('Product Workbench navigation, governance and IPD modules', () => {
       ],
     };
 
-    const { container } = render(
+    const { container, rerender } = render(
       <RequirementsView
         initialData={reqList}
         projectOptions={[{ projectId: 'PRJ-A', projectName: '示例项目 A' }]}
@@ -478,9 +479,19 @@ describe('Product Workbench navigation, governance and IPD modules', () => {
     const drawer = container.querySelector('[data-ipd-ops-drawer="requirement-drawer"]')!;
     expect(drawer.textContent).toContain('只读');
     expect(drawer.querySelector('button[type="submit"]')).toBeNull();
+
+    const synced = { ...reqList.items[1], writebackEnabled: true,
+      writebackFields: ['priority'], writebackOptions: { priority: ['P0','P1'] } };
+    rerender(<RequirementsView key="editable" initialData={{ ...reqList, items: [reqList.items[0], synced] }} />);
+    fireEvent.click(container.querySelector('[data-req-row="REQ-002"]')!);
+    for (const label of ['需求标题','需求描述']) {
+      expect(container.querySelector<HTMLInputElement>(`[aria-label="${label}"]`)!.disabled).toBe(true);
+    }
+    const select = container.querySelector<HTMLButtonElement>('[aria-label="需求优先级"][role="combobox"]')!;
+    expect((await inspectOptions(select)).map(option => option.value)).toEqual(['P0','P1']);
   });
 
-  it('renders RisksView (风险) with severity/status facets, leading checkboxes, mitigation display, and meegle guard', () => {
+  it('renders RisksView (风险) with severity/status facets, leading checkboxes, mitigation display, and meegle guard', async () => {
     const riskList: IpdRiskListResponse = {
       total: 2,
       openCount: 2,
@@ -532,7 +543,7 @@ describe('Product Workbench navigation, governance and IPD modules', () => {
       ],
     };
 
-    const { container } = render(
+    const { container, rerender } = render(
       <RisksView
         initialData={riskList}
         projectOptions={[{ projectId: 'PRJ-A', projectName: '示例项目 A' }]}
@@ -555,6 +566,16 @@ describe('Product Workbench navigation, governance and IPD modules', () => {
     const drawer = container.querySelector('[data-ipd-ops-drawer="risk-drawer"]')!;
     expect(drawer.textContent).toContain('只读');
     expect(drawer.querySelector('button[type="submit"]')).toBeNull();
+
+    const synced = { ...riskList.items[1], writebackEnabled: true,
+      writebackFields: ['risk_level'], writebackOptions: { risk_level: ['medium','low'] } };
+    rerender(<RisksView key="editable" initialData={{ ...riskList, items: [riskList.items[0], synced] }} />);
+    fireEvent.click(container.querySelector('[data-risk-row="RSK-002"]')!);
+    for (const label of ['风险标题','缓解措施']) {
+      expect(container.querySelector<HTMLInputElement>(`[aria-label="${label}"]`)!.disabled).toBe(true);
+    }
+    const select = container.querySelector<HTMLButtonElement>('[aria-label="风险等级"][role="combobox"]')!;
+    expect((await inspectOptions(select)).map(option => option.value)).toEqual(['medium','low']);
   });
 
   it('renders UnifiedIssuesView (问题) with strict 3-in-1 tabs, excludeRisk=true, checkboxes, and meegle read-only lock', async () => {

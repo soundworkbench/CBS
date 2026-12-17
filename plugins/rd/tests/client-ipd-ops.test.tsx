@@ -5,6 +5,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import React from 'react';
 import { act } from 'react-dom/test-utils';
+import { TimesheetEditDrawer } from '../src/client/ipd-ops/TimesheetEditDrawer';
+import { issueChoices } from '../src/client/ipd-ops/IssueDrawers';
 import { DomainPage } from '../src/client/components/TopBar';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -365,6 +367,46 @@ describe('TasksWbsView', () => {
 });
 
 describe('UnifiedIssuesView', () => {
+  it('saves only priority for a writable Meegle complaint from the unified list', async () => {
+    const data = makeIssueList();
+    const complaint = data.items[1];
+    Object.assign(complaint, { sourceSystem: 'meegle', externalItemType: '11', externalWorkItemId: 'C1',
+      writebackEnabled: true, writebackFields: ['priority'], priority: 'P1' });
+    const onUpdateIssue = vi.fn(async () => ({ ...complaint, lockVersion: 2 }));
+    act(() => root.render(<UnifiedIssuesView initialData={data} onUpdateIssue={onUpdateIssue} />));
+    act(() => container.querySelector<HTMLButtonElement>('[data-issue-row="ISS-2026-002"]')!.click());
+    expect(container.querySelector<HTMLTextAreaElement>('[aria-label="详情根因分析"]')!.disabled).toBe(true);
+    await chooseOption(container.querySelector<HTMLButtonElement>('[aria-label="问题优先级"]')!, 'P0');
+    await act(async () => container.querySelector<HTMLButtonElement>('[data-action="save-issue-detail"]')!.click());
+    expect(onUpdateIssue).toHaveBeenCalledWith(complaint.id, { priority: 'P0', lockVersion: 1 });
+  });
+
+  it('limits hardware issue creation to verified priorities and severities', async () => {
+    expect(issueChoices('hardware_dvt').priorities).toEqual(['P0','P1','P2']);
+    expect(issueChoices('software_bug').priorities).toContain('P3');
+    const initialData = { ...makeIssueList(), createOptions: {
+      hardware_dvt: { priority: ['P0','P2'], severity: ['S2'] },
+    } };
+    act(() => root.render(<UnifiedIssuesView initialData={initialData} />));
+    act(() => container.querySelector<HTMLButtonElement>('[data-action="open-new-issue"]')!.click());
+    const priority = container.querySelector<HTMLButtonElement>('[aria-label="问题优先级"]')!;
+    expect(priority.dataset.value).toBe('P0');
+    expect((await inspectOptions(priority)).map(option => option.value)).toEqual(['P0','P2']);
+    expect(container.querySelector('[aria-label="严重等级"][role="combobox"]')?.getAttribute('data-value')).toBe('S2');
+  });
+
+  it('limits synced issue edits by column and option', async () => {
+    const data = makeIssueList();
+    Object.assign(data.items[0], { sourceSystem: 'meegle', externalItemType: '10', writebackEnabled: true,
+      writebackFields: ['priority'], writebackOptions: { priority: ['P0','P1'] } });
+    act(() => root.render(<UnifiedIssuesView initialData={data} />));
+    act(() => container.querySelector<HTMLTableRowElement>('[data-issue-row="ISS-2026-001"]')!.click());
+    expect(container.querySelector<HTMLInputElement>('[aria-label="详情标题"]')!.disabled).toBe(true);
+    expect(container.querySelector<HTMLButtonElement>('[aria-label="详情严重等级"]')!.disabled).toBe(true);
+    const priority = container.querySelector<HTMLButtonElement>('[aria-label="问题优先级"]')!;
+    expect((await inspectOptions(priority)).map(option => option.value)).toEqual(['P0','P1']);
+  });
+
   it('facets by source & severity, recomputes severity counts on update, and escalates to ECR', async () => {
     const onUpdateIssue = vi.fn(async (_id: number, input: any): Promise<IpdIssueRecord> => ({
       ...makeIssueList().items[0]!,
@@ -446,6 +488,17 @@ describe('UnifiedIssuesView', () => {
 });
 
 describe('TimesheetView', () => {
+  it('restricts the timesheet drawer to permitted columns and work types', async () => {
+    const row: IpdTimesheetRecord = { ...makeTimesheetFixtures().list.items[0], sourceSystem: 'meegle',
+      writebackEnabled: true, writebackFields: ['work_type'], writebackOptions: { work_type: ['design','coding'] } };
+    act(() => root.render(<TimesheetEditDrawer row={row} projects={[]} fixed={false} onSaved={vi.fn()} onClose={vi.fn()} />));
+    expect(container.querySelector<HTMLInputElement>('input[type="number"]')!.disabled).toBe(true);
+    expect(container.querySelector<HTMLInputElement>('input[type="date"]')!.disabled).toBe(true);
+    const controls = container.querySelectorAll<HTMLButtonElement>('[role="combobox"]');
+    expect(Array.from(controls, button => button.disabled)).toEqual([true, false, true]);
+    expect((await inspectOptions(controls[1])).map(option => option.value)).toEqual(['design','coding']);
+  });
+
   function expectBodyPopoverLayout(search: HTMLInputElement) {
     // Exercise the same markup outside the page, independent of the kit's portal setting.
     const panel = search.closest('[data-combobox-popover]')!.cloneNode(true) as HTMLElement;
