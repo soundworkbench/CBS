@@ -26,11 +26,14 @@ export interface PlmEcnBoardProps {
   selectedEcnId: string | null;
   selectedEcrNo: string | null;
   loading?: boolean;
+  autoNotifyEnabled?: boolean;
+  canWrite?: boolean;
   onChangeSubTab: (next: PlmChangeSubTab) => void;
   onSelectEcn: (ecn: PlmEcn) => void;
   onOpenNewEcn: () => void;
   onSelectEcr: (ecr: PlmEcr) => void;
   onOpenNewEcr: () => void;
+  onOpenEcrNotify?: (ecr: PlmEcr) => void;
 }
 
 export function PlmEcnBoard({
@@ -42,11 +45,14 @@ export function PlmEcnBoard({
   selectedEcnId,
   selectedEcrNo,
   loading = false,
+  autoNotifyEnabled = false,
+  canWrite = true,
   onChangeSubTab,
   onSelectEcn,
   onOpenNewEcn,
   onSelectEcr,
   onOpenNewEcr,
+  onOpenEcrNotify,
 }: PlmEcnBoardProps) {
   const [statusFilter, setStatusFilter] = useState<'ALL' | PlmEcnStatus>('ALL');
 
@@ -113,27 +119,18 @@ export function PlmEcnBoard({
             <EcnImpactPanel />
           </div>
         ) : subTab === 'ecr' ? (
-          <>
-            {onSearchChange && (
-              <WorkbenchDataTableToolbar
-                search={{
-                  id: 'plmChangeSearch',
-                  placeholder: '搜索变更单号、ECR、主题或料号…',
-                  'aria-label': '搜索变更单与 ECR',
-                  value: searchQuery,
-                  onChange: (e) => onSearchChange(e.target.value),
-                }}
-              />
-            )}
-            <PlmEcrBoard
-              ecrs={ecrs}
-              searchQuery={searchQuery}
-              selectedEcrNo={selectedEcrNo}
-              loading={loading}
-              onSelectEcr={onSelectEcr}
-              onOpenNewEcr={onOpenNewEcr}
-            />
-          </>
+          <PlmEcrBoard
+            ecrs={ecrs}
+            searchQuery={searchQuery}
+            onSearchChange={onSearchChange}
+            selectedEcrNo={selectedEcrNo}
+            loading={loading}
+            autoNotifyEnabled={autoNotifyEnabled}
+            canWrite={canWrite}
+            onSelectEcr={onSelectEcr}
+            onOpenNewEcr={onOpenNewEcr}
+            onOpenNotifyPreview={onOpenEcrNotify}
+          />
         ) : (
           <>
             <div data-plm-ecn-filter="true">

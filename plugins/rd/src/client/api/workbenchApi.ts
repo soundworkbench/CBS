@@ -33,6 +33,13 @@ import type {
   PlmEcnVerifyCloseResponse,
   PlmEcr,
   PlmEcrCreateInput,
+  PlmEcrHistoricalImportInput,
+  PlmEcrHistoricalImportResponse,
+  PlmEcrNodeSignoffInput,
+  PlmEcrNodeSignoffResponse,
+  PlmEcrNotifyDispatchInput,
+  PlmEcrNotifyDispatchResponse,
+  PlmEcrNotifyPreviewResponse,
   PlmEcrsListResponse,
   PlmEcrTransitionInput,
   PlmEcrTransitionResponse,
@@ -655,14 +662,26 @@ export async function fetchPlmBaselineDiff(
 export async function fetchPlmEcrs(filter?: {
   status?: string;
   reasonType?: string;
+  involvesCertification?: boolean;
+  notifyStatus?: string;
   q?: string;
+  page?: number;
+  pageSize?: number;
 }): Promise<PlmEcrsListResponse> {
   const { data } = await requestAction<PlmEcrsListResponse>({
     action: 'plmEcrs',
     params: {
       status: filter?.status && filter.status !== 'ALL' ? filter.status : undefined,
       reasonType: filter?.reasonType && filter.reasonType !== 'ALL' ? filter.reasonType : undefined,
+      involvesCertification:
+        typeof filter?.involvesCertification === 'boolean'
+          ? String(filter.involvesCertification)
+          : undefined,
+      notifyStatus:
+        filter?.notifyStatus && filter.notifyStatus !== 'ALL' ? filter.notifyStatus : undefined,
       q: filter?.q || undefined,
+      page: filter?.page,
+      pageSize: filter?.pageSize,
     },
   });
   return data;
@@ -688,6 +707,66 @@ export async function transitionPlmEcr(
     data: input,
   });
   return data;
+}
+
+export async function signoffPlmEcrNode(
+  input: PlmEcrNodeSignoffInput,
+): Promise<PlmEcrNodeSignoffResponse> {
+  const { data } = await requestAction<PlmEcrNodeSignoffResponse>({
+    action: 'plmEcrNodeSignoff',
+    method: 'POST',
+    data: input,
+  });
+  return data;
+}
+
+export async function fetchPlmEcrNotifyPreview(
+  ecrNo: string,
+  departments?: string[],
+): Promise<PlmEcrNotifyPreviewResponse> {
+  const { data } = await requestAction<PlmEcrNotifyPreviewResponse>({
+    action: 'plmEcrNotifyPreview',
+    method: departments ? 'POST' : 'GET',
+    params: { ecrNo },
+    data: departments ? { ecrNo, departments } : undefined,
+  });
+  return data;
+}
+
+export async function dispatchPlmEcrNotify(
+  input: PlmEcrNotifyDispatchInput,
+): Promise<PlmEcrNotifyDispatchResponse> {
+  const { data } = await requestAction<PlmEcrNotifyDispatchResponse>({
+    action: 'plmEcrNotifyDispatch',
+    method: 'POST',
+    data: input,
+  });
+  return data;
+}
+
+export async function importPlmHistoricalEcrs(
+  input: PlmEcrHistoricalImportInput,
+): Promise<PlmEcrHistoricalImportResponse> {
+  const { data } = await requestAction<PlmEcrHistoricalImportResponse>({
+    action: 'plmEcrHistoricalImport',
+    method: 'POST',
+    data: input,
+  });
+  return data;
+}
+
+export async function searchPlmEmployeeDirectory(
+  q: string,
+  limit = 12,
+): Promise<{ items: Array<{ userId?: string | null; name: string; source: string }>; total: number }> {
+  const { data } = await requestAction<{
+    items: Array<{ userId?: string | null; name: string; source: string }>;
+    total: number;
+  }>({
+    action: 'ipdEmployeeDirectory',
+    params: { q: q.trim() || undefined, limit },
+  });
+  return data ?? { items: [], total: 0 };
 }
 
 export async function signoffPlmEcn(

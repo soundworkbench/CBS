@@ -10,13 +10,17 @@ import {
   createEcr,
   createPartRequest,
   diffBomBaselines,
+  dispatchEcrNotification,
   findSimilarParts,
   freezeBomBaseline,
+  importHistoricalEcrs,
   listBomBaselines,
   listEcrs,
   listPartRequests,
+  previewEcrNotification,
   reviewPartRequest,
   signoffEcnCcb,
+  signoffEcrReviewNode,
   transitionEcr,
   verifyCloseEcn,
 } from './plm-p2p3-service';
@@ -459,7 +463,7 @@ export function createPlmCoreActions(db: Database): Record<string, ResourcerActi
           await next();
         },
 
-        // ---- P2-E: ECR Pre-Evaluation + ECN CCB Signoff + Switch-Over Close ----
+        // ---- P2-E: ECR Pre-Evaluation + JL-QA-005 V1.5 + ECN CCB Signoff + Switch-Over Close ----
         plmEcrs: async (ctx, next) => {
           try {
             sendJson(
@@ -467,7 +471,11 @@ export function createPlmCoreActions(db: Database): Record<string, ResourcerActi
               await listEcrs(db, {
                 status: getQueryString(ctx, 'status'),
                 reasonType: getQueryString(ctx, 'reasonType'),
+                involvesCertification: parseOptionalBoolean(getQueryString(ctx, 'involvesCertification')),
+                notifyStatus: getQueryString(ctx, 'notifyStatus'),
                 q: getQueryString(ctx, 'q'),
+                page: parseOptionalInt(getQueryString(ctx, 'page')),
+                pageSize: parseOptionalInt(getQueryString(ctx, 'pageSize')),
               }),
             );
           } catch (err) {
@@ -501,6 +509,71 @@ export function createPlmCoreActions(db: Database): Record<string, ResourcerActi
             }
             const body = getRequestBody(ctx);
             sendJson(ctx, await transitionEcr(db, body, auth.actor));
+          } catch (err) {
+            handleActionError(ctx, err);
+          }
+          await next();
+        },
+
+        plmEcrNodeSignoff: async (ctx, next) => {
+          try {
+            const auth = await requireWorkbenchWriteAccess(ctx, db, '设计变更评审单电子签批');
+            if (!auth.ok) {
+              await next();
+              return;
+            }
+            const body = getRequestBody(ctx);
+            const isAdmin = auth.roles.some((r) => r === 'root' || r === 'admin' || r === 'rd_admin');
+            sendJson(ctx, await signoffEcrReviewNode(db, body, auth.actor, { isAdmin }));
+          } catch (err) {
+            handleActionError(ctx, err);
+          }
+          await next();
+        },
+
+        plmEcrNotifyPreview: async (ctx, next) => {
+          try {
+            const body = getRequestBody(ctx);
+            const ecrNo = String(
+              getQueryString(ctx, 'ecrNo') ??
+                body.ecrNo ??
+                ctx.action?.params?.filterByTk ??
+                '',
+            );
+            const departments = Array.isArray(body.departments)
+              ? body.departments.map(String)
+              : undefined;
+            sendJson(ctx, await previewEcrNotification(db, ecrNo, { departments }));
+          } catch (err) {
+            handleActionError(ctx, err);
+          }
+          await next();
+        },
+
+        plmEcrNotifyDispatch: async (ctx, next) => {
+          try {
+            const auth = await requireWorkbenchWriteAccess(ctx, db, '工程变更通告预演与归档');
+            if (!auth.ok) {
+              await next();
+              return;
+            }
+            const body = getRequestBody(ctx);
+            sendJson(ctx, await dispatchEcrNotification(db, body, auth.actor));
+          } catch (err) {
+            handleActionError(ctx, err);
+          }
+          await next();
+        },
+
+        plmEcrHistoricalImport: async (ctx, next) => {
+          try {
+            const auth = await requireWorkbenchWriteAccess(ctx, db, '2026 历史 ECR 幂等归档导入');
+            if (!auth.ok) {
+              await next();
+              return;
+            }
+            const body = getRequestBody(ctx);
+            sendJson(ctx, await importHistoricalEcrs(db, body, auth.actor), 201);
           } catch (err) {
             handleActionError(ctx, err);
           }

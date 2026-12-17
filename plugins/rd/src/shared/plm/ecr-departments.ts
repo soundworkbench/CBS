@@ -1,0 +1,18 @@
+export const ECR_DEFAULT_NOTIFY_DEPARTMENTS: readonly string[] = Object.freeze([
+  '研发部',
+  '质量部 (DQE/SQE)',
+  '测试部',
+  '生产制造部',
+  '供应链/采购部',
+  '计划物控部 (PMC)',
+  '产品管理部',
+  '项目管理部 (PMO)',
+  '售后与客户服务部',
+  '质量工程',
+  '采购计划',
+  '生产中心',
+  '销售',
+  '声像噪声产品线',
+  '数采产品线',
+  '电声产品线',
+]);
