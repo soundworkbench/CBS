@@ -2,14 +2,49 @@ import type { PlmQualityIssue, PlmQualitySeverity, PlmQualityStage } from './qua
 
 // ==================== P2-F: Controlled File Electronic Vault & Watermarked Release Packages ====================
 
-export type PlmVaultFileCategory =
+export type PlmVaultLegacyFileCategory =
+  | 'cad_3d_native'
+  | 'cad_2d'
+  | 'bom_sheet'
+  | 'doc_other';
+
+export type PlmVaultHardwareFileCategory =
+  | 'ecad_sch'
+  | 'ecad_pcb'
+  | 'ecad_gerber'
+  | 'ecad_assembly'
+  | 'ecad_fab_spec'
+  | 'ecad_archive';
+
+export type PlmVaultActiveFileCategory =
   | 'native_cad'
   | 'step_3d'
   | 'pdf_2d'
   | 'gerber'
   | 'spec'
   | 'cert'
-  | 'avl_report';
+  | 'avl_report'
+  | PlmVaultHardwareFileCategory;
+
+export type PlmVaultFileCategory =
+  | PlmVaultActiveFileCategory
+  | PlmVaultLegacyFileCategory;
+
+export const HARDWARE_VAULT_CATEGORIES: readonly PlmVaultHardwareFileCategory[] = [
+  'ecad_sch',
+  'ecad_pcb',
+  'ecad_gerber',
+  'ecad_assembly',
+  'ecad_fab_spec',
+  'ecad_archive',
+] as const;
+
+export const LEGACY_VAULT_CATEGORIES: readonly PlmVaultLegacyFileCategory[] = [
+  'cad_3d_native',
+  'cad_2d',
+  'bom_sheet',
+  'doc_other',
+] as const;
 
 export type PlmVaultFileLifecycle = 'WIP' | '已发布' | '已作废';
 

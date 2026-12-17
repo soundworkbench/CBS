@@ -54,6 +54,91 @@ export const SIGNOFF_DECISION_LABELS: Record<SignoffDecision, string> = {
 
 export const DEFAULT_CRAFT_FOLDERS = ['零件', '组件', '装配图'] as const;
 
+export const HARDWARE_CRAFT_FOLDERS = [
+  '原理图',
+  'PCB',
+  'Gerber',
+  '装配与坐标',
+  '制板要求',
+] as const;
+
+export const DRAWING_PACKAGE_TEMPLATES = ['structural', 'hardware'] as const;
+export type DrawingPackageTemplate = (typeof DRAWING_PACKAGE_TEMPLATES)[number];
+
+export const DRAWING_PACKAGE_TEMPLATE_LABELS: Record<DrawingPackageTemplate, string> = {
+  structural: '结构图纸包（零件 / 组件 / 装配图）',
+  hardware: '硬件图档包（原理图 / PCB / Gerber / 装配与坐标 / 制板要求）',
+};
+
+export const DRAWING_PACKAGE_TEMPLATE_FOLDERS: Record<
+  DrawingPackageTemplate,
+  readonly string[]
+> = {
+  structural: DEFAULT_CRAFT_FOLDERS,
+  hardware: HARDWARE_CRAFT_FOLDERS,
+};
+
+export const DRAWING_DISCIPLINES = ['all', 'structural', 'hardware'] as const;
+export type DrawingDiscipline = (typeof DRAWING_DISCIPLINES)[number];
+
+export const DRAWING_DISCIPLINE_LABELS: Record<DrawingDiscipline, string> = {
+  all: '全部专业',
+  structural: '结构图档',
+  hardware: '硬件图档',
+};
+
+export const DRAWING_PURPOSES = [
+  'all',
+  'ecad_sch',
+  'ecad_pcb',
+  'ecad_gerber',
+  'ecad_assembly',
+  'ecad_fab_spec',
+  'structural_cad',
+] as const;
+export type DrawingPurpose = (typeof DRAWING_PURPOSES)[number];
+
+export const DRAWING_PURPOSE_LABELS: Record<DrawingPurpose, string> = {
+  all: '全部用途',
+  ecad_sch: '原理图',
+  ecad_pcb: 'PCB 版图',
+  ecad_gerber: 'Gerber 制板',
+  ecad_assembly: '装配与坐标',
+  ecad_fab_spec: '制板要求',
+  structural_cad: '结构件 / 装配图',
+};
+
+const HARDWARE_FOLDER_RE = /原理图|pcb|gerber|坐标|制板|ecad|硬件|贴片|光绘/i;
+
+export function inferPackageDiscipline(
+  pkg: Pick<DrawingPackage, 'craft_folders' | 'package_name'>,
+): 'structural' | 'hardware' {
+  if (
+    pkg.craft_folders.some((folder) => HARDWARE_FOLDER_RE.test(folder)) ||
+    HARDWARE_FOLDER_RE.test(pkg.package_name)
+  ) {
+    return 'hardware';
+  }
+  return 'structural';
+}
+
+export function matchesPackagePurpose(
+  pkg: Pick<DrawingPackage, 'craft_folders' | 'package_name'>,
+  purpose: DrawingPurpose,
+): boolean {
+  if (purpose === 'all') return true;
+  if (purpose === 'structural_cad') {
+    return inferPackageDiscipline(pkg) === 'structural';
+  }
+  const haystack = `${pkg.package_name} ${pkg.craft_folders.join(' ')}`;
+  if (purpose === 'ecad_sch') return /原理图|schematic|\bsch\b/i.test(haystack);
+  if (purpose === 'ecad_pcb') return /\bpcb\b|版图|layout/i.test(haystack);
+  if (purpose === 'ecad_gerber') return /gerber|光绘/i.test(haystack);
+  if (purpose === 'ecad_assembly') return /装配与坐标|坐标|位号|贴片|\bsmt\b/i.test(haystack);
+  if (purpose === 'ecad_fab_spec') return /制板要求|工艺要求|阻抗|叠层/i.test(haystack);
+  return true;
+}
+
 // ==================== Strict Path-Safe Identifier Validators ====================
 
 export const SAFE_IDENTIFIER_RE = /^[A-Za-z0-9._-]{1,80}$/;
@@ -182,7 +267,7 @@ export const RdPlmFileDrawingExtSchema = z.object({
   stamp_level: StampLevelSchema.default('none'),
   stamped_storage_path: z.string().max(512).nullable().default(null),
   signoff_locked: z.boolean().default(true),
-  legacy_source_id: z.string().trim().max(128).nullable().default(null),
+  legacy_source_id: z.string().trim().max(255).nullable().default(null),
 });
 
 export type RdPlmFileDrawingExt = z.infer<typeof RdPlmFileDrawingExtSchema>;
@@ -191,6 +276,8 @@ export const DrawingPackageFileSchema = RdPlmFileDrawingExtSchema.extend({
   file_id: z.string().trim().min(1).max(128),
   file_name: z.string().trim().min(1).max(255),
   sap_code: z.string().trim().max(64).default(''),
+  file_category: z.string().trim().max(64).optional(),
+  mime_type: z.string().trim().max(160).optional(),
   version: z.string().trim().max(32).default('R0.1'),
   size_bytes: z.number().int().min(0).default(0),
   sha256: z.string().max(128).default(''),
@@ -239,11 +326,11 @@ export const AttachDrawingFileInputSchema = z
     version: z.string().trim().min(1).max(32).default('R0.1'),
     size_bytes: z.number().int().min(0).default(0),
     sha256: z.string().max(128).default(''),
-    content_base64: z.string().max(40_000_000).optional(),
+    content_base64: z.string().max(72_000_000).optional(),
     craft_subfolder: SafeCraftFolderSchema,
     drawing_no: z.string().trim().max(120).nullable().optional(),
     cad_format: z.string().trim().max(32).nullable().optional(),
-    legacy_source_id: z.string().trim().max(128).nullable().optional(),
+    legacy_source_id: z.string().trim().max(255).nullable().optional(),
     expected_lock_version: z.number().int().positive().optional(),
   })
   .strict();
