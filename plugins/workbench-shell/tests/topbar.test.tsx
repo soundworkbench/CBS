@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import React from 'react';
-import { render, waitFor } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, it, vi } from 'vitest';
 import { el } from './dom';
@@ -88,7 +88,7 @@ it('unifies governance links, theme, default home, and sign-out inside the Sideb
   await user.keyboard('{Escape}');
   await waitFor(() => expect(document.activeElement).toBe(trigger));
   await user.click(trigger);
-  await user.click(el('.sw-user-menu button[aria-pressed][data-value="dark"]'));
+  await user.click(screen.getByRole('tab', { name: 'Dark' }));
   expect(api.save).toHaveBeenLastCalledWith({ theme: 'dark' }, expect.any(AbortSignal));
   el('.sw-user-menu .sw-signout .lucide-log-out');
 });

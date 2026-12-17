@@ -369,7 +369,7 @@ it('restores confirmed theme after rejection and prevents cross-viewer inheritan
   expect(document.documentElement.dataset.theme).toBe('dark');
   const user = userEvent.setup();
   await user.click(el('.sw-nav-user'));
-  await user.click(el('.sw-user-menu button[aria-pressed][data-value="light"]'));
+  await user.click(el('.sw-user-menu button[role="tab"][data-value="light"]'));
   await waitFor(() => el('.sw-toast'));
   expect(document.documentElement.dataset.theme).toBe('dark');
   expect(el('.sw-shell-root').dataset.theme).toBe('dark');
@@ -388,7 +388,7 @@ it('drops unconfirmed theme on navigation and ignores a late successful write', 
   await waitFor(() => el('[data-business]'));
   const user = userEvent.setup();
   await user.click(el('.sw-nav-user'));
-  await user.click(el('.sw-user-menu button[aria-pressed][data-value="dark"]'));
+  await user.click(el('.sw-user-menu button[role="tab"][data-value="dark"]'));
   expect(document.documentElement.dataset.theme).toBe('dark');
   await act(async () => { await router.navigate('/hub/build'); });
   expect(document.documentElement.dataset.theme).toBe('light');
@@ -624,7 +624,7 @@ it.each(['search', 'preferences'])('does not start a stale %s before the event a
     const user = userEvent.setup();
     await user.click(el('.sw-nav-user'));
     t.silent(2);
-    fireEvent.click(el('.sw-user-menu button[aria-pressed][data-value="dark"]'));
+    fireEvent.click(el('.sw-user-menu button[role="tab"][data-value="dark"]'));
   }
   await waitFor(() => expect(t.request).toHaveBeenCalledTimes(2));
   expect(t.request.mock.calls.map(([options]) => options.url)).toEqual(Array(2).fill('workbenchShell:bootstrap'));

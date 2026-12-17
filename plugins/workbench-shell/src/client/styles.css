@@ -240,15 +240,15 @@
   flex-shrink: 0; color: var(--muted-foreground, var(--sw-muted-text));
 }
 .sw-shell-root .sw-user-menu-appearance { padding-block: 1px; }
-.sw-shell-root .sw-user-menu-appearance [role="group"] {
+.sw-shell-root .sw-user-menu-appearance [role="tablist"] {
   display: flex; flex-shrink: 0; padding: 2px; background: var(--muted, var(--sw-muted-surface)); border-radius: 7px;
 }
 .sw-shell-root .sw-user-menu-appearance button {
   display: grid; place-items: center; width: 26px; height: 24px; border: 0; padding: 0; border-radius: 5px;
   background: transparent; color: var(--muted-foreground, var(--sw-muted-text));
 }
-.sw-shell-root .sw-user-menu-appearance button:hover { color: var(--sw-text); background: var(--sw-hover); }
-.sw-shell-root .sw-user-menu-appearance button[aria-pressed="true"] {
+.sw-shell-root .sw-user-menu-appearance button:hover:not(:disabled) { color: var(--sw-text); background: var(--sw-hover); }
+.sw-shell-root .sw-user-menu-appearance button[role="tab"][aria-selected="true"] {
   color: var(--sw-text); background: var(--sw-surface); box-shadow: 0 1px 3px var(--sw-shadow);
 }
 .sw-shell-root .sw-modal.sw-preferences { width: min(360px, calc(100vw - 24px)); padding: 20px; }

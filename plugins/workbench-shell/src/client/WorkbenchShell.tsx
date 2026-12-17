@@ -452,7 +452,7 @@ function SidebarUserMenuBody({
   if (!useLiveFrame(api)) return null;
   const { tools, admin } = menuSections(domains, current);
   const link = ({ key, path, ...item }: Setting) =>
-    <a key={path} href={path} className="sw-user-menu-link" data-slot="settings-list-item" onClick={close}>
+    <a key={`${key}:${path}`} href={path} className="sw-user-menu-link" data-slot="settings-list-item" onClick={close}>
       <SettingLabel {...item} />
     </a>;
   return <>
@@ -482,11 +482,11 @@ function SidebarUserMenuBody({
     <div className="sw-user-menu-appearance">
       <SunMoon size={15} strokeWidth={1.75} aria-hidden />
       <span className="flex-1 truncate">{words.appearance}</span>
-      <div role="group" aria-label={words.appearance}>
+      <div role="tablist" aria-label={words.appearance}>
         {(['system', 'light', 'dark'] as const).map(theme => {
           const Glyph = themeIcons[theme];
-          return <button key={theme} type="button" data-value={theme} disabled={busy}
-            aria-pressed={preferences.theme === theme} aria-label={words[theme]} title={words[theme]}
+          return <button key={theme} type="button" role="tab" data-value={theme} disabled={busy}
+            aria-selected={preferences.theme === theme} aria-label={words[theme]} title={words[theme]}
             onClick={() => save({ theme })}>
             <Glyph size={15} strokeWidth={1.75} aria-hidden />
           </button>;

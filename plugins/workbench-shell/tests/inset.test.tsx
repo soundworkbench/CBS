@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import React from 'react';
-import { act, render } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, it, vi } from 'vitest';
 import { el, media, setMobile } from './dom';
@@ -99,16 +99,17 @@ it('falls back to the short title when no display title is registered', () => {
 it('toggles the host theme, persists the explicit choice and saves it', async () => {
   const { user, api } = mount();
   await user.click(el('.sw-nav-user'));
-  const controls = el('.sw-user-menu-appearance [aria-label="Appearance"]').querySelectorAll('button');
-  expect(Array.from(controls, button => [button.title, button.getAttribute('aria-label'),
-    button.querySelector('svg')?.classList.item(1), button.getAttribute('aria-pressed'), button.textContent])).toEqual([
+  const themes = within(screen.getByRole('tablist', { name: 'Appearance' }));
+  const controls = themes.getAllByRole('tab');
+  expect(controls.map(button => [button.title, button.getAttribute('aria-label'),
+    button.querySelector('svg')?.classList.item(1), button.getAttribute('aria-selected'), button.textContent])).toEqual([
     ['System', 'System', 'lucide-monitor', 'false', ''],
     ['Light', 'Light', 'lucide-sun', 'true', ''],
     ['Dark', 'Dark', 'lucide-moon', 'false', ''],
   ]);
-  for (const theme of ['dark', 'light']) {
-    await user.click(el('.sw-user-menu button[aria-pressed][data-value="' + theme + '"]'));
-    expect(el('.sw-user-menu [aria-pressed="true"]').dataset.value).toBe(theme);
+  for (const [name, theme] of [['Dark', 'dark'], ['Light', 'light']] as const) {
+    await user.click(screen.getByRole('tab', { name }));
+    expect(themes.getByRole('tab', { selected: true }).dataset.value).toBe(theme);
     expect(el('.sw-shell-root').dataset.theme).toBe(theme);
     expect(document.documentElement.dataset.theme).toBe(theme);
     expect(document.documentElement.classList.contains('dark')).toBe(theme === 'dark');
@@ -122,7 +123,8 @@ it('ignores a previous viewer cache then tracks system updates and cleans up med
   const { user, view } = mount({ ...session, domains: [{ ...session.domains[0]!, layoutMode: undefined }] });
   expect(el('.sw-shell-root').dataset.theme).toBe('light');
   await user.click(el('.sw-nav-user'));
-  await user.click(el('.sw-user-menu button[aria-pressed][data-value="system"]'));
+  await user.click(screen.getByRole('tab', { name: 'System' }));
+  expect(screen.getByRole('tab', { name: 'System', selected: true }).dataset.value).toBe('system');
   const query = media.get('(prefers-color-scheme: dark)')!;
   const remove = vi.spyOn(query, 'removeEventListener');
   expect(document.documentElement.dataset.theme).toBe('light');
@@ -130,7 +132,7 @@ it('ignores a previous viewer cache then tracks system updates and cleans up med
   act(() => { query.dispatchEvent(new Event('change')); });
   expect(el('.sw-shell-root').dataset.theme).toBe('dark');
   expect(localStorage.getItem('sw.shell.theme')).toBe('dark');
-  await user.click(el('.sw-user-menu button[aria-pressed][data-value="light"]'));
+  await user.click(screen.getByRole('tab', { name: 'Light' }));
   act(() => { query.dispatchEvent(new Event('change')); });
   expect(document.documentElement.dataset.theme).toBe('light');
   view.unmount();
@@ -182,6 +184,10 @@ it('renders full Chinese shell labels when runtime locale is zh-CN', async () =>
 
   await user.click(el('.sw-nav-user'));
   expect(el('.sw-user-menu').textContent).toContain('外观主题');
+  const themes = within(screen.getByRole('tablist', { name: '外观主题' }));
+  for (const name of ['跟随系统', '浅色', '深色']) {
+    expect(themes.getByRole('tab', { name, selected: name === '浅色' }).title).toBe(name);
+  }
   expect(el('.sw-user-menu').textContent).toContain('默认首页');
   expect(el('.sw-user-menu .sw-signout').textContent).toBe('退出登录');
   await user.keyboard('{Escape}');
