@@ -66,6 +66,7 @@ export interface Plm3dViewerModalProps {
   assetBaseUrl?: string;
   /** Optional direct model URL override (for local tests/QA) */
   modelUrl?: string;
+  readOnly?: boolean;
   /** Optional preloaded markups (for local tests/QA) */
   initialMarkups?: PlmFileMarkup[];
   /** Optional theme override; auto-detects from host document when omitted */
@@ -79,6 +80,7 @@ export function Plm3dViewerModal({
   onJumpToQualityIssue,
   assetBaseUrl,
   modelUrl,
+  readOnly,
   initialMarkups,
   themeOverride,
 }: Plm3dViewerModalProps) {
@@ -172,8 +174,8 @@ export function Plm3dViewerModal({
   }, [themeOverride]);
 
   useEffect(() => {
-    if (initialMarkups) {
-      setMarkups(initialMarkups);
+    if (readOnly || initialMarkups) {
+      setMarkups(initialMarkups ?? []);
       setMarkupsLoading(false);
       return;
     }
@@ -192,7 +194,7 @@ export function Plm3dViewerModal({
     return () => {
       cancelled = true;
     };
-  }, [file.fileId, initialMarkups]);
+  }, [file.fileId, initialMarkups, readOnly]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -479,7 +481,7 @@ export function Plm3dViewerModal({
               return next;
             });
           }}
-          onToggleMarkups={() => setShowMarkups((v) => !v)}
+          onToggleMarkups={readOnly ? undefined : () => setShowMarkups((v) => !v)}
           onClose={onClose}
         />
 
@@ -648,7 +650,7 @@ export function Plm3dViewerModal({
     </div>
   );
 
-  if (typeof document !== 'undefined' && document.body) {
+  if (!readOnly && typeof document !== 'undefined' && document.body) {
     return createPortal(modalContent, document.body);
   }
   return modalContent;

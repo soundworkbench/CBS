@@ -70,7 +70,14 @@ export function PartFilePreview({
   if (file.media === 'step') {
     return (
       <Suspense fallback={<PartSelectorDialog title="3D STEP" onClose={onClose}><p role="status">正在加载 3D 看图器…</p></PartSelectorDialog>}>
-        <StepViewer file={{ fileId: file.id, fileName: file.name, sapCode, version: file.version, lifecycle: '已发布' }} onClose={onClose} />
+        <StepViewer file={{ fileId: file.id, fileName: file.name, sapCode, version: file.version, lifecycle: '已发布' }}
+          assetBaseUrl={
+            typeof window !== 'undefined' &&
+            typeof (window as unknown as Record<string, unknown>).__SWB_PLM_3D_ASSET_BASE__ === 'string' &&
+            String((window as unknown as Record<string, unknown>).__SWB_PLM_3D_ASSET_BASE__).trim().length > 0
+              ? undefined
+              : '/workbench-assets/occt/'
+          } onClose={onClose} />
       </Suspense>
     );
   }

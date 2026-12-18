@@ -1,3 +1,4 @@
+import { checkPreviewRequest, servePreview } from './preview/response';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -312,6 +313,8 @@ export function createDrawingPkgActions(
         }
         const inline = parseOptionalBoolean(getQueryString(ctx, 'inline')) === true;
         const actor = await resolveDrawingPkgActor(ctx, db);
+        const preview = getQueryString(ctx, 'preview');
+        if (preview !== undefined) checkPreviewRequest(ctx, actor.roles ?? [], preview);
         const authz = await authorizePackageFileDownload(db, packageCode, fileId, actor);
 
         const storage = getStorage();
@@ -346,6 +349,14 @@ export function createDrawingPkgActions(
           .trim()
           .toLowerCase();
         const actualSha256 = createHash('sha256').update(buffer).digest('hex');
+        if (preview !== undefined && actualSha256 !== expectedSha256) {
+          throw new DrawingPkgError('VAULT_INTEGRITY_MISMATCH', 409, '图档完整性校验失败');
+        }
+        if (preview !== undefined) {
+          await servePreview(ctx, preview, baseName, buffer);
+          await next();
+          return;
+        }
         if (expectedSha256 && actualSha256 !== expectedSha256) {
           throw new DrawingPkgError(
             'VAULT_INTEGRITY_MISMATCH',
