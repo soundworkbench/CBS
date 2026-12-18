@@ -1,6 +1,5 @@
 import type { ActionContext, ActionHandler, Application } from '@nocobase/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { invalidateRoleCache } from '../src/server/access-control/auth-resolver';
 
 vi.mock('@nocobase/server', () => ({
   Plugin: class {
@@ -353,7 +352,6 @@ describe('2.2.72 production wiring', () => {
 
     // Unauthorized logged-in roles (`member`, `insights_viewer`) => 403 FORBIDDEN_BLUEPRINT_ROLE
     for (const deniedRole of ['member', 'insights_viewer']) {
-      invalidateRoleCache();
       host.roleLookup.mockResolvedValueOnce([{ roleName: deniedRole }]);
       const deniedCtx = await call({ currentUser: { id: '42', username: 'other_user' } });
       expect(deniedCtx.status).toBe(403);
@@ -386,7 +384,6 @@ describe('2.2.72 production wiring', () => {
 
     // Authorized admin & ordinary blueprint roles => 200 with 系统蓝图 HTML
     for (const allowedRole of ['admin', 'rd_builder', 'rd_member', 'rd_viewer']) {
-      invalidateRoleCache();
       host.roleLookup.mockResolvedValueOnce([{ roleName: allowedRole }]);
       const okCtx = await call({ currentUser: { id: '7', username: allowedRole } });
       expect(okCtx.status).toBe(200);

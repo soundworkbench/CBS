@@ -1,6 +1,5 @@
 import { PGlite } from '@electric-sql/pglite';
 import { describe, expect, it, vi } from 'vitest';
-import { invalidateRoleCache } from '../src/server/access-control/auth-resolver';
 
 vi.mock('@nocobase/database', () => ({
   defineCollection: (c: any) => c,
@@ -558,7 +557,6 @@ describe('Server Role- & Financial-Isolated Short-TTL Read Cache', () => {
 
     // 3. Role revocation in DB takes effect IMMEDIATELY without waiting for TTL!
     db.setRoles('u_admin', ['rd_member']);
-    invalidateRoleCache();
     const revokedPlr = makeCtx(db, 'u_admin', { spoofRoles: ['admin'] });
     await commActions.plrList(revokedPlr, async () => {});
     expect(revokedPlr.status).toBe(403);

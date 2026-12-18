@@ -22,5 +22,5 @@
 - **路由预加载清单全覆盖（`perf/route-manifest-parity`）**：`RD_SHELL_DOMAIN.menus` 中所有研发叶子路由必须在 `src/client/api/prefetch.ts` 的 `PREFETCH_ROUTE_MANIFEST` 登记 `preloadChunks` 与 `warmApis`，且默认首屏嵌套 `deferPanel`（如 `PlmView`、`EngPrototypesView`、`AdminPage`、`ProjectDetail`）须并行预加载，消除二次 Suspense 瀑布。
 - **禁止 GET 列表接口同步外部 HTTP（`perf/no-live-http-in-get`）**：`src/server/` 列表与只读 `GET` handler 严禁同步调用 `fetch(` 请求外部 URL；外部拉取仅允许在显式 `POST`/定时同步任务中执行（或附带 `/* perf-allow-live-http */` 审计注释白名单）。
 - **角色隔离 SWR 与零冷启动清空**：高频页面统一接入 `getCached` + `swrFetch`（key 严格绑定 `viewerKey + sortedRoles + roleRevision`，`auth:signOut`/token 变化/401/403 同步清空，写操作后精确失效）；`AccessControlContext` 初始即从 DB 校验后的 `viewer.roles` 水合基础能力，后台静默复验 `accessProfileMe` 角色未变时严禁清空 `swrEntries`。
-- **服务端角色查询记忆化（fail-closed）**：`queryCanonicalDbRoles(db, userId, ctx)` 启用同请求 `ctx.state` 记忆化与 10 秒内存 TTL 缓存（单调 `accessGeneration`），任何角色/白名单写操作或 `readCache.invalidateNamespaces(['access'])` 必须同步失效；DB 查询异常保持严格 fail-closed 绝不写入缓存。
+- **服务端角色查询单请求记忆化（fail-closed）**：`queryCanonicalDbRoles(db, userId, ctx)` 仅在单次 HTTP 请求作用域（`ctx.state`）内记忆化已核验的 DB 角色结果（同一请求内多次校验最多查库 1 次），严禁跨请求进程级 TTL 缓存；每次新请求均实时回查 DB 权威角色以保证外部/原生撤权 0 ms 生效，DB 查询异常或访客结果保持严格 fail-closed 绝不写入记忆化。
 - **零新增分块红线**：新增路由预加载与 SWR 辅助函数直接归并至既有 `src/client/api/prefetch.ts` / `src/client/api/routeCache.ts`，保持 `first <= 360,000 B`、`max <= 393,216 B`、公开 `.tgz` 总成员 `<= 160`。

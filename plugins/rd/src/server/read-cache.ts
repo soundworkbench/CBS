@@ -3,7 +3,7 @@ import { shanghaiDay } from './project-release';
 import type { Database } from '@nocobase/database';
 import type { ActionContext, ActionHandler } from '@nocobase/server';
 import { hasFinancialViewRole } from '../shared/access-control/types';
-import { invalidateRoleCache, queryCanonicalDbRoles } from './access-control/auth-resolver';
+import { queryCanonicalDbRoles } from './access-control/auth-resolver';
 import {
   extractRoleNames,
   getActorFromContext,
@@ -785,9 +785,6 @@ export class RdReadCache {
       if (inflight.namespaces.some((ns) => targetSet.has(ns))) {
         this.inFlight.delete(key);
       }
-    }
-    if (targetSet.has('access')) {
-      invalidateRoleCache();
     }
     this.onInvalidate?.(namespaces);
   }

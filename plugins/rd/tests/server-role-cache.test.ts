@@ -6,14 +6,12 @@ vi.mock('@nocobase/database', () => ({
   defineCollection: (opts: unknown) => opts,
 }));
 import {
-  getAccessGeneration,
-  invalidateRoleCache,
   queryCanonicalDbRoles,
+  requireAccessAdminActor,
   resolveTrustedAccessActor,
-  ROLE_CACHE_TTL_MS,
 } from '../src/server/access-control/auth-resolver';
+import { AccessControlError } from '../src/server/access-control/errors';
 import { resolveTrustedInsightActionsActor } from '../src/server/insight-actions/actions';
-import { RdReadCache } from '../src/server/read-cache';
 
 function createMockRoleDb(rolesByUser: Record<string, string[]>, opts?: { failAll?: boolean }) {
   const findAll = vi.fn(async ({ where }: { where: { userId?: string | number; user_id?: string | number } }) => {
@@ -40,72 +38,71 @@ function makeCtx(userId: string, db?: Database): ActionContext {
   } as unknown as ActionContext;
 }
 
-describe('Server Role Memoization (ctx.state + 10s TTL + Fail-Closed)', () => {
-  it('memoizes repeated queryCanonicalDbRoles calls within the same request to 1 DB query', async () => {
-    const { db, findAll } = createMockRoleDb({ '101': ['rd_pmo'] });
+describe('Server Role Memoization (Strict Same-Request ctx.state + Zero Cross-Request Window)', () => {
+  it('memoizes repeated role resolutions within the same request to 1 DB query', async () => {
+    const { db, findAll } = createMockRoleDb({ '101': ['rd_builder'] });
     const ctx = makeCtx('101', db);
 
     const r1 = await queryCanonicalDbRoles(db, '101', ctx);
     const r2 = await resolveTrustedAccessActor(ctx, db);
     const r3 = await resolveTrustedInsightActionsActor(ctx, db);
+    const r4 = await requireAccessAdminActor(ctx, db, '测试同请求复核');
 
-    expect(r1.roles).toEqual(['rd_pmo']);
-    expect(r2.dbRoles).toEqual(['rd_pmo']);
-    expect(r3.roles).toEqual(['rd_pmo']);
+    expect(r1.roles).toEqual(['rd_builder']);
+    expect(r2.dbRoles).toEqual(['rd_builder']);
+    expect(r3.roles).toEqual(['rd_builder']);
+    expect(r4.effectiveRoles).toEqual(['rd_builder']);
     expect(findAll).toHaveBeenCalledTimes(1);
   });
 
-  it('serves subsequent requests within 10s TTL from memory and re-queries after expiry', async () => {
-    let now = 1_000_000;
-    const nowFn = () => now;
-    const { db, findAll } = createMockRoleDb({ '202': ['rd_member'] });
-
-    const first = await queryCanonicalDbRoles(db, '202', makeCtx('202', db), { nowFn });
-    expect(first.roles).toEqual(['rd_member']);
-    expect(findAll).toHaveBeenCalledTimes(1);
-
-    // 5s later (within 10s TTL) -> cache hit
-    now += 5_000;
-    const second = await queryCanonicalDbRoles(db, '202', makeCtx('202', db), { nowFn });
-    expect(second.roles).toEqual(['rd_member']);
-    expect(findAll).toHaveBeenCalledTimes(1);
-
-    // Past 10s TTL -> re-queries DB
-    now += ROLE_CACHE_TTL_MS + 1;
-    const third = await queryCanonicalDbRoles(db, '202', makeCtx('202', db), { nowFn });
-    expect(third.roles).toEqual(['rd_member']);
-    expect(findAll).toHaveBeenCalledTimes(2);
-  });
-
-  it('immediately invalidates role cache on invalidateRoleCache() and readCache.invalidateNamespaces(["access"])', async () => {
-    const rolesByUser: Record<string, string[]> = { '303': ['rd_viewer'] };
+  it('immediately enforces DB role downgrade/revocation on the very next request with zero manual invalidation (403, 0 ms lag)', async () => {
+    const rolesByUser: Record<string, string[]> = { '202': ['admin'] };
     const { db, findAll } = createMockRoleDb(rolesByUser);
 
-    const before = await queryCanonicalDbRoles(db, '303', makeCtx('303', db));
-    expect(before.roles).toEqual(['rd_viewer']);
+    // Request 1: admin succeeds
+    const req1 = makeCtx('202', db);
+    const adminActor = await requireAccessAdminActor(req1, db, '查看敏感治理数据');
+    expect(adminActor.effectiveRoles).toEqual(['admin']);
     expect(findAll).toHaveBeenCalledTimes(1);
 
-    // Role changes in DB + invalidateRoleCache()
-    rolesByUser['303'] = ['rd_builder'];
-    const genBefore = getAccessGeneration();
-    invalidateRoleCache();
-    expect(getAccessGeneration()).toBe(genBefore + 1);
+    // Direct DB / NocoBase native UI downgrade without calling any invalidation helper
+    rolesByUser['202'] = ['rd_member'];
 
-    const afterDirect = await queryCanonicalDbRoles(db, '303', makeCtx('303', db));
-    expect(afterDirect.roles).toEqual(['rd_builder']);
+    // Request 2 (new ctx): immediately queries DB live -> downgraded roles & 403
+    const req2 = makeCtx('202', db);
+    const resolvedAfterDowngrade = await queryCanonicalDbRoles(db, '202', req2);
+    expect(resolvedAfterDowngrade.roles).toEqual(['rd_member']);
     expect(findAll).toHaveBeenCalledTimes(2);
 
-    // Role changes in DB + readCache.invalidateNamespaces(['access'])
-    rolesByUser['303'] = ['rd_member'];
-    const readCache = new RdReadCache();
-    readCache.invalidateNamespaces(['access']);
+    await expect(requireAccessAdminActor(req2, db, '查看敏感治理数据')).rejects.toThrow(
+      AccessControlError,
+    );
+    try {
+      await requireAccessAdminActor(req2, db, '查看敏感治理数据');
+      expect.unreachable('expected 403 AccessControlError');
+    } catch (err) {
+      expect(err).toBeInstanceOf(AccessControlError);
+      expect((err as AccessControlError).status).toBe(403);
+    }
+    // Same req2 reused ctx.state memoization from resolvedAfterDowngrade
+    expect(findAll).toHaveBeenCalledTimes(2);
 
-    const afterReadCache = await queryCanonicalDbRoles(db, '303', makeCtx('303', db));
-    expect(afterReadCache.roles).toEqual(['rd_member']);
-    expect(findAll).toHaveBeenCalledTimes(3);
+    // Direct DB full revocation (empty roles) -> Request 3 immediately returns [] and 403
+    rolesByUser['202'] = [];
+    const req3 = makeCtx('202', db);
+    try {
+      await requireAccessAdminActor(req3, db, '查看敏感治理数据');
+      expect.unreachable('expected 403 AccessControlError');
+    } catch (err) {
+      expect(err).toBeInstanceOf(AccessControlError);
+      expect((err as AccessControlError).status).toBe(403);
+    }
+    const resolvedEmpty = await queryCanonicalDbRoles(db, '202', req3);
+    expect(resolvedEmpty.roles).toEqual([]);
+    expect(resolvedEmpty.verifiedFromDb).toBe(true);
   });
 
-  it('remains strictly fail-closed and never caches unverified DB failures', async () => {
+  it('remains strictly fail-closed and never memoizes unverified DB failures', async () => {
     const state = { failAll: true };
     const findAll = vi.fn(async () => {
       if (state.failAll) throw new Error('ECONNRESET');
@@ -116,13 +113,15 @@ describe('Server Role Memoization (ctx.state + 10s TTL + Fail-Closed)', () => {
         name === 'rolesUsers' ? { model: { findAll } } : undefined,
     } as unknown as Database;
 
-    const failed = await queryCanonicalDbRoles(db, '404', makeCtx('404', db));
+    const ctx = makeCtx('404', db);
+    const failed = await queryCanonicalDbRoles(db, '404', ctx);
     expect(failed.verifiedFromDb).toBe(false);
+    expect(failed.dbQueryFailed).toBe(true);
     expect(failed.roles).toEqual([]);
 
-    // Once DB recovers, next call must NOT return cached failure
+    // Once DB recovers, even on the same ctx, it must NOT return a cached failure
     state.failAll = false;
-    const recovered = await queryCanonicalDbRoles(db, '404', makeCtx('404', db));
+    const recovered = await queryCanonicalDbRoles(db, '404', ctx);
     expect(recovered.verifiedFromDb).toBe(true);
     expect(recovered.roles).toEqual(['rd_pmo']);
   });

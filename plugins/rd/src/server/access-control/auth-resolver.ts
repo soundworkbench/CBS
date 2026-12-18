@@ -14,7 +14,6 @@ import {
 } from './errors';
 
 const GUEST_IDENTIFIERS = new Set(['anonymous', 'guest']);
-export const ROLE_CACHE_TTL_MS = 10_000;
 
 export interface CanonicalDbRolesResult {
   roles: string[];
@@ -23,24 +22,7 @@ export interface CanonicalDbRolesResult {
   dbQueryFailed?: boolean;
 }
 
-interface RoleCacheEntry {
-  result: CanonicalDbRolesResult;
-  expiresAt: number;
-  generation: number;
-}
-
 const CTX_ROLE_CACHE_KEY = Symbol('rd.canonicalDbRoles');
-const dbRoleCache = new WeakMap<object, Map<string, RoleCacheEntry>>();
-let accessGeneration = 0;
-
-export function getAccessGeneration(): number {
-  return accessGeneration;
-}
-
-export function invalidateRoleCache(userId?: string): void {
-  accessGeneration += 1;
-  void userId;
-}
 
 function cloneRoleResult(result: CanonicalDbRolesResult): CanonicalDbRolesResult {
   return {
@@ -53,11 +35,11 @@ function cloneRoleResult(result: CanonicalDbRolesResult): CanonicalDbRolesResult
 
 function getCtxRoleMap(
   ctx?: ActionContext,
-): Map<string, { result: CanonicalDbRolesResult; generation: number; db: Database }> | null {
+): Map<string, { result: CanonicalDbRolesResult; db: Database }> | null {
   if (!ctx?.state || typeof ctx.state !== 'object') return null;
   const bag = ctx.state as Record<PropertyKey, unknown>;
   let map = bag[CTX_ROLE_CACHE_KEY] as
-    | Map<string, { result: CanonicalDbRolesResult; generation: number; db: Database }>
+    | Map<string, { result: CanonicalDbRolesResult; db: Database }>
     | undefined;
   if (!map) {
     map = new Map();
@@ -84,37 +66,23 @@ function normalizeRoleStrings(raw: unknown): string[] {
 /**
  * Reads canonical user roles strictly from the database (`rolesUsers` first, `users` fallback).
  * NEVER trusts session `currentUser.roles`, `ctx.state.currentRole`, or client `X-Role`.
+ * Memoizes verified results strictly within the current HTTP request (`ctx.state`) only;
+ * never caches across requests so DB-side role revocations take effect immediately (0 ms lag).
  */
 export async function queryCanonicalDbRoles(
   lookupDb: Database,
   rawUserId: string,
   ctx?: ActionContext,
-  options?: { bypassCache?: boolean; nowFn?: () => number },
 ): Promise<CanonicalDbRolesResult> {
-  const bypass = options?.bypassCache === true;
-  const now = (options?.nowFn ?? Date.now)();
-  const ctxMap = !bypass ? getCtxRoleMap(ctx) : null;
+  const ctxMap = getCtxRoleMap(ctx);
 
-  if (!bypass && ctxMap) {
+  if (ctxMap) {
     const reqEntry = ctxMap.get(rawUserId);
-    if (reqEntry && reqEntry.generation === accessGeneration && reqEntry.db === lookupDb) {
+    if (reqEntry && reqEntry.db === lookupDb) {
       return cloneRoleResult(reqEntry.result);
     }
   }
 
-  let ttlMap: Map<string, RoleCacheEntry> | undefined;
-  if (!bypass && lookupDb && typeof lookupDb === 'object') {
-    ttlMap = dbRoleCache.get(lookupDb);
-    const cached = ttlMap?.get(rawUserId);
-    if (cached && cached.generation === accessGeneration && cached.expiresAt > now) {
-      if (ctxMap) {
-        ctxMap.set(rawUserId, { result: cached.result, generation: accessGeneration, db: lookupDb });
-      }
-      return cloneRoleResult(cached.result);
-    }
-  }
-
-  const startGeneration = accessGeneration;
   const rawFound = new Set<string>();
   let verifiedFromDb = false;
   let dbQueryFailed = false;
@@ -220,26 +188,13 @@ export async function queryCanonicalDbRoles(
     ...(dbQueryFailed ? { dbQueryFailed: true } : {}),
   };
 
-  // Fail-closed: NEVER cache unverified DB results, guest-only results, empty-role results, or results stale across an invalidation.
-  if (verifiedFromDb && !hasOnlyGuestRole && !dbQueryFailed && accessGeneration === startGeneration && lookupDb && typeof lookupDb === 'object') {
-    if (nonGuestRoles.length > 0) {
-      if (!ttlMap) {
-        ttlMap = new Map();
-        dbRoleCache.set(lookupDb, ttlMap);
-      }
-      ttlMap.set(rawUserId, {
-        result: cloneRoleResult(result),
-        expiresAt: now + ROLE_CACHE_TTL_MS,
-        generation: startGeneration,
-      });
-    }
-    if (ctxMap) {
-      ctxMap.set(rawUserId, {
-        result: cloneRoleResult(result),
-        generation: startGeneration,
-        db: lookupDb,
-      });
-    }
+  // Fail-closed: NEVER memoize unverified DB results, guest-only results, or failed queries.
+  // Memoization is strictly request-scoped (ctx.state) — never shared across HTTP requests.
+  if (ctxMap && verifiedFromDb && !hasOnlyGuestRole && !dbQueryFailed && lookupDb && typeof lookupDb === 'object') {
+    ctxMap.set(rawUserId, {
+      result: cloneRoleResult(result),
+      db: lookupDb,
+    });
   }
 
   return result;

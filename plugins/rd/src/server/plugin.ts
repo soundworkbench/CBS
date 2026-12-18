@@ -11,7 +11,7 @@ import { isRefreshRequested, RdReadCache } from './read-cache';
 import { SnapshotCache } from './snapshot-cache';
 import { catalogActions } from './part-selector/catalog';
 import { Plugin, type ActionHandler } from '@nocobase/server';
-import { invalidateRoleCache, resolveTrustedAccessActor } from './access-control/auth-resolver';
+import { resolveTrustedAccessActor } from './access-control/auth-resolver';
 import { ensureAccessControlTables } from './access-control/collections';
 import { ACCESS_CONTROL_ADMIN_ROLES, AccessControlError } from './access-control/errors';
 import { ensureInsightActionsTables } from './insight-actions/collections';
@@ -120,9 +120,6 @@ export class PluginRdWorkbenchServer extends Plugin {
     onInvalidate: (namespaces) => {
       if (namespaces.includes('projects') || namespaces.includes('ipd')) {
         this.snapshots.clear();
-      }
-      if (namespaces.includes('access')) {
-        invalidateRoleCache();
       }
     },
   });
