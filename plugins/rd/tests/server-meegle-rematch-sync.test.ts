@@ -2,6 +2,7 @@ import type { Database } from '@nocobase/database';
 import { describe, expect, it, vi } from 'vitest';
 import refreshRequests from '../src/server/collections/rd_refresh_requests';
 import {
+  CUSTOMER_FLOW_TEMPLATE_KEY, createNativeProject, updateWorkflowNode,
   PRODUCT_DEV_FLOW_PHASES, PRODUCT_DEV_FLOW_TEMPLATE_KEY, rematchLegacyProjectsToTemplate,
   rollbackProjectTemplateRematch, seedIpdTemplatesAndPreReview,
 } from '../src/server/ipd/index';
@@ -130,6 +131,7 @@ describe('Meegle workflow isolation', () => {
 
   it.each([
     { template_key: PRODUCT_DEV_FLOW_TEMPLATE_KEY },
+    { template_key: CUSTOMER_FLOW_TEMPLATE_KEY },
     { rematch_rollback_json: { legacySnapshotId: 'saved' } },
     { raw_json: { rematchRollback: { legacySnapshotId: 'saved' } } },
   ])('protects each independent rematch marker from patches and omitted-project cleanup (%#)', async marker => {
@@ -157,5 +159,90 @@ describe('Meegle workflow isolation', () => {
     expect(rows()).toHaveLength(95);
     await syncMeegleToDb(db, { mode: 'full', fetchedAt, projects: [project(otherId, '成员乙')], roadmap: [], workflows: {} });
     expect(rows().slice(0, 2)).toEqual(before);
+  });
+});
+
+describe('客户定制流程', () => {
+  const targetTemplateKey = CUSTOMER_FLOW_TEMPLATE_KEY;
+  const labels = ['售前', '开发阶段', '验证阶段', '商务', '发货', '验收', '已结项'];
+
+  it('creates eight nodes with a seven-node WBS chain and an independent commercial activity', async () => {
+    const { db } = setup();
+    const created = await createNativeProject(db, {
+      name: '合成流程样例', lineName: '数采传感', grade: 'B', templateKey: targetTemplateKey,
+    }, actor);
+    expect(created.project).toMatchObject({ stage: '售前', templateName: '客户定制流程' });
+    expect(created.activeNodeCount).toBe(8);
+    expect(created.nodes.filter(n => n.wbsLinked)).toHaveLength(7);
+    const snapshot = await buildSnapshotFromDb(db);
+    const { stages, nodes } = snapshot.workflows[created.project.workItemId];
+    expect(stages).toEqual(labels);
+    expect(nodes.map(n => [n.t, n.n])).toEqual([
+      ['1.1', '需求确认'], ['2.1', '方案设计'], ['2.2', '样机备货'], ['3.1', '样机验收'],
+      ['4.1', '商务沟通'], ['5.1', '批量备货'], ['6.1', '批量验收'], ['7.1', '结项'],
+    ]);
+    expect(nodes[4]).toMatchObject({ wbsLinked: false, pr: [], nx: [] });
+    const chain = nodes.filter(n => n.wbsLinked);
+    expect(chain).toHaveLength(7);
+    chain.forEach((n, i) => {
+      expect(n.rl).toBe(i ? '项目经理' : '产品经理');
+      expect(n.wbsLevel).toBe(2);
+      expect(n.pr).toEqual(i ? [chain[i - 1].k] : []);
+      expect(n.nx).toEqual(chain[i + 1] ? [chain[i + 1].k] : []);
+    });
+  });
+
+  it('preserves rows and identity through preview, rematch, both sync modes and rollback', async () => {
+    const { db, mock, full, rows, readProject, model } = setup();
+    await seedIpdTemplatesAndPreReview(db);
+    await full('成员甲', []);
+    const ids = rows().map(n => n.id);
+    const tables = ['rd_ipd_tasks', 'rd_ipd_requirements', 'rd_ipd_issues', 'rd_ipd_risks',
+      'rd_ipd_timesheets', 'rd_project_weekly_snapshots', 'rd_prereview_runs', 'rd_product_project_links'];
+    for (const table of tables) {
+      const fk = ['rd_prereview_runs', 'rd_product_project_links'].includes(table) ? 'project_work_item_id' : 'project_id';
+      if (!mock.getCollection(table)) mock.collection({ name: table, fields: [{ name: fk, type: 'string' }] });
+      await mock.getCollection(table).model.create({ [fk]: projectId });
+    }
+    const business = () => tables.map(table => mock._tables.get(table));
+    const preserved = structuredClone(business());
+    const input = { projectIds: [projectId], targetTemplateKey, requireTemplateName: '旧流程' };
+    const original = structuredClone(mock._tables);
+    const preview = await rematchLegacyProjectsToTemplate(db, { ...input, dry_run: true }, actor);
+    expect(preview.items[0]).toMatchObject({ legacyNodesArchived: 94, newNodesCreated: 8,
+      mapping: { targetStageLabel: '发货' }, doneNodesCount: 4, activeNodesCount: 1 });
+    expect(mock._tables).toEqual(original);
+    const destroy = vi.spyOn(model, 'destroy');
+    const { items: [applied] } = await rematchLegacyProjectsToTemplate(db, { ...input, dry_run: false }, actor);
+    expect(applied.businessDataIntact).toBe(true);
+    expect(business()).toEqual(preserved);
+    expect((await readProject()).project_members).toEqual(['成员甲']);
+    const saved = structuredClone(rows());
+    await full('成员乙', []);
+    await syncMeegleToDb(db, { mode: 'workflow_patch', fetchedAt, workItemId: projectId, workflow });
+    expect(rows()).toEqual(saved);
+    expect(rows().filter(n => n.archived).map(n => n.id)).toEqual(ids);
+    const snapshot = await buildSnapshotFromDb(db);
+    expect(snapshot.workflows[projectId].stages).toEqual(labels);
+    expect(snapshot.projects.find(p => p.id === projectId)?.stageSummaries?.map(s => s.total))
+      .toEqual([1, 2, 1, 1, 1, 1, 1]);
+    const nodes = snapshot.workflows[projectId].nodes;
+    expect(nodes).toHaveLength(8);
+    expect(nodes[4]).toMatchObject({ t: '4.1', s: 'not_started', wbsLinked: false });
+    expect(nodes[5]).toMatchObject({ t: '5.1', s: 'doing', pr: [nodes[3].k] });
+    const update = await updateWorkflowNode(db, {
+      projectId, nodeKey: nodes[4].k, status: 'in_progress', expectedLockVersion: 1,
+    }, { userId: 'test-manager', role: '项目经理' });
+    expect(update.node).toMatchObject({ source: 'native', status: 'in_progress' });
+    const rollback = { projectId, legacySnapshotId: applied.legacySnapshotId };
+    const before = structuredClone(mock._tables);
+    await rollbackProjectTemplateRematch(db, { ...rollback, dry_run: true }, actor);
+    expect(mock._tables).toEqual(before);
+    await rollbackProjectTemplateRematch(db, rollback, actor);
+    expect(rows().filter(n => !n.archived).map(n => n.id)).toEqual(ids);
+    expect(rows().filter(n => n.archived)).toHaveLength(8);
+    expect((await readProject()).project_members).toEqual(['成员乙']);
+    expect(business()).toEqual(preserved);
+    expect(destroy).not.toHaveBeenCalled();
   });
 });

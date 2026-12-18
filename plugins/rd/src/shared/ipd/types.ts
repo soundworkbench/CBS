@@ -27,6 +27,7 @@ export const IpdPhaseKeySchema = z.enum([
   'verify',
   'pilot',
   'release',
+  'presales', 'custom_develop', 'custom_verify', 'commercial', 'shipment', 'acceptance', 'closed',
 ]);
 export type IpdPhaseKey = z.infer<typeof IpdPhaseKeySchema>;
 
@@ -164,6 +165,7 @@ export interface IpdTemplateNode {
   isSummary?: boolean;
   planLevel?: string;
   wbsLevel?: number;
+  wbsLinked?: boolean;
   isCritical?: boolean;
   reviewType?: 'DCP' | 'TR' | 'PEER_REVIEW' | 'PRE_REVIEW' | null;
   durationDays?: number;
@@ -253,6 +255,7 @@ export interface IpdWorkflowNodeRecord {
   isSummary?: boolean;
   planLevel?: string | null;
   wbsLevel?: number;
+  wbsLinked?: boolean;
   reviewType?: string | null;
   archived?: boolean;
   legacySnapshotId?: string | null;
@@ -598,12 +601,15 @@ export const RematchProjectsInputSchema = z
   .object({
     projectIds: z.array(z.string().trim().min(1).max(120)).min(1).max(100),
     targetTemplateKey: z.string().trim().min(1).max(80).default('ipd_product_dev_flow_20260923'),
-    dryRun: z.boolean().default(true),
+    dryRun: z.boolean().optional(),
+    dry_run: z.boolean().optional(),
     reason: z.string().trim().max(500).optional(),
     requireTemplateName: z.string().trim().min(1).max(120).optional(),
     excludeTest: z.boolean().default(true),
   })
-  .strict();
+  .strict()
+  .refine(v => v.dryRun === undefined || v.dry_run === undefined, { message: '请仅指定一种预演参数' })
+  .transform(({ dry_run, ...v }) => ({ ...v, dryRun: v.dryRun ?? dry_run ?? true }));
 export type RematchProjectsInput = z.input<typeof RematchProjectsInputSchema>;
 
 export const RollbackProjectRematchInputSchema = z
@@ -611,11 +617,14 @@ export const RollbackProjectRematchInputSchema = z
     projectId: z.string().trim().min(1).max(120).optional(),
     projectIds: z.array(z.string().trim().min(1).max(120)).min(1).max(100).optional(),
     legacySnapshotId: z.string().trim().min(1).max(120).optional(),
-    dryRun: z.boolean().default(false),
+    dryRun: z.boolean().optional(),
+    dry_run: z.boolean().optional(),
     reason: z.string().trim().max(500).optional(),
   })
   .strict()
   .refine((v) => Boolean(v.projectId) !== Boolean(v.projectIds?.length), {
     message: '请提供单个 projectId 或批量 projectIds（二者选其一）',
-  });
+  })
+  .refine(v => v.dryRun === undefined || v.dry_run === undefined, { message: '请仅指定一种预演参数' })
+  .transform(({ dry_run, ...v }) => ({ ...v, dryRun: v.dryRun ?? dry_run ?? false }));
 export type RollbackProjectRematchInput = z.input<typeof RollbackProjectRematchInputSchema>;
