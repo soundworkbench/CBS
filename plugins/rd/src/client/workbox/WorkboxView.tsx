@@ -1,5 +1,6 @@
 import { WorkbenchPageHeader } from '@soundworkbench/workbench-kit/patterns';
 import { errorText } from '../api/feedback';
+import { getCached, invalidateSwr, swrFetch, useSwrScopeKey } from '../api/routeCache';
 import { Skeleton } from '../ui/WorkbenchDensity';
 import { WORKBOX_SOURCE_LABELS, isWorkboxSource, type WorkboxSource } from '../../shared/workbox/index.js';
 import { TabList } from '../ui/TabList';
@@ -9,6 +10,7 @@ import { Plus, RefreshCw } from 'lucide-react';
 import type {
   UpsertDelegationInput,
   WorkboxDelegationRecord,
+  WorkboxDelegationsListResponse,
   WorkboxNavigateTarget,
   WorkboxSummaryResponse,
   WorkboxTabKey,
@@ -52,20 +54,28 @@ export function WorkboxView({
   onNavigate,
 }: WorkboxViewProps) {
   useNocoBaseWorkboxAuth(apiClient);
+  const swrScopeKey = useSwrScopeKey(apiClient);
+  const useSwr = !apiConfig?.fetcher;
+  const initialSummary = useSwr ? getCached<WorkboxSummaryResponse>(swrScopeKey, 'workbox:summary') : undefined;
+  const initialDelegations = useSwr ? getCached<WorkboxDelegationsListResponse>(swrScopeKey, 'workbox:delegations') : undefined;
 
   const [activeTab, setActiveTab] = useState<WorkboxTabKey>(initialTab);
-  const [summary, setSummary] = useState<WorkboxSummaryResponse | null>(null);
-  const [delegationsOut, setDelegationsOut] = useState<WorkboxDelegationRecord[]>([]);
-  const [delegationsIn, setDelegationsIn] = useState<WorkboxDelegationRecord[]>([]);
-  const [summaryLoading, setSummaryLoading] = useState(true);
-  const [delegationsLoading, setDelegationsLoading] = useState(true);
-  const [delegationsReady, setDelegationsReady] = useState(false);
+  const [summary, setSummary] = useState<WorkboxSummaryResponse | null>(() => initialSummary ?? null);
+  const [delegationsOut, setDelegationsOut] = useState<WorkboxDelegationRecord[]>(() => initialDelegations?.items ?? []);
+  const [delegationsIn, setDelegationsIn] = useState<WorkboxDelegationRecord[]>(() => initialDelegations?.incoming ?? []);
+  const [summaryLoading, setSummaryLoading] = useState(!initialSummary);
+  const [delegationsLoading, setDelegationsLoading] = useState(!initialDelegations);
+  const [delegationsReady, setDelegationsReady] = useState(Boolean(initialDelegations));
   const [summaryError, setSummaryError] = useState(false);
   const [delegationsError, setDelegationsError] = useState(false);
   const [retryingSource, setRetryingSource] = useState<WorkboxSource | null>(null);
   const [unavailableSource, setUnavailableSource] = useState<WorkboxSource | null>(null);
   const summaryRequest = useRef(0);
   const delegationsRequest = useRef(0);
+  const hasSummaryRef = useRef(Boolean(initialSummary));
+  hasSummaryRef.current = Boolean(summary);
+  const hasDelegationsRef = useRef(Boolean(initialDelegations));
+  hasDelegationsRef.current = delegationsReady;
   const loading = summaryLoading || delegationsLoading;
   const [error, setError] = useState<string | null>(null);
 
@@ -75,12 +85,14 @@ export function WorkboxView({
   const [drawerError, setDrawerError] = useState<string | null>(null);
   const [revokingId, setRevokingId] = useState<number | null>(null);
 
-  const loadSummary = useCallback(async () => {
+  const loadSummary = useCallback(async (forceRefresh = false) => {
     const request = ++summaryRequest.current;
-    setSummaryLoading(true);
+    if (!hasSummaryRef.current || forceRefresh) setSummaryLoading(true);
     setSummaryError(false);
     try {
-      const response = await fetchWorkboxSummaryApi({}, apiConfig);
+      const response = useSwr
+        ? await swrFetch(swrScopeKey, 'workbox:summary', () => fetchWorkboxSummaryApi({}, apiConfig), { forceRefresh })
+        : await fetchWorkboxSummaryApi({}, apiConfig);
       if (request === summaryRequest.current) setSummary(response);
       return response;
     } catch {
@@ -89,14 +101,16 @@ export function WorkboxView({
     } finally {
       if (request === summaryRequest.current) setSummaryLoading(false);
     }
-  }, [apiConfig]);
+  }, [apiConfig, swrScopeKey, useSwr]);
 
-  const loadDelegations = useCallback(async () => {
+  const loadDelegations = useCallback(async (forceRefresh = false) => {
     const request = ++delegationsRequest.current;
-    setDelegationsLoading(true);
+    if (!hasDelegationsRef.current || forceRefresh) setDelegationsLoading(true);
     setDelegationsError(false);
     try {
-      const response = await fetchWorkboxDelegationsApi({}, apiConfig);
+      const response = useSwr
+        ? await swrFetch(swrScopeKey, 'workbox:delegations', () => fetchWorkboxDelegationsApi({}, apiConfig), { forceRefresh })
+        : await fetchWorkboxDelegationsApi({}, apiConfig);
       if (request !== delegationsRequest.current) return;
       setDelegationsOut(response.items);
       setDelegationsIn(response.incoming);
@@ -106,16 +120,16 @@ export function WorkboxView({
     } finally {
       if (request === delegationsRequest.current) setDelegationsLoading(false);
     }
-  }, [apiConfig]);
+  }, [apiConfig, swrScopeKey, useSwr]);
 
-  const loadWorkbox = useCallback(async () => {
+  const loadWorkbox = useCallback(async (forceRefresh = false) => {
     setError(null);
     setUnavailableSource(null);
-    await Promise.all([loadSummary(), loadDelegations()]);
+    await Promise.all([loadSummary(forceRefresh), loadDelegations(forceRefresh)]);
   }, [loadSummary, loadDelegations]);
 
   useEffect(() => {
-    void loadWorkbox();
+    void loadWorkbox(false);
     return () => { summaryRequest.current += 1; delegationsRequest.current += 1; };
   }, [loadWorkbox]);
 
@@ -128,8 +142,9 @@ export function WorkboxView({
         setUnavailableSource(source);
         return;
       }
-      if (source === 'rd_approval_delegations') await loadDelegations();
-      const updated = await loadSummary();
+      invalidateSwr('workbox:');
+      if (source === 'rd_approval_delegations') await loadDelegations(true);
+      const updated = await loadSummary(true);
       if (!updated || updated.degradedSources.includes(source)) setUnavailableSource(source);
     } catch {
       setUnavailableSource(source);
@@ -155,9 +170,10 @@ export function WorkboxView({
     setDrawerError(null);
     try {
       await upsertWorkboxDelegationApi(payload, apiConfig);
+      invalidateSwr('workbox:');
       setDrawerOpen(false);
       setEditingDelegation(null);
-      await loadWorkbox();
+      await loadWorkbox(true);
     } catch (err) {
       setDrawerError(errorText(err, '保存代理转签配置失败'));
     } finally {
@@ -173,7 +189,8 @@ export function WorkboxView({
         { id: record.id, expected_lock_version: record.lock_version },
         apiConfig,
       );
-      await loadWorkbox();
+      invalidateSwr('workbox:');
+      await loadWorkbox(true);
     } catch (err) {
       setError(errorText(err, '撤销代理转签失败'));
     } finally {
@@ -227,7 +244,7 @@ export function WorkboxView({
           <button
             type="button"
             data-testid="workbox-refresh-btn"
-            onClick={() => void loadWorkbox()}
+            onClick={() => void loadWorkbox(true)}
             disabled={loading}
             style={WB_SECONDARY_BTN_STYLE}
           >
@@ -314,10 +331,10 @@ export function WorkboxView({
         <section aria-label="暂未取得的数据" data-testid="workbox-degraded-notice"
           style={{ ...WB_CARD_STYLE, padding: '8px 12px', color: WB_TOKENS.textSecondary }}>
           {summaryError && <p>待办与交付件暂未取得 <button type="button" style={WB_SECONDARY_BTN_STYLE}
-            disabled={summaryLoading} onClick={() => void loadSummary()}>重试汇总</button></p>}
+            disabled={summaryLoading} onClick={() => void loadSummary(true)}>重试汇总</button></p>}
           {delegationsError && !degraded.includes('rd_approval_delegations') &&
             <p>代理转签暂未取得 <button type="button" style={WB_SECONDARY_BTN_STYLE}
-              disabled={delegationsLoading} onClick={() => void loadDelegations()}>重试代理转签</button></p>}
+              disabled={delegationsLoading} onClick={() => void loadDelegations(true)}>重试代理转签</button></p>}
           {degraded.map((source) => {
             const known = isWorkboxSource(source);
             const label = known ? WORKBOX_SOURCE_LABELS[source] : '其他来源';

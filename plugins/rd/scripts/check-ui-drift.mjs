@@ -162,6 +162,57 @@ export function checkRdTableGeometry(baseDir = rdRoot) {
     violations.push('src/client/styles/select.css: rd-table-geometry/quiet-pill-align — missing quiet StatusPill padding-inline: 0 rule');
   }
 
+  // ---- Poteto-Mode Static Performance Gates ----
+  // 1. perf/no-force-prefetch: forbid { force: true } in prefetch.ts and routeCache.ts prefetch helpers
+  for (const rel of ['src/client/api/prefetch.ts', 'src/client/api/routeCache.ts']) {
+    const abs = path.join(baseDir, rel);
+    const cleaned = stripComments(readFileSync(abs, 'utf8'));
+    if (/\{\s*force\s*:\s*true\s*\}/.test(cleaned)) {
+      violations.push(`${rel}: perf/no-force-prefetch — prefetch helpers must not pass { force: true }; rely on non-forcing SWR warm-up`);
+    }
+  }
+
+  // 2. perf/route-manifest-parity: every leaf path in RD_SHELL_DOMAIN.menus must be registered in prefetch.ts
+  const shellDomainClean = stripComments(readFileSync(path.join(baseDir, 'src/shared/shell-domain.ts'), 'utf8'));
+  const menusBlockMatch = shellDomainClean.match(/menus\s*:\s*\[([\s\S]*?)\]\s+as\s+readonly\s+RdShellMenuGroup\[\]/);
+  if (!menusBlockMatch) {
+    violations.push('src/shared/shell-domain.ts: perf/route-manifest-parity — unable to locate RD_SHELL_DOMAIN.menus');
+  } else {
+    const childrenBlocks = [...menusBlockMatch[1].matchAll(/children\s*:\s*\[([\s\S]*?)\]/g)];
+    const leafPaths = [];
+    for (const m of childrenBlocks) {
+      for (const pm of m[1].matchAll(/path\s*:\s*['"]([^'"]+)['"]/g)) {
+        leafPaths.push(pm[1]);
+      }
+    }
+    const prefetchClean = stripComments(readFileSync(path.join(baseDir, 'src/client/api/prefetch.ts'), 'utf8'));
+    const manifestMatch = prefetchClean.match(/PREFETCH_ROUTE_MANIFEST[\s\S]*?=\s*\{([\s\S]*?)\n\};/);
+    const manifestBody = manifestMatch ? manifestMatch[1] : '';
+    const missingPaths = leafPaths.filter((p) => !manifestBody.includes(`'${p}'`) && !manifestBody.includes(`"${p}"`));
+    if (leafPaths.length === 0 || missingPaths.length > 0) {
+      violations.push(`src/client/api/prefetch.ts: perf/route-manifest-parity — missing RD_SHELL_DOMAIN.menus leaf route(s) in PREFETCH_ROUTE_MANIFEST: ${missingPaths.join(', ') || '(none parsed)'}`);
+    }
+  }
+
+  // 3. perf/no-live-http-in-get: forbid live fetch() calls inside src/server/ GET handlers (unless allowlisted)
+  const serverFiles = walkFiles(path.join(baseDir, 'src/server'));
+  const LIVE_FETCH_RE = /(?:^|[^\w.$])fetch\s*\(/;
+  for (const absPath of serverFiles) {
+    const rel = path.relative(baseDir, absPath).split(path.sep).join('/');
+    if (!/\.ts$/.test(rel)) continue;
+    const raw = readFileSync(absPath, 'utf8');
+    const lines = raw.split(/\r?\n/);
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      if (!LIVE_FETCH_RE.test(line)) continue;
+      const trimmed = line.trim();
+      if (trimmed.startsWith('//') || trimmed.startsWith('*')) continue;
+      const contextWindow = `${lines[i - 1] ?? ''}\n${line}`;
+      if (/perf-allow-live-http/.test(contextWindow)) continue;
+      violations.push(`${rel}:${i + 1}: perf/no-live-http-in-get — live fetch() call in server module requires explicit POST/sync task or /* perf-allow-live-http */ allowlist comment`);
+    }
+  }
+
   return violations;
 }
 

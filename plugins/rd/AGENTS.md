@@ -15,3 +15,12 @@
 - **No raw internal sync codes or unlinked sentinels**: Never render raw `MEEGLE-UNLINKED`, `UNLINKED_PROJECT`, `MEEGLE-*`, `taskCode`/`issueCode`/`riskCode`/`reqCode`, or `飞书同步` badges in primary ledger tables. Use `formatProjectDisplayName()`, `isUnlinkedProjectId()`, `isInternalSyncCode()`, and `formatMimeLabel()` from `src/client/ui/formatFileSize.ts`, and place sync metadata inside detail/edit drawers (`data-drawer-sync-meta`). Enforced by `no-raw-meegle-unlinked`, `no-raw-mime-render`, and `no-internal-sync-code-in-ledger` in `scripts/check-ui-drift.mjs`.
 - **Admin config layout migration**: When splitting or adding columns in `src/shared/adminConfig.ts`, register legacy splits in `LEGACY_COLUMN_SPLITS` and run `reconcileLayout()` on DB read, rollback snapshot restore, and client personal layout read so existing saved layouts never 422.
 - **Action button clipping**: Flex/grid containers holding toolbars and primary action buttons (such as `InsightsView` and `insightActionsStyles.ts`) must set `minWidth: 0` on containers and `whiteSpace: 'nowrap'; flexShrink: 0` on action buttons.
+
+## 性能与路由预加载硬约束
+
+- **禁止强制刷新预加载（`perf/no-force-prefetch`）**：`src/client/api/prefetch.ts` 与 `src/client/api/routeCache.ts` 中的预加载/预热函数严禁传入 `{ force: true }`，必须走非强制 SWR 预热（命中新鲜缓存即 0 请求）。由 `scripts/check-ui-drift.mjs` 强制卡 CI。
+- **路由预加载清单全覆盖（`perf/route-manifest-parity`）**：`RD_SHELL_DOMAIN.menus` 中所有研发叶子路由必须在 `src/client/api/prefetch.ts` 的 `PREFETCH_ROUTE_MANIFEST` 登记 `preloadChunks` 与 `warmApis`，且默认首屏嵌套 `deferPanel`（如 `PlmView`、`EngPrototypesView`、`AdminPage`、`ProjectDetail`）须并行预加载，消除二次 Suspense 瀑布。
+- **禁止 GET 列表接口同步外部 HTTP（`perf/no-live-http-in-get`）**：`src/server/` 列表与只读 `GET` handler 严禁同步调用 `fetch(` 请求外部 URL；外部拉取仅允许在显式 `POST`/定时同步任务中执行（或附带 `/* perf-allow-live-http */` 审计注释白名单）。
+- **角色隔离 SWR 与零冷启动清空**：高频页面统一接入 `getCached` + `swrFetch`（key 严格绑定 `viewerKey + sortedRoles + roleRevision`，`auth:signOut`/token 变化/401/403 同步清空，写操作后精确失效）；`AccessControlContext` 初始即从 DB 校验后的 `viewer.roles` 水合基础能力，后台静默复验 `accessProfileMe` 角色未变时严禁清空 `swrEntries`。
+- **服务端角色查询记忆化（fail-closed）**：`queryCanonicalDbRoles(db, userId, ctx)` 启用同请求 `ctx.state` 记忆化与 10 秒内存 TTL 缓存（单调 `accessGeneration`），任何角色/白名单写操作或 `readCache.invalidateNamespaces(['access'])` 必须同步失效；DB 查询异常保持严格 fail-closed 绝不写入缓存。
+- **零新增分块红线**：新增路由预加载与 SWR 辅助函数直接归并至既有 `src/client/api/prefetch.ts` / `src/client/api/routeCache.ts`，保持 `first <= 360,000 B`、`max <= 393,216 B`、公开 `.tgz` 总成员 `<= 160`。

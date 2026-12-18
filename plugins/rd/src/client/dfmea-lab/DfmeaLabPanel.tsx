@@ -1,4 +1,5 @@
 import { errorText } from '../api/feedback';
+import { getCached, invalidateSwr, swrFetch, useSwrScopeKey } from '../api/routeCache';
 import { TabList } from '../ui/TabList';
 import React, { useCallback, useEffect, useState } from 'react';
 import type { APIClientLike } from '@nocobase/client';
@@ -6,6 +7,7 @@ import type {
   DfmeaCreateInput,
   DfmeaItemRecord,
   DfmeaListFilter,
+  DfmeaListResponse,
   DfmeaListSummary,
   DfmeaProjectOption,
   DfmeaUpdateInput,
@@ -13,6 +15,7 @@ import type {
   LabTestDomain,
   LabTestMetricCreateInput,
   LabTestMetricListFilter,
+  LabTestMetricListResponse,
   LabTestMetricRecord,
 } from '../../shared/dfmea-lab/index';
 import { useDfmeaLabApi, type DfmeaLabApiClient } from './dfmeaLabApi';
@@ -68,6 +71,8 @@ export const DfmeaLabPanel: React.FC<DfmeaLabPanelProps> = ({
 }) => {
   const hookApi = useDfmeaLabApi(nbApiClient);
   const api = apiClient ?? hookApi;
+  const swrScopeKey = useSwrScopeKey(nbApiClient);
+  const useSwr = !apiClient;
 
   const [segment, setSegment] = useState<DfmeaLabSegment>(defaultSegment);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -83,8 +88,10 @@ export const DfmeaLabPanel: React.FC<DfmeaLabPanelProps> = ({
     page: 1,
     pageSize: 50,
   });
-  const [dfmeaRows, setDfmeaRows] = useState<DfmeaItemRecord[]>([]);
-  const [dfmeaSummary, setDfmeaSummary] = useState<DfmeaListSummary>(EMPTY_DFMEA_SUMMARY);
+  const dfmeaKey = `dfmea-lab:dfmea:${JSON.stringify(dfmeaFilter)}`;
+  const initialDfmea = useSwr ? getCached<DfmeaListResponse>(swrScopeKey, dfmeaKey) : undefined;
+  const [dfmeaRows, setDfmeaRows] = useState<DfmeaItemRecord[]>(() => initialDfmea?.rows ?? []);
+  const [dfmeaSummary, setDfmeaSummary] = useState<DfmeaListSummary>(() => initialDfmea?.summary ?? EMPTY_DFMEA_SUMMARY);
   const [dfmeaLoading, setDfmeaLoading] = useState(false);
 
   const [labFilter, setLabFilter] = useState<LabTestMetricListFilter>({
@@ -94,19 +101,29 @@ export const DfmeaLabPanel: React.FC<DfmeaLabPanelProps> = ({
     page: 1,
     pageSize: 50,
   });
-  const [labRows, setLabRows] = useState<LabTestMetricRecord[]>([]);
+  const labKey = `dfmea-lab:lab:${JSON.stringify(labFilter)}`;
+  const initialLab = useSwr ? getCached<LabTestMetricListResponse>(swrScopeKey, labKey) : undefined;
+  const [labRows, setLabRows] = useState<LabTestMetricRecord[]>(() => initialLab?.rows ?? []);
   const [labDomainCounts, setLabDomainCounts] =
-    useState<Record<LabTestDomain, number>>(EMPTY_DOMAIN_COUNTS);
-  const [labTotal, setLabTotal] = useState(0);
-  const [labPassCount, setLabPassCount] = useState(0);
+    useState<Record<LabTestDomain, number>>(() => initialLab?.countsByDomain ?? EMPTY_DOMAIN_COUNTS);
+  const [labTotal, setLabTotal] = useState(() => initialLab?.total ?? 0);
+  const [labPassCount, setLabPassCount] = useState(() => initialLab?.countsByResult?.pass ?? 0);
   const [labLoading, setLabLoading] = useState(false);
   const [comparison, setComparison] = useState<LabMetricsCompareResponse | null>(null);
   const [comparing, setComparing] = useState(false);
 
-  const loadDfmea = useCallback(async () => {
-    setDfmeaLoading(true);
+  const loadDfmea = useCallback(async (forceRefresh = false) => {
+    const cached = useSwr && !forceRefresh ? getCached<DfmeaListResponse>(swrScopeKey, dfmeaKey) : undefined;
+    if (cached) {
+      setDfmeaRows(cached.rows);
+      setDfmeaSummary(cached.summary);
+    } else {
+      setDfmeaLoading(true);
+    }
     try {
-      const res = await api.listDfmea(dfmeaFilter);
+      const res = useSwr
+        ? await swrFetch(swrScopeKey, dfmeaKey, () => api.listDfmea(dfmeaFilter), { forceRefresh })
+        : await api.listDfmea(dfmeaFilter);
       setDfmeaRows(res.rows);
       setDfmeaSummary(res.summary);
       setErrorMsg(null);
@@ -115,12 +132,22 @@ export const DfmeaLabPanel: React.FC<DfmeaLabPanelProps> = ({
     } finally {
       setDfmeaLoading(false);
     }
-  }, [api, dfmeaFilter]);
+  }, [api, dfmeaFilter, dfmeaKey, swrScopeKey, useSwr]);
 
-  const loadLabMetrics = useCallback(async () => {
-    setLabLoading(true);
+  const loadLabMetrics = useCallback(async (forceRefresh = false) => {
+    const cached = useSwr && !forceRefresh ? getCached<LabTestMetricListResponse>(swrScopeKey, labKey) : undefined;
+    if (cached) {
+      setLabRows(cached.rows);
+      setLabDomainCounts(cached.countsByDomain);
+      setLabTotal(cached.total);
+      setLabPassCount(cached.countsByResult.pass ?? 0);
+    } else {
+      setLabLoading(true);
+    }
     try {
-      const res = await api.listLabMetrics(labFilter);
+      const res = useSwr
+        ? await swrFetch(swrScopeKey, labKey, () => api.listLabMetrics(labFilter), { forceRefresh })
+        : await api.listLabMetrics(labFilter);
       setLabRows(res.rows);
       setLabDomainCounts(res.countsByDomain);
       setLabTotal(res.total);
@@ -131,14 +158,14 @@ export const DfmeaLabPanel: React.FC<DfmeaLabPanelProps> = ({
     } finally {
       setLabLoading(false);
     }
-  }, [api, labFilter]);
+  }, [api, labFilter, labKey, swrScopeKey, useSwr]);
 
   useEffect(() => {
-    void loadDfmea();
+    void loadDfmea(false);
   }, [loadDfmea]);
 
   useEffect(() => {
-    void loadLabMetrics();
+    void loadLabMetrics(false);
   }, [loadLabMetrics]);
 
   useEffect(() => {
@@ -160,9 +187,10 @@ export const DfmeaLabPanel: React.FC<DfmeaLabPanelProps> = ({
   const handleCreateDfmea = async (input: DfmeaCreateInput) => {
     try {
       const created = await api.createDfmea(input);
+      invalidateSwr('dfmea-lab:');
       setNoticeMsg(`已新增 DFMEA 条目 ${created.dfmea_code}（初始 RPN ${created.rpn_initial}）`);
       setErrorMsg(null);
-      await loadDfmea();
+      await loadDfmea(true);
     } catch (err: any) {
       setErrorMsg(errorText(err, '新增 DFMEA 失败'));
       throw err;
@@ -172,13 +200,14 @@ export const DfmeaLabPanel: React.FC<DfmeaLabPanelProps> = ({
   const handleUpdateDfmea = async (input: DfmeaUpdateInput) => {
     try {
       const updated = await api.updateDfmea(input);
+      invalidateSwr('dfmea-lab:');
       setNoticeMsg(
         `已更新 ${updated.dfmea_code} 措施闭环${
           updated.rpn_residual !== null ? `（残余 RPN ${updated.rpn_residual}）` : ''
         }`,
       );
       setErrorMsg(null);
-      await loadDfmea();
+      await loadDfmea(true);
     } catch (err: any) {
       setErrorMsg(errorText(err, '更新 DFMEA 失败'));
       throw err;
@@ -192,11 +221,12 @@ export const DfmeaLabPanel: React.FC<DfmeaLabPanelProps> = ({
         expected_lock_version: item.lock_version,
         project_id: projectId,
       });
+      invalidateSwr('dfmea-lab:');
       setNoticeMsg(
         `已将 ${res.dfmea.dfmea_code} 预防措施转为研发任务 ${res.task.task_code}（${res.task.priority}）`,
       );
       setErrorMsg(null);
-      await loadDfmea();
+      await loadDfmea(true);
     } catch (err: any) {
       setErrorMsg(errorText(err, '转为研发任务失败'));
     }
@@ -205,9 +235,10 @@ export const DfmeaLabPanel: React.FC<DfmeaLabPanelProps> = ({
   const handleCreateLabMetric = async (input: LabTestMetricCreateInput) => {
     try {
       const created = await api.createLabMetric(input);
+      invalidateSwr('dfmea-lab:');
       setNoticeMsg(`已录入试验指标报告 ${created.report_code}（HW ${created.hw_rev}）`);
       setErrorMsg(null);
-      await loadLabMetrics();
+      await loadLabMetrics(true);
     } catch (err: any) {
       setErrorMsg(errorText(err, '录入型式试验指标失败'));
       throw err;

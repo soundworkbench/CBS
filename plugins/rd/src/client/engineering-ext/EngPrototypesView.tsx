@@ -17,6 +17,14 @@ const DfmeaLabPanel = deferPanel(() =>
 
 export type EngPrototypesTabKey = 'pilot' | 'dfmea' | 'lab' | 'rma' | 'docs';
 
+export async function preloadEngPrototypesTab(tab?: string): Promise<void> {
+  if (tab === 'dfmea' || tab === 'lab') {
+    await DfmeaLabPanel.preload();
+    return;
+  }
+  await DocRmaPilotPanel.preload();
+}
+
 export interface EngPrototypesViewProps {
   apiClient?: APIClientLike | null;
   initialTab?: EngPrototypesTabKey;
