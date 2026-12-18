@@ -492,7 +492,7 @@ export function PlmEcrBoard({
                       data-plm-ecr-open-detail={ecr.ecrNo}
                       onClick={() => onSelectEcr(ecr)}
                     >
-                      会签详情
+                      {canWrite && ecr.status === 'draft' && !ecr.isHistoricalImport ? '编辑草稿' : '会签详情'}
                     </button>
                     {onOpenNotifyPreview && (
                       <button
@@ -558,8 +558,10 @@ export function PlmEcrBoard({
 
 export interface PlmEcrDetailProps {
   ecr: PlmEcr;
+  parts?: PlmPart[];
   transitioning?: boolean;
   signingNode?: boolean;
+  updating?: boolean;
   onTransition: (
     ecr: PlmEcr,
     action: PlmEcrAction,
@@ -571,6 +573,8 @@ export interface PlmEcrDetailProps {
     decision: 'approved' | 'rejected',
     comment?: string,
   ) => Promise<void>;
+  onUpdateDraft?: (ecr: PlmEcr, input: PlmEcrCreateInput) => Promise<void>;
+  onCancel?: () => void;
   onOpenNotifyPreview?: (ecr: PlmEcr) => void;
   onSelectPartSap?: (sap: string) => void;
   onJumpToEcn?: (ecnId: string) => void;
@@ -584,10 +588,14 @@ const ECR_SWITCH_MODES = [
 
 export function PlmEcrDetailContent({
   ecr,
+  parts = [],
   transitioning = false,
   signingNode = false,
+  updating = false,
   onTransition,
   onSignoffNode,
+  onUpdateDraft,
+  onCancel,
   onOpenNotifyPreview,
   onSelectPartSap,
   onJumpToEcn,
@@ -649,6 +657,19 @@ export function PlmEcrDetailContent({
       }
     }
   };
+
+  if (ecr.status === 'draft' && !ecr.isHistoricalImport && onUpdateDraft) {
+    return (
+      <PlmNewEcrFormContent
+        key={ecr.ecrNo}
+        initialEcr={ecr}
+        parts={parts}
+        submitting={updating}
+        onSubmit={(input) => onUpdateDraft(ecr, input)}
+        onCancel={onCancel ?? (() => {})}
+      />
+    );
+  }
 
   return (
     <div
@@ -1042,6 +1063,7 @@ export function PlmEcrDetailContent({
 
 export interface PlmNewEcrFormProps {
   parts: PlmPart[];
+  initialEcr?: PlmEcr;
   submitting?: boolean;
   onSubmit: (input: PlmEcrCreateInput) => Promise<void>;
   onCancel: () => void;
@@ -1056,59 +1078,134 @@ interface DirectoryUserOption {
   name: string;
 }
 
-export function PlmNewEcrFormContent({
-  parts,
-  submitting = false,
-  onSubmit,
-  onCancel,
-}: PlmNewEcrFormProps) {
-  const today = new Date().toISOString().slice(0, 10);
-  const [applyDate, setApplyDate] = useState(today);
-  const [projectName, setProjectName] = useState('');
-  const [productModel, setProductModel] = useState('');
-  const [title, setTitle] = useState('');
-  const [reasonType, setReasonType] = useState<PlmEcrReasonType>('品质整改');
-  const [beforeChangeDesc, setBeforeChangeDesc] = useState('');
-  const [afterChangePlan, setAfterChangePlan] = useState('');
-  const [selectedMaterials, setSelectedMaterials] = useState<string[]>(() =>
-    parts[0]?.sap ? [parts[0].sap] : [],
-  );
-  const [sapQuery, setSapQuery] = useState('');
-  const [sapSuggestions, setSapSuggestions] = useState<PlmPart[]>([]);
-  const [whereUsedMap, setWhereUsedMap] = useState<Record<string, PlmWhereUsedResult>>({});
-  const [rohsCompliant, setRohsCompliant] = useState(false);
-  const [rdTestResult, setRdTestResult] = useState('');
-  const [qaTestResult, setQaTestResult] = useState('');
-  const [pilotRunQty, setPilotRunQty] = useState('0');
-  const [currentStock, setCurrentStock] = useState('0');
-  const [inTransitPo, setInTransitPo] = useState('0');
-  const [supplierWip, setSupplierWip] = useState('0');
-  const [disposition, setDisposition] = useState('现有库存自然消耗，新批次按变更后方案切换');
-  const [involvesCertification, setInvolvesCertification] = useState(false);
+const DEFAULT_NOTIFY_DEPTS = ['研发部', '质量部 (DQE/SQE)', '生产制造部'];
+const DEFAULT_DISPOSITION = '现有库存自然消耗，新批次按变更后方案切换';
 
-  // Countersignature nodes: DQE always locked!
-  const [reviewNodes, setReviewNodes] = useState<DraftReviewNode[]>([
-    {
+function buildInitialReviewNodes(ecr?: PlmEcr): DraftReviewNode[] {
+  const existing = ecr?.reviewNodes ?? [];
+  const mapped: DraftReviewNode[] = existing.map((n, idx) => ({
+    localId: n.nodeId || `node_${n.role}_${idx + 1}`,
+    nodeId: n.nodeId,
+    role: n.role,
+    roleLabel: n.roleLabel,
+    assigneeName: n.assigneeName ?? '',
+    assigneeUserId: n.assigneeUserId ?? null,
+    required: n.required,
+  }));
+  if (!mapped.some((n) => n.role === 'dqe')) {
+    mapped.unshift({
       localId: 'dqe_locked',
       role: 'dqe',
       roleLabel: '质量人员 (DQE)',
       assigneeName: '',
       assigneeUserId: null,
       required: true,
-    },
-  ]);
+    });
+  }
+  return mapped;
+}
+
+function buildInitialKnownUsers(ecr?: PlmEcr): Record<string, DirectoryUserOption> {
+  const map: Record<string, DirectoryUserOption> = {};
+  for (const n of ecr?.reviewNodes ?? []) {
+    const uid = n.assigneeUserId?.trim();
+    const name = n.assigneeName?.trim();
+    if (uid && name) map[uid] = { userId: uid, name };
+  }
+  return map;
+}
+
+export function PlmNewEcrFormContent({
+  parts,
+  initialEcr,
+  submitting = false,
+  onSubmit,
+  onCancel,
+}: PlmNewEcrFormProps) {
+  const today = new Date().toISOString().slice(0, 10);
+  const [applyDate, setApplyDate] = useState(
+    () => initialEcr?.applyDate || initialEcr?.createdAt?.slice(0, 10) || today,
+  );
+  const [projectName, setProjectName] = useState(() => initialEcr?.projectName ?? '');
+  const [productModel, setProductModel] = useState(() => initialEcr?.productModel ?? '');
+  const [title, setTitle] = useState(() => initialEcr?.title ?? '');
+  const [reasonType, setReasonType] = useState<PlmEcrReasonType>(
+    () => initialEcr?.reasonType ?? '品质整改',
+  );
+  const [beforeChangeDesc, setBeforeChangeDesc] = useState(
+    () => initialEcr?.beforeChangeDesc ?? '',
+  );
+  const [afterChangePlan, setAfterChangePlan] = useState(() => initialEcr?.afterChangePlan ?? '');
+  const [selectedMaterials, setSelectedMaterials] = useState<string[]>(() =>
+    initialEcr ? [...(initialEcr.targetMaterials ?? [])] : parts[0]?.sap ? [parts[0].sap] : [],
+  );
+  const [sapQuery, setSapQuery] = useState('');
+  const [sapSuggestions, setSapSuggestions] = useState<PlmPart[]>([]);
+  const [whereUsedMap, setWhereUsedMap] = useState<Record<string, PlmWhereUsedResult>>({});
+  const [rohsCompliant, setRohsCompliant] = useState(() => Boolean(initialEcr?.rohsCompliant));
+  const [rdTestResult, setRdTestResult] = useState(() => initialEcr?.rdTestResult ?? '');
+  const [qaTestResult, setQaTestResult] = useState(() => initialEcr?.qaTestResult ?? '');
+  const [pilotRunQty, setPilotRunQty] = useState(() => String(initialEcr?.pilotRunQty ?? 0));
+  const [currentStock, setCurrentStock] = useState(() =>
+    String(initialEcr?.inventoryPlan?.currentStock ?? 0),
+  );
+  const [inTransitPo, setInTransitPo] = useState(() =>
+    String(initialEcr?.inventoryPlan?.inTransitPo ?? 0),
+  );
+  const [supplierWip, setSupplierWip] = useState(() =>
+    String(initialEcr?.inventoryPlan?.supplierWip ?? 0),
+  );
+  const [disposition, setDisposition] = useState(() =>
+    initialEcr ? (initialEcr.inventoryPlan?.disposition ?? '') : DEFAULT_DISPOSITION,
+  );
+  const [involvesCertification, setInvolvesCertification] = useState(() =>
+    Boolean(initialEcr?.involvesCertification),
+  );
+
+  // Countersignature nodes: DQE always locked!
+  const [reviewNodes, setReviewNodes] = useState<DraftReviewNode[]>(() =>
+    buildInitialReviewNodes(initialEcr),
+  );
   const [empQuery, setEmpQuery] = useState('');
   const [empOptions, setEmpOptions] = useState<DirectoryUserOption[]>([]);
-  const [knownUsers, setKnownUsers] = useState<Record<string, DirectoryUserOption>>({});
+  const [knownUsers, setKnownUsers] = useState<Record<string, DirectoryUserOption>>(() =>
+    buildInitialKnownUsers(initialEcr),
+  );
   const [newNodeRole, setNewNodeRole] = useState<PlmEcrReviewRole>('rd_lead');
   const [newNodeUserId, setNewNodeUserId] = useState('');
 
-  const [notifyDepartments, setNotifyDepartments] = useState<string[]>([
-    '研发部',
-    '质量部 (DQE/SQE)',
-    '生产制造部',
-  ]);
+  const [notifyDepartments, setNotifyDepartments] = useState<string[]>(() =>
+    initialEcr ? [...(initialEcr.notifyDepartments ?? [])] : [...DEFAULT_NOTIFY_DEPTS],
+  );
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!initialEcr) return;
+    setApplyDate(initialEcr.applyDate || initialEcr.createdAt?.slice(0, 10) || today);
+    setProjectName(initialEcr.projectName ?? '');
+    setProductModel(initialEcr.productModel ?? '');
+    setTitle(initialEcr.title ?? '');
+    setReasonType(initialEcr.reasonType ?? '品质整改');
+    setBeforeChangeDesc(initialEcr.beforeChangeDesc ?? '');
+    setAfterChangePlan(initialEcr.afterChangePlan ?? '');
+    setSelectedMaterials([...(initialEcr.targetMaterials ?? [])]);
+    setRohsCompliant(Boolean(initialEcr.rohsCompliant));
+    setRdTestResult(initialEcr.rdTestResult ?? '');
+    setQaTestResult(initialEcr.qaTestResult ?? '');
+    setPilotRunQty(String(initialEcr.pilotRunQty ?? 0));
+    setCurrentStock(String(initialEcr.inventoryPlan?.currentStock ?? 0));
+    setInTransitPo(String(initialEcr.inventoryPlan?.inTransitPo ?? 0));
+    setSupplierWip(String(initialEcr.inventoryPlan?.supplierWip ?? 0));
+    setDisposition(initialEcr.inventoryPlan?.disposition ?? '');
+    setInvolvesCertification(Boolean(initialEcr.involvesCertification));
+    setReviewNodes(buildInitialReviewNodes(initialEcr));
+    setNotifyDepartments([...(initialEcr.notifyDepartments ?? [])]);
+    setErrorMsg(null);
+    const seeded = buildInitialKnownUsers(initialEcr);
+    if (Object.keys(seeded).length > 0) {
+      setKnownUsers((prev) => ({ ...seeded, ...prev }));
+    }
+  }, [initialEcr?.ecrNo, initialEcr?.updatedAt]);
 
   // Auto-lock Product Manager & Project Manager when involvesCertification is toggled ON
   useEffect(() => {
@@ -1324,14 +1421,14 @@ export function PlmNewEcrFormContent({
         title: title.trim(),
         reasonType,
         applyDate: applyDate.trim() || today,
-        projectName: projectName.trim() || undefined,
-        productModel: productModel.trim() || undefined,
-        beforeChangeDesc: beforeChangeDesc.trim() || undefined,
-        afterChangePlan: afterChangePlan.trim() || undefined,
+        projectName: projectName.trim(),
+        productModel: productModel.trim(),
+        beforeChangeDesc: beforeChangeDesc.trim(),
+        afterChangePlan: afterChangePlan.trim(),
         targetMaterials: selectedMaterials,
         rohsCompliant,
-        rdTestResult: rdTestResult.trim() || undefined,
-        qaTestResult: qaTestResult.trim() || undefined,
+        rdTestResult: rdTestResult.trim(),
+        qaTestResult: qaTestResult.trim(),
         pilotRunQty: Number(pilotRunQty) || 0,
         inventoryPlan: {
           currentStock: Number(currentStock) || 0,
@@ -1358,6 +1455,7 @@ export function PlmNewEcrFormContent({
     <form
       onSubmit={handleFormSubmit}
       data-plm-new-ecr-form="true"
+      data-plm-ecr-draft-editor={initialEcr?.ecrNo}
       className="w-full max-w-[640px] overflow-x-hidden"
       style={{
         padding: 24,
@@ -1368,6 +1466,27 @@ export function PlmNewEcrFormContent({
         overflowX: 'hidden',
       }}
     >
+      {initialEcr && (
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 8,
+            flexWrap: 'wrap',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <span className="cs-badge">草稿</span>
+            <strong className="plm-code" style={{ fontSize: 13 }}>
+              {initialEcr.originalEcrNo ?? initialEcr.ecrNo}
+            </strong>
+          </div>
+          <span style={{ fontSize: 12, color: 'var(--sw-muted-text)' }}>
+            可继续编辑全部字段，点击「保存草稿」更新或「提交并发起会签」进入会签流程
+          </span>
+        </div>
+      )}
       {errorMsg && <div className="cs-alert cs-alert--danger">{errorMsg}</div>}
 
       {/* Segment 1: Basic Info */}
@@ -1762,7 +1881,7 @@ export function PlmNewEcrFormContent({
           data-plm-save-ecr-draft="true"
           onClick={() => void submitForm(false)}
         >
-          保存草稿
+          {submitting ? '保存中…' : '保存草稿'}
         </button>
         <button
           type="submit"
@@ -1770,7 +1889,7 @@ export function PlmNewEcrFormContent({
           disabled={submitting}
           data-plm-submit-ecr="true"
         >
-          {submitting ? '提交中…' : '提交发起会签'}
+          {submitting ? '提交中…' : initialEcr ? '提交并发起会签' : '提交发起会签'}
         </button>
       </div>
     </form>

@@ -155,7 +155,7 @@ const LOGGED_IN_ACTIONS = [
   // P2 + P3 PLM Governance, Electronic Vault, Quality, Compliance & CAD Bridge actions
   'plmPartSimilar', 'plmPartRequests', 'plmPartRequestCreate', 'plmPartRequestReview',
   'plmBaselines', 'plmBaselineFreeze', 'plmBaselineDiff',
-  'plmEcrs', 'plmEcrCreate', 'plmEcrTransition', 'plmEcrNodeSignoff', 'plmEcrNotifyPreview',
+  'plmEcrs', 'plmEcrCreate', 'plmEcrUpdate', 'plmEcrTransition', 'plmEcrNodeSignoff', 'plmEcrNotifyPreview',
   'plmEcrNotifyDispatch', 'plmEcrHistoricalImport', 'plmEcnSignoff', 'plmEcnVerifyClose',
   'plmVaultFiles', 'plmVaultHistory', 'plmVaultUpload', 'plmVaultUploadInit',
   'plmVaultUploadChunk', 'plmVaultUploadComplete', 'plmVaultDownload', 'plmVaultRelease',

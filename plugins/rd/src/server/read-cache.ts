@@ -367,6 +367,7 @@ export const WRITE_INVALIDATION_NAMESPACES: Readonly<Record<string, readonly RdC
   plmEcnSignoff: ['plm', 'inbox', 'overview'],
   plmEcnVerifyClose: ['plm', 'inbox', 'overview'],
   plmEcrCreate: ['plm', 'inbox', 'overview'],
+  plmEcrUpdate: ['plm', 'inbox', 'overview'],
   plmEcrTransition: ['plm', 'inbox', 'overview'],
   plmEcrNodeSignoff: ['plm', 'inbox', 'overview'],
   plmEcrNotifyDispatch: ['plm', 'inbox', 'overview'],

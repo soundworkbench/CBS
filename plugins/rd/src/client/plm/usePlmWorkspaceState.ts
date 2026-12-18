@@ -26,6 +26,7 @@ import type {
 import {
   createPlmEcn,
   createPlmEcr,
+  updatePlmEcr,
   dispatchPlmEcrNotify,
   fetchPlmBom,
   fetchPlmEcns,
@@ -192,6 +193,7 @@ export function usePlmWorkspaceState({
   const [signingEcrNode, setSigningEcrNode] = useState<boolean>(false);
   const [dispatchingEcrNotify, setDispatchingEcrNotify] = useState<boolean>(false);
   const [creatingEcr, setCreatingEcr] = useState<boolean>(false);
+  const [updatingEcr, setUpdatingEcr] = useState<boolean>(false);
   const [runningSapSync, setRunningSapSync] = useState<boolean>(false);
   const [activeDrawer, setActiveDrawer] = useState<ActiveDrawerKind>(null);
   const [previousDrawerOpen, setPreviousDrawerOpen] = useState(drawerOpen);
@@ -537,12 +539,35 @@ export function usePlmWorkspaceState({
         setTab('ecn');
         setChangeSubTab('ecr');
         setActiveDrawer({ kind: 'ecr', ecrNo: res.ecr.ecrNo });
-        onToast?.(`已发起变更申请 ${res.ecr.ecrNo}`);
+        onToast?.(
+          res.ecr.status === 'draft'
+            ? `已保存草稿 ${res.ecr.ecrNo}`
+            : `已发起变更申请 ${res.ecr.ecrNo}`,
+        );
       } finally {
         setCreatingEcr(false);
       }
     },
     [onToast, setTab],
+  );
+
+  const handleUpdateEcr = useCallback(
+    async (ecrNo: string, input: PlmEcrCreateInput) => {
+      setUpdatingEcr(true);
+      try {
+        const res = await updatePlmEcr({ ecrNo, ...input });
+        setEcrs((prev) => prev.map((x) => (x.ecrNo === res.ecr.ecrNo ? res.ecr : x)));
+        setActiveDrawer({ kind: 'ecr', ecrNo: res.ecr.ecrNo });
+        onToast?.(
+          res.ecr.status === 'draft'
+            ? `已保存草稿 ${res.ecr.ecrNo}`
+            : `已提交并发起会签 ${res.ecr.ecrNo}`,
+        );
+      } finally {
+        setUpdatingEcr(false);
+      }
+    },
+    [onToast],
   );
 
   const handleTransitionEcr = useCallback(
@@ -835,6 +860,7 @@ export function usePlmWorkspaceState({
     signingEcrNode,
     dispatchingEcrNotify,
     creatingEcr,
+    updatingEcr,
     runningSapSync,
     activeDrawer,
     setActiveDrawer,
@@ -850,6 +876,7 @@ export function usePlmWorkspaceState({
     handleVerifyCloseEcn,
     handleCreateEcn,
     handleCreateEcr,
+    handleUpdateEcr,
     handleTransitionEcr,
     handleSignoffEcrNode,
     handleDispatchEcrNotify,

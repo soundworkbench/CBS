@@ -8,6 +8,7 @@ import {
 } from './auth-helpers';
 import {
   createEcr,
+  updateEcr,
   createPartRequest,
   diffBomBaselines,
   dispatchEcrNotification,
@@ -494,6 +495,23 @@ export function createPlmCoreActions(db: Database): Record<string, ResourcerActi
             const body = getRequestBody(ctx);
             const ecr = await createEcr(db, body, auth.actor);
             sendJson(ctx, { ok: true, ecr }, 201);
+          } catch (err) {
+            handleActionError(ctx, err);
+          }
+          await next();
+        },
+
+        plmEcrUpdate: async (ctx, next) => {
+          try {
+            const auth = await requireWorkbenchWriteAccess(ctx, db, '编辑工程变更申请草稿 ECR');
+            if (!auth.ok) {
+              await next();
+              return;
+            }
+            const body = getRequestBody(ctx);
+            const isAdmin = auth.roles.some((r) => r === 'root' || r === 'admin' || r === 'rd_admin');
+            const ecr = await updateEcr(db, body, auth.actor, { isAdmin });
+            sendJson(ctx, { ok: true, ecr });
           } catch (err) {
             handleActionError(ctx, err);
           }

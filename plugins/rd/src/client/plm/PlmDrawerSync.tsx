@@ -58,6 +58,8 @@ export interface BuildPlmDrawerArgs {
   signingEcrNode?: boolean;
   dispatchingEcrNotify?: boolean;
   creatingEcr: boolean;
+  updatingEcr?: boolean;
+  canWrite?: boolean;
   setTab: (tab: PlmTabKey) => void;
   setChangeSubTab: (sub: PlmChangeSubTab) => void;
   setActiveDrawer: (next: ActiveDrawerKind) => void;
@@ -86,6 +88,7 @@ export interface BuildPlmDrawerArgs {
   handleVerifyCloseEcn: (ecn: PlmEcn, batchOrWo: string, note?: string) => Promise<void>;
   handleCreateEcn: (input: PlmCreateEcnInput) => Promise<void>;
   handleCreateEcr: (input: PlmEcrCreateInput) => Promise<void>;
+  handleUpdateEcr?: (ecrNo: string, input: PlmEcrCreateInput) => Promise<void>;
   handleTransitionEcr: (
     ecr: PlmEcr,
     action: PlmEcrAction,
@@ -127,6 +130,8 @@ export function buildPlmDrawerPayload(args: BuildPlmDrawerArgs): PlmDrawerPayloa
     signingEcrNode,
     dispatchingEcrNotify,
     creatingEcr,
+    updatingEcr = false,
+    canWrite = true,
     setTab,
     setChangeSubTab,
     setActiveDrawer,
@@ -145,6 +150,7 @@ export function buildPlmDrawerPayload(args: BuildPlmDrawerArgs): PlmDrawerPayloa
     handleVerifyCloseEcn,
     handleCreateEcn,
     handleCreateEcr,
+    handleUpdateEcr,
     handleTransitionEcr,
     handleSignoffEcrNode,
     handleDispatchEcrNotify,
@@ -340,12 +346,26 @@ export function buildPlmDrawerPayload(args: BuildPlmDrawerArgs): PlmDrawerPayloa
   if (activeDrawer.kind === 'ecr') {
     const ecr = ecrs.find((e) => e.ecrNo === activeDrawer.ecrNo);
     if (!ecr) return null;
+    const isEditableDraft =
+      canWrite && ecr.status === 'draft' && !ecr.isHistoricalImport && Boolean(handleUpdateEcr);
     return {
-      swapKey: `plm-ecr:${ecr.ecrNo}`,
-      title: `会签详情 · ${ecr.ecrNo}`,
+      swapKey: `plm-ecr:${ecr.ecrNo}:${isEditableDraft ? 'draft' : 'detail'}`,
+      title: isEditableDraft ? `编辑变更草稿 · ${ecr.ecrNo}` : `会签详情 · ${ecr.ecrNo}`,
       subtitle: ecr.title,
       width: 640,
-      body: (
+      body: isEditableDraft ? (
+        <PlmNewEcrFormContent
+          key={ecr.ecrNo}
+          initialEcr={ecr}
+          parts={parts}
+          submitting={updatingEcr}
+          onSubmit={(input) => handleUpdateEcr!(ecr.ecrNo, input)}
+          onCancel={() => {
+            setActiveDrawer(null);
+            onOpenDrawer(null);
+          }}
+        />
+      ) : (
         <PlmEcrDetailContent
           ecr={ecr}
           transitioning={transitioningEcr}

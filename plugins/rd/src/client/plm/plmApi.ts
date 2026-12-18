@@ -26,6 +26,7 @@ export {
   // P2-E
   fetchPlmEcrs,
   createPlmEcr,
+  updatePlmEcr,
   transitionPlmEcr,
   signoffPlmEcrNode,
   fetchPlmEcrNotifyPreview,

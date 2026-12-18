@@ -82,30 +82,37 @@ const TargetMaterialsSchema = z.union([
   z.string().trim().min(1).max(2000),
 ]);
 
-export const EcrCreateSchema = z
+const EcrBodyFields = {
+  title: z.string().trim().min(2).max(200),
+  reasonType: EcrReasonTypeSchema.optional(),
+  targetMaterials: TargetMaterialsSchema,
+  moldCostEst: z.number().finite().min(0).max(1e9).optional(),
+  obsoleteStockEst: z.number().finite().min(0).max(1e9).optional(),
+  cycleDaysEst: z.number().int().min(0).max(1000).optional(),
+  evalNote: z.string().trim().max(1000).optional(),
+  submitImmediately: z.boolean().optional(),
+  applyDate: z.string().trim().max(40).optional(),
+  projectName: z.string().trim().max(160).optional(),
+  productModel: z.string().trim().max(160).optional(),
+  beforeChangeDesc: z.string().trim().max(4000).optional(),
+  afterChangePlan: z.string().trim().max(4000).optional(),
+  rohsCompliant: z.boolean().optional(),
+  rdTestResult: z.string().trim().max(4000).optional(),
+  qaTestResult: z.string().trim().max(4000).optional(),
+  pilotRunQty: z.number().int().min(0).max(1e7).optional(),
+  inventoryPlan: EcrInventoryPlanSchema.optional(),
+  involvesCertification: z.boolean().optional(),
+  notifyDepartments: z.array(z.string().trim().min(1).max(80)).max(30).optional(),
+  reviewNodes: z.array(EcrReviewNodeInputSchema).max(30).optional(),
+  formMode: z.enum(['jl_qa_005', 'legacy']).optional(),
+};
+
+export const EcrCreateSchema = z.object(EcrBodyFields).strict();
+
+export const EcrUpdateSchema = z
   .object({
-    title: z.string().trim().min(2).max(200),
-    reasonType: EcrReasonTypeSchema.optional(),
-    targetMaterials: TargetMaterialsSchema,
-    moldCostEst: z.number().finite().min(0).max(1e9).optional(),
-    obsoleteStockEst: z.number().finite().min(0).max(1e9).optional(),
-    cycleDaysEst: z.number().int().min(0).max(1000).optional(),
-    evalNote: z.string().trim().max(1000).optional(),
-    submitImmediately: z.boolean().optional(),
-    applyDate: z.string().trim().max(40).optional(),
-    projectName: z.string().trim().max(160).optional(),
-    productModel: z.string().trim().max(160).optional(),
-    beforeChangeDesc: z.string().trim().max(4000).optional(),
-    afterChangePlan: z.string().trim().max(4000).optional(),
-    rohsCompliant: z.boolean().optional(),
-    rdTestResult: z.string().trim().max(4000).optional(),
-    qaTestResult: z.string().trim().max(4000).optional(),
-    pilotRunQty: z.number().int().min(0).max(1e7).optional(),
-    inventoryPlan: EcrInventoryPlanSchema.optional(),
-    involvesCertification: z.boolean().optional(),
-    notifyDepartments: z.array(z.string().trim().min(1).max(80)).max(30).optional(),
-    reviewNodes: z.array(EcrReviewNodeInputSchema).max(30).optional(),
-    formMode: z.enum(['jl_qa_005', 'legacy']).optional(),
+    ecrNo: z.string().trim().min(1).max(64),
+    ...EcrBodyFields,
   })
   .strict();
 

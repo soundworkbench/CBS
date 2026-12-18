@@ -33,6 +33,7 @@ import type {
   PlmEcnVerifyCloseResponse,
   PlmEcr,
   PlmEcrCreateInput,
+  PlmEcrUpdateInput,
   PlmEcrHistoricalImportInput,
   PlmEcrHistoricalImportResponse,
   PlmEcrNodeSignoffInput,
@@ -692,6 +693,17 @@ export async function createPlmEcr(
 ): Promise<{ ok: true; ecr: PlmEcr }> {
   const { data } = await requestAction<{ ok: true; ecr: PlmEcr }>({
     action: 'plmEcrCreate',
+    method: 'POST',
+    data: input,
+  });
+  return data;
+}
+
+export async function updatePlmEcr(
+  input: PlmEcrUpdateInput,
+): Promise<{ ok: true; ecr: PlmEcr }> {
+  const { data } = await requestAction<{ ok: true; ecr: PlmEcr }>({
+    action: 'plmEcrUpdate',
     method: 'POST',
     data: input,
   });
