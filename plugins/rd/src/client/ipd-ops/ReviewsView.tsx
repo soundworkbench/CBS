@@ -1,3 +1,5 @@
+import { headings } from '../../shared/adminConfig';
+import { useLedger, columnWidth } from '../admin-config/runtime';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
@@ -104,6 +106,7 @@ export function ReviewsView({
   hasCriteriaRef.current = Boolean(criteria);
 
   const [query, setQuery] = useState('');
+  const ledger = useLedger('reviews');
   const [stageFilter, setStageFilter] = useState<string[]>([]);
   const [statusFilter, setStatusFilter] = useState<string[]>([]);
   const [projectFilter, setProjectFilter] = useState<string[]>([]);
@@ -287,7 +290,8 @@ export function ReviewsView({
               value: query,
               onChange: (e) => setQuery(e.target.value),
             }}
-            filters={
+            actions={ledger.toggle}
+            filters={ledger.filters &&
               <>
                 <WorkbenchFacetedFilter
                   title="阶段"
@@ -327,39 +331,34 @@ export function ReviewsView({
             <Table className="rd-ledger-table" aria-label="跨项目评审流程表">
               <TableHeader>
                 <TableRow>
-                  <TableHead>项目</TableHead>
-                  <TableHead>阶段</TableHead>
-                  <TableHead>评审节点</TableHead>
-                  <TableHead>交付物完备度</TableHead>
-                  <TableHead>一票否决项</TableHead>
-                  <TableHead>飞书评审状态</TableHead>
-                  <TableHead>操作</TableHead>
+                  {ledger.columns.map(c => <TableHead key={c.key} style={{ minWidth: columnWidth(c.width) }}>
+                    {headings.reviews[c.key]}
+                  </TableHead>)}
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {loading && !flows ? (
-                  <TableRow><TableCell colSpan={7} className="rd-empty-cell">正在加载跨项目评审流程…</TableCell></TableRow>
+                  <TableRow><TableCell colSpan={ledger.columns.length} className="rd-empty-cell">正在加载跨项目评审流程…</TableCell></TableRow>
                 ) : pagedFlows.length === 0 ? (
-                  <TableRow><TableCell colSpan={7} className="rd-empty-cell">当前筛选条件下暂无评审流程记录</TableCell></TableRow>
+                  <TableRow><TableCell colSpan={ledger.columns.length} className="rd-empty-cell">当前筛选条件下暂无评审流程记录</TableCell></TableRow>
                 ) : (
                   pagedFlows.map((item) => {
                     const veto = REVIEW_VETO_LABELS[item.prereview.vetoStatus];
                     const approval = REVIEW_APPROVAL_LABELS[item.approval.status];
                     const pct = item.deliverables.completenessPct;
-                    return (
-                      <TableRow key={`${item.projectId}:${item.nodeKey}`} data-review-flow-row={`${item.projectId}:${item.nodeKey}`}>
-                        <TableCell>
+                    const cells: Record<string, React.ReactNode> = {
+                      project: <>
                           <div style={{ fontWeight: 500 }}>{item.projectName}</div>
                           <div style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>{item.projectLine || item.projectId}</div>
-                        </TableCell>
-                        <TableCell><StatusPill tone="info">{item.stage}</StatusPill></TableCell>
-                        <TableCell>
+                        </>,
+                      stage: <><StatusPill tone="info">{item.stage}</StatusPill></>,
+                      node: <>
                           <div>{item.nodeName}</div>
                           <div style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>
                             <StatusPill tone={REVIEW_GATE_STATUS_TONE[item.status]}>{REVIEW_GATE_STATUS_LABELS[item.status]}</StatusPill>
                           </div>
-                        </TableCell>
-                        <TableCell>
+                        </>,
+                      progress: <>
                           <div className="rd-mini-bar-wrap">
                             <div className="rd-mini-bar">
                               <div
@@ -370,10 +369,10 @@ export function ReviewsView({
                             </div>
                             <span>{item.deliverables.passed}/{item.deliverables.total} ({pct}%)</span>
                           </div>
-                        </TableCell>
-                        <TableCell><StatusPill tone={veto.tone}>{veto.label}</StatusPill></TableCell>
-                        <TableCell><StatusPill tone={approval.tone}>{approval.label}</StatusPill></TableCell>
-                        <TableCell>
+                        </>,
+                      veto: <><StatusPill tone={veto.tone}>{veto.label}</StatusPill></>,
+                      status: <><StatusPill tone={approval.tone}>{approval.label}</StatusPill></>,
+                      actions: <>
                           <Button
                             size="sm"
                             variant="outline"
@@ -383,7 +382,11 @@ export function ReviewsView({
                             直达评审
                             <ArrowUpRight size={13} aria-hidden />
                           </Button>
-                        </TableCell>
+                        </>,
+                    };
+                    return (
+                      <TableRow key={`${item.projectId}:${item.nodeKey}`} data-review-flow-row={`${item.projectId}:${item.nodeKey}`}>
+                        {ledger.columns.map(c => <TableCell key={c.key}>{cells[c.key]}</TableCell>)}
                       </TableRow>
                     );
                   })

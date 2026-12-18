@@ -250,6 +250,7 @@ export const rdIpdRisksCollection = defineCollection({
       interface: 'textarea',
       uiSchema: { type: 'string', title: '风险描述', 'x-component': 'Input.TextArea' },
     },
+    { type: 'string', name: 'risk_type', allowNull: true, interface: 'input', uiSchema: { title: '风险类型' } },
     {
       type: 'string',
       name: 'risk_level',

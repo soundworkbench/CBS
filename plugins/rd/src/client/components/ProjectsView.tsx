@@ -1,3 +1,4 @@
+import { useLedger, useDictionary } from '../admin-config/runtime';
 import { WeeklyBoard } from './WeeklyBoard';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -92,10 +93,13 @@ export function ProjectsView({
       if (currentFilters.selected?.size) patchFilters({ selected: new Set() });
     }
   }, [extFilterSig]);
-  const { visibility = {}, level = 1, quarter = false, expansion = {} } = currentFilters;
+  const { visibility, level = 1, quarter = false, expansion = {} } = currentFilters;
   const locate = useRef<() => void>();
   const all = useMemo(() => projectRows(projects, roadmap, workflows ?? {}), [projects, roadmap, workflows]);
-  const { columns, toggle } = useProjectColumns(all, open, visibility, next => patchFilters({ visibility: next }));
+  const ledger = useLedger('projects', visibility ?? (currentFilters.savedId ? {} : undefined),
+    () => patchFilters({ visibility: undefined, savedId: null }));
+  const categoriesConfig = useDictionary('project_category');
+  const { columns, toggle } = useProjectColumns(all, open, ledger.visibility, ledger.change);
   const baseRows = useMemo(
     () => all.filter(({ project: p }) => (ovShowTest || !p.tst) && (ovTpl === 'ALL' || /产品开发|PDP/i.test(p.tpl))),
     [all, ovShowTest, ovTpl],
@@ -105,9 +109,9 @@ export function ProjectsView({
     label: value,
     count: baseRows.filter(({ project: p }) => (p.ln || '未分线') === value).length,
   }));
-  const categoryOptions = PROJECT_CATEGORIES.map(value => ({
-    value,
-    label: value,
+  const categoryOptions = categoriesConfig.choices(PROJECT_CATEGORIES.map(value => ({ value, label: value })))
+    .map(({ value, label }) => ({
+    value, label,
     count: baseRows.filter(row => row.category === value).length,
   }));
   const stateOptions = states.map(opt => ({
@@ -163,7 +167,7 @@ export function ProjectsView({
       <section className="cs-sheet-panel border-border">
         <WorkbenchDataTableToolbar search={{ 'aria-label': '搜索项目', placeholder: '项目名称、编号或负责人',
           value: query, onChange: e => setQuery(e.target.value) }}
-          filters={<>
+          filters={(!list || ledger.filters) && <>
             <WorkbenchFacetedFilter title="产研线" options={lineOptions} value={lines} onChange={setLines} />
             <WorkbenchFacetedFilter title="项目类别" options={categoryOptions} value={categories} onChange={setCategories} />
             <WorkbenchFacetedFilter title="阶段" options={stageOptions} value={stage ? [stage] : []}
@@ -184,7 +188,7 @@ export function ProjectsView({
           </>}
           hasActiveFilters={hasActiveFilters}
           onReset={resetAll}
-          actions={list ? toggle : projTab === 'gantt' && <>
+          actions={list ? <>{toggle}{ledger.controls}</> : projTab === 'gantt' && <>
             <div role="group" aria-label="展开层级">{['L1 项目', 'L2 阶段', 'L3 明细'].map((label, i) =>
               <Button variant="ghost" key={label} size="sm" aria-pressed={level === i+1 && !Object.keys(expansion).length}
                 onClick={() => patchFilters({ level: i + 1, expansion: {} })}>{label}</Button>)}</div>
@@ -194,7 +198,7 @@ export function ProjectsView({
             <Button size="sm" variant="outline" onClick={() => locate.current?.()}>今天</Button>
           </>} />
         <TabsContent value="list">
-          <ProjectsListPanel rows={rows} filtered={visible} columns={columns}
+          <ProjectsListPanel rows={rows} filtered={visible} columns={ledger.order(columns)}
             selected={currentFilters.selected ?? new Set()} setSelected={selected => patchFilters({ selected })} />
           <div className="sw-table-toolbar-footer" data-ledger-footer="true"
             style={{ padding: '10px 14px', borderTop: '1px solid var(--border)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>

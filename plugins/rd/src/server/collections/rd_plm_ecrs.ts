@@ -30,6 +30,7 @@ export default defineCollection({
       interface: 'input',
       uiSchema: { type: 'string', title: '变更申请主题', 'x-component': 'Input' },
     },
+    { type: 'string', name: 'change_scope', allowNull: true, interface: 'input', uiSchema: { title: '变更范围' } },
     {
       type: 'string',
       name: 'reason_type',

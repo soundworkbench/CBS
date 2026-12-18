@@ -1,3 +1,4 @@
+import { optionGuard } from '../admin-config/runtime';
 import { randomUUID } from 'node:crypto';
 import type { Database } from '@nocobase/database';
 import { z } from 'zod';
@@ -183,6 +184,7 @@ export class Complaints {
     } else if (('lockVersion' in data && data.lockVersion) || data.fields.status !== 'open') {
       fail('登记投诉须使用待处理状态');
     }
+    if (!prev && !remote) (await optionGuard(this.db, 'issue_source', 'customer_complaint', this.tx))();
     if (prev?.source_system === 'meegle') fail('飞书项目记录只读', 409);
 
     const edited = dirty(prev ?? {});

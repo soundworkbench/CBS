@@ -8,12 +8,14 @@ import { WorkbenchPage } from './WorkbenchPage';
 import { ADMIN_TABS, isAdminTab } from './workbenchNavigation';
 
 const AccessControlPanel = deferPanel(() => import('../access-control/AccessControlPanel').then(m => m.AccessControlPanel));
+const ConfigCenter = deferPanel(() => import('../admin-config/ConfigCenter').then(m => m.ConfigCenter));
 const SunsetCommand = deferPanel(() => import('../wave4-readiness/index').then(m => m.SunsetCommand));
 const EscalationCenterPanel = deferPanel(() => import('../collab-ops/index').then(m => m.EscalationCenterPanel));
 
 export const adminPanels = {
   admin: AccessControlPanel,
   access: AccessControlPanel,
+  config: ConfigCenter,
   audit: AccessControlPanel,
   sunset: SunsetCommand,
   escalation: EscalationCenterPanel,
@@ -60,6 +62,9 @@ export function AdminPage({ apiClient, tab, navigatePath, ...page }: AdminPagePr
           <TabsContent key={active} value={active} className="min-w-0">
             {restricted && (canManageAccess
               ? <AccessControlPanel apiClient={apiClient} section={active} />
+              : <p role="status">仅权限管理员可访问。</p>)}
+            {active === 'config' && (canManageAccess
+              ? <ConfigCenter key={userId} />
               : <p role="status">仅权限管理员可访问。</p>)}
             {active === 'sunset' && <SunsetCommand key={userId} apiClient={apiClient} />}
             {active === 'escalation' && <EscalationCenterPanel />}
