@@ -165,17 +165,21 @@ export const AccessAuditLogsView: React.FC<AccessAuditLogsViewProps> = ({
                 </td>
               </tr>
             ) : (
-              items.map((log) => (
+              items.map((log) => {
+                const beforeText = summarizeSnapshot(log.beforeJson);
+                const afterText = summarizeSnapshot(log.afterJson);
+                const reasonText = log.reason || '—';
+                return (
                 <tr key={log.id}>
                   <td style={{ ...tdStyle, fontFamily: 'monospace', fontSize: '12px', whiteSpace: 'nowrap' }}>
                     {formatDateTime(log.createdAt)}
                   </td>
-                  <td style={tdStyle}>
+                  <td className="rd-col-nowrap" style={tdStyle}>
                     <span style={pillStyle(auditEventTone(log.eventType))}>
                       {ACCESS_AUDIT_EVENT_LABELS[log.eventType]}
                     </span>
                   </td>
-                  <td style={tdStyle}>
+                  <td className="rd-col-nowrap" style={tdStyle}>
                     <div>{log.actorRoleLabel}</div>
                     {log.actorUserId && (
                       <div style={{ fontSize: '11px', color: AC_TOKENS.textMuted }}>
@@ -183,20 +187,21 @@ export const AccessAuditLogsView: React.FC<AccessAuditLogsViewProps> = ({
                       </div>
                     )}
                   </td>
-                  <td style={{ ...tdStyle, fontFamily: 'monospace', fontSize: '12px' }}>
+                  <td className="rd-col-nowrap" style={{ ...tdStyle, fontFamily: 'monospace', fontSize: '12px' }}>
                     {log.targetIdentifier || (log.targetUserId ? `user:${log.targetUserId}` : '—')}
                   </td>
-                  <td style={{ ...tdStyle, fontSize: '12px', color: AC_TOKENS.textSecondary }}>
-                    {summarizeSnapshot(log.beforeJson)}
+                  <td style={{ ...tdStyle, fontSize: '12px', color: AC_TOKENS.textSecondary, maxWidth: '220px' }}>
+                    <div className="rd-cell-clamp-2" title={beforeText}>{beforeText}</div>
                   </td>
-                  <td style={{ ...tdStyle, fontSize: '12px', color: AC_TOKENS.textPrimary }}>
-                    {summarizeSnapshot(log.afterJson)}
+                  <td style={{ ...tdStyle, fontSize: '12px', color: AC_TOKENS.textPrimary, maxWidth: '220px' }}>
+                    <div className="rd-cell-clamp-2" title={afterText}>{afterText}</div>
                   </td>
-                  <td style={{ ...tdStyle, fontSize: '12px', color: AC_TOKENS.textSecondary }}>
-                    {log.reason || '—'}
+                  <td style={{ ...tdStyle, fontSize: '12px', color: AC_TOKENS.textSecondary, maxWidth: '240px' }}>
+                    <div className="rd-cell-clamp-2" title={reasonText}>{reasonText}</div>
                   </td>
                 </tr>
-              ))
+                );
+              })
             )}
           </tbody>
         </table>

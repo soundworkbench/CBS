@@ -519,14 +519,14 @@ function UserTimesheet({
   const columns: WorkbenchColumn<IpdTimesheetRecord>[] = [
     {
       key: 'date', header: '日期', sortable: true, accessor: (row) => row.entryDate,
-      cell: (row) => <span data-timesheet-row={row.id}>{row.entryDate}</span>,
+      cell: (row) => <span className="rd-col-nowrap" data-timesheet-row={row.id}>{row.entryDate}</span>,
     },
     {
       key: 'project', header: '关联项目 / 任务',
       accessor: (row) => [row.projectName, row.projectId, row.department, row.taskCode].filter(Boolean).join(' '),
       cell: (row) => (
         <TableCellText description={[row.department, row.taskCode].filter(Boolean).join(' · ')}>
-          {row.projectName}
+          <span className="rd-cell-clamp-2" title={row.projectName}>{row.projectName}</span>
         </TableCellText>
       ),
     },
@@ -534,27 +534,31 @@ function UserTimesheet({
       key: 'type', header: '工作类型 / 类别',
       accessor: (row) => IPD_TIMESHEET_WORK_TYPE_LABELS[row.workType],
       cell: (row) => (
-        <TableCellText description={IPD_TIMESHEET_CATEGORY_LABELS[row.category]}>
-          {IPD_TIMESHEET_WORK_TYPE_LABELS[row.workType]}
-        </TableCellText>
+        <div className="rd-col-nowrap">
+          <TableCellText description={IPD_TIMESHEET_CATEGORY_LABELS[row.category]}>
+            {IPD_TIMESHEET_WORK_TYPE_LABELS[row.workType]}
+          </TableCellText>
+        </div>
       ),
     },
     {
-      key: 'hours', header: '合计工时', sortable: true, accessor: (row) => row.totalHours,
+      key: 'hours', header: <span className="rd-align-right">合计工时</span>, sortable: true, accessor: (row) => row.totalHours,
       cell: (row) => (
-        <TableCellText description={`实际 ${row.hours} h · 在途 ${row.transitHours} h`}>
-          {row.totalHours} h
-        </TableCellText>
+        <div className="rd-align-right rd-col-nowrap">
+          <TableCellText description={`实际 ${row.hours} h · 在途 ${row.transitHours} h`}>
+            {row.totalHours} h
+          </TableCellText>
+        </div>
       ),
     },
     {
       key: 'onsite', header: '驻场补贴',
       accessor: (row) => IPD_TIMESHEET_ONSITE_LABELS[row.onsiteType] + (row.onsiteAllowanceEligible ? ' · 补贴' : ''),
-      cell: (row) => IPD_TIMESHEET_ONSITE_LABELS[row.onsiteType] + (row.onsiteAllowanceEligible ? ' · 补贴' : ''),
+      cell: (row) => <span className="rd-col-nowrap">{IPD_TIMESHEET_ONSITE_LABELS[row.onsiteType] + (row.onsiteAllowanceEligible ? ' · 补贴' : '')}</span>,
     },
     {
       key: 'summary', header: '工作摘要', accessor: (row) => row.summary,
-      cell: (row) => <TableCellText>{row.summary}</TableCellText>,
+      cell: (row) => <TableCellText><div className="rd-cell-clamp-2" title={row.summary}>{row.summary}</div></TableCellText>,
     },
     ...(!readOnly ? [{
       key: 'actions', header: '操作',
@@ -736,54 +740,21 @@ function UserTimesheet({
               </div>
             )}
             <WorkbenchDataTableToolbar
-              search={{
-                'aria-label': '搜索工时记录',
-                placeholder: '搜索项目、任务、部门或摘要…',
-                value: query,
-                onChange: (e) => setQuery(e.target.value),
-              }}
-              filters={
-                <>
-                  <WorkbenchFacetedFilter
-                    title="工作类型"
-                    value={workTypeFilter}
-                    onChange={setWorkTypeFilter}
-                    options={IPD_TIMESHEET_WORK_TYPES.map((type) => ({
-                      value: type,
-                      label: IPD_TIMESHEET_WORK_TYPE_LABELS[type],
-                      count: allItems.filter((item) => item.workType === type).length,
-                    }))}
-                  />
-                  {!fixedProjectId && derivedProjects.length > 0 && (
-                    <WorkbenchFacetedFilter
-                      title="项目"
-                      value={projectFilter}
-                      onChange={setProjectFilter}
-                      options={derivedProjects.map((p) => ({
-                        value: p.projectId,
-                        label: p.projectName,
-                        count: allItems.filter((item) => item.projectId === p.projectId).length,
-                      }))}
-                    />
-                  )}
-                </>
-              }
+              search={{ 'aria-label': '搜索工时记录', placeholder: '搜索项目、任务、部门或摘要…', value: query, onChange: (e) => setQuery(e.target.value) }}
+              filters={<>
+                <WorkbenchFacetedFilter title="工作类型" value={workTypeFilter} onChange={setWorkTypeFilter}
+                  options={IPD_TIMESHEET_WORK_TYPES.map((type) => ({ value: type, label: IPD_TIMESHEET_WORK_TYPE_LABELS[type], count: allItems.filter((item) => item.workType === type).length }))} />
+                {!fixedProjectId && derivedProjects.length > 0 && (
+                  <WorkbenchFacetedFilter title="项目" value={projectFilter} onChange={setProjectFilter}
+                    options={derivedProjects.map((p) => ({ value: p.projectId, label: p.projectName, count: allItems.filter((item) => item.projectId === p.projectId).length }))} />
+                )}
+              </>}
               hasActiveFilters={hasActiveFilters}
               onReset={resetFilters}
             />
-            <WorkbenchDataTable<IpdTimesheetRecord>
-              label="近期工时填报明细"
-              rows={pagedRows}
-              rowKey={(row) => String(row.id)}
-              loading={loading && !listData}
-              pagination={null}
-              empty={allItems.length ? '没有匹配的工时记录' : '暂无工时填报记录'}
-              columns={columns}
-            />
-            <LedgerFooter
-              summary={`共 ${filteredItems.length} 条记录 · 合计 ${totalFilteredHours} h`}
-              pagination={pagination}
-            />
+            <WorkbenchDataTable<IpdTimesheetRecord> label="近期工时填报明细" rows={pagedRows} rowKey={(row) => String(row.id)}
+              loading={loading && !listData} pagination={null} empty={allItems.length ? '没有匹配的工时记录' : '暂无工时填报记录'} columns={columns} />
+            <LedgerFooter summary={`共 ${filteredItems.length} 条记录 · 合计 ${totalFilteredHours} h`} pagination={pagination} />
           </div>
         </div>
       )}

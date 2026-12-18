@@ -51,7 +51,7 @@ export function PartCompareModal({ parts, onClose }: { parts: SelectablePart[]; 
             const differs = new Set(values).size > 1;
             return (
               <tr key={key} data-different={differs}>
-                <th scope="row" style={s.td}>{label}</th>
+                <td role="rowheader" className="rd-col-nowrap" style={{ ...s.td, fontWeight: 500 }}>{label}</td>
                 {values.map((value, index) => (
                   <td key={partKey(selected[index])} style={{ ...s.td, whiteSpace: 'pre-line', background: differs ? c.soft : undefined }}>{value || '—'}</td>
                 ))}

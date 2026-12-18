@@ -1,5 +1,6 @@
 import { StatusPill } from '@soundworkbench/workbench-kit/patterns';
 import React from 'react';
+import { formatFileSize } from '../../ui/formatFileSize';
 import type {
   PlmReleasePackage,
   PlmVaultActiveFileCategory,
@@ -47,9 +48,7 @@ export function vaultToolLabel(tool?: string) {
 }
 
 export function formatBytes(bytes: number): string {
-  if (!bytes || bytes < 1024) return `${bytes || 0} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  return formatFileSize(bytes);
 }
 
 export function isPreviewableFile(file: PlmVaultFile): boolean {

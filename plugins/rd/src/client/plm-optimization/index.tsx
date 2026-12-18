@@ -147,25 +147,36 @@ function Panel({ mode,client,canView }: Props & { canView: boolean }) {
   const financial = canView && list.data?.canViewFinancials === true;
   const counts = summary.data;
   const stockColumns: WorkbenchColumn<Stock>[] = [
-    { key:'sap_code',header:'SAP 料号',cell:r => r.sap_code },
-    { key:'name',header:'物料名称',cell:r => r.name || '—' },
-    { key:'age',header:'库龄',cell:r => r.aging_days == null ? '未知' : r.aging_days+' 天' },
-    { key:'qty',header:'总库存',cell:r => r.total_stock_qty },
-    { key:'available',header:'可用库存',cell:r => r.unrestricted_qty },
-    { key:'quality',header:'质检库存',cell:r => r.quality_qty },
-    { key:'usage',header:'在用 BOM',cell:r => r.bom_usage_count || '零 BOM' },
+    { key:'sap_code',header:'SAP 料号',cell:r => <span className="rd-col-nowrap">{r.sap_code}</span> },
+    { key:'name',header:'物料名称',cell:r => <div className="rd-cell-clamp-2" title={r.name || undefined}>{r.name || '—'}</div> },
+    { key:'age',header:<span className="rd-align-right">库龄</span>,cell:r => <span className="rd-align-right rd-col-nowrap">{r.aging_days == null ? '未知' : r.aging_days+' 天'}</span> },
+    { key:'qty',header:<span className="rd-align-right">总库存</span>,cell:r => <span className="rd-align-right rd-col-nowrap">{r.total_stock_qty}</span> },
+    { key:'available',header:<span className="rd-align-right">可用库存</span>,cell:r => <span className="rd-align-right rd-col-nowrap">{r.unrestricted_qty}</span> },
+    { key:'quality',header:<span className="rd-align-right">质检库存</span>,cell:r => <span className="rd-align-right rd-col-nowrap">{r.quality_qty}</span> },
+    { key:'usage',header:<span className="rd-align-right">在用 BOM</span>,cell:r => <span className="rd-align-right rd-col-nowrap">{r.bom_usage_count || '零 BOM'}</span> },
   ];
   if (financial) stockColumns.push(
-    { key:'unit_cost',header:'单位成本',cell:r => money(r.unit_cost,r.currency,6) },
-    { key:'stock_value',header:'库存金额',cell:r => money(r.stock_value,r.currency) },
+    { key:'unit_cost',header:<span className="rd-align-right">单位成本</span>,cell:r => <span className="rd-align-right rd-col-nowrap">{money(r.unit_cost,r.currency,6)}</span> },
+    { key:'stock_value',header:<span className="rd-align-right">库存金额</span>,cell:r => <span className="rd-align-right rd-col-nowrap">{money(r.stock_value,r.currency)}</span> },
   );
   stockColumns.push({ key:'action',header:'操作',cell:r =>
     <Button size="sm" variant="outline" disabled={Number(r.unrestricted_qty)<=0} onClick={() => open(r)}>BOM 替代</Button> });
   const clusterColumns: WorkbenchColumn<Cluster>[] = [
-    { key:'category',header:'类别',cell:r => r.category },
-    { key:'spec',header:'核准规格',cell:r => r.spec },
-    { key:'members',header:'同规格器件',cell:r => r.members.map(m =>
-      <div key={m.sap_code}>{m.sap_code} · {m.name} {m.decision}</div>) },
+    { key:'category',header:'类别',cell:r => <span className="rd-col-nowrap">{r.category}</span> },
+    { key:'spec',header:'核准规格',cell:r => <div className="rd-cell-clamp-2" title={r.spec}>{r.spec}</div> },
+    { key:'members',header:'同规格器件',cell:r => {
+      const preview = r.members.slice(0, 3);
+      return (
+        <div>
+          {preview.map(m => (
+            <div key={m.sap_code} className="rd-cell-clamp-2" title={`${m.sap_code} · ${m.name} ${m.decision ?? ''}`}>
+              {m.sap_code} · {m.name} {m.decision}
+            </div>
+          ))}
+          {r.members.length > 3 && <small className="rd-col-nowrap">共 {r.members.length} 个器件</small>}
+        </div>
+      );
+    } },
     { key:'action',header:'操作',cell:r => <Button size="sm" variant="outline" onClick={() => open(r)}>
       {canEdit ? '选择优选料' : '查看详情'}</Button> },
   ];
