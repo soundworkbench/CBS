@@ -312,5 +312,12 @@ export default defineCollection({
       interface: 'json',
       uiSchema: { type: 'object', title: '最近通告组装留痕', 'x-component': 'Input.JSON' },
     },
+    {
+      type: 'string',
+      name: 'submitted_by_user_id',
+      allowNull: true,
+      interface: 'input',
+      uiSchema: { type: 'string', title: '实际提交人用户 ID', 'x-component': 'Input' },
+    },
   ],
 });

@@ -7,7 +7,8 @@ import {
   type AccessMemberRolesUpdateInput,
   type AccessProfileMeResponse,
 } from '../../shared/access-control/index';
-import { getQueryString, getRequestBody, sendError } from '../auth-helpers';
+import { safeDisplayName } from '../pii-guard';
+import { getActorFromContext, getQueryString, getRequestBody, sendError } from '../auth-helpers';
 import {
   parseOptionalInt,
   sendJson,
@@ -83,6 +84,7 @@ export function createAccessControlActions(
         });
         const payload: AccessProfileMeResponse = {
           userId: actor.userId,
+          displayName: safeDisplayName(getActorFromContext(ctx).name),
           roles: actor.effectiveRoles,
           standardRoles: computed.standardRoles,
           primaryRole: computed.primaryRole,

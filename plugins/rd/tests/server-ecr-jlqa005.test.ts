@@ -60,13 +60,14 @@ function createEcrMockDb() {
     };
   }
 
-  tables.set('users', [ACTOR_INIT, ACTOR_DQE, ACTOR_PM, ACTOR_PJM, ACTOR_OTHER]
+  tables.set('users', [ACTOR_INIT, ACTOR_DQE, ACTOR_PM, ACTOR_PJM, ACTOR_OTHER, ACTOR_ADMIN]
     .map(actor => ({ id: actor.userId, nickname: actor.name })));
   const collections = new Map<string, any>();
   for (const name of [
     'users',
     'rd_workbox_audit_logs',
     'rd_plm_ecrs',
+    'rd_workbox_audit_logs',
     'rd_plm_ecns',
     'rd_plm_parts',
     'rd_plm_bom_headers',
@@ -91,8 +92,79 @@ const ACTOR_DQE = { userId: 'u_dqe', name: '李质量' };
 const ACTOR_PM = { userId: 'u_pm', name: '王产品' };
 const ACTOR_PJM = { userId: 'u_pjm', name: '赵项目' };
 const ACTOR_OTHER = { userId: 'u_other', name: '路人甲' };
+const ACTOR_ADMIN = { userId: 'u_admin', name: '管理员' };
 
 describe('JL-QA-005 V1.5 Design Change Review (ECR) Backend', () => {
+  const draftInput = { title: '代申请测试', targetMaterials: ['DEMO'], submitImmediately: false };
+
+  it('defaults omitted and blank names to the authenticated actor on create and update', async () => {
+    const db = createEcrMockDb();
+    for (const applicantName of [undefined, '  ']) {
+      const created = await createEcr(db, { ...draftInput, applicantName }, ACTOR_INIT);
+      expect(created.applicant).toBe(ACTOR_INIT.name);
+      const delegated = await createEcr(db, { ...draftInput, applicantName: '代办测试员' }, ACTOR_INIT);
+      const { ecr } = await transitionEcr(db, {
+        ecrNo: delegated.ecrNo, action: 'update_applicant', expectedApplicant: delegated.applicant, applicantName,
+      }, ACTOR_INIT);
+      expect(ecr.applicant).toBe(ACTOR_INIT.name);
+    }
+  });
+
+  it('persists the form name independently of the initiator and audits both in the same transaction', async () => {
+    const db = createEcrMockDb();
+    const model = db.getCollection('rd_plm_ecrs').model;
+    const insert = vi.spyOn(model, 'create');
+    const update = vi.spyOn(model, 'update');
+    const audit = vi.spyOn(db.getCollection('rd_workbox_audit_logs').model, 'create');
+    const draft = await createEcr(db, {
+      ...draftInput, applicantName: '  申请甲  ',
+      reviewNodes: [{ role: 'dqe', assigneeName: ACTOR_DQE.name, assigneeUserId: ACTOR_DQE.userId }],
+    }, ACTOR_INIT);
+    const ecrNo = draft.ecrNo;
+    expect(draft).toMatchObject({ applicant: '申请甲', applicantUserId: ACTOR_INIT.userId });
+    const creation = insert.mock.calls[0]![1] as { transaction: unknown };
+    expect(creation.transaction).toBeTruthy();
+    expect(audit).toHaveBeenCalledWith(expect.objectContaining({
+      actor_user_id: ACTOR_INIT.userId, actor_name: ACTOR_INIT.name,
+      detail_json: { ecrNo, action: 'create', applicantName: '申请甲' },
+    }), creation);
+    const change = { ecrNo, action: 'update_applicant', expectedApplicant: draft.applicant, applicantName: '申请乙' };
+    await expect(transitionEcr(db, change, ACTOR_OTHER)).rejects.toMatchObject({ code: 'ECR_EDIT_FORBIDDEN' });
+    const saved = await transitionEcr(db, change, ACTOR_INIT);
+    expect(saved.ecr).toMatchObject({ status: 'draft', applicant: '申请乙', applicantUserId: ACTOR_INIT.userId });
+    const edit = update.mock.calls[0]![1] as { transaction: unknown };
+    expect(edit.transaction).toBeTruthy();
+    expect(audit).toHaveBeenLastCalledWith(expect.objectContaining({
+      actor_user_id: ACTOR_INIT.userId, actor_name: ACTOR_INIT.name,
+      detail_json: { ecrNo, action: 'update_applicant', applicantName: '申请乙' },
+    }), { transaction: edit.transaction });
+    await expect(transitionEcr(db, change, ACTOR_INIT)).rejects.toMatchObject({ code: 'ECR_EDIT_CONFLICT' });
+    const submitted = await transitionEcr(db, { ecrNo, action: 'submit_review' }, ACTOR_INIT);
+    expect(submitted.ecr.applicant).toBe('申请乙');
+    expect((await listEcrs(db, { q: '申请乙' })).items[0]?.applicant).toBe('申请乙');
+    await expect(transitionEcr(db, change, ACTOR_INIT)).rejects.toMatchObject({ code: 'INVALID_ECR_TRANSITION' });
+    expect(audit).toHaveBeenCalledTimes(3);
+  });
+
+  it('rejects contact details, personal identifiers and forged initiators before writing', async () => {
+    const db = createEcrMockDb();
+    const draft = await createEcr(db, draftInput, ACTOR_INIT);
+    for (const applicantName of ['demo@example.com', '138' + '0'.repeat(8), 'ou_' + 'a'.repeat(12), '7'.repeat(19)]) {
+      await expect(createEcr(db, { ...draftInput, applicantName }, ACTOR_INIT))
+        .rejects.toMatchObject({ code: 'INVALID_ECR_APPLICANT' });
+      await expect(transitionEcr(db, {
+        ecrNo: draft.ecrNo, action: 'update_applicant', expectedApplicant: draft.applicant, applicantName,
+      }, ACTOR_INIT)).rejects.toMatchObject({ code: 'INVALID_ECR_APPLICANT' });
+    }
+    await expect(createEcr(db, draftInput, { ...ACTOR_INIT, name: 'demo@example.com' }))
+      .rejects.toMatchObject({ code: 'INVALID_ECR_APPLICANT' });
+    await expect(createEcr(db, { ...draftInput, applicantUserId: 'other' }, ACTOR_INIT))
+      .rejects.toMatchObject({ code: 'INVALID_ECR_INPUT' });
+    expect(db.tables.get('rd_plm_ecrs')).toHaveLength(1);
+    expect(db.tables.get('rd_plm_ecrs')[0].applicant).toBe(ACTOR_INIT.name);
+    expect(db.tables.get('rd_workbox_audit_logs')).toHaveLength(1);
+  });
+
   it('ensures zero 23502 on old DB upgrade: all new fields allowNull: true with interface & uiSchema.title', async () => {
     const newFieldNames = [
       'apply_date',
@@ -116,6 +188,7 @@ describe('JL-QA-005 V1.5 Design Change Review (ECR) Backend', () => {
       'notified_at',
       'notified_by',
       'notify_payload_json',
+      'submitted_by_user_id',
     ];
 
     const fieldsByName = new Map(
@@ -781,6 +854,104 @@ describe('JL-QA-005 V1.5 Design Change Review (ECR) Backend', () => {
       ),
     ).rejects.toMatchObject({ status: 403, code: 'SOD_VIOLATION' });
   });
+
+  it('blocks non-owner draft submission (403 ECR_EDIT_FORBIDDEN) and submitter self-approval SoD (403 SOD_VIOLATION)', async () => {
+    const db = createEcrMockDb();
+    const draft = await createEcr(
+      db,
+      {
+        formMode: 'jl_qa_005',
+        title: '他人草稿防越权提交与提交人自审拦截',
+        targetMaterials: ['5021000088'],
+        reviewNodes: [
+          { nodeId: 'n_dqe_sod', role: 'dqe', assigneeName: ACTOR_DQE.name, assigneeUserId: ACTOR_DQE.userId },
+        ],
+        submitImmediately: false,
+      },
+      ACTOR_INIT,
+    );
+    expect(draft.submittedByUserId).toBeNull();
+
+    // 1. Ordinary member B cannot submit draft created by A
+    await expect(
+      transitionEcr(db, { ecrNo: draft.ecrNo, action: 'submit_review' }, ACTOR_OTHER),
+    ).rejects.toMatchObject({ status: 403, code: 'ECR_EDIT_FORBIDDEN' });
+    await expect(
+      transitionEcr(db, { ecrNo: draft.ecrNo, action: 'submit' }, ACTOR_OTHER),
+    ).rejects.toMatchObject({ status: 403, code: 'ECR_EDIT_FORBIDDEN' });
+
+    // 2. Admin/PMO cannot submit a draft while assigning themselves as a reviewer (SoD at assignment)
+    await expect(
+      transitionEcr(
+        db,
+        {
+          ecrNo: draft.ecrNo,
+          action: 'submit_review',
+          reviewNodes: [
+            { nodeId: 'n_dqe_self', role: 'dqe', assigneeName: ACTOR_ADMIN.name, assigneeUserId: ACTOR_ADMIN.userId },
+          ],
+        },
+        ACTOR_ADMIN,
+        { isAdminOrPmo: true },
+      ),
+    ).rejects.toMatchObject({ status: 403, code: 'SOD_VIOLATION' });
+
+    // 3. Admin/PMO submits A's draft on behalf with independent DQE C -> records submittedByUserId
+    const delegated = await transitionEcr(
+      db,
+      { ecrNo: draft.ecrNo, action: 'submit_review' },
+      ACTOR_ADMIN,
+      { isAdminOrPmo: true },
+    );
+    expect(delegated.ecr.status).toBe('in_review');
+    expect(delegated.ecr.applicantUserId).toBe(ACTOR_INIT.userId);
+    expect(delegated.ecr.submittedByUserId).toBe(ACTOR_ADMIN.userId);
+
+    // 4. Actual submitter (even with isAdmin: true) MUST NOT sign off the submitted ECR (403 SOD_VIOLATION)
+    await expect(
+      signoffEcrReviewNode(
+        db,
+        { ecrNo: draft.ecrNo, nodeId: 'n_dqe_sod', decision: 'approved', comment: '提交人越权自审' },
+        ACTOR_ADMIN,
+        { isAdmin: true },
+      ),
+    ).rejects.toMatchObject({ status: 403, code: 'SOD_VIOLATION' });
+
+    // 5. Original creator A also remains blocked from signing off
+    await expect(
+      signoffEcrReviewNode(
+        db,
+        { ecrNo: draft.ecrNo, nodeId: 'n_dqe_sod', decision: 'approved', comment: '原创建人自审' },
+        ACTOR_INIT,
+        { isAdmin: true },
+      ),
+    ).rejects.toMatchObject({ status: 403, code: 'SOD_VIOLATION' });
+
+    // 6. Independent reviewer C can sign off normally
+    const signed = await signoffEcrReviewNode(
+      db,
+      { ecrNo: draft.ecrNo, nodeId: 'n_dqe_sod', decision: 'approved', comment: '独立 DQE 复核通过' },
+      ACTOR_DQE,
+    );
+    expect(signed.ecr.status).toBe('approved_pending_notify');
+
+    // 7. Legacy submit -> approve path also blocks actual submitter self-approval
+    const legacyDraft = await createEcr(
+      db,
+      { title: '传统评估草稿代提交 SoD', targetMaterials: ['5021000088'], submitImmediately: false },
+      ACTOR_INIT,
+    );
+    const legacySubmitted = await transitionEcr(
+      db,
+      { ecrNo: legacyDraft.ecrNo, action: 'submit' },
+      ACTOR_ADMIN,
+      { isAdminOrPmo: true },
+    );
+    expect(legacySubmitted.ecr.submittedByUserId).toBe(ACTOR_ADMIN.userId);
+    await expect(
+      transitionEcr(db, { ecrNo: legacyDraft.ecrNo, action: 'approve' }, ACTOR_ADMIN, { isAdminOrPmo: true }),
+    ).rejects.toMatchObject({ status: 403, code: 'SOD_VIOLATION' });
+  });
 });
 
 describe('company directory and ECR identities', () => {
@@ -863,6 +1034,16 @@ describe('company directory and ECR identities', () => {
       await expect(createEcr(db, { ...input, reviewNodes: [{ ...reviewer, assigneeUserId: ACTOR_PM.userId }] }, ACTOR_INIT))
         .rejects.toMatchObject({ code: 'INVALID_DIRECTORY_REVIEWER' });
       await sync({ ...quality, linkedUserId: added.userId });
+      const delegated = await createEcr(db, { ...input, submitImmediately: false }, ACTOR_INIT);
+      const { ecr } = await transitionEcr(db, { ecrNo: delegated.ecrNo, action: 'submit_review' },
+        ACTOR_ADMIN, { isAdminOrPmo: true });
+      const delegatedSign = { ecrNo: ecr.ecrNo, nodeId: ecr.reviewNodes![0].nodeId, decision: 'approved' };
+      for (const actor of [ACTOR_ADMIN, ACTOR_INIT]) {
+        await expect(signoffEcrReviewNode(db, delegatedSign, actor, { isAdmin: actor === ACTOR_ADMIN }))
+          .rejects.toMatchObject({ status: 403, code: 'SOD_VIOLATION' });
+      }
+      await expect(signoffEcrReviewNode(db, delegatedSign, added))
+        .resolves.toMatchObject({ ecr: { status: 'approved_pending_notify' } });
       await expect(signoffEcrReviewNode(db, sign, ACTOR_OTHER, { isAdmin: true }))
         .rejects.toMatchObject({ code: 'REVIEW_NODE_FORBIDDEN' });
       await expect(signoffEcrReviewNode(db, sign, added)).resolves.toMatchObject({

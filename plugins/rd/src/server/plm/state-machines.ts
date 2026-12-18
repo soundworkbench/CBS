@@ -206,10 +206,10 @@ export function evaluateEcnVerifyClose(params: {
 export const ECR_TRANSITION_TABLE: Readonly<
   Record<PlmEcrStatus, Readonly<Partial<Record<PlmEcrAction, PlmEcrStatus>>>>
 > = Object.freeze({
-  draft: Object.freeze({ submit: 'evaluating', submit_review: 'in_review' }),
+  draft: Object.freeze({ update_applicant: 'draft', submit: 'evaluating', submit_review: 'in_review' }),
   evaluating: Object.freeze({ approve: 'approved', reject: 'rejected' }),
   approved: Object.freeze({ convert_to_ecn: 'converted' }),
-  rejected: Object.freeze({ submit: 'evaluating', submit_review: 'in_review' }),
+  rejected: Object.freeze({ update_applicant: 'rejected', submit: 'evaluating', submit_review: 'in_review' }),
   converted: Object.freeze({}),
   in_review: Object.freeze({ reject: 'rejected' }),
   approved_pending_notify: Object.freeze({ convert_to_ecn: 'converted' }),
@@ -222,6 +222,7 @@ export interface EcrTransitionGuardInput {
   action: PlmEcrAction;
   convertedEcnNo?: string | null;
   applicantUserId: string | null | undefined;
+  submittedByUserId?: string | null | undefined;
   actor: WorkbenchActor;
   overrideReason?: string;
   env?: Record<string, string | undefined>;
@@ -255,6 +256,7 @@ export function evaluateEcrTransition(
   const nextStatus = ECR_TRANSITION_TABLE[input.currentStatus]?.[input.action];
   if (!nextStatus) {
     const reasonByAction: Record<PlmEcrAction, string> = {
+      update_applicant: '仅草稿或已驳回的变更申请可修改申请人',
       submit: `ECR ${input.ecrNo} 当前状态不可提交评估`,
       submit_review: `ECR ${input.ecrNo} 当前状态为 ${input.currentStatus}，仅草稿或已驳回状态可提交发起会签`,
       approve:
@@ -280,11 +282,23 @@ export function evaluateEcrTransition(
       env: input.env,
     });
     if (!sod.ok) return sod;
+    let sodAuditNote = sod.value.auditNote;
+    if (input.submittedByUserId && input.submittedByUserId !== input.applicantUserId) {
+      const submitterSod = evaluateSeparationOfDuties({
+        initiatorUserId: input.submittedByUserId,
+        actor: input.actor,
+        overrideReason: input.overrideReason,
+        entityLabel: `变更申请 ${input.ecrNo}`,
+        env: input.env,
+      });
+      if (!submitterSod.ok) return submitterSod;
+      sodAuditNote = sodAuditNote ?? submitterSod.value.auditNote;
+    }
     return smOk({
       fromStatus: input.currentStatus,
       nextStatus,
       action: input.action,
-      sodAuditNote: sod.value.auditNote,
+      sodAuditNote,
     });
   }
 

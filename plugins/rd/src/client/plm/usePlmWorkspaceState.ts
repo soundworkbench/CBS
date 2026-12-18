@@ -10,8 +10,6 @@ import type {
   PlmEcn,
   PlmEcnAction,
   PlmEcr,
-  PlmEcrAction,
-  PlmEcrCreateInput,
   PlmBomOverviewResponse,
   PlmPart,
   PlmReleasePackage,
@@ -25,8 +23,6 @@ import type {
 } from '../../shared/plm/index.js';
 import {
   createPlmEcn,
-  createPlmEcr,
-  dispatchPlmEcrNotify,
   fetchPlmBom,
   fetchPlmEcns,
   fetchPlmEcrs,
@@ -40,16 +36,15 @@ import {
   PlmApiError,
   runPlmSapSync,
   signoffPlmEcn,
-  signoffPlmEcrNode,
   togglePlmCadLock,
   transitionPlmEcn,
-  transitionPlmEcr,
   verifyClosePlmEcn,
 } from './plmApi.js';
 import type { PlmBomViewMode } from './PlmBomTree.js';
 import type { PlmVaultSubTab, PlmVaultView } from './PlmCadVault.js';
 import { PLM_EBOM_MODE_OPTIONS, type PlmEbomSourceMode } from './PlmEbomModeSection.js';
 import type { PlmSapSubTab } from './PlmSapBoundary.js';
+import { usePlmEcrActions } from './usePlmEcrActions.js';
 import { usePlmTabLoader } from './usePlmTabLoader.js';
 import type { ClientPlmBomSelection } from './plmClientTypes.js';
 import { bumpMinorRev } from './revision';
@@ -188,10 +183,6 @@ export function usePlmWorkspaceState({
   const [signingDept, setSigningDept] = useState<PlmCcbDepartment | null>(null);
   const [verifyingClose, setVerifyingClose] = useState<boolean>(false);
   const [creatingEcn, setCreatingEcn] = useState<boolean>(false);
-  const [transitioningEcr, setTransitioningEcr] = useState<boolean>(false);
-  const [signingEcrNode, setSigningEcrNode] = useState<boolean>(false);
-  const [dispatchingEcrNotify, setDispatchingEcrNotify] = useState<boolean>(false);
-  const [creatingEcr, setCreatingEcr] = useState<boolean>(false);
   const [runningSapSync, setRunningSapSync] = useState<boolean>(false);
   const [activeDrawer, setActiveDrawer] = useState<ActiveDrawerKind>(null);
   const [previousDrawerOpen, setPreviousDrawerOpen] = useState(drawerOpen);
@@ -528,113 +519,9 @@ export function usePlmWorkspaceState({
     [onToast, setTab],
   );
 
-  const handleCreateEcr = useCallback(
-    async (input: PlmEcrCreateInput) => {
-      setCreatingEcr(true);
-      try {
-        const res = await createPlmEcr(input);
-        setEcrs((prev) => [res.ecr, ...prev]);
-        setTab('ecn');
-        setChangeSubTab('ecr');
-        setActiveDrawer({ kind: 'ecr', ecrNo: res.ecr.ecrNo });
-        onToast?.(`已发起变更申请 ${res.ecr.ecrNo}`);
-      } finally {
-        setCreatingEcr(false);
-      }
-    },
-    [onToast, setTab],
-  );
-
-  const handleTransitionEcr = useCallback(
-    async (
-      ecr: PlmEcr,
-      action: PlmEcrAction,
-      opts?: { evalNote?: string; switchMode?: string; overrideReason?: string },
-    ) => {
-      setTransitioningEcr(true);
-      try {
-        const res = await transitionPlmEcr({
-          ecrNo: ecr.ecrNo,
-          action,
-          evalNote: opts?.evalNote,
-          switchMode: opts?.switchMode,
-          overrideReason: opts?.overrideReason,
-        });
-        setEcrs((prev) => prev.map((x) => (x.ecrNo === res.ecr.ecrNo ? res.ecr : x)));
-        if (res.createdEcn) {
-          setEcns((prev) => [res.createdEcn!, ...prev]);
-          setChangeSubTab('ecn');
-          setActiveDrawer({ kind: 'ecn', id: res.createdEcn.id });
-          onToast?.(`已将 ${res.ecr.ecrNo} 转为正式变更单 ${res.createdEcn.id}`);
-        } else {
-          onToast?.(
-            action === 'submit'
-              ? `${res.ecr.ecrNo} 已提交评估`
-              : action === 'approve'
-                ? `${res.ecr.ecrNo} 已批准，可点击「转为正式 ECN」`
-                : `${res.ecr.ecrNo} 已驳回`,
-          );
-        }
-      } catch (err) {
-        if (err instanceof PlmApiError && err.status === 403 && err.code === 'SOD_VIOLATION') {
-          throw err;
-        }
-        onToast?.(errorText(err, 'ECR 流转失败'));
-      } finally {
-        setTransitioningEcr(false);
-      }
-    },
-    [onToast],
-  );
-
-  const handleSignoffEcrNode = useCallback(
-    async (
-      ecr: PlmEcr,
-      nodeId: string,
-      decision: 'approved' | 'rejected',
-      comment?: string,
-    ) => {
-      setSigningEcrNode(true);
-      try {
-        const res = await signoffPlmEcrNode({
-          ecrNo: ecr.ecrNo,
-          nodeId,
-          decision,
-          comment,
-        });
-        setEcrs((prev) => prev.map((x) => (x.ecrNo === res.ecr.ecrNo ? res.ecr : x)));
-        onToast?.(
-          decision === 'rejected'
-            ? `${res.ecr.ecrNo} 已签批「不予变更」`
-            : res.allRequiredApproved
-              ? `${res.ecr.ecrNo} 全部必签节点已通过，流转至「评审通过待通告」`
-              : `${res.ecr.ecrNo} 节点「${res.signedNode.roleLabel}」已同意变更`,
-        );
-      } finally {
-        setSigningEcrNode(false);
-      }
-    },
-    [onToast],
-  );
-
-  const handleDispatchEcrNotify = useCallback(
-    async (ecr: PlmEcr, mode: 'dry_run' | 'mark_notified', note?: string) => {
-      setDispatchingEcrNotify(true);
-      try {
-        const res = await dispatchPlmEcrNotify({ ecrNo: ecr.ecrNo, mode, note });
-        setEcrs((prev) => prev.map((x) => (x.ecrNo === res.ecr.ecrNo ? res.ecr : x)));
-        onToast?.(
-          mode === 'mark_notified'
-            ? `${res.ecr.ecrNo} 已标记通知并归档`
-            : `${res.ecr.ecrNo} 通告干跑预演完成`,
-        );
-        return res;
-      } finally {
-        setDispatchingEcrNotify(false);
-      }
-    },
-    [onToast],
-  );
+  const ecrActions = usePlmEcrActions({
+    setEcrs, setEcns, setTab, setChangeSubTab, setActiveDrawer, onToast,
+  });
 
   const handleRunSapSync = useCallback(
     async (
@@ -831,10 +718,7 @@ export function usePlmWorkspaceState({
     signingDept,
     verifyingClose,
     creatingEcn,
-    transitioningEcr,
-    signingEcrNode,
-    dispatchingEcrNotify,
-    creatingEcr,
+    ...ecrActions,
     runningSapSync,
     activeDrawer,
     setActiveDrawer,
@@ -849,10 +733,6 @@ export function usePlmWorkspaceState({
     handleSignoffEcn,
     handleVerifyCloseEcn,
     handleCreateEcn,
-    handleCreateEcr,
-    handleTransitionEcr,
-    handleSignoffEcrNode,
-    handleDispatchEcrNotify,
     handleRunSapSync,
     openPartDrawer,
     openPartSapDrawer,

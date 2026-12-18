@@ -132,7 +132,7 @@ export type PlmEcrStatus =
   | 'in_review'
   | 'approved_pending_notify'
   | 'notified_archived';
-export type PlmEcrAction = 'submit' | 'submit_review' | 'approve' | 'reject' | 'convert_to_ecn';
+export type PlmEcrAction = 'update_applicant' | 'submit' | 'submit_review' | 'approve' | 'reject' | 'convert_to_ecn';
 export type PlmEcrNotifyStatus = 'unnotified' | 'notified';
 
 export type PlmEcrReviewRole =
@@ -200,7 +200,10 @@ export interface PlmEcr {
   status: PlmEcrStatus;
   convertedEcnNo: string | null;
   applicant: string;
+  /** Original authenticated initiator for separation of duties, independent of the form name. */
   applicantUserId: string | null;
+  /** Authenticated user who actually submitted the ECR for review/evaluation (for SoD). */
+  submittedByUserId?: string | null;
   evaluator: string | null;
   evaluatorUserId: string | null;
   evalNote: string | null;
@@ -248,6 +251,7 @@ export interface PlmEcrReviewNodeInput {
 }
 
 export interface PlmEcrCreateInput {
+  applicantName?: string;
   title: string;
   changeScope?: string;
   reasonType?: PlmEcrReasonType;
@@ -275,6 +279,8 @@ export interface PlmEcrCreateInput {
 }
 
 export interface PlmEcrTransitionInput {
+  applicantName?: string;
+  expectedApplicant?: string;
   ecrNo: string;
   action: PlmEcrAction;
   evalNote?: string;

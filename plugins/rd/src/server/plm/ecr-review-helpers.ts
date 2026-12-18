@@ -64,10 +64,11 @@ export function normalizeAndValidateReviewNodes(
     involvesCertification: boolean;
     requireDqeAssignee: boolean;
     applicantUserId?: string | null;
+    submittedByUserId?: string | null;
     existingNodes?: PlmEcrReviewNode[];
   },
 ): PlmEcrReviewNode[] {
-  const { involvesCertification, requireDqeAssignee, applicantUserId } = options;
+  const { involvesCertification, requireDqeAssignee, applicantUserId, submittedByUserId } = options;
   const rawList = Array.isArray(inputNodes) ? inputNodes : [];
 
   const normalized: PlmEcrReviewNode[] = [];
@@ -194,21 +195,32 @@ export function normalizeAndValidateReviewNodes(
       );
     }
 
-    // Hard rule 4: Separation of Duties (SoD) - applicant cannot assign themselves as reviewer
-    const cleanApplicantId = applicantUserId?.trim();
-    if (cleanApplicantId) {
+    // Hard rule 4: Separation of Duties (SoD) - neither applicant nor submitter can be assigned as reviewer
+    const cleanApplicantId = applicantUserId?.trim() || null;
+    const cleanSubmitterId = submittedByUserId?.trim() || null;
+    const blockedUserIds = Array.from(
+      new Set([cleanApplicantId, cleanSubmitterId].filter((id): id is string => Boolean(id))),
+    );
+    if (blockedUserIds.length > 0) {
       const selfAssigned = normalized.find(
-        (n) => n.assigneeUserId?.trim() === cleanApplicantId,
+        (n) => Boolean(n.assigneeUserId?.trim() && blockedUserIds.includes(n.assigneeUserId.trim())),
       );
       if (selfAssigned) {
+        const isSubmitter =
+          Boolean(cleanSubmitterId) &&
+          selfAssigned.assigneeUserId?.trim() === cleanSubmitterId &&
+          selfAssigned.assigneeUserId?.trim() !== cleanApplicantId;
         throw new PlmServiceError(
           'SOD_VIOLATION',
           403,
-          `职责分离（SoD）约束：申请人不可将自己指定为会签节点「${selfAssigned.roleLabel}」的确认人`,
+          isSubmitter
+            ? `职责分离（SoD）约束：实际提交人不可将自己指定为会签节点「${selfAssigned.roleLabel}」的确认人`
+            : `职责分离（SoD）约束：申请人不可将自己指定为会签节点「${selfAssigned.roleLabel}」的确认人`,
           {
             nodeId: selfAssigned.nodeId,
             role: selfAssigned.role,
             applicantUserId: cleanApplicantId,
+            submittedByUserId: cleanSubmitterId,
           },
         );
       }
