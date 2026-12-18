@@ -32,6 +32,7 @@ import {
   EcnVerifyCloseSchema,
   EcrCreateSchema,
   EcrTransitionSchema,
+  EcrUpdateSchema,
   nextSequenceNumber,
 } from './p2p3-common';
 import { evaluateEcnVerifyClose, evaluateEcrTransition } from './state-machines';
@@ -113,17 +114,28 @@ function resolveApplicant(name: string | undefined, actor: WorkbenchActor): stri
   return applicant;
 }
 
+function isEcrDraftOwner(actor: WorkbenchActor, ecr: Pick<PlmEcr, 'applicantUserId'>): boolean {
+  const ownerId = ecr.applicantUserId?.trim();
+  const actorId = actor.userId?.trim();
+  return Boolean(ownerId && actorId && ownerId === actorId);
+}
+
 async function auditEcrApplicant(
   db: Database,
   transaction: unknown,
   actor: WorkbenchActor,
-  action: 'create' | 'update_applicant' | 'submit' | 'submit_review',
+  action: 'create' | 'update' | 'update_applicant' | 'submit' | 'submit_review',
   ecrNo: string,
   applicantName: string,
   nowMs: number,
 ) {
   await db.getCollection('rd_workbox_audit_logs')!.model.create({
-    action: action === 'create' ? 'plmEcrCreate' : 'plmEcrTransition',
+    action:
+      action === 'create'
+        ? 'plmEcrCreate'
+        : action === 'update'
+          ? 'plmEcrUpdate'
+          : 'plmEcrTransition',
     actor_user_id: actor.userId,
     actor_name: safeDisplayName(actor.name) ?? '研发成员',
     detail_json: { ecrNo, action, applicantName },
@@ -131,41 +143,12 @@ async function auditEcrApplicant(
   }, { transaction });
 }
 
-export async function createEcr(
+async function resolveEcrImpactAndSafety(
   db: Database,
-  input: unknown,
-  actor: WorkbenchActor,
-  nowMs = Date.now(),
-  outerTransaction?: unknown,
-): Promise<PlmEcr> {
-  const parsed = EcrCreateSchema.safeParse(input);
-  if (!parsed.success) {
-    throw new PlmServiceError('INVALID_ECR_INPUT', 400, 'ECR 变更申请字段校验失败', {
-      issues: parsed.error.issues.slice(0, 8),
-    });
-  }
-  const data = parsed.data;
-  (await optionGuard(db, 'change_scope', data.changeScope, outerTransaction))();
-  const applicant = resolveApplicant(data.applicantName, actor);
-  const targetMaterials = normalizeTargetMaterials(data.targetMaterials);
-  if (targetMaterials.length === 0) {
-    throw new PlmServiceError('INVALID_ECR_INPUT', 400, '请至少提供 1 个关联料号');
-  }
-
-  const isJlQa005 = data.formMode === 'jl_qa_005' || data.reviewNodes !== undefined;
-  const involvesCertification = Boolean(data.involvesCertification);
-  const reviewNodes = isJlQa005
-    ? normalizeAndValidateReviewNodes(await resolveReviewers(db, data.reviewNodes ?? [], outerTransaction), {
-        involvesCertification,
-        requireDqeAssignee: data.submitImmediately !== false,
-        applicantUserId: actor.userId,
-        submittedByUserId: data.submitImmediately === false ? null : actor.userId,
-      })
-    : [];
-
-  const txOpts = outerTransaction ? { transaction: outerTransaction } : {};
-
-  // Auto-run multi-level Where-Used for every target material + check safety-critical compliance certs!
+  targetMaterials: string[],
+  involvesCertification: boolean,
+  txOpts: Record<string, unknown>,
+): Promise<{ affectedProducts: PlmEcrAffectedProduct[]; safetyImpactFlag: boolean }> {
   const affectedMap = new Map<string, PlmEcrAffectedProduct>();
   const matsToCheckCerts = new Set<string>(targetMaterials);
 
@@ -240,6 +223,49 @@ export async function createEcr(
     return certs.length > 0 ? { ...ap, safetyCertNos: Array.from(new Set(certs)) } : ap;
   });
 
+  return { affectedProducts, safetyImpactFlag };
+}
+
+export async function createEcr(
+  db: Database,
+  input: unknown,
+  actor: WorkbenchActor,
+  nowMs = Date.now(),
+  outerTransaction?: unknown,
+): Promise<PlmEcr> {
+  const parsed = EcrCreateSchema.safeParse(input);
+  if (!parsed.success) {
+    throw new PlmServiceError('INVALID_ECR_INPUT', 400, 'ECR 变更申请字段校验失败', {
+      issues: parsed.error.issues.slice(0, 8),
+    });
+  }
+  const data = parsed.data;
+  (await optionGuard(db, 'change_scope', data.changeScope, outerTransaction))();
+  const applicant = resolveApplicant(data.applicantName, actor);
+  const targetMaterials = normalizeTargetMaterials(data.targetMaterials);
+  if (targetMaterials.length === 0) {
+    throw new PlmServiceError('INVALID_ECR_INPUT', 400, '请至少提供 1 个关联料号');
+  }
+
+  const isJlQa005 = data.formMode === 'jl_qa_005' || data.reviewNodes !== undefined;
+  const involvesCertification = Boolean(data.involvesCertification);
+  const reviewNodes = isJlQa005
+    ? normalizeAndValidateReviewNodes(await resolveReviewers(db, data.reviewNodes ?? [], outerTransaction), {
+        involvesCertification,
+        requireDqeAssignee: data.submitImmediately !== false,
+        applicantUserId: actor.userId,
+        submittedByUserId: data.submitImmediately === false ? null : actor.userId,
+      })
+    : [];
+
+  const txOpts = outerTransaction ? { transaction: outerTransaction } : {};
+  const { affectedProducts, safetyImpactFlag } = await resolveEcrImpactAndSafety(
+    db,
+    targetMaterials,
+    involvesCertification,
+    txOpts,
+  );
+
   const model = db.getCollection('rd_plm_ecrs')!.model;
   const existing = (await model.findAll(txOpts)).map(toPlain);
   const nowIso = new Date(nowMs).toISOString();
@@ -298,6 +324,182 @@ export async function createEcr(
   return outerTransaction ? insert(outerTransaction) : db.sequelize.transaction(insert);
 }
 
+export async function updateEcr(
+  db: Database,
+  input: unknown,
+  actor: WorkbenchActor,
+  options: { nowMs?: number; isAdmin?: boolean; isAdminOrPmo?: boolean } = {},
+): Promise<PlmEcr> {
+  const parsed = EcrUpdateSchema.safeParse(input);
+  if (!parsed.success) {
+    throw new PlmServiceError('INVALID_ECR_INPUT', 400, 'ECR 草稿编辑字段校验失败', {
+      issues: parsed.error.issues.slice(0, 8),
+    });
+  }
+  const data = parsed.data;
+  const targetMaterials = normalizeTargetMaterials(data.targetMaterials);
+  if (targetMaterials.length === 0) {
+    throw new PlmServiceError('INVALID_ECR_INPUT', 400, '请至少提供 1 个关联料号');
+  }
+  const nowMs = options.nowMs ?? Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+
+  return db.sequelize.transaction(async (transaction: any) => {
+    (await optionGuard(db, 'change_scope', data.changeScope, transaction))();
+    const ecrModel = db.getCollection('rd_plm_ecrs')!.model;
+    const row = await ecrModel.findOne({
+      where: { ecr_no: data.ecrNo },
+      transaction,
+      lock: transaction?.LOCK?.UPDATE ?? 'UPDATE',
+    });
+    if (!row) {
+      throw new PlmServiceError('ECR_NOT_FOUND', 404, `未找到变更申请单：${data.ecrNo}`);
+    }
+    const plain = toPlain(row);
+    const existing = mapEcrRow(plain);
+
+    if (existing.isHistoricalImport) {
+      throw new PlmServiceError(
+        'HISTORICAL_IMPORT_READONLY',
+        409,
+        `历史导入记录 ${data.ecrNo} 为只读归档，不允许编辑`,
+      );
+    }
+    if (existing.status !== 'draft') {
+      throw new PlmServiceError(
+        'INVALID_ECR_STATE',
+        409,
+        `变更申请 ${data.ecrNo} 当前状态为「${existing.status}」，仅草稿状态允许编辑`,
+      );
+    }
+    const isOwner = isEcrDraftOwner(actor, existing);
+    const isPrivileged = Boolean(options.isAdmin || options.isAdminOrPmo);
+    if (!isOwner && !isPrivileged) {
+      throw new PlmServiceError(
+        'ECR_DRAFT_FORBIDDEN',
+        403,
+        `无权编辑草稿 ${data.ecrNo}：仅原申请人或管理员/PMO 可修改草稿`,
+        {
+          ecrNo: data.ecrNo,
+          applicantUserId: existing.applicantUserId?.trim() || null,
+          actorUserId: actor.userId?.trim() || null,
+        },
+      );
+    }
+    const applicantChanged =
+      data.applicantName !== undefined && data.applicantName.trim() !== existing.applicant;
+    if (applicantChanged && !isOwner) {
+      throw new PlmServiceError('ECR_EDIT_FORBIDDEN', 403, '仅原发起人可修改申请人');
+    }
+    const applicant =
+      data.applicantName !== undefined && isOwner
+        ? resolveApplicant(data.applicantName, actor)
+        : existing.applicant;
+
+    const submitImmediately = data.submitImmediately === true;
+    const isJlQa005 =
+      data.formMode === 'jl_qa_005' ||
+      data.reviewNodes !== undefined ||
+      (existing.reviewNodes?.length ?? 0) > 0;
+    const involvesCertification =
+      data.involvesCertification !== undefined
+        ? Boolean(data.involvesCertification)
+        : Boolean(existing.involvesCertification);
+
+    const sourceNodes =
+      data.reviewNodes ??
+      (existing.reviewNodes ?? []).map((n) => ({
+        nodeId: n.nodeId,
+        role: n.role,
+        roleLabel: n.roleLabel,
+        assigneeName: n.assigneeName,
+        assigneeUserId: n.assigneeUserId ?? null,
+        assigneeMemberKey: n.assigneeMemberKey ?? null,
+        required: n.required,
+      }));
+
+    const reviewNodes = isJlQa005
+      ? normalizeAndValidateReviewNodes(await resolveReviewers(db, sourceNodes, transaction), {
+          involvesCertification,
+          requireDqeAssignee: submitImmediately,
+          applicantUserId: existing.applicantUserId ?? actor.userId,
+          submittedByUserId: submitImmediately ? actor.userId : null,
+        })
+      : [];
+
+    const { affectedProducts, safetyImpactFlag } = await resolveEcrImpactAndSafety(
+      db,
+      targetMaterials,
+      involvesCertification,
+      { transaction },
+    );
+
+    const nextStatus: PlmEcrStatus = submitImmediately
+      ? isJlQa005
+        ? 'in_review'
+        : 'evaluating'
+      : 'draft';
+
+    const updatePayload = {
+      title: data.title,
+      ...(data.changeScope !== undefined && { change_scope: data.changeScope }),
+      reason_type: data.reasonType ?? existing.reasonType,
+      target_materials_json: targetMaterials,
+      affected_products_json: affectedProducts,
+      safety_impact_flag: safetyImpactFlag,
+      mold_cost_est: data.moldCostEst !== undefined ? data.moldCostEst : existing.moldCostEst,
+      obsolete_stock_est:
+        data.obsoleteStockEst !== undefined ? data.obsoleteStockEst : existing.obsoleteStockEst,
+      cycle_days_est: data.cycleDaysEst !== undefined ? data.cycleDaysEst : existing.cycleDaysEst,
+      status: nextStatus,
+      applicant,
+      submitted_by_user_id: submitImmediately ? actor.userId : null,
+      eval_note: data.evalNote !== undefined ? data.evalNote.trim() || null : plain.eval_note,
+      apply_date:
+        data.applyDate !== undefined
+          ? data.applyDate.trim() || existing.applyDate || nowIso.slice(0, 10)
+          : plain.apply_date,
+      project_name:
+        data.projectName !== undefined ? data.projectName.trim() || null : plain.project_name,
+      product_model:
+        data.productModel !== undefined ? data.productModel.trim() || null : plain.product_model,
+      before_change_desc:
+        data.beforeChangeDesc !== undefined
+          ? data.beforeChangeDesc.trim() || null
+          : plain.before_change_desc,
+      after_change_plan:
+        data.afterChangePlan !== undefined
+          ? data.afterChangePlan.trim() || null
+          : plain.after_change_plan,
+      rohs_compliant:
+        data.rohsCompliant !== undefined ? Boolean(data.rohsCompliant) : Boolean(plain.rohs_compliant),
+      rd_test_result:
+        data.rdTestResult !== undefined ? data.rdTestResult.trim() || null : plain.rd_test_result,
+      qa_test_result:
+        data.qaTestResult !== undefined ? data.qaTestResult.trim() || null : plain.qa_test_result,
+      pilot_run_qty:
+        data.pilotRunQty !== undefined ? data.pilotRunQty : plain.pilot_run_qty,
+      inventory_plan_json:
+        data.inventoryPlan !== undefined ? data.inventoryPlan : plain.inventory_plan_json,
+      involves_certification: involvesCertification,
+      notify_departments_json:
+        data.notifyDepartments !== undefined
+          ? data.notifyDepartments
+          : existing.notifyDepartments ?? [],
+      review_nodes_json: reviewNodes,
+    };
+
+    await ecrModel.update(updatePayload, { where: { ecr_no: data.ecrNo }, transaction });
+    await auditEcrApplicant(db, transaction, actor, 'update', data.ecrNo, applicant, nowMs);
+
+    return mapEcrRow({
+      ...plain,
+      ...updatePayload,
+      updatedAt: nowIso,
+    });
+  });
+}
+
 export async function transitionEcr(
   db: Database,
   input: unknown,
@@ -348,7 +550,7 @@ export async function transitionEcr(
       if (ecr.isHistoricalImport) {
         throw new PlmServiceError('HISTORICAL_IMPORT_READONLY', 409, '历史导入记录不可编辑或提交');
       }
-      const isOwner = Boolean(actor.userId && ecr.applicantUserId && actor.userId === ecr.applicantUserId);
+      const isOwner = isEcrDraftOwner(actor, ecr);
       const editing = action === 'update_applicant' || applicantName !== undefined;
       if (editing && !isOwner) {
         throw new PlmServiceError('ECR_EDIT_FORBIDDEN', 403, '仅原发起人可修改申请人');

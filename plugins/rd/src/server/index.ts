@@ -164,6 +164,7 @@ export {
   diffBomBaselines,
   listEcrs,
   createEcr,
+  updateEcr,
   transitionEcr,
   signoffEcnCcb,
   verifyCloseEcn,

@@ -2,7 +2,7 @@ import { useCallback, useState, type Dispatch, type SetStateAction } from 'react
 import type { PlmEcn, PlmEcr, PlmEcrAction, PlmEcrCreateInput, PlmEcrTransitionInput } from '../../shared/plm/index.js';
 import { errorText } from '../api/feedback';
 import { invalidateSwr } from '../api/routeCache';
-import { createPlmEcr, dispatchPlmEcrNotify, PlmApiError, signoffPlmEcrNode, transitionPlmEcr } from './plmApi.js';
+import { createPlmEcr, dispatchPlmEcrNotify, PlmApiError, signoffPlmEcrNode, transitionPlmEcr, updatePlmEcr } from './plmApi.js';
 import type { PlmChangeSubTab } from './PlmEcnBoard.js';
 import type { ActiveDrawerKind, PlmTabKey } from './usePlmWorkspaceState.js';
 
@@ -22,6 +22,7 @@ export function usePlmEcrActions({
   const [signingEcrNode, setSigningEcrNode] = useState<boolean>(false);
   const [dispatchingEcrNotify, setDispatchingEcrNotify] = useState<boolean>(false);
   const [creatingEcr, setCreatingEcr] = useState<boolean>(false);
+  const [updatingEcr, setUpdatingEcr] = useState<boolean>(false);
 
   const handleCreateEcr = useCallback(
     async (input: PlmEcrCreateInput) => {
@@ -33,12 +34,36 @@ export function usePlmEcrActions({
         setTab('ecn');
         setChangeSubTab('ecr');
         setActiveDrawer({ kind: 'ecr', ecrNo: res.ecr.ecrNo });
-        onToast?.(`已发起变更申请 ${res.ecr.ecrNo}`);
+        onToast?.(
+          res.ecr.status === 'draft'
+            ? `已保存草稿 ${res.ecr.ecrNo}`
+            : `已发起变更申请 ${res.ecr.ecrNo}`,
+        );
       } finally {
         setCreatingEcr(false);
       }
     },
     [onToast, setTab, setEcrs, setChangeSubTab, setActiveDrawer],
+  );
+
+  const handleUpdateEcr = useCallback(
+    async (ecrNo: string, input: PlmEcrCreateInput) => {
+      setUpdatingEcr(true);
+      try {
+        const res = await updatePlmEcr({ ecrNo, ...input });
+        invalidateSwr('plm:ecrs');
+        setEcrs((prev) => prev.map((x) => (x.ecrNo === res.ecr.ecrNo ? res.ecr : x)));
+        setActiveDrawer({ kind: 'ecr', ecrNo: res.ecr.ecrNo });
+        onToast?.(
+          res.ecr.status === 'draft'
+            ? `已保存草稿 ${res.ecr.ecrNo}`
+            : `已提交并发起会签 ${res.ecr.ecrNo}`,
+        );
+      } finally {
+        setUpdatingEcr(false);
+      }
+    },
+    [onToast, setEcrs, setActiveDrawer],
   );
 
   const handleTransitionEcr = useCallback(
@@ -136,7 +161,9 @@ export function usePlmEcrActions({
     signingEcrNode,
     dispatchingEcrNotify,
     creatingEcr,
+    updatingEcr,
     handleCreateEcr,
+    handleUpdateEcr,
     handleTransitionEcr,
     handleSignoffEcrNode,
     handleDispatchEcrNotify,

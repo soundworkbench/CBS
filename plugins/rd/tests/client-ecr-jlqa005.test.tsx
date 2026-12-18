@@ -411,4 +411,121 @@ describe('JL-QA-005 V1.5 ECR Frontend Components', () => {
       }),
     ]);
   });
+
+  it('allows reopening a saved ECR draft to edit all fields, save draft again, or submit to review (#215)', async () => {
+    const draftEcr: PlmEcr = {
+      ...SAMPLE_ECR,
+      ecrNo: 'ECR-2026-0099',
+      status: 'draft',
+      title: '草稿初始标题',
+      projectName: '旧项目名',
+      productModel: 'SW-OLD',
+      beforeChangeDesc: '旧描述',
+      afterChangePlan: '旧方案',
+      involvesCertification: false,
+      reviewNodes: [
+        {
+          nodeId: 'node_dqe_1',
+          role: 'dqe',
+          roleLabel: '质量人员 (DQE)',
+          assigneeName: '',
+          assigneeUserId: null,
+          required: true,
+          lockedReason: '质量人员 (DQE) 强制必复核',
+          status: 'pending',
+        },
+      ],
+    };
+
+    // 1. Board shows 编辑草稿 button for draft rows
+    const onSelectEcr = vi.fn();
+    const { container: boardContainer } = render(
+      <PlmEcrBoard
+        ecrs={[draftEcr]}
+        searchQuery=""
+        selectedEcrNo={null}
+        canWrite={true}
+        onSelectEcr={onSelectEcr}
+        onOpenNewEcr={vi.fn()}
+      />,
+    );
+    const openBtn = boardContainer.querySelector('[data-plm-ecr-open-detail="ECR-2026-0099"]')!;
+    expect(openBtn.textContent).toBe('编辑草稿');
+    fireEvent.click(openBtn);
+    expect(onSelectEcr).toHaveBeenCalledWith(draftEcr);
+
+    // 2. Opening draft in PlmEcrDetailContent with onUpdateDraft renders full editable form pre-populated
+    const onUpdateDraft = vi.fn().mockResolvedValue(undefined);
+    const { container } = render(
+      <PlmEcrDetailContent
+        ecr={draftEcr}
+        onTransition={vi.fn().mockResolvedValue(undefined)}
+        onUpdateDraft={onUpdateDraft}
+        onCancel={vi.fn()}
+      />,
+    );
+
+    expect(container.querySelector('[data-plm-ecr-draft-editor="ECR-2026-0099"]')).not.toBeNull();
+    const titleInput = container.querySelector('#plmNewEcrTitle') as HTMLInputElement;
+    const projectInput = container.querySelector('#plmEcrProjectName') as HTMLInputElement;
+    const modelInput = container.querySelector('#plmEcrProductModel') as HTMLInputElement;
+    const beforeInput = container.querySelector('#plmEcrBeforeDesc') as HTMLTextAreaElement;
+    const afterInput = container.querySelector('#plmEcrAfterPlan') as HTMLTextAreaElement;
+
+    expect(titleInput.value).toBe('草稿初始标题');
+    expect(projectInput.value).toBe('旧项目名');
+    expect(modelInput.value).toBe('SW-OLD');
+    expect(beforeInput.value).toBe('旧描述');
+    expect(afterInput.value).toBe('旧方案');
+
+    // Edit fields and save draft again
+    fireEvent.change(titleInput, { target: { value: '草稿更新后标题' } });
+    fireEvent.change(projectInput, { target: { value: '新项目名' } });
+    fireEvent.change(modelInput, { target: { value: 'SW-NEW' } });
+    fireEvent.change(beforeInput, { target: { value: '更新后的变更前描述' } });
+    fireEvent.change(afterInput, { target: { value: '更新后的变更后方案' } });
+
+    fireEvent.click(container.querySelector('[data-plm-save-ecr-draft]')!);
+    await waitFor(() => {
+      expect(onUpdateDraft).toHaveBeenCalledTimes(1);
+    });
+    expect(onUpdateDraft.mock.calls[0]![0]).toBe(draftEcr);
+    expect(onUpdateDraft.mock.calls[0]![1]).toMatchObject({
+      title: '草稿更新后标题',
+      projectName: '新项目名',
+      productModel: 'SW-NEW',
+      beforeChangeDesc: '更新后的变更前描述',
+      afterChangePlan: '更新后的变更后方案',
+      submitImmediately: false,
+    });
+
+    // Select bound DQE reviewer and click 提交并发起会签
+    const submitBtn = container.querySelector('[data-plm-submit-ecr]')!;
+    expect(submitBtn.textContent).toBe('提交并发起会签');
+
+    const dqeRow = container.querySelector('[data-plm-draft-node-role="dqe"]') as HTMLElement;
+    const dqeTrigger = dqeRow.querySelector('[role="combobox"]') as HTMLElement;
+    await waitFor(
+      async () => {
+        await chooseOption(dqeTrigger, 'u_dqe');
+      },
+      { timeout: 2000 },
+    );
+
+    fireEvent.click(submitBtn);
+    await waitFor(() => {
+      expect(onUpdateDraft).toHaveBeenCalledTimes(2);
+    });
+    expect(onUpdateDraft.mock.calls[1]![1]).toMatchObject({
+      title: '草稿更新后标题',
+      submitImmediately: true,
+      reviewNodes: [
+        expect.objectContaining({
+          role: 'dqe',
+          assigneeName: '李质量',
+          assigneeUserId: 'u_dqe',
+        }),
+      ],
+    });
+  });
 });
