@@ -7,9 +7,11 @@ const maxFile = 30 * MiB;
 const maxTotal = 80 * MiB;
 const maxCount = 200;
 
+export class InvalidPreviewEntry extends Error {}
+
 export function checkPath(name: string) {
   if (!name || name.length > 512 || /[\\:\x00-\x1f\x7f]/.test(name) ||
-      name.split('/').some(part => !part || /^\s*\.{1,2}\s*$/.test(part))) throw Error('path');
+      name.split('/').some(part => !part || /^\s*\.{1,2}\s*$/.test(part))) throw new InvalidPreviewEntry('path');
 }
 
 export function validateEntries(entries: PreviewEntry[]) {
@@ -57,7 +59,7 @@ async function openZip(bytes: Buffer) {
   const files = Object.values(zip.files);
   if (files.length !== sizes.length) throw Error('duplicate');
   const entries = files.map((f, i) => {
-    if (f.unsafeOriginalName && f.unsafeOriginalName !== f.name) throw Error('path');
+    if (f.unsafeOriginalName && f.unsafeOriginalName !== f.name) throw new InvalidPreviewEntry('path');
     return { name: f.name.replace(/\/$/, ''), size: sizes[i], directory: f.dir };
   });
   validateEntries(entries);

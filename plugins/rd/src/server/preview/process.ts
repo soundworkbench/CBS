@@ -31,6 +31,7 @@ export async function processPreview(input: PreviewInput, wasmBinary?: ArrayBuff
   let bytes: Buffer = Buffer.from(input.bytes.buffer, input.bytes.byteOffset, input.bytes.byteLength);
   if (bytes.length > 80 * MiB) throw Error('size');
   if (previewKind(name) === 'archive') {
+    if (member !== undefined) checkPath(member);
     const archive = await openArchive(name, bytes, wasmBinary);
     const layers = listLayers(archive.entries);
     if (!member && mode === 'list') return { data: archive.entries };
@@ -45,7 +46,6 @@ export async function processPreview(input: PreviewInput, wasmBinary?: ArrayBuff
       return { data: await renderBoard(archive.read(boardNames)) };
     }
     if (!member || !['file', 'structure'].includes(mode)) throw Error('mode');
-    checkPath(member);
     if (!previewKind(member) || previewKind(member) === 'archive') throw Error('type');
     const content = archive.read([member]).get(member);
     if (!content) throw Error('missing');

@@ -61,6 +61,38 @@ it('uses the packaged WASM reader after role, package lock and digest checks on 
   expect((await invoke('member', 'file', 'page.pdf')).status).toBe(409);
 });
 
+it('returns a fixed 400 for invalid requested or stored archive paths and keeps malformed archives at 422', async () => {
+  const pkg = { package_code: 'PKG', sign_before_download: false, status: 'released' };
+  const file = { file_id: 'DOC', drawing_package_id: 'PKG', file_name: 'docs.zip',
+    storage_key: 'files/docs.zip', sha256: '' };
+  const db = { getCollection: (name: string) => ({ model: {
+    findOne: async () => name === 'rd_plm_files' ? file : pkg,
+    findAll: async () => [],
+  } }) };
+  const actions = builtActions();
+  async function invoke(bytes: Buffer, member?: string) {
+    file.sha256 = createHash('sha256').update(bytes).digest('hex');
+    const action = actions(db, { storageAdapter: { getObject: async () => bytes } }).drawingPkgDownload;
+    const ctx: any = {
+      state: { currentUser: { id: 7, roles: ['member'] }, currentRole: 'member' },
+      request: { method: 'GET', query: { package_code: 'PKG', file_id: 'DOC', preview: member ? 'file' : 'list', member } },
+    };
+    await action(ctx, async () => {});
+    return ctx;
+  }
+  const archive = (name: string) => new JSZip().file(name, '%PDF-1.4', { createFolders: false })
+    .generateAsync({ type: 'nodebuffer' });
+  const valid = await archive('page.pdf');
+  const error = { code: 'ECAD_PREVIEW_INVALID_ENTRY', message: '压缩包条目名称无效' };
+  for (const name of ['../private.pdf', '/private.pdf', 'private\0.pdf']) {
+    for (const ctx of [await invoke(valid, name), await invoke(await archive(name))]) {
+      expect(ctx.status).toBe(400);
+      expect(ctx.body).toEqual({ ...error, error });
+    }
+  }
+  expect((await invoke(Buffer.from('invalid zip'))).status).toBe(422);
+});
+
 it('limits member paths and both individual and aggregate sizes', () => {
   for (const name of ['../a','/a','a//b','a/../b','C:/a','a\\b','a\0b']) expect(() => checkPath(name)).toThrow();
   const list = (count: number, size: number) => Array.from({ length: count }, (_, i) => ({
@@ -161,7 +193,7 @@ it('maps Cadence Allegro .art layers, excludes place.txt and renders sanitized m
   expect(classifyLayer('gerber/ssb.art')).toEqual({ type: 'silkscreen', side: 'bottom' });
   expect(classifyLayer('gerber/pastemask_top.art')).toEqual({ type: 'solderpaste', side: 'top' });
   expect(classifyLayer('gerber/spb.art')).toEqual({ type: 'solderpaste', side: 'bottom' });
-  expect(classifyLayer('gerber/drill_pth.art')).toEqual({ type: 'drill', side: 'all' });
+  expect(classifyLayer('gerber/drill_pth.art')).toBeNull();
   for (const excluded of ['place.txt', 'smt_place_top.txt', 'bom_rev1.txt', 'notes.txt', 'a.rep', 'a.lst', 'a.log', 'a.pdf', 'adb.art', 'adt.art']) {
     expect(classifyLayer('gerber/' + excluded)).toBeNull();
   }

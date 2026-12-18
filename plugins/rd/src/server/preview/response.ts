@@ -29,7 +29,8 @@ async function parse(input: PreviewInput) {
       const timer = setTimeout(reject, 15000);
       worker.once('message', result => {
         clearTimeout(timer);
-        if (result) resolve(result);
+        if (result === 'ECAD_PREVIEW_INVALID_ENTRY') reject(result);
+        else if (result) resolve(result);
         else reject();
       });
       worker.once('error', err => {
@@ -41,7 +42,10 @@ async function parse(input: PreviewInput) {
         reject();
       });
     });
-  } catch {
+  } catch (error) {
+    if (error === 'ECAD_PREVIEW_INVALID_ENTRY') {
+      throw new PlmServiceError(error, 400, '压缩包条目名称无效');
+    }
     throw new PlmServiceError('INVALID_PREVIEW', 422, '文件损坏、格式不支持或超过预览限制');
   } finally {
     await worker.terminate();

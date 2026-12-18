@@ -20,6 +20,8 @@ export function isExcellonDrill(text: string): boolean {
 }
 
 function classifyAllegroLayer(stem: string): { type: string; side: string } | null {
+  // Allegro drill drawings contain symbols and legends, not drilled holes.
+  if (/(?:^|[_.-])drill/.test(stem)) return null;
   // Match the full layer suffix before the side alone can be mistaken for copper.
   if (/(?:^|[_.-])(?:(?:soldermask|sm)[_.-]top|smt)$/.test(stem)) {
     return { type: 'soldermask', side: 'top' };
@@ -42,7 +44,6 @@ function classifyAllegroLayer(stem: string): { type: string; side: string } | nu
   if (/(?:^|[_.-])(?:boardoutline|outline|edge|profile).*$/.test(stem)) {
     return { type: 'outline', side: 'all' };
   }
-  if (/(?:^|[_.-])drill.*$/.test(stem)) return { type: 'drill', side: 'all' };
   if (/(?:^|[_.-])(?:art(?:0?[2-9]|1[0-6])|in\d+|(?:gnd|pwr|vcc|inner)\d*)(?:[_.-].*)?$/.test(stem)) {
     return { type: 'copper', side: 'inner' };
   }
@@ -58,7 +59,8 @@ export function classifyLayer(
   const base = (filename.split('/').pop() ?? '').toLowerCase();
   if (!base || isExcludedGerber(base)) return null;
   if (base.endsWith('.art')) return classifyAllegroLayer(base.slice(0, -4));
-  if (/\.(?:drl|rou|ncd)$/.test(base)) return { type: 'drill', side: 'all' };
+  if (base.endsWith('.rou')) return null;
+  if (/\.(?:drl|ncd|xln)$/.test(base)) return { type: 'drill', side: 'all' };
   if (/\.txt$/i.test(base)) {
     return /(?:drill|drl|nc|excellon|pth|npth)/i.test(base) && !/(?:readme|note|info|spec|change|history)/i.test(base)
       ? { type: 'drill', side: 'all' }
@@ -120,16 +122,11 @@ export async function renderBoard(files: Map<string, Buffer>): Promise<Board> {
   for (const [filename, data] of files) {
     const base = (filename.split('/').pop() ?? '').toLowerCase();
     if (!base || isExcludedGerber(base)) continue;
-    const gerber = data.toString('ascii');
-    const textFile = base.endsWith('.txt');
-    if (textFile && !isExcellonDrill(gerber)) continue;
-    if (gerber.includes('\0')) throw Error('binary');
-    if (textFile) {
-      layers.push({ filename, gerber, type: 'drill', side: 'all', options: { id: 'layer' + index++ } });
-      continue;
-    }
-    const layer = classifyLayer(filename, identified);
+    const layer = base.endsWith('.txt') ? { type: 'drill', side: 'all' } : classifyLayer(filename, identified);
     if (!layer) continue;
+    const gerber = data.toString('ascii');
+    if (layer.type === 'drill' && (!isExcellonDrill(gerber) || /%(?:FS|MO)/i.test(gerber))) continue;
+    if (gerber.includes('\0')) throw Error('binary');
     layers.push({ filename, gerber, type: layer.type, side: layer.side, options: { id: 'layer' + index++ } });
   }
   if (!layers.length) throw Error('layers');
