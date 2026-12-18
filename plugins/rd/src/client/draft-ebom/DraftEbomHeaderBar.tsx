@@ -1,3 +1,4 @@
+import { formatProjectDisplayName } from '../ui/formatFileSize';
 import React from 'react';
 import { FileSpreadsheet, Lock, Plus } from 'lucide-react';
 import {
@@ -104,7 +105,7 @@ export function DraftEbomHeaderBar({
             </span>
           </div>
           <div style={{ marginTop: 4, fontSize: 12, color: DRAFT_EBOM_TOKENS.textSecondary }}>
-            项目：{detail.bom.projectId || '-'} · 规划型号：{detail.bom.planningModelCode || '-'} · 负责人：{detail.bom.ownerName}
+            项目：{formatProjectDisplayName(detail.bom.projectId)} · 规划型号：{detail.bom.planningModelCode || '-'} · 负责人：{detail.bom.ownerName}
           </div>
         </div>
 

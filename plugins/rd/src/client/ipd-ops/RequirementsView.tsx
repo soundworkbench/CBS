@@ -35,6 +35,7 @@ import {
 } from '../../shared/ipd-ops/index';
 import { errorText } from '../api/feedback';
 import { getCached, invalidateSwr, swrFetch, useSwrScopeKey } from '../api/routeCache';
+import { formatProjectDisplayName } from '../ui/formatFileSize';
 import { dismissOverlayFromButton } from '../ui/overlayStack';
 import { RdSelect } from '../ui/RdSelect';
 import { useListPage } from '../ui/useListPage';
@@ -79,8 +80,7 @@ function stopClick(event: React.MouseEvent) {
 }
 
 function projectLabelFor(projectId: string | null | undefined, map: Map<string, string>): string {
-  if (!projectId) return '—';
-  return map.get(projectId) || projectId;
+  return formatProjectDisplayName(projectId, projectId ? map.get(projectId) : undefined);
 }
 
 export interface RequirementsViewProps {
@@ -477,7 +477,8 @@ export function RequirementsView({
                     onCheckedChange={(v) => toggleSelectAll(v === true)}
                   />
                 </TableHead>
-                <TableHead>需求编号 / 标题</TableHead>
+                <TableHead>需求标题</TableHead>
+                <TableHead>所属项目</TableHead>
                 <TableHead>层级</TableHead>
                 <TableHead>来源</TableHead>
                 <TableHead>优先级</TableHead>
@@ -488,13 +489,12 @@ export function RequirementsView({
             </TableHeader>
             <TableBody>
               {loading && !data ? (
-                <TableRow><TableCell colSpan={8} className="rd-empty-cell">正在加载需求数据…</TableCell></TableRow>
+                <TableRow><TableCell colSpan={9} className="rd-empty-cell">正在加载需求数据…</TableCell></TableRow>
               ) : visibleFlat.length === 0 ? (
-                <TableRow><TableCell colSpan={8} className="rd-empty-cell">当前筛选条件下暂无需求记录</TableCell></TableRow>
+                <TableRow><TableCell colSpan={9} className="rd-empty-cell">当前筛选条件下暂无需求记录</TableCell></TableRow>
               ) : (
                 visibleFlat.map(({ item, depth, childCount }) => {
                   const isCollapsed = collapsedIds.has(item.id);
-                  const isMeegle = item.sourceSystem === 'meegle';
                   return (
                     <TableRow
                       key={item.id}
@@ -517,7 +517,7 @@ export function RequirementsView({
                             <button
                               type="button"
                               className="rd-expand-btn"
-                              aria-label={`${isCollapsed ? '展开' : '折叠'}子需求 ${item.reqCode}`}
+                              aria-label={`${isCollapsed ? '展开' : '折叠'}子需求 ${item.title}`}
                               aria-expanded={!isCollapsed}
                               onClick={(e) => {
                                 e.stopPropagation();
@@ -533,24 +533,20 @@ export function RequirementsView({
                             </button>
                           ) : null}
                           <div style={{ minWidth: 0 }}>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                              <span style={{ fontWeight: 500 }}>{item.title}</span>
-                              {isMeegle && <span className="rd-ro-badge">{item.writebackEnabled ? '飞书同步' : '飞书只读'}</span>}
-                            </div>
-                            <div style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>
-                              {item.reqCode}
-                              {item.projectId ? ` · ${projectLabelFor(item.projectId, projectMap)}` : ''}
-                              {childCount > 0 ? ` · ${childCount} 项子需求` : ''}
-                            </div>
+                            <div className="rd-cell-clamp-2" title={item.title} style={{ fontWeight: 500 }}>{item.title}</div>
+                            {childCount > 0 ? (
+                              <div style={{ fontSize: 11.5, color: 'var(--muted-foreground)' }}>{childCount} 项子需求</div>
+                            ) : null}
                           </div>
                         </div>
                       </TableCell>
-                      <TableCell>{IPD_REQ_LAYER_LABELS[item.reqLayer]}</TableCell>
-                      <TableCell>{item.source}</TableCell>
-                      <TableCell><StatusPill tone={REQ_PRIORITY_TONE[item.priority]}>{item.priority}</StatusPill></TableCell>
-                      <TableCell><StatusPill tone={REQ_STATUS_TONE[item.status]}>{item.status}</StatusPill></TableCell>
-                      <TableCell>{item.linkedTaskCount}</TableCell>
-                      <TableCell>{item.ownerName || '—'}</TableCell>
+                      <TableCell className="rd-col-nowrap">{projectLabelFor(item.projectId, projectMap)}</TableCell>
+                      <TableCell className="rd-col-nowrap">{IPD_REQ_LAYER_LABELS[item.reqLayer]}</TableCell>
+                      <TableCell className="rd-col-nowrap">{item.source}</TableCell>
+                      <TableCell className="rd-col-nowrap"><StatusPill tone={REQ_PRIORITY_TONE[item.priority]}>{item.priority}</StatusPill></TableCell>
+                      <TableCell className="rd-col-nowrap"><StatusPill tone={REQ_STATUS_TONE[item.status]}>{item.status}</StatusPill></TableCell>
+                      <TableCell className="rd-col-nowrap rd-align-right">{item.linkedTaskCount}</TableCell>
+                      <TableCell className="rd-col-nowrap">{item.ownerName || '—'}</TableCell>
                     </TableRow>
                   );
                 })
@@ -651,7 +647,7 @@ export function RequirementsView({
                 style={{ ...INPUT_STYLE, width: '100%' }}
                 options={[
                   { value: '', label: '未关联项目' },
-                  ...projectOptions.map((p) => ({ value: p.projectId, label: p.projectName || p.projectId })),
+                  ...projectOptions.map((p) => ({ value: p.projectId, label: formatProjectDisplayName(p.projectId, p.projectName) })),
                 ]}
               />
             </label>
@@ -716,6 +712,24 @@ export function RequirementsView({
               )}
             </div>
           </div>
+          {editing ? (
+            <div
+              data-drawer-sync-meta="requirement"
+              style={{
+                marginTop: 8,
+                padding: '8px 10px',
+                borderTop: NEUTRAL_BORDER,
+                fontSize: 11.5,
+                color: IPD_OPS_TOKENS.textSecondary,
+                display: 'flex',
+                flexWrap: 'wrap',
+                gap: '4px 12px',
+              }}
+            >
+              <span>需求编号：{editing.reqCode}</span>
+              <span>同步来源：{synced ? (editing.writebackEnabled ? '飞书同步' : '飞书只读') : '本地创建'}</span>
+            </div>
+          ) : null}
         </form>
       </RightDrawer>
     </section>

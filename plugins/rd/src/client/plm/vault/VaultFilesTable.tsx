@@ -192,7 +192,7 @@ export function VaultFilesTable({
         name="vault-files" label="受控电子仓文件" rows={filteredFiles} rowKey={file => file.fileId}
         loading={loading} empty={loading ? '正在加载受控电子仓…' : '当前筛选条件下暂无受控文件'}
         columns={([
-          { key: 'fileName', header: '受控文件 / 类别', cell: f => (
+          { key: 'fileName', header: '受控文件', cell: f => (
             <div className="plm-file-cell">
               <span className="plm-file-name">
                 {f.sapCode === 'DEMO-3D-SAMPLE' && (
@@ -205,15 +205,6 @@ export function VaultFilesTable({
                 )}
                 {f.fileName}
               </span>
-              <span className="plm-file-sub">
-                <span>{vaultCategoryLabel(f.fileCategory)}</span>
-                <span>·</span>
-                <span>{vaultToolLabel(f.cadTool)}</span>
-                <span>·</span>
-                <span className="plm-code" style={{ fontSize: 11 }}>
-                  {f.docMasterId}
-                </span>
-              </span>
               {f.note && (
                 <small
                   className="plm-muted rd-cell-clamp-2"
@@ -225,11 +216,14 @@ export function VaultFilesTable({
               )}
             </div>
           ) },
+          { key: 'fileCategory', header: '文件类别', cell: f => (
+            <span className="rd-col-nowrap">{vaultCategoryLabel(f.fileCategory)}</span>
+          ) },
           { key: 'sapCode', header: '归属 SAP 料号', cell: f => (
             <span className="plm-code rd-col-nowrap">{f.sapCode}</span>
           ) },
-          { key: 'version', header: '版本 / 大小', cell: f => <div className="rd-col-nowrap">
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'nowrap' }}>
+          { key: 'version', header: '版本', cell: f => (
+            <div className="rd-col-nowrap" style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'nowrap' }}>
               <span className="plm-rev">{f.version}</span>
               <button
                 type="button"
@@ -241,12 +235,10 @@ export function VaultFilesTable({
                 {expandedHistoryFileId === f.fileId ? '收起版本' : '历史版本'}
               </button>
             </div>
-            <small className="plm-muted" style={{ display: 'block', marginTop: 2 }}>
-              {formatBytes(f.sizeBytes)}
-              {!f.isLatest && f.supersededByFileId ? ' · 已替代' : ''}
-              {f.ecnNo ? ` · ${f.ecnNo}` : ''}
-            </small>
-          </div> },
+          ) },
+          { key: 'sizeBytes', header: <span className="rd-align-right">文件大小</span>, cell: f => (
+            <span className="rd-col-nowrap rd-align-right">{formatBytes(f.sizeBytes)}</span>
+          ) },
           { key: 'sha256', header: 'SHA-256 摘要', cell: f => (
             <span className="plm-code rd-col-nowrap" style={{ fontSize: 11 }} title={f.sha256}>
               {f.sha256 ? `${f.sha256.slice(0, 12)}…` : '—'}

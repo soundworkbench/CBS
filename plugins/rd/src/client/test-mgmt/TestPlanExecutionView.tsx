@@ -14,6 +14,7 @@ import {
   WorkbenchFacetedFilter,
   WorkbenchPage,
 } from '@soundworkbench/workbench-kit/patterns';
+import { formatProjectDisplayName } from '../ui/formatFileSize';
 import { errorText } from '../api/feedback';
 import { useListPage } from '../ui/useListPage';
 import { TestDrawer } from './TestDrawer';
@@ -758,7 +759,7 @@ export function TestPlanExecutionView({
             <div className="rd-tm-field-grid-2">
               <div className="rd-tm-field">
                 <span className="rd-tm-field-label">关联项目</span>
-                <div className="rd-tm-readonly-box">{plan.projectName || plan.projectId || '未关联项目'}</div>
+                <div className="rd-tm-readonly-box">{formatProjectDisplayName(plan.projectId, plan.projectName)}</div>
               </div>
               <div className="rd-tm-field">
                 <span className="rd-tm-field-label">来源测试计划</span>

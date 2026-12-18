@@ -466,7 +466,8 @@ export const BomReuseScoreView: React.FC<BomReuseScoreViewProps> = ({
               <th style={thStyle}>优选率</th>
               <th style={thStyle}>CBB 复用率</th>
               <th style={thStyle}>专用新料</th>
-              <th style={thStyle}>评级 / 建议</th>
+              <th style={thStyle}>评级</th>
+              <th style={thStyle}>放行建议</th>
               <th style={thStyle}>留痕人</th>
             </tr>
           </thead>
@@ -474,7 +475,7 @@ export const BomReuseScoreView: React.FC<BomReuseScoreViewProps> = ({
             {snapshots.length === 0 ? (
               <tr>
                 <td
-                  colSpan={9}
+                  colSpan={10}
                   style={{ ...tdStyle, textAlign: 'center', color: CTS_TOKENS.textMuted }}
                 >
                   暂无评审快照留痕，打分后可点击「保存 TR2/TR3 评审快照」落库归档。
@@ -510,8 +511,11 @@ export const BomReuseScoreView: React.FC<BomReuseScoreViewProps> = ({
                           border: `1px solid ${sp.border}`,
                         }}
                       >
-                        {meta.letter} 级 · {snap.gatePassRecommended ? '建议放行' : '建议复审'}
+                        {meta.letter} 级
                       </span>
+                    </td>
+                    <td style={{ ...tdStyle, whiteSpace: 'nowrap', fontSize: '12px' }}>
+                      {snap.gatePassRecommended ? '建议放行' : '建议复审'}
                     </td>
                     <td style={{ ...tdStyle, fontSize: '12px', color: CTS_TOKENS.textSecondary }}>
                       {snap.actorName}

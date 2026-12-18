@@ -311,7 +311,6 @@ describe('Client UI: Editable Feishu-Synced Projects & Tasks', () => {
       </div>,
     );
 
-    expect(screen.getByText('飞书同步 · 已编辑')).toBeTruthy();
     const editBtn = container.querySelector<HTMLButtonElement>('[data-edit-task="TSK-MG04-901"]');
     const addSubBtn = container.querySelector<HTMLButtonElement>('[data-add-subtask="TSK-MG04-901"]');
     expect(editBtn).toBeTruthy();
@@ -319,6 +318,7 @@ describe('Client UI: Editable Feishu-Synced Projects & Tasks', () => {
 
     fireEvent.click(editBtn!);
     expect(await screen.findByText(/本地修改将在飞书增量同步时自动保留/)).toBeTruthy();
+    expect(document.querySelector('[data-drawer-sync-meta="task"]')?.textContent).toContain('飞书同步 · 已编辑');
 
     unmount();
 

@@ -144,7 +144,18 @@ export function InsightRemediationDrawer({
         </div>
         <div className="cs-deliv-row">
           <span className="plm-muted">来源系统</span>
-          <span>{issue.sourceSystem}</span>
+          <span>{({
+            meegle: '飞书项目',
+            feishu: '飞书',
+            sap: 'SAP ERP',
+            crm: 'CRM 系统',
+            plm: 'PLM 工程',
+            workbench: '产品工作台',
+            manual: '人工登记',
+            local: '本地登记',
+            bitable: '多维表格',
+            insight: '经营洞察',
+          } as Record<string, string>)[issue.sourceSystem?.toLowerCase() ?? ''] ?? issue.sourceSystem}</span>
         </div>
         {issue.productLine && (
           <div className="cs-deliv-row">

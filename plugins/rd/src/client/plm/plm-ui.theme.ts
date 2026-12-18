@@ -518,14 +518,6 @@ export const PLM_UI_CSS = `
   padding: 0 8px;
   font-size: 11.5px;
 }
-.cry-rd-root .cs-btn--danger {
-  background: var(--destructive);
-  color: var(--primary-foreground);
-  border-color: transparent;
-}
-.cry-rd-root .cs-btn--danger:hover {
-  filter: brightness(0.92);
-}
 .cry-rd-root .plm-row-actions {
   display: inline-flex;
   align-items: center;

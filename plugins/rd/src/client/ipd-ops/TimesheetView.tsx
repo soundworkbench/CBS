@@ -57,6 +57,7 @@ import {
   Button, Card, CardBody, Checkbox, Input, SearchableCombobox, Select, TableCellText,
   Tabs, TabsContent, TabsList, TabsTrigger,
 } from '../ui/timesheetControls';
+import { formatProjectDisplayName } from '../ui/formatFileSize';
 import { useListPage } from '../ui/useListPage';
 import { LedgerFooter, useIpdWave2bStyles } from './ipdWave2bStyles';
 import { TimesheetSummaryStrip } from './TimesheetSummaryStrip';
@@ -526,24 +527,27 @@ function UserTimesheet({
       cell: (row) => <span className="rd-col-nowrap" data-timesheet-row={row.id}>{row.entryDate}</span>,
     },
     {
-      key: 'project', header: '关联项目 / 任务',
+      key: 'project', header: '所属项目',
       accessor: (row) => [row.projectName, row.projectId, row.department, row.taskCode].filter(Boolean).join(' '),
-      cell: (row) => (
-        <TableCellText description={[row.department, row.taskCode].filter(Boolean).join(' · ')}>
-          <span className="rd-cell-clamp-2" title={row.projectName}>{row.projectName}</span>
-        </TableCellText>
-      ),
+      cell: (row) => {
+        const display = formatProjectDisplayName(row.projectId, row.projectName);
+        return <span className="rd-cell-clamp-2" title={display}>{display}</span>;
+      },
     },
     {
-      key: 'type', header: '工作类型 / 类别',
+      key: 'department', header: '部门',
+      accessor: (row) => row.department ?? '',
+      cell: (row) => <span className="rd-col-nowrap">{row.department || '—'}</span>,
+    },
+    {
+      key: 'workType', header: '工作类型',
       accessor: (row) => IPD_TIMESHEET_WORK_TYPE_LABELS[row.workType],
-      cell: (row) => (
-        <div className="rd-col-nowrap">
-          <TableCellText description={IPD_TIMESHEET_CATEGORY_LABELS[row.category]}>
-            {IPD_TIMESHEET_WORK_TYPE_LABELS[row.workType]}
-          </TableCellText>
-        </div>
-      ),
+      cell: (row) => <span className="rd-col-nowrap">{IPD_TIMESHEET_WORK_TYPE_LABELS[row.workType]}</span>,
+    },
+    {
+      key: 'category', header: '费用类别',
+      accessor: (row) => IPD_TIMESHEET_CATEGORY_LABELS[row.category],
+      cell: (row) => <span className="rd-col-nowrap">{IPD_TIMESHEET_CATEGORY_LABELS[row.category]}</span>,
     },
     {
       key: 'hours', header: <span className="rd-align-right">合计工时</span>, sortable: true, accessor: (row) => row.totalHours,
