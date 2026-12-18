@@ -29,6 +29,8 @@ export const RD_TASK_EDITABLE_COLUMNS = [
   'project_id',
   'phase',
   'title',
+  'description',
+  'progress',
   'task_type',
   'priority',
   'status',

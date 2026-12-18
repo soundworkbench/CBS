@@ -448,6 +448,8 @@ export const IPD_OPS_WAVE2A_DDL_STATEMENTS: readonly string[] = [
   `CREATE INDEX IF NOT EXISTS "idx_rd_ipd_risk_lvl_st" ON "rd_ipd_risks" ("risk_level", "status")`,
 
   // Additive nullable columns on rd_ipd_tasks
+  `ALTER TABLE IF EXISTS "rd_ipd_tasks" ADD COLUMN IF NOT EXISTS "description" TEXT`,
+  `ALTER TABLE IF EXISTS "rd_ipd_tasks" ADD COLUMN IF NOT EXISTS "progress" TEXT`,
   `ALTER TABLE IF EXISTS "rd_ipd_tasks" ADD COLUMN IF NOT EXISTS "estimated_hours" DOUBLE PRECISION`,
   `ALTER TABLE IF EXISTS "rd_ipd_tasks" ADD COLUMN IF NOT EXISTS "logged_hours" DOUBLE PRECISION`,
   `ALTER TABLE IF EXISTS "rd_ipd_tasks" ADD COLUMN IF NOT EXISTS "assignee_user_id" VARCHAR(64)`,
