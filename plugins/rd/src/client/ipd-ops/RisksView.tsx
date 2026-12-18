@@ -1,3 +1,4 @@
+import { useDictionary } from '../admin-config/runtime';
 import { canEdit, fieldOptions } from './writeback';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -119,6 +120,8 @@ export function RisksView({
   const [formTitle, setFormTitle] = useState('');
   const [formDesc, setFormDesc] = useState('');
   const [formProjectId, setFormProjectId] = useState(projectId ?? '');
+  const types = useDictionary('risk_type');
+  const [riskType, setRiskType] = useState('');
   const [formLevel, setFormLevel] = useState<IpdRiskLevel>('medium');
   const [formStatus, setFormStatus] = useState<IpdRiskStatus>('monitoring');
   const [formMitigation, setFormMitigation] = useState('');
@@ -215,6 +218,7 @@ export function RisksView({
     setFormTitle('');
     setFormDesc('');
     setFormProjectId(projectId ?? projectOptions[0]?.projectId ?? '');
+    setRiskType('');
     setFormLevel('medium');
     setFormStatus('monitoring');
     setFormMitigation('');
@@ -229,6 +233,7 @@ export function RisksView({
     setFormTitle(item.title);
     setFormDesc(item.description);
     setFormProjectId(item.projectId ?? '');
+    setRiskType(item.riskType ?? '');
     setFormLevel(item.riskLevel);
     setFormStatus(item.status);
     setFormMitigation(item.mitigationPlan);
@@ -253,6 +258,7 @@ export function RisksView({
           ...(canEdit(editing, 'risk_level') && { riskLevel: formLevel }),
           ...(canEdit(editing, 'mitigation_plan') && { mitigationPlan: formMitigation.trim() }),
           ...(!synced && {
+            ...(riskType && { riskType }),
             description: formDesc.trim(),
             projectId: formProjectId.trim() || null,
             status: formStatus,
@@ -267,6 +273,7 @@ export function RisksView({
           title: formTitle.trim(),
           description: formDesc.trim(),
           projectId: formProjectId.trim() || null,
+          ...(riskType && { riskType }),
           riskLevel: formLevel,
           status: formStatus,
           mitigationPlan: formMitigation.trim(),
@@ -427,7 +434,8 @@ export function RisksView({
                         {item.projectId ? ` · ${projectLabelFor(item.projectId, projectMap)}` : ''}
                       </div>
                     </TableCell>
-                    <TableCell><StatusPill tone={RISK_LEVEL_TONE[item.riskLevel]}>{IPD_RISK_LEVEL_LABELS[item.riskLevel]}</StatusPill></TableCell>
+                    <TableCell><StatusPill tone={RISK_LEVEL_TONE[item.riskLevel]}>{IPD_RISK_LEVEL_LABELS[item.riskLevel]}</StatusPill>
+                      {item.riskType && <small>{types.label(item.riskType)}</small>}</TableCell>
                     <TableCell><div className="rd-cell-ellipsis" title={item.mitigationPlan || '—'}>{item.mitigationPlan || '—'}</div></TableCell>
                     <TableCell>{item.ownerName || '—'}</TableCell>
                     <TableCell>{item.dueDate || '—'}</TableCell>
@@ -461,6 +469,12 @@ export function RisksView({
           )}
           {drawerError && <Alert variant="destructive">{drawerError}</Alert>}
           <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+            <span>风险类型</span>
+            <RdSelect aria-label="风险类型" disabled={synced || isDrawerReadOnly} value={riskType} onValueChange={setRiskType}
+              options={[...(!editing?.riskType ? [{ value: '', label: '未指定' }] : []),
+                ...types.choices([], editing?.riskType)]} />
+          </label>
+          <label className="grid gap-1">
             <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>风险标题</span>
             <input
               type="text"

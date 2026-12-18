@@ -1,3 +1,4 @@
+import { useDictionary } from '../admin-config/runtime';
 import { RdSelect } from '../ui/RdSelect';
 import { dismissOverlayFromButton } from '../ui/overlayStack';
 import React, { useEffect, useMemo, useState } from 'react';
@@ -64,6 +65,7 @@ export function TaskEditDrawer({
   onClose,
   onSave,
 }: TaskEditDrawerProps) {
+  const types = useDictionary('task_type');
   const [title, setTitle] = useState('');
   const [parentId, setParentId] = useState('');
   const [phase, setPhase] = useState('开发');
@@ -217,7 +219,7 @@ export function TaskEditDrawer({
                 value={taskType}
                 onValueChange={(nextValue) => setTaskType(nextValue as IpdTaskType)}
                 style={{ ...INPUT_STYLE, width: '100%' }}
-                options={IPD_TASK_TYPES.map((t) => ({ value: t, label: IPD_TASK_TYPE_LABELS[t] }))}
+                options={types.choices(IPD_TASK_TYPES.map(value => ({ value, label: IPD_TASK_TYPE_LABELS[value] })), task?.taskType)}
               />
             </label>
 

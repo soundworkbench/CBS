@@ -1,3 +1,4 @@
+import { useDictionary } from '../admin-config/runtime';
 import { canEdit, fieldOptions } from './writeback';
 import { Textarea } from '@soundworkbench/workbench-kit/patterns';
 import { RdSelect } from '../ui/RdSelect';
@@ -113,6 +114,7 @@ export function IssueCreateDrawer({
   onClose,
   onSubmit,
 }: IssueCreateDrawerProps) {
+  const sources = useDictionary('issue_source');
   return (
     <RightDrawer
       open={open}
@@ -195,10 +197,10 @@ export function IssueCreateDrawer({
               value={sourceType}
               onValueChange={(nextValue) => onSourceTypeChange(nextValue as IpdIssueSourceType)}
               style={{ ...INPUT_STYLE, width: '100%' }}
-              options={IPD_ISSUE_SOURCE_TYPES.filter((s) => s !== 'risk').map((s) => ({
+              options={sources.choices(IPD_ISSUE_SOURCE_TYPES.filter((s) => s !== 'risk').map((s) => ({
                 value: s,
                 label: s === 'hardware_dvt' ? '研发问题' : IPD_ISSUE_SOURCE_LABELS[s],
-              }))}
+              }))).filter(item => item.value !== 'risk')}
             />
           </label>
           <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
@@ -300,6 +302,7 @@ export function IssueDetailDrawer({
   onReload,
   onClose,
 }: IssueDetailDrawerProps) {
+  const sources = useDictionary('issue_source');
   const isMeegle = issue?.sourceSystem === 'meegle';
   const complaint = isMeegle && issue.externalItemType === '11';
   const allowP3 = !isMeegle || issue.externalItemType === '06';
@@ -310,7 +313,7 @@ export function IssueDetailDrawer({
       title={issue ? `${issue.issueCode} · ${issue.title}` : '问题详情'}
       subtitle={
         issue
-          ? `${IPD_ISSUE_SOURCE_LABELS[issue.sourceType]} · 项目 ${issue.projectId} · v${issue.lockVersion}`
+          ? `${sources.label(issue.sourceType, IPD_ISSUE_SOURCE_LABELS[issue.sourceType])} · 项目 ${issue.projectId} · v${issue.lockVersion}`
           : undefined
       }
       drawerKey="issue-detail"

@@ -85,6 +85,7 @@ const TargetMaterialsSchema = z.union([
 export const EcrCreateSchema = z
   .object({
     title: z.string().trim().min(2).max(200),
+    changeScope: z.string().min(1).max(32).optional(),
     reasonType: EcrReasonTypeSchema.optional(),
     targetMaterials: TargetMaterialsSchema,
     moldCostEst: z.number().finite().min(0).max(1e9).optional(),

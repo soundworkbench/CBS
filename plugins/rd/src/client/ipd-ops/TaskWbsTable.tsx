@@ -1,3 +1,4 @@
+import { type LedgerView, useDictionary } from '../admin-config/runtime';
 import { Button, Checkbox, WorkbenchDataTable } from '@soundworkbench/workbench-kit/patterns';
 import type { ColumnDef } from '@tanstack/react-table';
 import React from 'react';
@@ -33,7 +34,7 @@ const STATUS_TONE: Record<IpdTaskStatus, SemanticTone> = {
 
 export interface TaskWbsTableProps {
   readOnly?: boolean;
-  visible: (key: string) => boolean;
+  ledger: LedgerView;
   loading: boolean;
   visibleRows: IpdTaskTreeNode[];
   collapsedIds: Set<number>;
@@ -47,6 +48,7 @@ export interface TaskWbsTableProps {
 }
 
 type TaskRow = Pick<TaskWbsTableProps, 'onToggleExpand' | 'onToggleSelect' | 'onAddSubtask' | 'onEditTask'> & {
+  typeLabel: string;
   node: IpdTaskTreeNode;
   projectName: string;
   checked: boolean;
@@ -123,8 +125,8 @@ const taskColumns: ColumnDef<TaskRow>[] = [
       </div>
     );
   } },
-  { id: 'type', header: '类型 / 阶段', cell: ({ row: { original: { node } } }) => <>
-    <div>{IPD_TASK_TYPE_LABELS[node.taskType]}</div><small>{node.phase}</small>
+  { id: 'type', header: '类型 / 阶段', cell: ({ row: { original: { node, typeLabel } } }) => <>
+    <div>{typeLabel}</div><small>{node.phase}</small>
   </> },
   { id: 'priority', header: '优先级', cell: ({ row }) => {
     const { priority } = row.original.node;
@@ -174,7 +176,7 @@ function TaskSelection({ node, checked, onToggleSelect }: TaskRow) {
 
 export function TaskWbsTable({
   readOnly,
-  visible,
+  ledger,
   loading,
   visibleRows,
   collapsedIds,
@@ -186,12 +188,14 @@ export function TaskWbsTable({
   onAddSubtask,
   onEditTask,
 }: TaskWbsTableProps) {
+  const types = useDictionary('task_type');
+  const ordered = ledger.order(taskColumns, true);
   const projectNames = new Map(projectOptions.map(({ projectId, projectName }) => [projectId, projectName]));
   const allVisibleSelected =
     visibleRows.length > 0 && visibleRows.every((r) => selectedIds.has(r.id));
 
   const data = visibleRows.map(node => ({
-    node, projectName: projectNames.get(node.projectId) || node.projectId,
+    node, typeLabel: types.label(node.taskType, IPD_TASK_TYPE_LABELS[node.taskType]), projectName: projectNames.get(node.projectId) || node.projectId,
     checked: selectedIds.has(node.id), isCollapsed: collapsedIds.has(node.id),
     onToggleExpand, onToggleSelect, onAddSubtask, onEditTask,
   }));
@@ -200,11 +204,11 @@ export function TaskWbsTable({
       <WorkbenchDataTable<TaskRow> label="研发任务表" data={data} rowKey={row => row.node.id}
         loading={loading && !data.length} selected={row => row.checked}
         pagination={null} empty="暂无匹配的研发任务记录"
-        columns={readOnly ? taskColumns.filter(c => c.id !== 'actions' && visible(c.id!)) : [{
+        columns={readOnly ? ordered.filter(c => c.id !== 'actions') : [{
           id: 'select',
           header: () => <Checkbox aria-label="全选研发任务" checked={allVisibleSelected} onCheckedChange={onToggleSelectAll} />,
           cell: ({ row }) => <TaskSelection {...row.original} />,
-        }, ...taskColumns.filter(c => visible(c.id!))]}
+        }, ...ordered]}
       />
     </div>
   );

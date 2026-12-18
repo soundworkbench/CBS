@@ -1,3 +1,4 @@
+import { configCollections, MCP_READONLY_CONFIG_TABLES } from '../admin-config/collections';
 import { WRITEBACK_TABLES } from '../meegle-writeback/schema';
 import rdProjects from './rd_projects';
 import rdWorkflowNodes from './rd_workflow_nodes';
@@ -199,6 +200,7 @@ export const RD_WORKBENCH_COLLECTIONS = [
   ...SSOT_TREE_IMAGE_COLLECTIONS,
   // 4 Tech Tree SSOT collections (strictly REST-restricted)
   ...TECH_TREE_COLLECTIONS,
+  ...configCollections,
 ] as const;
 
 export {
@@ -255,6 +257,7 @@ export const RESTRICTED_REST_COLLECTION_NAMES: readonly string[] = Array.from(
     ...SSOT_TREE_IMAGE_RESTRICTED_REST_COLLECTION_NAMES,
     ...TECH_TREE_RESTRICTED_REST_COLLECTION_NAMES,
     ...MCP_RESTRICTED_REST_COLLECTION_NAMES,
+    ...MCP_READONLY_CONFIG_TABLES,
   ]),
 );
 

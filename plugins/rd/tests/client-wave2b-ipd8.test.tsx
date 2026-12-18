@@ -132,7 +132,7 @@ describe('Product Workbench navigation, governance and IPD modules', () => {
       ['admin', '工作台管理', '/rd/admin', 'admin', 'shield'],
     ]);
     expect(RD_SHELL_DOMAIN.settings[2]).toMatchObject({
-      meta: '4 项', consolidatesSystemKeys: ['audit'], requiredRoles: [...RD_GOVERNANCE_ROLES],
+      meta: '5 项', consolidatesSystemKeys: ['audit'], requiredRoles: [...RD_GOVERNANCE_ROLES],
     });
     expect(RD_SHELL_DOMAIN.settings.map(s => resolveNavItemPath({ ...s, id: s.key, navKey: s.key })))
       .toEqual(RD_SHELL_DOMAIN.settings.map(s => s.path));
@@ -331,7 +331,7 @@ describe('Product Workbench navigation, governance and IPD modules', () => {
   }
 
   const adminTabs = [
-    ['access', '权限成员'], ['audit', '安全审计'], ['sunset', '同步退场'], ['escalation', '催办规则'],
+    ['access', '成员权限'], ['config', '配置中心'], ['audit', '审计日志'], ['sunset', '同步退场'], ['escalation', '催办规则'],
   ] as const;
 
   it.each(adminTabs)('redirects /rd/%s to its selected admin tab', async (tab, label) => {
@@ -344,7 +344,7 @@ describe('Product Workbench navigation, governance and IPD modules', () => {
       .toMatchObject({ nav: 'admin', queryParams: { tab } });
   });
 
-  it('switches all four panels and keeps the active tab in the URL', async () => {
+  it('switches all five panels and keeps the active tab in the URL', async () => {
     const request = mockGovernanceUser('rd_builder');
     window.history.replaceState(null, '', '/rd/admin');
     render(<RdWorkbenchApp />);
@@ -352,10 +352,13 @@ describe('Product Workbench navigation, governance and IPD modules', () => {
     expect(tabs.getAllByRole('tab').map(t => t.textContent)).toEqual(adminTabs.map(([, label]) => label));
     expect(await screen.findByTestId('access-control-panel')).toBeTruthy();
     expect(screen.queryByTestId('access-tab-audit')).toBeNull();
+    expect(request).not.toHaveBeenCalledWith(expect.objectContaining({ url: expect.stringMatching(/adminConfig/) }));
     for (const [key, label] of [...adminTabs.slice(1), adminTabs[0]]) {
       fireEvent.mouseDown(tabs.getByRole('tab', { name: label }), { button: 0 });
       expect(tabs.getByRole('tab', { name: label, selected: true })).toBeTruthy();
       expect(window.location.pathname + window.location.search).toBe(`/rd/admin?tab=${key}`);
+      if (key === 'config') await waitFor(() => expect(request).toHaveBeenCalledWith(
+        expect.objectContaining({ url: 'rdWorkbench:adminConfigList' })));
       if (key === 'audit') expect(await screen.findByPlaceholderText(/搜索目标标识/)).toBeTruthy();
       if (key === 'sunset') expect(await screen.findByTestId('feishu-sunset-score')).toBeTruthy();
       if (key === 'escalation') expect(await screen.findByTestId('escalation-center-panel')).toBeTruthy();
@@ -369,16 +372,16 @@ describe('Product Workbench navigation, governance and IPD modules', () => {
     window.history.replaceState(null, '', '/rd/admin');
     render(<RdWorkbenchApp />);
     expect(await screen.findByTestId('feishu-sunset-score')).toBeTruthy();
-    for (const name of ['权限成员', '安全审计']) {
+    for (const name of ['成员权限', '配置中心', '审计日志']) {
       fireEvent.mouseDown(screen.getByRole('tab', { name }), { button: 0 });
       expect(screen.getByText('仅权限管理员可访问。')).toBeTruthy();
     }
-    expect(request).not.toHaveBeenCalledWith(expect.objectContaining({ url: expect.stringMatching(/accessMembersList|accessAuditLogsList/) }));
+    expect(request).not.toHaveBeenCalledWith(expect.objectContaining({ url: expect.stringMatching(/accessMembersList|accessAuditLogsList|adminConfig/) }));
   });
 
-  it('blocks rd_member on the unified page and all four legacy paths with a safe return button', async () => {
+  it('blocks rd_member on the unified page and all five legacy paths with a safe return button', async () => {
     const request = mockGovernanceUser('rd_member');
-    for (const target of ['admin', 'access', 'audit', 'sunset', 'escalation']) {
+    for (const target of ['admin', 'access', 'config', 'audit', 'sunset', 'escalation']) {
       window.history.replaceState(null, '', `/rd/${target}`);
       const { container, unmount } = render(<RdWorkbenchApp />);
       const blocked = await screen.findByRole('alert');

@@ -1,3 +1,4 @@
+import { useDictionary } from '../admin-config/runtime';
 import { RdSelect } from '../ui/RdSelect';
 import React from 'react';
 import {
@@ -58,6 +59,7 @@ export function TaskInlineCreateForm({
   onCancel,
   onSubmit,
 }: TaskInlineCreateFormProps) {
+  const types = useDictionary('task_type');
   return (
     <form
       onSubmit={onSubmit}
@@ -128,7 +130,7 @@ export function TaskInlineCreateForm({
           value={inlineType}
           onValueChange={(nextValue) => onTypeChange(nextValue as IpdTaskType)}
           style={INPUT_STYLE}
-          options={IPD_TASK_TYPES.map((t) => ({ value: t, label: IPD_TASK_TYPE_LABELS[t] }))}
+          options={types.choices(IPD_TASK_TYPES.map(value => ({ value, label: IPD_TASK_TYPE_LABELS[value] })))}
         />
         <RdSelect
           aria-label="新任务优先级"

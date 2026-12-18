@@ -181,6 +181,7 @@ export interface PlmEcr {
   id: number;
   ecrNo: string;
   title: string;
+  changeScope?: string;
   reasonType: PlmEcrReasonType;
   targetMaterials: string[];
   affectedProducts: PlmEcrAffectedProduct[];
@@ -239,6 +240,7 @@ export interface PlmEcrReviewNodeInput {
 
 export interface PlmEcrCreateInput {
   title: string;
+  changeScope?: string;
   reasonType?: PlmEcrReasonType;
   targetMaterials: string[] | string;
   moldCostEst?: number;

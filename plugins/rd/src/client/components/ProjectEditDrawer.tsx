@@ -1,3 +1,4 @@
+import { useDictionary } from '../admin-config/runtime';
 import React, { useEffect, useMemo, useState } from 'react';
 import { Button } from '@soundworkbench/workbench-kit/patterns';
 import { normalizeProjectStage, PROJECT_STAGES } from '../../shared/projectStages';
@@ -80,6 +81,7 @@ export function ProjectEditDrawer({
   const [planningProductCode, setPlanningProductCode] = useState(initialProdCode);
   const [grade, setGrade] = useState<IpdProjectGrade>(initialGrade);
   const [projectTier, setProjectTier] = useState<IpdProjectLevel>(initialTier);
+  const categories = useDictionary('project_category');
   const [projectCategory, setProjectCategory] = useState<IpdProjectCategory>(initialCategory);
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -338,7 +340,7 @@ export function ProjectEditDrawer({
                   aria-label="项目类别"
                   value={projectCategory}
                   onValueChange={(v) => setProjectCategory(v as IpdProjectCategory)}
-                  options={IPD_PROJECT_CATEGORIES.map((cat) => ({ value: cat, label: cat }))}
+                  options={categories.choices(IPD_PROJECT_CATEGORIES.map(value => ({ value, label: value })), initialCategory)}
                 />
               </label>
             </div>

@@ -1,3 +1,4 @@
+import { useLedger, useDictionary, useEnabledDefault } from '../admin-config/runtime';
 import { useViewer } from '../viewer';
 import { pages } from '../api/routeCache';
 import { useListPage } from '../ui/useListPage';
@@ -9,7 +10,6 @@ import {
   WorkbenchTabs,
 } from '@soundworkbench/workbench-kit/patterns';
 import { errorText } from '../api/feedback';
-import { useVisibleColumns } from '../ui/tableFilters';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Plus } from 'lucide-react';
 import {
@@ -154,7 +154,8 @@ export function TasksWbsView({
   const [drawerConflict, setDrawerConflict] = useState(false);
 
   const [query, setQuery] = useState(initialTaskCode ?? '');
-  const columns = useVisibleColumns({ type: '类型 / 阶段', priority: '优先级', status: '状态', owner: '负责角色', hours: '预计/已录工时', dates: '计划起止' });
+  const columns = useLedger('tasks');
+  const types = useDictionary('task_type');
   const [statusFilter, setStatusFilter] = useState<string[]>([]);
   const [priorityFilter, setPriorityFilter] = useState<string[]>([]);
   const [projectFilter, setProjectFilter] = useState<string[]>([]);
@@ -166,6 +167,7 @@ export function TasksWbsView({
   const [inlineProjectId, setInlineProjectId] = useState(projectId ?? '');
   const [inlineTitle, setInlineTitle] = useState('');
   const [inlineType, setInlineType] = useState<IpdTaskType>('dev');
+  useEnabledDefault(types.items, inlineType, setInlineType);
   const [inlinePriority, setInlinePriority] = useState<IpdTaskPriority>('P1');
   const [inlinePhase, setInlinePhase] = useState('开发');
   const [inlineOwnerRole, setInlineOwnerRole] = useState('研发工程师');
@@ -468,7 +470,7 @@ export function TasksWbsView({
             'aria-label': '搜索任务', placeholder: '搜索任务编号、标题、阶段或负责角色…',
             value: query, onChange: event => setQuery(event.target.value),
           }}
-          filters={<>
+          filters={columns.filters && <>
             <WorkbenchFacetedFilter title="状态" value={statusFilter} onChange={setStatusFilter}
               options={IPD_TASK_STATUSES.map(value => ({
                 value,
@@ -551,7 +553,7 @@ export function TasksWbsView({
           <>
             <TaskWbsTable
               readOnly={readOnly}
-              visible={columns.visible}
+              ledger={columns}
               loading={loading}
               visibleRows={visibleRows}
               collapsedIds={collapsedIds}

@@ -1,3 +1,4 @@
+import { useDictionary, useEnabledDefault } from '../admin-config/runtime';
 import { errorText } from '../api/feedback';
 import { Checkbox } from '@soundworkbench/workbench-kit/patterns';
 import { RdSelect } from '../ui/RdSelect';
@@ -126,7 +127,9 @@ export function CreateProjectWizard({
   const [planningProductCode, setPlanningProductCode] = useState<string>('');
   const [lpdtRoleCode, setLpdtRoleCode] = useState<string>('');
   const [projectTier, setProjectTier] = useState<IpdProjectLevel>('部门级');
+  const categories = useDictionary('project_category');
   const [projectCategory, setProjectCategory] = useState<IpdProjectCategory>('进行中');
+  useEnabledDefault(categories.items, projectCategory, setProjectCategory);
   const [grade, setGrade] = useState<IpdProjectGrade>('S');
   const [templateKey, setTemplateKey] = useState<string>(initialTemplate.templateKey);
   const [enabledNodeKeys, setEnabledNodeKeys] = useState<string[]>(() =>
@@ -414,7 +417,7 @@ export function CreateProjectWizard({
                   <span style={fieldLabelStyle}>项目类别</span>
                   <RdSelect aria-label="项目类别" data-testid="wizard-select-category" value={projectCategory}
                     onValueChange={(nextValue) => setProjectCategory(nextValue as IpdProjectCategory)} style={fieldControlStyle}
-                    options={IPD_PROJECT_CATEGORIES.map((cat) => ({ value: cat, label: cat }))} />
+                    options={categories.choices(IPD_PROJECT_CATEGORIES.map(value => ({ value, label: value })))} />
                 </label>
               </div>
 
@@ -536,7 +539,7 @@ export function CreateProjectWizard({
                   <div>
                     项目名称：<strong style={{ color: IPD_TOKENS.textPrimary }}>{name.trim()}</strong>（{grade} 级 · {activeTemplate.name} · {enabledNodeKeys.length} 节点）
                   </div>
-                  <div>关联规划产品：{selectedProductLabel} · 产线：{lineName} · 项目等级：{projectTier} · 项目类别：{projectCategory}</div>
+                  <div>关联规划产品：{selectedProductLabel} · 产线：{lineName} · 项目等级：{projectTier} · 项目类别：{categories.label(projectCategory)}</div>
                   <div>项目经理：{lpdtRoleCode.trim() || '待分配'}</div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: '4px' }}>
                     <span style={mutedPillStyle}><span style={statusDotStyle(IPD_TOKENS.okDot)} />原生运行</span>

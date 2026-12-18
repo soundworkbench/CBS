@@ -1,3 +1,4 @@
+import { optionCode, optionGuard } from '../admin-config/runtime';
 import { isFollowUpName, maskCustomer, normalizeComplaintLine } from '../../shared/ipd-ops/complaints';
 import { allocationCodes, projectScope } from '../project-scope';
 import { guardNativeCreate, issueCreateOptions, enqueueItem, trackItem, markWritable } from '../meegle-writeback/item-edits';
@@ -134,7 +135,7 @@ export function buildEcrEscalationMetadata(issue: IpdIssueRecord): IpdIssueEcrEs
 
   const reasonType = issue.sourceType === 'customer_complaint' ? '客户定制' : '品质整改';
   const evalParts = [
-    `来源统一问题池：${issue.issueCode}（${IPD_ISSUE_SOURCE_LABELS[issue.sourceType]} · ${issue.severity}）`,
+    `来源统一问题池：${issue.issueCode}（${IPD_ISSUE_SOURCE_LABELS[issue.sourceType] ?? issue.sourceType} · ${issue.severity}）`,
     issue.productCode ? `关联产品：${issue.productCode}` : null,
     issue.rootCause ? `根因分析：${issue.rootCause}` : null,
   ].filter(Boolean);
@@ -329,13 +330,14 @@ export async function createIpdIssue(
 async function createIssueInTransaction(db: Database, input: unknown, actor: WorkbenchActor,
   nowMs: number, transaction?: unknown): Promise<IpdIssueRecord> {
   assertZeroPiiWorkItemPayload(input, '研发问题/客诉');
-  const parsed = IpdIssueCreateSchema.safeParse(input);
+  const parsed = IpdIssueCreateSchema.extend({ sourceType: optionCode.default('hardware_dvt') }).safeParse(input);
   if (!parsed.success) {
     throw new IpdOpsServiceError('INVALID_IPD_ISSUE', 400, '研发问题参数校验失败', {
       issues: parsed.error.issues.slice(0, 8),
     });
   }
   const data = parsed.data;
+  (await optionGuard(db, 'issue_source', data.sourceType, transaction))();
   const model = getIssuesModel(db);
   const year = new Date(nowMs).toISOString().slice(0, 4);
   const txOpts = transaction ? { transaction } : {};
@@ -409,13 +411,14 @@ export async function updateIpdIssue(
     throw new IpdOpsServiceError('INVALID_ISSUE_ID', 400, '问题 ID 无效');
   }
   assertZeroPiiWorkItemPayload(input, '研发问题/客诉');
-  const parsed = IpdIssueUpdateSchema.safeParse(input);
+  const parsed = IpdIssueUpdateSchema.extend({ sourceType: optionCode.optional() }).safeParse(input);
   if (!parsed.success) {
     throw new IpdOpsServiceError('INVALID_IPD_ISSUE_UPDATE', 400, '更新研发问题参数无效', {
       issues: parsed.error.issues.slice(0, 8),
     });
   }
   const data = parsed.data;
+  const checkSource = await optionGuard(db, 'issue_source', data.sourceType);
   const model = getIssuesModel(db);
 
   return runInIpdOpsTransaction(db, `rd_ipd_issues:${id}`, async transaction => {
@@ -425,6 +428,7 @@ export async function updateIpdIssue(
       throw new IpdOpsServiceError('ISSUE_NOT_FOUND', 404, `未找到研发问题 #${id}`);
     }
     const existing = mapIssueRow(toPlain(row));
+    checkSource(existing.sourceType);
 
     if (existing.lockVersion !== data.lockVersion) {
       throw new IpdOpsServiceError(

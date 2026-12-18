@@ -190,6 +190,7 @@ export interface IpdRiskRecord extends WritebackCapabilities {
   projectId: string | null;
   title: string;
   description: string;
+  riskType?: string;
   riskLevel: IpdRiskLevel;
   mitigationPlan: string;
   ownerName: string;
@@ -233,6 +234,7 @@ export const IpdRiskCreateSchema = z
     projectId: OptionalNullableString(120),
     title: z.string().trim().min(1).max(240),
     description: z.string().trim().max(4000).default(''),
+    riskType: z.string().min(1).max(32).optional(),
     riskLevel: z.enum(IPD_RISK_LEVELS).default('medium'),
     mitigationPlan: z.string().trim().max(4000).default(''),
     ownerName: z.string().trim().max(80).optional(),
@@ -248,6 +250,7 @@ export const IpdRiskUpdateSchema = z
     projectId: PartialNullableString(120),
     title: z.string().trim().min(1).max(240).optional(),
     description: z.string().trim().max(4000).optional(),
+    riskType: z.string().min(1).max(32).optional(),
     riskLevel: z.enum(IPD_RISK_LEVELS).optional(),
     mitigationPlan: z.string().trim().max(4000).optional(),
     ownerName: z.string().trim().max(80).optional(),
