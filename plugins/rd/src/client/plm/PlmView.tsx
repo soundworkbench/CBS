@@ -34,6 +34,7 @@ export type { PlmTabKey };
 
 export const PLM_PARTS_TAB_LABELS = {
   master: '物料台账',
+  selector: '器件选型',
   cleansing: '规格清洗',
   normalization: '归一优选',
   deadstock: '呆滞治理',
@@ -119,7 +120,7 @@ export function PlmView({
   const optimization = partsMode === 'normalization' || partsMode === 'deadstock';
   const [comparedParts, setComparedParts] = useState<SelectablePart[]>([]);
   const partApi = useMemo(() => createPartSelectorApi(apiClient ?? undefined), [apiClient]);
-  const selectorOpen = initialTab === 'parts' && initialSubTab === 'selector';
+  const selectorOpen = (initialTab === 'parts' && initialSubTab === 'selector') || partsMode === 'selector';
   const keepSelector = Boolean(partSapCode && partDetailOrigin === 'selector');
   const keepLedger = Boolean(partSapCode && partDetailOrigin === 'ledger');
   const contentRef = useRef<HTMLElement>(null);
@@ -316,10 +317,9 @@ export function PlmView({
         contentRef={contentRef}
         actions={<>
           <CommandPaletteTrigger onOpen={onOpenCommandPalette} />
-          {ws.tab === 'parts' && !partSapCode && !selectorOpen && partsMode === 'master' && <>
-            {onShowParts && <Button variant="outline" onClick={() => onShowParts('selector')}>器件选型</Button>}
+          {ws.tab === 'parts' && !partSapCode && !selectorOpen && partsMode === 'master' && (
             <Button variant="outline" onClick={() => setPartsMode('parametric')}>参数化选型</Button>
-          </>}
+          )}
           {partRequest}
           {canWrite && ws.tab === 'bom' && ws.ebomSourceMode === 'sap' && (
             <button
@@ -402,12 +402,16 @@ export function PlmView({
           <div style={{ marginBottom: 16 }}>
             <TabList className="sw-tabs" data-variant="pill" aria-label="物料视图">
               {(Object.keys(PLM_PARTS_TAB_LABELS) as (keyof typeof PLM_PARTS_TAB_LABELS)[]).map((mode) => {
-                const active = !selectorOpen && mode === partsMode;
+                const active = mode === (selectorOpen ? 'selector' : partsMode);
                 return (
                   <button key={mode} type="button" role="tab"
                     aria-selected={active} data-state={active ? 'active' : 'inactive'}
                     onClick={() => {
                       ws.setActiveDrawer(null);
+                      if (mode === 'selector' && onShowParts) {
+                        onShowParts('selector');
+                        return;
+                      }
                       setPartsMode(mode);
                       onShowParts?.('ledger');
                     }}
