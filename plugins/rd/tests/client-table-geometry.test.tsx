@@ -31,7 +31,7 @@ function makeProjectRow(overrides: Partial<ProjectRow> = {}): ProjectRow {
     end: undefined,
     children: [{ k: 'n1', n: '立项评审', s: 'finished' } as any],
     gates: [{ k: 'n1', n: '立项评审', s: 'finished' } as any],
-    summary: { key: 'charter', stage: '立项', label: '已通过', tone: 'ok', done: 1, total: 1 },
+    summary: { key: 'charter', stage: '立项', status: 'passed', label: '已通过', tone: 'ok', done: 1, total: 1 },
   });
   return {
     project: { id: 'P-001', n: '声学参考平台 V2', ln: '无线耳机', st: '进行中', lv: '部门级' } as any,
