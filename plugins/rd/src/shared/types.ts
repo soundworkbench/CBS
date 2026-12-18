@@ -67,6 +67,7 @@ export interface WorkflowNode {
   isSummary?: boolean;
   planLevel?: string;
   wbsLevel?: number;
+  wbsLinked?: boolean;
   reviewType?: string | null;
 }
 

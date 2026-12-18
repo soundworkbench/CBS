@@ -1,3 +1,4 @@
+import { CUSTOMER_FLOW_TEMPLATE } from '../../shared/ipd/customerFlowTemplate';
 import { DEFAULT_IPD_TEMPLATE_KEY, IPD_STANDARD_PHASES, IPD_STANDARD_LANES, IPD_STANDARD_PDP_NODES } from '../../shared/ipd/demo';
 import {
   PRODUCT_DEV_FLOW_NODES,
@@ -17,14 +18,8 @@ export type IpdProjectLevel = '公司级' | '部门级';
 export type IpdProjectCategory = '进行中' | '维护中' | '已结项' | '已暂停';
 export type IpdTemplateCategory = 'PDP' | 'TDP';
 
-export type IpdPhaseKey =
-  | 'charter'
-  | 'concept'
-  | 'plan'
-  | 'develop'
-  | 'verify'
-  | 'pilot'
-  | 'release';
+export type { IpdPhaseKey } from '../../shared/ipd/types';
+import type { IpdPhaseKey } from '../../shared/ipd/types';
 
 export type IpdSwimlaneKey = 'gate' | 'biz' | 'eng' | 'mfg';
 export type IpdNodeType = 'gate' | 'activity';
@@ -121,6 +116,7 @@ export interface IpdTemplateNode {
   predecessors: string[];
   successors: string[];
   foolproofTip?: string;
+  wbsLinked?: boolean;
 }
 
 export interface IpdTemplate {
@@ -187,7 +183,7 @@ export interface UpdateIpdProjectResult {
 }
 
 export interface IpdWorkflowNodeRecord extends Pick<
-  import('../../shared/ipd/types').IpdWorkflowNodeRecord, 'note' | 'syncState' | 'syncedEditable'
+  import('../../shared/ipd/types').IpdWorkflowNodeRecord, 'note' | 'syncState' | 'syncedEditable' | 'wbsLinked'
 > {
   id?: number | string;
   projectWorkItemId: string;
@@ -638,6 +634,7 @@ export const DEFAULT_IPD_TEMPLATES: readonly IpdTemplate[] = [
     lanes: [...IPD_STANDARD_LANES],
     nodes: [...DEFAULT_PDP_TEMPLATE_NODES],
   },
+  CUSTOMER_FLOW_TEMPLATE,
   {
     templateKey: 'tdp_v1_standard',
     name: '技术开发预研流程 TDP',

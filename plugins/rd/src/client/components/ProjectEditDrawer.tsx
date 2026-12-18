@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Button } from '@soundworkbench/workbench-kit/patterns';
-import { normalizeProjectStage, PROJECT_STAGES } from '../../shared/projectStages';
+import { normalizeProjectStage, getProjectStagesForTemplate } from '../../shared/projectStages';
 import type { RdProject, RoadmapItem } from '../../shared/types';
 import {
   IPD_PRODUCT_LINES,
@@ -15,8 +15,6 @@ import { ProjectManagerCombobox } from '../ipd/ProjectManagerCombobox';
 import { Input, Sheet, SheetContent, SheetDescription, SheetTitle } from '@soundworkbench/workbench-kit';
 import { errorText } from '../api/feedback';
 import { RdSelect } from '../ui/RdSelect';
-
-const PROJECT_STAGE_OPTIONS = PROJECT_STAGES.map(({ shortLabel, label }) => ({ value: shortLabel, label }));
 
 const PROJECT_STATUS_OPTIONS: Array<{ value: 'open' | 'done' | 'archived'; label: string }> = [
   { value: 'open', label: '进行中' },
@@ -72,7 +70,7 @@ export function ProjectEditDrawer({
 
   const [name, setName] = useState(project.n);
   const [lineName, setLineName] = useState(project.ln);
-  const [stage, setStage] = useState<string>(normalizeProjectStage(project.st).shortLabel);
+  const [stage, setStage] = useState<string>(normalizeProjectStage(project.st, '', '', project.templateKey).shortLabel);
   const [status, setStatus] = useState<'open' | 'done' | 'archived'>(initialStatus);
   const [plannedReleaseDate, setPlannedReleaseDate] = useState(initialRel);
   const [pvtDate, setPvtDate] = useState(initialPvt);
@@ -98,7 +96,7 @@ export function ProjectEditDrawer({
     if (!open) return;
     setName(project.n);
     setLineName(project.ln);
-    setStage(normalizeProjectStage(project.st).shortLabel);
+    setStage(normalizeProjectStage(project.st, '', '', project.templateKey).shortLabel);
     setStatus(initialStatus);
     setPlannedReleaseDate(initialRel);
     setPvtDate(initialPvt);
@@ -142,7 +140,7 @@ export function ProjectEditDrawer({
 
     if (nextName && nextName !== project.n) payload.name = nextName;
     if (nextLine && nextLine !== project.ln) payload.lineName = nextLine;
-    if (stage !== (normalizeProjectStage(project.st).shortLabel)) payload.stage = stage;
+    if (stage !== (normalizeProjectStage(project.st, '', '', project.templateKey).shortLabel)) payload.stage = stage;
     if (status !== initialStatus) payload.status = status;
     if (nextRel !== (initialRel || null)) payload.plannedReleaseDate = nextRel;
     if (nextPvt !== (initialPvt || null)) payload.pvtDate = nextPvt;
@@ -287,7 +285,7 @@ export function ProjectEditDrawer({
                   aria-label="IPD 阶段"
                   value={stage}
                   onValueChange={setStage}
-                  options={PROJECT_STAGE_OPTIONS}
+                  options={getProjectStagesForTemplate(project.templateKey).map(({ shortLabel, label }) => ({ value: shortLabel, label }))}
                 />
               </label>
               <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>

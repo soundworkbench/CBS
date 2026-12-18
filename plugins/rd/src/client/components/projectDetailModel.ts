@@ -1,4 +1,4 @@
-import { currentProjectStage, getProjectStagesForTemplate, isSixStageTemplate, nodeStage, normalizeProjectStage, PROJECT_STAGES, summarizeStages,
+import { currentProjectStage, getProjectStagesForTemplate, isLocalFlowTemplate, isSixStageTemplate, nodeStage, normalizeProjectStage, PROJECT_STAGES, summarizeStages,
   reviewEvidence, workflowStatus, type ProjectStageKey } from '../../shared/projectStages';
 import type { APIClientLike } from '@nocobase/client';
 import type { RdProject, WorkflowNode } from '../../shared/types';
@@ -227,7 +227,7 @@ export function resolveCurrentStageIndex(project: RdProject, nodes: WorkflowNode
 // within the selected project only, retaining snapshot-only activities.
 export function detailStageSummaries(project: RdProject, nodes: WorkflowNode[], detail: IpdProjectDetailResponse | null) {
   const templateKey = project.templateKey ?? detail?.project?.templateKey;
-  if (!detail || !detail.project || detail.project.workItemId !== project.id || (project.source !== 'native' && !isSixStageTemplate(templateKey))) {
+  if (!detail || !detail.project || detail.project.workItemId !== project.id || (project.source !== 'native' && !isLocalFlowTemplate(templateKey))) {
     const stages = getProjectStagesForTemplate(templateKey);
     if (project.stageSummaries && project.stageSummaries.length === stages.length) {
       return project.stageSummaries;

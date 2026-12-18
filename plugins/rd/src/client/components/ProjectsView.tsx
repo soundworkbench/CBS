@@ -7,7 +7,7 @@ import type { RdProject, RoadmapItem, WorkflowData } from '../../shared/types';
 import { useListPage, type ListPage } from '../ui/useListPage';
 import { StandaloneHeading } from './WorkbenchPage';
 import { ProjectsListPanel, useProjectColumns } from './ProjectsListPanel';
-import { PROJECT_STAGES, phase, projectRows, stages, type OpenProject, type ProjectTab } from './projectModel';
+import { listStages, phase, projectRows, type OpenProject, type ProjectTab } from './projectModel';
 import { deferPanel } from '../deferPanel';
 
 const ProjectGantt = deferPanel(() => import('./ProjectGantt').then(m => m.ProjectGantt));
@@ -140,9 +140,10 @@ export function ProjectsView({
     && (!categories.length || categories.includes(category))
     && (!status.length || status.includes(p.fin || category === '已结项' ? 'done' : 'open') || status.includes(risk))
     && [p.id, p.n, p.ln, owner, category].some(v => v?.toLowerCase().includes(term)));
-  const selectedStageKey = stage ? PROJECT_STAGES.find(s => s.label === stage)?.key : undefined;
+  const stages = listStages(all);
+  const selectedStageKey = stage ? stages.find(s => s.label === stage)?.key : undefined;
   const visible = filtered.filter(row => !selectedStageKey || row.stageKey === selectedStageKey);
-  const stageOptions = PROJECT_STAGES.map(s => ({
+  const stageOptions = stages.map(s => ({
     value: s.label,
     label: s.label,
     count: filtered.filter(row => row.stageKey === s.key).length,
@@ -212,7 +213,7 @@ export function ProjectsView({
         </TabsContent>
         <TabsContent value="board">
           <div className="rm-board" role="region" aria-label="阶段看板" style={{ gridTemplateColumns: `repeat(${stages.length}, minmax(11rem, 1fr))` }}>
-            {PROJECT_STAGES.map(s => {
+            {stages.map(s => {
               const cards = visible.filter(row => row.stageKey === s.key);
               return <section key={s.key} aria-label={s.label}><h3>{s.label} · {cards.length}</h3>
                 {cards.map(({project:p, owner, delay, end}) => <Button variant="outline" key={p.id}

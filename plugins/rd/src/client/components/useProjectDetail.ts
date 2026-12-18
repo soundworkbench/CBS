@@ -1,3 +1,4 @@
+import { isLocalFlowTemplate } from '../../shared/projectStages';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { RdProject } from '../../shared/types';
 import type { ProjectDetailPageProps } from './ProjectDetailPage';
@@ -115,10 +116,11 @@ export function useProjectDetail({
   );
   const templateKey = project?.templateKey ?? ipdDetail?.project?.templateKey;
   const isSixStage = isSixStageTemplate(templateKey);
-  const canEditNodes = Boolean(canWrite && (isNative || isSixStage));
+  const localNodes = isNative || isLocalFlowTemplate(templateKey);
+  const canEditNodes = Boolean(canWrite && localNodes);
   const detailStages = useMemo(
-    () => getDetailStages(isSixStage ? 'ipd_product_dev_flow_20260923' : undefined),
-    [isSixStage],
+    () => getDetailStages(templateKey),
+    [templateKey],
   );
 
   const currentStageIndex = useMemo(
@@ -128,11 +130,10 @@ export function useProjectDetail({
 
   const resolveInitialStageKey = useCallback((): ProjectDetailStageKey => {
     const initialNode = initialNodeKey ? workflowNodes.find((n) => n.k === initialNodeKey) : undefined;
-    const stableTplKey = isSixStage ? 'ipd_product_dev_flow_20260923' : undefined;
     return initialNode
-      ? mapNodeToDetailStageKey(initialNode, stableTplKey)
+      ? mapNodeToDetailStageKey(initialNode, templateKey)
       : (detailStages[currentStageIndex]?.key ?? 'concept');
-  }, [initialNodeKey, workflowNodes, isSixStage, detailStages, currentStageIndex]);
+  }, [initialNodeKey, workflowNodes, templateKey, detailStages, currentStageIndex]);
 
   const [selectedStageKey, setSelectedStageKey] = useState<ProjectDetailStageKey>(resolveInitialStageKey);
   const [activeTab, setActiveTab] = useState<ProjectDetailTabKey>(() => {
@@ -271,8 +272,8 @@ export function useProjectDetail({
   );
 
   const checklist = useMemo(
-    () => buildStageChecklist(activeStageMeta, workflowNodes, (isNative || isSixStage) ? ipdDetail : null, trVerdict, gateKey, templateKey),
-    [activeStageMeta, workflowNodes, isNative, isSixStage, ipdDetail, trVerdict, gateKey, templateKey],
+    () => buildStageChecklist(activeStageMeta, workflowNodes, localNodes ? ipdDetail : null, trVerdict, gateKey, templateKey),
+    [activeStageMeta, workflowNodes, localNodes, ipdDetail, trVerdict, gateKey, templateKey],
   );
 
   useEffect(() => {

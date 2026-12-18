@@ -139,6 +139,7 @@ function nodeRowToWorkflowNode(rawRow: Record<string, any>): WorkflowNode {
     ...(parentKey !== null ? { parentKey } : {}),
     ...(isSummary ? { isSummary: true } : {}),
     ...(planLevel ? { planLevel } : {}),
+    ...(typeof meta.wbsLinked === 'boolean' && { wbsLinked: meta.wbsLinked }),
     ...(wbsLevel !== undefined ? { wbsLevel } : {}),
     ...(reviewType !== null ? { reviewType } : {}),
   };
@@ -194,7 +195,7 @@ function projectRowToRecord(
   if (raw.project !== null) {
     const base = raw.project;
     const computedRt =
-      base?.rt !== undefined
+      base?.rt !== undefined && !rawRow.rematch_rollback_json
         ? Number(base.rt)
         : ws && ws.total > 0
           ? Math.round((ws.done / ws.total) * 100)

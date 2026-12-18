@@ -173,6 +173,7 @@ export function mapWorkflowNodeRow(row: Record<string, unknown>): IpdWorkflowNod
     ...(parentNodeKey !== null ? { parentNodeKey } : {}),
     ...(isSummary ? { isSummary: true } : {}),
     ...(planLevel !== null ? { planLevel } : {}),
+    ...(typeof rawMeta?.wbsLinked === 'boolean' && { wbsLinked: rawMeta.wbsLinked }),
     ...(wbsLevel !== undefined ? { wbsLevel } : {}),
     ...(reviewType !== null ? { reviewType } : {}),
     ...(row.archived === true ? { archived: true } : {}),

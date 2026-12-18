@@ -19,18 +19,34 @@ export const PRODUCT_DEV_FLOW_STAGES = [
   { key: 'release', label: '发布', shortLabel: '发布' },
 ] as const;
 
-export type ProjectStage = (typeof PROJECT_STAGES)[number] | (typeof PRODUCT_DEV_FLOW_STAGES)[number];
-export type ProjectStageKey = (typeof PROJECT_STAGES)[number]['key'];
+export const CUSTOMER_FLOW_TEMPLATE_KEY = 'ipd_customer_custom_v1';
+export const CUSTOMER_FLOW_STAGES = [
+  { key: 'presales', label: '售前', shortLabel: '售前' },
+  { key: 'custom_develop', label: '开发阶段', shortLabel: '开发阶段' },
+  { key: 'custom_verify', label: '验证阶段', shortLabel: '验证阶段' },
+  { key: 'commercial', label: '商务', shortLabel: '商务' },
+  { key: 'shipment', label: '发货', shortLabel: '发货' },
+  { key: 'acceptance', label: '验收', shortLabel: '验收' },
+  { key: 'closed', label: '已结项', shortLabel: '已结项' },
+] as const;
+
+export type ProjectStage = (typeof CUSTOMER_FLOW_STAGES)[number] | (typeof PROJECT_STAGES)[number] | (typeof PRODUCT_DEV_FLOW_STAGES)[number];
+export type ProjectStageKey = ProjectStage['key'];
 
 export function isSixStageTemplate(templateKey?: string | null): boolean {
   return String(templateKey ?? '').trim() === 'ipd_product_dev_flow_20260923';
 }
 
+export function isLocalFlowTemplate(templateKey?: string | null): boolean {
+  return isSixStageTemplate(templateKey) || templateKey === CUSTOMER_FLOW_TEMPLATE_KEY;
+}
+
 export function getProjectStagesForTemplate(templateKey?: string | null): readonly ProjectStage[] {
+  if (templateKey === CUSTOMER_FLOW_TEMPLATE_KEY) return CUSTOMER_FLOW_STAGES;
   return isSixStageTemplate(templateKey) ? PRODUCT_DEV_FLOW_STAGES : PROJECT_STAGES;
 }
 
-const aliases: Record<ProjectStageKey, RegExp> = {
+const aliases: Record<(typeof PROJECT_STAGES)[number]['key'], RegExp> = {
   charter: /立项|启动|\b(?:charter|initiation|dcp0)\b/i,
   concept: /概念|需求|\b(?:concept|cdcp|dcp1|tr1)\b/i,
   plan: /计划|规划|总设计|总体设计|\b(?:plan|planning|pdcp|tr2|dcp2)\b/i,
@@ -40,14 +56,13 @@ const aliases: Record<ProjectStageKey, RegExp> = {
   release: /发布|上市|量产|结项|生命周期|\b(?:mp|ga|adcp|release|launch|lifecycle)\b/i,
 };
 
-function matchStage(raw: string, sixStage = false): ProjectStage | undefined {
-  const stages: readonly ProjectStage[] = sixStage ? PRODUCT_DEV_FLOW_STAGES : PROJECT_STAGES;
+function matchStage(raw: string, sixStage = false) {
   const text = String(raw ?? '').replace(/_/g, ' ').trim();
   if (sixStage) {
     if (/\bpvt\b|试产|小批|\b(?:ga|mp)\b|量产|上市|发布/i.test(text)) return PRODUCT_DEV_FLOW_STAGES[5];
     if (/\bdvt\b/i.test(text)) return PRODUCT_DEV_FLOW_STAGES[4];
     if (/\bevt\b/i.test(text)) return PRODUCT_DEV_FLOW_STAGES[3];
-    return stages.find(stage => aliases[stage.key].test(text));
+    return PRODUCT_DEV_FLOW_STAGES.find(stage => aliases[stage.key].test(text));
   }
   // Explicit industry codes disambiguate legacy labels such as “PVT 验证”.
   if (/\bpvt\b|试产|小批/i.test(text)) return PROJECT_STAGES[5];
@@ -59,7 +74,13 @@ function matchStage(raw: string, sixStage = false): ProjectStage | undefined {
 
 // Old workflows put pilot activities under verification. Other explicit phases
 // take precedence over incidental words in the task name (e.g. 设计验证).
+export function normalizeProjectStage(raw: string, code?: string, name?: string): (typeof PROJECT_STAGES)[number];
+export function normalizeProjectStage(raw: string, code: string, name: string, templateKey?: string | null): ProjectStage;
 export function normalizeProjectStage(raw: string, code = '', name = '', templateKey?: string | null): ProjectStage {
+  if (templateKey === CUSTOMER_FLOW_TEMPLATE_KEY) {
+    return CUSTOMER_FLOW_STAGES.find(stage => stage.key === raw || stage.label === raw)
+      ?? CUSTOMER_FLOW_STAGES[Number(code.split('.')[0]) - 1] ?? CUSTOMER_FLOW_STAGES[0];
+  }
   const sixStage = isSixStageTemplate(templateKey);
   const stage = matchStage(raw, sixStage);
   if (!sixStage && stage?.key === 'verify' && /^(验证(阶段)?|verify)$/i.test(raw.trim())
@@ -73,8 +94,7 @@ export function nodeStage(node: Pick<WorkflowNode, 'st' | 't' | 'n'>, templateKe
 }
 
 export function currentProjectStage(project: RdProject, nodes: WorkflowNode[]): ProjectStage {
-  const sixStage = isSixStageTemplate(project.templateKey);
-  if (project.fin) return sixStage ? PRODUCT_DEV_FLOW_STAGES[5] : PROJECT_STAGES[6];
+  if (project.fin) return getProjectStagesForTemplate(project.templateKey).at(-1)!;
   const active = nodes.find(node => node.s === 'doing');
   return active && !project.localEditedFields?.includes('stage')
     ? nodeStage(active, project.templateKey) : normalizeProjectStage(project.st, '', '', project.templateKey);

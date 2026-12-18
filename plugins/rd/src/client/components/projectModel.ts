@@ -1,4 +1,4 @@
-import { currentProjectStage, nodeStage, normalizeProjectStage, PROJECT_STAGES, reviewState, summarizeStages, type ProjectStageKey } from '../../shared/projectStages';
+import { CUSTOMER_FLOW_STAGES, CUSTOMER_FLOW_TEMPLATE_KEY, currentProjectStage, nodeStage, normalizeProjectStage, PROJECT_STAGES, reviewState, summarizeStages, type ProjectStageKey } from '../../shared/projectStages';
 import type { RdProject, RoadmapItem, WorkflowData, WorkflowNode } from '../../shared/types';
 import { parseRoadmapDate } from '../lib/ipd';
 
@@ -6,7 +6,14 @@ export type ProjectTab = 'list' | 'gantt' | 'board' | 'weekly';
 export type DetailTab = 'overview' | 'review' | 'ai';
 export type OpenProject = (project: RdProject, tab?: DetailTab, nodeKey?: string) => void;
 export const stages = PROJECT_STAGES.map(s => s.label);
-export const phase = (label: string) => normalizeProjectStage(label).label;
+export const phase = (label: string) =>
+  CUSTOMER_FLOW_STAGES.find(stage => stage.label === label)?.label ?? normalizeProjectStage(label).label;
+
+export function listStages(rows: ProjectRow[]) {
+  if (!rows.some(row => row.project.templateKey === CUSTOMER_FLOW_TEMPLATE_KEY)) return PROJECT_STAGES;
+  return rows.every(row => row.project.templateKey === CUSTOMER_FLOW_TEMPLATE_KEY)
+    ? CUSTOMER_FLOW_STAGES : [...PROJECT_STAGES, ...CUSTOMER_FLOW_STAGES];
+}
 export { PROJECT_STAGES, reviewState };
 
 export function reviewCode(node: WorkflowNode) {
