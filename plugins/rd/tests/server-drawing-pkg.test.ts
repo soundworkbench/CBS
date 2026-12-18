@@ -1,4 +1,4 @@
-import { inferStageStampFromVersion } from '../src/shared/drawing-pkg';
+import { inferStageStampFromVersion, inferPackageDiscipline, matchesPackagePurpose } from '../src/shared/drawing-pkg';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -67,7 +67,8 @@ function createInMemoryDb() {
             return 0;
           });
         }
-        return rows.map(wrap);
+        const offset = options.offset ?? 0;
+        return rows.slice(offset, offset + (options.limit ?? rows.length)).map(wrap);
       },
       async findOne(options: Record<string, any> = {}) {
         const found = getRows().find((r) => matchesWhere(r, options.where));
@@ -139,6 +140,57 @@ describe('PLM Drawing Packages — Schema, Vector Red-Stamp & DoS/Spoof Hardenin
     expect(inferStageStampFromVersion('V0.1')).toBe('trial');
     expect(inferStageStampFromVersion('V1.0')).toBe('formal');
     expect(inferStageStampFromVersion('V1.01')).toBe('sample');
+  });
+
+  it('respects explicit discipline and excludes structural folder hints from PCB inference', () => {
+    for (const hint of ['板框', '机加', '注塑', '钣金']) {
+      const legacy = { package_name: '结构包', craft_folders: ['PCB' + hint], discipline: null };
+      expect(inferPackageDiscipline(legacy)).toBe('structural');
+      expect(matchesPackagePurpose(legacy, 'ecad_pcb')).toBe(false);
+      expect(inferPackageDiscipline({ ...legacy, discipline: 'hardware' })).toBe('hardware');
+    }
+    const mixed = { package_name: 'PCB板框', craft_folders: ['PCB板框', 'Gerber'] };
+    expect(inferPackageDiscipline(mixed)).toBe('hardware');
+    expect(inferPackageDiscipline({ ...mixed, discipline: 'structural' })).toBe('structural');
+    expect(inferPackageDiscipline({ ...mixed, craft_folders: ['零件'] })).toBe('structural');
+  });
+
+  it('counts models across pages and filters before applying the requested offset', async () => {
+    const db = createInMemoryDb();
+    const model = db.getCollection('rd_plm_drawing_packages').model;
+    const actor = { userId: 'demo-owner', name: '工程师' };
+    const pkg = await createDrawingPackage(db, {
+      package_code: 'OLD', product_code: 'A', product_name: '第一型号',
+      package_name: '主板', discipline: 'hardware', craft_folders: ['PCB', '检验'],
+      stage_stamp: 'formal',
+    }, actor);
+    expect(pkg.discipline).toBe('hardware');
+    for (let i = 0; i < 501; i++) {
+      await model.create({
+        package_code: 'PKG-' + i, package_name: '结构包', product_code: 'B',
+        product_name: '第二型号', craft_folders_json: ['PCB板框'], stage_stamp: 'sample',
+      });
+    }
+    const first = await listDrawingPackages(db);
+    expect(first.items).toHaveLength(50);
+    expect(first.total).toBe(502);
+    expect(first.productCounts.map(({ code, count }) => [code, count])).toEqual([['A', 1], ['B', 501]]);
+    const last = await listDrawingPackages(db, { offset: 500, limit: 50 });
+    expect(last.items.map((p) => p.package_code)).toEqual(['PKG-0', 'OLD']);
+    expect(last.productCounts).toEqual(first.productCounts);
+    const filtered = await listDrawingPackages(db, {
+      discipline: 'hardware', purpose: 'ecad_pcb', stage_stamp: 'formal',
+      product_code: 'a', craft_folder: '检验', q: 'old',
+    });
+    expect(filtered.total).toBe(1);
+    expect(filtered.items[0].package_code).toBe('OLD');
+    expect(filtered.productCounts).toEqual([{ code: 'A', count: 1, name: '第一型号' }]);
+    expect((await listDrawingPackages(db, { purpose: 'ecad_pcb' })).total).toBe(1);
+    expect((await listDrawingPackages(db, { discipline: 'structural' })).total).toBe(501);
+    expect((await listDrawingPackages(db, { craft_folder: '检验' })).total).toBe(1);
+    const modelA = await listDrawingPackages(db, { product_code: 'A' });
+    expect(modelA.total).toBe(1);
+    expect(modelA.productCounts).toEqual(first.productCounts);
   });
 
   it('draws valid vector red stamps, ignores spoofed PDF keyword markers (P1-5), and enforces DoS/validation bounds (P1-6, P2-7)', async () => {

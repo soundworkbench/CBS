@@ -120,7 +120,7 @@ export function createPlmVaultAndP3Actions(db: Database): Record<string, Resourc
               return;
             }
             const body = getRequestBody(ctx);
-            sendJson(ctx, await initVaultChunkedUpload(db, body, auth.actor), 201);
+            sendJson(ctx, await initVaultChunkedUpload(db, body, { ...auth.actor, roles: auth.roles }), 201);
           } catch (err) {
             handleActionError(ctx, err);
           }
@@ -150,7 +150,7 @@ export function createPlmVaultAndP3Actions(db: Database): Record<string, Resourc
               return;
             }
             const body = getRequestBody(ctx);
-            const file = await completeVaultChunkedUpload(db, body, auth.actor);
+            const file = await completeVaultChunkedUpload(db, body, { ...auth.actor, roles: auth.roles });
             sendJson(ctx, { ok: true, file }, 201);
           } catch (err) {
             handleActionError(ctx, err);

@@ -41,6 +41,7 @@ export interface DrawingPkgStorageIO {
     stampedBytes: Uint8Array,
     suggestedStoragePath: string,
   ) => Promise<string>;
+  lockNonPdfSource?: (file: DrawingPackageFile) => Promise<boolean>;
 }
 
 export interface ReleasePackageOptions {
@@ -438,7 +439,12 @@ export async function releaseDrawingPackage(
   };
 
   for (const file of files) {
-    if (!isPdfDrawing(file)) continue;
+    if (!isPdfDrawing(file)) {
+      if (storageIO.lockNonPdfSource && file.storage_key) {
+        await storageIO.lockNonPdfSource(file);
+      }
+      continue;
+    }
 
     if (!storageIO.readSourcePdf) {
       throw new DrawingPkgError(

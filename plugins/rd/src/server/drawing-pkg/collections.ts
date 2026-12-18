@@ -53,6 +53,21 @@ export const rdPlmDrawingPackagesCollection = defineCollection({
     },
     {
       type: 'string',
+      name: 'discipline',
+      allowNull: true,
+      interface: 'select',
+      uiSchema: {
+        type: 'string',
+        title: '图档专业',
+        'x-component': 'Select',
+        enum: [
+          { value: 'structural', label: '结构图档' },
+          { value: 'hardware', label: '硬件图档' },
+        ],
+      },
+    },
+    {
+      type: 'string',
       name: 'version',
       allowNull: false,
       defaultValue: 'V0.1',
@@ -369,6 +384,7 @@ export const DRAWING_PKG_COLLECTION_NAMES: readonly string[] = DRAWING_PKG_COLLE
  * extension fields on `rd_plm_files`. Guarded by `isPostgresDb(db)`.
  */
 export const DRAWING_PKG_ADDITIVE_MIGRATION_SQL: readonly string[] = [
+  `ALTER TABLE IF EXISTS rd_plm_drawing_packages ADD COLUMN IF NOT EXISTS discipline VARCHAR(32)`,
   `ALTER TABLE IF EXISTS rd_plm_files ADD COLUMN IF NOT EXISTS drawing_package_id VARCHAR(120)`,
   `ALTER TABLE IF EXISTS rd_plm_files ADD COLUMN IF NOT EXISTS craft_subfolder VARCHAR(120)`,
   `ALTER TABLE IF EXISTS rd_plm_files ADD COLUMN IF NOT EXISTS drawing_no VARCHAR(120)`,
@@ -378,7 +394,8 @@ export const DRAWING_PKG_ADDITIVE_MIGRATION_SQL: readonly string[] = [
   `ALTER TABLE IF EXISTS rd_plm_files ADD COLUMN IF NOT EXISTS signoff_locked BOOLEAN NOT NULL DEFAULT FALSE`,
   `ALTER TABLE IF EXISTS rd_plm_files ALTER COLUMN signoff_locked SET DEFAULT FALSE`,
   `DO $$ BEGIN IF to_regclass('rd_plm_files') IS NOT NULL THEN UPDATE rd_plm_files SET signoff_locked = FALSE WHERE (drawing_package_id IS NULL OR drawing_package_id = '') AND signoff_locked = TRUE; END IF; END $$`,
-  `ALTER TABLE IF EXISTS rd_plm_files ADD COLUMN IF NOT EXISTS legacy_source_id VARCHAR(120)`,
+  `ALTER TABLE IF EXISTS rd_plm_files ADD COLUMN IF NOT EXISTS legacy_source_id VARCHAR(255)`,
+  `DO $$ BEGIN IF to_regclass('rd_plm_files') IS NOT NULL AND EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'rd_plm_files' AND column_name = 'legacy_source_id' AND character_maximum_length IS NOT NULL AND character_maximum_length < 255) THEN ALTER TABLE rd_plm_files ALTER COLUMN legacy_source_id TYPE VARCHAR(255); END IF; END $$`,
   `DO $$ BEGIN IF to_regclass('rd_plm_files') IS NOT NULL THEN CREATE INDEX IF NOT EXISTS idx_rd_plm_files_drawing_pkg_craft ON rd_plm_files (drawing_package_id, craft_subfolder); END IF; END $$`,
   `DO $$ BEGIN IF to_regclass('rd_plm_files') IS NOT NULL THEN CREATE INDEX IF NOT EXISTS idx_rd_plm_files_drawing_no ON rd_plm_files (drawing_no); END IF; END $$`,
   `DO $$ BEGIN IF to_regclass('rd_plm_files') IS NOT NULL THEN CREATE INDEX IF NOT EXISTS idx_rd_plm_files_legacy_source_id ON rd_plm_files (legacy_source_id); END IF; END $$`,

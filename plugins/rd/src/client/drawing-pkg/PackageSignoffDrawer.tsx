@@ -1,6 +1,7 @@
 import { errorText } from '../api/feedback';
 import { Textarea } from '@soundworkbench/workbench-kit/patterns';
 import { Overlay } from '../ui/Overlay';
+import type { DrawingFileUpload } from './drawingPkgApi.js';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   CheckCircle2,
@@ -19,7 +20,6 @@ import {
   SIGNOFF_DECISION_LABELS,
   STAGE_STAMP_LABELS,
   STAGE_STAMP_SHORT_LABELS,
-  type AttachDrawingFileInput,
   type DrawingPackageDetailResponse,
   type DrawingPackageFile,
   type PackageSignerAssignment,
@@ -45,7 +45,7 @@ export interface PackageSignoffDrawerProps {
   errorMessage?: string | null;
   apiConfig?: DrawingPkgApiClientConfig;
   onClose: () => void;
-  onAttachFile?: (packageCode: string, input: AttachDrawingFileInput) => Promise<boolean>;
+  onAttachFile?: (input: DrawingFileUpload) => Promise<boolean>;
   onSubmitSignoff?: (
     packageCode: string,
     signers: PackageSignerAssignment[],
@@ -158,7 +158,7 @@ export function PackageSignoffDrawer({
   return (
     <Overlay
       onRequestClose={onClose} canClose={() => !(submitting)} protectChanges drawer as="aside"
-      aria-label="结构图纸包会签与文件详情"
+      aria-label="受控图纸包会签与文件详情"
       data-drawing-pkg-drawer="true"
       style={{
         position: 'fixed',
@@ -638,6 +638,7 @@ export function PackageSignoffDrawer({
             {/* Section 3: Draft Upload/Submit OR Signoff Decision / Release Controls */}
             {pkg.status === 'draft' && (onAttachFile || onSubmitSignoff) && (
               <DraftPackageActionsPanel
+                key={pkg.package_code}
                 pkg={pkg}
                 fileCount={detail.files.length}
                 submitting={submitting}
