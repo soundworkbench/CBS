@@ -17,9 +17,12 @@ export function injectScopedStyle(id: string, css: string): void {
   const style = document.createElement('style');
   style.id = id;
   style.textContent = css;
-  const anchor = id === STYLE_ELEMENT_ID || id === SELECT_STYLE_ELEMENT_ID
-    ? null
-    : document.getElementById(SELECT_STYLE_ELEMENT_ID);
+  let anchor: Element | null = null;
+  if (id === STYLE_ELEMENT_ID) {
+    anchor = document.head.querySelector(`style[id^="swb-rd-"]:not(#${STYLE_ELEMENT_ID})`);
+  } else if (id !== SELECT_STYLE_ELEMENT_ID) {
+    anchor = document.getElementById(SELECT_STYLE_ELEMENT_ID);
+  }
   if (anchor && anchor.parentNode === document.head) {
     document.head.insertBefore(style, anchor);
   } else {

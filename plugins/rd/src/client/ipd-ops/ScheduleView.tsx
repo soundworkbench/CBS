@@ -23,6 +23,7 @@ import {
   type IpdScheduleWeeklyLoadFilter,
   type IpdScheduleWeeklyLoadResponse,
 } from '../../shared/ipd-ops/index';
+import { formatProjectDisplayName } from '../ui/formatFileSize';
 import { errorText } from '../api/feedback';
 import { getCached, swrFetch, useSwrScopeKey } from '../api/routeCache';
 import { deferPanel } from '../deferPanel';
@@ -204,7 +205,7 @@ export function ScheduleView({
                       onChange={setProjectFilter}
                       options={projectOptions.map((p) => ({
                         value: p.projectId,
-                        label: p.projectName || p.projectId,
+                        label: formatProjectDisplayName(p.projectId, p.projectName),
                         count: allRows.filter((row) =>
                           row.cells.some((c) => c.tasks.some((t) => t.projectId === p.projectId)),
                         ).length,
@@ -336,7 +337,7 @@ export function ScheduleView({
                   <StatusPill tone="info">{task.allocatedHours}h</StatusPill>
                 </div>
                 <div style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>
-                  {task.taskCode} · {task.projectName || task.projectId} · {task.priority}
+                  {task.taskCode} · {formatProjectDisplayName(task.projectId, task.projectName)} · {task.priority}
                 </div>
                 <div style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>
                   排期：{task.plannedStart || '—'} ~ {task.plannedEnd || '—'}

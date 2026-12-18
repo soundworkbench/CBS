@@ -2,7 +2,7 @@ import { z } from 'zod';
 import type { Database } from '@nocobase/database';
 import { IPD_TASK_TYPES, IPD_TASK_TYPE_LABELS, IPD_ISSUE_SOURCE_TYPES, IPD_ISSUE_SOURCE_LABELS } from '../../shared/ipd-ops/types';
 import { RD_PROJECT_CATEGORY_OPTIONS } from '../../shared/ipd/types';
-import { factoryLayout, type Settings, type Dictionary, type Option } from '../../shared/adminConfig';
+import { factoryLayout, isLedger, reconcileLayout, type Settings, type Dictionary, type Option } from '../../shared/adminConfig';
 import { IpdOpsServiceError } from '../ipd-ops/errors';
 import { CONFIG } from './collections';
 
@@ -37,7 +37,9 @@ export async function runtimeSettings(db: Database, transaction?: unknown): Prom
     }
     const rows = await collection.model.findAll({ attributes: ['module', 'payload'], raw: true, transaction });
     for (const { module, payload } of rows) {
-      if (Object.hasOwn(result, module) && payload) Object.assign(result, { [module]: payload });
+      if (Object.hasOwn(result, module) && payload) {
+        Object.assign(result, { [module]: isLedger(module) ? reconcileLayout(module, payload) : payload });
+      }
     }
   } catch (error) {
     const e = error as { original?: { code?: string }; code?: string; message?: string };

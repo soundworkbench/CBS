@@ -578,7 +578,8 @@ export function DrawingPackagesView({
           >
             <thead>
               <tr style={{ borderBottom: BORDER_SUBTLE, textAlign: 'left', color: 'var(--muted-foreground)' }}>
-                <th className="rd-col-nowrap" style={{ padding: '10px 14px', fontWeight: 500 }}>产品 / 图纸包</th>
+                <th className="rd-col-nowrap" style={{ padding: '10px 14px', fontWeight: 500 }}>图纸包名称</th>
+                <th className="rd-col-nowrap" style={{ padding: '10px 12px', fontWeight: 500 }}>产品编码</th>
                 <th className="rd-col-nowrap" style={{ padding: '10px 12px', fontWeight: 500 }}>工艺子目录</th>
                 <th className="rd-col-nowrap" style={{ padding: '10px 12px', fontWeight: 500 }}>受控红章</th>
                 <th className="rd-col-nowrap" style={{ padding: '10px 12px', fontWeight: 500 }}>流程状态</th>
@@ -589,13 +590,13 @@ export function DrawingPackagesView({
             <tbody>
               {loadingList ? (
                 <tr>
-                  <td colSpan={6} style={{ padding: 28, textAlign: 'center', color: 'var(--muted-foreground)' }}>
+                  <td colSpan={7} style={{ padding: 28, textAlign: 'center', color: 'var(--muted-foreground)' }}>
                     正在加载受控图纸包…
                   </td>
                 </tr>
               ) : packages.length === 0 ? (
                 <tr>
-                  <td colSpan={6} style={{ padding: 28, textAlign: 'center', color: 'var(--muted-foreground)' }}>
+                  <td colSpan={7} style={{ padding: 28, textAlign: 'center', color: 'var(--muted-foreground)' }}>
                     当前筛选条件下暂无匹配的受控图纸包
                   </td>
                 </tr>
@@ -614,23 +615,9 @@ export function DrawingPackagesView({
                     >
                       <td style={{ padding: '12px 14px' }}>
                         <div className="rd-cell-clamp-2" title={pkg.package_name} style={{ fontWeight: 600 }}>{pkg.package_name}</div>
-                        <div
-                          style={{
-                            marginTop: 2,
-                            fontSize: 12,
-                            color: 'var(--muted-foreground)',
-                            display: 'flex',
-                            gap: 8,
-                            flexWrap: 'wrap',
-                          }}
-                        >
-                          <span style={{ fontFamily: 'var(--font-mono, ui-monospace, monospace)' }}>
-                            {pkg.package_code}
-                          </span>
-                          <span>{pkg.product_code}</span>
-                          <span>{pkg.version}</span>
-                          <span>{pkg.owner_name}</span>
-                        </div>
+                      </td>
+                      <td className="rd-col-nowrap" style={{ padding: '12px' }}>
+                        <span>{pkg.product_code || '—'}</span>
                       </td>
 
                       <td style={{ padding: '12px 12px' }}>

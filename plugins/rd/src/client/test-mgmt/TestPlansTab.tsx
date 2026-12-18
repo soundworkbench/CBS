@@ -14,6 +14,7 @@ import {
 } from '@soundworkbench/workbench-kit/patterns';
 import { errorText } from '../api/feedback';
 import { RdSelect } from '../ui/RdSelect';
+import { formatProjectDisplayName } from '../ui/formatFileSize';
 import { useListPage } from '../ui/useListPage';
 import { TestDrawer } from './TestDrawer';
 import {
@@ -290,7 +291,8 @@ export function TestPlansTab({
                   />
                 </TableHead>
                 <TableHead>计划名称</TableHead>
-                <TableHead>关联项目 / 阶段</TableHead>
+                <TableHead>所属项目</TableHead>
+                <TableHead>阶段</TableHead>
                 <TableHead>测试类型</TableHead>
                 <TableHead>负责人</TableHead>
                 <TableHead>执行进度</TableHead>
@@ -301,13 +303,13 @@ export function TestPlansTab({
             <TableBody>
               {loading && plans.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={8} className="rd-tm-empty-cell">
+                  <TableCell colSpan={9} className="rd-tm-empty-cell">
                     正在加载测试计划…
                   </TableCell>
                 </TableRow>
               ) : pagedPlans.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={8} className="rd-tm-empty-cell">
+                  <TableCell colSpan={9} className="rd-tm-empty-cell">
                     {hasFilters
                       ? '当前筛选条件下暂无测试计划'
                       : canWrite
@@ -324,8 +326,10 @@ export function TestPlansTab({
                   const isChecked = selectedIds.has(String(plan.id));
                   const statusMeta = PLAN_STATUS_LABELS[plan.status];
                   const rateTone = stats.passRate >= 85 ? 'ok' : stats.passRate >= 60 ? 'neutral' : 'danger';
-                  const projectDisplay =
-                    plan.projectName || projectMap.get(plan.projectId) || plan.projectId || '未关联项目';
+                  const projectDisplay = formatProjectDisplayName(
+                    plan.projectId,
+                    plan.projectName || projectMap.get(plan.projectId),
+                  );
 
                   return (
                     <TableRow
@@ -352,8 +356,8 @@ export function TestPlansTab({
                       </TableCell>
                       <TableCell>
                         <div className="rd-cell-clamp-2" title={projectDisplay}>{projectDisplay}</div>
-                        <div className="rd-tm-cell-sub rd-col-nowrap">{plan.stage} 阶段</div>
                       </TableCell>
+                      <TableCell className="rd-col-nowrap">{plan.stage} 阶段</TableCell>
                       <TableCell className="rd-col-nowrap">
                         <StatusPill tone="neutral">{formatTestPlanTypeLabel(plan.testType)}</StatusPill>
                       </TableCell>

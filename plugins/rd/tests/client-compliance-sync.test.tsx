@@ -38,7 +38,7 @@ it('shows report metadata, filters, safe links and distinct read-only drawers fo
   const detail = render(<div>{drawer.body}</div>);
   const body = within(detail.container);
   for (const text of ['检测报告', '线材', '样例委托方', '十项', '2031-01-01', '2032-01-01',
-    '外部同步 · 只读', 'application/pdf · 512 B', '说明.txt']) expect(body.getByText(text)).toBeTruthy();
+    '外部同步 · 只读', 'PDF · 512 B', '说明.txt']) expect(body.getByText(text)).toBeTruthy();
   expect(body.getByRole('link', { name: '检测.pdf' }).getAttribute('rel')).toContain('noreferrer');
   expect(body.queryByRole('link', { name: '说明.txt' })).toBeNull();
   expect(detail.container.querySelector('form,input')).toBeNull();

@@ -30,6 +30,7 @@ import {
 } from '../../shared/ipd-ops/index';
 import { errorText } from '../api/feedback';
 import { getCached, swrFetch, useSwrScopeKey } from '../api/routeCache';
+import { formatProjectDisplayName } from '../ui/formatFileSize';
 import { useListPage } from '../ui/useListPage';
 import { fetchIpdReviewCriteria, fetchIpdReviewFlows } from './ipdOpsApi';
 import { LedgerFooter, useIpdWave2bStyles } from './ipdWave2bStyles';
@@ -174,8 +175,14 @@ export function ReviewsView({
   );
 
   const flowProjectOptions = useMemo(() => {
-    const map = new Map<string, string>(projectOptions.map((p) => [p.projectId, p.projectName || p.projectId]));
-    for (const item of allFlows) if (!map.has(item.projectId)) map.set(item.projectId, item.projectName || item.projectId);
+    const map = new Map<string, string>(
+      projectOptions.map((p) => [p.projectId, formatProjectDisplayName(p.projectId, p.projectName)]),
+    );
+    for (const item of allFlows) {
+      if (!map.has(item.projectId)) {
+        map.set(item.projectId, formatProjectDisplayName(item.projectId, item.projectName));
+      }
+    }
     return Array.from(map.entries()).map(([value, label]) => ({
       value,
       label,
@@ -346,43 +353,38 @@ export function ReviewsView({
                     const veto = REVIEW_VETO_LABELS[item.prereview.vetoStatus];
                     const approval = REVIEW_APPROVAL_LABELS[item.approval.status];
                     const pct = item.deliverables.completenessPct;
+                    const projectDisplay = formatProjectDisplayName(item.projectId, item.projectName);
                     const cells: Record<string, React.ReactNode> = {
-                      project: <>
-                          <div style={{ fontWeight: 500 }}>{item.projectName}</div>
-                          <div style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>{item.projectLine || item.projectId}</div>
-                        </>,
-                      stage: <><StatusPill tone="info">{item.stage}</StatusPill></>,
-                      node: <>
-                          <div>{item.nodeName}</div>
-                          <div style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>
-                            <StatusPill tone={REVIEW_GATE_STATUS_TONE[item.status]}>{REVIEW_GATE_STATUS_LABELS[item.status]}</StatusPill>
+                      project: <span className="rd-col-nowrap" style={{ fontWeight: 500 }} title={projectDisplay}>{projectDisplay}</span>,
+                      productLine: <span className="rd-col-nowrap">{item.projectLine || '—'}</span>,
+                      stage: <StatusPill tone="info">{item.stage}</StatusPill>,
+                      node: <span className="rd-col-nowrap">{item.nodeName}</span>,
+                      nodeStatus: <StatusPill tone={REVIEW_GATE_STATUS_TONE[item.status]}>{REVIEW_GATE_STATUS_LABELS[item.status]}</StatusPill>,
+                      progress: (
+                        <div className="rd-mini-bar-wrap">
+                          <div className="rd-mini-bar">
+                            <div
+                              className="rd-mini-bar-fill"
+                              data-tone={pct >= 100 ? 'ok' : pct >= 60 ? 'warn' : 'danger'}
+                              style={{ width: `${Math.min(100, Math.max(0, pct))}%` }}
+                            />
                           </div>
-                        </>,
-                      progress: <>
-                          <div className="rd-mini-bar-wrap">
-                            <div className="rd-mini-bar">
-                              <div
-                                className="rd-mini-bar-fill"
-                                data-tone={pct >= 100 ? 'ok' : pct >= 60 ? 'warn' : 'danger'}
-                                style={{ width: `${Math.min(100, Math.max(0, pct))}%` }}
-                              />
-                            </div>
-                            <span>{item.deliverables.passed}/{item.deliverables.total} ({pct}%)</span>
-                          </div>
-                        </>,
-                      veto: <><StatusPill tone={veto.tone}>{veto.label}</StatusPill></>,
-                      status: <><StatusPill tone={approval.tone}>{approval.label}</StatusPill></>,
-                      actions: <>
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            data-open-review-detail={`${item.projectId}:${item.nodeKey}`}
-                            onClick={() => onOpenProjectReview?.(item.projectId, item.nodeKey)}
-                          >
-                            直达评审
-                            <ArrowUpRight size={13} aria-hidden />
-                          </Button>
-                        </>,
+                          <span>{item.deliverables.passed}/{item.deliverables.total} ({pct}%)</span>
+                        </div>
+                      ),
+                      veto: <StatusPill tone={veto.tone}>{veto.label}</StatusPill>,
+                      status: <StatusPill tone={approval.tone}>{approval.label}</StatusPill>,
+                      actions: (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          data-open-review-detail={`${item.projectId}:${item.nodeKey}`}
+                          onClick={() => onOpenProjectReview?.(item.projectId, item.nodeKey)}
+                        >
+                          直达评审
+                          <ArrowUpRight size={13} aria-hidden />
+                        </Button>
+                      ),
                     };
                     return (
                       <TableRow key={`${item.projectId}:${item.nodeKey}`} data-review-flow-row={`${item.projectId}:${item.nodeKey}`}>
@@ -451,27 +453,26 @@ export function ReviewsView({
                 <TableRow>
                   <TableHead>阶段</TableHead>
                   <TableHead>类别</TableHead>
-                  <TableHead>标准名称与说明</TableHead>
+                  <TableHead>标准名称</TableHead>
+                  <TableHead>说明</TableHead>
                   <TableHead>准出约束</TableHead>
                   <TableHead>核验方式</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {loading && !criteria ? (
-                  <TableRow><TableCell colSpan={5} className="rd-empty-cell">正在加载 6 阶段评审要素标准…</TableCell></TableRow>
+                  <TableRow><TableCell colSpan={6} className="rd-empty-cell">正在加载 6 阶段评审要素标准…</TableCell></TableRow>
                 ) : pagedCriteria.length === 0 ? (
-                  <TableRow><TableCell colSpan={5} className="rd-empty-cell">当前筛选条件下暂无标准要素记录</TableCell></TableRow>
+                  <TableRow><TableCell colSpan={6} className="rd-empty-cell">当前筛选条件下暂无标准要素记录</TableCell></TableRow>
                 ) : (
                   pagedCriteria.map((row) => (
                     <TableRow key={row.id} data-review-criterion-row={row.id}>
-                      <TableCell><StatusPill tone="info">{row.stage}</StatusPill></TableCell>
-                      <TableCell>{row.kind === 'criterion' ? '评审要素' : '标准交付物'}</TableCell>
-                      <TableCell>
-                        <div style={{ fontWeight: 500 }}>{row.title}</div>
-                        <div style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>{row.detail}</div>
-                      </TableCell>
-                      <TableCell><StatusPill tone={row.strict ? 'danger' : 'quiet'}>{row.strictLabel}</StatusPill></TableCell>
-                      <TableCell>{row.mode}</TableCell>
+                      <TableCell className="rd-col-nowrap"><StatusPill tone="info">{row.stage}</StatusPill></TableCell>
+                      <TableCell className="rd-col-nowrap">{row.kind === 'criterion' ? '评审要素' : '标准交付物'}</TableCell>
+                      <TableCell><span className="rd-cell-clamp-2" title={row.title} style={{ fontWeight: 500 }}>{row.title}</span></TableCell>
+                      <TableCell><span className="rd-cell-clamp-2" title={row.detail}>{row.detail}</span></TableCell>
+                      <TableCell className="rd-col-nowrap"><StatusPill tone={row.strict ? 'danger' : 'quiet'}>{row.strictLabel}</StatusPill></TableCell>
+                      <TableCell className="rd-col-nowrap">{row.mode}</TableCell>
                     </TableRow>
                   ))
                 )}

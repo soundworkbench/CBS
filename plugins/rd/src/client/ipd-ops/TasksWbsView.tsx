@@ -1,6 +1,7 @@
 import { useLedger, useDictionary, useEnabledDefault } from '../admin-config/runtime';
 import { useViewer } from '../viewer';
 import { pages } from '../api/routeCache';
+import { formatProjectDisplayName } from '../ui/formatFileSize';
 import { useListPage } from '../ui/useListPage';
 import {
   Button,
@@ -513,7 +514,7 @@ export function TasksWbsView({
               <WorkbenchFacetedFilter title="项目" value={projectFilter} onChange={setProjectFilter}
                 options={availableProjects.map(p => ({
                   value: p.projectId,
-                  label: p.projectName || p.projectId,
+                  label: formatProjectDisplayName(p.projectId, p.projectName),
                   count: scopeFlat.filter(t => t.projectId === p.projectId).length,
                 }))} />
             )}
@@ -634,6 +635,7 @@ export function TasksWbsView({
 
       <TaskEditDrawer
         task={readOnly ? null : editingTask}
+        projectName={editingTask ? availableProjects.find((p) => p.projectId === editingTask.projectId)?.projectName : undefined}
         allTasks={data?.flat ?? []}
         submitting={submitting}
         errorMsg={drawerError}

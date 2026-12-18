@@ -3,7 +3,7 @@ import { Button, WorkbenchColumnToggle } from '@soundworkbench/workbench-kit/pat
 import { useWorkbenchCapabilities } from '../access-control/AccessControlContext';
 import { requestAccessControlAction } from '../access-control/accessControlApi';
 import {
-  factoryLayout, headings, locked, type Dictionary, type Ledger, type Layout, type Option, type Settings,
+  factoryLayout, headings, LEGACY_COLUMN_SPLITS, locked, reconcileLayout, type Dictionary, type Ledger, type Layout, type Option, type Settings,
 } from '../../shared/adminConfig';
 
 const pending = new Map<string, Promise<Settings>>();
@@ -68,11 +68,14 @@ export function useEnabledDefault<T extends string>(items: Option[] | undefined,
 function readPersonal(storage: string, key: Ledger): Layout | undefined {
   if (!storage) return;
   try {
-    const layout = JSON.parse(localStorage.getItem(storage) ?? 'null') as Layout | null;
-    if (!layout || typeof layout.filters !== 'boolean' || !Array.isArray(layout.columns)) return;
-    const keys = new Set(layout.columns.map(c => c.key));
-    if (keys.size === layout.columns.length && keys.size === Object.keys(headings[key]).length &&
-        layout.columns.every(c => Object.hasOwn(headings[key], c.key))) return layout;
+    const raw = JSON.parse(localStorage.getItem(storage) ?? 'null') as { filters?: unknown; columns?: unknown } | null;
+    if (!raw || typeof raw.filters !== 'boolean' || !Array.isArray(raw.columns) || !raw.columns.length) return;
+    const hasRecognized = raw.columns.some(
+      (c: unknown) => Boolean(c && typeof c === 'object' && typeof (c as { key?: unknown }).key === 'string' &&
+        (Object.hasOwn(headings[key], (c as { key: string }).key) || Object.hasOwn(LEGACY_COLUMN_SPLITS[key], (c as { key: string }).key))),
+    );
+    if (!hasRecognized) return;
+    return reconcileLayout(key, raw);
   } catch { /* Storage may be disabled. */ }
 }
 

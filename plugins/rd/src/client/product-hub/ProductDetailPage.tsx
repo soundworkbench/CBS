@@ -43,6 +43,7 @@ import type {
   PlmQualityIssue,
 } from '../../shared/plm/index';
 import { useWorkbenchCapabilities } from '../access-control/AccessControlContext';
+import { formatProjectDisplayName, isInternalSyncCode } from '../ui/formatFileSize';
 import { errorText } from '../api/feedback';
 import { getCached, invalidateSwr, swrFetch, useSwrScopeKey } from '../api/routeCache';
 import { RdSelect } from '../ui/RdSelect';
@@ -1128,7 +1129,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                         variant="outline"
                         onClick={() => onOpenProject?.(link.project_work_item_id)}
                       >
-                        {matched?.name ?? link.project_work_item_id}
+                        {formatProjectDisplayName(link.project_work_item_id, matched?.name)}
                         <ExternalLink size={12} aria-hidden="true" />
                       </Button>
                     );
@@ -1213,7 +1214,8 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                   <Table aria-label="产品关联商业论证">
                     <thead>
                       <tr>
-                        <th>方案标题 / 项目代号</th>
+                        <th>方案标题</th>
+                        <th>所属项目</th>
                         <th>情景</th>
                         <th>研发投入</th>
                         <th>NPV</th>
@@ -1232,8 +1234,8 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                           <tr key={bc.id}>
                             <td>
                               <strong>{bc.title}</strong>
-                              <div className="rd-ph-code-mono">{bc.project_code}</div>
                             </td>
+                            <td className="rd-col-nowrap">{formatProjectDisplayName(bc.project_code)}</td>
                             <td>
                               <StatusPill tone="info">{SCENARIO_ZH[bc.scenario] ?? bc.scenario}</StatusPill>
                             </td>
@@ -1331,7 +1333,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
               <Table aria-label="产品需求列表">
                 <thead>
                   <tr>
-                    <th>需求编号 / 标题</th>
+                    <th>需求标题</th>
                     <th>来源项目</th>
                     <th>优先级</th>
                     <th>状态</th>
@@ -1344,12 +1346,16 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                     const linkedProj = reqProjectId
                       ? linkedProjects.find((p) => p.work_item_id === reqProjectId)
                       : undefined;
-                    const projLabel = linkedProj?.name ?? reqProjectId ?? '产品直接需求';
+                    const projLabel = reqProjectId
+                      ? formatProjectDisplayName(reqProjectId, linkedProj?.name)
+                      : '产品直接需求';
                     return (
                       <tr key={req.id}>
                         <td>
                           <strong>{req.title}</strong>
-                          <div className="rd-ph-code-mono">{req.reqCode}</div>
+                          {req.reqCode && !isInternalSyncCode(req.reqCode) && (
+                            <div className="rd-ph-code-mono">{req.reqCode}</div>
+                          )}
                         </td>
                         <td>
                           {reqProjectId && onOpenProject ? (
@@ -1498,11 +1504,12 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
               <Table aria-label="产品版本 BOM 结构与图档">
                 <thead>
                   <tr>
-                    <th>层级 / 物料号</th>
+                    <th>层级</th>
+                    <th>物料号</th>
                     <th>物料名称</th>
                     <th>用量</th>
                     <th>关联受控图档</th>
-                    <th>防爆 / 禁替锁</th>
+                    <th>防爆锁状态</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -1515,13 +1522,16 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                     const firstLock = docInfo?.exGuardLocks[0];
                     return (
                       <tr key={`${row.sap}-${idx}`} data-bom-sap={row.sap}>
-                        <td>
+                        <td className="rd-col-nowrap">
                           <span
                             className="rd-ph-code-mono"
                             style={{ paddingLeft: Math.max(0, row.lvl - 1) * 14 }}
                           >
-                            L{row.lvl} · {row.sap}
+                            L{row.lvl}
                           </span>
+                        </td>
+                        <td className="rd-col-nowrap">
+                          <span className="rd-ph-code-mono">{row.sap}</span>
                         </td>
                         <td>{row.part?.name ?? row.note ?? '—'}</td>
                         <td>
@@ -1583,7 +1593,8 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                 <Table aria-label="产品 ECR 列表">
                   <thead>
                     <tr>
-                      <th>编号 / 标题</th>
+                      <th>ECR 编号</th>
+                      <th>变更标题</th>
                       <th>原因类型</th>
                       <th>安规影响</th>
                       <th>状态</th>
@@ -1592,9 +1603,11 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                   <tbody>
                     {ecrs.map((e) => (
                       <tr key={e.ecrNo}>
+                        <td className="rd-col-nowrap">
+                          <span className="rd-ph-code-mono">{e.ecrNo}</span>
+                        </td>
                         <td>
                           <strong>{e.title}</strong>
-                          <div className="rd-ph-code-mono">{e.ecrNo}</div>
                         </td>
                         <td>{e.reasonType}</td>
                         <td>
@@ -1627,7 +1640,8 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                 <Table aria-label="产品 ECN 列表">
                   <thead>
                     <tr>
-                      <th>编号 / 标题</th>
+                      <th>ECN 编号</th>
+                      <th>变更标题</th>
                       <th>切换方式</th>
                       <th>状态</th>
                       <th>日期</th>
@@ -1636,9 +1650,11 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                   <tbody>
                     {ecns.map((e) => (
                       <tr key={e.id}>
+                        <td className="rd-col-nowrap">
+                          <span className="rd-ph-code-mono">{e.id}</span>
+                        </td>
                         <td>
                           <strong>{e.title}</strong>
-                          <div className="rd-ph-code-mono">{e.id}</div>
                         </td>
                         <td>{e.switchMode || '—'}</td>
                         <td>
@@ -1707,7 +1723,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                     <Table aria-label="产品质量与缺陷列表">
                       <thead>
                         <tr>
-                          <th>编号 / 标题</th>
+                          <th>问题标题</th>
                           <th>来源</th>
                           <th>严重度</th>
                           <th>状态</th>
@@ -1718,7 +1734,9 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                           <tr key={`q-${q.issueNo}`}>
                             <td>
                               <strong>{q.title}</strong>
-                              <div className="rd-ph-code-mono">{q.issueNo}</div>
+                              {q.issueNo && !isInternalSyncCode(q.issueNo) && (
+                                <div className="rd-ph-code-mono">{q.issueNo}</div>
+                              )}
                             </td>
                             <td>PLM 质量 ({q.stage})</td>
                             <td>
@@ -1737,7 +1755,9 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                           <tr key={`i-${iss.id}`}>
                             <td>
                               <strong>{iss.title}</strong>
-                              <div className="rd-ph-code-mono">{iss.issueCode}</div>
+                              {iss.issueCode && !isInternalSyncCode(iss.issueCode) && (
+                                <div className="rd-ph-code-mono">{iss.issueCode}</div>
+                              )}
                             </td>
                             <td>项目缺陷/客诉</td>
                             <td>
@@ -1766,7 +1786,8 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                     <Table aria-label="产品合规认证列表">
                       <thead>
                         <tr>
-                          <th>证书编号 / 类型</th>
+                          <th>证书类型</th>
+                          <th>证书编号</th>
                           <th>发证机构</th>
                           <th>有效期</th>
                           <th>状态</th>
@@ -1775,9 +1796,11 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                       <tbody>
                         {certs.map((c) => (
                           <tr key={c.certNo}>
-                            <td>
+                            <td className="rd-col-nowrap">
                               <strong>{c.certType}</strong>
-                              <div className="rd-ph-code-mono">{c.certNo}</div>
+                            </td>
+                            <td className="rd-col-nowrap">
+                              <span className="rd-ph-code-mono">{c.certNo}</span>
                             </td>
                             <td>{c.authority}</td>
                             <td>{c.expiresAt}</td>

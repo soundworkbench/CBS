@@ -11,6 +11,7 @@ import {
   WorkbenchDataTableToolbar,
   WorkbenchFacetedFilter,
 } from '@soundworkbench/workbench-kit/patterns';
+import { formatProjectDisplayName } from '../ui/formatFileSize';
 import { useListPage } from '../ui/useListPage';
 import {
   COVERAGE_STATUS_LABELS,
@@ -176,8 +177,9 @@ export function TestCoverageReportTab({
           <Table className="rd-tm-table" aria-label="需求追踪矩阵表">
             <TableHeader>
               <TableRow>
-                <TableHead>需求编号 / 名称</TableHead>
-                <TableHead>关联项目</TableHead>
+                <TableHead>需求编号</TableHead>
+                <TableHead>需求名称</TableHead>
+                <TableHead>所属项目</TableHead>
                 <TableHead style={{ width: 92 }}>关联用例</TableHead>
                 <TableHead style={{ width: 96 }}>最新执行</TableHead>
                 <TableHead style={{ width: 132 }}>关联问题</TableHead>
@@ -188,13 +190,13 @@ export function TestCoverageReportTab({
             <TableBody>
               {loading && !report ? (
                 <TableRow>
-                  <TableCell colSpan={7} className="rd-tm-empty-cell">
+                  <TableCell colSpan={8} className="rd-tm-empty-cell">
                     正在加载测试覆盖与需求追踪矩阵…
                   </TableCell>
                 </TableRow>
               ) : pagedRtm.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={7} className="rd-tm-empty-cell">
+                  <TableCell colSpan={8} className="rd-tm-empty-cell">
                     {hasFilters ? '当前筛选条件下无匹配的需求追踪记录' : '暂无需求测试覆盖数据'}
                   </TableCell>
                 </TableRow>
@@ -204,11 +206,11 @@ export function TestCoverageReportTab({
                   const covMeta = COVERAGE_STATUS_LABELS[item.coverageStatus];
                   return (
                     <TableRow key={item.reqId || item.reqCode} data-rtm-row={item.reqCode}>
+                      <TableCell className="rd-col-nowrap rd-tm-mono">{item.reqCode}</TableCell>
                       <TableCell>
-                        <div className="rd-tm-cell-title">{item.title}</div>
-                        <div className="rd-tm-cell-sub rd-tm-mono">{item.reqCode}</div>
+                        <div className="rd-tm-cell-title rd-cell-clamp-2" title={item.title}>{item.title}</div>
                       </TableCell>
-                      <TableCell>{item.projectName}</TableCell>
+                      <TableCell className="rd-col-nowrap">{formatProjectDisplayName(undefined, item.projectName)}</TableCell>
                       <TableCell className="rd-tm-mono">{item.linkedCaseCount} 条</TableCell>
                       <TableCell>
                         <StatusPill tone={latestMeta.tone}>{latestMeta.label}</StatusPill>
