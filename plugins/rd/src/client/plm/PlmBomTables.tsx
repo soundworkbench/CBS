@@ -72,7 +72,9 @@ export function PlmEbomGridTable({
     <Table className="rd-ebom" data-plm-table="ebom" aria-label="SAP EBOM 树表">
       <TableHeader>
         <TableRow>
-          {headings.map(([key, label]) => <TableHead key={key}>{label}</TableHead>)}
+          {headings.map(([key, label]) => (
+            <TableHead key={key}>{key === 'qty' ? <span className="rd-align-right">{label}</span> : label}</TableHead>
+          ))}
         </TableRow>
       </TableHeader>
       <TableBody>
@@ -104,27 +106,29 @@ export function PlmEbomGridTable({
                   <EbomLevel depth={row.lvl} label={`L${row.lvl}`} sap={row.sap} collapsed={isCollapsed}
                     onToggle={row.hasChildren && canToggleTreeNodes ? () => onToggleNode(rowKey) : undefined} />
                 </TableCell>
-                <TableCell className="font-mono text-xs">{row.sap}</TableCell>
+                <TableCell className="font-mono text-xs rd-col-nowrap">{row.sap}</TableCell>
                 <TableCell>
-                  <Button size="sm" variant="link" className="rd-ebom-name"
+                  <Button size="sm" variant="link" className="rd-ebom-name rd-cell-clamp-2" title={part?.name || row.sap}
                     onClick={event => { event.stopPropagation(); openPart(); }}>
                     {part?.name || row.sap}
                   </Button>
                 </TableCell>
                 {visible('spec') && <TableCell>
-                  {part?.category || sapType?.label || '—'}
-                  {sapType && part?.category && <span> · {sapType.label}</span>}
-                  <div className="text-xs text-muted-foreground">{part?.spec}</div>
+                  <div className="rd-col-nowrap">
+                    {part?.category || sapType?.label || '—'}
+                    {sapType && part?.category && <span> · {sapType.label}</span>}
+                  </div>
+                  <div className="text-xs text-muted-foreground rd-cell-clamp-2" title={part?.spec}>{part?.spec}</div>
                 </TableCell>}
-                {visible('qty') && <TableCell>{row.qty}</TableCell>}
-                {visible('unit') && <TableCell>{row.unit}</TableCell>}
-                {visible('rev') && <TableCell>{part?.rev || '—'}</TableCell>}
-                {visible('status') && <TableCell>
+                {visible('qty') && <TableCell className="rd-col-nowrap"><span className="rd-align-right">{row.qty}</span></TableCell>}
+                {visible('unit') && <TableCell className="rd-col-nowrap">{row.unit}</TableCell>}
+                {visible('rev') && <TableCell className="rd-col-nowrap">{part?.rev || '—'}</TableCell>}
+                {visible('status') && <TableCell className="rd-col-nowrap">
                   <StatusPill tone={part?.lifecycle === '已停用' ? 'danger' : 'quiet'}>
                     {part?.lockLabel || part?.lifecycle || '未知'}
                   </StatusPill>
                 </TableCell>}
-                {visible('plant') && <TableCell>{plantOrTool}</TableCell>}
+                {visible('plant') && <TableCell className="rd-col-nowrap">{plantOrTool}</TableCell>}
                 {visible('diff') && <TableCell>
                   {row.diff === 'same' ? part?.sapSyncStatus || '—' : <>
                     <StatusPill tone={row.diff === 'del' ? 'danger' : 'warn'}>{changes[row.diff]}</StatusPill>
@@ -201,14 +205,17 @@ export function PlmPartsMasterTable({
   const selectPart = (part: PlmPart) => onSelectPart(part, { hasSubBom: Boolean(part.hasBom) });
   const columns: WorkbenchColumn<PlmPart>[] = [
     { key: 'image', header: '图片', cell: p => <PartImage part={p} /> },
-    { key: 'sap', header: 'SAP 料号', cell: p => <span className="plm-code">{p.sap}</span> },
+    { key: 'sap', header: 'SAP 料号', cell: p => <span className="plm-code rd-col-nowrap">{p.sap}</span> },
     { key: 'name', header: '物料名称', cell: p => <>
-      <button type="button" className="plm-part-name rd-row-link" title={p.name}
+      <button type="button" className="plm-part-name rd-row-link rd-cell-clamp-2" title={p.name}
         onClick={event => { event.stopPropagation(); selectPart(p); }}>
         {p.name}
       </button>
     </> },
-    { key: 'spec', header: '规格', cell: p => p.specNormalized || p.spec?.trim() || <span className="plm-muted">未清洗</span> },
+    { key: 'spec', header: '规格', cell: p => {
+      const text = p.specNormalized || p.spec?.trim();
+      return text ? <div className="rd-cell-clamp-2" title={text}>{text}</div> : <span className="plm-muted rd-col-nowrap">未清洗</span>;
+    } },
     { key: 'cleansing', header: '清洗状态', cell: p => {
       const label = p.cleansingStatus === 'approved' ? '已核准' : p.cleansingStatus === 'conflict' ? '有冲突'
         : p.cleansingStatus === 'external_draft' ? '待核准' : '待清洗';
@@ -224,9 +231,9 @@ export function PlmPartsMasterTable({
       const type = getSapTypeMeta(p.productType, typeLabels?.[p.productType?.toUpperCase() ?? '']);
       return type ? <span className={type.className}>{type.label}</span> : <span className="plm-tool">{p.tool}</span>;
     } },
-    { key: 'unit', header: '基本单位', cell: p => <span className="plm-qty">{p.baseUnit || p.unit || '—'}</span> },
-    { key: 'plants', header: '工厂代码', cell: p => <span className="plm-code">{p.plants?.join(', ') || '—'}</span> },
-    { key: 'sapSyncStatus', header: 'SAP 同步状态', cell: p => <StatusPill tone={/失败|异常/.test(p.sapSyncStatus ?? '') ? 'danger' : 'quiet'}>{p.sapSyncStatus || '—'}</StatusPill> },
+    { key: 'unit', header: '基本单位', cell: p => <span className="plm-qty rd-col-nowrap">{p.baseUnit || p.unit || '—'}</span> },
+    { key: 'plants', header: '工厂代码', cell: p => <span className="plm-code rd-col-nowrap">{p.plants?.join(', ') || '—'}</span> },
+    { key: 'sapSyncStatus', header: 'SAP 同步状态', cell: p => <span className="rd-col-nowrap"><StatusPill tone={/失败|异常/.test(p.sapSyncStatus ?? '') ? 'danger' : 'quiet'}>{p.sapSyncStatus || '—'}</StatusPill></span> },
     { key: 'actions', header: '操作', cell: p => (
       <div className="rd-inline-actions">
         {p.hasBom && <Button size="sm" variant="outline" data-plm-jump-bom={p.sap}

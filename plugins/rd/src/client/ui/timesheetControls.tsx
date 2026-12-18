@@ -342,7 +342,10 @@ export function DataTable<T>({ data, columns, caption, searchPlaceholder, loadin
       searchPlaceholder={searchPlaceholder} loading={loading} empty={emptyTitle}
       facets={columns.filter(c => c.filterable).map(c => ({ key: c.id, label: c.header }))}
       columns={columns.map(c => ({
-        key: c.id, header: c.header, accessor: c.accessor, sortable: !!c.sortable,
+        key: c.id,
+        header: c.align ? <span data-align={c.align}>{c.header}</span> : c.header,
+        accessor: c.accessor,
+        sortable: !!c.sortable,
         cell: row => <div data-align={c.align}>{c.cell ? c.cell(row) : c.accessor?.(row)}</div>,
       }))} />;
 }

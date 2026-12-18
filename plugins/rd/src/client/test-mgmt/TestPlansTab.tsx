@@ -294,7 +294,7 @@ export function TestPlansTab({
                 <TableHead>测试类型</TableHead>
                 <TableHead>负责人</TableHead>
                 <TableHead>执行进度</TableHead>
-                <TableHead>通过率</TableHead>
+                <TableHead><span className="rd-align-right">通过率</span></TableHead>
                 <TableHead>状态</TableHead>
               </TableRow>
             </TableHeader>
@@ -343,7 +343,7 @@ export function TestPlansTab({
                         />
                       </TableCell>
                       <TableCell>
-                        <div className="rd-tm-cell-title">{plan.name}</div>
+                        <div className="rd-tm-cell-title rd-cell-clamp-2" title={plan.name}>{plan.name}</div>
                         <div className="rd-tm-cell-sub">
                           {plan.planCode}
                           {plan.targetReviewNode ? ` · ${plan.targetReviewNode}` : ''}
@@ -351,31 +351,31 @@ export function TestPlansTab({
                         </div>
                       </TableCell>
                       <TableCell>
-                        <div>{projectDisplay}</div>
-                        <div className="rd-tm-cell-sub">{plan.stage} 阶段</div>
+                        <div className="rd-cell-clamp-2" title={projectDisplay}>{projectDisplay}</div>
+                        <div className="rd-tm-cell-sub rd-col-nowrap">{plan.stage} 阶段</div>
                       </TableCell>
-                      <TableCell>
+                      <TableCell className="rd-col-nowrap">
                         <StatusPill tone="neutral">{formatTestPlanTypeLabel(plan.testType)}</StatusPill>
                       </TableCell>
-                      <TableCell>{plan.ownerName || '—'}</TableCell>
+                      <TableCell className="rd-col-nowrap">{plan.ownerName || '—'}</TableCell>
                       <TableCell className="rd-tm-prog-cell">
                         <div className="rd-tm-prog-track" aria-label={`通过率 ${stats.passRate}%`}>
                           <div className="rd-tm-prog-seg rd-tm-prog-seg--pass" style={{ width: `${passPct}%` }} />
                           <div className="rd-tm-prog-seg rd-tm-prog-seg--fail" style={{ width: `${failPct}%` }} />
                           <div className="rd-tm-prog-seg rd-tm-prog-seg--block" style={{ width: `${blockPct}%` }} />
                         </div>
-                        <div className="rd-tm-prog-meta">
+                        <div className="rd-tm-prog-meta rd-col-nowrap">
                           <span className="rd-tm-t-ok">通过 {stats.pass}</span>
                           <span className="rd-tm-t-err">失败 {stats.fail}</span>
                           <span className="rd-tm-t-warn">阻塞 {stats.block}</span>
                         </div>
                       </TableCell>
-                      <TableCell>
-                        <span className="rd-tm-pass-rate" data-tone={rateTone}>
+                      <TableCell className="rd-col-nowrap">
+                        <span className="rd-tm-pass-rate rd-align-right" data-tone={rateTone}>
                           {stats.passRate}%
                         </span>
                       </TableCell>
-                      <TableCell>
+                      <TableCell className="rd-col-nowrap">
                         <StatusPill tone={statusMeta.tone}>{statusMeta.label}</StatusPill>
                       </TableCell>
                     </TableRow>

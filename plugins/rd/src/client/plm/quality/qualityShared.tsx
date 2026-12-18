@@ -2,6 +2,7 @@ import { StatusPill } from '@soundworkbench/workbench-kit/patterns';
 import { PLM_CERT_TYPES, safeReportLink } from '../../../shared/plm/certReports.js';
 export { certMatchesQuery } from '../../../shared/plm/certReports.js';
 import React from 'react';
+import { formatFileSize } from '../../ui/formatFileSize';
 import type {
   PlmComplianceCert,
   PlmQualitySeverity,
@@ -96,10 +97,10 @@ export function renderCertExpiryBadge(cert: PlmComplianceCert) {
   return <StatusPill tone="ok">有效 · 剩 {days} 天</StatusPill>;
 }
 
-function ReportLink({ href, label }: { href?: string; label: string }) {
-  if (!safeReportLink(href)) return <>{label}</>;
+function ReportLink({ href, label, title }: { href?: string; label: string; title?: string }) {
+  if (!safeReportLink(href)) return <span title={title}>{label}</span>;
   return (
-    <a href={href} target="_blank" rel="noopener noreferrer" onClick={event => event.stopPropagation()}>
+    <a href={href} title={title} target="_blank" rel="noopener noreferrer" onClick={event => event.stopPropagation()}>
       {label}
     </a>
   );
@@ -109,18 +110,31 @@ export function CertResources({ cert, compact }: { cert: PlmComplianceCert; comp
   const files = cert.attachments ?? [];
   const hasLink = safeReportLink(cert.externalUrl);
   if (!hasLink && !files.length) return <>—</>;
+  if (compact) {
+    const primary = hasLink ? files.find(file => file.url === cert.externalUrl) : files[0];
+    const href = hasLink ? cert.externalUrl : primary?.url;
+    const title = primary?.name || cert.reportName || '查看原报告';
+    const sizeText = primary?.size != null ? formatFileSize(primary.size) : '';
+    const extraText = files.length > 1 ? `共 ${files.length} 个附件` : '';
+    const meta = [sizeText, extraText].filter(Boolean).join(' · ');
+    return (
+      <div className="rd-cell-inline rd-col-nowrap" title={title}>
+        <ReportLink href={href} label="查看原报告" title={title} />
+        {meta && <small className="plm-muted rd-col-nowrap">{meta}</small>}
+      </div>
+    );
+  }
   return (
     <div style={{ overflowWrap: 'anywhere', whiteSpace: 'normal' }}>
-      {hasLink && <ReportLink href={cert.externalUrl} label="查看原报告" />}
-      {(compact ? files.slice(0, 1) : files).map((file, index) => (
+      {hasLink && <ReportLink href={cert.externalUrl} label="查看原报告" title={cert.reportName || '查看原报告'} />}
+      {files.map((file, index) => (
         <div key={index}>
-          <ReportLink href={file.url} label={file.name} />
+          <ReportLink href={file.url} label={file.name} title={file.name} />
           <small className="plm-muted">
-            {[file.mimeType, file.size != null ? String(file.size) + ' B' : ''].filter(Boolean).join(' · ')}
+            {[file.mimeType, file.size != null ? formatFileSize(file.size) : ''].filter(Boolean).join(' · ')}
           </small>
         </div>
       ))}
-      {compact && files.length > 1 && <small>共 {files.length} 个附件</small>}
     </div>
   );
 }

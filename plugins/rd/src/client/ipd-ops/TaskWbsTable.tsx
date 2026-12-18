@@ -125,30 +125,30 @@ const taskColumns: ColumnDef<TaskRow>[] = [
       </div>
     );
   } },
-  { id: 'type', header: '类型 / 阶段', cell: ({ row: { original: { node, typeLabel } } }) => <>
+  { id: 'type', header: '类型 / 阶段', cell: ({ row: { original: { node, typeLabel } } }) => <div className="rd-col-nowrap">
     <div>{typeLabel}</div><small>{node.phase}</small>
-  </> },
+  </div> },
   { id: 'priority', header: '优先级', cell: ({ row }) => {
     const { priority } = row.original.node;
-    return <SemanticPill label={IPD_TASK_PRIORITY_LABELS[priority]} tone={PRIORITY_TONE[priority]} />;
+    return <span className="rd-col-nowrap"><SemanticPill label={IPD_TASK_PRIORITY_LABELS[priority]} tone={PRIORITY_TONE[priority]} /></span>;
   } },
   { id: 'status', header: '状态', cell: ({ row }) => {
     const { status } = row.original.node;
-    return <SemanticPill label={IPD_TASK_STATUS_LABELS[status]} tone={STATUS_TONE[status]} />;
+    return <span className="rd-col-nowrap"><SemanticPill label={IPD_TASK_STATUS_LABELS[status]} tone={STATUS_TONE[status]} /></span>;
   } },
   { id: 'owner', header: '负责角色', cell: ({ row }) => {
     const { ownerRole, assigneeName } = row.original.node;
-    return <>{ownerRole}{assigneeName && assigneeName !== ownerRole && <small>{assigneeName}</small>}</>;
+    return <div className="rd-col-nowrap">{ownerRole}{assigneeName && assigneeName !== ownerRole && <small>{assigneeName}</small>}</div>;
   } },
-  { id: 'hours', header: '预计/已录工时', cell: ({ row }) => {
+  { id: 'hours', header: () => <span className="rd-align-right">预计/已录工时</span>, cell: ({ row }) => {
     const { estimatedHours, loggedHours } = row.original.node;
-    if (estimatedHours == null && loggedHours == null) return <span className="cs-muted">—</span>;
+    if (estimatedHours == null && loggedHours == null) return <span className="cs-muted rd-align-right">—</span>;
     const est = Number(estimatedHours ?? 0);
     const logged = Number(loggedHours ?? 0);
     const pct = est > 0 ? Math.min(100, Math.round((logged / est) * 100)) : logged > 0 ? 100 : 0;
     const tone = est > 0 && logged > est ? 'danger' : pct >= 100 ? 'ok' : undefined;
     return (
-      <div className="rd-mini-bar-wrap" data-task-hours={row.original.node.taskCode}>
+      <div className="rd-mini-bar-wrap rd-align-right rd-col-nowrap" data-task-hours={row.original.node.taskCode}>
         <div className="rd-mini-bar">
           <div className="rd-mini-bar-fill" data-tone={tone} style={{ width: `${pct}%` }} />
         </div>
@@ -158,7 +158,7 @@ const taskColumns: ColumnDef<TaskRow>[] = [
   } },
   { id: 'dates', header: '计划起止', cell: ({ row }) => {
     const { plannedStart, plannedEnd } = row.original.node;
-    return <>{plannedStart || '—'} ~ {plannedEnd || '—'}</>;
+    return <span className="rd-col-nowrap">{plannedStart || '—'} ~ {plannedEnd || '—'}</span>;
   } },
   { id: 'actions', header: '操作', cell: ({ row }) => {
     const { node, onAddSubtask, onEditTask } = row.original;
