@@ -5,6 +5,8 @@ import React, { useMemo, useState } from 'react';
 import type { PlmEcn, PlmEcnStatus, PlmEcr } from '../../shared/plm/index.js';
 import { deferPanel } from '../deferPanel';
 
+export { PlmEcnDetailContent, PlmNewEcnFormContent } from './PlmEcnDetailDrawers.js';
+
 const EcnImpactPanel = deferPanel(() => import('../ecn-impact/index.js').then(m => m.EcnImpactPanel));
 const PlmEcrBoard = deferPanel(() => import('./PlmEcrBoard.js').then(m => m.PlmEcrBoard));
 

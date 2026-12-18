@@ -28,19 +28,20 @@ import {
   type PlmQualitySubTab,
 } from './qualityShared.js';
 import { QualityIssuesTab } from './QualityIssuesTab.js';
-import { type AvlGovernancePromptState } from './CertsAvlTab.js';
+import { CertsAvlTab, type AvlGovernancePromptState } from './CertsAvlTab.js';
 import { usePlmTabLoader } from '../usePlmTabLoader.js';
+import { RtmTab } from './RtmTab.js';
+import {
+  PlmCertFormDrawer,
+  PlmQualityCreateDrawer,
+  PlmQualityDetailDrawer,
+  PlmRequirementFormDrawer,
+} from './QualityFormDrawers.js';
 import { deferPanel } from '../../deferPanel';
 
 const DfmeaLabPanel = deferPanel(() => import('../../dfmea-lab/index.js').then(m => m.DfmeaLabPanel));
 const DocRmaPilotPanel = deferPanel(() => import('../../doc-rma-pilot/index.js').then(m => m.DocRmaPilotPanel));
 const QualityBulkImportModal = deferPanel(() => import('../../wave2-ops/index.js').then(m => m.QualityBulkImportModal));
-const PlmCertFormDrawer = deferPanel(() => import('./QualityFormDrawers.js').then(m => m.PlmCertFormDrawer));
-const PlmQualityCreateDrawer = deferPanel(() => import('./QualityFormDrawers.js').then(m => m.PlmQualityCreateDrawer));
-const PlmQualityDetailDrawer = deferPanel(() => import('./QualityFormDrawers.js').then(m => m.PlmQualityDetailDrawer));
-const PlmRequirementFormDrawer = deferPanel(() => import('./QualityFormDrawers.js').then(m => m.PlmRequirementFormDrawer));
-const RtmTab = deferPanel(() => import('./RtmTab.js').then(m => m.RtmTab));
-const CertsAvlTab = deferPanel(() => import('./CertsAvlTab.js').then(m => m.CertsAvlTab));
 
 type QualityDataTab = 'quality' | 'rtm' | 'certs';
 

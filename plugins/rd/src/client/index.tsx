@@ -14,7 +14,7 @@ const EditableNodeDrawer = deferPanel(() => import('./ipd').then(m => m.Editable
 const IntelIntakePanel = deferPanel(() => import('./intel-intake').then(m => m.IntelIntakePanel));
 const DualSourceSelectorPanel = deferPanel(() => import('./part-selector').then(m => m.DualSourceSelectorPanel));
 const PartDetailPage = deferPanel(() => import('./part-selector').then(m => m.PartDetailPage));
-const InsightRecommendationsPanel = deferPanel(() => import('./insight-actions').then(m => m.InsightRecommendationsPanel));
+const InsightRecommendationsPanel = deferPanel(() => import('./components/InsightsView').then(m => m.InsightRecommendationsPanel));
 const GtmHubView = deferPanel(() => import('./gtm').then(m => m.GtmHubView));
 const BomRollupPanel = deferPanel(() => import('./bom-rollup').then(m => m.BomRollupPanel));
 const BomSubstitutePanel = deferPanel(() => import('./bom-substitute').then(m => m.BomSubstitutePanel));

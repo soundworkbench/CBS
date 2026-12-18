@@ -34,6 +34,7 @@ import {
 import { useWorkbenchCapabilities } from '../access-control/AccessControlContext';
 import { errorText } from '../api/feedback';
 import { requestAction } from '../api/workbenchApi';
+import { PlmCrossLinkCard } from '../plm/PlmCrossLinkCard';
 import { deferPanel } from '../deferPanel';
 import { fetchPlmBom, fetchPlmBomOverview } from '../plm/plmApi';
 import { PlmBomTree } from '../plm/PlmBomTree';
@@ -46,9 +47,6 @@ const BomRollupPanel = deferPanel(() =>
 );
 const PlmBaselineDiffDrawer = deferPanel(() =>
   import('../plm/PlmBaselineDiffDrawer').then((m) => m.PlmBaselineDiffDrawer),
-);
-const PlmCrossLinkCard = deferPanel(() =>
-  import('../plm/PlmCrossLinkCard').then((m) => m.PlmCrossLinkCard),
 );
 
 const ENGINEERING_EXT_STYLE_ID = 'swb-rd-engineering-ext-styles';

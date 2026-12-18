@@ -10,11 +10,10 @@ import { INSIGHT_ACTIONS_WRITE_ROLES } from '../../shared/insight-actions';
 import type { InsightsSummaryCounters } from '../../shared/types';
 import type { PlmDrawerPayload } from '../plm/PlmDetailContent';
 import { CommandPaletteTrigger } from './TopBar';
+import { IdeaPool, InsightRecommendationsPanel } from '../insight-actions';
 import { deferPanel } from '../deferPanel';
 
-const InsightRecommendationsPanel = deferPanel(() => import('../insight-actions').then(m => m.InsightRecommendationsPanel));
 const RequirementsView = deferPanel(() => import('../ipd-ops/ipdWave2bBundle').then(m => m.RequirementsView));
-const IdeaPool = deferPanel(() => import('../insight-actions').then(m => m.IdeaPool));
 
 export interface InsightsViewProps {
   apiClient?: APIClientLike | null;
@@ -107,4 +106,5 @@ export function InsightsView({
   );
 }
 
+export { InsightRecommendationsPanel };
 export { INSIGHTS_SUB_TAB_LABELS } from './insightNavigation';

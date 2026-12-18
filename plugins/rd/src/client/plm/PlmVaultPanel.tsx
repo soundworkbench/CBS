@@ -1,3 +1,4 @@
+export { PlmCadImportDrawer } from './PlmCadImportDrawer.js';
 export {
   PlmVaultPanel,
   PlmVaultUploadDrawer,
