@@ -20,7 +20,8 @@ import { useCurrentUserContext } from '@nocobase/client';
 import { suspendRuntimeTheme } from './runtime-theme';
 import { inChinese, isBusinessDomain, workbenchScope } from '../shared/catalog';
 import { workbenchRegistry } from '../shared/browser-registry';
-import { summarizePendingItems } from '../shared/pending-dedupe';
+import { pendingAggregateSchema } from './recovery';
+import { PENDING_TTL_MS, pendingScopeKey, summarizePendingItems } from '../shared/pending-dedupe';
 import { isPriceFreeSearchResult } from '../shared/search-privacy';
 import { menuLinks, invokePrefetch, invokePending, invokeSearch, pathWithin, shellPath, shellSearchResultSchema, type ShellAdapterActor, type ShellBootstrap, type ShellPendingSummary, type ShellPreferences,
   type ShellSearchResult, type WorkbenchDomain, type WorkbenchRegistration } from '../shared/registration';
@@ -81,6 +82,7 @@ export interface ShellApi {
   fresh?(): boolean;
   canInvoke?(): boolean;
   current?(): boolean;
+  pending?(signal: AbortSignal): Promise<unknown>;
   search(query: string, signal: AbortSignal): Promise<ShellSearchResult[]>;
   save(preferences: Partial<ShellPreferences>, signal?: AbortSignal): Promise<ShellPreferences>;
   signOut(): Promise<void>;
@@ -641,7 +643,7 @@ function ShellFrame({ session, api, location, navigate, verified = true, brandNa
       ...(session.roles?.length ? { roles: session.roles } : {}),
     };
   }, [session.viewerKey, session.roles]);
-  const pending = usePending(domains, session.pending, registrations, location, api, actor);
+  const pending = usePending(domains, session.pending, registrations, location, api, verified, actor);
   const close = React.useCallback(() => setPanel(null), []);
   const toggle = (section: Overlay) => setPanel(previous => previous === section ? null : section);
   const saving = useRef<AbortController>();
@@ -784,9 +786,38 @@ function ShellFrame({ session, api, location, navigate, verified = true, brandNa
 }
 
 function usePending(
-  domains: WorkbenchDomain[], pending: ShellPendingSummary, registrations: readonly WorkbenchRegistration[],
-  location: string, api: ShellApi, actor?: ShellAdapterActor,
+  domains: WorkbenchDomain[], initial: ShellPendingSummary, registrations: readonly WorkbenchRegistration[],
+  location: string, api: ShellApi, verified: boolean, actor?: ShellAdapterActor,
 ) {
+  const key = verified && actor?.userId && api.pending
+    ? pendingScopeKey(actor.userId, actor.roles ?? [], domains) : undefined;
+  const [serverPending, setServerPending] = useState<{ key: string; summary: ShellPendingSummary }>();
+  const last = useRef<{ controller: AbortController; expires: number }>();
+  // Navigation can trigger a refresh, but must not cancel a read for the same viewer.
+  useEffect(() => {
+    setServerPending(undefined);
+    return () => {
+      last.current?.controller.abort();
+      last.current = undefined;
+    };
+  }, [key, api.pending]);
+  useEffect(() => {
+    if (!key || !api.pending || api.current?.() === false) return;
+    if (last.current && last.current.expires > Date.now()) return;
+    last.current?.controller.abort();
+    const controller = new AbortController();
+    last.current = { controller, expires: Date.now() + PENDING_TTL_MS };
+    const refresh = async () => {
+      try {
+        const summary = pendingAggregateSchema.parse(await api.pending!(controller.signal));
+        if (!controller.signal.aborted && api.current?.() !== false) setServerPending({ key, summary });
+      } catch {
+        // Keep bootstrap and local adapter results available on older hosts or failed reads.
+      }
+    };
+    void refresh();
+  }, [key, api, location]);
+  const pending = serverPending && serverPending.key === key ? serverPending.summary : initial;
   const [local, setLocal] = useState<ShellPendingSummary[]>([]);
   useBrowserEffect(() => {
     if (api.current?.() === false) return;
@@ -816,7 +847,7 @@ function usePending(
       domains.some(domain => pathWithin(path, domain.basePath)));
     const localItems = local.flatMap(entry => entry.items);
     const deduped = summarizePendingItems([...serverItems, ...localItems], { userId: actor?.userId });
-    const serverCountOnly = pending.items.length === 0 ? pending.count : 0;
+    const serverCountOnly = Math.max(0, pending.count - pending.items.reduce((sum, item) => sum + item.count, 0));
     const localCountOnly = local.reduce((sum, entry) => sum + (entry.items.length === 0 ? entry.count : 0), 0);
     return {
       count: deduped.count + serverCountOnly + localCountOnly,

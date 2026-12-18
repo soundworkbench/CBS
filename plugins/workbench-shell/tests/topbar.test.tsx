@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import React from 'react';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, it, vi } from 'vitest';
 import { el } from './dom';
+import { workbenchRegistry } from '../src/shared/browser-registry';
 import { WorkbenchShell } from '../src/client/WorkbenchShell';
 import { personalWorkbench } from './legacy';
 import type { ShellBootstrap, ShellPreferences } from '../src/shared/registration';
@@ -262,4 +263,82 @@ it('filters pending inbox items by authorized workbench using pill buttons with 
 
   await user.click(el('.sw-inbox-pill[data-filter-domain="all"]'));
   expect(document.querySelectorAll('.sw-pending-list li')).toHaveLength(2);
+});
+
+it('renders before pending resolves, shares reads across routes and merges inbox entries by key', async () => {
+  const user = userEvent.setup();
+  const item = { id: 'review', label: 'Review', path: '/rd', count: 2, dedupeKey: 'rd:review' };
+  const unregister = workbenchRegistry.register({
+    ...session.domains[2]!, pendingCountAdapter: async () => ({ count: 2, items: [item] }),
+  });
+  try {
+    let finish!: (summary: ShellBootstrap['pending']) => void;
+    const pending = vi.fn((_signal: AbortSignal) => new Promise<ShellBootstrap['pending']>(resolve => { finish = resolve; }));
+    const api = { search: vi.fn(), signOut: vi.fn(), save: vi.fn(), pending };
+    const frame = (location: string) => <WorkbenchShell session={{ ...session, viewerKey: '1' }} api={api} location={location}>
+      <article>Ready</article>
+    </WorkbenchShell>;
+    const { rerender } = render(frame('/rd'));
+    expect(screen.getByText('Ready')).toBeTruthy();
+    await waitFor(() => expect(el('.sw-badge').textContent).toBe('2'));
+    rerender(frame('/hub'));
+    expect(pending).toHaveBeenCalledOnce();
+    expect(pending.mock.calls[0]![0].aborted).toBe(false);
+    await act(async () => finish({ count: 5, items: [
+      { ...item, id: 'rd:task' }, { id: 'plan', label: 'Plan', path: '/hub', count: 3 },
+    ] }));
+    await waitFor(() => expect(el('.sw-badge').textContent).toBe('5'));
+    await user.click(el('.sw-inbox-trigger'));
+    expect(document.querySelectorAll('.sw-pending-list li')).toHaveLength(2);
+    expect(el('.sw-pending-list').textContent).toContain('Plan');
+    rerender(frame('/rd'));
+    expect(pending).toHaveBeenCalledOnce();
+  } finally {
+    unregister();
+  }
+});
+
+it('isolates pending reads by verified viewer and roles, discarding stale and invalid results', async () => {
+  const reads: Array<(value: unknown) => void> = [];
+  const pending = vi.fn((_signal: AbortSignal) => new Promise(resolve => reads.push(resolve)));
+  let current = true;
+  const api = { search: vi.fn(), signOut: vi.fn(), save: vi.fn(), pending, current: () => current };
+  const frame = (viewerKey: string, role = 'viewer', verified = true) =>
+    <WorkbenchShell session={{ ...session, viewerKey, roles: [role] }} api={api} location="/hub" verified={verified} />;
+  const view = render(frame('1', 'viewer', false));
+  expect(pending).not.toHaveBeenCalled();
+  view.rerender(frame('1'));
+  view.rerender(frame('2'));
+  expect(pending.mock.calls[0]![0].aborted).toBe(true);
+  await act(async () => {
+    reads[1]!({ count: 4, items: [] });
+    reads[0]!({ count: 9, items: [] });
+  });
+  expect(el('.sw-badge').textContent).toBe('4');
+  view.rerender(frame('2', 'editor'));
+  expect(document.querySelector('.sw-badge')).toBeNull();
+  await act(async () => reads[2]!({ count: '9', items: [] }));
+  expect(document.querySelector('.sw-badge')).toBeNull();
+  view.rerender(frame('3'));
+  current = false;
+  await act(async () => reads[3]!({ count: 9, items: [] }));
+  expect(document.querySelector('.sw-badge')).toBeNull();
+  view.unmount();
+  expect(pending.mock.calls[3]![0].aborted).toBe(true);
+});
+
+it('refreshes on navigation after 30 seconds and silently keeps the last good summary on failure', async () => {
+  const now = vi.spyOn(Date, 'now').mockReturnValue(1000);
+  const pending = vi.fn().mockResolvedValueOnce({ count: 3, items: [] }).mockRejectedValueOnce(new Error('Unavailable'));
+  const api = { search: vi.fn(), signOut: vi.fn(), save: vi.fn(), pending };
+  const frame = (location: string) => <WorkbenchShell session={{ ...session, viewerKey: '1' }} api={api} location={location} />;
+  const view = render(frame('/hub'));
+  await waitFor(() => expect(el('.sw-badge').textContent).toBe('3'));
+  now.mockReturnValue(30_999);
+  view.rerender(frame('/rd'));
+  expect(pending).toHaveBeenCalledOnce();
+  now.mockReturnValue(31_000);
+  await act(async () => view.rerender(frame('/hub')));
+  expect(pending).toHaveBeenCalledTimes(2);
+  expect(el('.sw-badge').textContent).toBe('3');
 });

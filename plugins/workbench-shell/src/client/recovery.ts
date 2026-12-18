@@ -5,6 +5,11 @@ type Failure = 'unauthorized' | 'forbidden' | 'unavailable' | 'failed';
 export type BootstrapResult = { status: 'ready'; session: ShellBootstrap } | { status: Failure };
 export type BootstrapState = BootstrapResult | { status: 'loading' };
 
+// Several individually bounded adapters contribute to one aggregate.
+export const pendingAggregateSchema = shellPendingSummarySchema.extend({
+  items: z.array(shellPendingSummarySchema.shape.items.element),
+});
+
 const bootstrap = z.object({
   viewerKey: z.string().trim().min(1),
   roles: z.array(z.string().trim().min(1)).optional(),
@@ -15,8 +20,7 @@ const bootstrap = z.object({
     favorites: z.array(shellPath).max(32), defaultHome: shellPath.nullable(),
     theme: z.enum(['system', 'light', 'dark']),
   }),
-  // Several individually bounded adapters contribute to one aggregate.
-  pending: shellPendingSummarySchema.extend({ items: z.array(shellPendingSummarySchema.shape.items.element) }),
+  pending: pendingAggregateSchema,
 }).refine(({ domains, defaultLandingPath }) =>
   domains.length ? domains.some(domain => domain.basePath === defaultLandingPath) : defaultLandingPath === '/');
 

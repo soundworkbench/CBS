@@ -395,12 +395,17 @@ describe('actor-scoped adapters and platform conflict scoping', () => {
     const ctx = {
       request: { method: 'GET' },
       state: { currentUser: { id: 42 }, currentRole: '__union__', currentRoles: ['ontology_reviewer', 'rd_member'] },
-      query: { q: 'bom' },
+      query: { q: 'bom', includePending: '1' },
       body: undefined as unknown,
       set: vi.fn(),
       throw(status: number): never { throw new Error(String(status)); },
     };
 
+    const cold = { ...ctx, query: {} };
+    await actions.bootstrap!(cold, async () => undefined);
+    expect(cold.body).toMatchObject({ data: { pending: { count: 0, items: [] } } });
+    expect(rdPending).not.toHaveBeenCalled();
+    expect(query).not.toHaveBeenCalled();
     await actions.bootstrap!(ctx, async () => undefined);
     expect(rdPending).toHaveBeenCalledWith({ userId: '42', roles: ['ontology_reviewer', 'rd_member'] });
     const boot = (ctx.body as { data: ShellBootstrap }).data;
@@ -409,6 +414,11 @@ describe('actor-scoped adapters and platform conflict scoping', () => {
       expect.objectContaining({ id: 'ontology-conflicts', count: 2, dedupeKey: 'platform:ontology-conflicts' }),
       expect.objectContaining({ id: 'rd:direct-ecn', count: 1, dedupeKey: 'rd:approval:ecn:ECN-9:r1', actionableByUserId: '42' }),
     ]);
+
+    await actions.pending!(ctx, async () => undefined);
+    expect(ctx.body).toEqual({ data: boot.pending });
+    expect(rdPending).toHaveBeenCalledOnce();
+    expect(query).toHaveBeenCalledOnce();
 
     await actions.search!(ctx, async () => undefined);
     expect(rdSearch).toHaveBeenCalledWith('bom', undefined, { userId: '42', roles: ['ontology_reviewer', 'rd_member'] });

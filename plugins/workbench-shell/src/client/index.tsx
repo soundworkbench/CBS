@@ -135,6 +135,7 @@ function shellRequests(client: ApiClient, current: () => boolean): Omit<ShellApi
   }
   return {
     bootstrap: (signal) => read('bootstrap', undefined, signal),
+    pending: (signal) => read('pending', undefined, signal),
     search: (q, signal) => read('search', { q }, signal),
     async save(data, signal) {
       const response = await request({ url: 'workbenchShell:preferences', method: 'post', data, signal });

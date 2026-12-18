@@ -1,7 +1,7 @@
 import { Plugin } from '@nocobase/server';
 import { z } from 'zod';
 import { isBusinessDomain, shellOrganization } from '../shared/catalog';
-import { summarizePendingItems } from '../shared/pending-dedupe';
+import { PENDING_TTL_MS, pendingScopeKey, summarizePendingItems } from '../shared/pending-dedupe';
 import { menuLinks, pathWithin, shellPath, type ShellBootstrap, type ShellPendingSummary, type ShellPreferences, type WorkbenchDomain,
   type WorkbenchRegistration } from '../shared/registration';
 import { serverWorkbenchRegistry } from '../shared/server-registry';
@@ -125,6 +125,53 @@ function authenticatedUserId(ctx: Context): string | number {
   return id;
 }
 
+const PENDING_CAPACITY = 500;
+type PendingEntry = { task: Promise<ShellPendingSummary> } | { summary: ShellPendingSummary; expires: number };
+
+function createPendingReader(db: SearchDatabase, registry: ReturnType<typeof serverWorkbenchRegistry>) {
+  let snapshot = registry.getSnapshot();
+  const cache = new Map<string, PendingEntry>();
+  return function read(id: string, roles: string[], domains: WorkbenchRegistration[], load: boolean) {
+    // A registration can replace its adapter without changing the domain path.
+    const current = registry.getSnapshot();
+    if (current !== snapshot) {
+      cache.clear();
+      snapshot = current;
+    }
+    const key = pendingScopeKey(id, roles, domains);
+    const entry = cache.get(key);
+    if (entry && 'summary' in entry) {
+      if (entry.expires > Date.now()) return entry.summary;
+      cache.delete(key);
+    }
+    // A normal bootstrap never joins an outstanding read.
+    if (!load) return { count: 0, items: [] };
+    if (entry && 'task' in entry) return entry.task;
+
+    const task: Promise<ShellPendingSummary> = Promise.all([
+      pendingTables(db, domains, roles, id),
+      adapterPending(domains, { userId: id, roles }),
+    ]).then(([tableItems, adapters]) => {
+      const deduped = summarizePendingItems(
+        [...tableItems, ...adapters.flatMap(({ items }) => items)], { userId: id },
+      );
+      const countOnly = adapters.reduce((sum, entry) => sum + (entry.items.length ? 0 : entry.count), 0);
+      const summary = { count: deduped.count + countOnly, items: deduped.items };
+      // adapterPending omits rejected domains. Serve partial results only to current callers.
+      if (adapters.length === domains.length && cache.get(key) === flight) {
+        cache.set(key, { summary, expires: Date.now() + PENDING_TTL_MS });
+      }
+      return summary;
+    }).finally(() => {
+      if (cache.get(key) === flight) cache.delete(key);
+    });
+    const flight = { task };
+    if (cache.size >= PENDING_CAPACITY) cache.delete(cache.keys().next().value!);
+    cache.set(key, flight);
+    return task;
+  };
+}
+
 export class WorkbenchShellPlugin extends Plugin {
   async install() {
     await this.db.getCollection(PREFS).model.sync({ force: false, alter: false });
@@ -160,27 +207,14 @@ export class WorkbenchShellPlugin extends Plugin {
       ctx.body = { data: await run(ctx, String(id), roles, visibleDomains(registry.getSnapshot(), roles)) };
       return next();
     };
+    const pendingFor = createPendingReader(this.db, registry);
     const actions = {
-      bootstrap: action('GET', async (_ctx, id, roles, domains): Promise<ShellBootstrap> => {
-        const actor = { userId: id, roles };
-        const [row, tableItems, adapterSummaries] = await Promise.all([
+      bootstrap: action('GET', async (ctx, id, roles, domains): Promise<ShellBootstrap> => {
+        const [row, pending] = await Promise.all([
           preferences.findByPk(id, { raw: true }),
-          pendingTables(this.db, domains, roles, id),
-          adapterPending(domains, actor),
+          pendingFor(id, roles, domains, ctx.query?.includePending === '1'),
         ]);
         const prefs = resolvePreferences(row, domains);
-        const deduped = summarizePendingItems(
-          [...tableItems, ...adapterSummaries.flatMap(({ items }) => items)],
-          { userId: id },
-        );
-        const countOnly = adapterSummaries.reduce(
-          (sum, entry) => sum + (entry.items.length === 0 ? entry.count : 0),
-          0,
-        );
-        const pending: ShellPendingSummary = {
-          count: deduped.count + countOnly,
-          items: deduped.items,
-        };
         return {
           viewerKey: id, roles,
           domains: domains.map(({ searchAdapter: _search, pendingCountAdapter: _pending, prefetch: _prefetch, ...domain }) => domain),
@@ -189,6 +223,7 @@ export class WorkbenchShellPlugin extends Plugin {
           preferences: prefs, pending,
         };
       }),
+      pending: action('GET', async (_ctx, id, roles, domains) => pendingFor(id, roles, domains, true)),
       search: action('GET', async (ctx, id, roles, domains) => {
         const input = z.string().trim().max(100).safeParse(ctx.query?.q ?? '');
         if (!input.success) ctx.throw(400, 'Invalid search query');

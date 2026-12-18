@@ -1,4 +1,10 @@
-import type { ShellPendingItem, ShellPendingSummary } from './registration';
+import type { ShellPendingItem, ShellPendingSummary, WorkbenchDomain } from './registration';
+
+export const PENDING_TTL_MS = 30_000;
+
+export function pendingScopeKey(userId: string, roles: readonly string[], domains: readonly WorkbenchDomain[]) {
+  return JSON.stringify([userId, [...roles].sort(), domains.map(({ id, basePath }) => [id, basePath])]);
+}
 
 export interface PendingLikeItem {
   id: string;
