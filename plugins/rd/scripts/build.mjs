@@ -31,6 +31,11 @@ export async function runBuild() {
       if (name) libraries.add(name);
     }
   }
+  const parser = await build({
+    entryPoints: ['src/server/preview/worker.ts'], bundle: true, platform: 'node', target: 'node20',
+    format: 'cjs', minify: true, legalComments: 'none', write: false, metafile: true, loader: { '.wasm': 'binary' },
+  });
+  collect(parser.metafile);
   collect(server.metafile);
   collect(client.metafile);
   libraries.add(path.relative(root, path.dirname(fileURLToPath(import.meta.resolve('three'))) + '/..'));
@@ -71,7 +76,15 @@ export async function runBuild() {
     const compact = await transform(readFileSync(serverFile, 'utf8'), {
       target:'node20', minify:true, charset:'utf8', legalComments:'eof',
     });
-    writeFileSync(serverFile, compact.code);
+    const marker = /["']__RD_PREVIEW_WORKER__["']/;
+    assert(marker.test(compact.code), 'Missing preview worker slot');
+    // Use SVG 2 local href references and keep parser diagnostics self-contained.
+    const worker = parser.outputFiles[0].text
+      .replace(/,"xmlns:xlink":"[^"]+"/g, '')
+      .replaceAll('"xlink:href"', '"href"')
+      .replace(/If it is, see https?:[^"]+/, 'Check the archive format.');
+    const literal = '`' + worker.replace(/[\\`$]/g, c => '\\' + c) + '`';
+    writeFileSync(serverFile, compact.code.replace(marker, () => literal));
     recordGraph(plugin, modules, manifest.name);
     rmSync('dist', { recursive: true, force: true });
     renameSync(path.join(plugin, 'dist'), 'dist');

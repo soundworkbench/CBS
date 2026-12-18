@@ -12,6 +12,14 @@ import type {
 import { PlmVaultPanel, type PlmVaultPanelMode } from './PlmVaultPanel.js';
 import { deferPanel } from '../deferPanel';
 
+export {
+  PlmCadImportDrawer,
+  PlmReleasePkgCreateDrawer,
+  PlmReleasePkgDetailDrawer,
+  PlmVaultPreviewDrawer,
+  PlmVaultUploadDrawer,
+} from './PlmVaultPanel.js';
+
 const DocRmaPilotPanel = deferPanel(() => import('../doc-rma-pilot/index.js').then(m => m.DocRmaPilotPanel));
 const DrawingDiffWorkbench = deferPanel(() => import('../drawing-diff/index.js').then(m => m.DrawingDiffWorkbench));
 const DrawingPackagesView = deferPanel(() => import('../drawing-pkg/index.js').then(m => m.DrawingPackagesView));
