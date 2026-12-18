@@ -12,7 +12,7 @@ import { setIpdApiClient } from '../src/client/ipd/ipdEngineApi';
 import { ProjectDetailPage } from '../src/client/components/ProjectDetailPage';
 import { ProjectsView } from '../src/client/components/ProjectsView';
 import { buildStageSteps } from '../src/client/components/projectDetailModel';
-import { summarizeStages } from '../src/shared/projectStages';
+import { CUSTOMER_FLOW_TEMPLATE_KEY, summarizeStages } from '../src/shared/projectStages';
 import type { RdSnapshotResponse, WorkflowNode } from '../src/shared/types';
 
 function makeNode(overrides: Partial<WorkflowNode> & { k: string; n: string; st: string }): WorkflowNode {
@@ -137,6 +137,12 @@ describe('Client Multi-Template IPD Flow Rendering & L3 Collapsible Subtasks', (
     expect(legacyTplBtn).not.toBeNull();
     expect(legacyTplBtn?.textContent).toContain('7阶段');
     expect(container.querySelector('[data-testid="wizard-enabled-count"]')?.textContent).toContain('148 / 148');
+    const customer = container.querySelector<HTMLButtonElement>(`[data-testid="wizard-template-${CUSTOMER_FLOW_TEMPLATE_KEY}"]`)!;
+    expect(customer.textContent).toContain('客户定制流程');
+    await act(async () => customer.click());
+    expect(customer.getAttribute('aria-pressed')).toBe('true');
+    expect(container.querySelector('[data-testid="wizard-enabled-count"]')?.textContent).toContain('8 / 8');
+    expect(container.textContent).toContain('商务沟通');
   });
 
   it('ProjectDetailPage renders 6 stages for new template, 7 stages for legacy, collapses L3 subtasks, and toggles skipped', async () => {

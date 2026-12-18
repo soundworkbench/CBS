@@ -5,10 +5,8 @@ import {
   RematchProjectsInputSchema,
   RollbackProjectRematchInputSchema,
   type IpdActor,
-  type IpdNodeStatus,
-  type IpdPhaseKey,
+  CUSTOMER_FLOW_TEMPLATE_KEY,
   type IpdTemplate,
-  type IpdTemplateNode,
   type RematchProjectsInput,
   type RollbackProjectRematchInput,
 } from '../../shared/ipd/index';
@@ -22,45 +20,15 @@ import {
   toPlainRow,
 } from './ipd-error';
 import { recomputeSummaryParentProgress } from './ipd-engine-service';
+import { templateNodeRow } from './ipd-template-node';
 import { loadIpdTemplate } from './pmo-prereview-seed';
 
-const PHASE_ORDER: Record<IpdPhaseKey, number> = {
-  charter: 1,
-  concept: 2,
-  plan: 3,
-  develop: 4,
-  verify: 5,
-  pilot: 6, // PVT maps to the first half of release in the six-stage flow.
-  release: 6,
-};
+import { customerStageMapping, deriveRematchedNodeStatus, resolveLegacyStageMapping,
+  type LegacyStageMappingOutcome } from './ipd-rematch-mapping';
+import { countsEqual, collectProjectBusinessDataCounts, type BusinessDataRowCounts } from './ipd-rematch-counts';
 
-export interface BusinessDataRowCounts {
-  tasks: number;
-  requirements: number;
-  issues: number;
-  risks: number;
-  reviews: number;
-  timesheets: number;
-  bomAndFiles: number;
-  weeklySnapshots: number;
-}
-
-export interface LegacyStageMappingOutcome {
-  legacyStage: string;
-  isClosed: boolean;
-  targetPhaseKey: IpdPhaseKey;
-  targetStageLabel: string;
-  mappingRule:
-    | 'charter_to_stage1'
-    | 'concept_to_stage2'
-    | 'plan_to_stage3'
-    | 'develop_to_stage4'
-    | 'verify_to_stage5'
-    | 'pvt_to_stage6_front_half'
-    | 'mp_open_to_stage6_back_half'
-    | 'mp_closed_all_done';
-  activeNodeRange: string;
-}
+export { resolveLegacyStageMapping, deriveRematchedNodeStatus, type LegacyStageMappingOutcome };
+export { collectProjectBusinessDataCounts, type BusinessDataRowCounts };
 
 export interface ProjectRematchItemResult {
   projectId: string;
@@ -144,251 +112,6 @@ function assertRematchAdmin(actor: IpdActor): { userId: string; role: string } {
   return { userId, role: actor.role };
 }
 
-export function resolveLegacyStageMapping(
-  rawStage: unknown,
-  rawStatus?: unknown,
-  rawCategory?: unknown,
-): LegacyStageMappingOutcome {
-  const text = String(rawStage ?? '').trim();
-  const isClosed =
-    rawStatus === 'done' ||
-    rawStatus === 'archived' ||
-    String(rawCategory ?? '').trim() === '已结项';
-
-  if (isClosed) {
-    return {
-      legacyStage: text || '发布MP',
-      isClosed: true,
-      targetPhaseKey: 'release',
-      targetStageLabel: '发布',
-      mappingRule: 'mp_closed_all_done',
-      activeNodeRange: 'all_done',
-    };
-  }
-  if (/\b(?:pvt|pilot)\b|试产|小批/i.test(text)) {
-    return {
-      legacyStage: text,
-      isClosed: false,
-      targetPhaseKey: 'release',
-      targetStageLabel: '发布',
-      mappingRule: 'pvt_to_stage6_front_half',
-      activeNodeRange: '6.1-6.9',
-    };
-  }
-  if (/\b(?:mp|ga)\b|发布|上市|量产|结项/i.test(text)) {
-    return {
-      legacyStage: text,
-      isClosed: false,
-      targetPhaseKey: 'release',
-      targetStageLabel: '发布',
-      mappingRule: 'mp_open_to_stage6_back_half',
-      activeNodeRange: '6.10-6.15',
-    };
-  }
-  if (/\bdvt\b|验证|测试/i.test(text)) {
-    return {
-      legacyStage: text,
-      isClosed: false,
-      targetPhaseKey: 'verify',
-      targetStageLabel: '验证',
-      mappingRule: 'verify_to_stage5',
-      activeNodeRange: '5.x',
-    };
-  }
-  if (/\bevt\b|开发|研制|设计/i.test(text)) {
-    return {
-      legacyStage: text,
-      isClosed: false,
-      targetPhaseKey: 'develop',
-      targetStageLabel: '开发',
-      mappingRule: 'develop_to_stage4',
-      activeNodeRange: '4.x',
-    };
-  }
-  if (/计划|规划/i.test(text)) {
-    return {
-      legacyStage: text,
-      isClosed: false,
-      targetPhaseKey: 'plan',
-      targetStageLabel: '计划',
-      mappingRule: 'plan_to_stage3',
-      activeNodeRange: '3.x',
-    };
-  }
-  if (/概念|需求/i.test(text)) {
-    return {
-      legacyStage: text,
-      isClosed: false,
-      targetPhaseKey: 'concept',
-      targetStageLabel: '概念',
-      mappingRule: 'concept_to_stage2',
-      activeNodeRange: '2.x',
-    };
-  }
-  return {
-    legacyStage: text || '立项',
-    isClosed: false,
-    targetPhaseKey: 'charter',
-    targetStageLabel: '立项',
-    mappingRule: 'charter_to_stage1',
-    activeNodeRange: '1.x',
-  };
-}
-
-function getStage6MinorIndex(code: string): number {
-  const parts = code.split('.');
-  if (parts[0] !== '6' || parts.length < 2) return 0;
-  const minor = Number(parts[1]);
-  return Number.isFinite(minor) ? minor : 0;
-}
-
-export function deriveRematchedNodeStatus(
-  node: IpdTemplateNode,
-  mapping: LegacyStageMappingOutcome,
-  firstActiveTracker: { activated: boolean },
-): IpdNodeStatus {
-  if (mapping.mappingRule === 'mp_closed_all_done') {
-    return 'done';
-  }
-
-  const nodePhaseOrd = PHASE_ORDER[node.phaseKey] ?? 1;
-  const targetPhaseOrd = PHASE_ORDER[mapping.targetPhaseKey] ?? 1;
-
-  if (nodePhaseOrd < targetPhaseOrd) {
-    return 'done';
-  }
-  if (nodePhaseOrd > targetPhaseOrd) {
-    return 'not_started';
-  }
-
-  // Same phase as targetPhaseKey
-  if (mapping.mappingRule === 'pvt_to_stage6_front_half') {
-    const minor = getStage6MinorIndex(node.code);
-    if (minor >= 1 && minor <= 9) {
-      if (!node.isSummary && !firstActiveTracker.activated) {
-        firstActiveTracker.activated = true;
-        return 'in_progress';
-      }
-      return 'not_started';
-    }
-    return 'not_started';
-  }
-
-  if (mapping.mappingRule === 'mp_open_to_stage6_back_half') {
-    const minor = getStage6MinorIndex(node.code);
-    if (minor >= 1 && minor <= 9) {
-      return 'done';
-    }
-    if (minor >= 10 && minor <= 15) {
-      if (!node.isSummary && !firstActiveTracker.activated) {
-        firstActiveTracker.activated = true;
-        return 'in_progress';
-      }
-      return 'not_started';
-    }
-    return 'not_started';
-  }
-
-  // Standard stages 1..5
-  if (!node.isSummary && !firstActiveTracker.activated) {
-    firstActiveTracker.activated = true;
-    return 'in_progress';
-  }
-  return 'not_started';
-}
-
-async function countCollectionRows(
-  db: Database,
-  collectionName: string,
-  where: Record<string, unknown>,
-  txOpts: { transaction?: unknown },
-): Promise<number> {
-  const col = db.getCollection(collectionName);
-  if (!col?.model) return 0;
-  try {
-    if (typeof col.model.count === 'function') {
-      return Number(await col.model.count({ where, ...txOpts }));
-    }
-    const rows = await col.model.findAll({ where, ...txOpts });
-    return Array.isArray(rows) ? rows.length : 0;
-  } catch {
-    return 0;
-  }
-}
-
-async function countWeeklySnapshots(
-  db: Database,
-  projectId: string,
-  txOpts: { transaction?: unknown },
-): Promise<number> {
-  const col = db.getCollection('rd_project_weekly_snapshots');
-  if (col?.model) {
-    return countCollectionRows(db, 'rd_project_weekly_snapshots', { project_id: projectId }, txOpts);
-  }
-  if (db.sequelize && typeof db.sequelize.query === 'function') {
-    try {
-      const [rows] = await db.sequelize.query(
-        `SELECT COUNT(*)::int AS cnt FROM rd_project_weekly_snapshots WHERE project_id = $1`,
-        { bind: [projectId], ...(txOpts.transaction ? { transaction: txOpts.transaction as any } : {}) },
-      );
-      const first = Array.isArray(rows) ? (rows[0] as Record<string, unknown> | undefined) : undefined;
-      return Number(first?.cnt ?? 0);
-    } catch {
-      return 0;
-    }
-  }
-  return 0;
-}
-
-export async function collectProjectBusinessDataCounts(
-  db: Database,
-  projectId: string,
-  planningProductCode: string | null,
-  txOpts: { transaction?: unknown } = {},
-): Promise<BusinessDataRowCounts> {
-  const [tasks, requirements, issues, risks, reviews, timesheets, links, baselines, files, weeklySnapshots] =
-    await Promise.all([
-      countCollectionRows(db, 'rd_ipd_tasks', { project_id: projectId }, txOpts),
-      countCollectionRows(db, 'rd_ipd_requirements', { project_id: projectId }, txOpts),
-      countCollectionRows(db, 'rd_ipd_issues', { project_id: projectId }, txOpts),
-      countCollectionRows(db, 'rd_ipd_risks', { project_id: projectId }, txOpts),
-      countCollectionRows(db, 'rd_prereview_runs', { project_work_item_id: projectId }, txOpts),
-      countCollectionRows(db, 'rd_ipd_timesheets', { project_id: projectId }, txOpts),
-      countCollectionRows(db, 'rd_product_project_links', { project_work_item_id: projectId }, txOpts),
-      planningProductCode
-        ? countCollectionRows(db, 'rd_plm_bom_baselines', { product_id: planningProductCode }, txOpts)
-        : Promise.resolve(0),
-      planningProductCode
-        ? countCollectionRows(db, 'rd_plm_files', { sap_code: planningProductCode }, txOpts)
-        : Promise.resolve(0),
-      countWeeklySnapshots(db, projectId, txOpts),
-    ]);
-
-  return {
-    tasks,
-    requirements,
-    issues,
-    risks,
-    reviews,
-    timesheets,
-    bomAndFiles: links + baselines + files,
-    weeklySnapshots,
-  };
-}
-
-function countsEqual(a: BusinessDataRowCounts, b: BusinessDataRowCounts): boolean {
-  return (
-    a.tasks === b.tasks &&
-    a.requirements === b.requirements &&
-    a.issues === b.issues &&
-    a.risks === b.risks &&
-    a.reviews === b.reviews &&
-    a.timesheets === b.timesheets &&
-    a.bomAndFiles === b.bomAndFiles &&
-    a.weeklySnapshots === b.weeklySnapshots
-  );
-}
-
 /**
  * Parameterized, admin-controlled legacy project template rematch service.
  * - Defaults to `dryRun: true` (zero mutations) and requires an explicit `projectIds` allowlist.
@@ -413,6 +136,9 @@ export async function rematchLegacyProjectsToTemplate(
   }
   const input = parsed.data;
   const targetTemplateKey = input.targetTemplateKey || PRODUCT_DEV_FLOW_TEMPLATE_KEY;
+  if (targetTemplateKey !== PRODUCT_DEV_FLOW_TEMPLATE_KEY && targetTemplateKey !== CUSTOMER_FLOW_TEMPLATE_KEY) {
+    throw new IpdServiceError('TEMPLATE_NOT_FOUND', 404, '目标模板不在重匹配白名单中');
+  }
   const template: IpdTemplate | null = await loadIpdTemplate(db, targetTemplateKey);
   if (!template) {
     throw new IpdServiceError(
@@ -423,6 +149,7 @@ export async function rematchLegacyProjectsToTemplate(
     );
   }
 
+  if (!template.isActive) throw new IpdServiceError('TEMPLATE_INACTIVE', 409, '目标模板已停用');
   const uniqueProjectIds = Array.from(new Set(input.projectIds.map((id) => id.trim()).filter(Boolean)));
   const items: ProjectRematchItemResult[] = [];
 
@@ -533,11 +260,12 @@ export async function rematchLegacyProjectsToTemplate(
         .map((r) => toPlainRow(r))
         .filter((r) => r.archived !== true);
 
-      const mapping = resolveLegacyStageMapping(
+      const legacy = resolveLegacyStageMapping(
         project.stage,
         project.status,
         project.project_category,
       );
+      const mapping = targetTemplateKey === CUSTOMER_FLOW_TEMPLATE_KEY ? customerStageMapping(legacy) : legacy;
       const legacySnapshotId = `rematch_${randomUUID().replace(/-/g, '').slice(0, 12)}`;
 
       const tracker = { activated: false };
@@ -546,52 +274,7 @@ export async function rematchLegacyProjectsToTemplate(
 
       const newNodePayloads = sortedTemplateNodes.map((n) => {
         const status = deriveRematchedNodeStatus(n, mapping, tracker);
-        return {
-          project_work_item_id: projectId,
-          node_key: n.nodeKey,
-          stage_key: n.phaseKey,
-          stage_label: n.phaseLabel,
-          lane_key: n.laneKey,
-          node_type: n.nodeType,
-          name: n.name,
-          code: n.code,
-          status,
-          source: 'native',
-          owner_role: n.ownerRole,
-          owner_name: n.ownerRole,
-          is_tailored_out: false,
-          planned_start: null,
-          planned_end: null,
-          actual_start: status === 'in_progress' || status === 'done' ? nowIso : null,
-          actual_end: status === 'done' ? nowIso : null,
-          delay_days: 0,
-          progress_done: 0,
-          progress_total: 0,
-          lock_version: 1,
-          parent_node_key: n.parentNodeKey ?? null,
-          is_summary: Boolean(n.isSummary),
-          plan_level: n.planLevel ?? null,
-          archived: false,
-          legacy_snapshot_id: null,
-          raw_json: {
-            order: n.order,
-            mandatoryGrades: n.mandatoryGrades,
-            preReviewStage: n.preReviewStage ?? null,
-            autoRules: n.autoRules ?? [],
-            predecessors: n.predecessors,
-            successors: n.successors,
-            foolproofTip: n.foolproofTip ?? null,
-            parentNodeKey: n.parentNodeKey ?? null,
-            isSummary: Boolean(n.isSummary),
-            planLevel: n.planLevel ?? null,
-            wbsLevel: n.wbsLevel ?? null,
-            isCritical: Boolean(n.isCritical),
-            reviewType: n.reviewType ?? null,
-            durationDays: n.durationDays ?? null,
-            deliverables: n.deliverables ?? [],
-            rematchedFromSnapshotId: legacySnapshotId,
-          },
-        };
+        return templateNodeRow(projectId, n, status, nowIso, { snapshotId: legacySnapshotId });
       });
 
       const doneCount = newNodePayloads.filter((p) => p.status === 'done').length;
@@ -702,6 +385,7 @@ export async function rematchLegacyProjectsToTemplate(
         txOpts,
       );
       const businessDataIntact = countsEqual(businessCountsBefore, businessCountsAfter);
+      if (!businessDataIntact) throw new IpdServiceError('VERSION_CONFLICT', 409, '业务数据已变化，请刷新后重试');
 
       // 5. Immutable audit log
       await auditCol.model.create(
@@ -981,6 +665,7 @@ async function rollbackSingleProjectTemplateRematch(
       txOpts,
     );
     const businessDataIntact = countsEqual(businessCountsBefore, businessCountsAfter);
+    if (!businessDataIntact) throw new IpdServiceError('VERSION_CONFLICT', 409, '业务数据已变化，请刷新后重试');
 
     await auditCol.model.create(
       {

@@ -1,6 +1,7 @@
 import { DEFAULT_IPD_TEMPLATE_KEY, IPD_STANDARD_PHASES, IPD_STANDARD_LANES, IPD_STANDARD_PDP_NODES } from '../../shared/ipd/demo';
 import type { Database } from '@nocobase/database';
 import {
+  CUSTOMER_FLOW_TEMPLATE, CUSTOMER_FLOW_TEMPLATE_KEY,
   PRODUCT_DEV_FLOW_DELIVERABLES,
   PRODUCT_DEV_FLOW_NODES,
   PRODUCT_DEV_FLOW_PHASES,
@@ -36,6 +37,7 @@ export {
   PRODUCT_DEV_FLOW_TEMPLATE_NAME,
   PRODUCT_DEV_FLOW_PHASES,
   PRODUCT_DEV_FLOW_NODES,
+  CUSTOMER_FLOW_TEMPLATE, CUSTOMER_FLOW_TEMPLATE_KEY,
   PRODUCT_DEV_FLOW_DELIVERABLES,
 };
 
@@ -70,6 +72,7 @@ export const DEFAULT_IPD_PDP_TEMPLATE: IpdTemplate = {
 export const BUILTIN_IPD_TEMPLATES: readonly IpdTemplate[] = [
   PRODUCT_DEV_FLOW_TEMPLATE,
   DEFAULT_IPD_PDP_TEMPLATE,
+  CUSTOMER_FLOW_TEMPLATE,
 ];
 
 export interface TailoredTemplateNode extends IpdTemplateNode {
@@ -234,12 +237,12 @@ export const seedPmoPreReviewData = seedIpdTemplatesAndPreReview;
 
 export function mapTemplateRow(plain: Record<string, unknown>, fallbackKey = DEFAULT_IPD_TEMPLATE_KEY): IpdTemplate {
   const templateKey = String(plain.template_key ?? fallbackKey);
-  const defaults = templateKey === PRODUCT_DEV_FLOW_TEMPLATE_KEY ? PRODUCT_DEV_FLOW_TEMPLATE : DEFAULT_IPD_PDP_TEMPLATE;
+  const defaults = BUILTIN_IPD_TEMPLATES.find(t => t.templateKey === templateKey) ?? DEFAULT_IPD_PDP_TEMPLATE;
   return {
     templateKey,
     name: String(plain.name ?? defaults.name),
     category: plain.category === 'TDP' ? 'TDP' : 'PDP',
-    version: String(plain.version ?? '2.0'),
+    version: String(plain.version ?? defaults.version),
     isActive: plain.is_active !== false,
     // Existing installations retain the original six-entry seed after an upgrade.
     phases: templateKey === DEFAULT_IPD_TEMPLATE_KEY
@@ -251,8 +254,8 @@ export function mapTemplateRow(plain: Record<string, unknown>, fallbackKey = DEF
       (plain.deliverables_schema_json as IpdTemplate['deliverables']) ??
       [...defaults.deliverables],
     criteria:
-      (plain.criteria_schema_json as IpdTemplate['criteria']) ?? [...PMO_PREREVIEW_CRITERIA],
-    guardrails: (plain.guardrails_json as IpdTemplate['guardrails']) ?? [...PMO_DEV_GUARDRAILS],
+      (plain.criteria_schema_json as IpdTemplate['criteria']) ?? [...defaults.criteria],
+    guardrails: (plain.guardrails_json as IpdTemplate['guardrails']) ?? [...defaults.guardrails],
   };
 }
 
@@ -265,11 +268,5 @@ export async function loadIpdTemplate(
     const row = await tplCol.model.findOne({ where: { template_key: templateKey } });
     if (row) return mapTemplateRow(toPlainRow(row), templateKey);
   }
-  if (templateKey === PRODUCT_DEV_FLOW_TEMPLATE_KEY) {
-    return PRODUCT_DEV_FLOW_TEMPLATE;
-  }
-  if (templateKey === DEFAULT_IPD_TEMPLATE_KEY) {
-    return DEFAULT_IPD_PDP_TEMPLATE;
-  }
-  return null;
+  return BUILTIN_IPD_TEMPLATES.find(t => t.templateKey === templateKey) ?? null;
 }

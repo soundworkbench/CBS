@@ -5,10 +5,10 @@ import { Star } from 'lucide-react';
 import {
   Button, Checkbox, StatusPill, WorkbenchColumnToggle, WorkbenchDataTable, type WorkbenchColumn,
 } from '@soundworkbench/workbench-kit/patterns';
-import { PROJECT_STAGES, reviewState, type OpenProject, type ProjectRow } from './projectModel';
+import { listStages, reviewState, type OpenProject, type ProjectRow } from './projectModel';
 
-function reviewColumns(open: OpenProject) {
-  return PROJECT_STAGES.map(({ key: stageKey, label: stage }) => ({
+function reviewColumns(open: OpenProject, all: ProjectRow[]) {
+  return listStages(all).map(({ key: stageKey, label: stage }) => ({
     key: 'stage:' + stage,
     stageKey,
     header: stage,
@@ -41,7 +41,7 @@ export function useProjectColumns(
   onChange: (next: Record<string, boolean>) => void,
 ) {
   const categoryConfig = useDictionary('project_category');
-  const reviews = React.useMemo(() => reviewColumns(open), [open]);
+  const reviews = React.useMemo(() => reviewColumns(open, all), [open, all]);
   const productLine = ({ project }: ProjectRow) => project.ln || '未分线';
   const core: WorkbenchColumn<ProjectRow>[] = [
     { key: 'project', header: '项目', accessor: row => row.project.n, cell: ({ project: p }) =>
