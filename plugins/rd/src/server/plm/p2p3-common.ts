@@ -1,3 +1,4 @@
+import { memberKey } from './org-directory';
 import { z } from 'zod';
 import { PLM_CERT_TYPES } from '../../shared/plm/certReports';
 
@@ -63,6 +64,7 @@ const EcrReviewNodeInputSchema = z
     role: EcrReviewRoleSchema,
     roleLabel: z.string().trim().max(64).optional(),
     assigneeName: z.string().trim().max(80),
+    assigneeMemberKey: memberKey.nullish(),
     assigneeUserId: z.string().trim().max(80).nullable().optional(),
     required: z.boolean().optional(),
   })

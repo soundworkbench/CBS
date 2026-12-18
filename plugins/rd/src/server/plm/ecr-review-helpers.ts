@@ -102,6 +102,7 @@ export function normalizeAndValidateReviewNodes(
       role,
       roleLabel: item.roleLabel?.trim() || ECR_REVIEW_ROLE_LABELS[role] || '确认人员',
       assigneeName: item.assigneeName.trim(),
+      assigneeMemberKey: item.assigneeMemberKey ?? null,
       assigneeUserId: item.assigneeUserId?.trim() || null,
       required: isDqe || isCertMandatory ? true : item.required !== false,
       lockedReason,
@@ -179,16 +180,16 @@ export function normalizeAndValidateReviewNodes(
   }
 
   if (requireDqeAssignee) {
-    // Hard rule 3: Every submitted review node must bind a real system user ID (prevent name-only impersonation)
+    // Hard rule 3: The service resolves directory keys and host accounts before normalization.
     const unboundNodes = normalized.filter(
-      (n) => !isValidAssigneeName(n.assigneeName) || !isValidAssigneeUserId(n.assigneeUserId),
+      (n) => !isValidAssigneeName(n.assigneeName) || (!n.assigneeMemberKey && !isValidAssigneeUserId(n.assigneeUserId)),
     );
     if (unboundNodes.length > 0) {
       const missingLabels = unboundNodes.map((n) => n.roleLabel).join('、');
       throw new PlmServiceError(
         'REVIEW_NODE_USER_ID_REQUIRED',
         422,
-        `会签确认人必须绑定有效系统用户 ID（请从员工目录中选择），以下节点未绑定账号：${missingLabels}`,
+        `请从员工目录选择有效会签确认人，以下节点尚未指派：${missingLabels}`,
         { nodeIds: unboundNodes.map((n) => n.nodeId) },
       );
     }

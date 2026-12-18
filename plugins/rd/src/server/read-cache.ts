@@ -224,6 +224,7 @@ const NON_CACHED_READ_ONLY_ACTIONS: ReadonlySet<string> = new Set([
   'engineeringCatalog',
   'hubSummary',
   'refreshStatus',
+  'plmEmployeeDirectory',
   'plmPartImageList', 'plmPartImageServe',
   'meegleWritebackStatus',
   'plmVaultDownload',
