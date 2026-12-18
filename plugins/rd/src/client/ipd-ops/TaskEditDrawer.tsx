@@ -1,6 +1,7 @@
 import { useDictionary } from '../admin-config/runtime';
 import { readTaskText, TaskTextFields } from './TaskTextFields';
 import { formatProjectDisplayName } from '../ui/formatFileSize';
+import { assigneeFields, ResponsiblePersonPicker, type Person } from './ResponsiblePersonPicker';
 import { RdSelect } from '../ui/RdSelect';
 import { dismissOverlayFromButton } from '../ui/overlayStack';
 import React, { useEffect, useMemo, useState } from 'react';
@@ -76,8 +77,7 @@ export function TaskEditDrawer({
   const [taskType, setTaskType] = useState<IpdTaskType>('dev');
   const [priority, setPriority] = useState<IpdTaskPriority>('P1');
   const [status, setStatus] = useState<IpdTaskStatus>('todo');
-  const [ownerRole, setOwnerRole] = useState('');
-  const [assignee, setAssignee] = useState('');
+  const [assignee, setAssignee] = useState<Person | null>(null);
   const [plannedStart, setPlannedStart] = useState('');
   const [plannedEnd, setPlannedEnd] = useState('');
 
@@ -89,8 +89,7 @@ export function TaskEditDrawer({
     setTaskType(task.taskType);
     setPriority(task.priority);
     setStatus(task.status);
-    setOwnerRole(task.ownerRole);
-    setAssignee(task.assigneeName);
+    setAssignee(null);
     setPlannedStart(task.plannedStart ?? '');
     setPlannedEnd(task.plannedEnd ?? '');
   }, [task]);
@@ -113,8 +112,7 @@ export function TaskEditDrawer({
       taskType,
       priority,
       status,
-      ownerRole: ownerRole.trim() || '研发工程师',
-      assigneeName: assignee.trim(),
+      ...(assignee && assigneeFields(assignee)),
       plannedStart: plannedStart || null,
       plannedEnd: plannedEnd || null,
       lockVersion: task.lockVersion,
@@ -258,25 +256,10 @@ export function TaskEditDrawer({
             />
           </label>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-              <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>负责角色</span>
-              <input
-                type="text"
-                value={ownerRole}
-                onChange={(e) => setOwnerRole(e.target.value)}
-                style={{ ...INPUT_STYLE, width: '100%' }}
-              />
-            </label>
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-              <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>执行人称谓</span>
-              <input
-                type="text"
-                value={assignee}
-                onChange={(e) => setAssignee(e.target.value)}
-                style={{ ...INPUT_STYLE, width: '100%' }}
-              />
-            </label>
+          <div>
+            <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>责任人</span>
+            <ResponsiblePersonPicker label="任务责任人" disabled={submitting} onChange={setAssignee}
+              value={assignee ?? { name: task.assigneeName, userId: task.assigneeUserId, departmentName: task.assigneeDepartmentName }} />
           </div>
 
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
@@ -331,9 +314,9 @@ export function TaskEditDrawer({
           }}
         >
           <span>任务编号：{task.taskCode}</span>
-          <span>同步来源：{task.sourceSystem === 'meegle'
+          <span>同步来源：<span>{task.sourceSystem === 'meegle'
             ? (task.localEditedFields && task.localEditedFields.length > 0 ? '飞书同步 · 已编辑' : '飞书同步')
-            : '本地创建'}</span>
+            : '本地创建'}</span></span>
         </div>
         </>
       ) : null}

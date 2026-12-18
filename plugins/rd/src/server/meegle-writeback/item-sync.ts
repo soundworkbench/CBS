@@ -70,6 +70,7 @@ export function mergeIncoming(existing: Row, values: Row, wire: Row) {
     req_layer: 'reqLayer', source: 'source', status: 'status', severity: 'severity', target_version: 'targetVersion',
     owner_name: 'ownerName', due_date: 'dueDate', product_code: 'productCode', description: 'description',
   })) {
+    if (key === 'owner_name' && Object.hasOwn(values, 'owner_user_id')) continue;
     if (!Object.hasOwn(wire, input) || wire[input] === undefined) delete values[key];
   }
   if (kind !== 'timesheet' && wire.projectId === undefined) delete values.project_id;

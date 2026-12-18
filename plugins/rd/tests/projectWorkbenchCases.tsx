@@ -33,7 +33,7 @@ export function projectWorkbenchCases() {
     const task1 = {
       id: 1, taskCode: 'TSK-1', parentTaskId: null, projectId: 'PRJ-A', phase: '开发',
       title: '原生自研任务', taskType: 'dev' as const, priority: 'P0' as const, status: 'in_progress' as const,
-      ownerRole: '软件工程师', assigneeName: '软件工程师', assigneeUserId: 'u-me',
+      ownerRole: '软件工程师', assigneeName: '示例甲', assigneeUserId: 'u-me',
       estimatedHours: 16, loggedHours: 8, sourceSystem: 'native' as const,
       plannedStart: '2031-04-01', plannedEnd: '2031-04-20', actualEnd: null,
       lockVersion: 1, createdAt: '2031-04-01T00:00:00Z', updatedAt: '2031-04-02T00:00:00Z',
@@ -41,7 +41,7 @@ export function projectWorkbenchCases() {
     const task2 = {
       id: 2, taskCode: 'TSK-2', parentTaskId: null, projectId: 'PRJ-A', phase: '开发',
       title: '飞书只读同步任务', taskType: 'dev' as const, priority: 'P1' as const, status: 'todo' as const,
-      ownerRole: '硬件工程师', assigneeName: '硬件工程师', assigneeUserId: 'u-other',
+      ownerRole: '硬件工程师', assigneeName: '示例乙', assigneeUserId: 'u-other',
       sourceSystem: 'meegle' as const,
       plannedStart: '2031-04-01', plannedEnd: '2031-04-20', actualEnd: null,
       lockVersion: 1, createdAt: '2031-04-01T00:00:00Z', updatedAt: '2031-04-02T00:00:00Z',
@@ -63,6 +63,10 @@ export function projectWorkbenchCases() {
     );
 
     expect(container.querySelector('h1')?.textContent).toBe('研发任务');
+    expect(screen.getByRole('columnheader', { name: '责任人' })).toBeTruthy();
+    expect(screen.getByRole('cell', { name: '示例甲' })).toBeTruthy();
+    expect(screen.getByRole('cell', { name: '示例乙' })).toBeTruthy();
+    expect(container.textContent).not.toContain('硬件工程师');
     expect(container.textContent).toContain('8h / 16h');
     expect(container.querySelector('[data-task-row="TSK-2"]')).toBeTruthy();
     expect(container.querySelector('[data-edit-task="TSK-2"]')).toBeTruthy();

@@ -1,4 +1,6 @@
 import { useDictionary } from '../admin-config/runtime';
+import { ownerFields, ResponsiblePersonPicker, type Person } from './ResponsiblePersonPicker';
+import { personName } from '../../shared/ipd-ops/person';
 import { canEdit, fieldOptions } from './writeback';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -125,7 +127,7 @@ export function RisksView({
   const [formLevel, setFormLevel] = useState<IpdRiskLevel>('medium');
   const [formStatus, setFormStatus] = useState<IpdRiskStatus>('monitoring');
   const [formMitigation, setFormMitigation] = useState('');
-  const [formOwner, setFormOwner] = useState('');
+  const [formOwner, setFormOwner] = useState<Person | null>(null);
   const [formDueDate, setFormDueDate] = useState('');
   const [busy, setBusy] = useState(false);
   const [drawerError, setDrawerError] = useState<string | null>(null);
@@ -222,7 +224,7 @@ export function RisksView({
     setFormLevel('medium');
     setFormStatus('monitoring');
     setFormMitigation('');
-    setFormOwner('');
+    setFormOwner(null);
     setFormDueDate('');
     setDrawerError(null);
     setDrawerOpen(true);
@@ -237,7 +239,7 @@ export function RisksView({
     setFormLevel(item.riskLevel);
     setFormStatus(item.status);
     setFormMitigation(item.mitigationPlan);
-    setFormOwner(item.ownerName);
+    setFormOwner(null);
     setFormDueDate(item.dueDate ?? '');
     setDrawerError(null);
     setDrawerOpen(true);
@@ -248,7 +250,7 @@ export function RisksView({
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (isDrawerReadOnly || !formTitle.trim()) return;
+    if (readOnly || (isDrawerReadOnly ? !formOwner : !formTitle.trim())) return;
     setBusy(true);
     setDrawerError(null);
     try {
@@ -257,12 +259,12 @@ export function RisksView({
           ...(canEdit(editing, 'title') && { title: formTitle.trim() }),
           ...(canEdit(editing, 'risk_level') && { riskLevel: formLevel }),
           ...(canEdit(editing, 'mitigation_plan') && { mitigationPlan: formMitigation.trim() }),
+          ...(formOwner && ownerFields(formOwner)),
           ...(!synced && {
             ...(riskType && { riskType }),
             description: formDesc.trim(),
             projectId: formProjectId.trim() || null,
             status: formStatus,
-            ownerName: formOwner.trim(),
             dueDate: formDueDate || null,
           }),
           lockVersion: editing.lockVersion,
@@ -277,7 +279,7 @@ export function RisksView({
           riskLevel: formLevel,
           status: formStatus,
           mitigationPlan: formMitigation.trim(),
-          ownerName: formOwner.trim() || undefined,
+          ...(formOwner && ownerFields(formOwner)),
           dueDate: formDueDate || null,
         });
         setData((prev) => prev ? { ...prev, total: prev.total + 1, items: [created, ...prev.items] } : prev);
@@ -343,7 +345,7 @@ export function RisksView({
         <WorkbenchDataTableToolbar
           search={{
             'aria-label': '搜索风险',
-            placeholder: '搜索风险编号、标题、缓解措施或负责人…',
+            placeholder: '搜索风险编号、标题、缓解措施或责任人…',
             value: query,
             onChange: (e) => setQuery(e.target.value),
           }}
@@ -400,7 +402,7 @@ export function RisksView({
                 <TableHead>风险等级</TableHead>
                 <TableHead>风险类型</TableHead>
                 <TableHead>缓解措施</TableHead>
-                <TableHead>负责人</TableHead>
+                <TableHead>责任人</TableHead>
                 <TableHead>截止日期</TableHead>
                 <TableHead>状态</TableHead>
               </TableRow>
@@ -433,7 +435,7 @@ export function RisksView({
                     <TableCell className="rd-col-nowrap"><StatusPill tone={RISK_LEVEL_TONE[item.riskLevel]}>{IPD_RISK_LEVEL_LABELS[item.riskLevel]}</StatusPill></TableCell>
                     <TableCell className="rd-col-nowrap">{item.riskType ? types.label(item.riskType) : '—'}</TableCell>
                     <TableCell style={{ maxWidth: 280 }}><div className="rd-cell-clamp-2" title={item.mitigationPlan || '—'}>{item.mitigationPlan || '—'}</div></TableCell>
-                    <TableCell className="rd-col-nowrap">{item.ownerName || '—'}</TableCell>
+                    <TableCell className="rd-col-nowrap">{personName(item.ownerName) || '待分配'}</TableCell>
                     <TableCell className="rd-col-nowrap">{item.dueDate || '—'}</TableCell>
                     <TableCell className="rd-col-nowrap"><StatusPill tone={RISK_STATUS_TONE[item.status]}>{IPD_RISK_STATUS_LABELS[item.status]}</StatusPill></TableCell>
                   </TableRow>
@@ -460,7 +462,7 @@ export function RisksView({
           {synced && isDrawerReadOnly && (
             <div style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '8px 10px', borderRadius: 6, border: NEUTRAL_BORDER, background: IPD_OPS_TOKENS.surfaceMuted, fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>
               <Lock size={13} aria-hidden />
-              <span>该风险同步自飞书项目，当前仅支持只读查看。</span>
+              <span>{readOnly ? '该风险同步自飞书项目，当前仅支持只读查看。' : '责任人可在本地改派，其他飞书字段只读。'}</span>
             </div>
           )}
           {drawerError && <Alert variant="destructive">{drawerError}</Alert>}
@@ -533,17 +535,12 @@ export function RisksView({
               />
             </label>
           </div>
-          <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-            <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>负责人角色</span>
-            <input
-              type="text"
-              aria-label="风险负责人"
-              disabled={synced || isDrawerReadOnly}
-              value={formOwner}
-              onChange={(e) => setFormOwner(e.target.value)}
-              style={{ ...INPUT_STYLE, width: '100%' }}
-            />
-          </label>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+            <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>责任人</span>
+            <ResponsiblePersonPicker label="风险责任人" disabled={readOnly || busy}
+              value={formOwner ?? { name: editing?.ownerName ?? '', userId: editing?.ownerUserId, departmentName: editing?.ownerDepartmentName }}
+              onChange={setFormOwner} />
+          </div>
           <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
             <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>缓解措施</span>
             <Textarea
@@ -576,9 +573,9 @@ export function RisksView({
             </div>
             <div style={{ display: 'flex', gap: 8 }}>
               <button type="button" style={SECONDARY_BTN_STYLE} onClick={dismissOverlayFromButton}>关闭</button>
-              {!isDrawerReadOnly && (
+              {(!isDrawerReadOnly || (!readOnly && formOwner)) && (
                 <button type="submit" disabled={busy} style={PRIMARY_BTN_STYLE}>
-                  {busy ? '保存中…' : editing ? '保存修改' : '确认登记'}
+                  {busy ? '保存中…' : isDrawerReadOnly ? '保存责任人' : editing ? '保存修改' : '确认登记'}
                 </button>
               )}
             </div>

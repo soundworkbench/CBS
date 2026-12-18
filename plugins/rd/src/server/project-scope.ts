@@ -55,6 +55,8 @@ function participates(row: Row, viewer: ProjectViewer) {
     : named(v);
   for (const field of assignments) {
     const uid = str(row[field + '_user_id']);
+    // An unlinked directory member cannot grant access to a namesake host account.
+    if (!uid && row[field + '_department_name']) continue;
     if (uid ? uid === id : named(row[field + '_name']) || named(row[field])) return true;
   }
   return named(row.pm) || named(row.lpdt_role_code) || named(row.lpdtRoleCode)
@@ -99,9 +101,9 @@ async function readMembership(db: Database, viewer: ProjectViewer) {
       'project_manager', 'product_manager', 'project_manager_name', 'product_manager_name',
       'project_manager_user_id', 'product_manager_user_id', 'owner', 'pm', ...identities]),
     rows('rd_workflow_nodes', ['project_work_item_id', 'archived', 'owner_role', ...identities]),
-    rows('rd_ipd_tasks', ['project_id', ...identities]),
-    rows('rd_ipd_risks', ['project_id', ...identities]),
-    rows('rd_ipd_issues', ['project_id', 'source_type', ...identities]),
+    rows('rd_ipd_tasks', ['project_id', 'assignee_department_name', ...identities]),
+    rows('rd_ipd_risks', ['project_id', 'owner_department_name', ...identities]),
+    rows('rd_ipd_issues', ['project_id', 'source_type', 'owner_department_name', ...identities]),
     rows('rd_plm_quality_issues', ['project_work_item_id', ...identities]),
     rows('rd_test_plans', ['id', 'project_id', 'plan_code', 'owner_role', ...identities]),
     rows('rd_test_plan_runs', ['plan_id', 'executed_by', ...identities]),
