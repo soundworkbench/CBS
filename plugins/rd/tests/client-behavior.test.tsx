@@ -932,7 +932,7 @@ describe('2. PlmView sidebar-driven 6-module switching, zero duplicate search & 
     });
     expect(workspace.dataset.plmActiveTab).toBe('parts');
     expect(topBar.querySelector('.ops-topbar-title')?.textContent).toBe('物料器件');
-    expect(topBar.textContent).toContain('器件选型');
+    expect(topBar.textContent).not.toContain('器件选型');
     expect(topBar.textContent).toContain('参数化选型');
     expect(container.querySelectorAll('[aria-label="物料视图"] [role="tab"] svg')).toHaveLength(0);
     expect(container.querySelectorAll('input[type="search"]')).toHaveLength(1);
@@ -968,7 +968,7 @@ describe('2. PlmView sidebar-driven 6-module switching, zero duplicate search & 
       expect(workspace.dataset.plmActiveTab).toBe(tabKey);
       expect(topBar.querySelector('.ops-topbar-title')?.textContent).toBe(expectedTitles[tabKey]);
       const tabGroups = {
-        parts: { selector: '[aria-label="物料视图"] [role="tab"]', labels: ['物料台账', '规格清洗', '归一优选', '呆滞治理'] },
+        parts: { selector: '[aria-label="物料视图"] [role="tab"]', labels: ['物料台账', '器件选型', '规格清洗', '归一优选', '呆滞治理'] },
         bom: { selector: '[data-plm-ebom-mode]', labels: ['SAP正本', '研发草稿', '替代料管理', '固件清单', '成本与风险'] },
         ecn: { selector: '[data-plm-change-subtab] button', labels: ['变更执行', '变更申请', '影响与替料'] },
         cad: { selector: '[data-plm-vault-subtab] button', labels: ['受控电子仓', '受控图纸包', '外发受控包', 'CAD集成', '图档比对', '受控文档'] },

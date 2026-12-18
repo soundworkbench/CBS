@@ -17,6 +17,9 @@ vi.mock('../src/client/part-selector/partSelectorApi', async (importOriginal) =>
   createPartSelectorApi: () => selector,
 }));
 vi.mock('../src/client/access-control/AccessControlContext', () => ({ useWorkbenchRoleAccess: () => true }));
+vi.mock('../src/client/plm-optimization', () => ({
+  OptimizationPanel: ({ mode }: { mode: string }) => <div>{mode}</div>,
+}));
 vi.mock('../src/client/plm/plmApi', async (importOriginal) => ({
   ...await importOriginal<typeof import('../src/client/plm/plmApi')>(),
   fetchPlmBom: vi.fn(),
@@ -299,6 +302,41 @@ describe('baseline drawer scope and response order', () => {
   });
 });
 
+describe('material tabs', () => {
+  it.each([
+    ['物料台账', () => screen.findByRole('searchbox', { name: '搜索物料主数据' })],
+    ['规格清洗', () => screen.findByRole('button', { name: /清洗状态/ })],
+    ['归一优选', () => screen.findByText('normalization')],
+    ['呆滞治理', () => screen.findByText('deadstock')],
+  ] as const)('opens the selector and switches back to %s on the ledger route', async (label, findView) => {
+    window.history.replaceState(null, '', '/rd/plm#plm/parts');
+    render(<RoutedPlm />);
+    const selectorTab = screen.getByRole('tab', { name: '器件选型' });
+    fireEvent.click(selectorTab);
+    expect(await screen.findByRole('searchbox', { name: '型号、参数或器件类型' })).toBeTruthy();
+    expect(window.location.hash).toBe('#plm/parts?view=selector');
+    expect(selectorTab.getAttribute('aria-selected')).toBe('true');
+    expect(selectorTab.dataset.state).toBe('active');
+    expect(screen.getByRole('tab', { name: '物料台账' }).getAttribute('aria-selected')).toBe('false');
+
+    const destination = screen.getByRole('tab', { name: label });
+    fireEvent.click(destination);
+    expect(window.location.hash).toBe('#plm/parts');
+    expect(destination.getAttribute('aria-selected')).toBe('true');
+    expect(selectorTab.dataset.state).toBe('inactive');
+    expect(screen.queryByRole('searchbox', { name: '型号、参数或器件类型' })).toBeNull();
+    expect(await findView()).toBeTruthy();
+  });
+
+  it('switches locally in a PLM block without a route callback', async () => {
+    render(<PlmView initialTab="parts" onOpenDrawer={closeDrawer} />);
+    fireEvent.click(screen.getByRole('tab', { name: '器件选型' }));
+    expect(await screen.findByRole('searchbox', { name: '型号、参数或器件类型' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('tab', { name: '物料台账' }));
+    expect(await screen.findByRole('searchbox', { name: '搜索物料主数据' })).toBeTruthy();
+  });
+});
+
 describe('part detail history', () => {
   it('keeps multiple material types and cleansing states and resets pagination', async () => {
     window.history.replaceState(null, '', '/rd/plm#plm/parts');
@@ -352,6 +390,7 @@ describe('part detail history', () => {
   it('restores selector keyword, filters and results on browser back', async () => {
     window.history.replaceState(null, '', '/rd/plm#plm/parts?view=selector');
     render(<RoutedPlm />);
+    expect(screen.getByRole('tab', { name: '器件选型', selected: true })).toBeTruthy();
     fireEvent.click(await screen.findByRole('button', { name: 'STM32' }));
     await waitFor(() => expect(selector.search).toHaveBeenCalledWith('STM32', { source: 'external' }));
     const link = await screen.findByRole('link', { name: '物料详情' });
@@ -361,6 +400,7 @@ describe('part detail history', () => {
     expect(await screen.findByRole('button', { name: '返回器件选型' })).toBeTruthy();
     window.history.back();
     expect((await screen.findByRole('searchbox') as HTMLInputElement).value).toBe('STM32');
+    expect(screen.getByRole('tab', { name: '器件选型', selected: true })).toBeTruthy();
     expect((screen.getByRole('combobox', { name: '封装' }) as HTMLButtonElement).dataset.value).toBe('QFN-32');
     expect(screen.getByRole('link', { name: '物料详情' })).toBeTruthy();
     expect(selector.search).toHaveBeenCalledTimes(count);
