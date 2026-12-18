@@ -156,7 +156,7 @@ function extractApiError(err: unknown, fallbackMessage: string): AccessControlAp
   return new AccessControlApiError(status, code, message, details);
 }
 
-async function requestAccessControlAction<T>(
+export async function requestAccessControlAction<T>(
   action: string,
   options: {
     method?: 'GET' | 'POST';

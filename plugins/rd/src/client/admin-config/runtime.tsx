@@ -1,0 +1,134 @@
+import React, { useEffect, useState } from 'react';
+import { Button, WorkbenchColumnToggle } from '@soundworkbench/workbench-kit/patterns';
+import { useWorkbenchCapabilities } from '../access-control/AccessControlContext';
+import { requestAccessControlAction } from '../access-control/accessControlApi';
+import {
+  factoryLayout, headings, locked, type Dictionary, type Ledger, type Layout, type Option, type Settings,
+} from '../../shared/adminConfig';
+
+const pending = new Map<string, Promise<Settings>>();
+const refreshEvent = 'rd-config-refresh';
+
+export function invalidateConfig() {
+  pending.clear();
+  window.dispatchEvent(new Event(refreshEvent));
+}
+
+function useSettings() {
+  const { userId, roles } = useWorkbenchCapabilities();
+  const identity = userId && JSON.stringify([userId, roles]);
+  const [state, set] = useState<{ identity: string; settings: Settings }>();
+  useEffect(() => {
+    if (!identity) return;
+    let current: Promise<Settings> | undefined;
+    function load() {
+      if (!identity) return;
+      const key = identity;
+      const task = pending.get(key) ?? requestAccessControlAction<Settings>('adminConfigRuntime');
+      pending.set(key, task);
+      current = task;
+      void task.then(settings => {
+        if (current === task && settings?.projects?.columns) set({ identity: key, settings });
+      }).catch(() => {}).finally(() => {
+        if (pending.get(key) === task) pending.delete(key);
+      });
+    }
+    load();
+    window.addEventListener(refreshEvent, load);
+    return () => { current = undefined; window.removeEventListener(refreshEvent, load); };
+  }, [identity]);
+  return state?.identity === identity ? state?.settings : undefined;
+}
+
+export function useDictionary(key: Dictionary) {
+  const items = useSettings()?.[key];
+  const lookup = (code: string) => items?.find(item => item.option_code === code);
+  return {
+    items,
+    label: (code: string, fallback?: string) => lookup(code)?.label ?? fallback ?? code,
+    tone: (code: string) => lookup(code)?.tone,
+    choices(fallback: { value: string; label: string }[], previous?: string) {
+      if (!items) return fallback;
+      const result = items.filter(item => item.enabled || item.option_code === previous)
+        .map(({ option_code, label, enabled }) => ({ value: option_code, label, disabled: !enabled }));
+      if (previous && !lookup(previous)) result.push({ value: previous, label: previous, disabled: true });
+      return result;
+    },
+  };
+}
+
+export function useEnabledDefault<T extends string>(items: Option[] | undefined, code: T, set: (code: T) => void) {
+  useEffect(() => {
+    if (!items || items.some(item => item.enabled && item.option_code === code)) return;
+    const first = items.find(item => item.enabled && item.option_code !== 'risk');
+    if (first) set(first.option_code as T);
+  }, [items, code, set]);
+}
+
+function readPersonal(storage: string, key: Ledger): Layout | undefined {
+  if (!storage) return;
+  try {
+    const layout = JSON.parse(localStorage.getItem(storage) ?? 'null') as Layout | null;
+    if (!layout || typeof layout.filters !== 'boolean' || !Array.isArray(layout.columns)) return;
+    const keys = new Set(layout.columns.map(c => c.key));
+    if (keys.size === layout.columns.length && keys.size === Object.keys(headings[key]).length &&
+        layout.columns.every(c => Object.hasOwn(headings[key], c.key))) return layout;
+  } catch { /* Storage may be disabled. */ }
+}
+
+export function columnWidth(width: string) {
+  return width === 'wide' ? 200 : width === 'compact' ? 76 : 120;
+}
+
+export function useLedger(key: Ledger, external?: Record<string, boolean>, clearExternal?: () => void) {
+  const { userId } = useWorkbenchCapabilities();
+  const storage = userId ? 'rd:ledger:' + encodeURIComponent(userId) + ':' + key : '';
+  const defaults = useSettings()?.[key] ?? factoryLayout(key);
+  const [local, setLocal] = useState(() => ({ storage, layout: readPersonal(storage, key) }));
+  const personal = local.storage === storage ? local.layout : readPersonal(storage, key);
+  const layout = personal ?? (external ? factoryLayout(key) : defaults);
+  const core = locked[key];
+  const columns = layout.columns.map(c => ({
+    ...c, visible: core.includes(c.key) || (external?.[c.key] ?? c.visible),
+  }));
+  const visibility = Object.fromEntries(columns.map(c => [c.key, c.visible]));
+  function update(next?: Layout) {
+    setLocal({ storage, layout: next });
+    if (storage) {
+      try {
+        if (next) localStorage.setItem(storage, JSON.stringify(next));
+        else localStorage.removeItem(storage);
+      } catch { /* Keep the in-memory preference. */ }
+    }
+    clearExternal?.();
+    if (!next) invalidateConfig();
+  }
+  function change(next: Record<string, boolean>) {
+    update({ ...layout, columns: columns.map(c => ({ ...c, visible: core.includes(c.key) || next[c.key] !== false })) });
+  }
+  const controls = <>
+    <Button size="sm" variant="ghost" aria-pressed={layout.filters}
+      onClick={() => update({ columns, filters: !layout.filters })}>{layout.filters ? '收起筛选' : '展开筛选'}</Button>
+    <Button size="sm" variant="ghost" onClick={() => update()}>重置视图</Button>
+  </>;
+  const toggle = <><WorkbenchColumnToggle columns={columns.map(c => ({
+    key: c.key, label: headings[key][c.key], locked: core.includes(c.key),
+  }))} visibility={visibility} onChange={change} />{controls}</>;
+  return {
+    toggle, controls, change, visibility, filters: layout.filters,
+    visible: (id: string) => visibility[id] !== false,
+    columns: columns.filter(c => c.visible),
+    order<T extends { key?: string; id?: string; header?: unknown }>(source: T[], tanstack = false): T[] {
+      const values: T[] = source.filter(c => c.key === 'select');
+      for (const c of columns) {
+        const col = source.find(item => (item.key ?? item.id) === c.key);
+        if (!col || !c.visible) continue;
+        if (typeof col.header !== 'string') { values.push(col); continue; }
+        const title = <span style={{ display: 'inline-block', minWidth: columnWidth(c.width) }}>{col.header}</span>;
+        values.push({ ...col, header: tanstack ? () => title : title });
+      }
+      return values;
+    },
+  };
+}
+export type LedgerView = ReturnType<typeof useLedger>;

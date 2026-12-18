@@ -150,7 +150,7 @@ export const RD_SHELL_DOMAIN = {
     { key: 'overview', label: '系统蓝图', path: '/rd/overview', scope: 'workbench', section: 'tools', icon: 'map', requiredRoles: [...RD_BLUEPRINT_ROLES] },
     {
       key: 'admin', label: '工作台管理', path: '/rd/admin', scope: 'workbench', section: 'admin', icon: 'shield',
-      meta: '4 项', consolidatesSystemKeys: ['audit'], requiredRoles: [...RD_GOVERNANCE_ROLES],
+      meta: '5 项', consolidatesSystemKeys: ['audit'], requiredRoles: [...RD_GOVERNANCE_ROLES],
     },
   ],
 } as const;

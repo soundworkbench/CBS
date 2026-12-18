@@ -5,8 +5,9 @@ import type { PlmTabKey } from '../plm/usePlmWorkspaceState';
 import type { InsightsSubTab } from './insightNavigation';
 
 export const ADMIN_TABS = {
-  access: '权限成员',
-  audit: '安全审计',
+  access: '成员权限',
+  config: '配置中心',
+  audit: '审计日志',
   sunset: '同步退场',
   escalation: '催办规则',
 } as const;

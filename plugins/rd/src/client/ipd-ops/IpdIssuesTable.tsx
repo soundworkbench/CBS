@@ -1,3 +1,4 @@
+import { useDictionary, type LedgerView } from '../admin-config/runtime';
 import { Checkbox, WorkbenchDataTable, type WorkbenchColumn } from '@soundworkbench/workbench-kit/patterns';
 import React from 'react';
 import { complaintPeople } from '../../shared/ipd-ops/complaints';
@@ -84,6 +85,7 @@ export interface IpdIssuesTableProps {
   offset?: number;
   complaints?: boolean;
   readOnly?: boolean;
+  ledger: LedgerView;
   visible: (key: string) => boolean;
   loading: boolean;
   items: IpdIssueRecord[];
@@ -96,7 +98,7 @@ export interface IpdIssuesTableProps {
 export function IpdIssuesTable({
   offset = 0,
   complaints,
-  visible,
+  ledger, visible,
   readOnly,
   loading,
   items,
@@ -105,6 +107,7 @@ export function IpdIssuesTable({
   onToggleSelectAll,
   onOpenDetail,
 }: IpdIssuesTableProps) {
+  const sources = useDictionary('issue_source');
   const allSelected = items.length > 0 && items.every((it) => selectedIds.has(it.id));
 
   return (
@@ -117,7 +120,7 @@ export function IpdIssuesTable({
         label={complaints ? '客诉列表' : '问题列表'} rows={items} rowKey={issue => issue.id} pagination={null}
         loading={loading && !items.length} empty="当前筛选条件下暂无匹配问题记录"
         selected={issue => selectedIds.has(issue.id)}
-        columns={complaints ? complaintTableColumns(items, offset, onOpenDetail).filter(c => visible(c.key)) : ([
+        columns={complaints ? complaintTableColumns(items, offset, onOpenDetail).filter(c => visible(c.key)) : ledger.order(([
           {
             key: 'select',
             header: <span onClick={e => e.stopPropagation()}><Checkbox aria-label="全选问题" checked={allSelected} onCheckedChange={onToggleSelectAll} /></span>,
@@ -135,8 +138,8 @@ export function IpdIssuesTable({
             </button>
           ) },
           { key: 'sourceType', header: '来源分类', cell: issue => issue.sourceType === 'customer_complaint'
-            ? <>客户投诉<small>{issue.productLine || '未分类'} · {issue.maskedCustomer || '＊＊＊'}</small></>
-            : ISSUE_3IN1_SOURCE_LABELS[issue.sourceType] },
+            ? <>{sources.label(issue.sourceType, '客户投诉')}<small>{issue.productLine || '未分类'} · {issue.maskedCustomer || '＊＊＊'}</small></>
+            : sources.label(issue.sourceType, ISSUE_3IN1_SOURCE_LABELS[issue.sourceType]) },
           { key: 'severity', header: '严重等级', cell: issue =>
             <SemanticPill label={IPD_ISSUE_SEVERITY_LABELS[issue.severity]} tone={SEVERITY_TONE[issue.severity]} /> },
           { key: 'status', header: '状态', cell: issue =>
@@ -147,7 +150,7 @@ export function IpdIssuesTable({
           { key: 'linkedEcrNo', header: 'ECR 变更', cell: issue => issue.linkedEcrNo
             ? <SemanticPill label={issue.linkedEcrNo} tone="info" />
             : <span className="cs-muted">未转变更</span> },
-        ] satisfies WorkbenchColumn<IpdIssueRecord>[]).filter(c => (!readOnly || c.key !== 'select') && visible(c.key))}
+        ] satisfies WorkbenchColumn<IpdIssueRecord>[]).filter(c => (!readOnly || c.key !== 'select') && visible(c.key)))}
       />
     </div>
   );

@@ -42,7 +42,7 @@ export function normalizeProjectCategory(
   rawStatus?: unknown,
   rawFin?: unknown,
 ): RdProjectCategory {
-  if (typeof rawCategory === 'string' && VALID_PROJECT_CATEGORIES.has(rawCategory.trim())) {
+  if (typeof rawCategory === 'string' && (VALID_PROJECT_CATEGORIES.has(rawCategory.trim()) || /^[a-z][a-z0-9_]{0,31}$/.test(rawCategory))) {
     return rawCategory.trim() as RdProjectCategory;
   }
   if (
