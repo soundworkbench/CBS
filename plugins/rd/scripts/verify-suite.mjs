@@ -148,6 +148,8 @@ import sys, tarfile
 expected = {'LICENSE', 'README.md', 'package.json', 'client.js', 'server.js'}
 expected.update(str(path) for path in Path('dist').rglob('*') if path.is_file())
 with tarfile.open(sys.argv[1], 'r:gz') as archive:
+    if len(archive.getmembers()) > 161:
+        raise ValueError('RD archive exceeds 161 members')
     for member in archive:
         name = member.name.removeprefix('package/')
         if not member.name.startswith('package/') or not member.isreg() or name not in expected:

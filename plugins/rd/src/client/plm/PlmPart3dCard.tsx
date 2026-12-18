@@ -1,4 +1,9 @@
 import { errorText } from '../api/feedback';
+import { injectPlmUiStyles } from './plm-ui.theme';
+import { injectPlmPart3dStyles } from './plm-part3d.theme';
+
+injectPlmUiStyles();
+injectPlmPart3dStyles();
 import { formatFileSize } from '../ui/formatFileSize';
 import React, { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { Box, Upload } from 'lucide-react';

@@ -1,4 +1,9 @@
 import { errorText } from '../../api/feedback';
+import { injectPlmUiStyles } from '../plm-ui.theme';
+import { injectViewer3dStyles } from './viewer3d-panels.theme';
+
+injectPlmUiStyles();
+injectViewer3dStyles();
 import React, {
   useCallback,
   useEffect,

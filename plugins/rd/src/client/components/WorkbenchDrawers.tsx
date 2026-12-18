@@ -22,12 +22,12 @@ import {
   buildWaistSheetProps,
   type PlanningDrawerCallbacks,
 } from './PlanningDrawers';
+import { PlmCrossLinkCard } from '../plm/PlmCrossLinkCard';
+import { FlowNodeAiPrereviewBox } from './FlowNodeAiPrereviewBox';
 import { deferPanel } from '../deferPanel';
 
-const PlmCrossLinkCard = deferPanel(() => import('../plm/PlmCrossLinkCard').then(m => m.PlmCrossLinkCard));
 const PlmTrReadinessCard = deferPanel(() => import('../plm/PlmTrReadinessCard').then(m => m.PlmTrReadinessCard));
 const EntityCommentThread = deferPanel(() => import('../collab-ops/index').then(m => m.EntityCommentThread));
-const FlowNodeAiPrereviewBox = deferPanel(() => import('./FlowNodeAiPrereviewBox').then(m => m.FlowNodeAiPrereviewBox));
 
 export type SheetState =
   | { type: 'none' }

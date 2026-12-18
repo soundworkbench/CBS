@@ -1,6 +1,9 @@
 import React from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { Button, Input } from '@soundworkbench/workbench-kit/patterns';
+import { injectEbomTreeStyles } from '../styles/ebom-tree.theme';
+
+injectEbomTreeStyles();
 
 // Both sources supply rows in depth-first order. Search uses the current
 // ancestor path, never the material code (which can repeat across branches).

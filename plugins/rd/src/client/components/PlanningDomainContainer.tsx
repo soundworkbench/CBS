@@ -1,4 +1,7 @@
 import { TabList } from '../ui/TabList';
+import { injectPlmUiStyles } from '../plm/plm-ui.theme';
+
+injectPlmUiStyles();
 import React, { useState } from 'react';
 import type { APIClientLike } from '@nocobase/client';
 import type { PlanningBundleResponse } from '../../shared/types';

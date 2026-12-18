@@ -1,3 +1,7 @@
+import { injectPlmUiStyles } from './plm-ui.theme';
+
+injectPlmUiStyles();
+
 export {
   PlmApiError,
   fetchPlmOverview,

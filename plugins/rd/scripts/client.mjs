@@ -24,7 +24,7 @@ export async function splitClient() {
       setup(builder) {
         // These generated themes contain only static CSS literals. Preserve
         // selector order and values while removing comments and whitespace.
-        builder.onLoad({ filter: /styles\/(base|overrides)\.theme\.ts$/ }, ({path: file}) => {
+        builder.onLoad({ filter: /\.theme\.ts$/ }, ({path: file}) => {
           const text = readFileSync(file, 'utf8');
           const contents = text.replace(/(const \w+ = )("[^\n]*"|\x60[^\x60]*\x60);/g, (_, prefix, literal) => {
             const css = literal.startsWith('"') ? JSON.parse(literal) : literal.slice(1,-1);

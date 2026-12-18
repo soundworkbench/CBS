@@ -1,4 +1,7 @@
 import { errorText } from '../api/feedback';
+import { injectPlmUiStyles } from '../plm/plm-ui.theme';
+
+injectPlmUiStyles();
 import { Textarea } from '@soundworkbench/workbench-kit/patterns';
 import { RdSelect } from '../ui/RdSelect';
 import React, { useEffect, useState, type FormEvent } from 'react';

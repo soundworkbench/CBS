@@ -30,6 +30,7 @@ describe('@soundworkbench/plugin-rd Client UMD + Named AMD Bundle', () => {
     const meta = JSON.parse(readFileSync(path.join(PLUGIN_ROOT, '.client-meta.json'), 'utf8'));
     const entry = 'dist/client/index.js';
     const paths = [entry, ...chunkFiles.map(name => 'dist/client/chunks/' + name)];
+    expect(chunkFiles.length).toBeLessThanOrEqual(145);
     expect(Object.keys(meta.files).sort()).toEqual([...paths].sort());
     const seen = new Set<string>();
     function visit(file: string, lazy: boolean) {
@@ -47,7 +48,10 @@ describe('@soundworkbench/plugin-rd Client UMD + Named AMD Bundle', () => {
     visit('dist/client/chunks/application.js', false);
     visit('dist/client/chunks/product-cockpit-bundle.js', false);
     expect([...seen].sort()).toEqual([...meta.initial].sort());
-    expect([...seen].reduce((sum, k) => sum + meta.files[k].bytes, 0)).toBeLessThanOrEqual(384 * 1024);
+    const first = [...seen].reduce((sum, k) => sum + meta.files[k].bytes, 0);
+    expect(first).toBeLessThanOrEqual(384 * 1024);
+    expect(first).toBeLessThanOrEqual(360_000);
+    expect(meta.first).toBe(first);
     expect([...seen].flatMap(k => meta.files[k].external)).not.toContain('three');
     seen.clear();
     visit(entry, true);
