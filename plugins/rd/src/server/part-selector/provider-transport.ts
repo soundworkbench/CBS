@@ -5,9 +5,9 @@ import type { PartProvider } from '../../shared/part-selector';
 import { object } from './projection';
 
 const API_HOSTS: Record<PartProvider, readonly string[]> = {
-  digikey: ['catalog-a.example.org'],
-  mouser: ['catalog-b.example.org'],
-  lcsc: ['catalog-c.example.org', 'sandbox-catalog-c.example.org'],
+  digikey: ['api.digikey.com', 'sandbox-api.digikey.com'],
+  mouser: ['api.mouser.com'],
+  lcsc: ['api.lcsc.com'],
 };
 
 export const MAX_PROVIDER_BYTES = 1024 * 1024;
@@ -64,7 +64,7 @@ export type ProviderTransport = (url: URL, options: {
   headers: Record<string, string>;
   body?: string;
   signal: AbortSignal;
-}) => Promise<{ status: number; body: AsyncIterable<Uint8Array> }>;
+}) => Promise<{ status: number; headers?: Record<string, string | undefined>; body: AsyncIterable<Uint8Array> }>;
 
 const directTransport: ProviderTransport = (url, options) => new Promise((resolve, reject) => {
   const req = request(url, {
@@ -76,22 +76,30 @@ const directTransport: ProviderTransport = (url, options) => new Promise((resolv
     const status = res.statusCode ?? 0;
     if (status < 200 || status >= 300 || Number(res.headers['content-length']) > MAX_PROVIDER_BYTES) {
       res.destroy();
+      if (status === 429 || status === 430) {
+        resolve({ status, headers: { 'retry-after': res.headers['retry-after'] }, body: res });
+        return;
+      }
       reject(new Error('外部接口响应核验失败'));
       return;
     }
-    resolve({ status, body: res });
+    resolve({ status, body: res, headers: {
+      'retry-after': res.headers['retry-after'],
+      'x-ratelimit-remaining': res.headersDistinct['x-ratelimit-remaining']?.[0],
+      'x-ratelimit-reset': res.headersDistinct['x-ratelimit-reset']?.[0],
+    } });
   });
   req.on('error', reject);
   req.end(options.body);
 });
 
-export async function providerJson(
+export async function providerResponse(
   provider: PartProvider,
   rawUrl: string,
   options: Omit<Parameters<ProviderTransport>[1], 'signal'>,
   transport = directTransport,
   timeoutMs = PROVIDER_TIMEOUT_MS,
-): Promise<Record<string, unknown>> {
+) {
   const url = providerUrl(provider, rawUrl);
   const controller = new AbortController();
   const timeoutError = new Error('外部接口请求超时');
@@ -99,6 +107,9 @@ export async function providerJson(
   try {
     const response = async () => {
       const res = await transport(url, { ...options, signal: controller.signal });
+      if (res.status === 429 || res.status === 430) {
+        return { status: res.status, headers: res.headers ?? {}, bytes: Buffer.alloc(0) };
+      }
       if (res.status < 200 || res.status >= 300) throw new Error('外部接口响应核验失败');
       const chunks: Uint8Array[] = [];
       let total = 0;
@@ -110,7 +121,7 @@ export async function providerJson(
         }
         chunks.push(chunk);
       }
-      return object(JSON.parse(Buffer.concat(chunks, total).toString('utf8')));
+      return { status: res.status, headers: res.headers ?? {}, bytes: Buffer.concat(chunks, total) };
     };
     return await Promise.race([
       new Promise<never>((_, reject) => {
@@ -124,4 +135,10 @@ export async function providerJson(
   } finally {
     clearTimeout(timeout);
   }
+}
+
+export async function providerJson(...args: Parameters<typeof providerResponse>): Promise<Record<string, unknown>> {
+  const res = await providerResponse(...args);
+  if (res.status >= 300) throw new Error('外部接口响应核验失败');
+  return object(JSON.parse(res.bytes.toString('utf8')));
 }
