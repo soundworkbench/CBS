@@ -17,6 +17,8 @@ import type {
   WorkflowNode,
 } from '../shared/types';
 import { parseLocalEditedFields } from '../shared/local-edit-fields';
+import { PRODUCT_DEV_FLOW_TEMPLATE_KEY } from '../shared/ipd/productDevFlowTemplate';
+import { parseJsonObject } from './ipd/ipd-error';
 import { scanMeegleSyncPii, scanZeroPiiStrict } from './pii-guard';
 import { findProjectDownstreamReference } from './rd-project-archive-guard';
 import { buildFeishuProjectUrl } from './seed';
@@ -74,9 +76,26 @@ function observedWeekly(project: RdProject | null | undefined, existing: Record<
   return { ...weeklyObservation(project.weekly), weekly_synced_at: at };
 }
 
+// Rematch and rollback write both the dedicated column and a raw snapshot fallback.
+function hasLocalWorkflow(project: Row | null | undefined): boolean {
+  if (!project) return false;
+  return project.template_key === PRODUCT_DEV_FLOW_TEMPLATE_KEY ||
+    !!parseJsonObject(project.rematch_rollback_json)?.legacySnapshotId ||
+    !!parseJsonObject(parseJsonObject(project.raw_json)?.rematchRollback)?.legacySnapshotId;
+}
+
+function isArchivedNode(row: Row): boolean {
+  const raw = parseJsonObject(row.raw_json);
+  return row.archived === true || !!row.legacy_snapshot_id ||
+    String(row.node_key).startsWith('archived::') || !!raw?.archivedOriginalNodeKey ||
+    !!raw?.legacySnapshotId || !!raw?.rollbackSnapshotId;
+}
+
 // Only release local overrides when the upstream payload actually supplied the derived field.
 function mergeSyncedProject(existing: Record<string, any>, incoming: Record<string, any>,
   observed: Record<string, any>, writeback: boolean) {
+  const localWorkflow = hasLocalWorkflow(existing);
+  if (localWorkflow) delete observed.stage;
   const echo = consumeEcho(existing, observed);
   const edited = parseLocalEditedFields(echo.local_edited_fields ?? existing.local_edited_fields);
   const count = edited.size;
@@ -86,6 +105,27 @@ function mergeSyncedProject(existing: Record<string, any>, incoming: Record<stri
     }
   }
   const merged = applyProjectLocalEditMerge({ ...existing, local_edited_fields: edited }, incoming);
+  if (localWorkflow) {
+    // The upstream snapshot replaces raw_json as a whole. Keep the local flow and
+    // rollback metadata while still accepting new members, owners and weekly data.
+    const local = parseJsonObject<Row>(existing.raw_json) ?? {};
+    const raw = merged.raw_json;
+    delete merged.stage;
+    delete merged.template_name;
+    delete merged.missing_deliverables_count;
+    merged.raw_json = {
+      ...local,
+      snapshotToday: raw.snapshotToday,
+      project: raw.project && {
+        ...raw.project, st: existing.stage, tpl: existing.template_name,
+        hasWf: 1, ws: local.project?.ws ?? null, rt: local.project?.rt,
+      },
+      roadmap: raw.roadmap && {
+        ...raw.roadmap, st: existing.stage, hasWf: 1,
+        doing: local.roadmap?.doing ?? [], rt: local.roadmap?.rt ?? 0,
+      },
+    };
+  }
   if (weeklyColumns.some(k => Object.hasOwn(merged, k) && merged[k] !== (existing[k] ?? null))) {
     merged.lock_version = Number(existing.lock_version ?? 1) + 1;
   }
@@ -171,12 +211,15 @@ async function mergeWorkflow(
   const where = { project_work_item_id: projectId };
   const current = await model.findAll({ where, transaction, lock: true });
   const remaining = new Map<string, Row>();
+  const archivedKeys = new Set<string>();
   for (const record of current) {
     const row = toPlain(record);
-    remaining.set(row.node_key, row);
+    if (isArchivedNode(row)) archivedKeys.add(row.node_key);
+    else remaining.set(row.node_key, row);
   }
   const additions: Row[] = [];
   for (const [index, node] of nodes.entries()) {
+    if (archivedKeys.has(node.k) || node.k.startsWith('archived::')) continue;
     const old = remaining.get(node.k);
     remaining.delete(node.k);
     if (old?.source === 'native') continue;
@@ -255,6 +298,7 @@ export async function syncMeegleToDb(
   const nodeModel = db.getCollection('rd_workflow_nodes')!.model;
 
   if (payload.mode === 'workflow_patch') {
+    let workflowNodesCount = 0;
     const syncedAt = new Date(payload.fetchedAt || nowMs);
     const summary = computeWorkflowSummary(payload.workflow);
     const missingDeliverables = Math.max(0, (summary?.req_t ?? 0) - (summary?.req_f ?? 0));
@@ -354,8 +398,11 @@ export async function syncMeegleToDb(
 
       if (weekly.weekly_synced_at) await captureWeekly(db, transaction, payload.workItemId, syncedAt);
 
-      await mergeWorkflow(db, transaction, payload.workItemId, payload.workflow.nodes,
-        !!route && isNodeSpace(route.space));
+      if (!hasLocalWorkflow(existing)) {
+        await mergeWorkflow(db, transaction, payload.workItemId, payload.workflow.nodes,
+          !!route && isNodeSpace(route.space));
+        workflowNodesCount = payload.workflow.nodes.length;
+      }
     });
 
     return {
@@ -363,7 +410,7 @@ export async function syncMeegleToDb(
       mode: 'workflow_patch',
       fetchedAt: payload.fetchedAt,
       projectsCount: 1,
-      workflowNodesCount: payload.workflow.nodes.length,
+      workflowNodesCount,
     };
   }
 
@@ -404,16 +451,16 @@ export async function syncMeegleToDb(
     // Remove stale seed/Meegle records not in full snapshot (NEVER delete native IPD projects
     // or projects referenced by frozen baselines / business cases / PLR / roadmap deps / AI runs / pilot / DFMEA!)
     for (const [oldId, oldRow] of existingById.entries()) {
-      if (oldRow?.source === 'native' || oldRow?.data_source === 'native') continue;
+      if (oldRow?.source === 'native' || oldRow?.data_source === 'native' || hasLocalWorkflow(oldRow)) continue;
       if (!incomingIds.has(oldId)) {
-        const hasLocalEdits = parseLocalEditedFields(oldRow?.local_edited_fields).size > 0 || !!oldRow.weekly_synced_at
+        const keepHistory = parseLocalEditedFields(oldRow?.local_edited_fields).size > 0 || !!oldRow.weekly_synced_at
           || weeklyColumns.some(column => oldRow[column] != null) ||
           (await nodeModel.findAll({ where: { project_work_item_id: oldId }, ...txOpts, lock: true }))
-            .some(row => parseLocalEditedFields(toPlain(row).local_edited_fields).size > 0);
-        const refCheck = hasLocalEdits
-          ? { referenced: true, table: 'local_edited_fields' }
-          : await findProjectDownstreamReference(db, oldId, oldRow, txOpts);
-        if (refCheck.referenced) {
+            .some(record => {
+              const row = toPlain(record);
+              return isArchivedNode(row) || parseLocalEditedFields(row.local_edited_fields).size > 0;
+            });
+        if (keepHistory || (await findProjectDownstreamReference(db, oldId, oldRow, txOpts)).referenced) {
           await projModel.update(
             { status: 'archived', synced_at: syncedAt },
             { where: { work_item_id: oldId }, ...txOpts },
@@ -480,7 +527,7 @@ export async function syncMeegleToDb(
 
     for (const [projId, wf] of Object.entries(payload.workflows)) {
       const existingRow = existingById.get(projId);
-      if (existingRow?.source === 'native' || existingRow?.data_source === 'native') continue;
+      if (existingRow?.source === 'native' || existingRow?.data_source === 'native' || hasLocalWorkflow(existingRow)) continue;
       await mergeWorkflow(db, transaction, projId, wf.nodes, !!route && isNodeSpace(route.space));
       totalNodes += wf.nodes.length;
     }
