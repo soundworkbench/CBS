@@ -174,6 +174,16 @@ export default defineConfig({
         entryFileNames: 'wb-assets/[name]-[hash].js',
         chunkFileNames: 'wb-assets/[name]-[hash].js',
         assetFileNames: 'wb-assets/[name]-[hash][extname]',
+        manualChunks(id) {
+          const normalized = id.replace(/\\/g, '/');
+          if (
+            normalized.includes('/node_modules/lucide-react/') ||
+            normalized.includes('/node_modules/.pnpm/lucide-react@')
+          ) {
+            return 'vendor-lucide';
+          }
+          return undefined;
+        },
       },
     },
   },

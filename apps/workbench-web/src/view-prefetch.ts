@@ -3,11 +3,16 @@ import { isBusinessDomain } from '../../../plugins/workbench-shell/src/shared/ca
 import { invokePrefetch, menuLinks, pathWithin, type WorkbenchDomain } from '../../../plugins/workbench-shell/src/shared/registration';
 import { preloadView } from './view-loaders';
 
+const HOVER_DEDUP_MS = 800;
+const IDLE_COOLDOWN_MS = 30_000;
+
 // A route may leave while its reads are still serving the viewer's SWR cache.
-// Keep their slots and the shell's 800 ms deduplication window across routes.
+// Keep their slots, the shell's 800 ms hover deduplication window, and the 30 s
+// idle warmup cooldown across same-viewer route transitions.
 interface ViewerWork {
   background: Set<Promise<void>>;
   recent: Map<string, number>;
+  idleRecent: Map<string, number>;
   chunks: Set<string>;
 }
 const viewers = new WeakMap<WorkbenchViewer, ViewerWork>();
@@ -29,7 +34,12 @@ export function createViewPrefetch(viewer: WorkbenchViewer, domains: WorkbenchDo
   const current = allowed.find(domain => pathWithin(location, domain.basePath));
   if (!valid || !current || viewer.signal.aborted) return;
 
-  const work: ViewerWork = viewers.get(viewer) ?? { background: new Set(), recent: new Map(), chunks: new Set() };
+  const work: ViewerWork = viewers.get(viewer) ?? {
+    background: new Set(),
+    recent: new Map(),
+    idleRecent: new Map(),
+    chunks: new Set(),
+  };
   viewers.set(viewer, work);
   let stopped = false;
   let hoverTimer: number | undefined;
@@ -48,6 +58,7 @@ export function createViewPrefetch(viewer: WorkbenchViewer, domains: WorkbenchDo
 
   const live = () => !stopped && valid() && workbenchRegistry.viewerV1?.getSnapshot() === viewer;
   const recent = (path: string) => (work.recent.get(path) ?? 0) > Date.now();
+  const idleRecent = (path: string) => (work.idleRecent.get(path) ?? 0) > Date.now();
 
   async function chunk(id: string) {
     if (!live() || work.chunks.has(id)) return;
@@ -59,16 +70,28 @@ export function createViewPrefetch(viewer: WorkbenchViewer, domains: WorkbenchDo
     }
   }
 
-  async function read(domain: WorkbenchDomain, path: string) {
-    if (!live() || recent(path) || !viewer.permissions.includes(path) || !pathWithin(path, domain.basePath)) return;
+  async function read(domain: WorkbenchDomain, path: string, mode: 'hover' | 'idle' = 'hover') {
+    if (
+      !live() ||
+      recent(path) ||
+      (mode === 'idle' && idleRecent(path)) ||
+      !viewer.permissions.includes(path) ||
+      !pathWithin(path, domain.basePath)
+    ) {
+      return;
+    }
     const entry = workbenchRegistry.getSnapshot().find(item => item.id === domain.id && item.basePath === domain.basePath);
     if (!entry?.prefetch) return;
     work.recent.set(path, Infinity);
+    if (mode === 'idle') work.idleRecent.set(path, Infinity);
     try {
       await invokePrefetch(entry, entry.prefetch, () => live() && workbenchRegistry.getSnapshot().includes(entry), path);
-      work.recent.set(path, Date.now() + 800);
+      const now = Date.now();
+      work.recent.set(path, now + HOVER_DEDUP_MS);
+      work.idleRecent.set(path, now + IDLE_COOLDOWN_MS);
     } catch {
       work.recent.delete(path);
+      if (mode === 'idle') work.idleRecent.delete(path);
     }
   }
 
@@ -84,7 +107,7 @@ export function createViewPrefetch(viewer: WorkbenchViewer, domains: WorkbenchDo
       pendingPath = undefined;
       if (!live()) return;
       void chunk(domain.id);
-      void read(domain, path);
+      void read(domain, path, 'hover');
     }, 60);
   }
 
@@ -97,8 +120,14 @@ export function createViewPrefetch(viewer: WorkbenchViewer, domains: WorkbenchDo
   const afterRender = () => {
     if (!live() || delay !== undefined) return;
     const active = activeMenu(current, location);
-    const paths = menuLinks(current.menus).map(link => link.path).filter(path => path !== active);
-    const others = allowed.filter(domain => domain !== current);
+    if (active && viewer.permissions.includes(active)) {
+      work.idleRecent.set(active, Date.now() + IDLE_COOLDOWN_MS);
+    }
+    const paths = menuLinks(current.menus)
+      .map(link => link.path)
+      .filter(path => path !== active && !idleRecent(path));
+    const others = allowed.filter(domain => domain !== current && !work.chunks.has(domain.id));
+    if (!paths.length && !others.length) return;
 
     const batch = () => {
       if (!live()) return;
@@ -106,12 +135,16 @@ export function createViewPrefetch(viewer: WorkbenchViewer, domains: WorkbenchDo
         void chunk(domain.id);
       }
       while (paths.length && work.background.size < 2 && live()) {
-        const task = read(current, paths.shift()!);
+        const nextPath = paths.shift()!;
+        if (recent(nextPath) || idleRecent(nextPath)) continue;
+        const task = read(current, nextPath, 'idle');
         work.background.add(task);
         void task.finally(() => work.background.delete(task));
       }
       if (others.length) scheduleIdle(batch);
-      else if (paths.length) void Promise.race(work.background).then(() => scheduleIdle(batch));
+      else if (live() && paths.length && work.background.size > 0) {
+        void Promise.race(work.background).then(() => scheduleIdle(batch));
+      }
     };
 
     delay = window.setTimeout(() => scheduleIdle(batch), 300);

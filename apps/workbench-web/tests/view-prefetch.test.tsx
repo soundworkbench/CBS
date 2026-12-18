@@ -262,3 +262,41 @@ it('treats /rd/biz/overview as active RD root when present and falls back to /rd
   expect(legacyOnly).not.toContain('/rd/ipd/projects');
   expect(legacyOnly).toContain('/rd/ipd/tasks');
 });
+
+it('suppresses repeated idle warmup during the 30 s cooldown on in-domain navigation while preserving 60 ms hover prefetch', async () => {
+  const { prefetch } = await mount();
+  // Initial idle warmup after 300 ms warms all sibling routes in /hub.
+  await advance(350);
+  expect(prefetch.mock.calls).toEqual([
+    ['/hub/one'],
+    ['/hub/two'],
+    ['/hub/three'],
+    ['/hub/three/child'],
+  ]);
+  prefetch.mockClear();
+
+  // Navigate to a sibling route within the same domain inside the 30 s cooldown.
+  fireEvent.click(link('one'));
+  await advance(1_500);
+  expect(prefetch).not.toHaveBeenCalled();
+
+  // Explicit hover (60 ms debounce) still works after the 800 ms hover dedup window.
+  fireEvent.mouseEnter(link('two'));
+  await advance(59);
+  expect(prefetch).not.toHaveBeenCalled();
+  await advance(1);
+  expect(prefetch).toHaveBeenCalledExactlyOnceWith('/hub/two');
+  prefetch.mockClear();
+
+  // Another in-domain switch still inside the 30 s cooldown does not re-trigger idle warmup.
+  fireEvent.click(link('two'));
+  await advance(1_000);
+  expect(prefetch).not.toHaveBeenCalled();
+
+  // After the 30 s cooldown expires, navigating triggers idle warmup again.
+  await advance(30_000);
+  fireEvent.click(link('one'));
+  await advance(350);
+  expect(prefetch.mock.calls.map(([path]) => path)).toContain('/hub/two');
+  expect(prefetch.mock.calls.map(([path]) => path)).toContain('/hub/three');
+});
