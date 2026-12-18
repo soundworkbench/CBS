@@ -111,7 +111,7 @@ export function CertResources({ cert, compact }: { cert: PlmComplianceCert; comp
   const hasLink = safeReportLink(cert.externalUrl);
   if (!hasLink && !files.length) return <>—</>;
   if (compact) {
-    const primary = files[0];
+    const primary = hasLink ? files.find(file => file.url === cert.externalUrl) : files[0];
     const href = hasLink ? cert.externalUrl : primary?.url;
     const title = primary?.name || cert.reportName || '查看原报告';
     const sizeText = primary?.size != null ? formatFileSize(primary.size) : '';

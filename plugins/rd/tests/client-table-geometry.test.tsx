@@ -125,7 +125,10 @@ describe('table geometry, alignment and row-density guardrails', () => {
 
     const { container } = render(
       <CertsAvlTab
-        filteredCerts={[cert]}
+        filteredCerts={[
+          cert,
+          { ...cert, id: 2, certNo: 'CERT-2026-002', externalUrl: 'https://example.com/reports/original.pdf' },
+        ]}
         filteredAvl={[]}
         certStatusFilter="ALL"
         certStats={{ expiringSoonCount: 1, expiredCount: 0 }}
@@ -162,6 +165,12 @@ describe('table geometry, alignment and row-density guardrails', () => {
     expect(resourceTd.textContent).not.toContain('9435751 B');
     expect(resourceTd.textContent).not.toContain(longFileName);
     expect(resourceTd.querySelector('[title]')?.getAttribute('title')).toBe(longFileName);
+
+    const externalCell = certsTable.querySelector('tbody tr:nth-child(2) td:last-child')!;
+    const externalLink = externalCell.querySelector('a')!;
+    expect(externalLink.href).toBe('https://example.com/reports/original.pdf');
+    expect(externalLink.title).toBe(cert.reportName);
+    expect(externalCell.textContent).not.toContain('9.0 MB');
   });
 
   it('prevents right-edge clipping on InsightsView refresh/action buttons and panel shell', () => {

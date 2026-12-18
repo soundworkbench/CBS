@@ -62,7 +62,7 @@ export function ResourceBalance({ api }: ApiProps) {
         <thead><tr><th>专业组</th>{quarters.map(q => <th key={q}>Q{q}</th>)}</tr></thead>
         <tbody>{CAPACITY_DEPT_CODES.map(code => {
           const row = data.departments?.find(d => d.deptCode === code);
-          return <tr key={code}><td className="rd-col-nowrap" style={{ fontWeight: 500 }}>{row?.deptName || CAPACITY_DEPT_META[code].name}</td>
+          return <tr key={code}><td role="rowheader" className="rd-col-nowrap" style={{ fontWeight: 500 }}>{row?.deptName || CAPACITY_DEPT_META[code].name}</td>
             {quarters.map(q => {
               const { demand, capacity, pct, peaks } = quarterlyLoad(row?.cells ?? [], year, q);
               const overloaded = peaks.length > 0 || (pct != null && pct > 105);
@@ -90,7 +90,7 @@ function BaselineDrift({ api, baseline }: ApiProps & { baseline: ProjectSchedule
     <Table aria-label="冻结基线与实时排期偏差">
       <thead><tr><th>里程碑</th><th>冻结日期</th><th>当前计划</th><th>实际完成</th><th>偏差</th></tr></thead>
       <tbody>{data.nodes.map(node => <tr key={node.nodeKey}>
-        <td className="rd-col-nowrap" style={{ fontWeight: 500 }}>{node.nodeName}</td><td className="rd-col-nowrap">{node.baselinePlannedEnd ?? '未排期'}</td>
+        <td role="rowheader" className="rd-col-nowrap" style={{ fontWeight: 500 }}>{node.nodeName}</td><td className="rd-col-nowrap">{node.baselinePlannedEnd ?? '未排期'}</td>
         <td className="rd-col-nowrap">{node.currentPlannedEnd ?? '未排期'}</td><td className="rd-col-nowrap">{node.actualEnd ?? '未完成'}</td>
         <td><StatusPill tone={node.slipDays == null ? 'neutral' : node.slipDays > 0 ? 'danger' : 'ok'}>
           {node.slipDays == null ? '不可比' : node.slipDays > 0 ? '延期 ' + node.slipDays + ' 天' :
@@ -135,7 +135,7 @@ export function TechnologyRoadmap({ api }: ApiProps) {
       const target = row && Math.max(row.effectiveNpiMinTrl ?? 0, row.targetTrlForNpi);
       const gap = row && target != null ? target - row.currentTrl : null;
       return <tr key={key}>
-        <td className="rd-col-nowrap">{domain}</td><td className="rd-col-nowrap" style={{ fontWeight: 500 }}>{name}</td><td>{history.join(' → ') || '暂无历史'}</td>
+        <td className="rd-col-nowrap">{domain}</td><td role="rowheader" className="rd-col-nowrap" style={{ fontWeight: 500 }}>{name}</td><td>{history.join(' → ') || '暂无历史'}</td>
         <td>{row ? 'TRL ' + row.currentTrl + ' → ' + target : '待评估'}</td>
         <td>{gap == null ? '—' : gap > 0 ? <StatusPill tone="danger">缺口 {gap} 级</StatusPill> :
           row?.npiBlocked ? <StatusPill tone="warn">待补证据</StatusPill> : '已达标'}</td>
@@ -195,7 +195,7 @@ export function GenerationTimeline({ products, versions, selected }: {
     <Table aria-label="五条产品线季度路标">
       <thead><tr><th>产品线</th>{columns.map(c => <th key={c}>{c}</th>)}</tr></thead>
       <tbody>{plans.map(({ line, entries }) => <tr key={line.code}>
-        <td className="rd-col-nowrap" style={{ fontWeight: 500 }}>{line.label}<div className="rd-ph-card-sub">Gen1 / Gen2 / NextGen</div></td>
+        <td role="rowheader" className="rd-col-nowrap" style={{ fontWeight: 500 }}>{line.label}<div className="rd-ph-card-sub">Gen1 / Gen2 / NextGen</div></td>
         {columns.map(c => <td key={c}>{entries.filter(e => e.quarter === c).map(({ product, version: v }) => {
           const major = /^(?:v|gen)?(\d+)(?:\D|$)/i.exec(v.version_code)?.[1];
           const gen = major === '1' ? 'Gen1' : major === '2' ? 'Gen2' :

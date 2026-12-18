@@ -64,7 +64,7 @@ function Forecast({ api, item, reload }: { api: ProductHubApiClient; item: Busin
       <thead><tr><th>年度</th>{inputs.map(([key, label]) => <th key={key}>{label}</th>)}
         <th>核心收入</th><th>毛利</th><th>净现金流</th></tr></thead>
       <tbody>{plan.map((row, i) => <tr key={row.year}>
-        <td className="rd-col-nowrap" style={{ fontWeight: 500 }}>Y{row.year}</td>
+        <td role="rowheader" className="rd-col-nowrap" style={{ fontWeight: 500 }}>Y{row.year}</td>
         {inputs.map(([key, label]) => <td key={key}>
           <Input aria-label={'Y' + row.year + label} type="number" min={0} step="any" style={{ minWidth: 80 }}
             value={Number.isNaN(row[key]) ? '' : row[key]} disabled={busy}
@@ -130,7 +130,7 @@ export function CaseReview({ api, items, apiClient, onOpenProjectReview }: Panel
           const gate = projectFlows.find(flow => isConceptGate(flow.nodeKey, flow.nodeCode, flow.nodeName));
           const linked = gate?.projectId ?? projectFlows[0]?.projectId ?? item.project_work_item_id;
           return <tr key={item.id}>
-            <td style={{ fontWeight: 500 }}><div className="rd-cell-clamp-2" title={`${item.project_code} · ${item.title}`}>{item.project_code} · {item.title}</div></td>
+            <td role="rowheader" style={{ fontWeight: 500 }}><div className="rd-cell-clamp-2" title={`${item.project_code} · ${item.title}`}>{item.project_code} · {item.title}</div></td>
             <td>{BIZ_STATUS_LABELS[item.status]?.label}</td>
             <td><StatusPill tone={gate?.status === 'blocked' ? 'danger' : 'neutral'}>{gate ? gateLabels[gate.status] : '未关联评审节点'}</StatusPill></td>
             <td>{linked ? <Button variant="outline" disabled={!onOpenProjectReview}
