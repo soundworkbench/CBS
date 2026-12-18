@@ -1,4 +1,5 @@
 import { errorText } from '../api/feedback';
+import { formatFileSize } from '../ui/formatFileSize';
 import React, { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { Box, Upload } from 'lucide-react';
 import type { PlmPart, PlmVaultFile } from '../../shared/plm/index.js';
@@ -33,9 +34,7 @@ function readBlobAsBase64(blob: Blob): Promise<string> {
 
 function formatCompactBytes(bytes?: number): string {
   if (!bytes || bytes <= 0) return '';
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  return formatFileSize(bytes);
 }
 
 export function extract3dFormatTag(fileName: string): string {

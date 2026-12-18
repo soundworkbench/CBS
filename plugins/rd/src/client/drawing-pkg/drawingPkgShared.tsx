@@ -1,4 +1,6 @@
 import React from 'react';
+import { formatFileSize } from '../ui/formatFileSize';
+export { formatFileSize };
 import type {
   DrawingPackageStatus,
   SignoffDecision,
@@ -19,13 +21,6 @@ export const SIGNOFF_DOT_COLOR: Record<SignoffDecision, string> = {
   approved: 'var(--cs-success-fg)',
   rejected: 'var(--cs-danger-fg)',
 };
-
-export function formatFileSize(bytes: number): string {
-  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
-}
 
 export function StatusDot({ color }: { color: string }) {
   return (

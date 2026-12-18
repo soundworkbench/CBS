@@ -271,27 +271,28 @@ export function ProductReconciliation({
           empty={data?.items.length ? '当前筛选条件下暂无匹配问题' : '暂无登记的洞察问题'}
           columns={[
             { key: 'issueCode', header: '编号', cell: issue => (
-              <button type="button" className="rd-row-link plm-code" ref={button => {
+              <button type="button" className="rd-row-link plm-code rd-col-nowrap" ref={button => {
                 // Keep row activation and drawer outside-click detection on the same element.
                 const row = button?.closest('tr');
                 if (row) row.dataset.insightRow = issue.issueCode;
               }}>{issue.issueCode}</button>
             ) },
             { key: 'severity', header: '严重度', cell: issue =>
-              <Badge variant={issue.severity === 'P0' ? 'destructive' : 'secondary'}>{issue.severity}</Badge> },
-            { key: 'category', header: '来源分类', cell: issue => <>
+              <span className="rd-col-nowrap"><Badge variant={issue.severity === 'P0' ? 'destructive' : 'secondary'}>{issue.severity}</Badge></span> },
+            { key: 'category', header: '来源分类', cell: issue => <div className="rd-col-nowrap">
               {INSIGHT_CATEGORY_LABELS[issue.category] ?? issue.category}<small>{issue.sourceSystem}</small>
-            </> },
-            { key: 'modelCode', header: '产线 / 型号', cell: issue => <>
+            </div> },
+            { key: 'modelCode', header: '产线 / 型号', cell: issue => <div className="rd-col-nowrap">
               <strong>{issue.modelCode || '—'}</strong><small>{issue.productLine}</small>
-            </> },
+            </div> },
             { key: 'title', header: '问题描述', cell: issue => <>
-              {issue.title}{issue.resolutionNote && <small>进展：{issue.resolutionNote}</small>}
+              <div className="rd-cell-clamp-2" title={issue.title}>{issue.title}</div>
+              {issue.resolutionNote && <small className="rd-cell-clamp-2" title={issue.resolutionNote}>进展：{issue.resolutionNote}</small>}
             </> },
-            { key: 'assigneeName', header: '整改责任人', cell: issue => <>
+            { key: 'assigneeName', header: '整改责任人', cell: issue => <div className="rd-col-nowrap">
               {issue.assigneeName || '待分派'}<small>{issue.dueDate}</small>
-            </> },
-            { key: 'status', header: '状态', cell: issue => <Badge>{INSIGHT_STATUS_LABELS[issue.status]}</Badge> },
+            </div> },
+            { key: 'status', header: '状态', cell: issue => <span className="rd-col-nowrap"><Badge>{INSIGHT_STATUS_LABELS[issue.status]}</Badge></span> },
           ]}
         />
       </section>
