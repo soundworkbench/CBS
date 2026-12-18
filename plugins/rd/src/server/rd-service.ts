@@ -17,13 +17,12 @@ import type {
   WorkflowNode,
 } from '../shared/types';
 import { parseLocalEditedFields } from '../shared/local-edit-fields';
-import { PRODUCT_DEV_FLOW_TEMPLATE_KEY } from '../shared/ipd/productDevFlowTemplate';
 import { parseJsonObject } from './ipd/ipd-error';
 import { scanMeegleSyncPii, scanZeroPiiStrict } from './pii-guard';
 import { findProjectDownstreamReference } from './rd-project-archive-guard';
 import { buildFeishuProjectUrl } from './seed';
 
-import { PROJECT_STAGES, normalizeProjectStage } from '../shared/projectStages';
+import { PROJECT_STAGES, normalizeProjectStage, isLocalFlowTemplate } from '../shared/projectStages';
 import { MeegleSyncBodySchema, RefreshCompleteBodySchema } from './snapshot-schemas';
 import { computeWorkflowSummary, deriveTodayIso, toIso, toPlain } from './project-snapshot';
 
@@ -79,7 +78,7 @@ function observedWeekly(project: RdProject | null | undefined, existing: Record<
 // Rematch and rollback write both the dedicated column and a raw snapshot fallback.
 function hasLocalWorkflow(project: Row | null | undefined): boolean {
   if (!project) return false;
-  return project.template_key === PRODUCT_DEV_FLOW_TEMPLATE_KEY ||
+  return isLocalFlowTemplate(project.template_key) ||
     !!parseJsonObject(project.rematch_rollback_json)?.legacySnapshotId ||
     !!parseJsonObject(parseJsonObject(project.raw_json)?.rematchRollback)?.legacySnapshotId;
 }
@@ -214,13 +213,16 @@ async function mergeWorkflow(
   const archivedKeys = new Set<string>();
   for (const record of current) {
     const row = toPlain(record);
-    if (isArchivedNode(row)) archivedKeys.add(row.node_key);
-    else remaining.set(row.node_key, row);
+    if (isArchivedNode(row)) {
+      archivedKeys.add(row.node_key);
+      const original = parseJsonObject(row.raw_json)?.archivedOriginalNodeKey;
+      if (typeof original === 'string') archivedKeys.add(original);
+    } else remaining.set(row.node_key, row);
   }
   const additions: Row[] = [];
   for (const [index, node] of nodes.entries()) {
-    if (archivedKeys.has(node.k) || node.k.startsWith('archived::')) continue;
     const old = remaining.get(node.k);
+    if ((!old && archivedKeys.has(node.k)) || node.k.startsWith('archived::')) continue;
     remaining.delete(node.k);
     if (old?.source === 'native') continue;
     const observed: Row = {

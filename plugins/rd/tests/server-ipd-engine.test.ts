@@ -152,13 +152,13 @@ describe('IPD Native Engine — Core Schema, Seeding, Project Lifecycle & Artifa
 
     it('seeds Example review template idempotently', async () => {
       const first = await seedIpdTemplatesAndPreReview(db);
-      expect(first.insertedTemplates).toBe(2);
+      expect(first.insertedTemplates).toBe(3);
       expect(first.skippedTemplates).toBe(0);
 
       const second = await seedIpdTemplatesAndPreReview(db);
       expect(second.insertedTemplates).toBe(0);
-      expect(second.skippedTemplates).toBe(2);
-      expect(await db.getCollection('rd_ipd_templates')!.model.count()).toBe(2);
+      expect(second.skippedTemplates).toBe(3);
+      expect(await db.getCollection('rd_ipd_templates')!.model.count()).toBe(3);
     });
   });
 

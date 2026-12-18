@@ -125,8 +125,8 @@ describe('ProjectDetailPage standalone route, review checklist, readonly guard, 
     const { api, click, switchTo } = renderProject();
     click('[data-task-node="n_dev_doing"]');
     expect(await screen.findByText('联调验证文档')).toBeTruthy();
-    expect(screen.getByText('DOC-1 · 已通过')).toBeTruthy();
-    expect(screen.getByText('DOC-2 · 存在阻断')).toBeTruthy();
+    expect(await screen.findByText('DOC-1 · 已通过')).toBeTruthy();
+    expect(await screen.findByText('DOC-2 · 存在阻断')).toBeTruthy();
     await screen.findByTestId('comment-empty');
     fireEvent.change(screen.getByTestId('comment-input'), { target: { value: '@' } });
     fireEvent.click(await screen.findByTestId('mention-option-202'));
@@ -452,8 +452,8 @@ describe('ProjectDetailPage standalone route, review checklist, readonly guard, 
 
     // Check bom tab (ProjectBomWorkspace read-only)
     click('[data-project-tab="bom"]');
-    expect(await screen.findByText('未显式关联产品与目标版本')).toBeTruthy();
-    expect(container.querySelector('[data-bom-meegle-readonly="true"]')).toBeTruthy();
+    expect(await screen.findByText('未显式关联产品与目标版本', {}, { timeout: 5000 })).toBeTruthy();
+    await waitFor(() => expect(container.querySelector('[data-bom-meegle-readonly="true"]')).toBeTruthy());
 
     // Check timesheet tab
     click('[data-project-tab="timesheet"]');
