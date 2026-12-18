@@ -182,3 +182,62 @@
 }
 .sw-rd-root [data-product-reconciliation] [data-slot="alert"] button { white-space: normal; height: auto; }
 .sw-rd-root [data-gtm-panel="gtm-launch"] .sw-table-toolbar { margin-top: .75rem; }
+
+/* Global table geometry, alignment and row-density guardrails */
+.sw-rd-root table th { white-space: nowrap; }
+.sw-rd-root table.ipd-matrix th { white-space: normal; }
+.sw-rd-root td span.sw-status-pill[data-tone="quiet"]:not(.rd-review) {
+  padding-inline: 0;
+  justify-content: flex-start;
+}
+.sw-rd-root td [data-slot="button"][data-variant="link"] {
+  justify-content: flex-start;
+  text-align: start;
+  padding-inline: 0;
+  height: auto;
+}
+.sw-rd-root td:not([data-align="center"]):not([data-align="right"]):not(.rd-align-center):not(.rd-align-right) > [data-slot="button"][data-variant="ghost"]:first-child {
+  margin-inline-start: -.75rem;
+}
+.sw-rd-root th > [data-slot="button"][data-variant="ghost"] { padding-inline: 0; }
+.sw-rd-root th:has([data-align="center"]),
+.sw-rd-root th:has(> .rd-align-center),
+.sw-rd-root td:has(> .rd-align-center),
+.sw-rd-root td:has(> .rd-review),
+.sw-rd-root td:has(> .rd-review-empty) { text-align: center; }
+.sw-rd-root th:has([data-align="right"]),
+.sw-rd-root th:has(> .rd-align-right),
+.sw-rd-root td:has(> .rd-align-right) {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.sw-rd-root th:has([data-align="center"]) > [data-slot="button"][data-variant="ghost"] { margin-inline: auto; }
+.sw-rd-root th:has([data-align="right"]) > [data-slot="button"][data-variant="ghost"] { margin-inline-start: auto; }
+.sw-rd-root .rd-col-nowrap { white-space: nowrap; }
+.sw-rd-root .rd-cell-clamp-2 {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.sw-rd-root .rd-cell-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: .375rem;
+  flex-wrap: wrap;
+}
+.sw-rd-root .rd-align-center {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
+.sw-rd-root .rd-align-right {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}

@@ -17,6 +17,7 @@ export const PANEL_SHELL_STYLE: React.CSSProperties = {
   display: 'flex',
   flexDirection: 'column',
   gap: 14,
+  minWidth: 0,
 };
 
 export const BTN_PRIMARY_PURPLE_STYLE: React.CSSProperties = {
@@ -31,6 +32,8 @@ export const BTN_PRIMARY_PURPLE_STYLE: React.CSSProperties = {
   color: 'var(--primary-foreground)',
   fontSize: 12.5,
   fontWeight: 500,
+  whiteSpace: 'nowrap',
+  flexShrink: 0,
   cursor: 'pointer',
 };
 
@@ -46,6 +49,8 @@ export const BTN_SECONDARY_STYLE: React.CSSProperties = {
   color: TEXT_PRIMARY,
   fontSize: 12,
   fontWeight: 500,
+  whiteSpace: 'nowrap',
+  flexShrink: 0,
   cursor: 'pointer',
 };
 
@@ -61,6 +66,8 @@ export const BTN_GHOST_STYLE: React.CSSProperties = {
   color: TEXT_SECONDARY,
   fontSize: 12,
   fontWeight: 500,
+  whiteSpace: 'nowrap',
+  flexShrink: 0,
   cursor: 'pointer',
 };
 

@@ -216,8 +216,8 @@ export function VaultFilesTable({
               </span>
               {f.note && (
                 <small
-                  className="plm-muted"
-                  style={{ display: 'block', marginTop: 2, fontSize: 11.5 }}
+                  className="plm-muted rd-cell-clamp-2"
+                  style={{ marginTop: 2, fontSize: 11.5 }}
                   title={f.note}
                 >
                   {f.note}
@@ -226,10 +226,10 @@ export function VaultFilesTable({
             </div>
           ) },
           { key: 'sapCode', header: '归属 SAP 料号', cell: f => (
-            <span className="plm-code">{f.sapCode}</span>
+            <span className="plm-code rd-col-nowrap">{f.sapCode}</span>
           ) },
-          { key: 'version', header: '版本 / 大小', cell: f => <>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+          { key: 'version', header: '版本 / 大小', cell: f => <div className="rd-col-nowrap">
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'nowrap' }}>
               <span className="plm-rev">{f.version}</span>
               <button
                 type="button"
@@ -246,13 +246,13 @@ export function VaultFilesTable({
               {!f.isLatest && f.supersededByFileId ? ' · 已替代' : ''}
               {f.ecnNo ? ` · ${f.ecnNo}` : ''}
             </small>
-          </> },
+          </div> },
           { key: 'sha256', header: 'SHA-256 摘要', cell: f => (
-            <span className="plm-code" style={{ fontSize: 11 }} title={f.sha256}>
+            <span className="plm-code rd-col-nowrap" style={{ fontSize: 11 }} title={f.sha256}>
               {f.sha256 ? `${f.sha256.slice(0, 12)}…` : '—'}
             </span>
           ) },
-          { key: 'lifecycle', header: '受控状态', cell: f => renderVaultLifecycleBadge(f.lifecycle) },
+          { key: 'lifecycle', header: '受控状态', cell: f => <span className="rd-col-nowrap">{renderVaultLifecycleBadge(f.lifecycle)}</span> },
           { key: 'actions', header: '操作', cell: f => (
             <div className="plm-row-actions">
               {is3dViewableFileName(f.fileName) && onOpen3dViewer && (

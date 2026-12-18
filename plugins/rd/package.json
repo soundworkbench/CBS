@@ -171,6 +171,7 @@
     "shared-feedback": "src/client/compiled/shared-feedback.js",
     "shared-file-types": "src/client/compiled/shared-file-types.js",
     "shared-flow-node-ai-prereview-box": "src/client/compiled/shared-flow-node-ai-prereview-box.js",
+    "shared-format-file-size": "src/client/compiled/shared-format-file-size.js",
     "shared-gtm-types": "src/client/compiled/shared-gtm-types.js",
     "shared-inject-all-api-clients": "src/client/compiled/shared-inject-all-api-clients.js",
     "shared-insight-actions-types": "src/client/compiled/shared-insight-actions-types.js",

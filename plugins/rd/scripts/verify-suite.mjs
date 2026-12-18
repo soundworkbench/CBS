@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { checkRdTableGeometry } from './check-ui-drift.mjs';
 import { packDeterministic } from './pack.mjs';
 
 // Keep deletion of an integration or regression suite visible in code review.
@@ -50,6 +51,7 @@ const required = [
   'client-weekly.test.tsx',
   'server-meegle-writeback.test.ts',
   'client-shell-ux.test.tsx',
+  'client-table-geometry.test.tsx',
   'client-viewer-config.test.tsx',
   'client-wave2-ops.test.tsx',
   'client-wave2b-ipd8.test.tsx',
@@ -120,6 +122,11 @@ for (const file of required) {
   if (!existsSync(new URL('../tests/' + file, import.meta.url))) {
     throw new Error('Missing regression suite ' + file);
   }
+}
+
+const uiGeometryViolations = checkRdTableGeometry();
+if (uiGeometryViolations.length) {
+  throw new Error('RD UI geometry violations:\n' + uiGeometryViolations.join('\n'));
 }
 
 // Test a freshly packed, non-published distribution. Check both loaders

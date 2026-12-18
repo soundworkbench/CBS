@@ -146,18 +146,18 @@ export function WeeklyBoard({ rows, open, filterKey, canWrite, refresh }: {
       <WorkbenchDataTable<ProjectRow> label="周会看板" rows={page.rows} rowKey={row => row.project.id}
         empty={historyWeek && !reports.length ? '该周暂无快照' : '当前筛选条件下暂无项目'} pagination={null} columns={[
           { key: 'project', header: '项目 / 负责人', cell: ({ project, owner }) => <>
-            <button type="button" className="rd-row-link" onClick={() => open(project)}>{project.n}</button>
-            <div>{owner} · {project.st}</div>
+            <button type="button" className="rd-row-link rd-cell-clamp-2" title={project.n} onClick={() => open(project)}>{project.n}</button>
+            <div className="rd-col-nowrap">{owner} · {project.st}</div>
           </> },
           ...weeklyFields.map(({ key, label }) => ({ key, header: label, cell: ({ project }: ProjectRow) =>
-            key === 'required' ? <StatusPill tone={values(project)?.required ? 'info' : 'neutral'}>
-              {choices.find(c => c.value === meeting(values(project)?.required))?.label}</StatusPill>
-              : <div style={{ ...wrap, minWidth: 150, maxWidth: 320 }}>{values(project)?.[key] || '—'}</div> })),
-          { key: 'actions', header: '操作', cell: ({ project }) => <>
+            key === 'required' ? <span className="rd-col-nowrap"><StatusPill tone={values(project)?.required ? 'info' : 'neutral'}>
+              {choices.find(c => c.value === meeting(values(project)?.required))?.label}</StatusPill></span>
+              : <div className="rd-cell-clamp-2" title={values(project)?.[key] || undefined} style={{ minWidth: 150, maxWidth: 320 }}>{values(project)?.[key] || '—'}</div> })),
+          { key: 'actions', header: '操作', cell: ({ project }) => <div className="rd-inline-actions">
             {!historyWeek && editable(project) &&
               <Button size="sm" variant="outline" onClick={() => setPanel({ project, tab: 'edit' })}>编辑周会</Button>}
             <Button size="sm" variant="ghost" onClick={() => setPanel({ project, tab: 'history' })}>周会记录</Button>
-          </> },
+          </div> },
         ]} />
     </div>
     {page.pagination}

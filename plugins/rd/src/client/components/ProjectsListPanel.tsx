@@ -47,15 +47,15 @@ export function useProjectColumns(
         {p.lv === '公司级' && <Star size={13} fill="currentColor" aria-hidden="true" />}{p.n}
       </button> },
     { key: 'productLine', header: '产品线', accessor: productLine, cell: row =>
-      <span className="rd-product-line">{productLine(row)}</span> },
+      <span className="rd-product-line rd-col-nowrap">{productLine(row)}</span> },
     { key: 'category', header: '项目类别', accessor: row => row.category, cell: row =>
       <StatusPill tone={categoryTone(row.category)}>{row.category}</StatusPill> },
     { key: 'stage', header: '阶段', accessor: row => row.stage, cell: row => <StatusPill tone="info">{row.stage}</StatusPill> },
-    { key: 'owner', header: '负责人', cell: row => row.owner },
-    { key: 'date', header: '计划发布与延期', cell: row => <>
-      {row.end || '待排期'}
+    { key: 'owner', header: '负责人', cell: row => <span className="rd-col-nowrap">{row.owner}</span> },
+    { key: 'date', header: '计划发布与延期', cell: row => <span className="rd-cell-inline rd-col-nowrap">
+      <span>{row.end || '待排期'}</span>
       {row.delay > 0 && <StatusPill tone="danger">延期 {row.delay} 天</StatusPill>}
-    </> },
+    </span> },
   ];
   const columns = [...core, ...reviews, {
     key: 'ai', header: '预审', cell: (row: ProjectRow) =>
@@ -70,10 +70,15 @@ export function useProjectColumns(
       [c.key, all.some(row => (row.groupsByKey.get(c.stageKey)?.gates.length ?? 0) > 0)])) },
     { id: 'core', label: '核心台账', visibility: Object.fromEntries(reviews.map(c => [c.key, false])) },
   ]} />;
-  const visible = columns.filter(c => visibility[c.key] !== false).map(column =>
-    column.key === 'productLine'
-      ? { ...column, header: <span className="rd-product-line">{column.header}</span> }
-      : column);
+  const visible = columns.filter(c => visibility[c.key] !== false).map(column => {
+    if (column.key === 'productLine') {
+      return { ...column, header: <span className="rd-product-line">{column.header}</span> };
+    }
+    if (column.key.startsWith('stage:')) {
+      return { ...column, header: <span className="rd-align-center" data-stage-header={column.key}>{column.header}</span> };
+    }
+    return column;
+  });
   return { toggle, columns: visible };
 }
 

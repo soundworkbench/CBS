@@ -55,28 +55,39 @@ function complaintTableColumns(items: IpdIssueRecord[], offset: number,
   open: (issue: IpdIssueRecord) => void): WorkbenchColumn<IpdIssueRecord>[] {
   const numbers = new Map(items.map((issue, index) => [issue.id, offset + index + 1]));
   return [
-    { key: 'sequence', header: '序号', cell: issue => numbers.get(issue.id) },
-    { key: 'title', header: '客诉内容', cell: issue => (
-      <button type="button" className="rd-row-link" data-issue-row={issue.issueCode} onClick={() => open(issue)}>
-        {complaintContent(issue)}
-      </button>
+    { key: 'sequence', header: <span className="rd-align-right">序号</span>, cell: issue => (
+      <span className="rd-align-right rd-col-nowrap">{numbers.get(issue.id)}</span>
     ) },
-    { key: 'productLine', header: complaintColumns.productLine, cell: issue => issue.productLine || '未分类' },
-    { key: 'productModel', header: complaintColumns.productModel, cell: issue => issue.productModel || issue.productCode || '—' },
-    { key: 'faultCategory', header: complaintColumns.faultCategory, cell: issue => issue.faultCategory || '—' },
+    { key: 'title', header: '客诉内容', cell: issue => {
+      const text = complaintContent(issue);
+      return (
+        <button type="button" className="rd-row-link rd-cell-clamp-2" title={text} data-issue-row={issue.issueCode} onClick={() => open(issue)}>
+          {text}
+        </button>
+      );
+    } },
+    { key: 'productLine', header: complaintColumns.productLine, cell: issue => <span className="rd-col-nowrap">{issue.productLine || '未分类'}</span> },
+    { key: 'productModel', header: complaintColumns.productModel, cell: issue => <span className="rd-col-nowrap">{issue.productModel || issue.productCode || '—'}</span> },
+    { key: 'faultCategory', header: complaintColumns.faultCategory, cell: issue => <span className="rd-col-nowrap">{issue.faultCategory || '—'}</span> },
     { key: 'severity', header: complaintColumns.severity, cell: issue =>
-      <SemanticPill label={IPD_ISSUE_SEVERITY_LABELS[issue.severity]} tone={SEVERITY_TONE[issue.severity]} /> },
-    { key: 'maskedCustomer', header: complaintColumns.maskedCustomer, cell: issue => issue.maskedCustomer || '＊＊＊' },
+      <span className="rd-col-nowrap"><SemanticPill label={IPD_ISSUE_SEVERITY_LABELS[issue.severity]} tone={SEVERITY_TONE[issue.severity]} /></span> },
+    { key: 'maskedCustomer', header: complaintColumns.maskedCustomer, cell: issue => <span className="rd-col-nowrap">{issue.maskedCustomer || '＊＊＊'}</span> },
     { key: 'ownerName', header: complaintColumns.ownerName, cell: issue => {
       const { owner, others } = complaintPeople(issue);
-      return issue.followUpNames && others.length ? owner + ' +' + others.length + ' 协同' : owner;
+      return <span className="rd-col-nowrap">{issue.followUpNames && others.length ? owner + ' +' + others.length + ' 协同' : owner}</span>;
     } },
-    { key: 'collaborators', header: complaintColumns.collaborators, cell: issue =>
-      complaintPeople(issue).others.join('、') || '—' },
-    { key: 'reportedOn', header: complaintColumns.reportedOn, cell: issue => issue.reportedOn || '—' },
-    { key: 'status', header: complaintColumns.status, cell: issue => issue.temporarilyClosed
-      ? <SemanticPill label="暂时关闭" tone="neutral" />
-      : <SemanticPill label={IPD_ISSUE_STATUS_LABELS[issue.status]} tone={ISSUE_STATUS_TONE[issue.status]} /> },
+    { key: 'collaborators', header: complaintColumns.collaborators, cell: issue => {
+      const names = complaintPeople(issue).others.join('、') || '—';
+      return <span className="rd-cell-clamp-2" title={names}>{names}</span>;
+    } },
+    { key: 'reportedOn', header: complaintColumns.reportedOn, cell: issue => <span className="rd-col-nowrap">{issue.reportedOn || '—'}</span> },
+    { key: 'status', header: complaintColumns.status, cell: issue => (
+      <span className="rd-col-nowrap">
+        {issue.temporarilyClosed
+          ? <SemanticPill label="暂时关闭" tone="neutral" />
+          : <SemanticPill label={IPD_ISSUE_STATUS_LABELS[issue.status]} tone={ISSUE_STATUS_TONE[issue.status]} />}
+      </span>
+    ) },
   ];
 }
 
@@ -126,27 +137,27 @@ export function IpdIssuesTable({
           },
           { key: 'title', header: '问题编号 / 标题', cell: issue => (
             <button type="button" className="rd-row-link" data-issue-row={issue.issueCode}
-              onClick={() => onOpenDetail(issue)}>
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                <span>{issue.title}</span>
-                {issue.sourceSystem === 'meegle' && <span className="rd-ro-badge">{issue.writebackEnabled ? '飞书同步' : '飞书只读'}</span>}
+              title={issue.title} onClick={() => onOpenDetail(issue)}>
+              <span className="rd-cell-inline">
+                <span className="rd-cell-clamp-2">{issue.title}</span>
+                {issue.sourceSystem === 'meegle' && <span className="rd-ro-badge rd-col-nowrap">{issue.writebackEnabled ? '飞书同步' : '飞书只读'}</span>}
               </span>
-              <small>{issue.issueCode}</small>
+              <small className="rd-col-nowrap">{issue.issueCode}</small>
             </button>
           ) },
           { key: 'sourceType', header: '来源分类', cell: issue => issue.sourceType === 'customer_complaint'
-            ? <>客户投诉<small>{issue.productLine || '未分类'} · {issue.maskedCustomer || '＊＊＊'}</small></>
-            : ISSUE_3IN1_SOURCE_LABELS[issue.sourceType] },
+            ? <div className="rd-col-nowrap">客户投诉<small>{issue.productLine || '未分类'} · {issue.maskedCustomer || '＊＊＊'}</small></div>
+            : <span className="rd-col-nowrap">{ISSUE_3IN1_SOURCE_LABELS[issue.sourceType]}</span> },
           { key: 'severity', header: '严重等级', cell: issue =>
-            <SemanticPill label={IPD_ISSUE_SEVERITY_LABELS[issue.severity]} tone={SEVERITY_TONE[issue.severity]} /> },
+            <span className="rd-col-nowrap"><SemanticPill label={IPD_ISSUE_SEVERITY_LABELS[issue.severity]} tone={SEVERITY_TONE[issue.severity]} /></span> },
           { key: 'status', header: '状态', cell: issue =>
-            <SemanticPill label={IPD_ISSUE_STATUS_LABELS[issue.status]} tone={ISSUE_STATUS_TONE[issue.status]} /> },
+            <span className="rd-col-nowrap"><SemanticPill label={IPD_ISSUE_STATUS_LABELS[issue.status]} tone={ISSUE_STATUS_TONE[issue.status]} /></span> },
           { key: 'productCode', header: '产品 / 项目', cell: issue =>
-            <>{issue.productCode || '—'}<small>{issue.projectId}</small></> },
-          { key: 'ownerName', header: '责任角色', cell: issue => issue.ownerName || '—' },
+            <div className="rd-col-nowrap">{issue.productCode || '—'}<small>{issue.projectId}</small></div> },
+          { key: 'ownerName', header: '责任角色', cell: issue => <span className="rd-col-nowrap">{issue.ownerName || '—'}</span> },
           { key: 'linkedEcrNo', header: 'ECR 变更', cell: issue => issue.linkedEcrNo
-            ? <SemanticPill label={issue.linkedEcrNo} tone="info" />
-            : <span className="cs-muted">未转变更</span> },
+            ? <span className="rd-col-nowrap"><SemanticPill label={issue.linkedEcrNo} tone="info" /></span>
+            : <span className="cs-muted rd-col-nowrap">未转变更</span> },
         ] satisfies WorkbenchColumn<IpdIssueRecord>[]).filter(c => (!readOnly || c.key !== 'select') && visible(c.key))}
       />
     </div>

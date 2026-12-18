@@ -578,12 +578,12 @@ export function DrawingPackagesView({
           >
             <thead>
               <tr style={{ borderBottom: BORDER_SUBTLE, textAlign: 'left', color: 'var(--muted-foreground)' }}>
-                <th style={{ padding: '10px 14px', fontWeight: 500 }}>产品 / 图纸包</th>
-                <th style={{ padding: '10px 12px', fontWeight: 500 }}>工艺子目录</th>
-                <th style={{ padding: '10px 12px', fontWeight: 500 }}>受控红章</th>
-                <th style={{ padding: '10px 12px', fontWeight: 500 }}>流程状态</th>
-                <th style={{ padding: '10px 12px', fontWeight: 500 }}>下载控制</th>
-                <th style={{ padding: '10px 14px', fontWeight: 500, textAlign: 'right' }}>文件数</th>
+                <th className="rd-col-nowrap" style={{ padding: '10px 14px', fontWeight: 500 }}>产品 / 图纸包</th>
+                <th className="rd-col-nowrap" style={{ padding: '10px 12px', fontWeight: 500 }}>工艺子目录</th>
+                <th className="rd-col-nowrap" style={{ padding: '10px 12px', fontWeight: 500 }}>受控红章</th>
+                <th className="rd-col-nowrap" style={{ padding: '10px 12px', fontWeight: 500 }}>流程状态</th>
+                <th className="rd-col-nowrap" style={{ padding: '10px 12px', fontWeight: 500 }}>下载控制</th>
+                <th className="rd-col-nowrap" style={{ padding: '10px 14px', fontWeight: 500, textAlign: 'right' }}>文件数</th>
               </tr>
             </thead>
             <tbody>
@@ -613,7 +613,7 @@ export function DrawingPackagesView({
                       }}
                     >
                       <td style={{ padding: '12px 14px' }}>
-                        <div style={{ fontWeight: 600 }}>{pkg.package_name}</div>
+                        <div className="rd-cell-clamp-2" title={pkg.package_name} style={{ fontWeight: 600 }}>{pkg.package_name}</div>
                         <div
                           style={{
                             marginTop: 2,
