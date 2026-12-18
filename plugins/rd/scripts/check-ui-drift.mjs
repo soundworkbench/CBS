@@ -13,6 +13,57 @@ const FORMAT_SIZE_ALLOWLIST = new Set([
 const RAW_BYTE_CONCAT_RE = /(?:\+\s*['"]\s*B['"]|\$\{[^}]*(?:size|bytes|Size|Bytes)[^}]*\}\s*B(?:\b|`))/g;
 // Matches <th scope="row"> inside tbody / JSX
 const TBODY_TH_ROW_RE = /<th\b[^>]*\bscope\s*=\s*["']row["']/g;
+// Matches raw unlinked project sentinel strings in client code
+const RAW_MEEGLE_UNLINKED_RE = /['"`](?:MEEGLE[-_]UNLINKED|UNLINKED_PROJECT)['"`]/g;
+// Matches slash-stacked table headers in <th>, <TableHead>, or column header definitions
+const SLASH_TH_RE = /<(?:th|TableHead)\b[^>]*>[^<]*\/[^<]*<\/(?:th|TableHead)>/g;
+const SLASH_HEADER_PROP_RE = /\bheader\s*:\s*['"][^'"]*\/[^'"]*['"]/g;
+const ADMIN_HEADING_SLASH_RE = /:\s*['"][^'"]*\/[^'"]*['"]/g;
+// Matches raw mimeType rendering in JSX text or array join without formatMimeLabel
+const RAW_MIME_JSX_RE = />\s*\{[^}]*\.(?:mimeType|mime_type)\b[^}]*\}\s*</g;
+const RAW_MIME_JOIN_RE = /\[[^\]\n]*\.(?:mimeType|mime_type)\b[^\]\n]*\]\.filter/g;
+// Primary ledger tables where internal sync codes & sync badges must stay out of cells
+const PRIMARY_LEDGER_FILES = new Set([
+  'src/client/ipd-ops/TaskWbsTable.tsx',
+  'src/client/ipd-ops/IpdIssuesTable.tsx',
+  'src/client/ipd-ops/RisksView.tsx',
+  'src/client/ipd-ops/RequirementsView.tsx',
+]);
+const LEDGER_CODE_RENDER_RE = />\s*\{(?:node\.taskCode|issue\.issueCode|item\.riskCode|item\.reqCode)\}\s*</g;
+const LEDGER_SYNC_BADGE_RE = /className\s*=\s*["'][^"']*rd-ro-badge[^"']*["']/g;
+
+// P2 engineering subpages ratchet (exact per-file ceiling; only allowed to decrease, never increase)
+const SLASH_HEADER_RATCHET = new Map([
+  ['src/client/access-control/MembersRolesView.tsx', 1],
+  ['src/client/access-control/TrialAllowlistView.tsx', 1],
+  ['src/client/bom-rollup/BomRollupHeatmapTable.tsx', 5],
+  ['src/client/bom-substitute/BomSubstituteTables.tsx', 6],
+  ['src/client/capacity-baseline/ScheduleBaselineView.tsx', 1],
+  ['src/client/commercial-loop/BusinessCaseSection.tsx', 1],
+  ['src/client/commercial-loop/PostLaunchReviewSection.tsx', 1],
+  ['src/client/commercial-loop/RoadmapDepsSection.tsx', 2],
+  ['src/client/defect-feishu/FeishuApprovalLogPanel.tsx', 1],
+  ['src/client/dfmea-lab/DfmeaSection.tsx', 2],
+  ['src/client/doc-rma-pilot/DocTemplateTab.tsx', 1],
+  ['src/client/doc-rma-pilot/PilotBatchTab.tsx', 3],
+  ['src/client/doc-rma-pilot/RmaFeedbackTab.tsx', 2],
+  ['src/client/draft-ebom/DraftEbomCsvModal.tsx', 1],
+  ['src/client/ecn-impact/DispositionTableSection.tsx', 2],
+  ['src/client/ecn-impact/ImpactScopeSection.tsx', 1],
+  ['src/client/ecn-impact/MassReplaceSection.tsx', 2],
+  ['src/client/firmware-bom/FirmwareArchiveTable.tsx', 1],
+  ['src/client/gtm/GrowthPerformanceSections.tsx', 4],
+  ['src/client/intel-intake/IntelIntakePanel.tsx', 2],
+  ['src/client/mcp/McpSettingsView.tsx', 4],
+  ['src/client/plm/PlmBaselineDiffDrawer.tsx', 1],
+  ['src/client/plm/PlmCadImportDrawer.tsx', 1],
+  ['src/client/plm/PlmSapBoundary.tsx', 1],
+  ['src/client/product-hub/PlanRoadmapPortfolioViews.tsx', 1],
+  ['src/client/product-hub/ProductVersionsAndLinks.tsx', 3],
+  ['src/client/wave2-ops/QualityBulkImportPreview.tsx', 2],
+  ['src/client/wave4-readiness/CadPilotTab.tsx', 2],
+  ['src/client/wave4-readiness/SapWritebackTab.tsx', 1],
+]);
 
 function walkFiles(dir, out = []) {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -47,6 +98,11 @@ export function checkRdTableGeometry(baseDir = rdRoot) {
       if (rawBytes?.length) {
         violations.push(`${rel}: rd-table-geometry/raw-bytes — found raw byte concatenation (${rawBytes.length}); use shared formatFileSize(bytes) from src/client/ui/formatFileSize.ts`);
       }
+
+      const rawUnlinked = cleaned.match(RAW_MEEGLE_UNLINKED_RE);
+      if (rawUnlinked?.length) {
+        violations.push(`${rel}: rd-table-geometry/no-raw-meegle-unlinked — found raw unlinked sentinel (${rawUnlinked.length}); use formatProjectDisplayName() / isUnlinkedProjectId()`);
+      }
     }
 
     if (/\.tsx$/.test(rel)) {
@@ -54,6 +110,43 @@ export function checkRdTableGeometry(baseDir = rdRoot) {
       if (thRow?.length) {
         violations.push(`${rel}: rd-table-geometry/tbody-th-row — found ${thRow.length} <th scope="row"> element(s); use <td> in table bodies`);
       }
+
+      const slashCount = (cleaned.match(SLASH_TH_RE)?.length ?? 0) + (cleaned.match(SLASH_HEADER_PROP_RE)?.length ?? 0);
+      const allowedSlash = SLASH_HEADER_RATCHET.get(rel) ?? 0;
+      if (slashCount > allowedSlash) {
+        violations.push(`${rel}: rd-table-geometry/no-slash-table-header — found ${slashCount} slash-stacked table header(s) (budget: ${allowedSlash}); split into single-value columns`);
+      }
+
+      if (!FORMAT_SIZE_ALLOWLIST.has(rel)) {
+        const rawMimeJsx = (cleaned.match(RAW_MIME_JSX_RE) ?? []).filter(m => !m.includes('formatMimeLabel'));
+        const rawMimeJoin = (cleaned.match(RAW_MIME_JOIN_RE) ?? []).filter(m => !m.includes('formatMimeLabel'));
+        const rawMimeCount = rawMimeJsx.length + rawMimeJoin.length;
+        if (rawMimeCount > 0) {
+          violations.push(`${rel}: rd-table-geometry/no-raw-mime-render — found ${rawMimeCount} raw mimeType render(s); use formatMimeLabel() from src/client/ui/formatFileSize.ts`);
+        }
+      }
+
+      if (PRIMARY_LEDGER_FILES.has(rel)) {
+        const rawCodes = cleaned.match(LEDGER_CODE_RENDER_RE);
+        if (rawCodes?.length) {
+          violations.push(`${rel}: rd-table-geometry/no-internal-sync-code-in-ledger — found ${rawCodes.length} internal code render(s) in primary ledger table; move to drawer data-drawer-sync-meta`);
+        }
+        const syncBadges = cleaned.match(LEDGER_SYNC_BADGE_RE);
+        if (syncBadges?.length) {
+          violations.push(`${rel}: rd-table-geometry/no-internal-sync-code-in-ledger — found ${syncBadges.length} sync badge(s) in primary ledger table; move sync metadata to drawer`);
+        }
+      }
+    }
+  }
+
+  // Check adminConfig.ts headings for slash-stacked headers
+  const adminConfigPath = path.join(baseDir, 'src/shared/adminConfig.ts');
+  const adminConfigClean = stripComments(readFileSync(adminConfigPath, 'utf8'));
+  const headingsBlock = adminConfigClean.match(/export\s+const\s+headings[\s\S]*?\n\};/);
+  if (headingsBlock) {
+    const slashHeadings = headingsBlock[0].match(ADMIN_HEADING_SLASH_RE);
+    if (slashHeadings?.length) {
+      violations.push(`src/shared/adminConfig.ts: rd-table-geometry/no-slash-table-header — found ${slashHeadings.length} slash-stacked ledger heading(s) in adminConfig.ts`);
     }
   }
 

@@ -145,10 +145,11 @@ export function WeeklyBoard({ rows, open, filterKey, canWrite, refresh }: {
     <div style={{ overflowX: 'auto' }}>
       <WorkbenchDataTable<ProjectRow> label="周会看板" rows={page.rows} rowKey={row => row.project.id}
         empty={historyWeek && !reports.length ? '该周暂无快照' : '当前筛选条件下暂无项目'} pagination={null} columns={[
-          { key: 'project', header: '项目 / 负责人', cell: ({ project, owner }) => <>
+          { key: 'project', header: '项目名称', cell: ({ project }) => (
             <button type="button" className="rd-row-link rd-cell-clamp-2" title={project.n} onClick={() => open(project)}>{project.n}</button>
-            <div className="rd-col-nowrap">{owner} · {project.st}</div>
-          </> },
+          ) },
+          { key: 'owner', header: '负责人', cell: ({ owner }) => <span className="rd-col-nowrap">{owner || '—'}</span> },
+          { key: 'stage', header: '阶段', cell: ({ project }) => <span className="rd-col-nowrap">{project.st || '—'}</span> },
           ...weeklyFields.map(({ key, label }) => ({ key, header: label, cell: ({ project }: ProjectRow) =>
             key === 'required' ? <span className="rd-col-nowrap"><StatusPill tone={values(project)?.required ? 'info' : 'neutral'}>
               {choices.find(c => c.value === meeting(values(project)?.required))?.label}</StatusPill></span>

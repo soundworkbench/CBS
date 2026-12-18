@@ -11,6 +11,7 @@ import {
   type IpdIssueSourceType,
   type IpdIssueStatus,
 } from '../../shared/ipd-ops/index';
+import { formatProjectDisplayName } from '../ui/formatFileSize';
 import {
   SemanticPill,
   type SemanticTone,
@@ -100,6 +101,7 @@ export interface IpdIssuesTableProps {
   visible: (key: string) => boolean;
   loading: boolean;
   items: IpdIssueRecord[];
+  projectOptions?: ReadonlyArray<{ projectId: string; projectName?: string }>;
   selectedIds: Set<number>;
   onToggleSelect: (id: number, checked?: boolean) => void;
   onToggleSelectAll: () => void;
@@ -113,12 +115,14 @@ export function IpdIssuesTable({
   readOnly,
   loading,
   items,
+  projectOptions = [],
   selectedIds,
   onToggleSelect,
   onToggleSelectAll,
   onOpenDetail,
 }: IpdIssuesTableProps) {
   const sources = useDictionary('issue_source');
+  const projectNames = new Map(projectOptions.map((p) => [p.projectId, p.projectName]));
   const allSelected = items.length > 0 && items.every((it) => selectedIds.has(it.id));
 
   return (
@@ -138,27 +142,29 @@ export function IpdIssuesTable({
             cell: issue => <span onClick={e => e.stopPropagation()}><Checkbox aria-label={`选择问题 ${issue.issueCode}`} data-issue-select={issue.id}
               checked={selectedIds.has(issue.id)} onCheckedChange={checked => onToggleSelect(issue.id, checked === true)} /></span>,
           },
-          { key: 'title', header: '问题编号 / 标题', cell: issue => (
-            <button type="button" className="rd-row-link" data-issue-row={issue.issueCode}
+          { key: 'title', header: '问题标题', cell: issue => (
+            <button type="button" className="rd-row-link rd-cell-clamp-2" data-issue-row={issue.issueCode}
               title={issue.title} onClick={() => onOpenDetail(issue)}>
-              <span className="rd-cell-inline">
-                <span className="rd-cell-clamp-2">{issue.title}</span>
-                {issue.sourceSystem === 'meegle' && <span className="rd-ro-badge rd-col-nowrap">{issue.writebackEnabled ? '飞书同步' : '飞书只读'}</span>}
-              </span>
-              <small className="rd-col-nowrap">{issue.issueCode}</small>
+              {issue.title}
             </button>
           ) },
-          { key: 'sourceType', header: '来源分类', cell: issue => issue.sourceType === 'customer_complaint'
-            ? <div className="rd-col-nowrap">{sources.label(issue.sourceType, '客户投诉')}<small>{issue.productLine || '未分类'} · {issue.maskedCustomer || '＊＊＊'}</small></div>
-            : <span className="rd-col-nowrap">{sources.label(issue.sourceType, ISSUE_3IN1_SOURCE_LABELS[issue.sourceType])}</span> },
+          { key: 'sourceType', header: '来源分类', cell: issue => (
+            <span className="rd-col-nowrap">
+              {sources.label(issue.sourceType, issue.sourceType === 'customer_complaint' ? '客户投诉' : ISSUE_3IN1_SOURCE_LABELS[issue.sourceType])}
+            </span>
+          ) },
           { key: 'severity', header: '严重等级', cell: issue =>
             <span className="rd-col-nowrap"><SemanticPill label={IPD_ISSUE_SEVERITY_LABELS[issue.severity]} tone={SEVERITY_TONE[issue.severity]} /></span> },
           { key: 'status', header: '状态', cell: issue =>
             <span className="rd-col-nowrap"><SemanticPill label={IPD_ISSUE_STATUS_LABELS[issue.status]} tone={ISSUE_STATUS_TONE[issue.status]} /></span> },
-          { key: 'productCode', header: '产品 / 项目', cell: issue =>
-            <div className="rd-col-nowrap">{issue.productCode || '—'}<small>{issue.projectId}</small></div> },
-          { key: 'ownerName', header: '责任角色', cell: issue => <span className="rd-col-nowrap">{issue.ownerName || '—'}</span> },
-          { key: 'linkedEcrNo', header: 'ECR 变更', cell: issue => issue.linkedEcrNo
+          { key: 'projectName', header: '所属项目', cell: issue => {
+            const name = formatProjectDisplayName(issue.projectId, projectNames.get(issue.projectId));
+            return <span className="rd-col-nowrap" title={name}>{name}</span>;
+          } },
+          { key: 'productCode', header: '产品型号', cell: issue =>
+            <span className="rd-col-nowrap">{issue.productCode || '—'}</span> },
+          { key: 'ownerName', header: '责任人', cell: issue => <span className="rd-col-nowrap">{issue.ownerName || '—'}</span> },
+          { key: 'linkedEcrNo', header: '关联变更', cell: issue => issue.linkedEcrNo
             ? <span className="rd-col-nowrap"><SemanticPill label={issue.linkedEcrNo} tone="info" /></span>
             : <span className="cs-muted rd-col-nowrap">未转变更</span> },
         ] satisfies WorkbenchColumn<IpdIssueRecord>[]).filter(c => (!readOnly || c.key !== 'select') && visible(c.key)))}

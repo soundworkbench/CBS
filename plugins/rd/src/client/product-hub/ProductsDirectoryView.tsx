@@ -957,7 +957,7 @@ export const ProductsDirectoryView: React.FC<ProductsDirectoryViewProps> = ({
       },
       {
         key: 'line',
-        header: '产品线 / 分类层级',
+        header: '产品线',
         accessor: (row) => {
           const c = resolveProductCanonicalLine(row);
           return c ? `${c}/${CANONICAL_LINE_MAP[c].shortPrefix} ${CANONICAL_LINE_MAP[c].shortName}` : '待归属候选';
@@ -967,16 +967,20 @@ export const ProductsDirectoryView: React.FC<ProductsDirectoryViewProps> = ({
           const lineLabel = c
             ? `${c}/${CANONICAL_LINE_MAP[c].shortPrefix} ${CANONICAL_LINE_MAP[c].shortName}`
             : '待归属候选';
+          return <span className="rd-col-nowrap">{lineLabel}</span>;
+        },
+      },
+      {
+        key: 'taxonomy',
+        header: '分类层级',
+        cell: (row) => {
           const pathParts = [row.family_name || row.family_code, row.series_name || row.series_key]
             .filter(Boolean)
-            .join(' / ');
+            .join(' · ');
           return (
-            <div>
-              <div>{lineLabel}</div>
-              <div className="rd-ph-card-sub">
-                {pathParts || IDENTITY_SOURCE_LABELS[row.identity_source]}
-              </div>
-            </div>
+            <span className="rd-col-nowrap">
+              {pathParts || IDENTITY_SOURCE_LABELS[row.identity_source]}
+            </span>
           );
         },
       },
@@ -998,7 +1002,7 @@ export const ProductsDirectoryView: React.FC<ProductsDirectoryViewProps> = ({
       },
       {
         key: 'versions',
-        header: '在售 / 在研版本',
+        header: '产品版本',
         cell: (row) => renderVersionBadges(row),
       },
       {

@@ -3,6 +3,7 @@ import { canEdit } from './writeback';
 import { useVisibleColumns } from '../ui/tableFilters';
 import { useViewer } from '../viewer';
 import { pages } from '../api/routeCache';
+import { formatProjectDisplayName } from '../ui/formatFileSize';
 import { useListPage } from '../ui/useListPage';
 import {
   Button,
@@ -548,7 +549,7 @@ export function UnifiedIssuesView({
                 onChange={setProjectFilter}
                 options={availableProjects.map(p => ({
                   value: p.projectId,
-                  label: p.projectName || p.projectId,
+                  label: formatProjectDisplayName(p.projectId, p.projectName),
                   count: facets ? facets.projects[p.projectId] ?? 0 : tabItems.filter(i => i.projectId === p.projectId).length,
                 }))}
               />
@@ -592,6 +593,7 @@ export function UnifiedIssuesView({
           loading={loading}
           offset={offset}
           items={remote && currentPage?.offset !== offset ? [] : rows}
+          projectOptions={availableProjects}
           selectedIds={selectedIds}
           onToggleSelect={toggleSelect}
           onToggleSelectAll={toggleSelectAll}
@@ -654,6 +656,7 @@ export function UnifiedIssuesView({
       <IssueDetailDrawer
         readOnly={readOnly}
         issue={selectedIssue}
+        projectName={selectedIssue ? availableProjects.find((p) => p.projectId === selectedIssue.projectId)?.projectName : undefined}
         rootCause={detailRootCause}
         reproSteps={detailReproSteps}
         title={detailTitle} onTitleChange={setDetailTitle}

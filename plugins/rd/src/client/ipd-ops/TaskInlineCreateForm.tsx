@@ -1,6 +1,7 @@
 import { useDictionary } from '../admin-config/runtime';
 import { TaskTextFields } from './TaskTextFields';
 import { dismissOverlayFromButton } from '../ui/overlayStack';
+import { formatProjectDisplayName } from '../ui/formatFileSize';
 import { RdSelect } from '../ui/RdSelect';
 import React from 'react';
 import {
@@ -78,8 +79,8 @@ export function TaskInlineCreateForm({
               data-inherited-project={inlineParentTask.projectId}
               style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}
             >
-              为父任务 <strong>{inlineParentTask.taskCode}</strong> 添加子任务（继承项目：
-              <strong>{inlineParentTask.projectId}</strong>）
+              为父任务 <strong>{inlineParentTask.title}</strong> 添加子任务（所属项目：
+              <strong>{formatProjectDisplayName(inlineParentTask.projectId, availableProjects.find(p => p.projectId === inlineParentTask.projectId)?.projectName)}</strong>）
             </span>
           ) : !projectId ? (
             availableProjects.length > 0 ? (
@@ -91,9 +92,10 @@ export function TaskInlineCreateForm({
                 required
                 options={[
                   { value: '', label: '请选择所属项目' },
-                  ...availableProjects.map((p) => ({ value: p.projectId, label: p.projectName && p.projectName !== p.projectId
-                      ? `${p.projectName} (${p.projectId})`
-                      : p.projectId })),
+                  ...availableProjects.map((p) => ({
+                    value: p.projectId,
+                    label: formatProjectDisplayName(p.projectId, p.projectName),
+                  })),
                 ]}
               />
             ) : (

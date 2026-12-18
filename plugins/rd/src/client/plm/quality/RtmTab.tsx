@@ -59,6 +59,7 @@ export function RtmTab({
         <thead>
           <tr>
             <th>需求编号</th>
+            <th>关联物料</th>
             <th>需求规格</th>
             <th>设计交付</th>
             <th>测试用例</th>
@@ -68,13 +69,13 @@ export function RtmTab({
         <tbody>
           {loading && filteredRtm.length === 0 ? (
             <tr>
-              <td colSpan={5} className="plm-empty">
+              <td colSpan={6} className="plm-empty">
                 正在加载需求追踪矩阵…
               </td>
             </tr>
           ) : filteredRtm.length === 0 ? (
             <tr>
-              <td colSpan={5} className="plm-empty">
+              <td colSpan={6} className="plm-empty">
                 {(totalCount ?? filteredRtm.length) === 0
                   ? '暂无需求追踪记录，点击右上角「+ 新增需求条目」建立需求—设计—测试闭环'
                   : '当前筛选条件下暂无匹配的需求追踪条目'}
@@ -88,12 +89,14 @@ export function RtmTab({
                 data-plm-req-row={r.reqNo}
                 onClick={() => onOpenEditRtm(r)}
               >
-                <td>
+                <td className="rd-col-nowrap">
                   <span className="plm-code">{r.reqNo}</span>
-                  <small className="plm-muted">{r.material || r.productId}</small>
+                </td>
+                <td className="rd-col-nowrap">
+                  <span className="plm-muted">{r.material || r.productId || '—'}</span>
                 </td>
                 <td>
-                  <strong>{r.title}</strong>
+                  <strong className="rd-cell-clamp-2" title={r.title}>{r.title}</strong>
                   {r.specTarget && <small className="plm-muted">{r.specTarget}</small>}
                 </td>
                 <td className="plm-muted">{r.designRef || '—'}</td>

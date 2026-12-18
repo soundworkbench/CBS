@@ -110,6 +110,14 @@ const baseOverrides = `
 }
 
 .sw-rd-root .ops-content.rd-content-header { padding: 0; }
+.cry-rd-root .cs-btn--danger {
+  background: var(--destructive);
+  color: var(--primary-foreground);
+  border-color: transparent;
+}
+.cry-rd-root .cs-btn--danger:hover {
+  filter: brightness(0.92);
+}
 `;
 
 export const SCOPED_NAV_CSS = `
