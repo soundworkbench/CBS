@@ -184,13 +184,15 @@ function makeApiClient() {
 
 describe('Client UI: Editable Feishu-Synced Projects & Tasks', () => {
   it.each([
-    ['review', '', '2027-07-01', '2027-07-01'],
-    ['manual', '2027-07-01', '', null],
-  ] as const)('edits the %s release schedule with optimistic locking', async (releaseSource, initial, value, expected) => {
+    ['meegle', 'review', '', '2027-07-01', '2027-07-01'],
+    ['meegle', 'manual', '2027-07-01', '', null],
+    ['native', 'review', '', '2027-07-01', '2027-07-01'],
+    ['native', 'manual', '2027-07-01', '', null],
+  ] as const)('edits the %s %s release schedule with optimistic locking', async (source, releaseSource, initial, value, expected) => {
     const api = makeApiClient();
     setIpdApiClient(api as any);
     setIpdOpsApiClient(api as any);
-    const project = { ...syncedProject, releaseSource, od: 5 };
+    const project = { ...syncedProject, source, releaseSource, od: 5 };
     render(<ProjectDetailPage projectId={project.id} snapshot={{ ...snapshot, projects: [project] }}
       apiClient={api as any} currentUser={{ id: '101', isAdmin: false }} canWrite
       onBack={vi.fn()} onSwitchProject={vi.fn()} onNavigateToPlm={vi.fn()} />);

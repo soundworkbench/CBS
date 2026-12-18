@@ -272,6 +272,69 @@ describe('Meegle project manager mapping', () => {
     }
   });
 
+  it('keeps undated seed projects unscheduled without fetching workflow nodes or tasks', async () => {
+    const { db, projects } = setup();
+    await projects.create({ work_item_id: 'sample', data_source: 'seed', planned_release_date: null });
+    const nodes = vi.spyOn(db.getCollection('rd_workflow_nodes').model, 'findAll');
+    const tasks = vi.spyOn(db.collection({ name: 'rd_ipd_tasks' }).model, 'findAll');
+
+    const snap = await buildSnapshotFromDb(db, Date.now(), 'projects');
+    expect(snap.projects).toMatchObject([{ id: 'sample', rel: null, od: 0 }]);
+    expect(nodes).not.toHaveBeenCalled();
+    expect(tasks).not.toHaveBeenCalled();
+  });
+
+  it('resolves manual, current and pre-rematch release plans without reviving archived nodes', async () => {
+    const { db, projects } = setup();
+    const nodes = db.getCollection('rd_workflow_nodes').model;
+    for (const id of ['manual', 'current', 'native', 'history', 'closed', 'pending', 'task']) {
+      await projects.create({
+        work_item_id: id, source: id === 'native' ? 'native' : 'meegle', status: 'open',
+        project_category: id === 'closed' ? '已结项' : '进行中',
+        planned_release_date: id === 'native' ? null : '2028-03-05',
+        local_edited_fields: id === 'manual' ? ['planned_release_date'] : [],
+        overdue_days: 99, raw_json: { roadmap: { rel: '2021-01-01', od: 99 } },
+      });
+    }
+    const old = { node_key: 'archived::rematch::ga', archived: true, name: '发布评审',
+      raw_json: { ef: '2028-02-27' } };
+    const gate = { node_key: 'node_6_15', name: '推广立项（发布决策评审）', code: '6.15',
+      stage_label: '发布', node_type: 'gate', planned_end: '2028-02-29' };
+    await nodes.bulkCreate([
+      ...['manual', 'current', 'history', 'closed', 'task'].map(project_work_item_id => ({ ...old, project_work_item_id })),
+      { ...gate, project_work_item_id: 'manual' },
+      { ...gate, project_work_item_id: 'current', node_key: 'gate', code: '' },
+      { ...gate, project_work_item_id: 'native', name: '新关口', planned_end: '2028-02-28' },
+      { ...gate, project_work_item_id: 'history', planned_end: null, actual_end: '2028-02-25' },
+      { ...old, project_work_item_id: 'pending', is_tailored_out: true },
+      { ...old, project_work_item_id: 'pending', node_key: 'archived::rematch::sample', name: '样机发布评审' },
+    ]);
+    await db.collection({ name: 'rd_ipd_tasks' }).model.create({
+      project_id: 'task', source_system: 'meegle', title: 'MP 发布评审', planned_end: '2028-03-01',
+    });
+    const expected = [
+      { id: 'manual', rel: '2028-03-05', od: 0 },
+      { id: 'current', rel: '2028-02-29', od: 1 },
+      { id: 'native', rel: '2028-02-28', od: 2 },
+      { id: 'history', rel: '2028-02-27', od: 3 },
+      { id: 'closed', rel: '2028-02-27', od: 0 },
+      { id: 'pending', rel: null, od: 0 },
+      { id: 'task', rel: '2028-03-01', od: 0 },
+    ];
+    for (const view of ['projects', 'roadmap', 'full'] as const) {
+      const snap = await buildSnapshotFromDb(db, Date.parse('2028-02-29T16:00:00Z'), view);
+      expect(snap.projects).toMatchObject(expected);
+      expect(snap.projects.map(p => p.releaseSource)).toEqual([
+        'manual', 'review', 'review', 'review', 'review', undefined, 'review',
+      ]);
+      if (view !== 'projects') expect(snap.roadmap).toMatchObject(expected);
+      if (view === 'full') {
+        expect(snap.workflows.history.nodes.map(n => n.k)).toEqual(['node_6_15']);
+        expect(snap.workflows.closed).toBeUndefined();
+      }
+    }
+  });
+
   it('keeps manual dates and suppresses delay on closed projects', async () => {
     const { db, projects } = setup();
     const statuses = ['done', 'archived', 'released', 'cancelled', '已完成', '已结项', '已发布', '已取消'];
