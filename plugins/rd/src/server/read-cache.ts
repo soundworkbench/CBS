@@ -3,7 +3,7 @@ import { shanghaiDay } from './project-release';
 import type { Database } from '@nocobase/database';
 import type { ActionContext, ActionHandler } from '@nocobase/server';
 import { hasFinancialViewRole } from '../shared/access-control/types';
-import { queryCanonicalDbRoles } from './access-control/auth-resolver';
+import { invalidateRoleCache, queryCanonicalDbRoles } from './access-control/auth-resolver';
 import {
   extractRoleNames,
   getActorFromContext,
@@ -668,6 +668,7 @@ async function resolveActorScopePrefix(
   const { roles: dbRoles, verifiedFromDb, hasOnlyGuestRole } = await queryCanonicalDbRoles(
     lookupDb,
     rawId,
+    ctx,
   );
   if (hasOnlyGuestRole) return null;
 
@@ -784,6 +785,9 @@ export class RdReadCache {
       if (inflight.namespaces.some((ns) => targetSet.has(ns))) {
         this.inFlight.delete(key);
       }
+    }
+    if (targetSet.has('access')) {
+      invalidateRoleCache();
     }
     this.onInvalidate?.(namespaces);
   }

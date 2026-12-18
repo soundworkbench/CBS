@@ -260,7 +260,7 @@ export async function queryLiveUserRolesFromPgOrDb(
   db: Database,
   userId: string,
 ): Promise<{ roles: string[]; verifiedFromDb: boolean; hasOnlyGuestRole: boolean }> {
-  const primary = await queryCanonicalDbRoles(db, userId);
+  const primary = await queryCanonicalDbRoles(db, userId, undefined, { bypassCache: true });
   if (primary.verifiedFromDb) {
     return primary;
   }

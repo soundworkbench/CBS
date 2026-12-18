@@ -19,6 +19,18 @@ const ProjectBomWorkspace = deferPanel(() =>
   import('../engineering-ext/engineeringExtBundle').then((m) => m.ProjectBomWorkspace),
 );
 
+export async function preloadProjectDetailPanelTab(tab?: string): Promise<void> {
+  if (tab === 'tasks') await TasksWbsView.preload();
+  else if (tab === 'requirements') await RequirementsView.preload();
+  else if (tab === 'risks') await RisksView.preload();
+  else if (tab === 'issues') await UnifiedIssuesView.preload();
+  else if (tab === 'timesheet') await TimesheetView.preload();
+  else if (tab === 'bom') await ProjectBomWorkspace.preload();
+  else if (tab === 'ai') await AiPrereviewPanel.preload();
+  else if (tab === 'tr' || tab === 'review') await Promise.all([TrGatePanel.preload(), PlmTrReadinessCard.preload()]);
+  else await PlmTrReadinessCard.preload();
+}
+
 const GAUGE_RADIUS = 22;
 const GAUGE_CIRCUMFERENCE = 2 * Math.PI * GAUGE_RADIUS;
 

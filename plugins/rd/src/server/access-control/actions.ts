@@ -20,7 +20,11 @@ import {
   upsertAccessAllowlist,
 } from './allowlist-service';
 import { listAccessAuditLogs } from './audit-log-service';
-import { requireAccessAdminActor, resolveTrustedAccessActor } from './auth-resolver';
+import {
+  invalidateRoleCache,
+  requireAccessAdminActor,
+  resolveTrustedAccessActor,
+} from './auth-resolver';
 import {
   ACCESS_CONTROL_RESTRICTED_REST_COLLECTION_NAMES,
   RESTRICTED_REST_COLLECTION_NAMES,
@@ -121,6 +125,7 @@ export function createAccessControlActions(
         const actor = await requireAccessAdminActor(ctx, db, '调整研发成员标准角色');
         const body = getRequestBody(ctx) as unknown as AccessMemberRolesUpdateInput;
         const result = await updateAccessMemberRoles(db, body, actor);
+        invalidateRoleCache();
         sendJson(ctx, result);
       } catch (err) {
         handleAccessControlActionError(ctx, err);
@@ -150,6 +155,7 @@ export function createAccessControlActions(
         const actor = await requireAccessAdminActor(ctx, db, '新增或更新试用白名单');
         const body = getRequestBody(ctx) as unknown as AccessAllowlistUpsertInput;
         const result = await upsertAccessAllowlist(db, body, actor);
+        invalidateRoleCache();
         sendJson(ctx, result, result.createdCount > 0 && result.updatedCount === 0 ? 201 : 200);
       } catch (err) {
         handleAccessControlActionError(ctx, err);
@@ -170,6 +176,7 @@ export function createAccessControlActions(
               : (idFromQuery ?? ''),
         };
         const result = await toggleAccessAllowlistStatus(db, payload, actor);
+        invalidateRoleCache();
         sendJson(ctx, result);
       } catch (err) {
         handleAccessControlActionError(ctx, err);

@@ -14,6 +14,57 @@ import {
 } from './errors';
 
 const GUEST_IDENTIFIERS = new Set(['anonymous', 'guest']);
+export const ROLE_CACHE_TTL_MS = 10_000;
+
+export interface CanonicalDbRolesResult {
+  roles: string[];
+  verifiedFromDb: boolean;
+  hasOnlyGuestRole: boolean;
+  dbQueryFailed?: boolean;
+}
+
+interface RoleCacheEntry {
+  result: CanonicalDbRolesResult;
+  expiresAt: number;
+  generation: number;
+}
+
+const CTX_ROLE_CACHE_KEY = Symbol('rd.canonicalDbRoles');
+const dbRoleCache = new WeakMap<object, Map<string, RoleCacheEntry>>();
+let accessGeneration = 0;
+
+export function getAccessGeneration(): number {
+  return accessGeneration;
+}
+
+export function invalidateRoleCache(userId?: string): void {
+  accessGeneration += 1;
+  void userId;
+}
+
+function cloneRoleResult(result: CanonicalDbRolesResult): CanonicalDbRolesResult {
+  return {
+    roles: [...result.roles],
+    verifiedFromDb: result.verifiedFromDb,
+    hasOnlyGuestRole: result.hasOnlyGuestRole,
+    ...(result.dbQueryFailed ? { dbQueryFailed: true } : {}),
+  };
+}
+
+function getCtxRoleMap(
+  ctx?: ActionContext,
+): Map<string, { result: CanonicalDbRolesResult; generation: number; db: Database }> | null {
+  if (!ctx?.state || typeof ctx.state !== 'object') return null;
+  const bag = ctx.state as Record<PropertyKey, unknown>;
+  let map = bag[CTX_ROLE_CACHE_KEY] as
+    | Map<string, { result: CanonicalDbRolesResult; generation: number; db: Database }>
+    | undefined;
+  if (!map) {
+    map = new Map();
+    bag[CTX_ROLE_CACHE_KEY] = map;
+  }
+  return map;
+}
 
 function normalizeRoleStrings(raw: unknown): string[] {
   if (!Array.isArray(raw)) return [];
@@ -37,9 +88,36 @@ function normalizeRoleStrings(raw: unknown): string[] {
 export async function queryCanonicalDbRoles(
   lookupDb: Database,
   rawUserId: string,
-): Promise<{ roles: string[]; verifiedFromDb: boolean; hasOnlyGuestRole: boolean }> {
+  ctx?: ActionContext,
+  options?: { bypassCache?: boolean; nowFn?: () => number },
+): Promise<CanonicalDbRolesResult> {
+  const bypass = options?.bypassCache === true;
+  const now = (options?.nowFn ?? Date.now)();
+  const ctxMap = !bypass ? getCtxRoleMap(ctx) : null;
+
+  if (!bypass && ctxMap) {
+    const reqEntry = ctxMap.get(rawUserId);
+    if (reqEntry && reqEntry.generation === accessGeneration && reqEntry.db === lookupDb) {
+      return cloneRoleResult(reqEntry.result);
+    }
+  }
+
+  let ttlMap: Map<string, RoleCacheEntry> | undefined;
+  if (!bypass && lookupDb && typeof lookupDb === 'object') {
+    ttlMap = dbRoleCache.get(lookupDb);
+    const cached = ttlMap?.get(rawUserId);
+    if (cached && cached.generation === accessGeneration && cached.expiresAt > now) {
+      if (ctxMap) {
+        ctxMap.set(rawUserId, { result: cached.result, generation: accessGeneration, db: lookupDb });
+      }
+      return cloneRoleResult(cached.result);
+    }
+  }
+
+  const startGeneration = accessGeneration;
   const rawFound = new Set<string>();
   let verifiedFromDb = false;
+  let dbQueryFailed = false;
 
   const userIdCandidates: Array<string | number> = [rawUserId];
   const numericUserId = parseOptionalNumericId(rawUserId);
@@ -92,6 +170,7 @@ export async function queryCanonicalDbRoles(
     }
   } catch {
     // Do NOT mark verifiedFromDb when primary query throws; fall through to users repo.
+    dbQueryFailed = true;
   }
 
   if (rawFound.size === 0) {
@@ -126,6 +205,7 @@ export async function queryCanonicalDbRoles(
       }
     } catch {
       // Fail-closed: leave verifiedFromDb unchanged.
+      dbQueryFailed = true;
     }
   }
 
@@ -133,11 +213,36 @@ export async function queryCanonicalDbRoles(
   const nonGuestRoles = allDbRoles.filter((r) => !GUEST_IDENTIFIERS.has(r.toLowerCase()));
   const hasOnlyGuestRole = verifiedFromDb && allDbRoles.length > 0 && nonGuestRoles.length === 0;
 
-  return {
+  const result: CanonicalDbRolesResult = {
     roles: verifiedFromDb ? nonGuestRoles : [],
     verifiedFromDb,
     hasOnlyGuestRole,
+    ...(dbQueryFailed ? { dbQueryFailed: true } : {}),
   };
+
+  // Fail-closed: NEVER cache unverified DB results, guest-only results, empty-role results, or results stale across an invalidation.
+  if (verifiedFromDb && !hasOnlyGuestRole && !dbQueryFailed && accessGeneration === startGeneration && lookupDb && typeof lookupDb === 'object') {
+    if (nonGuestRoles.length > 0) {
+      if (!ttlMap) {
+        ttlMap = new Map();
+        dbRoleCache.set(lookupDb, ttlMap);
+      }
+      ttlMap.set(rawUserId, {
+        result: cloneRoleResult(result),
+        expiresAt: now + ROLE_CACHE_TTL_MS,
+        generation: startGeneration,
+      });
+    }
+    if (ctxMap) {
+      ctxMap.set(rawUserId, {
+        result: cloneRoleResult(result),
+        generation: startGeneration,
+        db: lookupDb,
+      });
+    }
+  }
+
+  return result;
 }
 
 /**
@@ -199,6 +304,7 @@ export async function resolveTrustedAccessActor(
   const { roles: dbRoles, verifiedFromDb, hasOnlyGuestRole } = await queryCanonicalDbRoles(
     lookupDb,
     rawId,
+    ctx,
   );
 
   if (hasOnlyGuestRole) {

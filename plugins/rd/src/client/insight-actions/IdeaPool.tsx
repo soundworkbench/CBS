@@ -5,7 +5,7 @@ import { COMMERCIAL_FINANCIAL_WRITE_ROLES } from '../../shared/commercial-loop/t
 import type { IpdRequirementRecord } from '../../shared/ipd-ops';
 import { useWorkbenchCapabilities } from '../access-control/AccessControlContext';
 import { errorText } from '../api/feedback';
-import { invalidateSwr } from '../api/routeCache';
+import { getCached, invalidateSwr, swrFetch, useSwrScopeKey } from '../api/routeCache';
 import { useProductHubApi } from '../product-hub/productHubApi';
 import type { ProjectOption } from './RecommendationCard';
 import { BTN_PRIMARY_PURPLE_STYLE, PANEL_SHELL_STYLE, REC_CARD_STYLE } from './insightActionsStyles';
@@ -80,17 +80,20 @@ function Idea({ item, duplicate, apiClient, projects }: {
 
 export function IdeaPool({ apiClient, projects }: { apiClient?: APIClientLike | null; projects?: ProjectOption[] }) {
   const api = useProductHubApi(apiClient);
-  const [items, setItems] = useState<IpdRequirementRecord[]>();
+  const swrScopeKey = useSwrScopeKey(apiClient);
+  const cacheKey = 'ipd:requirements:all';
+  const initialCached = getCached<{ items?: IpdRequirementRecord[] }>(swrScopeKey, cacheKey);
+  const [items, setItems] = useState<IpdRequirementRecord[] | undefined>(() => initialCached?.items);
   const [error, setError] = useState('');
   const [revision, setRevision] = useState(0);
   useEffect(() => {
     let active = true;
     setError('');
-    api.listIpdRequirements().then(res => {
+    swrFetch(swrScopeKey, cacheKey, () => api.listIpdRequirements(), { forceRefresh: revision > 0 }).then(res => {
       if (active) setItems(res.items ?? []);
     }, err => { if (active) setError(errorText(err, '加载需求池失败')); });
     return () => { active = false; };
-  }, [api, revision]);
+  }, [api, revision, swrScopeKey]);
   if (error) return <WorkbenchError message={error} retryLabel="重试" onRetry={() => setRevision(n => n + 1)} />;
   if (!items) return <WorkbenchLoading message="正在加载需求池…" />;
   const normalize = (title: string) => title.normalize('NFKC').toLowerCase().replace(/[\s\p{P}]/gu, '');
