@@ -26,7 +26,7 @@ import type { ActiveDrawerKind, PlmTabKey } from './usePlmWorkspaceState.js';
 import { deferPanel } from '../deferPanel';
 
 const PlmBaselineDiffDrawer = deferPanel(() => import('./PlmBaselineDiffDrawer.js').then(m => m.PlmBaselineDiffDrawer));
-const PlmCadImportDrawer = deferPanel(() => import('./PlmVaultPanel.js').then(m => m.PlmCadImportDrawer));
+const PlmCadImportDrawer = deferPanel(() => import('./PlmCadVault.js').then(m => m.PlmCadImportDrawer));
 const PlmEcnDetailContent = deferPanel(() => import('./PlmEcnBoard.js').then(m => m.PlmEcnDetailContent));
 const PlmNewEcnFormContent = deferPanel(() => import('./PlmEcnBoard.js').then(m => m.PlmNewEcnFormContent));
 const PlmPartDetailContent = deferPanel(() => import('./PlmPartDetailContent.js').then(m => m.PlmPartDetailContent));
@@ -34,10 +34,10 @@ const PlmEcrDetailContent = deferPanel(() => import('./PlmEcrBoard.js').then(m =
 const PlmNewEcrFormContent = deferPanel(() => import('./PlmEcrBoard.js').then(m => m.PlmNewEcrFormContent));
 const PlmEcrNotifyPreviewDrawer = deferPanel(() => import('./PlmEcrBoard.js').then(m => m.PlmEcrNotifyPreviewDrawer));
 const PlmPartRequestDrawer = deferPanel(() => import('./PlmPartRequestDrawer.js').then(m => m.PlmPartRequestDrawer));
-const PlmReleasePkgCreateDrawer = deferPanel(() => import('./PlmVaultPanel.js').then(m => m.PlmReleasePkgCreateDrawer));
-const PlmReleasePkgDetailDrawer = deferPanel(() => import('./PlmVaultPanel.js').then(m => m.PlmReleasePkgDetailDrawer));
-const PlmVaultPreviewDrawer = deferPanel(() => import('./PlmVaultPanel.js').then(m => m.PlmVaultPreviewDrawer));
-const PlmVaultUploadDrawer = deferPanel(() => import('./PlmVaultPanel.js').then(m => m.PlmVaultUploadDrawer));
+const PlmReleasePkgCreateDrawer = deferPanel(() => import('./PlmCadVault.js').then(m => m.PlmReleasePkgCreateDrawer));
+const PlmReleasePkgDetailDrawer = deferPanel(() => import('./PlmCadVault.js').then(m => m.PlmReleasePkgDetailDrawer));
+const PlmVaultPreviewDrawer = deferPanel(() => import('./PlmCadVault.js').then(m => m.PlmVaultPreviewDrawer));
+const PlmVaultUploadDrawer = deferPanel(() => import('./PlmCadVault.js').then(m => m.PlmVaultUploadDrawer));
 
 export interface BuildPlmDrawerArgs {
   activeDrawer: ActiveDrawerKind;

@@ -1,3 +1,4 @@
+export { createDrawingPkgActions } from './plugin-drawing-pkg-actions';
 export { PluginRdWorkbenchServer, default } from './plugin';
 export {
   RD_WORKBENCH_COLLECTIONS,
