@@ -9,6 +9,7 @@ import type {
   PlmEcnAction,
   PlmEcr,
   PlmEcrAction,
+  PlmEcrTransitionInput,
   PlmEcrCreateInput,
   PlmEcrNotifyDispatchResponse,
   PlmBomOverviewResponse,
@@ -89,7 +90,7 @@ export interface BuildPlmDrawerArgs {
   handleTransitionEcr: (
     ecr: PlmEcr,
     action: PlmEcrAction,
-    opts?: { evalNote?: string; switchMode?: string; overrideReason?: string },
+    opts?: Omit<PlmEcrTransitionInput, 'action' | 'ecrNo'>,
   ) => Promise<void>;
   handleSignoffEcrNode?: (
     ecr: PlmEcr,
@@ -347,6 +348,7 @@ export function buildPlmDrawerPayload(args: BuildPlmDrawerArgs): PlmDrawerPayloa
       width: 640,
       body: (
         <PlmEcrDetailContent
+          key={ecr.ecrNo}
           ecr={ecr}
           transitioning={transitioningEcr}
           signingNode={signingEcrNode}

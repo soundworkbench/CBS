@@ -309,6 +309,7 @@ export const DEFAULT_READONLY_CAPABILITIES: Readonly<WorkbenchCapabilities> = Ob
 export type PrimaryWorkbenchRole = StandardWorkbenchRole | 'admin' | 'none';
 
 export interface AccessProfileMeResponse {
+  displayName?: string;
   userId: string;
   roles: string[];
   standardRoles: StandardWorkbenchRole[];

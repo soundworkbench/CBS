@@ -62,6 +62,7 @@ function createEcrMockDb() {
   const collections = new Map<string, any>();
   for (const name of [
     'rd_plm_ecrs',
+    'rd_workbox_audit_logs',
     'rd_plm_ecns',
     'rd_plm_parts',
     'rd_plm_bom_headers',
@@ -88,6 +89,76 @@ const ACTOR_PJM = { userId: 'u_pjm', name: '赵项目' };
 const ACTOR_OTHER = { userId: 'u_other', name: '路人甲' };
 
 describe('JL-QA-005 V1.5 Design Change Review (ECR) Backend', () => {
+  const draftInput = { title: '代申请测试', targetMaterials: ['DEMO'], submitImmediately: false };
+
+  it('defaults omitted and blank names to the authenticated actor on create and update', async () => {
+    const db = createEcrMockDb();
+    for (const applicantName of [undefined, '  ']) {
+      const created = await createEcr(db, { ...draftInput, applicantName }, ACTOR_INIT);
+      expect(created.applicant).toBe(ACTOR_INIT.name);
+      const delegated = await createEcr(db, { ...draftInput, applicantName: '代办测试员' }, ACTOR_INIT);
+      const { ecr } = await transitionEcr(db, {
+        ecrNo: delegated.ecrNo, action: 'update_applicant', expectedApplicant: delegated.applicant, applicantName,
+      }, ACTOR_INIT);
+      expect(ecr.applicant).toBe(ACTOR_INIT.name);
+    }
+  });
+
+  it('persists the form name independently of the initiator and audits both in the same transaction', async () => {
+    const db = createEcrMockDb();
+    const model = db.getCollection('rd_plm_ecrs').model;
+    const insert = vi.spyOn(model, 'create');
+    const update = vi.spyOn(model, 'update');
+    const audit = vi.spyOn(db.getCollection('rd_workbox_audit_logs').model, 'create');
+    const draft = await createEcr(db, {
+      ...draftInput, applicantName: '  申请甲  ',
+      reviewNodes: [{ role: 'dqe', assigneeName: ACTOR_DQE.name, assigneeUserId: ACTOR_DQE.userId }],
+    }, ACTOR_INIT);
+    const ecrNo = draft.ecrNo;
+    expect(draft).toMatchObject({ applicant: '申请甲', applicantUserId: ACTOR_INIT.userId });
+    const creation = insert.mock.calls[0]![1] as { transaction: unknown };
+    expect(creation.transaction).toBeTruthy();
+    expect(audit).toHaveBeenCalledWith(expect.objectContaining({
+      actor_user_id: ACTOR_INIT.userId, actor_name: ACTOR_INIT.name,
+      detail_json: { ecrNo, action: 'create', applicantName: '申请甲' },
+    }), creation);
+    const change = { ecrNo, action: 'update_applicant', expectedApplicant: draft.applicant, applicantName: '申请乙' };
+    await expect(transitionEcr(db, change, ACTOR_OTHER)).rejects.toMatchObject({ code: 'ECR_EDIT_FORBIDDEN' });
+    const saved = await transitionEcr(db, change, ACTOR_INIT);
+    expect(saved.ecr).toMatchObject({ status: 'draft', applicant: '申请乙', applicantUserId: ACTOR_INIT.userId });
+    const edit = update.mock.calls[0]![1] as { transaction: unknown };
+    expect(edit.transaction).toBeTruthy();
+    expect(audit).toHaveBeenLastCalledWith(expect.objectContaining({
+      actor_user_id: ACTOR_INIT.userId, actor_name: ACTOR_INIT.name,
+      detail_json: { ecrNo, action: 'update_applicant', applicantName: '申请乙' },
+    }), { transaction: edit.transaction });
+    await expect(transitionEcr(db, change, ACTOR_INIT)).rejects.toMatchObject({ code: 'ECR_EDIT_CONFLICT' });
+    const submitted = await transitionEcr(db, { ecrNo, action: 'submit_review' }, ACTOR_INIT);
+    expect(submitted.ecr.applicant).toBe('申请乙');
+    expect((await listEcrs(db, { q: '申请乙' })).items[0]?.applicant).toBe('申请乙');
+    await expect(transitionEcr(db, change, ACTOR_INIT)).rejects.toMatchObject({ code: 'INVALID_ECR_TRANSITION' });
+    expect(audit).toHaveBeenCalledTimes(3);
+  });
+
+  it('rejects contact details, personal identifiers and forged initiators before writing', async () => {
+    const db = createEcrMockDb();
+    const draft = await createEcr(db, draftInput, ACTOR_INIT);
+    for (const applicantName of ['demo@example.com', '138' + '0'.repeat(8), 'ou_' + 'a'.repeat(12), '7'.repeat(19)]) {
+      await expect(createEcr(db, { ...draftInput, applicantName }, ACTOR_INIT))
+        .rejects.toMatchObject({ code: 'INVALID_ECR_APPLICANT' });
+      await expect(transitionEcr(db, {
+        ecrNo: draft.ecrNo, action: 'update_applicant', expectedApplicant: draft.applicant, applicantName,
+      }, ACTOR_INIT)).rejects.toMatchObject({ code: 'INVALID_ECR_APPLICANT' });
+    }
+    await expect(createEcr(db, draftInput, { ...ACTOR_INIT, name: 'demo@example.com' }))
+      .rejects.toMatchObject({ code: 'INVALID_ECR_APPLICANT' });
+    await expect(createEcr(db, { ...draftInput, applicantUserId: 'other' }, ACTOR_INIT))
+      .rejects.toMatchObject({ code: 'INVALID_ECR_INPUT' });
+    expect(db.tables.get('rd_plm_ecrs')).toHaveLength(1);
+    expect(db.tables.get('rd_plm_ecrs')[0].applicant).toBe(ACTOR_INIT.name);
+    expect(db.tables.get('rd_workbox_audit_logs')).toHaveLength(1);
+  });
+
   it('ensures zero 23502 on old DB upgrade: all new fields allowNull: true with interface & uiSchema.title', async () => {
     const newFieldNames = [
       'apply_date',

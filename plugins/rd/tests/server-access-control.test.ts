@@ -170,6 +170,20 @@ describe('Access Control auth, RBAC fail-closed & capabilities', () => {
     expect(ctx2.status).toBe(403);
   });
 
+  it('returns only a safe current display name for form defaults', async () => {
+    const { db } = createMockAccessDb({
+      users: [{ id: 5, username: 'engineer' }],
+      rolesUsers: [{ userId: 5, roleName: 'rd_member' }],
+    });
+    const actions = createAccessControlActions(db);
+    for (const nickname of ['测试工程师', 'demo@example.com']) {
+      const ctx = makeCtx(db, { user: { id: 5, nickname } });
+      await actions.accessProfileMe(ctx, async () => {});
+      expect(ctx.status).toBe(200);
+      expect((ctx.body as any).data.displayName).toBe(nickname.includes('@') ? undefined : nickname);
+    }
+  });
+
   it('computes accurate role capabilities for accessProfileMe including pmo alias and narrow-only X-Role', async () => {
     const { db } = createMockAccessDb({
       users: [

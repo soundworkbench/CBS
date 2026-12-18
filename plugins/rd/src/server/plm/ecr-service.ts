@@ -20,6 +20,7 @@ import type {
   PlmEcrsListResponse,
 } from '../../shared/plm/index';
 import type { WorkbenchActor } from '../auth-helpers';
+import { safeDisplayName } from '../pii-guard';
 import { isPostgresDb } from '../sap-plm-service';
 import { getWhereUsed } from './bom-where-used-service';
 import {
@@ -180,6 +181,32 @@ export async function listEcrs(
   };
 }
 
+function resolveApplicant(name: string | undefined, actor: WorkbenchActor): string {
+  const applicant = safeDisplayName(name?.trim() || actor.name);
+  if (!applicant) {
+    throw new PlmServiceError('INVALID_ECR_APPLICANT', 400, '请填写申请人姓名，不得包含联系方式或个人标识');
+  }
+  return applicant;
+}
+
+async function auditEcrApplicant(
+  db: Database,
+  transaction: unknown,
+  actor: WorkbenchActor,
+  action: 'create' | 'update_applicant' | 'submit' | 'submit_review',
+  ecrNo: string,
+  applicantName: string,
+  nowMs: number,
+) {
+  await db.getCollection('rd_workbox_audit_logs')!.model.create({
+    action: action === 'create' ? 'plmEcrCreate' : 'plmEcrTransition',
+    actor_user_id: actor.userId,
+    actor_name: safeDisplayName(actor.name) ?? '研发成员',
+    detail_json: { ecrNo, action, applicantName },
+    created_at: new Date(nowMs),
+  }, { transaction });
+}
+
 export async function createEcr(
   db: Database,
   input: unknown,
@@ -194,6 +221,7 @@ export async function createEcr(
     });
   }
   const data = parsed.data;
+  const applicant = resolveApplicant(data.applicantName, actor);
   const targetMaterials = normalizeTargetMaterials(data.targetMaterials);
   if (targetMaterials.length === 0) {
     throw new PlmServiceError('INVALID_ECR_INPUT', 400, '请至少提供 1 个关联料号');
@@ -298,8 +326,8 @@ export async function createEcr(
   const status: PlmEcrStatus =
     data.submitImmediately === false ? 'draft' : isJlQa005 ? 'in_review' : 'evaluating';
 
-  const created = await model.create(
-    {
+  const insert = async (transaction: unknown) => {
+    const created = await model.create({
       ecr_no: ecrNo,
       title: data.title,
       reason_type: data.reasonType ?? '品质整改',
@@ -311,7 +339,7 @@ export async function createEcr(
       cycle_days_est: data.cycleDaysEst ?? 0,
       status,
       converted_ecn_no: null,
-      applicant: actor.name,
+      applicant,
       applicant_user_id: actor.userId,
       evaluator: null,
       evaluator_user_id: null,
@@ -335,11 +363,11 @@ export async function createEcr(
       notified_at: null,
       notified_by: null,
       created_at: new Date(nowMs),
-    },
-    txOpts,
-  );
-
-  return mapEcrRow(toPlain(created));
+    }, { transaction });
+    await auditEcrApplicant(db, transaction, actor, 'create', ecrNo, applicant, nowMs);
+    return mapEcrRow(toPlain(created));
+  };
+  return outerTransaction ? insert(outerTransaction) : db.sequelize.transaction(insert);
 }
 
 export async function transitionEcr(
@@ -384,57 +412,50 @@ export async function transitionEcr(
       }),
     );
 
-    if (action === 'submit') {
-      await ecrModel.update(
-        { status: transitionPlan.nextStatus, eval_note: evalNote ?? plain.eval_note },
-        { where: { ecr_no: ecrNo }, transaction },
-      );
-      return {
-        ok: true as const,
-        ecr: { ...ecr, status: transitionPlan.nextStatus, evalNote: evalNote ?? ecr.evalNote },
-      };
-    }
-
-    if (action === 'submit_review') {
+    const { applicantName, expectedApplicant } = parsed.data;
+    if (action === 'update_applicant' || action === 'submit' || action === 'submit_review') {
       if (ecr.isHistoricalImport) {
-        throw new PlmServiceError(
-          'HISTORICAL_IMPORT_READONLY',
-          409,
-          `历史导入记录 ${ecrNo} 不进入会签流程`,
-        );
+        throw new PlmServiceError('HISTORICAL_IMPORT_READONLY', 409, '历史导入记录不可编辑或提交');
       }
-      const sourceNodes =
-        inputReviewNodes ??
-        (ecr.reviewNodes ?? []).map((n) => ({
-          nodeId: n.nodeId,
-          role: n.role,
-          roleLabel: n.roleLabel,
-          assigneeName: n.assigneeName,
-          assigneeUserId: n.assigneeUserId ?? null,
-          required: n.required,
-        }));
-      const validatedNodes = normalizeAndValidateReviewNodes(sourceNodes, {
-        involvesCertification: Boolean(ecr.involvesCertification),
-        requireDqeAssignee: true,
-        applicantUserId: ecr.applicantUserId ?? actor.userId,
-      });
-      await ecrModel.update(
-        {
-          status: 'in_review',
-          review_nodes_json: validatedNodes,
-          eval_note: evalNote ?? plain.eval_note,
-        },
-        { where: { ecr_no: ecrNo }, transaction },
-      );
-      return {
-        ok: true as const,
-        ecr: {
-          ...ecr,
-          status: 'in_review',
-          reviewNodes: validatedNodes,
-          evalNote: evalNote ?? ecr.evalNote,
-        },
+      const editing = action === 'update_applicant' || applicantName !== undefined;
+      if (editing && (!actor.userId || actor.userId !== ecr.applicantUserId)) {
+        throw new PlmServiceError('ECR_EDIT_FORBIDDEN', 403, '仅原发起人可修改申请人');
+      }
+      if ((editing || expectedApplicant !== undefined) && expectedApplicant !== ecr.applicant) {
+        throw new PlmServiceError('ECR_EDIT_CONFLICT', 409, '申请人信息已变化，请刷新后重试');
+      }
+      // Submitting an existing draft without an edit must retain its delegated applicant.
+      const applicant = resolveApplicant(editing ? applicantName : ecr.applicant, actor);
+      let validatedNodes: PlmEcrReviewNode[] | undefined;
+      if (action === 'submit_review') {
+        const sourceNodes =
+          inputReviewNodes ??
+          (ecr.reviewNodes ?? []).map((n) => ({
+            nodeId: n.nodeId,
+            role: n.role,
+            roleLabel: n.roleLabel,
+            assigneeName: n.assigneeName,
+            assigneeUserId: n.assigneeUserId ?? null,
+            required: n.required,
+          }));
+        validatedNodes = normalizeAndValidateReviewNodes(sourceNodes, {
+          involvesCertification: Boolean(ecr.involvesCertification),
+          requireDqeAssignee: true,
+          applicantUserId: ecr.applicantUserId ?? actor.userId,
+        });
+      }
+      const changes = {
+        applicant,
+        status: transitionPlan.nextStatus,
+        ...(validatedNodes && { review_nodes_json: validatedNodes }),
+        ...(action !== 'update_applicant' && evalNote !== undefined && { eval_note: evalNote }),
       };
+      await ecrModel.update(changes, { where: { ecr_no: ecrNo }, transaction });
+      await auditEcrApplicant(db, transaction, actor, action, ecrNo, applicant, nowMs);
+      return { ok: true as const, ecr: mapEcrRow({ ...plain, ...changes }) };
+    }
+    if (applicantName !== undefined || expectedApplicant !== undefined) {
+      throw new PlmServiceError('INVALID_ECR_TRANSITION', 400, '当前操作不允许修改申请人');
     }
 
     if (action === 'approve' || action === 'reject') {
