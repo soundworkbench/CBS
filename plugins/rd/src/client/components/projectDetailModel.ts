@@ -244,12 +244,16 @@ export function detailStageSummaries(project: RdProject, nodes: WorkflowNode[], 
     }
     const prev = progress.get(node.nodeKey);
     const status = node.status ? workflowStatus(node.status) : prev ?? workflowStatus('not_started');
+    const gate = {
+      g: node.nodeType ? Number(node.nodeType === 'gate') : prev?.g ?? 0,
+      bd: node.laneKey ?? prev?.bd ?? 'eng',
+    };
     progress.set(node.nodeKey, {
       st: node.stageLabel || node.stageKey || prev?.st || '',
       t: node.code || prev?.t || '', n: node.name || prev?.n || '',
-      s: status.s, reviewStatus: reviewEvidence(status, node.criteria ?? [], node.deliverables ?? []),
-      sp: prev?.sp ?? 0, dl: prev?.dl ?? 0,
-      rc: node.progressTotal ?? prev?.rc ?? 0, rf: node.progressDone ?? prev?.rf ?? 0,
+      ...gate, s: status.s, reviewStatus: reviewEvidence({ ...status, ...gate }, node.criteria ?? [], node.deliverables ?? []),
+      approvalStatus: prev?.approvalStatus,
+      dl: prev?.dl ?? 0, rf: node.progressDone ?? prev?.rf ?? 0,
     });
   }
   return summarizeStages([...progress.values()], templateKey);
