@@ -47,6 +47,7 @@ export interface WorkflowNode {
   bd: WorkflowBand;
   s: WorkflowNodeStatus;
   reviewStatus?: 'blocked' | 'pre_review';
+  approvalStatus?: 'pending' | 'rejected';
   g: number; // 1 = review gate, 0 = activity
   t: string; // e.g. "DCP0", "TR1·DCP1"
   rl: string; // role name
