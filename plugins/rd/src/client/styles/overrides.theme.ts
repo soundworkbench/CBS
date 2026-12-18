@@ -4,6 +4,9 @@ const baseOverrides = `
 .cry-rd-root .rd-project-tabs > .sw-tabs { flex-wrap:nowrap; margin-bottom:12px; }
 .cry-rd-root .rd-project-tabs .rd-flow-stages { display:flex; flex-wrap:nowrap; padding:8px; gap:8px; }
 .cry-rd-root .rd-review { width:100%; justify-content:center; }
+.cry-rd-root .rd-project-list { min-width:0; }
+.cry-rd-root .rd-project-list :is(th,td):not(.sw-table-empty) { white-space:nowrap; overflow-wrap:normal; }
+.cry-rd-root .rd-project-list :is(th,td):has(> .rd-product-line) { min-width:112px; }
 .cry-rd-root .rd-project-list .rd-row-link { display:inline-flex; align-items:center; gap:4px; white-space:nowrap; }
 .cry-rd-root .rd-ai-alert { color:var(--destructive); }
 .cry-rd-root .rd-project-tabs [aria-pressed=true] { background:var(--muted); color:var(--primary); }

@@ -57,6 +57,28 @@ afterEach(() => {
 });
 
 describe('project roadmap and list', () => {
+  it('keeps product lines and adjacent short columns on one line within the table frame', () => {
+    const ln = '示例分组';
+    const { container } = render(<div className="cry-rd-root">
+      <style>{SCOPED_PLUGIN_OVERRIDES_CSS}</style>
+      <ProjectsView {...viewProps()} projects={[{ ...project, ln }]} />
+    </div>);
+    const table = container.querySelector<HTMLTableElement>('.rd-project-list .sw-table-frame table')!;
+    const headers = Array.from(table.tHead!.rows[0]!.cells);
+    const row = table.tBodies[0]!.rows[0]!;
+    for (const label of ['产品线', '项目类别', '阶段', '负责人', '计划发布与延期']) {
+      const header = headers.find(cell => cell.textContent === label)!;
+      const cell = row.cells[header.cellIndex]!;
+      expect(getComputedStyle(header).whiteSpace).toBe('nowrap');
+      expect(getComputedStyle(cell).whiteSpace).toBe('nowrap');
+      if (label === '产品线') {
+        expect(cell.textContent).toBe(ln);
+        expect(getComputedStyle(header).minWidth).toBe('112px');
+        expect(getComputedStyle(cell).minWidth).toBe('112px');
+      }
+    }
+  });
+
   it('uses one standard pill tablist outside the project card with no line indicator', () => {
     const props = viewProps();
     const { container } = render(<ProjectsView {...props} />);
