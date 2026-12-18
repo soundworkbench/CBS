@@ -6,7 +6,15 @@ import { Textarea } from '@soundworkbench/workbench-kit/patterns';
 import { RdSelect } from '../ui/RdSelect';
 import React, { useEffect, useState } from 'react';
 import { PlmApiError } from './plmApi.js';
-import type { PlmEcr, PlmEcrAction, PlmEcrReviewNode, PlmEcrTransitionInput } from '../../shared/plm/index.js';
+import type {
+  PlmEcr,
+  PlmEcrAction,
+  PlmEcrCreateInput,
+  PlmEcrReviewNode,
+  PlmEcrTransitionInput,
+  PlmPart,
+} from '../../shared/plm/index.js';
+import { PlmNewEcrFormContent } from './PlmNewEcrForm';
 
 import { CARD_BOX_STYLE, ECR_STATUS_META } from './ecrPresentation';
 
@@ -14,8 +22,10 @@ import { CARD_BOX_STYLE, ECR_STATUS_META } from './ecrPresentation';
 
 export interface PlmEcrDetailProps {
   ecr: PlmEcr;
+  parts?: PlmPart[];
   transitioning?: boolean;
   signingNode?: boolean;
+  updating?: boolean;
   onTransition: (
     ecr: PlmEcr,
     action: PlmEcrAction,
@@ -27,6 +37,8 @@ export interface PlmEcrDetailProps {
     decision: 'approved' | 'rejected',
     comment?: string,
   ) => Promise<void>;
+  onUpdateDraft?: (ecr: PlmEcr, input: PlmEcrCreateInput) => Promise<void>;
+  onCancel?: () => void;
   onOpenNotifyPreview?: (ecr: PlmEcr) => void;
   onSelectPartSap?: (sap: string) => void;
   onJumpToEcn?: (ecnId: string) => void;
@@ -40,10 +52,14 @@ const ECR_SWITCH_MODES = [
 
 export function PlmEcrDetailContent({
   ecr,
+  parts = [],
   transitioning = false,
   signingNode = false,
+  updating = false,
   onTransition,
   onSignoffNode,
+  onUpdateDraft,
+  onCancel,
   onOpenNotifyPreview,
   onSelectPartSap,
   onJumpToEcn,
@@ -114,6 +130,19 @@ export function PlmEcrDetailContent({
       }
     }
   };
+
+  if (ecr.status === 'draft' && !ecr.isHistoricalImport && onUpdateDraft) {
+    return (
+      <PlmNewEcrFormContent
+        key={ecr.ecrNo}
+        initialEcr={ecr}
+        parts={parts}
+        submitting={updating}
+        onSubmit={(input) => onUpdateDraft(ecr, input)}
+        onCancel={onCancel ?? (() => {})}
+      />
+    );
+  }
 
   return (
     <div

@@ -278,6 +278,10 @@ export interface PlmEcrCreateInput {
   formMode?: 'jl_qa_005' | 'legacy';
 }
 
+export interface PlmEcrUpdateInput extends PlmEcrCreateInput {
+  ecrNo: string;
+}
+
 export interface PlmEcrTransitionInput {
   applicantName?: string;
   expectedApplicant?: string;

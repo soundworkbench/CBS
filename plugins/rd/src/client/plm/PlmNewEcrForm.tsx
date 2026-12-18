@@ -9,6 +9,7 @@ import React, { useEffect, useState, type FormEvent } from 'react';
 import { fetchPlmParts, fetchPlmWhereUsed, searchPlmEmployeeDirectory } from './plmApi.js';
 import type {
   PlmDirectoryMember,
+  PlmEcr,
   PlmEcrCreateInput,
   PlmEcrReasonType,
   PlmEcrReviewNodeInput,
@@ -36,14 +37,51 @@ const REVIEW_ROLE_OPTIONS: Array<{ value: PlmEcrReviewRole; label: string }> = [
 
 export interface PlmNewEcrFormProps {
   parts: PlmPart[];
+  initialEcr?: PlmEcr;
   submitting?: boolean;
   onSubmit: (input: PlmEcrCreateInput) => Promise<void>;
   onCancel: () => void;
 }
 
+const DEFAULT_NOTIFY_DEPTS = ['研发部', '质量部 (DQE/SQE)', '生产制造部'];
+const DEFAULT_DISPOSITION = '现有库存自然消耗，新批次按变更后方案切换';
+
 interface DraftReviewNode extends PlmEcrReviewNodeInput {
   localId: string;
   selection?: PlmDirectoryMember;
+}
+
+function buildInitialReviewNodes(ecr?: PlmEcr): DraftReviewNode[] {
+  const existing = ecr?.reviewNodes ?? [];
+  const mapped: DraftReviewNode[] = existing.map((n, idx) => {
+    const name = n.assigneeName ?? '';
+    const memberKey = n.assigneeMemberKey ?? null;
+    const userId = n.assigneeUserId ?? null;
+    return {
+      localId: n.nodeId || `node_${n.role}_${idx + 1}`,
+      nodeId: n.nodeId,
+      role: n.role,
+      roleLabel: n.roleLabel,
+      assigneeName: name,
+      assigneeMemberKey: memberKey,
+      assigneeUserId: userId,
+      required: n.required,
+      selection: name && (memberKey || userId)
+        ? { name, memberKey, userId, departmentName: '' }
+        : undefined,
+    };
+  });
+  if (!mapped.some((n) => n.role === 'dqe')) {
+    mapped.unshift({
+      localId: 'dqe_locked',
+      role: 'dqe',
+      roleLabel: '质量人员 (DQE)',
+      assigneeName: '',
+      assigneeUserId: null,
+      required: true,
+    });
+  }
+  return mapped;
 }
 
 function optionKey(member: PlmDirectoryMember) {
@@ -120,6 +158,7 @@ function hasReviewer(node?: DraftReviewNode) {
 
 export function PlmNewEcrFormContent({
   parts,
+  initialEcr,
   submitting = false,
   onSubmit,
   onCancel,
@@ -127,53 +166,86 @@ export function PlmNewEcrFormContent({
   const today = new Date().toISOString().slice(0, 10);
   const { displayName } = useWorkbenchCapabilities();
   const [applicantInput, setApplicantInput] = useState<string>();
-  const applicantName = applicantInput ?? displayName ?? '';
-  const [applyDate, setApplyDate] = useState(today);
-  const [projectName, setProjectName] = useState('');
-  const [productModel, setProductModel] = useState('');
-  const [title, setTitle] = useState('');
+  const applicantName = applicantInput ?? initialEcr?.applicant ?? displayName ?? '';
+  const [applyDate, setApplyDate] = useState(
+    () => initialEcr?.applyDate || initialEcr?.createdAt?.slice(0, 10) || today,
+  );
+  const [projectName, setProjectName] = useState(() => initialEcr?.projectName ?? '');
+  const [productModel, setProductModel] = useState(() => initialEcr?.productModel ?? '');
+  const [title, setTitle] = useState(() => initialEcr?.title ?? '');
   const scopes = useDictionary('change_scope');
-  const [changeScope, setChangeScope] = useState('');
-  const [reasonType, setReasonType] = useState<PlmEcrReasonType>('品质整改');
-  const [beforeChangeDesc, setBeforeChangeDesc] = useState('');
-  const [afterChangePlan, setAfterChangePlan] = useState('');
+  const [changeScope, setChangeScope] = useState(() => initialEcr?.changeScope ?? '');
+  const [reasonType, setReasonType] = useState<PlmEcrReasonType>(
+    () => initialEcr?.reasonType ?? '品质整改',
+  );
+  const [beforeChangeDesc, setBeforeChangeDesc] = useState(
+    () => initialEcr?.beforeChangeDesc ?? '',
+  );
+  const [afterChangePlan, setAfterChangePlan] = useState(() => initialEcr?.afterChangePlan ?? '');
   const [selectedMaterials, setSelectedMaterials] = useState<string[]>(() =>
-    parts[0]?.sap ? [parts[0].sap] : [],
+    initialEcr ? [...(initialEcr.targetMaterials ?? [])] : parts[0]?.sap ? [parts[0].sap] : [],
   );
   const [sapQuery, setSapQuery] = useState('');
   const [sapSuggestions, setSapSuggestions] = useState<PlmPart[]>([]);
   const [whereUsedMap, setWhereUsedMap] = useState<Record<string, PlmWhereUsedResult>>({});
-  const [rohsCompliant, setRohsCompliant] = useState(false);
-  const [rdTestResult, setRdTestResult] = useState('');
-  const [qaTestResult, setQaTestResult] = useState('');
-  const [pilotRunQty, setPilotRunQty] = useState('0');
-  const [currentStock, setCurrentStock] = useState('0');
-  const [inTransitPo, setInTransitPo] = useState('0');
-  const [supplierWip, setSupplierWip] = useState('0');
-  const [disposition, setDisposition] = useState('现有库存自然消耗，新批次按变更后方案切换');
-  const [involvesCertification, setInvolvesCertification] = useState(false);
+  const [rohsCompliant, setRohsCompliant] = useState(() => Boolean(initialEcr?.rohsCompliant));
+  const [rdTestResult, setRdTestResult] = useState(() => initialEcr?.rdTestResult ?? '');
+  const [qaTestResult, setQaTestResult] = useState(() => initialEcr?.qaTestResult ?? '');
+  const [pilotRunQty, setPilotRunQty] = useState(() => String(initialEcr?.pilotRunQty ?? 0));
+  const [currentStock, setCurrentStock] = useState(() =>
+    String(initialEcr?.inventoryPlan?.currentStock ?? 0),
+  );
+  const [inTransitPo, setInTransitPo] = useState(() =>
+    String(initialEcr?.inventoryPlan?.inTransitPo ?? 0),
+  );
+  const [supplierWip, setSupplierWip] = useState(() =>
+    String(initialEcr?.inventoryPlan?.supplierWip ?? 0),
+  );
+  const [disposition, setDisposition] = useState(() =>
+    initialEcr ? (initialEcr.inventoryPlan?.disposition ?? '') : DEFAULT_DISPOSITION,
+  );
+  const [involvesCertification, setInvolvesCertification] = useState(() =>
+    Boolean(initialEcr?.involvesCertification),
+  );
 
   // Countersignature nodes: DQE always locked!
-  const [reviewNodes, setReviewNodes] = useState<DraftReviewNode[]>([
-    {
-      localId: 'dqe_locked',
-      role: 'dqe',
-      roleLabel: '质量人员 (DQE)',
-      assigneeName: '',
-      assigneeUserId: null,
-      required: true,
-    },
-  ]);
+  const [reviewNodes, setReviewNodes] = useState<DraftReviewNode[]>(() =>
+    buildInitialReviewNodes(initialEcr),
+  );
   const initialDirectory = useDirectorySearch('');
   const [newReviewer, setNewReviewer] = useState<PlmDirectoryMember>();
   const [newNodeRole, setNewNodeRole] = useState<PlmEcrReviewRole>('rd_lead');
 
-  const [notifyDepartments, setNotifyDepartments] = useState<string[]>([
-    '研发部',
-    '质量部 (DQE/SQE)',
-    '生产制造部',
-  ]);
+  const [notifyDepartments, setNotifyDepartments] = useState<string[]>(() =>
+    initialEcr ? [...(initialEcr.notifyDepartments ?? [])] : [...DEFAULT_NOTIFY_DEPTS],
+  );
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!initialEcr) return;
+    setApplicantInput(undefined);
+    setApplyDate(initialEcr.applyDate || initialEcr.createdAt?.slice(0, 10) || today);
+    setProjectName(initialEcr.projectName ?? '');
+    setProductModel(initialEcr.productModel ?? '');
+    setTitle(initialEcr.title ?? '');
+    setChangeScope(initialEcr.changeScope ?? '');
+    setReasonType(initialEcr.reasonType ?? '品质整改');
+    setBeforeChangeDesc(initialEcr.beforeChangeDesc ?? '');
+    setAfterChangePlan(initialEcr.afterChangePlan ?? '');
+    setSelectedMaterials([...(initialEcr.targetMaterials ?? [])]);
+    setRohsCompliant(Boolean(initialEcr.rohsCompliant));
+    setRdTestResult(initialEcr.rdTestResult ?? '');
+    setQaTestResult(initialEcr.qaTestResult ?? '');
+    setPilotRunQty(String(initialEcr.pilotRunQty ?? 0));
+    setCurrentStock(String(initialEcr.inventoryPlan?.currentStock ?? 0));
+    setInTransitPo(String(initialEcr.inventoryPlan?.inTransitPo ?? 0));
+    setSupplierWip(String(initialEcr.inventoryPlan?.supplierWip ?? 0));
+    setDisposition(initialEcr.inventoryPlan?.disposition ?? '');
+    setInvolvesCertification(Boolean(initialEcr.involvesCertification));
+    setReviewNodes(buildInitialReviewNodes(initialEcr));
+    setNotifyDepartments([...(initialEcr.notifyDepartments ?? [])]);
+    setErrorMsg(null);
+  }, [initialEcr?.ecrNo, initialEcr?.updatedAt]);
 
   // Auto-lock Product Manager & Project Manager when involvesCertification is toggled ON
   useEffect(() => {
@@ -322,14 +394,14 @@ export function PlmNewEcrFormContent({
         reasonType,
         applicantName: applicantName.trim(),
         applyDate: applyDate.trim() || today,
-        projectName: projectName.trim() || undefined,
-        productModel: productModel.trim() || undefined,
-        beforeChangeDesc: beforeChangeDesc.trim() || undefined,
-        afterChangePlan: afterChangePlan.trim() || undefined,
+        projectName: projectName.trim(),
+        productModel: productModel.trim(),
+        beforeChangeDesc: beforeChangeDesc.trim(),
+        afterChangePlan: afterChangePlan.trim(),
         targetMaterials: selectedMaterials,
         rohsCompliant,
-        rdTestResult: rdTestResult.trim() || undefined,
-        qaTestResult: qaTestResult.trim() || undefined,
+        rdTestResult: rdTestResult.trim(),
+        qaTestResult: qaTestResult.trim(),
         pilotRunQty: Number(pilotRunQty) || 0,
         inventoryPlan: {
           currentStock: Number(currentStock) || 0,
@@ -356,6 +428,7 @@ export function PlmNewEcrFormContent({
     <form
       onSubmit={handleFormSubmit}
       data-plm-new-ecr-form="true"
+      data-plm-ecr-draft-editor={initialEcr?.ecrNo}
       className="w-full max-w-[640px] overflow-x-hidden"
       style={{
         padding: 24,
@@ -366,6 +439,27 @@ export function PlmNewEcrFormContent({
         overflowX: 'hidden',
       }}
     >
+      {initialEcr && (
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 8,
+            flexWrap: 'wrap',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <span className="cs-badge">草稿</span>
+            <strong className="plm-code" style={{ fontSize: 13 }}>
+              {initialEcr.originalEcrNo ?? initialEcr.ecrNo}
+            </strong>
+          </div>
+          <span style={{ fontSize: 12, color: 'var(--sw-muted-text)' }}>
+            可继续编辑全部字段，点击「保存草稿」更新或「提交并发起会签」进入会签流程
+          </span>
+        </div>
+      )}
       {errorMsg && <div className="cs-alert cs-alert--danger">{errorMsg}</div>}
 
       {/* Segment 1: Basic Info */}
@@ -740,7 +834,7 @@ export function PlmNewEcrFormContent({
           data-plm-save-ecr-draft="true"
           onClick={() => void submitForm(false)}
         >
-          保存草稿
+          {submitting ? '保存中…' : '保存草稿'}
         </button>
         <button
           type="submit"
@@ -748,7 +842,7 @@ export function PlmNewEcrFormContent({
           disabled={submitting}
           data-plm-submit-ecr="true"
         >
-          {submitting ? '提交中…' : '提交发起会签'}
+          {submitting ? '提交中…' : initialEcr ? '提交并发起会签' : '提交发起会签'}
         </button>
       </div>
     </form>
