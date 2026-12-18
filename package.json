@@ -23,9 +23,16 @@
   },
   "packageManager": "pnpm@10.28.2",
   "devDependencies": {
+    "@tailwindcss/node": "4.1.13",
+    "cfb": "1.2.2",
+    "dxf-parser": "1.1.2",
+    "esbuild": "0.28.2",
+    "gerber-to-svg": "4.2.8",
+    "jszip": "3.10.2",
+    "node-unrar-js": "2.0.2",
+    "pcb-stackup": "4.2.8",
     "react": "18.2.0",
     "react-dom": "18.2.0",
-    "esbuild": "0.28.2",
-    "@tailwindcss/node": "4.1.13"
+    "whats-that-gerber": "4.2.7"
   }
 }
