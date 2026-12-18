@@ -51,6 +51,13 @@ export function formatBytes(bytes: number): string {
   return formatFileSize(bytes);
 }
 
+export function VaultPreviewMedia({ blobUrl, fileName, image }: { blobUrl: string; fileName: string; image: boolean }) {
+  return <div className="plm-vault-preview-frame">
+    {image ? <img src={blobUrl} alt={fileName} className="plm-vault-preview-img" />
+      : <iframe src={blobUrl} title={fileName} className="plm-vault-preview-pdf" />}
+  </div>;
+}
+
 export function isPreviewableFile(file: PlmVaultFile): boolean {
   const name = file.fileName.toLowerCase();
   const mime = (file.mimeType || '').toLowerCase();
