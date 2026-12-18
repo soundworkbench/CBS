@@ -1,10 +1,12 @@
+import { useWorkbenchCapabilities } from '../access-control/AccessControlContext';
+import { ApplicantField } from './EcrApplicantField';
 import { useDictionary } from '../admin-config/runtime';
 import { errorText } from '../api/feedback';
 import { Textarea } from '@soundworkbench/workbench-kit/patterns';
 import { RdSelect } from '../ui/RdSelect';
 import React, { useEffect, useState } from 'react';
 import { PlmApiError } from './plmApi.js';
-import type { PlmEcr, PlmEcrAction, PlmEcrReviewNode } from '../../shared/plm/index.js';
+import type { PlmEcr, PlmEcrAction, PlmEcrReviewNode, PlmEcrTransitionInput } from '../../shared/plm/index.js';
 
 import { CARD_BOX_STYLE, ECR_STATUS_META } from './ecrPresentation';
 
@@ -17,7 +19,7 @@ export interface PlmEcrDetailProps {
   onTransition: (
     ecr: PlmEcr,
     action: PlmEcrAction,
-    opts?: { evalNote?: string; switchMode?: string; overrideReason?: string },
+    opts?: Omit<PlmEcrTransitionInput, 'action' | 'ecrNo'>,
   ) => Promise<void>;
   onSignoffNode?: (
     ecr: PlmEcr,
@@ -46,6 +48,9 @@ export function PlmEcrDetailContent({
   onSelectPartSap,
   onJumpToEcn,
 }: PlmEcrDetailProps) {
+  const { userId, capabilities } = useWorkbenchCapabilities();
+  const [editedApplicant, setEditedApplicant] = useState<string>();
+  useEffect(() => setEditedApplicant(undefined), [ecr.ecrNo, ecr.applicant, ecr.status]);
   const reviewNodes = ecr.reviewNodes ?? [];
   const pendingNodes = reviewNodes.filter((n) => n.status === 'pending');
 
@@ -75,6 +80,8 @@ export function PlmEcrDetailContent({
     !ecr.isHistoricalImport && (ecr.status === 'draft' || ecr.status === 'rejected') && reviewNodes.length > 0;
   const canLegacySubmit =
     !ecr.isHistoricalImport && (ecr.status === 'draft' || ecr.status === 'rejected') && reviewNodes.length === 0;
+  const canEditApplicant = (canLegacySubmit || canSubmitReview) && capabilities.canWriteWorkbench
+    && Boolean(userId) && userId === ecr.applicantUserId;
   const canLegacyEvaluate = !ecr.isHistoricalImport && ecr.status === 'evaluating';
   const canConvert = ecr.status === 'approved' || ecr.status === 'approved_pending_notify';
 
@@ -92,7 +99,10 @@ export function PlmEcrDetailContent({
   const handleAction = async (action: PlmEcrAction, override?: string) => {
     setSodError(null);
     try {
+      const savingApplicant = canEditApplicant && editedApplicant !== undefined
+        && (action === 'update_applicant' || action === 'submit' || action === 'submit_review');
       await onTransition(ecr, action, {
+        ...(savingApplicant && { applicantName: editedApplicant.trim(), expectedApplicant: ecr.applicant }),
         evalNote: evalNote.trim() || undefined,
         switchMode: action === 'convert_to_ecn' ? switchMode : undefined,
         overrideReason: override?.trim() || undefined,
@@ -296,7 +306,7 @@ export function PlmEcrDetailContent({
         </div>
       )}
 
-      {/* Section 3: Electronic JL-QA-005 V1.5 Form Read-Only View */}
+      {/* Section 3: Electronic JL-QA-005 V1.5 Form */}
       <div style={CARD_BOX_STYLE} data-plm-jl-qa-005-sheet="true">
         <div style={{ fontWeight: 600, fontSize: 14, marginBottom: 12, paddingBottom: 8, borderBottom: '1px solid var(--sw-border)' }}>
           《设计变更评审单 (JL-QA-005 V1.5)》电子表单
@@ -304,7 +314,20 @@ export function PlmEcrDetailContent({
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 10, fontSize: 13 }}>
           <div><span style={{ color: 'var(--sw-muted-text)' }}>变更编号：</span><strong className="plm-code">{ecr.originalEcrNo ?? ecr.ecrNo}</strong></div>
           <div><span style={{ color: 'var(--sw-muted-text)' }}>申请日期：</span>{ecr.applyDate || ecr.createdAt.slice(0, 10)}</div>
-          <div><span style={{ color: 'var(--sw-muted-text)' }}>申请人：</span>{ecr.applicant || '—'}</div>
+          {canEditApplicant ? (
+            <div style={{ gridColumn: '1 / -1', display: 'flex', gap: 8, alignItems: 'end' }}>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <ApplicantField value={editedApplicant ?? ecr.applicant} onChange={setEditedApplicant} disabled={transitioning} />
+              </div>
+              <button type="button" className="cs-btn plm-btn-sm"
+                disabled={transitioning || editedApplicant === undefined || editedApplicant.trim() === ecr.applicant}
+                onClick={() => void handleAction('update_applicant')}>
+                保存申请人
+              </button>
+            </div>
+          ) : (
+            <div style={{ overflowWrap: 'anywhere' }}><span style={{ color: 'var(--sw-muted-text)' }}>申请人：</span>{ecr.applicant || '—'}</div>
+          )}
           {ecr.changeScope && <div>变更范围 · {scopes.label(ecr.changeScope)}</div>}
           <div><span style={{ color: 'var(--sw-muted-text)' }}>变更动因：</span>{ecr.reasonType}</div>
           <div><span style={{ color: 'var(--sw-muted-text)' }}>项目名称：</span>{ecr.projectName || '—'}</div>

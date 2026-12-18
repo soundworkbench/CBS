@@ -45,6 +45,7 @@ export function mapEcrRow(raw: Record<string, any>): PlmEcr {
     convertedEcnNo: raw.converted_ecn_no ? String(raw.converted_ecn_no) : null,
     applicant: String(raw.applicant ?? ''),
     applicantUserId: raw.applicant_user_id ? String(raw.applicant_user_id) : null,
+    submittedByUserId: raw.submitted_by_user_id ? String(raw.submitted_by_user_id) : null,
     evaluator: raw.evaluator ? String(raw.evaluator) : null,
     evaluatorUserId: raw.evaluator_user_id ? String(raw.evaluator_user_id) : null,
     evalNote: raw.eval_note ? String(raw.eval_note) : null,

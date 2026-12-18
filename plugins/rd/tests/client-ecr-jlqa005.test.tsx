@@ -3,6 +3,8 @@ import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { searchPlmEmployeeDirectory } from '../src/client/plm/plmApi';
+import { AccessControlProvider } from '../src/client/access-control/AccessControlContext';
+import { computeWorkbenchCapabilities } from '../src/shared/access-control';
 import { chooseOption } from './rd-select';
 import type { PlmEcr } from '../src/shared/plm/index';
 
@@ -110,6 +112,61 @@ const SAMPLE_ECR: PlmEcr = {
 };
 
 describe('JL-QA-005 V1.5 ECR Frontend Components', () => {
+  const profile = {
+    userId: 'u_init', displayName: '测试工程师', roles: ['rd_member'],
+    ...computeWorkbenchCapabilities(['rd_member'], { rolesVerifiedFromDb: true }),
+  };
+
+  it('prefills the signed-in name and lets a typed or suggested name replace it', async () => {
+    const onSubmit = vi.fn().mockResolvedValue(undefined);
+    const { container, getByLabelText } = render(
+      <AccessControlProvider initialProfile={profile}>
+        <PlmNewEcrFormContent parts={[{ sap: 'DEMO' } as any]} onSubmit={onSubmit} onCancel={vi.fn()} />
+      </AccessControlProvider>,
+    );
+    const input = getByLabelText('申请人') as HTMLInputElement;
+    expect(input.value).toBe(profile.displayName);
+    fireEvent.change(container.querySelector('#plmNewEcrTitle')!, { target: { value: '代申请测试' } });
+    const save = container.querySelector('[data-plm-save-ecr-draft]')!;
+    fireEvent.click(save);
+    expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ applicantName: profile.displayName }));
+    fireEvent.change(input, { target: { value: '  申请甲  ' } });
+    fireEvent.click(save);
+    expect(onSubmit).toHaveBeenLastCalledWith(expect.objectContaining({ applicantName: '申请甲' }));
+    fireEvent.change(input, { target: { value: '王' } });
+    await waitFor(() => expect(input.list?.querySelector('option[value="王产品"]')).toBeTruthy());
+    fireEvent.change(input, { target: { value: '王产品' } });
+    fireEvent.click(save);
+    expect(onSubmit).toHaveBeenLastCalledWith(expect.objectContaining({ applicantName: '王产品' }));
+    expect(onSubmit.mock.calls.at(-1)![0]).not.toHaveProperty('applicantUserId');
+  });
+
+  it('shows the stored applicant in list and detail and saves edits to the same draft', () => {
+    const ecr = { ...SAMPLE_ECR, applicant: '申请乙' };
+    const onTransition = vi.fn().mockResolvedValue(undefined);
+    const { container, rerender, getByLabelText, getByText } = render(
+      <AccessControlProvider initialProfile={profile}>
+        <PlmEcrBoard ecrs={[ecr]} searchQuery="" selectedEcrNo={null} onSelectEcr={vi.fn()} onOpenNewEcr={vi.fn()} />
+        <PlmEcrDetailContent ecr={ecr} onTransition={onTransition} />
+      </AccessControlProvider>,
+    );
+    expect(container.querySelector('[data-plm-ecr-card]')?.textContent).toContain('申请人：申请乙');
+    expect(container.querySelector('[data-plm-jl-qa-005-sheet]')?.textContent).toContain('申请人：申请乙');
+    expect(container.querySelector('input[list]')).toBeNull();
+    const draft = { ...ecr, status: 'draft' as const };
+    rerender(
+      <AccessControlProvider initialProfile={profile}>
+        <PlmEcrDetailContent ecr={draft} onTransition={onTransition} />
+      </AccessControlProvider>,
+    );
+    const input = getByLabelText('申请人') as HTMLInputElement;
+    expect(input.value).toBe('申请乙');
+    fireEvent.change(input, { target: { value: '申请丙' } });
+    fireEvent.click(getByText('保存申请人'));
+    expect(onTransition).toHaveBeenCalledWith(draft, 'update_applicant',
+      expect.objectContaining({ applicantName: '申请丙', expectedApplicant: '申请乙' }));
+  });
+
   it('renders PlmEcrBoard with 3 top tabs (<=5 chars), zero native <select>, progress bar and actions', () => {
     const onSelectEcr = vi.fn();
     const onOpenNewEcr = vi.fn();

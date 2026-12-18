@@ -521,7 +521,17 @@ export function createPlmCoreActions(db: Database): Record<string, ResourcerActi
               return;
             }
             const body = getRequestBody(ctx);
-            sendJson(ctx, await transitionEcr(db, body, auth.actor));
+            const isAdminOrPmo = auth.roles.some(
+              (r) =>
+                r === 'root' ||
+                r === 'admin' ||
+                r === 'rd_admin' ||
+                r === 'rd_builder' ||
+                r === 'plm_admin' ||
+                r === 'rd_pmo' ||
+                r === 'pmo',
+            );
+            sendJson(ctx, await transitionEcr(db, body, auth.actor, { isAdminOrPmo }));
           } catch (err) {
             handleActionError(ctx, err);
           }

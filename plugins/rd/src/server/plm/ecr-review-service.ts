@@ -102,6 +102,32 @@ export async function signoffEcrReviewNode(
       );
     }
 
+    // Separation of Duties (SoD): applicant and actual submitter MUST NOT sign off their own ECR
+    const applicantId = ecr.applicantUserId?.trim() || null;
+    const submitterId = ecr.submittedByUserId?.trim() || null;
+    const applicantName = ecr.applicant?.trim() || null;
+    const isSameApplicantById = Boolean(applicantId && actorUserId && applicantId === actorUserId);
+    const isSameSubmitterById = Boolean(submitterId && actorUserId && submitterId === actorUserId);
+    const isSameApplicantByLegacyName = Boolean(
+      !applicantId && applicantName && actor.name.trim() && applicantName === actor.name.trim(),
+    );
+    if (isSameApplicantById || isSameSubmitterById || isSameApplicantByLegacyName) {
+      throw new PlmServiceError(
+        'SOD_VIOLATION',
+        403,
+        isSameSubmitterById && !isSameApplicantById
+          ? `变更申请 ${ecrNo} 触发职责分离（SoD）约束：实际提交人（${actor.name}）严禁自行签批会签节点「${targetNode.roleLabel}」`
+          : `变更申请 ${ecrNo} 触发职责分离（SoD）约束：申请人（${actor.name}）严禁自行签批会签节点「${targetNode.roleLabel}」`,
+        {
+          ecrNo,
+          nodeId,
+          applicantUserId: applicantId,
+          submittedByUserId: submitterId,
+          actorUserId,
+        },
+      );
+    }
+
     const matchesUserId = Boolean(expectedUserId && actorUserId && expectedUserId === actorUserId);
     const allowed = Boolean((options.isAdmin && !targetNode.assigneeMemberKey) || matchesUserId);
     if (!allowed) {
@@ -114,27 +140,6 @@ export async function signoffEcrReviewNode(
           expectedAssignee: targetNode.assigneeName,
           expectedAssigneeUserId: expectedUserId,
           actorName: actor.name,
-          actorUserId,
-        },
-      );
-    }
-
-    // Separation of Duties (SoD): applicant MUST NOT sign off their own ECR
-    const applicantId = ecr.applicantUserId?.trim() || null;
-    const applicantName = ecr.applicant?.trim() || null;
-    const isSameApplicantById = Boolean(applicantId && actorUserId && applicantId === actorUserId);
-    const isSameApplicantByLegacyName = Boolean(
-      !applicantId && applicantName && actor.name.trim() && applicantName === actor.name.trim(),
-    );
-    if (isSameApplicantById || isSameApplicantByLegacyName) {
-      throw new PlmServiceError(
-        'SOD_VIOLATION',
-        403,
-        `变更申请 ${ecrNo} 触发职责分离（SoD）约束：申请人（${actor.name}）严禁自行签批会签节点「${targetNode.roleLabel}」`,
-        {
-          ecrNo,
-          nodeId,
-          applicantUserId: applicantId,
           actorUserId,
         },
       );

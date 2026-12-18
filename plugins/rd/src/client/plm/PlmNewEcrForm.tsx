@@ -1,3 +1,5 @@
+import { useWorkbenchCapabilities } from '../access-control/AccessControlContext';
+import { ApplicantField } from './EcrApplicantField';
 import { useDictionary } from '../admin-config/runtime';
 import { ECR_DEFAULT_NOTIFY_DEPARTMENTS } from '../../shared/plm/ecr-departments.js';
 import { errorText } from '../api/feedback';
@@ -123,6 +125,9 @@ export function PlmNewEcrFormContent({
   onCancel,
 }: PlmNewEcrFormProps) {
   const today = new Date().toISOString().slice(0, 10);
+  const { displayName } = useWorkbenchCapabilities();
+  const [applicantInput, setApplicantInput] = useState<string>();
+  const applicantName = applicantInput ?? displayName ?? '';
   const [applyDate, setApplyDate] = useState(today);
   const [projectName, setProjectName] = useState('');
   const [productModel, setProductModel] = useState('');
@@ -315,6 +320,7 @@ export function PlmNewEcrFormContent({
         title: title.trim(),
         ...(changeScope && { changeScope }),
         reasonType,
+        applicantName: applicantName.trim(),
         applyDate: applyDate.trim() || today,
         projectName: projectName.trim() || undefined,
         productModel: productModel.trim() || undefined,
@@ -376,6 +382,7 @@ export function PlmNewEcrFormContent({
               onChange={(e) => setApplyDate(e.target.value)}
             />
           </div>
+          <ApplicantField value={applicantName} onChange={setApplicantInput} disabled={submitting} />
           <div className="plm-field">
             <label htmlFor="rdChangeScope">变更范围</label>
             <RdSelect id="rdChangeScope" value={changeScope} onValueChange={setChangeScope}
