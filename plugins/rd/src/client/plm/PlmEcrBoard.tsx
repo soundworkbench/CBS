@@ -441,7 +441,7 @@ export function PlmEcrBoard({
                       data-plm-ecr-open-detail={ecr.ecrNo}
                       onClick={() => onSelectEcr(ecr)}
                     >
-                      会签详情
+                      {canWrite && ecr.status === 'draft' && !ecr.isHistoricalImport ? '编辑草稿' : '会签详情'}
                     </button>
                     {onOpenNotifyPreview && (
                       <button

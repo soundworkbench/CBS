@@ -7,6 +7,7 @@ export {
   PartRequestReviewSchema,
   BaselineFreezeSchema,
   EcrCreateSchema,
+  EcrUpdateSchema,
   EcrTransitionSchema,
   EcnSignoffSchema,
   EcnVerifyCloseSchema,
@@ -35,6 +36,7 @@ export {
 export {
   listEcrs,
   createEcr,
+  updateEcr,
   transitionEcr,
   signoffEcrReviewNode,
   previewEcrNotification,
