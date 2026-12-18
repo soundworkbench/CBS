@@ -65,8 +65,9 @@ describe('formatFileSize shared pure helpers (#272)', () => {
     expect(formatProjectDisplayName(undefined, undefined)).toBe('未关联项目');
     expect(formatProjectDisplayName('MEEGLE-UNLINKED')).toBe('未关联项目');
     expect(formatProjectDisplayName('UNLINKED_PROJECT')).toBe('未关联项目');
-    expect(formatProjectDisplayName('MEEGLE-9988')).toBe('未关联项目');
-    expect(formatProjectDisplayName('MEEGLE-9988', 'MEEGLE-9988')).toBe('未关联项目');
+    expect(formatProjectDisplayName('MEEGLE-9988')).toBe('已关联项目');
+    expect(formatProjectDisplayName('MEEGLE-9988', 'MEEGLE-9988')).toBe('已关联项目');
+    expect(formatProjectDisplayName('PRJ-MEEGLE-101')).toBe('已关联项目');
     expect(formatProjectDisplayName('MEEGLE-9988', '防爆声学成像仪 X2')).toBe('防爆声学成像仪 X2');
   });
 

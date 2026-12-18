@@ -32,6 +32,12 @@ export function formatProjectDisplayName(id?: string | null, name?: string | nul
   if (cleanId && !isUnlinkedProjectId(cleanId) && !MEEGLE_ID_RE.test(cleanId)) {
     return cleanId;
   }
+  if (
+    (cleanId && !isUnlinkedProjectId(cleanId) && MEEGLE_ID_RE.test(cleanId)) ||
+    (cleanName && !isUnlinkedProjectId(cleanName) && MEEGLE_ID_RE.test(cleanName))
+  ) {
+    return '已关联项目';
+  }
   return '未关联项目';
 }
 
