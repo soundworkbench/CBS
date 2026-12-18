@@ -1,3 +1,4 @@
+import { checkPreviewRequest, servePreview } from './preview/response';
 import type { Database } from '@nocobase/database';
 import {
   getActorFromContext,
@@ -167,7 +168,14 @@ export function createPlmVaultAndP3Actions(db: Database): Record<string, Resourc
             const baseActor = getActorFromContext(ctx);
             const roles = await resolveEffectiveRoleNames(ctx, db);
             const actor = { ...baseActor, roles };
-            const dl = await downloadVaultFile(db, fileId, inline, process.env, actor);
+            const preview = getQueryString(ctx, 'preview');
+            if (preview !== undefined) checkPreviewRequest(ctx, roles, preview);
+            const dl = await downloadVaultFile(db, fileId, inline, process.env, actor, preview !== undefined);
+            if (preview !== undefined) {
+              await servePreview(ctx, preview, dl.file.fileName, dl.buffer);
+              await next();
+              return;
+            }
             ctx.withoutDataWrapping = true;
             for (const [headerName, headerVal] of Object.entries(dl.headers)) {
               if (typeof ctx.set === 'function') {

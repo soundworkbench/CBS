@@ -37,6 +37,8 @@ export interface OcctModule {
   ReadBrepFile(buffer: Uint8Array, params?: Record<string, unknown> | null): OcctImportResult;
 }
 
+export const DEFAULT_OCCT_ASSET_BASE = '/workbench-assets/occt/';
+
 export const OCCT_UNAVAILABLE = '未配置三维预览资源，请返回图档仓下载原文件。';
 
 const loadMessages = {
@@ -63,6 +65,17 @@ export function resolveOcctAssetBase(overrideBase?: string): string {
   const raw = (overrideBase || fromWindow).trim();
   if (!/^\/(?!\/)[A-Za-z0-9_./@-]+$/.test(raw) || raw.split('/').includes('..')) return '';
   return raw.endsWith('/') ? raw : `${raw}/`;
+}
+
+export function resolveDefaultOcctAssetBase(overrideBase?: string): string {
+  const explicit = resolveOcctAssetBase(overrideBase);
+  if (explicit) return explicit;
+  const hasWindowOverride =
+    typeof window !== 'undefined' &&
+    typeof (window as unknown as Record<string, unknown>).__SWB_PLM_3D_ASSET_BASE__ === 'string' &&
+    String((window as unknown as Record<string, unknown>).__SWB_PLM_3D_ASSET_BASE__).trim().length > 0;
+  if ((overrideBase && overrideBase.trim().length > 0) || hasWindowOverride) return '';
+  return DEFAULT_OCCT_ASSET_BASE;
 }
 
 export function loadOcctEngine(overrideBase?: string): Promise<OcctModule> {
