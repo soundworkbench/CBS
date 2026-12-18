@@ -333,6 +333,13 @@ export function PlmVaultUploadDrawer({
   );
 }
 
+export function VaultPreviewMedia({ blobUrl, fileName, image }: { blobUrl: string; fileName: string; image: boolean }) {
+  return <div className="plm-vault-preview-frame">
+    {image ? <img src={blobUrl} alt={fileName} className="plm-vault-preview-img" />
+      : <iframe src={blobUrl} title={fileName} className="plm-vault-preview-pdf" />}
+  </div>;
+}
+
 export interface PlmVaultPreviewDrawerProps {
   file: PlmVaultFile;
   onDownload: (file: PlmVaultFile) => void;
@@ -405,14 +412,8 @@ export function PlmVaultPreviewDrawer({ file, onDownload }: PlmVaultPreviewDrawe
         <div className="plm-empty">正在安全加载预览…</div>
       ) : errorMsg ? (
         <div className="cs-alert cs-alert--danger">{errorMsg}</div>
-      ) : blobUrl && isImg ? (
-        <div className="plm-vault-preview-frame">
-          <img src={blobUrl} alt={file.fileName} className="plm-vault-preview-img" />
-        </div>
-      ) : blobUrl && isPdf ? (
-        <div className="plm-vault-preview-frame">
-          <iframe src={blobUrl} title={file.fileName} className="plm-vault-preview-pdf" />
-        </div>
+      ) : blobUrl && (isImg || isPdf) ? (
+        <VaultPreviewMedia blobUrl={blobUrl} fileName={file.fileName} image={isImg} />
       ) : (
         <div className="plm-empty">该文件类型不支持内嵌预览，请点击下方按钮安全下载。</div>
       )}
