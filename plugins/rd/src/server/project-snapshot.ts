@@ -302,6 +302,22 @@ function projectRowToRecord(
   return { project, roadmap, workflow };
 }
 
+async function reviewApprovals(db: Database) {
+  const rows = await db.getCollection('rd_feishu_approval_cards')?.model.findAll({
+    attributes: ['id', 'target_type', 'target_id', 'status'],
+    where: { target_type: 'ipd_review' }, raw: true,
+  });
+  const latest = new Map<string, { id: number; status: string }>();
+  for (const row of rows ?? []) {
+    const card = toPlain(row);
+    if (card.target_type !== 'ipd_review') continue;
+    const target = String(card.target_id);
+    const id = Number(card.id ?? 0);
+    if (id > (latest.get(target)?.id ?? -1)) latest.set(target, { id, status: card.status });
+  }
+  return latest;
+}
+
 async function applyNativeReviews(db: Database, projects: Record<string, any>[], nodes: Map<string, WorkflowNode[]>) {
   const nativeIds = projects.filter(p => (p.source === 'native' || p.data_source === 'native')
     && nodes.has(String(p.work_item_id))).map(p => String(p.work_item_id));
@@ -350,11 +366,12 @@ export async function buildSnapshotFromDb(
   view: 'full' | 'roadmap' | 'projects' = 'full',
 ): Promise<RdSnapshotResponse> {
   const projModel = db.getCollection('rd_projects')!.model;
-  const [projRowsRaw, nodeRowsRaw] = await Promise.all([
+  const [projRowsRaw, nodeRowsRaw, approvals] = await Promise.all([
     projModel.findAll({ order: [['id', 'ASC']], raw: true }),
     view === 'projects'
       ? []
       : db.getCollection('rd_workflow_nodes')!.model.findAll({ order: [['sync_order', 'ASC'], ['id', 'ASC']], raw: true }),
+    view === 'full' ? reviewApprovals(db) : undefined,
   ]);
 
   const nodesByProj = new Map<string, WorkflowNode[]>();
@@ -364,7 +381,19 @@ export async function buildSnapshotFromDb(
     if (plain.is_tailored_out === true || plain.archived === true) continue;
     const pid = String(plain.project_work_item_id);
     const list = nodesByProj.get(pid) ?? [];
-    list.push(nodeRowToWorkflowNode(plain));
+    const node = nodeRowToWorkflowNode(plain);
+    if (approvals?.size) {
+      // Writeback uses project::node or the row ID. Older review flows used : and /.
+      const targets = [`${pid}::${node.k}`, `${pid}:${node.k}`, `${pid}/${node.k}`];
+      if (plain.id != null) targets.push(String(plain.id));
+      let latest: { id: number; status: string } | undefined;
+      for (const target of targets) {
+        const card = approvals.get(target);
+        if (card && (!latest || card.id > latest.id)) latest = card;
+      }
+      if (latest?.status === 'pending' || latest?.status === 'rejected') node.approvalStatus = latest.status;
+    }
+    list.push(node);
     nodesByProj.set(pid, list);
   }
 

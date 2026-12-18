@@ -95,31 +95,44 @@ export function workflowStatus(status: string): Pick<WorkflowNode, 's' | 'review
   }
 }
 
+type GateFields = Pick<WorkflowNode, 'g' | 'bd'>;
+
+function isGate(node: GateFields) {
+  return node.g === 1 || node.bd === 'gate';
+}
+
 export function reviewEvidence(
-  status: Pick<WorkflowNode, 's' | 'reviewStatus'>,
+  status: Pick<WorkflowNode, 's' | 'reviewStatus'> & GateFields,
   criteria: { verdict: string; isVeto: boolean }[],
   deliverables: { isRequired: boolean; lastVerifiedStatus: string }[],
 ): WorkflowNode['reviewStatus'] {
-  const required = deliverables.filter(d => d.isRequired);
-  if (criteria.some(c => c.verdict === 'fail') || required.some(d => d.lastVerifiedStatus === 'block'))
+  if (status.reviewStatus === 'blocked' || criteria.some(c => c.verdict === 'fail')
+    || deliverables.some(d => d.isRequired && d.lastVerifiedStatus === 'block'))
     return 'blocked';
-  if (status.s === 'finished' && (required.some(d => d.lastVerifiedStatus !== 'pass')
-    || criteria.some(c => c.verdict === 'pending' || (c.isVeto && c.verdict !== 'pass'))))
+  if (isGate(status) && status.s === 'finished'
+    && criteria.some(c => c.verdict === 'pending' || (c.isVeto && c.verdict !== 'pass')))
     return 'pre_review';
   return status.reviewStatus;
 }
 
-export type ProgressNode = Pick<WorkflowNode, 's' | 'reviewStatus' | 'dl' | 'sp' | 'rc' | 'rf'>;
+export type ProgressNode = GateFields & Pick<WorkflowNode, 's' | 'reviewStatus' | 'approvalStatus' | 'dl' | 'rf'>;
 
 export function reviewState(nodes: ProgressNode[]) {
   const active = nodes.filter(n => n.s !== 'skipped');
-  if (active.some(n => n.reviewStatus === 'blocked' || (n.s !== 'finished' && n.dl > 0)))
-    return { tone: 'danger', label: '有卡点' } as const;
-  if (active.some(n => n.reviewStatus === 'pre_review' || n.sp || (n.s === 'finished' && n.rf < n.rc)))
-    return { tone: 'warn', label: '待核验' } as const;
-  if (active.length && active.every(n => n.s === 'finished')) return { tone: 'ok', label: '已通过' } as const;
-  if (active.some(n => n.s !== 'not_started' || n.rf > 0)) return { tone: 'info', label: '进行中' } as const;
-  return { tone: 'quiet', label: '未开始' } as const;
+  if (active.some(n => n.reviewStatus === 'blocked' || n.approvalStatus === 'rejected'
+    || (n.s !== 'finished' && n.dl > 0)))
+    return { status: 'blocked', tone: 'danger', label: '有卡点' } as const;
+  // Upload counts and instant-finish flags are risk signals, not review decisions.
+  const waitingForGate = active.some(n => isGate(n) && n.s === 'not_started')
+    && active.some(n => !isGate(n)) && active.every(n => isGate(n) || n.s === 'finished');
+  if (waitingForGate || active.some(n => n.reviewStatus === 'pre_review' || n.approvalStatus === 'pending'
+    || (isGate(n) && n.s === 'doing')))
+    return { status: 'pending', tone: 'warn', label: '待核验' } as const;
+  if (active.length && active.every(n => n.s === 'finished'))
+    return { status: 'passed', tone: 'ok', label: '已通过' } as const;
+  if (active.some(n => n.s !== 'not_started' || n.rf > 0))
+    return { status: 'in_progress', tone: 'info', label: '进行中' } as const;
+  return { status: 'not_started', tone: 'quiet', label: '未开始' } as const;
 }
 
 export type ProjectStageSummary = ReturnType<typeof reviewState> & {

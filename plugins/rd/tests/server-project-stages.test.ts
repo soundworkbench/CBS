@@ -1,10 +1,83 @@
 import { describe, expect, it, vi } from 'vitest';
 import { buildSnapshotFromDb } from '../src/server/project-snapshot';
-import { normalizeProjectStage, summarizeStages } from '../src/shared/projectStages';
+import { normalizeProjectStage, summarizeStages, workflowStatus } from '../src/shared/projectStages';
+import { projectRows } from '../src/client/components/projectModel';
+import { detailStageSummaries } from '../src/client/components/projectDetailModel';
 
 const labels = ['立项', '概念', '计划', '开发EVT', '验证DVT', '试产PVT', '发布MP'];
 
 describe('project stage projection', () => {
+  describe.each([
+    ['ipd_product_dev_flow_20260923', 6],
+    ['pdp_demo_v1', 7],
+  ] as const)('%s', (templateKey, length) => {
+    const node = (status: string, gate = false) => ({
+      ...workflowStatus(status), g: Number(gate), bd: 'eng' as const, dl: 0, rf: 0,
+      st: '开发', t: '', n: '合成节点',
+    });
+    function development(...nodes: ReturnType<typeof node>[]) {
+      const summaries = summarizeStages(nodes, templateKey);
+      expect(summaries).toHaveLength(length);
+      return summaries.find(s => s.key === 'develop');
+    }
+
+    it.each([11, 17, 4])('passes %i completed nodes without separate review records', count => {
+      const nodes = Array.from({ length: count }, (_, i) => ({ ...node('done', i === 0), sp: 1, rc: 2 }));
+      expect(development(...nodes)).toMatchObject({ status: 'passed', label: '已通过', done: count, total: count });
+    });
+
+    it('counts only applicable nodes and never passes an empty stage', () => {
+      const excluded = [node('skipped'), node('not_applicable', true)];
+      expect(development(...excluded)).toMatchObject({ label: '未开始', done: 0, total: 0 });
+      expect(development(node('completed'), ...excluded)).toMatchObject({ label: '已通过', done: 1, total: 1 });
+    });
+
+    it('distinguishes work in progress from active or outstanding gates', () => {
+      const gate = node('not_started', true);
+      expect(development(node('not_started'), gate)).toMatchObject({ label: '未开始', done: 0, total: 2 });
+      expect(development(node('doing'), gate)).toMatchObject({ label: '进行中', done: 0 });
+      expect(development(node('done'), node('not_started'), gate)).toMatchObject({ label: '进行中', done: 1 });
+      expect(development(node('done'), gate)).toMatchObject({ label: '待核验', done: 1, total: 2 });
+      expect(development(node('doing'), node('pre_review', true))).toMatchObject({ label: '待核验' });
+      expect(development(node('in_progress', true))).toMatchObject({ label: '待核验' });
+    });
+
+    it('keeps latest scoped approval decisions in the list and refreshed detail', async () => {
+      const ids = ['A', 'B', 'C', 'D'];
+      const tables: Record<string, object[]> = {
+        rd_projects: ids.map(work_item_id => ({ work_item_id, template_key: templateKey, source: 'native' })),
+        rd_workflow_nodes: ids.map((project_work_item_id, i) => ({
+          id: 10 + i, project_work_item_id, node_key: 'same', stage_label: '开发', status: 'done', node_type: 'gate',
+        })),
+        rd_ipd_tasks: [],
+        rd_feishu_approval_cards: [
+          { id: 5, target_type: 'ipd_review', target_id: 'A::same', status: 'pending' },
+          { id: 4, target_type: 'ipd_review', target_id: 'B/same', status: 'approved' },
+          { id: 3, target_type: 'ipd_review', target_id: 'B:same', status: 'pending' },
+          { id: 6, target_type: 'ipd_review', target_id: '12', status: 'rejected' },
+          { id: 7, target_type: 'ipd_review', target_id: 'same', status: 'pending' },
+          { id: 8, target_type: 'plm_ecr', target_id: 'D::same', status: 'pending' },
+        ],
+        rd_node_deliverables: [
+          { project_work_item_id: 'D', node_key: 'same', is_required: true, last_verified_status: 'pending' },
+        ],
+      };
+      const db = { getCollection: (table: string) => ({ model: { findAll: () => tables[table] ?? [] } }) };
+      const { projects, workflows } = await buildSnapshotFromDb(db as any);
+      const rows = projectRows(projects, [], workflows);
+      expect(rows).toHaveLength(4);
+      for (const [i, row] of rows.entries()) {
+        const summary = row.groupsByKey.get('develop')!.summary;
+        expect(summary).toMatchObject({ label: ['待核验', '已通过', '有卡点', '已通过'][i], done: 1, total: 1 });
+        const detail = detailStageSummaries(row.project, row.nodes, {
+          project: { workItemId: row.project.id },
+          nodes: [{ nodeKey: 'same', nodeType: 'gate', stageLabel: '开发', status: 'done' }],
+        } as any);
+        expect(detail.find(s => s.key === 'develop')).toEqual(summary);
+      }
+    });
+  });
+
   it('maps historical labels, workflow keys and review codes without matching embedded acronyms', () => {
     for (const names of [
       labels,
@@ -62,6 +135,7 @@ describe('project stage projection', () => {
     expect(read.mock.calls).toEqual([
       ['rd_projects'],
       ['rd_workflow_nodes'],
+      ['rd_feishu_approval_cards'],
       ['rd_ipd_tasks'],
       ['rd_prereview_checklists'],
       ['rd_node_deliverables'],
@@ -70,10 +144,10 @@ describe('project stage projection', () => {
     expect(a.st).toBe('测试');
     expect(a.stageSummaries!.map(item => item.stage)).toEqual(labels);
     expect(a.stageSummaries!.map(item => item.label)).toEqual(
-      ['已通过', '待核验', '有卡点', '待核验', '进行中', '已通过', '未开始']);
+      ['已通过', '已通过', '有卡点', '已通过', '进行中', '已通过', '未开始']);
     expect(a.stageSummaries![4]).toMatchObject({ done: 1, total: 2 });
     expect(b.stageSummaries!.map(item => item.label)).toEqual(
-      ['待核验', '有卡点', '进行中', '待核验', '有卡点', '已通过', '有卡点']);
+      ['待核验', '有卡点', '待核验', '待核验', '有卡点', '已通过', '有卡点']);
     expect(b.stageSummaries![2]).toMatchObject({ done: 0, total: 1 });
     for (const p of snapshot.projects) expect(summarizeStages(snapshot.workflows[p.id].nodes)).toEqual(p.stageSummaries);
     read.mockClear();
