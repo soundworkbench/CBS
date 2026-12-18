@@ -23,7 +23,8 @@ import {
   toPlainRow,
 } from './ipd-error';
 import { mapAuditRow, mapWorkflowNodeRow, normalizeIpdNodeStatus } from './ipd-mappers';
-import { PRODUCT_DEV_FLOW_TEMPLATE_KEY, canTailorOutNode } from './pmo-prereview-seed';
+import { canTailorOutNode } from './pmo-prereview-seed';
+import { isLocalFlowTemplate } from '../../shared/projectStages';
 
 const ALLOWED_STATUS_TRANSITIONS: Record<IpdNodeStatus, readonly IpdNodeStatus[]> = {
   not_started: ['in_progress', 'blocked', 'skipped'],
@@ -107,7 +108,7 @@ function nodeWriteMode(
   const templateKey = String(project.template_key ?? '').trim();
   if (project.source === 'meegle' && project.status !== 'archived') {
     // Rematching keeps the project source but creates native workflow nodes.
-    if (templateKey === PRODUCT_DEV_FLOW_TEMPLATE_KEY && node.source === 'native') return 'native';
+    if (isLocalFlowTemplate(templateKey) && node.source === 'native') return 'native';
     if (project.data_source === 'live' && !/^NAT-/i.test(projectId)) return 'synced';
   }
   throw new IpdServiceError(
