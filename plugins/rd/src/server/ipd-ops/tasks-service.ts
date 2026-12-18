@@ -1,5 +1,6 @@
 import { MAX_WBS_DEPTH, computeAncestorDepth, assertNoTaskCycle } from './task-depth';
 import { optionCode, optionGuard } from '../admin-config/runtime';
+import { taskAssignment } from './responsible-person';
 import { allocationCodes, projectScope } from '../project-scope';
 import { enqueueEdits } from '../meegle-writeback/enqueue';
 import type { Database } from '@nocobase/database';
@@ -63,6 +64,7 @@ export function mapTaskRow(raw: Record<string, any>): IpdTaskRecord {
     status: (raw.status || 'todo') as IpdTaskStatus,
     ownerRole: String(raw.owner_role ?? '研发工程师'),
     assigneeName: String(raw.assignee_name ?? ''),
+    assigneeDepartmentName: raw.assignee_department_name ?? undefined,
     plannedStart: raw.planned_start ? String(raw.planned_start) : null,
     plannedEnd: raw.planned_end ? String(raw.planned_end) : null,
     actualEnd: raw.actual_end ? String(raw.actual_end) : null,
@@ -255,10 +257,7 @@ export async function listIpdTasks(
     if (mine) {
       const uid = actor?.userId?.trim() ?? '';
       const uname = actor?.name?.trim() ?? '';
-      const matchesUser =
-        (uid && task.assigneeUserId === uid) ||
-        (uname && task.assigneeName === uname);
-      if (!matchesUser) return false;
+      if (task.assigneeUserId ? task.assigneeUserId !== uid : task.assigneeDepartmentName || !uname || task.assigneeName !== uname) return false;
     }
     if (requirementId && task.requirementId !== requirementId) return false;
     if (sourceSystem && sourceSystem !== 'ALL' && (task.sourceSystem ?? 'native') !== sourceSystem) {
@@ -269,7 +268,6 @@ export async function listIpdTasks(
       const hit =
         task.taskCode.toLowerCase().includes(q) ||
         task.title.toLowerCase().includes(q) ||
-        task.ownerRole.toLowerCase().includes(q) ||
         task.assigneeName.toLowerCase().includes(q) ||
         task.phase.toLowerCase().includes(q) ||
         task.projectId.toLowerCase().includes(q);
@@ -292,6 +290,7 @@ export async function createIpdTask(
   actor: WorkbenchActor,
   nowMs = Date.now(),
 ): Promise<IpdTaskRecord> {
+  assertZeroPiiWorkItemPayload(input, '研发任务');
   const parsed = IpdTaskCreateServerSchema.safeParse(input);
   if (!parsed.success) {
     throw new IpdOpsServiceError('INVALID_IPD_TASK', 400, '研发任务参数校验失败', {
@@ -381,13 +380,12 @@ export async function createIpdTask(
             priority: data.priority,
             status: data.status,
             owner_role: data.ownerRole,
-            assignee_name: data.assigneeName || actor.name,
+            ...await taskAssignment(db, transaction, data, actor),
             planned_start: data.plannedStart ?? null,
             planned_end: data.plannedEnd ?? null,
             actual_end: actualEnd,
             estimated_hours: data.estimatedHours ?? null,
             logged_hours: data.loggedHours ?? null,
-            assignee_user_id: data.assigneeUserId ?? actor.userId ?? null,
             requirement_id: data.requirementId ?? null,
             source_system: 'native',
             lock_version: 1,
@@ -556,7 +554,7 @@ export async function updateIpdTask(
       priority: data.priority ?? existing.priority,
       status: nextStatus,
       owner_role: data.ownerRole ?? existing.ownerRole,
-      assignee_name: data.assigneeName ?? existing.assigneeName,
+      ...await taskAssignment(db, transaction, data),
       planned_start: nextPlannedStart,
       planned_end: nextPlannedEnd,
       actual_end: nextActualEnd,
@@ -564,8 +562,6 @@ export async function updateIpdTask(
         data.estimatedHours !== undefined ? data.estimatedHours : (existing.estimatedHours ?? null),
       logged_hours:
         data.loggedHours !== undefined ? data.loggedHours : (existing.loggedHours ?? null),
-      assignee_user_id:
-        data.assigneeUserId !== undefined ? data.assigneeUserId : (existing.assigneeUserId ?? null),
       requirement_id:
         data.requirementId !== undefined ? data.requirementId : (existing.requirementId ?? null),
       lock_version: nextVersion,

@@ -76,6 +76,8 @@ function onKeyDown(event: KeyboardEvent) {
   if (!top || event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
   const nativeDialog = document.activeElement?.closest('dialog[open]');
   if (nativeDialog && !top.element.contains(nativeDialog)) return;
+  if (event.key === 'Escape' && event.target instanceof HTMLInputElement &&
+      event.target.matches('[data-person-picker][aria-expanded="true"]') && top.element.contains(event.target)) return;
   // The open list owns Escape, Tab and focus restoration before the parent dialog.
   if ((event.key === 'Escape' || event.key === 'Tab') && ownsOpenSelect(top.element)) return;
   if (event.key === 'Escape') {

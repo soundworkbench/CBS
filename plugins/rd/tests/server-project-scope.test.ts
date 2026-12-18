@@ -17,8 +17,10 @@ function fixture() {
       { project_work_item_id: 'D', owner_name: '成员乙', archived: true },
     ],
     rd_ipd_tasks: [{ project_id: 'E', assignee_user_id: '17' },
+      { project_id: 'X', assignee_name: '成员甲', assignee_department_name: '测试组' },
       { project_id: 'X', assignee_user_id: '18', assignee_name: '成员甲' }],
-    rd_ipd_risks: [{ project_id: 'F', owner_name: '成员甲' }],
+    rd_ipd_risks: [{ project_id: 'F', owner_name: '成员甲' },
+      { project_id: 'X', owner_name: '成员甲', owner_department_name: '开发组' }],
     rd_ipd_issues: [
       { project_id: 'G', collaborators: ['17'] },
       { project_id: 'X', owner_name: '成员甲乙' },

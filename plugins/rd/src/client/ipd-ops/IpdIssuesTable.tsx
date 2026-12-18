@@ -1,4 +1,5 @@
 import { useDictionary, type LedgerView } from '../admin-config/runtime';
+import { personName } from '../../shared/ipd-ops/person';
 import { Checkbox, WorkbenchDataTable, type WorkbenchColumn } from '@soundworkbench/workbench-kit/patterns';
 import React from 'react';
 import { complaintPeople } from '../../shared/ipd-ops/complaints';
@@ -143,7 +144,7 @@ export function IpdIssuesTable({
               title={issue.title} onClick={() => onOpenDetail(issue)}>
               <span className="rd-cell-inline">
                 <span className="rd-cell-clamp-2">{issue.title}</span>
-                {issue.sourceSystem === 'meegle' && <span className="rd-ro-badge rd-col-nowrap">{issue.writebackEnabled ? '飞书同步' : '飞书只读'}</span>}
+                {issue.sourceSystem === 'meegle' && <span className="rd-ro-badge rd-col-nowrap">飞书同步</span>}
               </span>
               <small className="rd-col-nowrap">{issue.issueCode}</small>
             </button>
@@ -157,7 +158,7 @@ export function IpdIssuesTable({
             <span className="rd-col-nowrap"><SemanticPill label={IPD_ISSUE_STATUS_LABELS[issue.status]} tone={ISSUE_STATUS_TONE[issue.status]} /></span> },
           { key: 'productCode', header: '产品 / 项目', cell: issue =>
             <div className="rd-col-nowrap">{issue.productCode || '—'}<small>{issue.projectId}</small></div> },
-          { key: 'ownerName', header: '责任角色', cell: issue => <span className="rd-col-nowrap">{issue.ownerName || '—'}</span> },
+          { key: 'ownerName', header: '责任人', cell: issue => <span className="rd-col-nowrap">{personName(issue.ownerName) || '待分配'}</span> },
           { key: 'linkedEcrNo', header: 'ECR 变更', cell: issue => issue.linkedEcrNo
             ? <span className="rd-col-nowrap"><SemanticPill label={issue.linkedEcrNo} tone="info" /></span>
             : <span className="cs-muted rd-col-nowrap">未转变更</span> },

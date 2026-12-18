@@ -284,6 +284,15 @@ export const rdIpdRisksCollection = defineCollection({
       interface: 'input',
       uiSchema: { type: 'string', title: '责任人', 'x-component': 'Input' },
     },
+    { type: 'string', name: 'owner_department_name', allowNull: true, interface: 'input',
+      uiSchema: { type: 'string', title: '责任人部门', readOnly: true } },
+    {
+      type: 'string',
+      name: 'owner_user_id',
+      allowNull: true,
+      interface: 'input',
+      uiSchema: { type: 'string', title: '责任人用户 ID', readOnly: true },
+    },
     {
       type: 'string',
       name: 'due_date',
@@ -442,6 +451,10 @@ export const IPD_OPS_WAVE2A_DDL_STATEMENTS: readonly string[] = [
   "createdAt" TIMESTAMPTZ DEFAULT NOW(),
   "updatedAt" TIMESTAMPTZ DEFAULT NOW()
 )`,
+  `ALTER TABLE IF EXISTS "rd_ipd_risks" ADD COLUMN IF NOT EXISTS "owner_user_id" VARCHAR(64)`,
+  `ALTER TABLE IF EXISTS "rd_ipd_risks" ADD COLUMN IF NOT EXISTS "owner_department_name" VARCHAR(80)`,
+  `ALTER TABLE IF EXISTS "rd_ipd_issues" ADD COLUMN IF NOT EXISTS "owner_department_name" VARCHAR(80)`,
+  `ALTER TABLE IF EXISTS "rd_ipd_tasks" ADD COLUMN IF NOT EXISTS "assignee_department_name" VARCHAR(80)`,
   `CREATE UNIQUE INDEX IF NOT EXISTS "uq_rd_ipd_risk_code" ON "rd_ipd_risks" ("risk_code")`,
   `CREATE UNIQUE INDEX IF NOT EXISTS "uq_rd_ipd_risk_src_ext" ON "rd_ipd_risks" ("source_system", "external_work_item_id")`,
   `CREATE INDEX IF NOT EXISTS "idx_rd_ipd_risk_proj_st" ON "rd_ipd_risks" ("project_id", "status")`,

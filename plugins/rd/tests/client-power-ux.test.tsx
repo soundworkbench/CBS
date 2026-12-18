@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { fireEvent, screen } from '@testing-library/react';
+import { setIpdApiClient } from '../src/client/ipd/ipdEngineApi';
 import { chooseOption } from './rd-select';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -31,6 +33,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  setIpdApiClient(null);
   act(() => {
     root.unmount();
   });
@@ -293,9 +296,11 @@ describe('BulkActionBar component', () => {
 
     await chooseOption(statusSelect, 'in_progress');
     await chooseOption(levelSelect, 'P0');
-    await act(async () => {
-      setNativeInputValue(assigneeInput, '硬件工程师');
-    });
+    setIpdApiClient({ request: vi.fn().mockResolvedValue({ data: {
+      items: [{ userId: '402', name: '示例甲', source: 'directory' }], total: 1, source: 'directory',
+    } }) } as any);
+    fireEvent.focus(assigneeInput);
+    fireEvent.click(await screen.findByRole('option', { name: '示例甲' }));
     expect(submitBtn.disabled).toBe(false);
 
     await act(async () => {
@@ -308,7 +313,8 @@ describe('BulkActionBar component', () => {
       patch: {
         status: 'in_progress',
         priority: 'P0',
-        assigneeName: '硬件工程师',
+        assigneeName: '示例甲',
+        assigneeUserId: '402',
       },
     });
     expect(onCompleted).toHaveBeenCalledWith(mockResult);

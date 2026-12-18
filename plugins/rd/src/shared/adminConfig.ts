@@ -32,11 +32,11 @@ export const headings: Record<Ledger, Record<string, string>> = {
   },
   tasks: {
     title: '任务编号 / WBS 层级标题', type: '类型 / 阶段', priority: '优先级', status: '状态',
-    owner: '负责角色', hours: '预计/已录工时', dates: '计划起止', actions: '操作',
+    owner: '责任人', hours: '预计/已录工时', dates: '计划起止', actions: '操作',
   },
   issues: {
     title: '问题编号 / 标题', sourceType: '来源分类', severity: '严重等级', status: '状态',
-    productCode: '产品 / 项目', ownerName: '责任角色', linkedEcrNo: 'ECR 变更',
+    productCode: '产品 / 项目', ownerName: '责任人', linkedEcrNo: 'ECR 变更',
   },
   reviews: {
     project: '项目', stage: '阶段', node: '评审节点', progress: '交付物完备度',

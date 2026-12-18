@@ -1,4 +1,6 @@
 import type { Database } from '@nocobase/database';
+import { activeDirectoryPeople } from '../plm/org-directory';
+import { personName } from '../../shared/ipd-ops/person';
 import { scanZeroPiiStrict } from '../pii-guard';
 import { isPostgresDb } from '../sap-plm-service';
 import { parseJsonArray, parseJsonObject, toPlainRow } from './ipd-error';
@@ -7,6 +9,7 @@ export type EmployeeDirectorySource = 'directory' | 'project_fallback';
 
 export interface EmployeeDirectoryItem {
   userId?: string | null;
+  departmentName?: string;
   name: string;
   source: EmployeeDirectorySource;
 }
@@ -51,8 +54,9 @@ function splitOwnerTokens(raw: unknown): string[] {
     .filter(Boolean);
 }
 
-async function readUsersDirectoryEntries(
+export async function readUsersDirectoryEntries(
   db: Database,
+  transaction?: unknown,
 ): Promise<Array<{ userId: string | null; name: string }>> {
   const entries: Array<{ userId: string | null; name: string }> = [];
 
@@ -63,13 +67,14 @@ async function readUsersDirectoryEntries(
            FROM information_schema.columns
           WHERE table_schema = 'public'
             AND table_name = 'users'
-            AND column_name IN ('id', 'nickname')`,
+            AND column_name IN ('id', 'nickname')`, { transaction },
       )) as [Array<{ column_name?: string }>, unknown];
       const colNames = new Set(
         (Array.isArray(colCheck?.[0]) ? colCheck[0] : [])
           .map((c) => c?.column_name)
           .filter(Boolean),
       );
+      if (!colNames.size && transaction) return [];
       if (colNames.has('nickname')) {
         const hasId = colNames.has('id');
         const sql = hasId
@@ -77,15 +82,13 @@ async function readUsersDirectoryEntries(
                FROM "public"."users"
               WHERE "nickname" IS NOT NULL
                 AND BTRIM("nickname") <> ''
-              ORDER BY "nickname" ASC, "id" ASC
-              LIMIT 500`
+              ORDER BY "nickname" ASC, "id" ASC`
           : `SELECT DISTINCT "nickname"
                FROM "public"."users"
               WHERE "nickname" IS NOT NULL
                 AND BTRIM("nickname") <> ''
-              ORDER BY "nickname" ASC
-              LIMIT 500`;
-        const res = (await db.sequelize.query(sql)) as [
+              ORDER BY "nickname" ASC`;
+        const res = (await db.sequelize.query(sql, { transaction })) as [
           Array<{ id?: unknown; nickname?: unknown }>,
           unknown,
         ];
@@ -108,15 +111,8 @@ async function readUsersDirectoryEntries(
   if (usersCol?.model && typeof usersCol.model.findAll === 'function') {
     try {
       const attrs = usersCol.model.rawAttributes;
-      const queryAttrs =
-        attrs && 'nickname' in attrs
-          ? 'id' in attrs
-            ? ['id', 'nickname']
-            : ['nickname']
-          : undefined;
-      const rows = (await usersCol.model.findAll(
-        queryAttrs ? { attributes: queryAttrs } : undefined,
-      )) as unknown[];
+      const attributes = attrs && !('id' in attrs) ? ['nickname'] : ['id', 'nickname'];
+      const rows = (await usersCol.model.findAll({ attributes, transaction })) as unknown[];
       for (const item of rows) {
         const plain = toPlainRow(item);
         const clean = sanitizeEmployeeDisplayName(plain.nickname);
@@ -130,6 +126,25 @@ async function readUsersDirectoryEntries(
   }
 
   return entries;
+}
+
+export async function readEmployeeDirectory(db: Database, transaction?: unknown): Promise<{
+  authoritative: boolean;
+  entries: Array<{ name: string; userId: string | null; departmentName?: string }>;
+}> {
+  const people = await activeDirectoryPeople(db, transaction);
+  if (people === null) return { authoritative: false, entries: await readUsersDirectoryEntries(db, transaction) };
+  const accounts = new Map<string, string>();
+  if (people.some(p => p.userId)) {
+    for (const user of await readUsersDirectoryEntries(db, transaction)) {
+      if (user.userId) accounts.set(user.userId, user.name);
+    }
+  }
+  const entries = people.filter(p => personName(sanitizeEmployeeDisplayName(p.name)))
+    .map(({ name, departmentName, userId }) => ({
+      name, departmentName, userId: userId && accounts.get(userId) === name ? userId : null,
+    }));
+  return { authoritative: true, entries };
 }
 
 async function readSyncedProjectMemberFallbackNames(db: Database): Promise<string[]> {
@@ -197,20 +212,20 @@ export async function listIpdEmployeeDirectory(
   const search = typeof options.search === 'string' ? options.search.trim().toLowerCase() : '';
   const limit = Math.max(1, Math.min(200, Number(options.limit ?? 100) || 100));
 
-  const dirEntries = await readUsersDirectoryEntries(db);
+  const { authoritative, entries: dirEntries } = await readEmployeeDirectory(db);
   const seen = new Map<string, EmployeeDirectoryItem>();
   let source: EmployeeDirectoryResponse['source'] = 'empty';
 
-  if (dirEntries.length > 0) {
+  if (authoritative || dirEntries.length > 0) {
     source = 'directory';
     for (const entry of dirEntries) {
-      const key = entry.userId ? `uid:${entry.userId}` : `name:${entry.name.toLowerCase()}`;
+      const { departmentName } = entry;
+      const key = entry.userId ? `uid:${entry.userId}` : `name:${entry.name.toLowerCase()}:${departmentName}`;
       if (!seen.has(key)) {
         seen.set(
           key,
-          entry.userId
-            ? { userId: entry.userId, name: entry.name, source: 'directory' }
-            : { name: entry.name, source: 'directory' },
+          { name: entry.name, source: 'directory', ...(entry.userId && { userId: entry.userId }),
+            ...(departmentName && { departmentName }) },
         );
       }
     }
@@ -227,7 +242,9 @@ export async function listIpdEmployeeDirectory(
 
   let items = Array.from(seen.values()).sort((a, b) => a.name.localeCompare(b.name, 'zh-CN'));
   if (search) {
-    items = items.filter((item) => item.name.toLowerCase().includes(search));
+    const terms = search.split(/\s+/);
+    items = items.filter(item => terms.every(term => item.name.toLowerCase().includes(term)
+      || item.departmentName?.toLowerCase().includes(term)));
   }
 
   const total = items.length;

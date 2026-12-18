@@ -6,6 +6,8 @@ import type { IpdTaskListResponse } from '../src/shared/ipd-ops/index';
 import type { RdProject, RdSnapshotResponse } from '../src/shared/types';
 import { ProjectDetailPage } from '../src/client/components/ProjectDetailPage';
 import { TasksWbsView } from '../src/client/ipd-ops/TasksWbsView';
+import { RisksView } from '../src/client/ipd-ops/RisksView';
+import { UnifiedIssuesView } from '../src/client/ipd-ops/UnifiedIssuesView';
 import { setIpdApiClient } from '../src/client/ipd/ipdEngineApi';
 import { setIpdOpsApiClient } from '../src/client/ipd-ops/ipdOpsApi';
 import { clearSwrCache } from '../src/client/api/routeCache';
@@ -16,6 +18,36 @@ afterEach(() => {
   setIpdApiClient(null);
   setIpdOpsApiClient(null);
   vi.restoreAllMocks();
+});
+
+it.each(['风险', '问题'])('allows only local %s owner changes with writeback off', async kind => {
+  const risk = kind === '风险';
+  const row = { id: 8, projectId: 'P', sourceSystem: 'meegle', title: '同步记录', ownerName: '示例甲',
+    issueCode: 'I', riskCode: 'R', severity: 'S1', sourceType: 'hardware_dvt', riskLevel: 'medium',
+    mitigationPlan: '', description: '', rootCause: '', reproSteps: '', status: risk ? 'monitoring' : 'open', lockVersion: 3 };
+  const initialData: any = { items: [row], total: 1 };
+  const update = vi.fn(async (_id, patch) => ({ ...row, ...patch }));
+  const request = vi.fn().mockResolvedValue({ data: { source: 'directory', total: 1,
+    items: [{ name: '示例乙', departmentName: '验证组' }] } });
+  setIpdApiClient({ request } as any);
+  const view = (readOnly: boolean) => risk
+    ? <RisksView initialData={initialData} readOnly={readOnly} onUpdateRisk={update} />
+    : <UnifiedIssuesView initialData={initialData} readOnly={readOnly} onUpdateIssue={update} />;
+  const { container, rerender } = render(view(false));
+  const open = () => fireEvent.click(container.querySelector(risk ? '[data-risk-row]' : '[data-issue-row]')!);
+  open();
+  const picker = screen.getByRole('combobox', { name: risk ? '风险责任人' : '详情责任人' }) as HTMLInputElement;
+  expect((screen.getByLabelText(risk ? '风险标题' : '详情标题') as HTMLInputElement).disabled).toBe(true);
+  expect(picker.disabled).toBe(false);
+  fireEvent.change(picker, { target: { value: '验证' } });
+  fireEvent.click(await screen.findByRole('option', { name: '示例乙 · 验证组' }));
+  fireEvent.click(screen.getByRole('button', { name: '保存责任人' }));
+  await waitFor(() => expect(update).toHaveBeenCalledWith(8, {
+    ownerName: '示例乙', ownerUserId: null, ownerDepartmentName: '验证组', lockVersion: 3,
+  }));
+  rerender(view(true));
+  if (risk) open();
+  expect((screen.getByLabelText(risk ? '风险责任人' : '详情责任人') as HTMLInputElement).disabled).toBe(true);
 });
 
 const syncedProject: RdProject = {
@@ -310,6 +342,8 @@ describe('Client UI: Editable Feishu-Synced Projects & Tasks', () => {
     );
 
     expect(screen.getByText('飞书同步 · 已编辑')).toBeTruthy();
+    expect(screen.getByRole('cell', { name: '硬件甲' })).toBeTruthy();
+    expect(screen.queryByText('硬件工程师')).toBeNull();
     const editBtn = container.querySelector<HTMLButtonElement>('[data-edit-task="TSK-MG04-901"]');
     const addSubBtn = container.querySelector<HTMLButtonElement>('[data-add-subtask="TSK-MG04-901"]');
     expect(editBtn).toBeTruthy();
@@ -317,6 +351,28 @@ describe('Client UI: Editable Feishu-Synced Projects & Tasks', () => {
 
     fireEvent.click(editBtn!);
     expect(await screen.findByText(/本地修改将在飞书增量同步时自动保留/)).toBeTruthy();
+    const request = vi.fn().mockResolvedValue({ data: { source: 'directory', total: 2, items: [
+      { name: '示例乙', userId: '802' }, { name: '示例乙', userId: '803' },
+    ] } });
+    setIpdApiClient({ request } as any);
+    const picker = screen.getByRole('combobox', { name: '任务责任人' }) as HTMLInputElement;
+    fireEvent.focus(picker);
+    fireEvent.change(picker, { target: { value: '' } });
+    fireEvent.change(picker, { target: { value: '示例' } });
+    fireEvent.keyDown(picker, { key: 'Escape' });
+    expect(picker.value).toBe('硬件甲');
+    expect(picker.getAttribute('aria-expanded')).toBe('false');
+    expect(document.body.contains(picker)).toBe(true);
+    fireEvent.change(picker, { target: { value: '示例' } });
+    fireEvent.click(await screen.findByRole('option', { name: '示例乙 · #803' }));
+    expect(request).toHaveBeenCalledWith(expect.objectContaining({ params: expect.objectContaining({ q: '示例' }) }));
+    fireEvent.change(picker, { target: { value: '' } });
+    fireEvent.keyDown(picker, { key: 'Escape' });
+    expect(picker.value).toBe('示例乙');
+    fireEvent.click(screen.getByRole('button', { name: '保存变更' }));
+    await waitFor(() => expect(onUpdateTask).toHaveBeenCalledWith(901,
+      expect.objectContaining({ assigneeName: '示例乙', assigneeUserId: '803', lockVersion: 2 })));
+    expect(onUpdateTask.mock.calls[0]![1]).not.toHaveProperty('ownerRole');
 
     unmount();
 
