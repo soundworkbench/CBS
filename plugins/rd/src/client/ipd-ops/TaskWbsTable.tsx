@@ -55,6 +55,14 @@ type TaskRow = Pick<TaskWbsTableProps, 'onToggleExpand' | 'onToggleSelect' | 'on
   isCollapsed: boolean;
 };
 
+function TaskTextCell({ value }: { value?: string | null }) {
+  if (!value?.trim()) return <span className="cs-muted">—</span>;
+  return <div title={value} style={{
+    width: '14em', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere',
+    display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: 2, overflow: 'hidden',
+  }}>{value}</div>;
+}
+
 // Stable cell renderers keep focus on the disclosure button while the tree changes.
 const taskColumns: ColumnDef<TaskRow>[] = [
   { id: 'title', header: '任务编号 / WBS 层级标题', cell: ({ row }) => {
@@ -125,6 +133,8 @@ const taskColumns: ColumnDef<TaskRow>[] = [
       </div>
     );
   } },
+  { id: 'description', header: '任务描述', cell: ({ row }) => <TaskTextCell value={row.original.node.description} /> },
+  { id: 'progress', header: '任务进展', cell: ({ row }) => <TaskTextCell value={row.original.node.progress} /> },
   { id: 'type', header: '类型 / 阶段', cell: ({ row: { original: { node, typeLabel } } }) => <div className="rd-col-nowrap">
     <div>{typeLabel}</div><small>{node.phase}</small>
   </div> },

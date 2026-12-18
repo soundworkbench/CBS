@@ -514,6 +514,9 @@ export async function syncMeegleWorkItemsToDb(
           project_id: item.projectId,
           phase: item.phase,
           title: item.title,
+          // Incremental payloads can omit either field. Only explicit null/empty clears it.
+          ...(item.description !== undefined && { description: item.description }),
+          ...(item.progress !== undefined && { progress: item.progress }),
           task_type: item.taskType,
           priority: item.priority,
           status: item.status,

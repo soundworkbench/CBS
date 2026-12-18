@@ -716,11 +716,15 @@ describe('Path A server outbox', () => {
     });
     await syncMeegleWorkItemsToDb(db, { tasks: [{ ...task, title: 'Renamed', priority: 'P0' }] });
     expect((await rows('SELECT * FROM rd_ipd_tasks'))[0].local_edited_fields).toEqual([]);
-    const child = await createIpdTask(db, { title: 'Child', parentTaskId: 1, projectId: 'P1' }, actor);
+    const child = await createIpdTask(db, {
+      title: 'Child', parentTaskId: 1, projectId: 'P1', description: 'Local notes', progress: 'Local progress',
+    }, actor);
     const [create] = await claimWriteback(db, {});
     expect(create).toMatchObject({ entity_type: 'subtask', operation: 'create_subtask',
       meegle_type_key: TYPES.subtask, external_id: null, parent_external_id: 'T1' });
     expect(create.after_json).not.toHaveProperty('assignee_name');
+    expect(create.after_json).not.toHaveProperty('description');
+    expect(create.after_json).not.toHaveProperty('progress');
     const early = await syncMeegleWorkItemsToDb(db, { tasks: [{
       ...task, title: 'Child', externalItemType: '12', externalWorkItemId: 'T2', externalParentWorkItemId: 'T1',
     }] });
@@ -738,7 +742,12 @@ describe('Path A server outbox', () => {
     const wire = { ...task, title: 'Child', externalItemType: '12', externalWorkItemId: 'T2',
       externalParentWorkItemId: 'T1', priority: 'P2', status: 'todo', ownerRole: '研发工程师',
       plannedStart: null, plannedEnd: null, actualEnd: null };
-    for (let i = 0; i < 3; i++) await syncMeegleWorkItemsToDb(db, { tasks: [wire] });
+    for (let i = 0; i < 3; i++) await syncMeegleWorkItemsToDb(db, {
+      tasks: [{ ...wire, description: 'Remote', progress: 'Remote' }],
+    });
+    expect(await childRow()).toMatchObject({
+      description: 'Local notes', progress: 'Local progress', local_edited_fields: ['description', 'progress'],
+    });
     expect((await childRow()).last_echo_fingerprint).toBeNull();
     expect(await jobs()).toHaveLength(3);
   });

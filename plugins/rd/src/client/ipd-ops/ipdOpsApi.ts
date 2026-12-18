@@ -191,7 +191,7 @@ export function fetchIpdTasks(filter: IpdTaskListFilter = {}): Promise<IpdTaskLi
   return requestIpdOps<IpdTaskListResponse>({
     action: 'ipdTasksList',
     method: 'GET',
-    params: filter as Record<string, unknown>,
+    params: { ...filter, productLines: filter.productLines?.length ? JSON.stringify(filter.productLines) : undefined },
   });
 }
 

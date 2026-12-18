@@ -1,3 +1,4 @@
+import { parseTaskProductLines } from './task-filters';
 import { complaintActor, createComplaintActions } from './complaint-actions';
 import { resolveTrustedAccessActor } from '../access-control/auth-resolver';
 import { AccessControlError } from '../access-control/errors';
@@ -184,6 +185,7 @@ export function createIpdOpsActions(
             db,
             {
               projectId: getQueryString(ctx, 'projectId'),
+              productLines: parseTaskProductLines(ctx.action?.params?.productLines ?? ctx.request?.query?.productLines),
               phase: getQueryString(ctx, 'phase'),
               taskType: getQueryString(ctx, 'taskType') as any,
               priority: getQueryString(ctx, 'priority') as any,
