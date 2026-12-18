@@ -1,4 +1,5 @@
 import { useDictionary } from '../admin-config/runtime';
+import { formatProjectDisplayName } from '../ui/formatFileSize';
 import { RdSelect } from '../ui/RdSelect';
 import { dismissOverlayFromButton } from '../ui/overlayStack';
 import React, { useEffect, useMemo, useState } from 'react';
@@ -120,7 +121,7 @@ export function TaskEditDrawer({
     <RightDrawer
       open={Boolean(task)}
       title={task ? `编辑任务 ${task.taskCode}` : '编辑任务'}
-      subtitle={task ? `项目 ${task.projectId} · 乐观锁版本 v${task.lockVersion}` : undefined}
+      subtitle={task ? `项目 ${formatProjectDisplayName(task.projectId)} · 乐观锁版本 v${task.lockVersion}` : undefined}
       drawerKey="task"
       onClose={onClose}
     >
@@ -309,6 +310,24 @@ export function TaskEditDrawer({
             entityTitle={task.title}
             projectId={task.projectId}
           />
+        </div>
+        <div
+          data-drawer-sync-meta="task"
+          style={{
+            marginTop: 12,
+            padding: '8px 10px',
+            borderTop: NEUTRAL_BORDER,
+            fontSize: 11.5,
+            color: IPD_OPS_TOKENS.textSecondary,
+            display: 'flex',
+            flexWrap: 'wrap',
+            gap: '4px 12px',
+          }}
+        >
+          <span>任务编号：{task.taskCode}</span>
+          <span>同步来源：{task.sourceSystem === 'meegle'
+            ? (task.localEditedFields && task.localEditedFields.length > 0 ? '飞书同步 · 已编辑' : '飞书同步')
+            : '本地创建'}</span>
         </div>
         </>
       ) : null}

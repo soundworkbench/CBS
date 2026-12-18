@@ -645,7 +645,7 @@ export const EngTechTreeTab: React.FC<EngTechTreeTabProps> = ({
           <Table aria-label="研发技术树层级表" className="rd-tt-table">
             <thead>
               <tr>
-                <th>技术领域 / 核心技术 / 子技术</th>
+                <th>技术层级节点</th>
                 <th>掌握状态</th>
                 <th>TRL 1–9 联动</th>
                 <th>CBB 货架与产品联动</th>

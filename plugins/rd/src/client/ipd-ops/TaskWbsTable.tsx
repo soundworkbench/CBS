@@ -11,6 +11,7 @@ import {
   type IpdTaskStatus,
   type IpdTaskTreeNode,
 } from '../../shared/ipd-ops/index';
+import { formatProjectDisplayName } from '../ui/formatFileSize';
 import {
   IPD_OPS_TOKENS,
   NEUTRAL_BORDER,
@@ -57,7 +58,7 @@ type TaskRow = Pick<TaskWbsTableProps, 'onToggleExpand' | 'onToggleSelect' | 'on
 
 // Stable cell renderers keep focus on the disclosure button while the tree changes.
 const taskColumns: ColumnDef<TaskRow>[] = [
-  { id: 'title', header: '任务编号 / WBS 层级标题', cell: ({ row }) => {
+  { id: 'title', header: '任务标题', cell: ({ row }) => {
     const { node, projectName, isCollapsed, onToggleExpand } = row.original;
     const hasChildren = node.children.length > 0;
     return (
@@ -66,7 +67,7 @@ const taskColumns: ColumnDef<TaskRow>[] = [
           <button
             type="button"
             aria-expanded={!isCollapsed}
-            aria-label={`${isCollapsed ? '展开' : '折叠'} ${projectName}：${node.title}（${node.taskCode}）`}
+            aria-label={`${isCollapsed ? '展开' : '折叠'} ${projectName}：${node.title}`}
             data-task-toggle={node.taskCode}
             onClick={() => onToggleExpand(node.id)}
             style={{
@@ -89,45 +90,35 @@ const taskColumns: ColumnDef<TaskRow>[] = [
           <span style={{ width: 22, display: 'inline-block', flexShrink: 0 }} />
         )}
         <div style={{ minWidth: 0 }}>
-          <div title={node.title} style={{
+          <div title={node.title} className="rd-cell-clamp-2" style={{
             fontWeight: 500, color: IPD_OPS_TOKENS.textPrimary, overflowWrap: 'anywhere',
             display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: 2, overflow: 'hidden',
           }}>
             {node.title}
-            {node.sourceSystem === 'meegle' && (
-              <span className="rd-ro-badge" data-task-sync-badge={node.taskCode} style={{ marginLeft: 6 }}>
-                {node.localEditedFields && node.localEditedFields.length > 0 ? '飞书同步 · 已编辑' : '飞书同步'}
-              </span>
-            )}
           </div>
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: 8,
-              flexWrap: 'wrap',
-              overflowWrap: 'anywhere',
-              fontSize: 11.5,
-              color: IPD_OPS_TOKENS.textSecondary,
-              fontVariantNumeric: 'tabular-nums',
-            }}
-          >
-            <span>{node.taskCode}</span>
-            <span>{projectName}</span>
-            {hasChildren ? <span>{node.children.length} 项子任务</span> : null}
-            {node.rollupHint?.needsStatusSync && node.rollupHint.message ? (
-              <span data-rollup-hint="true" style={{ color: IPD_OPS_TOKENS.warning }}>
-                {node.rollupHint.message}
-              </span>
-            ) : null}
-          </div>
+          {hasChildren || (node.rollupHint?.needsStatusSync && node.rollupHint.message) ? (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', fontSize: 11.5, color: IPD_OPS_TOKENS.textSecondary }}>
+              {hasChildren ? <span>{node.children.length} 项子任务</span> : null}
+              {node.rollupHint?.needsStatusSync && node.rollupHint.message ? (
+                <span data-rollup-hint="true" style={{ color: IPD_OPS_TOKENS.warning }}>
+                  {node.rollupHint.message}
+                </span>
+              ) : null}
+            </div>
+          ) : null}
         </div>
       </div>
     );
   } },
-  { id: 'type', header: '类型 / 阶段', cell: ({ row: { original: { node, typeLabel } } }) => <div className="rd-col-nowrap">
-    <div>{typeLabel}</div><small>{node.phase}</small>
-  </div> },
+  { id: 'projectName', header: '所属项目', cell: ({ row: { original: { projectName } } }) => (
+    <span className="rd-col-nowrap" title={projectName}>{projectName}</span>
+  ) },
+  { id: 'taskType', header: '任务类型', cell: ({ row: { original: { typeLabel } } }) => (
+    <span className="rd-col-nowrap">{typeLabel}</span>
+  ) },
+  { id: 'phase', header: '阶段', cell: ({ row: { original: { node } } }) => (
+    <span className="rd-col-nowrap">{node.phase || '—'}</span>
+  ) },
   { id: 'priority', header: '优先级', cell: ({ row }) => {
     const { priority } = row.original.node;
     return <span className="rd-col-nowrap"><SemanticPill label={IPD_TASK_PRIORITY_LABELS[priority]} tone={PRIORITY_TONE[priority]} /></span>;
@@ -136,11 +127,15 @@ const taskColumns: ColumnDef<TaskRow>[] = [
     const { status } = row.original.node;
     return <span className="rd-col-nowrap"><SemanticPill label={IPD_TASK_STATUS_LABELS[status]} tone={STATUS_TONE[status]} /></span>;
   } },
-  { id: 'owner', header: '负责角色', cell: ({ row }) => {
-    const { ownerRole, assigneeName } = row.original.node;
-    return <div className="rd-col-nowrap">{ownerRole}{assigneeName && assigneeName !== ownerRole && <small>{assigneeName}</small>}</div>;
+  { id: 'ownerName', header: '负责人', cell: ({ row }) => {
+    const { assigneeName, ownerRole } = row.original.node;
+    return <span className="rd-col-nowrap">{assigneeName || ownerRole || '—'}</span>;
   } },
-  { id: 'hours', header: () => <span className="rd-align-right">预计/已录工时</span>, cell: ({ row }) => {
+  { id: 'ownerRole', header: '负责角色', cell: ({ row }) => {
+    const { ownerRole } = row.original.node;
+    return <span className="rd-col-nowrap">{ownerRole || '—'}</span>;
+  } },
+  { id: 'hours', header: () => <span className="rd-align-right">工时进度</span>, cell: ({ row }) => {
     const { estimatedHours, loggedHours } = row.original.node;
     if (estimatedHours == null && loggedHours == null) return <span className="cs-muted rd-align-right">—</span>;
     const est = Number(estimatedHours ?? 0);
@@ -195,8 +190,11 @@ export function TaskWbsTable({
     visibleRows.length > 0 && visibleRows.every((r) => selectedIds.has(r.id));
 
   const data = visibleRows.map(node => ({
-    node, typeLabel: types.label(node.taskType, IPD_TASK_TYPE_LABELS[node.taskType]), projectName: projectNames.get(node.projectId) || node.projectId,
-    checked: selectedIds.has(node.id), isCollapsed: collapsedIds.has(node.id),
+    node,
+    typeLabel: types.label(node.taskType, IPD_TASK_TYPE_LABELS[node.taskType]),
+    projectName: formatProjectDisplayName(node.projectId, projectNames.get(node.projectId)),
+    checked: selectedIds.has(node.id),
+    isCollapsed: collapsedIds.has(node.id),
     onToggleExpand, onToggleSelect, onAddSubtask, onEditTask,
   }));
   return (

@@ -166,7 +166,8 @@ export function FlowView({ workflow, snapshot, currentProject, flowMode, roleFil
     </div>
     <Table className={flowMode === 'l3' ? 'ipd-matrix is-l3' : 'ipd-matrix'} aria-label="阶段门矩阵">
       <TableHeader><TableRow>
-        <TableHead>项目 / 产研线</TableHead>
+        <TableHead>项目名称</TableHead>
+        <TableHead>产研线</TableHead>
         {columns.map(({ stage, code }) => <TableHead key={stage + ':' + code}>
           {stage}{code && <span className="block text-xs">{code}</span>}
         </TableHead>)}
@@ -181,8 +182,8 @@ export function FlowView({ workflow, snapshot, currentProject, flowMode, roleFil
               <Button variant="link" disabled={!target}>
                 {project?.n || '当前项目'}
               </Button>
-              <div className="text-xs text-muted-foreground">{[project?.ln, current].filter(Boolean).join(' · ')}</div>
             </TableCell>
+            <TableCell className="rd-col-nowrap">{project?.ln || '—'}</TableCell>
             {columns.map(({ stage, code, first }) => {
               const cell = pkgList.filter(p => {
                 if (phase(p.stage) !== stage) return false;
@@ -205,7 +206,7 @@ export function FlowView({ workflow, snapshot, currentProject, flowMode, roleFil
             })}
           </TableRow>;
         })}
-        {!visible.length && <TableRow><TableCell colSpan={columns.length + 1}>
+        {!visible.length && <TableRow><TableCell colSpan={columns.length + 2}>
           {rows.length ? '没有符合筛选条件的项目' : '暂无可查看的流程快照'}
         </TableCell></TableRow>}
       </TableBody>

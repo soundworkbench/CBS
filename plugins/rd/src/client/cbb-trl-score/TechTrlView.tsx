@@ -386,11 +386,12 @@ export const TechTrlView: React.FC<TechTrlViewProps> = ({
         <Table style={{ width: '100%', borderCollapse: 'collapse' }}>
           <thead>
             <tr>
-              <th style={thStyle}>技术编码 / 名称</th>
+              <th style={thStyle}>技术编码</th>
+              <th style={thStyle}>技术名称</th>
               <th style={thStyle}>技术领域</th>
               <th style={thStyle}>TRL 1–9 成熟度进度</th>
               <th style={thStyle}>立项准入判定</th>
-              <th style={thStyle}>关联项目 / 整机</th>
+              <th style={thStyle}>关联项目</th>
               <th style={thStyle}>责任角色</th>
               <th style={thStyle}>操作</th>
             </tr>
@@ -399,7 +400,7 @@ export const TechTrlView: React.FC<TechTrlViewProps> = ({
             {loading && items.length === 0 ? (
               <tr>
                 <td
-                  colSpan={7}
+                  colSpan={8}
                   style={{ ...tdStyle, textAlign: 'center', color: CTS_TOKENS.textMuted }}
                 >
                   正在加载核心技术 TRL 成熟度台账…
@@ -408,7 +409,7 @@ export const TechTrlView: React.FC<TechTrlViewProps> = ({
             ) : items.length === 0 ? (
               <tr>
                 <td
-                  colSpan={7}
+                  colSpan={8}
                   style={{ ...tdStyle, textAlign: 'center', color: CTS_TOKENS.textMuted }}
                 >
                   暂无核心技术 TRL 评估记录，可点击右上角「新增核心技术 TRL 评估」建档。
@@ -427,11 +428,11 @@ export const TechTrlView: React.FC<TechTrlViewProps> = ({
                       backgroundColor: isBlocked ? 'var(--cs-danger-bg)' : 'transparent',
                     }}
                   >
+                    <td style={{ ...tdStyle, fontFamily: 'monospace', fontSize: '12px', fontWeight: 700, whiteSpace: 'nowrap' }}>
+                      {item.techCode}
+                    </td>
                     <td style={tdStyle}>
-                      <div style={{ fontFamily: 'monospace', fontSize: '12px', fontWeight: 700 }}>
-                        {item.techCode}
-                      </div>
-                      <div style={{ fontWeight: 600, marginTop: '2px' }}>{item.techName}</div>
+                      <div style={{ fontWeight: 600 }}>{item.techName}</div>
                       {item.evidenceSummary ? (
                         <div
                           style={{

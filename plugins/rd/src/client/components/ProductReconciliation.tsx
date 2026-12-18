@@ -42,6 +42,25 @@ const STATUS_FILTER_PILLS: Array<{ key: 'ACTIVE' | 'ALL' | InsightStatus; label:
 ];
 
 
+const SOURCE_SYSTEM_LABELS: Record<string, string> = {
+  meegle: '飞书项目',
+  feishu: '飞书',
+  sap: 'SAP ERP',
+  crm: 'CRM 系统',
+  plm: 'PLM 工程',
+  workbench: '产品工作台',
+  manual: '人工登记',
+  local: '本地登记',
+  bitable: '多维表格',
+  insight: '经营洞察',
+};
+
+function formatSourceSystem(source?: string | null): string {
+  const key = source?.trim().toLowerCase() ?? '';
+  if (!key) return '—';
+  return SOURCE_SYSTEM_LABELS[key] ?? source!;
+}
+
 export function ProductReconciliation({
   onOpenDrawer, onSummaryChange, onJumpToBom, onJumpToFlow, onJumpToQualityCerts, onToast,
 }: Pick<InsightsViewProps, 'onOpenDrawer' | 'onSummaryChange' | 'onJumpToBom' | 'onJumpToFlow' | 'onJumpToQualityCerts' | 'onToast'>) {
@@ -279,19 +298,27 @@ export function ProductReconciliation({
             ) },
             { key: 'severity', header: '严重度', cell: issue =>
               <span className="rd-col-nowrap"><Badge variant={issue.severity === 'P0' ? 'destructive' : 'secondary'}>{issue.severity}</Badge></span> },
-            { key: 'category', header: '来源分类', cell: issue => <div className="rd-col-nowrap">
-              {INSIGHT_CATEGORY_LABELS[issue.category] ?? issue.category}<small>{issue.sourceSystem}</small>
-            </div> },
-            { key: 'modelCode', header: '产线 / 型号', cell: issue => <div className="rd-col-nowrap">
-              <strong>{issue.modelCode || '—'}</strong><small>{issue.productLine}</small>
-            </div> },
-            { key: 'title', header: '问题描述', cell: issue => <>
+            { key: 'category', header: '来源分类', cell: issue => (
+              <span className="rd-col-nowrap">{INSIGHT_CATEGORY_LABELS[issue.category] ?? issue.category}</span>
+            ) },
+            { key: 'sourceSystem', header: '来源系统', cell: issue => (
+              <span className="rd-col-nowrap">{formatSourceSystem(issue.sourceSystem)}</span>
+            ) },
+            { key: 'productLine', header: '产线', cell: issue => (
+              <span className="rd-col-nowrap">{issue.productLine || '—'}</span>
+            ) },
+            { key: 'modelCode', header: '型号', cell: issue => (
+              <span className="rd-col-nowrap" style={{ fontWeight: 500 }}>{issue.modelCode || '—'}</span>
+            ) },
+            { key: 'title', header: '问题描述', cell: issue => (
               <div className="rd-cell-clamp-2" title={issue.title}>{issue.title}</div>
-              {issue.resolutionNote && <small className="rd-cell-clamp-2" title={issue.resolutionNote}>进展：{issue.resolutionNote}</small>}
-            </> },
-            { key: 'assigneeName', header: '整改责任人', cell: issue => <div className="rd-col-nowrap">
-              {issue.assigneeName || '待分派'}<small>{issue.dueDate}</small>
-            </div> },
+            ) },
+            { key: 'assigneeName', header: '整改责任人', cell: issue => (
+              <span className="rd-col-nowrap">{issue.assigneeName || '待分派'}</span>
+            ) },
+            { key: 'dueDate', header: '截止日期', cell: issue => (
+              <span className="rd-col-nowrap">{issue.dueDate || '—'}</span>
+            ) },
             { key: 'status', header: '状态', cell: issue => <span className="rd-col-nowrap"><Badge>{INSIGHT_STATUS_LABELS[issue.status]}</Badge></span> },
           ]}
         />

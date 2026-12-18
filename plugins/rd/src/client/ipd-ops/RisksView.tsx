@@ -33,6 +33,7 @@ import {
 } from '../../shared/ipd-ops/index';
 import { errorText } from '../api/feedback';
 import { getCached, invalidateSwr, swrFetch, useSwrScopeKey } from '../api/routeCache';
+import { formatProjectDisplayName } from '../ui/formatFileSize';
 import { dismissOverlayFromButton } from '../ui/overlayStack';
 import { RdSelect } from '../ui/RdSelect';
 import { useListPage } from '../ui/useListPage';
@@ -72,8 +73,7 @@ function stopClick(event: React.MouseEvent) {
 }
 
 function projectLabelFor(projectId: string | null | undefined, map: Map<string, string>): string {
-  if (!projectId) return '—';
-  return map.get(projectId) || projectId;
+  return formatProjectDisplayName(projectId, projectId ? map.get(projectId) : undefined);
 }
 
 export interface RisksViewProps {
@@ -395,8 +395,10 @@ export function RisksView({
                     onCheckedChange={(v) => toggleSelectAll(v === true)}
                   />
                 </TableHead>
-                <TableHead>风险编号 / 标题</TableHead>
+                <TableHead>风险标题</TableHead>
+                <TableHead>所属项目</TableHead>
                 <TableHead>风险等级</TableHead>
+                <TableHead>风险类型</TableHead>
                 <TableHead>缓解措施</TableHead>
                 <TableHead>负责人</TableHead>
                 <TableHead>截止日期</TableHead>
@@ -405,9 +407,9 @@ export function RisksView({
             </TableHeader>
             <TableBody>
               {loading && !data ? (
-                <TableRow><TableCell colSpan={7} className="rd-empty-cell">正在加载风险数据…</TableCell></TableRow>
+                <TableRow><TableCell colSpan={9} className="rd-empty-cell">正在加载风险数据…</TableCell></TableRow>
               ) : rows.length === 0 ? (
-                <TableRow><TableCell colSpan={7} className="rd-empty-cell">当前筛选条件下暂无风险记录</TableCell></TableRow>
+                <TableRow><TableCell colSpan={9} className="rd-empty-cell">当前筛选条件下暂无风险记录</TableCell></TableRow>
               ) : (
                 rows.map((item) => (
                   <TableRow
@@ -425,17 +427,11 @@ export function RisksView({
                       />
                     </TableCell>
                     <TableCell>
-                      <div className="rd-cell-inline">
-                        <span className="rd-cell-clamp-2" title={item.title} style={{ fontWeight: 500 }}>{item.title}</span>
-                        {item.sourceSystem === 'meegle' && <span className="rd-ro-badge rd-col-nowrap">{item.writebackEnabled ? '飞书同步' : '飞书只读'}</span>}
-                      </div>
-                      <div className="rd-col-nowrap" style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>
-                        {item.riskCode}
-                        {item.projectId ? ` · ${projectLabelFor(item.projectId, projectMap)}` : ''}
-                      </div>
+                      <div className="rd-cell-clamp-2" title={item.title} style={{ fontWeight: 500 }}>{item.title}</div>
                     </TableCell>
-                    <TableCell className="rd-col-nowrap"><StatusPill tone={RISK_LEVEL_TONE[item.riskLevel]}>{IPD_RISK_LEVEL_LABELS[item.riskLevel]}</StatusPill>
-                      {item.riskType && <small>{types.label(item.riskType)}</small>}</TableCell>
+                    <TableCell className="rd-col-nowrap">{projectLabelFor(item.projectId, projectMap)}</TableCell>
+                    <TableCell className="rd-col-nowrap"><StatusPill tone={RISK_LEVEL_TONE[item.riskLevel]}>{IPD_RISK_LEVEL_LABELS[item.riskLevel]}</StatusPill></TableCell>
+                    <TableCell className="rd-col-nowrap">{item.riskType ? types.label(item.riskType) : '—'}</TableCell>
                     <TableCell style={{ maxWidth: 280 }}><div className="rd-cell-clamp-2" title={item.mitigationPlan || '—'}>{item.mitigationPlan || '—'}</div></TableCell>
                     <TableCell className="rd-col-nowrap">{item.ownerName || '—'}</TableCell>
                     <TableCell className="rd-col-nowrap">{item.dueDate || '—'}</TableCell>
@@ -521,7 +517,7 @@ export function RisksView({
                 style={{ ...INPUT_STYLE, width: '100%' }}
                 options={[
                   { value: '', label: '未关联项目' },
-                  ...projectOptions.map((p) => ({ value: p.projectId, label: p.projectName || p.projectId })),
+                  ...projectOptions.map((p) => ({ value: p.projectId, label: formatProjectDisplayName(p.projectId, p.projectName) })),
                 ]}
               />
             </label>
@@ -587,6 +583,24 @@ export function RisksView({
               )}
             </div>
           </div>
+          {editing ? (
+            <div
+              data-drawer-sync-meta="risk"
+              style={{
+                marginTop: 8,
+                padding: '8px 10px',
+                borderTop: NEUTRAL_BORDER,
+                fontSize: 11.5,
+                color: IPD_OPS_TOKENS.textSecondary,
+                display: 'flex',
+                flexWrap: 'wrap',
+                gap: '4px 12px',
+              }}
+            >
+              <span>风险编号：{editing.riskCode}</span>
+              <span>同步来源：{synced ? (editing.writebackEnabled ? '飞书同步' : '飞书只读') : '本地登记'}</span>
+            </div>
+          ) : null}
         </form>
       </RightDrawer>
     </section>
