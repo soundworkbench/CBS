@@ -57,6 +57,20 @@ afterEach(() => {
 });
 
 describe('project roadmap and list', () => {
+  it('shows the resolved date and overdue pill in the default list only for scheduled open projects', () => {
+    const { container } = render(<ProjectsView {...viewProps()} roadmap={[]} projects={[
+      { ...project, releaseSource: 'review', od: 4 },
+      { ...project, id: 'closed', category: '已结项', od: 9 },
+      { ...project, id: 'pending', rel: null, od: 9 },
+    ]} />);
+    const table = container.querySelector<HTMLTableElement>('.rd-project-list table')!;
+    const index = Array.from(table.tHead!.rows[0].cells).findIndex(cell => cell.textContent === '计划发布与延期');
+    expect(index).toBeGreaterThan(0);
+    const dates = Array.from(table.tBodies[0].rows, row => row.cells[index]);
+    expect(dates.map(cell => cell.textContent)).toEqual(['2031-03-01延期 4 天', '2031-03-01', '待排期']);
+    expect(dates[0].querySelector('[data-tone="danger"]')?.textContent).toBe('延期 4 天');
+  });
+
   it('keeps product lines and adjacent short columns on one line within the table frame', () => {
     const ln = '示例分组';
     const { container } = render(<div className="cry-rd-root">
