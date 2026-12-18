@@ -32,16 +32,16 @@ const closed = /^(?:done|archived|finished|completed|closed|released|published|c
 function schedule(row: Row, rel: string | null, today: string): ReleaseSchedule {
   if (!rel) return { rel, od: 0, left: null };
   const remaining = (Date.parse(rel) - Date.parse(today)) / 86400000;
-  const raw = parseJsonObject<{ project?: { fin?: number; category?: string }; projectCategory?: string }>(row.raw_json);
+  const raw = parseJsonObject<{ project?: { fin?: unknown; category?: string }; projectCategory?: string }>(row.raw_json);
   const category = String(row.project_category ?? raw?.project?.category ?? raw?.projectCategory ?? '').trim();
   const finished = closed.test(String(row.status).trim()) || closed.test(String(row.stage).trim())
     || closed.test(category)
-    || raw?.project?.fin === 1;
+    || ['1', 'true'].includes(String(raw?.project?.fin));
   return { rel, od: !finished && remaining < 0 ? -remaining : 0, left: remaining < 0 ? null : remaining };
 }
 
 function reviewRank(name: string, phase: string, code: string, gate: boolean) {
-  if (name === '发布评审') return 3;
+  if (code === '6.15' || /^(?:6\.15\s*)?(?:发布评审|发布决策评审|推广立项(?:\s*[（(]发布决策评审[）)])?)$/.test(name)) return 3;
   if (/^(?:(?:MP|GA|DCP3|ADCP|TR6)[ ·/-]*)*(?:产品|量产|上市)?发布评审(?:[（(](?:GA|MP|DCP3|ADCP)[）)])?$/i.test(name)) return 2;
   if (!gate || !/^(?:发布(?:阶段)?|量产发布|上市发布|release|GA)$/i.test(phase)) return 0;
   return /(?:^|[^A-Z0-9])(?:GA|MP|DCP3|ADCP)(?:$|[^A-Z0-9])/i.test(code + ' ' + name)
@@ -49,17 +49,20 @@ function reviewRank(name: string, phase: string, code: string, gate: boolean) {
 }
 
 // Synced project/roadmap rel and od are historical upstream summaries, not local overrides.
+export function manualReleaseDay(row: Row) {
+  const local = row.source === 'native' || row.data_source === 'native' || row.data_source === 'seed'
+    || parseLocalEditedFields(row.local_edited_fields).has('planned_release_date');
+  return local ? calendarDay(row.planned_release_date) : null;
+}
+
 export async function projectSchedules(db: Database, projects: Row[], nodes?: unknown[], now = Date.now()) {
   const today = shanghaiDay(now);
   const result = new Map<string, ReleaseSchedule>();
   const pending = new Map<string, Row>();
   for (const row of projects) {
     const id = String(row.work_item_id);
-    // Native projects and bundled samples own their dates and need no Meegle graph lookup.
-    const standalone = row.source === 'native' || row.data_source === 'native' || row.data_source === 'seed';
-    const local = standalone || parseLocalEditedFields(row.local_edited_fields).has('planned_release_date');
-    const stored = local ? calendarDay(row.planned_release_date) : null;
-    if (standalone || stored) result.set(id, schedule(row, stored, today));
+    const stored = manualReleaseDay(row);
+    if (stored) result.set(id, schedule(row, stored, today));
     else pending.set(id, row);
   }
   if (!pending.size) return result;
@@ -68,7 +71,7 @@ export async function projectSchedules(db: Database, projects: Row[], nodes?: un
   const [workflow, tasks] = await Promise.all([
     nodes ?? db.getCollection('rd_workflow_nodes')!.model.findAll({
       where: { project_work_item_id: ids }, order: [['id', 'ASC']], raw: true,
-      attributes: ['project_work_item_id', 'name', 'stage_label', 'stage_key', 'code', 'node_type',
+      attributes: ['project_work_item_id', 'node_key', 'name', 'stage_label', 'stage_key', 'code', 'node_type',
         'lane_key', 'planned_end', 'is_tailored_out', 'archived', 'raw_json'],
     }),
     db.getCollection('rd_ipd_tasks')?.model.findAll({
@@ -76,27 +79,35 @@ export async function projectSchedules(db: Database, projects: Row[], nodes?: un
       attributes: ['project_id', 'title', 'phase', 'task_type', 'planned_end', 'status'],
     }) ?? [],
   ]);
-  const best = new Map<string, { rank: number; date: string }>();
-  function consider(id: string, rank: number, value: unknown) {
+  // A valid current review always wins, even over a more specific archived match.
+  type Candidate = { rank: number; date: string };
+  const current = new Map<string, Candidate>();
+  const history = new Map<string, Candidate>();
+  function consider(best: Map<string, Candidate>, id: string, rank: number, value: unknown) {
     if (!pending.has(id) || rank <= (best.get(id)?.rank ?? 0)) return;
     const date = calendarDay(value);
     if (date) best.set(id, { rank, date });
   }
   for (const node of workflow) {
     const row = toPlainRow(node);
-    if (row.is_tailored_out || row.archived === true) continue;
+    if (row.is_tailored_out) continue;
     const raw = parseJsonObject<Row>(row.raw_json);
+    const key = raw?.archivedOriginalNodeKey || row.node_key || raw?.k;
     const rank = reviewRank(String(row.name || raw?.n || '').trim(),
-      String(row.stage_label || row.stage_key || raw?.st || '').trim(), String(row.code || raw?.t || ''),
+      String(row.stage_label || row.stage_key || raw?.st || '').trim(),
+      key === 'node_6_15' ? '6.15' : String(row.code || raw?.t || '').trim(),
       row.node_type === 'gate' || row.lane_key === 'gate' || raw?.g === 1);
-    consider(String(row.project_work_item_id), rank, row.planned_end ?? raw?.ef);
+    consider(row.archived === true ? history : current, String(row.project_work_item_id), rank, row.planned_end ?? raw?.ef);
   }
   for (const task of tasks) {
     const row = toPlainRow(task);
     if (row.status === 'cancelled') continue;
     const rank = reviewRank(String(row.title).trim(), String(row.phase).trim(), '', row.task_type === 'milestone_sub');
-    consider(String(row.project_id), rank, row.planned_end);
+    consider(current, String(row.project_id), rank, row.planned_end);
   }
-  for (const [id, row] of pending) result.set(id, schedule(row, best.get(id)?.date ?? null, today));
+  for (const [id, row] of pending) {
+    const review = current.get(id) ?? history.get(id);
+    result.set(id, schedule(row, review?.date ?? null, today));
+  }
   return result;
 }
