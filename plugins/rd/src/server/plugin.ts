@@ -1,7 +1,7 @@
+import { createConfigActions } from './admin-config/actions';
+import { MCP_READONLY_CONFIG_TABLES, upgradeConfig } from './admin-config/collections';
 import type { Database } from '@nocobase/database';
-import type { ActionContext } from '@nocobase/server';
-import { forProjectViewer, projectScope, projectCollection } from './project-scope';
-import { resolveSafeUserDisplayName } from './mcp/key-service';
+import { projectScope } from './project-scope';
 import { tagMcpAction } from './meegle-writeback/enqueue';
 import { ensureWritebackSchema } from './meegle-writeback/schema';
 import { writebackActions } from './meegle-writeback/actions';
@@ -35,7 +35,6 @@ import {
   IPD_OPS_WAVE2A_COLLECTION_NAMES,
   PRODUCT_WORKBENCH_COLLECTION_NAMES,
   RD_WORKBENCH_COLLECTIONS,
-  READONLY_REST_COLLECTION_NAMES,
   TEST_MGMT_COLLECTION_NAMES,
   SSOT_TREE_IMAGE_COLLECTION_NAMES,
   TECH_TREE_COLLECTION_NAMES,
@@ -52,7 +51,6 @@ import {
   updateInsightIssue,
 } from './insights-service';
 import { applyIpdAdditiveSchemaMigration, registerIpdCollections } from './ipd/collections';
-import { complaintActions } from './ipd-ops/complaint-actions';
 import { createIpdOpsActions } from './ipd-ops/actions';
 import { IpdOpsServiceError } from './ipd-ops/errors';
 import { syncMeegleWorkItemsToDb } from './ipd-ops/meegle-workitems-sync-service';
@@ -65,59 +63,30 @@ import { PlmServiceError } from './plm/common';
 import { createEcr } from './plm/ecr-service';
 import { getPlmHubSummaryCounters } from './plm-service';
 import { handleActionError, sendJson } from './plugin-action-helpers';
-import {
-  createDrawingPkgActions,
-  DRAWING_PKG_ACTION_NAMES,
-} from './plugin-drawing-pkg-actions';
-import {
-  createIpdEngineActions,
-  IPD_CALLBACK_ACTION_NAMES,
-  IPD_LOGGED_IN_ACTION_NAMES,
-} from './plugin-ipd-actions';
-import { OPTIMIZATION_ACTIONS, createOptimizationActions } from './plm-optimization/actions';
-import { PART_GOVERNANCE_ACTIONS } from './plm-media/actions';
+import { createDrawingPkgActions } from './plugin-drawing-pkg-actions';
+import { createIpdEngineActions } from './plugin-ipd-actions';
+import { createOptimizationActions } from './plm-optimization/actions';
 import { createPlmCoreActions } from './plugin-plm-actions';
 import {
   applyWave2AdditiveSchemaBootstrap,
   applyWave3AdditiveSchemaBootstrap,
+  buildCreateTableIfNotExistsStatements,
   ensureMissingNativeTablesExist,
   ensureRdPmoRoleExists,
 } from './plugin-schema-bootstrap';
 import { createPlmVaultAndP3Actions } from './plugin-vault-p3-actions';
-import {
-  createWave2Actions,
-  WAVE2_LOGGED_IN_ACTION_NAMES,
-  WAVE2_SCHEDULED_SYNC_ACTION_NAMES,
-} from './plugin-wave2-actions';
-import {
-  createWave3Actions,
-  WAVE3_CALLBACK_ACTION_NAMES,
-  WAVE3_LOGGED_IN_ACTION_NAMES,
-} from './plugin-wave3-actions';
+import { createWave2Actions } from './plugin-wave2-actions';
+import { createWave3Actions } from './plugin-wave3-actions';
 import {
   createV2272Actions,
   createWave4Actions,
-  V2272_LOGGED_IN_ACTION_NAMES,
-  WAVE4_LOGGED_IN_ACTION_NAMES,
 } from './plugin-wave4-actions';
-import {
-  createProductWorkbenchActions,
-  PRODUCT_WORKBENCH_ACTION_NAMES,
-} from './product-workbench/actions';
+import { createProductWorkbenchActions } from './product-workbench/actions';
 import { ensureProductWorkbenchTables } from './product-workbench/ddl';
-import { createTechTreeActions, TECH_TREE_ACTION_NAMES } from './tech-tree/actions';
+import { createTechTreeActions } from './tech-tree/actions';
 import { ensureTechTreeTables } from './tech-tree/ddl';
-import {
-  createMcpActions,
-  ensureMcpTables,
-  MCP_ALL_ACTION_NAMES,
-  MCP_LOGGED_IN_ACTION_NAMES,
-  MCP_TOKEN_ACTION_NAMES,
-} from './mcp';
-import {
-  createTestMgmtActions,
-  TEST_MGMT_ACTION_NAMES,
-} from './test-mgmt/actions';
+import { createMcpActions, ensureMcpTables, MCP_ALL_ACTION_NAMES } from './mcp';
+import { createTestMgmtActions } from './test-mgmt/actions';
 import { ensureTestMgmtTables } from './test-mgmt/ddl';
 import {
   buildSnapshotFromDb,
@@ -132,8 +101,11 @@ import { ensurePlmScaleIndexes, isPostgresDb, syncSapPlmBatch } from './sap-plm-
 import { seedWorkbenchCollections } from './seed';
 import { registerRdShellDomain } from './shell-registration';
 
+import { LOGGED_IN_ACTIONS, TOKEN_OR_ROLE_ACTIONS, PUBLIC_CALLBACK_ACTIONS, viewerDatabase, registerReadAccess } from './plugin-access';
+
 const BASE_COLLECTIONS = RD_WORKBENCH_COLLECTIONS.filter(
   ({ name }) =>
+    !MCP_READONLY_CONFIG_TABLES.includes(name) &&
     !V2272_COLLECTION_NAMES.includes(name) &&
     !IPD_OPS_WAVE2A_COLLECTION_NAMES.includes(name) &&
     !(PRODUCT_WORKBENCH_COLLECTION_NAMES as readonly string[]).includes(name) &&
@@ -141,92 +113,6 @@ const BASE_COLLECTIONS = RD_WORKBENCH_COLLECTIONS.filter(
     !(SSOT_TREE_IMAGE_COLLECTION_NAMES as readonly string[]).includes(name) &&
     !(TECH_TREE_COLLECTION_NAMES as readonly string[]).includes(name),
 );
-
-const LOGGED_IN_ACTIONS = [
-  ...complaintActions,
-  'meegleWritebackStatus', 'meegleWritebackToggle',
-  'engineeringCatalog', 'snapshot', 'planningBundle', 'cbbShelf',
-  'insightsList', 'insightsCreate', 'insightsUpdate',
-  'systemOverview', 'requestRefresh', 'refreshStatus',
-  'plmOverview', 'plmParts', 'plmPartDetail', 'plmCreatePart', 'plmUpdatePart', 'plmWhereUsed',
-  'plmBomSearch', 'plmBom', 'plmBomDiff', 'plmBomLinkedDocs', 'plmEcns', 'plmCreateEcn', 'plmTransitionEcn',
-  ...PART_GOVERNANCE_ACTIONS,
-  ...OPTIMIZATION_ACTIONS,
-  'plmCadLock', 'plmSapSync',
-  // P2 + P3 PLM Governance, Electronic Vault, Quality, Compliance & CAD Bridge actions
-  'plmPartSimilar', 'plmPartRequests', 'plmPartRequestCreate', 'plmPartRequestReview',
-  'plmBaselines', 'plmBaselineFreeze', 'plmBaselineDiff',
-  'plmEmployeeDirectory', 'plmEcrs', 'plmEcrCreate', 'plmEcrTransition', 'plmEcrNodeSignoff', 'plmEcrNotifyPreview',
-  'plmEcrNotifyDispatch', 'plmEcrHistoricalImport', 'plmEcnSignoff', 'plmEcnVerifyClose',
-  'plmVaultFiles', 'plmVaultHistory', 'plmVaultUpload', 'plmVaultUploadInit',
-  'plmVaultUploadChunk', 'plmVaultUploadComplete', 'plmVaultDownload', 'plmVaultRelease',
-  'plmReleasePkgs', 'plmReleasePkgCreate', 'plmReleasePkgDownload',
-  'plmReleasePkgFileDownload', 'plmReleasePkgRevoke',
-  'plmQualityIssues', 'plmQualityCreate', 'plmQualityUpdate', 'plmQualityToEcr',
-  'plmCerts', 'plmCertCreate', 'plmCertUpdate',
-  'plmRequirements', 'plmRequirementCreate', 'plmRequirementUpdate',
-  'plmAvlQualApprove', 'trReadiness', 'plmCadBridgeExport', 'plmCadBomImport', 'plmSyncHealth',
-  // 3D CAD Viewer Markup Annotations
-  'plmFileMarkups', 'plmFileMarkupCreate', 'plmFileMarkupUpdate',
-  'plmFileMarkupToIssue', 'plmFileMarkupDelete',
-  // Native IPD Engine actions
-  ...IPD_LOGGED_IN_ACTION_NAMES,
-  // IPD-Ops (WBS Tasks, Unified Issues, Lightweight Daily Timesheet, Requirements, Risks, Reviews, Weekly Schedule)
-  'ipdTasksList', 'ipdTasksCreate', 'ipdTasksUpdate', 'ipdTasksDelete',
-  'ipdIssuesList', 'ipdIssuesCreate', 'ipdIssuesUpdate', 'ipdIssuesTransition', 'ipdIssuesEscalateEcr',
-  'ipdTimesheetList', 'ipdTimesheetCreate', 'ipdTimesheetUpdate', 'ipdTimesheetDelete', 'ipdTimesheetSummary',
-  'ipdTimesheetDepartmentsList', 'ipdTimesheetMonthly', 'ipdTimesheetExport', 'ipdTimesheetRemind',
-  'ipdRequirementsList', 'ipdRequirementsCreate', 'ipdRequirementsUpdate', 'ipdRequirementsDelete',
-  'ipdRisksList', 'ipdRisksCreate', 'ipdRisksUpdate', 'ipdRisksDelete',
-  'ipdReviewFlowsList', 'ipdReviewCriteriaList', 'ipdScheduleWeeklyLoad',
-  // PLM Structural Drawing Packages (vector red-stamping & sign-before-download)
-  ...DRAWING_PKG_ACTION_NAMES,
-  // Wave 2 (Part Master Enrichment, NPI Draft EBOM, CBB Tagging, Insights Reconciler & Quality Bulk Import)
-  ...WAVE2_LOGGED_IN_ACTION_NAMES,
-  // Wave 3 (Workbox, Power UX, Collab-Ops, Unified Defect Bridge, Feishu Approval, BOM Substitute & Firmware BOM)
-  ...WAVE3_LOGGED_IN_ACTION_NAMES,
-  // Wave 3C + Wave 4 + Wave 4B (12 modules, 104 actions; ZERO public actions)
-  ...WAVE4_LOGGED_IN_ACTION_NAMES,
-  ...V2272_LOGGED_IN_ACTION_NAMES,
-  // Wave 1B Product Workbench + SSOT Tree & Controlled Product Images (ZERO public actions)
-  ...PRODUCT_WORKBENCH_ACTION_NAMES,
-  // Tech Tree SSOT + CBB/TRL linkage (ZERO public actions)
-  ...TECH_TREE_ACTION_NAMES,
-  // Personal MCP Self-Service & Team Governance (7 loggedIn browser actions; ZERO public key actions)
-  ...MCP_LOGGED_IN_ACTION_NAMES,
-  // Native Test Management (15 actions; ZERO public actions, ZERO hard-delete actions)
-  ...TEST_MGMT_ACTION_NAMES,
-];
-
-const TOKEN_OR_ROLE_ACTIONS = [
-  'meegleWritebackClaim', 'meegleWritebackAck',
-  'syncMeegle',
-  'syncMeegleWorkItems',
-  'syncSapPlm', 'plmComplianceSync', 'syncOrgDirectory',
-  'syncRefreshQueue',
-  'syncRefreshComplete',
-  'hubSummary',
-  // Scheduled sync token or authenticated role guarded three-way reconciler
-  ...WAVE2_SCHEDULED_SYNC_ACTION_NAMES,
-  // Single-endpoint Streamable HTTP MCP protocol (line-1 fail-closed Bearer guard)
-  ...MCP_TOKEN_ACTION_NAMES,
-];
-
-const PUBLIC_CALLBACK_ACTIONS = [
-  ...IPD_CALLBACK_ACTION_NAMES,
-  ...WAVE3_CALLBACK_ACTION_NAMES,
-];
-
-async function viewerDatabase(ctx: ActionContext, db: Database) {
-  const actor = await resolveTrustedAccessActor(ctx, db);
-  const user = ctx.state.currentUser;
-  return forProjectViewer(db, {
-    userId: actor.userId,
-    roles: actor.effectiveRoles,
-    displayName: user?.nickname || user?.username,
-    loadDisplayName: () => resolveSafeUserDisplayName(db, actor.userId),
-  });
-}
 
 export class PluginRdWorkbenchServer extends Plugin {
   private readonly snapshots = new SnapshotCache();
@@ -254,6 +140,7 @@ export class PluginRdWorkbenchServer extends Plugin {
       await applyWave3AdditiveSchemaBootstrap(this.db, this.app.log);
       await ensureMissingNativeTablesExist(this.db, BASE_COLLECTIONS, this.app.log);
       if (isPostgresDb(this.db)) {
+        await upgradeConfig(this.db, buildCreateTableIfNotExistsStatements);
         await ensureComplianceSyncSchema(this.db);
         await ensureOrgDirectory(this.db);
         await ensureAccessControlTables(this.db, this.app.log);
@@ -302,6 +189,7 @@ export class PluginRdWorkbenchServer extends Plugin {
 
     // 2. Define resourcer resource `rdWorkbench` with all IPD + Planning + PLM + Sync + Hub actions
     const createActions = (db: Database): Record<string, ActionHandler> => ({
+        ...createConfigActions(db),
         ...writebackActions(db),
         // ---- RD Snapshot ----
         snapshot: async (ctx, next) => {
@@ -789,40 +677,7 @@ export class PluginRdWorkbenchServer extends Plugin {
     this.app.resourcer.define({ name: 'rdWorkbench', actions });
     this.app.acl.allow('rdWorkbench', [...enabled].filter(name => Object.hasOwn(actions, name)), 'loggedIn');
     this.app.acl.allow('rdWorkbench', [...TOKEN_OR_ROLE_ACTIONS, ...PUBLIC_CALLBACK_ACTIONS], 'public');
-    // Security redline: expose governed non-sensitive collections strictly read-only
-    // (`list`, `get`) for loggedIn & official MCP; NEVER grant create/update/destroy on REST.
-    // Sensitive/personal/soft-deleted/audit collections (rd_ipd_timesheets, rd_saved_views,
-    // rd_approval_delegations, rd_feishu_approval_cards, rd_comments, rd_workbox_audit_logs,
-    // rd_escalation_logs) are excluded from loggedIn REST.
-    // All writes MUST go through Zod-validated, role/SoD/lock-guarded `rdWorkbench:*` actions.
-    // Native list/get bypass the custom action handlers. Scope the host query before
-    // counting or paging, and never grant this optional route without middleware.
-    const resourcer = this.app.resourcer;
-    if (typeof resourcer.use === 'function') {
-      resourcer.use(async (ctx: ActionContext, next: () => Promise<void>) => {
-        const table = ctx.action?.resourceName;
-        if (!projectCollection(table) || !['list', 'get'].includes(ctx.action.actionName)) return next();
-        if (!ctx.state.currentUser?.id || ctx.state.currentUser.isGuest) {
-          return sendError(ctx, 401, 'UNAUTHENTICATED', '请先登录');
-        }
-        const db = await viewerDatabase(ctx, this.db);
-        if (projectScope(db)) {
-          const rows = await db.getCollection(table)!.model.findAll({ attributes: ['id'], raw: true });
-          const ids = rows.map(row => row.id);
-          const params = ctx.action.params;
-          if (params.filterByTk != null && !ids.some(id => String(id) === String(params.filterByTk))) {
-            return sendError(ctx, 403, 'PROJECT_FORBIDDEN', '无权访问该研发项目或关联记录');
-          }
-          params.filter = { $and: [params.filter ?? {}, { id: { $in: ids } }] };
-        }
-        await next();
-      });
-    }
-    for (const readonlyCol of READONLY_REST_COLLECTION_NAMES) {
-      if (projectCollection(readonlyCol) && typeof resourcer.use !== 'function') continue;
-      if (readonlyCol !== 'rd_insights_issues' && process.env.RD_GOVERNED_READS !== 'true') continue;
-      this.app.acl.allow(readonlyCol, ['list', 'get'], 'loggedIn');
-    }
+    registerReadAccess(this);
 
     // 4. Container restart / hot-upgrade hook: ensure scale indexes & idempotent upgrade seeds run on app afterStart
     if (!this.lifecycleHooksRegistered && typeof this.app.on === 'function') {

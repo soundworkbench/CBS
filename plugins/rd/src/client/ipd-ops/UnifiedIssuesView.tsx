@@ -1,3 +1,4 @@
+import { useDictionary, useEnabledDefault, useLedger } from '../admin-config/runtime';
 import { canEdit } from './writeback';
 import { useVisibleColumns } from '../ui/tableFilters';
 import { useViewer } from '../viewer';
@@ -143,8 +144,8 @@ export function UnifiedIssuesView({
   const [drawerError, setDrawerError] = useState<string | null>(null);
   const [drawerConflict, setDrawerConflict] = useState(false);
 
-  const issueVisibility = useVisibleColumns({ sourceType: '来源分类', severity: '严重等级', status: '状态',
-    productCode: '产品 / 项目', ownerName: '责任角色', linkedEcrNo: 'ECR 变更' });
+  const issueVisibility = useLedger('issues');
+  const sources = useDictionary('issue_source');
   const complaintVisibility = useVisibleColumns(complaintColumns);
   const columns = complaints ? complaintVisibility : issueVisibility;
   const [severityFilter, setSeverityFilter] = useState<string[]>([]);
@@ -165,6 +166,7 @@ export function UnifiedIssuesView({
   const [newProjectId, setNewProjectId] = useState(projectId ?? '');
   const [newTitle, setNewTitle] = useState('');
   const [newSource, setNewSource] = useState<IpdIssueSourceType>('hardware_dvt');
+  useEnabledDefault(sources.items, newSource, setNewSource);
   const [newPriority, setNewPriority] = useState<IpdIssuePriority>('P1');
   const [detailPriority, setDetailPriority] = useState<IpdIssuePriority>('P1');
   const [detailTitle, setDetailTitle] = useState('');
@@ -478,14 +480,18 @@ export function UnifiedIssuesView({
           onChange={tab => { setLines([]); setSourceTab(tab); }}
           items={[
             { key: 'ALL', label: '全部' },
-            { key: 'software_bug', label: '软研缺陷' },
-            { key: 'hardware_dvt', label: '研发问题' },
-            { key: 'customer_complaint', label: '客户投诉' },
+            ...sources.choices([
+              { value: 'software_bug', label: '软研缺陷' },
+              { value: 'hardware_dvt', label: '研发问题' },
+              { value: 'customer_complaint', label: '客户投诉' },
+            ], 'customer_complaint').filter(o => o.value !== 'risk')
+              .map(o => ({ key: o.value as IssuesHubSubTab, label: o.label })),
           ]}
         />
         {complaints && !readOnly && <>
           {showRule && <Button variant="outline" size="sm" onClick={() => setRules(true)}>每日提醒规则</Button>}
-          <Button size="sm" onClick={() => setComplaint('new')}><Plus size={14} />登记客户投诉</Button>
+          {sources.items?.find(o => o.option_code === 'customer_complaint')?.enabled !== false &&
+            <Button size="sm" onClick={() => setComplaint('new')}><Plus size={14} />登记客户投诉</Button>}
         </>}
         {!complaints && projectId && !readOnly && (
           <Button
@@ -509,7 +515,7 @@ export function UnifiedIssuesView({
             'aria-label': '搜索问题', placeholder: '搜索编号、标题、产品编码…',
             value: query, onChange: event => setQuery(event.target.value),
           }}
-          filters={<>
+          filters={(complaints || issueVisibility.filters) && <>
             {complaints && <WorkbenchFacetedFilter title="产品线" value={lines} onChange={setLines}
               options={facets ? Object.entries(facets.lines).map(([value, count]) => ({ value, label: value, count }))
                 : Array.from(new Set(tabItems.map(i => i.productLine || '未分类')), value => ({
@@ -582,7 +588,7 @@ export function UnifiedIssuesView({
         <IpdIssuesTable
           complaints={complaints}
           readOnly={readOnly || complaints}
-          visible={columns.visible}
+          visible={columns.visible} ledger={issueVisibility}
           loading={loading}
           offset={offset}
           items={remote && currentPage?.offset !== offset ? [] : rows}

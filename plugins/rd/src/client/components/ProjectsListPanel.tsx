@@ -1,3 +1,5 @@
+import { locked } from '../../shared/adminConfig';
+import { useDictionary } from '../admin-config/runtime';
 import React, { useState } from 'react';
 import { Star } from 'lucide-react';
 import {
@@ -38,6 +40,7 @@ export function useProjectColumns(
   all: ProjectRow[], open: OpenProject, visibility: Record<string, boolean>,
   onChange: (next: Record<string, boolean>) => void,
 ) {
+  const categoryConfig = useDictionary('project_category');
   const reviews = React.useMemo(() => reviewColumns(open), [open]);
   const productLine = ({ project }: ProjectRow) => project.ln || '未分线';
   const core: WorkbenchColumn<ProjectRow>[] = [
@@ -49,7 +52,7 @@ export function useProjectColumns(
     { key: 'productLine', header: '产品线', accessor: productLine, cell: row =>
       <span className="rd-product-line">{productLine(row)}</span> },
     { key: 'category', header: '项目类别', accessor: row => row.category, cell: row =>
-      <StatusPill tone={categoryTone(row.category)}>{row.category}</StatusPill> },
+      <StatusPill tone={categoryConfig.tone(row.category) ?? categoryTone(row.category)}>{categoryConfig.label(row.category)}</StatusPill> },
     { key: 'stage', header: '阶段', accessor: row => row.stage, cell: row => <StatusPill tone="info">{row.stage}</StatusPill> },
     { key: 'owner', header: '负责人', cell: row => row.owner },
     { key: 'date', header: '计划发布与延期', cell: row => <>
@@ -63,7 +66,7 @@ export function useProjectColumns(
         onClick={() => open(row.project, 'ai')}>AI 预审</Button>,
   }];
   const toggle = <WorkbenchColumnToggle columns={columns.map(c => ({
-    key: c.key, label: String(c.header), locked: c.key === 'project',
+    key: c.key, label: String(c.header), locked: locked.projects.includes(c.key),
   }))} visibility={visibility} onChange={onChange} presets={[
     { id: 'all', label: '全部列', visibility: {} },
     { id: 'compact', label: '精简评审', visibility: Object.fromEntries(reviews.map(c =>

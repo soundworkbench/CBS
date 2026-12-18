@@ -304,7 +304,7 @@ describe('PLM P2 + P3 Backend, Collections, Governance, Electronic Vault & CAD B
   });
 
   it('registers all native collections, runs 15 index statements, and seeds ONLY the single DEMO-3D-SAMPLE 3D file idempotently (zero fake PLM demo rows)', async () => {
-    expect(RD_WORKBENCH_COLLECTION_NAMES).toHaveLength(102);
+    expect(RD_WORKBENCH_COLLECTION_NAMES).toHaveLength(104);
     expect(Array.from(db._collections.keys())).toEqual(RD_WORKBENCH_COLLECTION_NAMES);
     expect(RD_PLM_SCALE_INDEX_STATEMENTS).toHaveLength(15);
     for (const sql of RD_PLM_SCALE_INDEX_STATEMENTS) {
@@ -1621,7 +1621,7 @@ describe('PLM P2 + P3 Backend, Collections, Governance, Electronic Vault & CAD B
     // P2-G: Sync Health
     const health = await app.invokeAction('plmSyncHealth');
     expect(health.status).toBe(200);
-    expect(health.body.collectionCount).toBe(102);
+    expect(health.body.collectionCount).toBe(104);
     expect(health.body.sources.map((s: any) => s.key)).toEqual([
       'meegle',
       'sap_parts',

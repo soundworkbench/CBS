@@ -1,3 +1,4 @@
+import { optionGuard } from '../admin-config/runtime';
 import { guardNativeCreate, enqueueItem, trackItem, markWritable } from '../meegle-writeback/item-edits';
 import { allocationCodes, projectScope } from '../project-scope';
 import type { Database } from '@nocobase/database';
@@ -41,6 +42,7 @@ export function mapRiskRow(raw: Record<string, any>): IpdRiskRecord {
     projectId: raw.project_id ? String(raw.project_id) : null,
     title: String(raw.title ?? ''),
     description: String(raw.description ?? ''),
+    riskType: raw.risk_type ?? undefined,
     riskLevel: (raw.risk_level || 'medium') as IpdRiskLevel,
     mitigationPlan: String(raw.mitigation_plan ?? ''),
     ownerName: String(raw.owner_name ?? ''),
@@ -142,6 +144,7 @@ export async function createIpdRisk(
     });
   }
   const data = parsed.data;
+  (await optionGuard(db, 'risk_type', data.riskType))();
   const model = getRisksModel(db);
   const year = new Date(nowMs).toISOString().slice(0, 4);
 
@@ -175,6 +178,7 @@ export async function createIpdRisk(
             project_id: data.projectId ?? null,
             title: data.title,
             description: data.description,
+            ...(data.riskType && { risk_type: data.riskType }),
             risk_level: data.riskLevel,
             mitigation_plan: data.mitigationPlan,
             owner_name: data.ownerName?.trim() || actor.name,
@@ -231,6 +235,7 @@ export async function updateIpdRisk(
     });
   }
   const data = parsed.data;
+  const checkType = await optionGuard(db, 'risk_type', data.riskType);
   const model = getRisksModel(db);
 
   return runInIpdOpsTransaction(db, `rd_ipd_risks:${id}`, async (transaction) => {
@@ -240,6 +245,7 @@ export async function updateIpdRisk(
       throw new IpdOpsServiceError('RISK_NOT_FOUND', 404, `未找到项目风险 #${id}`);
     }
     const existing = mapRiskRow(toPlain(row));
+    checkType(existing.riskType);
 
     if (existing.lockVersion !== data.lockVersion) {
       throw new IpdOpsServiceError(
@@ -260,6 +266,7 @@ export async function updateIpdRisk(
       project_id: data.projectId !== undefined ? data.projectId : existing.projectId,
       title: data.title ?? existing.title,
       description: data.description ?? existing.description,
+      ...(data.riskType && { risk_type: data.riskType }),
       risk_level: data.riskLevel ?? existing.riskLevel,
       mitigation_plan: data.mitigationPlan ?? existing.mitigationPlan,
       owner_name: data.ownerName ?? existing.ownerName,
