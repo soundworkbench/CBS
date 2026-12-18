@@ -139,6 +139,7 @@ export const IpdTaskCreateSchema = z
     priority: z.enum(IPD_TASK_PRIORITIES).default('P1'),
     status: z.enum(IPD_TASK_STATUSES).default('todo'),
     ownerRole: z.string().trim().max(80).default('研发工程师'),
+    assigneeUserId: z.string().trim().max(64).nullable().optional(),
     assigneeName: z.string().trim().max(80).default(''),
     plannedStart: OptionalDateStringSchema,
     plannedEnd: OptionalDateStringSchema,
@@ -158,6 +159,7 @@ export const IpdTaskUpdateSchema = z
     priority: z.enum(IPD_TASK_PRIORITIES).optional(),
     status: z.enum(IPD_TASK_STATUSES).optional(),
     ownerRole: z.string().trim().max(80).optional(),
+    assigneeUserId: z.string().trim().max(64).nullable().optional(),
     assigneeName: z.string().trim().max(80).optional(),
     plannedStart: PartialDateStringSchema,
     plannedEnd: PartialDateStringSchema,
@@ -257,6 +259,7 @@ export interface IpdIssueRecord extends WritebackCapabilities {
   rootCause: string;
   status: IpdIssueStatus;
   ownerName: string;
+  ownerUserId?: string | null;
   linkedEcrNo: string | null;
   sourceSystem?: 'native' | 'meegle';
   externalWorkItemId?: string | null;
@@ -315,6 +318,7 @@ export const IpdIssueCreateSchema = z
     title: z.string().trim().min(1).max(240),
     reproSteps: z.string().trim().max(4000).default(''),
     rootCause: z.string().trim().max(4000).default(''),
+    ownerUserId: z.string().trim().max(64).nullable().optional(),
     ownerName: z.string().trim().max(80).optional(),
   })
   .strict();
@@ -332,6 +336,7 @@ export const IpdIssueUpdateSchema = z
     reproSteps: z.string().trim().max(4000).optional(),
     rootCause: z.string().trim().max(4000).optional(),
     status: z.enum(IPD_ISSUE_STATUSES).optional(),
+    ownerUserId: z.string().trim().max(64).nullable().optional(),
     ownerName: z.string().trim().max(80).optional(),
     lockVersion: z.number().int().positive(),
   })

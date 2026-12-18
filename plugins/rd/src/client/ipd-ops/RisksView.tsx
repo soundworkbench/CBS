@@ -1,3 +1,5 @@
+import { ownerFields, ResponsiblePersonPicker, type Person } from './ResponsiblePersonPicker';
+import { personName } from '../../shared/ipd-ops/person';
 import { canEdit, fieldOptions } from './writeback';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -122,7 +124,7 @@ export function RisksView({
   const [formLevel, setFormLevel] = useState<IpdRiskLevel>('medium');
   const [formStatus, setFormStatus] = useState<IpdRiskStatus>('monitoring');
   const [formMitigation, setFormMitigation] = useState('');
-  const [formOwner, setFormOwner] = useState('');
+  const [formOwner, setFormOwner] = useState<Person | null>(null);
   const [formDueDate, setFormDueDate] = useState('');
   const [busy, setBusy] = useState(false);
   const [drawerError, setDrawerError] = useState<string | null>(null);
@@ -218,7 +220,7 @@ export function RisksView({
     setFormLevel('medium');
     setFormStatus('monitoring');
     setFormMitigation('');
-    setFormOwner('');
+    setFormOwner(null);
     setFormDueDate('');
     setDrawerError(null);
     setDrawerOpen(true);
@@ -232,7 +234,7 @@ export function RisksView({
     setFormLevel(item.riskLevel);
     setFormStatus(item.status);
     setFormMitigation(item.mitigationPlan);
-    setFormOwner(item.ownerName);
+    setFormOwner(null);
     setFormDueDate(item.dueDate ?? '');
     setDrawerError(null);
     setDrawerOpen(true);
@@ -256,7 +258,7 @@ export function RisksView({
             description: formDesc.trim(),
             projectId: formProjectId.trim() || null,
             status: formStatus,
-            ownerName: formOwner.trim(),
+            ...(formOwner && ownerFields(formOwner)),
             dueDate: formDueDate || null,
           }),
           lockVersion: editing.lockVersion,
@@ -270,7 +272,7 @@ export function RisksView({
           riskLevel: formLevel,
           status: formStatus,
           mitigationPlan: formMitigation.trim(),
-          ownerName: formOwner.trim() || undefined,
+          ...(formOwner && ownerFields(formOwner)),
           dueDate: formDueDate || null,
         });
         setData((prev) => prev ? { ...prev, total: prev.total + 1, items: [created, ...prev.items] } : prev);
@@ -336,7 +338,7 @@ export function RisksView({
         <WorkbenchDataTableToolbar
           search={{
             'aria-label': '搜索风险',
-            placeholder: '搜索风险编号、标题、缓解措施或负责人…',
+            placeholder: '搜索风险编号、标题、缓解措施或责任人…',
             value: query,
             onChange: (e) => setQuery(e.target.value),
           }}
@@ -391,7 +393,7 @@ export function RisksView({
                 <TableHead>风险编号 / 标题</TableHead>
                 <TableHead>风险等级</TableHead>
                 <TableHead>缓解措施</TableHead>
-                <TableHead>负责人</TableHead>
+                <TableHead>责任人</TableHead>
                 <TableHead>截止日期</TableHead>
                 <TableHead>状态</TableHead>
               </TableRow>
@@ -429,7 +431,7 @@ export function RisksView({
                     </TableCell>
                     <TableCell><StatusPill tone={RISK_LEVEL_TONE[item.riskLevel]}>{IPD_RISK_LEVEL_LABELS[item.riskLevel]}</StatusPill></TableCell>
                     <TableCell><div className="rd-cell-ellipsis" title={item.mitigationPlan || '—'}>{item.mitigationPlan || '—'}</div></TableCell>
-                    <TableCell>{item.ownerName || '—'}</TableCell>
+                    <TableCell>{personName(item.ownerName) || '待分配'}</TableCell>
                     <TableCell>{item.dueDate || '—'}</TableCell>
                     <TableCell><StatusPill tone={RISK_STATUS_TONE[item.status]}>{IPD_RISK_STATUS_LABELS[item.status]}</StatusPill></TableCell>
                   </TableRow>
@@ -523,17 +525,12 @@ export function RisksView({
               />
             </label>
           </div>
-          <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-            <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>负责人角色</span>
-            <input
-              type="text"
-              aria-label="风险负责人"
-              disabled={synced || isDrawerReadOnly}
-              value={formOwner}
-              onChange={(e) => setFormOwner(e.target.value)}
-              style={{ ...INPUT_STYLE, width: '100%' }}
-            />
-          </label>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+            <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>责任人</span>
+            <ResponsiblePersonPicker label="风险责任人" disabled={synced || isDrawerReadOnly}
+              value={formOwner ?? { name: editing?.ownerName ?? '', userId: editing?.ownerUserId }}
+              onChange={setFormOwner} />
+          </div>
           <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
             <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>缓解措施</span>
             <Textarea

@@ -285,6 +285,13 @@ export const rdIpdRisksCollection = defineCollection({
     },
     {
       type: 'string',
+      name: 'owner_user_id',
+      allowNull: true,
+      interface: 'input',
+      uiSchema: { type: 'string', title: '责任人用户 ID', readOnly: true },
+    },
+    {
+      type: 'string',
       name: 'due_date',
       allowNull: true,
       interface: 'input',
@@ -441,6 +448,7 @@ export const IPD_OPS_WAVE2A_DDL_STATEMENTS: readonly string[] = [
   "createdAt" TIMESTAMPTZ DEFAULT NOW(),
   "updatedAt" TIMESTAMPTZ DEFAULT NOW()
 )`,
+  `ALTER TABLE IF EXISTS "rd_ipd_risks" ADD COLUMN IF NOT EXISTS "owner_user_id" VARCHAR(64)`,
   `CREATE UNIQUE INDEX IF NOT EXISTS "uq_rd_ipd_risk_code" ON "rd_ipd_risks" ("risk_code")`,
   `CREATE UNIQUE INDEX IF NOT EXISTS "uq_rd_ipd_risk_src_ext" ON "rd_ipd_risks" ("source_system", "external_work_item_id")`,
   `CREATE INDEX IF NOT EXISTS "idx_rd_ipd_risk_proj_st" ON "rd_ipd_risks" ("project_id", "status")`,

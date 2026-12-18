@@ -1,3 +1,4 @@
+import { personName } from '../../shared/ipd-ops/person';
 import { Button, Checkbox, WorkbenchDataTable } from '@soundworkbench/workbench-kit/patterns';
 import type { ColumnDef } from '@tanstack/react-table';
 import React from 'react';
@@ -134,10 +135,7 @@ const taskColumns: ColumnDef<TaskRow>[] = [
     const { status } = row.original.node;
     return <SemanticPill label={IPD_TASK_STATUS_LABELS[status]} tone={STATUS_TONE[status]} />;
   } },
-  { id: 'owner', header: '负责角色', cell: ({ row }) => {
-    const { ownerRole, assigneeName } = row.original.node;
-    return <>{ownerRole}{assigneeName && assigneeName !== ownerRole && <small>{assigneeName}</small>}</>;
-  } },
+  { id: 'owner', header: '责任人', cell: ({ row }) => personName(row.original.node.assigneeName) || '待分配' },
   { id: 'hours', header: '预计/已录工时', cell: ({ row }) => {
     const { estimatedHours, loggedHours } = row.original.node;
     if (estimatedHours == null && loggedHours == null) return <span className="cs-muted">—</span>;

@@ -1,3 +1,4 @@
+import { ResponsiblePersonPicker, type Person } from '../ipd-ops/ResponsiblePersonPicker';
 import { errorText } from '../api/feedback';
 import { RdSelect } from '../ui/RdSelect';
 import { FLOATING_ACTION_LAYER } from '../ui/overlayStack';
@@ -32,7 +33,6 @@ const TEXT_SECONDARY = 'var(--muted-foreground)';
 export interface BulkActionBarProps {
   entityType: BulkEditEntityType;
   selectedIds: number[];
-  assigneeOptions?: string[];
   onClearSelection: () => void;
   onBulkEdit?: (input: BulkEditWorkItemsInput) => Promise<BulkEditWorkItemsResult>;
   onCompleted?: (result: BulkEditWorkItemsResult) => void;
@@ -52,14 +52,13 @@ const CONTROL_STYLE: React.CSSProperties = {
 export function BulkActionBar({
   entityType,
   selectedIds,
-  assigneeOptions,
   onClearSelection,
   onBulkEdit,
   onCompleted,
 }: BulkActionBarProps) {
   const [status, setStatus] = useState('');
   const [priorityOrSeverity, setPriorityOrSeverity] = useState('');
-  const [assignee, setAssignee] = useState('');
+  const [assignee, setAssignee] = useState<Person>({ name: '' });
   const [dueDate, setDueDate] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState<{ tone: 'info' | 'danger'; text: string } | null>(null);
@@ -68,7 +67,7 @@ export function BulkActionBar({
   const exceedsLimit = uniqueCount > MAX_BULK_EDIT_IDS;
 
   const hasPatch = Boolean(
-    status || priorityOrSeverity || assignee.trim() || (entityType === 'tasks' && dueDate),
+    status || priorityOrSeverity || assignee.name || (entityType === 'tasks' && dueDate),
   );
 
   if (uniqueCount === 0) return null;
@@ -76,7 +75,7 @@ export function BulkActionBar({
   const resetForm = () => {
     setStatus('');
     setPriorityOrSeverity('');
-    setAssignee('');
+    setAssignee({ name: '' });
     setDueDate('');
   };
 
@@ -84,14 +83,15 @@ export function BulkActionBar({
     if (!hasPatch || exceedsLimit || submitting) return;
 
     const patch: BulkEditPatch = {};
+    if (assignee.userId) patch.assigneeUserId = assignee.userId;
     if (status) patch.status = status as any;
     if (entityType === 'tasks') {
       if (priorityOrSeverity) patch.priority = priorityOrSeverity as any;
-      if (assignee.trim()) patch.assigneeName = assignee.trim();
+      if (assignee.name) patch.assigneeName = assignee.name;
       if (dueDate) patch.dueDate = dueDate;
     } else {
       if (priorityOrSeverity) patch.severity = priorityOrSeverity as any;
-      if (assignee.trim()) patch.ownerName = assignee.trim();
+      if (assignee.name) patch.ownerName = assignee.name;
     }
 
     setSubmitting(true);
@@ -218,29 +218,10 @@ export function BulkActionBar({
           ]}
         />
 
-        {assigneeOptions && assigneeOptions.length > 0 ? (
-          <RdSelect
-            aria-label="批量修改负责人"
-            data-testid="bulk-input-assignee"
-            value={assignee}
-            onValueChange={(nextValue) => setAssignee(nextValue)}
-            style={CONTROL_STYLE}
-            options={[
-              { value: '', label: '改负责角色…' },
-              ...assigneeOptions.map((name) => ({ value: name, label: name })),
-            ]}
-          />
-        ) : (
-          <input
-            type="text"
-            aria-label="批量修改负责人"
-            data-testid="bulk-input-assignee"
-            value={assignee}
-            onChange={(e) => setAssignee(e.target.value)}
-            placeholder="改负责角色/称谓"
-            style={{ ...CONTROL_STYLE, width: 132 }}
-          />
-        )}
+        <div style={{ width: 156 }}>
+          <ResponsiblePersonPicker above label="批量修改责任人" testId="bulk-input-assignee" placeholder="改责任人…"
+            value={assignee} onChange={setAssignee} disabled={submitting} />
+        </div>
 
         {entityType === 'tasks' ? (
           <input

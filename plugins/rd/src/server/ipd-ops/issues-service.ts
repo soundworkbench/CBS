@@ -32,6 +32,7 @@ import {
   toIso,
   toPlain,
 } from './errors';
+import { itemAssignment } from './responsible-person';
 import { assertZeroPiiWorkItemPayload } from './pii-check';
 import {
   isClosedRetestTriggerStatus,
@@ -94,6 +95,7 @@ export function mapIssueRow(raw: Record<string, any>): IpdIssueRecord {
     rootCause: String(raw.root_cause ?? ''),
     status: raw.source_type === 'customer_complaint' && raw.status === '已关闭'
       ? 'closed' : (raw.status || 'open') as IpdIssueStatus,
+    ...(raw.source_type !== 'customer_complaint' && { ownerUserId: raw.owner_user_id ?? null }),
     ownerName: names ? names[0] ?? '' : String(raw.owner_name ?? ''),
     linkedEcrNo: raw.linked_ecr_no ? String(raw.linked_ecr_no) : null,
     sourceSystem: raw.source_system === 'meegle' ? 'meegle' : 'native',
@@ -374,7 +376,9 @@ async function createIssueInTransaction(db: Database, input: unknown, actor: Wor
           repro_steps: data.reproSteps,
           root_cause: data.rootCause,
           status: 'open',
-          owner_name: data.ownerName?.trim() || actor.name,
+          ...(data.sourceType === 'customer_complaint'
+            ? { owner_name: data.ownerName?.trim() || actor.name }
+            : await itemAssignment(db, transaction, data, actor)),
           linked_ecr_no: null,
           source_system: 'native',
           lock_version: 1,
@@ -479,7 +483,7 @@ export async function updateIpdIssue(
       repro_steps: data.reproSteps ?? existing.reproSteps,
       root_cause: nextRootCause,
       status: nextStatus,
-      owner_name: data.ownerName ?? existing.ownerName,
+      ...await itemAssignment(db, transaction, data),
       lock_version: existing.lockVersion + 1,
     };
 

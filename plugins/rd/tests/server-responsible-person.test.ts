@@ -1,0 +1,123 @@
+import { describe, expect, it, vi } from 'vitest';
+import { listIpdEmployeeDirectory } from '../src/server/ipd/employee-directory-service';
+import { createIpdTask, updateIpdTask, listIpdTasks } from '../src/server/ipd-ops/tasks-service';
+import { createIpdRisk, updateIpdRisk } from '../src/server/ipd-ops/risks-service';
+import { createIpdIssue, updateIpdIssue } from '../src/server/ipd-ops/issues-service';
+import { syncMeegleWorkItemsToDb } from '../src/server/ipd-ops/meegle-workitems-sync-service';
+import { bulkEditWorkItems } from '../src/server/power-ux/bulk-edit-service';
+
+vi.mock('@nocobase/database', () => ({ defineCollection: (spec: unknown) => spec }));
+const actor = { name: '示例甲', userId: '1', ownerUserId: 1, roles: ['rd_member'] };
+const base = { projectId: 'P-219', title: '验证样机' };
+const selected = { ownerName: '示例乙', ownerUserId: '2' };
+type Row = Record<string, any>;
+
+function fixture() {
+  const users = vi.fn(async () => [
+    { id: 1, nickname: actor.name }, { id: 2, nickname: ' 示例乙 ' },
+    { id: 3, nickname: '同名' }, { id: 4, nickname: '同名' },
+    { id: 5, nickname: ['hidden', 'example.invalid'].join('@') },
+  ]);
+  const rows: Record<string, Row[]> = { rd_ipd_tasks: [], rd_ipd_issues: [], rd_ipd_risks: [] };
+  const db: any = { getCollection(name: string) {
+    if (name === 'users') return { model: { findAll: users } };
+    const list = rows[name];
+    if (!list) return;
+    return { model: {
+      findAll: async () => list,
+      findOne: async ({ where }: Row) => list.find(r => r.id === where.id),
+      async create(fields: Row) {
+        const row = { id: list.length + 1, ...fields };
+        list.push(row);
+        return row;
+      },
+      async update(fields: Row, { where }: Row) {
+        const match = list.find(row => Object.keys(where).every(k => row[k] === where[k]));
+        if (match) Object.assign(match, fields);
+        return [Number(Boolean(match))];
+      },
+    } };
+  } };
+  return { db, users, tasks: rows.rd_ipd_tasks, risks: rows.rd_ipd_risks, issues: rows.rd_ipd_issues };
+}
+
+describe('责任人目录与飞书同步', () => {
+  it('searches beyond the first 500 nicknames, exposing only sanitized display fields', async () => {
+    const { db, users } = fixture();
+    const result = await listIpdEmployeeDirectory(db);
+    expect(result.items).toHaveLength(4);
+    expect(users).toHaveBeenCalledWith(expect.objectContaining({ attributes: ['id', 'nickname'] }));
+    const sql = vi.fn(async (query: string) => {
+      if (query.includes('information_schema')) return [[{ column_name: 'id' }, { column_name: 'nickname' }]];
+      expect(query).not.toMatch(/LIMIT 500/i);
+      return [[...Array.from({ length: 500 }, (_, i) => ({ id: i + 1, nickname: '样例' + i })),
+        { id: 501, nickname: '跨组成员' }]];
+    });
+    db.sequelize = { getDialect: () => 'postgres', query: sql };
+    expect((await listIpdEmployeeDirectory(db, { search: '跨组' })).items)
+      .toEqual([{ name: '跨组成员', userId: '501', source: 'directory' }]);
+  });
+
+  it('resolves tasks by ID or unique nickname, isolates mine and clears both columns', async () => {
+    const { db } = fixture();
+    const task = await createIpdTask(db, { ...base, assigneeName: '示例乙' }, actor);
+    expect(task).toMatchObject({ assigneeName: '示例乙', assigneeUserId: '2' });
+    expect((await listIpdTasks(db, { mine: true }, { ...actor, name: '示例乙' })).total).toBe(0);
+    expect((await listIpdTasks(db, { mine: true }, { userId: '2', name: '改名' })).total).toBe(1);
+    const next = await updateIpdTask(db, task.id, { assigneeUserId: '4', lockVersion: 1 }, actor);
+    expect(next).toMatchObject({ assigneeName: '同名', assigneeUserId: '4' });
+    await expect(updateIpdTask(db, task.id, { assigneeName: '', lockVersion: 1 }, actor))
+      .rejects.toMatchObject({ code: 'VERSION_CONFLICT' });
+    expect(await updateIpdTask(db, task.id, { assigneeName: '', lockVersion: 2 }, actor))
+      .toMatchObject({ assigneeName: '', assigneeUserId: null });
+  });
+
+  it('rejects ambiguous, forged and sensitive assignments without writing', async () => {
+    const { db, tasks } = fixture();
+    for (const data of [{ assigneeName: '同名' }, { assigneeUserId: '900' },
+      { assigneeName: '示例甲', assigneeUserId: '2' }]) {
+      await expect(createIpdTask(db, { ...base, ...data }, actor)).rejects.toMatchObject({ code: 'INVALID_RESPONSIBLE_PERSON' });
+    }
+    await expect(createIpdTask(db, { ...base, assigneeName: ['hidden', 'example.invalid'].join('@') }, actor))
+      .rejects.toMatchObject({ code: 'PII_REJECTED' });
+    expect(tasks).toHaveLength(0);
+  });
+
+  it('persists risk and issue owner IDs through edits and bulk changes', async () => {
+    const { db, issues } = fixture();
+    const risk = await createIpdRisk(db, { ...base, ...selected }, actor);
+    const issue = await createIpdIssue(db, { ...base, ...selected }, actor);
+    expect(risk).toMatchObject(selected);
+    expect(issue).toMatchObject(selected);
+    const change = { ownerUserId: '4', lockVersion: 1 };
+    expect(await updateIpdRisk(db, risk.id, change, actor)).toMatchObject({ ownerName: '同名', ownerUserId: '4' });
+    expect(await updateIpdIssue(db, issue.id, change, actor)).toMatchObject({ ownerName: '同名', ownerUserId: '4' });
+    await bulkEditWorkItems(db, { entityType: 'issues', ids: [issue.id], patch: { assigneeUserId: '2' } }, actor);
+    expect(issues[0]).toMatchObject({ owner_name: '示例乙', owner_user_id: '2' });
+  });
+
+  it('imports one directory snapshot per batch and protects name and ID as a pair across partial refreshes', async () => {
+    const { db, users, tasks, risks, issues } = fixture();
+    const sync = (name?: string) => syncMeegleWorkItemsToDb(db, {
+      tasks: [{ ...base, externalWorkItemId: 'T', assigneeName: name }],
+      risks: [{ ...base, externalWorkItemId: 'R', ownerName: name }],
+      issues: [{ ...base, externalWorkItemId: 'I', externalItemType: '10', ownerName: name }],
+    });
+    await sync('示例乙');
+    expect(users).toHaveBeenCalledTimes(1);
+    await sync();
+    await sync('硬件工程师');
+    await sync('同名');
+    expect(tasks[0]).toMatchObject({ assignee_name: '示例乙', assignee_user_id: '2' });
+    for (const row of [risks[0], issues[0]]) expect(row).toMatchObject({ owner_name: '示例乙', owner_user_id: '2' });
+    await updateIpdTask(db, tasks[0].id, { assigneeUserId: '4', lockVersion: 4 }, actor);
+    risks[0].local_edited_fields = ['owner_user_id'];
+    issues[0].local_edited_fields = ['owner_name'];
+    await sync('示例甲');
+    expect(tasks[0]).toMatchObject({ assignee_name: '同名', assignee_user_id: '4' });
+    for (const row of [risks[0], issues[0]]) expect(row).toMatchObject({ owner_name: '示例乙', owner_user_id: '2' });
+    risks[0].local_edited_fields = [];
+    await sync('示例甲');
+    expect(risks[0]).toMatchObject({ owner_name: '示例甲', owner_user_id: '1' });
+  });
+});

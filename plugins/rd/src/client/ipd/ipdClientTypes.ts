@@ -354,6 +354,7 @@ export interface IpdTemplatesResponse {
 }
 
 export interface IpdEmployeeDirectoryItem {
+  userId?: string | null;
   name: string;
   source: 'directory' | 'project_fallback';
 }

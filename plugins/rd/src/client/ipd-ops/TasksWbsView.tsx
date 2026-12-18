@@ -1,3 +1,4 @@
+import { assigneeFields, type Person } from './ResponsiblePersonPicker';
 import { useViewer } from '../viewer';
 import { pages } from '../api/routeCache';
 import { useListPage } from '../ui/useListPage';
@@ -154,7 +155,7 @@ export function TasksWbsView({
   const [drawerConflict, setDrawerConflict] = useState(false);
 
   const [query, setQuery] = useState(initialTaskCode ?? '');
-  const columns = useVisibleColumns({ type: '类型 / 阶段', priority: '优先级', status: '状态', owner: '负责角色', hours: '预计/已录工时', dates: '计划起止' });
+  const columns = useVisibleColumns({ type: '类型 / 阶段', priority: '优先级', status: '状态', owner: '责任人', hours: '预计/已录工时', dates: '计划起止' });
   const [statusFilter, setStatusFilter] = useState<string[]>([]);
   const [priorityFilter, setPriorityFilter] = useState<string[]>([]);
   const [projectFilter, setProjectFilter] = useState<string[]>([]);
@@ -168,7 +169,7 @@ export function TasksWbsView({
   const [inlineType, setInlineType] = useState<IpdTaskType>('dev');
   const [inlinePriority, setInlinePriority] = useState<IpdTaskPriority>('P1');
   const [inlinePhase, setInlinePhase] = useState('开发');
-  const [inlineOwnerRole, setInlineOwnerRole] = useState('研发工程师');
+  const [inlineOwner, setInlineOwner] = useState<Person>({ name: '' });
   const [submitting, setSubmitting] = useState(false);
   const [editingTask, setEditingTask] = useState<IpdTaskRecord | null>(null);
   const requestIdRef = useRef(0);
@@ -243,13 +244,8 @@ export function TasksWbsView({
     const flat = data?.flat ?? [];
     if (scopeTab !== 'mine') return flat;
     if (!initialData) return flat;
-    if (!effectiveUserId) return flat.filter((t) => Boolean(t.assigneeUserId || t.assigneeName));
-    return flat.filter(
-      (t) =>
-        (t.assigneeUserId && t.assigneeUserId === effectiveUserId) ||
-        t.assigneeName === effectiveUserId ||
-        t.ownerRole === effectiveUserId,
-    );
+    if (!effectiveUserId) return [];
+    return flat.filter(t => (t.assigneeUserId || t.assigneeName) === effectiveUserId);
   }, [data, effectiveUserId, initialData, scopeTab]);
 
   const { filteredTree, filteredFlat, matchedCount } = useMemo(() => {
@@ -274,7 +270,6 @@ export function TasksWbsView({
         const hit =
           task.taskCode.toLowerCase().includes(q) ||
           task.title.toLowerCase().includes(q) ||
-          task.ownerRole.toLowerCase().includes(q) ||
           task.assigneeName.toLowerCase().includes(q) ||
           task.phase.toLowerCase().includes(q);
         if (!hit) return false;
@@ -357,9 +352,10 @@ export function TasksWbsView({
         taskType: inlineType,
         priority: inlinePriority,
         phase: inlinePhase.trim() || '开发',
-        ownerRole: inlineOwnerRole.trim() || '研发工程师',
+        ...assigneeFields(inlineOwner),
       });
       setInlineTitle('');
+      setInlineOwner({ name: '' });
       setInlineParentTask(null);
       setShowInlineCreate(false);
       if (initialData) {
@@ -428,6 +424,7 @@ export function TasksWbsView({
               className="cs-btn--primary"
               data-action="open-inline-task-create"
               onClick={() => {
+                setInlineOwner({ name: '' });
                 setInlineParentTask(null);
                 setShowInlineCreate((v) => !v);
               }}
@@ -465,7 +462,7 @@ export function TasksWbsView({
       <div className="rd-ledger-card cs-sheet-panel rd-list-card border-border">
         <WorkbenchDataTableToolbar
           search={{
-            'aria-label': '搜索任务', placeholder: '搜索任务编号、标题、阶段或负责角色…',
+            'aria-label': '搜索任务', placeholder: '搜索任务编号、标题、阶段或责任人…',
             value: query, onChange: event => setQuery(event.target.value),
           }}
           filters={<>
@@ -531,14 +528,14 @@ export function TasksWbsView({
             inlineType={inlineType}
             inlinePriority={inlinePriority}
             inlinePhase={inlinePhase}
-            inlineOwnerRole={inlineOwnerRole}
+            inlineOwner={inlineOwner}
             submitting={submitting}
             onProjectIdChange={setInlineProjectId}
             onTitleChange={setInlineTitle}
             onTypeChange={setInlineType}
             onPriorityChange={setInlinePriority}
             onPhaseChange={setInlinePhase}
-            onOwnerRoleChange={setInlineOwnerRole}
+            onOwnerChange={setInlineOwner}
             onCancel={() => {
               setInlineParentTask(null);
               setShowInlineCreate(false);
@@ -561,6 +558,7 @@ export function TasksWbsView({
               onToggleSelect={toggleSelect}
               onToggleSelectAll={toggleSelectAll}
               onAddSubtask={(node) => {
+                setInlineOwner({ name: '' });
                 setInlineParentTask(node);
                 setInlineProjectId(node.projectId);
                 setShowInlineCreate(true);

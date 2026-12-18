@@ -1,3 +1,4 @@
+import { ResponsiblePersonPicker, type Person } from './ResponsiblePersonPicker';
 import { RdSelect } from '../ui/RdSelect';
 import React from 'react';
 import {
@@ -26,14 +27,14 @@ export interface TaskInlineCreateFormProps {
   inlineType: IpdTaskType;
   inlinePriority: IpdTaskPriority;
   inlinePhase: string;
-  inlineOwnerRole: string;
+  inlineOwner: Person;
   submitting: boolean;
   onProjectIdChange: (val: string) => void;
   onTitleChange: (val: string) => void;
   onTypeChange: (val: IpdTaskType) => void;
   onPriorityChange: (val: IpdTaskPriority) => void;
   onPhaseChange: (val: string) => void;
-  onOwnerRoleChange: (val: string) => void;
+  onOwnerChange: (val: Person) => void;
   onCancel: () => void;
   onSubmit: (e: React.FormEvent) => void;
 }
@@ -47,14 +48,14 @@ export function TaskInlineCreateForm({
   inlineType,
   inlinePriority,
   inlinePhase,
-  inlineOwnerRole,
+  inlineOwner,
   submitting,
   onProjectIdChange,
   onTitleChange,
   onTypeChange,
   onPriorityChange,
   onPhaseChange,
-  onOwnerRoleChange,
+  onOwnerChange,
   onCancel,
   onSubmit,
 }: TaskInlineCreateFormProps) {
@@ -145,14 +146,8 @@ export function TaskInlineCreateForm({
           onChange={(e) => onPhaseChange(e.target.value)}
           style={INPUT_STYLE}
         />
-        <input
-          type="text"
-          aria-label="负责角色"
-          placeholder="负责角色"
-          value={inlineOwnerRole}
-          onChange={(e) => onOwnerRoleChange(e.target.value)}
-          style={INPUT_STYLE}
-        />
+        <ResponsiblePersonPicker label="新任务责任人" value={inlineOwner} onChange={onOwnerChange}
+          placeholder="选择责任人" disabled={submitting} />
         <div style={{ display: 'flex', gap: 6 }}>
           <button type="submit" disabled={submitting} style={PRIMARY_BTN_STYLE}>
             {submitting ? '创建中…' : '创建'}

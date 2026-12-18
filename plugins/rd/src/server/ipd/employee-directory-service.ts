@@ -51,8 +51,9 @@ function splitOwnerTokens(raw: unknown): string[] {
     .filter(Boolean);
 }
 
-async function readUsersDirectoryEntries(
+export async function readUsersDirectoryEntries(
   db: Database,
+  transaction?: unknown,
 ): Promise<Array<{ userId: string | null; name: string }>> {
   const entries: Array<{ userId: string | null; name: string }> = [];
 
@@ -63,13 +64,14 @@ async function readUsersDirectoryEntries(
            FROM information_schema.columns
           WHERE table_schema = 'public'
             AND table_name = 'users'
-            AND column_name IN ('id', 'nickname')`,
+            AND column_name IN ('id', 'nickname')`, { transaction },
       )) as [Array<{ column_name?: string }>, unknown];
       const colNames = new Set(
         (Array.isArray(colCheck?.[0]) ? colCheck[0] : [])
           .map((c) => c?.column_name)
           .filter(Boolean),
       );
+      if (!colNames.size && transaction) return [];
       if (colNames.has('nickname')) {
         const hasId = colNames.has('id');
         const sql = hasId
@@ -77,15 +79,13 @@ async function readUsersDirectoryEntries(
                FROM "public"."users"
               WHERE "nickname" IS NOT NULL
                 AND BTRIM("nickname") <> ''
-              ORDER BY "nickname" ASC, "id" ASC
-              LIMIT 500`
+              ORDER BY "nickname" ASC, "id" ASC`
           : `SELECT DISTINCT "nickname"
                FROM "public"."users"
               WHERE "nickname" IS NOT NULL
                 AND BTRIM("nickname") <> ''
-              ORDER BY "nickname" ASC
-              LIMIT 500`;
-        const res = (await db.sequelize.query(sql)) as [
+              ORDER BY "nickname" ASC`;
+        const res = (await db.sequelize.query(sql, { transaction })) as [
           Array<{ id?: unknown; nickname?: unknown }>,
           unknown,
         ];
@@ -108,15 +108,8 @@ async function readUsersDirectoryEntries(
   if (usersCol?.model && typeof usersCol.model.findAll === 'function') {
     try {
       const attrs = usersCol.model.rawAttributes;
-      const queryAttrs =
-        attrs && 'nickname' in attrs
-          ? 'id' in attrs
-            ? ['id', 'nickname']
-            : ['nickname']
-          : undefined;
-      const rows = (await usersCol.model.findAll(
-        queryAttrs ? { attributes: queryAttrs } : undefined,
-      )) as unknown[];
+      const attributes = attrs && !('id' in attrs) ? ['nickname'] : ['id', 'nickname'];
+      const rows = (await usersCol.model.findAll({ attributes, transaction })) as unknown[];
       for (const item of rows) {
         const plain = toPlainRow(item);
         const clean = sanitizeEmployeeDisplayName(plain.nickname);

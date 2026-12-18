@@ -1,3 +1,4 @@
+import { personName } from '../../shared/ipd-ops/person';
 import { Checkbox, WorkbenchDataTable, type WorkbenchColumn } from '@soundworkbench/workbench-kit/patterns';
 import React from 'react';
 import { complaintPeople } from '../../shared/ipd-ops/complaints';
@@ -143,7 +144,7 @@ export function IpdIssuesTable({
             <SemanticPill label={IPD_ISSUE_STATUS_LABELS[issue.status]} tone={ISSUE_STATUS_TONE[issue.status]} /> },
           { key: 'productCode', header: '产品 / 项目', cell: issue =>
             <>{issue.productCode || '—'}<small>{issue.projectId}</small></> },
-          { key: 'ownerName', header: '责任角色', cell: issue => issue.ownerName || '—' },
+          { key: 'ownerName', header: '责任人', cell: issue => personName(issue.ownerName) || '待分配' },
           { key: 'linkedEcrNo', header: 'ECR 变更', cell: issue => issue.linkedEcrNo
             ? <SemanticPill label={issue.linkedEcrNo} tone="info" />
             : <span className="cs-muted">未转变更</span> },

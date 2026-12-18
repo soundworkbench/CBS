@@ -24,6 +24,7 @@ import {
   toIso,
   toPlain,
 } from './errors';
+import { itemAssignment } from './responsible-person';
 import { assertZeroPiiWorkItemPayload } from './pii-check';
 
 function getRisksModel(db: Database) {
@@ -43,6 +44,7 @@ export function mapRiskRow(raw: Record<string, any>): IpdRiskRecord {
     description: String(raw.description ?? ''),
     riskLevel: (raw.risk_level || 'medium') as IpdRiskLevel,
     mitigationPlan: String(raw.mitigation_plan ?? ''),
+    ownerUserId: raw.owner_user_id ?? null,
     ownerName: String(raw.owner_name ?? ''),
     dueDate: raw.due_date ? String(raw.due_date) : null,
     status: (raw.status || 'monitoring') as IpdRiskStatus,
@@ -177,7 +179,7 @@ export async function createIpdRisk(
             description: data.description,
             risk_level: data.riskLevel,
             mitigation_plan: data.mitigationPlan,
-            owner_name: data.ownerName?.trim() || actor.name,
+            ...await itemAssignment(db, transaction, data, actor),
             due_date: data.dueDate ?? null,
             status: data.status,
             source_system: 'native',
@@ -262,7 +264,7 @@ export async function updateIpdRisk(
       description: data.description ?? existing.description,
       risk_level: data.riskLevel ?? existing.riskLevel,
       mitigation_plan: data.mitigationPlan ?? existing.mitigationPlan,
-      owner_name: data.ownerName ?? existing.ownerName,
+      ...await itemAssignment(db, transaction, data),
       due_date: data.dueDate !== undefined ? data.dueDate : existing.dueDate,
       status: data.status ?? existing.status,
       lock_version: existing.lockVersion + 1,

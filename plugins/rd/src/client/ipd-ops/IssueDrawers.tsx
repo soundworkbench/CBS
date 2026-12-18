@@ -1,3 +1,4 @@
+import { ResponsiblePersonPicker, type Person } from './ResponsiblePersonPicker';
 import { canEdit, fieldOptions } from './writeback';
 import { Textarea } from '@soundworkbench/workbench-kit/patterns';
 import { RdSelect } from '../ui/RdSelect';
@@ -74,7 +75,7 @@ export interface IssueCreateDrawerProps {
   severity: IpdIssueSeverity;
   productCode: string;
   reproSteps: string;
-  ownerName: string;
+  owner: Person;
   busy: boolean;
   errorMsg: string | null;
   onProjectIdChange: (v: string) => void;
@@ -83,7 +84,7 @@ export interface IssueCreateDrawerProps {
   onSeverityChange: (v: IpdIssueSeverity) => void;
   onProductCodeChange: (v: string) => void;
   onReproStepsChange: (v: string) => void;
-  onOwnerNameChange: (v: string) => void;
+  onOwnerChange: (v: Person) => void;
   onClose: () => void;
   onSubmit: (e: React.FormEvent) => void;
 }
@@ -100,7 +101,7 @@ export function IssueCreateDrawer({
   severity,
   productCode,
   reproSteps,
-  ownerName,
+  owner,
   busy,
   errorMsg,
   onProjectIdChange,
@@ -109,7 +110,7 @@ export function IssueCreateDrawer({
   onSeverityChange,
   onProductCodeChange,
   onReproStepsChange,
-  onOwnerNameChange,
+  onOwnerChange,
   onClose,
   onSubmit,
 }: IssueCreateDrawerProps) {
@@ -223,15 +224,11 @@ export function IssueCreateDrawer({
               style={{ ...INPUT_STYLE, width: '100%' }}
             />
           </label>
-          <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-            <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>责任角色</span>
-            <input
-              type="text"
-              value={ownerName}
-              onChange={(e) => onOwnerNameChange(e.target.value)}
-              style={{ ...INPUT_STYLE, width: '100%' }}
-            />
-          </label>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+            <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>责任人</span>
+            <ResponsiblePersonPicker label="问题责任人" value={owner} onChange={onOwnerChange}
+              disabled={busy || sourceType === 'customer_complaint'} />
+          </div>
         </div>
         <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
           <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>复现步骤 / 现象</span>
@@ -265,14 +262,14 @@ export interface IssueDetailDrawerProps {
   priority: IpdIssuePriority;
   onPriorityChange: (value: IpdIssuePriority) => void;
   severity: IpdIssueSeverity;
-  ownerName: string;
+  owner: Person;
   busy: boolean;
   errorMsg: string | null;
   isVersionConflict: boolean;
   onRootCauseChange: (v: string) => void;
   onReproStepsChange: (v: string) => void;
   onSeverityChange: (v: IpdIssueSeverity) => void;
-  onOwnerNameChange: (v: string) => void;
+  onOwnerChange: (v: Person) => void;
   onSave: (nextStatus?: IpdIssueStatus) => void;
   onEscalateEcr: () => void;
   onReload: () => void;
@@ -287,14 +284,14 @@ export function IssueDetailDrawer({
   reproSteps,
   priority, onPriorityChange,
   severity,
-  ownerName,
+  owner,
   busy,
   errorMsg,
   isVersionConflict,
   onRootCauseChange,
   onReproStepsChange,
   onSeverityChange,
-  onOwnerNameChange,
+  onOwnerChange,
   onSave,
   onEscalateEcr,
   onReload,
@@ -441,17 +438,11 @@ export function IssueDetailDrawer({
                 options={fieldOptions(issue, 'severity', IPD_ISSUE_SEVERITIES, severity, IPD_ISSUE_SEVERITY_LABELS)}
               />
             </label>
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-              <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>整改责任角色</span>
-              <input
-                type="text"
-                aria-label="详情责任角色"
-                disabled={locked || isMeegle}
-                value={ownerName}
-                onChange={(e) => onOwnerNameChange(e.target.value)}
-                style={{ ...INPUT_STYLE, width: '100%' }}
-              />
-            </label>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>责任人</span>
+              <ResponsiblePersonPicker label="详情责任人" disabled={locked || isMeegle}
+                value={owner} onChange={onOwnerChange} />
+            </div>
           </div>
 
           <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>

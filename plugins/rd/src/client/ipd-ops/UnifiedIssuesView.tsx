@@ -1,3 +1,4 @@
+import { ownerFields, type Person } from './ResponsiblePersonPicker';
 import { canEdit } from './writeback';
 import { useVisibleColumns } from '../ui/tableFilters';
 import { useViewer } from '../viewer';
@@ -144,7 +145,7 @@ export function UnifiedIssuesView({
   const [drawerConflict, setDrawerConflict] = useState(false);
 
   const issueVisibility = useVisibleColumns({ sourceType: '来源分类', severity: '严重等级', status: '状态',
-    productCode: '产品 / 项目', ownerName: '责任角色', linkedEcrNo: 'ECR 变更' });
+    productCode: '产品 / 项目', ownerName: '责任人', linkedEcrNo: 'ECR 变更' });
   const complaintVisibility = useVisibleColumns(complaintColumns);
   const columns = complaints ? complaintVisibility : issueVisibility;
   const [severityFilter, setSeverityFilter] = useState<string[]>([]);
@@ -171,13 +172,13 @@ export function UnifiedIssuesView({
   const [newSeverity, setNewSeverity] = useState<IpdIssueSeverity>('S1');
   const [newProductCode, setNewProductCode] = useState('');
   const [newReproSteps, setNewReproSteps] = useState('');
-  const [newOwner, setNewOwner] = useState('硬件工程师');
+  const [newOwner, setNewOwner] = useState<Person>({ name: '' });
 
   const [selectedIssue, setSelectedIssue] = useState<IpdIssueRecord | null>(null);
   const [detailRootCause, setDetailRootCause] = useState('');
   const [detailReproSteps, setDetailReproSteps] = useState('');
   const [detailSeverity, setDetailSeverity] = useState<IpdIssueSeverity>('S1');
-  const [detailOwner, setDetailOwner] = useState('');
+  const [detailOwner, setDetailOwner] = useState<Person | null>(null);
   const [busy, setBusy] = useState(false);
   const requestIdRef = useRef(0);
 
@@ -336,7 +337,7 @@ export function UnifiedIssuesView({
     setDetailTitle(issue.title);
     setDetailPriority(issue.priority ?? 'P1');
     setDetailSeverity(issue.severity);
-    setDetailOwner(issue.ownerName);
+    setDetailOwner(null);
     setDrawerError(null);
     setDrawerConflict(false);
   };
@@ -348,7 +349,7 @@ export function UnifiedIssuesView({
     setDetailTitle(updated.title);
     setDetailPriority(updated.priority ?? 'P1');
     setDetailSeverity(updated.severity);
-    setDetailOwner(updated.ownerName);
+    setDetailOwner(null);
     setData((prev) => {
       if (!prev) return prev;
       return rebuildIssueListResponse(prev.items.map((it) => (it.id === updated.id ? updated : it)), prev.createOptions);
@@ -379,10 +380,11 @@ export function UnifiedIssuesView({
         productCode: newProductCode.trim(),
         title: newTitle.trim(),
         reproSteps: newReproSteps.trim(),
-        ownerName: newOwner.trim() || '硬件工程师',
+        ...(newOwner.name && newSource !== 'customer_complaint' && ownerFields(newOwner)),
       });
       setCreateOpen(false);
       setNewTitle('');
+      setNewOwner({ name: '' });
       setNewProductCode('');
       setNewReproSteps('');
       if (initialData) {
@@ -412,7 +414,7 @@ export function UnifiedIssuesView({
           ...(canEdit(selectedIssue, 'severity') && { severity: detailSeverity }),
         } : {}),
         ...(canEdit(selectedIssue, 'priority') && { priority: detailPriority }),
-        ...(!synced && { ownerName: detailOwner }),
+        ...(!synced && detailOwner && ownerFields(detailOwner)),
         ...(!synced && nextStatus ? { status: nextStatus } : {}),
         lockVersion: selectedIssue.lockVersion,
       });
@@ -626,7 +628,7 @@ export function UnifiedIssuesView({
         severity={createSeverity}
         productCode={newProductCode}
         reproSteps={newReproSteps}
-        ownerName={newOwner}
+        owner={newOwner}
         busy={busy}
         errorMsg={drawerError}
         onProjectIdChange={setNewProjectId}
@@ -640,7 +642,7 @@ export function UnifiedIssuesView({
         onSeverityChange={setNewSeverity}
         onProductCodeChange={setNewProductCode}
         onReproStepsChange={setNewReproSteps}
-        onOwnerNameChange={setNewOwner}
+        onOwnerChange={setNewOwner}
         onClose={() => setCreateOpen(false)}
         onSubmit={handleCreate}
       />}
@@ -653,14 +655,14 @@ export function UnifiedIssuesView({
         title={detailTitle} onTitleChange={setDetailTitle}
         priority={detailPriority} onPriorityChange={setDetailPriority}
         severity={detailSeverity}
-        ownerName={detailOwner}
+        owner={detailOwner ?? { name: selectedIssue?.ownerName ?? '', userId: selectedIssue?.ownerUserId }}
         busy={busy}
         errorMsg={drawerError}
         isVersionConflict={drawerConflict}
         onRootCauseChange={setDetailRootCause}
         onReproStepsChange={setDetailReproSteps}
         onSeverityChange={setDetailSeverity}
-        onOwnerNameChange={setDetailOwner}
+        onOwnerChange={setDetailOwner}
         onSave={(nextStatus) => void handleSaveDetail(nextStatus)}
         onEscalateEcr={() => void handleEscalateEcr()}
         onReload={() => void handleReloadAfterConflict()}

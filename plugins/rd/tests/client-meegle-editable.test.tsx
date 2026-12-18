@@ -310,6 +310,8 @@ describe('Client UI: Editable Feishu-Synced Projects & Tasks', () => {
     );
 
     expect(screen.getByText('飞书同步 · 已编辑')).toBeTruthy();
+    expect(screen.getByRole('cell', { name: '硬件甲' })).toBeTruthy();
+    expect(screen.queryByText('硬件工程师')).toBeNull();
     const editBtn = container.querySelector<HTMLButtonElement>('[data-edit-task="TSK-MG04-901"]');
     const addSubBtn = container.querySelector<HTMLButtonElement>('[data-add-subtask="TSK-MG04-901"]');
     expect(editBtn).toBeTruthy();
@@ -317,6 +319,28 @@ describe('Client UI: Editable Feishu-Synced Projects & Tasks', () => {
 
     fireEvent.click(editBtn!);
     expect(await screen.findByText(/本地修改将在飞书增量同步时自动保留/)).toBeTruthy();
+    const request = vi.fn().mockResolvedValue({ data: { source: 'directory', total: 2, items: [
+      { name: '示例乙', userId: '802' }, { name: '示例乙', userId: '803' },
+    ] } });
+    setIpdApiClient({ request } as any);
+    const picker = screen.getByRole('combobox', { name: '任务责任人' }) as HTMLInputElement;
+    fireEvent.focus(picker);
+    fireEvent.change(picker, { target: { value: '' } });
+    fireEvent.change(picker, { target: { value: '示例' } });
+    fireEvent.keyDown(picker, { key: 'Escape' });
+    expect(picker.value).toBe('硬件甲');
+    expect(picker.getAttribute('aria-expanded')).toBe('false');
+    expect(document.body.contains(picker)).toBe(true);
+    fireEvent.change(picker, { target: { value: '示例' } });
+    fireEvent.click(await screen.findByRole('option', { name: '示例乙 · #803' }));
+    expect(request).toHaveBeenCalledWith(expect.objectContaining({ params: expect.objectContaining({ q: '示例' }) }));
+    fireEvent.change(picker, { target: { value: '' } });
+    fireEvent.keyDown(picker, { key: 'Escape' });
+    expect(picker.value).toBe('示例乙');
+    fireEvent.click(screen.getByRole('button', { name: '保存变更' }));
+    await waitFor(() => expect(onUpdateTask).toHaveBeenCalledWith(901,
+      expect.objectContaining({ assigneeName: '示例乙', assigneeUserId: '803', lockVersion: 2 })));
+    expect(onUpdateTask.mock.calls[0]![1]).not.toHaveProperty('ownerRole');
 
     unmount();
 
