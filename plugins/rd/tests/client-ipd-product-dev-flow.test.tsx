@@ -85,6 +85,13 @@ describe('Client Multi-Template IPD Flow Rendering & L3 Collapsible Subtasks', (
   let root: Root;
 
   beforeEach(() => {
+    if (typeof globalThis.ResizeObserver === 'undefined') {
+      globalThis.ResizeObserver = class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      } as unknown as typeof ResizeObserver;
+    }
     container = document.createElement('div');
     document.body.appendChild(container);
     root = createRoot(container);
