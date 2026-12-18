@@ -1,13 +1,15 @@
+import { readBlobAsBase64 } from '../plm/vault/vaultShared';
+import type { PlmVaultUploadInitInput, PlmVaultUploadInitResponse } from '../../shared/plm/index';
+import type { ListDrawingPackagesFilter } from '../../shared/drawing-pkg/list';
 import { canceled } from '../api/feedback';
 import { registerTransport } from '../api/injectAllApiClients';
 import type { APIClientLike } from '@nocobase/client';
 import type {
-  AttachDrawingFileInput,
+  DrawingUploadTarget,
   CreateDrawingPackageInput,
   DecideSignoffInput,
   DrawingPackage,
   DrawingPackageDetailResponse,
-  DrawingPackageFile,
   DrawingPackagesListResponse,
   OrganizeCraftFoldersInput,
   PackageSignoff,
@@ -196,17 +198,16 @@ async function callDrawingPkgAction<T>(
 }
 
 export async function fetchDrawingPackages(
-  filter: {
-    product_code?: string;
-    status?: string;
-    stage_stamp?: string;
-    q?: string;
-  } = {},
+  filter: ListDrawingPackagesFilter = {},
   config?: DrawingPkgApiClientConfig,
 ): Promise<DrawingPackagesListResponse> {
   return callDrawingPkgAction<DrawingPackagesListResponse>('drawingPkgList', {
     method: 'GET',
-    query: filter,
+    query: {
+      ...filter,
+      limit: filter.limit?.toString(),
+      offset: filter.offset?.toString(),
+    },
     config,
   });
 }
@@ -233,15 +234,37 @@ export async function createDrawingPackageApi(
   });
 }
 
-export async function attachDrawingFileApi(
-  packageCode: string,
-  input: AttachDrawingFileInput,
+export interface DrawingFileUpload {
+  file: File;
+  productCode: string;
+  drawing: DrawingUploadTarget;
+}
+
+export async function uploadDrawingFile(
+  { file, productCode, drawing }: DrawingFileUpload,
   config?: DrawingPkgApiClientConfig,
-): Promise<DrawingPackageFile> {
-  return callDrawingPkgAction<DrawingPackageFile>('drawingPkgAttachFile', {
-    method: 'POST',
-    body: { package_code: packageCode, ...input },
-    config,
+): Promise<void> {
+  if (!file.size || file.size > 50 * 1024 * 1024) {
+    throw new Error('请选择非空且不超过 50 MiB 的图档');
+  }
+  const chunkSize = 2 * 1024 * 1024;
+  const input: PlmVaultUploadInitInput = {
+    sapCode: productCode, fileName: file.name, fileCategory: 'native_cad',
+    totalSize: file.size, totalChunks: Math.ceil(file.size / chunkSize), drawing,
+  };
+  const session = await callDrawingPkgAction<PlmVaultUploadInitResponse>('plmVaultUploadInit', {
+    method: 'POST', body: input, config,
+  });
+  const { uploadId } = session;
+  for (let chunkIndex = 0; chunkIndex < input.totalChunks; chunkIndex++) {
+    const start = chunkIndex * chunkSize;
+    const chunkBase64 = await readBlobAsBase64(file.slice(start, start + chunkSize));
+    await callDrawingPkgAction('plmVaultUploadChunk', {
+      method: 'POST', body: { uploadId, chunkIndex, chunkBase64 }, config,
+    });
+  }
+  await callDrawingPkgAction('plmVaultUploadComplete', {
+    method: 'POST', body: { uploadId }, config,
   });
 }
 

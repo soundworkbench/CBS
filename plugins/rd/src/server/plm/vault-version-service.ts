@@ -33,6 +33,7 @@ import {
   findRowsByDocMasterId,
   loadBundledSampleStepBuffer,
   mapVaultFileRow,
+  mustForceAttachment,
   nextMajorLetter,
   parseVersionParts,
   resolveBundledSampleStep,
@@ -566,7 +567,7 @@ export async function downloadVaultFile(
     ? 'application/octet-stream'
     : (SAFE_EXTENSION_MIME[ext] ?? 'application/octet-stream');
   const asciiFallback = safeName.replace(/[^\x20-\x7E]/g, '_').replace(/["\\]/g, '_');
-  const dispositionType = inline ? 'inline' : 'attachment';
+  const dispositionType = inline && !mustForceAttachment(ext) ? 'inline' : 'attachment';
   const contentDisposition = `${dispositionType}; filename="${asciiFallback}"; filename*=UTF-8''${encodeURIComponent(safeName)}`;
 
   return {

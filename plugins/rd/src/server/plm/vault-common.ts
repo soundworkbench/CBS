@@ -3,6 +3,7 @@ import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { Database } from '@nocobase/database';
 import { z } from 'zod';
+import { DrawingUploadTargetSchema } from '../../shared/drawing-pkg/types';
 import type {
   PlmReleasePackage,
   PlmReleasePackageAuditEntry,
@@ -45,22 +46,38 @@ export const ALLOWED_VAULT_EXTENSIONS = new Set<string>([
   '.stl',
   '.obj',
   '.dxf',
+  '.dwg',
   '.zip',
+  '.rar',
+  '.7z',
   '.gerber',
   '.gbr',
+  '.pho',
+  '.rep',
+  '.drl',
+  '.lst',
+  '.gtl',
+  '.gbl',
   '.png',
   '.jpg',
   '.jpeg',
   '.svg',
   '.csv',
   '.xlsx',
+  '.xls',
+  '.docx',
+  '.pptx',
+  '.txt',
+  '.log',
   '.sldprt',
   '.sldasm',
   '.prt',
   '.dsn',
   '.brd',
+  '.pcb',
   '.pcbdoc',
   '.schdoc',
+  '.cry',
 ]);
 
 export const SAFE_EXTENSION_MIME: Record<string, string> = {
@@ -73,23 +90,81 @@ export const SAFE_EXTENSION_MIME: Record<string, string> = {
   '.stl': 'application/octet-stream',
   '.obj': 'application/octet-stream',
   '.dxf': 'application/octet-stream',
+  '.dwg': 'application/acad',
   '.zip': 'application/zip',
+  '.rar': 'application/vnd.rar',
+  '.7z': 'application/x-7z-compressed',
   '.gerber': 'application/octet-stream',
   '.gbr': 'application/octet-stream',
+  '.pho': 'application/octet-stream',
+  '.rep': 'application/octet-stream',
+  '.drl': 'application/octet-stream',
+  '.lst': 'application/octet-stream',
+  '.gtl': 'application/octet-stream',
+  '.gbl': 'application/octet-stream',
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
   '.jpeg': 'image/jpeg',
   '.svg': 'image/svg+xml',
   '.csv': 'text/csv; charset=utf-8',
   '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  '.xls': 'application/vnd.ms-excel',
+  '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  '.pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  '.txt': 'text/plain; charset=utf-8',
+  '.log': 'text/plain; charset=utf-8',
   '.sldprt': 'application/octet-stream',
   '.sldasm': 'application/octet-stream',
   '.prt': 'application/octet-stream',
   '.dsn': 'application/octet-stream',
   '.brd': 'application/octet-stream',
+  '.pcb': 'application/octet-stream',
   '.pcbdoc': 'application/octet-stream',
   '.schdoc': 'application/octet-stream',
+  '.cry': 'application/octet-stream',
 };
+
+/**
+ * Archive & proprietary engineering formats MUST always be served with
+ * `Content-Disposition: attachment` (never `inline`) to prevent XSS / active content rendering.
+ */
+export const FORCE_ATTACHMENT_EXTENSIONS = new Set<string>([
+  '.txt',
+  '.log',
+  '.zip',
+  '.rar',
+  '.7z',
+  '.dsn',
+  '.brd',
+  '.pcb',
+  '.pcbdoc',
+  '.schdoc',
+  '.pho',
+  '.rep',
+  '.drl',
+  '.lst',
+  '.gtl',
+  '.gbl',
+  '.gerber',
+  '.gbr',
+  '.cry',
+  '.dwg',
+  '.dxf',
+  '.docx',
+  '.pptx',
+  '.xls',
+  '.xlsx',
+]);
+
+export function mustForceAttachment(fileNameOrExt: string): boolean {
+  const trimmed = fileNameOrExt.trim().toLowerCase();
+  if (!trimmed) return false;
+  const ext =
+    trimmed.startsWith('.') && !trimmed.includes('/') && !trimmed.includes('\\')
+      ? trimmed
+      : path.extname(trimmed).toLowerCase();
+  return FORCE_ATTACHMENT_EXTENSIONS.has(ext);
+}
 
 export interface BundledSampleStepSpec {
   fileId: string;
@@ -304,6 +379,16 @@ const VaultFileCategorySchema = z.enum([
   'spec',
   'cert',
   'avl_report',
+  'cad_3d_native',
+  'cad_2d',
+  'bom_sheet',
+  'doc_other',
+  'ecad_sch',
+  'ecad_pcb',
+  'ecad_gerber',
+  'ecad_assembly',
+  'ecad_fab_spec',
+  'ecad_archive',
 ]);
 
 export const VaultUploadInputSchema = z
@@ -329,6 +414,7 @@ export const VaultUploadInitInputSchema = z
     fileCategory: VaultFileCategorySchema,
     totalSize: z.number().int().min(1).max(MAX_CHUNKED_VAULT_UPLOAD_BYTES),
     totalChunks: z.number().int().min(1).max(512),
+    drawing: DrawingUploadTargetSchema.optional(),
     cadTool: z.string().trim().max(64).optional(),
     version: z.string().trim().min(1).max(32).optional(),
     mimeType: z.string().trim().max(120).optional(),

@@ -12,6 +12,7 @@ import type {
 } from '../src/shared/drawing-pkg/index.js';
 import {
   downloadDrawingFileBlob,
+  uploadDrawingFile,
   DrawingPackagesView,
   PackageSignoffDrawer,
 } from '../src/client/drawing-pkg/index.js';
@@ -337,7 +338,109 @@ describe('PLM Drawing Packages Client UI (soundworkbench 2.0 + P2-14/15/16 Harde
       expect(content).not.toMatch(/border-left\s*:\s*[234]px/i);
       expect(content).not.toMatch(/borderLeft\s*:\s*['"`][234]px/i);
       expect(content).not.toMatch(/from\s+['"]antd['"]/);
+      expect(content).not.toMatch(/<select[\s>]/i);
       expect(content).not.toContain(FORBIDDEN_TERM);
     }
+  });
+
+  it('requests the next server page and resets offset on product selection', async () => {
+    const fetcher = vi.fn(async (url: RequestInfo | URL) => {
+      const params = new URL(String(url), 'https://example.invalid').searchParams;
+      const second = params.get('offset') === '50';
+      const selected = params.get('product_code') === 'LAB1692';
+      return new Response(JSON.stringify({ data: {
+        items: [SAMPLE_PACKAGES[second || selected ? 1 : 0]],
+        total: selected ? 1 : 51,
+        productCounts: [
+          { code: 'LAB4380', count: 50, name: '样机' },
+          { code: 'LAB1692', count: 1, name: '设备' },
+        ],
+        craftFolders: ['装配图'],
+      } }));
+    });
+    await act(async () => {
+      root.render(<DrawingPackagesView apiConfig={{ fetcher }} />);
+    });
+    const next = container.querySelectorAll<HTMLButtonElement>('[data-drawing-pkg-pagination] button')[1];
+    expect(container.textContent).toContain('共 51 条');
+    expect(container.querySelector('[data-product-filter="LAB4380"]')?.textContent).toContain('50');
+    await act(async () => { next.click(); });
+    expect(String(fetcher.mock.calls[1][0])).toContain('offset=50');
+    expect(container.textContent).toContain(SAMPLE_PACKAGES[1].package_name);
+    expect(next.disabled).toBe(true);
+    await act(async () => { container.querySelector<HTMLButtonElement>('[data-product-filter="LAB1692"]')!.click(); });
+    expect(String(fetcher.mock.calls[2][0])).toContain('product_code=LAB1692');
+    expect(String(fetcher.mock.calls[2][0])).toContain('offset=0');
+    expect(container.textContent).toContain('共 1 条');
+    expect(container.querySelectorAll('select')).toHaveLength(0);
+  });
+
+  it('sends bounded vault chunks with a package target instead of a whole-file request', async () => {
+    const actions: string[] = [];
+    const drawing = { drawing_package_id: 'DP-DEMO', craft_subfolder: 'PCB', expected_lock_version: 3 };
+    const file = new File([new Uint8Array(26 * 1024 * 1024)], 'board.brd');
+    const fetcher: typeof fetch = async (url, init) => {
+      const body = JSON.parse(String(init?.body));
+      const action = String(url).split(':').pop()!;
+      actions.push(action);
+      expect(String(init?.body).length).toBeLessThan(3 * 1024 * 1024);
+      expect(body).not.toHaveProperty('content_base64');
+      if (action === 'plmVaultUploadInit') {
+        expect(body).toMatchObject({ totalSize: file.size, totalChunks: 13, drawing });
+      } else {
+        expect(body.uploadId).toBe('demo-session');
+        if (action === 'plmVaultUploadChunk') expect(body.chunkIndex).toBe(actions.length - 2);
+      }
+      return new Response(JSON.stringify({ data: { uploadId: 'demo-session', chunkSize: 2 * 1024 * 1024 } }));
+    };
+    await uploadDrawingFile({ file, productCode: 'DEMO', drawing }, { fetcher });
+    expect(actions).toEqual(['plmVaultUploadInit', ...Array(13).fill('plmVaultUploadChunk'), 'plmVaultUploadComplete']);
+  });
+
+  it('supports hardware drawing package template and discipline/purpose RdSelect filters with zero bare select elements', async () => {
+    const mixedPackages: DrawingPackage[] = [
+      ...SAMPLE_PACKAGES,
+      {
+        id: 4,
+        package_code: 'DP-HW-DEMO-V0.1',
+        product_code: 'HW9001',
+        product_name: 'HW9001 采集主板',
+        package_name: 'HW9001 硬件图档包',
+        version: 'V0.1',
+        stage_stamp: 'sample',
+        status: 'draft',
+        craft_folders: ['原理图', 'PCB', 'Gerber', '装配与坐标', '制板要求'],
+        file_count: 5,
+        owner_user_id: 'uid-hw-01',
+        owner_name: '硬件工程师',
+        created_by_user_id: 'uid-hw-01',
+        signoff_round: 0,
+        sign_before_download: true,
+        lock_version: 1,
+      },
+    ];
+
+    await act(async () => {
+      root.render(<DrawingPackagesView initialPackages={mixedPackages} />);
+    });
+
+    // Zero bare <select> elements
+    expect(container.querySelectorAll('select').length).toBe(0);
+
+    // Discipline & purpose RdSelect triggers exist
+    expect(container.querySelector('[data-drawing-pkg-discipline-filter="true"]')).not.toBeNull();
+    expect(container.querySelector('[data-drawing-pkg-purpose-filter="true"]')).not.toBeNull();
+
+    // Open create modal and verify template selector exists with zero bare <select>
+    const newBtn = container.querySelector<HTMLButtonElement>('[data-drawing-pkg-new-btn="true"]');
+    expect(newBtn).not.toBeNull();
+    await act(async () => {
+      newBtn?.click();
+    });
+    const tplTrigger = container.querySelector('[data-dp-input="folder_template"]');
+    expect(tplTrigger).not.toBeNull();
+    expect(tplTrigger?.getAttribute('role')).toBe('combobox');
+    // Radix Select inside <form> renders aria-hidden bubble <select>; zero visible/bare <select>
+    expect(container.querySelectorAll('select:not([aria-hidden="true"])').length).toBe(0);
   });
 });

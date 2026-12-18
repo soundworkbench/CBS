@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import {
   createReadStream,
+  createWriteStream,
   existsSync,
   mkdirSync,
   readdirSync,
@@ -11,6 +12,8 @@ import {
   writeFileSync,
 } from 'node:fs';
 import path from 'node:path';
+import { pipeline } from 'node:stream/promises';
+import { isSafeFileName } from '../../shared/drawing-pkg/types';
 import type { Database } from '@nocobase/database';
 import type {
   PlmVaultFile,
@@ -18,6 +21,14 @@ import type {
   PlmVaultUploadChunkResponse,
   PlmVaultUploadInitResponse,
 } from '../../shared/plm/index';
+import type { DrawingUploadTarget } from '../../shared/drawing-pkg/types';
+import {
+  assertDrawingUploadAllowed, attachDrawingFile, MAX_DRAWING_UPLOAD_BYTES,
+  verifyReadOnlyLock, type DrawingPkgActor,
+} from '../drawing-pkg/drawing-package-service';
+import {
+  buildCanonicalSourceStorageKey, mapPackageRow, requireCollection, toPlainRow,
+} from '../drawing-pkg/drawing-package-helpers';
 import type { WorkbenchActor } from '../auth-helpers';
 import {
   createVaultStorageAdapter,
@@ -28,6 +39,7 @@ import {
 import { PlmServiceError } from './common';
 import {
   decodeBase64Payload,
+  mapVaultFileRow,
   DEFAULT_VAULT_CHUNK_BYTES,
   MAX_CHUNKED_VAULT_UPLOAD_BYTES,
   MAX_VAULT_CHUNK_DECODED_BYTES,
@@ -107,6 +119,7 @@ export async function uploadVaultFile(
 // ==================== Chunked Streaming Large-File Upload (Up to 200MB) ====================
 
 interface ChunkedUploadMeta {
+  drawing?: DrawingUploadTarget;
   uploadId: string;
   ownerUserId: string | null;
   ownerName: string;
@@ -212,7 +225,7 @@ export function pruneStaleChunkDirs(
 export async function initVaultChunkedUpload(
   db: Database,
   input: unknown,
-  actor: WorkbenchActor,
+  actor: DrawingPkgActor,
   nowMs = Date.now(),
   env: Record<string, string | undefined> = process.env,
 ): Promise<PlmVaultUploadInitResponse> {
@@ -232,6 +245,23 @@ export async function initVaultChunkedUpload(
     );
   }
   const { safeName, ext } = sanitizeVaultFileName(data.fileName);
+
+  if (data.drawing) {
+    if (!isSafeFileName(safeName) || Buffer.byteLength(safeName) + 22 > 255) {
+      throw new PlmServiceError('INVALID_FILE_NAME', 400, '图档文件名不合法或过长');
+    }
+    if (data.totalSize > MAX_DRAWING_UPLOAD_BYTES) {
+      throw new PlmServiceError('FILE_TOO_LARGE', 413, '图档文件超出 50 MiB 上限');
+    }
+    if (data.docMasterId || data.revAction || data.ecnNo) {
+      throw new PlmServiceError('INVALID_CHUNK_UPLOAD_INIT', 400, '图纸包附件不能同时修订电子仓文档');
+    }
+    const row = await requireCollection(db, 'rd_plm_drawing_packages').model.findOne({
+      where: { package_code: data.drawing.drawing_package_id },
+    });
+    if (!row) throw new PlmServiceError('PACKAGE_NOT_FOUND', 404, '图纸包不存在');
+    assertDrawingUploadAllowed(mapPackageRow(toPlainRow(row)), actor, data.drawing.expected_lock_version);
+  }
 
   // Fail fast if docMasterId / ECN governance rules would reject on complete
   if (data.docMasterId) {
@@ -258,6 +288,7 @@ export async function initVaultChunkedUpload(
   const resolvedMime = SAFE_EXTENSION_MIME[ext] ?? 'application/octet-stream';
   const meta: ChunkedUploadMeta = {
     uploadId,
+    drawing: data.drawing,
     ownerUserId: actor.userId,
     ownerName: actor.name,
     sapCode: data.sapCode,
@@ -281,7 +312,7 @@ export async function initVaultChunkedUpload(
     uploadId,
     chunkSize: DEFAULT_VAULT_CHUNK_BYTES,
     totalChunks: data.totalChunks,
-    maxBytes: MAX_CHUNKED_VAULT_UPLOAD_BYTES,
+    maxBytes: data.drawing ? MAX_DRAWING_UPLOAD_BYTES : MAX_CHUNKED_VAULT_UPLOAD_BYTES,
   };
 }
 
@@ -360,56 +391,42 @@ async function streamAssembleChunksToStorage(
   sessionDir: string,
   totalChunks: number,
   targetPath: string,
+  checkPdf: boolean,
 ): Promise<{ sizeBytes: number; sha256: string }> {
   const hash = createHash('sha256');
   let totalBytes = 0;
+  const magic = Buffer.from('%PDF-');
 
-  const { createWriteStream } = await import('node:fs');
-  const writeStream = createWriteStream(targetPath);
-
-  const writeBuffer = async (buf: Buffer): Promise<void> => {
-    totalBytes += buf.length;
-    if (totalBytes > MAX_CHUNKED_VAULT_UPLOAD_BYTES) {
-      throw new PlmServiceError(
-        'FILE_TOO_LARGE',
-        413,
-        `合并后文件大小超过 200MB 上限`,
-        { maxBytes: MAX_CHUNKED_VAULT_UPLOAD_BYTES, actualBytes: totalBytes },
-      );
-    }
-    hash.update(buf);
-    if (!writeStream.write(buf)) {
-      await new Promise<void>((resolve, reject) => {
-        const onDrain = () => {
-          writeStream.off('error', onErr);
-          resolve();
-        };
-        const onErr = (err: Error) => {
-          writeStream.off('drain', onDrain);
-          reject(err);
-        };
-        writeStream.once('drain', onDrain);
-        writeStream.once('error', onErr);
-      });
-    }
-  };
-
-  try {
+  async function* chunks() {
     for (let i = 0; i < totalChunks; i++) {
       const chunkPath = path.join(sessionDir, `chunk-${i}.part`);
-      const rs = createReadStream(chunkPath, { highWaterMark: 256 * 1024 });
-      for await (const data of rs) {
+      for await (const data of createReadStream(chunkPath, { highWaterMark: 256 * 1024 })) {
         const buf = Buffer.isBuffer(data) ? data : Buffer.from(data);
-        await writeBuffer(buf);
+        if (checkPdf && totalBytes < magic.length) {
+          const prefix = magic.subarray(totalBytes, totalBytes + buf.length);
+          if (!buf.subarray(0, prefix.length).equals(prefix)) {
+            throw new PlmServiceError('INVALID_PDF_CONTENT', 400, 'PDF 图档文件头校验失败');
+          }
+        }
+        totalBytes += buf.length;
+        if (totalBytes > MAX_CHUNKED_VAULT_UPLOAD_BYTES) {
+          throw new PlmServiceError('FILE_TOO_LARGE', 413, '合并后文件大小超过 200MB 上限', {
+            maxBytes: MAX_CHUNKED_VAULT_UPLOAD_BYTES, actualBytes: totalBytes,
+          });
+        }
+        hash.update(buf);
+        yield buf;
       }
     }
+    if (checkPdf && totalBytes < magic.length) {
+      throw new PlmServiceError('INVALID_PDF_CONTENT', 400, 'PDF 图档文件头不完整');
+    }
+  }
 
-    await new Promise<void>((resolve, reject) => {
-      writeStream.once('error', reject);
-      writeStream.end(() => resolve());
-    });
+  try {
+    await pipeline(chunks(), createWriteStream(targetPath, { flags: 'wx' }));
   } catch (err) {
-    writeStream.destroy();
+    if ((err as NodeJS.ErrnoException).code === 'EEXIST') throw err;
     try {
       if (existsSync(targetPath)) rmSync(targetPath, { force: true });
     } catch {
@@ -433,7 +450,7 @@ async function streamAssembleChunksToStorage(
 export async function completeVaultChunkedUpload(
   db: Database,
   input: unknown,
-  actor: WorkbenchActor,
+  actor: DrawingPkgActor,
   nowMs = Date.now(),
   env: Record<string, string | undefined> = process.env,
 ): Promise<PlmVaultFile> {
@@ -499,17 +516,22 @@ export async function completeVaultChunkedUpload(
   }
 
   const fileId = `VLT-${new Date(nowMs).toISOString().slice(0, 10).replace(/-/g, '')}-${randomUUID().replace(/-/g, '').slice(0, 8).toUpperCase()}`;
-  const storageKey = `${randomUUID()}${meta.ext}`;
+  const drawing = meta.drawing;
+  const storageKey = drawing
+    ? buildCanonicalSourceStorageKey(drawing.drawing_package_id, fileId, meta.fileName)
+    : `${randomUUID()}${meta.ext}`;
   const adapter = createVaultStorageAdapter(env);
   const targetPath = resolveSafeStoragePath(vaultRoot, storageKey);
 
   let sizeBytes: number;
   let sha256: string;
   try {
+    if (drawing) mkdirSync(path.dirname(targetPath), { recursive: true });
     const assembled = await streamAssembleChunksToStorage(
       sessionDir,
       meta.totalChunks,
       targetPath,
+      Boolean(drawing && meta.ext === '.pdf'),
     );
     sizeBytes = assembled.sizeBytes;
     sha256 = assembled.sha256;
@@ -530,7 +552,23 @@ export async function completeVaultChunkedUpload(
   }
 
   try {
-    const file = await createVaultFileRevisionInTx(
+    const attachToPackage = async (target: DrawingUploadTarget) => {
+      if (sizeBytes !== meta.totalSize || sizeBytes > MAX_DRAWING_UPLOAD_BYTES) {
+        throw new PlmServiceError('INVALID_FILE_CONTENT', 400, '图档分片合并大小与声明不符');
+      }
+      if (meta.ext !== '.pdf') {
+        verifyReadOnlyLock(adapter, storageKey, await adapter.lockReadOnly(storageKey));
+      }
+      // The drawing service rechecks ownership, draft state and version under a row lock.
+      // Only it creates the file row so there is no unprotected intermediate revision.
+      const { drawing_package_id, ...fields } = target;
+      const attached = await attachDrawingFile(db, drawing_package_id, {
+        ...fields, file_id: fileId, file_name: meta.fileName, size_bytes: sizeBytes, sha256,
+        version: meta.version,
+      }, actor);
+      return mapVaultFileRow({ ...attached, uploaded_by_user_id: actor.userId });
+    };
+    const file = drawing ? await attachToPackage(drawing) : await createVaultFileRevisionInTx(
       db,
       {
         fileId,

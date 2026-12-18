@@ -188,7 +188,7 @@ export function PlmVaultUploadDrawer({
           id="plmVaultFileInput"
           type="file"
           className="plm-input"
-          accept=".pdf,.step,.stp,.iges,.igs,.brep,.stl,.obj,.dxf,.zip,.gerber,.gbr,.png,.jpg,.jpeg,.svg,.csv,.xlsx,.sldprt,.sldasm,.prt,.dsn,.brd,.pcbdoc,.schdoc"
+          accept=".pdf,.step,.stp,.iges,.igs,.brep,.stl,.obj,.dxf,.dwg,.zip,.rar,.7z,.gerber,.gbr,.pho,.rep,.drl,.lst,.gtl,.gbl,.png,.jpg,.jpeg,.svg,.csv,.xlsx,.xls,.docx,.pptx,.txt,.log,.sldprt,.sldasm,.prt,.dsn,.brd,.pcb,.pcbdoc,.schdoc,.cry"
           onChange={handleFileChange}
         />
         {pickedFile && (

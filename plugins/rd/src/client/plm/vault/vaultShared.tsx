@@ -2,27 +2,44 @@ import { StatusPill } from '@soundworkbench/workbench-kit/patterns';
 import React from 'react';
 import type {
   PlmReleasePackage,
+  PlmVaultActiveFileCategory,
   PlmVaultFile,
   PlmVaultFileCategory,
   PlmVaultFileLifecycle,
+  PlmVaultLegacyFileCategory,
 } from '../../../shared/plm/index.js';
 
-export const VAULT_CATEGORY_LABELS: Record<PlmVaultFileCategory, string> = {
+export const VAULT_CATEGORY_LABELS: Record<PlmVaultActiveFileCategory, string> = {
   native_cad: '原生 CAD',
   step_3d: 'STEP 3D',
   pdf_2d: '工程图 PDF',
   gerber: 'Gerber',
+  ecad_sch: '原理图',
+  ecad_pcb: 'PCB 版图',
+  ecad_gerber: 'Gerber 制板光绘',
+  ecad_assembly: '装配与坐标',
+  ecad_fab_spec: '制板要求',
+  ecad_archive: '硬件工程归档包',
   spec: '规格书',
   cert: '认证报告',
   avl_report: 'AVL 报告',
 };
 
-export const VAULT_CATEGORIES = Object.keys(VAULT_CATEGORY_LABELS) as PlmVaultFileCategory[];
+export const LEGACY_VAULT_CATEGORY_LABELS: Record<PlmVaultLegacyFileCategory, string> = {
+  cad_3d_native: '原生三维 CAD',
+  cad_2d: '二维工程图',
+  bom_sheet: 'BOM 清单',
+  doc_other: '其他受控文档',
+};
+
+export const VAULT_CATEGORIES = Object.keys(VAULT_CATEGORY_LABELS) as PlmVaultActiveFileCategory[];
 
 // Imported file types are display aliases only. Keep upload categories constrained.
 export function vaultCategoryLabel(category: string) {
-  if (category === 'cad_3d_native') return '原生三维 CAD';
-  return VAULT_CATEGORY_LABELS[category as PlmVaultFileCategory] ?? category;
+  if (category in LEGACY_VAULT_CATEGORY_LABELS) {
+    return LEGACY_VAULT_CATEGORY_LABELS[category as PlmVaultLegacyFileCategory];
+  }
+  return VAULT_CATEGORY_LABELS[category as PlmVaultActiveFileCategory] ?? category;
 }
 
 export function vaultToolLabel(tool?: string) {
