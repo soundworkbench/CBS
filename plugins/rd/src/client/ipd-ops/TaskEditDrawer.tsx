@@ -1,3 +1,4 @@
+import { readTaskText, TaskTextFields } from './TaskTextFields';
 import { RdSelect } from '../ui/RdSelect';
 import { dismissOverlayFromButton } from '../ui/overlayStack';
 import React, { useEffect, useMemo, useState } from 'react';
@@ -96,11 +97,12 @@ export function TaskEditDrawer({
     return allTasks.filter((t) => t.projectId === task.projectId && !excluded.has(t.id));
   }, [allTasks, task]);
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!task) return;
     await onSave(task.id, {
       title: title.trim(),
+      ...readTaskText(e.currentTarget, task),
       parentTaskId: parentId ? Number(parentId) : null,
       phase: phase.trim() || '开发',
       taskType,
@@ -184,6 +186,8 @@ export function TaskEditDrawer({
               required
             />
           </label>
+
+          <TaskTextFields key={task.id} task={task} />
 
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
             <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
