@@ -46,7 +46,8 @@ export function useProjectColumns(
         data-company-priority={p.lv === '公司级' ? 'true' : undefined} onClick={() => open(p)}>
         {p.lv === '公司级' && <Star size={13} fill="currentColor" aria-hidden="true" />}{p.n}
       </button> },
-    { key: 'productLine', header: '产品线', accessor: productLine, cell: productLine },
+    { key: 'productLine', header: '产品线', accessor: productLine, cell: row =>
+      <span className="rd-product-line">{productLine(row)}</span> },
     { key: 'category', header: '项目类别', accessor: row => row.category, cell: row =>
       <StatusPill tone={categoryTone(row.category)}>{row.category}</StatusPill> },
     { key: 'stage', header: '阶段', accessor: row => row.stage, cell: row => <StatusPill tone="info">{row.stage}</StatusPill> },
@@ -69,7 +70,11 @@ export function useProjectColumns(
       [c.key, all.some(row => (row.groupsByKey.get(c.stageKey)?.gates.length ?? 0) > 0)])) },
     { id: 'core', label: '核心台账', visibility: Object.fromEntries(reviews.map(c => [c.key, false])) },
   ]} />;
-  return { toggle, columns: columns.filter(c => visibility[c.key] !== false) };
+  const visible = columns.filter(c => visibility[c.key] !== false).map(column =>
+    column.key === 'productLine'
+      ? { ...column, header: <span className="rd-product-line">{column.header}</span> }
+      : column);
+  return { toggle, columns: visible };
 }
 
 export function ProjectsListPanel({ rows, filtered, columns, selected, setSelected }: {
