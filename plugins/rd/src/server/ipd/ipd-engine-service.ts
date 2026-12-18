@@ -3,16 +3,12 @@ import { projectScope } from '../project-scope';
 import { weeklyFields } from '../../shared/weekly';
 import { captureWeekly, weeklyColumns } from '../weekly';
 import { channelOf, enqueueEdits } from '../meegle-writeback/enqueue';
-import { randomUUID } from 'node:crypto';
 import type { Database } from '@nocobase/database';
 import {
-  CreateNativeProjectInputSchema,
   UpdateIpdProjectInputSchema,
-  type CreateNativeProjectInput,
   type IpdActor,
   type IpdNodeAuditLog,
   type IpdProjectRecord,
-  type IpdWorkflowNodeRecord,
   type UpdateIpdProjectInput,
 } from '../../shared/ipd/index';
 import { mergeLocalEditedFields, parseLocalEditedFields } from '../../shared/local-edit-fields';
@@ -20,17 +16,15 @@ import {
   IpdServiceError,
   assertZeroPiiPayload,
   buildLockTxOpts,
-  isUniqueConstraintError,
   parseJsonObject,
   requireCollection,
   runInTransaction,
   toPlainRow,
 } from './ipd-error';
-import { mapAuditRow, mapProjectRow, mapWorkflowNodeRow, normalizeProjectCategory } from './ipd-mappers';
-import { loadIpdTemplate, tailorTemplateNodesForGrade } from './pmo-prereview-seed';
+import { mapAuditRow, mapProjectRow, normalizeProjectCategory } from './ipd-mappers';
 
-import { recomputeSummaryParentProgress } from './workflow-node-service';
 export * from './workflow-node-service';
+export * from './ipd-project-create';
 
 export {
   addNodeComment,
@@ -40,297 +34,6 @@ export {
   type BindNodeDeliverableResult,
   type TogglePreReviewItemResult,
 } from './ipd-node-collab-service';
-
-export interface CreateNativeProjectResult {
-  project: IpdProjectRecord;
-  nodes: IpdWorkflowNodeRecord[];
-  activeNodeCount: number;
-  tailoredOutNodeCount: number;
-  checklistItemCount: number;
-  auditLog: IpdNodeAuditLog;
-}
-
-/**
- * Atomically creates a native IPD project, instantiates tailored 6-phase 4-swimlane workflow nodes
- * and PMO Pre-Review checklists, and records the initial immutable audit log.
- */
-export async function createNativeProject(
-  db: Database,
-  rawInput: CreateNativeProjectInput,
-  actor: IpdActor,
-): Promise<CreateNativeProjectResult> {
-  const parsed = CreateNativeProjectInputSchema.extend({
-    projectCategory: CreateNativeProjectInputSchema.shape.projectCategory.or(optionCode),
-  }).safeParse(rawInput);
-  if (!parsed.success) {
-    throw new IpdServiceError(
-      'INVALID_INPUT',
-      400,
-      `新建原生 IPD 项目参数校验失败：${parsed.error.issues[0]?.message ?? '格式错误'}`,
-      { issues: parsed.error.issues },
-    );
-  }
-  const input = parsed.data;
-  (await optionGuard(db, 'project_category', input.projectCategory ?? '进行中'))();
-  assertZeroPiiPayload(
-    {
-      name: input.name,
-      lineName: input.lineName,
-      planningProductCode: input.planningProductCode,
-      lpdtRoleCode: input.lpdtRoleCode,
-    },
-    '原生项目立项信息',
-  );
-
-  const template = await loadIpdTemplate(db, input.templateKey);
-  if (!template) {
-    throw new IpdServiceError(
-      'TEMPLATE_NOT_FOUND',
-      404,
-      `未找到 IPD 流程模板 ${input.templateKey}`,
-      { templateKey: input.templateKey },
-    );
-  }
-  if (!template.isActive) {
-    throw new IpdServiceError(
-      'TEMPLATE_INACTIVE',
-      409,
-      `IPD 流程模板 ${input.templateKey} 已停用，禁止基于停用模板新建项目`,
-      { templateKey: input.templateKey },
-    );
-  }
-
-  const workItemId =
-    input.workItemId?.trim() || `NAT-${randomUUID().replace(/-/g, '').slice(0, 12).toUpperCase()}`;
-
-  return runInTransaction(db, async (transaction) => {
-    const txOpts = { transaction };
-    const projCol = requireCollection(db, 'rd_projects');
-    const nodeCol = requireCollection(db, 'rd_workflow_nodes');
-    const checklistCol = requireCollection(db, 'rd_prereview_checklists');
-    const auditCol = requireCollection(db, 'rd_node_audit_logs');
-
-    const existing = await projCol.model.findOne({
-      where: { work_item_id: workItemId },
-      ...txOpts,
-    });
-    if (existing) {
-      throw new IpdServiceError(
-        'PROJECT_ALREADY_EXISTS',
-        409,
-        `项目编号 ${workItemId} 已存在，请勿重复创建`,
-        { workItemId },
-      );
-    }
-
-    const tailoredNodes = tailorTemplateNodesForGrade(
-      template,
-      input.grade,
-      input.tailoredOutNodeKeys ?? [],
-    );
-
-    const deliverablesByStage = new Map<string, number>();
-    for (const d of template.deliverables) {
-      if (d.isRequired) {
-        deliverablesByStage.set(d.stage, (deliverablesByStage.get(d.stage) ?? 0) + 1);
-      }
-    }
-
-    const activeDeliverablesTotal = tailoredNodes
-      .filter((n) => !n.isTailoredOut && n.preReviewStage)
-      .reduce((sum, n) => sum + (deliverablesByStage.get(n.preReviewStage!) ?? 0), 0);
-
-    const nowDate = new Date();
-    const isKeyProject = input.isKeyProject ?? (input.grade === 'S');
-    const projectCategory = input.projectCategory ?? '进行中';
-    let createdProj: unknown;
-    try {
-      createdProj = await projCol.model.create(
-        {
-          work_item_id: workItemId,
-          name: input.name,
-          line_name: input.lineName,
-          template_key: template.templateKey,
-          template_name: template.name,
-          source: 'native',
-          grade: input.grade,
-          planning_product_code: input.planningProductCode ?? null,
-          lpdt_role_code: input.lpdtRoleCode ?? 'PDT经理',
-          stage: template.phases[0]?.label ?? '立项',
-          status: 'open',
-          project_category: projectCategory,
-          is_key_project: isKeyProject,
-          is_test: false,
-          planned_release_date: input.plannedReleaseDate ?? null,
-          overdue_days: 0,
-          missing_deliverables_count: activeDeliverablesTotal,
-          data_source: 'native',
-          lock_version: 1,
-          synced_at: nowDate,
-          raw_json: {
-            owner_user_id: actor.userId,
-            templateKey: template.templateKey,
-            templateVersion: template.version,
-            grade: input.grade,
-            isKeyProject,
-            projectCategory,
-            phases: template.phases,
-            lanes: template.lanes,
-          },
-        },
-        txOpts,
-      );
-    } catch (err) {
-      if (isUniqueConstraintError(err)) {
-        throw new IpdServiceError(
-          'PROJECT_ALREADY_EXISTS',
-          409,
-          `项目编号 ${workItemId} 并发重复创建冲突`,
-          { workItemId },
-        );
-      }
-      throw err;
-    }
-
-    let startedFirst = false;
-    const nodePayloads = tailoredNodes.map((n) => {
-      const isInitialActive = !n.isTailoredOut && !startedFirst;
-      if (isInitialActive) startedFirst = true;
-      const reqTotal = n.preReviewStage ? (deliverablesByStage.get(n.preReviewStage) ?? 0) : 0;
-      return {
-        project_work_item_id: workItemId,
-        node_key: n.nodeKey,
-        stage_key: n.phaseKey,
-        stage_label: n.phaseLabel,
-        lane_key: n.laneKey,
-        node_type: n.nodeType,
-        name: n.name,
-        code: n.code,
-        status: isInitialActive ? 'in_progress' : 'not_started',
-        source: 'native',
-        owner_role: n.ownerRole,
-        owner_name: n.ownerRole,
-        is_tailored_out: n.isTailoredOut,
-        planned_start: null,
-        planned_end: null,
-        actual_start: isInitialActive ? nowDate.toISOString().slice(0, 10) : null,
-        actual_end: null,
-        delay_days: 0,
-        progress_done: 0,
-        progress_total: reqTotal,
-        lock_version: 1,
-        parent_node_key: n.parentNodeKey ?? null,
-        is_summary: Boolean(n.isSummary),
-        plan_level: n.planLevel ?? null,
-        archived: false,
-        legacy_snapshot_id: null,
-        raw_json: {
-          order: n.order,
-          mandatoryGrades: n.mandatoryGrades,
-          preReviewStage: n.preReviewStage ?? null,
-          autoRules: n.autoRules ?? [],
-          predecessors: n.predecessors,
-          successors: n.successors,
-          foolproofTip: n.foolproofTip ?? null,
-          parentNodeKey: n.parentNodeKey ?? null,
-          isSummary: Boolean(n.isSummary),
-          planLevel: n.planLevel ?? null,
-          wbsLevel: n.wbsLevel ?? null,
-          isCritical: Boolean(n.isCritical),
-          reviewType: n.reviewType ?? null,
-          durationDays: n.durationDays ?? null,
-          deliverables: n.deliverables ?? [],
-        },
-      };
-    });
-
-    const createdNodes = await nodeCol.model.bulkCreate(nodePayloads, txOpts);
-    const summaryUpdates = await recomputeSummaryParentProgress(db, workItemId, txOpts);
-    const summaryMap = new Map(summaryUpdates.map((u) => [u.nodeKey, u]));
-
-    const criteriaByStage = new Map<string, typeof template.criteria>();
-    for (const c of template.criteria) {
-      const list = criteriaByStage.get(c.stage) ?? [];
-      list.push(c);
-      criteriaByStage.set(c.stage, list);
-    }
-
-    const checklistPayloads: Array<Record<string, unknown>> = [];
-    for (const n of tailoredNodes) {
-      if (n.isTailoredOut || !n.preReviewStage) continue;
-      const stageCriteria = criteriaByStage.get(n.preReviewStage) ?? [];
-      for (const crit of stageCriteria) {
-        checklistPayloads.push({
-          project_work_item_id: workItemId,
-          node_key: n.nodeKey,
-          item_key: crit.itemKey,
-          stage: crit.stage,
-          sort_order: crit.sortOrder,
-          title: crit.title,
-          is_veto: crit.isVeto,
-          check_mode: crit.checkMode,
-          auto_rule: crit.autoRule ?? null,
-          cross_stage_ref: crit.crossStageRef ?? null,
-          related_docs_json: crit.relatedDocs,
-          criteria_prompt: crit.criteriaPrompt,
-          verdict: 'pending',
-          is_checked: false,
-          checked_by_role: null,
-          checked_by_user_id: null,
-          checked_at: null,
-          evidence_note: null,
-        });
-      }
-    }
-
-    if (checklistPayloads.length > 0) {
-      await checklistCol.model.bulkCreate(checklistPayloads, txOpts);
-    }
-
-    const activeNodeCount = tailoredNodes.filter((n) => !n.isTailoredOut).length;
-    const tailoredOutNodeCount = tailoredNodes.length - activeNodeCount;
-
-    const createdAudit = await auditCol.model.create(
-      {
-        project_work_item_id: workItemId,
-        node_key: '__project__',
-        action: 'project_created',
-        actor_user_id: actor.userId,
-        actor_role: actor.role,
-        source_channel: 'workbench',
-        before_json: null,
-        after_json: {
-          workItemId,
-          name: input.name,
-          grade: input.grade,
-          isKeyProject,
-          projectCategory,
-          templateKey: template.templateKey,
-          activeNodeCount,
-          tailoredOutNodeCount,
-          checklistItemCount: checklistPayloads.length,
-        },
-        idempotency_key: null,
-      },
-      txOpts,
-    );
-
-    return {
-      project: mapProjectRow(toPlainRow(createdProj)),
-      nodes: createdNodes.map((r) => {
-        const mapped = mapWorkflowNodeRow(toPlainRow(r));
-        const su = summaryMap.get(mapped.nodeKey);
-        return su
-          ? { ...mapped, status: su.status, progressDone: su.progressDone, progressTotal: su.progressTotal }
-          : mapped;
-      }),
-      activeNodeCount,
-      tailoredOutNodeCount,
-      checklistItemCount: checklistPayloads.length,
-      auditLog: mapAuditRow(toPlainRow(createdAudit)),
-    };
-  });
-}
 
 export interface UpdateIpdProjectResult {
   project: IpdProjectRecord;

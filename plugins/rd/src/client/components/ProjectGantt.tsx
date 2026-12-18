@@ -20,7 +20,14 @@ interface Props {
 export function ProjectGantt({ rows, today, level, quarter, expansion, setExpansion, locate, open }: Props) {
   const scroll = useRef<HTMLDivElement>(null);
   const anchor = useRef<{ origin: number; quarter: boolean }>();
-  const scheduled = rows.filter(row => validDate(row.end));
+  const scheduled = rows.filter(row => validDate(row.end)).map(row => ({
+    ...row,
+    nodes: row.nodes.filter(node => node.wbsLinked !== false),
+    groups: row.groups.map(group => {
+      const children = group.children.filter(node => node.wbsLinked !== false);
+      return { ...group, children, ...period(children) };
+    }),
+  }));
   const pending = rows.filter(row => !validDate(row.end));
   const now = new Date();
   const current = validDate(today) ? today : new Date(now.getTime() - now.getTimezoneOffset()*60000).toISOString().slice(0,10);
