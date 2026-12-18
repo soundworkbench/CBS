@@ -55,7 +55,7 @@ export function ProjectEditDrawer({
   const initialStatus: 'open' | 'done' | 'archived' =
     project.status ?? ipdDetail?.project.status ?? (project.fin ? 'done' : 'open');
 
-  const manualRelease = isNative || project.releaseSource === 'manual';
+  const manualRelease = project.releaseSource === 'manual' || (isNative && !project.releaseSource);
   const initialRel = manualRelease ? project.rel ?? '' : '';
   const initialPvt = project.pvt ?? roadmapItem?.pvt ?? ipdDetail?.project.pvtDate ?? '';
   const initialMembers = (project.projectMembers ?? ipdDetail?.project.projectMembers ?? []).join('、');
@@ -359,9 +359,7 @@ export function ProjectEditDrawer({
                   value={plannedReleaseDate}
                   onChange={(e) => setPlannedReleaseDate(e.target.value)}
                 />
-                {!isNative && (
-                  <small>{initialRel ? '清空后跟随发布评审排期' : `自动排期 · ${project.rel || '待排期'}，填写后优先使用手动日期`}</small>
-                )}
+                <small>{initialRel ? '清空后跟随发布评审排期' : `自动排期 · ${project.rel || '待排期'}，填写后优先使用手动日期`}</small>
               </label>
               <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
                 <span style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>PVT 试产日</span>

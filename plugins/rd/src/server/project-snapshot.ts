@@ -1,6 +1,6 @@
 import { weeklyFromRow } from './weekly';
 import type { Database } from '@nocobase/database';
-import { projectSchedules, type ReleaseSchedule } from './project-release';
+import { manualReleaseDay, projectSchedules, type ReleaseSchedule } from './project-release';
 import type { RdProject, RdSnapshotResponse, RoadmapItem, WorkflowData, WorkflowNode } from '../shared/types';
 import { parseLocalEditedFields } from '../shared/local-edit-fields';
 import { PROJECT_STAGES, reviewEvidence, summarizeStages, workflowStatus } from '../shared/projectStages';
@@ -226,9 +226,7 @@ function projectRowToRecord(
       hasWf: workflow ? 1 : (base?.hasWf ?? 0),
       ws,
       rel: release.rel,
-      releaseSource: !release.rel ? undefined
-        : projectSource === 'native' || (localEditedSet.has('planned_release_date') && rawRow.planned_release_date)
-          ? 'manual' : 'review',
+      releaseSource: !release.rel ? undefined : manualReleaseDay(rawRow) ? 'manual' : 'review',
       od: release.od,
       source: projectSource,
       ...(projectGrade ? { grade: projectGrade } : {}),
