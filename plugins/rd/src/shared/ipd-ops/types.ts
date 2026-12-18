@@ -39,6 +39,8 @@ export interface IpdTaskRecord {
   projectId: string;
   phase: string;
   title: string;
+  description?: string | null;
+  progress?: string | null;
   taskType: IpdTaskType;
   priority: IpdTaskPriority;
   status: IpdTaskStatus;
@@ -128,6 +130,11 @@ const PartialDateStringSchema = z
   .optional()
   .transform((val) => (val === undefined ? undefined : val === '' ? null : val));
 
+export const TASK_TEXT_MAX_LENGTH = 4000;
+const taskText = z.string().trim().max(TASK_TEXT_MAX_LENGTH).nullable().optional()
+  .transform(value => value === '' ? null : value);
+export const taskTextFields = { description: taskText, progress: taskText };
+
 export const IpdTaskCreateSchema = z
   .object({
     taskCode: z.string().trim().min(2).max(64).optional(),
@@ -135,6 +142,7 @@ export const IpdTaskCreateSchema = z
     projectId: z.string().trim().min(1).max(120),
     phase: z.string().trim().min(1).max(64).default('开发'),
     title: z.string().trim().min(1).max(240),
+    ...taskTextFields,
     taskType: z.enum(IPD_TASK_TYPES).default('dev'),
     priority: z.enum(IPD_TASK_PRIORITIES).default('P1'),
     status: z.enum(IPD_TASK_STATUSES).default('todo'),
@@ -154,6 +162,7 @@ export const IpdTaskUpdateSchema = z
     projectId: z.string().trim().min(1).max(120).optional(),
     phase: z.string().trim().min(1).max(64).optional(),
     title: z.string().trim().min(1).max(240).optional(),
+    ...taskTextFields,
     taskType: z.enum(IPD_TASK_TYPES).optional(),
     priority: z.enum(IPD_TASK_PRIORITIES).optional(),
     status: z.enum(IPD_TASK_STATUSES).optional(),
@@ -169,6 +178,7 @@ export const IpdTaskUpdateSchema = z
 export type IpdTaskUpdateInput = z.input<typeof IpdTaskUpdateSchema>;
 
 export interface IpdTaskListFilter {
+  productLines?: string[];
   projectId?: string;
   phase?: string;
   taskType?: IpdTaskType | 'ALL';
