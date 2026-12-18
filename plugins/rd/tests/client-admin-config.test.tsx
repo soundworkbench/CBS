@@ -14,6 +14,36 @@ afterEach(() => {
   setAccessControlApiClient(null);
 });
 
+it('mounts responsive layouts and non-shrinking controls only inside the config center', async () => {
+  const request = vi.fn(async () => ({ data: {
+    settings: defaults(), versions: {}, counts: { project_category: { 进行中: 7 } }, history: [],
+  } }));
+  setAccessControlApiClient({ request } as any);
+  const { container, unmount } = render(<ConfigCenter />);
+  const preview = await screen.findByLabelText('台账预览');
+  const style = container.querySelector('style[data-rd-config-center-styles]')!;
+  expect(style.textContent).toContain('@media (min-width: 1024px)');
+  expect(style.textContent).toContain('.rd-config-columns { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);');
+  expect(style.textContent).toContain('.rd-config-dictionary { grid-template-columns: 240px minmax(0, 1fr);');
+  const columns = preview.closest('.rd-config-columns')!;
+  expect(getComputedStyle(columns).gap).toBe('16px');
+  const item = screen.getByLabelText('显示项目').closest('[draggable="true"]')!;
+  expect(item.querySelectorAll('svg.rd-config-grip circle')).toHaveLength(6);
+  const name = item.querySelector('.rd-config-column-name')!;
+  expect(getComputedStyle(name).minWidth).toBe('88px');
+  fireEvent.click(screen.getByRole('tab', { name: '下拉字典' }));
+  const count = screen.getByText('关联 7 条');
+  const dictionary = count.closest('.rd-config-dictionary')!;
+  expect(dictionary.firstElementChild?.tagName).toBe('ASIDE');
+  expect(getComputedStyle(dictionary).gap).toBe('16px');
+  for (const el of [count, dictionary.querySelector('.rd-config-code')!, screen.getByText('添加到列表')]) {
+    expect(getComputedStyle(el).whiteSpace).toBe('nowrap');
+    expect(getComputedStyle(el).flexShrink).toBe('0');
+  }
+  unmount();
+  expect(document.querySelector('style[data-rd-config-center-styles]')).toBeNull();
+});
+
 it('previews visibility and order and sends the current version with a save', async () => {
   const settings = defaults();
   const request = vi.fn(async () => ({ data: { settings, versions: { projects: 5 }, counts: {}, history: [] } }));
@@ -70,6 +100,7 @@ it('keeps system dictionary options read-only and rolls back by module and versi
   expect(screen.getByText('整机成品')).toBeTruthy();
   expect(screen.queryByText('保存字典')).toBeNull();
   fireEvent.click(screen.getByRole('tab', { name: '变更回退' }));
+  expect(getComputedStyle(screen.getByLabelText('按模块筛选')).width).toBe('176px');
   fireEvent.click(screen.getByText('回退至 v1'));
   await waitFor(() => expect(request).toHaveBeenCalledWith(expect.objectContaining({
     url: 'rdWorkbench:adminConfigChange', data: { action: 'rollback', module: 'tasks', version: 3, target: 2 },

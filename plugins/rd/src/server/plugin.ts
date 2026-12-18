@@ -76,7 +76,10 @@ import {
 import { createPlmVaultAndP3Actions } from './plugin-vault-p3-actions';
 import { createWave2Actions } from './plugin-wave2-actions';
 import { createWave3Actions } from './plugin-wave3-actions';
-import { createV2272Actions, createWave4Actions } from './plugin-wave4-actions';
+import {
+  createV2272Actions,
+  createWave4Actions,
+} from './plugin-wave4-actions';
 import { createProductWorkbenchActions } from './product-workbench/actions';
 import { ensureProductWorkbenchTables } from './product-workbench/ddl';
 import { createTechTreeActions } from './tech-tree/actions';

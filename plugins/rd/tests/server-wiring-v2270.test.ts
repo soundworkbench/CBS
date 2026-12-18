@@ -316,6 +316,11 @@ describe('v2.2.70 Wave 4 Unified Wiring & Cross-Module Security Guardrails', () 
     }
   });
 
+  it('keeps the standalone Wave 4 import line for the assembler', () => {
+    const source = readFileSync(path.resolve('src/server/plugin.ts'), 'utf8');
+    expect(source).toMatch(/^  createWave4Actions,$/m);
+  });
+
   it('registers all 104 Wave 4 actions with zero collisions, 100% loggedIn ACL, zero new public actions, and anonymous 401', async () => {
     expect(WAVE4_LOGGED_IN_ACTION_NAMES).toHaveLength(104);
     expect(WAVE4_ALL_ACTION_NAMES).toEqual(WAVE4_LOGGED_IN_ACTION_NAMES);

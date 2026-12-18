@@ -9,8 +9,55 @@ import { requestAccessControlAction } from '../access-control/accessControlApi';
 import { RdSelect } from '../ui/RdSelect';
 import { columnWidth, invalidateConfig } from './runtime';
 
-const panel = 'min-w-0 rounded-lg border border-border bg-card p-4';
-const row = 'flex flex-wrap items-center gap-2';
+const styles = `
+.rd-config-center, .rd-config-center fieldset, .rd-config-columns, .rd-config-dictionary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  gap: 16px;
+}
+.rd-config-center fieldset { padding: 0; border: 0; margin: 0; }
+.rd-config-panel {
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--card);
+}
+.rd-config-scroll { overflow: auto; border: 1px solid var(--border); border-radius: 6px; }
+.rd-config-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.rd-config-item { border-top: 1px solid var(--border); padding-block: 8px; }
+.rd-config-grip { flex-shrink: 0; cursor: grab; color: var(--muted-foreground); }
+.rd-config-column-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-grow: 1;
+  min-width: 88px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.rd-config-code, .rd-config-count, .rd-config-center button {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.rd-config-code { min-width: 112px; max-width: 100%; overflow-x: auto; }
+.rd-config-count { flex-grow: 1; color: var(--muted-foreground); }
+.rd-config-row input { width: 160px; min-width: 0; max-width: 100%; }
+.rd-config-row [data-rd-select-trigger] { width: 176px; }
+.rd-config-columns .rd-config-row [data-rd-select-trigger],
+.rd-config-dictionary .rd-config-row [data-rd-select-trigger] { width: 96px; }
+.rd-config-arrows { display: inline-flex; gap: 4px; flex-shrink: 0; }
+.rd-config-arrows button { width: 32px; padding-inline: 0; }
+.rd-config-dictionary aside button { width: 100%; justify-content: flex-start; }
+@media (min-width: 1024px) {
+  .rd-config-columns { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); }
+  .rd-config-preview { position: sticky; top: 16px; align-self: start; }
+  .rd-config-dictionary { grid-template-columns: 240px minmax(0, 1fr); }
+}
+`;
+const panel = 'rd-config-panel';
+const row = 'rd-config-row';
 const tabs = { columns: '台账列配置', dictionary: '下拉字典', history: '变更回退' };
 const keys = <T extends object>(obj: T) => Object.keys(obj) as (keyof T & string)[];
 const choices = (obj: Record<string, string>) => Object.entries(obj).map(([value, label]) => ({ value, label }));
@@ -23,14 +70,14 @@ function move<T>(list: T[], from: number, to: number) {
 function Arrows({ index, length, reorder, title }: {
   index: number; length: number; reorder: (position: number) => void; title: string;
 }) {
-  return <>
+  return <span className="rd-config-arrows">
     <Button size="sm" variant="ghost" aria-label={'上移' + title} disabled={!index} onClick={() => reorder(index - 1)}>
       <ArrowUp size={15} />
     </Button>
     <Button size="sm" variant="ghost" aria-label={'下移' + title} disabled={index === length - 1} onClick={() => reorder(index + 1)}>
       <ArrowDown size={15} />
     </Button>
-  </>;
+  </span>;
 }
 
 function Columns({ name, draft, set }: { name: Ledger; draft: Layout; set: (next: Layout) => void }) {
@@ -40,7 +87,7 @@ function Columns({ name, draft, set }: { name: Ledger; draft: Layout; set: (next
   function update(index: number, patch: Partial<Column>) {
     set({ filters, columns: columns.map((c, i) => i === index ? { ...c, ...patch } : c) });
   }
-  return <div className="grid min-w-0 gap-4 lg:grid-cols-2">
+  return <div className="rd-config-columns">
     <div className={panel}>
       <label className={row}>
         <Switch checked={filters} onCheckedChange={filters => set({ columns, filters })} />
@@ -50,28 +97,32 @@ function Columns({ name, draft, set }: { name: Ledger; draft: Layout; set: (next
       {columns.map(({ key, visible, width }, i) => {
         const core = locked[name].includes(key);
         const reorder = (from: number, to: number) => set({ filters, columns: move(columns, from, to) });
-        return <div key={key} className={row + ' border-t border-border py-2'} draggable
+        return <div key={key} className={row + ' rd-config-item'} draggable
           onDragStart={e => e.dataTransfer.setData('application/rd-column', key)}
           onDragOver={e => e.preventDefault()} onDrop={e => {
             e.preventDefault();
             const source = e.dataTransfer.getData('application/rd-column');
             reorder(columns.findIndex(c => c.key === source), i);
           }}>
-          <span aria-hidden className="cursor-grab text-muted-foreground">⠿</span>
+          <svg className="rd-config-grip" aria-hidden="true" width="12" height="18" viewBox="0 0 12 18" fill="currentColor">
+            <circle cx="3" cy="3" r="1.5" /><circle cx="9" cy="3" r="1.5" />
+            <circle cx="3" cy="9" r="1.5" /><circle cx="9" cy="9" r="1.5" />
+            <circle cx="3" cy="15" r="1.5" /><circle cx="9" cy="15" r="1.5" />
+          </svg>
           <Switch aria-label={'显示' + labels[key]} checked={core || visible} disabled={core}
             onCheckedChange={visible => update(i, { visible })} />
-          <span className="flex flex-1 items-center gap-1 text-sm">{labels[key]}{core && <Lock size={13} />}</span>
-          <RdSelect aria-label={labels[key] + '列宽'} value={width} className="w-24" options={choices(widths)}
+          <span className="rd-config-column-name">{labels[key]}{core && <Lock size={13} />}</span>
+          <RdSelect aria-label={labels[key] + '列宽'} value={width} options={choices(widths)}
             onValueChange={value => update(i, { width: value as Column['width'] })} />
           <Arrows title={labels[key]} index={i} length={columns.length} reorder={to => reorder(i, to)} />
         </div>;
       })}
     </div>
-    <section className={panel + ' sticky top-4 self-start'} aria-label="台账预览">
+    <section className={panel + ' rd-config-preview'} aria-label="台账预览">
       <h3 className="font-medium">{ledgers[name]} · 实时预览</h3>
       <p className="my-3 text-sm text-muted-foreground">显示 {shown.length} / {columns.length} 列，个人视图优先。</p>
       {filters && <div className="mb-3 rounded-md border border-border px-3 py-2 text-sm text-muted-foreground">搜索与筛选</div>}
-      <div className="overflow-auto rounded-md border border-border">
+      <div className="rd-config-scroll">
         <Table className="w-full text-left text-sm">
           <TableHeader className="bg-muted"><TableRow>{shown.map(c => <TableHead key={c.key} className="p-2 font-medium"
             style={{ minWidth: columnWidth(c.width) }}>{labels[c.key]}</TableHead>)}</TableRow></TableHeader>
@@ -100,9 +151,9 @@ function DictionaryEditor({ items, counts, change }: {
     <h3 className="font-medium">新增选项</h3>
     <p className="my-2 text-sm text-muted-foreground">编码以小写字母开头，可含数字和下划线。保存后只能停用，历史数据保留。</p>
     <div className={row + ' mb-4'}>
-      <Input aria-label="选项编码" className="w-40" value={code} maxLength={32} placeholder="选项编码" onChange={e => setCode(e.target.value)} />
-      <Input aria-label="中文显示名" className="w-40" value={label} maxLength={32} placeholder="中文显示名" onChange={e => setLabel(e.target.value)} />
-      <RdSelect aria-label="新增色标" className="w-24" value={tone} options={choices(tones)}
+      <Input aria-label="选项编码" value={code} maxLength={32} placeholder="选项编码" onChange={e => setCode(e.target.value)} />
+      <Input aria-label="中文显示名" value={label} maxLength={32} placeholder="中文显示名" onChange={e => setLabel(e.target.value)} />
+      <RdSelect aria-label="新增色标" value={tone} options={choices(tones)}
         onValueChange={v => setTone(v as Option['tone'])} />
       <Button variant="outline" disabled={!valid} onClick={() => {
         change([...items, { option_code: code, label, tone, enabled: true }]);
@@ -111,14 +162,14 @@ function DictionaryEditor({ items, counts, change }: {
     </div>
     {items.map((item, index) => {
       const code = item.option_code;
-      return <div key={code} className={row + ' border-t border-border py-3'}>
-        <span className="w-36 break-all text-sm">{code}</span>
-        <Input aria-label={code + '显示名'} className="w-40" value={item.label} maxLength={32}
+      return <div key={code} className={row + ' rd-config-item'}>
+        <span className="rd-config-code">{code}</span>
+        <Input aria-label={code + '显示名'} value={item.label} maxLength={32}
           onChange={e => patch(index, { label: e.target.value })} />
-        <RdSelect aria-label={code + '色标'} className="w-20" value={item.tone} options={choices(tones)}
+        <RdSelect aria-label={code + '色标'} value={item.tone} options={choices(tones)}
           onValueChange={tone => patch(index, { tone: tone as Option['tone'] })} />
         <StatusPill tone={item.tone}>{item.label}</StatusPill>
-        <span className="flex-1 text-sm text-muted-foreground">关联 {counts[code] ?? 0} 条</span>
+        <span className="rd-config-count">关联 {counts[code] ?? 0} 条</span>
         <Button variant="outline" size="sm" onClick={() => patch(index, { enabled: !item.enabled })}>
           {item.enabled ? '停用' : '启用'}
         </Button>
@@ -163,12 +214,13 @@ export function ConfigCenter() {
   }
   const key = tab === 'columns' ? ledger : dict as Dictionary;
   const editable = Object.hasOwn(modules, key);
-  return <div className="grid min-w-0 gap-4 text-foreground" aria-busy={busy}>
+  return <div className="rd-config-center text-foreground" aria-busy={busy}>
+    <style data-rd-config-center-styles="">{styles}</style>
     <WorkbenchTabs label="配置中心" items={keys(tabs).map(key => ({ key, label: tabs[key] }))} value={tab}
       onChange={next => { if (!busy) { clear(); setTab(next); } }} />
     {error && <p role="alert" className="text-destructive">{error}</p>}
     {message && <p role="status">{message}</p>}
-    {data && <fieldset disabled={busy} className="grid min-w-0 gap-4">
+    {data && <fieldset disabled={busy}>
       {tab === 'history' ? <section className={panel}>
         <div className={row}>
           <RdSelect aria-label="按模块筛选" className="w-44" value={filter} onValueChange={setFilter}
@@ -194,11 +246,11 @@ export function ConfigCenter() {
           </>}
         </div>
         {tab === 'columns' ? <Columns name={ledger} draft={draft as Layout ?? data.settings[ledger]} set={setDraft} />
-          : <div className="grid min-w-0 gap-4 md:grid-cols-[12rem_minmax(0,1fr)]">
+          : <div className="rd-config-dictionary">
             <aside className={panel}>
               {([dictionaries, systemDictionaries] as const).map((group, index) => <div key={index}>
                 <h4 className="my-2 text-sm text-muted-foreground">{index ? '系统字典 · 只读' : '业务字典'}</h4>
-                {Object.entries(group).map(([code, label]) => <Button key={code} className="w-full justify-start"
+                {Object.entries(group).map(([code, label]) => <Button key={code}
                   aria-pressed={code === dict} variant={code === dict ? 'outline' : 'ghost'}
                   onClick={() => { clear(); setDict(code as typeof dict); }}>
                   {index === 1 && <Lock size={14} />}{label}</Button>)}
@@ -209,8 +261,8 @@ export function ConfigCenter() {
               : <section className={panel}>
                 <p className="mb-3 text-sm text-muted-foreground">系统字典由上游维护，仅供查看。</p>
                 {Object.entries(data.protectedOptions[dict as keyof typeof systemDictionaries]).map(([code, text]) =>
-                  <div key={code} className={row + ' border-t border-border py-3'}>
-                    <span className="w-40 text-muted-foreground">{code}</span><span>{text}</span>
+                  <div key={code} className={row + ' rd-config-item'}>
+                    <span className="rd-config-code text-muted-foreground">{code}</span><span>{text}</span>
                   </div>)}
               </section>}
           </div>}

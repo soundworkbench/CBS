@@ -142,6 +142,45 @@ it('migrates populated tables twice and enforces snapshot immutability in Postgr
   }
 });
 
+it('does not grant config REST access when middleware is unavailable', async () => {
+  const { registerReadAccess } = await import('../src/server/plugin-access');
+  const grantAction = vi.fn();
+  const acl = { allow: vi.fn(), getRole: () => ({ grantAction }) };
+  registerReadAccess({ app: { acl, resourcer: {} } } as any);
+  expect(acl.allow.mock.calls.filter(([table]) => MCP_READONLY_CONFIG_TABLES.includes(table))).toEqual([]);
+  expect(grantAction).not.toHaveBeenCalled();
+});
+
+it('checks DB membership even when the host has no mcp_readonly role object', async () => {
+  const { registerReadAccess } = await import('../src/server/plugin-access');
+  const { db } = createMockAccessDb({ rolesUsers: [
+    { userId: 7, roleName: 'admin' }, { userId: 8, roleName: 'mcp_readonly' }, { userId: 9, roleName: 'guest' },
+  ] });
+  const use = vi.fn();
+  const acl = { allow: vi.fn(), getRole: vi.fn(() => undefined) };
+  registerReadAccess({ db, app: { acl, resourcer: { use } } } as any);
+  expect(acl.getRole).toHaveBeenCalledWith('mcp_readonly');
+  for (const resourceName of [CONFIG, HISTORY]) {
+    expect(acl.allow.mock.calls.filter(([name]) => name === resourceName))
+      .toEqual([[resourceName, ['list', 'get'], 'loggedIn']]);
+    for (const actionName of ['list', 'get', 'create', 'update', 'destroy', 'upsert']) {
+      const read = ['list', 'get'].includes(actionName);
+      for (const [user, status] of [
+        [null, 401], [{ id: 8, isGuest: true }, 401], [{ id: 'anonymous' }, 401], [{ id: 9 }, 401],
+        [{ id: 7, roles: ['mcp_readonly'] }, 403], [{ id: 8 }, read ? 200 : 403],
+      ] as const) {
+        const ctx = makeAccessCtx(db, { user });
+        Object.assign(ctx.action, { resourceName, actionName });
+        const next = vi.fn();
+        await use.mock.calls[0][0](ctx, next);
+        expect(ctx.status).toBe(status);
+        expect(next).toHaveBeenCalledTimes(status === 200 ? 1 : 0);
+        if (status !== 200) expect(ctx.body).toMatchObject({ code: status === 401 ? 'UNAUTHENTICATED' : 'FORBIDDEN' });
+      }
+    }
+  }
+});
+
 it('restricts native REST to list/get with verified mcp_readonly membership', async () => {
   const { registerReadAccess } = await import('../src/server/plugin-access');
   const { db } = createMockAccessDb({ rolesUsers: [

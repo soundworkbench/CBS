@@ -77,9 +77,10 @@ function createHost(mode: 'admin' | 'default' | 'reads' | 'both' = 'admin') {
     sync,
   };
   const resourceManager = {};
+  const use = vi.fn();
   const app = {
     db, resourceManager, acl: { allow: acl },
-    resourcer: { use: vi.fn(), define: (definition: { actions: Record<string, ActionHandler> }) => Object.assign(actions, definition.actions) },
+    resourcer: { use, define: (definition: { actions: Record<string, ActionHandler> }) => Object.assign(actions, definition.actions) },
   } as unknown as Application;
 
   async function invoke(name: string, user?: ActionContext['state']['currentUser'], body = {}, currentRole = 'rd_builder') {
@@ -94,7 +95,7 @@ function createHost(mode: 'admin' | 'default' | 'reads' | 'both' = 'admin') {
 
   return {
     plugin: new PluginRdWorkbenchServer(app), collections, resourceManager,
-    invoke, acl, actions, roleLookup, countPending, query, sync,
+    invoke, acl, use, db, actions, roleLookup, countPending, query, sync,
   };
 }
 
@@ -116,9 +117,20 @@ describe('2.2.72 production wiring', () => {
       if (mounted) expect((await host.invoke(action)).status).toBe(401);
     }
     const readNames = mode === 'reads' || mode === 'both' ? READONLY_REST_COLLECTION_NAMES : ['rd_insights_issues'];
+    const guarded = ['rd_admin_configs', 'rd_admin_config_snapshots'];
     expect(host.acl.mock.calls.filter(([name]) => name.startsWith('rd_')))
-      .toEqual(readNames.map(name => [name, ['list', 'get'], 'loggedIn']));
-    expect(host.acl.mock.calls.some(([name]) => RESTRICTED_REST_COLLECTION_NAMES.includes(name))).toBe(false);
+      .toEqual([...guarded, ...readNames].map(name => [name, ['list', 'get'], 'loggedIn']));
+    expect(host.acl.mock.calls.map(([name]) => name).filter(name => RESTRICTED_REST_COLLECTION_NAMES.includes(name)))
+      .toEqual(guarded);
+    for (const resourceName of guarded) {
+      for (const actionName of ['list', 'get']) {
+        const ctx = { db: host.db, state: { currentUser: { id: 7 } }, action: { resourceName, actionName }, status: 200 };
+        const next = vi.fn();
+        await host.use.mock.calls[0][0](ctx, next);
+        expect(ctx.status).toBe(403);
+        expect(next).not.toHaveBeenCalled();
+      }
+    }
   });
 
   it('registers each native collection once and uses scoped DDL on install and upgrade', async () => {

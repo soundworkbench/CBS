@@ -6,6 +6,7 @@ import { forProjectViewer, projectScope, projectCollection } from './project-sco
 import { resolveSafeUserDisplayName } from './mcp/key-service';
 import type { Plugin } from '@nocobase/server';
 import { resolveTrustedAccessActor } from './access-control/auth-resolver';
+import { AccessControlError } from './access-control/errors';
 import { sendError } from './auth-helpers';
 import { READONLY_REST_COLLECTION_NAMES } from './collections';
 import { complaintActions } from './ipd-ops/complaint-actions';
@@ -117,21 +118,22 @@ export function registerReadAccess(plugin: Plugin) {
   // All writes MUST go through Zod-validated, role/SoD/lock-guarded `rdWorkbench:*` actions.
   // Native list/get bypass the custom action handlers. Scope the host query before
   // counting or paging, and never grant this optional route without middleware.
-  const reader = plugin.app.acl.getRole?.('mcp_readonly');
-  for (const table of MCP_READONLY_CONFIG_TABLES) {
-    for (const action of ['list', 'get']) reader?.grantAction?.(table + ':' + action, {});
-  }
   const resourcer = plugin.app.resourcer;
   if (typeof resourcer.use === 'function') {
     resourcer.use(async (ctx: ActionContext, next: () => Promise<void>) => {
       const table = ctx.action?.resourceName;
       if (MCP_READONLY_CONFIG_TABLES.includes(table)) {
-        const actor = await resolveTrustedAccessActor(ctx, plugin.db).catch(() => null);
-        if (!actor?.rolesVerifiedFromDb || !actor.effectiveRoles.includes('mcp_readonly') ||
-            !['list', 'get'].includes(ctx.action.actionName)) {
-          return sendError(ctx, 403, 'FORBIDDEN', '请通过配置中心访问');
+        let actor;
+        try {
+          actor = await resolveTrustedAccessActor(ctx, plugin.db);
+        } catch (error) {
+          if (error instanceof AccessControlError && error.status === 401) {
+            return sendError(ctx, 401, 'UNAUTHENTICATED', '请先登录');
+          }
         }
-        return next();
+        if (actor?.rolesVerifiedFromDb && actor.effectiveRoles.includes('mcp_readonly') &&
+            ['list', 'get'].includes(ctx.action.actionName)) return next();
+        return sendError(ctx, 403, 'FORBIDDEN', '请通过配置中心访问');
       }
       if (!projectCollection(table) || !['list', 'get'].includes(ctx.action.actionName)) return next();
       if (!ctx.state.currentUser?.id || ctx.state.currentUser.isGuest) {
@@ -149,6 +151,12 @@ export function registerReadAccess(plugin: Plugin) {
       }
       await next();
     });
+    // The host may not have loaded the role yet. Only expose reads behind the DB check above.
+    const reader = plugin.app.acl.getRole?.('mcp_readonly');
+    for (const table of MCP_READONLY_CONFIG_TABLES) {
+      plugin.app.acl.allow(table, ['list', 'get'], 'loggedIn');
+      for (const action of ['list', 'get']) reader?.grantAction?.(table + ':' + action, {});
+    }
   }
   for (const readonlyCol of READONLY_REST_COLLECTION_NAMES) {
     if (projectCollection(readonlyCol) && typeof resourcer.use !== 'function') continue;
