@@ -81,7 +81,8 @@ export function incomingAssignments(db: Database, transaction?: unknown) {
     const { byId, byName } = await (directory ??= directoryIndex(db, transaction));
     const match = id ? byId.get(id) : byName.get(name.toLowerCase());
     if (match === null || (id && (!match || (name && name !== match.name)))) return {};
-    if (!match && previous?.[idKey]) return {};
+    // The department prevents name-only ACL matching for an unlinked directory member.
+    if (!match && (previous?.[idKey] || previous?.[departmentKey])) return {};
     return { [nameKey]: match?.name ?? name, [idKey]: match?.userId ?? null, [departmentKey]: match?.departmentName ?? null };
   };
 }

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { PGlite } from '@electric-sql/pglite';
 import { ensureOrgDirectory } from '../src/server/plm/org-directory';
+import { ProjectScope } from '../src/server/project-scope';
 import { listIpdEmployeeDirectory } from '../src/server/ipd/employee-directory-service';
 import { createIpdTask, updateIpdTask, listIpdTasks } from '../src/server/ipd-ops/tasks-service';
 import { createIpdRisk, updateIpdRisk } from '../src/server/ipd-ops/risks-service';
@@ -14,13 +15,13 @@ const base = { projectId: 'P-219', title: '验证样机' };
 const selected = { ownerName: '示例乙', ownerUserId: '2' };
 type Row = Record<string, any>;
 
-function fixture() {
+function fixture(projects: Row[] = []) {
   const users = vi.fn(async () => [
     { id: 1, nickname: actor.name }, { id: 2, nickname: ' 示例乙 ' },
     { id: 3, nickname: '同名' }, { id: 4, nickname: '同名' },
     { id: 5, nickname: ['hidden', 'example.invalid'].join('@') },
   ]);
-  const rows: Record<string, Row[]> = { rd_ipd_tasks: [], rd_ipd_issues: [], rd_ipd_risks: [] };
+  const rows: Record<string, Row[]> = { rd_projects: projects, rd_ipd_tasks: [], rd_ipd_issues: [], rd_ipd_risks: [] };
   const db: any = { getCollection(name: string) {
     if (name === 'users') return { model: { findAll: users } };
     const list = rows[name];
@@ -85,6 +86,45 @@ describe('责任人目录与飞书同步', () => {
     } finally {
       await pg.close();
     }
+  });
+
+  it('keeps namesakes out of task, risk and issue projects after an unlinked employee is deactivated and synced again', async () => {
+    const projects = ['P-T', 'P-R', 'P-I'].map(work_item_id => ({ work_item_id }));
+    const { db, tasks, risks, issues } = fixture(projects);
+    const employee = { displayName: '同名', departmentName: '测试组', active: true, linkedUserId: null as string | null };
+    db.sequelize = {
+      getDialect: () => 'postgres',
+      query: async (sql: string) => {
+        if (sql.includes('to_regclass')) return [[{ directory: 'rd_org_directory_members' }]];
+        if (sql.includes('FROM rd_org_directory_members')) return [[employee]];
+        return [[]];
+      },
+    };
+    const sync = () => syncMeegleWorkItemsToDb(db, {
+      tasks: [{ ...base, projectId: 'P-T', externalWorkItemId: 'T', assigneeName: '同名' }],
+      risks: [{ ...base, projectId: 'P-R', externalWorkItemId: 'R', ownerName: '同名' }],
+      issues: [{ ...base, projectId: 'P-I', externalWorkItemId: 'I', externalItemType: '06', ownerName: '同名' }],
+    });
+    const visible = async () => (await new ProjectScope(db, {
+      userId: '3', displayName: '同名', roles: ['rd_member'],
+    }).visible()).codes;
+    const checkIsolation = async (version: number) => {
+      expect(await visible()).toEqual(new Set());
+      expect(tasks[0]).toMatchObject({ project_id: 'P-T', lock_version: version,
+        assignee_name: '同名', assignee_user_id: null, assignee_department_name: '测试组' });
+      for (const row of [risks[0], issues[0]]) {
+        expect(row).toMatchObject({ lock_version: version, owner_name: '同名', owner_user_id: null, owner_department_name: '测试组' });
+      }
+    };
+    await sync();
+    await checkIsolation(1);
+    employee.active = false;
+    await sync();
+    await checkIsolation(2);
+    employee.active = true;
+    employee.linkedUserId = '3';
+    await sync();
+    expect(await visible()).toEqual(new Set(['P-T', 'P-R', 'P-I']));
   });
 
   it('keeps local risk and issue reassignments across sync without enabling any other writes', async () => {
