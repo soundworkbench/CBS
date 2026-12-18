@@ -2,6 +2,9 @@ import { SingleFacet, useVisibleColumns } from '../../ui/tableFilters';
 import { PlmServerTable } from '../PlmServerTable';
 import { WorkbenchDataTableToolbar, type WorkbenchColumn } from '@soundworkbench/workbench-kit/patterns';
 import React from 'react';
+import { deferPanel } from '../../deferPanel';
+import { getAuthHeaders } from '../../api/workbenchApi';
+import { getPlmVaultDownloadUrl } from '../plmApi';
 import { is3dViewableFileName } from '../viewer3d/fileTypes';
 import type {
   PlmVaultFile,
@@ -13,10 +16,17 @@ import {
   formatBytes,
   isPreviewableFile,
   renderVaultLifecycleBadge,
-  vaultCategoryLabel, vaultToolLabel,
+  vaultCategoryLabel,
   VAULT_CATEGORIES,
   VAULT_CATEGORY_LABELS,
 } from './vaultShared.js';
+
+const Preview = deferPanel(() => import('../../preview/Preview').then(m => m.Preview));
+function requestPreview(id: string, query: URLSearchParams, signal: AbortSignal) {
+  return fetch(getPlmVaultDownloadUrl(id) + '&' + query, {
+    signal, credentials: 'include', headers: getAuthHeaders(),
+  });
+}
 
 export interface VaultFilesTableProps {
   searchQuery?: string;
@@ -93,7 +103,12 @@ export function VaultFilesTable({
   onDownloadFile,
   onReleaseAction,
 }: VaultFilesTableProps) {
-  const display = useVisibleColumns({ sapCode: '归属 SAP 料号', version: '版本 / 大小', sha256: 'SHA-256 摘要', lifecycle: '受控状态' });
+  const [preview, select] = React.useState<PlmVaultFile>();
+  const activePreview = preview && filteredFiles.find(file => file.fileId === preview.fileId);
+  const display = useVisibleColumns({
+    fileCategory: '文件类别', sapCode: '归属 SAP 料号', version: '版本',
+    sizeBytes: '文件大小', sha256: 'SHA-256 摘要', lifecycle: '受控状态',
+  });
   const resolvedTotal = typeof totalCount === 'number' ? totalCount : filteredFiles.length;
   const resolvedTotalPages = Math.max(
     1,
@@ -107,6 +122,9 @@ export function VaultFilesTable({
 
   return (
     <div data-plm-vault-files="true">
+      {activePreview && <Preview key={activePreview.fileId}
+        file={{ id: activePreview.fileId, name: activePreview.fileName, size: activePreview.sizeBytes }}
+        request={requestPreview} onClose={() => select(undefined)} />}
       <WorkbenchDataTableToolbar
         search={onSearchChange && {
           id: 'plmVaultSearch', 'aria-label': '搜索图档与外发仓', placeholder: '搜索受控文件或料号…',
@@ -257,7 +275,10 @@ export function VaultFilesTable({
                   3D 看图
                 </button>
               )}
-              {isPreviewableFile(f) && (
+              {/\.(dxf|zip|rar|dsn)$/i.test(f.fileName) ? (
+                <button type="button" className="cs-btn cs-btn--secondary plm-btn-xs"
+                  onClick={() => select(f)}>预览</button>
+              ) : isPreviewableFile(f) && (
                 <button
                   type="button"
                   className="cs-btn cs-btn--secondary plm-btn-xs"
@@ -315,7 +336,7 @@ export function VaultFilesTable({
           const loadingHist = historyLoadingMaster === f.docMasterId;
           return (
             <tr data-plm-vault-history-row={f.docMasterId}>
-              <td colSpan={6 - display.hiddenCount} style={{ background: 'var(--muted)' }}>
+              <td colSpan={8 - display.hiddenCount} style={{ background: 'var(--muted)' }}>
                 <div style={{ padding: '6px 8px' }}>
                   <div
                     style={{

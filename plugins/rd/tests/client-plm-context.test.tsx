@@ -128,6 +128,7 @@ describe('EBOM request ownership', () => {
       ...response, bom: { ...response.bom, dataSource: 'seed', bomKey: undefined }, rows, diffSummary: { ...response.diffSummary, rows, counts: { total: 4, same: 3, modified: 1, added: 0, removed: 0 } },
     });
     const { container } = render(<RoutedPlm />);
+    await act(async () => { await vi.dynamicImportSettled(); });
     await screen.findByRole('button', { name: part.name });
     for (const fetcher of [api.fetchPlmParts, api.fetchPlmEcns, api.fetchPlmEcrs, api.fetchPlmSapSyncQueue]) {
       expect(fetcher).not.toHaveBeenCalled();

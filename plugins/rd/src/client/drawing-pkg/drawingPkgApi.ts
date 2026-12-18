@@ -363,4 +363,12 @@ export async function downloadDrawingFileBlob(
   return { blob, contentType };
 }
 
+export function requestDrawingPreview(packageCode: string, fileId: string, query: URLSearchParams,
+  signal: AbortSignal, config?: DrawingPkgApiClientConfig) {
+  const url = buildStampedPdfDownloadUrl(packageCode, fileId, resolveEffectiveBaseUrl(config));
+  return (config?.fetcher ?? fetch)(url + '&' + query, {
+    method: 'GET', headers: buildAuthHeaders(config), credentials: 'same-origin', signal,
+  });
+}
+
 registerTransport(setDrawingPkgApiClient);
