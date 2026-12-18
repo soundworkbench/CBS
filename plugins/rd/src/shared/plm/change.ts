@@ -147,12 +147,20 @@ export type PlmEcrReviewRole =
 
 export type PlmEcrReviewNodeStatus = 'pending' | 'approved' | 'rejected';
 
+export interface PlmDirectoryMember {
+  memberKey: string | null;
+  userId: string | null;
+  name: string;
+  departmentName: string;
+}
+
 export interface PlmEcrReviewNode {
   nodeId: string;
   role: PlmEcrReviewRole;
   roleLabel: string;
   assigneeName: string;
   assigneeUserId?: string | null;
+  assigneeMemberKey?: string | null;
   required: boolean;
   lockedReason?: string | null;
   status: PlmEcrReviewNodeStatus;
@@ -234,6 +242,7 @@ export interface PlmEcrReviewNodeInput {
   roleLabel?: string;
   assigneeName: string;
   assigneeUserId?: string | null;
+  assigneeMemberKey?: string | null;
   required?: boolean;
 }
 

@@ -5,6 +5,7 @@ vi.mock('@nocobase/database', () => ({
   defineCollection: (c: any) => c,
 }));
 
+import { ensureOrgDirectory, searchOrgDirectory, syncOrgDirectory } from '../src/server/plm/org-directory';
 import rdPlmEcrsCollection from '../src/server/collections/rd_plm_ecrs';
 import {
   createEcr,
@@ -59,8 +60,12 @@ function createEcrMockDb() {
     };
   }
 
+  tables.set('users', [ACTOR_INIT, ACTOR_DQE, ACTOR_PM, ACTOR_PJM, ACTOR_OTHER]
+    .map(actor => ({ id: actor.userId, nickname: actor.name })));
   const collections = new Map<string, any>();
   for (const name of [
+    'users',
+    'rd_workbox_audit_logs',
     'rd_plm_ecrs',
     'rd_plm_ecns',
     'rd_plm_parts',
@@ -775,5 +780,102 @@ describe('JL-QA-005 V1.5 Design Change Review (ECR) Backend', () => {
         ACTOR_INIT,
       ),
     ).rejects.toMatchObject({ status: 403, code: 'SOD_VIOLATION' });
+  });
+});
+
+describe('company directory and ECR identities', () => {
+  const quality = { memberKey: 'a'.repeat(64), displayName: '周检验', departmentName: '品控部', active: true };
+  const product = { memberKey: 'b'.repeat(64), displayName: ACTOR_PM.name, departmentName: '产品部', active: true };
+  const reviewer = { role: 'dqe', assigneeName: quality.displayName, assigneeMemberKey: quality.memberKey };
+  const input = { title: '目录会签', targetMaterials: ['5016000010'], reviewNodes: [reviewer] };
+
+  it('rejects extra fields, raw identifiers, contact details and duplicate keys before storage', async () => {
+    const db = createEcrMockDb();
+    const tx = vi.spyOn(db.sequelize, 'transaction');
+    for (const invalid of [
+      { phone: 'hidden' }, { open_id: 'hidden' }, { email: 'hidden' }, { idCard: 'hidden' },
+      { displayName: '周A' }, { memberKey: 'ou_' + 'x'.repeat(32) },
+      { departmentName: 'test@example.org' }, { departmentName: '测试' + '1'.repeat(18) },
+      { linkedUserId: '1'.repeat(17) + 'X' },
+    ]) {
+      await expect(syncOrgDirectory(db, { items: [{ ...quality, ...invalid }] }))
+        .rejects.toMatchObject({ code: 'INVALID_DIRECTORY_BATCH' });
+    }
+    await expect(syncOrgDirectory(db, { items: [quality, quality] }))
+      .rejects.toMatchObject({ code: 'INVALID_DIRECTORY_BATCH' });
+    expect(tx).not.toHaveBeenCalled();
+  });
+
+  it('bootstraps twice, upserts atomically and resolves active members before assigning or signing', async () => {
+    const pg = new PGlite();
+    const db = createEcrMockDb();
+    db.sequelize = {
+      getDialect: () => 'postgres',
+      transaction: pg.transaction.bind(pg),
+      query: async (sql: string, { transaction = pg, bind }: any = {}) => [(await transaction.query(sql, bind)).rows],
+    };
+    try {
+      await ensureOrgDirectory(db);
+      await ensureOrgDirectory(db);
+      const sync = (...items: unknown[]) => syncOrgDirectory(db, { items });
+      const audit = db.getCollection('rd_workbox_audit_logs').model;
+      const spy = vi.spyOn(audit, 'create');
+      const users = db.getCollection('users').model;
+      const lookup = vi.spyOn(users, 'findAll');
+      await users.create({ nickname: 'bad@example.org' });
+      expect(await sync(quality, product)).toMatchObject({ changed: 2 });
+      expect(await sync(quality, product)).toMatchObject({ changed: 0, unchanged: 2 });
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(spy).toHaveBeenCalledWith(expect.objectContaining({ detail_json: { changed: 2 } }),
+        expect.objectContaining({ transaction: expect.anything() }));
+      expect((await pg.query('SELECT * FROM rd_org_directory_members WHERE member_key=$1', [quality.memberKey])).rows)
+        .toEqual([{ member_key: quality.memberKey, display_name: quality.displayName, department_name: quality.departmentName,
+          active: true, linked_user_id: null }]);
+      expect(await searchOrgDirectory(db, '品控')).toEqual({ total: 1, items: [{
+        name: quality.displayName, memberKey: quality.memberKey, departmentName: '品控部', userId: null,
+      }] });
+      expect(await searchOrgDirectory(db, '王')).toMatchObject({ total: 1, items: [{
+        memberKey: product.memberKey, userId: ACTOR_PM.userId,
+      }] });
+      expect(await searchOrgDirectory(db, '李')).toMatchObject({ total: 1, items: [{ userId: ACTOR_DQE.userId }] });
+      expect((await searchOrgDirectory(db, 'bad')).total).toBe(0);
+      expect(lookup).toHaveBeenCalledWith(expect.objectContaining({ attributes: ['id', 'nickname'] }));
+      const other = { ...product, memberKey: 'c'.repeat(64), departmentName: '业务部' };
+      await sync(other);
+      expect((await searchOrgDirectory(db, '产品部')).items[0].userId).toBeNull();
+      await sync({ ...product, linkedUserId: ACTOR_PM.userId });
+      expect((await searchOrgDirectory(db, '王')).total).toBe(2);
+      await expect(sync({ ...other, linkedUserId: ACTOR_PM.userId })).rejects.toMatchObject({ status: 422 });
+
+      const created = await createEcr(db, input, ACTOR_INIT);
+      expect(created.status).toBe('in_review');
+      expect(created.reviewNodes?.[0]).toMatchObject({ ...reviewer, assigneeUserId: null, status: 'pending' });
+      const draft = await createEcr(db, { ...input, submitImmediately: false }, ACTOR_INIT);
+      const submitted = await transitionEcr(db, { ecrNo: draft.ecrNo, action: 'submit_review' }, ACTOR_INIT);
+      expect(submitted.ecr.reviewNodes?.[0]).toMatchObject({ ...reviewer, assigneeUserId: null });
+      const sign = { ecrNo: created.ecrNo, nodeId: created.reviewNodes![0].nodeId, decision: 'approved' };
+      await users.create({ id: '77', nickname: quality.displayName });
+      const added = { userId: '77', name: quality.displayName };
+      await expect(signoffEcrReviewNode(db, sign, added)).rejects.toMatchObject({ code: 'REVIEW_NODE_UNBOUND_USER' });
+      const linked = await createEcr(db, input, ACTOR_INIT);
+      expect(linked.reviewNodes?.[0].assigneeUserId).toBe('77');
+      await expect(createEcr(db, input, added)).rejects.toMatchObject({ code: 'SOD_VIOLATION' });
+      await expect(createEcr(db, { ...input, reviewNodes: [{ ...reviewer, assigneeUserId: ACTOR_PM.userId }] }, ACTOR_INIT))
+        .rejects.toMatchObject({ code: 'INVALID_DIRECTORY_REVIEWER' });
+      await sync({ ...quality, linkedUserId: added.userId });
+      await expect(signoffEcrReviewNode(db, sign, ACTOR_OTHER, { isAdmin: true }))
+        .rejects.toMatchObject({ code: 'REVIEW_NODE_FORBIDDEN' });
+      await expect(signoffEcrReviewNode(db, sign, added)).resolves.toMatchObject({
+        ecr: { reviewNodes: [{ assigneeUserId: '77', status: 'approved' }] },
+      });
+      spy.mockRejectedValueOnce(new Error('audit unavailable'));
+      await expect(sync({ ...quality, active: false })).rejects.toThrow('audit unavailable');
+      expect((await searchOrgDirectory(db, '品控')).total).toBe(1);
+      await sync({ ...quality, active: false });
+      expect((await searchOrgDirectory(db, '周')).total).toBe(0);
+      await expect(createEcr(db, input, ACTOR_INIT)).rejects.toMatchObject({ code: 'INVALID_DIRECTORY_REVIEWER' });
+    } finally {
+      await pg.close();
+    }
   });
 });

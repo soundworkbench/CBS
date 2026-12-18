@@ -31,6 +31,7 @@ import {
   toPlain,
   unwrapStateMachineResult,
 } from './common';
+import { resolveReviewers } from './org-directory';
 import { createEcn } from './ecn-service';
 import {
   buildEcrNotifyPreview,
@@ -202,7 +203,7 @@ export async function createEcr(
   const isJlQa005 = data.formMode === 'jl_qa_005' || data.reviewNodes !== undefined;
   const involvesCertification = Boolean(data.involvesCertification);
   const reviewNodes = isJlQa005
-    ? normalizeAndValidateReviewNodes(data.reviewNodes, {
+    ? normalizeAndValidateReviewNodes(await resolveReviewers(db, data.reviewNodes ?? [], outerTransaction), {
         involvesCertification,
         requireDqeAssignee: data.submitImmediately !== false,
         applicantUserId: actor.userId,
@@ -411,9 +412,10 @@ export async function transitionEcr(
           roleLabel: n.roleLabel,
           assigneeName: n.assigneeName,
           assigneeUserId: n.assigneeUserId ?? null,
+          assigneeMemberKey: n.assigneeMemberKey ?? null,
           required: n.required,
         }));
-      const validatedNodes = normalizeAndValidateReviewNodes(sourceNodes, {
+      const validatedNodes = normalizeAndValidateReviewNodes(await resolveReviewers(db, sourceNodes, transaction), {
         involvesCertification: Boolean(ecr.involvesCertification),
         requireDqeAssignee: true,
         applicantUserId: ecr.applicantUserId ?? actor.userId,
@@ -718,7 +720,7 @@ export async function signoffEcrReviewNode(
     if (targetIdx < 0) {
       throw new PlmServiceError('REVIEW_NODE_NOT_FOUND', 404, `未找到会签节点：${nodeId}`);
     }
-    const targetNode = nodes[targetIdx]!;
+    let targetNode = nodes[targetIdx]!;
     if (targetNode.status !== 'pending') {
       throw new PlmServiceError(
         'NODE_ALREADY_SIGNED',
@@ -737,10 +739,13 @@ export async function signoffEcrReviewNode(
       );
     }
 
+    if (targetNode.assigneeMemberKey) {
+      [targetNode] = await resolveReviewers(db, [targetNode], transaction, true);
+    }
     const expectedUserId = targetNode.assigneeUserId?.trim() || null;
     const actorUserId = actor.userId?.trim() || null;
 
-    if (!expectedUserId && !options.isAdmin) {
+    if (!expectedUserId && (targetNode.assigneeMemberKey || !options.isAdmin)) {
       throw new PlmServiceError(
         'REVIEW_NODE_UNBOUND_USER',
         403,
@@ -750,7 +755,7 @@ export async function signoffEcrReviewNode(
     }
 
     const matchesUserId = Boolean(expectedUserId && actorUserId && expectedUserId === actorUserId);
-    const allowed = Boolean(options.isAdmin || matchesUserId);
+    const allowed = Boolean((options.isAdmin && !targetNode.assigneeMemberKey) || matchesUserId);
     if (!allowed) {
       throw new PlmServiceError(
         'REVIEW_NODE_FORBIDDEN',

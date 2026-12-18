@@ -2,6 +2,7 @@
 import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
+import { searchPlmEmployeeDirectory } from '../src/client/plm/plmApi';
 import { chooseOption } from './rd-select';
 import type { PlmEcr } from '../src/shared/plm/index';
 
@@ -16,10 +17,11 @@ vi.mock('../src/client/plm/plmApi.js', () => ({
     items: [
       { userId: 'u_dqe', name: '李质量', source: 'directory' },
       { userId: 'u_dqe_2', name: '李质量', source: 'directory' },
+      { userId: null, memberKey: 'a'.repeat(64), name: '周检验', departmentName: '品控部' },
       { userId: 'u_pm', name: '王产品', source: 'directory' },
       { userId: 'u_pjm', name: '赵项目', source: 'directory' },
     ],
-    total: 4,
+    total: 5,
   }),
   fetchPlmEcrNotifyPreview: vi.fn().mockResolvedValue({
     ok: true,
@@ -287,6 +289,29 @@ describe('JL-QA-005 V1.5 ECR Frontend Components', () => {
     const formRoot = formContainer.querySelector('[data-plm-new-ecr-form]') as HTMLElement;
     expect(formRoot.className).toContain('max-w-[640px]');
     expect(formRoot.className).toContain('overflow-x-hidden');
+  });
+
+  it('searches by department, retains independent role selections and submits an unlinked member', async () => {
+    const onSubmit = vi.fn().mockResolvedValue(undefined);
+    const { container, getByLabelText } = render(
+      <PlmNewEcrFormContent parts={[{ sap: '5021000088' } as any]} onSubmit={onSubmit} onCancel={vi.fn()} />,
+    );
+    fireEvent.change(container.querySelector('#plmNewEcrTitle')!, { target: { value: '目录会签' } });
+    fireEvent.change(getByLabelText('搜索质量人员 (DQE)确认人'), { target: { value: '品控' } });
+    await waitFor(() => expect(searchPlmEmployeeDirectory).toHaveBeenCalledWith('品控', 50));
+    const trigger = getByLabelText('选择质量人员 (DQE)确认人');
+    await chooseOption(trigger, 'member:' + 'a'.repeat(64));
+    expect(trigger.textContent).toContain('周检验 · 品控部');
+    fireEvent.change(getByLabelText('搜索新增确认人'), { target: { value: '王' } });
+    await waitFor(() => expect(searchPlmEmployeeDirectory).toHaveBeenCalledWith('王', 50));
+    await chooseOption(getByLabelText('选择新增确认人'), 'u_pm');
+    fireEvent.click(container.querySelector('[data-plm-submit-ecr]')!);
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    const nodes = onSubmit.mock.calls[0][0].reviewNodes;
+    expect(nodes).toEqual([expect.objectContaining({
+      role: 'dqe', assigneeName: '周检验', assigneeMemberKey: 'a'.repeat(64), assigneeUserId: null,
+    })]);
+    expect(nodes[0]).not.toHaveProperty('selection');
   });
 
   it('binds reviewer assigneeUserId from directory selection and disambiguates duplicate names', async () => {
