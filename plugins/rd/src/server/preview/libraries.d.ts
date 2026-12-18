@@ -3,7 +3,7 @@ declare module 'whats-that-gerber' {
 }
 declare module 'pcb-stackup' {
   type Side = { svg: string; viewBox: number[] };
-  export default function stackup(layers: { filename: string; gerber: string }[], options: { id: string }):
+  export default function stackup(layers: { filename: string; gerber: string }[], options: { id: string; outlineGapFill?: number }):
     Promise<{ top: Side; bottom: Side }>;
 }
 declare module 'node-unrar-js/dist/js/unrar.wasm' {

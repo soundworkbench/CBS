@@ -83,6 +83,188 @@ export function listLayers(entries: PreviewEntry[]) {
   return files.filter(f => f.layer);
 }
 
+const outlineGapMm = 0.05;
+type Point = [number, number];
+type Segment = { kind: string; from: Point; to: Point; args: number[] };
+type Subpath = { raw: string; start: Point; end: Point; closed: boolean; segments: Segment[] };
+const arity: Record<string, number> = { M: 2, L: 2, H: 1, V: 1, A: 7, C: 6, Q: 4 };
+
+function parseOutline(d: string) {
+  const paths: Subpath[] = [];
+  const number = /[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/y;
+  const flag = /[01]/y;
+  const separator = /[\s,]*/y;
+  let point: Point = [0, 0];
+  for (const raw of d.trim().split(/(?=[Mm])/)) {
+    if (!/^[Mm]/.test(raw)) return;
+    const path: Subpath = { raw: raw.trimEnd(), start: point, end: point, closed: false, segments: [] };
+    let command = '', i = 0;
+    function skip() {
+      separator.lastIndex = i;
+      separator.exec(raw);
+      i = separator.lastIndex;
+    }
+    while (i < raw.length) {
+      if (/[a-z]/i.test(raw[i])) {
+        command = raw[i++];
+        skip();
+      }
+      const kind = command.toUpperCase();
+      if (kind === 'Z') {
+        if (i !== raw.length) return;
+        path.closed = true;
+        point = path.start;
+        break;
+      }
+      if (!arity[kind]) return;
+      const args: number[] = [];
+      for (let k = 0; k < arity[kind]; k++) {
+        const token = kind === 'A' && (k === 3 || k === 4) ? flag : number;
+        token.lastIndex = i;
+        const value = token.exec(raw);
+        if (!value || !Number.isFinite(+value[0])) return;
+        args.push(+value[0]);
+        i = token.lastIndex;
+        skip();
+      }
+      const relative = command !== kind;
+      if (relative) {
+        // Arc radii, rotation and flags are independent of the current point.
+        const start = kind === 'A' ? 5 : 0;
+        for (let k = start; k < args.length; k++) {
+          args[k] += point[kind === 'V' ? 1 : (k - start) % 2];
+        }
+        if (!args.every(Number.isFinite)) return;
+      }
+      if (kind === 'H') args.push(point[1]);
+      if (kind === 'V') args.unshift(point[0]);
+      const to = args.splice(-2) as Point;
+      if (kind === 'M') {
+        path.start = to;
+        command = relative ? 'l' : 'L';
+      } else {
+        path.segments.push({ kind: kind === 'H' || kind === 'V' ? 'L' : kind, from: point, to, args });
+      }
+      point = to;
+    }
+    path.end = point;
+    paths.push(path);
+  }
+  return paths;
+}
+
+function drawSegments(path: Subpath, reverse: boolean) {
+  const segments = reverse ? path.segments.slice().reverse() : path.segments;
+  return segments.map(({ kind, from, to, args }) => {
+    if (reverse && kind === 'A') args = [...args.slice(0, 4), 1 - args[4]];
+    if (reverse && kind === 'C') args = [...args.slice(2), ...args.slice(0, 2)];
+    // A quadratic's single control point is unchanged on reversal.
+    return [kind, ...args, ...(reverse ? from : to)].join(' ');
+  }).join(' ');
+}
+
+function distance(a: Point, b: Point) {
+  return Math.hypot(a[0] - b[0], a[1] - b[1]);
+}
+
+function stitchOutline(d: string, tolerance: number) {
+  if (!/[Mm][^Mm]*[Mm]/.test(d)) return d;
+  const paths = parseOutline(d);
+  if (!paths) return d;
+
+  // Index both ends so a board with many disjoint fragments needs no all-pairs scan.
+  type Endpoint = { path: Subpath; reverse: boolean; point: Point };
+  const buckets = new Map<string, Set<Endpoint>>();
+  const cell = (v: number) => Math.floor(v / tolerance);
+  const available = new Set<Subpath>();
+  for (const path of paths) {
+    if (path.closed || distance(path.start, path.end) <= tolerance) continue;
+    available.add(path);
+    for (const reverse of [false, true]) {
+      const point = reverse ? path.end : path.start;
+      const key = cell(point[0]) + ',' + cell(point[1]);
+      if (!buckets.has(key)) buckets.set(key, new Set());
+      buckets.get(key)!.add({ path, reverse, point });
+    }
+  }
+  function nearest(point: Point) {
+    const [x, y] = point;
+    let best: Endpoint | undefined;
+    let gap = tolerance;
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dy = -1; dy <= 1; dy++) {
+        const bucket = buckets.get((cell(x) + dx) + ',' + (cell(y) + dy));
+        if (!bucket) continue;
+        for (const end of bucket) {
+          if (!available.has(end.path)) {
+            bucket.delete(end);
+            continue;
+          }
+          const delta = distance(end.point, point);
+          if (!delta) return end;
+          if (delta <= gap) {
+            best = end;
+            gap = delta;
+          }
+        }
+      }
+    }
+    return best;
+  }
+
+  const replacements = new Map<Subpath, string>();
+  for (const first of available) {
+    available.delete(first);
+    const chain: Endpoint[] = [];
+    let tail = first.end;
+    while (distance(tail, first.start) > tolerance) {
+      const next = nearest(tail);
+      if (!next) break;
+      chain.push(next);
+      available.delete(next.path);
+      tail = next.reverse ? next.path.start : next.path.end;
+    }
+    // Never invent a closing diagonal across an unresolved gap.
+    if (distance(tail, first.start) > tolerance) continue;
+    const ring = ['M', ...first.start, drawSegments(first, false)];
+    tail = first.end;
+    for (const { path, reverse, point } of chain) {
+      if (distance(tail, point)) ring.push('L', ...point);
+      ring.push(drawSegments(path, reverse));
+      replacements.set(path, '');
+      tail = reverse ? path.start : path.end;
+    }
+    replacements.set(first, ring.join(' ') + ' Z');
+  }
+  if (!replacements.size) return d;
+  let cursor: Point = [0, 0];
+  return paths.map((path, index) => {
+    const replacement = replacements.get(path);
+    if (replacement !== undefined) {
+      if (replacement) cursor = path.start;
+      return replacement;
+    }
+    const moved = index > 0 && distance(cursor, paths[index - 1].end) > 0;
+    cursor = path.end;
+    if (!moved || path.raw.startsWith('M')) return path.raw;
+    // A preceding splice may have changed the origin of a relative moveto.
+    return ['M', ...path.start, drawSegments(path, false), path.closed ? 'Z' : ''].join(' ').trim();
+  }).filter(Boolean).join(' ');
+}
+
+export function stitchOutlineClipPaths(svg: string) {
+  if (svg.length > 16 * MiB) throw Error('svg');
+  // gerber-to-svg emits 1000 coordinates per input unit. Mixed-unit stacks
+  // put the conversion scale on the clipPath itself.
+  const metric = /^<svg\b[^>]*\swidth="[^"]*mm"/.test(svg);
+  return svg.replace(/<clipPath\b[^>]*>[\s\S]*?<\/clipPath>/g, clip => {
+    const scale = Number(/^<clipPath\b[^>]*\btransform="scale\(([\d.]+)/.exec(clip)?.[1] ?? 1);
+    const tolerance = (metric ? outlineGapMm * 1000 : 2) / scale;
+    return clip.replace(/<path\b[^>]*>/g, tag =>
+      tag.replace(/(\sd=")([^"]*)"/, (_, attr, d) => attr + stitchOutline(d, tolerance) + '"'));
+  });
+}
+
 // Accept only static geometry and fragment-local references produced by pcb-stackup.
 export function sanitizeBoard(svg: string) {
   if (svg.length > 16 * MiB || !svg.startsWith('<svg ') || !svg.endsWith('</svg>')) throw Error('svg');
@@ -130,9 +312,12 @@ export async function renderBoard(files: Map<string, Buffer>): Promise<Board> {
     layers.push({ filename, gerber, type: layer.type, side: layer.side, options: { id: 'layer' + index++ } });
   }
   if (!layers.length) throw Error('layers');
-  const result = await stackup(layers, { id: 'rd' });
+  const result = await stackup(layers, { id: 'rd', outlineGapFill: outlineGapMm });
   if (!(result.top.viewBox[2] > 0 && result.top.viewBox[3] > 0)) throw Error('empty');
-  return { top: sanitizeBoard(result.top.svg), bottom: sanitizeBoard(result.bottom.svg) };
+  return {
+    top: sanitizeBoard(stitchOutlineClipPaths(result.top.svg)),
+    bottom: sanitizeBoard(stitchOutlineClipPaths(result.bottom.svg)),
+  };
 }
 
 export function structure(bytes: Buffer): Structure {
