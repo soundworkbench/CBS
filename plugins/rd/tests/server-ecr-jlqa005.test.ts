@@ -15,6 +15,7 @@ import {
   previewEcrNotification,
   signoffEcrReviewNode,
   transitionEcr,
+  updateEcr,
 } from '../src/server/plm/ecr-service';
 
 function matchesWhere(row: Record<string, any>, where?: Record<string, any>): boolean {
@@ -855,7 +856,7 @@ describe('JL-QA-005 V1.5 Design Change Review (ECR) Backend', () => {
     ).rejects.toMatchObject({ status: 403, code: 'SOD_VIOLATION' });
   });
 
-  it('blocks non-owner draft submission (403 ECR_EDIT_FORBIDDEN) and submitter self-approval SoD (403 SOD_VIOLATION)', async () => {
+  it('blocks non-owner draft submission (403 ECR_EDIT_FORBIDDEN / ECR_DRAFT_FORBIDDEN) and submitter self-approval SoD (403 SOD_VIOLATION)', async () => {
     const db = createEcrMockDb();
     const draft = await createEcr(
       db,
@@ -872,15 +873,31 @@ describe('JL-QA-005 V1.5 Design Change Review (ECR) Backend', () => {
     );
     expect(draft.submittedByUserId).toBeNull();
 
-    // 1. Ordinary member B cannot submit draft created by A
+    // 1. Ordinary member B cannot submit draft created by A via transitionEcr OR updateEcr
     await expect(
       transitionEcr(db, { ecrNo: draft.ecrNo, action: 'submit_review' }, ACTOR_OTHER),
     ).rejects.toMatchObject({ status: 403, code: 'ECR_EDIT_FORBIDDEN' });
     await expect(
       transitionEcr(db, { ecrNo: draft.ecrNo, action: 'submit' }, ACTOR_OTHER),
     ).rejects.toMatchObject({ status: 403, code: 'ECR_EDIT_FORBIDDEN' });
+    await expect(
+      updateEcr(
+        db,
+        {
+          ecrNo: draft.ecrNo,
+          formMode: 'jl_qa_005',
+          title: '非创建者尝试经由 updateEcr 直接提交他人草稿',
+          targetMaterials: ['5021000088'],
+          reviewNodes: [
+            { nodeId: 'n_dqe_sod', role: 'dqe', assigneeName: ACTOR_DQE.name, assigneeUserId: ACTOR_DQE.userId },
+          ],
+          submitImmediately: true,
+        },
+        ACTOR_OTHER,
+      ),
+    ).rejects.toMatchObject({ status: 403, code: 'ECR_DRAFT_FORBIDDEN' });
 
-    // 2. Admin/PMO cannot submit a draft while assigning themselves as a reviewer (SoD at assignment)
+    // 2. Admin/PMO cannot submit a draft while assigning themselves as a reviewer (SoD at assignment, both transitionEcr & updateEcr)
     await expect(
       transitionEcr(
         db,
@@ -890,6 +907,23 @@ describe('JL-QA-005 V1.5 Design Change Review (ECR) Backend', () => {
           reviewNodes: [
             { nodeId: 'n_dqe_self', role: 'dqe', assigneeName: ACTOR_ADMIN.name, assigneeUserId: ACTOR_ADMIN.userId },
           ],
+        },
+        ACTOR_ADMIN,
+        { isAdminOrPmo: true },
+      ),
+    ).rejects.toMatchObject({ status: 403, code: 'SOD_VIOLATION' });
+    await expect(
+      updateEcr(
+        db,
+        {
+          ecrNo: draft.ecrNo,
+          formMode: 'jl_qa_005',
+          title: draft.title,
+          targetMaterials: ['5021000088'],
+          reviewNodes: [
+            { nodeId: 'n_dqe_self', role: 'dqe', assigneeName: ACTOR_ADMIN.name, assigneeUserId: ACTOR_ADMIN.userId },
+          ],
+          submitImmediately: true,
         },
         ACTOR_ADMIN,
         { isAdminOrPmo: true },
@@ -951,6 +985,196 @@ describe('JL-QA-005 V1.5 Design Change Review (ECR) Backend', () => {
     await expect(
       transitionEcr(db, { ecrNo: legacyDraft.ecrNo, action: 'approve' }, ACTOR_ADMIN, { isAdminOrPmo: true }),
     ).rejects.toMatchObject({ status: 403, code: 'SOD_VIOLATION' });
+
+    // 8. Admin/PMO submitting draft via updateEcr also records submittedByUserId and blocks self-signoff
+    const delegatedDraft = await createEcr(
+      db,
+      {
+        formMode: 'jl_qa_005',
+        title: '管理员经由 updateEcr 代提交 SoD 校验',
+        targetMaterials: ['5021000088'],
+        reviewNodes: [
+          { nodeId: 'n_dqe_upd', role: 'dqe', assigneeName: ACTOR_DQE.name, assigneeUserId: ACTOR_DQE.userId },
+        ],
+        submitImmediately: false,
+      },
+      ACTOR_INIT,
+    );
+    const delegatedViaUpdate = await updateEcr(
+      db,
+      {
+        ecrNo: delegatedDraft.ecrNo,
+        formMode: 'jl_qa_005',
+        title: delegatedDraft.title,
+        targetMaterials: ['5021000088'],
+        reviewNodes: [
+          { nodeId: 'n_dqe_upd', role: 'dqe', assigneeName: ACTOR_DQE.name, assigneeUserId: ACTOR_DQE.userId },
+        ],
+        submitImmediately: true,
+      },
+      ACTOR_ADMIN,
+      { isAdminOrPmo: true },
+    );
+    expect(delegatedViaUpdate.status).toBe('in_review');
+    expect(delegatedViaUpdate.submittedByUserId).toBe(ACTOR_ADMIN.userId);
+    await expect(
+      signoffEcrReviewNode(
+        db,
+        { ecrNo: delegatedDraft.ecrNo, nodeId: 'n_dqe_upd', decision: 'approved', comment: '代提交人自审' },
+        ACTOR_ADMIN,
+        { isAdmin: true },
+      ),
+    ).rejects.toMatchObject({ status: 403, code: 'SOD_VIOLATION' });
+  });
+
+  it('supports editing all fields of a saved ECR draft and submitting it to in_review (#215)', async () => {
+    const db = createEcrMockDb();
+
+    // 1. Save initial draft without bound DQE assignee
+    const draft = await createEcr(
+      db,
+      {
+        formMode: 'jl_qa_005',
+        title: '外壳防水圈草稿',
+        reasonType: '品质整改',
+        applyDate: '2026-12-16',
+        projectName: '声学平台一代',
+        productModel: 'SW-A100',
+        beforeChangeDesc: '旧防水圈压缩量偏小',
+        afterChangePlan: '改为加厚氟胶圈',
+        targetMaterials: ['5016000010'],
+        rohsCompliant: false,
+        rdTestResult: '初测通过',
+        qaTestResult: '',
+        pilotRunQty: 5,
+        inventoryPlan: { currentStock: 100, inTransitPo: 20, supplierWip: 0, disposition: '自然切换' },
+        involvesCertification: false,
+        notifyDepartments: ['研发部'],
+        reviewNodes: [{ role: 'dqe', assigneeName: '', assigneeUserId: null, required: true }],
+        submitImmediately: false,
+      },
+      ACTOR_INIT,
+    );
+    expect(draft.status).toBe('draft');
+
+    // 2. Non-applicant non-admin cannot edit draft (403 ECR_DRAFT_FORBIDDEN)
+    await expect(
+      updateEcr(
+        db,
+        {
+          ecrNo: draft.ecrNo,
+          formMode: 'jl_qa_005',
+          title: '越权篡改草稿',
+          targetMaterials: ['5016000010'],
+          submitImmediately: false,
+        },
+        ACTOR_OTHER,
+      ),
+    ).rejects.toMatchObject({ status: 403, code: 'ECR_DRAFT_FORBIDDEN' });
+
+    // 3. Applicant updates all draft fields & saves draft again (still draft, including clearing qaTestResult)
+    const updatedDraft = await updateEcr(
+      db,
+      {
+        ecrNo: draft.ecrNo,
+        formMode: 'jl_qa_005',
+        title: '外壳防水圈公差与材质升级',
+        reasonType: '工艺优化',
+        applyDate: '2026-12-18',
+        projectName: '声学平台二代',
+        productModel: 'SW-A200',
+        beforeChangeDesc: '旧防水圈高温老化后渗水',
+        afterChangePlan: '升级为耐高温氟胶圈并调整槽深',
+        targetMaterials: ['5016000010', '5016000022'],
+        rohsCompliant: true,
+        rdTestResult: 'IP67 连续 72h 浸泡无渗水',
+        qaTestResult: '高低温循环复测通过',
+        pilotRunQty: 20,
+        inventoryPlan: {
+          currentStock: 80,
+          inTransitPo: 10,
+          supplierWip: 15,
+          disposition: '旧料隔离退库，新批次切换',
+        },
+        involvesCertification: true,
+        notifyDepartments: ['研发部', '质量部 (DQE/SQE)', '生产制造部'],
+        reviewNodes: [
+          { role: 'dqe', assigneeName: ACTOR_DQE.name, assigneeUserId: ACTOR_DQE.userId, required: true },
+          { role: 'product_manager', assigneeName: '', assigneeUserId: null, required: true },
+          { role: 'project_manager', assigneeName: '', assigneeUserId: null, required: true },
+        ],
+        submitImmediately: false,
+      },
+      ACTOR_INIT,
+    );
+    expect(updatedDraft.status).toBe('draft');
+    expect(updatedDraft.title).toBe('外壳防水圈公差与材质升级');
+    expect(updatedDraft.reasonType).toBe('工艺优化');
+    expect(updatedDraft.projectName).toBe('声学平台二代');
+    expect(updatedDraft.productModel).toBe('SW-A200');
+    expect(updatedDraft.targetMaterials).toEqual(['5016000010', '5016000022']);
+    expect(updatedDraft.rohsCompliant).toBe(true);
+    expect(updatedDraft.pilotRunQty).toBe(20);
+    expect(updatedDraft.involvesCertification).toBe(true);
+    expect(updatedDraft.inventoryPlan?.disposition).toBe('旧料隔离退库，新批次切换');
+    expect(updatedDraft.notifyDepartments).toEqual(['研发部', '质量部 (DQE/SQE)', '生产制造部']);
+
+    // 4. Submitting draft without mandatory cert reviewers fails with 422 CERT_REVIEWER_REQUIRED
+    await expect(
+      updateEcr(
+        db,
+        {
+          ecrNo: draft.ecrNo,
+          formMode: 'jl_qa_005',
+          title: updatedDraft.title,
+          targetMaterials: updatedDraft.targetMaterials,
+          involvesCertification: true,
+          reviewNodes: [
+            { role: 'dqe', assigneeName: ACTOR_DQE.name, assigneeUserId: ACTOR_DQE.userId, required: true },
+          ],
+          submitImmediately: true,
+        },
+        ACTOR_INIT,
+      ),
+    ).rejects.toMatchObject({ status: 422, code: 'CERT_REVIEWER_REQUIRED' });
+
+    // 5. Submitting draft with complete bound reviewers transitions draft -> in_review
+    const submitted = await updateEcr(
+      db,
+      {
+        ecrNo: draft.ecrNo,
+        formMode: 'jl_qa_005',
+        title: '外壳防水圈公差与材质升级（正式提交）',
+        reasonType: '工艺优化',
+        targetMaterials: ['5016000010', '5016000022'],
+        involvesCertification: true,
+        reviewNodes: [
+          { role: 'dqe', assigneeName: ACTOR_DQE.name, assigneeUserId: ACTOR_DQE.userId, required: true },
+          { role: 'product_manager', assigneeName: ACTOR_PM.name, assigneeUserId: ACTOR_PM.userId, required: true },
+          { role: 'project_manager', assigneeName: ACTOR_PJM.name, assigneeUserId: ACTOR_PJM.userId, required: true },
+        ],
+        submitImmediately: true,
+      },
+      ACTOR_INIT,
+    );
+    expect(submitted.status).toBe('in_review');
+    expect(submitted.title).toBe('外壳防水圈公差与材质升级（正式提交）');
+    expect(submitted.reviewNodes).toHaveLength(3);
+
+    // 6. Once in_review, updateEcr must reject edits (409 INVALID_ECR_STATE)
+    await expect(
+      updateEcr(
+        db,
+        {
+          ecrNo: draft.ecrNo,
+          formMode: 'jl_qa_005',
+          title: '评审中尝试改稿',
+          targetMaterials: ['5016000010'],
+          submitImmediately: false,
+        },
+        ACTOR_INIT,
+      ),
+    ).rejects.toMatchObject({ status: 409, code: 'INVALID_ECR_STATE' });
   });
 });
 
