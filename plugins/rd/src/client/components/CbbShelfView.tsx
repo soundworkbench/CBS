@@ -5,6 +5,9 @@ import {
   WorkbenchFacetedFilter,
 } from '@soundworkbench/workbench-kit/patterns';
 import { errorText } from '../api/feedback';
+import { injectPlmUiStyles } from '../plm/plm-ui.theme';
+
+injectPlmUiStyles();
 import { getCached, invalidateSwr, swrFetch, useSwrScopeKey } from '../api/routeCache';
 import { WorkbenchPage } from './WorkbenchPage';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';

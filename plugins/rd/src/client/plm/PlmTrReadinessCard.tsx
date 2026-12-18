@@ -2,6 +2,11 @@ import { ArrowRight } from 'lucide-react';
 import React from 'react';
 import { useEffect, useState } from 'react';
 import { fetchTrReadiness } from './plmApi.js';
+import { injectPlmUiStyles } from './plm-ui.theme';
+import { injectPlmTrReadinessStyles } from './plm-tr-readiness.theme';
+
+injectPlmUiStyles();
+injectPlmTrReadinessStyles();
 import type {
   PlmTrReadinessCheckItem,
   PlmTrReadinessResponse,

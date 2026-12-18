@@ -6,6 +6,9 @@ import {
 import type { RdProject, RdSnapshotPayload, WorkflowData, WorkflowNode } from '../../shared/types';
 import { buildPackages, getCurrentStage, selectFlowCellPackages, type ActivityPackage } from '../lib/ipd';
 import { RdSelect } from '../ui/RdSelect';
+import { injectFlowMatrixStyles } from '../styles/flow-matrix.theme';
+
+injectFlowMatrixStyles();
 
 export interface FlowViewProps {
   workflow?: WorkflowData;
