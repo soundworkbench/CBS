@@ -8,8 +8,8 @@ export function isExcludedGerber(filename: string): boolean {
   if (!base) return true;
   if (/place.*\.txt$/i.test(base)) return true;
   if (base.includes('bom')) return true;
-  if (/\.(?:rep|lst|log|pdf)$/i.test(base)) return true;
-  if (/^(?:.*[_-])?ad[tb]\.art$/i.test(base)) return true;
+  if (/\.(?:rep|lst|log|ipc|xlsx|pdf)$/.test(base)) return true;
+  if (/(?:^|[_.-])ad[tb]\.art$/.test(base)) return true;
   return false;
 }
 
@@ -19,38 +19,35 @@ export function isExcellonDrill(text: string): boolean {
   return /(?:^|\n)\s*(?:M48\b|T0?\d+C[\d.]+|X[+-]?\d+Y[+-]?\d+)/i.test(head);
 }
 
-function classifyAllegroLayer(base: string): { type: string; side: string } | null {
-  if (/^drill.*\.art$/i.test(base) || /\.(?:drl|rou|ncd)$/i.test(base)) {
-    return { type: 'drill', side: 'all' };
-  }
-  if (/^(?:.*outline.*|edge.*|profile.*)\.art$/i.test(base)) {
-    return { type: 'outline', side: 'all' };
-  }
-  if (/^(?:soldermask_top.*|sm_top.*|smt.*)\.art$/i.test(base)) {
+function classifyAllegroLayer(stem: string): { type: string; side: string } | null {
+  // Match the full layer suffix before the side alone can be mistaken for copper.
+  if (/(?:^|[_.-])(?:(?:soldermask|sm)[_.-]top|smt)$/.test(stem)) {
     return { type: 'soldermask', side: 'top' };
   }
-  if (/^(?:soldermask_bottom.*|sm_bottom.*|smb.*)\.art$/i.test(base)) {
+  if (/(?:^|[_.-])(?:(?:soldermask|sm)[_.-]bottom|smb)$/.test(stem)) {
     return { type: 'soldermask', side: 'bottom' };
   }
-  if (/^(?:silkscreen_top.*|silk_top.*|sst.*)\.art$/i.test(base)) {
+  if (/(?:^|[_.-])(?:(?:silkscreen|silk)[_.-]top|sst)$/.test(stem)) {
     return { type: 'silkscreen', side: 'top' };
   }
-  if (/^(?:silkscreen_bottom.*|silk_bottom.*|ssb.*)\.art$/i.test(base)) {
+  if (/(?:^|[_.-])(?:(?:silkscreen|silk)[_.-]bottom|ssb)$/.test(stem)) {
     return { type: 'silkscreen', side: 'bottom' };
   }
-  if (/^(?:pastemask_top.*|pm_top.*|spt.*)\.art$/i.test(base)) {
+  if (/(?:^|[_.-])(?:(?:pastemask|pm)[_.-]top|spt)$/.test(stem)) {
     return { type: 'solderpaste', side: 'top' };
   }
-  if (/^(?:pastemask_bottom.*|pm_bottom.*|spb.*)\.art$/i.test(base)) {
+  if (/(?:^|[_.-])(?:(?:pastemask|pm)[_.-]bottom|spb)$/.test(stem)) {
     return { type: 'solderpaste', side: 'bottom' };
   }
-  if (/^(?:art(?:0?[2-9]|1[0-6])(?:[_-].*)?|gnd.*|pwr.*|vcc.*|inner.*)\.art$/i.test(base)) {
+  if (/(?:^|[_.-])(?:boardoutline|outline|edge|profile).*$/.test(stem)) {
+    return { type: 'outline', side: 'all' };
+  }
+  if (/(?:^|[_.-])drill.*$/.test(stem)) return { type: 'drill', side: 'all' };
+  if (/(?:^|[_.-])(?:art(?:0?[2-9]|1[0-6])|in\d+|(?:gnd|pwr|vcc|inner)\d*)(?:[_.-].*)?$/.test(stem)) {
     return { type: 'copper', side: 'inner' };
   }
-  if (!/(?:mask|silk|paste)/i.test(base)) {
-    if (/^(?:top|.*_top)\.art$/i.test(base)) return { type: 'copper', side: 'top' };
-    if (/^(?:bottom|bot|.*_bottom)\.art$/i.test(base)) return { type: 'copper', side: 'bottom' };
-  }
+  if (/(?:^|[_.-])top$/.test(stem)) return { type: 'copper', side: 'top' };
+  if (/(?:^|[_.-])(?:bottom|bot)$/.test(stem)) return { type: 'copper', side: 'bottom' };
   return null;
 }
 
@@ -60,8 +57,8 @@ export function classifyLayer(
 ): { type: string; side: string } | null {
   const base = (filename.split('/').pop() ?? '').toLowerCase();
   if (!base || isExcludedGerber(base)) return null;
-  const allegro = classifyAllegroLayer(base);
-  if (allegro) return allegro;
+  if (base.endsWith('.art')) return classifyAllegroLayer(base.slice(0, -4));
+  if (/\.(?:drl|rou|ncd)$/.test(base)) return { type: 'drill', side: 'all' };
   if (/\.txt$/i.test(base)) {
     return /(?:drill|drl|nc|excellon|pth|npth)/i.test(base) && !/(?:readme|note|info|spec|change|history)/i.test(base)
       ? { type: 'drill', side: 'all' }

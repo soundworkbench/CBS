@@ -71,6 +71,26 @@ it('flips the board, changes visibility and releases generated image URLs', () =
   expect(revokeObjectURL).toHaveBeenCalledTimes(3);
 });
 
+it.each([['阻焊', 'sm'], ['丝印', 'ss'], ['锡膏', 'sp']])('toggles only the %s SVG layer', async (label, code) => {
+  const sources: Promise<string>[] = [];
+  function createObjectURL(blob: Blob) {
+    sources.push(new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = () => reject(reader.error);
+      reader.readAsText(blob);
+    }));
+    return 'blob:board-' + sources.length;
+  }
+  vi.stubGlobal('URL', Object.assign(class extends URL {}, { createObjectURL, revokeObjectURL: vi.fn() }));
+  const svg = '<svg><defs><style></style></defs><rect class="rd_sm"/><use class="rd_ss"/><use class="rd_sp"/></svg>';
+  render(<Canvas board={{ top: svg, bottom: svg }} />);
+  const toggle = screen.getByLabelText(label);
+  fireEvent.click(toggle);
+  fireEvent.click(toggle);
+  expect(await Promise.all(sources)).toEqual([svg, svg.replace('</style>', `.rd_${code}{display:none}</style>`), svg]);
+});
+
 it('shows proprietary format note and companion archive/pdf switcher for standalone DSN preview', async () => {
   const request = vi.fn(async (id: string, params: URLSearchParams) => {
     if (id === 'dsn1' && params.get('preview') === 'structure') {

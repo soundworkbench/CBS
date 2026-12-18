@@ -215,6 +215,7 @@
     "shared-use-plm-tab-loader": "src/client/compiled/shared-use-plm-tab-loader.js",
     "shared-v3-types": "src/client/compiled/shared-v3-types.js",
     "shared-vault-shared": "src/client/compiled/shared-vault-shared.js",
+    "shared-vault-upload-drawer": "src/client/compiled/shared-vault-upload-drawer.js",
     "shared-viewer": "src/client/compiled/shared-viewer.js",
     "shared-waist-view": "src/client/compiled/shared-waist-view.js",
     "shared-workbench-api": "src/client/compiled/shared-workbench-api.js",
