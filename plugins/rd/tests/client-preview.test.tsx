@@ -56,6 +56,11 @@ it('loads archive members by exact name and links matching documents through the
   await waitFor(() => expect(request).toHaveBeenCalledTimes(3));
   expect(request.mock.calls.map(([id, params]) => [id, params.get('preview'), params.get('member')]))
     .toEqual([['x','list',null],['x','structure','a/design.dsn'],['x','file','a/manual.pdf']]);
+  fireEvent.click(screen.getByText('返回原理图'));
+  expect(await screen.findByText('Sheet A')).toBeTruthy();
+  fireEvent.click(screen.getByText('返回压缩包'));
+  expect(screen.getByText('选择文件在线预览')).toBeTruthy();
+  expect(screen.queryByText('返回压缩包')).toBeNull();
 });
 
 it('flips the board, changes visibility and releases generated image URLs', () => {
@@ -117,6 +122,9 @@ it('shows proprietary format note and companion archive/pdf switcher for standal
   expect(screen.getByText(/打开配套 PDF · board.pdf/)).toBeTruthy();
   fireEvent.click(screen.getByText(/打开配套压缩包 · schematics_pack.rar/));
   expect(await screen.findByText('schematic.pdf')).toBeTruthy();
+  fireEvent.click(screen.getByText('schematic.pdf'));
+  fireEvent.click(screen.getByText('返回压缩包'));
+  expect(screen.getByText('选择文件在线预览')).toBeTruthy();
   fireEvent.click(screen.getByText('返回原理图'));
   expect(await screen.findByText('Views/MAIN/Pages/01_POWER')).toBeTruthy();
 });

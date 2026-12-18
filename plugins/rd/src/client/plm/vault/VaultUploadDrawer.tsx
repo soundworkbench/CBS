@@ -15,6 +15,7 @@ import {
   renderVaultLifecycleBadge,
   VAULT_CATEGORIES,
   VAULT_CATEGORY_LABELS,
+  VaultPreviewMedia,
 } from './vaultShared.js';
 
 const DIRECT_UPLOAD_THRESHOLD_BYTES = 8 * 1024 * 1024; // <= 8MB uses fast single-request upload
@@ -331,13 +332,6 @@ export function PlmVaultUploadDrawer({
       </div>
     </form>
   );
-}
-
-export function VaultPreviewMedia({ blobUrl, fileName, image }: { blobUrl: string; fileName: string; image: boolean }) {
-  return <div className="plm-vault-preview-frame">
-    {image ? <img src={blobUrl} alt={fileName} className="plm-vault-preview-img" />
-      : <iframe src={blobUrl} title={fileName} className="plm-vault-preview-pdf" />}
-  </div>;
 }
 
 export interface PlmVaultPreviewDrawerProps {

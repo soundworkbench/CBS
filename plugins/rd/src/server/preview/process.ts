@@ -35,13 +35,14 @@ export async function processPreview(input: PreviewInput, wasmBinary?: ArrayBuff
     const layers = listLayers(archive.entries);
     if (!member && mode === 'list') return { data: archive.entries };
     if (!member && mode === 'board') {
-      const boardNames = new Set(layers.map(e => e.name));
+      // Check all TXT candidates together, including names classified as drills.
+      const boardNames = layers.filter(e => !/\.txt$/i.test(e.name)).map(e => e.name);
       for (const entry of archive.entries) {
-        if (!entry.directory && /\.txt$/i.test(entry.name) && !isExcludedGerber(entry.name)) {
-          boardNames.add(entry.name);
+        if (!entry.directory && entry.size > 0 && /\.txt$/i.test(entry.name) && !isExcludedGerber(entry.name)) {
+          boardNames.push(entry.name);
         }
       }
-      return { data: await renderBoard(archive.read([...boardNames])) };
+      return { data: await renderBoard(archive.read(boardNames)) };
     }
     if (!member || !['file', 'structure'].includes(mode)) throw Error('mode');
     checkPath(member);

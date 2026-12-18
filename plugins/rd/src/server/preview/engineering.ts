@@ -121,9 +121,10 @@ export async function renderBoard(files: Map<string, Buffer>): Promise<Board> {
     const base = (filename.split('/').pop() ?? '').toLowerCase();
     if (!base || isExcludedGerber(base)) continue;
     const gerber = data.toString('ascii');
+    const textFile = base.endsWith('.txt');
+    if (textFile && !isExcellonDrill(gerber)) continue;
     if (gerber.includes('\0')) throw Error('binary');
-    if (/\.txt$/i.test(base)) {
-      if (!isExcellonDrill(gerber)) continue;
+    if (textFile) {
       layers.push({ filename, gerber, type: 'drill', side: 'all', options: { id: 'layer' + index++ } });
       continue;
     }

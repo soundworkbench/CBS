@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { dxfLimit, previewKind, type Board, type PreviewEntry, type PreviewMode, type Structure } from '../../shared/drawingPreview';
 import { deferPanel } from '../deferPanel';
 import { Overlay } from '../ui/Overlay';
-import { VaultPreviewMedia } from '../plm/vault/VaultUploadDrawer';
+import { VaultPreviewMedia } from '../plm/vault/vaultShared';
 import { Canvas } from './Canvas';
 import { parseDrawing } from './dxf';
 import { styles } from './styles';
@@ -138,6 +138,7 @@ export function Preview({ file, request, siblings = [], onClose }: Props) {
   const [error, fail] = useState('');
   const [stack, navigate] = useState<Selection[]>(archive ? [] : [rootFile]);
   const current = stack.at(-1);
+  const backTarget = stack.at(-2) ?? (archive && current ? rootFile : returnFile);
   const restoreRoot = () => {
     if (!returnFile) return;
     setRootFile(returnFile);
@@ -153,7 +154,7 @@ export function Preview({ file, request, siblings = [], onClose }: Props) {
       restoreRoot();
     }
   };
-  const close = stack.length > (archive ? 0 : 1) || returnFile ? back : onClose;
+  const close = backTarget ? back : onClose;
   useEffect(() => {
     if (!archive) return;
     const controller = new AbortController();
@@ -180,7 +181,9 @@ export function Preview({ file, request, siblings = [], onClose }: Props) {
   return <Overlay className="rd-preview" aria-label="受控图档预览" onRequestClose={close}>
     <style data-rd-preview-styles="">{styles}</style>
     <header>
-      {(stack.length > 1 || returnFile) && <button type="button" onClick={back}>返回原理图</button>}
+      {backTarget && <button type="button" onClick={back}>
+        {previewKind(backTarget.name) === 'archive' ? '返回压缩包' : '返回原理图'}
+      </button>}
       <strong title={rootFile.name}>{current?.board ? '电路板叠层' : current?.name || rootFile.name}</strong>
       <button type="button" onClick={onClose}>关闭预览</button>
     </header>
