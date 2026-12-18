@@ -1,4 +1,8 @@
 import { TimesheetEditDrawer } from './TimesheetEditDrawer';
+import timesheetCss from '../styles/timesheet.css?raw';
+import { injectScopedStyle } from '../styles/injectStyles';
+
+injectScopedStyle('swb-rd-timesheet-styles', timesheetCss);
 import { MonthlyCard } from './MonthlyCard';
 import type { APIClientLike } from '@nocobase/client';
 import { useViewer } from '../viewer';
