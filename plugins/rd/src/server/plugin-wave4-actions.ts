@@ -94,7 +94,7 @@ export function createV2272Actions(db: Database): Record<string, ResourcerAction
     ...createAccessControlActions(db),
     ...createInsightActionsActions(db, { env: {} }),
     ...createGtmActions(db),
-    ...createPartSelectorActions(db, { env: {} }),
+    ...createPartSelectorActions(db, { env: process.env }),
   };
 }
 
