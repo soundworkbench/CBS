@@ -84,6 +84,7 @@ const TargetMaterialsSchema = z.union([
 
 export const EcrCreateSchema = z
   .object({
+    applicantName: z.string().trim().max(80).optional(),
     title: z.string().trim().min(2).max(200),
     reasonType: EcrReasonTypeSchema.optional(),
     targetMaterials: TargetMaterialsSchema,
@@ -112,7 +113,9 @@ export const EcrCreateSchema = z
 export const EcrTransitionSchema = z
   .object({
     ecrNo: z.string().trim().min(1).max(64),
-    action: z.enum(['submit', 'submit_review', 'approve', 'reject', 'convert_to_ecn']),
+    applicantName: z.string().trim().max(80).optional(),
+    expectedApplicant: z.string().max(255).optional(),
+    action: z.enum(['update_applicant', 'submit', 'submit_review', 'approve', 'reject', 'convert_to_ecn']),
     evalNote: z.string().trim().max(1000).optional(),
     switchMode: z.string().trim().max(120).optional(),
     tool: z.string().trim().max(80).optional(),

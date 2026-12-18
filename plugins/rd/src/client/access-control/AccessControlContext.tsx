@@ -16,6 +16,7 @@ import {
 } from './accessControlApi';
 
 export interface WorkbenchCapabilitiesContextValue {
+  displayName?: string;
   loading: boolean;
   loaded: boolean;
   error: string | null;
@@ -125,6 +126,7 @@ export const AccessControlProvider: React.FC<AccessControlProviderProps> = ({
       loaded,
       error,
       userId: profile.userId,
+      displayName: profile.displayName,
       roles: profile.roles,
       standardRoles: profile.standardRoles,
       primaryRole: profile.primaryRole,
