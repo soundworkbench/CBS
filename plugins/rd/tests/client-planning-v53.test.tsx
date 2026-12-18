@@ -74,7 +74,8 @@ describe('v5.3 planning', () => {
     tab('资源平衡');
     const grid = await screen.findByRole('table', { name: '季度 FTE 负荷' });
     expect(grid.querySelectorAll('tbody tr')).toHaveLength(7);
-    expect(grid.querySelectorAll('td')).toHaveLength(28);
+    expect(grid.querySelectorAll('td')).toHaveLength(35);
+    expect(grid.querySelectorAll('tbody tr > td[role="rowheader"]:first-child')).toHaveLength(7);
     unmount();
     mount('rd_member', <PlanBusinessCaseView apiClient={api as any} canViewBusinessFinancials />);
     tab('财务测算');

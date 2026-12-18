@@ -115,32 +115,45 @@ export function CertsAvlTab({
                 onClick={() => onOpenCertDrawer(c)}
               >
                 <td style={{ maxWidth: 260, whiteSpace: 'normal', overflowWrap: 'anywhere' }}>
-                  <Button type="button" variant="link" size="sm" style={{ whiteSpace: 'normal', height: 'auto' }}>
+                  <Button
+                    type="button"
+                    variant="link"
+                    size="sm"
+                    className="rd-cell-clamp-2"
+                    title={c.reportName || c.certNo || c.certType}
+                    style={{ whiteSpace: 'normal', height: 'auto', textAlign: 'start', paddingInline: 0 }}
+                  >
                     {c.reportName || c.certNo || c.certType}
                   </Button>
                   {c.reportName && c.certNo && <small className="plm-code">{c.certNo}</small>}
                 </td>
                 <td>
-                  {c.certType}
-                  {c.reportSubtype && <small className="plm-muted">{c.reportSubtype}</small>}
+                  <div className="rd-col-nowrap">{c.certType}</div>
+                  {c.reportSubtype && <small className="plm-muted rd-cell-clamp-2" title={c.reportSubtype}>{c.reportSubtype}</small>}
                 </td>
                 <td>
-                  {[c.objectCategory, c.productName].filter(Boolean).join(' / ') || '—'}
-                  {c.material && <small className="plm-code">{c.material}</small>}
+                  <div className="rd-cell-clamp-2" title={[c.objectCategory, c.productName].filter(Boolean).join(' / ') || undefined}>
+                    {[c.objectCategory, c.productName].filter(Boolean).join(' / ') || '—'}
+                  </div>
+                  {c.material && <small className="plm-code rd-col-nowrap">{c.material}</small>}
                 </td>
                 <td>
-                  {c.supplierOrClient || c.authority || '—'}
-                  {c.supplierOrClient && c.authority && <small className="plm-muted">{c.authority}</small>}
+                  <div className="rd-cell-clamp-2" title={c.supplierOrClient || c.authority || undefined}>
+                    {c.supplierOrClient || c.authority || '—'}
+                  </div>
+                  {c.supplierOrClient && c.authority && <small className="plm-muted rd-cell-clamp-2" title={c.authority}>{c.authority}</small>}
                 </td>
-                <td>
+                <td className="rd-col-nowrap" style={{ fontVariantNumeric: 'tabular-nums' }}>
                   <div>{c.issuedAt?.slice(0, 10) || '—'}</div>
                   <div>{c.expiresAt?.slice(0, 10) || '—'}</div>
                 </td>
                 <td>
-                  {renderCertExpiryBadge(c)}
-                  {c.safetyCritical && <StatusPill tone="danger">安规关键件</StatusPill>}
+                  <div className="rd-cell-inline">
+                    {renderCertExpiryBadge(c)}
+                    {c.safetyCritical && <StatusPill tone="danger">安规关键件</StatusPill>}
+                  </div>
                 </td>
-                <td style={{ maxWidth: 220 }}><CertResources cert={c} compact /></td>
+                <td className="rd-col-nowrap"><CertResources cert={c} compact /></td>
               </tr>
             ))
           )}

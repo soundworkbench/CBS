@@ -58,10 +58,10 @@ export function InsightsView({
   }
 
   return (
-    <div className="rd-module-root" data-insights-view="true">
+    <div className="rd-module-root" style={{ minWidth: 0 }} data-insights-view="true">
       <WorkbenchPage inset={inset} scrolled={scrolled} onToggleMobileNav={onToggleMobileNav}
         title="机会洞察" actions={<CommandPaletteTrigger onOpen={onOpenCommandPalette} />}>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 16, minWidth: 0 }}>
           <TabList className="sw-tabs" data-variant="pill" aria-label="洞察子视图">
             {(Object.keys(INSIGHTS_SUB_TAB_LABELS) as InsightsSubTab[]).map((tab) => (
               <button

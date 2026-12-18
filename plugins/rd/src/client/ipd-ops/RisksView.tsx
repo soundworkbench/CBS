@@ -425,21 +425,21 @@ export function RisksView({
                       />
                     </TableCell>
                     <TableCell>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                        <span style={{ fontWeight: 500 }}>{item.title}</span>
-                        {item.sourceSystem === 'meegle' && <span className="rd-ro-badge">{item.writebackEnabled ? '飞书同步' : '飞书只读'}</span>}
+                      <div className="rd-cell-inline">
+                        <span className="rd-cell-clamp-2" title={item.title} style={{ fontWeight: 500 }}>{item.title}</span>
+                        {item.sourceSystem === 'meegle' && <span className="rd-ro-badge rd-col-nowrap">{item.writebackEnabled ? '飞书同步' : '飞书只读'}</span>}
                       </div>
-                      <div style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>
+                      <div className="rd-col-nowrap" style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>
                         {item.riskCode}
                         {item.projectId ? ` · ${projectLabelFor(item.projectId, projectMap)}` : ''}
                       </div>
                     </TableCell>
-                    <TableCell><StatusPill tone={RISK_LEVEL_TONE[item.riskLevel]}>{IPD_RISK_LEVEL_LABELS[item.riskLevel]}</StatusPill>
+                    <TableCell className="rd-col-nowrap"><StatusPill tone={RISK_LEVEL_TONE[item.riskLevel]}>{IPD_RISK_LEVEL_LABELS[item.riskLevel]}</StatusPill>
                       {item.riskType && <small>{types.label(item.riskType)}</small>}</TableCell>
-                    <TableCell><div className="rd-cell-ellipsis" title={item.mitigationPlan || '—'}>{item.mitigationPlan || '—'}</div></TableCell>
-                    <TableCell>{item.ownerName || '—'}</TableCell>
-                    <TableCell>{item.dueDate || '—'}</TableCell>
-                    <TableCell><StatusPill tone={RISK_STATUS_TONE[item.status]}>{IPD_RISK_STATUS_LABELS[item.status]}</StatusPill></TableCell>
+                    <TableCell style={{ maxWidth: 280 }}><div className="rd-cell-clamp-2" title={item.mitigationPlan || '—'}>{item.mitigationPlan || '—'}</div></TableCell>
+                    <TableCell className="rd-col-nowrap">{item.ownerName || '—'}</TableCell>
+                    <TableCell className="rd-col-nowrap">{item.dueDate || '—'}</TableCell>
+                    <TableCell className="rd-col-nowrap"><StatusPill tone={RISK_STATUS_TONE[item.status]}>{IPD_RISK_STATUS_LABELS[item.status]}</StatusPill></TableCell>
                   </TableRow>
                 ))
               )}
