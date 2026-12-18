@@ -62,7 +62,8 @@ export async function projectSchedules(db: Database, projects: Row[], nodes?: un
   for (const row of projects) {
     const id = String(row.work_item_id);
     const stored = manualReleaseDay(row);
-    if (stored) result.set(id, schedule(row, stored, today));
+    // Bundled snapshots own their schedule, including an explicitly unscheduled project.
+    if (stored || row.data_source === 'seed') result.set(id, schedule(row, stored, today));
     else pending.set(id, row);
   }
   if (!pending.size) return result;

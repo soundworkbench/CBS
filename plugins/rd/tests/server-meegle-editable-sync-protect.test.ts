@@ -272,6 +272,18 @@ describe('Meegle project manager mapping', () => {
     }
   });
 
+  it('keeps undated seed projects unscheduled without fetching workflow nodes or tasks', async () => {
+    const { db, projects } = setup();
+    await projects.create({ work_item_id: 'sample', data_source: 'seed', planned_release_date: null });
+    const nodes = vi.spyOn(db.getCollection('rd_workflow_nodes').model, 'findAll');
+    const tasks = vi.spyOn(db.collection({ name: 'rd_ipd_tasks' }).model, 'findAll');
+
+    const snap = await buildSnapshotFromDb(db, Date.now(), 'projects');
+    expect(snap.projects).toMatchObject([{ id: 'sample', rel: null, od: 0 }]);
+    expect(nodes).not.toHaveBeenCalled();
+    expect(tasks).not.toHaveBeenCalled();
+  });
+
   it('resolves manual, current and pre-rematch release plans without reviving archived nodes', async () => {
     const { db, projects } = setup();
     const nodes = db.getCollection('rd_workflow_nodes').model;
