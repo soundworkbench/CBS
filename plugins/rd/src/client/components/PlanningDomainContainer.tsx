@@ -1,5 +1,6 @@
 import { TabList } from '../ui/TabList';
-import React, { useState } from 'react';
+import React, { useLayoutEffect, useState } from 'react';
+import { ensurePlmStyles } from '../styles/plm-workspace.theme';
 import type { APIClientLike } from '@nocobase/client';
 import type { PlanningBundleResponse } from '../../shared/types';
 import { CbbTrlScorePanel } from '../cbb-trl-score/index';
@@ -44,6 +45,9 @@ export function PlanningDomainContainer({
   waistSel,
   onSelectNode,
 }: PlanningDomainContainerProps) {
+  useLayoutEffect(() => {
+    ensurePlmStyles();
+  }, []);
   const [subTab, setSubTab] = useState<PlanningDomainSubTab>('waist');
   const activeMeta = PLANNING_TABS.find((t) => t.key === subTab) ?? PLANNING_TABS[0]!;
 

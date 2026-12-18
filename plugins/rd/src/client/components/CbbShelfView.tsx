@@ -7,7 +7,8 @@ import {
 import { errorText } from '../api/feedback';
 import { getCached, invalidateSwr, swrFetch, useSwrScopeKey } from '../api/routeCache';
 import { WorkbenchPage } from './WorkbenchPage';
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { ensurePlmStyles } from '../styles/plm-workspace.theme';
 import type { CbbShelfItem, CbbShelfResponse } from '../../shared/types';
 import { fetchCbbShelf } from '../api/workbenchApi';
 import { CbbTagActionModal, type CbbTagCandidateItem } from '../draft-ebom/index';
@@ -74,6 +75,9 @@ export function CbbShelfView({
   onToast,
 }: CbbShelfViewProps) {
   const swrScopeKey = useSwrScopeKey();
+  useLayoutEffect(() => {
+    ensurePlmStyles();
+  }, []);
   const initialCached = getCached<CbbShelfResponse>(swrScopeKey, 'eng:cbb-shelf');
   const [data, setData] = useState<CbbShelfResponse | null>(initialCached ?? null);
   const [loading, setLoading] = useState<boolean>(!initialCached);

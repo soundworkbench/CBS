@@ -195,6 +195,7 @@
     "shared-plm-cross-link-card": "src/client/compiled/shared-plm-cross-link-card.js",
     "shared-plm-ebom-mode-section": "src/client/compiled/shared-plm-ebom-mode-section.js",
     "shared-plm-server-table": "src/client/compiled/shared-plm-server-table.js",
+    "shared-plm-workspace-theme": "src/client/compiled/shared-plm-workspace-theme.js",
     "shared-post-launch-review-section": "src/client/compiled/shared-post-launch-review-section.js",
     "shared-product-dev-flow-template": "src/client/compiled/shared-product-dev-flow-template.js",
     "shared-product-hub-api": "src/client/compiled/shared-product-hub-api.js",

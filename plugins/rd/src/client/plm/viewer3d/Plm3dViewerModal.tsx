@@ -2,11 +2,14 @@ import { errorText } from '../../api/feedback';
 import React, {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type FormEvent,
 } from 'react';
+import plm3dViewerCoreCss from '../../styles/plm-3d-viewer-core.css?raw';
+import plm3dViewerPanelsCss from '../../styles/plm-3d-viewer-panels.css?raw';
 import { createPortal } from 'react-dom';
 import { OCCT_UNAVAILABLE, resolveOcctAssetBase } from '../occtLoader.js';
 import * as THREE from 'three';
@@ -52,6 +55,22 @@ import { ModelAnnotations } from './markupsSidebar.js';
 
 export { is3dViewableFileName, type Plm3dViewerFileRef };
 
+const PLM_3D_VIEWER_STYLE_ID = 'swb-rd-plm-3d-viewer-styles';
+const plm3dViewerCss = `${plm3dViewerCoreCss}\n${plm3dViewerPanelsCss}`;
+
+function ensurePlm3dViewerStyles(): void {
+  if (typeof document === 'undefined' || !document.head) return;
+  const existing = document.getElementById(PLM_3D_VIEWER_STYLE_ID);
+  if (existing) {
+    if (existing.textContent !== plm3dViewerCss) existing.textContent = plm3dViewerCss;
+    return;
+  }
+  const style = document.createElement('style');
+  style.id = PLM_3D_VIEWER_STYLE_ID;
+  style.textContent = plm3dViewerCss;
+  document.head.appendChild(style);
+}
+
 export interface Plm3dViewerModalProps {
   file: Plm3dViewerFileRef;
   onClose: () => void;
@@ -77,6 +96,10 @@ export function Plm3dViewerModal({
   initialMarkups,
   themeOverride,
 }: Plm3dViewerModalProps) {
+  useLayoutEffect(() => {
+    ensurePlm3dViewerStyles();
+  }, []);
+
   const [isDark, setIsDark] = useState<boolean>(() =>
     themeOverride ? themeOverride === 'dark' : detectDarkTheme(),
   );

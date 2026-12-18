@@ -1,0 +1,768 @@
+export const PLM_WORKSPACE_STYLE_ID = 'swb-rd-plm-styles';
+const PLM_WORKSPACE_CSS = `/* ==================== Scalable SAP PLM UI Extensions ==================== */
+.cry-rd-root .plm-bom-picker {
+  position: relative;
+  min-width: 260px;
+  max-width: 380px;
+}
+.cry-rd-root .plm-bom-picker-trigger {
+  width: 100%;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--card);
+  color: var(--foreground);
+  font: inherit;
+  font-size: var(--t-body, 13.5px);
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+  transition: border-color 120ms var(--ease-out, ease-out), box-shadow 120ms var(--ease-out, ease-out);
+}
+.cry-rd-root .plm-bom-picker-trigger:hover,
+.cry-rd-root .plm-bom-picker-trigger[aria-expanded='true'] {
+  border-color: var(--primary);
+}
+.cry-rd-root .plm-bom-picker-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+}
+.cry-rd-root .plm-bom-picker-popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  width: 420px;
+  max-width: calc(100vw - 40px);
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--card);
+  box-shadow: var(--shadow-card);
+  z-index: 60;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+.cry-rd-root .plm-bom-picker-search {
+  padding: 10px;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.cry-rd-root .plm-bom-picker-search input {
+  width: 100%;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--background);
+  color: var(--foreground);
+  font: inherit;
+  font-size: 12.5px;
+  outline: none;
+}
+.cry-rd-root .plm-bom-picker-search input:focus {
+  border-color: var(--primary);
+  background: var(--card);
+}
+.cry-rd-root .plm-bom-picker-section {
+  padding: 6px 10px 4px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted-foreground);
+  background: var(--muted);
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.cry-rd-root .plm-bom-picker-list {
+  max-height: 290px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+}
+.cry-rd-root .plm-bom-picker-item {
+  width: 100%;
+  padding: 8px 12px;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  transition: background-color 100ms ease-out;
+}
+.cry-rd-root .plm-bom-picker-item:last-child {
+  border-bottom: 0;
+}
+.cry-rd-root .plm-bom-picker-item:hover {
+  background: var(--accent);
+}
+.cry-rd-root .plm-bom-picker-item.is-active {
+  background: var(--accent);
+}
+.cry-rd-root .plm-bom-picker-item-main {
+  min-width: 0;
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.cry-rd-root .plm-bom-picker-item-name {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--foreground);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cry-rd-root .plm-bom-picker-item-sub {
+  font-size: 11.5px;
+  color: var(--muted-foreground);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.cry-rd-root .plm-bom-picker-empty {
+  padding: 18px 12px;
+  text-align: center;
+  font-size: 12.5px;
+  color: var(--muted-foreground);
+}
+
+/* SAP Material Type Badges (FERT / HALB / ROH / HAWA) */
+.cry-rd-root .plm-sap-type {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: var(--radius);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.cry-rd-root .plm-sap-type--fert {
+  background: var(--accent);
+  color: var(--primary);
+}
+.cry-rd-root .plm-sap-type--halb {
+  background: var(--accent);
+  color: var(--primary);
+}
+.cry-rd-root .plm-sap-type--roh {
+  background: color-mix(in srgb, var(--chart-2) 12%, var(--card));
+  color: color-mix(in srgb, var(--chart-2) 60%, var(--foreground));
+}
+.cry-rd-root .plm-sap-type--hawa {
+  background: color-mix(in srgb, var(--chart-5) 12%, var(--card));
+  color: color-mix(in srgb, var(--chart-5) 60%, var(--foreground));
+}
+.cry-rd-root .plm-sap-type--other {
+  background: var(--muted);
+  color: var(--muted-foreground);
+}
+
+/* Inline Parts Search Input inside Material Master Bar */
+.cry-rd-root .plm-inline-search {
+  width: 240px;
+  max-width: 100%;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--card);
+  color: var(--foreground);
+  font: inherit;
+  font-size: 12.5px;
+  outline: none;
+  transition: border-color 120ms ease-out;
+}
+.cry-rd-root .plm-inline-search:focus {
+  border-color: var(--primary);
+}
+
+/* Compact Pagination Footer */
+.cry-rd-root .plm-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 22px;
+  border-top: 1px solid var(--border);
+  background: var(--muted);
+  font-size: 12.5px;
+  color: var(--muted-foreground);
+  flex-wrap: wrap;
+}
+.cry-rd-root .plm-pagination-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.cry-rd-root .plm-pagination-page {
+  font-variant-numeric: tabular-nums;
+  color: var(--foreground);
+  font-weight: 500;
+  padding: 0 4px;
+}
+
+/* Compact Where-Used SAP Parents Table in Drawer */
+.cry-rd-root .plm-wu-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  margin-top: 6px;
+}
+.cry-rd-root .plm-wu-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+.cry-rd-root .plm-wu-table th {
+  text-align: left;
+  padding: 6px 8px;
+  font-weight: 600;
+  color: var(--muted-foreground);
+  background: var(--muted);
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+}
+.cry-rd-root .plm-wu-table td {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border);
+  vertical-align: middle;
+}
+.cry-rd-root .plm-wu-table tr:last-child td {
+  border-bottom: 0;
+}
+.cry-rd-root .plm-wu-table tbody tr {
+  cursor: pointer;
+  transition: background-color 100ms ease-out;
+}
+.cry-rd-root .plm-wu-table tbody tr:hover {
+  background: var(--accent);
+}
+.cry-rd-root .plm-wu-parent-name {
+  display: block;
+  max-width: 170px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--foreground);
+  font-weight: 500;
+}
+.cry-rd-root .plm-lvl-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 5px;
+  border-radius: 3px;
+  background: var(--muted);
+  color: var(--foreground);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+/* ==================== PLM P2 + P3 Scoped UI Tokens (Light & Dark) ==================== */
+.cry-rd-root .plm-bar--subhead {
+  background: var(--muted);
+  border-bottom: 1px solid var(--border);
+}
+
+.cry-rd-root .plm-facet-cnt {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-left: 5px;
+  padding: 0 5px;
+  min-width: 18px;
+  height: 16px;
+  border-radius: 9999px;
+  background: var(--muted);
+  color: var(--muted-foreground);
+  font-size: 10.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.cry-rd-root .plm-facet-cnt--danger {
+  background: color-mix(in srgb, var(--destructive) 10%, var(--card));
+  color: var(--destructive);
+}
+.cry-rd-root .plm-facet-cnt--warn {
+  background: color-mix(in srgb, var(--chart-5) 12%, var(--card));
+  color: color-mix(in srgb, var(--chart-5) 60%, var(--foreground));
+}
+
+.cry-rd-root .plm-drawer-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.cry-rd-root .plm-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.cry-rd-root .plm-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.cry-rd-root .plm-seg-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  padding: 3px;
+  border-radius: var(--r-ctrl, 6px);
+  background: var(--muted);
+  border: 1px solid var(--border);
+  gap: 3px;
+}
+.cry-rd-root .plm-seg-inline {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: var(--r-ctrl, 6px);
+  background: var(--muted);
+  border: 1px solid var(--border);
+  gap: 2px;
+}
+.cry-rd-root .plm-seg-btn {
+  border: 0;
+  background: transparent;
+  color: var(--muted-foreground);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  padding: 5px 10px;
+  border-radius: 4px;
+  cursor: pointer;
+  transition: background-color 140ms var(--ease-out, ease-out), color 140ms ease-out, box-shadow 140ms ease-out;
+}
+.cry-rd-root .plm-seg-btn.is-active {
+  background: var(--card);
+  color: var(--foreground);
+  font-weight: 600;
+  box-shadow: var(--shadow-card);
+}
+
+.cry-rd-root .plm-chip-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.cry-rd-root .plm-choice-chip {
+  padding: 4px 12px;
+  border-radius: var(--r-pill, 99999px);
+  border: 1px solid var(--border);
+  background: var(--card);
+  color: var(--foreground);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 120ms ease-out;
+}
+.cry-rd-root .plm-choice-chip.is-active {
+  border-color: var(--primary);
+  background: var(--accent);
+  color: var(--primary);
+  font-weight: 600;
+}
+
+.cry-rd-root .plm-compact-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 6px;
+}
+.cry-rd-root .plm-compact-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: var(--r-ctrl, 6px);
+  border: 1px solid var(--border);
+  background: var(--background);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  transition: background-color 110ms ease-out, border-color 110ms ease-out;
+}
+.cry-rd-root .plm-compact-row.is-click {
+  cursor: pointer;
+}
+.cry-rd-root .plm-compact-row.is-click:hover {
+  background: var(--accent);
+  border-color: var(--border);
+}
+.cry-rd-root .plm-compact-row.is-disabled {
+  opacity: 0.58;
+  cursor: not-allowed;
+}
+.cry-rd-root .plm-compact-main {
+  min-width: 0;
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.cry-rd-root .plm-compact-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--foreground);
+  min-width: 0;
+}
+.cry-rd-root .plm-compact-sub {
+  font-size: 11.5px;
+  color: var(--muted-foreground);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cry-rd-root .plm-compact-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.cry-rd-root .plm-diff-summary-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.cry-rd-root .plm-inline-check {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--muted-foreground);
+  cursor: pointer;
+}
+
+/* CCB 4-Department Signoff Matrix */
+.cry-rd-root .plm-ccb-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 6px;
+}
+.cry-rd-root .plm-ccb-card {
+  padding: 8px 10px;
+  border-radius: var(--r-ctrl, 6px);
+  border: 1px solid var(--border);
+  background: var(--background);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.cry-rd-root .plm-ccb-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 12.5px;
+}
+.cry-rd-root .plm-ccb-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+/* SoD Pilot Override Guardrail Box */
+.cry-rd-root .plm-sod-box {
+  padding: 10px 12px;
+  border-radius: var(--r-ctrl, 6px);
+  border: 1px solid color-mix(in srgb, var(--chart-5) 60%, var(--foreground));
+  background: color-mix(in srgb, var(--chart-5) 12%, var(--card));
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.cry-rd-root .plm-sod-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: color-mix(in srgb, var(--chart-5) 60%, var(--foreground));
+}
+
+/* Compact Buttons & Row Actions */
+.cry-rd-root .plm-btn-xs {
+  height: 24px;
+  padding: 0 8px;
+  font-size: 11.5px;
+}
+.cry-rd-root .cs-btn--danger {
+  background: var(--destructive);
+  color: var(--primary-foreground);
+  border-color: transparent;
+}
+.cry-rd-root .cs-btn--danger:hover {
+  filter: brightness(0.92);
+}
+.cry-rd-root .plm-row-actions {
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+  gap: 5px;
+}
+.cry-rd-root [data-plm-table]:is([data-plm-table="parts"], [data-plm-table="vault-files"]) :is(th, td) {
+  padding: 7px 10px;
+}
+.cry-rd-root :is([data-plm-table="parts"], [data-plm-table="vault-files"]) td:last-child {
+  width: 1%;
+  white-space: nowrap;
+}
+.cry-rd-root [data-plm-table="parts"] td:nth-child(2) { min-width: 12rem; }
+.cry-rd-root [data-plm-table="parts"] td:nth-child(2) small { display: block; }
+.cry-rd-root [data-plm-table="vault-files"] .plm-file-cell { min-width: 14rem; }
+.cry-rd-root [data-plm-table="vault-files"] .plm-row-actions > button { flex: none; }
+.cry-rd-root .plm-select-compact {
+  height: 26px;
+  padding: 0 22px 0 8px;
+  font-size: 12px;
+}
+
+/* Vault Preview & Watermark Banner */
+.cry-rd-root .plm-vault-preview-frame {
+  border-radius: var(--r-ctrl, 6px);
+  border: 1px solid var(--border);
+  background: var(--background);
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 240px;
+}
+.cry-rd-root .plm-vault-preview-img {
+  display: block;
+  max-width: 100%;
+  max-height: 440px;
+  object-fit: contain;
+}
+.cry-rd-root .plm-vault-preview-pdf {
+  width: 100%;
+  height: 460px;
+  border: 0;
+  background: var(--card);
+}
+.cry-rd-root .plm-watermark-banner {
+  padding: 8px 12px;
+  border-radius: var(--r-ctrl, 6px);
+  border: 1px solid var(--primary);
+  background: var(--accent);
+  color: var(--primary);
+  font-size: 12px;
+  font-weight: 600;
+  text-align: center;
+  letter-spacing: 0.02em;
+}
+
+/* CAD Integration Bridge Grid */
+.cry-rd-root .plm-bridge-wrap {
+  display: flex;
+  flex-direction: column;
+}
+.cry-rd-root .plm-bridge-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  padding: 16px 22px 20px;
+}
+.cry-rd-root .plm-bridge-card {
+  padding: 14px 16px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--background);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.cry-rd-root .plm-bridge-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13.5px;
+  color: var(--foreground);
+}
+
+/* Tab 5: Crisp 1-Row Sync Freshness Bar */
+.cry-rd-root .plm-sync-health-strip {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 18px;
+  padding: 10px 18px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--card);
+  font-size: 12.5px;
+}
+.cry-rd-root .plm-sync-health-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.cry-rd-root .plm-sync-health-item--end {
+  margin-left: auto;
+}
+.cry-rd-root .plm-sync-health-label {
+  color: var(--muted-foreground);
+}
+.cry-rd-root .plm-sync-health-val {
+  color: var(--foreground);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.cry-rd-root .plm-health-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 9999px;
+  flex-shrink: 0;
+}
+.cry-rd-root .plm-health-dot--fresh {
+  background: color-mix(in srgb, var(--chart-2) 60%, var(--foreground));
+}
+.cry-rd-root .plm-health-dot--warn {
+  background: color-mix(in srgb, var(--chart-5) 60%, var(--foreground));
+}
+.cry-rd-root .plm-health-dot--alert {
+  background: var(--destructive);
+}
+
+/* Cross-Module Flow TR Readiness Card */
+.cry-rd-root .plm-tr-card {
+  margin-top: 10px;
+  padding: 12px 14px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--background);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.cry-rd-root .plm-tr-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.cry-rd-root .plm-tr-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.cry-rd-root .plm-tr-row {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  background: var(--card);
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 3px;
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 110ms ease-out, background-color 110ms ease-out;
+}
+.cry-rd-root .plm-tr-row:hover {
+  border-color: var(--border);
+  background: var(--accent);
+}
+.cry-rd-root .plm-tr-row-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+.cry-rd-root .plm-tr-row-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.cry-rd-root .plm-tr-label {
+  font-weight: 500;
+  color: var(--foreground);
+  line-height: 1.35;
+}
+.cry-rd-root .plm-tr-arrow {
+  color: var(--muted-foreground);
+  font-size: 11.5px;
+  flex-shrink: 0;
+}
+.cry-rd-root .plm-tr-detail {
+  color: var(--muted-foreground);
+  font-size: 11.5px;
+  line-height: 1.45;
+  padding-left: 14px;
+  white-space: normal;
+  word-break: break-word;
+}
+
+/* Responsive Breakpoints down to 700px / Mobile */
+@media (max-width: 960px) {
+  .cry-rd-root .plm-bridge-grid {
+    grid-template-columns: 1fr;
+    padding: 12px 14px 16px;
+  }
+  .cry-rd-root .plm-sync-health-item--end {
+    margin-left: 0;
+  }
+}
+@media (max-width: 700px) {
+  .cry-rd-root .plm-grid-2,
+  .cry-rd-root .plm-grid-3,
+  .cry-rd-root .plm-ccb-grid {
+    grid-template-columns: 1fr;
+  }
+  .cry-rd-root .plm-bar {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+}`;
+export function ensurePlmStyles(): void {
+  if (typeof document === 'undefined' || !document.head) return;
+  const existing = document.getElementById(PLM_WORKSPACE_STYLE_ID);
+  if (existing) {
+    if (existing.textContent !== PLM_WORKSPACE_CSS) existing.textContent = PLM_WORKSPACE_CSS;
+    return;
+  }
+  const style = document.createElement('style');
+  style.id = PLM_WORKSPACE_STYLE_ID;
+  style.textContent = PLM_WORKSPACE_CSS;
+  document.head.appendChild(style);
+}

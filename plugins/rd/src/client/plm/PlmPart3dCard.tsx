@@ -1,6 +1,7 @@
 import { errorText } from '../api/feedback';
 import { formatFileSize } from '../ui/formatFileSize';
-import React, { useEffect, useRef, useState, type ChangeEvent } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent } from 'react';
+import plmPart3dCardCss from '../styles/plm-part-3d-card.css?raw';
 import { Box, Upload } from 'lucide-react';
 import type { PlmPart, PlmVaultFile } from '../../shared/plm/index.js';
 import {
@@ -15,6 +16,20 @@ import type { Plm3dViewerFileRef } from './Plm3dViewerModal.js';
 const DRAWER_DIRECT_3D_UPLOAD_LIMIT = 8 * 1024 * 1024;
 const DRAWER_MAX_3D_UPLOAD_BYTES = 200 * 1024 * 1024;
 const DRAWER_CHUNK_SIZE_BYTES = 2 * 1024 * 1024;
+const PART_3D_CARD_STYLE_ID = 'swb-rd-plm-part-3d-card-styles';
+
+function ensurePart3dCardStyles(): void {
+  if (typeof document === 'undefined' || !document.head) return;
+  const existing = document.getElementById(PART_3D_CARD_STYLE_ID);
+  if (existing) {
+    if (existing.textContent !== plmPart3dCardCss) existing.textContent = plmPart3dCardCss;
+    return;
+  }
+  const style = document.createElement('style');
+  style.id = PART_3D_CARD_STYLE_ID;
+  style.textContent = plmPart3dCardCss;
+  document.head.appendChild(style);
+}
 
 function readBlobAsBase64(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -89,6 +104,9 @@ export function PlmPart3dCard({
   onToast,
 }: PlmPart3dCardProps) {
   const [uploading3d, setUploading3d] = useState(false);
+  useLayoutEffect(() => {
+    ensurePart3dCardStyles();
+  }, []);
   const [upload3dLabel, setUpload3dLabel] = useState<string>('');
   const [upload3dError, setUpload3dError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);

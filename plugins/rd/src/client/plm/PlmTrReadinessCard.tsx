@@ -1,6 +1,7 @@
 import { ArrowRight } from 'lucide-react';
 import React from 'react';
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useState } from 'react';
+import { ensurePlmStyles } from '../styles/plm-workspace.theme';
 import { fetchTrReadiness } from './plmApi.js';
 import type {
   PlmTrReadinessCheckItem,
@@ -28,6 +29,10 @@ export function PlmTrReadinessCard({
 }: PlmTrReadinessCardProps) {
   const [data, setData] = useState<PlmTrReadinessResponse | null>(null);
   const [loading, setLoading] = useState<boolean>(false);
+
+  useLayoutEffect(() => {
+    ensurePlmStyles();
+  }, []);
 
   useEffect(() => {
     let cancelled = false;

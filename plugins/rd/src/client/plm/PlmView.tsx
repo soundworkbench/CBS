@@ -14,6 +14,7 @@ import type { PlmDrawerPayload } from './PlmDetailContent.js';
 import { buildPlmDrawerPayload } from './PlmDrawerSync.js';
 import { usePlmWorkspaceState, type PlmTabKey } from './usePlmWorkspaceState.js';
 import { deferPanel } from '../deferPanel';
+import { ensurePlmStyles } from '../styles/plm-workspace.theme';
 
 const OptimizationPanel = deferPanel(() => import('../plm-optimization').then(m => m.OptimizationPanel));
 const DualSourceSelectorPanel = deferPanel(() => import('../part-selector').then(m => m.DualSourceSelectorPanel));
@@ -110,6 +111,9 @@ export function PlmView({
   onOpenCommandPalette,
 }: PlmViewProps) {
   const canWrite = useWorkbenchRoleAccess(WORKBENCH_WRITE_ALLOWED_ROLES);
+  useLayoutEffect(() => {
+    ensurePlmStyles();
+  }, []);
   const canEditPartMaster = useWorkbenchRoleAccess(RD_PART_MASTER_EDIT_ROLES);
   const [partDetailRevision, setPartDetailRevision] = useState(0);
   const refreshPartDetail = useCallback((sap: string) => {

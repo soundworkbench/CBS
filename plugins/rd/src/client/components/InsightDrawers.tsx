@@ -1,7 +1,8 @@
 import { errorText } from '../api/feedback';
 import { Textarea } from '@soundworkbench/workbench-kit/patterns';
 import { RdSelect } from '../ui/RdSelect';
-import React, { useEffect, useState, type FormEvent } from 'react';
+import React, { useEffect, useLayoutEffect, useState, type FormEvent } from 'react';
+import { ensurePlmStyles } from '../styles/plm-workspace.theme';
 import type {
   InsightCategory,
   InsightCreateInput,
@@ -72,6 +73,9 @@ export function InsightRemediationDrawer({
   onJumpToPlm,
 }: InsightRemediationDrawerProps) {
   const [assigneeName, setAssigneeName] = useState(issue.assigneeName);
+  useLayoutEffect(() => {
+    ensurePlmStyles();
+  }, []);
   const [status, setStatus] = useState<InsightStatus>(issue.status);
   const [dueDate, setDueDate] = useState(issue.dueDate);
   const [resolutionNote, setResolutionNote] = useState(issue.resolutionNote);
@@ -275,6 +279,9 @@ export interface InsightCreateDrawerProps {
 }
 
 export function InsightCreateDrawer({ onCreate, onCancel }: InsightCreateDrawerProps) {
+  useLayoutEffect(() => {
+    ensurePlmStyles();
+  }, []);
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState<InsightCategory>('product_tree_gap');
   const [severity, setSeverity] = useState<InsightSeverity>('P1');

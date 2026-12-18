@@ -50,3 +50,55 @@ it('uses the injected host client for an authenticated read without falling back
   await expect(fetchRdSnapshot()).rejects.toMatchObject({ status: 401 });
   expect(fallback).not.toHaveBeenCalled();
 });
+
+it('keeps PLM and 3D viewer CSS out of initial overrides and injects them on demand', async () => {
+  const { SCOPED_PLUGIN_OVERRIDES_CSS } = await import('../src/client/styles/overrides.theme');
+  expect(SCOPED_PLUGIN_OVERRIDES_CSS).not.toContain('.plm-bom-picker-trigger');
+  expect(SCOPED_PLUGIN_OVERRIDES_CSS).not.toContain('.plm-tr-card');
+  expect(SCOPED_PLUGIN_OVERRIDES_CSS).not.toContain('.plm-3d-backdrop');
+  expect(SCOPED_PLUGIN_OVERRIDES_CSS).not.toContain('.plm-drawer-3d-card');
+
+  const { ensurePlmStyles, PLM_WORKSPACE_STYLE_ID } = await import('../src/client/styles/plm-workspace.theme');
+  document.getElementById(PLM_WORKSPACE_STYLE_ID)?.remove();
+  ensurePlmStyles();
+  const plmStyle = document.getElementById(PLM_WORKSPACE_STYLE_ID);
+  expect(plmStyle?.textContent).toContain('.plm-bom-picker');
+  expect(plmStyle?.textContent).toContain('.plm-tr-card');
+  plmStyle?.remove();
+
+  const { PlmPart3dCard } = await import('../src/client/plm/PlmPart3dCard');
+  document.getElementById('swb-rd-plm-part-3d-card-styles')?.remove();
+  render(
+    <PlmPart3dCard
+      part={{
+        sap: 'P-001',
+        name: 'Demo Part',
+        rev: 'A',
+        tool: 'SolidWorks',
+        category: '结构件',
+        reuse: '专用件',
+        lifecycle: 'WIP',
+        lockLabel: '受控',
+        sapSyncStatus: 'synced',
+        shape: 'enclosure',
+        owner: 'R&D',
+        spec: '100x50mm',
+        unit: 'PCS',
+        files: [],
+        avl: [],
+        usedIn: [],
+        history: [],
+        updatedAt: '2026-01-01T00:00:00Z',
+      }}
+      attached3dFiles={[]}
+    />,
+  );
+  const cardStyle = document.getElementById('swb-rd-plm-part-3d-card-styles');
+  expect(cardStyle).not.toBeNull();
+  cardStyle?.remove();
+
+  const { readFileSync } = await import('node:fs');
+  const { resolve } = await import('node:path');
+  expect(readFileSync(resolve(process.cwd(), 'src/client/styles/plm-part-3d-card.css'), 'utf8')).toContain('.plm-drawer-3d-card');
+  expect(readFileSync(resolve(process.cwd(), 'src/client/styles/plm-3d-viewer-core.css'), 'utf8')).toContain('.plm-3d-backdrop');
+});
