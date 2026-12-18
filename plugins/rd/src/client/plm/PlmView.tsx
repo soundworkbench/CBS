@@ -27,7 +27,10 @@ const Plm3dViewerModal = deferPanel(() => import('./Plm3dViewerModal.js').then(m
 
 export async function preloadPlmTab(tab?: PlmTabKey): Promise<void> {
   if (tab === 'parts' || tab === 'bom') await PlmBomTree.preload();
-  if (tab === 'cad') await PlmCadVault.preload();
+  else if (tab === 'cad') await PlmCadVault.preload();
+  else if (tab === 'ecn') await PlmEcnBoard.preload();
+  else if (tab === 'quality') await PlmQualityComplianceView.preload();
+  else if (tab === 'sap') await PlmSapBoundary.preload();
 }
 
 export type { PlmTabKey };

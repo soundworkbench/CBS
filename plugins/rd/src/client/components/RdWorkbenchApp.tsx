@@ -67,13 +67,29 @@ const panels = {
 };
 
 export function preloadRoute(path: string) {
-  const route = readInitialRoute(undefined, { pathname: path, hash: '' });
+  const [pathname, rawSearch = ''] = path.split(/[?#]/);
+  const tab = rawSearch ? (new URLSearchParams(rawSearch).get('tab') ?? undefined) : undefined;
+  const route = readInitialRoute(undefined, { pathname, search: rawSearch ? `?${rawSearch}` : '', hash: '' });
   const panel = panels[route.nav].preload();
   if (route.projectDetailId) {
-    return Promise.all([panel, ProjectDetailPage.preload()]);
+    return Promise.all([
+      panel,
+      ProjectDetailPage.preload().then(() => import('./ProjectDetailPage').then(m => m.preloadProjectDetailTab?.(tab))),
+    ]);
   }
-  if (route.nav !== 'plm') return panel;
-  return Promise.all([panel, import('../plm/PlmView').then(m => m.preloadPlmTab(route.plmTab))]);
+  if (route.nav === 'plm') {
+    return Promise.all([panel, import('../plm/PlmView').then(m => m.preloadPlmTab(route.plmTab))]);
+  }
+  if (route.nav === 'eng-prototypes') {
+    return Promise.all([panel, import('../engineering-ext/engineeringExtBundle').then(m => m.preloadEngPrototypesTab?.(tab))]);
+  }
+  if (route.nav === 'admin') {
+    const sub = tab && Object.hasOwn(adminPanels, tab)
+      ? adminPanels[tab as keyof typeof adminPanels]
+      : adminPanels.admin;
+    return Promise.all([panel, sub.preload()]);
+  }
+  return panel;
 }
 
 export interface RdWorkbenchAppProps {
@@ -305,6 +321,7 @@ function RdWorkbenchView({
     refreshCurrentProject,
   } = useWorkbenchData({
     apiClient, nav, createWizardOpen,
+    skipInsightsBadge: shellNavigation || !rootElement,
     onDefaultProjectId: selectDefaultProject,
     showToast,
   });

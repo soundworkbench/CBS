@@ -1,5 +1,5 @@
 import { useViewer } from '../viewer';
-import { getCached, invalidateSwr, pages, swrFetch, useSwrScopeKey } from '../api/routeCache';
+import { getCached, invalidateSwr, reconciliationPage, swrFetch, useSwrScopeKey } from '../api/routeCache';
 import {
   Alert, Badge, Button, WorkbenchDataTable, WorkbenchDataTableToolbar, WorkbenchStatCard, WorkbenchStatGrid,
 } from '@soundworkbench/workbench-kit/patterns';
@@ -68,7 +68,7 @@ export function ProductReconciliation({
   const canWrite = capabilities.canWriteWorkbench;
   const swrScopeKey = useSwrScopeKey();
   const viewer = useViewer();
-  const initialCached = pages.insights.get(viewer) ?? getCached<InsightsListResponse>(swrScopeKey, 'insights:list') ?? null;
+  const initialCached = reconciliationPage.get(viewer) ?? getCached<InsightsListResponse>(swrScopeKey, 'insights:list') ?? null;
   const [data, setData] = useState<InsightsListResponse | null>(() => initialCached);
   const [loading, setLoading] = useState<boolean>(() => !initialCached);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -87,7 +87,7 @@ export function ProductReconciliation({
       const res = await swrFetch(
         swrScopeKey,
         'insights:list',
-        () => pages.insights.refresh(viewer, () => fetchInsightsList()),
+        () => reconciliationPage.refresh(viewer, () => fetchInsightsList()),
         { forceRefresh },
       );
       setData(res);

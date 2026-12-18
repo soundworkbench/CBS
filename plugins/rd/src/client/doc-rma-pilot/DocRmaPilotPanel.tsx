@@ -1,4 +1,5 @@
 import { errorText } from '../api/feedback';
+import { getCached, invalidateSwr, swrFetch, useSwrScopeKey } from '../api/routeCache';
 import { TabList } from '../ui/TabList';
 import React, { useCallback, useEffect, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
@@ -7,8 +8,10 @@ import type {
   AllocateDocNoResult,
   DocCategory,
   DocNumberSequenceRecord,
+  DocTemplateListResponse,
   DocTemplateRecord,
   DocTemplateUpsertInput,
+  PilotBatchListResponse,
   PilotBatchRecord,
   PilotBatchStatus,
   PilotBatchSummary,
@@ -16,6 +19,7 @@ import type {
   PilotPhase,
   PilotYieldTrendResponse,
   RmaFeedbackRecord,
+  RmaListResponse,
   RmaSeverity,
   RmaStatus,
   RmaUpsertInput,
@@ -100,6 +104,8 @@ export function DocRmaPilotPanel({
 }: DocRmaPilotPanelProps) {
   const hookApi = useDocRmaPilotApi(apiClient);
   const api = explicitApi ?? hookApi;
+  const swrScopeKey = useSwrScopeKey(apiClient);
+  const useSwr = !explicitApi;
 
   const [activeTab, setActiveTab] = useState<DocRmaPilotTabKey>(initialTab);
   useEffect(() => {
@@ -109,39 +115,56 @@ export function DocRmaPilotPanel({
   const [busy, setBusy] = useState(false);
 
   // Segment 1: Controlled Doc Templates & Numbering
-  const [templates, setTemplates] = useState<DocTemplateRecord[]>([]);
-  const [sequences, setSequences] = useState<DocNumberSequenceRecord[]>([]);
   const [docSearchQ, setDocSearchQ] = useState('');
   const [docCategory, setDocCategory] = useState<DocCategory | 'ALL'>('ALL');
+  const docsKey = `doc-rma-pilot:docs:${docCategory}:${docSearchQ.trim()}`;
+  const initialDocs = useSwr ? getCached<DocTemplateListResponse>(swrScopeKey, docsKey) : undefined;
+  const [templates, setTemplates] = useState<DocTemplateRecord[]>(() => initialDocs?.rows ?? []);
+  const [sequences, setSequences] = useState<DocNumberSequenceRecord[]>(() => initialDocs?.sequences ?? []);
   const [loadingDocs, setLoadingDocs] = useState(false);
   const [lastAllocated, setLastAllocated] = useState<AllocateDocNoResult | null>(null);
 
   // Segment 2: RMA Quality Feedback
-  const [rmaRows, setRmaRows] = useState<RmaFeedbackRecord[]>([]);
-  const [rmaStatusCounts, setRmaStatusCounts] = useState<Record<RmaStatus, number>>(EMPTY_RMA_STATUS);
-  const [rmaSeverityCounts, setRmaSeverityCounts] = useState<Record<RmaSeverity, number>>(EMPTY_RMA_SEVERITY);
   const [rmaSearchQ, setRmaSearchQ] = useState('');
   const [rmaStatusFilter, setRmaStatusFilter] = useState<RmaStatus | 'ALL'>('ALL');
   const [rmaSeverityFilter, setRmaSeverityFilter] = useState<RmaSeverity | 'ALL'>('ALL');
+  const rmaKey = `doc-rma-pilot:rma:${rmaStatusFilter}:${rmaSeverityFilter}:${rmaSearchQ.trim()}`;
+  const initialRma = useSwr ? getCached<RmaListResponse>(swrScopeKey, rmaKey) : undefined;
+  const [rmaRows, setRmaRows] = useState<RmaFeedbackRecord[]>(() => initialRma?.rows ?? []);
+  const [rmaStatusCounts, setRmaStatusCounts] = useState<Record<RmaStatus, number>>(() => initialRma?.countsByStatus ?? EMPTY_RMA_STATUS);
+  const [rmaSeverityCounts, setRmaSeverityCounts] = useState<Record<RmaSeverity, number>>(() => initialRma?.countsBySeverity ?? EMPTY_RMA_SEVERITY);
   const [loadingRma, setLoadingRma] = useState(false);
 
   // Segment 3: Pilot Batches
-  const [pilotRows, setPilotRows] = useState<PilotBatchRecord[]>([]);
-  const [pilotSummary, setPilotSummary] = useState<PilotBatchSummary>(EMPTY_PILOT_SUMMARY);
-  const [pilotTrend, setPilotTrend] = useState<PilotYieldTrendResponse | null>(null);
   const [pilotSearchQ, setPilotSearchQ] = useState('');
   const [pilotPhaseFilter, setPilotPhaseFilter] = useState<PilotPhase | 'ALL'>('ALL');
   const [pilotStatusFilter, setPilotStatusFilter] = useState<PilotBatchStatus | 'ALL'>('ALL');
+  const pilotKey = `doc-rma-pilot:pilot:${pilotPhaseFilter}:${pilotStatusFilter}:${pilotSearchQ.trim()}`;
+  const pilotTrendKey = 'doc-rma-pilot:pilot-trend';
+  const initialPilot = useSwr ? getCached<PilotBatchListResponse>(swrScopeKey, pilotKey) : undefined;
+  const initialPilotTrend = useSwr ? getCached<PilotYieldTrendResponse>(swrScopeKey, pilotTrendKey) : undefined;
+  const [pilotRows, setPilotRows] = useState<PilotBatchRecord[]>(() => initialPilot?.rows ?? []);
+  const [pilotSummary, setPilotSummary] = useState<PilotBatchSummary>(() => initialPilot?.summary ?? EMPTY_PILOT_SUMMARY);
+  const [pilotTrend, setPilotTrend] = useState<PilotYieldTrendResponse | null>(() => initialPilotTrend ?? null);
   const [loadingPilot, setLoadingPilot] = useState(false);
 
-  const loadDocs = useCallback(async () => {
-    setLoadingDocs(true);
+  const loadDocs = useCallback(async (forceRefresh = false) => {
+    const cached = useSwr && !forceRefresh ? getCached<DocTemplateListResponse>(swrScopeKey, docsKey) : undefined;
+    if (cached) {
+      setTemplates(cached.rows);
+      setSequences(cached.sequences);
+    } else {
+      setLoadingDocs(true);
+    }
     setErrorBanner(null);
     try {
-      const res = await api.listDocTemplates({
+      const fetchFn = () => api.listDocTemplates({
         q: docSearchQ.trim() || undefined,
         doc_category: docCategory,
       });
+      const res = useSwr
+        ? await swrFetch(swrScopeKey, docsKey, fetchFn, { forceRefresh })
+        : await fetchFn();
       setTemplates(res.rows);
       setSequences(res.sequences);
     } catch (err) {
@@ -149,17 +172,27 @@ export function DocRmaPilotPanel({
     } finally {
       setLoadingDocs(false);
     }
-  }, [api, docSearchQ, docCategory]);
+  }, [api, docSearchQ, docCategory, docsKey, swrScopeKey, useSwr]);
 
-  const loadRma = useCallback(async () => {
-    setLoadingRma(true);
+  const loadRma = useCallback(async (forceRefresh = false) => {
+    const cached = useSwr && !forceRefresh ? getCached<RmaListResponse>(swrScopeKey, rmaKey) : undefined;
+    if (cached) {
+      setRmaRows(cached.rows);
+      setRmaStatusCounts(cached.countsByStatus);
+      setRmaSeverityCounts(cached.countsBySeverity);
+    } else {
+      setLoadingRma(true);
+    }
     setErrorBanner(null);
     try {
-      const res = await api.listRmaFeedbacks({
+      const fetchFn = () => api.listRmaFeedbacks({
         q: rmaSearchQ.trim() || undefined,
         status: rmaStatusFilter,
         severity: rmaSeverityFilter,
       });
+      const res = useSwr
+        ? await swrFetch(swrScopeKey, rmaKey, fetchFn, { forceRefresh })
+        : await fetchFn();
       setRmaRows(res.rows);
       setRmaStatusCounts(res.countsByStatus);
       setRmaSeverityCounts(res.countsBySeverity);
@@ -168,19 +201,29 @@ export function DocRmaPilotPanel({
     } finally {
       setLoadingRma(false);
     }
-  }, [api, rmaSearchQ, rmaStatusFilter, rmaSeverityFilter]);
+  }, [api, rmaSearchQ, rmaStatusFilter, rmaSeverityFilter, rmaKey, swrScopeKey, useSwr]);
 
-  const loadPilot = useCallback(async () => {
-    setLoadingPilot(true);
+  const loadPilot = useCallback(async (forceRefresh = false) => {
+    const cachedList = useSwr && !forceRefresh ? getCached<PilotBatchListResponse>(swrScopeKey, pilotKey) : undefined;
+    const cachedTrend = useSwr && !forceRefresh ? getCached<PilotYieldTrendResponse>(swrScopeKey, pilotTrendKey) : undefined;
+    if (cachedList) {
+      setPilotRows(cachedList.rows);
+      setPilotSummary(cachedList.summary);
+      if (cachedTrend) setPilotTrend(cachedTrend);
+    } else {
+      setLoadingPilot(true);
+    }
     setErrorBanner(null);
     try {
+      const listFn = () => api.listPilotBatches({
+        q: pilotSearchQ.trim() || undefined,
+        phase: pilotPhaseFilter,
+        status: pilotStatusFilter,
+      });
+      const trendFn = () => api.getPilotYieldTrend({});
       const [listRes, trendRes] = await Promise.all([
-        api.listPilotBatches({
-          q: pilotSearchQ.trim() || undefined,
-          phase: pilotPhaseFilter,
-          status: pilotStatusFilter,
-        }),
-        api.getPilotYieldTrend({}),
+        useSwr ? swrFetch(swrScopeKey, pilotKey, listFn, { forceRefresh }) : listFn(),
+        useSwr ? swrFetch(swrScopeKey, pilotTrendKey, trendFn, { forceRefresh }) : trendFn(),
       ]);
       setPilotRows(listRes.rows);
       setPilotSummary(listRes.summary);
@@ -190,12 +233,12 @@ export function DocRmaPilotPanel({
     } finally {
       setLoadingPilot(false);
     }
-  }, [api, pilotSearchQ, pilotPhaseFilter, pilotStatusFilter]);
+  }, [api, pilotSearchQ, pilotPhaseFilter, pilotStatusFilter, pilotKey, pilotTrendKey, swrScopeKey, useSwr]);
 
   useEffect(() => {
-    if (activeTab === 'doc_templates') void loadDocs();
-    else if (activeTab === 'rma_feedback') void loadRma();
-    else void loadPilot();
+    if (activeTab === 'doc_templates') void loadDocs(false);
+    else if (activeTab === 'rma_feedback') void loadRma(false);
+    else void loadPilot(false);
   }, [activeTab, loadDocs, loadRma, loadPilot]);
 
   const runMutation = async (fn: () => Promise<void>) => {
@@ -213,30 +256,34 @@ export function DocRmaPilotPanel({
   const handleSeedDefaults = () =>
     runMutation(async () => {
       const res = await api.seedDefaultDocTemplates();
+      invalidateSwr('doc-rma-pilot:');
       onToast?.(`已导入 ${res.inserted} 份标准测量模板（跳过 ${res.skipped} 份已存在）`);
-      await loadDocs();
+      await loadDocs(true);
     });
 
   const handleCreateTemplate = (input: DocTemplateUpsertInput) =>
     runMutation(async () => {
       await api.upsertDocTemplate(input);
+      invalidateSwr('doc-rma-pilot:');
       onToast?.(`受控模板 ${input.template_code} 已保存`);
-      await loadDocs();
+      await loadDocs(true);
     });
 
   const handleAllocateDocNo = (tpl: DocTemplateRecord, yearNum?: number) =>
     runMutation(async () => {
       const res = await api.allocateDocNo({ template_id: tpl.id, year_num: yearNum });
+      invalidateSwr('doc-rma-pilot:');
       setLastAllocated(res);
       onToast?.(`已分配受控文档编号：${res.doc_no}`);
-      await loadDocs();
+      await loadDocs(true);
     });
 
   const handleCreateRma = (input: RmaUpsertInput) =>
     runMutation(async () => {
       const created = await api.upsertRmaFeedback(input);
+      invalidateSwr('doc-rma-pilot:');
       onToast?.(`已登记客诉/RMA：${created.rma_code}`);
-      await loadRma();
+      await loadRma(true);
     });
 
   const handleConvertRma = (row: RmaFeedbackRecord) =>
@@ -245,8 +292,9 @@ export function DocRmaPilotPanel({
         id: row.id,
         expected_lock_version: row.lock_version,
       });
+      invalidateSwr('doc-rma-pilot:');
       onToast?.(`已转化为统一研发问题：${res.issue.issue_code}`);
-      await loadRma();
+      await loadRma(true);
     });
 
   const handleLinkEcr = (row: RmaFeedbackRecord, ecrId: number) =>
@@ -256,15 +304,17 @@ export function DocRmaPilotPanel({
         ecr_id: ecrId,
         expected_lock_version: row.lock_version,
       });
+      invalidateSwr('doc-rma-pilot:');
       onToast?.(`RMA ${row.rma_code} 已关联 ECR #${ecrId}`);
-      await loadRma();
+      await loadRma(true);
     });
 
   const handleCreatePilot = (input: PilotBatchUpsertInput) =>
     runMutation(async () => {
       const created = await api.upsertPilotBatch(input);
+      invalidateSwr('doc-rma-pilot:');
       onToast?.(`已保存试制批次 ${created.batch_code}（FPY ${created.first_pass_yield.toFixed(1)}%）`);
-      await loadPilot();
+      await loadPilot(true);
     });
 
   const handleCopyText = async (text: string, label: string) => {
@@ -364,9 +414,9 @@ export function DocRmaPilotPanel({
               type="button"
               style={BTN_SECONDARY_STYLE}
               onClick={() => {
-                if (activeTab === 'doc_templates') void loadDocs();
-                else if (activeTab === 'rma_feedback') void loadRma();
-                else void loadPilot();
+                if (activeTab === 'doc_templates') void loadDocs(true);
+                else if (activeTab === 'rma_feedback') void loadRma(true);
+                else void loadPilot(true);
               }}
             >
               <RefreshCw size={13} />

@@ -15,6 +15,39 @@ import {
 
 const GUEST_IDENTIFIERS = new Set(['anonymous', 'guest']);
 
+export interface CanonicalDbRolesResult {
+  roles: string[];
+  verifiedFromDb: boolean;
+  hasOnlyGuestRole: boolean;
+  dbQueryFailed?: boolean;
+}
+
+const CTX_ROLE_CACHE_KEY = Symbol('rd.canonicalDbRoles');
+
+function cloneRoleResult(result: CanonicalDbRolesResult): CanonicalDbRolesResult {
+  return {
+    roles: [...result.roles],
+    verifiedFromDb: result.verifiedFromDb,
+    hasOnlyGuestRole: result.hasOnlyGuestRole,
+    ...(result.dbQueryFailed ? { dbQueryFailed: true } : {}),
+  };
+}
+
+function getCtxRoleMap(
+  ctx?: ActionContext,
+): Map<string, { result: CanonicalDbRolesResult; db: Database }> | null {
+  if (!ctx?.state || typeof ctx.state !== 'object') return null;
+  const bag = ctx.state as Record<PropertyKey, unknown>;
+  let map = bag[CTX_ROLE_CACHE_KEY] as
+    | Map<string, { result: CanonicalDbRolesResult; db: Database }>
+    | undefined;
+  if (!map) {
+    map = new Map();
+    bag[CTX_ROLE_CACHE_KEY] = map;
+  }
+  return map;
+}
+
 function normalizeRoleStrings(raw: unknown): string[] {
   if (!Array.isArray(raw)) return [];
   const out = new Set<string>();
@@ -33,13 +66,26 @@ function normalizeRoleStrings(raw: unknown): string[] {
 /**
  * Reads canonical user roles strictly from the database (`rolesUsers` first, `users` fallback).
  * NEVER trusts session `currentUser.roles`, `ctx.state.currentRole`, or client `X-Role`.
+ * Memoizes verified results strictly within the current HTTP request (`ctx.state`) only;
+ * never caches across requests so DB-side role revocations take effect immediately (0 ms lag).
  */
 export async function queryCanonicalDbRoles(
   lookupDb: Database,
   rawUserId: string,
-): Promise<{ roles: string[]; verifiedFromDb: boolean; hasOnlyGuestRole: boolean }> {
+  ctx?: ActionContext,
+): Promise<CanonicalDbRolesResult> {
+  const ctxMap = getCtxRoleMap(ctx);
+
+  if (ctxMap) {
+    const reqEntry = ctxMap.get(rawUserId);
+    if (reqEntry && reqEntry.db === lookupDb) {
+      return cloneRoleResult(reqEntry.result);
+    }
+  }
+
   const rawFound = new Set<string>();
   let verifiedFromDb = false;
+  let dbQueryFailed = false;
 
   const userIdCandidates: Array<string | number> = [rawUserId];
   const numericUserId = parseOptionalNumericId(rawUserId);
@@ -92,6 +138,7 @@ export async function queryCanonicalDbRoles(
     }
   } catch {
     // Do NOT mark verifiedFromDb when primary query throws; fall through to users repo.
+    dbQueryFailed = true;
   }
 
   if (rawFound.size === 0) {
@@ -126,6 +173,7 @@ export async function queryCanonicalDbRoles(
       }
     } catch {
       // Fail-closed: leave verifiedFromDb unchanged.
+      dbQueryFailed = true;
     }
   }
 
@@ -133,11 +181,23 @@ export async function queryCanonicalDbRoles(
   const nonGuestRoles = allDbRoles.filter((r) => !GUEST_IDENTIFIERS.has(r.toLowerCase()));
   const hasOnlyGuestRole = verifiedFromDb && allDbRoles.length > 0 && nonGuestRoles.length === 0;
 
-  return {
+  const result: CanonicalDbRolesResult = {
     roles: verifiedFromDb ? nonGuestRoles : [],
     verifiedFromDb,
     hasOnlyGuestRole,
+    ...(dbQueryFailed ? { dbQueryFailed: true } : {}),
   };
+
+  // Fail-closed: NEVER memoize unverified DB results, guest-only results, or failed queries.
+  // Memoization is strictly request-scoped (ctx.state) — never shared across HTTP requests.
+  if (ctxMap && verifiedFromDb && !hasOnlyGuestRole && !dbQueryFailed && lookupDb && typeof lookupDb === 'object') {
+    ctxMap.set(rawUserId, {
+      result: cloneRoleResult(result),
+      db: lookupDb,
+    });
+  }
+
+  return result;
 }
 
 /**
@@ -199,6 +259,7 @@ export async function resolveTrustedAccessActor(
   const { roles: dbRoles, verifiedFromDb, hasOnlyGuestRole } = await queryCanonicalDbRoles(
     lookupDb,
     rawId,
+    ctx,
   );
 
   if (hasOnlyGuestRole) {

@@ -275,6 +275,7 @@ it('registers guarded prefetch for all eleven routes and rejects late data after
   let finish!: () => void;
   const pending = new Promise<void>(resolve => { finish = resolve; });
   client.request.mockImplementation(async () => { await pending; return { data: { data: { items: ['old'] } } }; });
+  pages.parts.invalidate(viewer);
   const late = adapter('/rd/plm/parts');
   await Promise.resolve();
   a.retire();

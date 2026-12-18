@@ -1,7 +1,8 @@
 import { errorText } from '../api/feedback';
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { APIClientLike } from '@nocobase/client';
 import {
+  computeWorkbenchCapabilities,
   DEFAULT_READONLY_CAPABILITIES,
   getStandardRoleLabel,
   hasBlueprintReadRole,
@@ -10,10 +11,35 @@ import {
   type StandardWorkbenchRole,
   type WorkbenchCapabilities,
 } from '../../shared/access-control/index';
+import type { RdViewer } from '../../shared/shell-domain';
+import { bumpRoleRevision, clearSwrCache } from '../api/routeCache';
+import { useViewer } from '../viewer';
 import {
   fetchAccessProfileMeApi,
   useAccessControlAuth,
 } from './accessControlApi';
+
+function normalizeRoleSignature(userId?: string | null, roles?: readonly string[] | null): string {
+  const uid = userId != null ? String(userId).trim() : '';
+  const sorted = Array.isArray(roles)
+    ? [...new Set(roles.map((r) => String(r ?? '').trim()).filter(Boolean))].sort()
+    : [];
+  return `${uid}::${sorted.join(',')}`;
+}
+
+function hydrateProfileFromViewer(viewer?: RdViewer): AccessProfileMeResponse | null {
+  if (!viewer || !viewer.viewerKey?.trim() || !Array.isArray(viewer.roles)) return null;
+  const computed = computeWorkbenchCapabilities(viewer.roles, { rolesVerifiedFromDb: true });
+  return {
+    userId: viewer.viewerKey,
+    roles: [...viewer.roles],
+    standardRoles: computed.standardRoles,
+    primaryRole: computed.primaryRole,
+    primaryRoleLabel: computed.primaryRoleLabel,
+    isAdmin: computed.isAdmin,
+    capabilities: computed.capabilities,
+  };
+}
 
 export interface WorkbenchCapabilitiesContextValue {
   displayName?: string;
@@ -69,17 +95,31 @@ export const AccessControlProvider: React.FC<AccessControlProviderProps> = ({
   children,
 }) => {
   useAccessControlAuth(apiClient);
+  const viewer = useViewer();
+  const viewerHydrated = useMemo(() => hydrateProfileFromViewer(viewer), [viewer]);
+  const seedProfile = initialProfile ?? viewerHydrated;
 
-  const [profile, setProfile] = useState<AccessProfileMeResponse | null>(initialProfile);
-  const [loading, setLoading] = useState<boolean>(!initialProfile && !skipInitialFetch);
-  const [loaded, setLoaded] = useState<boolean>(Boolean(initialProfile));
+  const [profile, setProfile] = useState<AccessProfileMeResponse | null>(seedProfile);
+  const [loading, setLoading] = useState<boolean>(!seedProfile && !skipInitialFetch);
+  const [loaded, setLoaded] = useState<boolean>(Boolean(seedProfile));
   const [error, setError] = useState<string | null>(null);
+  const profileRef = useRef<AccessProfileMeResponse | null>(profile);
+  profileRef.current = profile;
 
   const refresh = useCallback(async () => {
-    setLoading(true);
+    const silent = Boolean(profileRef.current);
+    if (!silent) setLoading(true);
     setError(null);
     try {
       const next = await fetchAccessProfileMeApi();
+      const prev = profileRef.current;
+      if (
+        prev &&
+        normalizeRoleSignature(prev.userId, prev.roles) !==
+          normalizeRoleSignature(next.userId, next.roles)
+      ) {
+        bumpRoleRevision();
+      }
       setProfile(next);
       setLoaded(true);
     } catch (err) {
@@ -87,8 +127,9 @@ export const AccessControlProvider: React.FC<AccessControlProviderProps> = ({
       setProfile(null);
       setLoaded(true);
       setError(errorText(err, '无法加载当前用户角色能力'));
+      clearSwrCache();
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, []);
 
@@ -99,10 +140,15 @@ export const AccessControlProvider: React.FC<AccessControlProviderProps> = ({
       setLoading(false);
       return;
     }
+    if (viewerHydrated && !profileRef.current) {
+      setProfile(viewerHydrated);
+      setLoaded(true);
+      setLoading(false);
+    }
     if (!skipInitialFetch) {
       void refresh();
     }
-  }, [initialProfile, skipInitialFetch, refresh]);
+  }, [initialProfile, viewerHydrated, skipInitialFetch, refresh]);
 
   const value = useMemo<WorkbenchCapabilitiesContextValue>(() => {
     if (!profile || loading) {
