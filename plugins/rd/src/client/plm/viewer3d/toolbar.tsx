@@ -28,7 +28,7 @@ export interface ViewerHeaderToolbarProps {
   onToggleExplode: () => void;
   onToggleSection: () => void;
   onToggleMeasure: () => void;
-  onToggleMarkups: () => void;
+  onToggleMarkups?: () => void;
   onClose: () => void;
 }
 
@@ -106,7 +106,7 @@ export function ViewerHeaderToolbar({
           <Ruler size={14} strokeWidth={1.8} />
           <span>测距</span>
         </button>
-        <button
+        {onToggleMarkups && <button
           type="button"
           className={`plm-3d-tool-btn ${showMarkups ? 'is-active' : ''}`}
           data-plm-3d-tool="markups"
@@ -118,7 +118,7 @@ export function ViewerHeaderToolbar({
           {markupsCount > 0 && (
             <span className="plm-3d-count-pill">{openMarkupsCount || markupsCount}</span>
           )}
-        </button>
+        </button>}
         <button
           type="button"
           className="plm-3d-close-btn"

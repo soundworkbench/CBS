@@ -519,6 +519,7 @@ export async function downloadVaultFile(
   inline = false,
   env: Record<string, string | undefined> = process.env,
   actor?: WorkbenchActor & { roles?: string[] },
+  preview = false,
 ): Promise<VaultDownloadPayload> {
   const cleanId = fileId.trim();
   if (!cleanId) {
@@ -561,6 +562,11 @@ export async function downloadVaultFile(
   const file = mapVaultFileRow(effectivePlain);
   const { safeName, ext } = sanitizeVaultFileName(file.fileName);
 
+  if (preview && (!/^[a-f0-9]{64}$/i.test(String(effectivePlain.sha256)) ||
+      String(effectivePlain.storage_key).startsWith('seed/') ||
+      resolveBundledSampleStep(file.fileId, effectivePlain.storage_key, file.fileName))) {
+    throw new PlmServiceError('PREVIEW_UNVERIFIED', 409, '缺少可校验的图档原件');
+  }
   const { buffer, effectiveSha256 } = await readAndVerifyVaultBlob(effectivePlain, file, env);
 
   const contentType = SUPPORTED_3D_EXTENSIONS.has(ext)
