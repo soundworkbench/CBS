@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import React from 'react';
 import { act } from 'react-dom/test-utils';
+import { fetchIpdTasks, setIpdOpsApiClient } from '../src/client/ipd-ops/ipdOpsApi';
 import { TimesheetEditDrawer } from '../src/client/ipd-ops/TimesheetEditDrawer';
 import { issueChoices } from '../src/client/ipd-ops/IssueDrawers';
 import { DomainPage } from '../src/client/components/TopBar';
@@ -260,6 +261,79 @@ function assertNoThickColoredBorderLeft(el: HTMLElement): void {
 }
 
 describe('TasksWbsView', () => {
+  it('keeps punctuation in line names across the task API transport', async () => {
+    const request = vi.fn(async () => ({ data: makeMultiProjectTaskList() }));
+    setIpdOpsApiClient({ request } as any);
+    try {
+      const productLines = ['甲线', '乙,线'];
+      await fetchIpdTasks({ productLines, mine: true });
+      expect(request).toHaveBeenCalledWith(expect.objectContaining({
+        url: 'rdWorkbench:ipdTasksList', params: { mine: true, productLines: JSON.stringify(productLines) },
+      }));
+    } finally {
+      setIpdOpsApiClient(null);
+    }
+  });
+
+  it('sends multiple lines in one facet and resets the task query', async () => {
+    HTMLElement.prototype.scrollIntoView ??= vi.fn();
+    const data = makeMultiProjectTaskList();
+    const projects = [
+      { projectId: data.flat[0]!.projectId, productLine: '甲线' },
+      { projectId: data.flat[2]!.projectId, productLine: '乙线' },
+    ];
+    const fetchTasks = vi.fn(async ({ productLines }: { productLines?: string[] }) =>
+      productLines?.length === 1
+        ? { ...data, flat: data.flat.slice(0, 2), tree: data.tree.slice(0, 1), total: 2 }
+        : data);
+    await act(async () => root.render(<TasksWbsView projectOptions={projects} onFetchTasks={fetchTasks} />));
+    fireEvent.click(screen.getByRole('button', { name: '产品线' }));
+    await act(async () => { fireEvent.click(screen.getByRole('option', { name: '甲线' })); });
+    expect(fetchTasks).toHaveBeenLastCalledWith(expect.objectContaining({ productLines: ['甲线'] }));
+    expect(container.querySelectorAll('[data-task-row]')).toHaveLength(2);
+    await act(async () => { fireEvent.click(screen.getByRole('option', { name: '乙线' })); });
+    expect(fetchTasks).toHaveBeenLastCalledWith(expect.objectContaining({ productLines: ['甲线', '乙线'] }));
+    expect(container.querySelectorAll('[data-task-row]')).toHaveLength(3);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '清空已选' })); });
+    expect(fetchTasks.mock.calls.at(-1)?.[0].productLines).toBeUndefined();
+  });
+
+  it('creates and edits multiline text, showing two-line previews, full titles and empty cells', async () => {
+    const data = makeMultiProjectTaskList();
+    vi.spyOn(window, 'fetch').mockImplementation(async () => Response.json({ data: { items: [] } }));
+    const description = '检查电源\n复核参数\n整理结果';
+    const progress = '样件到位\n正在测试';
+    const created = { ...data.flat[0]!, id: 4, taskCode: 'T-4', title: '校准', description, progress };
+    const onCreateTask = vi.fn(async () => created);
+    const onUpdateTask = vi.fn(async () => ({ ...created, description: null, progress: '已完成' }));
+    await act(async () => root.render(<TasksWbsView projectId={created.projectId} initialData={data}
+      onCreateTask={onCreateTask} onUpdateTask={onUpdateTask} />));
+    fireEvent.click(screen.getByRole('button', { name: '新建任务' }));
+    const create = container.querySelector('[data-ipd-ops-drawer="task-create"]')!;
+    fireEvent.change(screen.getByLabelText('新任务标题'), { target: { value: created.title } });
+    fireEvent.change(screen.getByLabelText('任务描述'), { target: { value: description } });
+    fireEvent.change(screen.getByLabelText('任务进展'), { target: { value: progress } });
+    await act(async () => { fireEvent.submit(create.querySelector('form')!); });
+    expect(onCreateTask).toHaveBeenCalledWith(expect.objectContaining({ description, progress }));
+    const row = () => container.querySelector('[data-task-row="T-4"]')!.closest('tr')!;
+    for (const text of [description, progress]) {
+      const preview = Array.from(row().querySelectorAll<HTMLElement>('[title]')).find(el => el.title === text)!;
+      expect(preview.textContent).toBe(text);
+      expect(preview.style.webkitLineClamp).toBe('2');
+    }
+    fireEvent.click(row().querySelector('[data-edit-task]')!);
+    const edit = container.querySelector('[data-ipd-ops-drawer="task"]')!;
+    expect((screen.getByLabelText('任务描述') as HTMLTextAreaElement).value).toBe(description);
+    expect((screen.getByLabelText('任务进展') as HTMLTextAreaElement).value).toBe(progress);
+    fireEvent.change(screen.getByLabelText('任务描述'), { target: { value: '' } });
+    fireEvent.change(screen.getByLabelText('任务进展'), { target: { value: '已完成' } });
+    await act(async () => { fireEvent.submit(edit.querySelector('form')!); });
+    expect(onUpdateTask).toHaveBeenCalledWith(4, expect.objectContaining({ description: null, progress: '已完成' }));
+    const header = screen.getByRole('columnheader', { name: '任务描述' }) as HTMLTableCellElement;
+    expect(row().cells[header.cellIndex]!.textContent).toBe('—');
+    expect(row().querySelector('[title="已完成"]')).toBeTruthy();
+  });
+
   it('announces expansion with the project name and opens an exact task from a document link', async () => {
     const data = makeMultiProjectTaskList();
     const child = data.flat[1]!;

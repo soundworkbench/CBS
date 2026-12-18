@@ -251,6 +251,10 @@ async function recordPush(query: Query, job: Row, externalId: string) {
   } else if (create) {
     // Persist the returned ID on the original local child. Protect edits made during dispatch.
     const dirty = localFields.subtask.filter(k => Object.hasOwn(job.after_json, k));
+    // Newly linked children keep local notes outside the outbound field allow-list.
+    for (const key of ['description', 'progress']) {
+      if (row[key] != null) dirty.push(key);
+    }
     binding = `,source_system='meegle',external_item_type='12',external_work_item_id=$4,
       external_parent_work_item_id=$5,local_edited_fields=$6::jsonb,lock_version=lock_version+1`;
     bind.push(externalId, job.parent_external_id, JSON.stringify(dirty));

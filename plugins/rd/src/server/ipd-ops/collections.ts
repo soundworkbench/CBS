@@ -65,6 +65,20 @@ export const rdIpdTasksCollection = defineCollection({
       uiSchema: { type: 'string', title: '任务标题', 'x-component': 'Input' },
     },
     {
+      type: 'text',
+      name: 'description',
+      allowNull: true,
+      interface: 'textarea',
+      uiSchema: { type: 'string', title: '任务描述', 'x-component': 'Input.TextArea' },
+    },
+    {
+      type: 'text',
+      name: 'progress',
+      allowNull: true,
+      interface: 'textarea',
+      uiSchema: { type: 'string', title: '任务进展', 'x-component': 'Input.TextArea' },
+    },
+    {
       type: 'string',
       name: 'task_type',
       allowNull: false,

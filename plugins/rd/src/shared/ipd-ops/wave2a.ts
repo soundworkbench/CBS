@@ -7,6 +7,7 @@ import {
   IPD_TASK_PRIORITIES,
   IPD_TASK_STATUSES,
   IPD_TASK_TYPES,
+  taskTextFields,
   isValidCalendarDate,
   type WritebackCapabilities,
 } from './types';
@@ -523,6 +524,7 @@ export const MeegleTaskSyncItemSchema = z
     projectId: z.string().trim().min(1).max(120),
     phase: z.string().trim().min(1).max(64).default('开发'),
     title: z.string().trim().min(1).max(240),
+    ...taskTextFields,
     taskType: z.enum(IPD_TASK_TYPES).default('dev'),
     priority: z.enum(MEEGLE_TASK_PRIORITIES).default('P1'),
     status: z.enum(IPD_TASK_STATUSES).default('todo'),

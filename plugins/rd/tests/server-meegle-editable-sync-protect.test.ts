@@ -424,7 +424,12 @@ describe('Meegle Editable Projects & Tasks + Field-Level Sync Protection', () =>
       await applyIpdAdditiveSchemaMigration(pgAdapter);
       await applyIpdAdditiveSchemaMigration(pgAdapter);
       await ensureIpdOpsWave2aSchema(pgAdapter);
+      expect((await pg.query('SELECT description, progress FROM rd_ipd_tasks')).rows)
+        .toEqual([{ description: null, progress: null }]);
+      await pg.exec("UPDATE rd_ipd_tasks SET description='校验', progress='已完成'");
       await ensureIpdOpsWave2aSchema(pgAdapter);
+      expect((await pg.query('SELECT description, progress FROM rd_ipd_tasks')).rows)
+        .toEqual([{ description: '校验', progress: '已完成' }]);
 
       const projRow = await pg.query<{
         work_item_id: string;
@@ -793,6 +798,64 @@ describe('Meegle Editable Projects & Tasks + Field-Level Sync Protection', () =>
     expect(archivedRow).toBeTruthy();
     expect(archivedRow.status).toBe('archived');
     expect(archivedRow.stage).toBe('验证');
+  });
+
+  it('intersects product lines with project membership before computing the task tree and totals', async () => {
+    const { db, app, rolesUsers, invokeAction } = createHarness();
+    await new PluginRdWorkbenchServer(app).load();
+    const user = { id: 301, nickname: '研发甲', roles: ['rd_member'] };
+    const other = { id: 302, nickname: '研发乙', roles: ['rd_member'] };
+    for (const member of [user, other]) rolesUsers.push({ userId: member.id, roleName: 'rd_member' });
+    await db.getCollection('rd_projects').model.bulkCreate([
+      { work_item_id: 'A', line_name: '甲线', project_members: [user.nickname] },
+      { work_item_id: 'B', product_line: '乙,线', project_members: [user.nickname] },
+      { work_item_id: 'C', line_name: '甲线', project_members: [other.nickname] },
+      { work_item_id: 'D', line_name: '丙线', project_members: [user.nickname] },
+    ]);
+    await db.getCollection('rd_ipd_tasks').model.bulkCreate(['A', 'B', 'C', 'D'].map(project_id => ({
+      task_code: 'T-' + project_id, project_id, title: project_id, description: '描述' + project_id,
+      progress: '进展' + project_id, status: project_id === 'C' ? 'blocked' : 'todo',
+    })));
+    const query = { productLines: JSON.stringify(['甲线', '乙,线']) };
+    const list = await invokeAction('ipdTasksList', { user, query });
+    expect(list.status).toBe(200);
+    expect(list.body.flat.map((t: any) => t.projectId)).toEqual(['A', 'B']);
+    expect(list.body.tree.map((t: any) => t.progress)).toEqual(['进展A', '进展B']);
+    expect(list.body.summary).toMatchObject({ total: 2, blocked: 0 });
+    const second = await invokeAction('ipdTasksList', { user: other, query });
+    expect(second.body.flat.map((t: any) => t.projectId)).toEqual(['C']);
+    const mismatch = await invokeAction('ipdTasksList', { user, query: { ...query, projectId: 'D' } });
+    expect(mismatch.body).toMatchObject({ total: 0, flat: [], tree: [] });
+    const invalid = await invokeAction('ipdTasksList', { user, query: { productLines: '[1]' } });
+    expect(invalid.status).toBe(400);
+  });
+
+  it('preserves only locally changed task text, including a clear, across incremental syncs', async () => {
+    const { db, app, rolesUsers, invokeAction } = createHarness();
+    await new PluginRdWorkbenchServer(app).load();
+    const user = { id: 303, nickname: '研发甲', roles: ['rd_member'] };
+    rolesUsers.push({ userId: user.id, roleName: 'rd_member' });
+    await db.getCollection('rd_projects').model.create({ work_item_id: 'P', project_members: [user.nickname] });
+    const task = { externalWorkItemId: 'T-04', projectId: 'P', title: '同步任务' };
+    const sync = async (text: Record<string, string>) => {
+      await syncMeegleWorkItemsToDb(db, { tasks: [{ ...task, ...text }] });
+      return (await invokeAction('ipdTasksList', { user })).body.flat[0];
+    };
+    const original = await sync({ description: '远端描述', progress: '初始进展' });
+    expect(original).toMatchObject({ description: '远端描述', progress: '初始进展' });
+    const edit = await invokeAction('ipdTasksUpdate', { method: 'POST', user,
+      body: { id: original.id, lockVersion: original.lockVersion, description: '本地\n描述', progress: '初始进展' } });
+    expect(edit.body.localEditedFields).toEqual(['description']);
+    const updated = await sync({ description: '新描述', progress: '新进展' });
+    expect(updated).toMatchObject({ description: '本地\n描述', progress: '新进展' });
+    const partial = await sync({});
+    expect(partial.progress).toBe('新进展');
+    const clear = await invokeAction('ipdTasksUpdate', { method: 'POST', user,
+      body: { id: original.id, lockVersion: partial.lockVersion, progress: '' } });
+    expect(clear.body.localEditedFields).toEqual(['description', 'progress']);
+    expect(await sync({ description: '远端', progress: '完成' })).toMatchObject({
+      description: '本地\n描述', progress: null, localEditedFields: ['description', 'progress'],
+    });
   });
 
   it('allows authorized single & bulk edits on synced tasks, blocks viewer & synced delete, and preserves local edits across Pass 1 & Pass 2 syncs', async () => {

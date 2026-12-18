@@ -150,6 +150,20 @@ describe('IPD Ops Collections Schema', () => {
 });
 
 describe('Unified WBS Tasks Service (rd_ipd_tasks)', () => {
+  it('round trips multiline task text with partial edits, length limits and optimistic locking', async () => {
+    const db = createMockDb();
+    const data = { projectId: 'PRJ-A', title: '验收任务', description: '步骤一\n步骤二', progress: '待测\n复测' };
+    const task = await createIpdTask(db, data, HW_ACTOR);
+    expect(task).toMatchObject(data);
+    const patch = { progress: '通过', lockVersion: task.lockVersion };
+    expect(await updateIpdTask(db, task.id, patch, HW_ACTOR)).toMatchObject({ ...data, progress: '通过' });
+    await expect(updateIpdTask(db, task.id, { ...patch, description: '旧版本' }, HW_ACTOR))
+      .rejects.toMatchObject({ code: 'VERSION_CONFLICT' });
+    expect((await listIpdTasks(db)).tree[0]).toMatchObject({ ...data, progress: '通过' });
+    await expect(createIpdTask(db, { ...data, description: '长'.repeat(4001) }, HW_ACTOR))
+      .rejects.toMatchObject({ code: 'INVALID_IPD_TASK' });
+  });
+
   it('builds parent-child WBS tree with depth and rollup hints', async () => {
     const db = createMockDb();
     const root = await createIpdTask(
