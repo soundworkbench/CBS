@@ -1,5 +1,6 @@
 import { MAX_WBS_DEPTH, computeAncestorDepth, assertNoTaskCycle } from './task-depth';
 import { optionCode, optionGuard } from '../admin-config/runtime';
+import { buildTaskFilter } from './task-filters';
 import { allocationCodes, projectScope } from '../project-scope';
 import { enqueueEdits } from '../meegle-writeback/enqueue';
 import type { Database } from '@nocobase/database';
@@ -58,6 +59,8 @@ export function mapTaskRow(raw: Record<string, any>): IpdTaskRecord {
     projectId: String(raw.project_id ?? ''),
     phase: String(raw.phase ?? '开发'),
     title: String(raw.title ?? ''),
+    description: raw.description ?? null,
+    progress: raw.progress ?? null,
     taskType: (raw.task_type || 'dev') as IpdTaskType,
     priority: (raw.priority || 'P1') as IpdTaskPriority,
     status: (raw.status || 'todo') as IpdTaskStatus,
@@ -212,29 +215,8 @@ export async function listIpdTasks(
   filter: IpdTaskListFilter = {},
   actor?: WorkbenchActor,
 ): Promise<IpdTaskListResponse> {
-  const projectId = (filter.projectId ?? '').trim();
-  const phase = (filter.phase ?? '').trim();
-  const taskType = (filter.taskType ?? '').trim();
-  const priority = (filter.priority ?? '').trim();
-  const status = (filter.status ?? '').trim();
-  const assigneeUserId = (filter.assigneeUserId ?? '').trim();
-  const requirementId = (filter.requirementId ?? '').trim();
-  const sourceSystem = (filter.sourceSystem ?? '').trim();
-  const externalItemType = (filter.externalItemType ?? '').trim();
-  const mine = filter.mine === true;
-  const q = (filter.q ?? '').trim().toLowerCase();
-
   const col = db.getCollection('rd_ipd_tasks');
-  const where: Record<string, unknown> = {};
-  if (projectId) where.project_id = projectId;
-  if (phase) where.phase = phase;
-  if (taskType && taskType !== 'ALL') where.task_type = taskType;
-  if (priority && priority !== 'ALL') where.priority = priority;
-  if (status && status !== 'ALL') where.status = status;
-  if (assigneeUserId) where.assignee_user_id = assigneeUserId;
-  if (requirementId) where.requirement_id = requirementId;
-  if (externalItemType) where.external_item_type = externalItemType;
-
+  const { where, matches } = await buildTaskFilter(db, filter, actor);
   // `raw: true` skips Sequelize model hydration on Postgres (5x+ faster on large WBS tables)
   const rows = col
     ? await col.model.findAll({
@@ -245,38 +227,7 @@ export async function listIpdTasks(
     : [];
   const all = rows.map((r: any) => mapTaskRow(toPlain(r)));
 
-  const filtered = all.filter((task) => {
-    if (projectId && task.projectId !== projectId) return false;
-    if (phase && task.phase !== phase) return false;
-    if (taskType && taskType !== 'ALL' && task.taskType !== taskType) return false;
-    if (priority && priority !== 'ALL' && task.priority !== priority) return false;
-    if (status && status !== 'ALL' && task.status !== status) return false;
-    if (assigneeUserId && task.assigneeUserId !== assigneeUserId) return false;
-    if (mine) {
-      const uid = actor?.userId?.trim() ?? '';
-      const uname = actor?.name?.trim() ?? '';
-      const matchesUser =
-        (uid && task.assigneeUserId === uid) ||
-        (uname && task.assigneeName === uname);
-      if (!matchesUser) return false;
-    }
-    if (requirementId && task.requirementId !== requirementId) return false;
-    if (sourceSystem && sourceSystem !== 'ALL' && (task.sourceSystem ?? 'native') !== sourceSystem) {
-      return false;
-    }
-    if (externalItemType && task.externalItemType !== externalItemType) return false;
-    if (q) {
-      const hit =
-        task.taskCode.toLowerCase().includes(q) ||
-        task.title.toLowerCase().includes(q) ||
-        task.ownerRole.toLowerCase().includes(q) ||
-        task.assigneeName.toLowerCase().includes(q) ||
-        task.phase.toLowerCase().includes(q) ||
-        task.projectId.toLowerCase().includes(q);
-      if (!hit) return false;
-    }
-    return true;
-  });
+  const filtered = all.filter(matches);
 
   return {
     total: filtered.length,
@@ -300,6 +251,7 @@ export async function createIpdTask(
   }
   const data = parsed.data;
   (await optionGuard(db, 'task_type', data.taskType))();
+  assertZeroPiiWorkItemPayload({ description: data.description, progress: data.progress }, '研发任务创建');
   validateTaskDates(data.plannedStart ?? null, data.plannedEnd ?? null);
   await projectScope(db)?.requireProject(data.projectId);
 
@@ -377,6 +329,8 @@ export async function createIpdTask(
             project_id: data.projectId,
             phase: data.phase,
             title: data.title,
+            description: data.description ?? null,
+            progress: data.progress ?? null,
             task_type: data.taskType,
             priority: data.priority,
             status: data.status,
@@ -552,6 +506,8 @@ export async function updateIpdTask(
       project_id: nextProjectId,
       phase: data.phase ?? existing.phase,
       title: data.title ?? existing.title,
+      ...(data.description !== undefined && { description: data.description }),
+      ...(data.progress !== undefined && { progress: data.progress }),
       task_type: data.taskType ?? existing.taskType,
       priority: data.priority ?? existing.priority,
       status: nextStatus,

@@ -36,6 +36,7 @@ import {
   IPD_OPS_TOKENS,
   NEUTRAL_BORDER,
 } from './sharedStyles';
+import { readTaskText } from './TaskTextFields';
 import { TaskEditDrawer } from './TaskEditDrawer';
 import { TaskInlineCreateForm } from './TaskInlineCreateForm';
 import {
@@ -59,6 +60,7 @@ export type TasksWbsDisplayMode = 'list' | 'schedule';
 export interface TaskProjectOption {
   projectId: string;
   projectName?: string;
+  productLine?: string;
 }
 
 export interface TasksWbsViewProps {
@@ -158,10 +160,12 @@ export function TasksWbsView({
   const types = useDictionary('task_type');
   const [statusFilter, setStatusFilter] = useState<string[]>([]);
   const [priorityFilter, setPriorityFilter] = useState<string[]>([]);
+  const [lineFilter, setLineFilter] = useState<string[]>([]);
   const [projectFilter, setProjectFilter] = useState<string[]>([]);
   const [collapsedIds, setCollapsedIds] = useState<Set<number>>(() => new Set());
   const [selectedIds, setSelectedIds] = useState<Set<number>>(() => new Set());
 
+  const [createError, setCreateError] = useState<string | null>(null);
   const [showInlineCreate, setShowInlineCreate] = useState(false);
   const [inlineParentTask, setInlineParentTask] = useState<IpdTaskRecord | null>(null);
   const [inlineProjectId, setInlineProjectId] = useState(projectId ?? '');
@@ -189,6 +193,17 @@ export function TasksWbsView({
     return Array.from(map.values());
   }, [data, projectId, projectOptions]);
 
+  const lineByProject = useMemo(() => new Map(
+    availableProjects.map(p => [p.projectId, p.productLine?.trim() ?? '']),
+  ), [availableProjects]);
+  const lineOptions = useMemo(() => [...new Set(lineByProject.values())]
+    .filter(Boolean).map(value => ({ value, label: value })), [lineByProject]);
+
+  const changeLines = (lines: string[]) => {
+    if (!initialData) setData(null);
+    setLineFilter(lines);
+  };
+
   useEffect(() => {
     if (projectId) {
       setInlineProjectId(projectId);
@@ -203,8 +218,8 @@ export function TasksWbsView({
     setErrorMsg(null);
     try {
       const mine = scopeTab === 'mine';
-      const res = await pages.tasks.refresh(projectId || mine ? undefined : viewer, () =>
-        onFetchTasks({ projectId, ...(mine ? { mine: true } : {}) }),
+      const res = await pages.tasks.refresh(projectId || mine || lineFilter.length ? undefined : viewer, () =>
+        onFetchTasks({ projectId, ...(mine && { mine: true }), ...(lineFilter.length && { productLines: lineFilter }) }),
       );
       if (reqId !== requestIdRef.current) return;
       setData(res);
@@ -214,7 +229,7 @@ export function TasksWbsView({
     } finally {
       if (reqId === requestIdRef.current) setLoading(false);
     }
-  }, [onFetchTasks, projectId, scopeTab, viewer]);
+  }, [onFetchTasks, projectId, scopeTab, viewer, lineFilter]);
 
   useEffect(() => {
     if (!initialData) void loadTasks();
@@ -242,7 +257,10 @@ export function TasksWbsView({
   }, [data, initialTaskCode]);
 
   const scopeFlat = useMemo(() => {
-    const flat = data?.flat ?? [];
+    const rows = data?.flat ?? [];
+    const flat = initialData && lineFilter.length
+      ? rows.filter(task => lineFilter.includes(lineByProject.get(task.projectId) ?? ''))
+      : rows;
     if (scopeTab !== 'mine') return flat;
     if (!initialData) return flat;
     if (!effectiveUserId) return flat.filter((t) => Boolean(t.assigneeUserId || t.assigneeName));
@@ -252,7 +270,7 @@ export function TasksWbsView({
         t.assigneeName === effectiveUserId ||
         t.ownerRole === effectiveUserId,
     );
-  }, [data, effectiveUserId, initialData, scopeTab]);
+  }, [data, effectiveUserId, initialData, scopeTab, lineFilter, lineByProject]);
 
   const { filteredTree, filteredFlat, matchedCount } = useMemo(() => {
     if (!data) {
@@ -263,7 +281,7 @@ export function TasksWbsView({
       };
     }
     const q = query.trim().toLowerCase();
-    const isUnfiltered = !q && !statusFilter.length && !priorityFilter.length && !projectFilter.length && (scopeTab === 'all' || !initialData);
+    const isUnfiltered = !q && !statusFilter.length && !priorityFilter.length && !projectFilter.length && scopeFlat === data.flat;
     if (isUnfiltered) {
       return { filteredTree: data.tree, filteredFlat: data.flat, matchedCount: data.flat.length };
     }
@@ -291,13 +309,14 @@ export function TasksWbsView({
     [filteredFlat],
   );
 
-  const filterKey = JSON.stringify({ scopeTab, statusFilter, priorityFilter, projectFilter, query, projectId });
-  const hasActiveFilters = Boolean(query.trim() || statusFilter.length || priorityFilter.length || projectFilter.length);
+  const filterKey = JSON.stringify({ scopeTab, statusFilter, priorityFilter, projectFilter, lineFilter, query, projectId });
+  const hasActiveFilters = Boolean(query.trim() || statusFilter.length || priorityFilter.length || projectFilter.length || lineFilter.length);
   const resetFilters = () => {
     setQuery('');
     setStatusFilter([]);
     setPriorityFilter([]);
     setProjectFilter([]);
+    if (lineFilter.length) changeLines([]);
   };
 
   // Page by root so that expanding a task never separates children from their parent.
@@ -338,24 +357,25 @@ export function TasksWbsView({
     });
   };
 
-  const handleInlineCreate = async (e: React.FormEvent) => {
+  const handleInlineCreate = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!inlineTitle.trim()) return;
     const targetProjectId = inlineParentTask
       ? inlineParentTask.projectId
       : (projectId || inlineProjectId).trim();
     if (!targetProjectId) {
-      setErrorMsg('请先选择或填写所属研发项目 ID');
+      setCreateError('请先选择或填写所属研发项目 ID');
       return;
     }
 
     setSubmitting(true);
-    setErrorMsg(null);
+    setCreateError(null);
     try {
       const created = await onCreateTask({
         projectId: targetProjectId,
         parentTaskId: inlineParentTask ? inlineParentTask.id : null,
         title: inlineTitle.trim(),
+        ...readTaskText(e.currentTarget),
         taskType: inlineType,
         priority: inlinePriority,
         phase: inlinePhase.trim() || '开发',
@@ -375,10 +395,11 @@ export function TasksWbsView({
           };
         });
       } else {
+        pages.tasks.invalidate(viewer);
         await loadTasks();
       }
     } catch (err: any) {
-      setErrorMsg(errorText(err, '创建研发任务失败'));
+      setCreateError(errorText(err, '创建研发任务失败'));
     } finally {
       setSubmitting(false);
     }
@@ -403,6 +424,7 @@ export function TasksWbsView({
           };
         });
       } else {
+        pages.tasks.invalidate(viewer);
         await loadTasks();
       }
     } catch (err: any) {
@@ -483,6 +505,10 @@ export function TasksWbsView({
                 label: IPD_TASK_PRIORITY_LABELS[value],
                 count: scopeFlat.filter(t => t.priority === value).length,
               }))} />
+            {createRequest === undefined && (
+              <WorkbenchFacetedFilter title="产品线" value={lineFilter} onChange={changeLines}
+                options={lineOptions} />
+            )}
             {!projectId && availableProjects.length > 0 && (
               <WorkbenchFacetedFilter title="项目" value={projectFilter} onChange={setProjectFilter}
                 options={availableProjects.map(p => ({
@@ -503,7 +529,10 @@ export function TasksWbsView({
           onClearSelection={() => setSelectedIds(new Set())}
           onCompleted={() => {
             setSelectedIds(new Set());
-            if (!initialData) void loadTasks();
+            if (!initialData) {
+              pages.tasks.invalidate(viewer);
+              void loadTasks();
+            }
           }}
         />}
 
@@ -530,6 +559,7 @@ export function TasksWbsView({
             inlineParentTask={inlineParentTask}
             inlineProjectId={inlineProjectId}
             inlineTitle={inlineTitle}
+            errorMsg={createError}
             inlineType={inlineType}
             inlinePriority={inlinePriority}
             inlinePhase={inlinePhase}
@@ -542,6 +572,8 @@ export function TasksWbsView({
             onPhaseChange={setInlinePhase}
             onOwnerRoleChange={setInlineOwnerRole}
             onCancel={() => {
+              setCreateError(null);
+              setInlineTitle('');
               setInlineParentTask(null);
               setShowInlineCreate(false);
             }}

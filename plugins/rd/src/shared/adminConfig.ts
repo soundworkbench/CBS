@@ -31,7 +31,7 @@ export const headings: Record<Ledger, Record<string, string>> = {
     ...Object.fromEntries(PROJECT_STAGES.map(({ label }) => ['stage:' + label, label])), ai: '预审',
   },
   tasks: {
-    title: '任务编号 / WBS 层级标题', type: '类型 / 阶段', priority: '优先级', status: '状态',
+    title: '任务编号 / WBS 层级标题', description: '任务描述', progress: '任务进展', type: '类型 / 阶段', priority: '优先级', status: '状态',
     owner: '负责角色', hours: '预计/已录工时', dates: '计划起止', actions: '操作',
   },
   issues: {
