@@ -1,7 +1,37 @@
-import { Button, StatusPill, Table, WorkbenchFacetedFilter } from '@soundworkbench/workbench-kit/patterns';
-import React from 'react';
+import { Button, StatusPill, Table, WorkbenchColumnToggle, WorkbenchFacetedFilter } from '@soundworkbench/workbench-kit/patterns';
+import React, { useState } from 'react';
 import type { PlmComplianceCert, PlmRequirementRecord } from '../../../shared/plm/index.js';
 import { CertResources, renderCertExpiryBadge, TEST_RESULT_LABELS } from './qualityShared.js';
+
+const CERT_COLUMN_DEFS: Array<{ key: string; label: string; locked?: boolean }> = [
+  { key: 'reportName', label: '报告名称', locked: true },
+  { key: 'certNo', label: '证书编号' },
+  { key: 'certType', label: '报告类型' },
+  { key: 'reportSubtype', label: '细分类型' },
+  { key: 'productName', label: '产品名称' },
+  { key: 'material', label: '料号' },
+  { key: 'supplierOrClient', label: '供应商或委托方' },
+  { key: 'authority', label: '发证机构' },
+  { key: 'issuedAt', label: '签发日期' },
+  { key: 'expiresAt', label: '到期日期' },
+  { key: 'expiryBadge', label: '有效期预警', locked: true },
+  { key: 'resources', label: '原报告与附件' },
+];
+
+const CERT_DEFAULT_VISIBILITY: Record<string, boolean> = {
+  reportName: true,
+  certNo: false,
+  certType: true,
+  reportSubtype: false,
+  productName: true,
+  material: false,
+  supplierOrClient: true,
+  authority: false,
+  issuedAt: false,
+  expiresAt: true,
+  expiryBadge: true,
+  resources: true,
+};
 
 export interface AvlGovernancePromptState {
   rec: PlmRequirementRecord;
@@ -51,6 +81,9 @@ export function CertsAvlTab({
   onApproveAvl,
   onCancelAvlPrompt,
 }: CertsAvlTabProps) {
+  const [certVisibility, setCertVisibility] = useState<Record<string, boolean>>(CERT_DEFAULT_VISIBILITY);
+  const isCertColVisible = (key: string) => certVisibility[key] !== false;
+  const visibleCertCols = CERT_COLUMN_DEFS.filter((c) => isCertColVisible(c.key));
   return (
     <div className="plm-drawer-stack" style={{ gap: 0 }} data-plm-certs-avl-section="true">
       {/* Certs Section */}
@@ -77,85 +110,125 @@ export function CertsAvlTab({
             </StatusPill>
           )}
         </div>
-        {!readOnly && <div className="plm-bar-right">
-          <button
-            type="button"
-            className="cs-btn cs-btn--primary"
-            data-plm-drawer-trigger="true"
-            onClick={() => onOpenCertDrawer(null)}
-          >
-            + 登记认证
-          </button>
-        </div>}
+        <div className="plm-bar-right" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <WorkbenchColumnToggle
+            columns={CERT_COLUMN_DEFS}
+            visibility={certVisibility}
+            onChange={setCertVisibility}
+          />
+          {!readOnly && (
+            <button
+              type="button"
+              className="cs-btn cs-btn--primary"
+              data-plm-drawer-trigger="true"
+              onClick={() => onOpenCertDrawer(null)}
+            >
+              + 登记认证
+            </button>
+          )}
+        </div>
       </div>
 
       <Table className="cs-table" data-plm-table="certs">
         <thead>
           <tr>
-            <th>报告名称 / 编号</th>
-            <th>报告类型 / 细分类型</th>
-            <th>对象 / 料号</th>
-            <th>供应商或委托方 / 发证机构</th>
-            <th>签发 / 到期日期</th>
-            <th>有效期预警</th>
-            <th>原报告与附件</th>
+            {visibleCertCols.map((col) => (
+              <th key={col.key}>{col.label}</th>
+            ))}
           </tr>
         </thead>
         <tbody>
           {filteredCerts.length === 0 ? (
             <tr>
-              <td colSpan={7} className="plm-empty">暂无合规认证记录</td>
+              <td colSpan={visibleCertCols.length} className="plm-empty">暂无合规认证记录</td>
             </tr>
           ) : (
-            filteredCerts.map((c) => (
-              <tr
-                key={c.id}
-                className="is-click"
-                data-plm-cert-row={c.sourceSystem ? c.id : c.certNo}
-                onClick={() => onOpenCertDrawer(c)}
-              >
-                <td style={{ maxWidth: 260, whiteSpace: 'normal', overflowWrap: 'anywhere' }}>
-                  <Button
-                    type="button"
-                    variant="link"
-                    size="sm"
-                    className="rd-cell-clamp-2"
-                    title={c.reportName || c.certNo || c.certType}
-                    style={{ whiteSpace: 'normal', height: 'auto', textAlign: 'start', paddingInline: 0 }}
-                  >
-                    {c.reportName || c.certNo || c.certType}
-                  </Button>
-                  {c.reportName && c.certNo && <small className="plm-code">{c.certNo}</small>}
-                </td>
-                <td>
-                  <div className="rd-col-nowrap">{c.certType}</div>
-                  {c.reportSubtype && <small className="plm-muted rd-cell-clamp-2" title={c.reportSubtype}>{c.reportSubtype}</small>}
-                </td>
-                <td>
-                  <div className="rd-cell-clamp-2" title={[c.objectCategory, c.productName].filter(Boolean).join(' / ') || undefined}>
-                    {[c.objectCategory, c.productName].filter(Boolean).join(' / ') || '—'}
-                  </div>
-                  {c.material && <small className="plm-code rd-col-nowrap">{c.material}</small>}
-                </td>
-                <td>
-                  <div className="rd-cell-clamp-2" title={c.supplierOrClient || c.authority || undefined}>
-                    {c.supplierOrClient || c.authority || '—'}
-                  </div>
-                  {c.supplierOrClient && c.authority && <small className="plm-muted rd-cell-clamp-2" title={c.authority}>{c.authority}</small>}
-                </td>
-                <td className="rd-col-nowrap" style={{ fontVariantNumeric: 'tabular-nums' }}>
-                  <div>{c.issuedAt?.slice(0, 10) || '—'}</div>
-                  <div>{c.expiresAt?.slice(0, 10) || '—'}</div>
-                </td>
-                <td>
-                  <div className="rd-cell-inline">
-                    {renderCertExpiryBadge(c)}
-                    {c.safetyCritical && <StatusPill tone="danger">安规关键件</StatusPill>}
-                  </div>
-                </td>
-                <td className="rd-col-nowrap"><CertResources cert={c} compact /></td>
-              </tr>
-            ))
+            filteredCerts.map((c) => {
+              const cells: Record<string, React.ReactNode> = {
+                reportName: (
+                  <td key="reportName" style={{ maxWidth: 260, whiteSpace: 'normal', overflowWrap: 'anywhere' }}>
+                    <Button
+                      type="button"
+                      variant="link"
+                      size="sm"
+                      className="rd-cell-clamp-2"
+                      title={c.reportName || c.certNo || c.certType}
+                      style={{ whiteSpace: 'normal', height: 'auto', textAlign: 'start', paddingInline: 0 }}
+                    >
+                      {c.reportName || c.certNo || c.certType}
+                    </Button>
+                  </td>
+                ),
+                certNo: (
+                  <td key="certNo" className="rd-col-nowrap">
+                    <span className="plm-code">{c.certNo || '—'}</span>
+                  </td>
+                ),
+                certType: (
+                  <td key="certType" className="rd-col-nowrap">{c.certType || '—'}</td>
+                ),
+                reportSubtype: (
+                  <td key="reportSubtype">
+                    <span className="rd-cell-clamp-2" title={c.reportSubtype || undefined}>{c.reportSubtype || '—'}</span>
+                  </td>
+                ),
+                productName: (
+                  <td key="productName">
+                    <span className="rd-cell-clamp-2" title={c.productName || c.objectCategory || undefined}>
+                      {c.productName || c.objectCategory || '—'}
+                    </span>
+                  </td>
+                ),
+                material: (
+                  <td key="material" className="rd-col-nowrap">
+                    <span className="plm-code">{c.material || '—'}</span>
+                  </td>
+                ),
+                supplierOrClient: (
+                  <td key="supplierOrClient">
+                    <span className="rd-cell-clamp-2" title={c.supplierOrClient || c.authority || undefined}>
+                      {c.supplierOrClient || c.authority || '—'}
+                    </span>
+                  </td>
+                ),
+                authority: (
+                  <td key="authority">
+                    <span className="rd-cell-clamp-2" title={c.authority || undefined}>{c.authority || '—'}</span>
+                  </td>
+                ),
+                issuedAt: (
+                  <td key="issuedAt" className="rd-col-nowrap" style={{ fontVariantNumeric: 'tabular-nums' }}>
+                    {c.issuedAt?.slice(0, 10) || '—'}
+                  </td>
+                ),
+                expiresAt: (
+                  <td key="expiresAt" className="rd-col-nowrap" style={{ fontVariantNumeric: 'tabular-nums' }}>
+                    {c.expiresAt?.slice(0, 10) || '—'}
+                  </td>
+                ),
+                expiryBadge: (
+                  <td key="expiryBadge">
+                    <div className="rd-cell-inline">
+                      {renderCertExpiryBadge(c)}
+                      {c.safetyCritical && <StatusPill tone="danger">安规关键件</StatusPill>}
+                    </div>
+                  </td>
+                ),
+                resources: (
+                  <td key="resources" className="rd-col-nowrap"><CertResources cert={c} compact /></td>
+                ),
+              };
+              return (
+                <tr
+                  key={c.id}
+                  className="is-click"
+                  data-plm-cert-row={c.sourceSystem ? c.id : c.certNo}
+                  onClick={() => onOpenCertDrawer(c)}
+                >
+                  {visibleCertCols.map((col) => cells[col.key])}
+                </tr>
+              );
+            })
           )}
         </tbody>
       </Table>
@@ -231,9 +304,11 @@ export function CertsAvlTab({
       <Table className="cs-table" data-plm-table="avl-qual">
         <thead>
           <tr>
-            <th>认证单号 / 项目</th>
+            <th>认证单号</th>
+            <th>认证项目</th>
             <th>目标料号</th>
-            <th>二供厂商 / MPN</th>
+            <th>二供厂商</th>
+            <th>MPN</th>
             <th>验证状态</th>
             <th>操作</th>
           </tr>
@@ -241,7 +316,7 @@ export function CertsAvlTab({
         <tbody>
           {filteredAvl.length === 0 ? (
             <tr>
-              <td colSpan={5} className="plm-empty">
+              <td colSpan={7} className="plm-empty">
                 暂无二供认证记录，点击右上角「+ 登记二供认证」发起替代料验证队列
               </td>
             </tr>
@@ -256,23 +331,27 @@ export function CertsAvlTab({
                   data-plm-req-row={r.reqNo}
                   onClick={readOnly ? undefined : () => onOpenAvlDrawer(r)}
                 >
-                  <td>
-                    <strong>{r.title}</strong>
-                    <small className="plm-code">{r.reqNo}</small>
+                  <td className="rd-col-nowrap">
+                    <span className="plm-code">{r.reqNo}</span>
                   </td>
                   <td>
+                    <span className="rd-cell-clamp-2" title={r.title} style={{ fontWeight: 500 }}>{r.title}</span>
+                  </td>
+                  <td className="rd-col-nowrap">
                     <span className="plm-code">{r.material || '—'}</span>
                   </td>
-                  <td>
-                    <strong>{r.supplierName || '—'}</strong>
-                    {r.mpn && <small className="plm-code">{r.mpn}</small>}
+                  <td className="rd-col-nowrap">
+                    <span>{r.supplierName || '—'}</span>
                   </td>
-                  <td>
+                  <td className="rd-col-nowrap">
+                    <span className="plm-code">{r.mpn || '—'}</span>
+                  </td>
+                  <td className="rd-col-nowrap">
                     <StatusPill tone={isApproved ? 'ok' : r.testResult === 'pass' ? 'info' : r.testResult === 'fail' ? 'danger' : 'warn'}>
                       {isApproved ? '已入库 AVL' : TEST_RESULT_LABELS[r.testResult] ?? r.status}
                     </StatusPill>
                   </td>
-                  <td onClick={(e) => e.stopPropagation()}>
+                  <td className="rd-col-nowrap" onClick={(e) => e.stopPropagation()}>
                     {isApproved ? (
                       <span className="plm-muted">已同步至物料 AVL</span>
                     ) : (

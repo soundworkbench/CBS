@@ -569,21 +569,23 @@ export function ReleasePackagesPanel({
             <th>外发包编号</th>
             <th>供应商</th>
             <th>动态水印</th>
-            <th>文件数 / 下载进度</th>
+            <th className="rd-align-right">文件数</th>
+            <th className="rd-align-right">下载进度</th>
             <th>有效期</th>
-            <th>状态 / 操作</th>
+            <th>状态</th>
+            <th>操作</th>
           </tr>
         </thead>
         <tbody>
           {loading && filteredPkgs.length === 0 ? (
             <tr>
-              <td colSpan={6} className="plm-empty">
+              <td colSpan={8} className="plm-empty">
                 正在加载外发受控包…
               </td>
             </tr>
           ) : filteredPkgs.length === 0 ? (
             <tr>
-              <td colSpan={6} className="plm-empty">
+              <td colSpan={8} className="plm-empty">
                 暂无供应商外发包记录，点击右上角「+ 创建外发包」打包已发布受控图档并附加动态水印
               </td>
             </tr>
@@ -597,40 +599,40 @@ export function ReleasePackagesPanel({
                   data-plm-pkg-row={pkg.pkgNo}
                   onClick={() => onSelectPkg(pkg)}
                 >
-                  <td>
+                  <td className="rd-col-nowrap">
                     <span className="plm-code">{pkg.pkgNo}</span>
                   </td>
-                  <td>
+                  <td className="rd-col-nowrap">
                     <strong>{pkg.supplierName}</strong>
-                    <small className="plm-muted">{pkg.createdBy}</small>
                   </td>
                   <td>
-                    <span className="plm-muted" style={{ fontSize: 12 }}>
+                    <span className="plm-muted rd-cell-clamp-2" style={{ fontSize: 12 }} title={pkg.watermarkText}>
                       {pkg.watermarkText}
                     </span>
                   </td>
-                  <td className="plm-qty">
-                    {pkg.fileIds.length} 份 · {pkg.downloadCount}/{pkg.maxDownloads} 次
+                  <td className="plm-qty rd-align-right rd-col-nowrap">
+                    {pkg.fileIds.length} 份
                   </td>
-                  <td className="plm-muted">{pkg.expiresAt.slice(0, 10)}</td>
-                  <td>
-                    <div className="plm-row-actions">
-                      {renderPkgStatusBadge(pkg.status)}
-                      {pkg.status === 'active' && pkg.fileIds.length > 0 && (
-                        <button
-                          type="button"
-                          className="cs-btn cs-btn--primary plm-btn-xs"
-                          disabled={isDl}
-                          data-plm-pkg-quick-wm={pkg.pkgNo}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onQuickWatermarkedDownload(pkg);
-                          }}
-                        >
-                          {isDl ? '水印生成中…' : '下载水印受控件'}
-                        </button>
-                      )}
-                    </div>
+                  <td className="plm-qty rd-align-right rd-col-nowrap">
+                    {pkg.downloadCount}/{pkg.maxDownloads} 次
+                  </td>
+                  <td className="plm-muted rd-col-nowrap">{pkg.expiresAt.slice(0, 10)}</td>
+                  <td className="rd-col-nowrap">{renderPkgStatusBadge(pkg.status)}</td>
+                  <td className="rd-col-nowrap">
+                    {pkg.status === 'active' && pkg.fileIds.length > 0 ? (
+                      <button
+                        type="button"
+                        className="cs-btn cs-btn--primary plm-btn-xs"
+                        disabled={isDl}
+                        data-plm-pkg-quick-wm={pkg.pkgNo}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onQuickWatermarkedDownload(pkg);
+                        }}
+                      >
+                        {isDl ? '水印生成中…' : '下载水印受控件'}
+                      </button>
+                    ) : <span className="plm-muted">—</span>}
                   </td>
                 </tr>
               );

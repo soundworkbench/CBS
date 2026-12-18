@@ -453,7 +453,8 @@ export function CbbShelfView({
                 </th>
                 <th>SAP 料号</th>
                 <th>模块名称</th>
-                <th>分类 / 来源</th>
+                <th>分类</th>
+                <th>来源</th>
                 <th>复用成品数</th>
                 <th>涉及 BOM 数</th>
                 <th>优选状态</th>
@@ -463,13 +464,13 @@ export function CbbShelfView({
             <tbody>
               {loading && !data ? (
                 <tr>
-                  <td colSpan={8} className="plm-empty">
+                  <td colSpan={9} className="plm-empty">
                     正在穿透计算 SAP BOM 硬件复用模组…
                   </td>
                 </tr>
               ) : filteredItems.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="plm-empty">
+                  <td colSpan={9} className="plm-empty">
                     {(data?.items.length ?? 0) === 0
                       ? '暂无示例 CBB 复用模组数据，请确认 SAP BOM 已完成同步'
                       : '当前筛选条件下暂无匹配的 CBB 模组'}
@@ -522,10 +523,8 @@ export function CbbShelfView({
                           </small>
                         )}
                       </td>
-                      <td>
-                        <div>{item.categoryLabel}</div>
-                        <small className="plm-muted">{item.dataSource}</small>
-                      </td>
+                      <td className="rd-col-nowrap">{item.categoryLabel}</td>
+                      <td className="rd-col-nowrap"><span className="plm-muted">{item.dataSource}</span></td>
                       <td className="plm-qty">
                         <strong>{item.distinctFinishedCount}</strong>
                       </td>

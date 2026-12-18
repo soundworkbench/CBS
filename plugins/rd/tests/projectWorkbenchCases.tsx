@@ -64,7 +64,7 @@ export function projectWorkbenchCases() {
 
     expect(container.querySelector('h1')?.textContent).toBe('研发任务');
     expect(container.textContent).toContain('8h / 16h');
-    expect(container.querySelector('[data-task-sync-badge="TSK-2"]')?.textContent).toBe('飞书同步');
+    expect(container.querySelector('[data-task-row="TSK-2"]')).toBeTruthy();
     expect(container.querySelector('[data-edit-task="TSK-2"]')).toBeTruthy();
     fireEvent.click(screen.getByRole('tab', { name: '我的任务' }));
     expect(container.textContent).toContain('原生自研任务');

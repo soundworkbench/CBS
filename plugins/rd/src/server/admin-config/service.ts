@@ -3,7 +3,7 @@ import { SoundWorkbench_SAP_MATERIAL_TYPE_LABELS } from '../../shared/wave4-read
 import type { Database } from '@nocobase/database';
 import { z } from 'zod';
 import {
-  dictionaries, headings, isLedger, locked, modules, type Config, type Dictionary, type Module,
+  dictionaries, headings, isLedger, locked, modules, reconcileLayout, type Config, type Dictionary, type Module,
 } from '../../shared/adminConfig';
 import { AccessControlError } from '../access-control/errors';
 import { scanZeroPiiStrict } from '../pii-guard';
@@ -83,7 +83,7 @@ export async function adminData(db: Database) {
   const versions = Object.fromEntries(Object.keys(modules).map(k => [k, 0]));
   for (const row of await table(db, CONFIG).findAll({ raw: true })) {
     if (!Object.hasOwn(modules, row.module)) continue;
-    Object.assign(settings, { [row.module]: row.payload });
+    Object.assign(settings, { [row.module]: isLedger(row.module) ? reconcileLayout(row.module, row.payload) : row.payload });
     versions[row.module] = row.version;
   }
   const history = await table(db, HISTORY).findAll({
@@ -116,12 +116,13 @@ export async function changeConfig(db: Database, body: unknown, actor: string) {
     const where = { module: key };
     const current = await config.findOne({ where, raw: true, transaction, lock: true });
     if ((current?.version ?? 0) !== input.version) throw conflict();
-    const previous = current?.payload ?? defaults()[key];
+    const rawPrevious = current?.payload ?? defaults()[key];
+    const previous = isLedger(key) ? reconcileLayout(key, rawPrevious) : rawPrevious;
     let value: unknown;
     if (input.action === 'rollback') {
       const snapshot = await snapshots.findOne({ where: { ...where, version: input.target }, raw: true, transaction });
       if (!snapshot) invalid('找不到对应模块快照');
-      value = snapshot.previous;
+      value = isLedger(key) ? reconcileLayout(key, snapshot.previous) : snapshot.previous;
     } else value = input.action === 'reset' ? defaults()[key] : input.value;
     const payload = validate(key, value, previous, input.action !== 'save');
     const version = input.version + 1;

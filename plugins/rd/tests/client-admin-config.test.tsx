@@ -79,9 +79,9 @@ it('prioritizes personal layout until reset and keeps disabled display labels ou
   render(<WithWorkbenchRole><Sample /></WithWorkbenchRole>);
   expect(await screen.findByText('旧任务')).toBeTruthy();
   expect(screen.getByText('test_submit,review_action,milestone_sub')).toBeTruthy();
-  expect(screen.getByRole('status').textContent).toMatch(/^title,description,progress,type/);
+  expect(screen.getByRole('status').textContent).toMatch(/^title,projectName,description,progress,taskType,phase/);
   fireEvent.click(screen.getByText('重置视图'));
-  await waitFor(() => expect(screen.getByRole('status').textContent).toBe('actions,dates,hours,owner,status,priority,type,progress,title'));
+  await waitFor(() => expect(screen.getByRole('status').textContent).toBe('actions,dates,hours,ownerName,status,priority,phase,taskType,progress,description,title'));
   expect(localStorage.getItem('rd:ledger:7:tasks')).toBeNull();
 });
 

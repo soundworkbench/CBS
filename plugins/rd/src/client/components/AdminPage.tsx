@@ -51,15 +51,20 @@ export function AdminPage({ apiClient, tab, navigatePath, ...page }: AdminPagePr
           </Button>
         </section>
       ) : (
-        <Tabs value={active} onValueChange={key => navigatePath(`/rd/admin?tab=${key}`)} className="grid min-w-0 gap-4">
-          <div className="overflow-x-auto">
+        <Tabs
+          value={active}
+          onValueChange={key => navigatePath(`/rd/admin?tab=${key}`)}
+          className="grid min-w-0 gap-4"
+          style={{ display: 'grid', gap: 16, minWidth: 0 }}
+        >
+          <div className="overflow-x-auto" style={{ overflowX: 'auto' }}>
             <TabsList aria-label="工作台管理" data-variant="pill">
               {Object.entries(ADMIN_TABS).map(([key, label]) => (
                 <TabsTrigger key={key} value={key}>{label}</TabsTrigger>
               ))}
             </TabsList>
           </div>
-          <TabsContent key={active} value={active} className="min-w-0">
+          <TabsContent key={active} value={active} className="min-w-0" style={{ minWidth: 0 }}>
             {restricted && (canManageAccess
               ? <AccessControlPanel apiClient={apiClient} section={active} />
               : <p role="status">仅权限管理员可访问。</p>)}

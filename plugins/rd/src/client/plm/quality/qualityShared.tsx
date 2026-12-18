@@ -2,7 +2,7 @@ import { StatusPill } from '@soundworkbench/workbench-kit/patterns';
 import { PLM_CERT_TYPES, safeReportLink } from '../../../shared/plm/certReports.js';
 export { certMatchesQuery } from '../../../shared/plm/certReports.js';
 import React from 'react';
-import { formatFileSize } from '../../ui/formatFileSize';
+import { formatFileSize, formatMimeLabel } from '../../ui/formatFileSize';
 import type {
   PlmComplianceCert,
   PlmQualitySeverity,
@@ -131,7 +131,7 @@ export function CertResources({ cert, compact }: { cert: PlmComplianceCert; comp
         <div key={index}>
           <ReportLink href={file.url} label={file.name} title={file.name} />
           <small className="plm-muted">
-            {[file.mimeType, file.size != null ? formatFileSize(file.size) : ''].filter(Boolean).join(' · ')}
+            {[formatMimeLabel(file.mimeType, file.name), file.size != null ? formatFileSize(file.size) : ''].filter(Boolean).join(' · ')}
           </small>
         </div>
       ))}

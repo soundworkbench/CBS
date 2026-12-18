@@ -15,6 +15,7 @@ import {
 } from '@soundworkbench/workbench-kit/patterns';
 import { errorText } from '../api/feedback';
 import { RdSelect } from '../ui/RdSelect';
+import { formatProjectDisplayName } from '../ui/formatFileSize';
 import { useListPage } from '../ui/useListPage';
 import { TestDrawer } from './TestDrawer';
 import {
@@ -942,7 +943,7 @@ export function TestCaseLibraryTab({
                 <div>
                   <div className="rd-tm-cell-title">{p.name}</div>
                   <div className="rd-tm-cell-sub">
-                    {p.planCode} · {p.projectName || p.projectId || '未关联项目'} · {p.stage}
+                    {p.planCode} · {formatProjectDisplayName(p.projectId, p.projectName)} · {p.stage}
                   </div>
                 </div>
                 <StatusPill tone="neutral">{p.stats.total} 条用例</StatusPill>

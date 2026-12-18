@@ -1,6 +1,7 @@
 import { useDictionary } from '../admin-config/runtime';
 import { canEdit, fieldOptions } from './writeback';
 import { Textarea } from '@soundworkbench/workbench-kit/patterns';
+import { formatProjectDisplayName } from '../ui/formatFileSize';
 import { RdSelect } from '../ui/RdSelect';
 import { dismissOverlayFromButton } from '../ui/overlayStack';
 import React from 'react';
@@ -153,9 +154,10 @@ export function IssueCreateDrawer({
                 required
                 options={[
                   { value: '', label: '请选择所属项目' },
-                  ...availableProjects.map((p) => ({ value: p.projectId, label: p.projectName && p.projectName !== p.projectId
-                      ? `${p.projectName} (${p.projectId})`
-                      : p.projectId })),
+                  ...availableProjects.map((p) => ({
+                    value: p.projectId,
+                    label: formatProjectDisplayName(p.projectId, p.projectName),
+                  })),
                 ]}
               />
             ) : (
@@ -262,6 +264,7 @@ export interface IssueDetailDrawerProps {
   onTitleChange: (value: string) => void;
   readOnly?: boolean;
   issue: IpdIssueRecord | null;
+  projectName?: string;
   rootCause: string;
   reproSteps: string;
   priority: IpdIssuePriority;
@@ -285,6 +288,7 @@ export function IssueDetailDrawer({
   title, onTitleChange,
   readOnly = false,
   issue,
+  projectName,
   rootCause,
   reproSteps,
   priority, onPriorityChange,
@@ -313,7 +317,7 @@ export function IssueDetailDrawer({
       title={issue ? `${issue.issueCode} · ${issue.title}` : '问题详情'}
       subtitle={
         issue
-          ? `${sources.label(issue.sourceType, IPD_ISSUE_SOURCE_LABELS[issue.sourceType])} · 项目 ${issue.projectId} · v${issue.lockVersion}`
+          ? `${sources.label(issue.sourceType, IPD_ISSUE_SOURCE_LABELS[issue.sourceType])} · 项目 ${formatProjectDisplayName(issue.projectId, projectName)} · v${issue.lockVersion}`
           : undefined
       }
       drawerKey="issue-detail"
@@ -527,6 +531,24 @@ export function IssueDetailDrawer({
               entityTitle={issue.title}
               projectId={issue.projectId}
             />
+          </div>
+          <div
+            data-drawer-sync-meta="issue"
+            style={{
+              marginTop: 12,
+              padding: '8px 10px',
+              borderTop: NEUTRAL_BORDER,
+              fontSize: 11.5,
+              color: IPD_OPS_TOKENS.textSecondary,
+              display: 'flex',
+              flexWrap: 'wrap',
+              gap: '4px 12px',
+            }}
+          >
+            <span>问题编号：{issue.issueCode}</span>
+            <span>同步来源：{issue.sourceSystem === 'meegle'
+              ? (issue.writebackEnabled ? '飞书同步' : '飞书只读')
+              : '本地登记'}</span>
           </div>
         </>
       ) : null}
