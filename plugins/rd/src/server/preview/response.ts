@@ -27,9 +27,19 @@ async function parse(input: PreviewInput) {
   try {
     return await new Promise<Awaited<ReturnType<typeof processPreview>>>((resolve, reject) => {
       const timer = setTimeout(reject, 15000);
-      worker.once('message', result => result ? resolve(result) : reject());
-      worker.once('error', reject);
-      worker.once('exit', () => { clearTimeout(timer); reject(); });
+      worker.once('message', result => {
+        clearTimeout(timer);
+        if (result) resolve(result);
+        else reject();
+      });
+      worker.once('error', err => {
+        clearTimeout(timer);
+        reject(err);
+      });
+      worker.once('exit', () => {
+        clearTimeout(timer);
+        reject();
+      });
     });
   } catch {
     throw new PlmServiceError('INVALID_PREVIEW', 422, '文件损坏、格式不支持或超过预览限制');

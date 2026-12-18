@@ -35,8 +35,10 @@ function zipIndex(bytes: Buffer) {
   const sizes: number[] = [];
   while (offset < end) {
     if (sizes.length >= maxCount || bytes.readUInt32LE(offset) !== 0x02014b50) throw Error('count');
+    const method = bytes.readUInt16LE(offset + 10);
     const length = bytes.readUInt16LE(offset + 28);
     const local = bytes.readUInt32LE(offset + 42);
+    if ((method !== 0 && method !== 8) || bytes.readUInt16LE(local + 8) !== method) throw Error('compression');
     const name = bytes.subarray(offset + 46, offset + 46 + length);
     checkPath(name.toString().replace(/\/$/, ''));
     if (bytes.readUInt16LE(local + 26) !== length ||
@@ -72,7 +74,9 @@ async function openZip(bytes: Buffer) {
         } })._data;
         const size = entries[i].size;
         if (data.uncompressedSize !== size) throw Error('metadata');
-        const content = data.compression.magic === '\x08\x00'
+        const magic = data.compression?.magic;
+        if (magic !== '\x00\x00' && magic !== '\x08\x00') throw Error('compression');
+        const content = magic === '\x08\x00'
           ? inflateRawSync(data.compressedContent, { maxOutputLength: size })
           : Buffer.from(data.compressedContent);
         if (content.length !== size) throw Error('size');

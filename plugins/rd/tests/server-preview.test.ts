@@ -79,6 +79,10 @@ it('rejects normalized traversal, false sizes and active content', async () => {
   const bytes = await generate('a.dxf');
   bytes.writeUInt32LE(2, bytes.indexOf('PK\x01\x02') + 24);
   await expect(processPreview({ name: 'x.zip', bytes, mode: 'file', member: 'a.dxf' })).rejects.toThrow();
+  const unsupported = await generate('a.dxf');
+  unsupported.writeUInt16LE(12, unsupported.indexOf('PK\x03\x04') + 8);
+  unsupported.writeUInt16LE(12, unsupported.indexOf('PK\x01\x02') + 10);
+  await expect(processPreview({ name: 'x.zip', bytes: unsupported, mode: 'list' })).rejects.toThrow('compression');
   for (const name of ['a.html','a.svg','a.pdf','a.png']) expect(() => previewMime(name, Buffer.from('<html>'))).toThrow();
   for (const part of ['<script/>','<foreignObject/>','<use href="javascript:x"/>','<path onload="x"/>']) {
     expect(() => sanitizeBoard('<svg version="1.1">' + part + '</svg>')).toThrow();

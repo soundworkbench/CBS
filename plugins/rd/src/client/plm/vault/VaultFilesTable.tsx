@@ -104,6 +104,7 @@ export function VaultFilesTable({
   onReleaseAction,
 }: VaultFilesTableProps) {
   const [preview, select] = React.useState<PlmVaultFile>();
+  const activePreview = preview && filteredFiles.find(file => file.fileId === preview.fileId);
   const display = useVisibleColumns({ sapCode: '归属 SAP 料号', version: '版本 / 大小', sha256: 'SHA-256 摘要', lifecycle: '受控状态' });
   const resolvedTotal = typeof totalCount === 'number' ? totalCount : filteredFiles.length;
   const resolvedTotalPages = Math.max(
@@ -118,8 +119,8 @@ export function VaultFilesTable({
 
   return (
     <div data-plm-vault-files="true">
-      {preview && filteredFiles.includes(preview) && <Preview key={preview.fileId}
-        file={{ id: preview.fileId, name: preview.fileName, size: preview.sizeBytes }}
+      {activePreview && <Preview key={activePreview.fileId}
+        file={{ id: activePreview.fileId, name: activePreview.fileName, size: activePreview.sizeBytes }}
         request={requestPreview} onClose={() => select(undefined)} />}
       <WorkbenchDataTableToolbar
         search={onSearchChange && {

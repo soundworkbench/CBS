@@ -38,8 +38,8 @@ export function sanitizeBoard(svg: string) {
     return '';
   });
   if (rest.trim()) throw Error('content');
-  const colors = '.rd_fr4{color:#566574}.rd_cu{color:#c47842}.rd_cf{color:#e3ae4c}' +
-    '.rd_sm{color:#087655;opacity:.72}.rd_ss{color:#fff}.rd_sp{color:#aab9ce}.rd_out{color:#253846}';
+  const colors = '.rd_fr4{color:rgb(86,101,116)}.rd_cu{color:rgb(196,120,66)}.rd_cf{color:rgb(227,174,76)}' +
+    '.rd_sm{color:rgb(8,118,85);opacity:.72}.rd_ss{color:white}.rd_sp{color:rgb(170,185,206)}.rd_out{color:rgb(37,56,70)}';
   return raw.replace('<defs>', '<defs><style>' + colors + '</style>');
 }
 
