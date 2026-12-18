@@ -82,10 +82,11 @@ export async function buildTaskFilter(db: Database, filter: IpdTaskListFilter, a
     if (mine) {
       const uid = actor?.userId?.trim() ?? '';
       const uname = actor?.name?.trim() ?? '';
-      const matchesUser =
-        (uid && task.assigneeUserId === uid) ||
-        (uname && task.assigneeName === uname);
-      if (!matchesUser) return false;
+      if (task.assigneeUserId) {
+        if (task.assigneeUserId !== uid) return false;
+      } else if (task.assigneeDepartmentName || !uname || task.assigneeName !== uname) {
+        return false;
+      }
     }
     if (requirementId && task.requirementId !== requirementId) return false;
     if (sourceSystem && sourceSystem !== 'ALL' && (task.sourceSystem ?? 'native') !== sourceSystem) {
@@ -96,7 +97,6 @@ export async function buildTaskFilter(db: Database, filter: IpdTaskListFilter, a
       const hit =
         task.taskCode.toLowerCase().includes(q) ||
         task.title.toLowerCase().includes(q) ||
-        task.ownerRole.toLowerCase().includes(q) ||
         task.assigneeName.toLowerCase().includes(q) ||
         task.phase.toLowerCase().includes(q) ||
         task.projectId.toLowerCase().includes(q);

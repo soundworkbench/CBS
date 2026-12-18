@@ -1,4 +1,5 @@
 import { useDictionary } from '../admin-config/runtime';
+import { ResponsiblePersonPicker, type Person } from './ResponsiblePersonPicker';
 import { canEdit, fieldOptions } from './writeback';
 import { Textarea } from '@soundworkbench/workbench-kit/patterns';
 import { formatProjectDisplayName } from '../ui/formatFileSize';
@@ -76,7 +77,7 @@ export interface IssueCreateDrawerProps {
   severity: IpdIssueSeverity;
   productCode: string;
   reproSteps: string;
-  ownerName: string;
+  owner: Person;
   busy: boolean;
   errorMsg: string | null;
   onProjectIdChange: (v: string) => void;
@@ -85,7 +86,7 @@ export interface IssueCreateDrawerProps {
   onSeverityChange: (v: IpdIssueSeverity) => void;
   onProductCodeChange: (v: string) => void;
   onReproStepsChange: (v: string) => void;
-  onOwnerNameChange: (v: string) => void;
+  onOwnerChange: (v: Person) => void;
   onClose: () => void;
   onSubmit: (e: React.FormEvent) => void;
 }
@@ -102,7 +103,7 @@ export function IssueCreateDrawer({
   severity,
   productCode,
   reproSteps,
-  ownerName,
+  owner,
   busy,
   errorMsg,
   onProjectIdChange,
@@ -111,7 +112,7 @@ export function IssueCreateDrawer({
   onSeverityChange,
   onProductCodeChange,
   onReproStepsChange,
-  onOwnerNameChange,
+  onOwnerChange,
   onClose,
   onSubmit,
 }: IssueCreateDrawerProps) {
@@ -227,15 +228,11 @@ export function IssueCreateDrawer({
               style={{ ...INPUT_STYLE, width: '100%' }}
             />
           </label>
-          <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-            <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>责任角色</span>
-            <input
-              type="text"
-              value={ownerName}
-              onChange={(e) => onOwnerNameChange(e.target.value)}
-              style={{ ...INPUT_STYLE, width: '100%' }}
-            />
-          </label>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+            <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>责任人</span>
+            <ResponsiblePersonPicker label="问题责任人" value={owner} onChange={onOwnerChange}
+              disabled={busy || sourceType === 'customer_complaint'} />
+          </div>
         </div>
         <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
           <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>复现步骤 / 现象</span>
@@ -260,6 +257,7 @@ export function IssueCreateDrawer({
 }
 
 export interface IssueDetailDrawerProps {
+  ownerChanged?: boolean;
   title: string;
   onTitleChange: (value: string) => void;
   readOnly?: boolean;
@@ -270,14 +268,14 @@ export interface IssueDetailDrawerProps {
   priority: IpdIssuePriority;
   onPriorityChange: (value: IpdIssuePriority) => void;
   severity: IpdIssueSeverity;
-  ownerName: string;
+  owner: Person;
   busy: boolean;
   errorMsg: string | null;
   isVersionConflict: boolean;
   onRootCauseChange: (v: string) => void;
   onReproStepsChange: (v: string) => void;
   onSeverityChange: (v: IpdIssueSeverity) => void;
-  onOwnerNameChange: (v: string) => void;
+  onOwnerChange: (v: Person) => void;
   onSave: (nextStatus?: IpdIssueStatus) => void;
   onEscalateEcr: () => void;
   onReload: () => void;
@@ -293,16 +291,17 @@ export function IssueDetailDrawer({
   reproSteps,
   priority, onPriorityChange,
   severity,
-  ownerName,
+  owner,
   busy,
   errorMsg,
   isVersionConflict,
   onRootCauseChange,
   onReproStepsChange,
   onSeverityChange,
-  onOwnerNameChange,
+  onOwnerChange,
   onSave,
   onEscalateEcr,
+  ownerChanged,
   onReload,
   onClose,
 }: IssueDetailDrawerProps) {
@@ -372,7 +371,7 @@ export function IssueDetailDrawer({
               }}
             >
               <Lock size={13} aria-hidden />
-              <span>该问题同步自飞书项目，仅支持只读查看，不可修改或转 ECR 变更。</span>
+              <span>{readOnly ? '该问题同步自飞书项目，仅支持只读查看。' : '责任人可在本地改派，其他飞书字段只读。'}</span>
             </div>
           ) : null}
 
@@ -448,17 +447,11 @@ export function IssueDetailDrawer({
                 options={fieldOptions(issue, 'severity', IPD_ISSUE_SEVERITIES, severity, IPD_ISSUE_SEVERITY_LABELS)}
               />
             </label>
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-              <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>整改责任角色</span>
-              <input
-                type="text"
-                aria-label="详情责任角色"
-                disabled={locked || isMeegle}
-                value={ownerName}
-                onChange={(e) => onOwnerNameChange(e.target.value)}
-                style={{ ...INPUT_STYLE, width: '100%' }}
-              />
-            </label>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>责任人</span>
+              <ResponsiblePersonPicker label="详情责任人" disabled={readOnly || complaint || busy}
+                value={owner} onChange={onOwnerChange} />
+            </div>
           </div>
 
           <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
@@ -512,7 +505,7 @@ export function IssueDetailDrawer({
             <button type="button" style={SECONDARY_BTN_STYLE} onClick={dismissOverlayFromButton}>
               关闭
             </button>
-            {!locked && (
+            {(!locked || (!readOnly && !complaint && ownerChanged)) && (
               <button
                 type="button"
                 disabled={busy}
@@ -520,7 +513,7 @@ export function IssueDetailDrawer({
                 style={PRIMARY_BTN_STYLE}
                 onClick={() => onSave()}
               >
-                {busy ? '保存中…' : '保存根因与信息'}
+                {busy ? '保存中…' : locked ? '保存责任人' : '保存根因与信息'}
               </button>
             )}
           </div>

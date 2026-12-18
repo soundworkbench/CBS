@@ -46,6 +46,7 @@ export interface IpdTaskRecord {
   status: IpdTaskStatus;
   ownerRole: string;
   assigneeName: string;
+  assigneeDepartmentName?: string;
   plannedStart: string | null;
   plannedEnd: string | null;
   actualEnd: string | null;
@@ -147,7 +148,9 @@ export const IpdTaskCreateSchema = z
     priority: z.enum(IPD_TASK_PRIORITIES).default('P1'),
     status: z.enum(IPD_TASK_STATUSES).default('todo'),
     ownerRole: z.string().trim().max(80).default('研发工程师'),
+    assigneeUserId: z.string().trim().max(64).nullable().optional(),
     assigneeName: z.string().trim().max(80).default(''),
+    assigneeDepartmentName: z.string().trim().min(1).max(80).optional(),
     plannedStart: OptionalDateStringSchema,
     plannedEnd: OptionalDateStringSchema,
     actualEnd: OptionalDateStringSchema,
@@ -167,7 +170,9 @@ export const IpdTaskUpdateSchema = z
     priority: z.enum(IPD_TASK_PRIORITIES).optional(),
     status: z.enum(IPD_TASK_STATUSES).optional(),
     ownerRole: z.string().trim().max(80).optional(),
+    assigneeUserId: z.string().trim().max(64).nullable().optional(),
     assigneeName: z.string().trim().max(80).optional(),
+    assigneeDepartmentName: z.string().trim().min(1).max(80).optional(),
     plannedStart: PartialDateStringSchema,
     plannedEnd: PartialDateStringSchema,
     actualEnd: PartialDateStringSchema,
@@ -267,6 +272,8 @@ export interface IpdIssueRecord extends WritebackCapabilities {
   rootCause: string;
   status: IpdIssueStatus;
   ownerName: string;
+  ownerDepartmentName?: string;
+  ownerUserId?: string | null;
   linkedEcrNo: string | null;
   sourceSystem?: 'native' | 'meegle';
   externalWorkItemId?: string | null;
@@ -325,7 +332,9 @@ export const IpdIssueCreateSchema = z
     title: z.string().trim().min(1).max(240),
     reproSteps: z.string().trim().max(4000).default(''),
     rootCause: z.string().trim().max(4000).default(''),
+    ownerUserId: z.string().trim().max(64).nullable().optional(),
     ownerName: z.string().trim().max(80).optional(),
+    ownerDepartmentName: z.string().trim().min(1).max(80).optional(),
   })
   .strict();
 
@@ -342,7 +351,9 @@ export const IpdIssueUpdateSchema = z
     reproSteps: z.string().trim().max(4000).optional(),
     rootCause: z.string().trim().max(4000).optional(),
     status: z.enum(IPD_ISSUE_STATUSES).optional(),
+    ownerUserId: z.string().trim().max(64).nullable().optional(),
     ownerName: z.string().trim().max(80).optional(),
+    ownerDepartmentName: z.string().trim().min(1).max(80).optional(),
     lockVersion: z.number().int().positive(),
   })
   .strict();

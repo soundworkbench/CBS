@@ -53,6 +53,23 @@ async function directoryRows(db: Database, transaction?: unknown): Promise<Membe
   return z.array(member).parse(rows);
 }
 
+// Null means the directory has not been populated. An all-inactive directory is authoritative.
+export async function activeDirectoryPeople(db: Database, transaction?: unknown) {
+  if (!isPostgresDb(db)) return null;
+  const [tables] = await db.sequelize.query("SELECT to_regclass('rd_org_directory_members') AS directory", { transaction });
+  if (!tables[0]?.directory) return null;
+  const [rows] = await db.sequelize.query(`SELECT display_name AS "displayName", department_name AS "departmentName",
+    active, linked_user_id AS "linkedUserId" FROM rd_org_directory_members`, { transaction });
+  if (!rows.length) return null;
+  const schema = member.omit({ memberKey: true });
+  return rows.flatMap((row: unknown) => {
+    const parsed = schema.safeParse(row);
+    if (!parsed.success || !parsed.data.active || scanZeroPiiStrict(parsed.data).length) return [];
+    const { displayName: name, departmentName, linkedUserId: userId } = parsed.data;
+    return [{ name, departmentName, userId }];
+  }) as Array<{ name: string; departmentName: string; userId: string | null }>;
+}
+
 export async function syncOrgDirectory(db: Database, input: unknown, actorId: string | number = 0) {
   const parsed = batch.safeParse(input);
   if (!parsed.success || scanZeroPiiStrict(parsed.data).length) {
