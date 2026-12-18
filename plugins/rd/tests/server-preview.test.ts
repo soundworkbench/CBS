@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import JSZip from 'jszip';
 import * as CFB from 'cfb';
 import { checkPath, validateEntries } from '../src/server/preview/archive';
-import { sanitizeBoard, structure } from '../src/server/preview/engineering';
+import { classifyLayer, listLayers, sanitizeBoard, structure } from '../src/server/preview/engineering';
 import { processPreview, previewMime } from '../src/server/preview/process';
 import { MiB } from '../src/shared/drawingPreview';
 
@@ -106,4 +106,102 @@ it('reads schematic page names and reference candidates from CFB streams', () =>
   const result = structure(CFB.write(cfb, { type: 'buffer' }));
   expect(result.pages).toContainEqual({ name: 'Pages/PAGE1', refs: ['R12','C4'] });
   expect(() => structure(Buffer.from('invalid'))).toThrow();
+});
+
+it('handles OrCAD DSN CFB with empty directory/zero-byte streams without throwing 422', async () => {
+  const cfb = CFB.utils.cfb_new();
+  CFB.utils.cfb_add(cfb, 'Views/SCHEMATIC1/Pages/01_POWER/EmptyStream', Buffer.alloc(0));
+  CFB.utils.cfb_add(cfb, 'Views/SCHEMATIC1/Pages/01_POWER/Parts', Buffer.from('U1 R101 C22'));
+  CFB.utils.cfb_add(cfb, 'Views/SCHEMATIC1/Pages/02_MCU/Parts', Buffer.from('U2 R205'));
+  // Simulate an entry whose content is undefined (real OrCAD OLE2 directory/empty stream)
+  const raw = CFB.write(cfb, { type: 'buffer' });
+  const parsed = CFB.read(raw, { type: 'buffer' });
+  expect(parsed.FileIndex.some(e => e.content === undefined || e.content.length === 0)).toBe(true);
+
+  const result = await processPreview({ name: 'main_board.DSN', bytes: raw, mode: 'structure' });
+  expect(result.data).toMatchObject({
+    truncated: false,
+    pages: expect.arrayContaining([
+      { name: 'Views/SCHEMATIC1/Pages/01_POWER', refs: ['U1', 'R101', 'C22'] },
+      { name: 'Views/SCHEMATIC1/Pages/02_MCU', refs: ['U2', 'R205'] },
+    ]),
+  });
+
+  const pkg = { package_code: 'PKG2', sign_before_download: false, status: 'released' };
+  const file = {
+    file_id: 'DSN1', drawing_package_id: 'PKG2', file_name: 'main_board.DSN',
+    storage_key: 'files/main_board.DSN', sha256: createHash('sha256').update(raw).digest('hex'),
+  };
+  const db = { getCollection: (name: string) => ({ model: {
+    findOne: async () => name === 'rd_plm_files' ? file : pkg,
+    findAll: async () => [],
+  } }) };
+  const action = builtActions()(db, { storageAdapter: { getObject: vi.fn(async () => raw) } }).drawingPkgDownload;
+  const ctx: any = {
+    state: { currentUser: { id: 8, roles: ['member'] }, currentRole: 'member' },
+    request: { method: 'GET', query: { package_code: 'PKG2', file_id: 'DSN1', preview: 'structure' } },
+  };
+  await action(ctx, async () => {});
+  expect(ctx.status ?? 200).toBe(200);
+  expect(ctx.body.data.pages).toContainEqual({ name: 'Views/SCHEMATIC1/Pages/01_POWER', refs: ['U1', 'R101', 'C22'] });
+});
+
+it('maps Cadence Allegro .art layers, excludes place.txt and renders sanitized multi-layer SVG', async () => {
+  expect(classifyLayer('gerber/TOP.ART')).toEqual({ type: 'copper', side: 'top' });
+  expect(classifyLayer('gerber/L1_TOP.ART')).toEqual({ type: 'copper', side: 'top' });
+  expect(classifyLayer('gerber/BOT.ART')).toEqual({ type: 'copper', side: 'bottom' });
+  expect(classifyLayer('gerber/L4_BOTTOM.ART')).toEqual({ type: 'copper', side: 'bottom' });
+  expect(classifyLayer('gerber/art02.art')).toEqual({ type: 'copper', side: 'inner' });
+  expect(classifyLayer('gerber/gnd01.art')).toEqual({ type: 'copper', side: 'inner' });
+  expect(classifyLayer('gerber/pwr_3v3.art')).toEqual({ type: 'copper', side: 'inner' });
+  expect(classifyLayer('gerber/board_outline.art')).toEqual({ type: 'outline', side: 'all' });
+  expect(classifyLayer('gerber/soldermask_top.art')).toEqual({ type: 'soldermask', side: 'top' });
+  expect(classifyLayer('gerber/sm_bottom.art')).toEqual({ type: 'soldermask', side: 'bottom' });
+  expect(classifyLayer('gerber/silk_top.art')).toEqual({ type: 'silkscreen', side: 'top' });
+  expect(classifyLayer('gerber/ssb.art')).toEqual({ type: 'silkscreen', side: 'bottom' });
+  expect(classifyLayer('gerber/pastemask_top.art')).toEqual({ type: 'solderpaste', side: 'top' });
+  expect(classifyLayer('gerber/spb.art')).toEqual({ type: 'solderpaste', side: 'bottom' });
+  expect(classifyLayer('gerber/drill_pth.art')).toEqual({ type: 'drill', side: 'all' });
+  for (const excluded of ['place.txt', 'smt_place_top.txt', 'bom_rev1.txt', 'notes.txt', 'a.rep', 'a.lst', 'a.log', 'a.pdf', 'adb.art', 'adt.art']) {
+    expect(classifyLayer('gerber/' + excluded)).toBeNull();
+  }
+
+  const gerber = '%FSLAX24Y24*%\n%MOMM*%\n%ADD10C,0.2*%\nD10*X0Y0D02*X10000Y0D01*X10000Y10000D01*X0Y10000D01*X0Y0D01*M02*';
+  const drill = 'M48\nMETRIC,TZ\nT1C0.8\n%\nT1\nX5000Y5000\nM30\n';
+  const zip = new JSZip()
+    .file('gerber/top.art', gerber)
+    .file('gerber/bottom.art', gerber)
+    .file('gerber/art02.art', gerber)
+    .file('gerber/outline.art', gerber)
+    .file('gerber/smt.art', gerber)
+    .file('gerber/smb.art', gerber)
+    .file('gerber/sst.art', gerber)
+    .file('gerber/ssb.art', gerber)
+    .file('gerber/spt.art', gerber)
+    .file('gerber/spb.art', gerber)
+    .file('gerber/holes.txt', drill)
+    .file('gerber/place.txt', 'REFDES X Y ROTATION\nR1 10.0 20.0 0\n')
+    .file('gerber/adb.art', gerber)
+    .file('gerber/adt.art', gerber)
+    .file('gerber/report.rep', 'ok')
+    .file('gerber/bom.txt', 'R1 10k');
+  const bytes = await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' });
+
+  const entries = (await processPreview({ name: 'board_gerber.zip', bytes, mode: 'list' })).data as any[];
+  const listed = listLayers(entries.map(e => ({ ...e })));
+  expect(listed.map(e => e.name)).toContain('gerber/top.art');
+  expect(listed.map(e => e.name)).not.toContain('gerber/place.txt');
+  expect(listed.map(e => e.name)).not.toContain('gerber/adb.art');
+  expect(listed.map(e => e.name)).not.toContain('gerber/adt.art');
+
+  const board = (await processPreview({ name: 'board_gerber.zip', bytes, mode: 'board' })).data as { top: string; bottom: string };
+  for (const token of ['rd_top_copper', 'rd_top_soldermask', 'rd_top_silkscreen', 'rd_top_solderpaste', 'rd_top_outline', 'rd_top_drill']) {
+    expect(board.top).toContain(token);
+  }
+  for (const token of ['rd_bottom_copper', 'rd_bottom_soldermask', 'rd_bottom_silkscreen', 'rd_bottom_solderpaste', 'rd_bottom_outline', 'rd_bottom_drill']) {
+    expect(board.bottom).toContain(token);
+  }
+  for (const svg of [board.top, board.bottom]) {
+    expect(svg).not.toMatch(/<script|<foreignObject|\son[a-z]+\s*=/i);
+  }
 });

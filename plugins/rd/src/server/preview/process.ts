@@ -1,6 +1,6 @@
 import { dxfLimit, MiB, previewKind, type PreviewMode } from '../../shared/drawingPreview';
 import { checkPath, openArchive } from './archive';
-import { listLayers, renderBoard, structure } from './engineering';
+import { isExcludedGerber, listLayers, renderBoard, structure } from './engineering';
 
 export interface PreviewInput {
   name: string;
@@ -34,7 +34,15 @@ export async function processPreview(input: PreviewInput, wasmBinary?: ArrayBuff
     const archive = await openArchive(name, bytes, wasmBinary);
     const layers = listLayers(archive.entries);
     if (!member && mode === 'list') return { data: archive.entries };
-    if (!member && mode === 'board') return { data: await renderBoard(archive.read(layers.map(e => e.name))) };
+    if (!member && mode === 'board') {
+      const boardNames = new Set(layers.map(e => e.name));
+      for (const entry of archive.entries) {
+        if (!entry.directory && /\.txt$/i.test(entry.name) && !isExcludedGerber(entry.name)) {
+          boardNames.add(entry.name);
+        }
+      }
+      return { data: await renderBoard(archive.read([...boardNames])) };
+    }
     if (!member || !['file', 'structure'].includes(mode)) throw Error('mode');
     checkPath(member);
     if (!previewKind(member) || previewKind(member) === 'archive') throw Error('type');

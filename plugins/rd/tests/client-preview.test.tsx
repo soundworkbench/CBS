@@ -5,6 +5,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { Canvas } from '../src/client/preview/Canvas';
 import { parseDrawing } from '../src/client/preview/dxf';
 import { Preview } from '../src/client/preview/Preview';
+import { DEFAULT_OCCT_ASSET_BASE, resolveDefaultOcctAssetBase } from '../src/client/plm/occtLoader';
 import { dxfLimit, previewKind } from '../src/shared/drawingPreview';
 
 afterEach(() => {
@@ -68,4 +69,47 @@ it('flips the board, changes visibility and releases generated image URLs', () =
   expect(createObjectURL).toHaveBeenCalledTimes(3);
   unmount();
   expect(revokeObjectURL).toHaveBeenCalledTimes(3);
+});
+
+it('shows proprietary format note and companion archive/pdf switcher for standalone DSN preview', async () => {
+  const request = vi.fn(async (id: string, params: URLSearchParams) => {
+    if (id === 'dsn1' && params.get('preview') === 'structure') {
+      return new Response(JSON.stringify({ data: { pages: [{ name: 'Views/MAIN/Pages/01_POWER', refs: ['U1'] }], streams: 1, truncated: false } }));
+    }
+    if (id === 'rar1' && params.get('preview') === 'list') {
+      return new Response(JSON.stringify({ data: [{ name: 'schematic.pdf', size: 100, directory: false }] }));
+    }
+    return new Response(JSON.stringify({ data: [] }));
+  });
+  render(
+    <Preview
+      file={{ id: 'dsn1', name: 'main.dsn' }}
+      siblings={[
+        { id: 'dsn1', name: 'main.dsn' },
+        { id: 'pdf1', name: 'board.pdf' },
+        { id: 'rar1', name: 'schematics_pack.rar' },
+      ]}
+      request={request}
+      onClose={vi.fn()}
+    />,
+  );
+  expect(await screen.findByText(/专有二进制原理图格式/)).toBeTruthy();
+  expect(screen.getByText(/打开配套 PDF · board.pdf/)).toBeTruthy();
+  fireEvent.click(screen.getByText(/打开配套压缩包 · schematics_pack.rar/));
+  expect(await screen.findByText('schematic.pdf')).toBeTruthy();
+  fireEvent.click(screen.getByText('返回原理图'));
+  expect(await screen.findByText('Views/MAIN/Pages/01_POWER')).toBeTruthy();
+});
+
+it('defaults OCCT asset base to same-origin /workbench-assets/occt/ while preserving override priority and safety', () => {
+  expect(resolveDefaultOcctAssetBase()).toBe(DEFAULT_OCCT_ASSET_BASE);
+  expect(resolveDefaultOcctAssetBase()).toBe('/workbench-assets/occt/');
+  expect(resolveDefaultOcctAssetBase('/custom/occt')).toBe('/custom/occt/');
+  expect(resolveDefaultOcctAssetBase('//evil.example/occt')).toBe('');
+  expect(resolveDefaultOcctAssetBase('/../occt')).toBe('');
+  vi.stubGlobal('__SWB_PLM_3D_ASSET_BASE__', '/window/occt');
+  expect(resolveDefaultOcctAssetBase()).toBe('/window/occt/');
+  expect(resolveDefaultOcctAssetBase('/explicit/occt')).toBe('/explicit/occt/');
+  vi.stubGlobal('__SWB_PLM_3D_ASSET_BASE__', '//evil.example/occt');
+  expect(resolveDefaultOcctAssetBase()).toBe('');
 });

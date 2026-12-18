@@ -44,7 +44,9 @@ export function Tree({ entries, open, prefix = '' }: {
   </>;
 }
 
-export function Pages({ data, pdfs, open }: { data: Structure; pdfs: FileRef[]; open: (file: FileRef) => void }) {
+export function Pages({ data, pdfs, archives = [], open }: {
+  data: Structure; pdfs: FileRef[]; archives?: FileRef[]; open: (file: FileRef) => void;
+}) {
   const [search, setSearch] = useState('');
   const term = search.toLowerCase().trim();
   const matches = data.pages.filter(p => [p.name, ...p.refs].some(s => s.toLowerCase().includes(term)));
@@ -53,7 +55,9 @@ export function Pages({ data, pdfs, open }: { data: Structure; pdfs: FileRef[]; 
       <strong>原理图结构</strong>
       <span>{data.streams} 个数据流 · {data.pages.length} 项 · {data.pages.reduce((n, p) => n + p.refs.length, 0)} 个候选位号</span>
       {data.truncated && <small>仅展示部分结果</small>}
+      <small>OrCAD .DSN 为专有二进制原理图格式，当前展示结构目录与候选位号；完整矢量图纸请查看同包 PDF 或压缩包。</small>
       {pdfs.map(p => <button type="button" key={p.member ?? p.id} onClick={() => open(p)}>打开配套 PDF · {p.name}</button>)}
+      {archives.map(a => <button type="button" key={a.id} onClick={() => open(a)}>打开配套压缩包 · {a.name}</button>)}
     </div>
     <input aria-label="检索页名或位号" placeholder="检索页名或位号" value={search} onChange={e => setSearch(e.target.value)} />
     <div className="rd-pv-result">
@@ -72,8 +76,8 @@ async function load(request: Props['request'], file: FileRef, mode: PreviewMode,
   return (await response.json()).data;
 }
 
-function Content({ file, request, open, pdfs, onClose }: Props & {
-  file: Selection; open: (f: FileRef) => void; pdfs: FileRef[];
+function Content({ file, request, open, pdfs, archives, onClose }: Props & {
+  file: Selection; open: (f: FileRef) => void; pdfs: FileRef[]; archives: FileRef[];
 }) {
   const [error, fail] = useState('');
   const [board, setBoard] = useState<Board>();
@@ -114,48 +118,81 @@ function Content({ file, request, open, pdfs, onClose }: Props & {
   }, [file, request, kind]);
   if (error) return <div role="alert">{error}</div>;
   if (board || drawing) return <Canvas board={board} drawing={drawing} />;
-  if (structure) return <Pages data={structure} open={open} pdfs={pdfs} />;
+  if (structure) return <Pages data={structure} open={open} pdfs={pdfs} archives={archives} />;
   if (!url) return <div role="status">正在校验并加载图档…</div>;
-  if (kind === 'model') return <Viewer readOnly file={{ fileName: file.name, fileId: file.id, sapCode: '' }}
-    modelUrl={url} onClose={onClose} />;
+  if (kind === 'model') {
+    const hasGlobalBase = typeof window !== 'undefined' &&
+      typeof (window as unknown as Record<string, unknown>).__SWB_PLM_3D_ASSET_BASE__ === 'string' &&
+      String((window as unknown as Record<string, unknown>).__SWB_PLM_3D_ASSET_BASE__).trim().length > 0;
+    return <Viewer readOnly file={{ fileName: file.name, fileId: file.id, sapCode: '' }}
+      assetBaseUrl={hasGlobalBase ? undefined : '/workbench-assets/occt/'} modelUrl={url} onClose={onClose} />;
+  }
   return <VaultPreviewMedia image={kind === 'image'} blobUrl={url} fileName={file.name} />;
 }
 
 export function Preview({ file, request, siblings = [], onClose }: Props) {
-  const archive = previewKind(file.name) === 'archive';
+  const [rootFile, setRootFile] = useState<FileRef>(file);
+  const [returnFile, setReturnFile] = useState<FileRef | null>(null);
+  const archive = previewKind(rootFile.name) === 'archive';
   const [entries, setEntries] = useState<PreviewEntry[]>();
   const [error, fail] = useState('');
-  const [stack, navigate] = useState<Selection[]>(archive ? [] : [file]);
+  const [stack, navigate] = useState<Selection[]>(archive ? [] : [rootFile]);
   const current = stack.at(-1);
-  const back = () => navigate(list => list.slice(0, -1));
-  const close = stack.length > (archive ? 0 : 1) ? back : onClose;
+  const restoreRoot = () => {
+    if (!returnFile) return;
+    setRootFile(returnFile);
+    setReturnFile(null);
+    setEntries(undefined);
+    fail('');
+    navigate(previewKind(returnFile.name) === 'archive' ? [] : [returnFile]);
+  };
+  const back = () => {
+    if (stack.length > (archive ? 0 : 1)) {
+      navigate(list => list.slice(0, -1));
+    } else if (returnFile) {
+      restoreRoot();
+    }
+  };
+  const close = stack.length > (archive ? 0 : 1) || returnFile ? back : onClose;
   useEffect(() => {
     if (!archive) return;
     const controller = new AbortController();
-    load(request, file, 'list', controller.signal)
+    load(request, rootFile, 'list', controller.signal)
       .then(items => { if (!controller.signal.aborted) setEntries(items); })
       .catch(e => { if (!controller.signal.aborted) fail(e.message); });
     return () => controller.abort();
-  }, [archive, file.id, request]);
-  const member = (e: PreviewEntry): FileRef => ({ id: file.id, name: e.name, member: e.name, size: e.size });
+  }, [archive, rootFile, request]);
+  const member = (e: PreviewEntry): FileRef => ({ id: rootFile.id, name: e.name, member: e.name, size: e.size });
   const pdfs = (archive ? (entries || []).filter(e => !e.directory).map(member) : siblings)
     .filter(f => previewKind(f.name) === 'pdf');
+  const archives = siblings.filter(f => f.id !== rootFile.id && previewKind(f.name) === 'archive');
+  const openCompanion = (target: FileRef) => {
+    if (previewKind(target.name) === 'archive') {
+      setReturnFile(prev => prev ?? rootFile);
+      setRootFile(target);
+      setEntries(undefined);
+      fail('');
+      navigate([]);
+      return;
+    }
+    navigate([...stack, target]);
+  };
   return <Overlay className="rd-preview" aria-label="受控图档预览" onRequestClose={close}>
     <style data-rd-preview-styles="">{styles}</style>
     <header>
-      {stack.length > 1 && <button type="button" onClick={back}>返回原理图</button>}
-      <strong title={file.name}>{current?.board ? '电路板叠层' : current?.name || file.name}</strong>
+      {(stack.length > 1 || returnFile) && <button type="button" onClick={back}>返回原理图</button>}
+      <strong title={rootFile.name}>{current?.board ? '电路板叠层' : current?.name || rootFile.name}</strong>
       <button type="button" onClick={onClose}>关闭预览</button>
     </header>
     <div className="rd-pv-main">
       {entries && <nav className="rd-pv-tree" aria-label="压缩包目录">
-        {entries.some(e => e.layer) && <button type="button" onClick={() => navigate([{ ...file, board: true }])}>PCB 多层看图</button>}
+        {entries.some(e => e.layer) && <button type="button" onClick={() => navigate([{ ...rootFile, board: true }])}>PCB 多层看图</button>}
         <Tree entries={entries} open={e => navigate([member(e)])} />
       </nav>}
       <section className="rd-pv-content">
         {error ? <div role="alert">{error}</div> : current
           ? <Content key={JSON.stringify(current)} file={current} request={request} onClose={close}
-              open={f => navigate([...stack, f])} pdfs={pdfs} />
+              open={openCompanion} pdfs={pdfs} archives={archives} />
           : entries ? <span>{entries.length ? '选择文件在线预览' : '压缩包为空'}</span> : '正在校验并读取目录…'}
       </section>
     </div>

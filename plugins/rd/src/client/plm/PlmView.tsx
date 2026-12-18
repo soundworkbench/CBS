@@ -588,6 +588,13 @@ export function PlmView({
       {ws.active3dFile && (
         <Plm3dViewerModal
           file={ws.active3dFile}
+          assetBaseUrl={
+            typeof window !== 'undefined' &&
+            typeof (window as unknown as Record<string, unknown>).__SWB_PLM_3D_ASSET_BASE__ === 'string' &&
+            String((window as unknown as Record<string, unknown>).__SWB_PLM_3D_ASSET_BASE__).trim().length > 0
+              ? undefined
+              : '/workbench-assets/occt/'
+          }
           onClose={() => ws.setActive3dFile(null)}
           onToast={onToast}
           onJumpToQualityIssue={(issueNo) => {

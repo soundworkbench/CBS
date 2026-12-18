@@ -3,12 +3,83 @@ import identify from 'whats-that-gerber';
 import stackup from 'pcb-stackup';
 import { MiB, type Board, type PreviewEntry, type Structure } from '../../shared/drawingPreview';
 
+export function isExcludedGerber(filename: string): boolean {
+  const base = (filename.split('/').pop() ?? '').toLowerCase();
+  if (!base) return true;
+  if (/place.*\.txt$/i.test(base)) return true;
+  if (base.includes('bom')) return true;
+  if (/\.(?:rep|lst|log|pdf)$/i.test(base)) return true;
+  if (/^(?:.*[_-])?ad[tb]\.art$/i.test(base)) return true;
+  return false;
+}
+
+export function isExcellonDrill(text: string): boolean {
+  const head = text.slice(0, 2048);
+  if (!/^\s*(?:;[^\n]*\r?\n\s*)*(?:M48\b|%\s*\r?\n|FMAT,\d|INCH|METRIC)/i.test(head)) return false;
+  return /(?:^|\n)\s*(?:M48\b|T0?\d+C[\d.]+|X[+-]?\d+Y[+-]?\d+)/i.test(head);
+}
+
+function classifyAllegroLayer(base: string): { type: string; side: string } | null {
+  if (/^drill.*\.art$/i.test(base) || /\.(?:drl|rou|ncd)$/i.test(base)) {
+    return { type: 'drill', side: 'all' };
+  }
+  if (/^(?:.*outline.*|edge.*|profile.*)\.art$/i.test(base)) {
+    return { type: 'outline', side: 'all' };
+  }
+  if (/^(?:soldermask_top.*|sm_top.*|smt.*)\.art$/i.test(base)) {
+    return { type: 'soldermask', side: 'top' };
+  }
+  if (/^(?:soldermask_bottom.*|sm_bottom.*|smb.*)\.art$/i.test(base)) {
+    return { type: 'soldermask', side: 'bottom' };
+  }
+  if (/^(?:silkscreen_top.*|silk_top.*|sst.*)\.art$/i.test(base)) {
+    return { type: 'silkscreen', side: 'top' };
+  }
+  if (/^(?:silkscreen_bottom.*|silk_bottom.*|ssb.*)\.art$/i.test(base)) {
+    return { type: 'silkscreen', side: 'bottom' };
+  }
+  if (/^(?:pastemask_top.*|pm_top.*|spt.*)\.art$/i.test(base)) {
+    return { type: 'solderpaste', side: 'top' };
+  }
+  if (/^(?:pastemask_bottom.*|pm_bottom.*|spb.*)\.art$/i.test(base)) {
+    return { type: 'solderpaste', side: 'bottom' };
+  }
+  if (/^(?:art(?:0?[2-9]|1[0-6])(?:[_-].*)?|gnd.*|pwr.*|vcc.*|inner.*)\.art$/i.test(base)) {
+    return { type: 'copper', side: 'inner' };
+  }
+  if (!/(?:mask|silk|paste)/i.test(base)) {
+    if (/^(?:top|.*_top)\.art$/i.test(base)) return { type: 'copper', side: 'top' };
+    if (/^(?:bottom|bot|.*_bottom)\.art$/i.test(base)) return { type: 'copper', side: 'bottom' };
+  }
+  return null;
+}
+
+export function classifyLayer(
+  filename: string,
+  identified?: Record<string, { type?: string | null; side?: string | null }>,
+): { type: string; side: string } | null {
+  const base = (filename.split('/').pop() ?? '').toLowerCase();
+  if (!base || isExcludedGerber(base)) return null;
+  const allegro = classifyAllegroLayer(base);
+  if (allegro) return allegro;
+  if (/\.txt$/i.test(base)) {
+    return /(?:drill|drl|nc|excellon|pth|npth)/i.test(base) && !/(?:readme|note|info|spec|change|history)/i.test(base)
+      ? { type: 'drill', side: 'all' }
+      : null;
+  }
+  const info = identified ? identified[filename] : identify([filename])[filename];
+  if (info?.type && info?.side && info.type !== 'drawing') {
+    return { type: info.type, side: info.side };
+  }
+  return null;
+}
+
 export function listLayers(entries: PreviewEntry[]) {
   const files = entries.filter(e => !e.directory && /\.[a-z\d]{2,10}$/i.test(e.name));
   const types = identify(files.map(f => f.name));
   for (const file of files) {
-    const { type, side } = types[file.name] || {};
-    if (type && side && type !== 'drawing' && side !== 'inner') file.layer = side + '/' + type;
+    const layer = classifyLayer(file.name, types);
+    if (layer) file.layer = layer.side + '/' + layer.type;
   }
   return files.filter(f => f.layer);
 }
@@ -45,12 +116,25 @@ export function sanitizeBoard(svg: string) {
 
 export async function renderBoard(files: Map<string, Buffer>): Promise<Board> {
   if (!files.size) throw Error('layers');
+  const identified = identify([...files.keys()]);
   // pcb-stackup uses gerber-to-svg for every layer and mirrors the bottom view.
-  const layers = [...files].map(([filename, data], i) => {
+  const layers: Array<{ filename: string; gerber: string; type: string; side: string; options: { id: string } }> = [];
+  let index = 0;
+  for (const [filename, data] of files) {
+    const base = (filename.split('/').pop() ?? '').toLowerCase();
+    if (!base || isExcludedGerber(base)) continue;
     const gerber = data.toString('ascii');
     if (gerber.includes('\0')) throw Error('binary');
-    return { filename, gerber, options: { id: 'layer' + i } };
-  });
+    if (/\.txt$/i.test(base)) {
+      if (!isExcellonDrill(gerber)) continue;
+      layers.push({ filename, gerber, type: 'drill', side: 'all', options: { id: 'layer' + index++ } });
+      continue;
+    }
+    const layer = classifyLayer(filename, identified);
+    if (!layer) continue;
+    layers.push({ filename, gerber, type: layer.type, side: layer.side, options: { id: 'layer' + index++ } });
+  }
+  if (!layers.length) throw Error('layers');
   const result = await stackup(layers, { id: 'rd' });
   if (!(result.top.viewBox[2] > 0 && result.top.viewBox[3] > 0)) throw Error('empty');
   return { top: sanitizeBoard(result.top.svg), bottom: sanitizeBoard(result.bottom.svg) };
@@ -62,10 +146,15 @@ export function structure(bytes: Buffer): Structure {
   const pages = new Map<string, Set<string>>();
   let streams = 0, total = 0, count = 0, truncated = false;
   for (const [i, entry] of cfb.FileIndex.entries()) {
-    const path = cfb.FullPaths[i].split('/').slice(1).filter(Boolean);
+    if (!entry || typeof entry.name !== 'string') continue;
+    const fullPath = cfb.FullPaths[i];
+    if (typeof fullPath !== 'string') continue;
+    const path = fullPath.split('/').slice(1).filter(Boolean);
     if (!path.length || entry.name.startsWith('\x01')) continue;
     const page = path.findIndex(p => /^(?:page|sheet)[ _-]?\d/i.test(p));
-    const folder = path.findIndex(p => /^(?:pages|schematics?|sheets)$/i.test(p));
+    const pageFolder = path.findIndex(p => /^(?:pages|sheets)$/i.test(p));
+    const viewFolder = path.findIndex(p => /^(?:schematics?|views)$/i.test(p));
+    const folder = pageFolder >= 0 ? pageFolder : viewFolder;
     const end = page >= 0 ? page : folder >= 0 ? folder + 1 : -1;
     const label = end >= 0 && end < path.length ? path.slice(0, end + 1).join('/') : path.join('/');
     if (entry.type !== 2 && !(entry.type === 1 && end === path.length - 1)) continue;
@@ -73,9 +162,12 @@ export function structure(bytes: Buffer): Structure {
     const refs = pages.get(label) ?? new Set<string>();
     pages.set(label, refs);
     if (entry.type !== 2) continue;
+    const content = entry.content;
+    if (!content || typeof content.length !== 'number') continue;
     streams++;
-    if ((total += entry.content.length) > 30 * MiB) throw Error('size');
-    const data = Buffer.from(entry.content);
+    if ((total += content.length) > 30 * MiB) throw Error('size');
+    if (content.length === 0) continue;
+    const data = Buffer.from(content);
     for (const text of [data.toString('latin1'), data.toString('utf16le'), data.subarray(1).toString('utf16le')]) {
       for (const [ref] of text.matchAll(/\b[A-Z]{1,4}\d{1,6}[A-Z]?\b/g)) {
         if (count >= 10000) { truncated = true; break; }
