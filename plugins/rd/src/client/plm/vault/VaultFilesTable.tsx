@@ -16,7 +16,7 @@ import {
   formatBytes,
   isPreviewableFile,
   renderVaultLifecycleBadge,
-  vaultCategoryLabel, vaultToolLabel,
+  vaultCategoryLabel,
   VAULT_CATEGORIES,
   VAULT_CATEGORY_LABELS,
 } from './vaultShared.js';
@@ -105,7 +105,10 @@ export function VaultFilesTable({
 }: VaultFilesTableProps) {
   const [preview, select] = React.useState<PlmVaultFile>();
   const activePreview = preview && filteredFiles.find(file => file.fileId === preview.fileId);
-  const display = useVisibleColumns({ sapCode: '归属 SAP 料号', version: '版本 / 大小', sha256: 'SHA-256 摘要', lifecycle: '受控状态' });
+  const display = useVisibleColumns({
+    fileCategory: '文件类别', sapCode: '归属 SAP 料号', version: '版本',
+    sizeBytes: '文件大小', sha256: 'SHA-256 摘要', lifecycle: '受控状态',
+  });
   const resolvedTotal = typeof totalCount === 'number' ? totalCount : filteredFiles.length;
   const resolvedTotalPages = Math.max(
     1,
@@ -333,7 +336,7 @@ export function VaultFilesTable({
           const loadingHist = historyLoadingMaster === f.docMasterId;
           return (
             <tr data-plm-vault-history-row={f.docMasterId}>
-              <td colSpan={6 - display.hiddenCount} style={{ background: 'var(--muted)' }}>
+              <td colSpan={8 - display.hiddenCount} style={{ background: 'var(--muted)' }}>
                 <div style={{ padding: '6px 8px' }}>
                   <div
                     style={{
