@@ -1,3 +1,5 @@
+import { PlmServiceError } from './plm/common';
+import { searchOrgDirectory } from './plm/org-directory';
 import { createPartGovernanceActions } from './plm-media/actions';
 import type { Database } from '@nocobase/database';
 import {
@@ -480,6 +482,17 @@ export function createPlmCoreActions(db: Database): Record<string, ResourcerActi
             );
           } catch (err) {
             handleActionError(ctx, err);
+          }
+          await next();
+        },
+
+        plmEmployeeDirectory: async (ctx, next) => {
+          try {
+            ctx.set?.('Cache-Control', 'private, no-store');
+            sendJson(ctx, await searchOrgDirectory(db, getQueryString(ctx, 'q'), Number(getQueryString(ctx, 'limit') ?? 20)));
+          } catch (error) {
+            if (error instanceof PlmServiceError) handleActionError(ctx, error);
+            else sendError(ctx, 500, 'DIRECTORY_READ_FAILED', '目录查询失败');
           }
           await next();
         },

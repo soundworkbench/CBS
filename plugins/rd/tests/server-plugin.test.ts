@@ -420,6 +420,20 @@ describe('@soundworkbench/plugin-rd Server CJS Runtime', () => {
     expect(serverMod.resolveBundledSampleStep('', 'other.step', specs[0].fileName)).toBeNull();
   });
 
+  it('restricts the directory to members and accepts only authorized POST sync requests', async () => {
+    expect((await app.invokeAction('plmEmployeeDirectory')).status).toBe(401);
+    expect(app._aclRules.filter((r: any) => r.resource === 'rdWorkbench' && r.actions.includes('plmEmployeeDirectory'))
+      .map((r: any) => r.condition)).toEqual(['loggedIn']);
+    const body = { items: [] };
+    expect((await app.invokeAction('syncOrgDirectory', { body })).status).toBe(405);
+    for (const user of [undefined, { id: 43, roles: ['rd_engineer'] }]) {
+      expect((await app.invokeAction('syncOrgDirectory', { method: 'POST', user, body })).status).toBe(403);
+    }
+    expect((await app.invokeAction('syncOrgDirectory', {
+      method: 'POST', user: { id: 41, roles: ['rd_meegle_sync'] }, body,
+    })).status).toBe(400);
+  });
+
   describe('plmComplianceSync', () => {
     const user = { id: 41, roles: ['rd_meegle_sync'] };
     const scope = { sourceSystem: 'sample', externalTableId: 'reports' };

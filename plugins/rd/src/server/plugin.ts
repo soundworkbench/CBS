@@ -59,6 +59,7 @@ import { syncMeegleWorkItemsToDb } from './ipd-ops/meegle-workitems-sync-service
 import { getOrgConfig } from './org-config';
 import { registerPartMasterCollections } from './part-master/schema';
 import { getPlanningBundle } from './planning-service';
+import { ensureOrgDirectory, syncOrgDirectory } from './plm/org-directory';
 import { ensureComplianceSyncSchema, syncComplianceCerts } from './plm/compliance-sync';
 import { PlmServiceError } from './plm/common';
 import { createEcr } from './plm/ecr-service';
@@ -155,7 +156,7 @@ const LOGGED_IN_ACTIONS = [
   // P2 + P3 PLM Governance, Electronic Vault, Quality, Compliance & CAD Bridge actions
   'plmPartSimilar', 'plmPartRequests', 'plmPartRequestCreate', 'plmPartRequestReview',
   'plmBaselines', 'plmBaselineFreeze', 'plmBaselineDiff',
-  'plmEcrs', 'plmEcrCreate', 'plmEcrTransition', 'plmEcrNodeSignoff', 'plmEcrNotifyPreview',
+  'plmEmployeeDirectory', 'plmEcrs', 'plmEcrCreate', 'plmEcrTransition', 'plmEcrNodeSignoff', 'plmEcrNotifyPreview',
   'plmEcrNotifyDispatch', 'plmEcrHistoricalImport', 'plmEcnSignoff', 'plmEcnVerifyClose',
   'plmVaultFiles', 'plmVaultHistory', 'plmVaultUpload', 'plmVaultUploadInit',
   'plmVaultUploadChunk', 'plmVaultUploadComplete', 'plmVaultDownload', 'plmVaultRelease',
@@ -201,7 +202,7 @@ const TOKEN_OR_ROLE_ACTIONS = [
   'meegleWritebackClaim', 'meegleWritebackAck',
   'syncMeegle',
   'syncMeegleWorkItems',
-  'syncSapPlm', 'plmComplianceSync',
+  'syncSapPlm', 'plmComplianceSync', 'syncOrgDirectory',
   'syncRefreshQueue',
   'syncRefreshComplete',
   'hubSummary',
@@ -254,6 +255,7 @@ export class PluginRdWorkbenchServer extends Plugin {
       await ensureMissingNativeTablesExist(this.db, BASE_COLLECTIONS, this.app.log);
       if (isPostgresDb(this.db)) {
         await ensureComplianceSyncSchema(this.db);
+        await ensureOrgDirectory(this.db);
         await ensureAccessControlTables(this.db, this.app.log);
         await ensureInsightActionsTables(this.db, this.app.log);
         await ensureGtmTables(this.db, this.app.log);
@@ -540,6 +542,23 @@ export class PluginRdWorkbenchServer extends Plugin {
             sendJson(ctx, await syncSapPlmBatch(db, body));
           } catch (err) {
             handleActionError(ctx, err);
+          }
+          await next();
+        },
+
+        syncOrgDirectory: async (ctx, next) => {
+          try {
+            if (ctx.request.method.toUpperCase() !== 'POST') {
+              ctx.set?.('Allow', 'POST');
+              sendError(ctx, 405, 'METHOD_NOT_ALLOWED', '仅支持 POST');
+            } else if (!(await isAuthorizedForSync(ctx))) {
+              sendError(ctx, 403, 'SYNC_FORBIDDEN', '需要同步权限');
+            } else {
+              sendJson(ctx, await syncOrgDirectory(db, getRequestBody(ctx), ctx.state.currentUser?.id));
+            }
+          } catch (error) {
+            if (error instanceof PlmServiceError) handleActionError(ctx, error);
+            else sendError(ctx, 500, 'DIRECTORY_SYNC_FAILED', '目录同步失败');
           }
           await next();
         },

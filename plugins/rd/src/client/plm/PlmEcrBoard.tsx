@@ -11,6 +11,7 @@ import {
   searchPlmEmployeeDirectory,
 } from './plmApi.js';
 import type {
+  PlmDirectoryMember,
   PlmEcr,
   PlmEcrAction,
   PlmEcrCreateInput,
@@ -1049,11 +1050,79 @@ export interface PlmNewEcrFormProps {
 
 interface DraftReviewNode extends PlmEcrReviewNodeInput {
   localId: string;
+  selection?: PlmDirectoryMember;
 }
 
-interface DirectoryUserOption {
-  userId: string;
-  name: string;
+function optionKey(member: PlmDirectoryMember) {
+  return member.memberKey ? 'member:' + member.memberKey : member.userId ?? '';
+}
+
+function useDirectorySearch(query: string | null) {
+  const [result, setResult] = useState<{ query: string; items: PlmDirectoryMember[]; error?: boolean }>();
+  useEffect(() => {
+    if (query === null) return;
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      searchPlmEmployeeDirectory(query, 50)
+        .then(({ items }) => {
+          if (!cancelled) setResult({ query, items: items.filter(optionKey) });
+        })
+        .catch(() => {
+          if (!cancelled) setResult({ query, items: [], error: true });
+        });
+    }, 200);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [query]);
+  return result?.query === query ? result : undefined;
+}
+
+function ReviewerPicker({ label, initial, selected, onChange }: {
+  label: string;
+  initial: ReturnType<typeof useDirectorySearch>;
+  selected?: PlmDirectoryMember;
+  onChange: (member?: PlmDirectoryMember) => void;
+}) {
+  const [query, setQuery] = useState('');
+  const search = useDirectorySearch(query.trim() || null);
+  const result = query.trim() ? search : initial;
+  const value = selected ? optionKey(selected) : '';
+  const items = [...(result?.items ?? [])];
+  if (selected && !items.some(m => optionKey(m) === value)) items.unshift(selected);
+  const placeholder = !result ? '正在查询…' : result.error ? '目录查询失败，请重试'
+    : !result.items.length ? '未找到匹配的成员' : '请选择确认人';
+  return (
+    <div style={{ minWidth: 0, flex: '1 1 180px', display: 'grid', gap: 4 }}>
+      <input className="plm-input" aria-label={`搜索${label}`} placeholder="按姓名或部门搜索"
+        maxLength={80} value={query} onChange={e => setQuery(e.target.value)}
+        onKeyDown={e => { if (e.key === 'Enter') e.preventDefault(); }} />
+      <RdSelect aria-label={`选择${label}`} className="cs-select" style={{ minWidth: 0, width: '100%' }}
+        value={value} onValueChange={key => onChange(items.find(m => optionKey(m) === key))}
+        options={[
+          { value: '', label: placeholder },
+          ...items.map(m => {
+            const duplicate = items.some(other => other !== m && other.name === m.name &&
+              other.departmentName === m.departmentName);
+            const suffix = duplicate ? `（${m.memberKey?.slice(-6) ?? m.userId}）` : '';
+            return { value: optionKey(m), label: `${m.name} · ${m.departmentName || '站内账号'}${suffix}` };
+          }),
+        ]} />
+    </div>
+  );
+}
+
+function reviewerFields(member?: PlmDirectoryMember) {
+  return {
+    assigneeName: member?.name ?? '',
+    assigneeMemberKey: member?.memberKey ?? null,
+    assigneeUserId: member?.userId ?? null,
+  };
+}
+
+function hasReviewer(node?: DraftReviewNode) {
+  return !!(node?.assigneeName && (node.assigneeMemberKey || node.assigneeUserId));
 }
 
 export function PlmNewEcrFormContent({
@@ -1097,11 +1166,9 @@ export function PlmNewEcrFormContent({
       required: true,
     },
   ]);
-  const [empQuery, setEmpQuery] = useState('');
-  const [empOptions, setEmpOptions] = useState<DirectoryUserOption[]>([]);
-  const [knownUsers, setKnownUsers] = useState<Record<string, DirectoryUserOption>>({});
+  const initialDirectory = useDirectorySearch('');
+  const [newReviewer, setNewReviewer] = useState<PlmDirectoryMember>();
   const [newNodeRole, setNewNodeRole] = useState<PlmEcrReviewRole>('rd_lead');
-  const [newNodeUserId, setNewNodeUserId] = useState('');
 
   const [notifyDepartments, setNotifyDepartments] = useState<string[]>([
     '研发部',
@@ -1138,35 +1205,6 @@ export function PlmNewEcrFormContent({
       return next;
     });
   }, [involvesCertification]);
-
-  // Sanitized Zero-PII employee directory search (must include bound userId)
-  useEffect(() => {
-    let cancelled = false;
-    const timer = window.setTimeout(() => {
-      searchPlmEmployeeDirectory(empQuery, 20)
-        .then((res) => {
-          if (cancelled) return;
-          const bound: DirectoryUserOption[] = (res.items ?? [])
-            .filter((x) => typeof x.userId === 'string' && x.userId.trim().length > 0 && x.name.trim().length > 0)
-            .map((x) => ({ userId: String(x.userId).trim(), name: x.name.trim() }));
-          setEmpOptions(bound);
-          if (bound.length > 0) {
-            setKnownUsers((prev) => {
-              const next = { ...prev };
-              for (const u of bound) next[u.userId] = u;
-              return next;
-            });
-          }
-        })
-        .catch(() => {
-          if (!cancelled) setEmpOptions([]);
-        });
-    }, 200);
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
-    };
-  }, [empQuery]);
 
   // SAP part lookup
   useEffect(() => {
@@ -1222,31 +1260,13 @@ export function PlmNewEcrFormContent({
     role === 'dqe' ||
     (involvesCertification && (role === 'product_manager' || role === 'project_manager'));
 
-  const updateNodeAssigneeByUserId = (localId: string, userId: string) => {
-    const cleanId = userId.trim();
-    const user = cleanId ? knownUsers[cleanId] : undefined;
-    setReviewNodes((prev) =>
-      prev.map((n) =>
-        n.localId === localId
-          ? {
-              ...n,
-              assigneeUserId: user ? user.userId : null,
-              assigneeName: user ? user.name : '',
-            }
-          : n,
-      ),
-    );
-  };
-
   const removeNode = (localId: string, role: PlmEcrReviewRole) => {
     if (isNodeLocked(role)) return;
     setReviewNodes((prev) => prev.filter((n) => n.localId !== localId));
   };
 
   const addCustomNode = () => {
-    const cleanId = newNodeUserId.trim();
-    const user = cleanId ? knownUsers[cleanId] : undefined;
-    if (!user) return;
+    if (!newReviewer) return;
     const roleLabel =
       REVIEW_ROLE_OPTIONS.find((r) => r.value === newNodeRole)?.label ?? '确认人员';
     setReviewNodes((prev) => [
@@ -1255,29 +1275,12 @@ export function PlmNewEcrFormContent({
         localId: `node_${Date.now()}_${prev.length}`,
         role: newNodeRole,
         roleLabel,
-        assigneeName: user.name,
-        assigneeUserId: user.userId,
+        selection: newReviewer,
+        ...reviewerFields(newReviewer),
         required: true,
       },
     ]);
-    setNewNodeUserId('');
-  };
-
-  const formatUserLabel = (user: DirectoryUserOption, pool: DirectoryUserOption[]) => {
-    const sameNameCount = pool.filter((u) => u.name === user.name).length;
-    return sameNameCount > 1 ? `${user.name} (ID: ${user.userId})` : user.name;
-  };
-
-  const getUserSelectOptions = (selectedUserId: string | null | undefined, placeholder: string) => {
-    const pool: DirectoryUserOption[] = [...empOptions];
-    const cleanSelected = selectedUserId?.trim();
-    if (cleanSelected && !pool.some((u) => u.userId === cleanSelected) && knownUsers[cleanSelected]) {
-      pool.unshift(knownUsers[cleanSelected]!);
-    }
-    return [
-      { value: '', label: pool.length > 0 ? placeholder : '暂无可选系统账号' },
-      ...pool.map((u) => ({ value: u.userId, label: formatUserLabel(u, pool) })),
-    ];
+    setNewReviewer(undefined);
   };
 
   const toggleNotifyDept = (dept: string) => {
@@ -1296,25 +1299,20 @@ export function PlmNewEcrFormContent({
       return;
     }
     const dqeNode = reviewNodes.find((n) => n.role === 'dqe');
-    if (submitImmediately && (!dqeNode || !dqeNode.assigneeName.trim() || !dqeNode.assigneeUserId?.trim())) {
-      setErrorMsg('质量人员 (DQE) 为强制必复核节点，请从员工目录选择绑定账号后再提交发起会签');
+    if (submitImmediately && !hasReviewer(dqeNode)) {
+      setErrorMsg('质量人员 (DQE) 为强制必复核节点，请从员工目录选择确认人后再提交发起会签');
       return;
     }
     if (submitImmediately && involvesCertification) {
       const pmNode = reviewNodes.find((n) => n.role === 'product_manager');
       const pjmNode = reviewNodes.find((n) => n.role === 'project_manager');
-      if (
-        !pmNode?.assigneeName.trim() ||
-        !pmNode?.assigneeUserId?.trim() ||
-        !pjmNode?.assigneeName.trim() ||
-        !pjmNode?.assigneeUserId?.trim()
-      ) {
+      if (!hasReviewer(pmNode) || !hasReviewer(pjmNode)) {
         setErrorMsg('涉及认证变更时必须从员工目录选择产品经理与项目经理确认人后再提交发起会签');
         return;
       }
     }
-    if (submitImmediately && reviewNodes.some((n) => !n.assigneeUserId?.trim())) {
-      setErrorMsg('所有会签确认人必须从员工目录中选择以绑定系统账号，不支持仅手填姓名');
+    if (submitImmediately && reviewNodes.some((n) => !hasReviewer(n))) {
+      setErrorMsg('请从员工目录选择所有会签确认人');
       return;
     }
     setErrorMsg(null);
@@ -1341,7 +1339,7 @@ export function PlmNewEcrFormContent({
         },
         involvesCertification,
         notifyDepartments,
-        reviewNodes: reviewNodes.map(({ localId: _id, ...rest }) => rest),
+        reviewNodes: reviewNodes.map(({ localId: _id, selection: _selection, ...rest }) => rest),
         submitImmediately,
       });
     } catch (err) {
@@ -1619,19 +1617,6 @@ export function PlmNewEcrFormContent({
           质量人员 (DQE) 强制必复核且不可移除；勾选涉及认证变更时自动锁定产品经理与项目经理。
         </div>
 
-        {/* Employee directory sanitized search helper */}
-        <div className="plm-field" style={{ marginBottom: 10 }}>
-          <label htmlFor="plmEmpSearch">员工目录脱敏搜索（零 PII）</label>
-          <input
-            id="plmEmpSearch"
-            className="plm-input"
-            type="text"
-            placeholder="输入姓名关键词筛选员工目录…"
-            value={empQuery}
-            onChange={(e) => setEmpQuery(e.target.value)}
-          />
-        </div>
-
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
           {reviewNodes.map((node) => {
             const locked = isNodeLocked(node.role);
@@ -1641,7 +1626,7 @@ export function PlmNewEcrFormContent({
                 data-plm-draft-node-role={node.role}
                 style={{
                   display: 'grid',
-                  gridTemplateColumns: 'minmax(120px, 148px) minmax(180px, 1fr) auto',
+                  gridTemplateColumns: 'minmax(80px, 26%) minmax(0, 1fr) auto',
                   gap: 10,
                   alignItems: 'center',
                   padding: '8px 10px',
@@ -1657,17 +1642,10 @@ export function PlmNewEcrFormContent({
                     </div>
                   )}
                 </div>
-                <RdSelect
-                  aria-label={`选择${node.roleLabel}确认人`}
-                  className="cs-select"
-                  style={{ minWidth: 0, width: '100%' }}
-                  value={node.assigneeUserId ?? ''}
-                  onValueChange={(uid) => updateNodeAssigneeByUserId(node.localId, uid)}
-                  options={getUserSelectOptions(
-                    node.assigneeUserId,
-                    `请选择${node.roleLabel}（绑定账号）`,
-                  )}
-                />
+                <ReviewerPicker label={`${node.roleLabel}确认人`} initial={initialDirectory}
+                  selected={node.selection}
+                  onChange={selection => setReviewNodes(prev => prev.map(n => n.localId === node.localId
+                    ? { ...n, selection, ...reviewerFields(selection) } : n))} />
                 {locked ? (
                   <span className="cs-badge shrink-0 whitespace-nowrap" style={{ flexShrink: 0, whiteSpace: 'nowrap' }}>
                     锁定
@@ -1696,19 +1674,13 @@ export function PlmNewEcrFormContent({
             onValueChange={(v) => setNewNodeRole(v as PlmEcrReviewRole)}
             options={REVIEW_ROLE_OPTIONS}
           />
-          <RdSelect
-            aria-label="选择新增确认人"
-            className="cs-select"
-            style={{ flex: '1 1 160px', minWidth: 160 }}
-            value={newNodeUserId}
-            onValueChange={setNewNodeUserId}
-            options={getUserSelectOptions(newNodeUserId, '选择确认人（绑定账号）')}
-          />
+          <ReviewerPicker label="新增确认人" initial={initialDirectory}
+            selected={newReviewer} onChange={setNewReviewer} />
           <button
             type="button"
             className="cs-btn cs-btn--secondary plm-btn-sm"
             style={{ flexShrink: 0, whiteSpace: 'nowrap' }}
-            disabled={!newNodeUserId.trim()}
+            disabled={!newReviewer}
             onClick={addCustomNode}
           >
             + 添加确认人

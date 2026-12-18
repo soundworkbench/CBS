@@ -32,6 +32,7 @@ import type {
   PlmEcnVerifyCloseInput,
   PlmEcnVerifyCloseResponse,
   PlmEcr,
+  PlmDirectoryMember,
   PlmEcrCreateInput,
   PlmEcrHistoricalImportInput,
   PlmEcrHistoricalImportResponse,
@@ -758,12 +759,12 @@ export async function importPlmHistoricalEcrs(
 export async function searchPlmEmployeeDirectory(
   q: string,
   limit = 12,
-): Promise<{ items: Array<{ userId?: string | null; name: string; source: string }>; total: number }> {
+): Promise<{ items: PlmDirectoryMember[]; total: number }> {
   const { data } = await requestAction<{
-    items: Array<{ userId?: string | null; name: string; source: string }>;
+    items: PlmDirectoryMember[];
     total: number;
   }>({
-    action: 'ipdEmployeeDirectory',
+    action: 'plmEmployeeDirectory',
     params: { q: q.trim() || undefined, limit },
   });
   return data ?? { items: [], total: 0 };
