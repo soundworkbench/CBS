@@ -183,6 +183,15 @@ export function scanZeroPiiStrict(input: unknown, options?: PiiScanOptions): Pii
   return scanRecursive(input, FORBIDDEN_STRICT_ZERO_NAME_KEYS, '$', options);
 }
 
+/** Only a plain display label can be copied into a form or its audit trail. */
+export function safeDisplayName(raw: string): string | undefined {
+  const name = raw.trim();
+  const normalized = name.normalize('NFKC');
+  if (!name || name.length > 80 || /[\p{Cc}\p{Cf}@<>]/u.test(normalized)) return undefined;
+  if (scanZeroPiiStrict(normalized).length || /\d{7}/.test(normalized.replace(/[\s().-]/g, ''))) return undefined;
+  return name;
+}
+
 export function constantTimeTokenEqual(expected: string, actual: string): boolean {
   if (!expected || !actual) return false;
   const expectedDigest = createHash('sha256').update(expected, 'utf8').digest();

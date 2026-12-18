@@ -216,6 +216,7 @@ function createMockDb(options: {
     'rd_ipd_issues',
     'rd_plm_quality_issues',
     'rd_plm_ecrs',
+    'rd_workbox_audit_logs',
     'rd_plm_ecns',
     'rd_plm_cad_files',
   ]) {

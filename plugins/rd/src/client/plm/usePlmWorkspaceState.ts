@@ -11,6 +11,7 @@ import type {
   PlmEcnAction,
   PlmEcr,
   PlmEcrAction,
+  PlmEcrTransitionInput,
   PlmEcrCreateInput,
   PlmBomOverviewResponse,
   PlmPart,
@@ -533,6 +534,7 @@ export function usePlmWorkspaceState({
       setCreatingEcr(true);
       try {
         const res = await createPlmEcr(input);
+        invalidateSwr('plm:ecrs');
         setEcrs((prev) => [res.ecr, ...prev]);
         setTab('ecn');
         setChangeSubTab('ecr');
@@ -549,23 +551,22 @@ export function usePlmWorkspaceState({
     async (
       ecr: PlmEcr,
       action: PlmEcrAction,
-      opts?: { evalNote?: string; switchMode?: string; overrideReason?: string },
+      opts?: Omit<PlmEcrTransitionInput, 'action' | 'ecrNo'>,
     ) => {
       setTransitioningEcr(true);
       try {
-        const res = await transitionPlmEcr({
-          ecrNo: ecr.ecrNo,
-          action,
-          evalNote: opts?.evalNote,
-          switchMode: opts?.switchMode,
-          overrideReason: opts?.overrideReason,
-        });
+        const res = await transitionPlmEcr({ ...opts, ecrNo: ecr.ecrNo, action });
+        invalidateSwr('plm:ecrs');
         setEcrs((prev) => prev.map((x) => (x.ecrNo === res.ecr.ecrNo ? res.ecr : x)));
         if (res.createdEcn) {
           setEcns((prev) => [res.createdEcn!, ...prev]);
           setChangeSubTab('ecn');
           setActiveDrawer({ kind: 'ecn', id: res.createdEcn.id });
           onToast?.(`已将 ${res.ecr.ecrNo} 转为正式变更单 ${res.createdEcn.id}`);
+        } else if (action === 'update_applicant') {
+          onToast?.(`${res.ecr.ecrNo} 已保存申请人`);
+        } else if (action === 'submit_review') {
+          onToast?.(`${res.ecr.ecrNo} 已提交会签`);
         } else {
           onToast?.(
             action === 'submit'
