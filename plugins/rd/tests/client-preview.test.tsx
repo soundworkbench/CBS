@@ -1,0 +1,71 @@
+// @vitest-environment jsdom
+import React from 'react';
+import { afterEach, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { Canvas } from '../src/client/preview/Canvas';
+import { parseDrawing } from '../src/client/preview/dxf';
+import { Preview } from '../src/client/preview/Preview';
+import { dxfLimit, previewKind } from '../src/shared/drawingPreview';
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+it('fits vector geometry, zooms, toggles layers and restores the initial view', () => {
+  const geometry = ['0','SECTION','2','ENTITIES','0','LINE','8','Frame','10','10','20','20','11','50','21','30',
+    '0','CIRCLE','8','Holes','10','20','20','25','40','3','0','ENDSEC','0','EOF',''].join('\n');
+  const drawing = parseDrawing(geometry);
+  expect(drawing.layers[0].path).toBe('M10,-20 50,-30');
+  expect(drawing.viewBox).toBe('8.4 -31.6 43.2 13.2');
+  const { container } = render(<Canvas drawing={drawing} />);
+  fireEvent.click(screen.getByLabelText('Holes'));
+  expect(container.querySelectorAll('path')).toHaveLength(1);
+  fireEvent.click(screen.getByLabelText('放大'));
+  expect(screen.getByText('125%')).toBeTruthy();
+  fireEvent.click(screen.getByText('自适应居中'));
+  expect(screen.getByText('100%')).toBeTruthy();
+});
+
+it('limits DXF before requesting the file and recognizes package models and images', async () => {
+  expect(previewKind('drawing.STEP')).toBe('model');
+  expect(previewKind('view.JPG')).toBe('image');
+  expect(previewKind('page.html')).toBeNull();
+  const request = vi.fn();
+  render(<Preview file={{ id: 'x', name: 'x.dxf', size: dxfLimit + 1 }} request={request} onClose={vi.fn()} />);
+  expect((await screen.findByRole('alert')).textContent).toContain('10 MiB');
+  expect(request).not.toHaveBeenCalled();
+});
+
+it('loads archive members by exact name and links matching documents through the controlled route', async () => {
+  const request = vi.fn(async (_id: string, params: URLSearchParams) => {
+    const data = params.get('preview') === 'list'
+      ? ['a/design.dsn','a/manual.pdf','a/code.html'].map(name => ({ name, size: 5, directory: false }))
+      : { pages: [{ name: 'Sheet A', refs: ['R1'] }, { name: 'Sheet B', refs: ['R2'] }], streams: 2 };
+    return new Response(JSON.stringify({ data }));
+  });
+  const { container } = render(<Preview file={{ id: 'x', name: 'docs.zip' }} request={request} onClose={vi.fn()} />);
+  expect(container.querySelector('style[data-rd-preview-styles]')).toBeTruthy();
+  fireEvent.click(await screen.findByText('design.dsn'));
+  expect(screen.queryByRole('button', { name: 'code.html' })).toBeNull();
+  fireEvent.change(await screen.findByLabelText('检索页名或位号'), { target: { value: 'r2' } });
+  expect(screen.queryByText('Sheet A')).toBeNull();
+  expect(screen.getByText('Sheet B')).toBeTruthy();
+  fireEvent.click(screen.getByText(/打开配套 PDF/));
+  await waitFor(() => expect(request).toHaveBeenCalledTimes(3));
+  expect(request.mock.calls.map(([id, params]) => [id, params.get('preview'), params.get('member')]))
+    .toEqual([['x','list',null],['x','structure','a/design.dsn'],['x','file','a/manual.pdf']]);
+});
+
+it('flips the board, changes visibility and releases generated image URLs', () => {
+  const createObjectURL = vi.fn(() => 'blob:board');
+  const revokeObjectURL = vi.fn();
+  vi.stubGlobal('URL', Object.assign(class extends URL {}, { createObjectURL, revokeObjectURL }));
+  const { unmount } = render(<Canvas board={{ top: '<svg/>', bottom: '<svg/>' }} />);
+  fireEvent.click(screen.getByText(/翻至背面/));
+  expect(screen.getByAltText('电路板背面')).toBeTruthy();
+  fireEvent.click(screen.getByLabelText('铜层'));
+  expect(createObjectURL).toHaveBeenCalledTimes(3);
+  unmount();
+  expect(revokeObjectURL).toHaveBeenCalledTimes(3);
+});

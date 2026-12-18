@@ -1,3 +1,5 @@
+import { deferPanel } from '../deferPanel';
+import { previewKind } from '../../shared/drawingPreview';
 import { errorText } from '../api/feedback';
 import { Textarea } from '@soundworkbench/workbench-kit/patterns';
 import { Overlay } from '../ui/Overlay';
@@ -26,7 +28,7 @@ import {
 } from '../../shared/drawing-pkg/index.js';
 import { DraftPackageActionsPanel } from './DrawingPackageCreateModal.js';
 import {
-  downloadDrawingFileBlob,
+  downloadDrawingFileBlob, requestDrawingPreview,
   type DrawingPkgApiClientConfig,
 } from './drawingPkgApi.js';
 import {
@@ -36,7 +38,7 @@ import {
   STATUS_DOT_COLOR,
   StatusDot,
 } from './drawingPkgShared.js';
-
+const Preview = deferPanel(() => import('../preview/Preview').then(m => m.Preview));
 export interface PackageSignoffDrawerProps {
   detail: DrawingPackageDetailResponse | null;
   open: boolean;
@@ -63,7 +65,6 @@ export interface PackageSignoffDrawerProps {
     mode: 'preview' | 'download',
   ) => Promise<void> | void;
 }
-
 export function PackageSignoffDrawer({
   detail,
   open,
@@ -78,37 +79,35 @@ export function PackageSignoffDrawer({
   onReleasePackage,
   onPreviewOrDownloadFile,
 }: PackageSignoffDrawerProps) {
+  const [preview, select] = useState<DrawingPackageFile>();
   const [selectedFolder, setSelectedFolder] = useState<string>('ALL');
   const [comment, setComment] = useState<string>('');
   const [localNotice, setLocalNotice] = useState<string | null>(null);
-
   const activePackageCode = detail?.package.package_code ?? '';
-
+  const request = React.useCallback((id: string, query: URLSearchParams, signal: AbortSignal) =>
+    requestDrawingPreview(activePackageCode, id, query, signal, apiConfig), [activePackageCode, apiConfig]);
+  useEffect(() => { if (!open) select(undefined); }, [open]);
   useEffect(() => {
+    select(undefined);
     setSelectedFolder('ALL');
     setLocalNotice(null);
   }, [activePackageCode]);
-
   const visibleFiles = useMemo(() => {
     if (!detail) return [];
     if (selectedFolder === 'ALL') return detail.files;
     const node = detail.craft_tree.find((c) => c.folder_name === selectedFolder);
     return node ? node.files : [];
   }, [detail, selectedFolder]);
-
   const approvedCount = useMemo(
     () => (detail ? detail.signoffs.filter((s) => s.decision === 'approved').length : 0),
     [detail],
   );
-
   if (!open) return null;
-
   const pkg = detail?.package;
   const isReleased = pkg?.status === 'released';
   const isApproved = pkg?.status === 'approved';
   const isInSignoff = pkg?.status === 'in_signoff';
   const downloadAllowed = detail?.download_allowed ?? false;
-
   const handleDecision = async (decision: 'approved' | 'rejected') => {
     if (!pkg || !onDecideSignoff) return;
     setLocalNotice(null);
@@ -121,7 +120,6 @@ export function PackageSignoffDrawer({
       setLocalNotice(errorText(err, '会签审批提交失败'));
     }
   };
-
   const handleFileAction = async (file: DrawingPackageFile, mode: 'preview' | 'download') => {
     if (!pkg) return;
     if (!downloadAllowed) {
@@ -129,6 +127,10 @@ export function PackageSignoffDrawer({
       return;
     }
     setLocalNotice(null);
+    if (mode === 'preview' && previewKind(file.file_name) && !/\.pdf$/i.test(file.file_name)) {
+      select(file);
+      return;
+    }
     if (onPreviewOrDownloadFile) {
       await onPreviewOrDownloadFile(pkg.package_code, file, mode);
       return;
@@ -154,7 +156,6 @@ export function PackageSignoffDrawer({
       }
     }
   };
-
   return (
     <Overlay
       onRequestClose={onClose} canClose={() => !(submitting)} protectChanges drawer as="aside"
@@ -169,14 +170,16 @@ export function PackageSignoffDrawer({
         backgroundColor: 'var(--card)',
         border: BORDER_SUBTLE,
         boxShadow: '-8px 0 28px rgba(15, 23, 42, 0.08)',
-
         display: 'flex',
         flexDirection: 'column',
         color: 'var(--foreground)',
         fontFamily: 'var(--font-sans, system-ui, -apple-system, sans-serif)',
       }}
     >
-      {/* Header */}
+      {preview && detail && downloadAllowed && detail.files.some(f => f.file_id === preview.file_id) &&
+        <Preview key={preview.file_id} request={request} onClose={() => select(undefined)}
+          file={{ id: preview.file_id, name: preview.file_name, size: preview.size_bytes }}
+          siblings={detail.files.map(f => ({ id: f.file_id, name: f.file_name }))} />}
       <div
         style={{
           padding: '16px 20px',
@@ -285,7 +288,6 @@ export function PackageSignoffDrawer({
             </div>
           )}
         </div>
-
         <button
           type="button"
           aria-label="关闭图纸包抽屉"
@@ -302,7 +304,6 @@ export function PackageSignoffDrawer({
           <X size={16} />
         </button>
       </div>
-
       {/* Body */}
       <div
         style={{
@@ -333,7 +334,6 @@ export function PackageSignoffDrawer({
             <span>{errorMessage || localNotice}</span>
           </div>
         )}
-
         {loading && !detail ? (
           <div style={{ padding: 24, textAlign: 'center', fontSize: 13, color: 'var(--muted-foreground)' }}>
             正在加载图纸包目录与会签记录…
@@ -364,7 +364,6 @@ export function PackageSignoffDrawer({
                   {detail.craft_tree.length} 个工艺分类
                 </span>
               </div>
-
               <div
                 style={{
                   display: 'flex',
@@ -427,7 +426,6 @@ export function PackageSignoffDrawer({
                   );
                 })}
               </div>
-
               {visibleFiles.length === 0 ? (
                 <div
                   style={{
@@ -497,9 +495,8 @@ export function PackageSignoffDrawer({
                             )}
                           </div>
                         </div>
-
                         <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
-                          {isPdf && (
+                          {(isPdf || previewKind(file.file_name)) && (
                             <button
                               type="button"
                               data-preview-stamped-btn={file.file_id}
@@ -552,7 +549,6 @@ export function PackageSignoffDrawer({
                 </div>
               )}
             </section>
-
             {/* Section 2: Signoff Progress Checklist */}
             <section
               aria-label="跨部门电子会签进度"
@@ -575,7 +571,6 @@ export function PackageSignoffDrawer({
                   已批准 {approvedCount} / {detail.signoffs.length}
                 </span>
               </div>
-
               {detail.signoffs.length === 0 ? (
                 <div style={{ fontSize: 12, color: 'var(--muted-foreground)', padding: '8px 0' }}>
                   尚未发起会签，草稿阶段可由负责人提交跨部门会签名单
@@ -634,7 +629,6 @@ export function PackageSignoffDrawer({
                 </div>
               )}
             </section>
-
             {/* Section 3: Draft Upload/Submit OR Signoff Decision / Release Controls */}
             {pkg.status === 'draft' && (onAttachFile || onSubmitSignoff) && (
               <DraftPackageActionsPanel
@@ -646,7 +640,6 @@ export function PackageSignoffDrawer({
                 onSubmitSignoff={onSubmitSignoff}
               />
             )}
-
             {isInSignoff && onDecideSignoff && (
               <section
                 aria-label="会签审批操作"
@@ -729,7 +722,6 @@ export function PackageSignoffDrawer({
                 </div>
               </section>
             )}
-
             {isApproved && onReleasePackage && (
               <section
                 aria-label="签发并加盖受控红章"
