@@ -11,7 +11,14 @@ import {
   FacetFilterBar,
   PageHeader,
   PageTabs,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
   WorkbenchDataCard,
+  WorkbenchDataTable,
   WorkbenchFacetFilterBar,
   WorkbenchPage,
   WorkbenchPageHeader,
@@ -62,6 +69,25 @@ it('declares mandatory layout spacing tokens and primitive rules in composites.c
   expect(css).toContain('.sw-data-card')
   expect(css).toContain('.sw-data-card-toolbar')
   expect(css).toContain('.sw-facet-filter-bar')
+
+  const dataCardBlock = css.match(/&\s*\.sw-data-card\s*\{[^}]*\}/)?.[0]
+  expect(dataCardBlock).toBeTruthy()
+  expect(dataCardBlock).toContain('overflow: hidden;')
+
+  const nestedTableFrameBlock = css.match(
+    /&\s*\.sw-data-card\s+\.sw-data-card-body\s+\.sw-table-frame\s*\{[^}]*\}/,
+  )?.[0]
+  expect(nestedTableFrameBlock).toBeTruthy()
+  expect(nestedTableFrameBlock).toContain('border: 0;')
+  expect(nestedTableFrameBlock).toContain('border-radius: 0;')
+  expect(nestedTableFrameBlock).not.toContain('overflow-x:')
+
+  const contentCss = readFileSync(path.resolve(__dirname, '../src/content.css'), 'utf8')
+  const bareTableFrameBlock = contentCss.match(/\.sw-table-frame\s*\{[^}]*\}/)?.[0]
+  expect(bareTableFrameBlock).toBeTruthy()
+  expect(bareTableFrameBlock).toContain('overflow-x: auto;')
+  expect(bareTableFrameBlock).toContain('border-radius:')
+  expect(bareTableFrameBlock).toContain('border: 1px solid')
 })
 
 it('renders WorkbenchPage with sw-page outer wrapper, semantic tag and ref forwarding', () => {
@@ -179,6 +205,47 @@ it('renders DataCard with toolbar slot, body and bottom-right pagination footer 
   expect(container.querySelector('[data-slot="data-card-footer"]')?.textContent).toContain('共 48 条')
   const paginationSlot = container.querySelector('[data-slot="data-card-pagination"]')!
   expect(paginationSlot.querySelector('nav[aria-label="分页"]')).toBeTruthy()
+})
+
+it('nests Table and WorkbenchDataTable frames inside WorkbenchDataCard body without double borders', () => {
+  const { container: tableContainer } = render(
+    <WorkbenchDataCard title="基础表格卡片">
+      <Table aria-label="基础表格">
+        <TableHeader>
+          <TableRow>
+            <TableHead>名称</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          <TableRow>
+            <TableCell>条目 A</TableCell>
+          </TableRow>
+        </TableBody>
+      </Table>
+    </WorkbenchDataCard>,
+  )
+  const rawFrame = tableContainer.querySelector('.sw-data-card .sw-data-card-body .sw-table-frame')
+  expect(rawFrame).toBeTruthy()
+  expect(rawFrame?.getAttribute('data-slot')).toBe('table-container')
+  expect(rawFrame?.querySelector('table[aria-label="基础表格"]')).toBeTruthy()
+
+  const { container: dataTableContainer } = render(
+    <WorkbenchDataCard title="数据表格卡片">
+      <WorkbenchDataTable
+        label="数据表格"
+        rows={[{ id: 'row-1', name: '项目甲' }]}
+        rowKey={row => row.id}
+        columns={[{ key: 'name', header: '名称', cell: row => row.name }]}
+      />
+    </WorkbenchDataCard>,
+  )
+  const dataTableFrame = dataTableContainer.querySelector(
+    '.sw-data-card .sw-data-card-body .sw-table-frame',
+  )
+  expect(dataTableFrame).toBeTruthy()
+  expect(dataTableFrame?.getAttribute('data-slot')).toBe('table-container')
+  expect(dataTableFrame?.closest('.sw-data-table')).toBeTruthy()
+  expect(dataTableFrame?.querySelector('table[aria-label="数据表格"]')).toBeTruthy()
 })
 
 it('renders FacetFilterBar with search, solid-1px multi-select facets, auto-reset and right-aligned actions', async () => {
