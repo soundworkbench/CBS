@@ -9,12 +9,16 @@ import {
   assertGitVaultAdminAccess,
   assertGitVaultPublishAccess,
   assertGitVaultReadAccess,
+  assertGitVaultSignoffPartyAccess,
   assertGitVaultWriteAccess,
+  GIT_VAULT_SIGNOFF_PARTIES,
   GitVaultError,
+  hasGitVaultSignoffPartyRole,
   isGitVaultPrivileged,
   isUniqueConstraintError,
   toPlainRow,
   type GitVaultActor,
+  type GitVaultSignoffParty,
 } from './errors';
 import {
   atomicAdvanceBranchAndCreateTag,
@@ -55,14 +59,15 @@ import {
   type OidIndexRecord,
 } from './oid-index-service';
 
-export const SIGNOFF_PARTIES = ['design', 'review', 'quality', 'doc_control'] as const;
-export type SignoffParty = (typeof SIGNOFF_PARTIES)[number];
+export const SIGNOFF_PARTIES = GIT_VAULT_SIGNOFF_PARTIES;
+export type SignoffParty = GitVaultSignoffParty;
 
 export interface SignoffSlot {
   party: SignoffParty;
   status: 'pending' | 'approved' | 'rejected';
   userId: string | null;
   roleLabel: string;
+  signerRoles?: string[];
   comment: string;
   signedAt: string | null;
 }
@@ -200,10 +205,10 @@ function requireCol(db: Database, name: string) {
 
 function makeDefaultSignoffs(): Record<SignoffParty, SignoffSlot> {
   return {
-    design: { party: 'design', status: 'pending', userId: null, roleLabel: '', comment: '', signedAt: null },
-    review: { party: 'review', status: 'pending', userId: null, roleLabel: '', comment: '', signedAt: null },
-    quality: { party: 'quality', status: 'pending', userId: null, roleLabel: '', comment: '', signedAt: null },
-    doc_control: { party: 'doc_control', status: 'pending', userId: null, roleLabel: '', comment: '', signedAt: null },
+    design: { party: 'design', status: 'pending', userId: null, roleLabel: '', signerRoles: [], comment: '', signedAt: null },
+    review: { party: 'review', status: 'pending', userId: null, roleLabel: '', signerRoles: [], comment: '', signedAt: null },
+    quality: { party: 'quality', status: 'pending', userId: null, roleLabel: '', signerRoles: [], comment: '', signedAt: null },
+    doc_control: { party: 'doc_control', status: 'pending', userId: null, roleLabel: '', signerRoles: [], comment: '', signedAt: null },
   };
 }
 
@@ -1586,6 +1591,7 @@ export async function signoffVaultMergeRequest(
 ) {
   assertGitVaultWriteAccess(actor, '执行受控电子仓四方会签');
   const input = parseInput(MergeRequestSignoffSchema, rawBody);
+  assertGitVaultSignoffPartyAccess(actor, input.party);
   const mrCol = requireCol(db, 'rd_plm_vault_merge_requests');
   const existing = await mrCol.model.findOne({ where: { mr_code: input.mrCode } });
   if (!existing) {
@@ -1600,12 +1606,59 @@ export async function signoffVaultMergeRequest(
     ...makeDefaultSignoffs(),
     ...parseJsonMap<Partial<Record<SignoffParty, SignoffSlot>>>(mr.signoffs_json, {}),
   };
+
+  if (input.decision === 'approved') {
+    if (
+      input.party === 'review' &&
+      mr.created_by_user_id != null &&
+      String(mr.created_by_user_id) === String(actor.userId)
+    ) {
+      throw new GitVaultError(
+        'SIGNOFF_SOD_VIOLATION',
+        403,
+        '评审单发起人不可自行签署「review」会签节点',
+        { party: input.party },
+      );
+    }
+    const alreadySignedParty = SIGNOFF_PARTIES.find(
+      (p) =>
+        p !== input.party &&
+        signoffs[p]?.status === 'approved' &&
+        signoffs[p]?.userId != null &&
+        String(signoffs[p]?.userId) === String(actor.userId),
+    );
+    if (alreadySignedParty) {
+      throw new GitVaultError(
+        'SIGNOFF_SOD_VIOLATION',
+        403,
+        `同一用户不可兼签多个四方会签节点（已签署：${alreadySignedParty}）`,
+        { party: input.party, alreadySignedParty },
+      );
+    }
+    const existingSlot = signoffs[input.party];
+    if (
+      existingSlot?.status === 'rejected' &&
+      existingSlot.userId != null &&
+      String(existingSlot.userId) !== String(actor.userId) &&
+      (input.party === 'design' || input.party === 'review') &&
+      !isGitVaultPrivileged(actor)
+    ) {
+      throw new GitVaultError(
+        'FORBIDDEN_SIGNOFF_OVERRIDE',
+        403,
+        `当前角色无权覆盖他人在「${input.party}」节点的拒签意见`,
+        { party: input.party },
+      );
+    }
+  }
+
   const nowIso = new Date().toISOString();
   signoffs[input.party] = {
     party: input.party,
     status: input.decision,
     userId: actor.userId,
     roleLabel: actor.roleLabel,
+    signerRoles: [...actor.effectiveRoles],
     comment: input.comment,
     signedAt: nowIso,
   };
@@ -1714,7 +1767,7 @@ export async function publishVaultMergeRequest(
     );
   }
 
-  // Verify four-party signoff completeness
+  // Verify four-party signoff completeness, per-party role authority, and SoD
   const signoffs = {
     ...makeDefaultSignoffs(),
     ...parseJsonMap<Partial<Record<SignoffParty, SignoffSlot>>>(mr.signoffs_json, {}),
@@ -1726,6 +1779,40 @@ export async function publishVaultMergeRequest(
       409,
       `四方会签尚未全部通过（待签：${missingParties.length > 0 ? missingParties.join(', ') : String(mr.status)}），禁止发布基线`,
       { missingParties, status: mr.status },
+    );
+  }
+  const invalidRoleParties = SIGNOFF_PARTIES.filter((p) => {
+    const slot = signoffs[p];
+    return (
+      !slot?.userId ||
+      !slot?.signedAt ||
+      !hasGitVaultSignoffPartyRole(slot?.signerRoles, p)
+    );
+  });
+  if (invalidRoleParties.length > 0) {
+    throw new GitVaultError(
+      'SIGNOFF_ROLE_INVALID',
+      409,
+      `四方会签签核人权限校验未通过（${invalidRoleParties.join(', ')}），禁止发布基线`,
+      { invalidRoleParties },
+    );
+  }
+  const distinctSignerIds = new Set(SIGNOFF_PARTIES.map((p) => String(signoffs[p]!.userId)));
+  if (distinctSignerIds.size < SIGNOFF_PARTIES.length) {
+    throw new GitVaultError(
+      'SIGNOFF_SOD_VIOLATION',
+      409,
+      '四方会签须由不同签核人独立完成，禁止单人兼签后发布基线',
+    );
+  }
+  if (
+    mr.created_by_user_id != null &&
+    String(signoffs.review?.userId ?? '') === String(mr.created_by_user_id)
+  ) {
+    throw new GitVaultError(
+      'SIGNOFF_SOD_VIOLATION',
+      409,
+      '评审单发起人不可自审 review 节点，禁止发布基线',
     );
   }
 

@@ -398,7 +398,7 @@ describe('PLM Headless Bare Git+LFS Controlled Vault (Phase 2A)', () => {
     for (const [party, uid] of [
       ['design', 101],
       ['review', 102],
-      ['quality', 201],
+      ['quality', 301],
       ['doc_control', 201],
     ] as const) {
       const sRes = await invoke('plmVaultMergeRequestSignoff', uid, {
@@ -572,6 +572,7 @@ describe('PLM Headless Bare Git+LFS Controlled Vault (Phase 2A)', () => {
       { userId: 101, roleName: 'rd_member' },
       { userId: 102, roleName: 'rd_member' },
       { userId: 201, roleName: 'doc_control' },
+      { userId: 301, roleName: 'qa_lead' },
     ]);
     const env = { PLM_GIT_VAULT_ROOT: tempRoot };
     const actions = createGitVaultActions(db, { env });
@@ -590,7 +591,7 @@ describe('PLM Headless Bare Git+LFS Controlled Vault (Phase 2A)', () => {
       for (const [party, uid] of [
         ['design', 101],
         ['review', 102],
-        ['quality', 201],
+        ['quality', 301],
         ['doc_control', 201],
       ] as const) {
         const sRes = await invoke('plmVaultMergeRequestSignoff', uid, {
@@ -970,6 +971,7 @@ describe('PLM Headless Bare Git+LFS Controlled Vault (Phase 2A)', () => {
       { userId: 101, roleName: 'rd_member' },
       { userId: 102, roleName: 'rd_member' },
       { userId: 201, roleName: 'doc_control' },
+      { userId: 301, roleName: 'qa_lead' },
       { userId: 401, roleName: 'rd_viewer' },
     ]);
     const env = { PLM_GIT_VAULT_ROOT: tempRoot };
@@ -989,7 +991,7 @@ describe('PLM Headless Bare Git+LFS Controlled Vault (Phase 2A)', () => {
       for (const [party, uid] of [
         ['design', 101],
         ['review', 102],
-        ['quality', 201],
+        ['quality', 301],
         ['doc_control', 201],
       ] as const) {
         const sRes = await invoke('plmVaultMergeRequestSignoff', uid, {
@@ -1152,7 +1154,9 @@ describe('PLM Headless Bare Git+LFS Controlled Vault (Phase 2A)', () => {
   it('enforces protected main branch, live MR redaction after confidentiality upgrade, OID existence/integrity check, and optimistic locking on MR decide/signoff', async () => {
     const { db, tables } = createGitVaultTestFixture([
       { userId: 101, roleName: 'rd_member' },
+      { userId: 102, roleName: 'rd_member' },
       { userId: 201, roleName: 'doc_control' },
+      { userId: 301, roleName: 'qa_lead' },
       { userId: 401, roleName: 'rd_viewer' },
     ]);
     const env = { PLM_GIT_VAULT_ROOT: tempRoot };
@@ -1322,10 +1326,14 @@ describe('PLM Headless Bare Git+LFS Controlled Vault (Phase 2A)', () => {
     ).toBe(200);
 
     // Sign 3 of 4 parties
-    for (const party of ['design', 'review', 'quality'] as const) {
+    for (const [party, uid] of [
+      ['design', 101],
+      ['review', 102],
+      ['quality', 301],
+    ] as const) {
       expect(
         (
-          await invoke('plmVaultMergeRequestSignoff', 201, {
+          await invoke('plmVaultMergeRequestSignoff', uid, {
             body: { mrCode: lockMrCode, party, decision: 'approved' },
           })
         ).status,
@@ -1382,7 +1390,9 @@ describe('PLM Headless Bare Git+LFS Controlled Vault (Phase 2A)', () => {
   it('preserves raw bytes for non-whitelisted binary contentBase64 uploads and aborts publish before Git ref mutation on concurrent decide', async () => {
     const { db, tables } = createGitVaultTestFixture([
       { userId: 101, roleName: 'rd_member' },
+      { userId: 102, roleName: 'rd_member' },
       { userId: 201, roleName: 'doc_control' },
+      { userId: 301, roleName: 'qa_lead' },
     ]);
     const env = { PLM_GIT_VAULT_ROOT: tempRoot };
     const actions = createGitVaultActions(db, { env });
@@ -1486,10 +1496,15 @@ describe('PLM Headless Bare Git+LFS Controlled Vault (Phase 2A)', () => {
       ).status,
     ).toBe(200);
 
-    for (const party of ['design', 'review', 'quality', 'doc_control'] as const) {
+    for (const [party, uid] of [
+      ['design', 101],
+      ['review', 102],
+      ['quality', 301],
+      ['doc_control', 201],
+    ] as const) {
       expect(
         (
-          await invoke('plmVaultMergeRequestSignoff', 201, {
+          await invoke('plmVaultMergeRequestSignoff', uid, {
             body: { mrCode, party, decision: 'approved' },
           })
         ).status,
@@ -1751,5 +1766,167 @@ describe('PLM Headless Bare Git+LFS Controlled Vault (Phase 2A)', () => {
     );
     expect(docControlRead.actualSha256).toBe(secretOid);
     expect(docControlRead.buffer.equals(secretBinPayload)).toBe(true);
+  });
+
+  it('enforces per-party signoff RBAC, SoD, rejection-override protection, and publish-time signoff role verification', async () => {
+    const { db, tables } = createGitVaultTestFixture([
+      { userId: 101, roleName: 'rd_member' },
+      { userId: 102, roleName: 'rd_member' },
+      { userId: 103, roleName: 'rd_member' },
+      { userId: 201, roleName: 'doc_control' },
+      { userId: 301, roleName: 'qa_lead' },
+    ]);
+    const env = { PLM_GIT_VAULT_ROOT: tempRoot };
+    const actions = createGitVaultActions(db, { env });
+
+    const invoke = async (
+      action: (typeof GIT_VAULT_ACTION_NAMES)[number],
+      userId: number,
+      opts: { body?: Record<string, unknown>; query?: Record<string, string> } = {},
+    ): Promise<{ status: number; body: any }> => {
+      const ctx: any = makeAccessCtx(db, { user: { id: userId }, body: opts.body, query: opts.query });
+      await actions[action](ctx, async () => {});
+      return ctx;
+    };
+
+    expect(
+      (
+        await invoke('plmVaultBranchCreate', 101, {
+          body: { spaceKey: 'SIGNOFF-GUARD', branchName: 'feat/rbac-check', baseBranch: 'main' },
+        })
+      ).status,
+    ).toBe(201);
+
+    expect(
+      (
+        await invoke('plmVaultCommitFile', 101, {
+          body: {
+            spaceKey: 'SIGNOFF-GUARD',
+            branchName: 'feat/rbac-check',
+            filePath: 'docs/spec.md',
+            message: 'Update spec',
+            contentText: '# Spec v2\n',
+            packageCode: 'PKG-SG',
+          },
+        })
+      ).status,
+    ).toBe(201);
+
+    const mrRes = await invoke('plmVaultMergeRequestCreate', 101, {
+      body: {
+        spaceKey: 'SIGNOFF-GUARD',
+        sourceBranch: 'feat/rbac-check',
+        targetBranch: 'main',
+        title: 'Four-party RBAC guard test',
+      },
+    });
+    expect(mrRes.status).toBe(201);
+    const mrCode = mrRes.body.data.mergeRequest.mr_code as string;
+
+    // 1. Plain rd_member CANNOT sign quality or doc_control
+    const memberQuality = await invoke('plmVaultMergeRequestSignoff', 101, {
+      body: { mrCode, party: 'quality', decision: 'approved' },
+    });
+    expect(memberQuality.status).toBe(403);
+    expect(memberQuality.body.code).toBe('FORBIDDEN_SIGNOFF_ROLE');
+
+    const memberDocControl = await invoke('plmVaultMergeRequestSignoff', 101, {
+      body: { mrCode, party: 'doc_control', decision: 'approved' },
+    });
+    expect(memberDocControl.status).toBe(403);
+    expect(memberDocControl.body.code).toBe('FORBIDDEN_SIGNOFF_ROLE');
+
+    // 2. Cross-party role boundaries: doc_control cannot sign quality; qa_lead cannot sign doc_control
+    const docCtrlQuality = await invoke('plmVaultMergeRequestSignoff', 201, {
+      body: { mrCode, party: 'quality', decision: 'approved' },
+    });
+    expect(docCtrlQuality.status).toBe(403);
+    expect(docCtrlQuality.body.code).toBe('FORBIDDEN_SIGNOFF_ROLE');
+
+    const qaDocCtrl = await invoke('plmVaultMergeRequestSignoff', 301, {
+      body: { mrCode, party: 'doc_control', decision: 'approved' },
+    });
+    expect(qaDocCtrl.status).toBe(403);
+    expect(qaDocCtrl.body.code).toBe('FORBIDDEN_SIGNOFF_ROLE');
+
+    // 3. MR creator (101) can sign design, but CANNOT self-review
+    const designOk = await invoke('plmVaultMergeRequestSignoff', 101, {
+      body: { mrCode, party: 'design', decision: 'approved' },
+    });
+    expect(designOk.status).toBe(200);
+
+    const selfReview = await invoke('plmVaultMergeRequestSignoff', 101, {
+      body: { mrCode, party: 'review', decision: 'approved' },
+    });
+    expect(selfReview.status).toBe(403);
+    expect(selfReview.body.code).toBe('SIGNOFF_SOD_VIOLATION');
+
+    // 4. doc_control rejects -> rd_member CANNOT overwrite doc_control rejection
+    const docCtrlReject = await invoke('plmVaultMergeRequestSignoff', 201, {
+      body: { mrCode, party: 'doc_control', decision: 'rejected', comment: 'missing BOM revision' },
+    });
+    expect(docCtrlReject.status).toBe(200);
+    expect(docCtrlReject.body.data.mergeRequest.status).toBe('rejected');
+
+    const memberOverwriteReject = await invoke('plmVaultMergeRequestSignoff', 102, {
+      body: { mrCode, party: 'doc_control', decision: 'approved', comment: 'trying to bypass' },
+    });
+    expect(memberOverwriteReject.status).toBe(403);
+    expect(memberOverwriteReject.body.code).toBe('FORBIDDEN_SIGNOFF_ROLE');
+
+    // 5. Peer reviewer (102) rejects review -> another rd_member (103) cannot overwrite 102's rejection
+    const peerReject = await invoke('plmVaultMergeRequestSignoff', 102, {
+      body: { mrCode, party: 'review', decision: 'rejected', comment: 'needs fix' },
+    });
+    expect(peerReject.status).toBe(200);
+
+    const otherMemberOverwrite = await invoke('plmVaultMergeRequestSignoff', 103, {
+      body: { mrCode, party: 'review', decision: 'approved' },
+    });
+    expect(otherMemberOverwrite.status).toBe(403);
+    expect(otherMemberOverwrite.body.code).toBe('FORBIDDEN_SIGNOFF_OVERRIDE');
+
+    // Original reviewer (102) re-approves review, qa_lead (301) approves quality, doc_control (201) approves doc_control
+    expect(
+      (await invoke('plmVaultMergeRequestSignoff', 102, { body: { mrCode, party: 'review', decision: 'approved' } })).status,
+    ).toBe(200);
+    expect(
+      (await invoke('plmVaultMergeRequestSignoff', 301, { body: { mrCode, party: 'quality', decision: 'approved' } })).status,
+    ).toBe(200);
+    expect(
+      (await invoke('plmVaultMergeRequestSignoff', 201, { body: { mrCode, party: 'doc_control', decision: 'approved' } })).status,
+    ).toBe(200);
+
+    // 6. Defense-in-depth at publish time: tampered DB signoffs with rd_member role in quality/doc_control MUST be rejected
+    const mrRow = tables.rd_plm_vault_merge_requests.find((r) => r.mr_code === mrCode)!;
+    const legitSignoffs = JSON.parse(JSON.stringify(mrRow.signoffs_json));
+    mrRow.signoffs_json = {
+      ...legitSignoffs,
+      quality: { ...legitSignoffs.quality, userId: '103', signerRoles: ['rd_member'] },
+    };
+    const tamperedRolePub = await invoke('plmVaultMergeRequestPublish', 201, {
+      body: { mrCode, baselineTag: 'baseline/SIGNOFF-GUARD/v1.0.0' },
+    });
+    expect(tamperedRolePub.status).toBe(409);
+    expect(tamperedRolePub.body.code).toBe('SIGNOFF_ROLE_INVALID');
+
+    // Tampered SoD (duplicate signer userId across parties) MUST be rejected at publish time
+    mrRow.signoffs_json = {
+      ...legitSignoffs,
+      review: { ...legitSignoffs.review, userId: '101', signerRoles: ['rd_member'] },
+    };
+    const tamperedSodPub = await invoke('plmVaultMergeRequestPublish', 201, {
+      body: { mrCode, baselineTag: 'baseline/SIGNOFF-GUARD/v1.0.0' },
+    });
+    expect(tamperedSodPub.status).toBe(409);
+    expect(tamperedSodPub.body.code).toBe('SIGNOFF_SOD_VIOLATION');
+
+    // Restore legitimate four-party signoffs -> publish succeeds
+    mrRow.signoffs_json = legitSignoffs;
+    const validPub = await invoke('plmVaultMergeRequestPublish', 201, {
+      body: { mrCode, baselineTag: 'baseline/SIGNOFF-GUARD/v1.0.0' },
+    });
+    expect(validPub.status).toBe(200);
+    expect(validPub.body.data.baselineTag).toBe('baseline/SIGNOFF-GUARD/v1.0.0');
   });
 });
