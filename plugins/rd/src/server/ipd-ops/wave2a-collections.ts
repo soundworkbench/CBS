@@ -17,6 +17,10 @@ export const rdIpdRequirementsCollection = defineCollection({
   ],
   fields: [
     ...workItemTrackingFields(),
+    { name: 'requester_user_id', type: 'string', allowNull: true,
+      interface: 'input', uiSchema: { title: '提出人账号', type: 'string', readOnly: true } },
+    { name: 'return_reason', type: 'text', allowNull: true,
+      interface: 'textarea', uiSchema: { title: '退回原因', type: 'string', readOnly: true } },
     { name: 'target_version', type: 'string', defaultValue: '', allowNull: false,
       interface: 'input', uiSchema: { title: '目标版本', type: 'string', readOnly: true } },
     {
@@ -125,6 +129,7 @@ export const rdIpdRequirementsCollection = defineCollection({
           { value: '已规划', label: '已规划' },
           { value: '开发中', label: '开发中' },
           { value: '已验证', label: '已验证' },
+          { value: 'pending_requester_acceptance', label: '待提出人验收' },
           { value: '已发布', label: '已发布' },
         ],
       },
@@ -424,6 +429,15 @@ export const IPD_OPS_WAVE2A_DDL_STATEMENTS: readonly string[] = [
   "createdAt" TIMESTAMPTZ DEFAULT NOW(),
   "updatedAt" TIMESTAMPTZ DEFAULT NOW()
 )`,
+  `ALTER TABLE IF EXISTS rd_ipd_requirements
+    ADD COLUMN IF NOT EXISTS requester_user_id VARCHAR(128),
+    ADD COLUMN IF NOT EXISTS return_reason TEXT`,
+  `CREATE TABLE IF NOT EXISTS rd_requirement_acceptance_audit (
+    id BIGSERIAL PRIMARY KEY, requirement_id BIGINT NOT NULL, lock_version INTEGER NOT NULL,
+    actor_user_id VARCHAR(128) NOT NULL, admin_override BOOLEAN NOT NULL,
+    action VARCHAR(16) NOT NULL, previous_status VARCHAR(32) NOT NULL, next_status VARCHAR(32) NOT NULL,
+    reason TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE(requirement_id, lock_version))`,
   `CREATE UNIQUE INDEX IF NOT EXISTS "uq_rd_ipd_req_code" ON "rd_ipd_requirements" ("req_code")`,
   `CREATE UNIQUE INDEX IF NOT EXISTS "uq_rd_ipd_req_src_ext" ON "rd_ipd_requirements" ("source_system", "external_work_item_id")`,
   `CREATE INDEX IF NOT EXISTS "idx_rd_ipd_req_proj_st" ON "rd_ipd_requirements" ("project_id", "status")`,
@@ -451,6 +465,7 @@ export const IPD_OPS_WAVE2A_DDL_STATEMENTS: readonly string[] = [
   "createdAt" TIMESTAMPTZ DEFAULT NOW(),
   "updatedAt" TIMESTAMPTZ DEFAULT NOW()
 )`,
+  `ALTER TABLE IF EXISTS "rd_ipd_risks" ADD COLUMN IF NOT EXISTS "risk_type" VARCHAR(32)`,
   `ALTER TABLE IF EXISTS "rd_ipd_risks" ADD COLUMN IF NOT EXISTS "owner_user_id" VARCHAR(64)`,
   `ALTER TABLE IF EXISTS "rd_ipd_risks" ADD COLUMN IF NOT EXISTS "owner_department_name" VARCHAR(80)`,
   `ALTER TABLE IF EXISTS "rd_ipd_issues" ADD COLUMN IF NOT EXISTS "owner_department_name" VARCHAR(80)`,

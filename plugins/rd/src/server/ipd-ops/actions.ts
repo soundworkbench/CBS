@@ -84,7 +84,7 @@ async function requireIpdWave2aRole(
   allowedRoles: readonly string[],
   actionLabel: string,
   errorCode: 'FORBIDDEN_READ_ROLE' | 'FORBIDDEN_WRITE_ROLE',
-): Promise<void> {
+) {
   const trusted = await resolveTrustedAccessActor(ctx, db);
   if (
     !trusted.rolesVerifiedFromDb ||
@@ -97,6 +97,7 @@ async function requireIpdWave2aRole(
       { requiredRoles: [...allowedRoles] },
     );
   }
+  return trusted.effectiveRoles;
 }
 
 function handleIpdOpsActionError(ctx: ActionContext, error: unknown): void {
@@ -493,7 +494,7 @@ export function createIpdOpsActions(
     // ---- IPD Requirements (需求分层台账) ----
     ipdRequirementsList: async (ctx, next) => {
       try {
-        await requireIpdWave2aRole(
+        const verifiedRoles = await requireIpdWave2aRole(
           ctx,
           db,
           IPD_WAVE2A_READ_ALLOWED_ROLES,
@@ -511,7 +512,7 @@ export function createIpdOpsActions(
             parentReqId: parseOptionalInt(getQueryString(ctx, 'parentReqId')),
             sourceSystem: getQueryString(ctx, 'sourceSystem') as any,
             search: getQueryString(ctx, 'search') ?? getQueryString(ctx, 'q'),
-          }),
+          }, { userId: getActorFromContext(ctx).userId, verifiedRoles }),
         );
       } catch (err) {
         handleIpdOpsActionError(ctx, err);
@@ -539,7 +540,7 @@ export function createIpdOpsActions(
 
     ipdRequirementsUpdate: async (ctx, next) => {
       try {
-        await requireIpdWave2aRole(
+        const verifiedRoles = await requireIpdWave2aRole(
           ctx,
           db,
           IPD_WAVE2A_WRITE_ALLOWED_ROLES,
@@ -549,7 +550,7 @@ export function createIpdOpsActions(
         const actor = getActorFromContext(ctx);
         const body = getRequestBody(ctx);
         const id = resolveEntityId(ctx, body);
-        const updated = await updateIpdRequirement(db, id, omitIdField(body), actor);
+        const updated = await updateIpdRequirement(db, id, omitIdField(body), actor, Date.now(), verifiedRoles);
         sendJson(ctx, updated);
       } catch (err) {
         handleIpdOpsActionError(ctx, err);

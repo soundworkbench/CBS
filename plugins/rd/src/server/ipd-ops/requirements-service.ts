@@ -1,7 +1,9 @@
 import { enqueueItem, trackItem, markWritable } from '../meegle-writeback/item-edits';
+import { acceptanceTransition, canAccept, type AcceptanceViewer } from './requirement-acceptance';
 import { allocationCodes, projectScope } from '../project-scope';
 import type { Database } from '@nocobase/database';
 import {
+  pendingAcceptance,
   IPD_REQ_LAYERS,
   IPD_REQ_PRIORITIES,
   IPD_REQ_SOURCES,
@@ -45,9 +47,11 @@ function getRequirementsModel(db: Database) {
   return col.model;
 }
 
-export function mapRequirementRow(raw: Record<string, any>): IpdRequirementRecord {
+export function mapRequirementRow(raw: Record<string, any>, viewer: AcceptanceViewer = {}): IpdRequirementRecord {
   return {
     id: Number(raw.id ?? 0),
+    canAccept: canAccept(raw, viewer),
+    returnReason: raw.return_reason ?? undefined,
     reqCode: String(raw.req_code ?? ''),
     parentReqId:
       raw.parent_req_id !== null && raw.parent_req_id !== undefined
@@ -179,6 +183,7 @@ async function loadTaskCountsByRequirementRef(
 export async function listIpdRequirements(
   db: Database,
   filter: IpdRequirementListFilter = {},
+  viewer: AcceptanceViewer = {},
 ): Promise<IpdRequirementListResponse> {
   const reqLayer = (filter.reqLayer ?? '').trim();
   const source = (filter.source ?? '').trim();
@@ -199,7 +204,7 @@ export async function listIpdRequirements(
       : Promise.resolve([]),
     loadTaskCountsByRequirementRef(db, projectId),
   ]);
-  let all = rows.map((r: any) => mapRequirementRow(toPlain(r)));
+  let all = rows.map((r: any) => mapRequirementRow(toPlain(r), viewer));
   await markWritable(db, all);
 
   if (countsByKey.size > 0 && all.length > 0) {
@@ -269,6 +274,9 @@ export async function createIpdRequirement(
   }
   const data = parsed.data;
   const model = getRequirementsModel(db);
+  if (data.status === '已发布' || data.status === pendingAcceptance) {
+    throw new IpdOpsServiceError('INVALID_ACCEPTANCE_TRANSITION', 400, '新建需求不能直接进入验收或已发布状态');
+  }
   const year = new Date(nowMs).toISOString().slice(0, 4);
 
   for (let attempt = 0; attempt < 3; attempt++) {
@@ -322,6 +330,7 @@ export async function createIpdRequirement(
             source: data.source,
             priority: data.priority,
             status: data.status,
+            requester_user_id: actor.userId || null,
             owner_name: data.ownerName?.trim() || actor.name,
             linked_task_count: data.linkedTaskCount ?? 0,
             source_system: 'native',
@@ -361,6 +370,7 @@ export async function updateIpdRequirement(
   input: unknown,
   actor: WorkbenchActor,
   nowMs = Date.now(),
+  verifiedRoles: readonly string[] = [],
 ): Promise<IpdRequirementRecord> {
   if (!Number.isInteger(id) || id <= 0) {
     throw new IpdOpsServiceError('INVALID_REQ_ID', 400, '需求 ID 无效');
@@ -382,7 +392,9 @@ export async function updateIpdRequirement(
     if (!row) {
       throw new IpdOpsServiceError('REQUIREMENT_NOT_FOUND', 404, `未找到研发需求 #${id}`);
     }
-    const existing = mapRequirementRow(toPlain(row));
+    const original = toPlain(row);
+    const viewer = { userId: actor.userId, verifiedRoles };
+    const existing = mapRequirementRow(original, viewer);
 
     if (existing.lockVersion !== data.lockVersion) {
       throw new IpdOpsServiceError(
@@ -416,7 +428,10 @@ export async function updateIpdRequirement(
     }
 
     const now = new Date(nowMs);
-    const updates = {
+    const transition = acceptanceTransition(original, data, viewer, now);
+    const updates = transition ? {
+      ...transition.patch, lock_version: existing.lockVersion + 1, updated_at: now,
+    } : {
       parent_req_id: nextParentReqId,
       project_id: data.projectId !== undefined ? data.projectId : existing.projectId,
       title: data.title ?? existing.title,
@@ -432,8 +447,8 @@ export async function updateIpdRequirement(
       updated_at: now,
     };
 
-    trackItem('requirement', toPlain(row), updates, actor);
-    const hint = await enqueueItem(db, transaction, actor, 'requirement', toPlain(row), updates);
+    if (!transition) trackItem('requirement', original, updates, actor);
+    const hint = transition ? undefined : await enqueueItem(db, transaction, actor, 'requirement', original, updates);
     const updateRes = await model.update(updates, {
       where: { id, lock_version: data.lockVersion },
       ...txOpts,
@@ -448,8 +463,9 @@ export async function updateIpdRequirement(
       );
     }
 
+    await transition?.audit(db, transaction);
     const refreshed = await model.findOne({ where: { id }, ...txOpts });
-    const result = mapRequirementRow(refreshed ? toPlain(refreshed) : { ...toPlain(row), ...updates });
+    const result = mapRequirementRow(refreshed ? toPlain(refreshed) : { ...original, ...updates }, viewer);
     return { ...result, ...hint };
   });
 }
@@ -473,6 +489,9 @@ export async function deleteIpdRequirement(
       throw new IpdOpsServiceError('REQUIREMENT_NOT_FOUND', 404, `未找到研发需求 #${id}`);
     }
 
+    if (existing.status === pendingAcceptance) {
+      throw new IpdOpsServiceError('ACCEPTANCE_PENDING', 409, '待验收的需求不能删除');
+    }
     if (existing.sourceSystem === 'meegle') {
       throw new IpdOpsServiceError(
         'MEEGLE_RECORD_READONLY',

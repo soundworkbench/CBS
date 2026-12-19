@@ -20,7 +20,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-it.each(['风险', '问题'])('allows only local %s owner changes with writeback off', async kind => {
+it.each(['风险', '问题'])('allows local %s changes with writeback off and keeps issue fields locked', async kind => {
   const risk = kind === '风险';
   const row = { id: 8, projectId: 'P', sourceSystem: 'meegle', title: '同步记录', ownerName: '示例甲',
     issueCode: 'I', riskCode: 'R', severity: 'S1', sourceType: 'hardware_dvt', riskLevel: 'medium',
@@ -37,12 +37,14 @@ it.each(['风险', '问题'])('allows only local %s owner changes with writeback
   const open = () => fireEvent.click(container.querySelector(risk ? '[data-risk-row]' : '[data-issue-row]')!);
   open();
   const picker = screen.getByRole('combobox', { name: risk ? '风险责任人' : '详情责任人' }) as HTMLInputElement;
-  expect((screen.getByLabelText(risk ? '风险标题' : '详情标题') as HTMLInputElement).disabled).toBe(true);
+  expect((screen.getByLabelText(risk ? '风险标题' : '详情标题') as HTMLInputElement).disabled).toBe(!risk);
+  if (risk) fireEvent.change(screen.getByLabelText('风险标题'), { target: { value: '本地风险' } });
   expect(picker.disabled).toBe(false);
   fireEvent.change(picker, { target: { value: '验证' } });
   fireEvent.click(await screen.findByRole('option', { name: '示例乙 · 验证组' }));
-  fireEvent.click(screen.getByRole('button', { name: '保存责任人' }));
+  fireEvent.click(screen.getByRole('button', { name: risk ? '保存修改' : '保存责任人' }));
   await waitFor(() => expect(update).toHaveBeenCalledWith(8, {
+    ...(risk && { title: '本地风险' }),
     ownerName: '示例乙', ownerUserId: null, ownerDepartmentName: '验证组', lockVersion: 3,
   }));
   rerender(view(true));
