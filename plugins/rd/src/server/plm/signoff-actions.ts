@@ -1,0 +1,62 @@
+import type { Database } from '@nocobase/database';
+import { getQueryString, getRequestBody, sendError } from '../auth-helpers';
+import { resolveTrustedAccessActor } from '../access-control/auth-resolver';
+import { AccessControlError } from '../access-control/errors';
+import { SUNSET_MANAGER_ROLES } from '../wave4-readiness/sunset-controls';
+import { sendJson, type ResourcerActionHandler } from '../plugin-action-helpers';
+import { PlmServiceError } from './common';
+import { signoffEcrReviewNode } from './ecr-review-service';
+import { personalActor, readSignoff } from './signoff-access';
+import { manualRun, reminderSettings, runReminders, saveRule } from './signoff-reminders';
+
+export const reminderActions = ['plmEcrReminderSettings', 'plmEcrReminderConfigure', 'plmEcrReminderRun'];
+
+export function signoffActions(db: Database): Record<string, ResourcerActionHandler> {
+  type Handler = (ctx: Parameters<ResourcerActionHandler>[0]) => Promise<unknown>;
+  function endpoint(method: string, handle: Handler): ResourcerActionHandler {
+    return async (ctx, next) => {
+      ctx.set?.('Cache-Control', 'private, no-store');
+      if (ctx.request.method !== method) return sendError(ctx, 405, 'METHOD_NOT_ALLOWED', '请求方法无效');
+      try {
+        sendJson(ctx, await handle(ctx));
+      } catch (err) {
+        if (err instanceof PlmServiceError || err instanceof AccessControlError) {
+          sendError(ctx, err.status, err.code, err.status === 403 ? (
+            err.code === 'SOD_VIOLATION' ? '申请人及实际提交人不能自行签批' : '无权访问该记录'
+          ) : err.message);
+        } else sendError(ctx, 500, 'SIGNOFF_ERROR', '会签服务暂不可用');
+      }
+      await next();
+    };
+  }
+
+  function manager(method: string, execute: (body: unknown, id: string) => Promise<unknown>) {
+    return endpoint(method, async ctx => {
+      const actor = await resolveTrustedAccessActor(ctx, db);
+      if (!actor.rolesVerifiedFromDb || !actor.effectiveRoles.some(role => SUNSET_MANAGER_ROLES.has(role))) {
+        throw new PlmServiceError('FORBIDDEN', 403, '仅限管理员或 PMO');
+      }
+      return execute(getRequestBody(ctx), actor.userId);
+    });
+  }
+
+  return {
+    plmEcrSignoffSummary: endpoint('GET', async ctx =>
+      readSignoff(db, await personalActor(ctx, db), getQueryString(ctx, 'ecrId')?.trim() ?? '')),
+    plmEcrSignoffDecision: endpoint('POST', async ctx => {
+      const actor = await personalActor(ctx, db);
+      await signoffEcrReviewNode(db, getRequestBody(ctx), actor, { personal: actor });
+      return { ok: true };
+    }),
+    plmEcrReminderSettings: manager('GET', () => reminderSettings(db)),
+    plmEcrReminderConfigure: manager('POST', async (body, id) => {
+      await saveRule(db, body, id);
+      return reminderSettings(db);
+    }),
+    plmEcrReminderRun: manager('POST', async (body, id) => {
+      const parsed = manualRun.safeParse(body);
+      if (!parsed.success) throw new PlmServiceError('INVALID_REMINDER', 400, '催办参数无效');
+      return runReminders(db, 'manual', { ...parsed.data, actorId: id });
+    }),
+  };
+}

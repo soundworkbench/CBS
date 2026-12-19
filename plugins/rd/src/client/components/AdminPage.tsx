@@ -11,6 +11,7 @@ const AccessControlPanel = deferPanel(() => import('../access-control/AccessCont
 const ConfigCenter = deferPanel(() => import('../admin-config/ConfigCenter').then(m => m.ConfigCenter));
 const SunsetCommand = deferPanel(() => import('../wave4-readiness/index').then(m => m.SunsetCommand));
 const EscalationCenterPanel = deferPanel(() => import('../collab-ops/index').then(m => m.EscalationCenterPanel));
+const SignoffReminderRules = deferPanel(() => import('../collab-ops/index').then(m => m.SignoffReminderRules));
 
 export const adminPanels = {
   admin: AccessControlPanel,
@@ -72,7 +73,10 @@ export function AdminPage({ apiClient, tab, navigatePath, ...page }: AdminPagePr
               ? <ConfigCenter key={userId} />
               : <p role="status">仅权限管理员可访问。</p>)}
             {active === 'sunset' && <SunsetCommand key={userId} apiClient={apiClient} />}
-            {active === 'escalation' && <EscalationCenterPanel />}
+            {active === 'escalation' && <>
+              <SignoffReminderRules key={userId} client={apiClient} />
+              <EscalationCenterPanel apiClient={apiClient} />
+            </>}
           </TabsContent>
         </Tabs>
       )}

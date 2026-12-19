@@ -1,4 +1,6 @@
 import { configActions } from './admin-config/actions';
+import { hasRdAccount, isSignoffSession, personalActions } from './plm/signoff-access';
+import { reminderActions } from './plm/signoff-actions';
 import { MCP_READONLY_CONFIG_TABLES } from './admin-config/collections';
 import type { Database } from '@nocobase/database';
 import type { ActionContext } from '@nocobase/server';
@@ -23,6 +25,7 @@ import { MCP_LOGGED_IN_ACTION_NAMES, MCP_TOKEN_ACTION_NAMES } from './mcp';
 import { TEST_MGMT_ACTION_NAMES } from './test-mgmt/actions';
 
 export const LOGGED_IN_ACTIONS = [
+  ...personalActions, ...reminderActions,
   ...configActions,
   ...complaintActions,
   'meegleWritebackStatus', 'meegleWritebackToggle',
@@ -122,6 +125,13 @@ export function registerReadAccess(plugin: Plugin) {
   if (typeof resourcer.use === 'function') {
     resourcer.use(async (ctx: ActionContext, next: () => Promise<void>) => {
       const table = ctx.action?.resourceName;
+      if (ctx.state?.currentUser?.id && (
+          (table?.startsWith('rd_') && !await hasRdAccount(ctx, plugin.db)) ||
+          (table === 'rdWorkbench' && LOGGED_IN_ACTIONS.includes(ctx.action.actionName) &&
+            !personalActions.has(ctx.action.actionName) && !await hasRdAccount(ctx, plugin.db)) ||
+          (table === 'workbenchShell' && ctx.action.actionName === 'search' && await isSignoffSession(ctx, plugin.db)))) {
+        return sendError(ctx, 403, 'FORBIDDEN', '无研发工作台访问权限');
+      }
       if (MCP_READONLY_CONFIG_TABLES.includes(table)) {
         let actor;
         try {
