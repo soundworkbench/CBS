@@ -1,4 +1,5 @@
 import { computeWorkbenchCapabilities } from '../shared/access-control';
+import { checkPolicyGate, type RdPolicyGateRegistry } from './policy-gate';
 import { PlmServiceError } from './plm/common';
 import { signoffActions } from './plm/signoff-actions';
 import { remindOnSubmit } from './plm/signoff-reminders';
@@ -64,7 +65,7 @@ import {
   sendJson,
 } from './plugin-action-helpers';
 
-export function createPlmCoreActions(db: Database): Record<string, ResourcerActionHandler> {
+export function createPlmCoreActions(db: Database, policyGate?: RdPolicyGateRegistry): Record<string, ResourcerActionHandler> {
   async function requireBomRead(ctx: Parameters<ResourcerActionHandler>[0]) {
     const roles = await resolveEffectiveRoleNames(ctx, db);
     if (!computeWorkbenchCapabilities(roles).capabilities.canViewBom) {
@@ -317,6 +318,9 @@ export function createPlmCoreActions(db: Database): Record<string, ResourcerActi
               await next();
               return;
             }
+            if (policyGate?.enabled && !await checkPolicyGate(
+              policyGate, ctx, db, 'rd.plm.ecn_transition', id.trim(), { ...parsed.data, id: id.trim() },
+            )) return next();
             sendJson(
               ctx,
               await transitionEcn(
@@ -580,6 +584,9 @@ export function createPlmCoreActions(db: Database): Record<string, ResourcerActi
                 r === 'rd_pmo' ||
                 r === 'pmo',
             );
+            if (policyGate?.enabled && !await checkPolicyGate(
+              policyGate, ctx, db, 'rd.plm.ecr_transition', String(body.ecrNo ?? '').trim(), body,
+            )) return next();
             const result = await transitionEcr(db, body, auth.actor, { isAdminOrPmo });
             if (body.action === 'submit_review') remindOnSubmit(db, result.ecr);
             sendJson(ctx, result);

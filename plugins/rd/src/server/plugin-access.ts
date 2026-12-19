@@ -72,6 +72,7 @@ export const LOGGED_IN_ACTIONS = [
   ...WAVE3_LOGGED_IN_ACTION_NAMES,
   // Wave 3C + Wave 4 + Wave 4B (12 modules, 104 actions; ZERO public actions)
   ...WAVE4_LOGGED_IN_ACTION_NAMES,
+  'businessCasesTransition',
   ...V2272_LOGGED_IN_ACTION_NAMES,
   // Wave 1B Product Workbench + SSOT Tree & Controlled Product Images (ZERO public actions)
   ...PRODUCT_WORKBENCH_ACTION_NAMES,
