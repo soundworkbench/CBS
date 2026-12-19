@@ -1,4 +1,5 @@
 import { computeWorkbenchCapabilities } from '../../shared/access-control';
+import { probeLocalEncryptedPreview } from '../preview/response';
 import { auditVault, vaultVisibility } from './vault-access';
 import { createHash } from 'node:crypto';
 import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
@@ -445,6 +446,7 @@ export interface VaultDownloadPayload {
   contentType: string;
   contentDisposition: string;
   headers: Record<string, string>;
+  encryptedPreview?: { sizeBytes: number };
 }
 
 export async function readAndVerifyVaultBlob(
@@ -530,6 +532,7 @@ export async function downloadVaultFile(
   env: Record<string, string | undefined> = process.env,
   actor?: WorkbenchActor & { roles?: string[] },
   preview = false,
+  fastEncryptedPreview = false,
 ): Promise<VaultDownloadPayload> {
   const roles = actor?.roles ?? [];
   if (!preview && !computeWorkbenchCapabilities(roles).capabilities.canDownloadVault) {
@@ -587,6 +590,26 @@ export async function downloadVaultFile(
       String(effectivePlain.storage_key).startsWith('seed/') ||
       resolveBundledSampleStep(file.fileId, effectivePlain.storage_key, file.fileName))) {
     throw new PlmServiceError('PREVIEW_UNVERIFIED', 409, '缺少可校验的图档原件');
+  }
+  if (fastEncryptedPreview) {
+    const storageKey = String(effectivePlain.storage_key ?? '').trim();
+    const adapter = createVaultStorageAdapter(env);
+    if (typeof adapter.resolveLocalPath === 'function') {
+      const localPath = adapter.resolveLocalPath(storageKey);
+      if (existsSync(localPath)) {
+        const probed = await probeLocalEncryptedPreview(localPath);
+        if (probed.encrypted) {
+          return {
+            file: { ...file, sizeBytes: probed.sizeBytes },
+            buffer: Buffer.alloc(0),
+            contentType: 'application/json; charset=utf-8',
+            contentDisposition: 'inline',
+            headers: {},
+            encryptedPreview: { sizeBytes: probed.sizeBytes },
+          };
+        }
+      }
+    }
   }
   const { buffer, effectiveSha256 } = await readAndVerifyVaultBlob(effectivePlain, file, env);
 

@@ -59,7 +59,7 @@ const MATURITY_OPTIONS: Array<{ value: string; label: string }> = [
 
 const LINE_SELECT_OPTIONS = CANONICAL_PRODUCT_LINES.map((line) => ({
   value: line.lineCode,
-  label: `${line.lineCode}/${line.shortPrefix} ${line.shortName}（${line.displayName}）`,
+  label: line.displayName,
 }));
 
 export const ProductTreeSsotDrawer: React.FC<ProductTreeSsotDrawerProps> = ({

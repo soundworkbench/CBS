@@ -43,7 +43,11 @@ export function PlmBomMetaRow({
   facetCounts,
   changeFacet,
 }: PlmBomMetaRowProps) {
-  const activeBomType = getSapTypeMeta(bom?.productType);
+  const activeBomTypeCode = (bom?.productType ?? '').trim().toUpperCase();
+  const activeBomType = getSapTypeMeta(
+    bom?.productType,
+    activeBomTypeCode ? bomResponse?.productTypeLabels?.[activeBomTypeCode] : undefined,
+  );
 
   if (viewMode === 'tree') {
     return (

@@ -214,7 +214,7 @@ export function roleBadgeTone(
 
 export function matrixCellTone(
   level: MatrixPermissionLevel,
-): 'primary' | 'success' | 'warning' | 'neutral' {
+): 'primary' | 'success' | 'warning' | 'danger' | 'neutral' {
   switch (level) {
     case 'manage':
       return 'primary';
@@ -222,6 +222,8 @@ export function matrixCellTone(
       return 'success';
     case 'masked':
       return 'warning';
+    case 'denied':
+      return 'danger';
     case 'read':
     default:
       return 'neutral';

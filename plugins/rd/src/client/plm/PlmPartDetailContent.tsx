@@ -54,6 +54,7 @@ function buildFallbackEnrichedPart(part: PlmPart): PartMasterEnrichedRecord {
 
 export interface PlmPartDetailProps {
   part: PlmPart;
+  productTypeLabels?: Record<string, string | undefined>;
   whereUsed?: PlmWhereUsedResult | null;
   engineeringOnly?: boolean;
   onPartDataChanged?: (sapCode: string) => void;
@@ -73,6 +74,7 @@ export interface PlmPartDetailProps {
 
 export function PlmPartDetailContent({
   part,
+  productTypeLabels,
   whereUsed: initialWhereUsed,
   engineeringOnly = false,
   onPartDataChanged,
@@ -182,7 +184,11 @@ export function PlmPartDetailContent({
           ? 'cs-badge cs-badge--danger'
           : 'cs-badge';
 
-  const sapType = getSapTypeMeta(part.productType);
+  const sapTypeCode = (part.productType ?? '').trim().toUpperCase();
+  const sapType = getSapTypeMeta(
+    part.productType,
+    sapTypeCode ? productTypeLabels?.[sapTypeCode] : undefined,
+  );
   const isSapLive = part.dataSource === 'sap_live';
   const usedProducts = whereUsed?.usedInProducts ?? part.usedIn;
   const sapParents = whereUsed?.sapParents ?? [];
@@ -451,7 +457,10 @@ export function PlmPartDetailContent({
             </div>
             <div className="cs-rel-chips">
               {topLevelProducts.map((prod) => {
-                const pType = getSapTypeMeta(prod.productType);
+                const pType = getSapTypeMeta(
+                  prod.productType,
+                  prod.productType ? productTypeLabels?.[prod.productType.trim().toUpperCase()] : undefined,
+                );
                 return (
                   <button
                     key={`${prod.material}-${prod.plant ?? ''}`}
@@ -498,7 +507,10 @@ export function PlmPartDetailContent({
               </thead>
               <tbody>
                 {sapParents.map((p, idx) => {
-                  const pType = getSapTypeMeta(p.productType);
+                  const pType = getSapTypeMeta(
+                    p.productType,
+                    p.productType ? productTypeLabels?.[p.productType.trim().toUpperCase()] : undefined,
+                  );
                   return (
                     <tr
                       key={`${p.bomKey}-${p.level}-${idx}`}

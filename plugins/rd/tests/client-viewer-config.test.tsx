@@ -118,3 +118,34 @@ it('separates a failed kernel from model errors, retries and keeps the initializ
   fireEvent.click(screen.getByText('返回图档仓'));
   expect(close).toHaveBeenCalledOnce();
 });
+
+it('detects terminal-encrypted STEP header in Plm3dViewerModal before invoking OCCT WASM', async () => {
+  const encrypted = new TextEncoder().encode('E-SafeNet_HEADER_V2_LOCK_PAYLOAD_BINARY');
+  const request = vi.fn(async (url: string) => {
+    if (url === '/models/locked.step') return new Response(encrypted);
+    throw new Error('OCCT script should not be fetched for encrypted STEP');
+  });
+  vi.stubGlobal('fetch', request);
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+  const close = vi.fn();
+  const download = vi.fn();
+  render(
+    <Plm3dViewerModal
+      file={{ sapCode: 'PART-02', fileId: 'locked', fileName: 'locked.step', version: 'V1.0' }}
+      assetBaseUrl="/preview/kernel"
+      modelUrl="/models/locked.step"
+      initialMarkups={[]}
+      onDownload={download}
+      onClose={close}
+      themeOverride="light"
+    />,
+  );
+  expect(await screen.findByText('该文件受终端加密保护，浏览器无法直接解析')).toBeTruthy();
+  expect(screen.queryByText(/无法解析三维模型/)).toBeNull();
+  expect(request).toHaveBeenCalledTimes(1);
+  expect(request).toHaveBeenCalledWith('/models/locked.step', { credentials: 'same-origin' });
+  const headerDownload = document.querySelector('[data-plm-3d-download]') as HTMLButtonElement;
+  expect(headerDownload).toBeTruthy();
+  fireEvent.click(headerDownload);
+  expect(download).toHaveBeenCalledOnce();
+});

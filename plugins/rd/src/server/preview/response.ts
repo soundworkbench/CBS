@@ -1,10 +1,45 @@
+import { open as fsOpen } from 'node:fs/promises';
 import { Worker } from 'node:worker_threads';
 import type { ActionContext } from '@nocobase/server';
 import { getQueryString } from '../auth-helpers';
 import { PlmServiceError } from '../plm/common';
 import { sendJson } from '../plugin-action-helpers';
-import { MiB, type PreviewMode } from '../../shared/drawingPreview';
+import { isTerminalEncryptedHeader, MiB, type PreviewMode } from '../../shared/drawingPreview';
 import type { PreviewInput, processPreview } from './process';
+
+export function sendTerminalEncryptedPreview(ctx: ActionContext, sizeBytes: number): void {
+  const header = (key: string, value: string) => {
+    if (ctx.set) ctx.set(key, value);
+    else (ctx.responseHeaders ??= {})[key] = value;
+  };
+  header('Cache-Control', 'private, no-store');
+  header('X-Content-Type-Options', 'nosniff');
+  header('Content-Security-Policy', "default-src 'none'; sandbox");
+  header('X-RD-Preview-Encrypted', 'terminal-lock');
+  header('Content-Type', 'application/json; charset=utf-8');
+  ctx.withoutDataWrapping = true;
+  ctx.status = 200;
+  ctx.body = Buffer.from(
+    JSON.stringify({ encrypted: true, format: 'terminal-lock', sizeBytes }),
+    'utf8',
+  );
+}
+
+export async function probeLocalEncryptedPreview(
+  localPath: string,
+): Promise<{ encrypted: boolean; sizeBytes: number }> {
+  const fh = await fsOpen(localPath, 'r');
+  try {
+    const buf = Buffer.alloc(64);
+    const [{ bytesRead }, st] = await Promise.all([fh.read(buf, 0, 64, 0), fh.stat()]);
+    return {
+      encrypted: isTerminalEncryptedHeader(buf.subarray(0, bytesRead)),
+      sizeBytes: st.size,
+    };
+  } finally {
+    await fh.close();
+  }
+}
 
 // The build embeds the static parser bundle. File bytes only travel as worker data.
 const parser = '__RD_PREVIEW_WORKER__';
@@ -54,8 +89,12 @@ async function parse(input: PreviewInput) {
 }
 
 export async function servePreview(ctx: ActionContext, mode: string, name: string, bytes: Buffer) {
-  if (bytes.length > 80 * MiB) throw new PlmServiceError('PREVIEW_SIZE', 413, '文件过大');
   const member = getQueryString(ctx, 'member');
+  if (mode === 'file' && !member && isTerminalEncryptedHeader(bytes)) {
+    sendTerminalEncryptedPreview(ctx, bytes.length);
+    return;
+  }
+  if (bytes.length > 80 * MiB) throw new PlmServiceError('PREVIEW_SIZE', 413, '文件过大');
   const result = await parse({ mode: mode as PreviewMode, member, name, bytes });
   const header = (key: string, value: string) => {
     if (ctx.set) ctx.set(key, value);
@@ -65,10 +104,15 @@ export async function servePreview(ctx: ActionContext, mode: string, name: strin
   header('X-Content-Type-Options', 'nosniff');
   header('Content-Security-Policy', "default-src 'none'; sandbox");
   if (result.bytes) {
+    const out = Buffer.from(result.bytes);
+    if (isTerminalEncryptedHeader(out)) {
+      sendTerminalEncryptedPreview(ctx, out.length);
+      return;
+    }
     header('Content-Type', result.mime);
     header('Content-Disposition', result.mime === 'application/octet-stream' ? 'attachment' : 'inline');
     ctx.withoutDataWrapping = true;
     ctx.status = 200;
-    ctx.body = Buffer.from(result.bytes);
+    ctx.body = out;
   } else sendJson(ctx, result.data, 200);
 }

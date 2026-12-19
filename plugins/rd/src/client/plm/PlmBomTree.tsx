@@ -98,6 +98,7 @@ export interface PlmBomTreeProps {
   enableLinkedDocs?: boolean;
   linkedDocsBySap?: Record<string, BomLinkedDocsEntry>;
   onOpenLinkedDoc?: (sapCode: string, entry: BomLinkedDocsEntry) => void;
+  onProductTypeLabelsChange?: (labels: Record<string, string | undefined>) => void;
 }
 
 const BOM_DIFF_LABELS = { add: '+ 新增', mod: '~ 升版', del: '- 移除' } as const;
@@ -375,6 +376,7 @@ export function PlmBomTree({
   enableLinkedDocs = true,
   linkedDocsBySap,
   onOpenLinkedDoc,
+  onProductTypeLabelsChange,
 }: PlmBomTreeProps) {
   // Tree state
   const [internalEbomSourceMode, setInternalEbomSourceMode] = useState<PlmEbomSourceMode>('sap');
@@ -614,6 +616,11 @@ export function PlmBomTree({
     }
     return { facetCounts, typeLabels, visiblePartFilterOptions: Array.from(options, ([key, label]) => ({ key, label })) };
   }, [partsData, partFacets.types]);
+
+  useEffect(() => {
+    if (!onProductTypeLabelsChange || Object.keys(typeLabels).length === 0) return;
+    onProductTypeLabelsChange(typeLabels);
+  }, [onProductTypeLabelsChange, typeLabels]);
 
   // Never finish a delayed download for a different page, BOM or session.
   const exportRevision = useRef(0);

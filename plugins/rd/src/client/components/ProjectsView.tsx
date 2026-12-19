@@ -2,7 +2,7 @@ import { useDictionary } from '../admin-config/runtime';
 import { WeeklyBoard } from './WeeklyBoard';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Button, StatusPill, Switch, Tabs, TabsContent, TabsList, TabsTrigger, WorkbenchDataTableToolbar, WorkbenchFacetedFilter,
+  Button, StatusPill, Switch, Tabs, TabsContent, TabsList, TabsTrigger, WorkbenchDataCard, WorkbenchDataTableToolbar, WorkbenchFacetedFilter,
 } from '@soundworkbench/workbench-kit/patterns';
 import type { RdProject, RoadmapItem, WorkflowData } from '../../shared/types';
 import { useListPage, type ListPage } from '../ui/useListPage';
@@ -180,39 +180,43 @@ export function ProjectsView({
             patchFilters(switchFlow(value));
           }}>{value}</button>)}
       </div>}
-      <section className="cs-sheet-panel border-border">
-        <WorkbenchDataTableToolbar search={{ 'aria-label': '搜索项目', placeholder: '项目名称、编号或负责人',
-          value: query, onChange: e => setQuery(e.target.value) }}
-          filters={(!list || ledger.filters) && <>
-            <WorkbenchFacetedFilter title="产研线" options={lineOptions} value={lines} onChange={setLines} />
-            <WorkbenchFacetedFilter title="项目类别" options={categoryOptions} value={categories} onChange={setCategories} />
-            <WorkbenchFacetedFilter title="阶段" options={stageOptions} value={stage ? [stage] : []}
-              onChange={next => setStage(next[next.length - 1] ?? '')} />
-            <WorkbenchFacetedFilter title="状态/风险" options={stateOptions} value={status} onChange={setStatus} />
-            <WorkbenchFacetedFilter title="范围" options={scopeOptions}
-              value={[...(ovTpl === 'PDP' ? ['PDP'] : []), ...(ovShowTest ? ['test'] : [])]}
-              onChange={next => {
-                patchFilters(list && next.includes('PDP') ? switchFlow('产品开发') : { selected: new Set() });
-                onChangeOvTpl(next.includes('PDP') ? 'PDP' : 'ALL');
-                onChangeOvShowTest(next.includes('test'));
-              }} />
-            <label className="cs-switch-wrap"><Switch checked={rmLevel === '公司级'}
-              onCheckedChange={checked => {
-                patchFilters({ selected: new Set() });
-                onChangeRmLevel(checked ? '公司级' : 'ALL');
-              }} />仅看公司级重点</label>
-          </>}
-          hasActiveFilters={hasActiveFilters}
-          onReset={resetAll}
-          actions={list ? <>{toggle}{ledger.controls}</> : projTab === 'gantt' && <>
-            <div role="group" aria-label="展开层级">{['L1 项目', 'L2 阶段', 'L3 明细'].map((label, i) =>
-              <Button variant="ghost" key={label} size="sm" aria-pressed={level === i+1 && !Object.keys(expansion).length}
-                onClick={() => patchFilters({ level: i + 1, expansion: {} })}>{label}</Button>)}</div>
-            <div role="group" aria-label="时间轴缩放">{['月', '季'].map((label, i) =>
-              <Button variant="ghost" key={label} size="sm" aria-pressed={quarter === !!i}
-                onClick={() => patchFilters({ quarter: !!i })}>{label}</Button>)}</div>
-            <Button size="sm" variant="outline" onClick={() => locate.current?.()}>今天</Button>
-          </>} />
+      <WorkbenchDataCard
+        className="border-border"
+        toolbar={
+          <WorkbenchDataTableToolbar search={{ 'aria-label': '搜索项目', placeholder: '项目名称、编号或负责人',
+            value: query, onChange: e => setQuery(e.target.value) }}
+            filters={(!list || ledger.filters) && <>
+              <WorkbenchFacetedFilter title="产研线" options={lineOptions} value={lines} onChange={setLines} />
+              <WorkbenchFacetedFilter title="项目类别" options={categoryOptions} value={categories} onChange={setCategories} />
+              <WorkbenchFacetedFilter title="阶段" options={stageOptions} value={stage ? [stage] : []}
+                onChange={next => setStage(next[next.length - 1] ?? '')} />
+              <WorkbenchFacetedFilter title="状态/风险" options={stateOptions} value={status} onChange={setStatus} />
+              <WorkbenchFacetedFilter title="范围" options={scopeOptions}
+                value={[...(ovTpl === 'PDP' ? ['PDP'] : []), ...(ovShowTest ? ['test'] : [])]}
+                onChange={next => {
+                  patchFilters(list && next.includes('PDP') ? switchFlow('产品开发') : { selected: new Set() });
+                  onChangeOvTpl(next.includes('PDP') ? 'PDP' : 'ALL');
+                  onChangeOvShowTest(next.includes('test'));
+                }} />
+              <label className="cs-switch-wrap"><Switch checked={rmLevel === '公司级'}
+                onCheckedChange={checked => {
+                  patchFilters({ selected: new Set() });
+                  onChangeRmLevel(checked ? '公司级' : 'ALL');
+                }} />仅看公司级重点</label>
+            </>}
+            hasActiveFilters={hasActiveFilters}
+            onReset={resetAll}
+            actions={list ? <>{toggle}{ledger.controls}</> : projTab === 'gantt' && <>
+              <div role="group" aria-label="展开层级">{['L1 项目', 'L2 阶段', 'L3 明细'].map((label, i) =>
+                <Button variant="ghost" key={label} size="sm" aria-pressed={level === i+1 && !Object.keys(expansion).length}
+                  onClick={() => patchFilters({ level: i + 1, expansion: {} })}>{label}</Button>)}</div>
+              <div role="group" aria-label="时间轴缩放">{['月', '季'].map((label, i) =>
+                <Button variant="ghost" key={label} size="sm" aria-pressed={quarter === !!i}
+                  onClick={() => patchFilters({ quarter: !!i })}>{label}</Button>)}</div>
+              <Button size="sm" variant="outline" onClick={() => locate.current?.()}>今天</Button>
+            </>} />
+        }
+      >
         <TabsContent value="list">
           <ProjectsListPanel rows={rows} filtered={visible} columns={ledger.order(columns)}
             selected={currentFilters.selected ?? new Set()} setSelected={selected => patchFilters({ selected })} />
@@ -244,7 +248,7 @@ export function ProjectsView({
             })}
           </div>
         </TabsContent>
-      </section>
+      </WorkbenchDataCard>
     </Tabs>
   </>;
 }

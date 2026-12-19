@@ -1,3 +1,8 @@
+import {
+  isTerminalEncryptedHeader,
+  isTerminalEncryptedJsonPayload,
+  TERMINAL_ENCRYPTED_ERROR,
+} from '../../../shared/drawingPreview';
 import { viewerColors } from './viewer.theme';
 import type { MutableRefObject } from 'react';
 import * as THREE from 'three';
@@ -708,11 +713,24 @@ export function mountViewerScene(options: MountViewerSceneOptions): () => void {
       if (modelUrl) {
         const r = await fetch(modelUrl, { credentials: 'same-origin' });
         if (!r.ok) throw new Error(`模型下载失败 (${r.status})`);
+        if (r.headers.get('X-RD-Preview-Encrypted') === 'terminal-lock') {
+          if (!cancelled) {
+            onLoadingChange(false);
+            onError(TERMINAL_ENCRYPTED_ERROR);
+          }
+          return;
+        }
         arrayBuffer = await r.arrayBuffer();
       } else {
         arrayBuffer = await fetchPlmVaultFileArrayBuffer(fileId);
       }
       if (cancelled) return;
+
+      if (isTerminalEncryptedHeader(arrayBuffer) || isTerminalEncryptedJsonPayload(arrayBuffer)) {
+        onLoadingChange(false);
+        onError(TERMINAL_ENCRYPTED_ERROR);
+        return;
+      }
 
       failure = '无法解析三维模型。请确认文件格式受支持且内容完整，或返回图档仓下载原文件。';
       const ext = getFileExtension(fileName);

@@ -252,12 +252,12 @@ export function PlmPartsMasterTable({
     { key: 'sapSyncStatus', header: 'SAP 同步状态', cell: p => <span className="rd-col-nowrap"><StatusPill tone={/失败|异常/.test(p.sapSyncStatus ?? '') ? 'danger' : 'quiet'}>{p.sapSyncStatus || '—'}</StatusPill></span> },
     { key: 'actions', header: '操作', cell: p => (
       <div className="rd-inline-actions">
-        {p.hasBom && <Button size="sm" variant="outline" data-plm-jump-bom={p.sap}
+        {p.hasBom && <Button size="sm" variant="ghost" data-plm-jump-bom={p.sap}
           title={`展开 ${p.sap} 的多级 EBOM`} onClick={event => {
             event.stopPropagation();
             onJumpToBom({ productId: p.sap, plant: p.plants?.[0], label: p.name });
           }}>有 BOM ↗</Button>}
-        {onOpenPartDetail && <Button size="sm" variant="outline" aria-label={`进入详情页 ${p.sap}`}
+        {onOpenPartDetail && <Button size="sm" variant="ghost" aria-label={`进入详情页 ${p.sap}`}
           onClick={event => { event.stopPropagation(); onOpenPartDetail(p.sap); }}>详情 ↗</Button>}
         {!p.hasBom && !onOpenPartDetail && '—'}
       </div>
