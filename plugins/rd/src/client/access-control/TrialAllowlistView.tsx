@@ -1,5 +1,6 @@
 import { errorText } from '../api/feedback';
-import { Textarea } from '@soundworkbench/workbench-kit/patterns';
+import { X } from 'lucide-react';
+import { Button, Textarea } from '@soundworkbench/workbench-kit/patterns';
 import { RdSelect } from '../ui/RdSelect';
 import { dismissOverlayFromButton } from '../ui/overlayStack';
 import { ScrollableTable } from '../ui/WorkbenchDensity';
@@ -32,6 +33,7 @@ import {
   tdStyle,
   thStyle,
 } from './accessControlStyles';
+import { formatAccessRoles } from './MembersRolesView';
 import { TrialAllowlistRow } from './TrialAllowlistRow';
 
 export interface TrialAllowlistViewProps {
@@ -153,7 +155,7 @@ export const TrialAllowlistView: React.FC<TrialAllowlistViewProps> = ({
           entries,
           reason: note.trim() || '批量开通飞书试用准入白名单',
         });
-        setFeedback(`批量导入完成：新增 ${res.createdCount} 条、更新 ${res.updatedCount} 条（免重启即时生效）`);
+        setFeedback(`批量导入完成：新增 ${res.createdCount} 条、更新 ${res.updatedCount} 条，立即生效`);
       } else {
         await upsertAccessAllowlistApi({
           id: editingEntry?.id,
@@ -166,7 +168,7 @@ export const TrialAllowlistView: React.FC<TrialAllowlistViewProps> = ({
           expectedLockVersion: editingEntry?.lockVersion,
           reason: editingEntry ? '更新试用白名单配置' : '开通飞书试用准入白名单',
         });
-        setFeedback(editingEntry ? '白名单条目已更新并记录审计留痕' : '已开通试用白名单（免重启即时生效）');
+        setFeedback(editingEntry ? '白名单条目已更新并记录审计留痕' : '已开通试用白名单，立即生效');
       }
       setModalOpen(false);
       refreshAllowlist();
@@ -210,7 +212,7 @@ export const TrialAllowlistView: React.FC<TrialAllowlistViewProps> = ({
   if (!canManageAccess) {
     return (
       <div style={bannerStyle('warning')} data-testid="allowlist-readonly-notice">
-        动态试用白名单仅限系统管理员（rd_builder / admin）配置，当前账号无权查看或编辑准入名单。
+        仅系统管理员和宿主管理员可查看或编辑试用白名单。
       </div>
     );
   }
@@ -220,7 +222,7 @@ export const TrialAllowlistView: React.FC<TrialAllowlistViewProps> = ({
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
       {feedback && <div style={bannerStyle('success')}>{feedback}</div>}
-      {error && <div style={bannerStyle('error')}>{error}</div>}
+      {error && <div style={bannerStyle('error')}>{formatAccessRoles(error)}</div>}
 
       <div
         style={{
@@ -311,7 +313,7 @@ export const TrialAllowlistView: React.FC<TrialAllowlistViewProps> = ({
             ) : items.length === 0 ? (
               <tr>
                 <td colSpan={7} style={{ ...tdStyle, textAlign: 'center', color: AC_TOKENS.textMuted }}>
-                  暂无动态白名单条目（点击「开通试用准入」单条或批量导入，与环境变量白名单取并集免重启生效）
+                  暂无白名单条目。点击「开通试用准入」可单条添加或批量导入。
                 </td>
               </tr>
             ) : (
@@ -364,9 +366,9 @@ export const TrialAllowlistView: React.FC<TrialAllowlistViewProps> = ({
               <div style={{ fontSize: '16px', fontWeight: 600 }}>
                 {editingEntry ? '编辑试用白名单条目' : '开通飞书试用准入白名单'}
               </div>
-              <button type="button" style={secondaryBtnStyle} onClick={dismissOverlayFromButton}>
-                关闭
-              </button>
+              <Button type="button" variant="ghost" size="icon-sm" aria-label="关闭" onClick={dismissOverlayFromButton}>
+                <X size={16} aria-hidden="true" />
+              </Button>
             </div>
 
             {!editingEntry && (
@@ -396,7 +398,7 @@ export const TrialAllowlistView: React.FC<TrialAllowlistViewProps> = ({
               </div>
             )}
 
-            {modalError && <div style={bannerStyle('error')}>{modalError}</div>}
+            {modalError && <div style={bannerStyle('error')}>{formatAccessRoles(modalError)}</div>}
 
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
               <label style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '12px' }}>
@@ -417,7 +419,7 @@ export const TrialAllowlistView: React.FC<TrialAllowlistViewProps> = ({
                   value={defaultRole}
                   onValueChange={(nextValue) => setDefaultRole(nextValue as StandardWorkbenchRole)}
                   style={inputStyle}
-                  options={STANDARD_ROLE_DEFINITIONS.map((roleDef) => ({ value: roleDef.code, label: `${roleDef.label} (${roleDef.code})` }))}
+                  options={STANDARD_ROLE_DEFINITIONS.map((roleDef) => ({ value: roleDef.code, label: roleDef.label }))}
                 />
               </label>
             </div>

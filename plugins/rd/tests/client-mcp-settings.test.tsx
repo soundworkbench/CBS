@@ -342,7 +342,7 @@ describe('MCP Self-Service Settings View (#85 Track 2)', () => {
     expect(screen.getByTestId('mcp-key-row-f0e1d2c3b4a59687').textContent).toContain('已吊销');
   });
 
-  it('hides 团队密钥治理 tab for regular members, isolates financial domain in scope tab, and loads personal audit', async () => {
+  it('hides 团队治理 tab for regular members, isolates financial domain in scope tab, and loads personal audit', async () => {
     const client = makeMockApiClient({
       canManageTeam: false,
       canViewFinancials: false,
@@ -386,9 +386,9 @@ describe('MCP Self-Service Settings View (#85 Track 2)', () => {
       expect(screen.getByTestId('mcp-workspace-tabs')).toBeTruthy();
     });
 
-    // Regular member sees 3 text-only segmented tabs, NOT 团队密钥治理
+    // Regular member sees 3 text-only segmented tabs, NOT 团队治理
     const tabs = within(screen.getByTestId('mcp-workspace-tabs')).getAllByRole('tab');
-    expect(tabs.map((t) => t.textContent)).toEqual(['密钥与接入配置', '权限范围与红线', '个人调用审计']);
+    expect(tabs.map((t) => t.textContent)).toEqual(['接入密钥', '权限范围', '调用审计']);
     expect(screen.queryByTestId('mcp-tab-governance')).toBeNull();
 
     // Scope & redlines tab hides financial tools for non-financial members
@@ -413,7 +413,7 @@ describe('MCP Self-Service Settings View (#85 Track 2)', () => {
     expect(calledUrls).not.toContain('rdWorkbench:mcpAdminAuditList');
   });
 
-  it('shows 团队密钥治理 tab for admins and supports force-revoking a member key with reason', async () => {
+  it('shows 团队治理 tab for admins and supports force-revoking a member key with reason', async () => {
     const client = makeMockApiClient({
       canManageTeam: true,
       canViewFinancials: true,
@@ -463,17 +463,17 @@ describe('MCP Self-Service Settings View (#85 Track 2)', () => {
 
     const tabs = within(screen.getByTestId('mcp-workspace-tabs')).getAllByRole('tab');
     expect(tabs.map((t) => t.textContent)).toEqual([
-      '密钥与接入配置',
-      '权限范围与红线',
-      '个人调用审计',
-      '团队密钥治理',
+      '接入密钥',
+      '权限范围',
+      '调用审计',
+      '团队治理',
     ]);
 
     fireEvent.click(screen.getByTestId('mcp-tab-governance'));
     await waitFor(() => {
       expect(screen.getByTestId('mcp-team-key-row-1122334455667788')).toBeTruthy();
     });
-    expect(screen.getByTestId('mcp-team-key-row-1122334455667788').textContent).toContain('rd_member');
+    expect(screen.getByTestId('mcp-team-key-row-1122334455667788').textContent).toContain('研发成员');
     expect(screen.getByTestId('mcp-team-audit-card').textContent).toContain('非财务角色拦截');
 
     // Single-line standard faceted status filter in team governance header

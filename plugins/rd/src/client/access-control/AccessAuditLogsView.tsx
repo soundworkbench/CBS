@@ -7,6 +7,7 @@ import {
   ACCESS_AUDIT_EVENT_TYPES,
   type AccessAuditLogRecord,
 } from '../../shared/access-control/index';
+import { formatAccessRoles } from './MembersRolesView';
 import { fetchAccessAuditLogsApi } from './accessControlApi';
 import {
   AC_TOKENS,
@@ -35,23 +36,23 @@ function summarizeSnapshot(snap: Record<string, unknown> | null): string {
   if (!snap) return '—';
   const parts: string[] = [];
   if (Array.isArray(snap.roles)) {
-    parts.push(`角色: [${snap.roles.join(', ') || '无'}]`);
+    parts.push(`角色：${snap.roles.map(role => formatAccessRoles(String(role))).join('、') || '无'}`);
   }
   if (typeof snap.defaultRole === 'string') {
-    parts.push(`初始角色: ${snap.defaultRole}`);
+    parts.push(`初始角色：${formatAccessRoles(snap.defaultRole)}`);
   }
   if (typeof snap.status === 'string') {
-    parts.push(`状态: ${snap.status === 'active' ? '启用' : '停用'}`);
+    parts.push(`状态：${snap.status === 'active' ? '启用' : '停用'}`);
   }
   if (typeof snap.displayLabel === 'string' && snap.displayLabel) {
-    parts.push(`标签: ${snap.displayLabel}`);
+    parts.push(`标签：${snap.displayLabel}`);
   }
   if (parts.length > 0) return parts.join(' · ');
   const entries = Object.entries(snap)
     .filter(([, v]) => v !== null && v !== undefined && String(v).trim() !== '')
     .slice(0, 4)
     .map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(', ') : String(v)}`);
-  return entries.length > 0 ? entries.join(' · ').slice(0, 120) : '—';
+  return entries.length > 0 ? formatAccessRoles(entries.join(' · ')).slice(0, 120) : '—';
 }
 
 export const AccessAuditLogsView: React.FC<AccessAuditLogsViewProps> = ({
@@ -95,7 +96,7 @@ export const AccessAuditLogsView: React.FC<AccessAuditLogsViewProps> = ({
   if (!canManageAccess) {
     return (
       <div style={bannerStyle('warning')} data-testid="audit-readonly-notice">
-        权限与敏感操作审计台账仅限系统管理员（rd_builder / admin）查阅。
+        仅系统管理员和宿主管理员可查阅权限与敏感操作记录。
       </div>
     );
   }
@@ -105,10 +106,10 @@ export const AccessAuditLogsView: React.FC<AccessAuditLogsViewProps> = ({
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
       <div style={bannerStyle('info')}>
-        不可变审计护栏：全部角色分配、角色回收与白名单变动均在数据库事务内同步留痕，底层 PostgreSQL 触发器严格阻断任何 UPDATE 与 DELETE 篡改行为。
+        系统会自动记录角色分配、角色回收和白名单变更。审计记录无法修改或删除。
       </div>
 
-      {error && <div style={bannerStyle('error')}>{error}</div>}
+      {error && <div style={bannerStyle('error')}>{formatAccessRoles(error)}</div>}
 
       <div style={{ ...cardStyle, display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'center' }}>
         <RdSelect
@@ -184,7 +185,7 @@ export const AccessAuditLogsView: React.FC<AccessAuditLogsViewProps> = ({
                     </span>
                   </td>
                   <td className="rd-col-nowrap" style={tdStyle}>
-                    <div>{log.actorRoleLabel}</div>
+                    <div>{formatAccessRoles(log.actorRoleLabel)}</div>
                     {log.actorUserId && (
                       <div style={{ fontSize: '11px', color: AC_TOKENS.textMuted }}>
                         ID #{log.actorUserId}

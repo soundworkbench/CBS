@@ -473,7 +473,7 @@ function RdWorkbenchView({
       <div className="sw-workbench-root sw-rd-root cry-rd-root" data-theme={shellTheme}>
         <div className="rd-auth-shell">
           <div className="rd-auth-card">
-            <h2 className="rd-auth-title">示例产品工作台</h2>
+            <h2 className="rd-auth-title">产品工作台</h2>
             <p className="rd-auth-desc">
               {redirectingAuth
                 ? '正在跳转至登录页面…'

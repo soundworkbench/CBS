@@ -47,6 +47,23 @@ export interface McpSettingsViewProps {
   onToast?: (message: string) => void;
 }
 
+// Keep the lazy MCP panel independent of the access-control bundle.
+const teamRoleLabels = new Map([
+  ['root', '超级管理员'],
+  ['admin', '宿主管理员'],
+  ['rd_builder', '系统管理员'],
+  ['rd_pmo', 'PMO 治理'],
+  ['pmo', 'PMO 治理'],
+  ['plm_admin', 'PLM 管理员'],
+  ['doc_control', '文控管理员'],
+  ['rd_member', '研发成员'],
+  ['rd_viewer', '只读观察者'],
+]);
+
+function teamRoleLabel(role: string): string {
+  return teamRoleLabels.get(role.trim().toLowerCase()) ?? role;
+}
+
 interface NewlyCreatedSecret {
   keyId: string;
   name: string;
@@ -575,12 +592,12 @@ export function McpSettingsView({
 
   const workspaceTabs = useMemo(() => {
     const base: Array<{ key: McpWorkspaceTab; label: string }> = [
-      { key: 'keys', label: '密钥与接入配置' },
-      { key: 'scope', label: '权限范围与红线' },
-      { key: 'audit', label: '个人调用审计' },
+      { key: 'keys', label: '接入密钥' },
+      { key: 'scope', label: '权限范围' },
+      { key: 'audit', label: '调用审计' },
     ];
     if (canManageTeam) {
-      base.push({ key: 'governance', label: '团队密钥治理' });
+      base.push({ key: 'governance', label: '团队治理' });
     }
     return base;
   }, [canManageTeam]);
@@ -634,7 +651,8 @@ export function McpSettingsView({
     return teamKeys.filter((k) => {
       if (teamStatusFilter.length > 0 && !teamStatusFilter.includes(k.status)) return false;
       if (q) {
-        const rolesStr = (k.userRoles ?? k.roles ?? []).join(' ');
+        const roles = k.userRoles ?? k.roles ?? [];
+        const rolesStr = [...roles, ...roles.map(teamRoleLabel)].join(' ');
         const hay = `${k.userDisplayName ?? ''} ${String(k.userId)} ${rolesStr} ${k.name} ${k.keyPrefix}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
@@ -807,7 +825,7 @@ export function McpSettingsView({
         </div>
       ) : null}
 
-      {/* Tab 1: 密钥与接入配置 */}
+      {/* Tab 1: 接入密钥 */}
       {!loadingKeys && activeTab === 'keys' && (
         <div
           id={`${tabsId}-panel-keys`}
@@ -1081,7 +1099,7 @@ export function McpSettingsView({
         </div>
       )}
 
-      {/* Tab 2: 权限范围与红线 */}
+      {/* Tab 2: 权限范围 */}
       {!loadingKeys && activeTab === 'scope' && (
         <div
           id={`${tabsId}-panel-scope`}
@@ -1180,7 +1198,7 @@ export function McpSettingsView({
         </div>
       )}
 
-      {/* Tab 3: 个人调用审计 */}
+      {/* Tab 3: 调用审计 */}
       {!loadingKeys && activeTab === 'audit' && (
         <div
           id={`${tabsId}-panel-audit`}
@@ -1304,7 +1322,7 @@ export function McpSettingsView({
         </div>
       )}
 
-      {/* Tab 4: 团队密钥治理 (Admin Only) */}
+      {/* Tab 4: 团队治理 (Admin Only) */}
       {!loadingKeys && canManageTeam && activeTab === 'governance' && (
         <div
           id={`${tabsId}-panel-governance`}
@@ -1414,7 +1432,7 @@ export function McpSettingsView({
                             <div className="rd-mcp-roles-wrap">
                               {roleList.map((role) => (
                                 <StatusPill key={role} tone="neutral">
-                                  {role}
+                                  {teamRoleLabel(role)}
                                 </StatusPill>
                               ))}
                             </div>
