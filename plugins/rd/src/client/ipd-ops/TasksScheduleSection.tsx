@@ -1,3 +1,4 @@
+import { personName } from '../../shared/ipd-ops/person';
 import React from 'react';
 import { StatusPill } from '@soundworkbench/workbench-kit/patterns';
 import { Calendar, ChevronDown, ChevronRight } from 'lucide-react';
@@ -418,7 +419,7 @@ export function TasksScheduleSection({
                               <StatusPill tone={SCHEDULE_STATUS_TONE[task.status]}>
                                 {IPD_TASK_STATUS_LABELS[task.status]}
                               </StatusPill>
-                              <span>{task.assigneeName || task.ownerRole || '待分配'}</span>
+                              <span>{personName(task.assigneeName) || '待分配'}</span>
                               <span style={{ fontVariantNumeric: 'tabular-nums' }}>{bar.dateLabel}</span>
                             </span>
                           </button>

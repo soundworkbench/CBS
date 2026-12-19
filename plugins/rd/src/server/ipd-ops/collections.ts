@@ -138,7 +138,7 @@ export const rdIpdTasksCollection = defineCollection({
       allowNull: false,
       defaultValue: '研发工程师',
       interface: 'input',
-      uiSchema: { type: 'string', title: '负责角色', 'x-component': 'Input' },
+      uiSchema: { type: 'string', title: '历史岗位', readOnly: true, 'x-component': 'Input' },
     },
     {
       type: 'string',
@@ -146,8 +146,10 @@ export const rdIpdTasksCollection = defineCollection({
       allowNull: false,
       defaultValue: '',
       interface: 'input',
-      uiSchema: { type: 'string', title: '执行人角色/称谓', 'x-component': 'Input' },
+      uiSchema: { type: 'string', title: '责任人', 'x-component': 'Input' },
     },
+    { type: 'string', name: 'assignee_department_name', allowNull: true, interface: 'input',
+      uiSchema: { type: 'string', title: '责任人部门', readOnly: true } },
     {
       type: 'string',
       name: 'planned_start',
@@ -188,7 +190,7 @@ export const rdIpdTasksCollection = defineCollection({
       name: 'assignee_user_id',
       allowNull: true,
       interface: 'input',
-      uiSchema: { type: 'string', title: '执行人用户 ID', 'x-component': 'Input' },
+      uiSchema: { type: 'string', title: '责任人用户 ID', 'x-component': 'Input' },
     },
     {
       type: 'string',
@@ -401,8 +403,10 @@ export const rdIpdIssuesCollection = defineCollection({
       allowNull: false,
       defaultValue: '',
       interface: 'input',
-      uiSchema: { type: 'string', title: '整改责任角色', 'x-component': 'Input' },
+      uiSchema: { type: 'string', title: '责任人', 'x-component': 'Input' },
     },
+    { type: 'string', name: 'owner_department_name', allowNull: true, interface: 'input',
+      uiSchema: { type: 'string', title: '责任人部门', readOnly: true } },
     {
       type: 'string',
       name: 'linked_ecr_no',

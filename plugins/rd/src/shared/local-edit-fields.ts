@@ -36,6 +36,7 @@ export const RD_TASK_EDITABLE_COLUMNS = [
   'status',
   'owner_role',
   'assignee_name',
+  'assignee_department_name',
   'planned_start',
   'planned_end',
   'actual_end',

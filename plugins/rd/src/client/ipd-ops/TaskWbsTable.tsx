@@ -1,4 +1,5 @@
 import { type LedgerView, useDictionary } from '../admin-config/runtime';
+import { personName } from '../../shared/ipd-ops/person';
 import { Button, Checkbox, WorkbenchDataTable } from '@soundworkbench/workbench-kit/patterns';
 import type { ColumnDef } from '@tanstack/react-table';
 import React from 'react';
@@ -137,10 +138,8 @@ const taskColumns: ColumnDef<TaskRow>[] = [
     const { status } = row.original.node;
     return <span className="rd-col-nowrap"><SemanticPill label={IPD_TASK_STATUS_LABELS[status]} tone={STATUS_TONE[status]} /></span>;
   } },
-  { id: 'ownerName', header: '负责人', cell: ({ row }) => {
-    const { assigneeName, ownerRole } = row.original.node;
-    return <span className="rd-col-nowrap">{assigneeName || ownerRole || '—'}</span>;
-  } },
+  { id: 'ownerName', header: '责任人', cell: ({ row }) =>
+    <div className="rd-col-nowrap">{personName(row.original.node.assigneeName) || '待分配'}</div> },
   { id: 'ownerRole', header: '负责角色', cell: ({ row }) => {
     const { ownerRole } = row.original.node;
     return <span className="rd-col-nowrap">{ownerRole || '—'}</span>;
