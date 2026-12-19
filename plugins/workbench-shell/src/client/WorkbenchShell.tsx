@@ -1,9 +1,10 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
-  Bell, Boxes, Calculator, Check, ChevronRight, ChevronsUpDown, Compass, Cpu, Database, FileText,
+  Bell, Calculator, Check, ChevronRight, ChevronsUpDown, FileText,
   KeyRound, Layers, Lock, LogOut, Map as MapIcon, Monitor, Moon, RefreshCw, Settings, Sun, SunMoon, X,
-  LayoutDashboard, LayoutGrid, Radar, Rocket, ShieldCheck, SlidersHorizontal, Users, type LucideIcon,
+  ShieldCheck, SlidersHorizontal, Users, type LucideIcon,
 } from 'lucide-react';
+import { DomainIcon, hasDomainIcon } from './domain-icons';
 import {
   cn, isRequestCancellation, SidebarProvider, Sidebar, SidebarInset, SidebarTrigger, useSidebar,
   DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem,
@@ -127,15 +128,7 @@ function usePrefetch(domains: WorkbenchDomain[], registrations: readonly Workben
   };
 }
 
-const domainIcons: Record<string, LucideIcon> = {
-  hub: LayoutDashboard,
-  insights: Radar,
-  planning: Compass,
-  rd: Cpu,
-  platform: Database,
-  isc: Boxes,
-  m2c: Rocket,
-  itr: ShieldCheck,
+const fallbackDomainIcons: Record<string, LucideIcon> = {
   ifs: Calculator,
   hrm: Users,
   capability: Layers,
@@ -157,7 +150,7 @@ function TeamSwitcherMenu({ domains, current, prefetch, words }: {
   const platformDomains = domains.filter(isPlatformDomain).sort((a, b) => rank(a) - rank(b));
 
   const renderEntry = (domain: WorkbenchDomain) => {
-    const DomainIcon = domainIcons[domain.id] ?? LayoutGrid;
+    const FallbackIcon = fallbackDomainIcons[domain.id];
     const isCurrent = current?.id === domain.id;
     return (
       <DropdownMenuItem asChild key={domain.id} className="p-0">
@@ -173,10 +166,16 @@ function TeamSwitcherMenu({ domains, current, prefetch, words }: {
           data-active={isCurrent || undefined}
         >
           <span
-            className="sw-domain-icon flex size-6 shrink-0 items-center justify-center rounded-md border border-border bg-background text-foreground"
+            className="sw-domain-icon flex size-6 shrink-0 items-center justify-center"
             aria-hidden="true"
+            data-sw-domain={domain.id}
+            data-active={isCurrent ? 'true' : 'false'}
           >
-            <DomainIcon size={14} strokeWidth={1.75} aria-hidden />
+            {hasDomainIcon(domain.id)
+              ? <DomainIcon domain={domain.id} size={14} />
+              : FallbackIcon
+                ? <FallbackIcon size={14} strokeWidth={1.75} aria-hidden />
+                : <DomainIcon domain="master" size={14} />}
           </span>
           <span className="flex-1 truncate">{domain.shortName || domain.displayTitle}</span>
           {isCurrent && <Check size={14} strokeWidth={2} className="ml-auto shrink-0 text-primary" aria-hidden />}
@@ -715,10 +714,13 @@ function ShellFrame({ session, api, location, navigate, verified = true, brandNa
           className="sw-team-switcher flex h-12 w-full min-w-0 items-center gap-2.5 rounded-lg px-2 py-1.5 text-left text-sm transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground"
           aria-label={current?.displayTitle ?? current?.shortName}
           title={current?.displayTitle ?? current?.shortName}>
-          <svg className="sw-team-mark shrink-0 text-sidebar-primary" aria-hidden="true" width="28" height="28" viewBox="0 0 28 28">
-            <rect width="28" height="28" rx="7" fill="currentColor" />
-            <path d="M9 11v6m5-10v14m5-10v6" fill="none" stroke="var(--sidebar-primary-foreground)" strokeWidth="2" strokeLinecap="round" />
-          </svg>
+          <span
+            className="sw-team-mark shrink-0"
+            aria-hidden="true"
+            data-sw-domain={current?.id ?? 'master'}
+          >
+            <DomainIcon domain={current?.id} size={22} />
+          </span>
           <span className="sw-team-title flex-1 truncate text-sm font-semibold">{current?.displayTitle ?? current?.shortName}</span>
           <ChevronsUpDown size={16} strokeWidth={1.75} className="sw-team-chevron ml-auto shrink-0 text-muted-foreground" aria-hidden />
         </button>
