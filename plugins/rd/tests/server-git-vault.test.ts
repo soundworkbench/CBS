@@ -1,0 +1,1135 @@
+import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  READONLY_REST_COLLECTION_NAMES,
+  RESTRICTED_REST_COLLECTION_NAMES,
+} from '../src/server/collections';
+import {
+  buildGitVaultDdlStatements,
+  checkGitVaultEngine,
+  createGitVaultActions,
+  formatLfsPointer,
+  GIT_VAULT_ACTION_NAMES,
+  GIT_VAULT_COLLECTION_NAMES,
+  GIT_VAULT_COLLECTIONS,
+  GIT_VAULT_INDEX_NAMES,
+  parseLfsPointer,
+  registerGitVaultCollections,
+  registerOidIndexEntry,
+  resolveAuthorizedOidFile,
+  resolveBareRepoPath,
+  resolveRef,
+  sniffEncryptedHeader,
+} from '../src/server/git-vault';
+import { createMockAccessDb, makeAccessCtx } from './fixtures/access-control-db';
+
+vi.mock('@nocobase/database', () => ({ defineCollection: (c: unknown) => c }));
+
+function createGitVaultTestFixture(rolesUsers: Array<{ userId: number; roleName: string }>) {
+  const { db } = createMockAccessDb({ rolesUsers });
+  registerGitVaultCollections(db);
+
+  const tables: Record<string, any[]> = {
+    rd_plm_vault_branches: [],
+    rd_plm_vault_locks: [],
+    rd_plm_vault_merge_requests: [],
+    rd_plm_vault_oid_index: [],
+    rd_access_audit_logs: [],
+  };
+  let seq = 1;
+
+  const matches = (where?: Record<string, unknown>) => (row: any) => {
+    if (!where) return true;
+    return Object.entries(where).every(([k, v]) => row[k] === v);
+  };
+
+  for (const name of Object.keys(tables)) {
+    const col = db.getCollection(name) ?? db.collection({ name, fields: [] });
+    const list = tables[name]!;
+    Object.assign(col.model, {
+      findAll: async ({ where }: any = {}) => list.filter(matches(where)).map((r) => ({ ...r })),
+      findOne: async ({ where }: any = {}) => {
+        const hit = list.find(matches(where));
+        return hit ? { ...hit } : null;
+      },
+      create: async (values: any) => {
+        if (name === 'rd_plm_vault_locks' && values.active_key) {
+          if (list.some((r) => r.active_key === values.active_key)) {
+            const err: any = new Error('duplicate key value violates unique constraint');
+            err.original = { code: '23505' };
+            throw err;
+          }
+        }
+        const row = { id: seq++, ...values };
+        list.push(row);
+        return { ...row };
+      },
+      update: async (values: any, { where }: any = {}) => {
+        let count = 0;
+        for (let i = 0; i < list.length; i += 1) {
+          if (matches(where)(list[i])) {
+            list[i] = { ...list[i], ...values };
+            count += 1;
+          }
+        }
+        return [count];
+      },
+    });
+  }
+
+  return { db, tables };
+}
+
+describe('PLM Headless Bare Git+LFS Controlled Vault (Phase 2A)', () => {
+  let tempRoot: string;
+
+  beforeEach(() => {
+    tempRoot = mkdtempSync(path.join(tmpdir(), 'swb-git-vault-'));
+  });
+
+  afterEach(() => {
+    rmSync(tempRoot, { recursive: true, force: true });
+  });
+
+  it('enforces <= 55-byte PG index names, REST 403 restriction, and idempotent PostgreSQL DDL', async () => {
+    expect(GIT_VAULT_COLLECTION_NAMES).toEqual([
+      'rd_plm_vault_branches',
+      'rd_plm_vault_locks',
+      'rd_plm_vault_merge_requests',
+      'rd_plm_vault_oid_index',
+    ]);
+    for (const colName of GIT_VAULT_COLLECTION_NAMES) {
+      expect(RESTRICTED_REST_COLLECTION_NAMES).toContain(colName);
+      expect(READONLY_REST_COLLECTION_NAMES as readonly string[]).not.toContain(colName);
+    }
+    for (const idxName of GIT_VAULT_INDEX_NAMES) {
+      expect(Buffer.byteLength(idxName, 'utf8')).toBeLessThanOrEqual(55);
+    }
+    for (const def of GIT_VAULT_COLLECTIONS) {
+      for (const idx of def.indexes ?? []) {
+        expect(idx.name).toBeTruthy();
+        expect(Buffer.byteLength(idx.name!, 'utf8')).toBeLessThanOrEqual(55);
+      }
+    }
+
+    // Verify idempotent DDL execution in real PGlite
+    const { PGlite } = await import('@electric-sql/pglite');
+    const pg = new PGlite();
+    try {
+      const statements = buildGitVaultDdlStatements();
+      for (const sql of statements) await pg.exec(sql);
+      // Re-run idempotently
+      for (const sql of statements) await pg.exec(sql);
+      const res = await pg.query<{ tablename: string }>(
+        `SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename LIKE 'rd_plm_vault_%' ORDER BY tablename`,
+      );
+      expect(res.rows.map((r) => r.tablename)).toEqual([
+        'rd_plm_vault_branches',
+        'rd_plm_vault_locks',
+        'rd_plm_vault_merge_requests',
+        'rd_plm_vault_oid_index',
+      ]);
+    } finally {
+      await pg.close();
+    }
+  });
+
+  it('degrades safely when PLM_GIT_VAULT_ROOT is unset or git binary is missing', async () => {
+    const unsetStatus = await checkGitVaultEngine({});
+    expect(unsetStatus.available).toBe(false);
+    expect(unsetStatus.configured).toBe(false);
+
+    const missingGitStatus = await checkGitVaultEngine(
+      { PLM_GIT_VAULT_ROOT: tempRoot },
+      'nonexistent-git-binary-xyz',
+    );
+    expect(missingGitStatus.available).toBe(false);
+    expect(missingGitStatus.gitAvailable).toBe(false);
+
+    const { db } = createGitVaultTestFixture([{ userId: 10, roleName: 'rd_member' }]);
+    const actions = createGitVaultActions(db, { env: {} });
+    const ctx: any = makeAccessCtx(db, { user: { id: 10 }, query: { spaceKey: 'SPACE-A' } });
+    await actions.plmVaultSpaceOverview(ctx, async () => {});
+    expect(ctx.status).toBe(200);
+    expect(ctx.body.data.engine.available).toBe(false);
+  });
+
+  it('formats standard Git LFS v1 pointer (<140B) and sniffs encrypted headers in first 64 bytes', () => {
+    const sha = 'a'.repeat(64);
+    const pointer = formatLfsPointer(sha, 104857600);
+    expect(Buffer.byteLength(pointer, 'utf8')).toBeLessThan(140);
+    expect(parseLfsPointer(pointer)).toEqual({ oidSha256: sha, sizeBytes: 104857600 });
+
+    expect(sniffEncryptedHeader(Buffer.from('ESAFENET-V3-LOCKED-HEADER\0\x01')).isEncrypted).toBe(true);
+    expect(sniffEncryptedHeader(Buffer.from('CDG\0ENCRYPTED-CAD-DATA')).isEncrypted).toBe(true);
+    expect(sniffEncryptedHeader(Buffer.from('ISO-10303-21;\nHEADER;\n')).isEncrypted).toBe(false);
+  });
+
+  it('executes real git plumbing: CAS 409, exclusive lock 409, encrypted header 422, binary decisions, four-party signoff & baseline tag traceback', async () => {
+    const { db, tables } = createGitVaultTestFixture([
+      { userId: 101, roleName: 'rd_member' },
+      { userId: 102, roleName: 'rd_member' },
+      { userId: 201, roleName: 'doc_control' },
+      { userId: 301, roleName: 'rd_builder' },
+      { userId: 401, roleName: 'rd_viewer' },
+    ]);
+    const actions = createGitVaultActions(db, { env: { PLM_GIT_VAULT_ROOT: tempRoot } });
+    expect(Object.keys(actions)).toEqual([...GIT_VAULT_ACTION_NAMES]);
+
+    const invoke = async (
+      action: (typeof GIT_VAULT_ACTION_NAMES)[number],
+      userId: number,
+      opts: { body?: Record<string, unknown>; query?: Record<string, string> } = {},
+    ): Promise<{ status: number; body: any }> => {
+      const ctx: any = makeAccessCtx(db, { user: { id: userId }, body: opts.body, query: opts.query });
+      await actions[action](ctx, async () => {});
+      return ctx;
+    };
+
+    // 1. Create feature branch (auto-initializes bare repo & main)
+    const brRes = await invoke('plmVaultBranchCreate', 101, {
+      body: { spaceKey: 'ACOUSTIC-X1', branchName: 'feat/housing-r2', packageCode: 'PKG-X1-001' },
+    });
+    expect(brRes.status).toBe(201);
+    const baseHeadOid = brRes.body.data.branch.head_oid as string;
+    expect(baseHeadOid).toMatch(/^[0-9a-f]{40}$/);
+
+    // 2. Commit initial files on main: 2 binary CAD (.step) + 1 text JSON
+    const mainA = await invoke('plmVaultCommitFile', 201, {
+      body: {
+        spaceKey: 'ACOUSTIC-X1',
+        branchName: 'main',
+        filePath: 'mech/housing.step',
+        message: 'Initial housing CAD on main',
+        packageCode: 'PKG-X1-001',
+        fileId: 'F-HOUSING-1',
+        contentBase64: Buffer.from('ISO-10303-21;\n/* main housing v1 */').toString('base64'),
+      },
+    });
+    expect(mainA.status).toBe(201);
+    expect(mainA.body.data.isBinary).toBe(true);
+    expect(mainA.body.data.lfsPointer.oidSha256).toMatch(/^[0-9a-f]{64}$/);
+
+    const mainB = await invoke('plmVaultCommitFile', 201, {
+      body: {
+        spaceKey: 'ACOUSTIC-X1',
+        branchName: 'main',
+        filePath: 'mech/gasket.step',
+        message: 'Initial gasket CAD on main',
+        packageCode: 'PKG-X1-001',
+        fileId: 'F-GASKET-1',
+        contentBase64: Buffer.from('ISO-10303-21;\n/* main gasket v1 */').toString('base64'),
+      },
+    });
+    expect(mainB.status).toBe(201);
+    const mainGasketOid = mainB.body.data.lfsPointer.oidSha256 as string;
+
+    const mainText = await invoke('plmVaultCommitFile', 201, {
+      body: {
+        spaceKey: 'ACOUSTIC-X1',
+        branchName: 'main',
+        filePath: 'bom/spec.json',
+        message: 'Initial spec JSON on main',
+        contentText: '{\n  "rev": "A",\n  "material": "Al6061"\n}\n',
+      },
+    });
+    expect(mainText.status).toBe(201);
+    const mainHeadAfterSeed = mainText.body.data.commitOid as string;
+
+    // 3. CAS conflict 409: commit with stale expectedHeadOid
+    const casConflict = await invoke('plmVaultCommitFile', 201, {
+      body: {
+        spaceKey: 'ACOUSTIC-X1',
+        branchName: 'main',
+        filePath: 'bom/spec.json',
+        message: 'Stale CAS push',
+        expectedHeadOid: baseHeadOid,
+        contentText: '{"rev": "stale"}\n',
+      },
+    });
+    expect(casConflict.status).toBe(409);
+    expect(casConflict.body.code).toBe('CAS_CONFLICT');
+
+    // 4. Encrypted header upload interception -> 422 ENCRYPTED_HEADER_BLOCKED
+    const encRes = await invoke('plmVaultCommitFile', 101, {
+      body: {
+        spaceKey: 'ACOUSTIC-X1',
+        branchName: 'feat/housing-r2',
+        filePath: 'mech/housing.step',
+        message: 'Accidental encrypted upload',
+        contentBase64: Buffer.from('ESAFENET-LOCKED-BINARY-PAYLOAD-0001').toString('base64'),
+      },
+    });
+    expect(encRes.status).toBe(422);
+    expect(encRes.body.code).toBe('ENCRYPTED_HEADER_BLOCKED');
+
+    // 5. Exclusive lock 409: user 101 locks mech/housing.step; user 102 cannot lock or commit it
+    const lockRes = await invoke('plmVaultFileLock', 101, {
+      body: { spaceKey: 'ACOUSTIC-X1', branchName: 'feat/housing-r2', filePath: 'mech/housing.step', reason: '修改腔体壁厚' },
+    });
+    expect(lockRes.status).toBe(201);
+    const lockToken = lockRes.body.data.lock.lock_token as string;
+
+    const lockConflict = await invoke('plmVaultFileLock', 102, {
+      body: { spaceKey: 'ACOUSTIC-X1', branchName: 'feat/housing-r2', filePath: 'mech/housing.step' },
+    });
+    expect(lockConflict.status).toBe(409);
+    expect(lockConflict.body.code).toBe('FILE_LOCK_CONFLICT');
+
+    const commitByOther = await invoke('plmVaultCommitFile', 102, {
+      body: {
+        spaceKey: 'ACOUSTIC-X1',
+        branchName: 'feat/housing-r2',
+        filePath: 'mech/housing.step',
+        message: 'Overwrite while locked by 101',
+        contentBase64: Buffer.from('ISO-10303-21;\n/* intruder */').toString('base64'),
+      },
+    });
+    expect(commitByOther.status).toBe(409);
+    expect(commitByOther.body.code).toBe('FILE_LOCK_CONFLICT');
+
+    // Non-owner rd_member cannot unlock -> 403
+    const badUnlock = await invoke('plmVaultFileUnlock', 102, { body: { lockToken } });
+    expect(badUnlock.status).toBe(403);
+
+    // Owner commits on feat/housing-r2 while holding lock -> 201
+    const featA = await invoke('plmVaultCommitFile', 101, {
+      body: {
+        spaceKey: 'ACOUSTIC-X1',
+        branchName: 'feat/housing-r2',
+        filePath: 'mech/housing.step',
+        message: 'Update housing CAD on feature branch',
+        packageCode: 'PKG-X1-001',
+        fileId: 'F-HOUSING-2',
+        contentBase64: Buffer.from('ISO-10303-21;\n/* feature housing v2 */').toString('base64'),
+      },
+    });
+    expect(featA.status).toBe(201);
+    const featHousingOid = featA.body.data.lfsPointer.oidSha256 as string;
+
+    const featB = await invoke('plmVaultCommitFile', 101, {
+      body: {
+        spaceKey: 'ACOUSTIC-X1',
+        branchName: 'feat/housing-r2',
+        filePath: 'mech/gasket.step',
+        message: 'Experimental gasket CAD on feature branch',
+        packageCode: 'PKG-X1-001',
+        fileId: 'F-GASKET-2',
+        contentBase64: Buffer.from('ISO-10303-21;\n/* feature gasket v2 */').toString('base64'),
+      },
+    });
+    expect(featB.status).toBe(201);
+
+    const featText = await invoke('plmVaultCommitFile', 101, {
+      body: {
+        spaceKey: 'ACOUSTIC-X1',
+        branchName: 'feat/housing-r2',
+        filePath: 'bom/spec.json',
+        message: 'Update spec JSON to rev B',
+        contentText: '{\n  "rev": "B",\n  "material": "Al6061-T6"\n}\n',
+      },
+    });
+    expect(featText.status).toBe(201);
+
+    // Owner unlocks cleanly
+    const unlockRes = await invoke('plmVaultFileUnlock', 101, { body: { lockToken } });
+    expect(unlockRes.status).toBe(200);
+    expect(unlockRes.body.data.lock.status).toBe('released');
+
+    // 6. Diff branch vs main
+    const diffRes = await invoke('plmVaultBranchDiff', 401, {
+      query: { spaceKey: 'ACOUSTIC-X1', sourceBranch: 'feat/housing-r2', targetBranch: 'main' },
+    });
+    expect(diffRes.status).toBe(200);
+    expect(diffRes.body.data.binaryFiles.sort()).toEqual(['mech/gasket.step', 'mech/housing.step']);
+    expect(diffRes.body.data.textFiles).toEqual(['bom/spec.json']);
+    const textEntry = diffRes.body.data.files.find((f: any) => f.path === 'bom/spec.json');
+    expect(textEntry.textDiff.addedLines).toBeGreaterThan(0);
+
+    // 7. Create Merge Request, record binary decisions (take_branch for housing, keep_main for gasket)
+    const mrRes = await invoke('plmVaultMergeRequestCreate', 101, {
+      body: {
+        spaceKey: 'ACOUSTIC-X1',
+        sourceBranch: 'feat/housing-r2',
+        targetBranch: 'main',
+        title: '腔体升级 Rev2 合并评审',
+      },
+    });
+    expect(mrRes.status).toBe(201);
+    const mrCode = mrRes.body.data.mergeRequest.mr_code as string;
+
+    const decRes = await invoke('plmVaultMergeRequestDecide', 101, {
+      body: {
+        mrCode,
+        decisions: [
+          { filePath: 'mech/housing.step', decision: 'take_branch', note: '采纳新版腔体' },
+          { filePath: 'mech/gasket.step', decision: 'keep_main', note: '保留主干已验证密封圈' },
+        ],
+      },
+    });
+    expect(decRes.status).toBe(200);
+
+    // Publish before four-party signoff -> 409 SIGNOFF_INCOMPLETE
+    const earlyPublish = await invoke('plmVaultMergeRequestPublish', 201, {
+      body: { mrCode, baselineTag: 'baseline/ACOUSTIC-X1/v1.0.0' },
+    });
+    expect(earlyPublish.status).toBe(409);
+    expect(earlyPublish.body.code).toBe('SIGNOFF_INCOMPLETE');
+
+    // Four-party signoff
+    for (const [party, uid] of [
+      ['design', 101],
+      ['review', 102],
+      ['quality', 201],
+      ['doc_control', 201],
+    ] as const) {
+      const sRes = await invoke('plmVaultMergeRequestSignoff', uid, {
+        body: { mrCode, party, decision: 'approved', comment: `${party} ok` },
+      });
+      expect(sRes.status).toBe(200);
+    }
+
+    // Non-privileged rd_member cannot publish -> 403
+    const memberPublish = await invoke('plmVaultMergeRequestPublish', 101, {
+      body: { mrCode, baselineTag: 'baseline/ACOUSTIC-X1/v1.0.0' },
+    });
+    expect(memberPublish.status).toBe(403);
+
+    // Doc control publishes baseline Tag
+    const pubRes = await invoke('plmVaultMergeRequestPublish', 201, {
+      body: {
+        mrCode,
+        baselineTag: 'baseline/ACOUSTIC-X1/v1.0.0',
+        expectedTargetHeadOid: mainHeadAfterSeed,
+      },
+    });
+    expect(pubRes.status).toBe(200);
+    expect(pubRes.body.data.baselineTag).toBe('baseline/ACOUSTIC-X1/v1.0.0');
+
+    // 8. Baseline Tag traceback verifies take_branch vs keep_main binary decisions!
+    const tagTrace = await invoke('plmVaultBranchDiff', 401, {
+      query: { spaceKey: 'ACOUSTIC-X1', tag: 'baseline/ACOUSTIC-X1/v1.0.0' },
+    });
+    expect(tagTrace.status).toBe(200);
+    const byPath = new Map(tagTrace.body.data.entries.map((e: any) => [e.path, e]));
+    expect((byPath.get('mech/housing.step') as any).lfsPointer.oidSha256).toBe(featHousingOid);
+    expect((byPath.get('mech/gasket.step') as any).lfsPointer.oidSha256).toBe(mainGasketOid);
+    expect(byPath.has('bom/spec.json')).toBe(true);
+
+    // Overview with tag also lists baselineTags & tagSnapshot
+    const overviewRes = await invoke('plmVaultSpaceOverview', 401, {
+      query: { spaceKey: 'ACOUSTIC-X1', tag: 'baseline/ACOUSTIC-X1/v1.0.0' },
+    });
+    expect(overviewRes.status).toBe(200);
+    expect(overviewRes.body.data.baselineTags.map((t: any) => t.tagName)).toContain('baseline/ACOUSTIC-X1/v1.0.0');
+    expect(overviewRes.body.data.tagSnapshot.entries).toHaveLength(3);
+
+    // 9. Security posture: non-admin strictly 403; admin 200
+    for (const nonAdminId of [101, 201, 401]) {
+      const denied = await invoke('plmVaultSecurityPosture', nonAdminId, {
+        query: { spaceKey: 'ACOUSTIC-X1' },
+      });
+      expect(denied.status).toBe(403);
+      expect(denied.body.code).toBe('ADMIN_REQUIRED');
+    }
+
+    const adminPosture = await invoke('plmVaultSecurityPosture', 301, {
+      query: { spaceKey: 'ACOUSTIC-X1' },
+    });
+    expect(adminPosture.status).toBe(200);
+    expect(adminPosture.body.data.metrics.blockedEncryptedUploads).toBe(1);
+    expect(adminPosture.body.data.metrics.publishedBaselines).toBe(1);
+    expect(tables.rd_access_audit_logs.length).toBeGreaterThanOrEqual(8);
+  });
+
+  it('enforces OID cross-package 403 isolation and read-only fd symlink protection', async () => {
+    const { db, tables } = createGitVaultTestFixture([
+      { userId: 101, roleName: 'rd_member' },
+      { userId: 301, roleName: 'rd_builder' },
+    ]);
+    const actorMember = {
+      userId: '101',
+      numericUserId: 101,
+      roleLabel: '研发成员',
+      effectiveRoles: ['rd_member'],
+      rolesVerifiedFromDb: true,
+    };
+
+    const storageRoot = path.join(tempRoot, 'vault-blobs');
+    mkdirSync(path.join(storageRoot, 'pkg-a'), { recursive: true });
+    const blobContent = Buffer.from('ISO-10303-21;\n/* controlled package A step */');
+    const relPath = 'pkg-a/housing.step';
+    writeFileSync(path.join(storageRoot, relPath), blobContent);
+    const { createHash } = await import('node:crypto');
+    const sha256 = createHash('sha256').update(blobContent).digest('hex');
+
+    await registerOidIndexEntry(
+      db,
+      {
+        spaceKey: 'ACOUSTIC-X1',
+        oidSha256: sha256,
+        rootId: 'test_root',
+        relPath,
+        sizeBytes: blobContent.byteLength,
+        packageCode: 'PKG-A',
+        fileId: 'FILE-A-1',
+        fileName: 'housing.step',
+        confidentiality: 'internal',
+      },
+      actorMember,
+    );
+
+    // Same package authorized read via read-only fd succeeds
+    const ok = await resolveAuthorizedOidFile(
+      db,
+      { spaceKey: 'ACOUSTIC-X1', packageCode: 'PKG-A', oidSha256: sha256 },
+      actorMember,
+      { customRoots: { test_root: storageRoot } },
+    );
+    expect(ok.actualSha256).toBe(sha256);
+    expect(ok.buffer.equals(blobContent)).toBe(true);
+
+    // Cross-package OID access -> 403 OID_CROSS_PACKAGE_FORBIDDEN!
+    await expect(
+      resolveAuthorizedOidFile(
+        db,
+        { spaceKey: 'ACOUSTIC-X1', packageCode: 'PKG-B', oidSha256: sha256 },
+        actorMember,
+        { customRoots: { test_root: storageRoot } },
+      ),
+    ).rejects.toMatchObject({ status: 403, code: 'OID_CROSS_PACKAGE_FORBIDDEN' });
+
+    // Empty packageCode (attempting OID-only access) -> 403 PACKAGE_SCOPE_REQUIRED
+    await expect(
+      resolveAuthorizedOidFile(
+        db,
+        { spaceKey: 'ACOUSTIC-X1', packageCode: '', oidSha256: sha256 },
+        actorMember,
+        { customRoots: { test_root: storageRoot } },
+      ),
+    ).rejects.toMatchObject({ status: 403, code: 'PACKAGE_SCOPE_REQUIRED' });
+
+    // Symlink escape attempt -> 403 SYMLINK_BLOCKED via O_NOFOLLOW
+    const outsideFile = path.join(tempRoot, 'outside-secret.txt');
+    writeFileSync(outsideFile, 'outside');
+    const symlinkRel = 'pkg-a/escape.step';
+    symlinkSync(outsideFile, path.join(storageRoot, symlinkRel));
+    const outsideSha = createHash('sha256').update('outside').digest('hex');
+
+    await registerOidIndexEntry(
+      db,
+      {
+        spaceKey: 'ACOUSTIC-X1',
+        oidSha256: outsideSha,
+        rootId: 'test_root',
+        relPath: symlinkRel,
+        sizeBytes: 7,
+        packageCode: 'PKG-A',
+        fileId: 'FILE-SYM-1',
+        fileName: 'escape.step',
+        confidentiality: 'internal',
+      },
+      actorMember,
+    );
+
+    await expect(
+      resolveAuthorizedOidFile(
+        db,
+        { spaceKey: 'ACOUSTIC-X1', packageCode: 'PKG-A', oidSha256: outsideSha },
+        actorMember,
+        { customRoots: { test_root: storageRoot } },
+      ),
+    ).rejects.toMatchObject({ status: 403, code: 'SYMLINK_BLOCKED' });
+
+    // Cross-package denial was audited in rd_access_audit_logs
+    expect(
+      tables.rd_access_audit_logs.some(
+        (a) => a.after_json?.action === 'plmVaultOidAccess' && a.after_json?.reason === 'cross_package_oid_denied',
+      ),
+    ).toBe(true);
+  });
+
+  it('persists direct binary commits to LFS storage and enforces MR snapshot drift & atomic tag publication', async () => {
+    const { db, tables } = createGitVaultTestFixture([
+      { userId: 101, roleName: 'rd_member' },
+      { userId: 102, roleName: 'rd_member' },
+      { userId: 201, roleName: 'doc_control' },
+    ]);
+    const env = { PLM_GIT_VAULT_ROOT: tempRoot };
+    const actions = createGitVaultActions(db, { env });
+
+    const invoke = async (
+      action: (typeof GIT_VAULT_ACTION_NAMES)[number],
+      userId: number,
+      opts: { body?: Record<string, unknown>; query?: Record<string, string> } = {},
+    ): Promise<{ status: number; body: any }> => {
+      const ctx: any = makeAccessCtx(db, { user: { id: userId }, body: opts.body, query: opts.query });
+      await actions[action](ctx, async () => {});
+      return ctx;
+    };
+
+    const signoffAll = async (mrCode: string) => {
+      for (const [party, uid] of [
+        ['design', 101],
+        ['review', 102],
+        ['quality', 201],
+        ['doc_control', 201],
+      ] as const) {
+        const sRes = await invoke('plmVaultMergeRequestSignoff', uid, {
+          body: { mrCode, party, decision: 'approved', comment: 'ok' },
+        });
+        expect(sRes.status).toBe(200);
+      }
+    };
+
+    // Setup branch & direct binary commit
+    const br1 = await invoke('plmVaultBranchCreate', 101, {
+      body: { spaceKey: 'DRIFT-LAB', branchName: 'feat/part-v2', packageCode: 'PKG-DRIFT-1' },
+    });
+    expect(br1.status).toBe(201);
+
+    const binaryPayload = Buffer.from('ISO-10303-21;\n/* persisted direct binary payload v2 */');
+    const directBin = await invoke('plmVaultCommitFile', 101, {
+      body: {
+        spaceKey: 'DRIFT-LAB',
+        branchName: 'feat/part-v2',
+        filePath: 'cad/body.step',
+        message: 'Direct binary commit',
+        packageCode: 'PKG-DRIFT-1',
+        fileId: 'F-BODY-V2',
+        contentBase64: binaryPayload.toString('base64'),
+      },
+    });
+    expect(directBin.status).toBe(201);
+    const directOid = directBin.body.data.lfsPointer.oidSha256 as string;
+
+    // Defect #2 regression: immediately reading the committed binary OID succeeds (not OID_BLOB_MISSING)
+    const readBack = await resolveAuthorizedOidFile(
+      db,
+      { spaceKey: 'DRIFT-LAB', packageCode: 'PKG-DRIFT-1', oidSha256: directOid },
+      {
+        userId: '101',
+        numericUserId: 101,
+        roleLabel: '研发成员',
+        effectiveRoles: ['rd_member'],
+        rolesVerifiedFromDb: true,
+      },
+      { env },
+    );
+    expect(readBack.actualSha256).toBe(directOid);
+    expect(readBack.buffer.equals(binaryPayload)).toBe(true);
+
+    const repoPath = resolveBareRepoPath('DRIFT-LAB', env);
+
+    // Defect #1a regression: source branch modified after MR signoff -> 409 MR_SOURCE_DRIFTED
+    const mrSourceDrift = await invoke('plmVaultMergeRequestCreate', 101, {
+      body: {
+        spaceKey: 'DRIFT-LAB',
+        sourceBranch: 'feat/part-v2',
+        targetBranch: 'main',
+        title: 'MR before source drift',
+      },
+    });
+    expect(mrSourceDrift.status).toBe(201);
+    const mr1Code = mrSourceDrift.body.data.mergeRequest.mr_code as string;
+
+    expect(
+      (
+        await invoke('plmVaultMergeRequestDecide', 101, {
+          body: { mrCode: mr1Code, filePath: 'cad/body.step', decision: 'take_branch' },
+        })
+      ).status,
+    ).toBe(200);
+    await signoffAll(mr1Code);
+
+    const mainBeforeSourceDrift = await resolveRef(repoPath, 'refs/heads/main');
+
+    // Sneak an unreviewed commit onto feat/part-v2 after 4-party signoff
+    const sneakyCommit = await invoke('plmVaultCommitFile', 101, {
+      body: {
+        spaceKey: 'DRIFT-LAB',
+        branchName: 'feat/part-v2',
+        filePath: 'cad/body.step',
+        message: 'Unreviewed post-signoff tamper',
+        packageCode: 'PKG-DRIFT-1',
+        fileId: 'F-BODY-TAMPER',
+        contentBase64: Buffer.from('ISO-10303-21;\n/* unreviewed tamper */').toString('base64'),
+      },
+    });
+    expect(sneakyCommit.status).toBe(201);
+
+    const pubSourceDrifted = await invoke('plmVaultMergeRequestPublish', 201, {
+      body: { mrCode: mr1Code, baselineTag: 'baseline/DRIFT-LAB/v1.0.0' },
+    });
+    expect(pubSourceDrifted.status).toBe(409);
+    expect(pubSourceDrifted.body.code).toBe('MR_SOURCE_DRIFTED');
+    expect(await resolveRef(repoPath, 'refs/heads/main')).toBe(mainBeforeSourceDrift);
+
+    // Defect #1b regression: target branch modified after MR signoff -> 409 MR_TARGET_DRIFTED
+    const mrTargetDrift = await invoke('plmVaultMergeRequestCreate', 101, {
+      body: {
+        spaceKey: 'DRIFT-LAB',
+        sourceBranch: 'feat/part-v2',
+        targetBranch: 'main',
+        title: 'MR before target drift',
+      },
+    });
+    expect(mrTargetDrift.status).toBe(201);
+    const mr2Code = mrTargetDrift.body.data.mergeRequest.mr_code as string;
+
+    expect(
+      (
+        await invoke('plmVaultMergeRequestDecide', 101, {
+          body: { mrCode: mr2Code, filePath: 'cad/body.step', decision: 'take_branch' },
+        })
+      ).status,
+    ).toBe(200);
+    await signoffAll(mr2Code);
+
+    const mainAdvance = await invoke('plmVaultCommitFile', 201, {
+      body: {
+        spaceKey: 'DRIFT-LAB',
+        branchName: 'main',
+        filePath: 'bom/notes.txt',
+        message: 'Concurrent target commit on main',
+        contentText: 'main hotfix\n',
+      },
+    });
+    expect(mainAdvance.status).toBe(201);
+    const mainAfterHotfix = mainAdvance.body.data.commitOid as string;
+
+    const pubTargetDrifted = await invoke('plmVaultMergeRequestPublish', 201, {
+      body: { mrCode: mr2Code, baselineTag: 'baseline/DRIFT-LAB/v1.0.0' },
+    });
+    expect(pubTargetDrifted.status).toBe(409);
+    expect(pubTargetDrifted.body.code).toBe('MR_TARGET_DRIFTED');
+    expect(await resolveRef(repoPath, 'refs/heads/main')).toBe(mainAfterHotfix);
+
+    // Publish a clean MR for v1.0.0 first
+    const mrClean1 = await invoke('plmVaultMergeRequestCreate', 101, {
+      body: {
+        spaceKey: 'DRIFT-LAB',
+        sourceBranch: 'feat/part-v2',
+        targetBranch: 'main',
+        title: 'Clean MR v1.0.0',
+      },
+    });
+    expect(mrClean1.status).toBe(201);
+    const mr3Code = mrClean1.body.data.mergeRequest.mr_code as string;
+    expect(
+      (
+        await invoke('plmVaultMergeRequestDecide', 101, {
+          body: { mrCode: mr3Code, filePath: 'cad/body.step', decision: 'take_branch' },
+        })
+      ).status,
+    ).toBe(200);
+    await signoffAll(mr3Code);
+
+    const pubClean1 = await invoke('plmVaultMergeRequestPublish', 201, {
+      body: { mrCode: mr3Code, baselineTag: 'baseline/DRIFT-LAB/v1.0.0' },
+    });
+    expect(pubClean1.status).toBe(200);
+    const mainAfterV1 = pubClean1.body.data.publishedCommitOid as string;
+
+    // Review Defect #2 regression: publishing an older feature branch after main hotfix
+    // MUST preserve main's concurrent text file (bom/notes.txt), never delete it!
+    const v1TagTrace = await invoke('plmVaultBranchDiff', 201, {
+      query: { spaceKey: 'DRIFT-LAB', tag: 'baseline/DRIFT-LAB/v1.0.0' },
+    });
+    expect(v1TagTrace.status).toBe(200);
+    const v1Paths = (v1TagTrace.body.data.entries as Array<{ path: string }>).map((e) => e.path);
+    expect(v1Paths).toContain('bom/notes.txt');
+    expect(v1Paths).toContain('cad/body.step');
+
+    // Defect #3 regression: publishing with an already-existing tag must NOT advance main or corrupt DB
+    const br2 = await invoke('plmVaultBranchCreate', 101, {
+      body: { spaceKey: 'DRIFT-LAB', branchName: 'feat/spec-v2' },
+    });
+    expect(br2.status).toBe(201);
+    expect(
+      (
+        await invoke('plmVaultCommitFile', 101, {
+          body: {
+            spaceKey: 'DRIFT-LAB',
+            branchName: 'feat/spec-v2',
+            filePath: 'bom/notes.txt',
+            message: 'Update notes for v1.1',
+            contentText: 'main hotfix + v1.1\n',
+          },
+        })
+      ).status,
+    ).toBe(201);
+
+    const mrDupTag = await invoke('plmVaultMergeRequestCreate', 101, {
+      body: {
+        spaceKey: 'DRIFT-LAB',
+        sourceBranch: 'feat/spec-v2',
+        targetBranch: 'main',
+        title: 'MR testing duplicate tag atomicity',
+      },
+    });
+    expect(mrDupTag.status).toBe(201);
+    const mr4Code = mrDupTag.body.data.mergeRequest.mr_code as string;
+    await signoffAll(mr4Code);
+
+    const dupTagPublish = await invoke('plmVaultMergeRequestPublish', 201, {
+      body: { mrCode: mr4Code, baselineTag: 'baseline/DRIFT-LAB/v1.0.0' },
+    });
+    expect(dupTagPublish.status).toBe(409);
+    expect(dupTagPublish.body.code).toBe('TAG_ALREADY_EXISTS');
+    // Crucial: main head was NOT mutated and MR remains 'approved'
+    expect(await resolveRef(repoPath, 'refs/heads/main')).toBe(mainAfterV1);
+    const mr4Row = tables.rd_plm_vault_merge_requests.find((r) => r.mr_code === mr4Code);
+    expect(mr4Row?.status).toBe('approved');
+    expect(mr4Row?.published_commit_oid).toBeNull();
+
+    // Retry with a fresh tag succeeds cleanly
+    const freshTagPublish = await invoke('plmVaultMergeRequestPublish', 201, {
+      body: { mrCode: mr4Code, baselineTag: 'baseline/DRIFT-LAB/v1.1.0' },
+    });
+    expect(freshTagPublish.status).toBe(200);
+    expect(await resolveRef(repoPath, 'refs/heads/main')).toBe(
+      freshTagPublish.body.data.publishedCommitOid,
+    );
+  });
+
+  it('prevents binary relPath overwrite (WORM) and redacts secret text diffs from unauthorized roles', async () => {
+    const { db } = createGitVaultTestFixture([
+      { userId: 101, roleName: 'rd_member' },
+      { userId: 201, roleName: 'doc_control' },
+      { userId: 401, roleName: 'rd_viewer' },
+    ]);
+    const env = { PLM_GIT_VAULT_ROOT: tempRoot };
+    const actions = createGitVaultActions(db, { env });
+
+    const invoke = async (
+      action: (typeof GIT_VAULT_ACTION_NAMES)[number],
+      userId: number,
+      opts: { body?: Record<string, unknown>; query?: Record<string, string> } = {},
+    ): Promise<{ status: number; body: any }> => {
+      const ctx: any = makeAccessCtx(db, { user: { id: userId }, body: opts.body, query: opts.query });
+      await actions[action](ctx, async () => {});
+      return ctx;
+    };
+
+    const br = await invoke('plmVaultBranchCreate', 101, {
+      body: { spaceKey: 'SEC-VAULT', branchName: 'feat/secret-rev' },
+    });
+    expect(br.status).toBe(201);
+    const initialHead = br.body.data.branch.head_oid as string;
+
+    // Review Defect #1 regression: binary WORM protection against relPath reuse
+    const v1Payload = Buffer.from('ISO-10303-21;\n/* historical immutable v1 payload */');
+    const binV1 = await invoke('plmVaultCommitFile', 101, {
+      body: {
+        spaceKey: 'SEC-VAULT',
+        branchName: 'feat/secret-rev',
+        filePath: 'cad/rotor.step',
+        message: 'Commit v1 with explicit relPath',
+        packageCode: 'PKG-SEC-1',
+        fileId: 'F-ROTOR-V1',
+        relPath: 'SEC-VAULT/custom/rotor-shared.step',
+        contentBase64: v1Payload.toString('base64'),
+      },
+    });
+    expect(binV1.status).toBe(201);
+    const v1Oid = binV1.body.data.lfsPointer.oidSha256 as string;
+
+    // Attempt to reuse the same relPath with different binary content + stale expectedHeadOid -> 409 CAS_CONFLICT
+    const staleReuse = await invoke('plmVaultCommitFile', 101, {
+      body: {
+        spaceKey: 'SEC-VAULT',
+        branchName: 'feat/secret-rev',
+        filePath: 'cad/rotor.step',
+        message: 'Stale CAS overwrite attempt',
+        expectedHeadOid: initialHead,
+        packageCode: 'PKG-SEC-1',
+        fileId: 'F-ROTOR-V2',
+        relPath: 'SEC-VAULT/custom/rotor-shared.step',
+        contentBase64: Buffer.from('ISO-10303-21;\n/* malicious overwrite v2 */').toString('base64'),
+      },
+    });
+    expect(staleReuse.status).toBe(409);
+    expect(staleReuse.body.code).toBe('CAS_CONFLICT');
+
+    // Attempt to reuse the same relPath with different binary content + fresh head -> 409 OID_REL_PATH_CONFLICT
+    const freshReuse = await invoke('plmVaultCommitFile', 101, {
+      body: {
+        spaceKey: 'SEC-VAULT',
+        branchName: 'feat/secret-rev',
+        filePath: 'cad/rotor.step',
+        message: 'Fresh head overwrite attempt',
+        packageCode: 'PKG-SEC-1',
+        fileId: 'F-ROTOR-V2',
+        relPath: 'SEC-VAULT/custom/rotor-shared.step',
+        contentBase64: Buffer.from('ISO-10303-21;\n/* conflicting v2 payload */').toString('base64'),
+      },
+    });
+    expect(freshReuse.status).toBe(409);
+    expect(freshReuse.body.code).toBe('OID_REL_PATH_CONFLICT');
+
+    // Historical v1 object MUST remain intact and pass SHA-256 integrity verification!
+    const v1ReadBack = await resolveAuthorizedOidFile(
+      db,
+      { spaceKey: 'SEC-VAULT', packageCode: 'PKG-SEC-1', oidSha256: v1Oid },
+      {
+        userId: '101',
+        numericUserId: 101,
+        roleLabel: '研发成员',
+        effectiveRoles: ['rd_member'],
+        rolesVerifiedFromDb: true,
+      },
+      { env },
+    );
+    expect(v1ReadBack.actualSha256).toBe(v1Oid);
+    expect(v1ReadBack.buffer.equals(v1Payload)).toBe(true);
+
+    // Review Defect #3 regression: secret text files must be redacted from rd_viewer diffs & MR overviews
+    const secretLine = 'TOP_SECRET_CALIBRATION_COEFF=0.987654321';
+    const secretCommit = await invoke('plmVaultCommitFile', 201, {
+      body: {
+        spaceKey: 'SEC-VAULT',
+        branchName: 'feat/secret-rev',
+        filePath: 'bom/calibration.txt',
+        message: 'Add secret calibration parameters',
+        confidentiality: 'secret',
+        contentText: `${secretLine}\n`,
+      },
+    });
+    expect(secretCommit.status).toBe(201);
+
+    // rd_viewer calls branch diff -> secret textDiff MUST be redacted (null) with zero plaintext leakage
+    const viewerDiff = await invoke('plmVaultBranchDiff', 401, {
+      query: { spaceKey: 'SEC-VAULT', sourceBranch: 'feat/secret-rev', targetBranch: 'main' },
+    });
+    expect(viewerDiff.status).toBe(200);
+    const viewerSecretEntry = viewerDiff.body.data.files.find(
+      (f: any) => f.path === 'bom/calibration.txt',
+    );
+    expect(viewerSecretEntry).toBeTruthy();
+    expect(viewerSecretEntry.confidentiality).toBe('secret');
+    expect(viewerSecretEntry.redacted).toBe(true);
+    expect(viewerSecretEntry.textDiff).toBeNull();
+    expect(JSON.stringify(viewerDiff.body)).not.toContain(secretLine);
+
+    // doc_control (privileged) calls branch diff -> CAN inspect secret textDiff
+    const privDiff = await invoke('plmVaultBranchDiff', 201, {
+      query: { spaceKey: 'SEC-VAULT', sourceBranch: 'feat/secret-rev', targetBranch: 'main' },
+    });
+    expect(privDiff.status).toBe(200);
+    const privSecretEntry = privDiff.body.data.files.find(
+      (f: any) => f.path === 'bom/calibration.txt',
+    );
+    expect(privSecretEntry.redacted).toBe(false);
+    expect(privSecretEntry.textDiff.addedLines).toBeGreaterThan(0);
+    expect(JSON.stringify(privSecretEntry.textDiff)).toContain(secretLine);
+
+    // Even after doc_control creates an MR, rd_viewer viewing space overview MUST NOT see secret textDiff
+    const mrCreate = await invoke('plmVaultMergeRequestCreate', 201, {
+      body: {
+        spaceKey: 'SEC-VAULT',
+        sourceBranch: 'feat/secret-rev',
+        targetBranch: 'main',
+        title: 'Secret calibration MR',
+      },
+    });
+    expect(mrCreate.status).toBe(201);
+
+    const viewerOverview = await invoke('plmVaultSpaceOverview', 401, {
+      query: { spaceKey: 'SEC-VAULT' },
+    });
+    expect(viewerOverview.status).toBe(200);
+    expect(JSON.stringify(viewerOverview.body)).not.toContain(secretLine);
+    const overviewMrFile = viewerOverview.body.data.mergeRequests[0].diff_summary_json.files.find(
+      (f: any) => f.path === 'bom/calibration.txt',
+    );
+    expect(overviewMrFile.redacted).toBe(true);
+    expect(overviewMrFile.textDiff).toBeNull();
+  });
+
+  it('invalidates four-party signoffs when binary decision changes and guards long-path secret commits atomically', async () => {
+    const { db, tables } = createGitVaultTestFixture([
+      { userId: 101, roleName: 'rd_member' },
+      { userId: 102, roleName: 'rd_member' },
+      { userId: 201, roleName: 'doc_control' },
+      { userId: 401, roleName: 'rd_viewer' },
+    ]);
+    const env = { PLM_GIT_VAULT_ROOT: tempRoot };
+    const actions = createGitVaultActions(db, { env });
+
+    const invoke = async (
+      action: (typeof GIT_VAULT_ACTION_NAMES)[number],
+      userId: number,
+      opts: { body?: Record<string, unknown>; query?: Record<string, string> } = {},
+    ): Promise<{ status: number; body: any }> => {
+      const ctx: any = makeAccessCtx(db, { user: { id: userId }, body: opts.body, query: opts.query });
+      await actions[action](ctx, async () => {});
+      return ctx;
+    };
+
+    const signoffAll = async (mrCode: string) => {
+      for (const [party, uid] of [
+        ['design', 101],
+        ['review', 102],
+        ['quality', 201],
+        ['doc_control', 201],
+      ] as const) {
+        const sRes = await invoke('plmVaultMergeRequestSignoff', uid, {
+          body: { mrCode, party, decision: 'approved', comment: `${party} ok` },
+        });
+        expect(sRes.status).toBe(200);
+      }
+    };
+
+    // 1. Regression for binary decision tampering after 4-party signoff
+    const br = await invoke('plmVaultBranchCreate', 101, {
+      body: { spaceKey: 'REPAIR-LAB', branchName: 'feat/decision-guard' },
+    });
+    expect(br.status).toBe(201);
+
+    expect(
+      (
+        await invoke('plmVaultCommitFile', 201, {
+          body: {
+            spaceKey: 'REPAIR-LAB',
+            branchName: 'main',
+            filePath: 'cad/panel.step',
+            message: 'Seed main binary',
+            packageCode: 'PKG-REP-1',
+            fileId: 'F-PANEL-MAIN',
+            contentBase64: Buffer.from('ISO-10303-21;\n/* main panel */').toString('base64'),
+          },
+        })
+      ).status,
+    ).toBe(201);
+
+    expect(
+      (
+        await invoke('plmVaultCommitFile', 101, {
+          body: {
+            spaceKey: 'REPAIR-LAB',
+            branchName: 'feat/decision-guard',
+            filePath: 'cad/panel.step',
+            message: 'Feature branch binary',
+            packageCode: 'PKG-REP-1',
+            fileId: 'F-PANEL-FEAT',
+            contentBase64: Buffer.from('ISO-10303-21;\n/* feature panel */').toString('base64'),
+          },
+        })
+      ).status,
+    ).toBe(201);
+
+    const mrRes = await invoke('plmVaultMergeRequestCreate', 101, {
+      body: {
+        spaceKey: 'REPAIR-LAB',
+        sourceBranch: 'feat/decision-guard',
+        targetBranch: 'main',
+        title: 'Binary decision tamper guard',
+      },
+    });
+    expect(mrRes.status).toBe(201);
+    const mrCode = mrRes.body.data.mergeRequest.mr_code as string;
+
+    // Initial decision: keep_main, followed by full 4-party signoff -> approved
+    expect(
+      (
+        await invoke('plmVaultMergeRequestDecide', 101, {
+          body: { mrCode, filePath: 'cad/panel.step', decision: 'keep_main', note: 'keep main' },
+        })
+      ).status,
+    ).toBe(200);
+    await signoffAll(mrCode);
+
+    const mrApproved = tables.rd_plm_vault_merge_requests.find((r) => r.mr_code === mrCode);
+    expect(mrApproved?.status).toBe('approved');
+
+    // Member flips decision from keep_main to take_branch AFTER 4-party signoff
+    const flipRes = await invoke('plmVaultMergeRequestDecide', 101, {
+      body: { mrCode, filePath: 'cad/panel.step', decision: 'take_branch', note: 'sneaky flip' },
+    });
+    expect(flipRes.status).toBe(200);
+    expect(flipRes.body.data.signoffsInvalidated).toBe(true);
+    expect(flipRes.body.data.mergeRequest.status).toBe('in_review');
+    for (const party of ['design', 'review', 'quality', 'doc_control']) {
+      expect(flipRes.body.data.mergeRequest.signoffs_json[party].status).toBe('pending');
+    }
+
+    // Publish MUST be blocked with 409 SIGNOFF_INCOMPLETE until all 4 parties re-sign
+    const repoPath = resolveBareRepoPath('REPAIR-LAB', env);
+    const mainHeadBeforeBlockedPublish = await resolveRef(repoPath, 'refs/heads/main');
+    const blockedPub = await invoke('plmVaultMergeRequestPublish', 201, {
+      body: { mrCode, baselineTag: 'baseline/REPAIR-LAB/v1.0.0' },
+    });
+    expect(blockedPub.status).toBe(409);
+    expect(blockedPub.body.code).toBe('SIGNOFF_INCOMPLETE');
+    expect(await resolveRef(repoPath, 'refs/heads/main')).toBe(mainHeadBeforeBlockedPublish);
+
+    // After full re-signoff on the new decision, publish succeeds
+    await signoffAll(mrCode);
+    const okPub = await invoke('plmVaultMergeRequestPublish', 201, {
+      body: { mrCode, baselineTag: 'baseline/REPAIR-LAB/v1.0.0' },
+    });
+    expect(okPub.status).toBe(200);
+
+    // 2a. Regression for long-path secret text commit without fileId (>80 chars combined)
+    const longPath =
+      'mechanical/assemblies/subsystems/acoustic-chamber/rev-2026/calibration/deeply-nested-secret-parameters-v2.txt';
+    expect(`REPAIR-LAB:${longPath}`.length).toBeGreaterThan(80);
+    const secretPayload = 'SECRET_GAIN_TABLE_ALPHA=99.424242';
+    const brLong = await invoke('plmVaultBranchCreate', 101, {
+      body: { spaceKey: 'REPAIR-LAB', branchName: 'feat/long-secret' },
+    });
+    expect(brLong.status).toBe(201);
+
+    const longSecretCommit = await invoke('plmVaultCommitFile', 201, {
+      body: {
+        spaceKey: 'REPAIR-LAB',
+        branchName: 'feat/long-secret',
+        filePath: longPath,
+        message: 'Commit long-path secret text without fileId',
+        confidentiality: 'secret',
+        contentText: `${secretPayload}\n`,
+      },
+    });
+    expect(longSecretCommit.status).toBe(201);
+    expect(String(longSecretCommit.body.data.oidIndex.file_id).length).toBeLessThanOrEqual(80);
+
+    // rd_viewer diff MUST redact the long-path secret file (never fall back to internal)
+    const viewerLongDiff = await invoke('plmVaultBranchDiff', 401, {
+      query: { spaceKey: 'REPAIR-LAB', sourceBranch: 'feat/long-secret', targetBranch: 'main' },
+    });
+    expect(viewerLongDiff.status).toBe(200);
+    const secretFileDiff = viewerLongDiff.body.data.files.find((f: any) => f.path === longPath);
+    expect(secretFileDiff).toBeTruthy();
+    expect(secretFileDiff.confidentiality).toBe('secret');
+    expect(secretFileDiff.redacted).toBe(true);
+    expect(secretFileDiff.textDiff).toBeNull();
+    expect(JSON.stringify(viewerLongDiff.body)).not.toContain(secretPayload);
+
+    // 2b. Regression for DB index failure: Git branch ref MUST NOT advance if OID index write fails
+    const headBeforeDbFail = await resolveRef(repoPath, 'refs/heads/feat/long-secret');
+    const oidCol = db.getCollection('rd_plm_vault_oid_index');
+    const origCreate = oidCol!.model.create;
+    oidCol!.model.create = async () => {
+      throw new Error('simulated_pg_index_write_failure');
+    };
+    try {
+      const failedCommit = await invoke('plmVaultCommitFile', 201, {
+        body: {
+          spaceKey: 'REPAIR-LAB',
+          branchName: 'feat/long-secret',
+          filePath: 'bom/unindexed-secret.txt',
+          message: 'Should fail before advancing Git ref',
+          confidentiality: 'secret',
+          contentText: 'MUST_NEVER_BE_REACHABLE_IN_GIT\n',
+        },
+      });
+      expect(failedCommit.status).toBe(500);
+    } finally {
+      oidCol!.model.create = origCreate;
+    }
+    expect(await resolveRef(repoPath, 'refs/heads/feat/long-secret')).toBe(headBeforeDbFail);
+  });
+});
