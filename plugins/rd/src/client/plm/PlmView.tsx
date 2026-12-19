@@ -12,6 +12,8 @@ import type { PartDetailOrigin, PartListScroll } from '../components/useWorkbenc
 import { CommandPaletteTrigger } from '../components/TopBar.js';
 import type { PlmDrawerPayload } from './PlmDetailContent.js';
 import { buildPlmDrawerPayload } from './PlmDrawerSync.js';
+import { fetchPlmVaultFileBlob } from './plmApi.js';
+import { triggerBlobDownload } from './vault/vaultShared.js';
 import { usePlmWorkspaceState, type PlmTabKey } from './usePlmWorkspaceState.js';
 import { deferPanel } from '../deferPanel';
 
@@ -113,7 +115,7 @@ export function PlmView({
   onToast,
   onOpenCommandPalette,
 }: PlmViewProps) {
-  const { capabilities: { canManageVault, canViewBom } } = useWorkbenchCapabilities();
+  const { capabilities: { canManageVault, canViewBom, canDownloadVault } } = useWorkbenchCapabilities();
   const canWrite = useWorkbenchRoleAccess(WORKBENCH_WRITE_ALLOWED_ROLES);
   const canEditPartMaster = useWorkbenchRoleAccess(RD_PART_MASTER_EDIT_ROLES);
   const [partDetailRevision, setPartDetailRevision] = useState(0);
@@ -611,6 +613,13 @@ export function PlmView({
               ? undefined
               : '/workbench-assets/occt/'
           }
+          onDownload={canDownloadVault ? () => {
+            const target = ws.active3dFile;
+            if (!target) return;
+            fetchPlmVaultFileBlob(target.fileId, false)
+              .then(({ blob }) => triggerBlobDownload(blob, target.fileName))
+              .catch(() => onToast?.('受控图档下载失败，请检查权限或稍后重试'));
+          } : undefined}
           onClose={() => ws.setActive3dFile(null)}
           onToast={onToast}
           onJumpToQualityIssue={(issueNo) => {

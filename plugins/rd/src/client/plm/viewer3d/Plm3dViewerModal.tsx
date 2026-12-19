@@ -1,3 +1,4 @@
+import { TERMINAL_ENCRYPTED_ERROR } from '../../../shared/drawingPreview';
 import { errorText } from '../../api/feedback';
 import { injectPlmUiStyles } from '../plm-ui.theme';
 import { injectViewer3dStyles } from './viewer3d-panels.theme';
@@ -67,6 +68,10 @@ export interface Plm3dViewerModalProps {
   /** Optional direct model URL override (for local tests/QA) */
   modelUrl?: string;
   readOnly?: boolean;
+  /** Optional download callback; strictly gated by caller on canDownloadVault */
+  onDownload?: () => void;
+  /** When embedded inside Preview shell, omit outer backdrop */
+  embedded?: boolean;
   /** Optional preloaded markups (for local tests/QA) */
   initialMarkups?: PlmFileMarkup[];
   /** Optional theme override; auto-detects from host document when omitted */
@@ -81,6 +86,8 @@ export function Plm3dViewerModal({
   assetBaseUrl,
   modelUrl,
   readOnly,
+  onDownload,
+  embedded,
   initialMarkups,
   themeOverride,
 }: Plm3dViewerModalProps) {
@@ -444,46 +451,39 @@ export function Plm3dViewerModal({
     return minVal + (maxVal - minVal) * sectionRatio;
   }, [modelBounds, sectionAxis, sectionRatio]);
 
-  const modalContent = (
-    <div
-      className="sw-workbench-root cry-rd-root plm-3d-backdrop"
-      data-theme={isDark ? 'dark' : 'light'}
-      data-plm-3d-modal={file.fileId}
-      role="dialog"
-      aria-modal="true"
-      aria-label={`3D 看图 · ${file.fileName}`}
-    >
-      <div className="plm-3d-shell">
-        <ViewerHeaderToolbar
-          file={file}
-          modelDims={modelDims}
-          showTree={showTree}
-          explodeOpen={explodeOpen}
-          sectionOpen={sectionOpen}
-          measureOpen={measureOpen}
-          showMarkups={showMarkups}
-          markupsCount={markups.length}
-          openMarkupsCount={openMarkupsCount}
-          onToggleTree={() => setShowTree((v) => !v)}
-          onToggleExplode={() => {
-            setExplodeOpen((v) => {
-              const next = !v;
-              if (next && explodePct === 0) setExplodePct(35);
-              return next;
-            });
-          }}
-          onToggleSection={() => setSectionOpen((v) => !v)}
-          onToggleMeasure={() => {
-            setMeasureOpen((v) => {
-              const next = !v;
-              if (next) setAddMarkupMode(false);
-              if (!next) setMeasurePoints({ p1: null, p2: null });
-              return next;
-            });
-          }}
-          onToggleMarkups={readOnly ? undefined : () => setShowMarkups((v) => !v)}
-          onClose={onClose}
-        />
+  const shellContent = (
+    <div className={embedded ? 'plm-3d-shell plm-3d-shell--embedded' : 'plm-3d-shell'}>
+      <ViewerHeaderToolbar
+        file={file}
+        modelDims={modelDims}
+        showTree={showTree}
+        explodeOpen={explodeOpen}
+        sectionOpen={sectionOpen}
+        measureOpen={measureOpen}
+        showMarkups={showMarkups}
+        markupsCount={markups.length}
+        openMarkupsCount={openMarkupsCount}
+        onToggleTree={() => setShowTree((v) => !v)}
+        onToggleExplode={() => {
+          setExplodeOpen((v) => {
+            const next = !v;
+            if (next && explodePct === 0) setExplodePct(35);
+            return next;
+          });
+        }}
+        onToggleSection={() => setSectionOpen((v) => !v)}
+        onToggleMeasure={() => {
+          setMeasureOpen((v) => {
+            const next = !v;
+            if (next) setAddMarkupMode(false);
+            if (!next) setMeasurePoints({ p1: null, p2: null });
+            return next;
+          });
+        }}
+        onToggleMarkups={readOnly ? undefined : () => setShowMarkups((v) => !v)}
+        onDownload={onDownload}
+        onClose={onClose}
+      />
 
         <div className="plm-3d-body">
           {showTree && (
@@ -578,18 +578,40 @@ export function Plm3dViewerModal({
             )}
 
             {errorMsg && (
-              <div className="plm-3d-state-overlay" data-plm-3d-error="true">
+              <div className="plm-3d-state-overlay" data-plm-3d-error="true" data-plm-3d-encrypted={errorMsg === TERMINAL_ENCRYPTED_ERROR ? 'true' : undefined}>
                 <div className="plm-3d-error-card">
-                  <strong>{errorMsg === OCCT_UNAVAILABLE ? '三维预览未配置' : '三维模型加载遇到问题'}</strong>
-                  <p>{errorMsg}</p>
+                  <strong>
+                    {errorMsg === TERMINAL_ENCRYPTED_ERROR
+                      ? '该文件受终端加密保护，浏览器无法直接解析'
+                      : errorMsg === OCCT_UNAVAILABLE
+                        ? '三维预览未配置'
+                        : '三维模型加载遇到问题'}
+                  </strong>
+                  <p>
+                    {errorMsg === TERMINAL_ENCRYPTED_ERROR
+                      ? '受控原件内容完好，因文件头包含终端加密封装，浏览器无法直接解析三维几何。请在已授权终端下载原件后使用本地 CAD 软件打开，或联系归档人上传解密版本。'
+                      : errorMsg}
+                  </p>
                   <div className="plm-3d-error-actions">
-                    <button
-                      type="button"
-                      className="cs-btn cs-btn--primary"
-                      onClick={() => setReloadSeq((n) => n + 1)}
-                    >
-                      重新加载
-                    </button>
+                    {errorMsg === TERMINAL_ENCRYPTED_ERROR ? (
+                      onDownload && (
+                        <button
+                          type="button"
+                          className="cs-btn cs-btn--primary"
+                          onClick={onDownload}
+                        >
+                          下载原件
+                        </button>
+                      )
+                    ) : (
+                      <button
+                        type="button"
+                        className="cs-btn cs-btn--primary"
+                        onClick={() => setReloadSeq((n) => n + 1)}
+                      >
+                        重新加载
+                      </button>
+                    )}
                     <button
                       type="button"
                       className="cs-btn cs-btn--secondary"
@@ -647,6 +669,30 @@ export function Plm3dViewerModal({
           )}
         </div>
       </div>
+  );
+
+  if (embedded) {
+    return (
+      <div
+        className="sw-workbench-root cry-rd-root plm-3d-embedded"
+        data-theme={isDark ? 'dark' : 'light'}
+        data-plm-3d-modal={file.fileId}
+      >
+        {shellContent}
+      </div>
+    );
+  }
+
+  const modalContent = (
+    <div
+      className="sw-workbench-root cry-rd-root plm-3d-backdrop"
+      data-theme={isDark ? 'dark' : 'light'}
+      data-plm-3d-modal={file.fileId}
+      role="dialog"
+      aria-modal="true"
+      aria-label={`3D 看图 · ${file.fileName}`}
+    >
+      {shellContent}
     </div>
   );
 
