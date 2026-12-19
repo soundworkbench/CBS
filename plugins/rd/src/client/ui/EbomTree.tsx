@@ -34,20 +34,78 @@ export function selectTreeRows<T>(
   return rows.flatMap((entry, i) => included.has(i) ? [{ entry, match: hits[i] }] : []);
 }
 
-export function EbomTreeTools({ query, onChange, levels, onCollapse, onExpand, draft = false }: {
+export function EbomTreeTools({
+  query,
+  onChange,
+  levels,
+  onCollapse,
+  onExpand,
+  onExpandLevel,
+  activeLevel = null,
+  draft = false,
+}: {
   query: string;
   onChange: (query: string) => void;
   levels: number;
   onCollapse?: () => void;
   onExpand?: () => void;
+  onExpandLevel?: (level: 1 | 2) => void;
+  activeLevel?: 'all' | 'collapsed' | 1 | 2 | null;
   draft?: boolean;
 }) {
+  const hasLevelControls = Boolean(onExpand || onCollapse || onExpandLevel);
   return <div className="rd-ebom-tools">
     <Input id={draft ? undefined : 'plmBomSearch'} type="search"
       aria-label={draft ? '筛选草稿 EBOM 节点' : '筛选当前 EBOM 节点'} placeholder="搜索料号或名称"
       value={query} onChange={e => onChange(e.target.value)} />
-    {onExpand && <Button size="sm" variant="outline" onClick={onExpand}>全部展开</Button>}
-    {onCollapse && <Button size="sm" variant="outline" onClick={onCollapse}>全部收起</Button>}
+    {hasLevelControls && (
+      <div className="rd-ebom-level-group" role="group" aria-label="BOM 层级展开控制" data-plm-level-controls="true">
+        {onExpandLevel && (
+          <Button
+            size="sm"
+            variant={activeLevel === 1 ? 'secondary' : 'outline'}
+            data-plm-expand-level="1"
+            aria-pressed={activeLevel === 1}
+            onClick={() => onExpandLevel(1)}
+          >
+            1 级
+          </Button>
+        )}
+        {onExpandLevel && (
+          <Button
+            size="sm"
+            variant={activeLevel === 2 ? 'secondary' : 'outline'}
+            data-plm-expand-level="2"
+            aria-pressed={activeLevel === 2}
+            onClick={() => onExpandLevel(2)}
+          >
+            2 级
+          </Button>
+        )}
+        {onExpand && (
+          <Button
+            size="sm"
+            variant={activeLevel === 'all' ? 'secondary' : 'outline'}
+            data-plm-expand-level="all"
+            aria-pressed={activeLevel === 'all'}
+            onClick={onExpand}
+          >
+            全部展开
+          </Button>
+        )}
+        {onCollapse && (
+          <Button
+            size="sm"
+            variant={activeLevel === 'collapsed' ? 'secondary' : 'outline'}
+            data-plm-expand-level="0"
+            aria-pressed={activeLevel === 'collapsed'}
+            onClick={onCollapse}
+          >
+            全部收起
+          </Button>
+        )}
+      </div>
+    )}
     <span className="text-xs text-muted-foreground">{levels} 层</span>
   </div>;
 }

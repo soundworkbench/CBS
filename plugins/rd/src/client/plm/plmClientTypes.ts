@@ -34,3 +34,26 @@ export function getSapTypeMeta(productType?: string, configuredLabel?: string): 
     className: `plm-sap-type plm-sap-type--${kind}`,
   };
 }
+
+export function formatBomCategoryLabel(
+  category?: string,
+  productType?: string,
+  configuredLabel?: string,
+): string {
+  const cat = (category ?? '').trim();
+  const sapType = getSapTypeMeta(productType, configuredLabel);
+  if (!sapType) return cat || '—';
+  if (!cat) return sapType.label;
+
+  const catUpper = cat.toUpperCase();
+  if (catUpper === sapType.code || catUpper === sapType.label.toUpperCase() || cat === sapType.shortLabel) {
+    return sapType.label;
+  }
+  if (catUpper.startsWith(`${sapType.code} `) || catUpper.includes(sapType.code)) {
+    if (sapType.shortLabel !== '自定义物料' && cat.includes('自定义物料')) {
+      return sapType.label;
+    }
+    return cat;
+  }
+  return `${cat} · ${sapType.label}`;
+}
