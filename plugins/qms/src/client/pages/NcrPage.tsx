@@ -302,6 +302,7 @@ export function NcrPage({
   // Right-side DetailDrawer (view | create | edit) vs full-screen detail view
   const [drawerMode, setDrawerMode] = useState<'closed' | 'view' | 'create' | 'edit'>('closed');
   const [activeId, setActiveId] = useState<number | null>(null);
+  const [editingNcrId, setEditingNcrId] = useState<number | null>(null);
   const [fullDetailId, setFullDetailId] = useState<number | null>(null);
 
   const [detailData, setDetailData] = useState<{
@@ -310,6 +311,9 @@ export function NcrPage({
     linkedCapa: QmsCapaRecord | null;
   } | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
+  const [detailError, setDetailError] = useState<string | null>(null);
+  const detailRequestSeqRef = useRef(0);
+  const inspectedIdRef = useRef<number | null>(null);
 
   const [form, setForm] = useState<NcrFormState>(EMPTY_NCR_FORM);
   const [formDirty, setFormDirty] = useState(false);
@@ -361,27 +365,37 @@ export function NcrPage({
 
   const loadDetail = useCallback(
     async (id: number, signal?: AbortSignal) => {
+      const reqSeq = ++detailRequestSeqRef.current;
       setDetailLoading(true);
+      setDetailError(null);
+      setDetailData((prev) => (prev && prev.item.id === id ? prev : null));
       try {
         const detail = await api.getNcr(id, signal);
-        if (!signal?.aborted) {
-          setDetailData(detail);
+        if (!signal?.aborted && reqSeq === detailRequestSeqRef.current && inspectedIdRef.current === id) {
+          setDetailData(detail.item.id === id ? detail : null);
+          setDetailError(null);
         }
       } catch (err) {
-        if (!signal?.aborted) {
+        if (!signal?.aborted && reqSeq === detailRequestSeqRef.current && inspectedIdRef.current === id) {
+          const message = err instanceof Error ? err.message : '加载不合格品详情失败';
+          setDetailData(null);
+          setDetailError(message);
           setFeedback({
             variant: 'destructive',
-            text: err instanceof Error ? err.message : '加载不合格品详情失败',
+            text: message,
           });
         }
       } finally {
-        if (!signal?.aborted) setDetailLoading(false);
+        if (!signal?.aborted && reqSeq === detailRequestSeqRef.current) {
+          setDetailLoading(false);
+        }
       }
     },
     [api],
   );
 
   const inspectedId = fullDetailId ?? (drawerMode === 'view' ? activeId : null);
+  inspectedIdRef.current = inspectedId;
 
   const resetMrbForm = useCallback((ncrId: number | null) => {
     setMrbForm(createEmptyMrbForm(ncrId));
@@ -392,10 +406,19 @@ export function NcrPage({
   }, [inspectedId]);
 
   useEffect(() => {
-    if (!inspectedId) return;
+    detailRequestSeqRef.current += 1;
+    setDetailData(null);
+    setDetailError(null);
+    if (!inspectedId) {
+      setDetailLoading(false);
+      return;
+    }
     const controller = new AbortController();
     void loadDetail(inspectedId, controller.signal);
-    return () => controller.abort();
+    return () => {
+      detailRequestSeqRef.current += 1;
+      controller.abort();
+    };
   }, [inspectedId, loadDetail]);
 
   const activeIndex = useMemo(
@@ -404,23 +427,36 @@ export function NcrPage({
   );
 
   const openDrawerForRow = useCallback((row: QmsNcrRecord) => {
+    if (row.id !== activeId || drawerMode !== 'view') {
+      setDetailData(null);
+      setDetailError(null);
+    }
     setActiveId(row.id);
+    setEditingNcrId(null);
     setDrawerMode('view');
     setFormDirty(false);
     resetMrbForm(row.id);
-  }, [resetMrbForm]);
+  }, [activeId, drawerMode, resetMrbForm]);
 
   const openFullDetail = useCallback((id: number) => {
+    if (id !== inspectedId) {
+      setDetailData(null);
+      setDetailError(null);
+    }
     setDrawerMode('closed');
+    setEditingNcrId(null);
     setFullDetailId(id);
     setActiveId(id);
     resetMrbForm(id);
-  }, [resetMrbForm]);
+  }, [inspectedId, resetMrbForm]);
 
   const openCreateDrawer = () => {
     setForm(EMPTY_NCR_FORM);
     setFormDirty(false);
     setActiveId(null);
+    setEditingNcrId(null);
+    setDetailData(null);
+    setDetailError(null);
     setDrawerMode('create');
     resetMrbForm(null);
   };
@@ -429,6 +465,7 @@ export function NcrPage({
     setForm(toFormState(row));
     setFormDirty(false);
     setActiveId(row.id);
+    setEditingNcrId(row.id);
     setDrawerMode('edit');
     resetMrbForm(null);
   };
@@ -445,8 +482,12 @@ export function NcrPage({
   };
 
   const editingRecord = useMemo(
-    () => (activeId !== null ? rows.find((r) => r.id === activeId) ?? (detailData?.item.id === activeId ? detailData.item : null) : null),
-    [rows, activeId, detailData],
+    () =>
+      editingNcrId !== null
+        ? rows.find((r) => r.id === editingNcrId) ??
+          (detailData?.item.id === editingNcrId ? detailData.item : null)
+        : null,
+    [rows, editingNcrId, detailData],
   );
   const isExFlagLocked =
     drawerMode === 'edit' && Boolean(editingRecord?.isExplosionProof) && !capabilities.canApproveExConcession;
@@ -474,16 +515,27 @@ export function NcrPage({
         description: form.description.trim(),
         ownerName: form.ownerName.trim(),
       };
-      if (drawerMode === 'edit' && activeId) {
-        const res = await api.updateNcr({ id: activeId, ...payload });
+      if (drawerMode === 'edit' || editingNcrId !== null) {
+        if (editingNcrId === null) {
+          setFeedback({
+            variant: 'destructive',
+            text: '未绑定待编辑的不合格品单，已阻止误建新单，请重新选择单据后编辑。',
+          });
+          return;
+        }
+        const targetId = editingNcrId;
+        const res = await api.updateNcr({ id: targetId, ...payload });
         setFeedback({ variant: 'default', text: `已更新不合格品单 ${res.item.ncrCode}` });
         setFormDirty(false);
+        setEditingNcrId(null);
+        setActiveId(targetId);
         setDrawerMode('view');
-        await Promise.all([loadList(), loadDetail(activeId)]);
+        await loadList();
       } else {
         const res = await api.createNcr(payload);
         setFeedback({ variant: 'default', text: `已登记不合格品单 ${res.item.ncrCode}` });
         setFormDirty(false);
+        setEditingNcrId(null);
         setActiveId(res.item.id);
         setDrawerMode('view');
         await loadList();
@@ -726,16 +778,31 @@ export function NcrPage({
     [selectedIds, openFullDetail, onNavigate],
   );
 
+  const matchedDetail =
+    detailData && inspectedId !== null && detailData.item.id === inspectedId ? detailData : null;
   const inspectedRecord =
-    detailData && detailData.item.id === inspectedId
-      ? detailData.item
-      : rows.find((r) => r.id === inspectedId) ?? null;
+    matchedDetail?.item ?? rows.find((r) => r.id === inspectedId) ?? null;
 
   const renderDetailSections = (record: QmsNcrRecord) => {
+    if (detailError) {
+      return (
+        <WorkbenchError
+          message={detailError}
+          retryLabel="重试加载详情"
+          onRetry={() => {
+            if (inspectedId !== null) {
+              void loadDetail(inspectedId);
+            }
+          }}
+        />
+      );
+    }
     const isLocked = record.status === 'closed' || record.status === 'voided';
     const activeMrb = mrbForm.ncrId === record.id ? mrbForm : createEmptyMrbForm(record.id);
     const isExConcessionSelected = record.isExplosionProof && activeMrb.decision === 'concession';
     const exConcessionBlocked = isExConcessionSelected && !capabilities.canApproveExConcession;
+    const matchedReviews =
+      matchedDetail && matchedDetail.item.id === record.id ? matchedDetail.reviews : null;
 
     return (
       <div className="qms-full-detail-grid">
@@ -894,9 +961,9 @@ export function NcrPage({
           <h3 className="qms-section-title">MRB 评审留痕记录</h3>
           {detailLoading ? (
             <WorkbenchLoading message="正在加载评审记录…" />
-          ) : detailData && detailData.reviews.length > 0 ? (
+          ) : matchedReviews && matchedReviews.length > 0 ? (
             <div className="qms-review-list">
-              {detailData.reviews.map((rev) => (
+              {matchedReviews.map((rev) => (
                 <div key={rev.id} className="qms-review-item">
                   <div className="qms-alert-main">
                     <div className="qms-inline-row">
@@ -933,6 +1000,8 @@ export function NcrPage({
         onBack={() => {
           setFullDetailId(null);
           setActiveId(null);
+          setDetailData(null);
+          setDetailError(null);
           resetMrbForm(null);
         }}
         voidTarget={voidTarget}
@@ -1047,6 +1116,9 @@ export function NcrPage({
         onOpenChange={(open) => {
           if (!open) {
             setDrawerMode('closed');
+            setEditingNcrId(null);
+            setDetailData(null);
+            setDetailError(null);
             setFormDirty(false);
             resetMrbForm(null);
           }
@@ -1055,7 +1127,7 @@ export function NcrPage({
           drawerMode === 'create'
             ? '登记不合格品 (NCR)'
             : drawerMode === 'edit'
-              ? `编辑不合格品 · ${inspectedRecord?.ncrCode ?? ''}`
+              ? `编辑不合格品 · ${editingRecord?.ncrCode ?? ''}`
               : inspectedRecord?.title ?? '不合格品详情'
         }
         code={drawerMode === 'view' ? inspectedRecord?.ncrCode : undefined}
@@ -1211,19 +1283,25 @@ export function NcrPage({
               <Button
                 variant="outline"
                 onClick={() => {
-                  if (formDirty) {
-                    // Let DetailDrawer's close button / Esc guard handle dirty confirmation or reset cleanly
-                    setDrawerMode('closed');
-                    setFormDirty(false);
-                  } else {
-                    setDrawerMode('closed');
-                  }
+                  setDrawerMode('closed');
+                  setEditingNcrId(null);
+                  setFormDirty(false);
                 }}
               >
                 取消
               </Button>
             </div>
           </form>
+        ) : detailError ? (
+          <WorkbenchError
+            message={detailError}
+            retryLabel="重试加载详情"
+            onRetry={() => {
+              if (inspectedId !== null) {
+                void loadDetail(inspectedId);
+              }
+            }}
+          />
         ) : inspectedRecord ? (
           renderDetailSections(inspectedRecord)
         ) : (

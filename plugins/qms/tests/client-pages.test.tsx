@@ -3,7 +3,7 @@ import React from 'react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { computeQmsCapabilities } from '../src/shared/roles';
-import type { QmsCapaRecord, QmsDashboardSummary, QmsNcrRecord } from '../src/shared/types';
+import type { QmsCapaRecord, QmsDashboardSummary, QmsMrbReviewRecord, QmsNcrRecord } from '../src/shared/types';
 import { DashboardPage } from '../src/client/pages/DashboardPage';
 import { NcrPage } from '../src/client/pages/NcrPage';
 import { CapaPage } from '../src/client/pages/CapaPage';
@@ -673,5 +673,129 @@ describe('QMS client pages (Phase 2A Dashboard/NCR/CAPA + Blueprint + Phase 1 re
         linkedEcnCode: 'ECN-B-002',
       }),
     );
+  });
+
+  it('keeps editingNcrId bound and calls updateNcr (never createNcr) after opening edit from full detail and returning to list', async () => {
+    const adminCaps = computeQmsCapabilities(['qms_admin']);
+    const createNcr = vi.fn(async () => ({ item: SAMPLE_NCR_2 }));
+    const updateNcr = vi.fn(async (payload) => ({
+      item: { ...SAMPLE_NCR_1, ...payload },
+    }));
+
+    render(
+      <NcrPage
+        roleLabel="质量管理员"
+        capabilities={adminCaps}
+        api={{
+          listNcr: async () => ({ items: [SAMPLE_NCR_1, SAMPLE_NCR_2], total: 2 }),
+          getNcr: async (id) => ({
+            item: id === 11 ? SAMPLE_NCR_1 : SAMPLE_NCR_2,
+            reviews: [],
+            linkedCapa: null,
+          }),
+          createNcr,
+          updateNcr,
+        }}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('NCR-2026-0011')).toBeTruthy();
+    });
+
+    // Open NCR A in full-screen detail view
+    fireEvent.click(screen.getByText('NCR-2026-0011'));
+    await waitFor(() => {
+      expect(screen.getByTestId('qms-ncr-full-detail')).toBeTruthy();
+    });
+
+    // Click '编辑单据' while in full detail view
+    fireEvent.click(screen.getByRole('button', { name: /编辑单据/ }));
+
+    // Simulate returning to the list (clears fullDetailId & activeId)
+    fireEvent.click(screen.getByRole('button', { name: /返回不合格品台账/ }));
+
+    // Edit drawer is visible on list view; submit '保存修改'
+    const saveBtn = await waitFor(() => screen.getByRole('button', { name: '保存修改' }));
+    const titleInput = screen.getByLabelText('异常标题') as HTMLInputElement;
+    fireEvent.change(titleInput, { target: { value: '隔爆外壳端面划伤（修订）' } });
+    fireEvent.click(saveBtn);
+
+    await waitFor(() => {
+      expect(updateNcr).toHaveBeenCalledTimes(1);
+    });
+    expect(updateNcr).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: SAMPLE_NCR_1.id,
+        title: '隔爆外壳端面划伤（修订）',
+      }),
+    );
+    expect(createNcr).not.toHaveBeenCalled();
+  });
+
+  it('clears stale NCR A detail and never renders NCR A MRB reviews when switching to NCR B whose detail fetch fails', async () => {
+    const adminCaps = computeQmsCapabilities(['qms_admin']);
+    const reviewForA: QmsMrbReviewRecord = {
+      id: 901,
+      ncrId: SAMPLE_NCR_1.id,
+      decision: 'concession',
+      exDualSigned: true,
+      dualSignReason: 'A 单防爆双签核准理由',
+      summary: 'A 单专属 MRB 评审结论：仅限 A 单放行',
+      reviewerUserId: '100',
+      reviewerRoleLabel: '质量管理员',
+      reviewerName: '张工',
+      reviewedAt: '2026-04-03T10:30:00.000Z',
+    };
+
+    let failB = true;
+    const getNcr = vi.fn(async (id: number) => {
+      if (id === SAMPLE_NCR_1.id) {
+        return { item: SAMPLE_NCR_1, reviews: [reviewForA], linkedCapa: null };
+      }
+      if (failB) {
+        throw new Error('B 单详情加载失败（模拟网络异常）');
+      }
+      return { item: SAMPLE_NCR_2, reviews: [], linkedCapa: null };
+    });
+
+    render(
+      <NcrPage
+        roleLabel="质量管理员"
+        capabilities={adminCaps}
+        api={{
+          listNcr: async () => ({ items: [SAMPLE_NCR_1, SAMPLE_NCR_2], total: 2 }),
+          getNcr,
+        }}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('隔爆外壳端面划伤')).toBeTruthy();
+    });
+
+    // 1. Open NCR A in DetailDrawer and confirm its MRB review is displayed
+    fireEvent.click(screen.getByText('隔爆外壳端面划伤'));
+    await waitFor(() => {
+      expect(screen.getByText('A 单专属 MRB 评审结论：仅限 A 单放行')).toBeTruthy();
+    });
+
+    // 2. Switch to NCR B via ArrowDown where getNcr(B) rejects
+    fireEvent.keyDown(window, { key: 'ArrowDown' });
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: '重试加载详情' })).toBeTruthy();
+    });
+
+    // Must never display NCR A's MRB review record or dual-sign reason under NCR B
+    expect(screen.queryByText('A 单专属 MRB 评审结论：仅限 A 单放行')).toBeNull();
+    expect(screen.queryByText(/A 单防爆双签核准理由/)).toBeNull();
+
+    // 3. Retry after B recovers -> loads B cleanly with empty MRB history
+    failB = false;
+    fireEvent.click(screen.getByRole('button', { name: '重试加载详情' }));
+    await waitFor(() => {
+      expect(screen.getByText('暂无 MRB 评审留痕记录')).toBeTruthy();
+    });
+    expect(screen.queryByText('A 单专属 MRB 评审结论：仅限 A 单放行')).toBeNull();
   });
 });
