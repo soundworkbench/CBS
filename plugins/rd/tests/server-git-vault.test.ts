@@ -2022,4 +2022,160 @@ describe('PLM Headless Bare Git+LFS Controlled Vault (Phase 2A)', () => {
     expect(unlinkedBin.status).toBe(400);
     expect(unlinkedBin.body.code).toBe('PACKAGE_SCOPE_REQUIRED');
   });
+
+  it('blocks forged LFS pointer text commits and verifies target LFS objects before publishing baseline', async () => {
+    const { db, tables } = createGitVaultTestFixture([
+      { userId: 101, roleName: 'rd_member' },
+      { userId: 102, roleName: 'rd_member' },
+      { userId: 103, roleName: 'qa_lead' },
+      { userId: 201, roleName: 'plm_admin' },
+    ]);
+    const env = { PLM_GIT_VAULT_ROOT: tempRoot };
+    const actions = createGitVaultActions(db, { env });
+
+    const invoke = async (
+      action: (typeof GIT_VAULT_ACTION_NAMES)[number],
+      userId: number,
+      opts: { body?: Record<string, unknown>; query?: Record<string, string> } = {},
+    ): Promise<{ status: number; body: any }> => {
+      const ctx: any = makeAccessCtx(db, { user: { id: userId }, body: opts.body, query: opts.query });
+      await actions[action](ctx, async () => {});
+      return ctx;
+    };
+
+    const brRes = await invoke('plmVaultBranchCreate', 101, {
+      body: {
+        spaceKey: 'LFS-GUARD',
+        branchName: 'feat/lfs-integrity',
+        packageCode: 'PKG-LFS-1',
+      },
+    });
+    expect(brRes.status).toBe(201);
+    const repoPath = resolveBareRepoPath('LFS-GUARD', env);
+    const branchHeadBefore = await resolveRef(repoPath, 'refs/heads/feat/lfs-integrity');
+    const mainHeadBefore = await resolveRef(repoPath, 'refs/heads/main');
+
+    // 1. Forged LFS pointer via plain text path (contentText) MUST be rejected
+    const fakeOid = 'a'.repeat(64);
+    const forgedPointerText = formatLfsPointer(fakeOid, 4096);
+    const forgedTextCommit = await invoke('plmVaultCommitFile', 101, {
+      body: {
+        spaceKey: 'LFS-GUARD',
+        branchName: 'feat/lfs-integrity',
+        filePath: 'docs/forged-pointer.txt',
+        message: 'Attempt forged LFS pointer via contentText',
+        contentText: forgedPointerText,
+      },
+    });
+    expect(forgedTextCommit.status).toBe(422);
+    expect(forgedTextCommit.body.code).toBe('FORGED_LFS_POINTER_BLOCKED');
+    expect(await resolveRef(repoPath, 'refs/heads/feat/lfs-integrity')).toBe(branchHeadBefore);
+    expect(tables.rd_plm_vault_oid_index).toHaveLength(0);
+    expect(
+      tables.rd_access_audit_logs.some(
+        (log) => log.after_json?.reason === 'forged_lfs_pointer_text_blocked',
+      ),
+    ).toBe(true);
+
+    // 2. Forged LFS pointer via UTF-8 contentBase64 on a text path MUST also be rejected
+    const forgedB64Commit = await invoke('plmVaultCommitFile', 101, {
+      body: {
+        spaceKey: 'LFS-GUARD',
+        branchName: 'feat/lfs-integrity',
+        filePath: 'docs/forged-pointer-b64.txt',
+        message: 'Attempt forged LFS pointer via contentBase64',
+        contentBase64: Buffer.from(forgedPointerText, 'utf8').toString('base64'),
+      },
+    });
+    expect(forgedB64Commit.status).toBe(422);
+    expect(forgedB64Commit.body.code).toBe('FORGED_LFS_POINTER_BLOCKED');
+    expect(await resolveRef(repoPath, 'refs/heads/feat/lfs-integrity')).toBe(branchHeadBefore);
+
+    // 3. Publish-stage defense-in-depth: legitimate binary commit -> MR -> take_branch -> 4-party signoff
+    const validBin = Buffer.from('ISO-10303-21;\n/* verified lfs baseline payload */');
+    const validCommit = await invoke('plmVaultCommitFile', 101, {
+      body: {
+        spaceKey: 'LFS-GUARD',
+        branchName: 'feat/lfs-integrity',
+        filePath: 'cad/verified-part.step',
+        message: 'Add verified binary part',
+        contentBase64: validBin.toString('base64'),
+      },
+    });
+    expect(validCommit.status).toBe(201);
+    const validOid = validCommit.body.data.lfsPointer.oidSha256 as string;
+    const oidIndexRow = validCommit.body.data.oidIndex as { root_id: string; rel_path: string };
+    const physicalPath = path.join(
+      resolveConfiguredRootDir(oidIndexRow.root_id, env),
+      oidIndexRow.rel_path,
+    );
+
+    const mrRes = await invoke('plmVaultMergeRequestCreate', 101, {
+      body: {
+        spaceKey: 'LFS-GUARD',
+        sourceBranch: 'feat/lfs-integrity',
+        targetBranch: 'main',
+        title: 'Verify LFS target before baseline publish',
+      },
+    });
+    expect(mrRes.status).toBe(201);
+    const mrCode = mrRes.body.data.mergeRequest.mr_code as string;
+
+    expect(
+      (
+        await invoke('plmVaultMergeRequestDecide', 102, {
+          body: {
+            mrCode,
+            decisions: [{ filePath: 'cad/verified-part.step', decision: 'take_branch' }],
+          },
+        })
+      ).status,
+    ).toBe(200);
+    expect((await invoke('plmVaultMergeRequestSignoff', 101, { body: { mrCode, party: 'design', decision: 'approved' } })).status).toBe(200);
+    expect((await invoke('plmVaultMergeRequestSignoff', 102, { body: { mrCode, party: 'review', decision: 'approved' } })).status).toBe(200);
+    expect((await invoke('plmVaultMergeRequestSignoff', 103, { body: { mrCode, party: 'quality', decision: 'approved' } })).status).toBe(200);
+    expect((await invoke('plmVaultMergeRequestSignoff', 201, { body: { mrCode, party: 'doc_control', decision: 'approved' } })).status).toBe(200);
+
+    // 3a. Delete physical LFS object -> publish MUST be blocked (409 LFS_OBJECT_MISSING) with no ref mutation
+    rmSync(physicalPath);
+    const missingBlobPub = await invoke('plmVaultMergeRequestPublish', 201, {
+      body: { mrCode, baselineTag: 'v-lfs-guard-1' },
+    });
+    expect(missingBlobPub.status).toBe(409);
+    expect(missingBlobPub.body.code).toBe('LFS_OBJECT_MISSING');
+    expect(await resolveRef(repoPath, 'refs/heads/main')).toBe(mainHeadBefore);
+    expect(await resolveRef(repoPath, 'refs/tags/v-lfs-guard-1')).toBeNull();
+    expect(tables.rd_plm_vault_merge_requests.find((r) => r.mr_code === mrCode)?.status).toBe('approved');
+
+    // 3b. Corrupt physical LFS object (same size, wrong SHA-256) -> publish MUST be blocked (409 OID_INTEGRITY_MISMATCH)
+    const corruptedBin = Buffer.from(validBin);
+    corruptedBin[0] = corruptedBin[0]! ^ 0xff;
+    writeFileSync(physicalPath, corruptedBin);
+    const corruptBlobPub = await invoke('plmVaultMergeRequestPublish', 201, {
+      body: { mrCode, baselineTag: 'v-lfs-guard-1' },
+    });
+    expect(corruptBlobPub.status).toBe(409);
+    expect(corruptBlobPub.body.code).toBe('OID_INTEGRITY_MISMATCH');
+    expect(await resolveRef(repoPath, 'refs/heads/main')).toBe(mainHeadBefore);
+    expect(await resolveRef(repoPath, 'refs/tags/v-lfs-guard-1')).toBeNull();
+
+    // 3c. Remove OID index entry while physical blob is restored -> publish MUST be blocked (409 LFS_OBJECT_MISSING)
+    writeFileSync(physicalPath, validBin);
+    const savedIndexRows = tables.rd_plm_vault_oid_index.splice(0, tables.rd_plm_vault_oid_index.length);
+    const missingIndexPub = await invoke('plmVaultMergeRequestPublish', 201, {
+      body: { mrCode, baselineTag: 'v-lfs-guard-1' },
+    });
+    expect(missingIndexPub.status).toBe(409);
+    expect(missingIndexPub.body.code).toBe('LFS_OBJECT_MISSING');
+    expect(await resolveRef(repoPath, 'refs/tags/v-lfs-guard-1')).toBeNull();
+
+    // 3d. Restore valid OID index + valid physical object -> publish succeeds
+    tables.rd_plm_vault_oid_index.push(...savedIndexRows);
+    const okPub = await invoke('plmVaultMergeRequestPublish', 201, {
+      body: { mrCode, baselineTag: 'v-lfs-guard-1' },
+    });
+    expect(okPub.status).toBe(200);
+    expect(await resolveRef(repoPath, 'refs/tags/v-lfs-guard-1')).toBeTruthy();
+    expect(computeSha256Hex(readFileSync(physicalPath))).toBe(validOid);
+  });
 });

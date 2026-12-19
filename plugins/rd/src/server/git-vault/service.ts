@@ -1300,6 +1300,35 @@ export async function commitVaultFile(
     const textBuf = input.contentText !== undefined
       ? Buffer.from(input.contentText, 'utf8')
       : rawBuffer!;
+    const forgedPointer = parseLfsPointer(textBuf.toString('utf8'));
+    if (forgedPointer) {
+      await appendGitVaultAudit(
+        db,
+        actor,
+        'plmVaultCommitFile',
+        `${spaceKey}:${branchName}:${filePath}`,
+        {
+          spaceKey,
+          branchName,
+          filePath,
+          forgedLfsOid: forgedPointer.oidSha256,
+          forgedSizeBytes: forgedPointer.sizeBytes,
+          allowed: false,
+          reason: 'forged_lfs_pointer_text_blocked',
+        },
+        '禁止通过普通文本路径直接提交 Git LFS 指针文本，须经受控二进制对象路径校验入仓',
+      );
+      throw new GitVaultError(
+        'FORGED_LFS_POINTER_BLOCKED',
+        422,
+        '禁止通过普通文本路径直接提交 Git LFS 指针文本，请使用受控二进制对象路径提交',
+        {
+          filePath,
+          oidSha256: forgedPointer.oidSha256,
+          sizeBytes: forgedPointer.sizeBytes,
+        },
+      );
+    }
     blobPayload = textBuf;
     pendingOidRegistration = {
       oidSha256: computeSha256Hex(textBuf),
@@ -1737,6 +1766,124 @@ export async function signoffVaultMergeRequest(
   };
 }
 
+async function verifyMergedTreeLfsObjects(
+  db: Database,
+  spaceKey: string,
+  repoPath: string,
+  entries: ReadonlyArray<{ path: string; oid: string; mode: string }>,
+  env: Record<string, string | undefined>,
+  gitBin: string,
+): Promise<void> {
+  const oidCol = requireCol(db, 'rd_plm_vault_oid_index');
+  for (const entry of entries) {
+    const rawBlob = await catFileText(repoPath, entry.oid, gitBin);
+    const lfsPtr = parseLfsPointer(rawBlob);
+    if (!lfsPtr) continue;
+
+    const indexRowsRaw = await oidCol.model.findAll({
+      where: {
+        space_key: spaceKey,
+        oid_sha256: lfsPtr.oidSha256,
+      },
+    });
+    const indexRows = (Array.isArray(indexRowsRaw) ? indexRowsRaw : [])
+      .map((r) => toPlainRow<OidIndexRecord>(r))
+      .filter((r) => r.root_id && r.root_id !== 'git_text_blob');
+
+    if (indexRows.length === 0) {
+      throw new GitVaultError(
+        'LFS_OBJECT_MISSING',
+        409,
+        `基线文件 ${entry.path} 指向的 LFS 受控对象 (${lfsPtr.oidSha256.slice(0, 12)}) 缺少空间索引记录，禁止发布基线`,
+        {
+          spaceKey,
+          filePath: entry.path,
+          oidSha256: lfsPtr.oidSha256,
+          sizeBytes: lfsPtr.sizeBytes,
+        },
+      );
+    }
+
+    let verified = false;
+    let lastMismatch: { code: string; message: string; details: Record<string, unknown> } | null = null;
+    for (const rec of indexRows) {
+      try {
+        const rootDir = resolveConfiguredRootDir(rec.root_id, env);
+        const { buffer, sizeBytes } = await readJailedFileViaReadOnlyFd(rootDir, rec.rel_path);
+        if (sizeBytes !== lfsPtr.sizeBytes) {
+          lastMismatch = {
+            code: 'OID_SIZE_MISMATCH',
+            message: `基线文件 ${entry.path} 指向的 LFS 对象大小不一致（指针声明 ${lfsPtr.sizeBytes}B，实体 ${sizeBytes}B），禁止发布基线`,
+            details: {
+              spaceKey,
+              filePath: entry.path,
+              oidSha256: lfsPtr.oidSha256,
+              expectedSizeBytes: lfsPtr.sizeBytes,
+              actualSizeBytes: sizeBytes,
+            },
+          };
+          continue;
+        }
+        const actualSha256 = computeSha256Hex(buffer);
+        if (actualSha256 !== lfsPtr.oidSha256) {
+          lastMismatch = {
+            code: 'OID_INTEGRITY_MISMATCH',
+            message: `基线文件 ${entry.path} 指向的 LFS 对象 SHA-256 完整性校验失败，禁止发布基线`,
+            details: {
+              spaceKey,
+              filePath: entry.path,
+              oidSha256: lfsPtr.oidSha256,
+              actualSha256,
+            },
+          };
+          continue;
+        }
+        verified = true;
+        break;
+      } catch (err) {
+        if (err instanceof GitVaultError) {
+          lastMismatch = {
+            code: err.code === 'OID_BLOB_MISSING' ? 'LFS_OBJECT_MISSING' : err.code,
+            message: `基线文件 ${entry.path} 指向的 LFS 受控实体不可读取（${err.message}），禁止发布基线`,
+            details: {
+              spaceKey,
+              filePath: entry.path,
+              oidSha256: lfsPtr.oidSha256,
+              rootId: rec.root_id,
+              relPath: rec.rel_path,
+              causeCode: err.code,
+            },
+          };
+        } else {
+          lastMismatch = {
+            code: 'LFS_OBJECT_MISSING',
+            message: `基线文件 ${entry.path} 指向的 LFS 受控实体校验失败，禁止发布基线`,
+            details: {
+              spaceKey,
+              filePath: entry.path,
+              oidSha256: lfsPtr.oidSha256,
+            },
+          };
+        }
+      }
+    }
+
+    if (!verified) {
+      throw new GitVaultError(
+        lastMismatch?.code ?? 'LFS_OBJECT_MISSING',
+        409,
+        lastMismatch?.message ??
+          `基线文件 ${entry.path} 指向的 LFS 受控实体缺失或校验失败，禁止发布基线`,
+        lastMismatch?.details ?? {
+          spaceKey,
+          filePath: entry.path,
+          oidSha256: lfsPtr.oidSha256,
+        },
+      );
+    }
+  }
+}
+
 // 10. plmVaultMergeRequestPublish
 export async function publishVaultMergeRequest(
   db: Database,
@@ -1946,7 +2093,34 @@ export async function publishVaultMergeRequest(
     }
   }
 
-  const mergedTreeOid = await buildTreeFromEntries(repoPath, Array.from(mergedMap.values()), gitBin);
+  // Defense-in-depth: verify every LFS pointer in the resulting baseline tree resolves to
+  // an indexed, readable, SHA-256- and size-verified physical object before mutating Git refs.
+  const mergedEntries = Array.from(mergedMap.values());
+  try {
+    await verifyMergedTreeLfsObjects(db, spaceKey, repoPath, mergedEntries, env, gitBin);
+  } catch (err) {
+    if (err instanceof GitVaultError) {
+      await appendGitVaultAudit(
+        db,
+        actor,
+        'plmVaultMergeRequestPublish',
+        `${input.mrCode}:${baselineTag}`,
+        {
+          mrCode: input.mrCode,
+          spaceKey,
+          baselineTag,
+          allowed: false,
+          reason: 'lfs_object_integrity_failed',
+          errorCode: err.code,
+          ...(err.details ?? {}),
+        },
+        err.message,
+      );
+    }
+    throw err;
+  }
+
+  const mergedTreeOid = await buildTreeFromEntries(repoPath, mergedEntries, gitBin);
   const commitMsg = input.message?.trim() || `Publish ${input.mrCode} (${sourceBranch} -> ${targetBranch}) [${baselineTag}]`;
   const mergeCommitOid = await commitTree(repoPath, {
     treeOid: mergedTreeOid,
