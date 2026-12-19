@@ -196,8 +196,11 @@ const operations = [
   'submitConflict', 'applyConflictAction', 'registerModel', 'reviseModel',
   'registerCrosswalk', 'registerSkuLink', 'upsertEntity', 'upsertRelation',
 ] as const satisfies readonly Mutation[];
-export const issueInput = z.object({ operation: z.enum(operations), payload: z.unknown() }).strict();
-export const executeInput = z.object({ payload: z.unknown(), confirmation: z.string().regex(/^[A-Za-z0-9_-]{43}$/).optional() }).strict();
+const ownerOverride = reason.optional();
+export const issueInput = z.object({ operation: z.enum(operations), payload: z.unknown(), ownerOverride }).strict();
+export const executeInput = z.object({
+  payload: z.unknown(), confirmation: z.string().regex(/^[A-Za-z0-9_-]{43}$/).optional(), ownerOverride,
+}).strict();
 const page = { offset: z.coerce.number().int().min(0).max(100_000).default(0), limit: z.coerce.number().int().min(1).max(100).default(30) };
 const countedPage = { ...page, include_total: z.boolean().optional() };
 export const conflictsQuery = z.object({ ...countedPage, state: z.enum(CONFLICT_STATES).optional(), conflict_kind: conflictKind.optional(), entity_type: key.optional() }).strict();

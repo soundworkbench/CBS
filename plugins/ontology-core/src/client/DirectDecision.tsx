@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Button, Input, Label, Select } from '@soundworkbench/workbench-kit/patterns';
-import { ENTITY_TYPES, type Conflict, type Crosswalk, type EntityType, type DirectoryEntity, type Page } from '../contracts';
+import { ENTITY_TYPES, isProjectionType, type Conflict, type Crosswalk, type EntityType, type DirectoryEntity, type Page } from '../contracts';
 import type { WorkbenchApi } from './host-api';
 import { ontologyWords } from './i18n';
 import { ReadFailure, useResource } from './resources';
@@ -61,16 +61,18 @@ export function DirectDecision({ api, row, chinese, disabled, submit }: {
     <Button disabled={locked || !target} onClick={() => type && target && submit({
       action: 'merge_into_entity', target_entity_id: target, entity_type: type, urn, reason: reason.trim() || words.merge,
     })}>{words.merge}</Button>
-    <div className="ont-facets">
-      <Input aria-label={words.code} placeholder={words.code} value={code} maxLength={180} disabled={locked}
-        onChange={event => setCode(event.target.value)} />
-      <Input aria-label={words.name} placeholder={words.name} value={name} maxLength={250} disabled={locked}
-        onChange={event => setName(event.target.value)} />
-    </div>
-    <Button variant="outline" disabled={locked || !code.trim() || !name.trim()} onClick={() => type && submit({
-      action: 'create_master_entity', entity: { canonical_code: code.trim(), display_name: name.trim(), entity_type: type },
-      urn, reason: reason.trim() || words.create,
-    })}>{words.create}</Button>
+    {!isProjectionType(row.entity_type) && <>
+      <div className="ont-facets">
+        <Input aria-label={words.code} placeholder={words.code} value={code} maxLength={180} disabled={locked}
+          onChange={event => setCode(event.target.value)} />
+        <Input aria-label={words.name} placeholder={words.name} value={name} maxLength={250} disabled={locked}
+          onChange={event => setName(event.target.value)} />
+      </div>
+      <Button variant="outline" disabled={locked || !code.trim() || !name.trim()} onClick={() => type && submit({
+        action: 'create_master_entity', entity: { canonical_code: code.trim(), display_name: name.trim(), entity_type: type },
+        urn, reason: reason.trim() || words.create,
+      })}>{words.create}</Button>
+    </>}
     <Button variant="outline" disabled={disabled} onClick={() => submit({
       action: 'ignore_false_positive', reason: reason.trim() || words.ignore,
     })}>{words.ignore}</Button>

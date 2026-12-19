@@ -8,6 +8,7 @@ import organization from '../../../../org/default/organization.json';
 import { ActionError, READ_ROLES, requireRole, resolveActor, ROLE, type Actor } from './authorization';
 import { ONTOLOGY_COLLECTIONS } from './collections';
 import { readConfig } from './config';
+import { PolicyGateRegistry } from './policy-gate';
 import { RdReadonlyBridge } from './rd-readonly-bridge';
 import { previewReconciliation } from './reconciliation';
 import { listEntitiesPage, OntologyService } from './service';
@@ -40,6 +41,7 @@ export async function blockNativeOntologyActions(ctx: Context, next: () => Promi
 }
 
 export class PluginOntologyCoreServer extends Plugin {
+  readonly policyGate = new PolicyGateRegistry();
   private onDisableWorkbench?: () => void;
 
   async afterDisable() {
@@ -74,7 +76,7 @@ export class PluginOntologyCoreServer extends Plugin {
       const collection = this.db.collection(definition);
       store.protect(definition.name, collection.model);
     }
-    const service = new OntologyService(store, config.ONTOLOGY_ACTION_REQUIRE_CONFIRMATION);
+    const service = new OntologyService(store, config.ONTOLOGY_ACTION_REQUIRE_CONFIRMATION, undefined, this.policyGate);
     const bridge = new RdReadonlyBridge(this.db.sequelize, config.ONTOLOGY_READONLY_RD_SCHEMA);
     const action = (fn: (actor: Actor, values: unknown) => unknown): Handler => async (ctx, next) => {
       if (ctx.request.method !== 'POST') ctx.throw(405, 'Use POST for workbench actions');

@@ -1,15 +1,16 @@
 import { randomUUID } from 'node:crypto';
 import {
-  directoryFields, ENTITY_TYPES, type DirectoryEntity,
+  directoryFields, ENTITY_TYPES, isProjectionType, type DirectoryEntity,
   type AuditEntry, type Conflict, type Crosswalk, type Entity360, type EntityRelation,
   type EntityType, type Json, type JsonObject, type OntologyEntity, type Page, type SyncRun,
 } from '../contracts';
 import { ActionError, READ_ROLES, requireRole, ROLE, type Actor } from './authorization';
 import { TABLE } from './collections';
 import { conflictTransition, statementHash } from './conflict-workflow';
-import { bindConfirmation, consumeConfirmation, issueConfirmation } from './confirmations';
+import { bindConfirmation, checkConfirmation, consumeConfirmation, issueConfirmation } from './confirmations';
 import { runIngestBatch, type IngestBatchResult } from './ingestor';
 import { digest, hashAuditEntry } from './integrity';
+import { PolicyGateRegistry } from './policy-gate';
 import type { Reader, Store, Writer } from './store';
 import {
   auditQuery, conflictsQuery, crosswalkQuery, entitiesQuery, entity360Query, executeInput,
@@ -32,6 +33,9 @@ interface WriteResult {
 }
 interface Command {
   target: string;
+  entityType: string;
+  entityId?: string;
+  payload: Record<string, unknown>;
   run: (tx: Writer, now: Date) => Promise<WriteResult>;
 }
 
@@ -54,6 +58,10 @@ function parseUrnParts(urnValue: string): { source_system: string; native_id: st
   const source_system = parts[1] && parts[1].trim() ? parts[1].trim() : 'ontology';
   const native_id = parts.slice(2).join(':') || urnValue;
   return { source_system, native_id };
+}
+
+function requireEditable(type: string) {
+  if (isProjectionType(type)) throw new ActionError(403, 'Projection entities are read-only');
 }
 
 function isEntityType(value: string): value is EntityType {
@@ -319,6 +327,7 @@ async function applyResolutionAction(
     case 'create_master_entity': {
       const resolvedType = payload.entity.entity_type
         ?? (isEntityType(conflict.entity_type) ? conflict.entity_type : 'product_model');
+      requireEditable(resolvedType);
       const validAt = payload.entity.valid_at ?? occurredAt;
       const invalidAt = payload.entity.invalid_at ?? null;
       checkWindow({ valid_at: validAt, invalid_at: invalidAt });
@@ -396,6 +405,7 @@ export class OntologyService {
     private readonly store: Store,
     private readonly confirmationRequired: boolean,
     private readonly clock: () => Date = () => new Date(),
+    private readonly policyGate = new PolicyGateRegistry(),
   ) {}
 
   listConflicts(actor: Actor, input: unknown) {
@@ -477,6 +487,7 @@ export class OntologyService {
   async ingestBatch(actor: Actor, input: unknown): Promise<IngestBatchResult> {
     requireRole(actor, ROLE.admin, ROLE.steward, ROLE.integration);
     const payload = parse(ingestBatchInput, input);
+    if (isProjectionType(payload.entity_type)) requireRole(actor, ROLE.integration);
     try {
       return await this.store.write(async (tx) => {
         const now = this.clock();
@@ -502,9 +513,9 @@ export class OntologyService {
   }
 
   async issue(actor: Actor, input: unknown) {
-    const { operation, payload } = parse(issueInput, input);
+    const { operation, payload, ownerOverride } = parse(issueInput, input);
     const command = this.command(operation, actor, payload);
-    const binding = bindConfirmation(actor.id, operation, command.target, payload);
+    const binding = bindConfirmation(actor, operation, command.target, payload, ownerOverride);
     return this.store.write(async (tx) => {
       const now = this.clock();
       const confirmation = await issueConfirmation(tx, binding, now);
@@ -517,19 +528,43 @@ export class OntologyService {
   }
 
   async execute(operation: Mutation, actor: Actor, input: unknown) {
-    const { payload, confirmation } = parse(executeInput, input);
+    const { payload, confirmation, ownerOverride } = parse(executeInput, input);
     const command = this.command(operation, actor, payload);
-    const binding = bindConfirmation(actor.id, operation, command.target, payload);
+    const binding = bindConfirmation(actor, operation, command.target, payload, ownerOverride);
+    const needsToken = this.confirmationRequired || Boolean(confirmation || ownerOverride);
+    const entityId = command.entityId ?? command.target;
+    // External engines must not hold the global audit write lock. Recheck the
+    // binding inside the transaction in case the token expired or was consumed.
+    const version = this.policyGate.version;
+    const gated = this.policyGate.enabled;
+    if (gated && needsToken) await checkConfirmation(this.store, confirmation, binding, this.clock());
+    const policy = gated ? await this.policyGate.evaluate({
+      actionType: operation, entityType: command.entityType, entityId, actor, payload: command.payload,
+    }) : undefined;
     try {
-      return await this.store.write(async (tx) => {
+      const outcome = await this.store.write(async (tx) => {
         const now = this.clock();
-        if (this.confirmationRequired || confirmation) await consumeConfirmation(tx, confirmation, binding, now);
-        const result = await command.run(tx, now);
-        await appendAudit(tx, operation, actor, result, {
+        const tokenHash = needsToken ? await checkConfirmation(tx, confirmation, binding, now) : undefined;
+        if (version !== this.policyGate.version) throw new ActionError(409, 'Policy configuration changed');
+        const trace: JsonObject = {
           occurred_at: now.toISOString(), payload_hash: binding.payload_hash, confirmed: Boolean(confirmation),
-        });
-        return result.after;
+          ...(policy && { policyGate: asJson(policy) }),
+          ...(ownerOverride && { ownerOverride }),
+        };
+        if (policy && !policy.passed && !ownerOverride) {
+          await appendAudit(tx, 'policyGateBlocked', actor, {
+            target: entityId, entityType: command.entityType, before: null, after: null,
+          }, { ...trace, operation });
+          return null;
+        }
+        if (tokenHash) await consumeConfirmation(tx, tokenHash, now);
+        const result = await command.run(tx, now);
+        await appendAudit(tx, operation, actor, result, trace);
+        return result;
       });
+      // Throw only after committing the denial record.
+      if (!outcome) throw new ActionError(409, 'Policy gate blocked this action');
+      return outcome.after;
     } catch (error) {
       if (isDuplicate(error)) throw new ActionError(409, 'An existing record already uses this identity');
       throw error;
@@ -557,7 +592,7 @@ export class OntologyService {
         const statement_hash = statementHash(evidence);
         const initialState = auto_assign ? 'assigned' as const : 'new' as const;
         const initialAssignee = auto_assign ? (assignee_role ?? ROLE.steward) : null;
-        return { target: digest(pair), run: async (tx) => {
+        return { target: digest(pair), entityType: 'conflict', payload: supplied, run: async (tx) => {
           const previous = await tx.one<Conflict>(TABLE.conflicts, pair);
           if (previous?.statement_hash === statement_hash) {
             return { target: previous.id, entityType: 'conflict', before: previous, after: previous, trace: { duplicate: true } };
@@ -585,7 +620,7 @@ export class OntologyService {
         const change = parse(mutations.applyConflictAction, input);
         const intake = change.transition === 'ack' || change.transition === 'assign';
         requireRole(actor, ROLE.admin, ROLE.steward, ...(intake ? [] : [ROLE.reviewer]));
-        return { target: change.id, run: async (tx, now) => {
+        return { target: change.id, entityType: 'conflict', payload: change, run: async (tx, now) => {
           const row = await tx.one<Conflict>(TABLE.conflicts, { id: change.id });
           if (!row) throw new ActionError(404, 'Conflict was not found');
           const { id, lock_version, statement_hash } = row;
@@ -607,9 +642,10 @@ export class OntologyService {
       }
       case 'registerModel': {
         requireRole(actor, ROLE.admin, ROLE.steward);
-        const { urn, source_system, native_id, product } = parse(mutations.registerModel, input);
+        const payload = parse(mutations.registerModel, input);
+        const { urn, source_system, native_id, product } = payload;
         checkWindow(product);
-        return { target: urn, run: async (tx, now) => {
+        return { target: urn, entityType: 'product_model', payload, run: async (tx, now) => {
           const entity_id = randomUUID();
           const model = { id: entity_id, entity_id, ...product, lock_version: 0, created_at: now.toISOString(), expired_at: null };
           const crosswalk = { id: randomUUID(), urn, entity_id, entity_type: 'product_model', source_system, native_id, is_primary: true };
@@ -620,9 +656,10 @@ export class OntologyService {
       }
       case 'reviseModel': {
         requireRole(actor, ROLE.admin, ROLE.steward);
-        const { entity_id, lock_version, product } = parse(mutations.reviseModel, input);
+        const payload = parse(mutations.reviseModel, input);
+        const { entity_id, lock_version, product } = payload;
         checkWindow(product);
-        return { target: entity_id, run: async (tx, now) => {
+        return { target: entity_id, entityType: 'product_model', payload, run: async (tx, now) => {
           const before = await activeModel(tx, entity_id);
           if (before.lock_version !== lock_version) throw new ActionError(409, 'Product model changed. Reload before editing');
           const timestamp = new Date(Math.max(now.getTime(), new Date(before.created_at).getTime() + 1)).toISOString();
@@ -637,7 +674,7 @@ export class OntologyService {
       case 'registerCrosswalk': {
         requireRole(actor, ROLE.admin, ROLE.steward);
         const alias = parse(mutations.registerCrosswalk, input);
-        return { target: alias.urn, run: async (tx) => {
+        return { target: alias.urn, entityType: alias.entity_type, entityId: alias.entity_id, payload: alias, run: async (tx) => {
           await activeEntityOrModel(tx, alias.entity_id, alias.entity_type);
           const after = { id: randomUUID(), ...alias, is_primary: false };
           await tx.insert(TABLE.crosswalk, after);
@@ -649,7 +686,8 @@ export class OntologyService {
         const link = parse(mutations.registerSkuLink, input);
         const { model_id, source_system, source_sku } = link;
         checkWindow(link);
-        return { target: digest({ model_id, source_system, source_sku }), run: async (tx, now) => {
+        const target = digest({ model_id, source_system, source_sku });
+        return { target, entityType: 'sku_link', payload: link, run: async (tx, now) => {
           await activeModel(tx, model_id);
           const previous = await tx.one<{ id: string; created_at: string }>(TABLE.links, { source_system, source_sku, expired_at: null });
           const timestamp = new Date(Math.max(now.getTime(), previous ? new Date(previous.created_at).getTime() + 1 : 0)).toISOString();
@@ -664,9 +702,10 @@ export class OntologyService {
       case 'upsertEntity': {
         requireRole(actor, ROLE.admin, ROLE.steward, ROLE.integration);
         const payload = parse(mutations.upsertEntity, input);
+        requireEditable(payload.entity_type);
         checkWindow(payload);
         const target = payload.entity_id ?? digest({ entity_type: payload.entity_type, canonical_code: payload.canonical_code });
-        return { target, run: async (tx, now) => {
+        return { target, entityType: payload.entity_type, payload, run: async (tx, now) => {
           const before = payload.entity_id
             ? await tx.one<OntologyEntity>(TABLE.entities, { entity_id: payload.entity_id, expired_at: null })
             : await tx.one<OntologyEntity>(TABLE.entities, {
@@ -674,6 +713,7 @@ export class OntologyService {
             });
           let after: OntologyEntity;
           if (before) {
+            requireEditable(before.entity_type);
             if (payload.lock_version !== undefined && before.lock_version !== payload.lock_version) {
               throw new ActionError(409, 'Entity changed. Reload before editing');
             }
@@ -741,7 +781,7 @@ export class OntologyService {
           relation_type: payload.relation_type,
           to_entity_id: payload.to_entity_id,
         });
-        return { target, run: async (tx, now) => {
+        return { target, entityType: 'entity_relation', payload, run: async (tx, now) => {
           const { before, after } = await upsertRelationInTx(tx, payload, now);
           return { target: after.id, entityType: 'entity_relation', before, after };
         }};
