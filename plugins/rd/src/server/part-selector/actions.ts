@@ -2,7 +2,7 @@ import type { Database } from '@nocobase/database';
 import type { ActionContext } from '@nocobase/server';
 import { z } from 'zod';
 import { PART_PROVIDERS, type ExternalPartRef } from '../../shared/part-selector';
-import { getRequestBody, hydrateNocoBaseAuthIfNeeded, sendError } from '../auth-helpers';
+import { extractRoleNames, getRequestBody, hydrateNocoBaseAuthIfNeeded, sendError } from '../auth-helpers';
 import type { ResourcerActionHandler } from '../plugin-action-helpers';
 import { searchCompanyParts } from './company-search';
 import { PartSelectorError } from './db';
@@ -50,7 +50,8 @@ async function authorize(ctx: ActionContext, db: Database, write: boolean) {
   if (!roles.some((role) => (write ? WRITE_ROLES : READ_ROLES).has(role))) {
     throw new PartSelectorError(403, 'FORBIDDEN_ROLE', '当前角色无权执行此操作');
   }
-  return { userId: String(userId), canImport: roles.some((role) => WRITE_ROLES.has(role)) };
+  const activeRoles = extractRoleNames(ctx, { requireActiveRole: true }).filter(role => roles.includes(role));
+  return { userId: String(userId), activeRoles, canImport: roles.some((role) => WRITE_ROLES.has(role)) };
 }
 
 const identifier = z.string().trim().max(120).refine((value) => Boolean(catalogId(value)));
@@ -114,7 +115,8 @@ export function createPartSelectorActions(
       ]);
       return { ...company, ...external, canImport };
     }),
-    partSelectorDetail: action(companyRef, false, ({ sapCode }) => getPartDetail(db, sapCode, allowPersistence)),
+    partSelectorDetail: action(companyRef, false, ({ sapCode }, { activeRoles }) =>
+      getPartDetail(db, sapCode, allowPersistence, activeRoles)),
     partFindSimilarByParams: action(similarInput, false, ({ sapCode, parameterKeys }) => partFindSimilarByParams(db, sapCode, parameterKeys)),
     partSelectorCheckDuplicate: action(externalRef, false, async (ref) => findDuplicate(db, await catalog.resolve(ref))),
     importAsNewPartRequest: action(externalRef, true, async (ref, { userId }) =>

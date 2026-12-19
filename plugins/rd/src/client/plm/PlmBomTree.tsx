@@ -376,31 +376,27 @@ export function PlmBomTree({
   const pageStart = totalParts === 0 ? 0 : (currentPage - 1) * PARTS_PAGE_SIZE + 1;
   const pageEnd = Math.min(totalParts, (currentPage - 1) * PARTS_PAGE_SIZE + partItems.length);
 
-  const facetCounts = useMemo(() => {
-    const map: Record<string, number> = {};
+  const { facetCounts, typeLabels, visiblePartFilterOptions } = useMemo(() => {
     const facets = partsData?.facets;
-    if (facets) {
-      for (const ft of facets.productTypes ?? []) {
-        map[ft.code.toUpperCase()] = ft.count;
-      }
-      map.SEED = facets.seedParts;
-      map.SAP = facets.sapLiveParts;
+    const facetCounts: Record<string, number> = { SEED: facets?.seedParts ?? 0, SAP: facets?.sapLiveParts ?? 0 };
+    const typeLabels: Record<string, string | undefined> = {};
+    const options = new Map<string, string>();
+    if (!facets?.productTypes?.length) {
+      for (const { key, label } of PART_FILTER_OPTIONS) options.set(key, label);
     }
-    return map;
-  }, [partsData]);
-
-  const typeLabels = useMemo(() => Object.fromEntries(
-    (partsData?.facets?.productTypes ?? []).map(ft => [ft.code.toUpperCase(), ft.label]),
-  ), [partsData]);
-  const visiblePartFilterOptions = useMemo(() => {
-    const options = [...PART_FILTER_OPTIONS];
-    for (const key of ['9001', '9002'] as const) {
-      if (facetCounts[key] || partFacets.types.includes(key)) {
-        options.push({ key, label: getSapTypeMeta(key, typeLabels[key])!.label });
-      }
+    for (const ft of facets?.productTypes ?? []) {
+      const meta = getSapTypeMeta(ft.code, ft.label);
+      if (!meta || options.has(meta.code)) continue;
+      options.set(meta.code, meta.label);
+      facetCounts[meta.code] = ft.count;
+      typeLabels[meta.code] = ft.label;
     }
-    return options;
-  }, [facetCounts, partFacets.types, typeLabels]);
+    for (const selected of partFacets.types) {
+      const meta = getSapTypeMeta(selected);
+      if (meta && !options.has(meta.code)) options.set(meta.code, meta.label);
+    }
+    return { facetCounts, typeLabels, visiblePartFilterOptions: Array.from(options, ([key, label]) => ({ key, label })) };
+  }, [partsData, partFacets.types]);
 
   // Never finish a delayed download for a different page, BOM or session.
   const exportRevision = useRef(0);

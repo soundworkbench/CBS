@@ -341,6 +341,64 @@ describe('material tabs', () => {
   });
 });
 
+describe('material type filter', () => {
+  async function openFilter() {
+    HTMLElement.prototype.scrollIntoView ??= vi.fn();
+    window.history.replaceState(null, '', '/rd/plm#plm/parts');
+    render(<RoutedPlm />);
+    await screen.findByText(part.name);
+    fireEvent.click(screen.getByRole('button', { name: '物料类型' }));
+  }
+
+  it('shows all 14 server facets in priority order with their labels and counts', async () => {
+    const productTypes = [
+      ['9001', '整机'], ['9005', '9005 电子元器件'], ['9006', '线材'], ['9003', '结构件'],
+      ['9004', '辅料'], ['9002', '产品'], ['9007', '包材'], ['9008', '工具'],
+      ['9009', '工装'], ['9010', '备件'], ['9011', '耗材'], ['9012', '样件'],
+      [' fert ', '成品 FERT'], ['serv', '服务'],
+    ].map(([code, label], index) => ({ code, label, count: 13 - index }));
+    vi.mocked(api.fetchPlmParts).mockResolvedValue({
+      total: 91, page: 1, pageSize: 50, totalPages: 2, items: [part], sourceStatus: 'postgres',
+      facets: { productTypes, sapLiveParts: 91, seedParts: 0, totalBomHeaders: 0 },
+    });
+    await openFilter();
+    expect(screen.getAllByRole('option').map(option => option.textContent)).toEqual([
+      '9001 整机13', '9005 电子元器件12', '9006 线材11', '9003 结构件10',
+      '9004 辅料9', '9002 产品8', '9007 包材7', '9008 工具6',
+      '9009 工装5', '9010 备件4', '9011 耗材3', '9012 样件2', '成品 FERT1', 'SERV 服务0',
+    ]);
+  });
+
+  it('keeps a missing selection removable across partial and empty facets', async () => {
+    const service = { code: 'serv', label: '服务 serv', count: 2 };
+    const component = { code: '9005', label: '电子元器件', count: 1 };
+    vi.mocked(api.fetchPlmParts).mockImplementation(async ({ productType } = {}) => ({
+      total: 3, page: 1, pageSize: 50, totalPages: 1, items: [part], sourceStatus: 'postgres',
+      facets: { sapLiveParts: 3, seedParts: 0, totalBomHeaders: 0,
+        productTypes: !productType ? [service, { ...service, code: 'SERV', count: 9 }, component]
+          : productType === 'SERV' ? [component] : [] },
+    }));
+    await openFilter();
+    const labels = () => screen.getAllByRole('option').map(option => option.textContent);
+    expect(labels()).toEqual(['服务 serv2', '9005 电子元器件1']);
+    fireEvent.click(screen.getByRole('option', { name: /服务 serv/ }));
+    await waitFor(() => expect(labels()).toEqual(['9005 电子元器件1', 'SERV']));
+    fireEvent.click(screen.getByRole('option', { name: /9005/ }));
+    await waitFor(() => expect(labels()).toEqual([
+      'FERT 整机成品', 'HALB 自制半成品', 'HAWA 外购组件', 'ROH 原料器件', 'SERV', '9005 自定义物料',
+    ]));
+    fireEvent.click(screen.getByRole('option', { name: 'SERV' }));
+    await waitFor(() => expect(api.fetchPlmParts).toHaveBeenLastCalledWith(expect.objectContaining({ productType: '9005' })));
+  });
+
+  it('uses the four default types with no facets', async () => {
+    await openFilter();
+    expect(screen.getAllByRole('option').map(option => option.textContent)).toEqual([
+      'FERT 整机成品', 'HALB 自制半成品', 'HAWA 外购组件', 'ROH 原料器件',
+    ]);
+  });
+});
+
 describe('part detail history', () => {
   it('keeps multiple material types and cleansing states and resets pagination', async () => {
     window.history.replaceState(null, '', '/rd/plm#plm/parts');

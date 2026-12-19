@@ -7,6 +7,7 @@ import { sendJson, type ResourcerActionHandler } from '../plugin-action-helpers'
 import { DrawingPkgError } from '../drawing-pkg/drawing-package-helpers';
 import { PlmServiceError } from '../plm/common';
 import { Catalog } from '../part-catalog/lookup';
+import { partSpecsBatchParse, partSpecsBatchEnrichExternal } from '../part-catalog/batch';
 import { approve, saveDraft } from '../part-catalog/specs';
 import { code, fail, positive, type Actor } from './common';
 import { PartImages } from './images';
@@ -17,8 +18,8 @@ export const PART_GOVERNANCE_ACTIONS = [
   'plmPartSpecSaveDraft', 'plmPartSpecApprove', 'plmPartSpecBatchApprove',
 ] as const;
 
-export function createPartGovernanceActions(db: Database, images = new PartImages(db), catalog = new Catalog(db, images)) {
-  function guarded(write: boolean, handler: (actor: Actor, body: unknown, ctx: ActionContext) => Promise<unknown>): ResourcerActionHandler {
+function partGuard(db: Database, allowed: readonly string[]) {
+  return function guarded(write: boolean, handler: (actor: Actor, body: unknown, ctx: ActionContext) => Promise<unknown>): ResourcerActionHandler {
     return async (ctx, next) => {
       try {
         const active = await resolveEffectiveRoleNames(ctx, db);
@@ -26,7 +27,7 @@ export function createPartGovernanceActions(db: Database, images = new PartImage
         if (!user?.id || user.isGuest) fail(401, 'UNAUTHENTICATED', '请先登录');
         const assigned = await loadUserRolesFromDb(ctx, user.id);
         const roles = active.filter(r => assigned.includes(r) && !['guest','anonymous'].includes(r));
-        if (!roles.length || (write && !roles.some(r => (RD_PART_MASTER_EDIT_ROLES as readonly string[]).includes(r)))) {
+        if (!roles.length || (write && !roles.some(r => allowed.includes(r)))) {
           fail(403, 'FORBIDDEN', '当前角色无权执行该操作');
         }
         if (write && ctx.request.method?.toUpperCase() !== 'POST') fail(405, 'POST_REQUIRED', '请使用 POST');
@@ -40,8 +41,21 @@ export function createPartGovernanceActions(db: Database, images = new PartImage
       }
       await next();
     };
-  }
+  };
+}
 
+export const BATCH_SPEC_ACTIONS = ['partSpecsBatchParse','partSpecsBatchEnrichExternal'] as const;
+
+export function createBatchSpecActions(db: Database, catalog = new Catalog(db,new PartImages(db))) {
+  const guarded = partGuard(db,['root','admin','rd_admin','rd_builder','plm_admin','doc_control']);
+  return {
+    partSpecsBatchParse: guarded(true, (actor,body) => partSpecsBatchParse(db,actor,body)),
+    partSpecsBatchEnrichExternal: guarded(true, (actor,body) => partSpecsBatchEnrichExternal(db,actor,body,catalog)),
+  } satisfies Record<typeof BATCH_SPEC_ACTIONS[number], ResourcerActionHandler>;
+}
+
+export function createPartGovernanceActions(db: Database, images = new PartImages(db), catalog = new Catalog(db, images)) {
+  const guarded = partGuard(db,RD_PART_MASTER_EDIT_ROLES);
   return {
     plmPartImageList: guarded(false, (actor, _, ctx) => images.list(actor, code.parse(getQueryString(ctx,'sap_code')))),
     plmPartImageServe: guarded(false, async (actor, _, ctx) => {

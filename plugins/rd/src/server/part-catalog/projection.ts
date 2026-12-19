@@ -8,7 +8,7 @@ export const approvedSearch = `EXISTS (SELECT 1 FROM rd_plm_part_specs s WHERE s
 
 export function statusClause(status: string) {
   const active = 'SELECT 1 FROM rd_plm_part_specs s WHERE s.sap_code=rd_plm_parts.sap_code AND s.superseded_at IS NULL';
-  const review = `EXISTS (${active} AND s.cleansing_status IN ('external_draft','conflict'))`;
+  const review = `EXISTS (${active} AND s.cleansing_status IN ('pending_review','external_draft','conflict'))`;
   if (status === 'review') return review;
   if (status === 'approved') return `NOT ${review} AND EXISTS (${active} AND s.cleansing_status='approved')`;
   if (status === 'pending') return `NOT EXISTS (${active} AND s.cleansing_status<>'pending')`;

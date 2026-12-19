@@ -120,7 +120,8 @@ export function createPlmCoreActions(db: Database): Record<string, ResourcerActi
               getQueryString(ctx, 'sap') ?? ctx.action?.params?.filterByTk ?? '',
             );
             const maxDepth = parseOptionalInt(getQueryString(ctx, 'maxDepth'));
-            sendJson(ctx, await getPartDetail(db, sap, { maxDepth }));
+            const roles = await resolveEffectiveRoleNames(ctx, db);
+            sendJson(ctx, await getPartDetail(db, sap, { maxDepth, roles }));
           } catch (err) {
             handleActionError(ctx, err);
           }

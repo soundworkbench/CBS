@@ -8,7 +8,7 @@ export const CATALOG_DDL = [
     rohs_status text, lifecycle_status text NOT NULL CHECK (lifecycle_status IN ('Active','NRND','Obsolete','LastTimeBuy','Unknown')),
     operating_temp text, datasheet_url text, catalog_photo_url text,
     parameters_json jsonb NOT NULL DEFAULT '[]' CHECK (jsonb_typeof(parameters_json)='array'),
-    spec_normalized text NOT NULL, cleansing_status text NOT NULL CHECK (cleansing_status IN ('pending','external_draft','approved','conflict')),
+    spec_normalized text NOT NULL, cleansing_status text NOT NULL CHECK (cleansing_status IN ('pending','pending_review','external_draft','approved','conflict')),
     cleansing_source text NOT NULL CHECK (cleansing_source IN ('digikey_v4','mouser','lcsc','rule','manual')),
     provider_part_id text, cleansing_confidence double precision NOT NULL CHECK (cleansing_confidence BETWEEN 0 AND 1),
     conflicts_json jsonb NOT NULL DEFAULT '[]' CHECK (jsonb_typeof(conflicts_json)='array'),
@@ -18,6 +18,15 @@ export const CATALOG_DDL = [
     CHECK (cleansing_status <> 'approved' OR (approved_by IS NOT NULL AND proposed_by <> approved_by
       AND approved_at IS NOT NULL AND cleansing_confidence >= 0.95 AND conflicts_json='[]'::jsonb))
   )`,
+  `DO $$ BEGIN
+    IF EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='rd_plm_part_specs'::regclass
+      AND conname='rd_plm_part_specs_cleansing_status_check'
+      AND position('pending_review' IN pg_get_constraintdef(oid))=0) THEN
+      ALTER TABLE rd_plm_part_specs DROP CONSTRAINT rd_plm_part_specs_cleansing_status_check,
+        ADD CONSTRAINT rd_plm_part_specs_cleansing_status_check
+        CHECK (cleansing_status IN ('pending','pending_review','external_draft','approved','conflict'));
+    END IF;
+  END $$`,
   `CREATE UNIQUE INDEX IF NOT EXISTS uq_rd_part_spec_draft ON rd_plm_part_specs(sap_code)
     WHERE superseded_at IS NULL AND cleansing_status <> 'approved'`,
   `CREATE UNIQUE INDEX IF NOT EXISTS uq_rd_part_spec_current ON rd_plm_part_specs(sap_code)
