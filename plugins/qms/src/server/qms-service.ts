@@ -114,6 +114,7 @@ function mapNcrRow(row: RawRow): QmsNcrRecord {
         : null,
     ownerName: String(row.owner_name ?? ''),
     voidReason: String(row.void_reason ?? ''),
+    rowVersion: Math.max(1, Math.trunc(Number(row.row_version ?? 1)) || 1),
     createdAt: toIsoString(row.created_at ?? row.createdAt),
     updatedAt: toIsoString(row.updated_at ?? row.updatedAt),
   };
@@ -172,6 +173,7 @@ function mapCapaRow(row: RawRow): QmsCapaRecord {
         ? String(row.owner_user_id)
         : null,
     ownerName: String(row.owner_name ?? ''),
+    rowVersion: Math.max(1, Math.trunc(Number(row.row_version ?? 1)) || 1),
     closedAt: row.closed_at ? toIsoString(row.closed_at) : null,
     createdAt: toIsoString(row.created_at ?? row.createdAt),
     updatedAt: toIsoString(row.updated_at ?? row.updatedAt),
@@ -203,8 +205,17 @@ const createNcrSchema = z.object({
   ownerName: z.string().trim().max(120).default(''),
 });
 
+const VERSION_CONFLICT_MESSAGE = '该单据已被其他窗口或同事更新，请刷新后再提交';
+
+function assertExpectedVersion(currentVersion: number, expectedVersion: number | undefined): void {
+  if (expectedVersion !== undefined && currentVersion !== expectedVersion) {
+    throw new QmsAccessError('VERSION_CONFLICT', 409, VERSION_CONFLICT_MESSAGE);
+  }
+}
+
 const updateNcrSchema = z.object({
   id: z.coerce.number().int().positive(),
+  expectedVersion: z.coerce.number().int().positive().optional(),
   title: z.string().trim().min(2).max(200).optional(),
   sourceStage: z.enum(QMS_NCR_SOURCE_STAGES).optional(),
   partCode: z.string().trim().min(1).max(100).optional(),
@@ -221,6 +232,7 @@ const updateNcrSchema = z.object({
 
 const submitMrbReviewSchema = z.object({
   ncrId: z.coerce.number().int().positive(),
+  expectedVersion: z.coerce.number().int().positive().optional(),
   decision: z.enum(QMS_MRB_DECISIONS),
   exDualSigned: z.boolean().default(false),
   dualSignReason: z.string().trim().max(500).default(''),
@@ -230,6 +242,7 @@ const submitMrbReviewSchema = z.object({
 
 const voidNcrSchema = z.object({
   ncrId: z.coerce.number().int().positive(),
+  expectedVersion: z.coerce.number().int().positive().optional(),
   reason: z
     .string({
       required_error: '请填写不少于 2 个字的作废原因',
@@ -267,6 +280,7 @@ const createCapaSchema = z.object({
 
 const updateCapaSchema = z.object({
   id: z.coerce.number().int().positive(),
+  expectedVersion: z.coerce.number().int().positive().optional(),
   title: z.string().trim().min(2).max(200).optional(),
   mode: z.enum(QMS_CAPA_MODES).optional(),
   currentStage: z.coerce.number().int().min(1).max(8).optional(),
@@ -285,6 +299,7 @@ const updateCapaSchema = z.object({
 
 const closeCapaSchema = z.object({
   capaId: z.coerce.number().int().positive(),
+  expectedVersion: z.coerce.number().int().positive().optional(),
 });
 
 function parseOrThrow<S extends z.ZodTypeAny>(schema: S, raw: unknown): z.output<S> {
@@ -449,6 +464,7 @@ export async function updateNcrRecord(
       throw new QmsAccessError('NOT_FOUND', 404, '未找到指定的不合格品记录');
     }
     const before = mapNcrRow(existingRows[0]!);
+    assertExpectedVersion(before.rowVersion, input.expectedVersion);
     if (before.status === 'voided' || before.status === 'closed') {
       throw new QmsAccessError('INVALID_STATE', 409, '已关闭或已作废的不合格品单禁止修改');
     }
@@ -479,6 +495,7 @@ export async function updateNcrRecord(
         "description" = $11,
         "status" = $12,
         "owner_name" = $13,
+        "row_version" = "row_version" + 1,
         "updated_at" = $14,
         "updatedAt" = $14
       WHERE "id" = $1
@@ -533,6 +550,7 @@ export async function submitMrbReviewRecord(
       throw new QmsAccessError('NOT_FOUND', 404, '未找到指定的不合格品记录');
     }
     const ncr = mapNcrRow(ncrRows[0]!);
+    assertExpectedVersion(ncr.rowVersion, input.expectedVersion);
     if (ncr.status === 'voided' || ncr.status === 'closed') {
       throw new QmsAccessError('INVALID_STATE', 409, '该不合格品单已关闭或已作废，无法继续提交 MRB 评审');
     }
@@ -588,7 +606,7 @@ export async function submitMrbReviewRecord(
 
     const updatedNcrRows = await execSql(
       db,
-      `UPDATE "qms_ncr" SET "status" = $2, "updated_at" = $3, "updatedAt" = $3 WHERE "id" = $1 RETURNING *`,
+      `UPDATE "qms_ncr" SET "status" = $2, "row_version" = "row_version" + 1, "updated_at" = $3, "updatedAt" = $3 WHERE "id" = $1 RETURNING *`,
       [ncr.id, nextStatus, nowIso],
       tx,
     );
@@ -634,6 +652,7 @@ export async function voidNcrRecord(
       throw new QmsAccessError('NOT_FOUND', 404, '未找到指定的不合格品记录');
     }
     const before = mapNcrRow(rows[0]!);
+    assertExpectedVersion(before.rowVersion, input.expectedVersion);
     if (before.status === 'voided') {
       throw new QmsAccessError('ALREADY_VOIDED', 409, '该不合格品单已处于作废状态');
     }
@@ -644,7 +663,7 @@ export async function voidNcrRecord(
     const nowIso = new Date().toISOString();
     const updated = await execSql(
       db,
-      `UPDATE "qms_ncr" SET "status" = 'voided', "void_reason" = $2, "updated_at" = $3, "updatedAt" = $3 WHERE "id" = $1 RETURNING *`,
+      `UPDATE "qms_ncr" SET "status" = 'voided', "void_reason" = $2, "row_version" = "row_version" + 1, "updated_at" = $3, "updatedAt" = $3 WHERE "id" = $1 RETURNING *`,
       [before.id, reason, nowIso],
       tx,
     );
@@ -744,7 +763,7 @@ export async function escalateNcrToCapaRecord(
 
     const updatedNcrRows = await execSql(
       db,
-      `UPDATE "qms_ncr" SET "linked_capa_id" = $2, "linked_capa_code" = $3, "updated_at" = $4, "updatedAt" = $4 WHERE "id" = $1 RETURNING *`,
+      `UPDATE "qms_ncr" SET "linked_capa_id" = $2, "linked_capa_code" = $3, "row_version" = "row_version" + 1, "updated_at" = $4, "updatedAt" = $4 WHERE "id" = $1 RETURNING *`,
       [ncr.id, capa.id, capa.capaCode, nowIso],
       tx,
     );
@@ -938,7 +957,7 @@ export async function createCapaRecord(
       const updatedNcr = await execSql(
         db,
         `UPDATE "qms_ncr"
-         SET "linked_capa_id" = $2, "linked_capa_code" = $3, "updated_at" = $4, "updatedAt" = $4
+         SET "linked_capa_id" = $2, "linked_capa_code" = $3, "row_version" = "row_version" + 1, "updated_at" = $4, "updatedAt" = $4
          WHERE "id" = $1 AND "linked_capa_id" IS NULL
          RETURNING "id"`,
         [created.sourceNcrId, created.id, created.capaCode, nowIso],
@@ -983,6 +1002,7 @@ export async function updateCapaRecord(
       throw new QmsAccessError('NOT_FOUND', 404, '未找到指定的 8D/CAPA 记录');
     }
     const before = mapCapaRow(existingRows[0]!);
+    assertExpectedVersion(before.rowVersion, input.expectedVersion);
     if (before.status === 'closed') {
       throw new QmsAccessError('INVALID_STATE', 409, '已结案的 8D/CAPA 记录禁止修改');
     }
@@ -1037,6 +1057,7 @@ export async function updateCapaRecord(
         "linked_ecn_status" = $13,
         "status" = $14,
         "owner_name" = $15,
+        "row_version" = "row_version" + 1,
         "updated_at" = $16,
         "updatedAt" = $16
       WHERE "id" = $1
@@ -1101,6 +1122,7 @@ export async function closeCapaRecord(
       throw new QmsAccessError('NOT_FOUND', 404, '未找到指定的 8D/CAPA 记录');
     }
     const before = mapCapaRow(rows[0]!);
+    assertExpectedVersion(before.rowVersion, input.expectedVersion);
     if (before.status === 'closed') {
       throw new QmsAccessError('ALREADY_CLOSED', 409, '该 8D/CAPA 记录已完成结案');
     }
@@ -1132,6 +1154,7 @@ export async function closeCapaRecord(
       `UPDATE "qms_capa" SET
         "status" = 'closed',
         "current_stage" = 8,
+        "row_version" = "row_version" + 1,
         "closed_at" = $2,
         "updated_at" = $2,
         "updatedAt" = $2

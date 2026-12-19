@@ -4,6 +4,7 @@ import {
   CheckCircle2,
   GitBranch,
   Plus,
+  RefreshCw,
   Save,
 } from 'lucide-react';
 import {
@@ -64,7 +65,7 @@ export interface CapaPageApi {
   readonly getCapa: (id: number, signal?: AbortSignal) => Promise<{ item: QmsCapaRecord; sourceNcr: QmsNcrRecord | null }>;
   readonly createCapa: (payload: CreateCapaPayload) => Promise<{ item: QmsCapaRecord }>;
   readonly updateCapa: (payload: UpdateCapaPayload) => Promise<{ item: QmsCapaRecord }>;
-  readonly closeCapa: (payload: { capaId: number }) => Promise<{ item: QmsCapaRecord }>;
+  readonly closeCapa: (payload: { capaId: number; expectedVersion?: number }) => Promise<{ item: QmsCapaRecord }>;
 }
 
 const DEFAULT_CAPA_API: CapaPageApi = {
@@ -227,6 +228,36 @@ function CapaFullDetailView({
   );
 }
 
+function isVersionConflictError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const candidate = err as { status?: number; code?: string };
+  return candidate.status === 409 && candidate.code === 'VERSION_CONFLICT';
+}
+
+function parseCapaInitialUrlParams(): {
+  pendingEcn: boolean;
+  detailId: number | null;
+  detailCode: string | null;
+} {
+  if (typeof window === 'undefined') {
+    return { pendingEcn: false, detailId: null, detailCode: null };
+  }
+  const sp = new URLSearchParams(window.location.search);
+  const pendingRaw = sp.get('pendingEcn');
+  const pendingEcn = pendingRaw === 'true' || pendingRaw === '1';
+  const detailRaw = (sp.get('detail') ?? '').trim();
+  if (!detailRaw) {
+    return { pendingEcn, detailId: null, detailCode: null };
+  }
+  if (/^\d+$/.test(detailRaw)) {
+    const num = Number(detailRaw);
+    if (Number.isSafeInteger(num) && num > 0) {
+      return { pendingEcn, detailId: num, detailCode: null };
+    }
+  }
+  return { pendingEcn, detailId: null, detailCode: detailRaw };
+}
+
 export function CapaPage({
   roleLabel = DEFAULT_QMS_ROLE_LABEL,
   capabilities = EMPTY_QMS_CAPABILITIES,
@@ -234,21 +265,26 @@ export function CapaPage({
   onNavigate,
 }: CapaPageProps) {
   const api = useMemo<CapaPageApi>(() => ({ ...DEFAULT_CAPA_API, ...apiOverride }), [apiOverride]);
+  const initialUrlParams = useMemo(() => parseCapaInitialUrlParams(), []);
 
   const [rows, setRows] = useState<QmsCapaRecord[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ variant: 'default' | 'destructive'; text: string } | null>(null);
+  const [versionConflict, setVersionConflict] = useState<{ message: string; targetId: number } | null>(null);
 
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [modeFilter, setModeFilter] = useState('');
-  const [pendingEcnOnly, setPendingEcnOnly] = useState(false);
+  const [pendingEcnOnly, setPendingEcnOnly] = useState(initialUrlParams.pendingEcn);
 
-  const [drawerMode, setDrawerMode] = useState<'closed' | 'view' | 'create'>('closed');
-  const [activeId, setActiveId] = useState<number | null>(null);
+  const [drawerMode, setDrawerMode] = useState<'closed' | 'view' | 'create'>(
+    initialUrlParams.detailId !== null ? 'view' : 'closed',
+  );
+  const [activeId, setActiveId] = useState<number | null>(initialUrlParams.detailId);
   const [fullDetailId, setFullDetailId] = useState<number | null>(null);
+  const pendingDetailCodeRef = useRef<string | null>(initialUrlParams.detailCode);
   const [detailData, setDetailData] = useState<{
     item: QmsCapaRecord;
     sourceNcr: QmsNcrRecord | null;
@@ -256,6 +292,7 @@ export function CapaPage({
 
   const [form, setForm] = useState<CapaEditState>(EMPTY_CAPA_FORM);
   const [formOwnerId, setFormOwnerId] = useState<number | null>(null);
+  const [formVersion, setFormVersion] = useState<number | null>(null);
   const [formDirty, setFormDirty] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
@@ -335,7 +372,9 @@ export function CapaPage({
         setDetailData(detail);
         setForm(toCapaEditState(detail.item));
         setFormOwnerId(detail.item.id);
+        setFormVersion(detail.item.rowVersion);
         setFormDirty(false);
+        setVersionConflict(null);
       } catch (err) {
         if (
           !controller.signal.aborted &&
@@ -385,11 +424,40 @@ export function CapaPage({
       setActiveId(row.id);
       setForm(toCapaEditState(row));
       setFormOwnerId(row.id);
+      setFormVersion(row.rowVersion);
       setFormDirty(false);
+      setVersionConflict(null);
       setDrawerMode('view');
     },
     [cancelInFlightDetail],
   );
+
+  useEffect(() => {
+    const code = pendingDetailCodeRef.current;
+    if (!code || loading) return;
+    const normalized = code.toLowerCase();
+    const matchedInRows = rows.find((r) => r.capaCode.toLowerCase() === normalized);
+    if (matchedInRows) {
+      pendingDetailCodeRef.current = null;
+      openDrawerForRow(matchedInRows);
+      return;
+    }
+    pendingDetailCodeRef.current = null;
+    const controller = new AbortController();
+    void api
+      .listCapa({ search: code, limit: 10 }, controller.signal)
+      .then((res) => {
+        if (controller.signal.aborted) return;
+        const found = res.items.find((r) => r.capaCode.toLowerCase() === normalized);
+        if (found) {
+          openDrawerForRow(found);
+        }
+      })
+      .catch(() => {
+        // Ignore fallback lookup errors when deep-link code is not found.
+      });
+    return () => controller.abort();
+  }, [api, loading, rows, openDrawerForRow]);
 
   const openFullDetail = useCallback(
     (row: QmsCapaRecord) => {
@@ -400,7 +468,9 @@ export function CapaPage({
       setFullDetailId(row.id);
       setForm(toCapaEditState(row));
       setFormOwnerId(row.id);
+      setFormVersion(row.rowVersion);
       setFormDirty(false);
+      setVersionConflict(null);
     },
     [cancelInFlightDetail],
   );
@@ -434,7 +504,9 @@ export function CapaPage({
       setFeedback({ variant: 'default', text: `已新建 ${res.item.capaCode}` });
       setForm(toCapaEditState(res.item));
       setFormOwnerId(res.item.id);
+      setFormVersion(res.item.rowVersion);
       setFormDirty(false);
+      setVersionConflict(null);
       setActiveId(res.item.id);
       setDrawerMode('view');
       await loadList();
@@ -448,6 +520,12 @@ export function CapaPage({
     }
   };
 
+  const handleRefreshAfterConflict = async (targetId: number) => {
+    setVersionConflict(null);
+    setFeedback(null);
+    await Promise.all([loadList(), loadDetail(targetId)]);
+  };
+
   const handleSaveEdit = async (target: QmsCapaRecord) => {
     if (formOwnerId !== target.id || inspectedIdRef.current !== target.id) {
       setFeedback({
@@ -458,9 +536,11 @@ export function CapaPage({
     }
     setSubmitting(true);
     setFeedback(null);
+    setVersionConflict(null);
     try {
       const res = await api.updateCapa({
         id: target.id,
+        expectedVersion: formVersion ?? target.rowVersion,
         title: form.title.trim(),
         mode: form.mode,
         currentStage: form.currentStage,
@@ -477,15 +557,23 @@ export function CapaPage({
       setFeedback({ variant: 'default', text: `已保存 ${res.item.capaCode} 的整改与根因分析` });
       if (inspectedIdRef.current === target.id) {
         setForm(toCapaEditState(res.item));
+        setFormVersion(res.item.rowVersion);
         setFormDirty(false);
         void loadDetail(target.id);
       }
       await loadList();
     } catch (err) {
-      setFeedback({
-        variant: 'destructive',
-        text: err instanceof Error ? err.message : '保存 8D/CAPA 失败',
-      });
+      if (isVersionConflictError(err)) {
+        setVersionConflict({
+          message: err instanceof Error ? err.message : '该单据已被其他窗口或同事更新，请刷新后再提交',
+          targetId: target.id,
+        });
+      } else {
+        setFeedback({
+          variant: 'destructive',
+          text: err instanceof Error ? err.message : '保存 8D/CAPA 失败',
+        });
+      }
     } finally {
       setSubmitting(false);
     }
@@ -508,22 +596,32 @@ export function CapaPage({
     }
     setSubmitting(true);
     setFeedback(null);
+    setVersionConflict(null);
     try {
       const res = await api.closeCapa({
         capaId: target.id,
+        expectedVersion: formVersion ?? target.rowVersion,
       });
       setFeedback({ variant: 'default', text: `8D/CAPA ${res.item.capaCode} 校验通过并已结案` });
       if (inspectedIdRef.current === target.id) {
         setForm(toCapaEditState(res.item));
+        setFormVersion(res.item.rowVersion);
         setFormDirty(false);
         void loadDetail(target.id);
       }
       await loadList();
     } catch (err) {
-      setFeedback({
-        variant: 'destructive',
-        text: err instanceof Error ? err.message : 'CAPA 结案校验未通过',
-      });
+      if (isVersionConflictError(err)) {
+        setVersionConflict({
+          message: err instanceof Error ? err.message : '该单据已被其他窗口或同事更新，请刷新后再提交',
+          targetId: target.id,
+        });
+      } else {
+        setFeedback({
+          variant: 'destructive',
+          text: err instanceof Error ? err.message : 'CAPA 结案校验未通过',
+        });
+      }
     } finally {
       setSubmitting(false);
     }
@@ -625,6 +723,24 @@ export function CapaPage({
 
     return (
       <div key={record.id} className="qms-full-detail-grid">
+        {versionConflict && versionConflict.targetId === record.id && (
+          <Alert variant="destructive" data-testid="qms-version-conflict-alert">
+            <AlertTitle>单据版本冲突</AlertTitle>
+            <AlertDescription className="qms-inline-row">
+              <span>{versionConflict.message}</span>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => void handleRefreshAfterConflict(versionConflict.targetId)}
+              >
+                <RefreshCw size={14} aria-hidden />
+                刷新最新数据
+              </Button>
+            </AlertDescription>
+          </Alert>
+        )}
+
         <StageProgressBar currentStage={form.currentStage} status={record.status} />
 
         {isEcnBlocking && (
@@ -851,6 +967,8 @@ export function CapaPage({
           inspectedIdRef.current = null;
           setFullDetailId(null);
           setFormOwnerId(null);
+          setFormVersion(null);
+          setVersionConflict(null);
           setFormDirty(false);
         }}
       >
@@ -875,6 +993,8 @@ export function CapaPage({
                 inspectedIdRef.current = null;
                 setForm(EMPTY_CAPA_FORM);
                 setFormOwnerId(null);
+                setFormVersion(null);
+                setVersionConflict(null);
                 setFormDirty(false);
                 setActiveId(null);
                 setDrawerMode('create');
@@ -961,6 +1081,8 @@ export function CapaPage({
             inspectedIdRef.current = null;
             setDrawerMode('closed');
             setFormOwnerId(null);
+            setFormVersion(null);
+            setVersionConflict(null);
             setFormDirty(false);
           }
         }}
@@ -1066,6 +1188,8 @@ export function CapaPage({
                   inspectedIdRef.current = null;
                   setDrawerMode('closed');
                   setFormOwnerId(null);
+                  setFormVersion(null);
+                  setVersionConflict(null);
                   setFormDirty(false);
                 }}
               >

@@ -172,6 +172,7 @@ export async function createQmsNcr(payload: CreateNcrPayload): Promise<{ item: Q
 
 export interface UpdateNcrPayload extends Partial<CreateNcrPayload> {
   id: number;
+  expectedVersion?: number;
   status?: Exclude<QmsNcrStatus, 'voided'>;
 }
 
@@ -181,6 +182,7 @@ export async function updateQmsNcr(payload: UpdateNcrPayload): Promise<{ item: Q
 
 export interface SubmitMrbReviewPayload {
   ncrId: number;
+  expectedVersion?: number;
   decision: QmsMrbDecision;
   exDualSigned?: boolean;
   dualSignReason?: string;
@@ -193,7 +195,11 @@ export async function submitQmsMrbReview(
   return requestJson('/api/qmsWorkbench:submitMrbReview', { method: 'POST', body: payload });
 }
 
-export async function voidQmsNcr(payload: { ncrId: number; reason: string }): Promise<{ item: QmsNcrRecord }> {
+export async function voidQmsNcr(payload: {
+  ncrId: number;
+  reason: string;
+  expectedVersion?: number;
+}): Promise<{ item: QmsNcrRecord }> {
   return requestJson('/api/qmsWorkbench:voidNcr', { method: 'POST', body: payload });
 }
 
@@ -255,6 +261,7 @@ export async function createQmsCapa(payload: CreateCapaPayload): Promise<{ item:
 
 export interface UpdateCapaPayload extends Partial<CreateCapaPayload> {
   id: number;
+  expectedVersion?: number;
   status?: 'open' | 'in_progress' | 'verifying';
 }
 
@@ -264,6 +271,7 @@ export async function updateQmsCapa(payload: UpdateCapaPayload): Promise<{ item:
 
 export async function closeQmsCapa(payload: {
   capaId: number;
+  expectedVersion?: number;
 }): Promise<{ item: QmsCapaRecord }> {
   return requestJson('/api/qmsWorkbench:closeCapa', { method: 'POST', body: payload });
 }

@@ -102,6 +102,7 @@ export interface QmsNcrRecord {
   readonly ownerUserId: string | null;
   readonly ownerName: string;
   readonly voidReason: string;
+  readonly rowVersion: number;
   readonly createdAt: string;
   readonly updatedAt: string;
 }
@@ -139,6 +140,7 @@ export interface QmsCapaRecord {
   readonly status: QmsCapaStatus;
   readonly ownerUserId: string | null;
   readonly ownerName: string;
+  readonly rowVersion: number;
   readonly closedAt: string | null;
   readonly createdAt: string;
   readonly updatedAt: string;

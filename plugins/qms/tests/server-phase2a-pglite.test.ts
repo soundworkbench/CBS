@@ -868,4 +868,210 @@ describe('QMS Phase 2A PGlite PostgreSQL E2E (NCR/MRB/Ex-Lock/Void/Escalate/CAPA
       await pg.close();
     }
   });
+
+  it('enforces optimistic locking (rowVersion / expectedVersion -> 409 VERSION_CONFLICT) on CAPA and NCR to prevent cross-window overwrites', async () => {
+    const pg = new PGlite();
+    try {
+      for (const stmt of buildAllQmsDdlStatements()) {
+        await pg.exec(stmt);
+      }
+
+      const db = createPgliteDb(pg, { '1': ['qms_admin'], '2': ['qms_qa_mgr'], '3': ['qms_qe'] });
+      const actions = createQmsActions(db);
+
+      // 1. Create CAPA with requiresEcn=false -> initial rowVersion MUST be 1
+      const createCapaCtx = makeCtx({
+        method: 'POST',
+        userId: 3,
+        body: {
+          title: '隔爆腔体加工尺寸漂移整改',
+          occurrenceCause: '刀具磨损补偿不及时',
+          permanentActions: '增加每 20 件首件尺寸抽检',
+          effectivenessNote: '连续 3 批尺寸均在公差范围内',
+          requiresEcn: false,
+        },
+      });
+      await actions.createCapa(createCapaCtx, async () => {});
+      expect(createCapaCtx.status).toBe(201);
+      const createdCapa = (createCapaCtx.body as { item: { id: number; rowVersion: number; requiresEcn: boolean } }).item;
+      expect(createdCapa.requiresEcn).toBe(false);
+      expect(createdCapa.rowVersion).toBe(1);
+
+      // 2. Window B enables ECN and saves unreleased ECN code with expectedVersion=1 -> succeeds, rowVersion becomes 2
+      const windowBCapaCtx = makeCtx({
+        method: 'POST',
+        userId: 3,
+        body: {
+          id: createdCapa.id,
+          expectedVersion: 1,
+          requiresEcn: true,
+          linkedEcnCode: 'ECN-2026-0999',
+          linkedEcnStatus: 'reviewing',
+        },
+      });
+      await actions.updateCapa(windowBCapaCtx, async () => {});
+      expect(windowBCapaCtx.status).toBe(200);
+      const updatedByB = (
+        windowBCapaCtx.body as {
+          item: { rowVersion: number; requiresEcn: boolean; linkedEcnCode: string; linkedEcnStatus: string };
+        }
+      ).item;
+      expect(updatedByB.rowVersion).toBe(2);
+      expect(updatedByB.requiresEcn).toBe(true);
+      expect(updatedByB.linkedEcnCode).toBe('ECN-2026-0999');
+      expect(updatedByB.linkedEcnStatus).toBe('reviewing');
+
+      // 3. Window A holds stale expectedVersion=1 and submits updateCapa with permanentActions (and stale requiresEcn=false)
+      // MUST return 409 VERSION_CONFLICT and NEVER overwrite Window B's ECN fields
+      const windowACapaCtx = makeCtx({
+        method: 'POST',
+        userId: 3,
+        body: {
+          id: createdCapa.id,
+          expectedVersion: 1,
+          permanentActions: '窗口 A 修改的永久整改措施',
+          requiresEcn: false,
+          linkedEcnCode: '',
+          linkedEcnStatus: 'none',
+        },
+      });
+      await actions.updateCapa(windowACapaCtx, async () => {});
+      expect(windowACapaCtx.status).toBe(409);
+      const conflictErr = (windowACapaCtx.body as { error: { code: string; message: string } }).error;
+      expect(conflictErr.code).toBe('VERSION_CONFLICT');
+      expect(conflictErr.message).toContain('该单据已被其他窗口或同事更新');
+
+      // Verify DB still intact with Window B's ECN fields and row_version=2
+      const capaRowAfterConflict = (
+        await pg.query<{
+          requires_ecn: boolean;
+          linked_ecn_code: string;
+          linked_ecn_status: string;
+          permanent_actions: string;
+          row_version: number;
+        }>(
+          `SELECT "requires_ecn", "linked_ecn_code", "linked_ecn_status", "permanent_actions", "row_version" FROM "qms_capa" WHERE "id" = $1`,
+          [createdCapa.id],
+        )
+      ).rows[0];
+      expect(capaRowAfterConflict).toEqual({
+        requires_ecn: true,
+        linked_ecn_code: 'ECN-2026-0999',
+        linked_ecn_status: 'reviewing',
+        permanent_actions: '增加每 20 件首件尺寸抽检',
+        row_version: 2,
+      });
+
+      // 4. Stale closeCapa (expectedVersion=1) -> 409 VERSION_CONFLICT
+      const staleCloseCtx = makeCtx({
+        method: 'POST',
+        userId: 3,
+        body: { capaId: createdCapa.id, expectedVersion: 1 },
+      });
+      await actions.closeCapa(staleCloseCtx, async () => {});
+      expect(staleCloseCtx.status).toBe(409);
+      expect((staleCloseCtx.body as { error: { code: string } }).error.code).toBe('VERSION_CONFLICT');
+
+      // 5. Subsequent closeCapa with current expectedVersion=2 is STILL strictly blocked by ECN gate (409 ECN_NOT_RELEASED)
+      const gatedCloseCtx = makeCtx({
+        method: 'POST',
+        userId: 3,
+        body: { capaId: createdCapa.id, expectedVersion: 2 },
+      });
+      await actions.closeCapa(gatedCloseCtx, async () => {});
+      expect(gatedCloseCtx.status).toBe(409);
+      expect((gatedCloseCtx.body as { error: { code: string } }).error.code).toBe('ECN_NOT_RELEASED');
+
+      // 6. Test NCR optimistic locking: updateNcr, submitMrbReview, voidNcr with stale expectedVersion -> 409 VERSION_CONFLICT
+      const createNcrCtx = makeCtx({
+        method: 'POST',
+        userId: 3,
+        body: {
+          title: '防爆外壳涂装针孔',
+          sourceStage: 'ipqc',
+          partCode: 'MAT-EX-777',
+          defectQty: 3,
+          isExplosionProof: false,
+          quarantineLocation: '隔离区 B-01',
+        },
+      });
+      await actions.createNcr(createNcrCtx, async () => {});
+      expect(createNcrCtx.status).toBe(201);
+      const createdNcr = (createNcrCtx.body as { item: { id: number; rowVersion: number } }).item;
+      expect(createdNcr.rowVersion).toBe(1);
+
+      // Window B upgrades NCR to explosion-proof with expectedVersion=1 -> rowVersion becomes 2
+      const windowBNcrCtx = makeCtx({
+        method: 'POST',
+        userId: 3,
+        body: {
+          id: createdNcr.id,
+          expectedVersion: 1,
+          isExplosionProof: true,
+          quarantineLocation: '防爆红牌区 R-09',
+        },
+      });
+      await actions.updateNcr(windowBNcrCtx, async () => {});
+      expect(windowBNcrCtx.status).toBe(200);
+      expect((windowBNcrCtx.body as { item: { rowVersion: number; isExplosionProof: boolean } }).item.rowVersion).toBe(2);
+
+      // Window A submits stale updateNcr with expectedVersion=1 -> 409 VERSION_CONFLICT
+      const windowANcrCtx = makeCtx({
+        method: 'POST',
+        userId: 3,
+        body: {
+          id: createdNcr.id,
+          expectedVersion: 1,
+          quarantineLocation: '普通隔离区 C-01',
+        },
+      });
+      await actions.updateNcr(windowANcrCtx, async () => {});
+      expect(windowANcrCtx.status).toBe(409);
+      expect((windowANcrCtx.body as { error: { code: string } }).error.code).toBe('VERSION_CONFLICT');
+
+      // Stale submitMrbReview with expectedVersion=1 -> 409 VERSION_CONFLICT
+      const staleMrbCtx = makeCtx({
+        method: 'POST',
+        userId: 3,
+        body: {
+          ncrId: createdNcr.id,
+          expectedVersion: 1,
+          decision: 'rework',
+          summary: '旧版本 MRB 提交',
+        },
+      });
+      await actions.submitMrbReview(staleMrbCtx, async () => {});
+      expect(staleMrbCtx.status).toBe(409);
+      expect((staleMrbCtx.body as { error: { code: string } }).error.code).toBe('VERSION_CONFLICT');
+
+      // Stale voidNcr with expectedVersion=1 -> 409 VERSION_CONFLICT
+      const staleVoidCtx = makeCtx({
+        method: 'POST',
+        userId: 2,
+        body: {
+          ncrId: createdNcr.id,
+          expectedVersion: 1,
+          reason: '旧版本作废请求',
+        },
+      });
+      await actions.voidNcr(staleVoidCtx, async () => {});
+      expect(staleVoidCtx.status).toBe(409);
+      expect((staleVoidCtx.body as { error: { code: string } }).error.code).toBe('VERSION_CONFLICT');
+
+      // Confirm Window B's explosion-proof flag & location are preserved in DB
+      const ncrRowAfterConflict = (
+        await pg.query<{ is_explosion_proof: boolean; quarantine_location: string; row_version: number }>(
+          `SELECT "is_explosion_proof", "quarantine_location", "row_version" FROM "qms_ncr" WHERE "id" = $1`,
+          [createdNcr.id],
+        )
+      ).rows[0];
+      expect(ncrRowAfterConflict).toEqual({
+        is_explosion_proof: true,
+        quarantine_location: '防爆红牌区 R-09',
+        row_version: 2,
+      });
+    } finally {
+      await pg.close();
+    }
+  });
 });

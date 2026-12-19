@@ -5,6 +5,7 @@ import {
   Ban,
   Edit3,
   Plus,
+  RefreshCw,
   ShieldAlert,
 } from 'lucide-react';
 import {
@@ -73,7 +74,7 @@ export interface NcrPageApi {
   readonly createNcr: (payload: CreateNcrPayload) => Promise<{ item: QmsNcrRecord }>;
   readonly updateNcr: (payload: UpdateNcrPayload) => Promise<{ item: QmsNcrRecord }>;
   readonly submitMrbReview: (payload: SubmitMrbReviewPayload) => Promise<{ review: QmsMrbReviewRecord; ncr: QmsNcrRecord }>;
-  readonly voidNcr: (payload: { ncrId: number; reason: string }) => Promise<{ item: QmsNcrRecord }>;
+  readonly voidNcr: (payload: { ncrId: number; reason: string; expectedVersion?: number }) => Promise<{ item: QmsNcrRecord }>;
   readonly escalateNcrToCapa: (payload: { ncrId: number; requiresEcn?: boolean }) => Promise<{ ncr: QmsNcrRecord; capa: QmsCapaRecord }>;
 }
 
@@ -278,6 +279,36 @@ function NcrFullDetailView({
   );
 }
 
+function isVersionConflictError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const candidate = err as { status?: number; code?: string };
+  return candidate.status === 409 && candidate.code === 'VERSION_CONFLICT';
+}
+
+function parseNcrInitialUrlParams(): {
+  explosionProof: boolean;
+  detailId: number | null;
+  detailCode: string | null;
+} {
+  if (typeof window === 'undefined') {
+    return { explosionProof: false, detailId: null, detailCode: null };
+  }
+  const sp = new URLSearchParams(window.location.search);
+  const exRaw = sp.get('explosionProof');
+  const explosionProof = exRaw === 'true' || exRaw === '1';
+  const detailRaw = (sp.get('detail') ?? '').trim();
+  if (!detailRaw) {
+    return { explosionProof, detailId: null, detailCode: null };
+  }
+  if (/^\d+$/.test(detailRaw)) {
+    const num = Number(detailRaw);
+    if (Number.isSafeInteger(num) && num > 0) {
+      return { explosionProof, detailId: num, detailCode: null };
+    }
+  }
+  return { explosionProof, detailId: null, detailCode: detailRaw };
+}
+
 export function NcrPage({
   roleLabel = DEFAULT_QMS_ROLE_LABEL,
   capabilities = EMPTY_QMS_CAPABILITIES,
@@ -285,25 +316,31 @@ export function NcrPage({
   onNavigate,
 }: NcrPageProps) {
   const api = useMemo<NcrPageApi>(() => ({ ...DEFAULT_NCR_API, ...apiOverride }), [apiOverride]);
+  const initialUrlParams = useMemo(() => parseNcrInitialUrlParams(), []);
 
   const [rows, setRows] = useState<QmsNcrRecord[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ variant: 'default' | 'destructive'; text: string } | null>(null);
+  const [versionConflict, setVersionConflict] = useState<{ message: string; targetId: number } | null>(null);
 
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [stageFilter, setStageFilter] = useState('');
-  const [explosionOnly, setExplosionOnly] = useState(false);
+  const [explosionOnly, setExplosionOnly] = useState(initialUrlParams.explosionProof);
 
   const [selectedIds, setSelectedIds] = useState<Set<number>>(() => new Set());
 
   // Right-side DetailDrawer (view | create | edit) vs full-screen detail view
-  const [drawerMode, setDrawerMode] = useState<'closed' | 'view' | 'create' | 'edit'>('closed');
-  const [activeId, setActiveId] = useState<number | null>(null);
+  const [drawerMode, setDrawerMode] = useState<'closed' | 'view' | 'create' | 'edit'>(
+    initialUrlParams.detailId !== null ? 'view' : 'closed',
+  );
+  const [activeId, setActiveId] = useState<number | null>(initialUrlParams.detailId);
   const [editingNcrId, setEditingNcrId] = useState<number | null>(null);
+  const [editingExpectedVersion, setEditingExpectedVersion] = useState<number | null>(null);
   const [fullDetailId, setFullDetailId] = useState<number | null>(null);
+  const pendingDetailCodeRef = useRef<string | null>(initialUrlParams.detailCode);
 
   const [detailData, setDetailData] = useState<{
     item: QmsNcrRecord;
@@ -433,10 +470,39 @@ export function NcrPage({
     }
     setActiveId(row.id);
     setEditingNcrId(null);
+    setEditingExpectedVersion(null);
+    setVersionConflict(null);
     setDrawerMode('view');
     setFormDirty(false);
     resetMrbForm(row.id);
   }, [activeId, drawerMode, resetMrbForm]);
+
+  useEffect(() => {
+    const code = pendingDetailCodeRef.current;
+    if (!code || loading) return;
+    const normalized = code.toLowerCase();
+    const matchedInRows = rows.find((r) => r.ncrCode.toLowerCase() === normalized);
+    if (matchedInRows) {
+      pendingDetailCodeRef.current = null;
+      openDrawerForRow(matchedInRows);
+      return;
+    }
+    pendingDetailCodeRef.current = null;
+    const controller = new AbortController();
+    void api
+      .listNcr({ search: code, limit: 10 }, controller.signal)
+      .then((res) => {
+        if (controller.signal.aborted) return;
+        const found = res.items.find((r) => r.ncrCode.toLowerCase() === normalized);
+        if (found) {
+          openDrawerForRow(found);
+        }
+      })
+      .catch(() => {
+        // Ignore fallback lookup errors when deep-link code is not found.
+      });
+    return () => controller.abort();
+  }, [api, loading, rows, openDrawerForRow]);
 
   const openFullDetail = useCallback((id: number) => {
     if (id !== inspectedId) {
@@ -445,6 +511,8 @@ export function NcrPage({
     }
     setDrawerMode('closed');
     setEditingNcrId(null);
+    setEditingExpectedVersion(null);
+    setVersionConflict(null);
     setFullDetailId(id);
     setActiveId(id);
     resetMrbForm(id);
@@ -455,6 +523,8 @@ export function NcrPage({
     setFormDirty(false);
     setActiveId(null);
     setEditingNcrId(null);
+    setEditingExpectedVersion(null);
+    setVersionConflict(null);
     setDetailData(null);
     setDetailError(null);
     setDrawerMode('create');
@@ -466,6 +536,8 @@ export function NcrPage({
     setFormDirty(false);
     setActiveId(row.id);
     setEditingNcrId(row.id);
+    setEditingExpectedVersion(row.rowVersion);
+    setVersionConflict(null);
     setDrawerMode('edit');
     resetMrbForm(null);
   };
@@ -507,10 +579,32 @@ export function NcrPage({
     setFormDirty(true);
   };
 
+  const handleRefreshAfterConflict = async (targetId: number) => {
+    setVersionConflict(null);
+    setFeedback(null);
+    try {
+      if (drawerMode === 'edit' && editingNcrId === targetId) {
+        const [latest] = await Promise.all([api.getNcr(targetId), loadList()]);
+        setDetailData(latest);
+        setForm(toFormState(latest.item));
+        setEditingExpectedVersion(latest.item.rowVersion);
+        setFormDirty(false);
+      } else {
+        await Promise.all([loadList(), loadDetail(targetId)]);
+      }
+    } catch (err) {
+      setFeedback({
+        variant: 'destructive',
+        text: err instanceof Error ? err.message : '刷新最新数据失败，请稍后重试',
+      });
+    }
+  };
+
   const handleSaveForm = async (event: React.FormEvent) => {
     event.preventDefault();
     setSubmitting(true);
     setFeedback(null);
+    setVersionConflict(null);
     try {
       const payload: CreateNcrPayload = {
         title: form.title.trim(),
@@ -534,10 +628,12 @@ export function NcrPage({
           return;
         }
         const targetId = editingNcrId;
-        const res = await api.updateNcr({ id: targetId, ...payload });
+        const expectedVersion = editingExpectedVersion ?? editingRecord?.rowVersion;
+        const res = await api.updateNcr({ id: targetId, expectedVersion, ...payload });
         setFeedback({ variant: 'default', text: `已更新不合格品单 ${res.item.ncrCode}` });
         setFormDirty(false);
         setEditingNcrId(null);
+        setEditingExpectedVersion(null);
         setActiveId(targetId);
         setDrawerMode('view');
         await loadList();
@@ -546,15 +642,23 @@ export function NcrPage({
         setFeedback({ variant: 'default', text: `已登记不合格品单 ${res.item.ncrCode}` });
         setFormDirty(false);
         setEditingNcrId(null);
+        setEditingExpectedVersion(null);
         setActiveId(res.item.id);
         setDrawerMode('view');
         await loadList();
       }
     } catch (err) {
-      setFeedback({
-        variant: 'destructive',
-        text: err instanceof Error ? err.message : '保存不合格品单失败',
-      });
+      if (isVersionConflictError(err) && editingNcrId !== null) {
+        setVersionConflict({
+          message: err instanceof Error ? err.message : '该单据已被其他窗口或同事更新，请刷新后再提交',
+          targetId: editingNcrId,
+        });
+      } else {
+        setFeedback({
+          variant: 'destructive',
+          text: err instanceof Error ? err.message : '保存不合格品单失败',
+        });
+      }
     } finally {
       setSubmitting(false);
     }
@@ -571,10 +675,12 @@ export function NcrPage({
     }
     setSubmitting(true);
     setFeedback(null);
+    setVersionConflict(null);
     const isExConcession = target.isExplosionProof && mrbForm.decision === 'concession';
     try {
       const res = await api.submitMrbReview({
         ncrId: target.id,
+        expectedVersion: target.rowVersion,
         decision: mrbForm.decision,
         exDualSigned: isExConcession ? mrbForm.exDualSigned : false,
         dualSignReason: isExConcession ? mrbForm.dualSignReason.trim() : '',
@@ -587,10 +693,17 @@ export function NcrPage({
       resetMrbForm(target.id);
       await Promise.all([loadList(), loadDetail(target.id)]);
     } catch (err) {
-      setFeedback({
-        variant: 'destructive',
-        text: err instanceof Error ? err.message : '提交 MRB 评审失败',
-      });
+      if (isVersionConflictError(err)) {
+        setVersionConflict({
+          message: err instanceof Error ? err.message : '该单据已被其他窗口或同事更新，请刷新后再提交',
+          targetId: target.id,
+        });
+      } else {
+        setFeedback({
+          variant: 'destructive',
+          text: err instanceof Error ? err.message : '提交 MRB 评审失败',
+        });
+      }
     } finally {
       setSubmitting(false);
     }
@@ -645,11 +758,13 @@ export function NcrPage({
     }
     setSubmitting(true);
     setFeedback(null);
+    setVersionConflict(null);
     setVoidReasonError(null);
     try {
       const res = await api.voidNcr({
         ncrId: voidTarget.id,
         reason: trimmedReason,
+        expectedVersion: voidTarget.rowVersion,
       });
       setFeedback({ variant: 'default', text: `已作废不合格品单 ${res.item.ncrCode} 并留痕审计` });
       const targetId = voidTarget.id;
@@ -658,10 +773,19 @@ export function NcrPage({
       setVoidReasonError(null);
       await Promise.all([loadList(), loadDetail(targetId)]);
     } catch (err) {
-      setFeedback({
-        variant: 'destructive',
-        text: err instanceof Error ? err.message : '作废操作失败',
-      });
+      if (isVersionConflictError(err)) {
+        const targetId = voidTarget.id;
+        setVoidTarget(null);
+        setVersionConflict({
+          message: err instanceof Error ? err.message : '该单据已被其他窗口或同事更新，请刷新后再提交',
+          targetId,
+        });
+      } else {
+        setFeedback({
+          variant: 'destructive',
+          text: err instanceof Error ? err.message : '作废操作失败',
+        });
+      }
     } finally {
       setSubmitting(false);
     }
@@ -817,6 +941,24 @@ export function NcrPage({
 
     return (
       <div className="qms-full-detail-grid">
+        {versionConflict && versionConflict.targetId === record.id && (
+          <Alert variant="destructive" data-testid="qms-version-conflict-alert">
+            <AlertTitle>单据版本冲突</AlertTitle>
+            <AlertDescription className="qms-inline-row">
+              <span>{versionConflict.message}</span>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => void handleRefreshAfterConflict(versionConflict.targetId)}
+              >
+                <RefreshCw size={14} aria-hidden />
+                刷新最新数据
+              </Button>
+            </AlertDescription>
+          </Alert>
+        )}
+
         {record.isExplosionProof && (
           <Alert variant="destructive" data-testid="qms-ex-warning">
             <AlertTitle className="qms-inline-row">
@@ -1130,6 +1272,8 @@ export function NcrPage({
           if (!open) {
             setDrawerMode('closed');
             setEditingNcrId(null);
+            setEditingExpectedVersion(null);
+            setVersionConflict(null);
             setDetailData(null);
             setDetailError(null);
             setFormDirty(false);
@@ -1172,6 +1316,23 @@ export function NcrPage({
       >
         {drawerMode === 'create' || drawerMode === 'edit' ? (
           <form className="qms-form-stack" onSubmit={(e) => void handleSaveForm(e)}>
+            {drawerMode === 'edit' && versionConflict && versionConflict.targetId === editingNcrId && (
+              <Alert variant="destructive" data-testid="qms-version-conflict-alert">
+                <AlertTitle>单据版本冲突</AlertTitle>
+                <AlertDescription className="qms-inline-row">
+                  <span>{versionConflict.message}</span>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => void handleRefreshAfterConflict(versionConflict.targetId)}
+                  >
+                    <RefreshCw size={14} aria-hidden />
+                    刷新最新数据
+                  </Button>
+                </AlertDescription>
+              </Alert>
+            )}
             <div className="qms-field">
               <Label htmlFor="qms-ncr-title">异常标题</Label>
               <Input
@@ -1298,6 +1459,8 @@ export function NcrPage({
                 onClick={() => {
                   setDrawerMode('closed');
                   setEditingNcrId(null);
+                  setEditingExpectedVersion(null);
+                  setVersionConflict(null);
                   setFormDirty(false);
                 }}
               >

@@ -58,6 +58,7 @@ const SAMPLE_NCR_1: QmsNcrRecord = {
   ownerUserId: '101',
   ownerName: '质量工程师',
   voidReason: '',
+  rowVersion: 1,
   createdAt: '2026-04-01T08:00:00.000Z',
   updatedAt: '2026-04-01T08:00:00.000Z',
 };
@@ -106,6 +107,7 @@ const SAMPLE_CAPA_1: QmsCapaRecord = {
   status: 'in_progress',
   ownerUserId: '101',
   ownerName: '质量工程师',
+  rowVersion: 1,
   closedAt: null,
   createdAt: '2026-04-02T08:00:00.000Z',
   updatedAt: '2026-04-02T08:00:00.000Z',
@@ -114,6 +116,9 @@ const SAMPLE_CAPA_1: QmsCapaRecord = {
 describe('QMS client pages (Phase 2A Dashboard/NCR/CAPA + Blueprint + Phase 1 remaining skeletons)', () => {
   afterEach(() => {
     cleanup();
+    if (typeof window !== 'undefined') {
+      window.history.replaceState({}, '', '/');
+    }
   });
 
   it('renders SystemBlueprintPage iframe with strict sandbox (zero allow-same-origin)', async () => {
@@ -482,6 +487,7 @@ describe('QMS client pages (Phase 2A Dashboard/NCR/CAPA + Blueprint + Phase 1 re
     expect(voidNcr).toHaveBeenCalledWith({
       ncrId: SAMPLE_NCR_1.id,
       reason: '复检实测合格，系探伤仪误报警',
+      expectedVersion: SAMPLE_NCR_1.rowVersion,
     });
   });
 
@@ -972,6 +978,7 @@ describe('QMS client pages (Phase 2A Dashboard/NCR/CAPA + Blueprint + Phase 1 re
     // Assert request payload explicitly clears exDualSigned and dualSignReason
     expect(submitMrbReview).toHaveBeenCalledWith({
       ncrId: SAMPLE_NCR_1.id,
+      expectedVersion: SAMPLE_NCR_1.rowVersion,
       decision: 'rework',
       exDualSigned: false,
       dualSignReason: '',
@@ -1001,7 +1008,7 @@ describe('QMS client pages (Phase 2A Dashboard/NCR/CAPA + Blueprint + Phase 1 re
     };
     let latestServerCapa = initialCapa;
 
-    const closeCapa = vi.fn(async (payload: { capaId: number }) => {
+    const closeCapa = vi.fn(async (_payload: { capaId: number; expectedVersion?: number }) => {
       latestServerCapa = closedByServerCapa;
       return { item: closedByServerCapa };
     });
@@ -1034,13 +1041,202 @@ describe('QMS client pages (Phase 2A Dashboard/NCR/CAPA + Blueprint + Phase 1 re
     await waitFor(() => {
       expect(closeCapa).toHaveBeenCalledTimes(1);
     });
-    expect(closeCapa).toHaveBeenCalledWith({ capaId: initialCapa.id });
+    expect(closeCapa).toHaveBeenCalledWith({
+      capaId: initialCapa.id,
+      expectedVersion: initialCapa.rowVersion,
+    });
 
     // Form reflects server-returned persisted conclusion from Window B
     await waitFor(() => {
       expect((screen.getByLabelText('有效性验证结论（D8）') as HTMLTextAreaElement).value).toBe(
         '窗口 B 已保存的新验证结论',
       );
+    });
+  });
+
+  it('sends expectedVersion on CapaPage save, shows 409 VERSION_CONFLICT alert without losing state, and refreshes on click', async () => {
+    const qeCaps = computeQmsCapabilities(['qms_qe']);
+    const v1Capa: QmsCapaRecord = {
+      ...SAMPLE_CAPA_1,
+      rowVersion: 1,
+      permanentActions: '初始整改措施',
+    };
+    const v2Capa: QmsCapaRecord = {
+      ...v1Capa,
+      rowVersion: 2,
+      linkedEcnCode: 'ECN-2026-0999',
+      linkedEcnStatus: 'reviewing',
+      permanentActions: '窗口 B 已更新的整改措施',
+    };
+    let serverCapa = v1Capa;
+
+    const updateCapa = vi.fn(async () => {
+      serverCapa = v2Capa;
+      throw new QmsClientApiError(
+        409,
+        'VERSION_CONFLICT',
+        '该单据已被其他窗口或同事更新，请刷新后再提交',
+      );
+    });
+
+    render(
+      <CapaPage
+        roleLabel="质量工程师"
+        capabilities={qeCaps}
+        api={{
+          listCapa: async () => ({ items: [serverCapa], total: 1 }),
+          getCapa: async () => ({ item: serverCapa, sourceNcr: SAMPLE_NCR_1 }),
+          updateCapa,
+        }}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('隔爆面加工工装定位漂移整改')).toBeTruthy();
+    });
+
+    fireEvent.click(screen.getByText('隔爆面加工工装定位漂移整改'));
+    const actionsInput = (await waitFor(() =>
+      screen.getByLabelText('永久纠正预防措施摘要'),
+    )) as HTMLTextAreaElement;
+    fireEvent.change(actionsInput, { target: { value: '窗口 A 编辑的草稿措施' } });
+
+    fireEvent.click(screen.getByRole('button', { name: /保存进度/ }));
+
+    await waitFor(() => {
+      expect(updateCapa).toHaveBeenCalledTimes(1);
+      expect(screen.getByTestId('qms-version-conflict-alert')).toBeTruthy();
+    });
+    expect(updateCapa).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: v1Capa.id,
+        expectedVersion: 1,
+        permanentActions: '窗口 A 编辑的草稿措施',
+      }),
+    );
+    // User's unsaved draft is preserved until they explicitly refresh
+    expect((screen.getByLabelText('永久纠正预防措施摘要') as HTMLTextAreaElement).value).toBe(
+      '窗口 A 编辑的草稿措施',
+    );
+
+    // Click one-click refresh button -> reloads v2 from server and clears conflict banner
+    fireEvent.click(screen.getByRole('button', { name: /刷新最新数据/ }));
+    await waitFor(() => {
+      expect(screen.queryByTestId('qms-version-conflict-alert')).toBeNull();
+      expect((screen.getByLabelText('永久纠正预防措施摘要') as HTMLTextAreaElement).value).toBe(
+        '窗口 B 已更新的整改措施',
+      );
+    });
+  });
+
+  it('sends expectedVersion on NcrPage edit, shows 409 VERSION_CONFLICT alert without losing draft, and refreshes on click', async () => {
+    const qeCaps = computeQmsCapabilities(['qms_qe']);
+    const v1Ncr: QmsNcrRecord = { ...SAMPLE_NCR_2, rowVersion: 3, quarantineLocation: '隔离区 A-01' };
+    const v2Ncr: QmsNcrRecord = { ...v1Ncr, rowVersion: 4, quarantineLocation: '最新隔离区 B-09' };
+    let serverNcr = v1Ncr;
+
+    const updateNcr = vi.fn(async () => {
+      serverNcr = v2Ncr;
+      throw new QmsClientApiError(
+        409,
+        'VERSION_CONFLICT',
+        '该单据已被其他窗口或同事更新，请刷新后再提交',
+      );
+    });
+
+    render(
+      <NcrPage
+        roleLabel="质量工程师"
+        capabilities={qeCaps}
+        api={{
+          listNcr: async () => ({ items: [serverNcr], total: 1 }),
+          getNcr: async () => ({ item: serverNcr, reviews: [], linkedCapa: null }),
+          updateNcr,
+        }}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('包装标签印刷偏位')).toBeTruthy();
+    });
+
+    fireEvent.click(screen.getByText('包装标签印刷偏位'));
+    fireEvent.click(await waitFor(() => screen.getByRole('button', { name: /编辑单据/ })));
+
+    const locInput = (await waitFor(() => screen.getByLabelText('隔离区位'))) as HTMLInputElement;
+    fireEvent.change(locInput, { target: { value: '草稿隔离区 C-02' } });
+
+    fireEvent.click(screen.getByRole('button', { name: '保存修改' }));
+
+    await waitFor(() => {
+      expect(updateNcr).toHaveBeenCalledTimes(1);
+      expect(screen.getByTestId('qms-version-conflict-alert')).toBeTruthy();
+    });
+    expect(updateNcr).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: v1Ncr.id,
+        expectedVersion: 3,
+        quarantineLocation: '草稿隔离区 C-02',
+      }),
+    );
+    // Draft input is preserved
+    expect((screen.getByLabelText('隔离区位') as HTMLInputElement).value).toBe('草稿隔离区 C-02');
+
+    // Clicking refresh loads v2 from server and clears conflict banner
+    fireEvent.click(screen.getByRole('button', { name: /刷新最新数据/ }));
+    await waitFor(() => {
+      expect(screen.queryByTestId('qms-version-conflict-alert')).toBeNull();
+      expect((screen.getByLabelText('隔离区位') as HTMLInputElement).value).toBe('最新隔离区 B-09');
+    });
+  });
+
+  it('parses URL query params on NcrPage (?explosionProof=true&detail=11) and CapaPage (?pendingEcn=true&detail=21)', async () => {
+    const qeCaps = computeQmsCapabilities(['qms_qe']);
+
+    // 1. NcrPage with explosionProof=true and detail=11
+    window.history.replaceState({}, '', '/qms/ncr?explosionProof=true&detail=11');
+    const listNcr = vi.fn(async () => ({ items: [SAMPLE_NCR_1], total: 1 }));
+    const getNcr = vi.fn(async () => ({ item: SAMPLE_NCR_1, reviews: [], linkedCapa: null }));
+
+    render(
+      <NcrPage
+        roleLabel="质量工程师"
+        capabilities={qeCaps}
+        api={{ listNcr, getNcr }}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(listNcr).toHaveBeenCalledWith(
+        expect.objectContaining({ explosionProofOnly: true }),
+        expect.anything(),
+      );
+      expect(getNcr).toHaveBeenCalledWith(11, expect.anything());
+      expect(screen.getByTestId('qms-ex-warning')).toBeTruthy();
+    });
+
+    cleanup();
+
+    // 2. CapaPage with pendingEcn=true and detail=CAPA-2026-0021 (by code)
+    window.history.replaceState({}, '', '/qms/capa?pendingEcn=true&detail=CAPA-2026-0021');
+    const listCapa = vi.fn(async () => ({ items: [SAMPLE_CAPA_1], total: 1 }));
+    const getCapa = vi.fn(async () => ({ item: SAMPLE_CAPA_1, sourceNcr: SAMPLE_NCR_1 }));
+
+    render(
+      <CapaPage
+        roleLabel="质量工程师"
+        capabilities={qeCaps}
+        api={{ listCapa, getCapa }}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(listCapa).toHaveBeenCalledWith(
+        expect.objectContaining({ pendingEcnOnly: true }),
+        expect.anything(),
+      );
+      expect(getCapa).toHaveBeenCalledWith(SAMPLE_CAPA_1.id, expect.anything());
+      expect(screen.getByTestId('qms-ecn-gate-banner')).toBeTruthy();
     });
   });
 });
