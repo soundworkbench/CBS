@@ -34,11 +34,13 @@ import {
 } from './qms-service';
 
 function sendJson(ctx: ActionContext, data: unknown, status = 200): void {
+  (ctx as { withoutDataWrapping?: boolean }).withoutDataWrapping = true;
   ctx.status = status;
   ctx.body = data;
 }
 
 function sendError(ctx: ActionContext, status: number, code: string, message: string): void {
+  (ctx as { withoutDataWrapping?: boolean }).withoutDataWrapping = true;
   ctx.status = status;
   ctx.body = { error: { code, message } };
 }
