@@ -1,4 +1,5 @@
 import type { Database } from '@nocobase/database';
+import { checkPolicyGate, type RdPolicyGateRegistry } from '../policy-gate';
 import type { ActionContext, Plugin } from '@nocobase/server';
 import {
   COMMERCIAL_FINANCIAL_READ_ROLES,
@@ -275,6 +276,7 @@ function handleCommercialLoopError(ctx: ActionContext, error: unknown): void {
  */
 export function createCommercialLoopActions(
   pluginOrDb: CommercialLoopPluginLike,
+  policyGate?: RdPolicyGateRegistry,
 ): Record<CommercialLoopActionName, ResourcerActionHandler> {
   const db = extractDb(pluginOrDb);
 
@@ -334,6 +336,10 @@ export function createCommercialLoopActions(
         const body = getRequestBody(ctx);
         const id = resolveIntParam(ctx, body, 'id');
         const { id: _ignored, ...patch } = body;
+        if (policyGate?.enabled && patch.status !== undefined && !await checkPolicyGate(
+          policyGate, ctx, db, 'rd.business_case.transition', String(id), { ...patch, id },
+          COMMERCIAL_FINANCIAL_WRITE_ROLES,
+        )) return next();
         const updated = await updateBusinessCase(db, id, patch, actor);
         sendJson(ctx, updated);
       } catch (err) {
@@ -349,6 +355,11 @@ export function createCommercialLoopActions(
         const body = getRequestBody(ctx);
         const id = resolveIntParam(ctx, body, 'id');
         const { id: _ignored, ...payload } = body;
+        if (policyGate?.enabled && !await checkPolicyGate(
+          policyGate, ctx, db, 'rd.business_case.transition', String(id),
+          { id, lock_version: payload.lock_version, action: 'freeze', status: 'baseline_frozen' },
+          COMMERCIAL_LOOP_FREEZE_ROLES,
+        )) return next();
         const frozen = await freezeBusinessCaseBaseline(db, id, payload, actor);
         sendJson(ctx, frozen);
       } catch (err) {
