@@ -155,8 +155,14 @@ function makeOverviewFixture(overrides: Record<string, unknown> = {}) {
       {
         tagName: 'V1.0.0-REL',
         tagOid: '9999999999999999999999999999999999999999',
-        commitOid: '8888888888888888888888888888888888888888',
+        commitOid: '1111111111111111111111111111111111111111',
         createdAt: '2026-12-18T08:00:00Z',
+      },
+      {
+        tagName: 'V0.9.0-OLD',
+        tagOid: '8888888888888888888888888888888888888888',
+        commitOid: '7777777777777777777777777777777777777777',
+        createdAt: '2026-12-10T08:00:00Z',
       },
     ],
     tagSnapshot: {
@@ -292,15 +298,19 @@ describe('PLM Controlled Vault Phase 2B 4-View Lazy Workbench', () => {
       );
     });
 
-    // Create new design branch
+    // Create new design branch (always sends packageCode)
     fireEvent.click(screen.getByText('+ 新建分支'));
     fireEvent.change(screen.getByLabelText('新分支名称'), { target: { value: 'design/v3-acoustic' } });
+    fireEvent.change(screen.getByLabelText('归属受控包编码'), { target: { value: 'PKG-2026-088' } });
     fireEvent.click(screen.getByText('确认新建'));
     await waitFor(() => {
       expect(reqMock).toHaveBeenCalledWith(
         expect.objectContaining({
           action: 'plmVaultBranchCreate',
-          data: expect.objectContaining({ branchName: 'design/v3-acoustic' }),
+          data: expect.objectContaining({
+            branchName: 'design/v3-acoustic',
+            packageCode: 'PKG-2026-088',
+          }),
         }),
       );
     });
@@ -328,16 +338,96 @@ describe('PLM Controlled Vault Phase 2B 4-View Lazy Workbench', () => {
       );
     });
 
-    // Encrypted upload interception displays Chinese guidance alert
+    // Encrypted upload interception displays Chinese guidance alert and sends packageCode
     fireEvent.click(container.querySelector<HTMLButtonElement>('[data-vault-upload-new-btn="true"]')!);
     fireEvent.change(screen.getByLabelText('受控文件路径'), { target: { value: 'cad/encrypted.step' } });
+    fireEvent.change(screen.getByLabelText('上传归属受控包编码'), { target: { value: 'PKG-2026-088' } });
     fireEvent.change(screen.getByLabelText('新版提交说明'), { target: { value: '更新结构件' } });
     fireEvent.click(screen.getByText('提交新版'));
     await waitFor(() => {
+      expect(reqMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'plmVaultCommitFile',
+          data: expect.objectContaining({
+            filePath: 'cad/encrypted.step',
+            packageCode: 'PKG-2026-088',
+          }),
+        }),
+      );
       expect(screen.getByText('已拦截终端加密文件入库')).toBeTruthy();
       expect(screen.getByText(/导出明文受控版/)).toBeTruthy();
     });
     expect(container.textContent ?? '').not.toMatch(FORBIDDEN_GIT_JARGON_RE);
+  });
+
+  it('hydrates latest baseline snapshot on main in version space so published unlocked files can be listed and locked', async () => {
+    const reqMock = vi.mocked(requestAction);
+    reqMock.mockImplementation(async (opts) => {
+      if (opts.action === 'plmVaultSpaceOverview') {
+        const tag = (opts.params as { tag?: string } | undefined)?.tag;
+        if (!tag) {
+          return {
+            status: 200,
+            data: makeOverviewFixture({
+              activeLocks: [],
+              tagSnapshot: null,
+            }),
+          };
+        }
+        return {
+          status: 200,
+          data: makeOverviewFixture({
+            activeLocks: [],
+          }),
+        };
+      }
+      if (opts.action === 'plmVaultFileLock') {
+        return {
+          status: 201,
+          data: {
+            lock: {
+              space_key: 'product-main',
+              branch_name: 'main',
+              file_path: 'cad/housing.step',
+              lock_token: 'lock-tok-published',
+              owner_user_id: 101,
+              owner_role: 'rd_engineer',
+              status: 'active',
+            },
+          },
+        };
+      }
+      return { status: 200, data: {} };
+    });
+
+    const { container } = render(<GitVaultWorkbenchLazy mode="version_space" />);
+
+    await waitFor(() => {
+      expect(reqMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'plmVaultSpaceOverview',
+          params: expect.objectContaining({ spaceKey: 'product-main', tag: 'V1.0.0-REL' }),
+        }),
+      );
+      expect(screen.getByText('cad/housing.step')).toBeTruthy();
+      expect(screen.getByText('bom/main-bom.csv')).toBeTruthy();
+    });
+
+    const lockBtn = container.querySelector<HTMLButtonElement>('[data-vault-lock-toggle="cad/housing.step"]')!;
+    expect(lockBtn.textContent).toContain('检出锁定');
+    fireEvent.click(lockBtn);
+    await waitFor(() => {
+      expect(reqMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'plmVaultFileLock',
+          data: expect.objectContaining({
+            spaceKey: 'product-main',
+            branchName: 'main',
+            filePath: 'cad/housing.step',
+          }),
+        }),
+      );
+    });
   });
 
   it('supports binary CAD decision, redacted text diff, four-party signoff, and frozen baseline publish in merge review', async () => {
@@ -447,10 +537,23 @@ describe('PLM Controlled Vault Phase 2B 4-View Lazy Workbench', () => {
 
     await waitFor(() => {
       expect(screen.getByText('V1.0.0-REL')).toBeTruthy();
+      expect(screen.getByText('V0.9.0-OLD')).toBeTruthy();
       expect(screen.getByText('cad/housing.step')).toBeTruthy();
     });
 
-    fireEvent.click(screen.getByText('基于该基线拉新分支'));
+    // Older diverged baseline must NOT silently branch from latest main
+    const oldBaselineBtn = container.querySelector<HTMLButtonElement>(
+      '[data-vault-branch-from-baseline="V0.9.0-OLD"]',
+    )!;
+    expect(oldBaselineBtn.disabled).toBe(true);
+    expect(container.querySelector('[data-vault-baseline-diverged="V0.9.0-OLD"]')).toBeTruthy();
+
+    // Baseline matching a branch head can create a new branch with packageCode
+    const currentBaselineBtn = container.querySelector<HTMLButtonElement>(
+      '[data-vault-branch-from-baseline="V1.0.0-REL"]',
+    )!;
+    expect(currentBaselineBtn.disabled).toBe(false);
+    fireEvent.click(currentBaselineBtn);
     await waitFor(() => {
       expect(screen.getByText('确认新建')).toBeTruthy();
     });
@@ -459,7 +562,11 @@ describe('PLM Controlled Vault Phase 2B 4-View Lazy Workbench', () => {
       expect(reqMock).toHaveBeenCalledWith(
         expect.objectContaining({
           action: 'plmVaultBranchCreate',
-          data: expect.objectContaining({ branchName: 'from-V1.0.0-REL' }),
+          data: expect.objectContaining({
+            branchName: 'from-V1.0.0-REL',
+            baseBranch: 'main',
+            packageCode: 'product-main',
+          }),
         }),
       );
     });

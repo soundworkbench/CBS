@@ -298,6 +298,36 @@ export function classifyVaultDomain(filePath: string): VaultDomainKey {
   return 'structure';
 }
 
+export function pickLatestBaselineTag(
+  tags: readonly VaultBaselineTagItem[],
+  mainHeadOid?: string | null,
+): VaultBaselineTagItem | null {
+  if (!tags.length) return null;
+  if (mainHeadOid) {
+    const exact = tags.find((t) => t.commitOid === mainHeadOid);
+    if (exact) return exact;
+  }
+  return [...tags].sort((a, b) => {
+    const ta = Date.parse(a.createdAt || '');
+    const tb = Date.parse(b.createdAt || '');
+    if (Number.isFinite(tb) && Number.isFinite(ta) && tb !== ta) return tb - ta;
+    return b.tagName.localeCompare(a.tagName);
+  })[0];
+}
+
+export function findBranchForBaselineTag(
+  branches: readonly VaultBranchRecord[],
+  tag: VaultBaselineTagItem,
+): VaultBranchRecord | null {
+  const targetOid = String(tag.commitOid ?? '').trim().toLowerCase();
+  if (!targetOid) return null;
+  const matched = branches.filter(
+    (b) => String(b.head_oid ?? '').trim().toLowerCase() === targetOid,
+  );
+  if (matched.length === 0) return null;
+  return matched.find((b) => b.branch_name === 'main') ?? matched[0];
+}
+
 export function formatRoleChineseLabel(role?: string | null): string {
   const key = String(role ?? '').trim().toLowerCase();
   if (!key) return '研发成员';
@@ -443,6 +473,7 @@ export async function commitPlmVaultFile(input: {
   branchName: string;
   filePath: string;
   message: string;
+  packageCode?: string;
   expectedHeadOid?: string;
   confidentiality?: VaultConfidentiality;
   contentBase64?: string;

@@ -15,12 +15,14 @@ import {
   fetchPlmVaultBranchDiff,
   fetchPlmVaultSecurityPosture,
   fetchPlmVaultSpaceOverview,
+  findBranchForBaselineTag,
   formatConfidentialityLabel,
   formatFriendlyVaultError,
   formatMergeStatusLabel,
   formatRoleChineseLabel,
   isEncryptedUploadBlockedError,
   lockPlmVaultFile,
+  pickLatestBaselineTag,
   publishPlmVaultMergeRequest,
   SIGNOFF_PARTY_META,
   signoffPlmVaultMergeRequest,
@@ -46,6 +48,7 @@ export type GitVaultWorkbenchMode =
 export interface GitVaultWorkbenchLazyProps {
   mode: GitVaultWorkbenchMode;
   defaultSpaceKey?: string;
+  defaultPackageCode?: string;
   onToast?: (msg: string) => void;
 }
 
@@ -129,6 +132,7 @@ const textareaStyle: React.CSSProperties = {
 export function GitVaultWorkbenchLazy({
   mode,
   defaultSpaceKey = DEFAULT_SPACE_KEY,
+  defaultPackageCode,
   onToast,
 }: GitVaultWorkbenchLazyProps) {
   const capCtx = useWorkbenchCapabilities();
@@ -158,10 +162,12 @@ export function GitVaultWorkbenchLazy({
   const [branchModalOpen, setBranchModalOpen] = useState<boolean>(false);
   const [newBranchName, setNewBranchName] = useState<string>('');
   const [newBranchBase, setNewBranchBase] = useState<string>('main');
+  const [newBranchPackageCode, setNewBranchPackageCode] = useState<string>('');
   const [newBranchDesc, setNewBranchDesc] = useState<string>('');
 
   const [uploadModalOpen, setUploadModalOpen] = useState<boolean>(false);
   const [uploadFilePath, setUploadFilePath] = useState<string>('');
+  const [uploadPackageCode, setUploadPackageCode] = useState<string>('');
   const [uploadMessage, setUploadMessage] = useState<string>('');
   const [uploadConfidentiality, setUploadConfidentiality] = useState<VaultConfidentiality>('internal');
   const [uploadContentText, setUploadContentText] = useState<string>('');
@@ -196,7 +202,42 @@ export function GitVaultWorkbenchLazy({
       setLoading(true);
       setErrorMsg(null);
       try {
-        const res = await fetchPlmVaultSpaceOverview({ spaceKey: targetSpace, tag });
+        let res = await fetchPlmVaultSpaceOverview({ spaceKey: targetSpace, tag });
+        if (mode === 'version_space' && !tag && !res.tagSnapshot && res.baselineTags.length > 0) {
+          const mainHeadOid = res.branches.find((b) => b.branch_name === 'main')?.head_oid ?? null;
+          const latestTag = pickLatestBaselineTag(res.baselineTags, mainHeadOid);
+          if (latestTag) {
+            try {
+              const hydrated = await fetchPlmVaultSpaceOverview({
+                spaceKey: targetSpace,
+                tag: latestTag.tagName,
+              });
+              if (hydrated.tagSnapshot) {
+                res = hydrated;
+              } else {
+                const diffSnap = await fetchPlmVaultBranchDiff({
+                  spaceKey: targetSpace,
+                  tag: latestTag.tagName,
+                });
+                if (diffSnap.entries?.length) {
+                  res = {
+                    ...hydrated,
+                    tagSnapshot: {
+                      tagName: diffSnap.tagName || latestTag.tagName,
+                      entries: diffSnap.entries.map((entry) => ({
+                        path: entry.path,
+                        oid: entry.blobOid,
+                        lfsPointer: entry.lfsPointer,
+                      })),
+                    },
+                  };
+                }
+              }
+            } catch {
+              // Keep base overview if latest baseline snapshot hydration fails
+            }
+          }
+        }
         setOverview(res);
         if (res.tagSnapshot?.entries) {
           setTagEntries(res.tagSnapshot.entries.map((e) => ({ path: e.path, oid: e.oid })));
@@ -216,7 +257,7 @@ export function GitVaultWorkbenchLazy({
         setLoading(false);
       }
     },
-    [selectedBranch, selectedMrCode, selectedTag],
+    [mode, selectedBranch, selectedMrCode, selectedTag],
   );
 
   useEffect(() => {
@@ -317,7 +358,11 @@ export function GitVaultWorkbenchLazy({
       addPath(entry.path, overview?.tagSnapshot?.tagName || '基线版');
     }
     for (const diffFile of branchDiff?.files ?? []) {
-      addPath(diffFile.path, `${selectedBranch} 修订`, diffFile.status);
+      if (diffFile.status === 'D') {
+        fileMap.delete(diffFile.path);
+      } else {
+        addPath(diffFile.path, `${selectedBranch} 修订`, diffFile.status);
+      }
     }
     for (const lock of overview?.activeLocks ?? []) {
       if (!lock.branch_name || lock.branch_name === selectedBranch || selectedBranch === 'main') {
@@ -346,16 +391,23 @@ export function GitVaultWorkbenchLazy({
       onToast?.('请填写新设计分支名称');
       return;
     }
+    const resolvedPackageCode =
+      newBranchPackageCode.trim() ||
+      activeBranchRecord?.package_code?.trim() ||
+      defaultPackageCode?.trim() ||
+      spaceKey;
     setBusyKey('create_branch');
     try {
       const res = await createPlmVaultBranch({
         spaceKey,
         branchName: cleanName,
         baseBranch: newBranchBase || 'main',
+        packageCode: resolvedPackageCode,
         description: newBranchDesc.trim(),
       });
       setBranchModalOpen(false);
       setNewBranchName('');
+      setNewBranchPackageCode('');
       setNewBranchDesc('');
       setSelectedBranch(res.branch?.branch_name || cleanName);
       onToast?.(`已创建设计分支 ${res.branch?.branch_name || cleanName}`);
@@ -397,6 +449,9 @@ export function GitVaultWorkbenchLazy({
   const handleOpenUploadForPath = (targetPath = '') => {
     setEncryptedBlockBanner(null);
     setUploadFilePath(targetPath);
+    setUploadPackageCode(
+      activeBranchRecord?.package_code?.trim() || defaultPackageCode?.trim() || spaceKey,
+    );
     setUploadMessage('');
     setUploadContentText('');
     setUploadContentBase64(undefined);
@@ -426,6 +481,11 @@ export function GitVaultWorkbenchLazy({
       onToast?.('请填写受控文件路径与版本说明');
       return;
     }
+    const resolvedPackageCode =
+      uploadPackageCode.trim() ||
+      activeBranchRecord?.package_code?.trim() ||
+      defaultPackageCode?.trim() ||
+      spaceKey;
     setBusyKey('commit_file');
     setEncryptedBlockBanner(null);
     try {
@@ -434,6 +494,7 @@ export function GitVaultWorkbenchLazy({
         branchName: selectedBranch,
         filePath: cleanPath,
         message: cleanMsg,
+        packageCode: resolvedPackageCode,
         expectedHeadOid: activeBranchRecord?.head_oid ?? undefined,
         confidentiality: uploadConfidentiality,
         contentBase64: uploadContentBase64,
@@ -614,6 +675,9 @@ export function GitVaultWorkbenchLazy({
               data-vault-new-branch-btn="true"
               onClick={() => {
                 setNewBranchBase(selectedBranch || 'main');
+                setNewBranchPackageCode(
+                  activeBranchRecord?.package_code?.trim() || defaultPackageCode?.trim() || spaceKey,
+                );
                 setBranchModalOpen((v) => !v);
               }}
             >
@@ -689,6 +753,14 @@ export function GitVaultWorkbenchLazy({
             value={newBranchBase}
             onValueChange={setNewBranchBase}
             options={branchOptions}
+          />
+          <input
+            aria-label="归属受控包编码"
+            data-vault-branch-package-input="true"
+            style={inputStyle}
+            placeholder="归属受控包编码（如 PKG-001）"
+            value={newBranchPackageCode}
+            onChange={(e) => setNewBranchPackageCode(e.target.value)}
           />
           <input
             aria-label="分支变更说明"
@@ -917,6 +989,7 @@ export function GitVaultWorkbenchLazy({
                   {tags.map((tag) => {
                     const active = selectedTag === tag.tagName;
                     const linkedMr = mrByTag.get(tag.tagName);
+                    const matchingBranch = findBranchForBaselineTag(overview?.branches ?? [], tag);
                     return (
                       <div
                         key={tag.tagName}
@@ -939,10 +1012,15 @@ export function GitVaultWorkbenchLazy({
                         <div style={{ marginTop: 8 }}>
                           <Button
                             variant="outline"
+                            disabled={!matchingBranch}
                             data-vault-branch-from-baseline={tag.tagName}
                             onClick={(e) => {
                               e.stopPropagation();
-                              setNewBranchBase('main');
+                              if (!matchingBranch) return;
+                              setNewBranchBase(matchingBranch.branch_name);
+                              setNewBranchPackageCode(
+                                matchingBranch.package_code?.trim() || defaultPackageCode?.trim() || spaceKey,
+                              );
                               setNewBranchName(`from-${tag.tagName.replace(/[^a-zA-Z0-9._-]/g, '-')}`);
                               setNewBranchDesc(`基于正式基线 ${tag.tagName} 拉取设计分支`);
                               setBranchModalOpen(true);
@@ -950,6 +1028,14 @@ export function GitVaultWorkbenchLazy({
                           >
                             基于该基线拉新分支
                           </Button>
+                          {!matchingBranch && (
+                            <div
+                              style={{ fontSize: 12, color: 'var(--sw-muted-text)', marginTop: 6 }}
+                              data-vault-baseline-diverged={tag.tagName}
+                            >
+                              主线已推进，该历史基线仅供同源快照查阅
+                            </div>
+                          )}
                         </div>
                       </div>
                     );
@@ -1392,6 +1478,14 @@ export function GitVaultWorkbenchLazy({
                   placeholder="例如 cad/housing.step 或 bom/main-bom.csv"
                   value={uploadFilePath}
                   onChange={(e) => setUploadFilePath(e.target.value)}
+                />
+                <input
+                  aria-label="上传归属受控包编码"
+                  data-vault-upload-package="true"
+                  style={inputStyle}
+                  placeholder="归属受控包编码（如 PKG-001）"
+                  value={uploadPackageCode}
+                  onChange={(e) => setUploadPackageCode(e.target.value)}
                 />
                 <RdSelect
                   aria-label="文件密级"
