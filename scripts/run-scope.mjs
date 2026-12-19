@@ -9,7 +9,8 @@ const kit = 'packages/workbench-kit';
 const shell = 'plugins/workbench-shell';
 const web = 'apps/workbench-web';
 const rootTests = [
-  'scripts/plugin-scope.test.mjs', 'scripts/guard-fast.test.mjs', 'scripts/plugin-archive.test.mjs',
+  'scripts/plugin-scope.test.mjs', 'scripts/guard-fast.test.mjs', 'scripts/check-ui-drift.test.mjs',
+  'scripts/plugin-archive.test.mjs',
   'scripts/client-chunks.test.mjs', 'scripts/build-workbench-plugin.test.mjs', 'scripts/run-scope.test.mjs',
 ];
 const packages = readdirSync(resolve(root, 'packages'), { withFileTypes: true })

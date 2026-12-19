@@ -6,6 +6,13 @@ test('checkUiDriftRepo passes cleanly on the current repository baseline', () =>
   assert.deepEqual(checkUiDriftRepo(), []);
   assert.deepEqual(uiDriftBaseline.bareSelect, {});
   assert.deepEqual(uiDriftBaseline.cardLeftAccent, {});
+  assert.equal(uiDriftBaseline.rawHttpJargon, undefined);
+  assert.equal(uiDriftBaseline.nestedDrawer, undefined);
+  for (const key of ['browserDialog', 'fixedWideLayout']) {
+    const limits = Object.values(uiDriftBaseline[key] ?? {});
+    assert.ok(limits.every(n => Number.isInteger(n) && n > 0));
+    assert.ok(limits.reduce((sum, n) => sum + n, 0) <= 3, key);
+  }
 });
 
 test('bare <select> in client views fails immediately while Radix/Kit <Select> passes', () => {
@@ -75,4 +82,88 @@ test('ratchet allowlists allow equal/fewer occurrences and block any increase', 
 
   assert.deepEqual(checkUiDriftFile(file, oneDashed), []);
   assert.equal(checkUiDriftFile(file, twoDashed)[0]?.rule, 'ui-drift/dashed-border');
+});
+
+const panel = 'plugins/hub/src/client/Panel.tsx';
+const stylesheet = 'plugins/hub/src/client/panel.css';
+
+test('browser dialogs fail, local callbacks and kit dialogs pass', () => {
+  for (const name of ['confirm', 'alert', 'prompt']) {
+    for (const prefix of ['', 'window.', 'window?.']) {
+      const hits = checkUiDriftFile(panel, `${prefix}${name}("Continue?")`);
+      assert.equal(hits[0]?.rule, 'ui-drift/browser-dialog');
+      assert.match(hits[0].message, /ConfirmDangerDialog/);
+    }
+  }
+  assert.deepEqual(checkUiDriftFile(panel, `
+    // window.confirm("Continue?")
+    const note = "alert()";
+    function Panel({ confirm }) {
+      return <ConfirmDangerDialog onConfirm={() => confirm()} />;
+    }
+    modal.confirm();
+  `), []);
+  assert.equal(checkUiDriftFile(panel, 'function run(prompt) { prompt() } prompt()')[0]?.rule, 'ui-drift/browser-dialog');
+});
+
+test('HTTP status jargon fails in text, properties and templates but status checks and friendly feedback pass', () => {
+  for (const source of [
+    'const msg = "403 Forbidden";',
+    'const x = <p>500 Internal Server Error</p>;',
+    'const x = <Notice title="HTTP 403" />;',
+    'const msg = `HTTP 500: ${reason}`;',
+    'const msg = "502 Bad Gateway";',
+  ]) {
+    assert.equal(checkUiDriftFile(panel, source)[0]?.rule, 'ui-drift/raw-http-jargon');
+  }
+  assert.deepEqual(checkUiDriftFile(panel, `
+    /* HTTP 500 */
+    console.warn("403 Forbidden");
+    if (status === 403) return <p>You need permission to view this page.</p>;
+  `), []);
+});
+
+test('fixed widths start at 1000px in CSS, inline styles and Tailwind, excluding queries and caps', () => {
+  for (const [file, source] of [
+    [stylesheet, '.box { width: 1000px; }'],
+    [stylesheet, '@media (min-width: 1300px) { .box { min-width: 1100px } }'],
+    [panel, 'const css = `.box { min-width: 1020px; }`;'],
+    [panel, 'const x = <div style={{ minWidth: 1000 }} />;'],
+    [panel, 'const x = <div style={{ width: "1200px" }} />;'],
+    [panel, 'const x = <div className="md:w-[1024px]" />;'],
+    [panel, 'const x = <div className="min-w-[2000px]" />;'],
+  ]) {
+    assert.equal(checkUiDriftFile(file, source)[0]?.rule, 'ui-drift/fixed-wide-layout', source);
+  }
+  assert.deepEqual(checkUiDriftFile(stylesheet, `
+    /* width: 1234px; */
+    @media (min-width: 1200px) { .box { width: 999px; max-width: 1500px; } }
+  `), []);
+  assert.deepEqual(checkUiDriftFile(panel, `
+    // const old = { width: 1200 };
+    const x = <div style={{ width: "100%", minWidth: 999, maxWidth: 1440 }} className="max-w-[1200px] w-[999px]" />;
+  `), []);
+});
+
+test('drawer nesting follows JSX descendants through fragments and expressions, excluding siblings and comments', () => {
+  const nested = 'const x = <DetailDrawer><>{open && <section><DetailDrawer /></section>}</></DetailDrawer>;';
+  assert.equal(checkUiDriftFile(panel, nested)[0]?.rule, 'ui-drift/nested-drawer');
+  assert.deepEqual(checkUiDriftFile(panel, `
+    const x = <><DetailDrawer>{/* <DetailDrawer /> */}</DetailDrawer><DetailDrawer /></>;
+    const demo = "<DetailDrawer><DetailDrawer /></DetailDrawer>";
+  `), []);
+});
+
+test('each new rule enforces the exact per-file limit and defaults to zero elsewhere', () => {
+  for (const [key, rule, source] of [
+    ['browserDialog', 'browser-dialog', 'window.alert("Oops");'],
+    ['rawHttpJargon', 'raw-http-jargon', 'show("HTTP 500");'],
+    ['fixedWideLayout', 'fixed-wide-layout', 'render(<div style={{ width: 1280 }} />);'],
+    ['nestedDrawer', 'nested-drawer', 'render(<DetailDrawer><DetailDrawer /></DetailDrawer>);'],
+  ]) {
+    const baseline = { [key]: { [panel]: 1 } };
+    assert.deepEqual(checkUiDriftFile(panel, source, baseline), []);
+    assert.equal(checkUiDriftFile(panel, source.repeat(2), baseline)[0]?.rule, 'ui-drift/' + rule);
+    assert.equal(checkUiDriftFile('plugins/hub/src/client/Other.tsx', source, baseline)[0]?.rule, 'ui-drift/' + rule);
+  }
 });

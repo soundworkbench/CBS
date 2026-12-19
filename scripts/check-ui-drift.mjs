@@ -38,19 +38,86 @@ function stripComments(text) {
     .replace(/(^|[^:\\])\/\/[^\n]*/g, '$1');
 }
 
-function countBareSelects(file, text) {
-  if (!/\.tsx$/.test(file) || !/<\s*select(?:\s|>|\/)/.test(text)) return 0;
+const DIALOG_NAME_RE = /^(?:confirm|alert|prompt)$/;
+const DIALOG_CALL_RE = /\b(?:confirm|prompt|alert)\b\s*(?:['"`]\s*\]|\)|\?\.|\(|\/)/;
+const HTTP_JARGON_RE = /\b(?:HTTP\s*[45]\d\d|[45]\d\d\s+(?:Bad Request|Unauthorized|Forbidden|Not Found|Method Not Allowed|Request Timeout|Conflict|Too Many Requests|Internal Server Error|Bad Gateway|Service Unavailable|Gateway Timeout))\b/gi;
+const WIDE_CANDIDATE_RE = /(?:(?<![\w-])(?:min-?)?width['"]?\s*:\s*['"`(\s]*(?:\d(?:_?\d){3}|\/)|\bw-\[\d{4})/i;
+const DRAWER_TAG_RE = /<\s*(?:[\w$]+\.)*DetailDrawer\b/g;
+const WIDE_CSS_RE = /(?:^|[;{}])\s*(?:min-)?width\s*:\s*\d{4,}(?:\.\d+)?px\b/gi;
+const WIDE_CLASS_RE = /(?<![\w-])(?:min-)?w-\[\d{4,}(?:\.\d+)?px\]/g;
+
+function countWideStyles(text) {
+  // Match declarations, excluding query conditions such as @media (min-width: ...).
+  const css = text.replace(/\/\*[\s\S]*?\*\//g, '');
+  return (css.match(WIDE_CSS_RE)?.length ?? 0) + (css.match(WIDE_CLASS_RE)?.length ?? 0);
+}
+
+function localBindings(ts, tree) {
+  // Resolve local callbacks and imports named "confirm" without loading dependencies or DOM globals.
+  const options = { noLib: true, noResolve: true, types: [] };
+  const host = ts.createCompilerHost(options);
+  host.getSourceFile = name => name === tree.fileName ? tree : undefined;
+  return ts.createProgram([tree.fileName], options, host).getTypeChecker();
+}
+
+function countClientPatterns(file, text) {
+  const counts = { bareSelect: 0, browserDialog: 0, rawHttpJargon: 0, fixedWideLayout: 0, nestedDrawer: 0 };
+  if (file.endsWith('.css')) {
+    counts.fixedWideLayout = countWideStyles(text);
+    return counts;
+  }
+  // Share a single syntax tree, and avoid parsing files without candidate tokens.
+  if (!/<\s*select(?:\s|>|\/)/.test(text) && !DIALOG_CALL_RE.test(text)
+    && !text.match(HTTP_JARGON_RE) && !WIDE_CANDIDATE_RE.test(text.replace(/\/\*[\s\S]*?\*\//g, ''))
+    && (text.match(DRAWER_TAG_RE)?.length ?? 0) < 2) return counts;
+
   const ts = require('typescript');
   const tree = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
-  let count = 0;
-  function visit(node) {
-    if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
-      if (node.tagName.getText(tree) === 'select') count += 1;
+  let checker;
+  function isBrowserDialog(callee) {
+    const target = ts.skipParentheses(callee);
+    if (ts.isIdentifier(target) && DIALOG_NAME_RE.test(target.text)) {
+      checker ??= localBindings(ts, tree);
+      return !checker.getSymbolAtLocation(target);
     }
-    ts.forEachChild(node, visit);
+    if (ts.isPropertyAccessExpression(target) || ts.isElementAccessExpression(target)) {
+      if (target.expression.getText(tree) !== 'window') return false;
+      if (ts.isPropertyAccessExpression(target)) return DIALOG_NAME_RE.test(target.name.text);
+      return ts.isStringLiteralLike(target.argumentExpression) && DIALOG_NAME_RE.test(target.argumentExpression.text);
+    }
+    return false;
   }
-  visit(tree);
-  return count;
+
+  function visit(node, drawerDepth) {
+    if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
+      if (node.tagName.getText(tree) === 'select') counts.bareSelect++;
+    }
+    if (ts.isJsxElement(node) || ts.isJsxSelfClosingElement(node)) {
+      const opening = ts.isJsxElement(node) ? node.openingElement : node;
+      if (opening.tagName.getText(tree).split('.').at(-1) === 'DetailDrawer') {
+        if (drawerDepth > 0) counts.nestedDrawer++;
+        drawerDepth++;
+      }
+    }
+    if (ts.isCallExpression(node) && isBrowserDialog(node.expression)) counts.browserDialog++;
+    if (ts.isPropertyAssignment(node) && /^(?:width|minWidth|min-width)$/.test(node.name.text)) {
+      const value = ts.skipParentheses(node.initializer);
+      if ((ts.isNumericLiteral(value) && Number(value.text) >= 1000)
+        || (ts.isStringLiteralLike(value) && /^\s*\d{4,}(?:\.\d+)?px\s*$/i.test(value.text))) {
+        counts.fixedWideLayout++;
+      }
+    }
+    if (ts.isStringLiteralLike(node) || ts.isTemplateLiteralToken(node) || ts.isJsxText(node)) {
+      counts.fixedWideLayout += countWideStyles(node.text);
+      const parent = node.parent;
+      if (!(ts.isCallExpression(parent) && parent.expression.getText(tree).startsWith('console.'))) {
+        counts.rawHttpJargon += node.text.match(HTTP_JARGON_RE)?.length ?? 0;
+      }
+    }
+    ts.forEachChild(node, child => visit(child, drawerDepth));
+  }
+  visit(tree, 0);
+  return counts;
 }
 
 /**
@@ -63,7 +130,8 @@ export function checkUiDriftFile(file, text, baseline = uiDriftBaseline) {
   const cleaned = stripComments(text);
 
   // 1. Bare <select> elements in client views
-  const bareSelectCount = countBareSelects(file, text);
+  const counts = countClientPatterns(file, text);
+  const bareSelectCount = counts.bareSelect;
   if (bareSelectCount > ratchetLimit(baseline?.bareSelect, file)) {
     violations.push({
       rule: 'ui-drift/bare-select',
@@ -114,6 +182,16 @@ export function checkUiDriftFile(file, text, baseline = uiDriftBaseline) {
     }
   }
 
+  for (const [key, name, advice] of [
+    ['browserDialog', 'browser-dialog', 'use ConfirmDangerDialog from @soundworkbench/workbench-kit or inline feedback'],
+    ['rawHttpJargon', 'raw-http-jargon', 'explain the problem and next step in plain language'],
+    ['fixedWideLayout', 'fixed-wide-layout', 'use responsive sizing instead of a fixed width of 1000px or more'],
+    ['nestedDrawer', 'nested-drawer', 'show a single DetailDrawer at a time'],
+  ]) {
+    if (counts[key] <= ratchetLimit(baseline?.[key], file)) continue;
+    const rule = 'ui-drift/' + name;
+    violations.push({ rule, file, message: `${file}: ${rule} — found ${counts[key]} occurrence(s); ${advice}` });
+  }
   return violations;
 }
 
