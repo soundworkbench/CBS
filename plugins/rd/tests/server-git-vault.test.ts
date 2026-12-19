@@ -1875,10 +1875,19 @@ describe('PLM Headless Bare Git+LFS Controlled Vault (Phase 2A)', () => {
     expect(memberOverwriteReject.body.code).toBe('FORBIDDEN_SIGNOFF_ROLE');
 
     // 5. Peer reviewer (102) rejects review -> another rd_member (103) cannot overwrite 102's rejection
+    //    either directly with approved or via two-step hijack (rejected -> approved)
     const peerReject = await invoke('plmVaultMergeRequestSignoff', 102, {
       body: { mrCode, party: 'review', decision: 'rejected', comment: 'needs fix' },
     });
     expect(peerReject.status).toBe(200);
+
+    const otherMemberHijackReject = await invoke('plmVaultMergeRequestSignoff', 103, {
+      body: { mrCode, party: 'review', decision: 'rejected', comment: 'hijack rejector slot' },
+    });
+    expect(otherMemberHijackReject.status).toBe(403);
+    expect(otherMemberHijackReject.body.code).toBe('FORBIDDEN_SIGNOFF_OVERRIDE');
+    const mrAfterHijackAttempt = tables.rd_plm_vault_merge_requests.find((r) => r.mr_code === mrCode)!;
+    expect(String(mrAfterHijackAttempt.signoffs_json.review.userId)).toBe('102');
 
     const otherMemberOverwrite = await invoke('plmVaultMergeRequestSignoff', 103, {
       body: { mrCode, party: 'review', decision: 'approved' },

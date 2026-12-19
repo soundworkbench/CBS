@@ -1617,6 +1617,21 @@ export async function signoffVaultMergeRequest(
     ...parseJsonMap<Partial<Record<SignoffParty, SignoffSlot>>>(mr.signoffs_json, {}),
   };
 
+  const existingSlot = signoffs[input.party];
+  if (
+    existingSlot?.status === 'rejected' &&
+    existingSlot.userId != null &&
+    String(existingSlot.userId) !== String(actor.userId) &&
+    !isGitVaultPrivileged(actor)
+  ) {
+    throw new GitVaultError(
+      'FORBIDDEN_SIGNOFF_OVERRIDE',
+      403,
+      `当前角色无权覆盖他人在「${input.party}」节点的拒签意见`,
+      { party: input.party },
+    );
+  }
+
   if (input.decision === 'approved') {
     if (
       input.party === 'review' &&
@@ -1643,21 +1658,6 @@ export async function signoffVaultMergeRequest(
         403,
         `同一用户不可兼签多个四方会签节点（已签署：${alreadySignedParty}）`,
         { party: input.party, alreadySignedParty },
-      );
-    }
-    const existingSlot = signoffs[input.party];
-    if (
-      existingSlot?.status === 'rejected' &&
-      existingSlot.userId != null &&
-      String(existingSlot.userId) !== String(actor.userId) &&
-      (input.party === 'design' || input.party === 'review') &&
-      !isGitVaultPrivileged(actor)
-    ) {
-      throw new GitVaultError(
-        'FORBIDDEN_SIGNOFF_OVERRIDE',
-        403,
-        `当前角色无权覆盖他人在「${input.party}」节点的拒签意见`,
-        { party: input.party },
       );
     }
   }
