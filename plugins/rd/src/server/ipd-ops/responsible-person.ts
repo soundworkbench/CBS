@@ -8,6 +8,12 @@ type Person = { name: string; userId: string | null; departmentName?: string };
 type Actor = { name: string; userId?: string | null };
 type OwnerInput = { ownerName?: string; ownerUserId?: string | null; ownerDepartmentName?: string };
 type TaskInput = { assigneeName?: string; assigneeUserId?: string | null; assigneeDepartmentName?: string };
+type IncomingAssignment = {
+  ownerName?: string | null;
+  ownerUserId?: string | null;
+  assigneeName?: string | null;
+  assigneeUserId?: string | null;
+};
 type Row = Record<string, any>;
 
 async function directoryIndex(db: Database, transaction?: unknown) {
@@ -68,15 +74,19 @@ export async function itemAssignment(db: Database, transaction: unknown, data: O
 // unverified external ID can assign a host account.
 export function incomingAssignments(db: Database, transaction?: unknown) {
   let directory: ReturnType<typeof directoryIndex> | undefined;
-  return async (item: OwnerInput & TaskInput, previous?: Row, task = false) => {
+  return async (item: IncomingAssignment, previous?: Row, task = false) => {
     const prefix = task ? 'assignee' : 'owner';
     const nameKey = prefix + '_name';
     const idKey = prefix + '_user_id';
     const edited = parseLocalEditedFields(previous?.local_edited_fields);
     const departmentKey = prefix + '_department_name';
     if (edited.has(nameKey) || edited.has(idKey) || edited.has(departmentKey)) return {};
-    const name = personName(sanitizeEmployeeDisplayName(task ? item.assigneeName : item.ownerName));
+    const rawName = task ? item.assigneeName : item.ownerName;
     const id = task ? item.assigneeUserId : item.ownerUserId;
+    if (rawName === undefined && id === undefined) return {};
+    // Only an explicit clear revokes access. A rejected role label is not a clear.
+    if (!rawName && !id) return { [nameKey]: '', [idKey]: null, [departmentKey]: null };
+    const name = personName(sanitizeEmployeeDisplayName(rawName));
     if (!name && !id) return {};
     const { byId, byName, authoritative } = await (directory ??= directoryIndex(db, transaction));
     const match = id ? byId.get(id) : byName.get(name.toLowerCase());

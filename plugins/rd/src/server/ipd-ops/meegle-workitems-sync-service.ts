@@ -159,6 +159,7 @@ export async function syncMeegleWorkItemsToDb(
 
   await runInIpdOpsTransaction(db, 'sync_meegle_work_items', async (transaction) => {
     const txOpts = transaction ? { transaction } : {};
+    // Keep omitted assignment fields undefined on updates. Only inserts need a default name.
     const assignment = incomingAssignments(db, transaction);
     const nativeProjectIds = await loadNativeProjectIds(db, txOpts);
 
@@ -725,8 +726,10 @@ export async function syncMeegleWorkItemsToDb(
           root_cause: item.rootCause,
           status: item.status,
           ...(!existingMeegle && { owner_name: '' }),
-          ...(mappedSourceType === 'customer_complaint'
-            ? { owner_name: item.ownerName } : await assignment(item, existingMeegle)),
+          // Complaints use display names only, but explicit clears still remove any stale binding.
+          ...(mappedSourceType === 'customer_complaint' && (item.ownerName || item.ownerUserId)
+            ? (item.ownerName ? { owner_name: item.ownerName } : {})
+            : await assignment(item, existingMeegle)),
           source_system: 'meegle',
           external_work_item_id: item.externalWorkItemId,
           external_item_type: item.externalItemType,

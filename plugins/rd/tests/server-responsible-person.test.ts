@@ -163,6 +163,41 @@ describe('责任人目录与飞书同步', () => {
     expect(await visible()).toEqual(new Set(['P-T2', 'P-R2', 'P-I2']));
   });
 
+  it.each([
+    { name: '', id: null },
+    { name: '', id: undefined },
+    { name: undefined, id: null },
+    { name: null, id: undefined },
+    { name: undefined, id: '' },
+  ])('revokes task, risk and issue project access immediately on a sync clear ($name, $id)', async ({ name, id }) => {
+    const codes = ['P-T', 'P-R', 'P-I'];
+    const { db, tasks, risks, issues } = fixture(codes.map(work_item_id => ({ work_item_id })));
+    const visible = async () => (await new ProjectScope(db, {
+      userId: selected.ownerUserId, displayName: selected.ownerName, roles: ['rd_member'],
+    }).visible()).codes;
+    const sync = (task: Row, owner: Row) => syncMeegleWorkItemsToDb(db, {
+      tasks: [{ ...base, projectId: 'P-T', externalWorkItemId: 'T', ...task }],
+      risks: [{ ...base, projectId: 'P-R', externalWorkItemId: 'R', ...owner }],
+      issues: [{ ...base, projectId: 'P-I', externalWorkItemId: 'I', externalItemType: '06', ...owner }],
+    });
+    await sync({ assigneeName: selected.ownerName, assigneeUserId: selected.ownerUserId }, selected);
+    tasks[0].assignee_department_name = '测试组';
+    risks[0].owner_department_name = issues[0].owner_department_name = '测试组';
+    await sync({}, {});
+    expect(await visible()).toEqual(new Set(codes));
+    expect(tasks[0]).toMatchObject({ assignee_name: '示例乙', assignee_user_id: '2', assignee_department_name: '测试组' });
+    for (const row of [risks[0], issues[0]]) {
+      expect(row).toMatchObject({ owner_name: '示例乙', owner_user_id: '2', owner_department_name: '测试组' });
+    }
+
+    await sync({ assigneeName: name, assigneeUserId: id }, { ownerName: name, ownerUserId: id });
+    expect(await visible()).toEqual(new Set());
+    expect(tasks[0]).toMatchObject({ project_id: 'P-T', assignee_name: '', assignee_user_id: null, assignee_department_name: null });
+    for (const row of [risks[0], issues[0]]) {
+      expect(row).toMatchObject({ owner_name: '', owner_user_id: null, owner_department_name: null });
+    }
+  });
+
   it('keeps local risk and issue reassignments across sync without enabling any other writes', async () => {
     const { db, risks, issues } = fixture();
     const sync = () => syncMeegleWorkItemsToDb(db, {
@@ -280,6 +315,9 @@ describe('责任人目录与飞书同步', () => {
     risks[0].local_edited_fields = ['owner_user_id'];
     issues[0].local_edited_fields = ['owner_name'];
     await sync('示例甲');
+    expect(tasks[0]).toMatchObject({ assignee_name: '同名', assignee_user_id: '4' });
+    for (const row of [risks[0], issues[0]]) expect(row).toMatchObject({ owner_name: '示例乙', owner_user_id: '2' });
+    await sync('');
     expect(tasks[0]).toMatchObject({ assignee_name: '同名', assignee_user_id: '4' });
     for (const row of [risks[0], issues[0]]) expect(row).toMatchObject({ owner_name: '示例乙', owner_user_id: '2' });
     risks[0].local_edited_fields = [];
