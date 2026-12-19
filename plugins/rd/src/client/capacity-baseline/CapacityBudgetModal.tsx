@@ -1,3 +1,5 @@
+import { Button } from '@soundworkbench/workbench-kit/patterns';
+import { X } from 'lucide-react';
 import { RdSelect } from '../ui/RdSelect';
 import { Overlay } from '../ui/Overlay';
 import React, { useEffect, useState } from 'react';
@@ -132,14 +134,9 @@ export const CapacityBudgetModal: React.FC<CapacityBudgetModalProps> = ({
               按 1 FTE ≈ {DEFAULT_MONTHLY_HOURS_PER_FTE} 小时/月自动换算，可按节假日手动微调
             </div>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            style={secondaryBtnStyle(submitting)}
-            disabled={submitting}
-          >
-            关闭
-          </button>
+          <Button type="button" variant="ghost" size="icon-sm" aria-label="关闭" disabled={submitting} onClick={onClose}>
+            <X size={16} aria-hidden="true" />
+          </Button>
         </div>
 
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>

@@ -1,5 +1,6 @@
 import { errorText } from '../api/feedback';
 import { Checkbox } from '@soundworkbench/workbench-kit/patterns';
+import { TabList } from '../ui/TabList';
 import { RdSelect } from '../ui/RdSelect';
 import React, { useCallback, useEffect, useState } from 'react';
 import {
@@ -278,27 +279,18 @@ export const GtmFirstOrdersPanel: React.FC<GtmFirstOrdersPanelProps> = ({
         )}
 
         <div style={styles.filterRow}>
-          <button
-            type="button"
-            onClick={() => setTypeFilter('')}
-            style={gtmButton(typeFilter === '' ? 'primary' : 'neutral')}
-          >
-            全部记录
-          </button>
-          <button
-            type="button"
-            onClick={() => setTypeFilter('lighthouse_order')}
-            style={gtmButton(typeFilter === 'lighthouse_order' ? 'primary' : 'neutral')}
-          >
-            前三单样板点
-          </button>
-          <button
-            type="button"
-            onClick={() => setTypeFilter('win_loss_review')}
-            style={gtmButton(typeFilter === 'win_loss_review' ? 'primary' : 'neutral')}
-          >
-            Win/Loss 复盘
-          </button>
+          <TabList className="sw-tabs" data-variant="pill" aria-label="按记录类型筛选">
+            {([
+              ['', '全部记录'],
+              ['lighthouse_order', '前三单样板点'],
+              ['win_loss_review', 'Win/Loss 复盘'],
+            ] as const).map(([value, label]) => (
+              <button key={value} type="button" role="tab" aria-selected={typeFilter === value}
+                onClick={() => setTypeFilter(value)}>
+                {label}
+              </button>
+            ))}
+          </TabList>
         </div>
 
         {errorMsg && (
