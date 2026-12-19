@@ -11,7 +11,6 @@ import { deferPanel } from '../deferPanel';
 
 export const GtmHubView = deferPanel(() => import('../gtm').then(m => m.GtmHubView));
 export const PlmView = deferPanel(() => import('../plm/PlmView').then(m => m.PlmView));
-export const OverviewView = deferPanel(() => import('./OverviewView').then(m => m.OverviewView));
 export const CbbShelfView = deferPanel(() => import('./CbbShelfView').then(m => m.CbbShelfView));
 export const InsightsView = deferPanel(() => import('./InsightsView').then(m => m.InsightsView));
 export const ProjectDetailPage = deferPanel(() => import('./ProjectDetailPage').then(m => m.ProjectDetailPage));
@@ -23,7 +22,7 @@ export function signoffTarget(pathname: string, search: string) {
     try { return decodeURIComponent(match[1]); } catch { return ''; }
   }
   const params = new URLSearchParams(search);
-  if (/^\/rd(?:\/plm(?:\/ecn)?)?\/?$/.test(pathname) && params.get('mode') === 'signoff') {
+  if (/^\/rd(?:\/plm(?:\/(?:ecn|changes))?)?\/?$/.test(pathname) && params.get('mode') === 'signoff') {
     return params.get('ecrId')?.trim() ?? '';
   }
 }
@@ -43,17 +42,18 @@ const panels = {
   ...adminPanels,
   gtm: GtmHubView,
   plm: PlmView,
-  overview: OverviewView,
   cbb: CbbShelfView,
   insights: InsightsView,
 };
 
-export function preloadPanelRoute(path: string, mcp: { preload: () => Promise<unknown> }) {
+type AppPanels = Record<'mcp' | 'overview', { preload: () => Promise<unknown> }>;
+
+export function preloadPanelRoute(path: string, appPanels: AppPanels) {
   const [pathname, rawSearch = ''] = path.split(/[?#]/);
   if (signoffTarget(pathname, rawSearch) !== undefined) return SignoffPage.preload();
   const tab = rawSearch ? (new URLSearchParams(rawSearch).get('tab') ?? undefined) : undefined;
   const route = readInitialRoute(undefined, { pathname, search: rawSearch ? `?${rawSearch}` : '', hash: '' });
-  if (route.nav === 'mcp') return mcp.preload();
+  if (route.nav === 'mcp' || route.nav === 'overview') return appPanels[route.nav].preload();
   const panel = panels[route.nav].preload();
   if (route.projectDetailId) {
     return Promise.all([

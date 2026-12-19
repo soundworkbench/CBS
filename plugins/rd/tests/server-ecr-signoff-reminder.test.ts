@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 vi.mock("@nocobase/database", () => ({ defineCollection: (c: any) => c }));
 import { signoffActions } from '../src/server/plm/signoff-actions';
 import { hasRdAccount, isSignoffSession } from '../src/server/plm/signoff-access';
-import { nextReminderDelay, runReminders, saveRule } from '../src/server/plm/signoff-reminders';
+import { nextReminderDelay, reminderSettings, runReminders, saveRule, scheduleReminders } from '../src/server/plm/signoff-reminders';
 
 function fixture() {
   const key = 'a'.repeat(64);
@@ -127,7 +127,7 @@ describe('ECR reminders', () => {
     directory.linked_user_id = 8;
     models.users = { findOne: vi.fn(async () => ({ feishuOpenId: 'demo-target' })) };
     await saveRule(db, { version: 0, immediate: true, daily: true, dry_run: false }, '3');
-    const options = { env: { RD_ECR_SIGNOFF_REMINDER_ENABLED: 'true' } };
+    const options = { env: { RD_ECR_SIGNOFF_REMINDER_ENABLED: 'true' }, now: new Date('2026-12-18T01:00:00Z') };
     await runReminders(db, 'daily', {}, options);
     expect(models.users.findOne).toHaveBeenCalledWith(expect.objectContaining({ where: { id: '8' } }));
     directory.linked_user_id = 9;
@@ -137,6 +137,47 @@ describe('ECR reminders', () => {
   it('uses 09:00 Asia/Shanghai across calendar boundaries', () => {
     expect(nextReminderDelay(Date.parse('2026-12-31T00:59:59Z'))).toBe(1000);
     expect(nextReminderDelay(Date.parse('2026-12-31T01:00:00Z'))).toBe(86400000);
+    const friday = Date.parse('2026-12-18T09:00:00+08:00');
+    expect(friday + nextReminderDelay(friday)).toBe(Date.parse('2026-12-21T09:00:00+08:00'));
+    expect(friday + nextReminderDelay(friday, false)).toBe(Date.parse('2026-12-19T09:00:00+08:00'));
+    expect(nextReminderDelay(Date.parse('2026-12-20T00:59:59Z'))).toBe(86401000);
+  });
+  it('defaults new and legacy rules to weekdays, gating only scheduled runs', async () => {
+    const { db, audit } = fixture();
+    const rule = { version: 1, immediate: true, daily: true, dry_run: true };
+    expect((await reminderSettings(db)).rule.workdaysOnly).toBe(true);
+    audit.push({ action: 'ecr_signoff_rule', detail_json: rule });
+    expect((await reminderSettings(db)).rule.workdaysOnly).toBe(true);
+    const options = { env: { RD_ECR_SIGNOFF_REMINDER_ENABLED: 'true' }, now: new Date('2026-12-18T16:00:00Z') };
+    expect(await runReminders(db, 'daily', {}, options)).toBeUndefined();
+    expect(audit).toHaveLength(1);
+    expect(await runReminders(db, 'manual', {}, options)).toMatchObject({ pending: 2 });
+    expect(await runReminders(db, 'immediate', { ecrNo: 'ECR-1' }, options)).toMatchObject({ pending: 2 });
+    await expect(saveRule(db, { ...rule, workdaysOnly: 'false' }, '3')).rejects.toMatchObject({ status: 400 });
+    await saveRule(db, { ...rule, workdaysOnly: false }, '3');
+    expect((await reminderSettings(db)).rule).toMatchObject({ version: 2, workdaysOnly: false });
+    expect(await runReminders(db, 'daily', {}, options)).toMatchObject({ pending: 2 });
+  });
+  it('replans the pending timer when the administrator enables weekend reminders', async () => {
+    const { db } = fixture();
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-18T09:00:00+08:00'));
+    const stop = scheduleReminders(db, vi.fn());
+    try {
+      await vi.advanceTimersByTimeAsync(0);
+      await vi.advanceTimersToNextTimerAsync();
+      expect(new Date().toISOString()).toBe('2026-12-21T01:00:00.000Z');
+      await vi.advanceTimersByTimeAsync(4 * 86400000);
+      await saveRule(db, { version: 0, immediate: true, daily: true, dry_run: true, workdaysOnly: false }, '3');
+      await vi.advanceTimersByTimeAsync(0);
+      await vi.advanceTimersToNextTimerAsync();
+      expect(new Date().toISOString()).toBe('2026-12-26T01:00:00.000Z');
+      stop();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      stop();
+      vi.useRealTimers();
+    }
   });
   it('previews safely, skips signed nodes and reserves one delivery per node per local day', async () => {
     const { db, other, sent } = fixture();
@@ -147,7 +188,7 @@ describe('ECR reminders', () => {
     const options = { env, transport, now: new Date('2026-12-19T15:59:00Z') };
     const input = { ecrNo: 'ECR-1' };
     expect(await runReminders(db, 'immediate', input, options)).toMatchObject({ dry_run: true, pending: 1 });
-    const rule = { version: 0, immediate: true, daily: true, dry_run: false };
+    const rule = { version: 0, immediate: true, daily: true, dry_run: false, workdaysOnly: false };
     await saveRule(db, rule, '3');
     await expect(saveRule(db, rule, '3')).rejects.toMatchObject({ status: 409 });
     await runReminders(db, 'daily', {}, { ...options, env: {} });

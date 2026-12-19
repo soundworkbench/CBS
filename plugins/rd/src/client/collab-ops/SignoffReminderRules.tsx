@@ -3,14 +3,15 @@ import type { APIClientLike } from '@nocobase/client';
 import { Button, Switch, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@soundworkbench/workbench-kit/patterns';
 import { requestAction } from '../api/workbenchApi';
 
-interface Rule { immediate: boolean; daily: boolean; dry_run: boolean; version: number }
+interface Rule { immediate: boolean; daily: boolean; workdaysOnly: boolean; dry_run: boolean; version: number }
 interface Log extends Rule {
   id: string; time: string; operator: string; trigger?: 'immediate' | 'daily' | 'manual';
   pending: number; sent: number; skipped: number; failed: number; ecrNo?: string;
 }
 interface Settings { enabled: boolean; rule: Rule; logs?: Log[] }
-const labels = { immediate: '发起会签时提醒', daily: '每日 09:00 催办（北京时间）', dry_run: '仅预演' };
-const triggers = { immediate: '发起会签', daily: '每日催办', manual: '手动执行' };
+const labels = { immediate: '发起会签时提醒', daily: '定时催办（北京时间 09:00）', dry_run: '仅预演' };
+const triggers = { immediate: '发起会签', daily: '定时催办', manual: '手动执行' };
+const frequency = (workdaysOnly: boolean) => workdaysOnly ? '仅工作日' : '每日';
 
 export function SignoffReminderRules({ client }: { client: APIClientLike | null }) {
   const [state, setState] = useState<Settings>();
@@ -33,7 +34,7 @@ export function SignoffReminderRules({ client }: { client: APIClientLike | null 
         : { action: 'plmEcrReminderSettings' }) });
       if (signal?.aborted) return;
       setState(res.data);
-      if (mode !== 'preview') setDraft(res.data.rule);
+      if (mode !== 'preview') setDraft({ ...res.data.rule, workdaysOnly: res.data.rule.workdaysOnly ?? true });
       if (mode === 'save') setMessage('催办规则已保存');
     } catch (err) {
       if (!signal?.aborted) setMessage(err instanceof Error ? err.message : '催办操作失败');
@@ -58,6 +59,16 @@ export function SignoffReminderRules({ client }: { client: APIClientLike | null 
             onCheckedChange={value => setDraft({ ...draft, [key]: value })} />{labels[key]}
         </label>)}
       </div>
+      <fieldset disabled={busy || !draft.daily}>
+        <legend>催办频率</legend>
+        <div className="flex flex-wrap gap-4">
+          {[true, false].map(workdaysOnly => <label key={frequency(workdaysOnly)} className="flex items-center gap-2">
+            <input type="radio" name="signoff-frequency" checked={draft.workdaysOnly === workdaysOnly}
+              onChange={() => setDraft({ ...draft, workdaysOnly })} />
+            {frequency(workdaysOnly)}
+          </label>)}
+        </div>
+      </fieldset>
       <div className="flex flex-wrap gap-2">
         <Button disabled={busy} onClick={() => load('save')}>保存规则</Button>
         <Button disabled={busy} variant="outline" onClick={() => load('preview')}>预演未签催办</Button>
@@ -77,7 +88,8 @@ export function SignoffReminderRules({ client }: { client: APIClientLike | null 
           <TableCell>{log.dry_run ? '预演' : '受控发送'}</TableCell>
           <TableCell>{log.trigger
             ? [log.ecrNo, '待签 ' + log.pending, '发送 ' + log.sent, '跳过 ' + log.skipped, '失败 ' + log.failed].filter(Boolean).join(' · ')
-            : '即时' + (log.immediate ? '开启' : '关闭') + ' · 每日' + (log.daily ? '开启' : '关闭')}</TableCell>
+            : '即时' + (log.immediate ? '开启' : '关闭') + ' · 定时' +
+              (log.daily ? '开启（' + frequency(log.workdaysOnly ?? false) + '）' : '关闭')}</TableCell>
         </TableRow>)}
       </TableBody></Table>
       {!logs.length && <p>暂无记录</p>}

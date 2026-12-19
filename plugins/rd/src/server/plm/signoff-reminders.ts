@@ -17,13 +17,15 @@ const enabled = (env: NodeJS.ProcessEnv | FeishuDispatchOptions['env'] = process
   env.RD_ECR_SIGNOFF_REMINDER_ENABLED === 'true';
 const config = z.object({
   version: z.number().int().nonnegative(), immediate: z.boolean(), daily: z.boolean(), dry_run: z.boolean(),
+  workdaysOnly: z.boolean().default(true),
 }).strict();
+const reschedule = new WeakMap<Database, () => void>();
 export const manualRun = z.object({ dry_run: z.boolean().default(true) }).strict();
 
 async function rule(db: Database, transaction?: unknown) {
   const last = await audit(db).findOne({ where: { action: ruleAction }, order: [['id', 'DESC']], transaction });
   return last ? config.parse(toPlain(last).detail_json)
-    : { version: 0, immediate: true, daily: true, dry_run: true };
+    : config.parse({ version: 0, immediate: true, daily: true, dry_run: true });
 }
 
 export async function reminderSettings(db: Database) {
@@ -51,6 +53,7 @@ export async function saveRule(db: Database, body: unknown, actorId: string, act
       detail_json: { ...parsed.data, version: before.version + 1 },
     }, { transaction });
   });
+  reschedule.get(db)?.();
 }
 
 async function recipient(db: Database, node: PlmEcrReviewNode) {
@@ -76,10 +79,17 @@ async function recipient(db: Database, node: PlmEcrReviewNode) {
 type Trigger = 'immediate' | 'daily' | 'manual';
 const dayMs = 86400000;
 const chinaOffset = 8 * 3600000;
-export function nextReminderDelay(now: number) {
+function isWeekend(time: number) {
+  const day = new Date(time + chinaOffset).getUTCDay();
+  return day === 0 || day === 6;
+}
+
+export function nextReminderDelay(now: number, workdaysOnly = true) {
   const today = Math.floor((now + chinaOffset) / dayMs) * dayMs;
-  const nine = today + 3600000;
-  return nine > now ? nine - now : nine + dayMs - now;
+  let next = today + 9 * 3600000 - chinaOffset;
+  if (next <= now) next += dayMs;
+  while (workdaysOnly && isWeekend(next)) next += dayMs;
+  return next - now;
 }
 
 export async function runReminders(db: Database, trigger: Trigger,
@@ -88,10 +98,10 @@ export async function runReminders(db: Database, trigger: Trigger,
   const automatic = trigger !== 'manual';
   if (automatic && !enabled(env)) return;
   const policy = await rule(db);
-  if ((trigger === 'immediate' && (!policy.immediate || !input.ecrNo)) ||
-      (trigger === 'daily' && !policy.daily)) return;
-  const dry_run = !enabled(env) || policy.dry_run || (!automatic && input.dry_run !== false);
   const now = options.now ?? new Date();
+  if ((trigger === 'immediate' && (!policy.immediate || !input.ecrNo)) ||
+      (trigger === 'daily' && (!policy.daily || (policy.workdaysOnly && isWeekend(now.getTime()))))) return;
+  const dry_run = !enabled(env) || policy.dry_run || (!automatic && input.dry_run !== false);
   const day = new Date(now.getTime() + chinaOffset).toISOString().slice(0, 10);
   const model = db.getCollection('rd_plm_ecrs')!.model;
   const where = { status: 'in_review', ...(input.ecrNo && { ecr_no: input.ecrNo }) };
@@ -157,13 +167,24 @@ export function remindOnSubmit(db: Database, ecr: PlmEcr) {
 
 export function scheduleReminders(db: Database, onError: () => void) {
   let timer: ReturnType<typeof setTimeout>;
-  function schedule() {
+  let revision = 0;
+  async function schedule() {
+    const current = ++revision;
+    clearTimeout(timer);
+    // On read failure wake up tomorrow and recheck the policy before dispatch.
+    const policy = await rule(db).catch(onError);
+    if (current !== revision) return;
     timer = setTimeout(() => {
-      schedule();
+      void schedule();
       void runReminders(db, 'daily').catch(onError);
-    }, nextReminderDelay(Date.now()));
+    }, nextReminderDelay(Date.now(), policy?.workdaysOnly ?? false));
     timer.unref?.();
   }
-  schedule();
-  return () => clearTimeout(timer);
+  reschedule.set(db, schedule);
+  void schedule();
+  return () => {
+    revision++;
+    reschedule.delete(db);
+    clearTimeout(timer);
+  };
 }

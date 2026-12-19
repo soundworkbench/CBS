@@ -4,6 +4,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { SignoffPage } from '../src/client/plm/SignoffPage';
 import { signoffTarget } from '../src/client/components/workbenchPanels';
+import { preloadRoute } from '../src/client/components/RdWorkbenchApp';
 import { SignoffReminderRules } from '../src/client/collab-ops/SignoffReminderRules';
 
 afterEach(cleanup);
@@ -11,7 +12,16 @@ afterEach(cleanup);
 it('selects only explicit signoff routes, preserving ordinary ECR navigation', () => {
   expect(signoffTarget('/rd/plm/ecn/signoff/ECR%2D1', '')).toBe('ECR-1');
   expect(signoffTarget('/rd/plm/ecn', '?ecrId=23&mode=signoff')).toBe('23');
+  expect(signoffTarget('/rd/plm/changes', '?ecrId=23&mode=signoff')).toBe('23');
+  expect(signoffTarget('/rd/plm/changes/', '?mode=signoff&ecrId=ECR%2D1')).toBe('ECR-1');
+  expect(signoffTarget('/rd/plm/changes', '?ecrId=23')).toBeUndefined();
+  expect(signoffTarget('/rd/plm/bom', '?ecrId=23&mode=signoff')).toBeUndefined();
   expect(signoffTarget('/rd/plm/ecn', '?ecrId=23')).toBeUndefined();
+});
+
+it('preloads personal signoff on changes links and the original overview on its own route', async () => {
+  expect(await preloadRoute('/rd/plm/changes?ecrId=23&mode=signoff')).toBe(SignoffPage);
+  expect(await preloadRoute('/rd/overview')).toBe((await import('../src/client/components/OverviewView')).OverviewView);
 });
 
 it('posts the personal decision and updates all reviewers without fetching workbench data', async () => {
@@ -45,6 +55,28 @@ it.each([undefined, null, {}])('renders an empty audit list for incomplete logs 
   const ui = render(<SignoffReminderRules client={{ request } as any} />);
   expect(await ui.findByText('暂无记录')).toBeTruthy();
   expect(ui.getByText('保存规则')).toBeTruthy();
+});
+
+it('defaults legacy rules to workdays and saves both frequency choices', async () => {
+  const rule = { version: 1, dry_run: true, daily: true, immediate: true };
+  const request = vi.fn(async ({ data }) => ({ data: { data: {
+    enabled: false, rule: data ? { ...data, version: data.version + 1 } : rule, logs: [],
+  } } }));
+  const ui = render(<SignoffReminderRules client={{ request } as any} />);
+  expect(await ui.findByRole('radio', { name: '仅工作日', checked: true })).toBeTruthy();
+  fireEvent.click(ui.getByLabelText('每日'));
+  fireEvent.click(ui.getByText('保存规则'));
+  await ui.findByText('催办规则已保存');
+  expect(request).toHaveBeenNthCalledWith(2, expect.objectContaining({
+    url: 'rdWorkbench:plmEcrReminderConfigure', data: { ...rule, workdaysOnly: false },
+  }));
+  expect(ui.getByRole('radio', { name: '每日', checked: true })).toBeTruthy();
+  fireEvent.click(ui.getByLabelText('仅工作日'));
+  fireEvent.click(ui.getByText('保存规则'));
+  await ui.findByText('催办规则已保存');
+  expect(request).toHaveBeenNthCalledWith(3, expect.objectContaining({
+    data: { ...rule, version: 2, workdaysOnly: true },
+  }));
 });
 
 it('uses the preview-only action from the administration panel', async () => {

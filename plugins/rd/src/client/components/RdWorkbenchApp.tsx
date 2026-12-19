@@ -37,11 +37,12 @@ import { navigateFromCommandPaletteItem, navigateFromWorkboxTarget, WorkbenchMai
 import { WorkbenchOverlays } from './WorkbenchOverlays';
 import { deferPanel } from '../deferPanel';
 import {
-  GtmHubView, PlmView, OverviewView, CbbShelfView, InsightsView, ProjectDetailPage,
+  GtmHubView, PlmView, CbbShelfView, InsightsView, ProjectDetailPage,
   SignoffPage, useSignoffTarget, useWorkbenchPrefetch, preloadPanelRoute,
 } from './workbenchPanels';
+const OverviewView = deferPanel(() => import('./OverviewView').then(m => m.OverviewView));
 const McpSettingsView = deferPanel(() => import('../mcp/McpSettingsView').then(m => m.McpSettingsView));
-export const preloadRoute = (path: string) => preloadPanelRoute(path, McpSettingsView);
+export const preloadRoute = (path: string) => preloadPanelRoute(path, { mcp: McpSettingsView, overview: OverviewView });
 
 export interface RdWorkbenchAppProps {
   initialNav?: NavKey;
