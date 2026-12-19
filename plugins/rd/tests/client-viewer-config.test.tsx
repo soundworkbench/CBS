@@ -6,6 +6,10 @@ import { loadOcctEngine, OCCT_UNAVAILABLE, resolveOcctAssetBase } from '../src/c
 import { Plm3dViewerModal } from '../src/client/plm/viewer3d/Plm3dViewerModal';
 import { PlmVaultPreviewDrawer } from '../src/client/plm/vault/VaultUploadDrawer';
 
+vi.mock('../src/client/access-control/AccessControlContext', () => ({
+  useWorkbenchCapabilities: () => ({ capabilities: { canDownloadVault: true } }),
+}));
+
 // Keep the real scene and modal. jsdom has no WebGL context.
 const rendererStarted = vi.hoisted(() => vi.fn());
 vi.mock('three', async (importOriginal) => ({

@@ -980,7 +980,9 @@ describe('@soundworkbench/plugin-rd Server CJS Runtime', () => {
     }
     await projects.create({ work_item_id: 'LEAD', lpdt_role_code: user.nickname, weekly_completed: '负责' });
     await db.getCollection('rd_ipd_issues').model.create({ project_id: 'OTHER', source_type: 'customer_complaint',
-      customer_alias: '示例客户', follow_up_names: ['成员乙'] });
+      customer_alias: '示例客户', follow_up_names: ['成员乙'], collaborators: [String(user.id)] });
+    await db.getCollection('rd_ipd_issues').model.create({ project_id: 'OTHER', source_type: 'customer_complaint',
+      customer_alias: '无关客诉', owner_user_id: '702' });
     const read = (name: string, query = {}) => app.invokeAction(name, { user, query });
     const forbidden = { status: 403, body: { code: 'PROJECT_FORBIDDEN' } };
     for (const name of ['ipdIssuesList', 'testPlansList', 'plmQualityIssues']) {
@@ -1689,7 +1691,7 @@ describe('@soundworkbench/plugin-rd Server CJS Runtime', () => {
     // Omitting productId resolves default real sap_live FERT BOM automatically!
     const bomRes = await app.invokeAction('plmBom', {
       query: {},
-      user: { id: 1, nickname: '示例工程师' },
+      user: { id: 1, nickname: '示例工程师', roles: ['rd_member'] },
     });
     expect(bomRes.status).toBe(200);
     expect(bomRes.withoutDataWrapping).toBe(true);
@@ -1702,7 +1704,7 @@ describe('@soundworkbench/plugin-rd Server CJS Runtime', () => {
 
     const diffRes = await app.invokeAction('plmBomDiff', {
       query: { productId: '__default__' },
-      user: { id: 1, nickname: '示例工程师' },
+      user: { id: 1, nickname: '示例工程师', roles: ['rd_member'] },
     });
     expect(diffRes.status).toBe(200);
     expect(diffRes.withoutDataWrapping).toBe(true);

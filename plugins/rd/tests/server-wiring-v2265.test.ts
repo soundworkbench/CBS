@@ -341,7 +341,7 @@ describe('v2.2.65 E2E Backend Wiring — 30 Collections, Read-Only REST ACLs & A
     expect(lockedDl.body.code).toBe('SIGNOFF_REQUIRED_BEFORE_DOWNLOAD');
 
     const vaultBypassDl = await app.invokeAction('plmVaultDownload', {
-      user: outsider,
+      user: reviewer,
       query: { fileId: 'DRW-HOUSING-01' },
     });
     expect(vaultBypassDl.status).toBe(403);
@@ -663,7 +663,7 @@ describe('v2.2.65 E2E Backend Wiring — 30 Collections, Read-Only REST ACLs & A
 
     // 2. Seeded DEMO-3D-SAMPLE inline 3D STEP preview works (200 OK, NOT 403!)
     const sampleDl = await app.invokeAction('plmVaultDownload', {
-      user: { id: 'u-eng-1', nickname: '硬件工程师', roles: ['rd_engineer'] },
+      user: { id: 'u-eng-1', nickname: '硬件工程师', roles: ['doc_control'] },
       query: { fileId: 'VLT-DEMO-3D-SAMPLE', inline: '1' },
     });
     expect(sampleDl.status).toBe(200);
@@ -675,7 +675,7 @@ describe('v2.2.65 E2E Backend Wiring — 30 Collections, Read-Only REST ACLs & A
     const pdfBase64 = Buffer.from(pdfBytes).toString('base64');
 
     const upRes = await app.invokeAction('plmVaultUpload', {
-      user: { id: 'u-eng-1', nickname: '硬件工程师', roles: ['rd_engineer'] },
+      user: { id: 'u-eng-1', nickname: '硬件工程师', roles: ['doc_control'] },
       body: {
         sapCode: '5010001735',
         fileName: 'UNIT8261-Schematic-RevA.pdf',
@@ -697,20 +697,20 @@ describe('v2.2.65 E2E Backend Wiring — 30 Collections, Read-Only REST ACLs & A
     expect(listedGeneric.note).not.toContain('先签后下锁定');
 
     const dlGeneric = await app.invokeAction('plmVaultDownload', {
-      user: { id: 'u-eng-2', nickname: '结构工程师', roles: ['rd_engineer'] },
+      user: { id: 'u-eng-2', nickname: '结构工程师', roles: ['doc_control'] },
       query: { fileId: genericFileId },
     });
     expect(dlGeneric.status).toBe(200);
 
     const relGeneric = await app.invokeAction('plmVaultRelease', {
-      user: { id: 'u-eng-2', nickname: '结构工程师', roles: ['rd_engineer'] },
+      user: { id: 'u-eng-2', nickname: '结构工程师', roles: ['doc_control'] },
       body: { fileId: genericFileId, action: 'release', note: '归档发布' },
     });
     expect(relGeneric.status).toBe(200);
     expect(relGeneric.body.file.lifecycle).toBe('已发布');
 
     const pkgCreateRes = await app.invokeAction('plmReleasePkgCreate', {
-      user: { id: 'u-eng-2', nickname: '结构工程师', roles: ['rd_engineer'] },
+      user: { id: 'u-eng-2', nickname: '结构工程师', roles: ['doc_control'] },
       body: {
         supplierName: '示例协作方',
         fileIds: [genericFileId],

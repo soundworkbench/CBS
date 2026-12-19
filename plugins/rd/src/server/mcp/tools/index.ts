@@ -1,3 +1,4 @@
+import { parseVaultFileNote } from '../../../shared/plm/vault';
 import { forProjectViewer, projectScope } from '../../project-scope';
 import { projectSchedules } from '../../project-release';
 import type { Database } from '@nocobase/database';
@@ -1209,6 +1210,25 @@ const definitions: readonly McpToolDefinition[] = [
   },
 ];
 
+// Apply the same projection to nested files in every read tool, including snapshots.
+export function sanitizeMcpRead(value: unknown, fileRecord = false): unknown {
+  if (Array.isArray(value)) return value.map(item => sanitizeMcpRead(item, fileRecord)).filter(item => item !== undefined);
+  if (typeof value === 'string') {
+    if (/version_?digest|object_?hash|node_?hash|plm(?:Vault|ReleasePkg\w*)Download|download(?:Url|Link)/i.test(value)) return undefined;
+    return value;
+  }
+  if (!value || typeof value !== 'object' || value instanceof Date) return value;
+  const row = value as Record<string, unknown>;
+  if (fileRecord || ['fileName', 'file_name', 'fileId', 'file_id', 'docMasterId', 'doc_master_id'].some(key => key in row)) {
+    const name = String(row.fileName ?? row.file_name ?? '');
+    if ([row.note, row, row.metadata].some(note => parseVaultFileNote(note, name).confidentiality === 'secret')) return undefined;
+  }
+  const entries = Object.entries(row).filter(([key]) => !/download|version_?digest|node_?hash|object_?hash|storage_?key/i.test(key));
+  return Object.fromEntries(entries.map(([key, item]) => [
+    key, sanitizeMcpRead(item, /^(?:rd_plm_|vault_?)?files?$/i.test(key)),
+  ]).filter(([, item]) => item !== undefined));
+}
+
 export const MCP_TOOLS: readonly McpToolDefinition[] = definitions.map(tool => ({
   ...tool,
   async execute(db, args, auth, signal) {
@@ -1216,6 +1236,9 @@ export const MCP_TOOLS: readonly McpToolDefinition[] = definitions.map(tool => (
     const scope = projectScope(scoped);
     const result = await tool.execute(scoped, args, auth, signal);
     if (scope?.denied) scope.deny();
+    if (tool.accessTier === 'read' || tool.accessTier === 'financial_read') {
+      return { ...result, data: sanitizeMcpRead(result.data) ?? null };
+    }
     return result;
   },
 }));

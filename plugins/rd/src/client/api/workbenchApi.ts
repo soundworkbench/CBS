@@ -952,7 +952,7 @@ export async function completePlmVaultChunkUpload(
 
 export function getPlmVaultDownloadUrl(fileId: string, inline = false): string {
   const qs = new URLSearchParams({ fileId });
-  if (inline) qs.set('inline', '1');
+  if (inline) qs.set('preview', 'file');
   return `/api/rdWorkbench:plmVaultDownload?${qs.toString()}`;
 }
 

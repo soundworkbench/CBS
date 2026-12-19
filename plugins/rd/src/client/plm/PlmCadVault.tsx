@@ -1,4 +1,5 @@
-import { Table } from '@soundworkbench/workbench-kit/patterns';
+import { useWorkbenchCapabilities } from '../access-control/AccessControlContext';
+import { Table, WorkbenchDataCard } from '@soundworkbench/workbench-kit/patterns';
 import { RdSelect } from '../ui/RdSelect';
 import { TabList } from '../ui/TabList';
 import React from 'react';
@@ -198,6 +199,7 @@ export function PlmCadVault({
   onOpenCadImport,
   onToast,
 }: PlmCadVaultProps) {
+  const { capabilities: { canManageVault } } = useWorkbenchCapabilities();
   const [localVaultView, setLocalVaultView] = useState<PlmVaultView>('files');
   const vaultView = controlledVaultView ?? localVaultView;
   const setVaultView = onVaultViewChange ?? setLocalVaultView;
@@ -290,7 +292,7 @@ export function PlmCadVault({
     <>
       <div style={{ marginBottom: 12, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
         <TabList className="sw-tabs" data-variant="pill" data-plm-vault-subtab="true" aria-label="图档视图">
-          {VAULT_SUBTABS.map((t) => (
+          {VAULT_SUBTABS.filter(t => canManageVault || t.key !== 'packages').map((t) => (
             <button
               key={t.key}
               type="button"
@@ -314,7 +316,7 @@ export function PlmCadVault({
         </TabList>
       </div>
 
-      <section className="cs-sheet-panel cs-enter border-border" data-plm-panel="cad">
+      <WorkbenchDataCard className="cs-enter" data-plm-panel="cad">
         {(subTab === 'packages' || (subTab === 'vault' && vaultView === 'locks')) && (
           <div className="plm-bar plm-bar--subhead">
             <div className="plm-bar-left">
@@ -538,7 +540,7 @@ export function PlmCadVault({
           releasePkgs={releasePkgs}
           searchQuery={searchQuery}
           onSearchChange={onSearchChange}
-          fileActions={<>{viewToggle}{uploadAction}</>}
+          fileActions={<>{viewToggle}{canManageVault && uploadAction}</>}
           loading={loading}
           onRefreshVault={onRefreshVault}
           onFileUpdated={onVaultFileUpdated}
@@ -551,7 +553,7 @@ export function PlmCadVault({
           onToast={onToast}
         />
       )}
-      </section>
+      </WorkbenchDataCard>
     </>
   );
 }

@@ -47,6 +47,7 @@ export interface McpKeyRow {
 export interface McpKeysListResponse {
   endpointPath: string;
   canManageTeam: boolean;
+  canManageMcpKeys?: boolean;
   canViewFinancials: boolean;
   canWrite: boolean;
   canWriteProduct?: boolean;

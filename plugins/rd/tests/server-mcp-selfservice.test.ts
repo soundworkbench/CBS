@@ -477,6 +477,14 @@ describe('Track 1: Personal MCP Self-Service Server, Keys & Immutable Audit (#85
       const anonRes = await h.invokeAction('mcpKeysList');
       expect(anonRes.status).toBe(401);
 
+      for (const role of ['rd_member', 'rd_viewer', 'rd_admin']) {
+        await h.setUserRoles(101, [role]);
+        const denied = await h.invokeAction('mcpKeyCreate', {
+          method: 'POST', user: { id: 101, roles: [role] }, body: { name: '测试终端', ttlDays: 90 },
+        });
+        expect(denied.status).toBe(403);
+      }
+      await h.setUserRoles(101, ['rd_builder']);
       // Invalid TTL rejected 400
       const badTtl = await h.invokeAction('mcpKeyCreate', {
         method: 'POST',
@@ -520,6 +528,7 @@ describe('Track 1: Personal MCP Self-Service Server, Keys & Immutable Audit (#85
       expect(JSON.stringify(dbRow)).not.toContain(token1.split('.')[1]);
 
       // List personal keys: masked, accurate flags
+      await h.setUserRoles(101, ['rd_member']);
       const listRes = await h.invokeAction('mcpKeysList', { user: user101 });
       expect(listRes.status).toBe(200);
       expect(listRes.body.items).toHaveLength(1);
@@ -552,6 +561,7 @@ describe('Track 1: Personal MCP Self-Service Server, Keys & Immutable Audit (#85
       ).toBe(403);
       expect((await h.invokeAction('mcpAdminAuditList', { user: user101 })).status).toBe(403);
 
+      await h.setUserRoles(101, ['rd_builder']);
       // Max-10 active keys limit enforced for User 101 (already has 1 -> create 9 more = 10 -> 11th fails 409)
       for (let i = 2; i <= 10; i++) {
         const res = await h.invokeAction('mcpKeyCreate', {
@@ -569,6 +579,7 @@ describe('Track 1: Personal MCP Self-Service Server, Keys & Immutable Audit (#85
       expect(eleventh.status).toBe(409);
       expect(eleventh.body.code).toBe('MAX_ACTIVE_KEYS_EXCEEDED');
 
+      await h.setUserRoles(101, ['rd_member']);
       // Self-revoke own key succeeds and frees slot
       const selfRevoke = await h.invokeAction('mcpKeyRevoke', {
         method: 'POST',
@@ -579,6 +590,7 @@ describe('Track 1: Personal MCP Self-Service Server, Keys & Immutable Audit (#85
       expect(selfRevoke.body.key.status).toBe('revoked');
 
       // User 102 creates a key -> Admin 201 lists all team keys and force-revokes User 102's key
+      await h.setUserRoles(102, ['admin']);
       const user102KeyRes = await h.invokeAction('mcpKeyCreate', {
         method: 'POST',
         user: user102,
@@ -587,6 +599,7 @@ describe('Track 1: Personal MCP Self-Service Server, Keys & Immutable Audit (#85
       expect(user102KeyRes.status).toBe(201);
       const user102KeyId = user102KeyRes.body.key.keyId;
 
+      await h.setUserRoles(102, ['rd_member']);
       const adminList = await h.invokeAction('mcpAdminKeysList', { user: admin201 });
       expect(adminList.status).toBe(200);
       expect(adminList.body.summary.total).toBe(11);
@@ -629,11 +642,13 @@ describe('Track 1: Personal MCP Self-Service Server, Keys & Immutable Audit (#85
       await h.seedUser(101, '研发成员甲', ['rd_member']);
       const user101 = { id: 101, roles: ['rd_member'] };
 
+      await h.setUserRoles(101, ['rd_builder']);
       const created = await h.invokeAction('mcpKeyCreate', {
         method: 'POST',
         user: user101,
         body: { name: '协议测试密钥', ttlDays: 90 },
       });
+      await h.setUserRoles(101, ['rd_member']);
       const token: string = created.body.token;
       const keyId: string = created.body.key.keyId;
 
@@ -724,11 +739,13 @@ describe('Track 1: Personal MCP Self-Service Server, Keys & Immutable Audit (#85
       expect(afterRevoke.body.error.data.code).toBe('KEY_REVOKED');
 
       // 6. Expired key -> IMMEDIATELY rejected 401 on /mcp
+      await h.setUserRoles(101, ['rd_builder']);
       const created2 = await h.invokeAction('mcpKeyCreate', {
         method: 'POST',
         user: user101,
         body: { name: '过期测试密钥', ttlDays: 30 },
       });
+      await h.setUserRoles(101, ['rd_member']);
       const token2: string = created2.body.token;
       const keyId2: string = created2.body.key.keyId;
       await h.pg.query(
@@ -775,11 +792,13 @@ describe('Track 1: Personal MCP Self-Service Server, Keys & Immutable Audit (#85
         lock_version: 1,
       });
 
+      await h.setUserRoles(301, ['rd_builder']);
       const memberKeyRes = await h.invokeAction('mcpKeyCreate', {
         method: 'POST',
         user: { id: 301, roles: ['rd_member', 'planning_reader'] },
         body: { name: '成员测试密钥', ttlDays: 90 },
       });
+      await h.setUserRoles(301, ['rd_member', 'planning_reader']);
       const memberToken: string = memberKeyRes.body.token;
       const memberKeyId: string = memberKeyRes.body.key.keyId;
 
@@ -1039,11 +1058,13 @@ describe('Track 1: Personal MCP Self-Service Server, Keys & Immutable Audit (#85
       expect(syncedTask.sourceSystem).toBe('meegle');
 
       // Create personal MCP key
+      await h.setUserRoles(401, ['rd_builder']);
       const keyRes = await h.invokeAction('mcpKeyCreate', {
         method: 'POST',
         user: member,
         body: { name: '同步防覆盖测试密钥', ttlDays: 90 },
       });
+      await h.setUserRoles(401, ['rd_member']);
       const token: string = keyRes.body.token;
       const keyId: string = keyRes.body.key.keyId;
 
@@ -1214,6 +1235,7 @@ describe('Track 1: Personal MCP Self-Service Server, Keys & Immutable Audit (#85
       await h.seedUser(501, '工程师甲', ['rd_member']);
       await h.seedUser(502, '工程师乙', ['rd_member', 'admin']);
 
+      await h.setUserRoles(501, ['rd_builder']);
       const key501 = (
         await h.invokeAction('mcpKeyCreate', {
           method: 'POST',
@@ -1221,6 +1243,7 @@ describe('Track 1: Personal MCP Self-Service Server, Keys & Immutable Audit (#85
           body: { name: '工时测试甲', ttlDays: 90 },
         })
       ).body.token as string;
+      await h.setUserRoles(501, ['rd_member']);
       const key502 = (
         await h.invokeAction('mcpKeyCreate', {
           method: 'POST',

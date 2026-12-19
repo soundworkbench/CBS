@@ -70,6 +70,7 @@ export interface PlmVaultFile {
   uploadedByUserId: string | null;
   uploadedAt: string;
   note: string;
+  metadata?: ReturnType<typeof parseVaultFileNote>;
 }
 
 export interface PlmVaultFilesListResponse {
@@ -281,4 +282,33 @@ export interface PlmFileMarkupToIssueResponse {
 
 export interface PlmFileMarkupDeleteInput {
   markupNo: string;
+}
+
+export type VaultConfidentiality = 'secret' | 'pending_review' | 'internal' | 'public';
+
+export const vaultLevelLabel = { secret: '机密', pending_review: '待核', internal: '内部', public: '公开' };
+
+export function parseVaultFileNote(note: unknown, fileName: string) {
+  const text = typeof note === 'string' ? note.trim() : '';
+  let fields: Record<string, unknown> = {};
+  // Lifecycle changes append a human-readable trail after the imported JSON.
+  if (text.startsWith('{')) {
+    try {
+      fields = JSON.parse(text.replace(/}\s*·[\s\S]*$/, '}'));
+    } catch { /* Keep only the classification of malformed imports. */ }
+  } else if (note && typeof note === 'object') fields = note as Record<string, unknown>;
+  const clean = (value: unknown) => typeof value === 'string'
+    && !/[{}]|versionDigest|nodeHash|objectHash|[a-f0-9]{64}/i.test(value) ? value.trim() : '';
+  const labels = [fields.confidentiality, fields.securityLevel, text, fileName].join(' ');
+  const confidentiality: VaultConfidentiality | null =
+    /秘密|绝密|机密|secret|confidential(?!ity)/i.test(labels) ? 'secret'
+    : /待核|pending[ _-]?review/i.test(labels) ? 'pending_review'
+    : /内部|internal/i.test(labels) ? 'internal'
+    : /公开|public/i.test(labels) ? 'public' : null;
+  return {
+    archivePath: clean(fields.archivePath ?? fields.archive_path),
+    confidentiality,
+    purpose: clean(fields.purpose),
+    source: clean(fields.source),
+  };
 }

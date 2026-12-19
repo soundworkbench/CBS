@@ -1,3 +1,5 @@
+import { computeWorkbenchCapabilities } from '../../shared/access-control';
+import { auditVault, vaultVisibility } from './vault-access';
 import { createHash } from 'node:crypto';
 import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import type { Database } from '@nocobase/database';
@@ -234,7 +236,9 @@ export interface ListVaultFilesFilter {
 export async function listVaultFiles(
   db: Database,
   filter: ListVaultFilesFilter = {},
+  roles: readonly string[] = [],
 ): Promise<PlmVaultFilesListResponse> {
+  const visibility = vaultVisibility(roles);
   const sapCode = (filter.sapCode ?? '').trim();
   const fileCategory = (filter.fileCategory ?? filter.category ?? '').trim();
   const lifecycle = (filter.lifecycle ?? filter.lifecycleState ?? filter.status ?? '').trim();
@@ -287,6 +291,8 @@ export async function listVaultFiles(
         `(file_id ILIKE $${idx} ESCAPE '\\' OR sap_code ILIKE $${idx} ESCAPE '\\' OR file_name ILIKE $${idx} ESCAPE '\\' OR COALESCE(doc_master_id, '') ILIKE $${idx} ESCAPE '\\' OR COALESCE(drawing_no, '') ILIKE $${idx} ESCAPE '\\' OR COALESCE(drawing_package_id, '') ILIKE $${idx} ESCAPE '\\' OR COALESCE(note, '') ILIKE $${idx} ESCAPE '\\')`,
       );
     }
+    if (visibility.predicate) clauses.push(visibility.predicate);
+    const visibleWhere = visibility.predicate ? 'WHERE ' + visibility.predicate : '';
     const whereSql = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : '';
     const limitIdx = params.length + 1;
     const offsetIdx = params.length + 2;
@@ -296,7 +302,7 @@ export async function listVaultFiles(
     const snapshotSql =
       clauses.length > 0
         ? `WITH
-  all_count AS (SELECT COUNT(*)::int AS total_all FROM rd_plm_files),
+  all_count AS (SELECT COUNT(*)::int AS total_all FROM rd_plm_files ${visibleWhere}),
   filtered AS (SELECT * FROM rd_plm_files ${whereSql}),
   filtered_count AS (SELECT COUNT(*)::int AS total FROM filtered),
   paged AS (SELECT * FROM filtered ORDER BY uploaded_at DESC, id DESC LIMIT $${limitIdx} OFFSET $${offsetIdx})
@@ -337,7 +343,7 @@ SELECT
   } else {
     const col = db.getCollection('rd_plm_files');
     const all = col ? await col.model.findAll({ order: [['id', 'DESC']] }) : [];
-    const allPlain = all.map(toPlain);
+    const allPlain = all.map(toPlain).filter(visibility.accepts);
     totalAll = allPlain.length;
     const qLower = q.toLowerCase();
     const filteredRows = allPlain.filter((r) => {
@@ -365,7 +371,10 @@ SELECT
     rawRows = filteredRows.slice(offset, offset + pageSize);
   }
 
-  const items = rawRows.map((row) => {
+  const visibleRows = rawRows.filter(visibility.accepts);
+  total -= rawRows.length - visibleRows.length;
+  totalAll -= rawRows.length - visibleRows.length;
+  const items = visibleRows.map((row) => {
     const mapped = mapVaultFileRow(row);
     const hasDrawingPkg = Boolean(
       (typeof row.drawing_package_id === 'string' && row.drawing_package_id.trim()) ||
@@ -394,13 +403,14 @@ SELECT
 export async function getVaultFileHistory(
   db: Database,
   docMasterIdRaw: string,
+  roles: readonly string[] = [],
 ): Promise<PlmVaultHistoryResponse> {
   const parsed = VaultHistoryQuerySchema.safeParse({ docMasterId: docMasterIdRaw });
   if (!parsed.success) {
     throw new PlmServiceError('INVALID_DOC_MASTER_ID', 400, '缺少有效的 docMasterId 参数');
   }
   const docMasterId = parsed.data.docMasterId;
-  const rows = await findRowsByDocMasterId(db, docMasterId);
+  const rows = (await findRowsByDocMasterId(db, docMasterId)).filter(vaultVisibility(roles).accepts);
 
   if (rows.length === 0) {
     throw new PlmServiceError(
@@ -521,6 +531,10 @@ export async function downloadVaultFile(
   actor?: WorkbenchActor & { roles?: string[] },
   preview = false,
 ): Promise<VaultDownloadPayload> {
+  const roles = actor?.roles ?? [];
+  if (!preview && !computeWorkbenchCapabilities(roles).capabilities.canDownloadVault) {
+    throw new PlmServiceError('VAULT_DOWNLOAD_DENIED', 403, '无权下载受控原件');
+  }
   const cleanId = fileId.trim();
   if (!cleanId) {
     throw new PlmServiceError('INVALID_FILE_ID', 400, '缺少 fileId 参数');
@@ -532,6 +546,10 @@ export async function downloadVaultFile(
   }
   const plain = toPlain(row);
 
+  if (!vaultVisibility(roles).accepts(plain)) {
+    throw new PlmServiceError('VAULT_PREVIEW_DENIED', 403, '无权预览该密级图档');
+  }
+
   // P0-1 Security Redline: Enforce structural drawing package sign-before-download lock even via generic vault endpoint
   let effectivePlain = plain;
   const drawingPackageId =
@@ -542,7 +560,10 @@ export async function downloadVaultFile(
       name: actor?.name ?? '研发用户',
       roles: actor?.roles ?? [],
     };
-    const authz = await authorizePackageFileDownload(db, drawingPackageId, cleanId, drawingActor);
+    // WIP inspection is confined to the dedicated drawing package workflow.
+    const authz = await authorizePackageFileDownload(db, drawingPackageId, cleanId, drawingActor, {
+      allowWipInspection: false,
+    });
     if (authz.file.stamped_storage_path) {
       effectivePlain = {
         ...plain,
@@ -648,6 +669,7 @@ export async function transitionVaultFileLifecycle(
       }),
     );
 
+    await auditVault(db, 'plmVaultRelease', true, transaction);
     const nextLifecycle = transitionPlan.nextLifecycle as PlmVaultFileLifecycle;
     const sodAuditNote = transitionPlan.sodAuditNote;
 

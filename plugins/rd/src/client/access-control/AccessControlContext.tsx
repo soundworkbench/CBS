@@ -5,7 +5,6 @@ import {
   computeWorkbenchCapabilities,
   DEFAULT_READONLY_CAPABILITIES,
   getStandardRoleLabel,
-  hasBlueprintReadRole,
   type AccessProfileMeResponse,
   type PrimaryWorkbenchRole,
   type StandardWorkbenchRole,
@@ -167,23 +166,29 @@ export const AccessControlProvider: React.FC<AccessControlProviderProps> = ({
       };
     }
 
+    const hasRoles = Array.isArray(profile.roles) && profile.roles.length > 0;
+    const roleFallbackCapabilities = hasRoles
+      ? computeWorkbenchCapabilities(profile.roles, { rolesVerifiedFromDb: true }).capabilities
+      : DEFAULT_READONLY_CAPABILITIES;
+    const explicitCapabilities = hasRoles
+      ? Object.fromEntries(Object.entries(profile.capabilities ?? {}).filter(([, value]) => typeof value === 'boolean'))
+      : {};
+
     return {
       loading,
       loaded,
       error,
       userId: profile.userId,
       displayName: profile.displayName,
-      roles: profile.roles,
+      roles: hasRoles ? profile.roles : [],
       standardRoles: profile.standardRoles,
       primaryRole: profile.primaryRole,
       primaryRoleLabel: profile.primaryRoleLabel || getStandardRoleLabel(profile.primaryRole),
       isAdmin: Boolean(profile.isAdmin),
       capabilities: {
         ...DEFAULT_READONLY_CAPABILITIES,
-        ...(profile.capabilities?.canViewBlueprint === undefined && Array.isArray(profile.roles)
-          ? { canViewBlueprint: hasBlueprintReadRole(profile.roles) }
-          : {}),
-        ...profile.capabilities,
+        ...roleFallbackCapabilities,
+        ...explicitCapabilities,
       },
       refresh,
     };

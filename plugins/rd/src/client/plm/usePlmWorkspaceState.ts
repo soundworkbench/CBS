@@ -1,3 +1,4 @@
+import { useWorkbenchCapabilities } from '../access-control/AccessControlContext';
 import { useViewer } from '../viewer';
 import { pages, defaultBom, bomTree, bomIdentity, getCached, invalidateSwr, swrFetch, useSwrScopeKey } from '../api/routeCache';
 import { errorText } from '../api/feedback';
@@ -128,7 +129,9 @@ export function usePlmWorkspaceState({
   }, []);
   const [bomViewMode, setBomViewMode] = useState<PlmBomViewMode>('tree');
   const [changeSubTab, setChangeSubTab] = useState<PlmChangeSubTab>(() => matchingSubTab(CHANGE_SUBTABS, initialSubTab) ?? 'ecn');
-  const [vaultSubTab, setVaultSubTab] = useState<PlmVaultSubTab>(() => matchingSubTab(VAULT_SUBTABS, initialSubTab) ?? 'vault');
+  const { capabilities: { canManageVault, canViewBom } } = useWorkbenchCapabilities();
+  const [requestedVaultTab, setVaultSubTab] = useState<PlmVaultSubTab>(() => matchingSubTab(VAULT_SUBTABS, initialSubTab) ?? 'vault');
+  const vaultSubTab = requestedVaultTab === 'packages' && !canManageVault ? 'vault' : requestedVaultTab;
   const [vaultView, setVaultView] = useState<PlmVaultView>('files');
   const [qualitySubTab, setQualitySubTab] = useState<PlmQualitySubTab>(() => matchingSubTab(QUALITY_SUBTABS, initialSubTab) ?? 'quality');
   const [sapSubTab, setSapSubTab] = useState<PlmSapSubTab>(() => matchingSubTab(SAP_SUBTABS, initialSubTab) ?? 'boundary');
@@ -270,15 +273,19 @@ export function usePlmWorkspaceState({
   }, [load, swrScopeKey, viewer]);
 
   const pageResources = useMemo<WorkspaceData[]>(() => {
-    if (tab === 'bom') return ['bom-overview'];
+    if (tab === 'bom') return canViewBom ? ['bom-overview'] : [];
     if (tab === 'ecn' && changeSubTab !== 'impact') return [changeSubTab];
     if (tab === 'cad') {
       if (vaultSubTab === 'vault') return [vaultView === 'files' ? 'vault-files' : 'cad-locks'];
       if (vaultSubTab === 'packages') return ['packages'];
     }
-    if (tab === 'sap' && sapSubTab === 'boundary') return ['bom-overview', 'ecn', 'sap-queue', 'sync-health'];
+    if (tab === 'sap' && sapSubTab === 'boundary') {
+      const resources: WorkspaceData[] = ['ecn', 'sap-queue', 'sync-health'];
+      if (canViewBom) resources.unshift('bom-overview');
+      return resources;
+    }
     return [];
-  }, [tab, changeSubTab, vaultSubTab, vaultView, sapSubTab]);
+  }, [tab, changeSubTab, vaultSubTab, vaultView, sapSubTab, canViewBom]);
 
   useEffect(() => {
     for (const key of pageResources) void loadWorkspaceData(key, false);
@@ -326,7 +333,7 @@ export function usePlmWorkspaceState({
   }, [drawerPartSap, tab]);
 
   useEffect(() => {
-    if (tab !== 'bom' || ebomSourceMode !== 'sap' || !hasBomTarget) return;
+    if (!canViewBom || tab !== 'bom' || ebomSourceMode !== 'sap' || !hasBomTarget) return;
     if (loadedBom.current?.key === selectedBomKey && loadedBom.current.attempt === bomRetry) return;
     loadedBom.current = null;
     let active = true;
@@ -349,7 +356,7 @@ export function usePlmWorkspaceState({
         });
       });
     return () => { active = false; };
-  }, [tab, ebomSourceMode, selectedBomKey, hasBomTarget, productId, plant, bomKey, bomRetry]);
+  }, [canViewBom, tab, ebomSourceMode, selectedBomKey, hasBomTarget, productId, plant, bomKey, bomRetry]);
 
   const handleSelectBom = useCallback(
     (nextSelection: ClientPlmBomSelection) => {

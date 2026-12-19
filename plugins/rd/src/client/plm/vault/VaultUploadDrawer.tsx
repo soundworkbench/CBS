@@ -1,3 +1,5 @@
+import { useWorkbenchCapabilities } from '../../access-control/AccessControlContext';
+import { parseVaultFileNote, vaultLevelLabel } from '../../../shared/plm/vault';
 import { errorText } from '../../api/feedback';
 import { RdSelect } from '../../ui/RdSelect';
 import React, { useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
@@ -340,6 +342,8 @@ export interface PlmVaultPreviewDrawerProps {
 }
 
 export function PlmVaultPreviewDrawer({ file, onDownload }: PlmVaultPreviewDrawerProps) {
+  const { capabilities: { canDownloadVault } } = useWorkbenchCapabilities();
+  const metadata = file.metadata ?? parseVaultFileNote(file.note, file.fileName);
   const [blobUrl, setBlobUrl] = useState<string | null>(null);
   const [mimeType, setMimeType] = useState<string>(file.mimeType || '');
   const [loading, setLoading] = useState(true);
@@ -350,6 +354,11 @@ export function PlmVaultPreviewDrawer({ file, onDownload }: PlmVaultPreviewDrawe
     let createdUrl: string | null = null;
     setLoading(true);
     setErrorMsg(null);
+    setBlobUrl(null);
+    if (!/\.(pdf|png|jpe?g|gif|bmp|webp)$/i.test(file.fileName)) {
+      setLoading(false);
+      return;
+    }
     fetchPlmVaultFileBlob(file.fileId, true)
       .then(({ blob, mimeType: mt }) => {
         if (cancelled) return;
@@ -394,12 +403,13 @@ export function PlmVaultPreviewDrawer({ file, onDownload }: PlmVaultPreviewDrawe
             {file.docMasterId}
           </span>
         </div>
-        <div className="cs-deliv-row">
-          <span className="plm-muted">SHA-256 校验码</span>
-          <span className="plm-code" style={{ fontSize: 11 }} title={file.sha256}>
-            {file.sha256 ? `${file.sha256.slice(0, 20)}…` : '—'}
-          </span>
-        </div>
+        {Object.entries({
+          归档路径: metadata.archivePath, 密级: metadata.confidentiality && vaultLevelLabel[metadata.confidentiality],
+          用途: metadata.purpose, 来源: metadata.source, 'SHA-256 校验码': file.sha256,
+        }).map(([label, value]) => <div className="cs-deliv-row" key={label}>
+          <span className="plm-muted">{label}</span>
+          <span className="plm-code" style={{ overflowWrap: 'anywhere' }}>{value || '—'}</span>
+        </div>)}
       </div>
 
       {loading ? (
@@ -409,18 +419,18 @@ export function PlmVaultPreviewDrawer({ file, onDownload }: PlmVaultPreviewDrawe
       ) : blobUrl && (isImg || isPdf) ? (
         <VaultPreviewMedia blobUrl={blobUrl} fileName={file.fileName} image={isImg} />
       ) : (
-        <div className="plm-empty">该文件类型不支持内嵌预览，请点击下方按钮安全下载。</div>
+        <div className="plm-empty">该文件类型不支持内嵌预览。</div>
       )}
 
-      <div className="plm-detail-actions">
+      {canDownloadVault && <div className="plm-detail-actions">
         <button
           type="button"
-          className="cs-btn cs-btn--primary"
+          className="cs-btn cs-btn--secondary"
           onClick={() => onDownload(file)}
         >
           安全下载原件
         </button>
-      </div>
+      </div>}
     </div>
   );
 }
