@@ -381,6 +381,41 @@ describe('QMS Phase 2A PGlite PostgreSQL E2E (NCR/MRB/Ex-Lock/Void/Escalate/CAPA
       await actions.voidNcr(qeVoid, async () => {});
       expect(qeVoid.status).toBe(403);
 
+      // Server-side voidNcr MUST reject empty/whitespace/missing reason with 400 and write zero audit logs
+      const auditCountBeforeInvalidVoid = (
+        await pg.query<{ cnt: number }>(`SELECT COUNT(*)::int AS cnt FROM "qms_audit_logs"`)
+      ).rows[0]?.cnt ?? 0;
+
+      for (const badBody of [
+        { ncrId: normalNcr.id },
+        { ncrId: normalNcr.id, reason: '' },
+        { ncrId: normalNcr.id, reason: '   ' },
+        { ncrId: normalNcr.id, reason: '误' },
+      ]) {
+        const badVoidCtx = makeCtx({
+          method: 'POST',
+          userId: 2,
+          body: badBody,
+        });
+        await actions.voidNcr(badVoidCtx, async () => {});
+        expect(badVoidCtx.status).toBe(400);
+        expect((badVoidCtx.body as { error: { code: string; message: string } }).error.code).toBe('VALIDATION_ERROR');
+        expect((badVoidCtx.body as { error: { message: string } }).error.message).toContain('作废原因');
+      }
+
+      const auditCountAfterInvalidVoid = (
+        await pg.query<{ cnt: number }>(`SELECT COUNT(*)::int AS cnt FROM "qms_audit_logs"`)
+      ).rows[0]?.cnt ?? 0;
+      expect(auditCountAfterInvalidVoid).toBe(auditCountBeforeInvalidVoid);
+      const ncrStatusAfterInvalidVoid = (
+        await pg.query<{ status: string; void_reason: string }>(
+          `SELECT "status", "void_reason" FROM "qms_ncr" WHERE "id" = $1`,
+          [normalNcr.id],
+        )
+      ).rows[0];
+      expect(ncrStatusAfterInvalidVoid?.status).toBe('open');
+      expect(ncrStatusAfterInvalidVoid?.void_reason ?? '').toBe('');
+
       const mgrVoid = makeCtx({
         method: 'POST',
         userId: 2,

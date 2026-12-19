@@ -414,6 +414,13 @@ export function CapaPage({
   };
 
   const handleCloseCapa = async (target: QmsCapaRecord) => {
+    if (formDirty) {
+      setFeedback({
+        variant: 'destructive',
+        text: '当前表单存在未保存的编辑内容，请先点击「保存进度」保存修改后，再执行结案校验。',
+      });
+      return;
+    }
     setSubmitting(true);
     setFeedback(null);
     try {
@@ -713,6 +720,11 @@ export function CapaPage({
               <CheckCircle2 size={14} aria-hidden />
               校验并结案
             </Button>
+            {formDirty && (
+              <span className="qms-muted-text" data-testid="qms-capa-dirty-hint">
+                存在未保存修改，请先保存进度后再结案
+              </span>
+            )}
           </div>
         )}
       </div>
@@ -725,7 +737,10 @@ export function CapaPage({
         record={inspectedRecord}
         roleLabel={roleLabel}
         feedback={feedback}
-        onBack={() => setFullDetailId(null)}
+        onBack={() => {
+          setFullDetailId(null);
+          setFormDirty(false);
+        }}
       >
         {renderCapaWorkspace(inspectedRecord)}
       </CapaFullDetailView>

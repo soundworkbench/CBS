@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowUpRight,
@@ -168,6 +168,26 @@ const STAGE_FORM_OPTIONS: readonly ChoiceOption<QmsNcrSourceStage>[] = QMS_NCR_S
   label: QMS_NCR_SOURCE_LABELS[s],
 }));
 
+interface MrbFormState {
+  ncrId: number | null;
+  decision: QmsMrbDecision;
+  summary: string;
+  exDualSigned: boolean;
+  dualSignReason: string;
+  dirty: boolean;
+}
+
+function createEmptyMrbForm(ncrId: number | null): MrbFormState {
+  return {
+    ncrId,
+    decision: 'rework',
+    summary: '',
+    exDualSigned: false,
+    dualSignReason: '',
+    dirty: false,
+  };
+}
+
 const MRB_DECISION_OPTIONS: readonly ChoiceOption<QmsMrbDecision>[] = QMS_MRB_DECISIONS.map((d) => ({
   value: d,
   label: QMS_MRB_DECISION_LABELS[d],
@@ -180,8 +200,9 @@ function NcrFullDetailView({
   onBack,
   voidTarget,
   voidReason,
+  voidReasonError,
   submitting,
-  onCloseVoid,
+  onVoidDialogOpenChange,
   onChangeVoidReason,
   onConfirmVoid,
   children,
@@ -192,8 +213,9 @@ function NcrFullDetailView({
   onBack: () => void;
   voidTarget: QmsNcrRecord | null;
   voidReason: string;
+  voidReasonError: string | null;
   submitting: boolean;
-  onCloseVoid: () => void;
+  onVoidDialogOpenChange: (open: boolean) => void;
   onChangeVoidReason: (value: string) => void;
   onConfirmVoid: () => Promise<void>;
   children: React.ReactNode;
@@ -223,21 +245,24 @@ function NcrFullDetailView({
       {children}
       <ConfirmDangerDialog
         open={Boolean(voidTarget)}
-        onOpenChange={(open) => {
-          if (!open) onCloseVoid();
-        }}
+        onOpenChange={onVoidDialogOpenChange}
         title="确认作废不合格品单"
         description={
           <div className="qms-void-reason-box">
             <span>作废后该单据不可恢复，所有变更将写入不可变审计日志。</span>
-            <Label htmlFor="qms-void-reason-full">作废原因</Label>
+            <Label htmlFor="qms-void-reason-full">作废原因（必填，至少 2 个字）</Label>
             <Textarea
               id="qms-void-reason-full"
               rows={2}
               value={voidReason}
               onChange={(e) => onChangeVoidReason(e.target.value)}
-              placeholder="请说明作废依据"
+              placeholder="请明确说明作废依据（不少于 2 个字）"
             />
+            {voidReasonError && (
+              <span role="alert" className="qms-void-reason-error" data-testid="qms-void-reason-error">
+                {voidReasonError}
+              </span>
+            )}
           </div>
         }
         impactSummary={
@@ -290,15 +315,14 @@ export function NcrPage({
   const [formDirty, setFormDirty] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
-  // MRB review form state
-  const [mrbDecision, setMrbDecision] = useState<QmsMrbDecision>('rework');
-  const [mrbSummary, setMrbSummary] = useState('');
-  const [mrbExDualSigned, setMrbExDualSigned] = useState(false);
-  const [mrbDualSignReason, setMrbDualSignReason] = useState('');
+  // MRB review form state (strictly bound to active NCR id)
+  const [mrbForm, setMrbForm] = useState<MrbFormState>(() => createEmptyMrbForm(null));
 
   // Quantified void confirm dialog
   const [voidTarget, setVoidTarget] = useState<QmsNcrRecord | null>(null);
   const [voidReason, setVoidReason] = useState('');
+  const [voidReasonError, setVoidReasonError] = useState<string | null>(null);
+  const keepVoidDialogOpenRef = useRef(false);
 
   const loadList = useCallback(
     async (signal?: AbortSignal) => {
@@ -358,6 +382,15 @@ export function NcrPage({
   );
 
   const inspectedId = fullDetailId ?? (drawerMode === 'view' ? activeId : null);
+
+  const resetMrbForm = useCallback((ncrId: number | null) => {
+    setMrbForm(createEmptyMrbForm(ncrId));
+  }, []);
+
+  useEffect(() => {
+    setMrbForm((prev) => (prev.ncrId === inspectedId ? prev : createEmptyMrbForm(inspectedId)));
+  }, [inspectedId]);
+
   useEffect(() => {
     if (!inspectedId) return;
     const controller = new AbortController();
@@ -374,23 +407,22 @@ export function NcrPage({
     setActiveId(row.id);
     setDrawerMode('view');
     setFormDirty(false);
-    setMrbDecision('rework');
-    setMrbSummary('');
-    setMrbExDualSigned(false);
-    setMrbDualSignReason('');
-  }, []);
+    resetMrbForm(row.id);
+  }, [resetMrbForm]);
 
   const openFullDetail = useCallback((id: number) => {
     setDrawerMode('closed');
     setFullDetailId(id);
     setActiveId(id);
-  }, []);
+    resetMrbForm(id);
+  }, [resetMrbForm]);
 
   const openCreateDrawer = () => {
     setForm(EMPTY_NCR_FORM);
     setFormDirty(false);
     setActiveId(null);
     setDrawerMode('create');
+    resetMrbForm(null);
   };
 
   const openEditDrawer = (row: QmsNcrRecord) => {
@@ -398,6 +430,18 @@ export function NcrPage({
     setFormDirty(false);
     setActiveId(row.id);
     setDrawerMode('edit');
+    resetMrbForm(null);
+  };
+
+  const updateMrbField = <K extends keyof Omit<MrbFormState, 'ncrId' | 'dirty'>>(
+    ncrId: number,
+    key: K,
+    value: MrbFormState[K],
+  ) => {
+    setMrbForm((prev) => {
+      const base = prev.ncrId === ncrId ? prev : createEmptyMrbForm(ncrId);
+      return { ...base, ncrId, [key]: value, dirty: true };
+    });
   };
 
   const editingRecord = useMemo(
@@ -455,23 +499,29 @@ export function NcrPage({
   };
 
   const handleSubmitMrb = async (target: QmsNcrRecord) => {
+    if (inspectedId !== target.id || mrbForm.ncrId !== target.id) {
+      resetMrbForm(inspectedId);
+      setFeedback({
+        variant: 'destructive',
+        text: '当前选中的不合格品单已切换，MRB 评审表单已重置，请核对单号后重新填写提交。',
+      });
+      return;
+    }
     setSubmitting(true);
     setFeedback(null);
     try {
       const res = await api.submitMrbReview({
         ncrId: target.id,
-        decision: mrbDecision,
-        exDualSigned: mrbExDualSigned,
-        dualSignReason: mrbDualSignReason.trim(),
-        summary: mrbSummary.trim(),
+        decision: mrbForm.decision,
+        exDualSigned: mrbForm.exDualSigned,
+        dualSignReason: mrbForm.dualSignReason.trim(),
+        summary: mrbForm.summary.trim(),
       });
       setFeedback({
         variant: 'default',
         text: `已提交 ${res.ncr.ncrCode} 的 MRB 评审结论（${QMS_MRB_DECISION_LABELS[res.review.decision]}）`,
       });
-      setMrbSummary('');
-      setMrbExDualSigned(false);
-      setMrbDualSignReason('');
+      resetMrbForm(target.id);
       await Promise.all([loadList(), loadDetail(target.id)]);
     } catch (err) {
       setFeedback({
@@ -503,19 +553,46 @@ export function NcrPage({
     }
   };
 
+  const handleVoidReasonChange = useCallback((value: string) => {
+    setVoidReason(value);
+    if (value.trim().length >= 2) {
+      setVoidReasonError(null);
+    }
+  }, []);
+
+  const handleVoidDialogOpenChange = useCallback((open: boolean) => {
+    if (!open) {
+      if (keepVoidDialogOpenRef.current) {
+        keepVoidDialogOpenRef.current = false;
+        return;
+      }
+      setVoidTarget(null);
+      setVoidReason('');
+      setVoidReasonError(null);
+    }
+  }, []);
+
   const handleConfirmVoid = async () => {
     if (!voidTarget) return;
+    const trimmedReason = voidReason.trim();
+    if (trimmedReason.length < 2) {
+      keepVoidDialogOpenRef.current = true;
+      setVoidReasonError('请填写不少于 2 个字的作废原因');
+      return;
+    }
     setSubmitting(true);
     setFeedback(null);
+    setVoidReasonError(null);
     try {
       const res = await api.voidNcr({
         ncrId: voidTarget.id,
-        reason: voidReason.trim() || '现场复核确认为误报作废',
+        reason: trimmedReason,
       });
       setFeedback({ variant: 'default', text: `已作废不合格品单 ${res.item.ncrCode} 并留痕审计` });
       const targetId = voidTarget.id;
       setVoidTarget(null);
       setVoidReason('');
+      setVoidReasonError(null);
       await Promise.all([loadList(), loadDetail(targetId)]);
     } catch (err) {
       setFeedback({
@@ -656,7 +733,8 @@ export function NcrPage({
 
   const renderDetailSections = (record: QmsNcrRecord) => {
     const isLocked = record.status === 'closed' || record.status === 'voided';
-    const isExConcessionSelected = record.isExplosionProof && mrbDecision === 'concession';
+    const activeMrb = mrbForm.ncrId === record.id ? mrbForm : createEmptyMrbForm(record.id);
+    const isExConcessionSelected = record.isExplosionProof && activeMrb.decision === 'concession';
     const exConcessionBlocked = isExConcessionSelected && !capabilities.canApproveExConcession;
 
     return (
@@ -730,6 +808,7 @@ export function NcrPage({
               onClick={() => {
                 setVoidTarget(record);
                 setVoidReason('');
+                setVoidReasonError(null);
               }}
             >
               <Ban size={14} aria-hidden />
@@ -739,7 +818,7 @@ export function NcrPage({
         </div>
 
         {capabilities.canSubmitMrb && !isLocked && (
-          <div className="qms-section-box" data-testid="qms-mrb-panel">
+          <div key={record.id} className="qms-section-box" data-testid="qms-mrb-panel">
             <h3 className="qms-section-title">MRB 评审处置</h3>
             <div className="qms-form-stack">
               <div className="qms-field">
@@ -747,9 +826,9 @@ export function NcrPage({
                 <Select
                   id="qms-mrb-decision"
                   label="评审结论"
-                  value={mrbDecision}
+                  value={activeMrb.decision}
                   options={MRB_DECISION_OPTIONS}
-                  onValueChange={(val) => setMrbDecision(val as QmsMrbDecision)}
+                  onValueChange={(val) => updateMrbField(record.id, 'decision', val as QmsMrbDecision)}
                 />
               </div>
 
@@ -766,8 +845,8 @@ export function NcrPage({
                     <Label className="qms-inline-row">
                       <Checkbox
                         aria-label="确认防爆安全件双签放行"
-                        checked={mrbExDualSigned}
-                        onCheckedChange={(checked) => setMrbExDualSigned(checked === true)}
+                        checked={activeMrb.exDualSigned}
+                        onCheckedChange={(checked) => updateMrbField(record.id, 'exDualSigned', checked === true)}
                       />
                       <span>我已核对防爆安全评估报告，确认执行质量管理员防爆双签放行</span>
                     </Label>
@@ -776,8 +855,8 @@ export function NcrPage({
                       <Textarea
                         id="qms-dual-sign-reason"
                         rows={2}
-                        value={mrbDualSignReason}
-                        onChange={(e) => setMrbDualSignReason(e.target.value)}
+                        value={activeMrb.dualSignReason}
+                        onChange={(e) => updateMrbField(record.id, 'dualSignReason', e.target.value)}
                         placeholder="请说明防爆安全复验依据与双签核准意见"
                       />
                     </div>
@@ -790,8 +869,8 @@ export function NcrPage({
                 <Textarea
                   id="qms-mrb-summary"
                   rows={2}
-                  value={mrbSummary}
-                  onChange={(e) => setMrbSummary(e.target.value)}
+                  value={activeMrb.summary}
+                  onChange={(e) => updateMrbField(record.id, 'summary', e.target.value)}
                   placeholder="填写评审依据、围堵范围及后续验证要求"
                 />
               </div>
@@ -800,7 +879,7 @@ export function NcrPage({
                 <div>
                   <Button
                     size="sm"
-                    disabled={submitting || !mrbSummary.trim()}
+                    disabled={submitting || !activeMrb.summary.trim()}
                     onClick={() => void handleSubmitMrb(record)}
                   >
                     提交 MRB 评审结论
@@ -851,12 +930,17 @@ export function NcrPage({
         record={inspectedRecord}
         roleLabel={roleLabel}
         feedback={feedback}
-        onBack={() => setFullDetailId(null)}
+        onBack={() => {
+          setFullDetailId(null);
+          setActiveId(null);
+          resetMrbForm(null);
+        }}
         voidTarget={voidTarget}
         voidReason={voidReason}
+        voidReasonError={voidReasonError}
         submitting={submitting}
-        onCloseVoid={() => setVoidTarget(null)}
-        onChangeVoidReason={setVoidReason}
+        onVoidDialogOpenChange={handleVoidDialogOpenChange}
+        onChangeVoidReason={handleVoidReasonChange}
         onConfirmVoid={handleConfirmVoid}
       >
         {renderDetailSections(inspectedRecord)}
@@ -964,6 +1048,7 @@ export function NcrPage({
           if (!open) {
             setDrawerMode('closed');
             setFormDirty(false);
+            resetMrbForm(null);
           }
         }}
         title={
@@ -1148,21 +1233,24 @@ export function NcrPage({
 
       <ConfirmDangerDialog
         open={Boolean(voidTarget)}
-        onOpenChange={(open) => {
-          if (!open) setVoidTarget(null);
-        }}
+        onOpenChange={handleVoidDialogOpenChange}
         title="确认作废不合格品单"
         description={
           <div className="qms-void-reason-box">
             <span>作废后该单据不可恢复，所有变更将写入不可变审计日志。</span>
-            <Label htmlFor="qms-void-reason">作废原因</Label>
+            <Label htmlFor="qms-void-reason">作废原因（必填，至少 2 个字）</Label>
             <Textarea
               id="qms-void-reason"
               rows={2}
               value={voidReason}
-              onChange={(e) => setVoidReason(e.target.value)}
-              placeholder="请说明作废依据"
+              onChange={(e) => handleVoidReasonChange(e.target.value)}
+              placeholder="请明确说明作废依据（不少于 2 个字）"
             />
+            {voidReasonError && (
+              <span role="alert" className="qms-void-reason-error" data-testid="qms-void-reason-error">
+                {voidReasonError}
+              </span>
+            )}
           </div>
         }
         impactSummary={

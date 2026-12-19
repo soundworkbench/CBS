@@ -230,7 +230,14 @@ const submitMrbReviewSchema = z.object({
 
 const voidNcrSchema = z.object({
   ncrId: z.coerce.number().int().positive(),
-  reason: z.string().trim().min(2, '请填写作废原因').max(500),
+  reason: z
+    .string({
+      required_error: '请填写不少于 2 个字的作废原因',
+      invalid_type_error: '请填写不少于 2 个字的作废原因',
+    })
+    .trim()
+    .min(2, '请填写不少于 2 个字的作废原因')
+    .max(500),
 });
 
 const escalateNcrSchema = z.object({
@@ -628,7 +635,10 @@ export async function voidNcrRecord(
     if (before.status === 'voided') {
       throw new QmsAccessError('ALREADY_VOIDED', 409, '该不合格品单已处于作废状态');
     }
-    const reason = cleanText(input.reason, 500);
+    const reason = cleanText(input.reason, 500).trim();
+    if (reason.length < 2) {
+      throw new QmsAccessError('VALIDATION_ERROR', 400, '请填写不少于 2 个字的作废原因');
+    }
     const nowIso = new Date().toISOString();
     const updated = await execSql(
       db,

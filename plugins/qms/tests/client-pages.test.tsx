@@ -23,6 +23,20 @@ beforeAll(() => {
       disconnect() {}
     };
   }
+  if (typeof Element !== 'undefined') {
+    if (!Element.prototype.hasPointerCapture) {
+      Element.prototype.hasPointerCapture = () => false;
+    }
+    if (!Element.prototype.setPointerCapture) {
+      Element.prototype.setPointerCapture = () => {};
+    }
+    if (!Element.prototype.releasePointerCapture) {
+      Element.prototype.releasePointerCapture = () => {};
+    }
+    if (!Element.prototype.scrollIntoView) {
+      Element.prototype.scrollIntoView = () => {};
+    }
+  }
 });
 
 const SAMPLE_NCR_1: QmsNcrRecord = {
@@ -58,6 +72,18 @@ const SAMPLE_NCR_2: QmsNcrRecord = {
   defectQty: 2,
   isExplosionProof: false,
   status: 'open',
+};
+
+const SAMPLE_NCR_EX_2: QmsNcrRecord = {
+  ...SAMPLE_NCR_1,
+  id: 13,
+  ncrCode: 'NCR-2026-0013',
+  title: '隔爆接线腔螺纹毛刺',
+  partCode: 'MAT-EX-103',
+  partName: '防爆接线腔体',
+  defectQty: 4,
+  isExplosionProof: true,
+  status: 'mrb_review',
 };
 
 const SAMPLE_CAPA_1: QmsCapaRecord = {
@@ -301,6 +327,230 @@ describe('QMS client pages (Phase 2A Dashboard/NCR/CAPA + Blueprint + Phase 1 re
     await waitFor(() => {
       expect(closeCapa).toHaveBeenCalledTimes(1);
       expect(screen.getByText(/ECN 尚未发布/)).toBeTruthy();
+    });
+  });
+
+  it('resets MRB dual-sign checkbox, reason, decision, and summary when switching between explosion-proof NCRs', async () => {
+    const adminCaps = computeQmsCapabilities(['qms_admin']);
+    render(
+      <NcrPage
+        roleLabel="质量管理员"
+        capabilities={adminCaps}
+        api={{
+          listNcr: async () => ({ items: [SAMPLE_NCR_1, SAMPLE_NCR_EX_2], total: 2 }),
+          getNcr: async (id) => ({
+            item: id === 11 ? SAMPLE_NCR_1 : SAMPLE_NCR_EX_2,
+            reviews: [],
+            linkedCapa: null,
+          }),
+        }}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('NCR-2026-0011')).toBeTruthy();
+      expect(screen.getByText('NCR-2026-0013')).toBeTruthy();
+    });
+
+    // 1. Open explosion-proof NCR A in full detail via EntityLink
+    fireEvent.click(screen.getByText('NCR-2026-0011'));
+    await waitFor(() => {
+      expect(screen.getByTestId('qms-ncr-full-detail')).toBeTruthy();
+    });
+
+    // Select '特采让步' (concession) on NCR A
+    const decisionTriggerA = document.getElementById('qms-mrb-decision') as HTMLElement;
+    fireEvent.keyDown(decisionTriggerA, { key: 'ArrowDown' });
+    const concessionOptionA = await waitFor(() => screen.getByRole('option', { name: '特采让步' }));
+    fireEvent.click(concessionOptionA);
+
+    // Check dual-sign checkbox and fill dual-sign reason + summary on NCR A without submitting
+    const dualSignCheckboxA = await waitFor(() => screen.getByLabelText('确认防爆安全件双签放行'));
+    fireEvent.click(dualSignCheckboxA);
+    expect(dualSignCheckboxA.getAttribute('aria-checked')).toBe('true');
+
+    const dualSignReasonA = screen.getByLabelText(/防爆双签理由/) as HTMLTextAreaElement;
+    fireEvent.change(dualSignReasonA, { target: { value: 'NCR-A 专属防爆复测双签理由' } });
+    const mrbSummaryA = screen.getByLabelText('MRB 评审意见摘要') as HTMLTextAreaElement;
+    fireEvent.change(mrbSummaryA, { target: { value: 'NCR-A 评审摘要' } });
+
+    // 2. Return to list and open explosion-proof NCR B in full detail
+    fireEvent.click(screen.getByRole('button', { name: /返回不合格品台账/ }));
+    await waitFor(() => {
+      expect(screen.getByText('NCR-2026-0013')).toBeTruthy();
+    });
+    fireEvent.click(screen.getByText('NCR-2026-0013'));
+    await waitFor(() => {
+      expect(screen.getByTestId('qms-ncr-full-detail')).toBeTruthy();
+      expect(screen.getByText(/NCR-2026-0013/)).toBeTruthy();
+    });
+
+    // Verify NCR B summary is cleared and decision is reset to default '返工处理'
+    const mrbSummaryB = screen.getByLabelText('MRB 评审意见摘要') as HTMLTextAreaElement;
+    expect(mrbSummaryB.value).toBe('');
+    expect(screen.queryByLabelText('确认防爆安全件双签放行')).toBeNull();
+
+    // Switch NCR B to '特采让步' and verify dual-sign checkbox & reason are cleanly reset
+    const decisionTriggerB = document.getElementById('qms-mrb-decision') as HTMLElement;
+    fireEvent.keyDown(decisionTriggerB, { key: 'ArrowDown' });
+    const concessionOptionB = await waitFor(() => screen.getByRole('option', { name: '特采让步' }));
+    fireEvent.click(concessionOptionB);
+
+    const dualSignCheckboxB = await waitFor(() => screen.getByLabelText('确认防爆安全件双签放行'));
+    expect(dualSignCheckboxB.getAttribute('aria-checked')).toBe('false');
+    const dualSignReasonB = screen.getByLabelText(/防爆双签理由/) as HTMLTextAreaElement;
+    expect(dualSignReasonB.value).toBe('');
+
+    // 3. Also verify DetailDrawer + ArrowDown switching between explosion-proof NCR A and NCR B
+    fireEvent.click(screen.getByRole('button', { name: /返回不合格品台账/ }));
+    await waitFor(() => {
+      expect(screen.getByText('隔爆外壳端面划伤')).toBeTruthy();
+    });
+    fireEvent.click(screen.getByText('隔爆外壳端面划伤'));
+    await waitFor(() => {
+      expect(document.querySelector('[data-slot="detail-drawer-code"]')?.textContent).toBe('NCR-2026-0011');
+    });
+
+    const drawerDecisionA = document.getElementById('qms-mrb-decision') as HTMLElement;
+    fireEvent.keyDown(drawerDecisionA, { key: 'ArrowDown' });
+    fireEvent.click(await waitFor(() => screen.getByRole('option', { name: '特采让步' })));
+    fireEvent.click(await waitFor(() => screen.getByLabelText('确认防爆安全件双签放行')));
+    fireEvent.change(screen.getByLabelText(/防爆双签理由/), { target: { value: '抽屉内 A 单双签理由' } });
+
+    // Switch to NCR B via ArrowDown (blur active editable control first as DetailDrawer ignores ArrowDown inside inputs)
+    (document.activeElement as HTMLElement | null)?.blur();
+    fireEvent.keyDown(window, { key: 'ArrowDown' });
+    await waitFor(() => {
+      expect(document.querySelector('[data-slot="detail-drawer-code"]')?.textContent).toBe('NCR-2026-0013');
+    });
+    expect(screen.queryByLabelText('确认防爆安全件双签放行')).toBeNull();
+    expect((screen.getByLabelText('MRB 评审意见摘要') as HTMLTextAreaElement).value).toBe('');
+  });
+
+  it('rejects voiding an NCR with empty or whitespace reason and never fabricates a default reason', async () => {
+    const adminCaps = computeQmsCapabilities(['qms_admin']);
+    const voidNcr = vi.fn(async (payload: { ncrId: number; reason: string }) => ({
+      item: { ...SAMPLE_NCR_1, status: 'voided' as const, voidReason: payload.reason },
+    }));
+
+    render(
+      <NcrPage
+        roleLabel="质量管理员"
+        capabilities={adminCaps}
+        api={{
+          listNcr: async () => ({ items: [SAMPLE_NCR_1], total: 1 }),
+          getNcr: async () => ({ item: SAMPLE_NCR_1, reviews: [], linkedCapa: null }),
+          voidNcr,
+        }}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('隔爆外壳端面划伤')).toBeTruthy();
+    });
+
+    fireEvent.click(screen.getByText('隔爆外壳端面划伤'));
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /作废单据/ })).toBeTruthy();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /作废单据/ }));
+    await waitFor(() => {
+      expect(screen.getByText('确认作废不合格品单')).toBeTruthy();
+    });
+
+    // Attempt confirm with empty reason
+    fireEvent.click(screen.getByRole('button', { name: '确认作废' }));
+    await waitFor(() => {
+      expect(screen.getByTestId('qms-void-reason-error').textContent).toContain('请填写不少于 2 个字的作废原因');
+    });
+    expect(voidNcr).not.toHaveBeenCalled();
+
+    // Attempt confirm with whitespace-only reason
+    const reasonInput = screen.getByLabelText(/作废原因/) as HTMLTextAreaElement;
+    fireEvent.change(reasonInput, { target: { value: '   ' } });
+    fireEvent.click(screen.getByRole('button', { name: '确认作废' }));
+    expect(voidNcr).not.toHaveBeenCalled();
+    expect(screen.getByTestId('qms-void-reason-error')).toBeTruthy();
+
+    // Enter explicit valid reason and confirm
+    fireEvent.change(reasonInput, { target: { value: '复检实测合格，系探伤仪误报警' } });
+    fireEvent.click(screen.getByRole('button', { name: '确认作废' }));
+    await waitFor(() => {
+      expect(voidNcr).toHaveBeenCalledTimes(1);
+    });
+    expect(voidNcr).toHaveBeenCalledWith({
+      ncrId: SAMPLE_NCR_1.id,
+      reason: '复检实测合格，系探伤仪误报警',
+    });
+  });
+
+  it('blocks closing a CAPA when there are unsaved local edits and preserves user input until saved', async () => {
+    const qeCaps = computeQmsCapabilities(['qms_qe']);
+    let currentCapa: QmsCapaRecord = {
+      ...SAMPLE_CAPA_1,
+      linkedEcnStatus: 'released',
+      effectivenessNote: '连续 3 批零不良验证通过',
+    };
+    const updateCapa = vi.fn(async (payload) => {
+      currentCapa = {
+        ...currentCapa,
+        occurrenceCause: payload.occurrenceCause ?? currentCapa.occurrenceCause,
+      };
+      return { item: currentCapa };
+    });
+    const closeCapa = vi.fn(async () => {
+      currentCapa = { ...currentCapa, status: 'closed', currentStage: 8 };
+      return { item: currentCapa };
+    });
+
+    render(
+      <CapaPage
+        roleLabel="质量工程师"
+        capabilities={qeCaps}
+        api={{
+          listCapa: async () => ({ items: [currentCapa], total: 1 }),
+          getCapa: async () => ({ item: currentCapa, sourceNcr: SAMPLE_NCR_1 }),
+          updateCapa,
+          closeCapa,
+        }}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('隔爆面加工工装定位漂移整改')).toBeTruthy();
+    });
+
+    fireEvent.click(screen.getByText('隔爆面加工工装定位漂移整改'));
+    const occInput = (await waitFor(() =>
+      screen.getByLabelText('发生原因（5-Why）'),
+    )) as HTMLTextAreaElement;
+
+    // Make unsaved local edit
+    const editedCause = '最新 5-Why 根因：夹具定位销热处理硬度不均导致磨损';
+    fireEvent.change(occInput, { target: { value: editedCause } });
+    expect(screen.getByTestId('qms-capa-dirty-hint')).toBeTruthy();
+
+    // Clicking close while dirty must block closeCapa and preserve user edits
+    fireEvent.click(screen.getByRole('button', { name: /校验并结案/ }));
+    await waitFor(() => {
+      expect(screen.getByText(/存在未保存的编辑内容/)).toBeTruthy();
+    });
+    expect(closeCapa).not.toHaveBeenCalled();
+    expect((screen.getByLabelText('发生原因（5-Why）') as HTMLTextAreaElement).value).toBe(editedCause);
+
+    // Save first, then close succeeds
+    fireEvent.click(screen.getByRole('button', { name: /保存进度/ }));
+    await waitFor(() => {
+      expect(updateCapa).toHaveBeenCalledTimes(1);
+    });
+    await waitFor(() => {
+      expect(screen.queryByTestId('qms-capa-dirty-hint')).toBeNull();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /校验并结案/ }));
+    await waitFor(() => {
+      expect(closeCapa).toHaveBeenCalledTimes(1);
     });
   });
 });
