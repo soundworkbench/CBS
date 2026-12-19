@@ -1,3 +1,4 @@
+import { invalidatePartFacets } from '../plm/parts-facet-cache';
 import { randomUUID } from 'node:crypto';
 import type { Database } from '@nocobase/database';
 import {
@@ -539,6 +540,8 @@ export async function bulkEnrichPartsFromRows(
       }
     });
   }
+
+  if (updatedCount) invalidatePartFacets(db);
 
   // Derive final summary counts directly from canonical previews so dryRun & commit never drift
   let matchedCount = 0;

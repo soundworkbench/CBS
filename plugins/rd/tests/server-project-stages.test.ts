@@ -93,6 +93,27 @@ describe('project stage projection', () => {
     expect(normalizeProjectStage('自定义', 'TR5').label).toBe('验证DVT');
   });
 
+  it('reads historical dates only for missing schedules and never adds history to workflows', async () => {
+    const release = { node_key: 'node_6_15', name: '发布评审', node_type: 'gate' };
+    const findAll = vi.fn(async ({ where }: any) => where.archived
+      ? [{ ...release, project_work_item_id: 'B', planned_end: '2027-02-01', archived: true }]
+      : [{ ...release, project_work_item_id: 'A', planned_end: '2027-01-01', archived: false }]);
+    const db = {
+      sequelize: { getDialect: () => 'postgres', literal: (sql: string) => sql },
+      getCollection: (table: string) => {
+        if (table === 'rd_workflow_nodes') return { model: { rawAttributes: { archived: {} }, findAll } };
+        if (table === 'rd_projects') return { model: { findAll: async () => [
+          { work_item_id: 'A' }, { work_item_id: 'B' },
+        ] } };
+      },
+    };
+    const snapshot = await buildSnapshotFromDb(db as any);
+    expect(findAll.mock.calls[0][0].where[Symbol.for('and')]).toBe('archived IS NOT TRUE');
+    expect(findAll.mock.calls[1][0].where).toMatchObject({ archived: true, project_work_item_id: ['B'] });
+    expect(snapshot.projects.map(p => p.rel)).toEqual(['2027-01-01', '2027-02-01']);
+    expect(Object.keys(snapshot.workflows)).toEqual(['A']);
+  });
+
   it('combines synced tasks and native gates, isolating identical keys and excluding tailored nodes', async () => {
     const row = (id: string, key: string, stage: string, status: string) => ({
       project_work_item_id: id, node_key: key, stage_label: stage, status, node_type: 'gate',

@@ -1,3 +1,4 @@
+import { invalidatePartFacets } from './plm/parts-facet-cache';
 import { randomUUID } from 'node:crypto';
 import type { Database } from '@nocobase/database';
 import { z } from 'zod';
@@ -197,6 +198,14 @@ export const RD_PG_SCALE_INDEX_STATEMENTS = [
   'CREATE INDEX IF NOT EXISTS idx_rd_ipd_ts_user_date ON rd_ipd_timesheets (submitted_by_user_id, entry_date DESC)',
   'CREATE INDEX IF NOT EXISTS idx_rd_ipd_tasks_proj_status ON rd_ipd_tasks (project_id, status)',
   'CREATE INDEX IF NOT EXISTS idx_rd_ipd_issues_proj_status ON rd_ipd_issues (project_id, status)',
+  'CREATE INDEX IF NOT EXISTS idx_rd_nodes_active_stage ON rd_workflow_nodes (project_work_item_id, stage_key, node_key) WHERE archived IS NOT TRUE',
+  'CREATE INDEX IF NOT EXISTS idx_rd_parts_page ON rd_plm_parts ((COALESCE(has_bom, false)) DESC, sap_code)',
+  "CREATE INDEX IF NOT EXISTS idx_rd_parts_type_page ON rd_plm_parts (upper(COALESCE(product_type, '')), (COALESCE(has_bom, false)) DESC, sap_code)",
+  'CREATE INDEX IF NOT EXISTS idx_rd_files_uploaded ON rd_plm_files (uploaded_at DESC, id DESC)',
+  'CREATE INDEX IF NOT EXISTS idx_rd_files_latest ON rd_plm_files (doc_master_id, uploaded_at DESC, id DESC) WHERE COALESCE(is_latest, TRUE)',
+  'CREATE INDEX IF NOT EXISTS idx_rd_tasks_proj_status_updated ON rd_ipd_tasks (project_id, status, "updatedAt" DESC)',
+  'CREATE INDEX IF NOT EXISTS idx_rd_issues_proj_status_updated ON rd_ipd_issues (project_id, status, "updatedAt" DESC)',
+  'CREATE INDEX IF NOT EXISTS idx_rd_recs_status_prio_updated ON rd_insight_recommendations (status, priority, updated_at DESC)',
 ] as const;
 
 const RD_PLM_ECN_MIGRATION_STATEMENTS = [
@@ -327,6 +336,7 @@ export async function syncSapPlmBatch(
     await db.sequelize.transaction(async (transaction: unknown) => {
       await upsertSapPartsBatch(db, deduped, nowDate, usePg, transaction);
     });
+    invalidatePartFacets(db);
 
     return {
       ok: true,
@@ -487,6 +497,7 @@ export async function syncSapPlmBatch(
         }
       }
     });
+    invalidatePartFacets(db);
 
     return {
       ok: true,
@@ -624,6 +635,7 @@ export async function syncSapPlmBatch(
         }
       }
     });
+    invalidatePartFacets(db);
 
     return {
       ok: true,
@@ -788,6 +800,7 @@ export async function syncSapPlmBatch(
       );
     }
   });
+  invalidatePartFacets(db);
 
   return {
     ok: true,

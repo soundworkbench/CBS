@@ -223,7 +223,18 @@ export async function listIpdIssues(
   const col = db.getCollection('rd_ipd_issues');
   const rows = col
     ? await col.model.findAll({
+        raw: true,
+        attributes: [
+          'id', 'source_type', 'external_record_id', 'follow_up_names', 'product_line', 'customer_alias',
+          'custom_fields', 'collaborators', 'reported_on', 'issue_code', 'priority', 'severity', 'project_id',
+          'product_code', 'title', 'repro_steps', 'root_cause', 'status', 'owner_name',
+          'owner_user_id', 'owner_department_name', 'linked_ecr_no',
+          'source_system', 'external_work_item_id', 'external_item_type', 'synced_at', 'lock_version',
+          'createdAt', 'updatedAt',
+        ],
         where: {
+          ...(externalItemType && { external_item_type: externalItemType }),
+          ...(sourceSystem === 'meegle' && { source_system: sourceSystem }),
           ...(projectId && { project_id: projectId }),
           ...(paged && { source_type: 'customer_complaint' }),
         },
@@ -346,7 +357,7 @@ async function createIssueInTransaction(db: Database, input: unknown, actor: Wor
   const txOpts = transaction ? { transaction } : {};
 
   for (let attempt = 0; attempt < 3; attempt++) {
-    const existing = (await model.findAll(txOpts)).map(toPlain);
+    const existing = (await model.findAll({ raw: true, attributes: ['issue_code'], ...txOpts })).map(toPlain);
     const issueCode =
       data.issueCode ??
       `ISS-${year}-${String(

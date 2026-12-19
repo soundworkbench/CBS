@@ -27,7 +27,7 @@ export class SnapshotCache {
     ctx: ActionContext,
     view: string,
     load: () => Promise<RdSnapshotResponse>,
-    options: { forceRefresh?: boolean } = {},
+    options: { forceRefresh?: boolean; membershipKey?: unknown } = {},
   ) {
     const { state } = ctx;
     const user = state.currentUser;
@@ -35,7 +35,7 @@ export class SnapshotCache {
     const now = Date.now();
     let key: string;
     try {
-      key = JSON.stringify([shanghaiDay(now), view, user.id, state.currentRole, extractRoleNames(ctx).sort(),
+      key = JSON.stringify([shanghaiDay(now), options.membershipKey, view, user.id, state.currentRole, extractRoleNames(ctx).sort(),
         state.currentRoles, user.roles, state.permissions, user.permissions, state.tenantId]);
     } catch {
       // Some hosts expose circular ORM metadata. Never share a fallback key.

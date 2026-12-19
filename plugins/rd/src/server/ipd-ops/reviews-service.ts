@@ -1,3 +1,4 @@
+import { nodeAttributes, unarchivedNodes } from '../workflow-node-query';
 import { normalizeProjectStage } from '../../shared/projectStages';
 import type { Database } from '@nocobase/database';
 import type {
@@ -90,15 +91,31 @@ function normalizeApprovalStatus(raw: unknown): IpdReviewApprovalStatus {
   return 'none';
 }
 
+const reviewFields = {
+  rd_projects: ['id', 'work_item_id', 'name', 'line_name', 'source', 'data_source'],
+  rd_node_deliverables: ['project_work_item_id', 'node_key', 'is_required', 'last_verified_status'],
+  rd_prereview_checklists: ['project_work_item_id', 'node_key', 'verdict', 'is_veto'],
+  rd_feishu_approval_cards: ['id', 'target_type', 'target_id', 'status', 'decided_at', 'decided_by_name'],
+  rd_test_plans: ['id', 'project_id', 'review_gate_key', 'plan_code', 'name', 'stage', 'test_type', 'status'],
+  rd_test_plan_runs: ['plan_id', 'result', 'linked_issue_id'],
+  rd_ipd_issues: ['id', 'status', 'severity'],
+  rd_ipd_templates: ['is_active', 'template_key', 'deliverables_schema_json', 'criteria_schema_json'],
+};
+
 async function readRowsSafe(
   db: Database,
-  collectionName: string,
+  collectionName: keyof typeof reviewFields | 'rd_workflow_nodes',
   where?: Record<string, unknown>,
 ): Promise<Array<Record<string, any>>> {
   const col = db.getCollection(collectionName);
   if (!col?.model || typeof col.model.findAll !== 'function') return [];
   try {
-    const rows = await col.model.findAll(where ? { where } : {});
+    const attributes = collectionName === 'rd_workflow_nodes'
+      ? nodeAttributes(db, ['project_work_item_id', 'node_key', 'node_type', 'lane_key', 'archived',
+        'is_tailored_out', 'name', 'stage_label', 'stage_key', 'code', 'status', 'progress_total',
+        'progress_done', 'owner_role', 'owner_name', 'planned_end', 'actual_end', 'delay_days'], ['g'])
+      : reviewFields[collectionName];
+    const rows = await col.model.findAll({ raw: true, attributes, where });
     return Array.isArray(rows) ? rows.map((r: any) => toPlain(r)) : [];
   } catch {
     return [];
@@ -106,7 +123,7 @@ async function readRowsSafe(
 }
 
 function isGateNode(row: Record<string, any>): boolean {
-  if (row.is_tailored_out === true) return false;
+  if (row.archived === true || row.is_tailored_out === true) return false;
   if (String(row.node_type ?? '').toLowerCase() === 'gate') return true;
   if (String(row.lane_key ?? '').toLowerCase() === 'gate') return true;
   const raw = row.raw_json as Record<string, any> | undefined;
@@ -137,11 +154,11 @@ export async function listIpdReviewFlows(
     testPlanRunRows,
     issueRows,
   ] = await Promise.all([
-    readRowsSafe(db, 'rd_workflow_nodes', projectNodeWhere),
+    readRowsSafe(db, 'rd_workflow_nodes', { ...projectNodeWhere, ...unarchivedNodes(db) }),
     readRowsSafe(db, 'rd_projects'),
     readRowsSafe(db, 'rd_node_deliverables', projectNodeWhere),
     readRowsSafe(db, 'rd_prereview_checklists', projectNodeWhere),
-    readRowsSafe(db, 'rd_feishu_approval_cards'),
+    readRowsSafe(db, 'rd_feishu_approval_cards', { target_type: 'ipd_review' }),
     readRowsSafe(db, 'rd_test_plans', projectPlanWhere),
     readRowsSafe(db, 'rd_test_plan_runs'),
     readRowsSafe(db, 'rd_ipd_issues'),

@@ -926,7 +926,11 @@ describe('@soundworkbench/plugin-rd Server CJS Runtime', () => {
     await tasks.create({ project_id: 'OWN', title: '子任务', parent_task_id: parent.id, task_code: 'WBS-B' });
     const hidden = await tasks.create({ project_id: 'OTHER', title: '隔离任务', task_code: 'WBS-C', lock_version: 1 });
     const read = async (user: typeof alice) => (await app.invokeAction('snapshot', { user })).body;
+    const reads = vi.spyOn(projects, 'findAll');
     const snapshot = await read(alice);
+    const warm = reads.mock.calls.length;
+    expect(await read(alice)).toEqual(snapshot);
+    expect(reads).toHaveBeenCalledTimes(warm);
     expect(snapshot.projects.map((p: any) => p.id)).toEqual(['OWN']);
     expect(snapshot.roadmap.map((p: any) => p.id)).toEqual(['OWN']);
     expect(Object.keys(snapshot.workflows)).toEqual(['OWN']);

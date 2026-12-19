@@ -72,10 +72,25 @@ async function runSerializedScan<T>(db: Database, scan: (tx: unknown) => Promise
   }
 }
 
-async function readLocalRows(db: Database, collectionName: string, tx: unknown): Promise<Array<Record<string, any>>> {
+const localFields = {
+  rd_intel_signals: ['id', 'signal_code', 'created_at', 'title', 'summary', 'weighted_score', 'status',
+    'category', 'scenario', 'application', 'industry', 'product_line'],
+  rd_plm_parts: ['sap_code', 'model', 'name', 'product_type', 'spec', 'category'],
+  rd_projects: ['name', 'line_name', 'status'],
+  rd_rma_feedbacks: ['id', 'product_sap_code', 'status', 'root_cause_category', 'reported_at',
+    'created_at', 'product_model', 'severity'],
+  rd_plm_compliance_certs: ['cert_type', 'product_line', 'material', 'product_name', 'product_model', 'status', 'expires_at'],
+  rd_tech_trl_assessments: ['tech_name', 'tech_code', 'evidence_summary', 'current_trl'],
+  rd_plm_part_params: ['sap_code', 'param_key', 'raw_display_value'],
+};
+
+async function readLocalRows(db: Database, collectionName: keyof typeof localFields, tx: unknown): Promise<Array<Record<string, any>>> {
   const col = db.getCollection(collectionName);
   if (!col?.model || typeof col.model.findAll !== 'function') return [];
-  const rows = await col.model.findAll({ order: [['id', 'ASC']], ...buildTxOpts(tx) });
+  const fields = localFields[collectionName];
+  const modelFields = col.model.rawAttributes;
+  const attributes = modelFields ? fields.filter(key => Object.hasOwn(modelFields, key)) : fields;
+  const rows = await col.model.findAll({ order: [['id', 'ASC']], raw: true, attributes, ...buildTxOpts(tx) });
   return rows.map(toPlainRow);
 }
 
@@ -120,7 +135,9 @@ export async function generateRecommendations(
       { signals, parts, projects, rmas, certs, trls, params },
       now,
     );
-    const existingRows = (await recCol.model.findAll(buildTxOpts(tx))).map(toPlainRow);
+    const existingRows = (await recCol.model.findAll({
+      raw: true, attributes: ['id', 'rec_code', 'dedup_key', 'rec_type', 'evidence_json'], ...buildTxOpts(tx),
+    })).map(toPlainRow);
     const existingCodes = existingRows.map((row) => String(row.rec_code));
     const byDedup = new Map(existingRows.map((row) => [legacyDedupKey(row.dedup_key), row]));
     const legacyBySource = new Map(existingRows.flatMap((row) => {
@@ -224,7 +241,14 @@ export async function listRecommendations(
   }
 
   const now = new Date();
-  const allRows = (await recCol.model.findAll({})).map((r) => mapRecommendationRow(toPlainRow(r), now));
+  const fields = ['id', 'rec_code', 'dedup_key', 'rec_type', 'priority', 'product_line', 'target_model_or_sap',
+    'confidence_score', 'signal_count', 'evidence_json', 'comparison_json', 'status', 'snooze_until', 'decision_reason',
+    'converted_target_type', 'converted_target_id', 'converted_target_code', 'lock_version', 'decided_by_name',
+    'created_at', 'updated_at', 'createdAt', 'updatedAt'];
+  const modelFields = recCol.model.rawAttributes;
+  const allRows = (await recCol.model.findAll({
+    raw: true, attributes: modelFields ? fields.filter(key => Object.hasOwn(modelFields, key)) : fields,
+  })).map((r) => mapRecommendationRow(toPlainRow(r), now));
   const countsByType: Record<InsightRecType, number> = {
     new_charter: 0,
     product_upgrade: 0,
@@ -285,7 +309,16 @@ export async function getRecommendationStats(db: Database): Promise<InsightRecSt
     throw new InsightActionsError('COLLECTION_NOT_READY', 500, 'rd_insight_recommendations 表尚未注册');
   }
   const now = new Date();
-  const allRows = (await recCol.model.findAll({})).map((r) => mapRecommendationRow(toPlainRow(r), now));
+  const allRows = (await recCol.model.findAll({
+    raw: true, attributes: ['rec_type', 'priority', 'status', 'snooze_until'],
+  })).map((row) => {
+    const raw = toPlainRow(row);
+    return {
+      rec_type: INSIGHT_REC_TYPES.find(type => type === raw.rec_type) ?? 'new_charter',
+      priority: INSIGHT_REC_PRIORITIES.find(priority => priority === raw.priority) ?? 'P1',
+      status: effectiveRecommendationStatus(raw, now),
+    };
+  });
   const countsByType: Record<InsightRecType, number> = {
     new_charter: 0,
     product_upgrade: 0,

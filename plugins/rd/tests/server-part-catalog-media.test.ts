@@ -67,7 +67,9 @@ const snapshot = async () => (await pg.query('SELECT * FROM rd_plm_parts ORDER B
 let original: unknown;
 beforeAll(async () => {
   await pg.exec(`CREATE TABLE rd_plm_parts(sap_code text PRIMARY KEY,name text,spec text,product_type text,lifecycle text,
-    product_group text,category text,has_bom boolean DEFAULT false,data_source text DEFAULT 'sap_live');
+    rev text, tool text, reuse_grade text, lock_status text, sap_sync_status text, shape text, owner_name text,
+    unit text, base_unit text, plants_json jsonb, sap_changed_at text, avl_json jsonb, used_in_json jsonb,
+    history_json jsonb, "updatedAt" timestamptz, product_group text,category text,has_bom boolean DEFAULT false,data_source text DEFAULT 'sap_live');
     INSERT INTO rd_plm_parts(sap_code,name,spec,product_type,lifecycle) VALUES
       ('A','ABC123','','9005','已发布'),('B','SUS304 M5*10','','9006','已发布'),('C','0402 106M 100nF X5R 16V','','9005','已发布');
     CREATE TABLE rd_plm_bom_headers (id int);

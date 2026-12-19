@@ -1,7 +1,7 @@
 import { createConfigActions } from './admin-config/actions';
 import { MCP_READONLY_CONFIG_TABLES, upgradeConfig } from './admin-config/collections';
 import type { Database } from '@nocobase/database';
-import { projectScope } from './project-scope';
+import { membershipCacheKey, projectScope } from './project-scope';
 import { tagMcpAction } from './meegle-writeback/enqueue';
 import { ensureWritebackSchema } from './meegle-writeback/schema';
 import { writebackActions } from './meegle-writeback/actions';
@@ -200,11 +200,11 @@ export class PluginRdWorkbenchServer extends Plugin {
             const forceRefresh = isRefreshRequested(ctx);
             sendJson(
               ctx,
-              projectScope(db) ? await buildSnapshotFromDb(db, Date.now(), view) : await this.snapshots.read(
+              await this.snapshots.read(
                 ctx,
                 view,
                 () => buildSnapshotFromDb(db, Date.now(), view),
-                { forceRefresh },
+                { forceRefresh, membershipKey: membershipCacheKey(db) },
               ),
             );
           } catch (err) {
