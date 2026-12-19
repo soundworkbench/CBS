@@ -262,6 +262,37 @@ describe('Knowledge & Health Panel UI', () => {
       useful: false,
     });
   });
+
+  it('clears the feedback note input when switching selected snippets in DetailDrawer', async () => {
+    const searchPayload: KnowledgeSearchResult = {
+      entities: [],
+      snippets: [modeledSnippet, learnedSnippet],
+      metrics: [],
+      nextOffset: null,
+    };
+    const api: WorkbenchApi = {
+      call: async <T,>(action: string) => {
+        if (action === 'session') return { actor: { id: 'reader-u3', roles: ['ontology_reader'] }, confirmationRequired: false } as T;
+        if (action === 'listKnowledgeHealth') return sampleHealth as T;
+        if (action === 'searchKnowledge') return searchPayload as T;
+        return { items: [], nextOffset: null } as T;
+      },
+    };
+
+    render(<MemoryRouter initialEntries={['/platform/knowledge']}><OntologyRoute api={api} locale="zh-CN" /></MemoryRouter>);
+    expect(await screen.findByText('End of Life Policy')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: /End of Life Policy/ }));
+    const drawer = await screen.findByRole('dialog');
+    const noteInput = within(drawer).getByLabelText('降级 / 复核') as HTMLInputElement;
+    fireEvent.change(noteInput, { target: { value: 'Needs update for Q4 policy' } });
+    expect(noteInput.value).toBe('Needs update for Q4 policy');
+
+    // Navigate to next snippet via DetailDrawer ArrowDown (from non-editable target)
+    fireEvent.keyDown(window, { key: 'ArrowDown' });
+    expect(await within(drawer).findByText(learnedSnippet.content)).toBeTruthy();
+    expect((within(drawer).getByLabelText('降级 / 复核') as HTMLInputElement).value).toBe('');
+  });
 });
 
 describe('Certified Metric Explorer UI', () => {
@@ -291,7 +322,114 @@ describe('Certified Metric Explorer UI', () => {
     fireEvent.click(screen.getByRole('button', { name: '执行试算' }));
     expect(await screen.findByText('42')).toBeTruthy();
     expect(screen.getByText('18')).toBeTruthy();
+    const dryRunTable = screen.getByRole('table', { name: '只读试算' });
+    expect(dryRunTable.getAttribute('data-slot')).toBe('table');
+    expect(dryRunTable.closest('.sw-data-card .sw-data-card-body .sw-table-frame')).toBeTruthy();
     expect(queryCalls).toEqual([{ metric_code: 'active_entities_total', dimensions: ['entity_type'] }]);
+  });
+
+  it('ignores stale dry-run async responses when switching to another metric', async () => {
+    const secondMetric: MetricView = {
+      ...sampleMetric,
+      id: '77777777-7777-4777-8777-777777777777',
+      metric_code: 'open_conflicts_total',
+      display_name: 'Open Conflicts Total',
+      source_view_key: 'ontology_conflict_summary',
+      allowed_dimensions_json: ['conflict_kind'],
+    };
+    let resolveFirst!: (value: MetricQueryResult) => void;
+    const firstPromise = new Promise<MetricQueryResult>(resolve => { resolveFirst = resolve; });
+    const api: WorkbenchApi = {
+      call: async <T,>(action: string, input?: object) => {
+        if (action === 'session') return { actor: { id: 'reader-u3', roles: ['ontology_reader'] }, confirmationRequired: false } as T;
+        if (action === 'listMetrics') return { items: [sampleMetric, secondMetric], nextOffset: null } as T;
+        if (action === 'queryMetric') {
+          const payload = input as { metric_code: string };
+          if (payload.metric_code === sampleMetric.metric_code) return firstPromise as Promise<T>;
+          return {
+            metric_code: secondMetric.metric_code,
+            display_name: secondMetric.display_name,
+            dimensions: ['conflict_kind'],
+            rows: [{ dimensions: { conflict_kind: 'duplicate' }, value: 7 }],
+          } as T;
+        }
+        return { items: [], nextOffset: null } as T;
+      },
+    };
+
+    render(<MemoryRouter initialEntries={['/platform/metrics']}><OntologyRoute api={api} locale="zh-CN" /></MemoryRouter>);
+    expect(await screen.findByText('Active Master Entities')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: /Active Master Entities/ }));
+    const drawer = await screen.findByRole('dialog');
+    fireEvent.click(within(drawer).getByRole('button', { name: '执行试算' }));
+
+    // Switch to second metric while first dry-run is still pending
+    fireEvent.keyDown(window, { key: 'ArrowDown' });
+    expect(await within(drawer).findByText('open_conflicts_total')).toBeTruthy();
+
+    // Resolve stale first request — must not overwrite the second metric drawer
+    resolveFirst(sampleQueryResult);
+    await new Promise(resolve => setTimeout(resolve, 10));
+    expect(within(drawer).queryByText('42')).toBeNull();
+    expect(within(drawer).queryByText('product_model')).toBeNull();
+
+    // Fresh dry-run on second metric still works immediately
+    fireEvent.click(within(drawer).getByRole('button', { name: '执行试算' }));
+    expect(await within(drawer).findByText('duplicate')).toBeTruthy();
+    expect(within(drawer).getByText('7')).toBeTruthy();
+  });
+
+  it('preserves unshown extension fields in measure_spec_json when editing a metric', async () => {
+    const metricWithExtras: MetricView = {
+      ...sampleMetric,
+      measure_spec_json: {
+        unit: 'entities',
+        formula: 'COUNT(*)',
+        certified_by: 'Data Governance',
+        aggregation: 'count_distinct',
+        window_days: 30,
+        tags: ['core', 'sla'],
+      },
+    };
+    const upsertCalls: unknown[] = [];
+    const api: WorkbenchApi = {
+      call: async <T,>(action: string, input?: object) => {
+        if (action === 'session') return { actor: { id: 'steward-u2', roles: ['ontology_steward'] }, confirmationRequired: false } as T;
+        if (action === 'listMetrics') return { items: [metricWithExtras], nextOffset: null } as T;
+        if (action === 'upsertMetricView') {
+          upsertCalls.push(input);
+          const payload = input as Partial<MetricView>;
+          return { ...metricWithExtras, ...payload, lock_version: metricWithExtras.lock_version + 1 } as T;
+        }
+        return { items: [], nextOffset: null } as T;
+      },
+    };
+
+    render(<MemoryRouter initialEntries={['/platform/metrics']}><OntologyRoute api={api} locale="zh-CN" /></MemoryRouter>);
+    expect(await screen.findByText('Active Master Entities')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: /Active Master Entities/ }));
+    const drawer = await screen.findByRole('dialog');
+    fireEvent.click(within(drawer).getByRole('button', { name: '编辑指标' }));
+    fireEvent.change(within(drawer).getByLabelText('单位'), { target: { value: 'records' } });
+    fireEvent.click(within(drawer).getByRole('button', { name: '保存指标' }));
+
+    await waitFor(() => {
+      expect(upsertCalls).toHaveLength(1);
+    });
+    expect(upsertCalls[0]).toMatchObject({
+      metric_code: 'active_entities_total',
+      lock_version: 2,
+      measure_spec_json: {
+        unit: 'records',
+        formula: 'COUNT(*)',
+        certified_by: 'Data Governance',
+        aggregation: 'count_distinct',
+        window_days: 30,
+        tags: ['core', 'sla'],
+      },
+    });
   });
 
   it('allows stewards to create a certified metric via upsertMetricView', async () => {

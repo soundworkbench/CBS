@@ -141,6 +141,11 @@ export function KnowledgeHealthPanel({
     }
   }
 
+  function selectSnippet(snippet: KnowledgeSnippet | null) {
+    setSelectedSnippet(snippet);
+    setFeedbackNote('');
+  }
+
   function handleSearchSubmit(event: React.FormEvent) {
     event.preventDefault();
     setSubmittedQuery(searchInput.trim());
@@ -158,7 +163,7 @@ export function KnowledgeHealthPanel({
         pageSize={30}
         offset={offset}
         nextOffset={searchRes.data.nextOffset ?? null}
-        onChange={value => { setOffset(value); setSelectedSnippet(null); }}
+        onChange={value => { setOffset(value); selectSnippet(null); }}
       />
     : null;
 
@@ -281,7 +286,7 @@ export function KnowledgeHealthPanel({
                           type="button"
                           className="ont-row-button"
                           aria-pressed={selectedSnippet?.id === row.id}
-                          onClick={() => { setSelectedSnippet(row); setFeedbackNote(''); }}
+                          onClick={() => selectSnippet(row)}
                         >
                           <strong>{row.title}</strong>
                           <span className="ont-mono">{row.snippet_key}</span>
@@ -529,7 +534,7 @@ export function KnowledgeHealthPanel({
 
       <DetailDrawer
         open={Boolean(selectedSnippet)}
-        onOpenChange={open => { if (!open) setSelectedSnippet(null); }}
+        onOpenChange={open => { if (!open) selectSnippet(null); }}
         size="md"
         title={selectedSnippet?.title ?? words.knowledge}
         code={selectedSnippet?.snippet_key}
@@ -539,9 +544,9 @@ export function KnowledgeHealthPanel({
             </StatusPill>
           : undefined}
         closeLabel={words.close}
-        onPrev={selectedIndex > 0 ? () => setSelectedSnippet(snippets[selectedIndex - 1]!) : undefined}
+        onPrev={selectedIndex > 0 ? () => selectSnippet(snippets[selectedIndex - 1]!) : undefined}
         onNext={selectedIndex >= 0 && selectedIndex < snippets.length - 1
-          ? () => setSelectedSnippet(snippets[selectedIndex + 1]!)
+          ? () => selectSnippet(snippets[selectedIndex + 1]!)
           : undefined}
       >
         {selectedSnippet && (
@@ -558,7 +563,7 @@ export function KnowledgeHealthPanel({
                         href={entityPath(selectedSnippet.entity_ref)}
                         onClick={event => {
                           event.preventDefault();
-                          setSelectedSnippet(null);
+                          selectSnippet(null);
                           openEntity(selectedSnippet.entity_ref!);
                         }}
                       >

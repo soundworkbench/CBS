@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Badge,
   Button,
@@ -8,6 +8,12 @@ import {
   Label,
   Select,
   StatusPill,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
   WorkbenchDataCard,
   WorkbenchDataTable,
   WorkbenchDataTableToolbar,
@@ -76,6 +82,11 @@ export function MetricExplorer({
   const [queryError, setQueryError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<{ kind: 'status' | 'alert'; text: string } | null>(null);
+  const querySeqRef = useRef(0);
+
+  useEffect(() => () => {
+    querySeqRef.current += 1;
+  }, []);
 
   // Upsert metric form state
   const [metricCode, setMetricCode] = useState('');
@@ -108,15 +119,22 @@ export function MetricExplorer({
 
   const selectedIndex = selectedMetric ? visibleMetrics.findIndex(item => item.id === selectedMetric.id) : -1;
 
+  function resetDryRun() {
+    querySeqRef.current += 1;
+    setQuerying(false);
+    setQueryResult(null);
+    setQueryError(null);
+  }
+
   function openInspect(metric: MetricView) {
     setSelectedMetric(metric);
     setSelectedDimensions(metric.allowed_dimensions_json.slice(0, 1));
-    setQueryResult(null);
-    setQueryError(null);
+    resetDryRun();
     setDrawerMode('inspect');
   }
 
   function openCreate() {
+    resetDryRun();
     setSelectedMetric(null);
     setMetricCode('');
     setDisplayName('');
@@ -135,6 +153,7 @@ export function MetricExplorer({
   }
 
   function openEdit(metric: MetricView) {
+    resetDryRun();
     setSelectedMetric(metric);
     setMetricCode(metric.metric_code);
     setDisplayName(metric.display_name);
@@ -153,8 +172,8 @@ export function MetricExplorer({
   }
 
   function closeDrawer() {
+    resetDryRun();
     setDrawerMode('closed');
-    setQueryError(null);
   }
 
   function handleSourceViewChange(nextSource: string) {
@@ -165,6 +184,7 @@ export function MetricExplorer({
 
   async function runDryRun() {
     if (!selectedMetric || querying) return;
+    const seq = ++querySeqRef.current;
     setQuerying(true);
     setQueryError(null);
     try {
@@ -172,12 +192,16 @@ export function MetricExplorer({
         metric_code: selectedMetric.metric_code,
         dimensions: selectedDimensions,
       });
+      if (querySeqRef.current !== seq) return;
       setQueryResult({ data, queriedAt: new Date().toISOString() });
     } catch (error) {
+      if (querySeqRef.current !== seq) return;
       const failure = failureMessage(error, chinese, words);
       setQueryError(failure.message);
     } finally {
-      setQuerying(false);
+      if (querySeqRef.current === seq) {
+        setQuerying(false);
+      }
     }
   }
 
@@ -186,11 +210,16 @@ export function MetricExplorer({
     if (!canEdit || saving || !metricCode.trim() || !displayName.trim() || !domainId.trim()) return;
     setSaving(true);
     setNotice(null);
-    const spec: JsonObject = {
-      ...(unit.trim() && { unit: unit.trim() }),
-      ...(formula.trim() && { formula: formula.trim() }),
-      ...(certifiedBy.trim() && { certified_by: certifiedBy.trim() }),
-    };
+    const spec: JsonObject = drawerMode === 'edit' && selectedMetric?.measure_spec_json && typeof selectedMetric.measure_spec_json === 'object'
+      ? { ...selectedMetric.measure_spec_json }
+      : {};
+    if (unit.trim()) spec.unit = unit.trim();
+    else delete spec.unit;
+    if (formula.trim()) spec.formula = formula.trim();
+    else delete spec.formula;
+    delete spec.certifiedBy;
+    if (certifiedBy.trim()) spec.certified_by = certifiedBy.trim();
+    else delete spec.certified_by;
     try {
       const saved = await ontology.upsertMetricView({
         metric_code: metricCode.trim(),
@@ -207,7 +236,7 @@ export function MetricExplorer({
       setSelectedMetric(saved);
       setDrawerMode('inspect');
       setSelectedDimensions(saved.allowed_dimensions_json.slice(0, 1));
-      setQueryResult(null);
+      resetDryRun();
       setNotice({ kind: 'status', text: words.metricSaved });
       onRefresh();
     } catch (error) {
@@ -226,7 +255,7 @@ export function MetricExplorer({
         pageSize={30}
         offset={offset}
         nextOffset={metricPage.data.nextOffset ?? null}
-        onChange={value => { setOffset(value); setSelectedMetric(null); }}
+        onChange={value => { resetDryRun(); setOffset(value); setSelectedMetric(null); }}
       />
     : null;
 
@@ -575,24 +604,26 @@ export function MetricExplorer({
 
               {queryResult && (
                 queryResult.data.rows.length > 0 ? (
-                  <table className="ont-metric-result-table" aria-label={words.dryRunTitle}>
-                    <thead>
-                      <tr>
-                        {queryResult.data.dimensions.map(dim => <th key={dim} scope="col">{dim}</th>)}
-                        <th scope="col" className="ont-num-col">{words.queryResultValue}</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {queryResult.data.rows.map((row, idx) => (
-                        <tr key={idx}>
-                          {queryResult.data.dimensions.map(dim => (
-                            <td key={dim}>{row.dimensions[dim] ?? '—'}</td>
-                          ))}
-                          <td className="ont-num ont-num-col">{formatNumber(row.value, chinese)}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                  <WorkbenchDataCard>
+                    <Table className="ont-metric-result-table" aria-label={words.dryRunTitle}>
+                      <TableHeader>
+                        <TableRow>
+                          {queryResult.data.dimensions.map(dim => <TableHead key={dim} scope="col">{dim}</TableHead>)}
+                          <TableHead scope="col" className="ont-num-col">{words.queryResultValue}</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {queryResult.data.rows.map((row, idx) => (
+                          <TableRow key={idx}>
+                            {queryResult.data.dimensions.map(dim => (
+                              <TableCell key={dim}>{row.dimensions[dim] ?? '—'}</TableCell>
+                            ))}
+                            <TableCell className="ont-num ont-num-col">{formatNumber(row.value, chinese)}</TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  </WorkbenchDataCard>
                 ) : (
                   <p className="ont-muted">{words.noMetricRows}</p>
                 )
