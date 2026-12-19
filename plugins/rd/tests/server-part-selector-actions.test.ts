@@ -1,11 +1,15 @@
 import type { Database } from '@nocobase/database';
 import type { ActionContext } from '@nocobase/server';
 import { describe, expect, it, vi } from 'vitest';
+import * as selector from '../src/server/part-selector/actions';
+import { createV2272Actions } from '../src/server/plugin-wave4-actions';
 import type { ExternalPart } from '../src/shared/part-selector';
 import { createPartSelectorActions, PART_SELECTOR_ACTION_NAMES } from '../src/server/part-selector/actions';
 import { PART_SELECTOR_DDL, ensurePartSelectorSchema } from '../src/server/part-selector/ddl';
 import type { ExternalPartCache } from '../src/server/part-selector/external-cache';
 import { catalogText, sanitizeEngineeringText } from '../src/server/part-selector/projection';
+
+vi.mock('@nocobase/database', () => ({ defineCollection: (c: any) => c }));
 
 const EXTERNAL: ExternalPart = {
   source: 'external', provider: 'mouser', externalPartNo: 'MS-42', mpn: 'DEV-42',
@@ -60,6 +64,22 @@ function fixture(roles: string[] = ['rd_builder'], env: Record<string, string | 
 }
 
 describe('part selector action authorization', () => {
+  it('passes the server environment into the registered selector actions', () => {
+    const { db } = fixture();
+    const original = selector.createPartSelectorActions;
+    let usesServerEnv = false;
+    const spy = vi.spyOn(selector, 'createPartSelectorActions').mockImplementation((database, options) => {
+      usesServerEnv = options?.env === process.env;
+      return original(database, { env: {} });
+    });
+    try {
+      expect(createV2272Actions(db).partSelectorSearch).toBeTypeOf('function');
+      expect(usesServerEnv).toBe(true);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it('requires authentication on all actions and ignores spoofed session and header roles', async () => {
     const f = fixture(['rd_viewer']);
     for (const action of PART_SELECTOR_ACTION_NAMES) {
@@ -151,7 +171,7 @@ describe('part selector action authorization', () => {
     });
     f.transport.mockImplementation(async (url: URL) => {
       const result = url.pathname.endsWith('/token') ? { access_token: 'test-credential-153', expires_in: 3600 }
-        : url.hostname === 'catalog-a.example.org' ? {
+        : url.hostname === 'api.digikey.com' ? {
           Products: [{ ManufacturerProductNumber: 'DEV-42', ProductVariations: [{ DigiKeyProductNumber: 'DK-42' }] }],
         } : { SearchResults: { Parts: [{ ManufacturerPartNumber: 'DEV-42', MouserPartNumber: 'MS-42' }] } };
       return { status: 200, body: (async function* () { yield Buffer.from(JSON.stringify(result)); })() };
