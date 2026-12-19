@@ -30,7 +30,7 @@ export function getSapTypeMeta(productType?: string, configuredLabel?: string): 
     ?? (/^9\d{3}$/.test(code) ? '自定义物料' : code);
   return {
     code, shortLabel,
-    label: shortLabel === code ? code : `${code} ${shortLabel}`,
+    label: shortLabel.toUpperCase().includes(code) ? shortLabel : `${code} ${shortLabel}`,
     className: `plm-sap-type plm-sap-type--${kind}`,
   };
 }
