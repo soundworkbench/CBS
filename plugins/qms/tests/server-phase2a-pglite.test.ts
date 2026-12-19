@@ -12,12 +12,17 @@ import {
 import { createQmsActions, createQmsRestGuardMiddleware } from '../src/server/actions';
 import { getQmsPendingSummary, searchQmsRecords } from '../src/server/qms-service';
 
-function createPgliteDb(pg: PGlite, roleMap: Record<string, string[]>): Database {
+function createPgliteDb(
+  pg: PGlite,
+  roleMap: Record<string, string[]>,
+  onQuery?: (sql: string) => void,
+): Database {
   return {
     options: { dialect: 'postgres' },
     sequelize: {
       getDialect: () => 'postgres',
       query: async (sql: string, opts?: { bind?: unknown[] }) => {
+        onQuery?.(sql);
         const res = await pg.query(sql, opts?.bind ?? []);
         return [res.rows, res];
       },
@@ -446,6 +451,83 @@ describe('QMS Phase 2A PGlite PostgreSQL E2E (NCR/MRB/Ex-Lock/Void/Escalate/CAPA
 
       const pending = await getQmsPendingSummary(db);
       expect(pending.count).toBe(0);
+    } finally {
+      await pg.close();
+    }
+  });
+
+  it('locks qms_ncr row FOR UPDATE during MRB review so ex-proof upgrade cannot be bypassed', async () => {
+    const pg = new PGlite();
+    try {
+      for (const stmt of buildAllQmsDdlStatements()) {
+        await pg.exec(stmt);
+      }
+
+      const roleMap: Record<string, string[]> = {
+        '1': ['qms_admin'],
+        '3': ['qms_qe'],
+      };
+      const executedSql: string[] = [];
+      let captureSql = false;
+      const db = createPgliteDb(pg, roleMap, (sql) => {
+        if (captureSql) executedSql.push(sql);
+      });
+      const actions = createQmsActions(db);
+
+      // Create an initially non-explosion-proof NCR
+      const createCtx = makeCtx({
+        method: 'POST',
+        userId: 3,
+        body: {
+          title: '待升级防爆标识外壳异常',
+          sourceStage: 'ipqc',
+          partCode: 'MAT-UPG-001',
+          defectQty: 3,
+          isExplosionProof: false,
+        },
+      });
+      await actions.createNcr(createCtx, async () => {});
+      expect(createCtx.status).toBe(201);
+      const ncr = (createCtx.body as { item: { id: number } }).item;
+
+      // Upgrade NCR to explosion-proof
+      const upgradeCtx = makeCtx({
+        method: 'POST',
+        userId: 1,
+        body: { id: ncr.id, isExplosionProof: true },
+      });
+      await actions.updateNcr(upgradeCtx, async () => {});
+      expect(upgradeCtx.status).toBe(200);
+
+      // Capture SQL statements issued during submitMrbReview
+      captureSql = true;
+
+      // QE attempts concession on the upgraded explosion-proof NCR -> MUST be rejected (403) and MUST have used FOR UPDATE
+      const mrbCtx = makeCtx({
+        method: 'POST',
+        userId: 3,
+        body: {
+          ncrId: ncr.id,
+          decision: 'concession',
+          summary: '尝试按普通件特采',
+        },
+      });
+      await actions.submitMrbReview(mrbCtx, async () => {});
+      expect(mrbCtx.status).toBe(403);
+      expect((mrbCtx.body as { error: { code: string } }).error.code).toBe('EX_CONCESSION_FORBIDDEN');
+      expect(
+        executedSql.some((sql) => /SELECT \* FROM "qms_ncr" WHERE "id" = \$1 FOR UPDATE/i.test(sql)),
+      ).toBe(true);
+
+      // NCR must remain open (not closed)
+      const rowAfter = (
+        await pg.query<{ status: string; is_explosion_proof: boolean }>(
+          `SELECT "status", "is_explosion_proof" FROM "qms_ncr" WHERE "id" = $1`,
+          [ncr.id],
+        )
+      ).rows[0];
+      expect(rowAfter?.status).toBe('open');
+      expect(rowAfter?.is_explosion_proof).toBe(true);
     } finally {
       await pg.close();
     }

@@ -553,4 +553,125 @@ describe('QMS client pages (Phase 2A Dashboard/NCR/CAPA + Blueprint + Phase 1 re
       expect(closeCapa).toHaveBeenCalledTimes(1);
     });
   });
+
+  it('prevents stale post-save CAPA A detail reload from overwriting CAPA B form and persisting cross-record corruption', async () => {
+    const qeCaps = computeQmsCapabilities(['qms_qe']);
+    const capaA: QmsCapaRecord = {
+      ...SAMPLE_CAPA_1,
+      id: 21,
+      capaCode: 'CAPA-2026-0021',
+      title: 'CAPA-A 隔爆面定位漂移整改',
+      partCode: 'MAT-EX-A',
+      occurrenceCause: 'A 初始发生原因',
+      linkedEcnCode: 'ECN-A-001',
+    };
+    const capaB: QmsCapaRecord = {
+      ...SAMPLE_CAPA_1,
+      id: 22,
+      capaCode: 'CAPA-2026-0022',
+      title: 'CAPA-B 外壳涂层脱落整改',
+      partCode: 'MAT-STD-B',
+      occurrenceCause: 'B 独立发生原因',
+      linkedEcnCode: 'ECN-B-002',
+    };
+
+    let savedCapaA: QmsCapaRecord = { ...capaA };
+    let resolveStaleReloadA: ((val: { item: QmsCapaRecord; sourceNcr: QmsNcrRecord | null }) => void) | null = null;
+    let staleReloadASignal: AbortSignal | undefined;
+    let getCapaACalls = 0;
+
+    const updateCapa = vi.fn(async (payload) => {
+      if (payload.id === 21) {
+        savedCapaA = {
+          ...savedCapaA,
+          occurrenceCause: payload.occurrenceCause ?? savedCapaA.occurrenceCause,
+        };
+        return { item: savedCapaA };
+      }
+      return {
+        item: {
+          ...capaB,
+          title: payload.title ?? capaB.title,
+          partCode: payload.partCode ?? capaB.partCode,
+          occurrenceCause: payload.occurrenceCause ?? capaB.occurrenceCause,
+          linkedEcnCode: payload.linkedEcnCode ?? capaB.linkedEcnCode,
+        },
+      };
+    });
+
+    render(
+      <CapaPage
+        roleLabel="质量工程师"
+        capabilities={qeCaps}
+        api={{
+          listCapa: async () => ({ items: [savedCapaA, capaB], total: 2 }),
+          getCapa: async (id, signal) => {
+            if (id === 21) {
+              getCapaACalls += 1;
+              if (getCapaACalls === 2) {
+                // Hold the post-save reload of CAPA A so user can switch to CAPA B first
+                staleReloadASignal = signal;
+                return await new Promise((resolve) => {
+                  resolveStaleReloadA = resolve;
+                });
+              }
+              return { item: savedCapaA, sourceNcr: null };
+            }
+            return { item: capaB, sourceNcr: null };
+          },
+          updateCapa,
+        }}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('CAPA-A 隔爆面定位漂移整改')).toBeTruthy();
+    });
+
+    // Open CAPA A in drawer, edit, and click save
+    fireEvent.click(screen.getByText('CAPA-A 隔爆面定位漂移整改'));
+    const occInput = (await waitFor(() =>
+      screen.getByLabelText('发生原因（5-Why）'),
+    )) as HTMLTextAreaElement;
+    fireEvent.change(occInput, { target: { value: 'A 保存后的新根因' } });
+    fireEvent.click(screen.getByRole('button', { name: /保存进度/ }));
+
+    // Wait until post-save getCapa(21) is in flight
+    await waitFor(() => {
+      expect(resolveStaleReloadA).not.toBeNull();
+    });
+
+    // Switch to CAPA B while CAPA A's post-save reload is still pending
+    fireEvent.keyDown(window, { key: 'ArrowDown' });
+    await waitFor(() => {
+      expect(document.querySelector('[data-slot="detail-drawer-code"]')?.textContent).toBe('CAPA-2026-0022');
+      expect((screen.getByLabelText('发生原因（5-Why）') as HTMLTextAreaElement).value).toBe('B 独立发生原因');
+    });
+
+    // Stale reload A must have been aborted when switching to B
+    expect(staleReloadASignal?.aborted).toBe(true);
+
+    // Even if the stale reload A resolves late (ignoring AbortSignal), it MUST NOT overwrite CAPA B's form
+    resolveStaleReloadA!({ item: savedCapaA, sourceNcr: null });
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect((screen.getByLabelText('发生原因（5-Why）') as HTMLTextAreaElement).value).toBe('B 独立发生原因');
+    expect((screen.getByLabelText('关联 PLM ECN 编号') as HTMLInputElement).value).toBe('ECN-B-002');
+
+    // Saving CAPA B must persist CAPA B's own fields, never CAPA A's
+    fireEvent.click(screen.getByRole('button', { name: /保存进度/ }));
+    await waitFor(() => {
+      expect(updateCapa).toHaveBeenCalledTimes(2);
+    });
+    expect(updateCapa).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        id: 22,
+        title: 'CAPA-B 外壳涂层脱落整改',
+        partCode: 'MAT-STD-B',
+        occurrenceCause: 'B 独立发生原因',
+        linkedEcnCode: 'ECN-B-002',
+      }),
+    );
+  });
 });

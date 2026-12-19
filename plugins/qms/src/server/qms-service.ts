@@ -529,7 +529,7 @@ export async function submitMrbReviewRecord(
 ): Promise<{ review: QmsMrbReviewRecord; ncr: QmsNcrRecord }> {
   const input = parseOrThrow(submitMrbReviewSchema, rawInput);
   return withQmsTransaction(db, async (tx) => {
-    const ncrRows = await execSql(db, `SELECT * FROM "qms_ncr" WHERE "id" = $1 LIMIT 1`, [input.ncrId], tx);
+    const ncrRows = await execSql(db, `SELECT * FROM "qms_ncr" WHERE "id" = $1 FOR UPDATE`, [input.ncrId], tx);
     if (!ncrRows.length) {
       throw new QmsAccessError('NOT_FOUND', 404, '未找到指定的不合格品记录');
     }
@@ -627,7 +627,7 @@ export async function voidNcrRecord(
   }
   const input = parseOrThrow(voidNcrSchema, rawInput);
   return withQmsTransaction(db, async (tx) => {
-    const rows = await execSql(db, `SELECT * FROM "qms_ncr" WHERE "id" = $1 LIMIT 1`, [input.ncrId], tx);
+    const rows = await execSql(db, `SELECT * FROM "qms_ncr" WHERE "id" = $1 FOR UPDATE`, [input.ncrId], tx);
     if (!rows.length) {
       throw new QmsAccessError('NOT_FOUND', 404, '未找到指定的不合格品记录');
     }
@@ -973,7 +973,7 @@ export async function updateCapaRecord(
 ): Promise<QmsCapaRecord> {
   const input = parseOrThrow(updateCapaSchema, rawInput);
   return withQmsTransaction(db, async (tx) => {
-    const existingRows = await execSql(db, `SELECT * FROM "qms_capa" WHERE "id" = $1 LIMIT 1`, [input.id], tx);
+    const existingRows = await execSql(db, `SELECT * FROM "qms_capa" WHERE "id" = $1 FOR UPDATE`, [input.id], tx);
     if (!existingRows.length) {
       throw new QmsAccessError('NOT_FOUND', 404, '未找到指定的 8D/CAPA 记录');
     }
@@ -1059,7 +1059,7 @@ export async function closeCapaRecord(
 ): Promise<QmsCapaRecord> {
   const input = parseOrThrow(closeCapaSchema, rawInput);
   return withQmsTransaction(db, async (tx) => {
-    const rows = await execSql(db, `SELECT * FROM "qms_capa" WHERE "id" = $1 LIMIT 1`, [input.capaId], tx);
+    const rows = await execSql(db, `SELECT * FROM "qms_capa" WHERE "id" = $1 FOR UPDATE`, [input.capaId], tx);
     if (!rows.length) {
       throw new QmsAccessError('NOT_FOUND', 404, '未找到指定的 8D/CAPA 记录');
     }

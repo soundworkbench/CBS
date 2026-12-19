@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   CheckCircle2,
@@ -255,8 +255,21 @@ export function CapaPage({
   } | null>(null);
 
   const [form, setForm] = useState<CapaEditState>(EMPTY_CAPA_FORM);
+  const [formOwnerId, setFormOwnerId] = useState<number | null>(null);
   const [formDirty, setFormDirty] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+
+  const inspectedId = fullDetailId ?? (drawerMode === 'view' ? activeId : null);
+  const inspectedIdRef = useRef<number | null>(inspectedId);
+  inspectedIdRef.current = inspectedId;
+  const detailAbortRef = useRef<AbortController | null>(null);
+  const detailRequestSeqRef = useRef(0);
+
+  const cancelInFlightDetail = useCallback(() => {
+    detailRequestSeqRef.current += 1;
+    detailAbortRef.current?.abort();
+    detailAbortRef.current = null;
+  }, []);
 
   const loadList = useCallback(
     async (signal?: AbortSignal) => {
@@ -294,53 +307,103 @@ export function CapaPage({
   }, [loadList]);
 
   const loadDetail = useCallback(
-    async (id: number, signal?: AbortSignal) => {
-      try {
-        const detail = await api.getCapa(id, signal);
-        if (!signal?.aborted) {
-          setDetailData(detail);
-          setForm(toCapaEditState(detail.item));
-          setFormDirty(false);
+    async (id: number, externalSignal?: AbortSignal) => {
+      cancelInFlightDetail();
+      const requestSeq = detailRequestSeqRef.current;
+      const controller = new AbortController();
+      detailAbortRef.current = controller;
+
+      const onExternalAbort = () => controller.abort();
+      if (externalSignal) {
+        if (externalSignal.aborted) {
+          controller.abort();
+        } else {
+          externalSignal.addEventListener('abort', onExternalAbort, { once: true });
         }
+      }
+
+      try {
+        const detail = await api.getCapa(id, controller.signal);
+        if (
+          controller.signal.aborted ||
+          externalSignal?.aborted ||
+          detailRequestSeqRef.current !== requestSeq ||
+          inspectedIdRef.current !== id
+        ) {
+          return;
+        }
+        setDetailData(detail);
+        setForm(toCapaEditState(detail.item));
+        setFormOwnerId(detail.item.id);
+        setFormDirty(false);
       } catch (err) {
-        if (!signal?.aborted) {
+        if (
+          !controller.signal.aborted &&
+          !externalSignal?.aborted &&
+          detailRequestSeqRef.current === requestSeq &&
+          inspectedIdRef.current === id
+        ) {
           setFeedback({
             variant: 'destructive',
             text: err instanceof Error ? err.message : '加载 8D/CAPA 详情失败',
           });
         }
+      } finally {
+        if (externalSignal) {
+          externalSignal.removeEventListener('abort', onExternalAbort);
+        }
+        if (detailAbortRef.current === controller) {
+          detailAbortRef.current = null;
+        }
       }
     },
-    [api],
+    [api, cancelInFlightDetail],
   );
 
-  const inspectedId = fullDetailId ?? (drawerMode === 'view' ? activeId : null);
   useEffect(() => {
-    if (!inspectedId) return;
+    if (!inspectedId) {
+      cancelInFlightDetail();
+      return;
+    }
     const controller = new AbortController();
     void loadDetail(inspectedId, controller.signal);
-    return () => controller.abort();
-  }, [inspectedId, loadDetail]);
+    return () => {
+      controller.abort();
+      cancelInFlightDetail();
+    };
+  }, [inspectedId, loadDetail, cancelInFlightDetail]);
 
   const activeIndex = useMemo(
     () => (activeId !== null ? rows.findIndex((r) => r.id === activeId) : -1),
     [rows, activeId],
   );
 
-  const openDrawerForRow = useCallback((row: QmsCapaRecord) => {
-    setActiveId(row.id);
-    setForm(toCapaEditState(row));
-    setFormDirty(false);
-    setDrawerMode('view');
-  }, []);
+  const openDrawerForRow = useCallback(
+    (row: QmsCapaRecord) => {
+      cancelInFlightDetail();
+      inspectedIdRef.current = row.id;
+      setActiveId(row.id);
+      setForm(toCapaEditState(row));
+      setFormOwnerId(row.id);
+      setFormDirty(false);
+      setDrawerMode('view');
+    },
+    [cancelInFlightDetail],
+  );
 
-  const openFullDetail = useCallback((row: QmsCapaRecord) => {
-    setDrawerMode('closed');
-    setActiveId(row.id);
-    setFullDetailId(row.id);
-    setForm(toCapaEditState(row));
-    setFormDirty(false);
-  }, []);
+  const openFullDetail = useCallback(
+    (row: QmsCapaRecord) => {
+      cancelInFlightDetail();
+      inspectedIdRef.current = row.id;
+      setDrawerMode('closed');
+      setActiveId(row.id);
+      setFullDetailId(row.id);
+      setForm(toCapaEditState(row));
+      setFormOwnerId(row.id);
+      setFormDirty(false);
+    },
+    [cancelInFlightDetail],
+  );
 
   const updateField = <K extends keyof CapaEditState>(key: K, value: CapaEditState[K]) => {
     setForm((prev) => ({ ...prev, [key]: value }));
@@ -366,7 +429,11 @@ export function CapaPage({
         linkedEcnCode: form.linkedEcnCode.trim(),
         linkedEcnStatus: form.requiresEcn ? form.linkedEcnStatus : 'none',
       });
+      cancelInFlightDetail();
+      inspectedIdRef.current = res.item.id;
       setFeedback({ variant: 'default', text: `已新建 ${res.item.capaCode}` });
+      setForm(toCapaEditState(res.item));
+      setFormOwnerId(res.item.id);
       setFormDirty(false);
       setActiveId(res.item.id);
       setDrawerMode('view');
@@ -382,6 +449,13 @@ export function CapaPage({
   };
 
   const handleSaveEdit = async (target: QmsCapaRecord) => {
+    if (formOwnerId !== target.id || inspectedIdRef.current !== target.id) {
+      setFeedback({
+        variant: 'destructive',
+        text: '当前表单所属单据已切换，请重新核对当前 8D/CAPA 后再保存。',
+      });
+      return;
+    }
     setSubmitting(true);
     setFeedback(null);
     try {
@@ -401,8 +475,11 @@ export function CapaPage({
         linkedEcnStatus: form.requiresEcn ? form.linkedEcnStatus : 'none',
       });
       setFeedback({ variant: 'default', text: `已保存 ${res.item.capaCode} 的整改与根因分析` });
-      setFormDirty(false);
-      await Promise.all([loadList(), loadDetail(target.id)]);
+      if (inspectedIdRef.current === target.id) {
+        setFormDirty(false);
+        void loadDetail(target.id);
+      }
+      await loadList();
     } catch (err) {
       setFeedback({
         variant: 'destructive',
@@ -414,6 +491,13 @@ export function CapaPage({
   };
 
   const handleCloseCapa = async (target: QmsCapaRecord) => {
+    if (formOwnerId !== target.id || inspectedIdRef.current !== target.id) {
+      setFeedback({
+        variant: 'destructive',
+        text: '当前表单所属单据已切换，请重新核对当前 8D/CAPA 后再执行结案。',
+      });
+      return;
+    }
     if (formDirty) {
       setFeedback({
         variant: 'destructive',
@@ -429,8 +513,11 @@ export function CapaPage({
         effectivenessNote: form.effectivenessNote.trim() || undefined,
       });
       setFeedback({ variant: 'default', text: `8D/CAPA ${res.item.capaCode} 校验通过并已结案` });
-      setFormDirty(false);
-      await Promise.all([loadList(), loadDetail(target.id)]);
+      if (inspectedIdRef.current === target.id) {
+        setFormDirty(false);
+        void loadDetail(target.id);
+      }
+      await loadList();
     } catch (err) {
       setFeedback({
         variant: 'destructive',
@@ -535,7 +622,7 @@ export function CapaPage({
     const isEcnBlocking = form.requiresEcn && form.linkedEcnStatus !== 'released' && !isClosed;
 
     return (
-      <div className="qms-full-detail-grid">
+      <div key={record.id} className="qms-full-detail-grid">
         <StageProgressBar currentStage={form.currentStage} status={record.status} />
 
         {isEcnBlocking && (
@@ -738,7 +825,10 @@ export function CapaPage({
         roleLabel={roleLabel}
         feedback={feedback}
         onBack={() => {
+          cancelInFlightDetail();
+          inspectedIdRef.current = null;
           setFullDetailId(null);
+          setFormOwnerId(null);
           setFormDirty(false);
         }}
       >
@@ -759,7 +849,10 @@ export function CapaPage({
             <Button
               size="sm"
               onClick={() => {
+                cancelInFlightDetail();
+                inspectedIdRef.current = null;
                 setForm(EMPTY_CAPA_FORM);
+                setFormOwnerId(null);
                 setFormDirty(false);
                 setActiveId(null);
                 setDrawerMode('create');
@@ -842,7 +935,10 @@ export function CapaPage({
         open={drawerMode !== 'closed'}
         onOpenChange={(open) => {
           if (!open) {
+            cancelInFlightDetail();
+            inspectedIdRef.current = null;
             setDrawerMode('closed');
+            setFormOwnerId(null);
             setFormDirty(false);
           }
         }}
@@ -944,7 +1040,10 @@ export function CapaPage({
               <Button
                 variant="outline"
                 onClick={() => {
+                  cancelInFlightDetail();
+                  inspectedIdRef.current = null;
                   setDrawerMode('closed');
+                  setFormOwnerId(null);
                   setFormDirty(false);
                 }}
               >
