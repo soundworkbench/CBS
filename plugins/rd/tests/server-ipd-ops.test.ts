@@ -300,6 +300,20 @@ describe('Unified WBS Tasks Service (rd_ipd_tasks)', () => {
 });
 
 describe('Unified Issues / Defects / Complaints Service (rd_ipd_issues)', () => {
+  it('keeps the assigned user and department in issue lists while omitting complaint owner IDs', async () => {
+    const db = createMockDb();
+    const model = db.getCollection('rd_ipd_issues').model;
+    const owner = { owner_user_id: HW_ACTOR.userId, owner_name: HW_ACTOR.name, owner_department_name: '测试组' };
+    model.findAll = async ({ attributes }: { attributes: string[] }) =>
+      ['hardware_dvt', 'customer_complaint'].map(source_type => {
+        const row = { source_type, ...owner };
+        return Object.fromEntries(Object.entries(row).filter(([key]) => attributes.includes(key)));
+      });
+    const { items } = await listIpdIssues(db);
+    expect(items[0]).toMatchObject({ ownerUserId: HW_ACTOR.userId, ownerDepartmentName: '测试组' });
+    expect(items[1]).not.toHaveProperty('ownerUserId');
+  });
+
   it('supports source faceting, state machine, S0/S1 rootCause gate, and rejects linkedEcrNo on update [P1-5]', async () => {
     const db = createMockDb();
     const s0 = await createIpdIssue(

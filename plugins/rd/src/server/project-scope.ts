@@ -10,6 +10,7 @@ export interface ProjectViewer {
   loadDisplayName?: () => Promise<string>;
   roles: readonly string[];
   pendingOnly?: boolean;
+  tenantId?: string;
 }
 
 const fullRoles = new Set(['root', 'admin', 'rd_builder', 'rd_pmo']);
@@ -82,8 +83,18 @@ async function readMembership(db: Database, viewer: ProjectViewer) {
     const projection: (string | [unknown, string])[] = attributes
       ? fields.filter(key => Object.hasOwn(attributes, key)) : fields;
     const query: Row = { raw: true, attributes: projection };
+    if (table === 'rd_projects' && attributes?.raw_json && db.sequelize?.literal
+        && db.sequelize.getDialect?.() === 'postgres') {
+      const identity = (path: string, keys: string[]) =>
+        `jsonb_build_object(${keys.map(key => `'${key}', ${path}->'${key}'`).join(', ')})`;
+      const snapshot = identity("raw_json->'project'", [...legacyIdentityKeys, 'projectMembers']);
+      const sql = `${identity('raw_json', legacyIdentityKeys)} || jsonb_build_object(
+        'project', ${snapshot}, 'roadmap', jsonb_build_object('owner', raw_json->'roadmap'->'owner'))`;
+      const rawIndex = projection.indexOf('raw_json');
+      if (rawIndex >= 0) projection.splice(rawIndex, 1, [db.sequelize.literal(sql), 'raw_json']);
+    }
     if (table === 'rd_workflow_nodes') {
-      query.where = viewer.pendingOnly ? openNodes() : unarchivedNodes();
+      query.where = viewer.pendingOnly ? openNodes() : unarchivedNodes(db);
       // Legacy unassigned rows can carry owners in the snapshot. Extract only
       // the keys consumed by participates, never the full node document.
       if (attributes?.raw_json && db.sequelize?.literal && db.sequelize.getDialect?.() === 'postgres') {
@@ -138,18 +149,73 @@ async function readMembership(db: Database, viewer: ProjectViewer) {
   return { codes, internal, plans };
 }
 
+// Cache only the assignment data. Roles are resolved on every request by the host.
+let membershipGeneration = 0;
+let nextEntryId = 0;
+interface MembershipEntry {
+  id: number;
+  generation: number;
+  expires: number;
+  result?: ReturnType<typeof readMembership>;
+}
+let memberships = new WeakMap<Database, Map<string, MembershipEntry>>();
+export function invalidateMembership() {
+  membershipGeneration++;
+  memberships = new WeakMap();
+}
+
+function membershipEntry(db: Database, viewer: ProjectViewer) {
+  let entries = memberships.get(db);
+  if (!entries) memberships.set(db, entries = new Map());
+  const key = JSON.stringify([viewer.userId, membershipGeneration, viewer.tenantId,
+    !!viewer.pendingOnly, viewer.displayName, !!viewer.loadDisplayName]);
+  const now = Date.now();
+  const hit = entries.get(key);
+  if (hit && hit.expires > now) return hit;
+  entries.delete(key);
+  if (entries.size >= 500) entries.delete(entries.keys().next().value!);
+  const entry = { id: ++nextEntryId, generation: membershipGeneration, expires: now + 15_000 };
+  entries.set(key, entry);
+  return entry;
+}
+
 const scopes = new WeakMap<Database, ProjectScope>();
 export const projectScope = (db: Database) => scopes.get(db);
+export const membershipCacheKey = (db: Database) => projectScope(db)?.cacheKey() ?? [membershipGeneration, 'full'];
 
 // A request owns one lazy membership snapshot. Shared host models are never mutated.
 export class ProjectScope {
+  private entry?: MembershipEntry;
   private membership?: ReturnType<typeof readMembership>;
   private references = new Map<string, Promise<Set<string>>>();
   denied = false;
   constructor(readonly source: Database, private viewer: ProjectViewer) {}
 
+  private currentEntry() {
+    if (this.entry?.generation !== membershipGeneration || this.entry.expires <= Date.now()) {
+      this.entry = membershipEntry(this.source, this.viewer);
+      this.membership = undefined;
+      this.references.clear();
+    }
+    return this.entry;
+  }
+
+  // A new entry after expiry also retires longer-lived action and snapshot results.
+  cacheKey() {
+    const entry = this.currentEntry();
+    return [entry.generation, entry.id, this.viewer.userId, this.viewer.roles];
+  }
+
   visible() {
-    return this.membership ??= readMembership(this.source, this.viewer);
+    const entry = this.currentEntry();
+    if (!entry.result) {
+      entry.result = readMembership(this.source, this.viewer);
+      void entry.result.catch(() => { entry.expires = 0; });
+    }
+    // Native project creation can extend the request's allow-list before commit.
+    return this.membership ??= entry.result.then(({ codes, internal, plans }) => ({
+      codes: new Set(codes), internal: new Set(internal), plans: new Map(plans),
+    }));
   }
 
   deny(): never {
@@ -159,10 +225,16 @@ export class ProjectScope {
 
   private async linked(table: string, id: unknown) {
     if (!str(id)) return false;
+    this.currentEntry();
     let ids = this.references.get(table);
     if (!ids) {
       ids = (async () => {
-        const rows = await this.source.getCollection(table)?.model.findAll({ raw: true }) ?? [];
+        const rows = await this.source.getCollection(table)?.model.findAll({
+          raw: true,
+          ...(table === 'rd_workflow_nodes' && {
+            attributes: ['id', 'project_work_item_id', 'archived'], where: unarchivedNodes(this.source),
+          }),
+        }) ?? [];
         const allowed = new Set<string>();
         for (const row of rows.map(toPlain)) {
           if (await this.allows(table, row)) allowed.add(str(row.id));
@@ -230,6 +302,12 @@ export class ProjectScope {
       const key = projectKeys.get(table);
       const value = key && query.where?.[key];
       if (typeof value === 'string' && table !== 'rd_projects') await this.requireProject(value);
+      if (Array.isArray(attributes) && table === 'rd_test_plan_runs') {
+        query.attributes = [...new Set([...attributes, 'plan_id'])];
+      }
+      if (Array.isArray(attributes) && table === 'rd_feishu_approval_cards') {
+        query.attributes = [...new Set([...attributes, 'target_id', 'target_type'])];
+      }
       if (Array.isArray(attributes) && key) {
         query.attributes = [...new Set([...attributes, key, ...(table === 'rd_ipd_issues' ? ['source_type'] : []),
           ...(table === 'rd_workflow_nodes' ? ['archived'] : [])])];

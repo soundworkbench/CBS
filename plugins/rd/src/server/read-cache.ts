@@ -1,4 +1,5 @@
-import { projectScope } from './project-scope';
+import { invalidatePartFacets } from './plm/parts-facet-cache';
+import { invalidateMembership, membershipCacheKey, projectScope } from './project-scope';
 import { shanghaiDay } from './project-release';
 import type { Database } from '@nocobase/database';
 import type { ActionContext, ActionHandler } from '@nocobase/server';
@@ -385,9 +386,9 @@ export const WRITE_INVALIDATION_NAMESPACES: Readonly<Record<string, readonly RdC
   plmVaultRelease: ['plm', 'projects', 'ipd'],
   plmReleasePkgCreate: ['plm', 'projects', 'ipd'],
   plmReleasePkgRevoke: ['plm', 'projects', 'ipd'],
-  plmQualityCreate: ['plm', 'overview', 'insights'],
-  plmQualityUpdate: ['plm', 'overview', 'insights'],
-  plmQualityToEcr: ['plm', 'inbox', 'overview'],
+  plmQualityCreate: ['projects', 'plm', 'overview', 'insights'],
+  plmQualityUpdate: ['projects', 'plm', 'overview', 'insights'],
+  plmQualityToEcr: ['projects', 'plm', 'inbox', 'overview'],
   plmCertCreate: ['plm', 'insights', 'overview'],
   plmCertUpdate: ['plm', 'insights', 'overview'],
   plmRequirementCreate: ['plm'],
@@ -701,6 +702,7 @@ async function resolveActorScopePrefix(
     scopeUserId,
     actorName,
     tenantId,
+    membershipCacheKey(fallbackDb),
   ]);
   return { keyPrefix };
 }
@@ -773,6 +775,10 @@ export class RdReadCache {
     if (namespaces.length === 0) return;
     this.invalidations += 1;
     const targetSet = new Set<RdCacheNamespace>(namespaces);
+    if (targetSet.has('plm')) invalidatePartFacets();
+    if (targetSet.has('projects') || targetSet.has('ipd') || targetSet.has('tests') || targetSet.has('access')) {
+      invalidateMembership();
+    }
     for (const ns of targetSet) {
       this.generations.set(ns, (this.generations.get(ns) ?? 0) + 1);
     }
@@ -872,12 +878,6 @@ export class RdReadCache {
         return;
       }
 
-      // A task reassignment or inbound sync may revoke project access between reads.
-      if (projectScope(db) && (spec.namespaces.some(ns => ['projects', 'ipd', 'tests'].includes(ns))
-          || ['plmQualityIssues', 'plmSyncHealth'].includes(actionName))) {
-        await handler(ctx, next);
-        return;
-      }
       const userScoped =
         typeof spec.userScoped === 'function' ? spec.userScoped(ctx) : spec.userScoped === true;
 
@@ -906,6 +906,7 @@ export class RdReadCache {
       }
 
       const bypass = isRefreshRequested(ctx);
+      if (bypass && actionName === 'plmParts') invalidatePartFacets(db);
 
       if (!bypass) {
         const hit = this.entries.get(cacheKey);
@@ -958,7 +959,7 @@ export class RdReadCache {
       let cachedPayload: CachedPayload | null = null;
       try {
         await handler(ctx, async () => {});
-        cachedPayload = isCacheableSuccessResponse(ctx);
+        cachedPayload = projectScope(db)?.denied ? null : isCacheableSuccessResponse(ctx);
         if (cachedPayload && this.areGenerationsUnchanged(spec.namespaces, startGenerations)) {
           this.writeEntry(cacheKey, cachedPayload, spec.namespaces, this.nowFn());
         }

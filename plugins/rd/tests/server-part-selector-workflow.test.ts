@@ -5,6 +5,15 @@ import { importAsAvlCandidate, importAsNewPartRequest } from '../src/server/part
 import { approveAvlQualification, createRequirement, updateRequirement } from '../src/server/plm/compliance-service';
 import { createPartRequest } from '../src/server/plm/part-requests-service';
 
+// Keep generated request IDs clear of the phone-number redaction pattern.
+vi.mock('node:crypto', async (original) => {
+  let sequence = 0;
+  return {
+    ...await original<typeof import('node:crypto')>(),
+    randomUUID: () => `abcdefab-cdef-4abc-8def-abcdef${(++sequence).toString(16).padStart(6, '0')}`,
+  };
+});
+
 type Row = Record<string, unknown>;
 
 const EXTERNAL: ExternalPart = {
@@ -145,6 +154,7 @@ describe('shared PLM request and AVL workflow', () => {
     const f = fixture();
     const selected = await f.importAvl();
     expect(selected.status).toBe('created');
+    expect(f.requirements[0].req_no).toMatch(/^AVLQ-EXT-abcdefab-cdef-4abc-8def-abcdef[0-9a-f]{6}$/);
     await expect(f.manualAvl()).rejects.toMatchObject({
       status: 409, code: 'DUPLICATE_AVL_CANDIDATE', details: { reqNo: f.requirements[0].req_no },
     });

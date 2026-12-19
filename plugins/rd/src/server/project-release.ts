@@ -1,3 +1,5 @@
+import { nodeAttributes, unarchivedNodes } from './workflow-node-query';
+import { projectScope } from './project-scope';
 import type { Database } from '@nocobase/database';
 import { parseLocalEditedFields } from '../shared/local-edit-fields';
 import { parseJsonObject, toPlainRow } from './ipd/ipd-error';
@@ -69,12 +71,26 @@ export async function projectSchedules(db: Database, projects: Row[], nodes?: un
   if (!pending.size) return result;
 
   const ids = [...pending.keys()];
+  const releaseNodes = (projectIds: string[], archived: boolean) => {
+    const where = archived ? { archived: true } : unarchivedNodes(db);
+    // Only possible release reviews with a date are useful for the historical fallback.
+    if (archived && db.sequelize?.literal && db.sequelize.getDialect?.() === 'postgres') {
+      Object.assign(where, { [Symbol.for('and')]: db.sequelize.literal(`
+        (planned_end IS NOT NULL OR raw_json->>'ef' IS NOT NULL)
+        AND (node_type = 'gate' OR lane_key = 'gate' OR raw_json->>'g' = '1'
+          OR node_key = 'node_6_15' OR raw_json->>'archivedOriginalNodeKey' = 'node_6_15'
+          OR raw_json->>'k' = 'node_6_15' OR btrim(code) = '6.15' OR btrim(raw_json->>'t') = '6.15'
+          OR name LIKE '%发布%' OR raw_json->>'n' LIKE '%发布%')`) });
+    }
+    return db.getCollection('rd_workflow_nodes')?.model.findAll({
+      where: { project_work_item_id: projectIds, ...where }, order: [['id', 'ASC']], raw: true,
+      attributes: nodeAttributes(db, ['project_work_item_id', 'node_key', 'name', 'stage_label', 'stage_key',
+        'code', 'node_type', 'lane_key', 'planned_end', 'is_tailored_out', 'archived'],
+        ['archivedOriginalNodeKey', 'k', 'n', 'st', 't', 'g', 'ef']),
+    }) ?? [];
+  };
   const [workflow, tasks] = await Promise.all([
-    nodes ?? db.getCollection('rd_workflow_nodes')!.model.findAll({
-      where: { project_work_item_id: ids }, order: [['id', 'ASC']], raw: true,
-      attributes: ['project_work_item_id', 'node_key', 'name', 'stage_label', 'stage_key', 'code', 'node_type',
-        'lane_key', 'planned_end', 'is_tailored_out', 'archived', 'raw_json'],
-    }),
+    nodes ?? releaseNodes(ids, false),
     db.getCollection('rd_ipd_tasks')?.model.findAll({
       where: { project_id: ids, source_system: 'meegle' }, order: [['id', 'ASC']], raw: true,
       attributes: ['project_id', 'title', 'phase', 'task_type', 'planned_end', 'status'],
@@ -89,9 +105,9 @@ export async function projectSchedules(db: Database, projects: Row[], nodes?: un
     const date = calendarDay(value);
     if (date) best.set(id, { rank, date });
   }
-  for (const node of workflow) {
+  function considerNode(node: unknown) {
     const row = toPlainRow(node);
-    if (row.is_tailored_out) continue;
+    if (row.is_tailored_out) return;
     const raw = parseJsonObject<Row>(row.raw_json);
     const key = raw?.archivedOriginalNodeKey || row.node_key || raw?.k;
     const rank = reviewRank(String(row.name || raw?.n || '').trim(),
@@ -100,11 +116,18 @@ export async function projectSchedules(db: Database, projects: Row[], nodes?: un
       row.node_type === 'gate' || row.lane_key === 'gate' || raw?.g === 1);
     consider(row.archived === true ? history : current, String(row.project_work_item_id), rank, row.planned_end ?? raw?.ef);
   }
+  workflow.forEach(considerNode);
   for (const task of tasks) {
     const row = toPlainRow(task);
     if (row.status === 'cancelled') continue;
     const rank = reviewRank(String(row.title).trim(), String(row.phase).trim(), '', row.task_type === 'milestone_sub');
     consider(current, String(row.project_id), rank, row.planned_end);
+  }
+  const missing = ids.filter(id => !current.has(id) && !history.has(id));
+  // In-memory snapshots already supply the complete node set. Only SQL-backed
+  // models with the archive column have excluded history from the active read.
+  if (missing.length && !projectScope(db) && db.getCollection('rd_workflow_nodes')?.model.rawAttributes?.archived) {
+    (await releaseNodes(missing, true)).forEach(considerNode);
   }
   for (const [id, row] of pending) {
     const review = current.get(id) ?? history.get(id);

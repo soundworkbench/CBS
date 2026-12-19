@@ -1,3 +1,4 @@
+import { readPartFacets, invalidatePartFacets } from './parts-facet-cache';
 import { approvedSearch, projectPage, statusClause } from '../part-catalog/projection';
 import type { Database } from '@nocobase/database';
 import type {
@@ -31,6 +32,26 @@ import {
 import { getWhereUsed, type GetWhereUsedOptions } from './bom-where-used-service';
 
 // ==================== Scalable Paginated Parts Search ====================
+
+async function loadGlobalFacets(db: Database): Promise<PlmPartsFacets> {
+  const [types, headers] = await Promise.all([
+    runPgSelect<{ code: string; count: number; sap_live_parts: number; seed_parts: number }>(
+      db,
+      `SELECT COALESCE(NULLIF(UPPER(TRIM(product_type)), ''), 'OTHER') AS code,
+         COUNT(1)::int AS count,
+         COUNT(*) FILTER (WHERE data_source = 'sap_live')::int AS sap_live_parts,
+         COUNT(*) FILTER (WHERE data_source IS DISTINCT FROM 'sap_live')::int AS seed_parts
+       FROM rd_plm_parts GROUP BY 1`,
+    ),
+    runPgSelect<{ total: number }>(db, 'SELECT COUNT(*)::int AS total FROM rd_plm_bom_headers'),
+  ]);
+  return {
+    productTypes: formatProductTypeFacets(types),
+    sapLiveParts: types.reduce((sum, row) => sum + Number(row.sap_live_parts), 0),
+    seedParts: types.reduce((sum, row) => sum + Number(row.seed_parts), 0),
+    totalBomHeaders: Number(headers[0]?.total ?? 0),
+  };
+}
 
 export async function listParts(
   db: Database,
@@ -119,39 +140,23 @@ export async function listParts(
     const whereSql = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : '';
     const pageParams = [...params, pageSize, offset];
 
-    const [countRows, pageRows, typeFacetRows, sourceFacetRows, bomHeaderCountRows] =
-      await Promise.all([
-        runPgSelect<{ total: number }>(
-          db,
-          `SELECT COUNT(*)::int AS total FROM rd_plm_parts ${whereSql}`,
-          params,
-        ),
-        runPgSelect(
-          db,
-          `SELECT * FROM rd_plm_parts ${whereSql}
-           ORDER BY COALESCE(has_bom, false) DESC, sap_code ASC
-           LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
-          pageParams,
-        ),
-        runPgSelect<{ code: string; count: number }>(
-          db,
-          `SELECT COALESCE(NULLIF(UPPER(TRIM(product_type)), ''), 'OTHER') AS code, COUNT(*)::int AS count
-           FROM rd_plm_parts
-           GROUP BY 1
-           ORDER BY count DESC, code ASC`,
-        ),
-        runPgSelect<{ sap_live_parts: number; seed_parts: number }>(
-          db,
-          `SELECT
-             COUNT(*) FILTER (WHERE data_source = 'sap_live')::int AS sap_live_parts,
-             COUNT(*) FILTER (WHERE COALESCE(data_source, 'seed') <> 'sap_live')::int AS seed_parts
-           FROM rd_plm_parts`,
-        ),
-        runPgSelect<{ total: number }>(
-          db,
-          `SELECT COUNT(*)::int AS total FROM rd_plm_bom_headers`,
-        ),
-      ]);
+    const [countRows, pageRows, facets] = await Promise.all([
+      whereSql ? runPgSelect<{ total: number }>(
+        db, `SELECT COUNT(*)::int AS total FROM rd_plm_parts ${whereSql}`, params,
+      ) : [],
+      runPgSelect(
+        db,
+        `SELECT sap_code, name, rev, tool, category, reuse_grade, lifecycle, lock_status,
+           sap_sync_status, shape, owner_name, spec, unit, product_type, product_group,
+           base_unit, plants_json, sap_changed_at, data_source, has_bom, avl_json,
+           used_in_json, history_json, "updatedAt"
+         FROM rd_plm_parts ${whereSql}
+         ORDER BY COALESCE(has_bom, false) DESC, sap_code ASC
+         LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
+        pageParams,
+      ),
+      readPartFacets(db, () => loadGlobalFacets(db)),
+    ]);
 
     const pageSaps = pageRows.map((r) => String(r.sap_code));
     const filesBySap = new Map<string, PlmCadFile[]>();
@@ -169,18 +174,11 @@ export async function listParts(
       }
     }
 
-    const total = Number(countRows[0]?.total ?? 0);
+    const total = whereSql ? Number(countRows[0]?.total ?? 0) : facets.sapLiveParts + facets.seedParts;
     const totalPages = Math.max(1, Math.ceil(total / pageSize));
     const items = pageRows.map((r) => mapPartRow(r, filesBySap.get(String(r.sap_code)) ?? []));
 
     await projectPage(db, items);
-    const facets: PlmPartsFacets = {
-      productTypes: formatProductTypeFacets(typeFacetRows),
-      sapLiveParts: Number(sourceFacetRows[0]?.sap_live_parts ?? 0),
-      seedParts: Number(sourceFacetRows[0]?.seed_parts ?? 0),
-      totalBomHeaders: Number(bomHeaderCountRows[0]?.total ?? 0),
-    };
-
     return {
       total,
       page,
@@ -194,8 +192,8 @@ export async function listParts(
 
   // Mock / non-PG DB path
   const [partRowsRaw, cadRowsRaw, totalBomHeaders] = await Promise.all([
-    db.getCollection('rd_plm_parts')!.model.findAll({ order: [['id', 'ASC']] }),
-    db.getCollection('rd_plm_cad_files')!.model.findAll({ order: [['id', 'ASC']] }),
+    db.getCollection('rd_plm_parts')!.model.findAll({ raw: true, order: [['id', 'ASC']] }),
+    db.getCollection('rd_plm_cad_files')!.model.findAll({ raw: true, order: [['id', 'ASC']] }),
     db.getCollection('rd_plm_bom_headers')?.model.count() ?? Promise.resolve(0),
   ]);
 
@@ -327,7 +325,7 @@ export async function createPart(
   const today = nowIso.slice(0, 10);
   const rev = data.rev ?? 'A.1';
 
-  return db.sequelize.transaction(async (transaction: unknown) => {
+  const part = await db.sequelize.transaction(async (transaction: unknown) => {
     const txOpts = { transaction };
     const partModel = db.getCollection('rd_plm_parts')!.model;
     const cadModel = db.getCollection('rd_plm_cad_files')!.model;
@@ -396,6 +394,8 @@ export async function createPart(
 
     return mapPartRow(toPlain(createdPart), files);
   });
+  invalidatePartFacets(db);
+  return part;
 }
 
 export async function updatePart(
@@ -415,7 +415,7 @@ export async function updatePart(
   const cleanSap = sap.trim();
   const today = new Date(nowMs).toISOString().slice(0, 10);
 
-  return db.sequelize.transaction(async (transaction: unknown) => {
+  const part = await db.sequelize.transaction(async (transaction: unknown) => {
     const txOpts = { transaction };
     const partModel = db.getCollection('rd_plm_parts')!.model;
     const cadModel = db.getCollection('rd_plm_cad_files')!.model;
@@ -476,4 +476,6 @@ export async function updatePart(
       cadRows.map((r) => mapCadRow(toPlain(r))),
     );
   });
+  invalidatePartFacets(db);
+  return part;
 }

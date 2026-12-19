@@ -1,4 +1,5 @@
-import { weeklyFromRow } from './weekly';
+import { nodeAttributes, unarchivedNodes } from './workflow-node-query';
+import { weeklyColumns, weeklyFromRow } from './weekly';
 import type { Database } from '@nocobase/database';
 import { manualReleaseDay, projectSchedules, type ReleaseSchedule } from './project-release';
 import type { RdProject, RdSnapshotResponse, RoadmapItem, WorkflowData, WorkflowNode } from '../shared/types';
@@ -357,6 +358,24 @@ async function applyNativeReviews(db: Database, projects: Record<string, any>[],
   }
 }
 
+function projectAttributes(db: Database) {
+  const fields = ['id', 'work_item_id', 'source', 'data_source', 'grade', 'local_edited_fields',
+    'lock_version', 'template_key', 'name', 'template_name', 'stage', 'status', 'line_name',
+    'is_key_project', 'synced_at', 'is_test', 'project_category', 'pvt_date', 'project_members',
+    'lpdt_role_code', 'planning_product_code', 'planned_release_date', ...weeklyColumns];
+  const attributes = db.getCollection('rd_projects')!.model.rawAttributes;
+  const available = attributes ? fields.filter(key => Object.hasOwn(attributes, key)) : fields;
+  if (!db.sequelize?.literal || db.sequelize.getDialect?.() !== 'postgres') {
+    return [...available, 'raw_json', 'rematch_rollback_json'];
+  }
+  // Preserve the distinction between an absent project and an explicit JSON null.
+  const snapshot = `jsonb_build_object('roadmap', raw_json->'roadmap', 'workflowMeta', raw_json->'workflowMeta',
+    'phases', raw_json->'phases', 'snapshotToday', raw_json->'snapshotToday', 'projectCategory', raw_json->'projectCategory')
+    || CASE WHEN raw_json->'project' IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('project', raw_json->'project') END`;
+  return [...available, [db.sequelize.literal(snapshot), 'raw_json'],
+    [db.sequelize.literal("rematch_rollback_json IS NOT NULL AND rematch_rollback_json <> 'null'::jsonb"), 'rematch_rollback_json']];
+}
+
 // ==================== Snapshot Read ====================
 
 export async function buildSnapshotFromDb(
@@ -366,10 +385,22 @@ export async function buildSnapshotFromDb(
 ): Promise<RdSnapshotResponse> {
   const projModel = db.getCollection('rd_projects')!.model;
   const [projRowsRaw, nodeRowsRaw, approvals] = await Promise.all([
-    projModel.findAll({ order: [['id', 'ASC']], raw: true }),
+    projModel.findAll({ attributes: projectAttributes(db), order: [['id', 'ASC']], raw: true }),
     view === 'projects'
       ? []
-      : db.getCollection('rd_workflow_nodes')!.model.findAll({ order: [['sync_order', 'ASC'], ['id', 'ASC']], raw: true }),
+      : db.getCollection('rd_workflow_nodes')!.model.findAll({
+          order: [['sync_order', 'ASC'], ['id', 'ASC']], raw: true, where: unarchivedNodes(db),
+          attributes: nodeAttributes(db, [
+            'id', 'project_work_item_id', 'archived', 'is_tailored_out', 'node_key', 'name', 'stage_label',
+            'stage_key', 'lane_key', 'node_type', 'status', 'code', 'owner_role', 'owner_name', 'planned_start',
+            'planned_end', 'actual_start', 'actual_end', 'delay_days', 'progress_total', 'progress_done',
+            'parent_node_key', 'is_summary', 'plan_level',
+          ], [
+            's', 'k', 'n', 'pk', 'st', 'bd', 'g', 't', 'rl', 'ow', 'es', 'ef', 'as', 'af', 'du', 'dl',
+            'sp', 'rc', 'rf', 'dv', 'pr', 'nx', 'parentNodeKey', 'isSummary', 'planLevel', 'wbsLevel',
+            'reviewType', 'wbsLinked', 'predecessors', 'successors', 'archivedOriginalNodeKey',
+          ]),
+        }),
     view === 'full' ? reviewApprovals(db) : undefined,
   ]);
 
