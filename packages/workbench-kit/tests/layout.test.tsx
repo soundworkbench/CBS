@@ -11,6 +11,12 @@ import {
   FacetFilterBar,
   PageHeader,
   PageTabs,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
   WorkbenchDataCard,
   WorkbenchFacetFilterBar,
   WorkbenchPage,
@@ -62,6 +68,40 @@ it('declares mandatory layout spacing tokens and primitive rules in composites.c
   expect(css).toContain('.sw-data-card')
   expect(css).toContain('.sw-data-card-toolbar')
   expect(css).toContain('.sw-facet-filter-bar')
+})
+
+it('removes double border and inner radius for tables nested inside WorkbenchDataCard while preserving standalone tables', () => {
+  const compositesCss = readFileSync(path.resolve(__dirname, '../src/composites.css'), 'utf8')
+  const contentCss = readFileSync(path.resolve(__dirname, '../src/content.css'), 'utf8')
+
+  expect(compositesCss).toMatch(/&\s*\.sw-data-card\s*\{[^}]*overflow:\s*hidden;/s)
+  expect(compositesCss).toMatch(
+    /&\s*\.sw-data-card\s+\.sw-data-card-body\s+\.sw-table-frame\s*\{\s*border:\s*0;\s*border-radius:\s*0;\s*\}/s,
+  )
+  expect(contentCss).toMatch(/\.sw-table-frame\s*\{[^}]*overflow-x:\s*auto;/s)
+  expect(contentCss).toMatch(/\.sw-table-frame\s*\{[^}]*border:\s*1px solid/s)
+  expect(contentCss).toMatch(/\.sw-table-frame\s*\{[^}]*border-radius:/s)
+
+  const { container } = render(
+    <WorkbenchDataCard title="工程台账">
+      <Table aria-label="工程台账表">
+        <TableHeader>
+          <TableRow>
+            <TableHead>编号</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          <TableRow>
+            <TableCell>ENG-001</TableCell>
+          </TableRow>
+        </TableBody>
+      </Table>
+    </WorkbenchDataCard>,
+  )
+
+  const nestedFrame = container.querySelector('.sw-data-card > .sw-data-card-body .sw-table-frame')
+  expect(nestedFrame).toBeTruthy()
+  expect(nestedFrame?.querySelector('table[aria-label="工程台账表"]')).toBeTruthy()
 })
 
 it('renders WorkbenchPage with sw-page outer wrapper, semantic tag and ref forwarding', () => {
