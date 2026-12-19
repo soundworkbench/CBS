@@ -7,7 +7,7 @@ import { hostPlmBridge, type PlmBridge } from '../src/server/plm-bridge';
 
 vi.mock('@nocobase/server', () => ({ Plugin: class {} }));
 
-const roles = ['', 'qms_admin', 'qms_qe', 'qms_sqe', 'qms_doc_ctrl', 'qms_viewer', 'member', 'qms_qa_mgr'];
+const roles = ['', 'qms_admin', 'qms_qe', 'qms_sqe', 'qms_doc_ctrl', 'qms_viewer', 'member', 'qms_qa_mgr', 'root', 'admin'];
 const pg = new PGlite();
 const db = {
   collection: vi.fn(),
@@ -66,17 +66,18 @@ const bridge = vi.fn<PlmBridge>(async (name, params) => {
 const actions = createQmsActions(db, () => bridge);
 
 function context(id: number, values: Record<string, unknown>, method = 'POST'): ActionContext {
+  const claimedRoles = ['root', 'admin'].includes(roles[id]) ? [] : ['root', 'qms_admin'];
   return {
-    state: { currentUser: { id, roles: ['qms_admin'] } },
+    state: { currentUser: { id, roles: claimedRoles } },
     action: { resourceName: 'qmsWorkbench', params: {} },
     request: { method, query: method === 'GET' ? values : {}, body: method === 'POST' ? values : {} },
     status: 0, body: undefined,
   };
 }
 
-async function call(name: keyof typeof actions, params: Record<string, unknown>, id = 2, status = 200) {
+async function call(name: keyof typeof actions, params: Record<string, unknown>, id = 2, status = 200, handlers = actions) {
   const ctx = context(id, params, name === 'lookupPartPlmContext' ? 'GET' : 'POST');
-  await actions[name](ctx, async () => {});
+  await handlers[name](ctx, async () => {});
   expect(ctx.status, JSON.stringify(ctx.body)).toBe(status);
   expect(ctx.withoutDataWrapping).toBe(true);
   return ctx.body;
@@ -87,6 +88,35 @@ describe('QMS PLM bridge', () => {
     for (const sql of buildAllQmsDdlStatements()) await pg.exec(sql);
   }, 20_000);
   afterAll(async () => { await pg.close(); }, 20_000);
+
+  it.each(['root', 'admin'])('allows verified %s without QMS grants to use all three PLM actions', async (role) => {
+    const id = roles.indexOf(role);
+    const capaCode = `CAPA-HOST-${id}`;
+    const ecrNo = `ECR-HOST-${id}`;
+    const hostActions = createQmsActions(db, () => async (name, params) => {
+      if (name === 'qmsCapaCreateEcr') {
+        return { ok: true, capaCode: params.capaCode, idempotencyKey: params.idempotencyKey, ecr: { ecrNo, status: '审批中' } };
+      }
+      if (name === 'plmDocReleasesSince') return { ok: true, items: [], hasMore: false, nextCursor: null };
+      return bridge(name, params);
+    });
+    expect(await call('lookupPartPlmContext', { partCode: 'PART-A' }, id)).toMatchObject({ exProof: true });
+    const { item } = await call('createCapa', {
+      capaCode, title: '工艺整改', partCode: 'PART-A',
+    }, id, 201) as { item: { id: number } };
+    expect(await call('launchCapaEcr', { capaId: item.id, expectedVersion: 1 }, id, 200, hostActions))
+      .toMatchObject({ item: { linkedEcrNo: ecrNo, rowVersion: 2 } });
+    expect(await call('syncPlmDocReleases', {}, id, 200, hostActions)).toEqual({ createdCount: 0, dispatchedCount: 0 });
+    expect((await pg.query('SELECT entity_type FROM qms_audit_logs WHERE actor_user_id = $1 ORDER BY id DESC LIMIT 2', [id])).rows)
+      .toEqual([{ entity_type: 'qms_plm_sync_cursors' }, { entity_type: 'qms_capa' }]);
+  }, 20_000);
+
+  it('denies PLM writes to a member claiming admin roles and a read-only viewer', async () => {
+    for (const id of [6, 5]) {
+      await call('launchCapaEcr', { capaId: 1, expectedVersion: 1 }, id, 403);
+      await call('syncPlmDocReleases', {}, id, 403);
+    }
+  }, 20_000);
 
   it('isolates host action parameters, response and verified principal', async () => {
     const outer = context(2, { actor: 'ignored' });

@@ -129,11 +129,11 @@ describe('QMS client pages (Phase 2A Dashboard/NCR/CAPA + Blueprint + Phase 1 re
     }
   });
 
-  it('looks up the PLM safety evidence and BOM, locking the NCR form', async () => {
+  it.each(['qms_qe', 'root', 'admin'])('%s looks up the PLM safety evidence and BOM, locking the NCR form', async (role) => {
     const lookupPartPlmContext = vi.fn(async () => ({
       exProof: true, evidence: ['防爆证书命中'], affectedProducts: ['TOP-A 整机'],
     }));
-    render(<NcrPage capabilities={computeQmsCapabilities(['qms_qe'])} api={{
+    render(<NcrPage capabilities={computeQmsCapabilities([role])} api={{
       listNcr: async () => ({ items: [], total: 0 }), lookupPartPlmContext,
     }} />);
     fireEvent.click(await screen.findByRole('button', { name: '登记不合格品' }));
@@ -146,11 +146,11 @@ describe('QMS client pages (Phase 2A Dashboard/NCR/CAPA + Blueprint + Phase 1 re
     expect((screen.getByLabelText('防爆安全关键件') as HTMLButtonElement).disabled).toBe(true);
   });
 
-  it('launches an ECR with the displayed CAPA version and shows its linked number', async () => {
+  it.each(['qms_qe', 'root', 'admin'])('%s launches an ECR with the displayed CAPA version and shows its linked number', async (role) => {
     const launchCapaEcr = vi.fn(async () => ({
       item: { ...SAMPLE_CAPA_1, linkedEcrNo: 'ECR-TEST', rowVersion: 2 }, ecrNo: 'ECR-TEST',
     }));
-    render(<CapaPage capabilities={computeQmsCapabilities(['qms_qe'])} api={{
+    render(<CapaPage capabilities={computeQmsCapabilities([role])} api={{
       listCapa: async () => ({ items: [SAMPLE_CAPA_1], total: 1 }),
       getCapa: async () => ({ item: SAMPLE_CAPA_1, sourceNcr: null }), launchCapaEcr,
     }} />);
@@ -161,11 +161,11 @@ describe('QMS client pages (Phase 2A Dashboard/NCR/CAPA + Blueprint + Phase 1 re
     expect(screen.queryByRole('button', { name: '一键发起 PLM ECR' })).toBeNull();
   });
 
-  it('filters training by the command palette search and reports PLM catch-up results', async () => {
+  it.each(['qms_doc_ctrl', 'root', 'admin'])('%s filters training by the command palette search and reports PLM catch-up results', async (role) => {
     window.history.replaceState({}, '', '/qms/training?search=DOC%2DTEST');
     const listTasks = vi.fn(async () => ({ items: [], total: 0, page: 1, pageSize: 20 }));
     const syncPlmDocReleases = vi.fn(async () => ({ createdCount: 1, dispatchedCount: 2 }));
-    render(<TrainingPage capabilities={computeQmsCapabilities(['qms_doc_ctrl'])} api={{ listTasks, syncPlmDocReleases }} />);
+    render(<TrainingPage capabilities={computeQmsCapabilities([role])} api={{ listTasks, syncPlmDocReleases }} />);
     await waitFor(() => expect(listTasks).toHaveBeenCalledWith(expect.objectContaining({ search: 'DOC-TEST' }), expect.anything()));
     fireEvent.click(screen.getByRole('button', { name: '补拉 PLM 图档发布' }));
     expect(await screen.findByText('新增 1 份图档，派发 2 条签收任务')).toBeTruthy();

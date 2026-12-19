@@ -2,7 +2,6 @@ import type { Database } from '@nocobase/database';
 import type { ActionContext } from '@nocobase/server';
 import {
   QMS_AUDIT_READ_ROLES,
-  QMS_ROLES,
   QMS_ECR_ROLES,
   QMS_SYNC_ROLES,
   QMS_CAPA_WRITE_ROLES,
@@ -114,7 +113,7 @@ export function createQmsActions(db: Database, bridgeFor: (ctx: ActionContext) =
     lookupPartPlmContext: async (ctx: ActionContext, next: () => Promise<void>) => {
       try {
         if (requestMethod(ctx) !== 'GET') throw new QmsAccessError('METHOD_NOT_ALLOWED', 405, '物料画像仅支持 GET 请求');
-        await requireQmsRole(ctx, db, QMS_ROLES);
+        await requireQmsRole(ctx, db);
         const { partCode } = readParams(ctx);
         if (typeof partCode !== 'string' || !partCode.trim() || partCode.trim().length > 80) {
           throw new QmsAccessError('VALIDATION_ERROR', 400, '请填写不超过 80 个字符的物料编码');
