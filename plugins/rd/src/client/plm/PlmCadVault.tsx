@@ -24,21 +24,32 @@ export {
 const DocRmaPilotPanel = deferPanel(() => import('../doc-rma-pilot/index.js').then(m => m.DocRmaPilotPanel));
 const DrawingDiffWorkbench = deferPanel(() => import('../drawing-diff/index.js').then(m => m.DrawingDiffWorkbench));
 const DrawingPackagesView = deferPanel(() => import('../drawing-pkg/index.js').then(m => m.DrawingPackagesView));
+const GitVaultWorkbenchLazy = deferPanel(() => import('./vault/GitVaultWorkbenchLazy.js').then(m => m.GitVaultWorkbenchLazy));
 
 export type PlmVaultSubTab =
   | PlmVaultPanelMode
+  | 'version_space'
+  | 'merge_review'
+  | 'history_baseline'
+  | 'dlp_guard'
   | 'drawing_packages'
   | 'drawing_diff'
   | 'doc_templates';
 
 const VAULT_SUBTABS: Array<{ key: PlmVaultSubTab; label: string }> = [
   { key: 'vault', label: '受控电子仓' },
+  { key: 'version_space', label: '版本空间' },
+  { key: 'merge_review', label: '合并评审' },
+  { key: 'history_baseline', label: '历史基线' },
+  { key: 'dlp_guard', label: '防泄密' },
   { key: 'drawing_packages', label: '受控图纸包' },
   { key: 'packages', label: '外发受控包' },
   { key: 'bridge', label: 'CAD集成' },
   { key: 'drawing_diff', label: '图档比对' },
   { key: 'doc_templates', label: '受控文档' },
 ];
+
+const DLP_TAB_ROLES = new Set(['doc_control', 'rd_builder', 'plm_admin', 'rd_admin', 'admin', 'root']);
 
 const CAD_TOOLS = ['ALL', 'SolidWorks', 'UG', 'Cadence', 'Altium'] as const;
 const CAD_DISCIPLINE_OPTIONS = [
@@ -199,7 +210,14 @@ export function PlmCadVault({
   onOpenCadImport,
   onToast,
 }: PlmCadVaultProps) {
-  const { capabilities: { canManageVault } } = useWorkbenchCapabilities();
+  const capCtx = useWorkbenchCapabilities();
+  const canManageVault = Boolean(capCtx?.capabilities?.canManageVault);
+  const canViewDlp = Boolean(
+    capCtx?.capabilities?.canManageAccess ||
+      capCtx?.isAdmin ||
+      (Array.isArray(capCtx?.roles) &&
+        capCtx.roles.some((r) => DLP_TAB_ROLES.has(String(r ?? '').trim().toLowerCase()))),
+  );
   const [localVaultView, setLocalVaultView] = useState<PlmVaultView>('files');
   const vaultView = controlledVaultView ?? localVaultView;
   const setVaultView = onVaultViewChange ?? setLocalVaultView;
@@ -292,7 +310,9 @@ export function PlmCadVault({
     <>
       <div style={{ marginBottom: 12, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
         <TabList className="sw-tabs" data-variant="pill" data-plm-vault-subtab="true" aria-label="图档视图">
-          {VAULT_SUBTABS.filter(t => canManageVault || t.key !== 'packages').map((t) => (
+          {VAULT_SUBTABS.filter(
+            (t) => (canManageVault || t.key !== 'packages') && (canViewDlp || t.key !== 'dlp_guard'),
+          ).map((t) => (
             <button
               key={t.key}
               type="button"
@@ -338,7 +358,14 @@ export function PlmCadVault({
           </div>
         )}
 
-      {subTab === 'drawing_packages' ? (
+      {subTab === 'version_space' ||
+      subTab === 'merge_review' ||
+      subTab === 'history_baseline' ||
+      subTab === 'dlp_guard' ? (
+        <div data-plm-git-vault-mount={subTab}>
+          <GitVaultWorkbenchLazy mode={subTab} onToast={onToast} />
+        </div>
+      ) : subTab === 'drawing_packages' ? (
         <div style={{ padding: '12px 16px 20px' }} data-plm-drawing-packages-panel="true">
           <DrawingPackagesView />
         </div>

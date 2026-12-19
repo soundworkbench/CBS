@@ -62,7 +62,18 @@ type BomLoad =
 export type PlmTabKey = 'parts' | 'bom' | 'ecn' | 'cad' | 'quality' | 'sap';
 
 const CHANGE_SUBTABS = ['ecn', 'ecr', 'impact'] as const;
-const VAULT_SUBTABS = ['vault', 'drawing_packages', 'packages', 'bridge', 'drawing_diff', 'doc_templates'] as const;
+const VAULT_SUBTABS = [
+  'vault',
+  'version_space',
+  'merge_review',
+  'history_baseline',
+  'dlp_guard',
+  'drawing_packages',
+  'packages',
+  'bridge',
+  'drawing_diff',
+  'doc_templates',
+] as const;
 const QUALITY_SUBTABS = ['quality', 'rtm', 'certs', 'rma_pilot', 'dfmea_lab'] as const;
 const SAP_SUBTABS = ['boundary', 'readiness'] as const;
 

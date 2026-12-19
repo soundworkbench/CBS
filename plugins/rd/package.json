@@ -108,6 +108,7 @@
     "firmware-bom": "src/client/compiled/firmware-bom.js",
     "flow-domain-container": "src/client/compiled/flow-domain-container.js",
     "flow-view": "src/client/compiled/flow-view.js",
+    "git-vault-workbench-lazy": "src/client/compiled/git-vault-workbench-lazy.js",
     "gtm": "src/client/compiled/gtm.js",
     "insights-view": "src/client/compiled/insights-view.js",
     "intel-intake": "src/client/compiled/intel-intake.js",
