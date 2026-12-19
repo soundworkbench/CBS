@@ -333,20 +333,14 @@
   border: 0; background: transparent; text-align: start;
 }
 .sw-shell-inset .sw-team-mark {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
   flex: 0 0 28px;
-  width: 28px;
-  height: 28px;
-  border-radius: 7px;
-  background: var(--sw-domain-solid-bg, var(--sidebar-primary, var(--sw-accent)));
-  color: var(--sw-domain-solid-fg, var(--sidebar-primary-foreground));
+  background: transparent;
+  color: var(--sidebar-primary, var(--sw-accent));
 }
 .sw-shell-inset:is([data-theme="dark"], .dark) .sw-team-mark,
 :is([data-theme="dark"], .dark) .sw-shell-inset .sw-team-mark {
-  background: var(--sw-domain-dark-solid-bg, var(--sw-domain-solid-bg, var(--sidebar-primary, var(--sw-accent))));
-  color: var(--sw-domain-dark-solid-fg, var(--sw-domain-solid-fg, var(--sidebar-primary-foreground)));
+  background: transparent;
+  color: var(--sw-domain-dark-solid-bg, var(--sidebar-primary, var(--sw-accent)));
 }
 .sw-shell-inset .sw-inset-sidebar-slot { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; }
 .sw-shell-inset .sw-inset-main {

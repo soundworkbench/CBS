@@ -107,10 +107,27 @@ describe('WorkbenchShell domain icon integration', () => {
     const { user } = mountShell('/rd');
 
     const mark = el('.sw-team-mark');
+    expect(mark.tagName.toLowerCase()).toBe('svg');
+    expect(mark.classList.contains('text-sidebar-primary')).toBe(true);
+    expect(mark.getAttribute('width')).toBe('28');
+    expect(mark.getAttribute('height')).toBe('28');
+    expect(mark.getAttribute('viewBox')).toBe('0 0 28 28');
     expect(mark.getAttribute('data-sw-domain')).toBe('rd');
+    expect(mark.getAttribute('data-sw-icon')).toBe('rd');
+    const bgRect = mark.querySelector(':scope > rect');
+    expect(bgRect?.getAttribute('width')).toBe('28');
+    expect(bgRect?.getAttribute('height')).toBe('28');
+    expect(bgRect?.getAttribute('rx')).toBe('7');
+    expect(bgRect?.getAttribute('fill')).toBe('currentColor');
     const markSvg = mark.querySelector('svg');
+    expect(markSvg?.getAttribute('x')).toBe('4');
+    expect(markSvg?.getAttribute('y')).toBe('4');
+    expect(markSvg?.getAttribute('width')).toBe('20');
+    expect(markSvg?.getAttribute('height')).toBe('20');
     expect(markSvg?.getAttribute('data-sw-domain-icon')).toBe('rd');
     expect(markSvg?.getAttribute('viewBox')).toBe('0 0 32 32');
+    expect(markSvg?.getAttribute('fill')).toBe('none');
+    expect((markSvg as SVGSVGElement | null)?.style.color).toBe('var(--sw-domain-solid-fg, var(--sidebar-primary-foreground))');
 
     await user.click(el('.sw-team-switcher'));
 
@@ -144,7 +161,9 @@ describe('WorkbenchShell domain icon integration', () => {
   it('falls back sw-team-mark to master when current domain has no Route C glyph', () => {
     mountShell('/ifs');
     const mark = el('.sw-team-mark');
+    expect(mark.tagName.toLowerCase()).toBe('svg');
     expect(mark.getAttribute('data-sw-domain')).toBe('ifs');
+    expect(mark.getAttribute('data-sw-icon')).toBe('ifs');
     expect(mark.querySelector('svg')?.getAttribute('data-sw-domain-icon')).toBe('master');
   });
 });

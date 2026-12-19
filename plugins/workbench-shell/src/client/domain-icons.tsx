@@ -154,6 +154,10 @@ function renderDomainShapes(id: DomainIconId): React.ReactNode {
   }
 }
 
+export function DomainIconShapes({ domain }: { domain?: string }) {
+  return <>{renderDomainShapes(resolveDomainIconId(domain))}</>;
+}
+
 export function DomainIcon({ domain, size = 20, width, height, ...props }: DomainIconProps) {
   const iconId = resolveDomainIconId(domain);
   return (

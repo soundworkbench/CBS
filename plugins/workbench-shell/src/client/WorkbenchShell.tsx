@@ -4,7 +4,7 @@ import {
   KeyRound, Layers, Lock, LogOut, Map as MapIcon, Monitor, Moon, RefreshCw, Settings, Sun, SunMoon, X,
   ShieldCheck, SlidersHorizontal, Users, type LucideIcon,
 } from 'lucide-react';
-import { DomainIcon, hasDomainIcon } from './domain-icons';
+import { DomainIcon, DomainIconShapes, hasDomainIcon, resolveDomainIconId } from './domain-icons';
 import {
   cn, isRequestCancellation, SidebarProvider, Sidebar, SidebarInset, SidebarTrigger, useSidebar,
   DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem,
@@ -714,13 +714,29 @@ function ShellFrame({ session, api, location, navigate, verified = true, brandNa
           className="sw-team-switcher flex h-12 w-full min-w-0 items-center gap-2.5 rounded-lg px-2 py-1.5 text-left text-sm transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground"
           aria-label={current?.displayTitle ?? current?.shortName}
           title={current?.displayTitle ?? current?.shortName}>
-          <span
-            className="sw-team-mark shrink-0"
+          <svg
+            className="sw-team-mark shrink-0 text-sidebar-primary"
             aria-hidden="true"
+            width="28"
+            height="28"
+            viewBox="0 0 28 28"
             data-sw-domain={current?.id ?? 'master'}
+            data-sw-icon={current?.id ?? 'master'}
           >
-            <DomainIcon domain={current?.id} size={22} />
-          </span>
+            <rect width="28" height="28" rx="7" fill="currentColor" />
+            <svg
+              x="4"
+              y="4"
+              width="20"
+              height="20"
+              viewBox="0 0 32 32"
+              fill="none"
+              data-sw-domain-icon={resolveDomainIconId(current?.id)}
+              style={{ color: 'var(--sw-domain-solid-fg, var(--sidebar-primary-foreground))' }}
+            >
+              <DomainIconShapes domain={current?.id} />
+            </svg>
+          </svg>
           <span className="sw-team-title flex-1 truncate text-sm font-semibold">{current?.displayTitle ?? current?.shortName}</span>
           <ChevronsUpDown size={16} strokeWidth={1.75} className="sw-team-chevron ml-auto shrink-0 text-muted-foreground" aria-hidden />
         </button>
