@@ -50,6 +50,14 @@ const VIRTUAL_STYLE_MODULES = {
       path.join(repoRoot, 'packages/workbench-kit/src'),
     ],
   },
+  '@qms/style': {
+    file: path.join(repoRoot, 'plugins/qms/src/client/styles.css'),
+    scope: '.sw-qms-root',
+    sourceDirs: [
+      path.join(repoRoot, 'plugins/qms/src/client'),
+      path.join(repoRoot, 'packages/workbench-kit/src'),
+    ],
+  },
 };
 
 async function buildOrganizationTokenDecls() {

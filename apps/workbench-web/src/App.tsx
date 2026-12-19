@@ -15,7 +15,7 @@ import { inChinese, shellDestination } from '../../../plugins/workbench-shell/sr
 import type { ShellBootstrap, ShellPreferences, ShellSearchResult } from '../../../plugins/workbench-shell/src/shared/registration';
 import { APIClient, APIClientProvider, CurrentUserProvider, observeAuthChanges, useAPIClient, useCurrentUserContext } from './nocobase-compat';
 import { applyRuntimeConfigToBootstrap, RuntimeConfigProvider, useRuntimeConfig } from './runtime-config';
-import { HubView, PlanningView, InsightsView, RdView, PlatformView } from './view-loaders';
+import { HubView, PlanningView, InsightsView, RdView, PlatformView, QmsView } from './view-loaders';
 import { createViewPrefetch } from './view-prefetch';
 
 const displayIdentity = installDisplayIdentity(workbenchRegistry);
@@ -418,6 +418,7 @@ export function WorkbenchAppShell() {
         <Route path="/planning/*" element={<PlanningView />} />
         <Route path="/insights/*" element={<InsightsView />} />
         <Route path="/rd/*" element={<RdView />} />
+        <Route path="/qms/*" element={<QmsView />} />
         <Route path="/platform/*" element={<PlatformView locale={runtimeConfig.locale} />} />
         <Route path="/ontology-workbench" element={<OntologyLegacyRedirect />} />
         <Route path="/ontology-workbench/*" element={<OntologyLegacyRedirect />} />

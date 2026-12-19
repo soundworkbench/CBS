@@ -61,6 +61,7 @@ function activeMenu(domain: WorkbenchDomain, location: string) {
     location.split('#')[0],
     pathname,
     ...(pathname === '/rd' && !location.includes('#') ? ['/rd/biz/overview', '/rd/ipd/projects'] : []),
+    ...(pathname === '/qms' && !location.includes('#') ? ['/qms/dashboard'] : []),
   ].find(path => path && paths.includes(path));
 }
 
@@ -152,7 +153,12 @@ export function createViewPrefetch(viewer: WorkbenchViewer, domains: WorkbenchDo
       resumeIdleIfPaused();
       return;
     }
-    const domain = allowed.find(item => item.basePath === path || menuLinks(item.menus).some(link => link.path === path));
+    const domain = allowed.find(
+      item =>
+        item.basePath === path ||
+        menuLinks(item.menus).some(link => link.path === path) ||
+        (item.settings ?? []).some(setting => setting.path === path),
+    );
     if (!domain) {
       resumeIdleIfPaused();
       return;

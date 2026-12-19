@@ -32,6 +32,7 @@ vi.mock('../src/view-loaders', () => ({
   PlanningView: () => null,
   InsightsView: () => null,
   PlatformView: () => null,
+  QmsView: () => null,
 }));
 
 const pendingSummary: ShellPendingSummary = {

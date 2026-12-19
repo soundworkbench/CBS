@@ -100,7 +100,7 @@ export function writeCachedRuntimeConfig(config: RuntimeConfig): void {
 
 const RUNTIME_THEME_STYLE_ID = 'sw-runtime-theme';
 const RUNTIME_THEME_SCOPE =
-  ':root:root :is(.sw-shell-root, .sw-workbench-root, .sw-bootstrap, .sw-hub, .sw-planning, .cry-ins-root, .cry-ont-root)';
+  ':root:root :is(.sw-shell-root, .sw-workbench-root, .sw-bootstrap, .sw-hub, .sw-planning, .cry-ins-root, .cry-ont-root, .sw-qms-root)';
 
 const DEFAULT_FAVICON_SVG_HREF = '/favicon.svg';
 const RUNTIME_FAVICON_ATTR = 'data-sw-runtime-favicon';
