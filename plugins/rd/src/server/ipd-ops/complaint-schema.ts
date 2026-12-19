@@ -27,8 +27,12 @@ export const complaintColumns: CollectionFieldOptions[] = [
 // The issue itself is the coalesced queue. Only a lease and its immutable snapshot
 // live outside it. No worker, rule or audit table is exposed through native REST.
 export const complaintDdl = [
-  // The issue collection registers this shared field through workItemTrackingFields.
-  // Older 8D installations already have the column without a default.
+  // The issue collection registers these shared fields through workItemTrackingFields & softDeleteFields.
+  // Older 8D installations already have local_edited_fields without a default, and may lack soft-delete columns.
+  `ALTER TABLE IF EXISTS rd_ipd_issues
+    ADD COLUMN IF NOT EXISTS created_by_user_id VARCHAR(255),
+    ADD COLUMN IF NOT EXISTS deleted_by_user_id VARCHAR(255),
+    ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ`,
   `ALTER TABLE IF EXISTS rd_ipd_issues ADD COLUMN IF NOT EXISTS local_edited_fields jsonb DEFAULT '[]'::jsonb`,
   `ALTER TABLE IF EXISTS rd_ipd_issues ALTER COLUMN local_edited_fields SET DEFAULT '[]'::jsonb`,
   'ALTER TABLE IF EXISTS rd_ipd_issues ' + complaintColumns.map(f =>

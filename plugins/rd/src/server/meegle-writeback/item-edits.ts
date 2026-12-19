@@ -70,11 +70,11 @@ function changedKeys(kind: keyof typeof workItems, row: Row, next: Row) {
 }
 
 // A stopped route may still have a dispatched create awaiting its receipt.
-export async function guardNativeCreate(db: Database, transaction: unknown, family: Family, id: string) {
+export async function guardNativeCreate(db: Database, transaction: unknown, family: Family | 'task', id: string) {
   if (family === 'requirement' || db.sequelize?.getDialect?.() !== 'postgres') return;
-  const kinds = family === 'issue' ? ['issue', 'defect', 'complaint'] : [family];
+  const kinds = family === 'task' ? ['subtask'] : family === 'issue' ? ['issue', 'defect', 'complaint'] : [family];
   const [pending] = await db.sequelize.query(`SELECT id FROM rd_meegle_writeback_outbox
-    WHERE operation='create' AND entity_type=ANY($1::text[]) AND local_id=$2
+    WHERE operation IN ('create','create_subtask') AND entity_type=ANY($1::text[]) AND local_id=$2
       AND (status IN ('pending','failed','claimed') OR (status='cancelled' AND claim_token IS NOT NULL))`,
   { transaction, bind: [kinds, id] });
   if (pending.length) throw new IpdOpsServiceError('WRITEBACK_PENDING', 409, '正在创建飞书工作项，请稍后刷新');

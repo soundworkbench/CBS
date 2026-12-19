@@ -373,6 +373,16 @@ function ProjectDetail(props: ProjectDetailPageProps) {
             await loadProjectDetailData(undefined, true);
             await onDataChanged?.();
           }}
+          onDeleted={viewer?.roles.some(r => ['root', 'admin', 'rd_admin'].includes(r)) ? async () => {
+            setEditDrawerOpen(false);
+            invalidateSwr('project:');
+            pages.tasks.invalidate(viewer);
+            pages.issues.invalidate(viewer);
+            onBack();
+            if (apiClient) await refreshSnapshot(viewer, apiClient, true).catch(() => undefined);
+            await onDataChanged?.();
+            onToast?.('项目已删除');
+          } : undefined}
           onSaved={async () => {
             setEditDrawerOpen(false);
             invalidateSwr('project:');

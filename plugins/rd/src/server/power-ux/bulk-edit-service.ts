@@ -211,8 +211,8 @@ async function lockRowsAscending(
     // Strictly parameterized lock acquisition ordered by id ASC to prevent cross-tx deadlocks
     const sql =
       tableName === 'rd_ipd_tasks'
-        ? 'SELECT * FROM "rd_ipd_tasks" WHERE "id" = ANY($1::bigint[]) ORDER BY "id" ASC FOR UPDATE'
-        : 'SELECT * FROM "rd_ipd_issues" WHERE "id" = ANY($1::bigint[]) ORDER BY "id" ASC FOR UPDATE';
+        ? 'SELECT * FROM "rd_ipd_tasks" WHERE deleted_at IS NULL AND "id" = ANY($1::bigint[]) ORDER BY "id" ASC FOR UPDATE'
+        : 'SELECT * FROM "rd_ipd_issues" WHERE deleted_at IS NULL AND "id" = ANY($1::bigint[]) ORDER BY "id" ASC FOR UPDATE';
     const raw = await seq.query(sql, {
       bind: [sortedIds],
       transaction,
