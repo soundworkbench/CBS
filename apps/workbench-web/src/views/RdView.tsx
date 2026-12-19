@@ -1,23 +1,23 @@
 import React, { useEffect } from 'react';
 import { RdWorkbenchApp, preloadRoute } from '../../../../plugins/rd/src/client/components/RdWorkbenchApp';
-import { readInitialRoute } from '../../../../plugins/rd/src/client/components/useWorkbenchRouter';
-import { refreshPlanning, refreshSnapshot, routeData } from '../../../../plugins/rd/src/client/api/overviewCache';
+import { createPrefetch } from '../../../../plugins/rd/src/client/api/prefetch';
 import { confirmedViewer } from '../../../../plugins/rd/src/client/viewer';
 import { workbenchRegistry } from '../../../../plugins/workbench-shell/src/shared/browser-registry';
 import { injectAllWorkbenchApiClients } from '../../../../plugins/rd/src/client/api/injectAllApiClients';
 import { useAPIClient, type APIClient } from '../nocobase-compat';
+import { getPrefetchIntent } from '../view-prefetch';
 import { useViewAdapter } from './useViewAdapter';
 
 async function prefetch(path: string, client: APIClient) {
-  const viewer = workbenchRegistry.viewerV1?.getSnapshot();
-  const pathname = path.split(/[?#]/, 1)[0];
-  if (!viewer || !confirmedViewer(viewer) || !viewer.permissions.includes(pathname)) return;
-  const { view, planning } = routeData(readInitialRoute(undefined, { pathname, hash: '' }).nav);
-  await Promise.all([
-    preloadRoute(pathname),
-    view && refreshSnapshot(viewer, client as never, false, view),
-    planning && refreshPlanning(viewer, client as never),
-  ]);
+  const viewerV1 = workbenchRegistry.viewerV1;
+  const viewer = viewerV1?.getSnapshot();
+  const pathname = path.split(/[?#]/, 1)[0].replace(/\/$/, '');
+  if (!viewerV1 || !viewer || !confirmedViewer(viewer) || !viewer.permissions.includes(pathname)) return;
+  const fn = createPrefetch(viewerV1, client as never, preloadRoute) as (
+    path: string,
+    opts?: { intent?: 'hover' | 'idle' },
+  ) => Promise<void>;
+  await fn(path, { intent: getPrefetchIntent(path) });
 }
 
 export default function RdView() {
