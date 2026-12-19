@@ -1,0 +1,255 @@
+import type { Database } from '@nocobase/database';
+import type { ActionContext } from '@nocobase/server';
+import {
+  computeQmsCapabilities,
+  hasAnyQmsAccessRole,
+  resolveQmsRoleLabel,
+  type QmsCapabilities,
+} from '../../shared/roles';
+import { parseOptionalNumericId, QmsAccessError, toPlainRow } from './errors';
+
+const GUEST_IDENTIFIERS = new Set(['anonymous', 'guest']);
+const CTX_QMS_ROLE_CACHE_KEY = Symbol('qms.canonicalDbRoles');
+
+export interface CanonicalDbRolesResult {
+  readonly roles: string[];
+  readonly verifiedFromDb: boolean;
+  readonly hasOnlyGuestRole: boolean;
+  readonly dbQueryFailed?: boolean;
+}
+
+export interface TrustedQmsActor {
+  readonly userId: string;
+  readonly numericUserId: number | null;
+  readonly effectiveRoles: readonly string[];
+  readonly rolesVerifiedFromDb: boolean;
+  readonly roleLabel: string;
+  readonly capabilities: QmsCapabilities;
+}
+
+function cloneRoleResult(result: CanonicalDbRolesResult): CanonicalDbRolesResult {
+  return {
+    roles: [...result.roles],
+    verifiedFromDb: result.verifiedFromDb,
+    hasOnlyGuestRole: result.hasOnlyGuestRole,
+    ...(result.dbQueryFailed ? { dbQueryFailed: true } : {}),
+  };
+}
+
+function getCtxRoleMap(
+  ctx?: ActionContext,
+): Map<string, { result: CanonicalDbRolesResult; db: Database }> | null {
+  if (!ctx?.state || typeof ctx.state !== 'object') return null;
+  const bag = ctx.state as Record<PropertyKey, unknown>;
+  let map = bag[CTX_QMS_ROLE_CACHE_KEY] as
+    | Map<string, { result: CanonicalDbRolesResult; db: Database }>
+    | undefined;
+  if (!map) {
+    map = new Map();
+    bag[CTX_QMS_ROLE_CACHE_KEY] = map;
+  }
+  return map;
+}
+
+function normalizeRoleStrings(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const out = new Set<string>();
+  for (const item of raw) {
+    if (typeof item === 'string' && item.trim()) {
+      out.add(item.trim().toLowerCase());
+    } else if (item && typeof item === 'object') {
+      const obj = item as Record<string, unknown>;
+      const name = String(obj.name ?? obj.roleName ?? obj.role_name ?? '').trim().toLowerCase();
+      if (name) out.add(name);
+    }
+  }
+  return Array.from(out);
+}
+
+/**
+ * Reads canonical user roles strictly from the database (`rolesUsers` first, `users` fallback).
+ * NEVER trusts session `currentUser.roles`, `ctx.state.currentRole`, or client `X-Role` headers.
+ * Memoizes verified results strictly within the current HTTP request (`ctx.state`) only;
+ * never caches across requests so DB-side role revocations take effect immediately.
+ */
+export async function queryCanonicalDbRoles(
+  lookupDb: Database,
+  rawUserId: string,
+  ctx?: ActionContext,
+): Promise<CanonicalDbRolesResult> {
+  const ctxMap = getCtxRoleMap(ctx);
+  if (ctxMap) {
+    const reqEntry = ctxMap.get(rawUserId);
+    if (reqEntry && reqEntry.db === lookupDb) {
+      return cloneRoleResult(reqEntry.result);
+    }
+  }
+
+  const rawFound = new Set<string>();
+  let verifiedFromDb = false;
+  let dbQueryFailed = false;
+
+  const userIdCandidates: Array<string | number> = [rawUserId];
+  const numericUserId = parseOptionalNumericId(rawUserId);
+  if (numericUserId !== null) {
+    userIdCandidates.push(numericUserId);
+  }
+
+  const collectRows = (rows: unknown): void => {
+    if (!Array.isArray(rows)) return;
+    for (const row of rows) {
+      const plain = toPlainRow(row);
+      const roleName = String(plain.roleName ?? plain.role_name ?? plain.name ?? '').trim().toLowerCase();
+      if (roleName) rawFound.add(roleName);
+    }
+  };
+
+  try {
+    const rolesUsersCol = lookupDb?.getCollection?.('rolesUsers');
+    if (rolesUsersCol?.model && typeof rolesUsersCol.model.findAll === 'function') {
+      for (const uid of userIdCandidates) {
+        const rows = await rolesUsersCol.model.findAll({ where: { userId: uid } });
+        collectRows(rows);
+        if (rawFound.size > 0) break;
+      }
+      if (rawFound.size === 0) {
+        for (const uid of userIdCandidates) {
+          const rows = await rolesUsersCol.model.findAll({ where: { user_id: uid } });
+          collectRows(rows);
+          if (rawFound.size > 0) break;
+        }
+      }
+      verifiedFromDb = true;
+    } else if (typeof lookupDb?.getRepository === 'function') {
+      const rolesUsersRepo = lookupDb.getRepository('rolesUsers');
+      if (rolesUsersRepo && typeof rolesUsersRepo.find === 'function') {
+        for (const uid of userIdCandidates) {
+          const rows = await rolesUsersRepo.find({ filter: { userId: uid } });
+          collectRows(rows);
+          if (rawFound.size > 0) break;
+        }
+        if (rawFound.size === 0) {
+          for (const uid of userIdCandidates) {
+            const rows = await rolesUsersRepo.find({ filter: { user_id: uid } });
+            collectRows(rows);
+            if (rawFound.size > 0) break;
+          }
+        }
+        verifiedFromDb = true;
+      }
+    }
+  } catch {
+    dbQueryFailed = true;
+  }
+
+  if (rawFound.size === 0) {
+    try {
+      const usersRepo = typeof lookupDb?.getRepository === 'function' ? lookupDb.getRepository('users') : null;
+      if (usersRepo && typeof usersRepo.findOne === 'function') {
+        for (const uid of userIdCandidates) {
+          const rec = await usersRepo.findOne({ filterByTk: uid, appends: ['roles'] });
+          if (rec) {
+            for (const role of normalizeRoleStrings(toPlainRow(rec).roles)) {
+              rawFound.add(role);
+            }
+            if (rawFound.size > 0) break;
+          }
+        }
+        verifiedFromDb = true;
+      } else {
+        const usersCol = lookupDb?.getCollection?.('users');
+        if (usersCol?.model && typeof usersCol.model.findOne === 'function') {
+          for (const uid of userIdCandidates) {
+            const rec = await usersCol.model.findOne({ where: { id: uid } });
+            if (rec) {
+              for (const role of normalizeRoleStrings(toPlainRow(rec).roles)) {
+                rawFound.add(role);
+              }
+              if (rawFound.size > 0) break;
+            }
+          }
+          verifiedFromDb = true;
+        }
+      }
+    } catch {
+      dbQueryFailed = true;
+    }
+  }
+
+  const allRoles = Array.from(rawFound);
+  const nonGuestRoles = allRoles.filter((role) => !GUEST_IDENTIFIERS.has(role));
+  const hasOnlyGuestRole = allRoles.length > 0 && nonGuestRoles.length === 0;
+
+  const result: CanonicalDbRolesResult = {
+    roles: nonGuestRoles,
+    verifiedFromDb,
+    hasOnlyGuestRole,
+    ...(dbQueryFailed && !verifiedFromDb ? { dbQueryFailed: true } : {}),
+  };
+
+  if (ctxMap && verifiedFromDb) {
+    ctxMap.set(rawUserId, { result: cloneRoleResult(result), db: lookupDb });
+  }
+
+  return result;
+}
+
+function extractAuthenticatedUserId(ctx: ActionContext): string {
+  const user = (ctx?.state as Record<string, unknown> | undefined)?.currentUser as
+    | { id?: string | number; isGuest?: boolean; username?: string }
+    | undefined;
+  if (!user || user.isGuest === true) {
+    throw new QmsAccessError('UNAUTHENTICATED', 401, '请先登录后再访问质量工作台');
+  }
+  const rawId = user.id !== undefined && user.id !== null ? String(user.id).trim() : '';
+  const username = typeof user.username === 'string' ? user.username.trim().toLowerCase() : '';
+  if (!rawId || GUEST_IDENTIFIERS.has(rawId.toLowerCase()) || GUEST_IDENTIFIERS.has(username)) {
+    throw new QmsAccessError('UNAUTHENTICATED', 401, '请先登录后再访问质量工作台');
+  }
+  return rawId;
+}
+
+export async function resolveTrustedQmsActor(
+  ctx: ActionContext,
+  db: Database,
+): Promise<TrustedQmsActor> {
+  const userId = extractAuthenticatedUserId(ctx);
+  const dbRoles = await queryCanonicalDbRoles(db, userId, ctx);
+
+  if (dbRoles.hasOnlyGuestRole) {
+    throw new QmsAccessError('UNAUTHENTICATED', 401, '访客身份无权访问质量工作台');
+  }
+
+  const effectiveRoles = dbRoles.verifiedFromDb ? dbRoles.roles : [];
+  const capabilities = computeQmsCapabilities(effectiveRoles, true);
+
+  return {
+    userId,
+    numericUserId: parseOptionalNumericId(userId),
+    effectiveRoles,
+    rolesVerifiedFromDb: dbRoles.verifiedFromDb,
+    roleLabel: resolveQmsRoleLabel(effectiveRoles),
+    capabilities,
+  };
+}
+
+export async function requireQmsRole(
+  ctx: ActionContext,
+  db: Database,
+  allowedRoles?: readonly string[],
+): Promise<TrustedQmsActor> {
+  const actor = await resolveTrustedQmsActor(ctx, db);
+  if (!actor.rolesVerifiedFromDb) {
+    throw new QmsAccessError('FORBIDDEN', 403, '角色核验失败，请稍后重试或联系管理员');
+  }
+  const allowed = allowedRoles
+    ? new Set(allowedRoles.map((role) => role.trim().toLowerCase()))
+    : null;
+  const permitted = allowed
+    ? actor.effectiveRoles.some((role) => allowed.has(role))
+    : hasAnyQmsAccessRole(actor.effectiveRoles);
+  if (!permitted) {
+    throw new QmsAccessError('FORBIDDEN', 403, '当前账号无权执行该操作');
+  }
+  return actor;
+}
