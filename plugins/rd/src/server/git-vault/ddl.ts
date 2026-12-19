@@ -85,7 +85,7 @@ export const GIT_VAULT_DDL_STATEMENTS: readonly string[] = [
   "target_head_oid" VARCHAR(64),
   "title" VARCHAR(240) NOT NULL,
   "description" TEXT NOT NULL DEFAULT '',
-  "status" VARCHAR(24) NOT NULL DEFAULT 'open' CHECK ("status" IN ('open', 'in_review', 'approved', 'publishing', 'published', 'rejected', 'closed')),
+  "status" VARCHAR(24) NOT NULL DEFAULT 'open' CONSTRAINT "chk_rd_plm_vault_mr_status" CHECK ("status" IN ('open', 'in_review', 'approved', 'publishing', 'published', 'rejected', 'closed')),
   "diff_summary_json" JSONB NOT NULL DEFAULT '{}'::jsonb,
   "binary_decisions_json" JSONB NOT NULL DEFAULT '{}'::jsonb,
   "signoffs_json" JSONB NOT NULL DEFAULT '{}'::jsonb,
@@ -104,6 +104,47 @@ export const GIT_VAULT_DDL_STATEMENTS: readonly string[] = [
   `CREATE INDEX IF NOT EXISTS "idx_rd_gv_mr_space_st" ON "rd_plm_vault_merge_requests" ("space_key", "status")`,
   `CREATE INDEX IF NOT EXISTS "idx_rd_gv_mr_branches" ON "rd_plm_vault_merge_requests" ("space_key", "source_branch", "target_branch")`,
   `CREATE INDEX IF NOT EXISTS "idx_rd_gv_mr_tag" ON "rd_plm_vault_merge_requests" ("baseline_tag")`,
+  `DO $$
+DECLARE
+  v_relid OID := to_regclass('"rd_plm_vault_merge_requests"');
+  v_has_valid BOOLEAN := FALSE;
+  v_rec RECORD;
+BEGIN
+  IF v_relid IS NULL THEN
+    RETURN;
+  END IF;
+
+  SELECT EXISTS (
+    SELECT 1
+    FROM pg_constraint c
+    WHERE c.conrelid = v_relid
+      AND c.contype = 'c'
+      AND c.conname = 'chk_rd_plm_vault_mr_status'
+      AND pg_get_constraintdef(c.oid) LIKE '%publishing%'
+  ) INTO v_has_valid;
+
+  IF NOT v_has_valid THEN
+    FOR v_rec IN
+      SELECT c.conname
+      FROM pg_constraint c
+      WHERE c.conrelid = v_relid
+        AND c.contype = 'c'
+        AND (
+          c.conname = 'chk_rd_plm_vault_mr_status'
+          OR pg_get_constraintdef(c.oid) ~* '\\mstatus\\M'
+        )
+    LOOP
+      EXECUTE format(
+        'ALTER TABLE "rd_plm_vault_merge_requests" DROP CONSTRAINT IF EXISTS %I',
+        v_rec.conname
+      );
+    END LOOP;
+
+    ALTER TABLE "rd_plm_vault_merge_requests"
+      ADD CONSTRAINT "chk_rd_plm_vault_mr_status"
+      CHECK ("status" IN ('open', 'in_review', 'approved', 'publishing', 'published', 'rejected', 'closed'));
+  END IF;
+END $$`,
 
   // 4. rd_plm_vault_oid_index (permission-domain isolated OID index)
   `CREATE TABLE IF NOT EXISTS "rd_plm_vault_oid_index" (
