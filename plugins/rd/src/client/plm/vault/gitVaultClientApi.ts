@@ -298,6 +298,54 @@ export function classifyVaultDomain(filePath: string): VaultDomainKey {
   return 'structure';
 }
 
+const TEXT_VAULT_FILE_EXT_RE =
+  /\.(?:txt|md|csv|tsv|json|yaml|yml|xml|ini|cfg|conf|toml|c|h|cc|cpp|hpp|py|js|ts|tsx|jsx|sh|sql|log)$/i;
+
+export function isTextVaultFilePath(filePath: string): boolean {
+  const clean = filePath.trim();
+  if (!clean) return false;
+  return TEXT_VAULT_FILE_EXT_RE.test(clean);
+}
+
+export function validateVaultUploadContent(input: {
+  filePath: string;
+  readingFile: boolean;
+  contentBase64?: string;
+  contentText: string;
+}): { valid: boolean; reason: string | null; isBinaryTarget: boolean } {
+  const cleanPath = input.filePath.trim();
+  const hasRealFileBytes = Boolean(input.contentBase64 && input.contentBase64.length > 0);
+  const hasRealText = input.contentText.trim().length > 0;
+  const isTextTarget = isTextVaultFilePath(cleanPath);
+  const isBinaryTarget = Boolean(cleanPath) && !isTextTarget;
+
+  if (input.readingFile) {
+    return {
+      valid: false,
+      reason: '正在读取本地文件，请等待读取完成后再提交',
+      isBinaryTarget,
+    };
+  }
+  if (isBinaryTarget) {
+    if (!hasRealFileBytes) {
+      return {
+        valid: false,
+        reason: '二进制/CAD 文件必须选择本地真实明文文件并完成读取后才可提交',
+        isBinaryTarget: true,
+      };
+    }
+    return { valid: true, reason: null, isBinaryTarget: true };
+  }
+  if (!hasRealFileBytes && !hasRealText) {
+    return {
+      valid: false,
+      reason: '请先选择本地真实明文文件，或填写非空文本正文后再提交',
+      isBinaryTarget: false,
+    };
+  }
+  return { valid: true, reason: null, isBinaryTarget: false };
+}
+
 export function pickLatestBaselineTag(
   tags: readonly VaultBaselineTagItem[],
   mainHeadOid?: string | null,

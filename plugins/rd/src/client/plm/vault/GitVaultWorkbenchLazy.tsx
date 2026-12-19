@@ -1,5 +1,5 @@
 import { Button, StatusPill, Table } from '@soundworkbench/workbench-kit/patterns';
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useWorkbenchCapabilities } from '../../access-control/AccessControlContext';
 import { RdSelect } from '../../ui/RdSelect';
 import { readBlobAsBase64 } from './vaultShared.js';
@@ -27,6 +27,7 @@ import {
   SIGNOFF_PARTY_META,
   signoffPlmVaultMergeRequest,
   unlockPlmVaultFile,
+  validateVaultUploadContent,
   VAULT_DOMAIN_META,
   type VaultBinaryDecisionValue,
   type VaultBranchDiffResponse,
@@ -173,6 +174,9 @@ export function GitVaultWorkbenchLazy({
   const [uploadContentText, setUploadContentText] = useState<string>('');
   const [uploadContentBase64, setUploadContentBase64] = useState<string | undefined>(undefined);
   const [uploadFileName, setUploadFileName] = useState<string>('');
+  const [readingFile, setReadingFile] = useState<boolean>(false);
+  const [uploadReadError, setUploadReadError] = useState<string | null>(null);
+  const uploadReadSeqRef = useRef<number>(0);
   const [encryptedBlockBanner, setEncryptedBlockBanner] = useState<string | null>(null);
   const [sessionFiles, setSessionFiles] = useState<string[]>([]);
 
@@ -446,7 +450,19 @@ export function GitVaultWorkbenchLazy({
     }
   };
 
+  const uploadValidation = useMemo(
+    () =>
+      validateVaultUploadContent({
+        filePath: uploadFilePath,
+        readingFile,
+        contentBase64: uploadContentBase64,
+        contentText: uploadContentText,
+      }),
+    [uploadFilePath, readingFile, uploadContentBase64, uploadContentText],
+  );
+
   const handleOpenUploadForPath = (targetPath = '') => {
+    uploadReadSeqRef.current += 1;
     setEncryptedBlockBanner(null);
     setUploadFilePath(targetPath);
     setUploadPackageCode(
@@ -456,21 +472,55 @@ export function GitVaultWorkbenchLazy({
     setUploadContentText('');
     setUploadContentBase64(undefined);
     setUploadFileName('');
+    setReadingFile(false);
+    setUploadReadError(null);
     setUploadModalOpen(true);
   };
 
   const handleUploadFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const seq = ++uploadReadSeqRef.current;
     const file = e.target.files?.[0];
-    if (!file) return;
+    if (!file) {
+      setUploadContentBase64(undefined);
+      setUploadFileName('');
+      setReadingFile(false);
+      setUploadReadError(null);
+      return;
+    }
+    setUploadContentBase64(undefined);
+    setUploadFileName(file.name);
+    setUploadReadError(null);
+    if (file.size === 0) {
+      setReadingFile(false);
+      const emptyMsg = '所选文件为空（0 字节），请选择包含真实内容的明文受控文件';
+      setUploadReadError(emptyMsg);
+      onToast?.(emptyMsg);
+      return;
+    }
+    setReadingFile(true);
     try {
       const b64 = await readBlobAsBase64(file);
+      if (uploadReadSeqRef.current !== seq) return;
+      if (!b64) {
+        setUploadContentBase64(undefined);
+        const emptyMsg = '所选文件为空（0 字节），请选择包含真实内容的明文受控文件';
+        setUploadReadError(emptyMsg);
+        onToast?.(emptyMsg);
+        return;
+      }
       setUploadContentBase64(b64);
-      setUploadFileName(file.name);
       if (!uploadFilePath.trim()) {
         setUploadFilePath(file.name);
       }
     } catch {
+      if (uploadReadSeqRef.current !== seq) return;
+      setUploadContentBase64(undefined);
+      setUploadReadError('读取本地文件失败，请重新选择文件');
       onToast?.('读取本地文件失败');
+    } finally {
+      if (uploadReadSeqRef.current === seq) {
+        setReadingFile(false);
+      }
     }
   };
 
@@ -479,6 +529,16 @@ export function GitVaultWorkbenchLazy({
     const cleanMsg = uploadMessage.trim();
     if (!cleanPath || !cleanMsg) {
       onToast?.('请填写受控文件路径与版本说明');
+      return;
+    }
+    const contentCheck = validateVaultUploadContent({
+      filePath: cleanPath,
+      readingFile,
+      contentBase64: uploadContentBase64,
+      contentText: uploadContentText,
+    });
+    if (!contentCheck.valid) {
+      onToast?.(contentCheck.reason || '请提供真实文件内容后再提交');
       return;
     }
     const resolvedPackageCode =
@@ -498,7 +558,7 @@ export function GitVaultWorkbenchLazy({
         expectedHeadOid: activeBranchRecord?.head_oid ?? undefined,
         confidentiality: uploadConfidentiality,
         contentBase64: uploadContentBase64,
-        contentText: uploadContentBase64 ? undefined : uploadContentText || `# ${cleanPath}`,
+        contentText: uploadContentBase64 ? undefined : uploadContentText,
       });
       setSessionFiles((prev) => (prev.includes(cleanPath) ? prev : [...prev, cleanPath]));
       setUploadModalOpen(false);
@@ -1465,7 +1525,14 @@ export function GitVaultWorkbenchLazy({
           <div style={mutedBoxStyle} data-vault-upload-modal="true">
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
               <strong style={{ fontSize: 13 }}>上传新版受控文件（分支：{selectedBranch}）</strong>
-              <Button variant="ghost" onClick={() => setUploadModalOpen(false)}>
+              <Button
+                variant="ghost"
+                onClick={() => {
+                  uploadReadSeqRef.current += 1;
+                  setReadingFile(false);
+                  setUploadModalOpen(false);
+                }}
+              >
                 取消
               </Button>
             </div>
@@ -1506,7 +1573,9 @@ export function GitVaultWorkbenchLazy({
                 />
               </div>
               {uploadFileName && (
-                <div style={{ fontSize: 12, color: 'var(--sw-muted-text)' }}>已选择文件：{uploadFileName}</div>
+                <div style={{ fontSize: 12, color: 'var(--sw-muted-text)' }}>
+                  {readingFile ? `正在读取文件：${uploadFileName}…` : `已选择文件：${uploadFileName}`}
+                </div>
               )}
               <input
                 aria-label="新版提交说明"
@@ -1516,7 +1585,7 @@ export function GitVaultWorkbenchLazy({
                 value={uploadMessage}
                 onChange={(e) => setUploadMessage(e.target.value)}
               />
-              {!uploadContentBase64 && (
+              {!uploadContentBase64 && !uploadValidation.isBinaryTarget && (
                 <textarea
                   aria-label="文本内容"
                   data-vault-upload-text="true"
@@ -1526,14 +1595,27 @@ export function GitVaultWorkbenchLazy({
                   onChange={(e) => setUploadContentText(e.target.value)}
                 />
               )}
+              {(uploadReadError || !uploadValidation.valid) && (
+                <div
+                  role="status"
+                  data-vault-upload-validation-hint="true"
+                  style={{ fontSize: 12, color: 'var(--sw-muted-text)' }}
+                >
+                  {uploadReadError || uploadValidation.reason}
+                </div>
+              )}
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
                 <Button
                   variant="default"
                   data-vault-upload-submit-btn="true"
-                  disabled={busyKey === 'commit_file'}
+                  disabled={busyKey === 'commit_file' || readingFile || !uploadValidation.valid}
                   onClick={() => void handleSubmitNewVersion()}
                 >
-                  {busyKey === 'commit_file' ? '上传校验中…' : '提交新版'}
+                  {busyKey === 'commit_file'
+                    ? '上传校验中…'
+                    : readingFile
+                      ? '文件读取中…'
+                      : '提交新版'}
                 </Button>
               </div>
             </div>

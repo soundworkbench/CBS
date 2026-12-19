@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PlmApiError, requestAction } from '../src/client/api/workbenchApi';
 import { PlmCadVault } from '../src/client/plm/PlmCadVault';
 import { GitVaultWorkbenchLazy } from '../src/client/plm/vault/GitVaultWorkbenchLazy';
+import * as vaultShared from '../src/client/plm/vault/vaultShared';
 import { chooseOption } from './rd-select';
 
 const accessState = vi.hoisted(() => ({
@@ -343,7 +344,17 @@ describe('PLM Controlled Vault Phase 2B 4-View Lazy Workbench', () => {
     fireEvent.change(screen.getByLabelText('受控文件路径'), { target: { value: 'cad/encrypted.step' } });
     fireEvent.change(screen.getByLabelText('上传归属受控包编码'), { target: { value: 'PKG-2026-088' } });
     fireEvent.change(screen.getByLabelText('新版提交说明'), { target: { value: '更新结构件' } });
-    fireEvent.click(screen.getByText('提交新版'));
+    const encryptedFile = new File(['ENCRYPTED-HEADER-BYTES'], 'encrypted.step', {
+      type: 'application/octet-stream',
+    });
+    fireEvent.change(screen.getByLabelText('选择本地明文文件'), {
+      target: { files: [encryptedFile] },
+    });
+    const submitBtn = container.querySelector<HTMLButtonElement>('[data-vault-upload-submit-btn="true"]')!;
+    await waitFor(() => {
+      expect(submitBtn.disabled).toBe(false);
+    });
+    fireEvent.click(submitBtn);
     await waitFor(() => {
       expect(reqMock).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -351,11 +362,119 @@ describe('PLM Controlled Vault Phase 2B 4-View Lazy Workbench', () => {
           data: expect.objectContaining({
             filePath: 'cad/encrypted.step',
             packageCode: 'PKG-2026-088',
+            contentBase64: expect.any(String),
           }),
         }),
       );
       expect(screen.getByText('已拦截终端加密文件入库')).toBeTruthy();
       expect(screen.getByText(/导出明文受控版/)).toBeTruthy();
+    });
+    expect(container.textContent ?? '').not.toMatch(FORBIDDEN_GIT_JARGON_RE);
+  });
+
+  it('blocks upload submission without real file or text content and never calls plmVaultCommitFile', async () => {
+    const reqMock = vi.mocked(requestAction);
+    reqMock.mockImplementation(async (opts) => {
+      if (opts.action === 'plmVaultSpaceOverview') {
+        return { status: 200, data: makeOverviewFixture() };
+      }
+      return { status: 200, data: {} };
+    });
+
+    const { container } = render(<GitVaultWorkbenchLazy mode="version_space" />);
+    await waitFor(() => {
+      expect(screen.getByText('cad/housing.step')).toBeTruthy();
+    });
+
+    // 1. Binary/CAD target without selecting a real file: submit disabled, Chinese hint shown, no request sent
+    fireEvent.click(container.querySelector<HTMLButtonElement>('[data-vault-upload-new-btn="true"]')!);
+    fireEvent.change(screen.getByLabelText('受控文件路径'), { target: { value: 'cad/housing.step' } });
+    fireEvent.change(screen.getByLabelText('新版提交说明'), { target: { value: '尝试空文件提交' } });
+
+    const submitBtn = container.querySelector<HTMLButtonElement>('[data-vault-upload-submit-btn="true"]')!;
+    expect(submitBtn.disabled).toBe(true);
+    expect(container.querySelector('[data-vault-upload-validation-hint="true"]')?.textContent).toContain(
+      '二进制/CAD 文件必须选择本地真实明文文件并完成读取后才可提交',
+    );
+    fireEvent.click(submitBtn);
+    expect(reqMock).not.toHaveBeenCalledWith(expect.objectContaining({ action: 'plmVaultCommitFile' }));
+
+    // 2. Text target with empty/whitespace content: submit still disabled, no fallback placeholder submitted
+    fireEvent.change(screen.getByLabelText('受控文件路径'), { target: { value: 'bom/main-bom.csv' } });
+    fireEvent.change(screen.getByLabelText('文本内容'), { target: { value: '   ' } });
+    expect(submitBtn.disabled).toBe(true);
+    expect(container.querySelector('[data-vault-upload-validation-hint="true"]')?.textContent).toContain(
+      '请先选择本地真实明文文件，或填写非空文本正文后再提交',
+    );
+    fireEvent.click(submitBtn);
+    expect(reqMock).not.toHaveBeenCalledWith(expect.objectContaining({ action: 'plmVaultCommitFile' }));
+    expect(container.textContent ?? '').not.toMatch(FORBIDDEN_GIT_JARGON_RE);
+  });
+
+  it('disables upload submit button while local file is asynchronously reading and enables after read completes', async () => {
+    const reqMock = vi.mocked(requestAction);
+    reqMock.mockImplementation(async (opts) => {
+      if (opts.action === 'plmVaultSpaceOverview') {
+        return { status: 200, data: makeOverviewFixture() };
+      }
+      if (opts.action === 'plmVaultCommitFile') {
+        return {
+          status: 201,
+          data: { commitOid: 'abc12345', filePath: 'cad/housing.step', branchName: 'main' },
+        };
+      }
+      return { status: 200, data: {} };
+    });
+
+    let resolveRead!: (value: string) => void;
+    const readDeferred = new Promise<string>((resolve) => {
+      resolveRead = resolve;
+    });
+    const readSpy = vi.spyOn(vaultShared, 'readBlobAsBase64').mockReturnValue(readDeferred);
+
+    const { container } = render(<GitVaultWorkbenchLazy mode="version_space" />);
+    await waitFor(() => {
+      expect(screen.getByText('cad/housing.step')).toBeTruthy();
+    });
+
+    fireEvent.click(container.querySelector<HTMLButtonElement>('[data-vault-upload-new-btn="true"]')!);
+    fireEvent.change(screen.getByLabelText('受控文件路径'), { target: { value: 'cad/housing.step' } });
+    fireEvent.change(screen.getByLabelText('新版提交说明'), { target: { value: '异步读取防呆测试' } });
+
+    const cadFile = new File(['ISO-10303-21;STEP-DATA'], 'housing.step', {
+      type: 'application/octet-stream',
+    });
+    fireEvent.change(screen.getByLabelText('选择本地明文文件'), {
+      target: { files: [cadFile] },
+    });
+
+    const submitBtn = container.querySelector<HTMLButtonElement>('[data-vault-upload-submit-btn="true"]')!;
+    await waitFor(() => {
+      expect(readSpy).toHaveBeenCalledTimes(1);
+      expect(submitBtn.disabled).toBe(true);
+      expect(submitBtn.textContent).toContain('文件读取中');
+    });
+    fireEvent.click(submitBtn);
+    expect(reqMock).not.toHaveBeenCalledWith(expect.objectContaining({ action: 'plmVaultCommitFile' }));
+
+    // Complete async read -> submit button unlocks and submits real bytes
+    resolveRead('SVNPLTEwMzAzLTIxO1NURVAtREFUQQ==');
+    await waitFor(() => {
+      expect(submitBtn.disabled).toBe(false);
+      expect(submitBtn.textContent).toContain('提交新版');
+    });
+    fireEvent.click(submitBtn);
+    await waitFor(() => {
+      expect(reqMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'plmVaultCommitFile',
+          data: expect.objectContaining({
+            filePath: 'cad/housing.step',
+            contentBase64: 'SVNPLTEwMzAzLTIxO1NURVAtREFUQQ==',
+            contentText: undefined,
+          }),
+        }),
+      );
     });
     expect(container.textContent ?? '').not.toMatch(FORBIDDEN_GIT_JARGON_RE);
   });
