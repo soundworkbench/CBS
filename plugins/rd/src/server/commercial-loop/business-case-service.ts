@@ -64,7 +64,7 @@ const CreateBusinessCaseSchema = z.object({
   status: z.enum(['draft', 'under_review']).default('draft'),
 });
 
-const UpdateBusinessCaseSchema = z.object({
+export const UpdateBusinessCaseSchema = z.object({
   project_id: SafePositiveIdSchema.nullable().optional(),
   product_id: SafePositiveIdSchema.nullable().optional(),
   product_version_id: SafePositiveIdSchema.nullable().optional(),
@@ -302,6 +302,37 @@ export async function createBusinessCase(
   }
 }
 
+// Policy preview and the locked write must use identical inputs and rounding.
+export function projectBusinessCaseFinancials(
+  existing: BusinessCaseRecord,
+  patch: Partial<z.infer<typeof UpdateBusinessCaseSchema>>,
+) {
+  const nextDiscount = patch.discount_rate_pct ?? existing.discount_rate_pct;
+  const nextCapex = patch.rd_capex_k ?? existing.rd_capex_k;
+  const nextOpex = patch.rd_opex_k ?? existing.rd_opex_k;
+  const hasFinancialChange = patch.discount_rate_pct !== undefined ||
+    patch.rd_capex_k !== undefined || patch.rd_opex_k !== undefined ||
+    patch.yearly_plan_json !== undefined;
+  const financials = hasFinancialChange
+    ? runFinancialEngineOrThrow({
+        discountRatePct: nextDiscount,
+        rdCapexK: nextCapex,
+        rdOpexK: nextOpex,
+        yearlyPlan: patch.yearly_plan_json ?? existing.yearly_plan_json,
+      })
+    : null;
+  return {
+    discount_rate_pct: nextDiscount,
+    rd_capex_k: nextCapex,
+    rd_opex_k: nextOpex,
+    yearly_plan_json: financials ? financials.yearlyPlan : existing.yearly_plan_json,
+    npv_k: financials ? financials.npvK : existing.npv_k,
+    irr_pct: financials ? financials.irrPct : existing.irr_pct,
+    payback_months: financials ? financials.paybackMonths : existing.payback_months,
+    gross_margin_pct: financials ? financials.grossMarginPct : existing.gross_margin_pct,
+  };
+}
+
 export async function updateBusinessCase(
   db: Database,
   id: number,
@@ -394,29 +425,7 @@ export async function updateBusinessCase(
       }
     }
 
-    const hasFinancialChange =
-      patch.discount_rate_pct !== undefined ||
-      patch.rd_capex_k !== undefined ||
-      patch.rd_opex_k !== undefined ||
-      patch.yearly_plan_json !== undefined;
-
-    const nextDiscount = patch.discount_rate_pct ?? existing.discount_rate_pct;
-    const nextCapex = patch.rd_capex_k ?? existing.rd_capex_k;
-    const nextOpex = patch.rd_opex_k ?? existing.rd_opex_k;
-    const financials = hasFinancialChange
-      ? runFinancialEngineOrThrow({
-          discountRatePct: nextDiscount,
-          rdCapexK: nextCapex,
-          rdOpexK: nextOpex,
-          yearlyPlan: (patch.yearly_plan_json ?? existing.yearly_plan_json).map((row) => ({
-            year: row.year,
-            units: row.units,
-            asp: row.asp,
-            unitCost: row.unitCost,
-            opexK: row.opexK,
-          })),
-        })
-      : null;
+    const financials = projectBusinessCaseFinancials(existing, patch);
 
     const nextLockVersion = existing.lock_version + 1;
     const now = new Date();
@@ -434,14 +443,7 @@ export async function updateBusinessCase(
             ? sanitizePlainText(patch.product_line)
             : existing.product_line,
         title: patch.title !== undefined ? sanitizePlainText(patch.title) : existing.title,
-        discount_rate_pct: nextDiscount,
-        rd_capex_k: nextCapex,
-        rd_opex_k: nextOpex,
-        yearly_plan_json: financials ? financials.yearlyPlan : existing.yearly_plan_json,
-        npv_k: financials ? financials.npvK : existing.npv_k,
-        irr_pct: financials ? financials.irrPct : existing.irr_pct,
-        payback_months: financials ? financials.paybackMonths : existing.payback_months,
-        gross_margin_pct: financials ? financials.grossMarginPct : existing.gross_margin_pct,
+        ...financials,
         status: patch.status ?? existing.status,
         lock_version: nextLockVersion,
         updated_at: now,
