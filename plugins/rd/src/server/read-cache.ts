@@ -292,6 +292,7 @@ export const WRITE_INVALIDATION_NAMESPACES: Readonly<Record<string, readonly RdC
   businessCaseCreate: ['growth', 'overview', 'products'],
   businessCaseUpdate: ['growth', 'overview', 'products'],
   businessCaseFreeze: ['growth', 'overview', 'products'],
+  businessCasesTransition: ['growth', 'overview', 'products'],
   plrCreate: ['growth', 'overview', 'products'],
   plrUpdate: ['growth', 'overview', 'products'],
   roadmapDepCreate: ['growth', 'projects', 'overview'],
