@@ -1,0 +1,211 @@
+.sw-qms-root {
+  color: var(--foreground);
+  background: var(--background);
+  min-height: 100%;
+}
+
+.sw-qms-root .qms-skeleton-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--muted-foreground);
+}
+
+.sw-qms-root .qms-skeleton-list {
+  margin: 12px 0 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--muted-foreground);
+}
+
+.sw-qms-root .qms-blueprint-frame {
+  width: 100%;
+  min-height: calc(100vh - 180px);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md, 8px);
+  background: var(--card);
+  display: block;
+}
+
+.sw-qms-root .qms-panel-fallback {
+  padding: 24px;
+  color: var(--muted-foreground);
+  font-size: 14px;
+}
+
+.sw-qms-root .qms-dashboard-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: 16px;
+}
+
+.sw-qms-root .qms-alert-list,
+.sw-qms-root .qms-pulse-list,
+.sw-qms-root .qms-review-list {
+  display: grid;
+  gap: 10px;
+}
+
+.sw-qms-root .qms-alert-item,
+.sw-qms-root .qms-pulse-item,
+.sw-qms-root .qms-review-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md, 8px);
+  background: var(--card);
+  text-decoration: none;
+  color: inherit;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.sw-qms-root .qms-alert-item:hover,
+.sw-qms-root .qms-pulse-item:hover {
+  background: var(--muted);
+  border-color: var(--ring);
+}
+
+.sw-qms-root .qms-alert-main,
+.sw-qms-root .qms-pulse-main {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  flex: 1 1 220px;
+}
+
+.sw-qms-root .qms-code-mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.sw-qms-root .qms-muted-text {
+  font-size: 13px;
+  color: var(--muted-foreground);
+}
+
+.sw-qms-root .qms-table-shell tbody tr {
+  cursor: pointer;
+}
+
+.sw-qms-root .qms-inline-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.sw-qms-root .qms-form-stack {
+  display: grid;
+  gap: 14px;
+}
+
+.sw-qms-root .qms-form-row-2 {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 12px;
+}
+
+.sw-qms-root .qms-field {
+  display: grid;
+  gap: 6px;
+}
+
+.sw-qms-root .qms-detail-kv {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md, 8px);
+  background: var(--muted);
+}
+
+.sw-qms-root .qms-kv-item {
+  display: grid;
+  gap: 2px;
+}
+
+.sw-qms-root .qms-kv-label {
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+
+.sw-qms-root .qms-kv-value {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--foreground);
+}
+
+.sw-qms-root .qms-section-box {
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md, 8px);
+  background: var(--card);
+}
+
+.sw-qms-root .qms-section-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--foreground);
+}
+
+.sw-qms-root .qms-stage-bar {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.sw-qms-root .qms-stage-step {
+  display: grid;
+  gap: 2px;
+  padding: 8px 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm, 6px);
+  background: var(--muted);
+  text-align: center;
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+
+.sw-qms-root .qms-stage-step[data-state='done'] {
+  background: var(--secondary);
+  border-color: var(--primary);
+  color: var(--foreground);
+}
+
+.sw-qms-root .qms-stage-step[data-state='active'] {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--primary-foreground);
+  font-weight: 600;
+}
+
+.sw-qms-root .qms-stage-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+}
+
+.sw-qms-root .qms-full-detail-grid {
+  display: grid;
+  gap: 16px;
+}
+
+.sw-qms-root .qms-void-reason-box {
+  margin-top: 10px;
+  display: grid;
+  gap: 6px;
+}

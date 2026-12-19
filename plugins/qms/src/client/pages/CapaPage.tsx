@@ -1,0 +1,950 @@
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  ArrowLeft,
+  CheckCircle2,
+  GitBranch,
+  Plus,
+  Save,
+} from 'lucide-react';
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+  Button,
+  DetailDrawer,
+  EntityLink,
+  Input,
+  Label,
+  Select,
+  StatusPill,
+  Switch,
+  Textarea,
+  WorkbenchDataTable,
+  WorkbenchDataTableToolbar,
+  WorkbenchError,
+  WorkbenchLoading,
+  WorkbenchPage,
+  WorkbenchPageHeader,
+  type ChoiceOption,
+  type WorkbenchColumn,
+} from '@soundworkbench/workbench-kit/patterns';
+import {
+  DEFAULT_QMS_ROLE_LABEL,
+  EMPTY_QMS_CAPABILITIES,
+} from '../../shared/roles';
+import { QMS_ROUTES } from '../../shared/shell-domain';
+import {
+  QMS_8D_STAGES,
+  QMS_CAPA_MODE_LABELS,
+  QMS_CAPA_MODES,
+  QMS_CAPA_STATUS_LABELS,
+  QMS_CAPA_STATUSES,
+  QMS_ECN_STATUS_LABELS,
+  QMS_ECN_STATUSES,
+  type QmsCapaMode,
+  type QmsCapaRecord,
+  type QmsCapaStatus,
+  type QmsEcnStatus,
+  type QmsNcrRecord,
+} from '../../shared/types';
+import {
+  closeQmsCapa,
+  createQmsCapa,
+  fetchQmsCapaDetail,
+  fetchQmsCapaList,
+  updateQmsCapa,
+  type CreateCapaPayload,
+  type QmsCapaListParams,
+  type UpdateCapaPayload,
+} from '../api';
+import type { QmsPageProps } from './DashboardPage';
+
+export interface CapaPageApi {
+  readonly listCapa: (params?: QmsCapaListParams, signal?: AbortSignal) => Promise<{ items: QmsCapaRecord[]; total: number }>;
+  readonly getCapa: (id: number, signal?: AbortSignal) => Promise<{ item: QmsCapaRecord; sourceNcr: QmsNcrRecord | null }>;
+  readonly createCapa: (payload: CreateCapaPayload) => Promise<{ item: QmsCapaRecord }>;
+  readonly updateCapa: (payload: UpdateCapaPayload) => Promise<{ item: QmsCapaRecord }>;
+  readonly closeCapa: (payload: { capaId: number; effectivenessNote?: string }) => Promise<{ item: QmsCapaRecord }>;
+}
+
+const DEFAULT_CAPA_API: CapaPageApi = {
+  listCapa: fetchQmsCapaList,
+  getCapa: fetchQmsCapaDetail,
+  createCapa: createQmsCapa,
+  updateCapa: updateQmsCapa,
+  closeCapa: closeQmsCapa,
+};
+
+export interface CapaPageProps extends QmsPageProps {
+  readonly api?: Partial<CapaPageApi>;
+  readonly onNavigate?: (path: string) => void;
+}
+
+function capaStatusTone(status: QmsCapaStatus): 'ok' | 'warn' | 'info' | 'neutral' {
+  if (status === 'closed') return 'ok';
+  if (status === 'verifying') return 'warn';
+  if (status === 'in_progress') return 'info';
+  return 'neutral';
+}
+
+function ecnStatusTone(status: QmsEcnStatus): 'ok' | 'warn' | 'info' | 'neutral' {
+  if (status === 'released') return 'ok';
+  if (status === 'reviewing') return 'warn';
+  if (status === 'draft') return 'info';
+  return 'neutral';
+}
+
+const STATUS_FILTER_OPTIONS: readonly ChoiceOption<string>[] = [
+  { value: '', label: '全部状态' },
+  ...QMS_CAPA_STATUSES.map((s) => ({ value: s, label: QMS_CAPA_STATUS_LABELS[s] })),
+];
+
+const MODE_FILTER_OPTIONS: readonly ChoiceOption<string>[] = [
+  { value: '', label: '全部分级模式' },
+  ...QMS_CAPA_MODES.map((m) => ({ value: m, label: QMS_CAPA_MODE_LABELS[m] })),
+];
+
+const MODE_FORM_OPTIONS: readonly ChoiceOption<QmsCapaMode>[] = QMS_CAPA_MODES.map((m) => ({
+  value: m,
+  label: QMS_CAPA_MODE_LABELS[m],
+}));
+
+const ECN_STATUS_OPTIONS: readonly ChoiceOption<QmsEcnStatus>[] = QMS_ECN_STATUSES.map((s) => ({
+  value: s,
+  label: QMS_ECN_STATUS_LABELS[s],
+}));
+
+const STAGE_OPTIONS: readonly ChoiceOption<string>[] = QMS_8D_STAGES.map((s) => ({
+  value: String(s.stage),
+  label: `${s.code} · ${s.label}`,
+}));
+
+interface CapaEditState {
+  title: string;
+  mode: QmsCapaMode;
+  currentStage: number;
+  partCode: string;
+  lotNo: string;
+  occurrenceCause: string;
+  escapeCause: string;
+  permanentActions: string;
+  effectivenessNote: string;
+  requiresEcn: boolean;
+  linkedEcnCode: string;
+  linkedEcnStatus: QmsEcnStatus;
+}
+
+const EMPTY_CAPA_FORM: CapaEditState = {
+  title: '',
+  mode: 'standard_8d',
+  currentStage: 1,
+  partCode: '',
+  lotNo: '',
+  occurrenceCause: '',
+  escapeCause: '',
+  permanentActions: '',
+  effectivenessNote: '',
+  requiresEcn: false,
+  linkedEcnCode: '',
+  linkedEcnStatus: 'none',
+};
+
+function toCapaEditState(row: QmsCapaRecord): CapaEditState {
+  return {
+    title: row.title,
+    mode: row.mode,
+    currentStage: row.currentStage,
+    partCode: row.partCode,
+    lotNo: row.lotNo,
+    occurrenceCause: row.occurrenceCause,
+    escapeCause: row.escapeCause,
+    permanentActions: row.permanentActions,
+    effectivenessNote: row.effectivenessNote,
+    requiresEcn: row.requiresEcn,
+    linkedEcnCode: row.linkedEcnCode,
+    linkedEcnStatus: row.linkedEcnStatus,
+  };
+}
+
+function StageProgressBar({ currentStage, status }: { currentStage: number; status: QmsCapaStatus }) {
+  return (
+    <div className="qms-stage-bar" role="list" aria-label="8D 阶段进度" data-testid="qms-8d-progress">
+      {QMS_8D_STAGES.map((step) => {
+        const state =
+          status === 'closed' || step.stage < currentStage
+            ? 'done'
+            : step.stage === currentStage
+              ? 'active'
+              : 'pending';
+        return (
+          <div key={step.code} role="listitem" className="qms-stage-step" data-state={state}>
+            <span className="qms-stage-code">{step.code}</span>
+            <span>{step.label}</span>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function CapaFullDetailView({
+  record,
+  roleLabel,
+  feedback,
+  onBack,
+  children,
+}: {
+  record: QmsCapaRecord;
+  roleLabel: string;
+  feedback: { variant: 'default' | 'destructive'; text: string } | null;
+  onBack: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <WorkbenchPage as="main" data-testid="qms-capa-full-detail">
+      <WorkbenchPageHeader
+        title={`${record.capaCode} · ${record.title}`}
+        description={`纠正预防（8D/CAPA）全屏详情 · 当前身份：${roleLabel}`}
+        badge={
+          <StatusPill tone={capaStatusTone(record.status)}>
+            {QMS_CAPA_STATUS_LABELS[record.status]}
+          </StatusPill>
+        }
+        primaryAction={
+          <Button variant="outline" size="sm" onClick={onBack}>
+            <ArrowLeft size={14} aria-hidden />
+            返回纠正预防台账
+          </Button>
+        }
+      />
+      {feedback && (
+        <Alert variant={feedback.variant}>
+          <AlertDescription>{feedback.text}</AlertDescription>
+        </Alert>
+      )}
+      {children}
+    </WorkbenchPage>
+  );
+}
+
+export function CapaPage({
+  roleLabel = DEFAULT_QMS_ROLE_LABEL,
+  capabilities = EMPTY_QMS_CAPABILITIES,
+  api: apiOverride,
+  onNavigate,
+}: CapaPageProps) {
+  const api = useMemo<CapaPageApi>(() => ({ ...DEFAULT_CAPA_API, ...apiOverride }), [apiOverride]);
+
+  const [rows, setRows] = useState<QmsCapaRecord[]>([]);
+  const [total, setTotal] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<{ variant: 'default' | 'destructive'; text: string } | null>(null);
+
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState('');
+  const [modeFilter, setModeFilter] = useState('');
+  const [pendingEcnOnly, setPendingEcnOnly] = useState(false);
+
+  const [drawerMode, setDrawerMode] = useState<'closed' | 'view' | 'create'>('closed');
+  const [activeId, setActiveId] = useState<number | null>(null);
+  const [fullDetailId, setFullDetailId] = useState<number | null>(null);
+  const [detailData, setDetailData] = useState<{
+    item: QmsCapaRecord;
+    sourceNcr: QmsNcrRecord | null;
+  } | null>(null);
+
+  const [form, setForm] = useState<CapaEditState>(EMPTY_CAPA_FORM);
+  const [formDirty, setFormDirty] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+
+  const loadList = useCallback(
+    async (signal?: AbortSignal) => {
+      setLoading(true);
+      setError(null);
+      try {
+        const res = await api.listCapa(
+          {
+            search: search.trim() || undefined,
+            status: statusFilter || undefined,
+            mode: modeFilter || undefined,
+            pendingEcnOnly: pendingEcnOnly || undefined,
+          },
+          signal,
+        );
+        if (!signal?.aborted) {
+          setRows(res.items);
+          setTotal(res.total);
+        }
+      } catch (err) {
+        if (!signal?.aborted) {
+          setError(err instanceof Error ? err.message : '纠正预防台账加载失败，请稍后重试');
+        }
+      } finally {
+        if (!signal?.aborted) setLoading(false);
+      }
+    },
+    [api, search, statusFilter, modeFilter, pendingEcnOnly],
+  );
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void loadList(controller.signal);
+    return () => controller.abort();
+  }, [loadList]);
+
+  const loadDetail = useCallback(
+    async (id: number, signal?: AbortSignal) => {
+      try {
+        const detail = await api.getCapa(id, signal);
+        if (!signal?.aborted) {
+          setDetailData(detail);
+          setForm(toCapaEditState(detail.item));
+          setFormDirty(false);
+        }
+      } catch (err) {
+        if (!signal?.aborted) {
+          setFeedback({
+            variant: 'destructive',
+            text: err instanceof Error ? err.message : '加载 8D/CAPA 详情失败',
+          });
+        }
+      }
+    },
+    [api],
+  );
+
+  const inspectedId = fullDetailId ?? (drawerMode === 'view' ? activeId : null);
+  useEffect(() => {
+    if (!inspectedId) return;
+    const controller = new AbortController();
+    void loadDetail(inspectedId, controller.signal);
+    return () => controller.abort();
+  }, [inspectedId, loadDetail]);
+
+  const activeIndex = useMemo(
+    () => (activeId !== null ? rows.findIndex((r) => r.id === activeId) : -1),
+    [rows, activeId],
+  );
+
+  const openDrawerForRow = useCallback((row: QmsCapaRecord) => {
+    setActiveId(row.id);
+    setForm(toCapaEditState(row));
+    setFormDirty(false);
+    setDrawerMode('view');
+  }, []);
+
+  const openFullDetail = useCallback((row: QmsCapaRecord) => {
+    setDrawerMode('closed');
+    setActiveId(row.id);
+    setFullDetailId(row.id);
+    setForm(toCapaEditState(row));
+    setFormDirty(false);
+  }, []);
+
+  const updateField = <K extends keyof CapaEditState>(key: K, value: CapaEditState[K]) => {
+    setForm((prev) => ({ ...prev, [key]: value }));
+    setFormDirty(true);
+  };
+
+  const handleCreate = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setSubmitting(true);
+    setFeedback(null);
+    try {
+      const res = await api.createCapa({
+        title: form.title.trim(),
+        mode: form.mode,
+        currentStage: form.currentStage,
+        partCode: form.partCode.trim(),
+        lotNo: form.lotNo.trim(),
+        occurrenceCause: form.occurrenceCause.trim(),
+        escapeCause: form.escapeCause.trim(),
+        permanentActions: form.permanentActions.trim(),
+        effectivenessNote: form.effectivenessNote.trim(),
+        requiresEcn: form.requiresEcn,
+        linkedEcnCode: form.linkedEcnCode.trim(),
+        linkedEcnStatus: form.requiresEcn ? form.linkedEcnStatus : 'none',
+      });
+      setFeedback({ variant: 'default', text: `已新建 ${res.item.capaCode}` });
+      setFormDirty(false);
+      setActiveId(res.item.id);
+      setDrawerMode('view');
+      await loadList();
+    } catch (err) {
+      setFeedback({
+        variant: 'destructive',
+        text: err instanceof Error ? err.message : '新建 8D/CAPA 失败',
+      });
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleSaveEdit = async (target: QmsCapaRecord) => {
+    setSubmitting(true);
+    setFeedback(null);
+    try {
+      const res = await api.updateCapa({
+        id: target.id,
+        title: form.title.trim(),
+        mode: form.mode,
+        currentStage: form.currentStage,
+        partCode: form.partCode.trim(),
+        lotNo: form.lotNo.trim(),
+        occurrenceCause: form.occurrenceCause.trim(),
+        escapeCause: form.escapeCause.trim(),
+        permanentActions: form.permanentActions.trim(),
+        effectivenessNote: form.effectivenessNote.trim(),
+        requiresEcn: form.requiresEcn,
+        linkedEcnCode: form.linkedEcnCode.trim(),
+        linkedEcnStatus: form.requiresEcn ? form.linkedEcnStatus : 'none',
+      });
+      setFeedback({ variant: 'default', text: `已保存 ${res.item.capaCode} 的整改与根因分析` });
+      setFormDirty(false);
+      await Promise.all([loadList(), loadDetail(target.id)]);
+    } catch (err) {
+      setFeedback({
+        variant: 'destructive',
+        text: err instanceof Error ? err.message : '保存 8D/CAPA 失败',
+      });
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleCloseCapa = async (target: QmsCapaRecord) => {
+    setSubmitting(true);
+    setFeedback(null);
+    try {
+      const res = await api.closeCapa({
+        capaId: target.id,
+        effectivenessNote: form.effectivenessNote.trim() || undefined,
+      });
+      setFeedback({ variant: 'default', text: `8D/CAPA ${res.item.capaCode} 校验通过并已结案` });
+      setFormDirty(false);
+      await Promise.all([loadList(), loadDetail(target.id)]);
+    } catch (err) {
+      setFeedback({
+        variant: 'destructive',
+        text: err instanceof Error ? err.message : 'CAPA 结案校验未通过',
+      });
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleTableClick = (event: React.MouseEvent<HTMLDivElement>) => {
+    const target = event.target as HTMLElement | null;
+    if (!target) return;
+    if (target.closest('thead, a, button, input, [data-slot="entity-link"]')) return;
+    const tr = target.closest('tbody tr');
+    if (!tr) return;
+    const marker = tr.querySelector<HTMLElement>('[data-capa-row-id]');
+    if (!marker) return;
+    const id = Number(marker.getAttribute('data-capa-row-id'));
+    const found = rows.find((r) => r.id === id);
+    if (found) openDrawerForRow(found);
+  };
+
+  const columns = useMemo<WorkbenchColumn<QmsCapaRecord>[]>(
+    () => [
+      {
+        key: 'capaCode',
+        header: 'CAPA 单号',
+        sortable: true,
+        cell: (row) => (
+          <div className="qms-inline-row" data-capa-row-id={row.id}>
+            <EntityLink
+              href={`${QMS_ROUTES.capa}?full=${row.id}`}
+              onClick={(event) => {
+                event.preventDefault();
+                openFullDetail(row);
+              }}
+            >
+              <span className="qms-code-mono">{row.capaCode}</span>
+            </EntityLink>
+            <StatusPill tone="info">{QMS_CAPA_MODE_LABELS[row.mode]}</StatusPill>
+          </div>
+        ),
+      },
+      {
+        key: 'title',
+        header: '整改主题',
+        cell: (row) => (
+          <div>
+            <div>{row.title}</div>
+            {row.sourceNcrCode && (
+              <div className="qms-muted-text">来源 NCR：{row.sourceNcrCode}</div>
+            )}
+          </div>
+        ),
+      },
+      {
+        key: 'currentStage',
+        header: '当前阶段',
+        sortable: true,
+        cell: (row) => (
+          <span className="qms-code-mono">
+            D{row.currentStage} / D8
+          </span>
+        ),
+      },
+      {
+        key: 'linkedEcnStatus',
+        header: 'PLM ECN 门控',
+        cell: (row) =>
+          row.requiresEcn ? (
+            <div className="qms-inline-row">
+              <StatusPill tone={ecnStatusTone(row.linkedEcnStatus)}>
+                {QMS_ECN_STATUS_LABELS[row.linkedEcnStatus]}
+              </StatusPill>
+              {row.linkedEcnCode && <span className="qms-code-mono">{row.linkedEcnCode}</span>}
+            </div>
+          ) : (
+            <span className="qms-muted-text">无需 ECN</span>
+          ),
+      },
+      {
+        key: 'status',
+        header: '状态',
+        cell: (row) => (
+          <StatusPill tone={capaStatusTone(row.status)}>
+            {QMS_CAPA_STATUS_LABELS[row.status]}
+          </StatusPill>
+        ),
+      },
+    ],
+    [openFullDetail],
+  );
+
+  const inspectedRecord =
+    detailData && detailData.item.id === inspectedId
+      ? detailData.item
+      : rows.find((r) => r.id === inspectedId) ?? null;
+
+  const renderCapaWorkspace = (record: QmsCapaRecord) => {
+    const isClosed = record.status === 'closed';
+    const isEcnBlocking = form.requiresEcn && form.linkedEcnStatus !== 'released' && !isClosed;
+
+    return (
+      <div className="qms-full-detail-grid">
+        <StageProgressBar currentStage={form.currentStage} status={record.status} />
+
+        {isEcnBlocking && (
+          <Alert variant="destructive" data-testid="qms-ecn-gate-banner">
+            <AlertTitle className="qms-inline-row">
+              <GitBranch size={16} aria-hidden />
+              PLM 工程变更（ECN）未发布拦截
+            </AlertTitle>
+            <AlertDescription>
+              该 CAPA 需要工程变更（{form.linkedEcnCode || '未填 ECN 编号'}，当前状态：
+              {QMS_ECN_STATUS_LABELS[form.linkedEcnStatus]}）。在 PLM ECN 状态变为“已发布”前，系统将拒绝结案，防止图纸未发布而 CAPA 先结案。
+            </AlertDescription>
+          </Alert>
+        )}
+
+        {record.sourceNcrCode && (
+          <div className="qms-detail-kv">
+            <div className="qms-kv-item">
+              <span className="qms-kv-label">来源不合格品</span>
+              <span className="qms-kv-value">
+                <EntityLink
+                  href={`${QMS_ROUTES.ncr}?detail=${record.sourceNcrId}`}
+                  onClick={(event) => {
+                    if (onNavigate && record.sourceNcrId) {
+                      event.preventDefault();
+                      onNavigate(`${QMS_ROUTES.ncr}?detail=${record.sourceNcrId}`);
+                    }
+                  }}
+                >
+                  <span className="qms-code-mono">{record.sourceNcrCode}</span>
+                </EntityLink>
+              </span>
+            </div>
+            <div className="qms-kv-item">
+              <span className="qms-kv-label">物料 / 批次</span>
+              <span className="qms-kv-value">
+                {record.partCode || '未填写'} {record.lotNo ? `· ${record.lotNo}` : ''}
+              </span>
+            </div>
+          </div>
+        )}
+
+        <div className="qms-section-box">
+          <h3 className="qms-section-title">8D 阶段与双根因分析（5-Why）</h3>
+          <div className="qms-form-stack">
+            <div className="qms-form-row-2">
+              <div className="qms-field">
+                <Label htmlFor="qms-capa-stage">当前阶段</Label>
+                <Select
+                  id="qms-capa-stage"
+                  label="当前阶段"
+                  disabled={!capabilities.canManageCapa || isClosed}
+                  value={String(form.currentStage)}
+                  options={STAGE_OPTIONS}
+                  onValueChange={(val) => updateField('currentStage', Number(val))}
+                />
+              </div>
+              <div className="qms-field">
+                <Label htmlFor="qms-capa-mode">分级模式</Label>
+                <Select
+                  id="qms-capa-mode"
+                  label="分级模式"
+                  disabled={!capabilities.canManageCapa || isClosed}
+                  value={form.mode}
+                  options={MODE_FORM_OPTIONS}
+                  onValueChange={(val) => updateField('mode', val as QmsCapaMode)}
+                />
+              </div>
+            </div>
+
+            <div className="qms-field">
+              <Label htmlFor="qms-capa-occ">发生原因（5-Why）</Label>
+              <Textarea
+                id="qms-capa-occ"
+                rows={3}
+                disabled={!capabilities.canManageCapa || isClosed}
+                value={form.occurrenceCause}
+                onChange={(e) => updateField('occurrenceCause', e.target.value)}
+                placeholder="分析问题为什么会在制造/来料环节发生（5-Why 根因）"
+              />
+            </div>
+
+            <div className="qms-field">
+              <Label htmlFor="qms-capa-esc">流出原因（5-Why）</Label>
+              <Textarea
+                id="qms-capa-esc"
+                rows={3}
+                disabled={!capabilities.canManageCapa || isClosed}
+                value={form.escapeCause}
+                onChange={(e) => updateField('escapeCause', e.target.value)}
+                placeholder="分析问题为什么未能被检验/防错机制拦截"
+              />
+            </div>
+
+            <div className="qms-field">
+              <Label htmlFor="qms-capa-actions">永久纠正预防措施摘要</Label>
+              <Textarea
+                id="qms-capa-actions"
+                rows={3}
+                disabled={!capabilities.canManageCapa || isClosed}
+                value={form.permanentActions}
+                onChange={(e) => updateField('permanentActions', e.target.value)}
+                placeholder="说明工艺固化、防错改造、作业指导书或检验标准修订"
+              />
+            </div>
+
+            <div className="qms-field">
+              <Label htmlFor="qms-capa-eff">有效性验证结论（D8）</Label>
+              <Textarea
+                id="qms-capa-eff"
+                rows={2}
+                disabled={!capabilities.canManageCapa || isClosed}
+                value={form.effectivenessNote}
+                onChange={(e) => updateField('effectivenessNote', e.target.value)}
+                placeholder="记录连续批次跟踪结果与验证签核结论"
+              />
+            </div>
+          </div>
+        </div>
+
+        <div className="qms-section-box">
+          <h3 className="qms-section-title">PLM 工程变更（ECN）关联门控</h3>
+          <div className="qms-form-stack">
+            <Label className="qms-inline-row">
+              <Switch
+                aria-label="是否需要工程变更"
+                disabled={!capabilities.canManageCapa || isClosed}
+                checked={form.requiresEcn}
+                onCheckedChange={(checked) => {
+                  updateField('requiresEcn', checked);
+                  if (!checked) updateField('linkedEcnStatus', 'none');
+                  else if (form.linkedEcnStatus === 'none') updateField('linkedEcnStatus', 'draft');
+                }}
+              />
+              <span>涉及图纸 / BOM / 工艺更改，需关联 PLM ECN 变更发布后方可结案</span>
+            </Label>
+
+            {form.requiresEcn && (
+              <div className="qms-form-row-2">
+                <div className="qms-field">
+                  <Label htmlFor="qms-capa-ecn-code">关联 PLM ECN 编号</Label>
+                  <Input
+                    id="qms-capa-ecn-code"
+                    disabled={!capabilities.canManageCapa || isClosed}
+                    value={form.linkedEcnCode}
+                    onChange={(e) => updateField('linkedEcnCode', e.target.value)}
+                    placeholder="例如 ECN-2026-0042"
+                  />
+                </div>
+                <div className="qms-field">
+                  <Label htmlFor="qms-capa-ecn-status">PLM ECN 当前状态</Label>
+                  <Select
+                    id="qms-capa-ecn-status"
+                    label="ECN 状态"
+                    disabled={!capabilities.canManageCapa || isClosed}
+                    value={form.linkedEcnStatus}
+                    options={ECN_STATUS_OPTIONS}
+                    onValueChange={(val) => updateField('linkedEcnStatus', val as QmsEcnStatus)}
+                  />
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {capabilities.canManageCapa && !isClosed && (
+          <div className="qms-inline-row">
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={submitting}
+              onClick={() => void handleSaveEdit(record)}
+            >
+              <Save size={14} aria-hidden />
+              保存进度
+            </Button>
+            <Button
+              size="sm"
+              disabled={submitting}
+              onClick={() => void handleCloseCapa(record)}
+            >
+              <CheckCircle2 size={14} aria-hidden />
+              校验并结案
+            </Button>
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  if (fullDetailId !== null && inspectedRecord) {
+    return (
+      <CapaFullDetailView
+        record={inspectedRecord}
+        roleLabel={roleLabel}
+        feedback={feedback}
+        onBack={() => setFullDetailId(null)}
+      >
+        {renderCapaWorkspace(inspectedRecord)}
+      </CapaFullDetailView>
+    );
+  }
+
+  const hasActiveFilters = Boolean(search.trim() || statusFilter || modeFilter || pendingEcnOnly);
+
+  return (
+    <WorkbenchPage as="main">
+      <WorkbenchPageHeader
+        title="纠正预防"
+        description={`8D/CAPA 根因剖析、永久措施、有效性验证与 PLM ECN 强闭环门控 · 当前身份：${roleLabel}`}
+        primaryAction={
+          capabilities.canManageCapa ? (
+            <Button
+              size="sm"
+              onClick={() => {
+                setForm(EMPTY_CAPA_FORM);
+                setFormDirty(false);
+                setActiveId(null);
+                setDrawerMode('create');
+              }}
+            >
+              <Plus size={14} aria-hidden />
+              新建 8D/CAPA
+            </Button>
+          ) : undefined
+        }
+      />
+
+      {feedback && (
+        <Alert variant={feedback.variant}>
+          <AlertDescription>{feedback.text}</AlertDescription>
+        </Alert>
+      )}
+
+      {error && !rows.length ? (
+        <WorkbenchError message={error} retryLabel="重新加载" onRetry={() => void loadList()} />
+      ) : (
+        <div className="qms-table-shell" onClick={handleTableClick}>
+          <WorkbenchDataTable
+            label="纠正预防闭环台账"
+            rows={rows}
+            columns={columns}
+            rowKey={(row) => row.id}
+            selected={(row) => drawerMode === 'view' && activeId === row.id}
+            loading={loading}
+            error={error}
+            onRetry={() => void loadList()}
+            empty="当前筛选条件下暂无 8D/CAPA 记录"
+            toolbar={
+              <WorkbenchDataTableToolbar
+                search={{
+                  'aria-label': '搜索 CAPA 单号、物料编码、ECN 编号或标题',
+                  placeholder: '搜索单号、物料编码、ECN 编号或标题…',
+                  value: search,
+                  onChange: (e) => setSearch(e.target.value),
+                }}
+                filters={
+                  <>
+                    <Select
+                      label="状态筛选"
+                      value={statusFilter}
+                      options={STATUS_FILTER_OPTIONS}
+                      onValueChange={setStatusFilter}
+                    />
+                    <Select
+                      label="分级模式"
+                      value={modeFilter}
+                      options={MODE_FILTER_OPTIONS}
+                      onValueChange={setModeFilter}
+                    />
+                    <Label className="qms-inline-row">
+                      <Switch
+                        aria-label="仅看待 ECN 解锁"
+                        checked={pendingEcnOnly}
+                        onCheckedChange={setPendingEcnOnly}
+                      />
+                      <span>仅看待 ECN 解锁</span>
+                    </Label>
+                  </>
+                }
+                hasActiveFilters={hasActiveFilters}
+                onReset={() => {
+                  setSearch('');
+                  setStatusFilter('');
+                  setModeFilter('');
+                  setPendingEcnOnly(false);
+                }}
+                summary={`共 ${total} 条纠正预防记录`}
+              />
+            }
+          />
+        </div>
+      )}
+
+      <DetailDrawer
+        open={drawerMode !== 'closed'}
+        onOpenChange={(open) => {
+          if (!open) {
+            setDrawerMode('closed');
+            setFormDirty(false);
+          }
+        }}
+        title={
+          drawerMode === 'create'
+            ? '新建纠正预防 (8D/CAPA)'
+            : inspectedRecord?.title ?? '8D/CAPA 详情'
+        }
+        code={drawerMode === 'view' ? inspectedRecord?.capaCode : undefined}
+        status={
+          drawerMode === 'view' && inspectedRecord ? (
+            <StatusPill tone={capaStatusTone(inspectedRecord.status)}>
+              {QMS_CAPA_STATUS_LABELS[inspectedRecord.status]}
+            </StatusPill>
+          ) : undefined
+        }
+        fullDetailLabel="完整详情"
+        onOpenFullDetail={
+          drawerMode === 'view' && inspectedRecord
+            ? () => openFullDetail(inspectedRecord)
+            : undefined
+        }
+        onPrev={
+          drawerMode === 'view' && activeIndex > 0
+            ? () => openDrawerForRow(rows[activeIndex - 1]!)
+            : undefined
+        }
+        onNext={
+          drawerMode === 'view' && activeIndex >= 0 && activeIndex < rows.length - 1
+            ? () => openDrawerForRow(rows[activeIndex + 1]!)
+            : undefined
+        }
+        dirty={formDirty}
+        size="lg"
+      >
+        {drawerMode === 'create' ? (
+          <form className="qms-form-stack" onSubmit={(e) => void handleCreate(e)}>
+            <div className="qms-field">
+              <Label htmlFor="qms-new-capa-title">整改主题</Label>
+              <Input
+                id="qms-new-capa-title"
+                required
+                value={form.title}
+                onChange={(e) => updateField('title', e.target.value)}
+                placeholder="填写 8D / CAPA 整改主题"
+              />
+            </div>
+
+            <div className="qms-form-row-2">
+              <div className="qms-field">
+                <Label htmlFor="qms-new-capa-mode">分级模式</Label>
+                <Select
+                  id="qms-new-capa-mode"
+                  label="分级模式"
+                  value={form.mode}
+                  options={MODE_FORM_OPTIONS}
+                  onValueChange={(val) => updateField('mode', val as QmsCapaMode)}
+                />
+              </div>
+              <div className="qms-field">
+                <Label htmlFor="qms-new-capa-part">物料编码</Label>
+                <Input
+                  id="qms-new-capa-part"
+                  value={form.partCode}
+                  onChange={(e) => updateField('partCode', e.target.value)}
+                  placeholder="例如 MAT-EX-001"
+                />
+              </div>
+            </div>
+
+            <Label className="qms-inline-row">
+              <Switch
+                aria-label="需要关联 PLM ECN"
+                checked={form.requiresEcn}
+                onCheckedChange={(checked) => {
+                  updateField('requiresEcn', checked);
+                  updateField('linkedEcnStatus', checked ? 'draft' : 'none');
+                }}
+              />
+              <span>需要关联 PLM 工程变更（ECN 发布前禁止结案）</span>
+            </Label>
+
+            {form.requiresEcn && (
+              <div className="qms-field">
+                <Label htmlFor="qms-new-capa-ecn">关联 ECN 编号</Label>
+                <Input
+                  id="qms-new-capa-ecn"
+                  value={form.linkedEcnCode}
+                  onChange={(e) => updateField('linkedEcnCode', e.target.value)}
+                  placeholder="例如 ECN-2026-0042"
+                />
+              </div>
+            )}
+
+            <div className="qms-inline-row">
+              <Button type="submit" disabled={submitting}>
+                提交创建
+              </Button>
+              <Button
+                variant="outline"
+                onClick={() => {
+                  setDrawerMode('closed');
+                  setFormDirty(false);
+                }}
+              >
+                取消
+              </Button>
+            </div>
+          </form>
+        ) : inspectedRecord ? (
+          renderCapaWorkspace(inspectedRecord)
+        ) : (
+          <WorkbenchLoading message="正在加载 8D/CAPA 详情…" />
+        )}
+      </DetailDrawer>
+    </WorkbenchPage>
+  );
+}
+
+export default CapaPage;

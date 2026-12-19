@@ -1,0 +1,418 @@
+import { describe, expect, it, vi } from 'vitest';
+import { PGlite } from '@electric-sql/pglite';
+import type { Database } from '@nocobase/database';
+import type { ActionContext } from '@nocobase/server';
+import {
+  buildAllQmsDdlStatements,
+  MAX_PG_IDENTIFIER_BYTES,
+  QMS_CORE_CONSTRAINT_NAMES,
+  QMS_CORE_INDEX_NAMES,
+  QMS_RESTRICTED_REST_COLLECTIONS,
+} from '../src/server/access-control';
+import { createQmsActions, createQmsRestGuardMiddleware } from '../src/server/actions';
+import { getQmsPendingSummary, searchQmsRecords } from '../src/server/qms-service';
+
+function createPgliteDb(pg: PGlite, roleMap: Record<string, string[]>): Database {
+  return {
+    options: { dialect: 'postgres' },
+    sequelize: {
+      getDialect: () => 'postgres',
+      query: async (sql: string, opts?: { bind?: unknown[] }) => {
+        const res = await pg.query(sql, opts?.bind ?? []);
+        return [res.rows, res];
+      },
+      transaction: async <T>(fn: (tx: unknown) => Promise<T>): Promise<T> => {
+        await pg.exec('BEGIN');
+        try {
+          const out = await fn({ pgliteTx: true });
+          await pg.exec('COMMIT');
+          return out;
+        } catch (err) {
+          await pg.exec('ROLLBACK');
+          throw err;
+        }
+      },
+    },
+    getCollection: (name: string) => {
+      if (name === 'rolesUsers') {
+        return {
+          model: {
+            findAll: vi.fn(async ({ where }: { where: { userId?: string | number; user_id?: string | number } }) => {
+              const key = String(where.userId ?? where.user_id ?? '');
+              return (roleMap[key] ?? []).map((roleName) => ({ roleName }));
+            }),
+          },
+        };
+      }
+      return null;
+    },
+    getRepository: () => null,
+  } as unknown as Database;
+}
+
+function makeCtx(options: {
+  method?: 'GET' | 'POST' | 'PUT' | 'PATCH';
+  userId?: string | number;
+  query?: Record<string, unknown>;
+  body?: Record<string, unknown>;
+}): ActionContext {
+  return {
+    method: options.method ?? 'GET',
+    request: {
+      method: options.method ?? 'GET',
+      query: options.query ?? {},
+      body: options.body ?? {},
+    },
+    action: {
+      params: options.query ?? {},
+    },
+    state: {
+      currentUser: options.userId !== undefined ? { id: options.userId, isGuest: false } : undefined,
+    },
+    status: 200,
+    body: undefined,
+    set: vi.fn(),
+  } as unknown as ActionContext;
+}
+
+describe('QMS Phase 2A PGlite PostgreSQL E2E (NCR/MRB/Ex-Lock/Void/Escalate/CAPA/ECN-Gate/Dashboard)', () => {
+  it('keeps all Phase 2A PostgreSQL index and constraint names strictly <= 55 bytes', () => {
+    for (const name of [...QMS_CORE_INDEX_NAMES, ...QMS_CORE_CONSTRAINT_NAMES]) {
+      expect(Buffer.byteLength(name, 'utf8')).toBeLessThanOrEqual(MAX_PG_IDENTIFIER_BYTES);
+    }
+  });
+
+  it('blocks native REST access (401 anonymous, 403 ordinary roles) on all 4 QMS collections', async () => {
+    const pg = new PGlite();
+    try {
+      const db = createPgliteDb(pg, { '200': ['qms_qe'] });
+      const guard = createQmsRestGuardMiddleware(db);
+      const next = vi.fn(async () => {});
+
+      expect(QMS_RESTRICTED_REST_COLLECTIONS).toContain('qms_ncr');
+      expect(QMS_RESTRICTED_REST_COLLECTIONS).toContain('qms_mrb_reviews');
+      expect(QMS_RESTRICTED_REST_COLLECTIONS).toContain('qms_capa');
+      expect(QMS_RESTRICTED_REST_COLLECTIONS).toContain('qms_audit_logs');
+
+      for (const collection of QMS_RESTRICTED_REST_COLLECTIONS) {
+        const anonCtx = {
+          action: { resourceName: collection, actionName: 'list' },
+          state: {},
+          status: 200,
+          body: undefined,
+        } as unknown as ActionContext;
+        await guard(anonCtx, next);
+        expect(anonCtx.status).toBe(401);
+
+        const qeCtx = {
+          action: { resourceName: collection, actionName: 'list' },
+          state: { currentUser: { id: 200, isGuest: false } },
+          status: 200,
+          body: undefined,
+        } as unknown as ActionContext;
+        await guard(qeCtx, next);
+        expect(qeCtx.status).toBe(403);
+      }
+      expect(next).not.toHaveBeenCalled();
+    } finally {
+      await pg.close();
+    }
+  });
+
+  it('enforces full NCR/MRB/Ex-Lock/Void/Escalate/CAPA/ECN-Gate/Dashboard/Search closure against real PGlite', async () => {
+    const pg = new PGlite();
+    try {
+      // 1. Run DDL twice to verify 100% idempotency
+      const ddl = buildAllQmsDdlStatements();
+      for (const sql of ddl) await pg.exec(sql);
+      for (const sql of ddl) await pg.exec(sql);
+
+      const db = createPgliteDb(pg, {
+        '1': ['qms_admin'],
+        '2': ['qms_qa_mgr'],
+        '3': ['qms_qe'],
+        '4': ['qms_sqe'],
+        '5': ['qms_viewer'],
+      });
+      const actions = createQmsActions(db);
+
+      // 2. Viewer cannot create NCR (403)
+      const viewerCreate = makeCtx({
+        method: 'POST',
+        userId: 5,
+        body: { title: '未授权登记', partCode: 'MAT-001', defectQty: 1 },
+      });
+      await actions.createNcr(viewerCreate, async () => {});
+      expect(viewerCreate.status).toBe(403);
+
+      // 3. QE creates an explosion-proof NCR
+      const createExCtx = makeCtx({
+        method: 'POST',
+        userId: 3,
+        body: {
+          title: '隔爆外壳端面微裂纹',
+          sourceStage: 'iqc',
+          partCode: 'MAT-EX-900',
+          partName: '隔爆壳体',
+          whereUsedSummary: '整机装配件 EX-Unit-01',
+          lotNo: 'LOT-2026-09',
+          defectQty: 5,
+          isExplosionProof: true,
+          quarantineLocation: '红牌隔离区 R-01',
+          description: '超声波探伤发现 0.2mm 裂纹',
+        },
+      });
+      await actions.createNcr(createExCtx, async () => {});
+      expect(createExCtx.status).toBe(201);
+      const exNcr = (createExCtx.body as { item: { id: number; ncrCode: string; isExplosionProof: boolean } }).item;
+      expect(exNcr.isExplosionProof).toBe(true);
+
+      // 4. Explosion-proof concession hard lock: QE, SQE, and QA Mgr are all 403 blocked!
+      for (const userId of [3, 4, 2]) {
+        const blockedMrb = makeCtx({
+          method: 'POST',
+          userId,
+          body: {
+            ncrId: exNcr.id,
+            decision: 'concession',
+            exDualSigned: true,
+            dualSignReason: '试图越权特采',
+            summary: '申请特采放行',
+          },
+        });
+        await actions.submitMrbReview(blockedMrb, async () => {});
+        expect(blockedMrb.status).toBe(403);
+      }
+
+      // 4b. Anti-bypass: QE and QA Mgr MUST NOT be allowed to turn off isExplosionProof via updateNcr!
+      for (const userId of [3, 2]) {
+        const downgradeCtx = makeCtx({
+          method: 'POST',
+          userId,
+          body: {
+            id: exNcr.id,
+            isExplosionProof: false,
+          },
+        });
+        await actions.updateNcr(downgradeCtx, async () => {});
+        expect(downgradeCtx.status).toBe(403);
+        expect((downgradeCtx.body as { error: { code: string } }).error.code).toBe('EX_FLAG_LOCKED');
+      }
+
+      // QE can still edit non-security fields on an explosion-proof NCR while keeping isExplosionProof = true
+      const benignEditCtx = makeCtx({
+        method: 'POST',
+        userId: 3,
+        body: {
+          id: exNcr.id,
+          quarantineLocation: '红牌隔离区 R-02',
+        },
+      });
+      await actions.updateNcr(benignEditCtx, async () => {});
+      expect(benignEditCtx.status).toBe(200);
+      expect((benignEditCtx.body as { item: { isExplosionProof: boolean } }).item.isExplosionProof).toBe(true);
+
+      // 5. qms_admin without dualSignReason -> 400
+      const adminNoReason = makeCtx({
+        method: 'POST',
+        userId: 1,
+        body: {
+          ncrId: exNcr.id,
+          decision: 'concession',
+          exDualSigned: false,
+          dualSignReason: '',
+          summary: '缺少双签理由',
+        },
+      });
+      await actions.submitMrbReview(adminNoReason, async () => {});
+      expect(adminNoReason.status).toBe(400);
+
+      // 6. Escalate explosion-proof NCR to 8D/CAPA BEFORE closing NCR
+      const escalateCtx = makeCtx({
+        method: 'POST',
+        userId: 3,
+        body: { ncrId: exNcr.id },
+      });
+      await actions.escalateNcrToCapa(escalateCtx, async () => {});
+      expect(escalateCtx.status).toBe(201);
+      const escalated = escalateCtx.body as {
+        ncr: { id: number; linkedCapaId: number; linkedCapaCode: string };
+        capa: { id: number; capaCode: string; sourceNcrId: number; requiresEcn: boolean; linkedEcnStatus: string };
+      };
+      expect(escalated.ncr.linkedCapaId).toBe(escalated.capa.id);
+      expect(escalated.capa.sourceNcrId).toBe(exNcr.id);
+      expect(escalated.capa.requiresEcn).toBe(true);
+      expect(escalated.capa.linkedEcnStatus).toBe('draft');
+
+      // Duplicate escalate -> 409
+      const dupEscalate = makeCtx({ method: 'POST', userId: 3, body: { ncrId: exNcr.id } });
+      await actions.escalateNcrToCapa(dupEscalate, async () => {});
+      expect(dupEscalate.status).toBe(409);
+
+      // Duplicate link via createCapa(sourceNcrId) MUST be rejected (409) and must NOT overwrite NCR.linked_capa_id
+      const dupCreateCapa = makeCtx({
+        method: 'POST',
+        userId: 3,
+        body: {
+          title: '试图重复关联同一张 NCR 的第二张 CAPA',
+          sourceNcrId: exNcr.id,
+          partCode: 'MAT-EX-900',
+        },
+      });
+      await actions.createCapa(dupCreateCapa, async () => {});
+      expect(dupCreateCapa.status).toBe(409);
+      expect((dupCreateCapa.body as { error: { code: string } }).error.code).toBe('ALREADY_ESCALATED');
+
+      const ncrAfterDupCapa = await pg.query<{ linked_capa_id: string; linked_capa_code: string }>(
+        `SELECT "linked_capa_id", "linked_capa_code" FROM "qms_ncr" WHERE "id" = $1`,
+        [exNcr.id],
+      );
+      expect(Number(ncrAfterDupCapa.rows[0]?.linked_capa_id)).toBe(escalated.capa.id);
+      expect(ncrAfterDupCapa.rows[0]?.linked_capa_code).toBe(escalated.capa.capaCode);
+      const capaCountForNcr = await pg.query<{ cnt: number }>(
+        `SELECT COUNT(*)::int AS cnt FROM "qms_capa" WHERE "source_ncr_id" = $1`,
+        [exNcr.id],
+      );
+      expect(capaCountForNcr.rows[0]?.cnt).toBe(1);
+
+      // 7. Dashboard summary reflects real open explosion-proof NCR + pending ECN CAPA
+      const dashCtx1 = makeCtx({ method: 'GET', userId: 5 });
+      await actions.dashboardSummary(dashCtx1, async () => {});
+      expect(dashCtx1.status).toBe(200);
+      const dash1 = dashCtx1.body as {
+        openNcrCount: number;
+        explosionProofRedCount: number;
+        openCapaCount: number;
+        pendingEcnCapaCount: number;
+        highPriorityAlerts: unknown[];
+      };
+      expect(dash1.openNcrCount).toBe(1);
+      expect(dash1.explosionProofRedCount).toBe(1);
+      expect(dash1.openCapaCount).toBe(1);
+      expect(dash1.pendingEcnCapaCount).toBe(1);
+      expect(dash1.highPriorityAlerts.length).toBe(2);
+
+      // 8. qms_admin approves explosion-proof concession with explicit dual-sign reason -> 200 + immutable audit log
+      const adminDualSign = makeCtx({
+        method: 'POST',
+        userId: 1,
+        body: {
+          ncrId: exNcr.id,
+          decision: 'concession',
+          exDualSigned: true,
+          dualSignReason: '已完成第三方防爆复测且安全裕度达标，双签核准让步',
+          summary: '限定用于非防爆展示样机，禁止量产流出',
+        },
+      });
+      await actions.submitMrbReview(adminDualSign, async () => {});
+      expect(adminDualSign.status).toBe(200);
+      const mrbResult = adminDualSign.body as { review: { exDualSigned: boolean }; ncr: { status: string } };
+      expect(mrbResult.review.exDualSigned).toBe(true);
+      expect(mrbResult.ncr.status).toBe('closed');
+
+      // 9. CAPA -> ECN hard closure gate: update 5-Why causes & set ECN to 'reviewing', closeCapa MUST return 409
+      const updateCapa1 = makeCtx({
+        method: 'POST',
+        userId: 3,
+        body: {
+          id: escalated.capa.id,
+          currentStage: 7,
+          occurrenceCause: '压铸模具冷却水路堵塞导致局部缩孔',
+          escapeCause: '进料抽检比例不足未能检出微裂纹',
+          permanentActions: '改造模具温控并升级来料 100% 探伤',
+          effectivenessNote: '连续 3 批零不良验证通过',
+          requiresEcn: true,
+          linkedEcnCode: 'ECN-2026-0199',
+          linkedEcnStatus: 'reviewing',
+        },
+      });
+      await actions.updateCapa(updateCapa1, async () => {});
+      expect(updateCapa1.status).toBe(200);
+
+      const blockedClose = makeCtx({
+        method: 'POST',
+        userId: 3,
+        body: { capaId: escalated.capa.id },
+      });
+      await actions.closeCapa(blockedClose, async () => {});
+      expect(blockedClose.status).toBe(409);
+      expect((blockedClose.body as { error: { code: string; message: string } }).error.code).toBe('ECN_NOT_RELEASED');
+      expect((blockedClose.body as { error: { message: string } }).error.message).toContain('ECN');
+
+      // 10. Once PLM ECN is released -> closeCapa succeeds (200, closed, stage 8)
+      const releaseEcnCtx = makeCtx({
+        method: 'POST',
+        userId: 3,
+        body: { id: escalated.capa.id, linkedEcnStatus: 'released' },
+      });
+      await actions.updateCapa(releaseEcnCtx, async () => {});
+      expect(releaseEcnCtx.status).toBe(200);
+
+      const okClose = makeCtx({
+        method: 'POST',
+        userId: 3,
+        body: { capaId: escalated.capa.id },
+      });
+      await actions.closeCapa(okClose, async () => {});
+      expect(okClose.status).toBe(200);
+      expect((okClose.body as { item: { status: string; currentStage: number } }).item.status).toBe('closed');
+      expect((okClose.body as { item: { status: string; currentStage: number } }).item.currentStage).toBe(8);
+
+      // 11. Quantified void audit: QE cannot void (403); QA Mgr can void (200) and writes affectedQty to qms_audit_logs
+      const createNormalCtx = makeCtx({
+        method: 'POST',
+        userId: 3,
+        body: {
+          title: '外观丝印误判复核',
+          sourceStage: 'oqc',
+          partCode: 'MAT-STD-002',
+          defectQty: 12,
+          isExplosionProof: false,
+        },
+      });
+      await actions.createNcr(createNormalCtx, async () => {});
+      const normalNcr = (createNormalCtx.body as { item: { id: number; ncrCode: string } }).item;
+
+      const qeVoid = makeCtx({
+        method: 'POST',
+        userId: 3,
+        body: { ncrId: normalNcr.id, reason: 'QE 尝试作废' },
+      });
+      await actions.voidNcr(qeVoid, async () => {});
+      expect(qeVoid.status).toBe(403);
+
+      const mgrVoid = makeCtx({
+        method: 'POST',
+        userId: 2,
+        body: { ncrId: normalNcr.id, reason: '现场复检确认标准件合格，系仪器误报' },
+      });
+      await actions.voidNcr(mgrVoid, async () => {});
+      expect(mgrVoid.status).toBe(200);
+      expect((mgrVoid.body as { item: { status: string } }).item.status).toBe('voided');
+
+      // 12. Verify immutable audit logs captured both Ex-concession dual-sign and quantified void
+      const auditRows = await pg.query<{ event_type: string; entity_id: string; reason: string; after_json: Record<string, unknown> }>(
+        `SELECT "event_type", "entity_id", "reason", "after_json" FROM "qms_audit_logs" ORDER BY "id" ASC`,
+      );
+      expect(auditRows.rows.some((r) => r.event_type === 'sensitive_action' && r.reason.includes('防爆安全件特采双签放行'))).toBe(true);
+      expect(
+        auditRows.rows.some(
+          (r) =>
+            r.event_type === 'sensitive_action'
+            && r.entity_id === normalNcr.ncrCode
+            && Number(r.after_json?.affectedQty) === 12,
+        ),
+      ).toBe(true);
+
+      // 13. Search & PendingSummary adapters against real PG
+      const searchHits = await searchQmsRecords(db, 'MAT-EX-900');
+      expect(searchHits.length).toBeGreaterThanOrEqual(2);
+      expect(searchHits.length).toBeLessThanOrEqual(10);
+
+      const pending = await getQmsPendingSummary(db);
+      expect(pending.count).toBe(0);
+    } finally {
+      await pg.close();
+    }
+  });
+});
