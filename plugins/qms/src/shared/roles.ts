@@ -1,0 +1,124 @@
+export const QMS_ROLES = [
+  'qms_admin',
+  'qms_qa_mgr',
+  'qms_qe',
+  'qms_sqe',
+  'qms_doc_ctrl',
+  'qms_viewer',
+] as const;
+
+export type QmsRole = (typeof QMS_ROLES)[number];
+
+export const QMS_HOST_ADMIN_ROLES = ['root', 'admin'] as const;
+
+export const QMS_ALL_ACCESS_ROLES = [
+  ...QMS_HOST_ADMIN_ROLES,
+  ...QMS_ROLES,
+] as const;
+
+export const QMS_AUDIT_READ_ROLES = [
+  'root',
+  'admin',
+  'qms_admin',
+  'qms_qa_mgr',
+] as const;
+
+export const QMS_ROLE_PRIORITY: readonly string[] = [
+  'qms_admin',
+  'root',
+  'admin',
+  'qms_qa_mgr',
+  'qms_qe',
+  'qms_sqe',
+  'qms_doc_ctrl',
+  'qms_viewer',
+];
+
+const QMS_ROLE_LABELS: Readonly<Record<string, string>> = {
+  qms_admin: '质量管理员',
+  qms_qa_mgr: '质量经理',
+  qms_qe: '质量工程师',
+  qms_sqe: '供应质量工程师',
+  qms_doc_ctrl: '体系文控',
+  qms_viewer: '质量只读成员',
+  root: '系统管理员',
+  admin: '系统管理员',
+};
+
+export const DEFAULT_QMS_ROLE_LABEL = '质量工作台成员';
+
+export function resolveQmsRoleLabel(roles: readonly string[]): string {
+  const normalized = new Set(roles.map((role) => role.trim().toLowerCase()).filter(Boolean));
+  for (const role of QMS_ROLE_PRIORITY) {
+    if (normalized.has(role)) {
+      return QMS_ROLE_LABELS[role] ?? DEFAULT_QMS_ROLE_LABEL;
+    }
+  }
+  return DEFAULT_QMS_ROLE_LABEL;
+}
+
+export interface QmsCapabilities {
+  readonly canAccessWorkbench: boolean;
+  readonly canViewBlueprint: boolean;
+  readonly canManageSettings: boolean;
+  readonly canManageNcr: boolean;
+  readonly canManageCapa: boolean;
+  readonly canManageScar: boolean;
+  readonly canManageTraining: boolean;
+  readonly canReadAuditLogs: boolean;
+}
+
+export const EMPTY_QMS_CAPABILITIES: QmsCapabilities = {
+  canAccessWorkbench: false,
+  canViewBlueprint: false,
+  canManageSettings: false,
+  canManageNcr: false,
+  canManageCapa: false,
+  canManageScar: false,
+  canManageTraining: false,
+  canReadAuditLogs: false,
+};
+
+export function hasAnyQmsAccessRole(roles: readonly string[]): boolean {
+  const allowed = new Set<string>(QMS_ALL_ACCESS_ROLES);
+  return roles.some((role) => allowed.has(role.trim().toLowerCase()));
+}
+
+export function computeQmsCapabilities(
+  roles: readonly string[],
+  authenticated = true,
+): QmsCapabilities {
+  if (!authenticated) return { ...EMPTY_QMS_CAPABILITIES };
+  const set = new Set(roles.map((role) => role.trim().toLowerCase()).filter(Boolean));
+  const isAdmin = set.has('root') || set.has('admin') || set.has('qms_admin');
+  const isQaMgr = set.has('qms_qa_mgr');
+  const isQe = set.has('qms_qe');
+  const isSqe = set.has('qms_sqe');
+  const isDocCtrl = set.has('qms_doc_ctrl');
+  const isViewer = set.has('qms_viewer');
+  const canAccessWorkbench = isAdmin || isQaMgr || isQe || isSqe || isDocCtrl || isViewer;
+
+  return {
+    canAccessWorkbench,
+    canViewBlueprint: true,
+    canManageSettings: isAdmin,
+    canManageNcr: isAdmin || isQaMgr || isQe,
+    canManageCapa: isAdmin || isQaMgr || isQe || isSqe,
+    canManageScar: isAdmin || isQaMgr || isSqe,
+    canManageTraining: isAdmin || isQaMgr || isDocCtrl,
+    canReadAuditLogs: isAdmin || isQaMgr,
+  };
+}
+
+export const QMS_AUDIT_EVENT_TYPES = [
+  'access_checked',
+  'blueprint_viewed',
+  'role_changed',
+  'ncr_recorded',
+  'capa_recorded',
+  'scar_recorded',
+  'training_recorded',
+  'sensitive_action',
+] as const;
+
+export type QmsAuditEventType = (typeof QMS_AUDIT_EVENT_TYPES)[number];
