@@ -18,11 +18,12 @@ const enabled = (env: NodeJS.ProcessEnv | FeishuDispatchOptions['env'] = process
 const config = z.object({
   version: z.number().int().nonnegative(), immediate: z.boolean(), daily: z.boolean(), dry_run: z.boolean(),
   workdaysOnly: z.boolean().default(true),
+  taskAssignment: z.boolean().default(false), taskDryRun: z.boolean().default(true),
 }).strict();
 const reschedule = new WeakMap<Database, () => void>();
 export const manualRun = z.object({ dry_run: z.boolean().default(true) }).strict();
 
-async function rule(db: Database, transaction?: unknown) {
+export async function rule(db: Database, transaction?: unknown) {
   const last = await audit(db).findOne({ where: { action: ruleAction }, order: [['id', 'DESC']], transaction });
   return last ? config.parse(toPlain(last).detail_json)
     : config.parse({ version: 0, immediate: true, daily: true, dry_run: true });
@@ -32,7 +33,7 @@ export async function reminderSettings(db: Database) {
   const rows = await audit(db).findAll({
     where: { action: [ruleAction, runAction] }, order: [['id', 'DESC']], limit: 40,
   });
-  return { enabled: enabled(), rule: await rule(db), logs: rows.map(raw => {
+  return { enabled: enabled(), taskEnabled: process.env.RD_TASK_ASSIGNMENT_ENABLED === 'true', rule: await rule(db), logs: rows.map(raw => {
     const row = toPlain(raw);
     return { id: String(row.id), time: row.created_at, operator: row.actor_name, ...row.detail_json };
   }) };
@@ -69,6 +70,10 @@ async function recipient(db: Database, node: PlmEcrReviewNode) {
     // Optional server-side directory adapter for employees without a local user.
     if (!id) return db.resolveFeishuRecipient?.(node.assigneeMemberKey) ?? null;
   }
+  return directRecipient(db, id);
+}
+
+export async function directRecipient(db: Database, id: unknown) {
   if (!id) return null;
   const users = db.getCollection('users')!.model;
   const attributes = ['id', 'feishuOpenId', 'feishu_open_id'].filter(k => !users.rawAttributes || users.rawAttributes[k]);

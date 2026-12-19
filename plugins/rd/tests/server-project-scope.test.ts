@@ -16,9 +16,10 @@ function fixture() {
       { project_work_item_id: 'X', owner_name: '成员甲', archived: true },
       { project_work_item_id: 'D', owner_name: '成员乙', archived: true },
     ],
-    rd_ipd_tasks: [{ project_id: 'E', assignee_user_id: '17' },
-      { project_id: 'X', assignee_name: '成员甲', assignee_department_name: '测试组' },
-      { project_id: 'X', assignee_user_id: '18', assignee_name: '成员甲' }],
+    rd_ipd_tasks: [{ id: 1, project_id: 'E', assignee_user_id: '17' },
+      { id: 2, project_id: 'E', assignee_user_id: '18' },
+      { id: 3, project_id: 'X', assignee_name: '成员甲', assignee_department_name: '测试组' },
+      { id: 4, project_id: 'X', assignee_user_id: '18', assignee_name: '成员甲' }],
     rd_ipd_risks: [{ project_id: 'F', owner_name: '成员甲' },
       { project_id: 'X', owner_name: '成员甲', owner_department_name: '开发组' }],
     rd_ipd_issues: [
@@ -37,7 +38,10 @@ function fixture() {
   const db = {
     getCollection: (table: string) => ({ model: {
       findAll: async () => tables[table] ?? [],
-      findOne: async () => tables[table]?.at(-1),
+      findOne: async (opts?: { where?: Record<string, unknown> }) =>
+        opts?.where?.work_item_id
+          ? (tables[table] as Array<Record<string, unknown>>)?.find(r => r.work_item_id === opts.where!.work_item_id)
+          : tables[table]?.at(-1),
     } }),
   } as unknown as Database;
   return forProjectViewer(db, { userId: '17', roles: ['member'], displayName: '成员甲' });
@@ -68,7 +72,12 @@ describe('Project row authorization', () => {
     expect(await db.getCollection('rd_workflow_nodes')!.model.findAll()).toEqual([
       { project_work_item_id: 'D', owner_name: '成员甲' },
     ]);
-    expect([...visible.codes].sort()).toEqual(['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H']);
+    expect([...visible.codes].sort()).toEqual(['A', 'B', 'C', 'D', 'F', 'G', 'H']);
+    expect(await db.getCollection('rd_ipd_tasks')!.model.findAll()).toEqual([
+      { id: 1, project_id: 'E', assignee_user_id: '17' },
+    ]);
+    await expect(db.getCollection('rd_projects')!.model.findOne({ where: { work_item_id: 'E' } }))
+      .rejects.toMatchObject({ status: 403, code: 'PROJECT_FORBIDDEN' });
     expect(await db.getCollection('rd_ipd_issues')!.model.findAll()).toHaveLength(3);
     await expect(db.getCollection('rd_ipd_issues')!.model.findAll({ where: { project_id: 'X' } }))
       .rejects.toMatchObject({ status: 403, code: 'PROJECT_FORBIDDEN' });

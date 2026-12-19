@@ -24,6 +24,7 @@ import {
 } from '../../shared/ipd-ops/index';
 import { EntityCommentThread } from '../collab-ops/index';
 import {
+  DeleteRecordButton,
   INPUT_STYLE,
   IPD_OPS_TOKENS,
   NEUTRAL_BORDER,
@@ -277,6 +278,7 @@ export interface IssueDetailDrawerProps {
   onSeverityChange: (v: IpdIssueSeverity) => void;
   onOwnerChange: (v: Person) => void;
   onSave: (nextStatus?: IpdIssueStatus) => void;
+  onDelete?: () => void;
   onEscalateEcr: () => void;
   onReload: () => void;
   onClose: () => void;
@@ -300,7 +302,7 @@ export function IssueDetailDrawer({
   onSeverityChange,
   onOwnerChange,
   onSave,
-  onEscalateEcr,
+  onDelete, onEscalateEcr,
   ownerChanged,
   onReload,
   onClose,
@@ -505,6 +507,8 @@ export function IssueDetailDrawer({
             <button type="button" style={SECONDARY_BTN_STYLE} onClick={dismissOverlayFromButton}>
               关闭
             </button>
+            {!locked && !isMeegle && !issue.externalWorkItemId && onDelete &&
+              <DeleteRecordButton key={issue.id} kind="问题" title={issue.title} busy={busy} onDelete={onDelete} />}
             {(!locked || (!readOnly && !complaint && ownerChanged)) && (
               <button
                 type="button"

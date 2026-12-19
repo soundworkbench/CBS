@@ -143,11 +143,11 @@ async function loadTaskCountsByRequirementRef(
       const sql = projectId
         ? `SELECT requirement_id, COUNT(*)::int AS cnt
            FROM rd_ipd_tasks
-           WHERE project_id = $1 AND requirement_id IS NOT NULL AND btrim(requirement_id) <> ''
+           WHERE deleted_at IS NULL AND project_id = $1 AND requirement_id IS NOT NULL AND btrim(requirement_id) <> ''
            GROUP BY requirement_id`
         : `SELECT requirement_id, COUNT(*)::int AS cnt
            FROM rd_ipd_tasks
-           WHERE requirement_id IS NOT NULL AND btrim(requirement_id) <> ''
+           WHERE deleted_at IS NULL AND requirement_id IS NOT NULL AND btrim(requirement_id) <> ''
            GROUP BY requirement_id`;
       const rows = await runPgSelect<{ requirement_id: string; cnt: number }>(
         db,

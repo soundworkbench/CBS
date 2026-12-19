@@ -240,6 +240,7 @@ export async function createConvertedTargetRecord(
     const created = await taskModel.create(
       {
         task_code: taskCode,
+        created_by_user_id: actor.numericUserId,
         parent_task_id: null,
         project_id: projectKey,
         phase: '开发',

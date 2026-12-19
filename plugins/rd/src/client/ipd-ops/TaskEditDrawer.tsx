@@ -1,6 +1,7 @@
 import { useDictionary } from '../admin-config/runtime';
 import { readTaskText, TaskTextFields } from './TaskTextFields';
 import { formatProjectDisplayName } from '../ui/formatFileSize';
+import { TaskRole } from './TaskRole';
 import { assigneeFields, ResponsiblePersonPicker, type Person } from './ResponsiblePersonPicker';
 import { RdSelect } from '../ui/RdSelect';
 import { dismissOverlayFromButton } from '../ui/overlayStack';
@@ -20,6 +21,7 @@ import {
 } from '../../shared/ipd-ops/index';
 import { EntityCommentThread } from '../collab-ops/index';
 import {
+  DeleteRecordButton,
   INPUT_STYLE,
   IPD_OPS_TOKENS,
   NEUTRAL_BORDER,
@@ -36,6 +38,7 @@ export interface TaskEditDrawerProps {
   errorMsg?: string | null;
   isVersionConflict?: boolean;
   onReload?: () => void;
+  onDelete?: () => void;
   onClose: () => void;
   onSave: (taskId: number, input: IpdTaskUpdateInput) => Promise<void>;
 }
@@ -67,7 +70,7 @@ export function TaskEditDrawer({
   errorMsg,
   isVersionConflict = false,
   onReload,
-  onClose,
+  onClose, onDelete,
   onSave,
 }: TaskEditDrawerProps) {
   const types = useDictionary('task_type');
@@ -77,6 +80,7 @@ export function TaskEditDrawer({
   const [taskType, setTaskType] = useState<IpdTaskType>('dev');
   const [priority, setPriority] = useState<IpdTaskPriority>('P1');
   const [status, setStatus] = useState<IpdTaskStatus>('todo');
+  const [role, setRole] = useState('');
   const [assignee, setAssignee] = useState<Person | null>(null);
   const [plannedStart, setPlannedStart] = useState('');
   const [plannedEnd, setPlannedEnd] = useState('');
@@ -89,6 +93,7 @@ export function TaskEditDrawer({
     setTaskType(task.taskType);
     setPriority(task.priority);
     setStatus(task.status);
+    setRole(task.ownerRole ?? '');
     setAssignee(null);
     setPlannedStart(task.plannedStart ?? '');
     setPlannedEnd(task.plannedEnd ?? '');
@@ -112,6 +117,7 @@ export function TaskEditDrawer({
       taskType,
       priority,
       status,
+      ...(role !== task.ownerRole && { ownerRole: role }),
       ...(assignee && assigneeFields(assignee)),
       plannedStart: plannedStart || null,
       plannedEnd: plannedEnd || null,
@@ -256,8 +262,9 @@ export function TaskEditDrawer({
             />
           </label>
 
+          <TaskRole value={role} onChange={setRole} disabled={submitting} />
           <div>
-            <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>责任人</span>
+            <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>执行人（责任人）</span>
             <ResponsiblePersonPicker label="任务责任人" disabled={submitting} onChange={setAssignee}
               value={assignee ?? { name: task.assigneeName, userId: task.assigneeUserId, departmentName: task.assigneeDepartmentName }} />
           </div>
@@ -287,6 +294,8 @@ export function TaskEditDrawer({
             <button type="button" style={SECONDARY_BTN_STYLE} onClick={dismissOverlayFromButton}>
               取消
             </button>
+            {onDelete && task.sourceSystem === 'native' && !task.externalWorkItemId &&
+              <DeleteRecordButton key={task.id} kind="任务" title={task.title} busy={submitting} onDelete={onDelete} />}
             <button type="submit" disabled={submitting} style={PRIMARY_BTN_STYLE}>
               {submitting ? '保存中…' : '保存变更'}
             </button>

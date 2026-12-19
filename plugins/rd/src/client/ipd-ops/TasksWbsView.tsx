@@ -31,7 +31,7 @@ import {
   type IpdTaskUpdateInput,
 } from '../../shared/ipd-ops/index';
 import { BulkActionBar } from '../power-ux/index';
-import { createIpdTaskApi, fetchIpdTasks, updateIpdTaskApi } from './ipdOpsApi';
+import { createIpdTaskApi, deleteIpdTaskApi, fetchIpdTasks, updateIpdTaskApi } from './ipdOpsApi';
 import { LedgerFooter, useIpdWave2bStyles } from './ipdWave2bStyles';
 import {
   CONTAINER_STYLE,
@@ -176,6 +176,7 @@ export function TasksWbsView({
   useEnabledDefault(types.items, inlineType, setInlineType);
   const [inlinePriority, setInlinePriority] = useState<IpdTaskPriority>('P1');
   const [inlinePhase, setInlinePhase] = useState('开发');
+  const [role, setRole] = useState('研发工程师');
   const [inlineOwner, setInlineOwner] = useState<Person>({ name: '' });
   const [submitting, setSubmitting] = useState(false);
   const [editingTask, setEditingTask] = useState<IpdTaskRecord | null>(null);
@@ -375,10 +376,11 @@ export function TasksWbsView({
         taskType: inlineType,
         priority: inlinePriority,
         phase: inlinePhase.trim() || '开发',
+        ownerRole: role,
         ...assigneeFields(inlineOwner),
       });
       setInlineTitle('');
-      setInlineOwner({ name: '' });
+      setInlineOwner({ name: '' }); setRole('研发工程师');
       setInlineParentTask(null);
       setShowInlineCreate(false);
       if (initialData) {
@@ -449,7 +451,7 @@ export function TasksWbsView({
               className="cs-btn--primary"
               data-action="open-inline-task-create"
               onClick={() => {
-                setInlineOwner({ name: '' });
+                setInlineOwner({ name: '' }); setRole('研发工程师');
                 setInlineParentTask(null);
                 setShowInlineCreate((v) => !v);
               }}
@@ -561,7 +563,7 @@ export function TasksWbsView({
             inlineType={inlineType}
             inlinePriority={inlinePriority}
             inlinePhase={inlinePhase}
-            inlineOwner={inlineOwner}
+            inlineOwner={inlineOwner} role={role} onRoleChange={setRole}
             submitting={submitting}
             onProjectIdChange={setInlineProjectId}
             onTitleChange={setInlineTitle}
@@ -572,7 +574,7 @@ export function TasksWbsView({
             onCancel={() => {
               setCreateError(null);
               setInlineTitle('');
-              setInlineOwner({ name: '' });
+              setInlineOwner({ name: '' }); setRole('研发工程师');
               setInlineParentTask(null);
               setShowInlineCreate(false);
             }}
@@ -594,7 +596,7 @@ export function TasksWbsView({
               onToggleSelect={toggleSelect}
               onToggleSelectAll={toggleSelectAll}
               onAddSubtask={(node) => {
-                setInlineOwner({ name: '' });
+                setInlineOwner({ name: '' }); setRole('研发工程师');
                 setInlineParentTask(node);
                 setInlineProjectId(node.projectId);
                 setShowInlineCreate(true);
@@ -644,6 +646,27 @@ export function TasksWbsView({
           setEditingTask(null);
           setDrawerError(null);
           setDrawerConflict(false);
+        }}
+        onDelete={async () => {
+          if (!editingTask || submitting) return;
+          setSubmitting(true);
+          setDrawerConflict(false);
+          try {
+            await deleteIpdTaskApi(editingTask.id, false, editingTask.lockVersion);
+            pages.tasks.invalidate(viewer);
+            setEditingTask(null);
+            setSelectedIds(prev => new Set([...prev].filter(id => id !== editingTask.id)));
+            setData(prev => {
+              if (!prev) return prev;
+              const flat = prev.flat.filter(t => t.id !== editingTask.id);
+              return { flat, total: flat.length, summary: computeSummary(flat), tree: buildClientTree(flat) };
+            });
+            if (!initialData) await loadTasks();
+          } catch (err) {
+            setDrawerError(errorText(err, '删除任务失败'));
+          } finally {
+            setSubmitting(false);
+          }
         }}
         onSave={handleSaveEdit}
       />

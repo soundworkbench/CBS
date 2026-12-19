@@ -67,7 +67,10 @@ it('keeps reminder controls spaced and the audit heading aligned outside the scr
   expect(card.style.padding).toBe('20px');
   expect(card.style.borderRadius).toBe('8px');
   expect(card.style.gap).toBe('16px');
-  const switches = ui.getAllByRole('switch');
+  expect(ui.getAllByRole('switch')).toHaveLength(5);
+  expect(ui.getByRole('switch', { name: '任务指派通知', checked: false })).toBeTruthy();
+  expect(ui.getByRole('switch', { name: '任务指派仅预演', checked: true })).toBeTruthy();
+  const switches = ui.getAllByRole('switch', { name: /^(发起会签时提醒|定时催办（北京时间 09:00）|仅预演)$/ });
   expect(switches).toHaveLength(3);
   const row = switches[0].closest('label')!.parentElement!;
   expect(parseFloat(row.style.gap)).toBeGreaterThanOrEqual(12);

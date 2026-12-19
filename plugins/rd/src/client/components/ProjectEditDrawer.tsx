@@ -1,3 +1,4 @@
+import { DeleteProject } from './DeleteProject';
 import { useDictionary } from '../admin-config/runtime';
 import React, { useEffect, useMemo, useState } from 'react';
 import { Button } from '@soundworkbench/workbench-kit/patterns';
@@ -37,7 +38,7 @@ export function ProjectEditDrawer({
   fallbackMembers,
   onClose,
   onReloadLatest,
-  onSaved,
+  onSaved, onDeleted,
 }: {
   open: boolean;
   project: RdProject;
@@ -46,6 +47,7 @@ export function ProjectEditDrawer({
   fallbackMembers?: readonly string[];
   onClose: () => void;
   onReloadLatest: () => Promise<void>;
+  onDeleted?: () => Promise<void>;
   onSaved: () => Promise<void>;
 }) {
   const isNative = project.source === 'native';
@@ -407,6 +409,8 @@ export function ProjectEditDrawer({
               background: 'var(--card)',
             }}
           >
+            {open && isNative && onDeleted && <DeleteProject key={project.id} projectId={project.id}
+              name={project.n} lockVersion={currentLockVersion} disabled={saving} onDeleted={onDeleted} />}
             <Button type="button" variant="outline" onClick={onClose} disabled={saving}>
               取消
             </Button>

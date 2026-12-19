@@ -358,9 +358,10 @@ describe('Server Role- & Financial-Isolated Short-TTL Read Cache', () => {
     const db = createTestDb();
     const cache = new RdReadCache();
     for (const id of ['member_a', 'member_b']) db.seedRole(id, 'rd_member');
-    const task = { project_id: 'WI-100', assignee_user_id: 'member_a' };
-    await db.getCollection('rd_ipd_tasks').model.create(task);
-    const stored = db.tables.get('rd_ipd_tasks')[0];
+    // Keep the task assigned to A even when risk ownership (project access) moves to B.
+    await db.getCollection('rd_ipd_tasks').model.create({ project_id: 'WI-100', assignee_user_id: 'member_a' });
+    await db.getCollection('rd_ipd_risks').model.create({ project_id: 'WI-100', owner_user_id: 'member_a' });
+    const risk = db.tables.get('rd_ipd_risks')[0];
     const read = async (id: string, page = 1) => {
       const scoped = forProjectViewer(db, { userId: id, roles: ['rd_member'] });
       const ctx = makeCtx(scoped, id, { query: { page } });
@@ -377,14 +378,15 @@ describe('Server Role- & Financial-Isolated Short-TTL Read Cache', () => {
       expect(await read('member_a', 2)).toEqual(['WI-100']);
       expect(db.findAllCounts.get('rd_projects')).toBe(1);
       expect(await read('member_b')).toEqual([]);
-      await cache.wrap('ipdTasksUpdate', async () => {
-        stored.assignee_user_id = 'member_b';
-      }, db)(makeCtx(db, 'member_a'), async () => {});
+      await cache.wrap('ipdRisksUpdate', async () => {
+        risk.owner_user_id = 'member_b';
+      }, db)(makeCtx(db, 'member_a', { method: 'POST' }), async () => {});
       expect(await read('member_a')).toEqual([]);
       expect(await read('member_b')).toEqual(['WI-100']);
-      stored.assignee_user_id = 'member_a';
+      risk.owner_user_id = 'member_a';
       clock.mockReturnValue(115_000);
       expect(await read('member_b')).toEqual([]);
+      expect(await read('member_a')).toEqual(['WI-100']);
     } finally {
       clock.mockRestore();
     }

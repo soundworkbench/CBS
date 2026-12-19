@@ -1,3 +1,4 @@
+import { softDeleteFields } from '../ipd-ops/soft-delete-schema';
 import { defineCollection } from '@nocobase/database';
 
 export default defineCollection({
@@ -11,6 +12,7 @@ export default defineCollection({
     { fields: ['status'] },
   ],
   fields: [
+    ...softDeleteFields(),
     {
       type: 'string',
       name: 'project_work_item_id',

@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import React from 'react';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { ProjectDetailPage } from '../src/client/components/ProjectDetailPage';
 import { ProjectsView } from '../src/client/components/ProjectsView';
@@ -448,9 +448,21 @@ export function projectWorkbenchCases() {
     expect(riskView.container.querySelector('[data-ledger-footer="true"]')?.textContent).not.toContain('已选');
     fireEvent.click(screen.getByRole('checkbox', { name: '选择风险 RSK-S-0' }));
     fireEvent.click(riskView.container.querySelector('[data-risk-row="RSK-S-0"]')!);
-    await act(async () => {
+    const openRiskConfirmation = () => {
       fireEvent.click(screen.getByRole('button', { name: '删除' }));
+      expect(onDeleteRisk).not.toHaveBeenCalled();
+      return screen.getByRole('alertdialog', { name: '确认删除风险「批量风险 0」？' });
+    };
+    const first = openRiskConfirmation();
+    fireEvent.click(within(first).getByRole('button', { name: '取消' }));
+    expect(first.isConnected).toBe(false);
+    expect(onDeleteRisk).not.toHaveBeenCalled();
+    const second = openRiskConfirmation();
+    expect(second).not.toBe(first);
+    await act(async () => {
+      fireEvent.click(within(second).getByRole('button', { name: '确认删除' }));
     });
+    expect(onDeleteRisk).toHaveBeenCalledTimes(1);
     expect(onDeleteRisk).toHaveBeenCalledWith(1, 1);
     expect(riskView.container.querySelector('[data-ledger-footer="true"]')?.textContent).not.toContain('已选');
     riskView.unmount();

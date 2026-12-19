@@ -64,7 +64,7 @@ export async function captureWeekly(db: Database, transaction: unknown, projectI
     INSERT INTO rd_project_weekly_snapshots AS s
       (project_id, week_start, weekly_completed, weekly_next_plan, weekly_risks, weekly_required, captured_at)
     SELECT work_item_id, $2::date, weekly_completed, weekly_next_plan, weekly_risks, weekly_required, $3
-    FROM rd_projects WHERE work_item_id=$1
+    FROM rd_projects WHERE deleted_at IS NULL AND work_item_id=$1
     ON CONFLICT (project_id, week_start) DO UPDATE SET
       weekly_completed=excluded.weekly_completed, weekly_next_plan=excluded.weekly_next_plan,
       weekly_risks=excluded.weekly_risks, weekly_required=excluded.weekly_required,
@@ -80,7 +80,7 @@ export async function weeklyHistory(db: Database, projectId: string) {
   const [rows] = await db.sequelize.query(`
     SELECT to_char(s.week_start,'YYYY-MM-DD') AS monday, s.weekly_completed, s.weekly_next_plan,
       s.weekly_risks, s.weekly_required
-    FROM rd_project_weekly_snapshots s JOIN rd_projects p ON p.work_item_id=s.project_id
+    FROM rd_project_weekly_snapshots s JOIN rd_projects p ON p.work_item_id=s.project_id AND p.deleted_at IS NULL
     WHERE s.project_id=$1 ORDER BY s.week_start DESC LIMIT 52`, { bind: [projectId] });
   return rows.map((row: Row) => ({ weekStart: String(row.monday), ...weeklyFromRow(row) }));
 }
@@ -92,7 +92,7 @@ export async function weeklyBoardSnapshots(db: Database, weekStart: string, proj
   }
   const [rows] = await db.sequelize.query(`
     SELECT s.project_id, s.weekly_completed, s.weekly_next_plan, s.weekly_risks, s.weekly_required
-    FROM rd_project_weekly_snapshots s JOIN rd_projects p ON p.work_item_id=s.project_id
+    FROM rd_project_weekly_snapshots s JOIN rd_projects p ON p.work_item_id=s.project_id AND p.deleted_at IS NULL
     WHERE s.week_start=$1::date AND s.project_id IN (SELECT jsonb_array_elements_text($2::jsonb))`,
     { bind: [weekStart, JSON.stringify(projectIds)] });
   return rows.map((row: Row) => ({ projectId: String(row.project_id), ...weeklyFromRow(row) }));

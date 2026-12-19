@@ -90,7 +90,7 @@ export async function listIpdRisks(
         order: [['id', 'DESC']],
       })
     : [];
-  const all = rows.map((r: any) => mapRiskRow(toPlain(r)));
+  const all = rows.filter(r => !toPlain(r).deleted_at).map((r: any) => mapRiskRow(toPlain(r)));
 
   const baseScoped = all.filter((item) => {
     if (projectId && item.projectId !== projectId) return false;
@@ -163,7 +163,7 @@ export async function createIpdRisk(
           data.riskCode ??
           `RSK-${year}-${String(
             nextSeqNumber(
-              projectScope(db) ? await allocationCodes(db, 'rd_ipd_risks', 'risk_code', txOpts) : existingRows.map((r) => r.riskCode),
+              projectScope(db) || model.unscoped ? await allocationCodes(db, 'rd_ipd_risks', 'risk_code', txOpts) : existingRows.map((r) => r.riskCode),
               /^RSK-\d{4}-(\d+)$/,
             ),
           ).padStart(3, '0')}`;
@@ -189,6 +189,7 @@ export async function createIpdRisk(
             due_date: data.dueDate ?? null,
             status: data.status,
             source_system: 'native',
+            created_by_user_id: actor.userId,
             external_work_item_id: null,
             external_item_type: null,
             lock_version: 1,
@@ -308,66 +309,4 @@ export async function updateIpdRisk(
   });
 }
 
-export async function deleteIpdRisk(
-  db: Database,
-  id: number,
-  options: { expectedLockVersion?: number } = {},
-): Promise<{ deletedId: number }> {
-  if (!Number.isInteger(id) || id <= 0) {
-    throw new IpdOpsServiceError('INVALID_RISK_ID', 400, '风险 ID 无效');
-  }
-  const model = getRisksModel(db);
-
-  return runInIpdOpsTransaction(db, `rd_ipd_risks:${id}`, async (transaction) => {
-    const txOpts = transaction ? { transaction } : {};
-    const row = await model.findOne({ where: { id }, ...txOpts, lock: !!transaction });
-    if (!row) {
-      throw new IpdOpsServiceError('RISK_NOT_FOUND', 404, `未找到项目风险 #${id}`);
-    }
-    const existing = mapRiskRow(toPlain(row));
-
-    if (existing.sourceSystem === 'meegle') {
-      throw new IpdOpsServiceError(
-        'MEEGLE_RECORD_READONLY',
-        409,
-        `风险 ${existing.riskCode} 来自飞书项目同步，禁止删除`,
-        { riskId: id, riskCode: existing.riskCode, sourceSystem: existing.sourceSystem },
-      );
-    }
-
-    if (
-      options.expectedLockVersion !== undefined &&
-      existing.lockVersion !== options.expectedLockVersion
-    ) {
-      throw new IpdOpsServiceError(
-        'VERSION_CONFLICT',
-        409,
-        `风险 ${existing.riskCode} 版本已变更（当前 v${existing.lockVersion}），请刷新后再删除`,
-        {
-          riskId: id,
-          currentLockVersion: existing.lockVersion,
-          expectedLockVersion: options.expectedLockVersion,
-        },
-      );
-    }
-
-    await guardNativeCreate(db, transaction, 'risk', String(id));
-    const destroyWhere: Record<string, unknown> = {
-      id,
-      source_system: 'native',
-    };
-    if (options.expectedLockVersion !== undefined) {
-      destroyWhere.lock_version = options.expectedLockVersion;
-    }
-    const deletedCount = await model.destroy({ where: destroyWhere, ...txOpts });
-    if (Number(deletedCount ?? 0) === 0) {
-      throw new IpdOpsServiceError(
-        'VERSION_CONFLICT',
-        409,
-        `风险 ${existing.riskCode} 发生并发变更冲突，请刷新后再删除`,
-        { riskId: id, expectedLockVersion: options.expectedLockVersion },
-      );
-    }
-    return { deletedId: id };
-  });
-}
+export { deleteIpdRisk } from './soft-delete';

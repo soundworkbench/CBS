@@ -72,7 +72,7 @@ async function readMembership(db: Database, viewer: ProjectViewer) {
   const codes = new Set<string>();
   const internal = new Set<string>();
   const plans = new Map<string, string>();
-  if (!viewer.userId) return { codes, internal, plans };
+  if (!viewer.userId) return { codes, internal, plans, displayName: viewer.displayName };
   if (!viewer.displayName && viewer.loadDisplayName) {
     viewer = { ...viewer, displayName: await viewer.loadDisplayName() };
   }
@@ -108,21 +108,20 @@ async function readMembership(db: Database, viewer: ProjectViewer) {
   }
   const identities = ['owner_user_id', 'owner_id', 'owner_name', 'assignee_user_id', 'assignee_name',
     'collaborators', 'collaborator_names', 'collaborator_user_ids', 'tester_name', 'tester_user_id'];
-  const [projects, nodes, tasks, risks, issues, defects, tests, runs] = await Promise.all([
-    rows('rd_projects', ['id', 'work_item_id', 'lpdt_role_code', 'project_members', 'raw_json',
+  const [projects, nodes, risks, issues, defects, tests, runs] = await Promise.all([
+    rows('rd_projects', ['id', 'work_item_id', 'deleted_at', 'lpdt_role_code', 'project_members', 'raw_json',
       'project_manager', 'product_manager', 'project_manager_name', 'product_manager_name',
       'project_manager_user_id', 'product_manager_user_id', 'owner', 'pm', ...identities]),
-    rows('rd_workflow_nodes', ['project_work_item_id', 'archived', 'owner_role', ...identities]),
-    rows('rd_ipd_tasks', ['project_id', 'assignee_department_name', ...identities]),
-    rows('rd_ipd_risks', ['project_id', 'owner_department_name', ...identities]),
-    rows('rd_ipd_issues', ['project_id', 'source_type', 'owner_department_name', ...identities]),
+    rows('rd_workflow_nodes', ['project_work_item_id', 'archived', 'deleted_at', 'owner_role', ...identities]),
+    rows('rd_ipd_risks', ['project_id', 'deleted_at', 'owner_department_name', ...identities]),
+    rows('rd_ipd_issues', ['project_id', 'deleted_at', 'source_type', 'owner_department_name', ...identities]),
     rows('rd_plm_quality_issues', ['project_work_item_id', ...identities]),
     rows('rd_test_plans', ['id', 'project_id', 'plan_code', 'owner_role', ...identities]),
     rows('rd_test_plan_runs', ['plan_id', 'executed_by', ...identities]),
   ]);
   for (const plan of tests) plans.set(str(plan.id), str(plan.project_id));
-  for (const row of [...tasks, ...risks, ...issues, ...nodes.filter(node => !node.archived), ...defects, ...tests]) {
-    if (complaint(row)) continue;
+  for (const row of [...risks, ...issues, ...nodes.filter(node => !node.archived), ...defects, ...tests]) {
+    if (row.deleted_at || complaint(row)) continue;
     // Template-generated nodes copy the role label into owner_name before assignment.
     const assigned = row.owner_role && row.owner_name === row.owner_role ? { ...row, owner_name: '' } : row;
     if (participates(assigned, viewer) || (!row.owner_name && participates(row.legacy_identity ?? row.raw_json ?? {}, viewer))
@@ -135,6 +134,7 @@ async function readMembership(db: Database, viewer: ProjectViewer) {
   }
   const existing = new Set<string>();
   for (const project of projects) {
+    if (project.deleted_at) continue;
     const code = str(project.work_item_id);
     if (!code) continue;
     existing.add(code);
@@ -147,7 +147,7 @@ async function readMembership(db: Database, viewer: ProjectViewer) {
     if (codes.has(code) && project.id != null) internal.add(str(project.id));
   }
   for (const code of codes) if (!existing.has(code)) codes.delete(code);
-  return { codes, internal, plans };
+  return { codes, internal, plans, displayName: viewer.displayName };
 }
 
 // Cache only the assignment data. Roles are resolved on every request by the host.
@@ -214,8 +214,8 @@ export class ProjectScope {
       void entry.result.catch(() => { entry.expires = 0; });
     }
     // Native project creation can extend the request's allow-list before commit.
-    return this.membership ??= entry.result.then(({ codes, internal, plans }) => ({
-      codes: new Set(codes), internal: new Set(internal), plans: new Map(plans),
+    return this.membership ??= entry.result.then(({ codes, internal, plans, displayName }) => ({
+      codes: new Set(codes), internal: new Set(internal), plans: new Map(plans), displayName,
     }));
   }
 
@@ -249,10 +249,14 @@ export class ProjectScope {
 
   async allows(table: string, row: Row): Promise<boolean> {
     if (table === 'rd_workflow_nodes' && row.archived === true) return false;
-    const { codes, internal, plans } = await this.visible();
+    const { codes, internal, plans, displayName } = await this.visible();
+    const viewer = displayName && !this.viewer.displayName ? { ...this.viewer, displayName } : this.viewer;
+    if (table === 'rd_ipd_tasks') {
+      return codes.has(str(row.project_id)) || (!row.deleted_at && participates(row, viewer));
+    }
     if (table === 'rd_ipd_issues' && complaint(row)) {
       return !!this.viewer.userId && (COMPLAINT_ALL_VIEW_ROLES.some(role => this.viewer.roles.includes(role))
-        || codes.has(str(row.project_id)) || participates(row, this.viewer));
+        || codes.has(str(row.project_id)) || participates(row, viewer));
     }
     if (internalKeys.has(table)) return row.project_id == null || internal.has(str(row.project_id));
     if (table === 'rd_roadmap_dependencies') {
@@ -292,8 +296,10 @@ export class ProjectScope {
     if (str(id) && !await this.linked(table, id)) this.deny();
   }
 
-  private async assertWrite(table: string, row: Row) {
-    if (!await this.allows(table, row)) this.deny();
+  private async assertWrite(table: string, row: Row, isCreate = false) {
+    if (table === 'rd_ipd_tasks' && isCreate) {
+      if (!(await this.visible()).codes.has(str(row.project_id))) this.deny();
+    } else if (!await this.allows(table, row)) this.deny();
     if (table === 'rd_ipd_timesheets' && row.task_id != null && !await this.linked('rd_ipd_tasks', row.task_id)) this.deny();
     if (table === 'rd_ipd_tasks' && row.parent_task_id != null && !await this.linked(table, row.parent_task_id)) this.deny();
     if (table === 'rd_ipd_requirements' && row.parent_req_id != null && !await this.linked(table, row.parent_req_id)) this.deny();
@@ -313,13 +319,14 @@ export class ProjectScope {
       }
       if (Array.isArray(attributes) && key) {
         query.attributes = [...new Set([...attributes, key, ...(table === 'rd_ipd_issues' ? ['source_type', 'owner_user_id', 'owner_name', 'owner_department_name', 'collaborators'] : []),
+          ...(table === 'rd_ipd_tasks' ? ['deleted_at', 'assignee_user_id', 'assignee_name', 'assignee_department_name', 'owner_user_id', 'owner_name'] : []),
           ...(table === 'rd_workflow_nodes' ? ['archived'] : [])])];
       }
       const targeted = single || (query.where?.id != null && typeof query.where.id !== 'object');
       // Push the allow-list down for ordinary Sequelize lists. Keep direct lookups
       // intact so access to a known foreign record returns 403, not a false 404.
       if (!targeted && key && !value && model.rawAttributes?.[key]
-          && table !== 'rd_ipd_issues' && table !== 'rd_plm_quality_issues') {
+          && table !== 'rd_ipd_issues' && table !== 'rd_ipd_tasks' && table !== 'rd_plm_quality_issues') {
         query.where = { ...query.where, [key]: [...(await this.visible()).codes] };
       }
       const rows = single ? [await model.findOne(query)].filter(Boolean) : await model.findAll(query);
@@ -339,7 +346,12 @@ export class ProjectScope {
       for (const record of rows) {
         const row = toPlain(record);
         if (!await this.allows(table, row)) this.deny();
-        if (method === 'update') await this.assertWrite(table, { ...row, ...patch });
+        if (method === 'update') {
+          if (table === 'rd_ipd_tasks' && patch.project_id !== undefined && str(patch.project_id) !== str(row.project_id)) {
+            await this.requireProject(patch.project_id);
+          }
+          await this.assertWrite(table, { ...row, ...patch });
+        }
       }
       if (!rows.length) return method === 'update' ? [0] : 0;
       // Bind the mutation to the rows checked above, preserving the caller's optimistic lock.
@@ -364,11 +376,11 @@ export class ProjectScope {
               (await this.visible()).codes.add(str(row.work_item_id));
               return created;
             }
-            await this.assertWrite(table, row);
+            await this.assertWrite(table, row, true);
             return model.create(row, options);
           };
           case 'bulkCreate': return async (rows: Row[], options: Row) => {
-            for (const row of rows) await this.assertWrite(table, row);
+            for (const row of rows) await this.assertWrite(table, row, true);
             return model.bulkCreate(rows, options);
           };
           default: return Reflect.get(target, prop);
@@ -400,7 +412,7 @@ export function forProjectViewer(db: Database, viewer: ProjectViewer): Database 
 
 // Business numbers have global unique constraints. Read only the code column for allocation.
 export async function allocationCodes(db: Database, table: string, column: string, options = {}) {
-  const rows = await (projectScope(db)?.source ?? db).getCollection(table)!.model
-    .findAll({ ...options, attributes: [column], raw: true });
-  return rows.map(row => str(toPlain(row)[column]));
+  const model = (projectScope(db)?.source ?? db).getCollection(table)!.model;
+  const rows = await (model.unscoped?.() ?? model).findAll({ ...options, attributes: [column], raw: true });
+  return rows.map((row: Row) => str(toPlain(row)[column]));
 }
