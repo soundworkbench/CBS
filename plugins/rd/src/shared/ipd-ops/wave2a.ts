@@ -73,11 +73,19 @@ export const IPD_REQ_STATUSES = [
   '已规划',
   '开发中',
   '已验证',
+  'pending_requester_acceptance',
   '已发布',
 ] as const;
 export type IpdReqStatus = (typeof IPD_REQ_STATUSES)[number];
 
+export const pendingAcceptance = 'pending_requester_acceptance';
+export function requirementStatusLabel(value: IpdReqStatus) {
+  return value === pendingAcceptance ? '待提出人验收' : value;
+}
+
 export interface IpdRequirementRecord extends WritebackCapabilities {
+  canAccept?: boolean;
+  returnReason?: string;
   id: number;
   reqCode: string;
   parentReqId: number | null;
@@ -156,6 +164,8 @@ export const IpdRequirementUpdateSchema = z
     source: z.enum(IPD_REQ_SOURCES).optional(),
     priority: z.enum(IPD_REQ_PRIORITIES).optional(),
     status: z.enum(IPD_REQ_STATUSES).optional(),
+    acceptanceAction: z.enum(['submit', 'accept', 'return']).optional(),
+    returnReason: z.string().trim().max(1000).optional(),
     ownerName: z.string().trim().max(80).optional(),
     linkedTaskCount: z.number().int().min(0).max(10000).optional(),
     lockVersion: z.number().int().positive(),
@@ -186,6 +196,7 @@ export const IPD_RISK_STATUS_LABELS: Record<IpdRiskStatus, string> = {
 };
 
 export interface IpdRiskRecord extends WritebackCapabilities {
+  localEditedFields?: string[];
   id: number;
   riskCode: string;
   projectId: string | null;
@@ -511,6 +522,7 @@ export const MeegleRiskSyncItemSchema = z
     projectId: PartialNullableString(120),
     title: z.string().trim().min(1).max(240),
     description: z.string().trim().max(4000).default(''),
+    riskType: z.string().trim().min(1).max(32).optional(),
     riskLevel: z.enum(IPD_RISK_LEVELS).default('medium'),
     mitigationPlan: z.string().trim().max(4000).default(''),
     ownerUserId: PartialNullableString(64),

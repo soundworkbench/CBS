@@ -461,6 +461,7 @@ export async function convertPlrGapToAction(
           priority: input.priority,
           status: '待评审',
           owner_name: actor.roleLabel,
+          requester_user_id: actor.userId,
           linked_task_count: 1,
           source_system: 'native',
           external_work_item_id: null,

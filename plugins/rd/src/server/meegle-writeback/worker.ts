@@ -88,7 +88,7 @@ async function audit(query: Query, row: Row, status: string, duration: number) {
 
 // Reconcile only the failed snapshot. A newer edit can return to the same value.
 async function releaseFailedFields(query: Query, job: Row) {
-  if (job.operation !== 'update') return;
+  if (job.operation !== 'update' || job.entity_type === 'risk') return;
   const kind = job.entity_type;
   const item = isWorkItem(kind) ? workItems[kind] : undefined;
   const project = kind === 'project';
@@ -176,7 +176,7 @@ export async function claimWriteback(db: Database, input: unknown) {
   const scope = projects === null ? null : JSON.stringify(projects);
   const eligible = `${weeklyEligible} AND (o.entity_type <> 'node' OR
     (o.operation='update_node' AND ($1::jsonb IS NULL OR jsonb_exists($1::jsonb, o.project_id))))`;
-  const bound = `${eligible} AND ${bindingCheck(route, extended)}`;
+  const bound = `${eligible} AND NOT (o.entity_type='risk' AND o.operation='update') AND ${bindingCheck(route, extended)}`;
   const batch = `entity_type ${extended ? 'NOT IN' : 'IN'} ('project','task','subtask','node')`;
   return db.sequelize.transaction(async tx => {
     const query = queryFor(db, tx);

@@ -418,7 +418,7 @@ describe('primary ledgers destacked with zero internal codes & drawer meta (#272
             byLayer: { customer: 0, product: 1, system: 0 },
             bySource: { 客户需求: 1, 市场规划: 0, 合规标准: 0, 内部优化: 0, 洞察转化: 0, 复盘纠偏: 0 },
             byPriority: { P0: 1, P1: 0, P2: 0 },
-            byStatus: { 待评审: 0, 已规划: 0, 开发中: 1, 已验证: 0, 已发布: 0 },
+            byStatus: { 待评审: 0, 已规划: 0, 开发中: 1, 已验证: 0, pending_requester_acceptance: 0, 已发布: 0 },
             bySourceSystem: { native: 0, meegle: 1 },
           },
           items: [req],

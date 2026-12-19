@@ -23,6 +23,8 @@ import {
   IPD_REQ_PRIORITIES,
   IPD_REQ_SOURCES,
   IPD_REQ_STATUSES,
+  pendingAcceptance,
+  requirementStatusLabel,
   type IpdReqLayer,
   type IpdReqPriority,
   type IpdReqSource,
@@ -72,6 +74,7 @@ const REQ_STATUS_TONE: Record<IpdReqStatus, 'ok' | 'info' | 'warn' | 'quiet'> = 
   已规划: 'quiet',
   开发中: 'info',
   已验证: 'info',
+  pending_requester_acceptance: 'warn',
   已发布: 'ok',
 };
 
@@ -142,6 +145,7 @@ export function RequirementsView({
   const [formLayer, setFormLayer] = useState<IpdReqLayer>('product');
   const [formSource, setFormSource] = useState<IpdReqSource>('内部优化');
   const [formPriority, setFormPriority] = useState<IpdReqPriority>('P1');
+  const [reason, setReason] = useState('');
   const [formStatus, setFormStatus] = useState<IpdReqStatus>('待评审');
   const [formOwner, setFormOwner] = useState('');
   const [busy, setBusy] = useState(false);
@@ -280,6 +284,7 @@ export function RequirementsView({
   };
 
   const openEdit = (item: IpdRequirementRecord) => {
+    setReason('');
     setEditing(item);
     setFormTitle(item.title);
     setTargetVersion(item.targetVersion ?? '');
@@ -296,16 +301,32 @@ export function RequirementsView({
   };
 
   const synced = editing?.sourceSystem === 'meegle';
-  const isDrawerReadOnly = readOnly || (synced && !editing.writebackEnabled);
+  const pending = editing?.status === pendingAcceptance;
+  const isDrawerReadOnly = readOnly || pending || (synced && !editing.writebackEnabled);
 
-  const handleSave = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (isDrawerReadOnly || !formTitle.trim()) return;
+  const handleSave = async (acceptanceAction?: IpdRequirementUpdateInput['acceptanceAction']) => {
+    if (busy || readOnly || (!acceptanceAction && (isDrawerReadOnly || !formTitle.trim()))) return;
+    if (acceptanceAction === 'submit' && editing && (
+      formTitle !== editing.title || formDesc !== editing.description || formPriority !== editing.priority ||
+      formStatus !== editing.status || formLayer !== editing.reqLayer || formSource !== editing.source ||
+      formOwner !== editing.ownerName || targetVersion !== (editing.targetVersion ?? '') ||
+      formProjectId !== (editing.projectId ?? '') || formParentId !== String(editing.parentReqId ?? '')
+    )) {
+      setDrawerError('请先保存修改，再提交验收');
+      return;
+    }
+    if (acceptanceAction === 'return' && !reason.trim()) {
+      setDrawerError('请填写退回原因');
+      return;
+    }
     setBusy(true);
     setDrawerError(null);
     try {
       if (editing) {
-        const updated = await onUpdateRequirement(editing.id, {
+        const updated = await onUpdateRequirement(editing.id, acceptanceAction ? {
+          lockVersion: editing.lockVersion, acceptanceAction,
+          ...(acceptanceAction === 'return' && { returnReason: reason.trim() }),
+        } : {
           ...(canEdit(editing, 'title') && { title: formTitle.trim() }),
           ...(canEdit(editing, 'description') && { description: formDesc.trim() }),
           ...(canEdit(editing, 'priority') && { priority: formPriority }),
@@ -447,7 +468,7 @@ export function RequirementsView({
                 onChange={setStatusFilter}
                 options={IPD_REQ_STATUSES.map((value) => ({
                   value,
-                  label: value,
+                  label: requirementStatusLabel(value),
                   count: allItems.filter((r) => r.status === value).length,
                 }))}
               />
@@ -544,7 +565,7 @@ export function RequirementsView({
                       <TableCell className="rd-col-nowrap">{IPD_REQ_LAYER_LABELS[item.reqLayer]}</TableCell>
                       <TableCell className="rd-col-nowrap">{item.source}</TableCell>
                       <TableCell className="rd-col-nowrap"><StatusPill tone={REQ_PRIORITY_TONE[item.priority]}>{item.priority}</StatusPill></TableCell>
-                      <TableCell className="rd-col-nowrap"><StatusPill tone={REQ_STATUS_TONE[item.status]}>{item.status}</StatusPill></TableCell>
+                      <TableCell className="rd-col-nowrap"><StatusPill tone={REQ_STATUS_TONE[item.status]}>{requirementStatusLabel(item.status)}</StatusPill></TableCell>
                       <TableCell className="rd-col-nowrap rd-align-right">{item.linkedTaskCount}</TableCell>
                       <TableCell className="rd-col-nowrap">{item.ownerName || '—'}</TableCell>
                     </TableRow>
@@ -568,14 +589,25 @@ export function RequirementsView({
         drawerKey="requirement-drawer"
         onClose={() => setDrawerOpen(false)}
       >
-        <form onSubmit={handleSave} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-          {synced && isDrawerReadOnly && (
+        <form onSubmit={e => { e.preventDefault(); void handleSave(); }} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          {synced && isDrawerReadOnly && !pending && (
             <div style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '8px 10px', borderRadius: 6, border: NEUTRAL_BORDER, background: IPD_OPS_TOKENS.surfaceMuted, fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>
               <Lock size={13} aria-hidden />
-              <span>该需求同步自飞书项目，当前仅支持只读查看。</span>
+              <span>该需求同步自飞书项目，字段只读。</span>
             </div>
           )}
           {drawerError && <Alert variant="destructive">{drawerError}</Alert>}
+          {editing?.returnReason && <Alert>退回原因：{editing.returnReason}</Alert>}
+          {pending && <StatusPill tone="warn">待提出人验收</StatusPill>}
+          {pending && !readOnly && editing.canAccept && <>
+            <Textarea aria-label="退回原因" placeholder="退回修改时请填写原因" maxLength={1000} rows={2}
+              value={reason} disabled={busy} onChange={e => setReason(e.target.value)} />
+            <div className="rd-inline-actions">
+              <Button type="button" size="sm" disabled={busy} onClick={() => void handleSave('accept')}>验收通过（闭环）</Button>
+              <Button type="button" size="sm" variant="outline" disabled={busy}
+                onClick={() => void handleSave('return')}>退回修改</Button>
+            </div>
+          </>}
           <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
             <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>需求标题</span>
             <input
@@ -632,7 +664,8 @@ export function RequirementsView({
                 value={formStatus}
                 onValueChange={(v) => setFormStatus(v as IpdReqStatus)}
                 style={{ ...INPUT_STYLE, width: '100%' }}
-                options={IPD_REQ_STATUSES.map((k) => ({ value: k, label: k }))}
+                options={IPD_REQ_STATUSES.filter(k => k === editing?.status || (k !== pendingAcceptance && k !== '已发布'))
+                  .map(k => ({ value: k, label: requirementStatusLabel(k) }))}
               />
             </label>
           </div>
@@ -705,6 +738,10 @@ export function RequirementsView({
             </div>
             <div style={{ display: 'flex', gap: 8 }}>
               <button type="button" style={SECONDARY_BTN_STYLE} onClick={dismissOverlayFromButton}>关闭</button>
+              {!readOnly && editing && ['开发中', '已验证'].includes(editing.status) && (
+                <Button type="button" size="sm" variant="outline" disabled={busy}
+                  onClick={() => void handleSave('submit')}>提交验收</Button>
+              )}
               {!isDrawerReadOnly && (
                 <button type="submit" disabled={busy} style={PRIMARY_BTN_STYLE}>
                   {busy ? '保存中…' : editing ? '保存修改' : '确认创建'}

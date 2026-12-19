@@ -376,6 +376,7 @@ export async function syncMeegleWorkItemsToDb(
           project_id: item.projectId ?? null,
           title: item.title,
           description: item.description,
+          ...(item.riskType !== undefined && { risk_type: item.riskType }),
           risk_level: item.riskLevel,
           mitigation_plan: item.mitigationPlan,
           ...(!existingMeegle && { owner_name: '' }),

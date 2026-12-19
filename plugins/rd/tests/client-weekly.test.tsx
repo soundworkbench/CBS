@@ -27,6 +27,24 @@ afterEach(() => {
 });
 
 describe('周会看板', () => {
+  it('锁定项目列，多选偏好跨重新打开保留并可恢复默认', async () => {
+    const show = () => fireEvent.keyDown(screen.getByRole('button', { name: '显示列' }), { key: 'Enter' });
+    view();
+    show();
+    expect((await screen.findByRole('menuitemcheckbox', { name: '项目名称' })).getAttribute('aria-disabled')).toBe('true');
+    for (const name of ['风险及进展', '操作']) fireEvent.click(screen.getByRole('menuitemcheckbox', { name }));
+    expect(screen.queryByText('物料延期')).toBeNull();
+    expect(screen.queryByText('编辑周会')).toBeNull();
+    cleanup();
+    view();
+    expect(screen.queryByText('物料延期')).toBeNull();
+    expect(screen.queryByText('编辑周会')).toBeNull();
+    expect(screen.getByText(project.n)).toBeTruthy();
+    show();
+    fireEvent.click(await screen.findByRole('menuitem', { name: '恢复默认' }));
+    expect(screen.getByText('物料延期')).toBeTruthy();
+    expect(screen.getByText('编辑周会')).toBeTruthy();
+  });
   it('按北京时间周一分周，跨年仍归属同一周', () => {
     expect(weeklyMonday(Date.parse('2027-01-03T15:59:59Z'))).toBe('2026-12-28');
     expect(weeklyMonday(Date.parse('2027-01-03T16:00:00Z'))).toBe('2027-01-04');
