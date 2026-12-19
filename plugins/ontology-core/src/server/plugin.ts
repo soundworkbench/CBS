@@ -1,3 +1,6 @@
+import { statSync } from 'node:fs';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { Plugin } from '@nocobase/server';
 import { activeRoleScope, recoverStaleRoleHeader, type RoleRequest } from '../../../workbench-shell/src/server/roles';
 import { serverWorkbenchRegistry } from '../../../workbench-shell/src/shared/server-registry';
@@ -68,6 +71,39 @@ export class PluginOntologyCoreServer extends Plugin {
     return resolveActor(userId, activeRole, activeRoles, grants.map((row) => row.roleName), isApiKey);
   }
 
+  private async loadMetricsRegistryAdapter(explicitPath?: string) {
+    let resolved: string | undefined;
+    if (explicitPath) {
+      resolved = path.resolve(explicitPath);
+      if (!/\.(?:m?js)$/i.test(resolved)) {
+        throw new Error(`Invalid ONTOLOGY_METRICS_REGISTRY_PATH: expected a .mjs or .js file (${resolved})`);
+      }
+      const stat = statSync(resolved, { throwIfNoEntry: false });
+      if (!stat || !stat.isFile()) {
+        throw new Error(`Invalid ONTOLOGY_METRICS_REGISTRY_PATH: file not found (${resolved})`);
+      }
+    } else if (process.env.WORKBENCH_ORG_CONFIG_DIR) {
+      const candidate = path.resolve(process.env.WORKBENCH_ORG_CONFIG_DIR, '../../metrics/runtime-adapter.mjs');
+      const stat = statSync(candidate, { throwIfNoEntry: false });
+      if (stat?.isFile()) resolved = candidate;
+    }
+    if (!resolved) return;
+    try {
+      const mod = await import(pathToFileURL(resolved).href);
+      const register = typeof mod?.registerOntologyMetrics === 'function'
+        ? mod.registerOntologyMetrics
+        : typeof mod?.default?.registerOntologyMetrics === 'function'
+          ? mod.default.registerOntologyMetrics
+          : undefined;
+      if (register) {
+        await register(this.metricQueries, { sequelize: this.db.sequelize });
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      console.error(`[ontology-core] Failed to load metrics registry adapter (${resolved}): ${message}`);
+    }
+  }
+
   async load() {
     const config = readConfig();
     const store = new NativeStore(this.db);
@@ -83,6 +119,7 @@ export class PluginOntologyCoreServer extends Plugin {
       store.protect(definition.name, collection.model);
     }
     const service = new OntologyService(store, config.ONTOLOGY_ACTION_REQUIRE_CONFIRMATION, undefined, this.policyGate);
+    await this.loadMetricsRegistryAdapter(config.ONTOLOGY_METRICS_REGISTRY_PATH);
     const metrics = new MetricService(store, this.metricQueries);
     const knowledge = new KnowledgeService(store, metrics);
     const rpc = createMcp(service, knowledge, metrics);
