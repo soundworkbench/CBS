@@ -498,7 +498,7 @@ describe('AccessControlPanel 4-tab workflow & role-aware protection', () => {
       container.querySelector<HTMLButtonElement>('[data-testid="access-tab-audit"]')?.click();
     });
     expect(container.textContent).toContain('allowlist#101');
-    expect(container.textContent).toContain('不可变审计护栏');
+    expect(container.textContent).toContain('审计记录无法修改或删除');
     assertUiHygiene(container);
   });
 

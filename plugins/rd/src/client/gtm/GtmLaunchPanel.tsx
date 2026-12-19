@@ -84,10 +84,10 @@ export const GtmLaunchPanel: React.FC<GtmLaunchPanelProps> = ({
   const draft = useDraft('gtm:launch', {
     planCode: '',
     title: '',
-    productLine: '示例光学设备',
+    productLine: '',
     launchTier: 'tier1_flagship' as GtmLaunchTier,
     ipdGateAnchor: 'PDCP' as GtmIpdGateAnchor,
-    targetGaDate: '2027-03-31',
+    targetGaDate: '',
   });
   const { planCode, title, productLine, launchTier, ipdGateAnchor, targetGaDate } = draft.value;
 
@@ -118,8 +118,8 @@ export const GtmLaunchPanel: React.FC<GtmLaunchPanelProps> = ({
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!planCode.trim() || !title.trim()) {
-      setErrorMsg('请填写上市计划编码与标题');
+    if (!planCode.trim() || !title.trim() || !productLine.trim()) {
+      setErrorMsg('请填写上市计划编码、标题和所属产品线');
       return;
     }
     setBusyId(-1);
@@ -129,7 +129,7 @@ export const GtmLaunchPanel: React.FC<GtmLaunchPanelProps> = ({
         ...(productScopeId ? { product_tree_node_id: productScopeId } : {}),
         plan_code: planCode.trim(),
         title: title.trim(),
-        product_line: productLine.trim() || '示例光学设备',
+        product_line: productLine.trim(),
         launch_tier: launchTier,
         ipd_gate_anchor: ipdGateAnchor,
         target_ga_date: targetGaDate.trim() || null,
@@ -284,14 +284,14 @@ export const GtmLaunchPanel: React.FC<GtmLaunchPanelProps> = ({
               type="text"
               value={planCode}
               onChange={(e) => draft.update({ planCode: e.target.value })}
-              placeholder="计划编码（如 GTM-LP-2027-01）"
+              placeholder="计划编码"
               style={styles.control}
             />
             <input
               type="text"
               value={title}
               onChange={(e) => draft.update({ title: e.target.value })}
-              placeholder="上市计划标题（如 GRID14 旗舰上市）"
+              placeholder="上市计划标题"
               style={styles.control}
             />
             <input
@@ -316,6 +316,7 @@ export const GtmLaunchPanel: React.FC<GtmLaunchPanelProps> = ({
             <div style={styles.row}>
               <input
                 type="date"
+                aria-label="目标上市日期"
                 value={targetGaDate}
                 onChange={(e) => draft.update({ targetGaDate: e.target.value })}
                 style={styles.flexibleInput}

@@ -58,9 +58,9 @@ export const BusinessCaseSection: React.FC<BusinessCaseSectionProps> = ({
   onCreate,
   onFreeze,
 }) => {
-  const [projectCode, setProjectCode] = useState(selectedProjectCode || 'DEMO-G3-01');
-  const [productLine, setProductLine] = useState('工业测试设备');
-  const [title, setTitle] = useState('新一代便携式测试设备 Charter 商业论证');
+  const [projectCode, setProjectCode] = useState(selectedProjectCode);
+  const [productLine, setProductLine] = useState('');
+  const [title, setTitle] = useState('');
   const [scenario, setScenario] = useState<BusinessCaseScenario>('base');
   const [discountRatePct, setDiscountRatePct] = useState(10);
   const [rdCapexK, setRdCapexK] = useState(600);
@@ -143,15 +143,15 @@ export const BusinessCaseSection: React.FC<BusinessCaseSectionProps> = ({
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 10 }}>
               <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
                 项目代号
-                <input aria-label="项目代号" style={inputStyle} value={projectCode} onChange={(e) => setProjectCode(e.target.value)} required />
+                <input aria-label="项目代号" placeholder="请输入项目代号" style={inputStyle} value={projectCode} onChange={(e) => setProjectCode(e.target.value)} required />
               </label>
               <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
                 产品线
-                <input aria-label="产品线" style={inputStyle} value={productLine} onChange={(e) => setProductLine(e.target.value)} required />
+                <input aria-label="产品线" placeholder="请输入产品线" style={inputStyle} value={productLine} onChange={(e) => setProductLine(e.target.value)} required />
               </label>
               <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
                 商业论证标题
-                <input aria-label="商业论证标题" style={inputStyle} value={title} onChange={(e) => setTitle(e.target.value)} required />
+                <input aria-label="商业论证标题" placeholder="请输入商业论证标题" style={inputStyle} value={title} onChange={(e) => setTitle(e.target.value)} required />
               </label>
               <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
                 测算情景

@@ -1,5 +1,6 @@
 import { errorText } from '../api/feedback';
-import { Checkbox } from '@soundworkbench/workbench-kit/patterns';
+import { X } from 'lucide-react';
+import { Button, Checkbox } from '@soundworkbench/workbench-kit/patterns';
 import { dismissOverlayFromButton } from '../ui/overlayStack';
 import { ScrollableTable } from '../ui/WorkbenchDensity';
 import { Overlay } from '../ui/Overlay';
@@ -7,6 +8,7 @@ import React, { useId, useLayoutEffect, useRef, useState } from 'react';
 import {
   STANDARD_ROLE_DEFINITIONS,
   getStandardRoleLabel,
+  normalizeStandardRole,
   type AccessMemberRecord,
   type StandardWorkbenchRole,
 } from '../../shared/access-control/index';
@@ -33,6 +35,16 @@ export interface MembersRolesViewProps {
   currentUserId: string | null;
   canManageAccess: boolean;
   onMutated?: () => void;
+}
+
+// Older responses may include role codes in audit details and error messages.
+export function formatAccessRoles(text: string): string {
+  return text.replace(/\b[a-z_]+\b/g, (code) => {
+    if (code === 'root') return '超级管理员';
+    if (code === 'admin') return getStandardRoleLabel(code);
+    const role = normalizeStandardRole(code);
+    return role ? getStandardRoleLabel(role) : code;
+  });
 }
 
 function formatDateTime(iso: string | null): string {
@@ -154,7 +166,7 @@ export const MembersRolesView: React.FC<MembersRolesViewProps> = ({
   if (!canManageAccess) {
     return (
       <div style={bannerStyle('warning')} data-testid="members-readonly-notice">
-        当前账号为只读或非系统管理员角色（仅限 rd_builder / admin 角色管理成员与分配权限）。可切换至「6 角色权限矩阵」查看各角色职责边界。
+        仅系统管理员和宿主管理员可管理成员和分配权限。你可以在「权限矩阵」查看各角色的权限。
       </div>
     );
   }
@@ -164,7 +176,7 @@ export const MembersRolesView: React.FC<MembersRolesViewProps> = ({
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
       {feedback && <div style={bannerStyle('success')}>{feedback}</div>}
-      {error && <div style={bannerStyle('error')}>{error}</div>}
+      {error && <div style={bannerStyle('error')}>{formatAccessRoles(error)}</div>}
 
       <div style={{ ...cardStyle, display: 'flex', flexDirection: 'column', gap: '12px' }}>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' }}>
@@ -275,8 +287,8 @@ export const MembersRolesView: React.FC<MembersRolesViewProps> = ({
                         ))
                       )}
                       {member.hasProtectedHostRole && (
-                        <span style={pillStyle('neutral')} title="宿主特权角色受底层保护不可在此变更">
-                          宿主特权受保护
+                        <span style={pillStyle('neutral')} title="请在平台管理中调整此账号的管理员权限">
+                          平台权限受保护
                         </span>
                       )}
                     </div>
@@ -350,25 +362,21 @@ export const MembersRolesView: React.FC<MembersRolesViewProps> = ({
                   {editingMember.username && `账号 ${editingMember.username} · `}用户 ID #{editingMember.userId}
                 </div>
                 <div style={{ fontSize: '12px', color: AC_TOKENS.textMuted, marginTop: '2px' }}>
-                  仅可分配标准 6 角色；宿主特权角色 root / admin 受安全护栏隔离，禁止在此授予或移除。
+                  此处只能调整 6 种工作台角色，无法授予或移除超级管理员和宿主管理员权限。
                 </div>
               </div>
-              <button
-                type="button"
-                style={secondaryBtnStyle}
-                onClick={dismissOverlayFromButton}
-              >
-                关闭
-              </button>
+              <Button type="button" variant="ghost" size="icon-sm" aria-label="关闭" onClick={dismissOverlayFromButton}>
+                <X size={16} aria-hidden="true" />
+              </Button>
             </div>
 
             {isRemovingLastBuilder && (
               <div style={bannerStyle('warning')} data-testid="last-builder-lockout-hint">
-                防自锁护栏提示：当前系统仅剩最后一名系统管理员（rd_builder），取消勾选将被服务端拦截（409），请先为其他成员授予系统管理员角色后再降权。
+                这是最后一名系统管理员。请先将其他成员设为系统管理员，再移除此角色。
               </div>
             )}
 
-            {modalError && <div style={bannerStyle('error')}>{modalError}</div>}
+            {modalError && <div style={bannerStyle('error')}>{formatAccessRoles(modalError)}</div>}
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
               {STANDARD_ROLE_DEFINITIONS.map((roleDef) => {
@@ -394,10 +402,7 @@ export const MembersRolesView: React.FC<MembersRolesViewProps> = ({
                     />
                     <div style={{ flex: 1 }}>
                       <div style={{ fontSize: '13px', fontWeight: 600 }}>
-                        {roleDef.label}{' '}
-                        <span style={{ fontWeight: 400, color: AC_TOKENS.textMuted }}>
-                          ({roleDef.code})
-                        </span>
+                        {roleDef.label}
                       </div>
                       <div style={{ fontSize: '12px', color: AC_TOKENS.textSecondary, marginTop: '2px' }}>
                         {roleDef.summary}
@@ -410,7 +415,7 @@ export const MembersRolesView: React.FC<MembersRolesViewProps> = ({
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
               <label style={{ fontSize: '12px', fontWeight: 600, color: AC_TOKENS.textSecondary }}>
-                变更原因（记入不可变审计台账）
+                变更原因（记入操作审计）
               </label>
               <input
                 type="text"

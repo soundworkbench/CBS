@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import React from 'react';
+import { fireEvent, within } from '@testing-library/react';
 import { act } from 'react-dom/test-utils';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -245,6 +246,10 @@ describe('CommercialLoopPanel 3-Segment Interactive UI', () => {
     });
     expect(container.textContent).toContain('实时 NPV');
 
+    const form = within(container);
+    fireEvent.change(form.getByLabelText('项目代号'), { target: { value: 'PRJ-01' } });
+    fireEvent.change(form.getByLabelText('产品线'), { target: { value: '测量仪器' } });
+    fireEvent.change(form.getByLabelText('商业论证标题'), { target: { value: '年度商业论证' } });
     const saveBtn = Array.from(container.querySelectorAll('button')).find((b) =>
       b.textContent?.includes('保存商业论证'),
     );
@@ -253,6 +258,9 @@ describe('CommercialLoopPanel 3-Segment Interactive UI', () => {
       saveBtn!.click();
     });
     expect(api.createBusinessCase).toHaveBeenCalledTimes(1);
+    expect(api.createBusinessCase).toHaveBeenCalledWith(expect.objectContaining({
+      project_code: 'PRJ-01', product_line: '测量仪器', title: '年度商业论证',
+    }));
   });
 
   it('switches to Roadmap Dependencies tab, renders SVG redline graph, and surfaces 409 cycle errors', async () => {
