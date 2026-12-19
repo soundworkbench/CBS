@@ -1,0 +1,152 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { Database } from '@nocobase/database';
+import type { ActionContext } from '@nocobase/server';
+import { QMS_ROLES } from '../src/shared/roles';
+import { createQmsActions } from '../src/server/actions';
+import { queryCanonicalDbRoles, requireQmsRole } from '../src/server/access-control';
+import { setQmsBlueprintProvider } from '../src/server/blueprint';
+
+function makeMockDb(roleMap: Record<string, string[]>, options?: { failRolesQuery?: boolean }) {
+  const findAll = vi.fn(async ({ where }: { where: { userId?: string | number; user_id?: string | number } }) => {
+    if (options?.failRolesQuery) throw new Error('db connection lost');
+    const key = String(where.userId ?? where.user_id ?? '');
+    return (roleMap[key] ?? []).map((roleName) => ({ roleName }));
+  });
+  const db = {
+    getCollection: (name: string) => {
+      if (name === 'rolesUsers') return { model: { findAll } };
+      if (name === 'qms_audit_logs') return { model: { findAll: vi.fn(async () => []) } };
+      return null;
+    },
+    getRepository: () => null,
+  } as unknown as Database;
+  return { db, findAll };
+}
+
+function makeCtx(overrides?: {
+  method?: string;
+  userId?: string | number | null;
+  isGuest?: boolean;
+  spoofedRoles?: string[];
+  spoofedHeaderRole?: string;
+}): ActionContext {
+  const headers: Record<string, string> = {};
+  if (overrides?.spoofedHeaderRole) {
+    headers['x-role'] = overrides.spoofedHeaderRole;
+  }
+  return {
+    method: overrides?.method ?? 'GET',
+    request: { method: overrides?.method ?? 'GET', headers },
+    state: {
+      currentRole: overrides?.spoofedHeaderRole,
+      currentUser:
+        overrides?.userId === null || overrides?.userId === undefined
+          ? undefined
+          : {
+              id: overrides.userId,
+              isGuest: overrides.isGuest ?? false,
+              roles: overrides.spoofedRoles ?? [],
+            },
+    },
+    status: 200,
+    body: undefined,
+    set: vi.fn(),
+  } as unknown as ActionContext;
+}
+
+describe('QMS Fail-Closed 6-role auth, access & systemBlueprint endpoints', () => {
+  afterEach(() => {
+    setQmsBlueprintProvider(null);
+  });
+
+  it('rejects anonymous and guest requests with 401 on both access and systemBlueprint', async () => {
+    const { db } = makeMockDb({});
+    const actions = createQmsActions(db);
+
+    for (const ctx of [makeCtx(), makeCtx({ userId: '10', isGuest: true }), makeCtx({ userId: 'anonymous' })]) {
+      await actions.access(ctx, async () => {});
+      expect(ctx.status).toBe(401);
+
+      const bpCtx = makeCtx({ userId: (ctx.state.currentUser as { id?: string } | undefined)?.id, isGuest: (ctx.state.currentUser as { isGuest?: boolean } | undefined)?.isGuest });
+      await actions.systemBlueprint(bpCtx, async () => {});
+      expect(bpCtx.status).toBe(401);
+    }
+  });
+
+  it('never trusts client X-Role header or session currentUser.roles and fails closed with 403', async () => {
+    const { db } = makeMockDb({ '42': [] });
+    const actions = createQmsActions(db);
+    const ctx = makeCtx({
+      userId: '42',
+      spoofedRoles: ['qms_admin', 'root'],
+      spoofedHeaderRole: 'qms_admin',
+    });
+
+    await actions.access(ctx, async () => {});
+    expect(ctx.status).toBe(403);
+  });
+
+  it('memoizes DB role lookup within a single HTTP request (ctx.state) and re-queries on next request', async () => {
+    const roleMap: Record<string, string[]> = { '7': ['qms_qe'] };
+    const { db, findAll } = makeMockDb(roleMap);
+
+    const ctx1 = makeCtx({ userId: '7' });
+    const r1 = await queryCanonicalDbRoles(db, '7', ctx1);
+    const r2 = await queryCanonicalDbRoles(db, '7', ctx1);
+    expect(r1.roles).toEqual(['qms_qe']);
+    expect(r2.roles).toEqual(['qms_qe']);
+    expect(findAll).toHaveBeenCalledTimes(1);
+
+    // Revoke role in DB -> new request sees revocation immediately (0ms lag).
+    roleMap['7'] = [];
+    const ctx2 = makeCtx({ userId: '7' });
+    await expect(requireQmsRole(ctx2, db)).rejects.toMatchObject({ status: 403 });
+  });
+
+  it('authorizes all 6 QMS roles with Chinese roleLabel and scoped capabilities', async () => {
+    for (const role of QMS_ROLES) {
+      const { db } = makeMockDb({ '100': [role] });
+      const actions = createQmsActions(db);
+      const ctx = makeCtx({ userId: '100' });
+
+      await actions.access(ctx, async () => {});
+      expect(ctx.status).toBe(200);
+      const body = ctx.body as { roleLabel: string; canAccess: boolean; capabilities: Record<string, boolean> };
+      expect(body.canAccess).toBe(true);
+      expect(body.roleLabel).not.toContain('qms_');
+      expect(body.capabilities.canAccessWorkbench).toBe(true);
+      expect(body.capabilities.canViewBlueprint).toBe(true);
+      expect(body.capabilities.canManageSettings).toBe(role === 'qms_admin');
+      expect(body.capabilities.canReadAuditLogs).toBe(role === 'qms_admin' || role === 'qms_qa_mgr');
+    }
+  });
+
+  it('fails closed with 403 when DB role verification throws', async () => {
+    const { db } = makeMockDb({ '55': ['qms_admin'] }, { failRolesQuery: true });
+    const actions = createQmsActions(db);
+    const ctx = makeCtx({ userId: '55' });
+
+    await actions.access(ctx, async () => {});
+    expect(ctx.status).toBe(403);
+  });
+
+  it('serves neutral systemBlueprint HTML to any authenticated user (200), rejects non-GET (405), and supports private override hook', async () => {
+    const { db } = makeMockDb({ '88': [] });
+    const actions = createQmsActions(db);
+
+    const postCtx = makeCtx({ method: 'POST', userId: '88' });
+    await actions.systemBlueprint(postCtx, async () => {});
+    expect(postCtx.status).toBe(405);
+
+    const getCtx = makeCtx({ method: 'GET', userId: '88' });
+    await actions.systemBlueprint(getCtx, async () => {});
+    expect(getCtx.status).toBe(200);
+    expect((getCtx.body as { html: string }).html).toContain('质量工作台系统蓝图');
+
+    setQmsBlueprintProvider(() => '<main><h1>定制质量蓝图</h1></main>');
+    const overrideCtx = makeCtx({ method: 'GET', userId: '88' });
+    await actions.systemBlueprint(overrideCtx, async () => {});
+    expect(overrideCtx.status).toBe(200);
+    expect((overrideCtx.body as { html: string }).html).toContain('定制质量蓝图');
+  });
+});

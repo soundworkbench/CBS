@@ -1,0 +1,38 @@
+.sw-qms-root {
+  color: var(--foreground);
+  background: var(--background);
+  min-height: 100%;
+}
+
+.sw-qms-root .qms-skeleton-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--muted-foreground);
+}
+
+.sw-qms-root .qms-skeleton-list {
+  margin: 12px 0 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--muted-foreground);
+}
+
+.sw-qms-root .qms-blueprint-frame {
+  width: 100%;
+  min-height: calc(100vh - 180px);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md, 8px);
+  background: var(--card);
+  display: block;
+}
+
+.sw-qms-root .qms-panel-fallback {
+  padding: 24px;
+  color: var(--muted-foreground);
+  font-size: 14px;
+}
