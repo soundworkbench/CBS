@@ -635,7 +635,8 @@ export function TasksWbsView({
       </div>
 
       <TaskEditDrawer
-        task={readOnly ? null : editingTask}
+        task={editingTask}
+        readOnly={readOnly}
         projectName={editingTask ? availableProjects.find((p) => p.projectId === editingTask.projectId)?.projectName : undefined}
         allTasks={data?.flat ?? []}
         submitting={submitting}
