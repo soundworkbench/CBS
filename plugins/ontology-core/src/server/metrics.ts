@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { ActionError, READ_ROLES, requireRole, ROLE, visibleTo, type Actor } from './authorization';
 import { TABLE } from './collections';
@@ -20,8 +20,17 @@ const listing = z.object({ ...page, domain_id: key.optional() }).strict();
 export type MetricView = z.infer<typeof definition> & {
   id: string; lock_version: number; created_at: string; updated_at: string;
 };
+export type MetricViewInput = z.input<typeof definition>;
 type MetricRow = { dimensions: Record<string, string | null>; value: number };
 type Executor = (reader: Reader, dimensions: readonly string[]) => Promise<MetricRow[]>;
+
+function deterministicViewId(metricCode: string): string {
+  const bytes = createHash('sha256').update(`ontology-metric-view:${metricCode}`, 'utf8').digest().subarray(0, 16);
+  bytes[6] = (bytes[6]! & 0x0f) | 0x50;
+  bytes[8] = (bytes[8]! & 0x3f) | 0x80;
+  const hex = bytes.toString('hex');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
+}
 
 function countBy(table: typeof TABLE.entities | typeof TABLE.conflicts): Executor {
   return async (reader, fields) => {
@@ -43,6 +52,7 @@ function countBy(table: typeof TABLE.entities | typeof TABLE.conflicts): Executo
 
 export class MetricQueryRegistry {
   private readonly sources = new Map<string, { fields: Set<string>; execute: Executor }>();
+  private readonly views = new Map<string, MetricView>();
 
   constructor() {
     this.register('ontology_entity_counts', ['entity_type', 'owner_line', 'status'], countBy(TABLE.entities));
@@ -56,6 +66,32 @@ export class MetricQueryRegistry {
     return () => {
       if (this.sources.get(name) === source) this.sources.delete(name);
     };
+  }
+
+  registerView(viewInput: unknown) {
+    const values = parse(definition, viewInput);
+    this.resolve(values.source_view_key, values.allowed_dimensions_json);
+    if (this.views.has(values.metric_code)) throw new Error('Metric view already registered');
+    const now = new Date().toISOString();
+    const view: MetricView = {
+      ...values,
+      id: deterministicViewId(values.metric_code),
+      lock_version: 0,
+      created_at: now,
+      updated_at: now,
+    };
+    this.views.set(values.metric_code, view);
+    return () => {
+      if (this.views.get(values.metric_code) === view) this.views.delete(values.metric_code);
+    };
+  }
+
+  listViews(): MetricView[] {
+    return Array.from(this.views.values());
+  }
+
+  getView(metricCode: string): MetricView | undefined {
+    return this.views.get(metricCode);
   }
 
   resolve(name: string, fields: readonly string[]) {
@@ -72,9 +108,16 @@ export class MetricService {
 
   async activeViews(actor: Actor, domain_id?: string) {
     requireRole(actor, ...READ_ROLES);
-    const views = [];
-    const where = { status: 'active', ...(domain_id && { domain_id }) };
-    for await (const row of scanRows<MetricView>(this.store, TABLE.metrics, where)) {
+    const views: MetricView[] = [];
+    const seen = new Set<string>();
+    for await (const row of scanRows<MetricView>(this.store, TABLE.metrics, { status: 'active' })) {
+      seen.add(row.metric_code);
+      if (domain_id && row.domain_id !== domain_id) continue;
+      if (visibleTo(actor, row)) views.push(row);
+    }
+    for (const row of this.registry.listViews()) {
+      if (row.status !== 'active' || seen.has(row.metric_code)) continue;
+      if (domain_id && row.domain_id !== domain_id) continue;
       if (visibleTo(actor, row)) views.push(row);
     }
     return views;
@@ -121,8 +164,9 @@ export class MetricService {
   async queryMetric(actor: Actor, input: unknown) {
     requireRole(actor, ...READ_ROLES);
     const { metric_code, dimensions } = parse(query, input);
-    const view = await this.store.one<MetricView>(TABLE.metrics, { metric_code, status: 'active' });
-    if (!view || !visibleTo(actor, view)) throw new ActionError(403, 'Metric unavailable');
+    const dbView = await this.store.one<MetricView>(TABLE.metrics, { metric_code, status: 'active' });
+    const view = dbView ?? this.registry.getView(metric_code);
+    if (!view || view.status !== 'active' || !visibleTo(actor, view)) throw new ActionError(403, 'Metric unavailable');
     if (!Array.isArray(view.allowed_dimensions_json) ||
         dimensions.some(name => !view.allowed_dimensions_json.includes(name))) {
       throw new ActionError(400, 'Dimension unavailable');
