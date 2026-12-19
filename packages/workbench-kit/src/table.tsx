@@ -4,11 +4,12 @@ import {
   getFilteredRowModel, getPaginationRowModel, getSortedRowModel, useReactTable,
   type ColumnDef, type FilterFn, type Table as TableModel,
 } from '@tanstack/react-table'
-import { ArrowDown, ArrowUp, ArrowUpDown, Columns3 } from 'lucide-react'
+import { ArrowDown, ArrowUp, ArrowUpDown, ChevronDown, ChevronRight, Columns3 } from 'lucide-react'
 import { Button, Checkbox, Label } from './controls'
 import { Popover, PopoverContent, PopoverTrigger } from './interaction'
 import { Alert, EmptyState, Skeleton } from './feedback'
 import { WorkbenchDataTableToolbar, WorkbenchPagination } from './content'
+import { cn } from './utils'
 
 export { WorkbenchColumnToggle, type WorkbenchColumnToggleProps } from './table-controls'
 
@@ -37,6 +38,86 @@ export function TableCell(props: React.ComponentPropsWithoutRef<'td'>) {
 }
 export function TableCaption(props: React.ComponentPropsWithoutRef<'caption'>) {
   return <caption data-slot="table-caption" {...props} />
+}
+
+export interface WorkbenchTreeCellProps {
+  /** Zero-based nesting depth (indented by depth * 20px). */
+  depth: number
+  /** Whether this node has children and renders the 20x20 toggle button. */
+  hasChildren?: boolean
+  expanded?: boolean
+  onToggle?: () => void
+  toggleLabel?: string
+  /** Optional per-ancestor-level visibility flags for continuous 1px vertical guide lines. */
+  ancestorGuides?: readonly boolean[]
+  /** When true, stops the immediate parent guide line at mid-row. */
+  isLast?: boolean
+  className?: string
+  children: React.ReactNode
+}
+
+export function WorkbenchTreeCell({
+  depth,
+  hasChildren = false,
+  expanded = false,
+  onToggle,
+  toggleLabel,
+  ancestorGuides,
+  isLast = false,
+  className,
+  children,
+}: WorkbenchTreeCellProps) {
+  const safeDepth = Math.max(0, Math.floor(depth))
+  const levels = ancestorGuides
+    ? ancestorGuides.slice(0, safeDepth)
+    : Array.from({ length: safeDepth }, () => true)
+  const resolvedLabel = toggleLabel ?? (expanded ? '收起子节点' : '展开子节点')
+
+  return (
+    <div
+      data-slot="tree-cell"
+      data-depth={safeDepth}
+      className={cn('sw-tree-cell', className)}
+      style={{ '--sw-tree-depth': safeDepth } as React.CSSProperties}
+    >
+      {safeDepth > 0 && (
+        <span className="sw-tree-guides" data-slot="tree-guides" aria-hidden="true">
+          {levels.map((visible, level) =>
+            visible ? (
+              <span
+                key={level}
+                className="sw-tree-guide-line"
+                data-slot="tree-guide-line"
+                data-level={level}
+                data-last={isLast && level === safeDepth - 1 ? 'true' : undefined}
+                style={{ '--sw-tree-guide-level': level } as React.CSSProperties}
+              />
+            ) : null,
+          )}
+        </span>
+      )}
+      {hasChildren ? (
+        <button
+          type="button"
+          className="sw-tree-toggle"
+          data-slot="tree-toggle"
+          aria-expanded={expanded}
+          aria-label={resolvedLabel}
+          onClick={event => {
+            event.stopPropagation()
+            onToggle?.()
+          }}
+        >
+          {expanded ? <ChevronDown size={14} aria-hidden /> : <ChevronRight size={14} aria-hidden />}
+        </button>
+      ) : (
+        <span className="sw-tree-leaf-spacer" data-slot="tree-leaf-spacer" aria-hidden="true" />
+      )}
+      <span className="sw-tree-label" data-slot="tree-label">
+        {children}
+      </span>
+    </div>
+  )
 }
 
 export interface WorkbenchColumn<Row> {

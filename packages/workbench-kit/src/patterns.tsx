@@ -10,6 +10,7 @@ export * from './status-pill'
 export * from './hover-card'
 export * from './content'
 export * from './layout'
+export * from './interaction-patterns'
 
 export function WorkbenchTabs<Key extends string>({ label, items, value, onChange, disabled }: {
   label: string; items: readonly { key: Key; label: string }[]; value: Key
