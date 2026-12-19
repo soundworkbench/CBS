@@ -1,3 +1,4 @@
+import { invalidateMembership } from './project-scope';
 import { captureWeekly, weeklyColumns, weeklyObservation } from './weekly';
 import { isNodeSpace } from './meegle-writeback/node-space';
 import { localFields, type Row } from './meegle-writeback/contract';
@@ -406,6 +407,7 @@ export async function syncMeegleToDb(
         workflowNodesCount = payload.workflow.nodes.length;
       }
     });
+    invalidateMembership();
 
     return {
       ok: true,
@@ -534,6 +536,7 @@ export async function syncMeegleToDb(
       totalNodes += wf.nodes.length;
     }
   });
+  invalidateMembership();
 
   return {
     ok: true,

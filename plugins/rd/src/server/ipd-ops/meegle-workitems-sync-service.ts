@@ -1,3 +1,4 @@
+import { invalidateMembership } from '../project-scope';
 import { deferRead, lockIncoming, mergeIncoming, skipIncoming, syncTimesheets } from '../meegle-writeback/item-sync';
 import { consumeEcho, taskObservation } from '../meegle-writeback/echo';
 import type { Database } from '@nocobase/database';
@@ -754,6 +755,7 @@ export async function syncMeegleWorkItemsToDb(
       sheetCounts = await syncTimesheets(db, transaction, payload.timesheets, syncedAt);
     }
   });
+  invalidateMembership();
 
   return {
     ok: true,

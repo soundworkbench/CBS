@@ -1,3 +1,4 @@
+import { unarchivedNodes } from '../workflow-node-query';
 import { projectScope } from '../project-scope';
 import type { Database } from '@nocobase/database';
 import { z } from 'zod';
@@ -222,7 +223,7 @@ async function probeTableRowCount(db: Database, tableName: string | null): Promi
       const reg = await db.sequelize.query('SELECT to_regclass($1) AS rel', { bind: [tableName] });
       const regRows = extractSqlRows(reg);
       if (!regRows[0]?.rel) return 0;
-      const cnt = await db.sequelize.query(`SELECT COUNT(*)::int AS cnt FROM "${tableName}"`);
+      const cnt = await db.sequelize.query(`SELECT COUNT(*)::int AS cnt FROM "${tableName}"${tableName === 'rd_workflow_nodes' ? ' WHERE archived IS NOT TRUE' : ''}`);
       const cntRows = extractSqlRows(cnt);
       return Number(cntRows[0]?.cnt ?? 0);
     } catch {
@@ -233,7 +234,10 @@ async function probeTableRowCount(db: Database, tableName: string | null): Promi
   const col = db.getCollection(tableName);
   if (col?.model && typeof col.model.findAll === 'function') {
     try {
-      const rows = await col.model.findAll();
+      const rows = await col.model.findAll({
+        raw: true, attributes: ['id'],
+        ...(tableName === 'rd_workflow_nodes' && { where: unarchivedNodes(db) }),
+      });
       return Array.isArray(rows) ? rows.length : 0;
     } catch {
       return null;
@@ -273,7 +277,7 @@ async function probeTableRowCountsBatch(
       if (existingTables.length > 0) {
         // Single UNION ALL query across all existing tables (identifiers strictly validated by SAFE_TABLE_IDENT_RE)
         const unionSql = existingTables
-          .map((tbl) => `SELECT '${tbl}'::text AS tbl, COUNT(*)::int AS cnt FROM "${tbl}"`)
+          .map((tbl) => `SELECT '${tbl}'::text AS tbl, COUNT(*)::int AS cnt FROM "${tbl}"${tbl === 'rd_workflow_nodes' ? ' WHERE archived IS NOT TRUE' : ''}`)
           .join(' UNION ALL ');
         const cntRes = await db.sequelize.query(unionSql);
         for (const r of extractSqlRows(cntRes)) {
@@ -313,7 +317,12 @@ export async function listDataGapRegistry(
   filter: { domain?: string; status?: string } = {},
 ) {
   const col = db.getCollection('rd_data_gap_registry');
-  const overrideRows = col?.model?.findAll ? await col.model.findAll({ order: [['id', 'ASC']] }) : [];
+  const overrideRows = col?.model?.findAll ? await col.model.findAll({
+    order: [['id', 'ASC']], raw: true,
+    attributes: ['id', 'metric_key', 'metric_label', 'domain', 'is_financial', 'source_system', 'source_field',
+      'definition', 'owner_role', 'status', 'gap_description', 'integration_plan_status', 'probe_table',
+      'lock_version', 'updated_at', 'updatedAt'],
+  }) : [];
   const overridesByKey = new Map<string, Record<string, any>>();
   for (const r of overrideRows) {
     const p = toPlainRow(r);
@@ -514,11 +523,11 @@ export async function upsertDataGapRegistry(
 
 // ==================== Executive / Dual-Mode Summaries ====================
 
-async function safeFindAll(db: Database, collectionName: string): Promise<Record<string, any>[]> {
+async function safeFindAll(db: Database, collectionName: string, attributes: string[]): Promise<Record<string, any>[]> {
   const col = db.getCollection(collectionName);
   if (!col?.model || typeof col.model.findAll !== 'function') return [];
   try {
-    const rows = await col.model.findAll();
+    const rows = await col.model.findAll({ raw: true, attributes });
     return Array.isArray(rows) ? rows.map(toPlainRow) : [];
   } catch {
     return [];
@@ -531,7 +540,10 @@ async function readSummaryRows(
   attributes: readonly string[],
 ): Promise<Record<string, any>[]> {
   // An unavailable collection must not manufacture a zero project, issue or RMA count.
-  const rows = await requireModel(db, collectionName).findAll({ attributes: [...attributes], raw: true });
+  const rows = await requireModel(db, collectionName).findAll({
+    attributes: [...attributes], raw: true,
+    ...(collectionName === 'rd_workflow_nodes' && { where: { node_type: 'gate', ...unarchivedNodes(db) } }),
+  });
   return rows.map(toPlainRow);
 }
 
@@ -696,12 +708,12 @@ export async function getBizOverviewSummary(db: Database, actor: ProductWorkbenc
     readSummaryRows(db, 'rd_product_project_links', ['project_work_item_id', 'product_id']),
     readSummaryRows(db, 'rd_ipd_issues', ['status', 'createdAt']),
     readSummaryRows(db, 'rd_rma_feedbacks', ['id']),
-    readSummaryRows(db, 'rd_workflow_nodes', ['project_work_item_id', 'node_type', 'status', 'actual_end', 'delay_days', 'name', 'code', 'stage_label', 'owner_name']),
+    readSummaryRows(db, 'rd_workflow_nodes', ['project_work_item_id', 'node_type', 'status', 'actual_end', 'delay_days', 'name', 'code', 'stage_label', 'archived']),
     readAuthoritativePlanningOntology(db, { canViewBusinessFinancials: false }),
-    safeFindAll(db, 'rd_ipd_timesheets'),
-    safeFindAll(db, 'rd_insight_recommendations'),
-    safeFindAll(db, 'rd_ipd_risks'),
-    safeFindAll(db, 'rd_plm_compliance_certs'),
+    safeFindAll(db, 'rd_ipd_timesheets', ['hours', 'entry_date', 'project_id', 'department']),
+    safeFindAll(db, 'rd_insight_recommendations', ['id', 'rec_code', 'title', 'product_line', 'priority', 'rec_type', 'status']),
+    safeFindAll(db, 'rd_ipd_risks', ['id', 'risk_code', 'title', 'risk_level', 'owner_name', 'status']),
+    safeFindAll(db, 'rd_plm_compliance_certs', ['id', 'cert_no', 'cert_type', 'product_name', 'material', 'expires_at']),
     canFin ? readActualReviews(db) : [],
     canFin ? readSummaryRows(db, 'rd_product_lead_attributions', ['attributed_booked_rev_k']) : [],
   ]);
@@ -816,7 +828,7 @@ export async function getBizOverviewSummary(db: Database, actor: ProductWorkbenc
     }
   }
 
-  const gates = nodes.filter((n) => n.node_type === 'gate' && activeIds.has(String(n.project_work_item_id)));
+  const gates = nodes.filter((n) => n.archived !== true && n.node_type === 'gate' && activeIds.has(String(n.project_work_item_id)));
   const isFinished = (gate: Record<string, any>) => gate.status === 'finished' || gate.status === 'done';
   const topReviews = gates
     .filter((g) => !isFinished(g))
@@ -1041,9 +1053,9 @@ export async function getGrowthSummary(
   };
   const [gtmResult, plrRows, leadAttrRows, simRows] = await Promise.all([
     getGtmSummary(db, { canViewBusinessFinancials: false }).catch(() => null),
-    actor.canViewBusinessFinancials ? safeFindAll(db, 'rd_post_launch_reviews') : Promise.resolve([]),
-    actor.canViewBusinessFinancials ? safeFindAll(db, 'rd_product_lead_attributions') : Promise.resolve([]),
-    actor.canViewBusinessFinancials ? safeFindAll(db, 'rd_commercial_simulations') : Promise.resolve([]),
+    actor.canViewBusinessFinancials ? safeFindAll(db, 'rd_post_launch_reviews', ['record_mode', 'actual_net_revenue_k', 'actual_arr_k']) : Promise.resolve([]),
+    actor.canViewBusinessFinancials ? safeFindAll(db, 'rd_product_lead_attributions', ['attributed_booked_rev_k']) : Promise.resolve([]),
+    actor.canViewBusinessFinancials ? safeFindAll(db, 'rd_commercial_simulations', ['id']) : Promise.resolve([]),
   ]);
   if (gtmResult) {
     launchReadiness = gtmResult.launch_plans;
