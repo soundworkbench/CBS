@@ -1,0 +1,124 @@
+import assert from 'node:assert/strict';
+import { readdirSync } from 'node:fs';
+import { beforeEach, test } from 'node:test';
+import { allPlugins } from './plugin-scope.mjs';
+import { runScope, shardFor } from './run-scope.mjs';
+
+const base = 'a'.repeat(40);
+const pr = { CI_EVENT_NAME: 'pull_request', CI_BASE_SHA: base };
+const node = process.execPath;
+const guard = ['npm', 'run', 'check:guard'];
+const web = ['npm', 'run', 'test:web'];
+const shell = 'plugins/workbench-shell';
+const kit = 'packages/workbench-kit';
+const workspace = (step, dirs) => ['npm', 'run', step, ...dirs.map(dir => '--workspace=' + dir)];
+const buildTest = dirs => [workspace('build', dirs), workspace('test', dirs)];
+const runtime = [
+  [node, 'scripts/build-optional-runtime.mjs', 'grid'],
+  [node, 'scripts/build-optional-runtime.mjs', 'charts'],
+  [node, '--test', 'scripts/runtime.test.mjs'],
+];
+
+beforeEach(t => {
+  t.mock.method(console, 'log', () => {});
+  t.mock.method(console, 'warn', () => {});
+});
+
+function simulate(args, env, files = []) {
+  const commands = [];
+  const git = [];
+  runScope(args, env, (command, argv) => {
+    if (command !== 'git') return commands.push([command, ...argv]);
+    git.push(argv);
+    if (files instanceof Error) throw files;
+    return files.join('\0') + '\0';
+  });
+  return { commands, git };
+}
+
+function unit(shard, files, env = pr, incremental = true) {
+  const args = ['unit-test', '--shard=' + shard + '/4'];
+  if (incremental) args.push('--incremental');
+  return simulate(args, env, files);
+}
+
+test('full shards cover every workspace once, including future plugins and packages', () => {
+  const groups = [1, 2, 3, 4].map(n => unit(n, [], {}, false).commands);
+  assert.deepEqual(groups[0], [
+    [node, '--test', 'scripts/plugin-scope.test.mjs', 'scripts/guard-fast.test.mjs',
+      'scripts/plugin-archive.test.mjs', 'scripts/client-chunks.test.mjs',
+      'scripts/build-workbench-plugin.test.mjs', 'scripts/run-scope.test.mjs'],
+    ...buildTest([kit]), guard,
+  ]);
+  const platform = ['plugins/auth-oidc', 'plugins/ontology-core', shell];
+  assert.deepEqual(groups[1], [...buildTest(platform), ...runtime, guard]);
+  assert.deepEqual(groups[2], [...buildTest(['plugins/rd']), guard]);
+  const extra = readdirSync(new URL('../packages/', import.meta.url), { withFileTypes: true })
+    .filter(entry => entry.isDirectory() && entry.name !== 'node_modules' && entry.name !== 'workbench-kit')
+    .map(entry => 'packages/' + entry.name);
+  const remaining = [...extra, ...allPlugins.filter(dir => !platform.includes(dir) && dir !== 'plugins/rd')];
+  assert.deepEqual(groups[3], [...buildTest(remaining), web, guard]);
+  for (const dir of ['plugins/planning', 'plugins/hub', 'plugins/insights', 'plugins/future', 'packages/new']) {
+    assert.equal(shardFor(dir), 4);
+  }
+});
+
+test('only opted-in pull requests with usable bases may narrow a shard', () => {
+  const full = unit(3, [], {}, false).commands;
+  for (const env of [{}, { ...pr, CI_EVENT_NAME: 'merge_group' }, { ...pr, CI_EVENT_NAME: 'push' },
+    { ...pr, CI_BASE_SHA: undefined }, { ...pr, CI_BASE_SHA: '0'.repeat(40) }, { ...pr, CI_BASE_SHA: 'HEAD' }]) {
+    assert.deepEqual(unit(3, ['plugins/hub/file'], env), { commands: full, git: [] });
+  }
+  assert.deepEqual(unit(3, ['plugins/hub/file'], pr, false), { commands: full, git: [] });
+  assert.deepEqual(unit(3, new Error('unknown revision')).commands, full);
+});
+
+test('shared paths, empty diffs and unknown workspaces restore the entire suite', () => {
+  for (const n of [1, 2, 3, 4]) {
+    const full = unit(n, [], {}, false).commands;
+    assert.deepEqual(unit(n, []).commands, full);
+    for (const path of ['package.json', 'pnpm-lock.yaml', 'package-lock.json', 'scripts/run-scope.mjs',
+      '.github/workflows/ci.yml', kit + '/src/index.tsx', 'plugins/deleted/page.tsx', 'README.md']) {
+      assert.deepEqual(unit(n, ['plugins/auth-oidc/a', path]).commands, full);
+    }
+  }
+});
+
+test('NUL-separated PR diff intersects each shard and skips empty work without running npm', () => {
+  const paths = ['plugins/auth-oidc/file\nname', 'plugins/auth-oidc/b', 'plugins/rd/file'];
+  assert.deepEqual(unit(1, paths), {
+    git: [['diff', '--name-only', '--no-renames', '-z', base, 'HEAD', '--']], commands: [],
+  });
+  assert.match(console.log.mock.calls[0].arguments.join(' '), /1\/4.*skip/);
+  assert.deepEqual(unit(2, paths).commands, [...buildTest(['plugins/auth-oidc']), guard]);
+  assert.deepEqual(unit(3, paths).commands, [...buildTest(['plugins/rd']), guard]);
+  assert.deepEqual(unit(4, paths).commands, [web]);
+  assert.deepEqual(unit(4, ['plugins/auth-oidc/a']).commands, []);
+});
+
+test('shell changes exercise runtime and direct consumers, web-only changes run just web tests', () => {
+  const files = [shell + '/src/client/index.tsx'];
+  assert.deepEqual(unit(2, files).commands, [...buildTest(['plugins/ontology-core', shell]), ...runtime, guard]);
+  assert.deepEqual(unit(4, files).commands, [...buildTest(['plugins/hub']), web, guard]);
+  assert.deepEqual(unit(4, ['apps/workbench-web/src/App.tsx']).commands, [web]);
+  assert.deepEqual(unit(4, ['plugins/planning/src/file']).commands, [...buildTest(['plugins/planning']), web, guard]);
+});
+
+test('legacy commands retain local selection, plugin-only execution and typecheck flags', () => {
+  const local = simulate(['affected'], {}, ['plugins/rd/a']);
+  assert.deepEqual(local.commands, buildTest(['plugins/rd']));
+  assert.deepEqual(local.git[2], ['ls-files', '--others', '--exclude-standard', '-z']);
+  assert.deepEqual(simulate(['unit-test'], pr).commands, [...buildTest(allPlugins), ...runtime]);
+  assert.deepEqual(simulate(['typecheck'], { CI_BASE_SHA: '' }).commands, [
+    [...workspace('typecheck', allPlugins), '--', '--incremental', '--tsBuildInfoFile', '.typecheck.tsbuildinfo'],
+  ]);
+});
+
+test('invalid shard options and command failures fail the job', () => {
+  for (const arg of ['--shard=0/4', '--shard=5/4', '--shard=1/3', '--shard=1', '--other']) {
+    assert.throws(() => simulate(['unit-test', arg], {}), /Invalid scope option/);
+  }
+  assert.throws(() => simulate(['unit-test', '--shard=1/4', '--shard=2/4'], {}), /Invalid scope option/);
+  assert.throws(() => runScope(['unit-test', '--shard=3/4'], {}, () => { throw new Error('build failed'); }),
+    /build failed/);
+});

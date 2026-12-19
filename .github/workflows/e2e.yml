@@ -1,6 +1,8 @@
 name: Workbench E2E
 on:
   pull_request:
+  merge_group:
+    types: [checks_requested]
   push:
     branches: [main]
 permissions:
@@ -46,7 +48,11 @@ jobs:
         with:
           node-version: '22'
       - uses: pnpm/action-setup@v4
-      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - uses: actions/cache@v4
+        with:
+          path: ~/.local/share/pnpm/store
+          key: pnpm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
+      - run: pnpm install --frozen-lockfile --ignore-scripts --store-dir ~/.local/share/pnpm/store
       - run: npm run build:web
       - run: |
           npm install --prefix "$RUNNER_TEMP/pw" --no-audit --ignore-scripts --no-fund @playwright/test@1.56.1
