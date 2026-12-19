@@ -3,6 +3,7 @@ import type { ActionContext } from '@nocobase/server';
 import { getQueryString, getRequestBody, sendError } from '../auth-helpers';
 import { sendJson, type ResourcerActionHandler } from '../plugin-action-helpers';
 import { GitVaultError, resolveGitVaultActor, type GitVaultActor } from './errors';
+import { getVaultPosture } from './posture';
 import {
   commitVaultFile,
   createVaultBranch,
@@ -29,6 +30,7 @@ export const GIT_VAULT_ACTION_NAMES = [
   'plmVaultMergeRequestDecide',
   'plmVaultMergeRequestSignoff',
   'plmVaultMergeRequestPublish',
+  'plmVaultPosture',
   'plmVaultSecurityPosture',
 ] as const;
 
@@ -131,6 +133,12 @@ export function createGitVaultActions(
     plmVaultMergeRequestPublish: wrapAction(db, (ctx, lookupDb, actor) =>
       publishVaultMergeRequest(lookupDb, getRequestBody(ctx), actor, opts),
     ),
+
+    plmVaultPosture: wrapAction(db, (ctx, lookupDb, actor) => {
+      ctx.set?.('Cache-Control', 'private, no-store');
+      const spaceKey = getQueryString(ctx, 'spaceKey') ?? getQueryString(ctx, 'space_key');
+      return getVaultPosture(lookupDb, { spaceKey }, actor, opts);
+    }),
 
     plmVaultSecurityPosture: wrapAction(db, (ctx, lookupDb, actor) =>
       getVaultSecurityPosture(

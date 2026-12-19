@@ -6,3 +6,4 @@ export * from './git-plumbing';
 export * from './oid-index-service';
 export * from './service';
 export * from './actions';
+export * from './posture';
