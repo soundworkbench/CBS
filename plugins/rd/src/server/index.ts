@@ -212,3 +212,23 @@ export {
   syncMeegleWorkItemsToDb,
   scanWorkItemsSyncPii,
 } from './ipd-ops';
+export {
+  buildDocReleasedPayload,
+  createQmsBridgeActions,
+  getQmsPartSafetyProfile,
+  listPlmDocReleasesSince,
+  QMS_BRIDGE_ACTION_NAMES,
+  QMS_BRIDGE_READ_ROLES,
+  QMS_CAPA_ECR_ALLOWED_ROLES,
+  QMS_CAPA_EXTERNAL_TABLE_KEY,
+  QmsCapaCreateEcrInputSchema,
+  qmsCapaCreateEcr,
+  RD_PLM_DOC_RELEASED_EVENT,
+  resolveCapaIdempotencyKey,
+  type PlmDocReleasedEventPayload,
+  type PlmDocReleaseRecord,
+  type PlmDocReleasesSinceResponse,
+  type QmsCapaCreateEcrInput,
+  type QmsCapaCreateEcrResponse,
+  type QmsPartSafetyProfile,
+} from './qms-bridge';
