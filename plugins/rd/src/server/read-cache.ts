@@ -392,6 +392,7 @@ export const WRITE_INVALIDATION_NAMESPACES: Readonly<Record<string, readonly RdC
   plmQualityCreate: ['projects', 'plm', 'overview', 'insights'],
   plmQualityUpdate: ['projects', 'plm', 'overview', 'insights'],
   plmQualityToEcr: ['projects', 'plm', 'inbox', 'overview'],
+  qmsCapaCreateEcr: ['projects', 'plm', 'inbox', 'overview'],
   plmCertCreate: ['plm', 'insights', 'overview'],
   plmCertUpdate: ['plm', 'insights', 'overview'],
   plmRequirementCreate: ['plm'],

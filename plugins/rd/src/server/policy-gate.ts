@@ -103,6 +103,7 @@ const entities = {
   'rd.ipd.tr_evaluate': 'rd_project',
   'rd.plm.ecr_transition': 'hardware_baseline',
   'rd.plm.ecn_transition': 'hardware_baseline',
+  'rd.qms.capa_create_ecr': 'hardware_baseline',
 } as const;
 
 type Payload = PolicyGateInput['payload'];
@@ -234,6 +235,41 @@ async function changePayload(db: Database, changeNo: string, patch: Payload, ecr
   };
 }
 
+async function qmsCapaEcrPayload(db: Database, entityId: string, patch: Payload) {
+  const capaCode = String(patch.capaCode ?? patch.capa_code ?? entityId ?? '').trim();
+  const idempotencyKey = String(patch.idempotencyKey ?? patch.idempotency_key ?? entityId ?? capaCode).trim();
+  const row = idempotencyKey
+    ? await policyRow(
+        db,
+        'rd_plm_ecrs',
+        { external_table_key: 'qms_capa', external_record_id: idempotencyKey },
+        ['ecr_no', 'status', 'target_materials_json', 'reason_type'],
+      )
+    : null;
+  const targetMaterials = Array.isArray(patch.targetMaterials)
+    ? patch.targetMaterials.filter((m): m is string => typeof m === 'string' && m.trim().length > 0)
+    : [];
+  const targetStatus = patch.submitImmediately === false ? 'draft' : 'evaluating';
+  const baseline = {
+    capaCode,
+    idempotencyKey,
+    existingEcrNo: row?.ecr_no ?? null,
+    currentStatus: row?.status ?? null,
+    affectedPartsCount: row
+      ? parseJsonArray(row.target_materials_json).length
+      : targetMaterials.length,
+  };
+  return {
+    ...patch,
+    ...baseline,
+    entityType: 'hardware_baseline',
+    recordId: idempotencyKey,
+    action: 'create_ecr',
+    targetStatus,
+    persisted: row ? { ...baseline, status: baseline.currentStatus } : null,
+  };
+}
+
 export async function enrichTrustedPolicyPayload(
   db: Database, actionType: ActionType, entityId: string, requestPatch: Payload,
 ): Promise<Payload> {
@@ -243,6 +279,7 @@ export async function enrichTrustedPolicyPayload(
     case 'rd.ipd.tr_evaluate': return ipdPayload(db, entityId, requestPatch, actionType === 'rd.ipd.tr_evaluate');
     case 'rd.plm.ecr_transition':
     case 'rd.plm.ecn_transition': return changePayload(db, entityId, requestPatch, actionType === 'rd.plm.ecr_transition');
+    case 'rd.qms.capa_create_ecr': return qmsCapaEcrPayload(db, entityId, requestPatch);
   }
 }
 

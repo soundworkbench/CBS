@@ -190,6 +190,7 @@ export async function convertQualityIssueToEcr(
   input: unknown,
   actor: WorkbenchActor,
   nowMs = Date.now(),
+  outerTransaction?: unknown,
 ): Promise<PlmQualityToEcrResponse> {
   const parsed = QualityToEcrSchema.safeParse(input);
   if (!parsed.success) {
@@ -200,7 +201,7 @@ export async function convertQualityIssueToEcr(
   const { issueNo, moldCostEst, obsoleteStockEst, cycleDaysEst } = parsed.data;
 
   // P1-2: Atomic transaction + FOR UPDATE prevents duplicate ECR creation on double-submit
-  return db.sequelize.transaction(async (transaction: any) => {
+  const run = async (transaction: any): Promise<PlmQualityToEcrResponse> => {
     const model = db.getCollection('rd_plm_quality_issues')!.model;
     const row = await model.findOne({
       where: { issue_no: issueNo },
@@ -258,5 +259,6 @@ export async function convertQualityIssueToEcr(
       issue: { ...issue, linkedEcrNo: ecr.ecrNo, status: nextStatus },
       ecr,
     };
-  });
+  };
+  return outerTransaction ? run(outerTransaction) : db.sequelize.transaction(run);
 }

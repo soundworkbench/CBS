@@ -62,8 +62,16 @@ import {
   type ResourcerActionHandler,
   sendJson,
 } from './plugin-action-helpers';
+import { buildDocReleasedPayload, type PlmDocReleasedEventPayload } from './qms-bridge';
 
-export function createPlmVaultAndP3Actions(db: Database): Record<string, ResourcerActionHandler> {
+export interface CreatePlmVaultAndP3ActionsOptions {
+  onDocReleased?: (payload: PlmDocReleasedEventPayload) => Promise<void> | void;
+}
+
+export function createPlmVaultAndP3Actions(
+  db: Database,
+  options: CreatePlmVaultAndP3ActionsOptions = {},
+): Record<string, ResourcerActionHandler> {
   async function auditDenial(action: Parameters<typeof auditVault>[1]) {
     try {
       await auditVault(db, action, false);
@@ -227,6 +235,14 @@ export function createPlmVaultAndP3Actions(db: Database): Record<string, Resourc
             }
             const body = getRequestBody(ctx);
             const file = await transitionVaultFileLifecycle(db, body, auth.actor);
+            if (file.lifecycle === '已发布' && options.onDocReleased) {
+              await options.onDocReleased(
+                buildDocReleasedPayload(file, {
+                  releasedBy: auth.actor.name,
+                  source: 'vault_release',
+                }),
+              );
+            }
             sendJson(ctx, { ok: true, file });
           } catch (err) {
             await auditDenial('plmVaultRelease');

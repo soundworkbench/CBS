@@ -41,6 +41,8 @@ import {
   type ResourcerActionHandler,
 } from './plugin-action-helpers';
 import { createVaultStorageAdapter, type VaultStorageAdapter } from './vault-storage-adapter';
+import { buildDocReleasedPayload, type PlmDocReleasedEventPayload } from './qms-bridge';
+import { toPlain } from './plm/common';
 
 export const DRAWING_PKG_ACTION_NAMES = [
   'drawingPkgList',
@@ -88,6 +90,7 @@ function setResponseHeader(ctx: ActionContext, name: string, value: string): voi
 
 export interface CreateDrawingPkgActionsOptions {
   storageAdapter?: VaultStorageAdapter;
+  onDocReleased?: (payload: PlmDocReleasedEventPayload) => Promise<void> | void;
 }
 
 export function createDrawingPkgActions(
@@ -296,6 +299,43 @@ export function createDrawingPkgActions(
                 : undefined,
           },
         );
+        if (options.onDocReleased) {
+          const fileCol = db.getCollection('rd_plm_files');
+          const pkgFiles = fileCol?.model
+            ? await fileCol.model.findAll({
+                where: { drawing_package_id: result.package.package_code },
+              })
+            : [];
+          const releasedAt = result.package.released_at ?? new Date().toISOString();
+          for (const rawFile of pkgFiles) {
+            const plain = toPlain(rawFile);
+            if (String(plain.lifecycle ?? '') !== '已发布') continue;
+            await options.onDocReleased(
+              buildDocReleasedPayload(
+                {
+                  fileId: String(plain.file_id ?? ''),
+                  docMasterId: plain.doc_master_id
+                    ? String(plain.doc_master_id)
+                    : `DOC-${String(plain.file_id ?? '')}`,
+                  sapCode: String(plain.sap_code ?? result.package.product_code ?? ''),
+                  fileName: String(plain.file_name ?? ''),
+                  fileCategory: (String(plain.file_category ?? 'cad_2d') || 'cad_2d') as any,
+                  version: String(plain.version ?? 'A.1'),
+                  majorRev: String(plain.major_rev ?? 'A'),
+                  minorIter: Number(plain.minor_iter ?? 1),
+                  sha256: String(plain.sha256 ?? ''),
+                  ecnNo: plain.ecn_no ? String(plain.ecn_no) : null,
+                },
+                {
+                  releasedAt,
+                  releasedBy: auth.actor.name,
+                  drawingPackageCode: result.package.package_code,
+                  source: 'drawing_pkg_release',
+                },
+              ),
+            );
+          }
+        }
         sendJson(ctx, result);
       } catch (err) {
         handleActionError(ctx, err);

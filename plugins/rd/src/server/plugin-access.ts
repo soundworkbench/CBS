@@ -23,6 +23,18 @@ import { PRODUCT_WORKBENCH_ACTION_NAMES } from './product-workbench/actions';
 import { TECH_TREE_ACTION_NAMES } from './tech-tree/actions';
 import { MCP_LOGGED_IN_ACTION_NAMES, MCP_TOKEN_ACTION_NAMES } from './mcp';
 import { TEST_MGMT_ACTION_NAMES } from './test-mgmt/actions';
+import { QMS_BRIDGE_ACTION_NAMES, QMS_BRIDGE_READ_ROLES } from './qms-bridge';
+import { queryCanonicalDbRoles } from './access-control/auth-resolver';
+
+const qmsBridgeActionSet = new Set<string>(QMS_BRIDGE_ACTION_NAMES);
+const qmsBridgeRoleSet = new Set<string>(QMS_BRIDGE_READ_ROLES);
+
+async function hasQmsBridgeAccount(ctx: ActionContext, db: Database): Promise<boolean> {
+  const id = String(ctx.state?.currentUser?.id ?? '').trim();
+  if (!id || ctx.state.currentUser?.isGuest || ctx.state.feishuOidcSignoff) return false;
+  const result = await queryCanonicalDbRoles(db, id, ctx);
+  return result.verifiedFromDb && !result.dbQueryFailed && result.roles.some(role => qmsBridgeRoleSet.has(role));
+}
 
 export const LOGGED_IN_ACTIONS = [
   ...personalActions, ...reminderActions,
@@ -82,6 +94,8 @@ export const LOGGED_IN_ACTIONS = [
   ...MCP_LOGGED_IN_ACTION_NAMES,
   // Native Test Management (15 actions; ZERO public actions, ZERO hard-delete actions)
   ...TEST_MGMT_ACTION_NAMES,
+  // QMS Wave 1 Bridge actions (strict RBAC + policy gate + audit; ZERO public actions)
+  ...QMS_BRIDGE_ACTION_NAMES,
 ];
 
 export const TOKEN_OR_ROLE_ACTIONS = [
@@ -143,10 +157,11 @@ export function registerReadAccess(plugin: Plugin) {
       }
       // The blueprint handler authenticates guests and verifies its own DB role allowlist.
       const action = ctx.action?.actionName;
+      const isQmsBridgeAction = table === 'rdWorkbench' && typeof action === 'string' && qmsBridgeActionSet.has(action);
       const needsAccount = table?.startsWith('rd_') || (table === 'rdWorkbench' &&
         action !== 'systemOverview' && LOGGED_IN_ACTIONS.includes(action) && !personalActions.has(action));
       if (ctx.state?.currentUser?.id && (
-          (needsAccount && !await hasRdAccount(ctx, plugin.db)) ||
+          (needsAccount && !(isQmsBridgeAction ? await hasQmsBridgeAccount(ctx, plugin.db) : await hasRdAccount(ctx, plugin.db))) ||
           (table === 'workbenchShell' && action === 'search' && await isSignoffSession(ctx, plugin.db)))) {
         return sendError(ctx, 403, 'FORBIDDEN', '无研发工作台访问权限');
       }
