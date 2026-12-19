@@ -1,7 +1,7 @@
 // node scripts/check-browser-titles.mjs <output directory> [directory of runtime tarballs]
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
-import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { lstatSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -14,11 +14,21 @@ for (const name of ['react', 'react-dom']) {
   files.set('/' + name, readFileSync(join(root, 'node_modules', name, 'umd', name + '.production.min.js')));
 }
 const plugins = ['auth-oidc', 'workbench-shell', 'ontology-core'];
-for (const name of plugins) {
-  const dir = process.argv[3] ?? join(root, 'plugins', name, 'dist-tar');
-  const matches = readdirSync(dir).filter(file => file.includes('-plugin-' + name + '-') && file.endsWith('.tgz'));
+function pluginReader(name, tarballs) {
+  const plugin = join(root, 'plugins', name);
+  const dir = tarballs ?? join(plugin, 'dist-tar');
+  const archives = tarballs === undefined && !lstatSync(dir, { throwIfNoEntry: false })
+    ? [] : readdirSync(dir).filter(file => file.endsWith('.tgz'));
+  if (tarballs === undefined && !archives.length) {
+    return file => readFileSync(file === 'organization.json'
+      ? join(root, 'org/default/organization.json') : join(plugin, 'dist', file));
+  }
+  const matches = archives.filter(file => file.includes('-plugin-' + name + '-'));
   assert.equal(matches.length, 1, 'Expected one archive per plugin');
-  const member = path => execFileSync('tar', ['-xOzf', join(dir, matches[0]), 'package/dist/' + path]);
+  return file => execFileSync('tar', ['-xOzf', join(dir, matches[0]), 'package/dist/' + file]);
+}
+for (const name of plugins) {
+  const member = pluginReader(name, process.argv[3]);
   files.set('/' + name, member('client/index.js'));
   if (name === 'auth-oidc') {
     const { brandName, locale } = JSON.parse(member('organization.json'));

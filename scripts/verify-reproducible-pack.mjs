@@ -1,10 +1,11 @@
 import { buildScope } from './plugin-scope.mjs';
 import { checkBuiltClient } from './guard-fast.mjs';
 import { verifyPluginArchive } from './plugin-archive.mjs';
+import { inspect } from './scan-hygiene.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -43,25 +44,23 @@ try {
       mkdirSync(destination, { recursive: true });
       run(['pack', '--ignore-scripts', '--quiet', '--pack-destination', destination], plugin);
       const archive = path.join(destination, filename);
-      packed.set(filename, { archive, bytes: readFileSync(archive), workspace, pkg });
+      packed.set(filename, { archive, bytes: readFileSync(archive), pkg });
     }
     results.push(packed);
   }
-  for (const [filename, { archive, bytes: first, workspace, pkg }] of results[0]) {
+  for (const [filename, { archive, bytes: first, pkg }] of results[0]) {
     const second = results[1].get(filename).bytes;
     assert.equal(digest(first), digest(second), 'Build digests differ: ' + filename);
     assert.deepEqual(first, second, 'Build bytes differ: ' + filename);
-    // Read the index, never an archive that check:all may have overwritten.
-    const committed = execFileSync('git', ['show', ':' + workspace + '/dist-tar/' + filename], {
-      cwd: root, maxBuffer: 16 * 1024 * 1024,
+    const actual = await verifyPluginArchive(archive, {
+      manifest: pkg,
+      inspect(member, text) {
+        const findings = inspect(member + '\n' + text, { neutral: true });
+        assert(!findings.length, 'Public hygiene failure in ' + filename + ': ' + findings.join(', '));
+      },
     });
-    const committedArchive = path.join(scratch, filename);
-    writeFileSync(committedArchive, committed);
-    const actual = await verifyPluginArchive(archive, { manifest: pkg });
-    const indexed = await verifyPluginArchive(committedArchive, { manifest: pkg });
-    assert.deepEqual(actual.members, indexed.members, 'Archive member digests differ: ' + filename);
-    console.log(filename + ' SHA-256 ' + digest(first) + ' (run1 = run2; all '
-      + actual.members.length + ' files match committed paths, lengths and SHA-256)');
+    assert.equal(actual.sha256, digest(first), 'Archive changed during verification: ' + filename);
+    console.log(filename + ' run1 = run2 SHA-256 ' + actual.sha256 + ' (' + actual.members.length + ' files)');
   }
 } finally {
   rmSync(scratch, { recursive: true, force: true });

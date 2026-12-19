@@ -19,13 +19,15 @@ function scan(text, file) {
   assert(!findings.length, 'Public hygiene failure in ' + file + ': ' + findings.join(', '));
 }
 
-async function verifyArchive({ name, plugin, manifest }) {
-  assert.equal(packageLock.packages[name].version, manifest.version);
-  assert.equal(packageLock.packages[name].name, manifest.name);
+async function verifyArchive({ plugin, manifest }, required) {
   const tarName = manifest.name.replace(/^@/, '').replace('/', '-') + '-' + manifest.version + '.tgz';
   const tarDir = path.join(plugin, 'dist-tar');
+  const stat = lstatSync(tarDir, { throwIfNoEntry: false });
+  if (stat) assert(stat.isDirectory(), 'Expected a regular directory: ' + tarDir);
+  const files = stat ? readdirSync(tarDir).filter(file => file.endsWith('.tgz')) : [];
+  if (!required && !files.length) return;
+  assert.deepEqual(files.sort(), [tarName]);
   const archive = path.join(tarDir, tarName);
-  assert.deepEqual(readdirSync(tarDir).filter((file) => file.endsWith('.tgz')).sort(), [tarName]);
   const summary = await verifyPluginArchive(archive, {
     manifest,
     inspect: (member, text) => scan(text, member),
@@ -38,10 +40,20 @@ async function verifyArchive({ name, plugin, manifest }) {
   return { package: manifest.name, archive: tarName, ...summary };
 }
 
-async function verify() {
+async function verify(built = []) {
   assert.equal(packageLock.packages[''].version, rootManifest.version);
+  for (const { name, manifest } of workspaces) {
+    assert.equal(packageLock.packages[name].version, manifest.version, 'Lock version mismatch: ' + name);
+    assert.equal(packageLock.packages[name].name, manifest.name, 'Lock name mismatch: ' + name);
+  }
+  const tracked = execFileSync('git', ['ls-files', '-z', '--cached', '--', ':(glob)plugins/*/dist-tar/*.tgz'],
+    { cwd: root, encoding: 'utf8' });
+  assert(!tracked, 'Plugin archives must not be tracked by Git');
   const archives = [];
-  for (const workspace of workspaces) archives.push(await verifyArchive(workspace));
+  for (const workspace of workspaces) {
+    const archive = await verifyArchive(workspace, built.includes(workspace.name));
+    if (archive) archives.push(archive);
+  }
   const files = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], {
     cwd: root, encoding: 'utf8',
   }).split('\0').filter(Boolean);
@@ -58,15 +70,16 @@ async function verify() {
     assert(process.argv[report + 1], 'Supply an archive report filename');
     writeFileSync(process.argv[report + 1], JSON.stringify(archives, null, 2) + '\n', { flag: 'wx' });
   }
-  console.log('Guardrails passed: package version, archive contents and public hygiene.');
+  console.log('Guardrails passed: package versions, ' + archives.length + ' archives and public hygiene.');
 }
 
 if (process.argv.includes('--guardrails-only')) {
   await verify();
 } else {
-  const args = buildScope().map(dir => '--workspace=' + dir);
+  const selected = buildScope();
+  const args = selected.map(dir => '--workspace=' + dir);
   for (const command of ['typecheck', 'build', 'test', 'pack:tgz']) {
     execFileSync('npm', ['run', command, ...args], { cwd: root, stdio: 'inherit' });
   }
-  await verify();
+  await verify(selected);
 }

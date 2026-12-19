@@ -1,11 +1,37 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { crc32, deflateSync } from 'node:zlib';
 import { inspect, scanTracked } from './scan-hygiene.mjs';
+
+test('check:guardrails accepts a source-only checkout and still enforces plugin lock versions', t => {
+  const cwd = mkdtempSync(path.join(tmpdir(), 'source-guardrails-'));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  execFileSync('git', ['init', '--quiet'], { cwd });
+  mkdirSync(path.join(cwd, 'scripts'));
+  for (const file of ['verify-all.mjs', 'scan-hygiene.mjs', 'plugin-archive.mjs', 'plugin-scope.mjs']) {
+    copyFileSync(new URL(file, import.meta.url), path.join(cwd, 'scripts', file));
+  }
+  const write = (file, value) => writeFileSync(path.join(cwd, file), JSON.stringify(value));
+  const packages = { '': { version: '1.0.0', workspaces: ['packages/*', 'plugins/*'] } };
+  write('package.json', packages['']);
+  for (const name of ['auth-oidc', 'ontology-core', 'workbench-shell']) {
+    const dir = 'plugins/' + name;
+    mkdirSync(path.join(cwd, dir), { recursive: true });
+    packages[dir] = { name: '@soundworkbench/plugin-' + name, version: '1.0.0' };
+    write(dir + '/package.json', packages[dir]);
+  }
+  write('package-lock.json', { packages });
+  const verify = () => execFileSync(process.execPath, ['scripts/verify-all.mjs', '--guardrails-only'],
+    { cwd, encoding: 'utf8', stdio: 'pipe' });
+  assert.match(verify(), /Guardrails passed/);
+  packages['plugins/ontology-core'].version = '1.0.1';
+  write('package-lock.json', { packages });
+  assert.throws(verify, /Lock version mismatch: plugins\/ontology-core/);
+});
 
 test('rejects credential and PII classes without printing matched values', () => {
   for (const [rule, value] of [
