@@ -4,6 +4,7 @@ import { ACCESS_CONTROL_ACTION_NAMES, createAccessControlActions } from './acces
 import { GTM_ACTION_NAMES, createGtmActions } from './gtm/actions';
 import { INSIGHT_ACTIONS_ACTION_NAMES, createInsightActionsActions } from './insight-actions/actions';
 import { PART_SELECTOR_ACTION_NAMES, createPartSelectorActions } from './part-selector/actions';
+import { createBatchSpecActions } from './plm-media/actions';
 import { hydrateNocoBaseAuthIfNeeded, sendError } from './auth-helpers';
 import {
   AI_PREREVIEW_ACTION_NAMES,
@@ -95,6 +96,7 @@ export function createV2272Actions(db: Database): Record<string, ResourcerAction
     ...createInsightActionsActions(db, { env: {} }),
     ...createGtmActions(db),
     ...createPartSelectorActions(db, { env: process.env }),
+    ...createBatchSpecActions(db),
   };
 }
 

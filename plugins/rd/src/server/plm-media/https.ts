@@ -3,6 +3,8 @@ import { request } from 'node:https';
 import { isPublicProviderAddress } from '../part-selector/provider-transport';
 import { MAX_BYTES, raster } from './raster';
 
+export class CatalogRateLimit extends Error {}
+
 export type Http = (url: URL, options: {
   headers: Record<string, string>; body?: string; limit: number;
 }) => Promise<{ status: number; headers: Record<string, string | undefined>; bytes: Buffer }>;
@@ -59,6 +61,7 @@ export async function fetchPhoto(raw: string, http: Http = directHttps) {
   const url = officialPhoto(raw);
   if (!url) throw new Error('图片来源未授权');
   const result = await http(new URL(url), { headers: {}, limit: MAX_BYTES });
+  if (result.status === 429 || result.status === 430) throw new CatalogRateLimit();
   if (result.status !== 200) throw new Error('图片下载失败');
   return raster(result.bytes, result.headers['content-type'] ?? '');
 }

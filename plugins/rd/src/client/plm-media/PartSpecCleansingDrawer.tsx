@@ -11,7 +11,7 @@ type Source = keyof typeof labels;
 interface Item {
   own?: boolean; id: number; lock_version: number; cleansing_source: Source; provider_part_id: string; category_path: string;
   manufacturer: string; mpn: string; package_case: string; mounting_type: string; rohs_status: string;
-  operating_temp: string; lifecycle_status: string; spec_normalized: string; taxonomy_standard: string;
+  datasheet_url?: string; operating_temp: string; lifecycle_status: string; spec_normalized: string; taxonomy_standard: string;
   parameters_json: {parameterText: string; valueText: string}[]; conflicts_json: string[]; cleansing_confidence: number;
 }
 type Summary = Pick<Item,'id' | 'lock_version' | 'spec_normalized' | 'cleansing_source'> & { sap_code: string; own: boolean };
@@ -28,6 +28,9 @@ function Details({ item }: { item: Item }) {
   ];
   return <>
     <strong>{labels[item.cleansing_source]} · 置信度 {Math.round(item.cleansing_confidence * 100)}%</strong>
+    {item.datasheet_url && <a href={item.datasheet_url} target="_blank" rel="noopener noreferrer">PDF 规格书</a>}
+    {['NRND','Obsolete','LastTimeBuy'].includes(item.lifecycle_status) &&
+      <div role="alert">生命周期预警 · {item.lifecycle_status}</div>}
     {item.conflicts_json.map(conflict => <div key={conflict} role="alert">{conflict}</div>)}
     <Table aria-label="标准字段"><TableBody>{fields.map(([label,value],i) =>
       <TableRow key={i}><TableHead>{label}</TableHead><TableCell>{value || '—'}</TableCell></TableRow>)}</TableBody></Table>

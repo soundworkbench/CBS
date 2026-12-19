@@ -1,3 +1,5 @@
+import { productModels, modelDocument } from './product-model';
+import { mapVaultFileRow } from './vault-common';
 import { readPartFacets, invalidatePartFacets } from './parts-facet-cache';
 import { approvedSearch, projectPage, statusClause } from '../part-catalog/projection';
 import type { Database } from '@nocobase/database';
@@ -302,7 +304,17 @@ export async function getPartDetail(
   if (!part) {
     throw new PlmServiceError('PART_NOT_FOUND', 404, `未找到 SAP 料号：${cleanSap}`);
   }
-  if (isPostgresDb(db)) await projectPage(db, [part]);
+  if (isPostgresDb(db)) {
+    await projectPage(db, [part]);
+    const models = productModels(part.name,part.productType);
+    if (models.length) {
+      const files = await runPgSelect(db,`SELECT f.file_id,f.sap_code,f.file_name,f.file_category,f.version,
+        f.mime_type,f.lifecycle,f.is_latest,f.uploaded_at,f.size_bytes
+        FROM rd_plm_files f WHERE upper(f.sap_code)=ANY($1::text[]) AND ${modelDocument}
+        ORDER BY f.file_id LIMIT 80`,[models]);
+      part.modelFiles = files.map(mapVaultFileRow);
+    }
+  }
   return { part, whereUsed };
 }
 
