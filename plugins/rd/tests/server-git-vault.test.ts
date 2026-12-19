@@ -733,6 +733,16 @@ describe('PLM Headless Bare Git+LFS Controlled Vault (Phase 2A)', () => {
     expect(pubClean1.status).toBe(200);
     const mainAfterV1 = pubClean1.body.data.publishedCommitOid as string;
 
+    // Review Defect #2 regression: publishing an older feature branch after main hotfix
+    // MUST preserve main's concurrent text file (bom/notes.txt), never delete it!
+    const v1TagTrace = await invoke('plmVaultBranchDiff', 201, {
+      query: { spaceKey: 'DRIFT-LAB', tag: 'baseline/DRIFT-LAB/v1.0.0' },
+    });
+    expect(v1TagTrace.status).toBe(200);
+    const v1Paths = (v1TagTrace.body.data.entries as Array<{ path: string }>).map((e) => e.path);
+    expect(v1Paths).toContain('bom/notes.txt');
+    expect(v1Paths).toContain('cad/body.step');
+
     // Defect #3 regression: publishing with an already-existing tag must NOT advance main or corrupt DB
     const br2 = await invoke('plmVaultBranchCreate', 101, {
       body: { spaceKey: 'DRIFT-LAB', branchName: 'feat/spec-v2' },
@@ -783,5 +793,159 @@ describe('PLM Headless Bare Git+LFS Controlled Vault (Phase 2A)', () => {
     expect(await resolveRef(repoPath, 'refs/heads/main')).toBe(
       freshTagPublish.body.data.publishedCommitOid,
     );
+  });
+
+  it('prevents binary relPath overwrite (WORM) and redacts secret text diffs from unauthorized roles', async () => {
+    const { db } = createGitVaultTestFixture([
+      { userId: 101, roleName: 'rd_member' },
+      { userId: 201, roleName: 'doc_control' },
+      { userId: 401, roleName: 'rd_viewer' },
+    ]);
+    const env = { PLM_GIT_VAULT_ROOT: tempRoot };
+    const actions = createGitVaultActions(db, { env });
+
+    const invoke = async (
+      action: (typeof GIT_VAULT_ACTION_NAMES)[number],
+      userId: number,
+      opts: { body?: Record<string, unknown>; query?: Record<string, string> } = {},
+    ): Promise<{ status: number; body: any }> => {
+      const ctx: any = makeAccessCtx(db, { user: { id: userId }, body: opts.body, query: opts.query });
+      await actions[action](ctx, async () => {});
+      return ctx;
+    };
+
+    const br = await invoke('plmVaultBranchCreate', 101, {
+      body: { spaceKey: 'SEC-VAULT', branchName: 'feat/secret-rev' },
+    });
+    expect(br.status).toBe(201);
+    const initialHead = br.body.data.branch.head_oid as string;
+
+    // Review Defect #1 regression: binary WORM protection against relPath reuse
+    const v1Payload = Buffer.from('ISO-10303-21;\n/* historical immutable v1 payload */');
+    const binV1 = await invoke('plmVaultCommitFile', 101, {
+      body: {
+        spaceKey: 'SEC-VAULT',
+        branchName: 'feat/secret-rev',
+        filePath: 'cad/rotor.step',
+        message: 'Commit v1 with explicit relPath',
+        packageCode: 'PKG-SEC-1',
+        fileId: 'F-ROTOR-V1',
+        relPath: 'SEC-VAULT/custom/rotor-shared.step',
+        contentBase64: v1Payload.toString('base64'),
+      },
+    });
+    expect(binV1.status).toBe(201);
+    const v1Oid = binV1.body.data.lfsPointer.oidSha256 as string;
+
+    // Attempt to reuse the same relPath with different binary content + stale expectedHeadOid -> 409 CAS_CONFLICT
+    const staleReuse = await invoke('plmVaultCommitFile', 101, {
+      body: {
+        spaceKey: 'SEC-VAULT',
+        branchName: 'feat/secret-rev',
+        filePath: 'cad/rotor.step',
+        message: 'Stale CAS overwrite attempt',
+        expectedHeadOid: initialHead,
+        packageCode: 'PKG-SEC-1',
+        fileId: 'F-ROTOR-V2',
+        relPath: 'SEC-VAULT/custom/rotor-shared.step',
+        contentBase64: Buffer.from('ISO-10303-21;\n/* malicious overwrite v2 */').toString('base64'),
+      },
+    });
+    expect(staleReuse.status).toBe(409);
+    expect(staleReuse.body.code).toBe('CAS_CONFLICT');
+
+    // Attempt to reuse the same relPath with different binary content + fresh head -> 409 OID_REL_PATH_CONFLICT
+    const freshReuse = await invoke('plmVaultCommitFile', 101, {
+      body: {
+        spaceKey: 'SEC-VAULT',
+        branchName: 'feat/secret-rev',
+        filePath: 'cad/rotor.step',
+        message: 'Fresh head overwrite attempt',
+        packageCode: 'PKG-SEC-1',
+        fileId: 'F-ROTOR-V2',
+        relPath: 'SEC-VAULT/custom/rotor-shared.step',
+        contentBase64: Buffer.from('ISO-10303-21;\n/* conflicting v2 payload */').toString('base64'),
+      },
+    });
+    expect(freshReuse.status).toBe(409);
+    expect(freshReuse.body.code).toBe('OID_REL_PATH_CONFLICT');
+
+    // Historical v1 object MUST remain intact and pass SHA-256 integrity verification!
+    const v1ReadBack = await resolveAuthorizedOidFile(
+      db,
+      { spaceKey: 'SEC-VAULT', packageCode: 'PKG-SEC-1', oidSha256: v1Oid },
+      {
+        userId: '101',
+        numericUserId: 101,
+        roleLabel: '研发成员',
+        effectiveRoles: ['rd_member'],
+        rolesVerifiedFromDb: true,
+      },
+      { env },
+    );
+    expect(v1ReadBack.actualSha256).toBe(v1Oid);
+    expect(v1ReadBack.buffer.equals(v1Payload)).toBe(true);
+
+    // Review Defect #3 regression: secret text files must be redacted from rd_viewer diffs & MR overviews
+    const secretLine = 'TOP_SECRET_CALIBRATION_COEFF=0.987654321';
+    const secretCommit = await invoke('plmVaultCommitFile', 201, {
+      body: {
+        spaceKey: 'SEC-VAULT',
+        branchName: 'feat/secret-rev',
+        filePath: 'bom/calibration.txt',
+        message: 'Add secret calibration parameters',
+        confidentiality: 'secret',
+        contentText: `${secretLine}\n`,
+      },
+    });
+    expect(secretCommit.status).toBe(201);
+
+    // rd_viewer calls branch diff -> secret textDiff MUST be redacted (null) with zero plaintext leakage
+    const viewerDiff = await invoke('plmVaultBranchDiff', 401, {
+      query: { spaceKey: 'SEC-VAULT', sourceBranch: 'feat/secret-rev', targetBranch: 'main' },
+    });
+    expect(viewerDiff.status).toBe(200);
+    const viewerSecretEntry = viewerDiff.body.data.files.find(
+      (f: any) => f.path === 'bom/calibration.txt',
+    );
+    expect(viewerSecretEntry).toBeTruthy();
+    expect(viewerSecretEntry.confidentiality).toBe('secret');
+    expect(viewerSecretEntry.redacted).toBe(true);
+    expect(viewerSecretEntry.textDiff).toBeNull();
+    expect(JSON.stringify(viewerDiff.body)).not.toContain(secretLine);
+
+    // doc_control (privileged) calls branch diff -> CAN inspect secret textDiff
+    const privDiff = await invoke('plmVaultBranchDiff', 201, {
+      query: { spaceKey: 'SEC-VAULT', sourceBranch: 'feat/secret-rev', targetBranch: 'main' },
+    });
+    expect(privDiff.status).toBe(200);
+    const privSecretEntry = privDiff.body.data.files.find(
+      (f: any) => f.path === 'bom/calibration.txt',
+    );
+    expect(privSecretEntry.redacted).toBe(false);
+    expect(privSecretEntry.textDiff.addedLines).toBeGreaterThan(0);
+    expect(JSON.stringify(privSecretEntry.textDiff)).toContain(secretLine);
+
+    // Even after doc_control creates an MR, rd_viewer viewing space overview MUST NOT see secret textDiff
+    const mrCreate = await invoke('plmVaultMergeRequestCreate', 201, {
+      body: {
+        spaceKey: 'SEC-VAULT',
+        sourceBranch: 'feat/secret-rev',
+        targetBranch: 'main',
+        title: 'Secret calibration MR',
+      },
+    });
+    expect(mrCreate.status).toBe(201);
+
+    const viewerOverview = await invoke('plmVaultSpaceOverview', 401, {
+      query: { spaceKey: 'SEC-VAULT' },
+    });
+    expect(viewerOverview.status).toBe(200);
+    expect(JSON.stringify(viewerOverview.body)).not.toContain(secretLine);
+    const overviewMrFile = viewerOverview.body.data.mergeRequests[0].diff_summary_json.files.find(
+      (f: any) => f.path === 'bom/calibration.txt',
+    );
+    expect(overviewMrFile.redacted).toBe(true);
+    expect(overviewMrFile.textDiff).toBeNull();
   });
 });

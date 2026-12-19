@@ -16,6 +16,21 @@ import { computeSha256Hex, normalizeSpaceKey, normalizeVaultFilePath } from './g
 const HEX_64_RE = /^[0-9a-f]{64}$/i;
 const SAFE_ROOT_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 
+export function confidentialityRank(level: string | null | undefined): number {
+  switch ((level ?? '').trim().toLowerCase()) {
+    case 'secret':
+      return 3;
+    case 'pending_review':
+      return 2;
+    case 'internal':
+      return 1;
+    case 'public':
+      return 0;
+    default:
+      return 1;
+  }
+}
+
 export interface OidIndexRecord {
   id?: string | number;
   space_key: string;
@@ -74,8 +89,9 @@ export function resolveConfiguredRootDir(
 }
 
 /**
- * Persists a binary LFS object atomically under a jailed configured root directory.
- * Rejects path traversal and symlink targets before writing via a sibling temp file + rename.
+ * Persists a binary LFS object immutably (WORM) under a jailed configured root directory.
+ * Rejects path traversal, symlink targets, and attempts to overwrite an existing object
+ * with different SHA-256 content. Uses hard-link placement (no overwrite) instead of rename.
  */
 export async function writeJailedOidBlob(
   rootDir: string,
@@ -89,21 +105,40 @@ export async function writeJailedOidBlob(
     throw new GitVaultError('PATH_TRAVERSAL_BLOCKED', 400, '检测到受控仓路径越界写入，已阻断');
   }
 
+  const incomingSha256 = computeSha256Hex(data);
   await fsPromises.mkdir(path.dirname(fullPath), { recursive: true });
 
-  try {
-    const existingStat = await fsPromises.lstat(fullPath);
-    if (existingStat.isSymbolicLink()) {
-      throw new GitVaultError('SYMLINK_BLOCKED', 403, '受控仓禁止向符号链接目标写入文件');
-    }
-    if (!existingStat.isFile()) {
-      throw new GitVaultError('INVALID_FILE_TYPE', 403, '受控对象目标不是常规文件，已阻断写入');
-    }
-  } catch (err) {
-    if (err instanceof GitVaultError) throw err;
-    if ((err as NodeJS.ErrnoException)?.code !== 'ENOENT') {
+  const verifyExistingImmutable = async (): Promise<boolean> => {
+    try {
+      const existingStat = await fsPromises.lstat(fullPath);
+      if (existingStat.isSymbolicLink()) {
+        throw new GitVaultError('SYMLINK_BLOCKED', 403, '受控仓禁止向符号链接目标写入文件');
+      }
+      if (!existingStat.isFile()) {
+        throw new GitVaultError('INVALID_FILE_TYPE', 403, '受控对象目标不是常规文件，已阻断写入');
+      }
+      const { buffer: existingBuf } = await readJailedFileViaReadOnlyFd(resolvedRoot, cleanRel);
+      const existingSha256 = computeSha256Hex(existingBuf);
+      if (existingSha256 === incomingSha256) {
+        return true;
+      }
+      throw new GitVaultError(
+        'OID_REL_PATH_CONFLICT',
+        409,
+        '目标受控对象路径已存在不同内容，禁止覆盖历史对象',
+        { relPath: cleanRel, existingSha256, incomingSha256 },
+      );
+    } catch (err) {
+      if (err instanceof GitVaultError) throw err;
+      if ((err as NodeJS.ErrnoException)?.code === 'ENOENT') {
+        return false;
+      }
       throw new GitVaultError('OID_WRITE_FAILED', 500, '受控对象目标状态检查失败');
     }
+  };
+
+  if (await verifyExistingImmutable()) {
+    return;
   }
 
   const tmpPath = `${fullPath}.${randomUUID().slice(0, 8)}.tmp`;
@@ -118,8 +153,20 @@ export async function writeJailedOidBlob(
     await handle.writeFile(data);
     await handle.close();
     handle = null;
-    await fsPromises.rename(tmpPath, fullPath);
+    try {
+      await fsPromises.link(tmpPath, fullPath);
+    } catch (linkErr) {
+      if ((linkErr as NodeJS.ErrnoException)?.code === 'EEXIST') {
+        if (await verifyExistingImmutable()) {
+          return;
+        }
+      }
+      throw linkErr;
+    }
   } catch (err) {
+    if (err instanceof GitVaultError) throw err;
+    throw new GitVaultError('OID_WRITE_FAILED', 500, '受控对象实体落盘失败');
+  } finally {
     if (handle) {
       try {
         await handle.close();
@@ -130,10 +177,8 @@ export async function writeJailedOidBlob(
     try {
       await fsPromises.unlink(tmpPath);
     } catch {
-      // ignore unlink error if temp file was never created or already moved
+      // ignore unlink error if temp file was never created or already removed
     }
-    if (err instanceof GitVaultError) throw err;
-    throw new GitVaultError('OID_WRITE_FAILED', 500, '受控对象实体落盘失败');
   }
 }
 
@@ -208,8 +253,17 @@ export async function registerOidIndexEntry(
     ...txOpt,
   });
 
+  const nextConf = (input.confidentiality ?? 'internal').trim().toLowerCase() || 'internal';
   if (existing) {
-    return toPlainRow<OidIndexRecord>(existing);
+    const plain = toPlainRow<OidIndexRecord>(existing);
+    if (confidentialityRank(nextConf) > confidentialityRank(plain.confidentiality)) {
+      await col.model.update(
+        { confidentiality: nextConf, updated_at: nowIso },
+        { where: { id: plain.id }, ...txOpt },
+      );
+      return { ...plain, confidentiality: nextConf, updated_at: nowIso };
+    }
+    return plain;
   }
 
   const created = await col.model.create(
@@ -222,7 +276,7 @@ export async function registerOidIndexEntry(
       package_code: packageCode,
       file_id: fileId,
       file_name: input.fileName.trim().slice(0, 255),
-      confidentiality: (input.confidentiality ?? 'internal').trim().toLowerCase() || 'internal',
+      confidentiality: nextConf,
       is_encrypted_legacy: input.isEncryptedLegacy === true,
       detected_header_sig: input.detectedHeaderSig ?? null,
       created_by_user_id: actor.numericUserId,

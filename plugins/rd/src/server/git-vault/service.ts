@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import type { Database } from '@nocobase/database';
 import { z } from 'zod';
+import { vaultVisibility } from '../plm/vault-access';
 import { sniffEncryptedHeader } from './encryption-sniffer';
 import {
   appendGitVaultAudit,
@@ -29,6 +30,7 @@ import {
   hashObject,
   isBinaryFilePath,
   listBaselineTags,
+  mergeBase,
   normalizeBranchName,
   normalizeSpaceKey,
   normalizeTagName,
@@ -43,6 +45,7 @@ import {
   type TextSemanticDiff,
 } from './git-plumbing';
 import {
+  confidentialityRank,
   registerOidIndexEntry,
   resolveConfiguredRootDir,
   writeJailedOidBlob,
@@ -78,6 +81,8 @@ export interface DiffFileDetail {
   lfsPointerNew: LfsPointerInfo | null;
   textDiff: TextSemanticDiff | null;
   requiresBinaryDecision: boolean;
+  confidentiality: string;
+  redacted: boolean;
 }
 
 export interface GitVaultServiceOptions {
@@ -278,27 +283,152 @@ async function ensureRepoAndMainBranch(
   return { repoPath, mainHeadOid };
 }
 
+async function loadSpaceConfidentialityResolver(db: Database, spaceKey: string) {
+  const oidCol = db.getCollection('rd_plm_vault_oid_index');
+  const rawRows = oidCol?.model?.findAll
+    ? await oidCol.model.findAll({ where: { space_key: spaceKey } })
+    : [];
+  const rows = (Array.isArray(rawRows) ? rawRows : []).map((r) => toPlainRow(r));
+
+  const byRelPath = new Map<string, string>();
+  const byFileId = new Map<string, string>();
+  const byOid = new Map<string, string>();
+
+  const bump = (map: Map<string, string>, key: string | null | undefined, conf: string) => {
+    if (!key) return;
+    const prev = map.get(key);
+    if (!prev || confidentialityRank(conf) > confidentialityRank(prev)) {
+      map.set(key, conf);
+    }
+  };
+
+  for (const row of rows) {
+    const conf = String(row.confidentiality ?? 'internal').trim().toLowerCase() || 'internal';
+    if (row.root_id === 'git_text_blob') {
+      bump(byRelPath, String(row.rel_path ?? ''), conf);
+    }
+    bump(byFileId, String(row.file_id ?? ''), conf);
+    bump(byOid, String(row.oid_sha256 ?? '').toLowerCase(), conf);
+  }
+
+  return (filePath: string, candidateOids: readonly (string | null | undefined)[]): string => {
+    let best = 'internal';
+    const consider = (candidate: string | undefined) => {
+      if (candidate && confidentialityRank(candidate) > confidentialityRank(best)) {
+        best = candidate;
+      }
+    };
+    consider(byRelPath.get(filePath));
+    consider(byFileId.get(`${spaceKey}:${filePath}`));
+    for (const oid of candidateOids) {
+      if (oid) consider(byOid.get(oid.toLowerCase()));
+    }
+    return best;
+  };
+}
+
+function redactDiffSummaryForActor(rawSummary: unknown, actor: GitVaultActor): unknown {
+  if (!rawSummary || typeof rawSummary !== 'object' || Array.isArray(rawSummary)) {
+    return rawSummary;
+  }
+  const summary = rawSummary as { files?: DiffFileDetail[]; [k: string]: unknown };
+  if (!Array.isArray(summary.files)) return rawSummary;
+  const visibility = vaultVisibility(actor.effectiveRoles);
+  const files = summary.files.map((item) => {
+    const conf = String(item.confidentiality ?? 'internal').trim().toLowerCase() || 'internal';
+    const allowed = visibility.accepts({
+      note: JSON.stringify({ confidentiality: conf }),
+      file_name: path.basename(item.path),
+    });
+    if (!allowed) {
+      return {
+        ...item,
+        confidentiality: conf,
+        textDiff: null,
+        redacted: true,
+      };
+    }
+    return item;
+  });
+  return { ...summary, files };
+}
+
 async function computeBranchDiffDetails(
+  db: Database,
+  spaceKey: string,
   repoPath: string,
   targetRefOrOid: string,
   sourceRefOrOid: string,
+  actor: GitVaultActor,
   gitBin = 'git',
 ): Promise<{
   files: DiffFileDetail[];
   binaryFiles: string[];
   textFiles: string[];
 }> {
-  const rawDiffs = await diffTree(repoPath, targetRefOrOid, sourceRefOrOid, gitBin);
+  const baseOid = await mergeBase(repoPath, targetRefOrOid, sourceRefOrOid, gitBin);
+  let effectiveDiffs: Array<{
+    status: 'A' | 'M' | 'D';
+    path: string;
+    oldOid: string | null;
+    newOid: string | null;
+    isBinary: boolean;
+  }>;
+
+  if (baseOid) {
+    // 3-way merge-base diff: only include paths actually touched by sourceBranch since diverging
+    // from targetBranch so concurrent hotfixes on targetBranch are never treated as deletions.
+    const sourceChanges = await diffTree(repoPath, baseOid, sourceRefOrOid, gitBin);
+    const [targetEntries, sourceEntries] = await Promise.all([
+      readTreeEntries(repoPath, targetRefOrOid, gitBin),
+      readTreeEntries(repoPath, sourceRefOrOid, gitBin),
+    ]);
+    const targetMap = new Map(targetEntries.map((e) => [e.path, e.oid]));
+    const sourceMap = new Map(sourceEntries.map((e) => [e.path, e.oid]));
+    effectiveDiffs = [];
+    for (const change of sourceChanges) {
+      const oldOid = targetMap.get(change.path) ?? null;
+      const newOid = sourceMap.get(change.path) ?? null;
+      if (oldOid === newOid) continue;
+      const status: 'A' | 'M' | 'D' = !oldOid && newOid ? 'A' : oldOid && !newOid ? 'D' : 'M';
+      effectiveDiffs.push({
+        status,
+        path: change.path,
+        oldOid,
+        newOid,
+        isBinary: isBinaryFilePath(change.path),
+      });
+    }
+  } else {
+    effectiveDiffs = await diffTree(repoPath, targetRefOrOid, sourceRefOrOid, gitBin);
+  }
+
+  const resolveConf = await loadSpaceConfidentialityResolver(db, spaceKey);
+  const visibility = vaultVisibility(actor.effectiveRoles);
+
   const files: DiffFileDetail[] = [];
   const binaryFiles: string[] = [];
   const textFiles: string[] = [];
 
-  for (const item of rawDiffs) {
+  for (const item of effectiveDiffs) {
     const oldText = item.oldOid ? await catFileText(repoPath, item.oldOid, gitBin) : '';
     const newText = item.newOid ? await catFileText(repoPath, item.newOid, gitBin) : '';
     const lfsOld = oldText ? parseLfsPointer(oldText) : null;
     const lfsNew = newText ? parseLfsPointer(newText) : null;
     const isBinary = item.isBinary || Boolean(lfsOld || lfsNew);
+
+    const candidateOids: Array<string | null> = isBinary
+      ? [lfsOld?.oidSha256 ?? null, lfsNew?.oidSha256 ?? null]
+      : [
+          oldText ? computeSha256Hex(Buffer.from(oldText, 'utf8')) : null,
+          newText ? computeSha256Hex(Buffer.from(newText, 'utf8')) : null,
+        ];
+    const confidentiality = resolveConf(item.path, candidateOids);
+    const allowedByConf = visibility.accepts({
+      note: JSON.stringify({ confidentiality }),
+      file_name: path.basename(item.path),
+    });
+    const redacted = !isBinary && !allowedByConf;
 
     const detail: DiffFileDetail = {
       path: item.path,
@@ -308,8 +438,10 @@ async function computeBranchDiffDetails(
       newBlobOid: item.newOid,
       lfsPointerOld: lfsOld,
       lfsPointerNew: lfsNew,
-      textDiff: isBinary ? null : computeTextSemanticDiff(oldText, newText),
+      textDiff: isBinary || redacted ? null : computeTextSemanticDiff(oldText, newText),
       requiresBinaryDecision: isBinary,
+      confidentiality,
+      redacted,
     };
     files.push(detail);
     if (isBinary) binaryFiles.push(item.path);
@@ -348,7 +480,13 @@ export async function getSpaceOverview(
   const activeLocks = (Array.isArray(rawLocks) ? rawLocks : [])
     .map((r) => toPlainRow(r))
     .filter((l) => !l.expires_at || Date.parse(String(l.expires_at)) > nowMs);
-  const mergeRequests = (Array.isArray(rawMrs) ? rawMrs : []).map((r) => toPlainRow(r));
+  const mergeRequests: Array<Record<string, unknown>> = (Array.isArray(rawMrs) ? rawMrs : []).map((r) => {
+    const plain = toPlainRow(r);
+    return {
+      ...plain,
+      diff_summary_json: redactDiffSummaryForActor(plain.diff_summary_json, actor),
+    };
+  });
 
   let baselineTags: Array<{ tagName: string; tagOid: string; commitOid: string; createdAt: string }> = [];
   let tagSnapshot: { tagName: string; entries: Array<{ path: string; oid: string; lfsPointer: LfsPointerInfo | null }> } | null = null;
@@ -509,7 +647,7 @@ export async function diffVaultBranch(
     throw new GitVaultError('TARGET_BRANCH_NOT_FOUND', 404, `目标分支 ${targetBranch} 不存在`);
   }
 
-  const diff = await computeBranchDiffDetails(repoPath, targetOid, sourceOid, gitBin);
+  const diff = await computeBranchDiffDetails(db, spaceKey, repoPath, targetOid, sourceOid, actor, gitBin);
   return {
     spaceKey,
     sourceBranch,
@@ -764,6 +902,14 @@ export async function commitVaultFile(
   }
 
   const casExpectedOldOid = input.expectedHeadOid ?? currentHeadOid;
+  if (casExpectedOldOid.toLowerCase() !== currentHeadOid.toLowerCase()) {
+    throw new GitVaultError(
+      'CAS_CONFLICT',
+      409,
+      `分支引用 ${refName} 已被并发更新，请先拉取最新提交后重试`,
+      { refName, expectedOldOid: casExpectedOldOid, currentHeadOid },
+    );
+  }
 
   // Step 4: Determine binary LFS pointer vs text blob (ZERO large binary copy into Git)
   const binary = isBinaryFilePath(filePath) || Boolean(input.oidSha256);
@@ -799,7 +945,28 @@ export async function commitVaultFile(
         input.relPath?.trim() || `${spaceKey}/${oidSha256.slice(0, 2)}/${oidSha256}`,
       );
 
-      // Persist raw binary payload to jailed LFS object storage BEFORE Git pointer commit
+      // Guard against reusing an existing relPath for a different binary OID
+      const oidCol = requireCol(db, 'rd_plm_vault_oid_index');
+      const existingAtRelRaw = await oidCol.model.findAll({
+        where: {
+          space_key: spaceKey,
+          root_id: effectiveRootId,
+          rel_path: effectiveRelPath,
+        },
+      });
+      const existingAtRel = (Array.isArray(existingAtRelRaw) ? existingAtRelRaw : []).map((r) =>
+        toPlainRow(r),
+      );
+      if (existingAtRel.some((r) => String(r.oid_sha256 ?? '').toLowerCase() !== oidSha256)) {
+        throw new GitVaultError(
+          'OID_REL_PATH_CONFLICT',
+          409,
+          '目标受控对象路径已关联其他历史对象，禁止复写',
+          { relPath: effectiveRelPath, oidSha256 },
+        );
+      }
+
+      // Persist raw binary payload immutably (WORM) to jailed LFS object storage BEFORE Git pointer commit
       const rootDir = resolveConfiguredRootDir(effectiveRootId, opts.env ?? process.env);
       await writeJailedOidBlob(rootDir, effectiveRelPath, rawBuffer);
     } else {
@@ -830,6 +997,13 @@ export async function commitVaultFile(
     blobPayload = input.contentText !== undefined
       ? input.contentText
       : (rawBuffer ?? Buffer.alloc(0)).toString('utf8');
+    const textBuf = Buffer.from(blobPayload, 'utf8');
+    pendingOidRegistration = {
+      oidSha256: computeSha256Hex(textBuf),
+      rootId: 'git_text_blob',
+      relPath: filePath,
+      sizeBytes: textBuf.byteLength,
+    };
   }
 
   // Step 5: Write Git blob, rebuild tree, create commit, and CAS-advance ref
@@ -938,7 +1112,7 @@ export async function createVaultMergeRequest(
   if (!sourceHeadOid) throw new GitVaultError('SOURCE_BRANCH_NOT_FOUND', 404, `源分支 ${sourceBranch} 不存在`);
   if (!targetHeadOid) throw new GitVaultError('TARGET_BRANCH_NOT_FOUND', 404, `目标分支 ${targetBranch} 不存在`);
 
-  const diff = await computeBranchDiffDetails(repoPath, targetHeadOid, sourceHeadOid, gitBin);
+  const diff = await computeBranchDiffDetails(db, spaceKey, repoPath, targetHeadOid, sourceHeadOid, actor, gitBin);
   const mrCode = `VMR-${spaceKey.toUpperCase().slice(0, 12)}-${randomUUID().replace(/-/g, '').slice(0, 8).toUpperCase()}`;
   const nowIso = new Date().toISOString();
 
@@ -1065,6 +1239,7 @@ export async function decideVaultMergeRequest(
   return {
     mergeRequest: {
       ...mr,
+      diff_summary_json: redactDiffSummaryForActor(mr.diff_summary_json, actor),
       binary_decisions_json: decisions,
       status: nextStatus,
       lock_version: nextLockVersion,
@@ -1138,6 +1313,7 @@ export async function signoffVaultMergeRequest(
   return {
     mergeRequest: {
       ...mr,
+      diff_summary_json: redactDiffSummaryForActor(mr.diff_summary_json, actor),
       signoffs_json: signoffs,
       status: nextStatus,
       lock_version: nextLockVersion,

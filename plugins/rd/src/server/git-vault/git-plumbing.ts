@@ -333,6 +333,24 @@ export async function resolveRef(
   }
 }
 
+export async function mergeBase(
+  repoPath: string,
+  oidA: string,
+  oidB: string,
+  gitBin = 'git',
+): Promise<string | null> {
+  try {
+    const { stdout } = await execGit(
+      ['--git-dir', repoPath, 'merge-base', oidA, oidB],
+      { gitBin },
+    );
+    const oid = stdout.trim();
+    return HEX_40_RE.test(oid) ? oid : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function readTreeEntries(
   repoPath: string,
   refOrTreeOid: string,
