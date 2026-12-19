@@ -1,4 +1,4 @@
-import { useLedger, useDictionary } from '../admin-config/runtime';
+import { useDictionary } from '../admin-config/runtime';
 import { WeeklyBoard } from './WeeklyBoard';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -7,8 +7,8 @@ import {
 import type { RdProject, RoadmapItem, WorkflowData } from '../../shared/types';
 import { useListPage, type ListPage } from '../ui/useListPage';
 import { StandaloneHeading } from './WorkbenchPage';
-import { ProjectsListPanel, useProjectColumns } from './ProjectsListPanel';
-import { listStages, phase, projectFlow, projectFlows, projectRows, type ProjectFlow, type OpenProject, type ProjectTab } from './projectModel';
+import { ProjectsListPanel, useProjectColumns, useProjectLedger } from './ProjectsListPanel';
+import { flowStages, listStages, phase, projectFlow, projectFlows, projectRows, type ProjectFlow, type OpenProject, type ProjectTab } from './projectModel';
 import { deferPanel } from '../deferPanel';
 
 const ProjectGantt = deferPanel(() => import('./ProjectGantt').then(m => m.ProjectGantt));
@@ -83,7 +83,6 @@ export function ProjectsView({
   const flow = list ? currentFilters.flow ?? '全部' : '全部';
   const { query, lines, status } = currentFilters;
   const categories = currentFilters.categories ?? [];
-  const stage = currentFilters.stage ? phase(currentFilters.stage) : '';
   const setQuery = (v: string) => patchFilters({ query: v, selected: new Set() });
   const setLines = (v: string[]) => patchFilters({ lines: v, selected: new Set() });
   const setCategories = (v: string[]) => patchFilters({ categories: v, selected: new Set() });
@@ -100,11 +99,19 @@ export function ProjectsView({
   const { visibility, level = 1, quarter = false, expansion = {} } = currentFilters;
   const locate = useRef<() => void>();
   const all = useMemo(() => projectRows(projects, roadmap, workflows ?? {}), [projects, roadmap, workflows]);
-  const ledger = useLedger('projects', visibility ?? (currentFilters.savedId ? {} : undefined),
+  const stages = list ? flowStages(flow) : listStages(all);
+  const selectedStage = currentFilters.stage
+    ? stages.find(s => phase(s.label) === phase(currentFilters.stage)) : undefined;
+  const stage = selectedStage?.label ?? '';
+  const switchFlow = (next: ProjectFlow) => ({
+    flow: next, page: undefined, selected: new Set<string>(),
+    stage: flowStages(next).find(s => s.key === selectedStage?.key)?.label ?? '',
+  });
+  const ledger = useProjectLedger(flow, visibility ?? (currentFilters.savedId ? {} : undefined),
     () => patchFilters({ visibility: undefined, savedId: null }));
   const categoriesConfig = useDictionary('project_category');
   const flowRows = useMemo(() => flow === '全部' ? all : all.filter(row => projectFlow(row.project) === flow), [all, flow]);
-  const { columns, toggle } = useProjectColumns(flowRows, open, ledger.visibility, ledger.change);
+  const { columns, toggle } = useProjectColumns(flowRows, open, ledger.visibility, ledger.change, flow);
   const baseRows = useMemo(
     () => flowRows.filter(({ project: p }) => (ovShowTest || !p.tst) && (ovTpl === 'ALL' || projectFlow(p) === '产品开发')),
     [flowRows, ovShowTest, ovTpl],
@@ -148,11 +155,9 @@ export function ProjectsView({
     && (!categories.length || categories.includes(category))
     && (!status.length || status.includes(p.fin || category === '已结项' ? 'done' : 'open') || status.includes(risk))
     && [p.id, p.n, p.ln, owner, category].some(v => v?.toLowerCase().includes(term)));
-  const stages = listStages(all);
-  const selectedStageKey = stage ? stages.find(s => phase(s.label) === stage)?.key : undefined;
-  const visible = filtered.filter(row => !selectedStageKey || row.stageKey === selectedStageKey);
+  const visible = filtered.filter(row => !selectedStage || row.stageKey === selectedStage.key);
   const stageOptions = stages.map(s => ({
-    value: phase(s.label),
+    value: s.label,
     label: s.label,
     count: filtered.filter(row => row.stageKey === s.key).length,
   }));
@@ -172,7 +177,7 @@ export function ProjectsView({
         {projectFlows.map(value => <button key={value} type="button" aria-pressed={flow === value}
           onClick={() => {
             if (value !== '产品开发' && ovTpl === 'PDP') onChangeOvTpl('ALL');
-            patchFilters({ flow: value, page: undefined, selected: new Set() });
+            patchFilters(switchFlow(value));
           }}>{value}</button>)}
       </div>}
       <section className="cs-sheet-panel border-border">
@@ -187,7 +192,7 @@ export function ProjectsView({
             <WorkbenchFacetedFilter title="范围" options={scopeOptions}
               value={[...(ovTpl === 'PDP' ? ['PDP'] : []), ...(ovShowTest ? ['test'] : [])]}
               onChange={next => {
-                patchFilters({ selected: new Set(), ...(list && next.includes('PDP') && { flow: '产品开发' as const }) });
+                patchFilters(list && next.includes('PDP') ? switchFlow('产品开发') : { selected: new Set() });
                 onChangeOvTpl(next.includes('PDP') ? 'PDP' : 'ALL');
                 onChangeOvShowTest(next.includes('test'));
               }} />

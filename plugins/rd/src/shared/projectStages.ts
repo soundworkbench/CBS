@@ -60,6 +60,15 @@ export function isLocalFlowTemplate(templateKey?: string | null): boolean {
   return getProjectStagesForTemplate(templateKey) !== PROJECT_STAGES;
 }
 
+// Historical imports may identify the flow only by its display name.
+export function stageTemplateKey({ templateKey, tpl }: RdProject) {
+  if (isLocalFlowTemplate(templateKey) || templateKey === 'pdp_demo_v1') return templateKey;
+  if (/软研/.test(tpl)) return SOFTWARE_FLOW_TEMPLATE_KEY;
+  if (/CBB/i.test(tpl)) return CBB_FLOW_TEMPLATE_KEY;
+  if (/客户定制/.test(tpl)) return CUSTOMER_FLOW_TEMPLATE_KEY;
+  return templateKey;
+}
+
 export function getProjectStagesForTemplate(templateKey?: string | null): readonly ProjectStage[] {
   if (templateKey === SOFTWARE_FLOW_TEMPLATE_KEY) return SOFTWARE_FLOW_STAGES;
   if (templateKey === CBB_FLOW_TEMPLATE_KEY) return CBB_FLOW_STAGES;
@@ -118,11 +127,11 @@ export function nodeStage(node: Pick<WorkflowNode, 'st' | 't' | 'n'>, templateKe
   return normalizeProjectStage(node.st, node.t, node.n, templateKey);
 }
 
-export function currentProjectStage(project: RdProject, nodes: WorkflowNode[]): ProjectStage {
-  if (project.fin) return getProjectStagesForTemplate(project.templateKey).at(-1)!;
+export function currentProjectStage(project: RdProject, nodes: WorkflowNode[], templateKey = project.templateKey): ProjectStage {
+  if (project.fin) return getProjectStagesForTemplate(templateKey).at(-1)!;
   const active = nodes.find(node => node.s === 'doing');
   return active && !project.localEditedFields?.includes('stage')
-    ? nodeStage(active, project.templateKey) : normalizeProjectStage(project.st, '', '', project.templateKey);
+    ? nodeStage(active, templateKey) : normalizeProjectStage(project.st, '', '', templateKey);
 }
 
 export function workflowStatus(status: string): Pick<WorkflowNode, 's' | 'reviewStatus'> {
@@ -180,7 +189,9 @@ export function reviewState(nodes: ProgressNode[]) {
   return { status: 'not_started', tone: 'quiet', label: '未开始' } as const;
 }
 
-export type ProjectStageSummary = ReturnType<typeof reviewState> & {
+export type ProjectStageSummary = (ReturnType<typeof reviewState> | {
+  status: 'not_applicable'; tone: 'quiet'; label: '不适用';
+}) & {
   key: ProjectStageKey;
   stage: ProjectStage['label'];
   done: number;
@@ -192,16 +203,19 @@ export function summarizeStages(
   templateKey?: string | null,
 ): ProjectStageSummary[] {
   const stages = getProjectStagesForTemplate(templateKey);
+  const standard = stages === PROJECT_STAGES || stages === PRODUCT_DEV_FLOW_STAGES;
   const groups = new Map<ProjectStageKey, ProgressNode[]>();
   for (const node of nodes) {
-    if (node.s === 'skipped') continue;
     const { key } = nodeStage(node, templateKey);
     const group = groups.get(key) ?? [];
-    group.push(node);
+    if (node.s !== 'skipped') group.push(node);
     groups.set(key, group);
   }
   return stages.map(({ key, label }) => {
     const group = groups.get(key) ?? [];
+    if (!standard && groups.has(key) && !group.length) {
+      return { key, stage: label, status: 'not_applicable', tone: 'quiet', label: '不适用', total: 0, done: 0 };
+    }
     return { key, stage: label, ...reviewState(group), total: group.length,
       done: group.filter(n => n.s === 'finished').length };
   });

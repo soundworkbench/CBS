@@ -5,7 +5,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SCOPED_WORKBENCH_CSS } from '../src/client/styles/base.theme';
 import { SCOPED_PLUGIN_OVERRIDES_CSS } from '../src/client/styles/overrides.theme';
-import { SOFTWARE_FLOW_TEMPLATE_KEY } from '../src/shared/projectStages';
+import { SOFTWARE_FLOW_TEMPLATE_KEY, summarizeStages } from '../src/shared/projectStages';
 import { DEFAULT_PROJECTS_LIST_FILTERS, ProjectsView } from '../src/client/components/ProjectsView';
 import { createRoadmapTimeline, LINES, placeRoadmapCards } from '../src/client/lib/ipd';
 import type { RdProject, RoadmapItem, WorkflowNode } from '../src/shared/types';
@@ -243,6 +243,82 @@ const gate: WorkflowNode = {
 };
 const task: WorkflowNode = { ...gate, k: 'task', n: '样件验证', bd: 'eng', g: 0, t: '', es: '2031-02-17' };
 const workflows = { [project.id]: { stages:['验证'], hidden_dummy:0, nodes:[task,gate] } };
+
+const flowCases = [
+  ['客户定制', ['售前', '开发阶段', '验证阶段', '商务', '发货', '验收', '已结项']],
+  ['软研', ['立项', '设计', '开发', '验证', '发布']],
+  ['CBB', ['立项', '详设', '成果1', '成果2', '成果3', '成果4', '交付', '发布']],
+] as const;
+
+it.each(flowCases)('keeps %s headers, filter and column options in sync even without rows', async (flow, labels) => {
+  const { container } = render(<ProjectsView {...viewProps()} ovTpl="ALL" />);
+  const headers = () => Array.from(container.querySelectorAll('thead th'), th => th.textContent).slice(1);
+  const standard = headers();
+  const core = standard.slice(0, 6);
+  fireEvent.click(screen.getByRole('button', { name: flow }));
+  expect(headers()).toEqual([...core, ...labels]);
+  fireEvent.click(screen.getByRole('button', { name: '阶段' }));
+  const options = await screen.findAllByRole('option');
+  expect(options.map(option => option.textContent)).toEqual(labels.map(label => label + '0'));
+  fireEvent.keyDown(options[0], { key: 'Escape' });
+  fireEvent.keyDown(screen.getByRole('button', { name: '显示列' }), { key: 'Enter' });
+  const checks = await screen.findAllByRole('menuitemcheckbox');
+  expect(checks.map(item => item.textContent)).toEqual([...core, ...labels]);
+  fireEvent.click(checks[core.length]);
+  expect(headers()).toEqual([...core, ...labels.slice(1)]);
+  fireEvent.keyDown(checks[0], { key: 'Escape' });
+  fireEvent.click(screen.getByRole('button', { name: '产品开发' }));
+  expect(headers()).toEqual(standard);
+  fireEvent.click(screen.getByRole('button', { name: flow }));
+  expect(headers()).toEqual([...core, ...labels.slice(1)]);
+  fireEvent.click(screen.getByRole('button', { name: '重置视图' }));
+  expect(headers()).toEqual([...core, ...labels]);
+});
+
+it('uses template keys and labels, keeps shared filters and drops incompatible ones', () => {
+  const nodes: WorkflowNode[] = [
+    { ...task, k: '1', st: 'charter', s: 'finished' },
+    { ...task, k: '2', st: '设计', s: 'doing' },
+    { ...task, k: '3', st: 'develop', s: 'skipped' },
+    { ...task, k: '4', st: '验证' },
+  ];
+  const projects = [
+    { ...project, id: 'sw', tpl: '旧名称', templateKey: SOFTWARE_FLOW_TEMPLATE_KEY,
+      stageSummaries: summarizeStages(nodes) },
+    { ...project, id: 'sw2', tpl: '软研流程', st: '立项', stageSummaries: summarizeStages(nodes, SOFTWARE_FLOW_TEMPLATE_KEY) },
+    { ...project, id: 'cb', tpl: 'CBB项目流程', st: '成果1' },
+  ];
+  const { container } = render(<ProjectsView {...viewProps()} ovTpl="ALL" projects={projects}
+    workflows={{ sw: { stages: [], hidden_dummy: 0, nodes } }} />);
+  const button = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+  const ids = () => Array.from(container.querySelectorAll('[data-open-proj]'), el => el.getAttribute('data-open-proj'));
+  expect(container.querySelectorAll('[data-stage-header]')).toHaveLength(7);
+  button('软研');
+  for (const row of container.querySelectorAll<HTMLTableRowElement>('tbody tr')) {
+    expect(Array.from(row.cells, cell => cell.textContent).slice(7)).toEqual(['已通过', '进行中', '不适用', '未开始', '—']);
+    expect(row.querySelector('.rd-review')?.getAttribute('data-tone')).toBe('ok');
+    expect(row.querySelector('.rd-review > *')).toBeNull();
+  }
+  button('阶段');
+  const design = screen.getByRole('option', { name: /设计/ });
+  fireEvent.click(design);
+  fireEvent.keyDown(design, { key: 'Escape' });
+  expect(ids()).toEqual(['sw']);
+  button('CBB');
+  expect(ids()).toEqual(['cb']);
+  button('软研');
+  expect(ids()).toEqual(['sw', 'sw2']);
+  button('阶段');
+  const charter = screen.getByRole('option', { name: /立项/ });
+  fireEvent.click(charter);
+  fireEvent.keyDown(charter, { key: 'Escape' });
+  expect(ids()).toEqual(['sw2']);
+  button('CBB');
+  expect(ids()).toEqual([]);
+  button('客户定制');
+  button('全部');
+  expect(ids()).toEqual(['sw', 'sw2', 'cb']);
+});
 
 it('renders one clickable review pill, batch actions and the matching embedded node editor', async () => {
   const props = viewProps();
