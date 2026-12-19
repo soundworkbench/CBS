@@ -68,7 +68,7 @@ function isEntityType(value: string): value is EntityType {
   return (ENTITY_TYPES as readonly string[]).includes(value);
 }
 
-async function appendAudit(tx: Writer, action: string, actor: Actor, result: WriteResult, trace: JsonObject) {
+export async function appendAudit(tx: Writer, action: string, actor: Actor, result: WriteResult, trace: JsonObject) {
   const previous = await tx.one<AuditEntry>(TABLE.audit, {}, DESC);
   const row = {
     seq_id: String(BigInt(previous?.seq_id ?? 0) + 1n), action_name: action, actor_user_id: actor.id,

@@ -19,3 +19,17 @@ Return `{ passed, violatedRules, proofHash, summary? }` synchronously or asynchr
 The action audit stores `decision_trace_json.policyGate` without the optional summary. Multiple results include the individual proofs and a digest over the ordered results. A denial commits a `policyGateBlocked` entry and leaves the token pending. Evaluation errors and malformed results stop execution.
 
 Only the confirmation owner with the active `root` role can override a denial. Supply the same top-level `ownerOverride: { reason: "Verified against the source record" }` when requesting a new confirmation and when executing it. The reason is required, trimmed and limited to 500 characters. The action audit retains the failed decision and the reason. Override never bypasses role checks, separation of duties, token validation or optimistic locking.
+
+## Knowledge and metrics
+
+POST JSON-RPC 2.0 messages to `ontologyWorkbench:mcp` with the same host authentication and active role as the workbench. The stateless Streamable HTTP endpoint uses protocol `2025-03-26`, returns JSON for requests and HTTP 202 for notifications. Use `tools/list` for the argument schemas.
+
+- `ontology_search` accepts `query`, `domain_id`, `offset` and `limit`. The page applies separately to entities, snippets and metrics. Entity domains use `owner_line`. Use `ontology_list_domains` to discover visible domains.
+- `ontology_get_entity_360` accepts an entity ID or URN. An approved modeled snippet suppresses learned snippets with the same key across all filters. Visibility checks apply to the winning records.
+- `ontology_propose_draft` creates a learned draft. A separate root, steward or reviewer uses the workbench actions `listDrafts` and `reviewDraft` with `id`, `action` and `lock_version`. The actions are approve, reject and archive.
+- `ontology_submit_feedback` records usefulness by entity ID, snippet ID or metric view ID. The `listKnowledgeHealth` action ranks visible references by citation count and identifies those rated useful at most half the time. The stale list contains visible approved snippets without feedback.
+- `ontology_query_metric` takes a metric code and an optional array of dimension names. Each row contains grouped `dimensions` and a numeric `value`. Use `listMetrics` to discover active views. Root and stewards use `upsertMetricView` to define a view and must supply the current lock version for updates.
+
+The built-in sources count current entities by `entity_type`, `owner_line` or `status`, and conflicts by `entity_type`, `conflict_kind` or `state`. The respective keys are `ontology_entity_counts` and `ontology_conflict_summary`. Measure specifications are descriptive JSON. Only server-registered executors run. A host provider can register a read-only executor with `ontologyPlugin.metricQueries.register(name, dimensions, execute)` and call the returned function on disable.
+
+An empty visibility list allows all ontology readers. A nonempty list requires an active granted role in the list or root. The shared audit chain stores digests of knowledge, feedback and metric records to keep restricted content out of audit views.

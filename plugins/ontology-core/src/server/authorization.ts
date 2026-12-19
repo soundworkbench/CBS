@@ -28,6 +28,12 @@ export function requireRole(actor: Actor, ...roles: string[]) {
 
 export const READ_ROLES = Object.values(ROLE);
 
+export function visibleTo(actor: Actor, row: { visibility_roles_json: unknown }) {
+  const roles = row.visibility_roles_json;
+  return actor.roles.includes(ROLE.admin) || (Array.isArray(roles) &&
+    (roles.length === 0 || roles.some(role => typeof role === 'string' && actor.roles.includes(role))));
+}
+
 export function resolveActor(
   userId: unknown,
   activeRole: unknown,

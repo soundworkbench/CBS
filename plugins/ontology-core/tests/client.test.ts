@@ -5,6 +5,7 @@ import {
   formatAuditSummary,
   formatConflictKind,
   formatRelation,
+  formatSource,
   formatEntityType,
   ontologyWords,
 } from '../src/client/i18n';
@@ -12,7 +13,7 @@ import { AuditRows, OntologyWorkbenchApp } from '../src/client/OntologyWorkbench
 import { propertyViews, sameValue } from '../src/client/property-views';
 import { initialWalk, walkReducer } from '../src/client/walk-reducer';
 import { ontologyPathnameForTab, ontologyTabForPathname } from '../src/client/route';
-import { ontologyWorkbenchRegistration } from '../src/shell-registration';
+import { ontologyWorkbenchRegistration, platformRegistration } from '../src/shell-registration';
 import { conflict } from './fixtures';
 
 it('selects and preserves the registered view for direct links, trailing slashes and refreshes', () => {
@@ -58,7 +59,11 @@ it('registers platform in inset mode without duplicating shell pending counts', 
 it('localizes conflict kinds, entity types and all audit summaries (known, missing, unknown, and en fallback)', () => {
   const zh = ontologyWords(true);
   const en = ontologyWords(false);
-  expect(zh.title).toBe('数智底座');
+  expect(zh.title).toBe('中枢工作台');
+  expect(zh.views).toBe('中枢视图');
+  expect(formatSource('platform', true)).toBe('中枢');
+  expect(platformRegistration('zh-CN')).toMatchObject({ shortName: '中枢', displayTitle: zh.title });
+  expect(platformRegistration('en')).toMatchObject({ shortName: 'Central Hub', displayTitle: en.title });
   expect(en.title).toBe('Ontology Workbench');
   for (const [key, value] of Object.entries(zh)) {
     if (key === 'logicalUrnPlaceholder') continue;
