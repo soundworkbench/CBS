@@ -264,7 +264,6 @@ export async function updateQmsCapa(payload: UpdateCapaPayload): Promise<{ item:
 
 export async function closeQmsCapa(payload: {
   capaId: number;
-  effectivenessNote?: string;
 }): Promise<{ item: QmsCapaRecord }> {
   return requestJson('/api/qmsWorkbench:closeCapa', { method: 'POST', body: payload });
 }

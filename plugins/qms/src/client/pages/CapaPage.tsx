@@ -64,7 +64,7 @@ export interface CapaPageApi {
   readonly getCapa: (id: number, signal?: AbortSignal) => Promise<{ item: QmsCapaRecord; sourceNcr: QmsNcrRecord | null }>;
   readonly createCapa: (payload: CreateCapaPayload) => Promise<{ item: QmsCapaRecord }>;
   readonly updateCapa: (payload: UpdateCapaPayload) => Promise<{ item: QmsCapaRecord }>;
-  readonly closeCapa: (payload: { capaId: number; effectivenessNote?: string }) => Promise<{ item: QmsCapaRecord }>;
+  readonly closeCapa: (payload: { capaId: number }) => Promise<{ item: QmsCapaRecord }>;
 }
 
 const DEFAULT_CAPA_API: CapaPageApi = {
@@ -511,10 +511,10 @@ export function CapaPage({
     try {
       const res = await api.closeCapa({
         capaId: target.id,
-        effectivenessNote: form.effectivenessNote.trim() || undefined,
       });
       setFeedback({ variant: 'default', text: `8D/CAPA ${res.item.capaCode} 校验通过并已结案` });
       if (inspectedIdRef.current === target.id) {
+        setForm(toCapaEditState(res.item));
         setFormDirty(false);
         void loadDetail(target.id);
       }

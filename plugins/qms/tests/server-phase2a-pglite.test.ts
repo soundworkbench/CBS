@@ -771,4 +771,101 @@ describe('QMS Phase 2A PGlite PostgreSQL E2E (NCR/MRB/Ex-Lock/Void/Escalate/CAPA
       await pg.close();
     }
   });
+
+  it('closeCapa preserves persisted effectivenessNote and ignores stale request effectivenessNote', async () => {
+    const pg = new PGlite();
+    try {
+      for (const stmt of buildAllQmsDdlStatements()) {
+        await pg.exec(stmt);
+      }
+
+      const db = createPgliteDb(pg, { '1': ['qms_admin'], '3': ['qms_qe'] });
+      const actions = createQmsActions(db);
+
+      // 1. Create CAPA with initial effectivenessNote (state seen by Window A)
+      const createCtx = makeCtx({
+        method: 'POST',
+        userId: 3,
+        body: {
+          title: '防爆壳体密封槽尺寸偏差整改',
+          occurrenceCause: '数控程序补偿值未同步更新',
+          permanentActions: '锁死程序版本并增加首件三坐标校验',
+          effectivenessNote: 'A 窗口看到的旧验证结论',
+          requiresEcn: false,
+        },
+      });
+      await actions.createCapa(createCtx, async () => {});
+      expect(createCtx.status).toBe(201);
+      const capaId = (createCtx.body as { item: { id: number } }).item.id;
+
+      // 2. Window B updates and saves a new effectivenessNote
+      const updateBCtx = makeCtx({
+        method: 'POST',
+        userId: 3,
+        body: {
+          id: capaId,
+          effectivenessNote: 'B 窗口保存的最新连续 5 批零缺陷验证结论',
+        },
+      });
+      await actions.updateCapa(updateBCtx, async () => {});
+      expect(updateBCtx.status).toBe(200);
+
+      // 3. Window A calls closeCapa carrying stale effectivenessNote -> MUST preserve B's saved note
+      const closeACtx = makeCtx({
+        method: 'POST',
+        userId: 3,
+        body: {
+          capaId,
+          effectivenessNote: 'A 窗口看到的旧验证结论',
+        },
+      });
+      await actions.closeCapa(closeACtx, async () => {});
+      expect(closeACtx.status).toBe(200);
+      const closedItem = (closeACtx.body as { item: { status: string; effectivenessNote: string } }).item;
+      expect(closedItem.status).toBe('closed');
+      expect(closedItem.effectivenessNote).toBe('B 窗口保存的最新连续 5 批零缺陷验证结论');
+
+      // Verify persisted database row still holds Window B's saved effectiveness_note
+      const persistedRow = (
+        await pg.query<{ status: string; effectiveness_note: string }>(
+          `SELECT "status", "effectiveness_note" FROM "qms_capa" WHERE "id" = $1`,
+          [capaId],
+        )
+      ).rows[0];
+      expect(persistedRow).toEqual({
+        status: 'closed',
+        effectiveness_note: 'B 窗口保存的最新连续 5 批零缺陷验证结论',
+      });
+
+      // 4. Also verify closeCapa cannot bypass CAPA_INCOMPLETE by injecting effectivenessNote when DB value is empty
+      const createEmptyCtx = makeCtx({
+        method: 'POST',
+        userId: 3,
+        body: {
+          title: '尚未完成验证结论的 CAPA',
+          occurrenceCause: '夹具定位销松动',
+          permanentActions: '增加每日点检与防松胶固定',
+          effectivenessNote: '',
+          requiresEcn: false,
+        },
+      });
+      await actions.createCapa(createEmptyCtx, async () => {});
+      expect(createEmptyCtx.status).toBe(201);
+      const emptyCapaId = (createEmptyCtx.body as { item: { id: number } }).item.id;
+
+      const closeBypassCtx = makeCtx({
+        method: 'POST',
+        userId: 3,
+        body: {
+          capaId: emptyCapaId,
+          effectivenessNote: '未保存的绕过结论',
+        },
+      });
+      await actions.closeCapa(closeBypassCtx, async () => {});
+      expect(closeBypassCtx.status).toBe(400);
+      expect((closeBypassCtx.body as { error: { code: string } }).error.code).toBe('CAPA_INCOMPLETE');
+    } finally {
+      await pg.close();
+    }
+  });
 });

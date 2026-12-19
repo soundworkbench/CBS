@@ -285,7 +285,6 @@ const updateCapaSchema = z.object({
 
 const closeCapaSchema = z.object({
   capaId: z.coerce.number().int().positive(),
-  effectivenessNote: z.string().trim().max(2000).optional(),
 });
 
 function parseOrThrow<S extends z.ZodTypeAny>(schema: S, raw: unknown): z.output<S> {
@@ -1119,8 +1118,7 @@ export async function closeCapaRecord(
       );
     }
 
-    const effectivenessNote = cleanText(input.effectivenessNote ?? before.effectivenessNote, 2000);
-    if (!before.occurrenceCause.trim() || !before.permanentActions.trim() || !effectivenessNote.trim()) {
+    if (!before.occurrenceCause.trim() || !before.permanentActions.trim() || !before.effectivenessNote.trim()) {
       throw new QmsAccessError(
         'CAPA_INCOMPLETE',
         400,
@@ -1134,13 +1132,12 @@ export async function closeCapaRecord(
       `UPDATE "qms_capa" SET
         "status" = 'closed',
         "current_stage" = 8,
-        "effectiveness_note" = $2,
-        "closed_at" = $3,
-        "updated_at" = $3,
-        "updatedAt" = $3
+        "closed_at" = $2,
+        "updated_at" = $2,
+        "updatedAt" = $2
       WHERE "id" = $1
       RETURNING *`,
-      [before.id, effectivenessNote, nowIso],
+      [before.id, nowIso],
       tx,
     );
     const after = mapCapaRow(updated[0]!);

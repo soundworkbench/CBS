@@ -985,4 +985,62 @@ describe('QMS client pages (Phase 2A Dashboard/NCR/CAPA + Blueprint + Phase 1 re
     expect(screen.queryByText('防爆双签')).toBeNull();
     expect(screen.queryByText(/临时输入的特采双签理由/)).toBeNull();
   });
+
+  it('closes CAPA without sending stale effectivenessNote and preserves concurrently saved conclusion', async () => {
+    const qeCaps = computeQmsCapabilities(['qms_qe']);
+    const initialCapa: QmsCapaRecord = {
+      ...SAMPLE_CAPA_1,
+      linkedEcnStatus: 'released',
+      effectivenessNote: '窗口 A 打开时的旧验证结论',
+    };
+    const closedByServerCapa: QmsCapaRecord = {
+      ...initialCapa,
+      status: 'closed',
+      currentStage: 8,
+      effectivenessNote: '窗口 B 已保存的新验证结论',
+    };
+    let latestServerCapa = initialCapa;
+
+    const closeCapa = vi.fn(async (payload: { capaId: number }) => {
+      latestServerCapa = closedByServerCapa;
+      return { item: closedByServerCapa };
+    });
+
+    render(
+      <CapaPage
+        roleLabel="质量工程师"
+        capabilities={qeCaps}
+        api={{
+          listCapa: async () => ({ items: [latestServerCapa], total: 1 }),
+          getCapa: async () => ({ item: latestServerCapa, sourceNcr: SAMPLE_NCR_1 }),
+          closeCapa,
+        }}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('隔爆面加工工装定位漂移整改')).toBeTruthy();
+    });
+
+    fireEvent.click(screen.getByText('隔爆面加工工装定位漂移整改'));
+    const noteInput = (await waitFor(() =>
+      screen.getByLabelText('有效性验证结论（D8）'),
+    )) as HTMLTextAreaElement;
+    expect(noteInput.value).toBe('窗口 A 打开时的旧验证结论');
+
+    // Window A clicks close without editing; must NOT send stale effectivenessNote
+    fireEvent.click(screen.getByRole('button', { name: /校验并结案/ }));
+
+    await waitFor(() => {
+      expect(closeCapa).toHaveBeenCalledTimes(1);
+    });
+    expect(closeCapa).toHaveBeenCalledWith({ capaId: initialCapa.id });
+
+    // Form reflects server-returned persisted conclusion from Window B
+    await waitFor(() => {
+      expect((screen.getByLabelText('有效性验证结论（D8）') as HTMLTextAreaElement).value).toBe(
+        '窗口 B 已保存的新验证结论',
+      );
+    });
+  });
 });
