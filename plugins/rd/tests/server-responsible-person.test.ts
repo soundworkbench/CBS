@@ -127,6 +127,42 @@ describe('责任人目录与飞书同步', () => {
     expect(await visible()).toEqual(new Set(['P-T', 'P-R', 'P-I']));
   });
 
+  it('keeps namesakes out of task, risk and issue projects on first sync after a directory employee is deactivated', async () => {
+    const projects = ['P-T2', 'P-R2', 'P-I2'].map(work_item_id => ({ work_item_id }));
+    const { db, tasks, risks, issues } = fixture(projects);
+    const employee = { displayName: '同名', departmentName: '测试组', active: false, linkedUserId: null as string | null };
+    db.sequelize = {
+      getDialect: () => 'postgres',
+      query: async (sql: string) => {
+        if (sql.includes('to_regclass')) return [[{ directory: 'rd_org_directory_members' }]];
+        if (sql.includes('FROM rd_org_directory_members')) return [[employee]];
+        return [[]];
+      },
+    };
+    const sync = () => syncMeegleWorkItemsToDb(db, {
+      tasks: [{ ...base, projectId: 'P-T2', externalWorkItemId: 'T2', assigneeName: '同名' }],
+      risks: [{ ...base, projectId: 'P-R2', externalWorkItemId: 'R2', ownerName: '同名' }],
+      issues: [{ ...base, projectId: 'P-I2', externalWorkItemId: 'I2', externalItemType: '06', ownerName: '同名' }],
+    });
+    const visible = async () => (await new ProjectScope(db, {
+      userId: '3', displayName: '同名', roles: ['rd_member'],
+    }).visible()).codes;
+    await sync();
+    expect(await visible()).toEqual(new Set());
+    expect(tasks[0]).toMatchObject({ project_id: 'P-T2', lock_version: 1, assignee_name: '' });
+    expect(tasks[0].assignee_user_id ?? null).toBeNull();
+    expect(tasks[0].assignee_department_name ?? null).toBeNull();
+    for (const row of [risks[0], issues[0]]) {
+      expect(row).toMatchObject({ lock_version: 1, owner_name: '' });
+      expect(row.owner_user_id ?? null).toBeNull();
+      expect(row.owner_department_name ?? null).toBeNull();
+    }
+    employee.active = true;
+    employee.linkedUserId = '3';
+    await sync();
+    expect(await visible()).toEqual(new Set(['P-T2', 'P-R2', 'P-I2']));
+  });
+
   it('keeps local risk and issue reassignments across sync without enabling any other writes', async () => {
     const { db, risks, issues } = fixture();
     const sync = () => syncMeegleWorkItemsToDb(db, {

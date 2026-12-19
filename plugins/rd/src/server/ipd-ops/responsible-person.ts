@@ -78,11 +78,11 @@ export function incomingAssignments(db: Database, transaction?: unknown) {
     const name = personName(sanitizeEmployeeDisplayName(task ? item.assigneeName : item.ownerName));
     const id = task ? item.assigneeUserId : item.ownerUserId;
     if (!name && !id) return {};
-    const { byId, byName } = await (directory ??= directoryIndex(db, transaction));
+    const { byId, byName, authoritative } = await (directory ??= directoryIndex(db, transaction));
     const match = id ? byId.get(id) : byName.get(name.toLowerCase());
     if (match === null || (id && (!match || (name && name !== match.name)))) return {};
-    // The department prevents name-only ACL matching for an unlinked directory member.
-    if (!match && (previous?.[idKey] || previous?.[departmentKey])) return {};
+    // When the org directory is authoritative, never fall back to a bare name that could match a namesake account.
+    if (!match && (authoritative || previous?.[idKey] || previous?.[departmentKey])) return {};
     return { [nameKey]: match?.name ?? name, [idKey]: match?.userId ?? null, [departmentKey]: match?.departmentName ?? null };
   };
 }
