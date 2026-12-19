@@ -225,7 +225,7 @@ export async function listIpdIssues(
     ? await col.model.findAll({
         raw: true,
         attributes: [
-          'id', 'source_type', 'external_record_id', 'follow_up_names', 'product_line', 'customer_alias',
+          'id', 'deleted_at', 'source_type', 'external_record_id', 'follow_up_names', 'product_line', 'customer_alias',
           'custom_fields', 'collaborators', 'reported_on', 'issue_code', 'priority', 'severity', 'project_id',
           'product_code', 'title', 'repro_steps', 'root_cause', 'status', 'owner_name',
           'owner_user_id', 'owner_department_name', 'linked_ecr_no',
@@ -241,7 +241,7 @@ export async function listIpdIssues(
         order: [['id', 'DESC']],
       })
     : [];
-  const all: IpdIssueRecord[] = rows.map((r: any) => mapIssueRow(toPlain(r)));
+  const all: IpdIssueRecord[] = rows.filter(r => !toPlain(r).deleted_at).map((r: any) => mapIssueRow(toPlain(r)));
   await markWritable(db, all);
   // Facet options describe the entire ledger, independent of search, selection and page.
   const facets = paged ? {
@@ -362,7 +362,7 @@ async function createIssueInTransaction(db: Database, input: unknown, actor: Wor
       data.issueCode ??
       `ISS-${year}-${String(
         nextSeqNumber(
-          projectScope(db) ? await allocationCodes(db, 'rd_ipd_issues', 'issue_code', txOpts) : existing.map((r: any) => String(r.issue_code ?? '')),
+          projectScope(db) || model.unscoped ? await allocationCodes(db, 'rd_ipd_issues', 'issue_code', txOpts) : existing.map((r: any) => String(r.issue_code ?? '')),
           /^ISS-\d{4}-(\d+)$/,
         ),
       ).padStart(3, '0')}`;
@@ -395,6 +395,7 @@ async function createIssueInTransaction(db: Database, input: unknown, actor: Wor
             : await itemAssignment(db, transaction, data, actor)),
           linked_ecr_no: null,
           source_system: 'native',
+          created_by_user_id: actor.userId,
           lock_version: 1,
         },
         txOpts,

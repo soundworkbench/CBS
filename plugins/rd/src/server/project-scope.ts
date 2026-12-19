@@ -400,7 +400,7 @@ export function forProjectViewer(db: Database, viewer: ProjectViewer): Database 
 
 // Business numbers have global unique constraints. Read only the code column for allocation.
 export async function allocationCodes(db: Database, table: string, column: string, options = {}) {
-  const rows = await (projectScope(db)?.source ?? db).getCollection(table)!.model
-    .findAll({ ...options, attributes: [column], raw: true });
-  return rows.map(row => str(toPlain(row)[column]));
+  const model = (projectScope(db)?.source ?? db).getCollection(table)!.model;
+  const rows = await (model.unscoped?.() ?? model).findAll({ ...options, attributes: [column], raw: true });
+  return rows.map((row: Row) => str(toPlain(row)[column]));
 }

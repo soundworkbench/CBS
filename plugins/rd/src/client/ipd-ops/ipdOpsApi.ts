@@ -218,16 +218,23 @@ export function updateIpdTaskApi(
 export function deleteIpdTaskApi(
   id: number,
   cascade = false,
+  lockVersion?: number,
 ): Promise<{ deletedIds: number[] }> {
   return requestIpdOps<{ deletedIds: number[] }>({
     action: 'ipdTasksDelete',
     method: 'POST',
     params: { id, cascade },
-    data: { id, cascade },
+    data: { id, cascade, lockVersion },
   });
 }
 
 // ---- Unified Issues API ----
+
+export function deleteIpdIssueApi(id: number, lockVersion: number) {
+  return requestIpdOps<{ deletedId: number }>({
+    action: 'ipdIssuesDelete', method: 'POST', data: { id, lockVersion },
+  });
+}
 
 export function fetchIpdIssues(filter: IpdIssueListFilter = {}): Promise<IpdIssueListResponse> {
   return requestIpdOps<IpdIssueListResponse>({

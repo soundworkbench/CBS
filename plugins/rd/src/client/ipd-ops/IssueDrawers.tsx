@@ -277,6 +277,7 @@ export interface IssueDetailDrawerProps {
   onSeverityChange: (v: IpdIssueSeverity) => void;
   onOwnerChange: (v: Person) => void;
   onSave: (nextStatus?: IpdIssueStatus) => void;
+  onDelete?: () => void;
   onEscalateEcr: () => void;
   onReload: () => void;
   onClose: () => void;
@@ -300,7 +301,7 @@ export function IssueDetailDrawer({
   onSeverityChange,
   onOwnerChange,
   onSave,
-  onEscalateEcr,
+  onDelete, onEscalateEcr,
   ownerChanged,
   onReload,
   onClose,
@@ -505,6 +506,8 @@ export function IssueDetailDrawer({
             <button type="button" style={SECONDARY_BTN_STYLE} onClick={dismissOverlayFromButton}>
               关闭
             </button>
+            {!locked && !isMeegle && !issue.externalWorkItemId && onDelete &&
+              <button type="button" disabled={busy} style={SECONDARY_BTN_STYLE} onClick={onDelete}>删除问题</button>}
             {(!locked || (!readOnly && !complaint && ownerChanged)) && (
               <button
                 type="button"

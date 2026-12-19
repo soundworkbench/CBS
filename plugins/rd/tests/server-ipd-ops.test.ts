@@ -15,7 +15,6 @@ import {
   deleteIpdTimesheet,
   escalateIpdIssueToEcr,
   IPD_OPS_COLLECTION_NAMES,
-  IPD_OPS_COLLECTIONS,
   listIpdIssues,
   listIpdTasks,
   listIpdTimesheetDepartments,
@@ -31,110 +30,7 @@ import {
 import { CACHED_READ_ACTION_SPECS, RdReadCache } from '../src/server/read-cache';
 import type { WorkbenchActor } from '../src/server/auth-helpers';
 
-function matchesWhere(row: Record<string, any>, where?: Record<string, any>): boolean {
-  if (!where) return true;
-  for (const [k, v] of Object.entries(where)) {
-    if (Array.isArray(v)) {
-      if (!v.includes(row[k])) return false;
-    } else if (row[k] !== v) {
-      return false;
-    }
-  }
-  return true;
-}
-
-function createMockDb() {
-  const collections = new Map<string, any>();
-  const tables = new Map<string, Array<Record<string, any>>>();
-  let autoId = 1;
-  let txCount = 0;
-
-  function makeModel(name: string) {
-    const getRows = () => {
-      if (!tables.has(name)) tables.set(name, []);
-      return tables.get(name)!;
-    };
-    const wrap = (row: Record<string, any>) => ({
-      ...row,
-      toJSON: () => structuredClone(row),
-    });
-
-    return {
-      async findAll(options: Record<string, any> = {}) {
-        let rows = getRows().filter((r) => matchesWhere(r, options.where));
-        if (Array.isArray(options.order)) {
-          rows = [...rows].sort((a, b) => {
-            for (const [field, dir] of options.order) {
-              const av = a[field];
-              const bv = b[field];
-              const mult = String(dir).toUpperCase() === 'DESC' ? -1 : 1;
-              if (av === bv) continue;
-              return (av > bv ? 1 : -1) * mult;
-            }
-            return 0;
-          });
-        }
-        return rows.map(wrap);
-      },
-      async findOne(options: Record<string, any> = {}) {
-        const found = getRows().find((r) => matchesWhere(r, options.where));
-        return found ? wrap(found) : null;
-      },
-      async create(values: Record<string, any>) {
-        const now = new Date('2026-12-10T02:00:00.000Z');
-        const row = {
-          id: autoId++,
-          createdAt: now,
-          updatedAt: now,
-          ...structuredClone(values),
-        };
-        getRows().push(row);
-        return wrap(row);
-      },
-      async update(values: Record<string, any>, options: Record<string, any> = {}) {
-        let count = 0;
-        const rows = getRows();
-        for (let i = 0; i < rows.length; i++) {
-          if (matchesWhere(rows[i]!, options.where)) {
-            rows[i] = { ...rows[i]!, ...structuredClone(values), updatedAt: new Date() };
-            count += 1;
-          }
-        }
-        return [count];
-      },
-      async destroy(options: Record<string, any> = {}) {
-        const rows = getRows();
-        const remaining = rows.filter((r) => !matchesWhere(r, options.where));
-        const removed = rows.length - remaining.length;
-        tables.set(name, remaining);
-        return removed;
-      },
-    };
-  }
-
-  for (const col of IPD_OPS_COLLECTIONS) {
-    const name = String((col as any).name);
-    collections.set(name, { name, model: makeModel(name) });
-  }
-  collections.set('rd_plm_ecrs', { name: 'rd_plm_ecrs', model: makeModel('rd_plm_ecrs') });
-
-  return {
-    get txCount() {
-      return txCount;
-    },
-    sequelize: {
-      getDialect: () => 'sqlite',
-      async transaction<T>(fn: (tx: unknown) => Promise<T>): Promise<T> {
-        txCount += 1;
-        return fn({ id: txCount });
-      },
-    },
-    getCollection(name: string) {
-      return collections.get(name) ?? null;
-    },
-  } as any;
-}
-
+import { createMockDb } from './ipd-ops-fixture';
 const HW_ACTOR: WorkbenchActor = { userId: 'user-hw-01', name: '硬件工程师' };
 const SW_ACTOR: WorkbenchActor = { userId: 'user-sw-02', name: '软件工程师' };
 const ADMIN_ACTOR: WorkbenchActor = { userId: 'user-admin-00', name: 'PDT经理' };
@@ -282,17 +178,17 @@ describe('Unified WBS Tasks Service (rd_ipd_tasks)', () => {
     const p = await createIpdTask(db, { projectId: 'PRJ-1', title: '父任务' }, HW_ACTOR);
     const c = await createIpdTask(db, { projectId: 'PRJ-1', parentTaskId: p.id, title: '子任务' }, HW_ACTOR);
 
-    await expect(deleteIpdTask(db, p.id)).rejects.toMatchObject({
+    await expect(deleteIpdTask(db, p.id, { actorId: HW_ACTOR.userId!, expectedLockVersion: 1 })).rejects.toMatchObject({
       status: 409,
       code: 'TASK_HAS_CHILDREN',
     });
     await expect(
-      deleteIpdTask(db, p.id, { cascade: true, actorRoles: ['rd_member'] }),
+      deleteIpdTask(db, p.id, { cascade: true, actorId: HW_ACTOR.userId!, expectedLockVersion: 1, actorRoles: ['rd_member'] }),
     ).rejects.toMatchObject({ status: 403, code: 'FORBIDDEN' });
 
     const res = await deleteIpdTask(db, p.id, {
       cascade: true,
-      actorRoles: ['root'],
+      actorRoles: ['root'], actorId: ADMIN_ACTOR.userId!,
       expectedLockVersion: p.lockVersion,
     });
     expect(res.deletedIds.sort((a, b) => a - b)).toEqual([p.id, c.id]);

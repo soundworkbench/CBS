@@ -405,7 +405,8 @@ export async function dispatchFeishuCardSafely(
       entity_id: request.entityId,
       escalation_level: request.escalationLevel,
       recipient_name: request.recipientName,
-      recipient_open_id: ['timesheet', 'ecr'].includes(request.entityType) ? null : cleanOpenId,
+      recipient_open_id: ['timesheet', 'ecr'].includes(request.entityType) ||
+        request.metadata?.trigger === 'task_assignment' ? null : cleanOpenId,
       deep_link: request.deepLink,
       delivery_mode: decision.deliveryMode,
       payload_json: {

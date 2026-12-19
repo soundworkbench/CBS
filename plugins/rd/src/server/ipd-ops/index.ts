@@ -1,4 +1,5 @@
 export * from './actions';
+export { deleteIpdIssue, deleteIpdProject } from './soft-delete';
 export * from './collections';
 export * from './errors';
 export * from './issues-service';

@@ -1,3 +1,4 @@
+import { softDeleteFields, softDeleteDdl } from './soft-delete-schema';
 import { complaintDdl } from './complaint-schema';
 import { workItemTrackingFields } from '../meegle-writeback/schema';
 import { defineCollection, type Database } from '@nocobase/database';
@@ -219,6 +220,7 @@ export const rdIpdRisksCollection = defineCollection({
     { name: 'idx_rd_ipd_risk_lvl_st', fields: ['risk_level', 'status'] },
   ],
   fields: [
+    ...softDeleteFields(),
     ...workItemTrackingFields(),
     {
       type: 'string',
@@ -460,6 +462,7 @@ export const IPD_OPS_WAVE2A_DDL_STATEMENTS: readonly string[] = [
   `CREATE INDEX IF NOT EXISTS "idx_rd_ipd_risk_proj_st" ON "rd_ipd_risks" ("project_id", "status")`,
   `CREATE INDEX IF NOT EXISTS "idx_rd_ipd_risk_lvl_st" ON "rd_ipd_risks" ("risk_level", "status")`,
 
+  ...softDeleteDdl,
   // Additive nullable columns on rd_ipd_tasks
   `ALTER TABLE IF EXISTS "rd_ipd_tasks" ADD COLUMN IF NOT EXISTS "description" TEXT`,
   `ALTER TABLE IF EXISTS "rd_ipd_tasks" ADD COLUMN IF NOT EXISTS "progress" TEXT`,

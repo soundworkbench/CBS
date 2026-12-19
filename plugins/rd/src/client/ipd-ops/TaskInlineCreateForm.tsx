@@ -3,6 +3,7 @@ import { TaskTextFields } from './TaskTextFields';
 import { dismissOverlayFromButton } from '../ui/overlayStack';
 import { formatProjectDisplayName } from '../ui/formatFileSize';
 import { ResponsiblePersonPicker, type Person } from './ResponsiblePersonPicker';
+import { TaskRole } from './TaskRole';
 import { RdSelect } from '../ui/RdSelect';
 import React from 'react';
 import {
@@ -32,6 +33,8 @@ export interface TaskInlineCreateFormProps {
   inlinePriority: IpdTaskPriority;
   inlinePhase: string;
   inlineOwner: Person;
+  role: string;
+  onRoleChange: (role: string) => void;
   submitting: boolean;
   onProjectIdChange: (val: string) => void;
   onTitleChange: (val: string) => void;
@@ -53,7 +56,7 @@ export function TaskInlineCreateForm({
   inlineType,
   inlinePriority,
   inlinePhase,
-  inlineOwner,
+  inlineOwner, role, onRoleChange,
   submitting,
   onProjectIdChange,
   onTitleChange,
@@ -156,8 +159,13 @@ export function TaskInlineCreateForm({
             onChange={(e) => onPhaseChange(e.target.value)}
             style={INPUT_STYLE}
           />
-          <ResponsiblePersonPicker label="新任务责任人" value={inlineOwner} onChange={onOwnerChange}
-            placeholder="选择责任人" disabled={submitting} />
+        </div>
+        <div style={{ display: 'grid', gap: 10, gridTemplateColumns: 'repeat(auto-fit,minmax(min(180px,100%),1fr))' }}>
+          <TaskRole value={role} onChange={onRoleChange} disabled={submitting} />
+          <div>执行人（责任人）
+            <ResponsiblePersonPicker label="新任务责任人" value={inlineOwner} onChange={onOwnerChange}
+              placeholder="选择执行人" disabled={submitting} />
+          </div>
         </div>
         <TaskTextFields />
         <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end' }}>

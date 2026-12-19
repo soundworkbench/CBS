@@ -1,3 +1,4 @@
+import { softDeleteFields } from './soft-delete-schema';
 import { complaintColumns } from './complaint-schema';
 import { echoFields, workItemTrackingFields } from '../meegle-writeback/schema';
 import { defineCollection } from '@nocobase/database';
@@ -27,6 +28,7 @@ export const rdIpdTasksCollection = defineCollection({
     { name: 'idx_rd_ipd_task_req_id', fields: ['requirement_id'] },
   ],
   fields: [
+    ...softDeleteFields(),
     {
       type: 'string',
       name: 'task_code',
@@ -292,6 +294,7 @@ export const rdIpdIssuesCollection = defineCollection({
     { name: 'idx_rd_ipd_iss_ext_type', fields: ['external_item_type'] },
   ],
   fields: [
+    ...softDeleteFields(),
     ...complaintColumns,
     ...workItemTrackingFields(),
     { name: 'priority', type: 'string', defaultValue: 'P1', allowNull: false,

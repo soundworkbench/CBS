@@ -218,7 +218,7 @@ export async function getSyncHealth(
         `SELECT COUNT(*)::int AS total,
                 COUNT(*) FILTER (WHERE data_source = 'live')::int AS live,
                 MAX(synced_at) AS last_sync
-         FROM rd_projects ${scope ? 'WHERE work_item_id = ANY($1::text[])' : ''}`,
+         FROM rd_projects WHERE deleted_at IS NULL ${scope ? 'AND work_item_id = ANY($1::text[])' : ''}`,
         scope ? [[...(await scope.visible()).codes]] : [],
       ),
       runPgSelect<{ total: number; live: number; last_sync: string | null }>(

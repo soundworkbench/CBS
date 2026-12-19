@@ -336,6 +336,10 @@ export async function createIpdProject(
   });
 }
 
+export function deleteIpdProject(input: { projectId: string; lockVersion: number; confirmName: string }) {
+  return requestIpdAction<{ projectId: string }>({ action: 'ipdProjectDelete', method: 'POST', data: input });
+}
+
 export async function updateIpdProject(
   input: UpdateIpdProjectInput,
 ): Promise<UpdateIpdProjectResult> {

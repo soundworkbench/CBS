@@ -1,6 +1,7 @@
 import { MAX_WBS_DEPTH, computeAncestorDepth, assertNoTaskCycle } from './task-depth';
 import { optionCode, optionGuard } from '../admin-config/runtime';
 import { buildTaskFilter } from './task-filters';
+import { onTaskAssigned } from './task-notification';
 import { taskAssignment } from './responsible-person';
 import { allocationCodes, projectScope } from '../project-scope';
 import { enqueueEdits } from '../meegle-writeback/enqueue';
@@ -13,7 +14,7 @@ import {
 } from '../../shared/ipd-ops/index';
 import type { WorkbenchActor } from '../auth-helpers';
 import { buildLocalEditTrackingPatch, parseLocalEditedFields, RD_TASK_EDITABLE_COLUMNS } from '../../shared/local-edit-fields';
-import { IpdOpsServiceError, isAdminRoles, isUniqueConstraintError, nextSeqNumber, runInIpdOpsTransaction, toIso, toPlain } from './errors';
+import { IpdOpsServiceError, isUniqueConstraintError, nextSeqNumber, runInIpdOpsTransaction, toIso, toPlain } from './errors';
 import { assertZeroPiiWorkItemPayload } from './pii-check';
 
 const OptionalTaskIdStrSchema = z.union([z.string().trim().max(64), z.null()]).optional()
@@ -65,7 +66,7 @@ export function mapTaskRow(raw: Record<string, any>): IpdTaskRecord {
     taskType: (raw.task_type || 'dev') as IpdTaskType,
     priority: (raw.priority || 'P1') as IpdTaskPriority,
     status: (raw.status || 'todo') as IpdTaskStatus,
-    ownerRole: String(raw.owner_role ?? '研发工程师'),
+    ownerRole: String(raw.owner_role ?? ''),
     assigneeName: String(raw.assignee_name ?? ''),
     assigneeDepartmentName: raw.assignee_department_name ?? undefined,
     plannedStart: raw.planned_start ? String(raw.planned_start) : null,
@@ -227,7 +228,7 @@ export async function listIpdTasks(
         order: [['id', 'ASC']],
       })
     : [];
-  const all = rows.map((r: any) => mapTaskRow(toPlain(r)));
+  const all = rows.filter(r => !toPlain(r).deleted_at).map((r: any) => mapTaskRow(toPlain(r)));
 
   const filtered = all.filter(matches);
 
@@ -313,7 +314,7 @@ export async function createIpdTask(
           data.taskCode ??
           `TSK-${year}-${String(
             nextSeqNumber(
-              projectScope(db) ? await allocationCodes(db, 'rd_ipd_tasks', 'task_code', txOpts) : existingRows.map((r: IpdTaskRecord) => r.taskCode),
+              projectScope(db) || model.unscoped ? await allocationCodes(db, 'rd_ipd_tasks', 'task_code', txOpts) : existingRows.map((r: IpdTaskRecord) => r.taskCode),
               /^TSK-\d{4}-(\d+)$/,
             ),
           ).padStart(3, '0')}`;
@@ -346,6 +347,7 @@ export async function createIpdTask(
             logged_hours: data.loggedHours ?? null,
             requirement_id: data.requirementId ?? null,
             source_system: 'native',
+            created_by_user_id: actor.userId,
             lock_version: 1,
           },
           txOpts,
@@ -357,6 +359,7 @@ export async function createIpdTask(
             kind: 'create_subtask', row: saved, patch: saved, parentExternalId: parent.externalWorkItemId,
           }]);
         }
+        if (data.assigneeUserId || data.assigneeName?.trim()) await onTaskAssigned(db, transaction, saved);
         return mapTaskRow(saved);
       });
     } catch (err) {
@@ -557,103 +560,10 @@ export async function updateIpdTask(
     if (existing.sourceSystem === 'meegle') {
       await enqueueEdits(db, transaction, actor, [{ kind: 'task', row: existingPlain, patch: updates }]);
     }
+    await onTaskAssigned(db, transaction, { ...existingPlain, ...updates }, existingPlain);
     const refreshed = await model.findOne({ where: { id }, ...txOpts });
     return refreshed ? mapTaskRow(toPlain(refreshed)) : mapTaskRow({ ...toPlain(row), ...updates });
   });
 }
 
-export async function deleteIpdTask(
-  db: Database,
-  id: number,
-  options: {
-    cascade?: boolean;
-    actorRoles?: readonly string[];
-    expectedLockVersion?: number;
-  } = {},
-): Promise<{ deletedIds: number[] }> {
-  if (!Number.isInteger(id) || id <= 0) {
-    throw new IpdOpsServiceError('INVALID_TASK_ID', 400, '任务 ID 无效');
-  }
-  const model = getTasksModel(db);
-  const preRow = await model.findOne({ where: { id } });
-  if (!preRow) {
-    throw new IpdOpsServiceError('TASK_NOT_FOUND', 404, `未找到研发任务 #${id}`);
-  }
-  const preTarget = mapTaskRow(toPlain(preRow));
-
-  if (
-    options.cascade &&
-    options.actorRoles !== undefined &&
-    !isAdminRoles(options.actorRoles) &&
-    !options.actorRoles.includes('pdt_manager')
-  ) {
-    throw new IpdOpsServiceError(
-      'FORBIDDEN',
-      403,
-      '级联删除任务树仅允许管理员或 PDT 经理执行',
-      { taskId: id },
-    );
-  }
-
-  return runInIpdOpsTransaction(db, `rd_ipd_tasks:${preTarget.projectId}`, async (transaction) => {
-    const txOpts = transaction ? { transaction } : {};
-    const allRows = (await model.findAll(txOpts)).map((r: any) => mapTaskRow(toPlain(r)));
-    const target = allRows.find((t: IpdTaskRecord) => t.id === id);
-    if (!target) {
-      throw new IpdOpsServiceError('TASK_NOT_FOUND', 404, `未找到研发任务 #${id}`);
-    }
-
-    if (target.sourceSystem === 'meegle') {
-      throw new IpdOpsServiceError(
-        'MEEGLE_RECORD_READONLY',
-        409,
-        `任务 ${target.taskCode} 来自飞书项目只读同步，禁止删除`,
-        { taskId: id, taskCode: target.taskCode, sourceSystem: target.sourceSystem },
-      );
-    }
-
-    if (
-      options.expectedLockVersion !== undefined &&
-      target.lockVersion !== options.expectedLockVersion
-    ) {
-      throw new IpdOpsServiceError(
-        'VERSION_CONFLICT',
-        409,
-        `任务 ${target.taskCode} 版本已变更，请刷新后再删除`,
-        {
-          taskId: id,
-          currentLockVersion: target.lockVersion,
-          expectedLockVersion: options.expectedLockVersion,
-        },
-      );
-    }
-
-    const directChildren = allRows.filter((t: IpdTaskRecord) => t.parentTaskId === id);
-    if (directChildren.length > 0 && !options.cascade) {
-      throw new IpdOpsServiceError(
-        'TASK_HAS_CHILDREN',
-        409,
-        `任务 ${target.taskCode} 下存在 ${directChildren.length} 项子任务，请先处理子任务或开启级联删除`,
-        { taskId: id, childCount: directChildren.length },
-      );
-    }
-
-    const toDelete = new Set<number>([id]);
-    if (options.cascade) {
-      let added = true;
-      while (added) {
-        added = false;
-        for (const task of allRows) {
-          if (task.parentTaskId !== null && toDelete.has(task.parentTaskId) && !toDelete.has(task.id)) {
-            toDelete.add(task.id);
-            added = true;
-          }
-        }
-      }
-    }
-
-    const deletedIds = Array.from(toDelete);
-    await model.destroy({ where: { id: deletedIds }, ...txOpts });
-    return { deletedIds };
-  });
-}
+export { deleteIpdTask } from './soft-delete';

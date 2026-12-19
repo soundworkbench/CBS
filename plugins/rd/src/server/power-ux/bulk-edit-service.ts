@@ -1,3 +1,4 @@
+import { onTaskAssigned } from '../ipd-ops/task-notification';
 import { IpdOpsServiceError } from '../ipd-ops/errors';
 import { resolvePerson } from '../ipd-ops/responsible-person';
 import { enqueueItem, trackItem } from '../meegle-writeback/item-edits';
@@ -211,8 +212,8 @@ async function lockRowsAscending(
     // Strictly parameterized lock acquisition ordered by id ASC to prevent cross-tx deadlocks
     const sql =
       tableName === 'rd_ipd_tasks'
-        ? 'SELECT * FROM "rd_ipd_tasks" WHERE "id" = ANY($1::bigint[]) ORDER BY "id" ASC FOR UPDATE'
-        : 'SELECT * FROM "rd_ipd_issues" WHERE "id" = ANY($1::bigint[]) ORDER BY "id" ASC FOR UPDATE';
+        ? 'SELECT * FROM "rd_ipd_tasks" WHERE deleted_at IS NULL AND "id" = ANY($1::bigint[]) ORDER BY "id" ASC FOR UPDATE'
+        : 'SELECT * FROM "rd_ipd_issues" WHERE deleted_at IS NULL AND "id" = ANY($1::bigint[]) ORDER BY "id" ASC FOR UPDATE';
     const raw = await seq.query(sql, {
       bind: [sortedIds],
       transaction,
@@ -455,6 +456,7 @@ export async function bulkEditWorkItems(
           });
           continue;
         }
+        await onTaskAssigned(db, transaction, { ...existing, ...updates }, existing);
         if (existing.source_system === 'meegle') edits.push({ kind: 'task', row: existing, patch: updates });
         updatedIds.push(id);
       } else if (entityType === 'issues' && issuePatch) {
