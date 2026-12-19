@@ -1,0 +1,637 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Badge,
+  Button,
+  Checkbox,
+  DetailDrawer,
+  Input,
+  Label,
+  Select,
+  StatusPill,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+  WorkbenchDataCard,
+  WorkbenchDataTable,
+  WorkbenchDataTableToolbar,
+  WorkbenchLoading,
+  WorkbenchPagination,
+} from '@soundworkbench/workbench-kit/patterns';
+import { Pencil, Play, Plus } from 'lucide-react';
+import type { JsonObject, MetricQueryResult, MetricView, Page } from '../contracts';
+import type { Session } from './conflict-action';
+import { createOntologyApi, type WorkbenchApi } from './host-api';
+import { ontologyWords } from './i18n';
+import { ReadFailure, failureMessage, useResource } from './resources';
+
+const METRIC_WRITER_ROLES = new Set(['root', 'ontology_steward']);
+const ASSIGNABLE_ROLES = ['root', 'ontology_steward', 'ontology_reviewer', 'ontology_reader'] as const;
+
+const SOURCE_VIEW_DIMENSIONS: Record<string, readonly string[]> = {
+  ontology_entity_counts: ['entity_type', 'owner_line', 'status'],
+  ontology_conflict_summary: ['entity_type', 'conflict_kind', 'state'],
+};
+
+function readSpecString(spec: JsonObject | undefined, ...keys: string[]) {
+  if (!spec || typeof spec !== 'object') return '';
+  for (const key of keys) {
+    const value = spec[key];
+    if (typeof value === 'string' && value.trim()) return value.trim();
+  }
+  return '';
+}
+
+function formatNumber(value: number, chinese: boolean) {
+  return value.toLocaleString(chinese ? 'zh-CN' : 'en-US');
+}
+
+function formatTimestamp(value: string, chinese: boolean) {
+  const parsed = new Date(value);
+  return Number.isNaN(parsed.getTime()) ? value : parsed.toLocaleString(chinese ? 'zh-CN' : 'en-US');
+}
+
+export function MetricExplorer({
+  api,
+  session,
+  chinese,
+  refresh,
+  onRefresh,
+}: {
+  api: WorkbenchApi;
+  session?: Session;
+  chinese: boolean;
+  refresh: number;
+  onRefresh(): void;
+}) {
+  const words = ontologyWords(chinese);
+  const ontology = useMemo(() => createOntologyApi(api), [api]);
+  const roles = session?.actor.roles ?? [];
+  const canEdit = roles.some(role => METRIC_WRITER_ROLES.has(role));
+
+  const [offset, setOffset] = useState(0);
+  const [search, setSearch] = useState('');
+  const [domainFilter, setDomainFilter] = useState('');
+  const [drawerMode, setDrawerMode] = useState<'closed' | 'inspect' | 'create' | 'edit'>('closed');
+  const [selectedMetric, setSelectedMetric] = useState<MetricView | null>(null);
+  const [selectedDimensions, setSelectedDimensions] = useState<string[]>([]);
+  const [querying, setQuerying] = useState(false);
+  const [queryResult, setQueryResult] = useState<{ data: MetricQueryResult; queriedAt: string } | null>(null);
+  const [queryError, setQueryError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [notice, setNotice] = useState<{ kind: 'status' | 'alert'; text: string } | null>(null);
+  const querySeqRef = useRef(0);
+
+  useEffect(() => () => {
+    querySeqRef.current += 1;
+  }, []);
+
+  // Upsert metric form state
+  const [metricCode, setMetricCode] = useState('');
+  const [displayName, setDisplayName] = useState('');
+  const [domainId, setDomainId] = useState('');
+  const [description, setDescription] = useState('');
+  const [sourceViewKey, setSourceViewKey] = useState('ontology_entity_counts');
+  const [allowedDimensions, setAllowedDimensions] = useState<string[]>(['entity_type']);
+  const [unit, setUnit] = useState('');
+  const [formula, setFormula] = useState('');
+  const [certifiedBy, setCertifiedBy] = useState('');
+  const [visibilityRoles, setVisibilityRoles] = useState<string[]>([]);
+  const [status, setStatus] = useState<'active' | 'deprecated'>('active');
+  const [editLockVersion, setEditLockVersion] = useState<number | undefined>(undefined);
+
+  const metricQuery = useMemo(
+    () => ({ offset, ...(domainFilter.trim() && { domain_id: domainFilter.trim() }) }),
+    [offset, domainFilter],
+  );
+  const metricPage = useResource<Page<MetricView>>(api, 'listMetrics', metricQuery, refresh, chinese);
+
+  const visibleMetrics = useMemo(() => {
+    const items = Array.isArray(metricPage?.data?.items) ? metricPage.data.items : [];
+    const term = search.trim().toLocaleLowerCase();
+    if (!term) return items;
+    return items.filter(item =>
+      [item.metric_code, item.display_name, item.domain_id, item.description]
+        .some(value => value.toLocaleLowerCase().includes(term)));
+  }, [metricPage?.data?.items, search]);
+
+  const selectedIndex = selectedMetric ? visibleMetrics.findIndex(item => item.id === selectedMetric.id) : -1;
+
+  function resetDryRun() {
+    querySeqRef.current += 1;
+    setQuerying(false);
+    setQueryResult(null);
+    setQueryError(null);
+  }
+
+  function openInspect(metric: MetricView) {
+    setSelectedMetric(metric);
+    setSelectedDimensions(metric.allowed_dimensions_json.slice(0, 1));
+    resetDryRun();
+    setDrawerMode('inspect');
+  }
+
+  function openCreate() {
+    resetDryRun();
+    setSelectedMetric(null);
+    setMetricCode('');
+    setDisplayName('');
+    setDomainId(domainFilter.trim());
+    setDescription('');
+    setSourceViewKey('ontology_entity_counts');
+    setAllowedDimensions(['entity_type']);
+    setUnit('');
+    setFormula('');
+    setCertifiedBy('');
+    setVisibilityRoles([]);
+    setStatus('active');
+    setEditLockVersion(undefined);
+    setNotice(null);
+    setDrawerMode('create');
+  }
+
+  function openEdit(metric: MetricView) {
+    resetDryRun();
+    setSelectedMetric(metric);
+    setMetricCode(metric.metric_code);
+    setDisplayName(metric.display_name);
+    setDomainId(metric.domain_id);
+    setDescription(metric.description);
+    setSourceViewKey(metric.source_view_key);
+    setAllowedDimensions([...metric.allowed_dimensions_json]);
+    setUnit(readSpecString(metric.measure_spec_json, 'unit'));
+    setFormula(readSpecString(metric.measure_spec_json, 'formula'));
+    setCertifiedBy(readSpecString(metric.measure_spec_json, 'certified_by', 'certifiedBy'));
+    setVisibilityRoles([...metric.visibility_roles_json]);
+    setStatus(metric.status);
+    setEditLockVersion(metric.lock_version);
+    setNotice(null);
+    setDrawerMode('edit');
+  }
+
+  function closeDrawer() {
+    resetDryRun();
+    setDrawerMode('closed');
+  }
+
+  function handleSourceViewChange(nextSource: string) {
+    setSourceViewKey(nextSource);
+    const valid = SOURCE_VIEW_DIMENSIONS[nextSource] ?? [];
+    setAllowedDimensions(prev => prev.filter(dim => valid.includes(dim)));
+  }
+
+  async function runDryRun() {
+    if (!selectedMetric || querying) return;
+    const seq = ++querySeqRef.current;
+    setQuerying(true);
+    setQueryError(null);
+    try {
+      const data = await ontology.queryMetric({
+        metric_code: selectedMetric.metric_code,
+        dimensions: selectedDimensions,
+      });
+      if (querySeqRef.current !== seq) return;
+      setQueryResult({ data, queriedAt: new Date().toISOString() });
+    } catch (error) {
+      if (querySeqRef.current !== seq) return;
+      const failure = failureMessage(error, chinese, words);
+      setQueryError(failure.message);
+    } finally {
+      if (querySeqRef.current === seq) {
+        setQuerying(false);
+      }
+    }
+  }
+
+  async function handleSaveMetric(event: React.FormEvent) {
+    event.preventDefault();
+    if (!canEdit || saving || !metricCode.trim() || !displayName.trim() || !domainId.trim()) return;
+    setSaving(true);
+    setNotice(null);
+    const spec: JsonObject = drawerMode === 'edit' && selectedMetric?.measure_spec_json && typeof selectedMetric.measure_spec_json === 'object'
+      ? { ...selectedMetric.measure_spec_json }
+      : {};
+    if (unit.trim()) spec.unit = unit.trim();
+    else delete spec.unit;
+    if (formula.trim()) spec.formula = formula.trim();
+    else delete spec.formula;
+    delete spec.certifiedBy;
+    if (certifiedBy.trim()) spec.certified_by = certifiedBy.trim();
+    else delete spec.certified_by;
+    try {
+      const saved = await ontology.upsertMetricView({
+        metric_code: metricCode.trim(),
+        display_name: displayName.trim(),
+        domain_id: domainId.trim(),
+        description: description.trim(),
+        measure_spec_json: spec,
+        allowed_dimensions_json: allowedDimensions,
+        source_view_key: sourceViewKey,
+        visibility_roles_json: visibilityRoles,
+        status,
+        ...(drawerMode === 'edit' && editLockVersion !== undefined ? { lock_version: editLockVersion } : {}),
+      });
+      setSelectedMetric(saved);
+      setDrawerMode('inspect');
+      setSelectedDimensions(saved.allowed_dimensions_json.slice(0, 1));
+      resetDryRun();
+      setNotice({ kind: 'status', text: words.metricSaved });
+      onRefresh();
+    } catch (error) {
+      const failure = failureMessage(error, chinese, words);
+      setNotice({ kind: 'alert', text: failure.message });
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const pager = metricPage?.data && (offset > 0 || metricPage.data.nextOffset != null)
+    ? <WorkbenchPagination
+        label={words.pager}
+        previous={words.previous}
+        next={words.next}
+        pageSize={30}
+        offset={offset}
+        nextOffset={metricPage.data.nextOffset ?? null}
+        onChange={value => { resetDryRun(); setOffset(value); setSelectedMetric(null); }}
+      />
+    : null;
+
+  const isFormMode = drawerMode === 'create' || drawerMode === 'edit';
+  const availableDimsForSource = SOURCE_VIEW_DIMENSIONS[sourceViewKey] ?? [];
+  const formDirty = isFormMode && Boolean(metricCode.trim() || displayName.trim() || description.trim());
+
+  return (
+    <div className="ont-gov-stack">
+      {notice && (
+        <p className="ont-notice" role={notice.kind === 'status' ? 'status' : 'alert'}>
+          {notice.text}
+        </p>
+      )}
+
+      <WorkbenchDataCard
+        toolbar={
+          <WorkbenchDataTableToolbar
+            search={{
+              'aria-label': words.findMetric,
+              placeholder: words.findMetric,
+              value: search,
+              onChange: event => setSearch(event.target.value),
+            }}
+            filters={
+              <div className="ont-facets">
+                <Input
+                  aria-label={words.scopeDomain}
+                  placeholder={words.domainFilterPlaceholder}
+                  value={domainFilter}
+                  onChange={event => { setDomainFilter(event.target.value); setOffset(0); }}
+                />
+              </div>
+            }
+            hasActiveFilters={Boolean(search.trim() || domainFilter.trim())}
+            onReset={() => { setSearch(''); setDomainFilter(''); setOffset(0); }}
+            resetLabel={chinese ? '重置' : 'Reset'}
+            actions={canEdit ? (
+              <Button size="sm" onClick={openCreate}>
+                <Plus size={15} aria-hidden />
+                {words.newMetric}
+              </Button>
+            ) : undefined}
+          />
+        }
+        pagination={pager}
+      >
+        {!metricPage && <WorkbenchLoading message={words.loading} />}
+        {metricPage?.error && <ReadFailure result={metricPage} retry={onRefresh} chinese={chinese} />}
+        {metricPage?.data && (
+          <WorkbenchDataTable
+            label={words.metrics}
+            rows={visibleMetrics}
+            rowKey={row => row.id}
+            selected={row => drawerMode === 'inspect' && selectedMetric?.id === row.id}
+            empty={words.noMetrics}
+            pagination={null}
+            columns={[
+              {
+                key: 'metric',
+                header: words.metricName,
+                hideable: false,
+                cell: row => (
+                  <button
+                    type="button"
+                    className="ont-row-button"
+                    aria-pressed={drawerMode === 'inspect' && selectedMetric?.id === row.id}
+                    onClick={() => openInspect(row)}
+                  >
+                    <strong>{row.display_name}</strong>
+                    <span className="ont-mono">{row.metric_code}</span>
+                  </button>
+                ),
+              },
+              {
+                key: 'domain_id',
+                header: words.scopeDomain,
+                cell: row => <Badge variant="outline">{row.domain_id}</Badge>,
+              },
+              {
+                key: 'unit',
+                header: words.metricUnit,
+                cell: row => readSpecString(row.measure_spec_json, 'unit') || '—',
+              },
+              {
+                key: 'version',
+                header: words.metricVersion,
+                cell: row => <span className="ont-num">v{row.lock_version + 1}</span>,
+              },
+              {
+                key: 'certified_by',
+                header: words.certifiedBy,
+                cell: row => readSpecString(row.measure_spec_json, 'certified_by', 'certifiedBy') || '—',
+              },
+              {
+                key: 'roles',
+                header: words.allowedRoles,
+                cell: row => row.visibility_roles_json.length
+                  ? <span className="ont-muted">{row.visibility_roles_json.join(', ')}</span>
+                  : <span className="ont-muted">{words.allRolesVisible}</span>,
+              },
+              {
+                key: 'status',
+                header: words.state,
+                cell: row => (
+                  <StatusPill tone={row.status === 'active' ? 'ok' : 'neutral'}>
+                    {row.status === 'active' ? words.metricActive : words.metricDeprecated}
+                  </StatusPill>
+                ),
+              },
+            ]}
+          />
+        )}
+      </WorkbenchDataCard>
+
+      <DetailDrawer
+        open={drawerMode !== 'closed'}
+        onOpenChange={open => { if (!open) closeDrawer(); }}
+        size="md"
+        title={
+          drawerMode === 'create'
+            ? words.newMetric
+            : drawerMode === 'edit'
+              ? words.editMetric
+              : (selectedMetric?.display_name ?? words.metricDetails)
+        }
+        code={drawerMode === 'inspect' ? selectedMetric?.metric_code : undefined}
+        status={drawerMode === 'inspect' && selectedMetric
+          ? <StatusPill tone={selectedMetric.status === 'active' ? 'ok' : 'neutral'}>
+              {selectedMetric.status === 'active' ? words.metricActive : words.metricDeprecated}
+            </StatusPill>
+          : undefined}
+        closeLabel={words.close}
+        dirty={formDirty}
+        dirtyConfirmTitle={words.dirtyDiscardTitle}
+        dirtyConfirmDescription={words.dirtyDiscardDesc}
+        dirtyConfirmActionLabel={words.dirtyDiscardConfirm}
+        dirtyConfirmCancelLabel={words.dirtyDiscardCancel}
+        onPrev={drawerMode === 'inspect' && selectedIndex > 0
+          ? () => openInspect(visibleMetrics[selectedIndex - 1]!)
+          : undefined}
+        onNext={drawerMode === 'inspect' && selectedIndex >= 0 && selectedIndex < visibleMetrics.length - 1
+          ? () => openInspect(visibleMetrics[selectedIndex + 1]!)
+          : undefined}
+        footer={
+          isFormMode ? (
+            <div className="ont-drawer-footer-actions">
+              <Button variant="outline" disabled={saving} onClick={closeDrawer}>{words.cancel}</Button>
+              <Button
+                type="submit"
+                form="ont-metric-form"
+                disabled={saving || !metricCode.trim() || !displayName.trim() || !domainId.trim()}
+              >
+                {saving ? words.saving : words.saveMetric}
+              </Button>
+            </div>
+          ) : drawerMode === 'inspect' && selectedMetric && canEdit ? (
+            <div className="ont-drawer-footer-actions">
+              <Button size="sm" variant="outline" onClick={() => openEdit(selectedMetric)}>
+                <Pencil size={14} aria-hidden />
+                {words.editMetric}
+              </Button>
+            </div>
+          ) : undefined
+        }
+      >
+        {isFormMode && (
+          <form id="ont-metric-form" className="ont-drawer-form" onSubmit={handleSaveMetric}>
+            <div className="ont-field">
+              <Label htmlFor="ont-metric-code">{words.metricCode}</Label>
+              <Input
+                id="ont-metric-code"
+                required
+                disabled={drawerMode === 'edit'}
+                maxLength={120}
+                value={metricCode}
+                onChange={event => setMetricCode(event.target.value)}
+              />
+            </div>
+            <div className="ont-field">
+              <Label htmlFor="ont-metric-name">{words.metricName}</Label>
+              <Input
+                id="ont-metric-name"
+                required
+                maxLength={120}
+                value={displayName}
+                onChange={event => setDisplayName(event.target.value)}
+              />
+            </div>
+            <div className="ont-field">
+              <Label htmlFor="ont-metric-domain">{words.scopeDomain}</Label>
+              <Input
+                id="ont-metric-domain"
+                required
+                maxLength={120}
+                value={domainId}
+                onChange={event => setDomainId(event.target.value)}
+              />
+            </div>
+            <div className="ont-field">
+              <Label htmlFor="ont-metric-source">{words.sourceView}</Label>
+              <Select
+                id="ont-metric-source"
+                label={words.sourceView}
+                value={sourceViewKey}
+                onValueChange={handleSourceViewChange}
+                options={[
+                  { value: 'ontology_entity_counts', label: words.sourceEntityCounts },
+                  { value: 'ontology_conflict_summary', label: words.sourceConflictSummary },
+                ]}
+              />
+            </div>
+            <div className="ont-field">
+              <Label>{words.allowedDimensions}</Label>
+              <div className="ont-role-checks">
+                {availableDimsForSource.map(dim => (
+                  <label key={dim} className="ont-check-item">
+                    <Checkbox
+                      checked={allowedDimensions.includes(dim)}
+                      onCheckedChange={checked => setAllowedDimensions(prev =>
+                        checked === true ? [...prev, dim] : prev.filter(item => item !== dim))}
+                    />
+                    <span>{dim}</span>
+                  </label>
+                ))}
+              </div>
+            </div>
+            <div className="ont-field">
+              <Label htmlFor="ont-metric-unit">{words.metricUnit}</Label>
+              <Input id="ont-metric-unit" maxLength={64} value={unit} onChange={event => setUnit(event.target.value)} />
+            </div>
+            <div className="ont-field">
+              <Label htmlFor="ont-metric-formula">{words.metricFormula}</Label>
+              <Input id="ont-metric-formula" maxLength={500} value={formula} onChange={event => setFormula(event.target.value)} />
+            </div>
+            <div className="ont-field">
+              <Label htmlFor="ont-metric-cert">{words.certifiedBy}</Label>
+              <Input id="ont-metric-cert" maxLength={120} value={certifiedBy} onChange={event => setCertifiedBy(event.target.value)} />
+            </div>
+            <div className="ont-field">
+              <Label htmlFor="ont-metric-desc">{words.metricDescription}</Label>
+              <textarea
+                id="ont-metric-desc"
+                data-slot="input"
+                rows={3}
+                maxLength={4000}
+                value={description}
+                onChange={event => setDescription(event.target.value)}
+              />
+            </div>
+            <div className="ont-field">
+              <Label>{words.allowedRoles}</Label>
+              <div className="ont-role-checks">
+                {ASSIGNABLE_ROLES.map(role => (
+                  <label key={role} className="ont-check-item">
+                    <Checkbox
+                      checked={visibilityRoles.includes(role)}
+                      onCheckedChange={checked => setVisibilityRoles(prev =>
+                        checked === true ? [...prev, role] : prev.filter(item => item !== role))}
+                    />
+                    <span>{role}</span>
+                  </label>
+                ))}
+              </div>
+            </div>
+            <div className="ont-field">
+              <Label htmlFor="ont-metric-status">{words.state}</Label>
+              <Select
+                id="ont-metric-status"
+                label={words.state}
+                value={status}
+                onValueChange={val => setStatus(val as 'active' | 'deprecated')}
+                options={[
+                  { value: 'active', label: words.metricActive },
+                  { value: 'deprecated', label: words.metricDeprecated },
+                ]}
+              />
+            </div>
+          </form>
+        )}
+
+        {drawerMode === 'inspect' && selectedMetric && (
+          <div className="ont-drawer-sections">
+            <dl className="ont-properties">
+              <div><dt>{words.scopeDomain}</dt><dd>{selectedMetric.domain_id}</dd></div>
+              <div><dt>{words.sourceView}</dt><dd className="ont-mono">{selectedMetric.source_view_key}</dd></div>
+              <div><dt>{words.metricUnit}</dt><dd>{readSpecString(selectedMetric.measure_spec_json, 'unit') || '—'}</dd></div>
+              <div><dt>{words.metricVersion}</dt><dd className="ont-num">v{selectedMetric.lock_version + 1}</dd></div>
+              <div><dt>{words.certifiedBy}</dt><dd>{readSpecString(selectedMetric.measure_spec_json, 'certified_by', 'certifiedBy') || '—'}</dd></div>
+              <div>
+                <dt>{words.allowedRoles}</dt>
+                <dd>
+                  {selectedMetric.visibility_roles_json.length
+                    ? selectedMetric.visibility_roles_json.join(', ')
+                    : words.allRolesVisible}
+                </dd>
+              </div>
+            </dl>
+
+            <section className="ont-section">
+              <h3>{words.metricDescription}</h3>
+              <p>{selectedMetric.description || '—'}</p>
+            </section>
+
+            <section className="ont-section">
+              <h3>{words.metricFormula}</h3>
+              <pre>
+                {readSpecString(selectedMetric.measure_spec_json, 'formula') ||
+                  JSON.stringify(selectedMetric.measure_spec_json, null, 2)}
+              </pre>
+            </section>
+
+            <section className="ont-section ont-review-box">
+              <div className="ont-subheading">
+                <h3>{words.dryRunTitle}</h3>
+                {queryResult && (
+                  <span className="ont-muted">
+                    {words.queriedAt}: {formatTimestamp(queryResult.queriedAt, chinese)}
+                  </span>
+                )}
+              </div>
+
+              {selectedMetric.allowed_dimensions_json.length > 0 && (
+                <div className="ont-role-checks">
+                  {selectedMetric.allowed_dimensions_json.map(dim => (
+                    <label key={dim} className="ont-check-item">
+                      <Checkbox
+                        checked={selectedDimensions.includes(dim)}
+                        onCheckedChange={checked => setSelectedDimensions(prev =>
+                          checked === true ? [...prev, dim] : prev.filter(item => item !== dim))}
+                      />
+                      <span>{dim}</span>
+                    </label>
+                  ))}
+                </div>
+              )}
+
+              <div className="ont-actions">
+                <Button size="sm" disabled={querying} onClick={runDryRun}>
+                  <Play size={14} aria-hidden />
+                  {querying ? words.runningQuery : words.runQuery}
+                </Button>
+              </div>
+
+              {queryError && <p className="ont-notice" role="alert">{queryError}</p>}
+
+              {queryResult && (
+                queryResult.data.rows.length > 0 ? (
+                  <WorkbenchDataCard>
+                    <Table className="ont-metric-result-table" aria-label={words.dryRunTitle}>
+                      <TableHeader>
+                        <TableRow>
+                          {queryResult.data.dimensions.map(dim => <TableHead key={dim} scope="col">{dim}</TableHead>)}
+                          <TableHead scope="col" className="ont-num-col">{words.queryResultValue}</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {queryResult.data.rows.map((row, idx) => (
+                          <TableRow key={idx}>
+                            {queryResult.data.dimensions.map(dim => (
+                              <TableCell key={dim}>{row.dimensions[dim] ?? '—'}</TableCell>
+                            ))}
+                            <TableCell className="ont-num ont-num-col">{formatNumber(row.value, chinese)}</TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  </WorkbenchDataCard>
+                ) : (
+                  <p className="ont-muted">{words.noMetricRows}</p>
+                )
+              )}
+            </section>
+          </div>
+        )}
+      </DetailDrawer>
+    </div>
+  );
+}

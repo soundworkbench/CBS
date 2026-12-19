@@ -146,3 +146,153 @@ export interface Page<T> {
   total?: number;
   nextOffset: number | null;
 }
+
+export type KnowledgeLayer = 'modeled' | 'learned';
+export type KnowledgeDraftStatus = 'draft' | 'approved' | 'rejected' | 'archived';
+export type KnowledgeFeedbackRefType = 'entity' | 'snippet' | 'metric';
+export type DraftReviewAction = 'approve' | 'reject' | 'archive';
+
+export interface KnowledgeSnippet {
+  id: string;
+  snippet_key: string;
+  domain_id: string;
+  entity_ref: string | null;
+  title: string;
+  content: string;
+  layer: KnowledgeLayer;
+  status: KnowledgeDraftStatus;
+  visibility_roles_json: string[];
+  provenance_json: JsonObject;
+  created_by: string;
+  reviewed_by: string | null;
+  review_note: string | null;
+  superseded_by: string | null;
+  lock_version: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface KnowledgeCitation {
+  ref_type: KnowledgeFeedbackRefType;
+  ref_id: string;
+  citations: number;
+  usefulCount: number;
+  usefulRate: number;
+}
+
+export interface StaleKnowledgeSnippet {
+  id: string;
+  snippet_key: string;
+  title: string;
+}
+
+export interface KnowledgeHealth {
+  pendingDraftCount: number;
+  approvedModeledCount: number;
+  approvedLearnedCount: number;
+  topCited: KnowledgeCitation[];
+  frequentlyCorrected: KnowledgeCitation[];
+  zeroCitationStale: StaleKnowledgeSnippet[];
+}
+
+export interface MetricView {
+  id: string;
+  metric_code: string;
+  display_name: string;
+  domain_id: string;
+  description: string;
+  measure_spec_json: JsonObject;
+  allowed_dimensions_json: string[];
+  source_view_key: string;
+  visibility_roles_json: string[];
+  status: 'active' | 'deprecated';
+  lock_version: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface MetricQueryRow {
+  dimensions: Record<string, string | null>;
+  value: number;
+}
+
+export interface MetricQueryResult {
+  metric_code: string;
+  display_name: string;
+  dimensions: string[];
+  rows: MetricQueryRow[];
+}
+
+export interface KnowledgeSearchResult {
+  entities: DirectoryEntity[];
+  snippets: KnowledgeSnippet[];
+  metrics: MetricView[];
+  nextOffset: number | null;
+}
+
+export interface SearchKnowledgeInput {
+  query?: string;
+  domain_id?: string;
+  limit?: number;
+  offset?: number;
+}
+
+export interface ProposeDraftInput {
+  snippet_key: string;
+  domain_id: string;
+  entity_ref?: string | null;
+  title: string;
+  content: string;
+  visibility_roles_json: string[];
+  provenance_json?: JsonObject;
+}
+
+export interface ListDraftsInput {
+  domain_id?: string;
+  limit?: number;
+  offset?: number;
+}
+
+export interface ReviewDraftInput {
+  id: string;
+  action: DraftReviewAction;
+  lock_version: number;
+  review_note?: string | null;
+}
+
+export interface SubmitFeedbackInput {
+  ref_type: KnowledgeFeedbackRefType;
+  ref_id: string;
+  tool_name: string;
+  useful: boolean;
+  note?: string | null;
+}
+
+export interface ListKnowledgeHealthInput {
+  domain_id?: string;
+  limit?: number;
+}
+
+export interface ListMetricsInput {
+  domain_id?: string;
+  limit?: number;
+  offset?: number;
+}
+
+export interface UpsertMetricViewInput {
+  metric_code: string;
+  display_name: string;
+  domain_id: string;
+  description?: string;
+  measure_spec_json?: JsonObject;
+  allowed_dimensions_json?: string[];
+  source_view_key: string;
+  visibility_roles_json: string[];
+  status?: 'active' | 'deprecated';
+  lock_version?: number;
+}
+
+export interface QueryMetricInput {
+  metric_code: string;
+  dimensions?: string[];
+}

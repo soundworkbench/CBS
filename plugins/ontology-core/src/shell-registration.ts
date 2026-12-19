@@ -19,6 +19,9 @@ export function platformRegistration(locale = organization.locale): WorkbenchReg
       { key: 'entities', label: words.directory, path: '/platform', icon: 'database' },
       { key: 'conflicts', label: words.conflicts, path: '/platform/conflicts', icon: 'clipboard-check' },
       { key: 'crosswalk', label: words.crosswalk, path: '/platform/crosswalk', icon: 'git-branch' },
+      { key: 'drafts', label: words.drafts, path: '/platform/drafts', icon: 'file-check' },
+      { key: 'knowledge', label: words.knowledge, path: '/platform/knowledge', icon: 'book-open' },
+      { key: 'metrics', label: words.metrics, path: '/platform/metrics', icon: 'bar-chart-3' },
     ],
     settings: [
       { key: 'audit', label: words.audit, path: '/platform/audit', scope: 'system' },

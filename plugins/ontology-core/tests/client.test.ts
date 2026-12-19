@@ -23,13 +23,17 @@ it('selects and preserves the registered view for direct links, trailing slashes
   expect(ontologyTabForPathname('/ontology-workbench')).toBe('conflicts');
   expect(ontologyTabForPathname('/platform/crosswalk')).toBe('crosswalk');
   expect(ontologyTabForPathname('/platform/crosswalk/')).toBe('crosswalk');
+  expect(ontologyTabForPathname('/platform/drafts')).toBe('drafts');
+  expect(ontologyTabForPathname('/platform/drafts/')).toBe('drafts');
+  expect(ontologyTabForPathname('/platform/knowledge')).toBe('knowledge');
+  expect(ontologyTabForPathname('/platform/metrics')).toBe('metrics');
   expect(ontologyTabForPathname('/platform/audit')).toBe('audit');
   expect(ontologyTabForPathname('/platform/audit/')).toBe('audit');
   expect(ontologyTabForPathname('/ontology-workbench/audit')).toBe('audit');
   expect(ontologyTabForPathname('/ontology-workbench/audit/')).toBe('audit');
 
   // Tab switch URL sync round-trips cleanly so browser refresh lands on the active view
-  for (const tab of ['entities', 'conflicts', 'crosswalk', 'audit'] as const) {
+  for (const tab of ['entities', 'conflicts', 'crosswalk', 'drafts', 'knowledge', 'metrics', 'audit'] as const) {
     const platformUrl = ontologyPathnameForTab('/platform', tab);
     expect(platformUrl).not.toBeNull();
     expect(ontologyTabForPathname(platformUrl!)).toBe(tab);
@@ -46,10 +50,14 @@ it('registers platform in inset mode without duplicating shell pending counts', 
   expect(ontologyWorkbenchRegistration.id).toBe('platform');
   expect(ontologyWorkbenchRegistration.layoutMode).toBe('inset');
   expect(ontologyWorkbenchRegistration.pendingCountAdapter).toBeUndefined();
+  expect(ontologyWorkbenchRegistration.menus.length).toBeLessThanOrEqual(7);
   expect(ontologyWorkbenchRegistration.menus.map((menu) => menu.path)).toEqual([
     '/platform',
     '/platform/conflicts',
     '/platform/crosswalk',
+    '/platform/drafts',
+    '/platform/knowledge',
+    '/platform/metrics',
   ]);
   expect(ontologyWorkbenchRegistration.settings).toEqual([
     expect.objectContaining({ key: 'audit', path: '/platform/audit', scope: 'system' }),

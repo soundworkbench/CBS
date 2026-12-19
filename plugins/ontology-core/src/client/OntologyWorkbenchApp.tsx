@@ -11,6 +11,9 @@ import { CONFLICT_STATES } from '../contracts';
 import type { WorkbenchApi } from './host-api';
 import { AuditRows, ReadFailure, useResource, failureMessage } from './resources';
 import { EntityDirectory, EntityPanorama } from './Entities';
+import { DraftReviewQueue } from './DraftReviewQueue';
+import { KnowledgeHealthPanel } from './KnowledgeHealthPanel';
+import { MetricExplorer } from './MetricExplorer';
 import { refreshEvent } from './adapters';
 import { ConflictStatus, Facet, useVisibleColumns } from './TableControls';
 import { available, conflictWriter, type Session } from './conflict-action';
@@ -292,9 +295,20 @@ function WorkbenchContent({ api, initialTab = 'entities', entityId, navigateEnti
     }
   }
 
-  const title = tab === 'entities' ? (selectedEntity ? words.panorama : words.directory) : tab === 'conflicts' ? words.conflicts : tab === 'crosswalk' ? words.crosswalk : words.audit;
-  const description = tab === 'entities' ? undefined : tab === 'conflicts' ? words.subtitle :
-    tab === 'crosswalk' ? words.crosswalkDescription : words.auditDescription;
+  const title = tab === 'entities' ? (selectedEntity ? words.panorama : words.directory)
+    : tab === 'conflicts' ? words.conflicts
+    : tab === 'crosswalk' ? words.crosswalk
+    : tab === 'drafts' ? words.drafts
+    : tab === 'knowledge' ? words.knowledge
+    : tab === 'metrics' ? words.metrics
+    : words.audit;
+  const description = tab === 'entities' ? undefined
+    : tab === 'conflicts' ? words.subtitle
+    : tab === 'crosswalk' ? words.crosswalkDescription
+    : tab === 'drafts' ? words.draftsDescription
+    : tab === 'knowledge' ? words.knowledgeDescription
+    : tab === 'metrics' ? words.metricsDescription
+    : words.auditDescription;
   const query = candidate.trim().toLocaleLowerCase();
   const conflicts = Array.isArray(conflictList?.data?.items)
     ? conflictList.data.items.filter(row => !query ||
@@ -327,7 +341,7 @@ function WorkbenchContent({ api, initialTab = 'entities', entityId, navigateEnti
   return <section className="cry-ont-root" aria-label={words.title}>
     <style>{styles}</style>
     <WorkbenchPageShell>
-      {(selectedEntity || (navigateTab && (tab === 'audit' || tab === 'crosswalk'))) && <nav className="ont-path" aria-label={inChinese ? '面包屑' : 'Breadcrumb'}>
+      {(selectedEntity || (navigateTab && (tab === 'audit' || tab === 'crosswalk' || tab === 'drafts' || tab === 'knowledge' || tab === 'metrics'))) && <nav className="ont-path" aria-label={inChinese ? '面包屑' : 'Breadcrumb'}>
         <button type="button" disabled={sending} onClick={() => openTab('entities')}>{words.directory}</button>
         <span aria-hidden="true"> / </span><span aria-current="page">{title}</span>
       </nav>}
@@ -337,13 +351,24 @@ function WorkbenchContent({ api, initialTab = 'entities', entityId, navigateEnti
       {session?.error && <ReadFailure result={session} retry={() => setSessionRefresh(value => value + 1)} chinese={inChinese} />}
       {tab !== 'audit' && <div className="ont-standalone-tabs">
         <WorkbenchTabs<Tab> label={words.views} disabled={sending} value={tab} onChange={openTab} items={[
-          { key: 'entities', label: words.directory }, { key: 'conflicts', label: words.conflicts }, { key: 'crosswalk', label: words.crosswalk },
+          { key: 'entities', label: words.directory },
+          { key: 'conflicts', label: words.conflicts },
+          { key: 'crosswalk', label: words.crosswalk },
+          { key: 'drafts', label: words.drafts },
+          { key: 'knowledge', label: words.knowledge },
+          { key: 'metrics', label: words.metrics },
         ]} />
       </div>}
       {tab === 'entities' ? selectedEntity ?
         <EntityPanorama api={api} id={selectedEntity} chinese={inChinese} refresh={refresh} retry={reload}
           open={openEntity} queue={() => openTab('conflicts')} /> :
-        <EntityDirectory api={api} chinese={inChinese} refresh={refresh} retry={reload} open={openEntity} queue={() => openTab('conflicts')} /> : <>
+        <EntityDirectory api={api} chinese={inChinese} refresh={refresh} retry={reload} open={openEntity} queue={() => openTab('conflicts')} /> :
+      tab === 'drafts' ?
+        <DraftReviewQueue api={api} session={session?.data} chinese={inChinese} refresh={refresh} onRefresh={reload} openEntity={openEntity} /> :
+      tab === 'knowledge' ?
+        <KnowledgeHealthPanel api={api} chinese={inChinese} refresh={refresh} onRefresh={reload} openEntity={openEntity} /> :
+      tab === 'metrics' ?
+        <MetricExplorer api={api} session={session?.data} chinese={inChinese} refresh={refresh} onRefresh={reload} /> : <>
       {conflictList?.data && <WorkbenchStatGrid>
         {CONFLICT_STATES.map(state => <WorkbenchStatCard key={state} label={STATE_LABEL[state]} icon={stateIcons[state]}
           value={conflicts.filter(row => row.state === state).length} description={words.pageCount} />)}

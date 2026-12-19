@@ -122,7 +122,12 @@ it('registers localized search and counts the three open states across pages', a
   store.tables.get(TABLE.conflicts)!.push(...Array.from({ length: 40 }, () => ({ ...conflict })));
   const entry = workbenchRegistrationSchema.parse(browserRegistration(api, 'zh-CN'));
   expect(entry.menus.map(item => [item.label, item.icon, item.group])).toEqual([
-    ['主实体目录', 'database', undefined], ['冲突审批队列', 'clipboard-check', undefined], ['实体映射台账', 'git-branch', undefined],
+    ['主实体目录', 'database', undefined],
+    ['冲突审批队列', 'clipboard-check', undefined],
+    ['实体映射台账', 'git-branch', undefined],
+    ['待审草稿队列', 'file-check', undefined],
+    ['知识检索与健康度', 'book-open', undefined],
+    ['认证指标浏览器', 'bar-chart-3', undefined],
   ]);
   expect(await entry.searchAdapter!('  ')).toEqual([]);
   expect(request).not.toHaveBeenCalled();
