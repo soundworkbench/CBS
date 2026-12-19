@@ -1,5 +1,14 @@
 {
-  "_comment": "Static UI anti-drift baseline (monotonically decreasing). Any new bare <select>, dashed border, thick left-accent card bar, status-pill dot, or route view without <WorkbenchPage> fails CI immediately.",
+  "_comment": "Static UI anti-drift baseline (monotonically decreasing). Unlisted rules and files allow zero occurrences.",
+  "browserDialog": {
+    "plugins/rd/src/client/access-control/TrialAllowlistView.tsx": 1,
+    "plugins/rd/src/client/plm-media/Gallery.tsx": 1,
+    "plugins/rd/src/client/ui/overlayStack.ts": 1
+  },
+  "fixedWideLayout": {
+    "plugins/rd/src/client/plm/PlmEcrBoard.tsx": 2,
+    "plugins/rd/src/client/styles/base.theme.ts": 1
+  },
   "bareSelect": {},
   "dashedBorder": {
     "plugins/rd/src/client/drawing-diff/DrawingOverlayCanvas.tsx": 1
