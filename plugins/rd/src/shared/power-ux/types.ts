@@ -391,6 +391,7 @@ export interface BulkEditPatch {
   priority?: IpdTaskPriority;
   severity?: IpdIssueSeverity;
   assigneeName?: string;
+  departmentName?: string;
   assigneeUserId?: string | number | null;
   ownerName?: string;
   dueDate?: string | null;
@@ -403,6 +404,7 @@ export const BulkEditPatchSchema = z
     priority: z.string().trim().min(1).max(16).optional(),
     severity: z.string().trim().min(1).max(16).optional(),
     assigneeName: z.string().trim().max(80).optional(),
+    departmentName: z.string().trim().min(1).max(80).optional(),
     assigneeUserId: z.union([z.string().trim().min(1).max(64), z.number().int().positive(), z.null()]).optional(),
     ownerName: z.string().trim().max(80).optional(),
     dueDate: BulkDateSchema.optional(),

@@ -195,6 +195,8 @@ export interface IpdRiskRecord extends WritebackCapabilities {
   riskLevel: IpdRiskLevel;
   mitigationPlan: string;
   ownerName: string;
+  ownerDepartmentName?: string;
+  ownerUserId?: string | null;
   dueDate: string | null;
   status: IpdRiskStatus;
   sourceSystem: IpdSourceSystem;
@@ -238,7 +240,9 @@ export const IpdRiskCreateSchema = z
     riskType: z.string().min(1).max(32).optional(),
     riskLevel: z.enum(IPD_RISK_LEVELS).default('medium'),
     mitigationPlan: z.string().trim().max(4000).default(''),
+    ownerUserId: PartialNullableString(64),
     ownerName: z.string().trim().max(80).optional(),
+    ownerDepartmentName: z.string().trim().min(1).max(80).optional(),
     dueDate: OptionalDateStringSchema,
     status: z.enum(IPD_RISK_STATUSES).default('monitoring'),
   })
@@ -254,7 +258,9 @@ export const IpdRiskUpdateSchema = z
     riskType: z.string().min(1).max(32).optional(),
     riskLevel: z.enum(IPD_RISK_LEVELS).optional(),
     mitigationPlan: z.string().trim().max(4000).optional(),
+    ownerUserId: PartialNullableString(64),
     ownerName: z.string().trim().max(80).optional(),
+    ownerDepartmentName: z.string().trim().min(1).max(80).optional(),
     dueDate: PartialDateStringSchema,
     status: z.enum(IPD_RISK_STATUSES).optional(),
     lockVersion: z.number().int().positive(),
@@ -507,7 +513,8 @@ export const MeegleRiskSyncItemSchema = z
     description: z.string().trim().max(4000).default(''),
     riskLevel: z.enum(IPD_RISK_LEVELS).default('medium'),
     mitigationPlan: z.string().trim().max(4000).default(''),
-    ownerName: z.string().trim().max(80).default(''),
+    ownerUserId: PartialNullableString(64),
+    ownerName: PartialNullableString(80),
     dueDate: OptionalDateStringSchema,
     status: z.enum(IPD_RISK_STATUSES).default('monitoring'),
   })
@@ -529,8 +536,8 @@ export const MeegleTaskSyncItemSchema = z
     priority: z.enum(MEEGLE_TASK_PRIORITIES).default('P1'),
     status: z.enum(IPD_TASK_STATUSES).default('todo'),
     ownerRole: z.string().trim().max(80).default('研发工程师'),
-    assigneeName: z.string().trim().max(80).default(''),
-    assigneeUserId: OptionalNullableString(64),
+    assigneeName: PartialNullableString(80),
+    assigneeUserId: PartialNullableString(64),
     requirementId: OptionalNullableString(64),
     plannedStart: OptionalDateStringSchema,
     plannedEnd: OptionalDateStringSchema,
@@ -555,7 +562,8 @@ export const MeegleIssueSyncItemSchema = z
     reproSteps: z.string().trim().max(4000).default(''),
     rootCause: z.string().trim().max(4000).default(''),
     status: z.enum(IPD_ISSUE_STATUSES).default('open'),
-    ownerName: z.string().trim().max(80).default(''),
+    ownerUserId: PartialNullableString(64),
+    ownerName: PartialNullableString(80),
   })
   .strict();
 

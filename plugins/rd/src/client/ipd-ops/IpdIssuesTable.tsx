@@ -1,4 +1,5 @@
 import { useDictionary, type LedgerView } from '../admin-config/runtime';
+import { personName } from '../../shared/ipd-ops/person';
 import { Checkbox, WorkbenchDataTable, type WorkbenchColumn } from '@soundworkbench/workbench-kit/patterns';
 import React from 'react';
 import { complaintPeople } from '../../shared/ipd-ops/complaints';
@@ -163,7 +164,7 @@ export function IpdIssuesTable({
           } },
           { key: 'productCode', header: '产品型号', cell: issue =>
             <span className="rd-col-nowrap">{issue.productCode || '—'}</span> },
-          { key: 'ownerName', header: '责任人', cell: issue => <span className="rd-col-nowrap">{issue.ownerName || '—'}</span> },
+          { key: 'ownerName', header: '责任人', cell: issue => <span className="rd-col-nowrap">{personName(issue.ownerName) || '待分配'}</span> },
           { key: 'linkedEcrNo', header: '关联变更', cell: issue => issue.linkedEcrNo
             ? <span className="rd-col-nowrap"><SemanticPill label={issue.linkedEcrNo} tone="info" /></span>
             : <span className="cs-muted rd-col-nowrap">未转变更</span> },

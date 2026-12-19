@@ -1,3 +1,4 @@
+import { incomingAssignments } from './responsible-person';
 import { deferRead, lockIncoming, mergeIncoming, skipIncoming, syncTimesheets } from '../meegle-writeback/item-sync';
 import { consumeEcho, taskObservation } from '../meegle-writeback/echo';
 import type { Database } from '@nocobase/database';
@@ -158,6 +159,8 @@ export async function syncMeegleWorkItemsToDb(
 
   await runInIpdOpsTransaction(db, 'sync_meegle_work_items', async (transaction) => {
     const txOpts = transaction ? { transaction } : {};
+    // Keep omitted assignment fields undefined on updates. Only inserts need a default name.
+    const assignment = incomingAssignments(db, transaction);
     const nativeProjectIds = await loadNativeProjectIds(db, txOpts);
 
     // ---- Stream 1: Requirements (02) ----
@@ -374,7 +377,8 @@ export async function syncMeegleWorkItemsToDb(
           description: item.description,
           risk_level: item.riskLevel,
           mitigation_plan: item.mitigationPlan,
-          owner_name: item.ownerName,
+          ...(!existingMeegle && { owner_name: '' }),
+          ...await assignment(item, existingMeegle),
           due_date: item.dueDate ?? null,
           status: item.status,
           source_system: 'meegle',
@@ -520,9 +524,9 @@ export async function syncMeegleWorkItemsToDb(
           task_type: item.taskType,
           priority: item.priority,
           status: item.status,
-          owner_role: item.ownerRole,
-          assignee_name: item.assigneeName,
-          assignee_user_id: item.assigneeUserId ?? null,
+          owner_role: wire.get(item)!.ownerRole || !existingMeegle ? item.ownerRole : existingMeegle.owner_role,
+          ...(!existingMeegle && { assignee_name: '' }),
+          ...await assignment(item, existingMeegle, true),
           requirement_id: item.requirementId ?? null,
           planned_start: item.plannedStart ?? null,
           planned_end: item.plannedEnd ?? null,
@@ -721,7 +725,11 @@ export async function syncMeegleWorkItemsToDb(
           repro_steps: item.reproSteps,
           root_cause: item.rootCause,
           status: item.status,
-          owner_name: item.ownerName,
+          ...(!existingMeegle && { owner_name: '' }),
+          // Complaints use display names only, but explicit clears still remove any stale binding.
+          ...(mappedSourceType === 'customer_complaint' && (item.ownerName || item.ownerUserId)
+            ? (item.ownerName ? { owner_name: item.ownerName } : {})
+            : await assignment(item, existingMeegle)),
           source_system: 'meegle',
           external_work_item_id: item.externalWorkItemId,
           external_item_type: item.externalItemType,

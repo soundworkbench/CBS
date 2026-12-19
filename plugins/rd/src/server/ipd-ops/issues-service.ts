@@ -33,6 +33,7 @@ import {
   toIso,
   toPlain,
 } from './errors';
+import { itemAssignment } from './responsible-person';
 import { assertZeroPiiWorkItemPayload } from './pii-check';
 import {
   isClosedRetestTriggerStatus,
@@ -95,7 +96,9 @@ export function mapIssueRow(raw: Record<string, any>): IpdIssueRecord {
     rootCause: String(raw.root_cause ?? ''),
     status: raw.source_type === 'customer_complaint' && raw.status === '已关闭'
       ? 'closed' : (raw.status || 'open') as IpdIssueStatus,
+    ...(raw.source_type !== 'customer_complaint' && { ownerUserId: raw.owner_user_id ?? null }),
     ownerName: names ? names[0] ?? '' : String(raw.owner_name ?? ''),
+    ownerDepartmentName: raw.owner_department_name ?? undefined,
     linkedEcrNo: raw.linked_ecr_no ? String(raw.linked_ecr_no) : null,
     sourceSystem: raw.source_system === 'meegle' ? 'meegle' : 'native',
     externalWorkItemId: raw.external_work_item_id ? String(raw.external_work_item_id) : null,
@@ -376,7 +379,9 @@ async function createIssueInTransaction(db: Database, input: unknown, actor: Wor
           repro_steps: data.reproSteps,
           root_cause: data.rootCause,
           status: 'open',
-          owner_name: data.ownerName?.trim() || actor.name,
+          ...(data.sourceType === 'customer_complaint'
+            ? { owner_name: data.ownerName?.trim() || actor.name }
+            : await itemAssignment(db, transaction, data, actor)),
           linked_ecr_no: null,
           source_system: 'native',
           lock_version: 1,
@@ -474,16 +479,16 @@ export async function updateIpdIssue(
 
     // Note: linked_ecr_no is intentionally excluded here (P1-5) — only escalateIpdIssueToEcr sets it.
     const updates = {
-      source_type: data.sourceType ?? existing.sourceType,
-      severity: nextSeverity,
-      priority: data.priority ?? existing.priority,
-      project_id: data.projectId ?? existing.projectId,
-      product_code: data.productCode ?? existing.productCode,
-      title: data.title ?? existing.title,
-      repro_steps: data.reproSteps ?? existing.reproSteps,
-      root_cause: nextRootCause,
-      status: nextStatus,
-      owner_name: data.ownerName ?? existing.ownerName,
+      ...(data.sourceType !== undefined && { source_type: data.sourceType }),
+      ...(data.severity !== undefined && { severity: nextSeverity }),
+      ...(data.priority !== undefined && { priority: data.priority }),
+      ...(data.projectId !== undefined && { project_id: data.projectId }),
+      ...(data.productCode !== undefined && { product_code: data.productCode }),
+      ...(data.title !== undefined && { title: data.title }),
+      ...(data.reproSteps !== undefined && { repro_steps: data.reproSteps }),
+      ...(data.rootCause !== undefined && { root_cause: nextRootCause }),
+      ...(data.status !== undefined && { status: nextStatus }),
+      ...await itemAssignment(db, transaction, data),
       lock_version: existing.lockVersion + 1,
     };
 

@@ -32,7 +32,7 @@ export const headings: Record<Ledger, Record<string, string>> = {
   },
   tasks: {
     title: '任务标题', projectName: '所属项目', description: '任务描述', progress: '任务进展', taskType: '任务类型', phase: '阶段', priority: '优先级', status: '状态',
-    ownerName: '负责人', ownerRole: '负责角色', hours: '工时进度', dates: '计划起止', actions: '操作',
+    ownerName: '责任人', ownerRole: '负责角色', hours: '工时进度', dates: '计划起止', actions: '操作',
   },
   issues: {
     title: '问题标题', sourceType: '来源分类', severity: '严重等级', status: '状态',
