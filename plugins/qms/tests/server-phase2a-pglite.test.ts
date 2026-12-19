@@ -58,6 +58,8 @@ function createPgliteDb(
 function makeCtx(options: {
   method?: 'GET' | 'POST' | 'PUT' | 'PATCH';
   userId?: string | number;
+  displayName?: string;
+  username?: string;
   query?: Record<string, unknown>;
   body?: Record<string, unknown>;
 }): ActionContext {
@@ -72,7 +74,15 @@ function makeCtx(options: {
       params: options.query ?? {},
     },
     state: {
-      currentUser: options.userId !== undefined ? { id: options.userId, isGuest: false } : undefined,
+      currentUser:
+        options.userId !== undefined
+          ? {
+              id: options.userId,
+              isGuest: false,
+              ...(options.displayName !== undefined ? { displayName: options.displayName } : {}),
+              ...(options.username !== undefined ? { username: options.username } : {}),
+            }
+          : undefined,
     },
     status: 200,
     body: undefined,
@@ -1070,6 +1080,152 @@ describe('QMS Phase 2A PGlite PostgreSQL E2E (NCR/MRB/Ex-Lock/Void/Escalate/CAPA
         quarantine_location: '防爆红牌区 R-09',
         row_version: 2,
       });
+    } finally {
+      await pg.close();
+    }
+  });
+
+  it('derives reviewerName and ownerName strictly from trusted actor and ignores client-forged names across MRB/NCR/CAPA writes and audit logs', async () => {
+    const pg = new PGlite();
+    try {
+      for (const stmt of buildAllQmsDdlStatements()) {
+        await pg.exec(stmt);
+      }
+
+      const db = createPgliteDb(pg, {
+        '42': ['qms_qe'],
+        '43': ['qms_qa_mgr'],
+      });
+      const actions = createQmsActions(db);
+
+      // 1. createNcr with forged ownerName -> must persist trusted actor 'QE-Real'
+      const createNcrCtx = makeCtx({
+        method: 'POST',
+        userId: 42,
+        displayName: 'QE-Real',
+        body: {
+          title: 'MRB 签署身份防伪造回归测试单',
+          sourceStage: 'iqc',
+          partCode: 'MAT-SIGN-042',
+          defectQty: 3,
+          isExplosionProof: false,
+          ownerName: 'Fake-Director',
+        },
+      });
+      await actions.createNcr(createNcrCtx, async () => {});
+      expect(createNcrCtx.status).toBe(201);
+      const ncr = (createNcrCtx.body as { item: { id: number; ncrCode: string; ownerName: string; ownerUserId: string } }).item;
+      expect(ncr.ownerUserId).toBe('42');
+      expect(ncr.ownerName).toBe('QE-Real');
+
+      // 2. updateNcr with forged ownerName -> must keep persisted owner_name 'QE-Real'
+      const updateNcrCtx = makeCtx({
+        method: 'POST',
+        userId: 42,
+        displayName: 'QE-Real',
+        body: {
+          id: ncr.id,
+          quarantineLocation: '隔离区 Z-01',
+          ownerName: 'Fake-Director',
+        },
+      });
+      await actions.updateNcr(updateNcrCtx, async () => {});
+      expect(updateNcrCtx.status).toBe(200);
+      expect((updateNcrCtx.body as { item: { ownerName: string } }).item.ownerName).toBe('QE-Real');
+
+      // 3. submitMrbReview with forged reviewerName='Fake-Director' -> must persist 'QE-Real' in both qms_mrb_reviews and qms_audit_logs
+      const mrbCtx = makeCtx({
+        method: 'POST',
+        userId: 42,
+        displayName: 'QE-Real',
+        body: {
+          ncrId: ncr.id,
+          decision: 'rework',
+          summary: '安排返工并 100% 复测',
+          reviewerName: 'Fake-Director',
+        },
+      });
+      await actions.submitMrbReview(mrbCtx, async () => {});
+      expect(mrbCtx.status).toBe(200);
+      const mrbBody = mrbCtx.body as { review: { id: number; reviewerUserId: string; reviewerName: string } };
+      expect(mrbBody.review.reviewerUserId).toBe('42');
+      expect(mrbBody.review.reviewerName).toBe('QE-Real');
+
+      const persistedReview = (
+        await pg.query<{ reviewer_user_id: string; reviewer_name: string }>(
+          `SELECT "reviewer_user_id", "reviewer_name" FROM "qms_mrb_reviews" WHERE "id" = $1`,
+          [mrbBody.review.id],
+        )
+      ).rows[0];
+      expect(String(persistedReview?.reviewer_user_id)).toBe('42');
+      expect(persistedReview?.reviewer_name).toBe('QE-Real');
+
+      const mrbAuditRow = (
+        await pg.query<{ actor_user_id: string; after_json: Record<string, unknown>; reason: string }>(
+          `SELECT "actor_user_id", "after_json", "reason"
+           FROM "qms_audit_logs"
+           WHERE "entity_type" = 'qms_mrb_reviews' AND "entity_id" = $1
+           ORDER BY "id" DESC LIMIT 1`,
+          [ncr.ncrCode],
+        )
+      ).rows[0];
+      expect(String(mrbAuditRow?.actor_user_id)).toBe('42');
+      expect(mrbAuditRow?.after_json?.reviewerName).toBe('QE-Real');
+      expect(mrbAuditRow?.after_json?.reviewerUserId).toBe('42');
+      expect(JSON.stringify(mrbAuditRow)).not.toContain('Fake-Director');
+
+      // 4. createCapa & updateCapa with forged ownerName -> must persist 'QE-Real'
+      const createCapaCtx = makeCtx({
+        method: 'POST',
+        userId: 42,
+        displayName: 'QE-Real',
+        body: {
+          title: 'CAPA 责任人防伪造回归测试单',
+          partCode: 'MAT-SIGN-042',
+          ownerName: 'Fake-Director',
+        },
+      });
+      await actions.createCapa(createCapaCtx, async () => {});
+      expect(createCapaCtx.status).toBe(201);
+      const capa = (createCapaCtx.body as { item: { id: number; ownerName: string } }).item;
+      expect(capa.ownerName).toBe('QE-Real');
+
+      const updateCapaCtx = makeCtx({
+        method: 'POST',
+        userId: 42,
+        displayName: 'QE-Real',
+        body: {
+          id: capa.id,
+          occurrenceCause: '夹具磨损',
+          ownerName: 'Fake-Director',
+        },
+      });
+      await actions.updateCapa(updateCapaCtx, async () => {});
+      expect(updateCapaCtx.status).toBe(200);
+      expect((updateCapaCtx.body as { item: { ownerName: string } }).item.ownerName).toBe('QE-Real');
+
+      // 5. Fallback identity when currentUser has no displayName/username: derives '用户#43', never 'Fake-Director'
+      const fallbackMrbCtx = makeCtx({
+        method: 'POST',
+        userId: 43,
+        body: {
+          ncrId: ncr.id,
+          decision: 'scrap',
+          summary: '复测不合格，执行报废隔离',
+          reviewerName: 'Fake-Director',
+        },
+      });
+      await actions.submitMrbReview(fallbackMrbCtx, async () => {});
+      expect(fallbackMrbCtx.status).toBe(200);
+      const fallbackReview = (fallbackMrbCtx.body as { review: { reviewerUserId: string; reviewerName: string } }).review;
+      expect(fallbackReview.reviewerUserId).toBe('43');
+      expect(fallbackReview.reviewerName).toBe('用户#43');
+
+      // 6. Verify ZERO rows in qms_ncr, qms_mrb_reviews, qms_capa, or qms_audit_logs contain 'Fake-Director'
+      const allAuditRows = await pg.query(`SELECT "actor_role_label", "before_json", "after_json", "reason" FROM "qms_audit_logs"`);
+      expect(JSON.stringify(allAuditRows.rows)).not.toContain('Fake-Director');
+      const allMrbRows = await pg.query(`SELECT "reviewer_name", "summary" FROM "qms_mrb_reviews"`);
+      expect(JSON.stringify(allMrbRows.rows)).not.toContain('Fake-Director');
     } finally {
       await pg.close();
     }

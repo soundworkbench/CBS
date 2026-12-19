@@ -121,7 +121,6 @@ interface NcrFormState {
   isExplosionProof: boolean;
   quarantineLocation: string;
   description: string;
-  ownerName: string;
 }
 
 const EMPTY_NCR_FORM: NcrFormState = {
@@ -135,7 +134,6 @@ const EMPTY_NCR_FORM: NcrFormState = {
   isExplosionProof: false,
   quarantineLocation: '',
   description: '',
-  ownerName: '',
 };
 
 function toFormState(row: QmsNcrRecord): NcrFormState {
@@ -150,7 +148,6 @@ function toFormState(row: QmsNcrRecord): NcrFormState {
     isExplosionProof: row.isExplosionProof,
     quarantineLocation: row.quarantineLocation,
     description: row.description,
-    ownerName: row.ownerName,
   };
 }
 
@@ -676,7 +673,6 @@ export function NcrPage({
         isExplosionProof: isExFlagLocked ? true : form.isExplosionProof,
         quarantineLocation: form.quarantineLocation.trim(),
         description: form.description.trim(),
-        ownerName: form.ownerName.trim(),
       };
       if (drawerMode === 'edit' || editingNcrId !== null) {
         if (editingNcrId === null) {

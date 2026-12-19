@@ -6,7 +6,7 @@ import {
   resolveQmsRoleLabel,
   type QmsCapabilities,
 } from '../../shared/roles';
-import { parseOptionalNumericId, QmsAccessError, toPlainRow } from './errors';
+import { parseOptionalNumericId, QmsAccessError, redactPiiText, toPlainRow } from './errors';
 
 const GUEST_IDENTIFIERS = new Set(['anonymous', 'guest']);
 const CTX_QMS_ROLE_CACHE_KEY = Symbol('qms.canonicalDbRoles');
@@ -21,6 +21,7 @@ export interface CanonicalDbRolesResult {
 export interface TrustedQmsActor {
   readonly userId: string;
   readonly numericUserId: number | null;
+  readonly displayName: string;
   readonly effectiveRoles: readonly string[];
   readonly rolesVerifiedFromDb: boolean;
   readonly roleLabel: string;
@@ -194,9 +195,21 @@ export async function queryCanonicalDbRoles(
   return result;
 }
 
-function extractAuthenticatedUserId(ctx: ActionContext): string {
+interface AuthenticatedCurrentUser {
+  id?: string | number;
+  isGuest?: boolean;
+  displayName?: unknown;
+  nickname?: unknown;
+  username?: unknown;
+  name?: unknown;
+}
+
+function extractAuthenticatedUser(ctx: ActionContext): {
+  userId: string;
+  user: AuthenticatedCurrentUser;
+} {
   const user = (ctx?.state as Record<string, unknown> | undefined)?.currentUser as
-    | { id?: string | number; isGuest?: boolean; username?: string }
+    | AuthenticatedCurrentUser
     | undefined;
   if (!user || user.isGuest === true) {
     throw new QmsAccessError('UNAUTHENTICATED', 401, '请先登录后再访问质量工作台');
@@ -206,14 +219,35 @@ function extractAuthenticatedUserId(ctx: ActionContext): string {
   if (!rawId || GUEST_IDENTIFIERS.has(rawId.toLowerCase()) || GUEST_IDENTIFIERS.has(username)) {
     throw new QmsAccessError('UNAUTHENTICATED', 401, '请先登录后再访问质量工作台');
   }
-  return rawId;
+  return { userId: rawId, user };
+}
+
+function pickTrustedNameCandidate(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  const cleaned = redactPiiText(raw).slice(0, 120);
+  if (!cleaned || GUEST_IDENTIFIERS.has(cleaned.toLowerCase())) return '';
+  return cleaned;
+}
+
+function resolveTrustedActorDisplayName(
+  user: AuthenticatedCurrentUser,
+  userId: string,
+  roleLabel: string,
+): string {
+  const candidates = [user.displayName, user.nickname, user.username, user.name];
+  for (const candidate of candidates) {
+    const picked = pickTrustedNameCandidate(candidate);
+    if (picked) return picked;
+  }
+  const safeUserId = redactPiiText(userId).slice(0, 80);
+  return safeUserId ? `用户#${safeUserId}` : redactPiiText(roleLabel).slice(0, 120);
 }
 
 export async function resolveTrustedQmsActor(
   ctx: ActionContext,
   db: Database,
 ): Promise<TrustedQmsActor> {
-  const userId = extractAuthenticatedUserId(ctx);
+  const { userId, user } = extractAuthenticatedUser(ctx);
   const dbRoles = await queryCanonicalDbRoles(db, userId, ctx);
 
   if (dbRoles.hasOnlyGuestRole) {
@@ -221,14 +255,17 @@ export async function resolveTrustedQmsActor(
   }
 
   const effectiveRoles = dbRoles.verifiedFromDb ? dbRoles.roles : [];
+  const roleLabel = resolveQmsRoleLabel(effectiveRoles);
   const capabilities = computeQmsCapabilities(effectiveRoles, true);
+  const displayName = resolveTrustedActorDisplayName(user, userId, roleLabel);
 
   return {
     userId,
     numericUserId: parseOptionalNumericId(userId),
+    displayName,
     effectiveRoles,
     rolesVerifiedFromDb: dbRoles.verifiedFromDb,
-    roleLabel: resolveQmsRoleLabel(effectiveRoles),
+    roleLabel,
     capabilities,
   };
 }

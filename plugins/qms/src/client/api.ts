@@ -163,7 +163,6 @@ export interface CreateNcrPayload {
   isExplosionProof: boolean;
   quarantineLocation?: string;
   description?: string;
-  ownerName?: string;
 }
 
 export async function createQmsNcr(payload: CreateNcrPayload): Promise<{ item: QmsNcrRecord }> {
@@ -252,7 +251,6 @@ export interface CreateCapaPayload {
   requiresEcn: boolean;
   linkedEcnCode?: string;
   linkedEcnStatus?: QmsEcnStatus;
-  ownerName?: string;
 }
 
 export async function createQmsCapa(payload: CreateCapaPayload): Promise<{ item: QmsCapaRecord }> {

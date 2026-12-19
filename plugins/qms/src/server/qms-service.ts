@@ -202,7 +202,6 @@ const createNcrSchema = z.object({
   isExplosionProof: z.boolean().default(false),
   quarantineLocation: z.string().trim().max(160).default(''),
   description: z.string().trim().max(2000).default(''),
-  ownerName: z.string().trim().max(120).default(''),
 });
 
 const VERSION_CONFLICT_MESSAGE = '该单据已被其他窗口或同事更新，请刷新后再提交';
@@ -227,7 +226,6 @@ const updateNcrSchema = z.object({
   quarantineLocation: z.string().trim().max(160).optional(),
   description: z.string().trim().max(2000).optional(),
   status: z.enum(['open', 'containment', 'mrb_review', 'rework_verify', 'closed']).optional(),
-  ownerName: z.string().trim().max(120).optional(),
 });
 
 const submitMrbReviewSchema = z.object({
@@ -237,7 +235,6 @@ const submitMrbReviewSchema = z.object({
   exDualSigned: z.boolean().default(false),
   dualSignReason: z.string().trim().max(500).default(''),
   summary: z.string().trim().min(2, '请填写 MRB 评审意见摘要').max(1000),
-  reviewerName: z.string().trim().max(120).default(''),
 });
 
 const voidNcrSchema = z.object({
@@ -275,7 +272,6 @@ const createCapaSchema = z.object({
   requiresEcn: z.boolean().default(false),
   linkedEcnCode: z.string().trim().max(80).default(''),
   linkedEcnStatus: z.enum(QMS_ECN_STATUSES).default('none'),
-  ownerName: z.string().trim().max(120).default(''),
 });
 
 const updateCapaSchema = z.object({
@@ -294,7 +290,6 @@ const updateCapaSchema = z.object({
   linkedEcnCode: z.string().trim().max(80).optional(),
   linkedEcnStatus: z.enum(QMS_ECN_STATUSES).optional(),
   status: z.enum(['open', 'in_progress', 'verifying']).optional(),
-  ownerName: z.string().trim().max(120).optional(),
 });
 
 const closeCapaSchema = z.object({
@@ -424,7 +419,7 @@ export async function createNcrRecord(
         cleanText(input.quarantineLocation, 160),
         cleanText(input.description, 2000),
         actor.numericUserId,
-        cleanText(input.ownerName || actor.roleLabel, 120),
+        cleanText(actor.displayName, 120),
         nowIso,
       ],
       tx,
@@ -443,6 +438,7 @@ export async function createNcrRecord(
           defectQty: created.defectQty,
           isExplosionProof: created.isExplosionProof,
           status: created.status,
+          ownerName: created.ownerName,
         },
         reason: `新建不合格品单 ${created.ncrCode}`,
       },
@@ -494,10 +490,9 @@ export async function updateNcrRecord(
         "quarantine_location" = $10,
         "description" = $11,
         "status" = $12,
-        "owner_name" = $13,
         "row_version" = "row_version" + 1,
-        "updated_at" = $14,
-        "updatedAt" = $14
+        "updated_at" = $13,
+        "updatedAt" = $13
       WHERE "id" = $1
       RETURNING *`,
       [
@@ -513,7 +508,6 @@ export async function updateNcrRecord(
         cleanText(input.quarantineLocation ?? before.quarantineLocation, 160),
         cleanText(input.description ?? before.description, 2000),
         input.status ?? before.status,
-        cleanText(input.ownerName ?? before.ownerName, 120),
         nowIso,
       ],
       tx,
@@ -527,7 +521,12 @@ export async function updateNcrRecord(
         entityType: 'qms_ncr',
         entityId: after.ncrCode,
         beforeJson: { status: before.status, defectQty: before.defectQty, isExplosionProof: before.isExplosionProof },
-        afterJson: { status: after.status, defectQty: after.defectQty, isExplosionProof: after.isExplosionProof },
+        afterJson: {
+          status: after.status,
+          defectQty: after.defectQty,
+          isExplosionProof: after.isExplosionProof,
+          actorName: actor.displayName,
+        },
         reason: isDowngradingExFlag
           ? `质量管理员解除防爆安全件标识 ${after.ncrCode}`
           : `更新不合格品单 ${after.ncrCode}`,
@@ -592,7 +591,7 @@ export async function submitMrbReviewRecord(
         cleanText(input.summary, 1000),
         actor.numericUserId,
         actor.roleLabel,
-        cleanText(input.reviewerName || actor.roleLabel, 120),
+        cleanText(actor.displayName, 120),
         nowIso,
       ],
       tx,
@@ -625,6 +624,8 @@ export async function submitMrbReviewRecord(
           decision: review.decision,
           exDualSigned: review.exDualSigned,
           dualSignReason: review.dualSignReason,
+          reviewerUserId: review.reviewerUserId,
+          reviewerName: review.reviewerName,
         },
         reason: isExConcession
           ? `防爆安全件特采双签放行：${review.dualSignReason}`
@@ -677,7 +678,12 @@ export async function voidNcrRecord(
         entityType: 'qms_ncr',
         entityId: after.ncrCode,
         beforeJson: { status: before.status, defectQty: before.defectQty, isExplosionProof: before.isExplosionProof },
-        afterJson: { status: after.status, affectedQty: before.defectQty, voidReason: reason },
+        afterJson: {
+          status: after.status,
+          affectedQty: before.defectQty,
+          voidReason: reason,
+          actorName: actor.displayName,
+        },
         reason: `作废不合格品 ${after.ncrCode}（影响数量 ${before.defectQty} 件）：${reason}`,
       },
       tx,
@@ -754,7 +760,7 @@ export async function escalateNcrToCapaRecord(
         requiresEcn,
         requiresEcn ? 'draft' : 'none',
         actor.numericUserId,
-        cleanText(ncr.ownerName || actor.roleLabel, 120),
+        cleanText(actor.displayName, 120),
         nowIso,
       ],
       tx,
@@ -777,7 +783,13 @@ export async function escalateNcrToCapaRecord(
         entityType: 'qms_capa',
         entityId: capa.capaCode,
         beforeJson: { sourceNcrCode: ncr.ncrCode },
-        afterJson: { capaCode: capa.capaCode, sourceNcrId: ncr.id, mode: capa.mode, requiresEcn: capa.requiresEcn },
+        afterJson: {
+          capaCode: capa.capaCode,
+          sourceNcrId: ncr.id,
+          mode: capa.mode,
+          requiresEcn: capa.requiresEcn,
+          ownerName: capa.ownerName,
+        },
         reason: `不合格品 ${ncr.ncrCode} 一键升级为 ${capa.capaCode}`,
       },
       tx,
@@ -946,7 +958,7 @@ export async function createCapaRecord(
         linkedEcnCode,
         linkedEcnStatus,
         actor.numericUserId,
-        cleanText(input.ownerName || actor.roleLabel, 120),
+        cleanText(actor.displayName, 120),
         nowIso,
       ],
       tx,
@@ -981,6 +993,7 @@ export async function createCapaRecord(
           requiresEcn: created.requiresEcn,
           linkedEcnCode: created.linkedEcnCode,
           linkedEcnStatus: created.linkedEcnStatus,
+          ownerName: created.ownerName,
         },
         reason: `新建 8D/CAPA 单 ${created.capaCode}`,
       },
@@ -1056,10 +1069,9 @@ export async function updateCapaRecord(
         "linked_ecn_code" = $12,
         "linked_ecn_status" = $13,
         "status" = $14,
-        "owner_name" = $15,
         "row_version" = "row_version" + 1,
-        "updated_at" = $16,
-        "updatedAt" = $16
+        "updated_at" = $15,
+        "updatedAt" = $15
       WHERE "id" = $1
       RETURNING *`,
       [
@@ -1077,7 +1089,6 @@ export async function updateCapaRecord(
         nextLinkedEcnCode,
         linkedEcnStatus,
         nextStatus,
-        cleanText(input.ownerName ?? before.ownerName, 120),
         nowIso,
       ],
       tx,
@@ -1101,6 +1112,7 @@ export async function updateCapaRecord(
           linkedEcnCode: after.linkedEcnCode,
           linkedEcnStatus: after.linkedEcnStatus,
           status: after.status,
+          actorName: actor.displayName,
         },
         reason: `更新 8D/CAPA 单 ${after.capaCode}`,
       },
@@ -1173,7 +1185,12 @@ export async function closeCapaRecord(
         entityType: 'qms_capa',
         entityId: after.capaCode,
         beforeJson: { status: before.status, currentStage: before.currentStage, linkedEcnStatus: before.linkedEcnStatus },
-        afterJson: { status: after.status, currentStage: after.currentStage, linkedEcnStatus: after.linkedEcnStatus },
+        afterJson: {
+          status: after.status,
+          currentStage: after.currentStage,
+          linkedEcnStatus: after.linkedEcnStatus,
+          actorName: actor.displayName,
+        },
         reason: `8D/CAPA ${after.capaCode} 校验通过并结案`,
       },
       tx,
