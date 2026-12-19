@@ -28,6 +28,11 @@ import {
   SECONDARY_BTN_STYLE,
 } from './styles';
 
+function costMessage(message: string | null) {
+  return message?.replace(/rd_builder\s*\/\s*admin\s*\/\s*plm_admin/g, '系统管理员、平台管理员或 PLM 管理员')
+    .replace('落库保存', '保存') ?? null;
+}
+
 const VARIANCE_BAND_LABELS: Record<CostVarianceBand, string> = {
   under_target: '低于基线 (>10%)',
   on_target: '符合目标基线',
@@ -275,7 +280,7 @@ export const BomRollupPanel: React.FC<BomRollupPanelProps> = ({
               color: ROLLUP_TOKENS.textSecondary,
             }}
           >
-            当前为研发只读视图（仅 rd_builder / admin / plm_admin 可维护工程目标参考价与整机成本基线）
+            当前为研发只读视图。仅系统管理员、平台管理员或 PLM 管理员可维护工程目标参考价和整机成本基线。
           </div>
         )}
 
@@ -291,7 +296,7 @@ export const BomRollupPanel: React.FC<BomRollupPanelProps> = ({
               fontSize: 12,
             }}
           >
-            {error}
+            {costMessage(error)}
           </div>
         )}
 
@@ -341,7 +346,7 @@ export const BomRollupPanel: React.FC<BomRollupPanelProps> = ({
               fontSize: 12,
             }}
           >
-            BOM 层级超过 8 层上限，已在第 8 层安全截断汇总，请核对深层子件。
+            BOM 超过 8 层，本次仅汇总前 8 层，请核对更深层的子件。
           </div>
         )}
 
@@ -357,7 +362,7 @@ export const BomRollupPanel: React.FC<BomRollupPanelProps> = ({
               fontSize: 12,
             }}
           >
-            检测到 BOM 循环引用并已自动安全截断：{summary.cycle_paths.join('；')}
+            以下 BOM 存在循环引用，已停止展开相关子件：{summary.cycle_paths.join('；')}
           </div>
         )}
       </div>
@@ -513,7 +518,7 @@ export const BomRollupPanel: React.FC<BomRollupPanelProps> = ({
           initialBasisRef={rollup?.target_record?.basis_ref}
           lockVersion={rollup?.target_record?.lock_version}
           submitting={modalSubmitting}
-          error={modalError}
+          error={costMessage(modalError)}
           onClose={() => setShowTargetModal(false)}
           onSubmit={handleTargetSubmit}
         />
@@ -523,7 +528,7 @@ export const BomRollupPanel: React.FC<BomRollupPanelProps> = ({
         <PartCostEditModal
           part={editingPart}
           submitting={modalSubmitting}
-          error={modalError}
+          error={costMessage(modalError)}
           onClose={() => setEditingPart(null)}
           onSubmit={handlePartCostSubmit}
         />

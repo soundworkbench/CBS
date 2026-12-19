@@ -6,6 +6,8 @@ import { Overlay } from '../ui/Overlay';
 import React, { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 import {
+  EX_GUARD_STATUSES,
+  EX_GUARD_STATUS_LABELS,
   EX_GUARD_TYPES,
   EX_GUARD_TYPE_LABELS,
   type ExGuardLockRecord,
@@ -127,7 +129,7 @@ export const ExGuardLockModal: React.FC<ExGuardLockModalProps> = ({
               {editingLock ? '调整防爆/安规禁替锁' : '新增防爆/安规禁替锁'}
             </div>
             <div style={{ fontSize: 12, color: BOM_SUB_TOKENS.textSecondary, marginTop: 2 }}>
-              仅限 rd_builder / admin / plm_admin 角色维护，变更全程写入硬审计
+              仅系统管理员、平台管理员或 PLM 管理员可维护。每次变更都会记入审计日志。
             </div>
           </div>
           <button
@@ -153,7 +155,7 @@ export const ExGuardLockModal: React.FC<ExGuardLockModalProps> = ({
                 fontSize: 13,
               }}
             >
-              {errorMessage}
+              {errorMessage.replace(/rd_builder\s*\/\s*admin\s*\/\s*plm_admin/g, '系统管理员、平台管理员或 PLM 管理员')}
             </div>
           ) : null}
 
@@ -221,10 +223,7 @@ export const ExGuardLockModal: React.FC<ExGuardLockModalProps> = ({
                 value={status}
                 onValueChange={(nextValue) => setStatus(nextValue as ExGuardStatus)}
                 style={{ ...INPUT_STYLE, width: '100%' }}
-                options={[
-                  { value: 'locked', label: '禁替锁定中 (locked)' },
-                  { value: 'released', label: '已解除锁定 (released)' },
-                ]}
+                options={EX_GUARD_STATUSES.map((value) => ({ value, label: EX_GUARD_STATUS_LABELS[value] }))}
               />
             </div>
             <label

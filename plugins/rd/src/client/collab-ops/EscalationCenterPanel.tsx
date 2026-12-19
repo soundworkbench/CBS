@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import {
   COLLAB_ENTITY_LABELS,
-  DELIVERY_MODE_LABELS,
+  DELIVERY_MODES,
   ESCALATION_LEVEL_LABELS,
   type DeliveryMode,
   type EscalationEntityType,
@@ -51,12 +51,31 @@ export interface EscalationCenterPanelProps {
   onRunScan?: (input?: Partial<EscalationScanRequest>) => Promise<EscalationScanSummary>;
 }
 
+function displayRoles(text: string) {
+  return text.replace(/\brd_builder\b/g, '系统管理员').replace(/\badmin\b/g, '平台管理员')
+    .replace(/\bplm_admin\b/g, 'PLM 管理员').replace(/\bdoc_control\b/g, '文控管理员');
+}
+
+const deliveryLabels: Record<DeliveryMode, string> = {
+  dry_run: '仅预览，未发送',
+  allowlist_sent: '已发送给指定人员',
+  blocked_non_allowlist: '非白名单已阻断',
+  live_sent: '已正式发送',
+};
+
+function policyLabel(policy: FeishuGuardPolicySnapshot) {
+  if (!policy.liveEnabled) return '通宵防打扰保护开启，仅预览，不发送通知';
+  if (policy.allowAll) return '已开启全员通知';
+  if (!policy.allowlistCount) return '尚未指定接收人，仅预览，不发送通知';
+  return `仅向指定的 ${policy.allowlistCount} 个接收对象发送通知`;
+}
+
 const DEFAULT_POLICY: FeishuGuardPolicySnapshot = {
   liveEnabled: false,
   allowAll: false,
   allowlistCount: 0,
   safeDefaultActive: true,
-  modeLabel: '通宵防打扰保护开启 · 默认干跑预演 (LIVE=false)',
+  modeLabel: '仅预览，不发送通知',
 };
 
 export function EscalationCenterPanel({
@@ -92,7 +111,7 @@ export function EscalationCenterPanel({
     } catch (err) {
       setFeedback({
         tone: 'danger',
-        text: errorText(err, '加载催办审计留痕失败'),
+        text: errorText(err, '加载催办记录失败'),
       });
     } finally {
       setLoading(false);
@@ -116,7 +135,7 @@ export function EscalationCenterPanel({
         setPolicy(summary.policySnapshot);
         setFeedback({
           tone: 'success',
-          text: `${dryRun ? '干跑预演' : '受控扫描'}完成（${summary.runDate}）：命中 ${summary.candidatesFound} 项，新建审计留痕 ${summary.createdLogs} 条，同日去重跳过 ${summary.skippedDuplicateCount} 条。`,
+          text: `${dryRun ? '催办预览' : '催办检查'}完成（${summary.runDate}）：找到 ${summary.candidatesFound} 项，新增催办记录 ${summary.createdLogs} 条，同日去重跳过 ${summary.skippedDuplicateCount} 条。`,
         });
         await loadLogs();
       } catch (err) {
@@ -157,7 +176,7 @@ export function EscalationCenterPanel({
             style={{ ...pillStyle, color: COLLAB_TOKENS.textSecondary, width: 'fit-content', padding: '3px 9px', fontSize: 12 }}
           >
             <ShieldCheck size={13.5} strokeWidth={1.8} color={policy.safeDefaultActive ? COLLAB_TOKENS.success : COLLAB_TOKENS.info} />
-            <span>{policy.modeLabel}</span>
+            <span>{policyLabel(policy)}</span>
           </div>
         </div>
 
@@ -170,7 +189,7 @@ export function EscalationCenterPanel({
             style={primaryBtnStyle(scanning)}
           >
             <Play size={13} strokeWidth={1.8} />
-            <span>{scanning ? '扫描预演中…' : '干跑预演扫描 (默认安全)'}</span>
+            <span>{scanning ? '检查中…' : '预览催办（不发送）'}</span>
           </button>
 
           <button
@@ -181,7 +200,7 @@ export function EscalationCenterPanel({
             style={{ ...secondaryBtnStyle(scanning), height: 32, padding: '0 12px', fontSize: 12.5 }}
           >
             <BellRing size={13} strokeWidth={1.8} />
-            <span>受控白名单扫描</span>
+            <span>按当前设置检查并催办</span>
           </button>
 
           <button
@@ -192,7 +211,7 @@ export function EscalationCenterPanel({
             style={{ ...secondaryBtnStyle(loading), height: 32 }}
           >
             <RefreshCw size={13} strokeWidth={1.8} />
-            <span>刷新留痕</span>
+            <span>刷新记录</span>
           </button>
         </div>
       </header>
@@ -213,12 +232,12 @@ export function EscalationCenterPanel({
           }}
         >
           <span>扫描日期：<strong>{lastSummary.runDate}</strong></span>
-          <span>命中对象：<strong>{lastSummary.candidatesFound}</strong></span>
-          <span>新建留痕：<strong>{lastSummary.createdLogs}</strong></span>
+          <span>符合条件：<strong>{lastSummary.candidatesFound}</strong></span>
+          <span>新增记录：<strong>{lastSummary.createdLogs}</strong></span>
           <span>同日去重跳过：<strong>{lastSummary.skippedDuplicateCount}</strong></span>
-          <span>干跑预演：<strong>{lastSummary.deliveryBreakdown.dry_run}</strong></span>
-          <span>白名单直达：<strong>{lastSummary.deliveryBreakdown.allowlist_sent}</strong></span>
-          <span>非白名单阻断：<strong>{lastSummary.deliveryBreakdown.blocked_non_allowlist}</strong></span>
+          <span>仅预览：<strong>{lastSummary.deliveryBreakdown.dry_run}</strong></span>
+          <span>向指定人员发送：<strong>{lastSummary.deliveryBreakdown.allowlist_sent}</strong></span>
+          <span>不在接收范围：<strong>{lastSummary.deliveryBreakdown.blocked_non_allowlist}</strong></span>
         </div>
       ) : null}
 
@@ -288,10 +307,7 @@ export function EscalationCenterPanel({
             style={selectInputStyle}
             options={[
               { value: 'ALL', label: '全部投递模式' },
-              { value: 'dry_run', label: '干跑预演 (dry_run)' },
-              { value: 'allowlist_sent', label: '白名单直达' },
-              { value: 'blocked_non_allowlist', label: '非白名单阻断' },
-              { value: 'live_sent', label: '全量直达' },
+              ...DELIVERY_MODES.map((value) => ({ value, label: deliveryLabels[value] })),
             ]}
           />
 
@@ -328,12 +344,12 @@ export function EscalationCenterPanel({
           <tbody>
             {loading ? (
               <tr>
-                <td colSpan={6} style={{ padding: 14, color: COLLAB_TOKENS.textSecondary }}>正在加载催办留痕记录…</td>
+                <td colSpan={6} style={{ padding: 14, color: COLLAB_TOKENS.textSecondary }}>正在加载催办记录…</td>
               </tr>
             ) : visibleLogs.length === 0 ? (
               <tr>
                 <td colSpan={6} data-testid="escalation-logs-empty" style={{ padding: 16, textAlign: 'center', color: COLLAB_TOKENS.textSecondary }}>
-                  暂无符合条件的催办留痕记录，可点击上方「干跑预演扫描」生成安全预览。
+                  暂无符合条件的催办记录，可点击上方「预览催办」查看待催办事项。
                 </td>
               </tr>
             ) : (
@@ -347,9 +363,9 @@ export function EscalationCenterPanel({
                       </td>
                       <td style={{ padding: '8px 10px' }}>
                         <div style={{ fontWeight: 500 }}>
-                          {COLLAB_ENTITY_LABELS[log.entityType] ?? log.entityType} · {log.entityId}
+                          {COLLAB_ENTITY_LABELS[log.entityType] ?? '其他事项'} · {log.entityId}
                         </div>
-                        <div style={{ fontSize: 11, color: COLLAB_TOKENS.textSecondary }}>{log.dedupeKey}</div>
+                        <div style={{ fontSize: 11, color: COLLAB_TOKENS.textSecondary }}>{typeof log.payload?.entityTitle === 'string' ? log.payload.entityTitle : null}</div>
                       </td>
                       <td style={{ padding: '8px 10px', whiteSpace: 'nowrap' }}>
                         <span style={pillStyle}>
@@ -357,11 +373,11 @@ export function EscalationCenterPanel({
                           <span>{ESCALATION_LEVEL_LABELS[log.escalationLevel]}</span>
                         </span>
                       </td>
-                      <td style={{ padding: '8px 10px' }}>{log.recipientName}</td>
+                      <td style={{ padding: '8px 10px' }}>{displayRoles(log.recipientName)}</td>
                       <td style={{ padding: '8px 10px', whiteSpace: 'nowrap' }}>
                         <span style={{ ...pillStyle, background: COLLAB_TOKENS.surface }}>
                           <span aria-hidden="true" style={statusDotStyle(deliveryToneColor(log.deliveryMode))} />
-                          <span>{DELIVERY_MODE_LABELS[log.deliveryMode]}</span>
+                          <span>{deliveryLabels[log.deliveryMode]}</span>
                         </span>
                       </td>
                       <td style={{ padding: '8px 10px', whiteSpace: 'nowrap' }}>
@@ -385,12 +401,19 @@ export function EscalationCenterPanel({
                     {isExpanded ? (
                       <tr style={{ background: COLLAB_TOKENS.surfaceMuted, borderBottom: COLLAB_BORDER }}>
                         <td colSpan={6} style={{ padding: '10px 12px' }}>
-                          <pre
+                          <div
                             data-testid={`escalation-card-preview-${log.id}`}
                             style={{ margin: 0, padding: 10, border: COLLAB_BORDER, borderRadius: 6, background: COLLAB_TOKENS.surface, fontSize: 11.5, overflowX: 'auto', whiteSpace: 'pre-wrap' }}
                           >
-                            {JSON.stringify(log.payload, null, 2)}
-                          </pre>
+                            <strong>{ESCALATION_LEVEL_LABELS[log.escalationLevel]} · {COLLAB_ENTITY_LABELS[log.entityType]} {log.entityId}</strong>
+                            {typeof log.payload?.entityTitle === 'string' && <div>{log.payload.entityTitle}</div>}
+                            {typeof log.payload?.dueDate === 'string' && <div>计划日期：{log.payload.dueDate}</div>}
+                            {typeof log.payload?.overdueDays === 'number' && (
+                              <div>{log.payload.overdueDays > 0 ? `已逾期 ${log.payload.overdueDays} 天`
+                                : log.payload.overdueDays === 0 ? '今日到期' : `还有 ${-log.payload.overdueDays} 天到期`}</div>
+                            )}
+                            <div>通知对象：{displayRoles(log.recipientName)} · {deliveryLabels[log.deliveryMode]}</div>
+                          </div>
                         </td>
                       </tr>
                     ) : null}

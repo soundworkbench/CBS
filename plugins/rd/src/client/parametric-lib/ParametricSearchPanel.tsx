@@ -189,6 +189,8 @@ export const ParametricSearchPanel: React.FC<ParametricSearchPanelProps> = ({
     [api, filterDrafts, keyword, reuseGrade, runSearch, selectedCategory],
   );
 
+  const categoryName = tree?.groups.flatMap((group) => group.categories)
+    .find((category) => category.category_code === selectedCategory)?.category_name;
   const visibleColumns = useMemo(() => templates.slice(0, 5), [templates]);
 
   return (
@@ -222,10 +224,10 @@ export const ParametricSearchPanel: React.FC<ParametricSearchPanelProps> = ({
         >
           <div>
             <div style={{ fontSize: 14, fontWeight: 600 }}>
-              PLM 参数化规格选型库 · {selectedCategory}
+              PLM 参数化规格选型库{categoryName && ` · ${categoryName}`}
             </div>
             <div style={{ fontSize: 12, color: TEXT_MUTED }}>
-              支持 SI 单位区间检索、优选标准件/CBB 过滤与 SAP 现网物料批量解析
+              按参数范围和复用等级筛选物料，也可从 SAP 物料中批量提取参数。
             </div>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
@@ -237,7 +239,7 @@ export const ParametricSearchPanel: React.FC<ParametricSearchPanelProps> = ({
               disabled={batchRunning}
             >
               <Sparkles size={14} />
-              {batchRunning ? '解析中…' : '预检批量解析 SAP 物料'}
+              {batchRunning ? '解析中…' : '预览 SAP 物料解析结果'}
             </button>
             <button
               type="button"
@@ -247,7 +249,7 @@ export const ParametricSearchPanel: React.FC<ParametricSearchPanelProps> = ({
               disabled={batchRunning}
             >
               <Play size={14} />
-              执行入库 (保护手工值)
+              保存参数（保留手工录入值）
             </button>
           </div>
         </div>
@@ -265,11 +267,11 @@ export const ParametricSearchPanel: React.FC<ParametricSearchPanelProps> = ({
             }}
           >
             <div style={{ fontWeight: 600, color: TEXT_PRIMARY }}>
-              批量解析结果（{batchSummary.mode === 'dry_run' ? 'Dry-Run 预检' : '已写入参数库'}）
+              批量解析结果（{batchSummary.mode === 'dry_run' ? '仅预览，未保存' : '已写入参数库'}）
             </div>
             <div>
-              扫描 {batchSummary.scanned_count} 条 · 识别 {batchSummary.matched_parts_count} 料 ·
-              新增 {batchSummary.created_params_count} 项 · 更新 {batchSummary.updated_params_count}{' '}
+              检查 {batchSummary.scanned_count} 条 · 识别 {batchSummary.matched_parts_count} 种物料 ·
+              {batchSummary.mode === 'dry_run' ? '预计新增' : '已新增'} {batchSummary.created_params_count} 项 · 更新 {batchSummary.updated_params_count}{' '}
               项 · 跳过保护手工录入 {batchSummary.skipped_manual_count} 项
             </div>
           </div>
@@ -288,7 +290,7 @@ export const ParametricSearchPanel: React.FC<ParametricSearchPanelProps> = ({
               padding: '8px 10px',
             }}
           >
-            {error}
+            {error.replace(/rd_builder\s*\/\s*admin\s*\/\s*plm_admin/g, '系统管理员、平台管理员或 PLM 管理员')}
           </div>
         )}
 

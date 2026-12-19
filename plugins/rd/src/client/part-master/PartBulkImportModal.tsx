@@ -37,6 +37,24 @@ export interface PartBulkImportModalProps {
   onImported?: (result: BulkEnrichResult) => void;
 }
 
+function displayRoles(text: string) {
+  return text.replace(/\brd_builder\b/g, '系统管理员').replace(/\badmin\b/g, '平台管理员')
+    .replace(/\bplm_admin\b/g, 'PLM 管理员').replace(/\bdoc_control\b/g, '文控管理员');
+}
+
+function importMessage(message: string) {
+  return displayRoles(message)
+    .replace('sap_code（或「SAP料号」）', '「SAP 料号」')
+    .replace(' (sap_code)', '')
+    .replace(/\b[a-z_]+\b/g, (key) => Object.hasOwn(PLM_ENGINEERING_FIELD_LABELS, key)
+      ? PLM_ENGINEERING_FIELD_LABELS[key as PlmEngineeringFieldKey] : key);
+}
+
+function previewValue(field: string, value: unknown) {
+  const text = formatDiffValue(value);
+  return field === 'owner_name' ? displayRoles(text) : text;
+}
+
 type WizardStep = 1 | 2 | 3;
 
 const CELL_STYLE: React.CSSProperties = { padding: '7px 10px', borderBottom: BORDER_SUBTLE };
@@ -155,7 +173,7 @@ export function PartBulkImportModal({
       setStep(3);
       onImported?.(res);
     } catch (err) {
-      setLocalError(errorText(err, '批量落库失败'));
+      setLocalError(errorText(err, '批量导入失败'));
     } finally {
       setBusy(false);
     }
@@ -163,14 +181,14 @@ export function PartBulkImportModal({
 
   const stepLabels: Array<{ num: WizardStep; title: string }> = [
     { num: 1, title: '1. 模板与 CSV 数据' },
-    { num: 2, title: '2. Dry-Run 预检确认' },
-    { num: 3, title: '3. 落库结果报告' },
+    { num: 2, title: '2. 预检并确认变更' },
+    { num: 3, title: '3. 导入结果' },
   ];
 
   return (
     <Overlay
       onRequestClose={resetAndClose} canClose={() => !busy} protectChanges={step !== 3}
-      aria-label="工程属性批量富化导入"
+      aria-label="批量导入工程属性"
       data-part-bulk-import-modal="true"
       style={{
         position: 'fixed',
@@ -202,7 +220,7 @@ export function PartBulkImportModal({
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <FileSpreadsheet size={16} color={TEXT_PRIMARY} />
             <h3 style={{ margin: 0, fontSize: 15, fontWeight: 600, color: TEXT_PRIMARY }}>
-              物料工程属性批量富化导入
+              批量导入物料工程属性
             </h3>
           </div>
           <button
@@ -256,7 +274,7 @@ export function PartBulkImportModal({
               fontSize: 12,
             }}
           >
-            {localError}
+            {importMessage(localError)}
           </div>
         )}
 
@@ -276,7 +294,7 @@ export function PartBulkImportModal({
               }}
             >
               <div style={{ fontSize: 12, color: TEXT_SECONDARY }}>
-                按 <code style={{ fontWeight: 600 }}>sap_code</code> 精确匹配，仅更新 PLM 工程白名单字段，单批上限{' '}
+                按 SAP 料号精确匹配，只更新允许编辑的工程属性。每批最多导入{' '}
                 <strong>{MAX_BULK_ENRICH_ROWS}</strong> 行。
               </div>
               <button
@@ -324,7 +342,7 @@ export function PartBulkImportModal({
                   setCsvText(e.target.value);
                   setLocalError(null);
                 }}
-                placeholder="sap_code,spec,eng_category,mfr_brand,mpn,package_spec,preferred_grade,compliance_tags_json"
+                placeholder="SAP 料号,规格,工程分类,原厂品牌,原厂型号,封装,优选等级,合规标签"
               />
             </div>
 
@@ -349,7 +367,7 @@ export function PartBulkImportModal({
                 style={{ ...BTN_PRIMARY_STYLE, opacity: busy || !csvText.trim() ? 0.6 : 1 }}
               >
                 <Play size={13} />
-                {busy ? '预检中…' : '开始预检 (Dry-Run)'}
+                {busy ? '预检中…' : '开始预检（不保存）'}
               </button>
             </div>
           </div>
@@ -359,9 +377,9 @@ export function PartBulkImportModal({
           <div data-bulk-preview-step="true" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 8 }}>
               {[
-                { label: '命中待更新', value: dryRunResult.matchedCount, dot: 'var(--cs-success-fg)' },
+                { label: '待更新', value: dryRunResult.matchedCount, dot: 'var(--cs-success-fg)' },
                 { label: '无变更跳过', value: dryRunResult.unchangedCount, dot: 'var(--muted-foreground)' },
-                { label: '未命中料号', value: dryRunResult.notFoundCodes.length, dot: 'var(--cs-warning-fg)' },
+                { label: '未找到料号', value: dryRunResult.notFoundCodes.length, dot: 'var(--cs-warning-fg)' },
                 { label: '校验异常行', value: dryRunResult.errorCount, dot: 'var(--cs-danger-fg)' },
               ].map((stat) => (
                 <div
@@ -395,7 +413,7 @@ export function PartBulkImportModal({
                   color: 'var(--cs-warning-fg)',
                 }}
               >
-                未命中 SAP 料号（将自动跳过）：{dryRunResult.notFoundCodes.slice(0, 20).join('、')}
+                未找到 SAP 料号（将自动跳过）：{dryRunResult.notFoundCodes.slice(0, 20).join('、')}
                 {dryRunResult.notFoundCodes.length > 20 ? ` 等 ${dryRunResult.notFoundCodes.length} 个` : ''}
               </div>
             )}
@@ -417,7 +435,7 @@ export function PartBulkImportModal({
               >
                 <strong>字段校验异常（{dryRunResult.errors.length} 条，不会写入）</strong>
                 {dryRunResult.errors.slice(0, 10).map((err, i) => (
-                  <div key={`${err.rowIndex}-${i}`}>· {err.message}</div>
+                  <div key={`${err.rowIndex}-${i}`}>· {importMessage(err.message)}</div>
                 ))}
               </div>
             )}
@@ -458,18 +476,18 @@ export function PartBulkImportModal({
                               : row.status === 'unchanged'
                                 ? '无变更'
                                 : row.status === 'not_found'
-                                  ? '未命中'
+                                  ? '未找到'
                                   : '异常'}
                           </span>
                         </td>
                         <td style={{ ...CELL_STYLE, color: TEXT_SECONDARY }}>
                           {row.error
-                            ? row.error
+                            ? importMessage(row.error)
                             : row.diff.length > 0
                               ? row.diff
                                   .map(
                                     (d) =>
-                                      `${PLM_ENGINEERING_FIELD_LABELS[d.field as PlmEngineeringFieldKey] ?? d.field}: ${formatDiffValue(d.before)} → ${formatDiffValue(d.after)}`,
+                                      `${PLM_ENGINEERING_FIELD_LABELS[d.field as PlmEngineeringFieldKey] ?? '其他工程属性'}: ${previewValue(d.field, d.before)} → ${previewValue(d.field, d.after)}`,
                                   )
                                   .join('；')
                               : '数据一致'}
@@ -492,7 +510,7 @@ export function PartBulkImportModal({
                 onClick={() => void handleCommit()}
                 style={{ ...BTN_PRIMARY_STYLE, opacity: busy || dryRunResult.matchedCount === 0 ? 0.6 : 1 }}
               >
-                {busy ? '落库中…' : `确认落库（${dryRunResult.matchedCount} 条）`}
+                {busy ? '导入中…' : `确认导入（${dryRunResult.matchedCount} 条）`}
               </button>
             </div>
           </div>
@@ -513,7 +531,7 @@ export function PartBulkImportModal({
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 14, fontWeight: 600, color: 'var(--cs-success-fg)' }}>
               <CheckCircle2 size={18} />
-              <span>批量富化落库完成</span>
+              <span>物料工程属性导入完成</span>
             </div>
             <div style={{ fontSize: 12, color: TEXT_SECONDARY, display: 'flex', flexDirection: 'column', gap: 4 }}>
               <div>导入批次号：<code>{commitResult.batchId}</code></div>
@@ -522,7 +540,7 @@ export function PartBulkImportModal({
                 <strong>{commitResult.auditedCount}</strong> 条审计日志。
               </div>
               <div>
-                无变更跳过 {commitResult.unchangedCount} 条 · 未命中 {commitResult.notFoundCodes.length}{' '}
+                无变更跳过 {commitResult.unchangedCount} 条 · 未找到 {commitResult.notFoundCodes.length}{' '}
                 条 · 异常拦截 {commitResult.errorCount} 条。
               </div>
             </div>

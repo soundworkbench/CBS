@@ -333,11 +333,11 @@ describe('Wave4ReadinessPanel (JSDOM)', () => {
     });
 
     expect(container.querySelector('[data-testid="cad-pilot-coverage-rate"]')?.textContent).toContain('1 / 4');
-    expect(container.textContent).toContain('权威验收：研发构建工程师');
+    expect(container.textContent).toContain('验收人：研发构建工程师');
     expect(container.textContent).toContain('cad-pilot-windows-check.ps1');
 
     const smokeBtn = Array.from(container.querySelectorAll('button')).find((b) =>
-      b.textContent?.includes('检入冒烟通过'),
+      b.textContent?.includes('文件检入测试通过'),
     );
     await act(async () => {
       smokeBtn!.click();
@@ -366,13 +366,13 @@ describe('Wave4ReadinessPanel (JSDOM)', () => {
     await act(async () => {
       root.render(<Wave4ReadinessPanel api={api} />);
     });
-    expect(container.querySelector('[data-testid="sap-approve-locked-1"]')?.textContent).toContain('SoD');
-    expect(container.querySelector('[data-testid="sap-dryrun-locked-2"]')?.textContent).toContain('rd_builder / admin');
+    expect(container.querySelector('[data-testid="sap-approve-locked-1"]')?.textContent).toContain('提交人不能审批自己的预演单');
+    expect(container.querySelector('[data-testid="sap-dryrun-locked-2"]')?.textContent).toContain('系统管理员或平台管理员');
 
     await act(async () => {
       container.querySelector<HTMLButtonElement>('[data-testid="wave4-tab-cad-pilot"]')!.click();
     });
-    expect(container.querySelector('[data-testid="cad-verify-locked-11"]')?.textContent).toContain('rd_builder / admin');
+    expect(container.querySelector('[data-testid="cad-verify-locked-11"]')?.textContent).toContain('系统管理员或平台管理员');
     assertNoColoredBorderLeft(container);
   });
 

@@ -39,6 +39,11 @@ import {
   TEXTAREA_STYLE,
 } from './wave4ReadinessStyles';
 
+function displayRoles(text: string) {
+  return text.replace(/\brd_builder\b/g, '系统管理员').replace(/\badmin\b/g, '平台管理员')
+    .replace(/\bplm_admin\b/g, 'PLM 管理员').replace(/\bdoc_control\b/g, '文控管理员');
+}
+
 const PAYLOAD_TEMPLATES: Record<SapWritebackOperationType, Record<string, unknown>> = {
   create_material: {
     product_type: 'HALB',
@@ -124,12 +129,12 @@ export function SapWritebackTab({
     try {
       const obj = JSON.parse(payloadText);
       if (!obj || typeof obj !== 'object' || Array.isArray(obj)) {
-        setFormError('载荷 JSON 必须为对象格式');
+        setFormError('请按示例填写一组预演数据，最外层使用大括号');
         return;
       }
       parsedPayload = obj as Record<string, unknown>;
     } catch {
-      setFormError('载荷 JSON 格式无效，请检查语法');
+      setFormError('预演数据格式有误，请检查引号、逗号和括号');
       return;
     }
 
@@ -142,7 +147,7 @@ export function SapWritebackTab({
       });
       setShowCreateForm(false);
     } catch (err) {
-      setFormError(errorText(err, '提交准写回预演单失败'));
+      setFormError(errorText(err, '提交预演单失败'));
     } finally {
       setSubmitting(false);
     }
@@ -181,11 +186,10 @@ export function SapWritebackTab({
           <ShieldCheck size={18} color="var(--primary)" />
           <div>
             <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--primary)' }}>
-              SAP 现网只读保护模式（READ_ONLY_DRYRUN · 严禁直写生产 SAP）
+              SAP 现网只读保护模式
             </div>
             <div style={{ fontSize: 12, color: 'var(--primary)', marginTop: 2 }}>
-              {data?.sapReadOnlyGuard.bannerText ??
-                '本工作台仅执行本地字段合规预检、双签评审与只读差异预演，零生产 SAP 写请求外发。'}
+              仅在工作台检查数据、进行双签审批并预览变更，不会修改 SAP 正式数据。
             </div>
           </div>
         </div>
@@ -200,7 +204,7 @@ export function SapWritebackTab({
             fontWeight: 600,
           }}
         >
-          SAP 出站写请求：0 次
+          写入 SAP：0 次
         </span>
       </div>
 
@@ -287,11 +291,11 @@ export function SapWritebackTab({
       {showCreateForm && (
         <form onSubmit={handleCreateSubmit} style={{ ...CARD_STYLE, background: SURFACE_MUTED }}>
           <div style={{ fontSize: 14, fontWeight: 600, color: TEXT_PRIMARY, marginBottom: 10 }}>
-            提交 SAP 准写回预演单（仅本地合规预检，零外发写请求）
+            提交 SAP 预演单（仅检查数据，不写入 SAP）
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 10 }}>
             <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: TEXT_SECONDARY }}>
-              准写回操作类型
+              预演操作类型
               <RdSelect
                 aria-label="新建预演操作类型"
                 value={opType}
@@ -312,9 +316,9 @@ export function SapWritebackTab({
             </label>
           </div>
           <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: TEXT_SECONDARY }}>
-            标准 OData 载荷 JSON
+            预演数据（请按示例填写 JSON）
             <Textarea
-              aria-label="标准 OData 载荷 JSON"
+              aria-label="预演数据（请按示例填写 JSON）"
               rows={6}
               value={payloadText}
               onChange={(e) => setPayloadText(e.target.value)}
@@ -322,7 +326,7 @@ export function SapWritebackTab({
             />
           </label>
           {formError && (
-            <div style={{ marginTop: 8, fontSize: 12, color: 'var(--cs-danger-fg)' }}>{formError}</div>
+            <div style={{ marginTop: 8, fontSize: 12, color: 'var(--cs-danger-fg)' }}>{displayRoles(formError)}</div>
           )}
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 10 }}>
             <button
@@ -333,7 +337,7 @@ export function SapWritebackTab({
               取消
             </button>
             <button type="submit" style={BTN_PRIMARY_STYLE} disabled={submitting}>
-              {submitting ? '正在预检...' : '执行本地预检并入队'}
+              {submitting ? '正在预检...' : '预检并提交'}
             </button>
           </div>
         </form>
@@ -350,7 +354,7 @@ export function SapWritebackTab({
             fontSize: 13,
           }}
         >
-          {error}
+          {displayRoles(error)}
         </div>
       )}
 
@@ -372,7 +376,7 @@ export function SapWritebackTab({
             {rows.length === 0 ? (
               <tr>
                 <td colSpan={7} style={{ padding: 24, textAlign: 'center', color: TEXT_MUTED }}>
-                  {loading ? '正在加载 SAP 准写回预演队列...' : '暂无预演队列记录，可点击上方按钮新建本地只读预演单。'}
+                  {loading ? '正在加载 SAP 预演单...' : '暂无预演队列记录，可点击上方按钮新建本地只读预演单。'}
                 </td>
               </tr>
             ) : (
@@ -391,7 +395,7 @@ export function SapWritebackTab({
                       {rec.staging_code}
                     </td>
                     <td style={{ padding: '10px 12px', color: TEXT_PRIMARY }}>
-                      {SAP_WRITEBACK_OPERATION_LABELS[rec.operation_type] ?? rec.operation_type}
+                      {SAP_WRITEBACK_OPERATION_LABELS[rec.operation_type] ?? '其他操作'}
                     </td>
                     <td style={{ padding: '10px 12px', fontFamily: 'monospace', color: TEXT_PRIMARY }}>
                       {rec.target_sap_code}
@@ -406,7 +410,7 @@ export function SapWritebackTab({
                             background: SAP_STATUS_DOT_COLOR[rec.status],
                           }}
                         />
-                        {SAP_WRITEBACK_STATUS_LABELS[rec.status] ?? rec.status}
+                        {SAP_WRITEBACK_STATUS_LABELS[rec.status] ?? '状态未知'}
                       </span>
                     </td>
                     <td style={{ padding: '10px 12px', fontSize: 12 }}>
@@ -421,8 +425,8 @@ export function SapWritebackTab({
                       )}
                     </td>
                     <td style={{ padding: '10px 12px', fontSize: 12, color: TEXT_SECONDARY }}>
-                      <div>提交：{rec.submitted_by_name}</div>
-                      <div>审批：{rec.approved_by_name ?? '待异人双签'}</div>
+                      <div>提交：{displayRoles(rec.submitted_by_name)}</div>
+                      <div>审批：{displayRoles(rec.approved_by_name ?? '待其他审批人复核')}</div>
                     </td>
                     <td style={{ padding: '10px 12px' }}>
                       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
@@ -460,8 +464,8 @@ export function SapWritebackTab({
                               style={{ fontSize: 11, color: TEXT_MUTED, alignSelf: 'center' }}
                             >
                               {rec.submitted_by_user_id === data?.permissions?.currentUserId
-                                ? '提交人不可自审 (SoD)'
-                                : '仅限 rd_builder / admin 审批'}
+                                ? '提交人不能审批自己的预演单'
+                                : '仅系统管理员或平台管理员可审批'}
                             </span>
                           ))}
                         {rec.status === 'approved_for_dryrun' &&
@@ -479,7 +483,7 @@ export function SapWritebackTab({
                               data-testid={`sap-dryrun-locked-${rec.id}`}
                               style={{ fontSize: 11, color: TEXT_MUTED, alignSelf: 'center' }}
                             >
-                              仅限 rd_builder / admin 执行预演
+                              仅系统管理员或平台管理员可执行预演
                             </span>
                           ))}
                       </div>

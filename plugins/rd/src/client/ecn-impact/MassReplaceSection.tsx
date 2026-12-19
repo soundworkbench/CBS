@@ -1,3 +1,4 @@
+import { EX_GUARD_TYPE_LABELS, type ExGuardType } from '../../shared/bom-substitute/index';
 import { Table } from '@soundworkbench/workbench-kit/patterns';
 import { Checkbox } from '@soundworkbench/workbench-kit/patterns';
 import React from 'react';
@@ -43,6 +44,21 @@ export interface MassReplaceSectionProps {
   onRunExecute: () => Promise<void>;
 }
 
+function displayRoles(text: string) {
+  return text.replace(/\brd_builder\b/g, '系统管理员').replace(/\badmin\b/g, '平台管理员')
+    .replace(/\bplm_admin\b/g, 'PLM 管理员').replace(/\bdoc_control\b/g, '文控管理员');
+}
+
+function guardLabel(type: string) {
+  if (type === 'draft_binding_unverified') return '整机归属待核实';
+  return EX_GUARD_TYPE_LABELS[type as ExGuardType] ?? '禁替保护';
+}
+
+function blockReason(item: MassReplacePreviewResponse['ex_blocked_parents'][number]) {
+  if (item.guard_source === 'path_truncated') return '物料清单不完整，无法排除防爆风险，已停止替换。';
+  return item.reason.replace(' planning_model_code', '').replace(' rd_plm_parts', '').replace('FERT 整机成品', '整机成品');
+}
+
 function getJobStatusTone(status: MassReplaceJobRecord['status']) {
   if (status === 'executed') return 'success' as const;
   if (status === 'partial_blocked') return 'amber' as const;
@@ -79,9 +95,9 @@ export const MassReplaceSection: React.FC<MassReplaceSectionProps> = ({
       >
         <ShieldCheck size={15} color={ECN_IMPACT_TOKENS.brand} />
         <span>
-          安全红线：批量替料仅写入可编辑草稿 EBOM（rd_plm_draft_bom_rows）及行级局部替代台账，
-          <strong style={{ color: ECN_IMPACT_TOKENS.textPrimary }}>绝不篡改 SAP 只读正式 BOM（sap_live）</strong>
-          ；命中防爆禁替锁/防爆证书且无已批 ECN 覆盖的整机强制隔离拦截。
+          批量替料只更新可编辑的工程物料清单草稿和局部替代记录，
+          <strong style={{ color: ECN_IMPACT_TOKENS.textPrimary }}>不会修改 SAP 正式物料清单</strong>
+          。涉及防爆禁替或防爆证书的整机，如无覆盖本次替料的已批准变更单，将禁止替换。
         </span>
       </div>
 
@@ -109,7 +125,7 @@ export const MassReplaceSection: React.FC<MassReplaceSectionProps> = ({
             />
           </label>
           <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
-            关联已批 ECN 编号（可选，防爆机型覆盖核验）
+            已批准的变更单编号（选填，用于核对防爆机型）
             <input
               data-testid="mass-ecn-input"
               value={form.ecn_no}
@@ -121,7 +137,7 @@ export const MassReplaceSection: React.FC<MassReplaceSectionProps> = ({
         </div>
 
         <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
-          目标整机料号清单（逗号或换行分隔；留空则自动按 Where-Used 穿透发现）
+          目标整机料号清单（用逗号或换行分隔，留空自动查找使用旧料的整机）
           <input
             data-testid="mass-parents-input"
             value={form.target_parents_text}
@@ -170,7 +186,7 @@ export const MassReplaceSection: React.FC<MassReplaceSectionProps> = ({
               style={{ ...PRIMARY_BTN_STYLE, opacity: !canRun || executeLoading ? 0.6 : 1 }}
             >
               <Play size={14} />
-              {executeLoading ? '受控执行中...' : '执行跨整机批量替料'}
+              {executeLoading ? '正在替料...' : '执行跨整机批量替料'}
             </button>
           </div>
         </div>
@@ -185,13 +201,13 @@ export const MassReplaceSection: React.FC<MassReplaceSectionProps> = ({
           <div style={{ ...CARD_STYLE, padding: 14 }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
               <span style={{ fontSize: 13, fontWeight: 600 }}>
-                可受控放行整机（{preview.eligible_parents.length}）
+                可替料整机（{preview.eligible_parents.length}）
               </span>
-              <span style={makePillStyle('success')}>SAP 只读 BOM 零篡改</span>
+              <span style={makePillStyle('success')}>SAP 正式物料清单只读</span>
             </div>
             {preview.eligible_parents.length === 0 ? (
               <div style={{ fontSize: 12, color: ECN_IMPACT_TOKENS.textSecondary }}>
-                无可放行整机（全部命中防爆隔离护栏）。
+                暂无可替料的整机。
               </div>
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -219,7 +235,7 @@ export const MassReplaceSection: React.FC<MassReplaceSectionProps> = ({
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
               <span style={{ fontSize: 13, fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
                 <ShieldAlert size={14} color={ECN_IMPACT_TOKENS.dangerRed} />
-                防爆禁替强制拦截整机（{preview.ex_blocked_parents.length}）
+                禁止替料的整机（{preview.ex_blocked_parents.length}）
               </span>
               {preview.ex_blocked_parents.length > 0 && (
                 <span style={makePillStyle('danger')}>绝不误改</span>
@@ -236,11 +252,11 @@ export const MassReplaceSection: React.FC<MassReplaceSectionProps> = ({
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
                       <span style={{ ...MONO_CODE_STYLE, fontWeight: 600 }}>{b.parent_sap_code}</span>
                       <span style={makePillStyle('danger')}>
-                        {b.cert_no ? `防爆证书 ${b.cert_no}` : b.guard_type}
+                        {b.cert_no ? `防爆证书 ${b.cert_no}` : guardLabel(b.guard_type)}
                       </span>
                     </div>
                     <div style={{ fontSize: 12, color: ECN_IMPACT_TOKENS.dangerRed, marginTop: 4 }}>
-                      {b.reason}
+                      {blockReason(b)}
                     </div>
                   </div>
                 ))}
@@ -271,10 +287,10 @@ export const MassReplaceSection: React.FC<MassReplaceSectionProps> = ({
         >
           <span>
             作业单 <strong style={MONO_CODE_STYLE}>{lastExecution.job.job_code}</strong> 执行完成：
-            受控放行 {lastExecution.applied_parents.length} 款整机（更新草稿 EBOM 行{' '}
+            已处理 {lastExecution.applied_parents.length} 款整机（更新草稿 EBOM 行{' '}
             {lastExecution.total_draft_rows_updated} 条，登记局部替代{' '}
             {lastExecution.total_local_substitutes_written} 条），防爆强制拦截{' '}
-            {lastExecution.ex_blocked_parents.length} 款整机，SAP 正式 BOM 零改动。
+            {lastExecution.ex_blocked_parents.length} 款整机，SAP 正式物料清单未改动。
           </span>
           <span style={makePillStyle(getJobStatusTone(lastExecution.status))}>
             {MASS_REPLACE_STATUS_LABELS[lastExecution.status]}
@@ -285,7 +301,7 @@ export const MassReplaceSection: React.FC<MassReplaceSectionProps> = ({
       {/* Audit Job History */}
       <div style={{ ...CARD_STYLE, overflow: 'hidden' }}>
         <div style={{ padding: '10px 14px', borderBottom: NEUTRAL_BORDER, fontSize: 13, fontWeight: 600 }}>
-          批量替料审计作业台账（{jobs.length}）
+          批量替料记录（{jobs.length}）
         </div>
         <Table style={{ width: '100%', borderCollapse: 'collapse' }}>
           <thead>
@@ -328,7 +344,7 @@ export const MassReplaceSection: React.FC<MassReplaceSectionProps> = ({
                       {MASS_REPLACE_STATUS_LABELS[job.status]}
                     </span>
                   </td>
-                  <td style={TD_STYLE}>{job.actor_name}</td>
+                  <td style={TD_STYLE}>{displayRoles(job.actor_name)}</td>
                 </tr>
               ))
             )}
