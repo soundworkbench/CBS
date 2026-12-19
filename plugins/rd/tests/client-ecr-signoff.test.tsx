@@ -57,6 +57,32 @@ it.each([undefined, null, {}])('renders an empty audit list for incomplete logs 
   expect(ui.getByText('保存规则')).toBeTruthy();
 });
 
+it('keeps reminder controls spaced and the audit heading aligned outside the scroll area', async () => {
+  const request = vi.fn(async () => ({ data: { data: {
+    enabled: false, rule: { version: 1, dry_run: true, daily: true, immediate: true }, logs: [],
+  } } }));
+  const ui = render(<SignoffReminderRules client={{ request } as any} />);
+  const audit = await ui.findByRole('heading', { name: '催办审计记录' });
+  const card = ui.getByRole('heading', { name: '工程变更会签催办' }).closest('section')!;
+  expect(card.style.padding).toBe('20px');
+  expect(card.style.borderRadius).toBe('8px');
+  expect(card.style.gap).toBe('16px');
+  const switches = ui.getAllByRole('switch');
+  expect(switches).toHaveLength(3);
+  const row = switches[0].closest('label')!.parentElement!;
+  expect(parseFloat(row.style.gap)).toBeGreaterThanOrEqual(12);
+  for (const control of switches) {
+    const label = control.closest('label')!;
+    expect(label.parentElement).toBe(row);
+    expect(label.style.gap).toBe('8px');
+  }
+  expect(ui.getByRole('group', { name: '催办频率' }).style.padding).toBe('12px');
+  expect(audit.parentElement).toBe(card);
+  const scrollArea = audit.nextElementSibling as HTMLElement;
+  expect(scrollArea.style.overflow).toBe('auto');
+  expect(scrollArea.contains(ui.getByRole('table', { name: '催办审计记录' }))).toBe(true);
+});
+
 it('defaults legacy rules to workdays and saves both frequency choices', async () => {
   const rule = { version: 1, dry_run: true, daily: true, immediate: true };
   const request = vi.fn(async ({ data }) => ({ data: { data: {
