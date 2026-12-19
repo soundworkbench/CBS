@@ -1,0 +1,105 @@
+import type { ActionContext, ServerApplication } from '@nocobase/server';
+import { z } from 'zod';
+import type { QmsCapaRecord, QmsPartPlmContext } from '../../shared/types';
+import { QmsAccessError, redactPiiText } from '../access-control';
+
+type PlmAction = 'qmsPartSafetyProfile' | 'plmWhereUsed' | 'qmsCapaCreateEcr' | 'plmEcns' | 'plmDocReleasesSince';
+export type PlmBridge = (name: PlmAction, params: Record<string, unknown>) => Promise<unknown>;
+
+export function requireBridge(bridge?: PlmBridge): PlmBridge {
+  if (!bridge) throw new QmsAccessError('PLM_UNAVAILABLE', 503, 'PLM 服务暂不可用');
+  return bridge;
+}
+
+export function hostPlmBridge(app: ServerApplication, ctx: ActionContext): PlmBridge | undefined {
+  const manager = app.resourceManager?.getAction ? app.resourceManager : app.resourcer;
+  if (!manager?.getAction || manager.isDefined?.('rdWorkbench') === false) return undefined;
+  return async (name, params) => {
+    const action = manager.getAction!('rdWorkbench', name).clone();
+    const write = name === 'qmsCapaCreateEcr';
+    const method = write ? 'POST' : 'GET';
+    action.resourceName = 'rdWorkbench';
+    action.actionName = name;
+    action.mergeParams(write ? { values: params } : params);
+    // Shadow Koa accessors so nested actions cannot mutate the outer request or response.
+    const inner: ActionContext = Object.create(ctx, Object.getOwnPropertyDescriptors({
+      action, method, state: { ...ctx.state }, status: 200, body: undefined,
+      request: { method, headers: ctx.headers, query: write ? {} : params, body: write ? params : {} },
+      set() {},
+    }));
+    action.setContext(inner);
+    await action.execute(inner, async () => {});
+    if (inner.status === 401 || inner.status === 403) {
+      throw new QmsAccessError('PLM_FORBIDDEN', inner.status, '当前账号没有相应的 PLM 权限');
+    }
+    if (inner.status < 200 || inner.status >= 300) {
+      throw new QmsAccessError('PLM_ACTION_FAILED', inner.status, 'PLM 操作失败，请核实物料及变更信息');
+    }
+    // RD's sendJson explicitly wraps even internal action results.
+    return inner.body && typeof inner.body === 'object' && 'data' in inner.body
+      ? inner.body.data : inner.body;
+  };
+}
+
+const profileSchema = z.object({
+  isExProof: z.boolean(), signals: z.array(z.string()), reason: z.string().nullish(),
+  certNo: z.string().nullish(), exAncestors: z.array(z.string()).default([]),
+});
+const bomSchema = z.object({
+  usedInProducts: z.array(z.string()),
+  topLevelProducts: z.array(z.object({ material: z.string(), name: z.string() })),
+});
+
+async function whereUsed(bridge: PlmBridge, sap: string) {
+  return bomSchema.parse(await bridge('plmWhereUsed', { sap, refresh: 'true' }));
+}
+
+export async function lookupPartPlmContext(bridge: PlmBridge, partCode: string): Promise<QmsPartPlmContext> {
+  const profile = profileSchema.parse(await bridge('qmsPartSafetyProfile', { sapCode: partCode }));
+  // BOM has a separate RD permission. Its failure must never erase a safety hit.
+  const bom = await whereUsed(bridge, partCode).catch(() => null);
+  const evidence = [profile.reason, profile.certNo, ...profile.signals, ...profile.exAncestors]
+    .filter((s): s is string => Boolean(s)).map(redactPiiText);
+  return {
+    exProof: profile.isExProof, evidence: [...new Set(evidence)],
+    affectedProducts: bom?.usedInProducts.map(redactPiiText) ?? [],
+    ...(!bom && { bomUnavailable: true }),
+  };
+}
+
+export async function createPlmEcr(bridge: PlmBridge, capa: QmsCapaRecord) {
+  const part = capa.partCode.trim();
+  if (!part || part.length > 80) {
+    throw new QmsAccessError('INVALID_PART', 400, '请先填写不超过 80 个字符的目标料号');
+  }
+  const bom = await whereUsed(bridge, part).catch(err => {
+    // RD allows QMS to submit an ECR independently of BOM read access.
+    if (err instanceof QmsAccessError && err.status === 403) return { topLevelProducts: [], usedInProducts: [] };
+    throw err;
+  });
+  const products = bom.topLevelProducts.map(product => product.material);
+  const targetMaterials = [...new Set([part, ...products])];
+  if (targetMaterials.length > 50) {
+    throw new QmsAccessError('TOO_MANY_MATERIALS', 400, '受影响料号超过 PLM 单次申请上限 50 项');
+  }
+  const response = await bridge('qmsCapaCreateEcr', {
+    capaCode: capa.capaCode, idempotencyKey: capa.capaCode, sourceNcrCode: capa.sourceNcrCode,
+    title: capa.title, partSapCode: part, targetMaterials,
+    rootCause: [capa.occurrenceCause, capa.escapeCause].filter(Boolean).join(' / ').slice(0, 1000),
+    capaAction: capa.permanentActions.slice(0, 1000),
+    evalNote: bom.usedInProducts.map(redactPiiText).join('、').slice(0, 1000),
+  });
+  return z.object({
+    ok: z.literal(true), capaCode: z.literal(capa.capaCode), idempotencyKey: z.literal(capa.capaCode),
+    ecr: z.object({ ecrNo: z.string().trim().min(1).max(100), status: z.string().min(1) }),
+  }).parse(response).ecr;
+}
+
+export async function requireEffectiveEcn(bridge: PlmBridge, code: string) {
+  const response = await bridge('plmEcns', { q: code, refresh: 'true' });
+  const { items } = z.object({ items: z.array(z.object({ id: z.string(), status: z.string() })) }).parse(response);
+  const ecn = items.find(item => item.id === code);
+  if (ecn?.status !== '已生效') {
+    throw new QmsAccessError('ECN_NOT_RELEASED', 409, `PLM 工程变更 ${code} 未生效（${ecn?.status ?? '未找到'}），禁止 CAPA 结案`);
+  }
+}

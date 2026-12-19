@@ -14,6 +14,8 @@ import {
   toPlainRow,
 } from './access-control';
 import { createQmsActions, createQmsRestGuardMiddleware } from './actions';
+import { hostPlmBridge } from './plm-bridge';
+import { DOC_RELEASED, publishPlmRelease } from './plm-bridge/training';
 import { getQmsPendingSummary, searchQmsRecords } from './qms-service';
 
 export {
@@ -44,20 +46,36 @@ export {
 export { buildDefaultQmsBlueprintHtml, resolveQmsBlueprintHtml, setQmsBlueprintProvider } from './blueprint';
 export { createQmsActions, createQmsRestGuardMiddleware } from './actions';
 export {
+  cancelScarRecord,
   closeCapaRecord,
+  closeScarRecord,
   createCapaRecord,
   createNcrRecord,
+  createScarRecord,
   escalateNcrToCapaRecord,
+  exportTrainingEvidence,
   getCapaDetail,
   getNcrDetail,
   getQmsDashboardSummary,
   getQmsPendingSummary,
+  getScarDetail,
+  getTrainingMatrix,
+  issueScarRecord,
   listCapaRecords,
   listNcrRecords,
+  listScarRecords,
+  listTrainingSubscriptions,
+  listTrainingTasks,
+  publishTrainingDoc,
+  recordScarLotResult,
+  recordSupplierReplyRecord,
+  reviewScarRecord,
   searchQmsRecords,
+  signTrainingTask,
   submitMrbReviewRecord,
   updateCapaRecord,
   updateNcrRecord,
+  upsertTrainingSubscription,
   voidNcrRecord,
 } from './qms-service';
 
@@ -97,6 +115,14 @@ async function recoverQmsRoleHeader(ctx: ActionContext, db: Database) {
 export default class PluginQmsWorkbench extends Plugin {
   private unregisterShell?: () => void;
 
+  private readonly onDocReleased = async (payload: unknown) => {
+    try {
+      await publishPlmRelease(this.db, payload);
+    } catch {
+      this.app.log?.warn?.('PLM 图档派发失败，请从培训签收页补拉');
+    }
+  };
+
   async beforeLoad() {
     registerQmsCollections(this.db);
   }
@@ -111,7 +137,9 @@ export default class PluginQmsWorkbench extends Plugin {
       return next();
     }, { tag: 'qms-workbench-stale-role-recovery', after: 'auth', before: 'setCurrentRole' });
 
-    const actions = createQmsActions(this.db);
+    this.app.off?.(DOC_RELEASED, this.onDocReleased);
+    this.app.on?.(DOC_RELEASED, this.onDocReleased);
+    const actions = createQmsActions(this.db, ctx => hostPlmBridge(this.app, ctx));
     this.app.resourcer.define({
       name: 'qmsWorkbench',
       actions,
@@ -128,12 +156,13 @@ export default class PluginQmsWorkbench extends Plugin {
         extraProvider: (query, signal) => searchQmsRecords(this.db, query, signal),
       }),
       pendingCountAdapter: createQmsPendingCountAdapter({
-        fetcher: () => getQmsPendingSummary(this.db),
+        fetcher: (actor) => getQmsPendingSummary(this.db, actor?.userId),
       }),
     });
   }
 
   async afterDisable() {
+    this.app.off?.(DOC_RELEASED, this.onDocReleased);
     this.unregisterShell?.();
     this.unregisterShell = undefined;
   }

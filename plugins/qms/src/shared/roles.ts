@@ -96,7 +96,29 @@ export const QMS_CAPA_WRITE_ROLES = [
   'qms_sqe',
 ] as const;
 
+export const QMS_SCAR_WRITE_ROLES = [
+  'root',
+  'admin',
+  'qms_admin',
+  'qms_qa_mgr',
+  'qms_sqe',
+] as const;
+
+export const QMS_TRAINING_MANAGE_ROLES = [
+  'root',
+  'admin',
+  'qms_admin',
+  'qms_qa_mgr',
+  'qms_doc_ctrl',
+] as const;
+
+export const QMS_ECR_ROLES = [...QMS_HOST_ADMIN_ROLES, 'qms_admin', 'qms_qa_mgr', 'qms_qe'] as const;
+export const QMS_SYNC_ROLES = [...QMS_HOST_ADMIN_ROLES, 'qms_admin', 'qms_qa_mgr', 'qms_doc_ctrl'] as const;
+
 export interface QmsCapabilities {
+  readonly canLookupPlm: boolean;
+  readonly canLaunchCapaEcr: boolean;
+  readonly canSyncPlmDocs: boolean;
   readonly canAccessWorkbench: boolean;
   readonly canViewBlueprint: boolean;
   readonly canManageSettings: boolean;
@@ -111,6 +133,9 @@ export interface QmsCapabilities {
 }
 
 export const EMPTY_QMS_CAPABILITIES: QmsCapabilities = {
+  canLookupPlm: false,
+  canLaunchCapaEcr: false,
+  canSyncPlmDocs: false,
   canAccessWorkbench: false,
   canViewBlueprint: false,
   canManageSettings: false,
@@ -140,10 +165,12 @@ export function computeQmsCapabilities(
   const isQe = set.has('qms_qe');
   const isSqe = set.has('qms_sqe');
   const isDocCtrl = set.has('qms_doc_ctrl');
-  const isViewer = set.has('qms_viewer');
-  const canAccessWorkbench = isAdmin || isQaMgr || isQe || isSqe || isDocCtrl || isViewer;
+  const canAccessWorkbench = hasAnyQmsAccessRole(roles);
 
   return {
+    canLookupPlm: canAccessWorkbench,
+    canLaunchCapaEcr: QMS_ECR_ROLES.some(role => set.has(role)),
+    canSyncPlmDocs: QMS_SYNC_ROLES.some(role => set.has(role)),
     canAccessWorkbench,
     canViewBlueprint: true,
     canManageSettings: isAdmin,

@@ -29,6 +29,25 @@ export type QmsCapaStatus = (typeof QMS_CAPA_STATUSES)[number];
 export const QMS_ECN_STATUSES = ['none', 'draft', 'reviewing', 'released'] as const;
 export type QmsEcnStatus = (typeof QMS_ECN_STATUSES)[number];
 
+export const QMS_SCAR_STATUSES = [
+  'draft',
+  'issued',
+  'supplier_replied',
+  'sqe_rejected',
+  'verifying',
+  'closed',
+  'cancelled',
+] as const;
+export type QmsScarStatus = (typeof QMS_SCAR_STATUSES)[number];
+
+export const QMS_SCAR_TARGET_PASS_LOTS = 3;
+
+export const QMS_TRAINING_DOC_SOURCES = ['plm_drawing', 'qms_sop', 'manual'] as const;
+export type QmsTrainingDocSource = (typeof QMS_TRAINING_DOC_SOURCES)[number];
+
+export const QMS_TRAINING_TASK_STATUSES = ['pending', 'signed', 'overdue'] as const;
+export type QmsTrainingTaskStatus = (typeof QMS_TRAINING_TASK_STATUSES)[number];
+
 export const QMS_NCR_SOURCE_LABELS: Readonly<Record<QmsNcrSourceStage, string>> = {
   iqc: '来料检验 (IQC)',
   ipqc: '过程检验 (IPQC)',
@@ -72,6 +91,28 @@ export const QMS_ECN_STATUS_LABELS: Readonly<Record<QmsEcnStatus, string>> = {
   released: '已发布',
 };
 
+export const QMS_SCAR_STATUS_LABELS: Readonly<Record<QmsScarStatus, string>> = {
+  draft: '草稿待发',
+  issued: '已下发待回复',
+  supplier_replied: '供应商已回复',
+  sqe_rejected: 'SQE 退回重改',
+  verifying: '效果验证中',
+  closed: '已结案',
+  cancelled: '已作废',
+};
+
+export const QMS_TRAINING_DOC_SOURCE_LABELS: Readonly<Record<QmsTrainingDocSource, string>> = {
+  plm_drawing: 'PLM 受控图档',
+  qms_sop: '质量体系 SOP',
+  manual: '手工宣贯',
+};
+
+export const QMS_TRAINING_TASK_STATUS_LABELS: Readonly<Record<QmsTrainingTaskStatus, string>> = {
+  pending: '待签收',
+  signed: '已签收',
+  overdue: '已逾期',
+};
+
 export const QMS_8D_STAGES: readonly { readonly stage: number; readonly code: string; readonly label: string }[] = [
   { stage: 1, code: 'D1', label: '团队组建' },
   { stage: 2, code: 'D2', label: '问题描述' },
@@ -93,6 +134,7 @@ export interface QmsNcrRecord {
   readonly whereUsedSummary: string;
   readonly lotNo: string;
   readonly defectQty: number;
+  readonly plmExLocked?: boolean;
   readonly isExplosionProof: boolean;
   readonly quarantineLocation: string;
   readonly description: string;
@@ -120,7 +162,15 @@ export interface QmsMrbReviewRecord {
   readonly reviewedAt: string;
 }
 
+export interface QmsPartPlmContext {
+  readonly exProof: boolean;
+  readonly evidence: string[];
+  readonly affectedProducts: string[];
+  readonly bomUnavailable?: boolean;
+}
+
 export interface QmsCapaRecord {
+  readonly linkedEcrNo?: string;
   readonly id: number;
   readonly capaCode: string;
   readonly title: string;
@@ -146,9 +196,51 @@ export interface QmsCapaRecord {
   readonly updatedAt: string;
 }
 
+export interface QmsScarRecord {
+  readonly id: number;
+  readonly scarCode: string;
+  readonly title: string;
+  readonly supplierName: string;
+  readonly supplierCode: string;
+  readonly sourceNcrId: number | null;
+  readonly sourceNcrCode: string;
+  readonly partCode: string;
+  readonly problemDescription: string;
+  readonly dueAt: string | null;
+  readonly status: QmsScarStatus;
+  readonly containmentAction: string;
+  readonly rootCause: string;
+  readonly correctiveAction: string;
+  readonly preventiveAction: string;
+  readonly sqeReviewNote: string;
+  readonly rejectCount: number;
+  readonly consecutivePassLots: number;
+  readonly recordedLots?: readonly string[];
+  readonly hasActiveReplyToken: boolean;
+  readonly tokenExpiresAt: string | null;
+  readonly cancelReason: string;
+  readonly createdByUserId: string | null;
+  readonly createdByName: string;
+  readonly ownerUserId: string | null;
+  readonly ownerName: string;
+  readonly rowVersion: number;
+  readonly issuedAt: string | null;
+  readonly repliedAt: string | null;
+  readonly closedAt: string | null;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+}
+
+export interface QmsPaginatedResult<T> {
+  readonly items: T[];
+  readonly total: number;
+  readonly page: number;
+  readonly pageSize: number;
+}
+
 export interface QmsDashboardAlert {
   readonly id: string;
-  readonly entityType: 'ncr' | 'capa';
+  readonly entityType: 'ncr' | 'capa' | 'scar';
   readonly entityId: number;
   readonly code: string;
   readonly title: string;
@@ -167,13 +259,111 @@ export interface QmsEcnGatePulse {
   readonly status: QmsCapaStatus;
 }
 
+export interface QmsTrainingDocRecord {
+  readonly id: number;
+  readonly docCode: string;
+  readonly docName: string;
+  readonly docVersion: string;
+  readonly source: QmsTrainingDocSource;
+  readonly effectiveAt: string;
+  readonly changeSummary: string;
+  readonly publishedByUserId: string | null;
+  readonly publishedByName: string;
+  readonly publishedAt: string;
+  readonly rowVersion: number;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+}
+
+export interface QmsTrainingSubscriptionRecord {
+  readonly id: number;
+  readonly docPattern: string;
+  readonly targetGroup: string;
+  readonly assigneeUserIdsJson: string;
+  readonly assigneeUserIds: readonly string[];
+  readonly isActive: boolean;
+  readonly updatedByUserId: string | null;
+  readonly updatedByName: string;
+  readonly rowVersion: number;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+}
+
+export interface QmsTrainingTaskRecord {
+  readonly id: number;
+  readonly docId: number;
+  readonly docCode: string;
+  readonly docName: string;
+  readonly docVersion: string;
+  readonly source: QmsTrainingDocSource;
+  readonly effectiveAt: string;
+  readonly changeSummary: string;
+  readonly publishedByName: string;
+  readonly assigneeUserId: string;
+  readonly status: QmsTrainingTaskStatus;
+  readonly dueAt: string | null;
+  readonly signedAt: string | null;
+  readonly signedByUserId: string | null;
+  readonly signedByName: string;
+  readonly ackNote: string;
+  readonly rowVersion: number;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+}
+
+export interface QmsTrainingMatrixRow {
+  readonly docId: number;
+  readonly docCode: string;
+  readonly docName: string;
+  readonly docVersion: string;
+  readonly source: QmsTrainingDocSource;
+  readonly effectiveAt: string;
+  readonly changeSummary: string;
+  readonly publishedByName: string;
+  readonly publishedAt: string;
+  readonly totalAssignees: number;
+  readonly signedCount: number;
+  readonly pendingCount: number;
+  readonly overdueCount: number;
+  readonly completionRate: number;
+  readonly tasks: readonly QmsTrainingTaskRecord[];
+}
+
+export interface QmsTrainingEvidenceItem {
+  readonly taskId: number;
+  readonly docId: number;
+  readonly docCode: string;
+  readonly docName: string;
+  readonly docVersion: string;
+  readonly source: QmsTrainingDocSource;
+  readonly effectiveAt: string;
+  readonly assigneeUserId: string;
+  readonly status: QmsTrainingTaskStatus;
+  readonly dueAt: string | null;
+  readonly signedAt: string | null;
+  readonly signedByName: string;
+  readonly ackNote: string;
+}
+
+export interface QmsTrainingEvidenceExport {
+  readonly exportedAt: string;
+  readonly docId: number | null;
+  readonly totalRecords: number;
+  readonly items: readonly QmsTrainingEvidenceItem[];
+}
+
 export interface QmsDashboardSummary {
   readonly openNcrCount: number;
   readonly explosionProofRedCount: number;
   readonly openCapaCount: number;
   readonly pendingEcnCapaCount: number;
+  readonly openScarCount: number;
+  readonly overdueScarCount: number;
+  readonly pendingTrainingCount?: number;
+  readonly trainingCompletionRate?: number | null;
   readonly totalNcrCount: number;
   readonly totalCapaCount: number;
+  readonly totalScarCount: number;
   readonly highPriorityAlerts: readonly QmsDashboardAlert[];
   readonly ecnGatePulses: readonly QmsEcnGatePulse[];
 }

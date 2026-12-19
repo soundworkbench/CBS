@@ -31,6 +31,7 @@ import {
   WorkbenchLoading,
   WorkbenchPage,
   WorkbenchPageHeader,
+  WorkbenchPagination,
   type ChoiceOption,
   type WorkbenchColumn,
 } from '@soundworkbench/workbench-kit/patterns';
@@ -46,6 +47,7 @@ import {
   QMS_NCR_SOURCE_STAGES,
   QMS_NCR_STATUS_LABELS,
   QMS_NCR_STATUSES,
+  type QmsPartPlmContext,
   type QmsCapaRecord,
   type QmsMrbDecision,
   type QmsMrbReviewRecord,
@@ -54,6 +56,7 @@ import {
   type QmsNcrStatus,
 } from '../../shared/types';
 import {
+  lookupPartPlmContext,
   createQmsNcr,
   escalateQmsNcrToCapa,
   fetchQmsNcrDetail,
@@ -69,7 +72,8 @@ import {
 import type { QmsPageProps } from './DashboardPage';
 
 export interface NcrPageApi {
-  readonly listNcr: (params?: QmsNcrListParams, signal?: AbortSignal) => Promise<{ items: QmsNcrRecord[]; total: number }>;
+  readonly lookupPartPlmContext: typeof lookupPartPlmContext;
+  readonly listNcr: (params?: QmsNcrListParams, signal?: AbortSignal) => Promise<{ items: QmsNcrRecord[]; total: number; page?: number; pageSize?: number }>;
   readonly getNcr: (id: number, signal?: AbortSignal) => Promise<{ item: QmsNcrRecord; reviews: QmsMrbReviewRecord[]; linkedCapa: QmsCapaRecord | null }>;
   readonly createNcr: (payload: CreateNcrPayload) => Promise<{ item: QmsNcrRecord }>;
   readonly updateNcr: (payload: UpdateNcrPayload) => Promise<{ item: QmsNcrRecord }>;
@@ -79,6 +83,7 @@ export interface NcrPageApi {
 }
 
 const DEFAULT_NCR_API: NcrPageApi = {
+  lookupPartPlmContext,
   listNcr: fetchQmsNcrList,
   getNcr: fetchQmsNcrDetail,
   createNcr: createQmsNcr,
@@ -110,7 +115,56 @@ function ncrStatusTone(status: QmsNcrStatus): 'ok' | 'warn' | 'danger' | 'info' 
   }
 }
 
+function PartPlmLookup({ partCode, lookup, onSync }: {
+  partCode: string;
+  lookup: typeof lookupPartPlmContext;
+  onSync?: (result: QmsPartPlmContext) => void;
+}) {
+  const [result, setResult] = useState<QmsPartPlmContext>();
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(false);
+  const pending = useRef<AbortController>();
+  useEffect(() => () => pending.current?.abort(), []);
+
+  const sync = async () => {
+    const controller = new AbortController();
+    pending.current = controller;
+    setLoading(true);
+    setError('');
+    setResult(undefined);
+    try {
+      const data = await lookup(partCode.trim(), controller.signal);
+      if (!controller.signal.aborted) {
+        setResult(data);
+        onSync?.(data);
+      }
+    } catch (err) {
+      if (!controller.signal.aborted) setError(err instanceof Error ? err.message : '查询 PLM 失败');
+    } finally {
+      if (!controller.signal.aborted) setLoading(false);
+    }
+  };
+  return (
+    <div className="qms-field">
+      <Button type="button" size="sm" variant="outline" onClick={() => void sync()} disabled={loading || !partCode.trim()}>
+        {loading ? '正在同步…' : '同步 PLM 防爆画像与 BOM 反查'}
+      </Button>
+      {error && <span role="alert">{error}</span>}
+      {result && (
+        <div role="status">
+          <StatusPill tone={result.exProof ? 'danger' : 'neutral'}>
+            {result.exProof ? '命中防爆锁' : '未命中防爆锁'}
+          </StatusPill>
+          <div>判定依据：{result.evidence.join('、') || '暂无'}</div>
+          <div>受影响整机：{result.bomUnavailable ? 'BOM 反查暂不可用' : result.affectedProducts.join('、') || '暂无'}</div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 interface NcrFormState {
+  syncedExPart?: string;
   title: string;
   sourceStage: QmsNcrSourceStage;
   partCode: string;
@@ -203,6 +257,7 @@ function NcrFullDetailView({
   onVoidDialogOpenChange,
   onChangeVoidReason,
   onConfirmVoid,
+  editDrawer,
   children,
 }: {
   record: QmsNcrRecord;
@@ -216,6 +271,7 @@ function NcrFullDetailView({
   onVoidDialogOpenChange: (open: boolean) => void;
   onChangeVoidReason: (value: string) => void;
   onConfirmVoid: () => Promise<void>;
+  editDrawer?: React.ReactNode;
   children: React.ReactNode;
 }) {
   return (
@@ -241,6 +297,7 @@ function NcrFullDetailView({
         </Alert>
       )}
       {children}
+      {editDrawer}
       <ConfirmDangerDialog
         open={Boolean(voidTarget)}
         onOpenChange={onVoidDialogOpenChange}
@@ -283,27 +340,50 @@ function isVersionConflictError(err: unknown): boolean {
 }
 
 function parseNcrInitialUrlParams(): {
+  search: string;
+  status: string;
+  sourceStage: string;
   explosionProof: boolean;
+  page: number;
+  pageSize: number;
   detailId: number | null;
   detailCode: string | null;
 } {
   if (typeof window === 'undefined') {
-    return { explosionProof: false, detailId: null, detailCode: null };
+    return {
+      search: '',
+      status: '',
+      sourceStage: '',
+      explosionProof: false,
+      page: 1,
+      pageSize: 50,
+      detailId: null,
+      detailCode: null,
+    };
   }
   const sp = new URLSearchParams(window.location.search);
+  const search = (sp.get('search') ?? '').trim();
+  const rawStatus = (sp.get('status') ?? '').trim();
+  const status = (QMS_NCR_STATUSES as readonly string[]).includes(rawStatus) ? rawStatus : '';
+  const rawStage = (sp.get('sourceStage') ?? '').trim();
+  const sourceStage = (QMS_NCR_SOURCE_STAGES as readonly string[]).includes(rawStage) ? rawStage : '';
   const exRaw = sp.get('explosionProof');
   const explosionProof = exRaw === 'true' || exRaw === '1';
+  const rawPage = Number(sp.get('page') ?? 1);
+  const page = Number.isFinite(rawPage) && rawPage >= 1 ? Math.trunc(rawPage) : 1;
+  const rawPageSize = Number(sp.get('pageSize') ?? 50);
+  const pageSize = Number.isFinite(rawPageSize) && rawPageSize >= 1 ? Math.min(100, Math.trunc(rawPageSize)) : 50;
   const detailRaw = (sp.get('detail') ?? '').trim();
   if (!detailRaw) {
-    return { explosionProof, detailId: null, detailCode: null };
+    return { search, status, sourceStage, explosionProof, page, pageSize, detailId: null, detailCode: null };
   }
   if (/^\d+$/.test(detailRaw)) {
     const num = Number(detailRaw);
     if (Number.isSafeInteger(num) && num > 0) {
-      return { explosionProof, detailId: num, detailCode: null };
+      return { search, status, sourceStage, explosionProof, page, pageSize, detailId: num, detailCode: null };
     }
   }
-  return { explosionProof, detailId: null, detailCode: detailRaw };
+  return { search, status, sourceStage, explosionProof, page, pageSize, detailId: null, detailCode: detailRaw };
 }
 
 export function NcrPage({
@@ -322,10 +402,13 @@ export function NcrPage({
   const [feedback, setFeedback] = useState<{ variant: 'default' | 'destructive'; text: string } | null>(null);
   const [versionConflict, setVersionConflict] = useState<{ message: string; targetId: number } | null>(null);
 
-  const [search, setSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState('');
-  const [stageFilter, setStageFilter] = useState('');
+  const [search, setSearch] = useState(initialUrlParams.search);
+  const [statusFilter, setStatusFilter] = useState(initialUrlParams.status);
+  const [stageFilter, setStageFilter] = useState(initialUrlParams.sourceStage);
   const [explosionOnly, setExplosionOnly] = useState(initialUrlParams.explosionProof);
+  const [page, setPage] = useState(initialUrlParams.page);
+  const [pageSize] = useState(initialUrlParams.pageSize);
+  const isFirstUrlSyncRef = useRef(true);
 
   const [selectedIds, setSelectedIds] = useState<Set<number>>(() => new Set());
 
@@ -376,6 +459,34 @@ export function NcrPage({
   const [voidReasonError, setVoidReasonError] = useState<string | null>(null);
   const keepVoidDialogOpenRef = useRef(false);
 
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (isFirstUrlSyncRef.current) {
+      isFirstUrlSyncRef.current = false;
+      return;
+    }
+    const sp = new URLSearchParams(window.location.search);
+    if (search.trim()) sp.set('search', search.trim());
+    else sp.delete('search');
+    if (statusFilter) sp.set('status', statusFilter);
+    else sp.delete('status');
+    if (stageFilter) sp.set('sourceStage', stageFilter);
+    else sp.delete('sourceStage');
+    if (explosionOnly) sp.set('explosionProof', '1');
+    else sp.delete('explosionProof');
+    if (page > 1) sp.set('page', String(page));
+    else sp.delete('page');
+    if (pageSize !== 50) sp.set('pageSize', String(pageSize));
+    else sp.delete('pageSize');
+    const qs = sp.toString();
+    const nextUrl = `${window.location.pathname}${qs ? `?${qs}` : ''}`;
+    try {
+      window.history.replaceState({}, '', nextUrl);
+    } catch {
+      // Ignore history API errors in restricted environments.
+    }
+  }, [search, statusFilter, stageFilter, explosionOnly, page, pageSize]);
+
   const loadList = useCallback(
     async (signal?: AbortSignal) => {
       setLoading(true);
@@ -387,6 +498,8 @@ export function NcrPage({
             status: statusFilter || undefined,
             sourceStage: stageFilter || undefined,
             explosionProofOnly: explosionOnly || undefined,
+            page,
+            pageSize,
           },
           signal,
         );
@@ -402,7 +515,7 @@ export function NcrPage({
         if (!signal?.aborted) setLoading(false);
       }
     },
-    [api, search, statusFilter, stageFilter, explosionOnly],
+    [api, search, statusFilter, stageFilter, explosionOnly, page, pageSize],
   );
 
   useEffect(() => {
@@ -594,7 +707,9 @@ export function NcrPage({
         : null,
     [rows, editingNcrId, detailData],
   );
-  const isExFlagLocked =
+  const plmLocked = Boolean(form.syncedExPart && form.syncedExPart === form.partCode.trim()) ||
+    (drawerMode === 'edit' && Boolean(editingRecord?.plmExLocked));
+  const isExFlagLocked = plmLocked ||
     drawerMode === 'edit' && Boolean(editingRecord?.isExplosionProof) && !capabilities.canApproveExConcession;
 
   const updateFormField = <K extends keyof NcrFormState>(key: K, value: NcrFormState[K]) => {
@@ -690,8 +805,15 @@ export function NcrPage({
         setEditingNcrId(null);
         setEditingExpectedVersion(null);
         setActiveId(targetId);
-        setDrawerMode('view');
-        await loadList();
+        if (fullDetailId !== null) {
+          drawerModeRef.current = 'closed';
+          setDrawerMode('closed');
+          await Promise.all([loadList(), loadDetail(targetId)]);
+        } else {
+          drawerModeRef.current = 'view';
+          setDrawerMode('view');
+          await loadList();
+        }
       } else {
         const res = await api.createNcr(payload);
         setFeedback({ variant: 'default', text: `已登记不合格品单 ${res.item.ncrCode}` });
@@ -879,6 +1001,7 @@ export function NcrPage({
       {
         key: 'select',
         header: '选择',
+        sortable: false,
         cell: (row) => (
           <Checkbox
             aria-label={`选择 ${row.ncrCode}`}
@@ -892,7 +1015,7 @@ export function NcrPage({
         header: '不合格品单号',
         sortable: true,
         cell: (row) => (
-          <div className="qms-inline-row" data-ncr-row-id={row.id}>
+          <div className="qms-code-cell whitespace-nowrap" data-ncr-row-id={row.id}>
             <EntityLink
               href={`${QMS_ROUTES.ncr}?full=${row.id}`}
               onClick={(event) => {
@@ -900,7 +1023,7 @@ export function NcrPage({
                 openFullDetail(row.id);
               }}
             >
-              <span className="qms-code-mono">{row.ncrCode}</span>
+              <span className="qms-code-mono whitespace-nowrap qms-nowrap">{row.ncrCode}</span>
             </EntityLink>
             {row.isExplosionProof && <StatusPill tone="danger">防爆件</StatusPill>}
           </div>
@@ -916,7 +1039,7 @@ export function NcrPage({
         header: '物料编码 / 批次',
         cell: (row) => (
           <div>
-            <div className="qms-code-mono">{row.partCode}</div>
+            <div className="qms-code-mono whitespace-nowrap qms-nowrap">{row.partCode}</div>
             <div className="qms-muted-text">
               {row.partName || '未填名称'}
               {row.lotNo ? ` · 批次 ${row.lotNo}` : ''}
@@ -931,9 +1054,11 @@ export function NcrPage({
       },
       {
         key: 'defectQty',
-        header: '不良数',
+        header: <span className="qms-col-numeric text-right tabular-nums">不良数</span>,
         sortable: true,
-        cell: (row) => <span className="qms-code-mono">{row.defectQty}</span>,
+        cell: (row) => (
+          <span className="qms-col-numeric qms-code-mono text-right tabular-nums">{row.defectQty}</span>
+        ),
       },
       {
         key: 'status',
@@ -958,10 +1083,10 @@ export function NcrPage({
                 }
               }}
             >
-              <span className="qms-code-mono">{row.linkedCapaCode}</span>
+              <span className="qms-code-mono whitespace-nowrap qms-nowrap">{row.linkedCapaCode}</span>
             </EntityLink>
           ) : (
-            <span className="qms-muted-text">未升级</span>
+            <span className="qms-muted-text whitespace-nowrap qms-nowrap">未升级</span>
           ),
       },
     ],
@@ -1053,6 +1178,9 @@ export function NcrPage({
 
         <div className="qms-section-box">
           <h3 className="qms-section-title">受影响整机 / BOM 反查摘要与现象描述</h3>
+          {capabilities.canLookupPlm && (
+            <PartPlmLookup key={record.id} partCode={record.partCode} lookup={api.lookupPartPlmContext} />
+          )}
           <div>{record.whereUsedSummary || '暂无受影响整机反查摘要'}</div>
           <div className="qms-muted-text">{record.description || '暂无补充现象描述'}</div>
         </div>
@@ -1201,6 +1329,182 @@ export function NcrPage({
     );
   };
 
+  const renderNcrForm = () => (
+    <form className="qms-form-stack" onSubmit={(e) => void handleSaveForm(e)}>
+      {drawerMode === 'edit' && versionConflict && versionConflict.targetId === editingNcrId && (
+        <Alert variant="destructive" data-testid="qms-version-conflict-alert">
+          <AlertTitle>单据版本冲突</AlertTitle>
+          <AlertDescription className="qms-inline-row">
+            <span>{versionConflict.message}</span>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => void handleRefreshAfterConflict(versionConflict.targetId)}
+            >
+              <RefreshCw size={14} aria-hidden />
+              刷新最新数据
+            </Button>
+          </AlertDescription>
+        </Alert>
+      )}
+      <div className="qms-field">
+        <Label htmlFor="qms-ncr-title">异常标题</Label>
+        <Input
+          id="qms-ncr-title"
+          required
+          value={form.title}
+          onChange={(e) => updateFormField('title', e.target.value)}
+          placeholder="简要描述不合格现象"
+        />
+      </div>
+
+      <div className="qms-form-row-2">
+        <div className="qms-field">
+          <Label htmlFor="qms-ncr-stage">来源环节</Label>
+          <Select
+            id="qms-ncr-stage"
+            label="来源环节"
+            value={form.sourceStage}
+            options={STAGE_FORM_OPTIONS}
+            onValueChange={(val) => updateFormField('sourceStage', val as QmsNcrSourceStage)}
+          />
+        </div>
+        <div className="qms-field">
+          <Label htmlFor="qms-ncr-qty">不良数量</Label>
+          <Input
+            id="qms-ncr-qty"
+            type="number"
+            min={1}
+            required
+            value={form.defectQty}
+            onChange={(e) => updateFormField('defectQty', e.target.value)}
+          />
+        </div>
+      </div>
+
+      <div className="qms-form-row-2">
+        <div className="qms-field">
+          <Label htmlFor="qms-ncr-part-code">物料编码</Label>
+          <Input
+            id="qms-ncr-part-code"
+            required
+            value={form.partCode}
+            onChange={(e) => updateFormField('partCode', e.target.value)}
+            placeholder="例如 MAT-EX-001"
+          />
+        </div>
+        <div className="qms-field">
+          <Label htmlFor="qms-ncr-part-name">物料名称</Label>
+          <Input
+            id="qms-ncr-part-name"
+            value={form.partName}
+            onChange={(e) => updateFormField('partName', e.target.value)}
+            placeholder="物料通用名称"
+          />
+        </div>
+      </div>
+
+      <div className="qms-form-row-2">
+        <div className="qms-field">
+          <Label htmlFor="qms-ncr-lot">批次号</Label>
+          <Input
+            id="qms-ncr-lot"
+            value={form.lotNo}
+            onChange={(e) => updateFormField('lotNo', e.target.value)}
+            placeholder="例如 LOT-2026-01"
+          />
+        </div>
+        <div className="qms-field">
+          <Label htmlFor="qms-ncr-quarantine">隔离区位</Label>
+          <Input
+            id="qms-ncr-quarantine"
+            value={form.quarantineLocation}
+            onChange={(e) => updateFormField('quarantineLocation', e.target.value)}
+            placeholder="例如 不合格品隔离区 A-02"
+          />
+        </div>
+      </div>
+
+      {capabilities.canLookupPlm && (
+        <PartPlmLookup
+          key={`${drawerMode}-${editingNcrId}-${form.partCode}`}
+          partCode={form.partCode}
+          lookup={api.lookupPartPlmContext}
+          onSync={(data) => {
+            setForm(prev => ({
+              ...prev,
+              syncedExPart: data.exProof ? prev.partCode.trim() : prev.syncedExPart,
+              isExplosionProof: data.exProof || prev.isExplosionProof,
+              whereUsedSummary: data.affectedProducts.join('、').slice(0, 1000) || prev.whereUsedSummary,
+            }));
+            setFormDirty(true);
+          }}
+        />
+      )}
+      <Label className="qms-inline-row">
+        <Switch
+          aria-label="防爆安全关键件"
+          checked={isExFlagLocked || form.isExplosionProof}
+          disabled={isExFlagLocked}
+          onCheckedChange={(checked) => {
+            if (isExFlagLocked && !checked) return;
+            updateFormField('isExplosionProof', checked);
+          }}
+        />
+        <span>
+          {plmLocked ? 'PLM 已锁定防爆安全关键件' : isExFlagLocked
+            ? '防爆安全关键件标识已锁定（仅质量管理员可解除）'
+            : '标记为防爆安全关键件（开启特采红线硬锁）'}
+        </span>
+      </Label>
+
+      <div className="qms-field">
+        <Label htmlFor="qms-ncr-where-used">受影响整机 / BOM 反查摘要</Label>
+        <Textarea
+          id="qms-ncr-where-used"
+          rows={2}
+          value={form.whereUsedSummary}
+          onChange={(e) => updateFormField('whereUsedSummary', e.target.value)}
+          placeholder="填写受影响装配件或整机范围"
+        />
+      </div>
+
+      <div className="qms-field">
+        <Label htmlFor="qms-ncr-desc">异常现象与围堵说明</Label>
+        <Textarea
+          id="qms-ncr-desc"
+          rows={3}
+          value={form.description}
+          onChange={(e) => updateFormField('description', e.target.value)}
+          placeholder="描述检测实测值、规格偏差及已采取的隔离围堵措施"
+        />
+      </div>
+
+      <div className="qms-inline-row">
+        <Button type="submit" disabled={submitting}>
+          {drawerMode === 'edit' ? '保存修改' : '提交登记'}
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          onClick={() => {
+            cancelInFlightEditRefresh();
+            drawerModeRef.current = 'closed';
+            editingNcrIdRef.current = null;
+            setDrawerMode('closed');
+            setEditingNcrId(null);
+            setEditingExpectedVersion(null);
+            setVersionConflict(null);
+            setFormDirty(false);
+          }}
+        >
+          取消
+        </Button>
+      </div>
+    </form>
+  );
+
   if (fullDetailId !== null && inspectedRecord) {
     return (
       <NcrFullDetailView
@@ -1221,6 +1525,28 @@ export function NcrPage({
         onVoidDialogOpenChange={handleVoidDialogOpenChange}
         onChangeVoidReason={handleVoidReasonChange}
         onConfirmVoid={handleConfirmVoid}
+        editDrawer={
+          <DetailDrawer
+            open={drawerMode === 'edit'}
+            onOpenChange={(open) => {
+              if (!open) {
+                cancelInFlightEditRefresh();
+                drawerModeRef.current = 'closed';
+                editingNcrIdRef.current = null;
+                setDrawerMode('closed');
+                setEditingNcrId(null);
+                setEditingExpectedVersion(null);
+                setVersionConflict(null);
+                setFormDirty(false);
+              }
+            }}
+            title={`编辑不合格品 · ${editingRecord?.ncrCode ?? inspectedRecord.ncrCode}`}
+            dirty={drawerMode === 'edit' && formDirty}
+            size="lg"
+          >
+            {renderNcrForm()}
+          </DetailDrawer>
+        }
       >
         {renderDetailSections(inspectedRecord)}
       </NcrFullDetailView>
@@ -1228,6 +1554,7 @@ export function NcrPage({
   }
 
   const hasActiveFilters = Boolean(search.trim() || statusFilter || stageFilter || explosionOnly);
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
 
   return (
     <WorkbenchPage as="main">
@@ -1264,13 +1591,29 @@ export function NcrPage({
             error={error}
             onRetry={() => void loadList()}
             empty="当前筛选条件下暂无不合格品记录"
+            pagination={
+              <WorkbenchPagination
+                label="不合格品台账分页"
+                previous="上一页"
+                next="下一页"
+                offset={(page - 1) * pageSize}
+                nextOffset={page * pageSize < total ? page * pageSize : null}
+                pageSize={pageSize}
+                total={total}
+                totalPages={totalPages}
+                onChange={(nextOffset) => setPage(Math.floor(nextOffset / pageSize) + 1)}
+              />
+            }
             toolbar={
               <WorkbenchDataTableToolbar
                 search={{
                   'aria-label': '搜索单号、物料编码或标题',
                   placeholder: '搜索单号、物料编码、批次或标题…',
                   value: search,
-                  onChange: (e) => setSearch(e.target.value),
+                  onChange: (e) => {
+                    setSearch(e.target.value);
+                    setPage(1);
+                  },
                 }}
                 filters={
                   <>
@@ -1278,19 +1621,28 @@ export function NcrPage({
                       label="状态筛选"
                       value={statusFilter}
                       options={STATUS_FILTER_OPTIONS}
-                      onValueChange={setStatusFilter}
+                      onValueChange={(val) => {
+                        setStatusFilter(val);
+                        setPage(1);
+                      }}
                     />
                     <Select
                       label="来源环节"
                       value={stageFilter}
                       options={STAGE_FILTER_OPTIONS}
-                      onValueChange={setStageFilter}
+                      onValueChange={(val) => {
+                        setStageFilter(val);
+                        setPage(1);
+                      }}
                     />
                     <Label className="qms-inline-row">
                       <Switch
                         aria-label="仅看防爆安全件"
                         checked={explosionOnly}
-                        onCheckedChange={setExplosionOnly}
+                        onCheckedChange={(checked) => {
+                          setExplosionOnly(checked);
+                          setPage(1);
+                        }}
                       />
                       <span>仅看防爆件</span>
                     </Label>
@@ -1302,6 +1654,7 @@ export function NcrPage({
                   setStatusFilter('');
                   setStageFilter('');
                   setExplosionOnly(false);
+                  setPage(1);
                 }}
                 summary={`共 ${total} 条不合格品记录`}
               />
@@ -1373,162 +1726,7 @@ export function NcrPage({
         size="lg"
       >
         {drawerMode === 'create' || drawerMode === 'edit' ? (
-          <form className="qms-form-stack" onSubmit={(e) => void handleSaveForm(e)}>
-            {drawerMode === 'edit' && versionConflict && versionConflict.targetId === editingNcrId && (
-              <Alert variant="destructive" data-testid="qms-version-conflict-alert">
-                <AlertTitle>单据版本冲突</AlertTitle>
-                <AlertDescription className="qms-inline-row">
-                  <span>{versionConflict.message}</span>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => void handleRefreshAfterConflict(versionConflict.targetId)}
-                  >
-                    <RefreshCw size={14} aria-hidden />
-                    刷新最新数据
-                  </Button>
-                </AlertDescription>
-              </Alert>
-            )}
-            <div className="qms-field">
-              <Label htmlFor="qms-ncr-title">异常标题</Label>
-              <Input
-                id="qms-ncr-title"
-                required
-                value={form.title}
-                onChange={(e) => updateFormField('title', e.target.value)}
-                placeholder="简要描述不合格现象"
-              />
-            </div>
-
-            <div className="qms-form-row-2">
-              <div className="qms-field">
-                <Label htmlFor="qms-ncr-stage">来源环节</Label>
-                <Select
-                  id="qms-ncr-stage"
-                  label="来源环节"
-                  value={form.sourceStage}
-                  options={STAGE_FORM_OPTIONS}
-                  onValueChange={(val) => updateFormField('sourceStage', val as QmsNcrSourceStage)}
-                />
-              </div>
-              <div className="qms-field">
-                <Label htmlFor="qms-ncr-qty">不良数量</Label>
-                <Input
-                  id="qms-ncr-qty"
-                  type="number"
-                  min={1}
-                  required
-                  value={form.defectQty}
-                  onChange={(e) => updateFormField('defectQty', e.target.value)}
-                />
-              </div>
-            </div>
-
-            <div className="qms-form-row-2">
-              <div className="qms-field">
-                <Label htmlFor="qms-ncr-part-code">物料编码</Label>
-                <Input
-                  id="qms-ncr-part-code"
-                  required
-                  value={form.partCode}
-                  onChange={(e) => updateFormField('partCode', e.target.value)}
-                  placeholder="例如 MAT-EX-001"
-                />
-              </div>
-              <div className="qms-field">
-                <Label htmlFor="qms-ncr-part-name">物料名称</Label>
-                <Input
-                  id="qms-ncr-part-name"
-                  value={form.partName}
-                  onChange={(e) => updateFormField('partName', e.target.value)}
-                  placeholder="物料通用名称"
-                />
-              </div>
-            </div>
-
-            <div className="qms-form-row-2">
-              <div className="qms-field">
-                <Label htmlFor="qms-ncr-lot">批次号</Label>
-                <Input
-                  id="qms-ncr-lot"
-                  value={form.lotNo}
-                  onChange={(e) => updateFormField('lotNo', e.target.value)}
-                  placeholder="例如 LOT-2026-01"
-                />
-              </div>
-              <div className="qms-field">
-                <Label htmlFor="qms-ncr-quarantine">隔离区位</Label>
-                <Input
-                  id="qms-ncr-quarantine"
-                  value={form.quarantineLocation}
-                  onChange={(e) => updateFormField('quarantineLocation', e.target.value)}
-                  placeholder="例如 不合格品隔离区 A-02"
-                />
-              </div>
-            </div>
-
-            <Label className="qms-inline-row">
-              <Switch
-                aria-label="防爆安全关键件"
-                checked={form.isExplosionProof}
-                disabled={isExFlagLocked}
-                onCheckedChange={(checked) => {
-                  if (isExFlagLocked && !checked) return;
-                  updateFormField('isExplosionProof', checked);
-                }}
-              />
-              <span>
-                {isExFlagLocked
-                  ? '防爆安全关键件标识已锁定（仅质量管理员可解除）'
-                  : '标记为防爆安全关键件（开启特采红线硬锁）'}
-              </span>
-            </Label>
-
-            <div className="qms-field">
-              <Label htmlFor="qms-ncr-where-used">受影响整机 / BOM 反查摘要</Label>
-              <Textarea
-                id="qms-ncr-where-used"
-                rows={2}
-                value={form.whereUsedSummary}
-                onChange={(e) => updateFormField('whereUsedSummary', e.target.value)}
-                placeholder="填写受影响装配件或整机范围"
-              />
-            </div>
-
-            <div className="qms-field">
-              <Label htmlFor="qms-ncr-desc">异常现象与围堵说明</Label>
-              <Textarea
-                id="qms-ncr-desc"
-                rows={3}
-                value={form.description}
-                onChange={(e) => updateFormField('description', e.target.value)}
-                placeholder="描述检测实测值、规格偏差及已采取的隔离围堵措施"
-              />
-            </div>
-
-            <div className="qms-inline-row">
-              <Button type="submit" disabled={submitting}>
-                {drawerMode === 'edit' ? '保存修改' : '提交登记'}
-              </Button>
-              <Button
-                variant="outline"
-                onClick={() => {
-                  cancelInFlightEditRefresh();
-                  drawerModeRef.current = 'closed';
-                  editingNcrIdRef.current = null;
-                  setDrawerMode('closed');
-                  setEditingNcrId(null);
-                  setEditingExpectedVersion(null);
-                  setVersionConflict(null);
-                  setFormDirty(false);
-                }}
-              >
-                取消
-              </Button>
-            </div>
-          </form>
+          renderNcrForm()
         ) : detailError ? (
           <WorkbenchError
             message={detailError}

@@ -96,9 +96,24 @@ declare module '@nocobase/server' {
     [key: string]: unknown;
   }
 
+  interface ActionManager {
+    isDefined?(name: string): boolean;
+    getAction?(resource: string, name: string): {
+      clone(): {
+        resourceName: string;
+        actionName: string;
+        mergeParams(params: Record<string, unknown>): void;
+        setContext(ctx: ActionContext): void;
+        execute(ctx: ActionContext, next: () => Promise<void>): Promise<void>;
+      };
+    };
+  }
+
   export interface ServerApplication {
+    on?(event: string, listener: (payload: unknown) => Promise<void>): void;
+    off?(event: string, listener: (payload: unknown) => Promise<void>): void;
     db: Database;
-    resourceManager: {
+    resourceManager: ActionManager & {
       use(
         middleware: (ctx: ActionContext, next: () => Promise<void>) => Promise<void>,
         options: { tag: string; after: string; before: string },
@@ -109,7 +124,7 @@ declare module '@nocobase/server' {
       warn?(...args: unknown[]): void;
       error?(...args: unknown[]): void;
     };
-    resourcer: {
+    resourcer: ActionManager & {
       define(options: {
         name: string;
         actions: Record<string, (ctx: ActionContext, next: () => Promise<void>) => Promise<void>>;
