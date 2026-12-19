@@ -103,6 +103,7 @@ const required = [
   'server-part-selector-workflow.test.ts',
   'server-plm-bom-overview.test.ts',
   'server-plugin.test.ts',
+  'server-policy-gate.test.ts',
   'server-power-ux.test.ts',
   'server-role-cache.test.ts',
   'server-sap-plm.test.ts',
