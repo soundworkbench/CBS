@@ -240,6 +240,9 @@ export async function registerOidIndexEntry(
   const relPath = normalizeVaultFilePath(input.relPath);
   const packageCode = input.packageCode.trim();
   const fileId = input.fileId.trim();
+  if (fileId.length > 80) {
+    throw new GitVaultError('INVALID_INPUT', 400, 'fileId 长度不能超过 80 字符');
+  }
   const nowIso = new Date().toISOString();
 
   const txOpt = transaction ? { transaction } : {};

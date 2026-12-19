@@ -948,4 +948,188 @@ describe('PLM Headless Bare Git+LFS Controlled Vault (Phase 2A)', () => {
     expect(overviewMrFile.redacted).toBe(true);
     expect(overviewMrFile.textDiff).toBeNull();
   });
+
+  it('invalidates four-party signoffs when binary decision changes and guards long-path secret commits atomically', async () => {
+    const { db, tables } = createGitVaultTestFixture([
+      { userId: 101, roleName: 'rd_member' },
+      { userId: 102, roleName: 'rd_member' },
+      { userId: 201, roleName: 'doc_control' },
+      { userId: 401, roleName: 'rd_viewer' },
+    ]);
+    const env = { PLM_GIT_VAULT_ROOT: tempRoot };
+    const actions = createGitVaultActions(db, { env });
+
+    const invoke = async (
+      action: (typeof GIT_VAULT_ACTION_NAMES)[number],
+      userId: number,
+      opts: { body?: Record<string, unknown>; query?: Record<string, string> } = {},
+    ): Promise<{ status: number; body: any }> => {
+      const ctx: any = makeAccessCtx(db, { user: { id: userId }, body: opts.body, query: opts.query });
+      await actions[action](ctx, async () => {});
+      return ctx;
+    };
+
+    const signoffAll = async (mrCode: string) => {
+      for (const [party, uid] of [
+        ['design', 101],
+        ['review', 102],
+        ['quality', 201],
+        ['doc_control', 201],
+      ] as const) {
+        const sRes = await invoke('plmVaultMergeRequestSignoff', uid, {
+          body: { mrCode, party, decision: 'approved', comment: `${party} ok` },
+        });
+        expect(sRes.status).toBe(200);
+      }
+    };
+
+    // 1. Regression for binary decision tampering after 4-party signoff
+    const br = await invoke('plmVaultBranchCreate', 101, {
+      body: { spaceKey: 'REPAIR-LAB', branchName: 'feat/decision-guard' },
+    });
+    expect(br.status).toBe(201);
+
+    expect(
+      (
+        await invoke('plmVaultCommitFile', 201, {
+          body: {
+            spaceKey: 'REPAIR-LAB',
+            branchName: 'main',
+            filePath: 'cad/panel.step',
+            message: 'Seed main binary',
+            packageCode: 'PKG-REP-1',
+            fileId: 'F-PANEL-MAIN',
+            contentBase64: Buffer.from('ISO-10303-21;\n/* main panel */').toString('base64'),
+          },
+        })
+      ).status,
+    ).toBe(201);
+
+    expect(
+      (
+        await invoke('plmVaultCommitFile', 101, {
+          body: {
+            spaceKey: 'REPAIR-LAB',
+            branchName: 'feat/decision-guard',
+            filePath: 'cad/panel.step',
+            message: 'Feature branch binary',
+            packageCode: 'PKG-REP-1',
+            fileId: 'F-PANEL-FEAT',
+            contentBase64: Buffer.from('ISO-10303-21;\n/* feature panel */').toString('base64'),
+          },
+        })
+      ).status,
+    ).toBe(201);
+
+    const mrRes = await invoke('plmVaultMergeRequestCreate', 101, {
+      body: {
+        spaceKey: 'REPAIR-LAB',
+        sourceBranch: 'feat/decision-guard',
+        targetBranch: 'main',
+        title: 'Binary decision tamper guard',
+      },
+    });
+    expect(mrRes.status).toBe(201);
+    const mrCode = mrRes.body.data.mergeRequest.mr_code as string;
+
+    // Initial decision: keep_main, followed by full 4-party signoff -> approved
+    expect(
+      (
+        await invoke('plmVaultMergeRequestDecide', 101, {
+          body: { mrCode, filePath: 'cad/panel.step', decision: 'keep_main', note: 'keep main' },
+        })
+      ).status,
+    ).toBe(200);
+    await signoffAll(mrCode);
+
+    const mrApproved = tables.rd_plm_vault_merge_requests.find((r) => r.mr_code === mrCode);
+    expect(mrApproved?.status).toBe('approved');
+
+    // Member flips decision from keep_main to take_branch AFTER 4-party signoff
+    const flipRes = await invoke('plmVaultMergeRequestDecide', 101, {
+      body: { mrCode, filePath: 'cad/panel.step', decision: 'take_branch', note: 'sneaky flip' },
+    });
+    expect(flipRes.status).toBe(200);
+    expect(flipRes.body.data.signoffsInvalidated).toBe(true);
+    expect(flipRes.body.data.mergeRequest.status).toBe('in_review');
+    for (const party of ['design', 'review', 'quality', 'doc_control']) {
+      expect(flipRes.body.data.mergeRequest.signoffs_json[party].status).toBe('pending');
+    }
+
+    // Publish MUST be blocked with 409 SIGNOFF_INCOMPLETE until all 4 parties re-sign
+    const repoPath = resolveBareRepoPath('REPAIR-LAB', env);
+    const mainHeadBeforeBlockedPublish = await resolveRef(repoPath, 'refs/heads/main');
+    const blockedPub = await invoke('plmVaultMergeRequestPublish', 201, {
+      body: { mrCode, baselineTag: 'baseline/REPAIR-LAB/v1.0.0' },
+    });
+    expect(blockedPub.status).toBe(409);
+    expect(blockedPub.body.code).toBe('SIGNOFF_INCOMPLETE');
+    expect(await resolveRef(repoPath, 'refs/heads/main')).toBe(mainHeadBeforeBlockedPublish);
+
+    // After full re-signoff on the new decision, publish succeeds
+    await signoffAll(mrCode);
+    const okPub = await invoke('plmVaultMergeRequestPublish', 201, {
+      body: { mrCode, baselineTag: 'baseline/REPAIR-LAB/v1.0.0' },
+    });
+    expect(okPub.status).toBe(200);
+
+    // 2a. Regression for long-path secret text commit without fileId (>80 chars combined)
+    const longPath =
+      'mechanical/assemblies/subsystems/acoustic-chamber/rev-2026/calibration/deeply-nested-secret-parameters-v2.txt';
+    expect(`REPAIR-LAB:${longPath}`.length).toBeGreaterThan(80);
+    const secretPayload = 'SECRET_GAIN_TABLE_ALPHA=99.424242';
+    const brLong = await invoke('plmVaultBranchCreate', 101, {
+      body: { spaceKey: 'REPAIR-LAB', branchName: 'feat/long-secret' },
+    });
+    expect(brLong.status).toBe(201);
+
+    const longSecretCommit = await invoke('plmVaultCommitFile', 201, {
+      body: {
+        spaceKey: 'REPAIR-LAB',
+        branchName: 'feat/long-secret',
+        filePath: longPath,
+        message: 'Commit long-path secret text without fileId',
+        confidentiality: 'secret',
+        contentText: `${secretPayload}\n`,
+      },
+    });
+    expect(longSecretCommit.status).toBe(201);
+    expect(String(longSecretCommit.body.data.oidIndex.file_id).length).toBeLessThanOrEqual(80);
+
+    // rd_viewer diff MUST redact the long-path secret file (never fall back to internal)
+    const viewerLongDiff = await invoke('plmVaultBranchDiff', 401, {
+      query: { spaceKey: 'REPAIR-LAB', sourceBranch: 'feat/long-secret', targetBranch: 'main' },
+    });
+    expect(viewerLongDiff.status).toBe(200);
+    const secretFileDiff = viewerLongDiff.body.data.files.find((f: any) => f.path === longPath);
+    expect(secretFileDiff).toBeTruthy();
+    expect(secretFileDiff.confidentiality).toBe('secret');
+    expect(secretFileDiff.redacted).toBe(true);
+    expect(secretFileDiff.textDiff).toBeNull();
+    expect(JSON.stringify(viewerLongDiff.body)).not.toContain(secretPayload);
+
+    // 2b. Regression for DB index failure: Git branch ref MUST NOT advance if OID index write fails
+    const headBeforeDbFail = await resolveRef(repoPath, 'refs/heads/feat/long-secret');
+    const oidCol = db.getCollection('rd_plm_vault_oid_index');
+    const origCreate = oidCol!.model.create;
+    oidCol!.model.create = async () => {
+      throw new Error('simulated_pg_index_write_failure');
+    };
+    try {
+      const failedCommit = await invoke('plmVaultCommitFile', 201, {
+        body: {
+          spaceKey: 'REPAIR-LAB',
+          branchName: 'feat/long-secret',
+          filePath: 'bom/unindexed-secret.txt',
+          message: 'Should fail before advancing Git ref',
+          confidentiality: 'secret',
+          contentText: 'MUST_NEVER_BE_REACHABLE_IN_GIT\n',
+        },
+      });
+      expect(failedCommit.status).toBe(500);
+    } finally {
+      oidCol!.model.create = origCreate;
+    }
+    expect(await resolveRef(repoPath, 'refs/heads/feat/long-secret')).toBe(headBeforeDbFail);
+  });
 });

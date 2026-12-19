@@ -283,6 +283,12 @@ async function ensureRepoAndMainBranch(
   return { repoPath, mainHeadOid };
 }
 
+export function buildDefaultVaultFileId(spaceKey: string, filePath: string): string {
+  const raw = `${spaceKey}:${filePath}`;
+  if (raw.length <= 80) return raw;
+  return `path:${computeSha256Hex(Buffer.from(raw, 'utf8'))}`;
+}
+
 async function loadSpaceConfidentialityResolver(db: Database, spaceKey: string) {
   const oidCol = db.getCollection('rd_plm_vault_oid_index');
   const rawRows = oidCol?.model?.findAll
@@ -319,7 +325,7 @@ async function loadSpaceConfidentialityResolver(db: Database, spaceKey: string) 
       }
     };
     consider(byRelPath.get(filePath));
-    consider(byFileId.get(`${spaceKey}:${filePath}`));
+    consider(byFileId.get(buildDefaultVaultFileId(spaceKey, filePath)));
     for (const oid of candidateOids) {
       if (oid) consider(byOid.get(oid.toLowerCase()));
     }
@@ -1024,8 +1030,6 @@ export async function commitVaultFile(
     gitBin,
   });
 
-  await updateRefCas(repoPath, refName, newCommitOid, casExpectedOldOid, gitBin);
-
   if (pendingOidRegistration) {
     oidIndexRecord = (await registerOidIndexEntry(
       db,
@@ -1036,7 +1040,7 @@ export async function commitVaultFile(
         relPath: pendingOidRegistration.relPath,
         sizeBytes: pendingOidRegistration.sizeBytes,
         packageCode: input.packageCode,
-        fileId: input.fileId || `${spaceKey}:${filePath}`,
+        fileId: input.fileId || buildDefaultVaultFileId(spaceKey, filePath),
         fileName: path.basename(filePath),
         confidentiality: input.confidentiality,
         isEncryptedLegacy: false,
@@ -1045,6 +1049,8 @@ export async function commitVaultFile(
       actor,
     )) as unknown as Record<string, unknown>;
   }
+
+  await updateRefCas(repoPath, refName, newCommitOid, casExpectedOldOid, gitBin);
 
   const branchCol = requireCol(db, 'rd_plm_vault_branches');
   const nowIso = new Date().toISOString();
@@ -1191,7 +1197,13 @@ export async function decideVaultMergeRequest(
   const diffSummary = parseJsonMap<{ binaryFiles?: string[] }>(mr.diff_summary_json, {});
   const allowedBinary = new Set(diffSummary.binaryFiles ?? []);
   const decisions = parseJsonMap<Record<string, BinaryFileDecision>>(mr.binary_decisions_json, {});
+  const existingSignoffs = {
+    ...makeDefaultSignoffs(),
+    ...parseJsonMap<Partial<Record<SignoffParty, SignoffSlot>>>(mr.signoffs_json, {}),
+  };
+  const hasAnySignoff = SIGNOFF_PARTIES.some((p) => existingSignoffs[p]?.status !== 'pending');
   const nowIso = new Date().toISOString();
+  let decisionChanged = false;
 
   for (const item of batch) {
     const cleanPath = normalizeVaultFilePath(item.filePath);
@@ -1202,6 +1214,9 @@ export async function decideVaultMergeRequest(
         `文件 ${cleanPath} 不在本次评审的二进制变更清单中`,
       );
     }
+    if (decisions[cleanPath]?.decision !== item.decision) {
+      decisionChanged = true;
+    }
     decisions[cleanPath] = {
       filePath: cleanPath,
       decision: item.decision,
@@ -1211,11 +1226,19 @@ export async function decideVaultMergeRequest(
     };
   }
 
-  const nextStatus = mr.status === 'open' ? 'in_review' : String(mr.status);
+  const signoffsInvalidated =
+    decisionChanged && (hasAnySignoff || mr.status === 'approved' || mr.status === 'rejected');
+  const nextSignoffs = signoffsInvalidated ? makeDefaultSignoffs() : existingSignoffs;
+  const nextStatus = signoffsInvalidated
+    ? 'in_review'
+    : mr.status === 'open'
+      ? 'in_review'
+      : String(mr.status);
   const nextLockVersion = Number(mr.lock_version ?? 1) + 1;
   await mrCol.model.update(
     {
       binary_decisions_json: decisions,
+      signoffs_json: nextSignoffs,
       status: nextStatus,
       lock_version: nextLockVersion,
       updated_at: nowIso,
@@ -1231,9 +1254,12 @@ export async function decideVaultMergeRequest(
     {
       mrCode: input.mrCode,
       decidedFiles: batch.map((b) => ({ filePath: b.filePath, decision: b.decision })),
+      signoffsInvalidated,
       allowed: true,
     },
-    `记录二进制文件级裁决 ${input.mrCode}`,
+    signoffsInvalidated
+      ? `变更二进制文件级裁决并作废原会签 ${input.mrCode}`
+      : `记录二进制文件级裁决 ${input.mrCode}`,
   );
 
   return {
@@ -1241,10 +1267,12 @@ export async function decideVaultMergeRequest(
       ...mr,
       diff_summary_json: redactDiffSummaryForActor(mr.diff_summary_json, actor),
       binary_decisions_json: decisions,
+      signoffs_json: nextSignoffs,
       status: nextStatus,
       lock_version: nextLockVersion,
       updated_at: nowIso,
     },
+    signoffsInvalidated,
   };
 }
 
@@ -1352,12 +1380,12 @@ export async function publishVaultMergeRequest(
     ...parseJsonMap<Partial<Record<SignoffParty, SignoffSlot>>>(mr.signoffs_json, {}),
   };
   const missingParties = SIGNOFF_PARTIES.filter((p) => signoffs[p]?.status !== 'approved');
-  if (missingParties.length > 0) {
+  if (missingParties.length > 0 || mr.status !== 'approved') {
     throw new GitVaultError(
       'SIGNOFF_INCOMPLETE',
       409,
-      `四方会签尚未全部通过（待签：${missingParties.join(', ')}），禁止发布基线`,
-      { missingParties },
+      `四方会签尚未全部通过（待签：${missingParties.length > 0 ? missingParties.join(', ') : String(mr.status)}），禁止发布基线`,
+      { missingParties, status: mr.status },
     );
   }
 
