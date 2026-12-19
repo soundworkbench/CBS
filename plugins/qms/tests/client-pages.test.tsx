@@ -3,7 +3,15 @@ import React from 'react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { computeQmsCapabilities } from '../src/shared/roles';
-import type { QmsCapaRecord, QmsDashboardSummary, QmsMrbReviewRecord, QmsNcrRecord } from '../src/shared/types';
+import type {
+  QmsCapaRecord,
+  QmsDashboardSummary,
+  QmsMrbReviewRecord,
+  QmsNcrRecord,
+  QmsScarRecord,
+  QmsTrainingMatrixRow,
+  QmsTrainingTaskRecord,
+} from '../src/shared/types';
 import { DashboardPage } from '../src/client/pages/DashboardPage';
 import { NcrPage } from '../src/client/pages/NcrPage';
 import { CapaPage } from '../src/client/pages/CapaPage';
@@ -152,31 +160,63 @@ describe('QMS client pages (Phase 2A Dashboard/NCR/CAPA + Blueprint + Phase 1 re
     });
   });
 
-  it('renders remaining Phase 1 skeleton pages (SCAR & Training) with Chinese role labels', () => {
-    const cases = [
-      { Component: ScarPage, title: '供应改善' },
-      { Component: TrainingPage, title: '培训签收' },
-    ];
+  it('renders TrainingPage for ordinary/viewer role with Chinese role label and hides management actions', async () => {
+    const viewerCaps = computeQmsCapabilities(['qms_viewer']);
+    const sampleTask: QmsTrainingTaskRecord = {
+      id: 901,
+      docId: 501,
+      docCode: 'SOP-IQC-001',
+      docName: '防爆密封圈来料检验作业指导书',
+      docVersion: 'V2.0',
+      source: 'qms_sop',
+      effectiveAt: '2026-04-10T08:00:00.000Z',
+      changeSummary: '新增邵氏硬度全检抽样表与防爆件隔离流程',
+      publishedByName: '林文控',
+      assigneeUserId: '5',
+      status: 'pending',
+      dueAt: '2026-04-20T08:00:00.000Z',
+      signedAt: null,
+      signedByUserId: null,
+      signedByName: '',
+      ackNote: '',
+      rowVersion: 1,
+      createdAt: '2026-04-10T08:00:00.000Z',
+      updatedAt: '2026-04-10T08:00:00.000Z',
+    };
 
-    for (const { Component, title } of cases) {
-      const { container } = render(<Component roleLabel="质量工程师" />);
-      expect(container.querySelector('[data-slot="workbench-page"]')).not.toBeNull();
-      expect(container.querySelector('[data-slot="data-card"]')).not.toBeNull();
-      expect(screen.getByRole('heading', { name: title })).toBeTruthy();
-      expect(container.textContent).toContain('质量工程师');
-      expect(container.textContent).not.toContain('qms_qe');
-      cleanup();
-    }
+    const { container } = render(
+      <TrainingPage
+        roleLabel="质量只读成员"
+        capabilities={viewerCaps}
+        api={{
+          listTasks: async () => ({ items: [sampleTask], total: 1, page: 1, pageSize: 20 }),
+        }}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('SOP-IQC-001')).toBeTruthy();
+    });
+    expect(container.querySelector('[data-slot="workbench-page"]')).not.toBeNull();
+    expect(screen.getByRole('heading', { name: '培训签收' })).toBeTruthy();
+    expect(container.textContent).toContain('质量只读成员');
+    expect(container.textContent).not.toContain('qms_viewer');
+    expect(screen.queryByRole('button', { name: /发布新版/ })).toBeNull();
+    expect(screen.queryByRole('tab', { name: '签收矩阵' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /导出/ })).toBeNull();
   });
 
-  it('renders DashboardPage with real-time KPI cards, high-priority alerts, and ECN gate pulses', async () => {
+  it('renders DashboardPage with real-time KPI cards (including SCAR), high-priority alerts, and ECN gate pulses', async () => {
     const summary: QmsDashboardSummary = {
       openNcrCount: 3,
       explosionProofRedCount: 1,
       openCapaCount: 2,
       pendingEcnCapaCount: 1,
+      openScarCount: 4,
+      overdueScarCount: 1,
       totalNcrCount: 8,
       totalCapaCount: 4,
+      totalScarCount: 6,
       highPriorityAlerts: [
         {
           id: 'ncr:11',
@@ -715,14 +755,11 @@ describe('QMS client pages (Phase 2A Dashboard/NCR/CAPA + Blueprint + Phase 1 re
       expect(screen.getByTestId('qms-ncr-full-detail')).toBeTruthy();
     });
 
-    // Click '编辑单据' while in full detail view
+    // Click '编辑单据' while in full detail view -> edit drawer opens directly in full detail view (no need to go back to list)
     fireEvent.click(screen.getByRole('button', { name: /编辑单据/ }));
 
-    // Simulate returning to the list (clears fullDetailId & activeId)
-    fireEvent.click(screen.getByRole('button', { name: /返回不合格品台账/ }));
-
-    // Edit drawer is visible on list view; submit '保存修改'
     const saveBtn = await waitFor(() => screen.getByRole('button', { name: '保存修改' }));
+    expect(screen.getByTestId('qms-ncr-full-detail')).toBeTruthy();
     const titleInput = screen.getByLabelText('异常标题') as HTMLInputElement;
     fireEvent.change(titleInput, { target: { value: '隔爆外壳端面划伤（修订）' } });
     fireEvent.click(saveBtn);
@@ -737,6 +774,7 @@ describe('QMS client pages (Phase 2A Dashboard/NCR/CAPA + Blueprint + Phase 1 re
       }),
     );
     expect(createNcr).not.toHaveBeenCalled();
+    expect(screen.getByTestId('qms-ncr-full-detail')).toBeTruthy();
   });
 
   it('clears stale NCR A detail and never renders NCR A MRB reviews when switching to NCR B whose detail fetch fails', async () => {
@@ -1372,6 +1410,313 @@ describe('QMS client pages (Phase 2A Dashboard/NCR/CAPA + Blueprint + Phase 1 re
       );
       expect(getCapa).toHaveBeenCalledWith(SAMPLE_CAPA_1.id, expect.anything());
       expect(screen.getByTestId('qms-ecn-gate-banner')).toBeTruthy();
+    });
+  });
+
+  it('renders ScarPage with dual-track drawer/full-detail, issue token display, cancel reason gate, role hiding, and typography tweaks', async () => {
+    const sampleScar: QmsScarRecord = {
+      id: 31,
+      scarCode: 'SCAR-2026-0031',
+      title: '来料密封圈硬度偏低',
+      supplierName: '华东精密密封件厂',
+      supplierCode: 'SUP-DEMO-01',
+      sourceNcrId: SAMPLE_NCR_1.id,
+      sourceNcrCode: SAMPLE_NCR_1.ncrCode,
+      partCode: `${'0'.repeat(17)}8`,
+      problemDescription: '实测邵氏硬度低于规格下限',
+      dueAt: '2026-12-30T00:00:00.000Z',
+      status: 'draft',
+      containmentAction: '',
+      rootCause: '',
+      correctiveAction: '',
+      preventiveAction: '',
+      sqeReviewNote: '',
+      rejectCount: 0,
+      consecutivePassLots: 0,
+      hasActiveReplyToken: false,
+      tokenExpiresAt: null,
+      cancelReason: '',
+      createdByUserId: '4',
+      createdByName: '王SQE',
+      ownerUserId: '4',
+      ownerName: '王SQE',
+      rowVersion: 1,
+      issuedAt: null,
+      repliedAt: null,
+      closedAt: null,
+      createdAt: '2026-12-10T08:00:00.000Z',
+      updatedAt: '2026-12-10T08:00:00.000Z',
+    };
+
+    // 1. Viewer sees read-only ledger without write buttons
+    const viewerCaps = computeQmsCapabilities(['qms_viewer']);
+    render(
+      <ScarPage
+        roleLabel="质量只读成员"
+        capabilities={viewerCaps}
+        api={{
+          listScar: async () => ({ items: [sampleScar], total: 1, page: 1, pageSize: 50 }),
+          getScar: async () => ({ item: sampleScar, sourceNcr: SAMPLE_NCR_1 }),
+        }}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('SCAR-2026-0031')).toBeTruthy();
+    });
+    expect(screen.queryByRole('button', { name: /新建供应改善/ })).toBeNull();
+    // Typography checks: nowrap on SCAR code, right-align + tabular-nums on consecutivePassLots, no sort button on select column
+    const scarCodeEl = screen.getByText('SCAR-2026-0031');
+    expect(scarCodeEl.className).toContain('whitespace-nowrap');
+    const lotsHeader = screen.getByText('连续合格批次');
+    expect(lotsHeader.className).toContain('text-right');
+    expect(lotsHeader.className).toContain('tabular-nums');
+    const selectHeaderTh = screen.getByText('选择').closest('th');
+    expect(selectHeaderTh?.querySelector('button')).toBeNull();
+    cleanup();
+
+    // 2. SQE can issue SCAR (sees one-time token) and cancel with ConfirmDangerDialog requiring >= 2 chars
+    const sqeCaps = computeQmsCapabilities(['qms_sqe']);
+    let currentScar = sampleScar;
+    const issueScar = vi.fn(async () => {
+      currentScar = {
+        ...currentScar,
+        status: 'issued',
+        hasActiveReplyToken: true,
+        tokenExpiresAt: '2026-12-25T00:00:00.000Z',
+        rowVersion: 2,
+      };
+      return {
+        item: currentScar,
+        replyToken: 'one-time-demo-token-abc123',
+        tokenExpiresAt: '2026-12-25T00:00:00.000Z',
+      };
+    });
+    const cancelScar = vi.fn(async ({ reason }: { scarId: number; reason: string }) => {
+      currentScar = { ...currentScar, status: 'cancelled', cancelReason: reason, rowVersion: 3 };
+      return { item: currentScar };
+    });
+
+    render(
+      <ScarPage
+        roleLabel="供应质量工程师"
+        capabilities={sqeCaps}
+        api={{
+          listScar: async () => ({ items: [currentScar], total: 1, page: 1, pageSize: 50 }),
+          getScar: async () => ({ item: currentScar, sourceNcr: SAMPLE_NCR_1 }),
+          issueScar,
+          cancelScar,
+        }}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('华东精密密封件厂')).toBeTruthy();
+    });
+
+    // Click row -> opens DetailDrawer
+    fireEvent.click(screen.getByText('华东精密密封件厂'));
+    fireEvent.click(await waitFor(() => screen.getByRole('button', { name: /下发供应改善/ })));
+
+    await waitFor(() => {
+      expect(issueScar).toHaveBeenCalledWith({ scarId: 31, expectedVersion: 1 });
+      expect(screen.getByTestId('qms-scar-issued-token').textContent).toContain('one-time-demo-token-abc123');
+    });
+
+    // Click cancel -> ConfirmDangerDialog enforces >= 2 chars reason
+    fireEvent.click(screen.getByRole('button', { name: /作废单据/ }));
+    const confirmCancelBtn = await waitFor(() => screen.getByRole('button', { name: '确认作废' }));
+    fireEvent.click(confirmCancelBtn);
+    await waitFor(() => {
+      expect(screen.getByTestId('qms-scar-cancel-error')).toBeTruthy();
+    });
+    expect(cancelScar).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByLabelText(/作废原因/), { target: { value: '重复录入合并处理' } });
+    fireEvent.click(confirmCancelBtn);
+    await waitFor(() => {
+      expect(cancelScar).toHaveBeenCalledWith({
+        scarId: 31,
+        reason: '重复录入合并处理',
+        expectedVersion: 2,
+      });
+    });
+  });
+
+  it('wires server-side pagination controls on NcrPage and resets to page 1 on filter change', async () => {
+    window.history.replaceState({}, '', '/qms/ncr');
+    const qeCaps = computeQmsCapabilities(['qms_qe']);
+    const listNcr = vi.fn(async (params?: { page?: number; pageSize?: number }) => ({
+      items: [SAMPLE_NCR_1],
+      total: 120,
+      page: params?.page ?? 1,
+      pageSize: params?.pageSize ?? 50,
+    }));
+
+    render(
+      <NcrPage
+        roleLabel="质量工程师"
+        capabilities={qeCaps}
+        api={{ listNcr }}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(listNcr).toHaveBeenCalledWith(
+        expect.objectContaining({ page: 1, pageSize: 50 }),
+        expect.anything(),
+      );
+    });
+
+    const nextBtn = await waitFor(() => screen.getByRole('button', { name: '下一页' }));
+    fireEvent.click(nextBtn);
+
+    await waitFor(() => {
+      expect(listNcr).toHaveBeenLastCalledWith(
+        expect.objectContaining({ page: 2, pageSize: 50 }),
+        expect.anything(),
+      );
+    });
+
+    // Changing search resets page back to 1
+    const searchInput = screen.getByPlaceholderText(/搜索单号/);
+    fireEvent.change(searchInput, { target: { value: 'MAT-EX' } });
+
+    await waitFor(() => {
+      expect(listNcr).toHaveBeenLastCalledWith(
+        expect.objectContaining({ search: 'MAT-EX', page: 1, pageSize: 50 }),
+        expect.anything(),
+      );
+    });
+  });
+
+  it('supports TrainingPage dual views (mine/matrix), Scheme B sign-off drawer with changeSummary, evidence export, and pagination', async () => {
+    const docCtrlCaps = computeQmsCapabilities(['qms_doc_ctrl']);
+    const pendingTask: QmsTrainingTaskRecord = {
+      id: 911,
+      docId: 511,
+      docCode: 'SOP-EX-009',
+      docName: '隔爆面粗糙度复测作业规范',
+      docVersion: 'V3.1',
+      source: 'qms_sop',
+      effectiveAt: '2026-04-12T08:00:00.000Z',
+      changeSummary: '密封槽粗糙度 Ra 上限由 3.2 收紧至 1.6',
+      publishedByName: '林文控',
+      assigneeUserId: '4',
+      status: 'pending',
+      dueAt: '2026-04-25T08:00:00.000Z',
+      signedAt: null,
+      signedByUserId: null,
+      signedByName: '',
+      ackNote: '',
+      rowVersion: 1,
+      createdAt: '2026-04-12T08:00:00.000Z',
+      updatedAt: '2026-04-12T08:00:00.000Z',
+    };
+    const signedTask: QmsTrainingTaskRecord = {
+      ...pendingTask,
+      status: 'signed',
+      signedAt: '2026-04-13T09:30:00.000Z',
+      signedByUserId: '4',
+      signedByName: '林文控',
+      ackNote: '已熟读变更要点',
+      rowVersion: 2,
+    };
+    const matrixRow: QmsTrainingMatrixRow = {
+      docId: 511,
+      docCode: 'SOP-EX-009',
+      docName: '隔爆面粗糙度复测作业规范',
+      docVersion: 'V3.1',
+      source: 'qms_sop',
+      effectiveAt: '2026-04-12T08:00:00.000Z',
+      changeSummary: '密封槽粗糙度 Ra 上限由 3.2 收紧至 1.6',
+      publishedByName: '林文控',
+      publishedAt: '2026-04-12T08:00:00.000Z',
+      totalAssignees: 4,
+      signedCount: 3,
+      pendingCount: 1,
+      overdueCount: 0,
+      completionRate: 75,
+      tasks: [pendingTask],
+    };
+
+    const listTasks = vi.fn(async (params?: { page?: number; pageSize?: number }) => ({
+      items: [pendingTask],
+      total: 45,
+      page: params?.page ?? 1,
+      pageSize: params?.pageSize ?? 20,
+    }));
+    const signTask = vi.fn(async () => ({ item: signedTask, alreadySigned: false }));
+    const getMatrix = vi.fn(async () => ({
+      items: [matrixRow],
+      total: 1,
+      page: 1,
+      pageSize: 20,
+    }));
+    const exportEvidence = vi.fn(async () => ({
+      exportedAt: '2026-04-14T10:00:00.000Z',
+      docId: null,
+      totalRecords: 4,
+      items: [],
+    }));
+
+    render(
+      <TrainingPage
+        roleLabel="体系文控"
+        capabilities={docCtrlCaps}
+        api={{ listTasks, signTask, getMatrix, exportEvidence }}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('SOP-EX-009')).toBeTruthy();
+    });
+
+    // Pagination next page triggers listTasks(page: 2)
+    fireEvent.click(screen.getByRole('button', { name: '下一页' }));
+    await waitFor(() => {
+      expect(listTasks).toHaveBeenCalledWith(
+        expect.objectContaining({ scope: 'mine', page: 2, pageSize: 20 }),
+        expect.anything(),
+      );
+    });
+
+    // Open Scheme B sign-off drawer -> shows changeSummary before sign button
+    fireEvent.click(screen.getByRole('button', { name: '阅读签收' }));
+    await waitFor(() => {
+      expect(screen.getByTestId('qms-training-change-summary').textContent).toContain('Ra 上限由 3.2 收紧至 1.6');
+    });
+
+    fireEvent.change(screen.getByLabelText(/阅读确认备注/), { target: { value: '已熟读变更要点' } });
+    fireEvent.click(screen.getByRole('button', { name: /确认已读并签收/ }));
+    await waitFor(() => {
+      expect(signTask).toHaveBeenCalledWith({
+        taskId: 911,
+        expectedVersion: 1,
+        ackNote: '已熟读变更要点',
+      });
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId('qms-training-signed-receipt').textContent).toContain('林文控');
+    });
+
+    // Close drawer via dedicated 「完成返回」 button
+    fireEvent.click(screen.getByRole('button', { name: '完成返回' }));
+    await waitFor(() => {
+      expect(screen.queryByTestId('qms-training-sign-drawer')).toBeNull();
+    });
+
+    // Switch to 「签收矩阵」 tab -> renders matrix & triggers exportEvidence
+    fireEvent.click(screen.getByRole('tab', { name: '签收矩阵' }));
+    await waitFor(() => {
+      expect(screen.getByTestId('qms-training-matrix-table')).toBeTruthy();
+      expect(screen.getByText('75%')).toBeTruthy();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /导出全量举证/ }));
+    await waitFor(() => {
+      expect(exportEvidence).toHaveBeenCalled();
+      expect(screen.getByTestId('qms-training-evidence-preview')).toBeTruthy();
     });
   });
 });

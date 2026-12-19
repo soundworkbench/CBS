@@ -5,6 +5,8 @@ import {
   QMS_CAPA_WRITE_ROLES,
   QMS_MRB_REVIEW_ROLES,
   QMS_NCR_WRITE_ROLES,
+  QMS_SCAR_WRITE_ROLES,
+  QMS_TRAINING_MANAGE_ROLES,
   QMS_VOID_NCR_ROLES,
 } from '../shared/roles';
 import {
@@ -16,20 +18,36 @@ import {
 } from './access-control';
 import { resolveQmsBlueprintHtml } from './blueprint';
 import {
+  cancelScarRecord,
   closeCapaRecord,
+  closeScarRecord,
   createCapaRecord,
   createNcrRecord,
+  createScarRecord,
   escalateNcrToCapaRecord,
+  exportTrainingEvidence,
   getCapaDetail,
   getNcrDetail,
   getQmsDashboardSummary,
   getQmsPendingSummary,
+  getScarDetail,
+  getTrainingMatrix,
+  issueScarRecord,
   listCapaRecords,
   listNcrRecords,
+  listScarRecords,
+  listTrainingSubscriptions,
+  listTrainingTasks,
+  publishTrainingDoc,
+  recordScarLotResult,
+  recordSupplierReplyRecord,
+  reviewScarRecord,
   searchQmsRecords,
+  signTrainingTask,
   submitMrbReviewRecord,
   updateCapaRecord,
   updateNcrRecord,
+  upsertTrainingSubscription,
   voidNcrRecord,
 } from './qms-service';
 
@@ -218,8 +236,8 @@ export function createQmsActions(db: Database) {
           await next();
           return;
         }
-        await requireQmsRole(ctx, db);
-        const summary = await getQmsPendingSummary(db);
+        const actor = await requireQmsRole(ctx, db);
+        const summary = await getQmsPendingSummary(db, actor.userId);
         sendJson(ctx, summary, 200);
       } catch (err) {
         handleActionError(ctx, err, '待办统计暂时不可用');
@@ -245,8 +263,10 @@ export function createQmsActions(db: Database) {
           sourceStage: typeof params.sourceStage === 'string' ? params.sourceStage : undefined,
           explosionProofOnly:
             params.explosionProofOnly === true || params.explosionProofOnly === 'true',
-          limit: Number.isFinite(Number(params.limit)) ? Number(params.limit) : undefined,
-          offset: Number.isFinite(Number(params.offset)) ? Number(params.offset) : undefined,
+          page: params.page !== undefined && Number.isFinite(Number(params.page)) ? Number(params.page) : undefined,
+          pageSize: params.pageSize !== undefined && Number.isFinite(Number(params.pageSize)) ? Number(params.pageSize) : undefined,
+          limit: params.limit !== undefined && Number.isFinite(Number(params.limit)) ? Number(params.limit) : undefined,
+          offset: params.offset !== undefined && Number.isFinite(Number(params.offset)) ? Number(params.offset) : undefined,
         });
         sendJson(ctx, result, 200);
       } catch (err) {
@@ -394,8 +414,10 @@ export function createQmsActions(db: Database) {
           mode: typeof params.mode === 'string' ? params.mode : undefined,
           pendingEcnOnly:
             params.pendingEcnOnly === true || params.pendingEcnOnly === 'true',
-          limit: Number.isFinite(Number(params.limit)) ? Number(params.limit) : undefined,
-          offset: Number.isFinite(Number(params.offset)) ? Number(params.offset) : undefined,
+          page: params.page !== undefined && Number.isFinite(Number(params.page)) ? Number(params.page) : undefined,
+          pageSize: params.pageSize !== undefined && Number.isFinite(Number(params.pageSize)) ? Number(params.pageSize) : undefined,
+          limit: params.limit !== undefined && Number.isFinite(Number(params.limit)) ? Number(params.limit) : undefined,
+          offset: params.offset !== undefined && Number.isFinite(Number(params.offset)) ? Number(params.offset) : undefined,
         });
         sendJson(ctx, result, 200);
       } catch (err) {
@@ -483,6 +505,356 @@ export function createQmsActions(db: Database) {
         sendJson(ctx, { item }, 200);
       } catch (err) {
         handleActionError(ctx, err, 'CAPA 结案失败');
+      }
+      await next();
+    },
+
+    /**
+     * GET /api/qmsWorkbench:listScar
+     */
+    listScar: async (ctx: ActionContext, next: () => Promise<void>) => {
+      try {
+        if (requestMethod(ctx) !== 'GET') {
+          sendError(ctx, 405, 'METHOD_NOT_ALLOWED', '供应改善列表接口仅支持 GET 请求');
+          await next();
+          return;
+        }
+        await requireQmsRole(ctx, db);
+        const params = readParams(ctx);
+        const result = await listScarRecords(db, {
+          search: typeof params.search === 'string' ? params.search : undefined,
+          status: typeof params.status === 'string' ? params.status : undefined,
+          overdueOnly:
+            params.overdueOnly === true || params.overdueOnly === 'true' || params.overdueOnly === '1',
+          page: params.page !== undefined && Number.isFinite(Number(params.page)) ? Number(params.page) : undefined,
+          pageSize: params.pageSize !== undefined && Number.isFinite(Number(params.pageSize)) ? Number(params.pageSize) : undefined,
+          limit: params.limit !== undefined && Number.isFinite(Number(params.limit)) ? Number(params.limit) : undefined,
+          offset: params.offset !== undefined && Number.isFinite(Number(params.offset)) ? Number(params.offset) : undefined,
+        });
+        sendJson(ctx, result, 200);
+      } catch (err) {
+        handleActionError(ctx, err, '供应改善列表查询暂时不可用');
+      }
+      await next();
+    },
+
+    /**
+     * GET /api/qmsWorkbench:getScar
+     */
+    getScar: async (ctx: ActionContext, next: () => Promise<void>) => {
+      try {
+        if (requestMethod(ctx) !== 'GET') {
+          sendError(ctx, 405, 'METHOD_NOT_ALLOWED', '供应改善详情接口仅支持 GET 请求');
+          await next();
+          return;
+        }
+        await requireQmsRole(ctx, db);
+        const params = readParams(ctx);
+        const id = Number(params.id ?? 0);
+        const scarCode = typeof params.scarCode === 'string' ? params.scarCode : undefined;
+        const detail = await getScarDetail(db, {
+          id: Number.isSafeInteger(id) && id > 0 ? id : undefined,
+          scarCode,
+        });
+        sendJson(ctx, detail, 200);
+      } catch (err) {
+        handleActionError(ctx, err, '供应改善详情查询暂时不可用');
+      }
+      await next();
+    },
+
+    /**
+     * POST /api/qmsWorkbench:createScar
+     */
+    createScar: async (ctx: ActionContext, next: () => Promise<void>) => {
+      try {
+        if (requestMethod(ctx) !== 'POST') {
+          sendError(ctx, 405, 'METHOD_NOT_ALLOWED', '新建供应改善仅支持 POST 请求');
+          await next();
+          return;
+        }
+        const actor = await requireQmsRole(ctx, db, QMS_SCAR_WRITE_ROLES);
+        const item = await createScarRecord(db, actor, readBody(ctx));
+        sendJson(ctx, { item }, 201);
+      } catch (err) {
+        handleActionError(ctx, err, '新建供应改善单失败');
+      }
+      await next();
+    },
+
+    /**
+     * POST /api/qmsWorkbench:issueScar
+     */
+    issueScar: async (ctx: ActionContext, next: () => Promise<void>) => {
+      try {
+        if (requestMethod(ctx) !== 'POST') {
+          sendError(ctx, 405, 'METHOD_NOT_ALLOWED', '下发供应改善仅支持 POST 请求');
+          await next();
+          return;
+        }
+        const actor = await requireQmsRole(ctx, db, QMS_SCAR_WRITE_ROLES);
+        const result = await issueScarRecord(db, actor, readBody(ctx));
+        sendJson(ctx, result, 200);
+      } catch (err) {
+        handleActionError(ctx, err, '下发供应改善单失败');
+      }
+      await next();
+    },
+
+    /**
+     * POST /api/qmsWorkbench:recordSupplierReply
+     * Authenticated route only (no anonymous public route):
+     * - Internal qms_admin / qms_qa_mgr / qms_sqe proxy recording; OR
+     * - Authenticated holder of valid, unexpired, unused single-record replyToken.
+     */
+    recordSupplierReply: async (ctx: ActionContext, next: () => Promise<void>) => {
+      try {
+        if (requestMethod(ctx) !== 'POST') {
+          sendError(ctx, 405, 'METHOD_NOT_ALLOWED', '提交供应商回复仅支持 POST 请求');
+          await next();
+          return;
+        }
+        const actor = await resolveTrustedQmsActor(ctx, db);
+        const item = await recordSupplierReplyRecord(db, actor, readBody(ctx));
+        sendJson(ctx, { item }, 200);
+      } catch (err) {
+        handleActionError(ctx, err, '提交供应商 8D 回复失败');
+      }
+      await next();
+    },
+
+    /**
+     * POST /api/qmsWorkbench:reviewScar
+     */
+    reviewScar: async (ctx: ActionContext, next: () => Promise<void>) => {
+      try {
+        if (requestMethod(ctx) !== 'POST') {
+          sendError(ctx, 405, 'METHOD_NOT_ALLOWED', 'SQE 审核仅支持 POST 请求');
+          await next();
+          return;
+        }
+        const actor = await requireQmsRole(ctx, db, QMS_SCAR_WRITE_ROLES);
+        const item = await reviewScarRecord(db, actor, readBody(ctx));
+        sendJson(ctx, { item }, 200);
+      } catch (err) {
+        handleActionError(ctx, err, 'SQE 审核供应改善单失败');
+      }
+      await next();
+    },
+
+    /**
+     * POST /api/qmsWorkbench:recordLotResult
+     */
+    recordLotResult: async (ctx: ActionContext, next: () => Promise<void>) => {
+      try {
+        if (requestMethod(ctx) !== 'POST') {
+          sendError(ctx, 405, 'METHOD_NOT_ALLOWED', '登记来料批次验证仅支持 POST 请求');
+          await next();
+          return;
+        }
+        const actor = await requireQmsRole(ctx, db, QMS_SCAR_WRITE_ROLES);
+        const item = await recordScarLotResult(db, actor, readBody(ctx));
+        sendJson(ctx, { item }, 200);
+      } catch (err) {
+        handleActionError(ctx, err, '登记来料批次验证结果失败');
+      }
+      await next();
+    },
+
+    /**
+     * POST /api/qmsWorkbench:closeScar
+     */
+    closeScar: async (ctx: ActionContext, next: () => Promise<void>) => {
+      try {
+        if (requestMethod(ctx) !== 'POST') {
+          sendError(ctx, 405, 'METHOD_NOT_ALLOWED', '供应改善结案仅支持 POST 请求');
+          await next();
+          return;
+        }
+        const actor = await requireQmsRole(ctx, db, QMS_SCAR_WRITE_ROLES);
+        const item = await closeScarRecord(db, actor, readBody(ctx));
+        sendJson(ctx, { item }, 200);
+      } catch (err) {
+        handleActionError(ctx, err, '供应改善单结案失败');
+      }
+      await next();
+    },
+
+    /**
+     * POST /api/qmsWorkbench:cancelScar
+     */
+    cancelScar: async (ctx: ActionContext, next: () => Promise<void>) => {
+      try {
+        if (requestMethod(ctx) !== 'POST') {
+          sendError(ctx, 405, 'METHOD_NOT_ALLOWED', '作废供应改善单仅支持 POST 请求');
+          await next();
+          return;
+        }
+        const actor = await requireQmsRole(ctx, db, QMS_SCAR_WRITE_ROLES);
+        const item = await cancelScarRecord(db, actor, readBody(ctx));
+        sendJson(ctx, { item }, 200);
+      } catch (err) {
+        handleActionError(ctx, err, '作废供应改善单失败');
+      }
+      await next();
+    },
+
+    /**
+     * GET /api/qmsWorkbench:listTrainingSubscriptions
+     */
+    listTrainingSubscriptions: async (ctx: ActionContext, next: () => Promise<void>) => {
+      try {
+        if (requestMethod(ctx) !== 'GET') {
+          sendError(ctx, 405, 'METHOD_NOT_ALLOWED', '培训订阅规则查询仅支持 GET 请求');
+          await next();
+          return;
+        }
+        await requireQmsRole(ctx, db, QMS_TRAINING_MANAGE_ROLES);
+        const items = await listTrainingSubscriptions(db);
+        sendJson(ctx, { items }, 200);
+      } catch (err) {
+        handleActionError(ctx, err, '培训订阅规则查询暂时不可用');
+      }
+      await next();
+    },
+
+    /**
+     * POST /api/qmsWorkbench:upsertTrainingSubscription
+     */
+    upsertTrainingSubscription: async (ctx: ActionContext, next: () => Promise<void>) => {
+      try {
+        if (requestMethod(ctx) !== 'POST') {
+          sendError(ctx, 405, 'METHOD_NOT_ALLOWED', '保存培训订阅规则仅支持 POST 请求');
+          await next();
+          return;
+        }
+        const actor = await requireQmsRole(ctx, db, QMS_TRAINING_MANAGE_ROLES);
+        const item = await upsertTrainingSubscription(db, actor, readBody(ctx));
+        sendJson(ctx, { item }, 200);
+      } catch (err) {
+        handleActionError(ctx, err, '保存培训订阅规则失败');
+      }
+      await next();
+    },
+
+    /**
+     * POST /api/qmsWorkbench:publishTrainingDoc
+     */
+    publishTrainingDoc: async (ctx: ActionContext, next: () => Promise<void>) => {
+      try {
+        if (requestMethod(ctx) !== 'POST') {
+          sendError(ctx, 405, 'METHOD_NOT_ALLOWED', '发布受控培训文档仅支持 POST 请求');
+          await next();
+          return;
+        }
+        const actor = await requireQmsRole(ctx, db, QMS_TRAINING_MANAGE_ROLES);
+        const result = await publishTrainingDoc(db, actor, readBody(ctx));
+        sendJson(ctx, result, 201);
+      } catch (err) {
+        handleActionError(ctx, err, '发布受控培训文档失败');
+      }
+      await next();
+    },
+
+    /**
+     * GET /api/qmsWorkbench:listTrainingTasks
+     */
+    listTrainingTasks: async (ctx: ActionContext, next: () => Promise<void>) => {
+      try {
+        if (requestMethod(ctx) !== 'GET') {
+          sendError(ctx, 405, 'METHOD_NOT_ALLOWED', '培训签收任务列表仅支持 GET 请求');
+          await next();
+          return;
+        }
+        const actor = await requireQmsRole(ctx, db);
+        const params = readParams(ctx);
+        const rawDocId = Number(params.docId ?? 0);
+        const result = await listTrainingTasks(db, actor, {
+          scope: typeof params.scope === 'string' ? params.scope : undefined,
+          status: typeof params.status === 'string' ? params.status : undefined,
+          search: typeof params.search === 'string' ? params.search : undefined,
+          docId: Number.isSafeInteger(rawDocId) && rawDocId > 0 ? rawDocId : undefined,
+          page: params.page !== undefined && Number.isFinite(Number(params.page)) ? Number(params.page) : undefined,
+          pageSize: params.pageSize !== undefined && Number.isFinite(Number(params.pageSize)) ? Number(params.pageSize) : undefined,
+          limit: params.limit !== undefined && Number.isFinite(Number(params.limit)) ? Number(params.limit) : undefined,
+          offset: params.offset !== undefined && Number.isFinite(Number(params.offset)) ? Number(params.offset) : undefined,
+        });
+        sendJson(ctx, result, 200);
+      } catch (err) {
+        handleActionError(ctx, err, '培训签收任务列表查询暂时不可用');
+      }
+      await next();
+    },
+
+    /**
+     * POST /api/qmsWorkbench:signTrainingTask
+     */
+    signTrainingTask: async (ctx: ActionContext, next: () => Promise<void>) => {
+      try {
+        if (requestMethod(ctx) !== 'POST') {
+          sendError(ctx, 405, 'METHOD_NOT_ALLOWED', '培训任务签收仅支持 POST 请求');
+          await next();
+          return;
+        }
+        const actor = await requireQmsRole(ctx, db);
+        const result = await signTrainingTask(db, actor, readBody(ctx));
+        sendJson(ctx, result, 200);
+      } catch (err) {
+        handleActionError(ctx, err, '培训任务电子签收失败');
+      }
+      await next();
+    },
+
+    /**
+     * GET /api/qmsWorkbench:trainingMatrix
+     */
+    trainingMatrix: async (ctx: ActionContext, next: () => Promise<void>) => {
+      try {
+        if (requestMethod(ctx) !== 'GET') {
+          sendError(ctx, 405, 'METHOD_NOT_ALLOWED', '培训签收矩阵仅支持 GET 请求');
+          await next();
+          return;
+        }
+        await requireQmsRole(ctx, db, QMS_TRAINING_MANAGE_ROLES);
+        const params = readParams(ctx);
+        const result = await getTrainingMatrix(db, {
+          search: typeof params.search === 'string' ? params.search : undefined,
+          source: typeof params.source === 'string' ? params.source : undefined,
+          page: params.page !== undefined && Number.isFinite(Number(params.page)) ? Number(params.page) : undefined,
+          pageSize: params.pageSize !== undefined && Number.isFinite(Number(params.pageSize)) ? Number(params.pageSize) : undefined,
+          limit: params.limit !== undefined && Number.isFinite(Number(params.limit)) ? Number(params.limit) : undefined,
+          offset: params.offset !== undefined && Number.isFinite(Number(params.offset)) ? Number(params.offset) : undefined,
+        });
+        sendJson(ctx, result, 200);
+      } catch (err) {
+        handleActionError(ctx, err, '培训签收矩阵查询暂时不可用');
+      }
+      await next();
+    },
+
+    /**
+     * GET /api/qmsWorkbench:exportTrainingEvidence
+     */
+    exportTrainingEvidence: async (ctx: ActionContext, next: () => Promise<void>) => {
+      try {
+        if (requestMethod(ctx) !== 'GET') {
+          sendError(ctx, 405, 'METHOD_NOT_ALLOWED', '培训电子签收举证导出仅支持 GET 请求');
+          await next();
+          return;
+        }
+        await requireQmsRole(ctx, db, QMS_TRAINING_MANAGE_ROLES);
+        const params = readParams(ctx);
+        const rawDocId = Number(params.docId ?? 0);
+        const result = await exportTrainingEvidence(db, {
+          docId: Number.isSafeInteger(rawDocId) && rawDocId > 0 ? rawDocId : undefined,
+          status: typeof params.status === 'string' ? params.status : undefined,
+        });
+        if (typeof ctx.set === 'function') {
+          ctx.set('Cache-Control', 'no-store');
+        }
+        sendJson(ctx, result, 200);
+      } catch (err) {
+        handleActionError(ctx, err, '培训电子签收举证导出失败');
       }
       await next();
     },

@@ -26,6 +26,7 @@ import {
   WorkbenchLoading,
   WorkbenchPage,
   WorkbenchPageHeader,
+  WorkbenchPagination,
   type ChoiceOption,
   type WorkbenchColumn,
 } from '@soundworkbench/workbench-kit/patterns';
@@ -61,7 +62,7 @@ import {
 import type { QmsPageProps } from './DashboardPage';
 
 export interface CapaPageApi {
-  readonly listCapa: (params?: QmsCapaListParams, signal?: AbortSignal) => Promise<{ items: QmsCapaRecord[]; total: number }>;
+  readonly listCapa: (params?: QmsCapaListParams, signal?: AbortSignal) => Promise<{ items: QmsCapaRecord[]; total: number; page?: number; pageSize?: number }>;
   readonly getCapa: (id: number, signal?: AbortSignal) => Promise<{ item: QmsCapaRecord; sourceNcr: QmsNcrRecord | null }>;
   readonly createCapa: (payload: CreateCapaPayload) => Promise<{ item: QmsCapaRecord }>;
   readonly updateCapa: (payload: UpdateCapaPayload) => Promise<{ item: QmsCapaRecord }>;
@@ -235,27 +236,50 @@ function isVersionConflictError(err: unknown): boolean {
 }
 
 function parseCapaInitialUrlParams(): {
+  search: string;
+  status: string;
+  mode: string;
   pendingEcn: boolean;
+  page: number;
+  pageSize: number;
   detailId: number | null;
   detailCode: string | null;
 } {
   if (typeof window === 'undefined') {
-    return { pendingEcn: false, detailId: null, detailCode: null };
+    return {
+      search: '',
+      status: '',
+      mode: '',
+      pendingEcn: false,
+      page: 1,
+      pageSize: 50,
+      detailId: null,
+      detailCode: null,
+    };
   }
   const sp = new URLSearchParams(window.location.search);
+  const search = (sp.get('search') ?? '').trim();
+  const rawStatus = (sp.get('status') ?? '').trim();
+  const status = (QMS_CAPA_STATUSES as readonly string[]).includes(rawStatus) ? rawStatus : '';
+  const rawMode = (sp.get('mode') ?? '').trim();
+  const mode = (QMS_CAPA_MODES as readonly string[]).includes(rawMode) ? rawMode : '';
   const pendingRaw = sp.get('pendingEcn');
   const pendingEcn = pendingRaw === 'true' || pendingRaw === '1';
+  const rawPage = Number(sp.get('page') ?? 1);
+  const page = Number.isFinite(rawPage) && rawPage >= 1 ? Math.trunc(rawPage) : 1;
+  const rawPageSize = Number(sp.get('pageSize') ?? 50);
+  const pageSize = Number.isFinite(rawPageSize) && rawPageSize >= 1 ? Math.min(100, Math.trunc(rawPageSize)) : 50;
   const detailRaw = (sp.get('detail') ?? '').trim();
   if (!detailRaw) {
-    return { pendingEcn, detailId: null, detailCode: null };
+    return { search, status, mode, pendingEcn, page, pageSize, detailId: null, detailCode: null };
   }
   if (/^\d+$/.test(detailRaw)) {
     const num = Number(detailRaw);
     if (Number.isSafeInteger(num) && num > 0) {
-      return { pendingEcn, detailId: num, detailCode: null };
+      return { search, status, mode, pendingEcn, page, pageSize, detailId: num, detailCode: null };
     }
   }
-  return { pendingEcn, detailId: null, detailCode: detailRaw };
+  return { search, status, mode, pendingEcn, page, pageSize, detailId: null, detailCode: detailRaw };
 }
 
 export function CapaPage({
@@ -274,10 +298,13 @@ export function CapaPage({
   const [feedback, setFeedback] = useState<{ variant: 'default' | 'destructive'; text: string } | null>(null);
   const [versionConflict, setVersionConflict] = useState<{ message: string; targetId: number } | null>(null);
 
-  const [search, setSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState('');
-  const [modeFilter, setModeFilter] = useState('');
+  const [search, setSearch] = useState(initialUrlParams.search);
+  const [statusFilter, setStatusFilter] = useState(initialUrlParams.status);
+  const [modeFilter, setModeFilter] = useState(initialUrlParams.mode);
   const [pendingEcnOnly, setPendingEcnOnly] = useState(initialUrlParams.pendingEcn);
+  const [page, setPage] = useState(initialUrlParams.page);
+  const [pageSize] = useState(initialUrlParams.pageSize);
+  const isFirstUrlSyncRef = useRef(true);
 
   const [drawerMode, setDrawerMode] = useState<'closed' | 'view' | 'create'>(
     initialUrlParams.detailId !== null ? 'view' : 'closed',
@@ -308,6 +335,34 @@ export function CapaPage({
     detailAbortRef.current = null;
   }, []);
 
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (isFirstUrlSyncRef.current) {
+      isFirstUrlSyncRef.current = false;
+      return;
+    }
+    const sp = new URLSearchParams(window.location.search);
+    if (search.trim()) sp.set('search', search.trim());
+    else sp.delete('search');
+    if (statusFilter) sp.set('status', statusFilter);
+    else sp.delete('status');
+    if (modeFilter) sp.set('mode', modeFilter);
+    else sp.delete('mode');
+    if (pendingEcnOnly) sp.set('pendingEcn', '1');
+    else sp.delete('pendingEcn');
+    if (page > 1) sp.set('page', String(page));
+    else sp.delete('page');
+    if (pageSize !== 50) sp.set('pageSize', String(pageSize));
+    else sp.delete('pageSize');
+    const qs = sp.toString();
+    const nextUrl = `${window.location.pathname}${qs ? `?${qs}` : ''}`;
+    try {
+      window.history.replaceState({}, '', nextUrl);
+    } catch {
+      // Ignore history API errors in restricted environments.
+    }
+  }, [search, statusFilter, modeFilter, pendingEcnOnly, page, pageSize]);
+
   const loadList = useCallback(
     async (signal?: AbortSignal) => {
       setLoading(true);
@@ -319,6 +374,8 @@ export function CapaPage({
             status: statusFilter || undefined,
             mode: modeFilter || undefined,
             pendingEcnOnly: pendingEcnOnly || undefined,
+            page,
+            pageSize,
           },
           signal,
         );
@@ -334,7 +391,7 @@ export function CapaPage({
         if (!signal?.aborted) setLoading(false);
       }
     },
-    [api, search, statusFilter, modeFilter, pendingEcnOnly],
+    [api, search, statusFilter, modeFilter, pendingEcnOnly, page, pageSize],
   );
 
   useEffect(() => {
@@ -647,7 +704,7 @@ export function CapaPage({
         header: 'CAPA 单号',
         sortable: true,
         cell: (row) => (
-          <div className="qms-inline-row" data-capa-row-id={row.id}>
+          <div className="qms-code-cell whitespace-nowrap" data-capa-row-id={row.id}>
             <EntityLink
               href={`${QMS_ROUTES.capa}?full=${row.id}`}
               onClick={(event) => {
@@ -655,7 +712,7 @@ export function CapaPage({
                 openFullDetail(row);
               }}
             >
-              <span className="qms-code-mono">{row.capaCode}</span>
+              <span className="qms-code-mono whitespace-nowrap qms-nowrap">{row.capaCode}</span>
             </EntityLink>
             <StatusPill tone="info">{QMS_CAPA_MODE_LABELS[row.mode]}</StatusPill>
           </div>
@@ -668,7 +725,7 @@ export function CapaPage({
           <div>
             <div>{row.title}</div>
             {row.sourceNcrCode && (
-              <div className="qms-muted-text">来源 NCR：{row.sourceNcrCode}</div>
+              <div className="qms-muted-text whitespace-nowrap qms-nowrap">来源 NCR：{row.sourceNcrCode}</div>
             )}
           </div>
         ),
@@ -678,7 +735,7 @@ export function CapaPage({
         header: '当前阶段',
         sortable: true,
         cell: (row) => (
-          <span className="qms-code-mono">
+          <span className="qms-code-mono whitespace-nowrap qms-nowrap">
             D{row.currentStage} / D8
           </span>
         ),
@@ -688,14 +745,16 @@ export function CapaPage({
         header: 'PLM ECN 门控',
         cell: (row) =>
           row.requiresEcn ? (
-            <div className="qms-inline-row">
+            <div className="qms-code-cell whitespace-nowrap">
               <StatusPill tone={ecnStatusTone(row.linkedEcnStatus)}>
                 {QMS_ECN_STATUS_LABELS[row.linkedEcnStatus]}
               </StatusPill>
-              {row.linkedEcnCode && <span className="qms-code-mono">{row.linkedEcnCode}</span>}
+              {row.linkedEcnCode && (
+                <span className="qms-code-mono whitespace-nowrap qms-nowrap">{row.linkedEcnCode}</span>
+              )}
             </div>
           ) : (
-            <span className="qms-muted-text">无需 ECN</span>
+            <span className="qms-muted-text whitespace-nowrap qms-nowrap">无需 ECN</span>
           ),
       },
       {
@@ -978,6 +1037,7 @@ export function CapaPage({
   }
 
   const hasActiveFilters = Boolean(search.trim() || statusFilter || modeFilter || pendingEcnOnly);
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
 
   return (
     <WorkbenchPage as="main">
@@ -1027,13 +1087,29 @@ export function CapaPage({
             error={error}
             onRetry={() => void loadList()}
             empty="当前筛选条件下暂无 8D/CAPA 记录"
+            pagination={
+              <WorkbenchPagination
+                label="纠正预防台账分页"
+                previous="上一页"
+                next="下一页"
+                offset={(page - 1) * pageSize}
+                nextOffset={page * pageSize < total ? page * pageSize : null}
+                pageSize={pageSize}
+                total={total}
+                totalPages={totalPages}
+                onChange={(nextOffset) => setPage(Math.floor(nextOffset / pageSize) + 1)}
+              />
+            }
             toolbar={
               <WorkbenchDataTableToolbar
                 search={{
                   'aria-label': '搜索 CAPA 单号、物料编码、ECN 编号或标题',
                   placeholder: '搜索单号、物料编码、ECN 编号或标题…',
                   value: search,
-                  onChange: (e) => setSearch(e.target.value),
+                  onChange: (e) => {
+                    setSearch(e.target.value);
+                    setPage(1);
+                  },
                 }}
                 filters={
                   <>
@@ -1041,19 +1117,28 @@ export function CapaPage({
                       label="状态筛选"
                       value={statusFilter}
                       options={STATUS_FILTER_OPTIONS}
-                      onValueChange={setStatusFilter}
+                      onValueChange={(val) => {
+                        setStatusFilter(val);
+                        setPage(1);
+                      }}
                     />
                     <Select
                       label="分级模式"
                       value={modeFilter}
                       options={MODE_FILTER_OPTIONS}
-                      onValueChange={setModeFilter}
+                      onValueChange={(val) => {
+                        setModeFilter(val);
+                        setPage(1);
+                      }}
                     />
                     <Label className="qms-inline-row">
                       <Switch
                         aria-label="仅看待 ECN 解锁"
                         checked={pendingEcnOnly}
-                        onCheckedChange={setPendingEcnOnly}
+                        onCheckedChange={(checked) => {
+                          setPendingEcnOnly(checked);
+                          setPage(1);
+                        }}
                       />
                       <span>仅看待 ECN 解锁</span>
                     </Label>
@@ -1065,6 +1150,7 @@ export function CapaPage({
                   setStatusFilter('');
                   setModeFilter('');
                   setPendingEcnOnly(false);
+                  setPage(1);
                 }}
                 summary={`共 ${total} 条纠正预防记录`}
               />

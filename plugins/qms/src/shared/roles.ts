@@ -96,6 +96,22 @@ export const QMS_CAPA_WRITE_ROLES = [
   'qms_sqe',
 ] as const;
 
+export const QMS_SCAR_WRITE_ROLES = [
+  'root',
+  'admin',
+  'qms_admin',
+  'qms_qa_mgr',
+  'qms_sqe',
+] as const;
+
+export const QMS_TRAINING_MANAGE_ROLES = [
+  'root',
+  'admin',
+  'qms_admin',
+  'qms_qa_mgr',
+  'qms_doc_ctrl',
+] as const;
+
 export interface QmsCapabilities {
   readonly canAccessWorkbench: boolean;
   readonly canViewBlueprint: boolean;
