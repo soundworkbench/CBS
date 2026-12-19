@@ -448,9 +448,17 @@ export function projectWorkbenchCases() {
     expect(riskView.container.querySelector('[data-ledger-footer="true"]')?.textContent).not.toContain('已选');
     fireEvent.click(screen.getByRole('checkbox', { name: '选择风险 RSK-S-0' }));
     fireEvent.click(riskView.container.querySelector('[data-risk-row="RSK-S-0"]')!);
-    await act(async () => {
+    const confirmRisk = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
+    try {
       fireEvent.click(screen.getByRole('button', { name: '删除' }));
-    });
+      expect(onDeleteRisk).not.toHaveBeenCalled();
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: '删除' }));
+      });
+      expect(confirmRisk).toHaveBeenCalledTimes(2);
+    } finally {
+      confirmRisk.mockRestore();
+    }
     expect(onDeleteRisk).toHaveBeenCalledWith(1, 1);
     expect(riskView.container.querySelector('[data-ledger-footer="true"]')?.textContent).not.toContain('已选');
     riskView.unmount();

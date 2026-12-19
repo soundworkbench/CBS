@@ -4,12 +4,12 @@ import { Button, Switch, Table, TableBody, TableCell, TableHead, TableHeader, Ta
 import { requestAction } from '../api/workbenchApi';
 import { cardContainerStyle, COLLAB_BORDER } from './collabStyles';
 
-interface Rule { immediate: boolean; daily: boolean; workdaysOnly: boolean; dry_run: boolean; version: number }
+interface Rule { taskAssignment?: boolean; taskDryRun?: boolean; immediate: boolean; daily: boolean; workdaysOnly: boolean; dry_run: boolean; version: number }
 interface Log extends Rule {
   id: string; time: string; operator: string; trigger?: 'immediate' | 'daily' | 'manual';
   pending: number; sent: number; skipped: number; failed: number; ecrNo?: string;
 }
-interface Settings { enabled: boolean; rule: Rule; logs?: Log[] }
+interface Settings { taskEnabled?: boolean; enabled: boolean; rule: Rule; logs?: Log[] }
 const labels = { immediate: '发起会签时提醒', daily: '定时催办（北京时间 09:00）', dry_run: '仅预演' };
 const triggers = { immediate: '发起会签', daily: '定时催办', manual: '手动执行' };
 const frequency = (workdaysOnly: boolean) => workdaysOnly ? '仅工作日' : '每日';
@@ -74,6 +74,18 @@ export function SignoffReminderRules({ client }: { client: APIClientLike | null 
           </label>)}
         </div>
       </fieldset>
+      <h3 style={heading}>研发任务</h3>
+      <div style={optionRow}>
+        <label style={optionLabel}>
+          <Switch aria-label="任务指派通知" checked={draft.taskAssignment === true} disabled={busy}
+            onCheckedChange={taskAssignment => setDraft({ ...draft, taskAssignment })} />任务指派通知
+        </label>
+        <label style={optionLabel}>
+          <Switch aria-label="任务指派仅预演" checked={draft.taskDryRun !== false} disabled={busy}
+            onCheckedChange={taskDryRun => setDraft({ ...draft, taskDryRun })} />任务指派仅预演
+        </label>
+        <span>{state.taskEnabled ? '发送须通过直达白名单和实时卡片策略' : '任务通知环境开关已关闭，仅记录预演'}</span>
+      </div>
       <div style={{ ...optionRow, gap: 8 }}>
         <Button disabled={busy} onClick={() => load('save')}>保存规则</Button>
         <Button disabled={busy} variant="outline" onClick={() => load('preview')}>预演未签催办</Button>

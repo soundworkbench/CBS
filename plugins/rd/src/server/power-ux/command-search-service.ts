@@ -317,13 +317,13 @@ async function searchProjects(
     const sql = q
       ? `SELECT "id", "work_item_id", "name", "line_name", "stage", "status", "is_key_project", "is_test"
          FROM "rd_projects"
-         WHERE ("name" ILIKE $1 ESCAPE '\\' OR "work_item_id" ILIKE $1 ESCAPE '\\' OR COALESCE("line_name", '') ILIKE $1 ESCAPE '\\' OR COALESCE("stage", '') ILIKE $1 ESCAPE '\\')
+         WHERE deleted_at IS NULL AND ("name" ILIKE $1 ESCAPE '\\' OR "work_item_id" ILIKE $1 ESCAPE '\\' OR COALESCE("line_name", '') ILIKE $1 ESCAPE '\\' OR COALESCE("stage", '') ILIKE $1 ESCAPE '\\')
          ${testClause}
          ORDER BY "is_key_project" DESC, "id" DESC
          LIMIT $2`
       : `SELECT "id", "work_item_id", "name", "line_name", "stage", "status", "is_key_project", "is_test"
          FROM "rd_projects"
-         WHERE 1 = 1 ${testClause}
+         WHERE deleted_at IS NULL AND 1 = 1 ${testClause}
          ORDER BY "is_key_project" DESC, "id" DESC
          LIMIT $1`;
     const raw = await seq.query(sql, { bind: q ? [pattern, limit] : [limit] });
@@ -364,12 +364,12 @@ async function searchTasks(
     const sql = q
       ? `SELECT "id", "task_code", "project_id", "phase", "title", "priority", "status", "owner_role"
          FROM "rd_ipd_tasks"
-         WHERE ("task_code" ILIKE $1 ESCAPE '\\' OR "title" ILIKE $1 ESCAPE '\\' OR "project_id" ILIKE $1 ESCAPE '\\' OR "phase" ILIKE $1 ESCAPE '\\')
+         WHERE deleted_at IS NULL AND ("task_code" ILIKE $1 ESCAPE '\\' OR "title" ILIKE $1 ESCAPE '\\' OR "project_id" ILIKE $1 ESCAPE '\\' OR "phase" ILIKE $1 ESCAPE '\\')
          ORDER BY "id" DESC
          LIMIT $2`
       : `SELECT "id", "task_code", "project_id", "phase", "title", "priority", "status", "owner_role"
          FROM "rd_ipd_tasks"
-         ORDER BY "id" DESC
+         WHERE deleted_at IS NULL ORDER BY "id" DESC
          LIMIT $1`;
     const raw = await seq.query(sql, { bind: q ? [pattern, limit] : [limit] });
     return extractQueryRows(raw).slice(0, limit).map((r) => mapTaskHit(toPlain(r)));
@@ -403,12 +403,12 @@ async function searchIssues(
     const sql = q
       ? `SELECT "id", "issue_code", "project_id", "product_code", "title", "source_type", "severity", "status"
          FROM "rd_ipd_issues"
-         WHERE ("issue_code" ILIKE $1 ESCAPE '\\' OR "title" ILIKE $1 ESCAPE '\\' OR COALESCE("product_code", '') ILIKE $1 ESCAPE '\\' OR "project_id" ILIKE $1 ESCAPE '\\')
+         WHERE deleted_at IS NULL AND ("issue_code" ILIKE $1 ESCAPE '\\' OR "title" ILIKE $1 ESCAPE '\\' OR COALESCE("product_code", '') ILIKE $1 ESCAPE '\\' OR "project_id" ILIKE $1 ESCAPE '\\')
          ORDER BY "id" DESC
          LIMIT $2`
       : `SELECT "id", "issue_code", "project_id", "product_code", "title", "source_type", "severity", "status"
          FROM "rd_ipd_issues"
-         ORDER BY "id" DESC
+         WHERE deleted_at IS NULL ORDER BY "id" DESC
          LIMIT $1`;
     const raw = await seq.query(sql, { bind: q ? [pattern, limit] : [limit] });
     return extractQueryRows(raw).slice(0, limit).map((r) => mapIssueHit(toPlain(r)));

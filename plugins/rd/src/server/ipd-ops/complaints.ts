@@ -138,13 +138,13 @@ export class Complaints {
     // An expired create is still retried from its original routing snapshot until confirmed.
     const rows = await this.sql(`SELECT 1 FROM rd_complaint_claims c
       JOIN rd_ipd_issues i ON i.id=c.issue_id
-      WHERE c.payload->>'operation'='create' AND i.external_record_id IS NULL
+      WHERE i.deleted_at IS NULL AND c.payload->>'operation'='create' AND i.external_record_id IS NULL
         AND (c.payload->'fields'->>'productLine'=$1
           OR ($1='电声' AND c.payload->'fields'->>'productLine'='电声异响'))
         AND COALESCE(c.payload->>'tableKey', i.external_table_key, $2)=$2
       UNION ALL
       SELECT 1 FROM rd_ipd_issues
-      WHERE source_type='customer_complaint' AND external_record_id IS NULL AND issue_code=$3
+      WHERE deleted_at IS NULL AND source_type='customer_complaint' AND external_record_id IS NULL AND issue_code=$3
       LIMIT 1`, [remote.fields.productLine, remote.tableKey, remote.complaint_code ?? null]);
     return rows.length > 0;
   }
@@ -241,7 +241,7 @@ export class Complaints {
     }
     next.local_edited_fields = [...edited].sort();
     const saved = prev ? await this.update(prev, next) : toPlain(await this.model.create({
-      ...next, issue_code: 'CC-' + randomUUID(), source_type: 'customer_complaint', source_system: 'native', lock_version: 1,
+      ...next, created_by_user_id: remote ? null : this.actor.userId, issue_code: 'CC-' + randomUUID(), source_type: 'customer_complaint', source_system: 'native', lock_version: 1,
     }, { transaction: this.tx }));
     const issueId = Number(saved.id);
     const clearedLease = Boolean(prev && remote && (await this.sql(
@@ -313,7 +313,7 @@ export class Complaints {
     await this.gate();
     const rows = await this.sql(`SELECT i.*, c.payload AS leased FROM rd_ipd_issues i
       LEFT JOIN rd_complaint_claims c ON c.issue_id=i.id
-      WHERE i.source_type='customer_complaint' AND i.source_system='native'
+      WHERE i.deleted_at IS NULL AND i.source_type='customer_complaint' AND i.source_system='native'
         AND jsonb_array_length(i.local_edited_fields)>0 AND (c.expires_at IS NULL OR c.expires_at<=now())
       ORDER BY i.id LIMIT $1 FOR UPDATE OF i SKIP LOCKED`, [limit]);
     const items = [];
