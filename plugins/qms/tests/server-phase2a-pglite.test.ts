@@ -184,6 +184,34 @@ describe('QMS Phase 2A PGlite PostgreSQL E2E (NCR/MRB/Ex-Lock/Void/Escalate/CAPA
         expect(blockedMrb.status).toBe(403);
       }
 
+      // 4b. Anti-bypass: QE and QA Mgr MUST NOT be allowed to turn off isExplosionProof via updateNcr!
+      for (const userId of [3, 2]) {
+        const downgradeCtx = makeCtx({
+          method: 'POST',
+          userId,
+          body: {
+            id: exNcr.id,
+            isExplosionProof: false,
+          },
+        });
+        await actions.updateNcr(downgradeCtx, async () => {});
+        expect(downgradeCtx.status).toBe(403);
+        expect((downgradeCtx.body as { error: { code: string } }).error.code).toBe('EX_FLAG_LOCKED');
+      }
+
+      // QE can still edit non-security fields on an explosion-proof NCR while keeping isExplosionProof = true
+      const benignEditCtx = makeCtx({
+        method: 'POST',
+        userId: 3,
+        body: {
+          id: exNcr.id,
+          quarantineLocation: '红牌隔离区 R-02',
+        },
+      });
+      await actions.updateNcr(benignEditCtx, async () => {});
+      expect(benignEditCtx.status).toBe(200);
+      expect((benignEditCtx.body as { item: { isExplosionProof: boolean } }).item.isExplosionProof).toBe(true);
+
       // 5. qms_admin without dualSignReason -> 400
       const adminNoReason = makeCtx({
         method: 'POST',
@@ -220,6 +248,32 @@ describe('QMS Phase 2A PGlite PostgreSQL E2E (NCR/MRB/Ex-Lock/Void/Escalate/CAPA
       const dupEscalate = makeCtx({ method: 'POST', userId: 3, body: { ncrId: exNcr.id } });
       await actions.escalateNcrToCapa(dupEscalate, async () => {});
       expect(dupEscalate.status).toBe(409);
+
+      // Duplicate link via createCapa(sourceNcrId) MUST be rejected (409) and must NOT overwrite NCR.linked_capa_id
+      const dupCreateCapa = makeCtx({
+        method: 'POST',
+        userId: 3,
+        body: {
+          title: '试图重复关联同一张 NCR 的第二张 CAPA',
+          sourceNcrId: exNcr.id,
+          partCode: 'MAT-EX-900',
+        },
+      });
+      await actions.createCapa(dupCreateCapa, async () => {});
+      expect(dupCreateCapa.status).toBe(409);
+      expect((dupCreateCapa.body as { error: { code: string } }).error.code).toBe('ALREADY_ESCALATED');
+
+      const ncrAfterDupCapa = await pg.query<{ linked_capa_id: string; linked_capa_code: string }>(
+        `SELECT "linked_capa_id", "linked_capa_code" FROM "qms_ncr" WHERE "id" = $1`,
+        [exNcr.id],
+      );
+      expect(Number(ncrAfterDupCapa.rows[0]?.linked_capa_id)).toBe(escalated.capa.id);
+      expect(ncrAfterDupCapa.rows[0]?.linked_capa_code).toBe(escalated.capa.capaCode);
+      const capaCountForNcr = await pg.query<{ cnt: number }>(
+        `SELECT COUNT(*)::int AS cnt FROM "qms_capa" WHERE "source_ncr_id" = $1`,
+        [exNcr.id],
+      );
+      expect(capaCountForNcr.rows[0]?.cnt).toBe(1);
 
       // 7. Dashboard summary reflects real open explosion-proof NCR + pending ECN CAPA
       const dashCtx1 = makeCtx({ method: 'GET', userId: 5 });

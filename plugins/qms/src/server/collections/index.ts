@@ -19,6 +19,7 @@ export const QMS_CORE_INDEX_NAMES = [
   'idx_qms_capa_status',
   'idx_qms_capa_ecn',
   'idx_qms_capa_ncr',
+  'uq_qms_capa_src_ncr',
   'idx_qms_capa_created',
 ] as const;
 
@@ -245,6 +246,7 @@ export const QMS_CORE_DDL_STATEMENTS: readonly string[] = [
   `CREATE INDEX IF NOT EXISTS "idx_qms_capa_status" ON "qms_capa" ("status", "created_at")`,
   `CREATE INDEX IF NOT EXISTS "idx_qms_capa_ecn" ON "qms_capa" ("requires_ecn", "linked_ecn_status")`,
   `CREATE INDEX IF NOT EXISTS "idx_qms_capa_ncr" ON "qms_capa" ("source_ncr_id")`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS "uq_qms_capa_src_ncr" ON "qms_capa" ("source_ncr_id") WHERE "source_ncr_id" IS NOT NULL`,
   `CREATE INDEX IF NOT EXISTS "idx_qms_capa_created" ON "qms_capa" ("created_at")`,
 ];
 

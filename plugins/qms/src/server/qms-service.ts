@@ -438,13 +438,23 @@ export async function updateNcrRecord(
 ): Promise<QmsNcrRecord> {
   const input = parseOrThrow(updateNcrSchema, rawInput);
   return withQmsTransaction(db, async (tx) => {
-    const existingRows = await execSql(db, `SELECT * FROM "qms_ncr" WHERE "id" = $1 LIMIT 1`, [input.id], tx);
+    const existingRows = await execSql(db, `SELECT * FROM "qms_ncr" WHERE "id" = $1 FOR UPDATE`, [input.id], tx);
     if (!existingRows.length) {
       throw new QmsAccessError('NOT_FOUND', 404, '未找到指定的不合格品记录');
     }
     const before = mapNcrRow(existingRows[0]!);
     if (before.status === 'voided' || before.status === 'closed') {
       throw new QmsAccessError('INVALID_STATE', 409, '已关闭或已作废的不合格品单禁止修改');
+    }
+
+    const nextIsExplosionProof = input.isExplosionProof ?? before.isExplosionProof;
+    const isDowngradingExFlag = before.isExplosionProof && !nextIsExplosionProof;
+    if (isDowngradingExFlag && !actor.capabilities.canApproveExConcession) {
+      throw new QmsAccessError(
+        'EX_FLAG_LOCKED',
+        403,
+        '防爆安全关键件标识已锁定，禁止普通角色解除防爆标记，仅质量管理员可调整',
+      );
     }
 
     const nowIso = new Date().toISOString();
@@ -476,7 +486,7 @@ export async function updateNcrRecord(
         cleanText(input.whereUsedSummary ?? before.whereUsedSummary, 1000),
         cleanText(input.lotNo ?? before.lotNo, 100),
         input.defectQty ?? before.defectQty,
-        input.isExplosionProof ?? before.isExplosionProof,
+        nextIsExplosionProof,
         cleanText(input.quarantineLocation ?? before.quarantineLocation, 160),
         cleanText(input.description ?? before.description, 2000),
         input.status ?? before.status,
@@ -489,13 +499,15 @@ export async function updateNcrRecord(
     await appendQmsAuditLog(
       db,
       {
-        eventType: 'ncr_recorded',
+        eventType: isDowngradingExFlag ? 'sensitive_action' : 'ncr_recorded',
         actor,
         entityType: 'qms_ncr',
         entityId: after.ncrCode,
         beforeJson: { status: before.status, defectQty: before.defectQty, isExplosionProof: before.isExplosionProof },
         afterJson: { status: after.status, defectQty: after.defectQty, isExplosionProof: after.isExplosionProof },
-        reason: `更新不合格品单 ${after.ncrCode}`,
+        reason: isDowngradingExFlag
+          ? `质量管理员解除防爆安全件标识 ${after.ncrCode}`
+          : `更新不合格品单 ${after.ncrCode}`,
       },
       tx,
     );
@@ -650,7 +662,7 @@ export async function escalateNcrToCapaRecord(
 ): Promise<{ ncr: QmsNcrRecord; capa: QmsCapaRecord }> {
   const input = parseOrThrow(escalateNcrSchema, rawInput);
   return withQmsTransaction(db, async (tx) => {
-    const ncrRows = await execSql(db, `SELECT * FROM "qms_ncr" WHERE "id" = $1 LIMIT 1`, [input.ncrId], tx);
+    const ncrRows = await execSql(db, `SELECT * FROM "qms_ncr" WHERE "id" = $1 FOR UPDATE`, [input.ncrId], tx);
     if (!ncrRows.length) {
       throw new QmsAccessError('NOT_FOUND', 404, '未找到指定的不合格品记录');
     }
@@ -663,6 +675,19 @@ export async function escalateNcrToCapaRecord(
         'ALREADY_ESCALATED',
         409,
         `该不合格品单已关联纠正预防单 ${ncr.linkedCapaCode ?? ncr.linkedCapaId}`,
+      );
+    }
+    const existingCapaRows = await execSql(
+      db,
+      `SELECT "id", "capa_code" FROM "qms_capa" WHERE "source_ncr_id" = $1 LIMIT 1`,
+      [ncr.id],
+      tx,
+    );
+    if (existingCapaRows.length) {
+      throw new QmsAccessError(
+        'ALREADY_ESCALATED',
+        409,
+        `该不合格品单已关联纠正预防单 ${existingCapaRows[0]!.capa_code ?? existingCapaRows[0]!.id}`,
       );
     }
 
@@ -815,11 +840,40 @@ export async function createCapaRecord(
   return withQmsTransaction(db, async (tx) => {
     let sourceNcrCode = '';
     if (input.sourceNcrId) {
-      const ncrRows = await execSql(db, `SELECT "id", "ncr_code" FROM "qms_ncr" WHERE "id" = $1 LIMIT 1`, [input.sourceNcrId], tx);
+      const ncrRows = await execSql(
+        db,
+        `SELECT "id", "ncr_code", "status", "linked_capa_id", "linked_capa_code" FROM "qms_ncr" WHERE "id" = $1 FOR UPDATE`,
+        [input.sourceNcrId],
+        tx,
+      );
       if (!ncrRows.length) {
         throw new QmsAccessError('NOT_FOUND', 404, '关联的来源 NCR 不存在');
       }
-      sourceNcrCode = String(ncrRows[0]!.ncr_code ?? '');
+      const sourceNcr = ncrRows[0]!;
+      if (String(sourceNcr.status ?? '') === 'voided') {
+        throw new QmsAccessError('INVALID_STATE', 409, '已作废的不合格品单无法关联新建 8D/CAPA');
+      }
+      if (sourceNcr.linked_capa_id !== null && sourceNcr.linked_capa_id !== undefined) {
+        throw new QmsAccessError(
+          'ALREADY_ESCALATED',
+          409,
+          `来源不合格品单已关联纠正预防单 ${sourceNcr.linked_capa_code ?? sourceNcr.linked_capa_id}，禁止重复关联或覆盖`,
+        );
+      }
+      const existingCapaRows = await execSql(
+        db,
+        `SELECT "id", "capa_code" FROM "qms_capa" WHERE "source_ncr_id" = $1 LIMIT 1`,
+        [input.sourceNcrId],
+        tx,
+      );
+      if (existingCapaRows.length) {
+        throw new QmsAccessError(
+          'ALREADY_ESCALATED',
+          409,
+          `来源不合格品单已关联纠正预防单 ${existingCapaRows[0]!.capa_code ?? existingCapaRows[0]!.id}，禁止重复关联或覆盖`,
+        );
+      }
+      sourceNcrCode = String(sourceNcr.ncr_code ?? '');
     }
 
     const linkedEcnStatus: QmsEcnStatus = input.requiresEcn
@@ -866,12 +920,18 @@ export async function createCapaRecord(
     const created = mapCapaRow(inserted[0]!);
 
     if (created.sourceNcrId) {
-      await execSql(
+      const updatedNcr = await execSql(
         db,
-        `UPDATE "qms_ncr" SET "linked_capa_id" = $2, "linked_capa_code" = $3, "updated_at" = $4, "updatedAt" = $4 WHERE "id" = $1`,
+        `UPDATE "qms_ncr"
+         SET "linked_capa_id" = $2, "linked_capa_code" = $3, "updated_at" = $4, "updatedAt" = $4
+         WHERE "id" = $1 AND "linked_capa_id" IS NULL
+         RETURNING "id"`,
         [created.sourceNcrId, created.id, created.capaCode, nowIso],
         tx,
       );
+      if (!updatedNcr.length) {
+        throw new QmsAccessError('ALREADY_ESCALATED', 409, '来源不合格品单已关联纠正预防单，禁止重复关联或覆盖');
+      }
     }
 
     await appendQmsAuditLog(

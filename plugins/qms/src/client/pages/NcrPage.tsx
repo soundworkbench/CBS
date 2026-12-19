@@ -400,6 +400,13 @@ export function NcrPage({
     setDrawerMode('edit');
   };
 
+  const editingRecord = useMemo(
+    () => (activeId !== null ? rows.find((r) => r.id === activeId) ?? (detailData?.item.id === activeId ? detailData.item : null) : null),
+    [rows, activeId, detailData],
+  );
+  const isExFlagLocked =
+    drawerMode === 'edit' && Boolean(editingRecord?.isExplosionProof) && !capabilities.canApproveExConcession;
+
   const updateFormField = <K extends keyof NcrFormState>(key: K, value: NcrFormState[K]) => {
     setForm((prev) => ({ ...prev, [key]: value }));
     setFormDirty(true);
@@ -418,7 +425,7 @@ export function NcrPage({
         whereUsedSummary: form.whereUsedSummary.trim(),
         lotNo: form.lotNo.trim(),
         defectQty: Math.max(1, Number(form.defectQty) || 1),
-        isExplosionProof: form.isExplosionProof,
+        isExplosionProof: isExFlagLocked ? true : form.isExplosionProof,
         quarantineLocation: form.quarantineLocation.trim(),
         description: form.description.trim(),
         ownerName: form.ownerName.trim(),
@@ -1077,9 +1084,17 @@ export function NcrPage({
               <Switch
                 aria-label="防爆安全关键件"
                 checked={form.isExplosionProof}
-                onCheckedChange={(checked) => updateFormField('isExplosionProof', checked)}
+                disabled={isExFlagLocked}
+                onCheckedChange={(checked) => {
+                  if (isExFlagLocked && !checked) return;
+                  updateFormField('isExplosionProof', checked);
+                }}
               />
-              <span>标记为防爆安全关键件（开启特采红线硬锁）</span>
+              <span>
+                {isExFlagLocked
+                  ? '防爆安全关键件标识已锁定（仅质量管理员可解除）'
+                  : '标记为防爆安全关键件（开启特采红线硬锁）'}
+              </span>
             </Label>
 
             <div className="qms-field">
