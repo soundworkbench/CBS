@@ -80,6 +80,21 @@ describe('本地工作项删除', () => {
     await expect(deleteIpdTask(db, id, { ...admin, cascade: true })).rejects.toMatchObject({ status: 403 });
     expect((await tasks.findOne({ where: { id } })).deleted_at).toBeUndefined();
   });
+  it('denies synced project creator fallback lpdt_role_code from deleting others local items without manager ID', async () => {
+    const { db, model } = await setup('meegle', 'meegle', true);
+    for (const [table, remove] of [
+      ['rd_ipd_tasks', deleteIpdTask], ['rd_ipd_issues', deleteIpdIssue], ['rd_ipd_risks', deleteIpdRisk],
+    ] as const) {
+      const { id } = await model(table).create(input);
+      await expect(remove(db, id, manager)).rejects.toMatchObject({ status: 403 });
+      expect((await model(table).findOne({ where: { id } })).deleted_at).toBeUndefined();
+    }
+    // Explicit project_manager_user_id on a synced project is still authorized
+    await model('rd_projects').update({ project_manager_user_id: '3' }, { where: { work_item_id: 'A' } });
+    const { id: taskId } = await model('rd_ipd_tasks').create(input);
+    await deleteIpdTask(db, taskId, manager);
+    expect((await model('rd_ipd_tasks').findOne({ where: { id: taskId } })).deleted_at).toBeInstanceOf(Date);
+  });
   it('rejects a forged session administrator at the named action', async () => {
     const { db, model } = await setup();
     await model('rolesUsers').create({ userId: '2', roleName: 'rd_member' });

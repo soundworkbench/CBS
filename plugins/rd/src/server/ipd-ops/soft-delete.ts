@@ -30,10 +30,13 @@ async function manages(db: Database, projectId: string, actorId: string, transac
   const project = toPlain(await db.getCollection('rd_projects')?.model.findOne({
     where: { work_item_id: projectId }, transaction, lock: true,
   }));
-  if (project.deleted_at) return false;
+  if (!project.id || project.deleted_at) return false;
   const managerId = project.project_manager_user_id ?? project.raw_json?.project_manager_user_id;
   if (managerId) return String(managerId) === actorId;
-  // Legacy project managers are stored as names. Never authorize a namesake or a role label.
+  // Synced projects fall back lpdt_role_code to the creator when no manager role is set;
+  // only trust name-based matching on positively confirmed native projects.
+  if (project.source !== 'native' || project.data_source !== 'native') return false;
+  // Legacy native project managers are stored as names. Never authorize a namesake or a role label.
   const name = String(project.lpdt_role_code ?? '').trim();
   if (!name || /^(PDT经理|项目经理|LPDT)$/i.test(name)) return false;
   const matches = (await readEmployeeDirectory(db, transaction)).entries.filter(p => p.name === name);
