@@ -8,6 +8,7 @@ import { formatProjectDisplayName } from '../ui/formatFileSize';
 import { useListPage } from '../ui/useListPage';
 import {
   Button,
+  WorkbenchDataCard,
   WorkbenchDataTableToolbar,
   WorkbenchFacetedFilter,
   WorkbenchPageHeader,
@@ -529,7 +530,7 @@ export function UnifiedIssuesView({
         )}
       </div>
 
-      <div className="rd-ledger-card cs-sheet-panel rd-list-card border-border">
+      <WorkbenchDataCard className="rd-list-card border-border">
         <WorkbenchDataTableToolbar
           search={{
             'aria-label': '搜索问题', placeholder: '搜索编号、标题、产品编码…',
@@ -626,7 +627,7 @@ export function UnifiedIssuesView({
             {pagination}
           </>}
         />
-      </div>
+      </WorkbenchDataCard>
 
       {rules && showRule && !readOnly && <ComplaintRuleDrawer onClose={() => setRules(false)} />}
       {complaint && <ComplaintDrawer key={complaint} id={complaint} projectId={projectId} projects={availableProjects}

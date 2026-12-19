@@ -1,4 +1,9 @@
-import { checkPreviewRequest, servePreview } from './preview/response';
+import {
+  checkPreviewRequest,
+  probeLocalEncryptedPreview,
+  sendTerminalEncryptedPreview,
+  servePreview,
+} from './preview/response';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -332,6 +337,14 @@ export function createDrawingPkgActions(
               404,
               `受控图纸实体缺失（${authz.preferredStoragePath}）`,
             );
+          }
+          if (preview === 'file' && !getQueryString(ctx, 'member')) {
+            const probed = await probeLocalEncryptedPreview(localPath);
+            if (probed.encrypted) {
+              sendTerminalEncryptedPreview(ctx, probed.sizeBytes);
+              await next();
+              return;
+            }
           }
           buffer = readFileSync(localPath);
         } else {

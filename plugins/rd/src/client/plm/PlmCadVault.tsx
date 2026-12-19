@@ -509,9 +509,7 @@ export function PlmCadVault({
                         <td>
                           <button
                             type="button"
-                            className={`cs-btn plm-btn-sm ${
-                              isCheckedOut ? 'cs-btn--primary' : 'cs-btn--secondary'
-                            }`}
+                            className="cs-btn plm-btn-sm cs-btn--secondary"
                             data-plm-cad-lock-btn={file.fileName}
                             disabled={isBusy}
                             onClick={(e) => {

@@ -49,6 +49,7 @@ export interface BuildPlmDrawerArgs {
   releasePkgs: PlmReleasePackage[];
   overview: PlmBomOverviewResponse | null;
   bomResponse: PlmBomResponse | null;
+  productTypeLabels?: Record<string, string | undefined>;
   bomSelection: ClientPlmBomSelection;
   busyFileKey: string | null;
   transitioningEcn: boolean;
@@ -121,6 +122,7 @@ export function buildPlmDrawerPayload(args: BuildPlmDrawerArgs): PlmDrawerPayloa
     releasePkgs,
     overview,
     bomResponse,
+    productTypeLabels,
     bomSelection,
     busyFileKey,
     transitioningEcn,
@@ -201,6 +203,7 @@ export function buildPlmDrawerPayload(args: BuildPlmDrawerArgs): PlmDrawerPayloa
       body: (
         <PlmPartDetailContent
           part={part}
+          productTypeLabels={productTypeLabels ?? bomResponse?.productTypeLabels}
           engineeringOnly={activeDrawer.engineeringOnly}
           onPartDataChanged={onPartDataChanged}
           whereUsed={activeDrawer.whereUsed ?? undefined}

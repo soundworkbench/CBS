@@ -476,6 +476,17 @@ describe('SSOT Wave 1 Frontend: 5-Line 4-Level Product Tree, 3-Tier Images & Tec
     );
 
     await waitFor(() => {
+      expect(screen.getByText('测试传声器')).toBeTruthy();
+    });
+
+    // Defaults to level-2 (lines + families) with internal codes hidden
+    expect(container.querySelector('[data-product-card="EL-MIC-01"]')).toBeNull();
+    expect(container.textContent).not.toContain('EL.1');
+    expect(container.textContent).not.toContain('SER-EL-FREEFIELD');
+
+    // Expand all levels via quick depth toggle (`全展`)
+    fireEvent.click(container.querySelector('[data-tree-depth="all"]') as HTMLElement);
+    await waitFor(() => {
       expect(screen.getByText('自由场标准传声器 A1')).toBeTruthy();
     });
 
@@ -488,11 +499,11 @@ describe('SSOT Wave 1 Frontend: 5-Line 4-Level Product Tree, 3-Tier Images & Tec
     expect(container.textContent).not.toContain('工业销售部');
     expect(container.textContent).not.toContain('公研中心');
 
-    // Text-only 5 Segmented Tabs: 产品树 | 列表 | 卡片 | 生命周期 | 数据对账
+    // Text-only 4 Segmented Tabs: 列表 | 卡片 | 生命周期 | 数据对账
     const tabLabels = Array.from(container.querySelectorAll('[data-products-tab]')).map((el) =>
       el.textContent?.trim(),
     );
-    expect(tabLabels).toEqual(['产品树', '列表', '卡片', '生命周期', '数据对账']);
+    expect(tabLabels).toEqual(['列表', '卡片', '生命周期', '数据对账']);
 
     // 4-level hierarchy: EL.1 has Series (SER-EL-FREEFIELD -> depth="series");
     // IM.1 has NO series -> model renders directly under Family (depth="family")!
@@ -512,7 +523,6 @@ describe('SSOT Wave 1 Frontend: 5-Line 4-Level Product Tree, 3-Tier Images & Tec
     expect(container.querySelector('[data-product-maturity="M3"]')).toBeTruthy();
     expect(container.querySelector('[data-product-maturity="M1"]')).toBeTruthy();
     expect(container.textContent).toContain('20Hz–20kHz · 灵敏度 50mV/Pa');
-    expect(container.textContent).toContain('1/2英寸');
 
     // Tree row renders 48x36 thumb via authenticated proxy (rdWorkbench:productImageServe)
     await waitFor(() => {
@@ -545,6 +555,7 @@ describe('SSOT Wave 1 Frontend: 5-Line 4-Level Product Tree, 3-Tier Images & Tec
     await waitFor(() => {
       expect(container.querySelector('[data-products-view="cards"]')).toBeTruthy();
     });
+    expect(container.textContent).toContain('1/2英寸');
 
     // Missing and failed images keep the same 4:3 frame as a loaded image.
     const imgCardBox = container.querySelector(
@@ -873,6 +884,10 @@ describe('SSOT Wave 1 Frontend: 5-Line 4-Level Product Tree, 3-Tier Images & Tec
       <ProductsDirectoryView apiClient={mockHost.client as any} onOpenProduct={vi.fn()} />,
     );
     await waitFor(() => {
+      expect(screen.getByText('测试传声器')).toBeTruthy();
+    });
+    fireEvent.click(dir.container.querySelector('[data-tree-depth="all"]') as HTMLElement);
+    await waitFor(() => {
       expect(screen.getByText('自由场标准传声器 A1')).toBeTruthy();
     });
     expect(dir.container.querySelector('[data-create-candidate-product="true"]')).toBeNull();
@@ -965,8 +980,10 @@ describe('SSOT Wave 1 Frontend: 5-Line 4-Level Product Tree, 3-Tier Images & Tec
     expect(rows.length).toBe(5);
     expect(screen.getAllByText('合并口径')).toHaveLength(2);
     expect(screen.getAllByText('已接入线级实绩')).toHaveLength(1);
-    expect(container.textContent).toContain('L1/EL');
-    expect(container.textContent).toContain('L5/SE');
+    expect(container.textContent).toContain('电声产品线');
+    expect(container.textContent).toContain('传感产品线');
+    expect(container.textContent).not.toContain('L1/EL');
+    expect(container.textContent).not.toContain('L5/SE');
     expect(container.textContent).not.toContain('电声销售部');
     expect(container.textContent).not.toContain('工业销售部');
   });
@@ -1018,8 +1035,8 @@ describe('SSOT Wave 1 Frontend: 5-Line 4-Level Product Tree, 3-Tier Images & Tec
       'rd_pmo',
       <ProductsDirectoryView apiClient={mockHost.client as any} onOpenProduct={vi.fn()} />,
     );
-    await waitFor(() => expect(dir.container.querySelector('.rd-ph-sheet')).toBeTruthy());
-    expect(dir.container.querySelector('.rd-ph-sheet select')).toBeNull();
+    await waitFor(() => expect(dir.container.querySelector('[data-slot="data-card"]')).toBeTruthy());
+    expect(dir.container.querySelector('[data-slot="data-card"] select')).toBeNull();
     expect(dir.container.querySelector('h1')?.querySelector('.sw-status-pill')).toBeNull();
     dir.unmount();
 

@@ -7,37 +7,53 @@ export const VIEWER3D_CORE_CSS = `
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 18px;
-  background: color-mix(in srgb, var(--foreground) 35%, transparent);
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
+  padding: 16px;
+  background: color-mix(in srgb, var(--muted) 88%, var(--foreground) 8%);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+}
+
+.cry-rd-root.plm-3d-embedded {
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  height: 100%;
+  display: flex;
 }
 
 .cry-rd-root .plm-3d-shell {
   width: 100%;
   height: 100%;
   max-width: 1480px;
-  max-height: 920px;
+  max-height: 940px;
   border-radius: 12px;
   border: 1px solid var(--border);
   background: var(--card);
   color: var(--foreground);
-  box-shadow: var(--shadow-card);
+  box-shadow: 0 16px 48px rgb(0 0 0 / 14%);
   display: flex;
   flex-direction: column;
   overflow: hidden;
 }
 
+.cry-rd-root .plm-3d-shell--embedded {
+  max-width: none;
+  max-height: none;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
 .cry-rd-root .plm-3d-header {
-  height: 52px;
-  flex: 0 0 auto;
-  padding: 0 14px 0 18px;
+  height: 48px;
+  flex: 0 0 48px;
+  padding: 0 12px;
   border-bottom: 1px solid var(--border);
   background: var(--card);
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
+  gap: 10px;
 }
 
 .cry-rd-root .plm-3d-title-group {
@@ -45,7 +61,30 @@ export const VIEWER3D_CORE_CSS = `
   align-items: center;
   gap: 8px;
   min-width: 0;
-  flex: 1 1 auto;
+}
+
+.cry-rd-root .plm-3d-ghost-btn {
+  height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted-foreground);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: background-color 120ms ease-out, color 120ms ease-out;
+}
+
+.cry-rd-root .plm-3d-ghost-btn:hover {
+  background: var(--accent);
+  color: var(--foreground);
 }
 
 .cry-rd-root .plm-3d-brand-icon {
@@ -54,12 +93,23 @@ export const VIEWER3D_CORE_CSS = `
 }
 
 .cry-rd-root .plm-3d-filename {
-  font-size: 14px;
+  font-size: 13.5px;
   font-weight: 600;
   color: var(--foreground);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.cry-rd-root .plm-3d-ver-pill {
+  font-size: 11px;
+  font-weight: 500;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--muted);
+  color: var(--muted-foreground);
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .cry-rd-root .plm-3d-meta-chip {
@@ -84,19 +134,35 @@ export const VIEWER3D_CORE_CSS = `
 .cry-rd-root .plm-3d-tools {
   display: flex;
   align-items: center;
-  gap: 6px;
+  justify-content: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.cry-rd-root .plm-3d-right-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  min-width: 0;
+}
+
+.cry-rd-root .plm-3d-vsep {
+  width: 1px;
+  height: 16px;
+  background: var(--border);
   flex-shrink: 0;
 }
 
 .cry-rd-root .plm-3d-tool-btn {
-  height: 30px;
-  padding: 0 10px;
+  height: 28px;
+  padding: 0 9px;
   border-radius: 6px;
   border: 1px solid var(--border);
   background: var(--card);
   color: var(--foreground);
   font: inherit;
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 500;
   display: inline-flex;
   align-items: center;
@@ -132,11 +198,10 @@ export const VIEWER3D_CORE_CSS = `
 }
 
 .cry-rd-root .plm-3d-close-btn {
-  width: 30px;
-  height: 30px;
-  margin-left: 4px;
+  width: 28px;
+  height: 28px;
   border-radius: 6px;
-  border: 1px solid transparent;
+  border: 0;
   background: transparent;
   color: var(--muted-foreground);
   display: inline-flex;

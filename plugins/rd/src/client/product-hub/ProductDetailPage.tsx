@@ -769,7 +769,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
     product.parent_line_name,
   );
   const canonicalLineDisplay = canonicalLine
-    ? `${canonicalLine}/${CANONICAL_LINE_MAP[canonicalLine].shortPrefix} ${CANONICAL_LINE_MAP[canonicalLine].shortName}`
+    ? CANONICAL_LINE_MAP[canonicalLine].displayName
     : product.parent_line_name || product.planning_line_code || '未归属';
   const maturityRaw = (product.maturity_code ?? '').trim().toUpperCase();
   const maturityCode =

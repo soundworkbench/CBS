@@ -1,7 +1,7 @@
 import * as CFB from 'cfb';
 import identify from 'whats-that-gerber';
 import stackup from 'pcb-stackup';
-import { MiB, type Board, type PreviewEntry, type Structure } from '../../shared/drawingPreview';
+import { isDsnNoisePath, isDsnNoiseRef, MiB, type Board, type PreviewEntry, type Structure } from '../../shared/drawingPreview';
 
 export function isExcludedGerber(filename: string): boolean {
   const base = (filename.split('/').pop() ?? '').toLowerCase();
@@ -331,12 +331,14 @@ export function structure(bytes: Buffer): Structure {
     if (typeof fullPath !== 'string') continue;
     const path = fullPath.split('/').slice(1).filter(Boolean);
     if (!path.length || entry.name.startsWith('\x01')) continue;
+    if (isDsnNoisePath(path.join('/'))) continue;
     const page = path.findIndex(p => /^(?:page|sheet)[ _-]?\d/i.test(p));
     const pageFolder = path.findIndex(p => /^(?:pages|sheets)$/i.test(p));
     const viewFolder = path.findIndex(p => /^(?:schematics?|views)$/i.test(p));
     const folder = pageFolder >= 0 ? pageFolder : viewFolder;
     const end = page >= 0 ? page : folder >= 0 ? folder + 1 : -1;
     const label = end >= 0 && end < path.length ? path.slice(0, end + 1).join('/') : path.join('/');
+    if (isDsnNoisePath(label)) continue;
     if (entry.type !== 2 && !(entry.type === 1 && end === path.length - 1)) continue;
     if (pages.size >= 500 && !pages.has(label)) { truncated = true; continue; }
     const refs = pages.get(label) ?? new Set<string>();
@@ -350,6 +352,7 @@ export function structure(bytes: Buffer): Structure {
     const data = Buffer.from(content);
     for (const text of [data.toString('latin1'), data.toString('utf16le'), data.subarray(1).toString('utf16le')]) {
       for (const [ref] of text.matchAll(/\b[A-Z]{1,4}\d{1,6}[A-Z]?\b/g)) {
+        if (isDsnNoiseRef(ref)) continue;
         if (count >= 10000) { truncated = true; break; }
         if (!refs.has(ref)) { refs.add(ref); count++; }
       }

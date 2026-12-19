@@ -490,7 +490,7 @@ describe('AccessControlPanel 4-tab workflow & role-aware protection', () => {
     expect(container.textContent).toContain('6 角色全站模块读写边界对照表');
     expect(container.textContent).toContain('系统管理员');
     expect(container.textContent).toContain('只读观察者');
-    expect(container.textContent).toContain('成本与防护护栏');
+    expect(container.textContent).toContain('数据安全红线');
     assertUiHygiene(container);
 
     // Tab 4: Audit Logs
@@ -616,6 +616,48 @@ describe('AccessControlPanel 4-tab workflow & role-aware protection', () => {
     expect(container.textContent).toContain('6 角色全站模块读写边界对照表');
 
     // Only accessProfileMe was called
+    expect(requestMock).toHaveBeenCalledTimes(1);
+    expect(requestMock).toHaveBeenCalledWith(
+      expect.objectContaining({ url: 'rdWorkbench:accessProfileMe' }),
+    );
+  });
+
+  it('defaults to RoleMatrixView and avoids 404 admin requests when accessAdminEnabled is false', async () => {
+    const requestMock = vi.fn(async (cfg: { url?: string }): Promise<{ data: any }> => {
+      if (cfg.url === 'rdWorkbench:accessProfileMe') {
+        return {
+          data: {
+            data: {
+              ...makeAdminProfile(),
+              accessAdminEnabled: false,
+            },
+          },
+        };
+      }
+      throw new Error(`Must NOT call ${cfg.url} when accessAdminEnabled is false`);
+    });
+
+    await act(async () => {
+      root.render(<AccessControlPanel apiClient={{ request: requestMock }} />);
+    });
+
+    // Defaults to matrix tab with zero 404 admin calls
+    expect(
+      container.querySelector('[data-testid="access-tab-matrix"]')?.getAttribute('aria-selected'),
+    ).toBe('true');
+    expect(container.textContent).toContain('6 角色全站模块读写边界对照表');
+
+    // Switching to members / allowlist shows concise read-only notice without calling API
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[data-testid="access-tab-members"]')?.click();
+    });
+    expect(container.querySelector('[data-testid="access-admin-disabled-notice"]')).not.toBeNull();
+
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[data-testid="access-tab-allowlist"]')?.click();
+    });
+    expect(container.querySelector('[data-testid="access-admin-disabled-notice"]')).not.toBeNull();
+
     expect(requestMock).toHaveBeenCalledTimes(1);
     expect(requestMock).toHaveBeenCalledWith(
       expect.objectContaining({ url: 'rdWorkbench:accessProfileMe' }),

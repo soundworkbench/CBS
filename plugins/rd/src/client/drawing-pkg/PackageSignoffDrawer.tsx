@@ -178,8 +178,9 @@ export function PackageSignoffDrawer({
     >
       {preview && detail && downloadAllowed && detail.files.some(f => f.file_id === preview.file_id) &&
         <Preview key={preview.file_id} request={request} onClose={() => select(undefined)}
-          file={{ id: preview.file_id, name: preview.file_name, size: preview.size_bytes }}
-          siblings={detail.files.map(f => ({ id: f.file_id, name: f.file_name }))} />}
+          file={{ id: preview.file_id, name: preview.file_name, size: preview.size_bytes, version: detail.package.version }}
+          onDownload={downloadAllowed ? () => { void handleFileAction(preview, 'download'); } : undefined}
+          siblings={detail.files.map(f => ({ id: f.file_id, name: f.file_name, size: f.size_bytes }))} />}
       <div
         style={{
           padding: '16px 20px',

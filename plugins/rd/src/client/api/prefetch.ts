@@ -1,5 +1,5 @@
 import type { APIClientLike } from '@nocobase/client';
-import { hasFinancialViewRole } from '../../shared/access-control';
+import { hasFinancialViewRole } from '../../shared/access-control/types';
 import type { RdShellRegistry, RdViewer } from '../../shared/shell-domain';
 import { confirmedViewer } from '../viewer';
 import type { NavItem } from '../components/workbenchNavigation';

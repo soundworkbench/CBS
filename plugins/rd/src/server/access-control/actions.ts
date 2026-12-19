@@ -90,6 +90,7 @@ export function createAccessControlActions(
           primaryRole: computed.primaryRole,
           primaryRoleLabel: computed.primaryRoleLabel,
           isAdmin: computed.isAdmin,
+          accessAdminEnabled: process.env.RD_ACCESS_ADMIN_ENABLED === 'true',
           capabilities: computed.capabilities,
         };
         sendJson(ctx, payload);

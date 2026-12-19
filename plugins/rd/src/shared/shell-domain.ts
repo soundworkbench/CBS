@@ -1,5 +1,5 @@
 import type { ViewerScope } from '@soundworkbench/workbench-kit/viewer';
-import { RD_BLUEPRINT_ROLES, type WorkbenchCapabilities } from './access-control';
+import { RD_BLUEPRINT_ROLES, type WorkbenchCapabilities } from './access-control/types';
 import { GTM_SUB_TAB_LABELS } from './gtm/types';
 
 export { RD_BLUEPRINT_ROLES };

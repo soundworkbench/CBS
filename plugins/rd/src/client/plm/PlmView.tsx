@@ -12,6 +12,8 @@ import type { PartDetailOrigin, PartListScroll } from '../components/useWorkbenc
 import { CommandPaletteTrigger } from '../components/TopBar.js';
 import type { PlmDrawerPayload } from './PlmDetailContent.js';
 import { buildPlmDrawerPayload } from './PlmDrawerSync.js';
+import { fetchPlmVaultFileBlob } from './plmApi.js';
+import { triggerBlobDownload } from './vault/vaultShared.js';
 import { usePlmWorkspaceState, type PlmTabKey } from './usePlmWorkspaceState.js';
 import { deferPanel } from '../deferPanel';
 
@@ -113,7 +115,7 @@ export function PlmView({
   onToast,
   onOpenCommandPalette,
 }: PlmViewProps) {
-  const { capabilities: { canManageVault, canViewBom } } = useWorkbenchCapabilities();
+  const { capabilities: { canManageVault, canViewBom, canDownloadVault } } = useWorkbenchCapabilities();
   const canWrite = useWorkbenchRoleAccess(WORKBENCH_WRITE_ALLOWED_ROLES);
   const canEditPartMaster = useWorkbenchRoleAccess(RD_PART_MASTER_EDIT_ROLES);
   const [partDetailRevision, setPartDetailRevision] = useState(0);
@@ -123,6 +125,16 @@ export function PlmView({
   const [partsMode, setPartsMode] = useState<keyof typeof PLM_PARTS_TAB_LABELS | 'parametric'>('master');
   const optimization = partsMode === 'normalization' || partsMode === 'deadstock';
   const [comparedParts, setComparedParts] = useState<SelectablePart[]>([]);
+  const [facetTypeLabels, setFacetTypeLabels] = useState<Record<string, string | undefined>>({});
+  const handleProductTypeLabelsChange = useCallback((labels: Record<string, string | undefined>) => {
+    setFacetTypeLabels((prev) => {
+      let changed = false;
+      for (const [k, v] of Object.entries(labels)) {
+        if (v && prev[k] !== v) { changed = true; break; }
+      }
+      return changed ? { ...prev, ...labels } : prev;
+    });
+  }, []);
   const partApi = useMemo(() => createPartSelectorApi(apiClient ?? undefined), [apiClient]);
   const selectorOpen = (initialTab === 'parts' && initialSubTab === 'selector') || partsMode === 'selector';
   const keepSelector = Boolean(partSapCode && partDetailOrigin === 'selector');
@@ -196,6 +208,7 @@ export function PlmView({
       releasePkgs: ws.releasePkgs,
       overview: ws.overview,
       bomResponse: ws.bomResponse,
+      productTypeLabels: { ...facetTypeLabels, ...ws.bomResponse?.productTypeLabels },
       bomSelection: ws.bomSelection,
       busyFileKey: ws.busyFileKey,
       transitioningEcn: ws.transitioningEcn,
@@ -252,6 +265,7 @@ export function PlmView({
     ws.releasePkgs,
     ws.overview,
     ws.bomResponse,
+    facetTypeLabels,
     ws.bomSelection,
     ws.busyFileKey,
     ws.transitioningEcn,
@@ -499,6 +513,7 @@ export function PlmView({
               onOpenBaselineFreeze={canWrite ? () => ws.setActiveDrawer({ kind: 'baseline', mode: 'freeze' }) : undefined}
               onOpenBaselineDiff={() => ws.setActiveDrawer({ kind: 'baseline', mode: 'diff' })}
               onOpenCadImport={() => ws.setActiveDrawer({ kind: 'cad_import' })}
+              onProductTypeLabelsChange={handleProductTypeLabelsChange}
               onToast={onToast}
             />
           </div>
@@ -611,6 +626,13 @@ export function PlmView({
               ? undefined
               : '/workbench-assets/occt/'
           }
+          onDownload={canDownloadVault ? () => {
+            const target = ws.active3dFile;
+            if (!target) return;
+            fetchPlmVaultFileBlob(target.fileId, false)
+              .then(({ blob }) => triggerBlobDownload(blob, target.fileName))
+              .catch(() => onToast?.('受控图档下载失败，请检查权限或稍后重试'));
+          } : undefined}
           onClose={() => ws.setActive3dFile(null)}
           onToast={onToast}
           onJumpToQualityIssue={(issueNo) => {

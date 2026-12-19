@@ -47,7 +47,11 @@ function summarizeSnapshot(snap: Record<string, unknown> | null): string {
     parts.push(`标签: ${snap.displayLabel}`);
   }
   if (parts.length > 0) return parts.join(' · ');
-  return JSON.stringify(snap).slice(0, 120);
+  const entries = Object.entries(snap)
+    .filter(([, v]) => v !== null && v !== undefined && String(v).trim() !== '')
+    .slice(0, 4)
+    .map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(', ') : String(v)}`);
+  return entries.length > 0 ? entries.join(' · ').slice(0, 120) : '—';
 }
 
 export const AccessAuditLogsView: React.FC<AccessAuditLogsViewProps> = ({
