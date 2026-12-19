@@ -279,7 +279,11 @@ export function usePlmWorkspaceState({
       if (vaultSubTab === 'vault') return [vaultView === 'files' ? 'vault-files' : 'cad-locks'];
       if (vaultSubTab === 'packages') return ['packages'];
     }
-    if (tab === 'sap' && sapSubTab === 'boundary') return ['bom-overview', 'ecn', 'sap-queue', 'sync-health'];
+    if (tab === 'sap' && sapSubTab === 'boundary') {
+      const resources: WorkspaceData[] = ['ecn', 'sap-queue', 'sync-health'];
+      if (canViewBom) resources.unshift('bom-overview');
+      return resources;
+    }
     return [];
   }, [tab, changeSubTab, vaultSubTab, vaultView, sapSubTab, canViewBom]);
 

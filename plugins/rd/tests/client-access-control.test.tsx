@@ -256,6 +256,9 @@ describe('useWorkbenchCapabilities fail-closed context behavior', () => {
         <span data-testid="write">{String(ctx.capabilities.canWriteWorkbench)}</span>
         <span data-testid="freeze">{String(ctx.capabilities.canFreezeBaseline)}</span>
         <span data-testid="ecn">{String(ctx.capabilities.canMassReplaceEcn)}</span>
+        <span data-testid="bom">{String(ctx.capabilities.canViewBom)}</span>
+        <span data-testid="vault">{String(ctx.capabilities.canManageVault)}</span>
+        <span data-testid="download">{String(ctx.capabilities.canDownloadVault)}</span>
       </div>
     );
   };
@@ -282,6 +285,27 @@ describe('useWorkbenchCapabilities fail-closed context behavior', () => {
     });
     expect(container.querySelector('[data-testid="manage"]')?.textContent).toBe('false');
     expect(container.querySelector('[data-testid="write"]')?.textContent).toBe('false');
+  });
+
+  it.each([
+    { roles: ['root'], capabilities: {}, bom: true, vault: true },
+    { roles: ['rd_viewer'], capabilities: {}, bom: false, vault: false },
+    { roles: ['root'], capabilities: { canViewBom: false }, bom: false, vault: true },
+    { roles: ['rd_viewer'], capabilities: { canViewBom: 'true', canManageVault: 1 }, bom: false, vault: false },
+    { roles: [], capabilities: { canViewBom: true, canDownloadVault: true }, bom: false, vault: false },
+  ])('resolves $roles with explicit capabilities $capabilities', async ({ roles, capabilities, bom, vault }) => {
+    const request = vi.fn(async (): Promise<{ data: any }> => ({ data: { data: { roles, permissions: [], capabilities } } }));
+    await act(async () => {
+      root.render(
+        <AccessControlProvider apiClient={{ request }}>
+          <CapabilityProbe />
+        </AccessControlProvider>,
+      );
+    });
+    expect(request).toHaveBeenCalledOnce();
+    expect(container.querySelector('[data-testid="bom"]')?.textContent).toBe(String(bom));
+    expect(container.querySelector('[data-testid="vault"]')?.textContent).toBe(String(vault));
+    expect(container.querySelector('[data-testid="download"]')?.textContent).toBe(String(vault));
   });
 
   it('exposes exact capabilities after loading accessProfileMe', async () => {

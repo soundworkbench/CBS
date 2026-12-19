@@ -6,6 +6,8 @@ import { act, fireEvent, waitFor } from '@testing-library/react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WithWorkbenchRole } from './fixtures/workbench-access';
+import { AccessControlProvider } from '../src/client/access-control/AccessControlContext';
+import { computeWorkbenchCapabilities } from '../src/shared/access-control';
 import { clearSwrCache } from '../src/client/api/routeCache';
 import type { RdProject, WorkflowData, WorkflowNode } from '../src/shared/types.js';
 import type {
@@ -50,6 +52,8 @@ import { UnifiedIssuesView } from '../src/client/ipd-ops/index.js';
 
 let container: HTMLDivElement;
 let root: Root;
+
+const memberProfile = { userId: '7', roles: ['rd_member'], ...computeWorkbenchCapabilities(['rd_member']) };
 
 beforeEach(() => {
   container = document.createElement('div');
@@ -1689,7 +1693,11 @@ describe('6. v2.2.62 Real-SAP Default EBOM, Clean Empty States & PR #17 P2 Polis
     }
 
     await act(async () => {
-      root.render(<CleanPlmHarness />);
+      root.render(
+        <AccessControlProvider skipInitialFetch initialProfile={memberProfile}>
+          <CleanPlmHarness />
+        </AccessControlProvider>,
+      );
     });
     await act(async () => {
       await Promise.resolve();
@@ -1908,7 +1916,11 @@ describe('6. v2.2.62 Real-SAP Default EBOM, Clean Empty States & PR #17 P2 Polis
     vi.stubGlobal('fetch', delayedFetch);
 
     await act(async () => {
-      root.render(<PlmView initialTab="bom" drawerOpen={false} onOpenDrawer={() => {}} />);
+      root.render(
+        <AccessControlProvider skipInitialFetch initialProfile={memberProfile}>
+          <PlmView initialTab="bom" drawerOpen={false} onOpenDrawer={() => {}} />
+        </AccessControlProvider>,
+      );
     });
     await act(async () => {
       await vi.waitFor(() => expect(counts.overview).toBe(1));
@@ -1984,7 +1996,11 @@ describe('6. v2.2.62 Real-SAP Default EBOM, Clean Empty States & PR #17 P2 Polis
     vi.stubGlobal('fetch', raceFetch);
 
     await act(async () => {
-      root.render(<PlmView initialTab="bom" drawerOpen={false} onOpenDrawer={() => {}} />);
+      root.render(
+        <AccessControlProvider skipInitialFetch initialProfile={memberProfile}>
+          <PlmView initialTab="bom" drawerOpen={false} onOpenDrawer={() => {}} />
+        </AccessControlProvider>,
+      );
     });
 
     // Open PlmBomPicker BEFORE overviewGate resolves and pick 5011000099

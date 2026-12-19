@@ -58,6 +58,24 @@ describe('controlled vault authorization', () => {
     expect(JSON.stringify(audit)).not.toMatch(/测试操作者|nickname|fileName|clientIp/);
   });
 
+  it('preserves download and release denials if audit persistence fails', async () => {
+    const { db, call } = setup();
+    const getCollection = db.getCollection;
+    const create = vi.fn().mockRejectedValue(new Error('audit unavailable'));
+    db.getCollection = (name: string) => name === 'rd_access_audit_logs' ? { model: { create } } : getCollection(name);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      for (const action of ['plmVaultDownload', 'plmVaultRelease']) {
+        const response = await call(action, 'rd_viewer', { fileId: 'F0' });
+        expect(response.status).toBe(403);
+        expect(JSON.stringify(response.body)).not.toContain('audit unavailable');
+      }
+      expect(create).toHaveBeenCalledTimes(2);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   it.each([['rd_member', 3], ['rd_viewer', 2], ['doc_control', 4]] as const)('scopes both file aliases and history for %s', async (role, total) => {
     const { call } = setup();
     const list = (await call('plmVaultFiles', role, { pageSize: '2' })).body.data;
@@ -111,6 +129,15 @@ describe('controlled vault authorization', () => {
       const results = await scoped.getCollection('rd_ipd_issues')!.model.findAll();
       expect(results).toHaveLength(['rd_member', 'rd_viewer'].includes(role) ? 0 : 1);
     }
+  });
+
+  it('limits MCP classification filtering to files while retaining global field redaction', () => {
+    const project = { note: '机密', metadata: { securityLevel: 'secret' }, confidentiality: '绝密' };
+    expect(sanitizeMcpRead({
+      ...project, storageKey: 'private', files: [{ note: '机密' }],
+      items: [{ fileId: 'F1', metadata: { securityLevel: 'secret' } }, { fileName: '绝密.pdf' },
+        { doc_master_id: 'D1', confidentiality: '机密' }, { fileName: 'public.pdf', downloadUrl: '/file' }],
+    })).toEqual({ ...project, files: [], items: [{ fileName: 'public.pdf' }] });
   });
 
   it('strips nested MCP download links, secret records and raw digests', () => {

@@ -5,6 +5,7 @@ import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { WithWorkbenchRole } from './fixtures/workbench-access';
+import { AccessControlProvider } from '../src/client/access-control/AccessControlContext';
 import { CbbShelfView } from '../src/client/components/CbbShelfView';
 import { ProductsDirectoryView } from '../src/client/product-hub/ProductsDirectoryView';
 import { PlmPartsMasterTable } from '../src/client/plm/PlmBomTables';
@@ -162,9 +163,46 @@ describe('v2.2.67 Wave 2 Frontend Unified Mounting & Anti-AI-Slop Guardrails', (
     });
   });
 
-  it.each(['rd_viewer', 'unverified'])('keeps EBOM baseline comparison read-only for %s', async (role) => {
+  it.each(['rd_viewer', 'unverified'])('blocks EBOM and baseline requests for %s', async (role) => {
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL) => makeJsonResponse({ data: { items: [] } }));
+    globalThis.fetch = fetchMock;
+    const view = <PlmView initialTab="bom" initialProductId="QA-BOM" onOpenDrawer={vi.fn()} />;
+    const { container } = render(role === 'rd_viewer' ? <WithWorkbenchRole role={role}>{view}</WithWorkbenchRole> : view);
+    expect(await screen.findByText('当前角色无权查看工程 BOM')).toBeTruthy();
+    expect(fetchMock.mock.calls.filter(([url]) => /rdWorkbench:plm(Bom|Overview|Baseline)/.test(String(url)))).toHaveLength(0);
+    expect(container.querySelector('[data-plm-open-cad-import]')).toBeNull();
+    expect(container.querySelector('[data-plm-open-baseline-freeze]')).toBeNull();
+    expect(container.querySelector('[data-plm-open-baseline-diff]')).toBeNull();
+    expect(screen.queryByRole('button', { name: /冻结基线|冻结首份基线|立即冻结/ })).toBeNull();
+    expect(container.querySelector('[data-plm-submit-freeze]')).toBeNull();
+  });
+
+  it('loads SAP sync data without the BOM overview for rd_viewer', async () => {
+    const urls: string[] = [];
+    globalThis.fetch = vi.fn(async (input) => {
+      urls.push(String(input));
+      return makeJsonResponse({ data: { items: [], sources: [], jobs: [], systemBoundaries: [] } });
+    }) as typeof fetch;
+    render(<WithWorkbenchRole role="rd_viewer"><PlmView initialTab="sap" onOpenDrawer={vi.fn()} /></WithWorkbenchRole>);
+    await waitFor(() => expect(urls.some(url => url.includes('plmSapSync'))).toBe(true));
+    expect(urls.some(url => url.includes('plmOverview'))).toBe(false);
+  });
+
+  it('shows BOM mode tabs for the standalone root profile with empty capabilities', async () => {
+    globalThis.fetch = vi.fn(async (input) => makeJsonResponse({
+      data: String(input).includes('accessProfileMe')
+        ? { roles: ['root'], permissions: [], capabilities: {} }
+        : { bomSummaries: [] },
+    })) as typeof fetch;
+    render(<AccessControlProvider><PlmView initialTab="bom" onOpenDrawer={vi.fn()} /></AccessControlProvider>);
+    expect(await screen.findByRole('tablist', { name: 'BOM 数据模式切换' })).toBeTruthy();
+  });
+
+  it('loads EBOM and opens the baseline comparison for rd_member', async () => {
+    const bomRequest = vi.fn();
     globalThis.fetch = vi.fn(async (input) => {
       if (/rdWorkbench:plmBom(?:\?|$)/.test(String(input))) {
+        bomRequest();
         return makeJsonResponse({ data: {
           bom: { id: 'QA-BOM', bomKey: 'QA-BOM', plant: '1000', productName: '核验装配件', rows: [] },
           rows: [],
@@ -183,21 +221,17 @@ describe('v2.2.67 Wave 2 Frontend Unified Mounting & Anti-AI-Slop Guardrails', (
       );
     }
 
-    const { container } = render(role === 'rd_viewer'
-      ? <WithWorkbenchRole role={role}><Workspace /></WithWorkbenchRole>
-      : <Workspace />);
-    expect(container.querySelector('[data-plm-open-cad-import]')).toBeNull();
-    expect(container.querySelector('[data-plm-open-baseline-freeze]')).toBeNull();
+    const { container } = render(<WithWorkbenchRole role="rd_member"><Workspace /></WithWorkbenchRole>);
 
     const compare = await waitFor(() => {
       const button = container.querySelector<HTMLButtonElement>('[data-plm-open-baseline-diff]');
       expect(button?.disabled).toBe(false);
       return button!;
     });
+    expect(bomRequest).toHaveBeenCalledOnce();
     fireEvent.click(compare);
     await waitFor(() => expect(screen.getByText('当前产品暂无冻结基线')).toBeTruthy());
     expect(screen.getByRole('button', { name: '红线对比' })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: /冻结基线|冻结首份基线|立即冻结/ })).toBeNull();
     expect(container.querySelector('[data-plm-submit-freeze]')).toBeNull();
   });
 
