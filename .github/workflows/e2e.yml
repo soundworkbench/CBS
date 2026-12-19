@@ -54,6 +54,13 @@ jobs:
           key: pnpm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
       - run: pnpm install --frozen-lockfile --ignore-scripts --store-dir ~/.local/share/pnpm/store
       - run: npm run build:web
+      - name: Build temporary plugin archives for every shard
+        run: |
+          umask 022
+          for workspace in plugins/*; do
+            npm run build --workspace="$workspace"
+            npm run pack:tgz --workspace="$workspace"
+          done
       - run: |
           npm install --prefix "$RUNNER_TEMP/pw" --no-audit --ignore-scripts --no-fund @playwright/test@1.56.1
           NODE_PATH="$RUNNER_TEMP/pw/node_modules" "$RUNNER_TEMP/pw/node_modules/.bin/playwright" test e2e --shard=${{ matrix.shard }}/4

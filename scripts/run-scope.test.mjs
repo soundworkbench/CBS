@@ -13,6 +13,9 @@ const shell = 'plugins/workbench-shell';
 const kit = 'packages/workbench-kit';
 const workspace = (step, dirs) => ['npm', 'run', step, ...dirs.map(dir => '--workspace=' + dir)];
 const buildTest = dirs => [workspace('build', dirs), workspace('test', dirs)];
+const packShell = workspace('pack:tgz', [shell]);
+const packInsights = workspace('pack:tgz', ['plugins/insights']);
+const prepareShell = [workspace('build', [shell]), packShell];
 const runtime = [
   [node, 'scripts/build-optional-runtime.mjs', 'grid'],
   [node, 'scripts/build-optional-runtime.mjs', 'charts'],
@@ -24,7 +27,7 @@ beforeEach(t => {
   t.mock.method(console, 'warn', () => {});
 });
 
-function simulate(args, env, files = []) {
+function simulate(args, env, files = [], readDir = () => []) {
   const commands = [];
   const git = [];
   runScope(args, env, (command, argv) => {
@@ -32,7 +35,7 @@ function simulate(args, env, files = []) {
     git.push(argv);
     if (files instanceof Error) throw files;
     return files.join('\0') + '\0';
-  });
+  }, readDir);
   return { commands, git };
 }
 
@@ -52,12 +55,12 @@ test('full shards cover every workspace once, including future plugins and packa
   ]);
   const platform = ['plugins/auth-oidc', 'plugins/ontology-core', shell];
   assert.deepEqual(groups[1], [...buildTest(platform), ...runtime, guard]);
-  assert.deepEqual(groups[2], [...buildTest(['plugins/rd']), guard]);
+  assert.deepEqual(groups[2], [...prepareShell, ...buildTest(['plugins/rd']), guard]);
   const extra = readdirSync(new URL('../packages/', import.meta.url), { withFileTypes: true })
     .filter(entry => entry.isDirectory() && entry.name !== 'node_modules' && entry.name !== 'workbench-kit')
     .map(entry => 'packages/' + entry.name);
   const remaining = [...extra, ...allPlugins.filter(dir => !platform.includes(dir) && dir !== 'plugins/rd')];
-  assert.deepEqual(groups[3], [...buildTest(remaining), web, guard]);
+  assert.deepEqual(groups[3], [workspace('build', remaining), packInsights, workspace('test', remaining), web, guard]);
   for (const dir of ['plugins/planning', 'plugins/hub', 'plugins/insights', 'plugins/future', 'packages/new']) {
     assert.equal(shardFor(dir), 4);
   }
@@ -91,9 +94,29 @@ test('NUL-separated PR diff intersects each shard and skips empty work without r
   });
   assert.match(console.log.mock.calls[0].arguments.join(' '), /1\/4.*skip/);
   assert.deepEqual(unit(2, paths).commands, [...buildTest(['plugins/auth-oidc']), guard]);
-  assert.deepEqual(unit(3, paths).commands, [...buildTest(['plugins/rd']), guard]);
+  assert.deepEqual(unit(3, paths).commands, [...prepareShell, ...buildTest(['plugins/rd']), guard]);
   assert.deepEqual(unit(4, paths).commands, [web]);
   assert.deepEqual(unit(4, ['plugins/auth-oidc/a']).commands, []);
+});
+
+test('RD prepares a missing shell archive and reuses an existing one', () => {
+  const rd = readDir => simulate(['unit-test', '--shard=3/4'], {}, [], readDir).commands;
+  const commands = [...buildTest(['plugins/rd']), guard];
+  const missing = () => { throw Object.assign(new Error('missing directory'), { code: 'ENOENT' }); };
+  assert.deepEqual(rd(missing), [...prepareShell, ...commands]);
+  assert.deepEqual(rd(() => ['notes.txt']), [...prepareShell, ...commands]);
+  assert.deepEqual(rd(dir => {
+    assert(dir.endsWith('/plugins/workbench-shell/dist-tar'));
+    return ['soundworkbench-plugin-workbench-shell-1.0.0.tgz'];
+  }), commands);
+  assert.throws(() => rd(() => { throw new Error('unreadable'); }), /unreadable/);
+});
+
+test('incremental insights tests pack the freshly built workspace before testing', () => {
+  const dirs = ['plugins/insights'];
+  assert.deepEqual(unit(4, ['plugins/insights/src/file']).commands, [
+    workspace('build', dirs), packInsights, workspace('test', dirs), web, guard,
+  ]);
 });
 
 test('shell changes exercise runtime and direct consumers, web-only changes run just web tests', () => {
@@ -108,7 +131,9 @@ test('legacy commands retain local selection, plugin-only execution and typechec
   const local = simulate(['affected'], {}, ['plugins/rd/a']);
   assert.deepEqual(local.commands, buildTest(['plugins/rd']));
   assert.deepEqual(local.git[2], ['ls-files', '--others', '--exclude-standard', '-z']);
-  assert.deepEqual(simulate(['unit-test'], pr).commands, [...buildTest(allPlugins), ...runtime]);
+  assert.deepEqual(simulate(['unit-test'], pr).commands, [
+    workspace('build', allPlugins), packShell, packInsights, workspace('test', allPlugins), ...runtime,
+  ]);
   assert.deepEqual(simulate(['typecheck'], { CI_BASE_SHA: '' }).commands, [
     [...workspace('typecheck', allPlugins), '--', '--incremental', '--tsBuildInfoFile', '.typecheck.tsbuildinfo'],
   ]);

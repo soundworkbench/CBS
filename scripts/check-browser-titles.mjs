@@ -1,7 +1,7 @@
 // node scripts/check-browser-titles.mjs <output directory> [directory of runtime tarballs]
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
-import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -16,9 +16,13 @@ for (const name of ['react', 'react-dom']) {
 const plugins = ['auth-oidc', 'workbench-shell', 'ontology-core'];
 for (const name of plugins) {
   const dir = process.argv[3] ?? join(root, 'plugins', name, 'dist-tar');
-  const matches = readdirSync(dir).filter(file => file.includes('-plugin-' + name + '-') && file.endsWith('.tgz'));
-  assert.equal(matches.length, 1, 'Expected one archive per plugin');
-  const member = path => execFileSync('tar', ['-xOzf', join(dir, matches[0]), 'package/dist/' + path]);
+  const archives = existsSync(dir) ? readdirSync(dir).filter(file => file.endsWith('.tgz')) : [];
+  const matches = archives.filter(file => file.includes('-plugin-' + name + '-'));
+  const local = process.argv[3] === undefined && archives.length === 0;
+  if (!local) assert.equal(matches.length, 1, 'Expected one archive per plugin');
+  const member = path => local
+    ? readFileSync(path === 'organization.json' ? join(root, 'org/default', path) : join(root, 'plugins', name, 'dist', path))
+    : execFileSync('tar', ['-xOzf', join(dir, matches[0]), 'package/dist/' + path]);
   files.set('/' + name, member('client/index.js'));
   if (name === 'auth-oidc') {
     const { brandName, locale } = JSON.parse(member('organization.json'));

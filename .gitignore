@@ -1,5 +1,6 @@
 node_modules/
 dist/
+plugins/*/dist-tar/
 .env
 .env.*
 *.local
