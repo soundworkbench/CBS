@@ -30,7 +30,26 @@ export const CUSTOMER_FLOW_STAGES = [
   { key: 'closed', label: '已结项', shortLabel: '已结项' },
 ] as const;
 
-export type ProjectStage = (typeof CUSTOMER_FLOW_STAGES)[number] | (typeof PROJECT_STAGES)[number] | (typeof PRODUCT_DEV_FLOW_STAGES)[number];
+export const SOFTWARE_FLOW_TEMPLATE_KEY = 'ipd_software_v1';
+export const CBB_FLOW_TEMPLATE_KEY = 'ipd_cbb_v1';
+export const SOFTWARE_FLOW_STAGES = [
+  PRODUCT_DEV_FLOW_STAGES[0],
+  { key: 'design', label: '设计', shortLabel: '设计' },
+  PRODUCT_DEV_FLOW_STAGES[3], PRODUCT_DEV_FLOW_STAGES[4], PRODUCT_DEV_FLOW_STAGES[5],
+] as const;
+export const CBB_FLOW_STAGES = [
+  PRODUCT_DEV_FLOW_STAGES[0],
+  { key: 'detail_design', label: '详设', shortLabel: '详设' },
+  { key: 'result1', label: '成果1', shortLabel: '成果1' },
+  { key: 'result2', label: '成果2', shortLabel: '成果2' },
+  { key: 'result3', label: '成果3', shortLabel: '成果3' },
+  { key: 'result4', label: '成果4', shortLabel: '成果4' },
+  { key: 'delivery', label: '交付', shortLabel: '交付' },
+  PRODUCT_DEV_FLOW_STAGES[5],
+] as const;
+
+export type ProjectStage = (typeof SOFTWARE_FLOW_STAGES)[number] | (typeof CBB_FLOW_STAGES)[number]
+  | (typeof CUSTOMER_FLOW_STAGES)[number] | (typeof PROJECT_STAGES)[number] | (typeof PRODUCT_DEV_FLOW_STAGES)[number];
 export type ProjectStageKey = ProjectStage['key'];
 
 export function isSixStageTemplate(templateKey?: string | null): boolean {
@@ -38,10 +57,12 @@ export function isSixStageTemplate(templateKey?: string | null): boolean {
 }
 
 export function isLocalFlowTemplate(templateKey?: string | null): boolean {
-  return isSixStageTemplate(templateKey) || templateKey === CUSTOMER_FLOW_TEMPLATE_KEY;
+  return getProjectStagesForTemplate(templateKey) !== PROJECT_STAGES;
 }
 
 export function getProjectStagesForTemplate(templateKey?: string | null): readonly ProjectStage[] {
+  if (templateKey === SOFTWARE_FLOW_TEMPLATE_KEY) return SOFTWARE_FLOW_STAGES;
+  if (templateKey === CBB_FLOW_TEMPLATE_KEY) return CBB_FLOW_STAGES;
   if (templateKey === CUSTOMER_FLOW_TEMPLATE_KEY) return CUSTOMER_FLOW_STAGES;
   return isSixStageTemplate(templateKey) ? PRODUCT_DEV_FLOW_STAGES : PROJECT_STAGES;
 }
@@ -80,6 +101,10 @@ export function normalizeProjectStage(raw: string, code = '', name = '', templat
   if (templateKey === CUSTOMER_FLOW_TEMPLATE_KEY) {
     return CUSTOMER_FLOW_STAGES.find(stage => stage.key === raw || stage.label === raw)
       ?? CUSTOMER_FLOW_STAGES[Number(code.split('.')[0]) - 1] ?? CUSTOMER_FLOW_STAGES[0];
+  }
+  if (templateKey === SOFTWARE_FLOW_TEMPLATE_KEY || templateKey === CBB_FLOW_TEMPLATE_KEY) {
+    const stages = getProjectStagesForTemplate(templateKey);
+    return stages.find(stage => stage.key === raw || stage.label === raw) ?? stages[0];
   }
   const sixStage = isSixStageTemplate(templateKey);
   const stage = matchStage(raw, sixStage);

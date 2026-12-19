@@ -120,7 +120,7 @@ export function ProjectDetailNodeSheet({
   if (!node) return null;
 
   const synced = project.source === 'meegle' && nodeDetail?.source !== 'native';
-  const records = synced ? undefined : nodeDetail?.deliverables;
+  const records = synced || !nodeDetail?.deliverables?.length ? undefined : nodeDetail.deliverables;
   const required = records?.filter(d => d.isRequired);
   const deliverables = records?.map(d => ({
     name: d.deliverableName,

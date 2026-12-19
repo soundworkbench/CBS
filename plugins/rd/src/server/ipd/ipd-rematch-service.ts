@@ -1,11 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import type { Database } from '@nocobase/database';
 import {
-  PRODUCT_DEV_FLOW_TEMPLATE_KEY,
   RematchProjectsInputSchema,
   RollbackProjectRematchInputSchema,
   type IpdActor,
-  CUSTOMER_FLOW_TEMPLATE_KEY,
   type IpdTemplate,
   type RematchProjectsInput,
   type RollbackProjectRematchInput,
@@ -23,7 +21,8 @@ import { recomputeSummaryParentProgress } from './ipd-engine-service';
 import { templateNodeRow } from './ipd-template-node';
 import { loadIpdTemplate } from './pmo-prereview-seed';
 
-import { customerStageMapping, deriveRematchedNodeStatus, resolveLegacyStageMapping,
+import { resolveTemplateKey, runProjectBatch } from './ipd-rematch-targets';
+import { mapToTemplate, deriveRematchedNodeStatus, resolveLegacyStageMapping,
   type LegacyStageMappingOutcome } from './ipd-rematch-mapping';
 import { countsEqual, collectProjectBusinessDataCounts, type BusinessDataRowCounts } from './ipd-rematch-counts';
 
@@ -135,10 +134,7 @@ export async function rematchLegacyProjectsToTemplate(
     );
   }
   const input = parsed.data;
-  const targetTemplateKey = input.targetTemplateKey || PRODUCT_DEV_FLOW_TEMPLATE_KEY;
-  if (targetTemplateKey !== PRODUCT_DEV_FLOW_TEMPLATE_KEY && targetTemplateKey !== CUSTOMER_FLOW_TEMPLATE_KEY) {
-    throw new IpdServiceError('TEMPLATE_NOT_FOUND', 404, '目标模板不在重匹配白名单中');
-  }
+  const targetTemplateKey = resolveTemplateKey(input);
   const template: IpdTemplate | null = await loadIpdTemplate(db, targetTemplateKey);
   if (!template) {
     throw new IpdServiceError(
@@ -150,11 +146,8 @@ export async function rematchLegacyProjectsToTemplate(
   }
 
   if (!template.isActive) throw new IpdServiceError('TEMPLATE_INACTIVE', 409, '目标模板已停用');
-  const uniqueProjectIds = Array.from(new Set(input.projectIds.map((id) => id.trim()).filter(Boolean)));
-  const items: ProjectRematchItemResult[] = [];
-
-  for (const projectId of uniqueProjectIds) {
-    const result = await runInTransaction(db, async (transaction) => {
+  const items = await runProjectBatch<ProjectRematchItemResult>(
+    db, input, async (projectId, transaction) => {
       const txOpts = { transaction };
       const projCol = requireCollection(db, 'rd_projects');
       const nodeCol = requireCollection(db, 'rd_workflow_nodes');
@@ -265,7 +258,7 @@ export async function rematchLegacyProjectsToTemplate(
         project.status,
         project.project_category,
       );
-      const mapping = targetTemplateKey === CUSTOMER_FLOW_TEMPLATE_KEY ? customerStageMapping(legacy) : legacy;
+      const mapping = mapToTemplate(legacy, template);
       const legacySnapshotId = `rematch_${randomUUID().replace(/-/g, '').slice(0, 12)}`;
 
       const tracker = { activated: false };
@@ -433,10 +426,8 @@ export async function rematchLegacyProjectsToTemplate(
         businessCountsAfter,
         businessDataIntact,
       };
-    });
-
-    items.push(result);
-  }
+    },
+  );
 
   return {
     dryRun: input.dryRun,
@@ -455,6 +446,7 @@ async function rollbackSingleProjectTemplateRematch(
     reason?: string;
   },
   actor: { userId: string; role: string },
+  existingTransaction?: unknown,
 ): Promise<RollbackProjectRematchResult> {
   const { userId: actorUserId, role: actorRole } = actor;
   const input = params;
@@ -706,7 +698,7 @@ async function rollbackSingleProjectTemplateRematch(
       businessCountsAfter,
       businessDataIntact,
     };
-  });
+  }, existingTransaction);
 }
 
 /**
@@ -722,7 +714,7 @@ export async function rollbackProjectTemplateRematch(
 ): Promise<RollbackProjectRematchResult>;
 export async function rollbackProjectTemplateRematch(
   db: Database,
-  rawInput: RollbackProjectRematchInput & { projectIds: string[]; projectId?: never },
+  rawInput: RollbackProjectRematchInput & ({ projectIds: string[] } | { projectCodes: string[] }) & { projectId?: never },
   actor: IpdActor,
 ): Promise<BatchRollbackProjectRematchResult>;
 export async function rollbackProjectTemplateRematch(
@@ -747,29 +739,9 @@ export async function rollbackProjectTemplateRematch(
   }
   const input = parsed.data;
 
-  if (input.projectIds && input.projectIds.length > 0) {
-    const uniqueProjectIds = Array.from(new Set(input.projectIds.map((id) => id.trim()).filter(Boolean)));
-    if (uniqueProjectIds.length > 1 && input.legacySnapshotId) {
-      throw new IpdServiceError(
-        'INVALID_INPUT',
-        400,
-        '批量回滚多个项目时不支持指定单个 legacySnapshotId，请省略该参数按各项目元数据回滚',
-      );
-    }
-    const items: RollbackProjectRematchResult[] = [];
-    for (const pid of uniqueProjectIds) {
-      const res = await rollbackSingleProjectTemplateRematch(
-        db,
-        {
-          projectId: pid,
-          legacySnapshotId: uniqueProjectIds.length === 1 ? input.legacySnapshotId : undefined,
-          dryRun: input.dryRun,
-          reason: input.reason,
-        },
-        admin,
-      );
-      items.push(res);
-    }
+  if (input.projectIds || input.projectCodes) {
+    const items = await runProjectBatch(db, input, (projectId, transaction) =>
+      rollbackSingleProjectTemplateRematch(db, { ...input, projectId }, admin, transaction));
     return {
       dryRun: input.dryRun,
       processedCount: items.length,

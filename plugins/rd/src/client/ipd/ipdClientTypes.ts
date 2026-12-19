@@ -1,3 +1,5 @@
+import { CBB_FLOW_TEMPLATE } from '../../shared/ipd/cbbFlowTemplate';
+import { SOFTWARE_FLOW_TEMPLATE } from '../../shared/ipd/softwareFlowTemplate';
 import { CUSTOMER_FLOW_TEMPLATE } from '../../shared/ipd/customerFlowTemplate';
 import { DEFAULT_IPD_TEMPLATE_KEY, IPD_STANDARD_PHASES, IPD_STANDARD_LANES, IPD_STANDARD_PDP_NODES } from '../../shared/ipd/demo';
 import {
@@ -637,6 +639,8 @@ export const DEFAULT_IPD_TEMPLATES: readonly IpdTemplate[] = [
     nodes: [...DEFAULT_PDP_TEMPLATE_NODES],
   },
   CUSTOMER_FLOW_TEMPLATE,
+  SOFTWARE_FLOW_TEMPLATE,
+  CBB_FLOW_TEMPLATE,
   {
     templateKey: 'tdp_v1_standard',
     name: '技术开发预研流程 TDP',

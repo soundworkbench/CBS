@@ -12,7 +12,7 @@ import { setIpdApiClient } from '../src/client/ipd/ipdEngineApi';
 import { ProjectDetailPage } from '../src/client/components/ProjectDetailPage';
 import { ProjectsView } from '../src/client/components/ProjectsView';
 import { buildStageSteps } from '../src/client/components/projectDetailModel';
-import { CUSTOMER_FLOW_TEMPLATE_KEY, summarizeStages } from '../src/shared/projectStages';
+import { CBB_FLOW_TEMPLATE_KEY, SOFTWARE_FLOW_TEMPLATE_KEY, CUSTOMER_FLOW_TEMPLATE_KEY, summarizeStages } from '../src/shared/projectStages';
 import type { RdSnapshotResponse, WorkflowNode } from '../src/shared/types';
 
 function makeNode(overrides: Partial<WorkflowNode> & { k: string; n: string; st: string }): WorkflowNode {
@@ -150,6 +150,14 @@ describe('Client Multi-Template IPD Flow Rendering & L3 Collapsible Subtasks', (
     expect(customer.getAttribute('aria-pressed')).toBe('true');
     expect(container.querySelector('[data-testid="wizard-enabled-count"]')?.textContent).toContain('8 / 8');
     expect(container.textContent).toContain('商务沟通');
+    for (const [key, label, count] of [
+      [SOFTWARE_FLOW_TEMPLATE_KEY, '软研项目流程', 8], [CBB_FLOW_TEMPLATE_KEY, 'CBB项目流程', 51],
+    ] as const) {
+      const button = container.querySelector<HTMLButtonElement>(`[data-testid="wizard-template-${key}"]`)!;
+      expect(button.textContent).toContain(label);
+      await act(async () => button.click());
+      expect(container.querySelector('[data-testid="wizard-enabled-count"]')?.textContent).toContain(`${count} / ${count}`);
+    }
   });
 
   it('ProjectDetailPage renders 6 stages for new template, 7 stages for legacy, collapses L3 subtasks, and toggles skipped', async () => {
@@ -196,8 +204,10 @@ describe('Client Multi-Template IPD Flow Rendering & L3 Collapsible Subtasks', (
       );
     });
 
-    const ruler6 = container.querySelector('.rd-pd-ruler');
+    const ruler6 = container.querySelector('.rd-pd-ruler') as HTMLElement | null;
     expect(ruler6?.getAttribute('data-stage-count')).toBe('6');
+    expect(ruler6?.style.getPropertyValue('--stage-count')).toBe('6');
+    expect(ruler6?.getAttribute('aria-label')).toBe('IPD 6阶段推进标尺');
     expect(container.querySelectorAll('.rd-pd-stage-cell')).toHaveLength(6);
 
     // L3 children are collapsed by default; parent summary node is visible
@@ -239,9 +249,53 @@ describe('Client Multi-Template IPD Flow Rendering & L3 Collapsible Subtasks', (
         />,
       );
     });
-    const ruler7 = container.querySelector('.rd-pd-ruler');
+    const ruler7 = container.querySelector('.rd-pd-ruler') as HTMLElement | null;
     expect(ruler7?.getAttribute('data-stage-count')).toBe('7');
+    expect(ruler7?.style.getPropertyValue('--stage-count')).toBe('7');
+    expect(ruler7?.getAttribute('aria-label')).toBe('IPD 7阶段推进标尺');
     expect(container.querySelectorAll('.rd-pd-stage-cell')).toHaveLength(7);
+
+    // 3. 5-stage software template renders dynamic 5-column ruler
+    await act(async () => {
+      root.render(
+        <ProjectDetailPage
+          projectId="NAT-UI-01"
+          snapshot={makeSnapshot(SOFTWARE_FLOW_TEMPLATE_KEY, nodes)}
+          apiClient={fakeClient}
+          currentUser={{ id: 'u_1', isAdmin: true }}
+          canWrite
+          onBack={vi.fn()}
+          onSwitchProject={vi.fn()}
+          onNavigateToPlm={vi.fn()}
+        />,
+      );
+    });
+    const ruler5 = container.querySelector('.rd-pd-ruler') as HTMLElement | null;
+    expect(ruler5?.getAttribute('data-stage-count')).toBe('5');
+    expect(ruler5?.style.getPropertyValue('--stage-count')).toBe('5');
+    expect(ruler5?.getAttribute('aria-label')).toBe('IPD 5阶段推进标尺');
+    expect(container.querySelectorAll('.rd-pd-stage-cell')).toHaveLength(5);
+
+    // 4. 8-stage CBB template renders dynamic 8-column ruler
+    await act(async () => {
+      root.render(
+        <ProjectDetailPage
+          projectId="NAT-UI-01"
+          snapshot={makeSnapshot(CBB_FLOW_TEMPLATE_KEY, nodes)}
+          apiClient={fakeClient}
+          currentUser={{ id: 'u_1', isAdmin: true }}
+          canWrite
+          onBack={vi.fn()}
+          onSwitchProject={vi.fn()}
+          onNavigateToPlm={vi.fn()}
+        />,
+      );
+    });
+    const ruler8 = container.querySelector('.rd-pd-ruler') as HTMLElement | null;
+    expect(ruler8?.getAttribute('data-stage-count')).toBe('8');
+    expect(ruler8?.style.getPropertyValue('--stage-count')).toBe('8');
+    expect(ruler8?.getAttribute('aria-label')).toBe('IPD 8阶段推进标尺');
+    expect(container.querySelectorAll('.rd-pd-stage-cell')).toHaveLength(8);
   });
 
   it('ProjectsView renders mixed 6-stage and 7-stage projects with zero TypeError, aligns 发布MP, switches to weekly/board, and opens reviews', async () => {

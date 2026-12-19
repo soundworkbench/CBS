@@ -2,7 +2,7 @@ import type { Database } from '@nocobase/database';
 import { describe, expect, it, vi } from 'vitest';
 import refreshRequests from '../src/server/collections/rd_refresh_requests';
 import {
-  CUSTOMER_FLOW_TEMPLATE_KEY, createNativeProject, updateWorkflowNode,
+  CBB_FLOW_TEMPLATE, SOFTWARE_FLOW_TEMPLATE, CUSTOMER_FLOW_TEMPLATE_KEY, createNativeProject, updateWorkflowNode,
   PRODUCT_DEV_FLOW_PHASES, PRODUCT_DEV_FLOW_TEMPLATE_KEY, rematchLegacyProjectsToTemplate,
   rollbackProjectTemplateRematch, seedIpdTemplatesAndPreReview,
 } from '../src/server/ipd/index';
@@ -14,7 +14,7 @@ import {
 import { PROJECT_STAGES } from '../src/shared/projectStages';
 import { createSchemaEnforcingMockDb } from './server-ipd-engine-test-helpers';
 
-vi.mock('@nocobase/database', () => ({ defineCollection: (definition: unknown) => definition }));
+vi.mock("@nocobase/database", () => ({ defineCollection: (c: any) => c }));
 
 const actor = { userId: 'test-admin', role: 'admin' };
 const projectId = 'MG-A';
@@ -159,6 +159,99 @@ describe('Meegle workflow isolation', () => {
     expect(rows()).toHaveLength(95);
     await syncMeegleToDb(db, { mode: 'full', fetchedAt, projects: [project(otherId, '成员乙')], roadmap: [], workflows: {} });
     expect(rows().slice(0, 2)).toEqual(before);
+  });
+});
+
+describe('软研与 CBB 流程', () => {
+  it.each([
+    { template: SOFTWARE_FLOW_TEMPLATE, labels: ['立项', '设计', '开发', '验证', '发布'],
+      counts: [2, 2, 1, 2, 1], stage: '设计', active: '2.1', done: 2 },
+    { template: CBB_FLOW_TEMPLATE, labels: ['立项', '详设', '成果1', '成果2', '成果3', '成果4', '交付', '发布'],
+      counts: [5, 7, 8, 8, 8, 8, 3, 4], stage: '成果3', active: 'T029', done: 28 },
+  ])('creates and safely rematches $template.name', async ({ template, labels, counts, stage, active, done }) => {
+    const { db, mock, projects, model, rows, full, readProject } = setup();
+    await seedIpdTemplatesAndPreReview(db);
+    const size = counts.reduce((a, b) => a + b);
+    const created = await createNativeProject(db, {
+      name: '合成样例', lineName: '数采传感', grade: 'B', templateKey: template.templateKey,
+    }, actor);
+    expect(created.activeNodeCount).toBe(size);
+    const native = (await buildSnapshotFromDb(db)).workflows[created.project.workItemId];
+    expect(native.stages).toEqual(labels);
+    expect(native.nodes.map(n => n.t)).toEqual(size === 8
+      ? ['1.1', '1.2', '2.1', '2.2', '3.1', '4.1', '4.2', '5.1']
+      : Array.from({ length: 51 }, (_, i) => 'T' + String(i + 1).padStart(3, '0')));
+    const byKey = new Map(native.nodes.map(n => [n.k, n]));
+    expect(byKey.size).toBe(size);
+    native.nodes.forEach((n, index) => {
+      expect(n.rl).toBe(template.nodes[index].ownerRole);
+      expect(n.dv.map(d => d.n)).toEqual(template.nodes[index].deliverables);
+      if (index) expect(n.pr.length).toBeGreaterThan(0);
+      for (const key of n.pr) {
+        expect(byKey.get(key)?.nx).toContain(n.k);
+        expect(native.nodes.indexOf(byKey.get(key)!)).toBeLessThan(index);
+      }
+    });
+    const parents = (code: string) => native.nodes.find(n => n.t === code)!.pr.map(k => byKey.get(k)!.t);
+    if (size === 8) {
+      expect(parents('2.2')).toEqual(['1.1', '1.2', '2.1']);
+      expect(parents('4.1')).toEqual(['2.2', '3.1']);
+      expect(native.nodes[7].dv.map(d => d.n)).toEqual(['发布包', '发布说明']);
+    } else {
+      expect(parents('T012')).toEqual(['T008', 'T009', 'T010', 'T011']);
+      expect(parents('T041')).toEqual(['T038', 'T039', 'T040']);
+      expect(parents('T050')).toEqual(['T048', 'T049']);
+      expect(native.nodes[43].n).toBe('CBB成果4阶段评审发布（四季度）');
+    }
+    await full('成员甲', [node('other')]);
+    await projects.update({ planning_product_code: 'PLAN-A', stage }, { where: { work_item_id: projectId } });
+    const input = { targetTemplate: template.name, projectCodes: ['PLAN-A', projectId] };
+    const original = structuredClone(mock._tables);
+    const ids = rows().map(r => r.id);
+    const preview = await rematchLegacyProjectsToTemplate(db, input, actor);
+    expect(preview).toMatchObject({ dryRun: true, processedCount: 1, targetTemplateKey: template.templateKey,
+      items: [{ newNodesCreated: size, activeNodesCount: 1, doneNodesCount: done }] });
+    expect(mock._tables).toEqual(original);
+    const destroy = vi.spyOn(model, 'destroy');
+    const applied = await rematchLegacyProjectsToTemplate(db, { ...input, dry_run: false }, actor);
+    expect(applied.items[0].businessDataIntact).toBe(true);
+    expect(rows(otherId)).toEqual(original.get('rd_workflow_nodes')!.filter(r => r.project_work_item_id === otherId));
+    expect((await readProject()).project_members).toEqual(['成员甲']);
+    const saved = structuredClone(rows());
+    await full('成员乙', [node('other')]);
+    await syncMeegleToDb(db, { mode: 'workflow_patch', fetchedAt, workItemId: projectId, workflow });
+    expect(rows()).toEqual(saved);
+    const snapshot = await buildSnapshotFromDb(db);
+    const nodes = snapshot.workflows[projectId].nodes;
+    expect(nodes).toHaveLength(size);
+    expect(nodes.filter(n => n.s === 'doing').map(n => n.t)).toEqual([active]);
+    expect(snapshot.projects.find(p => p.id === projectId)?.stageSummaries?.map(s => s.total)).toEqual(counts);
+    await rollbackProjectTemplateRematch(db, { projectCodes: [projectId] }, actor);
+    expect(rows().filter(r => !r.archived).map(r => r.id)).toEqual(ids);
+    expect(rows().filter(r => r.archived)).toHaveLength(size);
+    expect((await readProject()).project_members).toEqual(['成员乙']);
+    expect(destroy).not.toHaveBeenCalled();
+  });
+
+  it('rejects ambiguous or invalid selections and rolls back the whole batch on a late error', async () => {
+    const { db, mock, projects, full } = setup();
+    await full('成员甲', []);
+    await projects.update({ planning_product_code: 'SHARED' }, { where: {} });
+    const before = structuredClone(mock._tables);
+    const input = { targetTemplate: '软研项目流程', dry_run: false };
+    for (const [selectors, code] of [
+      [{ projectCodes: ['SHARED'] }, 'AMBIGUOUS_PROJECT_CODE'],
+      [{ projectCodes: ['missing'] }, 'PROJECT_NOT_FOUND'],
+      [{ projectIds: [projectId, 'missing'] }, 'PROJECT_NOT_FOUND'],
+      [{ projectIds: [projectId], projectCodes: [otherId] }, 'INVALID_INPUT'],
+      [{ projectIds: [projectId], targetTemplateKey: CBB_FLOW_TEMPLATE.templateKey }, 'INVALID_INPUT'],
+      [{ projectIds: [projectId], targetTemplate: 'unknown' }, 'TEMPLATE_NOT_FOUND'],
+    ] as const) {
+      await expect(rematchLegacyProjectsToTemplate(db, { ...input, ...selectors } as any, actor)).rejects.toMatchObject({ code });
+      expect(mock._tables).toEqual(before);
+    }
+    const preview = await rematchLegacyProjectsToTemplate(db, { projectIds: [projectId], targetTemplate: '产品开发流程' }, actor);
+    expect(preview.items[0].newNodesCreated).toBe(148);
   });
 });
 

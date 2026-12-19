@@ -27,6 +27,7 @@ export const IpdPhaseKeySchema = z.enum([
   'verify',
   'pilot',
   'release',
+  'design', 'detail_design', 'result1', 'result2', 'result3', 'result4', 'delivery',
   'presales', 'custom_develop', 'custom_verify', 'commercial', 'shipment', 'acceptance', 'closed',
 ]);
 export type IpdPhaseKey = z.infer<typeof IpdPhaseKeySchema>;
@@ -597,10 +598,15 @@ export const FeishuCardCallbackInputSchema = z
   .strict();
 export type FeishuCardCallbackInput = z.infer<typeof FeishuCardCallbackInputSchema>;
 
+const projectList = z.array(z.string().trim().min(1).max(120)).min(1).max(100).optional();
+const templateSelector = z.string().trim().min(1).max(80).optional();
+
 export const RematchProjectsInputSchema = z
   .object({
-    projectIds: z.array(z.string().trim().min(1).max(120)).min(1).max(100),
-    targetTemplateKey: z.string().trim().min(1).max(80).default('ipd_product_dev_flow_20260923'),
+    projectIds: projectList,
+    projectCodes: projectList,
+    targetTemplateKey: templateSelector,
+    targetTemplate: templateSelector,
     dryRun: z.boolean().optional(),
     dry_run: z.boolean().optional(),
     reason: z.string().trim().max(500).optional(),
@@ -608,6 +614,8 @@ export const RematchProjectsInputSchema = z
     excludeTest: z.boolean().default(true),
   })
   .strict()
+  .refine(v => Boolean(v.projectIds) !== Boolean(v.projectCodes), { message: '请指定一种项目白名单' })
+  .refine(v => !v.targetTemplate || !v.targetTemplateKey, { message: '请仅指定一种目标模板参数' })
   .refine(v => v.dryRun === undefined || v.dry_run === undefined, { message: '请仅指定一种预演参数' })
   .transform(({ dry_run, ...v }) => ({ ...v, dryRun: v.dryRun ?? dry_run ?? true }));
 export type RematchProjectsInput = z.input<typeof RematchProjectsInputSchema>;
@@ -615,15 +623,16 @@ export type RematchProjectsInput = z.input<typeof RematchProjectsInputSchema>;
 export const RollbackProjectRematchInputSchema = z
   .object({
     projectId: z.string().trim().min(1).max(120).optional(),
-    projectIds: z.array(z.string().trim().min(1).max(120)).min(1).max(100).optional(),
+    projectIds: projectList,
+    projectCodes: projectList,
     legacySnapshotId: z.string().trim().min(1).max(120).optional(),
     dryRun: z.boolean().optional(),
     dry_run: z.boolean().optional(),
     reason: z.string().trim().max(500).optional(),
   })
   .strict()
-  .refine((v) => Boolean(v.projectId) !== Boolean(v.projectIds?.length), {
-    message: '请提供单个 projectId 或批量 projectIds（二者选其一）',
+  .refine(v => [v.projectId, v.projectIds, v.projectCodes].filter(Boolean).length === 1, {
+    message: '请指定 projectId、projectIds 或 projectCodes 中的一种',
   })
   .refine(v => v.dryRun === undefined || v.dry_run === undefined, { message: '请仅指定一种预演参数' })
   .transform(({ dry_run, ...v }) => ({ ...v, dryRun: v.dryRun ?? dry_run ?? false }));

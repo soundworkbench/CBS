@@ -2,6 +2,10 @@
 const baseOverrides = `
 .cry-rd-root .rd-project-tabs { min-width:0; width:100%; }
 .cry-rd-root .rd-project-tabs > .sw-tabs { flex-wrap:nowrap; margin-bottom:12px; }
+.cry-rd-root .rd-project-tabs > .rd-project-flows { display:flex; width:fit-content; max-width:100%; overflow-x:auto; }
+.cry-rd-root .rd-project-flows > button { flex:none; padding:0 12px; white-space:nowrap; border:1px solid transparent; border-radius:6px; background:transparent; color:var(--muted-foreground); font:inherit; font-weight:500; cursor:pointer; }
+.cry-rd-root .rd-project-flows > button[aria-pressed=true] { background:var(--card); color:var(--foreground); box-shadow:var(--shadow-card); }
+.cry-rd-root .rd-project-flows > button:focus-visible { outline:2px solid var(--primary); outline-offset:-2px; }
 .cry-rd-root .rd-project-tabs .rd-flow-stages { display:flex; flex-wrap:nowrap; padding:8px; gap:8px; }
 .cry-rd-root .rd-review { width:100%; justify-content:center; }
 .cry-rd-root .rd-project-list { min-width:0; }
