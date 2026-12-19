@@ -1929,4 +1929,88 @@ describe('PLM Headless Bare Git+LFS Controlled Vault (Phase 2A)', () => {
     expect(validPub.status).toBe(200);
     expect(validPub.body.data.baselineTag).toBe('baseline/SIGNOFF-GUARD/v1.0.0');
   });
+
+  it('inherits branch packageCode when committing binary files without explicit packageCode and blocks unlinked binary commits', async () => {
+    const { db } = createGitVaultTestFixture([{ userId: 101, roleName: 'rd_member' }]);
+    const env = { PLM_GIT_VAULT_ROOT: tempRoot };
+    const actions = createGitVaultActions(db, { env });
+
+    const invoke = async (
+      action: (typeof GIT_VAULT_ACTION_NAMES)[number],
+      userId: number,
+      opts: { body?: Record<string, unknown>; query?: Record<string, string> } = {},
+    ): Promise<{ status: number; body: any }> => {
+      const ctx: any = makeAccessCtx(db, { user: { id: userId }, body: opts.body, query: opts.query });
+      await actions[action](ctx, async () => {});
+      return ctx;
+    };
+
+    // 1. Branch linked to PKG-INHERIT-1
+    expect(
+      (
+        await invoke('plmVaultBranchCreate', 101, {
+          body: {
+            spaceKey: 'PKG-INHERIT',
+            branchName: 'feat/linked-pkg',
+            packageCode: 'PKG-INHERIT-1',
+          },
+        })
+      ).status,
+    ).toBe(201);
+
+    // Commit binary file omitting optional packageCode -> inherits branch packageCode
+    const binPayload = Buffer.from('ISO-10303-21;\n/* inherited package binary payload */');
+    const inheritedCommit = await invoke('plmVaultCommitFile', 101, {
+      body: {
+        spaceKey: 'PKG-INHERIT',
+        branchName: 'feat/linked-pkg',
+        filePath: 'cad/bracket.step',
+        message: 'Commit binary omitting optional packageCode',
+        contentBase64: binPayload.toString('base64'),
+      },
+    });
+    expect(inheritedCommit.status).toBe(201);
+    expect(inheritedCommit.body.data.oidIndex.package_code).toBe('PKG-INHERIT-1');
+    const oidSha256 = inheritedCommit.body.data.lfsPointer.oidSha256 as string;
+
+    // Authorized read with the branch's packageCode succeeds
+    const readBack = await resolveAuthorizedOidFile(
+      db,
+      { spaceKey: 'PKG-INHERIT', packageCode: 'PKG-INHERIT-1', oidSha256 },
+      {
+        userId: '101',
+        numericUserId: 101,
+        roleLabel: '研发成员',
+        effectiveRoles: ['rd_member'],
+        rolesVerifiedFromDb: true,
+      },
+      { env },
+    );
+    expect(readBack.actualSha256).toBe(oidSha256);
+    expect(readBack.buffer.equals(binPayload)).toBe(true);
+
+    // 2. Branch without packageCode: binary commit omitting packageCode MUST be rejected (400)
+    expect(
+      (
+        await invoke('plmVaultBranchCreate', 101, {
+          body: {
+            spaceKey: 'PKG-INHERIT',
+            branchName: 'feat/unlinked-pkg',
+          },
+        })
+      ).status,
+    ).toBe(201);
+
+    const unlinkedBin = await invoke('plmVaultCommitFile', 101, {
+      body: {
+        spaceKey: 'PKG-INHERIT',
+        branchName: 'feat/unlinked-pkg',
+        filePath: 'cad/orphan.step',
+        message: 'Commit binary without any packageCode',
+        contentBase64: Buffer.from('ISO-10303-21;\n/* orphan */').toString('base64'),
+      },
+    });
+    expect(unlinkedBin.status).toBe(400);
+    expect(unlinkedBin.body.code).toBe('PACKAGE_SCOPE_REQUIRED');
+  });
 });

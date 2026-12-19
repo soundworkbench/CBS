@@ -902,6 +902,8 @@ export async function commitVaultFile(
     where: { space_key: spaceKey, branch_name: branchName },
   });
   const existingBranchPlain = existingBranchRow ? toPlainRow(existingBranchRow) : null;
+  const branchPackageCode = String(existingBranchPlain?.package_code ?? '').trim();
+  const effectivePackageCode = input.packageCode.trim() || branchPackageCode;
   if ((branchName === 'main' || Boolean(existingBranchPlain?.is_protected)) && !isGitVaultPrivileged(actor)) {
     await appendGitVaultAudit(
       db,
@@ -1019,6 +1021,14 @@ export async function commitVaultFile(
   } | null = null;
 
   if (binary) {
+    if (!effectivePackageCode) {
+      throw new GitVaultError(
+        'PACKAGE_SCOPE_REQUIRED',
+        400,
+        '提交二进制受控文件须提供归属图纸包编码，或在已关联图纸包的分支上提交',
+        { spaceKey, branchName, filePath },
+      );
+    }
     let oidSha256: string;
     let sizeBytes: number;
     let effectiveRootId: string;
@@ -1098,7 +1108,7 @@ export async function commitVaultFile(
       }
 
       // Guard against cross-space / cross-package OID reuse and confidentiality bypass / downgrade
-      const requestedPackageCode = input.packageCode.trim();
+      const requestedPackageCode = effectivePackageCode;
       const requestedConf = (input.confidentiality ?? 'internal').trim().toLowerCase() || 'internal';
       const existingByOidRaw = await oidCol.model.findAll({
         where: { oid_sha256: oidSha256 },
@@ -1326,7 +1336,7 @@ export async function commitVaultFile(
         rootId: pendingOidRegistration.rootId,
         relPath: pendingOidRegistration.relPath,
         sizeBytes: pendingOidRegistration.sizeBytes,
-        packageCode: input.packageCode,
+        packageCode: effectivePackageCode,
         fileId: input.fileId || buildDefaultVaultFileId(spaceKey, filePath),
         fileName: path.basename(filePath),
         confidentiality: input.confidentiality,
