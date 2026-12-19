@@ -7,7 +7,7 @@ import {
 import { PlanningStatus } from '../ui/status';
 import { ARCHITECTURE_VIEWS, NODE_KINDS, NODE_KIND_LABELS, PARENT_KIND, type NodeField, type NodeKind } from '../../shared/legacy/architecture-version';
 import {
-  architectureGraph, architectureLayers, isBottomSharedKind, isSharedKind, nodeLevel, REUSE_KINDS,
+  architectureGraph, architectureLayers, compareArchitectureViews, isBottomSharedKind, isSharedKind, nodeLevel, REUSE_KINDS,
   type ArchitectureLayer, type Node,
 } from '../../shared/architecture-graph';
 import type { CompanyArchitecture } from '../../shared/panels';
@@ -39,7 +39,8 @@ function ownership(node: Node, direct: Node[]) {
   const parent = node.parent && (direct.find(item => item.kind === PARENT_KIND[node.kind] && item.id === node.parent)?.name ?? node.parent);
   const platforms = node.platforms.map(id => direct.find(item => item.kind === 'platform' && item.id === id)?.name ?? id);
   const shared = isSharedKind(node.kind);
-  return [shared ? '公司' : lineLabels(node), parent, ...platforms].filter(Boolean).join(' · ') || '—';
+  const owner = shared || (isBottomSharedKind(node.kind) && !node.views.length && !node.view) ? '公司' : lineLabels(node);
+  return [owner, node.domainName, parent, ...platforms].filter(Boolean).join(' · ') || '—';
 }
 
 function NodePreview({ node, graph }: { node: Node; graph: ReturnType<typeof architectureGraph> }) {
@@ -51,7 +52,7 @@ function NodePreview({ node, graph }: { node: Node; graph: ReturnType<typeof arc
   const supported = showSupport ? supportCountOf(node, isPlatform(node) ? graph.products(node) : undefined) : null;
   return <>
     <strong>{node.name}</strong>
-    <div>归属 · {ownership(node, graph.direct.get(node.key)!)}</div>
+    <div>归属 · {ownership(node, graph.direct.get(node.key) ?? [])}</div>
     <div>上游 {upstream} · 下游 {downstream}{peers > 0 && ' · 同级 ' + peers}</div>
     {supported !== null && <div>支撑产品 · {supported} 款</div>}
     {node.note && <div>{node.note}</div>}
@@ -90,10 +91,19 @@ function ArchitectureContent({ data, company, container }: {
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [selection, select] = useState('');
   const [ranking, setRanking] = useState(false);
+  const techTreeLoad = useData('techTree', undefined, company);
+  const techTree = company ? techTreeLoad.data : undefined;
+  const orderedData = useMemo(
+    () => (company ? [...data].sort((a, b) => compareArchitectureViews(a.view, b.view)) : data),
+    [company, data],
+  );
   const layers = useMemo(() => architectureLayers(company), [company]);
-  const graph = useMemo(() => architectureGraph(data, version), [data, version]);
+  const graph = useMemo(
+    () => architectureGraph(orderedData, version, { company, techTree }),
+    [orderedData, version, company, techTree],
+  );
   const { nodes } = graph;
-  const productLines = useMemo(() => data.map(({ view }) => ({ view, label: viewLabel(view) })), [data]);
+  const productLines = useMemo(() => orderedData.map(({ view }) => ({ view, label: viewLabel(view) })), [orderedData]);
   const selectedLine = company && selection.startsWith(LINE_SELECTION_PREFIX)
     ? selection.slice(LINE_SELECTION_PREFIX.length)
     : '';
@@ -120,7 +130,7 @@ function ArchitectureContent({ data, company, container }: {
       !isSharedKind(node.kind) && !isBottomSharedKind(node.kind) && node.view === view,
     ) || (!!selected && isBottomSharedKind(selected.kind) && selected.views.includes(view));
   };
-  const direct = selected ? graph.direct.get(selected.key)! : [];
+  const direct = selected ? (graph.direct.get(selected.key) ?? []) : [];
   const reuse = useMemo(() => new Map(nodes.filter(isPlatform).map(node => [node, graph.products(node)])), [graph, nodes]);
   const needle = query.trim().toLocaleLowerCase();
   const matches = (node: Node) => (!kinds.length || kinds.includes(node.kind)) &&
@@ -171,12 +181,13 @@ function ArchitectureContent({ data, company, container }: {
   function nodeButton(node: Node, variant: NodeVariant = 'flow') {
     const products = reuse.get(node);
     const change = version === 'changes' && node.change ? changeLabels[node.change] : '';
-    const isPlanned = node.status.trim() === '规划中';
+    const isPlanned = node.status.trim() === '规划中' || node.status.trim() === '规划方向';
     const supportCount = node.productCount !== undefined || products ? supportCountOf(node, products) : null;
     const showSupportBadge = variant === 'reuse' && supportCount !== null;
     const isRelated = related ? related.has(node) : undefined;
     const isDimmed = related ? !related.has(node) : false;
     const showReuseMeta = variant === 'reuse';
+    const nodeLines = lineLabels(node);
 
     const trigger = <Button variant="ghost" type="button"
       className={`plan-waist-node plan-waist-node--${variant}`}
@@ -199,7 +210,7 @@ function ArchitectureContent({ data, company, container }: {
       </span>
       {(showReuseMeta || showSupportBadge) && <span className="plan-node-meta">
         {showReuseMeta && <>
-          {company && !isSharedKind(node.kind) && lineLabels(node) + ' · '}
+          {company && !isSharedKind(node.kind) && nodeLines && nodeLines + ' · '}
           {NODE_KIND_LABELS[node.kind]}
         </>}
         {showSupportBadge && <Badge variant="secondary">支撑 {supportCount} 款</Badge>}
@@ -240,7 +251,7 @@ function ArchitectureContent({ data, company, container }: {
     </WorkbenchHoverCard>;
   }
 
-  function renderGroupedLayer(layerNodes: Node[], groupKind: NodeKind, itemKind: NodeKind) {
+  function renderGroupedLayer(layerNodes: Node[], groupKind: NodeKind, itemKind: NodeKind, layerId: 'industry' | 'application') {
     const groups = layerNodes.filter(node => node.kind === groupKind);
     const items = layerNodes.filter(node => node.kind === itemKind);
     if (!groups.length && !items.length) return <p className="plan-muted plan-waist-empty">暂无匹配节点</p>;
@@ -255,7 +266,11 @@ function ArchitectureContent({ data, company, container }: {
       </div>;
     }
 
-    return <div className="plan-waist-columns">
+    const columnsClass = company
+      ? `plan-waist-columns plan-waist-columns--company-${layerId}`
+      : 'plan-waist-columns';
+
+    return <div className={columnsClass}>
       {groups.map(group => {
         const children = items.filter(item => item.parent === group.id);
         const scrollable = children.length > 4;
@@ -329,6 +344,56 @@ function ArchitectureContent({ data, company, container }: {
     </div>;
   }
 
+  function renderCbbLayer(layerNodes: Node[]) {
+    if (!layerNodes.length) return <p className="plan-muted plan-waist-empty">暂无匹配节点</p>;
+    if (!company) return <div className="plan-waist-flow">{layerNodes.map(node => nodeButton(node, 'flow'))}</div>;
+    const byView = new Map<string, Node[]>();
+    for (const { view } of productLines) {
+      const bucket = layerNodes.filter(node => node.view === view);
+      if (bucket.length) byView.set(view, bucket);
+    }
+    for (const node of layerNodes) {
+      if (!byView.has(node.view)) byView.set(node.view, layerNodes.filter(item => item.view === node.view));
+    }
+    const columns = [...byView.entries()];
+    return <div className="plan-waist-product-cards plan-waist-product-cards--company"
+      style={{ gridTemplateColumns: `repeat(${columns.length}, minmax(0, 1fr))` }}>
+      {columns.map(([view, items]) => (
+        <div className="plan-waist-product-card" key={view} data-group-view={view}>
+          <div className="plan-waist-card-title">{viewLabel(view)}</div>
+          <div className="plan-waist-family-stack">
+            {items.map(item => nodeButton(item, 'flow'))}
+          </div>
+        </div>
+      ))}
+    </div>;
+  }
+
+  function renderCoreTechLayer(layerNodes: Node[]) {
+    if (!layerNodes.length) return <p className="plan-muted plan-waist-empty">暂无匹配节点</p>;
+    const domains = company ? (techTree?.domains ?? []) : [];
+    if (!domains.length) return <div className="plan-waist-flow">{layerNodes.map(node => nodeButton(node, 'flow'))}</div>;
+    const domainGroups = domains
+      .map(domain => ({
+        id: domain.id,
+        name: domain.name,
+        items: layerNodes.filter(node => node.domainId === domain.id),
+      }))
+      .filter(group => group.items.length > 0);
+    if (!domainGroups.length) return <div className="plan-waist-flow">{layerNodes.map(node => nodeButton(node, 'flow'))}</div>;
+    return <div className="plan-waist-product-cards plan-waist-product-cards--company plan-waist-domain-cards"
+      style={{ gridTemplateColumns: `repeat(${domainGroups.length}, minmax(0, 1fr))` }}>
+      {domainGroups.map(domain => (
+        <div className="plan-waist-product-card plan-waist-domain-card" key={domain.id} data-domain-id={domain.id}>
+          <div className="plan-waist-card-title">{domain.name}</div>
+          <div className="plan-waist-family-stack">
+            {domain.items.map(item => nodeButton(item, 'flow'))}
+          </div>
+        </div>
+      ))}
+    </div>;
+  }
+
   function renderLayerBody(layer: ArchitectureLayer) {
     if (layer.id === 'waist' && company) {
       if (!visibleLines.length) return <p className="plan-muted plan-waist-empty">暂无匹配节点</p>;
@@ -338,13 +403,15 @@ function ArchitectureContent({ data, company, container }: {
       </div>;
     }
     const layerNodes = layer.kinds.flatMap(kind => visible.filter(node => node.kind === kind));
-    if (layer.id === 'industry') return renderGroupedLayer(layerNodes, 'industry_group', 'industry');
-    if (layer.id === 'application') return renderGroupedLayer(layerNodes, 'application_group', 'application');
+    if (layer.id === 'industry') return renderGroupedLayer(layerNodes, 'industry_group', 'industry', 'industry');
+    if (layer.id === 'application') return renderGroupedLayer(layerNodes, 'application_group', 'application', 'application');
     if (layer.id === 'product') return renderProductLayer(layerNodes);
     if (layer.id === 'waist') {
       if (!layerNodes.length) return <p className="plan-muted plan-waist-empty">暂无匹配节点</p>;
       return <div className="plan-waist-grid">{layerNodes.map(node => nodeButton(node, 'waist'))}</div>;
     }
+    if (layer.id === 'cbb') return renderCbbLayer(layerNodes);
+    if (layer.id === 'core_tech') return renderCoreTechLayer(layerNodes);
     if (!layerNodes.length) return <p className="plan-muted plan-waist-empty">暂无匹配节点</p>;
     return <div className="plan-waist-flow">{layerNodes.map(node => nodeButton(node, 'flow'))}</div>;
   }
@@ -408,7 +475,7 @@ function ArchitectureContent({ data, company, container }: {
                   return <React.Fragment key={id}>
                     <dt>{label}</dt>
                     <dd>{chain.length ? chain.map(item =>
-                      <div key={item.key}>{item.name} · {item.id}{company && !isSharedKind(item.kind) && ' · ' + lineLabels(item)}
+                      <div key={item.key}>{item.name} · {item.id}{company && !isSharedKind(item.kind) && lineLabels(item) && ' · ' + lineLabels(item)}
                         {item.change && ' · ' + changeLabels[item.change]}</div>) : '—'}</dd>
                   </React.Fragment>;
                 })}
@@ -435,7 +502,7 @@ function ArchitectureContent({ data, company, container }: {
                   return <React.Fragment key={id}>
                     <dt>{label}</dt>
                     <dd>{chain.length ? chain.map(item =>
-                      <div key={item.key}>{item.name} · {item.id}{!isSharedKind(item.kind) && ' · ' + lineLabels(item)}
+                      <div key={item.key}>{item.name} · {item.id}{!isSharedKind(item.kind) && lineLabels(item) && ' · ' + lineLabels(item)}
                         {item.change && ' · ' + changeLabels[item.change]}</div>) : '—'}</dd>
                   </React.Fragment>;
                 })}

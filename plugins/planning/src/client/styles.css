@@ -414,6 +414,13 @@
   max-width: 100%;
   box-sizing: border-box;
 }
+@media (min-width: 1280px) {
+  .plan-waist-columns--company-industry,
+  .plan-waist-columns--company-application {
+    grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
+    gap: 6px;
+  }
+}
 .plan-waist-col,
 .plan-waist-group {
   display: flex;
@@ -624,6 +631,9 @@
 .plan-main .plan-waist-node--flow[data-slot="button"] {
   padding: 5px 9px;
   font-size: 12.5px;
+}
+.plan-waist-family-stack .plan-waist-node--flow[data-slot="button"] {
+  width: 100%;
 }
 .plan-main .plan-waist-node--reuse[data-slot="button"] {
   width: 100%;
