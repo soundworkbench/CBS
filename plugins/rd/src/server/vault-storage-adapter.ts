@@ -4,6 +4,7 @@ import {
   existsSync,
   mkdirSync,
   readFileSync,
+  realpathSync,
   unlinkSync,
   writeFileSync,
   type WriteStream,
@@ -23,6 +24,7 @@ export interface VaultStorageAdapter {
    */
   lockReadOnly(storageKey: string): Promise<boolean>;
   resolveLocalPath?(storageKey: string): string;
+  resolveReadPath?(storageKey: string): string;
   openWriteStream?(storageKey: string): WriteStream;
 }
 
@@ -35,6 +37,33 @@ export function getVaultRootDir(env: Record<string, string | undefined> = proces
     mkdirSync(root, { recursive: true });
   }
   return root;
+}
+
+export function getVaultFallbackReadDirs(
+  env: Record<string, string | undefined> = process.env,
+  rootDir?: string,
+): string[] {
+  const raw = (env.RD_PLM_VAULT_FALLBACK_READ_DIRS ?? '').trim();
+  if (!raw) return [];
+  const primaryRoot = rootDir
+    ? path.resolve(rootDir)
+    : (() => {
+        const configured = (env.RD_PLM_VAULT_DIR ?? '').trim();
+        return configured
+          ? path.resolve(configured)
+          : path.resolve(process.cwd(), 'storage/uploads/swb-plm-vault');
+      })();
+  const seen = new Set<string>([primaryRoot]);
+  const dirs: string[] = [];
+  for (const entry of raw.split(/[,;]/)) {
+    const trimmed = entry.trim();
+    if (!trimmed) continue;
+    const resolved = path.resolve(trimmed);
+    if (seen.has(resolved)) continue;
+    seen.add(resolved);
+    dirs.push(resolved);
+  }
+  return dirs;
 }
 
 export function resolveSafeStoragePath(vaultRoot: string, storageKey: string): string {
@@ -57,13 +86,37 @@ export function resolveSafeStoragePath(vaultRoot: string, storageKey: string): s
 export class LocalVaultStorageAdapter implements VaultStorageAdapter {
   readonly driver = 'local' as const;
   readonly rootDir: string;
+  readonly fallbackReadDirs: readonly string[];
 
   constructor(env: Record<string, string | undefined> = process.env) {
     this.rootDir = getVaultRootDir(env);
+    this.fallbackReadDirs = getVaultFallbackReadDirs(env, this.rootDir);
   }
 
   resolveLocalPath(storageKey: string): string {
     return resolveSafeStoragePath(this.rootDir, storageKey);
+  }
+
+  resolveReadPath(storageKey: string): string {
+    const primaryPath = resolveSafeStoragePath(this.rootDir, storageKey);
+    if (existsSync(primaryPath)) {
+      return primaryPath;
+    }
+    for (const dir of this.fallbackReadDirs) {
+      const candidate = resolveSafeStoragePath(dir, storageKey);
+      if (!existsSync(candidate)) continue;
+      try {
+        const realDir = realpathSync(dir);
+        const realCandidate = realpathSync(candidate);
+        const dirPrefix = realDir.endsWith(path.sep) ? realDir : realDir + path.sep;
+        if (realCandidate.startsWith(dirPrefix)) {
+          return candidate;
+        }
+      } catch {
+        continue;
+      }
+    }
+    return primaryPath;
   }
 
   async putObject(storageKey: string, data: Buffer): Promise<void> {
@@ -85,7 +138,7 @@ export class LocalVaultStorageAdapter implements VaultStorageAdapter {
   }
 
   async getObject(storageKey: string): Promise<Buffer> {
-    const fullPath = this.resolveLocalPath(storageKey);
+    const fullPath = this.resolveReadPath(storageKey);
     if (!existsSync(fullPath)) {
       throw new PlmServiceError(
         'VAULT_BLOB_MISSING',
@@ -97,7 +150,7 @@ export class LocalVaultStorageAdapter implements VaultStorageAdapter {
   }
 
   async exists(storageKey: string): Promise<boolean> {
-    const fullPath = this.resolveLocalPath(storageKey);
+    const fullPath = this.resolveReadPath(storageKey);
     return existsSync(fullPath);
   }
 

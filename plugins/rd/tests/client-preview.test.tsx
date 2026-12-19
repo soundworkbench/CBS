@@ -273,3 +273,63 @@ it('defaults OCCT asset base to same-origin /workbench-assets/occt/ while preser
   vi.stubGlobal('__SWB_PLM_3D_ASSET_BASE__', '//evil.example/occt');
   expect(resolveDefaultOcctAssetBase()).toBe('');
 });
+
+it.each([
+  {
+    label: 'signoff required (403)',
+    status: 403,
+    body: { code: 'SIGNOFF_REQUIRED_BEFORE_DOWNLOAD', message: '需完成会签' },
+    expected: '尚未完成会签签发',
+    forbidden: [/403/, /storage\/vault/],
+  },
+  {
+    label: 'missing vault blob (404) without leaking disk path or status code',
+    status: 404,
+    body: { code: 'VAULT_BLOB_MISSING', message: '受控图纸实体缺失（storage/vault/2026/secret.pdf）' },
+    expected: '图档原件暂不可用',
+    forbidden: [/404/, /storage\/vault/, /secret\.pdf/],
+  },
+  {
+    label: 'integrity mismatch (409)',
+    status: 409,
+    body: { error: { code: 'VAULT_INTEGRITY_MISMATCH', message: 'SHA-256 mismatch at storage/private/a.pdf' } },
+    expected: '图档完整性校验异常',
+    forbidden: [/409/, /storage\/private/],
+  },
+  {
+    label: 'file too large (413)',
+    status: 413,
+    body: { code: 'PREVIEW_SIZE', message: '文件过大' },
+    expected: '文件超过在线预览大小上限',
+    forbidden: [/413/],
+  },
+  {
+    label: 'unsupported format / parse failure (422)',
+    status: 422,
+    body: { code: 'INVALID_PREVIEW', message: 'Error: parse failed\n    at Worker (/app/worker.js:12:3)' },
+    expected: '文件格式暂不支持',
+    forbidden: [/422/, /\/app\/worker\.js/, /at Worker/],
+  },
+  {
+    label: 'gateway timeout (504)',
+    status: 504,
+    body: '<html>504 Gateway Time-out</html>',
+    expected: '图档解析超时',
+    forbidden: [/504/, /Gateway/],
+  },
+])('surfaces clear Chinese preview failure reason for $label without exposing internals', async ({
+  status,
+  body,
+  expected,
+  forbidden,
+}) => {
+  const payload = typeof body === 'string' ? body : JSON.stringify(body);
+  const request = vi.fn(async () => new Response(payload, { status }));
+  render(<Preview file={{ id: 'err1', name: 'drawing.pdf' }} request={request} onClose={vi.fn()} />);
+  const alert = await screen.findByRole('alert');
+  const text = alert.textContent ?? '';
+  expect(text).toContain(expected);
+  for (const pattern of forbidden) {
+    expect(text).not.toMatch(pattern);
+  }
+});

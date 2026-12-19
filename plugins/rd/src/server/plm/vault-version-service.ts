@@ -594,8 +594,14 @@ export async function downloadVaultFile(
   if (fastEncryptedPreview) {
     const storageKey = String(effectivePlain.storage_key ?? '').trim();
     const adapter = createVaultStorageAdapter(env);
-    if (typeof adapter.resolveLocalPath === 'function') {
-      const localPath = adapter.resolveLocalPath(storageKey);
+    const resolveRead =
+      typeof adapter.resolveReadPath === 'function'
+        ? adapter.resolveReadPath.bind(adapter)
+        : typeof adapter.resolveLocalPath === 'function'
+          ? adapter.resolveLocalPath.bind(adapter)
+          : null;
+    if (resolveRead) {
+      const localPath = resolveRead(storageKey);
       if (existsSync(localPath)) {
         const probed = await probeLocalEncryptedPreview(localPath);
         if (probed.encrypted) {

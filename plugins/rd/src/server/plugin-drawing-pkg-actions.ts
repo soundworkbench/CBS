@@ -328,9 +328,15 @@ export function createDrawingPkgActions(
         const effectiveInline = inline && !mustForceAttachment(baseName);
         const disposition = `${effectiveInline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(baseName)}`;
 
+        const resolveRead =
+          typeof storage.resolveReadPath === 'function'
+            ? storage.resolveReadPath.bind(storage)
+            : typeof storage.resolveLocalPath === 'function'
+              ? storage.resolveLocalPath.bind(storage)
+              : null;
         let buffer: Buffer;
-        if (typeof storage.resolveLocalPath === 'function') {
-          const localPath = storage.resolveLocalPath(authz.preferredStoragePath);
+        if (resolveRead) {
+          const localPath = resolveRead(authz.preferredStoragePath);
           if (!existsSync(localPath)) {
             throw new DrawingPkgError(
               'VAULT_BLOB_MISSING',
