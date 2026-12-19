@@ -532,4 +532,123 @@ describe('QMS Phase 2A PGlite PostgreSQL E2E (NCR/MRB/Ex-Lock/Void/Escalate/CAPA
       await pg.close();
     }
   });
+
+  it('invalidates released ECN status when linkedEcnCode changes and blocks closing CAPA with unreleased ECN-B', async () => {
+    const pg = new PGlite();
+    try {
+      for (const stmt of buildAllQmsDdlStatements()) {
+        await pg.exec(stmt);
+      }
+
+      const db = createPgliteDb(pg, { '3': ['qms_qe'] });
+      const actions = createQmsActions(db);
+
+      // 1. Create CAPA linked to ECN-A and release ECN-A
+      const createCapaCtx = makeCtx({
+        method: 'POST',
+        userId: 3,
+        body: {
+          title: 'ECN 切换防绕过门控回归',
+          partCode: 'MAT-ECN-001',
+          occurrenceCause: '工装定位销磨损超差',
+          permanentActions: '修订图纸公差并更换耐磨定位销',
+          effectivenessNote: '连续 3 批尺寸 CPK >= 1.67',
+          requiresEcn: true,
+          linkedEcnCode: 'ECN-A',
+          linkedEcnStatus: 'reviewing',
+        },
+      });
+      await actions.createCapa(createCapaCtx, async () => {});
+      expect(createCapaCtx.status).toBe(201);
+      const capa = (createCapaCtx.body as { item: { id: number } }).item;
+
+      const releaseECNA = makeCtx({
+        method: 'POST',
+        userId: 3,
+        body: { id: capa.id, linkedEcnStatus: 'released' },
+      });
+      await actions.updateCapa(releaseECNA, async () => {});
+      expect(releaseECNA.status).toBe(200);
+      expect((releaseECNA.body as { item: { linkedEcnStatus: string } }).item.linkedEcnStatus).toBe('released');
+
+      // 2. Switch ECN-A -> ECN-B omitting linkedEcnStatus: MUST reset to draft and block closeCapa
+      const swapOmitStatus = makeCtx({
+        method: 'POST',
+        userId: 3,
+        body: { id: capa.id, linkedEcnCode: 'ECN-B' },
+      });
+      await actions.updateCapa(swapOmitStatus, async () => {});
+      expect(swapOmitStatus.status).toBe(200);
+      expect((swapOmitStatus.body as { item: { linkedEcnCode: string; linkedEcnStatus: string } }).item).toMatchObject({
+        linkedEcnCode: 'ECN-B',
+        linkedEcnStatus: 'draft',
+      });
+
+      const closeBlockedB = makeCtx({ method: 'POST', userId: 3, body: { capaId: capa.id } });
+      await actions.closeCapa(closeBlockedB, async () => {});
+      expect(closeBlockedB.status).toBe(409);
+      expect((closeBlockedB.body as { error: { code: string } }).error.code).toBe('ECN_NOT_RELEASED');
+
+      // 3. Release ECN-B, then attempt stale-status swap ECN-B -> ECN-C while sending linkedEcnStatus='released'
+      const releaseECNB = makeCtx({
+        method: 'POST',
+        userId: 3,
+        body: { id: capa.id, linkedEcnStatus: 'released' },
+      });
+      await actions.updateCapa(releaseECNB, async () => {});
+      expect(releaseECNB.status).toBe(200);
+
+      const swapStaleReleased = makeCtx({
+        method: 'POST',
+        userId: 3,
+        body: { id: capa.id, linkedEcnCode: 'ECN-C', linkedEcnStatus: 'released' },
+      });
+      await actions.updateCapa(swapStaleReleased, async () => {});
+      expect(swapStaleReleased.status).toBe(200);
+      expect((swapStaleReleased.body as { item: { linkedEcnCode: string; linkedEcnStatus: string } }).item).toMatchObject({
+        linkedEcnCode: 'ECN-C',
+        linkedEcnStatus: 'draft',
+      });
+
+      const closeBlockedC = makeCtx({ method: 'POST', userId: 3, body: { capaId: capa.id } });
+      await actions.closeCapa(closeBlockedC, async () => {});
+      expect(closeBlockedC.status).toBe(409);
+      expect((closeBlockedC.body as { error: { code: string } }).error.code).toBe('ECN_NOT_RELEASED');
+
+      // 4. Clearing linkedEcnCode while requiresEcn=true also cannot remain released or close
+      const clearCode = makeCtx({
+        method: 'POST',
+        userId: 3,
+        body: { id: capa.id, linkedEcnCode: '', linkedEcnStatus: 'released' },
+      });
+      await actions.updateCapa(clearCode, async () => {});
+      expect(clearCode.status).toBe(200);
+      expect((clearCode.body as { item: { linkedEcnCode: string; linkedEcnStatus: string } }).item).toMatchObject({
+        linkedEcnCode: '',
+        linkedEcnStatus: 'draft',
+      });
+
+      const closeBlockedEmpty = makeCtx({ method: 'POST', userId: 3, body: { capaId: capa.id } });
+      await actions.closeCapa(closeBlockedEmpty, async () => {});
+      expect(closeBlockedEmpty.status).toBe(409);
+      expect((closeBlockedEmpty.body as { error: { code: string } }).error.code).toBe('ECN_NOT_RELEASED');
+
+      // 5. Link ECN-C, then explicitly release ECN-C in a subsequent step -> closeCapa succeeds
+      const linkC = makeCtx({ method: 'POST', userId: 3, body: { id: capa.id, linkedEcnCode: 'ECN-C' } });
+      await actions.updateCapa(linkC, async () => {});
+      expect(linkC.status).toBe(200);
+
+      const releaseC = makeCtx({ method: 'POST', userId: 3, body: { id: capa.id, linkedEcnStatus: 'released' } });
+      await actions.updateCapa(releaseC, async () => {});
+      expect(releaseC.status).toBe(200);
+      expect((releaseC.body as { item: { linkedEcnStatus: string } }).item.linkedEcnStatus).toBe('released');
+
+      const closeOk = makeCtx({ method: 'POST', userId: 3, body: { capaId: capa.id } });
+      await actions.closeCapa(closeOk, async () => {});
+      expect(closeOk.status).toBe(200);
+      expect((closeOk.body as { item: { status: string } }).item.status).toBe('closed');
+    } finally {
+      await pg.close();
+    }
+  });
 });

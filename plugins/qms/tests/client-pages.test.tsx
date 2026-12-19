@@ -798,4 +798,89 @@ describe('QMS client pages (Phase 2A Dashboard/NCR/CAPA + Blueprint + Phase 1 re
     });
     expect(screen.queryByText('A 单专属 MRB 评审结论：仅限 A 单放行')).toBeNull();
   });
+
+  it('resets linkedEcnStatus to draft on CapaPage when editing ECN-A to ECN-B so unreleased ECN-B cannot inherit released status', async () => {
+    const qeCaps = computeQmsCapabilities(['qms_qe']);
+    const capaReleasedA: QmsCapaRecord = {
+      ...SAMPLE_CAPA_1,
+      id: 31,
+      capaCode: 'CAPA-2026-0031',
+      title: 'ECN-A 已发布待切换回归单',
+      requiresEcn: true,
+      linkedEcnCode: 'ECN-A',
+      linkedEcnStatus: 'released',
+      effectivenessNote: '已通过 3 批连续验证',
+      status: 'verifying',
+    };
+
+    let currentRecord = capaReleasedA;
+    const updateCapa = vi.fn(async (payload: {
+      id: number;
+      linkedEcnCode?: string;
+      linkedEcnStatus?: QmsCapaRecord['linkedEcnStatus'];
+    }) => {
+      currentRecord = {
+        ...currentRecord,
+        linkedEcnCode: payload.linkedEcnCode ?? currentRecord.linkedEcnCode,
+        linkedEcnStatus: payload.linkedEcnStatus ?? currentRecord.linkedEcnStatus,
+      };
+      return { item: currentRecord };
+    });
+    const closeCapa = vi.fn(async () => {
+      throw new QmsClientApiError(409, 'ECN_NOT_RELEASED', '关联的 PLM 工程变更 ECN 尚未发布（ECN-B，当前状态：草稿），禁止 CAPA 结案。');
+    });
+
+    render(
+      <CapaPage
+        roleLabel="质量工程师"
+        capabilities={qeCaps}
+        api={{
+          listCapa: async () => ({ items: [currentRecord], total: 1 }),
+          getCapa: async () => ({ item: currentRecord, sourceNcr: SAMPLE_NCR_1 }),
+          updateCapa,
+          closeCapa,
+        }}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('ECN-A 已发布待切换回归单')).toBeTruthy();
+    });
+
+    // 1. Open CAPA with released ECN-A -> ECN gate banner is not shown initially
+    fireEvent.click(screen.getByText('ECN-A 已发布待切换回归单'));
+    await waitFor(() => {
+      expect((screen.getByLabelText('关联 PLM ECN 编号') as HTMLInputElement).value).toBe('ECN-A');
+    });
+    expect(screen.queryByTestId('qms-ecn-gate-banner')).toBeNull();
+
+    // 2. Change ECN code from ECN-A to ECN-B -> status immediately resets to draft and gate banner appears
+    fireEvent.change(screen.getByLabelText('关联 PLM ECN 编号'), { target: { value: 'ECN-B' } });
+    await waitFor(() => {
+      expect(screen.getByTestId('qms-ecn-gate-banner')).toBeTruthy();
+    });
+
+    // 3. Save progress -> MUST send linkedEcnStatus: 'draft' (never 'released')
+    fireEvent.click(screen.getByRole('button', { name: /保存进度/ }));
+    await waitFor(() => {
+      expect(updateCapa).toHaveBeenCalledTimes(1);
+    });
+    expect(updateCapa).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: capaReleasedA.id,
+        linkedEcnCode: 'ECN-B',
+        linkedEcnStatus: 'draft',
+      }),
+    );
+
+    // 4. Attempting to close after saving ECN-B is blocked by ECN_NOT_RELEASED
+    await waitFor(() => {
+      expect(screen.queryByTestId('qms-capa-dirty-hint')).toBeNull();
+    });
+    fireEvent.click(screen.getByRole('button', { name: /校验并结案/ }));
+    await waitFor(() => {
+      expect(closeCapa).toHaveBeenCalledTimes(1);
+      expect(screen.getByText(/ECN 尚未发布（ECN-B/)).toBeTruthy();
+    });
+  });
 });

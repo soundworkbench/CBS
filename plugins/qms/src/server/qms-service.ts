@@ -886,8 +886,11 @@ export async function createCapaRecord(
       sourceNcrCode = String(sourceNcr.ncr_code ?? '');
     }
 
+    const linkedEcnCode = input.requiresEcn ? cleanText(input.linkedEcnCode, 80) : '';
     const linkedEcnStatus: QmsEcnStatus = input.requiresEcn
-      ? (input.linkedEcnStatus === 'none' ? 'draft' : input.linkedEcnStatus)
+      ? (!linkedEcnCode || input.linkedEcnStatus === 'none'
+          ? 'draft'
+          : input.linkedEcnStatus)
       : 'none';
 
     const inserted = await execSql(
@@ -919,7 +922,7 @@ export async function createCapaRecord(
         cleanText(input.permanentActions, 2000),
         cleanText(input.effectivenessNote, 2000),
         input.requiresEcn,
-        cleanText(input.linkedEcnCode, 80),
+        linkedEcnCode,
         linkedEcnStatus,
         actor.numericUserId,
         cleanText(input.ownerName || actor.roleLabel, 120),
@@ -983,11 +986,33 @@ export async function updateCapaRecord(
     }
 
     const requiresEcn = input.requiresEcn ?? before.requiresEcn;
-    const linkedEcnStatus: QmsEcnStatus = requiresEcn
-      ? ((input.linkedEcnStatus ?? before.linkedEcnStatus) === 'none'
+    const prevLinkedEcnCode = cleanText(before.linkedEcnCode, 80);
+    const nextLinkedEcnCode = requiresEcn
+      ? cleanText(input.linkedEcnCode ?? before.linkedEcnCode, 80)
+      : '';
+    const ecnCodeChanged =
+      requiresEcn &&
+      input.linkedEcnCode !== undefined &&
+      nextLinkedEcnCode !== prevLinkedEcnCode;
+
+    let linkedEcnStatus: QmsEcnStatus;
+    if (!requiresEcn) {
+      linkedEcnStatus = 'none';
+    } else if (!nextLinkedEcnCode) {
+      const candidate = ecnCodeChanged ? 'draft' : (input.linkedEcnStatus ?? before.linkedEcnStatus);
+      linkedEcnStatus = candidate === 'none' || candidate === 'released' ? 'draft' : candidate;
+    } else if (ecnCodeChanged) {
+      // Changing the linked ECN code must invalidate any carried-over 'released' status
+      // so an unreleased ECN cannot inherit the previous ECN's release gate.
+      const candidate = input.linkedEcnStatus;
+      linkedEcnStatus =
+        !candidate || candidate === 'none' || candidate === 'released'
           ? 'draft'
-          : (input.linkedEcnStatus ?? before.linkedEcnStatus))
-      : 'none';
+          : candidate;
+    } else {
+      const candidate = input.linkedEcnStatus ?? before.linkedEcnStatus;
+      linkedEcnStatus = candidate === 'none' ? 'draft' : candidate;
+    }
     const nextStage = input.currentStage ?? before.currentStage;
     const nextStatus: QmsCapaStatus =
       input.status ?? (nextStage >= 7 ? 'verifying' : nextStage >= 2 ? 'in_progress' : before.status);
@@ -1026,7 +1051,7 @@ export async function updateCapaRecord(
         cleanText(input.permanentActions ?? before.permanentActions, 2000),
         cleanText(input.effectivenessNote ?? before.effectivenessNote, 2000),
         requiresEcn,
-        cleanText(input.linkedEcnCode ?? before.linkedEcnCode, 80),
+        nextLinkedEcnCode,
         linkedEcnStatus,
         nextStatus,
         cleanText(input.ownerName ?? before.ownerName, 120),
@@ -1042,8 +1067,18 @@ export async function updateCapaRecord(
         actor,
         entityType: 'qms_capa',
         entityId: after.capaCode,
-        beforeJson: { currentStage: before.currentStage, linkedEcnStatus: before.linkedEcnStatus, status: before.status },
-        afterJson: { currentStage: after.currentStage, linkedEcnStatus: after.linkedEcnStatus, status: after.status },
+        beforeJson: {
+          currentStage: before.currentStage,
+          linkedEcnCode: before.linkedEcnCode,
+          linkedEcnStatus: before.linkedEcnStatus,
+          status: before.status,
+        },
+        afterJson: {
+          currentStage: after.currentStage,
+          linkedEcnCode: after.linkedEcnCode,
+          linkedEcnStatus: after.linkedEcnStatus,
+          status: after.status,
+        },
         reason: `更新 8D/CAPA 单 ${after.capaCode}`,
       },
       tx,
@@ -1068,10 +1103,12 @@ export async function closeCapaRecord(
       throw new QmsAccessError('ALREADY_CLOSED', 409, '该 8D/CAPA 记录已完成结案');
     }
 
-    // Hard closure gate: CAPA requiring ECN cannot close until PLM ECN is released.
-    if (before.requiresEcn && before.linkedEcnStatus !== 'released') {
+    // Hard closure gate: CAPA requiring ECN cannot close until a linked PLM ECN is specified and released.
+    if (before.requiresEcn && (!before.linkedEcnCode.trim() || before.linkedEcnStatus !== 'released')) {
       const ecnStatusLabel = QMS_ECN_STATUS_LABELS[before.linkedEcnStatus] ?? before.linkedEcnStatus;
-      const ecnRef = before.linkedEcnCode ? `（${before.linkedEcnCode}，当前状态：${ecnStatusLabel}）` : `（当前状态：${ecnStatusLabel}）`;
+      const ecnRef = before.linkedEcnCode.trim()
+        ? `（${before.linkedEcnCode.trim()}，当前状态：${ecnStatusLabel}）`
+        : `（未填写关联 ECN 编号，当前状态：${ecnStatusLabel}）`;
       throw new QmsAccessError(
         'ECN_NOT_RELEASED',
         409,

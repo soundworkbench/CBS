@@ -476,6 +476,7 @@ export function CapaPage({
       });
       setFeedback({ variant: 'default', text: `已保存 ${res.item.capaCode} 的整改与根因分析` });
       if (inspectedIdRef.current === target.id) {
+        setForm(toCapaEditState(res.item));
         setFormDirty(false);
         void loadDetail(target.id);
       }
@@ -619,7 +620,8 @@ export function CapaPage({
 
   const renderCapaWorkspace = (record: QmsCapaRecord) => {
     const isClosed = record.status === 'closed';
-    const isEcnBlocking = form.requiresEcn && form.linkedEcnStatus !== 'released' && !isClosed;
+    const isEcnBlocking =
+      form.requiresEcn && (!form.linkedEcnCode.trim() || form.linkedEcnStatus !== 'released') && !isClosed;
 
     return (
       <div key={record.id} className="qms-full-detail-grid">
@@ -752,9 +754,15 @@ export function CapaPage({
                 disabled={!capabilities.canManageCapa || isClosed}
                 checked={form.requiresEcn}
                 onCheckedChange={(checked) => {
-                  updateField('requiresEcn', checked);
-                  if (!checked) updateField('linkedEcnStatus', 'none');
-                  else if (form.linkedEcnStatus === 'none') updateField('linkedEcnStatus', 'draft');
+                  setForm((prev) => ({
+                    ...prev,
+                    requiresEcn: checked,
+                    linkedEcnCode: checked ? prev.linkedEcnCode : '',
+                    linkedEcnStatus: checked
+                      ? (prev.linkedEcnStatus === 'none' ? 'draft' : prev.linkedEcnStatus)
+                      : 'none',
+                  }));
+                  setFormDirty(true);
                 }}
               />
               <span>涉及图纸 / BOM / 工艺更改，需关联 PLM ECN 变更发布后方可结案</span>
@@ -768,7 +776,21 @@ export function CapaPage({
                     id="qms-capa-ecn-code"
                     disabled={!capabilities.canManageCapa || isClosed}
                     value={form.linkedEcnCode}
-                    onChange={(e) => updateField('linkedEcnCode', e.target.value)}
+                    onChange={(e) => {
+                      const nextCode = e.target.value;
+                      setForm((prev) => {
+                        const codeChanged = nextCode.trim() !== prev.linkedEcnCode.trim();
+                        return {
+                          ...prev,
+                          linkedEcnCode: nextCode,
+                          linkedEcnStatus:
+                            codeChanged && prev.linkedEcnStatus !== 'draft'
+                              ? 'draft'
+                              : prev.linkedEcnStatus,
+                        };
+                      });
+                      setFormDirty(true);
+                    }}
                     placeholder="例如 ECN-2026-0042"
                   />
                 </div>
