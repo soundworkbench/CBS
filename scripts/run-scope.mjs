@@ -1,28 +1,109 @@
 import { execFileSync } from 'node:child_process';
-import { buildScope, selectPlugins } from './plugin-scope.mjs';
-const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).split('\0').filter(Boolean);
-const mode = process.argv[2];
-const local = mode === 'affected';
-let baseline = 'HEAD';
-if (local) {
-  try { baseline = git('merge-base', 'origin/main', 'HEAD')[0].trim(); }
-  catch { /* Local-only clones compare against their index and HEAD. */ }
-}
-const selected = local ? selectPlugins([
-  ...git('diff', '--name-only', '--no-renames', '-z', baseline, '--'),
-  ...git('ls-files', '--others', '--exclude-standard', '-z'),
-]) : buildScope();
-console.log(mode, selected);
-const steps = { affected: ['build', 'test'], 'unit-test': ['build', 'test'], typecheck: ['typecheck'] };
-if (!Object.hasOwn(steps, mode)) throw new Error('Unknown scope command');
-for (const step of steps[mode]) {
-  const flags = step === 'typecheck' ? ['--', '--incremental', '--tsBuildInfoFile', '.typecheck.tsbuildinfo'] : [];
-  execFileSync('npm', ['run', step, ...selected.map(dir => '--workspace=' + dir), ...flags], { stdio: 'inherit' });
+import { existsSync, readdirSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { allPlugins, buildScope, selectPlugins } from './plugin-scope.mjs';
+
+const root = fileURLToPath(new URL('..', import.meta.url));
+const kit = 'packages/workbench-kit';
+const shell = 'plugins/workbench-shell';
+const web = 'apps/workbench-web';
+const rootTests = [
+  'scripts/plugin-scope.test.mjs', 'scripts/guard-fast.test.mjs', 'scripts/plugin-archive.test.mjs',
+  'scripts/client-chunks.test.mjs', 'scripts/build-workbench-plugin.test.mjs', 'scripts/run-scope.test.mjs',
+];
+const packages = readdirSync(resolve(root, 'packages'), { withFileTypes: true })
+  .filter(entry => entry.isDirectory() && entry.name !== 'node_modules' &&
+    existsSync(resolve(root, 'packages', entry.name, 'package.json')))
+  .map(entry => 'packages/' + entry.name);
+const targets = [...packages, ...allPlugins, web];
+
+export function shardFor(dir) {
+  if (dir === kit) return 1;
+  if ([shell, 'plugins/auth-oidc', 'plugins/ontology-core'].includes(dir)) return 2;
+  if (dir === 'plugins/rd') return 3;
+  return 4;
 }
 
-if (mode !== 'typecheck' && selected.includes('plugins/workbench-shell')) {
-  for (const group of ['grid', 'charts']) {
-    execFileSync(process.execPath, ['scripts/build-optional-runtime.mjs', group], { stdio: 'inherit' });
+function unitTargets(incremental, env, git) {
+  const base = env.CI_BASE_SHA;
+  if (!incremental || env.CI_EVENT_NAME !== 'pull_request' ||
+      !/^[0-9a-f]{40}$/.test(base) || /^0+$/.test(base)) return targets;
+  let files;
+  try {
+    files = git('diff', '--name-only', '--no-renames', '-z', base, 'HEAD', '--');
+  } catch {
+    console.warn('Base unavailable. Running all unit tests.');
+    return targets;
   }
-  execFileSync(process.execPath, ['--test', 'scripts/runtime.test.mjs'], { stdio: 'inherit' });
+  // Shared packages affect every consumer. selectPlugins also expands unknown paths and empty diffs.
+  if (files.some(file => file.startsWith('packages/'))) return targets;
+  const selected = new Set(selectPlugins(files, targets));
+  // Direct source imports across workspaces are not listed in their manifests.
+  if (selected.has(shell)) {
+    selected.add('plugins/hub');
+    selected.add('plugins/ontology-core');
+  }
+  if ([shell, 'plugins/hub', 'plugins/insights', 'plugins/ontology-core', 'plugins/planning', 'plugins/rd']
+    .some(dir => selected.has(dir))) selected.add(web);
+  return targets.filter(dir => selected.has(dir));
+}
+
+function affected(git) {
+  let baseline = 'HEAD';
+  try { baseline = git('merge-base', 'origin/main', 'HEAD')[0].trim(); }
+  catch { /* Local-only clones compare against their index and HEAD. */ }
+  return selectPlugins([
+    ...git('diff', '--name-only', '--no-renames', '-z', baseline, '--'),
+    ...git('ls-files', '--others', '--exclude-standard', '-z'),
+  ]);
+}
+
+export function runScope([mode, ...args], env = process.env, exec = execFileSync) {
+  const steps = { affected: ['build', 'test'], 'unit-test': ['build', 'test'], typecheck: ['typecheck'] };
+  if (!Object.hasOwn(steps, mode)) throw new Error('Unknown scope command');
+  let shard;
+  let incremental = false;
+  for (const arg of args) {
+    const match = /^--shard=([1-4])\/4$/.exec(arg);
+    if (mode === 'unit-test' && match && !shard) shard = Number(match[1]);
+    else if (mode === 'unit-test' && arg === '--incremental' && !incremental) incremental = true;
+    else throw new Error('Invalid scope option: ' + arg);
+  }
+
+  const git = (...args) => exec('git', args, { cwd: root, encoding: 'utf8' }).split('\0').filter(Boolean);
+  const run = (command, args) => exec(command, args, { cwd: root, stdio: 'inherit' });
+  let selected;
+  if (mode === 'affected') selected = affected(git);
+  else if (mode === 'typecheck') selected = buildScope(env.CI_BASE_SHA);
+  else if (!shard && !incremental) selected = allPlugins;
+  else selected = unitTargets(incremental, env, git).filter(dir => !shard || shardFor(dir) === shard);
+
+  const label = shard ? mode + ' shard ' + shard + '/4' : mode;
+  if (!selected.length) {
+    console.log(label, 'skip: no affected targets');
+    return;
+  }
+  console.log(label, selected);
+  if (selected.includes(kit)) run(process.execPath, ['--test', ...rootTests]);
+  const workspaces = selected.filter(dir => dir !== web).map(dir => '--workspace=' + dir);
+  if (workspaces.length) {
+    for (const step of steps[mode]) {
+      const flags = step === 'typecheck' ? ['--', '--incremental', '--tsBuildInfoFile', '.typecheck.tsbuildinfo'] : [];
+      run('npm', ['run', step, ...workspaces, ...flags]);
+    }
+  }
+  if (mode !== 'typecheck' && selected.includes(shell)) {
+    for (const group of ['grid', 'charts']) {
+      run(process.execPath, ['scripts/build-optional-runtime.mjs', group]);
+    }
+    run(process.execPath, ['--test', 'scripts/runtime.test.mjs']);
+  }
+  if (selected.includes(web)) run('npm', ['run', 'test:web']);
+  // Each runner can only inspect the built clients in its own checkout.
+  if ((shard || incremental) && workspaces.length) run('npm', ['run', 'check:guard']);
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  runScope(process.argv.slice(2));
 }

@@ -1,6 +1,8 @@
 name: Workbench CI
 on:
   pull_request:
+  merge_group:
+    types: [checks_requested]
   push:
     branches: [main]
 permissions:
@@ -9,7 +11,7 @@ concurrency:
   group: workbench-ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 env:
-  CI_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+  CI_BASE_SHA: ${{ github.event.pull_request.base.sha }}
   VITEST_MAX_WORKERS: 2
   TMPDIR: /var/tmp
 jobs:
@@ -20,7 +22,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        task: [typecheck, unit-test, build-pack, web-build, privacy-hygiene]
+        task: [typecheck, build-pack, web-build, privacy-hygiene]
     steps:
       - uses: actions/checkout@v6
         with:
@@ -50,12 +52,6 @@ jobs:
         run: pnpm install --frozen-lockfile --ignore-scripts --store-dir ~/.local/share/pnpm/store
       - if: matrix.task == 'typecheck'
         run: node scripts/run-scope.mjs typecheck
-      - if: matrix.task == 'unit-test'
-        run: |
-          node --test scripts/plugin-scope.test.mjs scripts/guard-fast.test.mjs scripts/plugin-archive.test.mjs scripts/client-chunks.test.mjs scripts/build-workbench-plugin.test.mjs
-          node scripts/run-scope.mjs unit-test
-          npm run test:web
-          npm run check:guard
       - if: matrix.task == 'build-pack'
         run: npm run check:reproducible
       - if: matrix.task == 'web-build'
@@ -66,3 +62,37 @@ jobs:
           npm run check:guardrails
           node --test scripts/scan-hygiene.test.mjs
           npm run check:hygiene
+  unit-test-shard:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    env:
+      CI_EVENT_NAME: ${{ github.event_name }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - uses: pnpm/action-setup@v4
+        with:
+          run_install: false
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.npm/_cacache
+            ~/.local/share/pnpm/store
+          key: deps-${{ runner.os }}-${{ runner.arch }}-pnpm-${{ hashFiles('pnpm-lock.yaml', 'package-lock.json') }}
+      - run: pnpm install --frozen-lockfile --ignore-scripts --store-dir ~/.local/share/pnpm/store
+      - run: node scripts/run-scope.mjs unit-test --shard=${{ matrix.shard }}/4 --incremental
+  unit-test:
+    needs: [unit-test-shard]
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - run: test "${{ needs.unit-test-shard.result }}" = success
