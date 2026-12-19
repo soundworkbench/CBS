@@ -1190,6 +1190,141 @@ describe('QMS client pages (Phase 2A Dashboard/NCR/CAPA + Blueprint + Phase 1 re
     });
   });
 
+  it('ignores delayed conflict-refresh response from NCR A after cancelling edit and switching to edit NCR B', async () => {
+    const qeCaps = computeQmsCapabilities(['qms_qe']);
+    const ncrAInitial: QmsNcrRecord = {
+      ...SAMPLE_NCR_1,
+      id: 11,
+      title: 'A单异常标题',
+      partCode: 'MAT-A-001',
+      lotNo: 'LOT-A-01',
+      defectQty: 9,
+      rowVersion: 1,
+    };
+    const ncrALatest: QmsNcrRecord = {
+      ...ncrAInitial,
+      title: 'A单服务端最新标题',
+      partCode: 'MAT-A-999',
+      lotNo: 'LOT-A-99',
+      defectQty: 15,
+      rowVersion: 2,
+    };
+    const ncrB: QmsNcrRecord = {
+      ...SAMPLE_NCR_2,
+      id: 12,
+      title: 'B单异常标题',
+      partCode: 'MAT-B-002',
+      lotNo: 'LOT-B-02',
+      defectQty: 3,
+      rowVersion: 2,
+    };
+
+    let resolveDelayedA: ((value: { item: QmsNcrRecord; reviews: QmsMrbReviewRecord[]; linkedCapa: QmsCapaRecord | null }) => void) | null = null;
+    let aGetCalls = 0;
+
+    const getNcr = vi.fn(async (id: number) => {
+      if (id === ncrAInitial.id) {
+        aGetCalls += 1;
+        if (aGetCalls === 1) {
+          return { item: ncrAInitial, reviews: [], linkedCapa: null };
+        }
+        // Second call is the conflict refresh for A: intentionally delayed and ignores AbortSignal
+        return await new Promise<{ item: QmsNcrRecord; reviews: QmsMrbReviewRecord[]; linkedCapa: QmsCapaRecord | null }>((resolve) => {
+          resolveDelayedA = resolve;
+        });
+      }
+      return { item: ncrB, reviews: [], linkedCapa: null };
+    });
+
+    const updateNcr = vi.fn(async (payload: { id: number; expectedVersion?: number; partCode?: string; lotNo?: string; defectQty?: number }) => {
+      if (payload.id === ncrAInitial.id) {
+        throw new QmsClientApiError(
+          409,
+          'VERSION_CONFLICT',
+          '该单据已被其他窗口或同事更新，请刷新后再提交',
+        );
+      }
+      return {
+        item: {
+          ...ncrB,
+          partCode: payload.partCode ?? ncrB.partCode,
+          lotNo: payload.lotNo ?? ncrB.lotNo,
+          defectQty: payload.defectQty ?? ncrB.defectQty,
+          rowVersion: (payload.expectedVersion ?? ncrB.rowVersion) + 1,
+        },
+      };
+    });
+
+    render(
+      <NcrPage
+        roleLabel="质量工程师"
+        capabilities={qeCaps}
+        api={{
+          listNcr: async () => ({ items: [ncrAInitial, ncrB], total: 2 }),
+          getNcr,
+          updateNcr,
+        }}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('A单异常标题')).toBeTruthy();
+      expect(screen.getByText('B单异常标题')).toBeTruthy();
+    });
+
+    // 1. Open A and enter edit mode
+    fireEvent.click(screen.getByText('A单异常标题'));
+    fireEvent.click(await waitFor(() => screen.getByRole('button', { name: /编辑单据/ })));
+
+    // 2. Submit A -> hits 409 VERSION_CONFLICT
+    fireEvent.click(screen.getByRole('button', { name: '保存修改' }));
+    await waitFor(() => {
+      expect(screen.getByTestId('qms-version-conflict-alert')).toBeTruthy();
+    });
+
+    // 3. Click refresh -> list resolves quickly while getNcr(A) stays pending
+    fireEvent.click(screen.getByRole('button', { name: /刷新最新数据/ }));
+    await waitFor(() => {
+      expect(resolveDelayedA).not.toBeNull();
+    });
+
+    // 4. Cancel A's edit drawer and switch to editing B
+    fireEvent.click(screen.getByRole('button', { name: '取消' }));
+    fireEvent.click(screen.getByText('B单异常标题'));
+    fireEvent.click(await waitFor(() => screen.getByRole('button', { name: /编辑单据/ })));
+
+    await waitFor(() => {
+      expect((screen.getByLabelText('物料编码') as HTMLInputElement).value).toBe('MAT-B-002');
+      expect((screen.getByLabelText('批次号') as HTMLInputElement).value).toBe('LOT-B-02');
+      expect((screen.getByLabelText('不良数量') as HTMLInputElement).value).toBe('3');
+    });
+
+    // 5. Now A's delayed conflict-refresh response arrives late -> MUST NOT overwrite B's form or expectedVersion
+    resolveDelayedA!({ item: ncrALatest, reviews: [], linkedCapa: null });
+    await new Promise((r) => setTimeout(r, 20));
+
+    expect((screen.getByLabelText('物料编码') as HTMLInputElement).value).toBe('MAT-B-002');
+    expect((screen.getByLabelText('批次号') as HTMLInputElement).value).toBe('LOT-B-02');
+    expect((screen.getByLabelText('不良数量') as HTMLInputElement).value).toBe('3');
+    expect((screen.getByLabelText('异常标题') as HTMLInputElement).value).toBe('B单异常标题');
+
+    // 6. Save B -> must send B's own data and B's expectedVersion, never A's data
+    fireEvent.click(screen.getByRole('button', { name: '保存修改' }));
+    await waitFor(() => {
+      expect(updateNcr).toHaveBeenCalledTimes(2);
+    });
+    expect(updateNcr).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        id: ncrB.id,
+        expectedVersion: 2,
+        title: 'B单异常标题',
+        partCode: 'MAT-B-002',
+        lotNo: 'LOT-B-02',
+        defectQty: 3,
+      }),
+    );
+  });
+
   it('parses URL query params on NcrPage (?explosionProof=true&detail=11) and CapaPage (?pendingEcn=true&detail=21)', async () => {
     const qeCaps = computeQmsCapabilities(['qms_qe']);
 

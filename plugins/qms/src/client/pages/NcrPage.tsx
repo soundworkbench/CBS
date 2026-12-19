@@ -351,6 +351,20 @@ export function NcrPage({
   const [detailError, setDetailError] = useState<string | null>(null);
   const detailRequestSeqRef = useRef(0);
   const inspectedIdRef = useRef<number | null>(null);
+  const drawerModeRef = useRef(drawerMode);
+  drawerModeRef.current = drawerMode;
+  const editingNcrIdRef = useRef<number | null>(editingNcrId);
+  editingNcrIdRef.current = editingNcrId;
+  const editRefreshSeqRef = useRef(0);
+  const editRefreshAbortRef = useRef<AbortController | null>(null);
+
+  const cancelInFlightEditRefresh = useCallback(() => {
+    editRefreshSeqRef.current += 1;
+    editRefreshAbortRef.current?.abort();
+    editRefreshAbortRef.current = null;
+  }, []);
+
+  useEffect(() => () => cancelInFlightEditRefresh(), [cancelInFlightEditRefresh]);
 
   const [form, setForm] = useState<NcrFormState>(EMPTY_NCR_FORM);
   const [formDirty, setFormDirty] = useState(false);
@@ -464,6 +478,9 @@ export function NcrPage({
   );
 
   const openDrawerForRow = useCallback((row: QmsNcrRecord) => {
+    cancelInFlightEditRefresh();
+    drawerModeRef.current = 'view';
+    editingNcrIdRef.current = null;
     if (row.id !== activeId || drawerMode !== 'view') {
       setDetailData(null);
       setDetailError(null);
@@ -475,7 +492,7 @@ export function NcrPage({
     setDrawerMode('view');
     setFormDirty(false);
     resetMrbForm(row.id);
-  }, [activeId, drawerMode, resetMrbForm]);
+  }, [activeId, cancelInFlightEditRefresh, drawerMode, resetMrbForm]);
 
   useEffect(() => {
     const code = pendingDetailCodeRef.current;
@@ -505,6 +522,9 @@ export function NcrPage({
   }, [api, loading, rows, openDrawerForRow]);
 
   const openFullDetail = useCallback((id: number) => {
+    cancelInFlightEditRefresh();
+    drawerModeRef.current = 'closed';
+    editingNcrIdRef.current = null;
     if (id !== inspectedId) {
       setDetailData(null);
       setDetailError(null);
@@ -516,9 +536,12 @@ export function NcrPage({
     setFullDetailId(id);
     setActiveId(id);
     resetMrbForm(id);
-  }, [inspectedId, resetMrbForm]);
+  }, [cancelInFlightEditRefresh, inspectedId, resetMrbForm]);
 
   const openCreateDrawer = () => {
+    cancelInFlightEditRefresh();
+    drawerModeRef.current = 'create';
+    editingNcrIdRef.current = null;
     setForm(EMPTY_NCR_FORM);
     setFormDirty(false);
     setActiveId(null);
@@ -532,6 +555,9 @@ export function NcrPage({
   };
 
   const openEditDrawer = (row: QmsNcrRecord) => {
+    cancelInFlightEditRefresh();
+    drawerModeRef.current = 'edit';
+    editingNcrIdRef.current = row.id;
     setForm(toFormState(row));
     setFormDirty(false);
     setActiveId(row.id);
@@ -582,16 +608,48 @@ export function NcrPage({
   const handleRefreshAfterConflict = async (targetId: number) => {
     setVersionConflict(null);
     setFeedback(null);
-    try {
-      if (drawerMode === 'edit' && editingNcrId === targetId) {
-        const [latest] = await Promise.all([api.getNcr(targetId), loadList()]);
+    if (drawerModeRef.current === 'edit' && editingNcrIdRef.current === targetId) {
+      cancelInFlightEditRefresh();
+      const reqSeq = editRefreshSeqRef.current;
+      const controller = new AbortController();
+      editRefreshAbortRef.current = controller;
+      try {
+        const [latest] = await Promise.all([api.getNcr(targetId, controller.signal), loadList()]);
+        if (
+          controller.signal.aborted ||
+          editRefreshSeqRef.current !== reqSeq ||
+          drawerModeRef.current !== 'edit' ||
+          editingNcrIdRef.current !== targetId ||
+          latest.item.id !== targetId
+        ) {
+          return;
+        }
         setDetailData(latest);
         setForm(toFormState(latest.item));
         setEditingExpectedVersion(latest.item.rowVersion);
         setFormDirty(false);
-      } else {
-        await Promise.all([loadList(), loadDetail(targetId)]);
+      } catch (err) {
+        if (
+          controller.signal.aborted ||
+          editRefreshSeqRef.current !== reqSeq ||
+          drawerModeRef.current !== 'edit' ||
+          editingNcrIdRef.current !== targetId
+        ) {
+          return;
+        }
+        setFeedback({
+          variant: 'destructive',
+          text: err instanceof Error ? err.message : '刷新最新数据失败，请稍后重试',
+        });
+      } finally {
+        if (editRefreshAbortRef.current === controller) {
+          editRefreshAbortRef.current = null;
+        }
       }
+      return;
+    }
+    try {
+      await Promise.all([loadList(), loadDetail(targetId)]);
     } catch (err) {
       setFeedback({
         variant: 'destructive',
@@ -602,6 +660,7 @@ export function NcrPage({
 
   const handleSaveForm = async (event: React.FormEvent) => {
     event.preventDefault();
+    cancelInFlightEditRefresh();
     setSubmitting(true);
     setFeedback(null);
     setVersionConflict(null);
@@ -1270,6 +1329,9 @@ export function NcrPage({
         open={drawerMode !== 'closed'}
         onOpenChange={(open) => {
           if (!open) {
+            cancelInFlightEditRefresh();
+            drawerModeRef.current = 'closed';
+            editingNcrIdRef.current = null;
             setDrawerMode('closed');
             setEditingNcrId(null);
             setEditingExpectedVersion(null);
@@ -1457,6 +1519,9 @@ export function NcrPage({
               <Button
                 variant="outline"
                 onClick={() => {
+                  cancelInFlightEditRefresh();
+                  drawerModeRef.current = 'closed';
+                  editingNcrIdRef.current = null;
                   setDrawerMode('closed');
                   setEditingNcrId(null);
                   setEditingExpectedVersion(null);
