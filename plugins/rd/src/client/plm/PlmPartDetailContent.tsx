@@ -11,7 +11,7 @@ import { useWorkbenchCapabilities, useWorkbenchRoleAccess } from '../access-cont
 import { fetchPartMasterDetailApi, PartEngineeringEditor } from '../part-master/index.js';
 import { PartParametricForm } from '../parametric-lib/index.js';
 import { getSapTypeMeta } from './plmClientTypes.js';
-import { fetchAllPlmVaultFiles, fetchPlmWhereUsed } from './plmApi.js';
+import { fetchAllPlmVaultFiles, fetchPlmPartDetail, fetchPlmWhereUsed } from './plmApi.js';
 import { is3dViewableFileName } from './viewer3d/fileTypes';
 import type { Plm3dViewerFileRef } from './Plm3dViewerModal.js';
 import { PlmPart3dCard, sortAttached3dFiles } from './PlmPart3dCard.js';
@@ -92,6 +92,8 @@ export function PlmPartDetailContent({
   const [whereUsed, setWhereUsed] = useState<PlmWhereUsedResult | null>(
     initialWhereUsed ?? null,
   );
+  const [linked, setLinked] = useState<PlmPart>();
+  const modelFiles = part.modelFiles ?? (linked?.sap === part.sap ? linked.modelFiles : undefined);
   const [loadingWu, setLoadingWu] = useState(false);
   const [enrichedPart, setEnrichedPart] = useState<PartMasterEnrichedRecord | null>(null);
   const [enrichmentError, setEnrichmentError] = useState(false);
@@ -142,7 +144,13 @@ export function PlmPartDetailContent({
     if (initialWhereUsed || engineeringOnly) return;
     let cancelled = false;
     setLoadingWu(true);
-    fetchPlmWhereUsed(part.sap, { maxDepth: 5 })
+    const request = ['FERT','HALB','9001','9002'].includes(part.productType ?? '') && !part.modelFiles
+      ? fetchPlmPartDetail(part.sap).then(result => {
+        if (!cancelled) setLinked(result.part);
+        return result.whereUsed;
+      })
+      : fetchPlmWhereUsed(part.sap, { maxDepth: 5 });
+    request
       .then((res) => {
         if (!cancelled) setWhereUsed(res);
       })
@@ -155,7 +163,7 @@ export function PlmPartDetailContent({
     return () => {
       cancelled = true;
     };
-  }, [part.sap, initialWhereUsed, engineeringOnly]);
+  }, [part.sap, part.productType, part.modelFiles, initialWhereUsed, engineeringOnly]);
 
   const displayLifecycle = activeEnrichedPart.lifecycle || part.lifecycle;
   const displaySpec = part.specNormalized || activeEnrichedPart.spec?.trim() || part.spec?.trim() || '未清洗';
@@ -194,8 +202,9 @@ export function PlmPartDetailContent({
     for (const vf of vaultFiles) {
       if (vf.sapCode === part.sap && !byId.has(vf.fileId)) byId.set(vf.fileId, vf);
     }
+    for (const vf of modelFiles ?? []) byId.set(vf.fileId,vf);
     return Array.from(byId.values());
-  }, [partVaultFiles, vaultFiles, part.sap]);
+  }, [partVaultFiles, vaultFiles, part.sap, modelFiles]);
 
   const attached3dFiles = sortAttached3dFiles(
     mergedPartVaultFiles.filter(
@@ -331,6 +340,14 @@ export function PlmPartDetailContent({
 
       {engineeringEditor}
 
+      {!!modelFiles?.length && <div className="cs-node-row">
+        <div className="cs-node-name">产品型号关联图档（只读）</div>
+        {modelFiles.map(file => <div className="plm-detail-file" key={file.fileId}>
+          <span>{file.sapCode} · {file.fileName} · {file.version}</span>
+          {onOpen3dViewer && is3dViewableFileName(file.fileName) &&
+            <button type="button" className="rd-row-link" onClick={() => onOpen3dViewer(file)}>3D 看图</button>}
+        </div>)}
+      </div>}
       {part.files.length > 0 && (
         <div className="cs-node-row">
           <div className="cs-node-name">受控图档与检入锁定（{part.files.length}）</div>

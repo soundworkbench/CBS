@@ -105,13 +105,15 @@ export class PartImages {
     });
   }
 
-  async attach(actor: Actor, item: Attachment, file: ReturnType<typeof raster>) {
+  async attach(actor: Actor, item: Attachment, file: ReturnType<typeof raster>,
+    stillCurrent?: (part: Record<string, any>, tx: unknown) => Promise<boolean>) {
     // Identical bytes can belong to different parts. Serialize creation and rollback cleanup by key.
     const lockBlob = (tx: unknown) => runPgSelect(this.db,
       'SELECT pg_advisory_xact_lock(hashtext($1))', [file.key], tx);
     let staged = false;
     const attach = async (tx: unknown) => {
-      await readPart(this.db, item.sap_code, tx);
+      const part = await readPart(this.db, item.sap_code, tx);
+      if (stillCurrent && !await stillCurrent(part,tx)) fail(409,'STALE_SOURCE','草稿或主图已变更');
       if (!await eligible(this.db, actor, item, tx)) fail(409, 'STALE_SOURCE', '图档已失效');
       const rows = await siblings(this.db, item.sap_code, tx);
       const duplicate = rows.find(row => row.sha256 === file.sha);

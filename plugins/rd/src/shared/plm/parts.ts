@@ -67,7 +67,7 @@ export interface PlmPart {
   specNormalized?: string;
   hasImage?: boolean;
   imageRevision?: string;
-  cleansingStatus?: 'pending' | 'external_draft' | 'conflict' | 'approved';
+  cleansingStatus?: 'pending' | 'pending_review' | 'external_draft' | 'conflict' | 'approved';
   specDraft?: { id: number; expected_lock_version: number; confidence: number };
   unit: string;
   productType?: string;
@@ -77,6 +77,7 @@ export interface PlmPart {
   sapChangedAt?: string | null;
   dataSource?: PlmDataSource;
   hasBom?: boolean;
+  modelFiles?: import('./vault').PlmVaultFile[];
   files: PlmCadFile[];
   avl: PlmAvlSupplier[];
   usedIn: string[];

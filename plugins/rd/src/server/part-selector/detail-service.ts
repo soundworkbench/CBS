@@ -1,3 +1,4 @@
+import { productModels, modelDocument } from '../plm/product-model';
 import type { Database } from '@nocobase/database';
 import { PROVIDER_LABELS, type PartDetail, type PartDocument, type PartProvider } from '../../shared/part-selector';
 import { companyParameters, companyPart, PART_FIELDS } from './company-search';
@@ -32,7 +33,7 @@ function companySupplier(value: unknown): string {
 
 export async function getPartDetail(db: Database, sapCode: string, allowCache: readonly PartProvider[] = []): Promise<PartDetail> {
   const [base] = await selectRows(db, `
-    SELECT ${PART_FIELDS}, p.avl_json, p.datasheet_file_id
+    SELECT ${PART_FIELDS}, p.avl_json, p.datasheet_file_id, p.product_type
     FROM rd_plm_parts p WHERE p.sap_code = $sapCode`, { sapCode });
   if (!base) throw new PartSelectorError(404, 'PART_NOT_FOUND', '未找到物料');
 
@@ -41,10 +42,11 @@ export async function getPartDetail(db: Database, sapCode: string, allowCache: r
     loadWhereUsed(db, sapCode),
     selectRows(db, `
       SELECT file_id, file_name, file_category, version, mime_type
-      FROM rd_plm_files WHERE sap_code = $sapCode AND lifecycle = '已发布'
-        AND (is_latest IS DISTINCT FROM false OR file_id = $datasheetId)
-      ORDER BY (file_id = $datasheetId) DESC NULLS LAST, file_id LIMIT 80`,
-    { sapCode, datasheetId: catalogId(base.datasheet_file_id) || null }),
+      FROM rd_plm_files f WHERE (sap_code = $sapCode AND lifecycle = '已发布'
+        AND (is_latest IS DISTINCT FROM false OR file_id = $datasheetId))
+        OR (upper(f.sap_code)=ANY($models::text[]) AND ${modelDocument})
+      ORDER BY (sap_code = $sapCode) DESC, (file_id = $datasheetId) DESC NULLS LAST, file_id LIMIT 80`,
+    { sapCode, models: productModels(base.name,base.product_type), datasheetId: catalogId(base.datasheet_file_id) || null }),
     selectRows(db, `
       SELECT req_no, supplier_name, mpn, status FROM rd_plm_requirements
       WHERE record_type = 'avl_qual' AND material = $sapCode AND status IS DISTINCT FROM 'approved'

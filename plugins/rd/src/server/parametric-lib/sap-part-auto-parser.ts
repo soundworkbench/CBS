@@ -68,7 +68,6 @@ const TOLERANCE_CODE_MAP: Readonly<Record<string, { pct: number; display: string
 };
 
 const SMD_PACKAGE_RE = /\b(0201|0402|0603|0805|1206|1210|1812|2010|2512)\b/;
-const GENERIC_MPN_RE = /\b([A-Z0-9]{2,}[A-Z][0-9A-Z_-]{3,28})\b/;
 
 function decodeEiaResistanceCode(codeRaw: string): number | null {
   const code = codeRaw.toUpperCase();
@@ -104,6 +103,14 @@ function detectMpn(text: string, explicitMpn?: string): string | null {
   const uniMatch = UNIROYAL_RESISTOR_MPN_RE.exec(text);
   if (uniMatch) return uniMatch[0].toUpperCase();
 
+  // Preserve punctuation inside ordering codes, stripping only known SAP labels.
+  for (const token of text.match(/[a-z0-9]+(?:[._+/-][a-z0-9]+)*/gi) ?? []) {
+    const model = token.replace(/^(?:MCU|IC|LDO|ADC|DAC|DSP|FPGA)-/i, '')
+      .replace(/-(?:ST|TI|ADI|NXP|YAGEO|MURATA)$/i, '');
+    if (/^[A-Z]{1,8}\d[A-Z0-9._+/-]{2,55}$/i.test(model) && !/^(?:SUS304|SUS316|UL94V0|IP6[78]|X[567]R|[A-Z]\dR-)/i.test(model)) {
+      return model.toUpperCase();
+    }
+  }
   const segments = text.split(/[\s,/|]+/).filter(Boolean);
   for (const seg of segments) {
     // Handle hyphen-delimited Chinese SAP names like `贴片电阻-0805W8F6804T5E-厚声`
@@ -118,8 +125,7 @@ function detectMpn(text: string, explicitMpn?: string): string | null {
       }
     }
   }
-  const fallback = GENERIC_MPN_RE.exec(text);
-  return fallback ? fallback[1]! : null;
+  return null;
 }
 
 function detectCategory(text: string, hint?: string): ParamCategoryCode | null {
@@ -148,6 +154,7 @@ function detectCategory(text: string, hint?: string): ParamCategoryCode | null {
   if (/显示屏|lcd|oled|触摸屏|按键|编码器|led指示灯/i.test(text)) return 'display_input';
   if (/传感器|温湿度|气压|热成像|气体检测|imu|加速度计|sensor/i.test(text)) return 'sensor_module';
   if (/mcu|单片机|dsp|fpga|zynq|stm32|cortex-?m|soc/i.test(text)) return 'mcu_soc';
+  if (/\bLP5907/i.test(text)) return 'analog_ic';
   if (/运放|放大器|adc|dac|ldo|dc-?dc|基准源|电源ic|稳压芯片/i.test(text)) return 'analog_ic';
   if (/二极管|三极管|mos管|nmos|pmos|tvs|esd|肖特基|稳压管/i.test(text)) return 'diode_mos';
   if (/pcba|pcb|裸板|印制板|电路板/i.test(text)) return 'pcb_board';
@@ -513,8 +520,9 @@ export function parseSapPartText(input: SapPartParseInput): SapPartParseResult {
     .join(' ')
     .slice(0, MAX_PARSE_TEXT_LEN);
 
-  const mfr = detectManufacturer(combined);
   const mpn = detectMpn(combined, input.mpn);
+  const mfr = detectManufacturer(combined) ?? (/^LP5907/i.test(mpn ?? '') ? '德州仪器 (TI)'
+    : /^STM32/i.test(mpn ?? '') ? '意法半导体 (ST)' : null);
   const categoryCode = detectCategory(combined, input.category_hint);
   const params: ParsedPartParam[] = [];
 
@@ -534,6 +542,19 @@ export function parseSapPartText(input: SapPartParseInput): SapPartParseResult {
     parseAcoustic(combined, categoryCode, params);
   } else if (categoryCode) {
     parseGenericFallback(combined, categoryCode, params);
+  }
+
+  if (categoryCode === 'analog_ic' || categoryCode === 'mcu_soc') {
+    const pkg = /\b((?:LQFP|TQFP|QFN|BGA|SOIC|TSSOP|SOT)-?\d{1,3}(?:-\d{1,3})?)\b/i.exec(combined);
+    if (pkg) addParam(params, 'package_case', pkg[1].toUpperCase(), null, '', 0.96);
+    if (/^STM32F/i.test(mpn ?? '')) addParam(params, 'core_arch', 'ARM Cortex-M', null, '', 0.9);
+    if (/^STM32F103C[A-Z0-9]T\d/i.test(mpn ?? '')) addParam(params, 'package_case', 'LQFP-48', null, '', 0.9);
+    const ldo = /^LP5907MFX-(\d\.\d)(?:\/NOPB)?$/i.exec(mpn ?? '');
+    if (ldo) {
+      addParam(params, 'ic_function', 'LDO 稳压器', null, '', 0.9);
+      addParam(params, 'package_case', 'SOT-23-5', null, '', 0.9);
+      addParam(params, 'output_voltage_v', ldo[1] + 'V', Number(ldo[1]), 'V', 0.9);
+    }
   }
 
   const avgConf =
