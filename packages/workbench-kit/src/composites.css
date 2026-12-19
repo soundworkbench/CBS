@@ -59,6 +59,7 @@
     background: var(--card, var(--sw-surface));
     color: var(--card-foreground, var(--sw-text));
     box-shadow: var(--shadow-card, var(--sw-shadow-sm));
+    overflow: hidden;
     overflow-wrap: anywhere;
   }
   & .sw-data-card-header {
@@ -90,6 +91,10 @@
   & .sw-data-card-body {
     width: 100%;
     min-width: 0;
+  }
+  & .sw-data-card .sw-data-card-body .sw-table-frame {
+    border: 0;
+    border-radius: 0;
   }
   & .sw-data-card-footer {
     display: flex;

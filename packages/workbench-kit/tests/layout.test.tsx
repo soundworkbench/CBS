@@ -11,7 +11,14 @@ import {
   FacetFilterBar,
   PageHeader,
   PageTabs,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
   WorkbenchDataCard,
+  WorkbenchDataTable,
   WorkbenchFacetFilterBar,
   WorkbenchPage,
   WorkbenchPageHeader,
@@ -62,6 +69,74 @@ it('declares mandatory layout spacing tokens and primitive rules in composites.c
   expect(css).toContain('.sw-data-card')
   expect(css).toContain('.sw-data-card-toolbar')
   expect(css).toContain('.sw-facet-filter-bar')
+
+  const dataCardBlock = css.match(/&\s*\.sw-data-card\s*\{[^}]*\}/)?.[0]
+  expect(dataCardBlock).toBeTruthy()
+  expect(dataCardBlock).toContain('overflow: hidden;')
+
+  const nestedTableFrameBlock = css.match(
+    /&\s*\.sw-data-card\s+\.sw-data-card-body\s+\.sw-table-frame\s*\{[^}]*\}/,
+  )?.[0]
+  expect(nestedTableFrameBlock).toBeTruthy()
+  expect(nestedTableFrameBlock).toContain('border: 0;')
+  expect(nestedTableFrameBlock).toContain('border-radius: 0;')
+
+  const contentCssPath = path.resolve(__dirname, '../src/content.css')
+  const contentCss = readFileSync(contentCssPath, 'utf8')
+  const standaloneTableFrameBlock = contentCss.match(/\.sw-table-frame\s*\{[^}]*\}/)?.[0]
+  expect(standaloneTableFrameBlock).toBeTruthy()
+  expect(standaloneTableFrameBlock).toContain('overflow-x: auto;')
+  expect(standaloneTableFrameBlock).toContain('border-radius: var(--radius-md, 6px);')
+  expect(standaloneTableFrameBlock).toContain('border: 1px solid var(--border, var(--sw-border));')
+})
+
+it('nests Table and WorkbenchDataTable frames inside WorkbenchDataCard body while keeping standalone Table unchanged', () => {
+  const { container: rawCardContainer } = render(
+    <WorkbenchDataCard title="明细列表">
+      <Table aria-label="明细表">
+        <TableHeader>
+          <TableRow>
+            <TableHead>名称</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          <TableRow>
+            <TableCell>项目 A</TableCell>
+          </TableRow>
+        </TableBody>
+      </Table>
+    </WorkbenchDataCard>,
+  )
+  expect(
+    rawCardContainer.querySelector('.sw-data-card > .sw-data-card-body > .sw-table-frame'),
+  ).toBeTruthy()
+
+  const { container: dataTableCardContainer } = render(
+    <WorkbenchDataCard title="台账列表">
+      <WorkbenchDataTable
+        label="台账表"
+        rows={[{ id: '1', name: '任务一' }]}
+        rowKey={row => row.id}
+        columns={[{ key: 'name', header: '名称', cell: row => row.name }]}
+      />
+    </WorkbenchDataCard>,
+  )
+  expect(
+    dataTableCardContainer.querySelector('.sw-data-card > .sw-data-card-body .sw-table-frame'),
+  ).toBeTruthy()
+
+  const { container: standaloneContainer } = render(
+    <Table aria-label="独立表">
+      <TableBody>
+        <TableRow>
+          <TableCell>独立行</TableCell>
+        </TableRow>
+      </TableBody>
+    </Table>,
+  )
+  const standaloneFrame = standaloneContainer.querySelector('.sw-table-frame')
+  expect(standaloneFrame).toBeTruthy()
+  expect(standaloneFrame?.closest('.sw-data-card')).toBeNull()
 })
 
 it('renders WorkbenchPage with sw-page outer wrapper, semantic tag and ref forwarding', () => {
