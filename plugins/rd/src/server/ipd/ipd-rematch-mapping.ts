@@ -1,5 +1,5 @@
-import type { IpdNodeStatus, IpdPhaseKey, IpdTemplateNode } from '../../shared/ipd/types';
-import { CUSTOMER_FLOW_STAGES } from '../../shared/projectStages';
+import type { IpdNodeStatus, IpdPhaseKey, IpdTemplate, IpdTemplateNode } from '../../shared/ipd/types';
+import { CBB_FLOW_TEMPLATE_KEY, CUSTOMER_FLOW_TEMPLATE_KEY, CUSTOMER_FLOW_STAGES, SOFTWARE_FLOW_TEMPLATE_KEY } from '../../shared/projectStages';
 
 const PHASE_ORDER: Partial<Record<IpdPhaseKey, number>> = {
   charter: 1,
@@ -18,6 +18,8 @@ export interface LegacyStageMappingOutcome {
   targetStageLabel: string;
   mappingRule:
     | 'customer_flow'
+    | 'software_flow'
+    | 'cbb_flow'
     | 'charter_to_stage1'
     | 'concept_to_stage2'
     | 'plan_to_stage3'
@@ -44,6 +46,30 @@ export function customerStageMapping(legacy: LegacyStageMappingOutcome): LegacyS
     legacyStage: text, isClosed, targetPhaseKey: target,
     targetStageLabel: CUSTOMER_FLOW_STAGES[index].label,
     mappingRule: 'customer_flow', activeNodeRange: isClosed ? 'all_done' : (index + 1) + '.1',
+  };
+}
+
+export function mapToTemplate(legacy: LegacyStageMappingOutcome, template: IpdTemplate): LegacyStageMappingOutcome {
+  if (template.templateKey === CUSTOMER_FLOW_TEMPLATE_KEY) return customerStageMapping(legacy);
+  const cbb = template.templateKey === CBB_FLOW_TEMPLATE_KEY;
+  if (!cbb && template.templateKey !== SOFTWARE_FLOW_TEMPLATE_KEY) return legacy;
+
+  const text = legacy.legacyStage;
+  const isClosed = legacy.isClosed || text === '已结项';
+  const exact = template.phases.find(p => p.label === text || p.key === text);
+  const design = cbb ? 'detail_design' : 'design';
+  const fallback = legacy.targetPhaseKey === 'release' ? 'release'
+    : legacy.targetPhaseKey === 'verify' || text === '交付' ? (cbb ? 'delivery' : 'verify')
+    : legacy.targetPhaseKey === 'plan' || /设计|详设/.test(text) ? design
+    : legacy.targetPhaseKey === 'develop' || /^成果[1-4]$/.test(text) ? (cbb ? 'result1' : 'develop')
+    : 'charter';
+  const key = isClosed ? 'release' : exact?.key ?? fallback;
+  const phase = template.phases.find(p => p.key === key);
+  const first = template.nodes.find(n => n.phaseKey === key);
+  if (!phase || !first) throw new Error('目标模板缺少阶段或节点');
+  return {
+    legacyStage: text, isClosed, targetPhaseKey: key, targetStageLabel: phase.label,
+    mappingRule: cbb ? 'cbb_flow' : 'software_flow', activeNodeRange: isClosed ? 'all_done' : first.code,
   };
 }
 
@@ -152,6 +178,14 @@ export function deriveRematchedNodeStatus(
 ): IpdNodeStatus {
   if (mapping.mappingRule === 'mp_closed_all_done') {
     return 'done';
+  }
+
+  if (mapping.mappingRule === 'software_flow' || mapping.mappingRule === 'cbb_flow') {
+    if (mapping.isClosed) return 'done';
+    if (firstActiveTracker.activated) return 'not_started';
+    if (node.phaseKey !== mapping.targetPhaseKey) return 'done';
+    firstActiveTracker.activated = true;
+    return 'in_progress';
   }
 
   if (mapping.mappingRule === 'customer_flow') {

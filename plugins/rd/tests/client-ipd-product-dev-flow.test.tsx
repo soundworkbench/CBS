@@ -12,7 +12,7 @@ import { setIpdApiClient } from '../src/client/ipd/ipdEngineApi';
 import { ProjectDetailPage } from '../src/client/components/ProjectDetailPage';
 import { ProjectsView } from '../src/client/components/ProjectsView';
 import { buildStageSteps } from '../src/client/components/projectDetailModel';
-import { CUSTOMER_FLOW_TEMPLATE_KEY, summarizeStages } from '../src/shared/projectStages';
+import { CBB_FLOW_TEMPLATE_KEY, SOFTWARE_FLOW_TEMPLATE_KEY, CUSTOMER_FLOW_TEMPLATE_KEY, summarizeStages } from '../src/shared/projectStages';
 import type { RdSnapshotResponse, WorkflowNode } from '../src/shared/types';
 
 function makeNode(overrides: Partial<WorkflowNode> & { k: string; n: string; st: string }): WorkflowNode {
@@ -150,6 +150,14 @@ describe('Client Multi-Template IPD Flow Rendering & L3 Collapsible Subtasks', (
     expect(customer.getAttribute('aria-pressed')).toBe('true');
     expect(container.querySelector('[data-testid="wizard-enabled-count"]')?.textContent).toContain('8 / 8');
     expect(container.textContent).toContain('商务沟通');
+    for (const [key, label, count] of [
+      [SOFTWARE_FLOW_TEMPLATE_KEY, '软研项目流程', 8], [CBB_FLOW_TEMPLATE_KEY, 'CBB项目流程', 51],
+    ] as const) {
+      const button = container.querySelector<HTMLButtonElement>(`[data-testid="wizard-template-${key}"]`)!;
+      expect(button.textContent).toContain(label);
+      await act(async () => button.click());
+      expect(container.querySelector('[data-testid="wizard-enabled-count"]')?.textContent).toContain(`${count} / ${count}`);
+    }
   });
 
   it('ProjectDetailPage renders 6 stages for new template, 7 stages for legacy, collapses L3 subtasks, and toggles skipped', async () => {
