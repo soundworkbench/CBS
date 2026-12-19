@@ -1,0 +1,531 @@
+// @vitest-environment jsdom
+import React from 'react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { PlmApiError, requestAction } from '../src/client/api/workbenchApi';
+import { PlmCadVault } from '../src/client/plm/PlmCadVault';
+import { GitVaultWorkbenchLazy } from '../src/client/plm/vault/GitVaultWorkbenchLazy';
+import { chooseOption } from './rd-select';
+
+const accessState = vi.hoisted(() => ({
+  roles: ['rd_engineer'] as string[],
+  isAdmin: false,
+  capabilities: {
+    canManageAccess: false,
+    canManageVault: true,
+    canDownloadVault: true,
+    canViewBom: true,
+  },
+}));
+
+vi.mock('../src/client/access-control/AccessControlContext', () => ({
+  useWorkbenchCapabilities: () => ({
+    roles: accessState.roles,
+    isAdmin: accessState.isAdmin,
+    capabilities: accessState.capabilities,
+  }),
+  useWorkbenchRoleAccess: () => true,
+}));
+
+vi.mock('../src/client/api/workbenchApi', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/client/api/workbenchApi')>();
+  return {
+    ...actual,
+    requestAction: vi.fn(),
+  };
+});
+
+const FORBIDDEN_GIT_JARGON_RE = /\b(?:git|commit|sha256|rebase|lfs|pointer|clone|merge\s+request)\b/i;
+
+function makeOverviewFixture(overrides: Record<string, unknown> = {}) {
+  return {
+    engine: {
+      available: true,
+      configured: true,
+      gitAvailable: true,
+      gitVersion: '2.45.0',
+    },
+    spaceKey: 'product-main',
+    branches: [
+      {
+        space_key: 'product-main',
+        branch_name: 'main',
+        ref_name: 'refs/heads/main',
+        head_oid: '1111111111111111111111111111111111111111',
+        base_branch: 'main',
+        base_oid: '1111111111111111111111111111111111111111',
+        status: 'active',
+        is_protected: true,
+      },
+      {
+        space_key: 'product-main',
+        branch_name: 'design/v2-housing',
+        ref_name: 'refs/heads/design/v2-housing',
+        head_oid: '2222222222222222222222222222222222222222',
+        base_branch: 'main',
+        base_oid: '1111111111111111111111111111111111111111',
+        status: 'active',
+        is_protected: false,
+      },
+    ],
+    activeLocks: [
+      {
+        space_key: 'product-main',
+        branch_name: 'main',
+        file_path: 'cad/housing.step',
+        lock_token: 'lock-tok-1',
+        owner_user_id: 101,
+        owner_role: 'rd_engineer',
+        reason: '结构外观改型',
+        status: 'active',
+      },
+    ],
+    mergeRequests: [
+      {
+        mr_code: 'MR-2026-001',
+        space_key: 'product-main',
+        source_branch: 'design/v2-housing',
+        target_branch: 'main',
+        target_head_oid: '1111111111111111111111111111111111111111',
+        title: '外壳声腔改型合并评审',
+        status: 'in_review',
+        lock_version: 2,
+        diff_summary_json: {
+          files: [
+            {
+              path: 'cad/housing.step',
+              status: 'M',
+              isBinary: true,
+              oldBlobOid: 'aaaa',
+              newBlobOid: 'bbbb',
+              textDiff: null,
+              requiresBinaryDecision: true,
+              confidentiality: 'internal',
+              redacted: false,
+            },
+            {
+              path: 'bom/main-bom.csv',
+              status: 'M',
+              isBinary: false,
+              oldBlobOid: 'cccc',
+              newBlobOid: 'dddd',
+              textDiff: {
+                addedLines: 1,
+                removedLines: 1,
+                unchangedLines: 4,
+                hunks: [
+                  { type: 'removed', lineNumber: 2, text: 'R101,10k,0402' },
+                  { type: 'added', lineNumber: 2, text: 'R101,12k,0402' },
+                ],
+              },
+              requiresBinaryDecision: false,
+              confidentiality: 'internal',
+              redacted: false,
+            },
+            {
+              path: 'fw/secret-calibration.json',
+              status: 'M',
+              isBinary: false,
+              oldBlobOid: 'eeee',
+              newBlobOid: 'ffff',
+              textDiff: null,
+              requiresBinaryDecision: false,
+              confidentiality: 'secret',
+              redacted: true,
+            },
+          ],
+        },
+        binary_decisions_json: {},
+        signoffs_json: {
+          design: { party: 'design', status: 'approved', userId: '101', roleLabel: '设计', comment: '通过', signedAt: '2026-12-19T10:00:00Z' },
+          review: { party: 'review', status: 'approved', userId: '102', roleLabel: '评审', comment: '通过', signedAt: '2026-12-19T10:05:00Z' },
+          quality: { party: 'quality', status: 'approved', userId: '103', roleLabel: '质量', comment: '通过', signedAt: '2026-12-19T10:10:00Z' },
+          doc_control: {
+            party: 'doc_control',
+            status: 'pending',
+            userId: null as string | null,
+            roleLabel: '',
+            comment: '',
+            signedAt: null as string | null,
+          },
+        },
+      },
+    ],
+    baselineTags: [
+      {
+        tagName: 'V1.0.0-REL',
+        tagOid: '9999999999999999999999999999999999999999',
+        commitOid: '8888888888888888888888888888888888888888',
+        createdAt: '2026-12-18T08:00:00Z',
+      },
+    ],
+    tagSnapshot: {
+      tagName: 'V1.0.0-REL',
+      entries: [
+        { path: 'cad/housing.step', oid: '1234567890abcdef', lfsPointer: null },
+        { path: 'hw/mainboard.pcbdoc', oid: '2234567890abcdef', lfsPointer: null },
+        { path: 'fw/dsp-config.json', oid: '3234567890abcdef', lfsPointer: null },
+        { path: 'bom/main-bom.csv', oid: '4234567890abcdef', lfsPointer: null },
+      ],
+    },
+    summary: {
+      branchCount: 2,
+      activeLockCount: 1,
+      openMergeRequestCount: 1,
+      publishedBaselineCount: 1,
+    },
+    ...overrides,
+  };
+}
+
+function makeSecurityPostureFixture() {
+  return {
+    engine: {
+      available: true,
+      configured: true,
+      gitAvailable: true,
+      gitVersion: '2.45.0',
+    },
+    spaceKey: 'product-main',
+    metrics: {
+      totalIndexedOids: 20,
+      controlledPlainOids: 17,
+      legacyEncryptedOids: 3,
+      activeExclusiveLocks: 2,
+      publishedBaselines: 4,
+      blockedEncryptedUploads: 5,
+      blockedCrossPackageOids: 1,
+    },
+  };
+}
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  accessState.roles = ['rd_engineer'];
+  accessState.isAdmin = false;
+  accessState.capabilities = {
+    canManageAccess: false,
+    canManageVault: true,
+    canDownloadVault: true,
+    canViewBom: true,
+  };
+});
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+describe('PLM Controlled Vault Phase 2B 4-View Lazy Workbench', () => {
+  it('renders 4-domain version space, supports branch switch/create, lock/unlock, encrypted upload block alert, and zero Git jargon', async () => {
+    const reqMock = vi.mocked(requestAction);
+    reqMock.mockImplementation(async (opts) => {
+      if (opts.action === 'plmVaultSpaceOverview') {
+        return { status: 200, data: makeOverviewFixture() };
+      }
+      if (opts.action === 'plmVaultBranchDiff') {
+        return { status: 200, data: { spaceKey: 'product-main', files: [] } };
+      }
+      if (opts.action === 'plmVaultBranchCreate') {
+        return {
+          status: 201,
+          data: {
+            branch: {
+              space_key: 'product-main',
+              branch_name: 'design/v3-acoustic',
+              ref_name: 'refs/heads/design/v3-acoustic',
+              head_oid: '3333333333333333333333333333333333333333',
+              base_branch: 'main',
+              base_oid: '1111111111111111111111111111111111111111',
+              status: 'active',
+              is_protected: false,
+            },
+          },
+        };
+      }
+      if (opts.action === 'plmVaultFileUnlock') {
+        return { status: 200, data: { released: true } };
+      }
+      if (opts.action === 'plmVaultFileLock') {
+        return {
+          status: 201,
+          data: {
+            lock: {
+              space_key: 'product-main',
+              branch_name: 'main',
+              file_path: 'bom/main-bom.csv',
+              lock_token: 'lock-tok-2',
+              owner_user_id: 101,
+              owner_role: 'rd_engineer',
+              status: 'active',
+            },
+          },
+        };
+      }
+      if (opts.action === 'plmVaultCommitFile') {
+        throw new PlmApiError(422, 'ENCRYPTED_HEADER_BLOCKED', '检测到终端加密文件头');
+      }
+      return { status: 200, data: {} };
+    });
+
+    const onToast = vi.fn();
+    const { container } = render(<GitVaultWorkbenchLazy mode="version_space" onToast={onToast} />);
+
+    await waitFor(() => {
+      expect(screen.getByText('cad/housing.step')).toBeTruthy();
+      expect(screen.getByText('hw/mainboard.pcbdoc')).toBeTruthy();
+      expect(screen.getByText('fw/dsp-config.json')).toBeTruthy();
+      expect(screen.getByText('bom/main-bom.csv')).toBeTruthy();
+    });
+
+    // Zero Git jargon check
+    expect(container.textContent ?? '').not.toMatch(FORBIDDEN_GIT_JARGON_RE);
+
+    // Switch design branch
+    await chooseOption(screen.getByLabelText('切换设计分支'), 'design/v2-housing');
+    await waitFor(() => {
+      expect(reqMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'plmVaultBranchDiff',
+          params: expect.objectContaining({ sourceBranch: 'design/v2-housing' }),
+        }),
+      );
+    });
+
+    // Create new design branch
+    fireEvent.click(screen.getByText('+ 新建分支'));
+    fireEvent.change(screen.getByLabelText('新分支名称'), { target: { value: 'design/v3-acoustic' } });
+    fireEvent.click(screen.getByText('确认新建'));
+    await waitFor(() => {
+      expect(reqMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'plmVaultBranchCreate',
+          data: expect.objectContaining({ branchName: 'design/v3-acoustic' }),
+        }),
+      );
+    });
+
+    // Unlock locked file & lock unlocked file
+    const unlockBtn = container.querySelector<HTMLButtonElement>('[data-vault-lock-toggle="cad/housing.step"]')!;
+    fireEvent.click(unlockBtn);
+    await waitFor(() => {
+      expect(reqMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'plmVaultFileUnlock',
+          data: expect.objectContaining({ filePath: 'cad/housing.step' }),
+        }),
+      );
+    });
+
+    const lockBtn = container.querySelector<HTMLButtonElement>('[data-vault-lock-toggle="bom/main-bom.csv"]')!;
+    fireEvent.click(lockBtn);
+    await waitFor(() => {
+      expect(reqMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'plmVaultFileLock',
+          data: expect.objectContaining({ filePath: 'bom/main-bom.csv' }),
+        }),
+      );
+    });
+
+    // Encrypted upload interception displays Chinese guidance alert
+    fireEvent.click(container.querySelector<HTMLButtonElement>('[data-vault-upload-new-btn="true"]')!);
+    fireEvent.change(screen.getByLabelText('受控文件路径'), { target: { value: 'cad/encrypted.step' } });
+    fireEvent.change(screen.getByLabelText('新版提交说明'), { target: { value: '更新结构件' } });
+    fireEvent.click(screen.getByText('提交新版'));
+    await waitFor(() => {
+      expect(screen.getByText('已拦截终端加密文件入库')).toBeTruthy();
+      expect(screen.getByText(/导出明文受控版/)).toBeTruthy();
+    });
+    expect(container.textContent ?? '').not.toMatch(FORBIDDEN_GIT_JARGON_RE);
+  });
+
+  it('supports binary CAD decision, redacted text diff, four-party signoff, and frozen baseline publish in merge review', async () => {
+    accessState.roles = ['doc_control'];
+    const reqMock = vi.mocked(requestAction);
+    let publishedReady = false;
+    reqMock.mockImplementation(async (opts) => {
+      if (opts.action === 'plmVaultSpaceOverview') {
+        const fixture = makeOverviewFixture();
+        if (publishedReady) {
+          fixture.mergeRequests[0].signoffs_json.doc_control = {
+            party: 'doc_control',
+            status: 'approved',
+            userId: '200',
+            roleLabel: '文控',
+            comment: '确认通过',
+            signedAt: '2026-12-19T11:00:00Z',
+          };
+        }
+        return { status: 200, data: fixture };
+      }
+      if (opts.action === 'plmVaultMergeRequestDecide') {
+        return { status: 200, data: { mergeRequest: makeOverviewFixture().mergeRequests[0] } };
+      }
+      if (opts.action === 'plmVaultMergeRequestSignoff') {
+        publishedReady = true;
+        return { status: 200, data: { mergeRequest: makeOverviewFixture().mergeRequests[0] } };
+      }
+      if (opts.action === 'plmVaultMergeRequestPublish') {
+        return { status: 200, data: { mergeRequest: makeOverviewFixture().mergeRequests[0], baselineTag: 'V2.0.0-REL' } };
+      }
+      return { status: 200, data: {} };
+    });
+
+    const { container } = render(<GitVaultWorkbenchLazy mode="merge_review" />);
+
+    await waitFor(() => {
+      expect(screen.getAllByText('外壳声腔改型合并评审').length).toBeGreaterThanOrEqual(2);
+      expect(screen.getByText(/R101,12k,0402/)).toBeTruthy();
+      expect(screen.getByText(/高密受控文件已自动脱敏/)).toBeTruthy();
+    });
+
+    // Binary CAD file decision
+    fireEvent.click(container.querySelector<HTMLButtonElement>('[data-vault-decide-take="cad/housing.step"]')!);
+    await waitFor(() => {
+      expect(reqMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'plmVaultMergeRequestDecide',
+          data: expect.objectContaining({
+            mrCode: 'MR-2026-001',
+            filePath: 'cad/housing.step',
+            decision: 'take_branch',
+          }),
+        }),
+      );
+    });
+
+    // Doc control signoff
+    fireEvent.click(container.querySelector<HTMLButtonElement>('[data-vault-signoff-approve="doc_control"]')!);
+    await waitFor(() => {
+      expect(reqMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'plmVaultMergeRequestSignoff',
+          data: expect.objectContaining({
+            mrCode: 'MR-2026-001',
+            party: 'doc_control',
+            decision: 'approved',
+          }),
+        }),
+      );
+    });
+
+    // After all 4 parties signed, publish frozen baseline appears
+    await waitFor(() => {
+      expect(screen.getByText('发布冻结基线')).toBeTruthy();
+    });
+    fireEvent.change(screen.getByLabelText('正式基线版本号'), { target: { value: 'V2.0.0-REL' } });
+    fireEvent.click(screen.getByText('发布冻结基线'));
+    await waitFor(() => {
+      expect(reqMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'plmVaultMergeRequestPublish',
+          data: expect.objectContaining({
+            mrCode: 'MR-2026-001',
+            baselineTag: 'V2.0.0-REL',
+          }),
+        }),
+      );
+    });
+
+    expect(container.textContent ?? '').not.toMatch(FORBIDDEN_GIT_JARGON_RE);
+  });
+
+  it('renders history baseline timeline, unified snapshot entries, and branch-from-baseline flow', async () => {
+    const reqMock = vi.mocked(requestAction);
+    reqMock.mockImplementation(async (opts) => {
+      if (opts.action === 'plmVaultSpaceOverview') {
+        return { status: 200, data: makeOverviewFixture() };
+      }
+      if (opts.action === 'plmVaultBranchCreate') {
+        return { status: 201, data: { branch: { space_key: 'product-main', branch_name: 'from-V1.0.0-REL' } } };
+      }
+      return { status: 200, data: {} };
+    });
+
+    const { container } = render(<GitVaultWorkbenchLazy mode="history_baseline" />);
+
+    await waitFor(() => {
+      expect(screen.getByText('V1.0.0-REL')).toBeTruthy();
+      expect(screen.getByText('cad/housing.step')).toBeTruthy();
+    });
+
+    fireEvent.click(screen.getByText('基于该基线拉新分支'));
+    await waitFor(() => {
+      expect(screen.getByText('确认新建')).toBeTruthy();
+    });
+    fireEvent.click(screen.getByText('确认新建'));
+    await waitFor(() => {
+      expect(reqMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'plmVaultBranchCreate',
+          data: expect.objectContaining({ branchName: 'from-V1.0.0-REL' }),
+        }),
+      );
+    });
+    expect(container.textContent ?? '').not.toMatch(FORBIDDEN_GIT_JARGON_RE);
+  });
+
+  it('hides 防泄密 tab and blocks DLP posture fetch for regular engineers, while showing it for doc_control/admins', async () => {
+    const reqMock = vi.mocked(requestAction);
+    reqMock.mockResolvedValue({ status: 200, data: makeSecurityPostureFixture() });
+
+    // 1. Regular engineer: tab hidden in PlmCadVault, and direct dlp_guard does not call API
+    const { rerender, container } = render(
+      <PlmCadVault
+        parts={[]}
+        vaultFiles={[]}
+        releasePkgs={[]}
+        subTab="vault"
+        searchQuery=""
+        busyFileKey={null}
+        onChangeSubTab={vi.fn()}
+        onToggleLock={vi.fn()}
+        onSelectPart={vi.fn()}
+        onRefreshVault={vi.fn()}
+        onVaultFileUpdated={vi.fn()}
+        onOpenUploadDrawer={vi.fn()}
+        onOpenPreviewDrawer={vi.fn()}
+        onOpenCreatePkgDrawer={vi.fn()}
+        onSelectPkg={vi.fn()}
+        onOpenCadImport={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByRole('tab', { name: '版本空间' })).toBeTruthy();
+    expect(screen.getByRole('tab', { name: '合并评审' })).toBeTruthy();
+    expect(screen.getByRole('tab', { name: '历史基线' })).toBeTruthy();
+    expect(screen.queryByRole('tab', { name: '防泄密' })).toBeNull();
+
+    // Every vault subtab label must be <= 5 chars
+    for (const tab of screen.getAllByRole('tab')) {
+      const labelText = (tab.textContent ?? '').replace(/\d+/g, '').trim();
+      expect(labelText.length).toBeLessThanOrEqual(5);
+    }
+
+    // Direct dlp_guard render for engineer -> access denied, zero API call
+    cleanup();
+    const deniedRender = render(<GitVaultWorkbenchLazy mode="dlp_guard" />);
+    expect(screen.getByText('防泄密中心仅限授权管理角色访问')).toBeTruthy();
+    expect(reqMock).not.toHaveBeenCalled();
+    expect(deniedRender.container.textContent ?? '').not.toMatch(FORBIDDEN_GIT_JARGON_RE);
+
+    // 2. Authorized doc_control role: sees 防泄密 tab and posture metrics
+    cleanup();
+    accessState.roles = ['doc_control'];
+    accessState.capabilities.canManageAccess = true;
+
+    const dlpRender = render(<GitVaultWorkbenchLazy mode="dlp_guard" />);
+    await waitFor(() => {
+      expect(reqMock).toHaveBeenCalledWith(
+        expect.objectContaining({ action: 'plmVaultSecurityPosture' }),
+      );
+      expect(screen.getByText('4 层防泄密替代防线状态')).toBeTruthy();
+      expect(screen.getByText(/明文受控占比 85%/)).toBeTruthy();
+      expect(screen.getByText('最近防泄密审计流水')).toBeTruthy();
+    });
+    expect(dlpRender.container.textContent ?? '').not.toMatch(FORBIDDEN_GIT_JARGON_RE);
+    void rerender;
+    void container;
+  });
+});
