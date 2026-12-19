@@ -560,7 +560,8 @@ describe('ProjectDetailPage standalone route, review checklist, readonly guard, 
     const projectDetailCss = ['project-header', 'project-detail'].map(file =>
       readFileSync(path.resolve(__dirname, '../src/client/styles/' + file + '.css'), 'utf8'),
     ).join('\n');
-    expect(projectDetailCss).toContain('repeat(7, minmax(112px, 1fr))');
+    expect(projectDetailCss).toContain('repeat(var(--stage-count, 7), minmax(96px, 1fr))');
+    expect(projectDetailCss).toContain('min-width: calc(var(--stage-count, 7) * 96px);');
     expect(projectDetailCss).toContain('cubic-bezier(0.22, 1, 0.36, 1)');
     expect(projectDetailCss).toContain('@keyframes rd-pd-ruler-flow');
     expect(projectDetailCss).toContain('@keyframes rd-pd-timeline-flow');

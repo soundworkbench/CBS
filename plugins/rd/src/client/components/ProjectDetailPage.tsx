@@ -66,7 +66,7 @@ function ProjectDetail(props: ProjectDetailPageProps) {
   const model = useProjectDetail(props);
   const {
     project, roadmapItem, workflowNodes, isNative, canEditProject, canEditNodes, isReadOnly, viewer,
-    editDrawerOpen, setEditDrawerOpen, detailStages, isSixStage, currentStageIndex, activeStageMeta, setSelectedStageKey,
+    editDrawerOpen, setEditDrawerOpen, detailStages, currentStageIndex, activeStageMeta, setSelectedStageKey,
     activeTab, setActiveTab, ipdDetail, criticalOpenCount, totalHours, hoursScope, setGateKey,
     sheetOpen, setSheetOpen, setCreateRequest, togglingId, sendingFeishu, setFeishuReceipt,
     setFeishuError, loadProjectDetailData, tabGlide, selectedNode, selectedNodeDetail,
@@ -257,8 +257,9 @@ function ProjectDetail(props: ProjectDetailPageProps) {
         <div
           className="rd-pd-ruler"
           role="group"
-          aria-label={isSixStage ? 'IPD 6阶段推进标尺' : 'IPD 7阶段推进标尺'}
+          aria-label={`IPD ${detailStages.length}阶段推进标尺`}
           data-stage-count={detailStages.length}
+          style={{ '--stage-count': detailStages.length } as React.CSSProperties}
         >
           {detailStages.map((stage, idx) => {
             const summary = summaries[idx] ?? { key: stage.key, stage: stage.label, tone: 'quiet' as const, label: '未开始', done: 0, total: 0 };

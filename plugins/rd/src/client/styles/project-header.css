@@ -200,7 +200,7 @@
   color: var(--destructive);
 }
 
-/* 7-Stage Continuous Progress Ruler */
+/* Dynamic-Stage Continuous Progress Ruler */
 .sw-rd-root .rd-pd-ruler-wrap {
   padding: 14px 24px;
   background: var(--card);
@@ -210,10 +210,10 @@
 
 .sw-rd-root .rd-pd-ruler {
   display: grid;
-  grid-template-columns: repeat(7, minmax(112px, 1fr));
+  grid-template-columns: repeat(var(--stage-count, 7), minmax(96px, 1fr));
   align-items: center;
   position: relative;
-  min-width: 784px;
+  min-width: calc(var(--stage-count, 7) * 96px);
 }
 
 .sw-rd-root .rd-pd-stage-cell {
