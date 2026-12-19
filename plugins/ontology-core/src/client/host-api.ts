@@ -1,4 +1,21 @@
 import { createViewerCache, isRequestCancellation, type ViewerScope } from '@soundworkbench/workbench-kit/viewer';
+import type {
+  KnowledgeHealth,
+  KnowledgeSearchResult,
+  KnowledgeSnippet,
+  ListDraftsInput,
+  ListKnowledgeHealthInput,
+  ListMetricsInput,
+  MetricQueryResult,
+  MetricView,
+  Page,
+  ProposeDraftInput,
+  QueryMetricInput,
+  ReviewDraftInput,
+  SearchKnowledgeInput,
+  SubmitFeedbackInput,
+  UpsertMetricViewInput,
+} from '../contracts';
 import { listKey } from './queries';
 
 interface ApiClient {
@@ -25,9 +42,39 @@ export interface WorkbenchApi {
   viewer?(): ViewerScope | null;
 }
 
+export interface OntologyApi extends WorkbenchApi {
+  searchKnowledge(input?: SearchKnowledgeInput): Promise<KnowledgeSearchResult>;
+  proposeDraft(input: ProposeDraftInput): Promise<KnowledgeSnippet>;
+  listDrafts(input?: ListDraftsInput): Promise<Page<KnowledgeSnippet>>;
+  reviewDraft(input: ReviewDraftInput): Promise<KnowledgeSnippet>;
+  submitFeedback(input: SubmitFeedbackInput): Promise<{ id: string }>;
+  listKnowledgeHealth(input?: ListKnowledgeHealthInput): Promise<KnowledgeHealth>;
+  listMetrics(input?: ListMetricsInput): Promise<Page<MetricView>>;
+  upsertMetricView(input: UpsertMetricViewInput): Promise<MetricView>;
+  queryMetric(input: QueryMetricInput): Promise<MetricQueryResult>;
+}
+
+export function createOntologyApi(api: WorkbenchApi): OntologyApi {
+  const existing = api as Partial<OntologyApi>;
+  return {
+    ...api,
+    call: api.call.bind(api),
+    searchKnowledge: (input = {}) => existing.searchKnowledge ? existing.searchKnowledge(input) : api.call<KnowledgeSearchResult>('searchKnowledge', input),
+    proposeDraft: (input) => existing.proposeDraft ? existing.proposeDraft(input) : api.call<KnowledgeSnippet>('proposeDraft', input),
+    listDrafts: (input = {}) => existing.listDrafts ? existing.listDrafts(input) : api.call<Page<KnowledgeSnippet>>('listDrafts', input),
+    reviewDraft: (input) => existing.reviewDraft ? existing.reviewDraft(input) : api.call<KnowledgeSnippet>('reviewDraft', input),
+    submitFeedback: (input) => existing.submitFeedback ? existing.submitFeedback(input) : api.call<{ id: string }>('submitFeedback', input),
+    listKnowledgeHealth: (input = {}) => existing.listKnowledgeHealth ? existing.listKnowledgeHealth(input) : api.call<KnowledgeHealth>('listKnowledgeHealth', input),
+    listMetrics: (input = {}) => existing.listMetrics ? existing.listMetrics(input) : api.call<Page<MetricView>>('listMetrics', input),
+    upsertMetricView: (input) => existing.upsertMetricView ? existing.upsertMetricView(input) : api.call<MetricView>('upsertMetricView', input),
+    queryMetric: (input) => existing.queryMetric ? existing.queryMetric(input) : api.call<MetricQueryResult>('queryMetric', input),
+  };
+}
+
 const freshMs = 20_000;
 const writes = new Set(['applyConflictAction', 'submitConflict', 'registerModel', 'reviseModel',
-  'registerCrosswalk', 'registerSkuLink', 'upsertEntity', 'upsertRelation', 'ingestBatch']);
+  'registerCrosswalk', 'registerSkuLink', 'upsertEntity', 'upsertRelation', 'ingestBatch',
+  'proposeDraft', 'reviewDraft', 'submitFeedback', 'upsertMetricView']);
 
 function createHostCache() {
   const pages = createViewerCache<{ value: unknown; updated: number }>();
@@ -74,11 +121,11 @@ function createHostCache() {
 // PlatformView can remount with a new API wrapper around the same host client.
 const hostCaches = new WeakMap<ApiClient, ReturnType<typeof createHostCache>>();
 
-export function usingHost(client: ApiClient, viewer: () => ViewerScope | null = () => null): WorkbenchApi {
+export function usingHost(client: ApiClient, viewer: () => ViewerScope | null = () => null): OntologyApi {
   const host = hostCaches.get(client) ?? createHostCache();
   hostCaches.set(client, host);
   const cache = host.pages;
-  return {
+  const base: WorkbenchApi = {
     viewer,
     signedOut: () => host.signedOut(viewer()),
     subscribeSignOut: host.subscribeSignOut,
@@ -133,6 +180,7 @@ export function usingHost(client: ApiClient, viewer: () => ViewerScope | null = 
       }
     },
   };
+  return createOntologyApi(base);
 }
 
 export function requestError(error: unknown) {
