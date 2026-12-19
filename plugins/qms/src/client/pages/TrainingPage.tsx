@@ -494,7 +494,7 @@ export function TrainingPage({
     }
   };
 
-  const handleExportEvidence = async (docId?: number) => {
+  const handleExportEvidence = useCallback(async (docId?: number) => {
     setExporting(true);
     setFeedback(null);
     try {
@@ -525,7 +525,7 @@ export function TrainingPage({
     } finally {
       setExporting(false);
     }
-  };
+  }, [api]);
 
   const taskColumns: readonly WorkbenchColumn<QmsTrainingTaskRecord>[] = useMemo(
     () => [
@@ -660,7 +660,7 @@ export function TrainingPage({
         ),
       },
     ],
-    [exporting],
+    [exporting, handleExportEvidence],
   );
 
   const handleSync = async () => {

@@ -3094,14 +3094,30 @@ export async function getTrainingMatrix(
     [...bind, limit, offset],
   );
 
-  const items: QmsTrainingMatrixRow[] = [];
-  for (const docRow of docRows) {
-    const doc = mapTrainingDocRow(docRow);
-    const taskRows = await execSql(
+  const docs = docRows.map((docRow) => mapTrainingDocRow(docRow));
+  const docIds = docs.map((doc) => doc.id);
+  const taskRowsByDocId = new Map<number, Record<string, unknown>[]>();
+  if (docIds.length > 0) {
+    const placeholders = docIds.map((_, i) => `$${i + 1}`).join(', ');
+    const allTaskRows = await execSql(
       db,
-      `SELECT * FROM "qms_training_tasks" WHERE "doc_id" = $1 ORDER BY "id" ASC`,
-      [doc.id],
+      `SELECT * FROM "qms_training_tasks" WHERE "doc_id" IN (${placeholders}) ORDER BY "id" ASC`,
+      docIds,
     );
+    for (const row of allTaskRows) {
+      const docId = Number(row.doc_id);
+      const bucket = taskRowsByDocId.get(docId);
+      if (bucket) {
+        bucket.push(row);
+      } else {
+        taskRowsByDocId.set(docId, [row]);
+      }
+    }
+  }
+
+  const items: QmsTrainingMatrixRow[] = [];
+  for (const doc of docs) {
+    const taskRows = taskRowsByDocId.get(doc.id) ?? [];
     const tasks = taskRows.map((t) =>
       mapTrainingTaskRow({
         ...t,
