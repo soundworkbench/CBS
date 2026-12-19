@@ -4,7 +4,7 @@ import type { Database } from '@nocobase/database';
 import { manualReleaseDay, projectSchedules, type ReleaseSchedule } from './project-release';
 import type { RdProject, RdSnapshotResponse, RoadmapItem, WorkflowData, WorkflowNode } from '../shared/types';
 import { parseLocalEditedFields } from '../shared/local-edit-fields';
-import { PROJECT_STAGES, reviewEvidence, summarizeStages, workflowStatus } from '../shared/projectStages';
+import { CBB_FLOW_TEMPLATE_KEY, SOFTWARE_FLOW_TEMPLATE_KEY, PROJECT_STAGES, reviewEvidence, summarizeStages, workflowStatus } from '../shared/projectStages';
 import { normalizeProjectCategory } from './ipd/ipd-mappers';
 
 // ==================== Helpers ====================
@@ -134,7 +134,10 @@ function nodeRowToWorkflowNode(rawRow: Record<string, any>): WorkflowNode {
     sp: 0,
     rc: Number(rawRow.progress_total ?? 0),
     rf: Number(rawRow.progress_done ?? 0),
-    dv: [],
+    dv: (String(rawRow.node_key).startsWith(SOFTWARE_FLOW_TEMPLATE_KEY + '_') ||
+      String(rawRow.node_key).startsWith(CBB_FLOW_TEMPLATE_KEY + '_')) && Array.isArray(meta.deliverables)
+      ? meta.deliverables.filter((item: unknown) => typeof item === 'string').map((n: string) => ({ n, r: 0, f: [] }))
+      : [],
     pr: Array.isArray(meta.predecessors) ? meta.predecessors.map(String) : [],
     nx: Array.isArray(meta.successors) ? meta.successors.map(String) : [],
     ...(parentKey !== null ? { parentKey } : {}),
@@ -398,7 +401,7 @@ export async function buildSnapshotFromDb(
           ], [
             's', 'k', 'n', 'pk', 'st', 'bd', 'g', 't', 'rl', 'ow', 'es', 'ef', 'as', 'af', 'du', 'dl',
             'sp', 'rc', 'rf', 'dv', 'pr', 'nx', 'parentNodeKey', 'isSummary', 'planLevel', 'wbsLevel',
-            'reviewType', 'wbsLinked', 'predecessors', 'successors', 'archivedOriginalNodeKey',
+            'reviewType', 'wbsLinked', 'deliverables', 'predecessors', 'successors', 'archivedOriginalNodeKey',
           ]),
         }),
     view === 'full' ? reviewApprovals(db) : undefined,

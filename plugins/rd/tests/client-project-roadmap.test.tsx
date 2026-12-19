@@ -5,7 +5,8 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SCOPED_WORKBENCH_CSS } from '../src/client/styles/base.theme';
 import { SCOPED_PLUGIN_OVERRIDES_CSS } from '../src/client/styles/overrides.theme';
-import { ProjectsView } from '../src/client/components/ProjectsView';
+import { SOFTWARE_FLOW_TEMPLATE_KEY } from '../src/shared/projectStages';
+import { DEFAULT_PROJECTS_LIST_FILTERS, ProjectsView } from '../src/client/components/ProjectsView';
 import { createRoadmapTimeline, LINES, placeRoadmapCards } from '../src/client/lib/ipd';
 import type { RdProject, RoadmapItem, WorkflowNode } from '../src/shared/types';
 
@@ -111,6 +112,49 @@ describe('project roadmap and list', () => {
     }
     fireEvent.keyDown(triggers[1], { key: 'Enter' });
     expect(props.onChangeProjTab).toHaveBeenCalledExactlyOnceWith('gantt');
+  });
+
+  it('filters only list rows, preserves search, line and status, and resets pagination and selection', () => {
+    const software = Array.from({ length: 21 }, (_, i) => ({
+      ...project, id: 'sw-' + i, n: '样例 ' + i, tpl: '旧名称', templateKey: SOFTWARE_FLOW_TEMPLATE_KEY,
+    }));
+    const projects = [
+      ...software,
+      { ...project, id: 'code', n: '样例 C', tpl: 'CBB项目流程' },
+      { ...project, id: 'custom', n: '样例 D', tpl: '客户定制流程' },
+      { ...project, id: 'product', n: '样例 P' },
+      { ...project, id: 'wrong-line', n: '样例 F', tpl: 'CBB项目流程', ln: '其他线' },
+      { ...project, id: 'closed', n: '样例 G', tpl: 'CBB项目流程', fin: 1 as const },
+      { ...project, id: 'different', n: '不匹配', tpl: 'CBB项目流程' },
+    ];
+    function List({ tab }: { tab: ProjectTab }) {
+      const [filters, setFilters] = React.useState<import('../src/client/components/ProjectsView').ProjectsListFilterState>({
+        ...DEFAULT_PROJECTS_LIST_FILTERS, query: '样例', status: ['open'], lines: [project.ln],
+      });
+      return <ProjectsView {...viewProps()} ovTpl="ALL" projects={projects} projTab={tab}
+        listFilters={filters} onListFiltersChange={setFilters} />;
+    }
+    const { container, rerender } = render(<List tab="list" />);
+    const group = screen.getByRole('group', { name: '项目流程' });
+    expect(group.previousElementSibling?.getAttribute('aria-label')).toBe('项目视图');
+    const buttons = [...group.querySelectorAll('button')];
+    expect(buttons.map(b => b.textContent)).toEqual(['全部', '产品开发', '客户定制', '软研', 'CBB']);
+    expect(buttons[0].getAttribute('aria-pressed')).toBe('true');
+    const ids = () => [...container.querySelectorAll('[data-open-proj]')].map(el => el.getAttribute('data-open-proj'));
+    fireEvent.click(screen.getByRole('button', { name: '下一页' }));
+    expect(ids()).toEqual(['sw-20', 'code', 'custom', 'product']);
+    fireEvent.click(screen.getByRole('checkbox', { name: '选择 样例 20' }));
+    expect(container.querySelector('.rd-project-tools')).toBeTruthy();
+    fireEvent.click(buttons[3]);
+    expect(ids()).toEqual(software.slice(0, 20).map(p => p.id));
+    expect(container.querySelector('.rd-project-tools')).toBeNull();
+    for (const [i, id] of [[4, 'code'], [2, 'custom'], [1, 'product']] as const) {
+      fireEvent.click(buttons[i]);
+      expect(ids()).toEqual([id]);
+    }
+    rerender(<List tab="board" />);
+    expect(screen.queryByRole('group', { name: '项目流程' })).toBeNull();
+    expect(container.querySelectorAll('.rm-card')).toHaveLength(24);
   });
 
   it('aligns unequal months and distant cards to the same date scale and packs by the rendered width', () => {
