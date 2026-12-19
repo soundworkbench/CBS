@@ -6,6 +6,7 @@ import {
   QMS_MRB_DECISIONS,
   QMS_NCR_SOURCE_STAGES,
   QMS_NCR_STATUSES,
+  QMS_SCAR_STATUSES,
 } from '../../shared/types';
 
 export const QMS_CORE_INDEX_NAMES = [
@@ -21,6 +22,12 @@ export const QMS_CORE_INDEX_NAMES = [
   'idx_qms_capa_ncr',
   'uq_qms_capa_src_ncr',
   'idx_qms_capa_created',
+  'uq_qms_scar_code',
+  'idx_qms_scar_status',
+  'idx_qms_scar_due',
+  'idx_qms_scar_ncr',
+  'uq_qms_scar_active_ncr',
+  'idx_qms_scar_created',
 ] as const;
 
 export const QMS_CORE_CONSTRAINT_NAMES = [
@@ -34,6 +41,10 @@ export const QMS_CORE_CONSTRAINT_NAMES = [
   'chk_qms_capa_stage',
   'chk_qms_capa_ecn_st',
   'chk_qms_capa_status',
+  'fk_qms_scar_ncr',
+  'chk_qms_scar_status',
+  'chk_qms_scar_rej',
+  'chk_qms_scar_lots',
 ] as const;
 
 export const qmsNcrCollection: CollectionOptions = {
@@ -133,10 +144,57 @@ export const qmsCapaCollection: CollectionOptions = {
   ],
 };
 
+export const qmsScarCollection: CollectionOptions = {
+  name: 'qms_scar',
+  title: '供应改善单 (SCAR)',
+  createdAt: true,
+  updatedAt: true,
+  indexes: [
+    { name: 'uq_qms_scar_code', fields: ['scar_code'], unique: true },
+    { name: 'idx_qms_scar_status', fields: ['status', 'created_at'] },
+    { name: 'idx_qms_scar_due', fields: ['due_at', 'status'] },
+    { name: 'idx_qms_scar_ncr', fields: ['source_ncr_id'] },
+    { name: 'idx_qms_scar_created', fields: ['created_at'] },
+  ],
+  fields: [
+    { type: 'string', name: 'scar_code', allowNull: false, unique: true },
+    { type: 'string', name: 'title', allowNull: false, defaultValue: '' },
+    { type: 'string', name: 'supplier_name', allowNull: false },
+    { type: 'string', name: 'supplier_code', allowNull: false, defaultValue: '' },
+    { type: 'bigInt', name: 'source_ncr_id', allowNull: true },
+    { type: 'string', name: 'source_ncr_code', allowNull: false, defaultValue: '' },
+    { type: 'string', name: 'part_code', allowNull: false, defaultValue: '' },
+    { type: 'text', name: 'problem_description', allowNull: false, defaultValue: '' },
+    { type: 'date', name: 'due_at', allowNull: true },
+    { type: 'string', name: 'status', allowNull: false, defaultValue: 'draft' },
+    { type: 'text', name: 'containment_action', allowNull: false, defaultValue: '' },
+    { type: 'text', name: 'root_cause', allowNull: false, defaultValue: '' },
+    { type: 'text', name: 'corrective_action', allowNull: false, defaultValue: '' },
+    { type: 'text', name: 'preventive_action', allowNull: false, defaultValue: '' },
+    { type: 'text', name: 'sqe_review_note', allowNull: false, defaultValue: '' },
+    { type: 'integer', name: 'reject_count', allowNull: false, defaultValue: 0 },
+    { type: 'integer', name: 'consecutive_pass_lots', allowNull: false, defaultValue: 0 },
+    { type: 'string', name: 'reply_token_hash', allowNull: true },
+    { type: 'date', name: 'token_expires_at', allowNull: true },
+    { type: 'text', name: 'cancel_reason', allowNull: false, defaultValue: '' },
+    { type: 'bigInt', name: 'created_by_user_id', allowNull: true },
+    { type: 'string', name: 'created_by_name', allowNull: false, defaultValue: '' },
+    { type: 'bigInt', name: 'owner_user_id', allowNull: true },
+    { type: 'string', name: 'owner_name', allowNull: false, defaultValue: '' },
+    { type: 'integer', name: 'row_version', allowNull: false, defaultValue: 1 },
+    { type: 'date', name: 'issued_at', allowNull: true },
+    { type: 'date', name: 'replied_at', allowNull: true },
+    { type: 'date', name: 'closed_at', allowNull: true },
+    { type: 'date', name: 'created_at', allowNull: false },
+    { type: 'date', name: 'updated_at', allowNull: false },
+  ],
+};
+
 export const QMS_CORE_COLLECTIONS: readonly CollectionOptions[] = [
   qmsNcrCollection,
   qmsMrbReviewsCollection,
   qmsCapaCollection,
+  qmsScarCollection,
 ];
 
 const ncrStageSql = QMS_NCR_SOURCE_STAGES.map((v) => `'${v}'`).join(', ');
@@ -145,6 +203,7 @@ const mrbDecisionSql = QMS_MRB_DECISIONS.map((v) => `'${v}'`).join(', ');
 const capaModeSql = QMS_CAPA_MODES.map((v) => `'${v}'`).join(', ');
 const capaStatusSql = QMS_CAPA_STATUSES.map((v) => `'${v}'`).join(', ');
 const ecnStatusSql = QMS_ECN_STATUSES.map((v) => `'${v}'`).join(', ');
+const scarStatusSql = QMS_SCAR_STATUSES.map((v) => `'${v}'`).join(', ');
 
 /**
  * 100% idempotent PostgreSQL DDL for `qms_ncr`, `qms_mrb_reviews`, and `qms_capa`.
@@ -254,6 +313,57 @@ export const QMS_CORE_DDL_STATEMENTS: readonly string[] = [
   `CREATE INDEX IF NOT EXISTS "idx_qms_capa_ncr" ON "qms_capa" ("source_ncr_id")`,
   `CREATE UNIQUE INDEX IF NOT EXISTS "uq_qms_capa_src_ncr" ON "qms_capa" ("source_ncr_id") WHERE "source_ncr_id" IS NOT NULL`,
   `CREATE INDEX IF NOT EXISTS "idx_qms_capa_created" ON "qms_capa" ("created_at")`,
+
+  `CREATE TABLE IF NOT EXISTS "qms_scar" (
+  "id" BIGSERIAL PRIMARY KEY,
+  "scar_code" VARCHAR(64) NOT NULL,
+  "title" VARCHAR(200) NOT NULL DEFAULT '',
+  "supplier_name" VARCHAR(160) NOT NULL,
+  "supplier_code" VARCHAR(80) NOT NULL DEFAULT '',
+  "source_ncr_id" BIGINT
+    CONSTRAINT "fk_qms_scar_ncr"
+    REFERENCES "qms_ncr" ("id") ON DELETE SET NULL,
+  "source_ncr_code" VARCHAR(64) NOT NULL DEFAULT '',
+  "part_code" VARCHAR(100) NOT NULL DEFAULT '',
+  "problem_description" TEXT NOT NULL DEFAULT '',
+  "due_at" TIMESTAMPTZ,
+  "status" VARCHAR(24) NOT NULL DEFAULT 'draft'
+    CONSTRAINT "chk_qms_scar_status"
+    CHECK ("status" IN (${scarStatusSql})),
+  "containment_action" TEXT NOT NULL DEFAULT '',
+  "root_cause" TEXT NOT NULL DEFAULT '',
+  "corrective_action" TEXT NOT NULL DEFAULT '',
+  "preventive_action" TEXT NOT NULL DEFAULT '',
+  "sqe_review_note" TEXT NOT NULL DEFAULT '',
+  "reject_count" INTEGER NOT NULL DEFAULT 0
+    CONSTRAINT "chk_qms_scar_rej"
+    CHECK ("reject_count" >= 0),
+  "consecutive_pass_lots" INTEGER NOT NULL DEFAULT 0
+    CONSTRAINT "chk_qms_scar_lots"
+    CHECK ("consecutive_pass_lots" >= 0),
+  "reply_token_hash" VARCHAR(128),
+  "token_expires_at" TIMESTAMPTZ,
+  "cancel_reason" TEXT NOT NULL DEFAULT '',
+  "created_by_user_id" BIGINT,
+  "created_by_name" VARCHAR(120) NOT NULL DEFAULT '',
+  "owner_user_id" BIGINT,
+  "owner_name" VARCHAR(120) NOT NULL DEFAULT '',
+  "row_version" INTEGER NOT NULL DEFAULT 1,
+  "issued_at" TIMESTAMPTZ,
+  "replied_at" TIMESTAMPTZ,
+  "closed_at" TIMESTAMPTZ,
+  "created_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  "updated_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  "createdAt" TIMESTAMPTZ DEFAULT NOW(),
+  "updatedAt" TIMESTAMPTZ DEFAULT NOW()
+)`,
+  `ALTER TABLE "qms_scar" ADD COLUMN IF NOT EXISTS "row_version" INTEGER NOT NULL DEFAULT 1`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS "uq_qms_scar_code" ON "qms_scar" ("scar_code")`,
+  `CREATE INDEX IF NOT EXISTS "idx_qms_scar_status" ON "qms_scar" ("status", "created_at")`,
+  `CREATE INDEX IF NOT EXISTS "idx_qms_scar_due" ON "qms_scar" ("due_at", "status")`,
+  `CREATE INDEX IF NOT EXISTS "idx_qms_scar_ncr" ON "qms_scar" ("source_ncr_id")`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS "uq_qms_scar_active_ncr" ON "qms_scar" ("source_ncr_id") WHERE "source_ncr_id" IS NOT NULL AND "status" <> 'cancelled'`,
+  `CREATE INDEX IF NOT EXISTS "idx_qms_scar_created" ON "qms_scar" ("created_at")`,
 ];
 
 export function buildQmsCoreDdlStatements(): string[] {

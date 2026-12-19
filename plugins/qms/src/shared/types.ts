@@ -29,6 +29,19 @@ export type QmsCapaStatus = (typeof QMS_CAPA_STATUSES)[number];
 export const QMS_ECN_STATUSES = ['none', 'draft', 'reviewing', 'released'] as const;
 export type QmsEcnStatus = (typeof QMS_ECN_STATUSES)[number];
 
+export const QMS_SCAR_STATUSES = [
+  'draft',
+  'issued',
+  'supplier_replied',
+  'sqe_rejected',
+  'verifying',
+  'closed',
+  'cancelled',
+] as const;
+export type QmsScarStatus = (typeof QMS_SCAR_STATUSES)[number];
+
+export const QMS_SCAR_TARGET_PASS_LOTS = 3;
+
 export const QMS_NCR_SOURCE_LABELS: Readonly<Record<QmsNcrSourceStage, string>> = {
   iqc: '来料检验 (IQC)',
   ipqc: '过程检验 (IPQC)',
@@ -70,6 +83,16 @@ export const QMS_ECN_STATUS_LABELS: Readonly<Record<QmsEcnStatus, string>> = {
   draft: '草稿编制',
   reviewing: '工程评审中',
   released: '已发布',
+};
+
+export const QMS_SCAR_STATUS_LABELS: Readonly<Record<QmsScarStatus, string>> = {
+  draft: '草稿待发',
+  issued: '已下发待回复',
+  supplier_replied: '供应商已回复',
+  sqe_rejected: 'SQE 退回重改',
+  verifying: '效果验证中',
+  closed: '已结案',
+  cancelled: '已作废',
 };
 
 export const QMS_8D_STAGES: readonly { readonly stage: number; readonly code: string; readonly label: string }[] = [
@@ -146,9 +169,50 @@ export interface QmsCapaRecord {
   readonly updatedAt: string;
 }
 
+export interface QmsScarRecord {
+  readonly id: number;
+  readonly scarCode: string;
+  readonly title: string;
+  readonly supplierName: string;
+  readonly supplierCode: string;
+  readonly sourceNcrId: number | null;
+  readonly sourceNcrCode: string;
+  readonly partCode: string;
+  readonly problemDescription: string;
+  readonly dueAt: string | null;
+  readonly status: QmsScarStatus;
+  readonly containmentAction: string;
+  readonly rootCause: string;
+  readonly correctiveAction: string;
+  readonly preventiveAction: string;
+  readonly sqeReviewNote: string;
+  readonly rejectCount: number;
+  readonly consecutivePassLots: number;
+  readonly hasActiveReplyToken: boolean;
+  readonly tokenExpiresAt: string | null;
+  readonly cancelReason: string;
+  readonly createdByUserId: string | null;
+  readonly createdByName: string;
+  readonly ownerUserId: string | null;
+  readonly ownerName: string;
+  readonly rowVersion: number;
+  readonly issuedAt: string | null;
+  readonly repliedAt: string | null;
+  readonly closedAt: string | null;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+}
+
+export interface QmsPaginatedResult<T> {
+  readonly items: T[];
+  readonly total: number;
+  readonly page: number;
+  readonly pageSize: number;
+}
+
 export interface QmsDashboardAlert {
   readonly id: string;
-  readonly entityType: 'ncr' | 'capa';
+  readonly entityType: 'ncr' | 'capa' | 'scar';
   readonly entityId: number;
   readonly code: string;
   readonly title: string;
@@ -172,8 +236,11 @@ export interface QmsDashboardSummary {
   readonly explosionProofRedCount: number;
   readonly openCapaCount: number;
   readonly pendingEcnCapaCount: number;
+  readonly openScarCount: number;
+  readonly overdueScarCount: number;
   readonly totalNcrCount: number;
   readonly totalCapaCount: number;
+  readonly totalScarCount: number;
   readonly highPriorityAlerts: readonly QmsDashboardAlert[];
   readonly ecnGatePulses: readonly QmsEcnGatePulse[];
 }

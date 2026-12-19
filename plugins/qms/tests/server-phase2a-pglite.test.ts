@@ -97,7 +97,7 @@ describe('QMS Phase 2A PGlite PostgreSQL E2E (NCR/MRB/Ex-Lock/Void/Escalate/CAPA
     }
   });
 
-  it('blocks native REST access (401 anonymous, 403 ordinary roles) on all 4 QMS collections', async () => {
+  it('blocks native REST access (401 anonymous, 403 ordinary roles) on all 5 QMS collections', async () => {
     const pg = new PGlite();
     try {
       const db = createPgliteDb(pg, { '200': ['qms_qe'] });
@@ -107,6 +107,7 @@ describe('QMS Phase 2A PGlite PostgreSQL E2E (NCR/MRB/Ex-Lock/Void/Escalate/CAPA
       expect(QMS_RESTRICTED_REST_COLLECTIONS).toContain('qms_ncr');
       expect(QMS_RESTRICTED_REST_COLLECTIONS).toContain('qms_mrb_reviews');
       expect(QMS_RESTRICTED_REST_COLLECTIONS).toContain('qms_capa');
+      expect(QMS_RESTRICTED_REST_COLLECTIONS).toContain('qms_scar');
       expect(QMS_RESTRICTED_REST_COLLECTIONS).toContain('qms_audit_logs');
 
       for (const collection of QMS_RESTRICTED_REST_COLLECTIONS) {
@@ -132,7 +133,7 @@ describe('QMS Phase 2A PGlite PostgreSQL E2E (NCR/MRB/Ex-Lock/Void/Escalate/CAPA
     } finally {
       await pg.close();
     }
-  });
+  }, 20_000);
 
   it('enforces full NCR/MRB/Ex-Lock/Void/Escalate/CAPA/ECN-Gate/Dashboard/Search closure against real PGlite', async () => {
     const pg = new PGlite();
