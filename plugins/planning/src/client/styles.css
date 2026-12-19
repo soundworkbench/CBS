@@ -306,58 +306,294 @@
   box-shadow: var(--shadow-card);
 }
 .plan-waist {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(220px, 1fr));
   overflow-x: auto;
-  gap: 12px;
+  padding: 4px 0;
 }
-.plan-waist-column {
+.plan-waist-stage {
+  min-width: 960px;
+  display: flex;
+  flex-direction: column;
+}
+.plan-waist-layer {
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
-  height: clamp(360px, 57dvh, 760px);
+  grid-template-columns: 48px minmax(0, 1fr);
+  column-gap: 10px;
+  align-items: stretch;
+}
+.plan-main .plan-waist-label {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  text-align: right;
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--muted-foreground);
+}
+.plan-waist-label[title] {
+  cursor: help;
+  text-decoration: underline dotted var(--border);
+  text-underline-offset: 3px;
+}
+.plan-waist-layer[data-waist="true"] .plan-waist-label {
+  color: var(--primary);
+  font-weight: 700;
+}
+.plan-waist-track {
+  display: flex;
+  justify-content: center;
+  min-width: 0;
+}
+.plan-waist-box {
   border-radius: var(--radius);
   border: 1px solid var(--border);
   background: var(--card);
+  padding: 10px 12px;
+  min-width: 0;
+  box-sizing: border-box;
+}
+.plan-waist-layer[data-waist="true"] .plan-waist-box {
+  border: 1.5px solid var(--primary);
+  background: color-mix(in srgb, var(--primary) 7%, var(--card));
+}
+.plan-waist-connector {
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr);
+  column-gap: 10px;
+  height: 22px;
+  pointer-events: none;
+}
+.plan-waist-connector-track {
+  position: relative;
+  height: 22px;
   min-width: 0;
 }
-.plan-main .plan-waist-column h2 {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 14px;
-  margin: 0;
-  font-size: 15px;
-  border-bottom: 1px solid var(--border);
-}
-.plan-waist-column:nth-child(3) h2 { color: var(--primary); }
-.plan-waist-list { overflow-y: auto; padding: 8px; }
-.plan-main .plan-waist-node[data-slot="button"] {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
+.plan-waist-trapezoid {
+  display: block;
   width: 100%;
-  height: auto;
-  gap: 5px;
-  padding: 10px;
-  font-size: 14px;
-  line-height: 1.5;
-  text-align: start;
-  white-space: nowrap;
-  border: 1px solid var(--border);
-  transition: opacity var(--plan-motion), background-color var(--plan-motion);
+  height: 22px;
 }
-.plan-waist-list > .sw-hover-anchor, .plan-reuse .sw-hover-anchor { display: block; min-width: 0; }
-.plan-waist-list > .sw-hover-anchor + .sw-hover-anchor { margin-top: 6px; }
+.plan-waist-trapezoid-fill {
+  fill: color-mix(in srgb, var(--border) 42%, transparent);
+}
+.plan-waist-trapezoid-edge {
+  stroke: var(--border);
+  stroke-width: 1;
+}
+.plan-waist-arrow {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  color: var(--muted-foreground);
+  opacity: 0.72;
+}
+.plan-waist-columns {
+  display: grid;
+  align-items: start;
+}
+.plan-waist-col {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 0 10px;
+}
+.plan-waist-col:first-child { padding-left: 0; }
+.plan-waist-col:last-child { padding-right: 0; }
+.plan-waist-col + .plan-waist-col { border-left: 1px solid var(--border); }
+.plan-waist-col-head > .sw-hover-anchor,
+.plan-waist-subgrid > .sw-hover-anchor,
+.plan-waist-grid > .sw-hover-anchor,
+.plan-waist-card-head > .sw-hover-anchor,
+.plan-waist-family-stack > .sw-hover-anchor,
+.plan-waist-family-group > .sw-hover-anchor,
+.plan-waist-product-items-scroll > .sw-hover-anchor,
+.plan-reuse .sw-hover-anchor {
+  display: block;
+  min-width: 0;
+}
+.plan-waist-subgrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+  gap: 5px;
+}
+.plan-waist-subgrid-scroll {
+  max-height: 155px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+.plan-waist-product-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 8px;
+}
+.plan-waist-product-cards--company {
+  align-items: stretch;
+}
+.plan-waist-product-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border-radius: calc(var(--radius) - 2px);
+  border: 1px solid var(--border);
+  background: var(--muted);
+  min-width: 0;
+}
+.plan-waist-card-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted-foreground);
+  line-height: 1.3;
+}
+.plan-waist-family-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.plan-waist-family-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.plan-waist-product-items,
+.plan-waist-flow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: stretch;
+}
+.plan-waist-product-items { gap: 5px; }
+.plan-waist-product-items-scroll {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+  max-height: 220px;
+  overflow-y: auto;
+  padding-right: 2px;
+  align-content: start;
+}
+.plan-waist-product-items-scroll .plan-waist-node--product[data-slot="button"] {
+  width: 100%;
+}
+.plan-waist-product-items > .sw-hover-anchor,
+.plan-waist-flow > .sw-hover-anchor {
+  display: inline-flex;
+  max-width: 100%;
+  min-width: 0;
+}
+.plan-waist-product-items-scroll > .sw-hover-anchor {
+  display: block;
+}
+.plan-waist-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(136px, 1fr));
+  gap: 8px;
+}
+.plan-waist-grid--lines {
+  align-items: stretch;
+}
+.plan-main .plan-waist-node--line[data-slot="button"] {
+  align-items: center;
+  text-align: center;
+  padding: 9px 8px;
+}
+.plan-waist-line-link {
+  display: inline-flex;
+  align-items: center;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--primary);
+  text-decoration: none;
+}
+.plan-waist-line-link:hover {
+  text-decoration: underline;
+}
+.plan-waist-empty {
+  margin: 0;
+  font-size: 12px;
+  text-align: center;
+}
+.plan-main .plan-waist-node[data-slot="button"] {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 3px;
+  height: auto;
+  padding: 6px 9px;
+  font-size: 13px;
+  line-height: 1.35;
+  text-align: start;
+  white-space: normal;
+  border: 1px solid var(--border);
+  background: var(--card);
+  color: var(--foreground);
+  transition: opacity var(--plan-motion), background-color var(--plan-motion), border-color var(--plan-motion);
+}
+.plan-main .plan-waist-node--group[data-slot="button"] {
+  width: 100%;
+  padding: 6px 8px;
+  font-weight: 600;
+  background: var(--muted);
+}
+.plan-main .plan-waist-node--sub[data-slot="button"] {
+  width: 100%;
+  padding: 5px 7px;
+  font-size: 12px;
+}
+.plan-main .plan-waist-node--family[data-slot="button"] {
+  width: 100%;
+  padding: 5px 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.plan-main .plan-waist-node--product[data-slot="button"] {
+  padding: 4px 8px;
+  font-size: 12px;
+}
+.plan-main .plan-waist-node--waist[data-slot="button"] {
+  width: 100%;
+  padding: 8px 10px;
+  font-weight: 600;
+  border-color: color-mix(in srgb, var(--primary) 42%, var(--border));
+  background: color-mix(in srgb, var(--primary) 10%, var(--card));
+}
+.plan-main .plan-waist-node--flow[data-slot="button"] {
+  padding: 5px 9px;
+  font-size: 12.5px;
+}
+.plan-main .plan-waist-node--reuse[data-slot="button"] {
+  width: 100%;
+  padding: 8px 10px;
+}
 .plan-architecture .sw-hover-card { max-height: min(18rem, 45vh); overflow-y: auto; }
+.plan-node-main {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  max-width: 100%;
+  min-width: 0;
+}
 .plan-node-name { overflow: hidden; text-overflow: ellipsis; }
+.plan-waist-node .sw-status-pill {
+  font-size: 10px;
+  padding: 0 5px;
+  line-height: 1.5;
+  height: auto;
+}
 .plan-node-meta {
   display: flex;
   align-items: center;
   gap: 6px;
+  width: 100%;
   color: var(--muted-foreground);
-  font-size: 12px;
+  font-size: 11.5px;
 }
 .plan-node-meta [data-slot="badge"] { margin-inline-start: auto; font-variant-numeric: tabular-nums; }
-.plan-waist-list .plan-waist-node[data-related="false"]:not(:hover,:focus-visible) { opacity: 0.48; }
+.plan-waist .plan-waist-node:is([data-dimmed="true"], [data-related="false"]):not(:hover, :focus-visible) { opacity: 0.38; }
 .plan-main .plan-waist-node[data-slot="button"]:is([data-related="true"], :hover) {
   background: var(--accent);
   border-color: var(--primary);
