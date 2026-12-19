@@ -2423,4 +2423,63 @@ describe('PLM Headless Bare Git+LFS Controlled Vault (Phase 2A)', () => {
     expect(await resolveRef(repoPath, 'refs/heads/main')).toBe(mainHeadBeforeConflictPub);
     expect(await resolveRef(repoPath, 'refs/tags/v-3way-conflict')).toBeNull();
   });
+
+  it('blocks encrypted contentText even when benign headerBase64 or contentBase64 is also supplied', async () => {
+    const { db } = createGitVaultTestFixture([
+      { userId: 101, roleName: 'rd_engineer' },
+      { userId: 301, roleName: 'admin' },
+    ]);
+    const env = { PLM_GIT_VAULT_ROOT: tempRoot };
+    const actions = createGitVaultActions(db, { env });
+    const invoke = async (
+      action: (typeof GIT_VAULT_ACTION_NAMES)[number],
+      userId: number,
+      opts: { body?: Record<string, unknown>; query?: Record<string, string> } = {},
+    ): Promise<{ status: number; body: any }> => {
+      const ctx: any = makeAccessCtx(db, { user: { id: userId }, body: opts.body, query: opts.query });
+      await actions[action](ctx, async () => {});
+      return ctx;
+    };
+    const repoPath = resolveBareRepoPath('ENCBYPASS', env);
+
+    const brRes = await invoke('plmVaultBranchCreate', 101, {
+      body: { spaceKey: 'ENCBYPASS', branchName: 'feat/text-sniff', baseBranch: 'main' },
+    });
+    expect(brRes.status).toBe(201);
+    const headBefore = brRes.body.data.branch.head_oid as string;
+
+    // 1. Benign headerBase64 + ESAFENET contentText MUST be blocked (422 ENCRYPTED_HEADER_BLOCKED)
+    const headerBypassRes = await invoke('plmVaultCommitFile', 101, {
+      body: {
+        spaceKey: 'ENCBYPASS',
+        branchName: 'feat/text-sniff',
+        filePath: 'docs/notes.txt',
+        message: 'Attempted headerBase64 + encrypted contentText bypass',
+        headerBase64: Buffer.from('plain benign header bytes').toString('base64'),
+        contentText: 'ESAFENET-LOCKED-TEXT-PAYLOAD-BYPASS-0001',
+      },
+    });
+    expect(headerBypassRes.status).toBe(422);
+    expect(headerBypassRes.body.code).toBe('ENCRYPTED_HEADER_BLOCKED');
+
+    // 2. Benign contentBase64 + ESAFENET contentText MUST also be blocked (422 ENCRYPTED_HEADER_BLOCKED)
+    const dualBypassRes = await invoke('plmVaultCommitFile', 101, {
+      body: {
+        spaceKey: 'ENCBYPASS',
+        branchName: 'feat/text-sniff',
+        filePath: 'docs/notes.txt',
+        message: 'Attempted contentBase64 + encrypted contentText bypass',
+        contentBase64: Buffer.from('plain benign content bytes').toString('base64'),
+        contentText: 'ESAFENET-LOCKED-TEXT-PAYLOAD-BYPASS-0002',
+      },
+    });
+    expect(dualBypassRes.status).toBe(422);
+    expect(dualBypassRes.body.code).toBe('ENCRYPTED_HEADER_BLOCKED');
+
+    // 3. Branch ref MUST NOT have advanced and security posture MUST record both blocked attempts
+    expect(await resolveRef(repoPath, 'refs/heads/feat/text-sniff')).toBe(headBefore);
+    const postureRes = await invoke('plmVaultSecurityPosture', 301, { query: { spaceKey: 'ENCBYPASS' } });
+    expect(postureRes.status).toBe(200);
+    expect(postureRes.body.data.metrics.blockedEncryptedUploads).toBe(2);
+  });
 });

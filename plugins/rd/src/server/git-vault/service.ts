@@ -969,44 +969,58 @@ export async function commitVaultFile(
   }
 
   // Step 1: Mandatory first-64-byte encrypted header sniff BEFORE touching Git or OID index
-  let rawBuffer: Buffer | null = null;
-  let sniffBuffer: Buffer | null = null;
-  if (input.contentBase64 !== undefined) {
-    rawBuffer = Buffer.from(input.contentBase64, 'base64');
-    sniffBuffer = rawBuffer.subarray(0, 64);
-  } else if (input.headerBase64 !== undefined) {
-    sniffBuffer = Buffer.from(input.headerBase64, 'base64').subarray(0, 64);
-  } else if (input.contentText !== undefined) {
-    rawBuffer = Buffer.from(input.contentText, 'utf8');
-    sniffBuffer = rawBuffer.subarray(0, 64);
-  } else {
+  const contentBase64Buf = input.contentBase64 !== undefined
+    ? Buffer.from(input.contentBase64, 'base64')
+    : null;
+  const contentTextBuf = input.contentText !== undefined
+    ? Buffer.from(input.contentText, 'utf8')
+    : null;
+  const headerBuf = input.headerBase64 !== undefined
+    ? Buffer.from(input.headerBase64, 'base64')
+    : null;
+
+  const sniffCandidates: Buffer[] = [];
+  if (contentBase64Buf !== null) {
+    sniffCandidates.push(contentBase64Buf.subarray(0, 64));
+  }
+  if (contentTextBuf !== null) {
+    sniffCandidates.push(contentTextBuf.subarray(0, 64));
+  }
+  if (headerBuf !== null) {
+    sniffCandidates.push(headerBuf.subarray(0, 64));
+  }
+  if (sniffCandidates.length === 0) {
     throw new GitVaultError('MISSING_CONTENT', 400, '缺少文件内容或文件头采样（contentBase64 / contentText / headerBase64）');
   }
 
-  const sniff = sniffEncryptedHeader(sniffBuffer);
-  if (sniff.isEncrypted) {
-    await appendGitVaultAudit(
-      db,
-      actor,
-      'plmVaultCommitFile',
-      `${spaceKey}:${filePath}`,
-      {
-        spaceKey,
-        branchName,
-        filePath,
-        allowed: false,
-        reason: 'encrypted_header_blocked',
-        signature: sniff.signature,
-      },
-      `拦截终端加密头入仓 (${sniff.signature})`,
-    );
-    throw new GitVaultError(
-      'ENCRYPTED_HEADER_BLOCKED',
-      422,
-      sniff.reason || '检测到受控仓禁入的终端加密文件头，已阻断入仓',
-      { signature: sniff.signature, filePath },
-    );
+  for (const sniffBuffer of sniffCandidates) {
+    const sniff = sniffEncryptedHeader(sniffBuffer);
+    if (sniff.isEncrypted) {
+      await appendGitVaultAudit(
+        db,
+        actor,
+        'plmVaultCommitFile',
+        `${spaceKey}:${filePath}`,
+        {
+          spaceKey,
+          branchName,
+          filePath,
+          allowed: false,
+          reason: 'encrypted_header_blocked',
+          signature: sniff.signature,
+        },
+        `拦截终端加密头入仓 (${sniff.signature})`,
+      );
+      throw new GitVaultError(
+        'ENCRYPTED_HEADER_BLOCKED',
+        422,
+        sniff.reason || '检测到受控仓禁入的终端加密文件头，已阻断入仓',
+        { signature: sniff.signature, filePath },
+      );
+    }
   }
+
+  const rawBuffer: Buffer | null = contentBase64Buf ?? contentTextBuf;
 
   // Step 2: Check exclusive lock ownership
   const lockCol = requireCol(db, 'rd_plm_vault_locks');
@@ -1331,16 +1345,38 @@ export async function commitVaultFile(
       sizeBytes,
     };
   } else {
-    if (input.contentText === undefined && rawBuffer === null) {
+    const textBuf = contentTextBuf ?? rawBuffer;
+    if (textBuf === null) {
       throw new GitVaultError(
         'MISSING_CONTENT',
         400,
         '提交文本文件须提供完整内容（contentText / contentBase64）',
       );
     }
-    const textBuf = input.contentText !== undefined
-      ? Buffer.from(input.contentText, 'utf8')
-      : rawBuffer!;
+    const actualTextSniff = sniffEncryptedHeader(textBuf.subarray(0, 64));
+    if (actualTextSniff.isEncrypted) {
+      await appendGitVaultAudit(
+        db,
+        actor,
+        'plmVaultCommitFile',
+        `${spaceKey}:${filePath}`,
+        {
+          spaceKey,
+          branchName,
+          filePath,
+          allowed: false,
+          reason: 'encrypted_header_blocked',
+          signature: actualTextSniff.signature,
+        },
+        `拦截终端加密头入仓 (${actualTextSniff.signature})`,
+      );
+      throw new GitVaultError(
+        'ENCRYPTED_HEADER_BLOCKED',
+        422,
+        actualTextSniff.reason || '检测到受控仓禁入的终端加密文件头，已阻断入仓',
+        { signature: actualTextSniff.signature, filePath },
+      );
+    }
     const forgedPointer = parseLfsPointer(textBuf.toString('utf8'));
     if (forgedPointer) {
       await appendGitVaultAudit(
