@@ -403,7 +403,7 @@ export function UnifiedIssuesView({
   };
 
   const removeIssue = async (issue: IpdIssueRecord) => {
-    if (readOnly || busy || !window.confirm('确认删除问题「' + issue.title + '」？')) return;
+    if (readOnly || busy) return;
     setBusy(true);
     setDrawerConflict(false);
     try {

@@ -21,6 +21,7 @@ import {
 } from '../../shared/ipd-ops/index';
 import { EntityCommentThread } from '../collab-ops/index';
 import {
+  DeleteRecordButton,
   INPUT_STYLE,
   IPD_OPS_TOKENS,
   NEUTRAL_BORDER,
@@ -294,7 +295,7 @@ export function TaskEditDrawer({
               取消
             </button>
             {onDelete && task.sourceSystem === 'native' && !task.externalWorkItemId &&
-              <button type="button" disabled={submitting} onClick={onDelete} style={SECONDARY_BTN_STYLE}>删除任务</button>}
+              <DeleteRecordButton key={task.id} kind="任务" title={task.title} busy={submitting} onDelete={onDelete} />}
             <button type="submit" disabled={submitting} style={PRIMARY_BTN_STYLE}>
               {submitting ? '保存中…' : '保存变更'}
             </button>

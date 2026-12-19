@@ -15,7 +15,7 @@ import type { IssueProjectOption } from './IssueDrawers';
 import { RdSelect } from '../ui/RdSelect';
 import { EntityCommentThread } from '../collab-ops/index';
 import { complaintRequest, escalateIpdIssueToEcrApi } from './ipdOpsApi';
-import { CARD_STYLE, CONTAINER_STYLE, RightDrawer } from './sharedStyles';
+import { CARD_STYLE, CONTAINER_STYLE, DeleteRecordButton, RightDrawer } from './sharedStyles';
 
 const fieldStyle: React.CSSProperties = { display: 'grid', gap: 5, minWidth: 0 };
 const grid: React.CSSProperties = { display: 'grid', gap: 12, gridTemplateColumns: 'repeat(auto-fit,minmax(min(175px,100%),1fr))' };
@@ -206,12 +206,12 @@ export function ComplaintDrawer({ id, projectId, projects, readOnly, onClose, on
         {error && <p role="alert">{error}</p>}
         {(!readOnly && (creating || detail?.canEdit)) && <div style={{ display: 'flex', gap: 8 }}>
           {detail && onDelete && detail.issue.sourceSystem === 'native' && !detail.issue.syncedAt &&
-            <Button type="button" variant="outline" disabled={busy} onClick={async () => {
+            <DeleteRecordButton key={detail.issue.id} kind="问题" title={detail.issue.title} busy={busy} onDelete={async () => {
               setBusy(true);
               try { await onDelete(detail.issue); }
               catch (err) { setError(errorText(err, '删除问题失败')); }
               finally { setBusy(false); }
-            }}>删除问题</Button>}
+            }} />}
           <Button type="submit" disabled={busy || !fields.productLine}>{creating ? '提交投诉' : '保存 8D 进展'}</Button>
           {detail && !detail.issue.linkedEcrNo && detail.issue.status !== 'closed' &&
             <Button type="button" variant="outline" disabled={busy || JSON.stringify([fields, savedExtras, people, owner]) !==

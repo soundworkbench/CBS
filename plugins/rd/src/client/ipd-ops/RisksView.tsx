@@ -18,7 +18,7 @@ import {
   WorkbenchFacetedFilter,
   WorkbenchPageHeader,
 } from '@soundworkbench/workbench-kit/patterns';
-import { Lock, Plus, Trash2 } from 'lucide-react';
+import { Lock, Plus } from 'lucide-react';
 import {
   IPD_RISK_LEVELS,
   IPD_RISK_LEVEL_LABELS,
@@ -47,6 +47,7 @@ import {
 import { LedgerFooter, useIpdWave2bStyles } from './ipdWave2bStyles';
 import type { IpdProjectOption } from './RequirementsView';
 import {
+  DeleteRecordButton,
   INPUT_STYLE,
   IPD_OPS_TOKENS,
   NEUTRAL_BORDER,
@@ -292,8 +293,7 @@ export function RisksView({
   };
 
   const handleDelete = async () => {
-    if (isDrawerReadOnly || synced || !editing || busy ||
-      !window.confirm('确认删除风险「' + editing.title + '」？')) return;
+    if (isDrawerReadOnly || synced || !editing || busy) return;
     setBusy(true);
     setDrawerError(null);
     try {
@@ -564,9 +564,7 @@ export function RisksView({
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginTop: 4 }}>
             <div>
               {editing && !synced && !isDrawerReadOnly && (
-                <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => void handleDelete()}>
-                  <Trash2 size={14} aria-hidden /> 删除
-                </Button>
+                <DeleteRecordButton key={editing.id} kind="风险" title={editing.title} busy={busy} onDelete={handleDelete} />
               )}
             </div>
             <div style={{ display: 'flex', gap: 8 }}>

@@ -1,9 +1,9 @@
-import { StatusPill } from '@soundworkbench/workbench-kit/patterns';
+import { Button, ConfirmDangerDialog, StatusPill } from '@soundworkbench/workbench-kit/patterns';
 import { dismissOverlayFromButton } from '../ui/overlayStack';
 import { controlMetrics, tableHeader } from '../ui/WorkbenchDensity';
 import { Overlay } from '../ui/Overlay';
 import React from 'react';
-import { X } from 'lucide-react';
+import { Trash2, X } from 'lucide-react';
 
 /**
  * SoundWorkbench neutral design tokens for IPD Ops views.
@@ -185,6 +185,26 @@ export function StatMetric({
       </strong>
     </div>
   );
+}
+
+export function DeleteRecordButton({ kind, title, busy, onDelete }: {
+  kind: '任务' | '风险' | '问题';
+  title: string;
+  busy: boolean;
+  onDelete: () => void | Promise<void>;
+}) {
+  const [open, setOpen] = React.useState(false);
+  const compact = kind === '风险';
+  return <>
+    <Button type="button" size={compact ? 'sm' : 'default'} variant={compact ? 'ghost' : 'outline'}
+      disabled={busy} onClick={() => setOpen(true)}>
+      {compact ? <><Trash2 size={14} aria-hidden /> 删除</> : '删除' + kind}
+    </Button>
+    <ConfirmDangerDialog open={open} onOpenChange={setOpen} loading={busy}
+      title={'确认删除' + kind + '「' + title + '」？'}
+      impactSummary={'删除后，列表将隐藏这 1 条' + kind + '。'}
+      onConfirm={onDelete} />
+  </>;
 }
 
 export function RightDrawer({

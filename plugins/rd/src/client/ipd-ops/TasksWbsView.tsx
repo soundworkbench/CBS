@@ -648,7 +648,7 @@ export function TasksWbsView({
           setDrawerConflict(false);
         }}
         onDelete={async () => {
-          if (!editingTask || submitting || !window.confirm('确认删除任务「' + editingTask.title + '」？')) return;
+          if (!editingTask || submitting) return;
           setSubmitting(true);
           setDrawerConflict(false);
           try {

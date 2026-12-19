@@ -24,6 +24,7 @@ import {
 } from '../../shared/ipd-ops/index';
 import { EntityCommentThread } from '../collab-ops/index';
 import {
+  DeleteRecordButton,
   INPUT_STYLE,
   IPD_OPS_TOKENS,
   NEUTRAL_BORDER,
@@ -507,7 +508,7 @@ export function IssueDetailDrawer({
               关闭
             </button>
             {!locked && !isMeegle && !issue.externalWorkItemId && onDelete &&
-              <button type="button" disabled={busy} style={SECONDARY_BTN_STYLE} onClick={onDelete}>删除问题</button>}
+              <DeleteRecordButton key={issue.id} kind="问题" title={issue.title} busy={busy} onDelete={onDelete} />}
             {(!locked || (!readOnly && !complaint && ownerChanged)) && (
               <button
                 type="button"
