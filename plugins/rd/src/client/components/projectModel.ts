@@ -1,7 +1,7 @@
 import {
   CBB_FLOW_STAGES, CBB_FLOW_TEMPLATE_KEY, CUSTOMER_FLOW_STAGES, CUSTOMER_FLOW_TEMPLATE_KEY,
   SOFTWARE_FLOW_STAGES, SOFTWARE_FLOW_TEMPLATE_KEY, currentProjectStage, isSixStageTemplate,
-  nodeStage, normalizeProjectStage, PROJECT_STAGES, reviewState, summarizeStages, type ProjectStage, type ProjectStageKey,
+  nodeStage, normalizeProjectStage, PROJECT_STAGES, reviewState, stageTemplateKey, summarizeStages, type ProjectStage, type ProjectStageKey,
 } from '../../shared/projectStages';
 import type { RdProject, RoadmapItem, WorkflowData, WorkflowNode } from '../../shared/types';
 import { parseRoadmapDate } from '../lib/ipd';
@@ -13,29 +13,33 @@ export const stages = PROJECT_STAGES.map(s => s.label);
 export const projectFlows = ['全部', '产品开发', '客户定制', '软研', 'CBB'] as const;
 export type ProjectFlow = typeof projectFlows[number];
 
-export function projectFlow({ templateKey, tpl }: RdProject): ProjectFlow | undefined {
-  if (templateKey === SOFTWARE_FLOW_TEMPLATE_KEY) return '软研';
-  if (templateKey === CBB_FLOW_TEMPLATE_KEY) return 'CBB';
-  if (templateKey === CUSTOMER_FLOW_TEMPLATE_KEY) return '客户定制';
+const templates = [
+  { flow: '客户定制', key: CUSTOMER_FLOW_TEMPLATE_KEY, stages: CUSTOMER_FLOW_STAGES },
+  { flow: '软研', key: SOFTWARE_FLOW_TEMPLATE_KEY, stages: SOFTWARE_FLOW_STAGES },
+  { flow: 'CBB', key: CBB_FLOW_TEMPLATE_KEY, stages: CBB_FLOW_STAGES },
+] as const;
+
+export function projectFlow(project: RdProject): ProjectFlow | undefined {
+  const templateKey = stageTemplateKey(project);
+  const template = templates.find(t => t.key === templateKey);
+  if (template) return template.flow;
   if (isSixStageTemplate(templateKey) || templateKey === 'pdp_demo_v1') return '产品开发';
-  return /软研/.test(tpl) ? '软研' : /CBB/i.test(tpl) ? 'CBB' : /客户定制/.test(tpl) ? '客户定制'
-    : /产品开发|PDP|标准研发流程/i.test(tpl) ? '产品开发' : undefined;
+  return /产品开发|PDP|标准研发流程/i.test(project.tpl) ? '产品开发' : undefined;
 }
 
-const extraStages = new Map<string, readonly ProjectStage[]>([
-  [CUSTOMER_FLOW_TEMPLATE_KEY, CUSTOMER_FLOW_STAGES],
-  [SOFTWARE_FLOW_TEMPLATE_KEY, SOFTWARE_FLOW_STAGES],
-  [CBB_FLOW_TEMPLATE_KEY, CBB_FLOW_STAGES],
-]);
-const extraLabels = new Set<string>([...extraStages.values()].flat()
+export function flowStages(flow: ProjectFlow): readonly ProjectStage[] {
+  return templates.find(t => t.flow === flow)?.stages ?? PROJECT_STAGES;
+}
+
+const extraLabels = new Set<string>(templates.map(t => t.stages).flat()
   .filter(stage => !PROJECT_STAGES.some(p => p.key === stage.key)).map(stage => stage.label));
 export const phase = (label: string) => extraLabels.has(label) ? label : normalizeProjectStage(label).label;
 
 export function listStages(rows: ProjectRow[]): readonly ProjectStage[] {
-  const keys = new Set(rows.map(row => row.project.templateKey ?? ''));
+  const keys = new Set(rows.map(row => stageTemplateKey(row.project) ?? ''));
   const groups: (readonly ProjectStage[])[] = [];
-  if (!keys.size || [...keys].some(key => !extraStages.has(key))) groups.push(PROJECT_STAGES);
-  for (const [key, group] of extraStages) if (keys.has(key)) groups.push(group);
+  if (!keys.size || [...keys].some(key => !templates.some(t => t.key === key))) groups.push(PROJECT_STAGES);
+  for (const { key, stages } of templates) if (keys.has(key)) groups.push(stages);
   const stages = new Map<ProjectStageKey, ProjectStage>();
   for (const stage of groups.flat()) if (!stages.has(stage.key)) stages.set(stage.key, stage);
   return [...stages.values()];
@@ -61,7 +65,11 @@ export function projectRows(projects: RdProject[], roadmap: RoadmapItem[], workf
   return projects.map(project => {
     const item = items.get(project.id);
     const nodes = workflows[project.id]?.nodes ?? [];
-    const summaries = project.stageSummaries ?? summarizeStages(nodes, project.templateKey);
+    const templateKey = stageTemplateKey(project);
+    const expected = templates.find(t => t.key === templateKey)?.stages;
+    const supplied = project.stageSummaries;
+    const summaries = supplied?.length && (!expected || supplied.every(s => expected.some(stage => stage.key === s.key)))
+      ? supplied : summarizeStages(nodes, templateKey);
     const category = project.category ?? (project.fin ? '已结项' : '进行中');
     const isClosed = Boolean(project.fin) || category === '已结项';
     const delay = project.rel && !isClosed ? project.od : 0;
@@ -69,7 +77,7 @@ export function projectRows(projects: RdProject[], roadmap: RoadmapItem[], workf
       ? '延期阻塞' : project.ws?.suspect || summaries.some(s => s.tone === 'warn') ? '待核验' : '正常';
     const childrenByStageKey = new Map<ProjectStageKey, WorkflowNode[]>();
     for (const node of nodes) {
-      const stageKey = nodeStage(node, project.templateKey).key;
+      const stageKey = nodeStage(node, templateKey).key;
       const group = childrenByStageKey.get(stageKey) ?? [];
       group.push(node);
       childrenByStageKey.set(stageKey, group);
@@ -90,7 +98,7 @@ export function projectRows(projects: RdProject[], roadmap: RoadmapItem[], workf
       ? project.lpdtRoleCode
       : (project.source === 'meegle' && project.lpdtRoleCode) || item?.owner || project.lpdtRoleCode ||
         nodes.find(n => /项目经理|LPDT|PDT经理/i.test(n.rl) && n.ow?.length)?.ow.join('、');
-    const currentStage = currentProjectStage(project, nodes);
+    const currentStage = currentProjectStage(project, nodes, templateKey);
     return { project, nodes, groups, groupsByKey, risk, category, start, end, delay, owner: owner || '待分配',
       stage: currentStage.label, stageKey: currentStage.key };
   });

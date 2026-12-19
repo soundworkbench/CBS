@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+vi.mock("@nocobase/database", () => ({ defineCollection: (c: any) => c }));
 import { buildSnapshotFromDb } from '../src/server/project-snapshot';
 import { normalizeProjectStage, summarizeStages, workflowStatus } from '../src/shared/projectStages';
 import { projectRows } from '../src/client/components/projectModel';
@@ -7,6 +8,31 @@ import { detailStageSummaries } from '../src/client/components/projectDetailMode
 const labels = ['立项', '概念', '计划', '开发EVT', '验证DVT', '试产PVT', '发布MP'];
 
 describe('project stage projection', () => {
+  it.each([
+    ['客户定制流程', 'ipd_customer_custom_v1', '售前', 'custom_develop', '开发阶段', 7],
+    ['软研项目流程', undefined, '立项', 'design', '设计', 5],
+    ['旧名称', 'ipd_cbb_v1', '立项', 'detail_design', '详设', 8],
+  ] as const)('summarizes %s by template and separates skipped from missing stages', async (
+    template_name, template_key, first, key, second, length,
+  ) => {
+    const node = (node_key: string, stage_key: string, status: string) => ({
+      project_work_item_id: 'sample', node_key, stage_key, status,
+    });
+    const tables: Record<string, object[]> = {
+      rd_projects: [{ work_item_id: 'sample', template_name, template_key }],
+      rd_workflow_nodes: [
+        node('a', first, 'finished'), node('b', first, 'skipped'), node('c', key, 'not_applicable'),
+      ],
+    };
+    const db = { getCollection: (table: string) => ({ model: { findAll: () => tables[table] ?? [] } }) };
+    const snapshot = await buildSnapshotFromDb(db as any);
+    const summaries = snapshot.projects[0].stageSummaries!;
+    expect(summaries).toHaveLength(length);
+    expect(summaries[0]).toMatchObject({ stage: first, label: '已通过', tone: 'ok', done: 1, total: 1 });
+    expect(summaries[1]).toMatchObject({ stage: second, key, label: '不适用', done: 0, total: 0 });
+    expect(summaries[2]).toMatchObject({ status: 'not_started', total: 0 });
+  });
+
   describe.each([
     ['ipd_product_dev_flow_20260923', 6],
     ['pdp_demo_v1', 7],

@@ -83,7 +83,7 @@ export function columnWidth(width: string) {
   return width === 'wide' ? 200 : width === 'compact' ? 76 : 120;
 }
 
-export function useLedger(key: Ledger, external?: Record<string, boolean>, clearExternal?: () => void) {
+export function useLedger(key: Ledger, external?: Record<string, boolean>, clearExternal?: (reset: boolean) => void) {
   const { userId } = useWorkbenchCapabilities();
   const storage = userId ? 'rd:ledger:' + encodeURIComponent(userId) + ':' + key : '';
   const defaults = useSettings()?.[key] ?? factoryLayout(key);
@@ -103,7 +103,7 @@ export function useLedger(key: Ledger, external?: Record<string, boolean>, clear
         else localStorage.removeItem(storage);
       } catch { /* Keep the in-memory preference. */ }
     }
-    clearExternal?.();
+    clearExternal?.(!next);
     if (!next) invalidateConfig();
   }
   function change(next: Record<string, boolean>) {

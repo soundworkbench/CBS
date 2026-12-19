@@ -1,23 +1,27 @@
 import { locked } from '../../shared/adminConfig';
-import { useDictionary } from '../admin-config/runtime';
+import { useDictionary, useLedger } from '../admin-config/runtime';
 import React, { useState } from 'react';
 import { Star } from 'lucide-react';
 import {
   Button, Checkbox, StatusPill, WorkbenchColumnToggle, WorkbenchDataTable, type WorkbenchColumn,
 } from '@soundworkbench/workbench-kit/patterns';
-import { listStages, reviewState, type OpenProject, type ProjectRow } from './projectModel';
+import { flowStages, PROJECT_STAGES, reviewState, type OpenProject, type ProjectFlow, type ProjectRow } from './projectModel';
 
-function reviewColumns(open: OpenProject, all: ProjectRow[]) {
-  return listStages(all).map(({ key: stageKey, label: stage }) => ({
+function reviewColumns(open: OpenProject, flow: ProjectFlow) {
+  const stages = flowStages(flow);
+  return stages.map(({ key: stageKey, label: stage }) => ({
     key: 'stage:' + stage,
     stageKey,
     header: stage,
     cell(row: ProjectRow) {
       const group = row.groupsByKey.get(stageKey);
-      if (!group) {
+      if (!group || (stages !== PROJECT_STAGES && !group.summary.total && group.summary.status !== 'not_applicable')) {
         return <span className="rd-review-empty" data-stage-na={stageKey} style={{ color: 'var(--muted-foreground)' }}>—</span>;
       }
-      const { children, gates, summary } = group;
+      const { summary } = group;
+      const applicable = (node: ProjectRow['nodes'][number]) => node.s !== 'skipped';
+      const children = group.children.filter(applicable);
+      const gates = group.gates.filter(applicable);
       const { label, tone, done, total } = summary;
       const matches = (node: ProjectRow['nodes'][number]) => reviewState([node]).tone === tone;
       const target = gates.find(matches) ?? children.find(matches)
@@ -29,6 +33,36 @@ function reviewColumns(open: OpenProject, all: ProjectRow[]) {
   }));
 }
 
+// The admin ledger only knows the standard stages. Keep template columns in
+// flow order and their visibility separate, even when labels overlap.
+export function useProjectLedger(flow: ProjectFlow, external: Record<string, boolean> | undefined, clear: () => void) {
+  const [preferences, setPreferences] = useState<Partial<Record<ProjectFlow, Record<string, boolean>>>>({});
+  const ledger = useLedger('projects', external, reset => {
+    if (reset) setPreferences({});
+    clear();
+  });
+  const stages = flowStages(flow);
+  if (stages === PROJECT_STAGES) return ledger;
+  const stageKeys = stages.map(s => 'stage:' + s.label);
+  const visibility = Object.fromEntries(stageKeys.map(key => [key, preferences[flow]?.[key] !== false]));
+  return {
+    ...ledger,
+    visibility: { ...ledger.visibility, ...visibility },
+    change(next: Record<string, boolean>) {
+      setPreferences(prev => ({ ...prev, [flow]: Object.fromEntries(stageKeys.map(key => [key, next[key] !== false])) }));
+      const common = { ...ledger.visibility };
+      for (const key of Object.keys(common)) {
+        if (key !== 'ai' && !key.startsWith('stage:')) common[key] = next[key] !== false;
+      }
+      if (Object.keys(common).some(key => common[key] !== ledger.visibility[key])) ledger.change(common);
+    },
+    order(columns: WorkbenchColumn<ProjectRow>[]) {
+      return [...ledger.order(columns.filter(c => !c.key.startsWith('stage:'))),
+        ...columns.filter(c => c.key.startsWith('stage:'))];
+    },
+  };
+}
+
 function categoryTone(category: ProjectRow['category']): 'ok' | 'info' | 'warn' | 'quiet' {
   if (category === '已结项') return 'ok';
   if (category === '已暂停') return 'warn';
@@ -38,10 +72,10 @@ function categoryTone(category: ProjectRow['category']): 'ok' | 'info' | 'warn' 
 
 export function useProjectColumns(
   all: ProjectRow[], open: OpenProject, visibility: Record<string, boolean>,
-  onChange: (next: Record<string, boolean>) => void,
+  onChange: (next: Record<string, boolean>) => void, flow: ProjectFlow = '全部',
 ) {
   const categoryConfig = useDictionary('project_category');
-  const reviews = React.useMemo(() => reviewColumns(open, all), [open, all]);
+  const reviews = React.useMemo(() => reviewColumns(open, flow), [open, flow]);
   const productLine = ({ project }: ProjectRow) => project.ln || '未分线';
   const core: WorkbenchColumn<ProjectRow>[] = [
     { key: 'project', header: '项目', accessor: row => row.project.n, cell: ({ project: p }) =>
@@ -60,11 +94,12 @@ export function useProjectColumns(
       {row.delay > 0 && <StatusPill tone="danger">延期 {row.delay} 天</StatusPill>}
     </span> },
   ];
-  const columns = [...core, ...reviews, {
+  const columns: WorkbenchColumn<ProjectRow>[] = [...core, ...reviews];
+  if (flowStages(flow) === PROJECT_STAGES) columns.push({
     key: 'ai', header: '预审', cell: (row: ProjectRow) =>
       <Button size="sm" variant="ghost" className={row.risk === '延期阻塞' ? 'rd-ai-alert' : undefined}
         onClick={() => open(row.project, 'ai')}>AI 预审</Button>,
-  }];
+  });
   const toggle = <WorkbenchColumnToggle columns={columns.map(c => ({
     key: c.key, label: String(c.header), locked: locked.projects.includes(c.key),
   }))} visibility={visibility} onChange={onChange} presets={[

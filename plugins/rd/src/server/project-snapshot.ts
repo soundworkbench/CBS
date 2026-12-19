@@ -4,7 +4,7 @@ import type { Database } from '@nocobase/database';
 import { manualReleaseDay, projectSchedules, type ReleaseSchedule } from './project-release';
 import type { RdProject, RdSnapshotResponse, RoadmapItem, WorkflowData, WorkflowNode } from '../shared/types';
 import { parseLocalEditedFields } from '../shared/local-edit-fields';
-import { CBB_FLOW_TEMPLATE_KEY, SOFTWARE_FLOW_TEMPLATE_KEY, PROJECT_STAGES, reviewEvidence, summarizeStages, workflowStatus } from '../shared/projectStages';
+import { CBB_FLOW_TEMPLATE_KEY, SOFTWARE_FLOW_TEMPLATE_KEY, PROJECT_STAGES, reviewEvidence, stageTemplateKey, summarizeStages, workflowStatus } from '../shared/projectStages';
 import { normalizeProjectCategory } from './ipd/ipd-mappers';
 
 // ==================== Helpers ====================
@@ -462,7 +462,7 @@ export async function buildSnapshotFromDb(
       if (view === 'roadmap' && !rm && workflow) {
         project.activeTasks = workflow.nodes.filter(node => node.s === 'doing').map(node => node.n);
       }
-      if (view === 'full') project.stageSummaries = summarizeStages(workflow?.nodes ?? [], project.templateKey);
+      if (view === 'full') project.stageSummaries = summarizeStages(workflow?.nodes ?? [], stageTemplateKey(project));
       projects.push(project);
     }
     if (view !== 'projects' && rm) roadmap.push(rm);
