@@ -5,6 +5,13 @@ import { z } from 'zod';
 import { resolveTrustedAccessActor } from './access-control/auth-resolver';
 import { AccessControlError } from './access-control/errors';
 import { sendError, WORKBENCH_WRITE_ALLOWED_ROLES } from './auth-helpers';
+import {
+  mapBusinessCaseRecord, projectBusinessCaseFinancials, UpdateBusinessCaseSchema,
+} from './commercial-loop/business-case-service';
+import { CommercialLoopError, sanitizePlainText, toPlainRow } from './commercial-loop/errors';
+import { roundTo } from './commercial-loop/financial-calc';
+import { parseJsonArray } from './plm/common';
+import { ECN_TRANSITION_TABLE, ECR_TRANSITION_TABLE } from './plm/state-machines';
 
 export interface PolicyGateInput {
   readonly actionType: string;
@@ -98,13 +105,154 @@ const entities = {
   'rd.plm.ecn_transition': 'hardware_baseline',
 } as const;
 
+type Payload = PolicyGateInput['payload'];
+type ActionType = keyof typeof entities;
+
+// Only read the projection through the request-scoped database. A missing table
+// can occur during rollout. Access and other database errors must fail closed.
+async function policyRow(db: Database, table: string, where: Payload, fields: string[]) {
+  try {
+    const model = db.getCollection(table)?.model;
+    if (!model) return null;
+    const attributes = model.rawAttributes
+      ? fields.filter(key => Object.hasOwn(model.rawAttributes, key)) : undefined;
+    const row = await model.findOne({ where, attributes, raw: true });
+    return row ? toPlainRow(row) : null;
+  } catch (error) {
+    const cause = error as { code?: string; original?: { code?: string }; parent?: { code?: string } };
+    const code = cause?.original?.code ?? cause?.parent?.code ?? cause?.code;
+    if (code === '42P01' || code === 'ER_NO_SUCH_TABLE' ||
+        (error instanceof Error && /no such table:/i.test(error.message))) return null;
+    throw error;
+  }
+}
+
+const businessInputs = UpdateBusinessCaseSchema.pick({
+  product_line: true, discount_rate_pct: true, rd_capex_k: true, rd_opex_k: true, yearly_plan_json: true,
+});
+const derivedColumns = ['gross_margin_pct', 'npv_k', 'irr_pct', 'payback_months'];
+const businessFields = [
+  ...Object.keys(businessInputs.shape), 'status', 'project_id', 'product_id', 'product_version_id',
+  ...derivedColumns, 'grossMarginPct', 'revenueTotal', 'rdInvestment', 'npv', 'irr', 'paybackMonths',
+  'revenue_total', 'rd_investment', 'rd_budget', 'rdBudget',
+];
+
+export function touchesBusinessPolicy(patch: Payload) {
+  return businessFields.some(key => patch[key] !== undefined);
+}
+
+// Amounts follow the existing financial model (thousands), rates are percentages.
+function metrics(record: ReturnType<typeof projectBusinessCaseFinancials> | null) {
+  return {
+    discountRatePct: record?.discount_rate_pct ?? null,
+    rdCapexK: record?.rd_capex_k ?? null, rdOpexK: record?.rd_opex_k ?? null,
+    rdInvestment: record ? roundTo(record.rd_capex_k + record.rd_opex_k) : null,
+    revenueTotal: record ? roundTo(record.yearly_plan_json.reduce((sum, year) => sum + year.revenueK, 0)) : null,
+    grossMarginPct: record?.gross_margin_pct ?? null, npv: record?.npv_k ?? null,
+    irr: record?.irr_pct ?? null, paybackMonths: record?.payback_months ?? null,
+  };
+}
+
+async function businessPayload(db: Database, entityId: string, patch: Payload) {
+  const recordId = Number(entityId);
+  const row = await policyRow(db, 'rd_business_cases', { id: recordId }, [
+    'id', 'status', 'lock_version', 'project_code', 'scenario', ...Object.keys(businessInputs.shape),
+    ...derivedColumns,
+  ]);
+  const existing = row && mapBusinessCaseRecord(row);
+  // The handler sets action after spreading the request. Freeze never edits inputs.
+  const freeze = patch.action === 'freeze';
+  const parsed = businessInputs.safeParse(freeze ? {} : patch);
+  const inputs: z.infer<typeof businessInputs> = parsed.success ? parsed.data : {};
+  const effective = existing && projectBusinessCaseFinancials(existing, inputs);
+  const extensions = { ...patch };
+  // Do not forward competing, client-supplied aliases for derived values.
+  for (const key of [...derivedColumns, 'project_code', 'rd_investment', 'revenue_total', 'rd_budget', 'rdBudget']) {
+    delete extensions[key];
+  }
+  for (const key of Object.keys(businessInputs.shape)) delete extensions[key];
+  const baseline = {
+    recordId, projectCode: row?.project_code ?? null, productLine: row?.product_line ?? null,
+    scenario: row?.scenario ?? null, currentStatus: row?.status ?? null,
+    lockVersion: existing?.lock_version ?? null, ...metrics(existing),
+  };
+  const targetStatus = freeze ? 'baseline_frozen'
+    : typeof patch.status === 'string' ? patch.status : baseline.currentStatus;
+  return {
+    ...extensions, ...inputs, ...baseline, ...metrics(effective), id: recordId, entityType: 'business_case',
+    action: freeze ? 'freeze' : patch.status === undefined ? 'update' : 'transition',
+    productLine: inputs.product_line === undefined ? baseline.productLine : sanitizePlainText(inputs.product_line),
+    targetStatus, persisted: row ? { ...baseline, status: baseline.currentStatus } : null,
+  };
+}
+
+async function ipdPayload(db: Database, projectId: string, patch: Payload, review: boolean) {
+  const nodeKey = String(patch.nodeKey ?? '').trim();
+  const project = await policyRow(db, 'rd_projects', { work_item_id: projectId },
+    ['work_item_id', 'planning_product_code', 'line_name', 'stage']);
+  const fields = ['id', 'project_work_item_id', 'node_key', 'stage_key', 'status', 'lock_version', 'verdict'];
+  const scope = { project_work_item_id: projectId };
+  let node = await policyRow(db, 'rd_workflow_nodes', { ...scope, node_key: nodeKey }, fields);
+  // TR also accepts a node id, always within the same project.
+  if (!node && review && /^[1-9]\d*$/.test(nodeKey) && Number.isSafeInteger(Number(nodeKey))) {
+    node = await policyRow(db, 'rd_workflow_nodes', { ...scope, id: Number(nodeKey) }, fields);
+  }
+  const baseline = {
+    projectId, projectCode: project?.planning_product_code || project?.work_item_id || null,
+    productLine: project?.line_name ?? null, stageKey: node?.stage_key ?? project?.stage ?? null,
+    nodeKey: node?.node_key ?? nodeKey, currentStatus: node?.status ?? null,
+    verdict: node?.verdict ?? null, lockVersion: node?.lock_version ?? null,
+  };
+  const decision = review && (patch.decision === 'approve' || patch.decision === 'reject') ? patch.decision : null;
+  const targetStatus = decision ? (decision === 'approve' ? 'done' : 'blocked')
+    : !review && typeof patch.status === 'string' ? patch.status : baseline.currentStatus;
+  return {
+    ...patch, ...baseline, entityType: 'rd_project', recordId: node?.id ?? null,
+    action: review ? (decision ?? 'evaluate') : 'update', targetStatus, verdict: decision ?? baseline.verdict,
+    persisted: project && node ? { ...baseline, status: baseline.currentStatus } : null,
+  };
+}
+
+async function changePayload(db: Database, changeNo: string, patch: Payload, ecr: boolean) {
+  const key = ecr ? 'ecr_no' : 'ecn_no';
+  const parts = ecr ? 'target_materials_json' : 'changes_json';
+  const row = await policyRow(db, ecr ? 'rd_plm_ecrs' : 'rd_plm_ecns', { [key]: changeNo },
+    [key, 'status', parts, 'priority', 'risk_level']);
+  const baseline = {
+    changeNo, currentStatus: row?.status ?? null, affectedPartsCount: row ? parseJsonArray(row[parts]).length : null,
+    // Optional host fields. Never infer a rating from the material list or a client hint.
+    priority: row?.priority ?? null, riskLevel: row?.risk_level ?? null,
+  };
+  const transitions: Readonly<Record<string, Readonly<Record<string, string>>>> =
+    ecr ? ECR_TRANSITION_TABLE : ECN_TRANSITION_TABLE;
+  const action = typeof patch.action === 'string' ? patch.action : '';
+  const next = transitions[baseline.currentStatus]?.[action];
+  return {
+    ...patch, ...baseline, entityType: 'hardware_baseline', recordId: changeNo, action,
+    targetStatus: typeof next === 'string' ? next : null,
+    persisted: row ? { ...baseline, status: baseline.currentStatus } : null,
+  };
+}
+
+export async function enrichTrustedPolicyPayload(
+  db: Database, actionType: ActionType, entityId: string, requestPatch: Payload,
+): Promise<Payload> {
+  switch (actionType) {
+    case 'rd.business_case.transition': return businessPayload(db, entityId, requestPatch);
+    case 'rd.ipd.node_update':
+    case 'rd.ipd.tr_evaluate': return ipdPayload(db, entityId, requestPatch, actionType === 'rd.ipd.tr_evaluate');
+    case 'rd.plm.ecr_transition':
+    case 'rd.plm.ecn_transition': return changePayload(db, entityId, requestPatch, actionType === 'rd.plm.ecr_transition');
+  }
+}
+
 export async function checkPolicyGate(
   gate: RdPolicyGateRegistry,
   ctx: ActionContext,
   db: Database,
-  actionType: keyof typeof entities,
+  actionType: ActionType,
   entityId: string,
-  payload: PolicyGateInput['payload'],
+  requestPatch: Payload,
   allowedRoles: readonly string[] | null = WORKBENCH_WRITE_ALLOWED_ROLES,
 ): Promise<boolean> {
   const entityType = entities[actionType];
@@ -115,6 +263,7 @@ export async function checkPolicyGate(
       sendError(ctx, 403, 'FORBIDDEN', '当前角色无权执行此操作');
       return false;
     }
+    const payload = await enrichTrustedPolicyPayload(db, actionType, entityId, requestPatch);
     const result = await gate.evaluate({
       actionType, entityType, entityId, actor: { id: userId, roles: effectiveRoles }, payload,
     });
@@ -141,6 +290,7 @@ export async function checkPolicyGate(
     }
     return passed;
   } catch (error) {
+    if (error instanceof CommercialLoopError) throw error;
     if (error instanceof AccessControlError) {
       sendError(ctx, error.status, error.code, error.message);
     } else {
