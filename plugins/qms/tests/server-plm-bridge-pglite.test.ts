@@ -1,9 +1,12 @@
+import { IncomingMessage, ServerResponse } from 'node:http';
+import { Socket } from 'node:net';
 import { PGlite } from '@electric-sql/pglite';
 import type { Database } from '@nocobase/database';
 import type { ActionContext, ServerApplication } from '@nocobase/server';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import PluginQmsWorkbench, { buildAllQmsDdlStatements, createQmsActions, createQmsRestGuardMiddleware } from '../src/server';
-import { hostPlmBridge, type PlmBridge } from '../src/server/plm-bridge';
+import { QmsAccessError } from '../src/server/access-control';
+import { hostPlmBridge, lookupPartPlmContext, type PlmBridge } from '../src/server/plm-bridge';
 
 vi.mock('@nocobase/server', () => ({ Plugin: class {} }));
 
@@ -215,5 +218,350 @@ describe('QMS PLM bridge', () => {
     expect(ctx.status).toBe(403);
     await plugin.afterDisable();
     expect(off).toHaveBeenLastCalledWith('rd.plm.docReleased', listener);
+  }, 20_000);
+
+  it('preserves Koa delegates prototype chain across all PLM actions without polluting outer ctx', async () => {
+    // Faithful Koa Request / Response / Context prototype chain using Koa's delegates pattern:
+    // ctx.get(...) invokes this.request.get.apply(this.request, arguments).
+    class KoaRequest {
+      req!: IncomingMessage;
+      query: Record<string, unknown> = {};
+      body: Record<string, unknown> = {};
+      get header() {
+        return this.req.headers;
+      }
+      get headers() {
+        return this.req.headers;
+      }
+      get method() {
+        return this.req.method ?? 'GET';
+      }
+      set method(val: string) {
+        this.req.method = val;
+      }
+      get url() {
+        return this.req.url ?? '/';
+      }
+      get path() {
+        return (this.req.url ?? '/').split('?')[0];
+      }
+      get ip() {
+        return '127.0.0.1';
+      }
+      get(field: string) {
+        const val = this.req.headers[field.toLowerCase()];
+        return Array.isArray(val) ? val.join(', ') : (val ?? '');
+      }
+    }
+
+    class KoaResponse {
+      res!: ServerResponse;
+      _body: unknown;
+      get status() {
+        return this.res.statusCode;
+      }
+      set status(code: number) {
+        this.res.statusCode = code;
+      }
+      get body() {
+        return this._body;
+      }
+      set body(val: unknown) {
+        this._body = val;
+      }
+      get header() {
+        return this.res.getHeaders();
+      }
+      get headers() {
+        return this.res.getHeaders();
+      }
+      set(field: string, val: string | string[]) {
+        this.res.setHeader(field, val);
+      }
+    }
+
+    class KoaContext {
+      req!: IncomingMessage;
+      res!: ServerResponse;
+      request!: KoaRequest;
+      response!: KoaResponse;
+      state: Record<string, unknown> = {};
+      action?: ActionContext['action'];
+      withoutDataWrapping?: boolean;
+      get(field: string) {
+        return this.request.get.apply(this.request, [field]);
+      }
+      get header() {
+        return this.request.header;
+      }
+      get headers() {
+        return this.request.headers;
+      }
+      get method() {
+        return this.request.method;
+      }
+      set method(val: string) {
+        this.request.method = val;
+      }
+      get path() {
+        return this.request.path;
+      }
+      get url() {
+        return this.request.url;
+      }
+      get ip() {
+        return this.request.ip;
+      }
+      get status() {
+        return this.response.status;
+      }
+      set status(code: number) {
+        this.response.status = code;
+      }
+      get body() {
+        return this.response.body;
+      }
+      set body(val: unknown) {
+        this.response.body = val;
+      }
+      set(field: string, val: string | string[]) {
+        return this.response.set.apply(this.response, [field, val]);
+      }
+    }
+
+    const createKoaCtx = (
+      userId: number,
+      values: Record<string, unknown>,
+      method = 'POST',
+    ): { ctx: ActionContext; res: ServerResponse } => {
+      const req = new IncomingMessage(new Socket());
+      req.method = method;
+      req.url = '/api/qmsWorkbench:test?from=outer';
+      req.headers = {
+        authorization: 'Bearer synth-koa-token',
+        'x-role': roles[userId],
+      };
+      const res = new ServerResponse(req);
+      const request = Object.create(KoaRequest.prototype) as KoaRequest;
+      request.req = req;
+      request.query = method === 'GET' ? values : {};
+      request.body = method === 'POST' ? values : {};
+      const response = Object.create(KoaResponse.prototype) as KoaResponse;
+      response.res = res;
+      const ctx = Object.create(KoaContext.prototype) as unknown as ActionContext;
+      ctx.req = req;
+      ctx.res = res;
+      ctx.request = request as unknown as ActionContext['request'];
+      ctx.response = response as unknown as ActionContext['response'];
+      ctx.state = { currentUser: { id: userId, roles: [roles[userId]] } };
+      ctx.action = { resourceName: 'qmsWorkbench', params: {} };
+      return { ctx, res };
+    };
+
+    const seenActions: string[] = [];
+    const rdHandlers: Record<string, (inner: ActionContext) => Promise<void>> = {
+      qmsPartSafetyProfile: async (inner) => {
+        expect(inner.get!('authorization')).toBe('Bearer synth-koa-token');
+        expect(inner.get!('x-role')).toBe('qms_admin');
+        expect(inner.header?.authorization).toBe('Bearer synth-koa-token');
+        expect(inner.request?.method).toBe('GET');
+        expect(inner.request?.path).toBe('/api/qmsWorkbench:test');
+        expect(inner.request?.ip).toBe('127.0.0.1');
+        inner.set?.('X-Rd-Internal', 'profile');
+        inner.response?.set?.('X-Rd-Resp', 'profile');
+        inner.withoutDataWrapping = true;
+        inner.status = 200;
+        inner.body = {
+          data: {
+            ok: true,
+            sapCode: 'PART-KOA',
+            isExProof: true,
+            signals: ['防爆认证'],
+            reason: '防爆关键件',
+            certNo: 'EX-KOA-01',
+            exAncestors: ['TOP-KOA'],
+          },
+        };
+      },
+      plmWhereUsed: async (inner) => {
+        expect(inner.get!('authorization')).toBe('Bearer synth-koa-token');
+        expect(inner.request?.method).toBe('GET');
+        inner.withoutDataWrapping = true;
+        inner.status = 200;
+        inner.body = {
+          data: {
+            usedInProducts: ['TOP-KOA 防爆整机'],
+            topLevelProducts: [{ material: 'TOP-KOA', name: '防爆整机' }],
+          },
+        };
+      },
+      qmsCapaCreateEcr: async (inner) => {
+        expect(inner.get!('authorization')).toBe('Bearer synth-koa-token');
+        expect(inner.get!('x-role')).toBe('qms_admin');
+        expect(inner.request?.method).toBe('POST');
+        const payload = inner.action?.params?.values as Record<string, unknown>;
+        inner.set?.('X-Rd-Internal', 'ecr');
+        inner.withoutDataWrapping = true;
+        inner.status = 201;
+        inner.body = {
+          data: {
+            ok: true,
+            idempotent: false,
+            created: true,
+            capaCode: payload.capaCode,
+            idempotencyKey: payload.idempotencyKey,
+            ecr: { ecrNo: 'ECR-KOA-01', status: '审批中' },
+            linkedQualityIssueNo: null,
+          },
+        };
+      },
+      plmEcns: async (inner) => {
+        expect(inner.get!('authorization')).toBe('Bearer synth-koa-token');
+        expect(inner.request?.method).toBe('GET');
+        inner.withoutDataWrapping = true;
+        inner.status = 200;
+        inner.body = {
+          data: {
+            total: 1,
+            items: [{ id: 'ECN-KOA-01', status: '已生效' }],
+          },
+        };
+      },
+      plmDocReleasesSince: async (inner) => {
+        expect(inner.get!('authorization')).toBe('Bearer synth-koa-token');
+        expect(inner.request?.method).toBe('GET');
+        inner.withoutDataWrapping = true;
+        inner.status = 200;
+        inner.body = {
+          data: {
+            ok: true,
+            since: null,
+            nextSince: null,
+            nextCursor: null,
+            hasMore: false,
+            total: 0,
+            count: 0,
+            items: [],
+          },
+        };
+      },
+    };
+
+    const app = {
+      resourceManager: {
+        isDefined: (name: string) => name === 'rdWorkbench',
+        getAction: (resource: string, actionName: string) => {
+          if (resource !== 'rdWorkbench' || !(actionName in rdHandlers)) return undefined;
+          return {
+            clone: () => {
+              const cloned = {
+                resourceName: resource,
+                actionName,
+                params: {} as Record<string, unknown>,
+                mergeParams(nextParams: Record<string, unknown>) {
+                  cloned.params = { ...cloned.params, ...nextParams };
+                },
+                setContext: vi.fn(),
+                execute: async (inner: ActionContext) => {
+                  seenActions.push(actionName);
+                  await rdHandlers[actionName](inner);
+                },
+              };
+              return cloned;
+            },
+          };
+        },
+      },
+    } as unknown as ServerApplication;
+
+    // 1. Direct bridge isolation check: outer Koa ctx status/body/headers/withoutDataWrapping stay untouched
+    const direct = createKoaCtx(1, {}, 'GET');
+    direct.ctx.status = 202;
+    direct.ctx.body = { outer: 'untouched' };
+    direct.ctx.withoutDataWrapping = false;
+    const directBridge = hostPlmBridge(app, direct.ctx)!;
+    const directProfile = await directBridge('qmsPartSafetyProfile', { sapCode: 'PART-KOA' });
+    expect(directProfile).toMatchObject({ isExProof: true, sapCode: 'PART-KOA' });
+    expect(direct.ctx.status).toBe(202);
+    expect(direct.ctx.body).toEqual({ outer: 'untouched' });
+    expect(direct.ctx.withoutDataWrapping).toBe(false);
+    expect(direct.res.getHeader('x-rd-internal')).toBeUndefined();
+    expect(direct.res.getHeader('x-rd-resp')).toBeUndefined();
+
+    // 2. Full QMS actions end-to-end with Koa delegates context
+    const koaActions = createQmsActions(db, (c) => hostPlmBridge(app, c));
+
+    const lookupCall = createKoaCtx(1, { partCode: 'PART-KOA' }, 'GET');
+    await koaActions.lookupPartPlmContext(lookupCall.ctx, async () => {});
+    expect(lookupCall.ctx.status).toBe(200);
+    expect(lookupCall.ctx.body).toMatchObject({
+      exProof: true,
+      affectedProducts: ['TOP-KOA 防爆整机'],
+    });
+
+    const createCapaCall = createKoaCtx(1, {
+      capaCode: 'CAPA-KOA-01',
+      title: '防爆外壳工艺整改',
+      partCode: 'PART-KOA',
+      occurrenceCause: '密封面公差偏移',
+      permanentActions: '收紧检具公差',
+      effectivenessNote: '三批验证合格',
+      requiresEcn: true,
+      linkedEcnCode: 'ECN-KOA-01',
+    });
+    await koaActions.createCapa(createCapaCall.ctx, async () => {});
+    expect(createCapaCall.ctx.status).toBe(201);
+    const capaId = (createCapaCall.ctx.body as { item: { id: number } }).item.id;
+
+    const launchEcrCall = createKoaCtx(1, { capaId, expectedVersion: 1 });
+    await koaActions.launchCapaEcr(launchEcrCall.ctx, async () => {});
+    expect(launchEcrCall.ctx.status).toBe(200);
+    expect(launchEcrCall.ctx.body).toMatchObject({
+      item: { linkedEcrNo: 'ECR-KOA-01', rowVersion: 2 },
+    });
+    expect(launchEcrCall.res.getHeader('x-rd-internal')).toBeUndefined();
+
+    const closeCapaCall = createKoaCtx(1, { capaId, expectedVersion: 2 });
+    await koaActions.closeCapa(closeCapaCall.ctx, async () => {});
+    expect(closeCapaCall.ctx.status).toBe(200);
+    expect(closeCapaCall.ctx.body).toMatchObject({
+      item: { status: 'closed', rowVersion: 3 },
+    });
+
+    const syncDocsCall = createKoaCtx(1, {});
+    await koaActions.syncPlmDocReleases(syncDocsCall.ctx, async () => {});
+    expect(syncDocsCall.ctx.status).toBe(200);
+    expect(syncDocsCall.ctx.body).toEqual({ createdCount: 0, dispatchedCount: 0 });
+
+    expect(seenActions).toEqual(expect.arrayContaining([
+      'qmsPartSafetyProfile',
+      'plmWhereUsed',
+      'qmsCapaCreateEcr',
+      'plmEcns',
+      'plmDocReleasesSince',
+    ]));
+
+    // 3. Missing action returns structured 503 PLM_BRIDGE_UNAVAILABLE
+    const brokenApp = {
+      resourceManager: {
+        isDefined: () => true,
+        getAction: () => undefined,
+      },
+    } as unknown as ServerApplication;
+    const brokenBridge = hostPlmBridge(brokenApp, direct.ctx)!;
+    await expect(brokenBridge('qmsPartSafetyProfile', { sapCode: 'PART-KOA' }))
+      .rejects.toMatchObject({ code: 'PLM_BRIDGE_UNAVAILABLE', status: 503 });
+
+    // 4. Backward compatibility for exProof alias field
+    const compatResult = await lookupPartPlmContext(async (name) => {
+      if (name === 'qmsPartSafetyProfile') return { exProof: true, signals: ['legacy-flag'] };
+      return { usedInProducts: ['TOP-COMPAT'], topLevelProducts: [] };
+    }, 'PART-COMPAT');
+    expect(compatResult).toEqual({
+      exProof: true,
+      evidence: ['legacy-flag'],
+      affectedProducts: ['TOP-COMPAT'],
+    });
+    expect(new QmsAccessError('PLM_BRIDGE_UNAVAILABLE', 503, 'msg').status).toBe(503);
   }, 20_000);
 });

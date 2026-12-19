@@ -15,18 +15,130 @@ export function hostPlmBridge(app: ServerApplication, ctx: ActionContext): PlmBr
   const manager = app.resourceManager?.getAction ? app.resourceManager : app.resourcer;
   if (!manager?.getAction || manager.isDefined?.('rdWorkbench') === false) return undefined;
   return async (name, params) => {
-    const action = manager.getAction!('rdWorkbench', name).clone();
+    if (!manager?.getAction) {
+      throw new QmsAccessError('PLM_BRIDGE_UNAVAILABLE', 503, 'PLM 跨台服务暂不可用');
+    }
+    const baseAction = manager.getAction('rdWorkbench', name);
+    if (!baseAction || typeof baseAction.clone !== 'function') {
+      throw new QmsAccessError('PLM_BRIDGE_UNAVAILABLE', 503, `PLM 跨台接口 ${name} 暂不可用`);
+    }
+    const action = baseAction.clone();
     const write = name === 'qmsCapaCreateEcr';
     const method = write ? 'POST' : 'GET';
     action.resourceName = 'rdWorkbench';
     action.actionName = name;
     action.mergeParams(write ? { values: params } : params);
-    // Shadow Koa accessors so nested actions cannot mutate the outer request or response.
-    const inner: ActionContext = Object.create(ctx, Object.getOwnPropertyDescriptors({
-      action, method, state: { ...ctx.state }, status: 200, body: undefined,
-      request: { method, headers: ctx.headers, query: write ? {} : params, body: write ? params : {} },
-      set() {},
-    }));
+    if (!action.params || typeof action.params !== 'object') {
+      action.params = write ? { values: params, filter: {} } : { ...params, filter: {} };
+    } else {
+      if (write && action.params.values === undefined) {
+        action.params.values = params;
+      }
+      if (action.params.filter === undefined) {
+        action.params.filter = {};
+      }
+    }
+
+    // Preserve Koa Request prototype (get, header, headers, path, url, ip, ...)
+    // so Koa delegates like ctx.get('authorization') never lose this.request.get.
+    const innerRequest = ctx.request && typeof ctx.request === 'object'
+      ? Object.create(
+          ctx.request,
+          Object.getOwnPropertyDescriptors({
+            method,
+            query: write ? {} : params,
+            body: write ? params : {},
+          }),
+        )
+      : {
+          method,
+          headers: ctx.headers ?? {},
+          query: write ? {} : params,
+          body: write ? params : {},
+        };
+
+    // Isolate response status, body, headers and flags so nested actions never
+    // pollute the outer QMS HTTP response.
+    let innerStatus = 200;
+    let innerBody: unknown = undefined;
+    const innerResponseHeaders: Record<string, string | string[]> = {};
+    const setInnerHeader = (
+      field: string | Record<string, string | string[]>,
+      val?: string | string[],
+    ) => {
+      if (typeof field === 'string') {
+        if (val !== undefined) innerResponseHeaders[field.toLowerCase()] = val;
+      } else if (field && typeof field === 'object') {
+        for (const [key, value] of Object.entries(field)) {
+          innerResponseHeaders[key.toLowerCase()] = value;
+        }
+      }
+    };
+    const getInnerHeader = (field: string): string => {
+      const value = innerResponseHeaders[field.toLowerCase()];
+      return Array.isArray(value) ? value.join(', ') : (value ?? '');
+    };
+    const appendInnerHeader = (field: string, val: string | string[]) => {
+      const key = field.toLowerCase();
+      const prev = innerResponseHeaders[key];
+      if (prev === undefined) {
+        innerResponseHeaders[key] = val;
+      } else {
+        const prevList = Array.isArray(prev) ? prev : [prev];
+        const nextList = Array.isArray(val) ? val : [val];
+        innerResponseHeaders[key] = [...prevList, ...nextList];
+      }
+    };
+    const removeInnerHeader = (field: string) => {
+      delete innerResponseHeaders[field.toLowerCase()];
+    };
+
+    const statusBodyDescriptors: PropertyDescriptorMap = {
+      status: {
+        enumerable: true,
+        configurable: true,
+        get: () => innerStatus,
+        set: (value: number) => {
+          innerStatus = value;
+        },
+      },
+      body: {
+        enumerable: true,
+        configurable: true,
+        get: () => innerBody,
+        set: (value: unknown) => {
+          innerBody = value;
+        },
+      },
+    };
+
+    const innerResponse = ctx.response && typeof ctx.response === 'object'
+      ? Object.create(ctx.response, {
+          ...Object.getOwnPropertyDescriptors({
+            header: innerResponseHeaders,
+            headers: innerResponseHeaders,
+            set: setInnerHeader,
+            get: getInnerHeader,
+            append: appendInnerHeader,
+            remove: removeInnerHeader,
+          }),
+          ...statusBodyDescriptors,
+        })
+      : undefined;
+
+    const inner: ActionContext = Object.create(ctx, {
+      ...Object.getOwnPropertyDescriptors({
+        action,
+        method,
+        state: { ...ctx.state },
+        withoutDataWrapping: false,
+        request: innerRequest,
+        ...(innerResponse ? { response: innerResponse } : {}),
+        set: setInnerHeader,
+      }),
+      ...statusBodyDescriptors,
+    });
+
     action.setContext(inner);
     await action.execute(inner, async () => {});
     if (inner.status === 401 || inner.status === 403) {
@@ -37,17 +149,24 @@ export function hostPlmBridge(app: ServerApplication, ctx: ActionContext): PlmBr
     }
     // RD's sendJson explicitly wraps even internal action results.
     return inner.body && typeof inner.body === 'object' && 'data' in inner.body
-      ? inner.body.data : inner.body;
+      ? (inner.body as { data: unknown }).data : inner.body;
   };
 }
 
 const profileSchema = z.object({
-  isExProof: z.boolean(), signals: z.array(z.string()), reason: z.string().nullish(),
-  certNo: z.string().nullish(), exAncestors: z.array(z.string()).default([]),
-});
+  isExProof: z.boolean().optional(),
+  exProof: z.boolean().optional(),
+  signals: z.array(z.string()).default([]),
+  reason: z.string().nullish(),
+  certNo: z.string().nullish(),
+  exAncestors: z.array(z.string()).default([]),
+}).refine(
+  (value) => typeof value.isExProof === 'boolean' || typeof value.exProof === 'boolean',
+  { message: 'Missing isExProof/exProof flag in PLM safety profile' },
+);
 const bomSchema = z.object({
-  usedInProducts: z.array(z.string()),
-  topLevelProducts: z.array(z.object({ material: z.string(), name: z.string() })),
+  usedInProducts: z.array(z.string()).default([]),
+  topLevelProducts: z.array(z.object({ material: z.string(), name: z.string() })).default([]),
 });
 
 async function whereUsed(bridge: PlmBridge, sap: string) {
@@ -61,7 +180,7 @@ export async function lookupPartPlmContext(bridge: PlmBridge, partCode: string):
   const evidence = [profile.reason, profile.certNo, ...profile.signals, ...profile.exAncestors]
     .filter((s): s is string => Boolean(s)).map(redactPiiText);
   return {
-    exProof: profile.isExProof, evidence: [...new Set(evidence)],
+    exProof: Boolean(profile.isExProof ?? profile.exProof), evidence: [...new Set(evidence)],
     affectedProducts: bom?.usedInProducts.map(redactPiiText) ?? [],
     ...(!bom && { bomUnavailable: true }),
   };

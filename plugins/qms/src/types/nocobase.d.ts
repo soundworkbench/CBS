@@ -77,12 +77,31 @@ declare module '@nocobase/server' {
 
   export interface ActionContext {
     method?: string;
+    header?: Record<string, string | string[] | undefined>;
     headers?: Record<string, string | string[] | undefined>;
+    get?(field: string): string;
     request?: {
       method?: string;
+      header?: Record<string, string | string[] | undefined>;
       headers?: Record<string, string | string[] | undefined>;
       body?: Record<string, unknown>;
       query?: Record<string, unknown>;
+      path?: string;
+      url?: string;
+      ip?: string;
+      get?(field: string): string;
+      [key: string]: unknown;
+    };
+    response?: {
+      status?: number;
+      body?: unknown;
+      header?: Record<string, string | string[] | undefined>;
+      headers?: Record<string, string | string[] | undefined>;
+      set?(field: string | Record<string, string | string[]>, value?: string | string[]): void;
+      get?(field: string): string;
+      append?(field: string, value: string | string[]): void;
+      remove?(field: string): void;
+      [key: string]: unknown;
     };
     action?: {
       resourceName?: string;
@@ -92,7 +111,8 @@ declare module '@nocobase/server' {
     state: Record<string, unknown>;
     status: number;
     body: unknown;
-    set?(field: string, value: string): void;
+    withoutDataWrapping?: boolean;
+    set?(field: string | Record<string, string | string[]>, value?: string | string[]): void;
     [key: string]: unknown;
   }
 
@@ -102,11 +122,12 @@ declare module '@nocobase/server' {
       clone(): {
         resourceName: string;
         actionName: string;
+        params?: Record<string, unknown>;
         mergeParams(params: Record<string, unknown>): void;
         setContext(ctx: ActionContext): void;
         execute(ctx: ActionContext, next: () => Promise<void>): Promise<void>;
       };
-    };
+    } | undefined;
   }
 
   export interface ServerApplication {

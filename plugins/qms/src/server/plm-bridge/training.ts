@@ -14,7 +14,7 @@ const releaseSchema = z.object({
   sapCode: z.string().trim(),
   majorRev: z.string().trim().min(1),
   minorIter: z.number().int().nonnegative(),
-  ecnNo: z.string().nullable(),
+  ecnNo: z.string().nullish(),
   fileCategory: z.string().trim().min(1),
   releasedAt: z.string().datetime({ offset: true }),
 });
