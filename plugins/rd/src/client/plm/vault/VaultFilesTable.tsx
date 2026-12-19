@@ -127,7 +127,16 @@ export function VaultFilesTable({
   return (
     <div data-plm-vault-files="true">
       {activePreview && <Preview key={activePreview.fileId}
-        file={{ id: activePreview.fileId, name: activePreview.fileName, size: activePreview.sizeBytes }}
+        file={{
+          id: activePreview.fileId,
+          name: activePreview.fileName,
+          size: activePreview.sizeBytes,
+          version: activePreview.version,
+        }}
+        siblings={filteredFiles
+          .filter(f => !activePreview.sapCode || f.sapCode === activePreview.sapCode)
+          .map(f => ({ id: f.fileId, name: f.fileName, size: f.sizeBytes, version: f.version }))}
+        onDownload={canDownloadVault ? () => onDownloadFile(activePreview) : undefined}
         request={requestPreview} onClose={() => select(undefined)} />}
       <WorkbenchDataTableToolbar
         search={onSearchChange && {

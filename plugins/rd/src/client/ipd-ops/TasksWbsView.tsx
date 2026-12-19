@@ -6,11 +6,13 @@ import { formatProjectDisplayName } from '../ui/formatFileSize';
 import { useListPage } from '../ui/useListPage';
 import {
   Button,
+  WorkbenchDataCard,
   WorkbenchDataTableToolbar,
   WorkbenchFacetedFilter,
   WorkbenchPageHeader,
   WorkbenchTabs,
 } from '@soundworkbench/workbench-kit/patterns';
+import { useWorkbenchCapabilities } from '../access-control/AccessControlContext';
 import { errorText } from '../api/feedback';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Plus } from 'lucide-react';
@@ -65,11 +67,64 @@ export interface TaskProjectOption {
   productLine?: string;
 }
 
+export const TASKS_SCOPE_STORAGE_KEY = 'sw.rd.tasks.scopeTab';
+
+const TASKS_ALL_DEFAULT_ROLES = new Set([
+  'root',
+  'admin',
+  'rd_admin',
+  'rd_builder',
+  'rd_pmo',
+  'pmo',
+  'rd_viewer',
+]);
+
+const TASKS_MINE_DEFAULT_ROLES = new Set([
+  'rd_member',
+  'rd_engineer',
+  'plm_engineer',
+  'qa_lead',
+]);
+
+export function resolveDefaultTasksScope(
+  roles?: readonly string[],
+  readOnly?: boolean,
+): 'all' | 'mine' {
+  if (readOnly) return 'all';
+  if (!roles || roles.length === 0) return 'all';
+  const normalized = roles.map((r) => String(r ?? '').trim().toLowerCase()).filter(Boolean);
+  if (normalized.some((r) => TASKS_ALL_DEFAULT_ROLES.has(r))) return 'all';
+  if (normalized.some((r) => TASKS_MINE_DEFAULT_ROLES.has(r))) return 'mine';
+  return 'all';
+}
+
+function readStoredTasksScope(): 'all' | 'mine' | null {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return null;
+    const raw = window.localStorage.getItem(TASKS_SCOPE_STORAGE_KEY);
+    if (raw === 'all' || raw === 'mine') return raw;
+  } catch {
+    // ignore storage errors
+  }
+  return null;
+}
+
+function writeStoredTasksScope(scope: 'all' | 'mine'): void {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.setItem(TASKS_SCOPE_STORAGE_KEY, scope);
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
 export interface TasksWbsViewProps {
   readOnly?: boolean;
   createRequest?: number;
   projectId?: string;
   currentUserId?: string;
+  userRoles?: readonly string[];
   projectOptions?: TaskProjectOption[];
   initialData?: IpdTaskListResponse;
   initialTaskCode?: string;
@@ -136,6 +191,7 @@ export function TasksWbsView({
   createRequest,
   projectId,
   currentUserId,
+  userRoles,
   projectOptions,
   initialData,
   initialTaskCode,
@@ -146,8 +202,39 @@ export function TasksWbsView({
 }: TasksWbsViewProps) {
   useIpdWave2bStyles();
   const viewer = useViewer();
+  const { roles: acRoles, standardRoles: acStandardRoles } = useWorkbenchCapabilities();
   const effectiveUserId = currentUserId ?? viewer?.viewerKey;
-  const [scopeTab, setScopeTab] = useState<'all' | 'mine'>('all');
+  const effectiveRoles = useMemo(() => {
+    const merged: string[] = [];
+    if (userRoles?.length) merged.push(...userRoles);
+    if (acRoles?.length) merged.push(...acRoles);
+    if (acStandardRoles?.length) merged.push(...acStandardRoles);
+    if (viewer?.roles?.length) merged.push(...viewer.roles);
+    return merged;
+  }, [userRoles, acRoles, acStandardRoles, viewer?.roles]);
+
+  const storedScope = useMemo(() => readStoredTasksScope(), []);
+  const roleDefaultScope = useMemo(
+    () => resolveDefaultTasksScope(effectiveRoles, readOnly),
+    [effectiveRoles, readOnly],
+  );
+  const [scopeTab, setScopeTab] = useState<'all' | 'mine'>(() => storedScope ?? roleDefaultScope);
+  const manualScopeRef = useRef(storedScope !== null);
+  const autoFallbackDoneRef = useRef(false);
+  const [autoFallbackHint, setAutoFallbackHint] = useState(false);
+
+  useEffect(() => {
+    if (!manualScopeRef.current && !autoFallbackDoneRef.current) {
+      setScopeTab(roleDefaultScope);
+    }
+  }, [roleDefaultScope]);
+
+  const handleScopeTabChange = useCallback((next: 'all' | 'mine') => {
+    manualScopeRef.current = true;
+    setAutoFallbackHint(false);
+    writeStoredTasksScope(next);
+    setScopeTab(next);
+  }, []);
   const [viewMode, setViewMode] = useState<TasksWbsDisplayMode>(initialViewMode);
   const [collapsedPhases, setCollapsedPhases] = useState<Record<string, boolean>>({});
   const warmTasks = !projectId ? pages.tasks.get(viewer) : undefined;
@@ -307,6 +394,24 @@ export function TasksWbsView({
 
   const filterKey = JSON.stringify({ scopeTab, statusFilter, priorityFilter, projectFilter, lineFilter, query, projectId });
   const hasActiveFilters = Boolean(query.trim() || statusFilter.length || priorityFilter.length || projectFilter.length || lineFilter.length);
+
+  // Auto-fallback: when an ordinary R&D member lands on default "我的任务" with 0 tasks,
+  // smoothly fall back to "全部任务" so they never see an empty board on entry.
+  useEffect(() => {
+    if (
+      scopeTab === 'mine' &&
+      !manualScopeRef.current &&
+      !autoFallbackDoneRef.current &&
+      !loading &&
+      data !== null &&
+      !hasActiveFilters &&
+      scopeFlat.length === 0
+    ) {
+      autoFallbackDoneRef.current = true;
+      setAutoFallbackHint(true);
+      setScopeTab('all');
+    }
+  }, [scopeTab, loading, data, hasActiveFilters, scopeFlat.length]);
   const resetFilters = () => {
     setQuery('');
     setStatusFilter([]);
@@ -465,7 +570,7 @@ export function TasksWbsView({
         <WorkbenchTabs<'all' | 'mine'>
           label="任务范围"
           value={scopeTab}
-          onChange={setScopeTab}
+          onChange={handleScopeTabChange}
           items={[
             { key: 'all', label: '全部任务' },
             { key: 'mine', label: '我的任务' },
@@ -484,42 +589,61 @@ export function TasksWbsView({
         </div>
       </div>
 
-      <div className="rd-ledger-card cs-sheet-panel rd-list-card border-border">
-        <WorkbenchDataTableToolbar
-          search={{
-            'aria-label': '搜索任务', placeholder: '搜索任务编号、标题、阶段或责任人…',
-            value: query, onChange: event => setQuery(event.target.value),
+      {autoFallbackHint && scopeTab === 'all' && (
+        <div
+          data-tasks-auto-fallback-hint="true"
+          style={{
+            padding: '8px 12px',
+            borderRadius: 'var(--radius)',
+            background: 'var(--muted)',
+            color: 'var(--muted-foreground)',
+            fontSize: 12.5,
           }}
-          filters={columns.filters && <>
-            <WorkbenchFacetedFilter title="状态" value={statusFilter} onChange={setStatusFilter}
-              options={IPD_TASK_STATUSES.map(value => ({
-                value,
-                label: IPD_TASK_STATUS_LABELS[value],
-                count: scopeFlat.filter(t => t.status === value).length,
-              }))} />
-            <WorkbenchFacetedFilter title="优先级" value={priorityFilter} onChange={setPriorityFilter}
-              options={IPD_TASK_PRIORITIES.map(value => ({
-                value,
-                label: IPD_TASK_PRIORITY_LABELS[value],
-                count: scopeFlat.filter(t => t.priority === value).length,
-              }))} />
-            {createRequest === undefined && (
-              <WorkbenchFacetedFilter title="产品线" value={lineFilter} onChange={changeLines}
-                options={lineOptions} />
-            )}
-            {!projectId && availableProjects.length > 0 && (
-              <WorkbenchFacetedFilter title="项目" value={projectFilter} onChange={setProjectFilter}
-                options={availableProjects.map(p => ({
-                  value: p.projectId,
-                  label: formatProjectDisplayName(p.projectId, p.projectName),
-                  count: scopeFlat.filter(t => t.projectId === p.projectId).length,
+        >
+          您名下暂无分配的研发任务，已自动为您展示「全部任务」。
+        </div>
+      )}
+
+      <WorkbenchDataCard
+        className="rd-list-card"
+        toolbar={
+          <WorkbenchDataTableToolbar
+            search={{
+              'aria-label': '搜索任务', placeholder: '搜索任务编号、标题、阶段或责任人…',
+              value: query, onChange: event => setQuery(event.target.value),
+            }}
+            filters={columns.filters && <>
+              <WorkbenchFacetedFilter title="状态" value={statusFilter} onChange={setStatusFilter}
+                options={IPD_TASK_STATUSES.map(value => ({
+                  value,
+                  label: IPD_TASK_STATUS_LABELS[value],
+                  count: scopeFlat.filter(t => t.status === value).length,
                 }))} />
-            )}
-          </>}
-          hasActiveFilters={hasActiveFilters}
-          onReset={resetFilters}
-          actions={viewMode === 'list' ? columns.toggle : undefined}
-        />
+              <WorkbenchFacetedFilter title="优先级" value={priorityFilter} onChange={setPriorityFilter}
+                options={IPD_TASK_PRIORITIES.map(value => ({
+                  value,
+                  label: IPD_TASK_PRIORITY_LABELS[value],
+                  count: scopeFlat.filter(t => t.priority === value).length,
+                }))} />
+              {createRequest === undefined && (
+                <WorkbenchFacetedFilter title="产品线" value={lineFilter} onChange={changeLines}
+                  options={lineOptions} />
+              )}
+              {!projectId && availableProjects.length > 0 && (
+                <WorkbenchFacetedFilter title="项目" value={projectFilter} onChange={setProjectFilter}
+                  options={availableProjects.map(p => ({
+                    value: p.projectId,
+                    label: formatProjectDisplayName(p.projectId, p.projectName),
+                    count: scopeFlat.filter(t => t.projectId === p.projectId).length,
+                  }))} />
+              )}
+            </>}
+            hasActiveFilters={hasActiveFilters}
+            onReset={resetFilters}
+            actions={viewMode === 'list' ? columns.toggle : undefined}
+          />
+        }
+      >
 
         {!readOnly && <BulkActionBar
           entityType="tasks"
@@ -582,29 +706,55 @@ export function TasksWbsView({
 
         {viewMode === 'list' ? (
           <>
-            <TaskWbsTable
-              readOnly={readOnly}
-              ledger={columns}
-              loading={loading}
-              visibleRows={visibleRows}
-              collapsedIds={collapsedIds}
-              selectedIds={selectedIds}
-              projectOptions={availableProjects}
-              onToggleExpand={toggleExpand}
-              onToggleSelect={toggleSelect}
-              onToggleSelectAll={toggleSelectAll}
-              onAddSubtask={(node) => {
-                setInlineOwner({ name: '' });
-                setInlineParentTask(node);
-                setInlineProjectId(node.projectId);
-                setShowInlineCreate(true);
-              }}
-              onEditTask={(node) => {
-                setEditingTask(node);
-                setDrawerError(null);
-                setDrawerConflict(false);
-              }}
-            />
+            {!loading && scopeTab === 'mine' && visibleRows.length === 0 && !hasActiveFilters ? (
+              <div
+                data-tasks-mine-empty="true"
+                style={{
+                  padding: '36px 20px',
+                  textAlign: 'center',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  gap: 10,
+                  color: 'var(--muted-foreground)',
+                  fontSize: 13,
+                }}
+              >
+                <div>当前名下暂无分配给您的研发任务</div>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  data-action="view-all-tasks"
+                  onClick={() => handleScopeTabChange('all')}
+                >
+                  查看全部任务
+                </Button>
+              </div>
+            ) : (
+              <TaskWbsTable
+                readOnly={readOnly}
+                ledger={columns}
+                loading={loading}
+                visibleRows={visibleRows}
+                collapsedIds={collapsedIds}
+                selectedIds={selectedIds}
+                projectOptions={availableProjects}
+                onToggleExpand={toggleExpand}
+                onToggleSelect={toggleSelect}
+                onToggleSelectAll={toggleSelectAll}
+                onAddSubtask={(node) => {
+                  setInlineOwner({ name: '' });
+                  setInlineParentTask(node);
+                  setInlineProjectId(node.projectId);
+                  setShowInlineCreate(true);
+                }}
+                onEditTask={(node) => {
+                  setEditingTask(node);
+                  setDrawerError(null);
+                  setDrawerConflict(false);
+                }}
+              />
+            )}
 
             <LedgerFooter
               summary={`共 ${matchedCount} 项任务（${filteredTree.length} 项顶层）`}
@@ -630,7 +780,7 @@ export function TasksWbsView({
             }}
           />
         )}
-      </div>
+      </WorkbenchDataCard>
 
       <TaskEditDrawer
         task={readOnly ? null : editingTask}

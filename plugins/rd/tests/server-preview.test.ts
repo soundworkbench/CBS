@@ -132,11 +132,14 @@ it('renders both board sides and opens an individual deflated file', async () =>
   expect((await processPreview({ ...source, mode: 'file', member: 'pcb/x.pdf' })).bytes?.toString()).toBe('%PDF-1.4');
 });
 
-it('reads schematic page names and reference candidates from CFB streams', () => {
+it('reads schematic page names and reference candidates from CFB streams while filtering Cache, Library and INS noise', () => {
   const cfb = CFB.utils.cfb_new();
-  CFB.utils.cfb_add(cfb, 'Pages/PAGE1/Parts', Buffer.from('R12 C4 R12'));
+  CFB.utils.cfb_add(cfb, 'Pages/PAGE1/Parts', Buffer.from('R12 C4 R12 INS1024 INS99'));
+  CFB.utils.cfb_add(cfb, 'Cache/RESISTOR/Parts', Buffer.from('R999 INS1'));
+  CFB.utils.cfb_add(cfb, 'Library/CAP/Parts', Buffer.from('C999 INS2'));
   const result = structure(CFB.write(cfb, { type: 'buffer' }));
-  expect(result.pages).toContainEqual({ name: 'Pages/PAGE1', refs: ['R12','C4'] });
+  expect(result.pages).toContainEqual({ name: 'Pages/PAGE1', refs: ['R12', 'C4'] });
+  expect(result.pages.some(p => /Cache|Library/i.test(p.name))).toBe(false);
   expect(() => structure(Buffer.from('invalid'))).toThrow();
 });
 

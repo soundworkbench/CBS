@@ -201,6 +201,7 @@ export function buildPlmDrawerPayload(args: BuildPlmDrawerArgs): PlmDrawerPayloa
       body: (
         <PlmPartDetailContent
           part={part}
+          productTypeLabels={bomResponse?.productTypeLabels}
           engineeringOnly={activeDrawer.engineeringOnly}
           onPartDataChanged={onPartDataChanged}
           whereUsed={activeDrawer.whereUsed ?? undefined}

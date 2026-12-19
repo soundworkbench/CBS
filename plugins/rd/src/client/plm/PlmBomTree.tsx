@@ -35,7 +35,7 @@ import type {
 } from '../../shared/plm/index.js';
 import type { BomLinkedDocsEntry } from '../../shared/product-workbench/types';
 import { fetchPlmParts } from './plmApi.js';
-import { formatBomCategoryLabel, getSapTypeMeta, type ClientPlmBomSelection } from './plmClientTypes.js';
+import { formatBomCategoryLabel, getSapTypeMeta, registerSapTypeLabels, type ClientPlmBomSelection } from './plmClientTypes.js';
 import { PlmBomMetaRow } from './PlmBomMetaRow.js';
 import { PlmBomPicker } from './PlmBomPicker.js';
 import { PlmPartsMasterTable } from './PlmBomTables.js';
@@ -614,6 +614,11 @@ export function PlmBomTree({
     }
     return { facetCounts, typeLabels, visiblePartFilterOptions: Array.from(options, ([key, label]) => ({ key, label })) };
   }, [partsData, partFacets.types]);
+
+  useEffect(() => {
+    registerSapTypeLabels(bomResponse?.productTypeLabels);
+    registerSapTypeLabels(typeLabels);
+  }, [bomResponse?.productTypeLabels, typeLabels]);
 
   // Never finish a delayed download for a different page, BOM or session.
   const exportRevision = useRef(0);

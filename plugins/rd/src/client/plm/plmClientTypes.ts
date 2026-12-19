@@ -16,6 +16,19 @@ export interface ClientPlmBomSelection {
 
 // ==================== SAP Material Type UI Badge Helper ====================
 
+const learnedSapTypeLabels: Record<string, string> = {};
+
+export function registerSapTypeLabels(labels?: Record<string, string | undefined> | null): void {
+  if (!labels) return;
+  for (const [rawCode, rawLabel] of Object.entries(labels)) {
+    const code = rawCode.trim().toUpperCase();
+    const label = rawLabel?.trim();
+    if (code && label && label !== code) {
+      learnedSapTypeLabels[code] = label;
+    }
+  }
+}
+
 export function getSapTypeMeta(productType?: string, configuredLabel?: string): {
   code: string;
   shortLabel: string;
@@ -25,7 +38,7 @@ export function getSapTypeMeta(productType?: string, configuredLabel?: string): 
   const code = (productType ?? '').trim().toUpperCase();
   if (!code) return null;
   const kind = ['FERT', 'HALB', 'HAWA', 'ROH'].includes(code) ? code.toLowerCase() : 'other';
-  const label = configuredLabel?.trim();
+  const label = configuredLabel?.trim() || learnedSapTypeLabels[code];
   const shortLabel = label && label !== code ? label : DEFAULT_PRODUCT_TYPE_LABELS[code]
     ?? (/^9\d{3}$/.test(code) ? '自定义物料' : code);
   return {
