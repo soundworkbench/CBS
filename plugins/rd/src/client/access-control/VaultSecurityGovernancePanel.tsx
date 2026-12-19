@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@soundworkbench/workbench-kit/patterns';
 import { deferPanel } from '../deferPanel';
-import { numericCell, ScrollableTable } from '../ui/WorkbenchDensity';
+import { numericCell } from '../ui/WorkbenchDensity';
 import { requestAccessControlAction } from './accessControlApi';
 import {
   AC_TOKENS, bannerStyle, cardStyle, secondaryBtnStyle, tdStyle, thStyle,
@@ -79,31 +80,31 @@ function ProductLedger({ inventory }: { inventory: Inventory }) {
   return (
     <section style={{ ...cardStyle, minWidth: 0 }}>
       <h3 className="text-sm font-semibold">产品空间 · 加密件清零台账</h3>
-      <ScrollableTable label="按产品空间统计图档">
-        <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-          <thead><tr>
-            <th style={thStyle}>产品空间</th>
+      <div role="region" aria-label="按产品空间统计图档">
+        <Table aria-label="按产品空间统计图档">
+          <TableHeader><TableRow>
+            <TableHead style={thStyle}>产品空间</TableHead>
             {['存量', '明文', '待替换', '待核验', '明文占比'].map(label => (
-              <th key={label} className="rd-align-right" style={{ ...thStyle, ...numericCell }}>{label}</th>
+              <TableHead key={label} className="rd-align-right" style={{ ...thStyle, ...numericCell }}>{label}</TableHead>
             ))}
-          </tr></thead>
-          <tbody>
+          </TableRow></TableHeader>
+          <TableBody>
             {inventory.byProduct.map(row => (
-              <tr key={row.productKey}>
-                <td style={tdStyle}>{row.productName}
+              <TableRow key={row.productKey}>
+                <TableCell style={tdStyle}>{row.productName}
                   {row.productKey && row.productKey !== row.productName && (
                     <span className="text-muted-foreground"> · {row.productKey}</span>
                   )}
-                </td>
+                </TableCell>
                 {[row.totalCount, row.plaintextCount, row.pendingEncryptedCount, row.unverifiedCount,
                   percent(row.plaintextCount, row.totalCount)].map((value, index) => (
-                  <td key={index} className="rd-align-right" style={{ ...tdStyle, ...numericCell }}>{value}</td>
+                  <TableCell key={index} className="rd-align-right" style={{ ...tdStyle, ...numericCell }}>{value}</TableCell>
                 ))}
-              </tr>
+              </TableRow>
             ))}
-          </tbody>
-        </table>
-      </ScrollableTable>
+          </TableBody>
+        </Table>
+      </div>
     </section>
   );
 }
@@ -113,23 +114,23 @@ function SecurityLedger({ events }: { events: Posture['recentSecurityEvents'] })
     <section style={{ ...cardStyle, minWidth: 0 }}>
       <h3 className="text-sm font-semibold">近期拦截与越权审计</h3>
       {events.length === 0 ? <p className="text-sm text-muted-foreground">暂无拦截与越权记录</p> : (
-        <ScrollableTable label="最近 20 条安全事件">
-          <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-            <thead><tr>{['发生时间', '操作角色', '拦截原因'].map(label => <th key={label} style={thStyle}>{label}</th>)}</tr></thead>
-            <tbody>{events.map(event => {
+        <div role="region" aria-label="最近 20 条安全事件">
+          <Table aria-label="最近 20 条安全事件">
+            <TableHeader><TableRow>{['发生时间', '操作角色', '拦截原因'].map(label => <TableHead key={label} style={thStyle}>{label}</TableHead>)}</TableRow></TableHeader>
+            <TableBody>{events.map(event => {
               const role = formatAccessRoles(event.actorRoleLabel);
               return (
-                <tr key={event.id}>
-                  <td className="rd-col-nowrap" style={tdStyle}>
+                <TableRow key={event.id}>
+                  <TableCell className="rd-col-nowrap" style={tdStyle}>
                     <time dateTime={event.createdAt}>{new Date(event.createdAt).toLocaleString('zh-CN', { hour12: false })}</time>
-                  </td>
-                  <td className="rd-col-nowrap" style={tdStyle}>{/[\u4e00-\u9fff]/.test(role) ? role : '其他角色'}</td>
-                  <td style={tdStyle}>{reasons[event.reason] ?? '图档访问受限'}</td>
-                </tr>
+                  </TableCell>
+                  <TableCell className="rd-col-nowrap" style={tdStyle}>{/[\u4e00-\u9fff]/.test(role) ? role : '其他角色'}</TableCell>
+                  <TableCell style={tdStyle}>{reasons[event.reason] ?? '图档访问受限'}</TableCell>
+                </TableRow>
               );
-            })}</tbody>
-          </table>
-        </ScrollableTable>
+            })}</TableBody>
+          </Table>
+        </div>
       )}
     </section>
   );
@@ -137,8 +138,8 @@ function SecurityLedger({ events }: { events: Posture['recentSecurityEvents'] })
 
 // Stay in the existing lazy access-control panel chunk. Start the live read
 // only when an authorized viewer opens this tab.
-export const VaultSecurityGovernanceView = deferPanel(async () => {
-  return function VaultSecurityGovernanceView() {
+export const VaultSecurityGovernancePanel = deferPanel(async () => {
+  return function VaultSecurityGovernancePanel() {
     const [data, setData] = useState<Posture>();
     const [failed, setFailed] = useState(false);
     const [loading, setLoading] = useState(true);

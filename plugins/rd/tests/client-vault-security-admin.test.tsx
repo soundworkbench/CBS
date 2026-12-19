@@ -43,7 +43,10 @@ describe('安全防泄密', () => {
     expect(within(overview).getByText('7')).toBeTruthy();
     expect(screen.getByRole('meter').getAttribute('aria-valuenow')).toBe('3');
     expect(screen.getByText('产品甲')).toBeTruthy();
+    const products = screen.getByRole('table', { name: '按产品空间统计图档' });
+    expect(within(products).getByRole('cell', { name: '75%' })).toBeTruthy();
     const audit = screen.getByRole('region', { name: '最近 20 条安全事件' });
+    expect(within(audit).getAllByRole('columnheader')).toHaveLength(3);
     expect(audit.textContent).toContain('加密上传拦截');
     expect(audit.textContent).toContain('跨包访问拦截');
     expect(audit.textContent).toContain('研发成员');

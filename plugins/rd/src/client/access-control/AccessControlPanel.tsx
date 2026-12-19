@@ -20,7 +20,7 @@ import {
 import { MembersRolesView } from './MembersRolesView';
 import { RoleMatrixView } from './RoleMatrixView';
 import { TrialAllowlistView } from './TrialAllowlistView';
-import { VaultSecurityGovernanceView } from './VaultSecurityGovernanceView';
+import { VaultSecurityGovernancePanel } from './VaultSecurityGovernancePanel';
 
 export type AccessControlTabKey = 'members' | 'allowlist' | 'matrix' | 'audit' | 'security';
 
@@ -153,7 +153,7 @@ const AccessControlPanelInner: React.FC<{
             ))}
           </TabList>
         )}
-        {activeTab === 'security' && canViewSecurity && <VaultSecurityGovernanceView key={userId} />}
+        {activeTab === 'security' && canViewSecurity && <VaultSecurityGovernancePanel key={userId} />}
         {activeTab === 'members' && (
           accessAdminEnabled === null ? (
             <div style={bannerStyle('info')} role="status">正在核验权限管理开关…</div>
