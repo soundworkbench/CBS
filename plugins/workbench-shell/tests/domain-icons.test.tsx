@@ -166,4 +166,23 @@ describe('WorkbenchShell domain icon integration', () => {
     expect(mark.getAttribute('data-sw-icon')).toBe('ifs');
     expect(mark.querySelector('svg')?.getAttribute('data-sw-domain-icon')).toBe('master');
   });
+
+  it('uses dark solid foreground token with white fallback for sw-team-mark glyph in dark mode', () => {
+    const darkSession: ShellBootstrap = {
+      ...fullSession,
+      preferences: { ...fullSession.preferences, theme: 'dark' },
+    };
+    const api = {
+      search: vi.fn(),
+      signOut: vi.fn(),
+      save: vi.fn(async (changes: Partial<ShellPreferences>) => ({ ...darkSession.preferences, ...changes })),
+    };
+    render(
+      <WorkbenchShell session={darkSession} api={api} location="/rd">
+        <article>Body</article>
+      </WorkbenchShell>,
+    );
+    const markSvg = el('.sw-team-mark').querySelector('svg') as SVGSVGElement | null;
+    expect(markSvg?.style.color).toBe('var(--sw-domain-dark-solid-fg, white)');
+  });
 });

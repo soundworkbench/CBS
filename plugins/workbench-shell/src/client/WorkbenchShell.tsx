@@ -732,7 +732,11 @@ function ShellFrame({ session, api, location, navigate, verified = true, brandNa
               viewBox="0 0 32 32"
               fill="none"
               data-sw-domain-icon={resolveDomainIconId(current?.id)}
-              style={{ color: 'var(--sw-domain-solid-fg, var(--sidebar-primary-foreground))' }}
+              style={{
+                color: resolvedTheme === 'dark'
+                  ? 'var(--sw-domain-dark-solid-fg, white)'
+                  : 'var(--sw-domain-solid-fg, var(--sidebar-primary-foreground))',
+              }}
             >
               <DomainIconShapes domain={current?.id} />
             </svg>

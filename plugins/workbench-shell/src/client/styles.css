@@ -120,9 +120,9 @@
 :is([data-theme="dark"], .dark) .sw-shell-root .sw-domain-link[data-active="true"] .sw-domain-icon,
 :is([data-theme="dark"], .dark) .sw-shell-root .sw-domain-link[aria-current="page"] .sw-domain-icon,
 :is([data-theme="dark"], .dark) .sw-shell-root .sw-domain-icon[data-active="true"] {
-  background: var(--sw-domain-dark-solid-bg, var(--sw-domain-solid-bg, var(--sidebar-primary, var(--primary, var(--sw-accent)))));
+  background: var(--sw-domain-dark-solid-bg, var(--sidebar-primary));
   border-color: transparent;
-  color: var(--sw-domain-dark-solid-fg, var(--sw-domain-solid-fg, var(--sidebar-primary-foreground, var(--primary-foreground))));
+  color: var(--sw-domain-dark-solid-fg, white);
 }
 .sw-shell-root .sw-access-denied {
   margin: clamp(24px, 12vh, 120px) auto 24px; padding: 32px 24px; box-sizing: border-box;
@@ -340,7 +340,11 @@
 .sw-shell-inset:is([data-theme="dark"], .dark) .sw-team-mark,
 :is([data-theme="dark"], .dark) .sw-shell-inset .sw-team-mark {
   background: transparent;
-  color: var(--sw-domain-dark-solid-bg, var(--sidebar-primary, var(--sw-accent)));
+  color: var(--sw-domain-dark-solid-bg, var(--sidebar-primary));
+}
+.sw-shell-inset:is([data-theme="dark"], .dark) .sw-team-mark > svg,
+:is([data-theme="dark"], .dark) .sw-shell-inset .sw-team-mark > svg {
+  color: var(--sw-domain-dark-solid-fg, white);
 }
 .sw-shell-inset .sw-inset-sidebar-slot { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; }
 .sw-shell-inset .sw-inset-main {
