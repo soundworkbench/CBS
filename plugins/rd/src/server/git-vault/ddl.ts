@@ -85,7 +85,7 @@ export const GIT_VAULT_DDL_STATEMENTS: readonly string[] = [
   "target_head_oid" VARCHAR(64),
   "title" VARCHAR(240) NOT NULL,
   "description" TEXT NOT NULL DEFAULT '',
-  "status" VARCHAR(24) NOT NULL DEFAULT 'open' CHECK ("status" IN ('open', 'in_review', 'approved', 'published', 'rejected', 'closed')),
+  "status" VARCHAR(24) NOT NULL DEFAULT 'open' CHECK ("status" IN ('open', 'in_review', 'approved', 'publishing', 'published', 'rejected', 'closed')),
   "diff_summary_json" JSONB NOT NULL DEFAULT '{}'::jsonb,
   "binary_decisions_json" JSONB NOT NULL DEFAULT '{}'::jsonb,
   "signoffs_json" JSONB NOT NULL DEFAULT '{}'::jsonb,

@@ -133,6 +133,20 @@ describe('PLM Headless Bare Git+LFS Controlled Vault (Phase 2A)', () => {
         'rd_plm_vault_merge_requests',
         'rd_plm_vault_oid_index',
       ]);
+
+      // Verify PostgreSQL status CHECK constraint allows all MR lifecycle states including 'publishing'
+      await pg.exec(`
+        INSERT INTO "rd_plm_vault_merge_requests" ("mr_code", "space_key", "source_branch", "target_branch", "title", "status")
+        VALUES ('MR-PG-CHECK-1', 'rd_space', 'feat/pg-check', 'main', 'PG Check', 'open');
+        UPDATE "rd_plm_vault_merge_requests" SET "status" = 'in_review' WHERE "mr_code" = 'MR-PG-CHECK-1';
+        UPDATE "rd_plm_vault_merge_requests" SET "status" = 'approved' WHERE "mr_code" = 'MR-PG-CHECK-1';
+        UPDATE "rd_plm_vault_merge_requests" SET "status" = 'publishing' WHERE "mr_code" = 'MR-PG-CHECK-1';
+        UPDATE "rd_plm_vault_merge_requests" SET "status" = 'published' WHERE "mr_code" = 'MR-PG-CHECK-1';
+      `);
+      const mrRow = await pg.query<{ status: string }>(
+        `SELECT "status" FROM "rd_plm_vault_merge_requests" WHERE "mr_code" = 'MR-PG-CHECK-1'`,
+      );
+      expect(mrRow.rows[0]?.status).toBe('published');
     } finally {
       await pg.close();
     }
