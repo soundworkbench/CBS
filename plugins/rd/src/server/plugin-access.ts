@@ -1,4 +1,6 @@
 import { configActions } from './admin-config/actions';
+import { hasRdAccount, isSignoffSession, personalActions } from './plm/signoff-access';
+import { reminderActions } from './plm/signoff-actions';
 import { MCP_READONLY_CONFIG_TABLES } from './admin-config/collections';
 import type { Database } from '@nocobase/database';
 import type { ActionContext } from '@nocobase/server';
@@ -23,6 +25,7 @@ import { MCP_LOGGED_IN_ACTION_NAMES, MCP_TOKEN_ACTION_NAMES } from './mcp';
 import { TEST_MGMT_ACTION_NAMES } from './test-mgmt/actions';
 
 export const LOGGED_IN_ACTIONS = [
+  ...personalActions, ...reminderActions,
   ...configActions,
   ...complaintActions,
   'meegleWritebackStatus', 'meegleWritebackToggle',
@@ -132,9 +135,18 @@ export function registerReadAccess(plugin: Plugin) {
             return sendError(ctx, 401, 'UNAUTHENTICATED', '请先登录');
           }
         }
-        if (actor?.rolesVerifiedFromDb && actor.effectiveRoles.includes('mcp_readonly') &&
+        if (!ctx.state.feishuOidcSignoff && actor?.rolesVerifiedFromDb && actor.effectiveRoles.includes('mcp_readonly') &&
             ['list', 'get'].includes(ctx.action.actionName)) return next();
         return sendError(ctx, 403, 'FORBIDDEN', '请通过配置中心访问');
+      }
+      // The blueprint handler authenticates guests and verifies its own DB role allowlist.
+      const action = ctx.action?.actionName;
+      const needsAccount = table?.startsWith('rd_') || (table === 'rdWorkbench' &&
+        action !== 'systemOverview' && LOGGED_IN_ACTIONS.includes(action) && !personalActions.has(action));
+      if (ctx.state?.currentUser?.id && (
+          (needsAccount && !await hasRdAccount(ctx, plugin.db)) ||
+          (table === 'workbenchShell' && action === 'search' && await isSignoffSession(ctx, plugin.db)))) {
+        return sendError(ctx, 403, 'FORBIDDEN', '无研发工作台访问权限');
       }
       if (!projectCollection(table) || !['list', 'get'].includes(ctx.action.actionName)) return next();
       if (!ctx.state.currentUser?.id || ctx.state.currentUser.isGuest) {

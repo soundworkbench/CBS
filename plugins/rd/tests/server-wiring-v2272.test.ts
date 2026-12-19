@@ -320,6 +320,34 @@ describe('2.2.72 production wiring', () => {
     expect(route('#plm/parts').partSapCode).toBeUndefined();
   });
 
+  it('limits signoff sessions to personal endpoints and preserves blueprint authentication through middleware', async () => {
+    const host = createHost();
+    await host.plugin.load();
+    const middleware = host.use.mock.calls[0][0];
+    const invoke = async (resourceName: string, actionName: string, currentUser: object) => {
+      const ctx = {
+        db: host.db, action: { resourceName, actionName, params: {} }, request: { method: 'GET' },
+        state: { currentUser, feishuOidcSignoff: { userId: 8, memberKey: 'a'.repeat(64) } }, status: 200,
+      } as unknown as ActionContext;
+      const next = vi.fn(async () => {
+        if (actionName === 'systemOverview') await host.actions.systemOverview(ctx, async () => {});
+      });
+      await middleware(ctx, next);
+      return { status: ctx.status, reached: next.mock.calls.length };
+    };
+    const user = { id: 8 };
+    host.roleLookup.mockResolvedValue([{ roleName: 'admin' }, { roleName: 'mcp_readonly' }]);
+    for (const name of ['plmEcrSignoffSummary', 'plmEcrSignoffDecision']) {
+      expect(await invoke('rdWorkbench', name, user)).toEqual({ status: 200, reached: 1 });
+    }
+    for (const name of ['plmEcrs', 'plmEcrNodeSignoff', 'adminConfigList', 'plmEcrReminderSettings']) {
+      expect(await invoke('rdWorkbench', name, user)).toEqual({ status: 403, reached: 0 });
+    }
+    expect(await invoke('rd_admin_configs', 'list', user)).toEqual({ status: 403, reached: 0 });
+    expect((await invoke('rdWorkbench', 'systemOverview', user)).status).toBe(403);
+    expect((await invoke('rdWorkbench', 'systemOverview', { ...user, isGuest: true })).status).toBe(401);
+  });
+
   it('guards rdWorkbench:systemOverview with 401 for anonymous/guest, 403 FORBIDDEN_BLUEPRINT_ROLE for unauthorized roles, and 200 for blueprint roles', async () => {
     const host = createHost();
     await host.plugin.load();

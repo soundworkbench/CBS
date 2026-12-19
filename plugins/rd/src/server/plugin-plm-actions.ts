@@ -1,5 +1,7 @@
 import { computeWorkbenchCapabilities } from '../shared/access-control';
 import { PlmServiceError } from './plm/common';
+import { signoffActions } from './plm/signoff-actions';
+import { remindOnSubmit } from './plm/signoff-reminders';
 import { searchOrgDirectory } from './plm/org-directory';
 import { createPartGovernanceActions } from './plm-media/actions';
 import type { Database } from '@nocobase/database';
@@ -72,6 +74,7 @@ export function createPlmCoreActions(db: Database): Record<string, ResourcerActi
   }
   return {
         ...createPartGovernanceActions(db),
+        ...signoffActions(db),
         // ---- PLM Actions ----
         plmOverview: async (ctx, next) => {
           try {
@@ -523,6 +526,7 @@ export function createPlmCoreActions(db: Database): Record<string, ResourcerActi
             }
             const body = getRequestBody(ctx);
             const ecr = await createEcr(db, body, auth.actor);
+            remindOnSubmit(db, ecr);
             sendJson(ctx, { ok: true, ecr }, 201);
           } catch (err) {
             handleActionError(ctx, err);
@@ -549,6 +553,7 @@ export function createPlmCoreActions(db: Database): Record<string, ResourcerActi
                 r === 'pmo',
             );
             const ecr = await updateEcr(db, body, auth.actor, { isAdminOrPmo });
+            remindOnSubmit(db, ecr);
             sendJson(ctx, { ok: true, ecr });
           } catch (err) {
             handleActionError(ctx, err);
@@ -574,7 +579,9 @@ export function createPlmCoreActions(db: Database): Record<string, ResourcerActi
                 r === 'rd_pmo' ||
                 r === 'pmo',
             );
-            sendJson(ctx, await transitionEcr(db, body, auth.actor, { isAdminOrPmo }));
+            const result = await transitionEcr(db, body, auth.actor, { isAdminOrPmo });
+            if (body.action === 'submit_review') remindOnSubmit(db, result.ecr);
+            sendJson(ctx, result);
           } catch (err) {
             handleActionError(ctx, err);
           }
