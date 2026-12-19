@@ -1,3 +1,5 @@
+import { VAULT_PRIVILEGED_ROLES } from '../shared/access-control/roles';
+import { auditVault } from './plm/vault-access';
 import { checkPreviewRequest, servePreview } from './preview/response';
 import type { Database } from '@nocobase/database';
 import {
@@ -77,7 +79,7 @@ export function createPlmVaultAndP3Actions(db: Database): Record<string, Resourc
                 q: getQueryString(ctx, 'q') ?? getQueryString(ctx, 'search'),
                 page: parseOptionalInt(getQueryString(ctx, 'page')),
                 pageSize: parseOptionalInt(getQueryString(ctx, 'pageSize')),
-              }),
+              }, await resolveEffectiveRoleNames(ctx, db)),
             );
           } catch (err) {
             handleActionError(ctx, err);
@@ -90,7 +92,7 @@ export function createPlmVaultAndP3Actions(db: Database): Record<string, Resourc
             const docMasterId = String(
               getQueryString(ctx, 'docMasterId') ?? ctx.action?.params?.filterByTk ?? '',
             );
-            sendJson(ctx, await getVaultFileHistory(db, docMasterId));
+            sendJson(ctx, await getVaultFileHistory(db, docMasterId, await resolveEffectiveRoleNames(ctx, db)));
           } catch (err) {
             handleActionError(ctx, err);
           }
@@ -99,7 +101,7 @@ export function createPlmVaultAndP3Actions(db: Database): Record<string, Resourc
 
         plmVaultUpload: async (ctx, next) => {
           try {
-            const auth = await requireWorkbenchWriteAccess(ctx, db, '受控图档上传');
+            const auth = await requireWorkbenchWriteAccess(ctx, db, '受控图档上传', VAULT_PRIVILEGED_ROLES);
             if (!auth.ok) {
               await next();
               return;
@@ -115,7 +117,7 @@ export function createPlmVaultAndP3Actions(db: Database): Record<string, Resourc
 
         plmVaultUploadInit: async (ctx, next) => {
           try {
-            const auth = await requireWorkbenchWriteAccess(ctx, db, '受控图档分片上传初始化');
+            const auth = await requireWorkbenchWriteAccess(ctx, db, '受控图档分片上传初始化', VAULT_PRIVILEGED_ROLES);
             if (!auth.ok) {
               await next();
               return;
@@ -130,7 +132,7 @@ export function createPlmVaultAndP3Actions(db: Database): Record<string, Resourc
 
         plmVaultUploadChunk: async (ctx, next) => {
           try {
-            const auth = await requireWorkbenchWriteAccess(ctx, db, '受控图档分片写入');
+            const auth = await requireWorkbenchWriteAccess(ctx, db, '受控图档分片写入', VAULT_PRIVILEGED_ROLES);
             if (!auth.ok) {
               await next();
               return;
@@ -145,7 +147,7 @@ export function createPlmVaultAndP3Actions(db: Database): Record<string, Resourc
 
         plmVaultUploadComplete: async (ctx, next) => {
           try {
-            const auth = await requireWorkbenchWriteAccess(ctx, db, '受控图档分片合并落盘');
+            const auth = await requireWorkbenchWriteAccess(ctx, db, '受控图档分片合并落盘', VAULT_PRIVILEGED_ROLES);
             if (!auth.ok) {
               await next();
               return;
@@ -160,6 +162,8 @@ export function createPlmVaultAndP3Actions(db: Database): Record<string, Resourc
         },
 
         plmVaultDownload: async (ctx, next) => {
+          const preview = getQueryString(ctx, 'preview');
+          const action = preview === undefined ? 'plmVaultDownload' : 'plmVaultPreview';
           try {
             const fileId = String(
               getQueryString(ctx, 'fileId') ?? ctx.action?.params?.filterByTk ?? '',
@@ -168,26 +172,22 @@ export function createPlmVaultAndP3Actions(db: Database): Record<string, Resourc
             const baseActor = getActorFromContext(ctx);
             const roles = await resolveEffectiveRoleNames(ctx, db);
             const actor = { ...baseActor, roles };
-            const preview = getQueryString(ctx, 'preview');
             if (preview !== undefined) checkPreviewRequest(ctx, roles, preview);
             const dl = await downloadVaultFile(db, fileId, inline, process.env, actor, preview !== undefined);
             if (preview !== undefined) {
               await servePreview(ctx, preview, dl.file.fileName, dl.buffer);
-              await next();
-              return;
-            }
-            ctx.withoutDataWrapping = true;
-            for (const [headerName, headerVal] of Object.entries(dl.headers)) {
-              if (typeof ctx.set === 'function') {
-                ctx.set(headerName, headerVal);
-              } else {
-                ctx.responseHeaders = ctx.responseHeaders ?? {};
-                ctx.responseHeaders[headerName] = headerVal;
+            } else {
+              ctx.withoutDataWrapping = true;
+              for (const [headerName, headerVal] of Object.entries(dl.headers)) {
+                if (typeof ctx.set === 'function') ctx.set(headerName, headerVal);
+                else (ctx.responseHeaders ??= {})[headerName] = headerVal;
               }
+              ctx.status = 200;
+              ctx.body = dl.buffer;
             }
-            ctx.status = 200;
-            ctx.body = dl.buffer;
+            await auditVault(db, action, true);
           } catch (err) {
+            await auditVault(db, action, false);
             handleActionError(ctx, err);
           }
           await next();
@@ -195,8 +195,9 @@ export function createPlmVaultAndP3Actions(db: Database): Record<string, Resourc
 
         plmVaultRelease: async (ctx, next) => {
           try {
-            const auth = await requireWorkbenchWriteAccess(ctx, db, '受控图档状态流转');
+            const auth = await requireWorkbenchWriteAccess(ctx, db, '受控图档状态流转', VAULT_PRIVILEGED_ROLES);
             if (!auth.ok) {
+              await auditVault(db, 'plmVaultRelease', false);
               await next();
               return;
             }
@@ -204,6 +205,7 @@ export function createPlmVaultAndP3Actions(db: Database): Record<string, Resourc
             const file = await transitionVaultFileLifecycle(db, body, auth.actor);
             sendJson(ctx, { ok: true, file });
           } catch (err) {
+            await auditVault(db, 'plmVaultRelease', false);
             handleActionError(ctx, err);
           }
           await next();
@@ -211,6 +213,11 @@ export function createPlmVaultAndP3Actions(db: Database): Record<string, Resourc
 
         plmReleasePkgs: async (ctx, next) => {
           try {
+            const auth = await requireWorkbenchWriteAccess(ctx, db, '外发受控包', VAULT_PRIVILEGED_ROLES);
+            if (!auth.ok) {
+              await next();
+              return;
+            }
             sendJson(
               ctx,
               await listReleasePackages(db, {
@@ -227,8 +234,9 @@ export function createPlmVaultAndP3Actions(db: Database): Record<string, Resourc
 
         plmReleasePkgCreate: async (ctx, next) => {
           try {
-            const auth = await requireWorkbenchWriteAccess(ctx, db, '创建外发受控包');
+            const auth = await requireWorkbenchWriteAccess(ctx, db, '创建外发受控包', VAULT_PRIVILEGED_ROLES);
             if (!auth.ok) {
+              await auditVault(db, 'plmReleasePkgCreate', false);
               await next();
               return;
             }
@@ -236,6 +244,7 @@ export function createPlmVaultAndP3Actions(db: Database): Record<string, Resourc
             const pkg = await createReleasePackage(db, body, auth.actor);
             sendJson(ctx, { ok: true, pkg }, 201);
           } catch (err) {
+            await auditVault(db, 'plmReleasePkgCreate', false);
             handleActionError(ctx, err);
           }
           await next();
@@ -243,15 +252,22 @@ export function createPlmVaultAndP3Actions(db: Database): Record<string, Resourc
 
         plmReleasePkgDownload: async (ctx, next) => {
           try {
+            const auth = await requireWorkbenchWriteAccess(ctx, db, '外发受控包', VAULT_PRIVILEGED_ROLES);
+            if (!auth.ok) {
+              await auditVault(db, 'plmReleasePkgDownload', false);
+              await next();
+              return;
+            }
             const body = getRequestBody(ctx);
             const pkgNo = String(
               body.pkgNo ?? getQueryString(ctx, 'pkgNo') ?? ctx.action?.params?.filterByTk ?? '',
             );
-            const actor = getActorFromContext(ctx);
+            const actor = auth.actor;
             const forwarded = getHeaderValue(ctx, 'x-forwarded-for').split(',')[0]?.trim();
             const clientIp = forwarded || String(ctx.ip ?? ctx.request?.ip ?? 'unknown');
             sendJson(ctx, await downloadReleasePackage(db, pkgNo, actor, clientIp));
           } catch (err) {
+            await auditVault(db, 'plmReleasePkgDownload', false);
             handleActionError(ctx, err);
           }
           await next();
@@ -259,9 +275,15 @@ export function createPlmVaultAndP3Actions(db: Database): Record<string, Resourc
 
         plmReleasePkgFileDownload: async (ctx, next) => {
           try {
+            const auth = await requireWorkbenchWriteAccess(ctx, db, '外发受控包', VAULT_PRIVILEGED_ROLES);
+            if (!auth.ok) {
+              await auditVault(db, 'plmReleasePkgFileDownload', false);
+              await next();
+              return;
+            }
             const pkgNo = String(getQueryString(ctx, 'pkgNo') ?? '');
             const fileId = String(getQueryString(ctx, 'fileId') ?? '');
-            const actor = getActorFromContext(ctx);
+            const actor = auth.actor;
             const forwarded = getHeaderValue(ctx, 'x-forwarded-for').split(',')[0]?.trim();
             const clientIp = forwarded || String(ctx.ip ?? ctx.request?.ip ?? 'unknown');
             const dl = await downloadReleasePackageFile(
@@ -283,6 +305,7 @@ export function createPlmVaultAndP3Actions(db: Database): Record<string, Resourc
             ctx.status = 200;
             ctx.body = dl.buffer;
           } catch (err) {
+            await auditVault(db, 'plmReleasePkgFileDownload', false);
             handleActionError(ctx, err);
           }
           await next();
@@ -290,8 +313,9 @@ export function createPlmVaultAndP3Actions(db: Database): Record<string, Resourc
 
         plmReleasePkgRevoke: async (ctx, next) => {
           try {
-            const auth = await requireWorkbenchWriteAccess(ctx, db, '撤回外发受控包');
+            const auth = await requireWorkbenchWriteAccess(ctx, db, '撤回外发受控包', VAULT_PRIVILEGED_ROLES);
             if (!auth.ok) {
+              await auditVault(db, 'plmReleasePkgRevoke', false);
               await next();
               return;
             }
@@ -302,6 +326,7 @@ export function createPlmVaultAndP3Actions(db: Database): Record<string, Resourc
             const pkg = await revokeReleasePackage(db, pkgNo);
             sendJson(ctx, { ok: true, pkg });
           } catch (err) {
+            await auditVault(db, 'plmReleasePkgRevoke', false);
             handleActionError(ctx, err);
           }
           await next();

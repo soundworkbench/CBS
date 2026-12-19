@@ -1402,6 +1402,7 @@ describe('Wave 2A IPD-8 Server: Requirements, Risks, Reviews, Schedule & Sync', 
     // P1-3: meegle-sourced issue is ineligible in metadata & blocked 409 on escalateIpdIssueToEcr
     const meegleIssue = await db.getCollection('rd_ipd_issues').model.create({
       issue_code: 'ISS-MG11-9001',
+      owner_user_id: String(member.id),
       source_type: 'customer_complaint',
       severity: 'S1',
       project_id: 'PRJ-MG-100',

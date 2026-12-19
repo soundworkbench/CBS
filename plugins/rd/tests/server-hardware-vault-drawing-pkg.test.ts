@@ -218,7 +218,9 @@ describe('Hardware Vault & Drawing Package Capabilities', () => {
       expect(uploaded.fileName).toBe(sample.name);
       expect(uploaded.fileCategory).toBe(sample.category);
 
-      const dl = await downloadVaultFile(db, uploaded.fileId, true, env, ownerActor);
+      await expect(downloadVaultFile(db, uploaded.fileId, true, env, ownerActor))
+        .rejects.toMatchObject({ status: 403 });
+      const dl = await downloadVaultFile(db, uploaded.fileId, true, env, { ...ownerActor, roles: ['doc_control'] });
       expect(dl.contentDisposition.startsWith('attachment;')).toBe(true);
       expect(dl.headers['Content-Disposition'].startsWith('attachment;')).toBe(true);
     }

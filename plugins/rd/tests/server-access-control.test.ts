@@ -212,6 +212,11 @@ describe('Access Control auth, RBAC fail-closed & capabilities', () => {
     expect((pmoCtx.body as any).data.primaryRole).toBe('rd_pmo');
     expect((pmoCtx.body as any).data.capabilities).toEqual({
       canManageAccess: false,
+      canManageVault: false,
+      canDownloadVault: false,
+      canViewConfidentialVault: false,
+      canViewBom: true,
+      canManageMcpKeys: false,
       canViewBlueprint: true,
       canViewBusinessFinancials: false,
       canFreezeBaseline: true,

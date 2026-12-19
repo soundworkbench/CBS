@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
 import { WorkbenchColumnToggle, WorkbenchFacetedFilter } from '@soundworkbench/workbench-kit/patterns';
 
-export function useVisibleColumns(labels: Record<string, string>) {
-  const [visibility, onChange] = useState<Record<string, boolean>>({});
+export function useVisibleColumns(labels: Record<string, string>, initial: Record<string, boolean> = {}) {
+  const [visibility, onChange] = useState<Record<string, boolean>>(initial);
   const columns = Object.entries(labels).map(([key, label]) => ({ key, label }));
   return {
     toggle: <WorkbenchColumnToggle columns={columns} visibility={visibility} onChange={onChange} />,

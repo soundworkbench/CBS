@@ -1,7 +1,7 @@
 // Re-export canonical PLM domain types from the single source of truth
-export * from '../../shared/plm/index.js';
+export type * from '../../shared/plm/index.js';
 
-import { DEFAULT_PRODUCT_TYPE_LABELS } from '../../shared/plm/index.js';
+import { DEFAULT_PRODUCT_TYPE_LABELS } from '../../shared/plm/parts.js';
 
 // ==================== Client-Only UI View-State Types ====================
 

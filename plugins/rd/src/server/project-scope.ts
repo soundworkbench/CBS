@@ -1,3 +1,4 @@
+import { COMPLAINT_ALL_VIEW_ROLES } from '../shared/access-control/roles';
 import type { Database } from '@nocobase/database';
 import { openNodes, unarchivedNodes } from './workflow-node-query';
 import { parseReviewNodeCommentId } from '../shared/collab-ops/reviewNode';
@@ -248,9 +249,11 @@ export class ProjectScope {
 
   async allows(table: string, row: Row): Promise<boolean> {
     if (table === 'rd_workflow_nodes' && row.archived === true) return false;
-    // Complaints have their own product-line, owner and collaborator policy.
-    if (table === 'rd_ipd_issues' && complaint(row)) return true;
     const { codes, internal, plans } = await this.visible();
+    if (table === 'rd_ipd_issues' && complaint(row)) {
+      return !!this.viewer.userId && (COMPLAINT_ALL_VIEW_ROLES.some(role => this.viewer.roles.includes(role))
+        || codes.has(str(row.project_id)) || participates(row, this.viewer));
+    }
     if (internalKeys.has(table)) return row.project_id == null || internal.has(str(row.project_id));
     if (table === 'rd_roadmap_dependencies') {
       return internal.has(str(row.upstream_project_id)) && internal.has(str(row.downstream_project_id));
@@ -309,7 +312,7 @@ export class ProjectScope {
         query.attributes = [...new Set([...attributes, 'target_id', 'target_type'])];
       }
       if (Array.isArray(attributes) && key) {
-        query.attributes = [...new Set([...attributes, key, ...(table === 'rd_ipd_issues' ? ['source_type'] : []),
+        query.attributes = [...new Set([...attributes, key, ...(table === 'rd_ipd_issues' ? ['source_type', 'owner_user_id', 'owner_name', 'owner_department_name', 'collaborators'] : []),
           ...(table === 'rd_workflow_nodes' ? ['archived'] : [])])];
       }
       const targeted = single || (query.where?.id != null && typeof query.where.id !== 'object');

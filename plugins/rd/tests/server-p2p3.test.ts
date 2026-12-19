@@ -217,6 +217,7 @@ function createMockApp(db: any) {
         role?: string;
       } = {},
     ) {
+      const defaultRole = /^plm(Vault|ReleasePkg)/.test(actionName) ? 'doc_control' : 'rd_engineer';
       const handler = resources.get('rdWorkbench')?.[actionName];
       if (!handler) throw new Error(`Action not found: rdWorkbench:${actionName}`);
       const responseHeaders: Record<string, string> = {};
@@ -233,9 +234,9 @@ function createMockApp(db: any) {
         ip: '192.0.2.42',
         state: {
           currentUser: opts.user
-            ? { roles: ['rd_engineer'], ...opts.user }
-            : { id: 'u_default', nickname: '研发测试员', roles: ['rd_engineer'] },
-          currentRole: opts.role ?? opts.user?.roles?.[0] ?? 'rd_engineer',
+            ? { roles: [defaultRole], ...opts.user }
+            : { id: 'u_default', nickname: '研发测试员', roles: [defaultRole] },
+          currentRole: opts.role ?? opts.user?.roles?.[0] ?? defaultRole,
         },
         status: 200,
         body: undefined,

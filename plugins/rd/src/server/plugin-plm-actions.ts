@@ -1,9 +1,11 @@
+import { computeWorkbenchCapabilities } from '../shared/access-control';
 import { PlmServiceError } from './plm/common';
 import { searchOrgDirectory } from './plm/org-directory';
 import { createPartGovernanceActions } from './plm-media/actions';
 import type { Database } from '@nocobase/database';
 import {
   getQueryString,
+  resolveEffectiveRoleNames,
   getRequestBody,
   requireWorkbenchWriteAccess,
   sendError,
@@ -61,6 +63,13 @@ import {
 } from './plugin-action-helpers';
 
 export function createPlmCoreActions(db: Database): Record<string, ResourcerActionHandler> {
+  async function requireBomRead(ctx: Parameters<ResourcerActionHandler>[0]) {
+    const roles = await resolveEffectiveRoleNames(ctx, db);
+    if (!computeWorkbenchCapabilities(roles).capabilities.canViewBom) {
+      throw new PlmServiceError('BOM_READ_DENIED', 403, '无权查看工程 BOM');
+    }
+    return roles;
+  }
   return {
         ...createPartGovernanceActions(db),
         // ---- PLM Actions ----
@@ -153,6 +162,7 @@ export function createPlmCoreActions(db: Database): Record<string, ResourcerActi
 
         plmWhereUsed: async (ctx, next) => {
           try {
+            await requireBomRead(ctx);
             const sap = String(
               getQueryString(ctx, 'sap') ?? ctx.action?.params?.filterByTk ?? '',
             );
@@ -166,6 +176,7 @@ export function createPlmCoreActions(db: Database): Record<string, ResourcerActi
 
         plmBomSearch: async (ctx, next) => {
           try {
+            await requireBomRead(ctx);
             sendJson(
               ctx,
               await searchBoms(db, {
@@ -185,6 +196,7 @@ export function createPlmCoreActions(db: Database): Record<string, ResourcerActi
 
         plmBom: async (ctx, next) => {
           try {
+            await requireBomRead(ctx);
             const bomKey = getQueryString(ctx, 'bomKey');
             const productId = String(
               getQueryString(ctx, 'productId') ??
@@ -202,6 +214,7 @@ export function createPlmCoreActions(db: Database): Record<string, ResourcerActi
 
         plmBomDiff: async (ctx, next) => {
           try {
+            await requireBomRead(ctx);
             const bomKey = getQueryString(ctx, 'bomKey');
             const productId = String(
               getQueryString(ctx, 'productId') ??
@@ -219,6 +232,7 @@ export function createPlmCoreActions(db: Database): Record<string, ResourcerActi
 
         plmBomLinkedDocs: async (ctx, next) => {
           try {
+            const roles = await requireBomRead(ctx);
             const lookupDb = (ctx.db as Database | undefined) ?? db;
             const actor = await resolveProductWorkbenchActor(ctx, lookupDb);
             assertProductReadAccess(actor, '批量查询 BOM 关联受控图档与合规锁');
@@ -229,7 +243,7 @@ export function createPlmCoreActions(db: Database): Record<string, ResourcerActi
               getQueryString(ctx, 'sapCodes') ??
               getQueryString(ctx, 'sap_codes') ??
               [];
-            sendJson(ctx, await getBomLinkedDocsBatch(lookupDb, rawSapCodes));
+            sendJson(ctx, await getBomLinkedDocsBatch(lookupDb, rawSapCodes, roles));
           } catch (err) {
             if (err instanceof ProductWorkbenchError) {
               sendError(ctx, err.status, err.code, err.message, err.details);
@@ -423,6 +437,7 @@ export function createPlmCoreActions(db: Database): Record<string, ResourcerActi
         // ---- P2-D: BOM Baseline Freeze & Two-Version Redline Diff ----
         plmBaselines: async (ctx, next) => {
           try {
+            await requireBomRead(ctx);
             sendJson(
               ctx,
               await listBomBaselines(db, {
@@ -457,6 +472,7 @@ export function createPlmCoreActions(db: Database): Record<string, ResourcerActi
 
         plmBaselineDiff: async (ctx, next) => {
           try {
+            await requireBomRead(ctx);
             const fromBaseline = getQueryString(ctx, 'fromBaseline') ?? '';
             const toBaseline = getQueryString(ctx, 'toBaseline') ?? 'current';
             sendJson(ctx, await diffBomBaselines(db, fromBaseline, toBaseline));

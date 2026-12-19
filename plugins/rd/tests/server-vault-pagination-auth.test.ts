@@ -201,7 +201,7 @@ describe('Vault Server-Side Pagination & Search (4,920 synthetic drawings)', () 
         headers: {},
       },
       action: { params: {} },
-      state: {},
+      state: { currentUser: { id: 22, roles: ['rd_viewer'] }, currentRole: 'rd_viewer' },
       status: 200,
       body: undefined,
     };
@@ -281,6 +281,8 @@ describe('Vault Server-Side Pagination & Search (4,920 synthetic drawings)', () 
     // Uses ESCAPE '\' on ILIKE predicates and searches drawing_no & drawing_package_id
     expect(selectQ.sql).toContain("ESCAPE '\\'");
     expect(selectQ.sql).toContain('drawing_no');
+    expect(selectQ.sql).toContain('机密');
+    expect(selectQ.sql).toContain('待核');
     expect(selectQ.sql).toContain('drawing_package_id');
     expect(selectQ.sql).toContain('LIMIT $4 OFFSET $5');
     expect(selectQ.bind).toEqual([

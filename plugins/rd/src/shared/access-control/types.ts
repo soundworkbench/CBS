@@ -1,3 +1,5 @@
+import { VAULT_PRIVILEGED_ROLES, PLM_BOM_READ_ROLES, MCP_KEY_ADMIN_ROLES } from './roles';
+
 export const STANDARD_WORKBENCH_ROLES = [
   'rd_builder',
   'rd_pmo',
@@ -279,6 +281,11 @@ export const ROLE_PERMISSION_MATRIX: readonly RolePermissionMatrixRow[] = [
 ] as const;
 
 export interface WorkbenchCapabilities {
+  canDownloadVault: boolean;
+  canManageVault: boolean;
+  canViewConfidentialVault: boolean;
+  canViewBom: boolean;
+  canManageMcpKeys: boolean;
   canManageAccess: boolean;
   canViewBlueprint: boolean;
   canViewBusinessFinancials: boolean;
@@ -293,6 +300,11 @@ export interface WorkbenchCapabilities {
 }
 
 export const DEFAULT_READONLY_CAPABILITIES: Readonly<WorkbenchCapabilities> = Object.freeze({
+  canDownloadVault: false,
+  canManageVault: false,
+  canViewConfidentialVault: false,
+  canViewBom: false,
+  canManageMcpKeys: false,
   canManageAccess: false,
   canViewBlueprint: false,
   canViewBusinessFinancials: false,
@@ -408,7 +420,13 @@ export function computeWorkbenchCapabilities(
   const canViewBusinessFinancials =
     options?.rolesVerifiedFromDb === true && hasFinancialViewRole(rawRoles);
 
+  const privileged = VAULT_PRIVILEGED_ROLES.some(role => rawSet.has(role));
   const capabilities: WorkbenchCapabilities = {
+    canDownloadVault: privileged,
+    canManageVault: privileged,
+    canViewConfidentialVault: privileged,
+    canViewBom: PLM_BOM_READ_ROLES.some(role => rawSet.has(role)),
+    canManageMcpKeys: MCP_KEY_ADMIN_ROLES.some(role => rawSet.has(role)),
     canManageAccess: isAdmin,
     canViewBlueprint,
     canViewBusinessFinancials,

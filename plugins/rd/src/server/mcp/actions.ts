@@ -1,5 +1,6 @@
 import type { Database } from '@nocobase/database';
 import type { ActionContext } from '@nocobase/server';
+import { computeWorkbenchCapabilities } from '../../shared/access-control';
 import { AccessControlError } from '../access-control/errors';
 import { getQueryString, getRequestBody, sendError } from '../auth-helpers';
 import {
@@ -128,6 +129,7 @@ export function createMcpActions(
           allowedTtlDays: [...MCP_ALLOWED_TTL_DAYS],
           endpointPath: MCP_ENDPOINT_PATH,
           canManageTeam: actor.canManageTeam,
+          canManageMcpKeys: actor.rolesVerifiedFromDb && computeWorkbenchCapabilities(actor.roles).capabilities.canManageMcpKeys,
           canViewFinancials: actor.canViewFinancials,
           canWrite: actor.canWrite,
           canWriteProduct: actor.canWriteProduct,
@@ -149,6 +151,9 @@ export function createMcpActions(
           return;
         }
         const actor = await resolveMcpSessionActor(ctx, db);
+        if (!actor.rolesVerifiedFromDb || !computeWorkbenchCapabilities(actor.roles).capabilities.canManageMcpKeys) {
+          throw new McpServiceError('MCP_KEY_CREATE_FORBIDDEN', 403, '仅管理员可创建个人密钥');
+        }
         const body = getRequestBody(ctx);
         const nowMs = nowFn();
         const created = await createPersonalMcpKey(db, actor.userId, body, nowMs);

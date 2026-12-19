@@ -1,3 +1,4 @@
+import { auditVault } from './vault-access';
 import type { Database } from '@nocobase/database';
 import { degrees, PDFDocument, rgb, StandardFonts } from 'pdf-lib';
 import type {
@@ -243,23 +244,25 @@ export async function createReleasePackage(
   const watermarkText = `${data.supplierName} · ${today} · ${watermarkSuffix}`;
   const sapCodes = Array.from(new Set(matchedFiles.map((f) => f.sapCode)));
 
-  const created = await pkgModel.create({
-    pkg_no: pkgNo,
-    supplier_name: data.supplierName,
-    sap_codes_json: sapCodes,
-    file_ids_json: uniqueFileIds,
-    watermark_text: watermarkText,
-    expires_at: expiresAt,
-    download_count: 0,
-    max_downloads: maxDownloads,
-    status: 'active',
-    created_by: actor.name,
-    created_by_user_id: actor.userId,
-    created_at: new Date(nowMs),
-    audit_log_json: [],
+  return db.sequelize.transaction(async (transaction: any) => {
+    await auditVault(db, 'plmReleasePkgCreate', true, transaction);
+    const created = await pkgModel.create({
+      pkg_no: pkgNo,
+      supplier_name: data.supplierName,
+      sap_codes_json: sapCodes,
+      file_ids_json: uniqueFileIds,
+      watermark_text: watermarkText,
+      expires_at: expiresAt,
+      download_count: 0,
+      max_downloads: maxDownloads,
+      status: 'active',
+      created_by: actor.name,
+      created_by_user_id: actor.userId,
+      created_at: new Date(nowMs),
+      audit_log_json: [],
+    }, { transaction });
+    return mapReleasePackageRow(toPlain(created), nowMs);
   });
-
-  return mapReleasePackageRow(toPlain(created), nowMs);
 }
 
 export async function downloadReleasePackage(
@@ -369,6 +372,7 @@ export async function downloadReleasePackage(
     });
 
     const nextCount = currentCount + 1;
+    await auditVault(db, 'plmReleasePkgDownload', true, transaction);
     await pkgModel.update(
       {
         download_count: nextCount,
@@ -572,6 +576,7 @@ export async function downloadReleasePackageFile(
     });
 
     const nextCount = currentCount + 1;
+    await auditVault(db, 'plmReleasePkgFileDownload', true, transaction);
     await pkgModel.update(
       {
         download_count: nextCount,
@@ -649,6 +654,9 @@ export async function revokeReleasePackage(
     throw new PlmServiceError('RELEASE_PKG_NOT_FOUND', 404, `未找到外发受控包：${cleanPkgNo}`);
   }
   const plain = toPlain(row);
-  await pkgModel.update({ status: 'revoked' }, { where: { pkg_no: cleanPkgNo } });
+  await db.sequelize.transaction(async (transaction: any) => {
+    await pkgModel.update({ status: 'revoked' }, { where: { pkg_no: cleanPkgNo }, transaction });
+    await auditVault(db, 'plmReleasePkgRevoke', true, transaction);
+  });
   return mapReleasePackageRow({ ...plain, status: 'revoked' }, nowMs);
 }
