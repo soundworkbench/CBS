@@ -245,11 +245,25 @@ export function architectureGraph(
     return `${view}:${kind}:${id}`;
   };
 
+  const resolveEffectiveParent = (node: ResolvedNode, parentKind: NodeKind | undefined): string | null => {
+    if (!company || !sharedItemKinds.has(node.kind) || !parentKind) return node.parent;
+    const trimmedParent = node.parent?.trim() || null;
+    if (trimmedParent && !normalizeId(trimmedParent).startsWith('new-')) return trimmedParent;
+    const dot = node.id.indexOf('.');
+    if (dot > 0) {
+      const prefix = node.id.slice(0, dot).trim();
+      const parentCanonical = prefix ? byNormalizedId.get(`${parentKind}:${normalizeId(prefix)}`) : undefined;
+      if (parentCanonical) return canonicalNodeId.get(parentCanonical) ?? prefix;
+    }
+    return null;
+  };
+
   for (const { view, source } of entries) {
     for (const node of source) {
       if (!sharedItemKinds.has(node.kind)) continue;
       const parentKind = PARENT_KIND[node.kind];
-      const parentCanonical = node.parent && parentKind ? resolveRef(view, parentKind, node.parent) : '';
+      const effectiveParent = resolveEffectiveParent(node, parentKind);
+      const parentCanonical = effectiveParent && parentKind ? resolveRef(view, parentKind, effectiveParent) : '';
       registerCanonical(view, node, `${parentCanonical}:`);
     }
   }
@@ -260,8 +274,9 @@ export function architectureGraph(
       const key = resolveRef(view, node.kind, node.id);
       const previous = nodes.get(key);
       const parentKind = PARENT_KIND[node.kind];
-      const parentCanonical = node.parent && parentKind ? resolveRef(view, parentKind, node.parent) : undefined;
-      const remappedParent = parentCanonical ? (canonicalNodeId.get(parentCanonical) ?? node.parent) : node.parent;
+      const effectiveParent = resolveEffectiveParent(node, parentKind);
+      const parentCanonical = effectiveParent && parentKind ? resolveRef(view, parentKind, effectiveParent) : undefined;
+      const remappedParent = parentCanonical ? (canonicalNodeId.get(parentCanonical) ?? effectiveParent) : effectiveParent;
       const connections = [
         ...(previous?.connections ?? []),
         ...(parentCanonical ? [parentCanonical] : []),
@@ -324,7 +339,7 @@ export function architectureGraph(
 
   // In company view, replace Layer 6 (tech_platform) and/or Layer 7 (core_tech)
   // with company techTree data when available, preserving graph connections.
-  const useTechDomains = company && (techTree?.domains?.length ?? 0) > 0;
+  const useTechDomains = company && (techTree?.domains?.some(domain => domain.technologies.length > 0) ?? false);
   const useTechPlatforms = company && (techTree?.platforms?.length ?? 0) > 0;
   if (useTechDomains || useTechPlatforms) {
     const oldCoreTechs = [...nodes.values()].filter(n => n.kind === 'core_tech');

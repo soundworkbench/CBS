@@ -371,7 +371,9 @@ function ArchitectureContent({ data, company, container }: {
 
   function renderCoreTechLayer(layerNodes: Node[]) {
     if (!layerNodes.length) return <p className="plan-muted plan-waist-empty">暂无匹配节点</p>;
-    const domains = company ? (techTree?.domains ?? []) : [];
+    const domains = company && techTree?.domains?.some(domain => domain.technologies.length > 0)
+      ? techTree.domains
+      : [];
     if (!domains.length) return <div className="plan-waist-flow">{layerNodes.map(node => nodeButton(node, 'flow'))}</div>;
     const domainGroups = domains
       .map(domain => ({

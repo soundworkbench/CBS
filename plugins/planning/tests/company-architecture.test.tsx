@@ -293,3 +293,149 @@ it('consumes techTree in company view for tech platforms and domain-grouped core
   expect(within(fallbackSections[6]).getByRole('button', { name: '低噪采集技术' })).toBeTruthy();
   expect(fallbackSections[6].querySelectorAll('.plan-waist-domain-card')).toHaveLength(0);
 });
+
+it('re-attaches dotted sub-items under filtered NEW- parent groups to canonical parents in company view without orphan columns while preserving single-line view', async () => {
+  const line1Baseline = [
+    node('industry_group', 'I1', '智能制造'),
+    node('industry', 'I1.1', '标准产线', { parent: 'I1', links: ['application:A7.1'] }),
+    node('industry_group', 'NEW-IG-CUSTOM', '线内自建行业组'),
+    node('industry', 'I1.2', '回挂子行业', { parent: 'NEW-IG-CUSTOM', links: ['application:A7.7'] }),
+    node('application_group', 'A7', '通用检测应用'),
+    node('application', 'A7.1', '标准子应用', { parent: 'A7', links: ['family:F1'] }),
+    node('application_group', 'NEW-AG-CUSTOM', '线内自建应用组'),
+    node('application', 'A7.7', '回挂子应用', { parent: 'NEW-AG-CUSTOM', links: ['family:F7'] }),
+    node('family', 'F1', '标准产品族', { platforms: ['P1'] }),
+    node('family', 'F7', '回挂关联产品族', { platforms: ['P7'] }),
+    node('platform', 'P1', '甲线标准平台'),
+    node('platform', 'P7', '甲线扩展平台'),
+  ];
+  const line2Baseline = [
+    node('application_group', 'A1', '声学测量'),
+    node('application', 'A1.1', '声场测试', { parent: 'A1', links: ['family:F2'] }),
+    node('family', 'F2', '乙线产品族', { platforms: ['P2'] }),
+    node('platform', 'P2', '乙线平台'),
+  ];
+
+  const companyData = [
+    { view: 'line1', architecture: { baseline: line1Baseline, owner: emptyOwner, revision: 1 } },
+    { view: 'line2', architecture: { baseline: line2Baseline, owner: emptyOwner, revision: 1 } },
+  ];
+
+  // Graph-level verification for company=true
+  const companyGraph = architectureGraph(companyData as never, 'baseline', { company: true });
+  expect(companyGraph.nodes.some(item => item.id.startsWith('NEW-'))).toBe(false);
+
+  const reattachedApp = companyGraph.nodes.find(item => item.kind === 'application' && item.id === 'A7.7');
+  const canonicalAppGroup = companyGraph.nodes.find(item => item.kind === 'application_group' && item.id === 'A7');
+  const linkedFamily = companyGraph.nodes.find(item => item.kind === 'family' && item.id === 'F7');
+  const reattachedInd = companyGraph.nodes.find(item => item.kind === 'industry' && item.id === 'I1.2');
+  const canonicalIndGroup = companyGraph.nodes.find(item => item.kind === 'industry_group' && item.id === 'I1');
+
+  expect(reattachedApp?.parent).toBe('A7');
+  expect(reattachedApp?.connections).toContain(canonicalAppGroup!.key);
+  expect(reattachedInd?.parent).toBe('I1');
+  expect(reattachedInd?.connections).toContain(canonicalIndGroup!.key);
+
+  // Full trace chain preserved across re-attached parent and downstream/upstream links
+  const appTrace = companyGraph.trace(reattachedApp!);
+  expect(appTrace.has(canonicalAppGroup!)).toBe(true);
+  expect(appTrace.has(linkedFamily!)).toBe(true);
+  expect(appTrace.has(reattachedInd!)).toBe(true);
+  expect(appTrace.has(canonicalIndGroup!)).toBe(true);
+
+  // Fallback to orphan when dotted prefix has no matching retained parent group
+  const orphanData = [
+    {
+      view: 'line1',
+      architecture: {
+        baseline: [
+          node('application_group', 'A7', '通用检测应用'),
+          node('application_group', 'NEW-AG-CUSTOM', '线内自建应用组'),
+          node('application', 'A99.1', '无匹配父组子项', { parent: 'NEW-AG-CUSTOM' }),
+        ],
+        owner: emptyOwner,
+        revision: 1,
+      },
+    },
+  ];
+  const orphanGraph = architectureGraph(orphanData as never, 'baseline', { company: true });
+  expect(orphanGraph.nodes.find(item => item.id === 'A99.1')?.parent).toBeNull();
+
+  // UI verification for company view: zero untitled orphan columns, A7.7 rendered inside A7 column
+  const { unmount } = mount(<ArchitecturePanel path="/planning/products/architecture" />, {
+    companyArchitecture: companyData,
+  });
+  const companyRegion = await screen.findByRole('region', { name: '细腰架构' });
+  const companySections = [...companyRegion.querySelectorAll<HTMLElement>('section.plan-waist-layer')];
+
+  const appCols = [...companySections[1].querySelectorAll<HTMLElement>('.plan-waist-col')];
+  expect(appCols).toHaveLength(2);
+  expect(appCols.every(col => col.querySelector('.plan-waist-col-head') !== null)).toBe(true);
+  const a7Col = appCols.find(col => within(col).queryByRole('button', { name: '通用检测应用' }));
+  expect(a7Col).toBeTruthy();
+  expect(within(a7Col!).getByRole('button', { name: '标准子应用' })).toBeTruthy();
+  expect(within(a7Col!).getByRole('button', { name: '回挂子应用' })).toBeTruthy();
+
+  const indCols = [...companySections[0].querySelectorAll<HTMLElement>('.plan-waist-col')];
+  expect(indCols).toHaveLength(1);
+  expect(indCols[0].querySelector('.plan-waist-col-head')).not.toBeNull();
+  expect(within(indCols[0]).getByRole('button', { name: '回挂子行业' })).toBeTruthy();
+  unmount();
+
+  // Single-line view (company=false) preserves NEW- parent group and original parent link intact
+  const lineGraph = architectureGraph([companyData[0]] as never, 'baseline', { company: false });
+  expect(lineGraph.nodes.find(item => item.id === 'NEW-AG-CUSTOM')).toBeTruthy();
+  expect(lineGraph.nodes.find(item => item.id === 'A7.7')?.parent).toBe('NEW-AG-CUSTOM');
+
+  mount(<ArchitecturePanel path="/planning/products/architecture/line1" />, {
+    architecture: { baseline: line1Baseline, owner: emptyOwner, revision: 1 },
+  });
+  const lineRegion = await screen.findByRole('region', { name: '细腰架构' });
+  const lineSections = [...lineRegion.querySelectorAll<HTMLElement>('section.plan-waist-layer')];
+  const lineAppCols = [...lineSections[1].querySelectorAll<HTMLElement>('.plan-waist-col')];
+  const newCol = lineAppCols.find(col => within(col).queryByRole('button', { name: '线内自建应用组' }));
+  expect(newCol).toBeTruthy();
+  expect(within(newCol!).getByRole('button', { name: '回挂子应用' })).toBeTruthy();
+});
+
+it('falls back to original graph core_tech nodes when techTree.domains is non-empty but all technologies arrays are empty', async () => {
+  const companyData = [
+    {
+      view: 'line1',
+      architecture: {
+        baseline: [
+          node('family', 'F1', '甲线产品族', { platforms: ['P1'] }),
+          node('platform', 'P1', '甲线平台', { links: ['cbb:C1'] }),
+          node('cbb', 'C1', '通用采集卡', { links: ['tech_platform:TP-1'] }),
+          node('tech_platform', 'TP-1', '采集硬件平台', { links: ['core_tech:CT-1'] }),
+          node('core_tech', 'CT-1', '低噪采集技术'),
+        ],
+        owner: emptyOwner,
+        revision: 1,
+      },
+    },
+  ];
+  const emptyTechDomainsTree: TechTree = {
+    platforms: [],
+    domains: [
+      { id: 'TD-1', name: '传感与采集域', technologies: [] },
+      { id: 'TD-2', name: '算法与智能域', technologies: [] },
+    ],
+  };
+
+  // Graph-level verification
+  const graph = architectureGraph(companyData as never, 'baseline', { company: true, techTree: emptyTechDomainsTree });
+  const coreTechs = graph.nodes.filter(item => item.kind === 'core_tech');
+  expect(coreTechs.map(item => item.name)).toEqual(['低噪采集技术']);
+
+  // UI-level verification
+  mount(<ArchitecturePanel path="/planning/products/architecture" />, {
+    companyArchitecture: companyData,
+    techTree: emptyTechDomainsTree,
+  });
+  const region = await screen.findByRole('region', { name: '细腰架构' });
+  const sections = [...region.querySelectorAll<HTMLElement>('section.plan-waist-layer')];
+  expect(within(sections[6]).getByRole('button', { name: '低噪采集技术' })).toBeTruthy();
+  expect(sections[6].querySelectorAll('.plan-waist-domain-card')).toHaveLength(0);
+  expect(within(sections[6]).queryByText('暂无匹配节点')).toBeNull();
+});
