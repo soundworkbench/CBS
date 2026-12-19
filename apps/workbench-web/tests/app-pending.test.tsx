@@ -138,17 +138,22 @@ describe('WorkbenchAppShell shellApi.pending & stability', () => {
     await waitFor(() => {
       expect(screen.getByTestId('hub-view')).toBeTruthy();
       expect(capturedApis.length).toBeGreaterThan(0);
+      expect(pendingRequests).toHaveLength(1);
     });
 
     const initialApi = capturedApis[capturedApis.length - 1]!;
     expect(typeof initialApi.pending).toBe('function');
 
-    // Verify shellApi.pending(signal) calls workbenchShell:pending and returns payload
+    // Real WorkbenchShell mount automatically triggers one workbenchShell:pending request
+    expect(pendingRequests[0]!.url).toBe('/api/workbenchShell:pending');
+    expect(pendingRequests[0]!.signal).toBeInstanceOf(AbortSignal);
+
+    // Explicit shellApi.pending(signal) calls workbenchShell:pending, forwards signal, and returns payload
     const controller = new AbortController();
     const result = await initialApi.pending(controller.signal);
-    expect(pendingRequests).toHaveLength(1);
-    expect(pendingRequests[0]!.url).toBe('/api/workbenchShell:pending');
-    expect(pendingRequests[0]!.signal).toBe(controller.signal);
+    expect(pendingRequests).toHaveLength(2);
+    expect(pendingRequests[1]!.url).toBe('/api/workbenchShell:pending');
+    expect(pendingRequests[1]!.signal).toBe(controller.signal);
     expect(result).toEqual(pendingSummary);
 
     // Verify WorkbenchShell renders non-empty pending badge & inbox items
@@ -162,6 +167,8 @@ describe('WorkbenchAppShell shellApi.pending & stability', () => {
     });
 
     // Navigate to /rd and back to /hub: shellApi and shellApi.pending references must stay stable
+    // and route changes within the TTL must not trigger duplicate workbenchShell:pending requests
+    const countBeforeRouteChange = pendingRequests.length;
     await act(async () => {
       navigateFn!('/rd/ipd/reviews');
     });
@@ -171,6 +178,7 @@ describe('WorkbenchAppShell shellApi.pending & stability', () => {
     const rdApi = capturedApis[capturedApis.length - 1]!;
     expect(rdApi).toBe(initialApi);
     expect(rdApi.pending).toBe(initialApi.pending);
+    expect(pendingRequests).toHaveLength(countBeforeRouteChange);
 
     await act(async () => {
       navigateFn!('/hub/tasks');
@@ -181,6 +189,7 @@ describe('WorkbenchAppShell shellApi.pending & stability', () => {
     const backApi = capturedApis[capturedApis.length - 1]!;
     expect(backApi).toBe(initialApi);
     expect(backApi.pending).toBe(initialApi.pending);
+    expect(pendingRequests).toHaveLength(countBeforeRouteChange);
   });
 
   it('safely degrades shellApi.pending on sign-out and propagates AbortSignal cancellation', async () => {
@@ -223,21 +232,24 @@ describe('WorkbenchAppShell shellApi.pending & stability', () => {
 
     await waitFor(() => {
       expect(capturedApis.length).toBeGreaterThan(0);
+      expect(pendingCalls).toBe(1);
     });
     const api = capturedApis[capturedApis.length - 1]!;
 
-    // Aborted signal must reject with AbortError
+    // Aborted signal on explicit pending() call must reject with AbortError
+    const callsAfterMount = pendingCalls;
     const abortController = new AbortController();
     const inFlight = api.pending(abortController.signal);
     abortController.abort();
     await expect(inFlight).rejects.toMatchObject({ name: 'AbortError' });
-    expect(pendingCalls).toBe(1);
+    expect(pendingCalls).toBe(callsAfterMount + 1);
 
     // While signing out, pending() returns empty summary without issuing a network request
+    const callsBeforeSignOut = pendingCalls;
     void client.auth.signOut();
     expect(client.signingOut).toBe(true);
     const duringSignOut = await api.pending(new AbortController().signal);
     expect(duringSignOut).toEqual({ count: 0, items: [] });
-    expect(pendingCalls).toBe(1);
+    expect(pendingCalls).toBe(callsBeforeSignOut);
   });
 });
