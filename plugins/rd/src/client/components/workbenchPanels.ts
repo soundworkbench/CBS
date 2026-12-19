@@ -1,0 +1,141 @@
+import { useMemo, useEffect, useCallback, useSyncExternalStore } from 'react';
+import type { APIClientLike } from '@nocobase/client';
+import { useShellViewer } from '../viewer';
+import { useWorkbenchCapabilities } from '../access-control/AccessControlContext';
+import { mainPanels } from './WorkbenchMainContent';
+import { adminPanels } from './AdminPage';
+import { readInitialRoute } from './useWorkbenchRouter';
+import { clearSwrCache, clearSwrOnViewerChange, prefetchSwrRoute } from '../api/routeCache';
+import { prefetchSidebarItem } from '../api/prefetch';
+import { deferPanel } from '../deferPanel';
+
+export const GtmHubView = deferPanel(() => import('../gtm').then(m => m.GtmHubView));
+export const PlmView = deferPanel(() => import('../plm/PlmView').then(m => m.PlmView));
+export const OverviewView = deferPanel(() => import('./OverviewView').then(m => m.OverviewView));
+export const CbbShelfView = deferPanel(() => import('./CbbShelfView').then(m => m.CbbShelfView));
+export const InsightsView = deferPanel(() => import('./InsightsView').then(m => m.InsightsView));
+export const ProjectDetailPage = deferPanel(() => import('./ProjectDetailPage').then(m => m.ProjectDetailPage));
+export const McpSettingsView = deferPanel(() => import('../mcp/McpSettingsView').then(m => m.McpSettingsView));
+export const SignoffPage = deferPanel(() => import('../plm/SignoffPage').then(m => m.SignoffPage));
+
+export function signoffTarget(pathname: string, search: string) {
+  const match = /^\/rd\/plm\/ecn\/signoff\/([^/]+)\/?$/.exec(pathname);
+  if (match) {
+    try { return decodeURIComponent(match[1]); } catch { return ''; }
+  }
+  const params = new URLSearchParams(search);
+  if (/^\/rd(?:\/plm(?:\/ecn)?)?\/?$/.test(pathname) && params.get('mode') === 'signoff') {
+    return params.get('ecrId')?.trim() ?? '';
+  }
+}
+
+function subscribe(listener: () => void) {
+  window.addEventListener('popstate', listener);
+  return () => window.removeEventListener('popstate', listener);
+}
+
+export function useSignoffTarget() {
+  return useSyncExternalStore(subscribe, () => signoffTarget(window.location.pathname, window.location.search), () => undefined);
+}
+
+const panels = {
+  ...mainPanels,
+  'biz-growth': GtmHubView,
+  ...adminPanels,
+  gtm: GtmHubView,
+  plm: PlmView,
+  overview: OverviewView,
+  cbb: CbbShelfView,
+  insights: InsightsView,
+  mcp: McpSettingsView,
+};
+
+export function preloadRoute(path: string) {
+  const [pathname, rawSearch = ''] = path.split(/[?#]/);
+  if (signoffTarget(pathname, rawSearch) !== undefined) return SignoffPage.preload();
+  const tab = rawSearch ? (new URLSearchParams(rawSearch).get('tab') ?? undefined) : undefined;
+  const route = readInitialRoute(undefined, { pathname, search: rawSearch ? `?${rawSearch}` : '', hash: '' });
+  const panel = panels[route.nav].preload();
+  if (route.projectDetailId) {
+    return Promise.all([
+      panel,
+      ProjectDetailPage.preload().then(() => import('./ProjectDetailPage').then(m => m.preloadProjectDetailTab?.(tab))),
+    ]);
+  }
+  if (route.nav === 'plm') {
+    return Promise.all([panel, import('../plm/PlmView').then(m => m.preloadPlmTab(route.plmTab))]);
+  }
+  if (route.nav === 'eng-prototypes') {
+    return Promise.all([panel, import('../engineering-ext/engineeringExtBundle').then(m => m.preloadEngPrototypesTab?.(tab))]);
+  }
+  if (route.nav === 'admin') {
+    const sub = tab && Object.hasOwn(adminPanels, tab)
+      ? adminPanels[tab as keyof typeof adminPanels]
+      : adminPanels.admin;
+    return Promise.all([panel, sub.preload()]);
+  }
+  return panel;
+}
+
+export function useWorkbenchPrefetch(apiClient: APIClientLike | null) {
+  const { capabilities, roles, userId, loaded: accessLoaded } = useWorkbenchCapabilities();
+  const viewer = useShellViewer();
+  const effectiveUserId = userId ?? viewer?.viewerKey ?? null;
+  const effectiveRoles = useMemo(
+    () => (roles.length > 0 ? roles : (viewer?.roles ?? [])),
+    [roles, viewer?.roles],
+  );
+  clearSwrOnViewerChange({ userId: effectiveUserId, roles: effectiveRoles });
+  useEffect(() => {
+    if (!viewer) return;
+    const onAbort = () => clearSwrCache();
+    viewer.signal.addEventListener('abort', onAbort, { once: true });
+    return () => viewer.signal.removeEventListener('abort', onAbort);
+  }, [viewer]);
+  const handlePrefetchItem = useCallback(
+    (item: Parameters<typeof prefetchSidebarItem>[0]) => {
+      void prefetchSidebarItem(item, {
+        viewer: viewer ?? undefined,
+        userId: effectiveUserId,
+        roles: effectiveRoles,
+        canViewFinancials: capabilities.canViewBusinessFinancials,
+        client: apiClient,
+        preload: preloadRoute,
+      });
+    },
+    [viewer, effectiveUserId, effectiveRoles, capabilities.canViewBusinessFinancials, apiClient],
+  );
+
+  useEffect(() => {
+    if (!apiClient || !accessLoaded) return;
+    const priorityPaths = [
+      '/rd/biz/overview',
+      '/rd/biz/products',
+      '/rd/biz/growth',
+      '/rd/plan/roadmap',
+      ...(capabilities.canViewBusinessFinancials ? ['/rd/plan/portfolio'] : []),
+    ];
+    let cancelled = false;
+    const runWarm = () => {
+      if (cancelled) return;
+      for (const path of priorityPaths) {
+        void prefetchSwrRoute(
+          path,
+          { userId: effectiveUserId, roles: effectiveRoles },
+          apiClient,
+          { canViewFinancials: capabilities.canViewBusinessFinancials, signal: viewer?.signal },
+        ).catch(() => undefined);
+      }
+    };
+    const timer = window.setTimeout(() => {
+      const ric = (window as Window & { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number }).requestIdleCallback;
+      if (typeof ric === 'function') ric(runWarm, { timeout: 2500 });
+      else runWarm();
+    }, 1500);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [apiClient, accessLoaded, effectiveUserId, effectiveRoles, capabilities.canViewBusinessFinancials, viewer]);
+  return handlePrefetchItem;
+}
